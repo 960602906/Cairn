@@ -15,7 +15,7 @@ import { agentName } from './agents/model.js'
 import { lastSegment } from './paths.js'
 import type { SessionPanelContext } from './SessionPanels.js'
 import { useSessionStore } from './store-context.js'
-import { cn, IconButton, PanelEmpty } from './ui/index.js'
+import { cn, IconButton, PanelEmpty, PanelSectionTitle } from './ui/index.js'
 
 const EMPTY_COMMANDS: readonly BackgroundCommand[] = []
 const EMPTY_JOBS: readonly AutoFixJob[] = []
@@ -211,7 +211,9 @@ function TaskHeader({ task, now }: { readonly task: BackgroundTask; readonly now
   const { icon, title, meta, tone } = useTaskText(task)
   return (
     <>
-      <span className="mt-0.5 shrink-0 text-muted">{icon}</span>
+      <span className={cn('mt-0.5 shrink-0', task.running ? 'text-accent' : 'text-muted')}>
+        {icon}
+      </span>
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-2">
           <span className="min-w-0 flex-1 truncate text-note font-medium text-fg2">{title}</span>
@@ -305,38 +307,43 @@ function CommandTaskRow({ task, now }: { readonly task: BackgroundTask; readonly
   )
 }
 
-function TaskRow({ task, now }: { readonly task: BackgroundTask; readonly now: number }) {
-  const { ariaLabel } = useTaskText(task)
-  if (task.kind === 'command') return <CommandTaskRow task={task} now={now} />
-  return (
-    <article aria-label={ariaLabel} className="rounded-item">
-      <div className="flex items-start gap-2 rounded-item px-2 py-1.5 hover:bg-hover">
-        <TaskHeader task={task} now={now} />
-      </div>
-    </article>
-  )
-}
-
-function DelegationTaskRow({
+function TaskRow({
   task,
   now,
   onOpenRun,
 }: {
   readonly task: BackgroundTask
   readonly now: number
-  readonly onOpenRun: (runId: string) => void
+  /** 子 Agent 任务点开时查看它的运行详情。 */
+  readonly onOpenRun?: ((runId: string) => void) | undefined
 }) {
   const { ariaLabel } = useTaskText(task)
+  if (task.kind === 'command') return <CommandTaskRow task={task} now={now} />
+  const runId = task.delegation?.childRunId
+  const open = onOpenRun !== undefined && runId !== undefined ? () => onOpenRun(runId) : undefined
+  const content = (
+    <>
+      <TaskHeader task={task} now={now} />
+      {open !== undefined && (
+        <ChevronRight aria-hidden className="mt-1 size-3.5 shrink-0 text-faint" />
+      )}
+    </>
+  )
   return (
     <article aria-label={ariaLabel} className="rounded-item">
-      <button
-        type="button"
-        onClick={() => onOpenRun(task.delegation!.childRunId)}
-        className="flex w-full items-start gap-2 rounded-item px-2 py-1.5 text-left outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
-      >
-        <TaskHeader task={task} now={now} />
-        <ChevronRight aria-hidden className="mt-1 size-3.5 shrink-0 text-faint" />
-      </button>
+      {open === undefined ? (
+        <div className="flex items-start gap-2 rounded-item px-2 py-1.5 hover:bg-hover">
+          {content}
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={open}
+          className="flex w-full items-start gap-2 rounded-item px-2 py-1.5 text-left outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
+        >
+          {content}
+        </button>
+      )}
     </article>
   )
 }
@@ -351,11 +358,8 @@ function Group({
   readonly children: ReactNode
 }) {
   return (
-    <section aria-label={title} className="flex flex-col gap-0.5 px-2 pt-2">
-      <h3 className="flex items-baseline gap-2 px-2 pb-1 text-note font-medium text-muted">
-        {title}
-        <span className="tabular">{count}</span>
-      </h3>
+    <section aria-label={title} className="flex flex-col gap-0.5 px-2 pt-3">
+      <PanelSectionTitle title={title} count={count} className="px-2 pb-1" />
       <ul className="flex flex-col gap-0.5">{children}</ul>
     </section>
   )
@@ -384,40 +388,28 @@ export function BackgroundTasksPanel({ sessionId, view, onOpenPanel }: SessionPa
     <div className="flex h-full min-h-0 flex-col overflow-y-auto pb-3">
       {running.length > 0 && (
         <Group title={t('background.running')} count={running.length}>
-          {running.map((task) =>
-            task.kind === 'delegation' ? (
-              <li key={task.key}>
-                <DelegationTaskRow
-                  task={task}
-                  now={now}
-                  onOpenRun={(runId) => onOpenPanel('delegation', { runId })}
-                />
-              </li>
-            ) : (
-              <li key={task.key}>
-                <TaskRow task={task} now={now} />
-              </li>
-            ),
-          )}
+          {running.map((task) => (
+            <li key={task.key}>
+              <TaskRow
+                task={task}
+                now={now}
+                onOpenRun={(runId) => onOpenPanel('delegation', { runId })}
+              />
+            </li>
+          ))}
         </Group>
       )}
       {finished.length > 0 && (
         <Group title={t('background.finished')} count={finished.length}>
-          {finished.map((task) =>
-            task.kind === 'delegation' ? (
-              <li key={task.key}>
-                <DelegationTaskRow
-                  task={task}
-                  now={now}
-                  onOpenRun={(runId) => onOpenPanel('delegation', { runId })}
-                />
-              </li>
-            ) : (
-              <li key={task.key}>
-                <TaskRow task={task} now={now} />
-              </li>
-            ),
-          )}
+          {finished.map((task) => (
+            <li key={task.key}>
+              <TaskRow
+                task={task}
+                now={now}
+                onOpenRun={(runId) => onOpenPanel('delegation', { runId })}
+              />
+            </li>
+          ))}
         </Group>
       )}
     </div>

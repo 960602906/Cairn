@@ -11,7 +11,7 @@ import type { SessionView } from '@cairn/core'
 import type { MemoryEntry, MemoryScope } from '@cairn/protocol'
 import { MemoryEntryCard } from './MemoryEntryCard.js'
 import { useSessionStore } from './store-context.js'
-import { Button, PanelEmpty } from './ui/index.js'
+import { Button, PanelEmpty, PanelSectionTitle } from './ui/index.js'
 
 const SCOPE_ORDER: readonly MemoryScope[] = ['session', 'project', 'global']
 
@@ -81,10 +81,7 @@ export function MemoryPanel({
             aria-label={t(`memory.scope.${scope}`)}
             className="flex flex-col gap-2"
           >
-            <h3 className="flex items-center gap-2 text-ui font-medium text-fg2">
-              {t(`memory.scope.${scope}`)}
-              <span className="text-note font-normal text-muted">{group.length}</span>
-            </h3>
+            <PanelSectionTitle title={t(`memory.scope.${scope}`)} count={group.length} />
             {group.map((entry) => (
               <MemoryEntryCard
                 key={entry.memoryId}
