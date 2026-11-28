@@ -58,6 +58,13 @@ const activeGoal = () =>
     ev(8, 'turn.completed', { durationMs: 10 }),
   ])
 
+const repeatedEvaluations = () =>
+  reduceSessionEvents(createSessionView('s1'), [
+    ...BASE,
+    ev(5, 'goal.evaluated', { goalId: 'g1', verdict: 'not_met', reason: '继续', model }),
+    ev(6, 'goal.evaluated', { goalId: 'g1', verdict: 'met', reason: '完成', model }, 't2'),
+  ])
+
 const goalWithUsage = () =>
   reduceSessionEvents(createSessionView('s1'), [
     ...BASE,
@@ -321,8 +328,15 @@ describe('GoalPanel', () => {
     expect(screen.getByRole('region', { name: '判定记录' })).toBeTruthy()
     expect(screen.getByText('目标已达成')).toBeTruthy()
     expect(screen.getByText('1 轮 · 活动 0:09')).toBeTruthy()
+    // 已结束的目标不再重复显示轮次预算：上面的摘要已经说了「1 轮」。
+    expect(screen.queryByText(/20 轮/)).toBeNull()
     expect(screen.getByText(/判定只依据应用内的对话/)).toBeTruthy()
     expect(screen.queryByRole('region', { name: '历史目标' })).toBeNull()
+  })
+
+  it('shows the judge model only when it changes between judgments', () => {
+    wrap(repeatedEvaluations())
+    expect(screen.getAllByText(/评测供应商 · 判定模型/)).toHaveLength(1)
   })
 
   it('lists older ended goals under history when more than one exists', () => {

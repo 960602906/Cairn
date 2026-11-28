@@ -13,7 +13,7 @@ import {
   Trash2,
   TriangleAlert,
 } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { Children, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { goalUsage, openGoal, type GoalView } from '@cairn/core'
 import { GOAL_CONDITION_MAX, type GoalVerdict, type TokenUsage } from '@cairn/protocol'
@@ -69,46 +69,58 @@ function GoalEvaluations({ goal }: { readonly goal: GoalView }) {
         <p className="mt-2 text-note text-muted">{t('goal.panel.noEvaluations')}</p>
       ) : (
         <ol className="mt-2 flex flex-col gap-2">
-          {goal.evaluations.map((evaluation, index) => (
-            <li
-              key={`${evaluation.seq}-${index}`}
-              className="rounded-item bg-sunk px-3 py-2 text-note"
-            >
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span
-                  className={cn(
-                    'rounded-[5px] px-1.5 py-0.5 text-[11px]',
-                    VERDICT_CLASS[evaluation.verdict],
+          {goal.evaluations.map((evaluation, index) => {
+            // 判定模型通常整段不变；只在换模型的那次判定上再说一遍，省掉每行重复的噪音。
+            const previous = goal.evaluations[index - 1]
+            const showModel =
+              previous === undefined ||
+              previous.model.providerId !== evaluation.model.providerId ||
+              previous.model.modelId !== evaluation.model.modelId
+            return (
+              <li
+                key={`${evaluation.seq}-${index}`}
+                className="rounded-item bg-sunk px-3 py-2 text-note"
+              >
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span
+                    className={cn(
+                      'rounded-[5px] px-1.5 py-0.5 text-[11px]',
+                      VERDICT_CLASS[evaluation.verdict],
+                    )}
+                  >
+                    {t(`goal.verdict.${evaluation.verdict}`)}
+                  </span>
+                  {showModel && (
+                    <span className="text-[11px] text-muted">
+                      {t('goal.panel.model')}：{modelLabel(evaluation.model, providers)}
+                    </span>
                   )}
-                >
-                  {t(`goal.verdict.${evaluation.verdict}`)}
-                </span>
-                <span className="text-[11px] text-muted">
-                  {t('goal.panel.model')}：{modelLabel(evaluation.model, providers)}
-                </span>
-              </div>
-              <p className="mt-1.5 whitespace-pre-wrap break-words text-fg2">{evaluation.reason}</p>
-              {evaluation.evidence.length > 0 && (
-                <div className="mt-1.5">
-                  <span className="text-[11px] text-muted">{t('goal.panel.evidence')}：</span>
-                  <ul className="mt-1 flex flex-wrap gap-1">
-                    {evaluation.evidence.map((item, evidenceIndex) => (
-                      <li
-                        key={`${item.kind}-${item.ref}-${evidenceIndex}`}
-                        title={item.note}
-                        className="max-w-full truncate rounded-[5px] bg-raise px-1.5 py-0.5 font-mono text-[11px] text-fg2"
-                      >
-                        {t(`goal.evidence.kind.${item.kind}`)} · {item.ref}
-                        {item.note !== undefined && (
-                          <span className="ml-1 font-sans text-muted">{item.note}</span>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
                 </div>
-              )}
-            </li>
-          ))}
+                <p className="mt-1.5 whitespace-pre-wrap break-words text-fg2">
+                  {evaluation.reason}
+                </p>
+                {evaluation.evidence.length > 0 && (
+                  <div className="mt-1.5">
+                    <span className="text-[11px] text-muted">{t('goal.panel.evidence')}：</span>
+                    <ul className="mt-1 flex flex-wrap gap-1">
+                      {evaluation.evidence.map((item, evidenceIndex) => (
+                        <li
+                          key={`${item.kind}-${item.ref}-${evidenceIndex}`}
+                          title={item.note}
+                          className="max-w-full truncate rounded-[5px] bg-raise px-1.5 py-0.5 font-mono text-[11px] text-fg2"
+                        >
+                          {t(`goal.evidence.kind.${item.kind}`)} · {item.ref}
+                          {item.note !== undefined && (
+                            <span className="ml-1 font-sans text-muted">{item.note}</span>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </li>
+            )
+          })}
         </ol>
       )}
     </section>
@@ -121,6 +133,25 @@ const NO_USAGE: TokenUsage = { inputTokens: 0, outputTokens: 0 }
 function goalTokenText(usage: TokenUsage): string | undefined {
   const total = usage.inputTokens + usage.outputTokens
   return total > 0 ? formatTokens(total) : undefined
+}
+
+/** 元信息的一行：各项之间用淡色圆点隔开；圆点跟着前一项走，窄栏换行时不会落到行首。 */
+function GoalMeta({ children }: { readonly children: ReactNode }) {
+  const items = Children.toArray(children)
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11.5px] text-muted">
+      {items.map((item, index) => (
+        <span key={index} className="inline-flex items-center gap-x-1.5">
+          {item}
+          {index < items.length - 1 && (
+            <span aria-hidden className="text-faint">
+              ·
+            </span>
+          )}
+        </span>
+      ))}
+    </div>
+  )
 }
 
 /** 最近一次已结束目标的只读摘要：条件、结局与判定时间线，供结果卡「查看目标」跳进面板后阅读。 */
@@ -147,19 +178,13 @@ function EndedGoalSummary({
           {reason !== undefined && <span className="text-muted">{reason}</span>}
         </div>
         <p className="mt-1.5 whitespace-pre-wrap break-words text-ui text-fg">{goal.condition}</p>
-        <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-muted">
-          <span>
-            {t('goal.panel.endedSummary', {
-              turns: ended?.turns ?? goal.turnIds.length,
-              duration: formatGoalDuration(ended?.durationMs ?? goal.activeMs),
-            })}
-          </span>
-          <span>
-            {t('goal.panel.budget')} ·{' '}
-            {t('goal.panel.turns', { used: goal.turnIds.length, max: goal.limits.maxTurns })}
-          </span>
-          {tokens !== undefined && <span>{t('goal.panel.tokens', { tokens })}</span>}
-        </div>
+        <GoalMeta>
+          {t('goal.panel.endedSummary', {
+            turns: ended?.turns ?? goal.turnIds.length,
+            duration: formatGoalDuration(ended?.durationMs ?? goal.activeMs),
+          })}
+          {tokens !== undefined && t('goal.panel.tokens', { tokens })}
+        </GoalMeta>
         {detail !== undefined && (
           <p className="mt-1.5 whitespace-pre-wrap break-words text-note text-muted">{detail}</p>
         )}
@@ -339,17 +364,11 @@ function OpenGoal({
         ) : (
           <p className="mt-1.5 whitespace-pre-wrap break-words text-ui text-fg">{goal.condition}</p>
         )}
-        <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-muted">
-          <span>
-            {t('goal.panel.budget')} ·{' '}
-            {t('goal.panel.turns', { used: goal.turnIds.length, max: goal.limits.maxTurns })}
-          </span>
-          <span>
-            {t('goal.panel.duration')} {formatGoalDuration(elapsed)} /{' '}
-            {formatGoalDuration(goal.limits.maxDurationMs)}
-          </span>
-          {tokens !== undefined && <span>{t('goal.panel.tokens', { tokens })}</span>}
-        </div>
+        <GoalMeta>
+          {`${t('goal.panel.budget')} ${t('goal.panel.turns', { used: goal.turnIds.length, max: goal.limits.maxTurns })}`}
+          {`${t('goal.panel.duration')} ${formatGoalDuration(elapsed)} / ${formatGoalDuration(goal.limits.maxDurationMs)}`}
+          {tokens !== undefined ? t('goal.panel.tokens', { tokens }) : undefined}
+        </GoalMeta>
         {detail !== undefined && (
           <p className="mt-1.5 whitespace-pre-wrap break-words text-note text-muted">{detail}</p>
         )}
