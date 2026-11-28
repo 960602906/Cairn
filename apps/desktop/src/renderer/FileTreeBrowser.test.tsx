@@ -346,6 +346,8 @@ describe('FileTreeBrowser', () => {
     expect(screen.queryByText(project.path)).toBeNull()
     await userEvent.type(screen.getByLabelText('搜索文件'), 'zzz')
     expect(screen.queryByText('notes.txt')).toBeNull()
+    // 搜索无结果时说“没有匹配”，而不是把目录误报成空的。
+    expect(screen.getByText('没有匹配的文件。')).toBeTruthy()
     await userEvent.clear(screen.getByLabelText('搜索文件'))
 
     await userEvent.click(screen.getByRole('button', { name: '显示隐藏文件' }))
