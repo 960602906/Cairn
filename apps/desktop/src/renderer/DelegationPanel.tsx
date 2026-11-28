@@ -120,7 +120,11 @@ export function DelegationPanel({
   }, [entry, inspectRun, sessionId, selectedRunId])
 
   if (delegation === undefined) {
-    return <PanelEmpty icon={<GitBranch />}>{t('sidePanel.emptyDelegation')}</PanelEmpty>
+    return (
+      <PanelEmpty icon={<GitBranch />} hint={t('sidePanel.emptyDelegationHint')}>
+        {t('sidePanel.emptyDelegation')}
+      </PanelEmpty>
+    )
   }
   const known = new Set((view?.delegations ?? []).map((item) => item.childRunId))
   return (

@@ -31,6 +31,7 @@ describe('SessionBriefPanel', () => {
   it('shows the empty hint, then saves an edited brief', async () => {
     const { updateBrief } = setup(undefined)
     expect(screen.getByText(/还没有会话要点/)).toBeTruthy()
+    expect(screen.getByText('随对话自动维护，可手动编辑')).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: '编辑' }))
     await userEvent.type(screen.getByRole('textbox', { name: '编辑' }), '只改前端')
     await userEvent.click(screen.getByRole('button', { name: '保存' }))
