@@ -9,7 +9,7 @@
  *   目录可由供应商插件（只有数据的 JSON 文件）扩展，插件在同一个对话框里安装与卸载。
  * - 弹窗分两段：上方「接入」收名称、Base URL（可切换国际 / 中国大陆）、Key 与测试连接；
  *   下方「模型」是主内容——拉取到的与已配置的合并成可换行的卡片网格（宽时两列），
- *   每张卡片一个安静的开关，点「编辑」打开独立参数弹窗（显示名称、上下文、输出上限、能力与默认模型）。
+ *   每张卡片压成单行：左开关与显示名称，右侧弱化元信息与纯图标编辑；型号 ID 只留在参数弹窗。
  *   拉取结果保存在配置中，下次打开直接显示，不用重新拉取；手动添加收在列表底部。
  * - 测试连接默认只测一个模型（默认模型或第一个启用的）；测试全部模型要再确认一次，避免消耗额度或触发限流。
  * - 保存时先写 Key，Key 写入失败就不改设置；设置写入失败时撤回刚写入的新 Key，并就地说明。
@@ -1462,7 +1462,7 @@ function CapabilityRow({
   )
 }
 
-/** 模型卡片：网格里的紧凑单元——开关、名称层级、徽章与低调的「编辑」。 */
+/** 模型卡片：约 38px 的单行单元——开关、截断名称、右侧元信息与纯图标编辑。 */
 function ModelCard({
   row,
   enabled,
@@ -1479,79 +1479,58 @@ function ModelCard({
   const { t } = useTranslation('settings')
   const configured = row.profile !== undefined
   const title = row.displayName && row.displayName !== row.id ? row.displayName : row.id
-  const showId = title !== row.id
+  const muted = !configured || !enabled
   return (
     <li
       className={cn(
-        'flex min-w-0 flex-col gap-2 rounded-[10px] bg-paper px-3 py-2.5 shadow-[inset_0_0_0_0.5px_var(--hair2)]',
+        'flex h-[38px] min-w-0 items-center gap-2 rounded-[10px] bg-paper py-0 pr-1.5 pl-3 shadow-[inset_0_0_0_0.5px_var(--hair2)]',
         !configured && 'opacity-90',
       )}
     >
-      <div className="flex items-start gap-2">
-        <Switch
-          checked={enabled}
-          disabled={isDefault}
-          title={isDefault ? t('providers.model.defaultHint') : undefined}
-          aria-label={
-            configured
-              ? t('providers.model.enable', { name: title })
-              : t('providers.model.add', { name: title })
-          }
-          onCheckedChange={onToggle}
-          className={cn('mt-0.5', isDefault && 'disabled:opacity-100')}
-        />
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-start gap-1.5">
-            <div className="min-w-0 flex-1">
-              {showId ? (
-                <span
-                  className={cn(
-                    'block truncate text-[13px] font-medium',
-                    configured ? 'text-fg' : 'text-muted',
-                  )}
-                >
-                  {title}
-                </span>
-              ) : (
-                <code
-                  className={cn(
-                    'block truncate font-mono text-[12.5px] font-medium [font-variant-ligatures:none]',
-                    configured ? 'text-fg' : 'text-muted',
-                  )}
-                >
-                  {row.id}
-                </code>
-              )}
-              {showId && (
-                <code className="mt-0.5 block truncate font-mono text-[11.5px] text-muted [font-variant-ligatures:none]">
-                  {row.id}
-                </code>
-              )}
-            </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-7 shrink-0 px-1.5 text-[12.5px] text-muted hover:text-fg"
-              aria-label={t('providers.model.editAction', { name: title })}
-              onClick={onEdit}
-            >
-              <SquarePen className="size-3.5" />
-              {t('providers.model.edit')}
-            </Button>
-          </div>
-          <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
-            {isDefault && <Tag tone="ok">{t('providers.default')}</Tag>}
-            {row.profile?.supportsTools === false && (
-              <span className="text-[11px] text-muted">{t('providers.model.noTools')}</span>
-            )}
-            {row.contextWindow !== undefined && (
-              <span className="text-[11px] tabular text-muted">
-                {formatTokens(row.contextWindow)}
-              </span>
-            )}
-          </div>
-        </div>
-      </div>
+      <Switch
+        checked={enabled}
+        disabled={isDefault}
+        title={isDefault ? t('providers.model.defaultHint') : undefined}
+        aria-label={
+          configured
+            ? t('providers.model.enable', { name: title })
+            : t('providers.model.add', { name: title })
+        }
+        onCheckedChange={onToggle}
+        className={cn(isDefault && 'disabled:opacity-100')}
+      />
+      <span
+        title={row.id}
+        className={cn(
+          'min-w-0 shrink truncate text-[13px] font-medium tracking-[-0.005em]',
+          muted ? 'text-muted' : 'text-fg',
+        )}
+      >
+        {title}
+      </span>
+      <span className="min-w-2 flex-1" aria-hidden="true" />
+      <span className="flex shrink-0 items-center gap-1.5">
+        {isDefault && <Tag tone="ok">{t('providers.default')}</Tag>}
+        {row.profile?.supportsTools === false && (
+          <span className="whitespace-nowrap text-[11px] text-muted">
+            {t('providers.model.noTools')}
+          </span>
+        )}
+        {row.contextWindow !== undefined && (
+          <span className="whitespace-nowrap text-[11px] tabular text-muted">
+            {formatTokens(row.contextWindow)}
+          </span>
+        )}
+      </span>
+      <IconButton
+        label={t('providers.model.editAction', { name: title })}
+        title={t('providers.model.edit')}
+        size="icon-sm"
+        className="text-muted hover:text-fg"
+        onClick={onEdit}
+      >
+        <SquarePen />
+      </IconButton>
     </li>
   )
 }
