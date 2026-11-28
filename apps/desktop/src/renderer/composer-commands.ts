@@ -200,26 +200,16 @@ export interface FilterableComposerCommand {
 }
 
 /**
- * `/goal` 后面的文字：空是查看状态；恰好是 `status|pause|resume|clear` 是对应的操作；
- * 恰好是 `set` 表示条件为空的新建；以 `set ` 开头时去掉前缀；其余整段都是完成条件。
- * 因此“clear the cache”仍然是一个条件，不会被误认成子命令。
+ * `/goal` 与 `/plan` 对称：空参数只切换目标模式；非空整段都是要发送的任务描述
+ * （暂停 / 恢复 / 清除走 GoalBar，不再占用子命令，以免与“命令后的文字即提示”冲突）。
  */
 export type GoalCommandAction =
-  | { readonly action: 'set'; readonly condition: string }
-  | { readonly action: 'status' }
-  | { readonly action: 'pause' }
-  | { readonly action: 'resume' }
-  | { readonly action: 'clear' }
+  { readonly action: 'toggle' } | { readonly action: 'send'; readonly prompt: string }
 
 export function parseGoalCommand(args: string): GoalCommandAction {
   const text = args.trim()
-  if (text === '' || text === 'status') return { action: 'status' }
-  if (text === 'pause') return { action: 'pause' }
-  if (text === 'resume') return { action: 'resume' }
-  if (text === 'clear') return { action: 'clear' }
-  if (text === 'set') return { action: 'set', condition: '' }
-  if (text.startsWith('set ')) return { action: 'set', condition: text.slice('set '.length).trim() }
-  return { action: 'set', condition: text }
+  if (text === '') return { action: 'toggle' }
+  return { action: 'send', prompt: text }
 }
 
 /** 目标命令失败时指令提示用的 i18n key；未知错误落到通用提示。 */

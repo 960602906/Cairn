@@ -85,34 +85,16 @@ describe('parseComposerCommand', () => {
 })
 
 describe('parseGoalCommand (ADR-0047)', () => {
-  it('opens status without arguments and recognizes the control words exactly', () => {
-    expect(parseGoalCommand('')).toEqual({ action: 'status' })
-    expect(parseGoalCommand('  status ')).toEqual({ action: 'status' })
-    expect(parseGoalCommand('pause')).toEqual({ action: 'pause' })
-    expect(parseGoalCommand('resume')).toEqual({ action: 'resume' })
-    expect(parseGoalCommand('clear')).toEqual({ action: 'clear' })
-  })
-
-  it('treats `set` as an empty condition and strips the prefix only for `set `', () => {
-    expect(parseGoalCommand('set')).toEqual({ action: 'set', condition: '' })
-    expect(parseGoalCommand('set   测试全部通过 ')).toEqual({
-      action: 'set',
-      condition: '测试全部通过',
-    })
-    expect(parseGoalCommand('set\n第二行')).toEqual({ action: 'set', condition: 'set\n第二行' })
-  })
-
-  it('keeps other text as the condition, including words that look like controls', () => {
-    expect(parseGoalCommand('测试全部通过')).toEqual({ action: 'set', condition: '测试全部通过' })
+  it('toggles with no args and sends any following text as the prompt', () => {
+    expect(parseGoalCommand('')).toEqual({ action: 'toggle' })
+    expect(parseGoalCommand('  ')).toEqual({ action: 'toggle' })
+    expect(parseGoalCommand('测试全部通过')).toEqual({ action: 'send', prompt: '测试全部通过' })
     expect(parseGoalCommand('clear the cache')).toEqual({
-      action: 'set',
-      condition: 'clear the cache',
+      action: 'send',
+      prompt: 'clear the cache',
     })
-    expect(parseGoalCommand('Clear')).toEqual({ action: 'set', condition: 'Clear' })
-    expect(parseGoalCommand('resume the migration')).toEqual({
-      action: 'set',
-      condition: 'resume the migration',
-    })
+    expect(parseGoalCommand('pause')).toEqual({ action: 'send', prompt: 'pause' })
+    expect(parseGoalCommand('status')).toEqual({ action: 'send', prompt: 'status' })
   })
 
   it('registers /goal with a text argument and maps failures to notices', () => {

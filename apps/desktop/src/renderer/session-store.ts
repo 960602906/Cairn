@@ -265,8 +265,11 @@ export interface SessionActions {
   ): Promise<boolean>
   /** 重新生成这一轮的回复：回退这一轮并按原输入重新开始。失败时返回 false。 */
   regenerate(messageId: string): Promise<boolean>
-  /** 新建目标并立即开始第一轮（ADR-0047）；失败时返回错误码。 */
-  setGoal(sessionId: string, condition: string): Promise<GoalActionOutcome>
+  /**
+   * 新建目标并立即开始第一轮（ADR-0047）；失败时返回错误码。
+   * `prompt` 是第一轮用户消息；省略时用 `condition`。
+   */
+  setGoal(sessionId: string, condition: string, prompt?: string): Promise<GoalActionOutcome>
   /** 暂停目标的自动续轮；不中止正在跑的一轮。 */
   pauseGoal(sessionId: string): Promise<GoalActionOutcome>
   /** 恢复暂停的目标；预算耗尽时只触发最终判定，不开始新轮。 */
@@ -1229,11 +1232,15 @@ export function createSessionStore(api: MainApi): SessionStore {
         return sent !== undefined
       },
 
-      async setGoal(sessionId, condition) {
+      async setGoal(sessionId, condition, prompt) {
         // 主进程会立即开始第一轮；先标记等待，turn.started 到达时由事件清除。
         setAwaiting(sessionId, true)
         try {
-          await api.request('goal.set', { sessionId, condition })
+          await api.request('goal.set', {
+            sessionId,
+            condition,
+            ...(prompt !== undefined && prompt.trim() !== '' ? { prompt: prompt.trim() } : {}),
+          })
           return { ok: true }
         } catch (error) {
           setAwaiting(sessionId, false)

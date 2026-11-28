@@ -10,10 +10,10 @@
  * - 输入 `@` 弹出文件与文件夹候选（ComposerMentions，ADR-0037），发送时主进程把引用的内容附给模型。
  * - 文本框下面叠一层高亮（ComposerHighlight）：开头的指令、`@` 引用、网址和代码片段有底色或下划线；
  *   文本框自己的文字透明，只显示光标和选区。
- * - 下方左边是 Agent（当前会话使用哪一个，M6-08）、权限 / 计划模式合并菜单（上半部分选择只读 /
- *   询问 / 自动 / 完全访问，下半部分切换计划模式）与 Git 分支切换（非 Git 仓库时不出现；项目在
- *   顶栏面包屑里，不在这里重复），右边是模型切换（触发按钮只显示模型名，只改当前会话，下一轮生效）、上下文
- *   占用圆环（点击显示最近用量与分类占比）与发送 / 停止按钮。卡片下面不再单独占一行。
+ * - 下方左边是 Agent（当前会话使用哪一个，M6-08）、权限 / 计划 / 目标模式合并菜单（上半部分选择只读 /
+ *   询问 / 自动 / 完全访问；完全访问用危险色；下半部分切换计划或目标，二者互斥）与 Git 分支切换
+ *   （非 Git 仓库时不出现；项目在顶栏面包屑里，不在这里重复），右边是模型切换（触发按钮只显示模型名，
+ *   只改当前会话，下一轮生效）、上下文占用圆环（点击显示最近用量与分类占比）与发送 / 停止按钮。
  */
 import {
   ArrowUp,
@@ -25,6 +25,7 @@ import {
   ShieldCheck,
   ShieldOff,
   Square,
+  Target,
   Zap,
 } from 'lucide-react'
 import {
@@ -38,7 +39,7 @@ import {
   type SetStateAction,
 } from 'react'
 import { useTranslation } from 'react-i18next'
-import { openGoal, type RunView, type SessionView } from '@cairn/core'
+import { openGoal, resolveGoalModeIntent, type RunView, type SessionView } from '@cairn/core'
 import { translateError } from '@cairn/i18n'
 import { GOAL_CONDITION_MAX } from '@cairn/protocol'
 import type {
@@ -168,19 +169,24 @@ const PERMISSION_ICONS = {
 } as const
 
 /**
- * 权限与计划模式的合并菜单：三个控件收成两个。
- * 触发按钮显示当前权限模式；计划模式开启时在末尾加“· 计划”，并让读屏读出计划模式已开启。
- * 菜单上半部分选择权限模式（全局设置），下半部分切换计划模式；`/plan` 与快捷键仍然可用。
+ * 权限与计划 / 目标模式的合并菜单：三个控件收成两个。
+ * 触发按钮显示当前权限模式；计划或目标开启时在末尾加“· 计划 / · 目标”（互斥），并让读屏读出。
+ * 菜单上半部分选择权限模式（全局设置；完全访问用危险色），下半部分切换计划或目标；
+ * `/plan`、`/goal` 与计划快捷键仍然可用。点选计划 / 目标本身不暂停进行中的目标，只有发送才生效。
  */
 export function ModeMenu({
   planMode,
+  goalMode,
   onTogglePlan,
+  onToggleGoal,
   open,
   onOpenChange,
   returnFocus,
 }: {
   readonly planMode: boolean
+  readonly goalMode: boolean
   readonly onTogglePlan: () => void
+  readonly onToggleGoal: () => void
   /** 由 `/permissions` 打开；省略时菜单自己管理开关。 */
   readonly open?: boolean | undefined
   readonly onOpenChange?: ((open: boolean) => void) | undefined
@@ -192,6 +198,7 @@ export function ModeMenu({
   const updateSettings = useSessionStore((s) => s.updateSettings)
   const Icon = PERMISSION_ICONS[mode]
   const modeLabel = t(`composer.permission.${mode}`)
+  const fullAccess = mode === 'full-access'
   const interactedOutside = useRef(false)
   const currentItem = useRef<HTMLDivElement>(null)
   const [internalOpen, setInternalOpen] = useState(false)
@@ -209,6 +216,11 @@ export function ModeMenu({
     }, 0)
     return () => window.clearTimeout(timer)
   }, [isOpen])
+  const ariaLabel = planMode
+    ? t('composer.mode.labelWithPlan', { mode: modeLabel })
+    : goalMode
+      ? t('composer.mode.labelWithGoal', { mode: modeLabel })
+      : t('composer.permission.label', { mode: modeLabel })
   return (
     <DropdownMenu
       open={isOpen}
@@ -219,22 +231,26 @@ export function ModeMenu({
       }}
     >
       <DropdownMenuTrigger
-        aria-label={
-          planMode
-            ? t('composer.mode.labelWithPlan', { mode: modeLabel })
-            : t('composer.permission.label', { mode: modeLabel })
-        }
+        aria-label={ariaLabel}
         title={t('composer.mode.title')}
         className="flex h-7 items-center gap-1.5 rounded-item px-2 text-note text-fg2 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent [&_svg]:size-3.5"
       >
-        <Icon className="text-muted" />
-        {modeLabel}
+        <Icon className={fullAccess ? 'text-danger' : 'text-muted'} />
+        <span className={fullAccess ? 'text-danger' : undefined}>{modeLabel}</span>
         {planMode && (
           <>
             <span aria-hidden className="text-faint">
               ·
             </span>
             <span className="text-accent">{t('composer.mode.plan')}</span>
+          </>
+        )}
+        {goalMode && (
+          <>
+            <span aria-hidden className="text-faint">
+              ·
+            </span>
+            <span className="text-accent">{t('composer.mode.goal')}</span>
           </>
         )}
         <ChevronDown className="text-faint" />
@@ -256,10 +272,12 @@ export function ModeMenu({
         <DropdownMenuLabel>{t('composer.permission.title')}</DropdownMenuLabel>
         {PERMISSION_MODES.map((option) => {
           const OptionIcon = PERMISSION_ICONS[option]
+          const danger = option === 'full-access'
           return (
             <DropdownMenuItem
               key={option}
               ref={option === mode ? currentItem : undefined}
+              tone={danger ? 'danger' : 'default'}
               className="h-auto items-start py-1.5"
               onSelect={() => {
                 if (option !== mode) void updateSettings({ permissionMode: option })
@@ -268,7 +286,7 @@ export function ModeMenu({
               <OptionIcon className="mt-0.5" />
               <span className="flex flex-1 flex-col">
                 <span>{t(`composer.permission.${option}`)}</span>
-                <span className="text-note text-muted">
+                <span className={danger ? 'text-note text-danger/80' : 'text-note text-muted'}>
                   {t(`composer.permission.${option}.hint`)}
                 </span>
               </span>
@@ -286,6 +304,14 @@ export function ModeMenu({
             </span>
           </span>
           {planMode && <Check className="mt-0.5 text-fg!" />}
+        </DropdownMenuItem>
+        <DropdownMenuItem className="h-auto items-start py-1.5" onSelect={onToggleGoal}>
+          <Target className="mt-0.5" />
+          <span className="flex flex-1 flex-col">
+            <span>{t('composer.goal.toggle')}</span>
+            <span className="text-note text-muted">{t('composer.goal.hint')}</span>
+          </span>
+          {goalMode && <Check className="mt-0.5 text-fg!" />}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -513,9 +539,6 @@ export function Composer({
   const renameSession = useSessionStore((s) => s.renameSession)
   const setSessionAgent = useSessionStore((s) => s.setSessionAgent)
   const setGoal = useSessionStore((s) => s.setGoal)
-  const pauseGoal = useSessionStore((s) => s.pauseGoal)
-  const resumeGoal = useSessionStore((s) => s.resumeGoal)
-  const clearGoal = useSessionStore((s) => s.clearGoal)
   const permissionMode =
     useSessionStore((s) => s.settings?.permissionMode) ?? DEFAULT_PERMISSION_MODE
   const agents = useSessionStore((s) => s.agents) ?? []
@@ -536,6 +559,7 @@ export function Composer({
   const [savedDraft] = useState(() => readComposerDraft(draftKey))
   const [text, setTextState] = useState(savedDraft.text)
   const [planMode, setPlanModeState] = useState(savedDraft.planMode)
+  const [goalMode, setGoalModeState] = useState(savedDraft.goalMode)
   const [attachments, setAttachmentsState] = useState<readonly PendingAttachment[]>(
     savedDraft.attachments,
   )
@@ -543,18 +567,24 @@ export function Composer({
    * 草稿在 setter 里同步写入，而不是等 effect：`/settings` 等指令会立刻切走页面，
    * 组件在 effect 之前就卸载了，晚一步写会把已经清空的输入框又留成旧草稿。
    */
-  const draftState = useRef({ text, planMode, attachments })
+  const draftState = useRef({ text, planMode, goalMode, attachments })
   const writeDraft = (next: {
     text: string
     planMode: boolean
+    goalMode: boolean
     attachments: readonly PendingAttachment[]
   }) => {
-    draftState.current = next
+    // 计划与目标互斥：同时为 true 时只保留后写入的那一侧（调用方已保证）。
+    const plan = next.planMode
+    const goal = !plan && next.goalMode
+    const normalized = { ...next, planMode: plan, goalMode: goal }
+    draftState.current = normalized
     // 图片预览是本地 data URL，只留在内存里；草稿只记可以重新读取的引用。
     writeComposerDraft(draftKey, {
-      text: next.text,
-      planMode: next.planMode,
-      attachments: next.attachments.map(({ preview: _preview, ...attachment }) => attachment),
+      text: normalized.text,
+      planMode: normalized.planMode,
+      goalMode: normalized.goalMode,
+      attachments: normalized.attachments.map(({ preview: _preview, ...attachment }) => attachment),
     })
   }
   const setText = (next: SetStateAction<string>) => {
@@ -564,8 +594,23 @@ export function Composer({
   }
   const setPlanMode = (next: SetStateAction<boolean>) => {
     const value = typeof next === 'function' ? next(draftState.current.planMode) : next
-    writeDraft({ ...draftState.current, planMode: value })
+    writeDraft({
+      ...draftState.current,
+      planMode: value,
+      goalMode: value ? false : draftState.current.goalMode,
+    })
     setPlanModeState(value)
+    if (value) setGoalModeState(false)
+  }
+  const setGoalMode = (next: SetStateAction<boolean>) => {
+    const value = typeof next === 'function' ? next(draftState.current.goalMode) : next
+    writeDraft({
+      ...draftState.current,
+      goalMode: value,
+      planMode: value ? false : draftState.current.planMode,
+    })
+    setGoalModeState(value)
+    if (value) setPlanModeState(false)
   }
   const setAttachments = (next: SetStateAction<readonly PendingAttachment[]>) => {
     const value = typeof next === 'function' ? next(draftState.current.attachments) : next
@@ -845,6 +890,43 @@ export function Composer({
     textarea.current?.focus()
   }
 
+  /** 目标模式发送：有可验证条件则 setGoal（原文作首条消息）；否则普通轮次并提示未启动。 */
+  const sendGoalPrompt = async (
+    draft: string,
+    pendingAttachments: readonly PendingAttachment[],
+  ): Promise<boolean> => {
+    const current = view === undefined ? undefined : openGoal(view)
+    if (current !== undefined) {
+      // 已有未结束目标：按普通消息发，计入目标活动轮次；不新建。
+      return await sendPrompt(draft, 'normal', {
+        ...referencesOf(draft),
+        attachments: pendingAttachments,
+      })
+    }
+    const intent = resolveGoalModeIntent(draft)
+    if (intent.kind === 'skip') {
+      const sent = await sendPrompt(draft, 'normal', {
+        ...referencesOf(draft),
+        attachments: pendingAttachments,
+      })
+      if (sent) showNotice('composer.goal.skipped', 'muted', 'goal')
+      return sent
+    }
+    if (intent.condition.length > GOAL_CONDITION_MAX) {
+      showNotice('composer.command.goal.tooLong', 'muted', 'goal', {
+        max: String(GOAL_CONDITION_MAX),
+      })
+      return false
+    }
+    const outcome = await setGoal(sessionId, intent.condition, draft)
+    if (outcome.ok) {
+      showNotice('composer.command.goal.started', 'ok', 'goal')
+      return true
+    }
+    showNotice(goalErrorNoticeKey(outcome.code), 'muted', 'goal')
+    return false
+  }
+
   const send = async () => {
     if (!canSend) return
     const draft = text
@@ -854,18 +936,24 @@ export function Composer({
     }
     recordHistory(draft)
     const pendingAttachments = draftState.current.attachments
+    const sendingGoal = goalMode && !planMode
     setText('')
     setAttachments([])
     setSending(true)
     // 用户主动发送时即使之前往上翻过，也回到最新一轮。
     onPromptSent?.()
-    const sent = await sendPrompt(draft, planMode ? 'plan' : 'normal', {
-      ...referencesOf(draft),
-      attachments: pendingAttachments,
-    })
+    const sent = sendingGoal
+      ? await sendGoalPrompt(draft, pendingAttachments)
+      : await sendPrompt(draft, planMode ? 'plan' : 'normal', {
+          ...referencesOf(draft),
+          attachments: pendingAttachments,
+        })
     setSending(false)
-    // 计划模式只对这一轮生效，发出后立即退出，避免后续消息仍被当作只读计划拦截。
-    if (sent) setPlanMode(false)
+    // 计划 / 目标模式只对这一轮生效，发出后立即退出。
+    if (sent) {
+      setPlanMode(false)
+      setGoalMode(false)
+    }
     if (!sent) {
       setText((current) => (current === '' ? draft : current))
       setAttachments((current) => (current.length === 0 ? pendingAttachments : current))
@@ -900,7 +988,10 @@ export function Composer({
         skills: [command.name],
       })
       setSending(false)
-      if (sent) setPlanMode(false)
+      if (sent) {
+        setPlanMode(false)
+        setGoalMode(false)
+      }
       if (!sent) restore()
       textarea.current?.focus()
       return
@@ -917,101 +1008,29 @@ export function Composer({
           onPromptSent?.()
           const sent = await sendPrompt(args, 'plan', referencesOf(args))
           setSending(false)
-          if (sent) setPlanMode(false)
+          if (sent) {
+            setPlanMode(false)
+            setGoalMode(false)
+          }
           if (!sent) restore()
         }
         break
       case 'goal': {
         const action = parseGoalCommand(args)
-        const current = view === undefined ? undefined : openGoal(view)
-        if (action.action === 'status') {
-          // 有未结束目标，或只有历史目标时，都打开面板；完全没有目标才提示。
-          const hasHistory =
-            view !== undefined &&
-            view.goalOrder.some((goalId) => view.goals[goalId]?.status === 'ended')
-          if (current !== undefined || hasHistory) {
-            if (onOpenPanel !== undefined) {
-              onOpenPanel('goal')
-              keepFocus = false
-            } else {
-              restore()
-              showNotice('composer.command.goal.none', 'muted', 'goal')
-            }
-          } else {
-            restore()
-            showNotice('composer.command.goal.none', 'muted', 'goal')
-          }
+        if (action.action === 'toggle') {
+          setGoalMode((on) => !on)
           break
         }
-        if (action.action === 'pause') {
-          // 暂停 / 清除不清空草稿：用户往往还要接着用 `/goal` 查看或恢复。
-          restore()
-          if (current === undefined) {
-            showNotice('composer.command.goal.none', 'muted', 'goal')
-            break
-          }
-          const outcome = await pauseGoal(sessionId)
-          showNotice(
-            outcome.ok ? 'composer.command.goal.paused' : goalErrorNoticeKey(outcome.code),
-            outcome.ok ? 'ok' : 'muted',
-            'goal',
-          )
-          break
-        }
-        if (action.action === 'clear') {
-          restore()
-          if (current === undefined) {
-            showNotice('composer.command.goal.none', 'muted', 'goal')
-            break
-          }
-          const outcome = await clearGoal(sessionId)
-          showNotice(
-            outcome.ok ? 'composer.command.goal.cleared' : goalErrorNoticeKey(outcome.code),
-            outcome.ok ? 'ok' : 'muted',
-            'goal',
-          )
-          break
-        }
-        if (action.action === 'resume') {
-          if (current === undefined) {
-            restore()
-            showNotice('composer.command.goal.none', 'muted', 'goal')
-            break
-          }
-          if (current.status === 'active') {
-            restore()
-            showNotice('composer.command.goal.active', 'muted', 'goal')
-            break
-          }
-          const outcome = await resumeGoal(sessionId)
-          if (outcome.ok) showNotice('composer.command.goal.resumed', 'ok', 'goal')
-          else {
-            restore()
-            showNotice(goalErrorNoticeKey(outcome.code), 'muted', 'goal')
-          }
-          break
-        }
-        const condition = action.condition.trim()
-        if (condition === '') {
-          restore()
-          showNotice('composer.command.goal.empty', 'muted', 'goal')
-          break
-        }
-        if (condition.length > GOAL_CONDITION_MAX) {
-          restore()
-          showNotice('composer.command.goal.tooLong', 'muted', 'goal', {
-            max: String(GOAL_CONDITION_MAX),
-          })
-          break
-        }
-        const outcome = await setGoal(sessionId, condition)
-        if (outcome.ok) {
+        recordHistory(`/goal ${action.prompt}`)
+        setSending(true)
+        onPromptSent?.()
+        const sent = await sendGoalPrompt(action.prompt, [])
+        setSending(false)
+        if (sent) {
           setPlanMode(false)
-          showNotice('composer.command.goal.started', 'ok', 'goal')
-        } else {
-          restore()
-          showNotice(goalErrorNoticeKey(outcome.code), 'muted', 'goal')
+          setGoalMode(false)
         }
+        if (!sent) restore()
         break
       }
       case 'model': {
@@ -1450,7 +1469,13 @@ export function Composer({
                     ? commandOptionId(filteredCommands[activeCommandIndex]!)
                     : undefined
               }
-              placeholder={planMode ? t('composer.plan.placeholder') : t('input.placeholder')}
+              placeholder={
+                planMode
+                  ? t('composer.plan.placeholder')
+                  : goalMode
+                    ? t('composer.goal.placeholder')
+                    : t('input.placeholder')
+              }
               value={text}
               onChange={(e) => {
                 const next = e.target.value
@@ -1487,7 +1512,9 @@ export function Composer({
             />
             <ModeMenu
               planMode={planMode}
+              goalMode={goalMode}
               onTogglePlan={() => setPlanMode((on) => !on)}
+              onToggleGoal={() => setGoalMode((on) => !on)}
               open={modeMenuOpen}
               onOpenChange={setModeMenuOpen}
               returnFocus={() => textarea.current?.focus()}

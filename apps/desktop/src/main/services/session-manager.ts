@@ -1047,6 +1047,8 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     params: Parameters<SessionCommands['setGoal']>[0],
   ): Promise<{ goalId: string; messageId: string }> {
     const { sessionId, condition } = params
+    // 第一轮消息优先用用户原文（目标模式入口）；省略时退回条件（兼容旧调用）。
+    const prompt = (params.prompt ?? condition).trim()
     return withGoalLock(sessionId, () => {
       if (closed) throw new RpcError(SessionErrorCode.Closed)
       requireGoalCapable(sessionId)
@@ -1076,7 +1078,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       try {
         const started = runPrompt({
           sessionId,
-          content: [{ type: 'text', text: condition }],
+          content: [{ type: 'text', text: prompt }],
         })
         if (started === undefined) throw new RpcError(SessionErrorCode.Busy, { sessionId })
         return { goalId, messageId: started.messageId }

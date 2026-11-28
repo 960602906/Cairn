@@ -1,7 +1,7 @@
 /**
  * 新对话首页与会话内输入框共用的指令逻辑（#163 之后的对齐）。
  *
- * 会话页可以把 `/files` 等指令交给右侧面板，新对话页还没有会话，只能识别 `/plan`；
+ * 会话页可以把 `/files` 等指令交给右侧面板，新对话页还没有会话，只能识别 `/plan` 与 `/goal`；
  * 两边共用「可用指令 → 面板 → 草稿解析 → 发送参数」这段代码，避免新对话页漏掉技能、
  * 高亮和发送时的 skills 负载。
  */
@@ -47,7 +47,7 @@ export interface CommandActions {
 
 /**
  * 内置指令 + 已启用的项目 / 本机技能。新对话页只保留能在会话创建前执行的指令：
- * `/plan` 和技能；其余指令要等会话与右侧工作台存在之后才有意义。
+ * `/plan`、`/goal` 和技能；其余指令要等会话与右侧工作台存在之后才有意义。
  */
 export function availableCommands(
   skills: readonly SkillSummary[],
@@ -56,8 +56,10 @@ export function availableCommands(
   includeSessionCommands = true,
 ): readonly AvailableComposerCommand[] {
   const commands: AvailableComposerCommand[] = COMPOSER_COMMANDS.filter((command) => {
-    // 新对话页：`/plan` 可执行；`/agent` 打开选择器。其余会话内指令等创建后再用。
-    if (!includeSessionCommands) return command.id === 'plan' || command.id === 'agent'
+    // 新对话页：`/plan`、`/goal` 可执行；`/agent` 打开选择器。其余会话内指令等创建后再用。
+    if (!includeSessionCommands) {
+      return command.id === 'plan' || command.id === 'goal' || command.id === 'agent'
+    }
     if (command.panel !== undefined) return actions.onOpenPanel !== undefined
     if (command.id === 'new' || command.id === 'clear') return actions.onNewChat !== undefined
     if (command.id === 'search') return actions.onOpenSearch !== undefined
@@ -130,61 +132,84 @@ export function commandPanel(
 }
 
 export interface ParsedPrompt {
-  /** 去掉 `/技能名` 或 `/plan 任务` 之后要发送的任务描述。 */
+  /** 去掉 `/技能名`、`/plan 任务` 或 `/goal 任务` 之后要发送的任务描述。 */
   readonly draft: string
   readonly plan: boolean
+  readonly goal: boolean
   /** `/技能名` 选中时随第一条消息一起发出。 */
   readonly skills: readonly string[]
-  /** `/plan` 不带任务时只切换计划模式，不创建会话。 */
+  /** `/plan` 或 `/goal` 不带任务时只切换对应模式，不创建会话。 */
   readonly toggleOnly: boolean
   /** 只补全草稿为 `/技能名 `，不发送（技能后面还需要任务描述）。 */
   readonly complete?: string
 }
 
 /**
- * 新对话页能识别但还不能执行的会话内指令。`/goal`、`/delegation` 登记在完整指令表里，
+ * 新对话页能识别但还不能执行的会话内指令。`/delegation` 登记在完整指令表里，
  * 但新会话还没创建，先提示用户发一条消息，而不是把它当普通消息发给模型。
+ * `/goal` 已与 `/plan` 一样可在新对话页切换 / 发送。
  */
-export function sessionOnlyCommand(text: string): 'goal' | 'delegation' | undefined {
+export function sessionOnlyCommand(text: string): 'delegation' | undefined {
   const parsed = parseComposerCommand(text, COMPOSER_COMMANDS)
-  if (parsed?.command.id === 'goal') return 'goal'
   if (parsed?.command.id === 'delegation') return 'delegation'
   return undefined
 }
 
+export interface PromptModeFlags {
+  readonly planMode: boolean
+  readonly goalMode: boolean
+}
+
 /**
- * 解析发送动作：普通草稿、`/plan 任务`、`/技能名 任务`。未知 `/xxx` 按普通消息发送。
- * 新对话页传递 `planMode`，会话页由指令执行器处理其余指令。
+ * 解析发送动作：普通草稿、`/plan 任务`、`/goal 任务`、`/技能名 任务`。未知 `/xxx` 按普通消息发送。
+ * 新对话页传递当前的 plan/goal 开关；会话页由指令执行器处理其余指令。
+ * 计划与目标互斥：带 `/plan` 时 goal 为 false，带 `/goal` 时 plan 为 false。
  */
 export function parsePrompt(
   text: string,
   commands: readonly AvailableComposerCommand[],
-  planMode: boolean,
+  modes: boolean | PromptModeFlags,
 ): ParsedPrompt {
+  const flags: PromptModeFlags =
+    typeof modes === 'boolean' ? { planMode: modes, goalMode: false } : modes
   const parsed = parseComposerCommand(text, commands)
   if (parsed?.command.id === 'plan' && parsed.args === '') {
-    return { draft: '', plan: !planMode, skills: [], toggleOnly: true }
+    return { draft: '', plan: !flags.planMode, goal: false, skills: [], toggleOnly: true }
   }
   if (parsed?.command.id === 'plan') {
-    return { draft: parsed.args, plan: true, skills: [], toggleOnly: false }
+    return { draft: parsed.args, plan: true, goal: false, skills: [], toggleOnly: false }
+  }
+  if (parsed?.command.id === 'goal' && parsed.args === '') {
+    return { draft: '', plan: false, goal: !flags.goalMode, skills: [], toggleOnly: true }
+  }
+  if (parsed?.command.id === 'goal') {
+    return { draft: parsed.args, plan: false, goal: true, skills: [], toggleOnly: false }
   }
   if (parsed?.command.kind === 'skill') {
     return parsed.args === ''
       ? {
           draft: '',
-          plan: planMode,
+          plan: flags.planMode,
+          goal: flags.goalMode,
           skills: [],
           toggleOnly: false,
           complete: `/${parsed.command.name} `,
         }
       : {
           draft: parsed.args,
-          plan: planMode,
+          plan: flags.planMode,
+          goal: flags.goalMode,
           skills: [parsed.command.name],
           toggleOnly: false,
         }
   }
-  return { draft: text, plan: planMode, skills: [], toggleOnly: false }
+  return {
+    draft: text,
+    plan: flags.planMode,
+    goal: flags.goalMode,
+    skills: [],
+    toggleOnly: false,
+  }
 }
 
 /** 把拖进来或选中的路径插到光标处：选中位置被引用替换，光标落在引用后面。 */

@@ -735,11 +735,14 @@ export const MainForRenderer = defineSide({
     /**
      * 新建目标并立即开始第一轮（ADR-0047）。要求会话空闲、没有未结束目标与待审计划。
      * `maxTurns` / `maxDurationMs` 省略时使用默认预算；v1 界面只使用默认值。
+     * `prompt` 是第一轮用户消息正文；省略时用 `condition`（兼容旧的 `/goal <条件>` 调用）。
+     * 目标模式入口应把用户原文放进 `prompt`，把提取 / 规范化后的完成条件放进 `condition`。
      */
     'goal.set': {
       params: z.object({
         sessionId: Id,
         condition: z.string().trim().min(1).max(GOAL_CONDITION_MAX),
+        prompt: z.string().trim().min(1).optional(),
         maxTurns: z.number().int().min(1).max(GOAL_MAX_TURNS_LIMIT).optional(),
         maxDurationMs: DurationMs.min(60_000).max(GOAL_MAX_DURATION_MS_LIMIT).optional(),
       }),

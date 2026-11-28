@@ -1966,6 +1966,23 @@ describe('goal mode (ADR-0047)', () => {
     })
   })
 
+  it('keeps the user prompt as the first message when it differs from the condition', async () => {
+    const fake = fakeSupervisor()
+    const { manager } = setup(fake.supervisor)
+    const { sessionId } = manager.create({ projectPath: '/work' })
+    const goal = await manager.setGoal({
+      sessionId,
+      condition: '测试全部通过',
+      prompt: '帮我把这批测试全部跑绿。',
+    })
+    await flush()
+    const user = published.find((event) => event.type === 'message.user')
+    expect(user).toMatchObject({ payload: { content: text('帮我把这批测试全部跑绿。') } })
+    expect(fake.hosts[0]!.inputs[0]).toMatchObject({
+      goal: { goalId: goal.goalId, condition: '测试全部通过', turn: 1 },
+    })
+  })
+
   it('rejects goal commands without an open goal and on unsupported sessions', async () => {
     const { manager } = setup(fakeSupervisor().supervisor)
     const { sessionId } = manager.create({ projectPath: '/work' })

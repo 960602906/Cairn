@@ -96,7 +96,12 @@ describe('ModeMenu', () => {
     render(
       <I18nextProvider i18n={createI18n('zh-CN')}>
         <SessionStoreProvider store={store}>
-          <ModeMenu planMode={false} onTogglePlan={() => {}} />
+          <ModeMenu
+            planMode={false}
+            goalMode={false}
+            onTogglePlan={() => {}}
+            onToggleGoal={() => {}}
+          />
         </SessionStoreProvider>
       </I18nextProvider>,
     )
@@ -143,13 +148,11 @@ describe('Composer /goal', () => {
     ])
 
   const activeGoal = () => goalView([ev(5, 'turn.started', {})])
-  const pausedGoal = () =>
-    goalView([ev(5, 'turn.started', {}), ev(6, 'goal.paused', { goalId: 'g1', reason: 'user' })])
 
   function renderComposer(
     view = createSessionView('s1'),
     goalActions: {
-      setGoal?: (sessionId: string, condition: string) => Promise<unknown>
+      setGoal?: (sessionId: string, condition: string, prompt?: string) => Promise<unknown>
       pauseGoal?: (sessionId: string) => Promise<unknown>
       resumeGoal?: (sessionId: string) => Promise<unknown>
       clearGoal?: (sessionId: string) => Promise<unknown>
@@ -237,126 +240,139 @@ describe('Composer /goal', () => {
     await waitFor(() => expect(document.activeElement).toBe(textarea))
   })
 
-  it('starts a goal and clears the draft on success', async () => {
+  it('starts a goal from /goal <text> and clears the draft on success', async () => {
     const user = userEvent.setup()
     const { setGoal } = renderComposer()
     await user.type(input(), '/goal 测试全部通过{Enter}')
-    await waitFor(() => expect(setGoal).toHaveBeenCalledWith('s1', '测试全部通过'))
+    await waitFor(() => expect(setGoal).toHaveBeenCalledWith('s1', '测试全部通过', '测试全部通过'))
     await screen.findByText(/已开始目标/)
     expect(input().value).toBe('')
   })
 
-  it('keeps the draft and explains when the session already has a goal', async () => {
+  it('toggles goal mode with bare /goal and shows the goal suffix', async () => {
     const user = userEvent.setup()
-    renderComposer(activeGoal(), {
-      setGoal: vi.fn(async () => ({ ok: false, code: 'goal.exists' })),
-    })
-    await user.type(input(), '/goal 再来一个{Enter}')
-    await screen.findByText(/已有目标/)
-    expect(input().value).toBe('/goal 再来一个')
-  })
-
-  it('rejects an empty condition without calling the API', async () => {
-    const user = userEvent.setup()
-    const { setGoal } = renderComposer()
-    await user.type(input(), '/goal set{Enter}')
-    await screen.findByText(/请写下可验证的完成条件/)
-    expect(setGoal).not.toHaveBeenCalled()
-    expect(input().value).toBe('/goal set')
-  })
-
-  it('opens the goal panel for /goal status and notices when there is no goal', async () => {
-    const user = userEvent.setup()
-    const { onOpenPanel } = renderComposer(activeGoal(), {}, vi.fn())
-    await user.type(input(), '/goal status{Enter}')
-    await waitFor(() => expect(onOpenPanel).toHaveBeenCalledWith('goal'))
-
-    cleanup()
     renderComposer()
-    await user.type(input(), '/goal status{Enter}')
-    await screen.findByText(/当前会话没有未结束的目标/)
+    await user.type(input(), '/goal{Enter}')
+    expect(input().value).toBe('')
+    expect(screen.getByRole('button', { name: '权限模式：询问，目标模式已开启' })).toBeTruthy()
+    await user.type(input(), '/goal{Enter}')
+    expect(screen.getByRole('button', { name: '权限模式：询问' })).toBeTruthy()
   })
 
-  it('opens the goal panel from /goal status when only history remains', async () => {
+  it('sends a normal turn instead of setGoal when a goal is already open', async () => {
     const user = userEvent.setup()
-    const historyOnly = goalView([
-      ev(5, 'turn.started', {}),
-      ev(6, 'turn.completed', { durationMs: 10 }),
-      ev(7, 'goal.ended', { goalId: 'g1', reason: 'met', turns: 1, durationMs: 9_000 }),
-    ])
-    const { onOpenPanel } = renderComposer(historyOnly, {}, vi.fn())
-    await user.type(input(), '/goal status{Enter}')
-    await waitFor(() => expect(onOpenPanel).toHaveBeenCalledWith('goal'))
-  })
-
-  it('pauses and clears without clearing the draft', async () => {
-    const user = userEvent.setup()
-    const { pauseGoal, clearGoal } = renderComposer(activeGoal())
-    await user.type(input(), '/goal pause{Enter}')
-    await waitFor(() => expect(pauseGoal).toHaveBeenCalledWith('s1'))
-    expect(input().value).toBe('/goal pause')
-
-    await user.clear(input())
-    await user.type(input(), '/goal clear{Enter}')
-    await waitFor(() => expect(clearGoal).toHaveBeenCalledWith('s1'))
-    expect(input().value).toBe('/goal clear')
-  })
-
-  it('does not resume an active goal', async () => {
-    const user = userEvent.setup()
-    const { resumeGoal } = renderComposer(activeGoal())
-    await user.type(input(), '/goal resume{Enter}')
-    await screen.findByText(/目标正在运行/)
-    expect(resumeGoal).not.toHaveBeenCalled()
-    expect(input().value).toBe('/goal resume')
-  })
-
-  it('resumes a paused goal', async () => {
-    const user = userEvent.setup()
-    const { resumeGoal } = renderComposer(pausedGoal())
-    await user.type(input(), '/goal resume{Enter}')
-    await waitFor(() => expect(resumeGoal).toHaveBeenCalledWith('s1'))
-    await screen.findByText(/目标已恢复/)
+    const { setGoal, sendPrompt } = renderComposer(activeGoal())
+    await user.type(input(), '/goal 再来一个{Enter}')
+    await waitFor(() => expect(sendPrompt).toHaveBeenCalled())
+    expect(setGoal).not.toHaveBeenCalled()
     expect(input().value).toBe('')
   })
 
-  it('explains a goal pause failure', async () => {
+  it('sends with goal mode from the menu and mutually excludes plan mode', async () => {
     const user = userEvent.setup()
-    renderComposer(pausedGoal(), {
-      pauseGoal: vi.fn(async () => ({ ok: false, code: 'goal.not_found' })),
-    })
-    await user.type(input(), '/goal pause{Enter}')
-    await screen.findByText(/当前会话没有未结束的目标/)
-    expect(input().value).toBe('/goal pause')
+    const { setGoal, sendPrompt } = renderComposer()
+    await user.click(screen.getByRole('button', { name: '权限模式：询问' }))
+    await user.click(await screen.findByRole('menuitem', { name: /目标模式/ }))
+    expect(screen.getByRole('button', { name: '权限模式：询问，目标模式已开启' })).toBeTruthy()
+    expect(input().placeholder).toMatch(/测试全部通过/)
+
+    await user.click(screen.getByRole('button', { name: /目标模式已开启/ }))
+    await user.click(await screen.findByRole('menuitem', { name: /计划模式/ }))
+    expect(screen.getByRole('button', { name: '权限模式：询问，计划模式已开启' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /目标模式已开启/ })).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: /计划模式已开启/ }))
+    await user.click(await screen.findByRole('menuitem', { name: /目标模式/ }))
+    await user.type(input(), '帮我把这批测试全部跑绿。{Enter}')
+    await waitFor(() =>
+      expect(setGoal).toHaveBeenCalledWith(
+        's1',
+        '把这批测试全部跑绿。',
+        '帮我把这批测试全部跑绿。',
+      ),
+    )
+    expect(sendPrompt).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: '权限模式：询问' })).toBeTruthy()
   })
 
-  it('explains a goal clear failure', async () => {
+  it('skips starting a goal for a question and shows a notice', async () => {
     const user = userEvent.setup()
-    renderComposer(activeGoal(), {
-      clearGoal: vi.fn(async () => ({ ok: false, code: 'goal.not_found' })),
-    })
-    await user.type(input(), '/goal clear{Enter}')
-    await screen.findByText(/当前会话没有未结束的目标/)
-    expect(input().value).toBe('/goal clear')
+    const { setGoal, sendPrompt } = renderComposer()
+    await user.click(screen.getByRole('button', { name: '权限模式：询问' }))
+    await user.click(await screen.findByRole('menuitem', { name: /目标模式/ }))
+    await user.type(input(), '什么是闭包？{Enter}')
+    await waitFor(() => expect(sendPrompt).toHaveBeenCalled())
+    expect(setGoal).not.toHaveBeenCalled()
+    await screen.findByText(/这次没有启动目标/)
   })
 
-  it('explains a goal resume failure', async () => {
+  it('styles full-access in danger tone on the menu and trigger', async () => {
     const user = userEvent.setup()
-    renderComposer(pausedGoal(), {
-      resumeGoal: vi.fn(async () => ({ ok: false, code: 'goal.not_found' })),
-    })
-    await user.type(input(), '/goal resume{Enter}')
-    await screen.findByText(/当前会话没有未结束的目标/)
-    expect(input().value).toBe('/goal resume')
+    const store2 = createStore<Record<string, unknown>>(() => ({
+      sendPrompt: vi.fn(async () => true),
+      setSessionModel: vi.fn(async () => true),
+      setSessionThinkingLevel: vi.fn(async () => true),
+      compactSession: vi.fn(async () => undefined),
+      abort: vi.fn(async () => {}),
+      updateSettings: vi.fn(async () => ({ permissionMode: 'full-access' as const })),
+      renameSession: vi.fn(async () => true),
+      setSessionAgent: vi.fn(async () => true),
+      inspectRun: vi.fn(async () => undefined),
+      listSkills: vi.fn(async () => []),
+      delegationTargets: vi.fn(async () => undefined),
+      setGoal: vi.fn(async () => ({ ok: true })),
+      pauseGoal: vi.fn(async () => ({ ok: true })),
+      resumeGoal: vi.fn(async () => ({ ok: true })),
+      clearGoal: vi.fn(async () => ({ ok: true })),
+      inspections: {},
+      settings: { providers, permissionMode: 'full-access' },
+      agents: [],
+      projects: [],
+      views: { s1: createSessionView('s1') },
+      awaitingTurn: {},
+    })) as unknown as SessionStore
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <TooltipProvider>
+          <SessionStoreProvider store={store2}>
+            <Composer
+              sessionId="s1"
+              status="idle"
+              run={undefined}
+              agent={undefined}
+              model={mainModel}
+              projectPath="/w"
+              contextTokens={undefined}
+              onNewChat={vi.fn()}
+              onOpenSettings={vi.fn()}
+              onOpenSearch={vi.fn()}
+            />
+          </SessionStoreProvider>
+        </TooltipProvider>
+      </I18nextProvider>,
+    )
+    const trigger = screen.getByRole('button', { name: '权限模式：完全访问' })
+    expect(trigger.querySelector('.text-danger')).toBeTruthy()
+    await user.click(trigger)
+    const item = await screen.findByRole('menuitem', { name: /完全访问/ })
+    expect(item.className).toContain('text-danger')
   })
 
-  it('notices when /goal status has a goal but no panel target', async () => {
+  it('sends a plan turn while a goal is open and clears the goal mode toggle', async () => {
     const user = userEvent.setup()
-    const { onOpenPanel } = renderComposer(activeGoal(), {}, undefined)
-    await user.type(input(), '/goal status{Enter}')
-    await screen.findByText(/当前会话没有未结束的目标/)
-    expect(onOpenPanel).toBeUndefined()
-    expect(input().value).toBe('/goal status')
+    const { sendPrompt } = renderComposer(activeGoal())
+    await user.click(screen.getByRole('button', { name: '权限模式：询问' }))
+    await user.click(await screen.findByRole('menuitem', { name: /目标模式/ }))
+    expect(screen.getByRole('button', { name: /目标模式已开启/ })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: /目标模式已开启/ }))
+    await user.click(await screen.findByRole('menuitem', { name: /计划模式/ }))
+    expect(screen.getByRole('button', { name: /计划模式已开启/ })).toBeTruthy()
+    // 仅切换计划不会发消息；发送时主进程会用 plan_mode 暂停目标。
+    await user.type(input(), '先做个计划{Enter}')
+    await waitFor(() =>
+      expect(sendPrompt).toHaveBeenCalledWith('先做个计划', 'plan', expect.anything()),
+    )
+    expect(screen.getByRole('button', { name: '权限模式：询问' })).toBeTruthy()
   })
 
   it('merges plan mode into the permission menu and shows it on the trigger', async () => {

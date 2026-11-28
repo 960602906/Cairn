@@ -648,6 +648,7 @@ describe('session list', () => {
       expect(readComposerDraft(sessionDraftKey('s2'))).toEqual({
         text: '',
         planMode: false,
+        goalMode: false,
         attachments: [],
       })
       expect(storage.has('cairn.composerDraft:session:s2')).toBe(false)
@@ -655,6 +656,7 @@ describe('session list', () => {
       expect(readComposerDraft(sessionDraftKey('s1'))).toEqual({
         text: 's1 的草稿',
         planMode: false,
+        goalMode: false,
         attachments: [],
       })
     } finally {
