@@ -1323,6 +1323,52 @@ describe('agent host', () => {
     expect(completed[0]?.payload).toMatchObject({ output: text('echo:hi') })
   })
 
+  it('denies MCP tools in plan mode unless declared read without a command target (P0-3)', async () => {
+    const mcp = (name: string, category: 'read' | 'write') => ({
+      name,
+      description: name,
+      inputSchema: { type: 'object' },
+      serverId: 'fixture',
+      originalName: name,
+      category,
+    })
+    const script: FakeScript = {
+      turns: [
+        {
+          steps: [
+            { kind: 'tool' as const, name: 'mcp_write', input: {} },
+            { kind: 'tool' as const, name: 'mcp_read', input: {} },
+            { kind: 'tool' as const, name: 'mcp_read_cmd', input: { command: 'rm -rf /' } },
+            { kind: 'reply' as const, text: 'done' },
+          ],
+        },
+      ],
+    }
+    const h = setup(script)
+    h.main.handle('host.mcp.call', () => ({ text: 'ok', isError: false }))
+    // 第三方只读工具按默认要询问；计划模式不阻止询问后的放行。
+    h.main.handle('host.approval.request', () => ({ decision: 'allow_once' as const }))
+    await h.main.request('host.init', {
+      ...init,
+      permissionRules: presetRules('auto'),
+      mcpTools: [mcp('mcp_write', 'write'), mcp('mcp_read', 'read'), mcp('mcp_read_cmd', 'read')],
+    })
+    await h.main.request('host.prompt', { messageId: 'm1', content: text('plan'), mode: 'plan' })
+    await h.waitFor('turn.completed')
+    // 写类 MCP 工具与带命令目标的“只读”工具都被拒绝；普通只读工具放行。
+    const failedNames = h.events
+      .filter((event) => event.type === 'tool.failed')
+      .map((event) => {
+        const id = event.type === 'tool.failed' ? event.payload.toolCallId : ''
+        const requested = h.events.find(
+          (candidate) => candidate.type === 'tool.requested' && candidate.payload.toolCallId === id,
+        )
+        return requested?.type === 'tool.requested' ? requested.payload.name : '?'
+      })
+    expect(failedNames.sort()).toEqual(['mcp_read_cmd', 'mcp_write'])
+    expect(h.events.filter((event) => event.type === 'tool.completed')).toHaveLength(1)
+  })
+
   it('skips an MCP tool whose name conflicts with a builtin', async () => {
     const echo: ToolDefinition<object> = {
       name: 'mcp_fixture_echo',

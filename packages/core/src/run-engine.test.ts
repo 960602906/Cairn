@@ -1531,6 +1531,24 @@ describe('RunEngine：每轮开始的检查点（M1-12b）', () => {
     expect(events.at(-1)?.type).toBe('turn.completed')
   })
 
+  it('检查点漏掉大文件或带警告时，事件透传这些字段（P1-6）', async () => {
+    const create = vi.fn(async () => ({
+      id: 'cp1',
+      skippedLarge: ['dist/big.bin'],
+      warnings: 'nested repo ignored',
+    }))
+    const { engine, events } = await start(reply(), { checkpoints: { create } })
+    await engine.prompt({ messageId: 'u1', content: text('hi') })
+    expect(events.find((e) => e.type === 'checkpoint.created')).toMatchObject({
+      payload: {
+        checkpointId: 'cp1',
+        reason: 'turn_start',
+        skippedLarge: ['dist/big.bin'],
+        warnings: 'nested repo ignored',
+      },
+    })
+  })
+
   it('不可用时不发事件；失败时报告错误，本轮照常进行', async () => {
     const unavailable = await start(reply(), { checkpoints: { create: async () => undefined } })
     await unavailable.engine.prompt({ messageId: 'u1', content: text('hi') })

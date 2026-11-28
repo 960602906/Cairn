@@ -165,6 +165,12 @@ describe('openSqliteStorage', () => {
     expect(problems[0]).toContain('s1#1: payload is not JSON')
     expect(problems[1]).toContain('s1#2')
     second.close()
+
+    // 没给诊断回调时同样跳过坏行，不抛错
+    const third = openSqliteStorage({ file })
+    expect(third.events.readAfter('s1', 0)).toEqual([])
+    expect(third.events.readTypes('s1', ['message.user'])).toEqual([])
+    third.close()
   })
 
   it('backfills the message search index for databases written before it existed', () => {

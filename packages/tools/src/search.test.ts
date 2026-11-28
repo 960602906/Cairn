@@ -2,7 +2,7 @@
  * `search`（M1-07b）：用 `@vscode/ripgrep` 提供的 ripgrep 在固定的测试工作区上做快照测试。
  */
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { rgPath } from '@vscode/ripgrep'
 import { estimateTokens, ToolError } from '@cairn/core'
@@ -109,6 +109,36 @@ describe('search', () => {
   it('敏感文件命中不返回内容，提示用 read_file 明确读取（P1-1）', async () => {
     expect(await search({ pattern: 'API_KEY' })).toBe(
       'Search: "API_KEY" in . | no matches\n[1 sensitive file matched but its contents are not shown: .env — read one explicitly with read_file to see it (this asks for approval).]',
+    )
+  })
+
+  it('多个敏感文件命中时按复数提示；敏感文件里的上下文行同样不返回（P1-1）', async () => {
+    writeFileSync(path.join(fx.root, '.env.local'), 'API_KEY=local\nkept=1\n')
+    writeFileSync(path.join(fx.root, 'id_rsa'), 'kept private\n')
+    try {
+      // API_KEY 命中两个敏感文件；context 行（.env.local 第 2 行）也不能出现在输出里。
+      const none = await search({ pattern: 'API_KEY', context: 1 })
+      expect(none).toBe(
+        'Search: "API_KEY" in . | no matches\n[2 sensitive files matched but their contents are not shown: .env, .env.local — read one explicitly with read_file to see it (this asks for approval).]',
+      )
+      expect(none).not.toContain('kept=1')
+      // 普通文件有命中时，敏感文件只出现在末尾提示里，且是复数形式。
+      const some = await search({ pattern: 'kept' })
+      expect(some).toContain('Search: "kept" in . | 1 matching line in 1 file')
+      expect(some).toContain('keep.log')
+      expect(some).not.toContain('private')
+      expect(some).toContain(
+        '[2 sensitive files matched but their contents are not shown: .env.local, id_rsa — read one explicitly with read_file to see it (this asks for approval).]',
+      )
+    } finally {
+      rmSync(path.join(fx.root, '.env.local'))
+      rmSync(path.join(fx.root, 'id_rsa'))
+    }
+  })
+
+  it('glob 含 / 时按完整相对路径匹配', async () => {
+    expect(await search({ pattern: 'hi', glob: 'src/*.ts' })).toBe(
+      'Search: "hi" in . (glob "src/*.ts") | 1 matching line in 1 file\nsrc/index.ts\n  3: console.log(\'hi\')',
     )
   })
 

@@ -33,6 +33,22 @@ describe('extractMcpTargets', () => {
     ).toEqual({})
   })
 
+  it('treats parent-relative paths as paths on both separator styles', () => {
+    expect(extractMcpTargets({}, { a: '../outside.env', b: '..\\win\\x', c: './here' })).toEqual({
+      paths: ['../outside.env', '..\\win\\x', './here'],
+    })
+  })
+
+  it('ignores empty strings and strings over the length cap', () => {
+    expect(extractMcpTargets({}, { a: '', b: 'x'.repeat(2000) })).toEqual({})
+  })
+
+  it('stops descending below the depth cap', () => {
+    let nested: Record<string, unknown> = { path: '/deep/env' }
+    for (let i = 0; i < 12; i++) nested = { child: nested }
+    expect(extractMcpTargets({}, nested)).toEqual({})
+  })
+
   it('extracts command fields and combines command with args', () => {
     expect(extractMcpTargets({}, { command: 'git', args: ['push', '--force'] })).toEqual({
       command: 'git push --force',
@@ -51,6 +67,17 @@ describe('extractMcpTargets', () => {
     const targets = extractMcpTargets({}, { files: [...many, many[0]] })
     expect(targets.paths).toHaveLength(64)
     expect(targets.paths?.[0]).toBe('file-0.ts')
+  })
+
+  it('caps collected commands as well', () => {
+    const commands = Array.from({ length: 100 }, (_, i) => `run-${i}`)
+    const targets = extractMcpTargets({}, { command: commands })
+    expect(targets.command).toBe('run-0')
+    // 键名匹配命令但值是数组时，逐项按字符串命令收集，同样有上限。
+    expect(targets.paths).toBeUndefined()
+    // 对象形式的命令（command + args）也有同样的上限。
+    const steps = Array.from({ length: 100 }, (_, i) => ({ command: `step-${i}` }))
+    expect(extractMcpTargets({}, { steps }).command).toBe('step-0')
   })
 })
 

@@ -215,6 +215,21 @@ describe('migration checksums (P2-8)', () => {
     expect(error.params).toEqual({ version: 1, name: 'notes' })
   })
 
+  it('refuses to open when the database applied a migration this version does not ship', () => {
+    migrateDatabase({ file, migrations: [m1] })
+    // 模拟降级：库里记录了版本 2，但当前版本不包含这个迁移
+    const db = new Database(file)
+    db.prepare('INSERT INTO schema_migrations (version, name, hash) VALUES (2, ?, ?)').run(
+      'ghost',
+      'f'.repeat(64),
+    )
+    db.close()
+    const error = catchError(() => migrateDatabase({ file, migrations: [m1] }))
+    expect(error.code).toBe(StorageErrorCode.MigrationMismatch)
+    // 记录的版本没有对应迁移：名字沿用记录里的值
+    expect(error.params).toEqual({ version: 2, name: 'ghost' })
+  })
+
   it('refuses to open when a recorded migration name does not match', () => {
     migrateDatabase({ file, migrations: [m1, m2] })
     const db = new Database(file)

@@ -492,7 +492,8 @@ const toEvent = (
   try {
     payload = JSON.parse(row.payload) as unknown
   } catch (error) {
-    onInvalid(`payload is not JSON: ${error instanceof Error ? error.message : String(error)}`)
+    // JSON.parse 只会抛 SyntaxError（Error 子类），String() 带上错误信息即可。
+    onInvalid(`payload is not JSON: ${String(error)}`)
     return undefined
   }
   const candidate = {

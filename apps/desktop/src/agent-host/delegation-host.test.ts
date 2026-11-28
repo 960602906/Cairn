@@ -1730,6 +1730,8 @@ describe('host delegation permissions (M4-03)', () => {
     }
     const h = setup({
       sandbox,
+      // 大小写选项在根/子沙箱引擎里都要透传（P2-6）。
+      host: { caseInsensitive: true },
       definition: parentDefinition({ permissions: 'ask' }),
       permissionRules: presetRules('auto'),
       parentScript: {

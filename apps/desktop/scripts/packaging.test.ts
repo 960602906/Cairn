@@ -500,6 +500,55 @@ describe('lockedRuntimeVersions', () => {
     ).toEqual({ koffi: '2.15.2', 'better-sqlite3': '13.0.3', zod: '^4.6.6' })
   })
 
+  it('stops at another importer after the desktop dependencies section', () => {
+    const root = temporaryDirectory()
+    const desktop = path.join(root, 'apps', 'desktop')
+    mkdirSync(desktop, { recursive: true })
+    write(
+      path.join(root, 'pnpm-lock.yaml'),
+      [
+        'lockfileVersion: "9.0"',
+        'importers:',
+        '  apps/desktop:',
+        '    dependencies:',
+        '      koffi:',
+        '        specifier: ^2.15.2',
+        '        version: 2.15.2',
+        '    devDependencies: {}',
+        '  packages/core:',
+        '    dependencies:',
+        '      left-pad:',
+        '        version: 1.0.0',
+      ].join('\n'),
+    )
+    // 另一个 importer 的依赖不能被当成 desktop 的运行时依赖
+    expect(lockedRuntimeVersions({ koffi: '^2.15.2' }, desktop)).toEqual({ koffi: '2.15.2' })
+  })
+
+  it('ignores an entry whose pin lines are missing at the end of the file', () => {
+    const root = temporaryDirectory()
+    const desktop = path.join(root, 'apps', 'desktop')
+    mkdirSync(desktop, { recursive: true })
+    write(
+      path.join(root, 'pnpm-lock.yaml'),
+      [
+        'lockfileVersion: "9.0"',
+        'importers:',
+        '  apps/desktop:',
+        '    dependencies:',
+        '      koffi:',
+        '        specifier: ^2.15.2',
+        '        version: 2.15.2',
+        '      nameless:',
+        '        specifier: ^9.9.9',
+      ].join('\n'),
+    )
+    expect(lockedRuntimeVersions({ koffi: '^2.15.2', nameless: '^9.9.9' }, desktop)).toEqual({
+      koffi: '2.15.2',
+      nameless: '^9.9.9',
+    })
+  })
+
   it('returns the specifiers unchanged when the lockfile is absent', () => {
     const root = temporaryDirectory()
     const desktop = path.join(root, 'apps', 'desktop')

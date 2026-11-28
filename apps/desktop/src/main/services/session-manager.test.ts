@@ -490,6 +490,20 @@ describe('create and list', () => {
     expect(storage.projects.list()).toHaveLength(0)
   })
 
+  it('run 状态折叠忽略未知运行、非法转移与重复 dispose（P1-4）', () => {
+    const { manager } = setup(fakeSupervisor().supervisor)
+    const { sessionId } = manager.create({ projectPath: '/work', title: 'Demo' })
+    startTurn(sessionId, 'r1', 't1')
+    // 非法转移（thinking → idle）不改状态；未知运行的 state.changed / disposed 被忽略。
+    hostEmits(sessionId, 'r1', ['run.state.changed', { from: 'thinking', to: 'idle' }])
+    hostEmits(sessionId, 'r2', ['run.state.changed', { from: 'thinking', to: 'completed' }])
+    hostEmits(sessionId, 'r2', ['run.disposed', {}])
+    // 重复 dispose 只记一次。
+    hostEmits(sessionId, 'r1', ['run.disposed', {}])
+    hostEmits(sessionId, 'r1', ['run.disposed', {}])
+    expect(manager.list({}).sessions).toMatchObject([{ sessionId }])
+  })
+
   it('list 用定向事件读取，不重放完整事件流（P1-4）', () => {
     const { manager } = setup(fakeSupervisor().supervisor)
     const { sessionId } = manager.create({ projectPath: '/work', title: 'Demo' })

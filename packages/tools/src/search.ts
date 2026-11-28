@@ -202,7 +202,7 @@ export function matchesSearchGlob(glob: string, relativePath: string): boolean {
     pattern === '' ||
     (pattern.includes('/')
       ? matchGlob(pattern, path)
-      : matchGlob(pattern, path.split('/').at(-1) ?? path))
+      : matchGlob(pattern, path.slice(path.lastIndexOf('/') + 1)))
   return exclude ? !matches : matches
 }
 

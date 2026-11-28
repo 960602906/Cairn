@@ -49,6 +49,48 @@ describe('ErrorBoundary (P1-11)', () => {
     consoleError.mockRestore()
   })
 
+  it('screen 变体显示整窗文案，Reload 按钮触发页面重载', async () => {
+    const user = userEvent.setup()
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const reload = vi.fn()
+    const original = window.location
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { ...original, reload },
+    })
+    try {
+      render(
+        <I18nextProvider i18n={createI18n('en-US')}>
+          <ErrorBoundary variant="screen">
+            <Bomb />
+          </ErrorBoundary>
+        </I18nextProvider>,
+      )
+      expect(screen.getByText('Something went wrong while showing the interface.')).toBeTruthy()
+      await user.click(screen.getByText('Reload'))
+      expect(reload).toHaveBeenCalledTimes(1)
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: original })
+      consoleError.mockRestore()
+    }
+  })
+
+  it('resetKey 没变时重新渲染不会清掉错误', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const ui = (key: string) => (
+      <I18nextProvider i18n={createI18n('en-US')}>
+        <ErrorBoundary variant="area" resetKey={key}>
+          <Bomb />
+        </ErrorBoundary>
+      </I18nextProvider>
+    )
+    const { rerender } = render(ui('s1'))
+    expect(screen.getByRole('alert')).toBeTruthy()
+    rerender(ui('s1'))
+    expect(screen.getByRole('alert')).toBeTruthy()
+    consoleError.mockRestore()
+  })
+
   it('resetKey 变化时自动清掉错误', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     let crashed = true
