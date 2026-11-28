@@ -34,6 +34,7 @@ import {
   DialogFooter,
   DialogTitle,
   PanelEmpty,
+  PanelSectionTitle,
 } from './ui/index.js'
 
 const VERDICT_CLASS: Readonly<Record<GoalVerdict, string>> = {
@@ -63,7 +64,7 @@ function GoalEvaluations({ goal }: { readonly goal: GoalView }) {
   const providers = useSessionStore((s) => s.settings?.providers) ?? []
   return (
     <section aria-label={t('goal.panel.evaluations')} className="border-t-[0.5px] border-hair p-3">
-      <h3 className="text-note font-medium text-fg2">{t('goal.panel.evaluations')}</h3>
+      <PanelSectionTitle title={t('goal.panel.evaluations')} count={goal.evaluations.length} />
       {goal.evaluations.length === 0 ? (
         <p className="mt-2 text-note text-muted">{t('goal.panel.noEvaluations')}</p>
       ) : (
@@ -221,7 +222,7 @@ function GoalHistory({ goals }: { readonly goals: readonly GoalView[] }) {
   const { t } = useTranslation('session')
   return (
     <section aria-label={t('goal.panel.history')} className="border-t-[0.5px] border-hair p-3">
-      <h3 className="text-note font-medium text-fg2">{t('goal.panel.history')}</h3>
+      <PanelSectionTitle title={t('goal.panel.history')} count={goals.length} />
       <ul className="mt-2 flex flex-col gap-1.5">
         {goals.map((goal) => (
           <GoalHistoryItem key={goal.goalId} goal={goal} />

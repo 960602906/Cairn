@@ -338,7 +338,8 @@ export function SessionChangesPanel({
   return (
     <section aria-label={t('changes.session')} className="flex h-full min-h-0 flex-col">
       <header className="flex h-8 shrink-0 items-center gap-2 px-4 text-note">
-        <h3 className="font-normal text-muted">{t('changes.session')}</h3>
+        <h3 className="font-medium text-muted">{t('changes.session')}</h3>
+        <span className="text-[11.5px] text-faint">{t('changes.files', { count: sum.files })}</span>
         <span className="ml-auto shrink-0">
           <ChangeCounts added={sum.added} removed={sum.removed} />
         </span>

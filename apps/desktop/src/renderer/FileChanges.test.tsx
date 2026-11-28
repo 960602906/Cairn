@@ -274,7 +274,7 @@ describe('SessionChangesPanel', () => {
     const { wrap } = setup()
     wrap(<SessionChangesPanel sessionId="s1" />)
     const panel = screen.getByRole('region', { name: '本会话的改动' })
-    expect(panel.querySelector('header')!.textContent).toBe('本会话的改动+5 −2')
+    expect(panel.querySelector('header')!.textContent).toBe('本会话的改动3 个文件+5 −2')
     expect(
       within(panel)
         .getAllByRole('button')

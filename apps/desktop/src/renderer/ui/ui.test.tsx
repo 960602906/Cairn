@@ -26,6 +26,7 @@ import {
   IconButton,
   Kbd,
   PanelEmpty,
+  PanelSectionTitle,
   SegmentedControl,
   Shimmer,
   Spinner,
@@ -114,6 +115,20 @@ describe('small pieces', () => {
     )
     expect(screen.getByTestId('empty-icon')).toBeTruthy()
     expect(screen.getByText('稍后再来')).toBeTruthy()
+  })
+
+  it('renders a section title with an optional count and action', () => {
+    const view = render(
+      <PanelSectionTitle title="判定记录" count={3} action={<button type="button">刷新</button>} />,
+    )
+    expect(screen.getByRole('heading', { name: '判定记录' }).tagName).toBe('H3')
+    expect(screen.getByText('3')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '刷新' })).toBeTruthy()
+    view.unmount()
+
+    render(<PanelSectionTitle title="没有计数" />)
+    expect(screen.getByRole('heading', { name: '没有计数' })).toBeTruthy()
+    expect(screen.queryByText(/^\d+$/)).toBeNull()
   })
 
   it('renders Kbd, Spinner and Shimmer', () => {
