@@ -744,9 +744,9 @@ export function Composer({
         (parsedCommand.command.kind === 'skill'
           ? // `/技能名` 后面要跟任务描述；运行中不能开新的一轮。
             parsedCommand.args !== '' && !active
-          : // `/plan 任务` 会发出一轮对话，和普通消息一样要等运行结束。
-            !(active && parsedCommand.command.id === 'plan' && parsedCommand.args !== ''))
-      : // 普通消息运行中也能发：主进程会把它作为引导注入当前轮。
+          : // `/plan 任务` 运行中也能发：主进程会 interrupt 当前轮再开计划轮。
+            true)
+      : // 普通消息运行中也能发：主进程会把它作为引导注入当前轮；计划模式则 interrupt。
         true)
   const mention = useMentionMenu({
     text,

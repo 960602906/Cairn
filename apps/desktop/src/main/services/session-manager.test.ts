@@ -2112,6 +2112,40 @@ describe('goal mode (ADR-0047)', () => {
     })
   })
 
+  it('interrupts a mid-turn approval with a plan prompt and pauses the goal first', async () => {
+    const { manager, sessionId, host } = await started()
+    startTurn(sessionId, host.runId, 't1')
+    hostEmits(
+      sessionId,
+      host.runId,
+      ['run.state.changed', { from: 'thinking', to: 'tooling' }, { turnId: 't1' }],
+      ['run.state.changed', { from: 'tooling', to: 'awaiting_approval' }, { turnId: 't1' }],
+    )
+    expect(manager.list({}).sessions[0]?.status).toBe('waiting_approval')
+    const beforePrompts = host.prompts.length
+    const { messageId } = manager.prompt({
+      sessionId,
+      content: text('先出个计划'),
+      mode: 'plan',
+    })
+    await flush()
+    const paused = published.filter((event) => event.type === 'goal.paused').at(-1)
+    const planned = published.filter((event) => event.type === 'message.user').at(-1)
+    expect(paused).toMatchObject({ payload: { reason: 'plan_mode' } })
+    expect(paused?.seq).toBeLessThan(planned?.seq ?? 0)
+    expect(host.prompts.length).toBe(beforePrompts + 1)
+    expect(host.inputs.at(-1)).toMatchObject({
+      messageId,
+      mode: 'plan',
+      send: 'interrupt',
+    })
+    expect(host.inputs.at(-1)).not.toHaveProperty('goal')
+    expect(manager.goalView(sessionId)).toMatchObject({
+      status: 'paused',
+      pauseReason: 'plan_mode',
+    })
+  })
+
   it('pauses on a rewind and the resent turn does not carry the goal', async () => {
     const { manager, sessionId, hosts } = await started()
     const host = hosts[0]!

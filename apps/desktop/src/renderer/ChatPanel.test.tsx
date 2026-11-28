@@ -1749,15 +1749,19 @@ describe('ChatPanel', () => {
     expect(await screen.findByText('只能引用当前工作空间里的文件。')).toBeTruthy()
   })
 
-  it('does not start a plan turn while one is running', async () => {
+  it('starts a plan turn while one is running so the host can interrupt', async () => {
     const { request, open } = setup({ history: RUNNING })
     await open()
     await userEvent.type(input(), '/plan 接着做')
     await userEvent.keyboard('{Enter}')
-    expect(request).not.toHaveBeenCalledWith('session.prompt', expect.anything())
-    // 草稿保留，运行的这一轮仍可以停下
-    expect(input().value).toBe('/plan 接着做')
-    expect(stopButton()).not.toBeNull()
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith('session.prompt', {
+        sessionId: 's1',
+        content: text('接着做'),
+        mode: 'plan',
+      }),
+    )
+    expect(input().value).toBe('')
   })
 
   it('ignores a drop while a prompt is being sent', async () => {

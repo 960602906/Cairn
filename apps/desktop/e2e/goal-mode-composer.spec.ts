@@ -155,6 +155,72 @@ test('目标模式：活动目标中发送计划轮会暂停，且不自动恢�
   }
 })
 
+test('目标模式：等待审批时发送计划会暂停并打断当前轮', async ({ launch, userData }) => {
+  test.setTimeout(120_000)
+  const mock = await startMockModel({
+    reply: '还在做。',
+    replyByPrompt: {
+      '# Goal evaluation': '{"verdict":"not_met","reason":"还没做完"}',
+    },
+    delayByPrompt: { '# Goal evaluation': 30_000 },
+    // toolCallsByPrompt 存在时不会回退到 toolCalls：首轮与计划轮都按用户文匹配。
+    toolCallsByPrompt: {
+      帮我把测试跑绿: [
+        {
+          name: 'run_command',
+          arguments: { command: 'echo awaiting-approval' },
+        },
+      ],
+      先出个计划: [
+        {
+          name: 'propose_plan',
+          arguments: {
+            goal: '先对齐方案',
+            files: [],
+            steps: [{ id: 'look', title: '看一眼' }],
+            risks: '',
+            verification: '无',
+            markdown: '1. 看一眼',
+          },
+        },
+      ],
+    },
+  })
+  try {
+    const { window } = await launch()
+    await configure(window, mock.baseUrl)
+    const sessionId = await createSession(window, projectDir(userData), '审批中计划')
+    await rpc(window, 'goal.set', {
+      sessionId,
+      condition: '测试全部通过',
+      prompt: '帮我把测试跑绿',
+    })
+    await expect(window.getByRole('button', { name: '暂停目标' })).toBeVisible({ timeout: 20_000 })
+    const approval = window.getByRole('article', { name: '需要审批：run_command' })
+    await expect(approval).toBeVisible({ timeout: 30_000 })
+    await expect(window.getByText('echo awaiting-approval').first()).toBeVisible()
+
+    // 仅切换计划不打断。
+    await modeButton(window).click()
+    await window.getByRole('menuitem', { name: /计划模式/ }).click()
+    await expect(modeButton(window)).toHaveAttribute('aria-label', /计划模式已开启/)
+    await expect(window.getByRole('button', { name: '暂停目标' })).toBeVisible()
+    await expect(approval).toBeVisible()
+
+    await sendPrompt(window, '先出个计划')
+    await expect(resumeButton(window)).toBeVisible({ timeout: 30_000 })
+    const paused = ofType(readEvents(userData), 'goal.paused').filter(
+      (event) => event.payload['reason'] === 'plan_mode',
+    )
+    expect(paused.length).toBeGreaterThan(0)
+    // 计划卡出现；审批卡应已随 interrupt 消失。
+    await expect(window.getByRole('button', { name: '取消' })).toBeVisible({ timeout: 30_000 })
+    await expect(approval).toHaveCount(0)
+  } finally {
+    await mock.close()
+  }
+})
+
 test('完全访问在模式菜单里是危险色', async ({ launch, userData }) => {
   test.setTimeout(60_000)
   const mock = await startMockModel({ reply: 'ok' })
