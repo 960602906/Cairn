@@ -288,6 +288,8 @@ describe('DelegationPanel', () => {
   it('shows an empty state without a selected run or delegation', () => {
     setup({ selectedRunId: 'missing' })
     expect(screen.getByText('还没有选择子 Agent。')).toBeTruthy()
+    // 空面板说明子 Agent 从哪里来，而不是只留一句"没选中"。
+    expect(screen.getByText(/委派子任务后/)).toBeTruthy()
   })
 
   it('shows a load error and retries on demand', async () => {
