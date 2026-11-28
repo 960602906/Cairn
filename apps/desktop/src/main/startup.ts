@@ -99,6 +99,7 @@ import { createQuestionService } from './services/question-service.js'
 import { createPermissionService } from './services/permission-service.js'
 import { createSessionManager, type RunDefaults } from './services/session-manager.js'
 import { createTeamService } from './services/team-service.js'
+import { recordPickedPath } from './services/trusted-paths.js'
 import { createWorkspaceService } from './services/workspace-service.js'
 import { latestBrief } from './services/brief.js'
 import { createBriefService } from './services/brief-service.js'
@@ -1288,7 +1289,10 @@ function startSmoke(window: BrowserWindow): void {
       (await webContents.executeJavaScript(RENDERER_PROBE_SCRIPT)) as RendererProbe,
     runTurn: () =>
       new Promise((resolve, reject) => {
-        const { sessionId } = sessions.create({ projectPath: app.getPath('userData') })
+        // 冒烟的工作区由主进程自己选定（不是渲染层传入），登记为可信路径（P1-2）。
+        const projectPath = app.getPath('userData')
+        recordPickedPath(projectPath)
+        const { sessionId } = sessions.create({ projectPath })
         const off = events.subscribe((id, batch) => {
           if (id !== sessionId) return
           for (const event of batch) {
