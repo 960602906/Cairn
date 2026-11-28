@@ -2627,7 +2627,8 @@ describe('Composer (M2-04)', () => {
       }),
     ).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: '权限模式：询问' }))
-    await userEvent.click(await screen.findByRole('menuitem', { name: /自动/ }))
+    // Anchor at start: goal-mode hint also contains「自动」in its accessible name.
+    await userEvent.click(await screen.findByRole('menuitem', { name: /^自动/ }))
     expect(request).toHaveBeenCalledWith('settings.update', { permissionMode: 'auto' })
     expect(await screen.findByRole('button', { name: '权限模式：自动' })).toBeTruthy()
   })
