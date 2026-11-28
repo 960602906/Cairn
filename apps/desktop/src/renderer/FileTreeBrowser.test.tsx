@@ -342,6 +342,8 @@ describe('FileTreeBrowser', () => {
       { variant: 'panel' },
     )
     expect(await screen.findByText('notes.txt')).toBeTruthy()
+    // 面板里不再重复显示项目路径的底部状态栏。
+    expect(screen.queryByText(project.path)).toBeNull()
     await userEvent.type(screen.getByLabelText('搜索文件'), 'zzz')
     expect(screen.queryByText('notes.txt')).toBeNull()
     await userEvent.clear(screen.getByLabelText('搜索文件'))

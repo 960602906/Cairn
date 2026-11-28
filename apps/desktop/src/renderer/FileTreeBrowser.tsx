@@ -16,6 +16,7 @@ import {
   MoreHorizontal,
   Pencil,
   RefreshCw,
+  Search,
   Trash2,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -302,7 +303,7 @@ export function FileTreeBrowser({
                   type="button"
                   aria-label={t('fileTree.actions')}
                   onClick={(event) => event.stopPropagation()}
-                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-[5px] text-muted opacity-60 transition-opacity group-hover:opacity-100 hover:bg-raise hover:text-fg focus-visible:opacity-100 data-[state=open]:opacity-100 [&_svg]:size-3.5"
+                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-[5px] text-muted opacity-0 transition-opacity group-hover:opacity-100 hover:bg-raise hover:text-fg focus-visible:opacity-100 data-[state=open]:opacity-100 [&_svg]:size-3.5"
                 >
                   <MoreHorizontal />
                 </button>
@@ -347,38 +348,41 @@ export function FileTreeBrowser({
   return (
     <div className="flex h-full min-h-0 flex-col">
       {compact ? (
-        <div className="flex shrink-0 flex-col gap-1.5 border-b-[0.5px] border-hair px-3 py-2">
-          <input
-            aria-label={t('fileTree.search')}
-            placeholder={t('fileTree.searchPlaceholder')}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            className="h-7 min-w-0 w-full rounded-[6px] bg-sunk px-2 text-note text-fg outline-none placeholder:text-faint focus:shadow-[0_0_0_1.5px_var(--accent)]"
-          />
-          <div className="flex items-center gap-1">
-            <ToolbarButton
-              label={t('fileTree.newFile')}
-              onClick={() => setDraft({ kind: 'file', parent: draftParent, value: '' })}
-            >
-              <FilePlus />
-            </ToolbarButton>
-            <ToolbarButton
-              label={t('fileTree.newFolder')}
-              onClick={() => setDraft({ kind: 'dir', parent: draftParent, value: '' })}
-            >
-              <FolderPlus />
-            </ToolbarButton>
-            <span className="flex-1" />
-            <ToolbarButton label={t('fileTree.refresh')} onClick={refresh}>
-              <RefreshCw />
-            </ToolbarButton>
-            <ToolbarButton
-              label={t(showHidden ? 'fileTree.hideHidden' : 'fileTree.showHidden')}
-              onClick={() => setShowHidden((current) => !current)}
-            >
-              {showHidden ? <EyeOff /> : <Eye />}
-            </ToolbarButton>
-          </div>
+        <div className="flex shrink-0 items-center gap-1 border-b-[0.5px] border-hair px-2 py-1.5">
+          <span className="relative min-w-16 flex-1">
+            <Search
+              aria-hidden
+              className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-faint"
+            />
+            <input
+              aria-label={t('fileTree.search')}
+              placeholder={t('fileTree.searchPanelPlaceholder')}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              className="h-7 w-full min-w-0 rounded-[6px] bg-sunk pr-2 pl-7 text-note text-fg outline-none placeholder:text-faint focus:shadow-[0_0_0_1.5px_var(--accent)]"
+            />
+          </span>
+          <ToolbarButton
+            label={t('fileTree.newFile')}
+            onClick={() => setDraft({ kind: 'file', parent: draftParent, value: '' })}
+          >
+            <FilePlus />
+          </ToolbarButton>
+          <ToolbarButton
+            label={t('fileTree.newFolder')}
+            onClick={() => setDraft({ kind: 'dir', parent: draftParent, value: '' })}
+          >
+            <FolderPlus />
+          </ToolbarButton>
+          <ToolbarButton label={t('fileTree.refresh')} onClick={refresh}>
+            <RefreshCw />
+          </ToolbarButton>
+          <ToolbarButton
+            label={t(showHidden ? 'fileTree.hideHidden' : 'fileTree.showHidden')}
+            onClick={() => setShowHidden((current) => !current)}
+          >
+            {showHidden ? <EyeOff /> : <Eye />}
+          </ToolbarButton>
         </div>
       ) : (
         <div className="flex shrink-0 items-center gap-2 border-b-[0.5px] border-hair px-3 py-2">
@@ -444,17 +448,14 @@ export function FileTreeBrowser({
         )}
       </div>
 
-      <footer
-        className={cn(
-          'flex shrink-0 items-center gap-2 border-t-[0.5px] border-hair text-[11px] text-faint',
-          compact ? 'px-3 py-1.5' : 'px-4 py-2',
-        )}
-      >
-        <span className="truncate" title={project?.path}>
-          {project?.path ?? t('fileTree.noProject')}
-        </span>
-        {!compact && <span className="ml-auto">{t('fileTree.hint')}</span>}
-      </footer>
+      {!compact && (
+        <footer className="flex shrink-0 items-center gap-2 border-t-[0.5px] border-hair px-4 py-2 text-[11px] text-faint">
+          <span className="truncate" title={project?.path}>
+            {project?.path ?? t('fileTree.noProject')}
+          </span>
+          <span className="ml-auto shrink-0">{t('fileTree.hint')}</span>
+        </footer>
+      )}
 
       <Dialog open={draft !== null} onOpenChange={(next) => !next && setDraft(null)}>
         <DialogContent>

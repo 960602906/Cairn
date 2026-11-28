@@ -3,7 +3,7 @@
  *
  * 上下文用量已移到输入框的圆环弹层，检查器和运行统计卡片不再占用右栏。
  */
-import { Activity, FolderTree } from 'lucide-react'
+import { Activity, ChevronRight, FolderTree, MoreHorizontal } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SessionView } from '@cairn/core'
@@ -41,7 +41,11 @@ function HomeCard({
         <span className="grid size-6 shrink-0 place-items-center rounded-[7px] bg-sunk text-muted transition-colors group-hover:text-fg2 [&_svg]:size-3.5">
           {icon}
         </span>
-        <span className="min-w-0 text-ui font-medium text-fg">{title}</span>
+        <span className="min-w-0 flex-1 truncate text-ui font-medium text-fg">{title}</span>
+        <ChevronRight
+          aria-hidden
+          className="size-3.5 shrink-0 text-faint transition-transform group-hover:translate-x-0.5"
+        />
       </span>
       <span className="flex min-w-0 flex-col gap-1 pl-8 text-note">{children}</span>
     </button>
@@ -63,6 +67,7 @@ export function SessionHome({
   const { t: tc } = useTranslation()
   const projects = useSessionStore((state) => state.projects ?? EMPTY_PROJECTS)
   const [entries, setEntries] = useState<readonly FileTreeEntry[]>([])
+  const [treeTruncated, setTreeTruncated] = useState(false)
   const [treeLoading, setTreeLoading] = useState(false)
   const [treeError, setTreeError] = useState(false)
   const projectPath = view?.info?.projectPath
@@ -81,6 +86,7 @@ export function SessionHome({
   useEffect(() => {
     if (project === undefined) {
       setEntries([])
+      setTreeTruncated(false)
       setTreeLoading(false)
       setTreeError(false)
       return
@@ -88,6 +94,7 @@ export function SessionHome({
     const api = getMainApi()
     if (!api) {
       setEntries([])
+      setTreeTruncated(false)
       setTreeLoading(false)
       setTreeError(false)
       return
@@ -100,6 +107,7 @@ export function SessionHome({
       .then((result) => {
         if (!alive) return
         setEntries(result?.entries ?? [])
+        setTreeTruncated(result?.truncated ?? false)
       })
       .catch(() => {
         if (alive) setTreeError(true)
@@ -134,16 +142,24 @@ export function SessionHome({
           ) : entries.length === 0 ? (
             <span className="text-faint">{t('fileTree.empty')}</span>
           ) : (
-            entries.slice(0, TREE_PREVIEW_LIMIT).map((entry) => (
-              <span key={entry.path} className="flex items-center gap-1.5 text-fg2">
-                {entry.kind === 'dir' ? (
-                  <FolderTypeIcon name={entry.name} />
-                ) : (
-                  <FileTypeIcon name={entry.name} />
-                )}
-                <span className="min-w-0 truncate">{entry.name}</span>
-              </span>
-            ))
+            <>
+              {entries.slice(0, TREE_PREVIEW_LIMIT).map((entry) => (
+                <span key={entry.path} className="flex items-center gap-1.5 text-fg2">
+                  {entry.kind === 'dir' ? (
+                    <FolderTypeIcon name={entry.name} />
+                  ) : (
+                    <FileTypeIcon name={entry.name} />
+                  )}
+                  <span className="min-w-0 truncate">{entry.name}</span>
+                </span>
+              ))}
+              {treeTruncated && (
+                <span className="flex items-center gap-1.5 text-faint">
+                  <MoreHorizontal aria-hidden className="size-3.5 shrink-0" />
+                  <span className="min-w-0 truncate">{t('sidePanel.home.moreFiles')}</span>
+                </span>
+              )}
+            </>
           )}
         </HomeCard>
         {onOpenBackground !== undefined && (
@@ -163,10 +179,16 @@ export function SessionHome({
                   })}
                 </span>
                 {background.running.slice(0, 2).map((task) => (
-                  <span key={task.key} className="truncate text-fg2">
-                    {backgroundTaskTitle(task)}
+                  <span key={task.key} className="flex min-w-0 items-center gap-1.5 text-fg2">
+                    <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-accent" />
+                    <span className="min-w-0 truncate">{backgroundTaskTitle(task)}</span>
                   </span>
                 ))}
+                {background.running.length > 2 && (
+                  <span className="text-faint">
+                    {t('sidePanel.home.moreRunning', { count: background.running.length - 2 })}
+                  </span>
+                )}
               </>
             )}
           </HomeCard>
