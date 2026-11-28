@@ -20,7 +20,10 @@ describe('extractMcpTargets', () => {
 
   it('detects absolute and drive paths regardless of the field name', () => {
     expect(
-      extractMcpTargets({}, { content: '/etc/passwd', windows: 'C:\\Users\\me\\.env', tilde: '~/.netrc' }),
+      extractMcpTargets(
+        {},
+        { content: '/etc/passwd', windows: 'C:\\Users\\me\\.env', tilde: '~/.netrc' },
+      ),
     ).toEqual({ paths: ['/etc/passwd', 'C:\\Users\\me\\.env', '~/.netrc'] })
   })
 

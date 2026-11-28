@@ -14,7 +14,8 @@
 import type { JsonSchema, NormalizedToolInput, ToolContext, ToolTargets } from './tools.js'
 
 /** 名字里带这些词的字段按路径处理。 */
-const PATH_KEY = /(^|[_-])(path|paths|file|files|filename|filepath|dir|directory|folder|cwd|workspace|location|root)$/i
+const PATH_KEY =
+  /(^|[_-])(path|paths|file|files|filename|filepath|dir|directory|folder|cwd|workspace|location|root)$/i
 
 /** 名字里带这些词的字段按命令处理。 */
 const COMMAND_KEY = /(^|[_-])(command|cmd|exec|shell|shell_command|commandline|script)$/i
