@@ -352,8 +352,10 @@ describe('ProvidersSettings', () => {
       'https://api.deepseek.com',
     )
     expect(within(card).getByText('DeepSeek · 官方')).toBeTruthy()
-    expect(within(card).getAllByText('deepseek-flash').length).toBeGreaterThan(0)
-    expect(within(card).getAllByText('deepseek-v4-pro').length).toBeGreaterThan(0)
+    expect(within(card).getByText('DeepSeek V4.1 Flash')).toBeTruthy()
+    expect(within(card).getByText('DeepSeek V4 Pro')).toBeTruthy()
+    expect(within(card).queryByText('deepseek-flash')).toBeNull()
+    expect(within(card).queryByText('deepseek-v4-pro')).toBeNull()
 
     await userEvent.click(within(card).getByRole('button', { name: '保存' }))
     await waitFor(() => expect(updates).toHaveLength(1))
@@ -757,7 +759,13 @@ describe('ProvidersSettings', () => {
     expect(within(card).getByRole('region', { name: '接入' })).toBeTruthy()
     expect(within(card).getByRole('heading', { name: '模型' })).toBeTruthy()
     expect(within(card).getByText('已启用 2 / 2 个模型')).toBeTruthy()
-    expect(within(card).getByRole('button', { name: '编辑 DeepSeek V4.1 Flash' })).toBeTruthy()
+    const flashEdit = within(card).getByRole('button', { name: '编辑 DeepSeek V4.1 Flash' })
+    expect(flashEdit).toBeTruthy()
+    // 单行卡片：编辑是纯图标，可见「编辑」文案已去掉；有显示名时不另起一行写型号 ID。
+    expect(flashEdit.textContent?.trim()).toBe('')
+    expect(within(card).getByText('DeepSeek V4.1 Flash')).toBeTruthy()
+    expect(within(card).queryByText('deepseek-flash')).toBeNull()
+    expect(within(card).getByText('deepseek-v4-pro')).toBeTruthy()
 
     await userEvent.click(within(card).getByRole('switch', { name: '启用 deepseek-v4-pro' }))
     expect(within(card).getByText('已启用 1 / 2 个模型')).toBeTruthy()
@@ -783,7 +791,8 @@ describe('ProvidersSettings', () => {
     await userEvent.type(within(again).getByLabelText('显示名称'), 'Pro Card')
     await userEvent.click(within(again).getByRole('button', { name: '保存' }))
     expect(within(card).getByText('Pro Card')).toBeTruthy()
-    expect(within(card).getByText('deepseek-v4-pro')).toBeTruthy()
+    expect(within(card).queryByText('deepseek-v4-pro')).toBeNull()
+    expect(within(card).getByText('Pro Card').getAttribute('title')).toBe('deepseek-v4-pro')
 
     // 干净关闭不提示；把停用的模型设为默认时会重新启用
     const clean = await editModel(card, 'Pro Card')
