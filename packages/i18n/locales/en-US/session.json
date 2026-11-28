@@ -302,6 +302,7 @@
   "fileTree.hideHidden": "Hide hidden files",
   "fileTree.loading": "Loading directory…",
   "fileTree.empty": "This directory is empty.",
+  "fileTree.noMatches": "No matching files.",
   "fileTree.noProject": "No workspace linked.",
   "fileTree.hint": "Click a file to preview · use the ⋯ menu for more",
   "fileTree.expand": "Expand folder",

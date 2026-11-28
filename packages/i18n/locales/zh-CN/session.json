@@ -302,6 +302,7 @@
   "fileTree.hideHidden": "隐藏隐藏文件",
   "fileTree.loading": "正在读取目录…",
   "fileTree.empty": "这个目录是空的。",
+  "fileTree.noMatches": "没有匹配的文件。",
   "fileTree.noProject": "没有关联的工作空间。",
   "fileTree.hint": "单击文件打开预览 · 用 ⋯ 菜单查看更多",
   "fileTree.expand": "展开目录",

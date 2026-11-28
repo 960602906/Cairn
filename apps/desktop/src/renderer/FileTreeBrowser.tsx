@@ -442,7 +442,9 @@ export function FileTreeBrowser({
             {t('fileTree.loading')}
           </p>
         ) : (visible[''] ?? []).length === 0 ? (
-          <p className="px-3 py-2 text-note text-faint">{t('fileTree.empty')}</p>
+          <p className="px-3 py-2 text-note text-faint">
+            {t(query.trim() === '' ? 'fileTree.empty' : 'fileTree.noMatches')}
+          </p>
         ) : (
           <ul>{renderRows('', 0)}</ul>
         )}
