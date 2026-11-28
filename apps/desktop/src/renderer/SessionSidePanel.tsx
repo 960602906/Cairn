@@ -8,7 +8,7 @@
  * 不再有单独的标题栏和底色。常驻时由顶栏按钮开合，所以只在浮层模式下显示关闭按钮。
  */
 import { House, Plus, X } from 'lucide-react'
-import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SessionView } from '@cairn/core'
 import type { SessionStatus } from '@cairn/protocol'
@@ -119,6 +119,8 @@ export function SessionSidePanel({
   const availablePanels = addablePanels.filter(({ id }) => !tabs.includes(id))
   const panelRef = useRef<HTMLElement>(null)
   const tablistRef = useRef<HTMLDivElement>(null)
+  const tabScrollRef = useRef<HTMLDivElement>(null)
+  const [tabOverflow, setTabOverflow] = useState({ start: false, end: false })
   const tabRefs = useRef(new Map<string, HTMLButtonElement>())
   const closingTab = useRef(false)
   /** 从首页卡片打开的页面：卡片随即消失，焦点交给新标签。 */
@@ -196,10 +198,34 @@ export function SessionSidePanel({
   // 文件标签追加在末尾时，把当前标签带进可见区域。
   useEffect(() => {
     const node = tabRefs.current.get(panel)
-    if (typeof node?.scrollIntoView === 'function') {
-      node.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    // 滚动整个标签（连同关闭按钮），只滚动文字按钮会把关闭按钮留在可视区外。
+    const target = node?.closest<HTMLElement>('[data-session-tab-wrapper]') ?? node
+    if (typeof target?.scrollIntoView === 'function') {
+      target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     }
   }, [panel, tabs.length])
+  // 标签太多时横向滚动；两侧的渐隐提示还有没看到的标签，首页按钮始终留在最左边。
+  useEffect(() => {
+    const scroller = tabScrollRef.current
+    if (!scroller) return
+    const update = () => {
+      const start = scroller.scrollLeft > 1
+      const end = scroller.scrollLeft + scroller.clientWidth < scroller.scrollWidth - 1
+      setTabOverflow((current) =>
+        current.start === start && current.end === end ? current : { start, end },
+      )
+    }
+    update()
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(update)
+    observer?.observe(scroller)
+    scroller.addEventListener('scroll', update, { passive: true })
+    window.addEventListener('resize', update)
+    return () => {
+      observer?.disconnect()
+      scroller.removeEventListener('scroll', update)
+      window.removeEventListener('resize', update)
+    }
+  }, [tabs.length])
   // 关闭标签后，把焦点交给父组件新选中的标签；关掉最后一个时回到首页。
   useEffect(() => {
     if (!closingTab.current) return
@@ -295,7 +321,7 @@ export function SessionSidePanel({
             role="tablist"
             aria-label={t('sidePanel.tabs')}
             onKeyDown={onTablistKeyDown}
-            className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            className="relative flex min-w-0 flex-1 items-center gap-1"
           >
             <button
               ref={(node) => {
@@ -316,69 +342,89 @@ export function SessionSidePanel({
             >
               <House aria-hidden className="size-3.5" />
             </button>
-            {tabs.map((id) => {
-              const definition = SESSION_PANEL_DEFINITIONS.find((item) => item.id === id)
-              const filePath = isFileTab(id) ? fileTabPath(id) : undefined
-              const name = filePath === undefined ? t(definition?.label ?? '') : baseName(filePath)
-              const short =
-                filePath === undefined ? t(definition?.shortLabel ?? '') : baseName(filePath)
-              const ariaLabel = filePath ?? name
-              const closeLabel = t('sidePanel.closeTab', { name })
-              const selected = panel === id
-              return (
-                <div
-                  key={id}
-                  // 和桌面浏览器的标签一样，鼠标中键直接关闭，不切换过去。
-                  onAuxClick={(event) => {
-                    if (event.button !== 1) return
-                    event.preventDefault()
-                    closeTab(id)
-                  }}
-                  onMouseDown={(event) => {
-                    // 中键按下会触发自动滚动，拦截掉。
-                    if (event.button === 1) event.preventDefault()
-                  }}
-                  className={cn(
-                    'group/tab flex h-7 min-w-0 shrink-0 items-center rounded-item transition-colors',
-                    selected ? 'bg-sunk text-fg' : 'text-muted hover:bg-hover hover:text-fg2',
-                  )}
-                >
-                  <button
-                    ref={(node) => {
-                      if (node) tabRefs.current.set(id, node)
-                      else tabRefs.current.delete(id)
+            <div
+              ref={tabScrollRef}
+              data-session-tabs-scroll=""
+              className="flex min-w-0 flex-1 scroll-px-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            >
+              {tabs.map((id) => {
+                const definition = SESSION_PANEL_DEFINITIONS.find((item) => item.id === id)
+                const filePath = isFileTab(id) ? fileTabPath(id) : undefined
+                const name =
+                  filePath === undefined ? t(definition?.label ?? '') : baseName(filePath)
+                const short =
+                  filePath === undefined ? t(definition?.shortLabel ?? '') : baseName(filePath)
+                const ariaLabel = filePath ?? name
+                const closeLabel = t('sidePanel.closeTab', { name })
+                const selected = panel === id
+                return (
+                  <div
+                    key={id}
+                    data-session-tab-wrapper={id}
+                    // 和桌面浏览器的标签一样，鼠标中键直接关闭，不切换过去。
+                    onAuxClick={(event) => {
+                      if (event.button !== 1) return
+                      event.preventDefault()
+                      closeTab(id)
                     }}
-                    type="button"
-                    role="tab"
-                    data-tab={id}
-                    aria-label={ariaLabel}
-                    title={filePath}
-                    aria-selected={selected}
-                    tabIndex={selected ? 0 : -1}
-                    onClick={() => onActivateTab(id)}
+                    onMouseDown={(event) => {
+                      // 中键按下会触发自动滚动，拦截掉。
+                      if (event.button === 1) event.preventDefault()
+                    }}
                     className={cn(
-                      'flex h-7 min-w-0 items-center gap-1 rounded-item pr-1 pl-2.5 text-note outline-none focus-visible:ring-1 focus-visible:ring-accent',
-                      selected && 'font-medium',
+                      'group/tab flex h-7 min-w-0 shrink-0 items-center rounded-item transition-colors',
+                      selected ? 'bg-sunk text-fg' : 'text-muted hover:bg-hover hover:text-fg2',
                     )}
                   >
-                    {filePath !== undefined && <FileTypeIcon name={baseName(filePath)} />}
-                    <span className="max-w-[72px] truncate">{short}</span>
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={closeLabel}
-                    tabIndex={selected ? 0 : -1}
-                    onClick={() => closeTab(id)}
-                    className={cn(
-                      'mr-1 grid size-4 shrink-0 place-items-center rounded-[4px] text-faint outline-none transition-opacity hover:bg-press hover:text-fg focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-accent',
-                      selected ? 'opacity-100' : 'opacity-0 group-hover/tab:opacity-100',
-                    )}
-                  >
-                    <X aria-hidden className="size-3" />
-                  </button>
-                </div>
-              )
-            })}
+                    <button
+                      ref={(node) => {
+                        if (node) tabRefs.current.set(id, node)
+                        else tabRefs.current.delete(id)
+                      }}
+                      type="button"
+                      role="tab"
+                      data-tab={id}
+                      aria-label={ariaLabel}
+                      title={filePath}
+                      aria-selected={selected}
+                      tabIndex={selected ? 0 : -1}
+                      onClick={() => onActivateTab(id)}
+                      className={cn(
+                        'flex h-7 min-w-0 items-center gap-1 rounded-item pr-1 pl-2.5 text-note outline-none focus-visible:ring-1 focus-visible:ring-accent',
+                        selected && 'font-medium',
+                      )}
+                    >
+                      {filePath !== undefined && <FileTypeIcon name={baseName(filePath)} />}
+                      <span className="max-w-[72px] truncate">{short}</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={closeLabel}
+                      tabIndex={selected ? 0 : -1}
+                      onClick={() => closeTab(id)}
+                      className={cn(
+                        'mr-1 grid size-4 shrink-0 place-items-center rounded-[4px] text-faint outline-none transition-opacity hover:bg-press hover:text-fg focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-accent',
+                        selected ? 'opacity-100' : 'opacity-0 group-hover/tab:opacity-100',
+                      )}
+                    >
+                      <X aria-hidden className="size-3" />
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+            {tabOverflow.start && (
+              <span
+                aria-hidden
+                className="pointer-events-none absolute inset-y-0.5 left-8 w-7 bg-[linear-gradient(to_right,var(--paper)_0,var(--paper)_30%,transparent_100%)]"
+              />
+            )}
+            {tabOverflow.end && (
+              <span
+                aria-hidden
+                className="pointer-events-none absolute inset-y-0.5 right-0 w-7 bg-[linear-gradient(to_left,var(--paper)_0,var(--paper)_30%,transparent_100%)]"
+              />
+            )}
           </div>
           {availablePanels.length > 0 && (
             <DropdownMenu>

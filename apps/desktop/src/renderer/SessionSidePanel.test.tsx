@@ -350,6 +350,17 @@ describe('SessionSidePanel', () => {
     expect(document.activeElement).toBe(homeTab)
   })
 
+  it('keeps the home tab outside the horizontal tab scroller', () => {
+    wrap(<Harness />)
+    const panel = screen.getByRole('dialog', { name: '会话信息' })
+    const home = within(panel).getByRole('tab', { name: '首页' })
+    const scroller = panel.querySelector('[data-session-tabs-scroll]')
+    expect(scroller).toBeTruthy()
+    // 首页按钮固定在标签栏最左边，不随其余标签横向滚动。
+    expect(scroller?.contains(home)).toBe(false)
+    expect(scroller?.querySelector('[role="tab"]')).toBeTruthy()
+  })
+
   it('keeps only the current tab and its close button in the Tab order', () => {
     wrap(<Harness />)
     const panel = screen.getByRole('dialog', { name: '会话信息' })
