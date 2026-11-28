@@ -133,6 +133,24 @@ describe('SessionHome', () => {
     expect(callbacks.onOpenFiles).toHaveBeenCalledOnce()
   })
 
+  it('marks a truncated file preview instead of hiding the rest silently', async () => {
+    installBridge((method) =>
+      method === 'fs.list'
+        ? {
+            entries: Array.from({ length: 6 }, (_, index) => ({
+              path: `file-${index}.ts`,
+              name: `file-${index}.ts`,
+              kind: 'file',
+              hidden: false,
+            })),
+            truncated: true,
+          }
+        : {},
+    )
+    setup()
+    expect(await screen.findByText('还有更多条目')).toBeTruthy()
+  })
+
   it('keeps the remaining entries visible with empty states and no plan card', async () => {
     installBridge(() => ({ entries: [], truncated: false }))
     const emptyView: SessionView = {
