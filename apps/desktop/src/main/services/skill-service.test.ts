@@ -260,9 +260,8 @@ describe('skill service', () => {
     }
     expect(fs.existsSync(path.join(user, 'sneaky'))).toBe(false)
     // 对话框挑过的目录可以安装；换成另一个路径后同一 kind 的记录被覆盖，旧路径立即失效。
-    let picked: string | undefined
+    const picked = source
     const picker = setup(async () => picked)
-    picked = source
     await picker.skills.pickSource({ kind: 'directory' })
     expect(picker.skills.install({ source: { kind: 'directory', path: source } }).installed).toBe(
       false,
@@ -314,13 +313,13 @@ describe('skill service', () => {
   })
 
   it('previews an install without writing, then installs and refuses a duplicate', async () => {
-    let picked: string | undefined
+    const picked: { path?: string } = {}
     const { skills, user, root } = (() => {
-      const ctx = setup(async () => picked)
+      const ctx = setup(async () => picked.path)
       return { ...ctx, root: path.dirname(ctx.user) }
     })()
     const source = writeSkill(path.join(root, 'incoming'), 'marker', { 'notes.md': 'hello' })
-    picked = source
+    picked.path = source
     await skills.pickSource({ kind: 'directory' })
     const preview = skills.install({ source: { kind: 'directory', path: source } })
     expect(preview.installed).toBe(false)
@@ -360,8 +359,8 @@ describe('skill service', () => {
   })
 
   it('rejects a zip that escapes the skill folder', async () => {
-    let picked: string | undefined
-    const { skills, user } = setup(async () => picked)
+    const picked: { path?: string } = {}
+    const { skills, user } = setup(async () => picked.path)
     const zip = path.join(path.dirname(user), 'bad.zip')
     fs.writeFileSync(
       zip,
@@ -370,7 +369,7 @@ describe('skill service', () => {
         '../outside.txt': strToU8('nope'),
       }),
     )
-    picked = zip
+    picked.path = zip
     await skills.pickSource({ kind: 'zip' })
     expect(() => skills.install({ source: { kind: 'zip', path: zip }, confirm: true })).toThrow(
       RpcError,
@@ -423,14 +422,14 @@ describe('skill service', () => {
   })
 
   it('catalog paths are relative inside the workspace and absolute outside it', async () => {
-    let picked: string | undefined
-    const { skills, user, storage, projectPath } = setup(async () => picked)
+    const picked: { path?: string } = {}
+    const { skills, user, storage, projectPath } = setup(async () => picked.path)
     expect(skills.catalog('missing')).toEqual([])
     const source = writeSkill(path.join(path.dirname(user), 'incoming'), 'marker', {
       'notes.md': 'hello',
       'scripts/run.sh': 'echo hi\n',
     })
-    picked = source
+    picked.path = source
     await skills.pickSource({ kind: 'directory' })
     skills.install({ source: { kind: 'directory', path: source }, confirm: true })
     storage.projects.update('p1', { enableProjectSkills: true })
@@ -521,12 +520,12 @@ describe('skill 扫描缓存', () => {
   })
 
   it('安装后立即重新扫描，不需要等 TTL', async () => {
-    let picked: string | undefined
-    const { skills, root, scan } = setupCached({ ttl: 60_000 }, async () => picked)
+    const picked: { path?: string } = {}
+    const { skills, root, scan } = setupCached({ ttl: 60_000 }, async () => picked.path)
     skills.list({})
     const calls = scan.mock.calls.length
     const source = writeSkill(path.join(root, 'incoming'), 'marker')
-    picked = source
+    picked.path = source
     await skills.pickSource({ kind: 'directory' })
     skills.install({ source: { kind: 'directory', path: source }, confirm: true })
     expect(skills.list({}).skills.map((skill) => skill.name)).toEqual(['machine', 'marker'])

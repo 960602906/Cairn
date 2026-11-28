@@ -554,7 +554,9 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
         release()
       }
       // 9. 后处理
-      let { content, truncated } = truncateOutput(output.content, maxOutputTokens)
+      const truncatedResult = truncateOutput(output.content, maxOutputTokens)
+      let content = truncatedResult.content
+      const { truncated } = truncatedResult
       if (checkpointNote !== undefined) {
         content = [...content, { type: 'text' as const, text: checkpointNote }]
       }

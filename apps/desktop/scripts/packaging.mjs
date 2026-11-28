@@ -199,30 +199,30 @@ export function lockedRuntimeVersions(dependencies, desktopRoot = DESKTOP_ROOT) 
   let inDeps = false
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? ''
-    if (/^  apps\/desktop:$/.test(line)) {
+    if (/^ {2}apps\/desktop:$/.test(line)) {
       inDesktop = true
       continue
     }
-    if (inDesktop && !inDeps && /^  \S/.test(line)) {
+    if (inDesktop && !inDeps && /^ {2}\S/.test(line)) {
       inDesktop = false
       continue
     }
     if (!inDesktop) continue
-    if (/^    dependencies:$/.test(line)) {
+    if (/^ {4}dependencies:$/.test(line)) {
       inDeps = true
       continue
     }
     if (inDeps) {
-      if (/^    \S/.test(line)) {
+      if (/^ {4}\S/.test(line)) {
         inDeps = false
         continue
       }
-      const name = /^      ['"]?([^'":]+)['"]?:$/.exec(line)?.[1]
+      const name = /^ {6}['"]?([^'":]+)['"]?:$/.exec(line)?.[1]
       if (name !== undefined) {
         // 条目格式为 `name:` / `specifier:` / `version:`，version 在 name 之后一到两行。
         const version =
-          /^        version: (\S+)/.exec(lines[i + 1] ?? '')?.[1] ??
-          /^        version: (\S+)/.exec(lines[i + 2] ?? '')?.[1]
+          /^ {8}version: (\S+)/.exec(lines[i + 1] ?? '')?.[1] ??
+          /^ {8}version: (\S+)/.exec(lines[i + 2] ?? '')?.[1]
         if (version !== undefined && version !== 'link:') {
           versions.set(name, version.replace(/\(.*\)$/, ''))
         }
