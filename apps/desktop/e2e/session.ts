@@ -3,7 +3,7 @@
  */
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
-import type { Page } from '@playwright/test'
+import type { ElectronApplication, Page } from '@playwright/test'
 import { expect } from './app.js'
 
 /** 一条消息：作者（"你" / "助手"）与文本。 */
@@ -99,6 +99,22 @@ export async function rpc<T>(window: Page, method: string, params: object): Prom
   )) as RpcReply<T>
   if (!reply.ok) throw new Error(`${method}: ${JSON.stringify(reply.error)}`)
   return reply.result as T
+}
+
+/**
+ * 用目录对话框“选中”技能来源（E2E 无法操作系统对话框）：替换主进程的
+ * `dialog.showOpenDialog` 后调用 `skill.pickSource`，让安装来源像真实操作一样先被主进程确认（P1-2）。
+ */
+export async function pickSkillSource(
+  app: ElectronApplication,
+  window: Page,
+  kind: 'directory' | 'zip',
+  source: string,
+): Promise<void> {
+  await app.evaluate(({ dialog }, picked) => {
+    dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [picked] })) as never
+  }, source)
+  await rpc(window, 'skill.pickSource', { kind })
 }
 
 /**

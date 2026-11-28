@@ -323,7 +323,7 @@ AssertionError: expected [Function] to not throw an error but
 | P0-3 | MCP 工具加命令/路径目标规范化（`normalizeMcpTool`），守卫按真实目标判定；host 测试覆盖 |
 | P0-4 | 无人值守子运行的审批门 `ask` 立即按 deny 返回；delegation-host 测试覆盖 |
 | P1-1 | `search` 结果经敏感文件守卫过滤后才返回；search 测试覆盖 |
-| P1-2 | `session.attachment`/路径类接口拒绝渲染层传入的绝对路径，一律以工作区解析；session-manager 测试覆盖 |
+| P1-2 | 路径能力白名单（`main/services/trusted-paths.ts`）：`session.create` / `project.git*` / `skill.install` 只接受已登记项目或主进程对话框确认过的路径；端到端测试的启动器用 `CAIRN_E2E_TRUST_ROOTS` 声明临时数据目录根（只有启动进程能设置环境变量）；session-manager/project/skill 测试与 trusted-paths 测试覆盖 |
 | P1-3 | 团队校验对只读运行时跳过写类守卫冲突；teams 测试覆盖 |
 | P1-4 | `session.list` 只取每会话尾部增量事件，缓存可释放；session-manager 测试覆盖 |
 | P1-5 | 长耗时 RPC（宿主初始化、附件、模型测试、检查点恢复、导出、下载更新）改为无超时/长超时；rpc 测试覆盖，渲染层断言（ChatPanel/SessionList/UpdateButton）同步补 `{ timeoutMs }` 参数 |

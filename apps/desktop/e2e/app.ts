@@ -68,6 +68,9 @@ export async function launchApp(
     }
   }
   env.CAIRN_AGENTS_SKILLS_DIR ??= path.join(userData, 'agents-skills')
+  // 用例的工作区都建在本次运行的数据目录下：把它声明为可信根（P1-2），
+  // 这样 `session.create` / `skill.install` 不必逐个模拟目录对话框。
+  env.CAIRN_E2E_TRUST_ROOTS ??= userData
   const app = await _electron.launch({
     executablePath: electronPath,
     args: [APP_DIR, ...PLATFORM_ARGS, ...(options.args ?? [])],

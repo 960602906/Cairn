@@ -99,7 +99,11 @@ import { createQuestionService } from './services/question-service.js'
 import { createPermissionService } from './services/permission-service.js'
 import { createSessionManager, type RunDefaults } from './services/session-manager.js'
 import { createTeamService } from './services/team-service.js'
-import { recordPickedPath } from './services/trusted-paths.js'
+import {
+  recordPickedPath,
+  recordTrustedRoot,
+  trustedRootsFromEnv,
+} from './services/trusted-paths.js'
 import { createWorkspaceService } from './services/workspace-service.js'
 import { latestBrief } from './services/brief.js'
 import { createBriefService } from './services/brief-service.js'
@@ -138,6 +142,8 @@ const paths = resolveAppPaths({
   dev: !app.isPackaged,
   env: process.env,
 })
+// 端到端测试的启动器把本次运行的数据目录声明为可信根，用例的工作区都建在它下面（P1-2）。
+for (const root of trustedRootsFromEnv(process.env)) recordTrustedRoot(root)
 mark('paths_resolved')
 for (const dir of requiredDirectories(paths)) mkdirSync(dir, { recursive: true })
 mark('paths_ready')

@@ -7,7 +7,7 @@ import path from 'node:path'
 import type { Page } from '@playwright/test'
 import { startMockModel } from '../scripts/mock-model.js'
 import { expect, test } from './app.js'
-import { createSession, projectDir } from './session.js'
+import { createSession, pickSkillSource, projectDir } from './session.js'
 
 /** 右侧工作台：宽窗口是 complementary，窄窗口打开时是模态 dialog。 */
 function sessionPanel(window: Page) {
@@ -113,8 +113,10 @@ test('/技能名：从面板选中、写任务，模型收到技能正文', asyn
     mkdirSync(path.join(project, 'src'), { recursive: true })
     writeFileSync(path.join(project, 'src', 'sum.mjs'), 'export const sum = (a, b) => a + b\n')
 
-    const { window } = await launch()
+    const { app, window } = await launch()
     await configure(window, mock.baseUrl)
+    // 安装来源先经主进程的目录对话框确认（P1-2）
+    await pickSkillSource(app, window, 'directory', source)
     await window.evaluate(async (folder) => {
       const cairn = (
         globalThis as unknown as {
@@ -189,9 +191,8 @@ test('新对话页 /技能名：选中、写任务、创建会话后模型收到
 
     const { app, window } = await launch()
     await configure(window, mock.baseUrl)
-    await app.evaluate(({ dialog }, folder) => {
-      dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [folder] })) as never
-    }, source)
+    // 安装来源先经主进程的目录对话框确认（P1-2）
+    await pickSkillSource(app, window, 'directory', source)
     await window.evaluate(async (folder) => {
       const cairn = (
         globalThis as unknown as {
