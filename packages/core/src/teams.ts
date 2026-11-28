@@ -4,8 +4,8 @@
  * 与 `validateAgentDefinition` 一样，校验只依赖传入的上下文，不读存储、不连 MCP：
  * - 主控必须存在且启用了委派；
  * - 成员去重、不能包含主控自身，未知 Agent 直接报错；
- * - `review-loop` 的 maker / checker 必须在模板引用的 Agent 里且不能是同一个；
- * - `pipeline` 的阶段 id 唯一，`dependsOn` 必须引用同一模板里的阶段并构成 DAG。
+ * - `review-loop` 的 maker / checker 必须在模板引用的 Agent 里、不能是同一个，且都是只读 Agent；
+ * - `pipeline` 的阶段 id 唯一、阶段 Agent 都是只读，`dependsOn` 必须引用同一模板里的阶段并构成 DAG。
  *
  * 问题的 `path` 指向字段，`code` 由界面翻译；已存在的 Agent 但未被主控允许委派只给警告，
  * 因为运行时仍会按主控的实际策略再收敛一次。
@@ -122,6 +122,12 @@ export function validateAgentTeam(
       ] as const) {
         if (!referenced.has(agent)) {
           errors.push(issue(path, 'team.review_agent_missing', { agent }))
+        } else {
+          // 运行时只接受只读子 Agent（M7-07）：写入类 maker / checker 会在 review_loop 里被拒绝。
+          const definition = context.agent(agent)
+          if (definition && definition.permissions !== 'read-only') {
+            errors.push(issue(path, 'team.agent_not_read_only', { agent }))
+          }
         }
       }
       if (loop.maker === loop.checker) errors.push(issue('reviewLoop', 'team.review_same_agent'))
@@ -144,6 +150,11 @@ export function validateAgentTeam(
         if (!context.agent(stage.agent)) {
           errors.push(
             issue(`pipeline.${index}.agent`, 'team.agent_not_found', { agent: stage.agent }),
+          )
+        } else if (context.agent(stage.agent)!.permissions !== 'read-only') {
+          // 运行时只接受只读阶段 Agent（M7-08）：写入类阶段会在 run_pipeline 里被拒绝。
+          errors.push(
+            issue(`pipeline.${index}.agent`, 'team.agent_not_read_only', { agent: stage.agent }),
           )
         }
         for (const dependency of stage.dependsOn ?? []) {
@@ -260,15 +271,17 @@ export const BUILTIN_TEAMS: readonly AgentTeam[] = [
     id: BUILTIN_TEAM_REVIEW_LOOP_ID,
     name: { 'zh-CN': '代码审查小组', 'en-US': 'Code review pair' },
     description: {
-      'zh-CN': '主控先实现，审查员只读检查并按严重程度指出问题；有阻塞问题就返工，最多两轮。',
+      'zh-CN':
+        '主控自己动手实现；探索员只读定位改动并起草审查意见，审查员核对并按严重程度给出结论；未通过就返工，最多两轮。',
       'en-US':
-        'The coordinator implements while a read-only reviewer reports issues by severity; blocking findings trigger a rework round, up to two rounds.',
+        'The coordinator implements while an explorer drafts a read-only review and a reviewer verifies it with a verdict; failing verdicts trigger a rework round, up to two rounds.',
     },
     coordinator: BUILTIN_CODER_ID,
-    members: [BUILTIN_REVIEWER_ID, BUILTIN_EXPLORER_ID],
+    members: [BUILTIN_EXPLORER_ID, BUILTIN_REVIEWER_ID],
     pattern: 'review-loop',
     reviewLoop: {
-      maker: BUILTIN_CODER_ID,
+      // maker 与 checker 都必须是只读 Agent（M7-07）：实现由主控自己完成。
+      maker: BUILTIN_EXPLORER_ID,
       checker: BUILTIN_REVIEWER_ID,
       maxRounds: 2,
     },
@@ -289,19 +302,19 @@ export const BUILTIN_TEAMS: readonly AgentTeam[] = [
   {
     ...builtinTeamVersion,
     id: BUILTIN_TEAM_PIPELINE_ID,
-    name: { 'zh-CN': '实现流水线', 'en-US': 'Build pipeline' },
+    name: { 'zh-CN': '只读分析流水线', 'en-US': 'Read-only analysis pipeline' },
     description: {
-      'zh-CN': '按探索、实现、测试三个阶段依次执行，前后依赖固定，适合边界清楚的功能开发。',
+      'zh-CN': '按只读定位、只读审查两个阶段依次执行，前后依赖固定，适合改动分析与代码评审。',
       'en-US':
-        'Runs explore, build, and test as fixed dependent stages, suited to well-scoped feature work.',
+        'Runs read-only exploration then read-only review as fixed dependent stages, suited to change analysis and code review.',
     },
     coordinator: BUILTIN_CODER_ID,
-    members: [BUILTIN_EXPLORER_ID, BUILTIN_TESTER_ID],
+    members: [BUILTIN_EXPLORER_ID, BUILTIN_REVIEWER_ID],
     pattern: 'pipeline',
     pipeline: [
+      // 阶段 Agent 都必须是只读（M7-08）；需要写入的阶段用普通委派（mergeReview 会审阅改动）。
       { stage: 'explore', agent: BUILTIN_EXPLORER_ID },
-      { stage: 'build', agent: BUILTIN_CODER_ID, dependsOn: ['explore'] },
-      { stage: 'test', agent: BUILTIN_TESTER_ID, dependsOn: ['build'] },
+      { stage: 'review', agent: BUILTIN_REVIEWER_ID, dependsOn: ['explore'] },
     ],
   },
 ]

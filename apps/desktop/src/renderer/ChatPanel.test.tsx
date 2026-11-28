@@ -2124,6 +2124,33 @@ describe('tool calls and undo turn', () => {
   }
   const dialog = (name: string) => screen.findByRole('dialog', { name })
 
+  it('shows the files a checkpoint skipped and its warnings in the undo dialog (P1-6)', async () => {
+    const { open } = setup({
+      history: finished(
+        ev(
+          13,
+          'checkpoint.created',
+          {
+            checkpointId: CHECKPOINT,
+            reason: 'turn_start',
+            skippedLarge: ['dist/app.zip', 'assets/video.mp4'],
+            warnings: 'could not stage node_modules',
+          },
+          't1',
+        ),
+      ),
+      handlers: { 'checkpoint.preview': () => plan },
+    })
+    await open()
+    await userEvent.click(screen.getByRole('button', { name: '撤销本轮' }))
+    const confirm = await dialog('撤销第 1 轮的改动？')
+    expect(within(confirm).getByText(/2 个文件因为太大没有纳入检查点/)).toBeTruthy()
+    expect(within(confirm).getByText('dist/app.zip, assets/video.mp4')).toBeTruthy()
+    expect(within(confirm).getByText(/创建检查点时有警告/)).toBeTruthy()
+    expect(within(confirm).getByText('could not stage node_modules')).toBeTruthy()
+    await userEvent.click(within(confirm).getByRole('button', { name: '取消' }))
+  })
+
   it('opens the undo dialog for the last turn with /undo', async () => {
     const { open, request } = setup({
       history: finished(checkpoint(13)),
@@ -2167,10 +2194,14 @@ describe('tool calls and undo turn', () => {
     await userEvent.click(
       within(await dialog('撤销第 1 轮的改动？')).getByRole('button', { name: '撤销 3 个文件' }),
     )
-    expect(request).toHaveBeenCalledWith('checkpoint.restore', {
-      sessionId: 's1',
-      checkpointId: CHECKPOINT,
-    })
+    expect(request).toHaveBeenCalledWith(
+      'checkpoint.restore',
+      {
+        sessionId: 's1',
+        checkpointId: CHECKPOINT,
+      },
+      { timeoutMs: 0 },
+    )
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
     // 主进程写入恢复事件后显示恢复标记，可以撤销这次恢复
@@ -2181,10 +2212,14 @@ describe('tool calls and undo turn', () => {
     await userEvent.click(
       within(await dialog('撤销这次恢复？')).getByRole('button', { name: '撤销 3 个文件' }),
     )
-    expect(request).toHaveBeenCalledWith('checkpoint.restore', {
-      sessionId: 's1',
-      checkpointId: BEFORE,
-    })
+    expect(request).toHaveBeenCalledWith(
+      'checkpoint.restore',
+      {
+        sessionId: 's1',
+        checkpointId: BEFORE,
+      },
+      { timeoutMs: 0 },
+    )
     emit(ev(16, 'checkpoint.created', { checkpointId: 'c'.repeat(40), reason: 'before_restore' }))
     emit(ev(17, 'checkpoint.restored', { checkpointId: BEFORE, truncateConversation: false }))
     expect(await screen.findByText(/^已撤销上一次恢复 · /)).toBeTruthy()

@@ -102,6 +102,7 @@ function approvalOf(
     agent: request.agent,
     toolName: request.tool.name,
     toolCategory: request.tool.category,
+    toolTrust: request.tool.trust,
     kind: request.kind,
     summary: cleanText(summary, options, 160),
     reasonCode: request.reasonCode,

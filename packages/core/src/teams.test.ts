@@ -104,27 +104,27 @@ describe('validateAgentTeam（M7-06）', () => {
     const base: TeamDraftFields = {
       ...delegateTeam,
       pattern: 'review-loop',
-      members: [BUILTIN_TESTER.id, BUILTIN_REVIEWER.id],
+      members: [BUILTIN_EXPLORER.id, BUILTIN_REVIEWER.id],
     }
     expect(codes(validateAgentTeam(base, context))).toEqual(['team.review_loop_required'])
 
     const missing = validateAgentTeam(
       {
         ...base,
-        reviewLoop: { maker: BUILTIN_TESTER.id, checker: BUILTIN_EXPLORER.id, maxRounds: 2 },
+        reviewLoop: { maker: BUILTIN_EXPLORER.id, checker: BUILTIN_TESTER.id, maxRounds: 2 },
       },
       context,
     )
     expect(missing.errors).toContainEqual({
       path: 'reviewLoop.checker',
       code: 'team.review_agent_missing',
-      params: { agent: BUILTIN_EXPLORER.id },
+      params: { agent: BUILTIN_TESTER.id },
     })
 
     const same = validateAgentTeam(
       {
         ...base,
-        reviewLoop: { maker: BUILTIN_TESTER.id, checker: BUILTIN_TESTER.id, maxRounds: 2 },
+        reviewLoop: { maker: BUILTIN_EXPLORER.id, checker: BUILTIN_EXPLORER.id, maxRounds: 2 },
       },
       context,
     )
@@ -133,11 +133,50 @@ describe('validateAgentTeam（M7-06）', () => {
     const ok = validateAgentTeam(
       {
         ...base,
-        reviewLoop: { maker: BUILTIN_TESTER.id, checker: BUILTIN_REVIEWER.id, maxRounds: 2 },
+        reviewLoop: { maker: BUILTIN_EXPLORER.id, checker: BUILTIN_REVIEWER.id, maxRounds: 2 },
       },
       context,
     )
     expect(ok).toEqual({ ok: true, errors: [], warnings: [] })
+  })
+
+  it('review-loop 与 pipeline 的写入类 Agent 直接报错（P1-3）', () => {
+    const base: TeamDraftFields = {
+      ...delegateTeam,
+      pattern: 'review-loop',
+      members: [BUILTIN_TESTER.id, BUILTIN_REVIEWER.id],
+    }
+    const writeMaker = validateAgentTeam(
+      {
+        ...base,
+        reviewLoop: { maker: BUILTIN_TESTER.id, checker: BUILTIN_REVIEWER.id, maxRounds: 2 },
+      },
+      context,
+    )
+    expect(writeMaker.errors).toContainEqual({
+      path: 'reviewLoop.maker',
+      code: 'team.agent_not_read_only',
+      params: { agent: BUILTIN_TESTER.id },
+    })
+    expect(writeMaker.ok).toBe(false)
+
+    const pipelineTeam = validateAgentTeam(
+      {
+        ...base,
+        pattern: 'pipeline',
+        pipeline: [
+          stage('explore', BUILTIN_EXPLORER.id),
+          stage('build', BUILTIN_TESTER.id, ['explore']),
+        ],
+      },
+      context,
+    )
+    expect(pipelineTeam.errors).toContainEqual({
+      path: 'pipeline.1.agent',
+      code: 'team.agent_not_read_only',
+      params: { agent: BUILTIN_TESTER.id },
+    })
+    expect(pipelineTeam.ok).toBe(false)
   })
 
   it('pipeline 要求阶段唯一、依赖存在且构成 DAG', () => {
@@ -157,7 +196,7 @@ describe('validateAgentTeam（M7-06）', () => {
       {
         ...base,
         pipeline: [
-          stage('build', BUILTIN_TESTER.id, ['missing']),
+          stage('build', BUILTIN_EXPLORER.id, ['missing']),
           stage('build', 'user.missing', ['build']),
           stage('check', BUILTIN_REVIEWER.id, ['build']),
         ],
@@ -176,7 +215,7 @@ describe('validateAgentTeam（M7-06）', () => {
       {
         ...base,
         pipeline: [
-          stage('build', BUILTIN_TESTER.id),
+          stage('build', BUILTIN_EXPLORER.id),
           stage('check', BUILTIN_REVIEWER.id, ['build']),
         ],
       },

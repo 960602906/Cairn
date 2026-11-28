@@ -335,6 +335,27 @@ describe('openShadowRepo: errors', () => {
     await expect(reopened.checkpoint('fresh')).resolves.toMatchObject({ created: true })
   })
 
+  it('keeps the repository and reports the error when opening fails for other reasons (P1-7)', async () => {
+    write('a.txt', 'a')
+    const repo = await openShadowRepo(options())
+    const { commit } = await repo.checkpoint('1')
+    const real = createGitRunner({ env: isolatedGitEnv(process.env, path.join(tmp, 'no-global')) })
+    // 重新打开时读取引用抛错（磁盘满 / 权限等）：不得触发重建。
+    const git: GitRunner = {
+      binary: real.binary,
+      run: async (args, opts) => {
+        if (args.includes('rev-parse')) throw new Error('EACCES: permission denied')
+        return real.run(args, opts)
+      },
+    }
+    await expect(openShadowRepo(options({ git }))).rejects.toThrow('EACCES')
+    // 原仓库原样保留：检查点仍然可读。
+    const reopened = await openShadowRepo(options())
+    expect(reopened.rebuilt).toBe(false)
+    expect(reopened.head()).toBe(commit)
+    await expect(reopened.has(commit)).resolves.toBe(true)
+  })
+
   it('fails when Git is unavailable', async () => {
     await expect(
       openShadowRepo(options({ gitBinary: path.join(tmp, 'no-git') })),

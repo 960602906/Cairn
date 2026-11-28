@@ -314,6 +314,10 @@ const payloadSchemas = {
   'checkpoint.created': z.object({
     checkpointId: Id,
     reason: CheckpointReason,
+    /** 因超过大小上限而没有纳入检查点的文件（P1-6）。 */
+    skippedLarge: z.array(z.string()).optional(),
+    /** `git add` 等步骤的非致命警告（P1-6）。 */
+    warnings: z.string().optional(),
   }),
   'checkpoint.restored': z.object({
     checkpointId: Id,

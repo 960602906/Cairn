@@ -496,9 +496,14 @@ export class RunEngine {
     const checkpoints = this.#o.checkpoints
     if (!checkpoints) return
     try {
-      const checkpointId = await checkpoints.create('turn_start')
-      if (checkpointId !== undefined) {
-        this.#emit('checkpoint.created', { checkpointId, reason: 'turn_start' })
+      const info = await checkpoints.create('turn_start')
+      if (info !== undefined) {
+        this.#emit('checkpoint.created', {
+          checkpointId: info.id,
+          reason: 'turn_start',
+          ...(info.skippedLarge.length > 0 ? { skippedLarge: [...info.skippedLarge] } : {}),
+          ...(info.warnings !== '' ? { warnings: info.warnings } : {}),
+        })
       }
     } catch (error) {
       this.#o.onCheckpointError?.(error)

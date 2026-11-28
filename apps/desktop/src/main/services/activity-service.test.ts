@@ -59,7 +59,7 @@ const approval = (approvalId: string, extra: Partial<HostApprovalRequest> = {}) 
   toolCallId: `call-${approvalId}`,
   runId: 'r1',
   agent,
-  tool: { name: 'run_command', category: 'execute' as const },
+  tool: { name: 'run_command', category: 'execute' as const, trust: 'builtin' as const },
   input: { command: 'npm test' },
   targets: { command: 'npm test' },
   kind: 'tool' as const,

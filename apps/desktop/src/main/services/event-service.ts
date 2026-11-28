@@ -28,6 +28,8 @@ export interface SessionEventService {
   publish(events: readonly UnsequencedEvent[]): EventEnvelope[]
   /** 已持久化的事件（补发用），按 seq 升序。 */
   readAfter(sessionId: string, afterSeq: number, limit?: number): PersistedEvent[]
+  /** 已持久化的指定类型事件，按 seq 升序（P1-4，轻量读取）。 */
+  readTypes(sessionId: string, types: readonly string[], limit?: number): PersistedEvent[]
   /** 最近分配的 seq（含增量事件）；会话没有事件时为数据库中的 `maxSeq`，即 0。 */
   lastSeq(sessionId: string): number
   /** 订阅发布的事件，返回取消订阅的函数。订阅者在事务提交后同步调用。 */
@@ -106,6 +108,7 @@ export function createSessionEventService(
     },
 
     readAfter: (sessionId, afterSeq, limit) => storage.events.readAfter(sessionId, afterSeq, limit),
+    readTypes: (sessionId, types, limit) => storage.events.readTypes(sessionId, types, limit),
 
     lastSeq: (sessionId) => counters.get(sessionId) ?? storage.events.maxSeq(sessionId),
 

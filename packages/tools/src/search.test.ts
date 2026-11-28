@@ -2,7 +2,7 @@
  * `search`（M1-07b）：用 `@vscode/ripgrep` 提供的 ripgrep 在固定的测试工作区上做快照测试。
  */
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { rgPath } from '@vscode/ripgrep'
 import { estimateTokens, ToolError } from '@cairn/core'
@@ -66,7 +66,6 @@ describe('ripgrep', () => {
       '--no-ignore-parent',
       '--no-ignore-global',
       '--hidden',
-      '--glob=!.git',
       '--sort=path',
       '--crlf',
       '--max-filesize=10485760',
@@ -78,17 +77,8 @@ describe('ripgrep', () => {
       ripgrepArgs(
         { pattern: 'a', ignoreCase: true, literal: true, context: 2, glob: '*.ts' },
         '-src',
-      ).slice(10),
-    ).toEqual([
-      '--ignore-case',
-      '--fixed-strings',
-      '--context=2',
-      '--glob=*.ts',
-      '--regexp',
-      'a',
-      '--',
-      '-src',
-    ])
+      ).slice(9),
+    ).toEqual(['--ignore-case', '--fixed-strings', '--context=2', '--regexp', 'a', '--', '-src'])
   })
 })
 
@@ -114,6 +104,42 @@ describe('search', () => {
       src/nested/.gitignore
         1: secret.txt"
     `)
+  })
+
+  it('敏感文件命中不返回内容，提示用 read_file 明确读取（P1-1）', async () => {
+    expect(await search({ pattern: 'API_KEY' })).toBe(
+      'Search: "API_KEY" in . | no matches\n[1 sensitive file matched but its contents are not shown: .env — read one explicitly with read_file to see it (this asks for approval).]',
+    )
+  })
+
+  it('多个敏感文件命中时按复数提示；敏感文件里的上下文行同样不返回（P1-1）', async () => {
+    writeFileSync(path.join(fx.root, '.env.local'), 'API_KEY=local\nkept=1\n')
+    writeFileSync(path.join(fx.root, 'id_rsa'), 'kept private\n')
+    try {
+      // API_KEY 命中两个敏感文件；context 行（.env.local 第 2 行）也不能出现在输出里。
+      const none = await search({ pattern: 'API_KEY', context: 1 })
+      expect(none).toBe(
+        'Search: "API_KEY" in . | no matches\n[2 sensitive files matched but their contents are not shown: .env, .env.local — read one explicitly with read_file to see it (this asks for approval).]',
+      )
+      expect(none).not.toContain('kept=1')
+      // 普通文件有命中时，敏感文件只出现在末尾提示里，且是复数形式。
+      const some = await search({ pattern: 'kept' })
+      expect(some).toContain('Search: "kept" in . | 1 matching line in 1 file')
+      expect(some).toContain('keep.log')
+      expect(some).not.toContain('private')
+      expect(some).toContain(
+        '[2 sensitive files matched but their contents are not shown: .env.local, id_rsa — read one explicitly with read_file to see it (this asks for approval).]',
+      )
+    } finally {
+      rmSync(path.join(fx.root, '.env.local'))
+      rmSync(path.join(fx.root, 'id_rsa'))
+    }
+  })
+
+  it('glob 含 / 时按完整相对路径匹配', async () => {
+    expect(await search({ pattern: 'hi', glob: 'src/*.ts' })).toBe(
+      'Search: "hi" in . (glob "src/*.ts") | 1 matching line in 1 file\nsrc/index.ts\n  3: console.log(\'hi\')',
+    )
   })
 
   it('编码与换行：BOM、非 UTF-8、CRLF 行尾的 $', async () => {
@@ -151,10 +177,17 @@ describe('search', () => {
       src/nested/deeper/leaf.txt
         1: leaf"
     `)
-    // glob 明确选中的文件即使被 .gitignore 忽略也会搜索；被忽略的目录仍然跳过
-    expect(await search({ pattern: 'ignored', glob: '*.log' })).toContain('app.log\n  1: ignored')
+    // 显式 glob 不再绕过 .gitignore（P1-1）：被忽略的文件仍然不搜索
+    expect(await search({ pattern: 'ignored', glob: '*.log' })).toBe(
+      'Search: "ignored" in . (glob "*.log") | no matches',
+    )
+    expect(await search({ pattern: 'kept', glob: '*.log' })).toContain('keep.log\n  1: kept')
     expect(await search({ pattern: 'ignored', glob: '*.js' })).toBe(
       'Search: "ignored" in . (glob "*.js") | no matches',
+    )
+    // `!` 前缀的 glob 是排除
+    expect(await search({ pattern: 'hi', glob: '!*.ts' })).toBe(
+      'Search: "hi" in . (glob "!*.ts") | 2 matching lines in 2 files\nsrc/utf16be.txt\n  1: hi\nsrc/utf16le.txt\n  1: hi',
     )
     expect(await search({ pattern: 'DEMO', ignoreCase: true })).toContain('README.md\n  1: # Demo')
     expect(await search({ pattern: 'DEMO' })).toContain('no matches')
@@ -218,14 +251,10 @@ describe('search', () => {
     })
   })
 
-  it('错误：无效的正则或 glob、路径不存在或越界、找不到 ripgrep', async () => {
+  it('错误：无效的正则、路径不存在或越界、找不到 ripgrep', async () => {
     expect(await failure(search({ pattern: '(' }))).toMatchObject({
       code: 'tool.search.invalid_pattern',
       message: expect.stringContaining('regex parse error'),
-    })
-    expect(await failure(search({ pattern: 'a', glob: '[' }))).toMatchObject({
-      code: 'tool.search.invalid_pattern',
-      message: expect.stringContaining('error parsing glob'),
     })
     expect(await failure(search({ pattern: 'a', path: 'nope' }))).toEqual({
       code: 'tool.search.not_found',

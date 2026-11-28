@@ -213,6 +213,7 @@ describe('list_dir', () => {
   it('工作区根目录：遵守 .gitignore，跳过 .git，默认展开两层', async () => {
     expect(await list()).toMatchInlineSnapshot(`
       "Directory: . | depth 2
+      .env
       .gitignore
       big.txt
       empty-dir/
@@ -263,9 +264,9 @@ describe('list_dir', () => {
     const text = await list({ limit: 3 })
     expect(text.split('\n')).toEqual([
       'Directory: . | depth 2',
+      '.env',
       '.gitignore',
       'big.txt',
-      'empty-dir/',
       '[Listing stopped at 3 entries. List a subdirectory or reduce depth to see more.]',
       '[2 entries hidden by .gitignore]',
     ])
@@ -275,9 +276,8 @@ describe('list_dir', () => {
     const text = await runTool(listDirTool, {}, { ...toolContext(fx.root), maxOutputTokens: 3 })
     expect(text.split('\n')).toEqual([
       'Directory: . | depth 2',
-      '.gitignore',
+      '.env',
       '[Listing stopped at 1 entries. List a subdirectory or reduce depth to see more.]',
-      '[1 entry hidden by .gitignore]',
     ])
   })
 

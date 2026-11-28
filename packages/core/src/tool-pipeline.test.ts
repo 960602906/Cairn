@@ -80,7 +80,11 @@ function setup(
   const log: string[] = []
   const decide = vi.fn<PermissionGate['decide']>(async () => decision)
   const request = vi.fn<ApprovalGate['request']>(async () => ({ decision: 'allow_once' }))
-  const checkpoint = vi.fn<ToolCheckpoints['create']>(async () => 'cp1')
+  const checkpoint = vi.fn<ToolCheckpoints['create']>(async () => ({
+    id: 'cp1',
+    skippedLarge: [],
+    warnings: '',
+  }))
   let id = 0
   const options: ToolPipelineOptions = {
     registry,
@@ -240,6 +244,26 @@ describe('ToolPipeline：成功路径', () => {
     ).toMatchObject({ status: 'ok' })
     expect(h.log.some((entry) => entry.startsWith('checkpoint.created'))).toBe(false)
     expect(h.request).not.toHaveBeenCalled()
+  })
+
+  it('检查点漏掉大文件或带警告时，事件透传并给模型追加说明（P1-6）', async () => {
+    const h = setup([tool({ name: 'run_command', category: 'execute' })])
+    h.checkpoint.mockResolvedValueOnce({
+      id: 'cp1',
+      skippedLarge: ['dist/big.bin', 'dist/huge.zip'],
+      warnings: 'nested repo ignored',
+    })
+    const pipeline = createToolPipeline(h.options)
+    const result = await pipeline.run(call({ path: 'a' }, 'run_command'), signal(), h.observer)
+    expect(h.log[0]).toBe(
+      'checkpoint.created:{"checkpointId":"cp1","reason":"before_command","skippedLarge":["dist/big.bin","dist/huge.zip"],"warnings":"nested repo ignored"}',
+    )
+    expect(result).toMatchObject({ status: 'ok' })
+    const content = (result as { content: readonly { type: string; text: string }[] }).content
+    const note = content.at(-1)!.text
+    expect(note).toContain('does not include these 2 file(s) over the size limit')
+    expect(note).toContain('checkpoint warnings: nested repo ignored')
+    expect(note).toContain('Changes outside the checkpoint are not covered by checkpoint restore.')
   })
 
   it('只读工具不创建检查点；normalize 的结果用于权限判定与执行', async () => {

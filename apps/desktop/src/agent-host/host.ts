@@ -36,8 +36,10 @@ import {
   DelegationErrorCode,
   DelegationSession,
   delegateToolSpec,
+  normalizeMcpTool,
   PermissionReasonCode,
   resolveDelegationPolicy,
+  resolveDelegationWorkspace,
   REVIEW_LOOP_DEFAULT_MAX_ROUNDS,
   REVIEW_VERDICT_SCHEMA,
   ReviewLoopInput,
@@ -79,7 +81,6 @@ import {
   type ResolvedModel,
   type RunContext,
   type RunSupervisor,
-  type SandboxGuardState,
   type ToolCheckpoints,
   ToolError,
   ToolErrorCode,
@@ -308,17 +309,25 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
   const rulesForDecision = (): readonly PermissionRule[] =>
     fullAccess() ? permissionRules.filter((rule) => rule.effect !== 'ask') : permissionRules
   /**
-   * 命令沙箱状态（M5-04）：`host.init` 之前按“平台不支持”处理，不拦截测试中的直接调用；
-   * 初始化后按实际能力与策略判定。
+   * 当前正在执行的这一轮是不是计划模式（M3-05）。权限拦截读它，轮次结束后清掉。
+   *
+   * P1-10：引擎把 `host.prompt` 的输入按 FIFO 串行执行，这里维护同序的模式队列——
+   * 队头是当前正在执行的轮。原来用宿主级单布尔，任何一轮的 `.finally` 都会无条件清掉标志：
+   * 排队输入时，上一轮结算会把已排队的计划轮切成普通模式（写类工具因此可见），
+   * 反过来后到的普通轮也会提前解除正在运行的计划轮的只读拦截。
    */
-  let sandboxState: SandboxGuardState = {
-    supported: false,
-    available: true,
-    unavailable: 'deny',
-    profile: 'workspace-write',
-  }
-  /** 当前这一轮是不是计划模式（M3-05）。轮次结束后清掉，权限拦截读它。 */
   let planTurn = false
+  const planTurnQueue: boolean[] = []
+  /** 一轮入队：队列为空（立即开始执行）时当场生效，否则等它排到队头。 */
+  const pushPlanTurn = (isPlan: boolean): void => {
+    planTurnQueue.push(isPlan)
+    if (planTurnQueue.length === 1) planTurn = isPlan
+  }
+  /** 一轮结算（对应 send 的 promise 落定）：推进到下一轮；队列空时回到普通模式。 */
+  const advancePlanTurn = (): void => {
+    planTurnQueue.shift()
+    planTurn = planTurnQueue[0] ?? false
+  }
   /**
    * 这个宿主是不是自动修复会话（M8-03）：只有 `host.init.autoFix` 存在时为 true。
    * `git_commit` / `git_push` 只在这里注册，权限守卫再拒绝一次，避免别的会话误用。
@@ -355,39 +364,64 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
     if (mode === undefined || mode === 'read-only') return undefined
     return { effect: 'ask', reasonCode: PermissionReasonCode.DelegationTarget }
   }
-  const permissions = createPermissionEngine({
-    rules: rulesForDecision,
-    guards: [
-      planModeGuard(() => planTurn),
-      // 待办列表工具与兼容别名类别是 `read`，只靠 visibleSpecs 隐藏不够：计划轮直接拒绝执行。
+  /**
+   * 引擎的强制拦截（不含沙箱守卫）。沙箱守卫按运行单元加入（P2-6）：
+   * 根运行的单元在 `host.init` 时并进 `rootPermissions`，子运行的单元并进它自己的引擎。
+   */
+  const mandatoryGuards: readonly PermissionGuard[] = [
+    planModeGuard(() => planTurn),
+    // 计划轮对 MCP 第三方工具的加固（P0-3）：类别来自用户可改的 MCP 配置，不作为安全属性。
+    // 计划轮只允许声明为 read、且本次调用没有命令目标的 MCP 工具。
+    (request) =>
+      planTurn &&
+      request.definition.source.kind === 'mcp' &&
+      (request.definition.category !== 'read' || request.targets.command !== undefined)
+        ? {
+            effect: 'deny',
+            reasonCode: PlanModeReasonCode,
+            reason: PLAN_MODE_DENY_REASON,
+          }
+        : undefined,
+    // 待办列表工具与兼容别名类别是 `read`，只靠 visibleSpecs 隐藏不够：计划轮直接拒绝执行。
+    (request) =>
+      planTurn && isTaskListTool(request.definition.name)
+        ? {
+            effect: 'deny',
+            reasonCode: PlanModeReasonCode,
+            reason: PLAN_MODE_DENY_REASON,
+          }
+        : undefined,
+    // 完全访问跳过其余强制拦截：危险命令、敏感文件、沙箱、委派与 Agent 路径白名单。
+    ...unlessFullAccessAll([
+      ...DEFAULT_PERMISSION_GUARDS,
+      delegationApprovalGuard,
+      (request) => rootPathGuard(request),
+      // 自动修复的 Git 工具只在自动修复会话存在；即使将来被错误注册，也不允许在别处执行。
       (request) =>
-        planTurn && isTaskListTool(request.definition.name)
+        !autoFixSession &&
+        (request.definition.name === GIT_COMMIT_TOOL || request.definition.name === GIT_PUSH_TOOL)
           ? {
               effect: 'deny',
-              reasonCode: PlanModeReasonCode,
-              reason: PLAN_MODE_DENY_REASON,
+              reasonCode: PermissionReasonCode.DeniedByRule,
+              reason: 'Git write tools are only available in auto-fix sessions.',
             }
           : undefined,
-      // 完全访问跳过其余强制拦截：危险命令、敏感文件、沙箱、委派与 Agent 路径白名单。
-      ...unlessFullAccessAll([
-        ...DEFAULT_PERMISSION_GUARDS,
-        delegationApprovalGuard,
-        sandboxGuard(() => sandboxState),
-        (request) => rootPathGuard(request),
-        // 自动修复的 Git 工具只在自动修复会话存在；即使将来被错误注册，也不允许在别处执行。
-        (request) =>
-          !autoFixSession &&
-          (request.definition.name === GIT_COMMIT_TOOL || request.definition.name === GIT_PUSH_TOOL)
-            ? {
-                effect: 'deny',
-                reasonCode: PermissionReasonCode.DeniedByRule,
-                reason: 'Git write tools are only available in auto-fix sessions.',
-              }
-            : undefined,
-      ]),
-    ],
+    ]),
+  ]
+  const permissions = createPermissionEngine({
+    rules: rulesForDecision,
+    guards: mandatoryGuards,
     ...(options.caseInsensitive !== undefined ? { caseInsensitive: options.caseInsensitive } : {}),
   })
+
+  /**
+   * 根运行的权限门（P2-6）：初始化后 = 引擎 + 根运行的沙箱单元。`host.permissions` 与根流水线
+   * 都走这个门；委派时传给子运行的 parentGate 是上面的纯引擎，根沙箱状态不会漏到子运行。
+   */
+  let activeRootGate: PermissionGate = permissions
+  const rootGate: PermissionGate = {
+    decide: (request) => activeRootGate.decide(request),
+  }
 
   const requireRun = () => {
     if (!run) throw new RpcError(AgentHostErrorCode.NotInitialized)
@@ -454,25 +488,46 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
      * 不能靠用户把预设改成“自动”而放宽。
      */
     const effectiveSandbox = sandboxFor(init.sandbox, init.agentDefinition)
-    if (effectiveSandbox) {
-      sandboxState = {
-        supported: effectiveSandbox.capability.supported,
-        available: effectiveSandbox.capability.available,
-        unavailable: effectiveSandbox.unavailable,
-        profile: effectiveSandbox.policy.profile,
+    /**
+     * P2-6：沙箱可用性按运行记录。根运行与每个委派子运行各持一份「单元」——
+     * 守卫与 `onUnusable` 回调共享同一份可用性，谁的沙箱起不来（子进程加载阶段就退出，
+     * M5-04）只降级谁自己：权限守卫随即按设置拒绝或要求审批后在沙箱外运行，根运行与其他
+     * 子运行不受影响。只改这一次运行内的状态，不改设置。
+     */
+    const sandboxUnit = (
+      config: HostSandboxConfig,
+    ): { readonly guard: PermissionGuard; readonly config: HostSandboxConfig } => {
+      let available = config.capability.available
+      const guard: PermissionGuard = unlessFullAccess(
+        sandboxGuard(() => ({
+          supported: config.capability.supported,
+          available,
+          unavailable: config.unavailable,
+          profile: config.policy.profile,
+        })),
+      )
+      return {
+        guard,
+        config: {
+          ...config,
+          onUnusable: () => {
+            available = false
+          },
+        },
       }
     }
-    /**
-     * 沙箱在实际执行中起不来（子进程加载阶段就退出）：把能力改成不可用，权限守卫随即按设置
-     * 拒绝或要求审批后在沙箱外运行（M5-04）。只改这一次运行内的状态，不改设置。
-     */
-    const withUnusableFallback = (config: HostSandboxConfig): HostSandboxConfig => ({
-      ...config,
-      onUnusable: () => {
-        if (!sandboxState.available) return
-        sandboxState = { ...sandboxState, available: false }
-      },
-    })
+    const rootSandbox = effectiveSandbox ? sandboxUnit(effectiveSandbox) : undefined
+    /** 根运行的权限门 = 引擎 + 根沙箱单元；`host.permissions` 与根流水线用它。 */
+    const rootPermissions = rootSandbox
+      ? createPermissionEngine({
+          rules: rulesForDecision,
+          guards: [...mandatoryGuards, rootSandbox.guard],
+          ...(options.caseInsensitive !== undefined
+            ? { caseInsensitive: options.caseInsensitive }
+            : {}),
+        })
+      : permissions
+    activeRootGate = rootPermissions
     const sandboxExecutionInfo: SandboxExecution | undefined = effectiveSandbox
       ? sandboxExecution(effectiveSandbox.policy, effectiveSandbox.capability)
       : undefined
@@ -501,7 +556,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
             registry,
             init.workspacePath,
             init.shell ?? 'auto',
-            withUnusableFallback(effectiveSandbox),
+            rootSandbox?.config,
           )
         : await options.registerTools?.(registry, init.workspacePath, init.shell ?? 'auto')) ?? {}
     const hasBuiltinTools = registry.list().length > 0
@@ -529,6 +584,9 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
           category: tool.category,
           source: { kind: 'mcp', serverId: tool.serverId },
           trust: 'third-party',
+          // MCP 工具没有内置的目标规范化：从参数中提取路径 / 命令目标，交给敏感文件、危险命令等
+          // 守卫判定（P0-3）。提取是保守的，宁可多一次询问，不能漏掉真实目标。
+          normalize: normalizeMcpTool(tool.inputSchema),
           async execute(input, ctx) {
             const result = await endpoint.request('host.mcp.call', {
               serverId: tool.serverId,
@@ -691,6 +749,8 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
     ): Promise<RunContext> {
       const definition = resolved.definition
       const childSandbox = sandboxFor(effectiveSandbox, definition)
+      /** P2-6：子运行自己的沙箱单元——它的沙箱起不来只降级它自己，不碰根运行的状态。 */
+      const childSandboxUnit = childSandbox ? sandboxUnit(childSandbox) : undefined
       const childSandboxExecution = childSandbox
         ? sandboxExecution(childSandbox.policy, childSandbox.capability)
         : undefined
@@ -706,7 +766,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
               childRegistry,
               workspace.path,
               init.shell ?? 'auto',
-              withUnusableFallback(childSandbox),
+              childSandboxUnit?.config,
             )
           : await options.registerTools?.(childRegistry, workspace.path, init.shell ?? 'auto')) ??
         {}
@@ -744,21 +804,35 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       let rules: readonly PermissionRule[] = [...resolved.permissionRules]
       const childRules = (): readonly PermissionRule[] =>
         fullAccess() ? rules.filter((rule) => rule.effect !== 'ask') : rules
+      const childGuards = unlessFullAccessAll([
+        ...DEFAULT_PERMISSION_GUARDS,
+        delegationApprovalGuard,
+        createAgentPathGuard(definition.pathPolicy, {
+          ...(options.caseInsensitive !== undefined
+            ? { caseInsensitive: options.caseInsensitive }
+            : {}),
+        }),
+      ])
       const childPermissions = createPermissionEngine({
         rules: childRules,
-        guards: unlessFullAccessAll([
-          ...DEFAULT_PERMISSION_GUARDS,
-          delegationApprovalGuard,
-          createAgentPathGuard(definition.pathPolicy, {
-            ...(options.caseInsensitive !== undefined
-              ? { caseInsensitive: options.caseInsensitive }
-              : {}),
-          }),
-        ]),
+        guards: childGuards,
         ...(options.caseInsensitive !== undefined
           ? { caseInsensitive: options.caseInsensitive }
           : {}),
       })
+      /**
+       * P2-6：子沙箱单元只并进自己流水线的权限门。`effectiveGate` 传给孙运行时不带沙箱状态，
+       * 孙运行有自己的单元。
+       */
+      const childGate = childSandboxUnit
+        ? createPermissionEngine({
+            rules: childRules,
+            guards: [...childGuards, childSandboxUnit.guard],
+            ...(options.caseInsensitive !== undefined
+              ? { caseInsensitive: options.caseInsensitive }
+              : {}),
+          })
+        : childPermissions
       // 嵌套委派继承整条祖先链：下一层以“父运行限制 ∩ 当前子 Agent 权限”为上限。
       const effectiveGate = combinePermissionGates(parentGate, childPermissions)
       await registerDelegateTool(
@@ -777,10 +851,13 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       const childPipeline = hasTools
         ? createToolPipeline({
             registry: childRegistry,
-            permissions: childPermissions,
+            permissions: childGate,
             restriction: parentGate,
             approvals: createHostApprovalGate({
               endpoint,
+              // 无人值守运行没有用户可回答（ADR-0018）：子运行的审批门继承父运行的模式，
+              // 遇到 `ask` 立即按 deny 返回，而不是永久等待（P0-4）。
+              unattended: init.mode !== 'interactive',
               onRule: (rule) => (rules = [...rules, rule]),
               attribution: () => ({
                 runId: handleRef.current?.runId ?? '',
@@ -906,7 +983,9 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
         resolvedTarget?: DelegatedTarget,
       ) {
         const remaining = parent.remainingLimits
-        const validation = owner.validate(input, {
+        // P1-8：在第一次 await 之前同步占位——名额的检查与占用一步完成，同一模型步里并行执行的
+        // 多个委派（delegate 并行调用、流水线的并发波）不再都以「计数为 0」通过校验。
+        const validation = owner.reserve(input, {
           ...(remaining ? { parentRemaining: remaining } : {}),
         })
         if (!validation.ok) {
@@ -925,19 +1004,26 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
         const childHandleRef: { current?: AgentRunHandle } = {}
         const childRunId = options.createId()
         const readOnly = resolved.definition.permissions === 'read-only'
-        const requested = input.workspace ?? policy.defaultWorkspace
-        let workspaceMode: 'shared' | 'isolated' =
-          requested === 'auto' ? (readOnly ? 'shared' : 'isolated') : requested
+        // P1-9：模型显式 `shared` 不能弱化策略解析出的隔离（写入类 Agent 绕过隔离的洞），
+        // 统一走 resolveDelegationWorkspace 的钳制逻辑。
+        let workspaceMode: 'shared' | 'isolated' = resolveDelegationWorkspace(
+          policy,
+          input,
+          resolved.definition.permissions,
+        )
         let workspacePath = parentWorkspacePath
         let childCheckpoints = parentCheckpoints
         let childGitDir = parentGitDir
         let isolatedRunId: string | undefined
         let releaseShared: (() => void) | undefined
+        // 占位交到 runDelegation 之后（它自己负责子运行创建失败的回滚），这里不再撤销。
+        let handedOff = false
         try {
           if (workspaceMode === 'isolated') {
             let baseCommit: string | undefined
             try {
-              baseCommit = await parentCheckpoints.create('delegation')
+              const base = await parentCheckpoints.create('delegation')
+              baseCommit = base?.id
             } catch (error) {
               onError(error)
             }
@@ -997,6 +1083,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
           if (!supervisor) {
             throw new ToolError(ToolErrorCode.ExecutionFailed, 'The host is not ready.')
           }
+          handedOff = true
           return await runDelegation({
             sessionId: init.sessionId,
             supervisor,
@@ -1039,6 +1126,11 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
                 }
               : {}),
           })
+        } catch (error) {
+          // P1-8：还没交到 runDelegation 就失败（目标解析、工作区创建、上下文构建等）：
+          // 撤销占位，失败的尝试不消耗本轮名额。runDelegation 内部负责创建失败时的回滚。
+          if (!handedOff) owner.cancelReservation(input)
+          throw error
         } finally {
           releaseShared?.()
           if (isolatedRunId !== undefined) {
@@ -1496,7 +1588,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
     const toolPipeline = hasTools
       ? createToolPipeline({
           registry,
-          permissions,
+          permissions: rootPermissions,
           approvals: createHostApprovalGate({
             endpoint,
             unattended: init.mode !== 'interactive',
@@ -1683,22 +1775,27 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       // 正常执行的引导同步计划与列表快照；只读计划轮不能借引导切换成执行模式。
       if (!planTurn && input.plan) activePlan = input.plan
       if (!planTurn && input.taskLists) taskLists = [...input.taskLists]
-      requireRun().send(input, 'steer').catch(onError)
+      // P1-10：引导被进行中的轮次消费时不影响记账；当前没有轮次时退化为排队的新一轮，
+      // 按同一 FIFO 记账，避免引擎队列与模式队列错位。
+      requireRun()
+        .trySteer(input)
+        .then((consumed) => {
+          if (consumed) return
+          pushPlanTurn(input.mode === 'plan')
+          requireRun().send(input, 'queue').finally(advancePlanTurn).catch(onError)
+        })
+        .catch(onError)
       return {}
     }
-    planTurn = input.mode === 'plan'
-    activePlan = planTurn ? undefined : input.plan
+    const isPlan = input.mode === 'plan'
+    pushPlanTurn(isPlan)
+    activePlan = isPlan ? undefined : input.plan
     // 目标只随新的一轮更新；计划轮与暂停的目标由主进程不传，宿主自然清空。
-    activeGoal = planTurn ? undefined : input.goal
+    activeGoal = isPlan ? undefined : input.goal
     // 计划轮是只读调查，不携带待办列表（工具也不可见）。
-    taskLists = planTurn ? [] : [...(input.taskLists ?? [])]
+    taskLists = isPlan ? [] : [...(input.taskLists ?? [])]
     // 一轮结束才 resolve；结果以事件回传，这里不等待。计划模式的只读拦截维持到这一轮结束。
-    requireRun()
-      .send(input, input.send)
-      .finally(() => {
-        planTurn = false
-      })
-      .catch(onError)
+    requireRun().send(input, input.send).finally(advancePlanTurn).catch(onError)
     return {}
   })
 
@@ -1728,5 +1825,5 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
 
   endpoint.handle('host.heartbeat', () => ({ ts: now() }))
 
-  return { endpoint, permissions }
+  return { endpoint, permissions: rootGate }
 }

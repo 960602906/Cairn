@@ -80,7 +80,11 @@ export async function startPackagedApp({
     [`--remote-debugging-port=${port}`, ...packagedArguments(), ...args],
     {
       cwd: APP.directory,
-      env: applicationEnvironment({ userData, extra: env }),
+      // 用例的工作区都建在本次运行的数据目录下：把它声明为可信根（P1-2）。
+      env: applicationEnvironment({
+        userData,
+        extra: { CAIRN_E2E_TRUST_ROOTS: userData, ...env },
+      }),
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
     },

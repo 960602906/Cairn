@@ -19,6 +19,8 @@ export const CheckpointErrorCode = {
   NotFound: 'checkpoint.not_found',
   /** Git 命令失败。 */
   Failed: 'checkpoint.failed',
+  /** 影子仓库结构损坏（提交对象缺失）；只有这种错误允许重建仓库（P1-7）。 */
+  Corrupt: 'checkpoint.corrupt',
 } as const
 
 export class CheckpointError extends Error {

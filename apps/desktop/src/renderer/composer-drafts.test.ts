@@ -64,6 +64,41 @@ describe('composer drafts', () => {
     expect(readComposerDraft('x')).toEqual({ text: '', planMode: false, attachments: [] })
   })
 
+  it('expires drafts older than the retention period and drops the record (P2-10)', () => {
+    const day = 24 * 60 * 60 * 1000
+    // 刚保存的草稿原样读回，并带保存时间。
+    writeComposerDraft('x', { text: '粘贴过的密钥', planMode: false })
+    const stored = JSON.parse(localStorage.getItem('cairn.composerDraft:x')!) as {
+      savedAt: number
+    }
+    expect(stored.savedAt).toBeTypeOf('number')
+    expect(readComposerDraft('x')).toEqual({
+      text: '粘贴过的密钥',
+      planMode: false,
+      attachments: [],
+    })
+
+    // 超过保留期：按空草稿处理并清掉记录。
+    localStorage.setItem(
+      'cairn.composerDraft:x',
+      JSON.stringify({
+        text: '粘贴过的密钥',
+        planMode: false,
+        attachments: [],
+        savedAt: Date.now() - 31 * day,
+      }),
+    )
+    expect(readComposerDraft('x')).toEqual({ text: '', planMode: false, attachments: [] })
+    expect(localStorage.getItem('cairn.composerDraft:x')).toBeNull()
+
+    // 没有保存时间的旧记录（这一版之前写入的）不动它，避免误删刚写的草稿。
+    localStorage.setItem(
+      'cairn.composerDraft:x',
+      JSON.stringify({ text: '老草稿', planMode: false, attachments: [] }),
+    )
+    expect(readComposerDraft('x')).toEqual({ text: '老草稿', planMode: false, attachments: [] })
+  })
+
   it('附件随草稿保存与恢复，坏条目被丢弃，不保存预览（ADR-0052）', () => {
     writeComposerDraft('x', {
       text: '看这个',

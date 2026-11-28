@@ -165,8 +165,8 @@ export function createStagedManifest({ manifest, dependencies }) {
     main: manifest['main'],
     dependencies,
     devDependencies: { electron },
-    // koffi 的安装脚本把对应平台的预编译 Node-API 二进制放到包内；仅允许这一项。
-    allowScripts: { koffi: true },
+    // npm 不支持 allowScripts（pnpm 字段）：安装脚本的执行与否由下方 installProductionDependencies
+    // 的最小环境白名单与锁文件控制，写在这里只会造成“只允许 koffi”的假象。
   }
 }
 
@@ -180,6 +180,61 @@ export function readJsonFile(file) {
     throw new Error(`${file} is not a JSON object`)
   }
   return /** @type {Record<string, unknown>} */ (parsed)
+}
+
+/**
+ * 从 pnpm-lock.yaml 的 `importers.apps/desktop.dependencies` 段读出每个依赖的锁定版本
+ * （`version: 1.2.3`，去掉 `(peer@x)` 后缀）。staging 清单按这些精确版本安装，npm 的解析
+ * 与 CI 验证过的 pnpm 树一致（M6-03）。锁文件里没有的依赖保持原声明。
+ * @param {Readonly<Record<string, string>>} dependencies
+ * @param {string} [desktopRoot]
+ * @returns {Record<string, string>}
+ */
+export function lockedRuntimeVersions(dependencies, desktopRoot = DESKTOP_ROOT) {
+  const lockPath = path.join(desktopRoot, '..', '..', 'pnpm-lock.yaml')
+  if (!existsSync(lockPath)) return { ...dependencies }
+  const lines = readFileSync(lockPath, 'utf8').split('\n')
+  const versions = new Map()
+  let inDesktop = false
+  let inDeps = false
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? ''
+    if (/^ {2}apps\/desktop:$/.test(line)) {
+      inDesktop = true
+      continue
+    }
+    if (inDesktop && !inDeps && /^ {2}\S/.test(line)) {
+      inDesktop = false
+      continue
+    }
+    if (!inDesktop) continue
+    if (/^ {4}dependencies:$/.test(line)) {
+      inDeps = true
+      continue
+    }
+    if (inDeps) {
+      if (/^ {4}\S/.test(line)) {
+        inDeps = false
+        continue
+      }
+      const name = /^ {6}['"]?([^'":]+)['"]?:$/.exec(line)?.[1]
+      if (name !== undefined) {
+        // 条目格式为 `name:` / `specifier:` / `version:`，version 在 name 之后一到两行。
+        const version =
+          /^ {8}version: (\S+)/.exec(lines[i + 1] ?? '')?.[1] ??
+          /^ {8}version: (\S+)/.exec(lines[i + 2] ?? '')?.[1]
+        if (version !== undefined && version !== 'link:') {
+          versions.set(name, version.replace(/\(.*\)$/, ''))
+        }
+      }
+    }
+  }
+  return Object.fromEntries(
+    Object.entries(dependencies).map(([name, specifier]) => [
+      name,
+      versions.get(name) ?? specifier,
+    ]),
+  )
 }
 
 /**
@@ -244,7 +299,52 @@ export function stageApplication({
 }
 
 /**
- * 在 staging 中执行扁平生产依赖安装。
+ * 依赖安装脚本能读到的环境变量白名单（M6-03）：npm 需要路径、家目录、临时目录与工具链定位；
+ * 签名 / 公证 / 发布口令等密钥绝不透传，任何依赖的安装脚本都无法读到它们。
+ * Windows 的环境变量名不区分大小写，比较时统一小写。
+ */
+const INSTALL_ENV_KEYS = new Set([
+  'PATH',
+  'HOME',
+  'USERPROFILE',
+  'TEMP',
+  'TMP',
+  'TMPDIR',
+  'COMSPEC',
+  'PATHEXT',
+  'SYSTEMROOT',
+  'WINDIR',
+  'LOCALAPPDATA',
+  'APPDATA',
+  'PROGRAMDATA',
+  'XDG_CACHE_HOME',
+  'npm_config_cache',
+  // 企业代理（URL 可能带凭据，但安装必须联网；与签名密钥相比风险更低，仍列入白名单）。
+  'HTTP_PROXY',
+  'HTTPS_PROXY',
+  'NO_PROXY',
+])
+
+/** 按白名单从进程环境挑选变量，只返回名单内的条目。 */
+export function installChildEnv(/** @type {NodeJS.ProcessEnv} */ env) {
+  /** @type {NodeJS.ProcessEnv} */
+  const child = {}
+  for (const [key, value] of Object.entries(env)) {
+    if (value === undefined) continue
+    const lower = key.toLowerCase()
+    if (lower === 'npm_config_allow_scripts') continue
+    if (![...INSTALL_ENV_KEYS].some((allowed) => allowed.toLowerCase() === lower)) continue
+    child[key] = value
+  }
+  return child
+}
+
+/**
+ * 在 staging 中执行扁平生产依赖安装。两步：
+ * 1. `npm install --package-lock-only --ignore-scripts`：按（已精确固定的）清单生成锁文件，不运行任何脚本；
+ * 2. `npm ci --omit=dev`：按锁文件重装，运行安装脚本（koffi 借此放置平台预编译二进制），
+ *    树与 CI 验证过的 pnpm 解析保持一致（M6-03）。
+ * 两步都使用最小环境白名单，签名 / 公证口令不进入依赖的安装脚本。
  * @param {{
  *   stageDir?: string;
  *   runner?: typeof spawnSync;
@@ -259,32 +359,30 @@ export function installProductionDependencies({
   platform = process.platform,
 } = {}) {
   const npm = platform === 'win32' ? 'npm.cmd' : 'npm'
-  /** @type {NodeJS.ProcessEnv} */
   const childEnv = {
-    ...env,
+    ...installChildEnv(env),
     NPM_CONFIG_USERCONFIG: path.join(stageDir, '.npmrc'),
     npm_config_userconfig: path.join(stageDir, '.npmrc'),
     NPM_CONFIG_REGISTRY: 'https://registry.npmjs.org/',
   }
-  // pnpm 可能把用户 npmrc 的 allow-scripts 作为环境变量传下来；npm 11 在项目安装中拒绝该来源。
-  for (const key of Object.keys(childEnv)) {
-    if (key.toLowerCase() === 'npm_config_allow_scripts') delete childEnv[key]
-  }
-  const result = runner(
-    npm,
-    ['install', '--omit=dev', '--no-audit', '--no-fund', '--registry=https://registry.npmjs.org/'],
-    {
+  const base = ['--no-audit', '--no-fund', '--registry=https://registry.npmjs.org/']
+  const run = (/** @type {string[]} */ args) =>
+    runner(npm, args, {
       cwd: stageDir,
       env: childEnv,
       stdio: 'inherit',
       windowsHide: true,
       shell: platform === 'win32',
-    },
-  )
-  if (result.status !== 0) {
+    })
+  const locked = run(['install', '--package-lock-only', '--ignore-scripts', ...base])
+  if (locked.status !== 0) {
     throw new Error(
-      `npm install in the staging directory failed with ${result.status ?? result.signal}`,
+      `npm install --package-lock-only in the staging directory failed with ${locked.status ?? locked.signal}`,
     )
+  }
+  const result = run(['ci', '--omit=dev', ...base])
+  if (result.status !== 0) {
+    throw new Error(`npm ci in the staging directory failed with ${result.status ?? result.signal}`)
   }
 }
 
@@ -488,11 +586,13 @@ export async function main({
   const desktopManifest = readJsonFile(path.join(desktopRoot, 'package.json'))
   const dependencies = /** @type {Record<string, string>} */ (desktopManifest['dependencies'] ?? {})
   const runtime = await resolveRuntimeDependencies({ desktopRoot, dependencies })
+  // staging 安装用 pnpm-lock 的精确版本（M6-03），npm 树与许可证检查的 pnpm 树一致
+  const pinned = lockedRuntimeVersions(runtime.dependencies, desktopRoot)
   log(`package: ${runtime.modules.length} runtime dependencies: ${runtime.modules.join(', ')}`)
   const staged = stageApplication({
     desktopRoot,
     stageDir,
-    dependencies: runtime.dependencies,
+    dependencies: pinned,
     platform,
   })
   log(`package: staged Cairn ${String(staged.manifest['version'])} in ${stageDir}`)

@@ -33,6 +33,13 @@ const NEW_SESSION_TEAM_PREFIX = 'cairn.newSession.team:'
 
 const EMPTY_DRAFT: ComposerDraft = { text: '', planMode: false, attachments: [] }
 
+/**
+ * 草稿保留天数（P2-10）：粘贴过的密钥或文件内容不该无限期留在 localStorage。
+ * 超过期限的草稿读取时按空草稿处理并删掉记录。
+ */
+export const DRAFT_MAX_AGE_DAYS = 30
+const DRAFT_MAX_AGE_MS = DRAFT_MAX_AGE_DAYS * 24 * 60 * 60 * 1000
+
 /** 会话输入框的草稿键。 */
 export const sessionDraftKey = (sessionId: string) => `session:${sessionId}`
 
@@ -75,7 +82,17 @@ export function readComposerDraft(key: string): ComposerDraft {
   const raw = read(DRAFT_PREFIX + key)
   if (raw === null) return EMPTY_DRAFT
   try {
-    const parsed = JSON.parse(raw) as { text?: unknown; planMode?: unknown; attachments?: unknown }
+    const parsed = JSON.parse(raw) as {
+      text?: unknown
+      planMode?: unknown
+      attachments?: unknown
+      savedAt?: unknown
+    }
+    // P2-10：超过保留期的草稿当没有处理并清除，粘贴过的内容不会一直落盘。
+    if (typeof parsed.savedAt === 'number' && Date.now() - parsed.savedAt > DRAFT_MAX_AGE_MS) {
+      clearComposerDraft(key)
+      return EMPTY_DRAFT
+    }
     return {
       text: typeof parsed.text === 'string' ? parsed.text : '',
       planMode: parsed.planMode === true,
@@ -93,7 +110,12 @@ export function writeComposerDraft(key: string, draft: ComposerDraftInput): void
     DRAFT_PREFIX + key,
     draft.text === '' && !draft.planMode && attachments.length === 0
       ? null
-      : JSON.stringify({ text: draft.text, planMode: draft.planMode, attachments }),
+      : JSON.stringify({
+          text: draft.text,
+          planMode: draft.planMode,
+          attachments,
+          savedAt: Date.now(),
+        }),
   )
 }
 

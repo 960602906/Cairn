@@ -36,6 +36,8 @@ export const StorageErrorCode = {
   SchemaTooNew: 'storage.schema_too_new',
   /** 迁移失败；数据库已恢复到迁移前的状态。 */
   MigrationFailed: 'storage.migration_failed',
+  /** 已应用的迁移内容与当前应用不一致（已发布的迁移被改写），拒绝打开（P2-8）。 */
+  MigrationMismatch: 'storage.migration_mismatch',
   /** 记录的内容不一致，不能保存（如权限规则的范围与归属不符）。 */
   InvalidRecord: 'storage.invalid_record',
 } as const
@@ -339,6 +341,11 @@ export interface EventStore {
   append(events: readonly PersistedEvent[]): void
   /** 返回 `afterSeq` 之后的事件，按 seq 升序；`limit` 限制条数。 */
   readAfter(sessionId: string, afterSeq: number, limit?: number): PersistedEvent[]
+  /**
+   * 返回该会话中类型在 `types` 里的事件，按 seq 升序；`limit` 限制条数。
+   * 供列表状态、团队绑定等只需要少数事件类型的轻量场景使用，避免重放全部历史（P1-4）。
+   */
+  readTypes(sessionId: string, types: readonly string[], limit?: number): PersistedEvent[]
   /** 会话没有事件时为 0。 */
   maxSeq(sessionId: string): number
 }

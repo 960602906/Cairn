@@ -500,13 +500,28 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
         }
       }
       // 7. 前置检查点
+      let checkpointNote: string | undefined
       if (CHECKPOINT_CATEGORIES.has(definition.category)) {
         try {
-          const checkpointId = await guard(signal, () =>
-            options.checkpoints.create('before_command'),
-          )
-          if (checkpointId !== undefined) {
-            observer.emit('checkpoint.created', { checkpointId, reason: 'before_command' })
+          const info = await guard(signal, () => options.checkpoints.create('before_command'))
+          if (info !== undefined) {
+            observer.emit('checkpoint.created', {
+              checkpointId: info.id,
+              reason: 'before_command',
+              ...(info.skippedLarge.length > 0 ? { skippedLarge: [...info.skippedLarge] } : {}),
+              ...(info.warnings !== '' ? { warnings: info.warnings } : {}),
+            })
+            // P1-6：把没有纳入检查点的文件与警告告诉模型，避免它误以为回滚覆盖了这些文件。
+            const parts = []
+            if (info.skippedLarge.length > 0) {
+              parts.push(
+                `the pre-command checkpoint does not include these ${info.skippedLarge.length} file(s) over the size limit: ${info.skippedLarge.join(', ')}`,
+              )
+            }
+            if (info.warnings !== '') parts.push(`checkpoint warnings: ${info.warnings}`)
+            if (parts.length > 0) {
+              checkpointNote = `[Note: ${parts.join('; ')}. Changes outside the checkpoint are not covered by checkpoint restore.]`
+            }
           }
         } catch (error) {
           if (error instanceof CancelledError) throw error
@@ -539,7 +554,12 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
         release()
       }
       // 9. 后处理
-      const { content, truncated } = truncateOutput(output.content, maxOutputTokens)
+      const truncatedResult = truncateOutput(output.content, maxOutputTokens)
+      let content = truncatedResult.content
+      const { truncated } = truncatedResult
+      if (checkpointNote !== undefined) {
+        content = [...content, { type: 'text' as const, text: checkpointNote }]
+      }
       // 10. 返回
       return {
         status: 'ok',

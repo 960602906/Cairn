@@ -83,7 +83,7 @@ const approval: PendingApproval = {
   runId: 'c1',
   parentRunId: 'r1',
   agent: { id: 'builtin.reviewer', version: 1 },
-  tool: { name: 'write_file', category: 'write' },
+  tool: { name: 'write_file', category: 'write', trust: 'builtin' },
   input: { path: 'src/a.ts' },
   targets: { paths: ['src/a.ts'] },
   kind: 'tool',

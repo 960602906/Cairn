@@ -102,6 +102,7 @@ import type { z } from 'zod'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import type { MainApi } from './api.js'
 import { attachmentPart, type DraftAttachment } from './composer-attachments.js'
+import { clearComposerDraft, sessionDraftKey } from './composer-drafts.js'
 import { extractMentions } from './composer-tokens.js'
 
 type Requests = (typeof MainForRenderer)['requests']
@@ -668,6 +669,14 @@ const withoutKey = <T>(record: Readonly<Record<string, T>>, key: string) => {
   return rest
 }
 
+/** 一次去掉多个键（P2-2）：删除会话时连同它的改动集详情缓存一起清掉。 */
+const omitKeys = <T>(record: Readonly<Record<string, T>>, keys: readonly string[]) => {
+  if (keys.length === 0) return record
+  const next = { ...record }
+  for (const key of keys) delete next[key]
+  return next
+}
+
 /** 界面显示的会话状态：等待开始时视为运行中。 */
 const displayStatus = (state: Pick<SessionState, 'awaitingTurn'>, view: SessionView) =>
   state.awaitingTurn[view.sessionId] ? 'running' : sessionStatus(view)
@@ -718,6 +727,8 @@ export function createSessionStore(api: MainApi): SessionStore {
   const pending = new Map<string, EventEnvelope[]>()
   /** 当前已订阅的会话（订阅响应已返回）。 */
   let subscribed: string | undefined
+  /** P2-1：订阅代次。每次 `selectSession` 递增，迟到的旧订阅/退订响应按代次作废。 */
+  let subscribeGeneration = 0
 
   let loadApprovalsFor: (sessionId: string) => Promise<void> = () => Promise.resolve()
   let loadQuestionsFor: (sessionId: string) => Promise<void> = () => Promise.resolve()
@@ -729,6 +740,10 @@ export function createSessionStore(api: MainApi): SessionStore {
   ) => Promise<ChangeSetInfo | undefined> = () => Promise.resolve(undefined)
   /** 各会话最近一次读取改动记录的序号：较早的请求晚返回时丢弃。 */
   const changeRequests = new Map<string, number>()
+  /** 各会话最近一次读取未决审批的序号：较早的请求晚返回时丢弃（P1-12）。 */
+  const approvalRequests = new Map<string, number>()
+  /** 各会话最近一次读取未回答提问的序号：同上（P1-12）。 */
+  const questionRequests = new Map<string, number>()
   /** 各会话最近一次读取改动集汇总的序号。 */
   const changeSetListRequests = new Map<string, number>()
   /** 各改动集最近一次读取详情的序号。 */
@@ -772,19 +787,23 @@ export function createSessionStore(api: MainApi): SessionStore {
         }
       })
 
-    /** 重新读取会话的未决审批；失败时保留之前的结果。 */
+    /** 重新读取会话的未决审批；失败时保留之前的结果，较早的请求晚返回时丢弃（P1-12）。 */
     const loadApprovals = async (sessionId: string) => {
+      const request = (approvalRequests.get(sessionId) ?? 0) + 1
+      approvalRequests.set(sessionId, request)
       const result = await run(() => api.request('approval.pending', { sessionId }))
-      if (result)
+      if (result && approvalRequests.get(sessionId) === request)
         set((state) => ({ approvals: { ...state.approvals, [sessionId]: result.approvals } }))
     }
 
     loadApprovalsFor = loadApprovals
 
-    /** 重新读取会话的未回答提问；失败时保留之前的结果。 */
+    /** 重新读取会话的未回答提问；失败时保留之前的结果，较早的请求晚返回时丢弃（P1-12）。 */
     const loadQuestions = async (sessionId: string) => {
+      const request = (questionRequests.get(sessionId) ?? 0) + 1
+      questionRequests.set(sessionId, request)
       const result = await run(() => api.request('question.pending', { sessionId }))
-      if (result)
+      if (result && questionRequests.get(sessionId) === request)
         set((state) => ({ questions: { ...state.questions, [sessionId]: result.questions } }))
     }
 
@@ -894,8 +913,10 @@ export function createSessionStore(api: MainApi): SessionStore {
 
     const unsubscribe = async (sessionId: string) => {
       pending.delete(sessionId)
-      if (subscribed === sessionId) subscribed = undefined
+      // P2-1：先等主进程确认退订，再清掉 subscribed——退订窗口里到达的旧会话事件
+      // 仍然归约进它的投影，不丢。之后切换回来时 afterSeq 的补发保证一致。
       await run(() => api.request('session.unsubscribe', { sessionId }))
+      if (subscribed === sessionId) subscribed = undefined
     }
 
     return {
@@ -990,7 +1011,10 @@ export function createSessionStore(api: MainApi): SessionStore {
       },
 
       async exportTranscript(sessionId) {
-        const done = await run(() => api.request('session.exportTranscript', { sessionId }))
+        // 导出大会话的转录会写整个文件，可能超过默认 30 秒 RPC 超时（P1-5）。
+        const done = await run(() =>
+          api.request('session.exportTranscript', { sessionId }, { timeoutMs: 0 }),
+        )
         return done !== undefined && !done.cancelled
       },
 
@@ -1022,6 +1046,31 @@ export function createSessionStore(api: MainApi): SessionStore {
       async deleteSession(sessionId) {
         const done = await run(() => api.request('session.delete', { sessionId }))
         if (done === undefined) return false
+        // P2-10：会话删除后草稿（可能含粘贴的密钥或文件内容）不再留在 localStorage。
+        clearComposerDraft(sessionDraftKey(sessionId))
+        // P2-2：会话已彻底删除，按会话键的投影与缓存一起清掉，避免长时间使用内存单调增长。
+        set((state) => {
+          const setIds = (state.changeSets[sessionId] ?? []).map((set) => set.changeSetId)
+          const inspections = Object.fromEntries(
+            Object.entries(state.inspections).filter(([key]) => !key.startsWith(`${sessionId}:`)),
+          )
+          const changeSetDetails = omitKeys(state.changeSetDetails, setIds)
+          const changeSetLoading = omitKeys(state.changeSetLoading, setIds)
+          const changeSetErrors = omitKeys(state.changeSetErrors, setIds)
+          return {
+            views: withoutKey(state.views, sessionId),
+            awaitingTurn: withoutKey(state.awaitingTurn, sessionId),
+            approvals: withoutKey(state.approvals, sessionId),
+            questions: withoutKey(state.questions, sessionId),
+            changes: withoutKey(state.changes, sessionId),
+            changeSets: withoutKey(state.changeSets, sessionId),
+            changeSetsLoading: withoutKey(state.changeSetsLoading, sessionId),
+            inspections,
+            changeSetDetails,
+            changeSetLoading,
+            changeSetErrors,
+          }
+        })
         await get().refreshSessions()
         return true
       },
@@ -1046,20 +1095,23 @@ export function createSessionStore(api: MainApi): SessionStore {
 
       async selectSession(sessionId) {
         const previous = get().activeSessionId
-        if (previous === sessionId) return
+        // P2-1：只选不订阅（上次订阅失败）时允许再选一次重试，别被「已选中」早退挡住。
+        if (previous === sessionId && subscribed === sessionId) return
+        // P2-1：订阅代次。等待退订 / 订阅 IPC 期间再次切换时，旧调用的迟到响应按代次作废。
+        const generation = ++subscribeGeneration
         set({ activeSessionId: sessionId })
+        // 先给新会话挂上缓冲，再退订旧会话：切换窗口里两个会话的事件都不丢。
+        if (sessionId !== undefined) pending.set(sessionId, [])
         if (previous !== undefined) await unsubscribe(previous)
+        if (generation !== subscribeGeneration) return
         if (sessionId === undefined) return
-        pending.set(sessionId, [])
         const afterSeq = get().views[sessionId]?.lastSeq ?? 0
         const result = await run(() => api.request('session.subscribe', { sessionId, afterSeq }))
         const buffered = pending.get(sessionId)
         pending.delete(sessionId)
-        // 等待期间已切到其他会话，或订阅失败
-        if (!result || get().activeSessionId !== sessionId) {
-          if (result) await unsubscribe(sessionId)
-          return
-        }
+        // 等待期间已切到其他会话 / 同一会话重试：旧响应作废（主进程侧的退订由新调用的
+        // unsubscribe 按 IPC 顺序补上）。订阅失败时保留选中，界面显示错误，再点一次即重试。
+        if (!result || generation !== subscribeGeneration) return
         subscribed = sessionId
         set((state) => receive(state, sessionId, [...result.events, ...(buffered ?? [])]))
         await Promise.all([
@@ -1731,7 +1783,8 @@ export function createSessionStore(api: MainApi): SessionStore {
       },
 
       async downloadUpdate() {
-        const result = await run(() => api.request('update.download', {}))
+        // 主进程要等整个安装包下载完才返回，可能远超默认 30 秒 RPC 超时（P1-5）。
+        const result = await run(() => api.request('update.download', {}, { timeoutMs: 0 }))
         if (result) set({ updateStatus: result })
         return result
       },
@@ -1866,18 +1919,30 @@ export function createSessionStore(api: MainApi): SessionStore {
         (await run(() => api.request('permissions.delete', { ruleId }))) !== undefined,
 
       testProvider: (provider, modelId, secret) =>
+        // 主进程内部的探测有 30 秒超时；RPC 给双倍余量，让探测的真实错误能返回（P1-5）。
         run(() =>
-          api.request('provider.test', { provider, modelId, ...(secret ? { secret } : {}) }),
+          api.request(
+            'provider.test',
+            { provider, modelId, ...(secret ? { secret } : {}) },
+            { timeoutMs: 60_000 },
+          ),
         ),
 
       fetchModels: (provider, secret) =>
-        run(() => api.request('provider.models', { provider, ...(secret ? { secret } : {}) })),
+        run(() =>
+          api.request(
+            'provider.models',
+            { provider, ...(secret ? { secret } : {}) },
+            { timeoutMs: 60_000 },
+          ),
+        ),
 
       previewRestore: (sessionId, checkpointId) =>
         run(() => api.request('checkpoint.preview', { sessionId, checkpointId })),
 
       restoreCheckpoint: (sessionId, checkpointId) =>
-        run(() => api.request('checkpoint.restore', { sessionId, checkpointId })),
+        // 恢复大工作区的检查点可能要重放很多文件，可能超过默认 30 秒 RPC 超时（P1-5）。
+        run(() => api.request('checkpoint.restore', { sessionId, checkpointId }, { timeoutMs: 0 })),
 
       loadChanges,
 

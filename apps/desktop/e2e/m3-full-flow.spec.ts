@@ -19,6 +19,7 @@ import {
   chatRequests,
   createSession,
   expandToolGroup,
+  pickSkillSource,
   projectDir,
   runStatus,
   sendPrompt,
@@ -82,7 +83,7 @@ test('自定义 Agent、Skill、MCP、计划模式、压缩与撤销在同一会
   )
 
   try {
-    const { window } = await launch()
+    const { app, window } = await launch()
     await window.evaluate(async (url) => {
       const cairn = (
         globalThis as unknown as {
@@ -116,7 +117,8 @@ test('自定义 Agent、Skill、MCP、计划模式、压缩与撤销在同一会
     }, mock.baseUrl)
     await window.reload()
 
-    // 安装 Skill（先预览，再确认）
+    // 安装 Skill（先预览，再确认）；来源先经主进程的目录对话框确认（P1-2）
+    await pickSkillSource(app, window, 'directory', skillSource)
     await request(window, 'skill.install', { source: { kind: 'directory', path: skillSource } })
     await request(window, 'skill.install', {
       source: { kind: 'directory', path: skillSource },

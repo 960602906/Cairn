@@ -15,6 +15,7 @@ import { createSessionEventService } from './event-service.js'
 import type { HostProcess } from './host-process.js'
 import { createHostSupervisor } from './host-supervisor.js'
 import { createSessionManager, type SessionManager } from './session-manager.js'
+import { recordPickedPath } from './trusted-paths.js'
 
 /** 每个会话的流式字符数。 */
 const CHARS = 3000
@@ -94,10 +95,10 @@ describe.runIf(process.env['CAIRN_PERF'])('multi-session streaming performance (
         idleTimeoutMs: 200,
       })
 
-      const sessionIds = Array.from(
-        { length: SESSIONS },
-        (_, index) => manager!.create({ projectPath: `/perf-${index}` }).sessionId,
-      )
+      const sessionIds = Array.from({ length: SESSIONS }, (_, index) => {
+        recordPickedPath(`/perf-${index}`)
+        return manager!.create({ projectPath: `/perf-${index}` }).sessionId
+      })
       const payload = text('x'.repeat(CHARS))
 
       let lastEventAt = 0

@@ -522,7 +522,7 @@ describe('host.approval.request（M1-11a）', () => {
     toolCallId: 'c1',
     runId: 'r1',
     agent: { id: 'builtin.coder', version: 1 },
-    tool: { name: 'run_command', category: 'execute' as const },
+    tool: { name: 'run_command', category: 'execute' as const, trust: 'builtin' as const },
     input: { command: 'npm test' },
     targets: { command: 'npm test' },
     kind: 'tool' as const,

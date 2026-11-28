@@ -17,7 +17,7 @@ const approval = (approvalId: string, extra: Partial<PendingApproval> = {}): Pen
   toolCallId: `call-${approvalId}`,
   runId: 'r1',
   agent: { id: 'builtin.coder', version: 1 },
-  tool: { name: 'run_command', category: 'execute' },
+  tool: { name: 'run_command', category: 'execute', trust: 'builtin' },
   input: { command: 'npm test' },
   targets: { command: 'npm test' },
   kind: 'tool',
@@ -119,21 +119,33 @@ describe('ApprovalList', () => {
     await waitFor(() => expect(screen.queryByRole('article')).toBeNull())
   })
 
+  it('hides the always-allow option for third-party tools (P0-3)', async () => {
+    const { open } = setup([
+      approval('a1', { tool: { name: 'mcp_echo', category: 'read', trust: 'third-party' } }),
+    ])
+    await open()
+    const article = await screen.findByRole('article', { name: '需要审批：mcp_echo' })
+    const options = within(within(article).getByRole('list', { name: '选项' }))
+      .getAllByRole('button')
+      .map((b) => b.textContent)
+    expect(options).toEqual(['1运行一次Enter', '3不运行，告诉 Agent 换个做法Esc'])
+  })
+
   it('denies with feedback; shows diffs, paths, inputs and unknown reasons', async () => {
     const { request, open } = setup([
       approval('a1', {
-        tool: { name: 'write_file', category: 'write' },
+        tool: { name: 'write_file', category: 'write', trust: 'builtin' },
         preview: { summary: 'Write a.ts', diff: '+hello' },
         reasonCode: 'permission.sensitive_path',
       }),
       approval('a2', {
-        tool: { name: 'mcp_tool', category: 'network' },
+        tool: { name: 'mcp_tool', category: 'network', trust: 'third-party' },
         input: { url: 'https://example.com' },
         preview: undefined,
         reasonCode: 'something.new',
       }),
       approval('a3', {
-        tool: { name: 'edit_file', category: 'write' },
+        tool: { name: 'edit_file', category: 'write', trust: 'builtin' },
         targets: { paths: ['src/a.ts', 'src/b.ts'] },
         preview: undefined,
       }),

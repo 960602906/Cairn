@@ -99,6 +99,11 @@ export interface AgentRunHandle {
   readonly remainingLimits?: Partial<RunLimits> | undefined
   /** 本次输入对应的轮次结束后 resolve。 */
   send(input: RunInput, mode?: SendMode): Promise<void>
+  /**
+   * 只把输入注入进行中的轮次（Runtime §9），不排队；当前没有进行中的轮次时返回 false，
+   * 调用方再决定是否改按新一轮入队（P1-10：宿主据此按轮次记账计划模式）。
+   */
+  trySteer(input: RunInput): Promise<boolean>
   /** 立刻压缩上下文（M3-03）。排在已有输入之后；返回是否压缩了或已排上。 */
   compact(): Promise<boolean>
   abort(reason?: 'user' | 'shutdown'): Promise<void>
@@ -313,12 +318,16 @@ class RunHandle implements AgentRunHandle {
   }
 
   async send(input: RunInput, mode: SendMode = 'queue'): Promise<void> {
-    if (mode === 'steer' && (await this.#engine.steer(input))) return
+    if (mode === 'steer' && (await this.trySteer(input))) return
     if (mode === 'interrupt') await this.abort('user')
     const job = this.#queue.then(() => this.#engine.prompt(input))
     // 一次输入失败（例如运行已释放）不影响之后的排队输入
     this.#queue = job.catch(() => {})
     return job
+  }
+
+  async trySteer(input: RunInput): Promise<boolean> {
+    return this.#engine.steer(input)
   }
 
   compact(): Promise<boolean> {

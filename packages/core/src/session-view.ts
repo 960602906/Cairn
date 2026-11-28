@@ -310,6 +310,10 @@ export interface CheckpointView {
   /** 创建时所在的轮次；恢复前创建的检查点没有。 */
   readonly turnId: string | undefined
   readonly createdAt: number
+  /** 因超过大小上限而没有纳入检查点的文件（P1-6）。 */
+  readonly skippedLarge: readonly string[]
+  /** `git add` 等步骤的非致命警告（P1-6）。 */
+  readonly warnings: string
 }
 
 /** 一次恢复（`checkpoint.restored`）。 */
@@ -934,6 +938,8 @@ function apply(view: SessionView, event: PersistedEvent): SessionView | undefine
         runId: event.runId,
         turnId: event.turnId,
         createdAt: event.ts,
+        skippedLarge: event.payload.skippedLarge ?? [],
+        warnings: event.payload.warnings ?? '',
       }
       return { ...view, checkpoints: [...view.checkpoints, checkpoint] }
     }
@@ -2056,13 +2062,17 @@ export function rootRun(view: SessionView): RunView | undefined {
 }
 
 /**
- * 会话在列表中显示的状态（`SessionStatus`）。
- * 以最近创建的顶层运行（`rootRun`）为准；归档与崩溃优先。
+ * 会话列表状态的轻量版本（P1-4）：只用归档、崩溃与最近顶层运行的状态，
+ * 不需要重放完整事件流构造 `SessionView`。`sessionStatus` 复用它。
  */
-export function sessionStatus(view: SessionView): SessionStatus {
-  if (view.archived) return 'archived'
-  if (view.crash) return 'crashed'
-  switch (rootRun(view)?.state) {
+export function sessionHeadStatus(input: {
+  readonly archived: boolean
+  readonly crash: boolean
+  readonly rootState: RunState | undefined
+}): SessionStatus {
+  if (input.archived) return 'archived'
+  if (input.crash) return 'crashed'
+  switch (input.rootState) {
     case 'thinking':
     case 'tooling':
     case 'awaiting_children':
@@ -2077,4 +2087,16 @@ export function sessionStatus(view: SessionView): SessionStatus {
     default:
       return 'idle'
   }
+}
+
+/**
+ * 会话在列表中显示的状态（`SessionStatus`）。
+ * 以最近创建的顶层运行（`rootRun`）为准；归档与崩溃优先。
+ */
+export function sessionStatus(view: SessionView): SessionStatus {
+  return sessionHeadStatus({
+    archived: view.archived,
+    crash: view.crash !== undefined,
+    rootState: rootRun(view)?.state,
+  })
 }

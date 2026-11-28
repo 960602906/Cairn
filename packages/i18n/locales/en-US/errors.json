@@ -200,5 +200,11 @@
   "github.rate_limited": "GitHub API rate limit reached; try again later",
   "github.network": "Cannot reach GitHub; check the network or proxy",
   "github.invalid_response": "GitHub returned an unexpected response",
-  "github.log_unavailable": "This check has no readable log"
+  "github.log_unavailable": "This check has no readable log",
+  "render.crashed": "Something went wrong while showing the interface.",
+  "render.area_crashed": "This section failed to display.",
+  "render.hint": "You can retry, or reload the whole window.",
+  "render.retry": "Retry",
+  "render.reload": "Reload",
+  "storage.migration_mismatch": "A previously applied database migration was changed in this app version. Refusing to open the database"
 }

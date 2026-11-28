@@ -190,6 +190,75 @@ describe('migrateDatabase', () => {
   })
 })
 
+describe('migration checksums (P2-8)', () => {
+  it('records the name and content hash of every applied migration', () => {
+    migrateDatabase({ file, migrations: [m1, m2] })
+    const rows = query<{ version: number; name: string; hash: string }>(
+      'SELECT version, name, hash FROM schema_migrations ORDER BY version',
+    )
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).toMatchObject({ version: 1, name: 'notes' })
+    expect(rows[1]).toMatchObject({ version: 2, name: 'tags' })
+    expect(rows[0]!.hash).toMatch(/^[0-9a-f]{64}$/)
+    expect(rows[0]!.hash).not.toBe(rows[1]!.hash)
+  })
+
+  it('refuses to open when a published migration was rewritten', () => {
+    migrateDatabase({ file, migrations: [m1, m2] })
+    // 同名迁移的 SQL 被改写：老库是在旧内容下建的，会静默分叉
+    const rewritten: Migration = {
+      ...m1,
+      up: (db) => db.exec('CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT, extra INTEGER)'),
+    }
+    const error = catchError(() => migrateDatabase({ file, migrations: [rewritten, m2] }))
+    expect(error.code).toBe(StorageErrorCode.MigrationMismatch)
+    expect(error.params).toEqual({ version: 1, name: 'notes' })
+  })
+
+  it('refuses to open when the database applied a migration this version does not ship', () => {
+    migrateDatabase({ file, migrations: [m1] })
+    // 模拟降级：库里记录了版本 2，但当前版本不包含这个迁移
+    const db = new Database(file)
+    db.prepare('INSERT INTO schema_migrations (version, name, hash) VALUES (2, ?, ?)').run(
+      'ghost',
+      'f'.repeat(64),
+    )
+    db.close()
+    const error = catchError(() => migrateDatabase({ file, migrations: [m1] }))
+    expect(error.code).toBe(StorageErrorCode.MigrationMismatch)
+    // 记录的版本没有对应迁移：名字沿用记录里的值
+    expect(error.params).toEqual({ version: 2, name: 'ghost' })
+  })
+
+  it('refuses to open when a recorded migration name does not match', () => {
+    migrateDatabase({ file, migrations: [m1, m2] })
+    const db = new Database(file)
+    db.prepare('UPDATE schema_migrations SET name = ? WHERE version = 1').run('rewritten')
+    db.close()
+    const error = catchError(() => migrateDatabase({ file, migrations: [m1, m2] }))
+    expect(error.code).toBe(StorageErrorCode.MigrationMismatch)
+    expect(error.params).toEqual({ version: 1, name: 'notes' })
+  })
+
+  it('skips verification and backfills records for databases migrated before checksums existed', () => {
+    migrateDatabase({ file, migrations: [m1] })
+    // 模拟这一版之前的老库：没有 schema_migrations 表
+    const db = new Database(file)
+    db.exec('DROP TABLE schema_migrations')
+    db.close()
+
+    const result = migrateDatabase({ file, migrations: [m1, m2] })
+    expect(result.applied).toEqual(['0002_tags'])
+    expect(version()).toBe(2)
+    // 只补记了新应用的迁移；老迁移无从校验，不假装能校验
+    const rows = query<{ version: number; name: string; hash: string }>(
+      'SELECT version, name, hash FROM schema_migrations ORDER BY version',
+    )
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ version: 2, name: 'tags' })
+  })
+})
+
 describe('readSchemaVersion', () => {
   it('is 0 without schema_meta or without its row', () => {
     const db = new Database(':memory:')

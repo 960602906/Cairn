@@ -14,6 +14,7 @@ import { I18nextProvider, useTranslation } from 'react-i18next'
 import type { I18nInstance } from '@cairn/i18n'
 import type { ProjectSummary } from '@cairn/protocol'
 import { ErrorBanner } from './ErrorBanner.js'
+import { ErrorBoundary } from './ErrorBoundary.js'
 import { onIdle } from './idle.js'
 import { LanguageSwitcher } from './LanguageSwitcher.js'
 import {
@@ -387,93 +388,111 @@ function Workspace() {
 
   if (settings) {
     return (
-      <div className={SHELL} style={chromeStyle}>
-        <h1 className="sr-only">{t('app.name', { ns: 'common' })}</h1>
-        <Suspense fallback={<div className="h-full w-[252px] shrink-0 bg-chrome" />}>
-          <SettingsNav
-            open
-            collapsible={false}
-            section={settings}
-            onSelect={setSettings}
-            onBack={closeSettings}
-            onCollapse={closeSettings}
-          />
-        </Suspense>
-        <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-paper">
-          <ErrorBanner />
-          <Suspense fallback={<div className="flex-1 bg-paper" />}>
-            <SettingsContent section={settings} onBack={closeSettings} onNavigate={setSettings} />
+      <ErrorBoundary variant="screen">
+        <div className={SHELL} style={chromeStyle}>
+          <h1 className="sr-only">{t('app.name', { ns: 'common' })}</h1>
+          <Suspense fallback={<div className="h-full w-[252px] shrink-0 bg-chrome" />}>
+            <SettingsNav
+              open
+              collapsible={false}
+              section={settings}
+              onSelect={setSettings}
+              onBack={closeSettings}
+              onCollapse={closeSettings}
+            />
           </Suspense>
-        </main>
-        {drawer}
-        {search}
-        {welcome}
-        <WindowControls />
-      </div>
+          <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-paper">
+            <ErrorBanner />
+            <ErrorBoundary variant="area" resetKey={settings}>
+              <Suspense fallback={<div className="flex-1 bg-paper" />}>
+                <SettingsContent
+                  section={settings}
+                  onBack={closeSettings}
+                  onNavigate={setSettings}
+                />
+              </Suspense>
+            </ErrorBoundary>
+          </main>
+          {drawer}
+          {search}
+          {welcome}
+          <WindowControls />
+        </div>
+      </ErrorBoundary>
     )
   }
 
   if (activity) {
     return (
+      <ErrorBoundary variant="screen">
+        <div className={SHELL} style={chromeStyle}>
+          <h1 className="sr-only">{t('app.name', { ns: 'common' })}</h1>
+          {!narrow && <Sidebar open={sessionsOpen} {...sidebarProps} />}
+          <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-paper">
+            <ErrorBanner />
+            <ErrorBoundary variant="area" resetKey="activity">
+              <Suspense fallback={<div className="flex-1 bg-paper" />}>
+                <ActivityView leading={reveal} onOpenSession={openSessionFromActivity} />
+              </Suspense>
+            </ErrorBoundary>
+          </main>
+          {drawer}
+          {search}
+          {welcome}
+          <WindowControls />
+        </div>
+      </ErrorBoundary>
+    )
+  }
+
+  return (
+    <ErrorBoundary variant="screen">
       <div className={SHELL} style={chromeStyle}>
+        {/* 应用名只给读屏（窗口标题区不显示文字）；冒烟检查也据此确认界面已渲染 */}
         <h1 className="sr-only">{t('app.name', { ns: 'common' })}</h1>
         {!narrow && <Sidebar open={sessionsOpen} {...sidebarProps} />}
         <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-paper">
           <ErrorBanner />
-          <Suspense fallback={<div className="flex-1 bg-paper" />}>
-            <ActivityView leading={reveal} onOpenSession={openSessionFromActivity} />
-          </Suspense>
+          {composing ? (
+            <ErrorBoundary variant="area">
+              <>
+                <TopBar>{reveal}</TopBar>
+                <NewSession
+                  initialProjectPath={newChatProjectPath}
+                  onCreatingChange={(creating) => {
+                    creatingSession.current = creating
+                  }}
+                  onOpenSettings={setSettings}
+                  onDone={() => setComposing(false)}
+                />
+              </>
+            </ErrorBoundary>
+          ) : (
+            <ErrorBoundary variant="area" resetKey={activeSessionId}>
+              <Suspense fallback={<div className="flex-1 bg-paper" />}>
+                <ChatPanel
+                  leading={reveal}
+                  onNewChat={startNewChat}
+                  onOpenSettings={setSettings}
+                  onOpenSearch={() => setSearching(true)}
+                  {...(pendingChangeSet === undefined
+                    ? {}
+                    : {
+                        initialChangeSetId: pendingChangeSet.changeSetId,
+                        initialChangeSetSessionId: pendingChangeSet.sessionId,
+                      })}
+                  onInitialChangeSetOpened={() => setPendingChangeSet(undefined)}
+                />
+              </Suspense>
+            </ErrorBoundary>
+          )}
         </main>
         {drawer}
         {search}
         {welcome}
         <WindowControls />
       </div>
-    )
-  }
-
-  return (
-    <div className={SHELL} style={chromeStyle}>
-      {/* 应用名只给读屏（窗口标题区不显示文字）；冒烟检查也据此确认界面已渲染 */}
-      <h1 className="sr-only">{t('app.name', { ns: 'common' })}</h1>
-      {!narrow && <Sidebar open={sessionsOpen} {...sidebarProps} />}
-      <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-paper">
-        <ErrorBanner />
-        {composing ? (
-          <>
-            <TopBar>{reveal}</TopBar>
-            <NewSession
-              initialProjectPath={newChatProjectPath}
-              onCreatingChange={(creating) => {
-                creatingSession.current = creating
-              }}
-              onOpenSettings={setSettings}
-              onDone={() => setComposing(false)}
-            />
-          </>
-        ) : (
-          <Suspense fallback={<div className="flex-1 bg-paper" />}>
-            <ChatPanel
-              leading={reveal}
-              onNewChat={startNewChat}
-              onOpenSettings={setSettings}
-              onOpenSearch={() => setSearching(true)}
-              {...(pendingChangeSet === undefined
-                ? {}
-                : {
-                    initialChangeSetId: pendingChangeSet.changeSetId,
-                    initialChangeSetSessionId: pendingChangeSet.sessionId,
-                  })}
-              onInitialChangeSetOpened={() => setPendingChangeSet(undefined)}
-            />
-          </Suspense>
-        )}
-      </main>
-      {drawer}
-      {search}
-      {welcome}
-      <WindowControls />
-    </div>
+    </ErrorBoundary>
   )
 }
 

@@ -249,6 +249,32 @@ describe('skill service', () => {
     await expect(noPicker.skills.pickSource({ kind: 'directory' })).resolves.toEqual({})
   })
 
+  it('refuses to install from a path the dialog never confirmed (P1-2)', async () => {
+    const { skills, user } = setup()
+    const source = writeSkill(path.join(path.dirname(user), 'sneaky'), 'sneaky')
+    try {
+      skills.install({ source: { kind: 'directory', path: source } })
+      expect.unreachable('expected skills.invalid')
+    } catch (error) {
+      expect(error).toMatchObject({ code: 'skills.invalid' })
+    }
+    expect(fs.existsSync(path.join(user, 'sneaky'))).toBe(false)
+    // 对话框挑过的目录可以安装；换成另一个路径后同一 kind 的记录被覆盖，旧路径立即失效。
+    const picked = source
+    const picker = setup(async () => picked)
+    await picker.skills.pickSource({ kind: 'directory' })
+    expect(picker.skills.install({ source: { kind: 'directory', path: source } }).installed).toBe(
+      false,
+    )
+    const other = writeSkill(path.join(path.dirname(user), 'other'), 'other')
+    try {
+      picker.skills.install({ source: { kind: 'directory', path: other } })
+      expect.unreachable('expected skills.invalid')
+    } catch (error) {
+      expect(error).toMatchObject({ code: 'skills.invalid' })
+    }
+  })
+
   it('estimates the index and pinned tokens of a skill', () => {
     const { skills } = setup()
     const detail = skills.get({ name: 'example', source: 'builtin' })
@@ -286,12 +312,15 @@ describe('skill service', () => {
     expect(skills.catalog('s1').find((entry) => entry.name === 'many')?.filesTruncated).toBe(true)
   })
 
-  it('previews an install without writing, then installs and refuses a duplicate', () => {
+  it('previews an install without writing, then installs and refuses a duplicate', async () => {
+    const picked: { path?: string } = {}
     const { skills, user, root } = (() => {
-      const ctx = setup()
+      const ctx = setup(async () => picked.path)
       return { ...ctx, root: path.dirname(ctx.user) }
     })()
     const source = writeSkill(path.join(root, 'incoming'), 'marker', { 'notes.md': 'hello' })
+    picked.path = source
+    await skills.pickSource({ kind: 'directory' })
     const preview = skills.install({ source: { kind: 'directory', path: source } })
     expect(preview.installed).toBe(false)
     expect(preview.skill).toMatchObject({ name: 'marker', source: 'user', hasScripts: false })
@@ -329,8 +358,9 @@ describe('skill service', () => {
     ).rejects.toMatchObject({ code: 'skills.invalid' })
   })
 
-  it('rejects a zip that escapes the skill folder', () => {
-    const { skills, user } = setup()
+  it('rejects a zip that escapes the skill folder', async () => {
+    const picked: { path?: string } = {}
+    const { skills, user } = setup(async () => picked.path)
     const zip = path.join(path.dirname(user), 'bad.zip')
     fs.writeFileSync(
       zip,
@@ -339,6 +369,8 @@ describe('skill service', () => {
         '../outside.txt': strToU8('nope'),
       }),
     )
+    picked.path = zip
+    await skills.pickSource({ kind: 'zip' })
     expect(() => skills.install({ source: { kind: 'zip', path: zip }, confirm: true })).toThrow(
       RpcError,
     )
@@ -389,13 +421,16 @@ describe('skill service', () => {
     }
   })
 
-  it('catalog paths are relative inside the workspace and absolute outside it', () => {
-    const { skills, user, storage, projectPath } = setup()
+  it('catalog paths are relative inside the workspace and absolute outside it', async () => {
+    const picked: { path?: string } = {}
+    const { skills, user, storage, projectPath } = setup(async () => picked.path)
     expect(skills.catalog('missing')).toEqual([])
     const source = writeSkill(path.join(path.dirname(user), 'incoming'), 'marker', {
       'notes.md': 'hello',
       'scripts/run.sh': 'echo hi\n',
     })
+    picked.path = source
+    await skills.pickSource({ kind: 'directory' })
     skills.install({ source: { kind: 'directory', path: source }, confirm: true })
     storage.projects.update('p1', { enableProjectSkills: true })
     const catalog = skills.catalog('s1')
@@ -421,7 +456,10 @@ describe('skill 扫描缓存', () => {
     for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true })
   })
 
-  function setupCached(options: { ttl?: number } = {}) {
+  function setupCached(
+    options: { ttl?: number } = {},
+    pickSource?: (kind: 'directory' | 'zip') => Promise<string | undefined>,
+  ) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cairn-skill-cache-'))
     roots.push(root)
     const builtin = path.join(root, 'builtin')
@@ -436,6 +474,7 @@ describe('skill 扫描缓存', () => {
       builtinDir: builtin,
       agentsDir: agents,
       userDir: user,
+      ...(pickSource ? { pickSource } : {}),
       scan,
       now: () => now,
       scanCacheTtlMs: options.ttl ?? 30_000,
@@ -480,11 +519,14 @@ describe('skill 扫描缓存', () => {
     expect(scan.mock.calls.length).toBeGreaterThan(calls)
   })
 
-  it('安装后立即重新扫描，不需要等 TTL', () => {
-    const { skills, root, scan } = setupCached({ ttl: 60_000 })
+  it('安装后立即重新扫描，不需要等 TTL', async () => {
+    const picked: { path?: string } = {}
+    const { skills, root, scan } = setupCached({ ttl: 60_000 }, async () => picked.path)
     skills.list({})
     const calls = scan.mock.calls.length
     const source = writeSkill(path.join(root, 'incoming'), 'marker')
+    picked.path = source
+    await skills.pickSource({ kind: 'directory' })
     skills.install({ source: { kind: 'directory', path: source }, confirm: true })
     expect(skills.list({}).skills.map((skill) => skill.name)).toEqual(['machine', 'marker'])
     expect(scan.mock.calls.length).toBeGreaterThan(calls)

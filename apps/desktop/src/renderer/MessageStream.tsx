@@ -1703,28 +1703,6 @@ export function MessageStream({
     return { byMessage, live: liveChange }
   }, [view?.teamChanges, messages])
   const liveTeamChange = teamDividers.live
-  const anchored = new Set(
-    (view?.plans ?? []).flatMap((plan) =>
-      plan.turnId !== undefined && messages.some((message) => message.turnId === plan.turnId)
-        ? [plan.planId]
-        : [],
-    ),
-  )
-  const anchoredLoops = new Set(
-    (view?.reviewLoops ?? []).flatMap((loop) =>
-      loop.turnId !== undefined && messages.some((message) => message.turnId === loop.turnId)
-        ? [loop.reviewId]
-        : [],
-    ),
-  )
-  const anchoredPipelines = new Set(
-    (view?.pipelineRuns ?? []).flatMap((pipeline) =>
-      pipeline.turnId !== undefined &&
-      messages.some((message) => message.turnId === pipeline.turnId)
-        ? [pipeline.pipelineId]
-        : [],
-    ),
-  )
   const viewRestores = view?.restores
   // restoresByMessage 只读恢复记录与消息
   const restores = useMemo(
@@ -1737,6 +1715,43 @@ export function MessageStream({
   const plansByTurn = useMemo(() => byTurn(viewPlans), [viewPlans])
   const loopsByTurn = useMemo(() => byTurn(viewLoops), [viewLoops])
   const pipelinesByTurn = useMemo(() => byTurn(viewPipelines), [viewPipelines])
+  /**
+   * P2-3：消息所属轮次的集合。原先每个 plan/loop/pipeline 都做一次 `messages.some`，
+   * 流式期间每帧 O(消息 × 卡片)；改成 O(1) 查表并只随消息变化重算。
+   */
+  const messageTurnIds = useMemo(
+    () => new Set(messages.map((message) => message.turnId)),
+    [messages],
+  )
+  const anchored = useMemo(
+    () =>
+      new Set(
+        (viewPlans ?? [])
+          .filter((plan) => plan.turnId !== undefined && messageTurnIds.has(plan.turnId))
+          .map((plan) => plan.planId),
+      ),
+    [viewPlans, messageTurnIds],
+  )
+  const anchoredLoops = useMemo(
+    () =>
+      new Set(
+        (viewLoops ?? [])
+          .filter((loop) => loop.turnId !== undefined && messageTurnIds.has(loop.turnId))
+          .map((loop) => loop.reviewId),
+      ),
+    [viewLoops, messageTurnIds],
+  )
+  const anchoredPipelines = useMemo(
+    () =>
+      new Set(
+        (viewPipelines ?? [])
+          .filter(
+            (pipeline) => pipeline.turnId !== undefined && messageTurnIds.has(pipeline.turnId),
+          )
+          .map((pipeline) => pipeline.pipelineId),
+      ),
+    [viewPipelines, messageTurnIds],
+  )
   const delegationsByTurn = useMemo(() => {
     const map = new Map<string, DelegationView[]>()
     for (const delegation of view?.delegations ?? []) {

@@ -224,6 +224,8 @@
   "undo.loading": "Checking affected files…",
   "undo.files": "Affected files",
   "undo.noFiles": "Files already match the checkpoint. Nothing to restore.",
+  "undo.skippedLarge": "{{count}} file(s) were too large to include in the checkpoint; restoring will not touch them.",
+  "undo.warnings": "Warnings while creating the checkpoint:",
   "undo.file.added": "Restore",
   "undo.file.modified": "Restore original",
   "undo.file.deleted": "Delete",

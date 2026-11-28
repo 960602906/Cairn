@@ -404,7 +404,11 @@ describe('SessionList', () => {
     await userEvent.click(within(item).getByRole('button', { name: '会话操作' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: '导出为 Markdown…' }))
     await waitFor(() =>
-      expect(request).toHaveBeenCalledWith('session.exportTranscript', { sessionId: 's1' }),
+      expect(request).toHaveBeenCalledWith(
+        'session.exportTranscript',
+        { sessionId: 's1' },
+        { timeoutMs: 0 },
+      ),
     )
     expect(await within(item).findByText('已导出')).toBeTruthy()
   })
@@ -418,7 +422,11 @@ describe('SessionList', () => {
     await userEvent.click(within(item).getByRole('button', { name: '会话操作' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: '导出为 Markdown…' }))
     await waitFor(() =>
-      expect(request).toHaveBeenCalledWith('session.exportTranscript', { sessionId: 's1' }),
+      expect(request).toHaveBeenCalledWith(
+        'session.exportTranscript',
+        { sessionId: 's1' },
+        { timeoutMs: 0 },
+      ),
     )
     expect(within(item).queryByText('已导出')).toBeNull()
   })

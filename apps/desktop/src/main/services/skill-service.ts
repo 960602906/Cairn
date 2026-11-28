@@ -280,6 +280,9 @@ export function createSkillService(options: SkillServiceOptions): SkillCommands 
     return found
   }
 
+  /** pickSource 返回过的路径（按 kind 各记一个）：渲染层不可信，安装来源必须是主进程对话框确认过的（P1-2）。 */
+  const pickedSources = new Map<'directory' | 'zip', string>()
+
   return {
     list({ projectId }) {
       return { skills: discover(projectId).map(summarize) }
@@ -294,10 +297,15 @@ export function createSkillService(options: SkillServiceOptions): SkillCommands 
       if (picked === undefined) return {}
       const source: SkillInstallSource =
         kind === 'directory' ? { kind: 'directory', path: picked } : { kind: 'zip', path: picked }
+      pickedSources.set(kind, path.resolve(picked))
       return { source }
     },
 
     install(input) {
+      const picked = pickedSources.get(input.source.kind)
+      if (picked === undefined || path.resolve(input.source.path) !== picked) {
+        throw new RpcError(SkillServiceErrorCode.Invalid, { source: input.source.kind })
+      }
       let skill: SkillPackage
       try {
         skill =

@@ -1,7 +1,7 @@
 import { ToolError, type ToolDefinition } from '@cairn/core'
 import type { BackgroundCommand, SandboxExecution } from '@cairn/protocol'
 import type { SandboxPolicy } from '@cairn/shell'
-import { resolveOrThrow } from './paths.js'
+import { resolveWritableOrThrow } from './paths.js'
 
 export interface StartCommandInput {
   readonly command: string
@@ -50,14 +50,16 @@ export function createStartCommandTool(options: {
     trust: 'builtin',
     ...(options.execution ? { sandbox: options.execution } : {}),
     normalize: async (input, ctx) => {
-      if (input.cwd !== undefined) await resolveOrThrow(ctx, input.cwd)
+      // P2-5：cwd 会变成后台进程的工作目录，必须可写——技能目录等只读根不能作 cwd，
+      // 否则后台进程可以改写技能脚本。
+      if (input.cwd !== undefined) await resolveWritableOrThrow(ctx, input.cwd)
       return { input, targets: { command: input.command } }
     },
     async describeForApproval(input, ctx) {
       const cwd =
         input.cwd === undefined
           ? ctx.workspaceRoot
-          : (await resolveOrThrow(ctx, input.cwd)).absolute
+          : (await resolveWritableOrThrow(ctx, input.cwd)).absolute
       return {
         summary: `Start a background command in ${cwd}; it keeps running until stopped or the app exits`,
         command: input.command,
@@ -67,7 +69,7 @@ export function createStartCommandTool(options: {
       const cwd =
         input.cwd === undefined
           ? ctx.workspaceRoot
-          : (await resolveOrThrow(ctx, input.cwd)).absolute
+          : (await resolveWritableOrThrow(ctx, input.cwd)).absolute
       try {
         const command = await options.start({
           command: input.command,

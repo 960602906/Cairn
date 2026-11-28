@@ -130,6 +130,7 @@
   "issue.team.review_loop_required": "A review loop needs a maker and a checker",
   "issue.team.review_agent_missing": "{{agent}} is not the coordinator or a member",
   "issue.team.review_same_agent": "The maker and checker must be different agents",
+  "issue.team.agent_not_read_only": "{{agent}} is not read-only; review-loop and pipeline sub-agents must be read-only",
   "issue.team.pipeline_required": "A pipeline needs at least one stage",
   "issue.team.stage_duplicate": "Stage {{stage}} is duplicated",
   "issue.team.stage_dependency_self": "Stage {{stage}} cannot depend on itself",

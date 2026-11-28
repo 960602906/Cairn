@@ -55,7 +55,11 @@ export function createHostApprovalGate(options: HostApprovalGateOptions): Approv
             runId: attribution.runId,
             ...(attribution.parentRunId ? { parentRunId: attribution.parentRunId } : {}),
             agent: attribution.agent,
-            tool: { name: request.definition.name, category: request.definition.category },
+            tool: {
+              name: request.definition.name,
+              category: request.definition.category,
+              trust: request.definition.trust,
+            },
             input: request.input,
             targets: {
               ...(request.targets.paths ? { paths: [...request.targets.paths] } : {}),

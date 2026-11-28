@@ -159,11 +159,15 @@ describe('ProvidersSettings', () => {
     await userEvent.type(within(card).getByLabelText('API Key'), ' sk-new-key-1234 ')
     await userEvent.click(within(card).getByRole('button', { name: '测试连接' }))
     expect(await within(card).findByText(/312 ms/)).toBeTruthy()
-    expect(request).toHaveBeenCalledWith('provider.test', {
-      provider: expect.objectContaining({ id: 'deepseek' }),
-      modelId: 'deepseek-flash',
-      secret: 'sk-new-key-1234',
-    })
+    expect(request).toHaveBeenCalledWith(
+      'provider.test',
+      {
+        provider: expect.objectContaining({ id: 'deepseek' }),
+        modelId: 'deepseek-flash',
+        secret: 'sk-new-key-1234',
+      },
+      { timeoutMs: 60_000 },
+    )
 
     await userEvent.click(within(card).getByRole('button', { name: '保存' }))
     await waitFor(() => expect(updates).toHaveLength(1))
@@ -448,9 +452,13 @@ describe('ProvidersSettings', () => {
     await open()
     const card = await editProvider(/^公司网关/)
     await userEvent.click(within(card).getByRole('button', { name: '拉取模型列表' }))
-    expect(request).toHaveBeenCalledWith('provider.models', {
-      provider: expect.objectContaining({ id: 'gw' }),
-    })
+    expect(request).toHaveBeenCalledWith(
+      'provider.models',
+      {
+        provider: expect.objectContaining({ id: 'gw' }),
+      },
+      { timeoutMs: 60_000 },
+    )
     // 拉取到的模型和已配置的模型合并在同一个列表里
     expect(await within(card).findByText('Claude Y')).toBeTruthy()
     expect(within(card).getAllByText('200k').length).toBeGreaterThan(0)
@@ -896,10 +904,14 @@ describe('ProvidersSettings', () => {
     expect(within(card).getByRole('switch', { name: '启用 kimi-k2.5' })).toBeTruthy()
     expect(within(card).getByRole('switch', { name: '添加 moonshot-v1-8k' })).toBeTruthy()
     expect(request.mock.calls.filter(([method]) => method === 'provider.models')).toHaveLength(1)
-    expect(request).toHaveBeenCalledWith('provider.models', {
-      provider: expect.objectContaining({ baseUrl: 'https://api.moonshot.cn/v1' }),
-      secret: 'sk-kimi-key-0001',
-    })
+    expect(request).toHaveBeenCalledWith(
+      'provider.models',
+      {
+        provider: expect.objectContaining({ baseUrl: 'https://api.moonshot.cn/v1' }),
+        secret: 'sk-kimi-key-0001',
+      },
+      { timeoutMs: 60_000 },
+    )
 
     await userEvent.click(within(card).getByRole('button', { name: '保存' }))
     await waitFor(() => expect(updates).toHaveLength(1))
@@ -964,9 +976,13 @@ describe('ProvidersSettings', () => {
     expect(within(card).getByText(/本机服务通常不需要 Key/)).toBeTruthy()
     expect(await within(card).findByRole('switch', { name: '启用 qwen3:8b' })).toBeTruthy()
     expect(within(card).getByRole('switch', { name: '启用 llama4' })).toBeTruthy()
-    expect(request).toHaveBeenCalledWith('provider.models', {
-      provider: expect.objectContaining({ baseUrl: 'http://localhost:11434/v1' }),
-    })
+    expect(request).toHaveBeenCalledWith(
+      'provider.models',
+      {
+        provider: expect.objectContaining({ baseUrl: 'http://localhost:11434/v1' }),
+      },
+      { timeoutMs: 60_000 },
+    )
     // 只有自动拉取，没有用户改动：直接关闭不用确认
     await userEvent.click(within(card).getByRole('button', { name: '关闭' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '新供应商' })).toBeNull())

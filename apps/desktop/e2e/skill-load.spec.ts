@@ -5,7 +5,14 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { startMockModel } from '../scripts/mock-model.js'
 import { expect, test } from './app.js'
-import { chatRequests, createSession, projectDir, runStatus, sendPrompt } from './session.js'
+import {
+  chatRequests,
+  createSession,
+  pickSkillSource,
+  projectDir,
+  runStatus,
+  sendPrompt,
+} from './session.js'
 
 const REPLY = 'loaded the skill'
 const DESCRIPTION = 'A skill installed during the end-to-end test.'
@@ -23,7 +30,7 @@ test('安装技能后，模型调用 load_skill 能拿到正文', async ({ launc
     `---\nname: marker\ndescription: ${DESCRIPTION}\n---\n${BODY}\n`,
   )
   try {
-    const { window } = await launch()
+    const { app, window } = await launch()
     await window.evaluate(async (url) => {
       const cairn = (
         globalThis as unknown as {
@@ -54,6 +61,8 @@ test('安装技能后，模型调用 load_skill 能拿到正文', async ({ launc
       })
     }, mock.baseUrl)
 
+    // 安装来源先经主进程的目录对话框确认（P1-2）
+    await pickSkillSource(app, window, 'directory', source)
     const installed = await window.evaluate(async (folder) => {
       const cairn = (
         globalThis as unknown as {

@@ -1558,6 +1558,7 @@ export function Composer({
       <RestoreDialog
         sessionId={sessionId}
         target={restoreTarget}
+        checkpoint={view?.checkpoints.find((c) => c.checkpointId === restoreTarget?.checkpointId)}
         onClose={() => {
           setRestoreTarget(undefined)
           textarea.current?.focus()

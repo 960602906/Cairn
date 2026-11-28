@@ -10,9 +10,11 @@ import { appendFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { openShadowRepo } from '@cairn/checkpoint'
-import { caseInsensitiveFileSystem, redact } from '@cairn/core'
+import { caseInsensitiveFileSystem, createLogger, redact, type Logger } from '@cairn/core'
 import type {} from 'electron'
 import { HOST_PORT_MESSAGE, portChannel } from '../shared/host-port.js'
+import { HOST_LOGS_DIR_ENV } from '../shared/host-trace.js'
+import { nodeLogFileSystem } from '../shared/log-file-system.js'
 import { createBuiltinTools } from './builtin-tools.js'
 import { HOST_TRACE_ENV, traceHistory } from './history-trace.js'
 import { createAgentHost } from './host.js'
@@ -24,8 +26,25 @@ const createHostRuntime = selectHostRuntime(process.env)
 const registerTools = createBuiltinTools({ binDir: join(import.meta.dirname, '../bin') })
 /** `host.init` 带来的 Key：错误输出前按原文脱敏。 */
 const secrets: string[] = []
-const reportError = (error: unknown) =>
+/**
+ * 宿主文件日志（P2-7）：诊断包读的 `logs/host.log` 由它产生。主进程下发 `CAIRN_LOGS_DIR`
+ * 时启用；测试等直接启动宿主、没有该环境变量的场景只写标准错误。
+ */
+const hostLog: Logger | undefined = (() => {
+  const dir = process.env[HOST_LOGS_DIR_ENV]?.trim()
+  if (!dir) return undefined
+  return createLogger({
+    processName: 'host',
+    dir,
+    fs: nodeLogFileSystem,
+    redact: (value) => redact(value, { homeDirs: [homedir()], secrets }),
+    onWriteError: (error) => console.error('[agent-host] log write failed:', error),
+  })
+})()
+const reportError = (error: unknown) => {
   console.error('[agent-host]', redact(error, { homeDirs: [homedir()], secrets }))
+  hostLog?.error('error', { error })
+}
 
 process.parentPort.on('message', (event) => {
   const port = event.ports[0]
@@ -46,5 +65,6 @@ process.parentPort.on('message', (event) => {
     registerTools,
     openCheckpoints: openShadowRepo,
     onError: reportError,
+    ...(hostLog ? { log: hostLog } : {}),
   })
 })

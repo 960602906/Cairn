@@ -106,6 +106,8 @@ export function ApprovalCard({
   const kind = wording(approval)
   const noCheckpoint = approval.kind === 'no_checkpoint'
   const overridable = approval.overridable !== false
+  // 第三方工具（MCP）只允许逐次放行：参数无法被内置守卫完整理解，「始终允许」会退化成按工具名全局放行。
+  const alwaysAllowed = !noCheckpoint && overridable && tool.trust !== 'third-party'
   const sandbox = approval.sandbox
   const sandboxInfo = sandbox ? sandboxLabels(tc, sandbox) : undefined
   const paths = approval.targets.paths ?? []
@@ -140,7 +142,7 @@ export function ApprovalCard({
       const action =
         event.key === '1' || event.key === 'Enter'
           ? () => void k.decide('allow_once')
-          : event.key === '2' && !noCheckpoint && overridable
+          : event.key === '2' && alwaysAllowed
             ? () => void k.decide('allow_project')
             : event.key === '3'
               ? k.openDeny
@@ -151,7 +153,7 @@ export function ApprovalCard({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [active, noCheckpoint, overridable])
+  }, [active, alwaysAllowed])
 
   const title = noCheckpoint ? t('approval.ask.noCheckpoint') : t(`approval.ask.${kind}`)
   const verb = kind === 'command' ? 'run' : 'allow'
@@ -231,7 +233,7 @@ export function ApprovalCard({
         >
           {noCheckpoint ? t('approval.option.continueOnce') : t(`approval.option.${verb}Once`)}
         </Option>
-        {!noCheckpoint && overridable && (
+        {alwaysAllowed && (
           <Option index={2} disabled={busy} onSelect={() => void decide('allow_project')}>
             {t(`approval.option.${verb}Always`)}
             <span className="ml-1.5 text-note text-muted">{t('approval.scope.project')}</span>

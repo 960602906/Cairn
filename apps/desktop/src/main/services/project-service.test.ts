@@ -143,9 +143,10 @@ describe('project service', () => {
     })
   })
 
-  it('reads Git info for an absolute project path and degrades without Git support', async () => {
+  it('reads Git info for a registered project path and degrades without Git support', async () => {
     const readGitInfo = vi.fn(async () => ({ branch: 'main', branches: ['main', 'dev'] }))
-    const { service } = setup([], { readGitInfo })
+    const { service } = setup([ABS], { readGitInfo })
+    await service.open()
     await expect(service.gitInfo({ path: ABS })).resolves.toEqual({
       branch: 'main',
       branches: ['main', 'dev'],
@@ -155,12 +156,34 @@ describe('project service', () => {
       code: 'project.invalid_path',
       params: { path: 'relative/dir' },
     })
-    await expect(setup([]).service.gitInfo({ path: ABS })).resolves.toEqual({})
+    // 对话框确认过但未登记为项目的路径也可以读 Git 摘要（P1-2）
+    const picked = tempDirectory()
+    const pickedOnly = setup([picked]).service
+    await pickedOnly.pickDirectory()
+    await expect(pickedOnly.gitInfo({ path: picked })).resolves.toEqual({})
   })
 
-  it('switches the Git branch for an absolute project path', async () => {
+  it('rejects git operations on absolute paths the dialog never confirmed (P1-2)', async () => {
+    const untrusted = tempDirectory()
+    const readGitInfo = vi.fn(async () => ({ branch: 'main' }))
     const checkoutGitBranch = vi.fn(async () => ({ branch: 'dev' }))
-    const { service } = setup([], { checkoutGitBranch })
+    const { service } = setup([], { readGitInfo, checkoutGitBranch })
+    await expect(service.gitInfo({ path: untrusted })).rejects.toMatchObject({
+      code: 'project.invalid_path',
+      params: { path: untrusted },
+    })
+    await expect(service.gitCheckout({ path: untrusted, branch: 'dev' })).rejects.toMatchObject({
+      code: 'project.invalid_path',
+      params: { path: untrusted },
+    })
+    expect(readGitInfo).not.toHaveBeenCalled()
+    expect(checkoutGitBranch).not.toHaveBeenCalled()
+  })
+
+  it('switches the Git branch for a registered project path', async () => {
+    const checkoutGitBranch = vi.fn(async () => ({ branch: 'dev' }))
+    const { service } = setup([ABS], { checkoutGitBranch })
+    await service.open()
     await expect(service.gitCheckout({ path: ABS, branch: 'dev' })).resolves.toEqual({
       branch: 'dev',
     })
@@ -168,16 +191,19 @@ describe('project service', () => {
     await expect(
       service.gitCheckout({ path: 'relative/dir', branch: 'dev' }),
     ).rejects.toMatchObject({ code: 'project.invalid_path', params: { path: 'relative/dir' } })
-    await expect(setup([]).service.gitCheckout({ path: ABS, branch: 'dev' })).rejects.toMatchObject(
-      { code: 'project.git_unavailable' },
-    )
+    const bare = setup([ABS]).service
+    await bare.open()
+    await expect(bare.gitCheckout({ path: ABS, branch: 'dev' })).rejects.toMatchObject({
+      code: 'project.git_unavailable',
+    })
   })
 
-  it('creates, pulls and pushes for an absolute project path', async () => {
+  it('creates, pulls and pushes for a registered project path', async () => {
     const createGitBranch = vi.fn(async () => ({ branch: 'feature/x' }))
     const pullGitBranch = vi.fn(async () => ({ branch: 'main' }))
     const pushGitBranch = vi.fn(async () => ({ branch: 'main' }))
-    const { service } = setup([], { createGitBranch, pullGitBranch, pushGitBranch })
+    const { service } = setup([ABS], { createGitBranch, pullGitBranch, pushGitBranch })
+    await service.open()
     await expect(service.gitCreateBranch({ path: ABS, branch: 'feature/x' })).resolves.toEqual({
       branch: 'feature/x',
     })
@@ -195,7 +221,8 @@ describe('project service', () => {
     await expect(service.gitPush({ path: 'relative/dir' })).rejects.toMatchObject({
       code: 'project.invalid_path',
     })
-    const bare = setup([]).service
+    const bare = setup([ABS]).service
+    await bare.open()
     await expect(bare.gitCreateBranch({ path: ABS, branch: 'feature/x' })).rejects.toMatchObject({
       code: 'project.git_unavailable',
     })

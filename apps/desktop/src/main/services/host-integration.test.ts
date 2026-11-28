@@ -12,6 +12,7 @@ import { createSessionEventService, type SessionEventService } from './event-ser
 import type { HostProcess } from './host-process.js'
 import { createHostSupervisor, type HostInit, type HostSupervisor } from './host-supervisor.js'
 import { createSessionManager, type SessionManager } from './session-manager.js'
+import { recordPickedPath } from './trusted-paths.js'
 
 function channelPair(): [RpcChannel, RpcChannel] {
   const listeners: [Set<(m: unknown) => void>, Set<(m: unknown) => void>] = [new Set(), new Set()]
@@ -142,6 +143,8 @@ const childScript = (delayMs: number): FakeScript => ({
 /** `restart` 为 true 时保留数据库（模拟应用重启）。`delegation` 打开时注册委派目标。 */
 function setup(restart = false, options: { delegation?: boolean } = {}) {
   if (!restart) storage = createMemoryStorage()
+  // 会话创建只接受已登记项目或主进程对话框确认过的路径（P1-2）
+  for (const path of ['/work', '/a', '/b', '/c']) recordPickedPath(path)
   scripts = {}
   service = createSessionEventService({ storage })
   inits.length = 0

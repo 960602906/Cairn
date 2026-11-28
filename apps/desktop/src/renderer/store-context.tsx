@@ -22,3 +22,13 @@ export function useSessionStore<T>(selector: (state: SessionState & SessionActio
   if (!store) throw new Error('useSessionStore must be used inside SessionStoreProvider')
   return useStore(store, selector)
 }
+
+/**
+ * 取 store 本体（不订阅，P2-3）：只在调用动作、不需要跟随状态变化重渲染时用。
+ * 动作引用在 store 创建后不变，直接调用是安全的。
+ */
+export function useSessionStoreApi(): SessionStore {
+  const store = useContext(SessionStoreContext)
+  if (!store) throw new Error('useSessionStore must be used inside SessionStoreProvider')
+  return store
+}

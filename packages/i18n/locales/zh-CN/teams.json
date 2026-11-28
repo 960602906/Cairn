@@ -130,6 +130,7 @@
   "issue.team.review_loop_required": "审查循环需要 maker 与 checker",
   "issue.team.review_agent_missing": "{{agent}} 不在主控或成员里",
   "issue.team.review_same_agent": "maker 与 checker 不能是同一个 Agent",
+  "issue.team.agent_not_read_only": "{{agent}} 不是只读 Agent；审查循环与流水线的子 Agent 必须是只读",
   "issue.team.pipeline_required": "流水线至少需要一个阶段",
   "issue.team.stage_duplicate": "阶段 {{stage}} 重复了",
   "issue.team.stage_dependency_self": "阶段 {{stage}} 不能依赖自己",

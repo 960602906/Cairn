@@ -1,7 +1,11 @@
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
 import { createToolRegistry, ToolError } from '@cairn/core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { registerBackgroundCommandTool } from './index.js'
 import { createStartCommandTool } from './start-command.js'
+import { createPathResolver } from './paths.js'
 import { createFixture, runTool, toolContext, type Fixture } from './testing/fixture.js'
 
 let fx: Fixture
@@ -92,5 +96,31 @@ describe('start_command', () => {
       code: 'command.start_failed',
       message: 'Cannot start the background command: full',
     })
+  })
+
+  it('rejects skill directories as cwd (P2-5)', async () => {
+    const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'cairn-start-cwd-')))
+    const work = path.join(base, 'work')
+    const skill = path.join(work, '.cairn', 'skills', 'demo')
+    await fs.mkdir(skill, { recursive: true })
+    try {
+      const ctx = {
+        ...toolContext(work),
+        resolvePath: createPathResolver(work, { readOnlyRoots: () => [skill] }),
+      }
+      const tool = createStartCommandTool({ start: async () => command })
+      // normalize 阶段就拒绝：后台进程的工作目录不能是只读技能目录
+      await expect(
+        tool.normalize!({ command: 'server', cwd: '.cairn/skills/demo' }, ctx),
+      ).rejects.toMatchObject({ code: 'path.read_only' })
+      await expect(
+        tool.describeForApproval!({ command: 'server', cwd: '.cairn/skills/demo' }, ctx),
+      ).rejects.toMatchObject({ code: 'path.read_only' })
+      await expect(
+        runTool(tool, { command: 'server', cwd: '.cairn/skills/demo' }, ctx),
+      ).rejects.toMatchObject({ code: 'path.read_only' })
+    } finally {
+      await fs.rm(base, { recursive: true, force: true })
+    }
   })
 })

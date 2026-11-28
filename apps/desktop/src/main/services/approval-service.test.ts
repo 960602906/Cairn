@@ -7,7 +7,7 @@ const request = (approvalId: string, extra: Partial<HostApprovalRequest> = {}) =
   toolCallId: `call-${approvalId}`,
   runId: 'r1',
   agent: { id: 'builtin.coder', version: 1 },
-  tool: { name: 'run_command', category: 'execute' as const },
+  tool: { name: 'run_command', category: 'execute' as const, trust: 'builtin' as const },
   input: { command: 'npm test && npm run lint' },
   targets: { command: 'npm test && npm run lint' },
   kind: 'tool' as const,
@@ -90,7 +90,7 @@ describe('createApprovalService', () => {
       's1',
       'r1',
       request('a2', {
-        tool: { name: 'write_file', category: 'write' },
+        tool: { name: 'write_file', category: 'write', trust: 'builtin' as const },
         targets: { paths: ['src/a.ts'] },
       }),
     )
@@ -98,6 +98,21 @@ describe('createApprovalService', () => {
     await expect(write).resolves.toMatchObject({
       rule: { id: 'rule2', scope: 'session', match: { tool: 'write_file', path: ['src/a.ts'] } },
     })
+  })
+
+  it('downgrades always-allow to allow-once for third-party tools (P0-3)', async () => {
+    const { service, addRule } = setup()
+    const pending = service.request(
+      's1',
+      'r1',
+      request('a1', {
+        tool: { name: 'mcp.tool', category: 'read', trust: 'third-party' as const },
+        targets: { paths: ['/etc/passwd'] },
+      }),
+    )
+    service.resolve({ sessionId: 's1', approvalId: 'a1', decision: 'allow_project' })
+    await expect(pending).resolves.toEqual({ decision: 'allow_once' })
+    expect(addRule).not.toHaveBeenCalled()
   })
 
   it('keeps the approval pending when the rule cannot be saved', async () => {

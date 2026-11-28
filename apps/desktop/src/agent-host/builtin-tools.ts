@@ -60,9 +60,13 @@ export function createBuiltinTools(
 ) => Promise<{ shell: string }> {
   let shell: Promise<ShellInfo> | undefined
   let runner: Promise<SandboxRunner> | undefined
-  /** 沙箱在当前宿主进程里是否已经证明起不来；一旦为 true 就不再尝试，按“沙箱不可用”处理。 */
-  let sandboxBroken = false
   return async (registry, _workspacePath, preference = 'auto', sandbox) => {
+    /**
+     * 沙箱起不来的状态按注册（= 按运行）记录（P2-6）：子运行的沙箱失败只降级它自己的
+     * execute 工具，根运行与其他运行的执行器不受影响。共享的 `runner` 是通用启动器，
+     * 失败后清掉，让下一次注册重建。
+     */
+    let sandboxBroken = false
     const select = options.selectShell ?? ((p: ShellPreference) => selectShell({ preference: p }))
     shell ??= select(preference).catch((error: unknown) => {
       shell = undefined

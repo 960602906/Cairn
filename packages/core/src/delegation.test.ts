@@ -1,5 +1,5 @@
 import type { DelegateInput, DelegationPolicy, RunLimits } from '@cairn/protocol'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   createRunSupervisor,
   DelegationSession,
@@ -255,12 +255,20 @@ describe('validateDelegation', () => {
       'isolated',
     )
     expect(resolveDelegationWorkspace(policy(), delegate())).toBe('shared')
+    // P1-9：模型显式 shared 不能弱化策略解析出的隔离，钳制为 isolated。
     expect(
       resolveDelegationWorkspace(
         policy({ defaultWorkspace: 'isolated' }),
         delegate({ workspace: 'shared' }),
       ),
-    ).toBe('shared')
+    ).toBe('isolated')
+    expect(
+      resolveDelegationWorkspace(
+        policy({ defaultWorkspace: 'auto' }),
+        delegate({ workspace: 'shared' }),
+        'ask',
+      ),
+    ).toBe('isolated')
   })
 
   it('auto 工作区按目标 Agent 权限选择共享或隔离', () => {
@@ -268,8 +276,11 @@ describe('validateDelegation', () => {
     expect(resolveDelegationWorkspace(auto, delegate(), 'read-only')).toBe('shared')
     expect(resolveDelegationWorkspace(auto, delegate(), 'ask')).toBe('isolated')
     expect(resolveDelegationWorkspace(auto, delegate(), 'auto')).toBe('isolated')
-    // 显式请求优先于目标权限
-    expect(resolveDelegationWorkspace(auto, delegate({ workspace: 'shared' }), 'auto')).toBe(
+    // 策略本身解析为共享时，显式 shared 才生效；显式 isolated 总是生效。
+    expect(resolveDelegationWorkspace(auto, delegate({ workspace: 'shared' }), 'read-only')).toBe(
+      'shared',
+    )
+    expect(resolveDelegationWorkspace(policy(), delegate({ workspace: 'shared' }), 'ask')).toBe(
       'shared',
     )
     expect(resolveDelegationWorkspace(auto, delegate({ workspace: 'isolated' }), 'read-only')).toBe(
@@ -300,7 +311,7 @@ describe('delegate 工具说明', () => {
 })
 
 describe('DelegationSession', () => {
-  it('按轮清空计数与重复记录', async () => {
+  async function sessionOf(patch: Partial<DelegationPolicy> = {}) {
     const supervisor = createRunSupervisor({
       runtime: new FakeRuntime({ turns: [] }),
       model,
@@ -313,21 +324,34 @@ describe('DelegationSession', () => {
       mode: 'interactive',
     })
     const session = new DelegationSession({
-      policy: policy(),
+      policy: policy(patch),
       parent,
       chain: { agentIds: ['builtin.coder'], depth: 0 },
     })
-    session.record(delegate())
-    session.enter()
+    return { parent, session }
+  }
+
+  it('按轮清空计数与重复记录', async () => {
+    const { parent, session } = await sessionOf()
+    expect(session.reserve(delegate()).ok).toBe(true)
     expect(session.childrenThisTurn).toBe(1)
     expect(session.runningChildren).toBe(1)
-    expect(session.validate(delegate()).ok).toBe(true)
-    session.record(delegate())
-    expect(session.validate(delegate()).ok).toBe(true)
-    session.record(delegate())
-    expect(session.validate(delegate()).issues).toContainEqual(
+    expect(session.reserve(delegate()).ok).toBe(true)
+    // 同一任务第二次重复出现：先提醒（warning），不拒绝
+    const repeat = session.reserve(delegate())
+    expect(repeat.ok).toBe(true)
+    expect(repeat.issues).toContainEqual(
+      expect.objectContaining({ code: 'delegation.duplicate_task', severity: 'warning' }),
+    )
+    // 第三次重复才拒绝；校验不通过时不占位
+    const third = session.reserve(delegate())
+    expect(third.ok).toBe(false)
+    expect(third.issues).toContainEqual(
       expect.objectContaining({ code: 'delegation.duplicate_task', severity: 'error' }),
     )
+    expect(session.childrenThisTurn).toBe(3)
+    session.leave()
+    session.leave()
     session.leave()
     await parent.send({ messageId: 'm1', content: [{ type: 'text', text: 'hi' }] })
     expect(session.childrenThisTurn).toBe(0)
@@ -339,6 +363,36 @@ describe('DelegationSession', () => {
         parentRemaining: { maxStepsPerTurn: 5 },
       }).ok,
     ).toBe(true)
+  })
+
+  it('reserve 同步占位：并行委派不能都以计数 0 通过名额检查（P1-8）', async () => {
+    const { session } = await sessionOf({ maxChildrenPerTurn: 1, maxParallel: 1 })
+    const first = session.reserve(delegate())
+    expect(first.ok).toBe(true)
+    // 同一模型步里的第二个并行委派：同步看到第一个的占位，每轮与并行名额都已用完。
+    const second = session.reserve(delegate({ task: 'another task' }))
+    expect(second.ok).toBe(false)
+    expect(second.issues).toContainEqual(
+      expect.objectContaining({ code: 'delegation.children_per_turn_exceeded' }),
+    )
+    expect(second.issues).toContainEqual(
+      expect.objectContaining({ code: 'delegation.parallel_exceeded' }),
+    )
+    // 拒绝的占位没有留下计数
+    expect(session.childrenThisTurn).toBe(1)
+    expect(session.runningChildren).toBe(1)
+  })
+
+  it('cancelReservation 回滚占位：子运行没有创建时不消耗名额（P1-8）', async () => {
+    const { session } = await sessionOf({ maxChildrenPerTurn: 1, maxParallel: 1 })
+    expect(session.reserve(delegate()).ok).toBe(true)
+    session.cancelReservation(delegate())
+    expect(session.childrenThisTurn).toBe(0)
+    expect(session.runningChildren).toBe(0)
+    // 名额与重复任务记录都已撤销
+    const again = session.reserve(delegate())
+    expect(again.ok).toBe(true)
+    expect(again.issues.some((entry) => entry.code === 'delegation.duplicate_task')).toBe(false)
   })
 })
 
@@ -855,6 +909,56 @@ describe('runDelegation', () => {
     })
     expect(session.runningChildren).toBe(0)
     expect(supervisor.listChildren('parent')).toHaveLength(1)
+  })
+
+  it('子运行创建失败时回滚占位名额（P1-8）', async () => {
+    const { supervisor, parent, session } = await parentRun(new FakeRuntime({ turns: [] }))
+    // 调用方（宿主）在第一次 await 之前已占位
+    expect(session.reserve(delegate()).ok).toBe(true)
+    expect(session.childrenThisTurn).toBe(1)
+    expect(session.runningChildren).toBe(1)
+    vi.spyOn(supervisor, 'createRun').mockRejectedValueOnce(new Error('create failed'))
+    await expect(
+      runDelegation({
+        sessionId: 's1',
+        supervisor,
+        parent,
+        session,
+        target: {
+          definition: definition(),
+          context: childContext(new FakeRuntime({ turns: [] })),
+          workspace,
+        },
+        input: delegate(),
+        parentRemaining: {},
+        systemPrompt: 'child prompt',
+      }),
+    ).rejects.toThrow('create failed')
+    // 失败的尝试不消耗本轮名额，后续委派可以照常占位
+    expect(session.childrenThisTurn).toBe(0)
+    expect(session.runningChildren).toBe(0)
+    expect(session.reserve(delegate()).ok).toBe(true)
+  })
+
+  it('占位后正常结束：并行名额在结束时释放（P1-8）', async () => {
+    const child = new FakeRuntime({
+      turns: [{ steps: [{ kind: 'reply', text: '{"summary":"done"}' }] }],
+    })
+    const { supervisor, parent, session } = await parentRun(new FakeRuntime({ turns: [] }))
+    expect(session.reserve(delegate()).ok).toBe(true)
+    const result = await runDelegation({
+      sessionId: 's1',
+      supervisor,
+      parent,
+      session,
+      target: { definition: definition(), context: childContext(child), workspace },
+      input: delegate(),
+      parentRemaining: {},
+      systemPrompt: 'child prompt',
+    })
+    expect(result.status).toBe('completed')
+    expect(session.runningChildren).toBe(0)
+    expect(session.childrenThisTurn).toBe(1)
   })
 
   it('子运行没有模型单价时不估算费用', async () => {

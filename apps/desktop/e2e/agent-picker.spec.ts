@@ -64,7 +64,8 @@ test('在新对话页与会话里选择 Agent', async ({ launch, userData }) => 
   const search = window.getByRole('combobox', { name: '搜索 Agent' })
   await expect(search).toBeFocused()
   await search.fill('审查')
-  await expect(list.getByRole('option')).toHaveCount(2)
+  // 代码审查员、代码审查小组，以及副标题含“只读审查”的只读分析流水线（P1-3 后内置团队改为只读）。
+  await expect(list.getByRole('option')).toHaveCount(3)
   await search.fill('')
 
   // Coder 的「可委派给…代码审查员…」提示也会命中 hasText；按 id 精确点审查员。

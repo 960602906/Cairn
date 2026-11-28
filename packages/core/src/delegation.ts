@@ -252,18 +252,29 @@ export function validateDelegation(input: ValidateDelegationInput): DelegationVa
 }
 
 /**
- * 子运行的工作区方式（M4-08）：显式请求优先；`auto` 由目标 Agent 的权限决定——只读 Agent 共享父工作区，
- * 写入类 Agent 使用隔离工作区。创建隔离工作区失败时宿主回退到共享工作区。
+ * 子运行的工作区方式（M4-08，P1-9）：策略先解析，模型显式请求只能收紧、不能放松。
+ * - 策略解析：`isolated` → isolated；`shared` → shared；`auto` 由目标 Agent 的权限决定——只读 Agent
+ *   共享父工作区，写入类 Agent 使用隔离工作区。
+ * - 模型显式 `shared` 只在策略本身解析为 shared（只读目标、或策略明示共享）时生效，否则钳制为
+ *   isolated，防止写入类 Agent 用参数绕过隔离。显式 `isolated` 总是生效。
  */
 export function resolveDelegationWorkspace(
   policy: DelegationPolicy,
   input: DelegateInput,
   targetPermissions?: PermissionMode,
 ): 'shared' | 'isolated' {
-  const requested = input.workspace ?? policy.defaultWorkspace
-  if (requested === 'isolated') return 'isolated'
-  if (requested === 'shared') return 'shared'
-  return targetPermissions === 'read-only' ? 'shared' : 'isolated'
+  const policyResolved: 'shared' | 'isolated' =
+    policy.defaultWorkspace === 'shared'
+      ? 'shared'
+      : policy.defaultWorkspace === 'isolated'
+        ? 'isolated'
+        : targetPermissions === 'read-only'
+          ? 'shared'
+          : 'isolated'
+  const requested = input.workspace
+  if (requested === undefined) return policyResolved
+  if (requested === 'shared') return policyResolved === 'shared' ? 'shared' : 'isolated'
+  return 'isolated'
 }
 
 /** 可委派目标：工具说明里列出名称与描述，帮助模型选择。 */
@@ -397,20 +408,43 @@ export class DelegationSession {
     })
   }
 
-  /** 记一次委派（成功创建子运行前调用）。 */
-  record(input: DelegateInput): void {
-    const key = dispatchKey(input)
-    this.#dispatched.set(key, (this.#dispatched.get(key) ?? 0) + 1)
-    this.#childrenThisTurn += 1
-  }
-
-  /** 进入 / 离开并行计数。 */
-  enter(): void {
-    this.#running += 1
-  }
-
+  /** 离开并行计数（子运行结束时调用，与 `reserve` 的并行占位配对）。 */
   leave(): void {
     this.#running = Math.max(0, this.#running - 1)
+  }
+
+  /**
+   * 校验并同步占位（P1-8）：把「检查名额」与「占用名额」合成一步，调用方必须在第一次 `await` 之前
+   * 调用，这样同一模型步里并行执行的多个委派不会都以「计数为 0」通过校验。
+   * 校验不通过时不占用；占用后若子运行没有真正创建，调用方必须 `cancelReservation` 回滚。
+   */
+  reserve(
+    input: DelegateInput,
+    options: {
+      readonly targetPublished?: boolean
+      readonly parentRemaining?: Partial<RunLimits>
+    } = {},
+  ): DelegationValidation {
+    const result = this.validate(input, options)
+    if (result.ok) {
+      const key = dispatchKey(input)
+      this.#dispatched.set(key, (this.#dispatched.get(key) ?? 0) + 1)
+      this.#childrenThisTurn += 1
+      this.#running += 1
+    }
+    return result
+  }
+
+  /** 回滚一次占位（P1-8）：子运行创建失败、或占位后没有走到创建时撤销计数。 */
+  cancelReservation(input: DelegateInput): void {
+    this.#childrenThisTurn = Math.max(0, this.#childrenThisTurn - 1)
+    this.#running = Math.max(0, this.#running - 1)
+    const key = dispatchKey(input)
+    const count = this.#dispatched.get(key)
+    if (count !== undefined) {
+      if (count <= 1) this.#dispatched.delete(key)
+      else this.#dispatched.set(key, count - 1)
+    }
   }
 }
 
@@ -427,6 +461,10 @@ export interface RunDelegationInput {
   readonly sessionId: string
   readonly supervisor: RunSupervisor
   readonly parent: AgentRunHandle
+  /**
+   * 委派记账。调用方必须在调用 `runDelegation` 之前用 `session.reserve(input)` 同步占位
+   * （P1-8）；`runDelegation` 在子运行创建失败时回滚占位，结束时 `leave()` 释放并行名额。
+   */
   readonly session: DelegationSession
   readonly target: DelegationTarget
   readonly input: DelegateInput
@@ -626,20 +664,27 @@ export async function runDelegation(input: RunDelegationInput): Promise<Delegate
     childBudgetShare: session.policy.childBudgetShare,
   })
 
-  const child = await supervisor.createRun({
-    sessionId: input.sessionId,
-    ...(input.childRunId !== undefined ? { runId: input.childRunId } : {}),
-    agent: agentRef,
-    workspace: target.workspace,
-    parentRunId: parent.runId,
-    mode: 'interactive',
-    limitsOverride: limits,
-    context: { ...target.context, systemPrompt: input.systemPrompt },
-  })
+  const child = await supervisor
+    .createRun({
+      sessionId: input.sessionId,
+      ...(input.childRunId !== undefined ? { runId: input.childRunId } : {}),
+      agent: agentRef,
+      workspace: target.workspace,
+      parentRunId: parent.runId,
+      mode: 'interactive',
+      limitsOverride: limits,
+      context: { ...target.context, systemPrompt: input.systemPrompt },
+    })
+    .catch((error: unknown) => {
+      // P1-8：名额已在调用方 `session.reserve()` 占位；子运行没有真正创建时回滚，
+      // 失败的尝试不消耗本轮名额，也不阻塞后续委派。
+      session.cancelReservation(delegate)
+      throw error
+    })
   input.onChildCreated?.(child)
 
-  session.record(delegate)
-  session.enter()
+  // 名额已在调用方 `session.reserve()` 占位（P1-8），这里不再 record/enter；
+  // 子运行结束时在 finally 里 `session.leave()` 释放并行名额。
   parent.emitEvent('run.delegated', {
     childRunId: child.runId,
     agent: agentRef,

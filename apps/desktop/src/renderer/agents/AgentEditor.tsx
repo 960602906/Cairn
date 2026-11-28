@@ -54,7 +54,7 @@ import {
   sectionChanged,
   sectionMarks,
 } from './model.js'
-import { useSessionStore } from '../store-context.js'
+import { useSessionStore, useSessionStoreApi } from '../store-context.js'
 import {
   Button,
   cn,
@@ -278,7 +278,9 @@ export function AgentEditor({
   onChanged,
 }: AgentEditorProps) {
   const { t, i18n } = useTranslation('agents')
-  const store = useSessionStore((s) => s)
+  // P2-3：编辑器只用 store 的动作（引用稳定），不订阅整个 store——会话流式期间的每次状态
+  // 变化都会让编辑器跟着重渲染。useSessionStoreApi 不建立订阅。
+  const store = useSessionStoreApi()
   const settings = useSessionStore((s) => s.settings)
   const [currentId, setCurrentId] = useState<string | undefined>(agentId)
   const [detail, setDetail] = useState<AgentDetail | undefined>(initial)
@@ -296,11 +298,16 @@ export function AgentEditor({
   const [showOtherLanguage, setShowOtherLanguage] = useState(false)
   const currentLanguage = i18n.language.startsWith('zh') ? 'zh-CN' : 'en-US'
   const otherLanguage = currentLanguage === 'zh-CN' ? 'en-US' : 'zh-CN'
-  const dirty =
-    fields !== undefined &&
-    baseline !== undefined &&
-    fields !== baseline &&
-    JSON.stringify(fields) !== JSON.stringify(baseline)
+  // P2-3：整份草稿的比较收进 useMemo——只在 fields/baseline 变化时 stringify，
+  // 而不是每次渲染都 stringify 两份（含完整 instructions）。
+  const dirty = useMemo(
+    () =>
+      fields !== undefined &&
+      baseline !== undefined &&
+      fields !== baseline &&
+      JSON.stringify(fields) !== JSON.stringify(baseline),
+    [fields, baseline],
+  )
 
   useEffect(() => {
     setCurrentId(agentId)
@@ -309,7 +316,7 @@ export function AgentEditor({
   useEffect(() => {
     let cancelled = false
     const load = async () => {
-      const loaded = agentId ? await store.getAgent(agentId) : undefined
+      const loaded = agentId ? await store.getState().getAgent(agentId) : undefined
       if (cancelled) return
       setDetail(loaded)
       const next = loaded?.draft
@@ -342,7 +349,9 @@ export function AgentEditor({
   const save = useCallback(async (): Promise<boolean> => {
     if (!fields || readonly || saving) return false
     setSaving(true)
-    const next = await store.saveAgentDraft({ ...fields, ...(currentId ? { id: currentId } : {}) })
+    const next = await store
+      .getState()
+      .saveAgentDraft({ ...fields, ...(currentId ? { id: currentId } : {}) })
     setSaving(false)
     if (!next) return false
     setCurrentId(next.agentId)
@@ -404,7 +413,7 @@ export function AgentEditor({
     if (!id) return
     setBusy(true)
     if (dirty) {
-      const saved = fields ? await store.saveAgentDraft({ ...fields, id }) : undefined
+      const saved = fields ? await store.getState().saveAgentDraft({ ...fields, id }) : undefined
       if (!saved) {
         setBusy(false)
         return
@@ -415,7 +424,7 @@ export function AgentEditor({
       setFields(savedFields)
       setBaseline(savedFields)
     }
-    const next = await store.publishAgent(id)
+    const next = await store.getState().publishAgent(id)
     setBusy(false)
     setConfirmPublish(false)
     if (!next) return
@@ -437,7 +446,7 @@ export function AgentEditor({
     const id = currentId ?? detail?.agentId
     if (!id) return
     setBusy(true)
-    const next = await store.duplicateAgent(id)
+    const next = await store.getState().duplicateAgent(id)
     setBusy(false)
     if (!next) return
     onChanged()
@@ -448,7 +457,7 @@ export function AgentEditor({
   const exportAgent = async () => {
     const id = currentId ?? detail?.agentId
     if (!id) return
-    const markdown = await store.exportAgent(id)
+    const markdown = await store.getState().exportAgent(id)
     if (markdown === undefined) return
     const blob = new Blob([markdown], { type: 'text/markdown' })
     const url = URL.createObjectURL(blob)
@@ -464,7 +473,7 @@ export function AgentEditor({
     if (!id) return
     setConfirmArchive(false)
     setBusy(true)
-    const next = await store.archiveAgent(id)
+    const next = await store.getState().archiveAgent(id)
     setBusy(false)
     if (!next) return
     setDetail(next)
@@ -476,7 +485,7 @@ export function AgentEditor({
     const id = currentId ?? detail?.agentId
     if (!id) return
     setBusy(true)
-    const next = await store.unarchiveAgent(id)
+    const next = await store.getState().unarchiveAgent(id)
     setBusy(false)
     if (!next) return
     setDetail(next)

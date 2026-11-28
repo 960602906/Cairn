@@ -139,6 +139,8 @@ interface SetupOptions {
     rule?: PermissionRule
   }
   readonly permissionRules?: readonly PermissionRule[]
+  /** `host.init` 的运行模式；默认 interactive。 */
+  readonly initMode?: 'interactive' | 'unattended'
   /** `host.delegate` 返回的工作区方式（M4-08）；默认共享。 */
   readonly targetWorkspace?: 'shared' | 'isolated'
   /** 父运行的检查点位置；给出时宿主可以创建委派基线检查点。 */
@@ -334,6 +336,7 @@ function setup(options: SetupOptions = {}) {
     initHost: () =>
       main.request('host.init', {
         ...baseInit,
+        ...(options.initMode ? { mode: options.initMode } : {}),
         agentDefinition: options.definition ?? parentDefinition(),
         ...(options.permissionRules ? { permissionRules: [...options.permissionRules] } : {}),
         ...(options.checkpoints ? { checkpoints: options.checkpoints } : {}),
@@ -854,7 +857,14 @@ describe('host isolated workspace (M4-08)', () => {
       host: {
         openCheckpoints: async () => ({
           head: () => baseline,
-          checkpoint: async () => ({ commit: baseline }) as never,
+          checkpoint: async () =>
+            ({
+              commit: baseline,
+              created: true,
+              skippedLarge: [],
+              nestedRepos: [],
+              warnings: '',
+            }) as never,
         }),
       },
       approval: () => ({ decision: 'allow_once' }),
@@ -945,7 +955,14 @@ describe('host isolated workspace (M4-08)', () => {
       host: {
         openCheckpoints: async () => ({
           head: () => baseline,
-          checkpoint: async () => ({ commit: baseline }) as never,
+          checkpoint: async () =>
+            ({
+              commit: baseline,
+              created: true,
+              skippedLarge: [],
+              nestedRepos: [],
+              warnings: '',
+            }) as never,
         }),
       },
       workspaceCleanupError: new Error('cleanup failed'),
@@ -1028,7 +1045,14 @@ describe('host isolated workspace (M4-08)', () => {
       host: {
         openCheckpoints: async () => ({
           head: () => baseline,
-          checkpoint: async () => ({ commit: baseline }) as never,
+          checkpoint: async () =>
+            ({
+              commit: baseline,
+              created: true,
+              skippedLarge: [],
+              nestedRepos: [],
+              warnings: '',
+            }) as never,
         }),
       },
       approval: () => ({ decision: 'allow_once' }),
@@ -1072,7 +1096,14 @@ describe('host isolated workspace (M4-08)', () => {
       host: {
         openCheckpoints: async () => ({
           head: () => 'cp0',
-          checkpoint: async () => ({ commit: 'cp0' }) as never,
+          checkpoint: async () =>
+            ({
+              commit: 'cp0',
+              created: true,
+              skippedLarge: [],
+              nestedRepos: [],
+              warnings: '',
+            }) as never,
         }),
       },
       workspaceCreate: async () => {
@@ -1137,7 +1168,14 @@ describe('host isolated workspace (M4-08)', () => {
       host: {
         openCheckpoints: async () => ({
           head: () => 'cp0',
-          checkpoint: async () => ({ commit: 'cp0' }) as never,
+          checkpoint: async () =>
+            ({
+              commit: 'cp0',
+              created: true,
+              skippedLarge: [],
+              nestedRepos: [],
+              warnings: '',
+            }) as never,
         }),
       },
       approval: () => ({ decision: 'allow_once' }),
@@ -1155,6 +1193,66 @@ describe('host isolated workspace (M4-08)', () => {
     expect(h.workspaceRuns).toEqual([])
     expect(h.events.find((event) => event.type === 'run.delegated')).toMatchObject({
       payload: { workspace: 'shared', workspacePath: '/work' },
+    })
+  })
+
+  it('钳制模型显式 shared：写入类目标不会被参数放回共享工作区（P1-9）', async () => {
+    const h = setup({
+      definition: parentDefinition({
+        delegation: {
+          ...delegation,
+          allowedAgents: ['builtin.tester'],
+          defaultWorkspace: 'isolated',
+        },
+      }),
+      targets: [{ id: tester.id, definition: tester }],
+      targetWorkspace: 'isolated',
+      checkpoints,
+      host: {
+        openCheckpoints: async () => ({
+          head: () => baseline,
+          checkpoint: async () =>
+            ({
+              commit: baseline,
+              created: true,
+              skippedLarge: [],
+              nestedRepos: [],
+              warnings: '',
+            }) as never,
+        }),
+      },
+      approval: () => ({ decision: 'allow_once' }),
+      parentScript: {
+        turns: [
+          {
+            steps: [
+              {
+                kind: 'tool' as const,
+                name: 'delegate',
+                input: {
+                  agent: 'builtin.tester',
+                  task: 'write it',
+                  brief: { goal: 'g', deliverable: 'd' },
+                  workspace: 'shared',
+                },
+              },
+              { kind: 'reply', text: 'done' },
+            ],
+          },
+        ],
+      },
+      childScript: {
+        turns: [{ steps: [{ kind: 'reply', text: '{"summary":"ok"}' }] }],
+      },
+    })
+    await h.initHost()
+    await h.main.request('host.prompt', { messageId: 'm1', content: text('go') })
+    await h.waitFor('run.child.completed')
+
+    // 策略解析为隔离（写入类目标 + 默认隔离）：显式 shared 被钳制，仍然创建隔离工作区。
+    expect(h.workspaceRuns).toHaveLength(1)
+    expect(h.events.find((event) => event.type === 'run.delegated')).toMatchObject({
+      payload: { workspace: 'isolated' },
     })
   })
 
@@ -1210,7 +1308,14 @@ describe('host change sets (M4-09)', () => {
       host: {
         openCheckpoints: async () => ({
           head: () => baseline,
-          checkpoint: async () => ({ commit: baseline }) as never,
+          checkpoint: async () =>
+            ({
+              commit: baseline,
+              created: true,
+              skippedLarge: [],
+              nestedRepos: [],
+              warnings: '',
+            }) as never,
         }),
       },
       approval: () => ({ decision: 'allow_once' }),
@@ -1298,6 +1403,22 @@ describe('host delegation permissions (M4-03)', () => {
     registry.register(lookup)
     registry.register(writeFile)
   }
+  /** 沙箱守卫看的命令调用（P2-6）：名字必须是 run_command 才会被沙箱守卫拦截。 */
+  const commandRequest = {
+    definition: {
+      name: 'run_command',
+      description: '',
+      category: 'execute',
+      source: { kind: 'builtin' },
+      trust: 'builtin',
+      inputSchema: { type: 'object', properties: {} },
+      normalize: () => Promise.resolve({ input: {}, targets: { command: '' } }),
+      execute: () => Promise.resolve({ content: [] }),
+    },
+    input: { command: 'npm test' },
+    targets: { command: 'npm test' },
+    toolCallId: 'call1',
+  }
 
   it('委派给只读 Agent 不需要额外审批', async () => {
     const requests: HostApprovalRequest[] = []
@@ -1315,6 +1436,47 @@ describe('host delegation permissions (M4-03)', () => {
     await h.main.request('host.prompt', { messageId: 'm1', content: text('go') })
     await h.waitFor('run.child.completed')
     expect(requests).toEqual([])
+  })
+
+  it('无人值守委派的子运行遇到审批立即按 deny 处理，不等待用户（P0-4）', async () => {
+    const requests: HostApprovalRequest[] = []
+    const h = setup({
+      initMode: 'unattended',
+      mcpTools: [
+        {
+          name: 'mcp_read',
+          description: 'Read something',
+          inputSchema: { type: 'object' },
+          serverId: 'srv',
+          originalName: 'read',
+          category: 'read',
+        },
+      ],
+      approval: (request) => {
+        requests.push(request)
+        return { decision: 'allow_once' }
+      },
+      parentScript: {
+        turns: [{ steps: [delegateStep('builtin.reviewer'), { kind: 'reply', text: 'done' }] }],
+      },
+      childScript: {
+        turns: [
+          {
+            steps: [
+              // 第三方 MCP 工具默认需要审批；无人值守时子运行的门应立即 deny。
+              { kind: 'tool', name: 'mcp_read', input: {} },
+              { kind: 'reply', text: '{"summary":"ok"}' },
+            ],
+          },
+        ],
+      },
+    })
+    await h.initHost()
+    await h.main.request('host.prompt', { messageId: 'm1', content: text('go') })
+    await h.waitFor('run.child.completed')
+    // 没有把审批请求转给主进程（无人可回答），委派链路也没有挂起。
+    expect(requests).toEqual([])
+    expect(h.events.some((event) => event.type === 'run.child.completed')).toBe(true)
   })
 
   it('委派给写入类 Agent 需要审批，子运行的审批带父运行归属', async () => {
@@ -1547,6 +1709,61 @@ describe('host delegation permissions (M4-03)', () => {
     })
     // 父运行与子运行都要能上报“沙箱起不来”，宿主据此降级
     for (const config of h.sandboxConfigs) expect(config?.onUnusable).toBeTypeOf('function')
+  })
+
+  it('子运行沙箱起不来只降级它自己，不污染根运行（P2-6）', async () => {
+    const sandbox: HostSandboxConfig = {
+      policy: { profile: 'workspace-write', network: 'none' },
+      capability: {
+        available: true,
+        supported: true,
+        mechanism: 'restricted-token',
+        networkIsolated: false,
+        checks: {
+          restrictedToken: true,
+          lowIntegrity: true,
+          jobObject: true,
+          appContainer: false,
+        },
+      },
+      unavailable: 'deny',
+    }
+    const h = setup({
+      sandbox,
+      // 大小写选项在根/子沙箱引擎里都要透传（P2-6）。
+      host: { caseInsensitive: true },
+      definition: parentDefinition({ permissions: 'ask' }),
+      permissionRules: presetRules('auto'),
+      parentScript: {
+        turns: [{ steps: [delegateStep('builtin.reviewer'), { kind: 'reply', text: 'ok' }] }],
+      },
+      childScript: {
+        turns: [
+          {
+            steps: [{ kind: 'reply', text: '{"status":"completed","summary":"ok","output":{}}' }],
+          },
+        ],
+      },
+    })
+    await h.initHost()
+    await h.main.request('host.prompt', { messageId: 'm1', content: text('go') })
+    await h.waitFor('turn.completed')
+    expect(h.sandboxConfigs).toHaveLength(2)
+
+    // 子运行的沙箱起不来：只降级子运行自己的权限判定
+    h.sandboxConfigs[1]?.onUnusable?.()
+
+    // 根运行的命令仍然按“沙箱可用”判定（auto 模式直接放行）
+    expect(await h.host.permissions.decide(commandRequest as never)).toEqual({
+      decision: 'allow',
+    })
+
+    // 根运行自己的沙箱起不来时，才按“沙箱不可用”设置处理
+    h.sandboxConfigs[0]?.onUnusable?.()
+    expect(await h.host.permissions.decide(commandRequest as never)).toMatchObject({
+      decision: 'deny',
+      reasonCode: 'sandbox.unavailable',
+    })
   })
 })
 
