@@ -161,6 +161,7 @@ export function RestoreMarks({
       <RestoreDialog
         sessionId={view.sessionId}
         target={target}
+        checkpoint={view.checkpoints.find((c) => c.checkpointId === target?.checkpointId)}
         onClose={() => setTarget(undefined)}
       />
     </>
@@ -197,6 +198,7 @@ export function UndoTurnButton({
       <RestoreDialog
         sessionId={view.sessionId}
         target={target}
+        checkpoint={view.checkpoints.find((c) => c.checkpointId === target?.checkpointId)}
         onClose={() => setTarget(undefined)}
       />
     </>
@@ -213,10 +215,13 @@ const FILE_ORDER: Record<CheckpointFileChange['status'], number> = {
 export function RestoreDialog({
   sessionId,
   target,
+  checkpoint,
   onClose,
 }: {
   readonly sessionId: string
   readonly target: RestoreTarget | undefined
+  /** 要恢复到的检查点（P1-6：列出没有纳入检查点的文件与警告）。 */
+  readonly checkpoint: CheckpointView | undefined
   readonly onClose: () => void
 }) {
   const { t } = useTranslation('session')
@@ -277,6 +282,17 @@ export function RestoreDialog({
       >
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription>{description}</DialogDescription>
+        {(checkpoint?.skippedLarge.length ?? 0) > 0 && (
+          <div className="mt-3 rounded-item bg-sunk px-3 py-2 text-note text-fg2">
+            {t('undo.skippedLarge', { count: checkpoint!.skippedLarge.length })}{' '}
+            <code className="font-mono">{checkpoint!.skippedLarge.join(', ')}</code>
+          </div>
+        )}
+        {checkpoint?.warnings !== undefined && checkpoint.warnings !== '' && (
+          <div className="mt-2 rounded-item bg-sunk px-3 py-2 text-note text-fg2">
+            {t('undo.warnings')} <code className="font-mono">{checkpoint.warnings}</code>
+          </div>
+        )}
         {sorted === undefined ? (
           <div className="mt-4 flex items-center gap-2 text-ui text-muted">
             <Spinner />
@@ -462,6 +478,7 @@ export function TurnRail({ view }: { readonly view: SessionView | undefined }) {
       <RestoreDialog
         sessionId={view.sessionId}
         target={target}
+        checkpoint={view.checkpoints.find((c) => c.checkpointId === target?.checkpointId)}
         onClose={() => setTarget(undefined)}
       />
     </nav>

@@ -535,9 +535,23 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
           sessionId: 's1',
           path: 'a.ts',
           kind: 'modify',
+          added: 2,
+          removed: 1,
+          hunks: [
+            { oldStart: 1, oldLines: 1, newStart: 1, newLines: 2 },
+            { oldStart: 10, oldLines: 2, newStart: 12, newLines: 1 },
+          ],
+        })
+        // 撤销记录的自引用链（revert_of）也随会话删除
+        storage.changes.create({
+          changeId: 'change-1-revert',
+          sessionId: 's1',
+          path: 'a.ts',
+          kind: 'modify',
           added: 1,
-          removed: 0,
-          hunks: [],
+          removed: 2,
+          revertOf: 'change-1',
+          hunks: [{ oldStart: 1, oldLines: 2, newStart: 1, newLines: 1 }],
         })
         storage.permissionRules.add({
           rule: {
@@ -656,6 +670,43 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
         expect(storage.events.readAfter('s1', 3)).toEqual([])
         expect(storage.events.readAfter('s1', 0, 2).map((e) => e.seq)).toEqual([1, 2])
         expect(storage.events.readAfter('s1', 1, 0)).toEqual([])
+      })
+
+      it('reads only the requested event types, in seq order (P1-4)', () => {
+        seed()
+        storage.events.append([
+          userEvent('s1', 1),
+          {
+            v: 1,
+            sessionId: 's1',
+            runId: 'run-1',
+            ts: 1_002,
+            seq: 2,
+            type: 'session.archived',
+            payload: {},
+          },
+          userEvent('s1', 3),
+          {
+            v: 1,
+            sessionId: 's1',
+            runId: 'run-1',
+            ts: 1_004,
+            seq: 4,
+            type: 'session.archived',
+            payload: {},
+          },
+        ])
+        expect(storage.events.readTypes('s1', ['session.archived']).map((e) => e.seq)).toEqual([
+          2, 4,
+        ])
+        expect(storage.events.readTypes('s1', ['message.user']).map((e) => e.seq)).toEqual([1, 3])
+        expect(storage.events.readTypes('s1', ['session.archived'], 1).map((e) => e.seq)).toEqual([
+          2,
+        ])
+        expect(storage.events.readTypes('s1', ['session.archived'], 0)).toEqual([])
+        expect(storage.events.readTypes('s1', [])).toEqual([])
+        expect(storage.events.readTypes('s1', ['session.crashed'])).toEqual([])
+        expect(storage.events.readTypes('unknown', ['session.archived'])).toEqual([])
       })
 
       it('keeps sessions independent', () => {

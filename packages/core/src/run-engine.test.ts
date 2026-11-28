@@ -1512,7 +1512,7 @@ describe('RunEngine：每轮开始的检查点（M1-12b）', () => {
   const reply = () => fake({ turns: [{ steps: [{ kind: 'reply', text: 'ok' }] }] })
 
   it('调用模型前创建检查点，事件属于本轮', async () => {
-    const create = vi.fn(async () => 'cp1')
+    const create = vi.fn(async () => ({ id: 'cp1', skippedLarge: [], warnings: '' }))
     const { engine, events } = await start(reply(), { checkpoints: { create } })
     await engine.prompt({ messageId: 'u1', content: text('hi') })
     expect(create).toHaveBeenCalledWith('turn_start')
@@ -1555,7 +1555,7 @@ describe('RunEngine：每轮开始的检查点（M1-12b）', () => {
   })
 
   it('创建检查点期间停止：不再调用模型，本轮中止', async () => {
-    let release!: (id: string) => void
+    let release!: (info: { id: string; skippedLarge: readonly string[]; warnings: string }) => void
     const runtime = reply()
     const createSession = vi.spyOn(runtime, 'createSession')
     const { engine, events } = await start(runtime, {
@@ -1566,7 +1566,7 @@ describe('RunEngine：每轮开始的检查点（M1-12b）', () => {
     const done = engine.prompt({ messageId: 'u1', content: text('hi') })
     await Promise.resolve()
     await engine.abort()
-    release('cp1')
+    release({ id: 'cp1', skippedLarge: [], warnings: '' })
     await done
     expect(prompt).not.toHaveBeenCalled()
     expect(states(events)).toEqual(['thinking', 'aborting', 'idle'])

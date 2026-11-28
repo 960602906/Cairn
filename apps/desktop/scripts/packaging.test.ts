@@ -18,7 +18,9 @@ import {
   createStagedManifest,
   electronBuilderCli,
   extractModuleSpecifiers,
+  installChildEnv,
   installProductionDependencies,
+  lockedRuntimeVersions,
   main,
   packageNameOf,
   pruneStagedDependencies,
@@ -180,7 +182,6 @@ describe('createStagedManifest', () => {
       main: './out/main/index.js',
       dependencies: { zod: '4.6.6' },
       devDependencies: { electron: '45.2.1' },
-      allowScripts: { koffi: true },
     })
   })
 
@@ -331,6 +332,32 @@ describe('stageApplication', () => {
   })
 })
 
+describe('installChildEnv', () => {
+  it('keeps only the whitelist and strips signing secrets and npm auth', () => {
+    expect(
+      installChildEnv({
+        PATH: '/usr/bin',
+        HOME: '/home/build',
+        TEMP: '/tmp',
+        npm_config_cache: '/cache',
+        NPM_CONFIG_ALLOW_SCRIPTS: 'true',
+        npm_config_allow_scripts: 'true',
+        NPM_CONFIG__AUTH: 'token',
+        WINDOWS_CERTIFICATE_PASSWORD: 'secret',
+        MAC_CERTIFICATE_PASSWORD: 'secret',
+        AZURE_CLIENT_SECRET: 'secret',
+        APPLE_APP_SPECIFIC_PASSWORD: 'secret',
+        GH_TOKEN: 'secret',
+      }),
+    ).toEqual({
+      PATH: '/usr/bin',
+      HOME: '/home/build',
+      TEMP: '/tmp',
+      npm_config_cache: '/cache',
+    })
+  })
+})
+
 describe('installProductionDependencies', () => {
   it('uses npm.cmd and a shell on Windows with isolated config', () => {
     const directory = temporaryDirectory()
@@ -347,30 +374,42 @@ describe('installProductionDependencies', () => {
       runner,
       platform: 'win32',
       env: {
+        PATH: 'C:\\bin',
         npm_config_allow_scripts: 'true',
         NPM_CONFIG_ALLOW_SCRIPTS: 'true',
+        WINDOWS_CERTIFICATE_PASSWORD: 'secret',
         KEEP_ME: 'yes',
       },
     })
-    expect(runner).toHaveBeenCalledOnce()
+    expect(runner).toHaveBeenCalledTimes(2)
     const [command, args, options] = runner.mock.calls[0]!
     expect(command).toBe('npm.cmd')
     expect(args).toEqual([
       'install',
-      '--omit=dev',
+      '--package-lock-only',
+      '--ignore-scripts',
       '--no-audit',
       '--no-fund',
       '--registry=https://registry.npmjs.org/',
     ])
     expect(options).toMatchObject({ cwd: directory, shell: true, stdio: 'inherit' })
     expect(options?.env).toMatchObject({
-      KEEP_ME: 'yes',
+      PATH: 'C:\\bin',
       NPM_CONFIG_USERCONFIG: path.join(directory, '.npmrc'),
       npm_config_userconfig: path.join(directory, '.npmrc'),
       NPM_CONFIG_REGISTRY: 'https://registry.npmjs.org/',
     })
+    expect(options?.env).not.toHaveProperty('KEEP_ME')
+    expect(options?.env).not.toHaveProperty('WINDOWS_CERTIFICATE_PASSWORD')
     expect(options?.env).not.toHaveProperty('npm_config_allow_scripts')
     expect(options?.env).not.toHaveProperty('NPM_CONFIG_ALLOW_SCRIPTS')
+    expect(runner.mock.calls[1]?.[1]).toEqual([
+      'ci',
+      '--omit=dev',
+      '--no-audit',
+      '--no-fund',
+      '--registry=https://registry.npmjs.org/',
+    ])
   })
 
   it('uses a bare npm command without a shell on other platforms', () => {
@@ -386,6 +425,7 @@ describe('installProductionDependencies', () => {
     installProductionDependencies({ stageDir: directory, runner, platform: 'linux' })
     expect(runner.mock.calls[0]?.[0]).toBe('npm')
     expect(runner.mock.calls[0]?.[2]).toMatchObject({ shell: false })
+    expect(runner.mock.calls[1]?.[0]).toBe('npm')
   })
 
   it('reports the exit status or signal when installation fails', () => {
@@ -400,19 +440,71 @@ describe('installProductionDependencies', () => {
     }))
     expect(() =>
       installProductionDependencies({ stageDir: directory, runner, platform: 'linux' }),
-    ).toThrow('npm install in the staging directory failed with 2')
+    ).toThrow('npm install --package-lock-only in the staging directory failed with 2')
 
-    const signaled = vi.fn<typeof spawnSync>(() => ({
-      status: null,
-      signal: 'SIGTERM',
-      output: [],
-      pid: 1,
-      stdout: null,
-      stderr: null,
-    }))
+    const signaled = vi
+      .fn<typeof spawnSync>()
+      .mockReturnValueOnce({
+        status: 0,
+        signal: null,
+        output: [],
+        pid: 1,
+        stdout: null,
+        stderr: null,
+      })
+      .mockReturnValue({
+        status: null,
+        signal: 'SIGTERM',
+        output: [],
+        pid: 1,
+        stdout: null,
+        stderr: null,
+      })
     expect(() =>
       installProductionDependencies({ stageDir: directory, runner: signaled, platform: 'linux' }),
-    ).toThrow('npm install in the staging directory failed with SIGTERM')
+    ).toThrow('npm ci in the staging directory failed with SIGTERM')
+  })
+})
+
+describe('lockedRuntimeVersions', () => {
+  it('pins dependency versions from the workspace pnpm-lock and keeps missing ones', () => {
+    const root = temporaryDirectory()
+    const desktop = path.join(root, 'apps', 'desktop')
+    mkdirSync(desktop, { recursive: true })
+    write(
+      path.join(root, 'pnpm-lock.yaml'),
+      [
+        'lockfileVersion: "9.0"',
+        'importers:',
+        '  apps/desktop:',
+        '    dependencies:',
+        "      '@cairn/core':",
+        '        specifier: workspace:*',
+        '        version: link:../../packages/core',
+        '      koffi:',
+        '        specifier: ^2.15.2',
+        '        version: 2.15.2',
+        '      better-sqlite3:',
+        '        specifier: ^13.0.3',
+        '        version: 13.0.3(bindings@1.5.0)',
+        '  packages/core:',
+        '    dependencies: {}',
+        'packages: {}',
+      ].join('\n'),
+    )
+    expect(
+      lockedRuntimeVersions(
+        { koffi: '^2.15.2', 'better-sqlite3': '^13.0.3', zod: '^4.6.6' },
+        desktop,
+      ),
+    ).toEqual({ koffi: '2.15.2', 'better-sqlite3': '13.0.3', zod: '^4.6.6' })
+  })
+
+  it('returns the specifiers unchanged when the lockfile is absent', () => {
+    const root = temporaryDirectory()
+    const desktop = path.join(root, 'apps', 'desktop')
+    mkdirSync(desktop, { recursive: true })
+    expect(lockedRuntimeVersions({ koffi: '^2.15.2' }, desktop)).toEqual({ koffi: '^2.15.2' })
   })
 })
 

@@ -72,7 +72,9 @@ describe('UpdateButton', () => {
   it('downloads an available update', async () => {
     const { request } = setup(status({ phase: 'available', availableVersion: '0.1.1' }))
     await userEvent.click(screen.getByRole('button', { name: '下载更新 0.1.1' }))
-    await waitFor(() => expect(request).toHaveBeenCalledWith('update.download', {}))
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith('update.download', {}, { timeoutMs: 0 }),
+    )
   })
 
   it('links to the download page when in-place updates are unsupported', () => {

@@ -80,7 +80,11 @@ function setup(
   const log: string[] = []
   const decide = vi.fn<PermissionGate['decide']>(async () => decision)
   const request = vi.fn<ApprovalGate['request']>(async () => ({ decision: 'allow_once' }))
-  const checkpoint = vi.fn<ToolCheckpoints['create']>(async () => 'cp1')
+  const checkpoint = vi.fn<ToolCheckpoints['create']>(async () => ({
+    id: 'cp1',
+    skippedLarge: [],
+    warnings: '',
+  }))
   let id = 0
   const options: ToolPipelineOptions = {
     registry,

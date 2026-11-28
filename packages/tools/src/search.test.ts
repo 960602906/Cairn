@@ -66,7 +66,6 @@ describe('ripgrep', () => {
       '--no-ignore-parent',
       '--no-ignore-global',
       '--hidden',
-      '--glob=!.git',
       '--sort=path',
       '--crlf',
       '--max-filesize=10485760',
@@ -78,17 +77,8 @@ describe('ripgrep', () => {
       ripgrepArgs(
         { pattern: 'a', ignoreCase: true, literal: true, context: 2, glob: '*.ts' },
         '-src',
-      ).slice(10),
-    ).toEqual([
-      '--ignore-case',
-      '--fixed-strings',
-      '--context=2',
-      '--glob=*.ts',
-      '--regexp',
-      'a',
-      '--',
-      '-src',
-    ])
+      ).slice(9),
+    ).toEqual(['--ignore-case', '--fixed-strings', '--context=2', '--regexp', 'a', '--', '-src'])
   })
 })
 
@@ -114,6 +104,12 @@ describe('search', () => {
       src/nested/.gitignore
         1: secret.txt"
     `)
+  })
+
+  it('敏感文件命中不返回内容，提示用 read_file 明确读取（P1-1）', async () => {
+    expect(await search({ pattern: 'API_KEY' })).toBe(
+      'Search: "API_KEY" in . | no matches\n[1 sensitive file matched but its contents are not shown: .env — read one explicitly with read_file to see it (this asks for approval).]',
+    )
   })
 
   it('编码与换行：BOM、非 UTF-8、CRLF 行尾的 $', async () => {
@@ -151,10 +147,17 @@ describe('search', () => {
       src/nested/deeper/leaf.txt
         1: leaf"
     `)
-    // glob 明确选中的文件即使被 .gitignore 忽略也会搜索；被忽略的目录仍然跳过
-    expect(await search({ pattern: 'ignored', glob: '*.log' })).toContain('app.log\n  1: ignored')
+    // 显式 glob 不再绕过 .gitignore（P1-1）：被忽略的文件仍然不搜索
+    expect(await search({ pattern: 'ignored', glob: '*.log' })).toBe(
+      'Search: "ignored" in . (glob "*.log") | no matches',
+    )
+    expect(await search({ pattern: 'kept', glob: '*.log' })).toContain('keep.log\n  1: kept')
     expect(await search({ pattern: 'ignored', glob: '*.js' })).toBe(
       'Search: "ignored" in . (glob "*.js") | no matches',
+    )
+    // `!` 前缀的 glob 是排除
+    expect(await search({ pattern: 'hi', glob: '!*.ts' })).toBe(
+      'Search: "hi" in . (glob "!*.ts") | 2 matching lines in 2 files\nsrc/utf16be.txt\n  1: hi\nsrc/utf16le.txt\n  1: hi',
     )
     expect(await search({ pattern: 'DEMO', ignoreCase: true })).toContain('README.md\n  1: # Demo')
     expect(await search({ pattern: 'DEMO' })).toContain('no matches')
@@ -218,14 +221,10 @@ describe('search', () => {
     })
   })
 
-  it('错误：无效的正则或 glob、路径不存在或越界、找不到 ripgrep', async () => {
+  it('错误：无效的正则、路径不存在或越界、找不到 ripgrep', async () => {
     expect(await failure(search({ pattern: '(' }))).toMatchObject({
       code: 'tool.search.invalid_pattern',
       message: expect.stringContaining('regex parse error'),
-    })
-    expect(await failure(search({ pattern: 'a', glob: '[' }))).toMatchObject({
-      code: 'tool.search.invalid_pattern',
-      message: expect.stringContaining('error parsing glob'),
     })
     expect(await failure(search({ pattern: 'a', path: 'nope' }))).toEqual({
       code: 'tool.search.not_found',

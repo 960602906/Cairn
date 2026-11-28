@@ -23,7 +23,7 @@ import { RunSnapshotInput } from '../inspect.js'
 import { ActivePlan, PromptMode } from '../plan.js'
 import { AskUserRequest, AskUserResponse } from '../questions.js'
 import { ActiveTaskList } from '../task-list.js'
-import { PermissionMode, PermissionRule, ToolCategory } from '../permissions.js'
+import { PermissionMode, PermissionRule, ToolCategory, ToolTrust } from '../permissions.js'
 import {
   SandboxCapability,
   SandboxExecution,
@@ -84,7 +84,7 @@ export const HostApprovalRequest = z.object({
   parentRunId: Id.optional(),
   /** 发起调用的 Agent 定义（M4-03）。 */
   agent: RunAgentRef,
-  tool: z.object({ name: z.string().min(1), category: ToolCategory }),
+  tool: z.object({ name: z.string().min(1), category: ToolCategory, trust: ToolTrust }),
   /** 规范化后的参数（JSON）。 */
   input: z.unknown(),
   /** 权限判定用的目标：相对工作区的路径与命令。 */

@@ -224,6 +224,8 @@
   "undo.loading": "正在检查受影响的文件…",
   "undo.files": "受影响的文件",
   "undo.noFiles": "文件和检查点时一样，没有需要恢复的。",
+  "undo.skippedLarge": "有 {{count}} 个文件因为太大没有纳入检查点：恢复时不会动它们。",
+  "undo.warnings": "创建检查点时有警告：",
   "undo.file.added": "恢复",
   "undo.file.modified": "恢复原内容",
   "undo.file.deleted": "删除",

@@ -140,7 +140,7 @@ function ApprovalRow({
         >
           {t('activity.allowOnce')}
         </button>
-        {approval.kind !== 'no_checkpoint' && (
+        {approval.kind !== 'no_checkpoint' && approval.toolTrust !== 'third-party' && (
           <button
             type="button"
             disabled={busy}

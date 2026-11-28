@@ -10,7 +10,7 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createGitRunner, isolatedGitEnv, openShadowRepo } from '@cairn/checkpoint'
-import { BUILTIN_CODER_ID, redact } from '@cairn/core'
+import { BUILTIN_CODER_ID, createLogger, redact, type Logger } from '@cairn/core'
 import { RpcError, type McpStatusEvent, type PermissionRule, type Theme } from '@cairn/protocol'
 import { createJobObject, loadKernel32 } from '@cairn/shell'
 import { bundledRipgrepPath } from '@cairn/tools'
@@ -118,7 +118,8 @@ import { createAppInfoCommands } from './services/app-info-service.js'
 import { readLicenseNotices } from './services/licenses-service.js'
 import { createGitLocator, gitRuntimeInfo } from './services/git-locator.js'
 import { isTracing, mark } from './startup-trace.js'
-import { hostEnvironment } from '../shared/host-trace.js'
+import { HOST_LOGS_DIR_ENV, hostEnvironment } from '../shared/host-trace.js'
+import { nodeLogFileSystem } from '../shared/log-file-system.js'
 import { checkBundledSearch } from './smoke-search.js'
 import {
   isSmokeRun,
@@ -152,7 +153,13 @@ const locatingGit = createGitLocator({
   env: process.env,
 }).locate()
 // 打开数据库是同步的：先开库，再取 Git 探测结果，让子进程探测与建库/迁移重叠。
-const storage = openSqliteStorage({ file: paths.database })
+// P2-11：读回的事件坏行记录诊断。日志服务在下面才接上，先用晚绑定的引用，之后转进文件日志。
+let invalidEventReport: (problem: string) => void = (problem) => console.error('[cairn]', problem)
+const storage = openSqliteStorage({
+  file: paths.database,
+  onInvalidEvent: (sessionId, seq, problem) =>
+    invalidEventReport(`invalid persisted event skipped (${sessionId}#${seq}): ${problem}`),
+})
 mark('storage_open')
 const gitLocation = await locatingGit
 mark('git_located')
@@ -201,9 +208,24 @@ const SHUTDOWN_TIMEOUT_MS = 5_000
 
 /** 已保存或解析过的 Key（凭据存储创建后接上），错误输出前按原文脱敏。 */
 let knownSecrets: () => readonly string[] = () => []
-// 日志服务接入前，异常先写到标准错误（经过脱敏）
-const reportError = (error: unknown) =>
-  console.error('[cairn]', redact(error, { homeDirs: [homedir()], secrets: knownSecrets() }))
+/**
+ * 主进程文件日志（P2-7）：诊断包读的 `logs/main.log` 由它产生。错误经 `reportError` 写入，
+ * 与标准错误同步输出；写入失败只回标准错误，日志不能让业务失败。
+ */
+const mainLog: Logger = createLogger({
+  processName: 'main',
+  dir: paths.logs,
+  fs: nodeLogFileSystem,
+  redact: (value) => redact(value, { homeDirs: [homedir()], secrets: knownSecrets() }),
+  onWriteError: (error) => console.error('[cairn] log write failed:', error),
+})
+const reportError = (error: unknown) => {
+  const redacted = redact(error, { homeDirs: [homedir()], secrets: knownSecrets() })
+  console.error('[cairn]', redacted)
+  mainLog.error('error', { error })
+}
+// P2-11：坏事件行的诊断与其余错误一起进主进程日志
+invalidEventReport = (problem) => reportError(new Error(problem))
 
 /** 窗口大小 / 位置 / 最大化 / 缩放级别（桌面手感）：跨启动恢复。 */
 const windowState = createWindowStateService({ file: paths.windowState, onError: reportError })
@@ -521,7 +543,11 @@ const supervisor = createHostSupervisor({
     entry: join(import.meta.dirname, 'agent-host.js'),
     fork: (modulePath, args, options) => utilityProcess.fork(modulePath, args, options),
     createMessageChannel: () => new MessageChannelMain(),
-    env: hostEnvironment(process.env, app.isPackaged),
+    env: {
+      ...hostEnvironment(process.env, app.isPackaged),
+      // P2-7：宿主写 `logs/host.log` 的目录
+      [HOST_LOGS_DIR_ENV]: paths.logs,
+    },
   }),
   events,
   // 凭据引用由提供方配置给出；没有引用时不传凭据。引用存在但未保存 Key 时明确报错，

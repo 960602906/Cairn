@@ -264,14 +264,19 @@ export async function openShadowRepo(options: ShadowRepoOptions): Promise<Shadow
     fs.writeFileSync(stateFile, JSON.stringify(state))
   }
 
-  /** 已有检查点的提交与树；还没有时为 undefined，对象缺失（损坏）时抛出。 */
+  /** 已有检查点的提交与树；还没有时为 undefined，对象缺失（损坏）时抛出 `CheckpointError(Corrupt)`。 */
   const readHead = async (): Promise<{ commit: string; tree: string } | undefined> => {
     // 只解析引用，不要求对象存在
     const resolved = await run(['rev-parse', '-q', '--verify', ref], { allowFail: true })
     if (resolved.code !== 0) return undefined
     const commit = resolved.stdout.toString('utf8').trim()
     const tree = await run(['rev-parse', '-q', '--verify', `${commit}^{tree}`], { allowFail: true })
-    if (tree.code !== 0) throw new Error('corrupt')
+    if (tree.code !== 0) {
+      throw new CheckpointError(
+        CheckpointErrorCode.Corrupt,
+        `checkpoint object missing for ${commit}`,
+      )
+    }
     return { commit, tree: tree.stdout.toString('utf8').trim() }
   }
 
@@ -283,7 +288,12 @@ export async function openShadowRepo(options: ShadowRepoOptions): Promise<Shadow
     try {
       writeConfig()
       current = await readHead()
-    } catch {
+    } catch (error) {
+      // P1-7：只有仓库结构损坏（对象缺失）才重建；磁盘满、权限、锁超时等其他错误
+      // 保留现场并向上报告，不清空同一项目所有会话的检查点历史。
+      if (!(error instanceof CheckpointError && error.code === CheckpointErrorCode.Corrupt)) {
+        throw error
+      }
       rebuilt = true
       await create()
     }

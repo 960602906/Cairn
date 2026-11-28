@@ -13,7 +13,13 @@ function repo(head: string | undefined) {
       head: () => head,
       checkpoint: vi.fn(async (message: string) => {
         messages.push(message)
-        return { commit: `cp${++n}` } as never
+        return {
+          commit: `cp${++n}`,
+          created: true,
+          skippedLarge: [],
+          nestedRepos: [],
+          warnings: '',
+        } as never
       }),
     },
   }
@@ -26,8 +32,16 @@ describe('createHostCheckpoints', () => {
     const checkpoints = createHostCheckpoints({ ...location, open })
     expect(open).toHaveBeenCalledWith(location)
     await expect(checkpoints.available()).resolves.toBe(true)
-    await expect(checkpoints.create('turn_start')).resolves.toBe('cp2')
-    await expect(checkpoints.create('before_command')).resolves.toBe('cp3')
+    await expect(checkpoints.create('turn_start')).resolves.toEqual({
+      id: 'cp2',
+      skippedLarge: [],
+      warnings: '',
+    })
+    await expect(checkpoints.create('before_command')).resolves.toEqual({
+      id: 'cp3',
+      skippedLarge: [],
+      warnings: '',
+    })
     expect(r.messages).toEqual(['initial', 'turn start', 'before command'])
     expect(open).toHaveBeenCalledTimes(1)
   })
@@ -35,7 +49,11 @@ describe('createHostCheckpoints', () => {
   it('does not create an initial checkpoint when the session already has one', async () => {
     const r = repo('cp0')
     const checkpoints = createHostCheckpoints({ ...location, open: async () => r.repo })
-    await expect(checkpoints.create('turn_start')).resolves.toBe('cp1')
+    await expect(checkpoints.create('turn_start')).resolves.toEqual({
+      id: 'cp1',
+      skippedLarge: [],
+      warnings: '',
+    })
     expect(r.messages).toEqual(['turn start'])
   })
 
@@ -47,9 +65,30 @@ describe('createHostCheckpoints', () => {
       open,
       extraExcludes: ['.git'],
     })
-    await expect(checkpoints.create('delegation')).resolves.toBe('cp1')
+    await expect(checkpoints.create('delegation')).resolves.toEqual({
+      id: 'cp1',
+      skippedLarge: [],
+      warnings: '',
+    })
     expect(open).toHaveBeenCalledWith({ ...location, extraExcludes: ['.git'] })
     expect(r.messages).toEqual(['before delegation'])
+  })
+
+  it('forwards skipped files and warnings from the shadow repo (P1-6)', async () => {
+    const r = repo('cp0')
+    r.repo.checkpoint.mockResolvedValue({
+      commit: 'cp1',
+      created: true,
+      skippedLarge: ['big.bin'],
+      nestedRepos: [],
+      warnings: 'warning: could not read cache.tar.gz',
+    } as never)
+    const checkpoints = createHostCheckpoints({ ...location, open: async () => r.repo })
+    await expect(checkpoints.create('turn_start')).resolves.toEqual({
+      id: 'cp1',
+      skippedLarge: ['big.bin'],
+      warnings: 'warning: could not read cache.tar.gz',
+    })
   })
 
   it('reports a failed background checkpoint', async () => {
@@ -82,7 +121,11 @@ describe('createHostCheckpoints', () => {
       .mockResolvedValue(r.repo)
     const checkpoints = createHostCheckpoints({ ...location, open })
     await expect(checkpoints.create('before_command')).rejects.toThrow('EACCES')
-    await expect(checkpoints.create('before_command')).resolves.toBe('cp1')
+    await expect(checkpoints.create('before_command')).resolves.toEqual({
+      id: 'cp1',
+      skippedLarge: [],
+      warnings: '',
+    })
     expect(open).toHaveBeenCalledTimes(2)
   })
 })

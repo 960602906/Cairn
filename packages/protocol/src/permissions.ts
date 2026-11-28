@@ -9,6 +9,13 @@ import { Id } from './common.js'
 export const ToolCategory = z.enum(['read', 'write', 'execute', 'network', 'delegate'])
 export type ToolCategory = z.infer<typeof ToolCategory>
 
+/**
+ * 工具来源的可信程度（ADR-0017）：权限引擎据此设定默认值（第三方工具默认每次询问），
+ * 审批界面据此决定是否提供「始终允许」（第三方工具只允许逐次放行）。
+ */
+export const ToolTrust = z.enum(['builtin', 'user-configured', 'third-party'])
+export type ToolTrust = z.infer<typeof ToolTrust>
+
 export const PermissionScope = z.enum(['global', 'project', 'session'])
 export type PermissionScope = z.infer<typeof PermissionScope>
 

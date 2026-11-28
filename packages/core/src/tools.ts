@@ -16,6 +16,7 @@ import type {
   FileHunk,
   SandboxExecution,
   ToolDisplay,
+  ToolTrust,
 } from '@cairn/protocol'
 import { z } from 'zod'
 import type { Logger } from './logger.js'
@@ -31,7 +32,7 @@ export type ToolSource =
   | { readonly kind: 'skill'; readonly skillId: string }
 
 /** 来源的可信程度（ADR-0017）：权限引擎据此设定默认值，例如第三方工具默认需要审批。 */
-export type ToolTrust = 'builtin' | 'user-configured' | 'third-party'
+export type { ToolTrust }
 
 /** JSON Schema 对象（参数定义）。 */
 export type JsonSchema = Readonly<Record<string, unknown>>
@@ -56,12 +57,21 @@ export type PathResolution =
  */
 export type CheckpointReason = 'turn_start' | 'before_command' | 'delegation'
 
+/** 一次检查点创建的结果（P1-6）：除了 id，还带上没有纳入检查点的文件与警告。 */
+export interface CheckpointInfo {
+  readonly id: string
+  /** 因超过大小上限而没有纳入检查点的文件。 */
+  readonly skippedLarge: readonly string[]
+  /** `git add` 等步骤的非致命警告，没有时为空字符串。 */
+  readonly warnings: string
+}
+
 export interface ToolCheckpoints {
   /**
-   * 创建检查点，返回检查点 id（工作区没有变化时可以是上一个）。检查点不可用（如没有安装 Git，
+   * 创建检查点，返回检查点信息（工作区没有变化时可以是上一个）。检查点不可用（如没有安装 Git，
    * ADR-0008）时返回 undefined，调用方照常继续；创建失败时抛出。
    */
-  create(reason: CheckpointReason): Promise<string | undefined>
+  create(reason: CheckpointReason): Promise<CheckpointInfo | undefined>
 }
 
 /**

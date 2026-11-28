@@ -6,7 +6,7 @@
  */
 import { z } from 'zod'
 import { AgentDefinitionRef, Id, RunMode, Timestamp } from './common.js'
-import { ToolCategory } from './permissions.js'
+import { ToolCategory, ToolTrust } from './permissions.js'
 
 /** 跨会话的未决审批：审批本身仍由审批服务持有，这里只补上会话标题与请求时间。 */
 export const ActivityApproval = z.object({
@@ -18,6 +18,7 @@ export const ActivityApproval = z.object({
   agent: AgentDefinitionRef,
   toolName: z.string().min(1),
   toolCategory: ToolCategory,
+  toolTrust: ToolTrust,
   kind: z.enum(['tool', 'no_checkpoint']),
   /** 工具、目标或预览的简短摘要；已脱敏，不含消息正文。 */
   summary: z.string(),

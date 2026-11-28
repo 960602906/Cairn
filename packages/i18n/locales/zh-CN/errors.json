@@ -200,5 +200,11 @@
   "github.rate_limited": "GitHub 接口调用过于频繁，请稍后再试",
   "github.network": "无法连接 GitHub，请检查网络或代理",
   "github.invalid_response": "GitHub 返回的数据无法识别",
-  "github.log_unavailable": "这项检查没有可读取的日志"
+  "github.log_unavailable": "这项检查没有可读取的日志",
+  "render.crashed": "界面显示出了点问题",
+  "render.area_crashed": "这一块内容没能显示出来",
+  "render.hint": "可以重试，或者重新加载整个窗口。",
+  "render.retry": "重试",
+  "render.reload": "重新加载",
+  "storage.migration_mismatch": "已应用的数据库迁移内容与本版本不一致，拒绝打开数据库"
 }

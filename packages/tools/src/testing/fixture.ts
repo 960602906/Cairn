@@ -18,6 +18,7 @@ const utf16le = (text: string) => Buffer.from(text, 'utf16le')
 /** 相对路径 → 内容；以 `/` 结尾的键是空目录。 */
 export const FIXTURE: Readonly<Record<string, string | Uint8Array>> = {
   '.gitignore': 'dist/\n*.log\n!keep.log\n',
+  '.env': 'API_KEY=abcdef\n',
   'README.md': '# Demo\n',
   'app.log': 'ignored\n',
   'keep.log': 'kept\n',
@@ -89,7 +90,7 @@ export function toolContext(
     toolCallId: 'call-1',
     signal,
     resolvePath: createPathResolver(root),
-    checkpoints: { create: async () => 'cp' },
+    checkpoints: { create: async () => ({ id: 'cp', skippedLarge: [], warnings: '' }) },
     maxOutputTokens: TOOL_OUTPUT_MAX_TOKENS,
     log: noopLogger,
     progress: () => {},

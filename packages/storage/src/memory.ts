@@ -419,6 +419,11 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
         const after = list.filter((e) => e.seq > afterSeq)
         return (limit === undefined ? after : after.slice(0, Math.max(0, limit))).map(copy)
       },
+      readTypes(sessionId, types, limit) {
+        const list = live().events.get(sessionId) ?? []
+        const found = list.filter((e) => types.includes(e.type))
+        return (limit === undefined ? found : found.slice(0, Math.max(0, limit))).map(copy)
+      },
       maxSeq(sessionId) {
         return live().events.get(sessionId)?.at(-1)?.seq ?? 0
       },

@@ -141,7 +141,16 @@ describe('reduceSession：检查点与恢复（M2-08）', () => {
       ev('checkpoint.restored', { checkpointId: a, truncateConversation: false }, { runId: SID }),
     ])
     expect(view.checkpoints).toEqual([
-      { checkpointId: a, reason: 'turn_start', seq: 1, runId: RUN, turnId: 't1', createdAt: 10 },
+      {
+        checkpointId: a,
+        reason: 'turn_start',
+        seq: 1,
+        runId: RUN,
+        turnId: 't1',
+        createdAt: 10,
+        skippedLarge: [],
+        warnings: '',
+      },
       {
         checkpointId: b,
         reason: 'before_restore',
@@ -149,6 +158,8 @@ describe('reduceSession：检查点与恢复（M2-08）', () => {
         runId: SID,
         turnId: undefined,
         createdAt: 20,
+        skippedLarge: [],
+        warnings: '',
       },
     ])
     expect(view.restores).toEqual([{ checkpointId: a, seq: 3, ts: 30 }])

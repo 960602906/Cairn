@@ -998,7 +998,7 @@ describe('agent host', () => {
           toolCallId: expect.any(String),
           runId: 'r1',
           agent: { id: 'default', version: 1 },
-          tool: { name: 'echo_cmd', category: 'execute' },
+          tool: { name: 'echo_cmd', category: 'execute', trust: 'builtin' },
           input: { command: 'npm test' },
           targets: { command: 'npm test' },
           kind: 'tool',
@@ -1223,7 +1223,17 @@ describe('agent host', () => {
           openCheckpoints: async (options) => {
             opened.push(options)
             let n = 0
-            return { head: () => 'cp0', checkpoint: async () => ({ commit: `cp${++n}` }) as never }
+            return {
+              head: () => 'cp0',
+              checkpoint: async () =>
+                ({
+                  commit: `cp${++n}`,
+                  created: true,
+                  skippedLarge: [],
+                  nestedRepos: [],
+                  warnings: '',
+                }) as never,
+            }
           },
         },
       )
@@ -1543,6 +1553,56 @@ describe('agent host', () => {
     await waitFor('turn.completed')
 
     expect(events.filter((e) => e.type === 'turn.started')).toHaveLength(1)
+  })
+
+  it('keeps a queued plan turn in plan mode after an earlier turn settles (P1-10)', async () => {
+    const write: ToolDefinition = {
+      name: 'write_note',
+      description: 'Write a note',
+      category: 'write',
+      source: { kind: 'builtin' },
+      trust: 'builtin',
+      inputSchema: { type: 'object' },
+      execute: () => Promise.resolve({ content: text('wrote') }),
+    }
+    // 第一轮是长回复（逐字增量 + 延迟），保证第二轮在第一轮还在跑时排队；
+    // 总时长控制在 vi.waitFor 默认超时（1s）之内。
+    const h = setup(
+      {
+        delayMs: 5,
+        turns: [
+          { steps: [{ kind: 'reply', text: 'x'.repeat(80) }] },
+          {
+            steps: [
+              { kind: 'tool', name: 'write_note', input: {} },
+              { kind: 'reply', text: 'done' },
+            ],
+          },
+        ],
+      },
+      { registerTools: (registry) => registry.register(write) },
+    )
+    await h.main.request('host.init', { ...init, permissionRules: presetRules('auto') })
+    await h.main.request('host.prompt', { messageId: 'm1', content: text('go') })
+    await h.waitFor('message.assistant.delta')
+    // 第一轮还在跑：排队一个计划轮。旧实现里第一轮的 .finally 会无条件清掉宿主级
+    // planTurn，计划轮按普通模式准备，写类工具可见（本测试等不到 tool.failed 会失败）。
+    await h.main.request('host.prompt', {
+      messageId: 'm2',
+      content: text('计划一下'),
+      mode: 'plan',
+    })
+    await h.waitFor('tool.failed')
+    await vi.waitFor(() =>
+      expect(h.events.filter((event) => event.type === 'turn.completed')).toHaveLength(2),
+    )
+    expect(h.events.filter((event) => event.type === 'turn.started')).toHaveLength(2)
+    expect(h.events.find((event) => event.type === 'tool.failed')?.payload).toMatchObject({
+      error: {
+        code: 'tool.denied',
+        params: { reason: expect.stringContaining('Plan mode is read-only') },
+      },
+    })
   })
 
   it('resumes an existing run from history without run.created', async () => {

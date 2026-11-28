@@ -1918,11 +1918,16 @@ function ProviderEditor({
   useEffect(() => {
     if (saved) return
     let cancelled = false
-    void credentialStatus(id).then((status) => {
-      if (!cancelled) setNewKeyStatus(status)
-    })
+    // P2-4：id 由 displayName 推导，输入名称时每个字都会变。防抖后再查状态，
+    // 输入停顿 300ms 才发一次 IPC；旧状态保留到新结果回来，避免输入时闪烁。
+    const timer = setTimeout(() => {
+      void credentialStatus(id).then((status) => {
+        if (!cancelled) setNewKeyStatus(status)
+      })
+    }, 300)
     return () => {
       cancelled = true
+      clearTimeout(timer)
     }
   }, [saved, id, credentialStatus])
 
@@ -2574,14 +2579,13 @@ export function ProvidersSettings() {
     .join('\u0000')
   useEffect(() => {
     let cancelled = false
-    void (async () => {
-      const next: Record<string, KeyStatus> = {}
-      for (const ref of refList === '' ? [] : refList.split('\u0000')) {
-        const status = await credentialStatus(ref)
-        if (status) next[ref] = status
-      }
-      if (!cancelled) setKeys(next)
-    })()
+    // P2-4：N 个供应商的状态并发拉取、随到随渲染，不再串行等待最慢的一个。
+    setKeys({})
+    for (const ref of refList === '' ? [] : refList.split('\u0000')) {
+      void credentialStatus(ref).then((status) => {
+        if (!cancelled && status) setKeys((current) => ({ ...current, [ref]: status }))
+      })
+    }
     return () => {
       cancelled = true
     }

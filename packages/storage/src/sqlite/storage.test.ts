@@ -92,6 +92,7 @@ describe('openSqliteStorage', () => {
       'pull_request_watches',
       'run_snapshots',
       'schema_meta',
+      'schema_migrations',
       'session_search_fts',
       'session_search_fts_config',
       'session_search_fts_data',
@@ -131,6 +132,38 @@ describe('openSqliteStorage', () => {
       userEvent('s1', 2, '你好'),
     ])
     expect(second.events.maxSeq('s1')).toBe(2)
+    second.close()
+  })
+
+  it('skips corrupted event rows on read and reports diagnostics (P2-11)', () => {
+    const first = openSqliteStorage({ file, now: () => 1 })
+    first.projects.create({ projectId: 'p1', name: 'Demo', path: '/work/demo' })
+    first.sessions.create({
+      sessionId: 's1',
+      projectId: 'p1',
+      workspacePath: '/work/demo',
+      title: '会话',
+    })
+    first.events.append([userEvent('s1', 1, '好的'), userEvent('s1', 2, '坏的')])
+    first.close()
+
+    // 模拟半写入 / 迁移遗漏：一条 payload 不是 JSON，一条 payload 形状不对
+    const db = new Database(file)
+    db.prepare("UPDATE events SET payload = '{broken' WHERE session_id = 's1' AND seq = 1").run()
+    db.prepare("UPDATE events SET payload = '{}' WHERE session_id = 's1' AND seq = 2").run()
+    db.close()
+
+    const problems: string[] = []
+    const second = openSqliteStorage({
+      file,
+      onInvalidEvent: (sessionId, seq, problem) => {
+        problems.push(`${sessionId}#${seq}: ${problem}`)
+      },
+    })
+    expect(second.events.readAfter('s1', 0)).toEqual([])
+    expect(problems).toHaveLength(2)
+    expect(problems[0]).toContain('s1#1: payload is not JSON')
+    expect(problems[1]).toContain('s1#2')
     second.close()
   })
 

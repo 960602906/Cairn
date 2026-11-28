@@ -5,7 +5,14 @@
  */
 import { spawn } from 'node:child_process'
 import fs from 'node:fs/promises'
-import { estimateTokens, ToolError, type ToolContext, type ToolDefinition } from '@cairn/core'
+import {
+  estimateTokens,
+  isSensitivePath,
+  matchGlob,
+  ToolError,
+  type ToolContext,
+  type ToolDefinition,
+} from '@cairn/core'
 import { resolveOrThrow } from './paths.js'
 import { bodyTokens, READ_FILE_MAX_BYTES, READ_FILE_MAX_OUTPUT_CHARS } from './read-file.js'
 
@@ -73,16 +80,16 @@ export function ripgrepArgs(input: SearchInput, target: string): string[] {
     '--no-ignore-parent',
     '--no-ignore-global',
     '--hidden',
-    '--glob=!.git',
     '--sort=path',
     // CRLF 文件中 `$` 也能匹配行尾
     '--crlf',
     `--max-filesize=${READ_FILE_MAX_BYTES}`,
     input.ignoreCase ? '--ignore-case' : '--case-sensitive',
   ]
+  // 不把 glob 传给 ripgrep：任何 `-g` 参数都会让 ripgrep 停用 `.gitignore`（P1-1），
+  // `.git` 排除与用户 glob 在结果流里过滤（见 runRipgrep）。
   if (input.literal) args.push('--fixed-strings')
   if (input.context) args.push(`--context=${input.context}`)
-  if (input.glob !== undefined) args.push(`--glob=${input.glob}`)
   args.push('--regexp', input.pattern)
   if (target !== '.') args.push('--', target)
   return args
@@ -182,6 +189,21 @@ interface RgRun {
   readonly stopped: 'limit' | 'budget' | 'timeout' | undefined
   /** ripgrep 报告的非致命错误（如无法读取的文件），只保留第一行。 */
   readonly warning: string | undefined
+  /** 命中但未显示内容的敏感文件（`.env`、私钥等，P1-1），按路径排序。 */
+  readonly omittedSensitive: readonly string[]
+}
+
+/** 用户 glob 的匹配（ripgrep 语义）：不含 `/` 的 glob 匹配任意层级的文件名；`!` 前缀表示排除。 */
+export function matchesSearchGlob(glob: string, relativePath: string): boolean {
+  const path = relativePath.replace(/\\/g, '/').replace(/^\.\//, '')
+  const exclude = glob.startsWith('!')
+  const pattern = (exclude ? glob.slice(1) : glob).trim()
+  const matches =
+    pattern === '' ||
+    (pattern.includes('/')
+      ? matchGlob(pattern, path)
+      : matchGlob(pattern, path.split('/').at(-1) ?? path))
+  return exclude ? !matches : matches
 }
 
 function runRipgrep(
@@ -200,6 +222,7 @@ function runRipgrep(
   let stopped: RgRun['stopped']
   let stderr = ''
   let pending = ''
+  const omittedSensitive = new Set<string>()
 
   return new Promise((resolve, reject) => {
     const child = spawn(options.ripgrepPath, ripgrepArgs(input, target), {
@@ -225,7 +248,16 @@ function runRipgrep(
       }
       if (message.type !== 'match' && message.type !== 'context') return
       if (message.type === 'match' && matches >= limit) return stop('limit')
-      const path = rgText(message.data.path).replaceAll('\\', '/')
+      const path = rgText(message.data.path).replaceAll('\\', '/').replace(/^\.\//, '')
+      // `.git` 与用户 glob 在结果流里过滤：ripgrep 收到任何 `-g` 都会停用 `.gitignore`（P1-1）。
+      if (path === '.git' || path.startsWith('.git/')) return
+      if (input.glob !== undefined && !matchesSearchGlob(input.glob, path)) return
+      // 敏感文件（.env、私钥、凭据等）命中时不返回内容：模型可以用 read_file 明确读取，
+      // 那会经过敏感文件守卫并触发审批（P1-1）。
+      if (isSensitivePath(path)) {
+        if (message.type === 'match') omittedSensitive.add(path)
+        return
+      }
       let text = rgText(message.data.lines).replace(/\r?\n$/, '')
       if (text.length > SEARCH_MAX_LINE_CHARS) {
         text = `${text.slice(0, SEARCH_MAX_LINE_CHARS)}… [${text.length - SEARCH_MAX_LINE_CHARS} more characters]`
@@ -298,6 +330,7 @@ function runRipgrep(
         matches,
         stopped,
         warning: code === 2 && message !== '' && !noFiles ? message.split(/\r?\n/)[0] : undefined,
+        omittedSensitive: [...omittedSensitive].sort(),
       })
     })
   })
@@ -328,6 +361,11 @@ function formatResult(input: SearchInput, target: string, run: RgRun): string {
     const notes = [`Search: ${where} | no matches`]
     if (run.stopped === 'timeout') notes.push('[The search timed out before it finished.]')
     if (run.warning) notes.push(`[Some files could not be searched: ${run.warning}]`)
+    if (run.omittedSensitive.length > 0) {
+      notes.push(
+        `[${run.omittedSensitive.length} sensitive ${run.omittedSensitive.length === 1 ? 'file' : 'files'} matched but ${run.omittedSensitive.length === 1 ? 'its' : 'their'} contents are not shown: ${run.omittedSensitive.join(', ')} — read one explicitly with read_file to see it (this asks for approval).]`,
+      )
+    }
     return notes.join('\n')
   }
   // 只有上下文、没有匹配的文件（停止时可能出现）不显示
@@ -356,5 +394,10 @@ function formatResult(input: SearchInput, target: string, run: RgRun): string {
     lines.push('[The search timed out; results are incomplete.]')
   }
   if (run.warning) lines.push(`[Some files could not be searched: ${run.warning}]`)
+  if (run.omittedSensitive.length > 0) {
+    lines.push(
+      `[${run.omittedSensitive.length} sensitive ${run.omittedSensitive.length === 1 ? 'file' : 'files'} matched but ${run.omittedSensitive.length === 1 ? 'its' : 'their'} contents are not shown: ${run.omittedSensitive.join(', ')} — read one explicitly with read_file to see it (this asks for approval).]`,
+    )
+  }
   return lines.join('\n')
 }

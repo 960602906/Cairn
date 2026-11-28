@@ -14,6 +14,7 @@ import {
   type RunDefaults,
   type SessionManagerOptions,
 } from './session-manager.js'
+import { recordPickedPath } from './trusted-paths.js'
 
 const defaults: RunDefaults = {
   agent: { id: 'default', version: 1 },
@@ -90,9 +91,27 @@ let service: SessionEventService
 let published: EventEnvelope[]
 let clock: number
 
+// 会话创建只接受已登记项目或主进程对话框确认过的路径（P1-2）；测试里常用的
+// 工作区路径统一视为对话框确认过，需要验证拒绝行为的用例改用临时目录。
+const FIXTURE_PATHS = [
+  '/a',
+  '/b',
+  '/c',
+  '/d',
+  '/empty',
+  '/other',
+  '/work',
+  '/work/a',
+  '/work/b',
+  '/work/c',
+  '/work/d',
+  '/work/demo',
+]
+
 function setup(supervisor: HostSupervisor, extra: Partial<SessionManagerOptions> = {}) {
   clock = 1_000
   storage = createMemoryStorage({ now: () => clock })
+  for (const path of FIXTURE_PATHS) recordPickedPath(path)
   service = createSessionEventService({ storage })
   published = []
   service.subscribe((_id, events) => published.push(...events))
@@ -461,6 +480,29 @@ describe('create and list', () => {
     expect(() => manager.create({ projectPath: 'demo' })).toThrow(
       expect.objectContaining({ code: 'rpc.invalid_params' }),
     )
+  })
+
+  it('rejects absolute paths the dialog never confirmed (P1-2)', () => {
+    const { manager } = setup(fakeSupervisor().supervisor)
+    expect(() => manager.create({ projectPath: '/etc/ssh' })).toThrow(
+      expect.objectContaining({ code: 'session.untrusted_path' }),
+    )
+    expect(storage.projects.list()).toHaveLength(0)
+  })
+
+  it('list 用定向事件读取，不重放完整事件流（P1-4）', () => {
+    const { manager } = setup(fakeSupervisor().supervisor)
+    const { sessionId } = manager.create({ projectPath: '/work', title: 'Demo' })
+    startTurn(sessionId, 'r1', 't1')
+    hostEmits(sessionId, 'r1', ['run.state.changed', { from: 'thinking', to: 'aborting' }])
+    const readAfter = vi.spyOn(storage.events, 'readAfter')
+    const readTypes = vi.spyOn(storage.events, 'readTypes')
+    const { sessions } = manager.list({})
+    expect(sessions).toMatchObject([{ sessionId, status: 'running' }])
+    expect(readAfter).not.toHaveBeenCalled()
+    expect(readTypes).toHaveBeenCalled()
+    readAfter.mockRestore()
+    readTypes.mockRestore()
   })
 })
 

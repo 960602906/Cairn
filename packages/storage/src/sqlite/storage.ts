@@ -5,6 +5,7 @@
  */
 import {
   isLiveEventType,
+  parseEvent,
   type ChangeSetFileKind,
   type ChangeSetFileStatus,
   type ChangeSetStatus,
@@ -75,6 +76,11 @@ export interface SqliteStorageOptions extends StorageOptions {
   readonly file: string
   /** 默认为应用的全部迁移；测试可替换。 */
   readonly migrations?: readonly Migration[]
+  /**
+   * 读回的事件没通过 schema 校验时调用（P2-11）：旧 schema、半写入或迁移遗漏的坏行
+   * 会被跳过并在这里记录诊断，而不是以「类型正确」的样子进入投影。
+   */
+  readonly onInvalidEvent?: (sessionId: string, seq: number, problem: string) => void
 }
 
 export interface SqliteStorage extends Storage {
@@ -474,8 +480,22 @@ const toProvider = (row: ProviderRow): ProviderConfig => ({
     : { catalog: JSON.parse(row.catalog) as NonNullable<ProviderConfig['catalog']> }),
 })
 
-const toEvent = (row: EventRow): PersistedEvent =>
-  ({
+/**
+ * 把一行事件还原并校验（P2-11）：payload 与头部一起过 schema。坏行（旧 schema、半写入、
+ * 迁移遗漏）记录诊断并跳过，不让投影拿到「类型正确」的垃圾数据。
+ */
+const toEvent = (
+  row: EventRow,
+  onInvalid: (problem: string) => void,
+): PersistedEvent | undefined => {
+  let payload: unknown
+  try {
+    payload = JSON.parse(row.payload) as unknown
+  } catch (error) {
+    onInvalid(`payload is not JSON: ${error instanceof Error ? error.message : String(error)}`)
+    return undefined
+  }
+  const candidate = {
     v: row.v,
     sessionId: row.session_id,
     runId: row.run_id,
@@ -485,8 +505,18 @@ const toEvent = (row: EventRow): PersistedEvent =>
     ...(row.step_id === null ? {} : { stepId: row.step_id }),
     seq: row.seq,
     type: row.type,
-    payload: JSON.parse(row.payload) as unknown,
-  }) as PersistedEvent
+    payload,
+  }
+  const parsed = parseEvent(candidate)
+  if (parsed.ok) return parsed.value as PersistedEvent
+  onInvalid(
+    parsed.error.issues
+      .slice(0, 5)
+      .map((issue) => issue.message)
+      .join('; '),
+  )
+  return undefined
+}
 
 const toMcpServer = (row: McpServerRow): McpServerRecord => ({
   serverId: row.server_id,
@@ -670,6 +700,10 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
     ),
     deleteSessionEvents: db.prepare('DELETE FROM events WHERE session_id = ?'),
     deleteSessionFileChanges: db.prepare('DELETE FROM file_changes WHERE session_id = ?'),
+    // hunks.change_id 没有 ON DELETE CASCADE：必须先删 hunk，再删改动记录（M1-08b）。
+    deleteSessionHunks: db.prepare(
+      'DELETE FROM hunks WHERE change_id IN (SELECT change_id FROM file_changes WHERE session_id = ?)',
+    ),
     deleteSessionPermissionRules: db.prepare('DELETE FROM permission_rules WHERE session_id = ?'),
     deleteSessionRuns: db.prepare('DELETE FROM agent_runs WHERE session_id = ?'),
     deleteSessionSnapshots: db.prepare('DELETE FROM run_snapshots WHERE session_id = ?'),
@@ -1461,6 +1495,7 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
         db.transaction(() => {
           q.deleteSearchText.run(sessionId)
           q.deleteSessionEvents.run(sessionId)
+          q.deleteSessionHunks.run(sessionId)
           q.deleteSessionFileChanges.run(sessionId)
           q.deleteSessionPermissionRules.run(sessionId)
           q.deleteSessionRuns.run(sessionId)
@@ -1507,7 +1542,28 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
       append: (events) => append(events),
       readAfter(sessionId, afterSeq, limit) {
         const max = limit === undefined ? -1 : Math.max(0, limit)
-        return q.readAfter.all(sessionId, afterSeq, max).map(toEvent)
+        return q.readAfter.all(sessionId, afterSeq, max).flatMap((row) => {
+          const event = toEvent(row, (problem) =>
+            options.onInvalidEvent?.(row.session_id, row.seq, problem),
+          )
+          return event ? [event] : []
+        })
+      },
+      readTypes(sessionId, types, limit) {
+        if (types.length === 0) return []
+        const placeholders = types.map(() => '?').join(', ')
+        const rows = db
+          .prepare<[string, ...string[]], EventRow>(
+            `SELECT * FROM events WHERE session_id = ? AND type IN (${placeholders}) ORDER BY seq`,
+          )
+          .all(sessionId, ...types)
+        const max = limit === undefined ? rows.length : Math.min(rows.length, Math.max(0, limit))
+        return rows.slice(0, max).flatMap((row) => {
+          const event = toEvent(row, (problem) =>
+            options.onInvalidEvent?.(row.session_id, row.seq, problem),
+          )
+          return event ? [event] : []
+        })
       },
       maxSeq,
     },

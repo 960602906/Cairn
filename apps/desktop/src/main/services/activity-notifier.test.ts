@@ -10,6 +10,7 @@ const approval = (sessionId: string, sessionTitle: string, approvalId = 'a1') =>
   agent: { id: 'builtin.coder', version: 1 },
   toolName: 'run_command',
   toolCategory: 'execute' as const,
+  toolTrust: 'builtin' as const,
   kind: 'tool' as const,
   summary: 'npm test',
   reasonCode: 'permission.category_default',

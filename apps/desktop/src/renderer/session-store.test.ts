@@ -6,6 +6,7 @@ import {
   type SessionSummary,
 } from '@cairn/protocol'
 import type { MainApi } from './api.js'
+import { readComposerDraft, sessionDraftKey, writeComposerDraft } from './composer-drafts.js'
 import { createSessionStore, inspectionKey } from './session-store.js'
 
 type Handler = (params: never) => unknown
@@ -560,6 +561,107 @@ describe('session list', () => {
     ])
   })
 
+  it('clears per-session state when a session is deleted (P2-2)', async () => {
+    const changeSetSummary = (changeSetId: string) => ({
+      changeSetId,
+      runId: 'child1',
+      parentRunId: 'r1',
+      status: 'pending_review' as const,
+      createdAt: 1,
+      files: 0,
+      conflicts: 0,
+      added: 0,
+      removed: 0,
+    })
+    let sessions = [summary('s1'), summary('s2', 'archived')]
+    const { api } = fakeApi({
+      'session.list': ({ includeArchived }: { includeArchived?: boolean }) => ({
+        sessions: includeArchived ? sessions : sessions.filter((s) => s.status !== 'archived'),
+      }),
+      'session.subscribe': ({ sessionId }: { sessionId: string }) => ({
+        events: [created(sessionId)],
+        lastSeq: 1,
+      }),
+      'session.delete': () => ({}),
+      'approval.pending': () => ({ approvals: [] }),
+      'question.pending': () => ({ questions: [] }),
+      'changes.list': () => ({ changes: [] }),
+      'changeset.list': ({ sessionId }: { sessionId: string }) => ({
+        changeSets: sessionId === 's2' ? [changeSetSummary('cs2')] : [],
+      }),
+      'changeset.get': ({ changeSetId }: { changeSetId: string }) => ({
+        changeSet: {
+          changeSetId,
+          files: [],
+          merge: 'pending_review' as const,
+          workspace: 'isolated' as const,
+          createdAt: 1,
+        },
+      }),
+    })
+    const store = createSessionStore(api)
+    await store.getState().selectSession('s1')
+    await store.getState().selectSession('s2')
+    await store.getState().loadChangeSet('s2', 'cs2')
+    expect(store.getState().views['s2']).toBeDefined()
+    expect(store.getState().views['s1']).toBeDefined()
+    expect(store.getState().changeSetDetails['cs2']).toBeDefined()
+
+    sessions = [summary('s1')]
+    await expect(store.getState().deleteSession('s2')).resolves.toBe(true)
+    // 按会话键的投影与缓存全部清掉；其他会话与全局数据不受影响
+    expect(store.getState().views['s2']).toBeUndefined()
+    expect(store.getState().approvals['s2']).toBeUndefined()
+    expect(store.getState().questions['s2']).toBeUndefined()
+    expect(store.getState().changes['s2']).toBeUndefined()
+    expect(store.getState().changeSets['s2']).toBeUndefined()
+    expect(store.getState().changeSetDetails['cs2']).toBeUndefined()
+    expect(store.getState().views['s1']).toBeDefined()
+  })
+
+  it('clears the composer draft when a session is deleted (P2-10)', async () => {
+    // node 环境没有 localStorage，给草稿模块一个内存实现（会话列表测试不需要 jsdom）
+    const storage = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => void storage.set(key, value),
+      removeItem: (key: string) => void storage.delete(key),
+    })
+    try {
+      let sessions = [summary('s1'), summary('s2')]
+      const { api } = fakeApi({
+        'session.list': () => ({ sessions }),
+        'session.subscribe': () => ({ events: [], lastSeq: 0 }),
+        'session.delete': () => ({}),
+        'approval.pending': () => ({ approvals: [] }),
+        'question.pending': () => ({ questions: [] }),
+      })
+      const store = createSessionStore(api)
+      await store.getState().selectSession('s1')
+      await store.getState().selectSession('s2')
+      // 用户在 s2 的输入框里留过草稿
+      writeComposerDraft(sessionDraftKey('s1'), { text: 's1 的草稿', planMode: false })
+      writeComposerDraft(sessionDraftKey('s2'), { text: '粘贴过的密钥', planMode: false })
+
+      sessions = [summary('s1')]
+      await expect(store.getState().deleteSession('s2')).resolves.toBe(true)
+      expect(readComposerDraft(sessionDraftKey('s2'))).toEqual({
+        text: '',
+        planMode: false,
+        attachments: [],
+      })
+      expect(storage.has('cairn.composerDraft:session:s2')).toBe(false)
+      // 其他会话的草稿不受影响
+      expect(readComposerDraft(sessionDraftKey('s1'))).toEqual({
+        text: 's1 的草稿',
+        planMode: false,
+        attachments: [],
+      })
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('reports a failed delete', async () => {
     const { api } = fakeApi({
       'session.delete': () => {
@@ -758,7 +860,15 @@ describe('subscription', () => {
     resolveFirst()
     await first
     expect(store.getState().activeSessionId).toBe('s2')
-    expect(calls.filter(([m]) => m === 'session.unsubscribe')).toHaveLength(2)
+    // P2-1：迟到的旧订阅响应按代次作废，不再重复退订；主进程侧按 IPC 顺序
+    // subscribe s1 → unsubscribe s1 → subscribe s2，不会留下 s1 的悬挂订阅。
+    expect(calls.filter(([m]) => m === 'session.subscribe' || m === 'session.unsubscribe')).toEqual(
+      [
+        ['session.subscribe', { sessionId: 's1', afterSeq: 0 }],
+        ['session.unsubscribe', { sessionId: 's1' }],
+        ['session.subscribe', { sessionId: 's2', afterSeq: 0 }],
+      ],
+    )
   })
 
   it('keeps the selection when subscribing fails', async () => {
@@ -771,6 +881,47 @@ describe('subscription', () => {
     await store.getState().selectSession('s1')
     expect(store.getState().activeSessionId).toBe('s1')
     expect(store.getState().error?.code).toBe('rpc.closed')
+  })
+
+  it('retries selecting a session after a failed subscribe (P2-1)', async () => {
+    let fail = true
+    const { api } = fakeApi({
+      'session.subscribe': () => {
+        if (fail) throw new RpcError('rpc.closed')
+        return { events: [created('s1')], lastSeq: 1 }
+      },
+    })
+    const store = createSessionStore(api)
+    await store.getState().selectSession('s1')
+    expect(store.getState().views['s1']).toBeUndefined()
+    // 订阅失败后再次选择同一会话：不能再被「已选中」早退挡住
+    fail = false
+    await store.getState().selectSession('s1')
+    expect(store.getState().views['s1']).toBeDefined()
+  })
+
+  it('reduces events that arrive while unsubscribing the previous session (P2-1)', async () => {
+    let releaseUnsubscribe!: () => void
+    const { api, emit } = fakeApi({
+      'session.subscribe': ({ sessionId }: { sessionId: string }) => ({
+        events: [created(sessionId)],
+        lastSeq: 1,
+      }),
+      'session.unsubscribe': ({ sessionId }: { sessionId: string }) => {
+        if (sessionId === 's1')
+          return new Promise<void>((resolve) => (releaseUnsubscribe = resolve))
+        return {}
+      },
+    })
+    const store = createSessionStore(api)
+    await store.getState().selectSession('s1')
+    const switching = store.getState().selectSession('s2')
+    await vi.waitFor(() => expect(releaseUnsubscribe).toBeDefined())
+    // 退订 s1 的窗口里，s1 的事件仍应归约进它的投影，而不是被丢弃
+    emit('s1', [user('s1', 2, 'late')])
+    releaseUnsubscribe()
+    await switching
+    expect(store.getState().views['s1']?.messages.map((m) => m.seq)).toEqual([2])
   })
 })
 
@@ -2251,6 +2402,64 @@ describe('user questions', () => {
     await vi.waitFor(() =>
       expect(calls.filter(([method]) => method === 'question.pending')).toHaveLength(before + 1),
     )
+  })
+
+  it('keeps only the latest approvals/questions response when earlier requests resolve later (P1-12)', async () => {
+    const approval = (approvalId: string) => ({
+      approvalId,
+      toolCallId: `call-${approvalId}`,
+      runId: 'r1',
+      agent: { id: 'builtin.coder', version: 1 },
+      tool: { name: 'run_command', category: 'execute', trust: 'builtin' as const },
+      input: { command: 'npm test' },
+      targets: { command: 'npm test' },
+      kind: 'tool' as const,
+      preview: { summary: 'Run npm test', command: 'npm test' },
+      reasonCode: 'permission.category_default',
+      matchedRuleIds: [],
+    })
+    const approvalResolvers: ((value: unknown) => void)[] = []
+    const questionResolvers: ((value: unknown) => void)[] = []
+    let approvalCalls = 0
+    let questionCalls = 0
+    const { api, emitChannel } = fakeApi({
+      'session.subscribe': subscribe,
+      'approval.pending': () => {
+        approvalCalls += 1
+        // 选中会话时的第一次读取立即返回；之后的读取挂起，由测试控制返回顺序。
+        if (approvalCalls === 1) return { approvals: [approval('initial')] }
+        return new Promise((resolve) => approvalResolvers.push(resolve))
+      },
+      'question.pending': () => {
+        questionCalls += 1
+        if (questionCalls === 1) return { questions: [{ ...pending, questionId: 'initial' }] }
+        return new Promise((resolve) => questionResolvers.push(resolve))
+      },
+    })
+    const store = createSessionStore(api)
+    await store.getState().selectSession('s1')
+    expect(store.getState().approvals['s1']?.map((item) => item.approvalId)).toEqual(['initial'])
+
+    emitChannel('approval.changed', { sessionId: 's1' })
+    emitChannel('question.changed', { sessionId: 's1' })
+    emitChannel('approval.changed', { sessionId: 's1' })
+    emitChannel('question.changed', { sessionId: 's1' })
+    await vi.waitFor(() => expect(approvalResolvers).toHaveLength(2))
+    await vi.waitFor(() => expect(questionResolvers).toHaveLength(2))
+    // 较新的请求先返回；较早的请求晚返回。
+    approvalResolvers[1]!({ approvals: [approval('new')] })
+    questionResolvers[1]!({ questions: [{ ...pending, questionId: 'new' }] })
+    await vi.waitFor(() =>
+      expect(store.getState().approvals['s1']?.map((item) => item.approvalId)).toEqual(['new']),
+    )
+    approvalResolvers[0]!({ approvals: [approval('old')] })
+    questionResolvers[0]!({ questions: [{ ...pending, questionId: 'old' }] })
+    await vi.waitFor(() =>
+      expect(store.getState().questions['s1']?.map((item) => item.questionId)).toEqual(['new']),
+    )
+    // 较早的请求晚返回：不覆盖较新的列表
+    expect(store.getState().approvals['s1']?.map((item) => item.approvalId)).toEqual(['new'])
+    expect(store.getState().questions['s1']?.map((item) => item.questionId)).toEqual(['new'])
   })
 })
 

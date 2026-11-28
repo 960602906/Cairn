@@ -27,6 +27,7 @@ import {
 import type { ProjectRecord, Storage } from '@cairn/storage'
 import { workspaceNameFromRemoteUrl, type CloneRepositoryInput } from './git-clone.js'
 import type { ProjectGitInfo } from './git-info.js'
+import { isPickedPath, recordPickedPath } from './trusted-paths.js'
 
 export const ProjectServiceErrorCode = {
   /** 对话框返回的不是绝对路径。 */
@@ -152,6 +153,15 @@ export function createProjectService(options: ProjectServiceOptions): ProjectCom
     }
     return project
   }
+  /**
+   * Git 操作只接受已登记项目或主进程对话框确认过的路径（P1-2）：渲染层伪造的绝对路径
+   * （如 `~/.ssh`、其他本地仓库）不能作为 checkout / pull / push 的目标。
+   */
+  const requireTrustedPath = (path: string): void => {
+    if (storage.projects.getByPath(path) === undefined && !isPickedPath(path)) {
+      throw new RpcError(ProjectServiceErrorCode.InvalidPath, { path })
+    }
+  }
   const ensureDefault = (): ProjectSummary | undefined => {
     const path = options.defaultProjectPath
     if (path === undefined || !isAbsolute(path)) return undefined
@@ -196,13 +206,17 @@ export function createProjectService(options: ProjectServiceOptions): ProjectCom
       const path = await options.pickDirectory()
       if (path === undefined) return {}
       if (!isAbsolute(path)) throw new RpcError(ProjectServiceErrorCode.InvalidPath, { path })
+      recordPickedPath(path)
       const project = register(path)
       return { project: summarize(storage, project, options.defaultProjectPath) }
     },
 
     async pickDirectory() {
       const path = await options.pickDirectory()
-      return path === undefined ? {} : { path }
+      if (path === undefined) return {}
+      if (!isAbsolute(path)) throw new RpcError(ProjectServiceErrorCode.InvalidPath, { path })
+      recordPickedPath(path)
+      return { path }
     },
 
     async clone(input) {
@@ -224,6 +238,7 @@ export function createProjectService(options: ProjectServiceOptions): ProjectCom
       if (!isAbsolute(path)) {
         throw new RpcError(ProjectServiceErrorCode.InvalidPath, { path })
       }
+      requireTrustedPath(path)
       return options.readGitInfo ? options.readGitInfo(path) : {}
     },
 
@@ -231,6 +246,7 @@ export function createProjectService(options: ProjectServiceOptions): ProjectCom
       if (!isAbsolute(path)) {
         throw new RpcError(ProjectServiceErrorCode.InvalidPath, { path })
       }
+      requireTrustedPath(path)
       if (!options.checkoutGitBranch) {
         throw new RpcError(ProjectServiceErrorCode.GitUnavailable)
       }
@@ -241,6 +257,7 @@ export function createProjectService(options: ProjectServiceOptions): ProjectCom
       if (!isAbsolute(path)) {
         throw new RpcError(ProjectServiceErrorCode.InvalidPath, { path })
       }
+      requireTrustedPath(path)
       if (!options.createGitBranch) {
         throw new RpcError(ProjectServiceErrorCode.GitUnavailable)
       }
@@ -251,6 +268,7 @@ export function createProjectService(options: ProjectServiceOptions): ProjectCom
       if (!isAbsolute(path)) {
         throw new RpcError(ProjectServiceErrorCode.InvalidPath, { path })
       }
+      requireTrustedPath(path)
       if (!options.pullGitBranch) {
         throw new RpcError(ProjectServiceErrorCode.GitUnavailable)
       }
@@ -261,6 +279,7 @@ export function createProjectService(options: ProjectServiceOptions): ProjectCom
       if (!isAbsolute(path)) {
         throw new RpcError(ProjectServiceErrorCode.InvalidPath, { path })
       }
+      requireTrustedPath(path)
       if (!options.pushGitBranch) {
         throw new RpcError(ProjectServiceErrorCode.GitUnavailable)
       }

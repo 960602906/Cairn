@@ -19,7 +19,11 @@ const base = {
 describe('tools/testing/fixture', () => {
   it('toolContext 的日志器、检查点与进度都是空实现', async () => {
     const ctx = toolContext(fx.root)
-    expect(await ctx.checkpoints.create('turn_start')).toBe('cp')
+    expect(await ctx.checkpoints.create('turn_start')).toEqual({
+      id: 'cp',
+      skippedLarge: [],
+      warnings: '',
+    })
     ctx.log.setLevel('debug')
     expect(ctx.log.isEnabled('debug')).toBe(false)
     ctx.log.debug('d')

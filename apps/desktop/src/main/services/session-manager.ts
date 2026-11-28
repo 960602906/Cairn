@@ -1,8 +1,8 @@
 /**
  * 会话管理器：调度（M0-13d，ADR-0003，架构 §4、§8、§21）。实现 IPC 网关的 `SessionCommands`。
  *
- * - **创建与列表**：按项目路径找到或创建项目，创建会话并写入 `session.created`；列表状态由事件
- *   归约得出（`sessionStatus`），排队或启动中的会话显示为 `running`。
+ * - **创建与列表**：按项目路径找到或创建项目，创建会话并写入 `session.created`；列表状态由
+ *   轻量头部（定向事件读取，`sessionHeadStatus`）得出，排队或启动中的会话显示为 `running`。
  * - **重命名与归档**（M2-02）：写入 `session.renamed` / `session.archived`；运行中的会话不能归档。
  * - **更换模型**（M2-04）：写入 `session.model.changed`，下一轮起生效。宿主的模型在启动时确定，
  *   因此下一次输入时如果宿主的模型与会话的不同，先停掉空闲的宿主，再用新模型启动（继续同一个运行，历史重建）。
@@ -30,6 +30,7 @@ import {
   compactConversation,
   coveredSeqRange,
   buildGoalContinuation,
+  canTransition,
   createSessionView,
   isActiveRunState,
   openGoal,
@@ -38,7 +39,7 @@ import {
   reduceSessionEvents,
   resolveDelegationPolicy,
   rootRun,
-  sessionStatus,
+  sessionHeadStatus,
   transcriptFileName,
   transcriptMarkdown,
   userTurnContent,
@@ -64,6 +65,7 @@ import {
   type RunAgentRef,
   type RunLimits,
   type RunMode,
+  type RunState,
   type SessionTeamBinding,
   type UnsequencedEvent,
   isAgentDraftRef,
@@ -74,6 +76,7 @@ import { latestBrief } from './brief.js'
 import type { SessionEventService } from './event-service.js'
 import type { HostHandle, HostInit, HostSupervisor } from './host-supervisor.js'
 import type { SessionCommands } from './renderer-gateway.js'
+import { isPickedPath } from './trusted-paths.js'
 
 export const SessionErrorCode = {
   NotFound: 'storage.not_found',
@@ -83,6 +86,8 @@ export const SessionErrorCode = {
   InvalidParams: 'rpc.invalid_params',
   /** 创建会话时指定的模型没有配置。 */
   UnknownModel: 'session.unknown_model',
+  /** 工作区路径不是已登记项目，也没有经过主进程的目录对话框（P1-2）。 */
+  UntrustedPath: 'session.untrusted_path',
   /** 计划不是待审状态（不存在、已批准或已拒绝）。 */
   PlanNotPending: 'plan.not_pending',
   UnknownStep: 'plan.unknown_step',
@@ -113,7 +118,7 @@ export interface SessionTeamResolution {
 
 export interface SessionManagerOptions {
   readonly storage: Pick<Storage, 'projects' | 'sessions'>
-  readonly events: Pick<SessionEventService, 'publish' | 'readAfter' | 'subscribe'>
+  readonly events: Pick<SessionEventService, 'publish' | 'readAfter' | 'readTypes' | 'subscribe'>
   readonly supervisor: HostSupervisor
   /** 新运行的配置；会话记录了模型时，用会话的模型。 */
   readonly runDefaults: RunDefaults
@@ -351,6 +356,8 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     )
 
   const views = new Map<string, SessionView>()
+  /** 视图缓存上限（P1-4）：超出时淘汰最久未用的视图，避免长开应用后内存单调增长。 */
+  const VIEW_CACHE_MAX = 64
   const slots = new Map<string, Slot>()
   /** 等待宿主的输入；Map 保持插入顺序，即排队顺序。 */
   const waiting = new Map<string, PendingPrompt>()
@@ -372,6 +379,19 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     if (!view) {
       view = reduceSessionEvents(createSessionView(sessionId), events.readAfter(sessionId, 0))
       views.set(sessionId, view)
+      // Map 按插入序迭代：优先淘汰最久未访问且没有活动运行/排队输入的视图。
+      // 活动会话的视图不能淘汰：实时增量事件不落库，重建视图会丢掉它们。
+      if (views.size > VIEW_CACHE_MAX) {
+        for (const id of views.keys()) {
+          if (id === sessionId || slots.has(id) || waiting.has(id)) continue
+          views.delete(id)
+          break
+        }
+      }
+    } else {
+      // 刷新 LRU 位置
+      views.delete(sessionId)
+      views.set(sessionId, view)
     }
     return view
   }
@@ -382,6 +402,77 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     runId,
     ts: now(),
   })
+
+  /**
+   * 定向读取各运行当前的状态（run 事件，P1-4）：会话列表与启动恢复共用的轻量读取，
+   * 不需要重放完整事件流。
+   */
+  function readRunStates(
+    sessionId: string,
+  ): { readonly parentRunId?: string; readonly state: RunState }[] {
+    const runs = new Map<string, { readonly parentRunId?: string; state: RunState }>()
+    const order: string[] = []
+    for (const event of events.readTypes(sessionId, [
+      'run.created',
+      'run.state.changed',
+      'run.disposed',
+    ])) {
+      switch (event.type) {
+        case 'run.created':
+          runs.set(event.runId, {
+            ...(event.parentRunId === undefined ? {} : { parentRunId: event.parentRunId }),
+            state: 'idle',
+          })
+          order.push(event.runId)
+          break
+        case 'run.state.changed': {
+          const run = runs.get(event.runId)
+          if (run && canTransition(run.state, event.payload.to)) run.state = event.payload.to
+          break
+        }
+        case 'run.disposed':
+          if (runs.has(event.runId) && runs.get(event.runId)!.state !== 'disposed') {
+            runs.get(event.runId)!.state = 'disposed'
+          }
+          break
+      }
+    }
+    return order.map((id) => runs.get(id)!)
+  }
+
+  interface ListHead {
+    readonly archived: boolean
+    readonly crash: boolean
+    readonly rootState: RunState | undefined
+    readonly team: SessionTeamBinding | undefined
+  }
+
+  function readListHead(sessionId: string, archived: boolean): ListHead {
+    let crash = false
+    let team: SessionTeamBinding | undefined
+    for (const event of events.readTypes(sessionId, [
+      'session.crashed',
+      'session.team.changed',
+      'turn.started',
+    ])) {
+      switch (event.type) {
+        case 'session.crashed':
+          crash = true
+          break
+        case 'turn.started':
+          // 与事件归约一致：新一轮开始后清除崩溃标记。
+          crash = false
+          break
+        case 'session.team.changed':
+          team = event.payload.team
+          break
+      }
+    }
+    const rootState = readRunStates(sessionId).findLast(
+      (run) => run.parentRunId === undefined,
+    )?.state
+    return { archived, crash, rootState, team }
+  }
 
   /** 把会话中仍处于运行中的运行标记为中断，返回标记的运行数。 */
   function markInterrupted(sessionId: string, reason: string): number {
@@ -1196,6 +1287,10 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       if (closed) throw new RpcError(SessionErrorCode.Closed)
       if (!isAbsolute(projectPath))
         throw new RpcError(SessionErrorCode.InvalidParams, { projectPath })
+      // P1-2：渲染层不可信，只接受已登记项目或主进程对话框确认过的路径作为工作区。
+      if (storage.projects.getByPath(projectPath) === undefined && !isPickedPath(projectPath)) {
+        throw new RpcError(SessionErrorCode.UntrustedPath, { projectPath })
+      }
       if (requested && options.models && !options.models.has(requested)) {
         throw new RpcError(SessionErrorCode.UnknownModel, { ...requested })
       }
@@ -1232,25 +1327,26 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     },
 
     list({ includeArchived }) {
+      // P1-4：列表用轻量头部（标题/时间来自会话记录，状态来自定向事件读取），
+      // 不构建完整 `SessionView`，避免启动与首屏重放全部历史。
       const sessions = storage.sessions
         .list(includeArchived ? { includeArchived } : {})
         .map((s) => {
-          const view = getView(s.sessionId)
-          const team = view.info?.team
+          const head = readListHead(s.sessionId, s.archived)
+          const status =
+            waiting.has(s.sessionId) || (slots.has(s.sessionId) && !slots.get(s.sessionId)?.handle)
+              ? ('running' as const)
+              : sessionHeadStatus(head)
           return {
             sessionId: s.sessionId,
             title: s.title,
             projectPath: s.projectPath,
-            status:
-              waiting.has(s.sessionId) ||
-              (slots.has(s.sessionId) && !slots.get(s.sessionId)?.handle)
-                ? ('running' as const)
-                : sessionStatus(view),
+            status,
             createdAt: s.createdAt,
             updatedAt: s.updatedAt,
             ...(s.model ? { model: s.model } : {}),
             ...(s.pinned ? { pinned: true } : {}),
-            ...(team ? { team } : {}),
+            ...(head.team ? { team: head.team } : {}),
           }
         })
       return { sessions }
@@ -1343,6 +1439,10 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       }
       if (!record.archived) throw new RpcError(SessionErrorCode.NotArchived, { sessionId })
       storage.sessions.remove(sessionId)
+      // P1-4：删除后释放内存缓存，避免长时间使用后单调增长。
+      views.delete(sessionId)
+      waiting.delete(sessionId)
+      slots.delete(sessionId)
       options.onSessionDeleted?.(sessionId)
       return {}
     },
@@ -1705,13 +1805,15 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       if (recovered) return 0
       recovered = true
       let count = 0
-      for (const session of storage.sessions.list({
-        includeArchived: true,
-        includeTrial: true,
-      })) {
+      for (const session of storage.sessions.list({ includeArchived: true, includeTrial: true })) {
         if (slots.has(session.sessionId)) continue
         try {
-          count += markInterrupted(session.sessionId, 'app_restart')
+          // P1-4：先用定向读取判断有没有未完成的运行；大多数会话（空闲/已结束/无运行）
+          // 不需要重放完整历史。归档会话也要检查：崩溃后归档的会话仍可能有未完成运行。
+          const unfinished = readRunStates(session.sessionId).some(
+            (run) => isActiveRunState(run.state) || run.state === 'aborting',
+          )
+          if (unfinished) count += markInterrupted(session.sessionId, 'app_restart')
         } catch (error) {
           onError(error)
         }
