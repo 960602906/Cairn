@@ -4,17 +4,18 @@
  * - 顶部按接口格式分标签（Anthropic / OpenAI / Gemini），标签右侧“添加供应商”。
  * - 每个标签下是供应商卡片；点名称或编辑按钮打开弹窗，删除也在卡片上。
  * - 添加时从目录选服务，按“模型厂商 / 聚合平台与中转 / 本机运行”分组，不必先知道接口格式：
- *   目录项预填地址、接口格式、名称与兼容参数，用户通常只需粘贴 Key。没有预置模型的服务在填入 Key 后
- *   自动拉取模型列表并启用建议的模型。“自定义”仍可接入任意 OpenAI / Anthropic / Gemini 兼容地址。
+ *   搜索框下方是常用中转/厂商与三种自定义协议的图标行；目录项预填地址、接口格式、名称与兼容参数，
+ *   已知服务进入后通常只需粘贴 Key（名称与 Base URL 收进「高级」）。没有预置模型的服务在填入 Key 后
+ *   自动拉取模型列表并启用建议的模型。协议图标进入完整自定义表单（名称 + Base URL + Key）。
  *   目录可由供应商插件（只有数据的 JSON 文件）扩展，插件在同一个对话框里安装与卸载。
- * - 弹窗分两段：上方「接入」收名称、Base URL（可切换国际 / 中国大陆）、Key 与测试连接；
- *   下方「模型」是主内容——拉取到的与已配置的合并成可换行的卡片网格（宽时两列），
+ * - 弹窗分两段：上方「接入」在已知服务路径只收 Key（及必要的区域等字段）与测试连接；
+ *   自定义路径另收名称与 Base URL。下方「模型」是主内容——拉取到的与已配置的合并成可换行的卡片网格，
  *   每张卡片压成单行：左开关与显示名称，右侧弱化元信息与纯图标编辑；型号 ID 只留在参数弹窗。
  *   拉取结果保存在配置中，下次打开直接显示，不用重新拉取；手动添加收在列表底部。
  * - 测试连接默认只测一个模型（默认模型或第一个启用的）；测试全部模型要再确认一次，避免消耗额度或触发限流。
  * - 保存时先写 Key，Key 写入失败就不改设置；设置写入失败时撤回刚写入的新 Key，并就地说明。
  * - 有未保存的改动（包括新填的 Key）时，关闭弹窗要先确认。
- * - 高级兼容参数收在编辑弹窗底部的折叠区，不再让用户先理解“来源/兼容哪家”。
+ * - 高级区收兼容参数；已知服务路径下也把显示名与 Base URL 覆盖放在这里。
  */
 import {
   findTemplateIn,
@@ -38,7 +39,6 @@ import type {
 } from '@cairn/protocol'
 import {
   Check,
-  ChevronDown,
   ChevronRight,
   Cpu,
   ExternalLink,
@@ -130,6 +130,10 @@ function failuresOf(outcomes: TestSummary | undefined) {
 }
 
 const KINDS: readonly ProviderKind[] = ['anthropic', 'openai', 'gemini']
+/** 目录图标行里的自定义协议顺序（OpenAI → Anthropic → Gemini），与标签栏 KINDS 分开。 */
+const CUSTOM_PROTOCOL_KINDS: readonly ProviderKind[] = ['openai', 'anthropic', 'gemini']
+/** 搜索下方快捷图标：常用中转/厂商，再经分隔线接自定义协议。 */
+const QUICK_TEMPLATE_IDS = ['openrouter', 'siliconflow', 'vercel', 'deepseek'] as const
 const MAX_TOKENS_FIELDS = ['max_tokens', 'max_completion_tokens'] as const
 const THINKING_FORMATS: readonly ThinkingFormat[] = [
   'openai',
@@ -729,7 +733,7 @@ function TestBar({
 type AddChoice = { readonly kind: ProviderKind; readonly template?: string }
 
 const pickRowClass =
-  'flex w-full items-center gap-2.5 rounded-[9px] bg-sunk px-2.5 py-2 text-left transition-colors hover:bg-hover'
+  'flex w-full items-center gap-2.5 rounded-[10px] bg-sunk px-2.5 py-2.5 text-left transition-colors hover:bg-hover'
 
 function SmallTag({ children }: { readonly children: ReactNode }) {
   return (
@@ -1289,11 +1293,77 @@ function ProviderPlugins() {
   )
 }
 
+const quickIconButtonClass =
+  'relative shrink-0 rounded-[9px] transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)] focus-visible:ring-offset-1 focus-visible:ring-offset-[color:var(--raise)]'
+
+/** 搜索下方的快捷图标行：左侧常用中转/厂商，右侧带 “+” 的自定义协议。 */
+function CatalogQuickPicks({
+  catalog,
+  onPick,
+}: {
+  readonly catalog: readonly ProviderTemplate[]
+  readonly onPick: (choice: AddChoice) => void
+}) {
+  const { t } = useTranslation('settings')
+  const quick = QUICK_TEMPLATE_IDS.flatMap((id) => {
+    const template = findTemplateIn(catalog, id)
+    return template ? [template] : []
+  })
+  return (
+    <div
+      role="group"
+      aria-label={t('providers.add.quickPicks')}
+      className="mt-3 flex flex-wrap items-center gap-2"
+    >
+      {quick.map((template) => (
+        <button
+          key={template.id}
+          type="button"
+          title={template.displayName}
+          aria-label={template.displayName}
+          onClick={() => onPick({ kind: template.kind, template: template.id })}
+          className={quickIconButtonClass}
+        >
+          <Logo
+            name={template.displayName}
+            kind={template.kind}
+            template={template.id}
+            source={iconSourceOf(template)}
+            size={36}
+          />
+        </button>
+      ))}
+      <span aria-hidden className="mx-0.5 h-6 w-px shrink-0 bg-[color:var(--hair2)]" />
+      {CUSTOM_PROTOCOL_KINDS.map((kind) => {
+        const format = t(`providers.kind.${kind}.name`)
+        return (
+          <button
+            key={kind}
+            type="button"
+            title={t('providers.add.compatible', { format })}
+            aria-label={t('providers.add.genericFor', { format })}
+            onClick={() => onPick({ kind })}
+            className={quickIconButtonClass}
+          >
+            <Logo name={format} kind={kind} size={36} />
+            <span
+              aria-hidden
+              className="absolute -right-0.5 -bottom-0.5 flex size-3.5 items-center justify-center rounded-full bg-fg text-[9px] leading-none font-semibold text-paper shadow-[0_0_0_1.5px_var(--raise)]"
+            >
+              +
+            </span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 /**
  * 添加供应商：从目录选服务，按“模型厂商 / 聚合平台与中转 / 本机运行”分组，可搜索。
  *
- * 点目录项直接用模板预填地址、接口格式、模型与兼容参数，进入编辑弹窗后通常只需粘贴 Key；
- * 点“自定义”的某种接口格式得到空白草稿。每一行都是普通按钮，单击（或键盘 Enter / 空格）就进入编辑弹窗，
+ * 点目录项或上方常用图标，直接用模板预填地址、接口格式、模型与兼容参数，进入后通常只需粘贴 Key；
+ * 点带 “+” 的协议图标得到空白自定义草稿。每一项都是普通按钮，单击（或键盘 Enter / 空格）就进入编辑弹窗，
  * 没有“先选中再下一步”。底部是供应商插件的安装与管理。
  */
 function AddProviderDialog({
@@ -1335,18 +1405,19 @@ function AddProviderDialog({
               className={cn(inputClass, 'pl-8')}
             />
           </div>
+          <CatalogQuickPicks catalog={catalog} onPick={onPick} />
         </header>
         <div
           role="group"
           aria-label={t('providers.add.serviceList')}
-          className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 pb-5"
+          className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 pb-4"
         >
           {groups.map((group) => (
             <section key={group.category} className="flex flex-col gap-1.5">
               <h3 className="px-1 text-[11.5px] font-medium text-muted">
                 {t(`providers.category.${group.category}`)}
               </h3>
-              <ul className="grid gap-1 sm:grid-cols-2">
+              <ul className="grid gap-1.5 sm:grid-cols-2">
                 {group.templates.map((template) => (
                   <ServiceTile
                     key={template.id}
@@ -1365,43 +1436,8 @@ function AddProviderDialog({
           {groups.length === 0 && (
             <p className="px-1 py-2 text-note text-muted">{t('providers.add.noMatch')}</p>
           )}
-          <section className="flex flex-col gap-1.5">
-            <h3 className="px-1 text-[11.5px] font-medium text-muted">
-              {t('providers.add.customGroup')}
-            </h3>
-            <ul className="grid gap-1 sm:grid-cols-3">
-              {KINDS.map((kind) => (
-                <li key={kind}>
-                  <button
-                    type="button"
-                    aria-label={t('providers.add.genericFor', {
-                      format: t(`providers.kind.${kind}.name`),
-                    })}
-                    onClick={() => onPick({ kind })}
-                    className={pickRowClass}
-                  >
-                    <span
-                      aria-hidden
-                      className="inline-grid size-7 shrink-0 place-items-center rounded-[8px] bg-paper text-muted shadow-[inset_0_0_0_0.5px_var(--hair2)]"
-                    >
-                      <Plus className="size-3.5" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[13px] font-medium text-fg">
-                        {t('providers.add.compatible', {
-                          format: t(`providers.kind.${kind}.name`),
-                        })}
-                      </span>
-                      <span className="block truncate text-[11.5px] text-muted">
-                        {t(`providers.kind.${kind}.api`)}
-                      </span>
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-            <p className="px-1 text-note text-muted">{t('providers.add.genericHint')}</p>
-          </section>
+        </div>
+        <div className="shrink-0 border-t border-hair px-6 pt-3 pb-5">
           <ProviderPlugins />
         </div>
       </DialogContent>
@@ -1936,10 +1972,12 @@ function ProviderEditor({
   const unsaved = saved ? dirty : touched || typedSecret !== undefined
   const templates = templatesOf(draft.kind, catalog)
   const template = findTemplateIn(catalog, draft.template)
+  /** 已知目录服务：主表只贴 Key；名称与 Base URL 放进高级区。自定义协议走完整表单。 */
+  const keyOnly = template !== undefined
   const region = template ? regionOf(template, draft.baseUrl.trim()) : undefined
   const keysUrl = template ? keysUrlFor(template, draft.baseUrl.trim()) : undefined
-  /** 从目录新建、模板没有预置模型：填入 Key（本机服务不用）后自动拉取模型列表。 */
-  const autoFetch = !saved && template !== undefined && template.models.length === 0
+  /** 新建且没有预置模型（含自定义协议）：填入 Key（本机服务不用）后自动拉取模型列表。 */
+  const autoFetch = !saved && (template?.models.length ?? 0) === 0
   const enabledCount = draft.models.filter((model) => model.enabled !== false).length
   const rows = modelRowsOf(draft.models, draft.catalog)
   const filteredRows = rows.filter((row) => {
@@ -2214,9 +2252,11 @@ function ProviderEditor({
               {saved ? t('providers.editProvider') : t('providers.new')}
             </DialogTitle>
             <p className="mt-0.5 text-note text-muted">
-              {/* 官方模板用厂商名（DeepSeek / Kimi…），不要用协议 kind（openai）；自定义无模板才退回接口格式名。 */}
+              {/* 官方模板用厂商名（DeepSeek / Kimi…）；自定义无模板用接口格式名 +「通用」。 */}
               {template?.displayName ?? t(`providers.kind.${draft.kind}.name`)} ·{' '}
-              {t(`providers.source.${sourceOf(draft, catalog)}`)}
+              {template
+                ? t(`providers.source.${sourceOf(draft, catalog)}`)
+                : t('providers.source.generic')}
             </p>
           </div>
           {saved && <DeleteProvider name={saved.displayName} onConfirm={() => void remove()} />}
@@ -2229,73 +2269,74 @@ function ProviderEditor({
           <section aria-label={t('providers.section.connection')} className="flex flex-col gap-2.5">
             <h3 className="text-[13px] font-medium text-fg">{t('providers.section.connection')}</h3>
             <div className="flex flex-col gap-3.5 rounded-[12px] bg-paper px-4 py-3.5 shadow-[inset_0_0_0_0.5px_var(--hair2)]">
-              <div className="grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-                <Labeled label={t('providers.field.name')} labelFor={nameId}>
-                  <input
-                    id={nameId}
-                    className={inputClass}
-                    value={draft.displayName}
-                    aria-invalid={problems.displayName ? true : undefined}
-                    onChange={(e) => update({ displayName: e.target.value })}
-                  />
-                </Labeled>
-                <Labeled
-                  label={t('providers.field.baseUrl')}
-                  labelFor={urlId}
-                  hint={
-                    problems.baseUrl && draft.baseUrl.trim() !== '' ? (
-                      <span className="text-danger">{t('providers.baseUrl.invalid')}</span>
-                    ) : (
-                      t(`providers.baseUrl.hint.${draft.kind}`)
-                    )
-                  }
-                >
-                  <input
-                    id={urlId}
-                    className={cn(inputClass, 'font-mono text-[13px]')}
-                    value={draft.baseUrl}
-                    spellCheck={false}
-                    placeholder={t('providers.baseUrl.placeholder')}
-                    aria-invalid={
-                      problems.baseUrl && draft.baseUrl.trim() !== '' ? true : undefined
-                    }
-                    onChange={(e) => update({ baseUrl: e.target.value, catalog: undefined })}
-                  />
-                </Labeled>
-                {template?.regions && (
-                  <div className="sm:col-span-2">
-                    <Labeled label={t('providers.field.region')} hint={t('providers.region.hint')}>
-                      <SegmentedControl
-                        label={t('providers.field.region')}
-                        value={region?.id ?? ''}
-                        options={template.regions.map((r) => ({
-                          value: r.id,
-                          label: t(`providers.region.${r.id}`),
-                        }))}
-                        onChange={(next) => {
-                          const picked = template.regions?.find((r) => r.id === next)
-                          if (picked) update({ baseUrl: picked.baseUrl, catalog: undefined })
-                        }}
-                        className="w-fit"
+              {/* 已知服务：主路径只贴 Key（区域等额外字段仍可留在主表）；自定义才展示名称与 Base URL。 */}
+              <div className="flex flex-col gap-3">
+                {!keyOnly && (
+                  <div className="grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+                    <Labeled label={t('providers.field.name')} labelFor={nameId}>
+                      <input
+                        id={nameId}
+                        className={inputClass}
+                        value={draft.displayName}
+                        aria-invalid={problems.displayName ? true : undefined}
+                        onChange={(e) => update({ displayName: e.target.value })}
+                      />
+                    </Labeled>
+                    <Labeled
+                      label={t('providers.field.baseUrl')}
+                      labelFor={urlId}
+                      hint={
+                        problems.baseUrl && draft.baseUrl.trim() !== '' ? (
+                          <span className="text-danger">{t('providers.baseUrl.invalid')}</span>
+                        ) : (
+                          t(`providers.baseUrl.hint.${draft.kind}`)
+                        )
+                      }
+                    >
+                      <input
+                        id={urlId}
+                        className={cn(inputClass, 'font-mono text-[13px]')}
+                        value={draft.baseUrl}
+                        spellCheck={false}
+                        placeholder={t('providers.baseUrl.placeholder')}
+                        aria-invalid={
+                          problems.baseUrl && draft.baseUrl.trim() !== '' ? true : undefined
+                        }
+                        onChange={(e) => update({ baseUrl: e.target.value, catalog: undefined })}
                       />
                     </Labeled>
                   </div>
                 )}
-                <div className="sm:col-span-2">
-                  <KeyField
-                    status={saved ? keyStatus : newKeyStatus}
-                    secret={secret}
-                    optional={template?.requiresKey === false}
-                    keysUrl={keysUrl}
-                    autoFocus={!saved && template !== undefined && template.requiresKey}
-                    onSecret={(s) => {
-                      setSecret(s)
-                      setTouched(true)
-                      setSaveError(undefined)
-                      onResult(undefined)
-                    }}
-                  />
-                </div>
+                {template?.regions && (
+                  <Labeled label={t('providers.field.region')} hint={t('providers.region.hint')}>
+                    <SegmentedControl
+                      label={t('providers.field.region')}
+                      value={region?.id ?? ''}
+                      options={template.regions.map((r) => ({
+                        value: r.id,
+                        label: t(`providers.region.${r.id}`),
+                      }))}
+                      onChange={(next) => {
+                        const picked = template.regions?.find((r) => r.id === next)
+                        if (picked) update({ baseUrl: picked.baseUrl, catalog: undefined })
+                      }}
+                      className="w-fit"
+                    />
+                  </Labeled>
+                )}
+                <KeyField
+                  status={saved ? keyStatus : newKeyStatus}
+                  secret={secret}
+                  optional={template?.requiresKey === false}
+                  keysUrl={keysUrl}
+                  autoFocus={!saved && template !== undefined && template.requiresKey}
+                  onSecret={(s) => {
+                    setSecret(s)
+                    setTouched(true)
+                    setSaveError(undefined)
+                    onResult(undefined)
+                  }}
+                />
               </div>
               <div className="border-t border-hair pt-3">
                 <TestBar
@@ -2427,11 +2468,47 @@ function ProviderEditor({
               onClick={() => setAdvanced((v) => !v)}
               className="flex items-center gap-2 text-[13px] text-muted hover:text-fg [&_svg]:size-3.5"
             >
-              <ChevronDown className={cn('transition-transform', advanced && 'rotate-180')} />
+              <ChevronRight className={cn('transition-transform', advanced && 'rotate-90')} />
               {t('providers.advanced.title')}
             </button>
             {advanced && (
-              <div className="mt-3">
+              <div className="mt-3 flex flex-col gap-3">
+                {keyOnly && (
+                  <>
+                    <Labeled label={t('providers.field.name')} labelFor={nameId}>
+                      <input
+                        id={nameId}
+                        className={inputClass}
+                        value={draft.displayName}
+                        aria-invalid={problems.displayName ? true : undefined}
+                        onChange={(e) => update({ displayName: e.target.value })}
+                      />
+                    </Labeled>
+                    <Labeled
+                      label={t('providers.field.baseUrl')}
+                      labelFor={urlId}
+                      hint={
+                        problems.baseUrl && draft.baseUrl.trim() !== '' ? (
+                          <span className="text-danger">{t('providers.baseUrl.invalid')}</span>
+                        ) : (
+                          t(`providers.baseUrl.hint.${draft.kind}`)
+                        )
+                      }
+                    >
+                      <input
+                        id={urlId}
+                        className={cn(inputClass, 'font-mono text-[13px]')}
+                        value={draft.baseUrl}
+                        spellCheck={false}
+                        placeholder={t('providers.baseUrl.placeholder')}
+                        aria-invalid={
+                          problems.baseUrl && draft.baseUrl.trim() !== '' ? true : undefined
+                        }
+                        onChange={(e) => update({ baseUrl: e.target.value, catalog: undefined })}
+                      />
+                    </Labeled>
+                  </>
+                )}
                 {draft.kind === 'openai' ? (
                   <div className="flex flex-col gap-3">
                     <Labeled
@@ -2459,7 +2536,7 @@ function ProviderEditor({
                     />
                   </div>
                 ) : (
-                  <p className="text-note text-muted">{t('providers.advanced.none')}</p>
+                  !keyOnly && <p className="text-note text-muted">{t('providers.advanced.none')}</p>
                 )}
               </div>
             )}

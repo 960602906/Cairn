@@ -114,14 +114,28 @@ async function openAddDialog() {
   return screen.getByRole('dialog', { name: '接入哪个服务？' })
 }
 
+/** 从下方完整目录点一项（避开搜索下方同名快捷图标）。 */
 async function addService(name: string | RegExp) {
   const picker = await openAddDialog()
-  await userEvent.click(within(picker).getByRole('button', { name }))
+  const list = within(picker).getByRole('group', { name: '可接入的服务' })
+  await userEvent.click(within(list).getByRole('button', { name }))
   return screen.getByRole('dialog', { name: '新供应商' })
 }
 
+/** 从搜索下方带 “+” 的协议图标进入自定义表单。 */
 async function addCustomProvider(format: 'Anthropic' | 'OpenAI' | 'Gemini') {
-  return addService(`自定义 / 第三方中转（${format} 格式）`)
+  const picker = await openAddDialog()
+  await userEvent.click(
+    within(picker).getByRole('button', { name: `自定义 / 第三方中转（${format} 格式）` }),
+  )
+  return screen.getByRole('dialog', { name: '新供应商' })
+}
+
+async function expandAdvanced(card: HTMLElement) {
+  const button = within(card).getByRole('button', { name: /高级/ })
+  if (button.getAttribute('aria-expanded') !== 'true') {
+    await userEvent.click(button)
+  }
 }
 
 async function editProvider(name: RegExp) {
@@ -146,7 +160,7 @@ describe('ProvidersSettings', () => {
 
     const card = await addCustomProvider('OpenAI')
     expect((within(card).getByLabelText('Base URL') as HTMLInputElement).value).toBe('')
-    expect(within(card).getByText('OpenAI · 第三方中转')).toBeTruthy()
+    expect(within(card).getByText('OpenAI · 通用')).toBeTruthy()
     await userEvent.clear(within(card).getByLabelText('名称'))
     await userEvent.type(within(card).getByLabelText('名称'), 'DeepSeek')
     await userEvent.type(within(card).getByLabelText('Base URL'), 'https://api.deepseek.com')
@@ -287,6 +301,7 @@ describe('ProvidersSettings', () => {
     await userEvent.click(within(card).getByRole('button', { name: '更换' }))
     await userEvent.type(within(card).getByLabelText('API Key'), 'sk-replaced-9999')
     await userEvent.click(within(card).getByRole('switch', { name: '启用 DeepSeek V4.1 Flash' }))
+    await expandAdvanced(card)
     await userEvent.clear(within(card).getByLabelText('名称'))
     await userEvent.type(within(card).getByLabelText('名称'), 'DS')
     await userEvent.click(save)
@@ -319,7 +334,7 @@ describe('ProvidersSettings', () => {
     setup({ providers: [deepseek] })
     await open()
     const card = await addCustomProvider('Gemini')
-    expect(within(card).getByText('Gemini · 第三方中转')).toBeTruthy()
+    expect(within(card).getByText('Gemini · 通用')).toBeTruthy()
     const url = within(card).getByLabelText('Base URL') as HTMLInputElement
     expect(url.value).toBe('')
     const save = within(card).getByRole('button', { name: '保存' }) as HTMLButtonElement
@@ -351,15 +366,20 @@ describe('ProvidersSettings', () => {
     await open()
     const card = await addService(/^DeepSeek/)
 
-    expect((within(card).getByLabelText('名称') as HTMLInputElement).value).toBe('DeepSeek')
-    expect((within(card).getByLabelText('Base URL') as HTMLInputElement).value).toBe(
-      'https://api.deepseek.com',
-    )
+    // 已知服务主路径只贴 Key；名称与 Base URL 在高级区
+    expect(within(card).queryByLabelText('名称')).toBeNull()
+    expect(within(card).queryByLabelText('Base URL')).toBeNull()
+    expect(within(card).getByLabelText('API Key')).toBeTruthy()
     expect(within(card).getByText('DeepSeek · 官方')).toBeTruthy()
     expect(within(card).getByText('DeepSeek V4.1 Flash')).toBeTruthy()
     expect(within(card).getByText('DeepSeek V4 Pro')).toBeTruthy()
     expect(within(card).queryByText('deepseek-flash')).toBeNull()
     expect(within(card).queryByText('deepseek-v4-pro')).toBeNull()
+    await expandAdvanced(card)
+    expect((within(card).getByLabelText('名称') as HTMLInputElement).value).toBe('DeepSeek')
+    expect((within(card).getByLabelText('Base URL') as HTMLInputElement).value).toBe(
+      'https://api.deepseek.com',
+    )
 
     await userEvent.click(within(card).getByRole('button', { name: '保存' }))
     await waitFor(() => expect(updates).toHaveLength(1))
@@ -393,16 +413,19 @@ describe('ProvidersSettings', () => {
     await open()
     const picker = await openAddDialog()
     expect(within(picker).queryByRole('button', { name: '下一步' })).toBeNull()
-    within(picker)
+    const list = within(picker).getByRole('group', { name: '可接入的服务' })
+    within(list)
       .getByRole('button', { name: /^Anthropic/ })
       .focus()
     await userEvent.keyboard('{Enter}')
 
     const card = screen.getByRole('dialog', { name: '新供应商' })
+    expect(within(card).queryByLabelText('Base URL')).toBeNull()
+    expect(within(card).getByText('Anthropic · 官方')).toBeTruthy()
+    await expandAdvanced(card)
     expect((within(card).getByLabelText('Base URL') as HTMLInputElement).value).toBe(
       'https://api.anthropic.com',
     )
-    expect(within(card).getByText('Anthropic · 官方')).toBeTruthy()
   })
 
   it('advances the compatibility parameters for OpenAI relays', async () => {
@@ -631,6 +654,7 @@ describe('ProvidersSettings', () => {
     await userEvent.click(within(card).getByRole('button', { name: '取消' }))
     expect(within(list()).getByText('连接失败')).toBeTruthy()
     const reopened = await editProvider(/^DeepSeek/)
+    await expandAdvanced(reopened)
     await userEvent.type(within(reopened).getByLabelText('名称'), '!')
     expect(within(reopened).getByText('还没有测试连接。')).toBeTruthy()
 
@@ -866,6 +890,7 @@ describe('ProvidersSettings', () => {
     )
     await open()
     const card = await editProvider(/^DeepSeek/)
+    await expandAdvanced(card)
     await userEvent.type(within(card).getByLabelText('名称'), '!')
     await userEvent.click(within(card).getByRole('button', { name: '保存' }))
     await waitFor(() => expect(screen.getByRole('dialog', { name: '编辑供应商' })).toBeTruthy())
@@ -891,6 +916,15 @@ describe('ProvidersSettings', () => {
     await userEvent.click(within(picker).getByRole('button', { name: /^Kimi/ }))
     const card = screen.getByRole('dialog', { name: '新供应商' })
 
+    // 已知服务主路径只贴 Key；区域仍在主表，Base URL 在高级区
+    expect(within(card).queryByLabelText('名称')).toBeNull()
+    expect(within(card).queryByLabelText('Base URL')).toBeNull()
+    expect(within(card).getByRole('radiogroup', { name: '区域' })).toBeTruthy()
+    expect(within(card).getByText('Kimi · 官方')).toBeTruthy()
+    const key = within(card).getByLabelText('API Key')
+    await waitFor(() => expect(document.activeElement).toBe(key))
+    expect(within(card).getByText('填入 API Key 后会自动拉取模型列表。')).toBeTruthy()
+    await expandAdvanced(card)
     // 中文界面默认中国大陆站，申请 Key 的链接跟着接入点
     expect((within(card).getByLabelText('Base URL') as HTMLInputElement).value).toBe(
       'https://api.moonshot.cn/v1',
@@ -900,10 +934,6 @@ describe('ProvidersSettings', () => {
         .getByRole('link', { name: /获取 API Key/ })
         .getAttribute('href'),
     ).toBe('https://platform.moonshot.cn/console/api-keys')
-    expect(within(card).getByText('Kimi · 官方')).toBeTruthy()
-    const key = within(card).getByLabelText('API Key')
-    await waitFor(() => expect(document.activeElement).toBe(key))
-    expect(within(card).getByText('填入 API Key 后会自动拉取模型列表。')).toBeTruthy()
 
     await userEvent.type(key, 'sk-kimi-key-0001')
     // 停止输入后自动拉取，并启用建议的模型
@@ -951,9 +981,12 @@ describe('ProvidersSettings', () => {
     setup()
     await open()
     const card = await addService(/^Qwen/)
+    // 区域仍在主表；Base URL 在高级区
+    expect(within(card).queryByLabelText('Base URL')).toBeNull()
+    const regions = within(card).getByRole('radiogroup', { name: '区域' })
+    await expandAdvanced(card)
     const url = within(card).getByLabelText('Base URL') as HTMLInputElement
     expect(url.value).toBe('https://dashscope.aliyuncs.com/compatible-mode/v1')
-    const regions = within(card).getByRole('radiogroup', { name: '区域' })
     await userEvent.click(within(regions).getByRole('radio', { name: '国际' }))
     expect(url.value).toBe('https://dashscope-intl.aliyuncs.com/compatible-mode/v1')
     expect(
@@ -1007,25 +1040,60 @@ describe('ProvidersSettings', () => {
     expect(within(list()).queryByText('未保存 Key')).toBeNull()
   })
 
-  it('searches the catalog and keeps the custom formats', async () => {
+  it('searches the catalog and keeps the custom protocol icons', async () => {
     setup()
     await open()
     const picker = await openAddDialog()
+    const list = within(picker).getByRole('group', { name: '可接入的服务' })
+    const quick = within(picker).getByRole('group', { name: '常用服务与自定义协议' })
     const search = within(picker).getByLabelText('搜索服务')
     await userEvent.type(search, 'silicon')
-    expect(within(picker).getByRole('button', { name: /^SiliconFlow/ })).toBeTruthy()
-    expect(within(picker).queryByRole('button', { name: /^DeepSeek/ })).toBeNull()
+    expect(within(list).getByRole('button', { name: /^SiliconFlow/ })).toBeTruthy()
+    expect(within(list).queryByRole('button', { name: /^DeepSeek/ })).toBeNull()
+    // 快捷图标行不受搜索过滤；DeepSeek 仍在快捷区
+    expect(within(quick).getByRole('button', { name: 'DeepSeek' })).toBeTruthy()
     await userEvent.clear(search)
     await userEvent.type(search, 'openrouter.ai')
-    expect(within(picker).getByRole('button', { name: /^OpenRouter/ })).toBeTruthy()
+    expect(within(list).getByRole('button', { name: /^OpenRouter/ })).toBeTruthy()
     await userEvent.clear(search)
     await userEvent.type(search, 'no-such-service')
     expect(within(picker).getByText(/没有匹配的服务/)).toBeTruthy()
+    expect(within(list).queryByRole('button', { name: /^OpenRouter/ })).toBeNull()
     for (const format of ['OpenAI', 'Anthropic', 'Gemini']) {
       expect(
-        within(picker).getByRole('button', { name: `自定义 / 第三方中转（${format} 格式）` }),
+        within(quick).getByRole('button', { name: `自定义 / 第三方中转（${format} 格式）` }),
       ).toBeTruthy()
     }
+    // 自定义协议卡片已从列表底部移除，避免与图标行重复
+    expect(within(list).queryByText('自定义')).toBeNull()
+  })
+
+  it('opens known services from the quick icon row in key-only mode', async () => {
+    setup()
+    await open()
+    const picker = await openAddDialog()
+    const quick = within(picker).getByRole('group', { name: '常用服务与自定义协议' })
+    for (const name of ['OpenRouter', 'SiliconFlow', 'Vercel AI Gateway', 'DeepSeek']) {
+      expect(within(quick).getByRole('button', { name })).toBeTruthy()
+    }
+    await userEvent.click(within(quick).getByRole('button', { name: 'DeepSeek' }))
+    const card = screen.getByRole('dialog', { name: '新供应商' })
+    expect(within(card).getByText('DeepSeek · 官方')).toBeTruthy()
+    expect(within(card).queryByLabelText('名称')).toBeNull()
+    expect(within(card).queryByLabelText('Base URL')).toBeNull()
+    expect(within(card).getByLabelText('API Key')).toBeTruthy()
+  })
+
+  it('opens the custom protocol form from a protocol icon with name and Base URL', async () => {
+    setup()
+    await open()
+    const card = await addCustomProvider('Anthropic')
+    expect(within(card).getByText('Anthropic · 通用')).toBeTruthy()
+    expect((within(card).getByLabelText('名称') as HTMLInputElement).value).toBe('自定义供应商')
+    expect((within(card).getByLabelText('Base URL') as HTMLInputElement).value).toBe('')
+    expect(within(card).getByPlaceholderText('https://')).toBeTruthy()
+    expect(within(card).getByText(/一般以|不需要带|包含版本路径/)).toBeTruthy()
+    expect(within(card).getByText('填入 API Key 后会自动拉取模型列表。')).toBeTruthy()
   })
 
   it('does not save the provider when the key cannot be saved', async () => {
@@ -1111,6 +1179,8 @@ describe('ProvidersSettings', () => {
     expect(within(installed).getByText('v1.2.0')).toBeTruthy()
     await userEvent.click(tile)
     const card = screen.getByRole('dialog', { name: '新供应商' })
+    expect(within(card).queryByLabelText('Base URL')).toBeNull()
+    await expandAdvanced(card)
     expect((within(card).getByLabelText('Base URL') as HTMLInputElement).value).toBe(
       'https://api.acme.example/v1',
     )
@@ -1503,11 +1573,12 @@ describe('ProvidersSettings', () => {
       'providerIcon.resolve',
       expect.objectContaining({ homepage: 'https://openai.com' }),
     )
-    // 请求失败、没有图标的服务显示首字母
+    // 请求失败、没有图标的服务显示首字母（目录列表项，不是快捷图标）
+    const list = within(picker).getByRole('group', { name: '可接入的服务' })
     expect(
-      within(within(picker).getByRole('button', { name: /^OpenRouter/ })).getByText('O'),
+      within(within(list).getByRole('button', { name: /^OpenRouter/ })).getByText('O'),
     ).toBeTruthy()
-    const tile = within(picker).getByRole('button', { name: /^Acme Gateway/ })
+    const tile = within(list).getByRole('button', { name: /^Acme Gateway/ })
     await waitFor(() => expect(tile.querySelector('img')).not.toBeNull())
     const installed = within(picker).getByRole('list', { name: '已安装的插件' })
     await waitFor(() => expect(installed.querySelector('img')).not.toBeNull())
