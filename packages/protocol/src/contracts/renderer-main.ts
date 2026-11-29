@@ -269,8 +269,8 @@ export const Settings = z.object({
    */
   goalJudgeModel: ModelRef.optional(),
   /**
-   * 新建目标的累计 token 上限（输入 + 输出，含判定补全）。没有设置时不出现，不设 token 预算；
-   * 改动只影响之后新建的目标，已有目标保留创建时的预算。
+   * 新建目标的累计 token 上限（输入 + 输出，含判定补全与委派子运行）。没有设置时不出现，不设
+   * token 预算；改动只影响之后新建的目标，已有目标保留创建时的预算。
    */
   goalTokenBudget: z.number().int().min(1).max(GOAL_MAX_TOKENS_LIMIT).optional(),
   permissionMode: PermissionMode.optional(),

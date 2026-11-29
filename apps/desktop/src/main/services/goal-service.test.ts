@@ -434,6 +434,35 @@ describe('createGoalService', () => {
     expect(h.prompts).toHaveLength(0)
   })
 
+  it('counts delegated child-run usage toward the goal token budget', async () => {
+    const h = setup({
+      complete: verdictReply({ verdict: 'not_met', reason: '继续' }),
+    })
+    await h.goals.start()
+    // 本轮 70 + 判定 8 + 委派 50 = 128；不计入委派时只有 78，不会耗尽 100。
+    h.createGoal({ maxTurns: 20, maxDurationMs: 7_200_000, maxTokens: 100 })
+    h.userTurn('t1', 'm1')
+    h.turnUsage('t1', 50, 20)
+    h.emit(
+      'run.delegated',
+      { childRunId: 'c1', agent: { id: 'a', version: 1 }, task: '子任务' },
+      { turnId: 't1' },
+    )
+    h.emit(
+      'run.child.completed',
+      {
+        childRunId: 'c1',
+        status: 'completed',
+        usage: { inputTokens: 40, outputTokens: 10 },
+      },
+      { turnId: 't1' },
+    )
+    h.finish('t1')
+    await vi.waitFor(() => expect(h.goal()?.status).toBe('ended'))
+    expect(h.goal()).toMatchObject({ endReason: 'budget', endDetail: 'tokens' })
+    expect(h.prompts).toHaveLength(0)
+  })
+
   it('lets a met verdict win over an exhausted token budget', async () => {
     const h = setup({
       complete: verdictReply({
@@ -900,6 +929,33 @@ describe('createGoalService', () => {
     expect(h.goal()).toMatchObject({ endReason: 'budget', endDetail: 'duration' })
     expect(calls).toBe(1)
     expect(h.prompts).toHaveLength(1)
+  })
+
+  it('ends as budget after a final judgment when the token budget is exhausted', async () => {
+    let calls = 0
+    const h = setup({
+      complete: async () => {
+        calls += 1
+        return {
+          ok: true,
+          text: judge({ verdict: 'not_met', reason: '继续' }),
+          usage: { inputTokens: 1, outputTokens: 1 },
+        }
+      },
+    })
+    await h.goals.start()
+    h.createGoal({ maxTurns: 20, maxDurationMs: 60_000, maxTokens: 100 })
+    h.userTurn('t1', 'm1')
+    h.turnUsage('t1', 80, 30)
+    // 暂停期间结束的轮次不参与正常判定；resume 后的最终判定才检查预算。
+    h.emit('goal.paused', { goalId: 'g1', reason: 'user' }, { runId: SESSION })
+    h.finish('t1')
+    h.emit('goal.resumed', { goalId: 'g1' }, { runId: SESSION })
+    await h.goals.finishBudget(SESSION)
+    await vi.waitFor(() => expect(h.goal()?.status).toBe('ended'))
+    expect(h.goal()).toMatchObject({ endReason: 'budget', endDetail: 'tokens' })
+    expect(calls).toBe(1)
+    expect(h.prompts).toHaveLength(0)
   })
 
   it('ends as budget when the last turn never completed', async () => {

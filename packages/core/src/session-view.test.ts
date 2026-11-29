@@ -2096,6 +2096,48 @@ describe('reduceSession：目标（ADR-0047）', () => {
     expect(goalUsage(view, openGoal(view)!)).toEqual({ inputTokens: 12, outputTokens: 5 })
   })
 
+  it('把目标轮次发起的委派子运行用量计入目标，不含目标外的轮次', () => {
+    const { ev, events } = begin()
+    const agent = { id: 'builtin.coder', version: 1 }
+    const view = reduceAll([
+      ...events,
+      ev(
+        'usage.reported',
+        { model, usage: { inputTokens: 10, outputTokens: 4 } },
+        { turnId: 't1' },
+      ),
+      ev('run.delegated', { childRunId: 'c1', agent, task: '子任务' }, { turnId: 't1' }),
+      ev(
+        'run.child.completed',
+        { childRunId: 'c1', status: 'completed', usage: { inputTokens: 40, outputTokens: 10 } },
+        { turnId: 't1' },
+      ),
+      // 子运行自己再委派：沿 parentRunId 计入
+      ev(
+        'run.delegated',
+        { childRunId: 'c2', agent, task: '孙任务' },
+        { runId: 'c1', turnId: 'ct1' },
+      ),
+      ev(
+        'run.child.completed',
+        { childRunId: 'c2', status: 'completed', usage: { inputTokens: 5, outputTokens: 5 } },
+        { runId: 'c1', turnId: 'ct1' },
+      ),
+      // 目标之外的轮次发起的委派不计入
+      ev('run.delegated', { childRunId: 'c3', agent, task: '别的任务' }, { turnId: 't2' }),
+      ev(
+        'run.child.completed',
+        {
+          childRunId: 'c3',
+          status: 'completed',
+          usage: { inputTokens: 100, outputTokens: 100 },
+        },
+        { turnId: 't2' },
+      ),
+    ])
+    expect(goalUsage(view, openGoal(view)!)).toEqual({ inputTokens: 55, outputTokens: 19 })
+  })
+
   it('创建目标、锚定首条消息并统计根运行轮次', () => {
     const { view } = begin()
     expect(openGoal(view)).toMatchObject({
