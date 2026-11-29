@@ -373,6 +373,7 @@ describe('SettingsPage', () => {
     })) as HTMLSelectElement
     expect(select.value).toBe('3000000')
     expect(within(select).getByRole('option', { name: '3M' })).toBeTruthy()
+    expect(within(select).getByRole('option', { name: '100k' })).toBeTruthy()
 
     await userEvent.selectOptions(select, '10000000')
     expect(updates).toContainEqual({ goalTokenBudget: 10_000_000 })

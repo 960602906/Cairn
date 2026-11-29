@@ -2673,7 +2673,7 @@ describe('编辑重发与重新生成（ADR-0046）', () => {
 describe('目标续轮与结束卡（ADR-0047）', () => {
   const goalLimits = { maxTurns: 20, maxDurationMs: 3_600_000 }
   const goalModel = { providerId: 'fake', modelId: 'judge' }
-  const goalBase = () => [
+  const goalBase = (goalBudget: typeof goalLimits & { maxTokens?: number } = goalLimits) => [
     ev(1, 'session.created', {
       projectId: 'p1',
       projectPath: '/w',
@@ -2681,7 +2681,7 @@ describe('目标续轮与结束卡（ADR-0047）', () => {
       title: 'x',
     }),
     ev(2, 'run.created', { agent: { id: 'a', version: 1 }, model, mode: 'interactive', limits }),
-    ev(3, 'goal.created', { goalId: 'g1', condition: '测试全部通过', limits: goalLimits }),
+    ev(3, 'goal.created', { goalId: 'g1', condition: '测试全部通过', limits: goalBudget }),
     ev(4, 'message.user', { messageId: 'u1', content: text('测试全部通过') }),
   ]
 
@@ -2756,6 +2756,47 @@ describe('目标续轮与结束卡（ADR-0047）', () => {
     expect(screen.getByText('1 轮 · 活动 0:09')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '查看目标' }))
     expect(onOpenGoal).toHaveBeenCalled()
+  })
+
+  it('在结果卡里显示目标累计 token', () => {
+    const stream = reduceSessionEvents(createSessionView('s1'), [
+      ...goalBase(),
+      ev(5, 'turn.started', {}),
+      ev(6, 'usage.reported', { model, usage: { inputTokens: 12_000, outputTokens: 3_000 } }),
+      ev(7, 'usage.reported', {
+        model,
+        usage: { inputTokens: 1_000, outputTokens: 0 },
+        auxiliary: true,
+      }),
+      ev(8, 'turn.completed', { durationMs: 10 }),
+      ev(9, 'goal.ended', { goalId: 'g1', reason: 'met', turns: 1, durationMs: 9_000 }),
+    ])
+    renderGoal(stream)
+    expect(screen.getByText('已用 16k tokens')).toBeTruthy()
+  })
+
+  it('在结果卡里显示 token 预算的已用量与上限', () => {
+    const stream = reduceSessionEvents(createSessionView('s1'), [
+      ...goalBase({ maxTurns: 20, maxDurationMs: 3_600_000, maxTokens: 32_000 }),
+      ev(5, 'turn.started', {}),
+      ev(6, 'usage.reported', { model, usage: { inputTokens: 12_000, outputTokens: 3_000 } }),
+      ev(7, 'usage.reported', {
+        model,
+        usage: { inputTokens: 1_000, outputTokens: 0 },
+        auxiliary: true,
+      }),
+      ev(8, 'turn.completed', { durationMs: 10 }),
+      ev(9, 'goal.ended', {
+        goalId: 'g1',
+        reason: 'budget',
+        detail: 'tokens',
+        turns: 1,
+        durationMs: 9_000,
+      }),
+    ])
+    renderGoal(stream)
+    expect(screen.getByText('已用 16k / 32k tokens')).toBeTruthy()
+    expect(screen.getByText('已用完 token 预算。')).toBeTruthy()
   })
 
   it('用警告样式显示预算耗尽，并本地化结束 detail', () => {

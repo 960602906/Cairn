@@ -42,6 +42,7 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
+  goalUsage,
   rootRun,
   type AssistantMessageView,
   type DelegationView,
@@ -57,6 +58,7 @@ import {
   type TeamChangeView,
   type UserMessageView,
 } from '@cairn/core'
+import type { TokenUsage } from '@cairn/protocol'
 import { translateError, type I18nInstance, type TFunction } from '@cairn/i18n'
 import {
   isAgentDraftRef,
@@ -79,6 +81,7 @@ import { extractAgents, parseMention, tokenize } from './composer-tokens.js'
 import { FileTypeIcon } from './file-icons.js'
 import { TurnChanges } from './FileChanges.js'
 import { formatGoalDuration, goalDetailText } from './goal-display.js'
+import { formatTokens } from './settings/providers-model.js'
 import { DelegationCard } from './DelegationCard.js'
 import { Markdown } from './Markdown.js'
 import { PlanSummaryCard } from './PlanCard.js'
@@ -632,9 +635,12 @@ function GoalContinuationRow({
 /** 目标结束卡：挂在结束那一轮的消息后面，只在有 `endedTurnId` 时显示。 */
 function GoalEndedCard({
   goal,
+  usage,
   onOpen,
 }: {
   readonly goal: GoalView
+  /** 目标全部轮次的累计用量；旧目标没有用量时传零。 */
+  readonly usage: TokenUsage
   readonly onOpen?: (() => void) | undefined
 }) {
   const { t } = useTranslation('session')
@@ -642,6 +648,17 @@ function GoalEndedCard({
   const warn = goal.endReason === 'impossible' || goal.endReason === 'budget'
   const ended = goal.lifecycle.find((item) => item.kind === 'ended')
   const detail = goalDetailText(goal.endDetail, t)
+  const used = usage.inputTokens + usage.outputTokens
+  const tokenBudget = goal.limits.maxTokens
+  const tokenText =
+    tokenBudget !== undefined
+      ? t('goal.panel.tokensBudget', {
+          used: formatTokens(used),
+          max: formatTokens(tokenBudget),
+        })
+      : used > 0
+        ? t('goal.panel.tokens', { tokens: formatTokens(used) })
+        : undefined
   return (
     <section
       aria-label={t('goal.endedCard.label')}
@@ -680,6 +697,7 @@ function GoalEndedCard({
       {detail !== undefined && (
         <p className="text-note whitespace-pre-wrap break-words text-muted">{detail}</p>
       )}
+      {tokenText !== undefined && <p className="text-note text-muted">{tokenText}</p>}
       {onOpen !== undefined && (
         <Button size="sm" variant="ghost" className="self-start" onClick={onOpen}>
           {t('goal.endedCard.open')}
@@ -1886,7 +1904,11 @@ export function MessageStream({
                   message.turnId !== undefined &&
                   (endedGoalsByTurn.get(message.turnId) ?? []).map((goal) => (
                     <li key={`goal-${goal.goalId}`} className="list-none">
-                      <GoalEndedCard goal={goal} onOpen={onOpenGoal} />
+                      <GoalEndedCard
+                        goal={goal}
+                        usage={goalUsage(view, goal)}
+                        onOpen={onOpenGoal}
+                      />
                     </li>
                   ))}
               </Fragment>
@@ -2037,7 +2059,7 @@ export function MessageStream({
                 lastMsg.turnId !== undefined &&
                 (endedGoalsByTurn.get(lastMsg.turnId) ?? []).map((goal) => (
                   <li key={`goal-${goal.goalId}`} className="list-none">
-                    <GoalEndedCard goal={goal} onOpen={onOpenGoal} />
+                    <GoalEndedCard goal={goal} usage={goalUsage(view, goal)} onOpen={onOpenGoal} />
                   </li>
                 ))}
             </Fragment>

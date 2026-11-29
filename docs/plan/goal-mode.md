@@ -14,8 +14,8 @@
 
 - `/goal <条件>`：在空闲的普通会话里创建一个目标，并立即以这段条件开始第一轮；之后每轮结束由
   独立判定者检查条件，未达成自动继续。
-- `/goal`：没有参数时打开目标面板（没有目标则显示新建提示）。
-- `/goal status|pause|resume|clear`：查看状态、暂停自动续轮、恢复并立即继续、结束目标。
+- `/goal`：没有参数时切换目标模式（下一条消息按目标发送）；暂停 / 恢复 / 清除在目标条与目标
+  面板里操作，不占用子命令，以免与“命令后的文字即提示”冲突。
 - 输入框上方出现目标条：条件、状态、第几轮 / 上限、活动时长、最近一次判定；暂停 / 继续 / 打开
   面板的入口。
 - 右侧工作台新增「目标」面板：完整条件、预算、每次判定的理由与证据、暂停 / 继续 / 清除。
@@ -1040,8 +1040,8 @@ evaluated.”。轮次上限由系统提示词提供，消息里不重复堆预�
   前写 `paused(plan_mode)` 且该轮不计数。
 - 宿主 / 提示词：目标段落顺序、轮次、权限不变说明、条件作为数据块；计划轮不带目标；引导不改变
   `ActiveGoal`；`ActiveGoal` 随主进程传参变化。
-- 界面：`/goal` 解析（空、`status`、`pause`、`resume`、`clear`、`set ` 前缀、普通条件、空 `set`、
-  超长条件）；新对话页拦截并提示；目标条活动 / 暂停 / 判定中 / 准备继续 / 本轮结束后暂停文案；
+- 界面：`/goal` 解析（空参数只切换模式、非空整段作为任务描述）、失败提示码；新对话页拦截并提示；
+  目标条活动 / 暂停 / 判定中 / 准备继续 / 本轮结束后暂停文案；
   计时不累加且不进 live region；面板判定时间线与操作；目标继续条不是用户气泡、不可编辑；结束卡；
   a11y 播报；中英 key 一致。
 - 回归：现有 `/plan`、待办、审批、提问、回退、压缩、自动修复用例不回归。
@@ -1054,8 +1054,11 @@ pnpm lint
 pnpm test
 pnpm format:check
 pnpm check:i18n
-pnpm --filter @cairn/desktop e2e -- goal-mode.spec.ts
-pnpm --filter @cairn/desktop e2e -- plan-mode.spec.ts conversation.spec.ts approval.spec.ts interrupt.spec.ts
+pnpm --filter @cairn/desktop exec playwright test -c e2e/playwright.config.ts e2e/goal-mode.spec.ts
+pnpm --filter @cairn/desktop exec playwright test -c e2e/playwright.config.ts \
+  e2e/plan-mode.spec.ts e2e/conversation.spec.ts e2e/approval.spec.ts e2e/interrupt.spec.ts
+# 真实 DeepSeek 判定补全（先 pnpm build；需要 Key，没有时跳过）
+pnpm --filter @cairn/desktop e2e:real-model
 ```
 
 渲染核对：浅色 / 深色、窄窗口下目标条与面板不遮挡审批卡片和输入框；判定中、暂停、达成、不可能、
