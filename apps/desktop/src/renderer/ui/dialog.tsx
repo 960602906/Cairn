@@ -36,7 +36,7 @@ export function DialogContent({
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay
-        className={cn('fixed inset-0 bg-[rgba(10,10,14,.28)] backdrop-blur-[3px]', z.overlay)}
+        className={cn('fixed inset-0 bg-scrim-soft backdrop-blur-[3px]', z.overlay)}
       />
       <DialogPrimitive.Content
         className={cn(

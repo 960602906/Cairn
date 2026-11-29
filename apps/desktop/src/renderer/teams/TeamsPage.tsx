@@ -61,7 +61,7 @@ function TeamRow({
       <button
         type="button"
         onClick={() => onOpen(team)}
-        className="flex w-full items-start gap-3 rounded-card bg-raise px-4 py-3.5 text-left shadow-[0_0_0_0.5px_var(--hair2),0_1px_2px_rgba(20,22,30,0.03)] transition-colors hover:bg-sunk"
+        className="flex w-full items-start gap-3 rounded-card bg-raise px-4 py-3.5 text-left shadow-raise transition-colors hover:bg-sunk"
       >
         <span
           aria-hidden

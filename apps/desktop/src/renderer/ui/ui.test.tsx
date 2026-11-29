@@ -154,7 +154,7 @@ describe('small pieces', () => {
     expect(root.className).toMatch(/bg-sunk2/)
     expect(root.className).toMatch(/dark:bg-sunk/)
     expect(root.className).toMatch(/data-\[state=checked\]:bg-accent/)
-    expect(root.firstElementChild?.className).toMatch(/bg-white/)
+    expect(root.firstElementChild?.className).toMatch(/bg-switch-thumb/)
     expect(root.firstElementChild?.className).toMatch(/data-\[state=checked\]:translate-x-2\.5/)
     await userEvent.click(root)
     expect(onCheckedChange).toHaveBeenCalledWith(true)

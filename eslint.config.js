@@ -125,6 +125,38 @@ export default tseslint.config(
     rules: { 'cairn/no-literal-ui-text': 'error' },
   },
   {
+    // 颜色一律走设计令牌（视觉规范 §3，ADR-0024）；品牌色集中登记，单独豁免
+    files: ['apps/desktop/src/renderer/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}', 'apps/desktop/src/renderer/settings/provider-brand.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'Literal[value=/#[0-9a-fA-F]{3,8}|rgba?\\(|hsla?\\(/]',
+          message:
+            'Hard-coded color. Use a design token from tokens.css or its Tailwind class (ADR-0024).',
+        },
+        {
+          selector: 'TemplateElement[value.raw=/#[0-9a-fA-F]{3,8}|rgba?\\(|hsla?\\(/]',
+          message:
+            'Hard-coded color. Use a design token from tokens.css or its Tailwind class (ADR-0024).',
+        },
+        {
+          selector:
+            'Literal[value=/\\b(?:bg|text|border|fill|stroke|ring|shadow|from|to|via|divide|placeholder|decoration|outline)-(?:white|black)\\b/]',
+          message:
+            'Hard-coded named color. Use a semantic design token instead of white/black (ADR-0024).',
+        },
+        {
+          selector:
+            'TemplateElement[value.raw=/\\b(?:bg|text|border|fill|stroke|ring|shadow|from|to|via|divide|placeholder|decoration|outline)-(?:white|black)\\b/]',
+          message:
+            'Hard-coded named color. Use a semantic design token instead of white/black (ADR-0024).',
+        },
+      ],
+    },
+  },
+  {
     files: ['apps/desktop/src/renderer/**/*.{ts,tsx,js}'],
     rules: {
       'no-restricted-imports': restrictedImports('apps/desktop', {

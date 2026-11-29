@@ -70,7 +70,7 @@ function AgentRow({
       <button
         type="button"
         onClick={() => onOpen(agent)}
-        className="flex w-full items-start gap-3 rounded-card bg-raise px-4 py-3.5 text-left shadow-[0_0_0_0.5px_var(--hair2),0_1px_2px_rgba(20,22,30,0.03)] transition-colors hover:bg-sunk"
+        className="flex w-full items-start gap-3 rounded-card bg-raise px-4 py-3.5 text-left shadow-raise transition-colors hover:bg-sunk"
       >
         <AgentAvatar icon={agent.icon} color={agent.color} size={34} className="mt-0.5" />
         <span className="min-w-0 flex-1">

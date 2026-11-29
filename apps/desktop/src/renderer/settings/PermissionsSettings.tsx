@@ -328,7 +328,7 @@ export function PermissionsSettings() {
       )}
       <section
         aria-label={t('permissions.rules.title')}
-        className="overflow-hidden rounded-card bg-raise shadow-[0_0_0_0.5px_var(--hair2),0_1px_2px_rgba(20,22,30,0.03)]"
+        className="overflow-hidden rounded-card bg-raise shadow-raise"
       >
         {entries === undefined && !rulesFailed ? (
           <div className="flex items-center justify-center py-6 text-muted">

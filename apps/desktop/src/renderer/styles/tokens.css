@@ -24,6 +24,12 @@
   --press: rgba(255, 255, 255, 0.095);
   /* 抽屉、浮层背后的压暗遮罩；模糊由组件另外加 */
   --scrim: rgba(0, 0, 0, 0.45);
+  /* 对话框遮罩：比抽屉更轻，仍能压住底层内容 */
+  --scrim-soft: rgba(10, 10, 14, 0.28);
+  /* 自绘窗口按钮：关闭键保持系统红 */
+  --win-close-hover: #c42b1c;
+  --win-close-active: #b0281a;
+  --win-close-fg: #ffffff;
   --hair: rgba(255, 255, 255, 0.07);
   --hair2: rgba(255, 255, 255, 0.14);
   --fg: #edf0f6;
@@ -35,6 +41,9 @@
   --accent: #8b93ff;
   --accent-soft: rgba(139, 147, 255, 0.14);
   --brand-accent: #8b93ff;
+  /* 排版在彩色底上的前景（危险按钮）与开关滑块 */
+  --danger-fg: #ffffff;
+  --switch-thumb: #ffffff;
   --ok: #5ee2a0;
   --ok-soft: rgba(94, 226, 160, 0.12);
   --warn: #f0a36b;
@@ -95,6 +104,11 @@
   --sh-3:
     0 0 0 0.5px rgba(255, 255, 255, 0.11), 0 8px 18px rgba(0, 0, 0, 0.32),
     0 36px 90px -14px rgba(0, 0, 0, 0.8);
+  /* 设置页 / 管理页的卡片：发丝描边加一层很轻的投影 */
+  --sh-raise: 0 0 0 0.5px var(--hair2), 0 1px 2px rgba(20, 22, 30, 0.03);
+
+  /* 下拉箭头的图像；主题插件可覆盖此变量换箭头颜色 */
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2398a2b1' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 
 [data-theme='light'] {
@@ -110,6 +124,12 @@
   --press: rgba(24, 24, 27, 0.09);
   /* 抽屉、浮层背后的压暗遮罩；模糊由组件另外加 */
   --scrim: rgba(0, 0, 0, 0.45);
+  /* 对话框遮罩：比抽屉更轻，仍能压住底层内容 */
+  --scrim-soft: rgba(10, 10, 14, 0.28);
+  /* 自绘窗口按钮：关闭键保持系统红 */
+  --win-close-hover: #c42b1c;
+  --win-close-active: #b0281a;
+  --win-close-fg: #ffffff;
   --hair: rgba(24, 24, 27, 0.09);
   --hair2: rgba(24, 24, 27, 0.17);
   --fg: #18181b;
@@ -121,6 +141,9 @@
   --accent: #18181b;
   --accent-soft: rgba(24, 24, 27, 0.07);
   --brand-accent: #18181b;
+  /* 排版在彩色底上的前景（危险按钮）与开关滑块 */
+  --danger-fg: #ffffff;
+  --switch-thumb: #ffffff;
   --ok: #1f7a4d;
   --ok-soft: rgba(31, 122, 77, 0.1);
   --warn: #9a5b00;
@@ -181,4 +204,9 @@
   --sh-3:
     0 0 0 0.5px rgba(24, 24, 27, 0.1), 0 8px 16px rgba(24, 24, 27, 0.06),
     0 32px 80px -12px rgba(24, 24, 27, 0.28);
+  /* 设置页 / 管理页的卡片：发丝描边加一层很轻的投影 */
+  --sh-raise: 0 0 0 0.5px var(--hair2), 0 1px 2px rgba(20, 22, 30, 0.03);
+
+  /* 下拉箭头的图像；主题插件可覆盖此变量换箭头颜色 */
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%235c5c66' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }

@@ -25,6 +25,7 @@ import {
   type ProviderPluginInfo,
   type RemoteModel,
 } from '@cairn/protocol'
+import { brandSwatch } from './provider-brand.js'
 
 export { GENERIC_MODEL_DEFAULTS }
 
@@ -106,15 +107,8 @@ export function initials(name: string): string {
   return first.toUpperCase()
 }
 
-const LOGO_COLORS: Readonly<Record<string, string>> = {
-  deepseek: '#4d6bfe',
-  anthropic: '#c96442',
-  openai: '#10a37f',
-  gemini: '#1a73e8',
-}
-
-export const logoColor = (template: string | undefined): string =>
-  (template && LOGO_COLORS[template]) ?? '#2d2f36'
+/** 首字母图标的底色（品牌色集中登记在 provider-brand.ts）。 */
+export const logoColor = (template: string | undefined): string => brandSwatch(template)
 
 /** 有品牌图标的模板；其余模板用名称首字母。 */
 export const BRAND_TEMPLATES: ReadonlySet<string> = new Set([

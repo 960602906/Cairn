@@ -15,9 +15,9 @@
   --color-*: initial;
   --color-transparent: transparent;
   --color-current: currentColor;
-  --color-white: #fff;
 
   --color-chrome: var(--chrome);
+  --color-chrome-glow: var(--chrome-glow);
   --color-paper: var(--paper);
   --color-raise: var(--raise);
   --color-sunk: var(--sunk);
@@ -25,6 +25,10 @@
   --color-hover: var(--hover);
   --color-press: var(--press);
   --color-scrim: var(--scrim);
+  --color-scrim-soft: var(--scrim-soft);
+  --color-win-close-hover: var(--win-close-hover);
+  --color-win-close-active: var(--win-close-active);
+  --color-win-close-fg: var(--win-close-fg);
   --color-hair: var(--hair);
   --color-hair2: var(--hair2);
 
@@ -38,6 +42,8 @@
   --color-accent: var(--accent);
   --color-accent-soft: var(--accent-soft);
   --color-brand-accent: var(--brand-accent);
+  --color-danger-fg: var(--danger-fg);
+  --color-switch-thumb: var(--switch-thumb);
   --color-ok: var(--ok);
   --color-ok-soft: var(--ok-soft);
   --color-warn: var(--warn);
@@ -74,6 +80,7 @@
   --shadow-1: var(--sh-1);
   --shadow-2: var(--sh-2);
   --shadow-3: var(--sh-3);
+  --shadow-raise: var(--sh-raise);
   --shadow-hair: 0 0 0 0.5px var(--hair);
   --shadow-hair2: 0 0 0 0.5px var(--hair2);
 
@@ -307,18 +314,15 @@
   display: none;
 }
 
-/* 下拉框统一使用应用内箭头（视觉规范 §8）：原生箭头的位置随平台漂移，和字段内边距对不齐。 */
+/* 下拉框统一使用应用内箭头（视觉规范 §8）：原生箭头的位置随平台漂移，和字段内边距对不齐。
+ * 图像放在主题令牌 `--select-chevron` 里，颜色随浅色 / 深色切换，主题插件可覆盖。 */
 select.select-chevron {
   appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%235c5c66' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-image: var(--select-chevron);
   background-position: right 10px center;
   background-repeat: no-repeat;
   background-size: 14px 14px;
   padding-right: 32px;
-}
-
-[data-theme='dark'] select.select-chevron {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2398a2b1' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 
 /* 只读模板（内置或已归档）用 disabled fieldset 整块禁用；补上一致的不可编辑观感。 */

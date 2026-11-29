@@ -1,9 +1,24 @@
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import {
   resolveChromeTheme,
   usesCustomWindowControls,
   windowChromeOptions,
 } from './window-chrome.js'
+
+/** 主进程拿不到 CSS 变量，`CHROME_PALETTES` 只能抄一份；这个测试防止两边漂移。 */
+const tokensCss = readFileSync(
+  fileURLToPath(new URL('../renderer/styles/tokens.css', import.meta.url)),
+  'utf8',
+)
+
+function chromeToken(selector: string): string | undefined {
+  const start = tokensCss.indexOf(selector)
+  if (start < 0) return undefined
+  const block = tokensCss.slice(tokensCss.indexOf('{', start), tokensCss.indexOf('}', start))
+  return /--chrome:\s*(#[0-9a-fA-F]{3,8});/.exec(block)?.[1]
+}
 
 describe('window chrome', () => {
   it('uses inset traffic lights on macOS', () => {
@@ -37,5 +52,14 @@ describe('window chrome', () => {
     for (const legacy of ['paper', 'tundra'] as const) {
       expect(resolveChromeTheme(legacy, true)).toBe('light')
     }
+  })
+
+  it('keeps the window background in sync with the theme tokens', () => {
+    expect(chromeToken("[data-theme='dark']")).toBe(
+      windowChromeOptions('win32', 'dark').backgroundColor,
+    )
+    expect(chromeToken("[data-theme='light']")).toBe(
+      windowChromeOptions('win32', 'light').backgroundColor,
+    )
   })
 })

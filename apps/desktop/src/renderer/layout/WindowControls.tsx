@@ -88,7 +88,7 @@ function ControlButton({
       onClick={onClick}
       className={`flex w-[46px] items-center justify-center text-fg2 transition-colors [&_svg]:size-3.5 ${
         danger
-          ? 'hover:bg-[#c42b1c] hover:text-white active:bg-[#b0281a]'
+          ? 'hover:bg-win-close-hover hover:text-win-close-fg active:bg-win-close-active'
           : 'hover:bg-hover hover:text-fg active:bg-sunk2'
       }`}
     >
