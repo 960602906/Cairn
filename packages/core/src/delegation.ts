@@ -46,7 +46,7 @@ import type { AgentRunHandle, RunContext, WorkspaceInfo } from './run-supervisor
 import { computeChildLimits } from './run-supervisor.js'
 import type { RunSupervisor } from './run-supervisor.js'
 import type { RuntimeToolSpec } from './runtime.js'
-import { coerceJsonNullFields, extractJsonValue } from './json-extract.js'
+import { coerceEnvelopeRecord, extractJsonValue } from './json-extract.js'
 import { billedTokens, estimateCost } from './usage.js'
 import { ToolError, ToolErrorCode } from './tools.js'
 
@@ -530,7 +530,8 @@ export function parseDelegateReply(
   | undefined {
   const parsed = extractJsonValue(reply)
   if (parsed === undefined) return undefined
-  const coerced = coerceJsonNullFields(parsed)
+  // 还原字符串化的 output，并去掉 question:null 等，避免整封回退成原文墙。
+  const coerced = coerceEnvelopeRecord(parsed)
   const envelope = childEnvelope.safeParse(coerced)
   if (!envelope.success) {
     // 软回退：只要有非空 summary，就抽出可读结果（避免 question/多余字段害整封变原文墙）。
@@ -548,7 +549,12 @@ export function parseDelegateReply(
     }
   }
   // outputSchema 只作软校验：不合规时仍保留 summary，避免界面把整段 JSON 信封当摘要。
-  const output = envelope.data.output
+  // 优先用已还原的对象 output（Zod 仍可能保留原始字符串）。
+  const coercedOutput =
+    typeof coerced === 'object' && coerced !== null && !Array.isArray(coerced)
+      ? (coerced as Record<string, unknown>)['output']
+      : undefined
+  const output = coercedOutput !== undefined ? coercedOutput : envelope.data.output
   if (outputSchema && output !== undefined) {
     try {
       const schema = z.fromJSONSchema(outputSchema as z.core.JSONSchema.JSONSchema)

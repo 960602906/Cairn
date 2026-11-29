@@ -78,6 +78,58 @@ describe('StructuredResultPanel', () => {
     expect(panel.className).toContain('pb-10')
   })
 
+  it('severity 值 Critical/High 等显示为中文，不留英文', () => {
+    render(
+      <I18nextProvider i18n={i18n}>
+        <StructuredResultPanel
+          payload={{
+            kind: 'envelope',
+            envelope: {
+              summary: '审查摘要',
+              output: {
+                severity: 'Critical',
+                issues: [
+                  { severity: 'Critical', problem: '缺边界' },
+                  { severity: 'High', problem: '类型不严' },
+                  { severity: 'Medium', problem: '覆盖不足' },
+                ],
+              },
+            },
+          }}
+        />
+      </I18nextProvider>,
+    )
+    const panel = screen.getByTestId('structured-result-panel')
+    expect(panel.textContent).toContain('高')
+    expect(panel.textContent).toContain('中')
+    expect(panel.textContent).not.toContain('Critical')
+    expect(panel.textContent).not.toContain('High')
+    expect(panel.textContent).not.toContain('Medium')
+  })
+
+  it('字符串化的嵌套 output 在侧栏还原为结构化内容', () => {
+    render(
+      <I18nextProvider i18n={i18n}>
+        <StructuredResultPanel
+          payload={{
+            kind: 'envelope',
+            envelope: {
+              summary: '阶段结论',
+              output: JSON.stringify({
+                verdict: 'partially_satisfies',
+                coverageGaps: ['缺边界'],
+              }),
+            },
+          }}
+        />
+      </I18nextProvider>,
+    )
+    const panel = screen.getByTestId('structured-result-panel')
+    expect(panel.textContent).toContain('部分满足')
+    expect(panel.textContent).toContain('覆盖缺口')
+    expect(panel.textContent).not.toContain('\\"verdict\\"')
+  })
+
   it('常见驼峰字段本地化，未命中词表时 Title Case', () => {
     render(
       <I18nextProvider i18n={i18n}>

@@ -218,6 +218,100 @@ describe('ReviewLoopCard（M7-07）', () => {
     })
   })
 
+  it('第 2 轮：output 为字符串化 JSON 时仍渲染简洁中文，不铺原文墙', () => {
+    const onOpenDetail = vi.fn()
+    const nested = {
+      verdict: 'partially_satisfies',
+      what_checks_out: ['加减法用例在位'],
+      issues: [
+        {
+          severity: 'Critical',
+          file: 'test/math.test.ts',
+          line: null,
+          problem: 'divide 缺边界测试',
+          impact: '除零行为未锁定',
+          fix: '补 Infinity / -0 用例',
+        },
+        {
+          severity: 'Medium',
+          file: 'tsconfig',
+          problem: '未开 strict',
+          impact: '类型安全缺口',
+          fix: '开启 strict',
+        },
+      ],
+    }
+    const feedback = JSON.stringify({
+      status: 'completed',
+      summary: 'Maker 的技术判断与仓库事实基本一致，但仍有关键缺口未闭环。',
+      output: JSON.stringify(nested),
+      question: null,
+    })
+    render(
+      <I18nextProvider i18n={i18n}>
+        <ReviewLoopCard
+          onOpenDetail={onOpenDetail}
+          loop={loop({
+            rounds: [
+              {
+                round: 1,
+                makerRunId: 'm1',
+                checkerRunId: 'c1',
+                verdict: 'revise',
+                feedback: '第 1 轮：缺少边界与类型收紧。',
+              },
+              {
+                round: 2,
+                makerRunId: 'm2',
+                checkerRunId: 'c2',
+                verdict: 'revise',
+                feedback,
+              },
+            ],
+            status: 'exhausted',
+            summary: 'Maker 的技术判断与仓库事实基本一致，但仍有关键缺口未闭环。',
+          })}
+        />
+      </I18nextProvider>,
+    )
+    const card = screen.getByRole('region', { name: '审查循环' })
+    expect(card.textContent).toContain('Maker 的技术判断与仓库事实基本一致')
+    expect(card.textContent).toContain('2 个问题')
+    expect(card.textContent).not.toContain('"status"')
+    expect(card.textContent).not.toContain('"partially_satisfies"')
+    expect(card.textContent).not.toContain('\\"verdict\\"')
+    expect(card.textContent?.split('Maker 的技术判断与仓库事实基本一致')).toHaveLength(2)
+    fireEvent.click(screen.getByTestId('structured-detail-trigger'))
+    expect(onOpenDetail).toHaveBeenCalledOnce()
+    expect(onOpenDetail.mock.calls[0]?.[0]).toMatchObject({
+      kind: 'review',
+      review: { verdict: 'revise' },
+    })
+  })
+
+  it('截断的结构化 JSON 反馈至少显示窥探到的 summary', () => {
+    render(
+      <I18nextProvider i18n={i18n}>
+        <ReviewLoopCard
+          loop={loop({
+            rounds: [
+              {
+                round: 2,
+                makerRunId: 'm2',
+                checkerRunId: 'c2',
+                verdict: 'revise',
+                feedback: '{"status":"completed","summary":"截断后仍可读","output":{',
+              },
+            ],
+          })}
+        />
+      </I18nextProvider>,
+    )
+    const card = screen.getByRole('region', { name: '审查循环' })
+    expect(card.textContent).toContain('截断后仍可读')
+    expect(card.textContent).not.toContain('"status"')
+  })
+
   it('结局摘要与末轮反馈相同时不重复渲染', () => {
     render(
       <I18nextProvider i18n={i18n}>

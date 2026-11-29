@@ -4,7 +4,13 @@
  * 对话列只给简洁预览（判定、摘要、最多几条重点）；完整 findings / explore output
  * 放到右侧工作台，避免 JSON 墙或长列表淹没聊天区。
  */
-import { extractJsonValue, looksLikeStructuredJson, peekJsonStringField } from '@cairn/core'
+import {
+  coerceEnvelopeRecord,
+  coerceMaybeJsonString,
+  extractJsonValue,
+  looksLikeStructuredJson,
+  peekJsonStringField,
+} from '@cairn/core'
 import { PanelRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Markdown } from './Markdown.js'
@@ -57,14 +63,44 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 }
 
 function severityOf(value: unknown): ReviewFindingSeverity | undefined {
-  if (value === 'high' || value === 'medium' || value === 'low' || value === 'info') return value
-  if (value === '高' || value === 'blocking' || value === 'critical' || value === 'error')
+  if (typeof value !== 'string') return undefined
+  const normalized = value
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_')
+  if (
+    normalized === 'high' ||
+    normalized === 'medium' ||
+    normalized === 'low' ||
+    normalized === 'info'
+  ) {
+    return normalized
+  }
+  if (
+    normalized === '高' ||
+    normalized === 'blocking' ||
+    normalized === 'critical' ||
+    normalized === 'error'
+  ) {
     return 'high'
-  if (value === '中' || value === 'important' || value === 'warning' || value === 'warn')
+  }
+  if (
+    normalized === '中' ||
+    normalized === 'important' ||
+    normalized === 'warning' ||
+    normalized === 'warn'
+  ) {
     return 'medium'
-  if (value === '低' || value === 'suggestion' || value === 'suggestions' || value === 'nit')
+  }
+  if (
+    normalized === '低' ||
+    normalized === 'suggestion' ||
+    normalized === 'suggestions' ||
+    normalized === 'nit'
+  ) {
     return 'low'
-  if (value === '提示' || value === '信息' || value === 'note') return 'info'
+  }
+  if (normalized === '提示' || normalized === '信息' || normalized === 'note') return 'info'
   return undefined
 }
 
@@ -91,7 +127,10 @@ function verdictOf(value: unknown): 'pass' | 'revise' | undefined {
     normalized === 'needs_changes' ||
     normalized === 'needs_revision' ||
     normalized === 'reject' ||
-    normalized === 'rejected'
+    normalized === 'rejected' ||
+    normalized === 'partially_satisfies' ||
+    normalized === 'partial' ||
+    normalized.startsWith('partial_')
   ) {
     return 'revise'
   }
@@ -162,7 +201,11 @@ function reviewFromRecord(record: Record<string, unknown>): StructuredReview | u
     ...findingsOf(record['issues']),
     ...findingsOf(record['gradedFindings']),
   ]
-  const verifiedAccurate = stringListOf(record['verified_accurate'])
+  const verifiedAccurate = [
+    ...stringListOf(record['verified_accurate']),
+    ...stringListOf(record['what_checks_out']),
+    ...stringListOf(record['whatChecksOut']),
+  ]
   const conclusion = stringField(record, 'conclusion')
   // 必须有判定或问题列表，避免把普通委派信封 `{summary}` 误当成审查结果。
   if (verdict === undefined && findings.length === 0) return undefined
@@ -176,7 +219,8 @@ function reviewFromRecord(record: Record<string, unknown>): StructuredReview | u
 }
 
 function tryParseJson(text: string): unknown | undefined {
-  return extractJsonValue(text)
+  const parsed = extractJsonValue(text)
+  return parsed === undefined ? undefined : coerceEnvelopeRecord(parsed)
 }
 
 function envelopeFromRecord(record: Record<string, unknown>): StructuredEnvelope | undefined {
@@ -186,7 +230,8 @@ function envelopeFromRecord(record: Record<string, unknown>): StructuredEnvelope
   // status 允许为 null（模型常写），只要键存在或另有 output 即可。
   if (!('status' in record) && !('output' in record)) return undefined
   const status = typeof record['status'] === 'string' ? record['status'] : undefined
-  const output = record['output'] === null ? undefined : record['output']
+  const rawOutput = record['output'] === null ? undefined : coerceMaybeJsonString(record['output'])
+  const output = rawOutput === null ? undefined : rawOutput
   return {
     summary,
     ...(status === undefined ? {} : { status }),
@@ -204,13 +249,25 @@ export function parseStructuredReview(text: string): StructuredReview | undefine
   }
   const record = asRecord(parsed)
   if (!record) return undefined
-  // 委派信封：审查字段可能在 output 里；外层 summary 可作回退摘要。
-  const nested = asRecord(record['output'])
+  // 委派信封：审查字段可能在 output 里（含字符串化 JSON）；外层 summary 可作回退摘要。
+  const nested = asRecord(coerceMaybeJsonString(record['output']))
   const fromNested = nested ? reviewFromRecord(nested) : undefined
   if (fromNested) {
     const outerSummary = stringField(record, 'summary')
-    if (fromNested.summary !== undefined || outerSummary === undefined) return fromNested
-    return { ...fromNested, summary: outerSummary }
+    // nested.feedback 是给 maker 的修改意见，优先保留；否则用外层 summary，避免与 output 内叙述叠两段。
+    const nestedFeedback = nested ? stringField(nested, 'feedback') : undefined
+    if (nestedFeedback !== undefined) {
+      return { ...fromNested, summary: nestedFeedback }
+    }
+    if (outerSummary !== undefined) {
+      const { conclusion, ...rest } = fromNested
+      return {
+        ...rest,
+        summary: outerSummary,
+        ...(conclusion !== undefined && conclusion !== outerSummary ? { conclusion } : {}),
+      }
+    }
+    return fromNested
   }
   const direct = reviewFromRecord(record)
   if (direct) return direct
@@ -357,6 +414,11 @@ const OUTPUT_FIELD_KEYS = [
   'impact',
   'minimalRecommendations',
   'noIssueNotes',
+  'what_checks_out',
+  'whatChecksOut',
+  'problem',
+  'impact',
+  'fix',
   'notes',
   'snippets',
   'reads_only',
@@ -388,6 +450,19 @@ function localizeOutputValue(
   const valueKey = `review.value.${value}`
   const valueLabel = translate(valueKey)
   if (valueLabel !== valueKey) return valueLabel
+  const lowerKey = `review.value.${value.trim().toLowerCase()}`
+  if (lowerKey !== valueKey) {
+    const lowerLabel = translate(lowerKey)
+    if (lowerLabel !== lowerKey) return lowerLabel
+  }
+  if (key === 'severity' || key === 'Severity') {
+    const mapped = severityOf(value)
+    if (mapped) {
+      const i18nKey = `review.severity.${mapped}`
+      const label = translate(i18nKey)
+      if (label !== i18nKey) return label
+    }
+  }
   if (key === 'verdict') {
     const mapped = verdictOf(value)
     if (mapped) {
@@ -419,6 +494,17 @@ function OutputNode({
   }
   if (!outputHasDetail(value)) return null
   if (typeof value === 'string') {
+    // 字符串化的嵌套 JSON：还原后继续结构化渲染，避免侧栏/卡片再甩原文墙。
+    const coerced = coerceMaybeJsonString(value)
+    if (coerced !== value) {
+      return (
+        <OutputNode
+          value={coerced}
+          {...(fieldKey === undefined ? {} : { fieldKey })}
+          depth={depth}
+        />
+      )
+    }
     const display = fieldKey !== undefined ? localizeOutputValue(translate, fieldKey, value) : value
     const localizedShort =
       fieldKey !== undefined && display !== value && !display.includes('\n') && display.length <= 80
@@ -648,9 +734,13 @@ export function StructuredPayloadDetail({ payload }: { readonly payload: Structu
   return <StructuredEnvelopeResult envelope={payload.envelope} />
 }
 
-/** 卡片内短摘要：信封/审查 JSON → 可读摘要；解析失败则原样返回。 */
+/** 卡片内短摘要：信封/审查 JSON → 可读摘要；截断/残缺时窥探 summary；再否则原样返回。 */
 export function readableCardText(text: string): string {
-  return extractReadableSummary(text) ?? text
+  return (
+    extractReadableSummary(text) ??
+    (looksLikeStructuredJson(text) ? peekJsonStringField(text, 'summary') : undefined) ??
+    text
+  )
 }
 
 /** 两段卡片正文是否实质相同（用于去掉 footer 与末轮/末阶段的重复）。 */

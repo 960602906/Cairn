@@ -622,6 +622,33 @@ describe('StructuredPayloadInline / Detail / readableCardText', () => {
     })
   })
 
+  it('字符串化 output + partially_satisfies 解析为审查结果，外层 summary 优先', () => {
+    const nested = {
+      verdict: 'partially_satisfies',
+      summary: '内层摘要（不应优先）',
+      what_checks_out: ['加减法在位'],
+      issues: [{ severity: 'Critical', file: 'a.ts', problem: '缺边界' }],
+    }
+    const payload = parseStructuredPayload(
+      JSON.stringify({
+        status: 'completed',
+        summary: '外层结论摘要',
+        output: JSON.stringify(nested),
+        question: null,
+      }),
+    )
+    expect(payload).toMatchObject({
+      kind: 'review',
+      review: {
+        verdict: 'revise',
+        summary: '外层结论摘要',
+        findings: [{ severity: 'high', file: 'a.ts', message: '缺边界' }],
+        verifiedAccurate: ['加减法在位'],
+      },
+    })
+    expect(readableCardText('{"status":"completed","summary":"窥探","output":{')).toBe('窥探')
+  })
+
   it('readableCardText 与截断 JSON 抢救', () => {
     expect(readableCardText('普通文本')).toBe('普通文本')
     expect(

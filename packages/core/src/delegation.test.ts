@@ -492,6 +492,27 @@ describe('parseDelegateReply', () => {
     })
   })
 
+  it('还原字符串化的 output，避免审查第 2 轮整封回退成原文', () => {
+    const nested = {
+      verdict: 'partially_satisfies',
+      issues: [{ severity: 'high', problem: '缺边界' }],
+    }
+    expect(
+      parseDelegateReply(
+        JSON.stringify({
+          status: 'completed',
+          summary: '仍有关键缺口',
+          output: JSON.stringify(nested),
+          question: null,
+        }),
+      ),
+    ).toEqual({
+      status: 'completed',
+      summary: '仍有关键缺口',
+      output: nested,
+    })
+  })
+
   it('非法 status 等导致 Zod 失败时仍软抽出 summary/output/question', () => {
     expect(
       parseDelegateReply(
@@ -507,6 +528,12 @@ describe('parseDelegateReply', () => {
       summary: '软回退摘要',
       output: { keep: true },
       question: '还要什么？',
+    })
+    expect(
+      parseDelegateReply(JSON.stringify({ status: 1, summary: '仅摘要', output: null })),
+    ).toEqual({
+      status: 'completed',
+      summary: '仅摘要',
     })
     expect(parseDelegateReply('[1,2,3]')).toBeUndefined()
     expect(parseDelegateReply(JSON.stringify({ summary: '   ' }))).toBeUndefined()

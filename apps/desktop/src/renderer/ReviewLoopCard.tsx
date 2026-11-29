@@ -10,7 +10,9 @@ import type { ReviewLoopView } from '@cairn/core'
 import { Markdown } from './Markdown.js'
 import {
   bindOpenDetail,
+  looksLikeStructuredJson,
   parseStructuredPayload,
+  peekJsonStringField,
   readableCardText,
   sameReadableCardText,
   StructuredEnvelopeResult,
@@ -49,6 +51,13 @@ function RoundBody({
         onOpenDetail={bindOpenDetail(onOpenDetail, payload)}
       />
     )
+  }
+  // 截断/残缺 JSON：至少抽出 summary，绝不把原文墙铺进轮次正文。
+  if (looksLikeStructuredJson(text)) {
+    const peeked = peekJsonStringField(text, 'summary')
+    if (peeked !== undefined && peeked !== '') {
+      return <StructuredEnvelopeResult envelope={{ summary: peeked }} compact />
+    }
   }
   return (
     <div className="min-w-0 flex-1 overflow-x-auto text-muted [&_p]:my-1">

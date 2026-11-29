@@ -1044,6 +1044,11 @@
   "review.field.impact": "影响",
   "review.field.minimalRecommendations": "最小建议",
   "review.field.noIssueNotes": "无问题备注",
+  "review.field.what_checks_out": "已核实无误",
+  "review.field.whatChecksOut": "已核实无误",
+  "review.field.problem": "问题",
+  "review.field.impact": "影响",
+  "review.field.fix": "修复",
   "review.field.notes": "备注",
   "review.field.snippets": "片段",
   "review.field.reads_only": "只读",
@@ -1052,5 +1057,15 @@
   "review.value.needs_input": "需要输入",
   "review.value.true": "是",
   "review.value.false": "否",
-  "review.value.pass_with_minor_gaps": "通过（有小缺口）"
+  "review.value.pass_with_minor_gaps": "通过（有小缺口）",
+  "review.value.partially_satisfies": "部分满足",
+  "review.value.high": "高",
+  "review.value.medium": "中",
+  "review.value.low": "低",
+  "review.value.info": "提示",
+  "review.value.critical": "高",
+  "review.value.blocking": "高",
+  "review.value.important": "中",
+  "review.value.warning": "中",
+  "review.value.suggestion": "低"
 }

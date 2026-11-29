@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
+  coerceEnvelopeRecord,
   coerceJsonNullFields,
+  coerceMaybeJsonString,
   extractBalancedJson,
   extractFencedBlocks,
   extractJsonValue,
@@ -106,5 +108,29 @@ describe('looksLikeStructuredJson / peekJsonStringField / coerceJsonNullFields',
     })
     expect(coerceJsonNullFields(['x'])).toEqual(['x'])
     expect(coerceJsonNullFields(null)).toBeNull()
+  })
+
+  it('还原字符串化的 output', () => {
+    expect(coerceMaybeJsonString('not json')).toBe('not json')
+    expect(coerceMaybeJsonString(12)).toBe(12)
+    expect(coerceMaybeJsonString('{"a":1}')).toEqual({ a: 1 })
+    // 整段 parse 失败时，用平衡括号抢救内嵌对象
+    expect(coerceMaybeJsonString('{"a":1} trailing')).toEqual({ a: 1 })
+    expect(coerceMaybeJsonString('{broken')).toBe('{broken')
+    expect(
+      coerceEnvelopeRecord({
+        summary: 'ok',
+        question: null,
+        output: JSON.stringify({ verdict: 'revise', issues: [{ problem: 'x' }] }),
+      }),
+    ).toEqual({
+      summary: 'ok',
+      output: { verdict: 'revise', issues: [{ problem: 'x' }] },
+    })
+    expect(coerceEnvelopeRecord(['x'])).toEqual(['x'])
+    expect(coerceEnvelopeRecord({ summary: 'plain', data: 'text' })).toEqual({
+      summary: 'plain',
+      data: 'text',
+    })
   })
 })

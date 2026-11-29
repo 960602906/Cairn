@@ -130,3 +130,36 @@ export function coerceJsonNullFields(
   }
   return changed ? next : value
 }
+
+/**
+ * 模型常把 `output` 再 JSON.stringify 成字符串。若是对象/数组字面量则解析回来，否则原样返回。
+ */
+export function coerceMaybeJsonString(value: unknown): unknown {
+  if (typeof value !== 'string') return value
+  const trimmed = value.trim()
+  if (!(trimmed.startsWith('{') || trimmed.startsWith('['))) return value
+  try {
+    return JSON.parse(trimmed)
+  } catch {
+    return extractJsonValue(trimmed) ?? value
+  }
+}
+
+/** 对信封记录做 null 清理，并把字符串化的 `output`（及可选字段）还原成对象。 */
+export function coerceEnvelopeRecord(value: unknown): unknown {
+  const withoutNulls = coerceJsonNullFields(value)
+  if (typeof withoutNulls !== 'object' || withoutNulls === null || Array.isArray(withoutNulls)) {
+    return withoutNulls
+  }
+  const record = { ...(withoutNulls as Record<string, unknown>) }
+  let changed = false
+  for (const key of ['output', 'result', 'data'] as const) {
+    if (!(key in record)) continue
+    const coerced = coerceMaybeJsonString(record[key])
+    if (coerced !== record[key]) {
+      record[key] = coerced
+      changed = true
+    }
+  }
+  return changed ? record : withoutNulls
+}

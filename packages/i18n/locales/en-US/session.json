@@ -1044,6 +1044,11 @@
   "review.field.impact": "Impact",
   "review.field.minimalRecommendations": "Minimal recommendations",
   "review.field.noIssueNotes": "No-issue notes",
+  "review.field.what_checks_out": "What checks out",
+  "review.field.whatChecksOut": "What checks out",
+  "review.field.problem": "Problem",
+  "review.field.impact": "Impact",
+  "review.field.fix": "Fix",
   "review.field.notes": "Notes",
   "review.field.snippets": "Snippets",
   "review.field.reads_only": "Reads only",
@@ -1052,5 +1057,15 @@
   "review.value.needs_input": "Needs input",
   "review.value.true": "Yes",
   "review.value.false": "No",
-  "review.value.pass_with_minor_gaps": "Passed with minor gaps"
+  "review.value.pass_with_minor_gaps": "Passed with minor gaps",
+  "review.value.partially_satisfies": "Partially satisfies",
+  "review.value.high": "High",
+  "review.value.medium": "Medium",
+  "review.value.low": "Low",
+  "review.value.info": "Info",
+  "review.value.critical": "Critical",
+  "review.value.blocking": "Blocking",
+  "review.value.important": "Important",
+  "review.value.warning": "Warning",
+  "review.value.suggestion": "Suggestion"
 }
