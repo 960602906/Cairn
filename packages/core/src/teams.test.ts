@@ -381,6 +381,17 @@ describe('团队模板的定义合并（M7-09）', () => {
     const merged = applyTeamToAgentDefinition(BUILTIN_CODER, delegateTeam)
     expect(merged.delegation).toEqual(BUILTIN_CODER.delegation)
   })
+
+  it('非主控 Agent 不合并团队说明，避免成员去调编排工具', () => {
+    const merged = applyTeamToAgentDefinition(BUILTIN_EXPLORER, {
+      ...delegateTeam,
+      coordinator: BUILTIN_CODER.id,
+      members: [BUILTIN_EXPLORER.id, BUILTIN_TESTER.id],
+    })
+    expect(merged).toBe(BUILTIN_EXPLORER)
+    expect(merged.instructions).not.toContain('delegate tool')
+    expect(merged.instructions).not.toContain('run_pipeline')
+  })
 })
 
 describe('内置团队模板', () => {

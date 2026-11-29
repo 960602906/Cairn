@@ -501,8 +501,11 @@ const childEnvelope = z
   })
   .strict()
 
-/** 子运行的固定系统提示词后缀：要求只返回 JSON 信封。 */
+/** 子运行的固定系统提示词后缀：要求只返回 JSON 信封，且不要调用编排工具。 */
 export const DELEGATE_RESULT_INSTRUCTION =
+  'You are a delegated specialist completing the assigned brief. ' +
+  'Orchestration tools (delegate, review_loop, run_pipeline) are not available — do the work yourself with the tools you have. ' +
+  'Commands and relative paths run in the Workspace path listed under Environment; do not cd into other project copies. ' +
   'Return your final answer as a single JSON object with keys: ' +
   '{"status":"completed"|"needs_input","summary":string,"output"?:unknown,"question"?:string}. ' +
   'Do not wrap it in Markdown code fences. "summary" must be a concise result for the parent agent.'

@@ -5,6 +5,7 @@
 import { Repeat } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { ReviewLoopView } from '@cairn/core'
+import { Markdown } from './Markdown.js'
 import { cn } from './ui/index.js'
 
 const statusClass = (status: ReviewLoopView['status']): string => {
@@ -53,14 +54,18 @@ export function ReviewLoopCard({ loop }: { readonly loop: ReviewLoopView }) {
                 {t(`review.verdict.${round.verdict}`)}
               </span>
               {round.feedback !== undefined && (
-                <span className="min-w-0 flex-1 text-muted">{round.feedback}</span>
+                <div className="min-w-0 flex-1 overflow-x-auto text-muted [&_p]:my-1">
+                  <Markdown text={round.feedback} codeWrap />
+                </div>
               )}
             </li>
           ))}
         </ol>
       )}
       {loop.summary !== undefined && loop.summary !== '' && (
-        <p className="mt-2 text-note text-muted">{loop.summary}</p>
+        <div className="mt-2 overflow-x-auto text-note text-muted [&_p]:my-1">
+          <Markdown text={loop.summary} codeWrap />
+        </div>
       )}
     </section>
   )

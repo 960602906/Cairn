@@ -235,11 +235,14 @@ export function teamBrief(team: TeamDraftFields): string {
 /**
  * 选用团队模板（M7-09）：把模板的委派覆盖与协作说明并进主控 Agent 的定义。
  * 只影响这一次运行使用的定义，不改写 Agent 本身；模板里省略的策略字段沿用主控的设置。
+ * 协作说明（含 `delegate` / `run_pipeline` / `review_loop`）只给主控：成员 Agent 若误拿到
+ * 这些指令，会去调用自己没有的编排工具。
  */
 export function applyTeamToAgentDefinition(
   definition: AgentDefinition,
   team: TeamDraftFields,
 ): AgentDefinition {
+  if (definition.id !== team.coordinator) return definition
   // 模板的 `delegation` 是部分覆盖；显式去掉 `undefined`，让省略的字段沿用主控的设置。
   const overrides = Object.fromEntries(
     Object.entries(team.delegation ?? {}).filter(([, value]) => value !== undefined),

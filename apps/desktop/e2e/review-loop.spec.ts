@@ -136,7 +136,7 @@ test('maker 通过 checker 审查后显示审查循环卡片', async ({ launch, 
       // checker 的提示词里也带着 goal；最长的键优先，所以 checker 拿到判定，maker 拿到草案。
       replyByPrompt: {
         'Review whether the maker result':
-          '{"status":"completed","summary":"通过","output":{"verdict":"pass"}}',
+          '{"status":"completed","summary":"通过","output":{"verdict":"pass","summary":"没有阻塞问题","findings":[{"severity":"low","file":"README.md","line":1,"message":"措辞可更简洁"}]}}',
         写一份说明: '{"status":"completed","summary":"草案完成"}',
       },
     })

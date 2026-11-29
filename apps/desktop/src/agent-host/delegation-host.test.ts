@@ -180,6 +180,7 @@ function setup(options: SetupOptions = {}) {
   const onError = vi.fn()
   const runtimeTools: Record<string, readonly { name: string; description: string }[]> = {}
   const systemPrompts: Record<string, string> = {}
+  const preparedSystemPrompts: Record<string, string[]> = {}
   const createdRuntimes: string[] = []
   const workspacePaths: string[] = []
   const sandboxConfigs: (HostSandboxConfig | undefined)[] = []
@@ -214,10 +215,24 @@ function setup(options: SetupOptions = {}) {
       const base = new FakeRuntime(scripts[model.modelId] ?? { turns: [] })
       const runtime: AgentRuntime = {
         id: `spy-${model.modelId}`,
-        createSession: (sessionInit) => {
+        createSession: async (sessionInit) => {
           runtimeTools[model.modelId] = sessionInit.tools
           systemPrompts[model.modelId] = sessionInit.systemPrompt
-          return base.createSession(sessionInit)
+          const session = await base.createSession(sessionInit)
+          const prepared = (preparedSystemPrompts[model.modelId] ??= [])
+          return {
+            prompt: (input) => session.prompt(input),
+            steer: (input) => session.steer(input),
+            abort: (reason) => session.abort(reason),
+            onEvent: (listener) => session.onEvent(listener),
+            exportHistory: () => session.exportHistory(),
+            setSystemPrompt: (prompt: string) => {
+              prepared.push(prompt)
+              session.setSystemPrompt?.(prompt)
+            },
+            setTools: (tools) => session.setTools?.(tools),
+            dispose: () => session.dispose(),
+          }
         },
       }
       return { runtime, model: fakeModel(model) }
@@ -325,6 +340,7 @@ function setup(options: SetupOptions = {}) {
     host,
     runtimeTools,
     systemPrompts,
+    preparedSystemPrompts,
     createdRuntimes,
     workspacePaths,
     sandboxConfigs,
@@ -934,6 +950,12 @@ describe('host isolated workspace (M4-08)', () => {
     // 父运行与子运行的工具都拿到正确的工作区根
     expect(h.workspacePaths).toEqual(['/work', isolated])
     expect(h.systemPrompts['reviewer']).toContain(isolated)
+    // prepareTurn 之后仍指向隔离工作区，且提醒不要调用编排工具
+    const prepared = h.preparedSystemPrompts['reviewer'] ?? []
+    expect(prepared.length).toBeGreaterThan(0)
+    expect(prepared.at(-1)).toContain(isolated)
+    expect(prepared.at(-1)).not.toContain('Workspace: /work\n')
+    expect(prepared.at(-1)).toContain('delegate, review_loop, run_pipeline')
     // 子运行使用自己的检查点位置，并把 .git 文件排除在外
     expect(openCheckpoints).toHaveBeenCalledWith(
       expect.objectContaining({

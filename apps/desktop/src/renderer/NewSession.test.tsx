@@ -162,6 +162,13 @@ describe('NewSession welcome', () => {
     expect(request).not.toHaveBeenCalledWith('session.create', expect.anything())
   })
 
+  it('zh-CN starter chip does not repeat 复 in 修复', async () => {
+    setup()
+    const chip = await screen.findByRole('button', { name: '找出并修复当前失败的测试' })
+    expect(chip.textContent).toBe('找出并修复当前失败的测试')
+    expect(chip.textContent).not.toContain('修复复')
+  })
+
   it('stays on the welcome page until the first message is sent', async () => {
     let release!: () => void
     const promptSent = new Promise<{ messageId: string }>((resolve) => {

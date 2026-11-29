@@ -484,6 +484,8 @@ export function createRunSupervisor(options: RunSupervisorOptions): RunSuperviso
       limits,
       runtime,
       model,
+      // 子运行（带 parentRunId）不能回退到父运行的 prepareTurn / tools / sessionBrief：
+      // 父级会换上主工作区路径与编排工具说明，子运行就会 cd 错目录或去调没有的 delegate。
       ...(ctx.systemPrompt !== undefined
         ? { systemPrompt: ctx.systemPrompt }
         : options.systemPrompt !== undefined
@@ -491,7 +493,7 @@ export function createRunSupervisor(options: RunSupervisorOptions): RunSuperviso
           : {}),
       ...(ctx.prepareTurn
         ? { prepareTurn: ctx.prepareTurn }
-        : options.prepareTurn
+        : init.parentRunId === undefined && options.prepareTurn
           ? { prepareTurn: options.prepareTurn }
           : {}),
       ...(ctx.summarize
@@ -501,7 +503,7 @@ export function createRunSupervisor(options: RunSupervisorOptions): RunSuperviso
           : {}),
       ...(ctx.sessionBrief
         ? { sessionBrief: ctx.sessionBrief }
-        : options.sessionBrief
+        : init.parentRunId === undefined && options.sessionBrief
           ? { sessionBrief: options.sessionBrief }
           : {}),
       ...(ctx.onModelCall
@@ -514,7 +516,11 @@ export function createRunSupervisor(options: RunSupervisorOptions): RunSuperviso
         : options.onModelCallError
           ? { onModelCallError: options.onModelCallError }
           : {}),
-      ...(ctx.tools ? { tools: ctx.tools } : options.tools ? { tools: options.tools } : {}),
+      ...(ctx.tools
+        ? { tools: ctx.tools }
+        : init.parentRunId === undefined && options.tools
+          ? { tools: options.tools }
+          : {}),
       ...(ctx.executeTool
         ? { executeTool: ctx.executeTool }
         : options.executeTool

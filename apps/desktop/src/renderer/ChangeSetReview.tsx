@@ -16,6 +16,7 @@ import { changeSetDiffContent, changeSetFileKind } from './change-set-patch.js'
 import { ChangeCounts, DiffCard, KindBadge, RatioBlocks } from './DiffCard.js'
 import { FileTypeIcon } from './file-icons.js'
 import { languageForPath } from './languages.js'
+import { PathLabel } from './PathLabel.js'
 import { useSessionStore } from './store-context.js'
 import {
   Button,
@@ -104,9 +105,7 @@ function FileRow({
         className="group/file flex h-9 w-full items-center gap-2 px-3 text-left text-note hover:bg-hover"
       >
         <FileTypeIcon name={file.path} />
-        <span className="min-w-0 truncate font-mono text-[12px]" title={file.path}>
-          {file.path}
-        </span>
+        <PathLabel path={file.path} className="min-w-0 flex-1" nameClassName="font-normal" />
         <KindBadge kind={kind} />
         <FileStatusBadge status={file.status} />
         <span className="ml-auto flex shrink-0 items-center gap-2">

@@ -14,7 +14,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { sessionStatus } from '@cairn/core'
 import type { FileContent, SessionStatus } from '@cairn/protocol'
-import { splitPath } from './CodeCard.js'
+import { PathLabel } from './PathLabel.js'
 import { ChangeCounts, DiffCard, KindBadge, RatioBlocks, type DiffContent } from './DiffCard.js'
 import { fileEntries, totals, turnEntries, type FileEntry } from './file-changes.js'
 import { FileTypeIcon } from './file-icons.js'
@@ -186,7 +186,6 @@ export function FileChangeList({
     <ul className="divide-y-[0.5px] divide-hair">
       {visible.map((entry) => {
         const expanded = inline && open.has(entry.path)
-        const { dir, name } = splitPath(entry.path)
         return (
           <li key={entry.path}>
             <button
@@ -202,10 +201,7 @@ export function FileChangeList({
               className="group/file flex h-9 w-full items-center gap-2 px-3 text-left text-note hover:bg-hover"
             >
               <FileTypeIcon name={entry.path} />
-              <span className="min-w-0 truncate font-mono text-[12px]" title={entry.path}>
-                <span className="text-muted">{dir}</span>
-                <span className="text-fg">{name}</span>
-              </span>
+              <PathLabel path={entry.path} className="min-w-0 flex-1" nameClassName="font-normal" />
               <KindBadge kind={entry.kind} />
               <span className="ml-auto flex shrink-0 items-center gap-2">
                 {entry.revertedHunks > 0 && (
