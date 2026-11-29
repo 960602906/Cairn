@@ -43,7 +43,7 @@ describe('SandboxBadge', () => {
     expect(el.getAttribute('title')).toBe('沙箱：工作区可写 · 无网络')
   })
 
-  it('marks an unsandboxed command in the danger color with the reason', () => {
+  it('marks an unsandboxed command in the warn color with the reason', () => {
     badge({
       execution: execution({
         enforced: false,
@@ -53,7 +53,7 @@ describe('SandboxBadge', () => {
     })
     const el = screen.getByTestId('sandbox-badge')
     expect(el.getAttribute('data-sandbox-enforced')).toBe('false')
-    expect(el.className).toContain('text-danger')
+    expect(el.className).toContain('text-warn')
     expect(el.textContent).toBe('未沙箱化：这条命令不使用沙箱')
     expect(el.getAttribute('title')).toContain('这条命令将在命令沙箱之外运行')
   })

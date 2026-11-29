@@ -289,11 +289,7 @@ export function ApprovalCard({
           className="mb-3 flex flex-col gap-1.5 rounded-item bg-sunk px-3 py-2"
         >
           <SandboxBadge execution={sandbox} />
-          {sandboxInfo.warning && (
-            <p className={cn('text-note', sandbox.enforced ? 'text-muted' : 'text-danger')}>
-              {sandboxInfo.warning}
-            </p>
-          )}
+          {sandboxInfo.warning && <p className="text-note text-muted">{sandboxInfo.warning}</p>}
         </div>
       )}
       <div className="mb-3 text-note text-muted">
@@ -354,14 +350,12 @@ export function ApprovalCard({
   )
 }
 
-/** 当前会话的未决审批；没有时不显示。 */
+/** 当前会话的未决审批；没有时不显示。含子运行审批（成员输出已进消息流，不再挂在委派卡片上）。 */
 export function ApprovalList() {
   const { t } = useTranslation('session')
-  const all = useSessionStore((s) =>
+  const approvals = useSessionStore((s) =>
     s.activeSessionId === undefined ? NONE : (s.approvals[s.activeSessionId] ?? NONE),
   )
-  // 子运行的审批显示在对应的委派卡片里，避免同一个审批出现两次（M4-05）。
-  const approvals = all.filter((approval) => approval.parentRunId === undefined)
   if (approvals.length === 0) return null
   return (
     <section aria-label={t('approval.region')} className="flex flex-col gap-3.5">
@@ -369,7 +363,7 @@ export function ApprovalList() {
         <ApprovalCard
           key={approval.approvalId}
           approval={approval}
-          active={all[0]?.approvalId === approval.approvalId}
+          active={approvals[0]?.approvalId === approval.approvalId}
         />
       ))}
     </section>

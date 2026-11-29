@@ -1,8 +1,8 @@
 /**
- * 委派卡片（M4-05，多 Agent 协作 §13.1）：父运行对话里的并行子任务。
+ * 委派卡片（M4-05，多 Agent 协作 §13.1）：子 Agent 详情与后台任务等处仍复用状态徽章与命名。
  *
- * 卡片显示 Agent、任务、状态与用量；点击在右侧工作台打开子 Agent 详情（过程树、改动入口）。
- * 子运行的审批也显示在这里，不与父运行的审批重复。写入类子运行完成后提供改动入口。
+ * 主对话流不再以本卡片作为成员输出的主界面；成员助手消息按分组头穿插进 MessageStream。
+ * 卡片组件保留给详情面板与测试，以及可能的紧凑次级入口。
  */
 import { ChevronRight, FileDiff, GitBranch } from 'lucide-react'
 import { useTranslation } from 'react-i18next'

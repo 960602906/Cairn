@@ -1,6 +1,6 @@
 /**
- * 多 Agent 委派界面（M4-05）：父运行并行派出两个只读子运行，对话里显示委派卡片；
- * 点击卡片在右侧工作台打开子 Agent 详情，按需读取该子运行的只读过程树。
+ * 多 Agent 委派界面（M4-05）：父运行并行派出两个只读子运行，成员助手消息进主消息流；
+ * 从右侧「后台任务」打开子 Agent 详情，按需读取该子运行的只读过程树。
  */
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
@@ -155,25 +155,23 @@ test('并行子运行的委派卡片与运行树', async ({ launch, userData }) 
     await setAgentOnSession(window, '委派会话', { id: lead.agentId, version: lead.version })
 
     await sendPrompt(window, '并行检查')
-    const loginCard = window.getByRole('article', { name: /委派任务：检查登录流程/ })
-    await expect(loginCard).toBeVisible({ timeout: 30_000 })
-    await expect(window.getByRole('article', { name: /委派任务：检查权限规则/ })).toBeVisible()
     await expect(
       window.getByRole('list', { name: '消息' }).getByText('父运行完成').first(),
     ).toBeVisible({ timeout: 30_000 })
+    await expect(window.getByText('只读检查员').first()).toBeVisible({ timeout: 30_000 })
     await expect(runStatus(window)).toHaveText('空闲', { timeout: 30_000 })
+    await expect(window.getByRole('article', { name: /委派任务/ })).toHaveCount(0)
 
-    // 点击委派卡片：右侧工作台打开「子 Agent」详情并读取子运行的运行树；
-    // 卡片本身不再内联运行树，审批仍留在卡片里。
-    await loginCard.getByRole('button', { name: /检查登录流程/ }).click()
+    // 从 /delegation 打开子 Agent 详情并读取运行树；后台任务列表同样能看到这两条。
+    const composer = window.getByLabel('输入消息')
+    await composer.fill('/delegation')
+    await composer.press('Enter')
     const detail = sessionPanel(window).getByRole('region', { name: '子 Agent' })
-    await expect(detail).toBeVisible()
+    await expect(detail).toBeVisible({ timeout: 15_000 })
     await expect(detail.getByRole('list', { name: '运行树' })).toBeVisible({ timeout: 15_000 })
     await expect(detail.getByText('只读检查员').first()).toBeVisible()
     await expect(detail.getByRole('button', { name: /第 1 轮/ })).toBeVisible()
-    await expect(loginCard.getByRole('list', { name: '运行树' })).toHaveCount(0)
 
-    // 同一批子运行也出现在工作台的「后台任务」里。
     await sessionPanel(window).getByRole('button', { name: '打开其他面板' }).click()
     await window.getByRole('menuitem', { name: '后台' }).click()
     const finished = sessionPanel(window).getByRole('region', { name: '已完成' })

@@ -28,7 +28,7 @@ export function SandboxBadge({
       title={labels.warning ? `${labels.summary} — ${labels.warning}` : labels.summary}
       className={cn(
         'inline-flex min-w-0 items-center gap-1 rounded-[5px] border-[0.5px] border-current/25 px-1.5 py-0.5 text-[11.5px] whitespace-nowrap',
-        execution.enforced ? 'text-muted' : 'text-danger',
+        execution.enforced ? 'text-muted' : 'text-warn',
         compact && 'max-w-[230px]',
         className,
       )}

@@ -5,10 +5,14 @@
  * 消息完成时投影移除对应的进行中消息，因此同一条消息不会出现两次。
  *
  * M2-03：用户消息是右对齐的气泡；助手正文按 Markdown 渲染；思考过程可展开；每轮结束后最后一条助手消息下面
- * 是轮次操作（复制，模型名与 token 数）。作者名只给读屏（sr-only）。
+ * 是轮次操作（复制，模型名与 token 数）。用户作者名只给读屏（sr-only）；助手分组头显示 16px AgentAvatar
+ * 与本地化名称（单 Agent 与团队会话皆然）。
  * M2-07：这一轮有文件改动时，轮次操作上面是“本轮变更”（`FileChanges.tsx`）。
  * M2-08：每轮的用户消息上方是检查点分隔线，轮次操作中有“撤销本轮”，恢复之后显示恢复标记
  * （`Checkpoints.tsx`）。
+ *
+ * 团队会话：子 Agent 的助手消息按 seq 穿插进同一条消息流，用分组头区分说话者；委派任务卡不再作为
+ * 成员输出的主界面。子运行注入的用户消息（任务提示）仍隐藏。协作仍是委派/交接，不是群聊讨论模式。
  *
  * 执行过程（`groupMessages`）：同一轮里连续的思考与工具调用归成一个活动组，默认折叠，组头说最新一步；
  * 助手写的正文（包括中途的说明）一律在折叠之外，按时间顺序穿插在活动组之间。单步工具调用同样走活动组。
@@ -45,7 +49,6 @@ import {
   goalUsage,
   rootRun,
   type AssistantMessageView,
-  type DelegationView,
   type GoalView,
   type LiveMessageView,
   type MessageView,
@@ -62,6 +65,7 @@ import type { TokenUsage } from '@cairn/protocol'
 import { translateError, type I18nInstance, type TFunction } from '@cairn/i18n'
 import {
   isAgentDraftRef,
+  type AgentSummary,
   type ContentPart,
   type ErrorInfo,
   type MentionLines,
@@ -82,7 +86,6 @@ import { FileTypeIcon } from './file-icons.js'
 import { TurnChanges } from './FileChanges.js'
 import { formatGoalDuration, goalDetailText } from './goal-display.js'
 import { formatTokens } from './settings/providers-model.js'
-import { DelegationCard } from './DelegationCard.js'
 import { Markdown } from './Markdown.js'
 import { PlanSummaryCard } from './PlanCard.js'
 import { PipelineCard } from './PipelineCard.js'
@@ -117,6 +120,47 @@ import {
 } from './ui/index.js'
 import { AgentAvatar } from './agents/AgentAvatar.js'
 import { agentName, localized } from './agents/model.js'
+
+/** 流里要展示的消息：顶层全部保留；子运行只保留助手消息（隐藏委派注入的任务用户消息）。 */
+function isStreamMessage(message: MessageView, runs: SessionView['runs'] | undefined): boolean {
+  const run = runs?.[message.runId]
+  if (run === undefined || run.parentRunId === undefined) return true
+  return message.role === 'assistant'
+}
+
+/** 解析运行对应的 Agent 头像与本地化名称；目录没有时退回内置编码 Agent 或 id。 */
+function resolveAgentDisplay(
+  run: SessionView['runs'][string] | undefined,
+  agents: readonly AgentSummary[],
+  language: string,
+  t: TFunction,
+): { readonly summary: AgentSummary | undefined; readonly displayName: string | undefined } {
+  const agent = run?.agent
+  if (agent === undefined) return { summary: undefined, displayName: undefined }
+  const summary = agents.find((item) => item.agentId === agent.id)
+  const displayName = summary
+    ? agentName(summary, language)
+    : agent.id === 'builtin.coder'
+      ? t('composer.agent.default')
+      : agent.id
+  return { summary, displayName }
+}
+
+/** 分组头：新的说话者开始时显示；同一轮同一运行的后续块不重复。 */
+function AgentBadgeHeader({
+  summary,
+  displayName,
+}: {
+  readonly summary: AgentSummary | undefined
+  readonly displayName: string
+}) {
+  return (
+    <div className="mb-1.5 flex items-center gap-1.5 text-note font-medium text-fg2">
+      <AgentAvatar icon={summary?.icon} color={summary?.color} size={16} />
+      <span>{displayName}</span>
+    </div>
+  )
+}
 
 /** 本轮结束后，最后一条助手消息下面的操作：复制本轮回复、撤销本轮。 */
 function TurnActions({
@@ -960,13 +1004,13 @@ export interface TurnFooter {
  * 返回 messageId → 本轮所有助手回复的文本。
  */
 export function turnFooters(view: SessionView): ReadonlyMap<string, TurnFooter> {
-  const running = rootRun(view)?.turn
-  const runningTurn = running?.status === 'running' ? running.turnId : undefined
+  const runningTurnIds = new Set(
+    Object.values(view.runs)
+      .filter((run) => run.turn?.status === 'running')
+      .map((run) => run.turn!.turnId),
+  )
   const footers = new Map<string, TurnFooter>()
-  const messages = view.messages.filter((message) => {
-    const run = view.runs[message.runId]
-    return run === undefined || run.parentRunId === undefined
-  })
+  const messages = view.messages.filter((message) => isStreamMessage(message, view.runs))
   const texts: string[] = []
   messages.forEach((message, index) => {
     if (message.role === 'user') {
@@ -976,8 +1020,12 @@ export function turnFooters(view: SessionView): ReadonlyMap<string, TurnFooter> 
     const text = textOf(message.content)
     if (text !== '') texts.push(text)
     const next = messages[index + 1]
-    const lastOfTurn = next === undefined || next.role === 'user' || next.turnId !== message.turnId
-    if (!lastOfTurn || (message.turnId !== undefined && message.turnId === runningTurn)) return
+    const lastOfTurn =
+      next === undefined ||
+      next.role === 'user' ||
+      next.turnId !== message.turnId ||
+      next.runId !== message.runId
+    if (!lastOfTurn || (message.turnId !== undefined && runningTurnIds.has(message.turnId))) return
     if (next === undefined && Object.keys(view.live).length > 0) return
     footers.set(message.messageId, { text: texts.join('\n\n') })
     texts.length = 0
@@ -1120,9 +1168,17 @@ function Message({
   /** 点击消息里的文件：在右侧打开并定位到行。 */
   readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
 }) {
-  const { t } = useTranslation('session')
+  const { t, i18n } = useTranslation('session')
   const agents = useSessionStore((s) => s.agents) ?? []
-  const { i18n } = useTranslation('session')
+  const run = view.runs[message.runId]
+  const isRootRun = run === undefined || run.parentRunId === undefined
+  const { summary: agentSummary, displayName: agentDisplayName } = resolveAgentDisplay(
+    run,
+    agents,
+    i18n.language,
+    t,
+  )
+  const showAgentBadge = !continued && agentDisplayName !== undefined
   const cards = [
     ...plans.map((plan) => <PlanSummaryCard key={plan.planId} plan={plan} onOpen={onOpenPlan} />),
     ...reviewLoops.map((loop) => <ReviewLoopCard key={loop.reviewId} loop={loop} />),
@@ -1171,26 +1227,9 @@ function Message({
     <li className={cn(continued ? '-mt-3.5 text-fg' : 'text-fg', entering && 'animate-message-in')}>
       {marks}
       <strong className="sr-only">{t('message.assistant')}</strong>
-      {(() => {
-        const run = view.runs[message.runId]
-        const showAgentBadge =
-          view.runOrder.filter((runId) => view.runs[runId]?.parentRunId === undefined).length > 1 &&
-          !continued
-        const agent = run?.agent
-        const agentSummary = agent ? agents.find((a) => a.agentId === agent.id) : undefined
-        const agentDisplayName = agentSummary
-          ? agentName(agentSummary, i18n.language)
-          : agent?.id === 'builtin.coder'
-            ? t('composer.agent.default')
-            : agent?.id
-        if (!showAgentBadge || !agentDisplayName) return null
-        return (
-          <div className="mb-1.5 flex items-center gap-1.5 text-note font-medium text-fg2">
-            <AgentAvatar icon={agentSummary?.icon} color={agentSummary?.color} size={16} />
-            <span>{agentDisplayName}</span>
-          </div>
-        )
-      })()}
+      {showAgentBadge && agentDisplayName !== undefined && (
+        <AgentBadgeHeader summary={agentSummary} displayName={agentDisplayName} />
+      )}
       {message.reasoning && message.reasoning.text !== '' && (
         <Reasoning text={message.reasoning.text} />
       )}
@@ -1216,7 +1255,7 @@ function Message({
       )}
       {footer && (
         <TurnActions text={footer.text}>
-          {message.turnId !== undefined && (
+          {isRootRun && message.turnId !== undefined && (
             <>
               <RegenerateButton
                 view={view}
@@ -1254,15 +1293,30 @@ function EmptyStream() {
   )
 }
 
-/** 同一轮中紧跟在助手消息之后的助手消息。 */
+/** 同一轮同一运行中紧跟在助手消息之后的助手块（换人说话时重新显示分组头）。 */
 const continues = (
   previous: MessageView | undefined,
-  next: { readonly role?: string; readonly turnId: string | undefined },
+  next: { readonly role?: string; readonly turnId: string | undefined; readonly runId?: string },
 ) =>
   previous?.role === 'assistant' &&
   next.role !== 'user' &&
   previous.turnId !== undefined &&
-  previous.turnId === next.turnId
+  previous.turnId === next.turnId &&
+  (next.runId === undefined || previous.runId === next.runId)
+
+/**
+ * 是否为本运行本轮的最后一条：子 Agent 消息穿插其间时，不能只看下一条的 turnId。
+ */
+function isLastOfRunTurn(messages: readonly MessageView[], index: number): boolean {
+  const message = messages[index]
+  if (message === undefined || message.turnId === undefined) return true
+  for (let i = index + 1; i < messages.length; i++) {
+    const next = messages[i]!
+    if (next.role === 'user') return true
+    if (next.turnId === message.turnId && next.runId === message.runId) return false
+  }
+  return true
+}
 
 function LiveMessage({
   live,
@@ -1284,28 +1338,21 @@ function LiveMessage({
   const { t, i18n } = useTranslation('session')
   const agents = useSessionStore((s) => s.agents) ?? []
   const run = view?.runs[live.runId]
-  const showAgentBadge =
-    view !== undefined &&
-    view.runOrder.filter((runId) => view.runs[runId]?.parentRunId === undefined).length > 1 &&
-    !continued
-  const agent = run?.agent
-  const agentSummary = agent ? agents.find((a) => a.agentId === agent.id) : undefined
-  const agentDisplayName = agentSummary
-    ? agentName(agentSummary, i18n.language)
-    : agent?.id === 'builtin.coder'
-      ? t('composer.agent.default')
-      : agent?.id
+  const { summary: agentSummary, displayName: agentDisplayName } = resolveAgentDisplay(
+    run,
+    agents,
+    i18n.language,
+    t,
+  )
+  const showAgentBadge = !continued && agentDisplayName !== undefined
   return (
     <li
       aria-busy="true"
       className={cn(continued ? '-mt-3.5 text-fg' : 'text-fg', entering && 'animate-message-in')}
     >
       <strong className="sr-only">{t('message.assistant')}</strong>
-      {showAgentBadge && agentDisplayName && (
-        <div className="mb-1.5 flex items-center gap-1.5 text-note font-medium text-fg2">
-          <AgentAvatar icon={agentSummary?.icon} color={agentSummary?.color} size={16} />
-          <span>{agentDisplayName}</span>
-        </div>
+      {showAgentBadge && agentDisplayName !== undefined && (
+        <AgentBadgeHeader summary={agentSummary} displayName={agentDisplayName} />
       )}
       {live.reasoning !== '' && <Reasoning text={live.reasoning} live={live.text === ''} />}
       {live.text !== '' && (
@@ -1563,7 +1610,7 @@ export function MessageStream({
   readonly onOpenChanges?: ((changeSetId?: string) => void) | undefined
   /** 点击目标结束卡的“查看目标”：在右侧工作台打开目标面板。 */
   readonly onOpenGoal?: (() => void) | undefined
-  /** 点击委派卡片：在右侧工作台打开子 Agent 详情。 */
+  /** @deprecated 成员输出已进消息流；保留以免调用方立刻报错，现已忽略。 */
   readonly onOpenRun?: ((runId: string) => void) | undefined
   /** 审批状态所属的会话；省略时使用当前选中的会话。 */
   readonly sessionId?: string | undefined
@@ -1572,6 +1619,7 @@ export function MessageStream({
   /** 点击消息里的文件：在右侧打开并定位到行。 */
   readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
 }) {
+  void onOpenRun
   const { t, i18n } = useTranslation('session')
   const openPlan = useStableCallback(onOpenPlan) ?? noopPlan
   const openChanges = useStableCallback(onOpenChanges)
@@ -1590,42 +1638,42 @@ export function MessageStream({
   const viewRunOrder = view?.runOrder
   // 流式增量不改消息与运行：按它们缓存，下面依赖 `messages` 的 useMemo 才能命中
   const messages = useMemo<readonly MessageView[]>(
-    () =>
-      viewMessages?.filter((message) => {
-        const run = viewRuns?.[message.runId]
-        return run === undefined || run.parentRunId === undefined
-      }) ?? NO_MESSAGES,
+    () => viewMessages?.filter((message) => isStreamMessage(message, viewRuns)) ?? NO_MESSAGES,
     [viewMessages, viewRuns],
   )
   const groupedItems = useMemo(() => groupMessages(messages), [messages])
+  /** 顶层消息：编辑 / 重新生成的轮次序号只数用户可见的顶层轮次，子 Agent 轮次不算。 */
+  const rootMessages = useMemo(
+    () =>
+      messages.filter((message) => {
+        const run = viewRuns?.[message.runId]
+        return run === undefined || run.parentRunId === undefined
+      }),
+    [messages, viewRuns],
+  )
   /** 轮次序号（编辑 / 重新生成时判断后面还有几轮）；只数顶层运行的消息，子 Agent 的轮次不算。 */
   const turns = useMemo(() => {
     const numbers = new Map<string, number>()
-    for (const message of messages) {
+    for (const message of rootMessages) {
       if (message.turnId !== undefined && !numbers.has(message.turnId)) {
         numbers.set(message.turnId, numbers.size + 1)
       }
     }
     return numbers
-  }, [messages])
+  }, [rootMessages])
   /** 每轮的第一条用户消息：只有它能作为编辑重发的起点。 */
   const turnStarts = useMemo(() => {
     const seen = new Set<string>()
     const starts = new Set<string>()
-    for (const message of messages) {
+    for (const message of rootMessages) {
       if (message.role !== 'user' || message.turnId === undefined) continue
       if (seen.has(message.turnId)) continue
       seen.add(message.turnId)
       starts.add(message.messageId)
     }
     return starts
-  }, [messages])
-  const live = Object.values(view?.live ?? {})
-    .filter((message) => {
-      const run = view?.runs[message.runId]
-      return run === undefined || run.parentRunId === undefined
-    })
-    .sort((a, b) => a.startedAt - b.startedAt)
+  }, [rootMessages])
+  const live = Object.values(view?.live ?? {}).sort((a, b) => a.startedAt - b.startedAt)
   const enteringIds = useEnteringIds([
     ...messages.map((message) => message.messageId),
     ...live.map((message) => message.messageId),
@@ -1778,16 +1826,6 @@ export function MessageStream({
       ),
     [viewPipelines, messageTurnIds],
   )
-  const delegationsByTurn = useMemo(() => {
-    const map = new Map<string, DelegationView[]>()
-    for (const delegation of view?.delegations ?? []) {
-      if (delegation.turnId === undefined) continue
-      const list = map.get(delegation.turnId) ?? []
-      list.push(delegation)
-      map.set(delegation.turnId, list)
-    }
-    return map
-  }, [view?.delegations])
   /** 结束了、且有可挂靠轮次的目标：在该轮消息后插入结果卡。 */
   const endedGoalsByTurn = useMemo(() => {
     const map = new Map<string, GoalView[]>()
@@ -1800,23 +1838,6 @@ export function MessageStream({
     }
     return map
   }, [view?.goalOrder, view?.goals])
-  // 已经挂在某一轮“最后一条消息”后面的委派；其余（尚无轮次、或本轮还在继续写、只有 live）
-  // 排在流末尾，避免子 Agent 跑完后卡片从对话里消失、只剩工具行。
-  const anchoredDelegationIds = useMemo(() => {
-    const ids = new Set<string>()
-    messages.forEach((message, index) => {
-      const next = messages[index + 1]
-      const lastOfTurn = next === undefined || next.turnId !== message.turnId
-      if (!lastOfTurn || message.turnId === undefined) return
-      for (const delegation of delegationsByTurn.get(message.turnId) ?? []) {
-        ids.add(delegation.childRunId)
-      }
-    })
-    return ids
-  }, [messages, delegationsByTurn])
-  const orphanDelegations = (view?.delegations ?? []).filter(
-    (item) => !anchoredDelegationIds.has(item.childRunId),
-  )
   const projectId =
     view?.info?.projectPath === undefined
       ? undefined
@@ -1851,11 +1872,9 @@ export function MessageStream({
           if (item.kind === 'message') {
             const message = item.message
             const previous = messages[item.index - 1]?.seq ?? 0
-            const next = messages[item.index + 1]
             // 工具调用在后面的活动组里时，轮次末尾的内容由活动组显示
             const toolsFollow = item.toolsFollow === true
-            const lastOfTurn =
-              !toolsFollow && (next === undefined || next.turnId !== message.turnId)
+            const lastOfTurn = !toolsFollow && isLastOfRunTurn(messages, item.index)
             const teamChange = teamDividers.byMessage.get(message.messageId)
             const switchInfo =
               teamChange === undefined ? switchedRuns.get(message.messageId) : undefined
@@ -1897,19 +1916,6 @@ export function MessageStream({
                 />
                 {lastOfTurn &&
                   message.turnId !== undefined &&
-                  (delegationsByTurn.get(message.turnId) ?? []).map((delegation) => (
-                    <li key={delegation.childRunId} className="list-none">
-                      <DelegationCard
-                        sessionId={view.sessionId}
-                        view={view}
-                        delegation={delegation}
-                        onOpenChanges={openChanges}
-                        {...(onOpenRun === undefined ? {} : { onOpenRun })}
-                      />
-                    </li>
-                  ))}
-                {lastOfTurn &&
-                  message.turnId !== undefined &&
                   (endedGoalsByTurn.get(message.turnId) ?? []).map((goal) => (
                     <li key={`goal-${goal.goalId}`} className="list-none">
                       <GoalEndedCard
@@ -1930,8 +1936,7 @@ export function MessageStream({
           const firstIndex = item.indices[0]!
           const lastIndex = item.indices[item.indices.length - 1]!
           const previous = messages[firstIndex - 1]?.seq ?? 0
-          const nextMsg = messages[lastIndex + 1]
-          const lastOfTurn = nextMsg === undefined || nextMsg.turnId !== item.turnId
+          const lastOfTurn = isLastOfRunTurn(messages, lastIndex)
           // 接在同一条消息的正文后面：切换分隔线、标记与 Agent 名已经随正文显示过
           const teamChange = teamDividers.byMessage.get(firstMsg.messageId)
           const switchInfo =
@@ -1954,16 +1959,14 @@ export function MessageStream({
           )
 
           const run = view.runs[firstMsg.runId]
-          const showAgentBadge =
-            view.runOrder.filter((runId) => view.runs[runId]?.parentRunId === undefined).length >
-              1 && !continued
-          const agent = run?.agent
-          const agentSummary = agent ? agents.find((a) => a.agentId === agent.id) : undefined
-          const agentDisplayName = agentSummary
-            ? agentName(agentSummary, i18n.language)
-            : agent?.id === 'builtin.coder'
-              ? t('composer.agent.default')
-              : agent?.id
+          const isRootRun = run === undefined || run.parentRunId === undefined
+          const { summary: agentSummary, displayName: agentDisplayName } = resolveAgentDisplay(
+            run,
+            agents,
+            i18n.language,
+            t,
+          )
+          const showAgentBadge = !continued && agentDisplayName !== undefined
 
           const plans = turnItems(plansByTurn, lastOfTurn, lastMsg.turnId)
           const loops = turnItems(loopsByTurn, lastOfTurn, lastMsg.turnId)
@@ -2003,11 +2006,8 @@ export function MessageStream({
               >
                 {marks}
                 <strong className="sr-only">{t('message.assistant')}</strong>
-                {showAgentBadge && agentDisplayName && (
-                  <div className="mb-1.5 flex items-center gap-1.5 text-note font-medium text-fg2">
-                    <AgentAvatar icon={agentSummary?.icon} color={agentSummary?.color} size={16} />
-                    <span>{agentDisplayName}</span>
-                  </div>
+                {showAgentBadge && agentDisplayName !== undefined && (
+                  <AgentBadgeHeader summary={agentSummary} displayName={agentDisplayName} />
                 )}
                 <TurnActivityGroup
                   steps={item.steps}
@@ -2034,7 +2034,7 @@ export function MessageStream({
                 )}
                 {footer && (
                   <TurnActions text={footer.text}>
-                    {lastMsg.turnId !== undefined && (
+                    {isRootRun && lastMsg.turnId !== undefined && (
                       <>
                         <RegenerateButton
                           view={view}
@@ -2050,19 +2050,6 @@ export function MessageStream({
                 {cards}
                 {restoresForMsg && <RestoreMarks view={view} restores={restoresForMsg} />}
               </li>
-              {lastOfTurn &&
-                lastMsg.turnId !== undefined &&
-                (delegationsByTurn.get(lastMsg.turnId) ?? []).map((delegation) => (
-                  <li key={delegation.childRunId} className="list-none">
-                    <DelegationCard
-                      sessionId={view.sessionId}
-                      view={view}
-                      delegation={delegation}
-                      onOpenChanges={openChanges}
-                      {...(onOpenRun === undefined ? {} : { onOpenRun })}
-                    />
-                  </li>
-                ))}
               {lastOfTurn &&
                 lastMsg.turnId !== undefined &&
                 (endedGoalsByTurn.get(lastMsg.turnId) ?? []).map((goal) => (
@@ -2128,17 +2115,6 @@ export function MessageStream({
             resolvePaths={resolvePaths}
             onOpenFile={onOpenFile}
           />
-        ))}
-        {orphanDelegations.map((delegation) => (
-          <li key={delegation.childRunId} className="list-none">
-            <DelegationCard
-              sessionId={view.sessionId}
-              view={view}
-              delegation={delegation}
-              onOpenChanges={openChanges}
-              {...(onOpenRun === undefined ? {} : { onOpenRun })}
-            />
-          </li>
         ))}
       </ol>
       {runningKey !== undefined && !tailIsLive && <RunningIndicator text={t(runningKey)} />}
