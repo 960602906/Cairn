@@ -48,8 +48,16 @@ export interface RunningApp {
 /** 优雅退出超时后强杀，避免 mock 已关、宿主挂起时 `app.close()` 拖垮整条用例。 */
 const CLOSE_TIMEOUT_MS = 15_000
 
-async function closeElectron(app: ElectronApplication): Promise<void> {
-  const pid = app.process().pid
+function forceKill(pid: number | undefined): void {
+  if (pid === undefined) return
+  try {
+    process.kill(pid, 'SIGKILL')
+  } catch {
+    // 进程已退出（例如用例里点了关闭按钮）
+  }
+}
+
+async function closeElectron(app: ElectronApplication, pid: number | undefined): Promise<void> {
   let settled = false
   await new Promise<void>((resolve) => {
     const finish = () => {
@@ -58,15 +66,10 @@ async function closeElectron(app: ElectronApplication): Promise<void> {
       resolve()
     }
     const timer = setTimeout(() => {
-      if (pid !== undefined) {
-        try {
-          process.kill(pid, 'SIGKILL')
-        } catch {
-          // 进程已退出
-        }
-      }
+      forceKill(pid)
       finish()
     }, CLOSE_TIMEOUT_MS)
+    // 窗口已关时 Playwright 的 process 句柄可能已失效，close 会抛；吞掉并视作已退出。
     void app.close().then(
       () => {
         clearTimeout(timer)
@@ -74,13 +77,7 @@ async function closeElectron(app: ElectronApplication): Promise<void> {
       },
       () => {
         clearTimeout(timer)
-        if (pid !== undefined) {
-          try {
-            process.kill(pid, 'SIGKILL')
-          } catch {
-            // 进程已退出
-          }
-        }
+        forceKill(pid)
         finish()
       },
     )
@@ -120,11 +117,13 @@ export async function launchApp(
   })
   const window = await app.firstWindow()
   await window.waitForLoadState('domcontentloaded')
+  // 启动时记下 pid：用例主动关窗后 app.process() 可能已空，teardown 不能再读。
+  const pid = app.process().pid
   let closed: Promise<void> | undefined
   return {
     app,
     window,
-    close: () => (closed ??= closeElectron(app)),
+    close: () => (closed ??= closeElectron(app, pid)),
   }
 }
 
