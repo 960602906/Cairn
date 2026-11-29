@@ -185,6 +185,31 @@ describe('App', () => {
     expect(screen.queryByRole('navigation', { name: '会话' })).toBeNull()
   })
 
+  it('keeps the sidebar open when search opened from the sidebar closes on a wide window', async () => {
+    render(<App i18n={createI18n('zh-CN')} store={makeStore()} />)
+    fireEvent.click(await screen.findByRole('button', { name: '搜索对话' }))
+    expect(await screen.findByPlaceholderText('搜索标题、项目或消息内容')).toBeTruthy()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() =>
+      expect(screen.queryByPlaceholderText('搜索标题、项目或消息内容')).toBeNull(),
+    )
+    // 宽窗口里侧栏常驻：从侧栏打开搜索、关掉之后左栏还在。
+    expect(screen.getByRole('button', { name: '收起侧栏' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '展开侧栏' })).toBeNull()
+  })
+
+  it('keeps a collapsed sidebar collapsed after visiting settings on a wide window', async () => {
+    render(<App i18n={createI18n('zh-CN')} store={makeStore()} />)
+    fireEvent.click(await screen.findByRole('button', { name: '收起侧栏' }))
+    fireEvent.keyDown(window, { key: ',', ctrlKey: true })
+    expect(await screen.findByRole('navigation', { name: '设置分类' })).toBeDefined()
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('navigation', { name: '设置分类' })).toBeNull())
+    // 进设置之前是收起的，回来之后仍是收起的，只提供展开。
+    expect(screen.getByRole('button', { name: '展开侧栏' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '收起侧栏' })).toBeNull()
+  })
+
   it('toggles the sidebar with Ctrl+B and focuses the composer with Ctrl+L', async () => {
     render(<App i18n={createI18n('zh-CN')} store={makeStore()} />)
     expect(await screen.findByRole('button', { name: '收起侧栏' })).toBeTruthy()
