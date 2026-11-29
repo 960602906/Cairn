@@ -2112,6 +2112,24 @@ describe('goal mode (ADR-0047)', () => {
     })
   })
 
+  it('pauses a new goal with start_failed when the opening turn is locked out', async () => {
+    let lockChecks = 0
+    const fake = fakeSupervisor()
+    const { manager } = setup(fake.supervisor, {
+      // setGoal 入口检查一次；runPrompt 内再检查一次——第二次锁上以覆盖 start_failed 详情分支。
+      isLocked: () => ++lockChecks > 1,
+    })
+    const { sessionId } = manager.create({ projectPath: '/work' })
+    await expect(manager.setGoal({ sessionId, condition: '测试全部通过' })).rejects.toMatchObject({
+      code: 'run.busy',
+    })
+    expect(manager.goalView(sessionId)).toMatchObject({
+      status: 'paused',
+      pauseReason: 'turn_failed',
+      pauseDetail: 'start_failed',
+    })
+  })
+
   it('interrupts a mid-turn approval with a plan prompt and pauses the goal first', async () => {
     const { manager, sessionId, host } = await started()
     startTurn(sessionId, host.runId, 't1')
