@@ -32,12 +32,14 @@
 
 - 目标模式支持 token 预算：设置 → 通用与外观 → 对话行为可选「目标 token 预算」，之后新建的
   目标累计输入 + 输出（含判定与委派子运行）达到上限时按预算结束；已有目标保留创建时的设置。
-  目标面板与对话里的目标结果卡都显示「已用 / 上限」，结束说明会指出是 token 预算用完。
+  目标面板（含历史目标行）与对话里的目标结果卡都显示「已用 / 上限」，结束说明会指出是 token
+  预算用完。
   Goal mode now supports a token budget: Settings → General → Conversation behavior offers a
   "Goal token budget" for goals created afterwards. A goal ends as budget-exhausted when its
   cumulative input + output tokens (including judgments and delegated child runs) reach the
-  limit; existing goals keep the budget they were created with. The goal panel and the goal
-  result card in the chat both show used / limit, and the end reason names the token budget.
+  limit; existing goals keep the budget they were created with. The goal panel (including past
+  goals in history) and the goal result card in the chat both show used / limit, and the end
+  reason names the token budget.
 
 - 输入框的模式菜单在「计划模式」下方新增「目标模式」：选中后，下一条消息会直接开始目标循环，
   与该消息写 `/goal` 等效；两种模式互斥，都只对下一次发送生效。会话已有进行中的目标时，消息
