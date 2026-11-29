@@ -9,6 +9,7 @@ import { createI18n } from '@cairn/i18n'
 import type { ChangeSetSummary } from '@cairn/protocol'
 import { createStore } from 'zustand/vanilla'
 import type { SessionStore } from './session-store.js'
+import { SessionPanelContent } from './SessionPanels.js'
 import {
   SESSION_PANELS,
   SessionSidePanel,
@@ -16,6 +17,7 @@ import {
   type SessionPanelTarget,
   type SessionPanelView,
 } from './SessionSidePanel.js'
+import type { StructuredPayload } from './StructuredReviewResult.js'
 import { SessionStoreProvider } from './store-context.js'
 
 const i18n = createI18n('zh-CN')
@@ -88,6 +90,7 @@ function Harness({
   onFileModeChange,
   onOpenPanel: onOpenPanelSpy,
   onClose,
+  structuredPayload,
 }: {
   readonly open?: boolean
   readonly selectedChangeSetId?: string | undefined
@@ -100,6 +103,7 @@ function Harness({
   readonly onFileModeChange?: ((path: string, mode: 'preview' | 'changes') => void) | undefined
   readonly onOpenPanel?: ((panel: SessionPanel, target?: SessionPanelTarget) => void) | undefined
   readonly onClose?: (() => void) | undefined
+  readonly structuredPayload?: StructuredPayload | undefined
 }) {
   const [open, setOpen] = useState(initialOpen)
   const [panel, setPanel] = useState<SessionPanelView>(initialPanel)
@@ -119,6 +123,7 @@ function Harness({
       selectedPlanId={plan.planId}
       selectedChangeSetId={selectedChangeSetId}
       selectedRunId={selectedRunId}
+      structuredPayload={structuredPayload}
       {...(fileModes === undefined ? {} : { fileModes })}
       {...(onFileModeChange === undefined ? {} : { onFileModeChange })}
       onSelectChangeSet={setSelectedChangeSetId}
@@ -767,6 +772,42 @@ describe('SessionSidePanel', () => {
     expect(await screen.findByRole('menuitem', { name: '文件' })).toBeTruthy()
     expect(screen.queryByRole('menuitem', { name: '详情' })).toBeNull()
     expect(screen.queryByRole('menuitem', { name: '结果详情' })).toBeNull()
+  })
+
+  it('结果面板展示结构化详情；未知面板 id 不渲染', () => {
+    wrap(
+      <Harness
+        initialPanel="result"
+        initialTabs={['result']}
+        structuredPayload={{
+          kind: 'review',
+          review: {
+            verdict: 'revise',
+            summary: '侧栏审查摘要',
+            findings: [{ severity: 'high', message: '侧栏问题' }],
+          },
+        }}
+      />,
+    )
+    const panel = screen.getByRole('dialog', { name: '会话信息' })
+    expect(within(panel).getByTestId('structured-result-panel').textContent).toContain(
+      '侧栏审查摘要',
+    )
+    expect(within(panel).getByTestId('structured-result-panel').textContent).toContain('侧栏问题')
+
+    const { container } = render(
+      <I18nextProvider i18n={i18n}>
+        <SessionPanelContent
+          panel={'nope' as SessionPanel}
+          sessionId="s1"
+          view={view}
+          status="idle"
+          active
+          onOpenPanel={() => undefined}
+        />
+      </I18nextProvider>,
+    )
+    expect(container.innerHTML).toBe('')
   })
 
   it('offers the memory panel in the add menu and shows its empty state (M7-04)', async () => {

@@ -362,7 +362,6 @@ export function StructuredReviewResult({
   readonly onOpenDetail?: (() => void) | undefined
 }) {
   const { t } = useTranslation('session')
-  const showDetail = compact && onOpenDetail !== undefined && reviewNeedsDetail(review)
   return (
     <section
       aria-label={t('review.result.label')}
@@ -409,7 +408,9 @@ export function StructuredReviewResult({
       {!compact && review.conclusion !== undefined && review.conclusion !== review.summary && (
         <p className="mt-3 text-note text-fg2">{review.conclusion}</p>
       )}
-      {showDetail && onOpenDetail !== undefined && <DetailTrigger onOpen={onOpenDetail} />}
+      {compact && onOpenDetail !== undefined && reviewNeedsDetail(review) ? (
+        <DetailTrigger onOpen={onOpenDetail} />
+      ) : null}
     </section>
   )
 }
@@ -424,7 +425,6 @@ export function StructuredEnvelopeResult({
   readonly onOpenDetail?: (() => void) | undefined
 }) {
   const { t } = useTranslation('session')
-  const showDetail = compact && onOpenDetail !== undefined && envelopeNeedsDetail(envelope)
   return (
     <section
       aria-label={t('review.envelope.label')}
@@ -436,9 +436,20 @@ export function StructuredEnvelopeResult({
         <Markdown text={envelope.summary} codeWrap />
       </div>
       {!compact && <OutputPreview value={envelope.output} />}
-      {showDetail && onOpenDetail !== undefined && <DetailTrigger onOpen={onOpenDetail} />}
+      {compact && onOpenDetail !== undefined && envelopeNeedsDetail(envelope) ? (
+        <DetailTrigger onOpen={onOpenDetail} />
+      ) : null}
     </section>
   )
+}
+
+/** 把「打开侧栏」回调绑到具体载荷；无回调时返回 undefined，避免空按钮。 */
+export function bindOpenDetail(
+  onOpenDetail: ((payload: StructuredPayload) => void) | undefined,
+  payload: StructuredPayload,
+): (() => void) | undefined {
+  if (onOpenDetail === undefined) return undefined
+  return () => onOpenDetail(payload)
 }
 
 /** 对话列用：能解析就渲染紧凑结构化视图，否则返回 null。 */
@@ -456,7 +467,7 @@ export function StructuredPayloadInline({
       <StructuredReviewResult
         review={payload.review}
         compact
-        {...(onOpenDetail === undefined ? {} : { onOpenDetail: () => onOpenDetail(payload) })}
+        onOpenDetail={bindOpenDetail(onOpenDetail, payload)}
       />
     )
   }
@@ -464,7 +475,7 @@ export function StructuredPayloadInline({
     <StructuredEnvelopeResult
       envelope={payload.envelope}
       compact
-      {...(onOpenDetail === undefined ? {} : { onOpenDetail: () => onOpenDetail(payload) })}
+      onOpenDetail={bindOpenDetail(onOpenDetail, payload)}
     />
   )
 }

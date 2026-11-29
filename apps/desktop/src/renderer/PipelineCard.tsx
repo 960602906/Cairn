@@ -42,12 +42,7 @@ function StageSummary({
 }) {
   const payload = parseStructuredPayload(text)
   if (payload) {
-    return (
-      <StructuredPayloadInline
-        text={text}
-        {...(onOpenDetail === undefined ? {} : { onOpenDetail })}
-      />
-    )
+    return <StructuredPayloadInline text={text} onOpenDetail={onOpenDetail} />
   }
   return (
     <div className="min-w-0 flex-1 overflow-x-auto text-muted [&_h1]:mt-2 [&_h1]:mb-1 [&_h1]:text-ui [&_h2]:mt-2 [&_h2]:mb-1 [&_h2]:text-ui [&_h3]:mt-1.5 [&_h3]:mb-1 [&_h3]:text-note [&_p]:my-1 [&_pre]:my-1.5 [&_table]:my-1.5 [&_ul]:my-1 [&_ol]:my-1">
@@ -99,10 +94,7 @@ export function PipelineCard({
                 </div>
                 {stage.summary !== undefined && stage.summary !== '' && (
                   <div className="mt-1">
-                    <StageSummary
-                      text={stage.summary}
-                      {...(onOpenDetail === undefined ? {} : { onOpenDetail })}
-                    />
+                    <StageSummary text={stage.summary} onOpenDetail={onOpenDetail} />
                   </div>
                 )}
               </div>

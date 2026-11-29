@@ -114,6 +114,46 @@ describe('助手结构化审查结果', () => {
     expect(card.textContent).toContain('a.ts:1')
     expect(screen.queryByText(/"verdict"/)).toBeNull()
   })
+
+  it('探索信封只显示摘要，点击侧栏回调打开完整详情', () => {
+    const store = createStore<Record<string, unknown>>(() => ({
+      activeSessionId: 's1',
+      awaitingTurn: {},
+      approvals: {},
+      settings: { providers: [] },
+      agents: [],
+      projects: [],
+      sendPrompt: vi.fn(),
+    })) as unknown as SessionStore
+    const onOpenStructuredDetail = vi.fn()
+    const stream = view([
+      ...START,
+      ev(5, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: text(
+          JSON.stringify({
+            status: 'completed',
+            summary: '探索完成',
+            output: { files: ['a.ts', 'b.ts', 'c.ts'] },
+          }),
+        ),
+        model,
+      }),
+    ])
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider store={store}>
+          <MessageStream view={stream} onOpenStructuredDetail={onOpenStructuredDetail} />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    const card = screen.getByTestId('structured-envelope-result')
+    expect(card.textContent).toContain('探索完成')
+    expect(card.textContent).not.toContain('"files"')
+    fireEvent.click(screen.getByTestId('structured-detail-trigger'))
+    expect(onOpenStructuredDetail).toHaveBeenCalledOnce()
+    expect(onOpenStructuredDetail.mock.calls[0]?.[0]).toMatchObject({ kind: 'envelope' })
+  })
 })
 
 describe('Markdown（M2-03）', () => {

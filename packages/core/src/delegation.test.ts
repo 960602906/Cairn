@@ -395,6 +395,20 @@ describe('DelegationSession', () => {
     expect(again.ok).toBe(true)
     expect(again.issues.some((entry) => entry.code === 'delegation.duplicate_task')).toBe(false)
   })
+
+  it('cancelReservation 在重复占位时逐次递减派发计数', async () => {
+    const { session } = await sessionOf({ maxChildrenPerTurn: 3, maxParallel: 3 })
+    const input = delegate()
+    expect(session.reserve(input).ok).toBe(true)
+    expect(session.reserve(input).ok).toBe(true)
+    // count=2 → 走递减分支而不是 delete
+    session.cancelReservation(input)
+    session.cancelReservation(input)
+    // 两次回滚后重复记录清空
+    const fresh = session.reserve(input)
+    expect(fresh.ok).toBe(true)
+    expect(fresh.issues.some((entry) => entry.code === 'delegation.duplicate_task')).toBe(false)
+  })
 })
 
 describe('parseDelegateReply', () => {

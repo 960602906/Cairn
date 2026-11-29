@@ -93,6 +93,7 @@ import { ReviewLoopCard } from './ReviewLoopCard.js'
 import { RunningIndicator } from './RunningIndicator.js'
 import { outcomePresentation, runningActivityKey, TONE_SOFT } from './status-presentation.js'
 import {
+  bindOpenDetail,
   parseStructuredPayload,
   StructuredEnvelopeResult,
   StructuredReviewResult,
@@ -366,9 +367,7 @@ const AssistantContent = memo(function AssistantContent({
             key={index}
             review={payload.review}
             compact
-            {...(onOpenStructuredDetail === undefined
-              ? {}
-              : { onOpenDetail: () => onOpenStructuredDetail(payload) })}
+            onOpenDetail={bindOpenDetail(onOpenStructuredDetail, payload)}
           />
         )
       }
@@ -378,9 +377,7 @@ const AssistantContent = memo(function AssistantContent({
             key={index}
             envelope={payload.envelope}
             compact
-            {...(onOpenStructuredDetail === undefined
-              ? {}
-              : { onOpenDetail: () => onOpenStructuredDetail(payload) })}
+            onOpenDetail={bindOpenDetail(onOpenStructuredDetail, payload)}
           />
         )
       }
@@ -1215,17 +1212,13 @@ function Message({
   const cards = [
     ...plans.map((plan) => <PlanSummaryCard key={plan.planId} plan={plan} onOpen={onOpenPlan} />),
     ...reviewLoops.map((loop) => (
-      <ReviewLoopCard
-        key={loop.reviewId}
-        loop={loop}
-        {...(onOpenStructuredDetail === undefined ? {} : { onOpenDetail: onOpenStructuredDetail })}
-      />
+      <ReviewLoopCard key={loop.reviewId} loop={loop} onOpenDetail={onOpenStructuredDetail} />
     )),
     ...pipelines.map((pipeline) => (
       <PipelineCard
         key={pipeline.pipelineId}
         pipeline={pipeline}
-        {...(onOpenStructuredDetail === undefined ? {} : { onOpenDetail: onOpenStructuredDetail })}
+        onOpenDetail={onOpenStructuredDetail}
       />
     )),
   ]
@@ -1282,7 +1275,7 @@ function Message({
         parts={message.content}
         resolvePaths={resolvePaths}
         onOpenFile={onOpenFile}
-        {...(onOpenStructuredDetail === undefined ? {} : { onOpenStructuredDetail })}
+        onOpenStructuredDetail={onOpenStructuredDetail}
       />
       {message.incomplete && !toolsFollow && (
         // 用 div：消息正文提取只看 `<p>`，避免把未完成提示当成回复段落。
@@ -1959,9 +1952,7 @@ export function MessageStream({
                   onOpenChanges={openChanges}
                   resolvePaths={resolvePaths}
                   onOpenFile={onOpenFile}
-                  {...(openStructuredDetail === undefined
-                    ? {}
-                    : { onOpenStructuredDetail: openStructuredDetail })}
+                  onOpenStructuredDetail={openStructuredDetail}
                   canEdit={message.role === 'user' && turnStarts.has(message.messageId)}
                   turnNumber={message.turnId === undefined ? undefined : turns.get(message.turnId)}
                   turnCount={turns.size}

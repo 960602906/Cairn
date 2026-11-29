@@ -475,7 +475,7 @@ export function SessionSidePanel({
               selectedPlanId={selectedPlanId}
               selectedChangeSetId={selectedChangeSetId}
               selectedRunId={selectedRunId}
-              {...(structuredPayload === undefined ? {} : { structuredPayload })}
+              structuredPayload={structuredPayload}
               onOpenPanel={onOpenPanel}
               {...(onSelectChangeSet === undefined ? {} : { onSelectChangeSet })}
             />
@@ -509,7 +509,7 @@ export function SessionSidePanel({
                 selectedPlanId={selectedPlanId}
                 selectedChangeSetId={selectedChangeSetId}
                 selectedRunId={selectedRunId}
-                {...(structuredPayload === undefined ? {} : { structuredPayload })}
+                structuredPayload={structuredPayload}
                 onOpenPanel={onOpenPanel}
                 {...(onSelectChangeSet === undefined ? {} : { onSelectChangeSet })}
               />

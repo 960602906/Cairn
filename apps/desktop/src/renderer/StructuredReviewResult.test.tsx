@@ -4,6 +4,7 @@ import { I18nextProvider } from 'react-i18next'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from '@cairn/i18n'
 import {
+  bindOpenDetail,
   extractReadableSummary,
   parseStructuredPayload,
   parseStructuredReview,
@@ -17,6 +18,23 @@ import {
 const i18n = createI18n('zh-CN')
 
 afterEach(cleanup)
+
+describe('bindOpenDetail', () => {
+  it('无回调返回 undefined；有回调则携带载荷', () => {
+    expect(
+      bindOpenDetail(undefined, { kind: 'envelope', envelope: { summary: 'x' } }),
+    ).toBeUndefined()
+    const onOpen = vi.fn()
+    const payload = {
+      kind: 'review' as const,
+      review: { verdict: 'pass' as const, findings: [] },
+    }
+    const open = bindOpenDetail(onOpen, payload)
+    expect(open).toBeTypeOf('function')
+    open?.()
+    expect(onOpen).toHaveBeenCalledWith(payload)
+  })
+})
 
 describe('parseStructuredReview', () => {
   it('解析判定与 findings', () => {

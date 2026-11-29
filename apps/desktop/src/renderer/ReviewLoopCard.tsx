@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next'
 import type { ReviewLoopView } from '@cairn/core'
 import { Markdown } from './Markdown.js'
 import {
+  bindOpenDetail,
   parseStructuredPayload,
   readableCardText,
   StructuredEnvelopeResult,
@@ -32,9 +33,10 @@ function RoundBody({
       <StructuredReviewResult
         review={preview}
         compact
-        {...(onOpenDetail === undefined
-          ? {}
-          : { onOpenDetail: () => onOpenDetail({ kind: 'review', review: payload.review }) })}
+        onOpenDetail={bindOpenDetail(onOpenDetail, {
+          kind: 'review',
+          review: payload.review,
+        })}
       />
     )
   }
@@ -43,7 +45,7 @@ function RoundBody({
       <StructuredEnvelopeResult
         envelope={payload.envelope}
         compact
-        {...(onOpenDetail === undefined ? {} : { onOpenDetail: () => onOpenDetail(payload) })}
+        onOpenDetail={bindOpenDetail(onOpenDetail, payload)}
       />
     )
   }
@@ -102,10 +104,7 @@ export function ReviewLoopCard({
                 </span>
               </div>
               {round.feedback !== undefined && (
-                <RoundBody
-                  text={round.feedback}
-                  {...(onOpenDetail === undefined ? {} : { onOpenDetail })}
-                />
+                <RoundBody text={round.feedback} onOpenDetail={onOpenDetail} />
               )}
             </li>
           ))}
