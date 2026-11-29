@@ -60,6 +60,42 @@ export function searchSessions(
   return results
 }
 
+export interface HighlightPart {
+  readonly text: string
+  readonly match: boolean
+}
+
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** 把文本按查询词切成命中 / 普通片段；较长的词优先匹配，避免被短词截断。 */
+export function highlightParts(text: string, query: string): HighlightPart[] {
+  const terms = [...new Set(query.trim().split(/\s+/).filter(Boolean))].sort(
+    (a, b) => b.length - a.length,
+  )
+  if (terms.length === 0) return text === '' ? [] : [{ text, match: false }]
+  const pattern = new RegExp(`(${terms.map(escapeRegExp).join('|')})`, 'gi')
+  return text
+    .split(pattern)
+    .map((part, index) => ({ text: part, match: index % 2 === 1 }))
+    .filter((part) => part.text !== '')
+}
+
+function Highlighted({ text, query }: { readonly text: string; readonly query: string }) {
+  return (
+    <>
+      {highlightParts(text, query).map((part, index) =>
+        part.match ? (
+          <mark key={index} className="rounded-[3px] bg-accent-soft font-medium text-fg">
+            {part.text}
+          </mark>
+        ) : (
+          <span key={index}>{part.text}</span>
+        ),
+      )}
+    </>
+  )
+}
+
 export function SessionSearch({
   open,
   onOpenChange,
@@ -215,18 +251,22 @@ export function SessionSearch({
                     title={result.session.title === '' ? t('title.untitled') : result.session.title}
                     className="min-w-0 flex-1 truncate"
                   >
-                    {result.session.title === '' ? t('title.untitled') : result.session.title}
+                    {result.session.title === '' ? (
+                      t('title.untitled')
+                    ) : (
+                      <Highlighted text={result.session.title} query={trimmed} />
+                    )}
                   </span>
                   <span
                     title={result.project}
                     className="max-w-[40%] shrink-0 truncate text-note text-muted"
                   >
-                    {result.project}
+                    <Highlighted text={result.project} query={trimmed} />
                   </span>
                 </span>
                 {result.snippet !== undefined && (
                   <span title={result.snippet} className="truncate text-note text-muted">
-                    {result.snippet}
+                    <Highlighted text={result.snippet} query={trimmed} />
                   </span>
                 )}
               </li>
