@@ -182,10 +182,10 @@ describe('AgentsPage component', () => {
     expect(screen.queryByText('编程助手')).toBeNull()
   })
 
-  it('shows a light empty hint without an extra create button', async () => {
+  it('shows the custom empty state only under the custom filter', async () => {
     const fakeApi = {
       request: async (method: string) => {
-        if (method === 'agent.list') return { agents: [] }
+        if (method === 'agent.list') return { agents: [mockAgents[0]!] }
         return undefined
       },
       on: () => () => {},
@@ -201,7 +201,14 @@ describe('AgentsPage component', () => {
       </I18nextProvider>,
     )
 
-    expect(screen.getByText(/还没有自定义 Agent/)).toBeDefined()
+    // 全部筛选下列出内置 Agent，不再用一句孤立的提示占位。
+    expect(screen.getByText('编程助手')).toBeDefined()
+    expect(screen.queryByText('还没有自定义 Agent')).toBeNull()
+
+    // 自定义筛选下用空状态卡片说明创建方式，没有额外的新建按钮。
+    fireEvent.click(screen.getByRole('radio', { name: '自定义' }))
+    expect(screen.getByText('还没有自定义 Agent')).toBeDefined()
+    expect(screen.getByText(/点右上角/)).toBeDefined()
     expect(screen.queryByRole('button')).toBeNull()
   })
 })

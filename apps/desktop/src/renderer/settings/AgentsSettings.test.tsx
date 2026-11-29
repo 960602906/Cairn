@@ -110,11 +110,12 @@ describe('AgentsSettings', () => {
   })
 
   it('shows a light empty hint without a duplicate create button', async () => {
-    const store = makeStore([])
+    const store = makeStore([builtin])
     renderSettings(store)
-    expect(await screen.findByText(/还没有自定义 Agent/)).toBeDefined()
+    fireEvent.click(await screen.findByRole('radio', { name: '自定义' }))
+    expect(await screen.findByText('还没有自定义 Agent')).toBeDefined()
     expect(screen.queryByRole('button', { name: '基于编程助手创建' })).toBeNull()
-    // 创建入口仍只有设置页头部的两个。
+    // 空状态里不再重复放创建按钮，入口仍只有设置页头部的两个。
     expect(screen.getByRole('button', { name: '新建 Agent' })).toBeDefined()
     expect(screen.getByRole('button', { name: '从空白开始' })).toBeDefined()
   })

@@ -3,13 +3,14 @@
  *
  * - 列表行显示图标、名称、描述、来源、版本与状态（已发布 / 有未发布修改 / 草稿 / 已归档）。
  * - 内置 Agent 不能编辑，只能复制；复制后直接进入新草稿的编辑器。
- * - 还没有自定义 Agent 时只留一句轻提示，创建入口统一放在设置页头部。
+ * - 「自定义」筛选下没有 Agent 时用空状态卡片说明创建方式，创建入口统一放在设置页头部。
  */
-import { Search } from 'lucide-react'
+import { Bot, Search } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AgentSource, AgentSummary } from '@cairn/protocol'
 import { modelLabel } from '../model-labels.js'
+import { SettingsCard, SettingsEmpty } from '../settings/Field.js'
 import { useSessionStore } from '../store-context.js'
 import { cn, SegmentedControl } from '../ui/index.js'
 import { AgentAvatar } from './AgentAvatar.js'
@@ -128,6 +129,9 @@ export function AgentsPage({
   const open = useCallback((agent: AgentSummary) => onOpen(agent.agentId), [onOpen])
   const visible = filterAgents(agents, filter, query)
   const custom = agents.filter((agent) => agent.source !== 'builtin' && !agent.archived)
+  // 列表还没加载出来（agents 为空）时先不显示空状态，避免打开页面时闪一下提示。
+  const customEmpty =
+    agents.length > 0 && filter === 'user' && custom.length === 0 && query.trim() === ''
 
   return (
     <div className="flex w-full flex-col gap-5">
@@ -150,12 +154,20 @@ export function AgentsPage({
         />
       </div>
 
-      {custom.length === 0 && filter !== 'archived' && query.trim() === '' ? (
-        <p className="text-ui leading-relaxed text-muted">{t('list.empty')}</p>
-      ) : null}
-
       {visible.length === 0 ? (
-        agents.length > 0 && <p className="text-ui text-muted">{t('list.noMatch')}</p>
+        customEmpty ? (
+          <SettingsEmpty
+            icon={<Bot />}
+            title={t('list.emptyTitle')}
+            description={t('list.emptyDescription')}
+          />
+        ) : (
+          agents.length > 0 && (
+            <SettingsCard className="items-center gap-2 py-8 text-center">
+              <p className="text-note text-muted">{t('list.noMatch')}</p>
+            </SettingsCard>
+          )
+        )
       ) : (
         <ul aria-label={t('page.title')} className="flex flex-col gap-2.5">
           {visible.map((agent) => (
