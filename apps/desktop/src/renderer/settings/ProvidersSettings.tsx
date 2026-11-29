@@ -43,6 +43,7 @@ import {
   Cpu,
   ExternalLink,
   FileUp,
+  Plug,
   Plus,
   Puzzle,
   RefreshCw,
@@ -81,7 +82,7 @@ import {
   Spinner,
   Switch,
 } from '../ui/index.js'
-import { inputClass, selectClass, SettingsCard } from './Field.js'
+import { inputClass, selectClass, SettingsEmpty } from './Field.js'
 import { DeepseekIcon, ProviderBrandIcon } from './ProviderBrandIcon.js'
 import {
   BRAND_TEMPLATES,
@@ -2627,16 +2628,11 @@ export function ProvidersSettings() {
       </div>
 
       {visible.length === 0 ? (
-        <SettingsCard className="items-center gap-3 py-10 text-center">
-          <span className="text-muted">
-            <Plus className="size-5" />
-          </span>
-          <p className="text-ui text-muted">{t('providers.emptyTab')}</p>
-          <Button onClick={openAdd}>
-            <Plus />
-            {t('providers.add')}
-          </Button>
-        </SettingsCard>
+        <SettingsEmpty
+          icon={<Plug />}
+          title={t('providers.emptyTabTitle')}
+          description={t('providers.emptyTabDescription')}
+        />
       ) : (
         <ul aria-label={t('providers.list')} className="flex flex-col gap-2">
           {visible.map((provider) => (
