@@ -45,6 +45,48 @@ export interface RunningApp {
   close(): Promise<void>
 }
 
+/** 优雅退出超时后强杀，避免 mock 已关、宿主挂起时 `app.close()` 拖垮整条用例。 */
+const CLOSE_TIMEOUT_MS = 15_000
+
+async function closeElectron(app: ElectronApplication): Promise<void> {
+  const pid = app.process().pid
+  let settled = false
+  await new Promise<void>((resolve) => {
+    const finish = () => {
+      if (settled) return
+      settled = true
+      resolve()
+    }
+    const timer = setTimeout(() => {
+      if (pid !== undefined) {
+        try {
+          process.kill(pid, 'SIGKILL')
+        } catch {
+          // 进程已退出
+        }
+      }
+      finish()
+    }, CLOSE_TIMEOUT_MS)
+    void app.close().then(
+      () => {
+        clearTimeout(timer)
+        finish()
+      },
+      () => {
+        clearTimeout(timer)
+        if (pid !== undefined) {
+          try {
+            process.kill(pid, 'SIGKILL')
+          } catch {
+            // 进程已退出
+          }
+        }
+        finish()
+      },
+    )
+  })
+}
+
 /** 用指定的数据目录启动构建产物，等待主窗口加载完成。 */
 export async function launchApp(
   userData: string,
@@ -82,7 +124,7 @@ export async function launchApp(
   return {
     app,
     window,
-    close: () => (closed ??= app.close()),
+    close: () => (closed ??= closeElectron(app)),
   }
 }
 
