@@ -8,8 +8,9 @@ import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AgentTeamSummary } from '@cairn/protocol'
 import { agentName, localized } from '../agents/model.js'
+import { SettingsCard, SettingsEmpty } from '../settings/Field.js'
 import { useSessionStore } from '../store-context.js'
-import { cn, SegmentedControl } from '../ui/index.js'
+import { cn, SegmentedControl, Spinner } from '../ui/index.js'
 import { teamStatus, type TeamStatus } from './model.js'
 
 type Filter = 'all' | 'published' | 'draft' | 'archived'
@@ -171,14 +172,22 @@ export function TeamsPage({
         />
       </div>
 
-      {teams !== undefined && loaded.length === 0 && query.trim() === '' ? (
-        <p className="text-ui leading-relaxed text-muted">{t('list.empty')}</p>
-      ) : null}
-
-      {teams !== undefined && visible.length === 0 && loaded.length > 0 ? (
-        <p className="text-ui text-muted">
-          {t(onlyArchived ? 'list.onlyArchived' : 'list.noMatch')}
-        </p>
+      {teams === undefined ? (
+        <div className="flex items-center justify-center py-10 text-muted">
+          <Spinner className="size-4" />
+        </div>
+      ) : loaded.length === 0 ? (
+        <SettingsEmpty
+          icon={<UsersRound />}
+          title={t('list.emptyTitle')}
+          description={t('list.emptyDescription')}
+        />
+      ) : visible.length === 0 ? (
+        <SettingsCard className="items-center gap-2 py-8 text-center">
+          <p className="text-note text-muted">
+            {t(onlyArchived ? 'list.onlyArchived' : 'list.noMatch')}
+          </p>
+        </SettingsCard>
       ) : (
         <ul aria-label={t('page.title')} className="flex flex-col gap-2.5">
           {visible.map((team) => (

@@ -181,7 +181,16 @@ describe('TeamsPage', () => {
 
   it('shows the empty hint when there are no teams', async () => {
     renderPage([])
-    await waitFor(() => expect(screen.getByText(/还没有团队模板/)).toBeDefined())
+    await waitFor(() => expect(screen.getByText('还没有团队模板')).toBeDefined())
+    expect(screen.getByText(/发布后在会话里选用/)).toBeDefined()
+    // 空状态卡片里不放创建按钮，入口在设置页头部。
+    expect(screen.queryByRole('button')).toBeNull()
+
+    // 一个模板都没有时，输入搜索词也保持空状态，而不是留下空白列表。
+    fireEvent.change(screen.getByPlaceholderText('搜索团队名称或描述'), {
+      target: { value: '没有这个' },
+    })
+    expect(screen.getByText('还没有团队模板')).toBeDefined()
   })
 
   it('shows a team whose coordinator is no longer in the agent list by id', async () => {
