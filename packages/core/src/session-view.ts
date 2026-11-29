@@ -453,6 +453,8 @@ export interface GoalLifecycleView {
   readonly detail?: string
   readonly turns?: number
   readonly durationMs?: number
+  /** 结束时已报告的累计 token；旧事件没有。回退后用量会变少，结束状态保留这里的数。 */
+  readonly tokens?: number
 }
 
 export type GoalStatus = 'active' | 'paused' | 'ended'
@@ -1355,7 +1357,7 @@ function apply(view: SessionView, event: PersistedEvent): SessionView | undefine
     case 'goal.ended':
       return updateGoal(view, event.payload.goalId, (goal) => {
         if (goal.status === 'ended') return undefined
-        const { reason, detail, turns, durationMs } = event.payload
+        const { reason, detail, turns, durationMs, tokens } = event.payload
         return {
           ...goal,
           status: 'ended',
@@ -1374,6 +1376,7 @@ function apply(view: SessionView, event: PersistedEvent): SessionView | undefine
               reason,
               turns,
               durationMs,
+              ...(tokens !== undefined ? { tokens } : {}),
               ...(detail !== undefined ? { detail } : {}),
             },
           ],

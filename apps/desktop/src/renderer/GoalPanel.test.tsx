@@ -144,6 +144,38 @@ const twoEndedGoals = () =>
     ev(13, 'goal.ended', { goalId: 'g2', reason: 'user', turns: 1, durationMs: 3_000 }, 't2'),
   ])
 
+/** 只有结束事件记了 token、没有用量事件（相当于回退清掉了轮次用量）。 */
+const endedWithPersistedTokens = () =>
+  reduceSessionEvents(createSessionView('s1'), [
+    BASE[0]!,
+    BASE[1]!,
+    ev(3, 'goal.created', {
+      goalId: 'g1',
+      condition: '测试全部通过',
+      limits: { ...goalLimits, maxTokens: 32_000 },
+    }),
+    BASE[3]!,
+    ev(5, 'turn.started', {}),
+    ev(6, 'turn.completed', { durationMs: 10 }),
+    ev(7, 'goal.ended', {
+      goalId: 'g1',
+      reason: 'budget',
+      detail: 'tokens',
+      turns: 1,
+      durationMs: 9_000,
+      tokens: 16_000,
+    }),
+  ])
+
+const persistedTokensInHistory = () =>
+  reduceSessionEvents(endedWithPersistedTokens(), [
+    ev(8, 'goal.created', { goalId: 'g2', condition: '第二个目标', limits: goalLimits }),
+    ev(9, 'message.user', { messageId: 'u2', content: text('第二个目标') }),
+    ev(10, 'turn.started', {}, 't2'),
+    ev(11, 'turn.completed', { durationMs: 10 }, 't2'),
+    ev(12, 'goal.ended', { goalId: 'g2', reason: 'user', turns: 1, durationMs: 3_000 }, 't2'),
+  ])
+
 /** 较早的目标带 token 预算与用量，最近的结束目标没有，历史行应只给较早那条补上用量。 */
 const endedWithUsageInHistory = () =>
   reduceSessionEvents(endedGoalWithBudget(), [
@@ -404,6 +436,18 @@ describe('GoalPanel', () => {
     wrap(endedWithUsageInHistory())
     const history = screen.getByRole('region', { name: '历史目标' })
     expect(within(history).getByText(/1 轮 · 活动 0:09 · 已用 16k \/ 32k tokens/)).toBeTruthy()
+  })
+
+  it('prefers the token count recorded at end over the current usage', () => {
+    wrap(endedWithPersistedTokens())
+    // 没有 usage.reported 时实时计算是 0，摘要仍应显示结束事件里的 16k。
+    expect(screen.getByText('已用 16k / 32k tokens')).toBeTruthy()
+  })
+
+  it('keeps the recorded token count on past goal rows after their usage is gone', () => {
+    wrap(persistedTokensInHistory())
+    const history = screen.getByRole('region', { name: '历史目标' })
+    expect(within(history).getByText(/已用 16k \/ 32k tokens/)).toBeTruthy()
   })
 
   it('expands a past goal to read its judgments', async () => {

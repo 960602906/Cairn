@@ -500,6 +500,11 @@ const payloadSchemas = {
     detail: z.string().max(GOAL_REASON_MAX).optional(),
     turns: z.number().int().nonnegative(),
     durationMs: DurationMs,
+    /**
+     * 结束时已报告的累计输入 + 输出 token；旧事件没有这个字段。回退会移除轮次用量，
+     * 界面用这里的数显示结束时的真实花费。
+     */
+    tokens: z.number().int().nonnegative().optional(),
   }),
 
   // ---------- 记忆（M7-03，ADR-0019） ----------

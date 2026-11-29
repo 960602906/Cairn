@@ -236,6 +236,7 @@ export function createGoalService(options: GoalServiceOptions): GoalService {
         ...(detail !== undefined ? { detail } : {}),
         turns: goal.turnIds.length,
         durationMs: elapsedMs(goal, ts),
+        tokens: goalTokens(sessionId),
       },
     }
   }

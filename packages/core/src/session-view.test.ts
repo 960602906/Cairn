@@ -2468,7 +2468,7 @@ describe('reduceSession：目标（ADR-0047）', () => {
         ev('turn.completed', { durationMs: 10 }, { turnId: 't1' }),
         ev(
           'goal.ended',
-          { goalId: 'g1', reason: 'met', turns: 1, durationMs: 1_000 },
+          { goalId: 'g1', reason: 'met', turns: 1, durationMs: 1_000, tokens: 1_234 },
           { turnId: 't1' },
         ),
       ])
@@ -2483,7 +2483,10 @@ describe('reduceSession：目标（ADR-0047）', () => {
         turnIds: [],
         initialMessageSeq: undefined,
       })
-      expect(rewound.goals.g1!.lifecycle.some((entry) => entry.kind === 'ended')).toBe(true)
+      // 结束时的 token 总数跟着结束事件保留，不随轮次用量一起被回退清掉。
+      expect(rewound.goals.g1!.lifecycle.findLast((entry) => entry.kind === 'ended')).toMatchObject(
+        { tokens: 1_234 },
+      )
       expect(openGoal(rewound)).toBeUndefined()
       expect(rewound.latestGoalId).toBe('g1')
     })

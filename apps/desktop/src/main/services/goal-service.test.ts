@@ -461,6 +461,9 @@ describe('createGoalService', () => {
     await vi.waitFor(() => expect(h.goal()?.status).toBe('ended'))
     expect(h.goal()).toMatchObject({ endReason: 'budget', endDetail: 'tokens' })
     expect(h.prompts).toHaveLength(0)
+    // 结束事件记下结束时的累计用量（含委派子运行），回退后界面仍能显示真实花费。
+    const ended = h.events.readAfter(SESSION, 0).findLast((event) => event.type === 'goal.ended')
+    expect(ended?.payload).toMatchObject({ tokens: 128 })
   })
 
   it('lets a met verdict win over an exhausted token budget', async () => {

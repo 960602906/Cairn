@@ -691,7 +691,7 @@ function GoalEndedCard({
   onOpen,
 }: {
   readonly goal: GoalView
-  /** 目标全部轮次的累计用量；旧目标没有用量时传零。 */
+  /** 目标全部轮次的累计用量；结束事件记了 token 时优先用那个数。旧目标没有用量时传零。 */
   readonly usage: TokenUsage
   readonly onOpen?: (() => void) | undefined
 }) {
@@ -700,7 +700,8 @@ function GoalEndedCard({
   const warn = goal.endReason === 'impossible' || goal.endReason === 'budget'
   const ended = goal.lifecycle.find((item) => item.kind === 'ended')
   const detail = goalDetailText(goal.endDetail, t)
-  const used = usage.inputTokens + usage.outputTokens
+  // 结束事件里的数是结束当时的用量；回退会清掉轮次用量，不能拿回退后的数覆盖它。
+  const used = ended?.tokens ?? usage.inputTokens + usage.outputTokens
   const tokenBudget = goal.limits.maxTokens
   const tokenText =
     tokenBudget !== undefined

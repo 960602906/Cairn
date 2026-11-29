@@ -2124,7 +2124,7 @@ describe('goal mode (ADR-0047)', () => {
     await expect(manager.resumeGoal({ sessionId })).resolves.toEqual({})
     expect(published.filter((event) => event.type === 'message.user')).toHaveLength(before)
     expect(published.find((event) => event.type === 'goal.ended')).toMatchObject({
-      payload: { reason: 'budget', detail: 'tokens', turns: 1 },
+      payload: { reason: 'budget', detail: 'tokens', turns: 1, tokens: 110 },
     })
   })
 
@@ -2382,7 +2382,7 @@ describe('goal mode (ADR-0047)', () => {
     const { manager, sessionId } = await started()
     await expect(manager.clearGoal({ sessionId })).resolves.toEqual({})
     expect(published.find((event) => event.type === 'goal.ended')).toMatchObject({
-      payload: { reason: 'user', turns: 0 },
+      payload: { reason: 'user', turns: 0, tokens: 0 },
     })
     await expect(manager.clearGoal({ sessionId })).resolves.toEqual({})
     await expect(manager.pauseGoal({ sessionId })).rejects.toMatchObject({

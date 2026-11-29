@@ -324,6 +324,8 @@ export const ActiveGoal = z.object({
   detail: z.string().max(GOAL_REASON_MAX).optional(),
   turns: z.number().int().nonnegative(),
   durationMs: DurationMs,
+  /** 结束时已报告的累计输入 + 输出 token；旧事件没有。 */
+  tokens: z.number().int().nonnegative().optional(),
 }),
 ```
 
@@ -337,7 +339,8 @@ export const ActiveGoal = z.object({
   由判定触发的 `goal.ended` 与它一起发布并使用同一个 `turnId`，结束卡据此挂到该轮；用户
   `/goal clear` 或归档导致的结束没有 `turnId`。判定调用的用量另发 `usage.reported { auxiliary: true }`，
   与标题 / 压缩一致。
-- `goal.ended.turns` / `durationMs` 由主进程在结束时算好写入；投影不再从时间戳猜。
+- `goal.ended.turns` / `durationMs` / `tokens` 由主进程在结束时算好写入；投影不再从时间戳猜。
+  `tokens` 是结束当时已报告的累计用量，回退清掉轮次用量后结果卡仍显示结束时的花费。
 - 事件版本不升：只新增类型与可选字段。
 
 ### 4.3 `message.user`

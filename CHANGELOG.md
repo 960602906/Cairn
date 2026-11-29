@@ -24,11 +24,13 @@
   updates are unchanged.
 
 - 目标面板显示本次目标累计使用的 token，包含执行轮与独立判定；结束后仍保留在目标摘要里，
-  方便判断一次目标循环的成本。输入框上方的目标条直接显示已运行时长，暂停后停表。
+  方便判断一次目标循环的成本。结束事件记下结束时的用量，回退清掉轮次用量后结果卡仍显示真实
+  花费。输入框上方的目标条直接显示已运行时长，暂停后停表。
   The goal panel now shows the total tokens used by the goal, including runs and independent
   evaluations. The total stays in the goal summary after it ends, so the cost of a goal loop is
-  easy to see. The goal bar above the composer now shows the elapsed time, which stops while
-  the goal is paused.
+  easy to see; the ending event records the usage, so the result card still shows the real cost
+  after a rewind clears turn usage. The goal bar above the composer now shows the elapsed time,
+  which stops while the goal is paused.
 
 - 目标模式支持 token 预算：设置 → 通用与外观 → 对话行为可选「目标 token 预算」，之后新建的
   目标累计输入 + 输出（含判定与委派子运行）达到上限时按预算结束；已有目标保留创建时的设置。

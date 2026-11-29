@@ -2821,6 +2821,25 @@ describe('目标续轮与结束卡（ADR-0047）', () => {
     expect(screen.getByText('已用 16k tokens')).toBeTruthy()
   })
 
+  it('结果卡优先用结束事件记下的 token，回退后不回退数字', () => {
+    const stream = reduceSessionEvents(createSessionView('s1'), [
+      ...goalBase({ maxTurns: 20, maxDurationMs: 3_600_000, maxTokens: 32_000 }),
+      ev(5, 'turn.started', {}),
+      ev(6, 'turn.completed', { durationMs: 10 }),
+      // 没有 usage.reported（相当于轮次用量因回退被清掉），结束事件仍记着结束时的 16k。
+      ev(7, 'goal.ended', {
+        goalId: 'g1',
+        reason: 'budget',
+        detail: 'tokens',
+        turns: 1,
+        durationMs: 9_000,
+        tokens: 16_000,
+      }),
+    ])
+    renderGoal(stream)
+    expect(screen.getByText('已用 16k / 32k tokens')).toBeTruthy()
+  })
+
   it('在结果卡里显示 token 预算的已用量与上限', () => {
     const stream = reduceSessionEvents(createSessionView('s1'), [
       ...goalBase({ maxTurns: 20, maxDurationMs: 3_600_000, maxTokens: 32_000 }),
