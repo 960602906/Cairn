@@ -206,9 +206,19 @@ describe('ChangeSetReview', () => {
     expect(within(region).getByText('2 个文件')).toBeTruthy()
     expect(region.textContent).toContain('+3 −1')
     expect(within(region).getByText(/· abcdef01/)).toBeTruthy()
-    // 基线时间优先于改动集创建时间
+    // 标题只在头部出现一次，摘要区不再重复。
+    expect(within(region).getAllByText('改动集')).toHaveLength(1)
+    // 基线时间优先于改动集创建时间；精确到分钟，不显示秒。
     expect(
-      within(region).getByText(new Date(1_700_000_000_000).toLocaleString('zh-CN')),
+      within(region).getByText(
+        new Date(1_700_000_000_000).toLocaleString('zh-CN', {
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+        }),
+      ),
     ).toBeTruthy()
   })
 

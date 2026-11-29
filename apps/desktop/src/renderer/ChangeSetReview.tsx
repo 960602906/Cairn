@@ -43,7 +43,13 @@ const FILE_TONE: Record<ChangeSetFileInfo['status'], string> = {
 }
 
 function formatTime(value: number, locale: string): string {
-  return new Date(value).toLocaleString(locale)
+  return new Date(value).toLocaleString(locale, {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
 }
 
 function shortCommit(commit: string): string {
@@ -196,13 +202,7 @@ function Summary({
   const removed = changeSet.files.reduce((sum, file) => sum + file.removed, 0)
   const baselineAt = changeSet.baseCreatedAt ?? changeSet.createdAt
   return (
-    <div className="flex flex-col gap-2 border-b-[0.5px] border-hair px-3 py-3">
-      <div className="flex items-center gap-2">
-        <h3 className="min-w-0 flex-1 truncate text-ui font-medium text-fg">
-          {t('changeset.title')}
-        </h3>
-        <StatusBadge status={changeSet.status} />
-      </div>
+    <div className="border-b-[0.5px] border-hair px-3 py-3">
       <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 text-note">
         <dt className="text-muted">{t('changeset.source')}</dt>
         <dd className="min-w-0 truncate text-fg2">{name}</dd>
@@ -300,6 +300,7 @@ export function ChangeSetReview({
           </button>
         )}
         <h3 className="min-w-0 flex-1 truncate font-medium text-fg">{t('changeset.title')}</h3>
+        {detail !== undefined && <StatusBadge status={detail.status} />}
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto pb-3">
         {error ? (
@@ -348,7 +349,7 @@ export function ChangeSetReview({
               </div>
             )}
             {files.length === 0 ? (
-              <p className="px-4 py-3 text-ui text-muted">{t('changeset.noFiles')}</p>
+              <p className="px-3 py-3 text-ui text-muted">{t('changeset.noFiles')}</p>
             ) : (
               <ul className="divide-y-[0.5px] divide-hair">
                 {files.map((file) => (
@@ -377,8 +378,8 @@ export function ChangeSetReview({
               </ul>
             )}
             {detail.checkpointCommit !== undefined && detail.status === 'applied' && (
-              <div className="mt-3 flex flex-col gap-2 rounded-card bg-sunk px-3 py-2.5 text-note">
-                <p className="text-fg2">
+              <div className="mx-3 mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-card bg-sunk px-3 py-2.5 text-note">
+                <p className="min-w-0 flex-1 text-fg2">
                   {t('changeset.checkpoint', { commit: shortCommit(detail.checkpointCommit) })}
                 </p>
                 {restored ? (
@@ -386,6 +387,7 @@ export function ChangeSetReview({
                 ) : (
                   <Button
                     size="sm"
+                    className="shrink-0"
                     disabled={busy !== undefined}
                     onClick={() => setConfirmRestore(true)}
                   >
