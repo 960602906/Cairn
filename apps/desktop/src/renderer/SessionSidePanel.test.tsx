@@ -803,6 +803,9 @@ describe('SessionSidePanel', () => {
           view={view}
           status="idle"
           active
+          selectedPlanId={undefined}
+          selectedChangeSetId={undefined}
+          selectedRunId={undefined}
           onOpenPanel={() => undefined}
         />
       </I18nextProvider>,
