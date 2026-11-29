@@ -8,6 +8,7 @@
 export const GOAL_DETAIL_KEYS = [
   'turns',
   'duration',
+  'tokens',
   'stopped',
   'model_unavailable',
   'timeout',

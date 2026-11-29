@@ -200,6 +200,34 @@ test('目标模式：预算耗尽后结束', async ({ launch, userData }) => {
   }
 })
 
+test('目标模式：token 预算耗尽后结束', async ({ launch, userData }) => {
+  test.setTimeout(120_000)
+  const mock = await startMockModel({
+    reply: '还在做。',
+    replyByPrompt: {
+      '# Goal evaluation': '{"verdict":"not_met","reason":"还没做完"}',
+    },
+  })
+  try {
+    const { window } = await launch()
+    await configure(window, mock.baseUrl)
+    const sessionId = await createSession(window, projectDir(userData), '目标')
+    // 设置给新目标的 token 上限很小；一轮执行加判定的用量就会超过它。
+    await rpc(window, 'settings.update', { goalTokenBudget: 1 })
+    await rpc(window, 'goal.set', { sessionId, condition: '测试全部通过' })
+
+    const card = endedCard(window)
+    await expect(card).toBeVisible({ timeout: 30_000 })
+    await expect(card).toContainText('预算耗尽')
+    await expect(card).toContainText('已用完 token 预算')
+
+    await card.getByRole('button', { name: '查看目标' }).click()
+    await expect(window.getByText(/已用 \d+ \/ 1 tokens/)).toBeVisible()
+  } finally {
+    await mock.close()
+  }
+})
+
 test('目标模式：回退后暂停', async ({ launch, userData }) => {
   test.setTimeout(120_000)
   const mock = await startMockModel({

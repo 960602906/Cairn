@@ -57,7 +57,7 @@ export interface GoalSettings {
 
 export type GoalSessions = Pick<
   SessionManager,
-  'promptGoal' | 'canAutoContinue' | 'goalView' | 'withGoalLock'
+  'promptGoal' | 'canAutoContinue' | 'goalView' | 'goalUsage' | 'withGoalLock'
 >
 
 export interface GoalServiceOptions {
@@ -240,11 +240,27 @@ export function createGoalService(options: GoalServiceOptions): GoalService {
     }
   }
 
-  const budgetDetail = (goal: GoalView): 'turns' | 'duration' =>
-    goal.turnIds.length >= goal.limits.maxTurns ? 'turns' : 'duration'
+  const goalTokens = (sessionId: string): number => {
+    const usage = sessions.goalUsage(sessionId)
+    return usage.inputTokens + usage.outputTokens
+  }
 
-  const budgetExhausted = (goal: GoalView, at: number): boolean =>
-    goal.turnIds.length >= goal.limits.maxTurns || elapsedMs(goal, at) >= goal.limits.maxDurationMs
+  /** 已用完的预算项；都够用时返回 undefined。轮次优先于时长，时长优先于 token。 */
+  const budgetDetail = (
+    sessionId: string,
+    goal: GoalView,
+    at: number,
+  ): 'turns' | 'duration' | 'tokens' | undefined => {
+    if (goal.turnIds.length >= goal.limits.maxTurns) return 'turns'
+    if (elapsedMs(goal, at) >= goal.limits.maxDurationMs) return 'duration'
+    if (goal.limits.maxTokens !== undefined && goalTokens(sessionId) >= goal.limits.maxTokens) {
+      return 'tokens'
+    }
+    return undefined
+  }
+
+  const budgetExhausted = (sessionId: string, goal: GoalView, at: number): boolean =>
+    budgetDetail(sessionId, goal, at) !== undefined
 
   /**
    * 判定结果的代际校验：同一个目标、仍 active、生命周期未变、没有更新的根轮次、
@@ -450,15 +466,15 @@ export function createGoalService(options: GoalServiceOptions): GoalService {
 
     // not_met：预算在判定之后检查，避免把“其实已达成”的目标按预算结束。
     const at = now()
-    if (budgetExhausted(goal, at)) {
-      batch.push(endGoal(sessionId, goal, 'budget', turnId, budgetDetail(goal)))
+    if (budgetExhausted(sessionId, goal, at)) {
+      batch.push(endGoal(sessionId, goal, 'budget', turnId, budgetDetail(sessionId, goal, at)))
       state.stalledTurns = 0
       events.publish(batch)
       return
     }
     if (prepared.final) {
       // resume 触发的最终判定：无论结果如何都不新开轮。
-      batch.push(endGoal(sessionId, goal, 'budget', turnId, budgetDetail(goal)))
+      batch.push(endGoal(sessionId, goal, 'budget', turnId, budgetDetail(sessionId, goal, at)))
       state.stalledTurns = 0
       events.publish(batch)
       return
@@ -696,19 +712,18 @@ export function createGoalService(options: GoalServiceOptions): GoalService {
       const goal = sessions.goalView(sessionId)
       if (goal === undefined || goal.status !== 'active') return undefined
       const at = now()
-      if (!budgetExhausted(goal, at)) return undefined
+      const detail = budgetDetail(sessionId, goal, at)
+      if (detail === undefined) return undefined
       const lastTurn = goal.turnIds.at(-1)
       const judged = lastTurn !== undefined && goal.evaluations.some((e) => e.turnId === lastTurn)
       if (lastTurn === undefined || judged) {
-        events.publish([
-          endGoal(sessionId, goal, 'budget', judged ? lastTurn : undefined, budgetDetail(goal)),
-        ])
+        events.publish([endGoal(sessionId, goal, 'budget', judged ? lastTurn : undefined, detail)])
         return undefined
       }
       const completion = turnCompletion(events.readAfter(sessionId, 0), goal, lastTurn)
       if (completion === undefined || completion.turnId === undefined) {
         // 最后一轮失败 / 中止，没有可判定的完成事件。
-        events.publish([endGoal(sessionId, goal, 'budget', undefined, budgetDetail(goal))])
+        events.publish([endGoal(sessionId, goal, 'budget', undefined, detail)])
         return undefined
       }
       const state = stateOf(sessionId)

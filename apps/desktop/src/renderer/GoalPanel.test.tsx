@@ -65,9 +65,12 @@ const repeatedEvaluations = () =>
     ev(6, 'goal.evaluated', { goalId: 'g1', verdict: 'met', reason: '完成', model }, 't2'),
   ])
 
-const goalWithUsage = () =>
+const goalWithUsage = (limits: typeof goalLimits & { maxTokens?: number } = goalLimits) =>
   reduceSessionEvents(createSessionView('s1'), [
-    ...BASE,
+    BASE[0]!,
+    BASE[1]!,
+    ev(3, 'goal.created', { goalId: 'g1', condition: '测试全部通过', limits }),
+    BASE[3]!,
     ev(5, 'turn.started', {}),
     ev(6, 'usage.reported', { model, usage: { inputTokens: 12_000, outputTokens: 3_000 } }),
     ev(7, 'usage.reported', {
@@ -76,6 +79,33 @@ const goalWithUsage = () =>
       auxiliary: true,
     }),
     ev(8, 'goal.evaluated', { goalId: 'g1', verdict: 'not_met', reason: '继续', model }),
+  ])
+
+const endedGoalWithBudget = () =>
+  reduceSessionEvents(createSessionView('s1'), [
+    BASE[0]!,
+    BASE[1]!,
+    ev(3, 'goal.created', {
+      goalId: 'g1',
+      condition: '测试全部通过',
+      limits: { ...goalLimits, maxTokens: 32_000 },
+    }),
+    BASE[3]!,
+    ev(5, 'turn.started', {}),
+    ev(6, 'usage.reported', { model, usage: { inputTokens: 12_000, outputTokens: 3_000 } }),
+    ev(7, 'usage.reported', {
+      model,
+      usage: { inputTokens: 1_000, outputTokens: 0 },
+      auxiliary: true,
+    }),
+    ev(8, 'turn.completed', { durationMs: 10 }),
+    ev(9, 'goal.ended', {
+      goalId: 'g1',
+      reason: 'budget',
+      detail: 'tokens',
+      turns: 1,
+      durationMs: 9_000,
+    }),
   ])
 
 const pausedGoal = () =>
@@ -218,6 +248,17 @@ describe('GoalPanel', () => {
   it('shows the token usage of goal turns and judgments', () => {
     wrap(goalWithUsage())
     expect(screen.getByText('已用 16k tokens')).toBeTruthy()
+  })
+
+  it('shows the token budget alongside the used tokens', () => {
+    wrap(goalWithUsage({ ...goalLimits, maxTokens: 32_000 }))
+    expect(screen.getByText('已用 16k / 32k tokens')).toBeTruthy()
+  })
+
+  it('shows the token budget and its detail on an ended goal', () => {
+    wrap(endedGoalWithBudget())
+    expect(screen.getByText('已用 16k / 32k tokens')).toBeTruthy()
+    expect(screen.getByText('已用完 token 预算。')).toBeTruthy()
   })
 
   it('pauses and clears an active goal after confirmation', async () => {

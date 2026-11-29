@@ -1932,7 +1932,7 @@ describe('goal mode (ADR-0047)', () => {
 
   async function started(
     extra: Partial<SessionManagerOptions> = {},
-    limits: { maxTurns?: number; maxDurationMs?: number } = {},
+    limits: { maxTurns?: number; maxDurationMs?: number; maxTokens?: number } = {},
   ) {
     const fake = fakeSupervisor()
     const { manager, onError } = setup(fake.supervisor, extra)
@@ -2087,6 +2087,44 @@ describe('goal mode (ADR-0047)', () => {
     await expect(manager.resumeGoal({ sessionId })).resolves.toEqual({})
     expect(published.find((event) => event.type === 'goal.ended')).toMatchObject({
       payload: { reason: 'budget', turns: 1 },
+    })
+  })
+
+  it('uses the configured token budget for new goals and lets an explicit limit win', async () => {
+    const fromSettings = await started({ goalDefaults: () => ({ maxTokens: 2_000_000 }) })
+    expect(fromSettings.manager.goalView(fromSettings.sessionId)?.limits).toMatchObject({
+      maxTokens: 2_000_000,
+    })
+
+    const explicit = await started(
+      { goalDefaults: () => ({ maxTokens: 2_000_000 }) },
+      {
+        maxTokens: 1_500_000,
+      },
+    )
+    expect(explicit.manager.goalView(explicit.sessionId)?.limits).toMatchObject({
+      maxTokens: 1_500_000,
+    })
+  })
+
+  it('ends a token-exhausted resume without starting another turn', async () => {
+    const { manager, sessionId, host } = await started({}, { maxTokens: 100 })
+    startTurn(sessionId, host.runId, 't1')
+    hostEmits(sessionId, host.runId, [
+      'usage.reported',
+      { model: defaults.model, usage: { inputTokens: 80, outputTokens: 30 } },
+      { turnId: 't1' },
+    ])
+    finishTurn(sessionId, host.runId, 't1')
+    await flush()
+    expect(manager.goalUsage(sessionId)).toEqual({ inputTokens: 80, outputTokens: 30 })
+    await manager.pauseGoal({ sessionId })
+    await flush()
+    const before = published.filter((event) => event.type === 'message.user').length
+    await expect(manager.resumeGoal({ sessionId })).resolves.toEqual({})
+    expect(published.filter((event) => event.type === 'message.user')).toHaveLength(before)
+    expect(published.find((event) => event.type === 'goal.ended')).toMatchObject({
+      payload: { reason: 'budget', detail: 'tokens', turns: 1 },
     })
   })
 

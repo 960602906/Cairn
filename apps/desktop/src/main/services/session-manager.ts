@@ -32,6 +32,7 @@ import {
   buildGoalContinuation,
   canTransition,
   createSessionView,
+  goalUsage as goalUsageOf,
   isActiveRunState,
   openGoal,
   proposedPlan,
@@ -67,6 +68,7 @@ import {
   type RunMode,
   type RunState,
   type SessionTeamBinding,
+  type TokenUsage,
   type UnsequencedEvent,
   isAgentDraftRef,
   taskListIdForPlan,
@@ -165,6 +167,11 @@ export interface SessionManagerOptions {
    * 省略时直接结束为 `budget`，不会留下 active 但没有轮次的目标。
    */
   readonly finishGoalBudget?: (sessionId: string) => void | Promise<void>
+  /**
+   * 新建目标的默认预算（ADR-0047）：目前只有 token 上限来自设置。省略时只使用轮次与时长的
+   * 内置默认值。`goal.set` 显式给出的预算优先。
+   */
+  readonly goalDefaults?: () => { readonly maxTokens?: number }
   /** 会话被彻底删除：目标服务据此清空内存里的判定状态。 */
   readonly onSessionDeleted?: (sessionId: string) => void
   readonly createId?: () => string
@@ -217,6 +224,8 @@ export interface SessionManager extends SessionCommands {
   canAutoContinue(sessionId: string): boolean
   /** 当前会话投影里的目标（未结束优先，否则最近结束的那个）。 */
   goalView(sessionId: string): GoalView | undefined
+  /** 目标所有轮次的累计 token（输入 + 输出，含判定补全）；没有目标时为 0。 */
+  goalUsage(sessionId: string): TokenUsage
   /** 每会话一条串行队列：目标命令、事件处理与判定结果落库共用。 */
   withGoalLock<T>(sessionId: string, fn: () => T | Promise<T>): Promise<T>
   /**
@@ -987,8 +996,23 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       ? Math.max(0, now() - goal.activeSince)
       : 0)
 
-  const budgetExhausted = (goal: GoalView): boolean =>
-    goal.turnIds.length >= goal.limits.maxTurns || elapsedMs(goal) >= goal.limits.maxDurationMs
+  const goalTokens = (view: SessionView, goal: GoalView): number => {
+    const usage = goalUsageOf(view, goal)
+    return usage.inputTokens + usage.outputTokens
+  }
+
+  /** 已用完的预算项；都够用时返回 undefined。轮次优先于时长，时长优先于 token。 */
+  const budgetDetail = (
+    view: SessionView,
+    goal: GoalView,
+  ): 'turns' | 'duration' | 'tokens' | undefined => {
+    if (goal.turnIds.length >= goal.limits.maxTurns) return 'turns'
+    if (elapsedMs(goal) >= goal.limits.maxDurationMs) return 'duration'
+    if (goal.limits.maxTokens !== undefined && goalTokens(view, goal) >= goal.limits.maxTokens) {
+      return 'tokens'
+    }
+    return undefined
+  }
 
   /** 暂停仍活动的目标；已暂停 / 已结束的不重复写（幂等）。 */
   function pauseActiveGoal(
@@ -1050,6 +1074,12 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     return view.latestGoalId === undefined ? undefined : view.goals[view.latestGoalId]
   }
 
+  function goalTokenUsage(sessionId: string): TokenUsage {
+    const view = getView(sessionId)
+    const goal = view.latestGoalId === undefined ? undefined : view.goals[view.latestGoalId]
+    return goal === undefined ? { inputTokens: 0, outputTokens: 0 } : goalUsageOf(view, goal)
+  }
+
   async function setGoal(
     params: Parameters<SessionCommands['setGoal']>[0],
   ): Promise<{ goalId: string; messageId: string }> {
@@ -1070,9 +1100,11 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         throw new RpcError(SessionErrorCode.GoalPlanPending, { sessionId })
       }
       const goalId = createId()
+      const maxTokens = params.maxTokens ?? options.goalDefaults?.().maxTokens
       const limits = {
         maxTurns: params.maxTurns ?? GOAL_MAX_TURNS_DEFAULT,
         maxDurationMs: params.maxDurationMs ?? GOAL_MAX_DURATION_MS_DEFAULT,
+        ...(maxTokens !== undefined ? { maxTokens } : {}),
       }
       // 检查与开始第一轮之间不放 await：goal.created 一定先于 turn.started 落库。
       events.publish([
@@ -1134,10 +1166,12 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         },
       ])
       // 预算已耗尽：先写 resumed，再在锁外做最终判定（不启动新轮）。
-      if (budgetExhausted(goal)) {
+      const detail = budgetDetail(view, goal)
+      if (detail !== undefined) {
         return {
           kind: 'budget' as const,
           goalId: goal.goalId,
+          detail,
           turns: goal.turnIds.length,
           durationMs: elapsedMs(goal),
         }
@@ -1169,6 +1203,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
             payload: {
               goalId: outcome.goalId,
               reason: 'budget',
+              detail: outcome.detail,
               turns: outcome.turns,
               durationMs: outcome.durationMs,
             },
@@ -1610,6 +1645,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     promptGoal,
     canAutoContinue,
     goalView,
+    goalUsage: goalTokenUsage,
     withGoalLock,
 
     editMessage({ sessionId, messageId, content, mentions, skills, agents, context }) {

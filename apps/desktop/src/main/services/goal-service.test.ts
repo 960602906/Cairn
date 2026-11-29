@@ -1,5 +1,6 @@
 import {
   createSessionView,
+  goalUsage,
   reduceSessionEvents,
   type GoalView,
   type SessionView,
@@ -8,6 +9,7 @@ import type {
   EventEnvelope,
   EventPayload,
   EventType,
+  GoalLimits,
   HostModelConfig,
   ModelRef,
   UnsequencedEvent,
@@ -110,6 +112,10 @@ function setup(
     },
     canAutoContinue: () => canContinue,
     goalView: () => (view.latestGoalId === undefined ? undefined : view.goals[view.latestGoalId]),
+    goalUsage: () =>
+      view.latestGoalId === undefined
+        ? { inputTokens: 0, outputTokens: 0 }
+        : goalUsage(view, view.goals[view.latestGoalId]!),
     withGoalLock,
   }
 
@@ -171,7 +177,7 @@ function setup(
     view.latestGoalId === undefined ? undefined : view.goals[view.latestGoalId]
 
   const createGoal = (
-    limits = {
+    limits: GoalLimits = {
       maxTurns: options.maxTurns ?? goalLimits.maxTurns,
       maxDurationMs: goalLimits.maxDurationMs,
     },
@@ -194,6 +200,9 @@ function setup(
 
   const finish = (turnId: string) => emit('turn.completed', { durationMs: 10 }, { turnId })
 
+  const turnUsage = (turnId: string, inputTokens: number, outputTokens: number) =>
+    emit('usage.reported', { model, usage: { inputTokens, outputTokens } }, { turnId })
+
   return {
     storage,
     events,
@@ -208,6 +217,7 @@ function setup(
     userTurn,
     autoTurn,
     finish,
+    turnUsage,
     canContinue: (value: boolean) => {
       canContinue = value
     },
@@ -393,6 +403,57 @@ describe('createGoalService', () => {
     await vi.waitFor(() => expect(h.goal()?.status).toBe('ended'))
     expect(h.goal()).toMatchObject({ endReason: 'budget', endDetail: 'duration' })
     expect(h.prompts).toHaveLength(0)
+  })
+
+  it('ends as budget when the goal token budget is exhausted', async () => {
+    const h = setup({
+      complete: verdictReply({ verdict: 'not_met', reason: '继续' }),
+    })
+    await h.goals.start()
+    h.createGoal({ maxTurns: 20, maxDurationMs: 7_200_000, maxTokens: 100 })
+    h.userTurn('t1', 'm1')
+    h.turnUsage('t1', 80, 30)
+    h.finish('t1')
+    await vi.waitFor(() => expect(h.goal()?.status).toBe('ended'))
+    expect(h.goal()).toMatchObject({ endReason: 'budget', endDetail: 'tokens' })
+    expect(h.prompts).toHaveLength(0)
+  })
+
+  it('counts judgment usage toward the goal token budget', async () => {
+    const h = setup({
+      complete: verdictReply({ verdict: 'not_met', reason: '继续' }),
+    })
+    await h.goals.start()
+    // 本轮 3 + 判定 8 = 11，只有把判定用量算进去才会超过 10。
+    h.createGoal({ maxTurns: 20, maxDurationMs: 7_200_000, maxTokens: 10 })
+    h.userTurn('t1', 'm1')
+    h.turnUsage('t1', 2, 1)
+    h.finish('t1')
+    await vi.waitFor(() => expect(h.goal()?.status).toBe('ended'))
+    expect(h.goal()).toMatchObject({ endReason: 'budget', endDetail: 'tokens' })
+    expect(h.prompts).toHaveLength(0)
+  })
+
+  it('lets a met verdict win over an exhausted token budget', async () => {
+    const h = setup({
+      complete: verdictReply({
+        verdict: 'met',
+        reason: '测试通过',
+        evidence: [{ kind: 'tool', ref: 'tool:tc1' }],
+      }),
+    })
+    await h.goals.start()
+    h.createGoal({ maxTurns: 20, maxDurationMs: 7_200_000, maxTokens: 50 })
+    h.userTurn('t1', 'm1')
+    h.emit(
+      'tool.requested',
+      { toolCallId: 'tc1', name: 'run_command', input: {} },
+      { turnId: 't1' },
+    )
+    h.turnUsage('t1', 100, 20)
+    h.finish('t1')
+    await vi.waitFor(() => expect(h.goal()?.status).toBe('ended'))
+    expect(h.goal()).toMatchObject({ endReason: 'met' })
   })
 
   it('pauses when the judge model call fails or the model is not configured', async () => {

@@ -109,6 +109,11 @@
 
 - 默认 `maxTurns = 20`、`maxDurationMs = 2 小时`，创建时写入 `goal.created`。以后改默认值不影响
   已有目标。`maxTurns` 上限 100，`maxDurationMs` 上限 24 小时；IPC 允许传入，但 v1 界面只使用默认值。
+- token 预算 `maxTokens` 可选（上限 1 亿）。设置里的 `goalTokenBudget` 为之后新建的目标提供默认
+  值；没有设置就不写 `maxTokens`，目标只受轮次与时长约束。预算随 `goal.created` 持久化，之后改
+  设置不影响已有目标。
+- `tokens` 按目标轮次的 `usage.reported` 累计输入 + 输出（输入含缓存读取），判定补全的
+  `auxiliary` 用量计入被判定轮次；面板显示“已用 X / Y tokens”，未设 token 预算时只显示已用量。
 - `turns` 只统计目标处于 `active` 时开始的根运行 `turn.started`：包含用户手动发送的轮次与自动
   续轮，不包含暂停期间（计划轮、用户暂停、重启、回退）的轮次。恢复后继续累计，显示为
   “第 N / 20 轮”。这样用户暂停目标去处理别的事不会消耗目标预算。
@@ -120,11 +125,12 @@
 - 判定在预算检查之前：第 20 轮结束时先判定，如果 `met` 就结束为达成；只有 `not_met` 才按预算结束。
   判定失败或超时先暂停（`judge_error`）。预算耗尽后用户再 `resume` 时，如果最后一轮还没有判定，
   先补一次最终判定（不新开轮）：`met` / `impossible` 按判定结束，只有 `not_met` 才结束 `budget`。
-  避免把“其实已经达成、只是判定失败”的目标按预算结束。
+  避免把“其实已经达成、只是判定失败”的目标按预算结束。轮次、时长、token 任一耗尽都算预算耗尽，
+  `detail` 按轮次 > 时长 > token 的顺序取第一个，便于界面说明是哪项到顶。
 - 预算只限制目标循环：用户手动发送的消息始终可以开始一轮（包括预算已耗尽、正在做最终判定时）。
   这一轮照常计入 `turns`，结束后目标按预算结束；输入框不拦截。自动续轮与 `goal.resume` 仍受预算约束。
-- 预算在轮次边界检查。单轮内部的步数、token、时长仍由 Agent 定义里的 `RunLimits` 和用户停止控制；
-  目标模式不修改这些限额，也不在轮中截断。
+- 预算在轮次边界检查。单轮内部的步数、时长仍由 Agent 定义里的 `RunLimits` 和用户停止控制；目标级
+  token 预算只是累计已报告用量，目标模式不修改这些限额，也不在轮中截断。
 
 ### 3.3 其他边界
 
@@ -261,6 +267,8 @@ export const GoalEndReason = z.enum(['met', 'impossible', 'user', 'budget'])
 export const GoalLimits = z.object({
   maxTurns: z.number().int().min(1).max(GOAL_MAX_TURNS_LIMIT),
   maxDurationMs: DurationMs.max(GOAL_MAX_DURATION_MS_LIMIT),
+  /** 累计 token 上限；省略时不设 token 预算，只在轮次边界检查。 */
+  maxTokens: z.number().int().min(1).max(GOAL_MAX_TOKENS_LIMIT).optional(),
 })
 
 export const GoalEvidence = z.object({
@@ -366,6 +374,7 @@ goal: ActiveGoal.optional(),
     condition: z.string().trim().min(1).max(GOAL_CONDITION_MAX),
     maxTurns: z.number().int().min(1).max(GOAL_MAX_TURNS_LIMIT).optional(),
     maxDurationMs: DurationMs.min(60_000).max(GOAL_MAX_DURATION_MS_LIMIT).optional(),
+    maxTokens: z.number().int().min(1).max(GOAL_MAX_TOKENS_LIMIT).optional(),
   }),
   result: z.object({ goalId: Id, messageId: Id }),
 },
@@ -385,7 +394,8 @@ goal: ActiveGoal.optional(),
 },
 ```
 
-`goal.set` 同时写入 `goal.created` 和第一轮的 `message.user`，再开始一轮；`goal.resume` 写
+`goal.set` 同时写入 `goal.created` 和第一轮的 `message.user`，再开始一轮；`maxTokens` 缺省时取
+设置里的 `goalTokenBudget`，都没有就不设 token 预算；`goal.resume` 写
 `goal.resumed` 后立即开始一轮继续，成功启动时返回 `messageId`，目标本来就 active 时返回空对象。
 预算耗尽时 resume 只触发最终判定、不开始新轮，同样不返回 `messageId`。
 `goal.pause` / `goal.clear` 不返回消息；重复调用按状态幂等（见 §3.1）。
@@ -922,7 +932,7 @@ evaluated.”。轮次上限由系统提示词提供，消息里不重复堆预�
 
 - `SessionPanels.tsx` 的 `SessionPanel` 增加 `'goal'`，定义表增加 `addable: false` 的 `GoalPanel`；
   从目标条或 `/goal status` 打开。
-- 内容：条件（可改）、状态与暂停 / 结束原因、预算（轮次、活动时长与已用 token）、判定时间线
+- 内容：条件（可改）、状态与暂停 / 结束原因、预算（轮次、活动时长、token 已用 / 上限）、判定时间线
   （verdict、理由、证据引用、模型）、操作按钮（暂停 / 继续 / 改条件 / 清除）、新建目标提示。
   继续按钮在会话运行中禁用（resume 要求空闲）；没有目标时用 `PanelEmpty` 显示用法。
 - 面板读取 `SessionPanelContext.view` 的目标投影；操作通过新增到 `SessionPanelContext` 的回调或现有
@@ -1053,9 +1063,9 @@ pnpm --filter @cairn/desktop e2e -- plan-mode.spec.ts conversation.spec.ts appro
 
 ## 12. 风险、取舍与后续
 
-- **循环失控**：默认 20 轮 / 2 小时，重启暂停，失败 / 限额 / 用户停止都暂停；预算在轮次边界
-  检查，单轮仍受现有 `RunLimits` 与用户停止约束。stalled 刹车只统计自动续轮，用户手动发起的
-  轮次会清零，避免把人机对话误判成空转。
+- **循环失控**：默认 20 轮 / 2 小时，可选 token 上限，重启暂停，失败 / 限额 / 用户停止都暂停；
+  预算在轮次边界检查，单轮仍受现有 `RunLimits` 与用户停止约束。stalled 刹车只统计自动续轮，
+  用户手动发起的轮次会清零，避免把人机对话误判成空转。
 - **误判达成 / 误判未达成**：判定器无工具、只看证据；`met` 必须引用证据，证据需晚于最后一次相关
   改动；面板展示理由与证据，用户可暂停 / 清除。判定仍可能犯错，这是把“可审计”放在“全自动”
   之前的取舍。证据不足时表现为多跑一两轮；判定持续失败会暂停而不是无限重试。
@@ -1071,6 +1081,8 @@ pnpm --filter @cairn/desktop e2e -- plan-mode.spec.ts conversation.spec.ts appro
   不是强一致性。
 - **预算与真实时间**：系统休眠、等待审批 / 提问、网络慢都会消耗活动时长；2 小时是墙钟上限，
   不是模型工作时间。预算耗尽后目标结束，用户要新建目标；界面会显示剩余预算与暂停原因。
+- **token 预算是估算**：按供应商报告的 `usage` 累计，输入含缓存读取；报告延迟、缓存计费口径或
+  判定补全的额外用量都会让实际花费与上限有偏差，它是安全上限而不是精确账单。
 - **启动扫描成本**：`pauseOnStartup()` 需要逐个会话读事件找未结束目标；会话很多时启动会变慢。
   v1 接受这个成本，后续可以加目标事件索引或会话表里的轻量标记。
 - **删除项目会先停止其会话（已关闭）**：`project.remove` 仍然只软删项目、保留会话，但移除时
@@ -1086,6 +1098,5 @@ pnpm --filter @cairn/desktop e2e -- plan-mode.spec.ts conversation.spec.ts appro
 - **语义混淆**：目标模式的 `Goal*` 与计划的 `PlanDocument.goal` 分开命名；界面文案统一用“目标
   模式”，不在计划卡片里复用“目标”一词。
 
-后续可做（不在本方案内）：目标级 token / 费用**预算**（面板已按 `usageByTurn` 显示目标累计用量，
-预算仍只按轮次与活动时长）、`report_goal_progress` 结构化工具、定时 / 无人值守目标、
-目标与团队模板的结合。
+后续可做（不在本方案内）：按费用而不是 token 设预算（需要维护价格表）、`report_goal_progress`
+结构化工具、定时 / 无人值守目标、目标与团队模板的结合。
