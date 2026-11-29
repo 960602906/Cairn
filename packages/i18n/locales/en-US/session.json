@@ -996,5 +996,14 @@
   "pipeline.stage.limit_reached": "Limit reached",
   "pipeline.skipped": "Skipped: {{stages}}",
   "tool.action.run_pipeline": "Run pipeline",
-  "activity.stopWatch": "Stop watching"
+  "activity.stopWatch": "Stop watching",
+  "sidePanel.result": "Result details",
+  "sidePanel.resultShort": "Details",
+  "sidePanel.emptyResult": "No result details open yet.",
+  "sidePanel.emptyResultHint": "Choose “View in side panel” in the chat to show the full review or exploration result here.",
+  "review.detail.inSidePanel": "View in side panel",
+  "review.detail.rawOutput": "Raw output",
+  "review.envelope.label": "Stage result",
+  "review.findings.count": "{{count}} findings",
+  "review.verifiedAccurate": "Verified accurate"
 }

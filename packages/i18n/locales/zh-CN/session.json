@@ -996,5 +996,14 @@
   "pipeline.stage.limit_reached": "触及限额",
   "pipeline.skipped": "跳过：{{stages}}",
   "tool.action.run_pipeline": "执行流水线",
-  "activity.stopWatch": "停止监视"
+  "activity.stopWatch": "停止监视",
+  "sidePanel.result": "结果详情",
+  "sidePanel.resultShort": "详情",
+  "sidePanel.emptyResult": "还没有打开结果详情。",
+  "sidePanel.emptyResultHint": "在对话里点击「在侧栏查看」，完整审查或探索结果会显示在这里。",
+  "review.detail.inSidePanel": "在侧栏查看",
+  "review.detail.rawOutput": "原始输出",
+  "review.envelope.label": "阶段结果",
+  "review.findings.count": "{{count}} 个问题",
+  "review.verifiedAccurate": "已核实准确"
 }

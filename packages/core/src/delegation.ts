@@ -491,15 +491,13 @@ export interface RunDelegationInput {
 const textOf = (content: readonly { readonly type: string; readonly text?: string }[]): string =>
   content.map((part) => (part.type === 'text' ? (part.text ?? '') : '')).join('')
 
-/** 子运行被要求返回的 JSON 信封。 */
-const childEnvelope = z
-  .object({
-    status: z.enum(['completed', 'needs_input']).optional(),
-    summary: z.string().min(1).max(DELEGATE_SUMMARY_MAX_CHARS),
-    output: z.unknown().optional(),
-    question: z.string().max(DELEGATE_QUESTION_MAX_CHARS).optional(),
-  })
-  .strict()
+/** 子运行被要求返回的 JSON 信封。多余顶层字段忽略（模型常夹带 reads_only 等），避免整封回退成原文。 */
+const childEnvelope = z.object({
+  status: z.enum(['completed', 'needs_input']).optional(),
+  summary: z.string().min(1).max(DELEGATE_SUMMARY_MAX_CHARS),
+  output: z.unknown().optional(),
+  question: z.string().max(DELEGATE_QUESTION_MAX_CHARS).optional(),
+})
 
 /** 子运行的固定系统提示词后缀：要求只返回 JSON 信封，且不要调用编排工具。 */
 export const DELEGATE_RESULT_INSTRUCTION =
@@ -541,10 +539,14 @@ export function parseDelegateReply(
     }
     const envelope = childEnvelope.safeParse(parsed)
     if (!envelope.success) continue
-    if (outputSchema && envelope.data.output !== undefined) {
+    // outputSchema 只作软校验：不合规时仍保留 summary，避免界面把整段 JSON 信封当摘要。
+    const output = envelope.data.output
+    if (outputSchema && output !== undefined) {
       try {
         const schema = z.fromJSONSchema(outputSchema as z.core.JSONSchema.JSONSchema)
-        if (!schema.safeParse(envelope.data.output).success) continue
+        if (!schema.safeParse(output).success) {
+          // 保留未校验的 output 供 UI 展示；父运行仍能用可读 summary。
+        }
       } catch {
         // 输出 schema 不受支持时不做结构校验，只保留摘要。
       }
@@ -552,7 +554,7 @@ export function parseDelegateReply(
     return {
       status: toStatus(envelope.data.status),
       summary: envelope.data.summary,
-      ...(envelope.data.output !== undefined ? { output: envelope.data.output } : {}),
+      ...(output !== undefined ? { output } : {}),
       ...(envelope.data.question !== undefined ? { question: envelope.data.question } : {}),
     }
   }

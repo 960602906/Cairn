@@ -227,6 +227,15 @@ describe('AgentPicker', () => {
     expect(active?.textContent).toContain('日常协作')
   })
 
+  it('listbox has enough height and edge padding so items are not clipped', async () => {
+    const { trigger } = setup()
+    await userEvent.click(trigger())
+    const box = await screen.findByRole('listbox', { name: '选择 Agent' })
+    expect(box.className).toContain('max-h-96')
+    expect(box.className).toContain('py-1')
+    expect(box.className).toContain('scroll-py-2')
+  })
+
   it('lists only usable agents, marking the current one', async () => {
     const { trigger } = setup()
     await userEvent.click(trigger())

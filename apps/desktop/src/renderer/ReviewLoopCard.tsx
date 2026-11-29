@@ -1,21 +1,67 @@
 /**
  * 审查循环卡片（M7-07，团队模板的 `review-loop` 模式）：对话里显示每轮的 maker / checker
  * 判定与最终结局。轮次由 `team.review.round` 事件累积，结局来自 `team.review.completed`。
+ *
+ * 轮次正文保持简洁：能解析的 JSON 信封只展示可读摘要；完整 findings 经「在侧栏查看」打开。
  */
 import { Repeat } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { ReviewLoopView } from '@cairn/core'
 import { Markdown } from './Markdown.js'
+import {
+  parseStructuredPayload,
+  readableCardText,
+  StructuredEnvelopeResult,
+  StructuredReviewResult,
+  type StructuredPayload,
+} from './StructuredReviewResult.js'
 import { cn } from './ui/index.js'
 
-const statusClass = (status: ReviewLoopView['status']): string => {
-  if (status === 'passed') return 'bg-ok-soft text-ok'
-  if (status === 'failed' || status === 'stopped') return 'bg-danger-soft text-danger'
-  if (status === 'exhausted' || status === 'limit_reached') return 'bg-warn-soft text-warn'
-  return 'bg-sunk2 text-muted'
+function RoundBody({
+  text,
+  onOpenDetail,
+}: {
+  readonly text: string
+  readonly onOpenDetail?: ((payload: StructuredPayload) => void) | undefined
+}) {
+  const payload = parseStructuredPayload(text)
+  if (payload?.kind === 'review') {
+    // 轮次行已有判定徽章，正文里不再重复 verdict。
+    const { verdict: _omit, ...preview } = payload.review
+    return (
+      <StructuredReviewResult
+        review={preview}
+        compact
+        {...(onOpenDetail === undefined
+          ? {}
+          : { onOpenDetail: () => onOpenDetail({ kind: 'review', review: payload.review }) })}
+      />
+    )
+  }
+  if (payload?.kind === 'envelope') {
+    return (
+      <StructuredEnvelopeResult
+        envelope={payload.envelope}
+        compact
+        {...(onOpenDetail === undefined ? {} : { onOpenDetail: () => onOpenDetail(payload) })}
+      />
+    )
+  }
+  const readable = readableCardText(text)
+  return (
+    <div className="min-w-0 flex-1 overflow-x-auto text-muted [&_p]:my-1">
+      <Markdown text={readable} codeWrap />
+    </div>
+  )
 }
 
-export function ReviewLoopCard({ loop }: { readonly loop: ReviewLoopView }) {
+export function ReviewLoopCard({
+  loop,
+  onOpenDetail,
+}: {
+  readonly loop: ReviewLoopView
+  readonly onOpenDetail?: ((payload: StructuredPayload) => void) | undefined
+}) {
   const { t } = useTranslation('session')
   return (
     <section
@@ -39,24 +85,27 @@ export function ReviewLoopCard({ loop }: { readonly loop: ReviewLoopView }) {
         </span>
       </div>
       {loop.rounds.length > 0 && (
-        <ol className="mt-2 flex flex-col gap-1.5">
+        <ol className="mt-2 flex flex-col gap-2">
           {loop.rounds.map((round) => (
-            <li key={round.round} className="flex items-start gap-2 text-note">
-              <span className="shrink-0 text-faint">
-                {t('review.round', { round: round.round })}
-              </span>
-              <span
-                className={cn(
-                  'shrink-0 rounded-[5px] px-1.5 py-0.5 text-[11px]',
-                  round.verdict === 'pass' ? 'bg-ok-soft text-ok' : 'bg-warn-soft text-warn',
-                )}
-              >
-                {t(`review.verdict.${round.verdict}`)}
-              </span>
+            <li key={round.round} className="flex flex-col gap-1.5 text-note">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="shrink-0 text-faint">
+                  {t('review.round', { round: round.round })}
+                </span>
+                <span
+                  className={cn(
+                    'shrink-0 rounded-[5px] px-1.5 py-0.5 text-[11px]',
+                    round.verdict === 'pass' ? 'bg-ok-soft text-ok' : 'bg-warn-soft text-warn',
+                  )}
+                >
+                  {t(`review.verdict.${round.verdict}`)}
+                </span>
+              </div>
               {round.feedback !== undefined && (
-                <div className="min-w-0 flex-1 overflow-x-auto text-muted [&_p]:my-1">
-                  <Markdown text={round.feedback} codeWrap />
-                </div>
+                <RoundBody
+                  text={round.feedback}
+                  {...(onOpenDetail === undefined ? {} : { onOpenDetail })}
+                />
               )}
             </li>
           ))}
@@ -64,9 +113,16 @@ export function ReviewLoopCard({ loop }: { readonly loop: ReviewLoopView }) {
       )}
       {loop.summary !== undefined && loop.summary !== '' && (
         <div className="mt-2 overflow-x-auto text-note text-muted [&_p]:my-1">
-          <Markdown text={loop.summary} codeWrap />
+          <Markdown text={readableCardText(loop.summary)} codeWrap />
         </div>
       )}
     </section>
   )
+}
+
+const statusClass = (status: ReviewLoopView['status']): string => {
+  if (status === 'passed') return 'bg-ok-soft text-ok'
+  if (status === 'failed' || status === 'stopped') return 'bg-danger-soft text-danger'
+  if (status === 'exhausted' || status === 'limit_reached') return 'bg-warn-soft text-warn'
+  return 'bg-sunk2 text-muted'
 }

@@ -155,9 +155,35 @@ export const REVIEW_VERDICT_SCHEMA: Readonly<Record<string, unknown>> = {
         additionalProperties: true,
       },
     },
+    issues: {
+      type: 'array',
+      description: 'Alias for findings used by some reviewer prompts.',
+      items: {
+        type: 'object',
+        properties: {
+          severity: { type: 'string' },
+          file: { type: 'string' },
+          line: { type: 'number' },
+          message: { type: 'string' },
+          problem: { type: 'string' },
+          location: { type: 'string' },
+        },
+        additionalProperties: true,
+      },
+    },
+    verified_accurate: {
+      type: 'array',
+      description: 'Optional list of claims verified as accurate.',
+      items: { type: 'string' },
+    },
+    conclusion: {
+      type: 'string',
+      description: 'Optional overall conclusion.',
+    },
   },
   required: ['verdict'],
-  additionalProperties: false,
+  // 允许模型附加 issues / verified_accurate 等字段；过严会把整封回退成原文 JSON。
+  additionalProperties: true,
 }
 
 /** `review_loop` 工具的参数（M7-07）。maker 与 checker 都必须在主控的 allowedAgents 里。 */

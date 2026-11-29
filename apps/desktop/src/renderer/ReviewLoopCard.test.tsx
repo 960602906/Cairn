@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { I18nextProvider } from 'react-i18next'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ReviewLoopView } from '@cairn/core'
 import { createI18n } from '@cairn/i18n'
 import { ReviewLoopCard } from './ReviewLoopCard.js'
@@ -78,5 +78,53 @@ describe('ReviewLoopCard（M7-07）', () => {
       </I18nextProvider>,
     )
     expect(screen.getByRole('region', { name: '审查循环' }).textContent).toContain(text)
+  })
+
+  it('轮次反馈若是 JSON 信封，只展示可读摘要而非原始 JSON', () => {
+    const onOpenDetail = vi.fn()
+    const feedback = JSON.stringify({
+      status: 'completed',
+      summary: 'Maker 结论基本吻合',
+      output: {
+        verdict: 'revise',
+        issues: [
+          { severity: '高', location: 'src/math.ts', problem: '浮点误差' },
+          { severity: '中', location: 'src/index.ts', problem: '导入扩展名' },
+          { severity: '低', location: 'package.json', problem: '缺 test 脚本' },
+          { severity: '低', location: 'test/math.test.ts', problem: '覆盖不足' },
+        ],
+      },
+    })
+    render(
+      <I18nextProvider i18n={i18n}>
+        <ReviewLoopCard
+          onOpenDetail={onOpenDetail}
+          loop={loop({
+            rounds: [
+              {
+                round: 1,
+                makerRunId: 'maker-1',
+                checkerRunId: 'checker-1',
+                verdict: 'revise',
+                feedback,
+              },
+            ],
+          })}
+        />
+      </I18nextProvider>,
+    )
+    const card = screen.getByRole('region', { name: '审查循环' })
+    expect(card.textContent).toContain('Maker 结论基本吻合')
+    expect(card.textContent).toMatch(/需要修改/)
+    expect(card.textContent).toContain('4 个问题')
+    expect(card.textContent).not.toContain('"status"')
+    expect(card.textContent).not.toContain('"output"')
+    expect(card.textContent).not.toContain('覆盖不足')
+    fireEvent.click(screen.getByTestId('structured-detail-trigger'))
+    expect(onOpenDetail).toHaveBeenCalledOnce()
+    expect(onOpenDetail.mock.calls[0]?.[0]).toMatchObject({
+      kind: 'review',
+      review: { verdict: 'revise' },
+    })
   })
 })

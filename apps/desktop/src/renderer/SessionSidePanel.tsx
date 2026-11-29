@@ -28,6 +28,7 @@ import {
   type SessionPanelView,
   type SessionTab,
 } from './SessionPanels.js'
+import type { StructuredPayload } from './StructuredReviewResult.js'
 import {
   cn,
   DropdownMenu,
@@ -59,6 +60,7 @@ export function SessionSidePanel({
   selectedPlanId,
   selectedChangeSetId,
   selectedRunId,
+  structuredPayload,
   onSelectChangeSet,
   onOpenPanel,
   onActivateTab,
@@ -85,6 +87,8 @@ export function SessionSidePanel({
   readonly selectedChangeSetId?: string | undefined
   /** 子 Agent 详情面板当前查看的子运行。 */
   readonly selectedRunId?: string | undefined
+  /** 对话列打开的结构化结果详情。 */
+  readonly structuredPayload?: StructuredPayload | undefined
   readonly onSelectChangeSet?: ((changeSetId: string | undefined) => void) | undefined
   /** 打开或切换到某个面板；首页卡片和「+」菜单使用，会回到该面板的概览状态。 */
   readonly onOpenPanel: (panel: SessionPanel, target?: SessionPanelTarget) => void
@@ -471,6 +475,7 @@ export function SessionSidePanel({
               selectedPlanId={selectedPlanId}
               selectedChangeSetId={selectedChangeSetId}
               selectedRunId={selectedRunId}
+              {...(structuredPayload === undefined ? {} : { structuredPayload })}
               onOpenPanel={onOpenPanel}
               {...(onSelectChangeSet === undefined ? {} : { onSelectChangeSet })}
             />
@@ -504,6 +509,7 @@ export function SessionSidePanel({
                 selectedPlanId={selectedPlanId}
                 selectedChangeSetId={selectedChangeSetId}
                 selectedRunId={selectedRunId}
+                {...(structuredPayload === undefined ? {} : { structuredPayload })}
                 onOpenPanel={onOpenPanel}
                 {...(onSelectChangeSet === undefined ? {} : { onSelectChangeSet })}
               />

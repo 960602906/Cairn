@@ -419,13 +419,19 @@ describe('parseDelegateReply', () => {
     })
   })
 
-  it('拒绝不合规、多余字段与不符合 outputSchema 的结果', () => {
+  it('拒绝空摘要与非法 JSON；多余顶层字段与不合规 output 仍保留可读 summary', () => {
     expect(parseDelegateReply('not json')).toBeUndefined()
     expect(parseDelegateReply('{"summary":""}')).toBeUndefined()
-    expect(parseDelegateReply('{"summary":"ok","extra":1}')).toBeUndefined()
-    expect(
-      parseDelegateReply('{"summary":"ok","output":{"answer":1}}', outputSchema),
-    ).toBeUndefined()
+    // 模型常夹带 reads_only 等字段：忽略多余键，抽出 summary，避免界面dump整封 JSON。
+    expect(parseDelegateReply('{"summary":"ok","extra":1,"reads_only":true}')).toEqual({
+      status: 'completed',
+      summary: 'ok',
+    })
+    expect(parseDelegateReply('{"summary":"ok","output":{"answer":1}}', outputSchema)).toEqual({
+      status: 'completed',
+      summary: 'ok',
+      output: { answer: 1 },
+    })
     expect(
       parseDelegateReply(
         '{"summary":"ok","output":{"answer":"42"}}',

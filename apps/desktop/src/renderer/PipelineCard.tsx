@@ -1,12 +1,17 @@
 /**
  * 流水线进度卡片（M7-08）：按依赖执行的固定阶段，显示每个阶段的状态、跳过项与结局。
- * 图形与色调沿用计划进度卡（Check / Clock / CircleSlash）。阶段与总摘要按 Markdown 渲染，
- * 避免模型返回的 `##` / 表格变成一整段原始字符。
+ * 阶段摘要保持简洁：JSON 信封只展示可读 summary；完整 output 经侧栏查看。
  */
 import { Check, CircleSlash, Clock, ListChecks, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { PipelineStageView, PipelineView } from '@cairn/core'
 import { Markdown } from './Markdown.js'
+import {
+  parseStructuredPayload,
+  StructuredPayloadInline,
+  readableCardText,
+  type StructuredPayload,
+} from './StructuredReviewResult.js'
 import { cn } from './ui/index.js'
 
 const statusClass = (status: PipelineView['status'] | undefined): string => {
@@ -28,15 +33,36 @@ function StageIcon({ status }: { readonly status: PipelineStageView['status'] })
   )
 }
 
-function SummaryMarkdown({ text }: { readonly text: string }) {
+function StageSummary({
+  text,
+  onOpenDetail,
+}: {
+  readonly text: string
+  readonly onOpenDetail?: ((payload: StructuredPayload) => void) | undefined
+}) {
+  const payload = parseStructuredPayload(text)
+  if (payload) {
+    return (
+      <StructuredPayloadInline
+        text={text}
+        {...(onOpenDetail === undefined ? {} : { onOpenDetail })}
+      />
+    )
+  }
   return (
     <div className="min-w-0 flex-1 overflow-x-auto text-muted [&_h1]:mt-2 [&_h1]:mb-1 [&_h1]:text-ui [&_h2]:mt-2 [&_h2]:mb-1 [&_h2]:text-ui [&_h3]:mt-1.5 [&_h3]:mb-1 [&_h3]:text-note [&_p]:my-1 [&_pre]:my-1.5 [&_table]:my-1.5 [&_ul]:my-1 [&_ol]:my-1">
-      <Markdown text={text} codeWrap />
+      <Markdown text={readableCardText(text)} codeWrap />
     </div>
   )
 }
 
-export function PipelineCard({ pipeline }: { readonly pipeline: PipelineView }) {
+export function PipelineCard({
+  pipeline,
+  onOpenDetail,
+}: {
+  readonly pipeline: PipelineView
+  readonly onOpenDetail?: ((payload: StructuredPayload) => void) | undefined
+}) {
   const { t } = useTranslation('session')
   const total = pipeline.stages.length + pipeline.skipped.length
   const completed = pipeline.stages.filter((stage) => stage.status === 'completed').length
@@ -73,7 +99,10 @@ export function PipelineCard({ pipeline }: { readonly pipeline: PipelineView }) 
                 </div>
                 {stage.summary !== undefined && stage.summary !== '' && (
                   <div className="mt-1">
-                    <SummaryMarkdown text={stage.summary} />
+                    <StageSummary
+                      text={stage.summary}
+                      {...(onOpenDetail === undefined ? {} : { onOpenDetail })}
+                    />
                   </div>
                 )}
               </div>
@@ -87,8 +116,8 @@ export function PipelineCard({ pipeline }: { readonly pipeline: PipelineView }) 
         </p>
       )}
       {pipeline.summary !== undefined && pipeline.summary !== '' && (
-        <div className="mt-2">
-          <SummaryMarkdown text={pipeline.summary} />
+        <div className="mt-2 overflow-x-auto text-note text-muted [&_p]:my-1">
+          <Markdown text={readableCardText(pipeline.summary)} codeWrap />
         </div>
       )}
     </section>

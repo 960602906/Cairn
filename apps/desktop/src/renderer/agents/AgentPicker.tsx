@@ -366,7 +366,7 @@ export function AgentPicker({
             id={listId}
             role="listbox"
             aria-label={hasTeams ? t('composer.picker.title') : t('composer.agent.title')}
-            className="max-h-72 overflow-y-auto"
+            className="max-h-96 scroll-py-2 overflow-y-auto py-1"
           >
             {archivedCurrent && current !== undefined && (
               <li

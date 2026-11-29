@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { I18nextProvider } from 'react-i18next'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PipelineView } from '@cairn/core'
 import { createI18n } from '@cairn/i18n'
 import { PipelineCard } from './PipelineCard.js'
@@ -121,5 +121,34 @@ describe('PipelineCard（M7-08）', () => {
     expect(card.querySelector('h3')?.textContent).toContain('结论摘要')
     expect(card.querySelector('strong')?.textContent).toBe('只读分析')
     expect(card.textContent).not.toContain('## 结论摘要')
+  })
+
+  it('探索阶段若是 JSON 信封，只展示可读摘要而非原始 JSON', () => {
+    const onOpenDetail = vi.fn()
+    const summary = JSON.stringify({
+      status: 'completed',
+      summary: '已完成对该项目的结构探索',
+      output: {
+        project_files: ['package.json', 'src/math.ts', 'test/math.test.ts'],
+        math_ts: { exports: ['add', 'subtract'] },
+      },
+      reads_only: true,
+    })
+    render(
+      <I18nextProvider i18n={i18n}>
+        <PipelineCard
+          onOpenDetail={onOpenDetail}
+          pipeline={pipeline({
+            stages: [{ stage: 'explore', agentRunId: 'run-explore', status: 'completed', summary }],
+          })}
+        />
+      </I18nextProvider>,
+    )
+    const card = screen.getByRole('region', { name: '流水线' })
+    expect(card.textContent).toContain('已完成对该项目的结构探索')
+    expect(card.textContent).not.toContain('"project_files"')
+    expect(card.textContent).not.toContain('"status"')
+    fireEvent.click(screen.getByTestId('structured-detail-trigger'))
+    expect(onOpenDetail).toHaveBeenCalledOnce()
   })
 })

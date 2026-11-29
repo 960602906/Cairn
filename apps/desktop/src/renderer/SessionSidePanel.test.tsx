@@ -758,6 +758,17 @@ describe('SessionSidePanel', () => {
     expect(screen.queryByRole('menuitem', { name: '子 Agent' })).toBeNull()
   })
 
+  it('registers the structured result panel without offering it in the add menu', async () => {
+    const user = userEvent.setup()
+    expect(SESSION_PANELS).toContain('result')
+    wrap(<Harness initialPanel="home" initialTabs={[]} />)
+    const panel = screen.getByRole('dialog', { name: '会话信息' })
+    await user.click(within(panel).getByRole('button', { name: '打开其他面板' }))
+    expect(await screen.findByRole('menuitem', { name: '文件' })).toBeTruthy()
+    expect(screen.queryByRole('menuitem', { name: '详情' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: '结果详情' })).toBeNull()
+  })
+
   it('offers the memory panel in the add menu and shows its empty state (M7-04)', async () => {
     const user = userEvent.setup()
     expect(SESSION_PANELS).toContain('memory')
