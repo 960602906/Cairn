@@ -156,7 +156,7 @@ describe('ProvidersSettings', () => {
       { 'provider.test': () => ({ ok: true, latencyMs: 312 }) },
     )
     await open()
-    expect(screen.getByText('这个接口格式还没有供应商。')).toBeTruthy()
+    expect(screen.getByText('这个接口格式还没有供应商')).toBeTruthy()
 
     const card = await addCustomProvider('OpenAI')
     expect((within(card).getByLabelText('Base URL') as HTMLInputElement).value).toBe('')
@@ -242,7 +242,7 @@ describe('ProvidersSettings', () => {
     await userEvent.click(within(secondDialog).getByRole('button', { name: '删除供应商' }))
     await waitFor(() => expect(updates).toHaveLength(2))
     expect(updates[1]).toEqual({ providers: [third], defaultModel: null })
-    expect(screen.getByText('这个接口格式还没有供应商。')).toBeTruthy()
+    expect(screen.getByText('这个接口格式还没有供应商')).toBeTruthy()
   })
 
   it('switches provider formats with arrow keys, Home, and End', async () => {
