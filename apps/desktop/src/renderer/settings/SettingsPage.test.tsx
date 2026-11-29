@@ -364,6 +364,22 @@ describe('SettingsPage', () => {
     expect(updates).toContainEqual({ goalJudgeModel: null })
   })
 
+  it('selects, shows and clears the goal token budget', async () => {
+    // 通过 IPC 写入的非预设值也要显示出来，不静默退回“不限制”。
+    const { updates } = setup({ goalTokenBudget: 3_000_000 })
+    await openSettings()
+    const select = (await screen.findByRole('combobox', {
+      name: '目标 token 预算',
+    })) as HTMLSelectElement
+    expect(select.value).toBe('3000000')
+    expect(within(select).getByRole('option', { name: '3M' })).toBeTruthy()
+
+    await userEvent.selectOptions(select, '10000000')
+    expect(updates).toContainEqual({ goalTokenBudget: 10_000_000 })
+    await userEvent.selectOptions(select, '')
+    expect(updates).toContainEqual({ goalTokenBudget: null })
+  })
+
   it('edits the sandbox profile, network and unavailable behavior', async () => {
     const { updates } = setup({
       sandboxProfile: 'workspace-write',

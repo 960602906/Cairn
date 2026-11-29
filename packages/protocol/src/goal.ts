@@ -19,6 +19,8 @@ export const GOAL_MAX_TURNS_LIMIT = 100
 /** 目标活动时长预算的默认值与上限（2 小时 / 24 小时）。 */
 export const GOAL_MAX_DURATION_MS_DEFAULT = 2 * 60 * 60 * 1_000
 export const GOAL_MAX_DURATION_MS_LIMIT = 24 * 60 * 60 * 1_000
+/** 目标 token 预算的上限（1 亿）；默认不设 token 预算，只受轮次与时长约束。 */
+export const GOAL_MAX_TOKENS_LIMIT = 100_000_000
 
 /** 独立判定者的结论：达成、未达成、条件不可满足。 */
 export const GoalVerdict = z.enum(['met', 'not_met', 'impossible'])
@@ -51,6 +53,11 @@ export type GoalEndReason = z.infer<typeof GoalEndReason>
 export const GoalLimits = z.object({
   maxTurns: z.number().int().min(1).max(GOAL_MAX_TURNS_LIMIT),
   maxDurationMs: DurationMs.max(GOAL_MAX_DURATION_MS_LIMIT),
+  /**
+   * 累计 token 上限（输入 + 输出，含判定补全）。省略时不设 token 预算；
+   * 只在轮次边界检查，不会截断正在运行的一轮。
+   */
+  maxTokens: z.number().int().min(1).max(GOAL_MAX_TOKENS_LIMIT).optional(),
 })
 export type GoalLimits = z.infer<typeof GoalLimits>
 

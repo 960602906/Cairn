@@ -167,6 +167,7 @@ function EndedGoalSummary({
   const detail = goalDetailText(goal.endDetail, t)
   const reason = reasonText(goal, t)
   const tokens = goalTokenText(usage)
+  const tokenBudget = goal.limits.maxTokens
   return (
     <div>
       <section aria-label={t('goal.panel.label')} className="p-3">
@@ -183,7 +184,12 @@ function EndedGoalSummary({
             turns: ended?.turns ?? goal.turnIds.length,
             duration: formatGoalDuration(ended?.durationMs ?? goal.activeMs),
           })}
-          {tokens !== undefined && t('goal.panel.tokens', { tokens })}
+          {tokenBudget !== undefined
+            ? t('goal.panel.tokensBudget', {
+                used: formatTokens(usage.inputTokens + usage.outputTokens),
+                max: formatTokens(tokenBudget),
+              })
+            : tokens !== undefined && t('goal.panel.tokens', { tokens })}
         </GoalMeta>
         {detail !== undefined && (
           <p className="mt-1.5 whitespace-pre-wrap break-words text-note text-muted">{detail}</p>
@@ -282,6 +288,7 @@ function OpenGoal({
   const inputRef = useRef<HTMLInputElement>(null)
   const elapsed = useGoalElapsed(goal)
   const tokens = goalTokenText(usage)
+  const tokenBudget = goal.limits.maxTokens
   const busy = goalSessionBusy(status)
   const paused = goal.status === 'paused'
   const reason = reasonText(goal, t)
@@ -367,7 +374,14 @@ function OpenGoal({
         <GoalMeta>
           {`${t('goal.panel.budget')} ${t('goal.panel.turns', { used: goal.turnIds.length, max: goal.limits.maxTurns })}`}
           {`${t('goal.panel.duration')} ${formatGoalDuration(elapsed)} / ${formatGoalDuration(goal.limits.maxDurationMs)}`}
-          {tokens !== undefined ? t('goal.panel.tokens', { tokens }) : undefined}
+          {tokenBudget !== undefined
+            ? t('goal.panel.tokensBudget', {
+                used: formatTokens(usage.inputTokens + usage.outputTokens),
+                max: formatTokens(tokenBudget),
+              })
+            : tokens !== undefined
+              ? t('goal.panel.tokens', { tokens })
+              : undefined}
         </GoalMeta>
         {detail !== undefined && (
           <p className="mt-1.5 whitespace-pre-wrap break-words text-note text-muted">{detail}</p>
