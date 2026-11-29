@@ -19,7 +19,7 @@ export function StructuredResultPanel({
   }
   return (
     <div
-      className="h-full min-h-0 overflow-y-auto overscroll-contain px-3 pt-3 pb-8"
+      className="h-full min-h-0 overflow-y-auto overscroll-contain px-3 pt-3 pb-10"
       data-testid="structured-result-panel"
     >
       <StructuredPayloadDetail payload={payload} />

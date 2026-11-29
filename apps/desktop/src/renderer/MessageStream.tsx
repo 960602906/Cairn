@@ -94,9 +94,12 @@ import { RunningIndicator } from './RunningIndicator.js'
 import { outcomePresentation, runningActivityKey, TONE_SOFT } from './status-presentation.js'
 import {
   bindOpenDetail,
+  looksLikeStructuredJson,
   parseStructuredPayload,
   StructuredEnvelopeResult,
+  StructuredPayloadInline,
   StructuredReviewResult,
+  streamingStructuredSummary,
   type StructuredPayload,
 } from './StructuredReviewResult.js'
 import { useSessionStore } from './store-context.js'
@@ -1357,6 +1360,38 @@ function isLastOfRunTurn(messages: readonly MessageView[], index: number): boole
   return true
 }
 
+/** 流式结构化 JSON：完整则可解析成卡片；未闭合则显示摘要窥探或生成中占位。 */
+function StreamingStructuredMessage({ text }: { readonly text: string }) {
+  const { t } = useTranslation('session')
+  const payload = parseStructuredPayload(text)
+  if (payload) {
+    return (
+      <div data-testid="streaming-structured-ready">
+        <StructuredPayloadInline text={text} />
+      </div>
+    )
+  }
+  const peeked = streamingStructuredSummary(text)
+  return (
+    <div
+      className="my-2 rounded-card bg-raise p-3 shadow-1"
+      data-testid="streaming-structured-placeholder"
+      aria-busy="true"
+    >
+      {peeked !== undefined && peeked !== '' ? (
+        <div className="overflow-x-auto text-ui text-fg2 [&_p]:my-1">
+          <Markdown text={peeked} codeWrap />
+        </div>
+      ) : (
+        <p className="flex items-center gap-1.5 text-note text-muted">
+          <Shimmer>{t('review.streamingStructured')}</Shimmer>
+        </p>
+      )}
+      <span aria-hidden className="stream-caret mt-1 inline-block" />
+    </div>
+  )
+}
+
 function LiveMessage({
   live,
   view,
@@ -1394,18 +1429,21 @@ function LiveMessage({
         <AgentBadgeHeader summary={agentSummary} displayName={agentDisplayName} />
       )}
       {live.reasoning !== '' && <Reasoning text={live.reasoning} live={live.text === ''} />}
-      {live.text !== '' && (
-        <div className="stream-caret-anchor">
-          <Markdown
-            text={live.text}
-            resolvePaths={resolvePaths}
-            onOpenFile={onOpenFile}
-            debounceMs={300}
-            streaming
-          />
-          <span aria-hidden className="stream-caret" />
-        </div>
-      )}
+      {live.text !== '' &&
+        (looksLikeStructuredJson(live.text) ? (
+          <StreamingStructuredMessage text={live.text} />
+        ) : (
+          <div className="stream-caret-anchor">
+            <Markdown
+              text={live.text}
+              resolvePaths={resolvePaths}
+              onOpenFile={onOpenFile}
+              debounceMs={300}
+              streaming
+            />
+            <span aria-hidden className="stream-caret" />
+          </div>
+        ))}
       {/* 已发出但还没有思考也没有正文：给出「思考中」占位，不留空白条目。 */}
       {live.reasoning === '' && live.text === '' && (
         <p className="flex items-center gap-1.5 text-note text-muted">

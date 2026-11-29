@@ -217,4 +217,36 @@ describe('ReviewLoopCard（M7-07）', () => {
       review: { verdict: 'revise' },
     })
   })
+
+  it('结局摘要与末轮反馈相同时不重复渲染', () => {
+    render(
+      <I18nextProvider i18n={i18n}>
+        <ReviewLoopCard
+          loop={loop({
+            rounds: [
+              {
+                round: 1,
+                makerRunId: 'm1',
+                checkerRunId: 'c1',
+                verdict: 'revise',
+                feedback: '先补测试',
+              },
+              {
+                round: 2,
+                makerRunId: 'm2',
+                checkerRunId: 'c2',
+                verdict: 'revise',
+                feedback: '仍缺边界用例',
+              },
+            ],
+            status: 'exhausted',
+            summary: '仍缺边界用例',
+          })}
+        />
+      </I18nextProvider>,
+    )
+    const card = screen.getByRole('region', { name: '审查循环' })
+    expect(card.textContent).toContain('仍缺边界用例')
+    expect(card.textContent?.split('仍缺边界用例')).toHaveLength(2)
+  })
 })

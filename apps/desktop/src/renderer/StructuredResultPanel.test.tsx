@@ -68,13 +68,40 @@ describe('StructuredResultPanel', () => {
     const panel = screen.getByTestId('structured-result-panel')
     expect(panel.textContent).toContain('探索完成')
     expect(panel.textContent).toContain('结构')
-    expect(panel.textContent).toContain('src')
+    expect(panel.textContent).toContain('Src')
     expect(panel.textContent).toContain('a.ts')
     expect(panel.textContent).toContain('通过（有小缺口）')
     expect(panel.textContent).toContain('目标已满足')
     expect(panel.textContent).toContain('是')
     expect(panel.textContent).toContain('残留问题')
     expect(panel.textContent).not.toContain('"src"')
-    expect(panel.className).toContain('pb-8')
+    expect(panel.className).toContain('pb-10')
+  })
+
+  it('常见驼峰字段本地化，未命中词表时 Title Case', () => {
+    render(
+      <I18nextProvider i18n={i18n}>
+        <StructuredResultPanel
+          payload={{
+            kind: 'envelope',
+            envelope: {
+              summary: '审查摘要',
+              output: {
+                reviewedFiles: ['a.ts'],
+                coverageGaps: [{ gap: '缺测', impact: '中' }],
+                noIssueNotes: ['无阻塞'],
+                customCamelField: '值',
+              },
+            },
+          }}
+        />
+      </I18nextProvider>,
+    )
+    const panel = screen.getByTestId('structured-result-panel')
+    expect(panel.textContent).toContain('已审查文件')
+    expect(panel.textContent).toContain('覆盖缺口')
+    expect(panel.textContent).toContain('无问题备注')
+    expect(panel.textContent).toContain('Custom Camel Field')
+    expect(panel.textContent).not.toContain('reviewedFiles')
   })
 })

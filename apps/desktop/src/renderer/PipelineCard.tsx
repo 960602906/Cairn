@@ -10,6 +10,7 @@ import {
   parseStructuredPayload,
   StructuredPayloadInline,
   readableCardText,
+  sameReadableCardText,
   type StructuredPayload,
 } from './StructuredReviewResult.js'
 import { cn } from './ui/index.js'
@@ -61,6 +62,11 @@ export function PipelineCard({
   const { t } = useTranslation('session')
   const total = pipeline.stages.length + pipeline.skipped.length
   const completed = pipeline.stages.filter((stage) => stage.status === 'completed').length
+  const lastStageSummary = pipeline.stages.at(-1)?.summary
+  const showFooter =
+    pipeline.summary !== undefined &&
+    pipeline.summary !== '' &&
+    !(lastStageSummary !== undefined && sameReadableCardText(pipeline.summary, lastStageSummary))
   return (
     <section
       aria-label={t('pipeline.title')}
@@ -107,7 +113,7 @@ export function PipelineCard({
           {t('pipeline.skipped', { stages: pipeline.skipped.join('、') })}
         </p>
       )}
-      {pipeline.summary !== undefined && pipeline.summary !== '' && (
+      {showFooter && pipeline.summary !== undefined && (
         <div className="mt-2 overflow-x-auto text-note text-muted [&_p]:my-1">
           <Markdown text={readableCardText(pipeline.summary)} codeWrap />
         </div>

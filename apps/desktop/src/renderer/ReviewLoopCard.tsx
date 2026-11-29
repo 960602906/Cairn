@@ -12,6 +12,7 @@ import {
   bindOpenDetail,
   parseStructuredPayload,
   readableCardText,
+  sameReadableCardText,
   StructuredEnvelopeResult,
   StructuredReviewResult,
   type StructuredPayload,
@@ -64,6 +65,11 @@ export function ReviewLoopCard({
   readonly onOpenDetail?: ((payload: StructuredPayload) => void) | undefined
 }) {
   const { t } = useTranslation('session')
+  const lastRoundFeedback = loop.rounds.at(-1)?.feedback
+  const showFooter =
+    loop.summary !== undefined &&
+    loop.summary !== '' &&
+    !(lastRoundFeedback !== undefined && sameReadableCardText(loop.summary, lastRoundFeedback))
   return (
     <section
       aria-label={t('review.title')}
@@ -109,7 +115,7 @@ export function ReviewLoopCard({
           ))}
         </ol>
       )}
-      {loop.summary !== undefined && loop.summary !== '' && (
+      {showFooter && loop.summary !== undefined && (
         <div className="mt-2 overflow-x-auto text-note text-muted [&_p]:my-1">
           <Markdown text={readableCardText(loop.summary)} codeWrap />
         </div>

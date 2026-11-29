@@ -73,3 +73,60 @@ export function extractJsonValue(text: string): unknown | undefined {
   }
   return extractBalancedJson(trimmed)
 }
+
+const STRUCTURED_KEY_RE = /"(?:status|summary|output|verdict|findings|issues|gradedFindings)"\s*:/
+
+/**
+ * 判断文本是否（正在）输出结构化信封 / 审查 JSON。
+ * 用于流式阶段折叠原始 JSON 墙；闭合后由 `extractJsonValue` 正式解析。
+ */
+export function looksLikeStructuredJson(text: string): boolean {
+  const trimmed = text.trimStart()
+  if (trimmed === '') return false
+  if (/^```(?:json)?\b/i.test(trimmed)) {
+    const body = trimmed.replace(/^```(?:json)?\s*/i, '')
+    if (body.trimStart() === '' || body.trimStart().startsWith('{')) return true
+    return STRUCTURED_KEY_RE.test(body)
+  }
+  if (trimmed.startsWith('{')) {
+    if (/^\{[\s\n]*$/.test(trimmed) || /^\{[\s\n]*"/.test(trimmed)) return true
+    return STRUCTURED_KEY_RE.test(trimmed)
+  }
+  // 前置说明后出现结构化对象
+  const brace = trimmed.search(/[{]/)
+  if (brace < 0) return false
+  return STRUCTURED_KEY_RE.test(trimmed.slice(brace))
+}
+
+/** 从未闭合 / 残缺 JSON 里窥探字符串字段（如 summary），供流式占位使用。 */
+export function peekJsonStringField(text: string, field: string): string | undefined {
+  const escaped = field.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const re = new RegExp(`"${escaped}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"`)
+  const match = re.exec(text)
+  if (!match?.[1]) return undefined
+  try {
+    return JSON.parse(`"${match[1]}"`) as string
+  } catch {
+    return match[1]
+  }
+}
+
+/**
+ * 去掉可选字段上的 JSON `null`（模型常写 `"question":null`），避免 Zod `.optional()` 拒收整封。
+ */
+export function coerceJsonNullFields(
+  value: unknown,
+  keys: readonly string[] = ['question', 'status'],
+): unknown {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return value
+  const record = value as Record<string, unknown>
+  let changed = false
+  const next: Record<string, unknown> = { ...record }
+  for (const key of keys) {
+    if (next[key] === null) {
+      delete next[key]
+      changed = true
+    }
+  }
+  return changed ? next : value
+}

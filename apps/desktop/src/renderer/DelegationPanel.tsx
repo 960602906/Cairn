@@ -18,6 +18,11 @@ import { RunTimeline } from './RunTimeline.js'
 import type { SessionPanelContext } from './SessionPanels.js'
 import { inspectionKey } from './session-store.js'
 import { useSessionStore } from './store-context.js'
+import {
+  parseStructuredPayload,
+  readableCardText,
+  StructuredPayloadDetail,
+} from './StructuredReviewResult.js'
 import { Button, PanelEmpty, Spinner } from './ui/index.js'
 
 /**
@@ -74,7 +79,11 @@ function DelegationHeader({
       <p className="text-note text-fg2">{delegation.task}</p>
       {delegation.completed?.summary && (
         <div className="max-h-[40vh] overflow-y-auto rounded-item bg-sunk px-2.5 py-2 text-note text-fg2">
-          <Markdown text={delegation.completed.summary} codeWrap />
+          {(() => {
+            const payload = parseStructuredPayload(delegation.completed.summary)
+            if (payload) return <StructuredPayloadDetail payload={payload} />
+            return <Markdown text={readableCardText(delegation.completed.summary)} codeWrap />
+          })()}
         </div>
       )}
       {delegation.completed?.issues && delegation.completed.issues.length > 0 && (

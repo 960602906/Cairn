@@ -4,11 +4,13 @@
  * 对话列只给简洁预览（判定、摘要、最多几条重点）；完整 findings / explore output
  * 放到右侧工作台，避免 JSON 墙或长列表淹没聊天区。
  */
-import { extractJsonValue } from '@cairn/core'
+import { extractJsonValue, looksLikeStructuredJson, peekJsonStringField } from '@cairn/core'
 import { PanelRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Markdown } from './Markdown.js'
 import { cn } from './ui/index.js'
+
+export { looksLikeStructuredJson, peekJsonStringField }
 
 export type ReviewFindingSeverity = 'high' | 'medium' | 'low' | 'info'
 
@@ -181,12 +183,14 @@ function envelopeFromRecord(record: Record<string, unknown>): StructuredEnvelope
   const summary = stringField(record, 'summary')
   if (summary === undefined) return undefined
   // 纯 `{summary}` 留给 Markdown；带 status / output 的才当委派信封。
+  // status 允许为 null（模型常写），只要键存在或另有 output 即可。
   if (!('status' in record) && !('output' in record)) return undefined
   const status = typeof record['status'] === 'string' ? record['status'] : undefined
+  const output = record['output'] === null ? undefined : record['output']
   return {
     summary,
     ...(status === undefined ? {} : { status }),
-    ...('output' in record ? { output: record['output'] } : {}),
+    ...('output' in record && output !== undefined ? { output } : {}),
   }
 }
 
@@ -324,6 +328,8 @@ const OUTPUT_FIELD_KEYS = [
   'summary',
   'output',
   'structure',
+  'structureMap',
+  'importGraph',
   'scope',
   'method',
   'verdict',
@@ -337,18 +343,41 @@ const OUTPUT_FIELD_KEYS = [
   'residual_issues',
   'verified_accurate',
   'conclusion',
+  'reviewedFiles',
   'files',
   'project_files',
+  'risks',
+  'testCoverageGaps',
+  'coverageGaps',
+  'groups',
+  'severity',
+  'items',
+  'location',
+  'gap',
+  'impact',
+  'minimalRecommendations',
+  'noIssueNotes',
   'notes',
   'snippets',
   'reads_only',
   'question',
 ] as const
 
+/** 未命中词表时，把 camelCase / snake_case 拆成 Title Case，避免侧栏直接甩原始键名。 */
+export function humanizeFieldKey(key: string): string {
+  const spaced = key
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (spaced === '') return key
+  return spaced.replace(/\b[a-zA-Z]/g, (ch) => ch.toUpperCase())
+}
+
 function localizeOutputKey(translate: (key: string) => string, key: string): string {
   const i18nKey = `review.field.${key}`
   const label = translate(i18nKey)
-  return label === i18nKey ? key : label
+  return label === i18nKey ? humanizeFieldKey(key) : label
 }
 
 function localizeOutputValue(
@@ -622,4 +651,19 @@ export function StructuredPayloadDetail({ payload }: { readonly payload: Structu
 /** 卡片内短摘要：信封/审查 JSON → 可读摘要；解析失败则原样返回。 */
 export function readableCardText(text: string): string {
   return extractReadableSummary(text) ?? text
+}
+
+/** 两段卡片正文是否实质相同（用于去掉 footer 与末轮/末阶段的重复）。 */
+export function sameReadableCardText(a: string, b: string): boolean {
+  const left = readableCardText(a).trim()
+  const right = readableCardText(b).trim()
+  return left !== '' && left === right
+}
+
+/**
+ * 流式阶段：已能解析则走紧凑卡片；否则窥探 summary 或显示「生成结构化结果」占位，
+ * 避免半截 JSON 刷屏。
+ */
+export function streamingStructuredSummary(text: string): string | undefined {
+  return extractReadableSummary(text) ?? peekJsonStringField(text, 'summary')
 }

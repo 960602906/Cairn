@@ -6,9 +6,11 @@ import { createI18n } from '@cairn/i18n'
 import {
   bindOpenDetail,
   extractReadableSummary,
+  humanizeFieldKey,
   parseStructuredPayload,
   parseStructuredReview,
   readableCardText,
+  sameReadableCardText,
   StructuredEnvelopeResult,
   StructuredPayloadDetail,
   StructuredPayloadInline,
@@ -236,7 +238,8 @@ describe('parseStructuredPayload / readable helpers', () => {
       parseStructuredPayload(JSON.stringify({ summary: '仅 output', output: null, status: 1 })),
     ).toEqual({
       kind: 'envelope',
-      envelope: { summary: '仅 output', output: null },
+      // output: null 不进入详情；非字符串 status 忽略
+      envelope: { summary: '仅 output' },
     })
     expect(
       parseStructuredPayload(JSON.stringify({ status: 'completed', summary: '仅 status' })),
@@ -461,9 +464,9 @@ describe('StructuredEnvelopeResult', () => {
       </I18nextProvider>,
     )
     const objectCard = screen.getByTestId('structured-envelope-result')
-    expect(objectCard.textContent).toContain('count')
+    expect(objectCard.textContent).toContain('Count')
     expect(objectCard.textContent).toContain('2')
-    expect(objectCard.textContent).toContain('x')
+    expect(objectCard.textContent).toContain('X')
     expect(objectCard.textContent).toContain('1')
     expect(objectCard.textContent).not.toContain('"x": 1')
 
@@ -588,7 +591,35 @@ describe('StructuredPayloadInline / Detail / readableCardText', () => {
         />
       </I18nextProvider>,
     )
-    expect(screen.getByTestId('structured-envelope-result').textContent).toContain('path')
+    expect(screen.getByTestId('structured-envelope-result').textContent).toContain('Path')
+  })
+
+  it('humanizeFieldKey 与 sameReadableCardText', () => {
+    expect(humanizeFieldKey('structureMap')).toBe('Structure Map')
+    expect(humanizeFieldKey('coverage_gaps')).toBe('Coverage Gaps')
+    expect(sameReadableCardText('同一段', '同一段')).toBe(true)
+    expect(
+      sameReadableCardText(
+        JSON.stringify({ status: 'completed', summary: '探索完成', output: { a: 1 } }),
+        '探索完成',
+      ),
+    ).toBe(true)
+    expect(sameReadableCardText('甲', '乙')).toBe(false)
+  })
+
+  it('容忍 question 为 null 的探索信封', () => {
+    const payload = parseStructuredPayload(
+      JSON.stringify({
+        status: 'completed',
+        summary: '结构探索完成',
+        output: { structureMap: [{ path: 'src' }], importGraph: {} },
+        question: null,
+      }),
+    )
+    expect(payload).toMatchObject({
+      kind: 'envelope',
+      envelope: { summary: '结构探索完成', status: 'completed' },
+    })
   })
 
   it('readableCardText 与截断 JSON 抢救', () => {

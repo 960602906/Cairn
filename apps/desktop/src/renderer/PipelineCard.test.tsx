@@ -172,4 +172,53 @@ describe('PipelineCard（M7-08）', () => {
     fireEvent.click(screen.getByTestId('structured-detail-trigger'))
     expect(onOpenDetail).toHaveBeenCalledOnce()
   })
+
+  it('流水线结局与末阶段摘要相同时不重复渲染', () => {
+    render(
+      <I18nextProvider i18n={i18n}>
+        <PipelineCard
+          pipeline={pipeline({
+            stages: [
+              {
+                stage: 'review',
+                agentRunId: 'run-review',
+                status: 'completed',
+                summary: '审查通过，仅有小缺口',
+              },
+            ],
+            status: 'completed',
+            summary: '审查通过，仅有小缺口',
+          })}
+        />
+      </I18nextProvider>,
+    )
+    const card = screen.getByRole('region', { name: '流水线' })
+    expect(card.textContent).toContain('审查通过，仅有小缺口')
+    expect(card.textContent?.split('审查通过，仅有小缺口')).toHaveLength(2)
+  })
+
+  it('question 为 null 的探索信封仍可解析并打开侧栏', () => {
+    const onOpenDetail = vi.fn()
+    const summary = JSON.stringify({
+      status: 'completed',
+      summary: '结构探索完成',
+      output: { structureMap: [{ path: 'src' }], importGraph: { 'a.ts': [] } },
+      question: null,
+    })
+    render(
+      <I18nextProvider i18n={i18n}>
+        <PipelineCard
+          onOpenDetail={onOpenDetail}
+          pipeline={pipeline({
+            stages: [{ stage: 'explore', agentRunId: 'run-explore', status: 'completed', summary }],
+          })}
+        />
+      </I18nextProvider>,
+    )
+    const card = screen.getByRole('region', { name: '流水线' })
+    expect(card.textContent).toContain('结构探索完成')
+    expect(card.textContent).not.toContain('structureMap')
+    fireEvent.click(screen.getByTestId('structured-detail-trigger'))
+    expect(onOpenDetail).toHaveBeenCalledOnce()
+  })
 })

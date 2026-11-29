@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { extractBalancedJson, extractFencedBlocks, extractJsonValue } from './json-extract.js'
+import {
+  coerceJsonNullFields,
+  extractBalancedJson,
+  extractFencedBlocks,
+  extractJsonValue,
+  looksLikeStructuredJson,
+  peekJsonStringField,
+} from './json-extract.js'
 
 describe('extractJsonValue', () => {
   it('解析整段 JSON', () => {
@@ -65,5 +72,39 @@ describe('extractFencedBlocks / extractBalancedJson', () => {
         '说明\n```json\nnot-json {"summary":"抢救","status":"completed"} trailing\n```',
       ),
     ).toEqual({ summary: '抢救', status: 'completed' })
+  })
+})
+
+describe('looksLikeStructuredJson / peekJsonStringField / coerceJsonNullFields', () => {
+  it('识别流式信封开头与围栏', () => {
+    expect(looksLikeStructuredJson('')).toBe(false)
+    expect(looksLikeStructuredJson('{')).toBe(true)
+    expect(looksLikeStructuredJson('{"status":')).toBe(true)
+    expect(looksLikeStructuredJson('```json\n{"summary":"x"')).toBe(true)
+    expect(looksLikeStructuredJson('```json\n')).toBe(true)
+    expect(looksLikeStructuredJson('```json\nnote "summary": 1')).toBe(true)
+    expect(looksLikeStructuredJson('{true,"summary":1}')).toBe(true)
+    expect(looksLikeStructuredJson('{1}')).toBe(false)
+    expect(looksLikeStructuredJson('说明后 {"summary":"x"')).toBe(true)
+    expect(looksLikeStructuredJson('普通说明，没有结构')).toBe(false)
+    expect(looksLikeStructuredJson('只有括号 {1,2}')).toBe(false)
+  })
+
+  it('窥探未闭合 JSON 里的 summary', () => {
+    expect(
+      peekJsonStringField('{"status":"completed","summary":"探索中","output":{', 'summary'),
+    ).toBe('探索中')
+    expect(peekJsonStringField('{"summary":"say \\"hi\\""}', 'summary')).toBe('say "hi"')
+    expect(peekJsonStringField('{"other":1}', 'summary')).toBeUndefined()
+    // 正则能抓到、但 JSON 字符串转义非法时回退原文
+    expect(peekJsonStringField('{"summary":"\\u"}', 'summary')).toBe('\\u')
+  })
+
+  it('去掉可选字段上的 null', () => {
+    expect(coerceJsonNullFields({ summary: 'ok', question: null, status: null })).toEqual({
+      summary: 'ok',
+    })
+    expect(coerceJsonNullFields(['x'])).toEqual(['x'])
+    expect(coerceJsonNullFields(null)).toBeNull()
   })
 })

@@ -9,6 +9,7 @@ import {
   briefPrompt,
   delegateInputSchema,
   delegateToolSpec,
+  encodeDelegateSummaryForUi,
   parseDelegateReply,
   resolveDelegationPolicy,
   resolveDelegationWorkspace,
@@ -472,6 +473,84 @@ describe('parseDelegateReply', () => {
         { type: 'object', properties: { answer: { type: 'unknown-type' } } },
       ),
     ).toEqual({ status: 'completed', summary: 'ok', output: { answer: '42' } })
+  })
+
+  it('容忍 question/status 为 null，并保留 explore output', () => {
+    expect(
+      parseDelegateReply(
+        JSON.stringify({
+          status: 'completed',
+          summary: '结构探索完成',
+          output: { structureMap: [{ path: 'src' }], importGraph: { 'a.ts': ['b.ts'] } },
+          question: null,
+        }),
+      ),
+    ).toEqual({
+      status: 'completed',
+      summary: '结构探索完成',
+      output: { structureMap: [{ path: 'src' }], importGraph: { 'a.ts': ['b.ts'] } },
+    })
+  })
+
+  it('非法 status 等导致 Zod 失败时仍软抽出 summary/output/question', () => {
+    expect(
+      parseDelegateReply(
+        JSON.stringify({
+          status: 'weird',
+          summary: '软回退摘要',
+          output: { keep: true },
+          question: '还要什么？',
+        }),
+      ),
+    ).toEqual({
+      status: 'completed',
+      summary: '软回退摘要',
+      output: { keep: true },
+      question: '还要什么？',
+    })
+    expect(parseDelegateReply('[1,2,3]')).toBeUndefined()
+    expect(parseDelegateReply(JSON.stringify({ summary: '   ' }))).toBeUndefined()
+  })
+})
+
+describe('encodeDelegateSummaryForUi', () => {
+  it('无 output 时返回短摘要；有 output 且不超长时写成可解析信封', () => {
+    expect(encodeDelegateSummaryForUi({ status: 'completed', summary: '只读完成' })).toBe(
+      '只读完成',
+    )
+    const encoded = encodeDelegateSummaryForUi({
+      status: 'completed',
+      summary: '结构探索完成',
+      output: { structureMap: ['src'] },
+    })
+    expect(JSON.parse(encoded)).toEqual({
+      status: 'completed',
+      summary: '结构探索完成',
+      output: { structureMap: ['src'] },
+    })
+  })
+
+  it('超长 output 或循环引用时退回短摘要；needs_input 写入 status', () => {
+    const huge = encodeDelegateSummaryForUi({
+      status: 'completed',
+      summary: '短',
+      output: { blob: 'x'.repeat(5_000) },
+    })
+    expect(huge).toBe('短')
+    const circular: Record<string, unknown> = { a: 1 }
+    circular['self'] = circular
+    expect(
+      encodeDelegateSummaryForUi({ status: 'needs_input', summary: '提问', output: circular }),
+    ).toBe('提问')
+    expect(
+      JSON.parse(
+        encodeDelegateSummaryForUi({
+          status: 'needs_input',
+          summary: '需要输入',
+          output: { ok: true },
+        }),
+      ),
+    ).toMatchObject({ status: 'needs_input', summary: '需要输入' })
   })
 })
 
