@@ -2146,6 +2146,60 @@ describe('goal mode (ADR-0047)', () => {
     })
   })
 
+  it('interrupts a running turn with a plan prompt even when no goal is open', async () => {
+    const { supervisor, hosts } = fakeSupervisor()
+    const { manager } = setup(supervisor)
+    const { sessionId } = manager.create({ projectPath: '/work' })
+    manager.prompt({ sessionId, content: text('先做') })
+    await flush()
+    const host = hosts[0]!
+    startTurn(sessionId, host.runId, 't1')
+    const beforePaused = published.filter((event) => event.type === 'goal.paused').length
+    const { messageId } = manager.prompt({
+      sessionId,
+      content: text('改出个计划'),
+      mode: 'plan',
+    })
+    await flush()
+    expect(host.inputs.at(-1)).toMatchObject({
+      messageId,
+      mode: 'plan',
+      send: 'interrupt',
+    })
+    expect(published.filter((event) => event.type === 'goal.paused')).toHaveLength(beforePaused)
+  })
+
+  it('hydrates image content when interrupting a turn for a plan prompt', async () => {
+    const { supervisor, hosts } = fakeSupervisor()
+    const readBlob = vi.fn(async (hash: string) =>
+      hash === 'b1' ? new Uint8Array([1, 2]) : undefined,
+    )
+    const { manager } = setup(supervisor, { readBlob })
+    const { sessionId } = manager.create({ projectPath: '/work' })
+    const image = (blobRef: string, data?: string) => ({
+      type: 'image' as const,
+      mimeType: 'image/png',
+      blobRef,
+      ...(data !== undefined ? { data } : {}),
+    })
+    manager.prompt({ sessionId, content: text('先做') })
+    await flush()
+    const host = hosts[0]!
+    startTurn(sessionId, host.runId, 't1')
+    const { messageId } = manager.prompt({
+      sessionId,
+      content: [image('b1')],
+      mode: 'plan',
+    })
+    await flush()
+    expect(host.inputs.at(-1)).toMatchObject({
+      messageId,
+      mode: 'plan',
+      send: 'interrupt',
+      content: [image('b1', 'AQI=')],
+    })
+  })
+
   it('pauses on a rewind and the resent turn does not carry the goal', async () => {
     const { manager, sessionId, hosts } = await started()
     const host = hosts[0]!
