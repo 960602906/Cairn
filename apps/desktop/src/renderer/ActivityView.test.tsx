@@ -225,6 +225,7 @@ describe('ActivityView', () => {
       },
     })
     const item = screen.getByRole('article', { name: '自动修复：o/r#12' })
+    expect(screen.getByRole('heading', { name: /自动修复/ }).textContent).toContain('1')
     await user.click(within(item).getByRole('button', { name: '停止监视' }))
     expect(removeAutoFixWatch).toHaveBeenCalledWith('w1')
   })
@@ -388,7 +389,7 @@ describe('ActivityView', () => {
     expect(failed.refreshActivity).toHaveBeenCalledTimes(2)
   })
 
-  it('shows section-specific empty text when only some sections are empty', () => {
+  it('omits empty sections when another section has content', () => {
     setup({
       activity: {
         approvals: [],
@@ -397,8 +398,39 @@ describe('ActivityView', () => {
         counts: { approvals: 0, running: 1 },
       },
     })
-    expect(screen.getByText('没有待审批。')).toBeTruthy()
-    expect(screen.getByText('还没有最近完成的任务。')).toBeTruthy()
+    expect(screen.getByRole('region', { name: '运行中' })).toBeTruthy()
+    expect(screen.queryByRole('region', { name: '待审批' })).toBeNull()
+    expect(screen.queryByRole('region', { name: '最近完成' })).toBeNull()
+    expect(screen.queryByText('没有待审批。')).toBeNull()
+  })
+
+  it('shows relative times for recent activity and keeps the exact time on hover', () => {
+    const now = Date.parse('2026-11-29T10:00:00.000Z')
+    const spy = vi.spyOn(Date, 'now').mockReturnValue(now)
+    try {
+      setup({
+        activity: {
+          ...snapshot,
+          approvals: [{ ...snapshot.approvals[0]!, requestedAt: now - 10_000 }],
+          running: [{ ...snapshot.running[0]!, updatedAt: now - 2 * 3_600_000 }],
+          completed: [{ ...snapshot.completed[0]!, completedAt: now - 3 * 86_400_000 }],
+          counts: { approvals: 1, running: 1 },
+        },
+      })
+      expect(screen.getByText('请求于 刚刚').getAttribute('title')).toBeTruthy()
+      expect(screen.getByText('更新于 2小时前')).toBeTruthy()
+      expect(screen.getByText('完成于 3天前')).toBeTruthy()
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('falls back to the absolute time for older activity', () => {
+    setup()
+    const times = screen.getAllByText(/请求于 /)
+    expect(times.length).toBeGreaterThan(0)
+    for (const time of times) expect(time.getAttribute('title')).toBeTruthy()
+    expect(times[0]!.textContent).not.toContain('前')
   })
 
   it('uses agent summaries, failed status, and missing turn ids', () => {
@@ -447,7 +479,7 @@ describe('ActivityView', () => {
     })
     expect(screen.getByText('自定义编程助手')).toBeTruthy()
     expect(screen.getByText('失败')).toBeTruthy()
-    expect(screen.getByText('没有正在运行的任务。')).toBeTruthy()
+    expect(screen.queryByRole('region', { name: '运行中' })).toBeNull()
     expect(screen.getByRole('article', { name: '最近完成：重构工具' })).toBeTruthy()
   })
 
