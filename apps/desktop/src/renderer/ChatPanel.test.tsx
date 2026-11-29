@@ -1172,7 +1172,7 @@ describe('ChatPanel', () => {
       ],
     })
     await open()
-    expect(messages().slice(0, 2)).toEqual(['你你好', '助手你好！'])
+    expect(messages().slice(0, 2)).toEqual(['你你好', '助手a你好！'])
     expect(screen.getByRole('button', { name: /较早的对话已压缩/ })).toBeTruthy()
     expect(screen.getByText('较早的工具输出已省略，以腾出上下文。')).toBeTruthy()
     expect(screen.queryByText('只剩目标')).toBeNull()
@@ -1197,7 +1197,7 @@ describe('ChatPanel', () => {
     await open()
     expect(request).toHaveBeenCalledWith('session.subscribe', { sessionId: 's1', afterSeq: 0 })
     expect(screen.getByRole('heading', { level: 2, name: '修复登录' })).toBeTruthy()
-    expect(messages()).toEqual(['你你好', '助手你好！'])
+    expect(messages()).toEqual(['你你好', '助手a你好！'])
     expect(stopButton()).toBeNull()
   })
 
@@ -1253,7 +1253,7 @@ describe('ChatPanel', () => {
     )
     const live = screen.getAllByRole('listitem').at(-1)!
     expect(live.getAttribute('aria-busy')).toBe('true')
-    expect(live.textContent).toBe('助手思考想想想想好的，')
+    expect(live.textContent).toBe('助手a思考想想想想好的，')
 
     emit(state(15, 'thinking', 'tooling'))
 
@@ -1282,9 +1282,9 @@ describe('ChatPanel', () => {
     emit(done)
     expect(messages()).toEqual([
       '你你好',
-      '助手你好！',
+      '助手a你好！',
       '你再说一次',
-      '助手思考想想想想好的，\n你好！[图片]',
+      '助手a思考想想想想好的，\n你好！[图片]',
       '助手读取 {}读取 {}等待执行',
     ])
     expect(screen.queryByRole('listitem', { busy: true })).toBeNull()
