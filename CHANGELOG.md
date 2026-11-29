@@ -30,12 +30,26 @@
   easy to see. The goal bar above the composer now shows the elapsed time, which stops while
   the goal is paused.
 
+- 输入框的模式菜单在「计划模式」下方新增「目标模式」：选中后，下一条消息会直接开始目标循环，
+  与该消息写 `/goal` 等效；两种模式互斥，都只对下一次发送生效。会话已有进行中的目标时，消息
+  照常发进当前目标，不新建。新对话页也支持 `/goal`。提问、问候或过短的消息不会启动目标，
+  而是按普通消息发送并给出提示。
+  The composer mode menu gains Goal Mode below Plan Mode: the next message starts a goal loop,
+  equivalent to writing `/goal` in that message. The two modes are mutually exclusive and apply
+  to the next send only. When the session already has an open goal, the message joins that goal
+  instead of starting a new one. The new-chat page accepts `/goal` too. Questions, greetings and
+  very short messages do not start a goal; they send as a normal message with a notice.
+
 ### Changed
 
 - 目标面板的历史目标可以展开，查看当时的结束原因、判定理由与证据；改条件时新增取消按钮，
   输入法组字中的 Enter 不再误保存。
   Past goals in the goal panel expand to show their end reason, judgments and evidence. Editing a
   condition now has a cancel button, and Enter during IME composition no longer saves.
+
+- 「完全访问」在权限模式菜单和设置页里改用危险色标示，与其它权限模式区分。
+  Full access now uses the danger color in the permission mode menu and settings, setting it
+  apart from the other permission modes.
 
 ### Fixed
 
@@ -44,6 +58,18 @@
   Removing a workspace now pauses its unfinished goals and stops its running sessions first, so a
   goal no longer keeps continuing after the workspace disappears from the sidebar. Reopening the
   workspace leaves the goals paused and resumable.
+
+- 目标运行中发送计划模式的消息时，先中断当前轮再开始计划轮，目标按「进入计划模式」暂停；
+  此前这条消息会被并进当前目标轮，计划不会真正执行。
+  Sending a plan-mode message while a goal is running now interrupts the current turn and starts
+  a real plan turn, pausing the goal with "entered plan mode"; previously the message was
+  steered into the goal's current turn and no plan ran.
+
+- 一轮进行中不再短暂显示「空闲」：会话状态与会话列表从轮次开始到结束保持「运行中」，编辑、
+  重新生成等操作只在轮次真正结束后可用。
+  A running turn no longer flashes "idle": the session status and list now stay on "running"
+  from turn start to turn end, and edit/regenerate only become available once the turn is
+  actually finished.
 
 ## [0.1.8] - 2026-11-28
 
