@@ -1339,6 +1339,40 @@ describe('MessageStream 状态呈现', () => {
     expect(container.querySelector('[data-running-status]')).toBeNull()
   })
 
+  it('folds in-flight structured JSON into a placeholder instead of a raw JSON wall', () => {
+    const stream = view([
+      ...START,
+      ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' }),
+      ev(6, 'message.assistant.delta', {
+        messageId: 'm1',
+        text: '{"status":"completed","summary":"结构探索中","output":{',
+      }),
+    ])
+    renderStream(stream)
+    expect(screen.getByTestId('streaming-structured-placeholder').textContent).toContain(
+      '结构探索中',
+    )
+    expect(screen.queryByText('{"status":"completed"')).toBeNull()
+  })
+
+  it('renders a live structured card once the streamed JSON closes', () => {
+    const stream = view([
+      ...START,
+      ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' }),
+      ev(6, 'message.assistant.delta', {
+        messageId: 'm1',
+        text: JSON.stringify({
+          status: 'completed',
+          summary: '结构探索完成',
+          output: { structureMap: [{ path: 'src' }] },
+        }),
+      }),
+    ])
+    renderStream(stream)
+    expect(screen.getByTestId('streaming-structured-ready').textContent).toContain('结构探索完成')
+    expect(screen.queryByTestId('streaming-structured-placeholder')).toBeNull()
+  })
+
   it('hides the running indicator while a tool is running', () => {
     const stream = view([
       ...START,
