@@ -12,7 +12,7 @@ import type { MemoryScope } from '@cairn/protocol'
 import { useSessionStore } from '../store-context.js'
 import { MemoryEntryCard } from '../MemoryEntryCard.js'
 import { Button, cn, Spinner } from '../ui/index.js'
-import { inputClass } from './Field.js'
+import { inputClass, SettingsCard, SettingsEmpty } from './Field.js'
 import { SettingsHeader } from './SettingsPage.js'
 import { useSettingsData } from './settings-data-cache.js'
 
@@ -72,15 +72,17 @@ export function MemorySettings() {
       )}
 
       {entries !== undefined && entries.length === 0 && (
-        <div className="rounded-card border border-dashed border-hair2 px-6 py-10 text-center">
-          <Brain aria-hidden className="mx-auto size-6 text-faint" />
-          <p className="mt-2 text-ui text-fg2">{ts('memory.manage.empty')}</p>
-          <p className="mt-1 text-note text-muted">{ts('memory.manage.emptyHint')}</p>
-        </div>
+        <SettingsEmpty
+          icon={<Brain />}
+          title={ts('memory.manage.empty')}
+          description={ts('memory.manage.emptyHint')}
+        />
       )}
 
       {entries !== undefined && entries.length > 0 && visible.length === 0 && (
-        <p className="px-1 text-ui text-muted">{ts('memory.manage.noResults')}</p>
+        <SettingsCard className="items-center gap-2 py-8 text-center">
+          <p className="text-note text-muted">{ts('memory.manage.noResults')}</p>
+        </SettingsCard>
       )}
 
       {SCOPE_ORDER.map((scope) => {
