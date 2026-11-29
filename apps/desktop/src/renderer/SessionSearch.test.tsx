@@ -7,7 +7,7 @@ import type { ProjectSummary, SessionSummary, Settings } from '@cairn/protocol'
 import type { MainApi } from './api.js'
 import { App } from './App.js'
 import { createSessionStore } from './session-store.js'
-import { SEARCH_LIMIT, searchSessions } from './SessionSearch.js'
+import { SEARCH_LIMIT, highlightParts, searchSessions } from './SessionSearch.js'
 
 afterEach(() => {
   cleanup()
@@ -94,6 +94,33 @@ describe('searchSessions', () => {
   })
 })
 
+describe('highlightParts', () => {
+  it('splits text into case-insensitive matches for every term', () => {
+    expect(highlightParts('Fix Login, fix logout', 'fix')).toEqual([
+      { text: 'Fix', match: true },
+      { text: ' Login, ', match: false },
+      { text: 'fix', match: true },
+      { text: ' logout', match: false },
+    ])
+    expect(highlightParts('API 服务', 'api 登录')).toEqual([
+      { text: 'API', match: true },
+      { text: ' 服务', match: false },
+    ])
+  })
+
+  it('prefers longer terms and escapes regular-expression characters', () => {
+    expect(highlightParts('C++ parser', 'c++ c')).toEqual([
+      { text: 'C++', match: true },
+      { text: ' parser', match: false },
+    ])
+  })
+
+  it('returns the whole text when the query is empty', () => {
+    expect(highlightParts('修复登录失败', '')).toEqual([{ text: '修复登录失败', match: false }])
+    expect(highlightParts('', '登录')).toEqual([])
+  })
+})
+
 describe('SessionSearch', () => {
   it('opens from the sidebar, filters and opens a session with the keyboard', async () => {
     const { store } = setup()
@@ -174,6 +201,31 @@ describe('SessionSearch', () => {
         .map((option) => option.textContent),
     ).toEqual(['Refactor parserweb'])
     expect(within(dialog).queryByText('…用旧版登录接口举例…')).toBeNull()
+  })
+
+  it('highlights matches in titles, projects and message snippets', async () => {
+    setup()
+    await press('{Control>}k{/Control}')
+    const dialog = await screen.findByRole('dialog', { name: '搜索对话' })
+    const input = within(dialog).getByRole('combobox')
+    await userEvent.type(input, '登录')
+
+    await waitFor(() => expect(within(dialog).getAllByRole('option')).toHaveLength(2))
+    const [byTitle, bySnippet] = within(dialog).getAllByRole('option')
+    expect(byTitle!.querySelectorAll('mark')).toHaveLength(1)
+    expect(byTitle!.querySelector('mark')?.textContent).toBe('登录')
+    expect(bySnippet!.querySelectorAll('mark')).toHaveLength(1)
+    expect(bySnippet!.querySelector('mark')?.textContent).toBe('登录')
+
+    // 标题和项目各命中一个词。
+    await userEvent.clear(input)
+    await userEvent.type(input, 'api 登录')
+    await waitFor(() => expect(within(dialog).getAllByRole('option')).toHaveLength(1))
+    const both = within(dialog).getAllByRole('option')[0]!
+    expect([...both.querySelectorAll('mark')].map((mark) => mark.textContent)).toEqual([
+      '登录',
+      'API',
+    ])
   })
 
   it('stops the searching state when the message search fails', async () => {
