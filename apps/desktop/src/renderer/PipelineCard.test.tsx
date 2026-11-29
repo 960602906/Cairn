@@ -123,6 +123,27 @@ describe('PipelineCard（M7-08）', () => {
     expect(card.textContent).not.toContain('## 结论摘要')
   })
 
+  it('探索阶段 JSON 信封在无侧栏回调时仍只显示摘要', () => {
+    const summary = JSON.stringify({
+      status: 'completed',
+      summary: '无回调探索摘要',
+      output: { files: ['a.ts'] },
+    })
+    render(
+      <I18nextProvider i18n={i18n}>
+        <PipelineCard
+          pipeline={pipeline({
+            stages: [{ stage: 'explore', agentRunId: 'run-explore', status: 'completed', summary }],
+          })}
+        />
+      </I18nextProvider>,
+    )
+    const card = screen.getByRole('region', { name: '流水线' })
+    expect(card.textContent).toContain('无回调探索摘要')
+    expect(card.textContent).not.toContain('"files"')
+    expect(screen.queryByTestId('structured-detail-trigger')).toBeNull()
+  })
+
   it('探索阶段若是 JSON 信封，只展示可读摘要而非原始 JSON', () => {
     const onOpenDetail = vi.fn()
     const summary = JSON.stringify({

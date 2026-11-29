@@ -9,6 +9,8 @@ import {
   parseStructuredReview,
   readableCardText,
   StructuredEnvelopeResult,
+  StructuredPayloadDetail,
+  StructuredPayloadInline,
   StructuredReviewResult,
 } from './StructuredReviewResult.js'
 
@@ -105,6 +107,13 @@ describe('parseStructuredReview', () => {
     expect(parseStructuredReview('[]')).toBeUndefined()
     expect(parseStructuredReview('{not json')).toBeUndefined()
     expect(parseStructuredReview('```\nnot-json\n```')).toBeUndefined()
+    expect(parseStructuredReview('42')).toBeUndefined()
+    // 空围栏正文、括号平衡但非法 JSON、截断数组片段
+    expect(parseStructuredReview('```json\n\n```')).toBeUndefined()
+    expect(parseStructuredReview('{not: valid}')).toBeUndefined()
+    expect(parseStructuredReview('[{"severity":"low","message":"ok"}]\n</tag>trailing')).toEqual({
+      findings: [{ severity: 'low', message: 'ok' }],
+    })
   })
 })
 
@@ -126,6 +135,25 @@ describe('parseStructuredPayload / readable helpers', () => {
     })
     expect(extractReadableSummary(text)).toBe('已完成项目探索')
     expect(readableCardText(text)).toBe('已完成项目探索')
+
+    // 无 summary 的信封、仅有 output 且 status 非字符串、仅有 status 无 output
+    expect(
+      parseStructuredPayload(JSON.stringify({ status: 'completed', output: {} })),
+    ).toBeUndefined()
+    expect(
+      parseStructuredPayload(JSON.stringify({ summary: '仅 output', output: null, status: 1 })),
+    ).toEqual({
+      kind: 'envelope',
+      envelope: { summary: '仅 output', output: null },
+    })
+    expect(
+      parseStructuredPayload(JSON.stringify({ status: 'completed', summary: '仅 status' })),
+    ).toEqual({
+      kind: 'envelope',
+      envelope: { status: 'completed', summary: '仅 status' },
+    })
+    // 围栏内非对象 JSON → 解析成功但不当作审查结果
+    expect(parseStructuredReview('```json\n42\n```')).toBeUndefined()
   })
 
   it('审查信封优先走 review kind', () => {
@@ -240,5 +268,264 @@ describe('StructuredEnvelopeResult', () => {
     expect(card.textContent).not.toContain('project_files')
     fireEvent.click(screen.getByTestId('structured-detail-trigger'))
     expect(onOpenDetail).toHaveBeenCalledOnce()
+  })
+
+  it('完整模式按 output 类型渲染字符串、列表与对象', () => {
+    const { rerender } = render(
+      <I18nextProvider i18n={i18n}>
+        <StructuredEnvelopeResult
+          envelope={{ status: 'completed', summary: '摘要', output: '**只读**完成' }}
+        />
+      </I18nextProvider>,
+    )
+    expect(
+      screen.getByTestId('structured-envelope-result').querySelector('strong')?.textContent,
+    ).toBe('只读')
+
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <StructuredEnvelopeResult
+          envelope={{ status: 'completed', summary: '摘要', output: ['a.ts', 'b.ts'] }}
+        />
+      </I18nextProvider>,
+    )
+    expect(screen.getByTestId('structured-envelope-result').textContent).toContain('a.ts')
+    expect(screen.getByTestId('structured-envelope-result').textContent).toContain('b.ts')
+
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <StructuredEnvelopeResult
+          envelope={{
+            status: 'completed',
+            summary: '摘要',
+            output: { count: 2, ok: true, nested: { x: 1 } },
+          }}
+        />
+      </I18nextProvider>,
+    )
+    const objectCard = screen.getByTestId('structured-envelope-result')
+    expect(objectCard.textContent).toContain('count')
+    expect(objectCard.textContent).toContain('2')
+    expect(objectCard.textContent).toContain('"x": 1')
+
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <StructuredEnvelopeResult envelope={{ status: 'completed', summary: '摘要', output: 42 }} />
+      </I18nextProvider>,
+    )
+    expect(screen.getByTestId('structured-envelope-result').textContent).toContain('42')
+
+    // 空 / null output：不渲染预览，也不出侧栏入口
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <StructuredEnvelopeResult
+          compact
+          onOpenDetail={() => undefined}
+          envelope={{ status: 'completed', summary: '无详情', output: null }}
+        />
+      </I18nextProvider>,
+    )
+    expect(screen.queryByTestId('structured-detail-trigger')).toBeNull()
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <StructuredEnvelopeResult envelope={{ summary: '空对象', output: {} }} />
+      </I18nextProvider>,
+    )
+    expect(screen.getByTestId('structured-envelope-result').textContent).toContain('空对象')
+  })
+})
+
+describe('StructuredPayloadInline / Detail / readableCardText', () => {
+  it('内联组件渲染审查与信封，解析失败返回 null', () => {
+    const onOpenDetail = vi.fn()
+    const { rerender } = render(
+      <I18nextProvider i18n={i18n}>
+        <StructuredPayloadInline
+          text={JSON.stringify({
+            verdict: 'pass',
+            findings: [{ severity: 'info', message: '提示项' }],
+          })}
+          onOpenDetail={onOpenDetail}
+        />
+      </I18nextProvider>,
+    )
+    expect(screen.getByTestId('structured-review-result').textContent).toContain('提示项')
+
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <StructuredPayloadInline
+          text={JSON.stringify({
+            status: 'completed',
+            summary: '信封摘要',
+            output: { files: ['a.ts'] },
+          })}
+          onOpenDetail={onOpenDetail}
+        />
+      </I18nextProvider>,
+    )
+    expect(screen.getByTestId('structured-envelope-result').textContent).toContain('信封摘要')
+    fireEvent.click(screen.getByTestId('structured-detail-trigger'))
+    expect(onOpenDetail).toHaveBeenCalled()
+
+    // 无回调时信封不渲染侧栏入口
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <StructuredPayloadInline
+          text={JSON.stringify({
+            status: 'completed',
+            summary: '无回调信封',
+            output: { files: ['a.ts'] },
+          })}
+        />
+      </I18nextProvider>,
+    )
+    expect(screen.getByTestId('structured-envelope-result').textContent).toContain('无回调信封')
+    expect(screen.queryByTestId('structured-detail-trigger')).toBeNull()
+
+    // 空 findings 的审查卡片：列表不渲染
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <StructuredReviewResult review={{ verdict: 'pass', findings: [] }} />
+      </I18nextProvider>,
+    )
+    expect(screen.getByTestId('structured-review-result').querySelector('ul')).toBeNull()
+
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <StructuredPayloadInline text="普通说明" />
+      </I18nextProvider>,
+    )
+    expect(screen.queryByTestId('structured-review-result')).toBeNull()
+    expect(screen.queryByTestId('structured-envelope-result')).toBeNull()
+  })
+
+  it('详情组件完整展示审查与信封', () => {
+    const { rerender } = render(
+      <I18nextProvider i18n={i18n}>
+        <StructuredPayloadDetail
+          payload={{
+            kind: 'review',
+            review: {
+              verdict: 'revise',
+              summary: '摘要',
+              findings: [{ severity: 'low', message: '小问题' }],
+              verifiedAccurate: ['已确认'],
+              conclusion: '结论另述',
+            },
+          }}
+        />
+      </I18nextProvider>,
+    )
+    expect(screen.getByTestId('structured-review-result').textContent).toContain('已核实准确')
+    expect(screen.getByTestId('structured-review-result').textContent).toContain('结论另述')
+
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <StructuredPayloadDetail
+          payload={{
+            kind: 'envelope',
+            envelope: { summary: '阶段结论', output: { path: 'src/a.ts' } },
+          }}
+        />
+      </I18nextProvider>,
+    )
+    expect(screen.getByTestId('structured-envelope-result').textContent).toContain('path')
+  })
+
+  it('readableCardText 与截断 JSON 抢救', () => {
+    expect(readableCardText('普通文本')).toBe('普通文本')
+    expect(
+      readableCardText(JSON.stringify({ status: 'completed', summary: '可读', output: { a: 1 } })),
+    ).toBe('可读')
+    expect(readableCardText(JSON.stringify({ verdict: 'pass', findings: [] }))).toBe(
+      JSON.stringify({ verdict: 'pass', findings: [] }),
+    )
+
+    const truncated = parseStructuredReview(
+      '{"verdict":"revise","issues":[{"severity":"提示","problem":"缺测","file":"a.ts"}]}\n</think>trailing',
+    )
+    expect(truncated?.verdict).toBe('revise')
+    expect(truncated?.findings).toEqual([{ severity: 'info', message: '缺测', file: 'a.ts' }])
+
+    expect(
+      parseStructuredReview(JSON.stringify({ findings: [{ severity: '信息', issue: '说明项' }] })),
+    ).toEqual({ findings: [{ severity: 'info', message: '说明项' }] })
+
+    // 截断后括号不平衡：抢救失败，回退 undefined。
+    expect(parseStructuredReview('{"verdict":"pass","findings":[')).toBeUndefined()
+    // 非对象 JSON（数字）不当作结构化载荷。
+    expect(parseStructuredPayload('42')).toBeUndefined()
+    expect(parseStructuredPayload('{"summary":"only"}')).toBeUndefined()
+
+    // verified_accurate 过滤空串；conclusion 与 summary 相同时不重复保留
+    expect(
+      parseStructuredReview(
+        JSON.stringify({
+          verdict: 'pass',
+          summary: '同文',
+          conclusion: '同文',
+          verified_accurate: ['', '  ', 3, '保留'],
+        }),
+      ),
+    ).toEqual({ verdict: 'pass', summary: '同文', findings: [], verifiedAccurate: ['保留'] })
+  })
+
+  it('内联审查在有详情回调时也可打开侧栏', () => {
+    const onOpenDetail = vi.fn()
+    render(
+      <I18nextProvider i18n={i18n}>
+        <StructuredPayloadInline
+          text={JSON.stringify({
+            verdict: 'revise',
+            summary: '多项问题',
+            findings: [
+              { severity: 'high', message: 'a' },
+              { severity: 'medium', message: 'b' },
+              { severity: 'low', message: 'c' },
+              { severity: 'low', message: 'd' },
+            ],
+          })}
+          onOpenDetail={onOpenDetail}
+        />
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByTestId('structured-detail-trigger'))
+    expect(onOpenDetail).toHaveBeenCalledOnce()
+    expect(onOpenDetail.mock.calls[0]?.[0]).toMatchObject({ kind: 'review' })
+  })
+
+  it('仅有结论差异时紧凑审查也可打开侧栏；无回调时不渲染入口', () => {
+    const onOpenDetail = vi.fn()
+    const { rerender } = render(
+      <I18nextProvider i18n={i18n}>
+        <StructuredReviewResult
+          compact
+          onOpenDetail={onOpenDetail}
+          review={{
+            verdict: 'revise',
+            summary: '摘要',
+            findings: [],
+            conclusion: '更详细的结论',
+          }}
+        />
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByTestId('structured-detail-trigger'))
+    expect(onOpenDetail).toHaveBeenCalledOnce()
+
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <StructuredPayloadInline
+          text={JSON.stringify({
+            verdict: 'revise',
+            summary: '摘要',
+            findings: [],
+            conclusion: '更详细的结论',
+          })}
+        />
+      </I18nextProvider>,
+    )
+    expect(screen.getByTestId('structured-review-result').textContent).toContain('摘要')
+    expect(screen.queryByTestId('structured-detail-trigger')).toBeNull()
   })
 })

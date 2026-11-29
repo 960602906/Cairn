@@ -136,7 +136,6 @@ function tryParseJson(text: string): unknown | undefined {
     ...(trimmed[0] === '{' || trimmed[0] === '[' ? [trimmed] : []),
   ]
   for (const candidate of candidates) {
-    if (candidate === '') continue
     try {
       return JSON.parse(candidate)
     } catch {
@@ -167,12 +166,7 @@ function tryParseJson(text: string): unknown | undefined {
 function envelopeFromRecord(record: Record<string, unknown>): StructuredEnvelope | undefined {
   const summary = stringField(record, 'summary')
   if (summary === undefined) return undefined
-  const hasEnvelopeShape =
-    'status' in record ||
-    'output' in record ||
-    ('summary' in record && Object.keys(record).length >= 1)
-  // 纯 `{summary}` 且没有 status/output 时留给 Markdown；带 status/output 的才当信封。
-  if (!('status' in record) && !('output' in record) && !hasEnvelopeShape) return undefined
+  // 纯 `{summary}` 留给 Markdown；带 status / output 的才当委派信封。
   if (!('status' in record) && !('output' in record)) return undefined
   const status = typeof record['status'] === 'string' ? record['status'] : undefined
   return {
@@ -485,11 +479,5 @@ export function StructuredPayloadDetail({ payload }: { readonly payload: Structu
 
 /** 卡片内短摘要：信封/审查 JSON → 可读摘要；解析失败则原样返回。 */
 export function readableCardText(text: string): string {
-  const summary = extractReadableSummary(text)
-  if (summary !== undefined) return summary
-  const payload = parseStructuredPayload(text)
-  if (payload?.kind === 'review' && payload.review.verdict !== undefined) {
-    return payload.review.summary ?? text
-  }
-  return text
+  return extractReadableSummary(text) ?? text
 }

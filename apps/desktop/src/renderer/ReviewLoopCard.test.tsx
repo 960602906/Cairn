@@ -80,6 +80,96 @@ describe('ReviewLoopCard（M7-07）', () => {
     expect(screen.getByRole('region', { name: '审查循环' }).textContent).toContain(text)
   })
 
+  it('轮次反馈是信封或审查 JSON 时，无侧栏回调也不崩溃', () => {
+    const envelope = JSON.stringify({
+      status: 'completed',
+      summary: '无回调信封',
+      output: { ok: true },
+    })
+    const review = JSON.stringify({
+      status: 'completed',
+      summary: '无回调审查',
+      output: {
+        verdict: 'revise',
+        issues: [{ severity: 'low', message: '小问题', file: 'a.ts' }],
+      },
+    })
+    const { rerender } = render(
+      <I18nextProvider i18n={i18n}>
+        <ReviewLoopCard
+          loop={loop({
+            rounds: [
+              {
+                round: 1,
+                makerRunId: 'm1',
+                checkerRunId: 'c1',
+                verdict: 'revise',
+                feedback: envelope,
+              },
+            ],
+          })}
+        />
+      </I18nextProvider>,
+    )
+    expect(screen.getByRole('region', { name: '审查循环' }).textContent).toContain('无回调信封')
+    expect(screen.queryByTestId('structured-detail-trigger')).toBeNull()
+
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <ReviewLoopCard
+          loop={loop({
+            rounds: [
+              {
+                round: 1,
+                makerRunId: 'm1',
+                checkerRunId: 'c1',
+                verdict: 'revise',
+                feedback: review,
+              },
+            ],
+          })}
+        />
+      </I18nextProvider>,
+    )
+    expect(screen.getByRole('region', { name: '审查循环' }).textContent).toContain('无回调审查')
+  })
+
+  it('轮次反馈若是探索信封，展示摘要并支持侧栏详情', () => {
+    const onOpenDetail = vi.fn()
+    const feedback = JSON.stringify({
+      status: 'completed',
+      summary: 'Maker 草案已产出',
+      output: { draft: '补测试清单', files: ['src/math.ts'] },
+    })
+    render(
+      <I18nextProvider i18n={i18n}>
+        <ReviewLoopCard
+          onOpenDetail={onOpenDetail}
+          loop={loop({
+            rounds: [
+              {
+                round: 1,
+                makerRunId: 'maker-1',
+                checkerRunId: 'checker-1',
+                verdict: 'revise',
+                feedback,
+              },
+            ],
+          })}
+        />
+      </I18nextProvider>,
+    )
+    const card = screen.getByRole('region', { name: '审查循环' })
+    expect(card.textContent).toContain('Maker 草案已产出')
+    expect(card.textContent).not.toContain('"draft"')
+    fireEvent.click(screen.getByTestId('structured-detail-trigger'))
+    expect(onOpenDetail).toHaveBeenCalledOnce()
+    expect(onOpenDetail.mock.calls[0]?.[0]).toMatchObject({
+      kind: 'envelope',
+      envelope: { summary: 'Maker 草案已产出' },
+    })
+  })
+
   it('轮次反馈若是 JSON 信封，只展示可读摘要而非原始 JSON', () => {
     const onOpenDetail = vi.fn()
     const feedback = JSON.stringify({
