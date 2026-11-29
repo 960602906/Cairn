@@ -54,7 +54,7 @@ export const GoalLimits = z.object({
   maxTurns: z.number().int().min(1).max(GOAL_MAX_TURNS_LIMIT),
   maxDurationMs: DurationMs.max(GOAL_MAX_DURATION_MS_LIMIT),
   /**
-   * 累计 token 上限（输入 + 输出，含判定补全）。省略时不设 token 预算；
+   * 累计 token 上限（输入 + 输出，含判定补全与委派子运行）。省略时不设 token 预算；
    * 只在轮次边界检查，不会截断正在运行的一轮。
    */
   maxTokens: z.number().int().min(1).max(GOAL_MAX_TOKENS_LIMIT).optional(),

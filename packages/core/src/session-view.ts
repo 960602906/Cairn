@@ -612,13 +612,39 @@ export function isAwaitingGoalEvaluation(view: SessionView): boolean {
 const ZERO_USAGE: TokenUsage = { inputTokens: 0, outputTokens: 0 }
 
 /**
- * 目标所有轮次的累计用量（含判定等辅助调用）。回退掉的轮次已从 `usageByTurn` 中移除；
- * 目标结束后仍可读取，供面板展示本次目标的成本。
+ * 目标所有轮次的累计用量（含判定等辅助调用与委派子运行）。回退掉的轮次已从 `usageByTurn`
+ * 中移除；目标结束后仍可读取，供面板展示本次目标的成本。
+ *
+ * 子运行自己的轮次不在 `goal.turnIds` 里，但父轮次发起的委派花费属于目标；它们按
+ * `run.child.completed` 的汇总用量计入，嵌套委派沿 `parentRunId` 一并计入。
  */
 export function goalUsage(view: SessionView, goal: GoalView): TokenUsage {
-  return goal.turnIds.reduce(
+  const turns = goal.turnIds.reduce(
     (total, turnId) => addUsage(total, view.usageByTurn[turnId] ?? ZERO_USAGE),
     ZERO_USAGE,
+  )
+  const goalTurns = new Set(goal.turnIds)
+  const delegated = new Set(
+    view.delegations
+      .filter((item) => item.turnId !== undefined && goalTurns.has(item.turnId))
+      .map((item) => item.childRunId),
+  )
+  let grew = delegated.size > 0
+  while (grew) {
+    grew = false
+    for (const item of view.delegations) {
+      if (!delegated.has(item.childRunId) && delegated.has(item.parentRunId)) {
+        delegated.add(item.childRunId)
+        grew = true
+      }
+    }
+  }
+  return view.delegations.reduce(
+    (total, item) =>
+      delegated.has(item.childRunId) && item.completed?.usage !== undefined
+        ? addUsage(total, item.completed.usage)
+        : total,
+    turns,
   )
 }
 
