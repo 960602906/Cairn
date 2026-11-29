@@ -111,7 +111,7 @@ test('layouts hold at every target size and themes apply', async ({ launch, user
     })
   }
 
-  // 1440：左栏 252 / 会话信息栏 348，中间是对话。
+  // 1440：左栏 252 / 会话信息栏 420，中间是对话。
   await resizeWindow(app.app, window, { width: 1440, height: 900 })
   const widthOf = async (locator: ReturnType<typeof sessions>) =>
     Math.round((await locator.boundingBox())!.width)
@@ -119,7 +119,7 @@ test('layouts hold at every target size and themes apply', async ({ launch, user
   expect(Math.abs((await widthOf(sessions(window))) - 252)).toBeLessThanOrEqual(2)
   // 工作台从浮层切换为常驻时会有 200ms 的宽度过渡，等它稳定下来。
   await expect
-    .poll(async () => Math.abs((await widthOf(panel(window))) - 348))
+    .poll(async () => Math.abs((await widthOf(panel(window))) - 420))
     .toBeLessThanOrEqual(2)
   await noHorizontalOverflow(window)
 
@@ -217,4 +217,34 @@ test('chat status reads the same in both themes without a status bar', async ({
   await setTheme(window, 'dark')
   await noHorizontalOverflow(window)
   await window.screenshot({ path: path.join(ARTIFACTS, 'chat-stopped-dark.png') })
+})
+
+test('structured review JSON renders a verdict card in both themes', async ({
+  launch,
+  userData,
+}) => {
+  const app = await launch({ env: { CAIRN_RUNTIME: 'fake' } })
+  const window = app.window
+  await createSession(window, projectDir(userData), '审查结果展示')
+  await resizeWindow(app.app, window, { width: 1440, height: 900 })
+  const payload = JSON.stringify({
+    verdict: 'pass',
+    summary: '没有阻塞问题',
+    findings: [{ severity: 'low', file: 'src/math.ts', line: 12, message: '命名可更清晰' }],
+  })
+  await sendPrompt(window, payload)
+  const review = window.getByTestId('structured-review-result')
+  await expect(review).toBeVisible({ timeout: 30_000 })
+  await expect(review).toContainText('通过')
+  await expect(review).toContainText('没有阻塞问题')
+  await expect(review).toContainText('src/math.ts:12')
+  await expect(review.getByText(/"verdict"/)).toHaveCount(0)
+  const { E2E_ARTIFACTS } = await import('./artifacts.js')
+  mkdirSync(E2E_ARTIFACTS, { recursive: true })
+  await setTheme(window, 'light')
+  await review.screenshot({ path: path.join(ARTIFACTS, 'structured-review-light.png') })
+  await review.screenshot({ path: path.join(E2E_ARTIFACTS, 'structured-review-light.png') })
+  await setTheme(window, 'dark')
+  await review.screenshot({ path: path.join(ARTIFACTS, 'structured-review-dark.png') })
+  await review.screenshot({ path: path.join(E2E_ARTIFACTS, 'structured-review-dark.png') })
 })

@@ -135,6 +135,26 @@ export const REVIEW_VERDICT_SCHEMA: Readonly<Record<string, unknown>> = {
       type: 'string',
       description: 'Concrete changes the maker should make next round.',
     },
+    summary: {
+      type: 'string',
+      description: 'Short human-readable review summary.',
+    },
+    findings: {
+      type: 'array',
+      description: 'Optional list of review findings (severity, file, line, message).',
+      items: {
+        type: 'object',
+        properties: {
+          severity: { type: 'string' },
+          file: { type: 'string' },
+          line: { type: 'number' },
+          message: { type: 'string' },
+          title: { type: 'string' },
+          description: { type: 'string' },
+        },
+        additionalProperties: true,
+      },
+    },
   },
   required: ['verdict'],
   additionalProperties: false,

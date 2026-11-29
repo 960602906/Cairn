@@ -2,6 +2,7 @@ import type { DelegateInput, DelegationPolicy, RunLimits } from '@cairn/protocol
 import { describe, expect, it, vi } from 'vitest'
 import {
   createRunSupervisor,
+  DELEGATE_RESULT_INSTRUCTION,
   DelegationSession,
   FakeRuntime,
   TASK_BRIEF_TOTAL_MAX_CHARS,
@@ -522,6 +523,14 @@ describe('briefPrompt', () => {
     expect(prompt).toContain('## Context\nContext')
     expect(prompt).toContain('- a.ts')
     expect(prompt).toContain('- no writes')
+  })
+})
+
+describe('DELEGATE_RESULT_INSTRUCTION', () => {
+  it('明确子运行不要调用编排工具，并以工作区路径为准', () => {
+    expect(DELEGATE_RESULT_INSTRUCTION).toContain('delegate, review_loop, run_pipeline')
+    expect(DELEGATE_RESULT_INSTRUCTION).toContain('Workspace path')
+    expect(DELEGATE_RESULT_INSTRUCTION).toContain('"status"')
   })
 })
 

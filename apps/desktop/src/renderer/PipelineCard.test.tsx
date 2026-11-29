@@ -97,4 +97,29 @@ describe('PipelineCard（M7-08）', () => {
     expect(card.textContent).toContain('触及限额')
     expect(card.textContent).toContain('需要输入')
   })
+
+  it('阶段摘要按 Markdown 渲染，不把 ## 与加粗当成原文', () => {
+    render(
+      <I18nextProvider i18n={i18n}>
+        <PipelineCard
+          pipeline={pipeline({
+            stages: [
+              {
+                stage: 'explore',
+                agentRunId: 'run-explore',
+                status: 'completed',
+                summary: '## 结论摘要\n\n**只读分析**完成。',
+              },
+            ],
+            status: 'completed',
+            summary: '全部阶段完成',
+          })}
+        />
+      </I18nextProvider>,
+    )
+    const card = screen.getByRole('region', { name: '流水线' })
+    expect(card.querySelector('h3')?.textContent).toContain('结论摘要')
+    expect(card.querySelector('strong')?.textContent).toBe('只读分析')
+    expect(card.textContent).not.toContain('## 结论摘要')
+  })
 })

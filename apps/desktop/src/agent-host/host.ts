@@ -877,41 +877,87 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
           })
         : undefined
       // 子 Agent 按自己的定义读记忆（M7-02）：只读子 Agent 默认只有会话范围。
-      let childMemory: string | undefined
-      try {
-        const loaded = await endpoint.request('host.memory', {
-          agent: { id: definition.id, version: definition.version },
-        })
-        childMemory = loaded.text
-      } catch (error) {
-        if (!(error instanceof RpcError) || error.code !== 'rpc.method_not_found') onError(error)
+      const loadChildMemory = async (): Promise<string | undefined> => {
+        try {
+          const loaded = await endpoint.request('host.memory', {
+            agent: { id: definition.id, version: definition.version },
+          })
+          return loaded.text
+        } catch (error) {
+          if (!(error instanceof RpcError) || error.code !== 'rpc.method_not_found') onError(error)
+          return undefined
+        }
       }
-      const prompt = buildSystemPrompt({
-        tools: hasTools,
-        environment: {
-          os: operatingSystemName(options.platform ?? process.platform),
-          ...(hasTools && environment.shell ? { shell: environment.shell } : {}),
-          workspacePath: workspace.path,
-          date: localDate(now()),
-        },
-        ...(definition.instructions.trim() ? { agentInstructions: definition.instructions } : {}),
-        ...(childMemory ? { memory: childMemory } : {}),
-        ...(skills.some((skill) => skill.pinned)
-          ? {
-              skills: skills.map((skill) => ({
-                name: skill.name,
-                description: skill.description,
-                ...(skill.pinned ? { body: pinnedSkillBody(skill.body) } : {}),
-              })),
-            }
-          : {}),
+      const loadChildProjectInstructions = async (): Promise<string | undefined> => {
+        if (definition.context.includeProjectInstructions === false) return undefined
+        try {
+          const loaded = await endpoint.request('host.agentsMd', {})
+          return loaded.text
+        } catch (error) {
+          if (!(error instanceof RpcError) || error.code !== 'rpc.method_not_found') onError(error)
+          return undefined
+        }
+      }
+      /** 每轮用子运行自己的工作区路径重装提示词，避免继承父运行的 prepareTurn（主工作区路径 + 编排工具）。 */
+      const buildChildSystemPrompt = (input: {
+        readonly memory?: string | undefined
+        readonly projectInstructions?: string | undefined
+        readonly skillList?: readonly {
+          readonly name: string
+          readonly description: string
+          readonly body?: string
+        }[]
+      }): string => {
+        const skillList = input.skillList ?? []
+        const prompt = buildSystemPrompt({
+          tools: hasTools,
+          environment: {
+            os: operatingSystemName(options.platform ?? process.platform),
+            ...(hasTools && environment.shell ? { shell: environment.shell } : {}),
+            workspacePath: workspace.path,
+            date: localDate(now()),
+          },
+          ...(definition.instructions.trim() ? { agentInstructions: definition.instructions } : {}),
+          ...(input.projectInstructions ? { projectInstructions: input.projectInstructions } : {}),
+          ...(input.memory ? { memory: input.memory } : {}),
+          ...(skillList.length > 0 ? { skills: skillList } : {}),
+        })
+        return `${prompt}\n\n${DELEGATE_RESULT_INSTRUCTION}`
+      }
+      const pinnedSkills = skills.some((skill) => skill.pinned)
+        ? skills.map((skill) => ({
+            name: skill.name,
+            description: skill.description,
+            ...(skill.pinned ? { body: pinnedSkillBody(skill.body) } : {}),
+          }))
+        : []
+      const childMemory = await loadChildMemory()
+      const projectInstructions = await loadChildProjectInstructions()
+      const systemPrompt = buildChildSystemPrompt({
+        ...(childMemory === undefined ? {} : { memory: childMemory }),
+        ...(projectInstructions === undefined ? {} : { projectInstructions }),
+        ...(pinnedSkills.length > 0 ? { skillList: pinnedSkills } : {}),
       })
-      const systemPrompt = `${prompt}\n\n${DELEGATE_RESULT_INSTRUCTION}`
       return {
         runtime: child.runtime,
         model: child.model,
         limits: definition.limits,
         systemPrompt,
+        prepareTurn: async () => {
+          const [memory, agentsMd] = await Promise.all([
+            loadChildMemory(),
+            loadChildProjectInstructions(),
+          ])
+          return {
+            systemPrompt: buildChildSystemPrompt({
+              ...(memory === undefined ? {} : { memory }),
+              ...(agentsMd === undefined ? {} : { projectInstructions: agentsMd }),
+              ...(pinnedSkills.length > 0 ? { skillList: pinnedSkills } : {}),
+            }),
+            // 显式回填子运行工具，防止任何回退路径把父运行的编排工具塞进来。
+            tools: specs,
+          }
+        },
         onModelCall: (call) =>
           reportModelCall(
             call,

@@ -132,8 +132,9 @@ export function SessionSidePanel({
   }, [onClose])
   const { width, dragging, handleProps } = useResizableWidth({
     storageKey: 'cairn.sessionPanelWidth',
-    initial: 348,
-    min: 300,
+    // 改动审阅需要看清路径与 diff；默认略宽，仍可拖到更窄。
+    initial: 420,
+    min: 340,
     max: 720,
     edge: 'left',
   })

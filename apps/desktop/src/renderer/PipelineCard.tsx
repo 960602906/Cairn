@@ -1,10 +1,12 @@
 /**
  * 流水线进度卡片（M7-08）：按依赖执行的固定阶段，显示每个阶段的状态、跳过项与结局。
- * 图形与色调沿用计划进度卡（Check / Clock / CircleSlash）。
+ * 图形与色调沿用计划进度卡（Check / Clock / CircleSlash）。阶段与总摘要按 Markdown 渲染，
+ * 避免模型返回的 `##` / 表格变成一整段原始字符。
  */
 import { Check, CircleSlash, Clock, ListChecks, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { PipelineStageView, PipelineView } from '@cairn/core'
+import { Markdown } from './Markdown.js'
 import { cn } from './ui/index.js'
 
 const statusClass = (status: PipelineView['status'] | undefined): string => {
@@ -23,6 +25,14 @@ function StageIcon({ status }: { readonly status: PipelineStageView['status'] })
       aria-hidden
       className={cn('size-3.5', status === 'aborted' ? 'text-muted' : 'text-faint')}
     />
+  )
+}
+
+function SummaryMarkdown({ text }: { readonly text: string }) {
+  return (
+    <div className="min-w-0 flex-1 overflow-x-auto text-muted [&_h1]:mt-2 [&_h1]:mb-1 [&_h1]:text-ui [&_h2]:mt-2 [&_h2]:mb-1 [&_h2]:text-ui [&_h3]:mt-1.5 [&_h3]:mb-1 [&_h3]:text-note [&_p]:my-1 [&_pre]:my-1.5 [&_table]:my-1.5 [&_ul]:my-1 [&_ol]:my-1">
+      <Markdown text={text} codeWrap />
+    </div>
   )
 }
 
@@ -52,15 +62,21 @@ export function PipelineCard({ pipeline }: { readonly pipeline: PipelineView }) 
         </span>
       </div>
       {pipeline.stages.length > 0 && (
-        <ol className="mt-2 flex flex-col gap-1.5">
+        <ol className="mt-2 flex flex-col gap-2">
           {pipeline.stages.map((stage) => (
             <li key={stage.stage} className="flex items-start gap-2 text-note">
               <StageIcon status={stage.status} />
-              <span className="shrink-0 font-medium text-fg2">{stage.stage}</span>
-              <span className="shrink-0 text-faint">{t(`pipeline.stage.${stage.status}`)}</span>
-              {stage.summary !== undefined && (
-                <span className="min-w-0 flex-1 text-muted">{stage.summary}</span>
-              )}
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <span className="shrink-0 font-medium text-fg2">{stage.stage}</span>
+                  <span className="shrink-0 text-faint">{t(`pipeline.stage.${stage.status}`)}</span>
+                </div>
+                {stage.summary !== undefined && stage.summary !== '' && (
+                  <div className="mt-1">
+                    <SummaryMarkdown text={stage.summary} />
+                  </div>
+                )}
+              </div>
             </li>
           ))}
         </ol>
@@ -71,7 +87,9 @@ export function PipelineCard({ pipeline }: { readonly pipeline: PipelineView }) 
         </p>
       )}
       {pipeline.summary !== undefined && pipeline.summary !== '' && (
-        <p className="mt-2 text-note text-muted">{pipeline.summary}</p>
+        <div className="mt-2">
+          <SummaryMarkdown text={pipeline.summary} />
+        </div>
       )}
     </section>
   )

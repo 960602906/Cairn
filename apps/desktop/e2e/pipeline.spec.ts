@@ -137,7 +137,8 @@ test('阶段失败后跳过依赖它的阶段，已完成结果保留', async ({
         ],
       },
       replyByPrompt: {
-        'Stage build': '{"status":"completed","summary":"构建完成"}',
+        'Stage build':
+          '{"status":"completed","summary":"## 结论摘要\\n\\n**构建完成**，产物已就绪。"}',
       },
       // `check` 的模型请求失败：阶段失败后 `docs` 不应开始。
       failByPrompt: { 'Stage check': true },
@@ -150,7 +151,11 @@ test('阶段失败后跳过依赖它的阶段，已完成结果保留', async ({
     await sendPrompt(window, '跑一条流水线')
     const pipeline = window.getByRole('region', { name: '流水线', exact: true })
     await expect(pipeline).toBeVisible({ timeout: 60_000 })
-    await expect(pipeline).toContainText('构建完成', { timeout: 60_000 })
+    await expect(pipeline.getByRole('heading', { name: '结论摘要' })).toBeVisible({
+      timeout: 60_000,
+    })
+    await expect(pipeline.locator('strong')).toContainText('构建完成')
+    await expect(pipeline).not.toContainText('## 结论摘要')
     await expect(pipeline).toContainText('失败', { timeout: 60_000 })
     await expect(pipeline).toContainText('跳过：docs', { timeout: 60_000 })
     await expect(pipeline).not.toContainText('docs完成')
@@ -160,6 +165,24 @@ test('阶段失败后跳过依赖它的阶段，已完成结果保留', async ({
     await expect(cards.getByText('build')).toBeVisible({ timeout: 60_000 })
     await expect(cards.getByText('check')).toBeVisible({ timeout: 60_000 })
     await expect(cards.getByText('docs')).toHaveCount(1, { timeout: 60_000 })
+
+    const { mkdirSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const { E2E_ARTIFACTS } = await import('./artifacts.js')
+    mkdirSync(E2E_ARTIFACTS, { recursive: true })
+    const setTheme = (theme: 'light' | 'dark') =>
+      window.evaluate((value) => {
+        const root = (
+          globalThis as unknown as {
+            document: { documentElement: { setAttribute(name: string, value: string): void } }
+          }
+        ).document.documentElement
+        root.setAttribute('data-theme', value)
+      }, theme)
+    await setTheme('light')
+    await pipeline.screenshot({ path: join(E2E_ARTIFACTS, 'pipeline-markdown-light.png') })
+    await setTheme('dark')
+    await pipeline.screenshot({ path: join(E2E_ARTIFACTS, 'pipeline-markdown-dark.png') })
   } finally {
     await mock?.close()
   }

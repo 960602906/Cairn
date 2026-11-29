@@ -131,6 +131,86 @@ describe('ApprovalList', () => {
     expect(options).toEqual(['1运行一次Enter', '3不运行，告诉 Agent 换个做法Esc'])
   })
 
+  it('shows a readable summary for delegate approvals instead of raw JSON', async () => {
+    const { open, store } = setup([
+      approval('a1', {
+        tool: { name: 'delegate', category: 'delegate', trust: 'builtin' },
+        input: {
+          agent: 'builtin.tester',
+          task: '为 divide 补全测试并运行验证',
+          brief: {
+            goal: '补零除测试',
+            deliverable: '通过的测试结果',
+            context: 'workspace is /workspace/demo',
+          },
+        },
+        preview: undefined,
+      }),
+    ])
+    await open()
+    act(() => {
+      store.setState({
+        agents: [
+          {
+            agentId: 'builtin.tester',
+            version: 1,
+            source: 'builtin',
+            status: 'published',
+            archived: false,
+            name: { 'zh-CN': '测试补全员', 'en-US': 'Tester' },
+            description: { 'zh-CN': '测试', 'en-US': 'Test' },
+            icon: 'bug',
+            color: 'agent-red',
+            hasDraft: false,
+            modelMode: 'inherit',
+            updatedAt: 1,
+          },
+        ],
+      })
+    })
+    const article = await screen.findByRole('article', { name: '需要审批：delegate' })
+    expect(within(article).getByTestId('delegate-approval-agent').textContent).toBe('测试补全员')
+    expect(within(article).getByText('为 divide 补全测试并运行验证')).toBeTruthy()
+    expect(within(article).getByText('补零除测试')).toBeTruthy()
+    expect(within(article).getByText('查看原始参数')).toBeTruthy()
+  })
+
+  it('falls back to localized default coder name and later brief fields', async () => {
+    const { open } = setup([
+      approval('a1', {
+        tool: { name: 'delegate', category: 'delegate', trust: 'builtin' },
+        input: {
+          agent: 'builtin.coder',
+          task: '实现功能',
+          brief: { goal: '  ', context: '', deliverable: '提交可运行的补丁' },
+        },
+        preview: undefined,
+      }),
+      approval('a2', {
+        tool: { name: 'delegate', category: 'delegate', trust: 'builtin' },
+        input: {
+          agent: 'user.custom',
+          brief: { context: '只有上下文说明' },
+        },
+        preview: undefined,
+      }),
+      approval('a3', {
+        tool: { name: 'delegate', category: 'delegate', trust: 'builtin' },
+        input: 'not-an-object',
+        preview: undefined,
+      }),
+    ])
+    await open()
+    const cards = await screen.findAllByRole('article', { name: '需要审批：delegate' })
+    expect(cards).toHaveLength(3)
+    expect(within(cards[0]!).getByTestId('delegate-approval-agent').textContent).toBe('编程助手')
+    expect(within(cards[0]!).getByText('提交可运行的补丁')).toBeTruthy()
+    expect(within(cards[1]!).getByTestId('delegate-approval-agent').textContent).toBe('user.custom')
+    expect(within(cards[1]!).getByText('只有上下文说明')).toBeTruthy()
+    expect(within(cards[2]!).getByTestId('delegate-approval-body')).toBeTruthy()
+    expect(within(cards[2]!).queryByTestId('delegate-approval-agent')).toBeNull()
+  })
+
   it('denies with feedback; shows diffs, paths, inputs and unknown reasons', async () => {
     const { request, open } = setup([
       approval('a1', {

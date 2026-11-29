@@ -86,6 +86,7 @@ import { PipelineCard } from './PipelineCard.js'
 import { ReviewLoopCard } from './ReviewLoopCard.js'
 import { RunningIndicator } from './RunningIndicator.js'
 import { outcomePresentation, runningActivityKey, TONE_SOFT } from './status-presentation.js'
+import { parseStructuredReview, StructuredReviewResult } from './StructuredReviewResult.js'
 import { useSessionStore } from './store-context.js'
 import {
   ACTIVITY_TRIGGER_CLASS,
@@ -302,15 +303,22 @@ const AssistantContent = memo(function AssistantContent({
   readonly onOpenFile: ((path: string, line?: number) => void) | undefined
 }) {
   const { t } = useTranslation('session')
-  return parts.map((part, index) =>
-    part.type === 'text' ? (
-      <Markdown key={index} text={part.text} resolvePaths={resolvePaths} onOpenFile={onOpenFile} />
-    ) : part.type === 'image' ? (
-      <p key={index}>{t('message.image')}</p>
-    ) : (
-      <p key={index}>{part.name}</p>
-    ),
-  )
+  return parts.map((part, index) => {
+    if (part.type === 'text') {
+      const review = parseStructuredReview(part.text)
+      if (review) return <StructuredReviewResult key={index} review={review} />
+      return (
+        <Markdown
+          key={index}
+          text={part.text}
+          resolvePaths={resolvePaths}
+          onOpenFile={onOpenFile}
+        />
+      )
+    }
+    if (part.type === 'image') return <p key={index}>{t('message.image')}</p>
+    return <p key={index}>{part.name}</p>
+  })
 })
 
 /** 活动组里的一步：一条助手消息的思考与工具调用（正文在组外）。 */

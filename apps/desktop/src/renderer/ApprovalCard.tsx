@@ -18,6 +18,7 @@ import {
   type ApprovalDecision,
   type PendingApproval,
 } from '@cairn/protocol'
+import { agentName } from './agents/model.js'
 import { useSessionStore } from './store-context.js'
 import { SandboxBadge } from './SandboxBadge.js'
 import { sandboxLabels } from './sandbox-labels.js'
@@ -31,6 +32,75 @@ function formatInput(input: unknown): string {
   } catch {
     return String(input)
   }
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null
+    ? (value as Record<string, unknown>)
+    : undefined
+}
+
+/** `delegate` 审批：可读摘要（本地化 Agent 名、任务、目标），避免抖整段 JSON。 */
+function DelegateApprovalBody({
+  input,
+  detailsLabel,
+}: {
+  readonly input: unknown
+  readonly detailsLabel: string
+}) {
+  const { t, i18n } = useTranslation('session')
+  const agents = useSessionStore((state) => state.agents) ?? []
+  const record = asRecord(input)
+  const agentId = typeof record?.['agent'] === 'string' ? record['agent'] : ''
+  const task = typeof record?.['task'] === 'string' ? record['task'] : ''
+  const brief = asRecord(record?.['brief'])
+  const goal = typeof brief?.['goal'] === 'string' ? brief['goal'] : ''
+  const context = typeof brief?.['context'] === 'string' ? brief['context'] : ''
+  const deliverable = typeof brief?.['deliverable'] === 'string' ? brief['deliverable'] : ''
+  const agent = agents.find((item) => item.agentId === agentId)
+  const name =
+    agent !== undefined
+      ? agentName(agent, i18n.language)
+      : agentId === 'builtin.coder'
+        ? t('composer.agent.default')
+        : agentId
+  const preview = [goal, context, deliverable].find((part) => part.trim() !== '')
+  return (
+    <div className="mb-2 rounded-item bg-sunk px-3 py-2.5" data-testid="delegate-approval-body">
+      <dl className="flex flex-col gap-2 text-ui">
+        {name !== '' && (
+          <div>
+            <dt className="text-note text-muted">{t('approval.delegate.agent')}</dt>
+            <dd className="mt-0.5 font-medium text-fg" data-testid="delegate-approval-agent">
+              {name}
+            </dd>
+          </div>
+        )}
+        {task !== '' && (
+          <div>
+            <dt className="text-note text-muted">{t('approval.delegate.task')}</dt>
+            <dd className="mt-0.5 whitespace-pre-wrap break-words text-fg">{task}</dd>
+          </div>
+        )}
+        {preview !== undefined && (
+          <div>
+            <dt className="text-note text-muted">{t('approval.delegate.brief')}</dt>
+            <dd className="mt-0.5 line-clamp-6 whitespace-pre-wrap break-words text-fg2">
+              {preview}
+            </dd>
+          </div>
+        )}
+      </dl>
+      <details className="mt-2">
+        <summary className="cursor-pointer text-note text-muted hover:text-fg2">
+          {detailsLabel}
+        </summary>
+        <pre className="mt-1.5 max-h-40 overflow-auto rounded-item bg-code-bg px-2.5 py-2 font-mono text-[12px] whitespace-pre-wrap break-all text-fg2">
+          {formatInput(input)}
+        </pre>
+      </details>
+    </div>
+  )
 }
 
 /** 文案按操作的类别区分：运行命令、改文件，其他。 */
@@ -197,6 +267,11 @@ export function ApprovalCard({
             </li>
           ))}
         </ul>
+      ) : tool.name === 'delegate' ? (
+        <DelegateApprovalBody
+          input={approval.input}
+          detailsLabel={t('approval.delegate.details')}
+        />
       ) : (
         <figure className="mb-2">
           <figcaption className="sr-only">{t('approval.input')}</figcaption>

@@ -13,7 +13,7 @@ import { Undo2, UnfoldVertical } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { FileChangeKind, FileChangeStatus } from '@cairn/protocol'
-import { splitPath } from './CodeCard.js'
+import { PathLabel } from './PathLabel.js'
 import {
   fileDiff,
   formatHunkHeader,
@@ -427,7 +427,6 @@ export function DiffCard({
   }
   const counts = diff ? { added: diff.added, removed: diff.removed } : { added, removed }
   const revertedHunks = hunks.filter((hunk) => hunk.status === 'reverted').length
-  const { dir, name } = splitPath(path)
 
   const message = !diff
     ? t(`diff.${content.state}`)
@@ -445,10 +444,7 @@ export function DiffCard({
     >
       <figcaption className="flex h-[38px] items-center gap-2 bg-code-head pr-1.5 pl-3 text-note">
         <FileTypeIcon name={path} />
-        <span className="min-w-0 truncate font-mono text-[12px]" title={path}>
-          <span className="text-muted">{dir}</span>
-          <span className="font-semibold text-fg">{name}</span>
-        </span>
+        <PathLabel path={path} className="min-w-0 flex-1" />
         <KindBadge kind={kind} />
         {content.state !== 'binary' && content.state !== 'too_large' && (
           <>

@@ -922,6 +922,57 @@ describe('RunSupervisor：按运行创建上下文（M4-01）', () => {
     expect(run.state).toBe('idle')
   })
 
+  it('子运行不继承父运行的 prepareTurn / tools / sessionBrief', async () => {
+    const prepareTurn = vi.fn(async () => ({ systemPrompt: 'parent workspace' }))
+    const sessionBrief = vi.fn(async () => 'parent brief')
+    const parentTool = { name: 'delegate', description: 'parent only', inputSchema: {} }
+    const prompts: string[] = []
+    const childRuntime: AgentRuntime = {
+      id: 'child-spy',
+      async createSession(sessionInit) {
+        const session = await fake({
+          turns: [{ steps: [{ kind: 'reply', text: '{"summary":"ok"}' }] }],
+        }).createSession(sessionInit)
+        return {
+          prompt: (message) => session.prompt(message),
+          steer: (message) => session.steer(message),
+          abort: (reason) => session.abort(reason),
+          onEvent: (listener) => session.onEvent(listener),
+          exportHistory: () => session.exportHistory(),
+          setSystemPrompt: (prompt: string) => {
+            prompts.push(prompt)
+          },
+          setTools: (tools) => session.setTools?.(tools),
+          dispose: () => session.dispose(),
+        }
+      },
+    }
+    const { supervisor } = setup(fake({ turns: [] }), {
+      prepareTurn,
+      sessionBrief,
+      tools: [parentTool],
+      systemPrompt: 'root',
+    })
+    const parent = await supervisor.createRun(init)
+    const child = await supervisor.createRun({
+      ...init,
+      runId: 'r-child',
+      parentRunId: parent.runId,
+      context: {
+        runtime: childRuntime,
+        model,
+        limits,
+        systemPrompt: 'Workspace: /worktrees/child\n\nReturn JSON.',
+        tools: [{ name: 'read_file', description: 'read', inputSchema: {} }],
+      },
+    })
+    await child.send(input('u-child'))
+    expect(prepareTurn).not.toHaveBeenCalled()
+    expect(sessionBrief).not.toHaveBeenCalled()
+    // 没有子级 prepareTurn 时不会换提示词；父级 prepareTurn 也绝不能被调用。
+    expect(prompts).toEqual([])
+  })
+
   it('运行上下文覆盖全局的模型调用回调（M4-04）', async () => {
     const global = vi.fn()
     const child = vi.fn()

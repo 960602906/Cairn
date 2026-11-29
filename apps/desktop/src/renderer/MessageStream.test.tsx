@@ -76,6 +76,46 @@ describe('turnFooters（M2-03）', () => {
   })
 })
 
+describe('助手结构化审查结果', () => {
+  it('把审查 JSON 渲染为判定卡片而不是 Markdown 代码块', () => {
+    const store = createStore<Record<string, unknown>>(() => ({
+      activeSessionId: 's1',
+      awaitingTurn: {},
+      approvals: {},
+      settings: { providers: [] },
+      agents: [],
+      projects: [],
+      sendPrompt: vi.fn(),
+    })) as unknown as SessionStore
+    const stream = view([
+      ...START,
+      ev(5, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: text(
+          JSON.stringify({
+            verdict: 'pass',
+            summary: '可以合并',
+            findings: [{ severity: 'low', file: 'a.ts', line: 1, message: '命名' }],
+          }),
+        ),
+        model,
+      }),
+    ])
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider store={store}>
+          <MessageStream view={stream} />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    const card = screen.getByTestId('structured-review-result')
+    expect(card.textContent).toContain('通过')
+    expect(card.textContent).toContain('可以合并')
+    expect(card.textContent).toContain('a.ts:1')
+    expect(screen.queryByText(/"verdict"/)).toBeNull()
+  })
+})
+
 describe('Markdown（M2-03）', () => {
   it('渲染 GFM：标题、列表、表格与行内代码', () => {
     render(
