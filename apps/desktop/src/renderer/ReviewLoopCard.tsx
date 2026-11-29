@@ -49,10 +49,9 @@ function RoundBody({
       />
     )
   }
-  const readable = readableCardText(text)
   return (
     <div className="min-w-0 flex-1 overflow-x-auto text-muted [&_p]:my-1">
-      <Markdown text={readable} codeWrap />
+      <Markdown text={readableCardText(text)} codeWrap />
     </div>
   )
 }

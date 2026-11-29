@@ -4,6 +4,7 @@
  * 对话列只给简洁预览（判定、摘要、最多几条重点）；完整 findings / explore output
  * 放到右侧工作台，避免 JSON 墙或长列表淹没聊天区。
  */
+import { extractJsonValue } from '@cairn/core'
 import { PanelRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Markdown } from './Markdown.js'
@@ -55,10 +56,43 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 
 function severityOf(value: unknown): ReviewFindingSeverity | undefined {
   if (value === 'high' || value === 'medium' || value === 'low' || value === 'info') return value
-  if (value === '高') return 'high'
-  if (value === '中') return 'medium'
-  if (value === '低') return 'low'
-  if (value === '提示' || value === '信息') return 'info'
+  if (value === '高' || value === 'blocking' || value === 'critical' || value === 'error')
+    return 'high'
+  if (value === '中' || value === 'important' || value === 'warning' || value === 'warn')
+    return 'medium'
+  if (value === '低' || value === 'suggestion' || value === 'suggestions' || value === 'nit')
+    return 'low'
+  if (value === '提示' || value === '信息' || value === 'note') return 'info'
+  return undefined
+}
+
+function verdictOf(value: unknown): 'pass' | 'revise' | undefined {
+  if (value === 'pass' || value === 'revise') return value
+  if (typeof value !== 'string') return undefined
+  const normalized = value
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_')
+  if (
+    normalized === 'pass' ||
+    normalized === 'passed' ||
+    normalized === 'approve' ||
+    normalized === 'approved' ||
+    normalized.startsWith('pass_')
+  ) {
+    return 'pass'
+  }
+  if (
+    normalized === 'revise' ||
+    normalized === 'fail' ||
+    normalized === 'failed' ||
+    normalized === 'needs_changes' ||
+    normalized === 'needs_revision' ||
+    normalized === 'reject' ||
+    normalized === 'rejected'
+  ) {
+    return 'revise'
+  }
   return undefined
 }
 
@@ -94,12 +128,21 @@ function findingOf(value: unknown): ReviewFinding | undefined {
   }
 }
 
-function findingsOf(value: unknown): ReviewFinding[] {
-  if (!Array.isArray(value)) return []
-  return value.flatMap((entry) => {
-    const finding = findingOf(entry)
-    return finding ? [finding] : []
-  })
+function findingsOf(value: unknown, defaultSeverity?: ReviewFindingSeverity): ReviewFinding[] {
+  if (Array.isArray(value)) {
+    return value.flatMap((entry) => {
+      const finding = findingOf(entry)
+      if (!finding) return []
+      if (finding.severity !== undefined || defaultSeverity === undefined) return [finding]
+      return [{ ...finding, severity: defaultSeverity }]
+    })
+  }
+  // 分组对象：{ blocking: [...], important: [...], suggestions: [...] }
+  const record = asRecord(value)
+  if (!record) return []
+  return Object.entries(record).flatMap(([key, entries]) =>
+    findingsOf(entries, severityOf(key) ?? defaultSeverity),
+  )
 }
 
 function stringListOf(value: unknown): string[] {
@@ -110,10 +153,13 @@ function stringListOf(value: unknown): string[] {
 }
 
 function reviewFromRecord(record: Record<string, unknown>): StructuredReview | undefined {
-  const verdict =
-    record['verdict'] === 'pass' || record['verdict'] === 'revise' ? record['verdict'] : undefined
+  const verdict = verdictOf(record['verdict'])
   const summary = stringField(record, 'feedback', 'summary')
-  const findings = [...findingsOf(record['findings']), ...findingsOf(record['issues'])]
+  const findings = [
+    ...findingsOf(record['findings']),
+    ...findingsOf(record['issues']),
+    ...findingsOf(record['gradedFindings']),
+  ]
   const verifiedAccurate = stringListOf(record['verified_accurate'])
   const conclusion = stringField(record, 'conclusion')
   // 必须有判定或问题列表，避免把普通委派信封 `{summary}` 误当成审查结果。
@@ -128,39 +174,7 @@ function reviewFromRecord(record: Record<string, unknown>): StructuredReview | u
 }
 
 function tryParseJson(text: string): unknown | undefined {
-  const trimmed = text.trim()
-  if (trimmed === '') return undefined
-  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed)
-  const candidates = [
-    ...(fenced?.[1] ? [fenced[1].trim()] : []),
-    ...(trimmed[0] === '{' || trimmed[0] === '[' ? [trimmed] : []),
-  ]
-  for (const candidate of candidates) {
-    try {
-      return JSON.parse(candidate)
-    } catch {
-      // 截断或夹杂模型标签时尽量抢救：取第一个完整对象/数组片段。
-      const start = candidate.search(/[{[]/)
-      if (start < 0) continue
-      const open = candidate[start]
-      const close = open === '{' ? '}' : ']'
-      let depth = 0
-      for (let i = start; i < candidate.length; i += 1) {
-        if (candidate[i] === open) depth += 1
-        else if (candidate[i] === close) {
-          depth -= 1
-          if (depth === 0) {
-            try {
-              return JSON.parse(candidate.slice(start, i + 1))
-            } catch {
-              break
-            }
-          }
-        }
-      }
-    }
-  }
-  return undefined
+  return extractJsonValue(text)
 }
 
 function envelopeFromRecord(record: Record<string, unknown>): StructuredEnvelope | undefined {
@@ -305,22 +319,122 @@ function DetailTrigger({ onOpen }: { readonly onOpen: () => void }) {
   )
 }
 
-function OutputPreview({ value }: { readonly value: unknown }) {
+const OUTPUT_FIELD_KEYS = [
+  'status',
+  'summary',
+  'output',
+  'structure',
+  'scope',
+  'method',
+  'verdict',
+  'findings',
+  'issues',
+  'gradedFindings',
+  'blocking',
+  'important',
+  'suggestions',
+  'goal_satisfied',
+  'residual_issues',
+  'verified_accurate',
+  'conclusion',
+  'files',
+  'project_files',
+  'notes',
+  'snippets',
+  'reads_only',
+  'question',
+] as const
+
+function localizeOutputKey(translate: (key: string) => string, key: string): string {
+  const i18nKey = `review.field.${key}`
+  const label = translate(i18nKey)
+  return label === i18nKey ? key : label
+}
+
+function localizeOutputValue(
+  translate: (key: string) => string,
+  key: string,
+  value: string,
+): string {
+  const valueKey = `review.value.${value}`
+  const valueLabel = translate(valueKey)
+  if (valueLabel !== valueKey) return valueLabel
+  if (key === 'verdict') {
+    const mapped = verdictOf(value)
+    if (mapped) {
+      const i18nKey = `review.verdict.${mapped}`
+      const label = translate(i18nKey)
+      if (label !== i18nKey) return label
+    }
+  }
+  return value
+}
+
+function OutputNode({
+  value,
+  fieldKey,
+  depth = 0,
+}: {
+  readonly value: unknown
+  readonly fieldKey?: string
+  readonly depth?: number
+}) {
   const { t } = useTranslation('session')
+  const translate = (key: string) => t(key)
+  if (Array.isArray(value) && value.length === 0) {
+    return <span className="text-note text-muted">{t('review.detail.emptyList')}</span>
+  }
+  const emptyRecord = asRecord(value)
+  if (emptyRecord && Object.keys(emptyRecord).length === 0) {
+    return <span className="text-note text-muted">{t('review.detail.emptyObject')}</span>
+  }
   if (!outputHasDetail(value)) return null
   if (typeof value === 'string') {
+    const display = fieldKey !== undefined ? localizeOutputValue(translate, fieldKey, value) : value
+    const localizedShort =
+      fieldKey !== undefined && display !== value && !display.includes('\n') && display.length <= 80
+    if (localizedShort) {
+      return <span className="text-note text-fg2">{display}</span>
+    }
     return (
-      <div className="mt-2 overflow-x-auto text-note text-muted [&_p]:my-1">
-        <Markdown text={value} codeWrap />
+      <div className="overflow-x-auto text-note text-fg2 [&_p]:my-1">
+        <Markdown text={display} codeWrap />
       </div>
     )
   }
-  if (Array.isArray(value) && value.every((item) => typeof item === 'string')) {
+  if (typeof value === 'number' || typeof value === 'boolean') {
     return (
-      <ul className="mt-2 flex flex-col gap-1 text-note text-fg2">
+      <span className="text-note text-fg2">
+        {localizeOutputValue(translate, fieldKey ?? '', String(value))}
+      </span>
+    )
+  }
+  if (Array.isArray(value)) {
+    if (value.every((item) => typeof item === 'string')) {
+      return (
+        <ul className="flex flex-col gap-1 text-note text-fg2">
+          {value.map((item, index) => (
+            <li key={`${item}:${index}`} className="rounded-item bg-sunk px-2.5 py-1.5">
+              {localizeOutputValue(translate, fieldKey ?? '', item)}
+            </li>
+          ))}
+        </ul>
+      )
+    }
+    // 数组项若是 finding 形状，走 FindingList
+    const asFindings = findingsOf(value)
+    if (asFindings.length === value.length) {
+      return <FindingList findings={asFindings} />
+    }
+    return (
+      <ul className="flex flex-col gap-1.5">
         {value.map((item, index) => (
-          <li key={`${item}:${index}`} className="rounded-item bg-sunk px-2.5 py-1.5">
-            {item}
+          <li key={index} className="rounded-item bg-sunk px-2.5 py-2">
+            <OutputNode
+              value={item}
+              {...(fieldKey === undefined ? {} : { fieldKey })}
+              depth={depth + 1}
+            />
           </li>
         ))}
       </ul>
@@ -329,15 +443,25 @@ function OutputPreview({ value }: { readonly value: unknown }) {
   const record = asRecord(value)
   if (record) {
     const entries = Object.entries(record)
+    // 优先把常见字段排前面，其余按原顺序
+    const rank = new Map(OUTPUT_FIELD_KEYS.map((key, index) => [key, index]))
+    entries.sort(([a], [b]) => {
+      const left = rank.get(a as (typeof OUTPUT_FIELD_KEYS)[number]) ?? 1000
+      const right = rank.get(b as (typeof OUTPUT_FIELD_KEYS)[number]) ?? 1000
+      return left - right
+    })
     return (
-      <dl className="mt-2 flex flex-col gap-2">
+      <dl className={cn('flex flex-col gap-2', depth === 0 && 'mt-2')}>
         {entries.map(([key, entry]) => (
-          <div key={key} className="rounded-item bg-sunk px-2.5 py-2">
-            <dt className="font-mono text-[11px] text-muted">{key}</dt>
-            <dd className="mt-1 text-note text-fg2 whitespace-pre-wrap break-words">
-              {typeof entry === 'string' || typeof entry === 'number' || typeof entry === 'boolean'
-                ? String(entry)
-                : JSON.stringify(entry, null, 2)}
+          <div
+            key={key}
+            className={cn('rounded-item px-2.5 py-2', depth === 0 ? 'bg-sunk' : 'bg-sunk2')}
+          >
+            <dt className="text-[11px] font-medium text-muted">
+              {localizeOutputKey(translate, key)}
+            </dt>
+            <dd className="mt-1 min-w-0">
+              <OutputNode value={entry} fieldKey={key} depth={depth + 1} />
             </dd>
           </div>
         ))}
@@ -345,11 +469,18 @@ function OutputPreview({ value }: { readonly value: unknown }) {
     )
   }
   return (
-    <pre className="mt-2 overflow-x-auto rounded-item bg-sunk px-2.5 py-2 text-[12px] text-fg2 whitespace-pre-wrap break-words">
-      {JSON.stringify(value, null, 2)}
+    <pre className="overflow-x-auto rounded-item bg-sunk px-2.5 py-2 text-[12px] text-fg2 whitespace-pre-wrap break-words">
+      {typeof value === 'bigint'
+        ? value.toString()
+        : (JSON.stringify(value, null, 2) ?? String(value))}
       <span className="sr-only">{t('review.detail.rawOutput')}</span>
     </pre>
   )
+}
+
+function OutputPreview({ value }: { readonly value: unknown }) {
+  if (!outputHasDetail(value)) return null
+  return <OutputNode value={value} depth={0} />
 }
 
 export function StructuredReviewResult({

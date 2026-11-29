@@ -2020,21 +2020,13 @@ export function MessageStream({
               <PlanSummaryCard key={plan.planId} plan={plan} onOpen={openPlan} />
             )),
             ...loops.map((loop) => (
-              <ReviewLoopCard
-                key={loop.reviewId}
-                loop={loop}
-                {...(openStructuredDetail === undefined
-                  ? {}
-                  : { onOpenDetail: openStructuredDetail })}
-              />
+              <ReviewLoopCard key={loop.reviewId} loop={loop} onOpenDetail={openStructuredDetail} />
             )),
             ...pipelines.map((pipeline) => (
               <PipelineCard
                 key={pipeline.pipelineId}
                 pipeline={pipeline}
-                {...(openStructuredDetail === undefined
-                  ? {}
-                  : { onOpenDetail: openStructuredDetail })}
+                onOpenDetail={openStructuredDetail}
               />
             )),
           ]
@@ -2129,24 +2121,14 @@ export function MessageStream({
           .filter((loop) => !anchoredLoops.has(loop.reviewId))
           .map((loop) => (
             <li key={loop.reviewId} className="list-none">
-              <ReviewLoopCard
-                loop={loop}
-                {...(openStructuredDetail === undefined
-                  ? {}
-                  : { onOpenDetail: openStructuredDetail })}
-              />
+              <ReviewLoopCard loop={loop} onOpenDetail={openStructuredDetail} />
             </li>
           ))}
         {(view?.pipelineRuns ?? [])
           .filter((pipeline) => !anchoredPipelines.has(pipeline.pipelineId))
           .map((pipeline) => (
             <li key={pipeline.pipelineId} className="list-none">
-              <PipelineCard
-                pipeline={pipeline}
-                {...(openStructuredDetail === undefined
-                  ? {}
-                  : { onOpenDetail: openStructuredDetail })}
-              />
+              <PipelineCard pipeline={pipeline} onOpenDetail={openStructuredDetail} />
             </li>
           ))}
         {view?.compaction && afterLast(messages.at(-1)?.seq ?? 0, view.compaction) && (

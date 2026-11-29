@@ -54,7 +54,12 @@ describe('StructuredResultPanel', () => {
             envelope: {
               status: 'completed',
               summary: '探索完成',
-              output: { files: ['a.ts'], notes: '只读' },
+              output: {
+                structure: { src: ['a.ts'], test: ['a.test.ts'] },
+                verdict: 'pass_with_minor_gaps',
+                goal_satisfied: true,
+                residual_issues: ['小缺口'],
+              },
             },
           }}
         />
@@ -62,7 +67,14 @@ describe('StructuredResultPanel', () => {
     )
     const panel = screen.getByTestId('structured-result-panel')
     expect(panel.textContent).toContain('探索完成')
-    expect(panel.textContent).toContain('files')
+    expect(panel.textContent).toContain('结构')
+    expect(panel.textContent).toContain('src')
     expect(panel.textContent).toContain('a.ts')
+    expect(panel.textContent).toContain('通过（有小缺口）')
+    expect(panel.textContent).toContain('目标已满足')
+    expect(panel.textContent).toContain('是')
+    expect(panel.textContent).toContain('残留问题')
+    expect(panel.textContent).not.toContain('"src"')
+    expect(panel.className).toContain('pb-8')
   })
 })

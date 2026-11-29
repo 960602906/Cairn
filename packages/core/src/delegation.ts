@@ -46,6 +46,7 @@ import type { AgentRunHandle, RunContext, WorkspaceInfo } from './run-supervisor
 import { computeChildLimits } from './run-supervisor.js'
 import type { RunSupervisor } from './run-supervisor.js'
 import type { RuntimeToolSpec } from './runtime.js'
+import { extractJsonValue } from './json-extract.js'
 import { billedTokens, estimateCost } from './usage.js'
 import { ToolError, ToolErrorCode } from './tools.js'
 
@@ -526,39 +527,28 @@ export function parseDelegateReply(
       readonly question?: string
     }
   | undefined {
-  const trimmed = reply.trim()
-  const candidates = [trimmed]
-  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed)
-  if (fenced?.[1]) candidates.push(fenced[1])
-  for (const candidate of candidates) {
-    let parsed: unknown
+  const parsed = extractJsonValue(reply)
+  if (parsed === undefined) return undefined
+  const envelope = childEnvelope.safeParse(parsed)
+  if (!envelope.success) return undefined
+  // outputSchema 只作软校验：不合规时仍保留 summary，避免界面把整段 JSON 信封当摘要。
+  const output = envelope.data.output
+  if (outputSchema && output !== undefined) {
     try {
-      parsed = JSON.parse(candidate)
-    } catch {
-      continue
-    }
-    const envelope = childEnvelope.safeParse(parsed)
-    if (!envelope.success) continue
-    // outputSchema 只作软校验：不合规时仍保留 summary，避免界面把整段 JSON 信封当摘要。
-    const output = envelope.data.output
-    if (outputSchema && output !== undefined) {
-      try {
-        const schema = z.fromJSONSchema(outputSchema as z.core.JSONSchema.JSONSchema)
-        if (!schema.safeParse(output).success) {
-          // 保留未校验的 output 供 UI 展示；父运行仍能用可读 summary。
-        }
-      } catch {
-        // 输出 schema 不受支持时不做结构校验，只保留摘要。
+      const schema = z.fromJSONSchema(outputSchema as z.core.JSONSchema.JSONSchema)
+      if (!schema.safeParse(output).success) {
+        // 保留未校验的 output 供 UI 展示；父运行仍能用可读 summary。
       }
-    }
-    return {
-      status: toStatus(envelope.data.status),
-      summary: envelope.data.summary,
-      ...(output !== undefined ? { output } : {}),
-      ...(envelope.data.question !== undefined ? { question: envelope.data.question } : {}),
+    } catch {
+      // 输出 schema 不受支持时不做结构校验，只保留摘要。
     }
   }
-  return undefined
+  return {
+    status: toStatus(envelope.data.status),
+    summary: envelope.data.summary,
+    ...(output !== undefined ? { output } : {}),
+    ...(envelope.data.question !== undefined ? { question: envelope.data.question } : {}),
+  }
 }
 
 export interface ChildTurnSummary {

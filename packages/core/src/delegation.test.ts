@@ -431,6 +431,25 @@ describe('parseDelegateReply', () => {
       status: 'completed',
       summary: 'plain fence',
     })
+    // 前置说明 + 围栏 / 裸对象：仍抽出可读信封，避免把整段 dump 给父运行。
+    expect(
+      parseDelegateReply(
+        '分析完成。\n```json\n{"status":"completed","summary":"探索摘要","output":{"files":["a.ts"]}}\n```',
+      ),
+    ).toEqual({
+      status: 'completed',
+      summary: '探索摘要',
+      output: { files: ['a.ts'] },
+    })
+    expect(
+      parseDelegateReply(
+        '审查完毕。以下是完整发现清单。\n{"status":"completed","summary":"有问题","output":{"verdict":"revise"}}',
+      ),
+    ).toEqual({
+      status: 'completed',
+      summary: '有问题',
+      output: { verdict: 'revise' },
+    })
   })
 
   it('拒绝空摘要与非法 JSON；多余顶层字段与不合规 output 仍保留可读 summary', () => {

@@ -52,6 +52,80 @@ describe('parseStructuredReview', () => {
     })
   })
 
+  it('映射更多判定别名与分组 findings', () => {
+    expect(
+      parseStructuredReview(
+        JSON.stringify({
+          verdict: 'FAILED',
+          findings: {
+            critical: [{ message: '崩溃', file: 'a.ts' }],
+            warning: [{ message: '警告', file: 'b.ts' }],
+            note: [{ message: '提示', file: 'c.ts' }],
+          },
+        }),
+      ),
+    ).toEqual({
+      verdict: 'revise',
+      findings: [
+        { severity: 'high', message: '崩溃', file: 'a.ts' },
+        { severity: 'medium', message: '警告', file: 'b.ts' },
+        { severity: 'info', message: '提示', file: 'c.ts' },
+      ],
+    })
+    expect(parseStructuredReview(JSON.stringify({ verdict: 'approved', findings: [] }))).toEqual({
+      verdict: 'pass',
+      findings: [],
+    })
+  })
+
+  it('从前置说明后的围栏或裸 JSON 抽出审查结果', () => {
+    const fenced = parseStructuredReview(
+      [
+        '只读分析如下：',
+        '```json',
+        JSON.stringify({
+          status: 'completed',
+          summary: '探索完成',
+          output: {
+            verdict: 'pass_with_minor_gaps',
+            findings: {
+              blocking: [],
+              important: [{ message: '命名偏弱', file: 'a.ts' }],
+              suggestions: [{ message: '可补注释', file: 'b.ts' }],
+            },
+          },
+        }),
+        '```',
+      ].join('\n'),
+    )
+    expect(fenced?.verdict).toBe('pass')
+    expect(fenced?.summary).toBe('探索完成')
+    expect(fenced?.findings).toEqual([
+      { severity: 'medium', message: '命名偏弱', file: 'a.ts' },
+      { severity: 'low', message: '可补注释', file: 'b.ts' },
+    ])
+
+    const bare = parseStructuredPayload(
+      '审查完毕。以下是完整发现清单。\n' +
+        JSON.stringify({
+          status: 'completed',
+          summary: '有阻塞',
+          output: {
+            verdict: 'revise',
+            findings: { blocking: [{ problem: '缺边界', location: 'math.ts:3' }] },
+          },
+        }),
+    )
+    expect(bare).toMatchObject({
+      kind: 'review',
+      review: {
+        verdict: 'revise',
+        summary: '有阻塞',
+        findings: [{ severity: 'high', message: '缺边界', file: 'math.ts', line: 3 }],
+      },
+    })
+  })
+
   it('兼容 issues、problem/location、中文严重度、围栏 JSON 与委派信封', () => {
     const nested = parseStructuredReview(
       JSON.stringify({
@@ -288,6 +362,71 @@ describe('StructuredEnvelopeResult', () => {
     expect(onOpenDetail).toHaveBeenCalledOnce()
   })
 
+  it('完整模式递归渲染嵌套结构、空集合与混合数组', () => {
+    const { rerender } = render(
+      <I18nextProvider i18n={i18n}>
+        <StructuredEnvelopeResult
+          envelope={{
+            status: 'completed',
+            summary: '摘要',
+            output: {
+              structure: {},
+              residual_issues: [],
+              snippets: [{ message: '片段问题', file: 's.ts' }, { not: 'finding' }],
+              verdict: 'needs_changes',
+              unknown_flag: false,
+            },
+          }}
+        />
+      </I18nextProvider>,
+    )
+    const card = screen.getByTestId('structured-envelope-result')
+    expect(card.textContent).toContain('结构')
+    expect(card.textContent).toContain('（空）')
+    expect(card.textContent).toContain('残留问题')
+    expect(card.textContent).toContain('（空列表）')
+    expect(card.textContent).toContain('片段问题')
+    expect(card.textContent).toContain('需要修改')
+    expect(card.textContent).toContain('否')
+
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <StructuredEnvelopeResult
+          envelope={{
+            status: 'completed',
+            summary: '摘要',
+            output: { verdict: 'custom_unknown_verdict' },
+          }}
+        />
+      </I18nextProvider>,
+    )
+    expect(screen.getByTestId('structured-envelope-result').textContent).toContain(
+      'custom_unknown_verdict',
+    )
+
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <StructuredEnvelopeResult
+          envelope={{
+            status: 'completed',
+            summary: '摘要',
+            output: {
+              findings: [
+                { severity: 'high', message: '全是 finding', file: 'a.ts' },
+                { severity: 'low', message: '另一条', file: 'b.ts' },
+              ],
+              mixed: [1, 'x'],
+              odd: 10n as unknown as number,
+            },
+          }}
+        />
+      </I18nextProvider>,
+    )
+    expect(screen.getByTestId('structured-envelope-result').textContent).toContain('全是 finding')
+    expect(screen.getByTestId('structured-envelope-result').textContent).toContain('另一条')
+    expect(screen.getByTestId('structured-envelope-result').textContent).toContain('10')
+  })
+
   it('完整模式按 output 类型渲染字符串、列表与对象', () => {
     const { rerender } = render(
       <I18nextProvider i18n={i18n}>
@@ -324,7 +463,9 @@ describe('StructuredEnvelopeResult', () => {
     const objectCard = screen.getByTestId('structured-envelope-result')
     expect(objectCard.textContent).toContain('count')
     expect(objectCard.textContent).toContain('2')
-    expect(objectCard.textContent).toContain('"x": 1')
+    expect(objectCard.textContent).toContain('x')
+    expect(objectCard.textContent).toContain('1')
+    expect(objectCard.textContent).not.toContain('"x": 1')
 
     rerender(
       <I18nextProvider i18n={i18n}>
