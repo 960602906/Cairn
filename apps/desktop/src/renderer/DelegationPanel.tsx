@@ -5,7 +5,7 @@
  * - 写入类子运行完成后给出改动集入口，跳到「改动」面板审阅；
  * - 过程树按需读取 `run.inspect`（快照，运行中可手动刷新），可以切换到它委派的下一级子运行。
  *
- * 子运行的审批不在这里：按约定留在对话区的委派卡片里，避免同时出现两个审批面。
+ * 子运行的审批不在这里：按约定留在对话区审批卡（ApprovalList），避免同时出现两个审批面。
  */
 import { FileDiff, GitBranch, RefreshCw } from 'lucide-react'
 import { useEffect } from 'react'

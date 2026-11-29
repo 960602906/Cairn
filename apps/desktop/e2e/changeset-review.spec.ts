@@ -1,6 +1,6 @@
 /**
- * 改动集审阅（M4-10）：父 Agent 在隔离工作区委派子运行写文件，完成后从委派卡片打开改动集，
- * 按文件接受后主工作区发生变化，再用合并前的检查点撤销这次合并。
+ * 改动集审阅（M4-10）：父 Agent 在隔离工作区委派子运行写文件，子审批在对话区审批卡完成，
+ * 再从子 Agent 详情打开改动集；按文件接受后主工作区发生变化，再用合并前的检查点撤销这次合并。
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -150,16 +150,21 @@ test('在隔离工作区写入后按文件接受，并撤销合并检查点', as
     await sendPrompt(window, '委派写文件')
     const approval = window.getByRole('region', { name: '待审批' })
     await approval.getByRole('button', { name: '允许一次' }).click()
-    const card = window.getByRole('article', { name: /委派任务：写入隔离工作区/ })
-    await expect(card).toBeVisible({ timeout: 30_000 })
-    const writeApproval = card.getByRole('button', { name: '允许一次' })
+    // 子运行写文件的审批现在在对话区审批卡（不再挂在委派任务卡上）。
+    const writeApproval = window.getByRole('article', { name: '需要审批：write_file' })
     await expect(writeApproval).toBeVisible({ timeout: 30_000 })
-    await writeApproval.click()
+    await writeApproval.getByRole('button', { name: '允许一次' }).click()
     await expect(runStatus(window)).toHaveText('空闲', { timeout: 30_000 })
+    await expect(window.getByRole('article', { name: /委派任务/ })).toHaveCount(0)
     // 合并前主工作区仍是基线内容
     expect(readFileSync(file, 'utf8')).toBe('base\n')
 
-    await card.getByRole('button', { name: /查看改动/ }).click()
+    const composer = window.getByLabel('输入消息')
+    await composer.fill('/delegation')
+    await composer.press('Enter')
+    const detail = sessionPanel(window).getByRole('region', { name: '子 Agent' })
+    await expect(detail).toBeVisible({ timeout: 15_000 })
+    await detail.getByRole('button', { name: '打开改动集审阅' }).click()
     const review = sessionPanel(window).getByRole('region', { name: '改动集审阅' })
     await expect(review).toBeVisible({ timeout: 15_000 })
     await expect(review.getByText('1 个文件')).toBeVisible()

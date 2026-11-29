@@ -561,7 +561,7 @@ describe('ChatPanel', () => {
     expect(tabNames()).toEqual(['首页', '文件树'])
   })
 
-  it('opens the sub-agent panel from a delegation card', async () => {
+  it('opens the sub-agent panel from the /delegation command', async () => {
     const { open, store } = setup({
       history: HISTORY,
       handlers: {
@@ -597,7 +597,7 @@ describe('ChatPanel', () => {
         },
       }),
     )
-    await userEvent.click(await screen.findByRole('button', { name: /补测试/ }))
+    await userEvent.type(screen.getByLabelText('输入消息'), '/delegation{Enter}')
     expect(screen.getByRole('tab', { name: '子 Agent' }).getAttribute('aria-selected')).toBe('true')
     expect(screen.getByRole('region', { name: '子 Agent' })).toBeTruthy()
   })
@@ -1172,7 +1172,7 @@ describe('ChatPanel', () => {
       ],
     })
     await open()
-    expect(messages().slice(0, 2)).toEqual(['你你好', '助手你好！'])
+    expect(messages().slice(0, 2)).toEqual(['你你好', '助手a你好！'])
     expect(screen.getByRole('button', { name: /较早的对话已压缩/ })).toBeTruthy()
     expect(screen.getByText('较早的工具输出已省略，以腾出上下文。')).toBeTruthy()
     expect(screen.queryByText('只剩目标')).toBeNull()
@@ -1197,7 +1197,7 @@ describe('ChatPanel', () => {
     await open()
     expect(request).toHaveBeenCalledWith('session.subscribe', { sessionId: 's1', afterSeq: 0 })
     expect(screen.getByRole('heading', { level: 2, name: '修复登录' })).toBeTruthy()
-    expect(messages()).toEqual(['你你好', '助手你好！'])
+    expect(messages()).toEqual(['你你好', '助手a你好！'])
     expect(stopButton()).toBeNull()
   })
 
@@ -1253,7 +1253,7 @@ describe('ChatPanel', () => {
     )
     const live = screen.getAllByRole('listitem').at(-1)!
     expect(live.getAttribute('aria-busy')).toBe('true')
-    expect(live.textContent).toBe('助手思考想想想想好的，')
+    expect(live.textContent).toBe('助手a思考想想想想好的，')
 
     emit(state(15, 'thinking', 'tooling'))
 
@@ -1282,9 +1282,9 @@ describe('ChatPanel', () => {
     emit(done)
     expect(messages()).toEqual([
       '你你好',
-      '助手你好！',
+      '助手a你好！',
       '你再说一次',
-      '助手思考想想想想好的，\n你好！[图片]',
+      '助手a思考想想想想好的，\n你好！[图片]',
       '助手读取 {}读取 {}等待执行',
     ])
     expect(screen.queryByRole('listitem', { busy: true })).toBeNull()
@@ -3501,8 +3501,8 @@ describe('file changes (M2-07)', () => {
   })
 })
 
-describe('delegation cards', () => {
-  it('shows child tasks as delegation cards, hides child messages, and keeps child approvals there', async () => {
+describe('delegation stream', () => {
+  it('hides child task prompts, skips delegation cards, and shows child approvals above the composer', async () => {
     const childApproval = {
       approvalId: 'a1',
       toolCallId: 'tc1',
@@ -3550,6 +3550,12 @@ describe('delegation cards', () => {
         runId: 'c1',
         parentRunId: 'r1',
       } as EventEnvelope,
+      {
+        ...completed(10, 'cm2', '审查完成'),
+        turnId: 'ct1',
+        runId: 'c1',
+        parentRunId: 'r1',
+      } as EventEnvelope,
     ]
     const { open } = setup({
       history: delegated,
@@ -3558,9 +3564,9 @@ describe('delegation cards', () => {
       },
     })
     await open()
-    const card = await screen.findByRole('article', { name: '委派任务：检查登录流程' })
-    expect(within(card).getByRole('article', { name: '需要审批：write_file' })).toBeTruthy()
+    expect(screen.queryByRole('article', { name: '委派任务：检查登录流程' })).toBeNull()
     expect(screen.queryByText('子任务输入')).toBeNull()
+    expect(await screen.findByText('审查完成')).toBeTruthy()
     expect(screen.getAllByRole('article', { name: '需要审批：write_file' })).toHaveLength(1)
   })
 

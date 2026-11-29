@@ -591,21 +591,60 @@ describe('MessageStream 渲染', () => {
     expect(screen.getByRole('listitem').className).not.toContain('ring-1')
   })
 
-  it('renders delegations that are not assigned to a turn', () => {
-    const unassigned = {
+  it('shows child assistant messages in the stream with the member badge and hides child user prompts', () => {
+    const richRuns = (rich as unknown as { runs: Record<string, unknown> }).runs
+    const richMessages = (rich as unknown as { messages: unknown[] }).messages
+    const withChild = {
       ...rich,
+      runs: {
+        ...richRuns,
+        child1: {
+          runId: 'child1',
+          parentRunId: 'r1',
+          agent: { id: 'builtin.explorer', version: 1 },
+        },
+      },
+      messages: [
+        ...richMessages,
+        {
+          messageId: 'cu1',
+          role: 'user' as const,
+          runId: 'child1',
+          turnId: 'ct1',
+          seq: 20,
+          ts: 20,
+          content: [{ type: 'text' as const, text: '子任务输入' }],
+        },
+        {
+          messageId: 'ca1',
+          role: 'assistant' as const,
+          runId: 'child1',
+          turnId: 'ct1',
+          seq: 21,
+          ts: 21,
+          content: [{ type: 'text' as const, text: '找到了 divide' }],
+          toolCalls: [],
+          model,
+        },
+      ],
       delegations: [
         {
           childRunId: 'child1',
           parentRunId: 'r1',
-          agent: { id: 'a', version: 1 },
-          task: '补测试',
-          workspace: 'isolated',
+          agent: { id: 'builtin.explorer', version: 1 },
+          task: '定位 divide',
+          workspace: 'shared',
           workspacePath: '/w',
           budget: undefined,
-          turnId: undefined,
+          turnId: 't1',
           createdAt: 1,
-          completed: undefined,
+          completed: {
+            status: 'completed',
+            summary: '找到了',
+            usage: undefined,
+            changeSetId: undefined,
+            issues: undefined,
+          },
         },
       ],
     } as unknown as SessionView
@@ -618,79 +657,36 @@ describe('MessageStream 渲染', () => {
       inspections: {},
       inspectRun: vi.fn(),
       settings: { providers: [] },
-      agents: [],
-      sendPrompt: vi.fn(),
-    })) as unknown as SessionStore
-    render(
-      <I18nextProvider i18n={createI18n('zh-CN')}>
-        <SessionStoreProvider store={store}>
-          <MessageStream view={unassigned} />
-        </SessionStoreProvider>
-      </I18nextProvider>,
-    )
-    expect(screen.getByText('补测试')).toBeTruthy()
-  })
-
-  it('shows a running delegation for a turn that only has live messages, after the live text', async () => {
-    const liveOnly = {
-      ...rich,
-      messages: [],
-      live: {
-        l1: {
-          messageId: 'l1',
-          runId: 'r1',
-          turnId: 't2',
-          text: '流式正文',
-          reasoning: '',
-          lastDeltaSeq: 5,
-          startedAt: 3,
-        },
-      },
-      delegations: [
+      agents: [
         {
-          childRunId: 'child1',
-          parentRunId: 'r1',
-          agent: { id: 'a', version: 1 },
-          task: '补测试',
-          workspace: 'isolated',
-          workspacePath: '/w',
-          budget: undefined,
-          turnId: 't2',
-          createdAt: 1,
-          completed: undefined,
+          agentId: 'builtin.explorer',
+          name: { 'zh-CN': '代码探索员', 'en-US': 'Explorer' },
+          description: {},
+          version: 1,
+          status: 'published',
+          source: 'builtin',
+          archived: false,
+          hasDraft: false,
+          modelMode: 'inherit',
+          updatedAt: 1,
         },
       ],
-    } as unknown as SessionView
-    const onOpenRun = vi.fn()
-    const store = createStore<Record<string, unknown>>(() => ({
-      activeSessionId: undefined,
-      awaitingTurn: {},
-      approvals: {},
-      changes: {},
-      changeSets: {},
-      inspections: {},
-      settings: { providers: [] },
-      agents: [],
       sendPrompt: vi.fn(),
     })) as unknown as SessionStore
     render(
       <I18nextProvider i18n={createI18n('zh-CN')}>
         <SessionStoreProvider store={store}>
-          <MessageStream view={liveOnly} onOpenRun={onOpenRun} />
+          <MessageStream view={withChild} />
         </SessionStoreProvider>
       </I18nextProvider>,
     )
-    const cards = screen.getAllByRole('article', { name: '委派任务：补测试' })
-    expect(cards).toHaveLength(1)
-    const list = screen.getByRole('list', { name: '消息' })
-    const cardItem = cards[0]!.closest('li')
-    expect(cardItem?.parentElement).toBe(list)
-    expect(list.lastElementChild).toBe(cardItem)
-    await userEvent.click(screen.getByRole('button', { name: /补测试/ }))
-    expect(onOpenRun).toHaveBeenCalledWith('child1')
+    expect(screen.getByText('找到了 divide')).toBeTruthy()
+    expect(screen.getByText('代码探索员')).toBeTruthy()
+    expect(screen.queryByText('子任务输入')).toBeNull()
+    expect(screen.queryByRole('article', { name: /委派任务/ })).toBeNull()
   })
 
-  it('does not repeat a delegation when its turn already has messages', () => {
+  it('does not render delegation task cards in the message stream', () => {
     const withTurn = {
       ...rich,
       delegations: [
@@ -726,9 +722,7 @@ describe('MessageStream 渲染', () => {
         </SessionStoreProvider>
       </I18nextProvider>,
     )
-    expect(screen.getAllByRole('article', { name: '委派任务：补测试' })).toHaveLength(1)
-    const list = screen.getByRole('list', { name: '消息' })
-    expect(list.lastElementChild?.textContent).not.toContain('补测试')
+    expect(screen.queryByRole('article', { name: '委派任务：补测试' })).toBeNull()
   })
 
   it('renders a streaming caret on live text and limits enter animations to newly added messages', () => {
@@ -910,6 +904,18 @@ describe('MessageStream Agent 标记', () => {
     expect(screen.getByText('编程助手')).toBeDefined()
     expect(screen.getAllByText('自定义助手').length).toBeGreaterThan(0)
     expect(screen.getByText('已切换到 自定义助手 v3')).toBeDefined()
+  })
+
+  it('shows the agent badge for a solo 编程助手 session', () => {
+    const solo = {
+      ...multiRun,
+      runs: { r1: { runId: 'r1', agent: agent('builtin.coder', 1) } },
+      runOrder: ['r1'],
+      messages: [user('u1', 'r1', 't1', 1), assistant('a1', 'r1', 't1', 2)],
+    } as unknown as SessionView
+    renderStream(solo, [])
+    expect(screen.getByText('编程助手')).toBeDefined()
+    expect(screen.queryByText(/已切换到/)).toBeNull()
   })
 
   it('falls back to the agent id when no summary exists', () => {
@@ -1807,7 +1813,7 @@ describe('MessageStream 多步骤归组的细节', () => {
     expect(screen.getByText('pnpm test')).toBeTruthy()
     expect(screen.getByText('已停止 — 回复未完成')).toBeTruthy()
     expect(screen.getByText('计划')).toBeTruthy()
-    expect(screen.getByText('补测试')).toBeTruthy()
+    expect(screen.queryByRole('article', { name: '委派任务：补测试' })).toBeNull()
     expect(screen.getByRole('button', { name: '撤销本轮' })).toBeTruthy()
   })
 
