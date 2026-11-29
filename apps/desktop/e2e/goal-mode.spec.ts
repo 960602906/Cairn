@@ -221,8 +221,12 @@ test('目标模式：token 预算耗尽后结束', async ({ launch, userData }) 
     await expect(card).toContainText('预算耗尽')
     await expect(card).toContainText('已用完 token 预算')
 
+    // 结束卡本身已经显示用量；打开面板确认面板里也有同一行（窄窗口下是模态 dialog）。
+    await expect(card.getByText(/已用 \d+ \/ 1 tokens/)).toBeVisible()
     await card.getByRole('button', { name: '查看目标' }).click()
-    await expect(window.getByText(/已用 \d+ \/ 1 tokens/)).toBeVisible()
+    await expect(
+      window.getByRole('dialog', { name: '会话信息' }).getByText(/已用 \d+ \/ 1 tokens/),
+    ).toBeVisible()
   } finally {
     await mock.close()
   }

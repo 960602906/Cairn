@@ -20,6 +20,7 @@
     "start": "electron-vite preview",
     "smoke": "node scripts/smoke.js",
     "e2e": "playwright test -c e2e/playwright.config.ts",
+    "e2e:real-model": "playwright test -c e2e-real-model/playwright.config.ts",
     "package:dir": "node scripts/packaging.mjs --dir",
     "package:nsis": "node scripts/packaging.mjs --nsis",
     "package:verify": "node scripts/verify-package.mjs",

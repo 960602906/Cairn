@@ -123,7 +123,9 @@ function JudgeModelField() {
   )
 }
 
-const GOAL_TOKEN_BUDGETS: readonly number[] = [500_000, 1_000_000, 2_000_000, 5_000_000, 10_000_000]
+const GOAL_TOKEN_BUDGETS: readonly number[] = [
+  100_000, 500_000, 1_000_000, 2_000_000, 5_000_000, 10_000_000,
+]
 
 function GoalTokenBudgetField() {
   const { t } = useTranslation('settings')
