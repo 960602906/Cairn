@@ -46,6 +46,7 @@ import type { AgentRunHandle, RunContext, WorkspaceInfo } from './run-supervisor
 import { computeChildLimits } from './run-supervisor.js'
 import type { RunSupervisor } from './run-supervisor.js'
 import type { RuntimeToolSpec } from './runtime.js'
+import { coerceEnvelopeRecord, extractJsonValue } from './json-extract.js'
 import { billedTokens, estimateCost } from './usage.js'
 import { ToolError, ToolErrorCode } from './tools.js'
 
@@ -491,15 +492,14 @@ export interface RunDelegationInput {
 const textOf = (content: readonly { readonly type: string; readonly text?: string }[]): string =>
   content.map((part) => (part.type === 'text' ? (part.text ?? '') : '')).join('')
 
-/** 子运行被要求返回的 JSON 信封。 */
-const childEnvelope = z
-  .object({
-    status: z.enum(['completed', 'needs_input']).optional(),
-    summary: z.string().min(1).max(DELEGATE_SUMMARY_MAX_CHARS),
-    output: z.unknown().optional(),
-    question: z.string().max(DELEGATE_QUESTION_MAX_CHARS).optional(),
-  })
-  .strict()
+/** 子运行被要求返回的 JSON 信封。多余顶层字段忽略（模型常夹带 reads_only 等），避免整封回退成原文。 */
+const childEnvelope = z.object({
+  // nullish：模型常写 `"question": null` / `"status": null`，`.optional()` 会拒收整封。
+  status: z.enum(['completed', 'needs_input']).nullish(),
+  summary: z.string().trim().min(1).max(DELEGATE_SUMMARY_MAX_CHARS),
+  output: z.unknown().optional(),
+  question: z.string().max(DELEGATE_QUESTION_MAX_CHARS).nullish(),
+})
 
 /** 子运行的固定系统提示词后缀：要求只返回 JSON 信封，且不要调用编排工具。 */
 export const DELEGATE_RESULT_INSTRUCTION =
@@ -528,35 +528,74 @@ export function parseDelegateReply(
       readonly question?: string
     }
   | undefined {
-  const trimmed = reply.trim()
-  const candidates = [trimmed]
-  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed)
-  if (fenced?.[1]) candidates.push(fenced[1])
-  for (const candidate of candidates) {
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(candidate)
-    } catch {
-      continue
-    }
-    const envelope = childEnvelope.safeParse(parsed)
-    if (!envelope.success) continue
-    if (outputSchema && envelope.data.output !== undefined) {
-      try {
-        const schema = z.fromJSONSchema(outputSchema as z.core.JSONSchema.JSONSchema)
-        if (!schema.safeParse(envelope.data.output).success) continue
-      } catch {
-        // 输出 schema 不受支持时不做结构校验，只保留摘要。
-      }
-    }
+  const parsed = extractJsonValue(reply)
+  if (parsed === undefined) return undefined
+  // 还原字符串化的 output，并去掉 question:null 等，避免整封回退成原文墙。
+  const coerced = coerceEnvelopeRecord(parsed)
+  const envelope = childEnvelope.safeParse(coerced)
+  if (!envelope.success) {
+    // 软回退：只要有非空 summary，就抽出可读结果（避免 question/多余字段害整封变原文墙）。
+    if (typeof coerced !== 'object' || coerced === null || Array.isArray(coerced)) return undefined
+    const record = coerced as Record<string, unknown>
+    if (typeof record['summary'] !== 'string' || record['summary'].trim() === '') return undefined
+    const summary = record['summary'].trim().slice(0, DELEGATE_SUMMARY_MAX_CHARS)
     return {
-      status: toStatus(envelope.data.status),
-      summary: envelope.data.summary,
-      ...(envelope.data.output !== undefined ? { output: envelope.data.output } : {}),
-      ...(envelope.data.question !== undefined ? { question: envelope.data.question } : {}),
+      status: toStatus(typeof record['status'] === 'string' ? record['status'] : undefined),
+      summary,
+      ...(record['output'] !== undefined && record['output'] !== null
+        ? { output: record['output'] }
+        : {}),
+      ...(typeof record['question'] === 'string' ? { question: record['question'] } : {}),
     }
   }
-  return undefined
+  // outputSchema 只作软校验：不合规时仍保留 summary，避免界面把整段 JSON 信封当摘要。
+  // 优先用已还原的对象 output（Zod 仍可能保留原始字符串）。
+  const coercedOutput =
+    typeof coerced === 'object' && coerced !== null && !Array.isArray(coerced)
+      ? (coerced as Record<string, unknown>)['output']
+      : undefined
+  const output = coercedOutput !== undefined ? coercedOutput : envelope.data.output
+  if (outputSchema && output !== undefined) {
+    try {
+      const schema = z.fromJSONSchema(outputSchema as z.core.JSONSchema.JSONSchema)
+      if (!schema.safeParse(output).success) {
+        // 保留未校验的 output 供 UI 展示；父运行仍能用可读 summary。
+      }
+    } catch {
+      // 输出 schema 不受支持时不做结构校验，只保留摘要。
+    }
+  }
+  const question = envelope.data.question
+  return {
+    status: toStatus(envelope.data.status ?? undefined),
+    summary: envelope.data.summary,
+    ...(output !== undefined ? { output } : {}),
+    ...(typeof question === 'string' ? { question } : {}),
+  }
+}
+
+/**
+ * 把委派结果编码成界面用的阶段/卡片摘要：有 output 时优先写成完整信封 JSON（≤4k），
+ * 以便 PipelineCard 等能解析出「在侧栏查看」；超长则退回短 summary，避免半截 JSON 墙。
+ */
+export function encodeDelegateSummaryForUi(result: {
+  readonly status: DelegateStatus
+  readonly summary: string
+  readonly output?: unknown
+}): string {
+  const short = result.summary.slice(0, DELEGATE_SUMMARY_MAX_CHARS)
+  if (result.output === undefined) return short
+  try {
+    const encoded = JSON.stringify({
+      status: result.status === 'needs_input' ? 'needs_input' : 'completed',
+      summary: result.summary,
+      output: result.output,
+    })
+    if (encoded.length <= DELEGATE_SUMMARY_MAX_CHARS) return encoded
+  } catch {
+    // 循环引用等无法序列化时退回短摘要。
+  }
+  return short
 }
 
 export interface ChildTurnSummary {

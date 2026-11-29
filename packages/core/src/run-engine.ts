@@ -859,12 +859,14 @@ export class RunEngine {
   }
 
   async #executeTool(call: RuntimeToolCall, signal: AbortSignalLike): Promise<RuntimeToolResult> {
-    const startedAt = this.#now()
+    // 耗时从真正开始执行起算（tool.started），不含等待用户审批的空闲时间。
+    let startedAt: number | undefined
     const pipeline = this.#o.toolPipeline
     let started = false
     const start = (sandbox?: Parameters<ToolCallObserver['started']>[0]) => {
       if (started) return
       started = true
+      startedAt = this.#now()
       this.#emit('tool.started', { toolCallId: call.id, ...(sandbox ? { sandbox } : {}) })
     }
     let outcome: ToolOutcome
@@ -892,7 +894,7 @@ export class RunEngine {
           toolCallId,
           output: [...outcome.content],
           ...(outcome.truncated ? { truncated: true } : {}),
-          durationMs: Math.max(0, this.#now() - startedAt),
+          durationMs: Math.max(0, this.#now() - (startedAt ?? this.#now())),
           ...(outcome.display ? { display: outcome.display } : {}),
           ...(outcome.loadedSkill ? { skill: outcome.loadedSkill } : {}),
         })

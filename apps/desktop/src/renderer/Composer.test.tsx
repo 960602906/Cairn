@@ -387,6 +387,24 @@ describe('Composer /goal', () => {
     expect(screen.getByRole('button', { name: '权限模式：询问' })).toBeTruthy()
   })
 
+  it('可用关闭按钮单独关掉计划模式与目标模式', async () => {
+    const user = userEvent.setup()
+    renderComposer()
+    await user.click(screen.getByRole('button', { name: '权限模式：询问' }))
+    await user.click(await screen.findByRole('menuitem', { name: /计划模式/ }))
+    expect(screen.getByTestId('composer-clear-plan-mode')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: '关闭计划模式' }))
+    expect(screen.queryByTestId('composer-clear-plan-mode')).toBeNull()
+    expect(screen.getByRole('button', { name: '权限模式：询问' })).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: '权限模式：询问' }))
+    await user.click(await screen.findByRole('menuitem', { name: /目标模式/ }))
+    expect(screen.getByTestId('composer-clear-goal-mode')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: '关闭目标模式' }))
+    expect(screen.queryByTestId('composer-clear-goal-mode')).toBeNull()
+    expect(screen.getByRole('button', { name: '权限模式：询问' })).toBeTruthy()
+  })
+
   it('returns focus to the input after picking a mode or pressing Escape', async () => {
     const user = userEvent.setup()
     renderComposer()

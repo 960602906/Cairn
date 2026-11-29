@@ -9,6 +9,7 @@ import {
   briefPrompt,
   delegateInputSchema,
   delegateToolSpec,
+  encodeDelegateSummaryForUi,
   parseDelegateReply,
   resolveDelegationPolicy,
   resolveDelegationWorkspace,
@@ -395,6 +396,20 @@ describe('DelegationSession', () => {
     expect(again.ok).toBe(true)
     expect(again.issues.some((entry) => entry.code === 'delegation.duplicate_task')).toBe(false)
   })
+
+  it('cancelReservation 在重复占位时逐次递减派发计数', async () => {
+    const { session } = await sessionOf({ maxChildrenPerTurn: 3, maxParallel: 3 })
+    const input = delegate()
+    expect(session.reserve(input).ok).toBe(true)
+    expect(session.reserve(input).ok).toBe(true)
+    // count=2 → 走递减分支而不是 delete
+    session.cancelReservation(input)
+    session.cancelReservation(input)
+    // 两次回滚后重复记录清空
+    const fresh = session.reserve(input)
+    expect(fresh.ok).toBe(true)
+    expect(fresh.issues.some((entry) => entry.code === 'delegation.duplicate_task')).toBe(false)
+  })
 })
 
 describe('parseDelegateReply', () => {
@@ -417,15 +432,40 @@ describe('parseDelegateReply', () => {
       status: 'completed',
       summary: 'plain fence',
     })
+    // 前置说明 + 围栏 / 裸对象：仍抽出可读信封，避免把整段 dump 给父运行。
+    expect(
+      parseDelegateReply(
+        '分析完成。\n```json\n{"status":"completed","summary":"探索摘要","output":{"files":["a.ts"]}}\n```',
+      ),
+    ).toEqual({
+      status: 'completed',
+      summary: '探索摘要',
+      output: { files: ['a.ts'] },
+    })
+    expect(
+      parseDelegateReply(
+        '审查完毕。以下是完整发现清单。\n{"status":"completed","summary":"有问题","output":{"verdict":"revise"}}',
+      ),
+    ).toEqual({
+      status: 'completed',
+      summary: '有问题',
+      output: { verdict: 'revise' },
+    })
   })
 
-  it('拒绝不合规、多余字段与不符合 outputSchema 的结果', () => {
+  it('拒绝空摘要与非法 JSON；多余顶层字段与不合规 output 仍保留可读 summary', () => {
     expect(parseDelegateReply('not json')).toBeUndefined()
     expect(parseDelegateReply('{"summary":""}')).toBeUndefined()
-    expect(parseDelegateReply('{"summary":"ok","extra":1}')).toBeUndefined()
-    expect(
-      parseDelegateReply('{"summary":"ok","output":{"answer":1}}', outputSchema),
-    ).toBeUndefined()
+    // 模型常夹带 reads_only 等字段：忽略多余键，抽出 summary，避免界面dump整封 JSON。
+    expect(parseDelegateReply('{"summary":"ok","extra":1,"reads_only":true}')).toEqual({
+      status: 'completed',
+      summary: 'ok',
+    })
+    expect(parseDelegateReply('{"summary":"ok","output":{"answer":1}}', outputSchema)).toEqual({
+      status: 'completed',
+      summary: 'ok',
+      output: { answer: 1 },
+    })
     expect(
       parseDelegateReply(
         '{"summary":"ok","output":{"answer":"42"}}',
@@ -433,6 +473,111 @@ describe('parseDelegateReply', () => {
         { type: 'object', properties: { answer: { type: 'unknown-type' } } },
       ),
     ).toEqual({ status: 'completed', summary: 'ok', output: { answer: '42' } })
+  })
+
+  it('容忍 question/status 为 null，并保留 explore output', () => {
+    expect(
+      parseDelegateReply(
+        JSON.stringify({
+          status: 'completed',
+          summary: '结构探索完成',
+          output: { structureMap: [{ path: 'src' }], importGraph: { 'a.ts': ['b.ts'] } },
+          question: null,
+        }),
+      ),
+    ).toEqual({
+      status: 'completed',
+      summary: '结构探索完成',
+      output: { structureMap: [{ path: 'src' }], importGraph: { 'a.ts': ['b.ts'] } },
+    })
+  })
+
+  it('还原字符串化的 output，避免审查第 2 轮整封回退成原文', () => {
+    const nested = {
+      verdict: 'partially_satisfies',
+      issues: [{ severity: 'high', problem: '缺边界' }],
+    }
+    expect(
+      parseDelegateReply(
+        JSON.stringify({
+          status: 'completed',
+          summary: '仍有关键缺口',
+          output: JSON.stringify(nested),
+          question: null,
+        }),
+      ),
+    ).toEqual({
+      status: 'completed',
+      summary: '仍有关键缺口',
+      output: nested,
+    })
+  })
+
+  it('非法 status 等导致 Zod 失败时仍软抽出 summary/output/question', () => {
+    expect(
+      parseDelegateReply(
+        JSON.stringify({
+          status: 'weird',
+          summary: '软回退摘要',
+          output: { keep: true },
+          question: '还要什么？',
+        }),
+      ),
+    ).toEqual({
+      status: 'completed',
+      summary: '软回退摘要',
+      output: { keep: true },
+      question: '还要什么？',
+    })
+    expect(
+      parseDelegateReply(JSON.stringify({ status: 1, summary: '仅摘要', output: null })),
+    ).toEqual({
+      status: 'completed',
+      summary: '仅摘要',
+    })
+    expect(parseDelegateReply('[1,2,3]')).toBeUndefined()
+    expect(parseDelegateReply(JSON.stringify({ summary: '   ' }))).toBeUndefined()
+  })
+})
+
+describe('encodeDelegateSummaryForUi', () => {
+  it('无 output 时返回短摘要；有 output 且不超长时写成可解析信封', () => {
+    expect(encodeDelegateSummaryForUi({ status: 'completed', summary: '只读完成' })).toBe(
+      '只读完成',
+    )
+    const encoded = encodeDelegateSummaryForUi({
+      status: 'completed',
+      summary: '结构探索完成',
+      output: { structureMap: ['src'] },
+    })
+    expect(JSON.parse(encoded)).toEqual({
+      status: 'completed',
+      summary: '结构探索完成',
+      output: { structureMap: ['src'] },
+    })
+  })
+
+  it('超长 output 或循环引用时退回短摘要；needs_input 写入 status', () => {
+    const huge = encodeDelegateSummaryForUi({
+      status: 'completed',
+      summary: '短',
+      output: { blob: 'x'.repeat(5_000) },
+    })
+    expect(huge).toBe('短')
+    const circular: Record<string, unknown> = { a: 1 }
+    circular['self'] = circular
+    expect(
+      encodeDelegateSummaryForUi({ status: 'needs_input', summary: '提问', output: circular }),
+    ).toBe('提问')
+    expect(
+      JSON.parse(
+        encodeDelegateSummaryForUi({
+          status: 'needs_input',
+          summary: '需要输入',
+          output: { ok: true },
+        }),
+      ),
+    ).toMatchObject({ status: 'needs_input', summary: '需要输入' })
   })
 })
 

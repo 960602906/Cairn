@@ -92,7 +92,16 @@ import { PipelineCard } from './PipelineCard.js'
 import { ReviewLoopCard } from './ReviewLoopCard.js'
 import { RunningIndicator } from './RunningIndicator.js'
 import { outcomePresentation, runningActivityKey, TONE_SOFT } from './status-presentation.js'
-import { parseStructuredReview, StructuredReviewResult } from './StructuredReviewResult.js'
+import {
+  bindOpenDetail,
+  looksLikeStructuredJson,
+  parseStructuredPayload,
+  StructuredEnvelopeResult,
+  StructuredPayloadInline,
+  StructuredReviewResult,
+  streamingStructuredSummary,
+  type StructuredPayload,
+} from './StructuredReviewResult.js'
 import { useSessionStore } from './store-context.js'
 import {
   ACTIVITY_TRIGGER_CLASS,
@@ -338,22 +347,43 @@ const Reasoning = memo(function Reasoning({
   )
 })
 
-/** 助手正文：文本按 Markdown 渲染；行内代码里的项目路径可以点开。 */
+/** 助手正文：结构化 JSON 用紧凑卡片；其余按 Markdown。行内代码里的项目路径可以点开。 */
 const AssistantContent = memo(function AssistantContent({
   parts,
   resolvePaths,
   onOpenFile,
+  onOpenStructuredDetail,
 }: {
   readonly parts: readonly ContentPart[]
   readonly resolvePaths:
     ((paths: readonly string[]) => Promise<ReadonlyMap<string, string>>) | undefined
   readonly onOpenFile: ((path: string, line?: number) => void) | undefined
+  readonly onOpenStructuredDetail?: ((payload: StructuredPayload) => void) | undefined
 }) {
   const { t } = useTranslation('session')
   return parts.map((part, index) => {
     if (part.type === 'text') {
-      const review = parseStructuredReview(part.text)
-      if (review) return <StructuredReviewResult key={index} review={review} />
+      const payload = parseStructuredPayload(part.text)
+      if (payload?.kind === 'review') {
+        return (
+          <StructuredReviewResult
+            key={index}
+            review={payload.review}
+            compact
+            onOpenDetail={bindOpenDetail(onOpenStructuredDetail, payload)}
+          />
+        )
+      }
+      if (payload?.kind === 'envelope') {
+        return (
+          <StructuredEnvelopeResult
+            key={index}
+            envelope={payload.envelope}
+            compact
+            onOpenDetail={bindOpenDetail(onOpenStructuredDetail, payload)}
+          />
+        )
+      }
       return (
         <Markdown
           key={index}
@@ -434,7 +464,7 @@ const TurnActivityGroup = memo(function TurnActivityGroup({
           shimmer={headline.tone === 'running'}
         />
       </CollapsibleTrigger>
-      <CollapsibleContent forceMount aria-hidden={!open} className={cn(!open && 'hidden')}>
+      <CollapsibleContent forceMount aria-hidden={!open}>
         <div className="flex flex-col pt-0.5 pb-1">{body}</div>
       </CollapsibleContent>
     </Collapsible>
@@ -1128,6 +1158,7 @@ function Message({
   onOpenChanges,
   resolvePaths,
   onOpenFile,
+  onOpenStructuredDetail,
   canEdit,
   turnNumber,
   turnCount,
@@ -1168,6 +1199,8 @@ function Message({
     ((paths: readonly string[]) => Promise<ReadonlyMap<string, string>>) | undefined
   /** 点击消息里的文件：在右侧打开并定位到行。 */
   readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
+  /** 在右侧工作台打开完整结构化结果。 */
+  readonly onOpenStructuredDetail?: ((payload: StructuredPayload) => void) | undefined
 }) {
   const { t, i18n } = useTranslation('session')
   const agents = useSessionStore((s) => s.agents) ?? []
@@ -1182,8 +1215,16 @@ function Message({
   const showAgentBadge = !continued && agentDisplayName !== undefined
   const cards = [
     ...plans.map((plan) => <PlanSummaryCard key={plan.planId} plan={plan} onOpen={onOpenPlan} />),
-    ...reviewLoops.map((loop) => <ReviewLoopCard key={loop.reviewId} loop={loop} />),
-    ...pipelines.map((pipeline) => <PipelineCard key={pipeline.pipelineId} pipeline={pipeline} />),
+    ...reviewLoops.map((loop) => (
+      <ReviewLoopCard key={loop.reviewId} loop={loop} onOpenDetail={onOpenStructuredDetail} />
+    )),
+    ...pipelines.map((pipeline) => (
+      <PipelineCard
+        key={pipeline.pipelineId}
+        pipeline={pipeline}
+        onOpenDetail={onOpenStructuredDetail}
+      />
+    )),
   ]
   const marks = (compacted || omitted) && (
     <div className="mb-3.5 flex w-full flex-col gap-2 self-stretch">
@@ -1238,6 +1279,7 @@ function Message({
         parts={message.content}
         resolvePaths={resolvePaths}
         onOpenFile={onOpenFile}
+        onOpenStructuredDetail={onOpenStructuredDetail}
       />
       {message.incomplete && !toolsFollow && (
         // 用 div：消息正文提取只看 `<p>`，避免把未完成提示当成回复段落。
@@ -1319,6 +1361,38 @@ function isLastOfRunTurn(messages: readonly MessageView[], index: number): boole
   return true
 }
 
+/** 流式结构化 JSON：完整则可解析成卡片；未闭合则显示摘要窥探或生成中占位。 */
+function StreamingStructuredMessage({ text }: { readonly text: string }) {
+  const { t } = useTranslation('session')
+  const payload = parseStructuredPayload(text)
+  if (payload) {
+    return (
+      <div data-testid="streaming-structured-ready">
+        <StructuredPayloadInline text={text} />
+      </div>
+    )
+  }
+  const peeked = streamingStructuredSummary(text)
+  return (
+    <div
+      className="my-2 rounded-card bg-raise p-3 shadow-1"
+      data-testid="streaming-structured-placeholder"
+      aria-busy="true"
+    >
+      {peeked !== undefined && peeked !== '' ? (
+        <div className="overflow-x-auto text-ui text-fg2 [&_p]:my-1">
+          <Markdown text={peeked} codeWrap />
+        </div>
+      ) : (
+        <p className="flex items-center gap-1.5 text-note text-muted">
+          <Shimmer>{t('review.streamingStructured')}</Shimmer>
+        </p>
+      )}
+      <span aria-hidden className="stream-caret mt-1 inline-block" />
+    </div>
+  )
+}
+
 function LiveMessage({
   live,
   view,
@@ -1356,18 +1430,21 @@ function LiveMessage({
         <AgentBadgeHeader summary={agentSummary} displayName={agentDisplayName} />
       )}
       {live.reasoning !== '' && <Reasoning text={live.reasoning} live={live.text === ''} />}
-      {live.text !== '' && (
-        <div className="stream-caret-anchor">
-          <Markdown
-            text={live.text}
-            resolvePaths={resolvePaths}
-            onOpenFile={onOpenFile}
-            debounceMs={300}
-            streaming
-          />
-          <span aria-hidden className="stream-caret" />
-        </div>
-      )}
+      {live.text !== '' &&
+        (looksLikeStructuredJson(live.text) ? (
+          <StreamingStructuredMessage text={live.text} />
+        ) : (
+          <div className="stream-caret-anchor">
+            <Markdown
+              text={live.text}
+              resolvePaths={resolvePaths}
+              onOpenFile={onOpenFile}
+              debounceMs={300}
+              streaming
+            />
+            <span aria-hidden className="stream-caret" />
+          </div>
+        ))}
       {/* 已发出但还没有思考也没有正文：给出「思考中」占位，不留空白条目。 */}
       {live.reasoning === '' && live.text === '' && (
         <p className="flex items-center gap-1.5 text-note text-muted">
@@ -1605,6 +1682,7 @@ export function MessageStream({
   onOpenFile,
   onOpenRun,
   onOpenGoal,
+  onOpenStructuredDetail,
 }: {
   readonly view: SessionView | undefined
   readonly onOpenPlan?: ((planId: string) => void) | undefined
@@ -1619,11 +1697,14 @@ export function MessageStream({
   readonly onContinue?: ((prompt: string) => void) | undefined
   /** 点击消息里的文件：在右侧打开并定位到行。 */
   readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
+  /** 在右侧工作台打开完整结构化结果（审查 / 探索等）。 */
+  readonly onOpenStructuredDetail?: ((payload: StructuredPayload) => void) | undefined
 }) {
   void onOpenRun
   const { t, i18n } = useTranslation('session')
   const openPlan = useStableCallback(onOpenPlan) ?? noopPlan
   const openChanges = useStableCallback(onOpenChanges)
+  const openStructuredDetail = useStableCallback(onOpenStructuredDetail)
   const projects = useSessionStore((s) => s.projects)
   const pathsExist = useSessionStore((s) => s.pathsExist)
   const approvals = useSessionStore((s) => {
@@ -1910,6 +1991,7 @@ export function MessageStream({
                   onOpenChanges={openChanges}
                   resolvePaths={resolvePaths}
                   onOpenFile={onOpenFile}
+                  onOpenStructuredDetail={openStructuredDetail}
                   canEdit={message.role === 'user' && turnStarts.has(message.messageId)}
                   turnNumber={message.turnId === undefined ? undefined : turns.get(message.turnId)}
                   turnCount={turns.size}
@@ -1976,9 +2058,15 @@ export function MessageStream({
             ...plans.map((plan) => (
               <PlanSummaryCard key={plan.planId} plan={plan} onOpen={openPlan} />
             )),
-            ...loops.map((loop) => <ReviewLoopCard key={loop.reviewId} loop={loop} />),
+            ...loops.map((loop) => (
+              <ReviewLoopCard key={loop.reviewId} loop={loop} onOpenDetail={openStructuredDetail} />
+            )),
             ...pipelines.map((pipeline) => (
-              <PipelineCard key={pipeline.pipelineId} pipeline={pipeline} />
+              <PipelineCard
+                key={pipeline.pipelineId}
+                pipeline={pipeline}
+                onOpenDetail={openStructuredDetail}
+              />
             )),
           ]
           const restoresForMsg = restores.get(lastMsg.messageId)
@@ -2072,14 +2160,14 @@ export function MessageStream({
           .filter((loop) => !anchoredLoops.has(loop.reviewId))
           .map((loop) => (
             <li key={loop.reviewId} className="list-none">
-              <ReviewLoopCard loop={loop} />
+              <ReviewLoopCard loop={loop} onOpenDetail={openStructuredDetail} />
             </li>
           ))}
         {(view?.pipelineRuns ?? [])
           .filter((pipeline) => !anchoredPipelines.has(pipeline.pipelineId))
           .map((pipeline) => (
             <li key={pipeline.pipelineId} className="list-none">
-              <PipelineCard pipeline={pipeline} />
+              <PipelineCard pipeline={pipeline} onOpenDetail={openStructuredDetail} />
             </li>
           ))}
         {view?.compaction && afterLast(messages.at(-1)?.seq ?? 0, view.compaction) && (

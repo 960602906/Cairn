@@ -149,8 +149,8 @@ describe('review_loop 工具说明与参数（M7-07）', () => {
     expect(REVIEW_LOOP_DEFAULT_MAX_ROUNDS).toBe(3)
   })
 
-  it('checker 的输出 schema 要求 verdict 枚举', () => {
+  it('checker 的输出 schema 要求 verdict 枚举，并允许附加 issues 等字段', () => {
     expect(REVIEW_VERDICT_SCHEMA.required).toEqual(['verdict'])
-    expect(REVIEW_VERDICT_SCHEMA.additionalProperties).toBe(false)
+    expect(REVIEW_VERDICT_SCHEMA.additionalProperties).toBe(true)
   })
 })

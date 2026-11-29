@@ -770,6 +770,29 @@ describe('RunEngine：限额与非法工具调用', () => {
     expect(engine.state).toBe('completed')
   })
 
+  it('工具 durationMs 从 tool.started 起算，不含等待审批的空闲时间', async () => {
+    let clock = 0
+    const pipeline: ToolPipeline = {
+      async run(_call, _signal, observer) {
+        // 与真实流水线一致：先等审批，再 started，再执行。
+        observer.awaitingApproval(true)
+        clock += 180_000
+        observer.awaitingApproval(false)
+        observer.started()
+        clock += 1_200
+        return { status: 'ok', content: text('ok'), truncated: false }
+      },
+    }
+    const { engine, events } = await start(fake({ turns: [{ steps: [tool(), reply] }] }), {
+      toolPipeline: pipeline,
+      now: () => clock,
+    })
+    await engine.prompt({ messageId: 'u1', content: text('?') })
+    expect(engine.state).toBe('completed')
+    const completed = events.find((event) => event.type === 'tool.completed')
+    expect(completed).toMatchObject({ payload: { durationMs: 1_200 } })
+  })
+
   it('流水线的输出增量、额外事件与效果事件都转发到运行', async () => {
     const effect = {
       type: 'tasklist.created' as const,

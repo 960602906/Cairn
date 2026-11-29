@@ -20,11 +20,13 @@ import { SessionChangesPanel } from './FileChanges.js'
 import { FileTreeBrowser } from './FileTreeBrowser.js'
 import { PlanDetails } from './PlanCard.js'
 import { SessionBriefPanel } from './SessionBrief.js'
+import { StructuredResultPanel } from './StructuredResultPanel.js'
+import type { StructuredPayload } from './StructuredReviewResult.js'
 import { useSessionStore } from './store-context.js'
 import { cn, PanelEmpty, SegmentedControl } from './ui/index.js'
 
 export type SessionPanel =
-  'files' | 'background' | 'diff' | 'brief' | 'plan' | 'goal' | 'delegation' | 'memory'
+  'files' | 'background' | 'diff' | 'brief' | 'plan' | 'goal' | 'delegation' | 'memory' | 'result'
 /** 文件预览标签的标识：`file:` + 相对项目根的路径。 */
 export type FileTabId = `file:${string}`
 /** 标签栏里的一项：固定面板或一个文件。 */
@@ -36,6 +38,8 @@ export interface SessionPanelTarget {
   readonly planId?: string
   readonly changeSetId?: string
   readonly runId?: string
+  /** 对话列「在侧栏查看」打开的结构化结果。 */
+  readonly structuredPayload?: StructuredPayload
 }
 
 export const fileTabId = (path: string): FileTabId => `file:${path}`
@@ -59,6 +63,8 @@ export interface SessionPanelContext {
   readonly selectedChangeSetId: string | undefined
   /** 子 Agent 详情面板当前查看的子运行。 */
   readonly selectedRunId: string | undefined
+  /** 结构化结果详情（审查 / 探索等）。 */
+  readonly structuredPayload?: StructuredPayload | undefined
   readonly onSelectChangeSet?: ((changeSetId: string | undefined) => void) | undefined
   /** 打开某个面板；可附带要选中的计划、改动集或子运行。 */
   readonly onOpenPanel: (panel: SessionPanel, target?: SessionPanelTarget) => void
@@ -330,6 +336,13 @@ export const SESSION_PANEL_DEFINITIONS: readonly SessionPanelDefinition[] = [
     content: DelegationPanel,
   },
   {
+    id: 'result',
+    shortLabel: 'sidePanel.resultShort',
+    label: 'sidePanel.result',
+    addable: false,
+    content: ResultPanel,
+  },
+  {
     id: 'memory',
     shortLabel: 'sidePanel.memoryShort',
     label: 'sidePanel.memory',
@@ -337,6 +350,10 @@ export const SESSION_PANEL_DEFINITIONS: readonly SessionPanelDefinition[] = [
     content: MemoryPanel,
   },
 ]
+
+function ResultPanel({ structuredPayload }: SessionPanelContext) {
+  return <StructuredResultPanel payload={structuredPayload} />
+}
 
 export const SESSION_PANELS: readonly SessionPanel[] = SESSION_PANEL_DEFINITIONS.map(
   (item) => item.id,

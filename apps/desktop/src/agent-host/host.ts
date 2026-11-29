@@ -45,6 +45,7 @@ import {
   ReviewLoopInput,
   reviewLoopToolSpec,
   RunPipelineInput,
+  encodeDelegateSummaryForUi,
   runDelegation,
   runPipelineToolSpec,
   runReviewLoop,
@@ -1505,7 +1506,8 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
                   stage: stage.stage,
                   runId: child.childRunId,
                   status: child.status,
-                  summary: child.summary,
+                  // 有 output 时写成可解析信封，PipelineCard 才能出「在侧栏查看」。
+                  summary: encodeDelegateSummaryForUi(child),
                 }
               },
               onStage: (outcome) => {

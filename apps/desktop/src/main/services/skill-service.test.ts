@@ -81,6 +81,8 @@ describe('skill service', () => {
       builtinDir: builtin,
       agentsDir: agents,
       userDir: user,
+      // 测试里常在服务外 writeSkill；根目录 mtime 偶发不变时 TTL 会把旧扫描留下。
+      scanCacheTtlMs: 0,
       ...(pickSource ? { pickSource } : {}),
     })
     return { storage, skills, builtin, agents, user, projectPath, project }

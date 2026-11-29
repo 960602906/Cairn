@@ -35,6 +35,7 @@ import {
   type SessionPanelView,
   type SessionTab,
 } from './SessionSidePanel.js'
+import type { StructuredPayload } from './StructuredReviewResult.js'
 import type { SettingsSection } from './settings/SettingsPage.js'
 import { useStickToBottom } from './stick-to-bottom.js'
 import { useSessionStore } from './store-context.js'
@@ -102,6 +103,7 @@ export function ChatPanel({
   /** 右侧已打开的标签；空数组表示只看首页。 */
   const [tabs, setTabs] = useState<readonly SessionTab[]>([])
   const [selectedPlanId, setSelectedPlanId] = useState<string | undefined>()
+  const [structuredPayload, setStructuredPayload] = useState<StructuredPayload | undefined>()
   const [selectedChangeSetId, setSelectedChangeSetId] = useState<string | undefined>()
   /** 子 Agent 详情面板当前查看的子运行。 */
   const [selectedRunId, setSelectedRunId] = useState<string | undefined>()
@@ -158,10 +160,18 @@ export function ChatPanel({
         const delegations = view?.delegations
         setSelectedRunId((current) => pickDelegationRunId(delegations, target?.runId ?? current))
       }
+      if (next === 'result') setStructuredPayload(target?.structuredPayload)
       activateTab(next)
       setPanelPreference(true)
     },
     [activateTab, view?.delegations],
+  )
+
+  const openStructuredDetail = useCallback(
+    (payload: StructuredPayload) => {
+      openPanel('result', { structuredPayload: payload })
+    },
+    [openPanel],
   )
 
   /** 单击文件：追加标签；已经打开时只激活。带行号时打开后定位到那一行。 */
@@ -308,6 +318,7 @@ export function ChatPanel({
     setSelectedPlanId(undefined)
     setSelectedChangeSetId(undefined)
     setSelectedRunId(undefined)
+    setStructuredPayload(undefined)
     setFileModes({})
     setTabs([])
     setPanelState('home')
@@ -504,6 +515,7 @@ export function ChatPanel({
                 onOpenRun={(runId) => openPanel('delegation', { runId })}
                 onOpenGoal={() => openPanel('goal')}
                 onOpenFile={openFile}
+                onOpenStructuredDetail={openStructuredDetail}
               />
               <ApprovalList />
             </div>
@@ -592,6 +604,7 @@ export function ChatPanel({
           selectedPlanId={selectedPlanId}
           selectedChangeSetId={selectedChangeSetId}
           selectedRunId={selectedRunId}
+          structuredPayload={structuredPayload}
           onSelectChangeSet={setSelectedChangeSetId}
           onOpenPanel={openPanel}
           onActivateTab={activateTab}
