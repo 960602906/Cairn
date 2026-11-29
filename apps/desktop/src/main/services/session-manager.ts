@@ -1174,6 +1174,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
           detail,
           turns: goal.turnIds.length,
           durationMs: elapsedMs(goal),
+          tokens: goalTokens(view, goal),
         }
       }
       const started = promptGoal(sessionId, {
@@ -1206,6 +1207,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
               detail: outcome.detail,
               turns: outcome.turns,
               durationMs: outcome.durationMs,
+              tokens: outcome.tokens,
             },
           },
         ])
@@ -1238,6 +1240,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
             reason: 'user',
             turns: goal.turnIds.length,
             durationMs: elapsedMs(goal),
+            tokens: goalTokens(view, goal),
           },
         },
       ])
