@@ -158,10 +158,13 @@ export function pluginIconSourceOf(plugin: {
   return Object.keys(source).length > 0 ? source : undefined
 }
 
-/** token 数的简写：`128k`、`1M`、`1.5M`。 */
+/**
+ * token 数的简写：`128k`、`1M`、`1.5M`。向下取整，避免用量四舍五入后显示成上限
+ * （例如 1,999,999 与 2M 上限都显示 `2M`，看起来像已用完）。
+ */
 export function formatTokens(n: number): string {
-  if (n >= 1_000_000) return `${Math.round(n / 100_000) / 10}M`
-  if (n >= 1000) return `${Math.round(n / 1000)}k`
+  if (n >= 1_000_000) return `${Math.floor(n / 100_000) / 10}M`
+  if (n >= 1000) return `${Math.floor(n / 1000)}k`
   return String(n)
 }
 

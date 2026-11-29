@@ -153,6 +153,9 @@ describe('providers-model', () => {
     expect(formatTokens(1_500_000)).toBe('1.5M')
     expect(formatTokens(128_000)).toBe('128k')
     expect(formatTokens(512)).toBe('512')
+    // 向下取整：接近上限时不会显示成和上限一样的数字。
+    expect(formatTokens(1_999_999)).toBe('1.9M')
+    expect(formatTokens(999_999)).toBe('999k')
   })
 
   it('builds model profiles from fetched models', () => {

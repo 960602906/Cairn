@@ -16,6 +16,7 @@ import {
 import { Children, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { goalUsage, openGoal, type GoalView } from '@cairn/core'
+import type { TFunction } from '@cairn/i18n'
 import { GOAL_CONDITION_MAX, type GoalVerdict, type TokenUsage } from '@cairn/protocol'
 import { goalErrorNoticeKey } from './composer-commands.js'
 import { formatGoalDuration, goalDetailText } from './goal-display.js'
@@ -129,10 +130,23 @@ function GoalEvaluations({ goal }: { readonly goal: GoalView }) {
 
 const NO_USAGE: TokenUsage = { inputTokens: 0, outputTokens: 0 }
 
-/** 目标所有轮次的 token 总数；为 0 时不显示，避免给旧目标凭空加一行。 */
-function goalTokenText(usage: TokenUsage): string | undefined {
+/**
+ * 目标用量的展示文案：设了预算就显示「已用 / 上限」，否则只在用量大于 0 时显示已用量，
+ * 避免给没有用量记录的目标凭空加一项。
+ */
+function goalTokenText(
+  usage: TokenUsage,
+  maxTokens: number | undefined,
+  t: TFunction,
+): string | undefined {
   const total = usage.inputTokens + usage.outputTokens
-  return total > 0 ? formatTokens(total) : undefined
+  if (maxTokens !== undefined) {
+    return t('goal.panel.tokensBudget', {
+      used: formatTokens(total),
+      max: formatTokens(maxTokens),
+    })
+  }
+  return total > 0 ? t('goal.panel.tokens', { tokens: formatTokens(total) }) : undefined
 }
 
 /** 元信息的一行：各项之间用淡色圆点隔开；圆点跟着前一项走，窄栏换行时不会落到行首。 */
@@ -166,8 +180,7 @@ function EndedGoalSummary({
   const ended = goal.lifecycle.find((item) => item.kind === 'ended')
   const detail = goalDetailText(goal.endDetail, t)
   const reason = reasonText(goal, t)
-  const tokens = goalTokenText(usage)
-  const tokenBudget = goal.limits.maxTokens
+  const tokenText = goalTokenText(usage, goal.limits.maxTokens, t)
   return (
     <div>
       <section aria-label={t('goal.panel.label')} className="p-3">
@@ -184,12 +197,7 @@ function EndedGoalSummary({
             turns: ended?.turns ?? goal.turnIds.length,
             duration: formatGoalDuration(ended?.durationMs ?? goal.activeMs),
           })}
-          {tokenBudget !== undefined
-            ? t('goal.panel.tokensBudget', {
-                used: formatTokens(usage.inputTokens + usage.outputTokens),
-                max: formatTokens(tokenBudget),
-              })
-            : tokens !== undefined && t('goal.panel.tokens', { tokens })}
+          {tokenText}
         </GoalMeta>
         {detail !== undefined && (
           <p className="mt-1.5 whitespace-pre-wrap break-words text-note text-muted">{detail}</p>
@@ -202,11 +210,12 @@ function EndedGoalSummary({
   )
 }
 
-function GoalHistoryItem({ goal }: { readonly goal: GoalView }) {
+function GoalHistoryItem({ goal, usage }: { readonly goal: GoalView; readonly usage: TokenUsage }) {
   const { t } = useTranslation('session')
   const [open, setOpen] = useState(false)
   const ended = goal.lifecycle.find((item) => item.kind === 'ended')
   const detail = goalDetailText(goal.endDetail, t)
+  const tokenText = goalTokenText(usage, goal.limits.maxTokens, t)
   return (
     <li className="rounded-item bg-sunk">
       <button
@@ -233,6 +242,7 @@ function GoalHistoryItem({ goal }: { readonly goal: GoalView }) {
               turns: ended?.turns ?? goal.turnIds.length,
               duration: formatGoalDuration(ended?.durationMs ?? goal.activeMs),
             })}
+            {tokenText !== undefined && ` · ${tokenText}`}
           </span>
         </span>
       </button>
@@ -249,14 +259,24 @@ function GoalHistoryItem({ goal }: { readonly goal: GoalView }) {
   )
 }
 
-function GoalHistory({ goals }: { readonly goals: readonly GoalView[] }) {
+function GoalHistory({
+  goals,
+  view,
+}: {
+  readonly goals: readonly GoalView[]
+  readonly view: SessionPanelContext['view']
+}) {
   const { t } = useTranslation('session')
   return (
     <section aria-label={t('goal.panel.history')} className="border-t-[0.5px] border-hair p-3">
       <PanelSectionTitle title={t('goal.panel.history')} count={goals.length} />
       <ul className="mt-2 flex flex-col gap-1.5">
         {goals.map((goal) => (
-          <GoalHistoryItem key={goal.goalId} goal={goal} />
+          <GoalHistoryItem
+            key={goal.goalId}
+            goal={goal}
+            usage={view === undefined ? NO_USAGE : goalUsage(view, goal)}
+          />
         ))}
       </ul>
     </section>
@@ -287,8 +307,7 @@ function OpenGoal({
   const [draft, setDraft] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
   const elapsed = useGoalElapsed(goal)
-  const tokens = goalTokenText(usage)
-  const tokenBudget = goal.limits.maxTokens
+  const tokenText = goalTokenText(usage, goal.limits.maxTokens, t)
   const busy = goalSessionBusy(status)
   const paused = goal.status === 'paused'
   const reason = reasonText(goal, t)
@@ -374,14 +393,7 @@ function OpenGoal({
         <GoalMeta>
           {`${t('goal.panel.budget')} ${t('goal.panel.turns', { used: goal.turnIds.length, max: goal.limits.maxTurns })}`}
           {`${t('goal.panel.duration')} ${formatGoalDuration(elapsed)} / ${formatGoalDuration(goal.limits.maxDurationMs)}`}
-          {tokenBudget !== undefined
-            ? t('goal.panel.tokensBudget', {
-                used: formatTokens(usage.inputTokens + usage.outputTokens),
-                max: formatTokens(tokenBudget),
-              })
-            : tokens !== undefined
-              ? t('goal.panel.tokens', { tokens })
-              : undefined}
+          {tokenText}
         </GoalMeta>
         {detail !== undefined && (
           <p className="mt-1.5 whitespace-pre-wrap break-words text-note text-muted">{detail}</p>
@@ -496,7 +508,7 @@ export function GoalPanel({ sessionId, view, status }: SessionPanelContext) {
           goal={goal}
           usage={view === undefined ? NO_USAGE : goalUsage(view, goal)}
         />
-        {history.length > 0 && <GoalHistory goals={history} />}
+        {history.length > 0 && <GoalHistory goals={history} view={view} />}
       </div>
     )
   }
@@ -516,7 +528,7 @@ export function GoalPanel({ sessionId, view, status }: SessionPanelContext) {
         goal={latestEnded}
         usage={view === undefined ? NO_USAGE : goalUsage(view, latestEnded)}
       />
-      {olderHistory.length > 0 && <GoalHistory goals={olderHistory} />}
+      {olderHistory.length > 0 && <GoalHistory goals={olderHistory} view={view} />}
     </div>
   )
 }

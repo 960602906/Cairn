@@ -144,6 +144,16 @@ const twoEndedGoals = () =>
     ev(13, 'goal.ended', { goalId: 'g2', reason: 'user', turns: 1, durationMs: 3_000 }, 't2'),
   ])
 
+/** 较早的目标带 token 预算与用量，最近的结束目标没有，历史行应只给较早那条补上用量。 */
+const endedWithUsageInHistory = () =>
+  reduceSessionEvents(endedGoalWithBudget(), [
+    ev(10, 'goal.created', { goalId: 'g2', condition: '第二个目标', limits: goalLimits }),
+    ev(11, 'message.user', { messageId: 'u2', content: text('第二个目标') }),
+    ev(12, 'turn.started', {}, 't2'),
+    ev(13, 'turn.completed', { durationMs: 10 }, 't2'),
+    ev(14, 'goal.ended', { goalId: 'g2', reason: 'user', turns: 1, durationMs: 3_000 }, 't2'),
+  ])
+
 function wrap(
   view: ReturnType<typeof activeGoal> | undefined,
   status: 'idle' | 'running' | 'waiting_approval' | 'waiting_input' = 'idle',
@@ -384,9 +394,16 @@ describe('GoalPanel', () => {
     wrap(twoEndedGoals())
     expect(screen.getByText('第二个目标')).toBeTruthy()
     expect(screen.getByRole('region', { name: '历史目标' })).toBeTruthy()
-    expect(
-      within(screen.getByRole('region', { name: '历史目标' })).getByText('测试全部通过'),
-    ).toBeTruthy()
+    const history = within(screen.getByRole('region', { name: '历史目标' }))
+    expect(history.getByText('测试全部通过')).toBeTruthy()
+    // 没有用量记录的旧目标不显示 token，避免凭空加一项。
+    expect(history.queryByText(/tokens/)).toBeNull()
+  })
+
+  it('shows token usage on past goal rows that have it', () => {
+    wrap(endedWithUsageInHistory())
+    const history = screen.getByRole('region', { name: '历史目标' })
+    expect(within(history).getByText(/1 轮 · 活动 0:09 · 已用 16k \/ 32k tokens/)).toBeTruthy()
   })
 
   it('expands a past goal to read its judgments', async () => {
