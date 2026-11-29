@@ -193,7 +193,7 @@ describe('GoalPanel', () => {
   it('shows an empty state with usage hint when there are no goals', () => {
     wrap(createSessionView('s1'))
     expect(screen.getByText('还没有目标。')).toBeTruthy()
-    expect(screen.getByText(/用 `\/goal <条件>` 新建目标/)).toBeTruthy()
+    expect(screen.getByText(/开启目标模式或用 `\/goal <描述>` 新建目标/)).toBeTruthy()
   })
 
   it('shows the empty state when the view is missing', () => {
@@ -320,7 +320,7 @@ describe('GoalPanel', () => {
     wrap(pausedGoal())
     expect(screen.getByText('判定结果无法解析。')).toBeTruthy()
     expect(screen.getByText(/判定只依据应用内的对话/)).toBeTruthy()
-    expect(screen.queryByText(/用 `\/goal <条件>` 新建目标/)).toBeNull()
+    expect(screen.queryByText(/开启目标模式或用 `\/goal <描述>` 新建目标/)).toBeNull()
   })
 
   it('shows the latest ended goal with judgments instead of a thin empty state', () => {

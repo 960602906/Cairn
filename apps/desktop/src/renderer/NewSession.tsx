@@ -3,8 +3,8 @@
  * 工作空间与分支显示在输入框下方。发送时先用当前工作空间创建会话，再把这条输入作为第一轮发送。
  * 还没有工作空间时可以打开本地文件夹。输入 `@` 可以引用所选工作空间里的文件（ADR-0037）。
  *
- * 输入体验与会话内的输入框一致（对齐两者的输入体验）：同样支持 `/plan` 与 `/技能名`、
- * 指令面板、高亮层、拖入文件引用；区别只是会话还不存在，所以只有 `/plan` 和技能出现在面板里。
+ * 输入体验与会话内的输入框一致（对齐两者的输入体验）：同样支持 `/plan`、`/goal` 与 `/技能名`、
+ * 指令面板、高亮层、拖入文件引用；区别只是会话还不存在，所以只有 `/plan`、`/goal` 和技能出现在面板里。
  */
 import { ArrowUp } from 'lucide-react'
 import {
@@ -17,7 +17,7 @@ import {
   type KeyboardEvent,
 } from 'react'
 import { useTranslation } from 'react-i18next'
-import { BUILTIN_CODER_ID } from '@cairn/core'
+import { BUILTIN_CODER_ID, resolveGoalModeIntent } from '@cairn/core'
 import { SESSION_TITLE_MAX_LENGTH, type ModelRef, type SkillSummary } from '@cairn/protocol'
 import { ModeMenu } from './Composer.js'
 import { ModelPicker } from './ModelPicker.js'
@@ -137,6 +137,7 @@ export function NewSession({
   const setSessionAgent = useSessionStore((s) => s.setSessionAgent)
   const setSessionTeam = useSessionStore((s) => s.setSessionTeam)
   const sendPrompt = useSessionStore((s) => s.sendPrompt)
+  const setGoal = useSessionStore((s) => s.setGoal)
   const listSkills = useSessionStore((s) => s.listSkills)
   const projects = useSessionStore((s) => s.projects)
   const agents = useSessionStore((s) => s.agents) ?? []
@@ -168,7 +169,22 @@ export function NewSession({
   const [selectedAgentId, setSelectedAgentId] = useState<string | undefined>(restored.agentId)
   const [selectedTeamId, setSelectedTeamId] = useState<string | undefined>(restored.teamId)
   const [modelMenuOpen, setModelMenuOpen] = useState(false)
-  const [planMode, setPlanMode] = useState(restored.draft.planMode)
+  const [planMode, setPlanModeState] = useState(restored.draft.planMode)
+  const [goalMode, setGoalModeState] = useState(restored.draft.goalMode)
+  const setPlanMode = (next: boolean | ((on: boolean) => boolean)) => {
+    setPlanModeState((current) => {
+      const value = typeof next === 'function' ? next(current) : next
+      if (value) setGoalModeState(false)
+      return value
+    })
+  }
+  const setGoalMode = (next: boolean | ((on: boolean) => boolean)) => {
+    setGoalModeState((current) => {
+      const value = typeof next === 'function' ? next(current) : next
+      if (value) setPlanModeState(false)
+      return value
+    })
+  }
   const [text, setText] = useState(restored.draft.text)
   const [attachments, setAttachments] = useState<readonly PendingAttachment[]>(
     restored.draft.attachments,
@@ -178,8 +194,8 @@ export function NewSession({
   const [commandIndex, setCommandIndex] = useState(0)
   const [dismissedDraft, setDismissedDraft] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
-  /** 输入了只有会话内才能用的 `/goal` / `/delegation`：提示先创建会话，不发送。 */
-  const [sessionOnlyNotice, setSessionOnlyNotice] = useState<'goal' | 'delegation' | false>(false)
+  /** 输入了只有会话内才能用的 `/delegation`：提示先创建会话，不发送。 */
+  const [sessionOnlyNotice, setSessionOnlyNotice] = useState<'delegation' | false>(false)
   /** `/agent` 打开选择器。 */
   const [agentPickerOpen, setAgentPickerOpen] = useState(false)
   /** 拖入 / 粘贴文件的提示（工作空间外、未选工作空间等）。 */
@@ -276,7 +292,7 @@ export function NewSession({
   /** 欢迎页的建议提示词。 */
   const suggestions = [1, 2, 3].map((index) => t(`new.suggestion.${index}`))
 
-  // 新对话页还没有会话，只有 `/plan` 和技能能在创建会话前执行。
+  // 新对话页还没有会话，只有 `/plan`、`/goal` 和技能能在创建会话前执行。
   const commands: readonly AvailableComposerCommand[] = availableCommands(skills, t, {}, false)
   const commandNames = commands.map((command) => command.name)
   const panel = commandPanel(text, commands, dismissedDraft, commandIndex)
@@ -362,9 +378,10 @@ export function NewSession({
     writeComposerDraft(NEW_SESSION_DRAFT_KEY, {
       text,
       planMode,
+      goalMode,
       attachments: attachments.map(({ preview: _preview, ...attachment }) => attachment),
     })
-  }, [text, planMode, attachments])
+  }, [text, planMode, goalMode, attachments])
 
   useEffect(() => {
     setCommandIndex(0)
@@ -490,15 +507,26 @@ export function NewSession({
         version: selectedAgent.version,
       })
     }
-    await sendPrompt(draft, parsed.plan ? 'plan' : 'normal', {
+    const refs = {
       agents: extractAgents(draft, agentMentions),
       agentNames: agentMentions.map((item) => item.name),
       skills: [...parsed.skills],
       attachments,
-    })
+    }
+    if (parsed.goal && !parsed.plan) {
+      const intent = resolveGoalModeIntent(draft)
+      if (intent.kind === 'start') {
+        await setGoal(sessionId, intent.condition, draft)
+      } else {
+        await sendPrompt(draft, 'normal', refs)
+      }
+    } else {
+      await sendPrompt(draft, parsed.plan ? 'plan' : 'normal', refs)
+    }
     // 这条草稿已经发出去了：清掉，免得下次回到新对话页又出现一遍。
     setText('')
     setPlanMode(false)
+    setGoalMode(false)
     setAttachments([])
     clearComposerDraft(NEW_SESSION_DRAFT_KEY)
     setBusy(false)
@@ -507,7 +535,7 @@ export function NewSession({
   }
 
   const send = async () => {
-    // `/goal`、`/delegation` 要等会话创建：提示而不是把命令当普通消息发给模型。
+    // `/delegation` 要等会话创建：提示而不是把命令当普通消息发给模型。
     const sessionOnly = sessionOnlyCommand(text)
     if (sessionOnly !== undefined) {
       setSessionOnlyNotice(sessionOnly)
@@ -521,10 +549,11 @@ export function NewSession({
       setAgentPickerOpen(true)
       return
     }
-    const parsed = parsePrompt(text, commands, planMode)
-    // `/plan` 单独出现只切换计划模式，`/技能名` 单独出现只补全，都不创建会话。
+    const parsed = parsePrompt(text, commands, { planMode, goalMode })
+    // `/plan` / `/goal` 单独出现只切换对应模式，`/技能名` 单独出现只补全，都不创建会话。
     if (parsed.toggleOnly) {
       setPlanMode(parsed.plan)
+      setGoalMode(parsed.goal)
       setText('')
       return
     }
@@ -549,6 +578,12 @@ export function NewSession({
     if (command.id === 'plan') {
       setText('')
       setPlanMode((on) => !on)
+      textarea.current?.focus()
+      return
+    }
+    if (command.id === 'goal') {
+      setText('')
+      setGoalMode((on) => !on)
       textarea.current?.focus()
       return
     }
@@ -666,11 +701,7 @@ export function NewSession({
       <div className="mx-auto w-full max-w-[880px] shrink-0 px-5 pb-4 min-[1200px]:px-8">
         {sessionOnlyNotice && (
           <p role="status" className="px-1 pb-2 text-note text-muted">
-            {t(
-              sessionOnlyNotice === 'delegation'
-                ? 'composer.command.delegation.needsSession'
-                : 'composer.command.goal.needsSession',
-            )}
+            {t('composer.command.delegation.needsSession')}
           </p>
         )}
         {dropNotice && (
@@ -770,7 +801,13 @@ export function NewSession({
                 ref={textarea}
                 rows={2}
                 aria-label={t('input.label')}
-                placeholder={planMode ? t('composer.plan.placeholder') : t('new.placeholder')}
+                placeholder={
+                  planMode
+                    ? t('composer.plan.placeholder')
+                    : goalMode
+                      ? t('composer.goal.placeholder')
+                      : t('new.placeholder')
+                }
                 value={text}
                 onChange={(e) => {
                   const next = e.target.value
@@ -830,7 +867,9 @@ export function NewSession({
               />
               <ModeMenu
                 planMode={planMode}
+                goalMode={goalMode}
                 onTogglePlan={() => setPlanMode((on) => !on)}
+                onToggleGoal={() => setGoalMode((on) => !on)}
                 returnFocus={() => textarea.current?.focus()}
               />
               <div className="ml-auto flex min-w-0 items-center gap-1">

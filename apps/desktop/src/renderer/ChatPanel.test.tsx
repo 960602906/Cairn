@@ -1755,7 +1755,7 @@ describe('ChatPanel', () => {
     await userEvent.type(input(), '/plan 接着做')
     await userEvent.keyboard('{Enter}')
     expect(request).not.toHaveBeenCalledWith('session.prompt', expect.anything())
-    // 草稿保留，运行的这一轮仍可以停下
+    // 草稿保留，运行的这一轮仍可以停下；ModeMenu 开计划后发正文不走 /plan 这条。
     expect(input().value).toBe('/plan 接着做')
     expect(stopButton()).not.toBeNull()
   })
@@ -2627,7 +2627,8 @@ describe('Composer (M2-04)', () => {
       }),
     ).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: '权限模式：询问' }))
-    await userEvent.click(await screen.findByRole('menuitem', { name: /自动/ }))
+    // Anchor at start: goal-mode hint also contains「自动」in its accessible name.
+    await userEvent.click(await screen.findByRole('menuitem', { name: /^自动/ }))
     expect(request).toHaveBeenCalledWith('settings.update', { permissionMode: 'auto' })
     expect(await screen.findByRole('button', { name: '权限模式：自动' })).toBeTruthy()
   })

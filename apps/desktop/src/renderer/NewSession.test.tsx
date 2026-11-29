@@ -1188,14 +1188,28 @@ describe('NewSession controls', () => {
     expect(request).not.toHaveBeenCalledWith('session.create', expect.anything())
   })
 
-  it('recognizes /goal but asks to create a session first', async () => {
+  it('creates a session and starts a goal from /goal <text> on the new-session page', async () => {
     const { request } = setup()
     const user = userEvent.setup()
     const input = (await screen.findByPlaceholderText('有什么可以帮你？')) as HTMLTextAreaElement
-    await user.type(input, '/goal 测试通过')
-    await user.click(screen.getByRole('button', { name: '发送' }))
-    expect(await screen.findByText(/先发送一条消息创建会话/)).toBeTruthy()
+    await user.type(input, '/goal 测试全部通过{Enter}')
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith('goal.set', {
+        sessionId: 's1',
+        condition: '测试全部通过',
+        prompt: '测试全部通过',
+      }),
+    )
+    expect(request).toHaveBeenCalledWith('session.create', expect.anything())
+  })
+
+  it('toggles goal mode with bare /goal without creating a session', async () => {
+    const { request } = setup()
+    const user = userEvent.setup()
+    const input = (await screen.findByPlaceholderText('有什么可以帮你？')) as HTMLTextAreaElement
+    await user.type(input, '/goal{Enter}')
+    expect(input.value).toBe('')
+    expect(screen.getByRole('button', { name: '权限模式：询问，目标模式已开启' })).toBeTruthy()
     expect(request).not.toHaveBeenCalledWith('session.create', expect.anything())
-    expect(input.value).toBe('/goal 测试通过')
   })
 })

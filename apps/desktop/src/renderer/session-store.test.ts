@@ -648,6 +648,7 @@ describe('session list', () => {
       expect(readComposerDraft(sessionDraftKey('s2'))).toEqual({
         text: '',
         planMode: false,
+        goalMode: false,
         attachments: [],
       })
       expect(storage.has('cairn.composerDraft:session:s2')).toBe(false)
@@ -655,6 +656,7 @@ describe('session list', () => {
       expect(readComposerDraft(sessionDraftKey('s1'))).toEqual({
         text: 's1 的草稿',
         planMode: false,
+        goalMode: false,
         attachments: [],
       })
     } finally {
@@ -1213,6 +1215,70 @@ describe('commands', () => {
     expect(store.getState().awaitingTurn).toEqual({})
     expect(calls.some(([method]) => method === 'session.prompt')).toBe(true)
     expect(store.getState().sessions[0]?.status).toBe('running')
+  })
+
+  it('marks awaitingTurn for a plan prompt even while the turn is running', async () => {
+    const { api, calls } = fakeApi({
+      'session.list': () => ({ sessions: [summary('s1')] }),
+      'session.subscribe': () => ({
+        events: [
+          created('s1'),
+          ...thinking('s1', 2),
+          ev('s1', 4, 'turn.started', {}, { turnId: 't1' }),
+        ],
+        lastSeq: 4,
+      }),
+      'session.prompt': () => ({ messageId: 'm-plan' }),
+    })
+    const store = createSessionStore(api)
+    await store.getState().refreshSessions()
+    await store.getState().selectSession('s1')
+
+    expect(await store.getState().sendPrompt('先出个计划', 'plan')).toBe(true)
+    // 计划轮会 interrupt 当前轮再开新一轮，需要等待标记。
+    expect(store.getState().awaitingTurn).toEqual({ s1: true })
+    expect(
+      calls.some(
+        ([method, params]) =>
+          method === 'session.prompt' &&
+          typeof params === 'object' &&
+          params !== null &&
+          'mode' in params &&
+          params.mode === 'plan',
+      ),
+    ).toBe(true)
+  })
+
+  it('treats waiting_approval like running for steer vs plan awaiting markers', async () => {
+    const approvalEvents = [
+      created('s1'),
+      ...thinking('s1', 2),
+      ev('s1', 4, 'turn.started', {}, { turnId: 't1' }),
+      ev('s1', 5, 'run.state.changed', { from: 'thinking', to: 'tooling' }),
+      ev('s1', 6, 'run.state.changed', { from: 'tooling', to: 'awaiting_approval' }),
+    ]
+    const { api: steerApi } = fakeApi({
+      'session.list': () => ({ sessions: [summary('s1')] }),
+      'session.subscribe': () => ({ events: approvalEvents, lastSeq: 6 }),
+      'session.prompt': () => ({ messageId: 'm-steer' }),
+    })
+    const steerStore = createSessionStore(steerApi)
+    await steerStore.getState().refreshSessions()
+    await steerStore.getState().selectSession('s1')
+    expect(steerStore.getState().sessions[0]?.status).toBe('waiting_approval')
+    expect(await steerStore.getState().sendPrompt('补充')).toBe(true)
+    expect(steerStore.getState().awaitingTurn).toEqual({})
+
+    const { api: planApi } = fakeApi({
+      'session.list': () => ({ sessions: [summary('s1')] }),
+      'session.subscribe': () => ({ events: approvalEvents, lastSeq: 6 }),
+      'session.prompt': () => ({ messageId: 'm-plan-approval' }),
+    })
+    const planStore = createSessionStore(planApi)
+    await planStore.getState().refreshSessions()
+    await planStore.getState().selectSession('s1')
+    expect(await planStore.getState().sendPrompt('先出个计划', 'plan')).toBe(true)
+    expect(planStore.getState().awaitingTurn).toEqual({ s1: true })
   })
 
   it('stops listening after dispose', async () => {

@@ -119,8 +119,10 @@ test('目标模式：暂停后恢复', async ({ launch, userData }) => {
       '# Goal evaluation': '{"verdict":"not_met","reason":"还没做完"}',
     },
   })
+  // 先关应用再关 mock：恢复后仍有进行中的轮次，先关 mock 会让宿主挂起，拖垮 teardown。
+  const running = await launch()
   try {
-    const { window } = await launch()
+    const { window } = running
     await configure(window, mock.baseUrl)
     await createSession(window, projectDir(userData), '目标')
     await sendPrompt(window, '/goal 完成重构')
@@ -136,6 +138,7 @@ test('目标模式：暂停后恢复', async ({ launch, userData }) => {
     await resume.click()
     await expect(pauseButton(window)).toBeVisible({ timeout: 30_000 })
   } finally {
+    await running.close()
     await mock.close()
   }
 })
@@ -239,8 +242,9 @@ test('目标模式：判定中暂停后恢复', async ({ launch, userData }) => 
       '# Goal evaluation': 1000,
     },
   })
+  const running = await launch()
   try {
-    const { window } = await launch()
+    const { window } = running
     await configure(window, mock.baseUrl)
     await createSession(window, projectDir(userData), '目标')
     await sendPrompt(window, '/goal 完成重构')
@@ -260,6 +264,7 @@ test('目标模式：判定中暂停后恢复', async ({ launch, userData }) => 
     await resumeButton(window).click()
     await expect(pauseButton(window)).toBeVisible({ timeout: 30_000 })
   } finally {
+    await running.close()
     await mock.close()
   }
 })

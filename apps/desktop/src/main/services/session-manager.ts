@@ -631,6 +631,8 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     slot: Slot,
     handle: HostHandle,
     pending: Pick<PendingPrompt, 'messageId' | 'content' | 'mode'>,
+    /** 默认排队新一轮；`interrupt` 先中止当前轮（含等待审批）再发。 */
+    sendMode: 'queue' | 'interrupt' = 'queue',
   ) {
     slot.awaitingTurn = true
     updateIdle(sessionId, slot)
@@ -642,6 +644,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         messageId: pending.messageId,
         content: [...content],
         ...(pending.mode === 'plan' ? { mode: 'plan' as const } : {}),
+        ...(sendMode === 'interrupt' ? { send: 'interrupt' as const } : {}),
         ...(plan ? { plan } : {}),
         ...(taskLists ? { taskLists } : {}),
         ...(goal ? { goal } : {}),
@@ -873,7 +876,8 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     const messageId = createId()
     const batch: UnsequencedEvent[] = []
     // 目标与只读计划轮互斥（ADR-0047）：开始计划轮前先暂停，保证计划轮不计入目标轮次。
-    if (mode === 'plan' && !activeTurn) {
+    // 运行中 / 等待审批时同样先暂停：随后 interrupt 产生的 turn.aborted(user) 看到已暂停就不会改成 user。
+    if (mode === 'plan') {
       const goal = openGoal(view)
       if (goal?.status === 'active') {
         batch.push({
@@ -911,7 +915,10 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     // 模型看到的是输入加上展开的引用；界面只显示输入本身。
     const content = userTurnContent({ content: typed, context })
 
-    if (activeTurn && slot?.handle) {
+    if (activeTurn && slot?.handle && mode === 'plan') {
+      // 计划轮不能 steer 进正在跑 / 等待审批的一轮：先中止再开只读计划轮。
+      send(sessionId, slot, slot.handle, { messageId, content, mode }, 'interrupt')
+    } else if (activeTurn && slot?.handle) {
       // 引导：注入当前轮，在下一次模型调用前生效。不置 awaitingTurn（不会产生新的 turn.started）。
       // 活跃计划可能在这轮里刚修订，传递最新步骤供宿主校验后续工具调用。
       const plan = executionPlan(sessionId, 'normal')
@@ -1047,6 +1054,8 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     params: Parameters<SessionCommands['setGoal']>[0],
   ): Promise<{ goalId: string; messageId: string }> {
     const { sessionId, condition } = params
+    // 第一轮消息优先用用户原文（目标模式入口）；省略时退回条件（兼容旧调用）。
+    const prompt = (params.prompt ?? condition).trim()
     return withGoalLock(sessionId, () => {
       if (closed) throw new RpcError(SessionErrorCode.Closed)
       requireGoalCapable(sessionId)
@@ -1076,7 +1085,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       try {
         const started = runPrompt({
           sessionId,
-          content: [{ type: 'text', text: condition }],
+          content: [{ type: 'text', text: prompt }],
         })
         if (started === undefined) throw new RpcError(SessionErrorCode.Busy, { sessionId })
         return { goalId, messageId: started.messageId }

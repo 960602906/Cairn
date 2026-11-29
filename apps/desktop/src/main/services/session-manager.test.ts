@@ -1966,6 +1966,23 @@ describe('goal mode (ADR-0047)', () => {
     })
   })
 
+  it('keeps the user prompt as the first message when it differs from the condition', async () => {
+    const fake = fakeSupervisor()
+    const { manager } = setup(fake.supervisor)
+    const { sessionId } = manager.create({ projectPath: '/work' })
+    const goal = await manager.setGoal({
+      sessionId,
+      condition: '测试全部通过',
+      prompt: '帮我把这批测试全部跑绿。',
+    })
+    await flush()
+    const user = published.find((event) => event.type === 'message.user')
+    expect(user).toMatchObject({ payload: { content: text('帮我把这批测试全部跑绿。') } })
+    expect(fake.hosts[0]!.inputs[0]).toMatchObject({
+      goal: { goalId: goal.goalId, condition: '测试全部通过', turn: 1 },
+    })
+  })
+
   it('rejects goal commands without an open goal and on unsupported sessions', async () => {
     const { manager } = setup(fakeSupervisor().supervisor)
     const { sessionId } = manager.create({ projectPath: '/work' })
@@ -2092,6 +2109,150 @@ describe('goal mode (ADR-0047)', () => {
       status: 'paused',
       turnIds: ['t1'],
       pauseReason: 'plan_mode',
+    })
+  })
+
+  it('pauses a new goal with start_failed when the opening turn is locked out', async () => {
+    let lockChecks = 0
+    const fake = fakeSupervisor()
+    const { manager } = setup(fake.supervisor, {
+      // setGoal 入口检查一次；runPrompt 内再检查一次——第二次锁上以覆盖 start_failed 详情分支。
+      isLocked: () => ++lockChecks > 1,
+    })
+    const { sessionId } = manager.create({ projectPath: '/work' })
+    await expect(manager.setGoal({ sessionId, condition: '测试全部通过' })).rejects.toMatchObject({
+      code: 'run.busy',
+    })
+    expect(manager.goalView(sessionId)).toMatchObject({
+      status: 'paused',
+      pauseReason: 'turn_failed',
+      pauseDetail: 'start_failed',
+    })
+  })
+
+  it('pauses with start_failed when resume cannot start the next turn', async () => {
+    let armLock = false
+    let passGate = true
+    const fake = fakeSupervisor()
+    const { manager } = setup(fake.supervisor, {
+      // resume 入口放行一次，promptGoal 内再锁上，走到 start_failed。
+      isLocked: () => {
+        if (!armLock) return false
+        if (passGate) {
+          passGate = false
+          return false
+        }
+        return true
+      },
+    })
+    const { sessionId } = manager.create({ projectPath: '/work' })
+    await manager.setGoal({ sessionId, condition: '测试全部通过' })
+    await flush()
+    const host = fake.hosts[0]!
+    startTurn(sessionId, host.runId, 't1')
+    finishTurn(sessionId, host.runId, 't1')
+    await flush()
+    await manager.pauseGoal({ sessionId })
+    await flush()
+    // 已暂停时再 pause 是幂等的（覆盖 status !== active 分支）。
+    const pausedCount = published.filter((event) => event.type === 'goal.paused').length
+    await manager.pauseGoal({ sessionId })
+    expect(published.filter((event) => event.type === 'goal.paused')).toHaveLength(pausedCount)
+    armLock = true
+    passGate = true
+    await expect(manager.resumeGoal({ sessionId })).rejects.toMatchObject({ code: 'run.busy' })
+    expect(manager.goalView(sessionId)).toMatchObject({
+      status: 'paused',
+      pauseReason: 'turn_failed',
+      pauseDetail: 'start_failed',
+    })
+  })
+
+  it('interrupts a mid-turn approval with a plan prompt and pauses the goal first', async () => {
+    const { manager, sessionId, host } = await started()
+    startTurn(sessionId, host.runId, 't1')
+    hostEmits(
+      sessionId,
+      host.runId,
+      ['run.state.changed', { from: 'thinking', to: 'tooling' }, { turnId: 't1' }],
+      ['run.state.changed', { from: 'tooling', to: 'awaiting_approval' }, { turnId: 't1' }],
+    )
+    expect(manager.list({}).sessions[0]?.status).toBe('waiting_approval')
+    const beforePrompts = host.prompts.length
+    const { messageId } = manager.prompt({
+      sessionId,
+      content: text('先出个计划'),
+      mode: 'plan',
+    })
+    await flush()
+    const paused = published.filter((event) => event.type === 'goal.paused').at(-1)
+    const planned = published.filter((event) => event.type === 'message.user').at(-1)
+    expect(paused).toMatchObject({ payload: { reason: 'plan_mode' } })
+    expect(paused?.seq).toBeLessThan(planned?.seq ?? 0)
+    expect(host.prompts.length).toBe(beforePrompts + 1)
+    expect(host.inputs.at(-1)).toMatchObject({
+      messageId,
+      mode: 'plan',
+      send: 'interrupt',
+    })
+    expect(host.inputs.at(-1)).not.toHaveProperty('goal')
+    expect(manager.goalView(sessionId)).toMatchObject({
+      status: 'paused',
+      pauseReason: 'plan_mode',
+    })
+  })
+
+  it('interrupts a running turn with a plan prompt even when no goal is open', async () => {
+    const { supervisor, hosts } = fakeSupervisor()
+    const { manager } = setup(supervisor)
+    const { sessionId } = manager.create({ projectPath: '/work' })
+    manager.prompt({ sessionId, content: text('先做') })
+    await flush()
+    const host = hosts[0]!
+    startTurn(sessionId, host.runId, 't1')
+    const beforePaused = published.filter((event) => event.type === 'goal.paused').length
+    const { messageId } = manager.prompt({
+      sessionId,
+      content: text('改出个计划'),
+      mode: 'plan',
+    })
+    await flush()
+    expect(host.inputs.at(-1)).toMatchObject({
+      messageId,
+      mode: 'plan',
+      send: 'interrupt',
+    })
+    expect(published.filter((event) => event.type === 'goal.paused')).toHaveLength(beforePaused)
+  })
+
+  it('hydrates image content when interrupting a turn for a plan prompt', async () => {
+    const { supervisor, hosts } = fakeSupervisor()
+    const readBlob = vi.fn(async (hash: string) =>
+      hash === 'b1' ? new Uint8Array([1, 2]) : undefined,
+    )
+    const { manager } = setup(supervisor, { readBlob })
+    const { sessionId } = manager.create({ projectPath: '/work' })
+    const image = (blobRef: string, data?: string) => ({
+      type: 'image' as const,
+      mimeType: 'image/png',
+      blobRef,
+      ...(data !== undefined ? { data } : {}),
+    })
+    manager.prompt({ sessionId, content: text('先做') })
+    await flush()
+    const host = hosts[0]!
+    startTurn(sessionId, host.runId, 't1')
+    const { messageId } = manager.prompt({
+      sessionId,
+      content: [image('b1')],
+      mode: 'plan',
+    })
+    await flush()
+    expect(host.inputs.at(-1)).toMatchObject({
+      messageId,
+      mode: 'plan',
+      send: 'interrupt',
+      content: [image('b1', 'AQI=')],
     })
   })
 

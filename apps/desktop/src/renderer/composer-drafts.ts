@@ -12,6 +12,8 @@ import type { DraftAttachment } from './composer-attachments.js'
 export interface ComposerDraft {
   readonly text: string
   readonly planMode: boolean
+  /** 目标模式（与计划模式互斥的下一轮开关，不是权限模式）。 */
+  readonly goalMode: boolean
   /** 待发送的附件（ADR-0052）：只记引用与元信息，图片预览发送前按需读取。 */
   readonly attachments: readonly DraftAttachment[]
 }
@@ -19,6 +21,7 @@ export interface ComposerDraft {
 export interface ComposerDraftInput {
   readonly text: string
   readonly planMode: boolean
+  readonly goalMode?: boolean
   readonly attachments?: readonly DraftAttachment[]
 }
 
@@ -31,7 +34,7 @@ const NEW_SESSION_MODEL_PREFIX = 'cairn.newSession.model:'
 const NEW_SESSION_AGENT_PREFIX = 'cairn.newSession.agent:'
 const NEW_SESSION_TEAM_PREFIX = 'cairn.newSession.team:'
 
-const EMPTY_DRAFT: ComposerDraft = { text: '', planMode: false, attachments: [] }
+const EMPTY_DRAFT: ComposerDraft = { text: '', planMode: false, goalMode: false, attachments: [] }
 
 /**
  * 草稿保留天数（P2-10）：粘贴过的密钥或文件内容不该无限期留在 localStorage。
@@ -85,6 +88,7 @@ export function readComposerDraft(key: string): ComposerDraft {
     const parsed = JSON.parse(raw) as {
       text?: unknown
       planMode?: unknown
+      goalMode?: unknown
       attachments?: unknown
       savedAt?: unknown
     }
@@ -93,9 +97,13 @@ export function readComposerDraft(key: string): ComposerDraft {
       clearComposerDraft(key)
       return EMPTY_DRAFT
     }
+    const planMode = parsed.planMode === true
+    // 计划与目标互斥：两者都为 true 时（损坏草稿）只保留计划。
+    const goalMode = !planMode && parsed.goalMode === true
     return {
       text: typeof parsed.text === 'string' ? parsed.text : '',
-      planMode: parsed.planMode === true,
+      planMode,
+      goalMode,
       attachments: parseAttachments(parsed.attachments),
     }
   } catch {
@@ -106,13 +114,16 @@ export function readComposerDraft(key: string): ComposerDraft {
 /** 空草稿直接删掉键，避免每输入过一次就留下一条记录。 */
 export function writeComposerDraft(key: string, draft: ComposerDraftInput): void {
   const attachments = draft.attachments ?? []
+  const planMode = draft.planMode
+  const goalMode = !planMode && draft.goalMode === true
   write(
     DRAFT_PREFIX + key,
-    draft.text === '' && !draft.planMode && attachments.length === 0
+    draft.text === '' && !planMode && !goalMode && attachments.length === 0
       ? null
       : JSON.stringify({
           text: draft.text,
-          planMode: draft.planMode,
+          planMode,
+          goalMode,
           attachments,
           savedAt: Date.now(),
         }),
@@ -155,7 +166,7 @@ export function writeNewSessionModel(projectPath: string, model: ModelRef): void
   )
 }
 
-/** 某个工作空间上次在新对话页选中的 Agent id；没有记录或记录损坏时为 undefined。 */
+/** 某个工作空间上次在新对话页选中的 Agent id；没有记录时为 undefined。 */
 export function readNewSessionAgent(projectPath: string): string | undefined {
   if (projectPath === '') return undefined
   return read(NEW_SESSION_AGENT_PREFIX + projectPath) || undefined
@@ -168,7 +179,7 @@ export function writeNewSessionAgent(projectPath: string, agentId: string): void
   if (agentId !== '') write(NEW_SESSION_TEAM_PREFIX + projectPath, null)
 }
 
-/** 某个工作空间上次在新对话页选中的团队模板 id；没有记录或记录损坏时为 undefined。 */
+/** 某个工作空间上次在新对话页选中的团队模板 id；没有记录时为 undefined。 */
 export function readNewSessionTeam(projectPath: string): string | undefined {
   if (projectPath === '') return undefined
   return read(NEW_SESSION_TEAM_PREFIX + projectPath) || undefined

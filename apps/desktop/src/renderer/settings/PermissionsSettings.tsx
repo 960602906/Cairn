@@ -61,10 +61,22 @@ function ModeCards() {
             option === mode && 'bg-accent-soft shadow-[inset_0_0_0_1.5px_var(--accent)]',
           )}
         >
-          <span className="text-ui font-medium text-fg">
+          <span
+            className={
+              option === 'full-access'
+                ? 'text-ui font-medium text-danger'
+                : 'text-ui font-medium text-fg'
+            }
+          >
             {t(`permissions.mode.${option}.name`)}
           </span>
-          <span className="text-[11.5px] text-muted">{t(`permissions.mode.${option}.hint`)}</span>
+          <span
+            className={
+              option === 'full-access' ? 'text-[11.5px] text-danger/80' : 'text-[11.5px] text-muted'
+            }
+          >
+            {t(`permissions.mode.${option}.hint`)}
+          </span>
         </button>
       ))}
     </div>

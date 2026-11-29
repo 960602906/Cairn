@@ -28,16 +28,19 @@ describe('composer drafts', () => {
     expect(readComposerDraft(sessionDraftKey('s1'))).toEqual({
       text: '写点什么',
       planMode: true,
+      goalMode: false,
       attachments: [],
     })
     expect(readComposerDraft(NEW_SESSION_DRAFT_KEY)).toEqual({
       text: '新对话草稿',
       planMode: false,
+      goalMode: false,
       attachments: [],
     })
     expect(readComposerDraft(sessionDraftKey('s2'))).toEqual({
       text: '',
       planMode: false,
+      goalMode: false,
       attachments: [],
     })
   })
@@ -51,17 +54,52 @@ describe('composer drafts', () => {
 
     // 只有计划模式开着时也要留下，否则退出再回来标记就没了。
     writeComposerDraft('x', { text: '', planMode: true })
-    expect(readComposerDraft('x')).toEqual({ text: '', planMode: true, attachments: [] })
+    expect(readComposerDraft('x')).toEqual({
+      text: '',
+      planMode: true,
+      goalMode: false,
+      attachments: [],
+    })
     clearComposerDraft('x')
-    expect(readComposerDraft('x')).toEqual({ text: '', planMode: false, attachments: [] })
+    expect(readComposerDraft('x')).toEqual({
+      text: '',
+      planMode: false,
+      goalMode: false,
+      attachments: [],
+    })
+
+    writeComposerDraft('x', { text: '', planMode: false, goalMode: true })
+    expect(readComposerDraft('x')).toEqual({
+      text: '',
+      planMode: false,
+      goalMode: true,
+      attachments: [],
+    })
+    writeComposerDraft('x', { text: '', planMode: true, goalMode: true })
+    expect(readComposerDraft('x')).toEqual({
+      text: '',
+      planMode: true,
+      goalMode: false,
+      attachments: [],
+    })
   })
 
   it('falls back to an empty draft for broken records', () => {
     localStorage.setItem('cairn.composerDraft:x', '{not json')
-    expect(readComposerDraft('x')).toEqual({ text: '', planMode: false, attachments: [] })
+    expect(readComposerDraft('x')).toEqual({
+      text: '',
+      planMode: false,
+      goalMode: false,
+      attachments: [],
+    })
 
     localStorage.setItem('cairn.composerDraft:x', JSON.stringify({ text: 7, planMode: 'yes' }))
-    expect(readComposerDraft('x')).toEqual({ text: '', planMode: false, attachments: [] })
+    expect(readComposerDraft('x')).toEqual({
+      text: '',
+      planMode: false,
+      goalMode: false,
+      attachments: [],
+    })
   })
 
   it('expires drafts older than the retention period and drops the record (P2-10)', () => {
@@ -75,6 +113,7 @@ describe('composer drafts', () => {
     expect(readComposerDraft('x')).toEqual({
       text: '粘贴过的密钥',
       planMode: false,
+      goalMode: false,
       attachments: [],
     })
 
@@ -84,25 +123,37 @@ describe('composer drafts', () => {
       JSON.stringify({
         text: '粘贴过的密钥',
         planMode: false,
+        goalMode: false,
         attachments: [],
         savedAt: Date.now() - 31 * day,
       }),
     )
-    expect(readComposerDraft('x')).toEqual({ text: '', planMode: false, attachments: [] })
+    expect(readComposerDraft('x')).toEqual({
+      text: '',
+      planMode: false,
+      goalMode: false,
+      attachments: [],
+    })
     expect(localStorage.getItem('cairn.composerDraft:x')).toBeNull()
 
     // 没有保存时间的旧记录（这一版之前写入的）不动它，避免误删刚写的草稿。
     localStorage.setItem(
       'cairn.composerDraft:x',
-      JSON.stringify({ text: '老草稿', planMode: false, attachments: [] }),
+      JSON.stringify({ text: '老草稿', planMode: false, goalMode: false, attachments: [] }),
     )
-    expect(readComposerDraft('x')).toEqual({ text: '老草稿', planMode: false, attachments: [] })
+    expect(readComposerDraft('x')).toEqual({
+      text: '老草稿',
+      planMode: false,
+      goalMode: false,
+      attachments: [],
+    })
   })
 
   it('附件随草稿保存与恢复，坏条目被丢弃，不保存预览（ADR-0052）', () => {
     writeComposerDraft('x', {
       text: '看这个',
       planMode: false,
+      goalMode: false,
       attachments: [
         {
           blobRef: 'b1',
@@ -118,6 +169,7 @@ describe('composer drafts', () => {
     expect(readComposerDraft('x')).toEqual({
       text: '看这个',
       planMode: false,
+      goalMode: false,
       attachments: [
         { blobRef: 'b1', kind: 'image', name: '截图.png', mimeType: 'image/png', size: 8 },
         { blobRef: 'b2', kind: 'file', name: 'a.pdf', mimeType: 'application/pdf', size: 3 },
@@ -131,6 +183,7 @@ describe('composer drafts', () => {
       JSON.stringify({
         text: '',
         planMode: false,
+        goalMode: false,
         attachments: [
           { blobRef: '', kind: 'image', name: 'a', mimeType: 'image/png', size: 1 },
           { blobRef: 'b', kind: 'nope', name: 'a', mimeType: 'image/png', size: 1 },
@@ -144,6 +197,7 @@ describe('composer drafts', () => {
     expect(readComposerDraft('x')).toEqual({
       text: '',
       planMode: false,
+      goalMode: false,
       attachments: [
         { blobRef: 'ok', kind: 'file', name: 'a.txt', mimeType: 'text/plain', size: 1 },
       ],
@@ -225,7 +279,12 @@ describe('composer drafts', () => {
       })
     }
 
-    expect(readComposerDraft('x')).toEqual({ text: '', planMode: false, attachments: [] })
+    expect(readComposerDraft('x')).toEqual({
+      text: '',
+      planMode: false,
+      goalMode: false,
+      attachments: [],
+    })
     expect(readNewSessionProject()).toBeUndefined()
     expect(readNewSessionModel('/work')).toBeUndefined()
     expect(readNewSessionAgent('/work')).toBeUndefined()

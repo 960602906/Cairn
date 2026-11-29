@@ -43,7 +43,7 @@ describe('availableCommands', () => {
       {},
       false,
     )
-    expect(commands.map((command) => command.name)).toEqual(['plan', 'agent', 'review'])
+    expect(commands.map((command) => command.name)).toEqual(['plan', 'goal', 'agent', 'review'])
     expect(commands.find((command) => command.name === 'plan')?.description).toBe(
       'composer.command.plan.hint',
     )
@@ -123,14 +123,13 @@ describe('availableCommands', () => {
 })
 
 describe('sessionOnlyCommand', () => {
-  it('recognizes /goal and /delegation before a session exists', () => {
-    expect(sessionOnlyCommand('/goal')).toBe('goal')
-    expect(sessionOnlyCommand('  /goal status ')).toBe('goal')
-    expect(sessionOnlyCommand('/goal 测试全部通过')).toBe('goal')
+  it('recognizes /delegation before a session exists', () => {
     expect(sessionOnlyCommand('/delegation')).toBe('delegation')
   })
 
-  it('leaves other commands, unknown names and plain text alone', () => {
+  it('leaves /goal, /plan, other commands and plain text alone', () => {
+    expect(sessionOnlyCommand('/goal')).toBeUndefined()
+    expect(sessionOnlyCommand('/goal 测试全部通过')).toBeUndefined()
     expect(sessionOnlyCommand('/plan 做点事')).toBeUndefined()
     expect(sessionOnlyCommand('/goals')).toBeUndefined()
     expect(sessionOnlyCommand('先说 /goal')).toBeUndefined()
@@ -153,8 +152,8 @@ describe('commandPanel', () => {
 
   it('closes after whitespace and clamps the highlighted index', () => {
     expect(commandPanel('/plan 任务', commands, null, 0).open).toBe(false)
-    // 新对话页：plan、agent、review
-    expect(commandPanel('/', commands, null, 99).activeIndex).toBe(2)
+    // 新对话页：plan、goal、agent、review
+    expect(commandPanel('/', commands, null, 99).activeIndex).toBe(3)
   })
 })
 
@@ -165,6 +164,17 @@ describe('parsePrompt', () => {
     expect(parsePrompt('/plan', commands, false)).toEqual({
       draft: '',
       plan: true,
+      goal: false,
+      skills: [],
+      toggleOnly: true,
+    })
+  })
+
+  it('toggles goal mode without creating a session', () => {
+    expect(parsePrompt('/goal', commands, { planMode: false, goalMode: false })).toEqual({
+      draft: '',
+      plan: false,
+      goal: true,
       skills: [],
       toggleOnly: true,
     })
@@ -174,6 +184,17 @@ describe('parsePrompt', () => {
     expect(parsePrompt('/plan 整理目录', commands, false)).toEqual({
       draft: '整理目录',
       plan: true,
+      goal: false,
+      skills: [],
+      toggleOnly: false,
+    })
+  })
+
+  it('sends a goal task without the command prefix', () => {
+    expect(parsePrompt('/goal 测试全部通过', commands, false)).toEqual({
+      draft: '测试全部通过',
+      plan: false,
+      goal: true,
       skills: [],
       toggleOnly: false,
     })
@@ -183,6 +204,7 @@ describe('parsePrompt', () => {
     expect(parsePrompt('/review 看看改动', commands, false)).toEqual({
       draft: '看看改动',
       plan: false,
+      goal: false,
       skills: ['review'],
       toggleOnly: false,
     })
@@ -192,6 +214,7 @@ describe('parsePrompt', () => {
     expect(parsePrompt('/unknown 做点事', commands, false)).toEqual({
       draft: '/unknown 做点事',
       plan: false,
+      goal: false,
       skills: [],
       toggleOnly: false,
     })
