@@ -2130,6 +2130,44 @@ describe('goal mode (ADR-0047)', () => {
     })
   })
 
+  it('pauses with start_failed when resume cannot start the next turn', async () => {
+    let armLock = false
+    let passGate = true
+    const fake = fakeSupervisor()
+    const { manager } = setup(fake.supervisor, {
+      // resume 入口放行一次，promptGoal 内再锁上，走到 start_failed。
+      isLocked: () => {
+        if (!armLock) return false
+        if (passGate) {
+          passGate = false
+          return false
+        }
+        return true
+      },
+    })
+    const { sessionId } = manager.create({ projectPath: '/work' })
+    await manager.setGoal({ sessionId, condition: '测试全部通过' })
+    await flush()
+    const host = fake.hosts[0]!
+    startTurn(sessionId, host.runId, 't1')
+    finishTurn(sessionId, host.runId, 't1')
+    await flush()
+    await manager.pauseGoal({ sessionId })
+    await flush()
+    // 已暂停时再 pause 是幂等的（覆盖 status !== active 分支）。
+    const pausedCount = published.filter((event) => event.type === 'goal.paused').length
+    await manager.pauseGoal({ sessionId })
+    expect(published.filter((event) => event.type === 'goal.paused')).toHaveLength(pausedCount)
+    armLock = true
+    passGate = true
+    await expect(manager.resumeGoal({ sessionId })).rejects.toMatchObject({ code: 'run.busy' })
+    expect(manager.goalView(sessionId)).toMatchObject({
+      status: 'paused',
+      pauseReason: 'turn_failed',
+      pauseDetail: 'start_failed',
+    })
+  })
+
   it('interrupts a mid-turn approval with a plan prompt and pauses the goal first', async () => {
     const { manager, sessionId, host } = await started()
     startTurn(sessionId, host.runId, 't1')
