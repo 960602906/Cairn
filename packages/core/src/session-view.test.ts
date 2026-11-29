@@ -659,6 +659,31 @@ describe('reduceSession：运行', () => {
     expect(rootRun(createSessionView(SID))).toBeUndefined()
     expect(sessionStatus(createSessionView(SID))).toBe('idle')
   })
+
+  it('轮次进行中时即使运行状态晚一条事件也显示运行中', () => {
+    const ev = stream()
+    const t = { turnId: 't1' }
+    const created = reduceAll([
+      ev('run.created', { agent: { id: 'a', version: 1 }, model, mode: 'interactive', limits }),
+    ])
+    expect(sessionStatus(created)).toBe('idle')
+    // turn.started 先于 run.state.changed(→thinking) 到达：仍显示运行中
+    const started = reduceSession(created, ev('turn.started', {}, t))
+    expect(sessionStatus(started)).toBe('running')
+    const thinking = reduceSession(
+      started,
+      ev('run.state.changed', { from: 'idle', to: 'thinking' }, t),
+    )
+    expect(sessionStatus(thinking)).toBe('running')
+    // run.state.changed(→completed) 先于 turn.completed 到达：仍显示运行中
+    const completedState = reduceSession(
+      thinking,
+      ev('run.state.changed', { from: 'thinking', to: 'completed' }, t),
+    )
+    expect(sessionStatus(completedState)).toBe('running')
+    const completed = reduceSession(completedState, ev('turn.completed', { durationMs: 1 }, t))
+    expect(sessionStatus(completed)).toBe('idle')
+  })
 })
 
 describe('reduceSession：轮次', () => {

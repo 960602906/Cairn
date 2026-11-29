@@ -2092,11 +2092,17 @@ export function sessionHeadStatus(input: {
 /**
  * 会话在列表中显示的状态（`SessionStatus`）。
  * 以最近创建的顶层运行（`rootRun`）为准；归档与崩溃优先。
+ *
+ * 轮次开始与结束时运行状态比轮次状态晚一条事件（`turn.started` 先于
+ * `run.state.changed(→thinking)`，`run.state.changed(→completed)` 先于 `turn.completed`）。
+ * 这段间隔里按「有进行中的轮次就是运行中」显示，避免状态栏与会话列表闪回「空闲」。
  */
 export function sessionStatus(view: SessionView): SessionStatus {
-  return sessionHeadStatus({
+  const root = rootRun(view)
+  const status = sessionHeadStatus({
     archived: view.archived,
     crash: view.crash !== undefined,
-    rootState: rootRun(view)?.state,
+    rootState: root?.state,
   })
+  return status === 'idle' && root?.turn?.status === 'running' ? 'running' : status
 }

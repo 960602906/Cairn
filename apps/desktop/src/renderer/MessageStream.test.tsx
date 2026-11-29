@@ -2646,6 +2646,8 @@ describe('编辑重发与重新生成（ADR-0046）', () => {
           't2',
         ),
         ev(8, 'turn.started', {}, 't2'),
+        // 轮次结束后才能编辑：运行中的一轮不提供回退入口。
+        ev(9, 'turn.completed', { durationMs: 5 }, 't2'),
       ])
     renderStream(attachmentView(), { editMessage })
     const edits = screen.getAllByRole('button', { name: '编辑消息' })

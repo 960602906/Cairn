@@ -91,6 +91,12 @@ test('在输入框中切换模型：两轮分别使用两个模型（M2-04）', 
     await createSession(window, projectDir(userData), '切换模型')
 
     await sendPrompt(window, '第一轮')
+    // 先等第一轮的问答渲染出来：只等“空闲”可能撞上状态还没跟上轮次的一帧，
+    // 在那一帧切换模型并发送会变成对当前轮的引导，而不是新的一轮。
+    await expectMessages(window, [
+      ['你', '第一轮'],
+      ['助手', REPLY],
+    ])
     await expect(runStatus(window)).toHaveText('空闲')
     await window.getByRole('button', { name: '模型：Local · e2e-model', exact: true }).click()
     await window.getByRole('option', { name: /Second/ }).click()
