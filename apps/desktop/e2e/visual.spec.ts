@@ -9,7 +9,7 @@
  */
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './app.js'
 import { resizeWindow } from './window-size.js'
 import {
@@ -89,6 +89,15 @@ const themeOf = (page: Page) =>
 const sessions = (page: Page) => page.getByRole('navigation', { name: '会话' })
 const panel = (page: Page) => sessionPanel(page)
 
+/** 元素最终生效的背景色；遮罩必须真的生成样式，不能因为主题里没有这个颜色而变透明。 */
+const backgroundOf = (locator: Locator) =>
+  locator.evaluate((el) => {
+    const view = globalThis as unknown as {
+      getComputedStyle(target: unknown): { backgroundColor: string }
+    }
+    return view.getComputedStyle(el).backgroundColor
+  })
+
 test('layouts hold at every target size and themes apply', async ({ launch, userData }) => {
   const app = await launch({ env: { CAIRN_RUNTIME: 'fake' } })
   const window = app.window
@@ -129,6 +138,10 @@ test('layouts hold at every target size and themes apply', async ({ launch, user
   await expect(panel(window)).toBeHidden()
   await window.getByRole('button', { name: '会话信息', exact: true }).click()
   await expect(panel(window)).toBeVisible()
+  // 主题去掉了 Tailwind 自带的调色板，写 bg-black 不会生成样式；浮层背后必须有 --scrim 遮罩。
+  const panelScrim = window.getByTestId('session-panel-overlay')
+  await expect(panelScrim).toBeVisible()
+  expect(await backgroundOf(panelScrim)).toBe('rgba(0, 0, 0, 0.45)')
   await noHorizontalOverflow(window)
   await window.screenshot({ path: path.join(ARTIFACTS, 'panel-overlay-1024x768.png') })
   await window.getByRole('button', { name: '会话信息', exact: true }).click()
@@ -139,6 +152,9 @@ test('layouts hold at every target size and themes apply', async ({ launch, user
   await expect(sessions(window)).toHaveCount(0)
   await window.getByRole('button', { name: '展开侧栏' }).click()
   await expect(sessions(window)).toBeVisible()
+  const sidebarScrim = window.getByTestId('sidebar-scrim')
+  await expect(sidebarScrim).toBeVisible()
+  expect(await backgroundOf(sidebarScrim)).toBe('rgba(0, 0, 0, 0.45)')
   await noHorizontalOverflow(window)
   await window.screenshot({ path: path.join(ARTIFACTS, 'sessions-drawer-880x800.png') })
   await window.keyboard.press('Escape')

@@ -146,6 +146,8 @@ describe('SessionSearch', () => {
     await press('{Enter}')
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(store.getState().activeSessionId).toBe('b')
+    // 宽窗口里搜索是从常驻侧栏打开的：选中会话后侧栏仍然展开。
+    expect(screen.getByRole('button', { name: '收起侧栏' })).toBeTruthy()
   })
 
   it('ignores Enter and arrows while the input method is composing', async () => {

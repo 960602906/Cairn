@@ -66,6 +66,14 @@
 
 ### Fixed
 
+- 宽窗口里从侧栏打开搜索、或在搜索结果里选中会话后，侧栏不再被收起；收起侧栏后进设置再返回
+  也保持收起。窄窗口仍用抽屉。抽屉与浮层工作台背后恢复了压暗遮罩（主题去掉了 Tailwind 自带
+  的调色板，原来的黑色遮罩类没有生成样式）。
+  On wide windows the sidebar no longer collapses when search is opened from it or a result is
+  chosen, and visiting settings keeps a collapsed sidebar collapsed when you return. Narrow
+  windows still use the drawer. The drawer and floating workbench have their dimming scrim back
+  (the theme drops Tailwind's built-in palette, so the old black overlay class generated no CSS).
+
 - 移除工作空间时会先暂停该工作空间下未结束的目标，并停止运行中的会话；目标不会在侧栏里
   消失后继续自动续轮。重新打开工作空间后目标仍保持暂停，可以按需恢复。
   Removing a workspace now pauses its unfinished goals and stops its running sessions first, so a

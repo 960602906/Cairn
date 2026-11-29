@@ -468,7 +468,7 @@ export function ChatPanel({
           <div
             aria-hidden
             data-testid="session-panel-overlay"
-            className="absolute inset-0 z-10 bg-black/40 backdrop-blur-[1px]"
+            className="absolute inset-0 z-10 bg-scrim backdrop-blur-[1px]"
             onClick={() => setPanelPreference(false)}
           />
         )}

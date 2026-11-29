@@ -182,7 +182,7 @@ function Workspace() {
       }
       if (isSettingsKey(event)) {
         event.preventDefault()
-        setSessionsOpen(false)
+        if (narrow) setSessionsOpen(false)
         setSettings((current) => current ?? 'general')
         return
       }
@@ -192,7 +192,7 @@ function Workspace() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [startNewChat])
+  }, [narrow, startNewChat])
 
   // 聚焦输入框、收起侧栏、切换会话：对话框 / 菜单打开时让给它们。
   useEffect(() => {
@@ -253,9 +253,8 @@ function Workspace() {
 
   const closeSettings = useCallback(() => {
     setSettings(undefined)
-    // 返回对话时恢复会话列；窄窗口仍保持抽屉关闭。
-    if (!narrow) setSessionsOpen(true)
-  }, [narrow])
+    // 宽窗口保留进入设置前的左栏开合状态；窄窗口的抽屉在打开设置时已经收起，返回时保持收起。
+  }, [])
 
   const openActivity = useCallback(() => {
     setSettings(undefined)
@@ -279,8 +278,8 @@ function Workspace() {
     setSettings('providers')
     setActivity(false)
     setComposing(false)
-    setSessionsOpen(false)
-  }, [])
+    if (narrow) setSessionsOpen(false)
+  }, [narrow])
 
   const closeWelcome = useCallback(() => {
     setWelcomeDismissed(true)
@@ -301,8 +300,9 @@ function Workspace() {
 
   const sidebarProps = {
     onClose: () => setSessionsOpen(false),
+    // 宽窗口里侧栏常驻，搜索、设置、搜索选中之后都不收起来；窄窗口才收抽屉。
     onSearch: () => {
-      setSessionsOpen(false)
+      if (narrow) setSessionsOpen(false)
       setSearching(true)
     },
     onSelect: () => {
@@ -313,7 +313,7 @@ function Workspace() {
     onNewChat: startNewChat,
     onActivity: openActivity,
     onSettings: () => {
-      setSessionsOpen(false)
+      if (narrow) setSessionsOpen(false)
       setSettings('general')
     },
     activityActive: activity,
@@ -366,7 +366,7 @@ function Workspace() {
           setSettings(undefined)
           setActivity(false)
           setComposing(false)
-          setSessionsOpen(false)
+          if (narrow) setSessionsOpen(false)
         }}
       />
     </Suspense>
@@ -377,7 +377,8 @@ function Workspace() {
       <div className="fixed inset-0 z-50">
         <div
           aria-hidden
-          className="absolute inset-0 bg-black/45 backdrop-blur-[1px]"
+          data-testid="sidebar-scrim"
+          className="absolute inset-0 bg-scrim backdrop-blur-[1px]"
           onClick={() => setSessionsOpen(false)}
         />
         <div className="absolute inset-y-0 left-0 bg-chrome shadow-3">
