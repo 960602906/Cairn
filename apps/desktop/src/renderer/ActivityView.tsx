@@ -15,7 +15,7 @@ import {
   Terminal,
   Wrench,
 } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type {
   ActivityApproval,
@@ -44,13 +44,62 @@ function displayAgent(
   return agent.id === 'builtin.coder' ? t('composer.agent.default') : agent.id
 }
 
-function timeText(timestamp: number, language: string): string {
+function absoluteTime(timestamp: number, language: string): string {
   return new Date(timestamp).toLocaleString(language, {
     month: '2-digit',
     day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
   })
+}
+
+/** 一周内用相对时间，更早的回落到月日时分；悬停时仍能看到精确时间。 */
+function relativeTime(timestamp: number, language: string, now: number, justNow: string): string {
+  const seconds = Math.floor((now - timestamp) / 1000)
+  if (seconds < 60) return justNow
+  const relative = new Intl.RelativeTimeFormat(language, { numeric: 'auto' })
+  if (seconds < 3_600) return relative.format(-Math.floor(seconds / 60), 'minute')
+  if (seconds < 86_400) return relative.format(-Math.floor(seconds / 3_600), 'hour')
+  if (seconds < 604_800) return relative.format(-Math.floor(seconds / 86_400), 'day')
+  return absoluteTime(timestamp, language)
+}
+
+const NowContext = createContext(0)
+
+/** 整页共用一个每分钟更新的“现在”，避免每一行各起一个计时器。 */
+function useMinuteNow(): number {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000)
+    return () => clearInterval(timer)
+  }, [])
+  return now
+}
+
+type TimeKind = 'requested' | 'updated' | 'completed' | 'started'
+
+function TimeAgo({
+  timestamp,
+  kind,
+  className,
+}: {
+  readonly timestamp: number
+  readonly kind: TimeKind
+  readonly className?: string | undefined
+}) {
+  const { t, i18n } = useTranslation('session')
+  const now = useContext(NowContext)
+  return (
+    <time
+      dateTime={new Date(timestamp).toISOString()}
+      title={absoluteTime(timestamp, i18n.language)}
+      className={className}
+    >
+      {t(`activity.${kind}At`, {
+        time: relativeTime(timestamp, i18n.language, now, t('activity.justNow')),
+      })}
+    </time>
+  )
 }
 
 function Section({
@@ -66,9 +115,11 @@ function Section({
 }) {
   return (
     <section aria-label={label} className="flex flex-col gap-2">
-      <h3 className="flex items-baseline gap-2 text-note font-medium text-fg2">
+      <h3 className="flex items-center gap-2 text-heading text-fg">
         {title}
-        <span className="tabular text-muted">{count}</span>
+        <span className="tabular rounded-full bg-sunk px-1.5 py-0.5 text-note font-normal text-muted">
+          {count}
+        </span>
       </h3>
       {children}
     </section>
@@ -114,50 +165,49 @@ function ApprovalRow({
             <span className="font-mono text-note text-muted">{approval.toolName}</span>
           </div>
           <p className="mt-1 line-clamp-2 text-note text-fg2">{approval.summary}</p>
-          <time
-            dateTime={new Date(approval.requestedAt).toISOString()}
+          <TimeAgo
+            timestamp={approval.requestedAt}
+            kind="requested"
             className="mt-1 block text-note text-faint"
-          >
-            {t('activity.requestedAt', {
-              time: timeText(approval.requestedAt, i18n.language),
-            })}
-          </time>
+          />
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-2">
         <button
           type="button"
           onClick={() => onOpen(approval.sessionId)}
-          className="flex h-7 items-center rounded-item bg-sunk px-2 text-note text-fg2 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
+          className="flex h-7 items-center rounded-item px-2 text-note text-fg2 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
         >
           {t('activity.view')}
         </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => onDecide('allow_once', approval)}
-          className="flex h-7 items-center rounded-item bg-ink px-2 text-note font-medium text-ink-fg outline-none hover:opacity-85 focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-45"
-        >
-          {t('activity.allowOnce')}
-        </button>
-        {approval.kind !== 'no_checkpoint' && approval.toolTrust !== 'third-party' && (
+        <div className="ml-auto flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             disabled={busy}
-            onClick={() => onDecide('allow_session', approval)}
-            className="flex h-7 items-center rounded-item bg-sunk px-2 text-note text-fg2 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-45"
+            onClick={() => onDecide('allow_once', approval)}
+            className="flex h-7 items-center rounded-item bg-ink px-2 text-note font-medium text-ink-fg outline-none hover:opacity-85 focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-45"
           >
-            {t('activity.allowSession')}
+            {t('activity.allowOnce')}
           </button>
-        )}
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => onDecide('deny', approval)}
-          className="flex h-7 items-center rounded-item px-2 text-note text-danger outline-none hover:bg-danger-soft focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-45"
-        >
-          {t('activity.deny')}
-        </button>
+          {approval.kind !== 'no_checkpoint' && approval.toolTrust !== 'third-party' && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onDecide('allow_session', approval)}
+              className="flex h-7 items-center rounded-item bg-sunk px-2 text-note text-fg2 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-45"
+            >
+              {t('activity.allowSession')}
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onDecide('deny', approval)}
+            className="flex h-7 items-center rounded-item px-2 text-note text-danger outline-none hover:bg-danger-soft focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-45"
+          >
+            {t('activity.deny')}
+          </button>
+        </div>
       </div>
     </article>
   )
@@ -194,9 +244,7 @@ function RunningRow({
         )}
         <div className="mt-1 flex flex-wrap items-center gap-x-2 text-note text-faint">
           {running.step !== undefined && <span>{running.step}</span>}
-          <time dateTime={new Date(running.updatedAt).toISOString()}>
-            {t('activity.updatedAt', { time: timeText(running.updatedAt, i18n.language) })}
-          </time>
+          <TimeAgo timestamp={running.updatedAt} kind="updated" />
         </div>
       </div>
       <button
@@ -248,14 +296,11 @@ function CompletedRow({
         {completed.summary !== '' && (
           <p className="mt-1 line-clamp-2 text-note text-fg2">{completed.summary}</p>
         )}
-        <time
-          dateTime={new Date(completed.completedAt).toISOString()}
+        <TimeAgo
+          timestamp={completed.completedAt}
+          kind="completed"
           className="mt-1 block text-note text-faint"
-        >
-          {t('activity.completedAt', {
-            time: timeText(completed.completedAt, i18n.language),
-          })}
-        </time>
+        />
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
         {completed.changeSetId !== undefined && (
@@ -301,7 +346,7 @@ function AutoFixRow({
   readonly onStop: () => void
   readonly busy: boolean
 }) {
-  const { t, i18n } = useTranslation('session')
+  const { t } = useTranslation('session')
   const sessionId = job.sessionId
   return (
     <article
@@ -325,12 +370,11 @@ function AutoFixRow({
           {' · '}
           {t('activity.autoFixAttempt', { attempt: job.attempt, max: watch.maxAttempts })}
         </p>
-        <time
-          dateTime={new Date(job.updatedAt).toISOString()}
+        <TimeAgo
+          timestamp={job.updatedAt}
+          kind="updated"
           className="mt-1 block text-note text-faint"
-        >
-          {t('activity.updatedAt', { time: timeText(job.updatedAt, i18n.language) })}
-        </time>
+        />
       </div>
       {sessionId !== undefined && (
         <button
@@ -389,7 +433,7 @@ function IdleWatchRow({
 }
 
 function CommandRow({ command }: { readonly command: BackgroundCommand }) {
-  const { t, i18n } = useTranslation('session')
+  const { t } = useTranslation('session')
   const output = useSessionStore((state) => state.commandOutputs[command.commandId])
   const loadCommandOutput = useSessionStore((state) => state.loadCommandOutput)
   const stopCommand = useSessionStore((state) => state.stopCommand)
@@ -432,9 +476,7 @@ function CommandRow({ command }: { readonly command: BackgroundCommand }) {
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-x-2 text-note text-faint">
             <span className="break-all font-mono">{command.cwd}</span>
-            <time dateTime={new Date(command.startedAt).toISOString()}>
-              {t('activity.startedAt', { time: timeText(command.startedAt, i18n.language) })}
-            </time>
+            <TimeAgo timestamp={command.startedAt} kind="started" />
             {command.exitCode !== undefined && command.exitCode !== null && (
               <span>{t('activity.exitCode', { code: command.exitCode })}</span>
             )}
@@ -546,176 +588,173 @@ export function ActivityContent({
   const empty =
     activity !== undefined &&
     approvals.length + running.length + completed.length + commands.length + watches.length === 0
+  const now = useMinuteNow()
   return (
-    <div
-      className={cn(
-        'flex flex-col',
-        compact ? 'gap-3 px-3 py-3' : 'mx-auto w-full max-w-[920px] gap-5 px-7 py-6',
-      )}
-    >
-      <header className={compact ? 'flex items-start gap-2' : 'flex items-start gap-3'}>
-        <div className="min-w-0 flex-1">
-          <h2 className={cn('font-semibold text-fg', compact ? 'text-ui' : 'text-page')}>
-            {t('activity.title')}
-          </h2>
-          <p className={cn('text-note text-muted', compact ? 'mt-0.5' : 'mt-1')}>
-            {t('activity.summary', {
-              approvals: activity?.counts.approvals ?? 0,
-              running: activity?.counts.running ?? 0,
-              completed: completed.length,
-            })}
-          </p>
-        </div>
-        <IconButton
-          label={t('activity.refresh')}
-          size="icon-sm"
-          disabled={loading}
-          onClick={() => void refreshActivity()}
-        >
-          <RefreshCw className={cn(loading && 'animate-spin')} />
-        </IconButton>
-      </header>
-      <p className="sr-only" aria-live="polite">
-        {activity === undefined
-          ? ''
-          : t('activity.announce', {
-              approvals: activity.counts.approvals,
-              running: activity.counts.running,
-            })}
-      </p>
-
-      {error ? (
-        <div
-          role="alert"
-          className="flex flex-col items-start gap-2 rounded-card bg-raise p-4 text-ui shadow-1"
-        >
-          <p className="text-danger">{translateError(i18n, error)}</p>
-          <button
-            type="button"
+    <NowContext.Provider value={now}>
+      <div
+        className={cn(
+          'flex flex-col',
+          compact ? 'gap-3 px-3 py-3' : 'mx-auto w-full max-w-[920px] gap-5 px-7 py-6',
+        )}
+      >
+        <header className={compact ? 'flex items-start gap-2' : 'flex items-start gap-3'}>
+          <div className="min-w-0 flex-1">
+            <h2 className={cn('font-semibold text-fg', compact ? 'text-ui' : 'text-page')}>
+              {t('activity.title')}
+            </h2>
+            <p className={cn('text-note text-muted', compact ? 'mt-0.5' : 'mt-1')}>
+              {t('activity.summary', {
+                approvals: activity?.counts.approvals ?? 0,
+                running: activity?.counts.running ?? 0,
+                completed: completed.length,
+              })}
+            </p>
+          </div>
+          <IconButton
+            label={t('activity.refresh')}
+            size="icon-sm"
+            disabled={loading}
             onClick={() => void refreshActivity()}
-            className="flex h-7 items-center gap-1.5 rounded-item bg-sunk px-2 text-note text-fg2 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
           >
-            <RefreshCw aria-hidden className="size-3.5" />
-            {t('activity.retry')}
-          </button>
-        </div>
-      ) : activity === undefined || loading ? (
-        <p role="status" className="text-ui text-muted">
-          {t('activity.loading')}
+            <RefreshCw className={cn(loading && 'animate-spin')} />
+          </IconButton>
+        </header>
+        <p className="sr-only" aria-live="polite">
+          {activity === undefined
+            ? ''
+            : t('activity.announce', {
+                approvals: activity.counts.approvals,
+                running: activity.counts.running,
+              })}
         </p>
-      ) : empty ? (
-        <div className="flex flex-col items-center gap-2 rounded-card bg-raise p-8 text-center shadow-1">
-          <Clock3 aria-hidden className="size-6 text-faint" />
-          <p className="text-ui font-medium text-fg2">{t('activity.empty')}</p>
-          <p className="text-note text-muted">{t('activity.emptyHint')}</p>
-        </div>
-      ) : (
-        <>
-          <Section
-            title={t('activity.approvals')}
-            label={t('activity.approvals')}
-            count={approvals.length}
-          >
-            {approvals.length === 0 ? (
-              <p className="text-note text-faint">{t('activity.noneApprovals')}</p>
-            ) : (
-              approvals.map((approval) => (
-                <ApprovalRow
-                  key={approval.approvalId}
-                  approval={approval}
-                  agents={agents}
-                  busy={busy === approval.approvalId}
-                  onDecide={(decision, item) => void decide(decision, item)}
-                  onOpen={onOpenSession}
-                />
-              ))
-            )}
-          </Section>
 
-          <Section
-            title={t('activity.runningSection')}
-            label={t('activity.runningSection')}
-            count={running.length}
+        {error ? (
+          <div
+            role="alert"
+            className="flex flex-col items-start gap-2 rounded-card bg-raise p-4 text-ui shadow-1"
           >
-            {running.length === 0 ? (
-              <p className="text-note text-faint">{t('activity.noneRunning')}</p>
-            ) : (
-              running.map((item) => (
-                <RunningRow
-                  key={`${item.sessionId}:${item.runId}`}
-                  running={item}
-                  agents={agents}
-                  onOpen={onOpenSession}
-                />
-              ))
-            )}
-          </Section>
-
-          {showAutoFix && (
-            <Section
-              title={t('activity.autoFixSection')}
-              label={t('activity.autoFixSection')}
-              count={autoFixRows.length}
+            <p className="text-danger">{translateError(i18n, error)}</p>
+            <button
+              type="button"
+              onClick={() => void refreshActivity()}
+              className="flex h-7 items-center gap-1.5 rounded-item bg-sunk px-2 text-note text-fg2 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
             >
-              {autofix?.paused === true && (
-                <p className="text-note text-muted">
-                  {t('autofix.watch.paused', { ns: 'settings' })}
-                </p>
-              )}
-              {autoFixRows.map(({ job, watch }) => (
-                <AutoFixRow
-                  key={job.jobId}
-                  job={job}
-                  watch={watch}
-                  onOpen={onOpenSession}
-                  onStop={() => void stopWatch(watch)}
-                  busy={stoppingWatch === watch.watchId}
-                />
-              ))}
-              {idleWatches.map((watch) => (
-                <IdleWatchRow
-                  key={watch.watchId}
-                  watch={watch}
-                  onStop={() => void stopWatch(watch)}
-                  busy={stoppingWatch === watch.watchId}
-                />
-              ))}
-            </Section>
-          )}
-
-          <Section
-            title={t('activity.commandsSection')}
-            label={t('activity.commandsSection')}
-            count={commands.length}
-          >
-            {commands.length === 0 ? (
-              <p className="text-note text-faint">{t('activity.noneCommands')}</p>
-            ) : (
-              commands.map((command) => <CommandRow key={command.commandId} command={command} />)
+              <RefreshCw aria-hidden className="size-3.5" />
+              {t('activity.retry')}
+            </button>
+          </div>
+        ) : activity === undefined || loading ? (
+          <p role="status" className="text-ui text-muted">
+            {t('activity.loading')}
+          </p>
+        ) : empty ? (
+          <div className="flex flex-col items-center gap-2 rounded-card bg-raise p-8 text-center shadow-1">
+            <Clock3 aria-hidden className="size-6 text-faint" />
+            <p className="text-ui font-medium text-fg2">{t('activity.empty')}</p>
+            <p className="text-note text-muted">{t('activity.emptyHint')}</p>
+          </div>
+        ) : (
+          <>
+            {approvals.length > 0 && (
+              <Section
+                title={t('activity.approvals')}
+                label={t('activity.approvals')}
+                count={approvals.length}
+              >
+                {approvals.map((approval) => (
+                  <ApprovalRow
+                    key={approval.approvalId}
+                    approval={approval}
+                    agents={agents}
+                    busy={busy === approval.approvalId}
+                    onDecide={(decision, item) => void decide(decision, item)}
+                    onOpen={onOpenSession}
+                  />
+                ))}
+              </Section>
             )}
-          </Section>
 
-          <Section
-            title={t('activity.completedSection')}
-            label={t('activity.completedSection')}
-            count={completed.length}
-          >
-            {completed.length === 0 ? (
-              <p className="text-note text-faint">{t('activity.noneCompleted')}</p>
-            ) : (
-              completed.map((item) => (
-                <CompletedRow
-                  key={`${item.sessionId}:${item.runId}:${item.turnId ?? ''}:${item.completedAt}`}
-                  completed={item}
-                  agents={agents}
-                  onOpen={onOpenSession}
-                />
-              ))
+            {running.length > 0 && (
+              <Section
+                title={t('activity.runningSection')}
+                label={t('activity.runningSection')}
+                count={running.length}
+              >
+                {running.map((item) => (
+                  <RunningRow
+                    key={`${item.sessionId}:${item.runId}`}
+                    running={item}
+                    agents={agents}
+                    onOpen={onOpenSession}
+                  />
+                ))}
+              </Section>
             )}
-          </Section>
-        </>
-      )}
-    </div>
+
+            {showAutoFix && (
+              <Section
+                title={t('activity.autoFixSection')}
+                label={t('activity.autoFixSection')}
+                count={watches.length}
+              >
+                {autofix?.paused === true && (
+                  <p className="text-note text-muted">
+                    {t('autofix.watch.paused', { ns: 'settings' })}
+                  </p>
+                )}
+                {autoFixRows.map(({ job, watch }) => (
+                  <AutoFixRow
+                    key={job.jobId}
+                    job={job}
+                    watch={watch}
+                    onOpen={onOpenSession}
+                    onStop={() => void stopWatch(watch)}
+                    busy={stoppingWatch === watch.watchId}
+                  />
+                ))}
+                {idleWatches.map((watch) => (
+                  <IdleWatchRow
+                    key={watch.watchId}
+                    watch={watch}
+                    onStop={() => void stopWatch(watch)}
+                    busy={stoppingWatch === watch.watchId}
+                  />
+                ))}
+              </Section>
+            )}
+
+            {commands.length > 0 && (
+              <Section
+                title={t('activity.commandsSection')}
+                label={t('activity.commandsSection')}
+                count={commands.length}
+              >
+                {commands.map((command) => (
+                  <CommandRow key={command.commandId} command={command} />
+                ))}
+              </Section>
+            )}
+
+            {completed.length > 0 && (
+              <Section
+                title={t('activity.completedSection')}
+                label={t('activity.completedSection')}
+                count={completed.length}
+              >
+                {completed.map((item) => (
+                  <CompletedRow
+                    key={`${item.sessionId}:${item.runId}:${item.turnId ?? ''}:${item.completedAt}`}
+                    completed={item}
+                    agents={agents}
+                    onOpen={onOpenSession}
+                  />
+                ))}
+              </Section>
+            )}
+          </>
+        )}
+      </div>
+    </NowContext.Provider>
   )
 }
 
