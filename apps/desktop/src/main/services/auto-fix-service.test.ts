@@ -1664,4 +1664,173 @@ describe('background auto-fix enhancements', () => {
     )
     service.stop()
   })
+
+  it('parses GitHub remote URLs and handles discovery edge cases, watch validation, and log offsets', async () => {
+    expect(parseGithubRepoFromRemote('')).toBeUndefined()
+    expect(parseGithubRepoFromRemote('https://gitlab.com/o/r.git')).toBeUndefined()
+    expect(parseGithubRepoFromRemote('git@github.com:o/r.git')).toBe('o/r')
+    expect(parseGithubRepoFromRemote('git@gitlab.com:o/r.git')).toBeUndefined()
+    expect(parseGithubRepoFromRemote('git@github.com:invalid')).toBeUndefined()
+
+    const service = setup()
+    // Active / archived / removed projects
+    storage.projects.create({ projectId: 'p-arch', name: 'arch', path: join(root, 'arch') })
+    storage.projects.update('p-arch', { archived: true })
+    storage.projects.create({ projectId: 'p-main', name: 'main', path: join(root, 'main-proj') })
+    storage.projects.create({ projectId: 'p-bad', name: 'bad', path: join(root, 'bad-proj') })
+    storage.projects.create({ projectId: 'p-ok', name: 'ok', path: projectPath })
+
+    const openPullRequestByBranch = vi.fn(
+      async () =>
+        undefined as
+          | {
+              number: number
+              title: string
+              draft: boolean
+              headRef: string
+            }
+          | undefined,
+    )
+
+    gitRun.mockImplementation(async (args: string[]) => {
+      if (args.includes(join(root, 'main-proj')) && args.includes('rev-parse')) {
+        return { code: 0, stdout: Buffer.from('main\n'), stderr: '' }
+      }
+      if (args.includes(join(root, 'bad-proj')) && args.includes('rev-parse')) {
+        return gitResult(1, 'not a git repo')
+      }
+      if (args.includes('rev-parse')) {
+        return { code: 0, stdout: Buffer.from('feat/x\n'), stderr: '' }
+      }
+      if (args.includes('remote')) {
+        return { code: 0, stdout: Buffer.from('git@github.com:o/r.git\n'), stderr: '' }
+      }
+      return gitResult()
+    })
+
+    const svc = createAutoFixService({
+      storage,
+      events,
+      github: {
+        pullRequest: pulls,
+        checkLog: logs,
+        reviewComments: comments,
+        openPullRequestByBranch,
+      } as unknown as GithubService,
+      sessions: { prompt, abort } as unknown as Pick<SessionManager, 'prompt' | 'abort'>,
+      git: { binary: 'git', run: gitRun } as unknown as GitRunner,
+      worktreesRoot: root,
+      now: () => clock,
+      createId: (() => {
+        let i = 0
+        return () => `id-${++i}`
+      })(),
+      onError: (error) => errors.push(error),
+    })
+
+    // First poll: draft PR ignored; NotConnected error ignored quietly; generic error reported
+    openPullRequestByBranch.mockResolvedValueOnce({
+      number: 50,
+      title: 'Draft',
+      draft: true,
+      headRef: 'feat/x',
+    })
+    await svc.poll()
+    expect(storage.autoFix.watches.findByPullRequest('o/r', 50)).toBeUndefined()
+
+    // Within discoveryIntervalMs, poll should throttle without calling openPullRequestByBranch again
+    await svc.poll()
+    expect(openPullRequestByBranch).toHaveBeenCalledTimes(1)
+
+    // Advance past discoveryIntervalMs and test NotConnected vs unexpected error + dismissedPrs
+    clock += 300_001
+    openPullRequestByBranch.mockRejectedValueOnce(new RpcError(GithubErrorCode.NotConnected))
+    await svc.poll()
+    expect(errors).toHaveLength(0)
+
+    clock += 300_001
+    openPullRequestByBranch.mockRejectedValueOnce(new Error('network boom'))
+    await svc.poll()
+    expect(errors).toHaveLength(1)
+
+    // Add watch via normal session & verify non-normal / missing session validation
+    storage.sessions.create({
+      sessionId: 'norm',
+      projectId: 'p-ok',
+      workspacePath: projectPath,
+      title: 'norm',
+      kind: 'normal',
+    })
+    storage.sessions.create({
+      sessionId: 'af',
+      projectId: 'p-ok',
+      workspacePath: projectPath,
+      title: 'af',
+      kind: 'auto-fix',
+    })
+    await expect(
+      svc.watchFromSession('missing', { repo: 'o/r', prNumber: 77 }),
+    ).rejects.toMatchObject({ code: 'storage.not_found' })
+    await expect(svc.watchFromSession('af', { repo: 'o/r', prNumber: 77 })).rejects.toBeInstanceOf(
+      RpcError,
+    )
+    const created = await svc.watchFromSession('norm', {
+      repo: 'o/r',
+      prNumber: 77,
+      triggers: ['ci'],
+    })
+    expect(created.triggers).toEqual(['ci'])
+
+    // Removing the watch dismisses it from auto-discovery
+    svc.removeWatch({ watchId: created.watchId })
+    clock += 300_001
+    openPullRequestByBranch.mockResolvedValueOnce({
+      number: 77,
+      title: 'Dismissed',
+      draft: false,
+      headRef: 'feat/x',
+    })
+    await svc.poll()
+    expect(storage.autoFix.watches.findByPullRequest('o/r', 77)).toBeUndefined()
+
+    // Test checkLog offset + reviewComments fallback on svc (where allComments is undefined)
+    storage.autoFix.watches.create({
+      watchId: 'w-log',
+      repo: 'o/r',
+      prNumber: 12,
+      projectPath,
+      triggers: ['ci'],
+      maxAttempts: 3,
+    })
+    storage.autoFix.jobs.create({
+      jobId: 'j-log',
+      watchId: 'w-log',
+      sessionId: 's-log',
+      trigger: 'ci',
+      signature: 'sig',
+      attempt: 1,
+      status: 'running',
+    })
+    await expect(svc.checkLog('s-log', { checkName: 'missing-name' })).rejects.toMatchObject({
+      code: 'github.log_unavailable',
+    })
+    logs.mockResolvedValueOnce({ text: '0123456789', truncated: false })
+    const slice = await svc.checkLog('s-log', {
+      checkRunId: 99,
+      offsetChars: 2,
+      maxChars: 4,
+    })
+    expect(slice).toEqual({
+      checkRunId: 99,
+      checkName: '#99',
+      totalChars: 10,
+      offsetChars: 2,
+      text: '2345',
+      truncated: true,
+    })
+    await expect(svc.comments('s-log')).resolves.toEqual({ comments: [] })
+
+    svc.stop()
+    service.stop()
+  })
 })

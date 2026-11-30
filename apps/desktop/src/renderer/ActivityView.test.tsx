@@ -548,4 +548,72 @@ describe('ActivityView', () => {
     release?.(true)
     await waitFor(() => expect(resolveActivity).toHaveBeenCalledTimes(1))
   })
+
+  it('pauses, resumes, retries, and stops auto-fix watches in compact mode', async () => {
+    const user = userEvent.setup()
+    const { setAutoFixPaused, updateAutoFixWatch, removeAutoFixWatch } = setup({
+      autofix: {
+        paused: true,
+        watches: [
+          {
+            watchId: 'w1',
+            repo: 'o/r',
+            prNumber: 12,
+            projectPath: '/work/demo',
+            triggers: ['ci'],
+            maxAttempts: 3,
+            enabled: false,
+            attempts: 3,
+            createdAt: 1_700_000_000_000,
+          },
+          {
+            watchId: 'w-idle',
+            repo: 'o/r',
+            prNumber: 99,
+            projectPath: '/work/demo',
+            triggers: ['ci'],
+            maxAttempts: 3,
+            enabled: true,
+            attempts: 0,
+            createdAt: 1_700_000_000_000,
+          },
+        ],
+        jobs: [
+          {
+            jobId: 'j1',
+            watchId: 'w1',
+            sessionId: 's1',
+            trigger: 'ci',
+            signature: 'sig',
+            status: 'gave_up',
+            detail: 'max attempts',
+            attempt: 3,
+            createdAt: 1_700_000_000_000,
+            updatedAt: 1_700_000_004_000,
+          },
+          {
+            jobId: 'j2',
+            watchId: 'w-missing',
+            sessionId: 's2',
+            trigger: 'ci',
+            signature: 'sig2',
+            status: 'queued',
+            attempt: 1,
+            createdAt: 1_700_000_000_000,
+            updatedAt: 1_700_000_004_000,
+          },
+        ],
+      },
+    })
+
+    await user.click(screen.getByRole('button', { name: '恢复监视' }))
+    expect(setAutoFixPaused).toHaveBeenCalledWith(false)
+
+    const item = screen.getByRole('article', { name: '自动修复：o/r#12' })
+    await user.click(within(item).getByRole('button', { name: '重试' }))
+    expect(updateAutoFixWatch).toHaveBeenCalledWith({ watchId: 'w1', enabled: true })
+
+    await user.click(within(item).getByRole('button', { name: '停止监视' }))
+    expect(removeAutoFixWatch).toHaveBeenCalledWith('w1')
+  })
 })

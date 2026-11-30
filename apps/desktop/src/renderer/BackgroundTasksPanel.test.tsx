@@ -284,4 +284,53 @@ describe('BackgroundTasksPanel', () => {
     setup()
     expect(screen.getByText('没有后台任务')).toBeTruthy()
   })
+
+  it('filters unrelated sessions/projects and sorts multiple running and finished tasks', () => {
+    setup({
+      commands: [
+        { ...runningCommand, commandId: 'other-session-cmd', sessionId: 'other-s' },
+        { ...runningCommand, commandId: 'c-later', startedAt: 2_000 },
+        { ...runningCommand, commandId: 'c-earlier', startedAt: 500 },
+        { ...finishedCommand, commandId: 'f1', startedAt: 1_000, endedAt: 10_000 },
+        { ...finishedCommand, commandId: 'f2', startedAt: 1_000, endedAt: 20_000 },
+      ],
+      view: {
+        info: { projectPath: 'C:\\work\\demo' },
+        delegations: [],
+      } as unknown as SessionView,
+      autoFix: {
+        paused: false,
+        watches: [
+          autofix.watches[0]!,
+          {
+            watchId: 'w-other',
+            repo: 'other/repo',
+            prNumber: 9,
+            projectPath: 'C:\\work\\other',
+            triggers: ['ci'],
+            maxAttempts: 3,
+            enabled: true,
+            attempts: 1,
+            createdAt: 1_000,
+          },
+        ],
+        jobs: [
+          {
+            jobId: 'j-other',
+            watchId: 'w-other',
+            sessionId: 's-other',
+            trigger: 'ci',
+            signature: 'sig',
+            status: 'running',
+            attempt: 1,
+            createdAt: 1_000,
+            updatedAt: 2_000,
+          },
+        ],
+      },
+    })
+    expect(screen.queryByText('other/repo#9')).toBeNull()
+    expect(screen.getByRole('region', { name: '进行中' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: '已完成' })).toBeTruthy()
+  })
 })

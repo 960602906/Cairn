@@ -663,5 +663,27 @@ describe('github service background enhancements', () => {
     await expect(
       empty.openPullRequestByBranch!({ repo: 'o/r', headBranch: 'feat/x' }),
     ).resolves.toBeUndefined()
+
+    const noMatch = createGithubService({
+      resolveToken: tokenResolver('token'),
+      fetchImpl: async () =>
+        json([{ number: 14, draft: true, head: { ref: 'feat/x', repo: { full_name: 'o/r' } } }]),
+    })
+    await expect(
+      noMatch.openPullRequestByBranch!({ repo: 'o/r', headBranch: 'feat/x' }),
+    ).resolves.toBeUndefined()
+
+    const missingTitle = createGithubService({
+      resolveToken: tokenResolver('token'),
+      fetchImpl: async () =>
+        json([{ number: 15, draft: false, head: { ref: 'feat/x', repo: { full_name: 'o/r' } } }]),
+    })
+    await expect(
+      missingTitle.openPullRequestByBranch!({ repo: 'o/r', headBranch: 'feat/x' }),
+    ).resolves.toEqual({ number: 15, title: 'PR #15', draft: false, headRef: 'feat/x' })
+
+    await expect(
+      missingTitle.openPullRequestByBranch!({ repo: '/r', headBranch: 'feat/x' }),
+    ).resolves.toBeUndefined()
   })
 })

@@ -845,6 +845,21 @@ describe('subscription', () => {
       'autofix.watch.update',
       { watchId: 'w-1', enabled: true, maxAttempts: 5 },
     ])
+
+    const failing = createSessionStore(
+      fakeApi({
+        'autofix.pause': () => {
+          throw new Error('pause failed')
+        },
+        'autofix.watch.update': () => {
+          throw new Error('update failed')
+        },
+      }).api,
+    )
+    await expect(failing.getState().setAutoFixPaused(false)).resolves.toBeUndefined()
+    await expect(
+      failing.getState().updateAutoFixWatch({ watchId: 'w-1', enabled: false }),
+    ).resolves.toBeUndefined()
   })
 
   it('unsubscribes when switching and resumes from lastSeq when switching back', async () => {
