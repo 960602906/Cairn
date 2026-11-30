@@ -70,6 +70,8 @@ Architecturally, Cairn = **our own agent platform** + **a pluggable agent engine
 | <img src="docs/images/commands-light.png" alt="Built-in / command panel in the composer" width="100%"> | <img src="docs/images/help-light.png" alt="All commands and shortcuts from /help" width="100%"> |
 | **Model providers** | **Dark theme** |
 | <img src="docs/images/settings-providers-light.png" alt="Single-column provider and model list" width="100%"> | <img src="docs/images/chat-dark.png" alt="Chat in dark theme" width="100%"> |
+| **Team templates** | **Team conversation** |
+| <img src="docs/images/team-picker.png" alt="Team template picker" width="100%"> | <img src="docs/images/team-chat.png" alt="Team-mode conversation with member avatars and names" width="100%"> |
 
 > The chat screenshots come from a real DeepSeek model run, for illustration only; actual content
 > depends on the model you configure.
