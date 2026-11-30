@@ -1,10 +1,10 @@
 /**
- * 关于页（M5-01）：`app.info` 与设置页展示同一份版本、通道与构建信息。
+ * 关于页（M5-01）：`app.info` 与设置页展示同一版本号。
  */
 import { expect, test } from './app.js'
 import { APP_VERSION } from './version.js'
 
-test('关于页显示版本、通道与构建信息', async ({ launch }) => {
+test('关于页显示应用版本', async ({ launch }) => {
   const { window } = await launch({ env: { CAIRN_RUNTIME: 'fake' } })
 
   const response = (await window.evaluate(async () => {
@@ -38,7 +38,7 @@ test('关于页显示版本、通道与构建信息', async ({ launch }) => {
   const nav = window.getByRole('navigation', { name: '设置分类' })
   await nav.getByRole('button', { name: /^关于 Cairn/ }).click()
   await expect(window.getByRole('heading', { name: '关于 Cairn', level: 2 })).toBeVisible()
-  await expect(window.getByText(APP_VERSION)).toBeVisible()
-  await expect(window.getByText('Beta 测试版')).toBeVisible()
-  await expect(window.getByText('开发模式')).toBeVisible()
+  await expect(
+    window.getByText(new RegExp(`版本\\s+${APP_VERSION.replace(/\./g, '\\.')}`)),
+  ).toBeVisible()
 })

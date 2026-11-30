@@ -1,13 +1,12 @@
 /**
- * 关于页（M5-01）：产品说明、当前功能优势，以及版本、构建与合规信息。
+ * 关于页（M5-01）：产品说明、当前功能优势，以及版本与合规信息。
  *
  * 数据只来自主进程的 `app.info`；不显示用户目录、凭据或项目内容。读取失败时由 store 的统一错误条
- * 提示，页面保持可用的“未知”占位。
+ * 提示，版本占位保持简洁。
  */
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Info, ScrollText, ShieldCheck, Sparkles } from 'lucide-react'
-import type { AppInfo } from '@cairn/protocol'
 import { useSessionStore } from '../store-context.js'
 import { GplSourceDialog, PrivacyDialog } from '../onboarding/LegalDialogs.js'
 import { WelcomeDialog } from '../onboarding/WelcomeDialog.js'
@@ -29,26 +28,8 @@ const PRODUCT_HIGHLIGHT_KEYS = [
   'about.product.items.slashCommands',
 ] as const
 
-function shortCommit(commit: string): string | undefined {
-  return /^[0-9a-f]{7,40}$/.test(commit) ? commit.slice(0, 7) : undefined
-}
-
-function formatBuildTime(value: string, locale: string): string | undefined {
-  if (!value) return undefined
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? undefined : date.toLocaleString(locale)
-}
-
-function Mono({ children }: { readonly children: string }) {
-  return (
-    <span className="font-mono text-[13px] [font-variant-ligatures:none] break-all text-fg">
-      {children}
-    </span>
-  )
-}
-
 export function AboutSettings() {
-  const { t, i18n } = useTranslation('settings')
+  const { t } = useTranslation('settings')
   const info = useSessionStore((s) => s.appInfo)
   const loadAppInfo = useSessionStore((s) => s.loadAppInfo)
   const [licensesOpen, setLicensesOpen] = useState(false)
@@ -59,6 +40,10 @@ export function AboutSettings() {
   useEffect(() => {
     if (!info) void loadAppInfo()
   }, [info, loadAppInfo])
+
+  const versionLabel = info
+    ? t('about.product.version', { version: info.version })
+    : t('about.product.versionLoading')
 
   return (
     <>
@@ -72,22 +57,17 @@ export function AboutSettings() {
         title={t('about.product.title')}
         description={t('about.product.lead')}
       >
+        <p
+          className="font-mono text-[12.5px] leading-none [font-variant-ligatures:none] text-fg2"
+          aria-live="polite"
+        >
+          {versionLabel}
+        </p>
         <ul className="flex list-disc flex-col gap-2 pl-5 text-ui leading-relaxed text-fg2 marker:text-muted">
           {PRODUCT_HIGHLIGHT_KEYS.map((key) => (
             <li key={key}>{t(key)}</li>
           ))}
         </ul>
-      </SettingsGroup>
-      <SettingsGroup
-        icon={<Info />}
-        title={t('about.build.title')}
-        description={t('about.build.description')}
-      >
-        {info ? (
-          <BuildRows info={info} locale={i18n.language} />
-        ) : (
-          <p className="text-ui text-muted">{t('about.loading')}</p>
-        )}
       </SettingsGroup>
       <SettingsGroup
         icon={<ShieldCheck />}
@@ -128,48 +108,5 @@ export function AboutSettings() {
       <PrivacyDialog open={privacyOpen} onOpenChange={setPrivacyOpen} />
       <GplSourceDialog open={gplOpen} onOpenChange={setGplOpen} />
     </>
-  )
-}
-
-function BuildRows({ info, locale }: { readonly info: AppInfo; readonly locale: string }) {
-  const { t } = useTranslation('settings')
-  const commit = shortCommit(info.commit)
-  const buildTime = formatBuildTime(info.buildTime, locale)
-  const git = info.git
-  const gitLabel = git
-    ? `${t(`about.git.${git.source}`)}${git.version ? ` · ${git.version}` : ''}`
-    : t('about.unknown')
-  return (
-    <div className="flex flex-col gap-4">
-      <Field label={t('about.version')}>
-        <Mono>{info.version}</Mono>
-      </Field>
-      <Field label={t('about.channel')}>
-        <span className="text-ui text-fg">{t(`about.channel.${info.channel}`)}</span>
-      </Field>
-      <Field label={t('about.commit')}>
-        <Mono>{commit ?? t('about.unknown')}</Mono>
-      </Field>
-      <Field label={t('about.buildTime')}>
-        <span className="text-ui text-fg">{buildTime ?? t('about.unknown')}</span>
-      </Field>
-      <Field label={t('about.electron')}>
-        <Mono>{info.electronVersion || t('about.unknown')}</Mono>
-      </Field>
-      <Field label={t('about.node')}>
-        <Mono>{info.nodeVersion || t('about.unknown')}</Mono>
-      </Field>
-      <Field label={t('about.database')}>
-        <Mono>{String(info.databaseSchemaVersion)}</Mono>
-      </Field>
-      <Field label={t('about.git')}>
-        <span className="text-ui text-fg">{gitLabel}</span>
-      </Field>
-      <Field label={t('about.mode')}>
-        <span className="text-ui text-fg">
-          {t(info.packaged ? 'about.mode.packaged' : 'about.mode.dev')}
-        </span>
-      </Field>
-    </div>
   )
 }

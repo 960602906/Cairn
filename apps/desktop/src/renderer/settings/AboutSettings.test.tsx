@@ -52,89 +52,34 @@ function setup(value: AppInfo | (() => Promise<AppInfo>)) {
 }
 
 describe('AboutSettings', () => {
-  it('shows version, channel, commit and toolchain information', async () => {
+  it('shows the app version with product highlights and copyright', async () => {
     const { request } = setup(info)
-    expect(screen.getByText('正在读取构建信息…')).toBeDefined()
-    await waitFor(() => expect(screen.getByText('0.1.0')).toBeDefined())
+    expect(screen.getByText('正在读取版本…')).toBeDefined()
+    await waitFor(() => expect(screen.getByText('版本 0.1.0')).toBeDefined())
     expect(request).toHaveBeenCalledWith('app.info', {})
-    expect(screen.getByText('Beta 测试版')).toBeDefined()
-    expect(screen.getByText('abcdef1')).toBeDefined()
-    expect(screen.getByText('45.2.1')).toBeDefined()
-    expect(screen.getByText('24.11.0')).toBeDefined()
-    expect(screen.getByText('17')).toBeDefined()
-    expect(screen.getByText('本机 Git · 2.56.0.windows.4')).toBeDefined()
-    expect(screen.getByText('开发模式')).toBeDefined()
+    expect(screen.getByText(/本地优先的编程桌面 Agent/)).toBeDefined()
+    expect(screen.getByText(/PR 自动修复/)).toBeDefined()
     expect(screen.getByText(/Copyright/)).toBeDefined()
+    expect(screen.queryByText('构建信息')).toBeNull()
+    expect(screen.queryByText('Beta 测试版')).toBeNull()
   })
 
-  it('shows the bundled Git runtime and unavailable fallbacks', async () => {
-    setup({
-      ...info,
-      git: { source: 'bundled', version: '2.56.0.windows.4' },
-    })
-    await waitFor(() => expect(screen.getByText('0.1.0')).toBeDefined())
-    expect(screen.getByText('随包 MinGit · 2.56.0.windows.4')).toBeDefined()
-
-    cleanup()
-    setup({ ...info, git: { source: 'unavailable', reason: 'not_found' } })
-    await waitFor(() => expect(screen.getByText('0.1.0')).toBeDefined())
-    expect(screen.getByText('不可用')).toBeDefined()
-
-    cleanup()
-    setup({ ...info, git: undefined })
-    await waitFor(() => expect(screen.getByText('0.1.0')).toBeDefined())
-    expect(screen.getByText('Git（检查点）')).toBeDefined()
-    expect(screen.getAllByText('未知').length).toBe(1)
-  })
-
-  it('uses translated fallbacks for unknown build values', async () => {
-    setup({
-      ...info,
-      commit: 'unknown',
-      buildTime: '',
-      electronVersion: '',
-      nodeVersion: '',
-      packaged: true,
-    })
-    await waitFor(() => expect(screen.getByText('0.1.0')).toBeDefined())
-    expect(screen.getAllByText('未知').length).toBe(4)
-    expect(screen.getByText('安装版')).toBeDefined()
-  })
-
-  it('treats an invalid build time and commit as unknown', async () => {
-    setup({ ...info, commit: 'not-a-commit', buildTime: 'not-a-date' })
-    await waitFor(() => expect(screen.getByText('0.1.0')).toBeDefined())
-    expect(screen.getAllByText('未知').length).toBe(2)
-  })
-
-  it('keeps the loading state when the request fails', async () => {
+  it('keeps the version placeholder when the request fails', async () => {
     const { store } = setup(async () => {
       throw new Error('offline')
     })
     await waitFor(() => expect(store.getState().error).toBeDefined())
-    expect(screen.getByText('正在读取构建信息…')).toBeDefined()
+    expect(screen.getByText('正在读取版本…')).toBeDefined()
   })
 
   it('opens the third-party notices', async () => {
     setup(info)
-    await waitFor(() => expect(screen.getByText('0.1.0')).toBeDefined())
+    await waitFor(() => expect(screen.getByText('版本 0.1.0')).toBeDefined())
     await userEvent.click(screen.getByRole('button', { name: '查看许可' }))
     expect(await screen.findByText('MIT — demo')).toBeDefined()
   })
 
-  it('shows stable channel and git labels without a version suffix', async () => {
-    setup({
-      ...info,
-      channel: 'stable',
-      git: { source: 'system' },
-    })
-    await waitFor(() => expect(screen.getByText('0.1.0')).toBeDefined())
-    expect(screen.getByText('稳定版')).toBeDefined()
-    expect(screen.getByText('本机 Git')).toBeDefined()
-    expect(screen.queryByText(/本机 Git ·/)).toBeNull()
-  })
-
-  it('skips loading build info when appInfo is already in the store', async () => {
+  it('skips loading app info when appInfo is already in the store', async () => {
     const request = vi.fn(async (method: string) => {
       if (method === 'app.licenses') {
         return { available: true, text: 'MIT — demo', truncated: false }
@@ -154,15 +99,13 @@ describe('AboutSettings', () => {
         </SessionStoreContext.Provider>
       </I18nextProvider>,
     )
-    await waitFor(() => expect(screen.getByText('0.1.0')).toBeDefined())
+    await waitFor(() => expect(screen.getByText('版本 0.1.0')).toBeDefined())
     expect(request).not.toHaveBeenCalledWith('app.info', {})
   })
 
-  it('shows product highlights and opens legal dialogs', async () => {
+  it('opens legal dialogs', async () => {
     setup(info)
-    await waitFor(() => expect(screen.getByText('0.1.0')).toBeDefined())
-    expect(screen.getByText(/本地优先的编程桌面 Agent/)).toBeDefined()
-    expect(screen.getByText(/PR 自动修复/)).toBeDefined()
+    await waitFor(() => expect(screen.getByText('版本 0.1.0')).toBeDefined())
 
     await userEvent.click(screen.getByRole('button', { name: '重新查看' }))
     let dialog = await screen.findByRole('dialog')
