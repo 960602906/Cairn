@@ -173,7 +173,7 @@ describe('provider catalog (ADR-0050)', () => {
   })
 
   it('uses the primary base URL when a secondary kind has no override', () => {
-    const dual = {
+    const dual: ProviderTemplate = {
       ...findTemplate('deepseek')!,
       kinds: ['openai', 'anthropic'] as const,
     }

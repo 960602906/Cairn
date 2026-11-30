@@ -274,6 +274,14 @@ export const ProviderTemplateSpec = z
   })
 export type ProviderTemplateSpec = z.infer<typeof ProviderTemplateSpec>
 
+/**
+ * Catalog template (built-in or from a plugin). `kinds` is readonly so inferred `as const`
+ * tuples and parsed JSON arrays both type-check under `exactOptionalPropertyTypes`.
+ */
+export type ProviderCatalogTemplate = Readonly<Omit<ProviderTemplateSpec, 'kinds'>> & {
+  readonly kinds?: readonly ProviderKind[] | undefined
+}
+
 /** 供应商插件与其中条目的 id：小写字母、数字与 `-`，不以 `-` 开头或结尾。 */
 export const PROVIDER_PLUGIN_ID_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/
 const PluginId = z.string().regex(PROVIDER_PLUGIN_ID_PATTERN)
@@ -368,6 +376,8 @@ export const ProviderPluginManifest = z
 export type ProviderPluginManifest = z.infer<typeof ProviderPluginManifest>
 
 /** 已安装的插件（界面用）：模板已展开为目录项。 */
+const ProviderCatalogTemplateSchema = ProviderTemplateSpec as z.ZodType<ProviderCatalogTemplate>
+
 export const ProviderPluginInfo = z.object({
   id: PluginId,
   name: z.string().min(1).max(80),
@@ -378,7 +388,7 @@ export const ProviderPluginInfo = z.object({
   description: z.string().max(280).optional(),
   homepage: HttpsUrl.optional(),
   icon: IconUrl.optional(),
-  templates: z.array(ProviderTemplateSpec).max(32),
+  templates: z.array(ProviderCatalogTemplateSchema).max(32),
 })
 export type ProviderPluginInfo = z.infer<typeof ProviderPluginInfo>
 

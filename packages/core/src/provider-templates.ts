@@ -23,6 +23,7 @@ import type {
   ProviderKind,
   ProviderRegion,
   ProviderRegionId,
+  ProviderCatalogTemplate,
   ProviderTemplateSpec,
 } from '@cairn/protocol'
 import type { ResolvedModel } from './runtime.js'
@@ -33,7 +34,7 @@ export type { ModelCapabilities } from '@cairn/protocol'
  * 目录中的一项。`id` 也是用模板创建提供方时默认的提供方 id；需要 Key 时凭据引用默认为提供方 id。
  * 字段说明见 `ProviderTemplateSpec`。
  */
-export type ProviderTemplate = Readonly<ProviderTemplateSpec>
+export type ProviderTemplate = ProviderCatalogTemplate
 
 const model = (
   id: string,
