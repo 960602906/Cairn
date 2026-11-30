@@ -871,6 +871,7 @@
   "activity.autoFixSection": "自动修复",
   "activity.noneAutoFix": "监视中还没有需要修复的任务。",
   "activity.autoFixItem": "自动修复：{{repo}}#{{number}}",
+  "activity.autoFixBranch": "自动修复：{{target}}",
   "activity.autoFixTrigger": "触发：{{trigger}}",
   "activity.autoFixAttempt": "第 {{attempt}}/{{max}} 次",
   "activity.completedItem": "最近完成：{{session}}",

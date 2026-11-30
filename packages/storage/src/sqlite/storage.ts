@@ -6,6 +6,7 @@
 import {
   isLiveEventType,
   parseEvent,
+  type AutoFixForge,
   type ChangeSetFileKind,
   type ChangeSetFileStatus,
   type ChangeSetStatus,
@@ -539,7 +540,12 @@ const toMcpServer = (row: McpServerRow): McpServerRecord => ({
 interface WatchRow {
   watch_id: string
   repo: string
-  pr_number: number
+  pr_number: number | null
+  branch: string | null
+  base_branch: string | null
+  verify_command: string | null
+  forge: AutoFixForge | null
+  remote_host: string | null
   project_path: string
   triggers: string
   max_attempts: number
@@ -584,7 +590,12 @@ const parseTriggers = (value: string): AutoFixTrigger[] => {
 const toWatch = (row: WatchRow): PullRequestWatchRecord => ({
   watchId: row.watch_id,
   repo: row.repo,
-  prNumber: row.pr_number,
+  ...(row.pr_number === null ? {} : { prNumber: row.pr_number }),
+  ...(row.branch === null ? {} : { branch: row.branch }),
+  ...(row.base_branch === null ? {} : { baseBranch: row.base_branch }),
+  ...(row.verify_command === null ? {} : { verifyCommand: row.verify_command }),
+  ...(row.forge === null ? {} : { forge: row.forge }),
+  ...(row.remote_host === null ? {} : { remoteHost: row.remote_host }),
   projectPath: row.project_path,
   triggers: parseTriggers(row.triggers),
   maxAttempts: row.max_attempts,
@@ -1320,6 +1331,18 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
     return row && toWatch(row)
   }
 
+  const watchByBranch = (
+    projectPath: string,
+    branch: string,
+  ): PullRequestWatchRecord | undefined => {
+    const row = db
+      .prepare<[string, string], WatchRow>(
+        'SELECT * FROM pull_request_watches WHERE project_path = ? AND branch = ?',
+      )
+      .get(projectPath, branch)
+    return row && toWatch(row)
+  }
+
   const autoFixJobById = (jobId: string): AutoFixJobRecord | undefined => {
     const row = db
       .prepare<[string], AutoFixJobRow>('SELECT * FROM auto_fix_jobs WHERE job_id = ?')
@@ -1988,27 +2011,55 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
             .map(toWatch),
         get: watchById,
         findByPullRequest: watchByPullRequest,
+        findByBranch: watchByBranch,
         create(input: CreateWatchInput) {
-          if (watchById(input.watchId) || watchByPullRequest(input.repo, input.prNumber)) {
+          if (
+            watchById(input.watchId) ||
+            (input.prNumber !== undefined && watchByPullRequest(input.repo, input.prNumber)) ||
+            (input.branch !== undefined && watchByBranch(input.projectPath, input.branch))
+          ) {
             throw new StorageError(StorageErrorCode.Conflict, {
               watchId: input.watchId,
               repo: input.repo,
-              prNumber: input.prNumber,
+              ...(input.prNumber === undefined ? {} : { prNumber: input.prNumber }),
+              ...(input.branch === undefined ? {} : { branch: input.branch }),
             })
           }
           db.prepare(
             `INSERT INTO pull_request_watches
-               (watch_id, repo, pr_number, project_path, triggers, max_attempts, enabled,
-                attempts, created_at)
-             VALUES (@watchId, @repo, @prNumber, @projectPath, @triggers, @maxAttempts, 1, 0, @at)`,
-          ).run({ ...input, triggers: JSON.stringify(input.triggers), at: now() })
+               (watch_id, repo, pr_number, branch, base_branch, verify_command, forge, remote_host,
+                project_path, triggers, max_attempts, enabled, attempts, created_at)
+             VALUES (@watchId, @repo, @prNumber, @branch, @baseBranch, @verifyCommand, @forge,
+                @remoteHost, @projectPath, @triggers, @maxAttempts, 1, 0, @at)`,
+          ).run({
+            watchId: input.watchId,
+            repo: input.repo,
+            prNumber: input.prNumber ?? null,
+            branch: input.branch ?? null,
+            baseBranch: input.baseBranch ?? null,
+            verifyCommand: input.verifyCommand ?? null,
+            forge: input.forge ?? null,
+            remoteHost: input.remoteHost ?? null,
+            projectPath: input.projectPath,
+            triggers: JSON.stringify(input.triggers),
+            maxAttempts: input.maxAttempts,
+            at: now(),
+          })
           return watchById(input.watchId)!
         },
         update(watchId, patch: UpdateWatchInput) {
           if (!watchById(watchId)) throw new StorageError(StorageErrorCode.NotFound, { watchId })
           const signatureChanged = patch.lastSignature !== undefined
+          const verifyCommandChanged = patch.verifyCommand !== undefined
           db.prepare(
             `UPDATE pull_request_watches SET
+               pr_number = coalesce(@prNumber, pr_number),
+               branch = coalesce(@branch, branch),
+               base_branch = coalesce(@baseBranch, base_branch),
+               verify_command = CASE WHEN @verifyCommandChanged = 1 THEN @verifyCommand
+                 ELSE verify_command END,
+               forge = coalesce(@forge, forge),
+               remote_host = coalesce(@remoteHost, remote_host),
                enabled = coalesce(@enabled, enabled),
                triggers = coalesce(@triggers, triggers),
                max_attempts = coalesce(@maxAttempts, max_attempts),
@@ -2020,6 +2071,13 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
              WHERE watch_id = @watchId`,
           ).run({
             watchId,
+            prNumber: patch.prNumber ?? null,
+            branch: patch.branch ?? null,
+            baseBranch: patch.baseBranch ?? null,
+            verifyCommandChanged: verifyCommandChanged ? 1 : 0,
+            verifyCommand: patch.verifyCommand ?? null,
+            forge: patch.forge ?? null,
+            remoteHost: patch.remoteHost ?? null,
             enabled: patch.enabled === undefined ? null : patch.enabled ? 1 : 0,
             triggers: patch.triggers === undefined ? null : JSON.stringify(patch.triggers),
             maxAttempts: patch.maxAttempts ?? null,

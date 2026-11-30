@@ -14,6 +14,14 @@ export const GITHUB_REPO_PATTERN = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100
 export const GithubRepo = z.string().max(201).regex(GITHUB_REPO_PATTERN)
 export type GithubRepo = z.infer<typeof GithubRepo>
 
+/** 通用仓库标识（支持 `owner/name`、GitLab 多级分组 `group/sub/repo` 或本地仓库名）。 */
+export const WatchRepo = z.string().trim().min(1).max(300)
+export type WatchRepo = z.infer<typeof WatchRepo>
+
+/** 托管平台类型；`git` 表示纯 Git 仓库（不依赖任何托管平台 API）。 */
+export const AutoFixForge = z.enum(['git', 'github', 'gitlab'])
+export type AutoFixForge = z.infer<typeof AutoFixForge>
+
 /** 检查项结论；`null` 表示还没结束，读取时省略。 */
 export const GithubCheckConclusion = z.enum([
   'success',
@@ -40,9 +48,9 @@ export const GithubCheckRun = z.object({
 })
 export type GithubCheckRun = z.infer<typeof GithubCheckRun>
 
-/** 一个 PR 的只读快照，检查项按名称排序以便界面稳定显示。 */
+/** 一个 PR/MR 的只读快照，检查项按名称排序以便界面稳定显示。 */
 export const GithubPullRequest = z.object({
-  repo: GithubRepo,
+  repo: WatchRepo,
   number: z.number().int().positive(),
   title: z.string().max(500),
   url: z.string().max(4096),
@@ -54,7 +62,7 @@ export const GithubPullRequest = z.object({
    * head 所在仓库（`owner/name`）。来自 fork 的 PR 与 `repo` 不同；自动修复只推送到与 PR
    * 同仓库的分支，防止把 fork 的同名分支推成基准仓库的同名分支（M8-03）。
    */
-  headRepo: GithubRepo.optional(),
+  headRepo: WatchRepo.optional(),
   baseRef: z.string().min(1).max(255),
   /** `clean` / `dirty` / `unknown` 等；仓库未启用合并检查时省略。 */
   mergeableState: z.string().max(40).optional(),
@@ -120,11 +128,19 @@ export const AutoFixJobStatus = z.enum([
 ])
 export type AutoFixJobStatus = z.infer<typeof AutoFixJobStatus>
 
-/** 一个被监视的 PR。`attempts` 是已经开始的修复次数。 */
+/** 一个被监视的 PR 或 Git 分支。`attempts` 是已经开始的修复次数。 */
 export const PullRequestWatch = z.object({
   watchId: z.string().min(1).max(64),
-  repo: GithubRepo,
-  prNumber: z.number().int().positive().max(1_000_000),
+  repo: WatchRepo,
+  prNumber: z.number().int().positive().max(1_000_000).optional(),
+  /** 纯 Git 分支监视的目标分支名（或 PR 监视缓存的 head 分支）。 */
+  branch: z.string().min(1).max(255).optional(),
+  /** 合并冲突检测的基准分支（默认 `main` 或 `origin/HEAD`）。 */
+  baseBranch: z.string().min(1).max(255).optional(),
+  /** 纯 Git 模式下的本地验证命令（如 `pnpm test`）；每当提交变化时运行一次。 */
+  verifyCommand: z.string().min(1).max(1000).optional(),
+  forge: AutoFixForge.optional(),
+  remoteHost: z.string().min(1).max(255).optional(),
   projectPath: z.string().min(1).max(4096),
   triggers: z.array(AutoFixTrigger).min(1).max(3),
   maxAttempts: z.number().int().min(1).max(10),
@@ -169,12 +185,12 @@ export const AUTO_FIX_DEFAULT_ATTEMPTS = 3
 
 /**
  * 自动修复会话的宿主上下文：只在 `kind === 'auto-fix'` 的会话里下发，宿主据此注册
- * `git_commit` / `git_push` 两个受控工具。仓库与 PR 号只用于提示与校验，推送目标由主进程按
- * 最新的 PR 快照决定。
+ * `git_commit` / `git_push` 两个受控工具。仓库与 PR/分支只用于提示与校验，推送目标由主进程决定。
  */
 export const AutoFixSessionContext = z.object({
-  repo: GithubRepo,
-  prNumber: z.number().int().positive().max(1_000_000),
+  repo: WatchRepo,
+  prNumber: z.number().int().positive().max(1_000_000).optional(),
+  branch: z.string().min(1).max(255).optional(),
 })
 export type AutoFixSessionContext = z.infer<typeof AutoFixSessionContext>
 

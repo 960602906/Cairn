@@ -363,8 +363,11 @@ export interface HostSupervisorOptions {
   readonly watchPullRequest?: (
     sessionId: string,
     input: {
-      readonly repo: string
-      readonly prNumber: number
+      readonly repo?: string | undefined
+      readonly prNumber?: number | undefined
+      readonly branch?: string | undefined
+      readonly baseBranch?: string | undefined
+      readonly verifyCommand?: string | undefined
       readonly triggers?: readonly AutoFixTrigger[] | undefined
     },
   ) => Promise<PullRequestWatch>

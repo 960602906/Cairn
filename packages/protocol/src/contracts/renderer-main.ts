@@ -100,7 +100,7 @@ import {
   TeamDraftInput,
 } from '../teams.js'
 import { UpdateStatus, UpdateVersion } from '../update.js'
-import { AutoFixStatus, AutoFixTrigger, GithubRepo } from '../github.js'
+import { AutoFixStatus, AutoFixTrigger, WatchRepo } from '../github.js'
 
 /** 会话在列表中显示的状态（由运行状态汇总得出）。 */
 export const SessionStatus = z.enum([
@@ -1581,13 +1581,23 @@ export const MainForRenderer = defineSide({
       result: AutoFixStatus,
     },
     'autofix.watch.add': {
-      params: z.object({
-        repo: GithubRepo,
-        prNumber: z.number().int().positive().max(1_000_000),
-        projectPath: z.string().min(1).max(4096),
-        triggers: z.array(AutoFixTrigger).min(1).max(3).optional(),
-        maxAttempts: z.number().int().min(1).max(10).optional(),
-      }),
+      params: z
+        .object({
+          repo: WatchRepo.optional(),
+          prNumber: z.number().int().positive().max(1_000_000).optional(),
+          branch: z.string().min(1).max(255).optional(),
+          baseBranch: z.string().min(1).max(255).optional(),
+          verifyCommand: z.string().min(1).max(1000).optional(),
+          projectPath: z.string().min(1).max(4096),
+          triggers: z.array(AutoFixTrigger).min(1).max(3).optional(),
+          maxAttempts: z.number().int().min(1).max(10).optional(),
+        })
+        .refine(
+          (value) =>
+            (value.prNumber !== undefined && value.repo !== undefined) ||
+            value.branch !== undefined,
+          { message: 'Either (repo, prNumber) or branch is required.' },
+        ),
       result: AutoFixStatus,
     },
     'autofix.watch.update': {

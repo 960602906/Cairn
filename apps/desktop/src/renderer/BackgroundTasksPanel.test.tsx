@@ -9,7 +9,7 @@ import type { AutoFixStatus, BackgroundCommand, BackgroundCommandOutput } from '
 import type { MainApi } from './api.js'
 import { createSessionStore } from './session-store.js'
 import { SessionStoreContext } from './store-context.js'
-import { BackgroundTasksPanel } from './BackgroundTasksPanel.js'
+import { BackgroundTasksPanel, backgroundTaskTitle } from './BackgroundTasksPanel.js'
 
 afterEach(cleanup)
 
@@ -332,5 +332,115 @@ describe('BackgroundTasksPanel', () => {
     expect(screen.queryByText('other/repo#9')).toBeNull()
     expect(screen.getByRole('region', { name: '进行中' })).toBeTruthy()
     expect(screen.getByRole('region', { name: '已完成' })).toBeTruthy()
+  })
+
+  it('displays pure-git branch watches without a PR number', () => {
+    setup({
+      autoFix: {
+        paused: false,
+        watches: [
+          {
+            watchId: 'w-git',
+            repo: 'private-repo',
+            branch: 'feat/ssh',
+            forge: 'git',
+            projectPath: 'C:\\work\\priv',
+            triggers: ['conflict'],
+            maxAttempts: 3,
+            enabled: true,
+            attempts: 1,
+            createdAt: 1_000,
+          },
+        ],
+        jobs: [
+          {
+            jobId: 'j-git',
+            watchId: 'w-git',
+            sessionId: 's1',
+            trigger: 'conflict',
+            signature: 'sig',
+            status: 'running',
+            attempt: 1,
+            createdAt: 1_000,
+            updatedAt: 2_000,
+          },
+        ],
+      },
+    })
+    expect(screen.getByText('private-repo:feat/ssh')).toBeTruthy()
+  })
+
+  it('handles backgroundTaskTitle fallbacks, stderr styling, and multi-item sorting', async () => {
+    expect(
+      backgroundTaskTitle({
+        key: 'k1',
+        kind: 'autofix',
+        running: false,
+        startedAt: undefined,
+        endedAt: undefined,
+        durationMs: undefined,
+        delegation: undefined,
+        command: undefined,
+        watch: {
+          watchId: 'w',
+          repo: 'org/app',
+          forge: 'git',
+          projectPath: '/repo',
+          triggers: ['conflict'],
+          maxAttempts: 3,
+          enabled: true,
+          attempts: 0,
+          createdAt: 1,
+        },
+        job: {
+          jobId: 'j',
+          watchId: 'w',
+          trigger: 'conflict',
+          signature: 's',
+          status: 'passed',
+          attempt: 1,
+          createdAt: 1,
+          updatedAt: 2,
+        },
+      }),
+    ).toBe('org/app:')
+    expect(
+      backgroundTaskTitle({
+        key: 'k2',
+        kind: 'command',
+        running: false,
+        startedAt: undefined,
+        endedAt: undefined,
+        durationMs: undefined,
+        delegation: undefined,
+        command: undefined,
+        watch: undefined,
+        job: undefined,
+      }),
+    ).toBe('')
+
+    const stderrOut: BackgroundCommandOutput = {
+      command: runningCommand,
+      chunks: [{ stream: 'stderr', text: 'err-line' }],
+      omittedChars: 0,
+    }
+    setup({
+      commands: [
+        runningCommand,
+        { ...runningCommand, commandId: 'c2', startedAt: 2_000 },
+        { ...runningCommand, commandId: 'c3', status: 'exited', exitCode: 0, startedAt: 500 },
+        {
+          ...runningCommand,
+          commandId: 'c4',
+          status: 'exited',
+          exitCode: 1,
+          startedAt: 600,
+          endedAt: 1_500,
+        },
+      ],
+      outputs: { c1: stderrOut },
+    })
+    await userEvent.click(screen.getAllByRole('button', { name: '查看输出' })[0]!)
+    expect(screen.getByText('err-line').className).toContain('text-danger')
   })
 })

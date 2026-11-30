@@ -4,6 +4,7 @@ import { RpcError } from '@cairn/protocol'
 import {
   PR_CHECK_LOG_TOOL,
   PR_COMMENTS_TOOL,
+  WATCH_BRANCH_TOOL,
   WATCH_PULL_REQUEST_TOOL,
   registerAutoFixReadTools,
   registerPullRequestWatchTool,
@@ -128,6 +129,67 @@ describe('autofix-tools', () => {
     comments.mockRejectedValueOnce(new RpcError('autofix.not_auto_fix'))
     await expect(execute(registry, PR_COMMENTS_TOOL, {})).rejects.toMatchObject({
       code: 'autofix.not_auto_fix',
+    })
+  })
+
+  it('registers watch_branch for pure-git repositories and handles duplicates and errors', async () => {
+    const watch = vi.fn(async (input: { branch?: string; verifyCommand?: string }) => ({
+      repo: 'private-app',
+      branch: input.branch ?? 'feat/offline',
+    }))
+    const registry = createToolRegistry()
+    registerPullRequestWatchTool(registry, { watch })
+
+    await expect(
+      execute(registry, WATCH_BRANCH_TOOL, {
+        branch: 'feat/offline',
+        baseBranch: 'main',
+        verifyCommand: 'pnpm test',
+      }),
+    ).resolves.toEqual({
+      content: [
+        {
+          type: 'text',
+          text: 'Watching Git branch private-app:feat/offline in the background: conflicts and "pnpm test" will be repaired and pushed automatically.',
+        },
+      ],
+    })
+    expect(watch).toHaveBeenCalledWith({
+      branch: 'feat/offline',
+      baseBranch: 'main',
+      verifyCommand: 'pnpm test',
+      triggers: ['ci', 'conflict'],
+    })
+
+    await expect(execute(registry, WATCH_BRANCH_TOOL, { repo: 'custom/repo' })).resolves.toEqual({
+      content: [
+        {
+          type: 'text',
+          text: 'Watching Git branch private-app:feat/offline in the background: conflicts will be repaired and pushed automatically.',
+        },
+      ],
+    })
+
+    watch.mockRejectedValueOnce(new RpcError('autofix.duplicate'))
+    await expect(execute(registry, WATCH_BRANCH_TOOL, { branch: 'feat/offline' })).resolves.toEqual(
+      {
+        content: [
+          { type: 'text', text: 'Already watching branch feat/offline in the background.' },
+        ],
+      },
+    )
+
+    watch.mockRejectedValueOnce(new RpcError('autofix.duplicate'))
+    await expect(execute(registry, WATCH_BRANCH_TOOL, {})).resolves.toEqual({
+      content: [
+        { type: 'text', text: 'Already watching branch current branch in the background.' },
+      ],
+    })
+
+    watch.mockRejectedValueOnce(new Error('not a git repo'))
+    await expect(execute(registry, WATCH_BRANCH_TOOL, {})).rejects.toMatchObject({
+      code: 'tool.execution_failed',
+      message: 'not a git repo',
     })
   })
 })

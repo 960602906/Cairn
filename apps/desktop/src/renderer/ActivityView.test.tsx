@@ -11,7 +11,7 @@ import type {
   BackgroundCommand,
 } from '@cairn/protocol'
 import { createStore } from 'zustand/vanilla'
-import { ActivityView } from './ActivityView.js'
+import { ActivityContent, ActivityView } from './ActivityView.js'
 import type { SessionStore } from './session-store.js'
 import { SessionStoreProvider } from './store-context.js'
 
@@ -615,5 +615,138 @@ describe('ActivityView', () => {
 
     await user.click(within(item).getByRole('button', { name: '停止监视' }))
     expect(removeAutoFixWatch).toHaveBeenCalledWith('w1')
+  })
+
+  it('renders pure-git branch watches without a PR number', () => {
+    setup({
+      autofix: {
+        paused: false,
+        watches: [
+          {
+            watchId: 'w-git',
+            repo: 'private-app',
+            branch: 'feat/offline',
+            forge: 'git',
+            projectPath: '/work/private',
+            triggers: ['conflict'],
+            maxAttempts: 3,
+            enabled: true,
+            attempts: 1,
+            createdAt: 1_700_000_000_000,
+          },
+          {
+            watchId: 'w-git-idle',
+            repo: 'private-app',
+            branch: 'feat/idle',
+            forge: 'git',
+            projectPath: '/work/private',
+            triggers: ['conflict'],
+            maxAttempts: 3,
+            enabled: true,
+            attempts: 0,
+            createdAt: 1_700_000_000_000,
+          },
+        ],
+        jobs: [
+          {
+            jobId: 'j-git',
+            watchId: 'w-git',
+            sessionId: 's-git',
+            trigger: 'conflict',
+            signature: 'sig',
+            status: 'running',
+            attempt: 1,
+            createdAt: 1_700_000_000_000,
+            updatedAt: 1_700_000_004_000,
+          },
+        ],
+      },
+    })
+    expect(screen.getByRole('article', { name: '自动修复：private-app:feat/offline' })).toBeTruthy()
+    expect(screen.getByRole('article', { name: '自动修复：private-app:feat/idle' })).toBeTruthy()
+  })
+
+  it('renders compact mode and guards repeated clicks while auto-fix mutations are pending', async () => {
+    const user = userEvent.setup()
+    let releasePause!: () => void
+    let releaseRemove!: () => void
+    const pendingPause = vi.fn(
+      () =>
+        new Promise<void>((res) => {
+          releasePause = res
+        }),
+    )
+    const pendingRemove = vi.fn(
+      () =>
+        new Promise<void>((res) => {
+          releaseRemove = res
+        }),
+    )
+    const store = createStore<Record<string, unknown>>(() => ({
+      activity: snapshot,
+      activityLoading: false,
+      activityError: undefined,
+      agents: [],
+      refreshActivity: vi.fn(async () => {}),
+      refreshCommands: vi.fn(async () => {}),
+      loadCommandOutput: vi.fn(async () => undefined),
+      stopCommand: vi.fn(async () => true),
+      commands: [],
+      commandOutputs: {},
+      resolveActivity: vi.fn(async () => true),
+      autofix: {
+        paused: false,
+        watches: [
+          {
+            watchId: 'w-c',
+            repo: 'o/r',
+            prNumber: 12,
+            forge: 'github',
+            projectPath: '/work/demo',
+            triggers: ['ci'],
+            maxAttempts: 3,
+            enabled: false,
+            attempts: 3,
+            createdAt: 1_700_000_000_000,
+          },
+        ],
+        jobs: [
+          {
+            jobId: 'j-c',
+            watchId: 'w-c',
+            sessionId: 's-c',
+            trigger: 'ci',
+            signature: 'sig',
+            status: 'failed',
+            attempt: 3,
+            createdAt: 1_700_000_000_000,
+            updatedAt: 1_700_000_001_000,
+          },
+        ],
+      },
+      refreshAutofix: vi.fn(async () => {}),
+      removeAutoFixWatch: pendingRemove,
+      setAutoFixPaused: pendingPause,
+      updateAutoFixWatch: pendingRemove,
+    })) as unknown as SessionStore
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreProvider store={store}>
+          <ActivityContent compact onOpenSession={vi.fn()} />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+
+    const pauseBtn = screen.getByRole('button', {
+      name: i18n.t('session:activity.pauseAutoFix'),
+    })
+    await user.click(pauseBtn)
+    expect(pendingPause).toHaveBeenCalledTimes(1)
+    releasePause()
+
+    const retryBtn = screen.getByRole('button', { name: '重试' })
+    await user.click(retryBtn)
+    expect(pendingRemove).toHaveBeenCalledTimes(1)
+    releaseRemove()
   })
 })

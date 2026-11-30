@@ -37,9 +37,9 @@ import { McpToolExposure } from '../mcp.js'
 import {
   AutoFixSessionContext,
   AutoFixTrigger,
-  GithubRepo,
   GithubReviewComment,
   PullRequestWatch,
+  WatchRepo,
 } from '../github.js'
 
 /**
@@ -504,15 +504,25 @@ export const MainForHost = defineSide({
       result: z.object({ sha: z.string().min(7).max(64), branch: z.string().min(1).max(255) }),
     },
     /**
-     * 为刚创建的 PR 开启自动修复监视（M8-02）。会话由连接确定：主进程用会话的项目目录作为
-     * 监视的本地仓库，先确认 GitHub 已连接、PR 可读，再建立监视。重复监视报 `autofix.duplicate`。
+     * 为 PR 或纯 Git 分支开启自动修复监视。会话由连接确定：主进程用会话的项目目录作为
+     * 监视的本地仓库；传 `(repo, prNumber)` 时优先接入托管平台 PR，传 `branch` 时可直接以纯 Git 运行。
      */
     'host.autofix.watch': {
-      params: z.object({
-        repo: GithubRepo,
-        prNumber: z.number().int().positive().max(1_000_000),
-        triggers: z.array(AutoFixTrigger).min(1).max(3).optional(),
-      }),
+      params: z
+        .object({
+          repo: WatchRepo.optional(),
+          prNumber: z.number().int().positive().max(1_000_000).optional(),
+          branch: z.string().min(1).max(255).optional(),
+          baseBranch: z.string().min(1).max(255).optional(),
+          verifyCommand: z.string().min(1).max(1000).optional(),
+          triggers: z.array(AutoFixTrigger).min(1).max(3).optional(),
+        })
+        .refine(
+          (value) =>
+            (value.prNumber !== undefined && value.repo !== undefined) ||
+            value.branch !== undefined,
+          { message: 'Either (repo, prNumber) or branch is required.' },
+        ),
       result: PullRequestWatch,
     },
     /**

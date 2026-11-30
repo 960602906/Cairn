@@ -5,6 +5,7 @@
  * 同步接口让 `transaction` 与 `EventStore.append` 的原子性简单可靠。
  */
 import type {
+  AutoFixForge,
   ChangeSetFileKind,
   ChangeSetFileStatus,
   ChangeSetStatus,
@@ -766,9 +767,17 @@ export type AutoFixJobStatus =
 
 export interface PullRequestWatchRecord {
   readonly watchId: string
-  /** `owner/name`。 */
+  /** `owner/name`、GitLab 分组路径或仓库名。 */
   readonly repo: string
-  readonly prNumber: number
+  readonly prNumber?: number
+  /** 纯 Git 分支监视的目标分支名（或 PR 监视缓存的 head 分支）。 */
+  readonly branch?: string
+  /** 合并冲突检测的基准分支（默认 `main` 或 `origin/HEAD`）。 */
+  readonly baseBranch?: string
+  /** 纯 Git 模式下的本地验证命令。 */
+  readonly verifyCommand?: string
+  readonly forge?: AutoFixForge
+  readonly remoteHost?: string
   /** 本地仓库路径；监视工作区从这里取提交。 */
   readonly projectPath: string
   readonly triggers: readonly AutoFixTrigger[]
@@ -786,13 +795,25 @@ export interface PullRequestWatchRecord {
 export interface CreateWatchInput {
   readonly watchId: string
   readonly repo: string
-  readonly prNumber: number
+  readonly prNumber?: number
+  readonly branch?: string
+  readonly baseBranch?: string
+  readonly verifyCommand?: string
+  readonly forge?: AutoFixForge
+  readonly remoteHost?: string
   readonly projectPath: string
   readonly triggers: readonly AutoFixTrigger[]
   readonly maxAttempts: number
 }
 
 export interface UpdateWatchInput {
+  readonly prNumber?: number
+  readonly branch?: string
+  readonly baseBranch?: string
+  /** `null` 清除本地验证命令。 */
+  readonly verifyCommand?: string | null
+  readonly forge?: AutoFixForge
+  readonly remoteHost?: string
   readonly enabled?: boolean
   readonly triggers?: readonly AutoFixTrigger[]
   readonly maxAttempts?: number
@@ -841,7 +862,8 @@ export interface AutoFixStore {
     list(): PullRequestWatchRecord[]
     get(watchId: string): PullRequestWatchRecord | undefined
     findByPullRequest(repo: string, prNumber: number): PullRequestWatchRecord | undefined
-    /** id 或 `repo + prNumber` 重复时报 `storage.conflict`。 */
+    findByBranch(projectPath: string, branch: string): PullRequestWatchRecord | undefined
+    /** id、`(repo, prNumber)` 或 `(projectPath, branch)` 重复时报 `storage.conflict`。 */
     create(input: CreateWatchInput): PullRequestWatchRecord
     /** 不存在时报 `storage.not_found`。 */
     update(watchId: string, patch: UpdateWatchInput): PullRequestWatchRecord

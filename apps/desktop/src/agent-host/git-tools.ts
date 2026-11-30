@@ -79,7 +79,7 @@ export function registerAutoFixGitTools(registry: ToolRegistry, tools: AutoFixGi
   registry.register({
     name: GIT_PUSH_TOOL,
     description:
-      'Push the auto-fix commits to the pull request head branch. Cannot force push; cannot push another branch.',
+      'Push the auto-fix commits to the watched target branch (or pull request head branch). Cannot force push; cannot push another branch.',
     inputSchema: {
       type: 'object',
       properties: {},

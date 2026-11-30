@@ -2250,6 +2250,46 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
         expect(storage.autoFix.watches.list().map((item) => item.watchId)).toEqual(['w2'])
         expect(storage.autoFix.jobs.list().map((item) => item.jobId)).toEqual(['j2'])
       })
+
+      it('stores pure-git branch watches without prNumber and clears verifyCommand', () => {
+        const w = storage.autoFix.watches.create({
+          watchId: 'git-w1',
+          repo: 'private-app',
+          branch: 'feat/offline',
+          baseBranch: 'main',
+          verifyCommand: 'pnpm test',
+          forge: 'git',
+          projectPath: '/work/private',
+          triggers: ['ci', 'conflict'],
+          maxAttempts: 3,
+        })
+        expect(w.prNumber).toBeUndefined()
+        expect(w).toMatchObject({
+          watchId: 'git-w1',
+          repo: 'private-app',
+          branch: 'feat/offline',
+          baseBranch: 'main',
+          verifyCommand: 'pnpm test',
+          forge: 'git',
+        })
+        expect(storage.autoFix.watches.findByBranch('/work/private', 'feat/offline')?.watchId).toBe(
+          'git-w1',
+        )
+        expectStorageError(
+          () =>
+            storage.autoFix.watches.create({
+              watchId: 'git-w2',
+              repo: 'private-app',
+              branch: 'feat/offline',
+              projectPath: '/work/private',
+              triggers: ['conflict'],
+              maxAttempts: 3,
+            }),
+          StorageErrorCode.Conflict,
+        )
+        const cleared = storage.autoFix.watches.update('git-w1', { verifyCommand: null })
+        expect(cleared.verifyCommand).toBeUndefined()
+      })
     })
 
     describe('transaction', () => {

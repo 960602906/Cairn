@@ -67,7 +67,10 @@ import {
   createGithubService,
   createGithubTokenResolver,
   normalizeGithubApiBase,
+  readGitCredentialToken,
 } from './services/github-service.js'
+import { createGitlabService, createGitlabTokenResolver } from './services/gitlab-service.js'
+import { createForgeService } from './services/forge-service.js'
 import { createAutoFixService } from './services/auto-fix-service.js'
 import { createSessionEventService } from './services/event-service.js'
 import { createInspectService } from './services/inspect-service.js'
@@ -261,15 +264,24 @@ const credentials = createLocalKeyStore({
   onError: reportError,
 })
 knownSecrets = () => credentials.knownSecrets()
-/** GitHub 只读接入（M8-01）：令牌自动解析，界面不提供凭据配置。 */
+/** 代码托管平台可选增强（GitHub / GitLab）；无凭据或私有 Git 时自动修复退回到纯 Git 模式。 */
 const githubApiBase = app.isPackaged
   ? undefined
   : normalizeGithubApiBase(process.env['CAIRN_GITHUB_API_URL'])
-/** 令牌静默解析：GH_TOKEN / GITHUB_TOKEN → 本机 `gh auth token`。 */
-const resolveGithubToken = createGithubTokenResolver()
+const readCredential = (host: string) => readGitCredentialToken(host, gitOptions.gitBinary ?? 'git')
+const resolveGithubToken = createGithubTokenResolver({ readGitCredential: readCredential })
+const resolveGitlabToken = createGitlabTokenResolver({ readGitCredential: readCredential })
 const github = createGithubService({
   resolveToken: resolveGithubToken,
   ...(githubApiBase === undefined ? {} : { apiBase: githubApiBase }),
+})
+const gitlab = createGitlabService({ resolveToken: resolveGitlabToken })
+const forge = createForgeService({
+  github,
+  gitlab,
+  hasGithubToken: resolveGithubToken,
+  hasGitlabToken: resolveGitlabToken,
+  forcedGithubApi: githubApiBase !== undefined,
 })
 const settings = createSettingsService({
   file: paths.settings,
@@ -504,6 +516,13 @@ const watchPullRequestPresetRules: readonly PermissionRule[] = [
     match: { tool: 'watch_pull_request' },
     source: 'preset',
   },
+  {
+    id: 'autofix.preset.watch_branch',
+    scope: 'global',
+    effect: 'allow',
+    match: { tool: 'watch_branch' },
+    source: 'preset',
+  },
 ]
 const supervisor = createHostSupervisor({
   spawn: createUtilityHostSpawner({
@@ -559,12 +578,15 @@ const supervisor = createHostSupervisor({
     if (!autoFixRef.service) throw new RpcError('run.unsupported')
     return autoFixRef.service.push(sessionId)
   },
-  // 普通会话为刚创建的 PR 开启监视（静默加入后台自动修复队列）
+  // 普通会话开启自动修复监视（PR 或纯 Git 分支）
   watchPullRequest: async (sessionId, input) => {
     if (!autoFixRef.service) throw new RpcError('run.unsupported')
     const watch = await autoFixRef.service.watchFromSession(sessionId, {
-      repo: input.repo,
-      prNumber: input.prNumber,
+      ...(input.repo === undefined ? {} : { repo: input.repo }),
+      ...(input.prNumber === undefined ? {} : { prNumber: input.prNumber }),
+      ...(input.branch === undefined ? {} : { branch: input.branch }),
+      ...(input.baseBranch === undefined ? {} : { baseBranch: input.baseBranch }),
+      ...(input.verifyCommand === undefined ? {} : { verifyCommand: input.verifyCommand }),
       ...(input.triggers === undefined ? {} : { triggers: [...input.triggers] }),
     })
     return { ...watch, triggers: [...watch.triggers] }
@@ -844,11 +866,12 @@ projects.ensureDefault()
 const autoFix = createAutoFixService({
   storage,
   events,
-  github,
+  github: forge,
   sessions,
   git: projectGit,
   worktreesRoot: paths.autoFixWorktrees,
-  githubToken: resolveGithubToken,
+  githubToken: (host) =>
+    host?.toLowerCase().includes('gitlab') ? resolveGitlabToken(host) : resolveGithubToken(host),
   onJobFinished: (job, watch) => {
     if (settings.get().activityNotifications === false) return
     if (BrowserWindow.getAllWindows().some((window) => window.isVisible() && window.isFocused())) {
@@ -857,7 +880,10 @@ const autoFix = createAutoFixService({
     if (!Notification.isSupported()) return
     try {
       const english = settings.get().locale === 'en-US'
-      const target = `${watch.repo}#${watch.prNumber}`
+      const target =
+        watch.prNumber !== undefined
+          ? `${watch.repo}#${watch.prNumber}`
+          : `${watch.repo}:${watch.branch ?? ''}`
       const title = english ? 'Cairn auto-fix' : 'Cairn 自动修复'
       const body =
         job.status === 'passed'
