@@ -871,6 +871,7 @@
   "activity.autoFixSection": "Auto-fix",
   "activity.noneAutoFix": "No repairs are running for the watched pull requests yet.",
   "activity.autoFixItem": "Auto-fix: {{repo}}#{{number}}",
+  "activity.autoFixBranch": "Auto-fix: {{target}}",
   "activity.autoFixTrigger": "Trigger: {{trigger}}",
   "activity.autoFixAttempt": "Attempt {{attempt}}/{{max}}",
   "activity.completedItem": "Recently completed: {{session}}",

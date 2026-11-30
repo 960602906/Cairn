@@ -15,6 +15,7 @@
  * 不依赖 Electron：Git、GitHub、会话与时间来源都由调用方注入。
  */
 import { existsSync, lstatSync, mkdirSync, symlinkSync } from 'node:fs'
+import { spawn } from 'node:child_process'
 import { basename, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import {
@@ -24,6 +25,7 @@ import {
   GITHUB_REPO_PATTERN,
   GithubErrorCode,
   RpcError,
+  type AutoFixForge,
   type AutoFixJob,
   type AutoFixJobStatus,
   type AutoFixSessionContext,
@@ -66,22 +68,27 @@ export interface AutoFixServiceOptions {
   }
   readonly events: Pick<SessionEventService, 'publish' | 'subscribe'> &
     Partial<Pick<SessionEventService, 'readAfter'>>
-  /** 只用到 PR 快照、失败日志与评审意见，以及按分支自动发现 PR。 */
+  /** 可选代码托管平台客户端（GitHub / GitLab 等）；仅用于读云端 PR/MR 与 CI/评审意见。 */
   readonly github: Pick<GithubService, 'pullRequest' | 'checkLog' | 'reviewComments'> &
     Partial<Pick<GithubService, 'allComments' | 'openPullRequestByBranch'>>
   readonly sessions: Pick<SessionManager, 'prompt' | 'abort'>
   readonly git: GitRunner
   /** `<userData>/autofix-worktrees`。 */
   readonly worktreesRoot: string
-  /** 读取 GitHub 令牌（M8-03）；只注入一次推送/拉取子进程的环境，不经过宿主与日志。 */
-  readonly githubToken?: () => Promise<string | undefined>
+  /** 可选令牌兜底（按域名解析）；当用户本地 `git` 已配置 SSH / 凭据助手时不会用到。 */
+  readonly githubToken?: (host?: string) => Promise<string | undefined>
+  /** 纯 Git 模式下在隔离工作区执行本地验证命令；测试可替换。 */
+  readonly runVerify?: (
+    cwd: string,
+    command: string,
+  ) => Promise<{ readonly code: number; readonly output: string }>
   /** 任务通过或放弃时通知用户（M8-03）；失败不应影响任务本身。 */
   readonly onJobFinished?: (job: AutoFixJob, watch: PullRequestWatchRecord) => void
   /** 轮询间隔，默认 60 秒。 */
   readonly intervalMs?: number
   /** 全局并发修复上限，默认 2。 */
   readonly maxConcurrent?: number
-  /** 按项目分支自动探测关联 PR 的最小间隔，默认 5 分钟。 */
+  /** 按项目分支自动探测关联 PR/分支的最小间隔，默认 5 分钟。 */
   readonly discoveryIntervalMs?: number
   readonly now?: () => number
   readonly createId?: () => string
@@ -91,8 +98,11 @@ export interface AutoFixServiceOptions {
 export interface AutoFixCommands {
   status(): AutoFixStatus
   addWatch(input: {
-    repo: string
-    prNumber: number
+    repo?: string | undefined
+    prNumber?: number | undefined
+    branch?: string | undefined
+    baseBranch?: string | undefined
+    verifyCommand?: string | undefined
     projectPath: string
     triggers?: AutoFixTrigger[] | undefined
     maxAttempts?: number | undefined
@@ -106,12 +116,18 @@ export interface AutoFixCommands {
   removeWatch(input: { watchId: string }): Promise<AutoFixStatus>
   setPaused(input: { paused: boolean }): AutoFixStatus
   /**
-   * 由普通会话为刚创建的 PR 开启监视（会话内“开启自动修复”）：本地仓库取自会话，先确认 PR 可读
-   * （同时验证 GitHub 已连接），再建立监视并立即评估一次。
+   * 由普通会话开启自动修复监视：支持平台 PR（`repo + prNumber`）或纯 Git 分支（`branch` + 可选 `verifyCommand`）。
    */
   watchFromSession(
     sessionId: string,
-    input: { repo: string; prNumber: number; triggers?: AutoFixTrigger[] | undefined },
+    input: {
+      repo?: string | undefined
+      prNumber?: number | undefined
+      branch?: string | undefined
+      baseBranch?: string | undefined
+      verifyCommand?: string | undefined
+      triggers?: AutoFixTrigger[] | undefined
+    },
   ): Promise<PullRequestWatchRecord>
 }
 
@@ -232,11 +248,14 @@ export function repairBrief(input: {
       : trigger === 'conflict'
         ? `合并冲突：当前分支与 ${pull.baseRef} 存在冲突`
         : `评审意见：${comments.length} 条新的评审意见`
+  const subject =
+    pull.number > 0
+      ? [`PR：${pull.repo}#${pull.number} ${pull.title}`, `地址：${pull.url}`]
+      : [`仓库分支：${pull.repo} (${pull.headRef} -> ${pull.baseRef})`]
   const lines = [
-    '后台自动修复任务（改代码、运行检查、提交并推送到 PR 分支）',
+    '后台自动修复任务（改代码、运行检查、提交并推送到远端分支）',
     '',
-    `PR：${pull.repo}#${pull.number} ${pull.title}`,
-    `地址：${pull.url}`,
+    ...subject,
     headline,
     `本地工作区：${worktree}`,
   ]
@@ -281,26 +300,107 @@ export function repairBrief(input: {
   return lines.join('\n')
 }
 
-/** 从 GitHub remote URL 解析 `owner/name`。 */
-export function parseGithubRepoFromRemote(url: string): string | undefined {
+export interface ParsedGitRemote {
+  readonly host?: string
+  readonly repo: string
+  readonly forge: AutoFixForge
+}
+
+const forgeForHost = (host: string | undefined): AutoFixForge => {
+  if (!host) return 'git'
+  const lower = host.toLowerCase()
+  if (lower === 'github.com' || lower.includes('github')) return 'github'
+  if (lower.includes('gitlab')) return 'gitlab'
+  return 'git'
+}
+
+/** 从任意 Git remote URL（HTTPS/SSH/本地路径）解析仓库名、host 与可选平台类型。 */
+export function parseGitRemote(url: string): ParsedGitRemote | undefined {
   const trimmed = url.trim()
   if (trimmed === '') return undefined
+  let host: string | undefined
   let pathname: string | undefined
   try {
     const parsed = new URL(trimmed)
-    if (parsed.hostname.toLowerCase() !== 'github.com') return undefined
+    host = parsed.hostname || undefined
     pathname = parsed.pathname
   } catch {
-    const scp = /^[^@\s]+@github\.com:(.+)$/i.exec(trimmed)
-    if (!scp) return undefined
-    pathname = scp[1]
+    const scp = /^(?:[^@\s]+@)?([A-Za-z0-9.-]{2,}):(.*)$/.exec(trimmed)
+    if (scp) {
+      host = scp[1]
+      pathname = scp[2]
+    } else {
+      pathname = trimmed
+    }
   }
   if (!pathname) return undefined
   const repo = pathname
+    .replace(/\\/g, '/')
     .replace(/^\/+/, '')
     .replace(/\.git$/i, '')
     .replace(/\/+$/, '')
-  return GITHUB_REPO_PATTERN.test(repo) ? repo : undefined
+  if (repo === '') return undefined
+  return {
+    ...(host === undefined ? {} : { host }),
+    repo,
+    forge: forgeForHost(host),
+  }
+}
+
+/** 从 GitHub remote URL 解析 `owner/name`。 */
+export function parseGithubRepoFromRemote(url: string): string | undefined {
+  const parsed = parseGitRemote(url)
+  if (!parsed || parsed.host?.toLowerCase() !== 'github.com') return undefined
+  return GITHUB_REPO_PATTERN.test(parsed.repo) ? parsed.repo : undefined
+}
+
+const VERIFY_TIMEOUT_MS = 5 * 60_000
+const VERIFY_OUTPUT_MAX = 64 * 1024
+
+function defaultRunVerify(
+  cwd: string,
+  command: string,
+): Promise<{ readonly code: number; readonly output: string }> {
+  return new Promise((resolvePromise) => {
+    const isWin = process.platform === 'win32'
+    const file = isWin ? 'cmd.exe' : '/bin/sh'
+    const args = isWin ? ['/d', '/s', '/c', command] : ['-lc', command]
+    const child = spawn(file, args, {
+      cwd,
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    let output = ''
+    let settled = false
+    const append = (chunk: Buffer) => {
+      if (output.length >= VERIFY_OUTPUT_MAX) return
+      output += chunk.toString('utf8')
+      if (output.length > VERIFY_OUTPUT_MAX) output = output.slice(-VERIFY_OUTPUT_MAX)
+    }
+    child.stdout?.on('data', append)
+    child.stderr?.on('data', append)
+    const timerHandle = setTimeout(() => {
+      if (!settled) {
+        settled = true
+        child.kill()
+        resolvePromise({ code: 1, output: `${output}\nVerification timed out.` })
+      }
+    }, VERIFY_TIMEOUT_MS)
+    child.on('error', (error) => {
+      clearTimeout(timerHandle)
+      if (!settled) {
+        settled = true
+        resolvePromise({ code: 1, output: error.message })
+      }
+    })
+    child.on('close', (code) => {
+      clearTimeout(timerHandle)
+      if (!settled) {
+        settled = true
+        resolvePromise({ code: code ?? 1, output })
+      }
+    })
+  })
 }
 
 function pathPresent(target: string): boolean {
@@ -328,11 +428,11 @@ function errorDetail(error: unknown): string {
  * 推送用的 Git 环境：只对这一次子进程加一个 HTTP 头，令牌不进入命令行参数、事件与日志。
  * base64 可逆，但只存在于该子进程的环境里。
  */
-function pushEnv(token: string): Record<string, string> {
+function pushEnv(token: string, host = 'github.com'): Record<string, string> {
   const basic = Buffer.from(`x-access-token:${token}`).toString('base64')
   return {
     GIT_CONFIG_COUNT: '1',
-    GIT_CONFIG_KEY_0: 'http.https://github.com/.extraheader',
+    GIT_CONFIG_KEY_0: `http.https://${host}/.extraheader`,
     GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${basic}`,
   }
 }
@@ -468,7 +568,7 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
       }
       return
     }
-    if (paused || stopped || github.openPullRequestByBranch === undefined) return
+    if (paused || stopped) return
     if (batch.some((event) => event.type === 'turn.completed')) {
       const session = storage.sessions.get(sessionId)
       if (session?.kind === 'normal') {
@@ -490,23 +590,91 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
     'user.email=cairn@users.noreply.github.com',
   ] as const
 
-  /** 先按用户本地 Git 环境拉取；失败且手头有 GitHub 令牌时用受控头再试一次。 */
-  const fetchOrigin = async (repoDir: string) => {
+  /** 先按用户本地 Git 环境拉取；失败且手头有可选平台令牌时用受控头再试一次。 */
+  const fetchOrigin = async (repoDir: string, host?: string) => {
     const first = await git.run(['-C', repoDir, 'fetch', '--no-tags', 'origin'], {
       allowFail: true,
     })
     if (first.code === 0) return first
     let token: string | undefined
     try {
-      token = await options.githubToken?.()
+      token = await options.githubToken?.(host)
     } catch {
       token = undefined
     }
     if (token === undefined || token.trim() === '') return first
     return git.run(['-C', repoDir, 'fetch', '--no-tags', 'origin'], {
       allowFail: true,
-      env: pushEnv(token),
+      env: pushEnv(token, host),
     })
+  }
+
+  /** 读取项目远端信息与默认基准分支（`origin/HEAD` → `main`/`master`）。 */
+  const inspectProjectGit = async (projectPath: string) => {
+    const remoteRes = await git.run(['-C', projectPath, 'remote', 'get-url', 'origin'], {
+      allowFail: true,
+    })
+    const parsed =
+      remoteRes.code === 0 ? parseGitRemote(remoteRes.stdout.toString('utf8')) : undefined
+    let baseBranch: string | undefined
+    const sym = await git.run(['-C', projectPath, 'symbolic-ref', 'refs/remotes/origin/HEAD'], {
+      allowFail: true,
+    })
+    if (sym.code === 0) {
+      const ref = sym.stdout.toString('utf8').trim()
+      if (ref.startsWith('refs/remotes/origin/')) {
+        baseBranch = ref.slice('refs/remotes/origin/'.length).trim() || undefined
+      }
+    }
+    if (baseBranch === undefined) {
+      for (const candidate of ['main', 'master']) {
+        const has = await git.run(
+          ['-C', projectPath, 'rev-parse', '--verify', `refs/remotes/origin/${candidate}`],
+          { allowFail: true },
+        )
+        if (has.code === 0) {
+          baseBranch = candidate
+          break
+        }
+      }
+    }
+    return {
+      parsed,
+      baseBranch: baseBranch ?? 'main',
+    }
+  }
+
+  /** 纯 Git 检测 `headSha` 与 `baseSha` 是否存在合并冲突，不触碰任何工作区。 */
+  const hasGitMergeConflict = async (
+    projectPath: string,
+    headSha: string,
+    baseSha: string,
+  ): Promise<boolean> => {
+    const ancestor = await git.run(
+      ['-C', projectPath, 'merge-base', '--is-ancestor', baseSha, headSha],
+      { allowFail: true },
+    )
+    if (ancestor.code === 0) return false
+    const modern = await git.run(
+      ['-C', projectPath, 'merge-tree', '--write-tree', headSha, baseSha],
+      { allowFail: true },
+    )
+    if (modern.code === 0) return false
+    if (modern.code === 1) return true
+    // 兼容 Git 2.32~2.37（不支持 `--write-tree`）：回退到经典三路 `git merge-tree`。
+    const mb = await git.run(['-C', projectPath, 'merge-base', headSha, baseSha], {
+      allowFail: true,
+    })
+    if (mb.code !== 0) return false
+    const base = mb.stdout.toString('utf8').trim()
+    if (base === '') return false
+    const legacy = await git.run(['-C', projectPath, 'merge-tree', base, headSha, baseSha], {
+      allowFail: true,
+    })
+    const out = legacy.stdout.toString('utf8')
+    return (
+      out.includes('<<<<<<<') || out.includes('changed in both') || out.includes('added in both')
+    )
   }
 
   /**
@@ -539,15 +707,17 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
     pull: GithubPullRequest,
     trigger: AutoFixTrigger,
   ): Promise<{ directory: string; conflicts: string[] }> => {
-    const fetched = await fetchOrigin(watch.projectPath)
-    if (fetched.code !== 0) {
-      throw new Error(`git fetch 失败：${fetched.stderr.trim()}`)
+    if (watch.remoteHost !== undefined || pull.number > 0) {
+      const fetched = await fetchOrigin(watch.projectPath, watch.remoteHost)
+      if (fetched.code !== 0) {
+        throw new Error(`git fetch 失败：${fetched.stderr.trim()}`)
+      }
     }
     const present = await git.run(
       ['-C', watch.projectPath, 'cat-file', '-e', `${pull.headSha}^{commit}`],
       { allowFail: true },
     )
-    if (present.code !== 0) throw new Error('fetch 之后仍然找不到 PR 的提交')
+    if (present.code !== 0) throw new Error('fetch 之后仍然找不到目标提交')
     const directory = worktreeOf(options.worktreesRoot, watch.watchId)
     if (existsSync(directory)) {
       const reset = await git.run(['-C', directory, 'reset', '--hard', pull.headSha], {
@@ -598,7 +768,11 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
     const parts: string[] = []
     for (const check of failedChecks.slice(0, MAX_FAILED_LOGS_IN_BRIEF)) {
       try {
-        const log = await github.checkLog({ repo: watch.repo, checkRunId: check.id })
+        const log = await github.checkLog({
+          repo: watch.repo,
+          checkRunId: check.id,
+          ...(watch.remoteHost === undefined ? {} : { host: watch.remoteHost }),
+        })
         const tail = log.text.slice(-LOG_TAIL).trim()
         if (tail === '') continue
         parts.push(
@@ -651,6 +825,7 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
     watch: PullRequestWatchRecord,
     pull: GithubPullRequest,
     repair: AutoFixRepair,
+    localLog?: string,
   ) => {
     const previousAttempts = previousAttemptsSummary(watch.watchId)
     const jobId = createId()
@@ -689,11 +864,15 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
           path: watch.projectPath,
         })
       const sessionId = createId()
+      const sessionTitle =
+        watch.prNumber !== undefined
+          ? `自动修复 ${watch.repo}#${watch.prNumber}`
+          : `自动修复 ${watch.repo}:${watch.branch}`
       storage.sessions.create({
         sessionId,
         projectId: project.projectId,
         workspacePath: worktree,
-        title: `自动修复 ${watch.repo}#${watch.prNumber}`,
+        title: sessionTitle,
         kind: 'auto-fix',
       })
       events.publish([
@@ -707,13 +886,13 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
             projectId: project.projectId,
             projectPath: project.path,
             workspacePath: worktree,
-            title: `自动修复 ${watch.repo}#${watch.prNumber}`,
+            title: sessionTitle,
           },
         },
       ])
       storage.autoFix.jobs.update(jobId, { status: 'running', sessionId })
       jobsBySession.set(sessionId, jobId)
-      const log = await failureLog(watch, pull)
+      const log = localLog ?? (await failureLog(watch, pull))
       sessions.prompt({
         sessionId,
         content: [
@@ -749,11 +928,150 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
     }
   }
 
+  const runVerify = options.runVerify ?? defaultRunVerify
+
+  const applyGaveUp = (watch: PullRequestWatchRecord, repair: AutoFixRepair) => {
+    storage.autoFix.watches.update(watch.watchId, {
+      enabled: false,
+      lastSignature: repair.signature,
+      lastEvaluatedAt: now(),
+    })
+    const gaveUpId = createId()
+    storage.autoFix.jobs.create({
+      jobId: gaveUpId,
+      watchId: watch.watchId,
+      trigger: repair.trigger,
+      signature: repair.signature,
+      status: 'gave_up',
+      attempt: watch.attempts,
+    })
+    emit()
+    notifyFinished(gaveUpId, 'gave_up')
+  }
+
+  /** 纯 Git 评估：不依赖托管平台 API，直接按远端分支、本地验证命令与基准冲突触发修复。 */
+  const evaluatePureGit = async (watch: PullRequestWatchRecord) => {
+    const branch = watch.branch
+    if (branch === undefined || branch === '') {
+      storage.autoFix.watches.update(watch.watchId, { lastEvaluatedAt: now() })
+      return
+    }
+    const fetched = await fetchOrigin(watch.projectPath, watch.remoteHost)
+    if (fetched.code !== 0) {
+      reportError(new Error(`git fetch 失败：${fetched.stderr.trim()}`))
+      return
+    }
+    const headRefRes = await git.run(
+      ['-C', watch.projectPath, 'rev-parse', '--verify', `refs/remotes/origin/${branch}`],
+      { allowFail: true },
+    )
+    const localHeadRes =
+      headRefRes.code === 0
+        ? headRefRes
+        : await git.run(
+            ['-C', watch.projectPath, 'rev-parse', '--verify', `refs/heads/${branch}`],
+            {
+              allowFail: true,
+            },
+          )
+    if (localHeadRes.code !== 0) {
+      storage.autoFix.watches.update(watch.watchId, { lastEvaluatedAt: now() })
+      return
+    }
+    const headSha = localHeadRes.stdout.toString('utf8').trim()
+    if (headSha === '') return
+    const info = await inspectProjectGit(watch.projectPath)
+    const baseBranch = watch.baseBranch ?? info.baseBranch
+    const baseRefRes = await git.run(
+      ['-C', watch.projectPath, 'rev-parse', '--verify', `refs/remotes/origin/${baseBranch}`],
+      { allowFail: true },
+    )
+    const baseSha = baseRefRes.code === 0 ? baseRefRes.stdout.toString('utf8').trim() : undefined
+
+    const virtualPull: GithubPullRequest = {
+      repo: watch.repo,
+      number: watch.prNumber ?? 0,
+      title: branch,
+      url: '',
+      state: 'open',
+      draft: false,
+      headRef: branch,
+      headSha,
+      headRepo: watch.repo,
+      baseRef: baseBranch,
+      checks: [],
+    }
+    const pushed = storage.autoFix.jobs
+      .list({ watchId: watch.watchId })
+      .filter((job) => job.status === 'pushed')
+
+    let repair: AutoFixRepair | undefined
+    let verifyLog: string | undefined
+
+    if (watch.triggers.includes('ci') && watch.verifyCommand !== undefined) {
+      const verifySig = `${headSha}:verify`
+      const passedSig = `${headSha}:ok`
+      if (watch.lastSignature !== verifySig && watch.lastSignature !== passedSig) {
+        try {
+          const { directory } = await prepareWorktree(watch, virtualPull, 'ci')
+          const result = await runVerify(directory, watch.verifyCommand)
+          if (result.code !== 0) {
+            verifyLog = result.output.slice(-LOG_TAIL).trim()
+            repair = {
+              trigger: 'ci',
+              signature: verifySig,
+              failed: [watch.verifyCommand],
+            }
+          } else {
+            storage.autoFix.watches.update(watch.watchId, { lastSignature: passedSig })
+          }
+        } catch (error) {
+          reportError(error)
+        }
+      } else if (watch.lastSignature === verifySig) {
+        repair = { trigger: 'ci', signature: verifySig, failed: [watch.verifyCommand] }
+      }
+    }
+
+    if (repair === undefined && watch.triggers.includes('conflict') && baseSha) {
+      const hasConflict = await hasGitMergeConflict(watch.projectPath, headSha, baseSha)
+      if (hasConflict) {
+        repair = { trigger: 'conflict', signature: `${headSha}:${baseSha}`, failed: [] }
+      }
+    }
+
+    if (pushed.length > 0 && repair === undefined) {
+      for (const job of pushed) storage.autoFix.jobs.update(job.jobId, { status: 'passed' })
+      storage.autoFix.watches.update(watch.watchId, { lastEvaluatedAt: now() })
+      emit()
+      notifyFinished(pushed[0]!.jobId, 'passed')
+      return
+    }
+    if (repair === undefined || repair.signature === watch.lastSignature) {
+      storage.autoFix.watches.update(watch.watchId, { lastEvaluatedAt: now() })
+      return
+    }
+    if (watch.attempts >= watch.maxAttempts) {
+      applyGaveUp(watch, repair)
+      return
+    }
+    if (paused || stopped || activeJobCount() >= maxConcurrent) return
+    await startRepair(watch, virtualPull, repair, verifyLog)
+  }
+
   const evaluate = async (watch: PullRequestWatchRecord) => {
     if (storage.autoFix.jobs.activeForWatch(watch.watchId) !== undefined) return
+    if (watch.prNumber === undefined || watch.forge === 'git') {
+      await evaluatePureGit(watch)
+      return
+    }
     let pull: GithubPullRequest
     try {
-      pull = await github.pullRequest({ repo: watch.repo, number: watch.prNumber })
+      pull = await github.pullRequest({
+        repo: watch.repo,
+        number: watch.prNumber,
+        ...(watch.remoteHost === undefined ? {} : { host: watch.remoteHost }),
+      })
     } catch (error) {
       handleRateLimitError(error)
       reportError(error)
@@ -768,7 +1086,11 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
     let comments: GithubReviewComment[] | undefined
     if (watch.triggers.includes('comment')) {
       try {
-        comments = await github.reviewComments({ repo: watch.repo, number: watch.prNumber })
+        comments = await github.reviewComments({
+          repo: watch.repo,
+          number: watch.prNumber,
+          ...(watch.remoteHost === undefined ? {} : { host: watch.remoteHost }),
+        })
       } catch (error) {
         // 读不到意见不影响按检查项与冲突判断；下一轮再试。
         handleRateLimitError(error)
@@ -800,22 +1122,7 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
       return
     }
     if (watch.attempts >= watch.maxAttempts) {
-      storage.autoFix.watches.update(watch.watchId, {
-        enabled: false,
-        lastSignature: repair.signature,
-        lastEvaluatedAt: now(),
-      })
-      const gaveUpId = createId()
-      storage.autoFix.jobs.create({
-        jobId: gaveUpId,
-        watchId: watch.watchId,
-        trigger: repair.trigger,
-        signature: repair.signature,
-        status: 'gave_up',
-        attempt: watch.attempts,
-      })
-      emit()
-      notifyFinished(gaveUpId, 'gave_up')
+      applyGaveUp(watch, repair)
       return
     }
     // 评估期间用户暂停了监视，或全局并发修复已满：本轮先不动，等下次轮询再排队。
@@ -823,11 +1130,12 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
     await startRepair(watch, pull, repair)
   }
 
-  /** 按项目当前分支自动探测同仓 open PR，静默加入后台监视。 */
+  /**
+   * 按项目当前分支自动探测：优先可选平台 PR/MR（有凭据时），
+   * 否则退回纯 Git 底座探测（只要分支已推送到 `origin` 就可自动修冲突）。
+   */
   const discoverProject = async (projectPath: string, force = false): Promise<boolean> => {
     if (paused || stopped || now() < rateLimitedUntil) return false
-    const finder = github.openPullRequestByBranch
-    if (finder === undefined) return false
     if (storage.autoFix.watches.list().length >= AUTO_FIX_MAX_WATCHES) return false
     try {
       const branchRes = await git.run(['-C', projectPath, 'rev-parse', '--abbrev-ref', 'HEAD'], {
@@ -842,38 +1150,93 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
         return false
       }
       discoveryCheckedAt.set(key, now())
-      const remoteRes = await git.run(['-C', projectPath, 'remote', 'get-url', 'origin'], {
-        allowFail: true,
-      })
-      if (remoteRes.code !== 0) return false
-      const repo = parseGithubRepoFromRemote(remoteRes.stdout.toString('utf8'))
-      if (repo === undefined) return false
-      const pull = await finder({ repo, headBranch: branch })
-      if (pull === undefined || pull.draft) return false
-      if (dismissedPrs.has(`${repo}#${pull.number}`)) return false
-      if (storage.autoFix.watches.findByPullRequest(repo, pull.number) !== undefined) return false
+      const { parsed, baseBranch } = await inspectProjectGit(projectPath)
+      if (parsed === undefined) return false
+
+      const finder = github.openPullRequestByBranch
+      let tryPureGit = parsed.forge === 'git' || finder === undefined
+      if (!tryPureGit && finder !== undefined) {
+        try {
+          const pull = await finder({
+            repo: parsed.repo,
+            headBranch: branch,
+            ...(parsed.host === undefined ? {} : { host: parsed.host }),
+          })
+          if (pull !== undefined) {
+            if (pull.draft) return false
+            if (dismissedPrs.has(`${parsed.repo}#${pull.number}`)) return false
+            if (storage.autoFix.watches.findByPullRequest(parsed.repo, pull.number) !== undefined) {
+              return false
+            }
+            const existingBranchWatch = storage.autoFix.watches.findByBranch?.(projectPath, branch)
+            if (existingBranchWatch !== undefined) {
+              storage.autoFix.watches.update(existingBranchWatch.watchId, {
+                prNumber: pull.number,
+                forge: parsed.forge,
+                ...(parsed.host === undefined ? {} : { remoteHost: parsed.host }),
+              })
+              emit()
+              return true
+            }
+            if (storage.autoFix.watches.list().length >= AUTO_FIX_MAX_WATCHES) return false
+            storage.autoFix.watches.create({
+              watchId: createId(),
+              repo: parsed.repo,
+              prNumber: pull.number,
+              branch,
+              baseBranch,
+              forge: parsed.forge,
+              ...(parsed.host === undefined ? {} : { remoteHost: parsed.host }),
+              projectPath,
+              triggers: ['ci', 'conflict'],
+              maxAttempts: AUTO_FIX_DEFAULT_ATTEMPTS,
+            })
+            emit()
+            return true
+          }
+          return false
+        } catch (error) {
+          handleRateLimitError(error)
+          if (error instanceof RpcError && error.code === GithubErrorCode.NotConnected) {
+            // 没有托管平台凭据时，无感降级到纯 Git 分支探测。
+            tryPureGit = true
+          } else {
+            reportError(error)
+            return false
+          }
+        }
+      }
+
+      if (!tryPureGit) return false
+      if (branch === baseBranch) return false
+      if (dismissedPrs.has(`git:${projectPath}\0${branch}`)) return false
+      if (storage.autoFix.watches.findByBranch?.(projectPath, branch) !== undefined) return false
       if (storage.autoFix.watches.list().length >= AUTO_FIX_MAX_WATCHES) return false
+      const lsRemote = await git.run(
+        ['-C', projectPath, 'ls-remote', '--heads', 'origin', `refs/heads/${branch}`],
+        { allowFail: true },
+      )
+      if (lsRemote.code !== 0 || lsRemote.stdout.toString('utf8').trim() === '') return false
       storage.autoFix.watches.create({
         watchId: createId(),
-        repo,
-        prNumber: pull.number,
+        repo: parsed.repo,
+        branch,
+        baseBranch,
+        forge: 'git',
+        ...(parsed.host === undefined ? {} : { remoteHost: parsed.host }),
         projectPath,
-        triggers: ['ci', 'conflict'],
+        triggers: ['conflict'],
         maxAttempts: AUTO_FIX_DEFAULT_ATTEMPTS,
       })
       emit()
       return true
     } catch (error) {
-      handleRateLimitError(error)
-      if (!(error instanceof RpcError) || error.code !== GithubErrorCode.NotConnected) {
-        reportError(error)
-      }
+      reportError(error)
       return false
     }
   }
 
   const discoverProjects = async () => {
-    if (github.openPullRequestByBranch === undefined) return
     const projects = storage.projects.list?.() ?? []
     for (const project of projects) {
       if (stopped || paused || now() < rateLimitedUntil) return
@@ -921,25 +1284,48 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
   /** 建立一条监视并立即评估一次；重复与上限在这里统一拒绝。 */
   const createWatch = (input: {
     repo: string
-    prNumber: number
+    prNumber?: number | undefined
+    branch?: string | undefined
+    baseBranch?: string | undefined
+    verifyCommand?: string | undefined
+    forge?: AutoFixForge | undefined
+    remoteHost?: string | undefined
     projectPath: string
     triggers?: readonly AutoFixTrigger[] | undefined
     maxAttempts?: number | undefined
   }): PullRequestWatchRecord => {
-    if (storage.autoFix.watches.findByPullRequest(input.repo, input.prNumber) !== undefined) {
+    if (
+      input.prNumber !== undefined &&
+      storage.autoFix.watches.findByPullRequest(input.repo, input.prNumber) !== undefined
+    ) {
       throw new RpcError(AutoFixErrorCode.Duplicate, {
         repo: input.repo,
         prNumber: input.prNumber,
       })
     }
+    if (
+      input.branch !== undefined &&
+      storage.autoFix.watches.findByBranch?.(input.projectPath, input.branch) !== undefined
+    ) {
+      throw new RpcError(AutoFixErrorCode.Duplicate, {
+        repo: input.repo,
+        branch: input.branch,
+      })
+    }
     if (storage.autoFix.watches.list().length >= AUTO_FIX_MAX_WATCHES) {
       throw new RpcError(AutoFixErrorCode.TooMany, { max: AUTO_FIX_MAX_WATCHES })
     }
-    dismissedPrs.delete(`${input.repo}#${input.prNumber}`)
+    if (input.prNumber !== undefined) dismissedPrs.delete(`${input.repo}#${input.prNumber}`)
+    if (input.branch !== undefined) dismissedPrs.delete(`git:${input.projectPath}\0${input.branch}`)
     const watch = storage.autoFix.watches.create({
       watchId: createId(),
       repo: input.repo,
-      prNumber: input.prNumber,
+      ...(input.prNumber === undefined ? {} : { prNumber: input.prNumber }),
+      ...(input.branch === undefined ? {} : { branch: input.branch }),
+      ...(input.baseBranch === undefined ? {} : { baseBranch: input.baseBranch }),
+      ...(input.verifyCommand === undefined ? {} : { verifyCommand: input.verifyCommand }),
+      ...(input.forge === undefined ? {} : { forge: input.forge }),
+      ...(input.remoteHost === undefined ? {} : { remoteHost: input.remoteHost }),
       projectPath: input.projectPath,
       triggers: input.triggers ?? ['ci', 'conflict'],
       maxAttempts: input.maxAttempts ?? AUTO_FIX_DEFAULT_ATTEMPTS,
@@ -953,7 +1339,13 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
     contextFor(sessionId) {
       const job = storage.autoFix.jobs.getBySession(sessionId)
       const watch = job === undefined ? undefined : storage.autoFix.watches.get(job.watchId)
-      return watch === undefined ? undefined : { repo: watch.repo, prNumber: watch.prNumber }
+      return watch === undefined
+        ? undefined
+        : {
+            repo: watch.repo,
+            ...(watch.prNumber === undefined ? {} : { prNumber: watch.prNumber }),
+            ...(watch.branch === undefined ? {} : { branch: watch.branch }),
+          }
     },
 
     async commit(sessionId, { message }) {
@@ -996,52 +1388,77 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
           reason: 'The auto-fix worktree is missing.',
         })
       }
-      // 先取远端最新状态：推送目标与分叉判断都以这次读取为准。
-      const fetched = await git.run(['-C', directory, 'fetch', '--no-tags', 'origin'], {
-        allowFail: true,
-      })
+      const fetched = await fetchOrigin(directory, watch.remoteHost)
       if (fetched.code !== 0) {
         throw new RpcError(AutoFixGitErrorCode.PushFailed, {
           reason: errorDetail(new Error(fetched.stderr)),
         })
       }
-      let pull: GithubPullRequest
-      try {
-        pull = await github.pullRequest({ repo: watch.repo, number: watch.prNumber })
-      } catch (error) {
-        throw new RpcError(AutoFixGitErrorCode.PushFailed, { reason: errorDetail(error) })
+
+      let baseSha: string | undefined
+      let targetBranch: string | undefined
+      if (watch.prNumber !== undefined && watch.forge !== 'git') {
+        let pull: GithubPullRequest
+        try {
+          pull = await github.pullRequest({
+            repo: watch.repo,
+            number: watch.prNumber,
+            ...(watch.remoteHost === undefined ? {} : { host: watch.remoteHost }),
+          })
+        } catch (error) {
+          throw new RpcError(AutoFixGitErrorCode.PushFailed, { reason: errorDetail(error) })
+        }
+        if (pull.state !== 'open') {
+          throw new RpcError(AutoFixGitErrorCode.PushDenied, {
+            reason: 'The pull request is not open.',
+          })
+        }
+        // 只推送与 PR/MR 同仓库的分支：fork 的同名分支（例如也叫 `main`）不能推到基准仓库。
+        if (pull.headRepo !== watch.repo) {
+          throw new RpcError(AutoFixGitErrorCode.PushDenied, {
+            reason: 'The pull request comes from a fork; only same-repository branches are pushed.',
+          })
+        }
+        baseSha = pull.headSha
+        targetBranch = pull.headRef
+      } else {
+        targetBranch = watch.branch
+        if (targetBranch === undefined || targetBranch === '') {
+          throw new RpcError(AutoFixGitErrorCode.PushFailed, {
+            reason: 'The target branch is missing.',
+          })
+        }
+        const remoteTip = await git.run(
+          ['-C', directory, 'rev-parse', '--verify', `refs/remotes/origin/${targetBranch}`],
+          { allowFail: true },
+        )
+        if (remoteTip.code === 0) {
+          baseSha = remoteTip.stdout.toString('utf8').trim() || undefined
+        }
       }
-      if (pull.state !== 'open') {
-        throw new RpcError(AutoFixGitErrorCode.PushDenied, {
-          reason: 'The pull request is not open.',
+
+      if (baseSha !== undefined) {
+        const present = await git.run(['-C', directory, 'cat-file', '-e', `${baseSha}^{commit}`], {
+          allowFail: true,
         })
+        if (present.code !== 0) {
+          throw new RpcError(AutoFixGitErrorCode.PushDenied, {
+            reason: 'The current remote branch head is not available locally; fetch and retry.',
+          })
+        }
+        // 本地提交必须从远端当前 head 派生：不允许改写已推送的历史，也不允许推别的历史。
+        const ancestor = await git.run(
+          ['-C', directory, 'merge-base', '--is-ancestor', baseSha, 'HEAD'],
+          { allowFail: true },
+        )
+        if (ancestor.code !== 0) {
+          throw new RpcError(AutoFixGitErrorCode.PushDenied, {
+            reason:
+              'Local commits do not descend from the remote branch head; do not rewrite history.',
+          })
+        }
       }
-      // 只推送与 PR 同仓库的分支：fork 的同名分支（例如也叫 `main`）不能推到基准仓库。
-      if (pull.headRepo !== watch.repo) {
-        throw new RpcError(AutoFixGitErrorCode.PushDenied, {
-          reason: 'The pull request comes from a fork; only same-repository branches are pushed.',
-        })
-      }
-      const present = await git.run(
-        ['-C', directory, 'cat-file', '-e', `${pull.headSha}^{commit}`],
-        { allowFail: true },
-      )
-      if (present.code !== 0) {
-        throw new RpcError(AutoFixGitErrorCode.PushDenied, {
-          reason: 'The current pull request head is not available locally; fetch and retry.',
-        })
-      }
-      // 本地提交必须从 PR 的当前 head 派生：不允许改写已推送的历史，也不允许推别的历史。
-      const ancestor = await git.run(
-        ['-C', directory, 'merge-base', '--is-ancestor', pull.headSha, 'HEAD'],
-        { allowFail: true },
-      )
-      if (ancestor.code !== 0) {
-        throw new RpcError(AutoFixGitErrorCode.PushDenied, {
-          reason:
-            'Local commits do not descend from the pull request head; do not rewrite history.',
-        })
-      }
+
       const head = await git.run(['-C', directory, 'rev-parse', 'HEAD'], { allowFail: true })
       const sha = head.stdout.toString('utf8').trim()
       if (head.code !== 0 || sha === '') {
@@ -1049,40 +1466,59 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
           reason: 'Could not read the local commit.',
         })
       }
-      if (sha === pull.headSha) throw new RpcError(AutoFixGitErrorCode.NothingToPush)
-      let token: string | undefined
-      try {
-        token = await options.githubToken?.()
-      } catch (error) {
-        throw new RpcError(AutoFixGitErrorCode.PushFailed, { reason: errorDetail(error) })
+      if (baseSha !== undefined && sha === baseSha) {
+        throw new RpcError(AutoFixGitErrorCode.NothingToPush)
       }
-      if (token === undefined || token.trim() === '') {
-        throw new RpcError(AutoFixGitErrorCode.PushFailed, { reason: 'GitHub is not connected.' })
-      }
-      const pushed = await git.run(
-        [
-          '-C',
-          directory,
-          'push',
-          '--no-verify',
-          `https://github.com/${watch.repo}.git`,
-          `HEAD:refs/heads/${pull.headRef}`,
-        ],
-        { allowFail: true, env: pushEnv(token) },
+
+      // 优先用用户本机配置好的 Git 推送（SSH / 凭据助手 / 私有 Git 服务器均通用）。
+      let pushed = await git.run(
+        ['-C', directory, 'push', '--no-verify', 'origin', `HEAD:refs/heads/${targetBranch}`],
+        { allowFail: true },
       )
       if (pushed.code !== 0) {
+        let token: string | undefined
+        try {
+          token = await options.githubToken?.(watch.remoteHost)
+        } catch (error) {
+          throw new RpcError(AutoFixGitErrorCode.PushFailed, { reason: errorDetail(error) })
+        }
+        if (token !== undefined && token.trim() !== '') {
+          const host = watch.remoteHost ?? 'github.com'
+          if (watch.remoteHost !== undefined || GITHUB_REPO_PATTERN.test(watch.repo)) {
+            pushed = await git.run(
+              [
+                '-C',
+                directory,
+                'push',
+                '--no-verify',
+                `https://${host}/${watch.repo}.git`,
+                `HEAD:refs/heads/${targetBranch}`,
+              ],
+              { allowFail: true, env: pushEnv(token, host) },
+            )
+          }
+        }
+      }
+      if (pushed.code !== 0) {
         throw new RpcError(AutoFixGitErrorCode.PushFailed, {
-          reason: errorDetail(new Error(pushed.stderr)),
+          reason: errorDetail(new Error(pushed.stderr || 'git push failed')),
         })
       }
       storage.autoFix.jobs.update(job.jobId, { status: 'pushed' })
       emit()
-      return { sha, branch: pull.headRef }
+      return { sha, branch: targetBranch }
     },
 
     async checkLog(sessionId, input) {
       const { watch } = jobForSession(sessionId)
-      const pull = await github.pullRequest({ repo: watch.repo, number: watch.prNumber })
+      if (watch.prNumber === undefined || watch.forge === 'git') {
+        throw new RpcError('github.log_unavailable')
+      }
+      const pull = await github.pullRequest({
+        repo: watch.repo,
+        number: watch.prNumber,
+        ...(watch.remoteHost === undefined ? {} : { host: watch.remoteHost }),
+      })
       const target =
         input.checkRunId !== undefined
           ? pull.checks.find((c) => c.id === input.checkRunId)
@@ -1099,7 +1535,11 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
         throw new RpcError('github.log_unavailable')
       }
       const checkName = target?.name ?? input.checkName ?? `#${checkRunId}`
-      const full = await github.checkLog({ repo: watch.repo, checkRunId })
+      const full = await github.checkLog({
+        repo: watch.repo,
+        checkRunId,
+        ...(watch.remoteHost === undefined ? {} : { host: watch.remoteHost }),
+      })
       const totalChars = full.text.length
       const maxChars = Math.min(input.maxChars ?? MAX_CHECK_LOG_READ, 50_000)
       const start =
@@ -1119,30 +1559,98 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
 
     async comments(sessionId) {
       const { watch } = jobForSession(sessionId)
+      if (watch.prNumber === undefined || watch.forge === 'git') {
+        return { comments: [] }
+      }
       const reader = github.allComments ?? github.reviewComments
-      const comments = await reader({ repo: watch.repo, number: watch.prNumber })
+      const comments = await reader({
+        repo: watch.repo,
+        number: watch.prNumber,
+        ...(watch.remoteHost === undefined ? {} : { host: watch.remoteHost }),
+      })
       return { comments }
     },
 
     status: snapshot,
 
-    addWatch({ repo, prNumber, projectPath, triggers, maxAttempts }) {
-      createWatch({ repo, prNumber, projectPath, triggers, maxAttempts })
+    addWatch({
+      repo,
+      prNumber,
+      branch,
+      baseBranch,
+      verifyCommand,
+      projectPath,
+      triggers,
+      maxAttempts,
+    }) {
+      createWatch({
+        repo: repo ?? (basename(projectPath) || 'repo'),
+        prNumber,
+        branch,
+        baseBranch,
+        verifyCommand,
+        forge: prNumber === undefined ? 'git' : undefined,
+        projectPath,
+        triggers:
+          triggers ??
+          (prNumber === undefined && verifyCommand === undefined
+            ? ['conflict']
+            : ['ci', 'conflict']),
+        maxAttempts,
+      })
       return snapshot()
     },
 
-    async watchFromSession(sessionId, { repo, prNumber, triggers }) {
+    async watchFromSession(sessionId, input) {
       const session = storage.sessions.get(sessionId)
       if (session === undefined) throw new RpcError('storage.not_found', { sessionId })
       // 只有用户自己的普通会话能开监视；修复会话与试运行不需要也不应该再开。
       if (session.kind !== 'normal') throw new RpcError(AutoFixGitErrorCode.NotAutoFix)
-      // 先读一次 PR：令牌无效、仓库或编号不对时直接报错，不留下一个永远触发不了的监视。
-      await github.pullRequest({ repo, number: prNumber })
+      const gitInfo = await inspectProjectGit(session.projectPath)
+      if (input.prNumber !== undefined && input.repo !== undefined) {
+        const pull = await github.pullRequest({
+          repo: input.repo,
+          number: input.prNumber,
+          ...(gitInfo.parsed?.host === undefined ? {} : { host: gitInfo.parsed.host }),
+        })
+        return createWatch({
+          repo: input.repo,
+          prNumber: input.prNumber,
+          branch: input.branch ?? pull.headRef,
+          baseBranch: input.baseBranch ?? pull.baseRef,
+          ...(input.verifyCommand === undefined ? {} : { verifyCommand: input.verifyCommand }),
+          ...(gitInfo.parsed === undefined ? {} : { forge: gitInfo.parsed.forge }),
+          ...(gitInfo.parsed?.host === undefined ? {} : { remoteHost: gitInfo.parsed.host }),
+          projectPath: session.projectPath,
+          ...(input.triggers === undefined ? {} : { triggers: input.triggers }),
+        })
+      }
+      let branch = input.branch?.trim()
+      if (!branch) {
+        const branchRes = await git.run(
+          ['-C', session.projectPath, 'rev-parse', '--abbrev-ref', 'HEAD'],
+          { allowFail: true },
+        )
+        const current = branchRes.code === 0 ? branchRes.stdout.toString('utf8').trim() : ''
+        if (current && current !== 'HEAD') branch = current
+      }
+      if (!branch) {
+        throw new RpcError(AutoFixGitErrorCode.PushFailed, {
+          reason: 'Could not determine git branch to watch.',
+        })
+      }
+      const repo = input.repo ?? gitInfo.parsed?.repo ?? (basename(session.projectPath) || 'repo')
+      const defaultTriggers: AutoFixTrigger[] =
+        input.verifyCommand !== undefined ? ['ci', 'conflict'] : ['conflict']
       return createWatch({
         repo,
-        prNumber,
+        branch,
+        baseBranch: input.baseBranch ?? gitInfo.baseBranch,
+        ...(input.verifyCommand === undefined ? {} : { verifyCommand: input.verifyCommand }),
+        forge: 'git',
+        ...(gitInfo.parsed?.host === undefined ? {} : { remoteHost: gitInfo.parsed.host }),
         projectPath: session.projectPath,
-        ...(triggers === undefined ? {} : { triggers }),
+        triggers: input.triggers ?? defaultTriggers,
       })
     },
 
@@ -1168,7 +1676,8 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
     async removeWatch({ watchId }) {
       const watch = storage.autoFix.watches.get(watchId)
       if (watch === undefined) throw new RpcError('storage.not_found', { watchId })
-      dismissedPrs.add(`${watch.repo}#${watch.prNumber}`)
+      if (watch.prNumber !== undefined) dismissedPrs.add(`${watch.repo}#${watch.prNumber}`)
+      if (watch.branch !== undefined) dismissedPrs.add(`git:${watch.projectPath}\0${watch.branch}`)
       storage.autoFix.watches.remove(watchId)
       await removeWorktree(watch)
       emit()

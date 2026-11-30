@@ -15,6 +15,7 @@ import type { GitResult, GitRunner } from '@cairn/checkpoint'
 import { createMemoryStorage, type PullRequestWatchRecord, type Storage } from '@cairn/storage'
 import {
   createAutoFixService,
+  parseGitRemote,
   parseGithubRepoFromRemote,
   repairBrief,
   repairTrigger,
@@ -1117,7 +1118,7 @@ describe('auto-fix git tools (M8-03)', () => {
     })
   })
 
-  it('pushes only the PR head branch and keeps the token out of the arguments', async () => {
+  it('pushes only the PR head branch via origin first and falls back to token keeping secrets out of arguments', async () => {
     const service = setup({ token: 'secret-token' })
     const directory = seedSession(service)
     gitByStep()
@@ -1131,8 +1132,35 @@ describe('auto-fix git tools (M8-03)', () => {
       ['-C', directory, 'merge-base', '--is-ancestor', PULL.headSha, 'HEAD'],
       { allowFail: true },
     )
-    const pushCall = gitRun.mock.calls.find(([args]) => (args as string[]).includes('push'))!
-    const argv = pushCall[0] as string[]
+    const originPush = gitRun.mock.calls.find(([args]) => (args as string[]).includes('push'))!
+    expect(originPush[0]).toEqual([
+      '-C',
+      directory,
+      'push',
+      '--no-verify',
+      'origin',
+      'HEAD:refs/heads/fix',
+    ])
+
+    // When native origin push fails, falls back to https URL with token in env only
+    gitRun.mockReset()
+    let pushAttempts = 0
+    gitRun.mockImplementation(async (args: string[]) => {
+      if (args.includes('cat-file')) return gitResult()
+      if (args.includes('merge-base')) return gitResult()
+      if (args.includes('rev-parse'))
+        return { code: 0, stdout: Buffer.from('local123\n'), stderr: '' }
+      if (args.includes('push')) {
+        pushAttempts += 1
+        return pushAttempts === 1 ? gitResult(1, 'auth needed') : gitResult()
+      }
+      return gitResult()
+    })
+    await expect(service.push('s1')).resolves.toEqual({ sha: 'local123', branch: 'fix' })
+    const fallbackPush = gitRun.mock.calls
+      .filter(([args]) => (args as string[]).includes('push'))
+      .at(-1)!
+    const argv = fallbackPush[0] as string[]
     expect(argv).toEqual([
       '-C',
       directory,
@@ -1142,7 +1170,7 @@ describe('auto-fix git tools (M8-03)', () => {
       'HEAD:refs/heads/fix',
     ])
     expect(argv.join(' ')).not.toContain('secret-token')
-    const env = (pushCall[1] as { env: Record<string, string> }).env
+    const env = (fallbackPush[1] as { env: Record<string, string> }).env
     const basic = Buffer.from('x-access-token:secret-token').toString('base64')
     expect(env).toMatchObject({
       GIT_CONFIG_COUNT: '1',
@@ -1189,15 +1217,20 @@ describe('auto-fix git tools (M8-03)', () => {
 
     const withoutToken = setup()
     seedSession(withoutToken)
+    // Native git works without any GitHub token
     gitByStep()
+    await expect(withoutToken.push('s1')).resolves.toEqual({ sha: 'local123', branch: 'fix' })
+
+    // Both native push and missing token fail cleanly
+    gitByStep({ push: gitResult(1, 'auth failed') })
     await expect(withoutToken.push('s1')).rejects.toMatchObject({
       code: 'autofix.push_failed',
-      params: { reason: 'GitHub is not connected.' },
+      params: { reason: 'auth failed' },
     })
 
     const brokenToken = setup()
     seedSession(brokenToken)
-    gitByStep()
+    gitByStep({ push: gitResult(1, 'auth failed') })
     const failing = createAutoFixService({
       storage,
       events,
@@ -1976,5 +2009,285 @@ describe('background auto-fix enhancements', () => {
 
     svc.stop()
     service.stop()
+  })
+
+  it('supports pure-git branch discovery, merge-tree conflicts, local verifyCommand, and native git_push without tokens', async () => {
+    expect(parseGitRemote('git@gitlab.corp.com:team/sub/app.git')).toEqual({
+      host: 'gitlab.corp.com',
+      repo: 'team/sub/app',
+      forge: 'gitlab',
+    })
+    expect(parseGitRemote('ssh://git@git.internal.local/org/repo.git')).toEqual({
+      host: 'git.internal.local',
+      repo: 'org/repo',
+      forge: 'git',
+    })
+    expect(parseGitRemote('/srv/git/my-repo.git')).toEqual({
+      repo: 'srv/git/my-repo',
+      forge: 'git',
+    })
+
+    setup()
+    storage.projects.create({ projectId: 'p-priv', name: 'priv', path: projectPath })
+    storage.sessions.create({
+      sessionId: 'norm-priv',
+      projectId: 'p-priv',
+      workspacePath: projectPath,
+      title: 'norm',
+      kind: 'normal',
+    })
+
+    let headSha = 'aaaa111'
+    let mergeTreeConflict = true
+    const runVerify = vi.fn(async () =>
+      headSha === 'aaaa111'
+        ? { code: 1, output: 'FAIL src/a.test.ts' }
+        : { code: 0, output: 'PASS' },
+    )
+    const onJobFinished = vi.fn()
+
+    gitRun.mockImplementation(async (args: string[]) => {
+      if (args.includes('rev-parse') && args.includes('--abbrev-ref')) {
+        return { code: 0, stdout: Buffer.from('feat/private\n'), stderr: '' }
+      }
+      if (args.includes('remote') && args.includes('get-url')) {
+        return {
+          code: 0,
+          stdout: Buffer.from('ssh://git@git.company.internal/core/app.git\n'),
+          stderr: '',
+        }
+      }
+      if (args.includes('symbolic-ref')) {
+        return { code: 0, stdout: Buffer.from('refs/remotes/origin/main\n'), stderr: '' }
+      }
+      if (args.includes('ls-remote')) {
+        return { code: 0, stdout: Buffer.from(`${headSha}\trefs/heads/feat/private\n`), stderr: '' }
+      }
+      if (args.includes('rev-parse') && args.includes('refs/remotes/origin/feat/private')) {
+        return { code: 0, stdout: Buffer.from(`${headSha}\n`), stderr: '' }
+      }
+      if (args.includes('rev-parse') && args.includes('refs/remotes/origin/main')) {
+        return { code: 0, stdout: Buffer.from('bbbb222\n'), stderr: '' }
+      }
+      if (args.includes('merge-base') && args.includes('--is-ancestor')) {
+        return args.includes('HEAD') ? gitResult(0) : gitResult(1)
+      }
+      if (args.includes('merge-tree') && args.includes('--write-tree')) {
+        return mergeTreeConflict ? gitResult(1, 'CONFLICT') : gitResult(0)
+      }
+      if (args.includes('merge-tree')) {
+        return {
+          code: 0,
+          stdout: Buffer.from(mergeTreeConflict ? 'changed in both\n' : ''),
+          stderr: '',
+        }
+      }
+      if (args.includes('rev-parse') && args.includes('HEAD')) {
+        return { code: 0, stdout: Buffer.from('cccc333\n'), stderr: '' }
+      }
+      if (args.includes('diff') && args.includes('--diff-filter=U')) {
+        return { code: 0, stdout: Buffer.from('README.md\n'), stderr: '' }
+      }
+      if (args.includes('worktree') && args.includes('add')) {
+        const dir = args[args.indexOf('--detach') + 1]
+        if (dir) mkdirSync(dir, { recursive: true })
+      }
+      return gitResult()
+    })
+
+    const svc = createAutoFixService({
+      storage,
+      events,
+      github: {
+        pullRequest: pulls,
+        checkLog: logs,
+        reviewComments: comments,
+      } as unknown as GithubService,
+      sessions: { prompt, abort } as unknown as Pick<SessionManager, 'prompt' | 'abort'>,
+      git: { binary: 'git', run: gitRun } as unknown as GitRunner,
+      worktreesRoot: root,
+      runVerify,
+      onJobFinished,
+      now: () => clock,
+      createId: (() => {
+        let i = 0
+        return () => `pg-${++i}`
+      })(),
+      onError: (error) => errors.push(error),
+    })
+
+    // Auto-discovery picks up private bare-git pushed branch purely via ls-remote
+    await svc.poll()
+    const discovered = storage.autoFix.watches.findByBranch?.(projectPath, 'feat/private')
+    expect(discovered).toBeDefined()
+    expect(discovered?.forge).toBe('git')
+    expect(discovered?.prNumber).toBeUndefined()
+
+    // First poll already started a conflict repair session purely via git merge-tree
+    const job1 = storage.autoFix.jobs.list({ watchId: discovered!.watchId })[0]!
+    expect(job1).toMatchObject({ trigger: 'conflict', status: 'running' })
+    expect(svc.contextFor(job1.sessionId!)).toEqual({
+      repo: 'core/app',
+      branch: 'feat/private',
+    })
+    await expect(svc.comments(job1.sessionId!)).resolves.toEqual({ comments: [] })
+    await expect(svc.checkLog(job1.sessionId!, {})).rejects.toMatchObject({
+      code: 'github.log_unavailable',
+    })
+
+    // Pure git push works natively without GitHub token
+    await expect(svc.push(job1.sessionId!)).resolves.toEqual({
+      sha: 'cccc333',
+      branch: 'feat/private',
+    })
+    headSha = 'cccc333'
+    mergeTreeConflict = false
+    await svc.poll()
+    expect(storage.autoFix.jobs.get(job1.jobId)?.status).toBe('passed')
+    expect(onJobFinished).toHaveBeenCalledTimes(1)
+
+    // Remove and watch explicitly via watchFromSession with local verifyCommand
+    await svc.removeWatch({ watchId: discovered!.watchId })
+    headSha = 'aaaa111'
+    const watchViaTool = await svc.watchFromSession('norm-priv', {
+      verifyCommand: 'pnpm test',
+    })
+    expect(watchViaTool).toMatchObject({
+      repo: 'core/app',
+      branch: 'feat/private',
+      baseBranch: 'main',
+      verifyCommand: 'pnpm test',
+      forge: 'git',
+    })
+    await svc.poll()
+    const verifyJob = storage.autoFix.jobs.list({ watchId: watchViaTool.watchId })[0]!
+    expect(verifyJob.trigger).toBe('ci')
+    const verifyPrompt = (prompt.mock.calls.at(-1)![0] as { content: { text: string }[] })
+      .content[0]!.text
+    expect(verifyPrompt).toContain('FAIL src/a.test.ts')
+
+    // After pushing fixed commit, verify passes -> marked passed
+    await svc.push(verifyJob.sessionId!)
+    headSha = 'cccc333'
+    await svc.poll()
+    expect(storage.autoFix.jobs.get(verifyJob.jobId)?.status).toBe('passed')
+
+    // Edge cases: legacy 3-arg merge-tree fallback (merge-tree --write-tree exit code 2),
+    // master fallback baseBranch, upgrading pure-git watch to PR watch, and real defaultRunVerify
+    expect(parseGitRemote('git@github.corp.com:org/app.git')).toEqual({
+      host: 'github.corp.com',
+      repo: 'org/app',
+      forge: 'github',
+    })
+    expect(parseGitRemote('git@github.com:')).toBeUndefined()
+
+    const bareDir = mkdtempSync(join(tmpdir(), 'cairn-verify-real-'))
+    try {
+      gitRun.mockImplementation(async (args: string[]) => {
+        if (args.includes('symbolic-ref')) return gitResult(1)
+        if (args.includes('rev-parse') && args.includes('refs/remotes/origin/main')) {
+          return gitResult(1)
+        }
+        if (args.includes('rev-parse') && args.includes('refs/remotes/origin/master')) {
+          return { code: 0, stdout: Buffer.from('mast111\n'), stderr: '' }
+        }
+        if (args.includes('rev-parse') && args.includes('refs/remotes/origin/feat/real')) {
+          return { code: 0, stdout: Buffer.from('head111\n'), stderr: '' }
+        }
+        if (args.includes('rev-parse') && args.includes('--abbrev-ref')) {
+          return { code: 0, stdout: Buffer.from('feat/real\n'), stderr: '' }
+        }
+        if (args.includes('remote')) {
+          return { code: 0, stdout: Buffer.from('https://github.com/o/r.git\n'), stderr: '' }
+        }
+        if (args.includes('merge-base') && args.includes('--is-ancestor')) return gitResult(1)
+        if (args.includes('merge-tree') && args.includes('--write-tree'))
+          return gitResult(2, 'usage')
+        if (args.includes('merge-base'))
+          return { code: 0, stdout: Buffer.from('base000\n'), stderr: '' }
+        if (args.includes('merge-tree')) {
+          return { code: 0, stdout: Buffer.from('<<<<<<< conflict\n'), stderr: '' }
+        }
+        if (args.includes('worktree') && args.includes('add')) {
+          const dir = args[args.indexOf('--detach') + 1]
+          if (dir) mkdirSync(dir, { recursive: true })
+        }
+        return gitResult()
+      })
+
+      const openPr = vi.fn(
+        async () =>
+          undefined as
+            | {
+                number: number
+                title: string
+                draft: boolean
+                headRef: string
+              }
+            | undefined,
+      )
+      const realSvc = createAutoFixService({
+        storage,
+        events,
+        github: {
+          pullRequest: pulls,
+          checkLog: logs,
+          reviewComments: comments,
+          openPullRequestByBranch: openPr,
+        } as unknown as GithubService,
+        sessions: { prompt, abort } as unknown as Pick<SessionManager, 'prompt' | 'abort'>,
+        git: { binary: 'git', run: gitRun } as unknown as GitRunner,
+        worktreesRoot: bareDir,
+        now: () => clock,
+        createId: (() => {
+          let k = 0
+          return () => `real-${++k}`
+        })(),
+        onError: (error) => errors.push(error),
+      })
+
+      // Pure-git watch added without repo/prNumber, running real Node verifyCommand that fails
+      realSvc.addWatch({
+        projectPath: bareDir,
+        branch: 'feat/real',
+        verifyCommand: `${JSON.stringify(process.execPath)} -e "console.error('real test fail'); process.exit(2)"`,
+        maxAttempts: 1,
+      })
+      await realSvc.poll()
+      const realWatch = storage.autoFix.watches.findByBranch!(bareDir, 'feat/real')!
+      expect(realWatch.attempts).toBe(1)
+
+      // Force conflict check on maxAttempts -> gave_up via legacy merge-tree
+      storage.autoFix.jobs.update(
+        storage.autoFix.jobs.list({ watchId: realWatch.watchId })[0]!.jobId,
+        {
+          status: 'failed',
+        },
+      )
+      storage.autoFix.watches.update(realWatch.watchId, {
+        lastSignature: 'head111:ok',
+        verifyCommand: null,
+      })
+      await realSvc.poll()
+      expect(storage.autoFix.watches.get(realWatch.watchId)?.enabled).toBe(false)
+
+      // Upgrading pure-git branch watch to PR watch when PR is later discovered
+      storage.projects.update('p-priv', { archived: true })
+      openPr.mockResolvedValueOnce({
+        number: 303,
+        title: 'Upgraded PR',
+        draft: false,
+        headRef: 'feat/real',
+      })
+      clock += 300_001
+      await realSvc.poll()
+      expect(storage.autoFix.watches.get(realWatch.watchId)?.prNumber).toBe(303)
+
+      realSvc.stop()
+    } finally {
+      rmSync(bareDir, { recursive: true, force: true })
+    }
+
+    svc.stop()
   })
 })

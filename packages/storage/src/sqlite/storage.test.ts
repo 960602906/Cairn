@@ -60,6 +60,7 @@ describe('openSqliteStorage', () => {
         '0024_auto-fix-last-comment',
         '0025_session-pinning',
         '0026_session-search',
+        '0027_auto-fix-git-base',
       ],
     })
     storage.close()
@@ -230,6 +231,7 @@ describe('openSqliteStorage', () => {
       '0024_auto-fix-last-comment',
       '0025_session-pinning',
       '0026_session-search',
+      '0027_auto-fix-git-base',
     ])
     expect(storage.projects.get('p1')?.enableProjectSkills).toBe(true)
     storage.close()

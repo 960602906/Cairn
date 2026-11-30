@@ -6,7 +6,9 @@ import {
   createGithubTokenResolver,
   ghAuthCandidates,
   normalizeGithubApiBase,
+  probePosixLoginShellGh,
   readGhAuthToken,
+  readGitCredentialToken,
   runGhAuthToken,
   type FetchLike,
 } from './github-service.js'
@@ -70,12 +72,16 @@ describe('github token resolution', () => {
 })
 
 describe('gh auth token candidates', () => {
-  it('looks in Homebrew paths on macOS', () => {
+  it('looks in Homebrew and MacPorts paths on macOS', () => {
     expect(ghAuthCandidates('darwin', {})).toEqual([
       'gh',
       '/opt/homebrew/bin/gh',
       '/usr/local/bin/gh',
+      '/opt/local/bin/gh',
     ])
+    expect(ghAuthCandidates('darwin', { HOME: '/Users/dev' })).toContain(
+      '/Users/dev/.nix-profile/bin/gh',
+    )
   })
 
   it('looks in common install locations on Linux', () => {
@@ -84,13 +90,23 @@ describe('gh auth token candidates', () => {
       '/usr/bin/gh',
       '/usr/local/bin/gh',
       '/snap/bin/gh',
+      '/home/linuxbrew/.linuxbrew/bin/gh',
+      '/run/current-system/sw/bin/gh',
     ])
   })
 
-  it('looks in the GitHub CLI install folder on Windows', () => {
-    expect(ghAuthCandidates('win32', { ProgramFiles: 'C:\\Program Files' })).toEqual([
+  it('looks in the GitHub CLI and Scoop install folders on Windows', () => {
+    expect(
+      ghAuthCandidates('win32', {
+        ProgramFiles: 'C:\\Program Files',
+        LOCALAPPDATA: 'C:\\Users\\dev\\AppData\\Local',
+        USERPROFILE: 'C:\\Users\\dev',
+      }),
+    ).toEqual([
       'gh.exe',
       'C:\\Program Files\\GitHub CLI\\gh.exe',
+      'C:\\Users\\dev\\AppData\\Local\\Programs\\GitHub CLI\\gh.exe',
+      'C:\\Users\\dev\\scoop\\shims\\gh.exe',
     ])
   })
 
@@ -685,5 +701,91 @@ describe('github service background enhancements', () => {
     await expect(
       missingTitle.openPullRequestByBranch!({ repo: '/r', headBranch: 'feat/x' }),
     ).resolves.toBeUndefined()
+  })
+
+  it('resolves tokens from git credential fill and login shell, and supports enterprise hosts', async () => {
+    await expect(
+      readGitCredentialToken('bad host', 'git', async () => 'password=x\n'),
+    ).resolves.toBeUndefined()
+    await expect(
+      readGitCredentialToken(
+        'github.com',
+        'git',
+        async () => 'username=x\npassword=git-cred-pat\n',
+      ),
+    ).resolves.toBe('git-cred-pat')
+    await expect(
+      readGitCredentialToken('github.com', 'git', async () => 'password=\n'),
+    ).resolves.toBeUndefined()
+    await expect(
+      readGitCredentialToken('github.com', 'git', async () => undefined),
+    ).resolves.toBeUndefined()
+
+    await expect(probePosixLoginShellGh({}, 'win32')).resolves.toBeUndefined()
+    await expect(
+      probePosixLoginShellGh({ SHELL: '/bin/zsh' }, 'darwin', (_f, _a, _o, cb) =>
+        cb(null, 'shell-token\n/custom/bin/gh\n'),
+      ),
+    ).resolves.toEqual({ token: 'shell-token', ghPath: '/custom/bin/gh' })
+    await expect(
+      probePosixLoginShellGh({}, 'linux', (_f, _a, _o, cb) => cb(new Error('fail'), '')),
+    ).resolves.toBeUndefined()
+
+    const fromCred = createGithubTokenResolver({
+      env: {},
+      readGitCredential: async (host) => (host === 'github.corp.com' ? 'corp-token' : undefined),
+      readGhToken: async () => undefined,
+    })
+    await expect(fromCred('github.corp.com')).resolves.toBe('corp-token')
+
+    const fromShell = createGithubTokenResolver({
+      env: {},
+      readGhToken: async () => undefined,
+      readLoginShell: async () => ({ token: 'shell-tok' }),
+    })
+    await expect(fromShell('github.com')).resolves.toBe('shell-tok')
+
+    const fromShellPath = createGithubTokenResolver({
+      env: {},
+      readGhToken: async () => undefined,
+      readLoginShell: async () => ({ ghPath: '/usr/bin/true' }),
+    })
+    await expect(fromShellPath('github.com')).resolves.toBeUndefined()
+
+    const gheGhArgs: string[][] = []
+    await expect(
+      runGhAuthToken(
+        'gh',
+        (_f, args, _o, cb) => {
+          gheGhArgs.push([...args])
+          cb(null, 'ghe-cli-tok\n')
+        },
+        'github.corp.com',
+      ),
+    ).resolves.toBe('ghe-cli-tok')
+    expect(gheGhArgs[0]).toEqual(['auth', 'token', '--hostname', 'github.corp.com'])
+
+    const enterpriseRequests: string[] = []
+    const ghe = createGithubService({
+      resolveToken: tokenResolver('ghe-pat'),
+      fetchImpl: async (input) => {
+        enterpriseRequests.push(input)
+        return json({
+          number: 1,
+          title: 'GHE',
+          draft: false,
+          head: { ref: 'feat/x', repo: { full_name: 'o/r' } },
+        })
+      },
+    })
+    await ghe.openPullRequestByBranch!({
+      repo: 'o/r',
+      headBranch: 'feat/x',
+      host: 'github.corp.com',
+    })
+    expect(enterpriseRequests[0]).toContain('https://github.corp.com/api/v3/repos/o/r/pulls')
+    await expect(
+      ghe.pullRequest({ repo: 'o/r', number: 1, host: 'bad host!' }),
+    ).rejects.toMatchObject({ code: 'github.invalid_response' })
   })
 })

@@ -2541,8 +2541,9 @@ describe('pull request watch tool', () => {
       watches.push(input)
       return {
         watchId: 'w1',
-        repo: input.repo,
-        prNumber: input.prNumber,
+        repo: input.repo ?? 'o/r',
+        ...(input.prNumber === undefined ? {} : { prNumber: input.prNumber }),
+        ...(input.branch === undefined ? {} : { branch: input.branch }),
         projectPath: '/work',
         triggers: ['ci' as const, 'conflict' as const],
         maxAttempts: 3,

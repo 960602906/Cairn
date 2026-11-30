@@ -616,4 +616,53 @@ describe('ActivityView', () => {
     await user.click(within(item).getByRole('button', { name: '停止监视' }))
     expect(removeAutoFixWatch).toHaveBeenCalledWith('w1')
   })
+
+  it('renders pure-git branch watches without a PR number', () => {
+    setup({
+      autofix: {
+        paused: false,
+        watches: [
+          {
+            watchId: 'w-git',
+            repo: 'private-app',
+            branch: 'feat/offline',
+            forge: 'git',
+            projectPath: '/work/private',
+            triggers: ['conflict'],
+            maxAttempts: 3,
+            enabled: true,
+            attempts: 1,
+            createdAt: 1_700_000_000_000,
+          },
+          {
+            watchId: 'w-git-idle',
+            repo: 'private-app',
+            branch: 'feat/idle',
+            forge: 'git',
+            projectPath: '/work/private',
+            triggers: ['conflict'],
+            maxAttempts: 3,
+            enabled: true,
+            attempts: 0,
+            createdAt: 1_700_000_000_000,
+          },
+        ],
+        jobs: [
+          {
+            jobId: 'j-git',
+            watchId: 'w-git',
+            sessionId: 's-git',
+            trigger: 'conflict',
+            signature: 'sig',
+            status: 'running',
+            attempt: 1,
+            createdAt: 1_700_000_000_000,
+            updatedAt: 1_700_000_004_000,
+          },
+        ],
+      },
+    })
+    expect(screen.getByRole('article', { name: '自动修复：private-app:feat/offline' })).toBeTruthy()
+    expect(screen.getByRole('article', { name: '自动修复：private-app:feat/idle' })).toBeTruthy()
+  })
 })

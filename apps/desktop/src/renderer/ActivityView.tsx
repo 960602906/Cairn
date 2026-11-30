@@ -338,6 +338,12 @@ function autoFixTone(status: AutoFixJob['status']): string {
   return 'bg-accent-soft text-accent'
 }
 
+function watchLabel(watch: PullRequestWatch): string {
+  return watch.prNumber !== undefined
+    ? `${watch.repo}#${watch.prNumber}`
+    : `${watch.repo}:${watch.branch ?? ''}`
+}
+
 function AutoFixRow({
   job,
   watch,
@@ -356,17 +362,20 @@ function AutoFixRow({
   const { t } = useTranslation('session')
   const sessionId = job.sessionId
   const canRetry = !watch.enabled || job.status === 'gave_up' || job.status === 'failed'
+  const label = watchLabel(watch)
   return (
     <article
-      aria-label={t('activity.autoFixItem', { repo: watch.repo, number: watch.prNumber })}
+      aria-label={
+        watch.prNumber !== undefined
+          ? t('activity.autoFixItem', { repo: watch.repo, number: watch.prNumber })
+          : t('activity.autoFixBranch', { target: label })
+      }
       className="flex items-start gap-2 rounded-card bg-raise p-3 shadow-1"
     >
       <Wrench aria-hidden className="mt-0.5 size-4 shrink-0 text-fg2" />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-          <h4 className="min-w-0 truncate text-ui font-medium text-fg">
-            {watch.repo}#{watch.prNumber}
-          </h4>
+          <h4 className="min-w-0 truncate text-ui font-medium text-fg">{label}</h4>
           <span className={cn('rounded-[5px] px-1.5 py-0.5 text-[11px]', autoFixTone(job.status))}>
             {t(`autofix.job.status.${job.status}`, { ns: 'settings' })}
           </span>
@@ -429,16 +438,19 @@ function IdleWatchRow({
   readonly busy: boolean
 }) {
   const { t } = useTranslation('session')
+  const label = watchLabel(watch)
   return (
     <article
-      aria-label={t('activity.autoFixItem', { repo: watch.repo, number: watch.prNumber })}
+      aria-label={
+        watch.prNumber !== undefined
+          ? t('activity.autoFixItem', { repo: watch.repo, number: watch.prNumber })
+          : t('activity.autoFixBranch', { target: label })
+      }
       className="flex items-start gap-2 rounded-card bg-raise p-3 shadow-1"
     >
       <Wrench aria-hidden className="mt-0.5 size-4 shrink-0 text-fg2" />
       <div className="min-w-0 flex-1">
-        <h4 className="min-w-0 truncate text-ui font-medium text-fg">
-          {watch.repo}#{watch.prNumber}
-        </h4>
+        <h4 className="min-w-0 truncate text-ui font-medium text-fg">{label}</h4>
         <p className="mt-1 text-note text-fg2">{t('activity.noneAutoFix')}</p>
       </div>
       <button

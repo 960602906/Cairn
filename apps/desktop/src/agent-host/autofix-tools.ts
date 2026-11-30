@@ -7,16 +7,24 @@ import { ToolError, type ToolRegistry } from '@cairn/core'
 import { RpcError, type GithubReviewComment } from '@cairn/protocol'
 
 export const WATCH_PULL_REQUEST_TOOL = 'watch_pull_request'
+export const WATCH_BRANCH_TOOL = 'watch_branch'
 export const PR_CHECK_LOG_TOOL = 'pr_check_log'
 export const PR_COMMENTS_TOOL = 'pr_comments'
 
 /** 主进程建立监视；由宿主注入，测试里用假实现。 */
 export interface PullRequestWatchTools {
   watch(input: {
+    repo?: string | undefined
+    prNumber?: number | undefined
+    branch?: string | undefined
+    baseBranch?: string | undefined
+    verifyCommand?: string | undefined
+    triggers?: ('ci' | 'conflict' | 'comment')[] | undefined
+  }): Promise<{
     repo: string
-    prNumber: number
-    triggers?: ('ci' | 'conflict' | 'comment')[]
-  }): Promise<{ repo: string; prNumber: number }>
+    prNumber?: number | undefined
+    branch?: string | undefined
+  }>
 }
 
 /** 自动修复会话的只读 PR 信息工具；由宿主代理到主进程。 */
@@ -122,6 +130,84 @@ export function registerPullRequestWatchTool(
               {
                 type: 'text',
                 text: `Already watching ${repo}#${prNumber} in the background.`,
+              },
+            ],
+          }
+        }
+        throw toToolError(error)
+      }
+    },
+  })
+
+  registry.register({
+    name: WATCH_BRANCH_TOOL,
+    description:
+      'Register the current or specified Git branch with the background auto-fix service using pure Git (works on any private Git, SSH, GitLab, Gitea, or GitHub repository without needing gh CLI or API tokens). Detects merge conflicts against the base branch and optionally runs a local verification command after commits.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        branch: {
+          type: 'string',
+          description: 'Git branch name to watch. Omit to use the current checked-out branch.',
+          minLength: 1,
+          maxLength: 255,
+        },
+        baseBranch: {
+          type: 'string',
+          description: 'Base branch to check merge conflicts against (for example "main").',
+          minLength: 1,
+          maxLength: 255,
+        },
+        verifyCommand: {
+          type: 'string',
+          description:
+            'Optional local test/build command to verify each commit (for example "pnpm test").',
+          minLength: 1,
+          maxLength: 1000,
+        },
+        repo: {
+          type: 'string',
+          description: 'Optional repository label.',
+          minLength: 1,
+          maxLength: 300,
+        },
+      },
+      additionalProperties: false,
+    },
+    category: 'network',
+    source: { kind: 'builtin' },
+    trust: 'builtin',
+    async execute(input) {
+      const params = input as {
+        branch?: string
+        baseBranch?: string
+        verifyCommand?: string
+        repo?: string
+      }
+      try {
+        const watch = await tools.watch({
+          ...(params.repo === undefined ? {} : { repo: params.repo }),
+          ...(params.branch === undefined ? {} : { branch: params.branch }),
+          ...(params.baseBranch === undefined ? {} : { baseBranch: params.baseBranch }),
+          ...(params.verifyCommand === undefined ? {} : { verifyCommand: params.verifyCommand }),
+          triggers: params.verifyCommand !== undefined ? ['ci', 'conflict'] : ['conflict'],
+        })
+        const target = `${watch.repo}:${watch.branch ?? params.branch ?? 'HEAD'}`
+        return {
+          content: [
+            {
+              type: 'text',
+              text: `Watching Git branch ${target} in the background: conflicts${params.verifyCommand ? ` and "${params.verifyCommand}"` : ''} will be repaired and pushed automatically.`,
+            },
+          ],
+        }
+      } catch (error) {
+        if (error instanceof RpcError && error.code === 'autofix.duplicate') {
+          return {
+            content: [
+              {
+                type: 'text',
+                text: `Already watching branch ${params.branch ?? 'current branch'} in the background.`,
               },
             ],
           }

@@ -41,10 +41,11 @@ const ASK_USER_SECTION = `# Asking the user
 - The user can always type a custom answer, so do not add an "Other" option.
 - The user can dismiss the questions without answering. If that happens, do not ask the same thing again: continue with the most reasonable choice, say which assumption you made, or explain in plain text what you need.`
 
-const PULL_REQUESTS_SECTION = `# Pull requests
-- When the user asks you to commit the work and open a pull request, open it as usual (for example with the GitHub CLI).
+const PULL_REQUESTS_SECTION = `# Pull requests & branch auto-fix
+- When the user asks you to commit the work and open a pull request, open it as usual (for example with the GitHub CLI or remote git push).
 - Once a non-draft pull request exists (or when the user references an open PR they want fixed/maintained), call watch_pull_request directly with the repository (owner/name) and pull request number so the background auto-fix service watches it automatically—do not ask first with ask_user.
-- Never call watch_pull_request for a pull request that does not exist yet or is still a draft, and never more than once for the same pull request.`
+- For any Git repository without GitHub/GitLab API access (private/self-hosted Git servers, SSH remotes, or local test verification), call watch_branch directly with optional branch, baseBranch, and verifyCommand—again do not ask first with ask_user.
+- Never call watch_pull_request for a pull request that does not exist yet or is still a draft, and never more than once for the same target.`
 
 export interface SystemPromptEnvironment {
   /** 操作系统名称，如 `Windows`、`macOS`、`Linux`。 */

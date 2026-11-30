@@ -41,7 +41,10 @@ export interface BackgroundTask {
 export function backgroundTaskTitle(task: BackgroundTask): string {
   if (task.delegation !== undefined) return task.delegation.task
   if (task.job !== undefined) {
-    return task.watch === undefined ? task.job.watchId : `${task.watch.repo}#${task.watch.prNumber}`
+    if (task.watch === undefined) return task.job.watchId
+    return task.watch.prNumber !== undefined
+      ? `${task.watch.repo}#${task.watch.prNumber}`
+      : `${task.watch.repo}:${task.watch.branch ?? ''}`
   }
   return task.command?.command ?? ''
 }
@@ -200,7 +203,9 @@ function useTaskText(task: BackgroundTask): {
       ariaLabel:
         task.watch === undefined
           ? t('background.autoFixFallback', { id: job.watchId })
-          : t('background.autoFixItem', { repo: task.watch.repo, number: task.watch.prNumber }),
+          : task.watch.prNumber !== undefined
+            ? t('background.autoFixItem', { repo: task.watch.repo, number: task.watch.prNumber })
+            : t('background.autoFixFallback', { id: backgroundTaskTitle(task) }),
     }
   }
   const command = task.command!

@@ -25,8 +25,8 @@ import {
   type GithubReviewComment,
 } from '@cairn/protocol'
 
-/** 令牌解析函数：没有可用令牌时返回 `undefined`。 */
-export type GithubTokenResolver = () => Promise<string | undefined>
+/** 令牌解析函数（可按自建域名分别解析）；没有可用令牌时返回 `undefined`。 */
+export type GithubTokenResolver = (host?: string) => Promise<string | undefined>
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
 
@@ -35,7 +35,7 @@ export interface GithubServiceOptions {
   readonly resolveToken: GithubTokenResolver
   /** 默认使用全局 `fetch`。 */
   readonly fetchImpl?: FetchLike
-  /** API 根地址；默认 GitHub 公共 API。端到端测试用 `CAIRN_GITHUB_API_URL` 指向本机假服务。 */
+  /** API 根地址；默认按仓库 host 自动解析（`github.com` 或 `https://<host>/api/v3`）。 */
   readonly apiBase?: string
 }
 
@@ -47,16 +47,25 @@ export interface GithubOpenPullSummary {
 }
 
 export interface GithubService {
-  pullRequest(input: { repo: string; number: number }): Promise<GithubPullRequest>
-  checkLog(input: { repo: string; checkRunId: number }): Promise<GithubCheckLog>
-  /** PR 的行内评审意见，按 id 升序（M8-04）；最多最近 100 条。 */
-  reviewComments(input: { repo: string; number: number }): Promise<GithubReviewComment[]>
-  /** PR 全部评审意见（行内评论 + PR 主楼对话评论 + 评审总结），按来源与 id 排序。 */
-  allComments?(input: { repo: string; number: number }): Promise<GithubReviewComment[]>
-  /** 根据本地分支名自动发现同仓库下已开启的非草稿 PR。 */
+  pullRequest(input: { repo: string; number: number; host?: string }): Promise<GithubPullRequest>
+  checkLog(input: { repo: string; checkRunId: number; host?: string }): Promise<GithubCheckLog>
+  /** PR/MR 的行内评审意见，按 id 升序（M8-04）；最多最近 100 条。 */
+  reviewComments(input: {
+    repo: string
+    number: number
+    host?: string
+  }): Promise<GithubReviewComment[]>
+  /** 全部评审意见（行内评论 + 对话评论 + 评审总结），按来源与 id 排序。 */
+  allComments?(input: {
+    repo: string
+    number: number
+    host?: string
+  }): Promise<GithubReviewComment[]>
+  /** 根据本地分支名自动发现同仓库下已开启的非草稿 PR/MR。 */
   openPullRequestByBranch?(input: {
     repo: string
     headBranch: string
+    host?: string
   }): Promise<GithubOpenPullSummary | undefined>
 }
 
@@ -64,7 +73,13 @@ export interface GithubTokenSources {
   /** 默认是 `process.env`。 */
   readonly env?: Readonly<Record<string, string | undefined>>
   /** 读取 `gh auth token`；测试注入。默认调用本机 `gh`。 */
-  readonly readGhToken?: () => Promise<string | undefined>
+  readonly readGhToken?: (host?: string) => Promise<string | undefined>
+  /** 通过 `git credential fill` 读取 Git 凭据里的密码/令牌。 */
+  readonly readGitCredential?: (host: string) => Promise<string | undefined>
+  /** 当固定路径找不到 `gh` 时，用登录 Shell 兜底解析环境令牌或 `gh` 路径（POSIX）。 */
+  readonly readLoginShell?: (
+    host: string,
+  ) => Promise<{ readonly token?: string; readonly ghPath?: string } | undefined>
 }
 
 /** `gh` 的结果缓存多久；轮询时不必每次都起子进程。 */
@@ -80,18 +95,52 @@ export function ghAuthCandidates(
 ): string[] {
   if (platform === 'win32') {
     const programFiles = env['ProgramFiles']
+    const localAppData = env['LOCALAPPDATA']
+    const userProfile = env['USERPROFILE']
     return [
       'gh.exe',
       ...(programFiles === undefined
         ? []
         : [path.win32.join(programFiles, 'GitHub CLI', 'gh.exe')]),
+      ...(localAppData === undefined
+        ? []
+        : [path.win32.join(localAppData, 'Programs', 'GitHub CLI', 'gh.exe')]),
+      ...(userProfile === undefined
+        ? []
+        : [path.win32.join(userProfile, 'scoop', 'shims', 'gh.exe')]),
     ]
   }
-  if (platform === 'darwin') return ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh']
-  return ['gh', '/usr/bin/gh', '/usr/local/bin/gh', '/snap/bin/gh']
+  const home = env['HOME']
+  const homeCandidates =
+    home === undefined || home === ''
+      ? []
+      : [
+          path.posix.join(home, '.local/bin/gh'),
+          path.posix.join(home, '.nix-profile/bin/gh'),
+          path.posix.join(home, '.local/share/mise/shims/gh'),
+          path.posix.join(home, '.asdf/shims/gh'),
+        ]
+  if (platform === 'darwin') {
+    return [
+      'gh',
+      '/opt/homebrew/bin/gh',
+      '/usr/local/bin/gh',
+      '/opt/local/bin/gh',
+      ...homeCandidates,
+    ]
+  }
+  return [
+    'gh',
+    '/usr/bin/gh',
+    '/usr/local/bin/gh',
+    '/snap/bin/gh',
+    '/home/linuxbrew/.linuxbrew/bin/gh',
+    '/run/current-system/sw/bin/gh',
+    ...homeCandidates,
+  ]
 }
 
-type GhTokenRunner = (file: string) => Promise<string | undefined>
+type GhTokenRunner = (file: string, host?: string) => Promise<string | undefined>
 
 /** 执行一次 `gh`，测试可以替换；参数与 `execFile` 保持一致的最小子集。 */
 export type GhCommandRunner = (
@@ -105,13 +154,85 @@ const execGh: GhCommandRunner = (file, args, options, callback) => {
   execFile(file, args, options, (error, stdout) => callback(error, stdout))
 }
 
+/** 通过 `git credential fill` 从系统凭据助手/Keychain 读取指定 host 的 HTTPS 令牌。 */
+export function readGitCredentialToken(
+  host: string,
+  gitBinary = 'git',
+  run: (file: string, args: readonly string[], stdin: string) => Promise<string | undefined> = (
+    file,
+    args,
+    stdin,
+  ) =>
+    new Promise((resolvePromise) => {
+      const child = execFile(
+        file,
+        [...args],
+        {
+          timeout: 3_000,
+          windowsHide: true,
+          env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' },
+        },
+        (error, stdout) => {
+          resolvePromise(error ? undefined : stdout)
+        },
+      )
+      child.stdin?.end(stdin)
+    }),
+): Promise<string | undefined> {
+  if (!/^[A-Za-z0-9.-]+$/.test(host)) return Promise.resolve(undefined)
+  return run(gitBinary, ['credential', 'fill'], `protocol=https\nhost=${host}\n\n`).then(
+    (stdout) => {
+      if (stdout === undefined) return undefined
+      for (const line of stdout.split(/\r?\n/)) {
+        if (line.startsWith('password=')) {
+          const password = line.slice('password='.length).trim()
+          return password === '' ? undefined : password
+        }
+      }
+      return undefined
+    },
+  )
+}
+
+/** POSIX 登录 Shell 兜底：当常见固定路径找不到 `gh` 且无环境变量时探测一次。 */
+export function probePosixLoginShellGh(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  platform: NodeJS.Platform = process.platform,
+  runner: GhCommandRunner = execGh,
+): Promise<{ readonly token?: string; readonly ghPath?: string } | undefined> {
+  if (platform === 'win32') return Promise.resolve(undefined)
+  const shell = env['SHELL']?.trim() || '/bin/sh'
+  const cmd =
+    'printf "%s\\n%s" "${GH_TOKEN:-${GITHUB_TOKEN:-}}" "$(command -v gh 2>/dev/null || true)"'
+  return new Promise((resolvePromise) => {
+    runner(shell, ['-lc', cmd], { timeout: 3_000, windowsHide: true }, (error, stdout) => {
+      if (error) {
+        resolvePromise(undefined)
+        return
+      }
+      const [tokenRaw, ghRaw] = stdout.split(/\r?\n/)
+      const token = tokenRaw?.trim()
+      const ghPath = ghRaw?.trim()
+      resolvePromise({
+        ...(token ? { token } : {}),
+        ...(ghPath ? { ghPath } : {}),
+      })
+    })
+  })
+}
+
 /** 从单个 `gh` 可执行文件读取令牌；没装、未登录、超时或输出为空都返回 `undefined`。 */
 export function runGhAuthToken(
   file: string,
   run: GhCommandRunner = execGh,
+  host?: string,
 ): Promise<string | undefined> {
+  const args =
+    host !== undefined && host !== 'github.com'
+      ? ['auth', 'token', '--hostname', host]
+      : ['auth', 'token']
   return new Promise((resolvePromise) => {
-    run(file, ['auth', 'token'], { timeout: 5_000, windowsHide: true }, (error, stdout) => {
+    run(file, args, { timeout: 5_000, windowsHide: true }, (error, stdout) => {
       if (error) {
         resolvePromise(undefined)
         return
@@ -125,29 +246,57 @@ export function runGhAuthToken(
 /** 依次尝试候选路径，返回第一个非空令牌。 */
 export async function readGhAuthToken(
   candidates: readonly string[] = ghAuthCandidates(),
-  run: GhTokenRunner = runGhAuthToken,
+  run: GhTokenRunner = (file, host) => runGhAuthToken(file, execGh, host),
+  host?: string,
 ): Promise<string | undefined> {
   for (const candidate of candidates) {
-    const token = await run(candidate)
+    const token = await run(candidate, host)
     if (token !== undefined && token !== '') return token
   }
   return undefined
 }
 
 /**
- * 自动解析 GitHub 令牌：环境变量优先，其次使用本机 `gh auth token`。
- * 只要用户在该环境里能提交/创建 PR，自动修复就能直接工作。
+ * 自动解析 GitHub 令牌：环境变量优先，其次 Git 凭据助手 (`git credential fill`)，
+ * 再问本机 `gh auth token`（包含包管理器路径与 POSIX 登录 Shell 兜底）。
  */
 export function createGithubTokenResolver(sources: GithubTokenSources = {}): GithubTokenResolver {
-  let cached: { readonly value: string | undefined; readonly at: number } | undefined
-  return async () => {
+  const cachedByHost = new Map<
+    string,
+    { readonly value: string | undefined; readonly at: number }
+  >()
+  return async (host = 'github.com') => {
     const env = sources.env ?? process.env
     const fromEnv = (env['GH_TOKEN'] ?? env['GITHUB_TOKEN'])?.trim()
     if (fromEnv !== undefined && fromEnv !== '') return fromEnv
+    const key = host.toLowerCase()
     const now = Date.now()
-    if (cached !== undefined && now - cached.at < GH_TOKEN_TTL_MS) return cached.value
-    const value = await (sources.readGhToken ?? readGhAuthToken)()
-    cached = { value, at: now }
+    const hit = cachedByHost.get(key)
+    if (hit !== undefined && now - hit.at < GH_TOKEN_TTL_MS) return hit.value
+
+    let value: string | undefined
+    if (sources.readGitCredential !== undefined) {
+      value = await sources.readGitCredential(host)
+    }
+    if (!value) {
+      value = await (
+        sources.readGhToken ?? ((h) => readGhAuthToken(ghAuthCandidates(), undefined, h))
+      )(host)
+    }
+    if (!value) {
+      const shellProbe =
+        sources.readLoginShell !== undefined
+          ? await sources.readLoginShell(host)
+          : sources.env === undefined
+            ? await probePosixLoginShellGh()
+            : undefined
+      if (shellProbe?.token) {
+        value = shellProbe.token
+      } else if (shellProbe?.ghPath) {
+        value = await runGhAuthToken(shellProbe.ghPath, execGh, host)
+      }
+    }
+    cachedByHost.set(key, { value, at: now })
     return value
   }
 }
@@ -272,7 +421,7 @@ function toCheckRun(raw: CheckRunResponse): GithubCheckRun | undefined {
 }
 
 /** 日志文本只保留末尾，失败原因通常在最后。 */
-function clip(textValue: string): { text: string; truncated: boolean } {
+export function clipForgeLog(textValue: string): { text: string; truncated: boolean } {
   const chars = [...textValue]
   if (chars.length <= GITHUB_LOG_MAX_CHARS) return { text: textValue, truncated: false }
   return { text: chars.slice(-GITHUB_LOG_MAX_CHARS).join(''), truncated: true }
@@ -291,13 +440,13 @@ function decodeLog(bytes: Uint8Array): string {
 
 const MAX_ETAG_ENTRIES = 200
 
-function parseRateLimitResetMs(headers: Headers, now = Date.now()): number | undefined {
+export function parseRateLimitResetMs(headers: Headers, now = Date.now()): number | undefined {
   const retryAfter = headers.get('retry-after')?.trim()
   if (retryAfter !== undefined && retryAfter !== '') {
     const seconds = Number(retryAfter)
     if (Number.isFinite(seconds) && seconds >= 0) return now + seconds * 1_000
   }
-  const reset = headers.get('x-ratelimit-reset')?.trim()
+  const reset = headers.get('x-ratelimit-reset')?.trim() ?? headers.get('ratelimit-reset')?.trim()
   if (reset !== undefined && reset !== '') {
     const epochSeconds = Number(reset)
     if (Number.isFinite(epochSeconds) && epochSeconds > 0) return epochSeconds * 1_000
@@ -308,11 +457,19 @@ function parseRateLimitResetMs(headers: Headers, now = Date.now()): number | und
 export function createGithubService(options: GithubServiceOptions): GithubService {
   const { resolveToken } = options
   const fetchImpl: FetchLike = options.fetchImpl ?? ((input, init) => fetch(input, init))
-  const api = options.apiBase === undefined ? API : options.apiBase.replace(/\/+$/, '')
+  const fixedApi = options.apiBase === undefined ? undefined : options.apiBase.replace(/\/+$/, '')
   const etagCache = new Map<string, { readonly etag: string; readonly data: unknown }>()
 
-  async function tokenOrThrow(): Promise<string> {
-    const resolved = await resolveToken()
+  function baseFor(host?: string): string {
+    if (fixedApi !== undefined) return fixedApi
+    const normalized = host?.trim().toLowerCase()
+    if (normalized === undefined || normalized === '' || normalized === 'github.com') return API
+    if (!/^[a-z0-9.-]+$/.test(normalized)) throw new RpcError(GithubErrorCode.InvalidResponse)
+    return `https://${normalized}/api/v3`
+  }
+
+  async function tokenOrThrow(host?: string): Promise<string> {
+    const resolved = await resolveToken(host)
     if (resolved === undefined || resolved === '') {
       throw new RpcError(GithubErrorCode.NotConnected)
     }
@@ -320,13 +477,14 @@ export function createGithubService(options: GithubServiceOptions): GithubServic
   }
 
   async function call(
+    base: string,
     path: string,
     token: string,
     extraHeaders?: Record<string, string>,
   ): Promise<Response> {
     let response: Response
     try {
-      response = await fetchImpl(`${api}${path}`, {
+      response = await fetchImpl(`${base}${path}`, {
         headers: {
           accept: 'application/vnd.github+json',
           authorization: `Bearer ${token}`,
@@ -364,10 +522,11 @@ export function createGithubService(options: GithubServiceOptions): GithubServic
     }
   }
 
-  async function callJson<T>(path: string, token: string): Promise<T> {
-    const key = `${api}${path}`
+  async function callJson<T>(base: string, path: string, token: string): Promise<T> {
+    const key = `${base}${path}`
     const cached = etagCache.get(key)
     const response = await call(
+      base,
       path,
       token,
       cached === undefined ? undefined : { 'if-none-match': cached.etag },
@@ -390,9 +549,10 @@ export function createGithubService(options: GithubServiceOptions): GithubServic
   }
 
   return {
-    async pullRequest({ repo, number }) {
-      const token = await tokenOrThrow()
-      const pull = await callJson<PullResponse>(`/repos/${repo}/pulls/${number}`, token)
+    async pullRequest({ repo, number, host }) {
+      const base = baseFor(host)
+      const token = await tokenOrThrow(host)
+      const pull = await callJson<PullResponse>(base, `/repos/${repo}/pulls/${number}`, token)
       const title = text(pull.title, 500)
       const url = text(pull.html_url, 4096)
       const headRef = text(pull.head?.ref, 255)
@@ -414,6 +574,7 @@ export function createGithubService(options: GithubServiceOptions): GithubServic
       }
       const checks: GithubCheckRun[] = []
       const listed = await callJson<CheckListResponse>(
+        base,
         `/repos/${repo}/commits/${headSha}/check-runs?per_page=100`,
         token,
       )
@@ -441,10 +602,12 @@ export function createGithubService(options: GithubServiceOptions): GithubServic
       }
     },
 
-    async reviewComments({ repo, number }) {
-      const token = await tokenOrThrow()
+    async reviewComments({ repo, number, host }) {
+      const base = baseFor(host)
+      const token = await tokenOrThrow(host)
       // 从新到旧取最近的 100 条；只需要找出比上次更新的那些。
       const listed = await callJson<unknown>(
+        base,
         `/repos/${repo}/pulls/${number}/comments?per_page=100&sort=created&direction=desc`,
         token,
       )
@@ -459,15 +622,19 @@ export function createGithubService(options: GithubServiceOptions): GithubServic
       return comments
     },
 
-    async allComments({ repo, number }) {
-      const token = await tokenOrThrow()
-      const inline = (await this.reviewComments({ repo, number })).map((item) => ({
+    async allComments({ repo, number, host }) {
+      const base = baseFor(host)
+      const token = await tokenOrThrow(host)
+      const inline = (
+        await this.reviewComments({ repo, number, ...(host === undefined ? {} : { host }) })
+      ).map((item) => ({
         ...item,
         source: 'inline' as const,
       }))
       const extras: GithubReviewComment[] = []
       try {
         const issueList = await callJson<unknown>(
+          base,
           `/repos/${repo}/issues/${number}/comments?per_page=100&sort=created&direction=desc`,
           token,
         )
@@ -482,6 +649,7 @@ export function createGithubService(options: GithubServiceOptions): GithubServic
       }
       try {
         const reviews = await callJson<unknown>(
+          base,
           `/repos/${repo}/pulls/${number}/reviews?per_page=100`,
           token,
         )
@@ -498,12 +666,14 @@ export function createGithubService(options: GithubServiceOptions): GithubServic
       return [...inline, ...extras]
     },
 
-    async openPullRequestByBranch({ repo, headBranch }) {
-      const token = await tokenOrThrow()
+    async openPullRequestByBranch({ repo, headBranch, host }) {
+      const base = baseFor(host)
+      const token = await tokenOrThrow(host)
       const owner = repo.split('/')[0]
       if (!owner) return undefined
       const head = encodeURIComponent(`${owner}:${headBranch}`)
       const listed = await callJson<unknown>(
+        base,
         `/repos/${repo}/pulls?state=open&head=${head}&per_page=5`,
         token,
       )
@@ -536,10 +706,11 @@ export function createGithubService(options: GithubServiceOptions): GithubServic
       return undefined
     },
 
-    async checkLog({ repo, checkRunId }) {
-      const token = await tokenOrThrow()
+    async checkLog({ repo, checkRunId, host }) {
+      const base = baseFor(host)
+      const token = await tokenOrThrow(host)
       const run = await json<CheckRunResponse>(
-        await call(`/repos/${repo}/check-runs/${checkRunId}`, token),
+        await call(base, `/repos/${repo}/check-runs/${checkRunId}`, token),
       )
       const details = text(run.details_url, 4096)
       if (details === undefined) throw new RpcError(GithubErrorCode.LogUnavailable)
@@ -552,7 +723,7 @@ export function createGithubService(options: GithubServiceOptions): GithubServic
             ? `/repos/${repo}/actions/runs/${actionsRun}/logs`
             : undefined
       if (path === undefined) throw new RpcError(GithubErrorCode.LogUnavailable)
-      const response = await call(path, token)
+      const response = await call(base, path, token)
       let bytes: Uint8Array
       try {
         bytes = new Uint8Array(await response.arrayBuffer())
@@ -561,7 +732,7 @@ export function createGithubService(options: GithubServiceOptions): GithubServic
           reason: error instanceof Error ? error.message.slice(0, 300) : 'log download failed',
         })
       }
-      return clip(decodeLog(bytes))
+      return clipForgeLog(decodeLog(bytes))
     },
   }
 }

@@ -1096,18 +1096,30 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
           )
           return record && copy(record)
         },
+        findByBranch(projectPath, branch) {
+          const record = [...live().watches.values()].find(
+            (item) => item.projectPath === projectPath && item.branch === branch,
+          )
+          return record && copy(record)
+        },
         create(input: CreateWatchInput) {
           const s = live()
           const duplicate = [...s.watches.values()].some(
             (item) =>
               item.watchId === input.watchId ||
-              (item.repo === input.repo && item.prNumber === input.prNumber),
+              (input.prNumber !== undefined &&
+                item.repo === input.repo &&
+                item.prNumber === input.prNumber) ||
+              (input.branch !== undefined &&
+                item.projectPath === input.projectPath &&
+                item.branch === input.branch),
           )
           if (duplicate) {
             throw new StorageError(StorageErrorCode.Conflict, {
               watchId: input.watchId,
               repo: input.repo,
-              prNumber: input.prNumber,
+              ...(input.prNumber === undefined ? {} : { prNumber: input.prNumber }),
+              ...(input.branch === undefined ? {} : { branch: input.branch }),
             })
           }
           const record: PullRequestWatchRecord = {
@@ -1124,12 +1136,15 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
           const s = live()
           const current = s.watches.get(watchId)
           if (!current) throw new StorageError(StorageErrorCode.NotFound, { watchId })
-          const { lastSignature, triggers, ...rest } = patch
-          const { lastSignature: _previous, ...base } = current
+          const { lastSignature, verifyCommand, triggers, ...rest } = patch
+          const { lastSignature: _previous, verifyCommand: _previousCmd, ...base } = current
+          const keptCmd =
+            verifyCommand === null ? undefined : (verifyCommand ?? current.verifyCommand)
           const next: PullRequestWatchRecord = {
             ...base,
             ...rest,
             ...(triggers === undefined ? {} : { triggers: [...triggers] }),
+            ...(keptCmd === undefined ? {} : { verifyCommand: keptCmd }),
             ...(typeof lastSignature === 'string' ? { lastSignature } : {}),
           }
           s.watches.set(watchId, next)

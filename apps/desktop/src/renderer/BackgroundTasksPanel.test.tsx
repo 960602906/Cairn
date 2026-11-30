@@ -333,4 +333,40 @@ describe('BackgroundTasksPanel', () => {
     expect(screen.getByRole('region', { name: '进行中' })).toBeTruthy()
     expect(screen.getByRole('region', { name: '已完成' })).toBeTruthy()
   })
+
+  it('displays pure-git branch watches without a PR number', () => {
+    setup({
+      autoFix: {
+        paused: false,
+        watches: [
+          {
+            watchId: 'w-git',
+            repo: 'private-repo',
+            branch: 'feat/ssh',
+            forge: 'git',
+            projectPath: 'C:\\work\\priv',
+            triggers: ['conflict'],
+            maxAttempts: 3,
+            enabled: true,
+            attempts: 1,
+            createdAt: 1_000,
+          },
+        ],
+        jobs: [
+          {
+            jobId: 'j-git',
+            watchId: 'w-git',
+            sessionId: 's1',
+            trigger: 'conflict',
+            signature: 'sig',
+            status: 'running',
+            attempt: 1,
+            createdAt: 1_000,
+            updatedAt: 2_000,
+          },
+        ],
+      },
+    })
+    expect(screen.getByText('private-repo:feat/ssh')).toBeTruthy()
+  })
 })
