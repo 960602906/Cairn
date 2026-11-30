@@ -788,4 +788,87 @@ describe('github service background enhancements', () => {
       ghe.pullRequest({ repo: 'o/r', number: 1, host: 'bad host!' }),
     ).rejects.toMatchObject({ code: 'github.invalid_response' })
   })
+
+  it('covers platform candidate variations, shell fallbacks, and token resolver defaults', async () => {
+    expect(ghAuthCandidates('win32', {})).toEqual(['gh.exe'])
+    expect(
+      ghAuthCandidates('win32', {
+        ProgramFiles: 'C:\\Program Files',
+        LOCALAPPDATA: 'C:\\Users\\a\\AppData\\Local',
+        USERPROFILE: 'C:\\Users\\a',
+      }),
+    ).toEqual([
+      'gh.exe',
+      'C:\\Program Files\\GitHub CLI\\gh.exe',
+      'C:\\Users\\a\\AppData\\Local\\Programs\\GitHub CLI\\gh.exe',
+      'C:\\Users\\a\\scoop\\shims\\gh.exe',
+    ])
+    expect(ghAuthCandidates('darwin', { HOME: '' })).toEqual([
+      'gh',
+      '/opt/homebrew/bin/gh',
+      '/usr/local/bin/gh',
+      '/opt/local/bin/gh',
+    ])
+
+    await expect(
+      readGitCredentialToken('github.com', 'git', async () => 'username=only\n'),
+    ).resolves.toBeUndefined()
+    await expect(
+      readGitCredentialToken('github.com', 'nonexistent-git-binary-xyz-999'),
+    ).resolves.toBeUndefined()
+
+    await expect(
+      probePosixLoginShellGh({}, 'linux', (_f, _a, _o, cb) => cb(null, '\n\n')),
+    ).resolves.toEqual({})
+
+    const prevToken = process.env['GH_TOKEN']
+    process.env['GH_TOKEN'] = 'env-default-tok'
+    try {
+      const defResolver = createGithubTokenResolver()
+      await expect(defResolver()).resolves.toBe('env-default-tok')
+    } finally {
+      if (prevToken === undefined) delete process.env['GH_TOKEN']
+      else process.env['GH_TOKEN'] = prevToken
+    }
+
+    // Token resolver reads cache on repeated miss and invokes default readGhAuthToken when readGhToken omitted
+    const emptyCredResolver = createGithubTokenResolver({
+      env: {},
+      readGitCredential: async () => undefined,
+      readGhToken: async () => undefined,
+      readLoginShell: async () => undefined,
+    })
+    await expect(emptyCredResolver('cached.example.com')).resolves.toBeUndefined()
+    await expect(emptyCredResolver('cached.example.com')).resolves.toBeUndefined()
+
+    // Check updated ETag overwrite, 401 AuthFailed, and allComments edge payloads on custom host
+    let phase = 0
+    const allCommentsEdge = createGithubService({
+      resolveToken: tokenResolver('gh-tok'),
+      fetchImpl: async (input) => {
+        if (input.includes('/pulls/1/comments'))
+          return json([], 200, { etag: phase++ === 0 ? '"e1"' : '"e2"' })
+        if (input.includes('/issues/1/comments')) return json({ invalid: true })
+        if (input.includes('/pulls/1/reviews')) return json({ invalid: true })
+        if (input.includes('/pulls/401')) return json({}, 401)
+        if (input.includes('/issues/2/comments')) return json([{ id: 'bad' }])
+        if (input.includes('/pulls/2/comments')) return json([])
+        if (input.includes('/pulls/2/reviews')) return json([{ id: 'bad' }])
+        return json([], 429, { 'retry-after': 'bad', 'x-ratelimit-reset': '-5' })
+      },
+    })
+    await expect(
+      allCommentsEdge.allComments!({ repo: 'o/r', number: 1, host: 'github.corp.com' }),
+    ).resolves.toEqual([])
+    await expect(
+      allCommentsEdge.reviewComments({ repo: 'o/r', number: 1, host: 'github.corp.com' }),
+    ).resolves.toEqual([])
+    await expect(allCommentsEdge.allComments!({ repo: 'o/r', number: 2 })).resolves.toEqual([])
+    await expect(allCommentsEdge.pullRequest({ repo: 'o/r', number: 401 })).rejects.toMatchObject({
+      code: 'github.auth_failed',
+    })
+    await expect(allCommentsEdge.pullRequest({ repo: 'o/r', number: 429 })).rejects.toMatchObject({
+      code: 'github.rate_limited',
+    })
+  })
 })

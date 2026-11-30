@@ -224,5 +224,104 @@ describe('gitlab service', () => {
     await expect(
       badHost.pullRequest({ repo: 'a/b', number: 1, host: 'bad host!' }),
     ).rejects.toMatchObject({ code: 'github.invalid_response' })
+
+    // Additional edge cases: empty/missing fields, fork MR skipped in lookup, 429 without header, non-Error throw
+    const more = createGitlabService({
+      resolveToken: async () => 't',
+      fetchImpl: async (input) => {
+        if (input.includes('/merge_requests?')) {
+          return json([
+            { iid: 1, draft: false, source_branch: 'other', target_branch: 'main' },
+            {
+              iid: 2,
+              draft: false,
+              source_branch: 'feat/a',
+              source_project_id: 1,
+              target_project_id: 2,
+            },
+            {
+              iid: 9,
+              draft: false,
+              source_branch: 'feat/a',
+              source_project_id: 1,
+              target_project_id: 1,
+            },
+          ])
+        }
+        if (input.endsWith('/merge_requests/9')) {
+          return json({
+            iid: 9,
+            title: 'MR',
+            web_url: 'https://gitlab.com/a/b/-/merge_requests/9',
+            state: 'opened',
+            source_branch: 'feat/a',
+            target_branch: 'main',
+            sha: 'abc',
+          })
+        }
+        if (input.includes('/merge_requests/10/pipelines')) return json([])
+        if (input.includes('/merge_requests/11/pipelines')) return json([{ id: 88 }])
+        if (input.includes('/pipelines?')) return json([{ id: 77 }])
+        if (input.includes('/pipelines/77/jobs')) {
+          return json([
+            { id: -1, name: 'skip', status: 'failed' },
+            { id: 1, name: '', status: 'failed' },
+            { id: 2, name: 'canceled-job', status: 'canceled' },
+          ])
+        }
+        if (input.endsWith('/merge_requests/10')) {
+          return json({
+            iid: 10,
+            title: 'No pipeline',
+            web_url: 'https://gitlab.com/a/b/-/merge_requests/10',
+            state: 'opened',
+            source_branch: 'feat/a',
+            target_branch: 'main',
+            sha: 'abc10',
+          })
+        }
+        if (input.includes('/merge_requests/10/pipelines')) return json([])
+        if (input.endsWith('/merge_requests/11')) {
+          return json({
+            iid: 11,
+            title: 'Non-array jobs',
+            web_url: 'https://gitlab.com/a/b/-/merge_requests/11',
+            state: 'opened',
+            source_branch: 'feat/a',
+            target_branch: 'main',
+            sha: 'abc11',
+          })
+        }
+        if (input.includes('/pipelines/88/jobs')) return json({ invalid: true })
+        if (input.includes('/merge_requests/11/notes')) return json({ invalid: true })
+        if (input.includes('/merge_requests/429')) {
+          return json({}, 429, { 'retry-after': 'not-a-number' })
+        }
+        return Promise.reject('non-error-throw')
+      },
+    })
+    await expect(
+      more.openPullRequestByBranch!({ repo: 'a/b', headBranch: 'feat/a' }),
+    ).resolves.toEqual({
+      number: 9,
+      title: 'MR !9',
+      draft: false,
+      headRef: 'feat/a',
+    })
+    const mr9 = await more.pullRequest({ repo: 'a/b', number: 9 })
+    expect(mr9.checks.map((c) => [c.name, c.conclusion])).toEqual([['canceled-job', 'cancelled']])
+    await expect(more.pullRequest({ repo: 'a/b', number: 10 })).resolves.toMatchObject({
+      checks: [],
+    })
+    await expect(more.pullRequest({ repo: 'a/b', number: 11 })).resolves.toMatchObject({
+      checks: [],
+    })
+    await expect(more.reviewComments({ repo: 'a/b', number: 11 })).resolves.toEqual([])
+    await expect(more.pullRequest({ repo: 'a/b', number: 429 })).rejects.toMatchObject({
+      code: 'github.rate_limited',
+    })
+    await expect(more.pullRequest({ repo: 'a/b', number: 500 })).rejects.toMatchObject({
+      code: 'github.network',
+    })
   })
 })

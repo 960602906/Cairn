@@ -1,8 +1,18 @@
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readlinkSync, rmSync } from 'node:fs'
+import { execFile, execFileSync } from 'node:child_process'
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readlinkSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  AUTO_FIX_MAX_WATCHES,
   GithubErrorCode,
   RpcError,
   type AutoFixJob,
@@ -2289,5 +2299,689 @@ describe('background auto-fix enhancements', () => {
     }
 
     svc.stop()
+  })
+
+  it('covers pure-git edge branches, default verify runner, discovery limits, and watchFromSession fallbacks', async () => {
+    expect(parseGitRemote('')).toBeUndefined()
+    expect(parseGitRemote('https://github.com/')).toBeUndefined()
+    expect(parseGitRemote('git@github.com:')).toBeUndefined()
+    expect(parseGitRemote('https://gitlab.example.com/group/app/')).toEqual({
+      host: 'gitlab.example.com',
+      repo: 'group/app',
+      forge: 'gitlab',
+    })
+    expect(parseGitRemote('C:\\code\\local-repo.git')).toEqual({
+      repo: 'code/local-repo',
+      forge: 'git',
+    })
+
+    // Default runVerify runner + pure-git evaluation edge cases in a real temp repo
+    const tempBase = mkdtempSync(join(tmpdir(), 'cairn-autofix-edge-'))
+    const bareRemote = join(tempBase, 'remote.git')
+    const workRepo = join(tempBase, 'repo')
+    const worktreesRoot = join(tempBase, 'wt')
+    const runRealGit = (args: string[]) => execFileSync('git', args, { timeout: 10_000 })
+
+    try {
+      await runRealGit(['init', '--bare', bareRemote])
+      await runRealGit(['init', '-b', 'main', workRepo])
+      await runRealGit(['-C', workRepo, 'config', 'user.email', 'test@cairn.local'])
+      await runRealGit(['-C', workRepo, 'config', 'user.name', 'Cairn Test'])
+      writeFileSync(join(workRepo, 'file.txt'), 'base\n')
+      await runRealGit(['-C', workRepo, 'add', '.'])
+      await runRealGit(['-C', workRepo, 'commit', '-m', 'init'])
+      await runRealGit(['-C', workRepo, 'remote', 'add', 'origin', bareRemote])
+      await runRealGit(['-C', workRepo, 'push', '-u', 'origin', 'main'])
+      await runRealGit(['-C', workRepo, 'checkout', '-b', 'feat/local-only'])
+      writeFileSync(join(workRepo, 'file.txt'), 'feature\n')
+      await runRealGit(['-C', workRepo, 'commit', '-am', 'feat change'])
+
+      const edgeStorage = createMemoryStorage()
+      edgeStorage.projects.create({
+        projectId: 'p-edge',
+        name: 'edge',
+        path: workRepo,
+      })
+      const realGit: GitRunner = {
+        binary: 'git',
+        run: (args) =>
+          new Promise((res) => {
+            execFile(
+              'git',
+              [...args],
+              { encoding: 'buffer', maxBuffer: 10 * 1024 * 1024 },
+              (err, stdout, stderr) => {
+                const code =
+                  err && typeof (err as { code?: unknown }).code === 'number'
+                    ? (err as { code: number }).code
+                    : err
+                      ? 1
+                      : 0
+                res({
+                  code,
+                  stdout: Buffer.from(stdout ?? ''),
+                  stderr: (stderr ?? '').toString('utf8'),
+                })
+              },
+            )
+          }),
+      }
+      const edgeErrors: unknown[] = []
+      const defaultRunnerSvc = createAutoFixService({
+        storage: edgeStorage,
+        events: createSessionEventService({ storage: edgeStorage }),
+        github: {
+          pullRequest: async () => {
+            throw new RpcError('github.not_connected')
+          },
+          checkLog: async () => ({ text: '', truncated: false }),
+          reviewComments: async () => [],
+          openPullRequestByBranch: async () => undefined,
+        },
+        sessions: {
+          prompt: vi.fn(() => ({ messageId: 'm-edge' })),
+          abort: vi.fn(async () => undefined),
+        } as unknown as Pick<SessionManager, 'prompt' | 'abort'>,
+        git: realGit,
+        worktreesRoot,
+        intervalMs: 60_000,
+        maxConcurrent: 0,
+        onError: (err) => edgeErrors.push(err),
+      })
+
+      // Detached HEAD rejects watchFromSession when branch is not provided
+      const userSess = edgeStorage.sessions.create({
+        sessionId: 'sess-user',
+        projectId: 'p-edge',
+        workspacePath: workRepo,
+        title: 'user',
+        model: { providerId: 'p', modelId: 'm' },
+      })
+      await runRealGit(['-C', workRepo, 'checkout', '--detach', 'HEAD'])
+      await expect(defaultRunnerSvc.watchFromSession(userSess.sessionId, {})).rejects.toMatchObject(
+        { code: 'autofix.push_failed' },
+      )
+
+      // Auto-resolve current branch and run real defaultRunVerify (both failure and success)
+      await runRealGit(['-C', workRepo, 'checkout', 'feat/local-only'])
+      const autoWatch = await defaultRunnerSvc.watchFromSession(userSess.sessionId, {
+        verifyCommand: `"${process.execPath}" -e "process.stderr.write('bad'); process.exit(2)"`,
+      })
+      expect(autoWatch.branch).toBe('feat/local-only')
+      expect(autoWatch.triggers).toEqual(['ci', 'conflict'])
+
+      // First poll runs real defaultRunVerify -> non-zero -> starts job and sets lastSignature to :verify;
+      // mark that job failed while another running job saturates maxConcurrent (1), so second poll exercises
+      // else-if (lastSignature === verifySig) AND activeJobCount() >= maxConcurrent
+      await defaultRunnerSvc.poll()
+      const firstJobs = edgeStorage.autoFix.jobs.list({ watchId: autoWatch.watchId })
+      expect(firstJobs.length).toBeGreaterThan(0)
+      const afterVerifyFail = edgeStorage.autoFix.watches.get(autoWatch.watchId)!
+      expect(afterVerifyFail.lastSignature).toMatch(/:verify$/)
+
+      edgeStorage.autoFix.jobs.update(firstJobs[0]!.jobId, { status: 'failed' })
+      const blockerWatch = edgeStorage.autoFix.watches.create({
+        watchId: 'w-blocker',
+        repo: 'local/blocker',
+        forge: 'git',
+        branch: 'blocker',
+        projectPath: workRepo,
+        triggers: ['conflict'],
+        maxAttempts: 3,
+      })
+      edgeStorage.autoFix.watches.update(blockerWatch.watchId, { enabled: false })
+      const blockerJob = edgeStorage.autoFix.jobs.create({
+        jobId: 'j-blocker',
+        watchId: blockerWatch.watchId,
+        signature: 'sig',
+        trigger: 'conflict',
+        status: 'running',
+        attempt: 1,
+        sessionId: 's-blocker',
+      })
+      await defaultRunnerSvc.poll()
+      edgeStorage.autoFix.jobs.update(blockerJob.jobId, { status: 'failed' })
+
+      // Verify passing via defaultRunVerify
+      edgeStorage.autoFix.watches.update(autoWatch.watchId, {
+        verifyCommand: `"${process.execPath}" -e "console.log('ok')"`,
+        lastSignature: null,
+      })
+      await defaultRunnerSvc.poll()
+      expect(edgeErrors).toEqual([])
+      expect(edgeStorage.autoFix.watches.get(autoWatch.watchId)?.lastSignature).toMatch(/:ok$/)
+
+      // watch with missing branch evaluates safely; duplicate branch & removed watch error cleanly
+      const noBranch = edgeStorage.autoFix.watches.create({
+        watchId: 'w-nobranch',
+        repo: 'local/repo',
+        forge: 'git',
+        projectPath: workRepo,
+        triggers: ['conflict'],
+        maxAttempts: 3,
+      })
+      await defaultRunnerSvc.poll()
+      expect(edgeStorage.autoFix.watches.get(noBranch.watchId)?.lastEvaluatedAt).toBeTypeOf(
+        'number',
+      )
+
+      expect(() =>
+        defaultRunnerSvc.addWatch({
+          projectPath: workRepo,
+          branch: 'feat/local-only',
+        }),
+      ).toThrow()
+
+      // Dismissing pure-git branch suppresses auto-rediscovery
+      await defaultRunnerSvc.removeWatch({ watchId: autoWatch.watchId })
+      await defaultRunnerSvc.removeWatch({ watchId: noBranch.watchId })
+      await defaultRunnerSvc.push('missing-sess').catch(() => {})
+      expect(edgeErrors).toEqual([])
+      defaultRunnerSvc.stop()
+    } finally {
+      rmSync(tempBase, { recursive: true, force: true })
+    }
+
+    // Mocked git branches for conflict detection, discovery fallbacks, and pure-git push edge cases
+    const mockStorage = createMemoryStorage()
+    mockStorage.projects.create({
+      projectId: 'p-mock',
+      name: 'mock',
+      path: '/repo/mock',
+    })
+    const errors: unknown[] = []
+    let mode: 'ancestor-ok' | 'modern-ok' | 'mb-fail' | 'mb-empty' | 'legacy-added' | 'fetch-fail' =
+      'ancestor-ok'
+    let remoteBranch = 'feat/m'
+    let lsRemoteOut = 'sha1\trefs/heads/feat/m\n'
+
+    const mockGit: GitRunner = {
+      binary: 'git',
+      async run(args) {
+        const repoDir = args[1] ?? ''
+        if (args.includes('symbolic-ref')) {
+          return {
+            code: 0,
+            stdout: Buffer.from(
+              repoDir === '/repo/local-remote' ? 'refs/remotes/origin/\n' : 'refs/heads/invalid\n',
+            ),
+            stderr: '',
+          }
+        }
+        if (args.includes('remote') && args.includes('get-url')) {
+          if (repoDir === '/repo/local-remote') {
+            return { code: 0, stdout: Buffer.from('/tmp/bare-local.git\n'), stderr: '' }
+          }
+          return remoteBranch === 'no-remote'
+            ? { code: 1, stdout: Buffer.alloc(0), stderr: 'none' }
+            : { code: 0, stdout: Buffer.from('https://gitlab.corp.com/grp/app.git\n'), stderr: '' }
+        }
+        if (args.includes('rev-parse') && args.includes('--abbrev-ref')) {
+          return { code: 0, stdout: Buffer.from(`${remoteBranch}\n`), stderr: '' }
+        }
+        if (args.includes('rev-parse') && args[args.length - 1] === 'HEAD') {
+          return { code: 0, stdout: Buffer.from('sha-local\n'), stderr: '' }
+        }
+        if (args.includes('ls-remote')) {
+          return { code: 0, stdout: Buffer.from(lsRemoteOut), stderr: '' }
+        }
+        if (args.includes('fetch')) {
+          return mode === 'fetch-fail'
+            ? { code: 1, stdout: Buffer.alloc(0), stderr: 'fetch err' }
+            : { code: 0, stdout: Buffer.alloc(0), stderr: '' }
+        }
+        if (args.includes('rev-parse') && args.includes('--verify')) {
+          const ref = args[args.length - 1] ?? ''
+          if (ref.startsWith('refs/remotes/origin/feat/')) {
+            return { code: 1, stdout: Buffer.alloc(0), stderr: '' }
+          }
+          if (ref.startsWith('refs/heads/')) {
+            return lsRemoteOut === ''
+              ? { code: 1, stdout: Buffer.alloc(0), stderr: '' }
+              : { code: 0, stdout: Buffer.from('head-sha\n'), stderr: '' }
+          }
+          if (ref === 'refs/remotes/origin/main') {
+            return mode === 'fetch-fail'
+              ? { code: 1, stdout: Buffer.alloc(0), stderr: '' }
+              : { code: 0, stdout: Buffer.from('base-sha\n'), stderr: '' }
+          }
+          return { code: 1, stdout: Buffer.alloc(0), stderr: '' }
+        }
+        if (args.includes('--is-ancestor')) {
+          return { code: mode === 'ancestor-ok' ? 0 : 1, stdout: Buffer.alloc(0), stderr: '' }
+        }
+        if (args.includes('--write-tree')) {
+          if (mode === 'modern-ok') return { code: 0, stdout: Buffer.alloc(0), stderr: '' }
+          return { code: 2, stdout: Buffer.alloc(0), stderr: 'unsupported' }
+        }
+        if (args.includes('merge-base')) {
+          if (mode === 'mb-fail') return { code: 1, stdout: Buffer.alloc(0), stderr: '' }
+          if (mode === 'mb-empty') return { code: 0, stdout: Buffer.from('\n'), stderr: '' }
+          return { code: 0, stdout: Buffer.from('mb-sha\n'), stderr: '' }
+        }
+        if (args.includes('merge-tree')) {
+          return {
+            code: 0,
+            stdout: Buffer.from(mode === 'legacy-added' ? 'added in both\n' : ''),
+            stderr: '',
+          }
+        }
+        if (args.includes('push')) return { code: 0, stdout: Buffer.alloc(0), stderr: '' }
+        return { code: 0, stdout: Buffer.alloc(0), stderr: '' }
+      },
+    }
+
+    const mockWtRoot = mkdtempSync(join(tmpdir(), 'cairn-mock-wt-'))
+    let finderError: unknown = new RpcError('github.not_connected')
+    const mockSvc = createAutoFixService({
+      storage: mockStorage,
+      events: createSessionEventService({ storage: mockStorage }),
+      github: {
+        pullRequest: async () => ({
+          repo: 'grp/app',
+          number: 99,
+          title: 'PR',
+          url: 'https://gitlab.corp.com/grp/app/-/merge_requests/99',
+          state: 'open',
+          draft: false,
+          headRef: 'feat/m',
+          headSha: 'h1',
+          headRepo: 'grp/app',
+          baseRef: 'main',
+          checks: [],
+        }),
+        checkLog: async () => ({ text: '', truncated: false }),
+        reviewComments: async () => [],
+        openPullRequestByBranch: async () => {
+          throw finderError
+        },
+      },
+      sessions: {
+        prompt: vi.fn(() => ({ messageId: 'm-m' })),
+        abort: vi.fn(async () => undefined),
+      } as unknown as Pick<SessionManager, 'prompt' | 'abort'>,
+      git: mockGit,
+      runVerify: async () => ({ code: 0, output: '' }),
+      worktreesRoot: mockWtRoot,
+      onError: (e) => errors.push(e),
+    })
+
+    try {
+      // Discovery hits NotConnected -> falls back to ls-remote; fetch-fail reports error in evaluate
+      await mockSvc.poll()
+      const createdWatch = mockStorage.autoFix.watches.findByBranch?.('/repo/mock', 'feat/m')
+      expect(createdWatch?.forge).toBe('git')
+
+      for (const nextMode of [
+        'fetch-fail',
+        'ancestor-ok',
+        'modern-ok',
+        'mb-fail',
+        'mb-empty',
+        'legacy-added',
+      ] as const) {
+        mode = nextMode
+        await mockSvc.poll()
+      }
+      expect(errors.length).toBeGreaterThan(0)
+
+      // Missing target branch on pure-git push & empty ls-remote / no-remote / non-NotConnected discovery
+      lsRemoteOut = ''
+      remoteBranch = 'no-remote'
+      await mockSvc.poll()
+      remoteBranch = 'main'
+      await mockSvc.poll()
+
+      finderError = new RpcError('github.network')
+      mockStorage.autoFix.watches.update(createdWatch!.watchId, { branch: undefined as never })
+      mockStorage.autoFix.jobs.create({
+        jobId: 'j-missing-branch',
+        watchId: createdWatch!.watchId,
+        signature: 's',
+        trigger: 'conflict',
+        status: 'running',
+        attempt: 1,
+        sessionId: 'sess-missing-branch',
+      })
+      mkdirSync(join(mockWtRoot, `pr-${createdWatch!.watchId}`), { recursive: true })
+      await expect(mockSvc.push('sess-missing-branch')).rejects.toMatchObject({
+        code: 'autofix.push_failed',
+      })
+      // Empty string branch & pure-git push when origin/<branch> does not yet exist
+      mockStorage.autoFix.watches.update(createdWatch!.watchId, { branch: '' })
+      await expect(mockSvc.push('sess-missing-branch')).rejects.toMatchObject({
+        code: 'autofix.push_failed',
+      })
+      mockStorage.autoFix.watches.update(createdWatch!.watchId, {
+        branch: 'feat/brand-new',
+        forge: 'git',
+      })
+      await expect(mockSvc.push('sess-missing-branch')).resolves.toMatchObject({
+        branch: 'feat/brand-new',
+      })
+
+      // Enterprise host PR watch: logs(), comments(), and push() pass remoteHost through
+      const entWatch = mockStorage.autoFix.watches.create({
+        watchId: 'w-ent-pr',
+        repo: 'grp/app',
+        prNumber: 99,
+        branch: 'feat/m',
+        baseBranch: 'main',
+        forge: 'gitlab',
+        remoteHost: 'gitlab.corp.com',
+        projectPath: '/repo/mock',
+        triggers: ['ci'],
+        maxAttempts: 3,
+      })
+      mockStorage.autoFix.jobs.create({
+        jobId: 'j-ent-pr',
+        watchId: entWatch.watchId,
+        signature: 's-ent',
+        trigger: 'ci',
+        status: 'running',
+        attempt: 1,
+        sessionId: 'sess-ent-pr',
+      })
+      mkdirSync(join(mockWtRoot, `pr-${entWatch.watchId}`), { recursive: true })
+      await expect(mockSvc.checkLog('sess-ent-pr', { checkRunId: 1 })).resolves.toMatchObject({
+        checkRunId: 1,
+        text: '',
+      })
+      await expect(mockSvc.comments('sess-ent-pr')).resolves.toEqual({ comments: [] })
+      await expect(mockSvc.push('sess-ent-pr')).rejects.toMatchObject({
+        code: 'autofix.push_denied',
+      })
+
+      // PR-mode watchFromSession with explicit triggers, verifyCommand, baseBranch, and branch
+      const userSess = mockStorage.sessions.create({
+        sessionId: 'sess-user-ent',
+        projectId: 'p-mock',
+        workspacePath: '/repo/mock',
+        title: 'user',
+        model: { providerId: 'p', modelId: 'm' },
+      })
+      const entFromSession = await mockSvc.watchFromSession(userSess.sessionId, {
+        repo: 'grp/app',
+        prNumber: 199,
+        branch: 'feat/m-199',
+        baseBranch: 'main',
+        verifyCommand: 'pnpm test',
+        triggers: ['ci'],
+      })
+      expect(entFromSession.remoteHost).toBe('gitlab.corp.com')
+
+      // Empty origin HEAD ref + branch === baseBranch suppression + local-path project discovery
+      remoteBranch = 'custom-base'
+      mockStorage.projects.create({
+        projectId: 'p-local-remote',
+        name: 'local-remote',
+        path: '/repo/local-remote',
+      })
+      await mockSvc.poll()
+
+      // Watch limit checks in createWatch (TooMany) and discoverProject
+      const existingCount = mockStorage.autoFix.watches.list().length
+      for (let i = existingCount; i < AUTO_FIX_MAX_WATCHES; i++) {
+        mockStorage.autoFix.watches.create({
+          watchId: `w-pad-${i}`,
+          repo: `o/pad-${i}`,
+          branch: `b-${i}`,
+          forge: 'git',
+          projectPath: `/repo/pad-${i}`,
+          triggers: ['conflict'],
+          maxAttempts: 3,
+        })
+      }
+      expect(() => mockSvc.addWatch({ projectPath: '/repo/overflow', branch: 'feat/x' })).toThrow()
+      mockStorage.projects.create({
+        projectId: 'p-overflow',
+        name: 'overflow',
+        path: '/repo/overflow',
+      })
+      await mockSvc.poll()
+
+      // Pausing mid-evaluation skips startRepair & cancelActiveJobs ignores non-string/failing aborts
+      const pauseRef: { svc?: { setPaused: (x: { paused: boolean }) => void } } = {}
+      const pauseStorage = createMemoryStorage()
+      const pauseSvc = createAutoFixService({
+        storage: pauseStorage,
+        events: createSessionEventService({ storage: pauseStorage }),
+        github: {
+          pullRequest: async () => PULL,
+          checkLog: async () => ({ text: '', truncated: false }),
+          reviewComments: async () => [],
+        },
+        sessions: {
+          prompt: vi.fn(() => ({ messageId: 'm-p' })),
+          abort: vi.fn(async () => {
+            throw new Error('abort failed')
+          }),
+        } as unknown as Pick<SessionManager, 'prompt' | 'abort'>,
+        git: mockGit,
+        runVerify: async () => {
+          pauseRef.svc?.setPaused({ paused: true })
+          return { code: 1, output: 'failed while pausing' }
+        },
+        worktreesRoot: mockWtRoot,
+        onError: () => {},
+      })
+      pauseRef.svc = pauseSvc
+      const pw = pauseStorage.autoFix.watches.create({
+        watchId: 'w-pause-mid',
+        repo: 'local/p',
+        branch: 'feat/m',
+        forge: 'git',
+        projectPath: '/repo/mock',
+        verifyCommand: 'test',
+        triggers: ['ci'],
+        maxAttempts: 3,
+      })
+      await pauseSvc.poll()
+      expect(pauseStorage.autoFix.jobs.list({ watchId: pw.watchId })).toEqual([])
+      // Also cancel an active job whose session abort rejects
+      pauseSvc.setPaused({ paused: false })
+      pauseStorage.autoFix.jobs.create({
+        jobId: 'j-abort-err',
+        watchId: pw.watchId,
+        signature: 's',
+        trigger: 'ci',
+        status: 'running',
+        attempt: 1,
+        sessionId: 's-abort-err',
+      })
+      pauseSvc.setPaused({ paused: true })
+      expect(pauseStorage.autoFix.jobs.get('j-abort-err')?.status).toBe('cancelled')
+      // session.crashed + normal turn.completed while paused + prior job with empty & non-empty assistant msg + comment watch fail + check failure
+      const crashStorage = createMemoryStorage()
+      const crashEvents = createSessionEventService({ storage: crashStorage })
+      let failChecks = true
+      const crashSvc = createAutoFixService({
+        storage: crashStorage,
+        events: crashEvents,
+        github: {
+          pullRequest: async () => ({
+            ...PULL,
+            checks: failChecks
+              ? [{ id: 1, name: 'c', status: 'completed', conclusion: 'timed_out' }]
+              : [],
+          }),
+          checkLog: async () => ({ text: 'err', truncated: false }),
+          reviewComments: async () => {
+            throw new RpcError('github.network')
+          },
+        },
+        sessions: {
+          prompt: vi.fn(() => ({ messageId: 'm-crash' })),
+          abort: vi.fn(async () => undefined),
+        } as unknown as Pick<SessionManager, 'prompt' | 'abort'>,
+        git: {
+          binary: 'git',
+          run: async (args) => {
+            if (args.includes('push')) return { code: 1, stdout: Buffer.alloc(0), stderr: '' }
+            if (
+              args.includes('symbolic-ref') ||
+              args.includes('remote') ||
+              args.includes('--abbrev-ref')
+            ) {
+              return { code: 1, stdout: Buffer.alloc(0), stderr: 'no' }
+            }
+            if (args.includes('cat-file') || args.includes('--is-ancestor')) {
+              return { code: 0, stdout: Buffer.alloc(0), stderr: '' }
+            }
+            if (args[args.length - 1] === 'HEAD') {
+              return { code: 0, stdout: Buffer.from('headsha\n'), stderr: '' }
+            }
+            return { code: 0, stdout: Buffer.from('diffsha\n'), stderr: '' }
+          },
+        },
+        worktreesRoot: mockWtRoot,
+        githubToken: async () => 'tok',
+        onError: () => {},
+      })
+      const crashWatch = crashStorage.autoFix.watches.create({
+        watchId: 'w-crash',
+        repo: 'org/deep/sub',
+        prNumber: 77,
+        branch: 'feat/crash',
+        baseBranch: 'main',
+        forge: 'github',
+        remoteHost: 'github.corp.com',
+        projectPath: '/repo/crash',
+        triggers: ['ci', 'comment'],
+        maxAttempts: 5,
+      })
+      const normProj = crashStorage.projects.create({
+        projectId: 'p-crash',
+        name: 'crash',
+        path: '/repo/crash',
+      })
+      // Prior finished job whose session emitted empty text then non-empty assistant message
+      crashStorage.sessions.create({
+        sessionId: 'sess-prior',
+        projectId: normProj.projectId,
+        workspacePath: '/repo/crash',
+        title: 'prior',
+        model: { providerId: 'p', modelId: 'm' },
+      })
+      crashEvents.publish([
+        {
+          v: 1,
+          sessionId: 'sess-prior',
+          runId: 'sess-prior',
+          ts: 1,
+          type: 'message.assistant.completed',
+          payload: {
+            messageId: 'a1',
+            content: [{ type: 'text', text: '   ' }],
+            model: { providerId: 'p', modelId: 'm' },
+          },
+        },
+        {
+          v: 1,
+          sessionId: 'sess-prior',
+          runId: 'sess-prior',
+          ts: 2,
+          type: 'message.assistant.completed',
+          payload: {
+            messageId: 'a2',
+            content: [{ type: 'text', text: 'Attempt summary note' }],
+            model: { providerId: 'p', modelId: 'm' },
+          },
+        },
+      ])
+      crashStorage.autoFix.jobs.create({
+        jobId: 'j-prior',
+        watchId: crashWatch.watchId,
+        signature: 'old',
+        trigger: 'ci',
+        status: 'failed',
+        attempt: 1,
+        sessionId: 'sess-prior',
+      })
+      crashStorage.autoFix.jobs.update('j-prior', { detail: 'prior err' })
+      // Active pushed job on timed_out PR -> hits checksGreen failure branch (line 443)
+      const pushedJob = crashStorage.autoFix.jobs.create({
+        jobId: 'j-pushed',
+        watchId: crashWatch.watchId,
+        signature: 'sig-p',
+        trigger: 'ci',
+        status: 'pushed',
+        attempt: 2,
+      })
+      failChecks = true
+      await crashSvc.poll()
+      expect(crashStorage.autoFix.jobs.get(pushedJob.jobId)?.status).toBe('pushed')
+
+      // Trigger new repair on crashWatch, then emit session.crashed -> marks failed
+      const jobsAfter = crashStorage.autoFix.jobs.list({ watchId: crashWatch.watchId })
+      const runningCrash = jobsAfter.find((j) => j.status === 'running')
+      if (runningCrash?.sessionId) {
+        crashEvents.publish([
+          {
+            v: 1,
+            sessionId: runningCrash.sessionId,
+            runId: runningCrash.sessionId,
+            ts: 10,
+            type: 'session.crashed',
+            payload: { error: { code: 'host.crashed' } },
+          },
+        ])
+        expect(crashStorage.autoFix.jobs.get(runningCrash.jobId)?.status).toBe('failed')
+      }
+
+      // Root '/' addWatch + no-remote pure-git push failure + paused turn.completed + watchFromSession fallback without remote
+      crashSvc.addWatch({ projectPath: '/', branch: 'feat/root' })
+      const normSess = crashStorage.sessions.create({
+        sessionId: 'sess-norm-crash',
+        projectId: normProj.projectId,
+        workspacePath: '/repo/crash',
+        title: 'n',
+        model: { providerId: 'p', modelId: 'm' },
+      })
+      const pureNoRemote = await crashSvc.watchFromSession(normSess.sessionId, {
+        branch: 'feat/no-remote',
+        baseBranch: 'main',
+        triggers: ['ci'],
+      })
+      expect(pureNoRemote.repo).toBe('crash')
+      const badRepoWatch = crashStorage.autoFix.watches.create({
+        watchId: 'w-bad-repo',
+        repo: 'a/b/c',
+        branch: 'feat/bad',
+        forge: 'git',
+        projectPath: '/repo/bad',
+        triggers: ['ci'],
+        maxAttempts: 3,
+      })
+      crashStorage.autoFix.jobs.create({
+        jobId: 'j-norep-push',
+        watchId: badRepoWatch.watchId,
+        signature: 's',
+        trigger: 'ci',
+        status: 'running',
+        attempt: 1,
+        sessionId: 'sess-norep-push',
+      })
+      mkdirSync(join(mockWtRoot, `pr-${badRepoWatch.watchId}`), { recursive: true })
+      await expect(crashSvc.push('sess-norep-push')).rejects.toMatchObject({
+        code: 'autofix.push_failed',
+      })
+      crashSvc.setPaused({ paused: true })
+      crashEvents.publish([
+        {
+          v: 1,
+          sessionId: normSess.sessionId,
+          runId: normSess.sessionId,
+          ts: 11,
+          type: 'turn.completed',
+          payload: { durationMs: 5 },
+        },
+      ])
+      crashSvc.stop()
+      pauseSvc.stop()
+    } finally {
+      mockSvc.stop()
+      rmSync(mockWtRoot, { recursive: true, force: true })
+    }
   })
 })

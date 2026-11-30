@@ -1140,12 +1140,14 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
           const { lastSignature: _previous, verifyCommand: _previousCmd, ...base } = current
           const keptCmd =
             verifyCommand === null ? undefined : (verifyCommand ?? current.verifyCommand)
+          const keptSig =
+            lastSignature === null ? undefined : (lastSignature ?? current.lastSignature)
           const next: PullRequestWatchRecord = {
             ...base,
             ...rest,
             ...(triggers === undefined ? {} : { triggers: [...triggers] }),
             ...(keptCmd === undefined ? {} : { verifyCommand: keptCmd }),
-            ...(typeof lastSignature === 'string' ? { lastSignature } : {}),
+            ...(keptSig === undefined ? {} : { lastSignature: keptSig }),
           }
           s.watches.set(watchId, next)
           return copy(next)
