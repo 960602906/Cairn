@@ -11,7 +11,7 @@ export function SettingsCard({
   return (
     <section
       className={cn(
-        'flex flex-col gap-5 rounded-card bg-raise px-5 pt-5 pb-5 shadow-[0_0_0_0.5px_var(--hair2),0_1px_2px_rgba(20,22,30,0.03)]',
+        'flex flex-col gap-5 rounded-card bg-raise px-5 pt-5 pb-5 shadow-raise',
         className,
       )}
       {...rest}

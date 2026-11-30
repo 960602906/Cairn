@@ -15,7 +15,7 @@ export const buttonVariants = cva(
         primary: 'bg-ink text-ink-fg hover:opacity-90 active:opacity-80',
         secondary: 'bg-raise text-fg shadow-1 hover:bg-sunk active:bg-sunk2',
         ghost: 'text-fg2 hover:bg-hover hover:text-fg active:bg-press',
-        danger: 'bg-danger text-white hover:opacity-90 active:opacity-80',
+        danger: 'bg-danger text-danger-fg hover:opacity-90 active:opacity-80',
       },
       size: {
         sm: 'h-7 px-2.5',

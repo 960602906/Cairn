@@ -390,7 +390,7 @@ function ProviderCard({
   const missingKey = provider.credentialRef !== undefined && keyStatus?.configured === false
   const failed = failuresOf(result)
   return (
-    <li className="group flex items-center gap-3 rounded-card bg-raise px-4 py-3 shadow-[0_0_0_0.5px_var(--hair2),0_1px_2px_rgba(20,22,30,0.03)] transition-colors hover:bg-sunk">
+    <li className="group flex items-center gap-3 rounded-card bg-raise px-4 py-3 shadow-raise transition-colors hover:bg-sunk">
       <Logo
         name={provider.displayName}
         kind={provider.kind}
