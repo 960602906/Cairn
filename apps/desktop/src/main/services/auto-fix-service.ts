@@ -14,13 +14,15 @@
  *
  * 不依赖 Electron：Git、GitHub、会话与时间来源都由调用方注入。
  */
-import { existsSync, mkdirSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, symlinkSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import {
   AUTO_FIX_DEFAULT_ATTEMPTS,
   AUTO_FIX_MAX_WATCHES,
   AutoFixGitErrorCode,
+  GITHUB_REPO_PATTERN,
+  GithubErrorCode,
   RpcError,
   type AutoFixJob,
   type AutoFixJobStatus,
@@ -42,8 +44,15 @@ const FAILED_CONCLUSIONS = new Set(['failure', 'cancelled', 'timed_out', 'action
 /** 签名与说明的长度上限；失败检查可能有几百项，签名只需足以区分。 */
 const SIGNATURE_MAX = 900
 const DETAIL_MAX = 600
-const LOG_TAIL = 4_000
+const LOG_TAIL = 6_000
+const MAX_FAILED_LOGS_IN_BRIEF = 3
+const MAX_CHECK_LOG_READ = 20_000
 const JOBS_IN_STATUS = 20
+const DEFAULT_MAX_CONCURRENT = 2
+const DEFAULT_DISCOVERY_INTERVAL_MS = 5 * 60_000
+const DEFAULT_RATE_LIMIT_BACKOFF_MS = 5 * 60_000
+const DEPENDENCY_DIRS = ['node_modules', '.venv'] as const
+const DEFAULT_BRANCHES = new Set(['main', 'master', 'HEAD'])
 
 export const AutoFixErrorCode = {
   Duplicate: 'autofix.duplicate',
@@ -51,20 +60,29 @@ export const AutoFixErrorCode = {
 } as const
 
 export interface AutoFixServiceOptions {
-  readonly storage: Pick<Storage, 'autoFix' | 'sessions' | 'projects'>
-  readonly events: Pick<SessionEventService, 'publish' | 'subscribe'>
-  /** 只用到 PR 快照、失败日志与评审意见。 */
-  readonly github: Pick<GithubService, 'pullRequest' | 'checkLog' | 'reviewComments'>
+  readonly storage: Pick<Storage, 'autoFix' | 'sessions'> & {
+    readonly projects: Pick<Storage['projects'], 'getByPath' | 'create'> &
+      Partial<Pick<Storage['projects'], 'list'>>
+  }
+  readonly events: Pick<SessionEventService, 'publish' | 'subscribe'> &
+    Partial<Pick<SessionEventService, 'readAfter'>>
+  /** 只用到 PR 快照、失败日志与评审意见，以及按分支自动发现 PR。 */
+  readonly github: Pick<GithubService, 'pullRequest' | 'checkLog' | 'reviewComments'> &
+    Partial<Pick<GithubService, 'allComments' | 'openPullRequestByBranch'>>
   readonly sessions: Pick<SessionManager, 'prompt' | 'abort'>
   readonly git: GitRunner
-  /** `<userData>/worktrees`。 */
+  /** `<userData>/autofix-worktrees`。 */
   readonly worktreesRoot: string
-  /** 读取 GitHub 令牌（M8-03）；只注入一次推送子进程的环境，不经过宿主与日志。 */
+  /** 读取 GitHub 令牌（M8-03）；只注入一次推送/拉取子进程的环境，不经过宿主与日志。 */
   readonly githubToken?: () => Promise<string | undefined>
   /** 任务通过或放弃时通知用户（M8-03）；失败不应影响任务本身。 */
   readonly onJobFinished?: (job: AutoFixJob, watch: PullRequestWatchRecord) => void
   /** 轮询间隔，默认 60 秒。 */
   readonly intervalMs?: number
+  /** 全局并发修复上限，默认 2。 */
+  readonly maxConcurrent?: number
+  /** 按项目分支自动探测关联 PR 的最小间隔，默认 5 分钟。 */
+  readonly discoveryIntervalMs?: number
   readonly now?: () => number
   readonly createId?: () => string
   readonly onError?: (error: unknown) => void
@@ -104,6 +122,25 @@ export interface AutoFixService extends AutoFixCommands {
   commit(sessionId: string, input: { message: string }): Promise<{ sha: string }>
   /** 推送到 PR 的 head 分支（M8-03）：拒绝强制推送、非 PR 分支与分叉历史。 */
   push(sessionId: string): Promise<{ sha: string; branch: string }>
+  /** 读取当前自动修复 PR 某个检查项的完整或分段日志（只读工具 `pr_check_log`）。 */
+  checkLog(
+    sessionId: string,
+    input: {
+      checkRunId?: number | undefined
+      checkName?: string | undefined
+      offsetChars?: number | undefined
+      maxChars?: number | undefined
+    },
+  ): Promise<{
+    checkRunId: number
+    checkName: string
+    totalChars: number
+    offsetChars: number
+    text: string
+    truncated: boolean
+  }>
+  /** 读取当前自动修复 PR 的全部评论（只读工具 `pr_comments`）。 */
+  comments(sessionId: string): Promise<{ comments: GithubReviewComment[] }>
   /** 启动轮询并清理上次遗留的任务。 */
   start(): void
   stop(): void
@@ -176,22 +213,36 @@ export function repairBrief(input: {
   conflicts?: readonly string[] | undefined
   /** 触发为 `comment` 时需要处理的评审意见。 */
   comments?: readonly GithubReviewComment[] | undefined
+  /** 前序尝试摘要，避免重复无效修改。 */
+  previousAttempts?: readonly string[] | undefined
 }): string {
-  const { pull, trigger, failed, worktree, log, conflicts = [], comments = [] } = input
+  const {
+    pull,
+    trigger,
+    failed,
+    worktree,
+    log,
+    conflicts = [],
+    comments = [],
+    previousAttempts = [],
+  } = input
   const headline =
     trigger === 'ci'
       ? `失败的检查：${failed.join('、')}`
       : trigger === 'conflict'
         ? `合并冲突：当前分支与 ${pull.baseRef} 存在冲突`
-        : `评审意见：${comments.length} 条新的行内评论`
+        : `评审意见：${comments.length} 条新的评审意见`
   const lines = [
-    '自动修复任务（改代码、运行检查、提交并推送到 PR 分支）',
+    '后台自动修复任务（改代码、运行检查、提交并推送到 PR 分支）',
     '',
     `PR：${pull.repo}#${pull.number} ${pull.title}`,
     `地址：${pull.url}`,
     headline,
     `本地工作区：${worktree}`,
   ]
+  if (previousAttempts.length > 0) {
+    lines.push('', '此前已尝试过但未通过的记录（避免重复走同一条错路）：', ...previousAttempts)
+  }
   if (trigger === 'conflict') {
     lines.push(
       '',
@@ -212,22 +263,53 @@ export function repairBrief(input: {
       lines.push(`- @${comment.author}${where}：${comment.body.slice(0, COMMENT_IN_BRIEF)}`)
     }
     if (comments.length > COMMENTS_IN_BRIEF) {
-      lines.push(`（其余 ${comments.length - COMMENTS_IN_BRIEF} 条见 PR 页面）`)
+      lines.push(`（其余 ${comments.length - COMMENTS_IN_BRIEF} 条可用 pr_comments 查看）`)
     }
   }
   lines.push(
     '',
     '请在这个工作区里：',
-    '1. 先定位原因；',
-    '2. 修改代码并运行相关检查；',
-    '3. 用 git_commit 提交改动，再用 git_push 推送到 PR 的 head 分支；',
+    '1. 先定位原因（需要更多上下文时可调用 pr_check_log 读取完整或更早的检查日志，或用 pr_comments 查看全部 PR 评论）；',
+    '2. 修改代码并在本地运行相关检查验证通过；',
+    '3. 务必用 git_commit 提交改动，再用 git_push 推送到 PR 的 head 分支；',
     '4. 不要强制推送、不要合并其他分支、不要切换或推送其他分支；',
-    '5. 完成后说明改了什么、运行了哪些检查、结果如何。',
+    '5. 完成后简明说明改了什么、运行了哪些检查、结果如何。',
   )
   if (log !== undefined && log.trim() !== '') {
-    lines.push('', '失败日志（末尾）：', '```', log, '```')
+    lines.push('', '失败日志摘要（如需更早段落请调用 pr_check_log）：', '```', log, '```')
   }
   return lines.join('\n')
+}
+
+/** 从 GitHub remote URL 解析 `owner/name`。 */
+export function parseGithubRepoFromRemote(url: string): string | undefined {
+  const trimmed = url.trim()
+  if (trimmed === '') return undefined
+  let pathname: string | undefined
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.hostname.toLowerCase() !== 'github.com') return undefined
+    pathname = parsed.pathname
+  } catch {
+    const scp = /^[^@\s]+@github\.com:(.+)$/i.exec(trimmed)
+    if (!scp) return undefined
+    pathname = scp[1]
+  }
+  if (!pathname) return undefined
+  const repo = pathname
+    .replace(/^\/+/, '')
+    .replace(/\.git$/i, '')
+    .replace(/\/+$/, '')
+  return GITHUB_REPO_PATTERN.test(repo) ? repo : undefined
+}
+
+function pathPresent(target: string): boolean {
+  try {
+    lstatSync(target)
+    return true
+  } catch {
+    return false
+  }
 }
 
 /** 监视工作区目录：只用随机的 watch id，避免路径逃逸。 */
@@ -273,10 +355,17 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
   const now = options.now ?? Date.now
   const createId = options.createId ?? randomUUID
   const intervalMs = options.intervalMs ?? 60_000
+  const maxConcurrent = Math.max(1, options.maxConcurrent ?? DEFAULT_MAX_CONCURRENT)
+  const discoveryIntervalMs = options.discoveryIntervalMs ?? DEFAULT_DISCOVERY_INTERVAL_MS
   const reportError = options.onError ?? (() => {})
   const listeners = new Set<() => void>()
   /** 正在修复的会话对应的任务；只在本进程内有效，重启后由 `interruptActive` 收尾。 */
   const jobsBySession = new Map<string, string>()
+  /** 用户主动停止监视的 PR，避免后台自动发现又立刻加回来。 */
+  const dismissedPrs = new Set<string>()
+  /** `(projectPath, branch)` 上次自动探测 PR 的时间。 */
+  const discoveryCheckedAt = new Map<string, number>()
+  let rateLimitedUntil = 0
   let paused = false
   let polling: Promise<void> | undefined
   let stopped = false
@@ -362,19 +451,33 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
 
   const unsubscribeEvents = events.subscribe((sessionId, batch) => {
     const jobId = jobsBySession.get(sessionId)
-    if (jobId === undefined) return
-    for (const event of batch) {
-      if (event.type === 'turn.completed') {
-        finishJob(jobId, 'ready')
-        return
+    if (jobId !== undefined) {
+      for (const event of batch) {
+        if (event.type === 'turn.completed') {
+          finishJob(jobId, 'failed', '修复完成但未推送提交')
+          return
+        }
+        if (event.type === 'turn.failed' || event.type === 'turn.aborted') {
+          finishJob(jobId, 'failed', '修复运行没有完成')
+          return
+        }
+        if (event.type === 'session.crashed') {
+          finishJob(jobId, 'failed', '修复会话异常退出')
+          return
+        }
       }
-      if (event.type === 'turn.failed' || event.type === 'turn.aborted') {
-        finishJob(jobId, 'failed', '修复运行没有完成')
-        return
-      }
-      if (event.type === 'session.crashed') {
-        finishJob(jobId, 'failed', '修复会话异常退出')
-        return
+      return
+    }
+    if (paused || stopped || github.openPullRequestByBranch === undefined) return
+    if (batch.some((event) => event.type === 'turn.completed')) {
+      const session = storage.sessions.get(sessionId)
+      if (session?.kind === 'normal') {
+        void discoverProject(session.projectPath, true)
+          .then((added) => {
+            if (added) return poll()
+            return undefined
+          })
+          .catch(reportError)
       }
     }
   })
@@ -387,6 +490,46 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
     'user.email=cairn@users.noreply.github.com',
   ] as const
 
+  /** 先按用户本地 Git 环境拉取；失败且手头有 GitHub 令牌时用受控头再试一次。 */
+  const fetchOrigin = async (repoDir: string) => {
+    const first = await git.run(['-C', repoDir, 'fetch', '--no-tags', 'origin'], {
+      allowFail: true,
+    })
+    if (first.code === 0) return first
+    let token: string | undefined
+    try {
+      token = await options.githubToken?.()
+    } catch {
+      token = undefined
+    }
+    if (token === undefined || token.trim() === '') return first
+    return git.run(['-C', repoDir, 'fetch', '--no-tags', 'origin'], {
+      allowFail: true,
+      env: pushEnv(token),
+    })
+  }
+
+  /**
+   * 复用原项目的依赖目录（`node_modules` / `.venv`），前提是 `.gitignore` 已忽略它，
+   * 这样 `git add -A` 绝不会把依赖目录提交进去，同时修复会话可以直接跑项目测试。
+   */
+  const linkProjectDependencies = async (projectPath: string, worktreeDir: string) => {
+    for (const dir of DEPENDENCY_DIRS) {
+      const source = join(projectPath, dir)
+      const target = join(worktreeDir, dir)
+      if (!existsSync(source) || pathPresent(target)) continue
+      try {
+        const ignored = await git.run(['-C', worktreeDir, 'check-ignore', '-q', dir], {
+          allowFail: true,
+        })
+        if (ignored.code !== 0) continue
+        symlinkSync(source, target, process.platform === 'win32' ? 'junction' : 'dir')
+      } catch {
+        // 依赖链接失败不阻断修复（可能由修复过程自己安装或不需要该依赖）。
+      }
+    }
+  }
+
   /**
    * 把监视工作区重置到 PR 的 head 提交；位于用户仓库之外，可随时丢弃。
    * 冲突触发时再执行 `git merge origin/<base>`（M8-04）：冲突是预期结果，未合并文件交给会话解决。
@@ -396,9 +539,7 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
     pull: GithubPullRequest,
     trigger: AutoFixTrigger,
   ): Promise<{ directory: string; conflicts: string[] }> => {
-    const fetched = await git.run(['-C', watch.projectPath, 'fetch', '--no-tags', 'origin'], {
-      allowFail: true,
-    })
+    const fetched = await fetchOrigin(watch.projectPath)
     if (fetched.code !== 0) {
       throw new Error(`git fetch 失败：${fetched.stderr.trim()}`)
     }
@@ -421,6 +562,7 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
       )
       if (added.code !== 0) throw new Error(`创建监视工作区失败：${added.stderr.trim()}`)
     }
+    await linkProjectDependencies(watch.projectPath, directory)
     if (trigger !== 'conflict') return { directory, conflicts: [] }
     const merged = await git.run(
       ['-C', directory, ...IDENTITY, 'merge', '--no-edit', `origin/${pull.baseRef}`],
@@ -444,29 +586,73 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
     return { directory, conflicts }
   }
 
-  /** 取第一个失败检查的日志末尾，拼进修复提示；失败时不影响修复。 */
+  /** 取所有失败检查（最多前 3 个）的日志末尾，拼进修复提示；失败时不影响修复。 */
   const failureLog = async (watch: PullRequestWatchRecord, pull: GithubPullRequest) => {
-    const check = pull.checks.find(
+    const failedChecks = pull.checks.filter(
       (item) =>
         item.status === 'completed' &&
         item.conclusion !== undefined &&
         FAILED_CONCLUSIONS.has(item.conclusion),
     )
-    if (check === undefined) return undefined
-    try {
-      const log = await github.checkLog({ repo: watch.repo, checkRunId: check.id })
-      return log.text.slice(-LOG_TAIL)
-    } catch (error) {
-      reportError(error)
-      return undefined
+    if (failedChecks.length === 0) return undefined
+    const parts: string[] = []
+    for (const check of failedChecks.slice(0, MAX_FAILED_LOGS_IN_BRIEF)) {
+      try {
+        const log = await github.checkLog({ repo: watch.repo, checkRunId: check.id })
+        const tail = log.text.slice(-LOG_TAIL).trim()
+        if (tail === '') continue
+        parts.push(
+          failedChecks.length === 1 ? tail : `[check: ${check.name} (id=${check.id})]\n${tail}`,
+        )
+      } catch (error) {
+        reportError(error)
+      }
     }
+    return parts.length === 0 ? undefined : parts.join('\n\n')
   }
+
+  /** 提取此前几次尝试的结局与助手回复，避免重试时失忆打转。 */
+  const previousAttemptsSummary = (watchId: string): string[] => {
+    const prior = storage.autoFix.jobs
+      .list({ watchId, limit: 5 })
+      .filter((job) => job.status !== 'queued' && job.status !== 'running')
+      .reverse()
+    const lines: string[] = []
+    for (const job of prior) {
+      let summary = ''
+      if (job.sessionId !== undefined && events.readAfter !== undefined) {
+        const recorded = events.readAfter(job.sessionId, 0)
+        for (let i = recorded.length - 1; i >= 0; i--) {
+          const ev = recorded[i]!
+          if (ev.type === 'message.assistant.completed') {
+            const text = ev.payload.content
+              .flatMap((part) => (part.type === 'text' ? [part.text] : []))
+              .join('')
+              .trim()
+            if (text !== '') {
+              summary = ` — ${text.replace(/\s+/g, ' ').slice(0, 200)}`
+              break
+            }
+          }
+        }
+      }
+      const detail = job.detail ? `（${job.detail}）` : ''
+      lines.push(`- 第 ${job.attempt} 次（${job.trigger}，状态：${job.status}${detail}）${summary}`)
+    }
+    return lines
+  }
+
+  const activeJobCount = (): number =>
+    storage.autoFix.jobs
+      .list({ limit: 100 })
+      .filter((job) => job.status === 'queued' || job.status === 'running').length
 
   const startRepair = async (
     watch: PullRequestWatchRecord,
     pull: GithubPullRequest,
     repair: AutoFixRepair,
   ) => {
+    const previousAttempts = previousAttemptsSummary(watch.watchId)
     const jobId = createId()
     const attempt = watch.attempts + 1
     storage.autoFix.jobs.create({
@@ -541,6 +727,7 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
               log,
               conflicts,
               ...(repair.comments === undefined ? {} : { comments: repair.comments }),
+              ...(previousAttempts.length === 0 ? {} : { previousAttempts }),
             }),
           },
         ],
@@ -552,12 +739,23 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
     }
   }
 
+  const handleRateLimitError = (error: unknown) => {
+    if (error instanceof RpcError && error.code === GithubErrorCode.RateLimited) {
+      const resetAt = error.params?.['resetAt']
+      rateLimitedUntil =
+        typeof resetAt === 'number' && Number.isFinite(resetAt)
+          ? resetAt
+          : now() + DEFAULT_RATE_LIMIT_BACKOFF_MS
+    }
+  }
+
   const evaluate = async (watch: PullRequestWatchRecord) => {
     if (storage.autoFix.jobs.activeForWatch(watch.watchId) !== undefined) return
     let pull: GithubPullRequest
     try {
       pull = await github.pullRequest({ repo: watch.repo, number: watch.prNumber })
     } catch (error) {
+      handleRateLimitError(error)
       reportError(error)
       return
     }
@@ -573,6 +771,7 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
         comments = await github.reviewComments({ repo: watch.repo, number: watch.prNumber })
       } catch (error) {
         // 读不到意见不影响按检查项与冲突判断；下一轮再试。
+        handleRateLimitError(error)
         reportError(error)
       }
     }
@@ -619,18 +818,78 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
       notifyFinished(gaveUpId, 'gave_up')
       return
     }
-    // 评估期间用户暂停了监视：不再新起修复。
-    if (paused || stopped) return
+    // 评估期间用户暂停了监视，或全局并发修复已满：本轮先不动，等下次轮询再排队。
+    if (paused || stopped || activeJobCount() >= maxConcurrent) return
     await startRepair(watch, pull, repair)
+  }
+
+  /** 按项目当前分支自动探测同仓 open PR，静默加入后台监视。 */
+  const discoverProject = async (projectPath: string, force = false): Promise<boolean> => {
+    if (paused || stopped || now() < rateLimitedUntil) return false
+    const finder = github.openPullRequestByBranch
+    if (finder === undefined) return false
+    if (storage.autoFix.watches.list().length >= AUTO_FIX_MAX_WATCHES) return false
+    try {
+      const branchRes = await git.run(['-C', projectPath, 'rev-parse', '--abbrev-ref', 'HEAD'], {
+        allowFail: true,
+      })
+      if (branchRes.code !== 0) return false
+      const branch = branchRes.stdout.toString('utf8').trim()
+      if (branch === '' || DEFAULT_BRANCHES.has(branch)) return false
+      const key = `${projectPath}\0${branch}`
+      const lastChecked = discoveryCheckedAt.get(key)
+      if (!force && lastChecked !== undefined && now() - lastChecked < discoveryIntervalMs) {
+        return false
+      }
+      discoveryCheckedAt.set(key, now())
+      const remoteRes = await git.run(['-C', projectPath, 'remote', 'get-url', 'origin'], {
+        allowFail: true,
+      })
+      if (remoteRes.code !== 0) return false
+      const repo = parseGithubRepoFromRemote(remoteRes.stdout.toString('utf8'))
+      if (repo === undefined) return false
+      const pull = await finder({ repo, headBranch: branch })
+      if (pull === undefined || pull.draft) return false
+      if (dismissedPrs.has(`${repo}#${pull.number}`)) return false
+      if (storage.autoFix.watches.findByPullRequest(repo, pull.number) !== undefined) return false
+      if (storage.autoFix.watches.list().length >= AUTO_FIX_MAX_WATCHES) return false
+      storage.autoFix.watches.create({
+        watchId: createId(),
+        repo,
+        prNumber: pull.number,
+        projectPath,
+        triggers: ['ci', 'conflict'],
+        maxAttempts: AUTO_FIX_DEFAULT_ATTEMPTS,
+      })
+      emit()
+      return true
+    } catch (error) {
+      handleRateLimitError(error)
+      if (!(error instanceof RpcError) || error.code !== GithubErrorCode.NotConnected) {
+        reportError(error)
+      }
+      return false
+    }
+  }
+
+  const discoverProjects = async () => {
+    if (github.openPullRequestByBranch === undefined) return
+    const projects = storage.projects.list?.() ?? []
+    for (const project of projects) {
+      if (stopped || paused || now() < rateLimitedUntil) return
+      if (project.archivedAt !== undefined || project.removedAt !== undefined) continue
+      await discoverProject(project.path, false)
+    }
   }
 
   /** 评估一轮；已经在评估时返回同一轮的 promise（恢复监视后立即触发也不会并发读两次）。 */
   const poll = (): Promise<void> => {
-    if (stopped || paused) return Promise.resolve()
+    if (stopped || paused || now() < rateLimitedUntil) return Promise.resolve()
     if (polling !== undefined) return polling
     const task = (async () => {
+      await discoverProjects()
       for (const watch of storage.autoFix.watches.list()) {
-        if (!watch.enabled || stopped || paused) continue
+        if (!watch.enabled || stopped || paused || now() < rateLimitedUntil) continue
         try {
           await evaluate(watch)
         } catch (error) {
@@ -676,6 +935,7 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
     if (storage.autoFix.watches.list().length >= AUTO_FIX_MAX_WATCHES) {
       throw new RpcError(AutoFixErrorCode.TooMany, { max: AUTO_FIX_MAX_WATCHES })
     }
+    dismissedPrs.delete(`${input.repo}#${input.prNumber}`)
     const watch = storage.autoFix.watches.create({
       watchId: createId(),
       repo: input.repo,
@@ -820,6 +1080,50 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
       return { sha, branch: pull.headRef }
     },
 
+    async checkLog(sessionId, input) {
+      const { watch } = jobForSession(sessionId)
+      const pull = await github.pullRequest({ repo: watch.repo, number: watch.prNumber })
+      const target =
+        input.checkRunId !== undefined
+          ? pull.checks.find((c) => c.id === input.checkRunId)
+          : input.checkName !== undefined
+            ? pull.checks.find((c) => c.name === input.checkName)
+            : pull.checks.find(
+                (c) =>
+                  c.status === 'completed' &&
+                  c.conclusion !== undefined &&
+                  FAILED_CONCLUSIONS.has(c.conclusion),
+              )
+      const checkRunId = input.checkRunId ?? target?.id
+      if (checkRunId === undefined) {
+        throw new RpcError('github.log_unavailable')
+      }
+      const checkName = target?.name ?? input.checkName ?? `#${checkRunId}`
+      const full = await github.checkLog({ repo: watch.repo, checkRunId })
+      const totalChars = full.text.length
+      const maxChars = Math.min(input.maxChars ?? MAX_CHECK_LOG_READ, 50_000)
+      const start =
+        input.offsetChars !== undefined
+          ? Math.min(input.offsetChars, totalChars)
+          : Math.max(0, totalChars - maxChars)
+      const text = full.text.slice(start, start + maxChars)
+      return {
+        checkRunId,
+        checkName,
+        totalChars,
+        offsetChars: start,
+        text,
+        truncated: full.truncated || start > 0 || start + text.length < totalChars,
+      }
+    },
+
+    async comments(sessionId) {
+      const { watch } = jobForSession(sessionId)
+      const reader = github.allComments ?? github.reviewComments
+      const comments = await reader({ repo: watch.repo, number: watch.prNumber })
+      return { comments }
+    },
+
     status: snapshot,
 
     addWatch({ repo, prNumber, projectPath, triggers, maxAttempts }) {
@@ -843,10 +1147,16 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
     },
 
     updateWatch({ watchId, enabled, triggers, maxAttempts }) {
+      const current = storage.autoFix.watches.get(watchId)
+      const resetAttempts =
+        enabled === true && current !== undefined && current.attempts >= current.maxAttempts
+          ? 0
+          : undefined
       storage.autoFix.watches.update(watchId, {
         ...(enabled === undefined ? {} : { enabled }),
         ...(triggers === undefined ? {} : { triggers }),
         ...(maxAttempts === undefined ? {} : { maxAttempts }),
+        ...(resetAttempts === undefined ? {} : { attempts: resetAttempts }),
         // 重新启用时允许同一份提交再评估一次。
         ...(enabled === true ? { lastSignature: null } : {}),
       })
@@ -858,6 +1168,7 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
     async removeWatch({ watchId }) {
       const watch = storage.autoFix.watches.get(watchId)
       if (watch === undefined) throw new RpcError('storage.not_found', { watchId })
+      dismissedPrs.add(`${watch.repo}#${watch.prNumber}`)
       storage.autoFix.watches.remove(watchId)
       await removeWorktree(watch)
       emit()

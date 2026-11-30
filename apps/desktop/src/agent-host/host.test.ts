@@ -2419,6 +2419,46 @@ describe('auto-fix git tools (M8-03)', () => {
     expect(outputs).toEqual([text('Committed abc1234.'), text('Pushed abc1234 to fix.')])
   })
 
+  it('registers pr_check_log and pr_comments for an auto-fix session', async () => {
+    const h = setup(
+      {
+        turns: [
+          {
+            steps: [
+              { kind: 'tool', name: 'pr_check_log', input: { checkName: 'test' } },
+              { kind: 'tool', name: 'pr_comments', input: {} },
+              { kind: 'reply', text: 'done' },
+            ],
+          },
+        ],
+      },
+      { registerTools: (registry) => registry.register(echoTool) },
+    )
+    h.main.handle('host.autofix.checkLog', () => ({
+      checkRunId: 1,
+      checkName: 'test',
+      totalChars: 12,
+      offsetChars: 0,
+      text: 'boom in test',
+      truncated: false,
+    }))
+    h.main.handle('host.autofix.comments', () => ({
+      comments: [{ id: 1, author: 'rev', body: 'fix lint', source: 'issue' }],
+    }))
+
+    await h.main.request('host.init', { ...init, autoFix })
+    await h.main.request('host.prompt', { messageId: 'm1', content: text('go') })
+    await h.waitFor('turn.completed')
+
+    const outputs = h.events
+      .filter((event) => event.type === 'tool.completed')
+      .map((event) => (event.payload as { output: unknown }).output)
+    expect(outputs).toEqual([
+      text('Check test (id=1, offset=0/12, truncated=false):\nboom in test'),
+      text('- [issue] @rev: fix lint'),
+    ])
+  })
+
   it('does not register the git tools in a normal session', async () => {
     const h = setup(
       {
@@ -2523,6 +2563,36 @@ describe('pull request watch tool', () => {
     expect(outputs).toEqual([
       text('Watching o/r#12: failing checks and merge conflicts will be repaired automatically.'),
     ])
+  })
+
+  it('treats duplicate watch_pull_request calls as already watching', async () => {
+    const h = setup(
+      {
+        turns: [
+          {
+            steps: [
+              {
+                kind: 'tool',
+                name: 'watch_pull_request',
+                input: { repo: 'o/r', prNumber: 12 },
+              },
+              { kind: 'reply', text: 'done' },
+            ],
+          },
+        ],
+      },
+      { registerTools: (registry) => registry.register(echoTool) },
+    )
+    h.main.handle('host.autofix.watch', () => {
+      throw new RpcError('autofix.duplicate', { repo: 'o/r', prNumber: 12 })
+    })
+
+    await h.main.request('host.init', { ...init, permissionRules: allowNetwork })
+    await h.main.request('host.prompt', { messageId: 'm1', content: text('go') })
+    await h.waitFor('turn.completed')
+    expect(h.events.find((event) => event.type === 'tool.completed')?.payload).toMatchObject({
+      output: text('Already watching o/r#12 in the background.'),
+    })
   })
 
   it('does not register the watch tool in an auto-fix session', async () => {

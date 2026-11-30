@@ -1307,6 +1307,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       projectId,
       includeArchived: true,
       includeTrial: true,
+      includeAutoFix: true,
     })
     for (const record of records) {
       const { sessionId } = record
@@ -1853,7 +1854,11 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       if (recovered) return 0
       recovered = true
       let count = 0
-      for (const session of storage.sessions.list({ includeArchived: true, includeTrial: true })) {
+      for (const session of storage.sessions.list({
+        includeArchived: true,
+        includeTrial: true,
+        includeAutoFix: true,
+      })) {
         if (slots.has(session.sessionId)) continue
         try {
           // P1-4：先用定向读取判断有没有未完成的运行；大多数会话（空闲/已结束/无运行）

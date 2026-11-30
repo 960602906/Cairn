@@ -160,6 +160,8 @@ export interface ListSessionsOptions {
   readonly includeArchived?: boolean
   /** 默认排除遗留试运行会话；仅兼容读取旧数据时显式包含。 */
   readonly includeTrial?: boolean
+  /** 默认排除后台自动修复会话；只在内部恢复与项目清理时显式包含。 */
+  readonly includeAutoFix?: boolean
 }
 
 /** 全文搜索命中：会话 id 与命中附近的正文片段。 */
@@ -754,8 +756,6 @@ export type AutoFixTrigger = 'ci' | 'conflict' | 'comment'
 export type AutoFixJobStatus =
   | 'queued'
   | 'running'
-  /** 修复已完成，改动留在监视工作区，等待人工检查或推送（M8-02 不自动推送）。 */
-  | 'ready'
   /** 已推送到 PR 的 head 分支，等待新一轮检查。 */
   | 'pushed'
   /** 推送后的检查通过。 */

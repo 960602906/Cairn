@@ -106,21 +106,26 @@ function Section({
   title,
   count,
   label,
+  action,
   children,
 }: {
   readonly title: string
   readonly count: number
   readonly label: string
+  readonly action?: ReactNode
   readonly children: ReactNode
 }) {
   return (
     <section aria-label={label} className="flex flex-col gap-2">
-      <h3 className="flex items-center gap-2 text-heading text-fg">
-        {title}
-        <span className="tabular rounded-full bg-sunk px-1.5 py-0.5 text-note font-normal text-muted">
-          {count}
-        </span>
-      </h3>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="flex items-center gap-2 text-heading text-fg">
+          {title}
+          <span className="tabular rounded-full bg-sunk px-1.5 py-0.5 text-note font-normal text-muted">
+            {count}
+          </span>
+        </h3>
+        {action}
+      </div>
       {children}
     </section>
   )
@@ -337,17 +342,20 @@ function AutoFixRow({
   job,
   watch,
   onOpen,
+  onRetry,
   onStop,
   busy,
 }: {
   readonly job: AutoFixJob
   readonly watch: PullRequestWatch
   readonly onOpen: (sessionId: string) => void
+  readonly onRetry: () => void
   readonly onStop: () => void
   readonly busy: boolean
 }) {
   const { t } = useTranslation('session')
   const sessionId = job.sessionId
+  const canRetry = !watch.enabled || job.status === 'gave_up' || job.status === 'failed'
   return (
     <article
       aria-label={t('activity.autoFixItem', { repo: watch.repo, number: watch.prNumber })}
@@ -370,6 +378,9 @@ function AutoFixRow({
           {' · '}
           {t('activity.autoFixAttempt', { attempt: job.attempt, max: watch.maxAttempts })}
         </p>
+        {job.detail !== undefined && job.detail !== '' && (
+          <p className="mt-1 truncate text-note text-muted">{job.detail}</p>
+        )}
         <TimeAgo
           timestamp={job.updatedAt}
           kind="updated"
@@ -383,6 +394,16 @@ function AutoFixRow({
           className="flex h-7 shrink-0 items-center rounded-item bg-sunk px-2 text-note text-fg2 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
         >
           {t('activity.view')}
+        </button>
+      )}
+      {canRetry && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onRetry}
+          className="flex h-7 shrink-0 items-center rounded-item bg-sunk px-2 text-note text-fg2 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-50"
+        >
+          {t('activity.retryWatch')}
         </button>
       )}
       <button
@@ -571,6 +592,9 @@ export function ActivityContent({
   const running = activity?.running ?? []
   const completed = activity?.completed ?? []
   const removeAutoFixWatch = useSessionStore((state) => state.removeAutoFixWatch)
+  const setAutoFixPaused = useSessionStore((state) => state.setAutoFixPaused)
+  const updateAutoFixWatch = useSessionStore((state) => state.updateAutoFixWatch)
+  const [pausingAutoFix, setPausingAutoFix] = useState(false)
   const watches = autofix?.watches ?? []
   const autoFixRows = (autofix?.jobs ?? []).flatMap((job) => {
     const watch = watches.find((item) => item.watchId === job.watchId)
@@ -584,6 +608,18 @@ export function ActivityContent({
     setStoppingWatch(watch.watchId)
     await removeAutoFixWatch(watch.watchId)
     setStoppingWatch(undefined)
+  }
+  const retryWatch = async (watch: PullRequestWatch) => {
+    if (stoppingWatch !== undefined) return
+    setStoppingWatch(watch.watchId)
+    await updateAutoFixWatch({ watchId: watch.watchId, enabled: true })
+    setStoppingWatch(undefined)
+  }
+  const togglePauseAutoFix = async () => {
+    if (pausingAutoFix) return
+    setPausingAutoFix(true)
+    await setAutoFixPaused(autofix?.paused !== true)
+    setPausingAutoFix(false)
   }
   const empty =
     activity !== undefined &&
@@ -696,6 +732,18 @@ export function ActivityContent({
                 title={t('activity.autoFixSection')}
                 label={t('activity.autoFixSection')}
                 count={watches.length}
+                action={
+                  <button
+                    type="button"
+                    disabled={pausingAutoFix}
+                    onClick={() => void togglePauseAutoFix()}
+                    className="flex h-7 shrink-0 items-center rounded-item bg-sunk px-2 text-note text-fg2 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-50"
+                  >
+                    {autofix?.paused === true
+                      ? t('activity.resumeAutoFix')
+                      : t('activity.pauseAutoFix')}
+                  </button>
+                }
               >
                 {autofix?.paused === true && (
                   <p className="text-note text-muted">
@@ -708,6 +756,7 @@ export function ActivityContent({
                     job={job}
                     watch={watch}
                     onOpen={onOpenSession}
+                    onRetry={() => void retryWatch(watch)}
                     onStop={() => void stopWatch(watch)}
                     busy={stoppingWatch === watch.watchId}
                   />

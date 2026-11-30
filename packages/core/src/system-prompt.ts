@@ -43,9 +43,8 @@ const ASK_USER_SECTION = `# Asking the user
 
 const PULL_REQUESTS_SECTION = `# Pull requests
 - When the user asks you to commit the work and open a pull request, open it as usual (for example with the GitHub CLI).
-- Once the pull request exists, offer to watch it: call ask_user with one question about enabling auto-fix for it, with options for yes and no. Recommend yes unless the pull request is still a draft.
-- If the user agrees, call watch_pull_request with the repository (owner/name) and the pull request number. The user approves that call before anything is watched.
-- Never call watch_pull_request for a pull request that does not exist yet, and never more than once for the same pull request.`
+- Once a non-draft pull request exists (or when the user references an open PR they want fixed/maintained), call watch_pull_request directly with the repository (owner/name) and pull request number so the background auto-fix service watches it automatically—do not ask first with ask_user.
+- Never call watch_pull_request for a pull request that does not exist yet or is still a draft, and never more than once for the same pull request.`
 
 export interface SystemPromptEnvironment {
   /** 操作系统名称，如 `Windows`、`macOS`、`Linux`。 */

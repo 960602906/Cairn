@@ -66,11 +66,11 @@ describe('buildSystemPrompt', () => {
     expect(buildSystemPrompt({ tools: true, environment })).not.toContain('# Asking the user')
   })
 
-  it('tells the model to offer auto-fix after opening a pull request', () => {
+  it('tells the model to watch non-draft pull requests in the background', () => {
     const prompt = buildSystemPrompt({ tools: true, pullRequestWatch: true, environment })
     expect(prompt).toContain('# Pull requests')
-    expect(prompt).toContain('call ask_user')
     expect(prompt).toContain('watch_pull_request')
+    expect(prompt).toContain('do not ask first')
     expect(prompt.indexOf('# Pull requests')).toBeLessThan(prompt.indexOf('# Safety'))
     expect(buildSystemPrompt({ tools: true, environment })).not.toContain('# Pull requests')
   })

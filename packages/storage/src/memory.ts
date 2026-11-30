@@ -289,6 +289,7 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
         return [...live().sessions.values()]
           .filter((r) => listOptions.includeArchived || !r.archived)
           .filter((r) => listOptions.includeTrial || r.kind !== 'trial')
+          .filter((r) => listOptions.includeAutoFix || r.kind !== 'auto-fix')
           .filter(
             (r) => listOptions.projectId === undefined || r.projectId === listOptions.projectId,
           )
@@ -307,7 +308,7 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
         const s = live()
         const ordered = [...s.sessions.values()]
           .filter((r) => searchOptions.includeArchived || !r.archived)
-          .filter((r) => r.kind !== 'trial')
+          .filter((r) => r.kind === 'normal')
           .sort(
             (a, b) =>
               Number(b.pinned) - Number(a.pinned) ||

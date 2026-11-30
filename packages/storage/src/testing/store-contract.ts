@@ -500,6 +500,36 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
         expect(storage.sessions.get('t1')).toEqual(trial)
       })
 
+      it('excludes auto-fix sessions from the default list unless includeAutoFix is set', () => {
+        seed()
+        clock = 300
+        const autoFix = storage.sessions.create({
+          sessionId: 'af1',
+          projectId: 'p1',
+          workspacePath: '/work/demo',
+          title: '自动修复 o/r#1',
+          kind: 'auto-fix',
+        })
+        expect(storage.sessions.list().map((s) => s.sessionId)).toEqual(['s1'])
+        expect(storage.sessions.list({ includeAutoFix: true }).map((s) => s.sessionId)).toEqual([
+          'af1',
+          's1',
+        ])
+        expect(storage.sessions.get('af1')).toEqual(autoFix)
+        storage.events.append([
+          {
+            v: 1,
+            sessionId: 'af1',
+            runId: 'af1',
+            seq: 1,
+            ts: 310,
+            type: 'message.user',
+            payload: { messageId: 'm-af', content: [{ type: 'text', text: 'autofix secret' }] },
+          },
+        ])
+        expect(storage.sessions.searchText('autofix')).toEqual([])
+      })
+
       it('records the team template behind a team trial (M7-09)', () => {
         seed()
         clock = 300
@@ -2187,13 +2217,13 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
       it('marks queued and running jobs as interrupted', () => {
         storage.autoFix.watches.create(watch('w1'))
         storage.autoFix.jobs.create(job('j1'))
-        storage.autoFix.jobs.create(job('j2', { status: 'ready' }))
+        storage.autoFix.jobs.create(job('j2', { status: 'pushed' }))
         expect(storage.autoFix.jobs.interruptActive()).toBe(1)
         expect(storage.autoFix.jobs.get('j1')).toMatchObject({
           status: 'failed',
           detail: 'interrupted',
         })
-        expect(storage.autoFix.jobs.get('j2')!.status).toBe('ready')
+        expect(storage.autoFix.jobs.get('j2')!.status).toBe('pushed')
         expect(storage.autoFix.jobs.interruptActive()).toBe(0)
       })
 

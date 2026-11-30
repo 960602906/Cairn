@@ -78,7 +78,13 @@ export function useBackgroundTasks(
       })
     }
     for (const job of jobs) {
-      if (job.sessionId !== sessionId) continue
+      const watch = watches.find((item) => item.watchId === job.watchId)
+      const sameSession = job.sessionId === sessionId
+      const sameProject =
+        watch !== undefined &&
+        view?.info?.projectPath !== undefined &&
+        watch.projectPath === view.info.projectPath
+      if (!sameSession && !sameProject) continue
       const running = jobRunning(job.status)
       items.push({
         key: `autofix:${job.jobId}`,
@@ -89,7 +95,7 @@ export function useBackgroundTasks(
         durationMs: running ? undefined : Math.max(0, job.updatedAt - job.createdAt),
         delegation: undefined,
         job,
-        watch: watches.find((item) => item.watchId === job.watchId),
+        watch,
         command: undefined,
       })
     }
@@ -310,17 +316,30 @@ function CommandTaskRow({ task, now }: { readonly task: BackgroundTask; readonly
 function TaskRow({
   task,
   now,
+  sessionId,
   onOpenRun,
+  onOpenSession,
 }: {
   readonly task: BackgroundTask
   readonly now: number
+  readonly sessionId: string
   /** 子 Agent 任务点开时查看它的运行详情。 */
   readonly onOpenRun?: ((runId: string) => void) | undefined
+  /** 后台自动修复任务点开时跳到对应修复会话。 */
+  readonly onOpenSession?: ((sessionId: string) => void) | undefined
 }) {
   const { ariaLabel } = useTaskText(task)
   if (task.kind === 'command') return <CommandTaskRow task={task} now={now} />
   const runId = task.delegation?.childRunId
-  const open = onOpenRun !== undefined && runId !== undefined ? () => onOpenRun(runId) : undefined
+  const autoFixSessionId = task.job?.sessionId
+  const open =
+    onOpenRun !== undefined && runId !== undefined
+      ? () => onOpenRun(runId)
+      : onOpenSession !== undefined &&
+          autoFixSessionId !== undefined &&
+          autoFixSessionId !== sessionId
+        ? () => onOpenSession(autoFixSessionId)
+        : undefined
   const content = (
     <>
       <TaskHeader task={task} now={now} />
@@ -370,6 +389,7 @@ export function BackgroundTasksPanel({ sessionId, view, onOpenPanel }: SessionPa
   const { running, finished } = useBackgroundTasks(view, sessionId)
   const refreshCommands = useSessionStore((state) => state.refreshCommands)
   const refreshAutofix = useSessionStore((state) => state.refreshAutofix)
+  const selectSession = useSessionStore((state) => state.selectSession)
   const now = useNow(running.length > 0)
 
   useEffect(() => {
@@ -393,7 +413,9 @@ export function BackgroundTasksPanel({ sessionId, view, onOpenPanel }: SessionPa
               <TaskRow
                 task={task}
                 now={now}
+                sessionId={sessionId}
                 onOpenRun={(runId) => onOpenPanel('delegation', { runId })}
+                onOpenSession={(target) => void selectSession(target)}
               />
             </li>
           ))}
@@ -406,7 +428,9 @@ export function BackgroundTasksPanel({ sessionId, view, onOpenPanel }: SessionPa
               <TaskRow
                 task={task}
                 now={now}
+                sessionId={sessionId}
                 onOpenRun={(runId) => onOpenPanel('delegation', { runId })}
+                onOpenSession={(target) => void selectSession(target)}
               />
             </li>
           ))}

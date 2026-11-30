@@ -626,7 +626,6 @@
   "autofix.trigger.comment": "新评审意见",
   "autofix.job.status.queued": "排队中",
   "autofix.job.status.running": "修复中",
-  "autofix.job.status.ready": "待检查",
   "autofix.job.status.pushed": "已推送",
   "autofix.job.status.passed": "检查通过",
   "autofix.job.status.failed": "失败",

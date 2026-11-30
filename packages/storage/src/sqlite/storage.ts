@@ -658,12 +658,18 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
     ),
     sessionById: db.prepare<[string], SessionRow>('SELECT * FROM sessions WHERE session_id = ?'),
     sessions: db.prepare<
-      { projectId: string | null; includeArchived: number; includeTrial: number },
+      {
+        projectId: string | null
+        includeArchived: number
+        includeTrial: number
+        includeAutoFix: number
+      },
       SessionRow
     >(
       `SELECT * FROM sessions
        WHERE (@includeArchived = 1 OR archived = 0)
          AND (@includeTrial = 1 OR kind <> 'trial')
+         AND (@includeAutoFix = 1 OR kind <> 'auto-fix')
          AND (@projectId IS NULL OR project_id = @projectId)
        ORDER BY pinned DESC, updated_at DESC, session_id`,
     ),
@@ -985,7 +991,7 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
        JOIN sessions AS s ON s.session_id = search.session_id
        WHERE session_search_fts MATCH @query
          AND (@includeArchived = 1 OR s.archived = 0)
-         AND s.kind <> 'trial'
+         AND s.kind = 'normal'
        ORDER BY s.pinned DESC, s.updated_at DESC
        LIMIT @limit`,
     ),
@@ -1449,6 +1455,7 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
             projectId: listOptions.projectId ?? null,
             includeArchived: listOptions.includeArchived ? 1 : 0,
             includeTrial: listOptions.includeTrial ? 1 : 0,
+            includeAutoFix: listOptions.includeAutoFix ? 1 : 0,
           })
           .map(toSession)
       },
@@ -1473,7 +1480,7 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
              FROM session_search_text AS search
              JOIN sessions AS s ON s.session_id = search.session_id
              WHERE (@includeArchived = 1 OR s.archived = 0)
-               AND s.kind <> 'trial'
+               AND s.kind = 'normal'
                AND ${conditions.join(' AND ')}
              ORDER BY s.pinned DESC, s.updated_at DESC
              LIMIT @limit`,

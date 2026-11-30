@@ -626,7 +626,6 @@
   "autofix.trigger.comment": "New review comments",
   "autofix.job.status.queued": "Queued",
   "autofix.job.status.running": "Repairing",
-  "autofix.job.status.ready": "Ready to review",
   "autofix.job.status.pushed": "Pushed",
   "autofix.job.status.passed": "Checks passed",
   "autofix.job.status.failed": "Failed",

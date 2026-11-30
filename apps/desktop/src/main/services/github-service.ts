@@ -1,8 +1,8 @@
 /**
- * GitHub 只读服务（M8-01 / M8-04）：PR 快照、失败检查日志与行内评审意见。
+ * GitHub 只读服务（M8-01 / M8-04）：PR 快照、失败检查日志与评审意见。
  *
- * - 令牌自动解析，不需要界面配置：先看环境变量 `GH_TOKEN` / `GITHUB_TOKEN`，再看旧版设置页
- *   保存的凭据，最后问本机 `gh auth token`；明文只在本进程的请求里使用；
+ * - 令牌自动解析，不需要界面配置：先看环境变量 `GH_TOKEN` / `GITHUB_TOKEN`，再问本机
+ *   `gh auth token`；明文只在本进程的请求里使用；
  * - 不轮询、不订阅、不写回：轮询由自动修复服务负责，推送经受控 Git 工具在主进程执行（M8-03）；
  * - 网络错误统一映射成 `github.*` 错误码；
  * - 不在日志或错误参数里带令牌，也不把完整响应体塞进错误；
@@ -14,7 +14,6 @@ import { execFile } from 'node:child_process'
 import path from 'node:path'
 import { unzipSync } from 'fflate'
 import {
-  GITHUB_CREDENTIAL_REF,
   GITHUB_LOG_MAX_CHARS,
   GITHUB_REPO_PATTERN,
   GithubCheckConclusion,
@@ -25,10 +24,6 @@ import {
   type GithubPullRequest,
   type GithubReviewComment,
 } from '@cairn/protocol'
-import type { LocalKeyStore } from './credential-store.js'
-
-/** 只用到凭据存储的 `resolve`；测试更容易替身。 */
-export type GithubCredentials = Pick<LocalKeyStore, 'resolve'>
 
 /** 令牌解析函数：没有可用令牌时返回 `undefined`。 */
 export type GithubTokenResolver = () => Promise<string | undefined>
@@ -44,16 +39,28 @@ export interface GithubServiceOptions {
   readonly apiBase?: string
 }
 
+export interface GithubOpenPullSummary {
+  readonly number: number
+  readonly title: string
+  readonly draft: boolean
+  readonly headRef: string
+}
+
 export interface GithubService {
   pullRequest(input: { repo: string; number: number }): Promise<GithubPullRequest>
   checkLog(input: { repo: string; checkRunId: number }): Promise<GithubCheckLog>
   /** PR 的行内评审意见，按 id 升序（M8-04）；最多最近 100 条。 */
   reviewComments(input: { repo: string; number: number }): Promise<GithubReviewComment[]>
+  /** PR 全部评审意见（行内评论 + PR 主楼对话评论 + 评审总结），按来源与 id 排序。 */
+  allComments?(input: { repo: string; number: number }): Promise<GithubReviewComment[]>
+  /** 根据本地分支名自动发现同仓库下已开启的非草稿 PR。 */
+  openPullRequestByBranch?(input: {
+    repo: string
+    headBranch: string
+  }): Promise<GithubOpenPullSummary | undefined>
 }
 
 export interface GithubTokenSources {
-  /** 旧版设置页保存的令牌；保留下来，升级后无需重新配置。 */
-  readonly credentials: GithubCredentials
   /** 默认是 `process.env`。 */
   readonly env?: Readonly<Record<string, string | undefined>>
   /** 读取 `gh auth token`；测试注入。默认调用本机 `gh`。 */
@@ -128,21 +135,15 @@ export async function readGhAuthToken(
 }
 
 /**
- * 自动解析 GitHub 令牌（M8-01 静默化）：环境变量优先，其次是旧版界面保存的凭据，
- * 最后使用本机 `gh auth token`。这样用户只要在该环境里能提交/创建 PR，自动修复就能直接工作。
+ * 自动解析 GitHub 令牌：环境变量优先，其次使用本机 `gh auth token`。
+ * 只要用户在该环境里能提交/创建 PR，自动修复就能直接工作。
  */
-export function createGithubTokenResolver(sources: GithubTokenSources): GithubTokenResolver {
+export function createGithubTokenResolver(sources: GithubTokenSources = {}): GithubTokenResolver {
   let cached: { readonly value: string | undefined; readonly at: number } | undefined
   return async () => {
     const env = sources.env ?? process.env
     const fromEnv = (env['GH_TOKEN'] ?? env['GITHUB_TOKEN'])?.trim()
     if (fromEnv !== undefined && fromEnv !== '') return fromEnv
-    try {
-      const stored = await sources.credentials.resolve(GITHUB_CREDENTIAL_REF)
-      if (stored !== undefined && stored.apiKey !== '') return stored.apiKey
-    } catch {
-      // 凭据存储不可用（例如 Linux 没有密钥环）时继续尝试 gh。
-    }
     const now = Date.now()
     if (cached !== undefined && now - cached.at < GH_TOKEN_TTL_MS) return cached.value
     const value = await (sources.readGhToken ?? readGhAuthToken)()
@@ -288,10 +289,27 @@ function decodeLog(bytes: Uint8Array): string {
   }
 }
 
+const MAX_ETAG_ENTRIES = 200
+
+function parseRateLimitResetMs(headers: Headers, now = Date.now()): number | undefined {
+  const retryAfter = headers.get('retry-after')?.trim()
+  if (retryAfter !== undefined && retryAfter !== '') {
+    const seconds = Number(retryAfter)
+    if (Number.isFinite(seconds) && seconds >= 0) return now + seconds * 1_000
+  }
+  const reset = headers.get('x-ratelimit-reset')?.trim()
+  if (reset !== undefined && reset !== '') {
+    const epochSeconds = Number(reset)
+    if (Number.isFinite(epochSeconds) && epochSeconds > 0) return epochSeconds * 1_000
+  }
+  return undefined
+}
+
 export function createGithubService(options: GithubServiceOptions): GithubService {
   const { resolveToken } = options
   const fetchImpl: FetchLike = options.fetchImpl ?? ((input, init) => fetch(input, init))
   const api = options.apiBase === undefined ? API : options.apiBase.replace(/\/+$/, '')
+  const etagCache = new Map<string, { readonly etag: string; readonly data: unknown }>()
 
   async function tokenOrThrow(): Promise<string> {
     const resolved = await resolveToken()
@@ -301,7 +319,11 @@ export function createGithubService(options: GithubServiceOptions): GithubServic
     return resolved
   }
 
-  async function call(path: string, token: string): Promise<Response> {
+  async function call(
+    path: string,
+    token: string,
+    extraHeaders?: Record<string, string>,
+  ): Promise<Response> {
     let response: Response
     try {
       response = await fetchImpl(`${api}${path}`, {
@@ -310,6 +332,7 @@ export function createGithubService(options: GithubServiceOptions): GithubServic
           authorization: `Bearer ${token}`,
           'x-github-api-version': '2022-11-28',
           'user-agent': 'Cairn',
+          ...extraHeaders,
         },
       })
     } catch (error) {
@@ -317,14 +340,18 @@ export function createGithubService(options: GithubServiceOptions): GithubServic
         reason: error instanceof Error ? error.message.slice(0, 300) : 'network error',
       })
     }
-    if (response.ok) return response
+    if (response.ok || response.status === 304) return response
     if (response.status === 401) throw new RpcError(GithubErrorCode.AuthFailed)
     if (response.status === 404) throw new RpcError(GithubErrorCode.NotFound)
     if (
       response.status === 429 ||
       (response.status === 403 && response.headers.get('x-ratelimit-remaining') === '0')
     ) {
-      throw new RpcError(GithubErrorCode.RateLimited)
+      const resetAt = parseRateLimitResetMs(response.headers)
+      throw new RpcError(
+        GithubErrorCode.RateLimited,
+        resetAt === undefined ? undefined : { resetAt },
+      )
     }
     throw new RpcError(GithubErrorCode.Network, { status: response.status })
   }
@@ -337,10 +364,35 @@ export function createGithubService(options: GithubServiceOptions): GithubServic
     }
   }
 
+  async function callJson<T>(path: string, token: string): Promise<T> {
+    const key = `${api}${path}`
+    const cached = etagCache.get(key)
+    const response = await call(
+      path,
+      token,
+      cached === undefined ? undefined : { 'if-none-match': cached.etag },
+    )
+    if (response.status === 304) {
+      if (cached !== undefined) return cached.data as T
+      throw new RpcError(GithubErrorCode.InvalidResponse)
+    }
+    const data = await json<T>(response)
+    const etag = response.headers.get('etag')?.trim()
+    if (etag !== undefined && etag !== '') {
+      if (etagCache.has(key)) etagCache.delete(key)
+      etagCache.set(key, { etag, data })
+      if (etagCache.size > MAX_ETAG_ENTRIES) {
+        const oldest = etagCache.keys().next().value
+        if (oldest !== undefined) etagCache.delete(oldest)
+      }
+    }
+    return data
+  }
+
   return {
     async pullRequest({ repo, number }) {
       const token = await tokenOrThrow()
-      const pull = await json<PullResponse>(await call(`/repos/${repo}/pulls/${number}`, token))
+      const pull = await callJson<PullResponse>(`/repos/${repo}/pulls/${number}`, token)
       const title = text(pull.title, 500)
       const url = text(pull.html_url, 4096)
       const headRef = text(pull.head?.ref, 255)
@@ -361,8 +413,9 @@ export function createGithubService(options: GithubServiceOptions): GithubServic
         throw new RpcError(GithubErrorCode.InvalidResponse)
       }
       const checks: GithubCheckRun[] = []
-      const listed = await json<CheckListResponse>(
-        await call(`/repos/${repo}/commits/${headSha}/check-runs?per_page=100`, token),
+      const listed = await callJson<CheckListResponse>(
+        `/repos/${repo}/commits/${headSha}/check-runs?per_page=100`,
+        token,
       )
       if (Array.isArray(listed.check_runs)) {
         for (const item of listed.check_runs) {
@@ -391,11 +444,9 @@ export function createGithubService(options: GithubServiceOptions): GithubServic
     async reviewComments({ repo, number }) {
       const token = await tokenOrThrow()
       // 从新到旧取最近的 100 条；只需要找出比上次更新的那些。
-      const listed = await json<unknown>(
-        await call(
-          `/repos/${repo}/pulls/${number}/comments?per_page=100&sort=created&direction=desc`,
-          token,
-        ),
+      const listed = await callJson<unknown>(
+        `/repos/${repo}/pulls/${number}/comments?per_page=100&sort=created&direction=desc`,
+        token,
       )
       const comments: GithubReviewComment[] = []
       if (Array.isArray(listed)) {
@@ -406,6 +457,83 @@ export function createGithubService(options: GithubServiceOptions): GithubServic
       }
       comments.sort((a, b) => a.id - b.id)
       return comments
+    },
+
+    async allComments({ repo, number }) {
+      const token = await tokenOrThrow()
+      const inline = (await this.reviewComments({ repo, number })).map((item) => ({
+        ...item,
+        source: 'inline' as const,
+      }))
+      const extras: GithubReviewComment[] = []
+      try {
+        const issueList = await callJson<unknown>(
+          `/repos/${repo}/issues/${number}/comments?per_page=100&sort=created&direction=desc`,
+          token,
+        )
+        if (Array.isArray(issueList)) {
+          for (const item of issueList) {
+            const parsed = toReviewComment(item as ReviewCommentResponse)
+            if (parsed !== undefined) extras.push({ ...parsed, source: 'issue' })
+          }
+        }
+      } catch {
+        // 最小桩服务或未启用 issue 评论时保留行内评论即可。
+      }
+      try {
+        const reviews = await callJson<unknown>(
+          `/repos/${repo}/pulls/${number}/reviews?per_page=100`,
+          token,
+        )
+        if (Array.isArray(reviews)) {
+          for (const item of reviews) {
+            const parsed = toReviewComment(item as ReviewCommentResponse)
+            if (parsed !== undefined) extras.push({ ...parsed, source: 'review' })
+          }
+        }
+      } catch {
+        // 最小桩服务不支持 reviews 时忽略。
+      }
+      extras.sort((a, b) => a.id - b.id)
+      return [...inline, ...extras]
+    },
+
+    async openPullRequestByBranch({ repo, headBranch }) {
+      const token = await tokenOrThrow()
+      const owner = repo.split('/')[0]
+      if (!owner) return undefined
+      const head = encodeURIComponent(`${owner}:${headBranch}`)
+      const listed = await callJson<unknown>(
+        `/repos/${repo}/pulls?state=open&head=${head}&per_page=5`,
+        token,
+      )
+      if (!Array.isArray(listed)) return undefined
+      for (const item of listed) {
+        const raw = item as {
+          readonly number?: unknown
+          readonly title?: unknown
+          readonly draft?: unknown
+          readonly head?: {
+            readonly ref?: unknown
+            readonly repo?: { readonly full_name?: unknown } | null
+          }
+        }
+        if (typeof raw.number !== 'number' || !Number.isInteger(raw.number) || raw.number <= 0) {
+          continue
+        }
+        if (raw.draft === true) continue
+        const headRef = text(raw.head?.ref, 255)
+        if (headRef !== headBranch) continue
+        const headRepo = text(raw.head?.repo?.full_name, 201)
+        if (headRepo !== undefined && headRepo !== repo) continue
+        return {
+          number: raw.number,
+          title: text(raw.title, 500) ?? `PR #${raw.number}`,
+          draft: false,
+          headRef,
+        }
+      }
+      return undefined
     },
 
     async checkLog({ repo, checkRunId }) {

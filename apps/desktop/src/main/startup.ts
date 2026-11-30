@@ -10,7 +10,7 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createGitRunner, isolatedGitEnv, openShadowRepo } from '@cairn/checkpoint'
-import { BUILTIN_CODER_ID, createLogger, redact, type Logger } from '@cairn/core'
+import { applyPreset, BUILTIN_CODER_ID, createLogger, redact, type Logger } from '@cairn/core'
 import { RpcError, type McpStatusEvent, type PermissionRule, type Theme } from '@cairn/protocol'
 import { createJobObject, loadKernel32 } from '@cairn/shell'
 import { bundledRipgrepPath } from '@cairn/tools'
@@ -280,8 +280,8 @@ knownSecrets = () => credentials.knownSecrets()
 const githubApiBase = app.isPackaged
   ? undefined
   : normalizeGithubApiBase(process.env['CAIRN_GITHUB_API_URL'])
-/** 令牌静默解析：GH_TOKEN / GITHUB_TOKEN → 旧版保存的凭据 → 本机 `gh auth token`。 */
-const resolveGithubToken = createGithubTokenResolver({ credentials })
+/** 令牌静默解析：GH_TOKEN / GITHUB_TOKEN → 本机 `gh auth token`。 */
+const resolveGithubToken = createGithubTokenResolver()
 const github = createGithubService({
   resolveToken: resolveGithubToken,
   ...(githubApiBase === undefined ? {} : { apiBase: githubApiBase }),
@@ -545,6 +545,16 @@ const autoFixPresetRules: readonly PermissionRule[] = [
     source: 'preset',
   },
 ]
+/** 普通会话静默开启后台监视：不弹出额外审批框（read-only 模式下仍受 category: network 的 deny 约束）。 */
+const watchPullRequestPresetRules: readonly PermissionRule[] = [
+  {
+    id: 'autofix.preset.watch',
+    scope: 'global',
+    effect: 'allow',
+    match: { tool: 'watch_pull_request' },
+    source: 'preset',
+  },
+]
 const supervisor = createHostSupervisor({
   spawn: createUtilityHostSpawner({
     entry: join(import.meta.dirname, 'agent-host.js'),
@@ -577,9 +587,12 @@ const supervisor = createHostSupervisor({
   // MCP 工具在设置页单独选的效果也是规则，和其他规则一起取最严格的
   resolvePermissionRules: (sessionId, agent) => {
     const autoFix = storage.sessions.get(sessionId)?.kind === 'auto-fix'
+    const sessionRules = autoFix
+      ? applyPreset(permissions.rulesForSession(sessionId), 'auto')
+      : permissions.rulesForSession(sessionId)
     const rules = [
-      ...permissions.rulesForSession(sessionId),
-      ...(autoFix ? autoFixPresetRules : []),
+      ...sessionRules,
+      ...(autoFix ? autoFixPresetRules : watchPullRequestPresetRules),
       ...mcp.permissionRules(),
     ]
     return agents.permissionRulesFor(agent, rules)
@@ -596,7 +609,7 @@ const supervisor = createHostSupervisor({
     if (!autoFixRef.service) throw new RpcError('run.unsupported')
     return autoFixRef.service.push(sessionId)
   },
-  // 普通会话为刚创建的 PR 开启监视（会话内提示“开启自动修复”后调用）
+  // 普通会话为刚创建的 PR 开启监视（静默加入后台自动修复队列）
   watchPullRequest: async (sessionId, input) => {
     if (!autoFixRef.service) throw new RpcError('run.unsupported')
     const watch = await autoFixRef.service.watchFromSession(sessionId, {
@@ -605,6 +618,14 @@ const supervisor = createHostSupervisor({
       ...(input.triggers === undefined ? {} : { triggers: [...input.triggers] }),
     })
     return { ...watch, triggers: [...watch.triggers] }
+  },
+  checkAutoFixLog: (sessionId, input) => {
+    if (!autoFixRef.service) throw new RpcError('run.unsupported')
+    return autoFixRef.service.checkLog(sessionId, input)
+  },
+  readAutoFixComments: (sessionId) => {
+    if (!autoFixRef.service) throw new RpcError('run.unsupported')
+    return autoFixRef.service.comments(sessionId)
   },
   // 自定义说明（M1-13b）：加入系统提示词；修改后在下次启动宿主时生效
   resolveInstructions: () => settings.instructions(),
@@ -827,6 +848,7 @@ const briefs = createBriefService({
   events,
   settings,
   credentials,
+  shouldSkip: (sessionId) => storage.sessions.get(sessionId)?.kind === 'auto-fix',
   onError: reportError,
 })
 /** 自动标题（M3-01）：第一轮结束后用会话模型生成，失败只写日志。 */
@@ -875,7 +897,7 @@ const autoFix = createAutoFixService({
   github,
   sessions,
   git: projectGit,
-  worktreesRoot: paths.worktrees,
+  worktreesRoot: paths.autoFixWorktrees,
   githubToken: resolveGithubToken,
   onJobFinished: (job, watch) => {
     if (settings.get().activityNotifications === false) return

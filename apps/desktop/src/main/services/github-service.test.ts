@@ -1,6 +1,6 @@
 import { strToU8, zipSync } from 'fflate'
 import { describe, expect, it, vi } from 'vitest'
-import { GITHUB_CREDENTIAL_REF, GITHUB_LOG_MAX_CHARS, RpcError } from '@cairn/protocol'
+import { GITHUB_LOG_MAX_CHARS, RpcError } from '@cairn/protocol'
 import {
   createGithubService,
   createGithubTokenResolver,
@@ -9,19 +9,10 @@ import {
   readGhAuthToken,
   runGhAuthToken,
   type FetchLike,
-  type GithubCredentials,
 } from './github-service.js'
 
 function tokenResolver(token?: string): () => Promise<string | undefined> {
   return async () => token
-}
-
-function storedCredentials(token?: string): GithubCredentials {
-  return {
-    async resolve(ref) {
-      return ref === GITHUB_CREDENTIAL_REF && token !== undefined ? { apiKey: token } : undefined
-    },
-  }
 }
 
 function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
@@ -35,14 +26,12 @@ describe('github token resolution', () => {
   it('prefers GH_TOKEN, then GITHUB_TOKEN', async () => {
     const readGhToken = vi.fn(async () => 'gh-token')
     const ghToken = createGithubTokenResolver({
-      credentials: storedCredentials('stored-token'),
       env: { GH_TOKEN: 'GH_TOKEN-value', GITHUB_TOKEN: 'github-token-value' },
       readGhToken,
     })
     expect(await ghToken()).toBe('GH_TOKEN-value')
 
     const gitHubToken = createGithubTokenResolver({
-      credentials: storedCredentials('stored-token'),
       env: { GITHUB_TOKEN: 'github-token-value' },
       readGhToken,
     })
@@ -50,21 +39,9 @@ describe('github token resolution', () => {
     expect(readGhToken).not.toHaveBeenCalled()
   })
 
-  it('falls back to the token saved by the old settings page', async () => {
-    const readGhToken = vi.fn(async () => 'gh-token')
-    const resolve = createGithubTokenResolver({
-      credentials: storedCredentials('stored-token'),
-      env: {},
-      readGhToken,
-    })
-    expect(await resolve()).toBe('stored-token')
-    expect(readGhToken).not.toHaveBeenCalled()
-  })
-
   it('caches the gh auth token and its absence', async () => {
     const readGhToken = vi.fn(async () => 'gh-token')
     const resolve = createGithubTokenResolver({
-      credentials: storedCredentials(),
       env: {},
       readGhToken,
     })
@@ -74,7 +51,6 @@ describe('github token resolution', () => {
 
     const missing = vi.fn(async () => undefined)
     const resolveMissing = createGithubTokenResolver({
-      credentials: storedCredentials(),
       env: {},
       readGhToken: missing,
     })
@@ -83,14 +59,9 @@ describe('github token resolution', () => {
     expect(missing).toHaveBeenCalledTimes(1)
   })
 
-  it('ignores blank environment values and survives a failing credential store', async () => {
+  it('ignores blank environment values and falls back to gh', async () => {
     const readGhToken = vi.fn(async () => 'gh-token')
     const resolve = createGithubTokenResolver({
-      credentials: {
-        async resolve() {
-          throw new Error('no keyring')
-        },
-      },
       env: { GH_TOKEN: '  ' },
       readGhToken,
     })
@@ -526,5 +497,193 @@ describe('github API base for tests (M8-05)', () => {
       'http://127.0.0.1:4321/repos/o/r/pulls/1',
       expect.objectContaining({ headers: expect.anything() }),
     )
+  })
+})
+
+describe('github service background enhancements', () => {
+  it('reuses cached responses on 304 Not Modified using ETag', async () => {
+    let calls = 0
+    const service = createGithubService({
+      resolveToken: tokenResolver('token'),
+      fetchImpl: async (input, init) => {
+        calls += 1
+        const headers = init?.headers as Record<string, string>
+        if (input.endsWith('/pulls/12')) {
+          if (headers['if-none-match'] === '"v1"') {
+            return new Response(null, { status: 304 })
+          }
+          return json(
+            {
+              title: 'Fix',
+              html_url: 'https://github.com/o/r/pull/12',
+              state: 'open',
+              head: { ref: 'fix', sha: 'abcdef1234567890' },
+              base: { ref: 'main' },
+            },
+            200,
+            { etag: '"v1"' },
+          )
+        }
+        return json({ check_runs: [] })
+      },
+    })
+    const first = await service.pullRequest({ repo: 'o/r', number: 12 })
+    const second = await service.pullRequest({ repo: 'o/r', number: 12 })
+    expect(second).toEqual(first)
+    expect(calls).toBe(4)
+  })
+
+  it('includes rate limit reset timestamp on 429 or exhausted 403', async () => {
+    const service = createGithubService({
+      resolveToken: tokenResolver('token'),
+      fetchImpl: async () =>
+        json({}, 403, {
+          'x-ratelimit-remaining': '0',
+          'x-ratelimit-reset': '1800000000',
+        }),
+    })
+    await expect(service.pullRequest({ repo: 'o/r', number: 12 })).rejects.toMatchObject({
+      code: 'github.rate_limited',
+      params: { resetAt: 1_800_000_000_000 },
+    })
+
+    const retryAfter = createGithubService({
+      resolveToken: tokenResolver('token'),
+      fetchImpl: async () => json({}, 429, { 'retry-after': '10' }),
+    })
+    await expect(retryAfter.pullRequest({ repo: 'o/r', number: 12 })).rejects.toMatchObject({
+      code: 'github.rate_limited',
+      params: { resetAt: expect.any(Number) },
+    })
+  })
+
+  it('rejects uncached 304 and evicts old ETag cache entries past the limit', async () => {
+    const uncached = createGithubService({
+      resolveToken: tokenResolver('token'),
+      fetchImpl: async () => new Response(null, { status: 304 }),
+    })
+    await expect(uncached.reviewComments({ repo: 'o/r', number: 1 })).rejects.toMatchObject({
+      code: 'github.invalid_response',
+    })
+
+    const service = createGithubService({
+      resolveToken: tokenResolver('token'),
+      fetchImpl: async (_input, init) => {
+        const headers = init?.headers as Record<string, string>
+        if (headers['if-none-match'] === '"v1"') return new Response(null, { status: 304 })
+        return json([], 200, { etag: '"v1"' })
+      },
+    })
+    for (let i = 1; i <= 205; i++) {
+      await service.reviewComments({ repo: 'o/r', number: i })
+    }
+    await expect(service.reviewComments({ repo: 'o/r', number: 205 })).resolves.toEqual([])
+    await expect(service.reviewComments({ repo: 'o/r', number: 1 })).resolves.toEqual([])
+  })
+
+  it('collects inline, issue conversation and review summary comments and tolerates optional errors', async () => {
+    const service = createGithubService({
+      resolveToken: tokenResolver('token'),
+      fetchImpl: async (input) => {
+        if (input.includes('/pulls/12/comments')) {
+          return json([{ id: 1, user: { login: 'a' }, body: 'inline', path: 'x.ts', line: 2 }])
+        }
+        if (input.includes('/issues/12/comments')) {
+          return json([{ id: 2, user: { login: 'bot' }, body: 'issue comment' }])
+        }
+        if (input.includes('/pulls/12/reviews')) {
+          return json([
+            { id: 3, user: { login: 'rev' }, body: 'Please fix lint' },
+            { id: 4, user: { login: 'rev' }, body: '' },
+          ])
+        }
+        return json([])
+      },
+    })
+    await expect(service.allComments!({ repo: 'o/r', number: 12 })).resolves.toEqual([
+      { id: 1, author: 'a', body: 'inline', path: 'x.ts', line: 2, source: 'inline' },
+      { id: 2, author: 'bot', body: 'issue comment', source: 'issue' },
+      { id: 3, author: 'rev', body: 'Please fix lint', source: 'review' },
+    ])
+
+    const fallback = createGithubService({
+      resolveToken: tokenResolver('token'),
+      fetchImpl: async (input) => {
+        if (input.includes('/pulls/12/comments')) {
+          return json([{ id: 1, user: { login: 'a' }, body: 'inline' }])
+        }
+        return json({}, 404)
+      },
+    })
+    await expect(fallback.allComments!({ repo: 'o/r', number: 12 })).resolves.toEqual([
+      { id: 1, author: 'a', body: 'inline', source: 'inline' },
+    ])
+  })
+
+  it('finds open non-draft pull request matching the local head branch', async () => {
+    const service = createGithubService({
+      resolveToken: tokenResolver('token'),
+      fetchImpl: async () =>
+        json([
+          { number: 'bad', head: { ref: 'feat/x' } },
+          {
+            number: 10,
+            title: 'WIP',
+            draft: true,
+            head: { ref: 'feat/x', repo: { full_name: 'o/r' } },
+          },
+          {
+            number: 11,
+            title: 'Other',
+            draft: false,
+            head: { ref: 'other', repo: { full_name: 'o/r' } },
+          },
+          {
+            number: 12,
+            title: 'Fork',
+            draft: false,
+            head: { ref: 'feat/x', repo: { full_name: 'u/r' } },
+          },
+          {
+            number: 13,
+            title: 'Ready',
+            draft: false,
+            head: { ref: 'feat/x', repo: { full_name: 'o/r' } },
+          },
+        ]),
+    })
+    await expect(
+      service.openPullRequestByBranch!({ repo: 'o/r', headBranch: 'feat/x' }),
+    ).resolves.toEqual({ number: 13, title: 'Ready', draft: false, headRef: 'feat/x' })
+
+    const empty = createGithubService({
+      resolveToken: tokenResolver('token'),
+      fetchImpl: async () => json({ not: 'an-array' }),
+    })
+    await expect(
+      empty.openPullRequestByBranch!({ repo: 'o/r', headBranch: 'feat/x' }),
+    ).resolves.toBeUndefined()
+
+    const noMatch = createGithubService({
+      resolveToken: tokenResolver('token'),
+      fetchImpl: async () =>
+        json([{ number: 14, draft: true, head: { ref: 'feat/x', repo: { full_name: 'o/r' } } }]),
+    })
+    await expect(
+      noMatch.openPullRequestByBranch!({ repo: 'o/r', headBranch: 'feat/x' }),
+    ).resolves.toBeUndefined()
+
+    const missingTitle = createGithubService({
+      resolveToken: tokenResolver('token'),
+      fetchImpl: async () =>
+        json([{ number: 15, draft: false, head: { ref: 'feat/x', repo: { full_name: 'o/r' } } }]),
+    })
+    await expect(
+      missingTitle.openPullRequestByBranch!({ repo: 'o/r', headBranch: 'feat/x' }),
+    ).resolves.toEqual({ number: 15, title: 'PR #15', draft: false, headRef: 'feat/x' })
+
+    await expect(
+      missingTitle.openPullRequestByBranch!({ repo: '/r', headBranch: 'feat/x' }),
+    ).resolves.toBeUndefined()
   })
 })
