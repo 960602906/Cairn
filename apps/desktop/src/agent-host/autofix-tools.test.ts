@@ -64,6 +64,11 @@ describe('autofix-tools', () => {
     await expect(
       execute(registry, WATCH_PULL_REQUEST_TOOL, { repo: 'o/r', prNumber: 5 }),
     ).rejects.toBeInstanceOf(ToolError)
+
+    watch.mockRejectedValueOnce(new RpcError('unknown.code'))
+    await expect(
+      execute(registry, WATCH_PULL_REQUEST_TOOL, { repo: 'o/r', prNumber: 5 }),
+    ).rejects.toMatchObject({ code: 'unknown.code', message: 'unknown.code' })
   })
 
   it('registers pr_check_log and pr_comments and formats results and errors', async () => {

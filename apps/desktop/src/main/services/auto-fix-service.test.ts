@@ -1833,4 +1833,148 @@ describe('background auto-fix enhancements', () => {
     svc.stop()
     service.stop()
   })
+
+  it('handles rate limit backoff without resetAt, multi-check logs, prior job context, and remote fallbacks', async () => {
+    const onJobFinished = vi.fn(() => {
+      throw new Error('notify boom')
+    })
+    const service = setup({
+      onJobFinished,
+      pull: {
+        ...PULL,
+        headSha: 'multi-sha',
+        checks: [
+          { id: 101, name: 'lint', status: 'completed', conclusion: 'failure' },
+          { id: 102, name: 'unit', status: 'completed', conclusion: 'timed_out' },
+        ],
+      },
+    })
+    const openPullRequestByBranch = vi.fn(async () => ({
+      number: 12,
+      title: 'Already watched',
+      draft: false,
+      headRef: 'feat/multi',
+    }))
+    storage.projects.create({ projectId: 'p-rem-fail', name: 'rf', path: join(root, 'rf') })
+    storage.projects.create({ projectId: 'p-rem-bad', name: 'rb', path: join(root, 'rb') })
+    storage.projects.create({ projectId: 'p-watched', name: 'pw', path: projectPath })
+
+    gitRun.mockImplementation(async (args: string[]) => {
+      if (args.includes(join(root, 'rf')) && args.includes('remote'))
+        return gitResult(1, 'no origin')
+      if (args.includes(join(root, 'rb')) && args.includes('remote')) {
+        return { code: 0, stdout: Buffer.from('https://gitlab.com/o/r.git\n'), stderr: '' }
+      }
+      if (args.includes('rev-parse')) {
+        return { code: 0, stdout: Buffer.from('feat/multi\n'), stderr: '' }
+      }
+      if (args.includes('remote')) {
+        return { code: 0, stdout: Buffer.from('https://github.com/o/r.git\n'), stderr: '' }
+      }
+      return gitResult()
+    })
+
+    const svc = createAutoFixService({
+      storage,
+      events,
+      github: {
+        pullRequest: pulls,
+        checkLog: logs,
+        reviewComments: comments,
+        openPullRequestByBranch,
+      } as unknown as GithubService,
+      sessions: { prompt, abort } as unknown as Pick<SessionManager, 'prompt' | 'abort'>,
+      git: { binary: 'git', run: gitRun } as unknown as GitRunner,
+      worktreesRoot: root,
+      now: () => clock,
+      createId: (() => {
+        let i = 0
+        return () => `id-${++i}`
+      })(),
+      onError: (error) => errors.push(error),
+      onJobFinished,
+    })
+
+    // Add watch #12 with prior finished jobs (one with assistant image+text message, one without detail)
+    const watchId = svc.addWatch({ repo: 'o/r', prNumber: 12, projectPath }).watches[0]!.watchId
+    storage.sessions.create({
+      sessionId: 'prior-s',
+      projectId: 'p-watched',
+      workspacePath: projectPath,
+      title: 'prior',
+      kind: 'auto-fix',
+    })
+    events.publish([
+      {
+        v: 1,
+        sessionId: 'prior-s',
+        runId: 'r-p',
+        ts: clock,
+        type: 'message.assistant.completed',
+        payload: {
+          messageId: 'm-p',
+          model: { providerId: 'p', modelId: 'm' },
+          content: [
+            { type: 'image', blobRef: 'b1', mimeType: 'image/png' },
+            { type: 'text', text: '   checked lint error   ' },
+          ],
+        },
+      },
+    ])
+    storage.autoFix.jobs.create({
+      jobId: 'j-prior-1',
+      watchId,
+      sessionId: 'prior-s',
+      trigger: 'ci',
+      signature: 'old-sig',
+      status: 'failed',
+      attempt: 1,
+    })
+
+    // First poll: already watched -> skipped in discoverProject; multi-check logs where 1st throws & 2nd returns text
+    logs
+      .mockRejectedValueOnce(new Error('log fetch failed'))
+      .mockResolvedValueOnce({ text: 'timed out in suite', truncated: false })
+    await svc.poll()
+    expect(prompt).toHaveBeenCalledTimes(1)
+    const firstBrief = (prompt.mock.calls[0]![0] as { content: { text: string }[] }).content[0]!
+      .text
+    expect(firstBrief).toContain('checked lint error')
+    expect(firstBrief).toContain('[check: unit (id=102)]')
+
+    // Complete job as pushed -> green check triggers onJobFinished (which throws -> caught via reportError)
+    const runningJob = storage.autoFix.jobs
+      .list({ watchId })
+      .find((job) => job.status === 'running')!
+    events.publish([
+      {
+        v: 1,
+        sessionId: runningJob.sessionId!,
+        runId: 'r1',
+        ts: clock,
+        type: 'turn.completed',
+        payload: { durationMs: 10 },
+      },
+    ])
+    // Let turn handler mark failed (no push), or mark job pushed manually to exercise onJobFinished throw
+    storage.autoFix.jobs.update(runningJob.jobId, { status: 'pushed' })
+    pulls.mockResolvedValueOnce({
+      ...PULL,
+      state: 'open',
+      checks: [{ id: 101, name: 'lint', status: 'completed', conclusion: 'success' }],
+    })
+    await svc.poll()
+    expect(onJobFinished).toHaveBeenCalledTimes(1)
+
+    // RateLimited without resetAt uses default backoff
+    clock += 300_001
+    openPullRequestByBranch.mockRejectedValueOnce(new RpcError(GithubErrorCode.RateLimited))
+    await svc.poll()
+    const callsAfterLimit = pulls.mock.calls.length
+    await svc.poll()
+    expect(pulls).toHaveBeenCalledTimes(callsAfterLimit)
+
+    svc.stop()
+    service.stop()
+  })
 })
