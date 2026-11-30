@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### Removed
+
+- 设置中的诊断包导出（通用、关于页与错误横幅入口）、相关 IPC 与主进程服务。反馈问题时请使用
+  脱敏后的日志与 GitHub Issues。
+  Removed the diagnostic bundle export feature (General, About and error banner entry points), its
+  IPC surface and main-process service. When reporting issues, use redacted logs and GitHub Issues.
+
 ### Added
 
 - 设置 → 通用与外观 → 对话行为新增「目标判定模型」。目标模式每轮结束后的独立判定可以用一个

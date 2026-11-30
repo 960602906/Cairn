@@ -31,10 +31,7 @@ export type SettingsActionKeys =
   | 'deletePermissionRule'
   | 'testProvider'
   | 'fetchModels'
-  | 'diagnosticsSummary'
   | 'sandboxStatus'
-  | 'exportDiagnostics'
-  | 'showDiagnosticsInFolder'
 
 export function createSettingsSlice({
   api,
@@ -222,13 +219,6 @@ export function createSettingsSlice({
         ),
       ),
 
-    diagnosticsSummary: (input) => run(() => api.request('diagnostics.summary', input ?? {})),
-
     sandboxStatus: () => run(() => api.request('sandbox.status', {})),
-
-    exportDiagnostics: (input) => run(() => api.request('diagnostics.export', input ?? {})),
-
-    showDiagnosticsInFolder: async (filePath) =>
-      (await run(() => api.request('diagnostics.showInFolder', { path: filePath }))) !== undefined,
   }
 }

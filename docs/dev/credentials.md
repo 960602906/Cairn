@@ -1,7 +1,7 @@
 # 凭据存储 / Credential storage
 
 Cairn 只保存用户自己输入的 API Key（ADR-0010、ADR-0051）。明文只在主进程解密后交给对应的
-Agent 宿主，不写入 SQLite、`settings.json`、日志或诊断包，也不返回给界面（界面只看到末 4 位与
+Agent 宿主，不写入 SQLite、`settings.json` 或日志，也不返回给界面（界面只看到末 4 位与
 是否已配置）。
 
 ## 1. 存储位置与格式

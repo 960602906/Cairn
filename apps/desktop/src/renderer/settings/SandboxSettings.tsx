@@ -3,7 +3,7 @@
  *
  * - 档位只提供可保存的 `read-only` / `workspace-write`；`danger-full-access` 只能逐次审批，不能设成默认。
  * - 受限令牌机制不隔离网络；这里必须如实显示“网络未隔离”，不能只按所选策略暗示已隔离。
- * - 能力探测结果来自主进程（`sandbox.status`）；失败时提示导出诊断包，不静默隐藏。
+ * - 能力探测结果来自主进程（`sandbox.status`）；失败时在界面提示，不静默隐藏。
  */
 import { useTranslation } from 'react-i18next'
 import { Check, ShieldCheck, ShieldOff, X } from 'lucide-react'
@@ -51,7 +51,7 @@ function CapabilityPanel({ status }: { readonly status: SandboxStatus | 'loading
           <ShieldOff aria-hidden className="size-4 shrink-0" />
           {t('general.sandbox.status.failed')}
         </p>
-        <p className="text-note text-muted">{t('general.sandbox.diagnostics')}</p>
+        <p className="text-note text-muted">{t('general.sandbox.capabilityNote')}</p>
       </div>
     )
   }
@@ -124,7 +124,7 @@ function CapabilityPanel({ status }: { readonly status: SandboxStatus | 'loading
           {t('general.sandbox.status.unsupportedPlatform')}
         </p>
       )}
-      <p className="text-note text-faint">{t('general.sandbox.diagnostics')}</p>
+      <p className="text-note text-faint">{t('general.sandbox.capabilityNote')}</p>
     </div>
   )
 }

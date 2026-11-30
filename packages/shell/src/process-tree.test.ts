@@ -78,6 +78,7 @@ describe('Windows', () => {
     expect(load).toHaveBeenCalledTimes(1)
     const tree = await createProcessTree({ platform: 'win32', kernel32: undefined, taskkill })
     expect(tree.mechanism).toBe('taskkill')
+    await createProcessTree({ platform: 'win32', taskkill })
     tree.attach(3)
     await tree.terminate()
     expect(taskkill).toHaveBeenCalledWith(3)

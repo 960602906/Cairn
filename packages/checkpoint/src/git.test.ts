@@ -89,6 +89,12 @@ describe('createGitRunner', () => {
     expect(result.stdout.toString().trim()).toBe('ce013625030ba8dba906f756967f9e9ca394464a')
   })
 
+  it('merges per-run env over the runner defaults', async () => {
+    await expect(git.run(['version'], { env: { LC_ALL: 'en_US.UTF-8' } })).resolves.toMatchObject({
+      code: 0,
+    })
+  })
+
   it('throws on failure unless allowed', async () => {
     // 未知子命令会扫描全部 Git 命令再给出建议，Windows 上可能超过测试时限。
     // 内建命令的非零退出同样覆盖失败与 allowFail。

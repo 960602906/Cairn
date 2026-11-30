@@ -6,8 +6,7 @@
  */
 import { CircleAlert, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { useEffect, useRef, useState } from 'react'
-import { DiagnosticsExportDialog } from './settings/DiagnosticsExportDialog.js'
+import { useEffect, useRef } from 'react'
 import { translateError } from '@cairn/i18n'
 import { useSessionStore } from './store-context.js'
 
@@ -15,7 +14,6 @@ import { useSessionStore } from './store-context.js'
 const TIMEOUT_AUTO_DISMISS_MS = 12_000
 
 export function ErrorBanner() {
-  const [diagOpen, setDiagOpen] = useState(false)
   const activeSessionId = useSessionStore((s) => s.activeSessionId)
   const { t, i18n } = useTranslation()
   const error = useSessionStore((s) => s.error)
@@ -38,54 +36,38 @@ export function ErrorBanner() {
 
   if (!error) return null
   return (
-    <>
-      <div
-        role="alert"
-        className="absolute top-14 left-1/2 z-30 flex w-[min(560px,calc(100%-32px))] -translate-x-1/2 items-start gap-3 rounded-card bg-raise py-3 pr-3 pl-3 text-ui text-fg shadow-2"
+    <div
+      role="alert"
+      className="absolute top-14 left-1/2 z-30 flex w-[min(560px,calc(100%-32px))] -translate-x-1/2 items-start gap-3 rounded-card bg-raise py-3 pr-3 pl-3 text-ui text-fg shadow-2"
+    >
+      <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-[9px] bg-danger-soft text-danger [&_svg]:size-4">
+        <CircleAlert />
+      </span>
+      <span className="min-w-0 flex-1 pt-px">
+        <span className="block font-medium text-fg">
+          {t(timedOut ? 'error.timeoutTitle' : 'error.title')}
+        </span>
+        <span className="mt-0.5 block text-fg2">{translateError(i18n, error)}</span>
+        <span className="mt-1 block truncate font-mono text-[11.5px] text-faint">{error.code}</span>
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={clearError}
+            className="inline-flex h-7 items-center rounded-[7px] bg-sunk px-2.5 text-note text-fg2 outline-none hover:bg-hover hover:text-fg focus-visible:ring-1 focus-visible:ring-accent"
+          >
+            {t('errorBanner.dismiss')}
+          </button>
+        </div>
+      </span>
+      <button
+        type="button"
+        aria-label={t('action.close')}
+        title={t('action.close')}
+        onClick={clearError}
+        className="inline-flex size-8 shrink-0 items-center justify-center rounded-[8px] text-muted outline-none hover:bg-hover hover:text-fg focus-visible:ring-1 focus-visible:ring-accent"
       >
-        <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-[9px] bg-danger-soft text-danger [&_svg]:size-4">
-          <CircleAlert />
-        </span>
-        <span className="min-w-0 flex-1 pt-px">
-          <span className="block font-medium text-fg">
-            {t(timedOut ? 'error.timeoutTitle' : 'error.title')}
-          </span>
-          <span className="mt-0.5 block text-fg2">{translateError(i18n, error)}</span>
-          <span className="mt-1 block truncate font-mono text-[11.5px] text-faint">
-            {error.code}
-          </span>
-          <div className="mt-2.5 flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={clearError}
-              className="inline-flex h-7 items-center rounded-[7px] bg-sunk px-2.5 text-note text-fg2 outline-none hover:bg-hover hover:text-fg focus-visible:ring-1 focus-visible:ring-accent"
-            >
-              {t('errorBanner.dismiss')}
-            </button>
-            <button
-              type="button"
-              onClick={() => setDiagOpen(true)}
-              className="inline-flex h-7 items-center rounded-[7px] px-2 text-note text-muted underline-offset-2 outline-none hover:text-fg hover:underline focus-visible:ring-1 focus-visible:ring-accent"
-            >
-              {t('errorBanner.diagnostics')}
-            </button>
-          </div>
-        </span>
-        <button
-          type="button"
-          aria-label={t('action.close')}
-          title={t('action.close')}
-          onClick={clearError}
-          className="inline-flex size-8 shrink-0 items-center justify-center rounded-[8px] text-muted outline-none hover:bg-hover hover:text-fg focus-visible:ring-1 focus-visible:ring-accent"
-        >
-          <X className="size-4" />
-        </button>
-      </div>
-      <DiagnosticsExportDialog
-        open={diagOpen}
-        onOpenChange={setDiagOpen}
-        sessionId={activeSessionId}
-      />
-    </>
+        <X className="size-4" />
+      </button>
+    </div>
   )
 }

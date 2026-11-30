@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
-import { CairnMark } from './CairnMark.js'
+import { CairnAppMark, CairnMark } from './CairnMark.js'
 
 afterEach(cleanup)
 
@@ -26,5 +26,12 @@ describe('CairnMark', () => {
     rerender(<CairnMark label="Cairn" />)
     expect(screen.getByRole('img', { name: 'Cairn' })).toBeTruthy()
     expect(screen.getByRole('img', { name: 'Cairn' }).getAttribute('aria-hidden')).toBeNull()
+  })
+
+  it('CairnAppMark follows the same label rules', () => {
+    const { container, rerender } = render(<CairnAppMark />)
+    expect(container.querySelector('svg')!.getAttribute('aria-hidden')).toBe('true')
+    rerender(<CairnAppMark label="Cairn app" />)
+    expect(screen.getByRole('img', { name: 'Cairn app' })).toBeTruthy()
   })
 })

@@ -15,7 +15,6 @@ const PRIVACY_SECTIONS = [
   'models',
   'credentials',
   'updates',
-  'diagnostics',
   'integrations',
   'retention',
   'changes',

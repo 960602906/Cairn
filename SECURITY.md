@@ -37,7 +37,7 @@ you in the release notes unless you ask to stay anonymous.
 
 - 渲染进程突破隔离、绕过 IPC 校验；
 - 权限规则、审批或沙箱被绕过（例如工具在未批准时写入工作区外文件）；
-- 凭据泄漏（API Key 写入日志、诊断包、SQLite 明文等）；
+- 凭据泄漏（API Key 写入日志、SQLite 明文等）；
 - 路径校验被绕过（符号链接、大小写、`..`、UNC/设备路径）；
 - 更新流程被劫持或校验被绕过；
 - 依赖或随包二进制（MinGit、ripgrep）中的已知高危漏洞。

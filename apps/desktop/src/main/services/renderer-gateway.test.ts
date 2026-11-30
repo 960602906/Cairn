@@ -21,7 +21,6 @@ import type { SkillCommands } from './skill-service.js'
 import type { McpCommands } from './mcp-service.js'
 import type { MentionCommands } from './mention-service.js'
 import type { AgentCommands } from './agent-service.js'
-import type { DiagnosticsCommands } from './diagnostics-service.js'
 import type { TeamCommands } from './team-service.js'
 import {
   coalesceDeltas,
@@ -120,7 +119,6 @@ let memories: MemoryCommands
 let skills: SkillCommands & { catalog: (sessionId: string) => SkillCatalogEntry[] }
 let agents: AgentCommands
 let teams: TeamCommands
-let diagnostics: DiagnosticsCommands
 let sandbox: SandboxCommands
 let update: UpdateCommands
 let inspect: InspectCommands
@@ -452,20 +450,6 @@ function setup(
       return () => questionListeners.delete(listener)
     }),
   }
-  diagnostics = {
-    summary: vi.fn(() => ({
-      appVersion: '0.0.0',
-      electronVersion: '0.0.0',
-      build: APP_INFO,
-      platform: process.platform,
-      arch: process.arch,
-      logs: { mainLogLines: 0, hostLogLines: 0 },
-      settings: { providersCount: 0, mcpServersCount: 0 },
-      exportItems: ['manifest.json'],
-    })),
-    export: vi.fn(() => ({ cancelled: true })),
-    showInFolder: vi.fn(() => ({ shown: true })),
-  }
   const sandboxStatus: SandboxStatus = {
     platform: 'win32',
     mechanism: 'restricted-token',
@@ -563,7 +547,6 @@ function setup(
     mcp: {} as unknown as McpCommands,
     agents,
     teams,
-    diagnostics,
     sandbox,
     update,
     autofix: {
@@ -1789,7 +1772,6 @@ describe('createRendererGateway: commands and lifecycle', () => {
       mcp: {} as unknown as McpCommands,
       agents,
       teams,
-      diagnostics,
       sandbox,
       update,
       autofix: { subscribe: () => () => undefined } as unknown as RendererGatewayOptions['autofix'],

@@ -8,7 +8,7 @@
   "run.too_many_runs": "A session can only have one run for now",
   "run.unsupported": "This action is not supported yet",
   "tool.not_available": "The tool is not available",
-  "sandbox.unavailable": "The command sandbox is unavailable, so the command was not started. Enable the fallback in settings or fix the sandbox capability reported in diagnostics.",
+  "sandbox.unavailable": "The command sandbox is unavailable, so the command was not started. Enable the fallback in settings or fix the sandbox capability shown in Settings.",
   "sandbox.setup_failed": "The command sandbox could not be prepared, so the command was not started",
   "sandbox.appcontainer_failed": "The AppContainer sandbox profile failed, so the command was not started",
   "sandbox.spawn_failed": "The sandboxed process could not be started",

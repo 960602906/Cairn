@@ -43,7 +43,7 @@ function setup(
 }
 
 describe('WelcomeDialog', () => {
-  it('explains local data, credentials, updates, diagnostics and limits', () => {
+  it('explains local data, credentials, updates and limits', () => {
     setup({ locale: 'zh-CN', providers: [], onboardingSeen: false })
     expect(screen.getByRole('heading', { name: '欢迎使用 Cairn' })).toBeDefined()
     for (const title of [
@@ -51,7 +51,7 @@ describe('WelcomeDialog', () => {
       '在你的项目里工作',
       '数据保存在本机',
       'API Key 只保存在本机',
-      '更新检查与诊断包',
+      '更新检查',
       '了解安全边界',
     ]) {
       expect(screen.getByText(title)).toBeDefined()

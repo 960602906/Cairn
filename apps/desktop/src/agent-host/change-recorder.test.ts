@@ -49,5 +49,28 @@ describe('createHostChangeRecorder', () => {
       { path: 'n', kind: 'create', after: '', toolCallId: 'c2', hunks: [], added: 0, removed: 0 },
       { timeoutMs: CHANGE_RECORD_TIMEOUT_MS },
     )
+
+    await recorder.record({
+      path: 'gone.txt',
+      kind: 'delete',
+      before: new Uint8Array([0x7a]),
+      hunks: [],
+      added: 0,
+      removed: 1,
+      toolCallId: 'c3',
+    })
+    expect(request).toHaveBeenLastCalledWith(
+      'changes.record',
+      {
+        path: 'gone.txt',
+        kind: 'delete',
+        before: 'eg==',
+        toolCallId: 'c3',
+        hunks: [],
+        added: 0,
+        removed: 1,
+      },
+      { timeoutMs: CHANGE_RECORD_TIMEOUT_MS },
+    )
   })
 })

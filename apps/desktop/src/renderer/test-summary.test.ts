@@ -42,4 +42,16 @@ describe('summarizeTests', () => {
     expect(summarizeTests('hello')).toBeUndefined()
     expect(summarizeTests('Tests:  none found')).toBeUndefined()
   })
+
+  it('汇总行里没有可解析的数量时返回 undefined', () => {
+    expect(summarizeTests('test result: ok. no numeric counts here')).toBeUndefined()
+  })
+
+  it('把 error 计入失败数', () => {
+    expect(summarizeTests('==== 2 passed, 1 error in 0.01s ====')).toEqual({
+      passed: 2,
+      failed: 1,
+      skipped: 0,
+    })
+  })
 })

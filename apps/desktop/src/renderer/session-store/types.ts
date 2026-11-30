@@ -26,9 +26,6 @@ import type {
   ChangeSetInfo,
   ChangeSetSummary,
   CheckpointRestorePlan,
-  DiagnosticsExportInput,
-  DiagnosticsExportResult,
-  DiagnosticsSummary,
   ErrorInfo,
   FileChangeSummary,
   FileContent,
@@ -436,14 +433,8 @@ export interface SessionActions {
   archiveTeam(teamId: string): Promise<AgentTeamDetail | undefined>
   /** 取消归档团队模板；失败时返回 undefined。 */
   unarchiveTeam(teamId: string): Promise<AgentTeamDetail | undefined>
-  /** 获取诊断包导出前清单（M3-13）。 */
-  diagnosticsSummary(input?: DiagnosticsExportInput): Promise<DiagnosticsSummary | undefined>
   /** 命令沙箱的当前配置与能力（M5-05）。 */
   sandboxStatus(): Promise<SandboxStatus | undefined>
-  /** 导出脱敏诊断包 zip（M3-13）。 */
-  exportDiagnostics(input?: DiagnosticsExportInput): Promise<DiagnosticsExportResult | undefined>
-  /** 在文件夹中显示诊断包文件（M3-13）。 */
-  showDiagnosticsInFolder(path: string): Promise<boolean>
   /** 在会话中切换 Agent（新建一个运行）；运行中会失败。 */
   setSessionAgent(sessionId: string, agent: AgentDefinitionRef): Promise<boolean>
   /** 在会话中选用团队模板（传 null 取消选用）；运行中会失败。 */
