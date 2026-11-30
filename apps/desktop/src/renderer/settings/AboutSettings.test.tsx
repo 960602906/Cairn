@@ -122,6 +122,42 @@ describe('AboutSettings', () => {
     expect(await screen.findByText('MIT — demo')).toBeDefined()
   })
 
+  it('shows stable channel and git labels without a version suffix', async () => {
+    setup({
+      ...info,
+      channel: 'stable',
+      git: { source: 'system' },
+    })
+    await waitFor(() => expect(screen.getByText('0.1.0')).toBeDefined())
+    expect(screen.getByText('稳定版')).toBeDefined()
+    expect(screen.getByText('本机 Git')).toBeDefined()
+    expect(screen.queryByText(/本机 Git ·/)).toBeNull()
+  })
+
+  it('skips loading build info when appInfo is already in the store', async () => {
+    const request = vi.fn(async (method: string) => {
+      if (method === 'app.licenses') {
+        return { available: true, text: 'MIT — demo', truncated: false }
+      }
+      return undefined
+    })
+    const store = createSessionStore({
+      request,
+      on: () => () => {},
+      ready: async () => {},
+    } as unknown as MainApi)
+    store.setState({ appInfo: info })
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreContext.Provider value={store}>
+          <AboutSettings />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+    await waitFor(() => expect(screen.getByText('0.1.0')).toBeDefined())
+    expect(request).not.toHaveBeenCalledWith('app.info', {})
+  })
+
   it('shows product highlights and opens legal dialogs', async () => {
     setup(info)
     await waitFor(() => expect(screen.getByText('0.1.0')).toBeDefined())

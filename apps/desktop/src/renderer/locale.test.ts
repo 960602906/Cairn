@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
-import { createI18n } from '@cairn/i18n'
-import { loadLocale, syncDocumentLang } from './locale.js'
+import { createI18n, createI18nInstance, loadMessages } from '@cairn/i18n'
+import { loadLocale, switchLocale, syncDocumentLang } from './locale.js'
 
 describe('loadLocale', () => {
   it('uses the locale from the settings', async () => {
@@ -33,6 +33,18 @@ describe('syncDocumentLang', () => {
     stop()
     await i18n.changeLanguage('zh-CN')
     expect(root.lang).toBe('en-US')
+  })
+})
+
+describe('switchLocale', () => {
+  it('loads message bundles once before changing language', async () => {
+    const { messages } = await loadMessages('zh-CN')
+    const i18n = createI18nInstance('zh-CN', { 'zh-CN': messages }, 'zh-CN')
+    await switchLocale(i18n, 'en-US')
+    expect(i18n.language).toBe('en-US')
+    expect(i18n.t('app.name')).toBe('Cairn')
+    await switchLocale(i18n, 'en-US')
+    expect(i18n.language).toBe('en-US')
   })
 })
 
