@@ -397,7 +397,9 @@ describe('ProvidersSettings', () => {
   it('opens the editor from a service row with Enter, without a confirm step', async () => {
     setup()
     await open()
-    within(catalogGroup()).getByRole('button', { name: /^Anthropic/ }).focus()
+    within(catalogGroup())
+      .getByRole('button', { name: /^Anthropic/ })
+      .focus()
     await userEvent.keyboard('{Enter}')
 
     const card = screen.getByRole('dialog', { name: '新供应商' })

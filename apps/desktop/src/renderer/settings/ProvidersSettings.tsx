@@ -51,14 +51,7 @@ import {
   TriangleAlert,
   X,
 } from 'lucide-react'
-import {
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { translateError } from '@cairn/i18n'
 import { useTranslation } from 'react-i18next'
 import type { CredentialStatus, ProviderTestResult } from '../session-store.js'
@@ -1292,11 +1285,7 @@ function AvailableCatalogSection({
           />
         </div>
       </div>
-      <div
-        role="group"
-        aria-label={t('providers.add.serviceList')}
-        className="flex flex-col gap-4"
-      >
+      <div role="group" aria-label={t('providers.add.serviceList')} className="flex flex-col gap-4">
         {groups.map((group) => (
           <div key={group.category} className="flex flex-col gap-1.5">
             <h3 className="px-0.5 text-[11.5px] font-medium text-muted">
@@ -2229,7 +2218,8 @@ function ProviderEditor({
                           baseUrl: nextUrl,
                           compat: nextCompat,
                           catalog: undefined,
-                          models: kind === template.kind ? template.models.map((m) => ({ ...m })) : [],
+                          models:
+                            kind === template.kind ? template.models.map((m) => ({ ...m })) : [],
                         })
                         onResult(undefined)
                       }}
@@ -2626,7 +2616,7 @@ export function ProvidersSettings() {
     const draft = template
       ? newDraftForTemplate(template, providers, i18n.language, choice.kind)
       : genericDraftFor(choice.kind, t('providers.add.genericName'), providers)
-  setEditor({
+    setEditor({
       saved: undefined,
       draft,
       ...(choice.reuseCredentialRef ? { reuseCredentialRef: choice.reuseCredentialRef } : {}),
@@ -2686,9 +2676,7 @@ export function ProvidersSettings() {
                   iconSource={found ? iconSourceOf(found) : undefined}
                   providers={providers}
                   isDefault={settings?.defaultModel?.providerId === provider.id}
-                  keyStatus={
-                    provider.credentialRef ? keys[provider.credentialRef] : undefined
-                  }
+                  keyStatus={provider.credentialRef ? keys[provider.credentialRef] : undefined}
                   result={results[provider.id]}
                   onEdit={() => openEdit(provider)}
                   onDelete={() => void removeProvider(provider)}

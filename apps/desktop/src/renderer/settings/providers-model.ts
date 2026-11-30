@@ -112,8 +112,7 @@ export function catalogGroups(
 ): readonly { readonly category: ProviderCategory; readonly templates: ProviderTemplate[] }[] {
   const q = query.trim().toLowerCase()
   const matches = (t: ProviderTemplate) =>
-    catalogMatches(t, q) &&
-    (providers === undefined || !isCatalogTemplateTaken(t.id, providers))
+    catalogMatches(t, q) && (providers === undefined || !isCatalogTemplateTaken(t.id, providers))
   return CATEGORIES.map((category) => ({
     category,
     templates: catalog.filter((t) => t.category === category && matches(t)),
@@ -294,8 +293,7 @@ export function newDraftForTemplate(
     baseUrl,
     template: template.id,
     compat,
-    models:
-      kind === template.kind ? template.models.map((model) => ({ ...model })) : [],
+    models: kind === template.kind ? template.models.map((model) => ({ ...model })) : [],
   }
 }
 

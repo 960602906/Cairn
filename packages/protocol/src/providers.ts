@@ -264,14 +264,14 @@ export const ProviderTemplateSpec = z
     (spec) => !spec.regions || new Set(spec.regions.map((r) => r.id)).size === spec.regions.length,
     { message: 'duplicate region id', path: ['regions'] },
   )
-  .refine(
-    (spec) => !spec.kinds || spec.kinds.includes(spec.kind),
-    { message: 'kinds must include primary kind', path: ['kinds'] },
-  )
-  .refine(
-    (spec) => !spec.kinds || new Set(spec.kinds).size === spec.kinds.length,
-    { message: 'duplicate kind', path: ['kinds'] },
-  )
+  .refine((spec) => !spec.kinds || spec.kinds.includes(spec.kind), {
+    message: 'kinds must include primary kind',
+    path: ['kinds'],
+  })
+  .refine((spec) => !spec.kinds || new Set(spec.kinds).size === spec.kinds.length, {
+    message: 'duplicate kind',
+    path: ['kinds'],
+  })
 export type ProviderTemplateSpec = z.infer<typeof ProviderTemplateSpec>
 
 /** 供应商插件与其中条目的 id：小写字母、数字与 `-`，不以 `-` 开头或结尾。 */
