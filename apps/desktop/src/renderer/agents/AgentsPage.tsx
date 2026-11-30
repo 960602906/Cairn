@@ -5,16 +5,17 @@
  * - 内置 Agent 不能编辑，只能复制；复制后直接进入新草稿的编辑器。
  * - 「自定义」筛选下没有 Agent 时用空状态卡片说明创建方式，创建入口统一放在设置页头部。
  */
-import { Bot, Search } from 'lucide-react'
+import { Bot } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AgentSource, AgentSummary } from '@cairn/protocol'
 import { modelLabel } from '../model-labels.js'
 import { SettingsCard, SettingsEmpty } from '../settings/Field.js'
 import { useSessionStore } from '../store-context.js'
-import { cn, SegmentedControl } from '../ui/index.js'
+import { Badge, SearchInput, SegmentedControl } from '../ui/index.js'
 import { AgentAvatar } from './AgentAvatar.js'
-import { agentName, localized } from './model.js'
+import { DraftStatusBadge } from './DraftEntityBadge.js'
+import { agentName, draftEntityStatus, localized, matchesLocalizedQuery } from './model.js'
 
 type Filter = 'all' | AgentSource | 'draft' | 'archived'
 
@@ -22,9 +23,7 @@ const FILTERS: readonly Filter[] = ['all', 'builtin', 'user', 'draft', 'archived
 
 /** 状态文字：归档优先，其次草稿 / 有未发布修改 / 已发布。 */
 export function agentStatus(agent: AgentSummary): 'archived' | 'draft' | 'dirty' | 'published' {
-  if (agent.archived) return 'archived'
-  if (agent.status === 'draft') return 'draft'
-  return agent.hasDraft ? 'dirty' : 'published'
+  return draftEntityStatus(agent)
 }
 
 export function filterAgents(
@@ -32,24 +31,12 @@ export function filterAgents(
   filter: Filter,
   query: string,
 ): AgentSummary[] {
-  const text = query.trim().toLowerCase()
   return agents.filter((agent) => {
     if (filter === 'archived' ? !agent.archived : agent.archived) return false
     if (filter === 'builtin' && agent.source !== 'builtin') return false
     if (filter === 'user' && agent.source === 'builtin') return false
     if (filter === 'draft' && agent.status !== 'draft') return false
-    if (!text) return true
-    return [
-      agent.name['zh-CN'],
-      agent.name['en-US'],
-      agent.description['zh-CN'],
-      agent.description['en-US'],
-      agent.agentId,
-    ]
-      .filter((value): value is string => value !== undefined)
-      .join('\n')
-      .toLowerCase()
-      .includes(text)
+    return matchesLocalizedQuery(agent, agent.agentId, query)
   })
 }
 
@@ -77,24 +64,14 @@ function AgentRow({
           <span className="flex flex-wrap items-center gap-2">
             <span className="truncate text-[14.5px] font-medium text-fg">{name}</span>
             {agent.version > 0 && (
-              <span className="tabular rounded-full bg-sunk px-2 py-0.5 text-[11.5px] text-muted">
+              <Badge shape="pill" size="md" className="tabular">
                 {t('version', { version: agent.version })}
-              </span>
+              </Badge>
             )}
-            <span className="rounded-full bg-sunk px-2 py-0.5 text-[11.5px] text-muted">
+            <Badge shape="pill" size="md">
               {t(`source.${agent.source}`)}
-            </span>
-            <span
-              className={cn(
-                'rounded-full px-2 py-0.5 text-[11.5px]',
-                status === 'published' && 'bg-ok-soft text-ok',
-                status === 'draft' && 'bg-warn-soft text-warn',
-                status === 'dirty' && 'bg-accent-soft text-accent',
-                status === 'archived' && 'bg-sunk text-muted',
-              )}
-            >
-              {t(`status.${status}`)}
-            </span>
+            </Badge>
+            <DraftStatusBadge status={status} label={t(`status.${status}`)} />
           </span>
           <span className="mt-1 block line-clamp-2 text-[13px] leading-relaxed text-muted">
             {description}
@@ -136,16 +113,14 @@ export function AgentsPage({
   return (
     <div className="flex w-full flex-col gap-5">
       <div className="flex flex-wrap items-center gap-3">
-        <label className="flex h-8 min-w-[220px] flex-1 items-center gap-2 rounded-item bg-raise px-2.5 text-ui shadow-hair2 focus-within:shadow-[0_0_0_1.5px_var(--accent)]">
-          <Search className="size-3.5 shrink-0 text-faint" />
-          <span className="sr-only">{t('search.placeholder')}</span>
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={t('search.placeholder')}
-            className="min-w-0 flex-1 bg-transparent text-[13px] text-fg outline-none placeholder:text-faint"
-          />
-        </label>
+        <SearchInput
+          className="min-w-[220px]"
+          value={query}
+          onValueChange={setQuery}
+          label={t('search.placeholder')}
+          placeholder={t('search.placeholder')}
+          inputClassName="h-8 rounded-item bg-raise pr-2.5 text-[13px] shadow-hair2 focus:shadow-[0_0_0_1.5px_var(--accent)]"
+        />
         <SegmentedControl
           label={t('filter.label')}
           value={filter}

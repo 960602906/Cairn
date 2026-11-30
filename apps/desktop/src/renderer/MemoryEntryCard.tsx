@@ -10,16 +10,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { MemoryEntry } from '@cairn/protocol'
 import { useSessionStore } from './store-context.js'
-import {
-  Button,
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogTitle,
-  cn,
-} from './ui/index.js'
+import { Button, ConfirmDialog, cn } from './ui/index.js'
 
 const COLLAPSED_LENGTH = 180
 const COLLAPSED_LINES = 4
@@ -176,23 +167,22 @@ export function MemoryEntryCard({
         </p>
       )}
 
-      <Dialog open={confirming} onOpenChange={setConfirming}>
-        <DialogContent tone="danger" icon={<Trash2 />}>
-          <DialogTitle>{t('memory.manage.deleteTitle')}</DialogTitle>
-          <DialogDescription>{t('memory.manage.deleteDescription')}</DialogDescription>
-          <p className="mt-3 line-clamp-3 rounded-item bg-sunk px-2.5 py-1.5 text-note text-fg2">
-            {entry.content}
-          </p>
-          <DialogFooter>
-            <DialogClose asChild>
-              <Button>{t('memory.manage.cancel')}</Button>
-            </DialogClose>
-            <Button variant="danger" disabled={busy} onClick={() => void remove()}>
-              {t('memory.manage.delete')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        tone="danger"
+        icon={<Trash2 />}
+        title={t('memory.manage.deleteTitle')}
+        description={t('memory.manage.deleteDescription')}
+        cancelLabel={t('memory.manage.cancel')}
+        confirmLabel={t('memory.manage.delete')}
+        confirmDisabled={busy}
+        onConfirm={remove}
+      >
+        <p className="mt-3 line-clamp-3 rounded-item bg-sunk px-2.5 py-1.5 text-note text-fg2">
+          {entry.content}
+        </p>
+      </ConfirmDialog>
     </article>
   )
 }

@@ -1,0 +1,438 @@
+/** 用户消息气泡、引用/附件展示、编辑重发与重新生成回退弹窗。 */
+import { Bot, FileText, Pencil, RefreshCw, TriangleAlert } from 'lucide-react'
+import { memo, useEffect, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import type { SessionView, UserMessageView } from '@cairn/core'
+import type {
+  ContentPart,
+  MentionLines,
+  PromptAgent,
+  PromptSkill,
+  ResolvedMention,
+} from '@cairn/protocol'
+import { useCanRestore } from '../Checkpoints.js'
+import {
+  attachmentPreview,
+  formatAttachmentSize,
+  type DraftAttachment,
+} from '../composer-attachments.js'
+import { COMPOSER_COMMANDS } from '../composer-commands.js'
+import { extractAgents, parseMention, tokenize } from '../composer-tokens.js'
+import { FileTypeIcon } from '../file-icons.js'
+import { lastSegment } from '../paths.js'
+import { useSessionStore } from '../store-context.js'
+import { Button, ConfirmDialog, IconButton } from '../ui/index.js'
+import { textOf } from './model.js'
+
+const COMMAND_NAMES = COMPOSER_COMMANDS.map((command) => command.name)
+
+const mentionKey = (path: string, lines?: MentionLines) =>
+  `${path}:${lines === undefined ? '' : `${lines.start}-${lines.end}`}`
+
+/** 用户消息里确认存在的 `@` 文件引用：点击在右侧打开。 */
+function FileMention({
+  text,
+  path,
+  line,
+  onOpenFile,
+}: {
+  readonly text: string
+  readonly path: string
+  readonly line: number | undefined
+  readonly onOpenFile: ((path: string, line?: number) => void) | undefined
+}) {
+  const content = (
+    <>
+      <FileTypeIcon name={lastSegment(path)} />
+      {text}
+    </>
+  )
+  const className =
+    'inline-flex max-w-full items-center gap-1 rounded-[4px] bg-accent-soft px-1 text-accent align-baseline'
+  return onOpenFile === undefined ? (
+    <span data-token="mention" className={className}>
+      {content}
+    </span>
+  ) : (
+    <button
+      type="button"
+      data-token="mention"
+      title={path}
+      onClick={() => onOpenFile(path, line)}
+      className={`${className} cursor-pointer outline-none hover:bg-press focus-visible:ring-1 focus-visible:ring-accent`}
+    >
+      {content}
+    </button>
+  )
+}
+
+/** 用户消息里的图片（ADR-0052）：按 blob 引用读取内容；读不到时退回文字占位。 */
+const MessageImage = memo(function MessageImage({
+  part,
+}: {
+  readonly part: Extract<ContentPart, { type: 'image' }>
+}) {
+  const { t } = useTranslation('session')
+  const [src, setSrc] = useState<string>()
+  useEffect(() => {
+    let alive = true
+    void attachmentPreview(part.blobRef, part.mimeType).then((value) => {
+      if (alive) setSrc(value)
+    })
+    return () => {
+      alive = false
+    }
+  }, [part.blobRef, part.mimeType])
+  if (src === undefined) return <span className="text-faint">{t('message.image')}</span>
+  return (
+    <img
+      src={src}
+      alt={t('message.image')}
+      className="mt-1 max-h-64 max-w-full rounded-[8px] border border-hair"
+    />
+  )
+})
+
+/** 用户消息里的文件附件：显示名称与大小；正文已经作为上下文发给模型。 */
+const MessageFile = memo(function MessageFile({
+  part,
+}: {
+  readonly part: Extract<ContentPart, { type: 'file' }>
+}) {
+  return (
+    <span className="mr-1 inline-flex max-w-full items-center gap-1.5 rounded-[6px] border border-hair bg-raise px-2 py-1 align-baseline text-note text-fg2">
+      <FileText aria-hidden className="size-3.5 shrink-0 text-muted" />
+      <span className="min-w-0 truncate">{part.name}</span>
+      <span className="shrink-0 text-faint">{formatAttachmentSize(part.size)}</span>
+    </span>
+  )
+})
+
+/**
+ * 用户消息：原样显示（不按 Markdown 解释），保留换行。指令、确认过的 `@` 引用与网址
+ * 用和输入框一致的分词高亮；引用和网址可以点。
+ */
+const UserContent = memo(function UserContent({
+  parts,
+  mentions,
+  skills,
+  agents,
+  onOpenFile,
+}: {
+  readonly parts: readonly ContentPart[]
+  readonly mentions: readonly ResolvedMention[]
+  readonly skills: readonly PromptSkill[]
+  readonly agents: readonly PromptAgent[]
+  readonly onOpenFile: ((path: string, line?: number) => void) | undefined
+}) {
+  const resolved = useMemo(
+    () => new Set(mentions.map((mention) => mentionKey(mention.path, mention.lines))),
+    [mentions],
+  )
+  const agentNames = useMemo(() => new Set(agents.map((agent) => agent.name)), [agents])
+  const renderText = (text: string) =>
+    tokenize(text, { commands: COMMAND_NAMES }).map((token) => {
+      if (token.type === 'text') return token.text
+      if (token.type === 'command') {
+        return (
+          <span
+            key={token.start}
+            data-token="command"
+            className="rounded-[4px] bg-accent-soft px-0.5 font-mono"
+          >
+            {token.text}
+          </span>
+        )
+      }
+      if (token.type === 'code') {
+        return (
+          <code key={token.start} className="rounded-[4px] bg-sunk px-0.5 font-mono">
+            {token.text}
+          </code>
+        )
+      }
+      if (token.type === 'url') {
+        return (
+          <a
+            key={token.start}
+            href={token.text}
+            target="_blank"
+            rel="noreferrer"
+            className="text-accent underline decoration-accent/30 underline-offset-2 hover:decoration-accent"
+          >
+            {token.text}
+          </a>
+        )
+      }
+      const parsed = parseMention(token.text.slice(1))
+      if (parsed === undefined) return token.text
+      if (agentNames.has(parsed.path)) {
+        return (
+          <span
+            key={token.start}
+            data-token="agent"
+            className="inline-flex max-w-full items-center gap-1 rounded-[4px] bg-accent-soft px-1 text-accent align-baseline"
+          >
+            <Bot aria-hidden className="size-3.5" />
+            {token.text}
+          </span>
+        )
+      }
+      if (!resolved.has(mentionKey(parsed.path, parsed.lines))) return token.text
+      return (
+        <FileMention
+          key={token.start}
+          text={token.text}
+          path={parsed.path}
+          line={parsed.lines?.start}
+          onOpenFile={onOpenFile}
+        />
+      )
+    })
+
+  return parts.map((part, index) => (
+    <p key={index} className="whitespace-pre-wrap">
+      {part.type === 'text' ? (
+        <>
+          {index === 0 &&
+            skills.map((skill) => (
+              <span
+                key={skill.name}
+                data-token="skill"
+                className="mr-1 inline-flex items-center rounded-[4px] bg-accent-soft px-1 font-mono text-note text-accent"
+              >
+                /{skill.name}
+              </span>
+            ))}
+          {renderText(part.text)}
+        </>
+      ) : part.type === 'image' ? (
+        <MessageImage part={part} />
+      ) : (
+        <MessageFile part={part} />
+      )}
+    </p>
+  ))
+})
+
+/** 回退对话的确认框（编辑重发 / 重新生成共用）。 */
+function RewindDialog({
+  open,
+  later,
+  onClose,
+  onConfirm,
+}: {
+  readonly open: boolean
+  readonly later: number
+  readonly onClose: () => void
+  readonly onConfirm: () => void
+}) {
+  const { t } = useTranslation('session')
+  const { t: tc } = useTranslation()
+  return (
+    <ConfirmDialog
+      open={open}
+      onOpenChange={(next) => !next && onClose()}
+      tone="danger"
+      icon={<TriangleAlert />}
+      title={t('rewind.title')}
+      description={
+        later > 0 ? t('rewind.description', { count: later }) : t('rewind.descriptionLast')
+      }
+      cancelLabel={tc('action.cancel')}
+      confirmLabel={t('rewind.confirm')}
+      onConfirm={onConfirm}
+    />
+  )
+}
+
+/** 轮次操作里的“重新生成”：回退这一轮并按原输入重新开始。 */
+export function RegenerateButton({
+  view,
+  messageId,
+  turnNumber,
+  turnCount,
+}: {
+  readonly view: SessionView
+  readonly messageId: string
+  readonly turnNumber: number | undefined
+  readonly turnCount: number
+}) {
+  const { t } = useTranslation('session')
+  const canRewind = useCanRestore(view)
+  const regenerate = useSessionStore((s) => s.regenerate)
+  const [confirming, setConfirming] = useState(false)
+  const later = turnCount - (turnNumber ?? turnCount)
+  const run = () => void regenerate(messageId)
+  return (
+    <>
+      <IconButton
+        label={t('message.regenerate')}
+        size="icon-sm"
+        disabled={!canRewind}
+        onClick={() => (later > 0 ? setConfirming(true) : run())}
+      >
+        <RefreshCw />
+      </IconButton>
+      <RewindDialog
+        open={confirming}
+        later={later}
+        onClose={() => setConfirming(false)}
+        onConfirm={() => {
+          setConfirming(false)
+          run()
+        }}
+      />
+    </>
+  )
+}
+
+/** 用户消息：气泡，以及“编辑并重发”。 */
+export function UserMessage({
+  message,
+  view,
+  canEdit,
+  turnNumber,
+  turnCount,
+  onOpenFile,
+}: {
+  readonly message: UserMessageView
+  readonly view: SessionView
+  readonly canEdit: boolean
+  readonly turnNumber: number | undefined
+  readonly turnCount: number
+  readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
+}) {
+  const { t } = useTranslation('session')
+  const canRewind = useCanRestore(view)
+  const editMessage = useSessionStore((s) => s.editMessage)
+  const agents = useSessionStore((s) => s.agents) ?? []
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+  const later = turnCount - (turnNumber ?? turnCount)
+
+  const startEditing = () => {
+    setDraft(textOf(message.content))
+    setEditing(true)
+  }
+  const cancelEditing = () => {
+    setEditing(false)
+    setConfirming(false)
+  }
+  const save = async () => {
+    if (draft.trim() === '' || saving) return
+    setSaving(true)
+    const agentMentions = agents.flatMap((agent) =>
+      [agent.name['zh-CN'], agent.name['en-US']]
+        .map((name) => name?.trim())
+        .filter((name): name is string => name !== undefined && name !== '')
+        .map((name) => ({ agentId: agent.agentId, name })),
+    )
+    const attachments: DraftAttachment[] = message.content.flatMap((part): DraftAttachment[] => {
+      if (part.type === 'image') {
+        return [
+          {
+            blobRef: part.blobRef,
+            kind: 'image' as const,
+            name: `image.${part.mimeType.split('/')[1] ?? 'png'}`,
+            mimeType: part.mimeType,
+            size: 0,
+          },
+        ]
+      }
+      return part.type === 'file'
+        ? [
+            {
+              blobRef: part.blobRef,
+              kind: 'file' as const,
+              name: part.name,
+              mimeType: part.mimeType,
+              size: part.size,
+            },
+          ]
+        : []
+    })
+    const sent = await editMessage(message.messageId, draft, {
+      agents: extractAgents(draft, agentMentions),
+      agentNames: agentMentions.map((item) => item.name),
+      attachments,
+    })
+    setSaving(false)
+    if (sent) setEditing(false)
+  }
+  const requestSave = () => {
+    if (later > 0) setConfirming(true)
+    else void save()
+  }
+
+  return (
+    <>
+      {editing ? (
+        <div className="w-full max-w-[78%] rounded-[10px] bg-sunk2 px-3.5 py-2.5 shadow-1">
+          <textarea
+            aria-label={t('message.edit')}
+            autoFocus
+            value={draft}
+            rows={Math.min(8, Math.max(2, draft.split('\n').length))}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault()
+                cancelEditing()
+              } else if (
+                event.key === 'Enter' &&
+                !event.shiftKey &&
+                !event.nativeEvent.isComposing
+              ) {
+                event.preventDefault()
+                requestSave()
+              }
+            }}
+            className="block max-h-[45vh] w-full resize-y break-words bg-transparent text-body text-fg caret-fg outline-none placeholder:text-faint"
+          />
+          <div className="mt-2 flex items-center justify-end gap-1.5">
+            <Button size="sm" variant="ghost" disabled={saving} onClick={cancelEditing}>
+              {t('message.edit.cancel')}
+            </Button>
+            <Button size="sm" disabled={saving || draft.trim() === ''} onClick={requestSave}>
+              {t('message.edit.save')}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="max-w-[78%] rounded-[10px] bg-sunk2 px-3.5 py-2.5 text-fg shadow-1">
+          <UserContent
+            parts={message.content}
+            mentions={message.mentions ?? []}
+            skills={message.skills ?? []}
+            agents={message.agents ?? []}
+            onOpenFile={onOpenFile}
+          />
+        </div>
+      )}
+      {canEdit && !editing && (
+        <div className="mt-1 flex items-center gap-0.5">
+          <IconButton
+            label={t('message.edit')}
+            size="icon-sm"
+            disabled={!canRewind}
+            onClick={startEditing}
+          >
+            <Pencil />
+          </IconButton>
+        </div>
+      )}
+      <RewindDialog
+        open={confirming}
+        later={later}
+        onClose={() => setConfirming(false)}
+        onConfirm={() => {
+          setConfirming(false)
+          void save()
+        }}
+      />
+    </>
+  )
+}

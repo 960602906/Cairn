@@ -1,0 +1,306 @@
+/**
+ * 消息流的纯归组、轮次尾注、memo 比较与辅助逻辑。
+ */
+import type { AssistantMessageView, MessageView, SessionView } from '@cairn/core'
+import type { TFunction } from '@cairn/i18n'
+import type { AgentSummary, ContentPart, ToolCall } from '@cairn/protocol'
+import { resolveAgentName } from '../agents/model.js'
+
+export const noopPlan = () => undefined
+
+export const NO_MESSAGES: readonly MessageView[] = []
+export const NONE: readonly never[] = []
+export const NO_FOOTERS: ReadonlyMap<string, TurnFooter> = new Map()
+
+export const textOf = (parts: readonly ContentPart[]) =>
+  parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n\n')
+
+/** 流里要展示的消息：顶层全部保留；子运行只保留助手消息（隐藏委派注入的任务用户消息）。 */
+export function isStreamMessage(
+  message: MessageView,
+  runs: SessionView['runs'] | undefined,
+): boolean {
+  const run = runs?.[message.runId]
+  if (run === undefined || run.parentRunId === undefined) return true
+  return message.role === 'assistant'
+}
+
+/** 解析运行对应的 Agent 头像与本地化名称；目录没有时退回内置编码 Agent 或 id。 */
+export function resolveAgentDisplay(
+  run: SessionView['runs'][string] | undefined,
+  agents: readonly AgentSummary[],
+  language: string,
+  t: TFunction,
+): { readonly summary: AgentSummary | undefined; readonly displayName: string | undefined } {
+  const agent = run?.agent
+  if (agent === undefined) return { summary: undefined, displayName: undefined }
+  const summary = agents.find((item) => item.agentId === agent.id)
+  const fallback = agent.id === 'builtin.coder' ? t('composer.agent.default') : agent.id
+  const displayName = resolveAgentName(agents, agent.id, language, fallback)
+  return { summary, displayName }
+}
+
+/**
+ * 两个会话投影除进行中的消息（`live`）外是否相同。流式增量只改 `live`，`reduceSession` 让其余字段保持
+ * 引用不变，因此已完成的消息可以据此跳过重渲染。
+ */
+export function sameViewExceptLive(a: SessionView, b: SessionView): boolean {
+  if (a === b) return true
+  const keys = Object.keys(b) as (keyof SessionView)[]
+  if (Object.keys(a).length !== keys.length) return false
+  return keys.every((key) => key === 'live' || a[key] === b[key])
+}
+
+/** `memo` 的比较：`view` 按 {@link sameViewExceptLive}，其余属性按引用。组件及其子组件不能读取 `view.live`。 */
+export function propsEqualExceptLive<P extends { readonly view: SessionView }>(
+  prev: Readonly<P>,
+  next: Readonly<P>,
+): boolean {
+  const keys = Object.keys(next) as (keyof P)[]
+  if (Object.keys(prev).length !== keys.length) return false
+  return keys.every((key) =>
+    key === 'view' ? sameViewExceptLive(prev.view, next.view) : Object.is(prev[key], next[key]),
+  )
+}
+
+/** 按轮次分组（保持原顺序）；没有轮次的条目不收。 */
+export function byTurn<T extends { readonly turnId?: string | undefined }>(
+  items: readonly T[] | undefined,
+): ReadonlyMap<string, readonly T[]> {
+  const map = new Map<string, T[]>()
+  for (const item of items ?? []) {
+    if (item.turnId === undefined) continue
+    const list = map.get(item.turnId)
+    if (list) list.push(item)
+    else map.set(item.turnId, [item])
+  }
+  return map
+}
+
+/** 挂在一轮最后一条消息后面的卡片（计划、审查循环、流水线）；其余位置为空。 */
+export function turnItems<T>(
+  map: ReadonlyMap<string, readonly T[]>,
+  lastOfTurn: boolean,
+  turnId: string | undefined,
+): readonly T[] {
+  return lastOfTurn && turnId !== undefined ? (map.get(turnId) ?? NONE) : NONE
+}
+
+export function markBetween(
+  previous: number,
+  seq: number,
+  mark: { readonly seq: number } | undefined,
+): boolean {
+  return mark !== undefined && previous < mark.seq && seq >= mark.seq
+}
+
+export function afterLast(last: number, mark: { readonly seq: number } | undefined): boolean {
+  return mark !== undefined && mark.seq > last
+}
+
+/** 活动组里的一步：一条助手消息的思考与工具调用（正文在组外）。 */
+export interface TurnActivityStep {
+  readonly key: string
+  readonly reasoning?: string | undefined
+  readonly toolCalls?: readonly ToolCall[] | undefined
+}
+
+export interface TurnFooter {
+  readonly text: string
+}
+
+/**
+ * 每轮最后一条助手消息的轮次操作：本轮已结束（不是进行中的那一轮）时才有。
+ * 返回 messageId → 本轮所有助手回复的文本。
+ */
+export function turnFooters(view: SessionView): ReadonlyMap<string, TurnFooter> {
+  const runningTurnIds = new Set(
+    Object.values(view.runs)
+      .filter((run) => run.turn?.status === 'running')
+      .map((run) => run.turn!.turnId),
+  )
+  const footers = new Map<string, TurnFooter>()
+  const messages = view.messages.filter((message) => isStreamMessage(message, view.runs))
+  const texts: string[] = []
+  messages.forEach((message, index) => {
+    if (message.role === 'user') {
+      texts.length = 0
+      return
+    }
+    const text = textOf(message.content)
+    if (text !== '') texts.push(text)
+    const next = messages[index + 1]
+    const lastOfTurn =
+      next === undefined ||
+      next.role === 'user' ||
+      next.turnId !== message.turnId ||
+      next.runId !== message.runId
+    if (!lastOfTurn || (message.turnId !== undefined && runningTurnIds.has(message.turnId))) return
+    if (next === undefined && Object.keys(view.live).length > 0) return
+    footers.set(message.messageId, { text: texts.join('\n\n') })
+    texts.length = 0
+  })
+  return footers
+}
+
+/** 同一轮同一运行中紧跟在助手消息之后的助手块（换人说话时重新显示分组头）。 */
+export const continues = (
+  previous: MessageView | undefined,
+  next: { readonly role?: string; readonly turnId: string | undefined; readonly runId?: string },
+) =>
+  previous?.role === 'assistant' &&
+  next.role !== 'user' &&
+  previous.turnId !== undefined &&
+  previous.turnId === next.turnId &&
+  (next.runId === undefined || previous.runId === next.runId)
+
+/**
+ * 是否为本运行本轮的最后一条：子 Agent 消息穿插其间时，不能只看下一条的 turnId。
+ */
+export function isLastOfRunTurn(messages: readonly MessageView[], index: number): boolean {
+  const message = messages[index]
+  if (message === undefined || message.turnId === undefined) return true
+  for (let i = index + 1; i < messages.length; i++) {
+    const next = messages[i]!
+    if (next.role === 'user') return true
+    if (next.turnId === message.turnId && next.runId === message.runId) return false
+  }
+  return true
+}
+
+export type RenderItem =
+  | {
+      readonly kind: 'message'
+      readonly message: MessageView
+      readonly index: number
+      /** 这条助手消息的工具调用在紧跟着的活动组里（本条只显示思考与正文）。 */
+      readonly toolsFollow?: boolean
+    }
+  | {
+      readonly kind: 'activity_group'
+      /** React key：第一步所在的消息，后面追加步骤时不变（展开状态得以保留）。 */
+      readonly key: string
+      readonly turnId: string | undefined
+      readonly messages: readonly AssistantMessageView[]
+      readonly indices: readonly number[]
+      readonly steps: readonly TurnActivityStep[]
+      /** 第一步来自上一条已经显示了正文的消息：标记、Agent 名与切换分隔线已经随正文显示过。 */
+      readonly afterProse: boolean
+    }
+
+interface OpenGroup {
+  readonly key: string
+  readonly turnId: string | undefined
+  readonly runId: string
+  readonly messages: AssistantMessageView[]
+  readonly indices: number[]
+  readonly steps: TurnActivityStep[]
+  readonly afterProse: boolean
+}
+
+/**
+ * 消息流的条目，单遍扫描、只看已经出现的消息。
+ */
+export function groupMessages(messages: readonly MessageView[]): RenderItem[] {
+  const items: RenderItem[] = []
+  let group: OpenGroup | undefined
+  const close = () => {
+    const current = group
+    group = undefined
+    if (current === undefined) return
+    if (current.steps.some((step) => (step.toolCalls?.length ?? 0) > 0)) {
+      items.push({
+        kind: 'activity_group',
+        key: current.key,
+        turnId: current.turnId,
+        messages: current.messages,
+        indices: current.indices,
+        steps: current.steps,
+        afterProse: current.afterProse,
+      })
+      return
+    }
+    current.messages.forEach((message, k) =>
+      items.push({ kind: 'message', message, index: current.indices[k]! }),
+    )
+  }
+
+  messages.forEach((message, index) => {
+    if (message.role !== 'assistant') {
+      close()
+      items.push({ kind: 'message', message, index })
+      return
+    }
+    const joinable =
+      group !== undefined &&
+      message.turnId !== undefined &&
+      group.turnId === message.turnId &&
+      group.runId === message.runId
+    if (!joinable) close()
+    const hasTools = message.toolCalls.length > 0
+    if (message.content.length > 0) {
+      close()
+      items.push({ kind: 'message', message, index, ...(hasTools ? { toolsFollow: true } : {}) })
+      if (hasTools) {
+        group = {
+          key: `${message.messageId}:tools`,
+          turnId: message.turnId,
+          runId: message.runId,
+          messages: [message],
+          indices: [index],
+          steps: [{ key: message.messageId, toolCalls: message.toolCalls }],
+          afterProse: true,
+        }
+      }
+      return
+    }
+    const reasoning = message.reasoning?.text ?? ''
+    if (!hasTools && reasoning === '') {
+      close()
+      items.push({ kind: 'message', message, index })
+      return
+    }
+    const step: TurnActivityStep = {
+      key: message.messageId,
+      ...(reasoning === '' ? {} : { reasoning }),
+      ...(hasTools ? { toolCalls: message.toolCalls } : {}),
+    }
+    if (group === undefined) {
+      group = {
+        key: message.messageId,
+        turnId: message.turnId,
+        runId: message.runId,
+        messages: [message],
+        indices: [index],
+        steps: [step],
+        afterProse: false,
+      }
+    } else {
+      group.messages.push(message)
+      group.indices.push(index)
+      group.steps.push(step)
+    }
+  })
+  close()
+  return items
+}
+
+/** 活动组里还有没跑完的工具：已请求（含等待审批）、执行中，或者运行还在这一轮且工具事件尚未到达。 */
+export function groupHasActiveTools(
+  view: SessionView,
+  item: {
+    readonly steps: readonly TurnActivityStep[]
+    readonly messages: readonly AssistantMessageView[]
+  },
+): boolean {
+  return item.messages.some((message, k) =>
+    (item.steps[k]?.toolCalls ?? []).some((call) => {
+      const status = view.tools[call.id]?.status
+      return (
+        status === 'requested' ||
+        status === 'running' ||
+        (status === undefined && view.runs[message.runId]?.turn?.status === 'running')
+      )
+    }),
+  )
+}

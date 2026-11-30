@@ -38,12 +38,14 @@ import { Markdown } from '../Markdown.js'
 import { projectDisplayName } from '../project-name.js'
 import { useSessionStore } from '../store-context.js'
 import {
+  Badge,
   Button,
   Checkbox,
   cn,
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
+  ConfirmDialog,
   Dialog,
   DialogClose,
   DialogContent,
@@ -56,6 +58,7 @@ import {
   DropdownMenuTrigger,
   DrawerContent,
   IconButton,
+  SearchInput,
   Spinner,
   Switch,
 } from '../ui/index.js'
@@ -184,17 +187,20 @@ function SkillCard({
             <div className="flex min-w-0 items-center gap-1.5">
               <p className="truncate text-[14px] font-medium text-fg">{skill.name}</p>
               {skill.shadowed && (
-                <span
+                <Badge
                   title={t('skills.shadowed.hint')}
-                  className="shrink-0 rounded-full bg-danger-soft px-2 py-0.5 text-[11px] text-danger"
+                  tone="danger"
+                  shape="pill"
+                  size="md"
+                  className="text-[11px]"
                 >
                   {t('skills.shadowed')}
-                </span>
+                </Badge>
               )}
               {skill.hasScripts && (
-                <span className="shrink-0 rounded-full bg-sunk2 px-2 py-0.5 text-[11px] text-fg2">
+                <Badge tone="sunk2" shape="pill" size="md" className="text-[11px] text-fg2">
                   {t('skills.hasScripts')}
-                </span>
+                </Badge>
               )}
             </div>
             <div className="mt-0.5 flex min-w-0 items-center gap-2">
@@ -641,18 +647,13 @@ export function SkillsSettings({
               void searchMarket()
             }}
           >
-            <label className="relative min-w-0 flex-1">
-              <span className="sr-only">{t('skills.market.search')}</span>
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-faint" />
-              <input
-                type="search"
-                value={hubQuery}
-                onChange={(event) => setHubQuery(event.currentTarget.value)}
-                placeholder={t('skills.market.searchPlaceholder')}
-                aria-label={t('skills.market.search')}
-                className={cn(inputClass, 'pl-8')}
-              />
-            </label>
+            <SearchInput
+              value={hubQuery}
+              onValueChange={setHubQuery}
+              label={t('skills.market.search')}
+              placeholder={t('skills.market.searchPlaceholder')}
+              inputClassName={inputClass}
+            />
             <Button type="submit" disabled={hubLoading}>
               {hubLoading ? <Spinner /> : <Search />}
               {t('skills.market.searchAction')}
@@ -1047,35 +1048,28 @@ export function SkillsSettings({
         )}
       </Dialog>
 
-      <Dialog
+      <ConfirmDialog
         open={uninstalling.length > 0}
         onOpenChange={(open) => {
           if (!open) setUninstalling([])
         }}
-      >
-        {uninstalling.length > 0 && (
-          <DialogContent tone="danger" icon={<TriangleAlert />}>
-            <DialogTitle>
-              {uninstalling.length === 1 && uninstalling[0]
-                ? t('skills.uninstall.title', { name: uninstalling[0].name })
-                : t('skills.batch.uninstallTitle', { count: uninstalling.length })}
-            </DialogTitle>
-            <DialogDescription>
-              {uninstalling.length === 1
-                ? t('skills.uninstall.description')
-                : t('skills.batch.uninstallDescription')}
-            </DialogDescription>
-            <DialogFooter>
-              <DialogClose asChild>
-                <Button size="lg">{tc('action.cancel')}</Button>
-              </DialogClose>
-              <Button size="lg" variant="danger" onClick={() => void confirmUninstall()}>
-                {t('skills.uninstall.confirm')}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        )}
-      </Dialog>
+        tone="danger"
+        icon={<TriangleAlert />}
+        title={
+          uninstalling.length === 1 && uninstalling[0]
+            ? t('skills.uninstall.title', { name: uninstalling[0].name })
+            : t('skills.batch.uninstallTitle', { count: uninstalling.length })
+        }
+        description={
+          uninstalling.length === 1
+            ? t('skills.uninstall.description')
+            : t('skills.batch.uninstallDescription')
+        }
+        cancelLabel={tc('action.cancel')}
+        confirmLabel={t('skills.uninstall.confirm')}
+        buttonSize="lg"
+        onConfirm={confirmUninstall}
+      />
     </>
   )
 }

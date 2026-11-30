@@ -8,11 +8,11 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { DelegationView } from '@cairn/core'
 import { isAgentDraftRef, type RunTree, type RunTreeNode } from '@cairn/protocol'
-import { agentName } from './agents/model.js'
+import { resolveAgentName } from './agents/model.js'
 import { formatCompactTokens as compactTokens, formatDuration } from './format.js'
 import { modelLabel } from './model-labels.js'
 import { useSessionStore as useStore } from './store-context.js'
-import { cn, IconButton } from './ui/index.js'
+import { Badge, cn, IconButton } from './ui/index.js'
 
 function RunNodeView({
   node,
@@ -36,12 +36,12 @@ function RunNodeView({
   const providers = useStore((state) => state.settings?.providers) ?? []
   const [expanded, setExpanded] = useState(node.runId === rootRunId)
   const [openTurn, setOpenTurn] = useState<string | undefined>()
-  const summary = agents.find((agent) => agent.agentId === node.agent.id)
-  const name = summary
-    ? agentName(summary, i18n.language)
-    : node.agent.id === 'builtin.coder'
-      ? t('composer.agent.default')
-      : node.agent.id
+  const name = resolveAgentName(
+    agents,
+    node.agent.id,
+    i18n.language,
+    node.agent.id === 'builtin.coder' ? t('composer.agent.default') : node.agent.id,
+  )
   const delegation = delegations.get(node.runId)
   const changeSetId = delegation?.completed?.changeSetId
   const children = childrenMap.get(node.runId) ?? []
@@ -68,18 +68,17 @@ function RunNodeView({
                 ? t('inspector.draftShort')
                 : t('inspector.versionShort', { version: node.agent.version })}
             </span>
-            <span
-              className={cn(
-                'shrink-0 rounded-[5px] px-1.5 py-0.5 text-[11px]',
+            <Badge
+              tone={
                 node.state === 'failed'
-                  ? 'bg-danger-soft text-danger'
+                  ? 'danger'
                   : node.state === 'awaiting_approval'
-                    ? 'bg-warn-soft text-warn'
-                    : 'bg-sunk2 text-muted',
-              )}
+                    ? 'warn'
+                    : 'sunk2'
+              }
             >
               {t(`inspector.state.${node.state}`)}
-            </span>
+            </Badge>
           </button>
           {onSelectRun && node.runId !== rootRunId && (
             <button

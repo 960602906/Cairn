@@ -18,7 +18,7 @@ import {
   type ApprovalDecision,
   type PendingApproval,
 } from '@cairn/protocol'
-import { agentName } from './agents/model.js'
+import { resolveAgentName } from './agents/model.js'
 import { useSessionStore } from './store-context.js'
 import { SandboxBadge } from './SandboxBadge.js'
 import { sandboxLabels } from './sandbox-labels.js'
@@ -57,13 +57,12 @@ function DelegateApprovalBody({
   const goal = typeof brief?.['goal'] === 'string' ? brief['goal'] : ''
   const context = typeof brief?.['context'] === 'string' ? brief['context'] : ''
   const deliverable = typeof brief?.['deliverable'] === 'string' ? brief['deliverable'] : ''
-  const agent = agents.find((item) => item.agentId === agentId)
-  const name =
-    agent !== undefined
-      ? agentName(agent, i18n.language)
-      : agentId === 'builtin.coder'
-        ? t('composer.agent.default')
-        : agentId
+  const name = resolveAgentName(
+    agents,
+    agentId,
+    i18n.language,
+    agentId === 'builtin.coder' ? t('composer.agent.default') : agentId,
+  )
   const preview = [goal, context, deliverable].find((part) => part.trim() !== '')
   return (
     <div className="mb-2 rounded-item bg-sunk px-3 py-2.5" data-testid="delegate-approval-body">

@@ -19,6 +19,8 @@ import { languageForPath } from './languages.js'
 import { PathLabel } from './PathLabel.js'
 import { useSessionStore } from './store-context.js'
 import {
+  Badge,
+  type BadgeTone,
   Button,
   cn,
   Dialog,
@@ -29,18 +31,18 @@ import {
   DialogTitle,
 } from './ui/index.js'
 
-const STATUS_TONE: Record<ChangeSetStatus, string> = {
-  pending: 'bg-warn-soft text-warn',
-  applied: 'bg-ok-soft text-ok',
-  rejected: 'bg-danger-soft text-danger',
+const STATUS_TONE: Record<ChangeSetStatus, BadgeTone> = {
+  pending: 'warn',
+  applied: 'ok',
+  rejected: 'danger',
 }
 
-const FILE_TONE: Record<ChangeSetFileInfo['status'], string> = {
-  pending: 'bg-sunk2 text-muted',
-  accepted: 'bg-ok-soft text-ok',
-  rejected: 'bg-danger-soft text-danger',
-  conflict: 'bg-warn-soft text-warn',
-  manual: 'bg-accent-soft text-accent',
+const FILE_TONE: Record<ChangeSetFileInfo['status'], BadgeTone> = {
+  pending: 'sunk2',
+  accepted: 'ok',
+  rejected: 'danger',
+  conflict: 'warn',
+  manual: 'accent',
 }
 
 function formatTime(value: number, locale: string): string {
@@ -57,22 +59,14 @@ function shortCommit(commit: string): string {
   return commit.slice(0, 8)
 }
 
-function StatusBadge({ status }: { readonly status: ChangeSetStatus }) {
+export function ChangeSetStatusBadge({ status }: { readonly status: ChangeSetStatus }) {
   const { t } = useTranslation('session')
-  return (
-    <span className={cn('shrink-0 rounded-[5px] px-1.5 py-0.5 text-[11px]', STATUS_TONE[status])}>
-      {t(`changeset.status.${status}`)}
-    </span>
-  )
+  return <Badge tone={STATUS_TONE[status]}>{t(`changeset.status.${status}`)}</Badge>
 }
 
 export function FileStatusBadge({ status }: { readonly status: ChangeSetFileInfo['status'] }) {
   const { t } = useTranslation('session')
-  return (
-    <span className={cn('shrink-0 rounded-[5px] px-1.5 py-0.5 text-[11px]', FILE_TONE[status])}>
-      {t(`changeset.fileStatus.${status}`)}
-    </span>
-  )
+  return <Badge tone={FILE_TONE[status]}>{t(`changeset.fileStatus.${status}`)}</Badge>
 }
 
 function FileRow({
@@ -299,7 +293,7 @@ export function ChangeSetReview({
           </button>
         )}
         <h3 className="min-w-0 flex-1 truncate font-medium text-fg">{t('changeset.title')}</h3>
-        {detail !== undefined && <StatusBadge status={detail.status} />}
+        {detail !== undefined && <ChangeSetStatusBadge status={detail.status} />}
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto pb-3">
         {error ? (

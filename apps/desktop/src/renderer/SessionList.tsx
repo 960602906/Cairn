@@ -27,14 +27,8 @@ import { lastSegment } from './paths.js'
 import { statusPresentation, TONE_DOT } from './status-presentation.js'
 import { useSessionStore } from './store-context.js'
 import {
-  Button,
   cn,
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogTitle,
+  ConfirmDialog,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -339,48 +333,35 @@ export function SessionItem({
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-      <Dialog open={confirming} onOpenChange={setConfirming}>
-        <DialogContent icon={<Archive />}>
-          <DialogTitle>{t('archive.title', { title })}</DialogTitle>
-          <DialogDescription>{t('archive.description')}</DialogDescription>
-          <DialogFooter>
-            <DialogClose asChild>
-              <Button size="lg">{tc('action.cancel')}</Button>
-            </DialogClose>
-            <Button
-              size="lg"
-              variant="primary"
-              onClick={() => {
-                setConfirming(false)
-                void archiveSession(session.sessionId)
-              }}
-            >
-              {t('archive.confirm')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-      <Dialog open={confirmingDelete} onOpenChange={setConfirmingDelete}>
-        <DialogContent tone="danger" icon={<TriangleAlert />}>
-          <DialogTitle>{t('deleteForever.title', { title })}</DialogTitle>
-          <DialogDescription>{t('deleteForever.description')}</DialogDescription>
-          <DialogFooter>
-            <DialogClose asChild>
-              <Button size="lg">{tc('action.cancel')}</Button>
-            </DialogClose>
-            <Button
-              size="lg"
-              variant="danger"
-              onClick={() => {
-                setConfirmingDelete(false)
-                void deleteSession(session.sessionId)
-              }}
-            >
-              {t('deleteForever.confirm')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        icon={<Archive />}
+        title={t('archive.title', { title })}
+        description={t('archive.description')}
+        cancelLabel={tc('action.cancel')}
+        confirmLabel={t('archive.confirm')}
+        buttonSize="lg"
+        onConfirm={() => {
+          setConfirming(false)
+          void archiveSession(session.sessionId)
+        }}
+      />
+      <ConfirmDialog
+        open={confirmingDelete}
+        onOpenChange={setConfirmingDelete}
+        tone="danger"
+        icon={<TriangleAlert />}
+        title={t('deleteForever.title', { title })}
+        description={t('deleteForever.description')}
+        cancelLabel={tc('action.cancel')}
+        confirmLabel={t('deleteForever.confirm')}
+        buttonSize="lg"
+        onConfirm={() => {
+          setConfirmingDelete(false)
+          void deleteSession(session.sessionId)
+        }}
+      />
     </li>
   )
 }

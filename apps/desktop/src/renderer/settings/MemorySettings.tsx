@@ -5,13 +5,13 @@
  * - 已生效的条目会注入之后的对话；待确认的条目由会话里的提议卡片处理，这里可以直接删除。
  * - 空状态与“没有匹配”分开显示，避免搜索无结果时误以为还没有记忆。
  */
-import { Brain, Search } from 'lucide-react'
+import { Brain } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { MemoryScope } from '@cairn/protocol'
 import { useSessionStore } from '../store-context.js'
 import { MemoryEntryCard } from '../MemoryEntryCard.js'
-import { Button, cn, Spinner } from '../ui/index.js'
+import { Button, SearchInput, Spinner } from '../ui/index.js'
 import { inputClass, SettingsCard, SettingsEmpty } from './Field.js'
 import { SettingsHeader } from './SettingsPage.js'
 import { useSettingsData } from './settings-data-cache.js'
@@ -42,18 +42,13 @@ export function MemorySettings() {
       />
       <p className="text-note text-muted">{t('section.memory.hint')}</p>
       <div className="flex items-center gap-2">
-        <label className="relative min-w-0 flex-1">
-          <span className="sr-only">{ts('memory.manage.search')}</span>
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-faint" />
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.currentTarget.value)}
-            placeholder={ts('memory.manage.search')}
-            aria-label={ts('memory.manage.search')}
-            className={cn(inputClass, 'pl-8')}
-          />
-        </label>
+        <SearchInput
+          value={query}
+          onValueChange={setQuery}
+          label={ts('memory.manage.search')}
+          placeholder={ts('memory.manage.search')}
+          inputClassName={inputClass}
+        />
       </div>
 
       {failed && (
