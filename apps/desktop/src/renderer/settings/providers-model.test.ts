@@ -4,6 +4,8 @@ import type { ProviderConfig } from '@cairn/protocol'
 import {
   catalogGroups,
   catalogOf,
+  isCatalogTemplateTaken,
+  remainingKindsForTemplate,
   configOf,
   credentialRefFor,
   draftOf,
@@ -88,6 +90,14 @@ describe('providers-model', () => {
     expect(catalogGroups(catalog, 'ACME')[0]!.templates.map((t) => t.id)).toEqual(['acme.gw'])
     expect(catalogGroups(catalog, 'bigmodel.cn')[0]!.templates.map((t) => t.id)).toEqual(['zhipu'])
     expect(catalogGroups(catalog, 'nothing-matches')).toEqual([])
+    expect(isCatalogTemplateTaken('deepseek', [p('deepseek')])).toBe(false)
+    expect(isCatalogTemplateTaken('deepseek', [{ ...p('x'), template: 'deepseek' }])).toBe(true)
+    expect(isCatalogTemplateTaken('deepseek', [{ ...p('x'), template: 'deepseek' }])).toBe(true)
+    const openrouter = findTemplate('openrouter')!
+    expect(remainingKindsForTemplate(openrouter, [])).toEqual(['openai', 'anthropic'])
+    expect(
+      remainingKindsForTemplate(openrouter, [{ ...p('openrouter'), template: 'openrouter' }]),
+    ).toEqual(['anthropic'])
     expect(hostOf('https://API.Example.com:8443/v1?x')).toBe('api.example.com:8443')
     expect(hostOf('not a url')).toBe('not a url')
   })

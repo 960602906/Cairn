@@ -20,6 +20,7 @@ import type {
   ModelProfile as ModelProfileConfig,
   ModelRef,
   ProviderConfig,
+  ProviderKind,
   ProviderRegion,
   ProviderRegionId,
   ProviderTemplateSpec,
@@ -302,6 +303,11 @@ export const PROVIDER_TEMPLATES: readonly ProviderTemplate[] = [
   {
     id: 'openrouter',
     kind: 'openai',
+    kinds: ['openai', 'anthropic'],
+    kindBaseUrls: {
+      openai: 'https://openrouter.ai/api/v1',
+      anthropic: 'https://openrouter.ai/api',
+    },
     category: 'relay',
     displayName: 'OpenRouter',
     baseUrl: 'https://openrouter.ai/api/v1',
@@ -394,9 +400,42 @@ export function regionOf(template: ProviderTemplate, baseUrl: string): ProviderR
   return template.regions?.find((region) => sameUrl(region.baseUrl, baseUrl))
 }
 
-/** 地址是不是模板的默认地址或某个接入点。 */
+const templateUrls = (template: ProviderTemplate): readonly string[] => [
+  ...new Set([
+    template.baseUrl,
+    ...(template.regions ?? []).map((region) => region.baseUrl),
+    ...(['openai', 'anthropic', 'gemini'] as const).flatMap((kind) => {
+      const url = template.kindBaseUrls?.[kind]
+      return url ? [url] : []
+    }),
+  ]),
+]
+
+/** 地址是不是模板的默认地址、某接入点或多协议地址之一。 */
 export function isTemplateUrl(template: ProviderTemplate, baseUrl: string): boolean {
-  return sameUrl(template.baseUrl, baseUrl) || regionOf(template, baseUrl) !== undefined
+  return templateUrls(template).some((url) => sameUrl(url, baseUrl))
+}
+
+/** 模板声明的接口格式（`kind` 为主格式）。 */
+export function supportedKinds(template: ProviderTemplate): readonly ProviderKind[] {
+  return template.kinds ?? [template.kind]
+}
+
+/** 指定接口格式的默认地址。 */
+export function baseUrlForKind(
+  template: ProviderTemplate,
+  kind: ProviderKind,
+  locale = '',
+): string {
+  const explicit = template.kindBaseUrls?.[kind]
+  if (explicit) return explicit
+  if (kind === template.kind) return preferredRegion(template, locale)?.baseUrl ?? template.baseUrl
+  return template.baseUrl
+}
+
+/** 用模板与接口格式推导默认供应商 id。 */
+export function defaultProviderIdForKind(template: ProviderTemplate, kind: ProviderKind): string {
+  return kind === template.kind ? template.id : `${template.id}-${kind}`
 }
 
 /** 按界面语言选默认接入点：中文界面优先中国大陆站，其余用模板的默认地址。 */

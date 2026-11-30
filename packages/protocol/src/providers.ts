@@ -201,6 +201,16 @@ export const ProviderRegion = z.object({
 })
 export type ProviderRegion = z.infer<typeof ProviderRegion>
 
+/** 多协议模板的各接口格式默认地址（省略时用模板的 `baseUrl`）。 */
+export const KindBaseUrls = z
+  .object({
+    openai: BaseUrl.optional(),
+    anthropic: BaseUrl.optional(),
+    gemini: BaseUrl.optional(),
+  })
+  .strict()
+export type KindBaseUrls = z.infer<typeof KindBaseUrls>
+
 /** 模型的能力部分（不含 id 与显示名），用作手动添加或拉取到的模型的默认值。 */
 export const ModelCapabilities = ModelProfile.pick({
   contextWindow: true,
@@ -239,6 +249,12 @@ export const ProviderTemplateSpec = z
     modelDefaults: ModelCapabilities,
     /** 提供这一项的插件；内置模板没有。 */
     pluginId: z.string().regex(CONFIG_ID_PATTERN).optional(),
+    /**
+     * 支持的接口格式（M2-10 多协议中转）：`kind` 仍是默认/主格式。目录仍为一项；
+     * 添加时由用户选格式，每种格式保存为独立供应商（如 `openrouter` / `openrouter-anthropic`）。
+     */
+    kinds: z.array(ProviderKind).min(2).max(3).optional(),
+    kindBaseUrls: KindBaseUrls.optional(),
   })
   .refine(
     (spec) => !spec.regions || spec.regions.some((region) => region.baseUrl === spec.baseUrl),
@@ -247,6 +263,14 @@ export const ProviderTemplateSpec = z
   .refine(
     (spec) => !spec.regions || new Set(spec.regions.map((r) => r.id)).size === spec.regions.length,
     { message: 'duplicate region id', path: ['regions'] },
+  )
+  .refine(
+    (spec) => !spec.kinds || spec.kinds.includes(spec.kind),
+    { message: 'kinds must include primary kind', path: ['kinds'] },
+  )
+  .refine(
+    (spec) => !spec.kinds || new Set(spec.kinds).size === spec.kinds.length,
+    { message: 'duplicate kind', path: ['kinds'] },
   )
 export type ProviderTemplateSpec = z.infer<typeof ProviderTemplateSpec>
 
@@ -300,6 +324,8 @@ export const ProviderPluginEntry = z.object({
   id: PluginId,
   name: z.string().trim().min(1).max(80),
   kind: ProviderKind,
+  kinds: z.array(ProviderKind).min(2).max(3).optional(),
+  kindBaseUrls: KindBaseUrls.optional(),
   category: ProviderCategory.optional(),
   baseUrl: BaseUrl,
   regions: z.array(ProviderRegion).min(2).max(4).optional(),

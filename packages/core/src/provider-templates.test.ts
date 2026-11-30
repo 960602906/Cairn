@@ -161,6 +161,16 @@ describe('provider catalog (ADR-0050)', () => {
     }
   })
 
+  it('declares OpenRouter OpenAI and Anthropic endpoints', () => {
+    const openrouter = findTemplate('openrouter')!
+    expect(openrouter.kinds).toEqual(['openai', 'anthropic'])
+    expect(openrouter.kindBaseUrls).toEqual({
+      openai: 'https://openrouter.ai/api/v1',
+      anthropic: 'https://openrouter.ai/api',
+    })
+    expect(isTemplateUrl(openrouter, 'https://openrouter.ai/api')).toBe(true)
+  })
+
   it('covers the common vendors, relays and local servers', () => {
     expect(PROVIDER_TEMPLATES.map((t) => t.id)).toEqual(
       expect.arrayContaining([
