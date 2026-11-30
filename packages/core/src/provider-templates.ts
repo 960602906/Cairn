@@ -24,7 +24,6 @@ import type {
   ProviderRegion,
   ProviderRegionId,
   ProviderCatalogTemplate,
-  ProviderTemplateSpec,
 } from '@cairn/protocol'
 import type { ResolvedModel } from './runtime.js'
 
