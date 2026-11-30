@@ -68,31 +68,6 @@ function setup(
     if (method === 'project.list') return { projects: [] }
     if (method === 'agent.list') return { agents: [] }
     if (method === 'team.list') return { teams: [] }
-    if (method === 'diagnostics.summary') {
-      return {
-        appVersion: '0.1.0',
-        electronVersion: '45.2.1',
-        build: {
-          schemaVersion: 1,
-          version: '0.1.0',
-          channel: 'beta',
-          commit: 'unknown',
-          buildTime: '',
-          electronVersion: '45.2.1',
-          nodeVersion: '24.11.0',
-          name: 'Cairn',
-          appId: 'com.cairn.desktop',
-          copyright: 'Copyright © 2026 Cairn contributors',
-          packaged: false,
-          databaseSchemaVersion: 17,
-        },
-        platform: 'win32',
-        arch: 'x64',
-        logs: { mainLogLines: 0, hostLogLines: 0 },
-        settings: { providersCount: 0, mcpServersCount: 0 },
-        exportItems: ['manifest.json', 'build-info.json'],
-      }
-    }
     return {}
   })
   const api = { ready: async () => {}, request, on: () => () => {} } as unknown as MainApi
@@ -219,7 +194,7 @@ describe('SettingsPage', () => {
     expect(await screen.findByRole('heading', { name: 'General & appearance' })).toBeTruthy()
   })
 
-  it('offers the system theme, reports instruction save failures and opens diagnostics', async () => {
+  it('offers the system theme and reports instruction save failures', async () => {
     const { updates, fail } = setup()
     await openSettings()
     const theme = screen.getByRole('radiogroup', { name: '主题' })
@@ -231,12 +206,6 @@ describe('SettingsPage', () => {
     await userEvent.type(instructions, '先给结论')
     await userEvent.click(screen.getByRole('button', { name: '保存' }))
     expect((await screen.findByRole('alert')).textContent).toContain('设置保存失败')
-
-    const exports = screen.getAllByRole('button', { name: '导出诊断包' })
-    await userEvent.click(exports.at(-1)!)
-    const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByRole('heading', { name: '导出诊断包' })).toBeTruthy()
-    await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 
@@ -414,12 +383,12 @@ describe('SettingsPage', () => {
     expect(within(panel).getByText('AppContainer')).toBeTruthy()
   })
 
-  it('reports a failed capability probe and points at the diagnostic bundle', async () => {
+  it('reports a failed capability probe with guidance on settings', async () => {
     setup({}, undefined, 'error')
     await openSettings()
     const panel = await screen.findByTestId('sandbox-capability')
-    expect(within(panel).getByText('无法读取沙箱能力，请导出诊断包。')).toBeTruthy()
-    expect(within(panel).getByText(/能力探测结果会写入诊断包/)).toBeTruthy()
+    expect(within(panel).getByText(/无法读取沙箱能力/)).toBeTruthy()
+    expect(within(panel).getByText(/不包含项目内容、用户名或凭据/)).toBeTruthy()
   })
 
   it('shows an unavailable sandbox reason', async () => {

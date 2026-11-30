@@ -8,12 +8,12 @@
 </p>
 
 <p align="center">
-  一个类似 Codex 的编程类桌面 Agent 应用<br>
+  本地优先的编程桌面 Agent<br>
   自研 Agent 平台 + 可插拔 Agent 引擎
 </p>
 
 <p align="center">
-  A Codex-like desktop coding agent: <strong>our own agent platform + a pluggable agent engine</strong> (pi preferred).
+  A local-first desktop coding agent: <strong>our own agent platform + a pluggable agent engine</strong> (pi preferred).
 </p>
 
 <p align="center">
@@ -29,7 +29,7 @@ Cairn 是一个**本地优先**的编程桌面 Agent。选择本地项目目录�
 - **平台层（自研）**：运行编排、上下文、工具注册表与工具流水线、权限与审批、检查点、事件日志、存储、凭据、界面和多 Agent 协作。
 - **引擎层（可替换）**：只负责 Agent 循环（调用模型 → 解析工具调用 → 回填结果）与模型通信，经 `AgentRuntime` 接口接入；首选 pi。工具执行仍由平台完成，更换引擎不影响权限、审计和存储。
 
-> **状态**：0.1.x beta，MIT 许可证。M0～M8 已实施；Windows 可安装分发，macOS 提供 ad-hoc 签名（未公证）的 DMG/ZIP，Linux 提供 AppImage/deb；三平台 CI 与按平台发布流水线已落地（验收见 [M6 验收报告](docs/plan/m6-report.md)）。M7 带来了跨会话记忆与团队模板（审查循环、流水线、桌面端编辑与版本管理），M8 带来了 PR 自动修复；验收见 [M7 验收报告](docs/plan/m7-report.md) 与 [M8 计划与验收](docs/plan/m8.md)。stable 仍被代码签名、法务审查与干净 VM 验收矩阵阻塞。首发 Windows x64，按用户安装。
+> **状态**：0.1.x beta，MIT 许可证。项目在积极开发中；细节见 [更新日志](CHANGELOG.md)。
 
 ## 主要特点 / Highlights
 
@@ -40,7 +40,7 @@ Cairn 是一个**本地优先**的编程桌面 Agent。选择本地项目目录�
 - **可扩展**：内置工具、Skills、MCP 服务、自定义 Agent、委派与隔离工作区进入同一套工具注册表。
 - **记得住**：Agent 能跨会话记住项目约定与偏好，条目按本会话 / 本项目 / 所有项目严格隔离，默认由你确认后才写入，可随时编辑或删除。
 - **可协作**：常用的多 Agent 协作可以存成团队模板，支持 maker/checker 审查循环与固定阶段流水线，模板和 Agent 一样有版本与发布状态。
-- **可观测**：活动中心、后台命令、运行检查器、上下文用量与脱敏诊断包。
+- **可观测**：活动中心、后台命令、运行检查器与上下文用量，便于理解 Agent 在做什么、花了多少上下文。
 - **能自愈**：监视 PR 的 CI、合并冲突与新评审意见，自动开修复会话，在独立 worktree 里改代码、验证并推送到 PR 分支；不合并、不强制推送，次数用尽后停止并通知。
 - **顺手**：输入框里以 `/` 唤起 20 多条内置指令，用 `/help` 查看全部指令与快捷键，切换 Agent、权限模式、查看上下文与运行状态都不用离开对话。
 
@@ -76,22 +76,6 @@ flowchart LR
 
 详细设计见[架构设计](docs/architecture.md)与[架构决策记录（ADR）](docs/adr/README.md)。
 
-## 项目结构 / Repository
-
-```text
-apps/desktop            Electron 应用（main / preload / renderer / agent-host）
-packages/core           领域类型、AgentRuntime 接口、权限引擎、路径校验
-packages/protocol       IPC 协议与事件定义（zod schema + TS 类型）
-packages/runtime-pi     pi 适配器（唯一可引用 pi 的包）
-packages/tools          内置工具实现
-packages/skills         Skill 解析、索引与按需加载
-packages/mcp            MCP 客户端、连接管理与工具适配
-packages/shell          Shell 适配器（PowerShell / cmd / bash / zsh）
-packages/checkpoint     检查点实现
-packages/storage        存储接口、SQLite 实现与迁移
-packages/i18n           中英文文案资源
-```
-
 ## 快速开始 / Quick start
 
 需要 Node 24.11+（与 Electron 45 内置的 Node 主版本一致）与 pnpm 10（可通过 `corepack enable` 启用）。
@@ -106,81 +90,20 @@ pnpm smoke   # 用构建产物做启动冒烟测试
 pnpm e2e     # 用构建产物跑端到端测试（Playwright；Linux 无显示器时用 xvfb-run -a pnpm e2e）
 ```
 
-安装形态验收（Windows；需先构建安装包）：
-
-```bash
-pnpm package:dir; pnpm e2e:packaged        # 解包产物：安装形态冒烟 + 发布全流程
-pnpm package:nsis; pnpm acceptance:installed  # 真实 NSIS：安装 / 卸载 / 重装恢复
-```
-
-macOS 打包必须在 macOS 上运行，产出 arm64 与 x64 的 DMG、ZIP 及校验和。默认做 ad-hoc
-签名：应用可启动，但 Gatekeeper 首次启动仍要求用户放行；Developer ID 签名与公证需要
-Apple Developer 账号（见[发布手册](docs/dev/release.md) §10）：
-
-```bash
-pnpm package:mac
-pnpm sign:verify:mac -- --dist apps/desktop/dist --version 0.1.0
-```
-
-Linux 打包必须在 Linux 上运行，产出 x64 的 AppImage、deb 与校验和（见
-[发布手册](docs/dev/release.md) §11）：
-
-```bash
-pnpm package:linux
-pnpm package:verify -- --linux
-```
-
-安装、升级、卸载与故障排查见[安装文档](docs/dev/install.md)和[故障排查](docs/dev/troubleshooting.md)。
-
-## 当前计划 / Plan
-
-- 当前发布通道：Windows；macOS beta 使用 ad-hoc 签名（未公证），stable 仍待 Developer ID
-  签名、公证与真机安装验收；Linux 的打包与发布流程已在 M6 落地（见
-  [M6 验收报告](docs/plan/m6-report.md)）。
-- 首批模型：Anthropic、OpenAI、Gemini 三种协议格式；DeepSeek 等兼容服务走 OpenAI 格式。
-- 界面语言：中文、英文；主题支持浅色、深色与跟随系统。
-- 记忆与团队协作：M7 已落地，记忆按会话 / 项目 / 全局隔离；团队模板支持审查循环、流水线与
-  三个内置模板，并可在桌面端创建/编辑、对比与恢复版本、复制和归档（见
-  [M7 验收报告](docs/plan/m7-report.md)）。
-- 自动修复：M8 已落地，在会话里通过 `watch_pull_request` 开启 PR 监视；CI 失败、合并冲突或
-  新评审意见会触发无人值守修复，修复在独立 worktree 中完成并推送到 PR 的 head 分支。不自动
-  合并，也不允许强制推送（见 [自动修复设计](docs/plan/auto-fix.md) 与
-  [M8 计划与验收](docs/plan/m8.md)）。
-- stable 发布前仍需完成代码签名、法务审查与干净 VM 验收矩阵。
+打包与各平台安装说明见[发布手册](docs/dev/release.md)、[安装文档](docs/dev/install.md)与[故障排查](docs/dev/troubleshooting.md)。
 
 ## 文档 / Docs
 
 - [架构设计 / Architecture](docs/architecture.md)
 - [架构决策记录 / ADRs](docs/adr/README.md)
-- [Agent Runtime](docs/design/agent-runtime.md)（已确认）
-- [Agent 管理界面](docs/design/agent-management-ui.md)（已确认）
-- [多 Agent 协作](docs/design/multi-agent.md)（已确认）
 - [安装、升级与卸载 / Install, upgrade and uninstall](docs/dev/install.md)
 - [凭据存储 / Credential storage](docs/dev/credentials.md)
 - [故障排查 / Troubleshooting](docs/dev/troubleshooting.md)
-- [聊天区域状态显示优化方案](docs/plan/chat-status-display.md)（已实施）
-- [M5 发布验收报告 / M5 release acceptance report](docs/plan/m5-report.md)
-- [M6 验收报告 / M6 acceptance report](docs/plan/m6-report.md)
-- [M7 验收报告 / M7 acceptance report](docs/plan/m7-report.md)
-- [自动修复设计 / Auto-fix design](docs/plan/auto-fix.md)
-- [M8 计划与验收 / M8 plan and acceptance](docs/plan/m8.md)
 - [更新日志 / Changelog](CHANGELOG.md)
 - [隐私说明 / Privacy notice](PRIVACY.md)
 - [参与贡献 / Contributing](CONTRIBUTING.md)
 - [行为准则 / Code of conduct](CODE_OF_CONDUCT.md)
 - [安全策略 / Security policy](SECURITY.md)
 - [MIT 许可证 / MIT license](LICENSE)
-
-## 开发计划 / Milestones
-
-- [M0 基础](docs/plan/m0.md)
-- [M1 最小可用](docs/plan/m1.md)
-- [M2 可审阅](docs/plan/m2.md)
-- [M3 日常可用](docs/plan/m3.md)
-- [M4 多 Agent 协作](docs/plan/m4.md)
-- [M5 发布](docs/plan/m5.md)
-- [M6 跨平台与开源](docs/plan/m6.md)（已完成，stable 阻塞项见验收报告）
-- [M7 记忆与协作](docs/plan/m7.md)（已完成，见验收报告）
-- [M8 自动修复](docs/plan/m8.md)（已完成，见计划与验收）
 
 作者 / Author：960602906

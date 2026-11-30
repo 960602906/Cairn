@@ -9,17 +9,7 @@
  */
 import { useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  Check,
-  Download,
-  Languages,
-  MessageSquareText,
-  Monitor,
-  Moon,
-  Palette,
-  Sun,
-} from 'lucide-react'
-import { DiagnosticsExportDialog } from './DiagnosticsExportDialog.js'
+import { Check, Languages, MessageSquareText, Monitor, Moon, Palette, Sun } from 'lucide-react'
 import { switchLocale } from '../locale.js'
 import { SUPPORTED_LOCALES, type Locale } from '@cairn/i18n'
 import { INSTRUCTIONS_MAX_LENGTH, type ModelRef, type ShellPreference } from '@cairn/protocol'
@@ -268,7 +258,6 @@ function ThemeGrid() {
 }
 
 export function GeneralSettings() {
-  const [exportOpen, setExportOpen] = useState(false)
   const { t, i18n } = useTranslation('settings')
   const { t: tc } = useTranslation()
   const sessionBrief = useSessionStore((s) => s.settings?.sessionBrief !== false)
@@ -345,19 +334,6 @@ export function GeneralSettings() {
         <InstructionsField />
       </SettingsGroup>
       <SandboxSettings />
-      <SettingsGroup
-        icon={<Download />}
-        title={t('general.diagnostics.title')}
-        description={t('general.diagnostics.description')}
-      >
-        <div>
-          <Button variant="secondary" size="sm" onClick={() => setExportOpen(true)}>
-            <Download />
-            {t('general.diagnostics.export')}
-          </Button>
-        </div>
-      </SettingsGroup>
-      <DiagnosticsExportDialog open={exportOpen} onOpenChange={setExportOpen} />
     </>
   )
 }

@@ -1,6 +1,6 @@
 /**
  * 发布验收（M5-10）：在已打包程序上走通“首次运行 → 配置模型 → 创建项目 → 沙箱命令 →
- * 检查点/撤销 → 更新检查 → 许可证 → 诊断包”。
+ * 检查点/撤销 → 更新检查 → 许可证”。
  *
  * 环境尽量接近干净安装的普通用户机器：
  * - 数据目录与项目路径含中文、空格与较长层级，覆盖非 ASCII 与长路径；
@@ -15,7 +15,6 @@ import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { unzipSync } from 'fflate'
 import { expect, test } from '@playwright/test'
 import type { UpdateStatus } from '@cairn/protocol'
 import { startMockModel } from '../scripts/mock-model.js'
@@ -49,7 +48,7 @@ function systemOnlyPath(): string {
   ].join(path.delimiter)
 }
 
-test('已打包应用完成首次运行到诊断包的全流程验收', async () => {
+test('已打包应用完成首次运行到许可证的全流程验收', async () => {
   test.setTimeout(240_000)
   test.skip(process.platform !== 'win32', '发布验收矩阵只针对 Windows 首发平台')
 
@@ -86,7 +85,6 @@ test('已打包应用完成首次运行到诊断包的全流程验收', async ()
     },
   })
   const source = await startUpdateSource()
-  const exportDir = path.join(userData, 'diagnostics')
   let running: Awaited<ReturnType<typeof startPackagedApp>> | undefined
   try {
     running = await startPackagedApp({
@@ -95,7 +93,6 @@ test('已打包应用完成首次运行到诊断包的全流程验收', async ()
       env: {
         PATH: minimalPath,
         CAIRN_UPDATE_URL: source.url,
-        CAIRN_DIAGNOSTICS_DIR: exportDir,
       },
     })
     const { page } = running
@@ -213,7 +210,7 @@ test('已打包应用完成首次运行到诊断包的全流程验收', async ()
     expect(downloaded.phase, JSON.stringify(downloaded)).toBe('downloaded')
     expect(downloaded).toMatchObject({ requiresRestart: true, signatureVerified: false })
 
-    // 7. 关于页的第三方许可与诊断包都能在安装形态下读取。
+    // 7. 关于页的第三方许可能在安装形态下读取。
     const licenses = await request<{ available: boolean; text: string; truncated: boolean }>(
       page,
       'app.licenses',
@@ -221,20 +218,6 @@ test('已打包应用完成首次运行到诊断包的全流程验收', async ()
     )
     expect(licenses).toMatchObject({ available: true, truncated: false })
     expect(licenses.text).toContain('Cairn includes the following third-party software.')
-
-    const exported = await request<{ path?: string; cancelled: boolean }>(
-      page,
-      'diagnostics.export',
-      {},
-    )
-    expect(exported.cancelled).toBe(false)
-    expect(exported.path).toBeDefined()
-    const archive = unzipSync(readFileSync(exported.path!))
-    const names = Object.keys(archive)
-    expect(names).toEqual(expect.arrayContaining(['manifest.json', 'app-version.json']))
-    const text = names.map((name) => new TextDecoder().decode(archive[name]!)).join('\n')
-    expect(text).not.toContain(API_KEY)
-    expect(text).not.toContain(userData)
 
     // 8. 关闭后重启：设置、凭据、会话与检查点都留在数据目录，欢迎页不再出现。
     //    升级与重装依赖同一批文件，这里先验证“换一个进程仍能恢复”的最小闭环。

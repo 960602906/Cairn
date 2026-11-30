@@ -17,7 +17,6 @@
   "window.close": "Close window",
   "error.title": "Something went wrong",
   "error.timeoutTitle": "This is taking longer than expected",
-  "errorBanner.diagnostics": "Export Diagnostics",
   "errorBanner.dismiss": "Dismiss",
   "sandbox.label": "Command sandbox",
   "sandbox.profile.read-only": "Read-only",

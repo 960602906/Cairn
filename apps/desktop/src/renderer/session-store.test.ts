@@ -142,15 +142,6 @@ describe('agent actions in session store', () => {
         if (method === 'session.setTeam') {
           return {}
         }
-        if (method === 'diagnostics.summary') {
-          return { appVersion: '1.0.0', exportItems: ['manifest.json'] }
-        }
-        if (method === 'diagnostics.export') {
-          return { path: '/tmp/diag.zip', cancelled: false }
-        }
-        if (method === 'diagnostics.showInFolder') {
-          return {}
-        }
         return undefined
       },
       on: () => () => {},
@@ -227,14 +218,6 @@ describe('agent actions in session store', () => {
       params: { sessionId: 'session-1', teamId: null },
     })
     expect(store.getState().recentAgents).toContain('agent.custom')
-
-    // Diagnostics actions
-    const diagSum = await store.getState().diagnosticsSummary()
-    expect(diagSum?.appVersion).toBe('1.0.0')
-    const diagExp = await store.getState().exportDiagnostics()
-    expect(diagExp?.path).toBe('/tmp/diag.zip')
-    const shown = await store.getState().showDiagnosticsInFolder('/tmp/diag.zip')
-    expect(shown).toBe(true)
 
     // readRecentAgents fallback
     const mockStorage = {

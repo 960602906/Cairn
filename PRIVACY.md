@@ -53,11 +53,10 @@ cannot control what a third-party provider retains.
 API keys, MCP tokens and similar secrets are stored in local app data. When OS credential
 protection (`safeStorage`) is available they use it; otherwise they stay in the app data
 folder with ordinary local file permissions (ADR-0051). They are not written to project
-files, logs, diagnostics bundles or update metadata, and are never uploaded to Cairn.
+files, logs or update metadata, and are never uploaded to Cairn.
 
 API Key、MCP 令牌等凭据保存在本机应用数据目录：有系统凭据保护（`safeStorage`）时会使用它，
-否则只靠本机文件权限（ADR-0051）。不写入项目文件、日志、诊断包或更新元数据，也不会上传给
-Cairn。
+否则只靠本机文件权限（ADR-0051）。不写入项目文件、日志或更新元数据，也不会上传给 Cairn。
 
 ## 5. Update checks / 更新检查
 
@@ -68,19 +67,7 @@ credentials. The update source may see standard network metadata such as your IP
 更新检查通过 HTTPS 访问公开只读的静态更新源，请求版本清单与安装包，不包含项目内容、
 会话、设置或凭据。更新源可能看到 IP 地址等常规网络元数据。
 
-## 6. Diagnostics bundles / 诊断包
-
-Diagnostics bundles are created only when you choose to export them. They contain system
-information, redacted settings and logs. Session message bodies are excluded by default and
-require an explicit opt-in. Memory content is never included, even with that opt-in; only its
-length is recorded. Bundles are not uploaded automatically; you decide whether and where to
-share them.
-
-诊断包只在你主动导出时生成，包含系统信息、脱敏后的设置与日志。会话消息正文默认不包含，
-需要额外开启；记忆正文始终不包含，即使开启会话正文也只记录长度。诊断包不会自动上传；
-是否分享、分享到哪里由你决定。
-
-## 7. Skills and MCP / 技能与 MCP
+## 6. Skills and MCP / 技能与 MCP
 
 Skill marketplace searches and MCP connections contact the services you choose. Those
 requests are governed by the relevant service's privacy policy. Installed skills, MCP
@@ -89,7 +76,7 @@ configuration and credentials remain on your computer unless you remove them.
 技能市场搜索和 MCP 连接会访问你选择的服务，相关请求受对应服务的隐私政策约束。已安装
 技能、MCP 配置与凭据保存在本机，除非你主动删除。
 
-## 8. Retention and deletion / 保留与删除
+## 7. Retention and deletion / 保留与删除
 
 Local data remains until you delete it; deleting a session or project also deletes the
 memory entries stored for it. Update installation creates a backup of the database, settings
@@ -100,7 +87,7 @@ locally and follow the same deletion rules as other application data.
 安装更新前会备份数据库、设置与凭据元数据；备份
 保存在本机，并适用与其他应用数据相同的删除规则。
 
-## 9. Changes and contact / 变更与联系
+## 8. Changes and contact / 变更与联系
 
 This notice is an engineering draft for the beta and must be reviewed by the project owner
 and legal counsel before a stable release. Material changes will ship with a new version.

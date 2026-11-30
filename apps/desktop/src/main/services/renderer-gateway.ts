@@ -38,7 +38,6 @@ import type { SkillCommands } from './skill-service.js'
 import type { McpCommands } from './mcp-service.js'
 import type { HubCommands } from './hub-service.js'
 import type { AgentCommands } from './agent-service.js'
-import type { DiagnosticsCommands } from './diagnostics-service.js'
 import type { AutoFixCommands } from './auto-fix-service.js'
 import type { TeamCommands } from './team-service.js'
 import type { AppInfoCommands } from './app-info-service.js'
@@ -263,8 +262,6 @@ export interface RendererGatewayOptions {
   readonly agents: AgentCommands
   /** 团队模板（M7-09）：草稿、发布与在会话中选用。 */
   readonly teams: TeamCommands
-  /** 诊断包（M3-13）：导出前清单、生成 zip 与在文件夹中显示。 */
-  readonly diagnostics: DiagnosticsCommands
   /** 命令沙箱（M5-05）：当前配置与能力探测。 */
   readonly sandbox: SandboxCommands
   /** 自动更新（M5-06）。 */
@@ -361,7 +358,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
   const { appInfo, events, commands, projects, files, settings, credentials, providers } = options
   const { changes, checkpoints, approvals, questions, memories, permissions, skills, mcp } = options
   const { hub, mentions, attachments } = options
-  const { agents, teams, diagnostics, activity, changeSets } = options
+  const { agents, teams, activity, changeSets } = options
   const { sandbox } = options
   const { update, autofix } = options
   const backgroundCommands = options.backgroundCommands
@@ -683,9 +680,6 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       endpoint.handle('team.publish', (params) => teams.publish(params))
       endpoint.handle('team.archive', (params) => teams.archive(params))
       endpoint.handle('team.unarchive', (params) => teams.unarchive(params))
-      endpoint.handle('diagnostics.summary', (params) => diagnostics.summary(params))
-      endpoint.handle('diagnostics.export', (params) => diagnostics.export(params))
-      endpoint.handle('diagnostics.showInFolder', (params) => diagnostics.showInFolder(params))
       endpoint.handle('sandbox.status', (params) => sandbox.status(params))
       endpoint.handle('update.status', (params) => update.status(params))
       endpoint.handle('update.check', (params) => update.check(params))

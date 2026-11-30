@@ -122,9 +122,11 @@ describe('AboutSettings', () => {
     expect(await screen.findByText('MIT — demo')).toBeDefined()
   })
 
-  it('opens the first-run notice, privacy notice, GPL source and diagnostics export', async () => {
+  it('shows product highlights and opens legal dialogs', async () => {
     setup(info)
     await waitFor(() => expect(screen.getByText('0.1.0')).toBeDefined())
+    expect(screen.getByText(/本地优先的编程桌面 Agent/)).toBeDefined()
+    expect(screen.getByText(/PR 自动修复/)).toBeDefined()
 
     await userEvent.click(screen.getByRole('button', { name: '重新查看' }))
     let dialog = await screen.findByRole('dialog')
@@ -145,12 +147,6 @@ describe('AboutSettings', () => {
       'https://github.com/git-for-windows/git/releases/tag/v2.56.0.windows.4',
     )
     await userEvent.click(within(dialog).getByRole('button', { name: '关闭' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-
-    await userEvent.click(screen.getByRole('button', { name: '导出诊断包' }))
-    dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByRole('heading', { name: '导出诊断包' })).toBeDefined()
-    await userEvent.click(within(dialog).getByRole('button', { name: '取消' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 })

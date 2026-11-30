@@ -5,7 +5,7 @@
  *
  * 单实例锁与 AppUserModelID 必须在此之前完成：第二实例不能打开数据库，也不能创建窗口。
  */
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -80,7 +80,6 @@ import { createSkillService } from './services/skill-service.js'
 import { createHubService } from './services/hub-service.js'
 import { createMcpService } from './services/mcp-service.js'
 import { createAgentService } from './services/agent-service.js'
-import { DiagnosticsService } from './services/diagnostics-service.js'
 import { createProjectService } from './services/project-service.js'
 import { cloneGitRepository } from './services/git-clone.js'
 import {
@@ -254,20 +253,6 @@ const appInfo = readAppInfo({
   },
   onError: reportError,
 })
-
-/** 读取日志文件末尾的若干行（诊断包用）；不存在或读取失败时返回空串。 */
-const DIAGNOSTICS_LOG_TAIL = 500
-function readLogFile(file: string): string {
-  try {
-    if (!existsSync(file)) return ''
-    const content = readFileSync(file, 'utf8')
-    const lines = content.split(/\r?\n/)
-    return lines.slice(Math.max(0, lines.length - DIAGNOSTICS_LOG_TAIL)).join('\n')
-  } catch (error) {
-    reportError(error)
-    return ''
-  }
-}
 
 /** 凭据（ADR-0010）：界面经 IPC 写入，启动宿主时按提供方配置的凭据引用解析后经 `host.init` 传入。 */
 const credentials = createLocalKeyStore({
@@ -482,41 +467,6 @@ const memories = createMemoryService({
 })
 /** 自动更新服务在会话管理器之后创建；诊断服务只持有闭包，不会在赋值前调用。 */
 const updateRef: { current?: ReturnType<typeof createUpdateService> } = {}
-/** 诊断包（M3-13）：读取日志与事件摘要，统一脱敏后打包；不包含任何凭据。 */
-const diagnostics = new DiagnosticsService({
-  getAppInfo: () => appInfo,
-  getSettings: async () => settings.get(),
-  getMcpServers: async () => mcp.list({}).servers,
-  getSession: async (sessionId) => {
-    const session = storage.sessions.get(sessionId)
-    if (!session) return undefined
-    const persisted = events
-      .readAfter(sessionId, 0)
-      .map((event) => event as unknown as Record<string, unknown>)
-    return { title: session.title, events: persisted }
-  },
-  getMainLogs: () => readLogFile(join(paths.logs, 'main.log')),
-  getHostLogs: () => readLogFile(join(paths.logs, 'host.log')),
-  getSandbox: () => sandbox.diagnostics(),
-  getUpdate: () => updateRef.current?.diagnostics(),
-  showSaveDialog: async (defaultName) => {
-    // 端到端测试：指定目录时跳过系统保存对话框（不弹出原生窗口）
-    const override = process.env['CAIRN_DIAGNOSTICS_DIR']?.trim()
-    if (override) return join(override, defaultName)
-    const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-    const options: Electron.SaveDialogOptions = {
-      defaultPath: join(app.getPath('downloads'), defaultName),
-      filters: [{ name: 'Zip', extensions: ['zip'] }],
-    }
-    const result = parent
-      ? await dialog.showSaveDialog(parent, options)
-      : await dialog.showSaveDialog(options)
-    return result.canceled ? undefined : result.filePath
-  },
-  showItemInFolder: (filePath) => shell.showItemInFolder(filePath),
-  userHomeDir: homedir(),
-  getKnownSecrets: () => credentials.knownSecrets(),
-})
 /** 上下文压缩的摘要（M3-03）：宿主经 `host.summarize` 调用，用量记在主进程。 */
 const compaction = createCompactService({
   events,
@@ -1003,7 +953,6 @@ const gateway = createRendererGateway({
   mcp,
   agents,
   teams,
-  diagnostics,
   sandbox: { status: () => sandbox.diagnostics() },
   update: {
     status: () => updates.status(),

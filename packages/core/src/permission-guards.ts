@@ -412,7 +412,7 @@ const SANDBOX_COMMAND_TOOLS: ReadonlySet<string> = new Set(['run_command', 'star
 const SANDBOX_UNAVAILABLE_REASON =
   'The command sandbox is unavailable on this system, so the command was not started. ' +
   'Enable the fallback in settings to review running without the sandbox, or fix the sandbox ' +
-  'capability reported in diagnostics.'
+  'capability shown in Settings.'
 
 const SANDBOX_ESCAPE_REASON =
   'This command will run outside the command sandbox, with the same permissions as the app. ' +

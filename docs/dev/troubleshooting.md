@@ -1,7 +1,7 @@
 # 故障排查
 
-> 先导出诊断包（“设置 → 通用与外观 → 诊断包”或“设置 → 关于 → 导出诊断包”）。诊断包会
-> 脱敏 API Key、令牌与主目录路径；默认不包含会话消息正文，需要时再显式开启。
+> 反馈问题时请从日志与截图中**删除 API Key、令牌、个人路径与私有代码**。主进程日志位于
+> `%APPDATA%\Cairn\logs`（开发版为 `Cairn-dev`）。
 
 ## 1. 应用无法启动或窗口空白
 
@@ -23,7 +23,7 @@
   来源与 SHA-256 后，在“系统设置 → 隐私与安全性”中点“仍要打开”（macOS 14 及更早也可
   右键应用选择“打开”）。覆盖安装新版本后可能需要再次放行。
 - 如果提示“已损坏，无法打开”，说明下载或 bundle 签名异常，而不是正常的未公证提示：
-  先校验 SHA-256 并重新下载。仍失败时导出诊断包反馈，不要用 `xattr` 盲目绕过 Gatekeeper。
+  先校验 SHA-256 并重新下载。仍失败时请通过 GitHub Issues 反馈，不要用 `xattr` 盲目绕过 Gatekeeper。
 
 ## 3. 没有可用的模型
 
@@ -63,13 +63,14 @@ API Key 保存在本机应用数据目录（优先系统加密，否则本机文
 - 沙箱不可用时默认失败关闭；可以在设置中改为“每次询问”，但每次仍需要显式批准。
 - 沙箱不是虚拟机，不能防御同一用户权限下的所有攻击；不要把不可信项目当作完全隔离环境。
 - 需要脱离沙箱时，必须逐次审批；不会生成跨会话的永久放行规则。
+- 无法读取沙箱能力时，查看「设置 → 通用与外观」中的能力探测结果，或重试应用。
 
 ## 7. Git 与检查点
 
 - 优先使用本机 Git ≥ 2.32；没有时使用随包 MinGit；两者都不可用时检查点降级。
 - 检查点降级后，写文件类改动仍可通过改动记录撤销。
 - 如果项目目录位于网络盘、权限受限目录或超长路径，Git 可能失败；先尝试本地磁盘路径。
-- 不要手动修改 `checkpoints` 中的影子仓库；恢复失败时先导出诊断包。
+- 不要手动修改 `checkpoints` 中的影子仓库；恢复失败时查看日志并在 Issue 中说明步骤。
 
 ## 8. 设置或数据异常
 
@@ -86,18 +87,18 @@ API Key 保存在本机应用数据目录（优先系统加密，否则本机文
 
 ## 10. 提交问题
 
-导出诊断包并附上：
+在 GitHub Issues 中附上（经脱敏后）：
 
-- Cairn 版本、更新通道、Windows 版本与是否管理员账户；
+- Cairn 版本、更新通道、操作系统版本与架构；
 - 复现步骤与预期/实际结果；
 - 是否使用代理、是否有 Git、是否中文用户名或长路径；
-- 诊断包路径（不要直接粘贴 API Key、令牌或未脱敏日志）。
+- 相关日志片段或截图（不要直接粘贴 API Key、令牌或未脱敏路径）。
 
 ---
 
 ## English summary
 
-Export a diagnostics bundle first; it redacts keys, tokens and home paths. For a blank
+Remove API keys, tokens and home paths from logs and screenshots before reporting. For a blank
 window, check for an existing `Cairn.exe` instance and review `%APPDATA%\Cairn\logs`. For
 model failures, verify Base URL, key and connection test. Update failures usually mean
 network/proxy, hash/signature mismatch, low disk space or a running task. Sandbox denials

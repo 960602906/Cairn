@@ -1,21 +1,33 @@
 /**
- * 关于页（M5-01）：展示产品身份、版本、更新通道、提交与构建工具链版本。
+ * 关于页（M5-01）：产品说明、当前功能优势，以及版本、构建与合规信息。
  *
  * 数据只来自主进程的 `app.info`；不显示用户目录、凭据或项目内容。读取失败时由 store 的统一错误条
  * 提示，页面保持可用的“未知”占位。
  */
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Download, Info, ScrollText, ShieldCheck } from 'lucide-react'
+import { Info, ScrollText, ShieldCheck, Sparkles } from 'lucide-react'
 import type { AppInfo } from '@cairn/protocol'
 import { useSessionStore } from '../store-context.js'
 import { GplSourceDialog, PrivacyDialog } from '../onboarding/LegalDialogs.js'
 import { WelcomeDialog } from '../onboarding/WelcomeDialog.js'
 import { Button } from '../ui/index.js'
-import { DiagnosticsExportDialog } from './DiagnosticsExportDialog.js'
 import { Field, SettingsGroup } from './Field.js'
 import { LicensesDialog } from './LicensesDialog.js'
 import { SettingsHeader } from './SettingsPage.js'
+
+const PRODUCT_HIGHLIGHT_KEYS = [
+  'about.product.items.localFirst',
+  'about.product.items.controlled',
+  'about.product.items.reviewable',
+  'about.product.items.multiModel',
+  'about.product.items.extensible',
+  'about.product.items.memory',
+  'about.product.items.collaboration',
+  'about.product.items.observable',
+  'about.product.items.autofix',
+  'about.product.items.slashCommands',
+] as const
 
 function shortCommit(commit: string): string | undefined {
   return /^[0-9a-f]{7,40}$/.test(commit) ? commit.slice(0, 7) : undefined
@@ -43,7 +55,6 @@ export function AboutSettings() {
   const [welcomeOpen, setWelcomeOpen] = useState(false)
   const [privacyOpen, setPrivacyOpen] = useState(false)
   const [gplOpen, setGplOpen] = useState(false)
-  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false)
 
   useEffect(() => {
     if (!info) void loadAppInfo()
@@ -56,6 +67,17 @@ export function AboutSettings() {
         title={t('section.about.title')}
         description={t('section.about.description')}
       />
+      <SettingsGroup
+        icon={<Sparkles />}
+        title={t('about.product.title')}
+        description={t('about.product.lead')}
+      >
+        <ul className="flex list-disc flex-col gap-2 pl-5 text-ui leading-relaxed text-fg2 marker:text-muted">
+          {PRODUCT_HIGHLIGHT_KEYS.map((key) => (
+            <li key={key}>{t(key)}</li>
+          ))}
+        </ul>
+      </SettingsGroup>
       <SettingsGroup
         icon={<Info />}
         title={t('about.build.title')}
@@ -96,12 +118,6 @@ export function AboutSettings() {
             {t('about.licenses.open')}
           </Button>
         </Field>
-        <Field label={t('about.legal.diagnostics')}>
-          <Button size="sm" variant="secondary" onClick={() => setDiagnosticsOpen(true)}>
-            <Download aria-hidden />
-            {t('about.legal.diagnosticsOpen')}
-          </Button>
-        </Field>
       </SettingsGroup>
       <SettingsGroup title={t('about.localData.title')}>
         <p className="text-ui leading-relaxed text-fg2">{t('about.localData.description')}</p>
@@ -111,7 +127,6 @@ export function AboutSettings() {
       <WelcomeDialog open={welcomeOpen} onOpenChange={setWelcomeOpen} review />
       <PrivacyDialog open={privacyOpen} onOpenChange={setPrivacyOpen} />
       <GplSourceDialog open={gplOpen} onOpenChange={setGplOpen} />
-      <DiagnosticsExportDialog open={diagnosticsOpen} onOpenChange={setDiagnosticsOpen} />
     </>
   )
 }

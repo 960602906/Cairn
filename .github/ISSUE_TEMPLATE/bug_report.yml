@@ -65,12 +65,12 @@ body:
       required: false
 
   - type: textarea
-    id: diagnostics
+    id: logs
     attributes:
-      label: Diagnostics / 诊断信息
+      label: Logs or context / 日志或补充信息
       description: |
-        Settings → Diagnostics can export a redacted report. Attach it or paste the relevant part.
-        设置 → 诊断可导出脱敏报告。请检查其中没有敏感信息后再附上。
+        Redacted log excerpts from %APPDATA%\Cairn\logs or other relevant details.
+        来自应用数据目录 logs 的脱敏日志片段，或其他相关信息。
       render: text
     validations:
       required: false
