@@ -21,13 +21,10 @@ test('用模板配置模型、用对话框选择项目后对话', async ({ launc
     // 设置页“模型供应商”（M2-10）：从侧栏设置进入，用 OpenAI 兼容端点接入
     await window.getByRole('button', { name: /^设置/ }).click()
     await window.getByRole('button', { name: /^模型供应商/ }).click()
-    await expect(window.getByText('这个接口格式还没有供应商')).toBeVisible()
-    await window.getByRole('button', { name: '添加供应商' }).first().click()
+    await expect(window.getByText(/还没有配置模型供应商/)).toBeVisible()
+    await window.getByRole('button', { name: '自定义供应商' }).click()
 
-    const picker = window.getByRole('dialog')
-    await picker.getByRole('button', { name: '自定义 / 第三方中转（OpenAI 格式）' }).click()
-
-    const card = window.getByRole('dialog')
+    const card = window.getByRole('dialog', { name: '新供应商' })
     await card.getByLabel('Base URL').fill(mock.baseUrl)
     await card.getByRole('button', { name: '手动添加' }).click()
     await card.getByLabel('模型名称，例如 deepseek-chat').fill('deepseek-flash')
