@@ -119,7 +119,8 @@ test('自动修复：CI 失败触发修复会话，活动中心可查看并暂�
     await window.getByRole('menuitem', { name: '后台' }).click()
     const finished = panel.getByRole('region', { name: '已完成' })
     await expect(finished).toContainText('o/r#1')
-    await expect(finished.getByText('失败', { exact: true })).toBeVisible()
+    // 会话侧栏把状态写在 meta 行（如「失败 · 第 1/3 次」），不是活动中心的独立徽章。
+    await expect(finished).toContainText('失败')
     await window.mouse.move(900, 400)
     await window.screenshot({ path: path.join(ARTIFACTS, 'autofix-light.png') })
 
