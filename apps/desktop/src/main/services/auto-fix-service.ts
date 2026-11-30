@@ -364,10 +364,11 @@ function defaultRunVerify(
   return new Promise((resolvePromise) => {
     const isWin = process.platform === 'win32'
     const file = isWin ? 'cmd.exe' : '/bin/sh'
-    const args = isWin ? ['/d', '/s', '/c', command] : ['-lc', command]
+    const args = isWin ? ['/d', '/s', '/c', `"${command}"`] : ['-lc', command]
     const child = spawn(file, args, {
       cwd,
       windowsHide: true,
+      ...(isWin ? { windowsVerbatimArguments: true } : {}),
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     let output = ''

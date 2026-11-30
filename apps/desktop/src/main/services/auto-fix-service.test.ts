@@ -2405,7 +2405,7 @@ describe('background auto-fix enhancements', () => {
       // Auto-resolve current branch and run real defaultRunVerify (both failure and success)
       await runRealGit(['-C', workRepo, 'checkout', 'feat/local-only'])
       const autoWatch = await defaultRunnerSvc.watchFromSession(userSess.sessionId, {
-        verifyCommand: `"${process.execPath}" -e "process.stderr.write('bad'); process.exit(2)" --`,
+        verifyCommand: `"${process.execPath}" -e "process.stderr.write('bad'); process.exit(2)"`,
       })
       expect(autoWatch.branch).toBe('feat/local-only')
       expect(autoWatch.triggers).toEqual(['ci', 'conflict'])
@@ -2444,7 +2444,7 @@ describe('background auto-fix enhancements', () => {
 
       // Verify passing via defaultRunVerify
       edgeStorage.autoFix.watches.update(autoWatch.watchId, {
-        verifyCommand: `"${process.execPath}" -e "console.log('ok')" --`,
+        verifyCommand: `"${process.execPath}" -e "console.log('ok')"`,
         lastSignature: null,
       })
       await defaultRunnerSvc.poll()
