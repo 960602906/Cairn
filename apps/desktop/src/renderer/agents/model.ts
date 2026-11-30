@@ -160,6 +160,54 @@ export function agentName(agent: AgentSummary, language: string): string {
   return localized(agent.name, language, agent.agentId)
 }
 
+/** 按 id 在已加载的 Agent 列表中查找并本地化显示名；找不到时返回 `fallback`。 */
+export function resolveAgentName(
+  agents: readonly AgentSummary[],
+  agentId: string,
+  language: string,
+  fallback = agentId,
+): string {
+  const found = agents.find((agent) => agent.agentId === agentId)
+  return found ? agentName(found, language) : fallback
+}
+
+/** 双语名称、描述与 id 是否命中搜索词（Agent 与 Team 共用）。 */
+export function matchesLocalizedQuery(
+  item: {
+    readonly name: LocalizedText
+    readonly description: LocalizedText
+  },
+  id: string,
+  query: string,
+): boolean {
+  const text = query.trim().toLowerCase()
+  if (text === '') return true
+  return [
+    item.name['zh-CN'],
+    item.name['en-US'],
+    item.description['zh-CN'],
+    item.description['en-US'],
+    id,
+  ]
+    .filter((value): value is string => value !== undefined)
+    .join('\n')
+    .toLowerCase()
+    .includes(text)
+}
+
+export type DraftEntityStatus = 'archived' | 'draft' | 'dirty' | 'published'
+
+/** 列表项状态（Agent 与 Team 共用）：归档优先，其次草稿 / 有未发布修改 / 已发布。 */
+export function draftEntityStatus(item: {
+  readonly archived?: boolean | undefined
+  readonly status: 'draft' | 'published'
+  readonly hasDraft: boolean
+}): DraftEntityStatus {
+  if (item.archived) return 'archived'
+  if (item.status === 'draft') return 'draft'
+  return item.hasDraft ? 'dirty' : 'published'
+}
+
 /** 草稿与已发布版本是否不同（用于列表上的“有未发布修改”）。 */
 export function sameFields(a: AgentDraftFields, b: AgentDraftFields): boolean {
   return JSON.stringify(a) === JSON.stringify(b)

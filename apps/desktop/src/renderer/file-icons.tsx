@@ -11,6 +11,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import type { IconLibrary } from './file-icon-map.js'
 import { cn } from './ui/index.js'
+import { lastSegment } from './paths.js'
 
 /** 映射还没加载时用的通用图标（`publicDir` 里始终有这几个）。 */
 const FALLBACK_FILE_ICON = './file.svg'
@@ -53,11 +54,6 @@ function useIconLibrary(): IconLibrary | undefined {
   return useSyncExternalStore(subscribe, getLibrary, getLibrary)
 }
 
-/** 兼容 Windows 反斜杠与结尾分隔符，图标库自身只按 `/` 拆分路径。 */
-function baseName(path: string): string {
-  return path.split(/[\\/]/).filter(Boolean).at(-1) ?? path
-}
-
 function IconImage({ src }: { readonly src: string }) {
   return <img src={src} alt="" draggable={false} className="size-full" />
 }
@@ -75,7 +71,7 @@ export function FileTypeIcon({
       aria-hidden
       className={cn('flex size-3.5 shrink-0 items-center justify-center', className)}
     >
-      <IconImage src={icons ? icons.file(baseName(name)) : FALLBACK_FILE_ICON} />
+      <IconImage src={icons ? icons.file(lastSegment(name)) : FALLBACK_FILE_ICON} />
     </span>
   )
 }
@@ -98,7 +94,7 @@ export function FolderTypeIcon({
       <IconImage
         src={
           icons
-            ? icons.folder(baseName(name), expanded)
+            ? icons.folder(lastSegment(name), expanded)
             : expanded
               ? FALLBACK_FOLDER_OPEN_ICON
               : FALLBACK_FOLDER_ICON

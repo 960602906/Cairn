@@ -1,34 +1,8 @@
 /**
  * 输入框（M2-04，视觉规范 §6）：悬浮在纸面底部的卡片。
- *
- * - 文本框自动增高（最多约 8 行）。Enter 发送，Shift+Enter 换行；输入法组字时的 Enter 不发送。
- *   运行中不能发送（主进程会报 `run.busy`），发送按钮换成停止按钮。发送时立即清空，失败时恢复。
- * - 草稿以 `/` 开头时弹出指令面板（注册表在 composer-commands.ts）。↑↓ 选择，Enter 执行，
- *   Tab 补全，Esc 关闭；没有匹配时按普通消息发送。写了空白之后面板收起，`/名称 参数` 在发送时执行，
- *   例如 `/plan 任务描述` 以计划模式发送、`/model 名称` 直接切换模型、`/settings mcp` 打开对应分区。
- *   运行中不能执行的指令在面板里置灰并说明原因。
- * - 输入 `@` 弹出文件与文件夹候选（ComposerMentions，ADR-0037），发送时主进程把引用的内容附给模型。
- * - 文本框下面叠一层高亮（ComposerHighlight）：开头的指令、`@` 引用、网址和代码片段有底色或下划线；
- *   文本框自己的文字透明，只显示光标和选区。
- * - 下方左边是 Agent（当前会话使用哪一个，M6-08）、权限 / 计划 / 目标模式合并菜单（上半部分选择只读 /
- *   询问 / 自动 / 完全访问；完全访问用危险色；下半部分切换计划或目标，二者互斥）与 Git 分支切换
- *   （非 Git 仓库时不出现；项目在顶栏面包屑里，不在这里重复），右边是模型切换（触发按钮只显示模型名，
- *   只改当前会话，下一轮生效）、上下文占用圆环（点击显示最近用量与分类占比）与发送 / 停止按钮。
+ * 权限模式菜单、上下文用量与草稿历史管理拆在 `./composer/`。
  */
-import {
-  ArrowUp,
-  Check,
-  ChevronDown,
-  Eye,
-  ListChecks,
-  RotateCw,
-  ShieldCheck,
-  ShieldOff,
-  Square,
-  Target,
-  X,
-  Zap,
-} from 'lucide-react'
+import { ArrowUp, Square } from 'lucide-react'
 import {
   useEffect,
   useLayoutEffect,
@@ -37,28 +11,21 @@ import {
   useState,
   type FormEvent,
   type KeyboardEvent,
-  type SetStateAction,
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { openGoal, resolveGoalModeIntent, type RunView, type SessionView } from '@cairn/core'
-import { translateError } from '@cairn/i18n'
 import { GOAL_CONDITION_MAX } from '@cairn/protocol'
-import type {
-  AgentDefinitionRef,
-  ModelRef,
-  PermissionMode,
-  SessionStatus,
-  SkillSummary,
-} from '@cairn/protocol'
+import type { AgentDefinitionRef, ModelRef, SessionStatus, SkillSummary } from '@cairn/protocol'
+import { AgentPicker, availableAgents } from './agents/AgentPicker.js'
+import { agentName, localized } from './agents/model.js'
 import {
-  goalErrorNoticeKey,
-  matchCommandArg,
-  parseComposerCommand,
-  parseGoalCommand,
-  SETTINGS_SECTIONS,
-} from './composer-commands.js'
-import { COMMAND_LIST_ID, commandOptionId, ComposerCommandList } from './ComposerCommandList.js'
-import { ComposerAttachments } from './ComposerAttachments.js'
+  RestoreDialog,
+  turnCheckpoints,
+  turnNumbers,
+  useCanRestore,
+  type RestoreTarget,
+} from './Checkpoints.js'
+import { CommandHelpDialog } from './CommandHelp.js'
 import {
   droppedAttachmentFiles,
   MAX_PROMPT_ATTACHMENTS,
@@ -66,18 +33,26 @@ import {
   saveAttachment,
   type PendingAttachment,
 } from './composer-attachments.js'
-import { readComposerDraft, sessionDraftKey, writeComposerDraft } from './composer-drafts.js'
+import {
+  goalErrorNoticeKey,
+  matchCommandArg,
+  parseComposerCommand,
+  parseGoalCommand,
+  SETTINGS_SECTIONS,
+} from './composer-commands.js'
 import {
   availableCommands,
   commandPanel,
   type AvailableComposerCommand,
 } from './composer-shared.js'
-import { CommandHelpDialog } from './CommandHelp.js'
 import { extractAgents, mentionText } from './composer-tokens.js'
-import { AgentPicker, availableAgents } from './agents/AgentPicker.js'
-import { agentName, localized } from './agents/model.js'
-import { contextBreakdown, latestSnapshot } from './context-breakdown.js'
-import { formatCompactTokens } from './format.js'
+import { ComposerAttachments } from './ComposerAttachments.js'
+import { COMMAND_LIST_ID, commandOptionId, ComposerCommandList } from './ComposerCommandList.js'
+import { ComposerHighlight } from './ComposerHighlight.js'
+import { MENTION_LIST_ID, useMentionMenu, type MentionAgent } from './ComposerMentions.js'
+import { ContextUsage } from './composer/ContextUsage.js'
+import { DEFAULT_PERMISSION_MODE, ModeMenu, PERMISSION_MODES } from './composer/ModeMenu.js'
+import { useComposerDraft } from './composer/useComposerDraft.js'
 import {
   FILE_DRAG_TYPE,
   draggedFile,
@@ -86,63 +61,33 @@ import {
   relativeMentionPath,
   type ExternalFile,
 } from './file-drag.js'
+import { formatCompactTokens } from './format.js'
 import { onIdle } from './idle.js'
-import {
-  RestoreDialog,
-  turnCheckpoints,
-  turnNumbers,
-  useCanRestore,
-  type RestoreTarget,
-} from './Checkpoints.js'
-import { ComposerHighlight } from './ComposerHighlight.js'
-import { MENTION_LIST_ID, useMentionMenu, type MentionAgent } from './ComposerMentions.js'
-import { COMPOSER_FOCUS_EVENT, isPlanModeKey, planShortcut } from './layout/shortcuts.js'
-import { ModelPicker } from './ModelPicker.js'
+import { COMPOSER_FOCUS_EVENT, isPlanModeKey } from './layout/shortcuts.js'
 import { enabledModelChoices, modelLabels } from './model-labels.js'
+import { ModelPicker } from './ModelPicker.js'
 import { rememberRecentModel } from './recent-models.js'
-import { inspectionKey } from './session-store.js'
 import type { SessionPanel } from './SessionPanels.js'
 import type { SettingsSection } from './settings/SettingsPage.js'
 import { useSessionStore } from './store-context.js'
+import { cn } from './ui/index.js'
 import { WorkspaceGitBar } from './WorkspaceGitBar.js'
-import {
-  cn,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-  Popover,
-  PopoverContent,
-  PopoverTitle,
-  PopoverTrigger,
-  Tooltip,
-} from './ui/index.js'
 
-export { ModelPicker } from './ModelPicker.js'
+export { ModeMenu }
+export { ModelPicker }
 
 export interface ComposerProps {
   readonly sessionId: string
   readonly status: SessionStatus
   readonly run: RunView | undefined
-  /** 当前运行的 Agent（M3-12）；没有运行时为 undefined。 */
   readonly agent?: AgentDefinitionRef | undefined
-  /** 会话的模型（下一轮使用）；没有记录时用默认模型。 */
   readonly model: ModelRef | undefined
-  /** 会话的项目目录；输入框下方显示当前目录与分支。 */
   readonly projectPath: string | undefined
-  /** 上下文占用的 token 数（最近一次用量）。 */
   readonly contextTokens: number | undefined
-  /** `/files`、`/diff` 等打开右侧面板；没有时这些指令不出现。 */
   readonly onOpenPanel?: ((panel: SessionPanel) => void) | undefined
-  /** `/new`；没有时指令不出现。 */
   readonly onNewChat?: (() => void) | undefined
-  /** `/settings [分区]`；没有时指令不出现。 */
   readonly onOpenSettings?: ((section: SettingsSection) => void) | undefined
-  /** `/search`；没有时指令不出现。 */
   readonly onOpenSearch?: (() => void) | undefined
-  /** 普通消息发送成功后回调（例如滚回对话底部）；指令执行不触发。 */
   readonly onPromptSent?: (() => void) | undefined
 }
 
@@ -154,379 +99,9 @@ type CommandNotice = {
   readonly params?: Readonly<Record<string, string>>
 }
 
-/** 指令面板里的一项：内置指令或一个已启用的技能。 */
 type AvailableCommand = AvailableComposerCommand
 
-/** 文本框最高（px），超过后滚动。 */
 const MAX_TEXTAREA_HEIGHT = 200
-
-const DEFAULT_PERMISSION_MODE: PermissionMode = 'ask'
-const PERMISSION_MODES: readonly PermissionMode[] = ['read-only', 'ask', 'auto', 'full-access']
-const PERMISSION_ICONS = {
-  'read-only': Eye,
-  ask: ShieldCheck,
-  auto: Zap,
-  'full-access': ShieldOff,
-} as const
-
-/**
- * 权限与计划 / 目标模式的合并菜单：三个控件收成两个。
- * 触发按钮显示当前权限模式；计划或目标开启时在末尾加“· 计划 / · 目标”（互斥），并让读屏读出。
- * 菜单上半部分选择权限模式（全局设置；完全访问用危险色），下半部分切换计划或目标；
- * `/plan`、`/goal` 与计划快捷键仍然可用。点选计划 / 目标本身不暂停进行中的目标，只有发送才生效。
- */
-export function ModeMenu({
-  planMode,
-  goalMode,
-  onTogglePlan,
-  onToggleGoal,
-  open,
-  onOpenChange,
-  returnFocus,
-}: {
-  readonly planMode: boolean
-  readonly goalMode: boolean
-  readonly onTogglePlan: () => void
-  readonly onToggleGoal: () => void
-  /** 由 `/permissions` 打开；省略时菜单自己管理开关。 */
-  readonly open?: boolean | undefined
-  readonly onOpenChange?: ((open: boolean) => void) | undefined
-  /** 关闭时把焦点还给这里（通常是输入框）；省略时交给 Radix 还到触发按钮。 */
-  readonly returnFocus?: (() => void) | undefined
-}) {
-  const { t } = useTranslation('session')
-  const mode = useSessionStore((s) => s.settings?.permissionMode) ?? DEFAULT_PERMISSION_MODE
-  const updateSettings = useSessionStore((s) => s.updateSettings)
-  const Icon = PERMISSION_ICONS[mode]
-  const modeLabel = t(`composer.permission.${mode}`)
-  const fullAccess = mode === 'full-access'
-  const interactedOutside = useRef(false)
-  const currentItem = useRef<HTMLDivElement>(null)
-  const [internalOpen, setInternalOpen] = useState(false)
-  const isOpen = open ?? internalOpen
-  // 打开时聚焦当前权限模式：直接按 Enter 不会换成列表第一项。
-  useEffect(() => {
-    if (!isOpen) return
-    const timer = window.setTimeout(() => {
-      const node = currentItem.current
-      if (node === null) return
-      node.focus({ preventScroll: true })
-      if (typeof node.scrollIntoView === 'function') {
-        node.scrollIntoView({ block: 'nearest' })
-      }
-    }, 0)
-    return () => window.clearTimeout(timer)
-  }, [isOpen])
-  const ariaLabel = planMode
-    ? t('composer.mode.labelWithPlan', { mode: modeLabel })
-    : goalMode
-      ? t('composer.mode.labelWithGoal', { mode: modeLabel })
-      : t('composer.permission.label', { mode: modeLabel })
-  return (
-    <div className="flex min-w-0 items-center gap-1">
-      <DropdownMenu
-        open={isOpen}
-        onOpenChange={(next) => {
-          if (next) interactedOutside.current = false
-          setInternalOpen(next)
-          onOpenChange?.(next)
-        }}
-      >
-        <DropdownMenuTrigger
-          aria-label={ariaLabel}
-          title={t('composer.mode.title')}
-          className="flex h-7 items-center gap-1.5 rounded-item px-2 text-note text-fg2 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent [&_svg]:size-3.5"
-        >
-          <Icon className={fullAccess ? 'text-danger' : 'text-muted'} />
-          <span className={fullAccess ? 'text-danger' : undefined}>{modeLabel}</span>
-          {planMode && (
-            <>
-              <span aria-hidden className="text-faint">
-                ·
-              </span>
-              <span className="text-accent">{t('composer.mode.plan')}</span>
-            </>
-          )}
-          {goalMode && (
-            <>
-              <span aria-hidden className="text-faint">
-                ·
-              </span>
-              <span className="text-accent">{t('composer.mode.goal')}</span>
-            </>
-          )}
-          <ChevronDown className="text-faint" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="start"
-          side="top"
-          className="w-72"
-          onInteractOutside={() => {
-            interactedOutside.current = true
-          }}
-          onCloseAutoFocus={(event) => {
-            if (returnFocus === undefined || interactedOutside.current) return
-            // 选中项或 Esc 关闭时，把焦点交还给调用方而不是触发按钮。
-            event.preventDefault()
-            returnFocus()
-          }}
-        >
-          <DropdownMenuLabel>{t('composer.permission.title')}</DropdownMenuLabel>
-          {PERMISSION_MODES.map((option) => {
-            const OptionIcon = PERMISSION_ICONS[option]
-            const danger = option === 'full-access'
-            return (
-              <DropdownMenuItem
-                key={option}
-                ref={option === mode ? currentItem : undefined}
-                tone={danger ? 'danger' : 'default'}
-                className="h-auto items-start py-1.5"
-                onSelect={() => {
-                  if (option !== mode) void updateSettings({ permissionMode: option })
-                }}
-              >
-                <OptionIcon className="mt-0.5" />
-                <span className="flex flex-1 flex-col">
-                  <span>{t(`composer.permission.${option}`)}</span>
-                  <span className={danger ? 'text-note text-danger/80' : 'text-note text-muted'}>
-                    {t(`composer.permission.${option}.hint`)}
-                  </span>
-                </span>
-                {option === mode && <Check className="mt-0.5 text-fg!" />}
-              </DropdownMenuItem>
-            )
-          })}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem className="h-auto items-start py-1.5" onSelect={onTogglePlan}>
-            <ListChecks className="mt-0.5" />
-            <span className="flex flex-1 flex-col">
-              <span>{t('composer.plan.toggle')}</span>
-              <span className="text-note text-muted">
-                {t('composer.plan.hint', { shortcut: planShortcut() })}
-              </span>
-            </span>
-            {planMode && <Check className="mt-0.5 text-fg!" />}
-          </DropdownMenuItem>
-          <DropdownMenuItem className="h-auto items-start py-1.5" onSelect={onToggleGoal}>
-            <Target className="mt-0.5" />
-            <span className="flex flex-1 flex-col">
-              <span>{t('composer.goal.toggle')}</span>
-              <span className="text-note text-muted">{t('composer.goal.hint')}</span>
-            </span>
-            {goalMode && <Check className="mt-0.5 text-fg!" />}
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-      {planMode && (
-        <button
-          type="button"
-          data-testid="composer-clear-plan-mode"
-          aria-label={t('composer.mode.clearPlan')}
-          title={t('composer.mode.clearPlan')}
-          onClick={onTogglePlan}
-          className="inline-flex h-7 items-center gap-1 rounded-item bg-accent-soft px-1.5 text-[11px] text-accent outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
-        >
-          <span>{t('composer.mode.plan')}</span>
-          <X aria-hidden className="size-3" />
-        </button>
-      )}
-      {goalMode && (
-        <button
-          type="button"
-          data-testid="composer-clear-goal-mode"
-          aria-label={t('composer.mode.clearGoal')}
-          title={t('composer.mode.clearGoal')}
-          onClick={onToggleGoal}
-          className="inline-flex h-7 items-center gap-1 rounded-item bg-accent-soft px-1.5 text-[11px] text-accent outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
-        >
-          <span>{t('composer.mode.goal')}</span>
-          <X aria-hidden className="size-3" />
-        </button>
-      )}
-    </div>
-  )
-}
-
-/** 上下文圆环与用量明细：点击后按需读取最近一次模型调用前的分类估算。 */
-function ContextUsage({
-  sessionId,
-  model,
-  tokens,
-  open,
-  onOpenChange,
-  returnFocus,
-}: {
-  readonly sessionId: string
-  readonly model: ModelRef | undefined
-  readonly tokens: number | undefined
-  /** 由 `/context` 指令与圆环按钮共用，状态由输入框管理。 */
-  readonly open: boolean
-  readonly onOpenChange: (open: boolean) => void
-  /** 关闭时把焦点还给这里（通常是输入框）；省略时交给 Radix 还到触发按钮。 */
-  readonly returnFocus?: (() => void) | undefined
-}) {
-  const { t, i18n } = useTranslation('session')
-  const providers = useSessionStore((s) => s.settings?.providers)
-  const inspectRun = useSessionStore((s) => s.inspectRun)
-  const inspection = useSessionStore((s) => s.inspections[inspectionKey(sessionId)])
-  const window = providers
-    ?.find((p) => p.id === model?.providerId)
-    ?.models.find((m) => m.id === model?.modelId)?.contextWindow
-  const used = tokens ?? 0
-  const ratio = window === undefined ? 0 : Math.min(1, used / window)
-  const percent = Math.round(ratio * 100)
-  const r = 6
-  const c = 2 * Math.PI * r
-  const label =
-    window === undefined
-      ? t('composer.context.open')
-      : t('composer.context', {
-          percent,
-          used: used.toLocaleString(i18n.language),
-          total: window.toLocaleString(i18n.language),
-        })
-  const snapshot = latestSnapshot(inspection?.result?.snapshots ?? [])
-  const breakdown = contextBreakdown(snapshot)
-  const notFound = inspection?.error?.code === 'run.not_found'
-  const error = inspection?.error === undefined || notFound ? undefined : inspection.error
-  const interactedOutside = useRef(false)
-
-  // 无论从圆环还是 `/context` 打开，都在展开时按需读取快照。
-  useEffect(() => {
-    if (open) void inspectRun(sessionId)
-  }, [open, inspectRun, sessionId])
-
-  return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        if (next) interactedOutside.current = false
-        onOpenChange(next)
-      }}
-    >
-      <Tooltip content={label}>
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            aria-label={label}
-            className="flex size-7 items-center justify-center rounded-item outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
-          >
-            <svg viewBox="0 0 16 16" aria-hidden className="size-4 -rotate-90">
-              <circle cx="8" cy="8" r={r} fill="none" strokeWidth="2" className="stroke-hair2" />
-              {window !== undefined && (
-                <circle
-                  cx="8"
-                  cy="8"
-                  r={r}
-                  fill="none"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeDasharray={`${c * ratio} ${c}`}
-                  className={
-                    ratio >= 0.9 ? 'stroke-danger' : ratio >= 0.7 ? 'stroke-warn' : 'stroke-muted'
-                  }
-                />
-              )}
-            </svg>
-          </button>
-        </PopoverTrigger>
-      </Tooltip>
-      <PopoverContent
-        aria-label={t('composer.context.breakdown')}
-        onInteractOutside={() => {
-          interactedOutside.current = true
-        }}
-        onCloseAutoFocus={(event) => {
-          if (returnFocus === undefined || interactedOutside.current) return
-          event.preventDefault()
-          returnFocus()
-        }}
-      >
-        <div className="flex flex-col gap-3">
-          <PopoverTitle>{t('composer.context.breakdown')}</PopoverTitle>
-          <section className="rounded-item bg-sunk px-2.5 py-2">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="text-note text-muted">{t('composer.context.current')}</span>
-              <span className="tabular text-ui font-medium text-fg">
-                {tokens === undefined
-                  ? t('composer.context.noUsage')
-                  : window === undefined
-                    ? t('composer.context.tokensUnknown', { used: formatCompactTokens(used) })
-                    : t('composer.context.tokens', {
-                        used: formatCompactTokens(used),
-                        total: formatCompactTokens(window),
-                      })}
-              </span>
-            </div>
-            {window === undefined && (
-              <p className="mt-1 text-note text-faint">{t('composer.context.unknownWindow')}</p>
-            )}
-          </section>
-
-          <section className="flex flex-col gap-2">
-            <div className="flex flex-col gap-0.5">
-              <h4 className="text-note font-medium text-fg2">
-                {t('composer.context.estimateTitle')}
-              </h4>
-              <p className="text-note text-faint">{t('composer.context.estimateHint')}</p>
-            </div>
-            {inspection?.loading && inspection.result === undefined ? (
-              <p role="status" className="text-note text-muted">
-                {t('composer.context.loading')}
-              </p>
-            ) : error !== undefined ? (
-              <div role="alert" className="flex flex-col items-start gap-2">
-                <p className="text-note text-danger">{translateError(i18n, error)}</p>
-                <button
-                  type="button"
-                  onClick={() => void inspectRun(sessionId)}
-                  className="flex h-7 items-center gap-1.5 rounded-item bg-sunk px-2 text-note text-fg2 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
-                >
-                  <RotateCw aria-hidden className="size-3" />
-                  {t('composer.context.retry')}
-                </button>
-              </div>
-            ) : breakdown.total === 0 ? (
-              <p className="text-note text-faint">{t('composer.context.empty')}</p>
-            ) : (
-              <>
-                <div
-                  role="img"
-                  aria-label={t('inspector.context.bar', {
-                    total: breakdown.total.toLocaleString(i18n.language),
-                  })}
-                  className="flex h-2 overflow-hidden rounded-full bg-sunk2"
-                >
-                  {breakdown.parts.map((part) => (
-                    <span
-                      key={part.key}
-                      className={part.tone}
-                      style={{ width: `${(part.tokens / breakdown.total) * 100}%` }}
-                    />
-                  ))}
-                </div>
-                <ul aria-label={t('inspector.context.breakdown')} className="flex flex-col gap-1">
-                  {breakdown.parts.map((part) => (
-                    <li key={part.key} className="flex items-center gap-2 text-note">
-                      <span aria-hidden className={cn('size-2 shrink-0 rounded-full', part.tone)} />
-                      <span className="min-w-0 flex-1 text-fg2">
-                        {t(`inspector.context.${part.key}`)}
-                      </span>
-                      <span className="tabular text-muted">
-                        {formatCompactTokens(part.tokens)} ·{' '}
-                        {Math.round((part.tokens / breakdown.total) * 100)}%
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-          </section>
-        </div>
-      </PopoverContent>
-    </Popover>
-  )
-}
 
 /** `/undo` 的目标：最后一轮及其检查点；没有可撤销的轮次时为 undefined。 */
 export function lastTurnTarget(view: SessionView | undefined): RestoreTarget | undefined {
@@ -576,89 +151,29 @@ export function Composer({
   const projects = useSessionStore((s) => s.projects)
   const providers = useSessionStore((s) => s.settings?.providers) ?? []
   const [skills, setSkills] = useState<readonly SkillSummary[]>([])
-  /** `@Agent` 能点的目标（M4-02）；undefined 表示主进程没给名单，不过滤。 */
   const [delegateIds, setDelegateIds] = useState<readonly string[]>()
   const view = useSessionStore((s) => s.views[sessionId])
   const canRestore = useCanRestore(view)
   const [restoreTarget, setRestoreTarget] = useState<RestoreTarget>()
   const fixedAgentModel =
     agent !== undefined && agents.find((item) => item.agentId === agent.id)?.modelMode === 'fixed'
-  /** 组件按会话重建（ChatPanel 用 sessionId 作 key），草稿从这里恢复。 */
-  const draftKey = sessionDraftKey(sessionId)
-  const [savedDraft] = useState(() => readComposerDraft(draftKey))
-  const [text, setTextState] = useState(savedDraft.text)
-  const [planMode, setPlanModeState] = useState(savedDraft.planMode)
-  const [goalMode, setGoalModeState] = useState(savedDraft.goalMode)
-  const [attachments, setAttachmentsState] = useState<readonly PendingAttachment[]>(
-    savedDraft.attachments,
-  )
-  /**
-   * 草稿在 setter 里同步写入，而不是等 effect：`/settings` 等指令会立刻切走页面，
-   * 组件在 effect 之前就卸载了，晚一步写会把已经清空的输入框又留成旧草稿。
-   */
-  const draftState = useRef({ text, planMode, goalMode, attachments })
-  const writeDraft = (next: {
-    text: string
-    planMode: boolean
-    goalMode: boolean
-    attachments: readonly PendingAttachment[]
-  }) => {
-    // 计划与目标互斥：同时为 true 时只保留后写入的那一侧（调用方已保证）。
-    const plan = next.planMode
-    const goal = !plan && next.goalMode
-    const normalized = { ...next, planMode: plan, goalMode: goal }
-    draftState.current = normalized
-    // 图片预览是本地 data URL，只留在内存里；草稿只记可以重新读取的引用。
-    writeComposerDraft(draftKey, {
-      text: normalized.text,
-      planMode: normalized.planMode,
-      goalMode: normalized.goalMode,
-      attachments: normalized.attachments.map(({ preview: _preview, ...attachment }) => attachment),
-    })
-  }
-  const setText = (next: SetStateAction<string>) => {
-    const value = typeof next === 'function' ? next(draftState.current.text) : next
-    writeDraft({ ...draftState.current, text: value })
-    setTextState(value)
-  }
-  const setPlanMode = (next: SetStateAction<boolean>) => {
-    const value = typeof next === 'function' ? next(draftState.current.planMode) : next
-    writeDraft({
-      ...draftState.current,
-      planMode: value,
-      goalMode: value ? false : draftState.current.goalMode,
-    })
-    setPlanModeState(value)
-    if (value) setGoalModeState(false)
-  }
-  const setGoalMode = (next: SetStateAction<boolean>) => {
-    const value = typeof next === 'function' ? next(draftState.current.goalMode) : next
-    writeDraft({
-      ...draftState.current,
-      goalMode: value,
-      planMode: value ? false : draftState.current.planMode,
-    })
-    setGoalModeState(value)
-    if (value) setPlanModeState(false)
-  }
-  const setAttachments = (next: SetStateAction<readonly PendingAttachment[]>) => {
-    const value = typeof next === 'function' ? next(draftState.current.attachments) : next
-    writeDraft({ ...draftState.current, attachments: value })
-    setAttachmentsState(value)
-  }
-  const promptHistory = useRef<string[]>([])
-  const historyIndex = useRef<number>(-1)
-  const draftBeforeHistory = useRef<string>('')
 
-  const recordHistory = (prompt: string) => {
-    const trimmed = prompt.trim()
-    if (trimmed === '') return
-    const idx = promptHistory.current.indexOf(trimmed)
-    if (idx !== -1) promptHistory.current.splice(idx, 1)
-    promptHistory.current.unshift(trimmed)
-    if (promptHistory.current.length > 50) promptHistory.current.pop()
-    historyIndex.current = -1
-  }
+  const {
+    text,
+    planMode,
+    goalMode,
+    attachments,
+    draftState,
+    setText,
+    setPlanMode,
+    setGoalMode,
+    setAttachments,
+    promptHistory,
+    historyIndex,
+    draftBeforeHistory,
+    recordHistory,
+  } = useComposerDraft(sessionId)
+
   const [sending, setSending] = useState(false)
   const [aborting, setAborting] = useState(false)
   const [modelMenuOpen, setModelMenuOpen] = useState(false)
@@ -682,7 +197,6 @@ export function Composer({
   const modelMenuDisabled = fixedModel || enabledModelCount === 0
   const undoTarget = lastTurnTarget(view)
   const projectId = projects?.find((project) => project.path === projectPath)?.projectId
-  /** 用户在空闲加载前输入 `/` 时立即补一次技能列表。 */
   const skillsRequestedFor = useRef<string | undefined>(undefined)
   const ensureSkills = () => {
     if (projectId === undefined || skills.length > 0) return
@@ -696,7 +210,6 @@ export function Composer({
       return
     }
     let alive = true
-    // 打开会话后不急着扫技能：先让消息区渲染，空闲时再读。
     const cancel = onIdle(() => {
       void listSkills(projectId).then((list) => {
         if (alive) setSkills(list ?? [])
@@ -708,7 +221,6 @@ export function Composer({
     }
   }, [listSkills, projectId])
 
-  // `@Agent` 只能点名当前 Agent 的委派白名单（M4-02）：主进程展开时按同一份名单过滤。
   useEffect(() => {
     let alive = true
     void delegationTargets(sessionId).then((targets) => {
@@ -734,7 +246,6 @@ export function Composer({
         })),
     [agents, delegateIds, i18n.language],
   )
-  /** `@` 后面能写的 Agent 名称（两种语言都认，发送时换成 id）。 */
   const agentMentions = useMemo(() => {
     const byName = new Map<string, { agentId: string; name: string }>()
     for (const item of agents) {
@@ -771,13 +282,9 @@ export function Composer({
     (parsedCommand !== undefined
       ? parsedCommand.command.unavailable === undefined &&
         (parsedCommand.command.kind === 'skill'
-          ? // `/技能名` 后面要跟任务描述；运行中不能开新的一轮。
-            parsedCommand.args !== '' && !active
-          : // `/plan 任务` 会发出一轮对话，和普通消息一样要等运行结束。
-            // ModeMenu 开计划后直接发正文不走这条；正文在运行中可发，主进程会 interrupt。
-            !(active && parsedCommand.command.id === 'plan' && parsedCommand.args !== ''))
-      : // 普通消息运行中也能发：主进程会把它作为引导注入当前轮；计划模式则 interrupt。
-        true)
+          ? parsedCommand.args !== '' && !active
+          : !(active && parsedCommand.command.id === 'plan' && parsedCommand.args !== ''))
+      : true)
   const mention = useMentionMenu({
     text,
     setText,
@@ -787,7 +294,6 @@ export function Composer({
     agents: agentOptions,
     disabled: sending,
   })
-  // 菜单分两组：内置指令在前，技能在后，各自按相关度排序。
   const panel = commandPanel(text, commands, dismissedDraft, commandIndex)
   const commandPanelOpen = !mention.open && panel.open && !sending
   const filteredCommands = commandPanelOpen ? panel.filtered : []
@@ -809,7 +315,6 @@ export function Composer({
     })
   }
 
-  // 自动增高
   useLayoutEffect(() => {
     const el = textarea.current
     if (!el) return
@@ -817,7 +322,6 @@ export function Composer({
     el.style.height = `${Math.min(el.scrollHeight, MAX_TEXTAREA_HEIGHT)}px`
   }, [text])
 
-  // ⌘L：根组件派发聚焦请求，由当前挂载的输入框响应。
   useEffect(() => {
     const onFocus = () => textarea.current?.focus()
     window.addEventListener(COMPOSER_FOCUS_EVENT, onFocus)
@@ -834,13 +338,11 @@ export function Composer({
     return compacted
   }
 
-  /** 从草稿里取出 `@Agent名`；名称列表同时用来把它们排除在文件引用之外。 */
   const referencesOf = (draft: string) => ({
     agents: extractAgents(draft, agentMentions),
     agentNames: agentMentions.map((item) => item.name),
   })
 
-  /** 把拖进来的文件插到光标处，等同于选中一个 `@` 候选。 */
   const insertReference = (path: string, kind: 'file' | 'dir') => {
     const element = textarea.current
     const start = element?.selectionStart ?? text.length
@@ -854,17 +356,16 @@ export function Composer({
     })
   }
 
-  /** 把外部拖入 / 粘贴的绝对路径转成工作空间相对路径，插到光标处；返回是否全部在工作空间内。 */
   const insertExternalFiles = (files: readonly ExternalFile[]) => {
-    const root = projectPath
-    if (root === undefined || root === '') {
+    const rootDir = projectPath
+    if (rootDir === undefined || rootDir === '') {
       showNotice('input.needWorkspace', 'muted')
       return
     }
     const platform = window.cairn?.windowControls?.platform
     const references: { path: string; kind: 'file' | 'dir' }[] = []
     for (const file of files) {
-      const relative = relativeMentionPath(root, file.path, platform)
+      const relative = relativeMentionPath(rootDir, file.path, platform)
       if (relative === undefined) continue
       references.push({ path: relative, kind: file.kind })
     }
@@ -885,7 +386,6 @@ export function Composer({
     })
   }
 
-  /** 粘贴 / 拖入的附件：先保存到主进程，再挂到输入框上方；失败时提示。 */
   const addAttachments = async (files: readonly File[]) => {
     if (files.length === 0) return
     const room = MAX_PROMPT_ATTACHMENTS - draftState.current.attachments.length
@@ -908,26 +408,24 @@ export function Composer({
     })
   }
 
-  /**
-   * 发送 / 停止后把焦点还给输入框，接着打字不用再点一下。
-   * 如果用户已经点到输入框外面（侧栏、设置等），不把焦点抢回来。
-   */
   const restoreComposerFocus = () => {
-    const active = document.activeElement
-    if (active !== null && active !== document.body && root.current?.contains(active) !== true) {
+    const activeEl = document.activeElement
+    if (
+      activeEl !== null &&
+      activeEl !== document.body &&
+      root.current?.contains(activeEl) !== true
+    ) {
       return
     }
     textarea.current?.focus()
   }
 
-  /** 目标模式发送：有可验证条件则 setGoal（原文作首条消息）；否则普通轮次并提示未启动。 */
   const sendGoalPrompt = async (
     draft: string,
     pendingAttachments: readonly PendingAttachment[],
   ): Promise<boolean> => {
     const current = view === undefined ? undefined : openGoal(view)
     if (current !== undefined) {
-      // 已有未结束目标：按普通消息发，计入目标活动轮次；不新建。
       return await sendPrompt(draft, 'normal', {
         ...referencesOf(draft),
         attachments: pendingAttachments,
@@ -970,7 +468,6 @@ export function Composer({
     setText('')
     setAttachments([])
     setSending(true)
-    // 用户主动发送时即使之前往上翻过，也回到最新一轮。
     onPromptSent?.()
     const sent = sendingGoal
       ? await sendGoalPrompt(draft, pendingAttachments)
@@ -979,7 +476,6 @@ export function Composer({
           attachments: pendingAttachments,
         })
     setSending(false)
-    // 计划 / 目标模式只对这一轮生效，发出后立即退出。
     if (sent) {
       setPlanMode(false)
       setGoalMode(false)
@@ -994,11 +490,9 @@ export function Composer({
   const runCommand = async (command: AvailableCommand, args = '') => {
     if (sending) return
     if (command.unavailable !== undefined) {
-      // 保留草稿，说明为什么现在不能执行。
       showNotice(command.unavailable, 'muted', command.name)
       return
     }
-    // `/技能名` 单独执行时先补全成可以接着写任务的样子，而不是发一条空消息。
     if (command.kind === 'skill' && args === '') {
       setDismissedDraft(null)
       setText(`/${command.name} `)
@@ -1026,7 +520,6 @@ export function Composer({
       textarea.current?.focus()
       return
     }
-    // /model 把焦点交给下拉菜单，关闭时再由 onOpenChange 还回来；打开面板或设置时焦点跟过去。
     let keepFocus = true
     switch (command.id) {
       case 'plan':
@@ -1227,7 +720,6 @@ export function Composer({
     restoreComposerFocus()
   }
 
-  // 运行中按 Esc 停止（对话框或菜单打开时由它们处理 Esc）
   const canStop = (status === 'running' || status === 'waiting_input') && !stopping && !aborting
   const stopRef = useRef(stop)
   stopRef.current = stop
@@ -1243,8 +735,6 @@ export function Composer({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [canStop])
 
-  // Ctrl+Shift+P / ⌘⇧P 在正常 / 计划之间切换；对话框与菜单打开时交给它们。
-  // `/` 与 `@` 候选列表只用方向键、Enter、Tab、Esc，快捷键仍然可用；其他列表（如 Agent 选择器）留给它们。
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (!isPlanModeKey(event) || event.defaultPrevented) return
@@ -1264,7 +754,6 @@ export function Composer({
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    // 面板打开时点发送键等同于执行当前高亮的命令，而不是把 `/plan` 当消息发出去。
     const command = commandPanelOpen ? filteredCommands[activeCommandIndex] : undefined
     if (command !== undefined) {
       void runCommand(command)
@@ -1275,11 +764,9 @@ export function Composer({
 
   useEffect(() => {
     setCommandIndex(0)
-    // 离开 `/` 草稿后忘掉这次关闭，下一次重新输入 `/` 时面板还会打开。
     if (panel.query === null) setDismissedDraft(null)
   }, [panel.query])
 
-  // 点击输入框以外的地方关闭命令面板，避免它一直挂在对话上方。
   useEffect(() => {
     if (!commandPanelOpen) return
     const onPointerDown = (event: globalThis.PointerEvent) => {
@@ -1291,7 +778,6 @@ export function Composer({
     return () => document.removeEventListener('pointerdown', onPointerDown)
   }, [commandPanelOpen, text])
 
-  // 命令结果显示在工具栏中间的空位，只停留几秒，不占用输入框上方的空间。
   useEffect(() => {
     if (commandNotice === null) return
     const timer = setTimeout(() => setCommandNotice(null), 3_500)
@@ -1299,7 +785,6 @@ export function Composer({
   }, [commandNotice])
 
   const keyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    // 输入法组字时的按键（Enter、方向键等）属于候选词操作，不执行命令、也不发送。
     if (event.nativeEvent.isComposing) return
     if (mention.onKeyDown(event)) return
     if (commandPanelOpen) {
@@ -1332,7 +817,6 @@ export function Composer({
           void runCommand(command)
           return
         }
-        // 没有匹配时按普通消息发送。
       }
     }
     if (!mention.open && !commandPanelOpen) {
@@ -1435,7 +919,6 @@ export function Composer({
               insertReference(internal.path, internal.kind)
               return
             }
-            // 其它拖入（如选中的文字）保持浏览器默认行为。
             if (!event.dataTransfer.types.includes('Files')) return
             event.preventDefault()
             const paths = externalDroppedFiles(event, window.cairn?.filePaths?.fromFile)
@@ -1443,7 +926,6 @@ export function Composer({
               insertExternalFiles(paths)
               return
             }
-            // 没有磁盘路径的文件（浏览器拖来的图片、文档）作为附件保存。
             void addAttachments(droppedAttachmentFiles(event, window.cairn?.filePaths?.fromFile))
           }}
           onPaste={(event) => {
@@ -1453,11 +935,10 @@ export function Composer({
               insertExternalFiles(files)
               return
             }
-            // 截图等只有内容、没有路径的文件：保存为附件，而不是让浏览器把二进制粘成文字。
-            const attachments = pastedAttachmentFiles(event, window.cairn?.filePaths?.fromFile)
-            if (attachments.length === 0) return
+            const dropped = pastedAttachmentFiles(event, window.cairn?.filePaths?.fromFile)
+            if (dropped.length === 0) return
             event.preventDefault()
-            void addAttachments(attachments)
+            void addAttachments(dropped)
           }}
           className={cn(
             'relative rounded-[14px] border border-hair2 bg-raise px-3.5 pt-3 pb-2.5 shadow-2 transition-colors focus-within:border-accent/60',
@@ -1518,7 +999,6 @@ export function Composer({
               onSelect={mention.onCaret}
               className="relative block max-h-[200px] min-h-6 w-full resize-none break-words bg-transparent px-1 text-body text-transparent caret-fg outline-none placeholder:text-faint"
             />
-            {/* 放在文本框之后：它的布局副作用要等文本框的 ref 就绪 */}
             <ComposerHighlight
               text={text}
               commands={commandNames}
@@ -1549,7 +1029,6 @@ export function Composer({
               onOpenChange={setModeMenuOpen}
               returnFocus={() => textarea.current?.focus()}
             />
-            {/* 指令结果放在工具栏中间的空位：不占文档流、不改变输入框高度，窄窗口截断后悬停看全文。 */}
             {commandNotice && (
               <p
                 role="status"

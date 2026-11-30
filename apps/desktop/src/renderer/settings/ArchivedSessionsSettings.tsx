@@ -13,16 +13,7 @@ import { formatSessionTime } from '../SessionList.js'
 import { lastSegment } from '../paths.js'
 import { projectDisplayName } from '../project-name.js'
 import { useSessionStore } from '../store-context.js'
-import {
-  Button,
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogTitle,
-  Spinner,
-} from '../ui/index.js'
+import { Button, ConfirmDialog, Spinner } from '../ui/index.js'
 import { SettingsCard, SettingsEmpty } from './Field.js'
 import { SettingsHeader } from './SettingsPage.js'
 import { useSettingsData } from './settings-data-cache.js'
@@ -131,35 +122,24 @@ export function ArchivedSessionsSettings() {
           </ul>
         </SettingsCard>
       )}
-      <Dialog
+      <ConfirmDialog
         open={deleting !== undefined}
         onOpenChange={(open) => !open && setDeleting(undefined)}
-      >
-        <DialogContent tone="danger" icon={<TriangleAlert />}>
-          <DialogTitle>
-            {t('archived.deleteConfirm.title', {
-              title: deleting?.title === '' ? ts('title.untitled') : (deleting?.title ?? ''),
-            })}
-          </DialogTitle>
-          <DialogDescription>{t('archived.deleteConfirm.description')}</DialogDescription>
-          <DialogFooter>
-            <DialogClose asChild>
-              <Button size="lg">{tc('action.cancel')}</Button>
-            </DialogClose>
-            <Button
-              size="lg"
-              variant="danger"
-              onClick={() => {
-                const target = deleting
-                setDeleting(undefined)
-                if (target) void remove(target.sessionId)
-              }}
-            >
-              {t('archived.deleteConfirm.confirm')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        tone="danger"
+        icon={<TriangleAlert />}
+        title={t('archived.deleteConfirm.title', {
+          title: deleting?.title === '' ? ts('title.untitled') : (deleting?.title ?? ''),
+        })}
+        description={t('archived.deleteConfirm.description')}
+        cancelLabel={tc('action.cancel')}
+        confirmLabel={t('archived.deleteConfirm.confirm')}
+        buttonSize="lg"
+        onConfirm={() => {
+          const target = deleting
+          setDeleting(undefined)
+          if (target) void remove(target.sessionId)
+        }}
+      />
     </>
   )
 }

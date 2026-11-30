@@ -23,17 +23,16 @@ import type {
   TeamValidationResult,
 } from '@cairn/protocol'
 import { validateAgentTeam } from '@cairn/core'
+import { draftEntityStatus, type DraftEntityStatus } from '../agents/model.js'
 
-export type TeamStatus = 'archived' | 'draft' | 'dirty' | 'published'
+export type TeamStatus = DraftEntityStatus
 export type TeamSection = 'basic' | 'members' | 'pattern'
 
 export const TEAM_PATTERNS: readonly TeamPattern[] = ['delegate', 'review-loop', 'pipeline']
 
 /** 列表状态：归档优先，其次草稿 / 有未发布修改 / 已发布。 */
 export function teamStatus(team: AgentTeamSummary): TeamStatus {
-  if (team.archived) return 'archived'
-  if (team.status === 'draft') return 'draft'
-  return team.hasDraft ? 'dirty' : 'published'
+  return draftEntityStatus(team)
 }
 
 /** 新建模板的默认草稿：主控用内置编程助手，成员预填内置的探索 / 审查 / 测试。 */

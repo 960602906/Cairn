@@ -19,14 +19,13 @@ import {
   Info,
   Palette,
   PanelLeftClose,
-  Search,
   ShieldCheck,
   UsersRound,
 } from 'lucide-react'
 import { useEffect, type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSessionStore } from '../store-context.js'
-import { CairnMark, IconButton, Kbd } from '../ui/index.js'
+import { CairnMark, IconButton, Kbd, SearchInput } from '../ui/index.js'
 import { ArchivedSessionsSettings } from './ArchivedSessionsSettings.js'
 import { AgentsSettings } from './AgentsSettings.js'
 import { GeneralSettings } from './GeneralSettings.js'
@@ -184,18 +183,14 @@ export function SettingsNav({
             <span className="flex-1 text-left">{t('page.back')}</span>
             <Kbd aria-hidden>{t('page.backKey')}</Kbd>
           </button>
-          <label className="relative mt-2 block">
-            <span className="sr-only">{t('page.search')}</span>
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-faint" />
-            <input
-              type="search"
-              value={query}
-              onChange={(event) => setQuery(event.currentTarget.value)}
-              placeholder={t('page.search')}
-              aria-label={t('page.search')}
-              className="h-8 w-full rounded-item bg-sunk/60 pr-2.5 pl-8 text-[12.5px] text-fg shadow-hair outline-none transition-colors placeholder:text-faint hover:bg-sunk focus:bg-paper focus:shadow-[inset_0_0_0_0.5px_var(--hair2),0_0_0_3px_var(--accent-soft)]"
-            />
-          </label>
+          <SearchInput
+            className="mt-2"
+            value={query}
+            onValueChange={setQuery}
+            label={t('page.search')}
+            placeholder={t('page.search')}
+            inputClassName="h-8 rounded-item bg-sunk/60 text-[12.5px] shadow-hair transition-colors hover:bg-sunk focus:bg-paper focus:shadow-[inset_0_0_0_0.5px_var(--hair2),0_0_0_3px_var(--accent-soft)]"
+          />
         </div>
         <nav aria-label={t('page.nav')} className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
           {visibleGroups.map(({ group, sections }) => (

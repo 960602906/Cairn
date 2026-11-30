@@ -16,6 +16,7 @@ import type { FileDiffMode } from './file-changes.js'
 import { FileTypeIcon } from './file-icons.js'
 import { FileViewer } from './FileViewer.js'
 import { ResizeHandle, useResizableWidth } from './layout/resize.js'
+import { lastSegment } from './paths.js'
 import { SessionHome } from './SessionHome.js'
 import {
   fileTabId,
@@ -49,8 +50,6 @@ export {
   type SessionPanelView,
   type SessionTab,
 } from './SessionPanels.js'
-
-const baseName = (path: string) => path.split(/[\\/]/).pop() ?? path
 
 export function SessionSidePanel({
   sessionId,
@@ -356,9 +355,9 @@ export function SessionSidePanel({
                 const definition = SESSION_PANEL_DEFINITIONS.find((item) => item.id === id)
                 const filePath = isFileTab(id) ? fileTabPath(id) : undefined
                 const name =
-                  filePath === undefined ? t(definition?.label ?? '') : baseName(filePath)
+                  filePath === undefined ? t(definition?.label ?? '') : lastSegment(filePath)
                 const short =
-                  filePath === undefined ? t(definition?.shortLabel ?? '') : baseName(filePath)
+                  filePath === undefined ? t(definition?.shortLabel ?? '') : lastSegment(filePath)
                 const ariaLabel = filePath ?? name
                 const closeLabel = t('sidePanel.closeTab', { name })
                 const selected = panel === id
@@ -399,7 +398,7 @@ export function SessionSidePanel({
                         selected && 'font-medium',
                       )}
                     >
-                      {filePath !== undefined && <FileTypeIcon name={baseName(filePath)} />}
+                      {filePath !== undefined && <FileTypeIcon name={lastSegment(filePath)} />}
                       <span className="max-w-[72px] truncate">{short}</span>
                     </button>
                     <button

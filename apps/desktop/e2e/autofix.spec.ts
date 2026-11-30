@@ -106,7 +106,7 @@ test('自动修复：CI 失败触发修复会话，活动中心可查看并暂�
     await expect(autoFix).toBeVisible()
     const item = autoFix.getByRole('article', { name: '自动修复：o/r#1' })
     await expect(item).toBeVisible()
-    await expect(item.getByText('失败')).toBeVisible()
+    await expect(item.getByText('失败', { exact: true })).toBeVisible()
     await item.getByRole('button', { name: '查看' }).click()
     await expect(window.getByRole('heading', { level: 2, name: '自动修复 o/r#1' })).toBeVisible()
     await expect(window.getByText(/失败的检查：test/)).toBeVisible()
@@ -119,7 +119,7 @@ test('自动修复：CI 失败触发修复会话，活动中心可查看并暂�
     await window.getByRole('menuitem', { name: '后台' }).click()
     const finished = panel.getByRole('region', { name: '已完成' })
     await expect(finished).toContainText('o/r#1')
-    await expect(finished).toContainText('失败')
+    await expect(finished.getByText('失败', { exact: true })).toBeVisible()
     await window.mouse.move(900, 400)
     await window.screenshot({ path: path.join(ARTIFACTS, 'autofix-light.png') })
 

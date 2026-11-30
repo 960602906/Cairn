@@ -21,17 +21,7 @@ import { FileTypeIcon } from './file-icons.js'
 import { fileDragProps } from './file-drag.js'
 import { languageForPath } from './languages.js'
 import { useSessionStore } from './store-context.js'
-import {
-  Button,
-  cn,
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogTitle,
-  PanelEmpty,
-} from './ui/index.js'
+import { cn, ConfirmDialog, PanelEmpty } from './ui/index.js'
 
 /** 可以撤销文件的会话状态：没有在运行或等待审批。 */
 const REVERT_STATUSES: ReadonlySet<SessionStatus> = new Set(['idle', 'failed', 'interrupted'])
@@ -128,23 +118,22 @@ export function FileDiff({
         }
         revertHunkDisabled={!canRevert || busy}
       />
-      <Dialog open={confirming} onOpenChange={setConfirming}>
-        <DialogContent tone="danger" icon={<TriangleAlert />}>
-          <DialogTitle>{t('diff.confirm.title')}</DialogTitle>
-          <DialogDescription>{t(`diff.confirm.${entry.kind}`)}</DialogDescription>
-          <code className="mt-3 block truncate rounded-item bg-sunk px-2.5 py-1.5 font-mono text-[12.5px] text-fg2">
-            {entry.path}
-          </code>
-          <DialogFooter>
-            <DialogClose asChild>
-              <Button>{tc('action.cancel')}</Button>
-            </DialogClose>
-            <Button variant="danger" disabled={busy || !canRevert} onClick={() => void revert()}>
-              {t('diff.revert')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        tone="danger"
+        icon={<TriangleAlert />}
+        title={t('diff.confirm.title')}
+        description={t(`diff.confirm.${entry.kind}`)}
+        cancelLabel={tc('action.cancel')}
+        confirmLabel={t('diff.revert')}
+        confirmDisabled={busy || !canRevert}
+        onConfirm={revert}
+      >
+        <code className="mt-3 block truncate rounded-item bg-sunk px-2.5 py-1.5 font-mono text-[12.5px] text-fg2">
+          {entry.path}
+        </code>
+      </ConfirmDialog>
     </>
   )
 }

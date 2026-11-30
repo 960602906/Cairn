@@ -23,7 +23,7 @@ import { agentPickerShortcut, isAgentPickerKey } from '../layout/shortcuts.js'
 import { useSessionStore } from '../store-context.js'
 import { Kbd, cn } from '../ui/index.js'
 import { AgentAvatar } from './AgentAvatar.js'
-import { agentName, localized } from './model.js'
+import { agentName, localized, matchesLocalizedQuery } from './model.js'
 
 /** 可选的 Agent：已发布、未归档且有可运行的版本。 */
 export function availableAgents(agents: readonly AgentSummary[]): AgentSummary[] {
@@ -46,26 +46,12 @@ export function pickerAgents(
   recent: readonly string[],
   query: string,
 ): AgentSummary[] {
-  const text = query.trim().toLowerCase()
   const rank = (agent: AgentSummary) => {
     const index = recent.indexOf(agent.agentId)
     return index === -1 ? recent.length : index
   }
   return availableAgents(agents)
-    .filter((agent) => {
-      if (text === '') return true
-      return [
-        agent.name['zh-CN'],
-        agent.name['en-US'],
-        agent.description['zh-CN'],
-        agent.description['en-US'],
-        agent.agentId,
-      ]
-        .filter((value): value is string => value !== undefined)
-        .join('\n')
-        .toLowerCase()
-        .includes(text)
-    })
+    .filter((agent) => matchesLocalizedQuery(agent, agent.agentId, query))
     .map((agent, index) => ({
       agent,
       index,
@@ -78,21 +64,7 @@ export function pickerAgents(
 
 /** 团队模板按列表顺序；`query` 匹配两种语言的名称、描述和 id。 */
 export function pickerTeams(teams: readonly AgentTeamSummary[], query: string): AgentTeamSummary[] {
-  const text = query.trim().toLowerCase()
-  return availableTeams(teams).filter((team) => {
-    if (text === '') return true
-    return [
-      team.name['zh-CN'],
-      team.name['en-US'],
-      team.description['zh-CN'],
-      team.description['en-US'],
-      team.teamId,
-    ]
-      .filter((value): value is string => value !== undefined)
-      .join('\n')
-      .toLowerCase()
-      .includes(text)
-  })
+  return availableTeams(teams).filter((team) => matchesLocalizedQuery(team, team.teamId, query))
 }
 
 type PickerEntry =
