@@ -19,7 +19,7 @@ import {
   StructuredReviewResult,
   type StructuredPayload,
 } from './StructuredReviewResult.js'
-import { cn } from './ui/index.js'
+import { Badge, type BadgeTone } from './ui/index.js'
 
 function RoundBody({
   text,
@@ -91,14 +91,9 @@ export function ReviewLoopCard({
         <span className="text-note text-muted">
           {t('review.rounds', { count: loop.rounds.length })}
         </span>
-        <span
-          className={cn(
-            'shrink-0 rounded-[5px] px-1.5 py-0.5 text-[11px]',
-            statusClass(loop.status),
-          )}
-        >
+        <Badge tone={statusTone(loop.status)}>
           {loop.status === undefined ? t('review.running') : t(`review.status.${loop.status}`)}
-        </span>
+        </Badge>
       </div>
       {loop.rounds.length > 0 && (
         <ol className="mt-2 flex flex-col gap-2">
@@ -108,14 +103,9 @@ export function ReviewLoopCard({
                 <span className="shrink-0 text-faint">
                   {t('review.round', { round: round.round })}
                 </span>
-                <span
-                  className={cn(
-                    'shrink-0 rounded-[5px] px-1.5 py-0.5 text-[11px]',
-                    round.verdict === 'pass' ? 'bg-ok-soft text-ok' : 'bg-warn-soft text-warn',
-                  )}
-                >
+                <Badge tone={round.verdict === 'pass' ? 'ok' : 'warn'}>
                   {t(`review.verdict.${round.verdict}`)}
-                </span>
+                </Badge>
               </div>
               {round.feedback !== undefined && (
                 <RoundBody text={round.feedback} onOpenDetail={onOpenDetail} />
@@ -133,9 +123,9 @@ export function ReviewLoopCard({
   )
 }
 
-const statusClass = (status: ReviewLoopView['status']): string => {
-  if (status === 'passed') return 'bg-ok-soft text-ok'
-  if (status === 'failed' || status === 'stopped') return 'bg-danger-soft text-danger'
-  if (status === 'exhausted' || status === 'limit_reached') return 'bg-warn-soft text-warn'
-  return 'bg-sunk2 text-muted'
+const statusTone = (status: ReviewLoopView['status']): BadgeTone => {
+  if (status === 'passed') return 'ok'
+  if (status === 'failed' || status === 'stopped') return 'danger'
+  if (status === 'exhausted' || status === 'limit_reached') return 'warn'
+  return 'sunk2'
 }

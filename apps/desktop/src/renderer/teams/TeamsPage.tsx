@@ -3,14 +3,15 @@
  *
  * 列表只读，创建入口统一放在设置页头部；点开一行进入编辑器。
  */
-import { Search, UsersRound } from 'lucide-react'
+import { UsersRound } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AgentTeamSummary } from '@cairn/protocol'
-import { agentName, localized } from '../agents/model.js'
+import { DraftStatusBadge } from '../agents/DraftEntityBadge.js'
+import { localized, matchesLocalizedQuery, resolveAgentName } from '../agents/model.js'
 import { SettingsCard, SettingsEmpty } from '../settings/Field.js'
 import { useSessionStore } from '../store-context.js'
-import { cn, SegmentedControl, Spinner } from '../ui/index.js'
+import { Badge, SearchInput, SegmentedControl, Spinner } from '../ui/index.js'
 import { teamStatus, type TeamStatus } from './model.js'
 
 type Filter = 'all' | 'published' | 'draft' | 'archived'
@@ -22,24 +23,12 @@ export function filterTeams(
   filter: Filter,
   query: string,
 ): AgentTeamSummary[] {
-  const text = query.trim().toLowerCase()
   return teams.filter((team) => {
     const status = teamStatus(team)
     if (filter === 'archived' ? !team.archived : team.archived) return false
     if (filter === 'published' && status === 'draft') return false
     if (filter === 'draft' && status !== 'draft') return false
-    if (text === '') return true
-    return [
-      team.name['zh-CN'],
-      team.name['en-US'],
-      team.description['zh-CN'],
-      team.description['en-US'],
-      team.teamId,
-    ]
-      .filter((value): value is string => value !== undefined)
-      .join('\n')
-      .toLowerCase()
-      .includes(text)
+    return matchesLocalizedQuery(team, team.teamId, query)
   })
 }
 
@@ -73,29 +62,19 @@ function TeamRow({
           <span className="flex flex-wrap items-center gap-2">
             <span className="truncate text-[14.5px] font-medium text-fg">{name}</span>
             {team.version > 0 && (
-              <span className="tabular rounded-full bg-sunk px-2 py-0.5 text-[11.5px] text-muted">
+              <Badge shape="pill" size="md" className="tabular">
                 {t('version', { version: team.version })}
-              </span>
+              </Badge>
             )}
             {team.source === 'builtin' && (
-              <span className="rounded-full bg-sunk px-2 py-0.5 text-[11.5px] text-muted">
+              <Badge shape="pill" size="md">
                 {t('source.builtin')}
-              </span>
+              </Badge>
             )}
-            <span className="rounded-full bg-sunk px-2 py-0.5 text-[11.5px] text-muted">
+            <Badge shape="pill" size="md">
               {t(`pattern.${team.pattern}`)}
-            </span>
-            <span
-              className={cn(
-                'rounded-full px-2 py-0.5 text-[11.5px]',
-                status === 'published' && 'bg-ok-soft text-ok',
-                status === 'draft' && 'bg-warn-soft text-warn',
-                status === 'dirty' && 'bg-accent-soft text-accent',
-                status === 'archived' && 'bg-sunk text-muted',
-              )}
-            >
-              {t(`status.${status}`)}
-            </span>
+            </Badge>
+            <DraftStatusBadge status={status} label={t(`status.${status}`)} />
           </span>
           <span className="mt-1 block line-clamp-2 text-[13px] leading-relaxed text-muted">
             {description}
@@ -146,24 +125,20 @@ export function TeamsPage({
     query.trim() === '' &&
     loaded.length > 0 &&
     loaded.every((team) => team.archived)
-  const coordinatorName = (team: AgentTeamSummary): string => {
-    const agent = agents.find((candidate) => candidate.agentId === team.coordinator)
-    return agent ? agentName(agent, i18n.language) : team.coordinator
-  }
+  const coordinatorName = (team: AgentTeamSummary): string =>
+    resolveAgentName(agents, team.coordinator, i18n.language)
 
   return (
     <div className="flex w-full flex-col gap-5">
       <div className="flex flex-wrap items-center gap-3">
-        <label className="flex h-8 min-w-[220px] flex-1 items-center gap-2 rounded-item bg-raise px-2.5 text-ui shadow-hair2 focus-within:shadow-[0_0_0_1.5px_var(--accent)]">
-          <Search className="size-3.5 shrink-0 text-faint" />
-          <span className="sr-only">{t('search.placeholder')}</span>
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={t('search.placeholder')}
-            className="min-w-0 flex-1 bg-transparent text-[13px] text-fg outline-none placeholder:text-faint"
-          />
-        </label>
+        <SearchInput
+          className="min-w-[220px]"
+          value={query}
+          onValueChange={setQuery}
+          label={t('search.placeholder')}
+          placeholder={t('search.placeholder')}
+          inputClassName="h-8 rounded-item bg-raise pr-2.5 text-[13px] shadow-hair2 focus:shadow-[0_0_0_1.5px_var(--accent)]"
+        />
         <SegmentedControl
           label={t('filter.label')}
           value={filter}

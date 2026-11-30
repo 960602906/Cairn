@@ -1,0 +1,446 @@
+import { sessionStatus } from '@cairn/core'
+import { MAX_PROMPT_AGENTS, type ContentPart, type EventEnvelope } from '@cairn/protocol'
+import { attachmentPart } from '../composer-attachments.js'
+import { clearComposerDraft, sessionDraftKey } from '../composer-drafts.js'
+import { extractMentions } from '../composer-tokens.js'
+import {
+  displayStatus,
+  omitKeys,
+  RECENT_AGENTS_MAX,
+  reduceInto,
+  toError,
+  withoutKey,
+  writeRecentAgents,
+} from './helpers.js'
+import type { GoalActionOutcome, SessionActions, SliceContext } from './types.js'
+import type { WorkspaceLoaders } from './workspace-slice.js'
+
+export type SessionsActionKeys =
+  | 'refreshSessions'
+  | 'createSession'
+  | 'renameSession'
+  | 'setSessionPinned'
+  | 'copyTranscript'
+  | 'exportTranscript'
+  | 'searchMessages'
+  | 'archiveSession'
+  | 'unarchiveSession'
+  | 'deleteSession'
+  | 'setShowArchivedSessions'
+  | 'setSessionModel'
+  | 'setSessionThinkingLevel'
+  | 'selectSession'
+  | 'compactSession'
+  | 'updateBrief'
+  | 'sendPrompt'
+  | 'editMessage'
+  | 'regenerate'
+  | 'setGoal'
+  | 'pauseGoal'
+  | 'resumeGoal'
+  | 'clearGoal'
+  | 'updateGoalCondition'
+  | 'approvePlan'
+  | 'replan'
+  | 'abandonPlan'
+  | 'abort'
+  | 'setSessionAgent'
+  | 'setSessionTeam'
+
+export interface SubscriptionController {
+  readonly isSubscribed: (sessionId: string) => boolean
+  readonly getPending: (sessionId: string) => EventEnvelope[] | undefined
+  readonly clear: () => void
+}
+
+export function createSessionsSlice(
+  { api, set, get, run, setAwaiting }: SliceContext,
+  loaders: Pick<
+    WorkspaceLoaders,
+    'loadApprovals' | 'loadQuestions' | 'loadChanges' | 'loadChangeSets'
+  >,
+): {
+  readonly actions: Pick<SessionActions, SessionsActionKeys>
+  readonly subscription: SubscriptionController
+} {
+  /** 正在等待订阅响应的会话 → 期间到达的实时事件。 */
+  const pending = new Map<string, EventEnvelope[]>()
+  /** 当前已订阅的会话（订阅响应已返回）。 */
+  let subscribed: string | undefined
+  /** P2-1：订阅代次。每次 `selectSession` 递增，迟到的旧订阅/退订响应按代次作废。 */
+  let subscribeGeneration = 0
+
+  const unsubscribe = async (sessionId: string) => {
+    pending.delete(sessionId)
+    // P2-1：先等主进程确认退订，再清掉 subscribed——退订窗口里到达的旧会话事件
+    // 仍然归约进它的投影，不丢。之后切换回来时 afterSeq 的补发保证一致。
+    await run(() => api.request('session.unsubscribe', { sessionId }))
+    if (subscribed === sessionId) subscribed = undefined
+  }
+
+  const runGoal = async (action: () => Promise<unknown>): Promise<GoalActionOutcome> => {
+    try {
+      await action()
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, code: toError(error).code }
+    }
+  }
+
+  const actions: Pick<SessionActions, SessionsActionKeys> = {
+    async refreshSessions() {
+      const includeArchived = get().showArchivedSessions
+      const result = await run(() => api.request('session.list', { includeArchived }))
+      if (!result) return
+      // 已订阅的会话以本地投影的状态为准（比列表请求更新）
+      const state = get()
+      // 按 sessionId 去重，避免列表短暂出现同一会话两行。
+      const seen = new Set<string>()
+      set({
+        sessions: result.sessions.flatMap((s) => {
+          if (seen.has(s.sessionId)) return []
+          seen.add(s.sessionId)
+          const view = state.views[s.sessionId]
+          return [
+            view && s.sessionId === subscribed ? { ...s, status: displayStatus(state, view) } : s,
+          ]
+        }),
+      })
+    },
+
+    async createSession(projectPath, title) {
+      const created = await run(() =>
+        api.request(
+          'session.create',
+          title === undefined ? { projectPath } : { projectPath, title },
+        ),
+      )
+      if (!created) return undefined
+      await get().refreshSessions()
+      await get().selectSession(created.sessionId)
+      return created.sessionId
+    },
+
+    async renameSession(sessionId, title) {
+      const done = await run(() => api.request('session.rename', { sessionId, title }))
+      if (done === undefined) return false
+      await get().refreshSessions()
+      return true
+    },
+
+    async setSessionPinned(sessionId, pinned) {
+      const done = await run(() => api.request('session.setPinned', { sessionId, pinned }))
+      if (done === undefined) return false
+      await get().refreshSessions()
+      return true
+    },
+
+    async copyTranscript(sessionId) {
+      const result = await run(() => api.request('session.transcript', { sessionId }))
+      if (result === undefined) return false
+      try {
+        await navigator.clipboard.writeText(result.markdown)
+        return true
+      } catch {
+        return false
+      }
+    },
+
+    async exportTranscript(sessionId) {
+      // 导出大会话的转录会写整个文件，可能超过默认 30 秒 RPC 超时（P1-5）。
+      const done = await run(() =>
+        api.request('session.exportTranscript', { sessionId }, { timeoutMs: 0 }),
+      )
+      return done !== undefined && !done.cancelled
+    },
+
+    async searchMessages(query, includeArchived) {
+      const result = await run(() =>
+        api.request(
+          'session.searchText',
+          includeArchived ? { query, includeArchived: true } : { query },
+        ),
+      )
+      return result?.hits
+    },
+
+    async archiveSession(sessionId) {
+      const done = await run(() => api.request('session.archive', { sessionId }))
+      if (done === undefined) return false
+      if (get().activeSessionId === sessionId) await get().selectSession(undefined)
+      await get().refreshSessions()
+      return true
+    },
+
+    async unarchiveSession(sessionId) {
+      const done = await run(() => api.request('session.unarchive', { sessionId }))
+      if (done === undefined) return false
+      await get().refreshSessions()
+      return true
+    },
+
+    async deleteSession(sessionId) {
+      const done = await run(() => api.request('session.delete', { sessionId }))
+      if (done === undefined) return false
+      // P2-10：会话删除后草稿（可能含粘贴的密钥或文件内容）不再留在 localStorage。
+      clearComposerDraft(sessionDraftKey(sessionId))
+      // P2-2：会话已彻底删除，按会话键的投影与缓存一起清掉，避免长时间使用内存单调增长。
+      set((state) => {
+        const setIds = (state.changeSets[sessionId] ?? []).map((item) => item.changeSetId)
+        const inspections = Object.fromEntries(
+          Object.entries(state.inspections).filter(([key]) => !key.startsWith(`${sessionId}:`)),
+        )
+        return {
+          views: withoutKey(state.views, sessionId),
+          awaitingTurn: withoutKey(state.awaitingTurn, sessionId),
+          approvals: withoutKey(state.approvals, sessionId),
+          questions: withoutKey(state.questions, sessionId),
+          changes: withoutKey(state.changes, sessionId),
+          changeSets: withoutKey(state.changeSets, sessionId),
+          changeSetsLoading: withoutKey(state.changeSetsLoading, sessionId),
+          inspections,
+          changeSetDetails: omitKeys(state.changeSetDetails, setIds),
+          changeSetLoading: omitKeys(state.changeSetLoading, setIds),
+          changeSetErrors: omitKeys(state.changeSetErrors, setIds),
+        }
+      })
+      await get().refreshSessions()
+      return true
+    },
+
+    async setShowArchivedSessions(show) {
+      if (get().showArchivedSessions === show) return
+      set({ showArchivedSessions: show })
+      await get().refreshSessions()
+    },
+
+    async setSessionModel(sessionId, model) {
+      const done = await run(() => api.request('session.setModel', { sessionId, model }))
+      return done !== undefined
+    },
+
+    async setSessionThinkingLevel(sessionId, thinkingLevel) {
+      const done = await run(() =>
+        api.request('session.setThinkingLevel', { sessionId, thinkingLevel }),
+      )
+      return done !== undefined
+    },
+
+    async selectSession(sessionId) {
+      const previous = get().activeSessionId
+      // P2-1：只选不订阅（上次订阅失败）时允许再选一次重试，别被「已选中」早退挡住。
+      if (previous === sessionId && subscribed === sessionId) return
+      // P2-1：订阅代次。等待退订 / 订阅 IPC 期间再次切换时，旧调用的迟到响应按代次作废。
+      const generation = ++subscribeGeneration
+      set({ activeSessionId: sessionId })
+      // 先给新会话挂上缓冲，再退订旧会话：切换窗口里两个会话的事件都不丢。
+      if (sessionId !== undefined) pending.set(sessionId, [])
+      if (previous !== undefined) await unsubscribe(previous)
+      if (generation !== subscribeGeneration) return
+      if (sessionId === undefined) return
+      const afterSeq = get().views[sessionId]?.lastSeq ?? 0
+      const result = await run(() => api.request('session.subscribe', { sessionId, afterSeq }))
+      const buffered = pending.get(sessionId)
+      pending.delete(sessionId)
+      // 等待期间已切到其他会话 / 同一会话重试：旧响应作废（主进程侧的退订由新调用的
+      // unsubscribe 按 IPC 顺序补上）。订阅失败时保留选中，界面显示错误，再点一次即重试。
+      if (!result || generation !== subscribeGeneration) return
+      subscribed = sessionId
+      set((state) => reduceInto(state, sessionId, [...result.events, ...(buffered ?? [])]))
+      await Promise.all([
+        loaders.loadApprovals(sessionId),
+        loaders.loadQuestions(sessionId),
+        loaders.loadChanges(sessionId),
+        loaders.loadChangeSets(sessionId),
+      ])
+    },
+
+    async compactSession() {
+      const sessionId = get().activeSessionId
+      if (sessionId === undefined) return false
+      const result = await run(() => api.request('session.compact', { sessionId }))
+      return result?.compacted
+    },
+
+    async updateBrief(sessionId, content) {
+      const result = await run(() => api.request('session.brief.update', { sessionId, content }))
+      return result !== undefined
+    },
+
+    async sendPrompt(text, mode = 'normal', references) {
+      const sessionId = get().activeSessionId
+      const trimmed = text.trim()
+      if (sessionId === undefined) return false
+      // 附件（ADR-0052）：图片作为内容片段直接给模型；文件在发送时由主进程抽取文字。
+      const content: ContentPart[] = [
+        ...(trimmed === '' ? [] : [{ type: 'text' as const, text: trimmed }]),
+        ...(references?.attachments ?? []).map(attachmentPart),
+      ]
+      if (content.length === 0) return false
+      // `@` 文件引用由主进程读出内容附给模型（ADR-0037）；读不到的引用主进程会忽略。
+      // `@Agent名` 不算文件引用，由 `agentNames` 排除。
+      const mentions = extractMentions(trimmed, references?.agentNames)
+      const skills = references?.skills ?? []
+      const agents = references?.agents ?? []
+      // 运行中再发送会作为引导注入当前轮，不产生新的 turn.started；
+      // 此时不置等待标记，否则界面会一直停在“运行中”。空闲发送仍需先标记：
+      // turn.started 可能早于请求响应到达。
+      // 计划轮例外：主进程会 interrupt 当前轮再开新的计划轮，需要等待标记。
+      const view = get().views[sessionId]
+      const status = view === undefined ? 'idle' : sessionStatus(view)
+      const steering = mode !== 'plan' && (status === 'running' || status === 'waiting_approval')
+      if (!steering) setAwaiting(sessionId, true)
+      const sent = await run(() =>
+        api.request('session.prompt', {
+          sessionId,
+          content,
+          ...(mentions.length > 0 ? { mentions } : {}),
+          ...(skills.length > 0 ? { skills: skills.map((name) => ({ name })) } : {}),
+          // 协议只接受前 5 个 Agent，多出来的 `@` 仍按普通文字留在消息里。
+          ...(agents.length > 0 ? { agents: agents.slice(0, MAX_PROMPT_AGENTS) } : {}),
+          ...(mode === 'plan' ? { mode: 'plan' as const } : {}),
+        }),
+      )
+      if (sent === undefined && !steering) setAwaiting(sessionId, false)
+      return sent !== undefined
+    },
+
+    async editMessage(messageId, text, references) {
+      const sessionId = get().activeSessionId
+      const trimmed = text.trim()
+      if (sessionId === undefined) return false
+      // 编辑后的文本可能删掉或新增了 `@` 引用；按新文本重新提取，和输入框发送走同一套展开。
+      const mentions = extractMentions(trimmed, references?.agentNames)
+      const agents = references?.agents ?? []
+      const content: ContentPart[] = [
+        ...(trimmed === '' ? [] : [{ type: 'text' as const, text: trimmed }]),
+        ...(references?.attachments ?? []).map(attachmentPart),
+      ]
+      if (content.length === 0) return false
+      setAwaiting(sessionId, true)
+      const sent = await run(() =>
+        api.request('session.editMessage', {
+          sessionId,
+          messageId,
+          content,
+          ...(mentions.length > 0 ? { mentions } : {}),
+          ...(agents.length > 0 ? { agents: agents.slice(0, MAX_PROMPT_AGENTS) } : {}),
+        }),
+      )
+      if (sent === undefined) setAwaiting(sessionId, false)
+      return sent !== undefined
+    },
+
+    async regenerate(messageId) {
+      const sessionId = get().activeSessionId
+      if (sessionId === undefined) return false
+      setAwaiting(sessionId, true)
+      const sent = await run(() => api.request('session.regenerate', { sessionId, messageId }))
+      if (sent === undefined) setAwaiting(sessionId, false)
+      return sent !== undefined
+    },
+
+    async setGoal(sessionId, condition, prompt) {
+      // 主进程会立即开始第一轮；先标记等待，turn.started 到达时由事件清除。
+      setAwaiting(sessionId, true)
+      const outcome = await runGoal(() =>
+        api.request('goal.set', {
+          sessionId,
+          condition,
+          ...(prompt !== undefined && prompt.trim() !== '' ? { prompt: prompt.trim() } : {}),
+        }),
+      )
+      if (!outcome.ok) setAwaiting(sessionId, false)
+      return outcome
+    },
+
+    pauseGoal: (sessionId) => runGoal(() => api.request('goal.pause', { sessionId })),
+
+    async resumeGoal(sessionId) {
+      setAwaiting(sessionId, true)
+      try {
+        const result = await api.request('goal.resume', { sessionId })
+        // 已经 active 或预算耗尽时不会开新轮，也就没有 turn.started 来清除等待标记。
+        if (result.messageId === undefined) setAwaiting(sessionId, false)
+        return { ok: true }
+      } catch (error) {
+        setAwaiting(sessionId, false)
+        return { ok: false, code: toError(error).code }
+      }
+    },
+
+    clearGoal: (sessionId) => runGoal(() => api.request('goal.clear', { sessionId })),
+
+    updateGoalCondition: (sessionId, condition) =>
+      runGoal(() => api.request('goal.updateCondition', { sessionId, condition })),
+
+    async approvePlan(planId, steps) {
+      const sessionId = get().activeSessionId
+      if (sessionId === undefined) return false
+      setAwaiting(sessionId, true)
+      const sent = await run(() =>
+        api.request('plan.approve', {
+          sessionId,
+          planId,
+          ...(steps && steps.length > 0 ? { steps: [...steps] } : {}),
+        }),
+      )
+      if (sent === undefined) setAwaiting(sessionId, false)
+      return sent !== undefined
+    },
+
+    async replan(planId, feedback) {
+      const sessionId = get().activeSessionId
+      if (sessionId === undefined) return false
+      setAwaiting(sessionId, true)
+      const sent = await run(() => api.request('plan.replan', { sessionId, planId, feedback }))
+      if (sent === undefined) setAwaiting(sessionId, false)
+      return sent !== undefined
+    },
+
+    async abandonPlan(planId) {
+      const sessionId = get().activeSessionId
+      if (sessionId === undefined) return false
+      const sent = await run(() => api.request('plan.abandon', { sessionId, planId }))
+      return sent !== undefined
+    },
+
+    async abort() {
+      const sessionId = get().activeSessionId
+      if (sessionId === undefined) return
+      const stopped = await run(() => api.request('session.abort', { sessionId }))
+      // 排队中的输入被取消时不会产生事件
+      if (stopped !== undefined) setAwaiting(sessionId, false)
+    },
+
+    async setSessionAgent(sessionId, agent) {
+      const done = await run(() => api.request('session.setAgent', { sessionId, agent }))
+      if (done === undefined) return false
+      set((state) => ({
+        recentAgents: [agent.id, ...state.recentAgents.filter((id) => id !== agent.id)].slice(
+          0,
+          RECENT_AGENTS_MAX,
+        ),
+      }))
+      writeRecentAgents(get().recentAgents)
+      return true
+    },
+
+    async setSessionTeam(sessionId, teamId) {
+      const done = await run(() => api.request('session.setTeam', { sessionId, teamId }))
+      return done !== undefined
+    },
+  }
+
+  return {
+    actions,
+    subscription: {
+      isSubscribed: (sessionId) => subscribed === sessionId,
+      getPending: (sessionId) => pending.get(sessionId),
+      clear() {
+        pending.clear()
+        subscribed = undefined
+      },
+    },
+  }
+}

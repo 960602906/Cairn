@@ -1,17 +1,18 @@
 /** MCP 市场（M5）：从官方 MCP Registry 搜索可远程接入的服务，一键写入配置。 */
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Cloud, Download, ExternalLink, RefreshCw, Search } from 'lucide-react'
+import { Cloud, Download, ExternalLink, RefreshCw } from 'lucide-react'
 import type { HubMcpCard } from '@cairn/protocol'
 import { useSessionStore } from '../store-context.js'
 import {
+  Badge,
   Button,
-  cn,
   Dialog,
   DialogContent,
   DialogDescription,
   DialogFooter,
   DialogTitle,
+  SearchInput,
   Spinner,
 } from '../ui/index.js'
 import { inputClass, SettingsCard } from './Field.js'
@@ -92,18 +93,13 @@ export function McpMarketDialog({
             void search()
           }}
         >
-          <label className="relative min-w-0 flex-1">
-            <span className="sr-only">{t('mcp.market.search')}</span>
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-faint" />
-            <input
-              type="search"
-              value={query}
-              onChange={(event) => setQuery(event.currentTarget.value)}
-              placeholder={t('mcp.market.searchPlaceholder')}
-              aria-label={t('mcp.market.search')}
-              className={cn(inputClass, 'pl-8')}
-            />
-          </label>
+          <SearchInput
+            value={query}
+            onValueChange={setQuery}
+            label={t('mcp.market.search')}
+            placeholder={t('mcp.market.searchPlaceholder')}
+            inputClassName={inputClass}
+          />
           <Button type="submit" disabled={loading}>
             {loading ? <Spinner /> : <RefreshCw />}
             {t('mcp.market.searchAction')}
@@ -130,18 +126,18 @@ export function McpMarketDialog({
                         <p className="truncate text-ui font-medium text-fg">{card.title}</p>
                         <p className="truncate font-mono text-[11px] text-faint">{card.name}</p>
                       </div>
-                      <span className="rounded-full bg-sunk px-1.5 py-0.5 text-[10.5px] text-muted">
+                      <Badge shape="pill" size="xs">
                         {card.transport === 'http' ? 'HTTP' : 'stdio'}
-                      </span>
+                      </Badge>
                     </div>
                     <p className="line-clamp-2 min-h-9 text-note leading-relaxed text-muted">
                       {card.description || t('mcp.market.noDescription')}
                     </p>
                     <div className="mt-auto flex items-center gap-1.5">
                       {card.requiresAuth && (
-                        <span className="rounded-full bg-warn-soft px-1.5 py-0.5 text-[10.5px] text-warn">
+                        <Badge tone="warn" shape="pill" size="xs">
                           {t('mcp.market.authRequired')}
-                        </span>
+                        </Badge>
                       )}
                       <span className="flex-1" />
                       {link && (

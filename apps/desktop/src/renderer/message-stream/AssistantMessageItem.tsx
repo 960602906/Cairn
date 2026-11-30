@@ -1,0 +1,534 @@
+/** 助手消息、思考过程、活动组、流式消息与轮次分隔线组件。 */
+import { Check, ChevronRight, CirclePause, Copy, Lightbulb } from 'lucide-react'
+import { Fragment, memo, useMemo, useState, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import type {
+  LiveMessageView,
+  PipelineView,
+  PlanView,
+  RestoreView,
+  ReviewLoopView,
+  SessionView,
+} from '@cairn/core'
+import type { AgentSummary, ContentPart } from '@cairn/protocol'
+import { AgentAvatar } from '../agents/AgentAvatar.js'
+import { RestoreMarks, UndoTurnButton } from '../Checkpoints.js'
+import { TurnChanges } from '../FileChanges.js'
+import { Markdown } from '../Markdown.js'
+import { PipelineCard } from '../PipelineCard.js'
+import { PlanSummaryCard } from '../PlanCard.js'
+import { ReviewLoopCard } from '../ReviewLoopCard.js'
+import { useSessionStore } from '../store-context.js'
+import {
+  bindOpenDetail,
+  looksLikeStructuredJson,
+  parseStructuredPayload,
+  StructuredEnvelopeResult,
+  StructuredPayloadInline,
+  StructuredReviewResult,
+  streamingStructuredSummary,
+  type StructuredPayload,
+} from '../StructuredReviewResult.js'
+import {
+  ACTIVITY_TRIGGER_CLASS,
+  ActivityGroupHeaderContent,
+  latestActivityHeadline,
+  ToolStep,
+  ToolTimeline,
+  type ActivityHeadline,
+} from '../ToolTimeline.js'
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+  IconButton,
+  Shimmer,
+  cn,
+} from '../ui/index.js'
+import { useCopyFeedback } from '../use-copy.js'
+import {
+  propsEqualExceptLive,
+  resolveAgentDisplay,
+  type TurnActivityStep,
+  type TurnFooter,
+} from './model.js'
+import { RegenerateButton } from './UserMessageItem.js'
+
+/** 分组头：新的说话者开始时显示；同一轮同一运行的后续块不重复。 */
+export function AgentBadgeHeader({
+  summary,
+  displayName,
+}: {
+  readonly summary: AgentSummary | undefined
+  readonly displayName: string
+}) {
+  return (
+    <div className="mb-1.5 flex items-center gap-1.5 text-note font-medium text-fg2">
+      <AgentAvatar icon={summary?.icon} color={summary?.color} size={16} />
+      <span>{displayName}</span>
+    </div>
+  )
+}
+
+/** 本轮结束后，最后一条助手消息下面的操作：复制本轮回复、撤销本轮。 */
+export function TurnActions({
+  text,
+  children,
+}: {
+  readonly text: string
+  readonly children?: ReactNode
+}) {
+  const { t } = useTranslation('session')
+  const { copied, copy } = useCopyFeedback()
+  return (
+    <div className="mt-2 flex items-center gap-1 text-note text-muted">
+      <IconButton
+        label={copied ? t('message.copied') : t('message.copy')}
+        size="icon-sm"
+        disabled={text === ''}
+        onClick={() => void copy(text)}
+      >
+        {copied ? <Check className="text-ok" /> : <Copy />}
+      </IconButton>
+      {children}
+    </div>
+  )
+}
+
+/** 思考过程：收起时显示可换行的摘要（最多两行），点开看全文。 */
+export const Reasoning = memo(function Reasoning({
+  text,
+  live = false,
+}: {
+  readonly text: string
+  readonly live?: boolean
+}) {
+  const { t } = useTranslation('session')
+  const [open, setOpen] = useState(false)
+  const summary = text.replace(/\s+/g, ' ').trim()
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} className="max-w-full">
+      <CollapsibleTrigger
+        aria-label={t('message.reasoning')}
+        className={cn(
+          'group/reasoning -mx-[7px] grid min-h-[26px] w-full cursor-pointer items-start gap-x-[7px] rounded-[7px] px-[7px] py-1 text-left outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent',
+          open ? 'grid-cols-[18px_auto_14px]' : 'grid-cols-[18px_auto_minmax(0,1fr)_14px]',
+        )}
+      >
+        <span className="flex h-[18px] w-[18px] items-center">
+          <Lightbulb aria-hidden className="size-[13px] shrink-0 text-muted opacity-70" />
+        </span>
+        <span className="flex h-[18px] shrink-0 items-center text-[11px] font-medium tracking-[.04em] text-muted">
+          {t('message.reasoningShort')}
+        </span>
+        {!open && (
+          <span className="min-w-0 line-clamp-2 text-[12.5px] leading-[18px] break-words whitespace-normal text-faint">
+            {summary === '' ? (
+              live ? (
+                <Shimmer>{t('message.reasoning')}</Shimmer>
+              ) : (
+                t('message.reasoning')
+              )
+            ) : (
+              summary
+            )}
+          </span>
+        )}
+        <ChevronRight
+          aria-hidden
+          className={cn(
+            'mt-0.5 size-3.5 shrink-0 text-faint opacity-40 transition-transform duration-150 group-hover/reasoning:opacity-70',
+            open && 'rotate-90 opacity-70',
+          )}
+        />
+      </CollapsibleTrigger>
+      <CollapsibleContent forceMount aria-hidden={!open} className={cn(!open && 'hidden')}>
+        <div className="mt-1 mb-1.5 ml-[25px] rounded-[8px] border border-hair bg-sunk px-3 py-2 text-[13px] leading-relaxed whitespace-pre-wrap text-fg2">
+          {text}
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
+  )
+})
+
+/** 助手正文：结构化 JSON 用紧凑卡片；其余按 Markdown。行内代码里的项目路径可以点开。 */
+export const AssistantContent = memo(function AssistantContent({
+  parts,
+  resolvePaths,
+  onOpenFile,
+  onOpenStructuredDetail,
+}: {
+  readonly parts: readonly ContentPart[]
+  readonly resolvePaths:
+    ((paths: readonly string[]) => Promise<ReadonlyMap<string, string>>) | undefined
+  readonly onOpenFile: ((path: string, line?: number) => void) | undefined
+  readonly onOpenStructuredDetail?: ((payload: StructuredPayload) => void) | undefined
+}) {
+  const { t } = useTranslation('session')
+  return parts.map((part, index) => {
+    if (part.type === 'text') {
+      const payload = parseStructuredPayload(part.text)
+      if (payload?.kind === 'review') {
+        return (
+          <StructuredReviewResult
+            key={index}
+            review={payload.review}
+            compact
+            onOpenDetail={bindOpenDetail(onOpenStructuredDetail, payload)}
+          />
+        )
+      }
+      if (payload?.kind === 'envelope') {
+        return (
+          <StructuredEnvelopeResult
+            key={index}
+            envelope={payload.envelope}
+            compact
+            onOpenDetail={bindOpenDetail(onOpenStructuredDetail, payload)}
+          />
+        )
+      }
+      return (
+        <Markdown
+          key={index}
+          text={part.text}
+          resolvePaths={resolvePaths}
+          onOpenFile={onOpenFile}
+        />
+      )
+    }
+    if (part.type === 'image') return <p key={index}>{t('message.image')}</p>
+    return <p key={index}>{part.name}</p>
+  })
+})
+
+interface TurnActivityGroupProps {
+  readonly steps: readonly TurnActivityStep[]
+  readonly view: SessionView
+  readonly isRunning: boolean
+  readonly awaiting: ReadonlySet<string>
+  readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
+}
+
+/** 活动组：同一轮里连续的思考与工具调用，默认折叠。 */
+export const TurnActivityGroup = memo(function TurnActivityGroup({
+  steps,
+  view,
+  isRunning,
+  awaiting,
+  onOpenFile,
+}: TurnActivityGroupProps) {
+  const { t } = useTranslation('session')
+  const calls = useMemo(() => steps.flatMap((step) => step.toolCalls ?? []), [steps])
+
+  const headline = useMemo<ActivityHeadline>(
+    () => latestActivityHeadline({ calls, tools: view.tools, isRunning, t }),
+    [calls, view.tools, isRunning, t],
+  )
+
+  const [open, setOpen] = useState(false)
+
+  const body = steps.map((step) => (
+    <Fragment key={step.key}>
+      {step.reasoning && <Reasoning text={step.reasoning} />}
+      {step.toolCalls && step.toolCalls.length > 0 && (
+        <ToolTimeline>
+          {step.toolCalls.map((call) => (
+            <ToolStep
+              key={call.id}
+              name={call.name}
+              input={call.input}
+              tool={view.tools[call.id]}
+              live={view.liveToolOutput[call.id]}
+              awaitingApproval={awaiting.has(call.id)}
+              onOpenFile={onOpenFile}
+            />
+          ))}
+        </ToolTimeline>
+      )}
+    </Fragment>
+  ))
+
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} className="my-2 max-w-full">
+      <CollapsibleTrigger data-activity-group className={ACTIVITY_TRIGGER_CLASS}>
+        <ActivityGroupHeaderContent
+          headline={headline}
+          open={open}
+          shimmer={headline.tone === 'running'}
+        />
+      </CollapsibleTrigger>
+      <CollapsibleContent forceMount aria-hidden={!open}>
+        <div className="flex flex-col pt-0.5 pb-1">{body}</div>
+      </CollapsibleContent>
+    </Collapsible>
+  )
+}, propsEqualExceptLive)
+
+/** 助手消息 / 活动组末尾的收尾内容（未完成条、本轮变更、轮次操作、计划/审查/流水线卡片、恢复标记）。 */
+export function AssistantTurnTail({
+  view,
+  messageId,
+  turnId,
+  incomplete,
+  isRootRun,
+  footer,
+  plans,
+  reviewLoops,
+  pipelines,
+  restores,
+  turnNumber,
+  turnCount,
+  onOpenPlan,
+  onOpenChanges,
+  onOpenFile,
+  onOpenStructuredDetail,
+}: {
+  readonly view: SessionView
+  readonly messageId: string
+  readonly turnId: string | undefined
+  readonly incomplete: boolean
+  readonly isRootRun: boolean
+  readonly footer: TurnFooter | undefined
+  readonly plans: readonly PlanView[]
+  readonly reviewLoops: readonly ReviewLoopView[]
+  readonly pipelines: readonly PipelineView[]
+  readonly restores: readonly RestoreView[] | undefined
+  readonly turnNumber: number | undefined
+  readonly turnCount: number
+  readonly onOpenPlan: (planId: string) => void
+  readonly onOpenChanges?: ((changeSetId?: string) => void) | undefined
+  readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
+  readonly onOpenStructuredDetail?: ((payload: StructuredPayload) => void) | undefined
+}) {
+  const { t } = useTranslation('session')
+  return (
+    <>
+      {incomplete && (
+        <div className="mt-2 flex items-center gap-2 rounded-item bg-sunk px-2.5 py-1.5 text-note text-muted">
+          <CirclePause aria-hidden className="size-3.5 shrink-0" />
+          <span>{t('message.incomplete')}</span>
+        </div>
+      )}
+      {footer && turnId !== undefined && (
+        <TurnChanges
+          sessionId={view.sessionId}
+          turnId={turnId}
+          {...(onOpenChanges === undefined ? {} : { onOpen: () => onOpenChanges() })}
+          {...(onOpenFile === undefined ? {} : { onOpenFile: (path: string) => onOpenFile(path) })}
+        />
+      )}
+      {footer && (
+        <TurnActions text={footer.text}>
+          {isRootRun && turnId !== undefined && (
+            <>
+              <RegenerateButton
+                view={view}
+                messageId={messageId}
+                turnNumber={turnNumber}
+                turnCount={turnCount}
+              />
+              <UndoTurnButton view={view} turnId={turnId} />
+            </>
+          )}
+        </TurnActions>
+      )}
+      {plans.map((plan) => (
+        <PlanSummaryCard key={plan.planId} plan={plan} onOpen={onOpenPlan} />
+      ))}
+      {reviewLoops.map((loop) => (
+        <ReviewLoopCard key={loop.reviewId} loop={loop} onOpenDetail={onOpenStructuredDetail} />
+      ))}
+      {pipelines.map((pipeline) => (
+        <PipelineCard
+          key={pipeline.pipelineId}
+          pipeline={pipeline}
+          onOpenDetail={onOpenStructuredDetail}
+        />
+      ))}
+      {restores && <RestoreMarks view={view} restores={restores} />}
+    </>
+  )
+}
+
+export function CompactionMark({ summary }: { readonly summary: string }) {
+  const { t } = useTranslation('session')
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center gap-3 text-note text-faint">
+        <span aria-hidden className="h-px flex-1 bg-hair" />
+        <button
+          type="button"
+          className="shrink-0 hover:text-muted"
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+        >
+          {t('chat.compacted')}
+          <span className="sr-only">
+            {open ? t('chat.compacted.hide') : t('chat.compacted.show')}
+          </span>
+        </button>
+        <span aria-hidden className="h-px flex-1 bg-hair" />
+      </div>
+      {open && (
+        <p className="whitespace-pre-wrap rounded-card bg-sunk px-3.5 py-2.5 text-note text-muted">
+          {summary}
+        </p>
+      )}
+    </div>
+  )
+}
+
+export function AgentSwitchDivider({
+  name,
+  version,
+}: {
+  readonly name: string
+  readonly version: number | undefined
+}) {
+  const { t } = useTranslation('session')
+  return (
+    <div className="flex items-center gap-3 text-note text-faint">
+      <span aria-hidden className="h-px flex-1 bg-hair" />
+      <span className="shrink-0">
+        {version === undefined
+          ? t('chat.agentSwitchedDraft', { name })
+          : t('chat.agentSwitched', { name, version })}
+      </span>
+      <span aria-hidden className="h-px flex-1 bg-hair" />
+    </div>
+  )
+}
+
+export function TeamSwitchDivider({
+  name,
+  version,
+}: {
+  readonly name: string
+  readonly version: number
+}) {
+  const { t } = useTranslation('session')
+  return (
+    <div className="flex items-center gap-3 text-note text-faint">
+      <span aria-hidden className="h-px flex-1 bg-hair" />
+      <span className="shrink-0">{t('chat.teamSwitched', { name, version })}</span>
+      <span aria-hidden className="h-px flex-1 bg-hair" />
+    </div>
+  )
+}
+
+export function OmissionNote() {
+  const { t } = useTranslation('session')
+  return <p className="text-note text-faint">{t('chat.toolOutputOmitted')}</p>
+}
+
+export function StreamMarks({
+  compacted,
+  omitted,
+  summary,
+}: {
+  readonly compacted: boolean
+  readonly omitted: boolean
+  readonly summary?: string | undefined
+}) {
+  if (!compacted && !omitted) return null
+  return (
+    <div className="mb-3.5 flex w-full flex-col gap-2 self-stretch">
+      {compacted && summary !== undefined && <CompactionMark summary={summary} />}
+      {omitted && <OmissionNote />}
+    </div>
+  )
+}
+
+/** 流式结构化 JSON：完整则可解析成卡片；未闭合则显示摘要窥探或生成中占位。 */
+function StreamingStructuredMessage({ text }: { readonly text: string }) {
+  const { t } = useTranslation('session')
+  const payload = parseStructuredPayload(text)
+  if (payload) {
+    return (
+      <div data-testid="streaming-structured-ready">
+        <StructuredPayloadInline text={text} />
+      </div>
+    )
+  }
+  const peeked = streamingStructuredSummary(text)
+  return (
+    <div
+      className="my-2 rounded-card bg-raise p-3 shadow-1"
+      data-testid="streaming-structured-placeholder"
+      aria-busy="true"
+    >
+      {peeked !== undefined && peeked !== '' ? (
+        <div className="overflow-x-auto text-ui text-fg2 [&_p]:my-1">
+          <Markdown text={peeked} codeWrap />
+        </div>
+      ) : (
+        <p className="flex items-center gap-1.5 text-note text-muted">
+          <Shimmer>{t('review.streamingStructured')}</Shimmer>
+        </p>
+      )}
+      <span aria-hidden className="stream-caret mt-1 inline-block" />
+    </div>
+  )
+}
+
+export function LiveMessage({
+  live,
+  view,
+  continued,
+  entering,
+  resolvePaths,
+  onOpenFile,
+}: {
+  readonly live: LiveMessageView
+  readonly view: SessionView | undefined
+  readonly continued: boolean
+  readonly entering: boolean
+  readonly resolvePaths?:
+    ((paths: readonly string[]) => Promise<ReadonlyMap<string, string>>) | undefined
+  readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
+}) {
+  const { t, i18n } = useTranslation('session')
+  const agents = useSessionStore((s) => s.agents) ?? []
+  const run = view?.runs[live.runId]
+  const { summary: agentSummary, displayName: agentDisplayName } = resolveAgentDisplay(
+    run,
+    agents,
+    i18n.language,
+    t,
+  )
+  const showAgentBadge = !continued && agentDisplayName !== undefined
+  return (
+    <li
+      aria-busy="true"
+      className={cn(continued ? '-mt-3.5 text-fg' : 'text-fg', entering && 'animate-message-in')}
+    >
+      <strong className="sr-only">{t('message.assistant')}</strong>
+      {showAgentBadge && agentDisplayName !== undefined && (
+        <AgentBadgeHeader summary={agentSummary} displayName={agentDisplayName} />
+      )}
+      {live.reasoning !== '' && <Reasoning text={live.reasoning} live={live.text === ''} />}
+      {live.text !== '' &&
+        (looksLikeStructuredJson(live.text) ? (
+          <StreamingStructuredMessage text={live.text} />
+        ) : (
+          <div className="stream-caret-anchor">
+            <Markdown
+              text={live.text}
+              resolvePaths={resolvePaths}
+              onOpenFile={onOpenFile}
+              debounceMs={300}
+              streaming
+            />
+            <span aria-hidden className="stream-caret" />
+          </div>
+        ))}
+      {live.reasoning === '' && live.text === '' && (
+        <p className="flex items-center gap-1.5 text-note text-muted">
+          <Shimmer>{t('run.thinking')}</Shimmer>
+        </p>
+      )}
+    </li>
+  )
+}

@@ -13,13 +13,13 @@ import {
   sameReadableCardText,
   type StructuredPayload,
 } from './StructuredReviewResult.js'
-import { cn } from './ui/index.js'
+import { Badge, type BadgeTone, cn } from './ui/index.js'
 
-const statusClass = (status: PipelineView['status'] | undefined): string => {
-  if (status === 'completed') return 'bg-ok-soft text-ok'
-  if (status === 'failed' || status === 'stopped') return 'bg-danger-soft text-danger'
-  if (status === 'limit_reached') return 'bg-warn-soft text-warn'
-  return 'bg-sunk2 text-muted'
+const statusTone = (status: PipelineView['status'] | undefined): BadgeTone => {
+  if (status === 'completed') return 'ok'
+  if (status === 'failed' || status === 'stopped') return 'danger'
+  if (status === 'limit_reached') return 'warn'
+  return 'sunk2'
 }
 
 function StageIcon({ status }: { readonly status: PipelineStageView['status'] }) {
@@ -77,16 +77,11 @@ export function PipelineCard({
         <ListChecks aria-hidden className="size-3.5 shrink-0 text-accent" />
         <span className="min-w-0 flex-1 font-medium text-fg2">{t('pipeline.title')}</span>
         <span className="text-note text-muted">{t('pipeline.progress', { completed, total })}</span>
-        <span
-          className={cn(
-            'shrink-0 rounded-[5px] px-1.5 py-0.5 text-[11px]',
-            statusClass(pipeline.status),
-          )}
-        >
+        <Badge tone={statusTone(pipeline.status)}>
           {pipeline.status === undefined
             ? t('pipeline.running')
             : t(`pipeline.status.${pipeline.status}`)}
-        </span>
+        </Badge>
       </div>
       {pipeline.stages.length > 0 && (
         <ol className="mt-2 flex flex-col gap-2">

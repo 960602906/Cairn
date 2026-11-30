@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next'
 import { planProgressSteps, type SessionView } from '@cairn/core'
 import type { ChangeSetSummary, ProjectSummary, SessionStatus } from '@cairn/protocol'
 import { BackgroundTasksPanel } from './BackgroundTasksPanel.js'
-import { ChangeSetReview } from './ChangeSetReview.js'
+import { ChangeSetReview, ChangeSetStatusBadge } from './ChangeSetReview.js'
 import { DelegationPanel } from './DelegationPanel.js'
 import { GoalPanel } from './GoalPanel.js'
 import { MemoryPanel } from './MemoryPanel.js'
@@ -23,7 +23,7 @@ import { SessionBriefPanel } from './SessionBrief.js'
 import { StructuredResultPanel } from './StructuredResultPanel.js'
 import type { StructuredPayload } from './StructuredReviewResult.js'
 import { useSessionStore } from './store-context.js'
-import { cn, PanelEmpty, SegmentedControl } from './ui/index.js'
+import { PanelEmpty, SegmentedControl } from './ui/index.js'
 
 export type SessionPanel =
   'files' | 'background' | 'diff' | 'brief' | 'plan' | 'goal' | 'delegation' | 'memory' | 'result'
@@ -150,18 +150,7 @@ function ChangeSetList({
                   <span className="min-w-0 flex-1 truncate text-note font-medium text-fg2">
                     {delegation?.task ?? changeSet.changeSetId.slice(0, 8)}
                   </span>
-                  <span
-                    className={cn(
-                      'shrink-0 rounded-[5px] px-1.5 py-0.5 text-[11px]',
-                      changeSet.status === 'applied'
-                        ? 'bg-ok-soft text-ok'
-                        : changeSet.status === 'rejected'
-                          ? 'bg-danger-soft text-danger'
-                          : 'bg-warn-soft text-warn',
-                    )}
-                  >
-                    {t(`changeset.status.${changeSet.status}`)}
-                  </span>
+                  <ChangeSetStatusBadge status={changeSet.status} />
                 </span>
                 <span className="mt-0.5 flex flex-wrap items-center gap-2 text-note text-muted">
                   <span>{t('changeset.fileCount', { count: changeSet.files })}</span>

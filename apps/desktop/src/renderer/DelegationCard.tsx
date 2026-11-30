@@ -8,13 +8,13 @@ import { ChevronRight, FileDiff, GitBranch } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { DelegationView, SessionView } from '@cairn/core'
 import type { FileChangeSummary, PendingApproval } from '@cairn/protocol'
-import { agentName } from './agents/model.js'
+import { resolveAgentName } from './agents/model.js'
 import { ApprovalCard } from './ApprovalCard.js'
 import { formatCompactTokens as compactTokens } from './format.js'
 import { Markdown } from './Markdown.js'
 import { inspectionKey } from './session-store.js'
 import { useSessionStore } from './store-context.js'
-import { cn } from './ui/index.js'
+import { Badge, type BadgeTone } from './ui/index.js'
 
 const EMPTY_APPROVALS: readonly PendingApproval[] = []
 const EMPTY_CHANGES: readonly FileChangeSummary[] = []
@@ -25,30 +25,24 @@ export type DelegationStatus = 'running' | NonNullable<DelegationView['completed
 export function useDelegationName(delegation: DelegationView): string {
   const { t, i18n } = useTranslation('session')
   const agents = useSessionStore((state) => state.agents) ?? []
-  const agent = agents.find((item) => item.agentId === delegation.agent.id)
-  if (agent) return agentName(agent, i18n.language)
-  return delegation.agent.id === 'builtin.coder' ? t('composer.agent.default') : delegation.agent.id
+  const fallback =
+    delegation.agent.id === 'builtin.coder' ? t('composer.agent.default') : delegation.agent.id
+  return resolveAgentName(agents, delegation.agent.id, i18n.language, fallback)
+}
+
+const DELEGATION_STATUS_TONE: Record<DelegationStatus, BadgeTone> = {
+  running: 'sunk2',
+  completed: 'ok',
+  failed: 'danger',
+  aborted: 'danger',
+  needs_input: 'warn',
+  limit_reached: 'warn',
 }
 
 /** 子运行状态徽章；卡片与详情面板共用，避免两处颜色漂移。 */
 export function DelegationStatusBadge({ status }: { readonly status: DelegationStatus }) {
   const { t } = useTranslation('session')
-  return (
-    <span
-      className={cn(
-        'shrink-0 rounded-[5px] px-1.5 py-0.5 text-[11px]',
-        status === 'failed' || status === 'aborted'
-          ? 'bg-danger-soft text-danger'
-          : status === 'completed'
-            ? 'bg-ok-soft text-ok'
-            : status === 'needs_input' || status === 'limit_reached'
-              ? 'bg-warn-soft text-warn'
-              : 'bg-sunk2 text-muted',
-      )}
-    >
-      {t(`delegation.status.${status}`)}
-    </span>
-  )
+  return <Badge tone={DELEGATION_STATUS_TONE[status]}>{t(`delegation.status.${status}`)}</Badge>
 }
 
 export function DelegationCard({

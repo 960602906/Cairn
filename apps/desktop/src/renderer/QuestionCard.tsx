@@ -19,6 +19,7 @@ import type {
   AskUserResolution,
   PendingQuestion,
 } from '@cairn/protocol'
+import { isEditableTarget } from './layout/shortcuts.js'
 import { useSessionStore } from './store-context.js'
 import { Button, cn, FloatCard, floatChipClass } from './ui/index.js'
 
@@ -47,15 +48,6 @@ function isAnswered(drafts: Drafts, questions: readonly AskUserQuestion[]): bool
     const draft = draftOf(drafts, question.id)
     return draft.selected.length > 0 || draft.custom.trim() !== ''
   })
-}
-
-/**
- * 键盘事件是否来自可编辑控件。输入框里的按键一律交给输入框自己处理——包括空输入框里的
- * 第一个字符（keydown 时值还是空的，不能据此判断“没在打字”）。
- */
-function typing(target: EventTarget | null): boolean {
-  if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) return true
-  return target instanceof HTMLElement && target.isContentEditable
 }
 
 function buildAnswers(question: PendingQuestion, drafts: Drafts): AskUserAnswer[] {
@@ -164,7 +156,7 @@ export function QuestionCard({
       if (event.defaultPrevented || event.isComposing) return
       if (event.ctrlKey || event.metaKey || event.altKey) return
       if (document.querySelector('[role="dialog"]:not([aria-hidden="true"]), [role="menu"]')) return
-      if (typing(event.target)) return
+      if (isEditableTarget(event.target)) return
       const k = keys.current
       if (event.key === 'Enter') {
         if (!k.complete || k.busy) return
