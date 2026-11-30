@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { PROVIDER_TEMPLATES, providerFromTemplate } from '@cairn/core'
 import { createI18n } from '@cairn/i18n'
 import { RpcError, type ProviderConfig, type Settings, type SettingsPatch } from '@cairn/protocol'
 import type { MainApi } from '../api.js'
@@ -109,27 +110,30 @@ const open = async () => {
 const list = () => screen.getByRole('list', { name: '已配置的供应商' })
 const providerButtons = () => within(list()).getAllByRole('listitem')
 
-async function openAddDialog() {
-  await userEvent.click(screen.getAllByRole('button', { name: '添加供应商' })[0]!)
-  return screen.getByRole('dialog', { name: '接入哪个服务？' })
-}
+const catalogGroup = () => screen.getByRole('group', { name: '可接入的服务' })
 
-/** 从下方完整目录点一项（避开搜索下方同名快捷图标）。 */
+/** 从主页「可添加」目录点一项。 */
 async function addService(name: string | RegExp) {
-  const picker = await openAddDialog()
-  const list = within(picker).getByRole('group', { name: '可接入的服务' })
-  await userEvent.click(within(list).getByRole('button', { name }))
+  await userEvent.click(within(catalogGroup()).getByRole('button', { name }))
   return screen.getByRole('dialog', { name: '新供应商' })
 }
 
-/** 从搜索下方带 “+” 的协议图标进入自定义表单。 */
-async function addCustomProvider(format: 'Anthropic' | 'OpenAI' | 'Gemini') {
-  const picker = await openAddDialog()
-  await userEvent.click(
-    within(picker).getByRole('button', { name: `自定义 / 第三方中转（${format} 格式）` }),
-  )
-  return screen.getByRole('dialog', { name: '新供应商' })
+/** 页脚「自定义供应商」；可选接口格式。 */
+async function addCustomProvider(format: 'Anthropic' | 'OpenAI' | 'Gemini' = 'OpenAI') {
+  await userEvent.click(screen.getByRole('button', { name: '自定义供应商' }))
+  const card = screen.getByRole('dialog', { name: '新供应商' })
+  if (format !== 'OpenAI') {
+    const group = within(card).getByRole('radiogroup', { name: '接口格式' })
+    await userEvent.click(within(group).getByRole('radio', { name: format }))
+  }
+  return card
 }
+
+async function openPluginsPanel() {
+  await userEvent.click(screen.getByRole('button', { name: '插件' }))
+}
+
+const pluginsPanel = () => screen.getByLabelText('供应商插件')
 
 async function expandAdvanced(card: HTMLElement) {
   const button = within(card).getByRole('button', { name: /高级/ })
@@ -139,7 +143,7 @@ async function expandAdvanced(card: HTMLElement) {
 }
 
 async function editProvider(name: RegExp) {
-  await userEvent.click(screen.getByRole('button', { name }))
+  await userEvent.click(within(list()).getByRole('button', { name }))
   return screen.getByRole('dialog', { name: '编辑供应商' })
 }
 
@@ -156,7 +160,7 @@ describe('ProvidersSettings', () => {
       { 'provider.test': () => ({ ok: true, latencyMs: 312 }) },
     )
     await open()
-    expect(screen.getByText('这个接口格式还没有供应商')).toBeTruthy()
+    expect(screen.getByText(/还没有配置模型供应商/)).toBeTruthy()
 
     const card = await addCustomProvider('OpenAI')
     expect((within(card).getByLabelText('Base URL') as HTMLInputElement).value).toBe('')
@@ -224,8 +228,7 @@ describe('ProvidersSettings', () => {
       defaultModel: { providerId: 'deepseek', modelId: 'deepseek-flash' },
     })
     await open()
-    await userEvent.click(screen.getByRole('tab', { name: /Anthropic/ }))
-    expect(providerButtons()).toHaveLength(2)
+    expect(providerButtons()).toHaveLength(3)
 
     const gwRow = providerButtons().find((row) => within(row).queryByText('公司网关'))!
     await userEvent.click(within(gwRow).getByRole('button', { name: '删除' }))
@@ -233,41 +236,53 @@ describe('ProvidersSettings', () => {
     await userEvent.click(within(firstDialog).getByRole('button', { name: '删除供应商' }))
     await waitFor(() => expect(updates).toHaveLength(1))
     expect(updates[0]).toEqual({ providers: [deepseek, third] })
-    expect(providerButtons()).toHaveLength(1)
+    expect(providerButtons()).toHaveLength(2)
 
-    await userEvent.click(screen.getByRole('tab', { name: /OpenAI/ }))
-    const dsRow = providerButtons()[0]!
+    const dsRow = providerButtons().find((row) => within(row).queryByText('DeepSeek'))!
     await userEvent.click(within(dsRow).getByRole('button', { name: '删除' }))
     const secondDialog = await screen.findByRole('dialog', { name: '删除 DeepSeek？' })
     await userEvent.click(within(secondDialog).getByRole('button', { name: '删除供应商' }))
     await waitFor(() => expect(updates).toHaveLength(2))
     expect(updates[1]).toEqual({ providers: [third], defaultModel: null })
-    expect(screen.getByText('这个接口格式还没有供应商')).toBeTruthy()
+    expect(providerButtons()).toHaveLength(1)
   })
 
-  it('switches provider formats with arrow keys, Home, and End', async () => {
-    setup({ providers: [deepseek, gateway] })
+  it('shows a protocol label when two providers share a display name', async () => {
+    setup({
+      providers: [
+        deepseek,
+        {
+          ...deepseek,
+          id: 'deepseek-2',
+          displayName: 'DeepSeek',
+          template: 'deepseek',
+          credentialRef: 'deepseek-2',
+        },
+      ],
+    })
     await open()
-    const anthropic = screen.getByRole('tab', { name: /Anthropic/ })
-    const openai = screen.getByRole('tab', { name: /OpenAI/ })
-    const gemini = screen.getByRole('tab', { name: /Gemini/ })
-    await userEvent.click(anthropic)
-    expect(anthropic.getAttribute('aria-selected')).toBe('true')
+    expect(providerButtons()).toHaveLength(2)
+    expect(within(providerButtons()[0]!).getByText('OpenAI')).toBeTruthy()
+  })
 
-    await userEvent.keyboard('{ArrowRight}')
-    expect(document.activeElement).toBe(openai)
-    expect(openai.getAttribute('aria-selected')).toBe('true')
+  it('shows when every catalog service is already configured', async () => {
+    const configured = PROVIDER_TEMPLATES.map((template) =>
+      providerFromTemplate(template, { id: template.id }),
+    )
+    setup({ providers: configured })
+    await open()
+    expect(screen.getByText('目录中的服务都已配置。')).toBeTruthy()
+    expect(within(catalogGroup()).queryByRole('button')).toBeNull()
+  })
 
-    await userEvent.keyboard('{End}')
-    expect(document.activeElement).toBe(gemini)
-    expect(gemini.getAttribute('aria-selected')).toBe('true')
-
-    await userEvent.keyboard('{ArrowRight}')
-    expect(document.activeElement).toBe(anthropic)
-    expect(anthropic.getAttribute('aria-selected')).toBe('true')
-
-    await userEvent.keyboard('{Home}')
-    expect(document.activeElement).toBe(anthropic)
+  it('shows added and available catalog sections on the main page', async () => {
+    setup({ providers: [deepseek] })
+    await open()
+    expect(screen.getByRole('heading', { name: '已添加' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: '可添加' })).toBeTruthy()
+    expect(providerButtons()).toHaveLength(1)
+    expect(within(catalogGroup()).getByRole('button', { name: /^Anthropic/ })).toBeTruthy()
+    expect(within(catalogGroup()).queryByRole('button', { name: /^DeepSeek/ })).toBeNull()
   })
 
   it('edits a model, changes the default and replaces the key', async () => {
@@ -411,10 +426,7 @@ describe('ProvidersSettings', () => {
   it('opens the editor from a service row with Enter, without a confirm step', async () => {
     setup()
     await open()
-    const picker = await openAddDialog()
-    expect(within(picker).queryByRole('button', { name: '下一步' })).toBeNull()
-    const list = within(picker).getByRole('group', { name: '可接入的服务' })
-    within(list)
+    within(catalogGroup())
       .getByRole('button', { name: /^Anthropic/ })
       .focus()
     await userEvent.keyboard('{Enter}')
@@ -720,10 +732,10 @@ describe('ProvidersSettings', () => {
   it('closes dialogs with Escape and edits model names and capabilities', async () => {
     setup({ providers: [deepseek, gateway] })
     await open()
-    await userEvent.click(screen.getAllByRole('button', { name: '添加供应商' })[0]!)
-    expect(screen.getByRole('dialog', { name: '接入哪个服务？' })).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: '自定义供应商' }))
+    expect(screen.getByRole('dialog', { name: '新供应商' })).toBeTruthy()
     await userEvent.keyboard('{Escape}')
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: '接入哪个服务？' })).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '新供应商' })).toBeNull())
 
     const card = await editProvider(/^DeepSeek/)
     const model = await editModel(card, 'deepseek-v4-pro')
@@ -742,7 +754,6 @@ describe('ProvidersSettings', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '取消' }))
     await userEvent.click(screen.getByRole('button', { name: '放弃改动' }))
-    await userEvent.click(screen.getByRole('tab', { name: /Anthropic/ }))
     const gatewayCard = await editProvider(/^公司网关/)
     await userEvent.click(within(gatewayCard).getByRole('button', { name: '手动添加' }))
     await userEvent.type(
@@ -843,7 +854,6 @@ describe('ProvidersSettings', () => {
   it('shows a no-tools hint on model cards that disallow tool calls', async () => {
     setup({ providers: [gateway] })
     await open()
-    await userEvent.click(screen.getByRole('tab', { name: /Anthropic/ }))
     const card = await editProvider(/^公司网关/)
     expect(within(card).getByText('不支持工具')).toBeTruthy()
     await editModel(card, 'claude-x')
@@ -908,12 +918,10 @@ describe('ProvidersSettings', () => {
       },
     )
     await open()
-    const picker = await openAddDialog()
-    // 按类别分组，不再按接口格式
-    expect(within(picker).getByRole('heading', { name: '模型厂商' })).toBeTruthy()
-    expect(within(picker).getByRole('heading', { name: '聚合平台与中转' })).toBeTruthy()
-    expect(within(picker).getByRole('heading', { name: '本机运行' })).toBeTruthy()
-    await userEvent.click(within(picker).getByRole('button', { name: /^Kimi/ }))
+    expect(within(document.body).getByRole('heading', { name: '模型厂商' })).toBeTruthy()
+    expect(within(document.body).getByRole('heading', { name: '聚合平台与中转' })).toBeTruthy()
+    expect(within(document.body).getByRole('heading', { name: '本机运行' })).toBeTruthy()
+    await userEvent.click(within(catalogGroup()).getByRole('button', { name: /^Kimi/ }))
     const card = screen.getByRole('dialog', { name: '新供应商' })
 
     // 已知服务主路径只贴 Key；区域仍在主表，Base URL 在高级区
@@ -1010,8 +1018,7 @@ describe('ProvidersSettings', () => {
       },
     )
     await open()
-    const picker = await openAddDialog()
-    const tile = within(picker).getByRole('button', { name: /^Ollama/ })
+    const tile = within(catalogGroup()).getByRole('button', { name: /^Ollama/ })
     expect(within(tile).getByText('免 Key')).toBeTruthy()
     await userEvent.click(tile)
     const card = screen.getByRole('dialog', { name: '新供应商' })
@@ -1040,48 +1047,44 @@ describe('ProvidersSettings', () => {
     expect(within(list()).queryByText('未保存 Key')).toBeNull()
   })
 
-  it('searches the catalog and keeps the custom protocol icons', async () => {
+  it('searches the catalog on the main page', async () => {
     setup()
     await open()
-    const picker = await openAddDialog()
-    const list = within(picker).getByRole('group', { name: '可接入的服务' })
-    const quick = within(picker).getByRole('group', { name: '常用服务与自定义协议' })
-    const search = within(picker).getByLabelText('搜索服务')
+    const group = catalogGroup()
+    const search = screen.getByLabelText('搜索服务')
     await userEvent.type(search, 'silicon')
-    expect(within(list).getByRole('button', { name: /^SiliconFlow/ })).toBeTruthy()
-    expect(within(list).queryByRole('button', { name: /^DeepSeek/ })).toBeNull()
-    // 快捷图标行不受搜索过滤；DeepSeek 仍在快捷区
-    expect(within(quick).getByRole('button', { name: 'DeepSeek' })).toBeTruthy()
+    expect(within(group).getByRole('button', { name: /^SiliconFlow/ })).toBeTruthy()
+    expect(within(group).queryByRole('button', { name: /^DeepSeek/ })).toBeNull()
     await userEvent.clear(search)
     await userEvent.type(search, 'openrouter.ai')
-    expect(within(list).getByRole('button', { name: /^OpenRouter/ })).toBeTruthy()
+    expect(within(group).getByRole('button', { name: /^OpenRouter/ })).toBeTruthy()
     await userEvent.clear(search)
     await userEvent.type(search, 'no-such-service')
-    expect(within(picker).getByText(/没有匹配的服务/)).toBeTruthy()
-    expect(within(list).queryByRole('button', { name: /^OpenRouter/ })).toBeNull()
-    for (const format of ['OpenAI', 'Anthropic', 'Gemini']) {
-      expect(
-        within(quick).getByRole('button', { name: `自定义 / 第三方中转（${format} 格式）` }),
-      ).toBeTruthy()
-    }
-    // 自定义协议卡片已从列表底部移除，避免与图标行重复
-    expect(within(list).queryByText('自定义')).toBeNull()
+    expect(screen.getByText(/没有匹配的服务/)).toBeTruthy()
+    expect(within(group).queryByRole('button', { name: /^OpenRouter/ })).toBeNull()
+    await userEvent.clear(search)
+    expect(screen.getByRole('button', { name: '自定义供应商' })).toBeTruthy()
   })
 
-  it('opens known services from the quick icon row in key-only mode', async () => {
+  it('opens a catalog tile in key-only mode', async () => {
     setup()
     await open()
-    const picker = await openAddDialog()
-    const quick = within(picker).getByRole('group', { name: '常用服务与自定义协议' })
-    for (const name of ['OpenRouter', 'SiliconFlow', 'Vercel AI Gateway', 'DeepSeek']) {
-      expect(within(quick).getByRole('button', { name })).toBeTruthy()
-    }
-    await userEvent.click(within(quick).getByRole('button', { name: 'DeepSeek' }))
-    const card = screen.getByRole('dialog', { name: '新供应商' })
+    const card = await addService(/^DeepSeek/)
     expect(within(card).getByText('DeepSeek · 官方')).toBeTruthy()
     expect(within(card).queryByLabelText('名称')).toBeNull()
     expect(within(card).queryByLabelText('Base URL')).toBeNull()
     expect(within(card).getByLabelText('API Key')).toBeTruthy()
+  })
+
+  it('lets custom providers pick the interface format on the form', async () => {
+    setup()
+    await open()
+    const card = await addCustomProvider('OpenAI')
+    const kind = within(card).getByRole('radiogroup', { name: '接口格式' })
+    await userEvent.click(within(kind).getByRole('radio', { name: 'Gemini' }))
+    expect(within(card).getByText('Gemini · 通用')).toBeTruthy()
+    await userEvent.click(within(kind).getByRole('radio', { name: 'Anthropic' }))
+    expect(within(card).getByText('Anthropic · 通用')).toBeTruthy()
   })
 
   it('opens the custom protocol form from a protocol icon with name and Base URL', async () => {
@@ -1171,10 +1174,10 @@ describe('ProvidersSettings', () => {
       { 'providerPlugin.list': () => ({ plugins: [plugin], skipped: [] }) },
     )
     await open()
-    const picker = await openAddDialog()
-    const tile = within(picker).getByRole('button', { name: /^Acme Gateway/ })
+    await openPluginsPanel()
+    const tile = within(catalogGroup()).getByRole('button', { name: /^Acme Gateway/ })
     expect(within(tile).getByText('插件')).toBeTruthy()
-    const installed = within(picker).getByRole('list', { name: '已安装的插件' })
+    const installed = within(pluginsPanel()).getByRole('list', { name: '已安装的插件' })
     expect(within(installed).getByText('Acme Cloud')).toBeTruthy()
     expect(within(installed).getByText('v1.2.0')).toBeTruthy()
     await userEvent.click(tile)
@@ -1243,16 +1246,17 @@ describe('ProvidersSettings', () => {
       },
     )
     await open()
-    const picker = await openAddDialog()
-    expect(within(picker).getByText(/broken\.json 未能加载/)).toBeTruthy()
+    await openPluginsPanel()
+    const panel = pluginsPanel()
+    expect(within(panel).getByText(/broken\.json 未能加载/)).toBeTruthy()
 
-    await userEvent.click(within(picker).getByRole('button', { name: '从文件安装…' }))
-    expect((await within(picker).findByRole('alert')).textContent).toContain(
+    await userEvent.click(within(panel).getByRole('button', { name: '从文件安装…' }))
+    expect((await within(panel).findByRole('alert')).textContent).toContain(
       '这个插件需要更新版本的 Cairn',
     )
 
     invalid = false
-    await userEvent.click(within(picker).getByRole('button', { name: '从文件安装…' }))
+    await userEvent.click(within(panel).getByRole('button', { name: '从文件安装…' }))
     let preview = await screen.findByRole('dialog', { name: '安装 Acme Cloud？' })
     await userEvent.click(within(preview).getByRole('button', { name: '取消' }))
     await waitFor(() =>
@@ -1263,7 +1267,7 @@ describe('ProvidersSettings', () => {
       expect.objectContaining({ confirm: true }),
     )
 
-    await userEvent.click(within(picker).getByRole('button', { name: '从文件安装…' }))
+    await userEvent.click(within(panel).getByRole('button', { name: '从文件安装…' }))
     preview = await screen.findByRole('dialog', { name: '安装 Acme Cloud？' })
     expect(within(preview).getByText('https://api.acme.example/v1')).toBeTruthy()
     expect(within(preview).getByText(/请只安装你信任的插件/)).toBeTruthy()
@@ -1273,15 +1277,17 @@ describe('ProvidersSettings', () => {
       path: '/downloads/acme.json',
       confirm: true,
     })
-    expect(await within(picker).findByRole('button', { name: /^Acme Gateway/ })).toBeTruthy()
+    expect(
+      await within(catalogGroup()).findByRole('button', { name: /^Acme Gateway/ }),
+    ).toBeTruthy()
 
-    await userEvent.click(within(picker).getByRole('button', { name: '卸载 Acme Cloud' }))
+    await userEvent.click(within(panel).getByRole('button', { name: '卸载 Acme Cloud' }))
     const confirm = screen.getByRole('dialog', { name: '卸载 Acme Cloud？' })
     expect(within(confirm).getByText(/仍可使用/)).toBeTruthy()
     await userEvent.click(within(confirm).getByRole('button', { name: '卸载插件' }))
     expect(request).toHaveBeenCalledWith('providerPlugin.remove', { id: 'acme' })
     await waitFor(() =>
-      expect(within(picker).queryByRole('button', { name: /^Acme Gateway/ })).toBeNull(),
+      expect(within(catalogGroup()).queryByRole('button', { name: /^Acme Gateway/ })).toBeNull(),
     )
   })
 
@@ -1329,19 +1335,20 @@ describe('ProvidersSettings', () => {
       },
     )
     await open()
-    const picker = await openAddDialog()
-    expect(within(picker).getByText(/Hosted gateway/)).toBeTruthy()
-    expect(within(picker).getByRole('button', { name: /^Orphan Service/ })).toBeTruthy()
+    await openPluginsPanel()
+    const panel = pluginsPanel()
+    expect(within(panel).getByText(/Hosted gateway/)).toBeTruthy()
+    expect(within(catalogGroup()).getByRole('button', { name: /^Orphan Service/ })).toBeTruthy()
 
-    await userEvent.click(within(picker).getByRole('button', { name: '从文件安装…' }))
+    await userEvent.click(within(panel).getByRole('button', { name: '从文件安装…' }))
     expect(request).not.toHaveBeenCalledWith('providerPlugin.install', expect.anything())
 
     picked.path = '/downloads/acme.json'
-    await userEvent.click(within(picker).getByRole('button', { name: '从文件安装…' }))
+    await userEvent.click(within(panel).getByRole('button', { name: '从文件安装…' }))
     const preview = await screen.findByRole('dialog', { name: '安装 Acme Cloud？' })
     expect(within(preview).getByText(/安装后会被替换/)).toBeTruthy()
     await userEvent.click(within(preview).getByRole('button', { name: '安装' }))
-    expect((await within(picker).findByRole('alert')).textContent).toContain('插件文件太大')
+    expect((await within(panel).findByRole('alert')).textContent).toContain('插件文件太大')
     expect(screen.queryByRole('dialog', { name: '安装 Acme Cloud？' })).toBeNull()
   })
 
@@ -1413,8 +1420,9 @@ describe('ProvidersSettings', () => {
       },
     )
     await open()
-    const picker = await openAddDialog()
-    await userEvent.click(within(picker).getByRole('button', { name: '官方目录' }))
+    await openPluginsPanel()
+    const panel = pluginsPanel()
+    await userEvent.click(within(panel).getByRole('button', { name: '官方目录' }))
     const catalog = await screen.findByRole('dialog', { name: '官方供应商插件' })
     // 目录不可达：就地说明，内置服务仍可添加
     expect((await within(catalog).findByRole('alert')).textContent).toContain(
@@ -1501,15 +1509,16 @@ describe('ProvidersSettings', () => {
       },
     )
     await open()
-    const picker = await openAddDialog()
-    await userEvent.click(within(picker).getByRole('button', { name: '官方目录' }))
+    await openPluginsPanel()
+    const panel = pluginsPanel()
+    await userEvent.click(within(panel).getByRole('button', { name: '官方目录' }))
     let catalog = await screen.findByRole('dialog', { name: '官方供应商插件' })
     expect(await within(catalog).findByText('目录中还没有插件。')).toBeTruthy()
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '官方供应商插件' })).toBeNull())
 
     empty = false
-    await userEvent.click(within(picker).getByRole('button', { name: '官方目录' }))
+    await userEvent.click(within(panel).getByRole('button', { name: '官方目录' }))
     catalog = await screen.findByRole('dialog', { name: '官方供应商插件' })
     expect(await within(catalog).findByRole('region', { name: '第三方插件' })).toBeTruthy()
     expect(within(catalog).queryByRole('region', { name: '官方插件' })).toBeNull()
@@ -1518,7 +1527,7 @@ describe('ProvidersSettings', () => {
     expect(within(preview).getByText('第三方')).toBeTruthy()
     await userEvent.click(within(preview).getByRole('button', { name: '安装' }))
     await userEvent.keyboard('{Escape}')
-    expect((await within(picker).findByRole('alert')).textContent).toContain('无法安装插件')
+    expect((await within(panel).findByRole('alert')).textContent).toContain('无法安装插件')
   })
 
   it('shows service and plugin icons, and falls back when an icon fails to load', async () => {
@@ -1549,6 +1558,7 @@ describe('ProvidersSettings', () => {
         'providerIcon.resolve': (params: never) => {
           const source = params as { homepage?: string; icon?: string }
           if (source.homepage === 'https://www.moonshot.ai') return { dataUrl: icon }
+          if (source.homepage === 'https://www.siliconflow.com') return { dataUrl: icon }
           if (source.icon === 'https://acme.example/gateway.png') return { dataUrl: icon }
           if (source.homepage === 'https://acme.example') return { dataUrl: icon }
           if (source.homepage === 'https://openrouter.ai') throw new Error('offline')
@@ -1561,32 +1571,238 @@ describe('ProvidersSettings', () => {
     const card = providerButtons()[0]!
     await waitFor(() => expect(card.querySelector(`img[src="${icon}"]`)).not.toBeNull())
 
-    const picker = await openAddDialog()
-    const kimi = within(picker).getByRole('button', { name: /^Kimi/ })
-    await waitFor(() => expect(kimi.querySelector('img')).not.toBeNull())
-    // 加载失败时退回首字母
-    fireEvent.error(kimi.querySelector('img')!)
-    expect(kimi.querySelector('img')).toBeNull()
-    expect(within(kimi).getByText('K')).toBeTruthy()
+    const silicon = within(catalogGroup()).getByRole('button', { name: /^SiliconFlow/ })
+    await waitFor(() => expect(silicon.querySelector('img')).not.toBeNull())
+    fireEvent.error(silicon.querySelector('img')!)
+    expect(silicon.querySelector('img')).toBeNull()
+    expect(within(silicon).getByText('S')).toBeTruthy()
     // 内置品牌图标的服务不请求网站图标
     expect(request).not.toHaveBeenCalledWith(
       'providerIcon.resolve',
       expect.objectContaining({ homepage: 'https://openai.com' }),
     )
     // 请求失败、没有图标的服务显示首字母（目录列表项，不是快捷图标）
-    const list = within(picker).getByRole('group', { name: '可接入的服务' })
+    const group = catalogGroup()
     expect(
-      within(within(list).getByRole('button', { name: /^OpenRouter/ })).getByText('O'),
+      within(within(group).getByRole('button', { name: /^OpenRouter/ })).getByText('O'),
     ).toBeTruthy()
-    const tile = within(list).getByRole('button', { name: /^Acme Gateway/ })
+    const tile = within(group).getByRole('button', { name: /^Acme Gateway/ })
     await waitFor(() => expect(tile.querySelector('img')).not.toBeNull())
-    const installed = within(picker).getByRole('list', { name: '已安装的插件' })
+    await openPluginsPanel()
+    const installed = within(pluginsPanel()).getByRole('list', { name: '已安装的插件' })
     await waitFor(() => expect(installed.querySelector('img')).not.toBeNull())
     expect(request).toHaveBeenCalledWith('providerIcon.resolve', {
       homepage: 'https://www.moonshot.ai',
       baseUrl: 'https://api.moonshot.ai/v1',
       keysUrl: 'https://platform.moonshot.ai/console/api-keys',
     })
+  })
+
+  it('toggles the plugins panel from the page footer', async () => {
+    setup()
+    await open()
+    expect(screen.queryByLabelText('供应商插件')).toBeNull()
+    await openPluginsPanel()
+    expect(screen.getByLabelText('供应商插件')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: '插件' }))
+    await waitFor(() => expect(screen.queryByLabelText('供应商插件')).toBeNull())
+  })
+
+  it('uses suggested models when testing a vendor before any models are saved', async () => {
+    const { request } = setup(
+      {},
+      {
+        'provider.models': () => ({
+          ok: true,
+          models: [{ id: 'kimi-k3' }, { id: 'stray-model' }],
+        }),
+        'provider.test': () => ({ ok: true, latencyMs: 55 }),
+      },
+    )
+    await open()
+    const card = await addService(/^Kimi/)
+    await userEvent.type(within(card).getByLabelText('API Key'), 'sk-kimi')
+    await userEvent.click(within(card).getByRole('button', { name: '测试连接' }))
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        'provider.test',
+        expect.objectContaining({ modelId: 'kimi-k3' }),
+        { timeoutMs: 60_000 },
+      ),
+    )
+  })
+
+  it('does not call provider.test when model fetch fails during test', async () => {
+    const { request } = setup(
+      {},
+      { 'provider.models': () => ({ ok: false, error: { code: 'network.error' } }) },
+    )
+    await open()
+    const card = await addService(/^OpenRouter/)
+    await userEvent.type(within(card).getByLabelText('API Key'), 'sk-or-bad')
+    await userEvent.click(within(card).getByRole('button', { name: '测试连接' }))
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        'provider.models',
+        expect.objectContaining({ secret: 'sk-or-bad' }),
+        { timeoutMs: 60_000 },
+      ),
+    )
+    expect(request).not.toHaveBeenCalledWith('provider.test', expect.anything(), expect.anything())
+  })
+
+  it('fetches models during test connection when none are enabled yet', async () => {
+    const { request } = setup(
+      {},
+      {
+        'provider.models': () => ({
+          ok: true,
+          models: [{ id: 'meta-llama/llama-3.1-8b-instruct' }],
+        }),
+        'provider.test': () => ({ ok: true, latencyMs: 88 }),
+      },
+    )
+    await open()
+    const card = await addService(/^OpenRouter/)
+    await userEvent.type(within(card).getByLabelText('API Key'), 'sk-or-key')
+    await userEvent.click(within(card).getByRole('button', { name: '测试连接' }))
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        'provider.models',
+        expect.objectContaining({
+          provider: expect.objectContaining({ id: 'openrouter', template: 'openrouter' }),
+        }),
+        { timeoutMs: 60_000 },
+      ),
+    )
+    await waitFor(() => expect(within(card).getByText(/88 ms/)).toBeTruthy())
+    expect(request).toHaveBeenCalledWith(
+      'provider.test',
+      expect.objectContaining({
+        modelId: 'meta-llama/llama-3.1-8b-instruct',
+        secret: 'sk-or-key',
+      }),
+      { timeoutMs: 60_000 },
+    )
+  })
+
+  it('applies compat when switching back to the template primary kind', async () => {
+    const plugin = {
+      id: 'dual',
+      name: 'Dual Cloud',
+      templates: [
+        {
+          id: 'dual.gateway',
+          kind: 'openai' as const,
+          kinds: ['openai', 'anthropic'] as const,
+          kindBaseUrls: {
+            openai: 'https://gateway.dual.example/v1',
+            anthropic: 'https://api.anthropic.com',
+          },
+          category: 'relay' as const,
+          displayName: 'Dual Gateway',
+          baseUrl: 'https://gateway.dual.example/v1',
+          requiresKey: true,
+          compat: { maxTokensField: 'max_tokens' as const },
+          models: [],
+          modelDefaults: cap,
+          pluginId: 'dual',
+        },
+      ],
+    }
+    setup({}, { 'providerPlugin.list': () => ({ plugins: [plugin], skipped: [] }) })
+    await open()
+    const card = await addService(/^Dual Gateway/)
+    const format = within(card).getByRole('radiogroup', { name: '接口格式' })
+    await userEvent.click(within(format).getByRole('radio', { name: 'Anthropic' }))
+    await userEvent.click(within(format).getByRole('radio', { name: 'OpenAI' }))
+    await expandAdvanced(card)
+    expect((within(card).getByLabelText('输出上限字段') as HTMLSelectElement).value).toBe(
+      'max_tokens',
+    )
+  })
+
+  it('switches OpenRouter API format and updates the draft', async () => {
+    setup()
+    await open()
+    const card = await addService(/^OpenRouter/)
+    const format = within(card).getByRole('radiogroup', { name: '接口格式' })
+    await userEvent.click(within(format).getByRole('radio', { name: 'Anthropic' }))
+    await expandAdvanced(card)
+    expect((within(card).getByLabelText('Base URL') as HTMLInputElement).value).toBe(
+      'https://openrouter.ai/api',
+    )
+    await userEvent.click(within(format).getByRole('radio', { name: 'OpenAI' }))
+    await expandAdvanced(card)
+    expect((within(card).getByLabelText('Base URL') as HTMLInputElement).value).toBe(
+      'https://openrouter.ai/api/v1',
+    )
+  })
+
+  it('saves an added protocol with the sibling credential ref', async () => {
+    const { updates, request } = setup(
+      {
+        providers: [
+          {
+            id: 'openrouter',
+            kind: 'openai',
+            displayName: 'OpenRouter',
+            baseUrl: 'https://openrouter.ai/api/v1',
+            template: 'openrouter',
+            credentialRef: 'openrouter',
+            models: [],
+          },
+        ],
+      },
+      { 'provider.test': () => ({ ok: true, latencyMs: 12 }) },
+    )
+    await open()
+    const row = providerButtons()[0]!
+    await userEvent.click(within(row).getByRole('button', { name: '添加其他协议' }))
+    const card = screen.getByRole('dialog', { name: '新供应商' })
+    await userEvent.click(within(card).getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(updates).toHaveLength(1))
+    expect(updates[0]!.providers).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'openrouter', credentialRef: 'openrouter' }),
+        expect.objectContaining({
+          id: 'openrouter-anthropic',
+          kind: 'anthropic',
+          credentialRef: 'openrouter',
+          template: 'openrouter',
+        }),
+      ]),
+    )
+    expect(request).not.toHaveBeenCalledWith('credentials.set', expect.anything())
+  })
+
+  it('hides a catalog tile after a protocol is saved and offers another OpenRouter protocol', async () => {
+    setup({
+      providers: [
+        {
+          id: 'openrouter',
+          kind: 'openai',
+          displayName: 'OpenRouter',
+          baseUrl: 'https://openrouter.ai/api/v1',
+          template: 'openrouter',
+          credentialRef: 'openrouter',
+          models: [],
+        },
+      ],
+    })
+    await open()
+    expect(within(catalogGroup()).queryByRole('button', { name: /^OpenRouter/ })).toBeNull()
+    const row = providerButtons()[0]!
+    expect(within(row).getByRole('button', { name: '添加其他协议' })).toBeTruthy()
+
+    await userEvent.click(within(row).getByRole('button', { name: '添加其他协议' }))
+    const card = screen.getByRole('dialog', { name: '新供应商' })
+    expect(within(card).getByRole('radiogroup', { name: '接口格式' })).toBeTruthy()
+    expect(within(card).queryByLabelText('Base URL')).toBeNull()
+    await expandAdvanced(card)
+    expect((within(card).getByLabelText('Base URL') as HTMLInputElement).value).toBe(
+      'https://openrouter.ai/api',
+    )
   })
 
   it('labels installed plugins by where they came from, never by what the file claims', async () => {
@@ -1638,8 +1854,8 @@ describe('ProvidersSettings', () => {
       },
     )
     await open()
-    const picker = await openAddDialog()
-    const installed = within(picker).getByRole('list', { name: '已安装的插件' })
+    await openPluginsPanel()
+    const installed = within(pluginsPanel()).getByRole('list', { name: '已安装的插件' })
     const [groq, beta, mine] = within(installed).getAllByRole('listitem')
     expect(within(groq!).getByText('官方')).toBeTruthy()
     expect(within(groq!).getByText('作者：Cairn')).toBeTruthy()
@@ -1653,7 +1869,7 @@ describe('ProvidersSettings', () => {
     // 没有记录来源（旧版本安装）的按本地文件显示
     expect(within(mine!).getByText('本地文件')).toBeTruthy()
 
-    await userEvent.click(within(picker).getByRole('button', { name: '从文件安装…' }))
+    await userEvent.click(within(pluginsPanel()).getByRole('button', { name: '从文件安装…' }))
     const preview = await screen.findByRole('dialog', { name: '安装 Fake Official？' })
     expect(within(preview).getByText('本地文件')).toBeTruthy()
     expect(within(preview).queryByText('官方')).toBeNull()

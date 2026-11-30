@@ -6,11 +6,14 @@
  * （例如插件已卸载）时按普通的第三方中转处理，配置本身不受影响。
  */
 import {
+  baseUrlForKind,
+  defaultProviderIdForKind,
   findTemplateIn,
   GENERIC_MODEL_DEFAULTS,
   isTemplateUrl,
   preferredRegion,
   PROVIDER_TEMPLATES,
+  supportedKinds,
   type ProviderTemplate,
 } from '@cairn/core'
 import {
@@ -74,22 +77,49 @@ export const templatesOf = (
 
 export const CATEGORIES: readonly ProviderCategory[] = ['vendor', 'relay', 'local']
 
-/** 添加对话框里的分组：按类别，组内保持目录顺序；名称包含查询词（不区分大小写）才列出。 */
+const catalogMatches = (t: ProviderTemplate, q: string) =>
+  q === '' ||
+  t.displayName.toLowerCase().includes(q) ||
+  t.id.toLowerCase().includes(q) ||
+  hostOf(t.baseUrl).includes(q)
+
+/** 目录里的服务是否已有任一协议形式的供应商。 */
+export function isCatalogTemplateTaken(
+  templateId: string,
+  providers: readonly ProviderConfig[],
+): boolean {
+  return providers.some((provider) => provider.template === templateId)
+}
+
+/** 该模板还可添加的接口格式。 */
+export function remainingKindsForTemplate(
+  template: ProviderTemplate,
+  providers: readonly ProviderConfig[],
+): readonly ProviderKind[] {
+  const taken = new Set(
+    providers
+      .filter((provider) => provider.template === template.id)
+      .map((provider) => provider.kind),
+  )
+  return supportedKinds(template).filter((kind) => !taken.has(kind))
+}
+
+/** 设置页目录分组：按类别，可选搜索与排除已添加的服务。 */
 export function catalogGroups(
   catalog: readonly ProviderTemplate[],
   query = '',
+  providers?: readonly ProviderConfig[],
 ): readonly { readonly category: ProviderCategory; readonly templates: ProviderTemplate[] }[] {
   const q = query.trim().toLowerCase()
   const matches = (t: ProviderTemplate) =>
-    q === '' ||
-    t.displayName.toLowerCase().includes(q) ||
-    t.id.toLowerCase().includes(q) ||
-    hostOf(t.baseUrl).includes(q)
+    catalogMatches(t, q) && (providers === undefined || !isCatalogTemplateTaken(t.id, providers))
   return CATEGORIES.map((category) => ({
     category,
     templates: catalog.filter((t) => t.category === category && matches(t)),
   })).filter((group) => group.templates.length > 0)
 }
+
+export { supportedKinds, baseUrlForKind, defaultProviderIdForKind }
 
 /** 地址的主机名（列表中显示），解析不了时原样返回。 */
 export function hostOf(url: string): string {
@@ -248,10 +278,22 @@ export function newDraftForTemplate(
   template: ProviderTemplate,
   providers: readonly ProviderConfig[],
   locale = '',
+  kind: ProviderKind = template.kind,
 ): ProviderDraft {
+  const baseUrl = baseUrlForKind(template, kind, locale)
+  const compat =
+    kind === 'openai' && template.compat
+      ? { ...template.compat }
+      : kind === template.kind && template.compat
+        ? { ...template.compat }
+        : undefined
   return {
-    ...newDraft(template, locale),
+    kind,
     displayName: uniqueDisplayName(template.displayName, providers),
+    baseUrl,
+    template: template.id,
+    compat,
+    models: kind === template.kind ? template.models.map((model) => ({ ...model })) : [],
   }
 }
 

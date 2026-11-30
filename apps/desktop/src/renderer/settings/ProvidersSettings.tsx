@@ -1,13 +1,11 @@
 /**
  * 设置页“模型供应商”（M2-10、ADR-0050）。
  *
- * - 顶部按接口格式分标签（Anthropic / OpenAI / Gemini），标签右侧“添加供应商”。
- * - 每个标签下是供应商卡片；点名称或编辑按钮打开弹窗，删除也在卡片上。
- * - 添加时从目录选服务，按“模型厂商 / 聚合平台与中转 / 本机运行”分组，不必先知道接口格式：
- *   搜索框下方是常用中转/厂商与三种自定义协议的图标行；目录项预填地址、接口格式、名称与兼容参数，
- *   已知服务进入后通常只需粘贴 Key（名称与 Base URL 收进「高级」）。没有预置模型的服务在填入 Key 后
- *   自动拉取模型列表并启用建议的模型。协议图标进入完整自定义表单（名称 + Base URL + Key）。
- *   目录可由供应商插件（只有数据的 JSON 文件）扩展，插件在同一个对话框里安装与卸载。
+ * - 主界面自上而下：已添加的供应商卡片；可添加目录（模型厂商 / 聚合平台与中转 / 本机运行，三列格点）；
+ *   页脚「自定义供应商」与供应商插件管理。不再用按接口格式的标签或“添加供应商”目录弹窗作主路径。
+ * - 点未配置的目录项打开编辑弹窗，已知服务通常只需粘贴 Key（名称与 Base URL 在「高级」）；
+ *   多协议中转可选接口格式，每种格式保存为独立供应商。没有预置模型的服务在填入 Key 后自动拉取模型列表。
+ *   目录可由供应商插件（只有数据的 JSON 文件）扩展。
  * - 弹窗分两段：上方「接入」在已知服务路径只收 Key（及必要的区域等字段）与测试连接；
  *   自定义路径另收名称与 Base URL。下方「模型」是主内容——拉取到的与已配置的合并成可换行的卡片网格，
  *   每张卡片压成单行：左开关与显示名称，右侧弱化元信息与纯图标编辑；型号 ID 只留在参数弹窗。
@@ -43,7 +41,6 @@ import {
   Cpu,
   ExternalLink,
   FileUp,
-  Plug,
   Plus,
   Puzzle,
   RefreshCw,
@@ -54,15 +51,7 @@ import {
   TriangleAlert,
   X,
 } from 'lucide-react'
-import {
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type ReactNode,
-} from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { translateError } from '@cairn/i18n'
 import { useTranslation } from 'react-i18next'
 import type { CredentialStatus, ProviderTestResult } from '../session-store.js'
@@ -82,14 +71,16 @@ import {
   Spinner,
   Switch,
 } from '../ui/index.js'
-import { inputClass, selectClass, SettingsEmpty } from './Field.js'
+import { inputClass, selectClass } from './Field.js'
 import { DeepseekIcon, ProviderBrandIcon } from './ProviderBrandIcon.js'
 import {
   BRAND_TEMPLATES,
+  baseUrlForKind,
   catalogGroups,
   catalogOf,
   configOf,
   credentialRefFor,
+  defaultProviderIdForKind,
   draftOf,
   enabledModelIdsOf,
   formatTokens,
@@ -104,8 +95,10 @@ import {
   newDraftForTemplate,
   problemsOf,
   profileFrom,
+  remainingKindsForTemplate,
   slugId,
   sourceOf,
+  supportedKinds,
   templatesOf,
   testTargetOf,
   uniqueProviderId,
@@ -131,10 +124,6 @@ function failuresOf(outcomes: TestSummary | undefined) {
 }
 
 const KINDS: readonly ProviderKind[] = ['anthropic', 'openai', 'gemini']
-/** 目录图标行里的自定义协议顺序（OpenAI → Anthropic → Gemini），与标签栏 KINDS 分开。 */
-const CUSTOM_PROTOCOL_KINDS: readonly ProviderKind[] = ['openai', 'anthropic', 'gemini']
-/** 搜索下方快捷图标：常用中转/厂商，再经分隔线接自定义协议。 */
-const QUICK_TEMPLATE_IDS = ['openrouter', 'siliconflow', 'vercel', 'deepseek'] as const
 const MAX_TOKENS_FIELDS = ['max_tokens', 'max_completion_tokens'] as const
 const THINKING_FORMATS: readonly ThinkingFormat[] = [
   'openai',
@@ -370,25 +359,35 @@ function DeleteProvider({
 
 function ProviderCard({
   provider,
+  template,
   iconSource,
   isDefault,
   keyStatus,
   result,
+  providers,
   onEdit,
   onDelete,
+  onAddProtocol,
 }: {
   readonly provider: ProviderConfig
+  readonly template: ProviderTemplate | undefined
   readonly iconSource: IconSource | undefined
   readonly isDefault: boolean
   readonly keyStatus: KeyStatus | undefined
   readonly result: TestSummary | undefined
+  readonly providers: readonly ProviderConfig[]
   readonly onEdit: () => void
   readonly onDelete: () => void
+  readonly onAddProtocol: (template: ProviderTemplate, kind: ProviderKind) => void
 }) {
   const { t } = useTranslation('settings')
   const enabled = provider.models.filter((model) => model.enabled !== false).length
   const missingKey = provider.credentialRef !== undefined && keyStatus?.configured === false
   const failed = failuresOf(result)
+  const remaining = template ? remainingKindsForTemplate(template, providers) : []
+  const showProtocol =
+    (template !== undefined && supportedKinds(template).length > 1) ||
+    providers.filter((p) => p.displayName === provider.displayName).length > 1
   return (
     <li className="group flex items-center gap-3 rounded-card bg-raise px-4 py-3 shadow-raise transition-colors hover:bg-sunk">
       <Logo
@@ -414,6 +413,7 @@ function ProviderCard({
         </span>
       </button>
       <span className="flex shrink-0 items-center gap-2.5 text-note text-muted">
+        {showProtocol && <SmallTag>{t(`providers.kind.${provider.kind}.name`)}</SmallTag>}
         {isDefault && <Tag tone="ok">{t('providers.default')}</Tag>}
         {missingKey && <Tag tone="warn">{t('providers.noKey')}</Tag>}
         {result &&
@@ -422,6 +422,16 @@ function ProviderCard({
           ) : (
             <Status tone="ok">{t('providers.status.ok')}</Status>
           ))}
+        {template && remaining.length > 0 && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 text-note"
+            onClick={() => onAddProtocol(template, remaining[0]!)}
+          >
+            {t('providers.addOtherProtocol')}
+          </Button>
+        )}
       </span>
       <span className="flex shrink-0 items-center gap-0.5">
         <IconButton label={t('providers.edit')} size="icon-sm" onClick={onEdit}>
@@ -430,71 +440,6 @@ function ProviderCard({
         <DeleteProvider compact name={provider.displayName} onConfirm={onDelete} />
       </span>
     </li>
-  )
-}
-
-function KindTabs({
-  value,
-  counts,
-  onChange,
-}: {
-  readonly value: ProviderKind
-  readonly counts: Readonly<Record<ProviderKind, number>>
-  readonly onChange: (kind: ProviderKind) => void
-}) {
-  const { t } = useTranslation('settings')
-  // 按 WAI-ARIA 的 tabs 模式：← / → 在接口格式间移动并切换，Home / End 跳到两端。
-  const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-    const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
-    if (buttons.length === 0) return
-    event.preventDefault()
-    const current = buttons.indexOf(document.activeElement as HTMLButtonElement)
-    const selected = buttons.findIndex((button) => button.getAttribute('aria-selected') === 'true')
-    const from = current === -1 ? Math.max(selected, 0) : current
-    const next =
-      event.key === 'Home'
-        ? 0
-        : event.key === 'End'
-          ? buttons.length - 1
-          : event.key === 'ArrowLeft'
-            ? (from - 1 + buttons.length) % buttons.length
-            : (from + 1) % buttons.length
-    buttons[next]?.focus()
-    const kind = KINDS[next]
-    if (kind !== undefined && kind !== value) onChange(kind)
-  }
-  return (
-    <div
-      role="tablist"
-      aria-label={t('providers.field.kind')}
-      onKeyDown={keyDown}
-      className="flex min-w-0 flex-wrap items-center gap-1 rounded-item bg-sunk2 p-0.5"
-    >
-      {KINDS.map((kind) => {
-        const selected = kind === value
-        return (
-          <button
-            key={kind}
-            type="button"
-            role="tab"
-            aria-selected={selected}
-            tabIndex={selected ? 0 : -1}
-            onClick={() => onChange(kind)}
-            className={cn(
-              'inline-flex h-8 items-center gap-2 rounded-[7px] px-3 text-[12.5px] text-muted transition-colors hover:text-fg',
-              selected && 'bg-raise font-medium text-fg shadow-1',
-            )}
-          >
-            <span aria-hidden className="flex size-4 items-center justify-center text-fg">
-              <ProviderBrandIcon kind={kind} className="size-3.5" />
-            </span>
-            {t(`providers.kind.${kind}.name`)}
-            <span className="tabular text-[11px] text-faint">{counts[kind]}</span>
-          </button>
-        )
-      })}
-    </div>
   )
 }
 
@@ -730,8 +675,12 @@ function TestBar({
   )
 }
 
-/** 添加供应商时选中的服务：目录项带模板 id，自定义只有接口格式。 */
-type AddChoice = { readonly kind: ProviderKind; readonly template?: string }
+/** 从目录或自定义进入编辑：目录项带模板 id 与可选的接口格式。 */
+type EditorLaunch = {
+  readonly kind: ProviderKind
+  readonly template?: string
+  readonly reuseCredentialRef?: string
+}
 
 const pickRowClass =
   'flex w-full items-center gap-2.5 rounded-[10px] bg-sunk px-2.5 py-2.5 text-left transition-colors hover:bg-hover'
@@ -877,7 +826,14 @@ interface PluginPreview {
 
 /** 一个服务会收到 Key 的地址：默认地址与各接入点，去重。 */
 const addressesOf = (template: ProviderTemplate): readonly string[] => [
-  ...new Set([template.baseUrl, ...(template.regions ?? []).map((region) => region.baseUrl)]),
+  ...new Set([
+    template.baseUrl,
+    ...(template.regions ?? []).map((region) => region.baseUrl),
+    ...supportedKinds(template).flatMap((kind) => {
+      const url = template.kindBaseUrls?.[kind]
+      return url ? [url] : []
+    }),
+  ]),
 ]
 
 function PluginPreviewDialog({
@@ -1294,155 +1250,75 @@ function ProviderPlugins() {
   )
 }
 
-const quickIconButtonClass =
-  'relative shrink-0 rounded-[9px] transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)] focus-visible:ring-offset-1 focus-visible:ring-offset-[color:var(--raise)]'
-
-/** 搜索下方的快捷图标行：左侧常用中转/厂商，右侧带 “+” 的自定义协议。 */
-function CatalogQuickPicks({
-  catalog,
-  onPick,
-}: {
-  readonly catalog: readonly ProviderTemplate[]
-  readonly onPick: (choice: AddChoice) => void
-}) {
-  const { t } = useTranslation('settings')
-  const quick = QUICK_TEMPLATE_IDS.flatMap((id) => {
-    const template = findTemplateIn(catalog, id)
-    return template ? [template] : []
-  })
-  return (
-    <div
-      role="group"
-      aria-label={t('providers.add.quickPicks')}
-      className="mt-3 flex flex-wrap items-center gap-2"
-    >
-      {quick.map((template) => (
-        <button
-          key={template.id}
-          type="button"
-          title={template.displayName}
-          aria-label={template.displayName}
-          onClick={() => onPick({ kind: template.kind, template: template.id })}
-          className={quickIconButtonClass}
-        >
-          <Logo
-            name={template.displayName}
-            kind={template.kind}
-            template={template.id}
-            source={iconSourceOf(template)}
-            size={36}
-          />
-        </button>
-      ))}
-      <span aria-hidden className="mx-0.5 h-6 w-px shrink-0 bg-[color:var(--hair2)]" />
-      {CUSTOM_PROTOCOL_KINDS.map((kind) => {
-        const format = t(`providers.kind.${kind}.name`)
-        return (
-          <button
-            key={kind}
-            type="button"
-            title={t('providers.add.compatible', { format })}
-            aria-label={t('providers.add.genericFor', { format })}
-            onClick={() => onPick({ kind })}
-            className={quickIconButtonClass}
-          >
-            <Logo name={format} kind={kind} size={36} />
-            <span
-              aria-hidden
-              className="absolute -right-0.5 -bottom-0.5 flex size-3.5 items-center justify-center rounded-full bg-fg text-[9px] leading-none font-semibold text-paper shadow-[0_0_0_1.5px_var(--raise)]"
-            >
-              +
-            </span>
-          </button>
-        )
-      })}
-    </div>
-  )
-}
-
-/**
- * 添加供应商：从目录选服务，按“模型厂商 / 聚合平台与中转 / 本机运行”分组，可搜索。
- *
- * 点目录项或上方常用图标，直接用模板预填地址、接口格式、模型与兼容参数，进入后通常只需粘贴 Key；
- * 点带 “+” 的协议图标得到空白自定义草稿。每一项都是普通按钮，单击（或键盘 Enter / 空格）就进入编辑弹窗，
- * 没有“先选中再下一步”。底部是供应商插件的安装与管理。
- */
-function AddProviderDialog({
-  open,
+/** 设置页「可添加」目录：三列格点、按类别分组、排除已配置的服务。 */
+function AvailableCatalogSection({
   catalog,
   plugins,
+  providers,
   onPick,
-  onClose,
 }: {
-  readonly open: boolean
   readonly catalog: readonly ProviderTemplate[]
   readonly plugins: readonly ProviderPluginInfo[]
-  readonly onPick: (choice: AddChoice) => void
-  readonly onClose: () => void
+  readonly providers: readonly ProviderConfig[]
+  readonly onPick: (choice: EditorLaunch) => void
 }) {
   const { t } = useTranslation('settings')
   const [query, setQuery] = useState('')
-  useEffect(() => {
-    if (!open) setQuery('')
-  }, [open])
-  const groups = catalogGroups(catalog, query)
+  const groups = catalogGroups(catalog, query, providers)
   const pluginNames = new Map(plugins.map((plugin) => [plugin.id, plugin.name]))
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="flex max-h-[calc(100dvh-48px)] w-[min(640px,calc(100vw-32px))] flex-col gap-0 overflow-hidden p-0">
-        <header className="shrink-0 px-6 pt-5 pb-3">
-          <DialogTitle>{t('providers.add.pickService')}</DialogTitle>
-          <DialogDescription>{t('providers.add.pickServiceHint')}</DialogDescription>
-          <div className="relative mt-4">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-faint" />
-            <input
-              type="search"
-              aria-label={t('providers.add.search')}
-              placeholder={t('providers.add.search')}
-              value={query}
-              autoComplete="off"
-              spellCheck={false}
-              onChange={(event) => setQuery(event.target.value)}
-              className={cn(inputClass, 'pl-8')}
-            />
+    <section aria-label={t('providers.section.available')} className="mt-8 flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="text-[13px] font-medium text-fg">{t('providers.section.available')}</h2>
+        <span className="flex-1" />
+        <div className="relative w-full min-w-[12rem] max-w-[220px]">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-faint" />
+          <input
+            type="search"
+            aria-label={t('providers.add.search')}
+            placeholder={t('providers.add.search')}
+            value={query}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(event) => setQuery(event.target.value)}
+            className={cn(inputClass, 'h-8 pl-8 text-[12.5px]')}
+          />
+        </div>
+      </div>
+      <div role="group" aria-label={t('providers.add.serviceList')} className="flex flex-col gap-4">
+        {groups.map((group) => (
+          <div key={group.category} className="flex flex-col gap-1.5">
+            <h3 className="px-0.5 text-[11.5px] font-medium text-muted">
+              {t(`providers.category.${group.category}`)}
+            </h3>
+            <ul className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+              {group.templates.map((template) => (
+                <ServiceTile
+                  key={template.id}
+                  template={template}
+                  pluginName={
+                    template.pluginId !== undefined
+                      ? (pluginNames.get(template.pluginId) ?? template.pluginId)
+                      : undefined
+                  }
+                  onPick={() =>
+                    onPick({
+                      kind: template.kind,
+                      template: template.id,
+                    })
+                  }
+                />
+              ))}
+            </ul>
           </div>
-          <CatalogQuickPicks catalog={catalog} onPick={onPick} />
-        </header>
-        <div
-          role="group"
-          aria-label={t('providers.add.serviceList')}
-          className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 pb-4"
-        >
-          {groups.map((group) => (
-            <section key={group.category} className="flex flex-col gap-1.5">
-              <h3 className="px-1 text-[11.5px] font-medium text-muted">
-                {t(`providers.category.${group.category}`)}
-              </h3>
-              <ul className="grid gap-1.5 sm:grid-cols-2">
-                {group.templates.map((template) => (
-                  <ServiceTile
-                    key={template.id}
-                    template={template}
-                    pluginName={
-                      template.pluginId !== undefined
-                        ? (pluginNames.get(template.pluginId) ?? template.pluginId)
-                        : undefined
-                    }
-                    onPick={() => onPick({ kind: template.kind, template: template.id })}
-                  />
-                ))}
-              </ul>
-            </section>
-          ))}
-          {groups.length === 0 && (
-            <p className="px-1 py-2 text-note text-muted">{t('providers.add.noMatch')}</p>
-          )}
-        </div>
-        <div className="shrink-0 border-t border-hair px-6 pt-3 pb-5">
-          <ProviderPlugins />
-        </div>
-      </DialogContent>
-    </Dialog>
+        ))}
+        {groups.length === 0 && (
+          <p className="px-0.5 py-2 text-note text-muted">
+            {query.trim() !== '' ? t('providers.add.noMatch') : t('providers.available.allAdded')}
+          </p>
+        )}
+      </div>
+    </section>
   )
 }
 
@@ -1875,6 +1751,7 @@ function ProviderEditor({
   catalog,
   keyStatus,
   result,
+  reuseCredentialRef,
   onResult,
   onSaved,
   onCancel,
@@ -1886,6 +1763,8 @@ function ProviderEditor({
   readonly catalog: readonly ProviderTemplate[]
   readonly keyStatus: KeyStatus | undefined
   readonly result: TestSummary | undefined
+  /** 添加同一服务的另一协议时沿用已有凭据引用。 */
+  readonly reuseCredentialRef?: string | undefined
   readonly onResult: (result: TestSummary | undefined) => void
   readonly onSaved: (providerId: string | undefined) => void
   readonly onCancel: () => void
@@ -1930,22 +1809,6 @@ function ProviderEditor({
   )
 
   const [newKeyStatus, setNewKeyStatus] = useState<KeyStatus | undefined>()
-  const id = saved?.id ?? uniqueProviderId(draft.template ?? slugId(draft.displayName), providers)
-  useEffect(() => {
-    if (saved) return
-    let cancelled = false
-    // P2-4：id 由 displayName 推导，输入名称时每个字都会变。防抖后再查状态，
-    // 输入停顿 300ms 才发一次 IPC；旧状态保留到新结果回来，避免输入时闪烁。
-    const timer = setTimeout(() => {
-      void credentialStatus(id).then((status) => {
-        if (!cancelled) setNewKeyStatus(status)
-      })
-    }, 300)
-    return () => {
-      cancelled = true
-      clearTimeout(timer)
-    }
-  }, [saved, id, credentialStatus])
 
   const problems = problemsOf(draft)
   const valid = Object.keys(problems).length === 0
@@ -1973,6 +1836,30 @@ function ProviderEditor({
   const unsaved = saved ? dirty : touched || typedSecret !== undefined
   const templates = templatesOf(draft.kind, catalog)
   const template = findTemplateIn(catalog, draft.template)
+  const templateKinds = template ? supportedKinds(template) : []
+  const id =
+    saved?.id ??
+    (template
+      ? uniqueProviderId(defaultProviderIdForKind(template, draft.kind), providers)
+      : uniqueProviderId(draft.template ?? slugId(draft.displayName), providers))
+  const keyReady =
+    template?.requiresKey === false ||
+    typedSecret !== undefined ||
+    (saved ? keyStatus : newKeyStatus)?.configured === true ||
+    (reuseCredentialRef !== undefined && typedSecret === undefined)
+  useEffect(() => {
+    if (saved) return
+    let cancelled = false
+    const timer = setTimeout(() => {
+      void credentialStatus(id).then((status) => {
+        if (!cancelled) setNewKeyStatus(status)
+      })
+    }, 300)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [saved, id, credentialStatus])
   /** 已知目录服务：主表只贴 Key；名称与 Base URL 放进高级区。自定义协议走完整表单。 */
   const keyOnly = template !== undefined
   const region = template ? regionOf(template, draft.baseUrl.trim()) : undefined
@@ -2040,8 +1927,23 @@ function ProviderEditor({
     onResult(outcomes.length > 0 ? outcomes : undefined)
   }
 
-  const testOne = () => {
-    const target = testTargetOf(draft.models, defaultModelId)
+  const testOne = async () => {
+    let target = testTargetOf(draft.models, defaultModelId)
+    if (target === undefined && autoFetch && keyReady && valid && template) {
+      const next = await fetchModels(config(), typedSecret)
+      if (next?.ok && next.models.length > 0) {
+        const ids = next.models.map((model) => model.id)
+        const suggested = suggestedModelIds(template, ids)
+        const picked = suggested.length > 0 ? suggested : [ids[0]!]
+        const added = picked.flatMap((modelId) => {
+          const remote = next.models.find((model) => model.id === modelId)
+          return remote ? [profileFrom(remote, draft.template, catalog)] : []
+        })
+        setDraft((current) => ({ ...current, catalog: next.models, models: added }))
+        target = testTargetOf(added, defaultModelId) ?? added[0]?.id
+      }
+    }
+    if (target === undefined) target = testTargetOf(draft.models, defaultModelId)
     if (target !== undefined) void runTests([target])
   }
 
@@ -2171,7 +2073,11 @@ function ProviderEditor({
   const editingModel = draft.models.find((model) => model.id === editingModelId)
 
   const save = async () => {
-    const credentialRef = credentialRefFor(saved, id, template, typedSecret !== undefined)
+    const credentialRef =
+      saved?.credentialRef ??
+      (reuseCredentialRef && typedSecret === undefined
+        ? reuseCredentialRef
+        : credentialRefFor(saved, id, template, typedSecret !== undefined))
     const next = configOf(draft, id, credentialRef)
     const cleaned: ProviderConfig = {
       ...next,
@@ -2273,6 +2179,55 @@ function ProviderEditor({
               {/* 已知服务：主路径只贴 Key（区域等额外字段仍可留在主表）；自定义才展示名称与 Base URL。 */}
               <div className="flex flex-col gap-3">
                 {!keyOnly && (
+                  <Labeled label={t('providers.field.kind')}>
+                    <SegmentedControl
+                      label={t('providers.field.kind')}
+                      value={draft.kind}
+                      options={KINDS.map((kind) => ({
+                        value: kind,
+                        label: t(`providers.kind.${kind}.name`),
+                      }))}
+                      onChange={(kind) => {
+                        update({ kind, catalog: undefined })
+                        onResult(undefined)
+                      }}
+                      className="w-fit"
+                    />
+                  </Labeled>
+                )}
+                {keyOnly && templateKinds.length > 1 && (
+                  <Labeled label={t('providers.field.apiFormat')}>
+                    <SegmentedControl
+                      label={t('providers.field.apiFormat')}
+                      value={draft.kind}
+                      options={templateKinds.map((kind) => ({
+                        value: kind,
+                        label: t(`providers.kind.${kind}.name`),
+                      }))}
+                      onChange={(kind) => {
+                        if (!template) return
+                        const nextUrl = baseUrlForKind(template, kind, settings?.locale ?? '')
+                        const nextCompat =
+                          kind === 'openai' && template.compat
+                            ? { ...template.compat }
+                            : kind === template.kind && template.compat
+                              ? { ...template.compat }
+                              : undefined
+                        update({
+                          kind,
+                          baseUrl: nextUrl,
+                          compat: nextCompat,
+                          catalog: undefined,
+                          models:
+                            kind === template.kind ? template.models.map((m) => ({ ...m })) : [],
+                        })
+                        onResult(undefined)
+                      }}
+                      className="w-fit"
+                    />
+                  </Labeled>
+                )}
+                {!keyOnly && (
                   <div className="grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
                     <Labeled label={t('providers.field.name')} labelFor={nameId}>
                       <input
@@ -2339,17 +2294,19 @@ function ProviderEditor({
                   }}
                 />
               </div>
-              <div className="border-t border-hair pt-3">
-                <TestBar
-                  outcomes={result}
-                  testing={testing}
-                  progress={testProgress}
-                  disabled={!valid || enabledCount === 0}
-                  enabledCount={enabledCount}
-                  onTest={testOne}
-                  onTestAll={testAll}
-                />
-              </div>
+              {(keyReady || !keyOnly) && (
+                <div className="border-t border-hair pt-3">
+                  <TestBar
+                    outcomes={result}
+                    testing={testing}
+                    progress={testProgress}
+                    disabled={!valid || !keyReady || (enabledCount === 0 && !autoFetch)}
+                    enabledCount={enabledCount}
+                    onTest={() => void testOne()}
+                    onTestAll={testAll}
+                  />
+                </div>
+              )}
             </div>
           </section>
 
@@ -2612,10 +2569,14 @@ export function ProvidersSettings() {
   const updateSettings = useSessionStore((s) => s.updateSettings)
   const credentialStatus = useSessionStore((s) => s.credentialStatus)
   const providers = settings?.providers ?? []
-  const [activeKind, setActiveKind] = useState<ProviderKind | undefined>()
-  const [addOpen, setAddOpen] = useState(false)
+  const [pluginsOpen, setPluginsOpen] = useState(false)
   const [editor, setEditor] = useState<
-    { readonly saved: ProviderConfig | undefined; readonly draft: ProviderDraft } | undefined
+    | {
+        readonly saved: ProviderConfig | undefined
+        readonly draft: ProviderDraft
+        readonly reuseCredentialRef?: string | undefined
+      }
+    | undefined
   >()
   const [results, setResults] = useState<Readonly<Record<string, TestSummary>>>({})
   const [keys, setKeys] = useState<Readonly<Record<string, KeyStatus>>>({})
@@ -2648,32 +2609,33 @@ export function ProvidersSettings() {
     }
   }, [refList, credentialStatus, keysVersion])
 
-  const kind = activeKind ?? providers[0]?.kind ?? 'openai'
-  const counts = useMemo<Record<ProviderKind, number>>(
-    () => ({
-      anthropic: providers.filter((p) => p.kind === 'anthropic').length,
-      openai: providers.filter((p) => p.kind === 'openai').length,
-      gemini: providers.filter((p) => p.kind === 'gemini').length,
-    }),
-    [providers],
-  )
-  const visible = providers.filter((provider) => provider.kind === kind)
-
   const resultKey = editor?.saved?.id ?? (editor ? '\u0000new' : undefined)
 
-  const openAdd = () => {
-    void loadProviderPlugins()
-    setAddOpen(true)
-  }
-
-  const addProvider = (choice: AddChoice) => {
+  const openCatalog = (choice: EditorLaunch) => {
     const template = findTemplateIn(catalog, choice.template)
     const draft = template
-      ? newDraftForTemplate(template, providers, i18n.language)
+      ? newDraftForTemplate(template, providers, i18n.language, choice.kind)
       : genericDraftFor(choice.kind, t('providers.add.genericName'), providers)
-    setActiveKind(choice.kind)
-    setAddOpen(false)
-    setEditor({ saved: undefined, draft })
+    setEditor({
+      saved: undefined,
+      draft,
+      ...(choice.reuseCredentialRef ? { reuseCredentialRef: choice.reuseCredentialRef } : {}),
+    })
+  }
+
+  const openCustom = () =>
+    setEditor({
+      saved: undefined,
+      draft: genericDraftFor('openai', t('providers.add.genericName'), providers),
+    })
+
+  const openAddProtocol = (template: ProviderTemplate, kind: ProviderKind) => {
+    const sibling = providers.find((provider) => provider.template === template.id)
+    setEditor({
+      saved: undefined,
+      draft: newDraftForTemplate(template, providers, i18n.language, kind),
+      reuseCredentialRef: sibling?.credentialRef,
+    })
   }
 
   const openEdit = (provider: ProviderConfig) =>
@@ -2696,38 +2658,63 @@ export function ProvidersSettings() {
         description={t('section.providers.description')}
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <KindTabs value={kind} counts={counts} onChange={setActiveKind} />
-        <Button variant="primary" onClick={openAdd}>
-          <Plus />
-          {t('providers.add')}
-        </Button>
-      </div>
+      <section aria-label={t('providers.section.added')} className="flex flex-col gap-2">
+        <h2 className="text-[13px] font-medium text-fg">{t('providers.section.added')}</h2>
+        {providers.length === 0 ? (
+          <p className="rounded-card bg-sunk/60 px-4 py-6 text-note text-muted">
+            {t('providers.empty')}
+          </p>
+        ) : (
+          <ul aria-label={t('providers.list')} className="flex flex-col gap-2">
+            {providers.map((provider) => {
+              const found = findTemplateIn(catalog, provider.template)
+              return (
+                <ProviderCard
+                  key={provider.id}
+                  provider={provider}
+                  template={found}
+                  iconSource={found ? iconSourceOf(found) : undefined}
+                  providers={providers}
+                  isDefault={settings?.defaultModel?.providerId === provider.id}
+                  keyStatus={provider.credentialRef ? keys[provider.credentialRef] : undefined}
+                  result={results[provider.id]}
+                  onEdit={() => openEdit(provider)}
+                  onDelete={() => void removeProvider(provider)}
+                  onAddProtocol={openAddProtocol}
+                />
+              )
+            })}
+          </ul>
+        )}
+      </section>
 
-      {visible.length === 0 ? (
-        <SettingsEmpty
-          icon={<Plug />}
-          title={t('providers.emptyTabTitle')}
-          description={t('providers.emptyTabDescription')}
-        />
-      ) : (
-        <ul aria-label={t('providers.list')} className="flex flex-col gap-2">
-          {visible.map((provider) => (
-            <ProviderCard
-              key={provider.id}
-              provider={provider}
-              iconSource={(() => {
-                const found = findTemplateIn(catalog, provider.template)
-                return found ? iconSourceOf(found) : undefined
-              })()}
-              isDefault={settings?.defaultModel?.providerId === provider.id}
-              keyStatus={provider.credentialRef ? keys[provider.credentialRef] : undefined}
-              result={results[provider.id]}
-              onEdit={() => openEdit(provider)}
-              onDelete={() => void removeProvider(provider)}
-            />
-          ))}
-        </ul>
+      <AvailableCatalogSection
+        catalog={catalog}
+        plugins={plugins}
+        providers={providers}
+        onPick={openCatalog}
+      />
+
+      <footer className="mt-8 flex flex-wrap items-center gap-2 border-t border-hair pt-4">
+        <Button variant="ghost" size="sm" onClick={openCustom}>
+          <Plus />
+          {t('providers.custom')}
+        </Button>
+        <span className="flex-1" />
+        <Button
+          variant="ghost"
+          size="sm"
+          className="text-muted"
+          onClick={() => setPluginsOpen((v) => !v)}
+        >
+          <Puzzle />
+          {t('providers.plugins.footer')}
+        </Button>
+      </footer>
+      {pluginsOpen && (
+        <div className="mt-3 border-t border-hair pt-4">
+          <ProviderPlugins />
+        </div>
       )}
 
       {editor && (
@@ -2737,7 +2724,14 @@ export function ProvidersSettings() {
           initialDraft={editor.draft}
           providers={providers}
           catalog={catalog}
-          keyStatus={editor.saved?.credentialRef ? keys[editor.saved.credentialRef] : undefined}
+          reuseCredentialRef={editor.reuseCredentialRef}
+          keyStatus={
+            editor.saved?.credentialRef
+              ? keys[editor.saved.credentialRef]
+              : editor.reuseCredentialRef
+                ? keys[editor.reuseCredentialRef]
+                : undefined
+          }
           result={resultKey ? results[resultKey] : undefined}
           onResult={(result) =>
             setResults((all) => {
@@ -2757,19 +2751,10 @@ export function ProvidersSettings() {
             })
             setEditor(undefined)
             setKeysVersion((v) => v + 1)
-            if (providerId) setActiveKind(editor.draft.kind)
           }}
           onCancel={() => setEditor(undefined)}
         />
       )}
-
-      <AddProviderDialog
-        open={addOpen}
-        catalog={catalog}
-        plugins={plugins}
-        onPick={addProvider}
-        onClose={() => setAddOpen(false)}
-      />
     </>
   )
 }

@@ -162,6 +162,8 @@ function templateOf(
   const template: ProviderTemplate = {
     id: `${pluginId}.${entry.id}`,
     kind: entry.kind,
+    ...(entry.kinds ? { kinds: entry.kinds } : {}),
+    ...(entry.kindBaseUrls ? { kindBaseUrls: entry.kindBaseUrls } : {}),
     category: entry.category ?? 'relay',
     displayName: entry.name,
     baseUrl: entry.baseUrl,

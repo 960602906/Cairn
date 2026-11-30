@@ -76,7 +76,6 @@ async function openModelSection(window: Page, opts: { enterSettings?: boolean } 
     await window.getByRole('button', { name: /^设置/ }).click()
   }
   await window.getByRole('button', { name: /^模型供应商/ }).click()
-  await window.getByRole('tab', { name: /OpenAI/ }).click()
   await window
     .getByRole('list', { name: '已配置的供应商' })
     .getByRole('button', { name: /^OpenAI/ })

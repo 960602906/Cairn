@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { ProviderTemplateSpec, type ProviderConfig } from '@cairn/protocol'
 import {
   DEEPSEEK_COMPAT,
+  baseUrlForKind,
+  defaultProviderIdForKind,
   findTemplate,
   findTemplateIn,
   hostModelConfig,
@@ -14,6 +16,7 @@ import {
   regionOf,
   resolveModel,
   suggestedModelIds,
+  supportedKinds,
   type ProviderTemplate,
 } from './provider-templates.js'
 
@@ -159,6 +162,32 @@ describe('provider catalog (ADR-0050)', () => {
       expect(template.homepage, template.id).toMatch(/^https:\/\//)
       expect(template.icon).toBeUndefined()
     }
+  })
+
+  it('lists supported kinds and derives per-kind provider ids', () => {
+    const openrouter = findTemplate('openrouter')!
+    expect(supportedKinds(findTemplate('deepseek')!)).toEqual(['openai'])
+    expect(supportedKinds(openrouter)).toEqual(['openai', 'anthropic'])
+    expect(defaultProviderIdForKind(openrouter, 'openai')).toBe('openrouter')
+    expect(defaultProviderIdForKind(openrouter, 'anthropic')).toBe('openrouter-anthropic')
+  })
+
+  it('uses the primary base URL when a secondary kind has no override', () => {
+    const dual: ProviderTemplate = {
+      ...findTemplate('deepseek')!,
+      kinds: ['openai', 'anthropic'] as const,
+    }
+    expect(baseUrlForKind(dual, 'anthropic')).toBe(dual.baseUrl)
+  })
+
+  it('declares OpenRouter OpenAI and Anthropic endpoints', () => {
+    const openrouter = findTemplate('openrouter')!
+    expect(openrouter.kinds).toEqual(['openai', 'anthropic'])
+    expect(openrouter.kindBaseUrls).toEqual({
+      openai: 'https://openrouter.ai/api/v1',
+      anthropic: 'https://openrouter.ai/api',
+    })
+    expect(isTemplateUrl(openrouter, 'https://openrouter.ai/api')).toBe(true)
   })
 
   it('covers the common vendors, relays and local servers', () => {
