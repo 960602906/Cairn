@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { PROVIDER_TEMPLATES, providerFromTemplate } from '@cairn/core'
 import { createI18n } from '@cairn/i18n'
 import { RpcError, type ProviderConfig, type Settings, type SettingsPatch } from '@cairn/protocol'
 import type { MainApi } from '../api.js'
@@ -244,6 +245,34 @@ describe('ProvidersSettings', () => {
     await waitFor(() => expect(updates).toHaveLength(2))
     expect(updates[1]).toEqual({ providers: [third], defaultModel: null })
     expect(providerButtons()).toHaveLength(1)
+  })
+
+  it('shows a protocol label when two providers share a display name', async () => {
+    setup({
+      providers: [
+        deepseek,
+        {
+          ...deepseek,
+          id: 'deepseek-2',
+          displayName: 'DeepSeek',
+          template: 'deepseek',
+          credentialRef: 'deepseek-2',
+        },
+      ],
+    })
+    await open()
+    expect(providerButtons()).toHaveLength(2)
+    expect(within(providerButtons()[0]!).getByText('OpenAI')).toBeTruthy()
+  })
+
+  it('shows when every catalog service is already configured', async () => {
+    const configured = PROVIDER_TEMPLATES.map((template) =>
+      providerFromTemplate(template, { id: template.id }),
+    )
+    setup({ providers: configured })
+    await open()
+    expect(screen.getByText('目录中的服务都已配置。')).toBeTruthy()
+    expect(within(catalogGroup()).queryByRole('button')).toBeNull()
   })
 
   it('shows added and available catalog sections on the main page', async () => {
@@ -1047,6 +1076,17 @@ describe('ProvidersSettings', () => {
     expect(within(card).getByLabelText('API Key')).toBeTruthy()
   })
 
+  it('lets custom providers pick the interface format on the form', async () => {
+    setup()
+    await open()
+    const card = await addCustomProvider('OpenAI')
+    const kind = within(card).getByRole('radiogroup', { name: '接口格式' })
+    await userEvent.click(within(kind).getByRole('radio', { name: 'Gemini' }))
+    expect(within(card).getByText('Gemini · 通用')).toBeTruthy()
+    await userEvent.click(within(kind).getByRole('radio', { name: 'Anthropic' }))
+    expect(within(card).getByText('Anthropic · 通用')).toBeTruthy()
+  })
+
   it('opens the custom protocol form from a protocol icon with name and Base URL', async () => {
     setup()
     await open()
@@ -1556,6 +1596,184 @@ describe('ProvidersSettings', () => {
       baseUrl: 'https://api.moonshot.ai/v1',
       keysUrl: 'https://platform.moonshot.ai/console/api-keys',
     })
+  })
+
+  it('toggles the plugins panel from the page footer', async () => {
+    setup()
+    await open()
+    expect(screen.queryByLabelText('供应商插件')).toBeNull()
+    await openPluginsPanel()
+    expect(screen.getByLabelText('供应商插件')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: '插件' }))
+    await waitFor(() => expect(screen.queryByLabelText('供应商插件')).toBeNull())
+  })
+
+  it('uses suggested models when testing a vendor before any models are saved', async () => {
+    const { request } = setup(
+      {},
+      {
+        'provider.models': () => ({
+          ok: true,
+          models: [{ id: 'kimi-k3' }, { id: 'stray-model' }],
+        }),
+        'provider.test': () => ({ ok: true, latencyMs: 55 }),
+      },
+    )
+    await open()
+    const card = await addService(/^Kimi/)
+    await userEvent.type(within(card).getByLabelText('API Key'), 'sk-kimi')
+    await userEvent.click(within(card).getByRole('button', { name: '测试连接' }))
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        'provider.test',
+        expect.objectContaining({ modelId: 'kimi-k3' }),
+        { timeoutMs: 60_000 },
+      ),
+    )
+  })
+
+  it('does not call provider.test when model fetch fails during test', async () => {
+    const { request } = setup(
+      {},
+      { 'provider.models': () => ({ ok: false, error: { code: 'network.error' } }) },
+    )
+    await open()
+    const card = await addService(/^OpenRouter/)
+    await userEvent.type(within(card).getByLabelText('API Key'), 'sk-or-bad')
+    await userEvent.click(within(card).getByRole('button', { name: '测试连接' }))
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        'provider.models',
+        expect.objectContaining({ secret: 'sk-or-bad' }),
+        { timeoutMs: 60_000 },
+      ),
+    )
+    expect(request).not.toHaveBeenCalledWith('provider.test', expect.anything(), expect.anything())
+  })
+
+  it('fetches models during test connection when none are enabled yet', async () => {
+    const { request } = setup(
+      {},
+      {
+        'provider.models': () => ({
+          ok: true,
+          models: [{ id: 'meta-llama/llama-3.1-8b-instruct' }],
+        }),
+        'provider.test': () => ({ ok: true, latencyMs: 88 }),
+      },
+    )
+    await open()
+    const card = await addService(/^OpenRouter/)
+    await userEvent.type(within(card).getByLabelText('API Key'), 'sk-or-key')
+    await userEvent.click(within(card).getByRole('button', { name: '测试连接' }))
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        'provider.models',
+        expect.objectContaining({
+          provider: expect.objectContaining({ id: 'openrouter', template: 'openrouter' }),
+        }),
+        { timeoutMs: 60_000 },
+      ),
+    )
+    await waitFor(() => expect(within(card).getByText(/88 ms/)).toBeTruthy())
+    expect(request).toHaveBeenCalledWith(
+      'provider.test',
+      expect.objectContaining({
+        modelId: 'meta-llama/llama-3.1-8b-instruct',
+        secret: 'sk-or-key',
+      }),
+      { timeoutMs: 60_000 },
+    )
+  })
+
+  it('applies compat when switching back to the template primary kind', async () => {
+    const plugin = {
+      id: 'dual',
+      name: 'Dual Cloud',
+      templates: [
+        {
+          id: 'dual.gateway',
+          kind: 'openai' as const,
+          kinds: ['openai', 'anthropic'] as const,
+          kindBaseUrls: {
+            openai: 'https://gateway.dual.example/v1',
+            anthropic: 'https://api.anthropic.com',
+          },
+          category: 'relay' as const,
+          displayName: 'Dual Gateway',
+          baseUrl: 'https://gateway.dual.example/v1',
+          requiresKey: true,
+          compat: { maxTokensField: 'max_tokens' as const },
+          models: [],
+          modelDefaults: cap,
+          pluginId: 'dual',
+        },
+      ],
+    }
+    setup({}, { 'providerPlugin.list': () => ({ plugins: [plugin], skipped: [] }) })
+    await open()
+    const card = await addService(/^Dual Gateway/)
+    const format = within(card).getByRole('radiogroup', { name: '接口格式' })
+    await userEvent.click(within(format).getByRole('radio', { name: 'Anthropic' }))
+    await userEvent.click(within(format).getByRole('radio', { name: 'OpenAI' }))
+    await expandAdvanced(card)
+    expect((within(card).getByLabelText('输出上限字段') as HTMLSelectElement).value).toBe(
+      'max_tokens',
+    )
+  })
+
+  it('switches OpenRouter API format and updates the draft', async () => {
+    setup()
+    await open()
+    const card = await addService(/^OpenRouter/)
+    const format = within(card).getByRole('radiogroup', { name: '接口格式' })
+    await userEvent.click(within(format).getByRole('radio', { name: 'Anthropic' }))
+    await expandAdvanced(card)
+    expect((within(card).getByLabelText('Base URL') as HTMLInputElement).value).toBe(
+      'https://openrouter.ai/api',
+    )
+    await userEvent.click(within(format).getByRole('radio', { name: 'OpenAI' }))
+    await expandAdvanced(card)
+    expect((within(card).getByLabelText('Base URL') as HTMLInputElement).value).toBe(
+      'https://openrouter.ai/api/v1',
+    )
+  })
+
+  it('saves an added protocol with the sibling credential ref', async () => {
+    const { updates, request } = setup(
+      {
+        providers: [
+          {
+            id: 'openrouter',
+            kind: 'openai',
+            displayName: 'OpenRouter',
+            baseUrl: 'https://openrouter.ai/api/v1',
+            template: 'openrouter',
+            credentialRef: 'openrouter',
+            models: [],
+          },
+        ],
+      },
+      { 'provider.test': () => ({ ok: true, latencyMs: 12 }) },
+    )
+    await open()
+    const row = providerButtons()[0]!
+    await userEvent.click(within(row).getByRole('button', { name: '添加其他协议' }))
+    const card = screen.getByRole('dialog', { name: '新供应商' })
+    await userEvent.click(within(card).getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(updates).toHaveLength(1))
+    expect(updates[0]!.providers).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'openrouter', credentialRef: 'openrouter' }),
+        expect.objectContaining({
+          id: 'openrouter-anthropic',
+          kind: 'anthropic',
+          credentialRef: 'openrouter',
+          template: 'openrouter',
+        }),
+      ]),
+    )
+    expect(request).not.toHaveBeenCalledWith('credentials.set', expect.anything())
   })
 
   it('hides a catalog tile after a protocol is saved and offers another OpenRouter protocol', async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findTemplate } from '@cairn/core'
+import { findTemplate, PROVIDER_TEMPLATES } from '@cairn/core'
 import type { ProviderConfig } from '@cairn/protocol'
 import {
   catalogGroups,
@@ -19,6 +19,8 @@ import {
   modelDefaults,
   modelRowsOf,
   newDraft,
+  newDraftFor,
+  newDraftForTemplate,
   problemsOf,
   profileFrom,
   slugId,
@@ -90,6 +92,12 @@ describe('providers-model', () => {
     expect(catalogGroups(catalog, 'ACME')[0]!.templates.map((t) => t.id)).toEqual(['acme.gw'])
     expect(catalogGroups(catalog, 'bigmodel.cn')[0]!.templates.map((t) => t.id)).toEqual(['zhipu'])
     expect(catalogGroups(catalog, 'nothing-matches')).toEqual([])
+    const taken = PROVIDER_TEMPLATES.map((template) => ({
+      ...p(template.id),
+      template: template.id,
+      displayName: template.displayName,
+    }))
+    expect(catalogGroups(PROVIDER_TEMPLATES, '', taken).flatMap((g) => g.templates)).toEqual([])
     expect(isCatalogTemplateTaken('deepseek', [p('deepseek')])).toBe(false)
     expect(isCatalogTemplateTaken('deepseek', [{ ...p('x'), template: 'deepseek' }])).toBe(true)
     expect(isCatalogTemplateTaken('deepseek', [{ ...p('x'), template: 'deepseek' }])).toBe(true)
@@ -126,6 +134,30 @@ describe('providers-model', () => {
       icon: 'data:image/png;base64,AA',
     })
     expect(pluginIconSourceOf({ templates: [] })).toBeUndefined()
+  })
+
+  it('builds a draft for the default template with a unique display name', () => {
+    expect(newDraftFor([]).template).toBe('deepseek')
+    expect(newDraftFor([{ ...p('x'), displayName: 'DeepSeek' }]).displayName).toBe('DeepSeek 2')
+  })
+
+  it('builds template drafts per selected interface kind', () => {
+    const openrouter = findTemplate('openrouter')!
+    const anthropic = newDraftForTemplate(openrouter, [], 'en-US', 'anthropic')
+    expect(anthropic.kind).toBe('anthropic')
+    expect(anthropic.baseUrl).toBe('https://openrouter.ai/api')
+    expect(anthropic.compat).toBeUndefined()
+    const openai = newDraftForTemplate(openrouter, [], 'en-US', 'openai')
+    expect(openai.compat).toEqual(openrouter.compat)
+    expect(openai.baseUrl).toBe('https://openrouter.ai/api/v1')
+    const gemini = findTemplate('gemini')!
+    const geminiDraft = newDraftForTemplate(
+      { ...gemini, compat: { maxTokensField: 'max_tokens' } },
+      [],
+      'en-US',
+      'gemini',
+    )
+    expect(geminiDraft.compat).toEqual({ maxTokensField: 'max_tokens' })
   })
 
   it('picks the endpoint by locale for services with regions', () => {
