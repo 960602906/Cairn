@@ -16,6 +16,8 @@ describe('languages', () => {
     expect(languageForPath('C:\\work\\main.RS')?.id).toBe('rust')
     expect(languageForPath('Makefile')).toBeUndefined()
     expect(languageForPath('.gitignore')).toBeUndefined()
+    expect(languageForPath('bundle.')).toBeUndefined()
+    expect(languageForPath('')).toBeUndefined()
   })
 
   it('每种语言的语法都能加载', async () => {

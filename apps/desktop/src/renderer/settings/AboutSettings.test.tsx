@@ -70,6 +70,7 @@ describe('AboutSettings', () => {
     })
     await waitFor(() => expect(store.getState().error).toBeDefined())
     expect(screen.getByText('正在读取版本…')).toBeDefined()
+    expect(screen.queryByText(/Copyright/)).toBeNull()
   })
 
   it('opens the third-party notices', async () => {

@@ -94,4 +94,17 @@ describe('settings-data-cache', () => {
     expect(result.current.value).toBe('set')
     expect(peekSettingsData('k')).toBe('set')
   })
+
+  it('ignores reload results after unmount', async () => {
+    let done: () => void = () => {}
+    const pending = new Promise<string>((resolve) => {
+      done = () => resolve('late')
+    })
+    const { unmount } = renderHook(() => useSettingsData('k', () => pending))
+    unmount()
+    await act(async () => {
+      done()
+      await pending
+    })
+  })
 })

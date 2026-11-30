@@ -80,5 +80,6 @@ describe('parseRunCommandOutput', () => {
   it('格式对不上时返回 undefined', () => {
     expect(parseRunCommandOutput('hello')).toBeUndefined()
     expect(parseRunCommandOutput('Exit code: 0\nno duration')).toBeUndefined()
+    expect(parseRunCommandOutput('\nDuration: 1 s\n')).toBeUndefined()
   })
 })

@@ -27,4 +27,12 @@ describe('文件图标', () => {
 
     await waitFor(() => expect(image?.getAttribute('src')).toBe('./folder-src-open.svg'))
   })
+
+  it('映射加载前目录展开与收起用不同的通用图标', async () => {
+    const { FolderTypeIcon } = await load()
+    const collapsed = render(<FolderTypeIcon name="src" />)
+    const expanded = render(<FolderTypeIcon name="src" expanded />)
+    expect(collapsed.container.querySelector('img')?.getAttribute('src')).toBe('./folder.svg')
+    expect(expanded.container.querySelector('img')?.getAttribute('src')).toBe('./folder-open.svg')
+  })
 })

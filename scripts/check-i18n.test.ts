@@ -29,6 +29,12 @@ describe('compareLocales', () => {
     ])
   })
 
+  it('treats a missing locale object as empty namespaces', () => {
+    expect(
+      compareLocales({ 'zh-CN': { common: { a: '一' } }, 'en-US': undefined as never }),
+    ).toEqual([{ locale: 'en-US', namespace: 'common', kind: 'missing_namespace' }])
+  })
+
   it('reports keys missing on either side and missing namespace files', () => {
     expect(
       compareLocales({
