@@ -106,6 +106,8 @@ function setup(
   const refreshCommands = vi.fn(async () => {})
   const refreshAutofix = vi.fn(async () => {})
   const removeAutoFixWatch = vi.fn(async () => undefined)
+  const setAutoFixPaused = vi.fn(async () => undefined)
+  const updateAutoFixWatch = vi.fn(async () => undefined)
   const loadCommandOutput = vi.fn(async () => undefined)
   const stopCommand = vi.fn(overrides.stopCommand ?? (async () => true))
   const resolveActivity = vi.fn(overrides.resolveActivity ?? (async () => true))
@@ -125,6 +127,8 @@ function setup(
     autofix: overrides.autofix,
     refreshAutofix,
     removeAutoFixWatch,
+    setAutoFixPaused,
+    updateAutoFixWatch,
   })) as unknown as SessionStore
   render(
     <I18nextProvider i18n={i18n}>
@@ -138,6 +142,8 @@ function setup(
     refreshCommands,
     refreshAutofix,
     removeAutoFixWatch,
+    setAutoFixPaused,
+    updateAutoFixWatch,
     loadCommandOutput,
     stopCommand,
     resolveActivity,
@@ -252,6 +258,45 @@ describe('ActivityView', () => {
     })
     expect(screen.getByText('监视已暂停')).toBeTruthy()
     expect(screen.getByText('监视中还没有需要修复的任务。')).toBeTruthy()
+  })
+
+  it('pauses/resumes all watches and retries a gave-up watch', async () => {
+    const user = userEvent.setup()
+    const { setAutoFixPaused, updateAutoFixWatch } = setup({
+      autofix: {
+        paused: false,
+        watches: [
+          {
+            watchId: 'w1',
+            repo: 'o/r',
+            prNumber: 12,
+            projectPath: '/work/demo',
+            triggers: ['ci'],
+            maxAttempts: 3,
+            enabled: false,
+            attempts: 3,
+            createdAt: 1_700_000_000_000,
+          },
+        ],
+        jobs: [
+          {
+            jobId: 'j1',
+            watchId: 'w1',
+            sessionId: 's1',
+            trigger: 'ci',
+            signature: 'sig',
+            status: 'gave_up',
+            attempt: 3,
+            createdAt: 1_700_000_000_000,
+            updatedAt: 1_700_000_004_000,
+          },
+        ],
+      },
+    })
+    await user.click(screen.getByRole('button', { name: '全部暂停' }))
+    expect(setAutoFixPaused).toHaveBeenCalledWith(true)
+    await user.click(screen.getByRole('button', { name: '重试' }))
+    expect(updateAutoFixWatch).toHaveBeenCalledWith({ watchId: 'w1', enabled: true })
   })
 
   it('opens the change set from a completed turn (M4-10)', async () => {

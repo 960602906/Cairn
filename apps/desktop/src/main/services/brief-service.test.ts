@@ -26,6 +26,7 @@ function setup(options?: {
   readonly failResult?: boolean
   readonly throwError?: boolean
   readonly pause?: Promise<void>
+  readonly shouldSkip?: (sessionId: string) => boolean
 }) {
   const storage = createMemoryStorage()
   storage.projects.create({ projectId: 'p1', name: 'demo', path: '/work' })
@@ -69,6 +70,7 @@ function setup(options?: {
     complete,
     now: () => 50,
     onError,
+    ...(options?.shouldSkip ? { shouldSkip: options.shouldSkip } : {}),
   })
   return {
     events,
@@ -189,6 +191,17 @@ describe('createBriefService', () => {
 
   it('does not call the model when automatic updates are off', async () => {
     const { events, requests, service } = setup({ sessionBrief: false })
+    publish(events, [opened(), ...turn('t1')])
+    await Promise.resolve()
+    expect(requests).toHaveLength(0)
+    expect(briefs(events)).toHaveLength(0)
+    service.stop()
+  })
+
+  it('skips sessions matched by shouldSkip', async () => {
+    const { events, requests, service } = setup({
+      shouldSkip: (sessionId) => sessionId === 's1',
+    })
     publish(events, [opened(), ...turn('t1')])
     await Promise.resolve()
     expect(requests).toHaveLength(0)

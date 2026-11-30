@@ -30,6 +30,7 @@ import {
   type AskUserRequest,
   type AutoFixSessionContext,
   type AutoFixTrigger,
+  type GithubReviewComment,
   type PullRequestWatch,
   type AskUserResponse,
   type FileChangeInput,
@@ -367,6 +368,25 @@ export interface HostSupervisorOptions {
       readonly triggers?: readonly AutoFixTrigger[] | undefined
     },
   ) => Promise<PullRequestWatch>
+  /** 读取当前自动修复 PR 某个检查项的完整或分段日志。 */
+  readonly checkAutoFixLog?: (
+    sessionId: string,
+    input: {
+      readonly checkRunId?: number | undefined
+      readonly checkName?: string | undefined
+      readonly offsetChars?: number | undefined
+      readonly maxChars?: number | undefined
+    },
+  ) => Promise<{
+    checkRunId: number
+    checkName: string
+    totalChars: number
+    offsetChars: number
+    text: string
+    truncated: boolean
+  }>
+  /** 读取当前自动修复 PR 的全部评论。 */
+  readonly readAutoFixComments?: (sessionId: string) => Promise<{ comments: GithubReviewComment[] }>
 }
 
 export interface HostSupervisor {
@@ -591,6 +611,14 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
       endpoint.handle('host.autofix.watch', async (input) => {
         if (!options.watchPullRequest) throw new RpcError('run.unsupported')
         return options.watchPullRequest(sessionId, input)
+      })
+      endpoint.handle('host.autofix.checkLog', async (input) => {
+        if (!options.checkAutoFixLog) throw new RpcError('run.unsupported')
+        return options.checkAutoFixLog(sessionId, input)
+      })
+      endpoint.handle('host.autofix.comments', async () => {
+        if (!options.readAutoFixComments) throw new RpcError('run.unsupported')
+        return options.readAutoFixComments(sessionId)
       })
       endpoint.handle('host.snapshot', (snapshot) => {
         if (!options.recordSnapshot) throw new RpcError('run.unsupported')

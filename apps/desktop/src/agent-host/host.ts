@@ -128,7 +128,11 @@ import { createHostQuestionGate } from './question-gate.js'
 import { createHostCheckpoints, type OpenShadowRepo } from './checkpoints.js'
 import { createHostChangeRecorder } from './change-recorder.js'
 import { GIT_COMMIT_TOOL, GIT_PUSH_TOOL, registerAutoFixGitTools } from './git-tools.js'
-import { WATCH_PULL_REQUEST_TOOL, registerPullRequestWatchTool } from './autofix-tools.js'
+import {
+  WATCH_PULL_REQUEST_TOOL,
+  registerAutoFixReadTools,
+  registerPullRequestWatchTool,
+} from './autofix-tools.js'
 
 export const AgentHostErrorCode = {
   /** 尚未收到 `host.init`，或重复初始化。 */
@@ -618,6 +622,10 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       registerAutoFixGitTools(registry, {
         commit: (input) => endpoint.request('host.git.commit', input),
         push: () => endpoint.request('host.git.push', {}),
+      })
+      registerAutoFixReadTools(registry, {
+        checkLog: (input) => endpoint.request('host.autofix.checkLog', input),
+        comments: () => endpoint.request('host.autofix.comments', {}),
       })
     }
     // 普通会话的自动修复入口：用户同意后，为刚创建的 PR 开启监视。修复会话自身不再开监视。

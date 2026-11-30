@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readlinkSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  GithubErrorCode,
   RpcError,
   type AutoFixJob,
   type AutoFixJobStatus,
@@ -14,6 +15,7 @@ import type { GitResult, GitRunner } from '@cairn/checkpoint'
 import { createMemoryStorage, type PullRequestWatchRecord, type Storage } from '@cairn/storage'
 import {
   createAutoFixService,
+  parseGithubRepoFromRemote,
   repairBrief,
   repairTrigger,
   type AutoFixService,
@@ -317,7 +319,7 @@ describe('repairBrief', () => {
       worktree: '/tmp/pr-w1',
       comments: many,
     })
-    expect(brief).toContain('（其余 2 条见 PR 页面）')
+    expect(brief).toContain('（其余 2 条可用 pr_comments 查看）')
     expect(brief).not.toContain('comment 21')
     expect(brief.indexOf('comment 1 ')).toBeGreaterThan(0)
   })
@@ -459,7 +461,7 @@ describe('auto-fix service', () => {
     expect(storage.autoFix.jobs.list()).toEqual([])
   })
 
-  it('marks the job ready when the repair run completes', async () => {
+  it('marks the job failed when the repair run completes without pushing', async () => {
     const service = seedWatch(setup())
     await service.poll()
     const job = storage.autoFix.jobs.list()[0]!
@@ -473,7 +475,10 @@ describe('auto-fix service', () => {
         payload: { durationMs: 5 },
       },
     ])
-    expect(storage.autoFix.jobs.get(job.jobId)!.status).toBe('ready')
+    expect(storage.autoFix.jobs.get(job.jobId)).toMatchObject({
+      status: 'failed',
+      detail: '修复完成但未推送提交',
+    })
   })
 
   it('marks the job failed when the run fails or the session crashes', async () => {
@@ -682,7 +687,7 @@ describe('auto-fix service', () => {
     const service = seedWatch(setup())
     await service.poll()
     const job = storage.autoFix.jobs.list()[0]!
-    storage.autoFix.jobs.update(job.jobId, { status: 'ready' })
+    storage.autoFix.jobs.update(job.jobId, { status: 'passed' })
     const completed = [
       {
         v: 1 as const,
@@ -694,7 +699,7 @@ describe('auto-fix service', () => {
       },
     ]
     events.publish(completed)
-    expect(storage.autoFix.jobs.get(job.jobId)!.status).toBe('ready')
+    expect(storage.autoFix.jobs.get(job.jobId)!.status).toBe('passed')
     await service.removeWatch({ watchId: 'w1' })
     events.publish(completed)
     expect(storage.autoFix.jobs.list()).toEqual([])
@@ -1305,9 +1310,9 @@ describe('auto-fix recheck (M8-03)', () => {
 
   it('does not mark anything passed without a pushed job', async () => {
     const service = setup({ pull: GREEN })
-    seedSession(service, { status: 'ready' })
+    seedSession(service, { status: 'failed' })
     await service.poll()
-    expect(storage.autoFix.jobs.get('j1')!.status).toBe('ready')
+    expect(storage.autoFix.jobs.get('j1')!.status).toBe('failed')
     expect(storage.autoFix.jobs.list()).toHaveLength(1)
   })
 
@@ -1325,5 +1330,338 @@ describe('auto-fix recheck (M8-03)', () => {
       expect.objectContaining({ watchId: 'w1' }),
     )
     expect(errors).toHaveLength(1)
+  })
+})
+
+describe('background auto-fix enhancements', () => {
+  it('parses owner/repo from GitHub HTTPS and SSH remotes', () => {
+    expect(parseGithubRepoFromRemote('https://github.com/acme/app.git')).toBe('acme/app')
+    expect(parseGithubRepoFromRemote('https://github.com/acme/app/')).toBe('acme/app')
+    expect(parseGithubRepoFromRemote('git@github.com:acme/app.git')).toBe('acme/app')
+    expect(parseGithubRepoFromRemote('ssh://git@github.com/acme/app.git')).toBe('acme/app')
+    expect(parseGithubRepoFromRemote('https://gitlab.com/acme/app.git')).toBeUndefined()
+    expect(parseGithubRepoFromRemote('')).toBeUndefined()
+  })
+
+  it('links ignored project dependencies into the worktree', async () => {
+    const localProject = mkdtempSync(join(tmpdir(), 'cairn-autofix-proj-'))
+    try {
+      mkdirSync(join(localProject, 'node_modules'))
+      mkdirSync(join(localProject, '.venv'))
+      const service = setup()
+      const status = addWatch(service, { projectPath: localProject })
+      const worktreeDir = join(root, `pr-${status.watches[0]!.watchId}`)
+      gitRun.mockImplementation(async (args: string[]) => {
+        if (args.includes('worktree') && args.includes('add')) {
+          mkdirSync(worktreeDir, { recursive: true })
+        }
+        if (args.includes('check-ignore')) {
+          // 模拟 node_modules 被 gitignore 忽略，.venv 未忽略
+          return gitResult(args.includes('node_modules') ? 0 : 1)
+        }
+        return gitResult()
+      })
+
+      await service.poll()
+
+      expect(lstatSync(join(worktreeDir, 'node_modules')).isSymbolicLink()).toBe(true)
+      expect(readlinkSync(join(worktreeDir, 'node_modules'))).toBe(
+        join(localProject, 'node_modules'),
+      )
+      expect(existsSync(join(worktreeDir, '.venv'))).toBe(false)
+    } finally {
+      rmSync(localProject, { recursive: true, force: true })
+    }
+  })
+
+  it('includes previous attempt summaries in repairBrief on retries', async () => {
+    const service = setup()
+    const watch = storage.autoFix.watches.create({
+      watchId: 'w1',
+      repo: 'o/r',
+      prNumber: 12,
+      projectPath,
+      triggers: ['ci'],
+      maxAttempts: 3,
+    })
+    storage.projects.create({ projectId: 'p1', name: 'demo', path: projectPath })
+    storage.sessions.create({
+      sessionId: 's-prev',
+      projectId: 'p1',
+      workspacePath: join(root, 'pr-w1'),
+      title: '自动修复 o/r#12',
+      kind: 'auto-fix',
+    })
+    events.publish([
+      {
+        v: 1,
+        sessionId: 's-prev',
+        runId: 'r1',
+        ts: 100,
+        type: 'message.assistant.completed',
+        payload: {
+          messageId: 'a1',
+          content: [{ type: 'text', text: 'Tried fixing import path in login.ts' }],
+          model: { providerId: 'p', modelId: 'm' },
+        },
+      },
+    ])
+    storage.autoFix.jobs.create({
+      jobId: 'j-prev',
+      watchId: watch.watchId,
+      sessionId: 's-prev',
+      trigger: 'ci',
+      signature: 'old:test',
+      status: 'pushed',
+      attempt: 1,
+    })
+    storage.autoFix.watches.update(watch.watchId, { attempts: 1, lastSignature: 'old:test' })
+
+    await service.poll()
+
+    expect(prompt).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: [
+          expect.objectContaining({
+            text: expect.stringContaining('Tried fixing import path in login.ts'),
+          }),
+        ],
+      }),
+    )
+  })
+
+  it('caps concurrent repairs and backs off on rate limits', async () => {
+    setup()
+    const github = {
+      pullRequest: pulls,
+      checkLog: logs,
+      reviewComments: comments,
+    } as unknown as Pick<GithubService, 'pullRequest' | 'checkLog' | 'reviewComments'>
+    const service = createAutoFixService({
+      storage,
+      events,
+      github,
+      sessions: { prompt, abort } as unknown as Pick<SessionManager, 'prompt' | 'abort'>,
+      git: { binary: 'git', run: gitRun } as unknown as GitRunner,
+      worktreesRoot: root,
+      maxConcurrent: 1,
+      now: () => clock,
+      createId: (() => {
+        let seq = 0
+        return () => `id-${++seq}`
+      })(),
+      onError: (error) => errors.push(error),
+    })
+    service.addWatch({ repo: 'o/r1', prNumber: 1, projectPath })
+    service.addWatch({ repo: 'o/r2', prNumber: 2, projectPath })
+    await service.poll()
+    expect(storage.autoFix.jobs.list().filter((j) => j.status === 'running')).toHaveLength(1)
+
+    pulls.mockRejectedValueOnce(
+      new RpcError(GithubErrorCode.RateLimited, { resetAt: clock + 120_000 }),
+    )
+    await service.poll()
+    const callsAfterLimit = pulls.mock.calls.length
+    await service.poll()
+    expect(pulls.mock.calls.length).toBe(callsAfterLimit)
+  })
+
+  it('auto-discovers open PRs on active project branches and respects user removal', async () => {
+    setup()
+    storage.projects.create({ projectId: 'p1', name: 'demo', path: projectPath })
+    const openPullRequestByBranch = vi.fn(async () => ({
+      number: 77,
+      title: 'Fix login',
+      draft: false,
+      headRef: 'feat/login',
+    }))
+    gitRun.mockImplementation(async (args: string[]) => {
+      if (args.includes('rev-parse'))
+        return { code: 0, stdout: Buffer.from('feat/login\n'), stderr: '' }
+      if (args.includes('remote')) {
+        return { code: 0, stdout: Buffer.from('git@github.com:o/r.git\n'), stderr: '' }
+      }
+      return gitResult()
+    })
+    const service = createAutoFixService({
+      storage,
+      events,
+      github: {
+        pullRequest: pulls,
+        checkLog: logs,
+        reviewComments: comments,
+        openPullRequestByBranch,
+      } as unknown as AutoFixService['checkLog'] extends never
+        ? never
+        : Parameters<typeof createAutoFixService>[0]['github'],
+      sessions: { prompt, abort } as unknown as Pick<SessionManager, 'prompt' | 'abort'>,
+      git: { binary: 'git', run: gitRun } as unknown as GitRunner,
+      worktreesRoot: root,
+      now: () => clock,
+      createId: () => 'w-auto',
+      onError: (error) => errors.push(error),
+    })
+
+    await service.poll()
+    expect(storage.autoFix.watches.findByPullRequest('o/r', 77)).toBeDefined()
+
+    await service.removeWatch({ watchId: 'w-auto' })
+    clock += 10 * 60_000
+    await service.poll()
+    expect(storage.autoFix.watches.findByPullRequest('o/r', 77)).toBeUndefined()
+  })
+
+  it('serves checkLog and allComments for an active auto-fix session and resets attempts on retry', async () => {
+    const allComments = vi.fn(async () => [
+      { id: 5, author: 'bot', body: 'check style', source: 'issue' as const },
+    ])
+    setup()
+    logs.mockResolvedValue({ text: '0123456789abcdef', truncated: false })
+    const service = createAutoFixService({
+      storage,
+      events,
+      github: {
+        pullRequest: pulls,
+        checkLog: logs,
+        reviewComments: comments,
+        allComments,
+      } as unknown as Parameters<typeof createAutoFixService>[0]['github'],
+      sessions: { prompt, abort } as unknown as Pick<SessionManager, 'prompt' | 'abort'>,
+      git: { binary: 'git', run: gitRun } as unknown as GitRunner,
+      worktreesRoot: root,
+      now: () => clock,
+      createId: () => 'id-1',
+      onError: (error) => errors.push(error),
+    })
+    const watch = storage.autoFix.watches.create({
+      watchId: 'w1',
+      repo: 'o/r',
+      prNumber: 12,
+      projectPath,
+      triggers: ['ci'],
+      maxAttempts: 3,
+    })
+    storage.autoFix.watches.update(watch.watchId, { enabled: false, attempts: 3 })
+    storage.projects.create({ projectId: 'p1', name: 'demo', path: projectPath })
+    storage.sessions.create({
+      sessionId: 's1',
+      projectId: 'p1',
+      workspacePath: join(root, 'pr-w1'),
+      title: '自动修复 o/r#12',
+      kind: 'auto-fix',
+    })
+    storage.autoFix.jobs.create({
+      jobId: 'j1',
+      watchId: 'w1',
+      sessionId: 's1',
+      trigger: 'ci',
+      signature: 'sig',
+      status: 'running',
+      attempt: 1,
+    })
+
+    await expect(service.checkLog('s1', { offsetChars: 2, maxChars: 4 })).resolves.toEqual({
+      checkRunId: 1,
+      checkName: 'test',
+      totalChars: 16,
+      offsetChars: 2,
+      text: '2345',
+      truncated: true,
+    })
+    await expect(service.checkLog('s1', { checkName: 'test', maxChars: 6 })).resolves.toEqual({
+      checkRunId: 1,
+      checkName: 'test',
+      totalChars: 16,
+      offsetChars: 10,
+      text: 'abcdef',
+      truncated: true,
+    })
+    await expect(service.checkLog('s1', { checkRunId: 1 })).resolves.toMatchObject({
+      checkRunId: 1,
+      text: '0123456789abcdef',
+    })
+    pulls.mockResolvedValueOnce(GREEN)
+    await expect(service.checkLog('s1', {})).rejects.toMatchObject({
+      code: 'github.log_unavailable',
+    })
+    await expect(service.comments('s1')).resolves.toEqual({
+      comments: [{ id: 5, author: 'bot', body: 'check style', source: 'issue' }],
+    })
+
+    const updated = service.updateWatch({ watchId: 'w1', enabled: true })
+    expect(updated.watches[0]).toMatchObject({ enabled: true, attempts: 0 })
+  })
+
+  it('falls back to githubToken for git fetch and discovers PRs after normal turns', async () => {
+    setup({ token: 'gh-pat' })
+    storage.projects.create({ projectId: 'p1', name: 'demo', path: projectPath })
+    storage.sessions.create({
+      sessionId: 'normal-s1',
+      projectId: 'p1',
+      workspacePath: projectPath,
+      title: 'normal',
+      kind: 'normal',
+    })
+    const openPullRequestByBranch = vi.fn(async () => ({
+      number: 88,
+      title: 'Auto PR',
+      draft: false,
+      headRef: 'feat/auto',
+    }))
+    let fetchAttempt = 0
+    gitRun.mockImplementation(async (args: string[]) => {
+      if (args.includes('fetch')) {
+        fetchAttempt += 1
+        return fetchAttempt === 1 ? gitResult(1, 'auth failed') : gitResult(0)
+      }
+      if (args.includes('rev-parse') && args.includes('--abbrev-ref')) {
+        return { code: 0, stdout: Buffer.from('feat/auto\n'), stderr: '' }
+      }
+      if (args.includes('remote')) {
+        return { code: 0, stdout: Buffer.from('https://github.com/o/r.git\n'), stderr: '' }
+      }
+      return gitResult()
+    })
+
+    const service = createAutoFixService({
+      storage,
+      events,
+      github: {
+        pullRequest: pulls,
+        checkLog: logs,
+        reviewComments: comments,
+        openPullRequestByBranch,
+      } as unknown as Parameters<typeof createAutoFixService>[0]['github'],
+      sessions: { prompt, abort } as unknown as Pick<SessionManager, 'prompt' | 'abort'>,
+      git: { binary: 'git', run: gitRun } as unknown as GitRunner,
+      worktreesRoot: root,
+      githubToken: async () => 'gh-pat',
+      now: () => clock,
+      createId: (() => {
+        let i = 0
+        return () => `id-${++i}`
+      })(),
+      onError: (error) => errors.push(error),
+    })
+
+    events.publish([
+      {
+        v: 1,
+        sessionId: 'normal-s1',
+        runId: 'r1',
+        ts: clock,
+        type: 'turn.completed',
+        payload: { durationMs: 5 },
+      },
+    ])
+    await vi.waitFor(() =>
+      expect(storage.autoFix.watches.findByPullRequest('o/r', 88)).toBeDefined(),
+    )
+    await vi.waitFor(() => expect(prompt).toHaveBeenCalled())
+    expect(gitRun).toHaveBeenCalledWith(
+      ['-C', projectPath, 'fetch', '--no-tags', 'origin'],
+      expect.objectContaining({ env: expect.objectContaining({ GIT_CONFIG_COUNT: '1' }) }),
+    )
+    service.stop()
   })
 })

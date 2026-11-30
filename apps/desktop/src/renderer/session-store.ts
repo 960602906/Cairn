@@ -44,6 +44,7 @@ import {
   type ActivityListResult,
   type AppInfo,
   type AppLicenses,
+  type AutoFixTrigger,
   type DiagnosticsExportInput,
   type DiagnosticsExportResult,
   type DiagnosticsSummary,
@@ -547,6 +548,15 @@ export interface SessionActions {
   fetchModels(provider: ProviderConfig, secret?: string): Promise<ProviderModelsResult | undefined>
   /** 自动修复监视与任务快照（M8-02）；变化时主进程推送 `autofix.changed`。 */
   refreshAutofix(): Promise<void>
+  /** 暂停或恢复全部后台自动修复监视。 */
+  setAutoFixPaused(paused: boolean): Promise<AutoFixStatus | undefined>
+  /** 更新单条监视（例如失败/放弃后重新启用重试）。 */
+  updateAutoFixWatch(params: {
+    watchId: string
+    enabled?: boolean
+    triggers?: AutoFixTrigger[]
+    maxAttempts?: number
+  }): Promise<AutoFixStatus | undefined>
   /** 停止监视并清理它的工作区与任务记录（M8-02）；开启由会话里的 Agent 完成。 */
   removeAutoFixWatch(watchId: string): Promise<AutoFixStatus | undefined>
   /** 保存的全局与项目权限规则（M2-11）；失败时返回 undefined。 */
@@ -1682,6 +1692,18 @@ export function createSessionStore(api: MainApi): SessionStore {
       async refreshAutofix() {
         const result = await run(() => api.request('autofix.status', {}))
         if (result) set({ autofix: result })
+      },
+
+      async setAutoFixPaused(paused) {
+        const result = await run(() => api.request('autofix.pause', { paused }))
+        if (result) set({ autofix: result })
+        return result
+      },
+
+      async updateAutoFixWatch(params) {
+        const result = await run(() => api.request('autofix.watch.update', params))
+        if (result) set({ autofix: result })
+        return result
       },
 
       async removeAutoFixWatch(watchId) {

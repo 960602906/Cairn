@@ -34,7 +34,13 @@ import { BaseUrl, ModelCompat, ModelProfile, ProviderKind } from '../providers.j
 import { defineSide } from '../rpc.js'
 import { SkillCatalogEntry } from '../skills.js'
 import { McpToolExposure } from '../mcp.js'
-import { AutoFixSessionContext, AutoFixTrigger, GithubRepo, PullRequestWatch } from '../github.js'
+import {
+  AutoFixSessionContext,
+  AutoFixTrigger,
+  GithubRepo,
+  GithubReviewComment,
+  PullRequestWatch,
+} from '../github.js'
 
 /**
  * 宿主构造模型所需的配置（M1-04b）：由主进程按提供方配置给出，不含 Key。
@@ -508,6 +514,34 @@ export const MainForHost = defineSide({
         triggers: z.array(AutoFixTrigger).min(1).max(3).optional(),
       }),
       result: PullRequestWatch,
+    },
+    /**
+     * 读取当前自动修复 PR 某个检查项的完整/分段日志（只读，无需审批）。
+     */
+    'host.autofix.checkLog': {
+      params: z.object({
+        checkRunId: z.number().int().nonnegative().optional(),
+        checkName: z.string().min(1).max(300).optional(),
+        offsetChars: z.number().int().nonnegative().optional(),
+        maxChars: z.number().int().min(100).max(50_000).optional(),
+      }),
+      result: z.object({
+        checkRunId: z.number().int().nonnegative(),
+        checkName: z.string().min(1),
+        totalChars: z.number().int().nonnegative(),
+        offsetChars: z.number().int().nonnegative(),
+        text: z.string(),
+        truncated: z.boolean(),
+      }),
+    },
+    /**
+     * 读取当前自动修复 PR 的全部评审意见与对话评论（只读，无需审批）。
+     */
+    'host.autofix.comments': {
+      params: z.object({}),
+      result: z.object({
+        comments: z.array(GithubReviewComment),
+      }),
     },
   },
   events: {},

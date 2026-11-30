@@ -36,6 +36,8 @@ export interface BriefServiceOptions {
   readonly credentials: Pick<CredentialProvider, 'resolve'>
   /** 测试用：替换一次性补全（默认按需加载 `runtime-pi` 的 `complete`）。 */
   readonly complete?: CompleteFn
+  /** 跳过不需要生成要点的后台会话（如 `auto-fix`）。 */
+  readonly shouldSkip?: (sessionId: string) => boolean
   readonly now?: () => number
   readonly onError?: (error: unknown) => void
 }
@@ -72,7 +74,7 @@ export function createBriefService(options: BriefServiceOptions): BriefService {
   }
 
   async function generate(sessionId: string): Promise<void> {
-    if (stopped || pending.has(sessionId) || !auto()) return
+    if (stopped || pending.has(sessionId) || !auto() || options.shouldSkip?.(sessionId)) return
     const recorded = options.events.readAfter(sessionId, 0)
     const input = briefUpdateInput(recorded)
     if (!input) return

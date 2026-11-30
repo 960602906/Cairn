@@ -22,7 +22,6 @@ export interface FakeComment {
 }
 
 export interface FakeGithubOptions {
-  readonly login?: string
   /** `owner/name`；PR 的 head 也指向同一个仓库。 */
   readonly repo: string
   readonly number: number
@@ -51,7 +50,6 @@ export interface FakeGithub {
 
 export async function startFakeGithub(options: FakeGithubOptions): Promise<FakeGithub> {
   const {
-    login = 'e2e-user',
     repo,
     number,
     title = 'Fix the failing check',
@@ -80,10 +78,6 @@ export async function startFakeGithub(options: FakeGithubOptions): Promise<FakeG
     }
     const prefix = `/repos/${repo}`
     const path = url.pathname
-    if (path === '/user') {
-      send({ login })
-      return
-    }
     if (path === `${prefix}/pulls/${number}`) {
       send({
         number,

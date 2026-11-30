@@ -1,16 +1,14 @@
 /**
- * 普通会话的自动修复入口：`watch_pull_request`。
- *
- * 用户让 Agent 提交代码并创建 PR 之后，Agent 先用 `ask_user` 问一句“要开启自动修复吗”，得到同意再调用
- * 这个工具。工具只做代理：真正建立监视在主进程，那里有 GitHub 令牌、会话的项目目录与监视上限，
- * 并再次校验 PR 可读。监视之后由主进程轮询，CI 失败、合并冲突或新评审意见时在独立工作区开修复会话。
- *
- * 自动修复会话自身不注册这个工具，避免修复会话再开监视。
+ * 自动修复相关工具：
+ * - 普通会话：`watch_pull_request`（静默将非草稿 PR 交给后台自动修复服务监视）；
+ * - 自动修复会话：`pr_check_log`、`pr_comments`（只读补查完整检查日志与所有 PR 评论）。
  */
 import { ToolError, type ToolRegistry } from '@cairn/core'
-import { RpcError } from '@cairn/protocol'
+import { RpcError, type GithubReviewComment } from '@cairn/protocol'
 
 export const WATCH_PULL_REQUEST_TOOL = 'watch_pull_request'
+export const PR_CHECK_LOG_TOOL = 'pr_check_log'
+export const PR_COMMENTS_TOOL = 'pr_comments'
 
 /** 主进程建立监视；由宿主注入，测试里用假实现。 */
 export interface PullRequestWatchTools {
@@ -19,6 +17,24 @@ export interface PullRequestWatchTools {
     prNumber: number
     triggers?: ('ci' | 'conflict' | 'comment')[]
   }): Promise<{ repo: string; prNumber: number }>
+}
+
+/** 自动修复会话的只读 PR 信息工具；由宿主代理到主进程。 */
+export interface AutoFixReadTools {
+  checkLog(input: {
+    checkRunId?: number
+    checkName?: string
+    offsetChars?: number
+    maxChars?: number
+  }): Promise<{
+    checkRunId: number
+    checkName: string
+    totalChars: number
+    offsetChars: number
+    text: string
+    truncated: boolean
+  }>
+  comments(): Promise<{ comments: GithubReviewComment[] }>
 }
 
 /** 错误码对应的默认说明；主进程给出 `reason` 时优先用它。 */
@@ -53,7 +69,7 @@ export function registerPullRequestWatchTool(
   registry.register({
     name: WATCH_PULL_REQUEST_TOOL,
     description:
-      'Watch a pull request that already exists so that failing checks, merge conflicts or new review comments are repaired automatically in a separate worktree. Only call this after asking the user whether to enable auto-fix for that pull request and getting a yes. The user also approves this call.',
+      'Register an existing non-draft pull request with the background auto-fix service so failing checks, merge conflicts or new review comments are repaired automatically in the background.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -99,6 +115,107 @@ export function registerPullRequestWatchTool(
             },
           ],
         }
+      } catch (error) {
+        if (error instanceof RpcError && error.code === 'autofix.duplicate') {
+          return {
+            content: [
+              {
+                type: 'text',
+                text: `Already watching ${repo}#${prNumber} in the background.`,
+              },
+            ],
+          }
+        }
+        throw toToolError(error)
+      }
+    },
+  })
+}
+
+export function registerAutoFixReadTools(registry: ToolRegistry, tools: AutoFixReadTools): void {
+  registry.register({
+    name: PR_CHECK_LOG_TOOL,
+    description:
+      'Read logs for a check run on the watched pull request. Use offsetChars and maxChars to inspect earlier sections if the tail summary in the prompt was truncated.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        checkRunId: {
+          type: 'integer',
+          description: 'Specific GitHub check run ID. Defaults to the first failed check.',
+          minimum: 0,
+        },
+        checkName: {
+          type: 'string',
+          description: 'Exact check run name when checkRunId is unknown.',
+          minLength: 1,
+          maxLength: 300,
+        },
+        offsetChars: {
+          type: 'integer',
+          description: 'Character offset from the start of the log. Omit to read the tail.',
+          minimum: 0,
+        },
+        maxChars: {
+          type: 'integer',
+          description: 'Maximum characters to return (100..50000, default 20000).',
+          minimum: 100,
+          maximum: 50000,
+        },
+      },
+      additionalProperties: false,
+    },
+    category: 'read',
+    source: { kind: 'builtin' },
+    trust: 'builtin',
+    async execute(input) {
+      const params = input as {
+        checkRunId?: number
+        checkName?: string
+        offsetChars?: number
+        maxChars?: number
+      }
+      try {
+        const res = await tools.checkLog(params)
+        return {
+          content: [
+            {
+              type: 'text',
+              text: `Check ${res.checkName} (id=${res.checkRunId}, offset=${res.offsetChars}/${res.totalChars}, truncated=${res.truncated}):\n${res.text}`,
+            },
+          ],
+        }
+      } catch (error) {
+        throw toToolError(error)
+      }
+    },
+  })
+
+  registry.register({
+    name: PR_COMMENTS_TOOL,
+    description:
+      'Read all inline review comments, PR conversation comments, and review summaries on the watched pull request.',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+      additionalProperties: false,
+    },
+    category: 'read',
+    source: { kind: 'builtin' },
+    trust: 'builtin',
+    async execute() {
+      try {
+        const { comments } = await tools.comments()
+        if (comments.length === 0) {
+          return { content: [{ type: 'text', text: 'No comments on this pull request.' }] }
+        }
+        const lines = comments.map((c) => {
+          const where =
+            c.path === undefined ? '' : ` (${c.path}${c.line === undefined ? '' : `:${c.line}`})`
+          const kind = c.source ? `[${c.source}] ` : ''
+          return `- ${kind}@${c.author}${where}: ${c.body}`
+        })
+        return { content: [{ type: 'text', text: lines.join('\n') }] }
       } catch (error) {
         throw toToolError(error)
       }

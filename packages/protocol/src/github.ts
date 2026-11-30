@@ -1,7 +1,7 @@
 /**
  * GitHub 只读接入（M8-01）：PR 状态、检查项与失败日志。
  *
- * - 令牌由主进程自动解析（环境变量 / 旧版凭据 / 本机 `gh`），界面不提供凭据配置；
+ * - 令牌由主进程自动解析（环境变量 / 本机 `gh`），界面不提供凭据配置；
  * - 这里只有读取，没有推送或评论：推送经自动修复的受控 Git 工具执行（ADR-0045）；
  * - 所有字段都来自 GitHub REST 的公开结构，错误按固定错误码返回。
  */
@@ -83,9 +83,6 @@ export const GithubErrorCode = {
 } as const
 export type GithubErrorCode = (typeof GithubErrorCode)[keyof typeof GithubErrorCode]
 
-/** 旧版设置页保存令牌时使用的凭据引用；现在只作为静默解析的一个来源。 */
-export const GITHUB_CREDENTIAL_REF = 'github'
-
 // ---------- 自动修复监视（M8-02） ----------
 
 /** 会触发修复的情况（M8-04 增加评审意见）。 */
@@ -103,17 +100,18 @@ export const GithubReviewComment = z.object({
   /** 相对仓库根的文件路径；整体评论可能没有。 */
   path: z.string().min(1).max(1024).optional(),
   line: z.number().int().nonnegative().optional(),
+  /** 评论来源：行内评审（默认）、PR 对话楼层、或评审总结。 */
+  source: z.enum(['inline', 'issue', 'review']).optional(),
 })
 export type GithubReviewComment = z.infer<typeof GithubReviewComment>
 
 /**
- * 任务状态。`ready` 表示 M8-02 的“改动留在监视工作区、等待人工处理”；
- * `pushed` 表示修复已推送到 PR 的 head 分支，等待新一轮检查；`passed` 表示推送后检查通过。
+ * 任务状态。`pushed` 表示修复已推送到 PR 的 head 分支，等待新一轮检查；
+ * `passed` 表示推送后检查通过。
  */
 export const AutoFixJobStatus = z.enum([
   'queued',
   'running',
-  'ready',
   'pushed',
   'passed',
   'failed',

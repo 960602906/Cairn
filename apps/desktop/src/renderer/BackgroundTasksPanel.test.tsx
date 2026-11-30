@@ -169,6 +169,29 @@ describe('BackgroundTasksPanel', () => {
     expect(running.textContent).toContain('第 1/3 次')
   })
 
+  it('shows project auto-fix jobs in a normal session and navigates on click', async () => {
+    const request = vi.fn(async () => undefined)
+    const { store } = setup({
+      view: {
+        info: { projectPath: 'C:\\work\\demo' },
+        delegations: [],
+      } as unknown as SessionView,
+      autoFix: {
+        ...autofix,
+        jobs: [
+          {
+            ...autofix.jobs[0]!,
+            sessionId: 's-autofix',
+          },
+        ],
+      },
+      request,
+    })
+    const spy = vi.spyOn(store.getState(), 'selectSession').mockResolvedValue()
+    await userEvent.click(screen.getByRole('button', { name: /owner\/repo#7/ }))
+    expect(spy).toHaveBeenCalledWith('s-autofix')
+  })
+
   it('expands command output and stops a running command', async () => {
     const request = vi.fn(async (method: string) =>
       method === 'command.output' ? output : undefined,
