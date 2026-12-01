@@ -57,6 +57,10 @@ import {
   type RequestOptions,
   type RpcEndpoint,
   type UnsequencedEvent,
+  type ScheduleSpec,
+  type ScheduledTask,
+  type ScheduledTaskCreate,
+  type ScheduledTaskUpdate,
 } from '@cairn/protocol'
 import { coveredSeqRange, type ResolvedCredential } from '@cairn/core'
 import type { z } from 'zod'
@@ -390,6 +394,18 @@ export interface HostSupervisorOptions {
   }>
   /** 读取当前自动修复 PR 的全部评论。 */
   readonly readAutoFixComments?: (sessionId: string) => Promise<{ comments: GithubReviewComment[] }>
+  /**
+   * 交互式聊天里管理定时任务（ADR-0053）。省略时相关 `host.schedule.*` 报 `run.unsupported`。
+   */
+  readonly scheduleChat?: {
+    readonly assertAllowed: (sessionId: string) => void
+    readonly list: () => readonly ScheduledTask[]
+    readonly preview: (spec: ScheduleSpec) => { runs: number[] }
+    readonly create: (input: ScheduledTaskCreate & { confirmFullAccess?: true }) => ScheduledTask
+    readonly update: (input: ScheduledTaskUpdate & { confirmFullAccess?: true }) => ScheduledTask
+    readonly remove: (taskId: string) => void
+    readonly setEnabled: (taskId: string, enabled: boolean) => ScheduledTask
+  }
 }
 
 export interface HostSupervisor {
@@ -623,6 +639,40 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
         if (!options.readAutoFixComments) throw new RpcError('run.unsupported')
         return options.readAutoFixComments(sessionId)
       })
+
+      const scheduleChat = options.scheduleChat
+      endpoint.handle('host.schedule.list', () => {
+        if (!scheduleChat) throw new RpcError('run.unsupported')
+        scheduleChat.assertAllowed(sessionId)
+        return { tasks: [...scheduleChat.list()] }
+      })
+      endpoint.handle('host.schedule.preview', ({ spec }) => {
+        if (!scheduleChat) throw new RpcError('run.unsupported')
+        scheduleChat.assertAllowed(sessionId)
+        return scheduleChat.preview(spec)
+      })
+      endpoint.handle('host.schedule.create', (input) => {
+        if (!scheduleChat) throw new RpcError('run.unsupported')
+        scheduleChat.assertAllowed(sessionId)
+        return scheduleChat.create(input as ScheduledTaskCreate & { confirmFullAccess?: true })
+      })
+      endpoint.handle('host.schedule.update', (input) => {
+        if (!scheduleChat) throw new RpcError('run.unsupported')
+        scheduleChat.assertAllowed(sessionId)
+        return scheduleChat.update(input as ScheduledTaskUpdate & { confirmFullAccess?: true })
+      })
+      endpoint.handle('host.schedule.remove', ({ taskId }) => {
+        if (!scheduleChat) throw new RpcError('run.unsupported')
+        scheduleChat.assertAllowed(sessionId)
+        scheduleChat.remove(taskId)
+        return {}
+      })
+      endpoint.handle('host.schedule.setEnabled', ({ taskId, enabled }) => {
+        if (!scheduleChat) throw new RpcError('run.unsupported')
+        scheduleChat.assertAllowed(sessionId)
+        return scheduleChat.setEnabled(taskId, enabled)
+      })
+
       endpoint.handle('host.snapshot', (snapshot) => {
         if (!options.recordSnapshot) throw new RpcError('run.unsupported')
         options.recordSnapshot(sessionId, snapshot)

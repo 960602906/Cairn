@@ -65,6 +65,7 @@ import {
   registerAskUserTool,
   registerPlanTools,
   registerRememberTool,
+  registerScheduleTools,
   registerTaskListTools,
   REMEMBER_TOOL,
   ASK_USER_TOOL,
@@ -1624,6 +1625,19 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
         remember: (input) => rememberMemory(init.runId, init.agent, input),
       })
     }
+    registerScheduleTools(registry, {
+      mode: init.mode === 'interactive' ? 'interactive' : 'unattended',
+      defaultProjectPath: init.workspacePath,
+      list: () => endpoint.request('host.schedule.list', {}),
+      preview: (spec) => endpoint.request('host.schedule.preview', { spec }),
+      create: (input) => endpoint.request('host.schedule.create', input),
+      update: (input) => endpoint.request('host.schedule.update', input),
+      remove: async (taskId) => {
+        await endpoint.request('host.schedule.remove', { taskId })
+      },
+      setEnabled: (taskId, enabled) =>
+        endpoint.request('host.schedule.setEnabled', { taskId, enabled }),
+    })
     // 系统提示词（M1-13b）：基础提示词、用户的自定义说明与环境信息。项目说明每轮再补（M3-02）。
     const askUserDefinition = registry.get(ASK_USER_TOOL)
     const watchDefinition = registry.get(WATCH_PULL_REQUEST_TOOL)

@@ -41,6 +41,13 @@ import {
   PullRequestWatch,
   WatchRepo,
 } from '../github.js'
+import {
+  SchedulePreview,
+  SchedulePreviewInput,
+  ScheduledTask,
+  ScheduledTaskCreate,
+  ScheduledTaskUpdate,
+} from '../schedule.js'
 
 /**
  * 宿主构造模型所需的配置（M1-04b）：由主进程按提供方配置给出，不含 Key。
@@ -552,6 +559,38 @@ export const MainForHost = defineSide({
       result: z.object({
         comments: z.array(GithubReviewComment),
       }),
+    },
+    /**
+     * 聊天里列出定时任务（ADR-0053）。仅允许普通交互会话；主进程复用调度服务。
+     */
+    'host.schedule.list': {
+      params: z.object({}),
+      result: z.object({ tasks: z.array(ScheduledTask) }),
+    },
+    'host.schedule.preview': {
+      params: SchedulePreviewInput,
+      result: SchedulePreview,
+    },
+    /** 创建定时任务；`confirmFullAccess` 在 `permissionMode: full-access` 时必须为 true。 */
+    'host.schedule.create': {
+      params: ScheduledTaskCreate.extend({
+        confirmFullAccess: z.literal(true).optional(),
+      }),
+      result: ScheduledTask,
+    },
+    'host.schedule.update': {
+      params: ScheduledTaskUpdate.extend({
+        confirmFullAccess: z.literal(true).optional(),
+      }),
+      result: ScheduledTask,
+    },
+    'host.schedule.remove': {
+      params: z.object({ taskId: Id }),
+      result: z.object({}),
+    },
+    'host.schedule.setEnabled': {
+      params: z.object({ taskId: Id, enabled: z.boolean() }),
+      result: ScheduledTask,
     },
   },
   events: {},

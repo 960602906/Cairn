@@ -892,6 +892,59 @@ describe('startHost', () => {
     ).rejects.toMatchObject({ code: 'run.unsupported' })
   })
 
+  it('forwards host.schedule.create with full-access guard (ADR-0053)', async () => {
+    const host = fakeHost()
+    const scheduleChat = {
+      assertAllowed: vi.fn(),
+      list: () => [],
+      preview: () => ({ runs: [] }),
+      create: vi.fn((input) => {
+        if (input.permissionMode === 'full-access' && input.confirmFullAccess !== true) {
+          throw new RpcError('schedule.full_access_confirm_required')
+        }
+        return {
+          taskId: 't1',
+          title: 'Daily',
+          projectPath: '/work',
+          prompt: 'go',
+          permissionMode: 'read-only' as const,
+          spec: { kind: 'cron' as const, expression: '0 9 * * *' },
+          enabled: true,
+          runCount: 0,
+          createdAt: 1,
+          updatedAt: 1,
+        }
+      }),
+      update: vi.fn(),
+      remove: vi.fn(),
+      setEnabled: vi.fn(),
+    }
+    const { supervisor } = setup(host, { scheduleChat })
+    await supervisor.startHost(init)
+
+    await expect(
+      host.endpoint?.request('host.schedule.create', {
+        title: 'Daily',
+        projectPath: '/work',
+        prompt: 'go',
+        spec: { kind: 'cron', expression: '0 9 * * *' },
+        permissionMode: 'full-access',
+        enabled: true,
+      }),
+    ).rejects.toMatchObject({ code: 'schedule.full_access_confirm_required' })
+
+    await host.endpoint?.request('host.schedule.create', {
+      title: 'Daily',
+      projectPath: '/work',
+      prompt: 'go',
+      spec: { kind: 'cron', expression: '0 9 * * *' },
+      permissionMode: 'full-access',
+      enabled: true,
+      confirmFullAccess: true,
+    })
+    expect(scheduleChat.create).toHaveBeenCalled()
+  })
+
   it('passes the shell preference in host.init (M2-09)', async () => {
     const host = fakeHost()
     await setup(host, { resolveShell: () => 'cmd' }).supervisor.startHost(init)

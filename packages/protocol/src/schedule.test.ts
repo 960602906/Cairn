@@ -75,6 +75,10 @@ describe('schedule protocol', () => {
   it('错误码稳定', () => {
     expect(ScheduleErrorCode.NotFound).toBe('schedule.not_found')
     expect(ScheduleErrorCode.InvalidSpec).toBe('schedule.invalid_spec')
+    expect(ScheduleErrorCode.ChatForbidden).toBe('schedule.chat_forbidden')
+    expect(ScheduleErrorCode.FullAccessConfirmRequired).toBe(
+      'schedule.full_access_confirm_required',
+    )
   })
 
   it('渲染 ↔ 主进程契约包含 schedule 请求与推送', () => {
