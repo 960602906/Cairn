@@ -356,6 +356,44 @@ function reviseTaskItemsTool(deps: TaskListToolDeps): ToolDefinition {
   }
 }
 
+function formatProgressMessage(
+  label: 'Item' | 'Step',
+  entries: readonly { readonly id: string; readonly status: string }[],
+  targetId: string,
+  nextStatus: TaskItemUpdateStatus,
+): string {
+  const base = `${label} ${targetId} is now ${nextStatus}.`
+  const notes: string[] = []
+  const paused =
+    nextStatus === 'in_progress'
+      ? entries.filter((entry) => entry.id !== targetId && entry.status === 'in_progress')
+      : []
+  if (paused.length > 0) {
+    const ids = paused.map((entry) => entry.id).join(', ')
+    notes.push(
+      `Reset previously in_progress ${label.toLowerCase()}(s) (${ids}) to pending so at most one is active — mark them done or skipped if already finished.`,
+    )
+  }
+  if (nextStatus === 'in_progress' || nextStatus === 'done') {
+    const targetIndex = entries.findIndex((entry) => entry.id === targetId)
+    const pausedSet = new Set(paused.map((entry) => entry.id))
+    const earlierUnfinished = entries
+      .slice(0, Math.max(0, targetIndex))
+      .filter(
+        (entry) =>
+          !pausedSet.has(entry.id) &&
+          (entry.status === 'pending' || entry.status === 'in_progress'),
+      )
+    if (earlierUnfinished.length > 0) {
+      const ids = earlierUnfinished.map((entry) => entry.id).join(', ')
+      notes.push(
+        `Note: earlier ${label.toLowerCase()}(s) (${ids}) are still unfinished; work in the listed order and update completed or skipped items before advancing.`,
+      )
+    }
+  }
+  return notes.length === 0 ? base : `${base} ${notes.join(' ')}`
+}
+
 function updateTaskItemTool(deps: TaskListToolDeps): ToolDefinition {
   return {
     name: UPDATE_TASK_ITEM_TOOL,
@@ -391,6 +429,12 @@ function updateTaskItemTool(deps: TaskListToolDeps): ToolDefinition {
           { listId, itemId },
         )
       }
+      const message = formatProgressMessage(
+        'Item',
+        list.items.map((item) => ({ id: item.itemId, status: item.status })),
+        itemId,
+        status,
+      )
       const trimmed = parsed.data.note?.trim()
       const note = trimmed ? trimmed : undefined
       deps.updateItem(listId, itemId, status, note)
@@ -399,7 +443,7 @@ function updateTaskItemTool(deps: TaskListToolDeps): ToolDefinition {
         payload: { listId, itemId, status, ...(note ? { note } : {}) },
       }
       return {
-        content: [{ type: 'text', text: `Item ${itemId} is now ${status}.` }],
+        content: [{ type: 'text', text: message }],
         effects: [effect],
       }
     },
@@ -454,9 +498,15 @@ function updatePlanStepTool(deps: TaskListToolDeps): ToolDefinition {
             { stepId },
           )
         }
+        const message = formatProgressMessage(
+          'Step',
+          list.items.map((item) => ({ id: item.itemId, status: item.status })),
+          stepId,
+          status,
+        )
         deps.updateItem(list.listId, stepId, status, note)
         return {
-          content: [{ type: 'text', text: `Step ${stepId} is now ${status}.` }],
+          content: [{ type: 'text', text: message }],
           effects: [
             {
               type: 'tasklist.item.updated',

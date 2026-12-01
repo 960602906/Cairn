@@ -1640,6 +1640,42 @@ describe('reduceSession：待办列表（ADR-0038）', () => {
     expect(progressTaskList(done)).toBeUndefined()
     expect(activeTaskLists(done)).toHaveLength(1)
   })
+
+  it('切到新的 in_progress 项时把同一列表或旧计划里遗留的 in_progress 收回 pending', () => {
+    const ev = stream()
+    const listView = reduceAll([
+      ev('tasklist.created', {
+        listId: 'tl1',
+        title: '三步',
+        source: 'ad_hoc',
+        items: [
+          { itemId: 'a', title: '一' },
+          { itemId: 'b', title: '二' },
+          { itemId: 'c', title: '三' },
+        ],
+      }),
+      ev('tasklist.item.updated', {
+        listId: 'tl1',
+        itemId: 'a',
+        status: 'in_progress',
+        note: '先看',
+      }),
+      ev('tasklist.item.updated', { listId: 'tl1', itemId: 'c', status: 'in_progress' }),
+    ])
+    expect(listView.taskLists[0]?.items).toEqual([
+      { itemId: 'a', title: '一', status: 'pending', note: '先看' },
+      { itemId: 'b', title: '二', status: 'pending' },
+      { itemId: 'c', title: '三', status: 'in_progress' },
+    ])
+
+    const planView = reduceAll([
+      ev('plan.proposed', { planId: 'pl1', content: doc }),
+      ev('plan.approved', { planId: 'pl1' }),
+      ev('plan.step.updated', { planId: 'pl1', stepId: 'a', stepIndex: 0, status: 'in_progress' }),
+      ev('plan.step.updated', { planId: 'pl1', stepId: 'b', stepIndex: 1, status: 'in_progress' }),
+    ])
+    expect(planView.plans[0]?.steps.map((s) => s.status)).toEqual(['pending', 'in_progress'])
+  })
 })
 
 describe('reduceSession：审查循环（M7-07）', () => {

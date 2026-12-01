@@ -336,6 +336,42 @@ describe('plan compatibility aliases', () => {
       h.run(UPDATE_PLAN_STEP_TOOL, { stepId: 'a', status: 'done' }),
     ).rejects.toMatchObject({ code: PlanErrorCode.NoActivePlan })
   })
+
+  it('存在遗留 in_progress 或跳步更新时在工具结果里明确提示', async () => {
+    const multiList: ActiveTaskList = {
+      listId: 'plan-pl1',
+      title: '多步',
+      source: 'plan',
+      planId: 'pl1',
+      items: [
+        { itemId: 's1', title: '一', status: 'in_progress' },
+        { itemId: 's2', title: '二', status: 'pending' },
+        { itemId: 's3', title: '三', status: 'pending' },
+      ],
+    }
+    const multiPlan: ActivePlan = {
+      planId: 'pl1',
+      goal: '多步',
+      steps: multiList.items.map((item) => ({ id: item.itemId, title: item.title })),
+    }
+    const h = harness({ lists: [multiList], plan: multiPlan })
+    const jump = await h.run(UPDATE_TASK_ITEM_TOOL, {
+      listId: 'plan-pl1',
+      itemId: 's3',
+      status: 'in_progress',
+    })
+    const text = (jump.content[0] as { text: string }).text
+    expect(text).toContain('Reset previously in_progress item(s) (s1) to pending')
+    expect(text).toContain('earlier item(s) (s2) are still unfinished')
+
+    const stepJump = await h.run(UPDATE_PLAN_STEP_TOOL, {
+      stepId: 's3',
+      status: 'done',
+    })
+    expect((stepJump.content[0] as { text: string }).text).toContain(
+      'earlier step(s) (s1, s2) are still unfinished',
+    )
+  })
 })
 
 describe('task list visibility', () => {

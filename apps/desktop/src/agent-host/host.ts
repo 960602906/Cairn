@@ -468,15 +468,19 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       list.listId === listId
         ? {
             ...list,
-            items: list.items.map((item) =>
-              item.itemId === itemId
-                ? {
-                    ...item,
-                    status,
-                    ...(note ? { note } : item.note ? { note: item.note } : {}),
-                  }
-                : item,
-            ),
+            items: list.items.map((item) => {
+              if (item.itemId === itemId) {
+                return {
+                  ...item,
+                  status,
+                  ...(note ? { note } : item.note ? { note: item.note } : {}),
+                }
+              }
+              if (status === 'in_progress' && item.status === 'in_progress') {
+                return { ...item, status: 'pending' as const }
+              }
+              return item
+            }),
           }
         : list,
     )
