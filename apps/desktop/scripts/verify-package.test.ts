@@ -195,6 +195,8 @@ async function linuxFixture(): Promise<Fixture> {
     path.join(directory, 'resources/app.asar.unpacked/out/bin/rg.exe'),
     path.join(directory, 'resources/app.asar.unpacked/out/bin/rg'),
   )
+  // Linux 沙箱包装器（ADR-0054）：打包产物必须包含可运行的 helper
+  write(path.join(directory, 'resources/app.asar.unpacked/out/bin/cairn-linux-sandbox'), 'ELF')
   return {
     ...app,
     directory,
@@ -224,6 +226,16 @@ function successfulRunner(): typeof spawnSync {
         output: [],
         pid: 1,
         stdout: 'git version 2.56.0.windows.4\n',
+        stderr: '',
+      }
+    }
+    if (/cairn-linux-sandbox$/i.test(command)) {
+      return {
+        status: 0,
+        signal: null,
+        output: [],
+        pid: 1,
+        stdout: '{"landlockAbi":4,"seccomp":true}\n',
         stderr: '',
       }
     }

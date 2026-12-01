@@ -37,7 +37,7 @@ function setup(
     env?: NodeJS.ProcessEnv
     platform?: NodeJS.Platform
     probe?: (
-      mechanism: 'restricted-token' | 'appcontainer' | 'seatbelt',
+      mechanism: 'restricted-token' | 'appcontainer' | 'seatbelt' | 'landlock',
     ) => Promise<SandboxCapability>
     createRunner?: () => Promise<SandboxRunner>
     api?: () => Promise<SandboxNativeApi | undefined>
@@ -77,16 +77,44 @@ describe('createSandboxService', () => {
   })
 
   it('uses the built-in probe and runner when none are injected', async () => {
+    // Linux 机制是 landlock；helper 缺失时失败关闭
+    const linux = createSandboxService({
+      platform: 'linux',
+      settings: () => ({ locale: 'zh-CN', providers: [] }),
+      identity: 'x',
+      probe: async (mechanism) => {
+        expect(mechanism).toBe('landlock')
+        return capability({
+          mechanism: 'landlock',
+          networkIsolated: true,
+          checks: {
+            restrictedToken: false,
+            lowIntegrity: false,
+            jobObject: false,
+            appContainer: false,
+            landlock: true,
+            seccomp: true,
+          },
+        })
+      },
+    })
+    expect((await linux.diagnostics()).mechanism).toBe('landlock')
+    expect(await linux.capability()).toMatchObject({
+      available: true,
+      mechanism: 'landlock',
+      networkIsolated: true,
+    })
+    await expect(linux.cleanup()).resolves.toBeUndefined()
+
+    // 未注入 probe 时走真实探测：当前环境（非 Linux CI 或无 helper）失败关闭
     const unsupported = createSandboxService({
       platform: 'linux',
       settings: () => ({ locale: 'zh-CN', providers: [] }),
       identity: 'x',
     })
-    expect(await unsupported.capability()).toMatchObject({
-      available: false,
-      supported: false,
-      reason: 'sandbox.platform_unsupported_linux',
-    })
+    const probed = await unsupported.capability()
+    expect(probed.available).toBe(false)
+    expect(probed.supported).toBe(true)
 
     const supported = createSandboxService({
       platform: 'linux',
@@ -168,14 +196,23 @@ describe('createSandboxService', () => {
     await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(1))
   })
 
-  it('marks a non-Windows platform as unsupported when probing throws', async () => {
+  it('marks an unsupported platform as not supported when probing throws', async () => {
     const { service } = setup({
-      platform: 'linux',
+      platform: 'freebsd',
       probe: async () => {
         throw new Error('nope')
       },
     })
     expect(await service.capability()).toMatchObject({ supported: false })
+
+    // Linux 已支持命令沙箱（ADR-0054）：探测失败时保持 supported=true，仅 available=false
+    const linux = setup({
+      platform: 'linux',
+      probe: async () => {
+        throw new Error('nope')
+      },
+    })
+    expect(await linux.service.capability()).toMatchObject({ supported: true, available: false })
   })
 
   it('does not hand out a runner when the sandbox is unavailable', async () => {

@@ -310,6 +310,8 @@ describe('stageApplication', () => {
       platform: 'darwin',
     })
     expect(existsSync(path.join(stage, 'out/bin/rg'))).toBe(true)
+    // Linux 还需要沙箱包装器（ADR-0054）
+    write(path.join(root, 'out/bin/cairn-linux-sandbox'))
     expect(() =>
       stageApplication({
         desktopRoot: root,
@@ -318,6 +320,7 @@ describe('stageApplication', () => {
         platform: 'linux',
       }),
     ).not.toThrow()
+    expect(existsSync(path.join(stage, 'out/bin/cairn-linux-sandbox'))).toBe(true)
   })
 
   it('fails when built-in skills are missing', () => {
@@ -1054,6 +1057,7 @@ describe('main', () => {
     const paths = packagingFixture()
     rmSync(path.join(paths.desktopRoot, 'out/bin/rg.exe'))
     write(path.join(paths.desktopRoot, 'out/bin/rg'))
+    write(path.join(paths.desktopRoot, 'out/bin/cairn-linux-sandbox'))
     const verify = vi.fn(async () => [])
     const code = await main({
       argv: ['--linux'],
@@ -1082,6 +1086,7 @@ describe('main', () => {
     const paths = packagingFixture()
     rmSync(path.join(paths.desktopRoot, 'out/bin/rg.exe'))
     write(path.join(paths.desktopRoot, 'out/bin/rg'))
+    write(path.join(paths.desktopRoot, 'out/bin/cairn-linux-sandbox'))
     await expect(
       main({
         argv: ['--linux'],

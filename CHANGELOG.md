@@ -7,6 +7,14 @@
 
 ### Added
 
+- 新增 Linux 命令沙箱：随包 Landlock + seccomp 包装器（`cairn-linux-sandbox`，内核 5.19+），
+  档位与 Windows/macOS 对齐（只读 / 工作区可写），`无网络` 策略真实阻断 IP 网络；
+  本地网络策略在 Linux 上不可用并按“无网络”执行；内核不支持时失败关闭并如实标注
+  （ADR-0054）。
+  Added the Linux command sandbox: a bundled Landlock + seccomp wrapper (`cairn-linux-sandbox`,
+  kernel 5.19+) with profiles aligned to Windows/macOS (read-only / workspace-write); the
+  No-network policy truly blocks IP traffic, the local-network policy is unavailable on Linux and
+  runs as No-network, and unsupported kernels fail closed with honest labeling (ADR-0054).
 - 新增「定时任务」：可在设置页按 5 段 Cron 或一次性时间创建任务，到点由主进程自动新建
   无人值守会话并发送预设 Prompt；支持启用/停用、运行一次、未来三次预览、运行记录与完成/失败
   通知。仅在应用运行时调度，关闭期间不补跑；默认只读，写入与命令需显式选择权限模式（ADR-0053）。

@@ -21,8 +21,9 @@ import type { JobObject } from '../job-object.js'
 import { createContainerAcl, networkCapabilities, type ContainerAcl } from './appcontainer.js'
 import { buildEnvironmentBlock, buildWindowsCommandLine } from './command-line.js'
 import { createIntegrityController, type IntegrityController } from './integrity.js'
+import { runLinuxSandboxCommand } from './landlock.js'
 import { createSandboxJob, type SandboxJobFactory } from './job.js'
-import { probeCapability } from './probe.js'
+import { defaultLinuxSandboxBinDir, defaultLinuxSandboxPath, probeCapability } from './probe.js'
 import { DEFAULT_SEATBELT_EXEC, runSeatbeltCommand } from './seatbelt.js'
 import { type ProcessTreeFactory } from '../process-tree.js'
 import {
@@ -60,6 +61,8 @@ export interface SandboxRunnerOptions {
   readonly capability?: SandboxCapability
   readonly seatbeltExec?: string
   readonly seatbeltProbe?: () => Promise<boolean>
+  /** Linux helper 的绝对路径；缺省按应用 `bin` 目录解析。 */
+  readonly linuxSandboxPath?: string
   readonly processTree?: ProcessTreeFactory
 }
 
@@ -189,7 +192,9 @@ export async function createSandboxRunner(
       : platform === 'win32'
         ? await loadSandboxNativeApi(platform)
         : undefined
-  const mechanism = options.mechanism ?? (platform === 'darwin' ? 'seatbelt' : 'restricted-token')
+  const mechanism =
+    options.mechanism ??
+    (platform === 'win32' ? 'restricted-token' : platform === 'darwin' ? 'seatbelt' : 'landlock')
   const capability =
     options.capability ??
     (await probeCapability({
@@ -200,6 +205,7 @@ export async function createSandboxRunner(
       ...(options.jobFactory ? { jobFactory: options.jobFactory } : {}),
       ...(options.seatbeltExec ? { seatbeltExec: options.seatbeltExec } : {}),
       ...(options.seatbeltProbe ? { seatbeltProbe: options.seatbeltProbe } : {}),
+      ...(options.linuxSandboxPath ? { linuxSandboxPath: options.linuxSandboxPath } : {}),
     }))
   const integrity =
     options.integrity ?? createIntegrityController({ ...(options.env ? { env: options.env } : {}) })
@@ -231,6 +237,19 @@ export async function createSandboxRunner(
       if (execution.mechanism === 'seatbelt') {
         return runSeatbeltCommand({
           execPath: options.seatbeltExec ?? DEFAULT_SEATBELT_EXEC,
+          tempRoot: options.tempRoot ?? tmpdir(),
+          terminateGraceMs: options.terminateGraceMs ?? TERMINATE_GRACE_MS,
+          policy,
+          execution,
+          input,
+          ...(options.processTree ? { processTree: options.processTree } : {}),
+        })
+      }
+      if (execution.mechanism === 'landlock') {
+        const helperPath =
+          options.linuxSandboxPath ?? defaultLinuxSandboxPath(defaultLinuxSandboxBinDir())
+        return runLinuxSandboxCommand({
+          helperPath,
           tempRoot: options.tempRoot ?? tmpdir(),
           terminateGraceMs: options.terminateGraceMs ?? TERMINATE_GRACE_MS,
           policy,

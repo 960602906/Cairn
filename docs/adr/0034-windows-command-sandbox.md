@@ -58,6 +58,9 @@
 
 ## 跨平台语义（M6-05）
 
+> 2026-12-02 更新：Linux 已由 [ADR-0054](0054-linux-command-sandbox.md)（Landlock + seccomp）、
+> macOS 已由下方“macOS Seatbelt 实施补充”接入；本节的“只有 Windows”表述保留为当时决策记录。
+
 - **只有 Windows 有 OS 级命令沙箱。** `sandboxPlatformSupport(platform)` 是唯一判断点：
   `win32` 支持；`linux` 与 `darwin` 明确返回不支持，并分别给出
   `sandbox.platform_unsupported_linux` / `sandbox.platform_unsupported_macos`；其他平台用
@@ -71,15 +74,15 @@
   （默认 `deny`）拒绝或逐次审批；`danger-full-access` 仍逐次审批且不能被规则放行。
 - **诊断。** `SandboxStatus.platform` 由 `win32|other` 细化为 `win32|darwin|linux|other`，
   与能力、原因一起写入诊断包；不包含路径或用户名。
-- **Linux 评估（未实现）。** 可行方向是 Landlock（内核 5.13+，文件系统与网络访问控制）+
-  seccomp-bpf（系统调用过滤）+ user/mount/pid namespace。难点：发行版内核差异、AppImage 的
-  挂载路径、工具链需要的缓存目录（pnpm、npm、Go、Rust），以及 Chromium 自身的
-  `--no-sandbox` 与内核沙箱叠加。M6 不实现。
-- **macOS 评估（未实现）。** 可行方向是 Seatbelt（`sandbox_init` 配置 API 已弃用但仍在用）
-  或签名应用的 App Sandbox 权限。难点：未签名 beta、开发者工具需要访问工作区外的 SDK 与缓存、
-  DMG/ZIP 分发下的权限声明。M6 不实现。
-- **验收边界。** “不声称已沙箱”由能力探测、事件字段与界面文案三处共同保证；Linux/macOS 上
-  命令确实未隔离，文档与界面必须继续这样写。
+- **Linux 评估（M6 未实现，后由 ADR-0054 实施）。** 可行方向是 Landlock（内核 5.13+，文件
+  系统与网络访问控制）+ seccomp-bpf（系统调用过滤）+ user/mount/pid namespace。难点：发行版
+  内核差异、AppImage 的挂载路径、工具链需要的缓存目录（pnpm、npm、Go、Rust），以及 Chromium
+  自身的 `--no-sandbox` 与内核沙箱叠加。
+- **macOS 评估（M6 未实现，后由 Seatbelt 补充实施）。** 可行方向是 Seatbelt（`sandbox_init`
+  配置 API 已弃用但仍在用）或签名应用的 App Sandbox 权限。难点：未签名 beta、开发者工具需要
+  访问工作区外的 SDK 与缓存、DMG/ZIP 分发下的权限声明。M6 不实现。
+- **验收边界。** “不声称已沙箱”由能力探测、事件字段与界面文案三处共同保证；沙箱不可用的
+  平台与机器上命令确实未隔离，文档与界面必须继续这样写。
 
 ## macOS Seatbelt 实施补充
 

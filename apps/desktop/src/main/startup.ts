@@ -20,6 +20,7 @@ import {
 } from '@cairn/protocol'
 import { createJobObject, loadKernel32 } from '@cairn/shell'
 import { bundledRipgrepPath } from '@cairn/tools'
+import { defaultLinuxSandboxPath } from '@cairn/shell'
 import { MIGRATIONS, openSqliteStorage } from '@cairn/storage'
 import {
   app,
@@ -206,6 +207,8 @@ function cloneGitEnvironment(): Record<string, string> {
 const rendererFile = join(import.meta.dirname, '../renderer/index.html')
 /** 随应用打包的 ripgrep：构建时复制到 `out/bin/`（electron.vite.config.ts）。 */
 const ripgrepPath = bundledRipgrepPath(join(import.meta.dirname, '../bin'))
+/** 随应用打包的 Linux 沙箱包装器（ADR-0054）：与 ripgrep 同目录，asar 内自动解包。 */
+const linuxSandboxPath = defaultLinuxSandboxPath(join(import.meta.dirname, '../bin'))
 const devServerUrl = app.isPackaged ? undefined : process.env['ELECTRON_RENDERER_URL']
 const navigationPolicy: NavigationPolicy = {
   rendererUrl: pathToFileURL(rendererFile).href,
@@ -302,11 +305,13 @@ const settings = createSettingsService({
 })
 /**
  * 命令沙箱（M5-04）：启动时探测能力；默认工作区可写、无网络、不可用时失败关闭。
- * 沙箱只覆盖 `run_command` / `start_command` 启动的进程树。
+ * 沙箱只覆盖 `run_command` / `start_command` 启动的进程树。Linux 使用随包的
+ * `cairn-linux-sandbox` 包装器（ADR-0054）。
  */
 const sandbox = createSandboxService({
   settings: () => settings.get(),
   identity: `${app.getName()}|${app.getPath('userData')}`,
+  linuxSandboxPath,
   onError: reportError,
 })
 void sandbox.capability().catch(reportError)

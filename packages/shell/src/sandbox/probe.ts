@@ -1,8 +1,11 @@
 /**
- * 沙箱能力探测（M5-04）：创建受限令牌、设置低完整性、创建 Job Object、派生 AppContainer SID。
+ * 沙箱能力探测（M5-04）：创建受限令牌、设置低完整性、创建 Job Object、派生 AppContainer SID；
+ * macOS 试跑 `sandbox-exec`；Linux 运行 `cairn-linux-sandbox --probe`。
  * 结果只包含能力布尔值与错误码，不含路径、用户名或凭据。
  */
+import nodePath from 'node:path'
 import { createSandboxJob, type SandboxJobFactory } from './job.js'
+import { MIN_LANDLOCK_ABI, probeLinuxSandbox, type LinuxSandboxProbe } from './landlock.js'
 import { sandboxPlatformSupport } from './platform.js'
 import { probeSeatbelt } from './seatbelt.js'
 import { unsupportedCapability, type SandboxCapability, type SandboxMechanism } from './types.js'
@@ -18,6 +21,20 @@ export interface ProbeOptions {
   readonly jobFactory?: SandboxJobFactory
   readonly seatbeltExec?: string | undefined
   readonly seatbeltProbe?: (() => Promise<boolean>) | undefined
+  /** Linux helper 的绝对路径；缺省为当前可执行文件旁的 `bin/cairn-linux-sandbox`。 */
+  readonly linuxSandboxPath?: string | undefined
+  /** 测试用：替换 Linux helper 探测。 */
+  readonly linuxSandboxProbe?: (() => Promise<LinuxSandboxProbe | undefined>) | undefined
+}
+
+/** 默认 Linux helper 路径：与 ripgrep 一样位于应用 `out/bin`（打包后在 `app.asar.unpacked`）。 */
+export function defaultLinuxSandboxPath(binDir: string): string {
+  return `${binDir.replace(/([\\/])app\.asar([\\/])/, '$1app.asar.unpacked$2')}/cairn-linux-sandbox`
+}
+
+/** 探测时缺省使用的 helper 目录：开发态是 `out/bin`（Electron 可执行文件旁）。 */
+export function defaultLinuxSandboxBinDir(): string {
+  return nodePath.join(nodePath.dirname(process.execPath), 'bin')
 }
 
 export const PROBE_APP_CONTAINER_NAME = 'com.cairn.sandbox.probe'
@@ -26,6 +43,45 @@ export async function probeCapability(options: ProbeOptions = {}): Promise<Sandb
   const platform = options.platform ?? process.platform
   const support = sandboxPlatformSupport(platform)
   if (!support.supported) return unsupportedCapability(support.reason)
+  if (platform === 'linux') {
+    const probe = await (
+      options.linuxSandboxProbe ??
+      (() =>
+        probeLinuxSandbox({
+          helperPath:
+            options.linuxSandboxPath ?? defaultLinuxSandboxPath(defaultLinuxSandboxBinDir()),
+        }))
+    )().catch(() => undefined)
+    const landlock = (probe?.landlockAbi ?? 0) >= MIN_LANDLOCK_ABI
+    const seccomp = probe?.seccomp === true
+    const available = landlock && seccomp
+    const mechanism: SandboxMechanism = available ? 'landlock' : 'none'
+    return {
+      available,
+      supported: true,
+      mechanism,
+      // Landlock + seccomp 真正阻断 IP 网络；Unix socket 不在范围（ADR-0054）
+      networkIsolated: available,
+      checks: {
+        restrictedToken: false,
+        lowIntegrity: false,
+        jobObject: false,
+        appContainer: false,
+        landlock,
+        seccomp,
+      },
+      ...(available
+        ? {}
+        : {
+            reason:
+              probe === undefined
+                ? 'sandbox.helper_unavailable'
+                : (probe.landlockAbi ?? 0) < MIN_LANDLOCK_ABI
+                  ? 'sandbox.landlock_abi_too_old'
+                  : 'sandbox.seccomp_unavailable',
+          }),
+    }
+  }
   if (platform === 'darwin') {
     const seatbelt = await (
       options.seatbeltProbe ?? (() => probeSeatbelt({ execPath: options.seatbeltExec }))

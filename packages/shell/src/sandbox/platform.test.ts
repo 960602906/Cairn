@@ -2,16 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { sandboxPlatformSupport } from './platform.js'
 
 describe('sandboxPlatformSupport', () => {
-  it('Windows 与 macOS 支持命令沙箱', () => {
+  it('Windows、macOS 与 Linux 提供命令沙箱', () => {
     expect(sandboxPlatformSupport('win32')).toEqual({ supported: true })
     expect(sandboxPlatformSupport('darwin')).toEqual({ supported: true })
-  })
-
-  it('Linux 明确不支持，并给出原因', () => {
-    expect(sandboxPlatformSupport('linux')).toEqual({
-      supported: false,
-      reason: 'sandbox.platform_unsupported_linux',
-    })
+    expect(sandboxPlatformSupport('linux')).toEqual({ supported: true })
   })
 
   it('其他平台使用通用原因', () => {

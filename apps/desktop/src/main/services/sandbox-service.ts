@@ -29,7 +29,8 @@ import {
   type Settings,
 } from '@cairn/protocol'
 
-export type SandboxMechanismPreference = 'restricted-token' | 'appcontainer' | 'seatbelt'
+export type SandboxMechanismPreference =
+  'restricted-token' | 'appcontainer' | 'seatbelt' | 'landlock'
 
 export interface SandboxHostInit {
   readonly policy: SandboxPolicy
@@ -46,6 +47,8 @@ export interface SandboxServiceOptions {
   readonly settings: () => Settings
   /** 稳定的安装标识（应用标识 + 数据目录等）；只用于生成 AppContainer 名称的摘要。 */
   readonly identity: string
+  /** Linux 沙箱包装器的绝对路径（ADR-0054）；缺省按可执行文件旁的 `bin` 目录解析。 */
+  readonly linuxSandboxPath?: string
   /** 测试用：替换能力探测。 */
   readonly probe?: (mechanism: SandboxMechanismPreference) => Promise<SandboxCapability>
   /** 测试用：替换执行器创建。 */
@@ -82,9 +85,11 @@ export function createSandboxService(options: SandboxServiceOptions): SandboxSer
   const mechanism: SandboxMechanismPreference =
     platform === 'darwin'
       ? 'seatbelt'
-      : env['CAIRN_SANDBOX_MECHANISM'] === 'appcontainer'
-        ? 'appcontainer'
-        : 'restricted-token'
+      : platform === 'linux'
+        ? 'landlock'
+        : env['CAIRN_SANDBOX_MECHANISM'] === 'appcontainer'
+          ? 'appcontainer'
+          : 'restricted-token'
   const name =
     mechanism === 'appcontainer'
       ? appContainerName(
@@ -128,7 +133,11 @@ export function createSandboxService(options: SandboxServiceOptions): SandboxSer
   }
 
   const defaultProbe = (preference: SandboxMechanismPreference) =>
-    probeCapability({ platform, mechanism: preference })
+    probeCapability({
+      platform,
+      mechanism: preference,
+      ...(options.linuxSandboxPath ? { linuxSandboxPath: options.linuxSandboxPath } : {}),
+    })
 
   const defaultCreateRunner = (input: {
     readonly mechanism: SandboxMechanismPreference
@@ -141,6 +150,7 @@ export function createSandboxService(options: SandboxServiceOptions): SandboxSer
       mechanism: input.mechanism,
       capability: input.capability,
       ...(input.appContainerName ? { appContainer: { name: input.appContainerName } } : {}),
+      ...(options.linuxSandboxPath ? { linuxSandboxPath: options.linuxSandboxPath } : {}),
     })
 
   return {
@@ -205,6 +215,7 @@ function unsupportedProbeResult(platform: NodeJS.Platform): SandboxCapability {
       jobObject: false,
       appContainer: false,
       ...(platform === 'darwin' ? { seatbelt: false } : {}),
+      ...(platform === 'linux' ? { landlock: false, seccomp: false } : {}),
     },
     reason: 'sandbox.probe_failed',
   }

@@ -23,7 +23,8 @@ export type SandboxDefaultProfile = z.infer<typeof SandboxDefaultProfile>
 
 /**
  * 网络策略：`none` 不授予网络能力；`internet` 允许公网；`private` 允许本地/私网。受限令牌档位不能
- * 执行网络策略，实际是否隔离见 `SandboxExecution.networkIsolated`。
+ * 执行网络策略，实际是否隔离见 `SandboxExecution.networkIsolated`。Linux（Landlock + seccomp）
+ * 只能区分“全部阻断”与“全部放行”，`private` 按不可用处理（ADR-0054）。
  */
 export const SandboxNetwork = z.enum(['none', 'internet', 'private'])
 export type SandboxNetwork = z.infer<typeof SandboxNetwork>
@@ -34,8 +35,17 @@ export const SandboxPolicy = z.object({
 })
 export type SandboxPolicy = z.infer<typeof SandboxPolicy>
 
-/** 实际使用的隔离机制：Windows 受限令牌、实验性 AppContainer、macOS Seatbelt，或未使用沙箱。 */
-export const SandboxMechanism = z.enum(['restricted-token', 'appcontainer', 'seatbelt', 'none'])
+/**
+ * 实际使用的隔离机制：Windows 受限令牌、实验性 AppContainer、macOS Seatbelt、
+ * Linux Landlock + seccomp，或未使用沙箱。
+ */
+export const SandboxMechanism = z.enum([
+  'restricted-token',
+  'appcontainer',
+  'seatbelt',
+  'landlock',
+  'none',
+])
 export type SandboxMechanism = z.infer<typeof SandboxMechanism>
 
 /**
@@ -48,7 +58,10 @@ export const SandboxExecution = z.object({
   mechanism: SandboxMechanism,
   /** OS 隔离是否生效；false 表示命令以应用用户权限运行。 */
   enforced: z.boolean(),
-  /** 这个机制是否隔离网络；受限令牌与 `danger-full-access` 始终为 false。 */
+  /**
+   * 这个机制是否隔离网络；受限令牌与 `danger-full-access` 始终为 false。Seatbelt 与
+   * Landlock + seccomp 隔离的是 IP 网络，Unix domain socket 不在范围内（ADR-0054）。
+   */
   networkIsolated: z.boolean(),
   /** 未使用沙箱或不可用的原因代码。 */
   reason: z.string().optional(),
@@ -69,6 +82,8 @@ export const SandboxCapability = z.object({
     jobObject: z.boolean(),
     appContainer: z.boolean(),
     seatbelt: z.boolean().optional(),
+    landlock: z.boolean().optional(),
+    seccomp: z.boolean().optional(),
   }),
   reason: z.string().optional(),
 })
@@ -85,7 +100,7 @@ export type SandboxUnavailableBehavior = z.infer<typeof SandboxUnavailableBehavi
 export const SandboxStatus = z.object({
   /** 记录平台，便于诊断区分“没有实现”与“实现不可用”（M6-05）。 */
   platform: z.enum(['win32', 'darwin', 'linux', 'other']),
-  mechanism: z.enum(['restricted-token', 'appcontainer', 'seatbelt']),
+  mechanism: z.enum(['restricted-token', 'appcontainer', 'seatbelt', 'landlock']),
   policy: SandboxPolicy,
   unavailable: SandboxUnavailableBehavior,
   capability: SandboxCapability,

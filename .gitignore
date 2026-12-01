@@ -6,6 +6,8 @@ out/
 apps/desktop/resources/git/
 coverage/
 coverage-scripts-*/
+# Linux 沙箱包装器的构建产物（源码在 packages/shell/native/linux-sandbox/，由 build.sh 编译）
+packages/shell/native/linux-sandbox/cairn-linux-sandbox
 test-results/
 test-results-packaged/
 playwright-report/
