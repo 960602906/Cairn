@@ -289,6 +289,7 @@ export function createScheduleService(options: ScheduleServiceOptions): Schedule
     manual: boolean,
   ): { sessionId?: string; concurrencyDeferred?: boolean } {
     let advanceSchedule = true
+    let retryDeferredAfterSlot = false
     try {
       if (isOverlapping(task)) {
         recordSkipped(task, scheduledFor, 'overlap')
@@ -340,6 +341,7 @@ export function createScheduleService(options: ScheduleServiceOptions): Schedule
         notifyChange()
         notifyRunFinished(run, updated)
         options.onError?.(error)
+        retryDeferredAfterSlot = true
         return { sessionId }
       }
       const current = storage.scheduledTasks.get(task.taskId) ?? task
@@ -353,6 +355,7 @@ export function createScheduleService(options: ScheduleServiceOptions): Schedule
       return { sessionId }
     } finally {
       if (!manual && advanceSchedule) reschedule(task.taskId)
+      if (retryDeferredAfterSlot) tryFireDeferredDue()
     }
   }
 
@@ -365,6 +368,8 @@ export function createScheduleService(options: ScheduleServiceOptions): Schedule
     const due = storage.scheduledTasks.nextDue()
     if (due === undefined || due.nextRunAt === undefined) return
     const delay = Math.max(0, due.nextRunAt - now())
+    // 到期任务因全局并发推迟时不要用 0ms 定时器空转；等运行结束或 wake() 再 fire()。
+    if (delay === 0 && storage.scheduledTasks.runs.countRunning() >= maxConcurrent) return
     timer = setTimer(
       () => {
         timer = undefined
@@ -372,6 +377,15 @@ export function createScheduleService(options: ScheduleServiceOptions): Schedule
       },
       Math.min(delay, MAX_TIMER_MS),
     )
+  }
+
+  /** 全局并发释放后，若仍有到期任务则再试（在 reschedule 之后调用）。 */
+  function tryFireDeferredDue(): void {
+    if (!started || closed) return
+    const due = storage.scheduledTasks.nextDue()
+    if (due === undefined || due.nextRunAt === undefined || due.nextRunAt > now()) return
+    if (storage.scheduledTasks.runs.countRunning() >= maxConcurrent) return
+    fire()
   }
 
   function fire(): void {
@@ -442,7 +456,7 @@ export function createScheduleService(options: ScheduleServiceOptions): Schedule
         sessionPermission.delete(sessionId)
         notifyChange()
         notifyRunFinished(updated, nextTask)
-        fire()
+        tryFireDeferredDue()
         return
       }
     } catch (error) {

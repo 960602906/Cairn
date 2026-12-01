@@ -1059,4 +1059,36 @@ describe('createScheduleService', () => {
     expect(h.sessions.promptScheduled).toHaveBeenCalledTimes(1)
     expect(h.storage.scheduledTasks.get(task.taskId)?.nextRunAt).toBe(at('2026-12-02T09:00:00Z'))
   })
+
+  it('并发推迟后不以 0ms 定时器空转，空位后仍执行', () => {
+    const h = harness({ maxConcurrent: 1 })
+    h.service.create(cronTask({ title: 'A' }))
+    h.service.create(cronTask({ title: 'B' }))
+    h.service.start()
+    h.now.value = at('2026-12-01T09:00:00Z')
+    h.fireLatest()
+    expect(h.sessions.promptScheduled).toHaveBeenCalledTimes(1)
+    const zeroTimers = () => h.timers.filter((entry) => entry.ms === 0).length
+    expect(zeroTimers()).toBe(0)
+    h.fireLatest()
+    expect(zeroTimers()).toBe(0)
+    expect(h.sessions.promptScheduled).toHaveBeenCalledTimes(1)
+    h.listener.current?.('s1', [doneEvent()])
+    expect(h.sessions.promptScheduled).toHaveBeenCalledTimes(2)
+  })
+
+  it('首个任务 Prompt 失败释放名额后同轮仍执行推迟任务', () => {
+    const h = harness({ maxConcurrent: 1 })
+    h.service.create(cronTask({ title: 'A' }))
+    h.service.create(cronTask({ title: 'B' }))
+    h.service.start()
+    h.now.value = at('2026-12-01T09:00:00Z')
+    h.sessions.promptScheduled
+      .mockImplementationOnce(() => {
+        throw new Error('prompt-boom')
+      })
+      .mockImplementation(() => ({ messageId: 'm2' }))
+    h.fireLatest()
+    expect(h.sessions.promptScheduled).toHaveBeenCalledTimes(2)
+  })
 })

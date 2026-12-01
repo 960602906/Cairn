@@ -977,8 +977,7 @@ const schedule = createScheduleService({
       const sessionId = run.sessionId
       if (sessionId !== undefined) {
         notification.on('click', () => {
-          focusOrCreateWindow()
-          scheduleNotifierRef.openSession?.(sessionId)
+          openActivitySessionWhenReady(() => scheduleNotifierRef.openSession?.(sessionId))
         })
       }
       notification.show()
@@ -1138,8 +1137,7 @@ const activityNotifier = createActivityNotifier({
     try {
       const notification = new Notification({ title, body })
       notification.on('click', () => {
-        focusOrCreateWindow()
-        gateway.openActivitySession(sessionId)
+        openActivitySessionWhenReady(() => gateway.openActivitySession(sessionId))
       })
       notification.show()
     } catch (error) {
@@ -1218,6 +1216,20 @@ function focusOrCreateWindow(): BrowserWindow | undefined {
   window.show()
   window.focus()
   return window
+}
+
+/**
+ * 聚焦或新建窗口后再打开会话。新建窗口时渲染进程尚未连接网关，需等
+ * `did-finish-load` 再发 `activity.open`，否则点击通知无效果。
+ */
+function openActivitySessionWhenReady(open: () => void): void {
+  const window = focusOrCreateWindow()
+  if (window === undefined) return
+  if (window.webContents.isLoading()) {
+    window.webContents.once('did-finish-load', open)
+  } else {
+    open()
+  }
 }
 
 function createWindow(): BrowserWindow | undefined {

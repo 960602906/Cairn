@@ -5,6 +5,7 @@ import { DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME } from '@cairn/protocol'
 import { createMemoryStorage } from '@cairn/storage'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createProjectService } from './project-service.js'
+import { createScheduleService } from './schedule-service.js'
 
 const ABS = process.platform === 'win32' ? 'C:\\work\\demo' : '/work/demo'
 const CLONED = process.platform === 'win32' ? 'C:\\work\\repo' : '/work/repo'
@@ -280,6 +281,48 @@ describe('project service', () => {
     await service.open()
     service.remove({ projectId: 'p1' })
     expect(removed).toHaveBeenCalledWith('p1')
+  })
+
+  it('removal callback can disable scheduled tasks for the project path', async () => {
+    let clock = 0
+    const storage = createMemoryStorage({ now: () => ++clock })
+    storage.projects.create({
+      projectId: 'p1',
+      name: 'Demo',
+      path: ABS,
+    })
+    const schedule = createScheduleService({
+      storage,
+      sessions: {
+        createWithKind: vi.fn(() => ({ sessionId: 's1' })),
+        promptScheduled: vi.fn(() => ({ messageId: 'm1' })),
+        isBusy: vi.fn(() => false),
+      },
+      events: { subscribe: () => () => undefined },
+    })
+    const task = schedule.create({
+      title: '每日',
+      projectPath: ABS,
+      prompt: 'go',
+      spec: { kind: 'cron', expression: '0 9 * * *' },
+      permissionMode: 'read-only',
+      enabled: true,
+    })
+    const projects = createProjectService({
+      storage,
+      pickDirectory: async () => undefined,
+      onProjectRemoved: (projectId) => {
+        const project = storage.projects.get(projectId)
+        if (project?.path) schedule.disableTasksForProject(project.path)
+      },
+    })
+    await projects.open()
+    projects.remove({ projectId: 'p1' })
+    await Promise.resolve()
+    const stored = storage.scheduledTasks.get(task.taskId)!
+    expect(stored.enabled).toBe(false)
+    expect(stored.nextRunAt).toBeUndefined()
+    expect(storage.projects.get('p1')?.removedAt).toBeDefined()
   })
 
   it('keeps the removal successful when the removal callback fails', async () => {
