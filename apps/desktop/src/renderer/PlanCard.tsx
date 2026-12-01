@@ -9,6 +9,7 @@ import {
   ChevronRight,
   Circle,
   CircleCheck,
+  CirclePause,
   CircleSlash,
   Copy,
   ChevronDown,
@@ -248,8 +249,23 @@ export function PlanSummaryCard({
   )
 }
 
-/** 步骤与待办条目的图标：未开始空心圆、进行中转圈、完成绿色对勾圆、跳过划线圆。 */
-function StepIcon({ status }: { readonly status: PlanView['steps'][number]['status'] }) {
+type StepStatus = PlanView['steps'][number]['status']
+
+function isStepPaused(status: StepStatus, running: boolean | undefined): boolean {
+  return status === 'in_progress' && running === false
+}
+
+/** 步骤与待办条目的图标：未开始空心圆、进行中转圈（停止时显示暂停）、完成绿色对勾圆、跳过划线圆。 */
+function StepIcon({
+  status,
+  running,
+}: {
+  readonly status: StepStatus
+  readonly running?: boolean | undefined
+}) {
+  if (isStepPaused(status, running)) {
+    return <CirclePause aria-hidden className="size-3.5 shrink-0 text-muted" />
+  }
   switch (status) {
     case 'in_progress':
       return (
@@ -344,7 +360,7 @@ export function TaskProgress({
         <ol className="flex max-h-44 flex-col gap-1.5 overflow-y-auto border-t-[0.5px] border-hair px-3 py-2.5">
           {list.items.map((item) => (
             <li key={item.itemId} className="flex items-center gap-2.5 text-ui">
-              <StepIcon status={item.status} />
+              <StepIcon status={item.status} running={running} />
               <span
                 className={cn(
                   'min-w-0 flex-1 truncate',
@@ -354,7 +370,11 @@ export function TaskProgress({
                 {item.title}
               </span>
               <span className="shrink-0 text-[11.5px] text-muted">
-                {t(`plan.step.${item.status}`)}
+                {t(
+                  isStepPaused(item.status, running)
+                    ? 'plan.step.paused'
+                    : `plan.step.${item.status}`,
+                )}
               </span>
             </li>
           ))}
@@ -432,7 +452,7 @@ export function PlanDetails({
             return (
               <li key={step.itemId} className="flex items-start gap-2.5 text-ui">
                 <span className="mt-[3px] flex">
-                  <StepIcon status={step.status} />
+                  <StepIcon status={step.status} running={running} />
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className={cn(step.status === 'done' ? 'text-fg2' : 'text-fg')}>
@@ -445,7 +465,11 @@ export function PlanDetails({
                   )}
                 </div>
                 <span className="mt-px shrink-0 text-[11.5px] text-muted">
-                  {t(`plan.step.${step.status}`)}
+                  {t(
+                    isStepPaused(step.status, running)
+                      ? 'plan.step.paused'
+                      : `plan.step.${step.status}`,
+                  )}
                 </span>
               </li>
             )

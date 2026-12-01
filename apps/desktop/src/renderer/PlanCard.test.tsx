@@ -365,6 +365,23 @@ describe('PlanProgress', () => {
     expect(within(card).getByText('执行中')).toBeTruthy()
   })
 
+  it('shows paused instead of spinning in_progress when running is false', () => {
+    const view = wrap(<PlanProgress plan={running} running={false} onOpen={() => {}} />)
+    const card = screen.getByRole('region', { name: '计划进度' })
+    expect(within(card).getByText('已暂停')).toBeTruthy()
+    expect(within(card).queryByText('进行中')).toBeNull()
+    expect(card.querySelector('svg.lucide-loader-circle.animate-spin')).toBeNull()
+    expect(card.querySelector('svg.lucide-circle-pause')).toBeTruthy()
+    view.unmount()
+
+    wrap(<PlanDetails plan={running} running={false} />)
+    const details = screen.getByRole('article', { name: '计划' })
+    expect(within(details).getByText('已暂停')).toBeTruthy()
+    expect(within(details).queryByText('进行中')).toBeNull()
+    expect(details.querySelector('svg.lucide-loader-circle.animate-spin')).toBeNull()
+    expect(details.querySelector('svg.lucide-circle-pause')).toBeTruthy()
+  })
+
   it('carries step notes into the progress rows', () => {
     wrap(
       <PlanProgress

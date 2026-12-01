@@ -679,6 +679,7 @@
   "plan.status.replanned": "Asked to replan",
   "plan.step.pending": "Not started",
   "plan.step.in_progress": "In progress",
+  "plan.step.paused": "Paused",
   "plan.step.done": "Done",
   "plan.step.skipped": "Skipped",
   "plan.note": "Note: {{note}}",

@@ -38,6 +38,7 @@ import {
   type ReasoningPart,
   type ReasoningEffort,
   type RunLimits,
+  type TaskItemStatus,
   type RunMode,
   type RunState,
   type ResolvedMention,
@@ -866,6 +867,29 @@ function proposePlan(
   return { ...view, plans: [...view.plans, plan] }
 }
 
+function applyStepProgress<T extends { readonly status: TaskItemStatus; readonly note?: string }>(
+  items: readonly T[],
+  index: number,
+  status: TaskItemStatus,
+  rawNote: string | undefined,
+): T[] {
+  const note = rawNote?.trim()
+  return items.map((entry, i) => {
+    if (i === index) {
+      return {
+        ...entry,
+        status,
+        ...(note ? { note } : entry.note ? { note: entry.note } : {}),
+      }
+    }
+    // 同一列表同时最多保留一个 in_progress；切到新项时把遗留的进行中收回到 pending。
+    if (status === 'in_progress' && entry.status === 'in_progress') {
+      return { ...entry, status: 'pending' as const }
+    }
+    return entry
+  })
+}
+
 function resolveTaskList(
   view: SessionView,
   listId: string,
@@ -1189,17 +1213,10 @@ function apply(view: SessionView, event: PersistedEvent): SessionView | undefine
             : plan.steps.findIndex((step) => step.id === event.payload.stepId)
         const current = plan.steps[index]
         if (index < 0 || !current) return undefined
-        const note = event.payload.note?.trim()
-        const steps = plan.steps.map((step, i) =>
-          i === index
-            ? {
-                ...step,
-                status: event.payload.status,
-                ...(note ? { note } : step.note ? { note: step.note } : {}),
-              }
-            : step,
-        )
-        return { ...plan, steps }
+        return {
+          ...plan,
+          steps: applyStepProgress(plan.steps, index, event.payload.status, event.payload.note),
+        }
       })
 
     case 'tasklist.created': {
@@ -1236,14 +1253,9 @@ function apply(view: SessionView, event: PersistedEvent): SessionView | undefine
         const index = list.items.findIndex((item) => item.itemId === event.payload.itemId)
         const current = list.items[index]
         if (!current) return undefined
-        const note = event.payload.note?.trim()
         return {
           ...list,
-          items: list.items.with(index, {
-            ...current,
-            status: event.payload.status,
-            ...(note ? { note } : current.note ? { note: current.note } : {}),
-          }),
+          items: applyStepProgress(list.items, index, event.payload.status, event.payload.note),
         }
       })
     case 'tasklist.closed':

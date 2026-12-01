@@ -679,6 +679,7 @@
   "plan.status.replanned": "已要求重新规划",
   "plan.step.pending": "未开始",
   "plan.step.in_progress": "进行中",
+  "plan.step.paused": "已暂停",
   "plan.step.done": "已完成",
   "plan.step.skipped": "已跳过",
   "plan.note": "说明：{{note}}",
