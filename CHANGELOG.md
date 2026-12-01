@@ -5,6 +5,55 @@
 
 ## [Unreleased]
 
+## [0.1.10] - 2026-12-01
+
+### Added
+
+- 新增内置技能 `skill-authoring` 与 `add-mcp`（与 `grill-me` 同级打包内置），提供创建技能与接入
+  MCP 服务器的标准引导流程，并扩展内置技能打包与解析测试。
+  Added built-in `skill-authoring` and `add-mcp` skills alongside `grill-me`, providing guided
+  workflows for authoring skills and adding MCP servers, along with packaging and parsing tests.
+
+### Changed
+
+- 聊天顶栏的本轮改动计数采用彩色增删数：文件数保持次要文字色，`+added` / `−removed` 使用差异
+  色标；零变化的一侧在顶栏以淡色显示，列表页样式保持不变。
+  Colored top-bar turn diff counts: the file-count label stays muted while `+added` / `−removed`
+  use diff color tokens, and zero-change sides render faint in the top bar without affecting diff
+  lists.
+
+- 思考过程折叠条默认收起时限制为单行摘要显示，避免过长的推理摘要撑高消息流。
+  Clamped collapsed reasoning summary triggers to a single line (`line-clamp-1`) to keep the
+  message stream compact.
+
+- 远程模型列表拉取（`provider.models`）支持解析各厂商与中转接口返回的 `context_length`、
+  `max_model_len`、`max_input_tokens`、`top_provider`、`max_output_tokens` 等真实窗口与输出
+  上限；Ollama 模板额外探测本地 `/api/show` 的 `num_ctx` / `context_length`；接口未返回时按
+  模型 ID 回退内置目录，并在设置页启用模型时完整保留 `maxOutputTokens`。
+  Remote model discovery (`provider.models`) now parses `context_length`, `max_model_len`,
+  `max_input_tokens`, `top_provider` and `max_output_tokens` from OpenAI/Anthropic-compatible
+  endpoints, probes Ollama's `/api/show` (`num_ctx` / `context_length`), falls back to the built-in
+  catalog by model ID, and preserves `maxOutputTokens` when enabling models in Settings.
+
+### Fixed
+
+- 兼容剥离正文中的 `<think>...</think>` 与缺失开头标签的孤立 `</think>`（跳过围栏代码块与行内
+  反引号），在流式增量、消息完成与中止保存时将推理归入 `reasoning` 折叠区。
+  Stripped `<think>...</think>` and orphaned leading `</think>` tags (outside fenced code blocks and
+  inline backticks) into `reasoning` during streaming, message completion, and partial-save on abort.
+
+- 抢救因局部未转义引号或输出截断而解析失败的结构化信封 JSON，从残缺 JSON 中提取可读 `summary`
+  与 `output` 展示为卡片与详情，避免对话流与委派结果退化成原始 JSON 墙。
+  Salvaged malformed or truncated structured envelope JSON in `AssistantContent`, `DelegationCard`,
+  and `parseDelegateReply`, rendering readable summaries and detail drawers instead of raw JSON
+  walls.
+
+- 修复上下文退化压缩中 `omitToolOutputs` 误删当前步刚刚返回、模型尚未读取的新工具结果的问题，并
+  跳过比占位提示更短的输出，避免单轮长任务里模型彻底“失明”。
+  Fixed `omitToolOutputs` deleting fresh unseen tool results after the latest assistant message
+  during degraded compaction, and skipped outputs shorter than `OMITTED_TOOL_OUTPUT` so long runs do
+  not blind the model.
+
 ## [0.1.9] - 2026-12-01
 
 ### Removed
@@ -823,7 +872,8 @@ Beta 版本。Windows x64、macOS arm64/x64 与 Linux x64 的发布产物需通�
 - 单实例锁在打开数据库之前获取，避免两个实例同时写入。
 - 诊断包导出前统一脱敏用户目录、API Key 与令牌。
 
-[Unreleased]: https://github.com/960602906/Cairn/compare/v0.1.9...HEAD
+[Unreleased]: https://github.com/960602906/Cairn/compare/v0.1.10...HEAD
+[0.1.10]: https://github.com/960602906/Cairn/releases/tag/v0.1.10
 [0.1.9]: https://github.com/960602906/Cairn/releases/tag/v0.1.9
 [0.1.8]: https://github.com/960602906/Cairn/releases/tag/v0.1.8
 [0.1.7]: https://github.com/960602906/Cairn/releases/tag/v0.1.7
