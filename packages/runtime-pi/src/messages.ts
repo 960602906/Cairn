@@ -296,7 +296,7 @@ function fromPiThinking(
     .filter((b) => !b.redacted && b.thinking.trim() !== '')
     .map((b) => b.thinking)
     .join('\n\n')
-  const hasRoundTripMetadata = blocks.some((b) => b.redacted || b.thinkingSignature !== undefined)
+  const hasRoundTripMetadata = blocks.some((b) => b.redacted || Boolean(b.thinkingSignature))
   if (text === '' && !hasRoundTripMetadata) return undefined
   const exact = blocks.length > 1 || hasRoundTripMetadata
   if (!exact) return { text, providerId }
