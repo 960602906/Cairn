@@ -8,6 +8,7 @@
  */
 import {
   createSandboxRunner,
+  defaultLinuxSandboxPath,
   describeShell,
   selectShell,
   unsandboxedExecution,
@@ -85,6 +86,9 @@ export function createBuiltinTools(
       runner ??= createSandboxRunner({
         mechanism,
         capability: sandbox.capability,
+        // Linux helper 与 ripgrep 同在 `out/bin`（主进程按同一路径探测；缺省回退会解析到
+        // Electron 可执行文件旁，非打包 e2e 下不存在 → "Cannot start ... (ENOENT)"）
+        linuxSandboxPath: defaultLinuxSandboxPath(options.binDir),
         ...(mechanism === 'appcontainer' && sandbox.appContainerName
           ? { appContainer: { name: sandbox.appContainerName } }
           : {}),

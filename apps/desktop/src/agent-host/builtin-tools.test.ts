@@ -1,6 +1,32 @@
 import { createToolRegistry } from '@cairn/core'
-import { describe, expect, it, vi } from 'vitest'
+import { sandboxExecution } from '@cairn/protocol'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createBuiltinTools } from './builtin-tools.js'
+import type { SandboxCapability, SandboxPolicy, SandboxRunner } from '@cairn/shell'
+
+/** 捕获 createSandboxRunner 的实参，其余 @cairn/shell 导出保持真实实现。 */
+const createRunnerCalls: Array<{
+  mechanism: string
+  capability: SandboxCapability
+  linuxSandboxPath?: string
+}> = []
+vi.mock('@cairn/shell', async (importOriginal) => {
+  const actual = await importOriginal<object>()
+  return {
+    ...actual,
+    createSandboxRunner: vi.fn(
+      (options: { mechanism: string; capability: SandboxCapability }) => {
+        createRunnerCalls.push(options)
+        // 注册阶段只创建 runner 并读取 executionFor；不执行命令，按真实语义派生描述
+        return Promise.resolve({
+          capability: options.capability,
+          executionFor: (policy: SandboxPolicy) => sandboxExecution(policy, options.capability),
+          run: async () => undefined,
+        } as never as SandboxRunner)
+      },
+    ),
+  }
+})
 
 const shell = { kind: 'bash' as const, exe: '/bin/bash' }
 
@@ -18,6 +44,9 @@ const capability = {
 }
 
 describe('createBuiltinTools', () => {
+  beforeEach(() => {
+    createRunnerCalls.length = 0
+  })
   it('registers the built-in tools and selects the shell once', async () => {
     const selectShell = vi.fn(async () => shell)
     const register = createBuiltinTools({ binDir: '/app/out/bin', selectShell })
@@ -97,6 +126,27 @@ describe('createBuiltinTools', () => {
       network: 'internet',
       mechanism: 'appcontainer',
       networkIsolated: true,
+    })
+  })
+
+  it('passes the bundled Linux helper path (binDir) to the runner (ADR-0054)', async () => {
+    const register = createBuiltinTools({ binDir: '/app/out/bin', selectShell: async () => shell })
+    const registry = createToolRegistry()
+    await register(registry, '/w', 'auto', {
+      policy: { profile: 'workspace-write', network: 'none' },
+      capability: {
+        ...capability,
+        mechanism: 'landlock',
+        networkIsolated: true,
+        checks: { ...capability.checks, landlock: true, seccomp: true },
+      },
+      unavailable: 'deny',
+    })
+    expect(createRunnerCalls).toHaveLength(1)
+    // 缺省会解析到 Electron 可执行文件旁（非打包 e2e 下不存在）；必须显式指向 out/bin
+    expect(createRunnerCalls[0]).toMatchObject({
+      linuxSandboxPath: '/app/out/bin/cairn-linux-sandbox',
+      capability: { mechanism: 'landlock' },
     })
   })
 
