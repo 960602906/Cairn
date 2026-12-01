@@ -291,6 +291,7 @@ export function repairBrief(input: {
     '1. 先定位原因（需要更多上下文时可调用 pr_check_log 读取完整或更早的检查日志，或用 pr_comments 查看全部 PR 评论）；',
     '2. 修改代码并在本地运行相关检查验证通过；',
     '3. 务必用 git_commit 提交改动，再用 git_push 推送到 PR 的 head 分支；',
+    '   提交说明不要自己添加 Signed-off-by：git_commit 会按受控身份自动签署（DCO）；',
     '4. 不要强制推送、不要合并其他分支、不要切换或推送其他分支；',
     '5. 完成后简明说明改了什么、运行了哪些检查、结果如何。',
   )
@@ -1363,9 +1364,12 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
           reason: errorDetail(new Error(added.stderr)),
         })
       }
-      const committed = await git.run(['-C', directory, ...IDENTITY, 'commit', '-m', message], {
-        allowFail: true,
-      })
+      // `--signoff` 让提交带上与受控身份一致的 Signed-off-by（DCO，ADR-0039/0043）：
+      // 自动修复提交的作者恒为 Cairn，模型若自行签署别的身份，CI 的 check-dco 会拒绝。
+      const committed = await git.run(
+        ['-C', directory, ...IDENTITY, 'commit', '--signoff', '-m', message],
+        { allowFail: true },
+      )
       if (committed.code !== 0) {
         throw new RpcError(AutoFixGitErrorCode.CommitFailed, {
           reason: errorDetail(new Error(committed.stderr)),

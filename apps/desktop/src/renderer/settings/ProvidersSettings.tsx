@@ -4,20 +4,27 @@
  * 主界面渲染已配置列表、可添加目录与自定义/插件入口；目录、插件管理、模型参数弹窗与编辑弹窗拆分在 `./providers/`。
  */
 import { findTemplateIn, type ProviderTemplate } from '@cairn/core'
-import type { IconSource, ProviderConfig, ProviderKind } from '@cairn/protocol'
-import { Cpu, Plus, Puzzle, SquarePen } from 'lucide-react'
+import {
+  BASE_URL_PATTERN,
+  type IconSource,
+  type ProviderConfig,
+  type ProviderKind,
+} from '@cairn/protocol'
+import { Activity, Cpu, Plus, Puzzle, SquarePen } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSessionStore } from '../store-context.js'
-import { Badge, Button, IconButton } from '../ui/index.js'
+import { Badge, Button, IconButton, Spinner } from '../ui/index.js'
 import {
   catalogOf,
   draftOf,
   genericDraftFor,
-  iconSourceOf,
   newDraftForTemplate,
+  providerIconSourceOf,
   remainingKindsForTemplate,
+  sourceOf,
   supportedKinds,
+  testTargetOf,
   type ProviderDraft,
 } from './providers-model.js'
 import { AvailableCatalogSection } from './providers/AvailableCatalogSection.js'
@@ -37,24 +44,30 @@ import { SettingsHeader } from './SettingsPage.js'
 function ProviderCard({
   provider,
   template,
+  catalog,
   iconSource,
-  isDefault,
+  defaultModelId,
   keyStatus,
   result,
+  testing,
   providers,
   onEdit,
   onDelete,
+  onQuickTest,
   onAddProtocol,
 }: {
   readonly provider: ProviderConfig
   readonly template: ProviderTemplate | undefined
+  readonly catalog: readonly ProviderTemplate[]
   readonly iconSource: IconSource | undefined
-  readonly isDefault: boolean
+  readonly defaultModelId: string | undefined
   readonly keyStatus: KeyStatus | undefined
   readonly result: TestSummary | undefined
+  readonly testing: boolean
   readonly providers: readonly ProviderConfig[]
   readonly onEdit: () => void
   readonly onDelete: () => void
+  readonly onQuickTest: () => void
   readonly onAddProtocol: (template: ProviderTemplate, kind: ProviderKind) => void
 }) {
   const { t } = useTranslation('settings')
@@ -62,9 +75,26 @@ function ProviderCard({
   const missingKey = provider.credentialRef !== undefined && keyStatus?.configured === false
   const failed = failuresOf(result)
   const remaining = template ? remainingKindsForTemplate(template, providers) : []
+  const isDefault = defaultModelId !== undefined
+  const defaultModel = isDefault
+    ? provider.models.find((model) => model.id === defaultModelId)
+    : undefined
+  const defaultModelName = defaultModel?.displayName ?? defaultModel?.id ?? defaultModelId
+  const isLocal = template?.category === 'local'
+  const isRelay =
+    !isLocal &&
+    (template === undefined ||
+      template.category === 'relay' ||
+      sourceOf(provider, catalog) === 'relay')
   const showProtocol =
+    provider.template === undefined ||
     (template !== undefined && supportedKinds(template).length > 1) ||
     providers.filter((p) => p.displayName === provider.displayName).length > 1
+  const canQuickTest = BASE_URL_PATTERN.test(provider.baseUrl.trim()) && enabled > 0 && !missingKey
+  const latencyMs = (result ?? []).reduce(
+    (slowest, outcome) => Math.max(slowest, outcome.result.latencyMs ?? 0),
+    0,
+  )
   return (
     <li className="group flex items-center gap-3 rounded-card bg-raise px-4 py-3 shadow-raise transition-colors hover:bg-sunk">
       <Logo
@@ -86,10 +116,22 @@ function ProviderCard({
               count: provider.models.length,
               enabled,
             })}
+            {defaultModelName !== undefined &&
+              ` · ${t('providers.card.defaultModel', { model: defaultModelName })}`}
           </span>
         </span>
       </button>
-      <span className="flex shrink-0 items-center gap-2.5 text-note text-muted">
+      <span className="flex shrink-0 items-center gap-2 text-note text-muted">
+        {isRelay && (
+          <Badge tone="paper" size="xs">
+            {t('providers.source.relay')}
+          </Badge>
+        )}
+        {isLocal && (
+          <Badge tone="paper" size="xs">
+            {t('providers.category.local')}
+          </Badge>
+        )}
         {showProtocol && (
           <Badge tone="paper" size="xs">
             {t(`providers.kind.${provider.kind}.name`)}
@@ -109,7 +151,14 @@ function ProviderCard({
           (failed.length > 0 ? (
             <StatusDot tone="danger">{t('providers.status.failed')}</StatusDot>
           ) : (
-            <StatusDot tone="ok">{t('providers.status.ok')}</StatusDot>
+            <span className="inline-flex items-center gap-1.5">
+              <StatusDot tone="ok">{t('providers.status.ok')}</StatusDot>
+              {latencyMs > 0 && (
+                <span className="tabular text-muted">
+                  {t('providers.card.latency', { ms: latencyMs })}
+                </span>
+              )}
+            </span>
           ))}
         {template && remaining.length > 0 && (
           <Button
@@ -123,6 +172,17 @@ function ProviderCard({
         )}
       </span>
       <span className="flex shrink-0 items-center gap-0.5">
+        {canQuickTest && (
+          <IconButton
+            label={t('providers.card.test', { name: provider.displayName })}
+            title={t('providers.test.run')}
+            size="icon-sm"
+            disabled={testing}
+            onClick={onQuickTest}
+          >
+            {testing ? <Spinner /> : <Activity />}
+          </IconButton>
+        )}
         <IconButton label={t('providers.edit')} size="icon-sm" onClick={onEdit}>
           <SquarePen />
         </IconButton>
@@ -139,8 +199,10 @@ export function ProvidersSettings() {
   const loadProviderPlugins = useSessionStore((s) => s.loadProviderPlugins)
   const updateSettings = useSessionStore((s) => s.updateSettings)
   const credentialStatus = useSessionStore((s) => s.credentialStatus)
+  const testProvider = useSessionStore((s) => s.testProvider)
   const providers = settings?.providers ?? []
   const [pluginsOpen, setPluginsOpen] = useState(false)
+  const [testingId, setTestingId] = useState<string>()
   const [editor, setEditor] = useState<
     | {
         readonly saved: ProviderConfig | undefined
@@ -217,6 +279,18 @@ export function ProvidersSettings() {
     })
   }
 
+  const quickTestProvider = async (provider: ProviderConfig) => {
+    const preferredModelId =
+      settings?.defaultModel?.providerId === provider.id ? settings.defaultModel.modelId : undefined
+    const target = testTargetOf(provider.models, preferredModelId)
+    if (target === undefined) return
+    setTestingId(provider.id)
+    const outcome = await testProvider(provider, target)
+    setTestingId((current) => (current === provider.id ? undefined : current))
+    if (outcome)
+      setResults((all) => ({ ...all, [provider.id]: [{ modelId: target, result: outcome }] }))
+  }
+
   return (
     <>
       <SettingsHeader
@@ -226,7 +300,40 @@ export function ProvidersSettings() {
       />
 
       <section aria-label={t('providers.section.added')} className="flex flex-col gap-2">
-        <h2 className="text-[13px] font-medium text-fg">{t('providers.section.added')}</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-[13px] font-medium text-fg">{t('providers.section.added')}</h2>
+          <span className="flex-1" />
+          <Button
+            variant="secondary"
+            size="sm"
+            title={t('providers.add.genericHint')}
+            onClick={openCustom}
+          >
+            <Plus />
+            {t('providers.custom')}
+          </Button>
+          <Button
+            variant={pluginsOpen ? 'secondary' : 'ghost'}
+            size="sm"
+            aria-label={t('providers.plugins.footer')}
+            aria-expanded={pluginsOpen}
+            className={pluginsOpen ? undefined : 'text-muted'}
+            onClick={() => setPluginsOpen((v) => !v)}
+          >
+            <Puzzle />
+            <span>{t('providers.plugins.footer')}</span>
+            {plugins.length > 0 && (
+              <span aria-hidden className="tabular text-[11px] text-muted">
+                {plugins.length}
+              </span>
+            )}
+          </Button>
+        </div>
+        {pluginsOpen && (
+          <div className="rounded-card bg-sunk/60 p-4 shadow-[inset_0_0_0_0.5px_var(--hair2)]">
+            <ProviderPlugins />
+          </div>
+        )}
         {providers.length === 0 ? (
           <p className="rounded-card bg-sunk/60 px-4 py-6 text-note text-muted">
             {t('providers.empty')}
@@ -235,18 +342,25 @@ export function ProvidersSettings() {
           <ul aria-label={t('providers.list')} className="flex flex-col gap-2">
             {providers.map((provider) => {
               const found = findTemplateIn(catalog, provider.template)
+              const defaultModelId =
+                settings?.defaultModel?.providerId === provider.id
+                  ? settings.defaultModel.modelId
+                  : undefined
               return (
                 <ProviderCard
                   key={provider.id}
                   provider={provider}
                   template={found}
-                  iconSource={found ? iconSourceOf(found) : undefined}
-                  providers={providers}
-                  isDefault={settings?.defaultModel?.providerId === provider.id}
+                  catalog={catalog}
+                  iconSource={providerIconSourceOf(provider, catalog)}
+                  defaultModelId={defaultModelId}
                   keyStatus={provider.credentialRef ? keys[provider.credentialRef] : undefined}
                   result={results[provider.id]}
+                  testing={testingId === provider.id}
+                  providers={providers}
                   onEdit={() => openEdit(provider)}
                   onDelete={() => void removeProvider(provider)}
+                  onQuickTest={() => void quickTestProvider(provider)}
                   onAddProtocol={openAddProtocol}
                 />
               )
@@ -261,28 +375,6 @@ export function ProvidersSettings() {
         providers={providers}
         onPick={openCatalog}
       />
-
-      <footer className="mt-8 flex flex-wrap items-center gap-2 border-t border-hair pt-4">
-        <Button variant="ghost" size="sm" onClick={openCustom}>
-          <Plus />
-          {t('providers.custom')}
-        </Button>
-        <span className="flex-1" />
-        <Button
-          variant="ghost"
-          size="sm"
-          className="text-muted"
-          onClick={() => setPluginsOpen((v) => !v)}
-        >
-          <Puzzle />
-          {t('providers.plugins.footer')}
-        </Button>
-      </footer>
-      {pluginsOpen && (
-        <div className="mt-3 border-t border-hair pt-4">
-          <ProviderPlugins />
-        </div>
-      )}
 
       {editor && (
         <ProviderEditor

@@ -3,9 +3,12 @@
  */
 import { createContext, useContext, type ReactNode } from 'react'
 import { useStore } from 'zustand'
+import { createStore, type StoreApi } from 'zustand/vanilla'
 import type { SessionActions, SessionState, SessionStore } from './session-store.js'
 
 export const SessionStoreContext = createContext<SessionStore | undefined>(undefined)
+
+const fallbackStore = createStore<Partial<SessionState & SessionActions>>(() => ({}))
 
 export function SessionStoreProvider({
   store,
@@ -21,6 +24,19 @@ export function useSessionStore<T>(selector: (state: SessionState & SessionActio
   const store = useContext(SessionStoreContext)
   if (!store) throw new Error('useSessionStore must be used inside SessionStoreProvider')
   return useStore(store, selector)
+}
+
+/**
+ * 可选读取 store：组件在测试里可能脱离 `SessionStoreProvider` 独立渲染，此时返回 selector 对空状态的取值。
+ */
+export function useOptionalSessionStore<T>(
+  selector: (state: Partial<SessionState & SessionActions>) => T,
+): T {
+  const store = useContext(SessionStoreContext)
+  return useStore(
+    (store ?? fallbackStore) as StoreApi<Partial<SessionState & SessionActions>>,
+    selector,
+  )
 }
 
 /**

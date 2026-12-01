@@ -393,6 +393,10 @@ describe('Composer /goal', () => {
     await user.click(screen.getByRole('button', { name: '权限模式：询问' }))
     await user.click(await screen.findByRole('menuitem', { name: /计划模式/ }))
     expect(screen.getByTestId('composer-clear-plan-mode')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '权限模式：询问，计划模式已开启' }).textContent).toBe(
+      '询问',
+    )
+    expect(screen.getAllByText('计划')).toHaveLength(1)
     await user.click(screen.getByRole('button', { name: '关闭计划模式' }))
     expect(screen.queryByTestId('composer-clear-plan-mode')).toBeNull()
     expect(screen.getByRole('button', { name: '权限模式：询问' })).toBeTruthy()
@@ -400,6 +404,10 @@ describe('Composer /goal', () => {
     await user.click(screen.getByRole('button', { name: '权限模式：询问' }))
     await user.click(await screen.findByRole('menuitem', { name: /目标模式/ }))
     expect(screen.getByTestId('composer-clear-goal-mode')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '权限模式：询问，目标模式已开启' }).textContent).toBe(
+      '询问',
+    )
+    expect(screen.getAllByText('目标')).toHaveLength(1)
     await user.click(screen.getByRole('button', { name: '关闭目标模式' }))
     expect(screen.queryByTestId('composer-clear-goal-mode')).toBeNull()
     expect(screen.getByRole('button', { name: '权限模式：询问' })).toBeTruthy()

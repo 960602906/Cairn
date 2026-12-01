@@ -8,6 +8,7 @@ import {
   remainingKindsForTemplate,
   configOf,
   credentialRefFor,
+  displayBaseUrlOf,
   draftOf,
   enabledModelIdsOf,
   hostOf,
@@ -23,8 +24,10 @@ import {
   newDraftForTemplate,
   problemsOf,
   profileFrom,
+  providerIconSourceOf,
   slugId,
   sourceOf,
+  templateIconSourceOf,
   templatesOf,
   testTargetOf,
   uniqueProviderId,
@@ -134,6 +137,26 @@ describe('providers-model', () => {
       icon: 'data:image/png;base64,AA',
     })
     expect(pluginIconSourceOf({ templates: [] })).toBeUndefined()
+
+    const deepseekTemplate = findTemplate('deepseek')!
+    const openrouterTemplate = findTemplate('openrouter')!
+    expect(templateIconSourceOf(deepseekTemplate)).toBeUndefined()
+    expect(templateIconSourceOf(openrouterTemplate)).toEqual(iconSourceOf(openrouterTemplate))
+
+    // 官方品牌模板沿用内置图标，改用第三方中转或自定义时按 https Base URL 解析站点图标
+    expect(
+      providerIconSourceOf({ template: 'deepseek', baseUrl: deepseekTemplate.baseUrl }),
+    ).toBeUndefined()
+    expect(
+      providerIconSourceOf({ template: 'deepseek', baseUrl: 'https://relay.example.com/v1' }),
+    ).toEqual({ baseUrl: 'https://relay.example.com/v1' })
+    expect(
+      providerIconSourceOf({ template: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1' }),
+    ).toEqual(iconSourceOf(openrouterTemplate))
+    expect(providerIconSourceOf({ baseUrl: 'https://custom-relay.example.com/v1' })).toEqual({
+      baseUrl: 'https://custom-relay.example.com/v1',
+    })
+    expect(providerIconSourceOf({ baseUrl: 'http://localhost:11434/v1' })).toBeUndefined()
   })
 
   it('builds a draft for the default template with a unique display name', () => {
@@ -297,5 +320,20 @@ describe('providers-model', () => {
     ]
     expect(enabledModelIdsOf(models)).toEqual(['a', 'b'])
     expect(enabledModelIdsOf([models[0]!])).toEqual([])
+  })
+
+  it('picks localized representative URLs and searches regional hosts', () => {
+    const qwen = findTemplate('qwen')!
+    expect(displayBaseUrlOf(qwen, 'zh-CN')).toBe(
+      'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    )
+    expect(displayBaseUrlOf(qwen, 'en-US')).toBe(
+      'https://dashscope-intl.aliyuncs.com/compatible-mode/v1',
+    )
+    expect(
+      catalogGroups(PROVIDER_TEMPLATES, 'moonshot.cn')
+        .flatMap((g) => g.templates)
+        .map((t) => t.id),
+    ).toEqual(['moonshot'])
   })
 })

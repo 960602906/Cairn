@@ -1,5 +1,5 @@
 /** 模型列表卡片与模型参数编辑弹窗。 */
-import { Check, SquarePen, Trash2, TriangleAlert, X } from 'lucide-react'
+import { Check, SquarePen, Star, Trash2, TriangleAlert, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ModelProfile } from '@cairn/protocol'
@@ -73,18 +73,20 @@ function CapabilityRow({
   )
 }
 
-/** 模型卡片：约 38px 的单行单元——开关、截断名称、右侧元信息与纯图标编辑。 */
+/** 模型卡片：约 38px 的单行单元——开关、截断名称、右侧元信息与一键设为默认/编辑。 */
 export function ModelCard({
   row,
   enabled,
   isDefault,
   onToggle,
+  onSetDefault,
   onEdit,
 }: {
   readonly row: ModelRow
   readonly enabled: boolean
   readonly isDefault: boolean
   readonly onToggle: (enabled: boolean) => void
+  readonly onSetDefault?: () => void
   readonly onEdit: () => void
 }) {
   const { t } = useTranslation('settings')
@@ -137,6 +139,17 @@ export function ModelCard({
           </span>
         )}
       </span>
+      {!isDefault && onSetDefault !== undefined && (
+        <IconButton
+          label={t('providers.model.setDefaultAction', { name: title })}
+          title={t('providers.model.setDefault')}
+          size="icon-sm"
+          className="text-muted hover:text-fg"
+          onClick={onSetDefault}
+        >
+          <Star />
+        </IconButton>
+      )}
       <IconButton
         label={t('providers.model.editAction', { name: title })}
         title={t('providers.model.edit')}

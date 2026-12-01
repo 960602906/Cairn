@@ -99,22 +99,6 @@ export function ModeMenu({
         >
           <Icon className={fullAccess ? 'text-danger' : 'text-muted'} />
           <span className={fullAccess ? 'text-danger' : undefined}>{modeLabel}</span>
-          {planMode && (
-            <>
-              <span aria-hidden className="text-faint">
-                ·
-              </span>
-              <span className="text-accent">{t('composer.mode.plan')}</span>
-            </>
-          )}
-          {goalMode && (
-            <>
-              <span aria-hidden className="text-faint">
-                ·
-              </span>
-              <span className="text-accent">{t('composer.mode.goal')}</span>
-            </>
-          )}
           <ChevronDown className="text-faint" />
         </DropdownMenuTrigger>
         <DropdownMenuContent
