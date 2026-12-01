@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-12-01
+
 ### Removed
 
 - 设置中的诊断包导出（通用、关于页与错误横幅入口）、相关 IPC 与主进程服务。反馈问题时请使用
@@ -13,6 +15,56 @@
   IPC surface and main-process service. When reporting issues, use redacted logs and GitHub Issues.
 
 ### Added
+
+- 设置 → 模型供应商改为整页目录：**已添加**列出全部已配置供应商；**可添加**按类别展示官方、
+  中转与本机目录，支持搜索，点选后进入只需 API Key 的表单；页内可直接打开**自定义供应商**
+  完整编辑器与**插件**安装管理，不再依赖单独的「添加供应商」大弹窗为主入口。
+  Settings → Model providers is now a full-page catalog: **Added** lists every configured provider;
+  **Add** shows official, relay and local tiles by category with search. Tiles open a key-only form;
+  **Custom provider** and **Plugins** live on the page instead of a separate catalog dialog as the
+  main path.
+
+- 聚合中转支持多协议：同一服务（首批内置 OpenRouter）可按 OpenAI 与 Anthropic 等协议各保存
+  一条供应商；已添加卡片显示协议标签，尚缺格式时可**添加其他协议**；密钥编辑里可切换接口格式，
+  新增协议时会复用同服务的已存凭据。
+  Multi-protocol relays: one service (OpenRouter first) can be saved once per protocol (OpenAI,
+  Anthropic, and so on). Added cards show a protocol label and **Add another protocol** when more
+  formats remain; the key editor switches interface format and reuses sibling credentials when adding
+  another protocol.
+
+- 设置 → 模型供应商的供应商卡片与模型列表改为卡片式编辑：模型以卡片展示，支持设为默认、
+  启用/停用与批量操作；连接测试在表单有效且密钥满足要求时即可进行，尚无模型时会先拉取列表再测。
+  Provider cards and model lists in Settings → Model providers use a card-based editor with default
+  model, enable/disable and batch actions. Test connection is available when the form and key
+  requirements are met; it fetches models first when none exist yet.
+
+- 输入框的模型选择器支持搜索：可按名称筛选，展示最近使用与能力标签，分组头与按钮显示对应
+  供应商或中转图标（含插件与自定义中转站点的异步解析与回退）。
+  The composer's model picker is searchable, shows recents and capability chips, and displays
+  provider or relay icons in group headers and the trigger (with async resolution for plugin and
+  custom relay hosts).
+
+- 自动修复改为后台静默服务：修复会话默认不出现在侧栏与搜索里，可在活动中心与后台任务面板查看；
+  打开 PR 监视时无需逐项征得同意；在独立 worktree 中自动运行并把修复推回分支，活动中心卡片以
+  `repo:branch` 标示，支持暂停、继续与重试。
+  Auto-fix runs as a silent background service: fix sessions stay out of the sidebar and search unless
+  requested, with full visibility in Activity Center and Background Tasks. Watching a PR no longer
+  needs per-step approval; fixes run in an isolated worktree and push back to the branch. Cards show
+  `repo:branch` and support pause, resume and retry.
+
+- 自动修复以纯 Git 为基线：可用 `watch_branch` 监视远程分支，可选配置本地 `verifyCommand`；
+  无 GitHub / GitLab 令牌时仍可发现已推送分支、检测合并冲突并在 worktree 里跑校验；配置 forge
+  凭据后可升级为 PR/MR 监视与 CI 增强；推送优先本机 Git，不进行 force-push。
+  Auto-fix is git-first: `watch_branch` watches remote branches with an optional local `verifyCommand`.
+  Without GitHub or GitLab tokens it can still discover pushed branches, detect merge conflicts and run
+  checks in a worktree; forge credentials upgrade to PR/MR watch and CI integration. Push prefers
+  native Git and never force-pushes.
+
+- 团队会话的对话区改为群聊式消息流：各成员回复在正文中带头像与名称交错显示，思考与工具调用
+  仍折叠为活动组；审查循环与流水线等结构化结果在对话中保持简洁，详情在右侧工作台展开。
+  Team sessions use a group-chat message stream: member replies interleave in the transcript with
+  avatars and names; thinking and tools stay in collapsed activity groups. Structured review and
+  pipeline output stays concise in the chat with details in the right workbench.
 
 - 设置 → 通用与外观 → 对话行为新增「目标判定模型」。目标模式每轮结束后的独立判定可以用一个
   单独的模型，便于用便宜 / 快速的模型做判定，或用强模型检查弱模型的执行结果；不选时跟随会话
@@ -62,6 +114,27 @@
 
 ### Changed
 
+- README 与设置 → 关于更新为当前产品定位与能力说明；关于页仅保留版本号，移除构建信息卡片。
+  The README and Settings → About now describe the product and current capabilities; About keeps only
+  the version number and drops the build-info card.
+
+- 模型供应商设置页进一步整理：已添加区顶部突出自定义与插件；卡片展示来源（第三方中转 / 本机
+  运行）、协议、默认模型与行内连接测试及延迟；可添加目录增加类别筛选与区域接入点；编辑弹窗内可
+  切换官方/中转、筛选启用模型并批量启用或停用（保护默认模型）。
+  Provider settings polish: custom and plugins move to the top of Added; cards show source, protocol,
+  default model and inline connection test with latency; the catalog gains category filters and regional
+  endpoints; the editor toggles official vs relay, filters enabled models and supports batch
+  enable/disable while keeping the default.
+
+- 输入框模式菜单去掉权限下拉里重复的「· 计划 / · 目标」标签，保留右侧可关闭标签；模型与模式
+  选择器的图标按实际供应商、中转与协议解析显示。
+  The mode menu drops duplicate plan/goal labels inside the permission trigger and keeps closable tags
+  on the right; model and mode pickers resolve icons for the actual provider, relay and protocol.
+
+- 侧栏与各列表的空状态、搜索高亮、活动中心层级、首页与工作台卡片等界面细节已与设置页风格对齐并收紧。
+  Empty states, search highlighting in lists, Activity Center hierarchy, and home/workbench cards are
+  tightened and aligned with settings styling.
+
 - 目标面板的历史目标可以展开，查看当时的结束原因、判定理由与证据；改条件时新增取消按钮，
   输入法组字中的 Enter 不再误保存。
   Past goals in the goal panel expand to show their end reason, judgments and evidence. Editing a
@@ -72,6 +145,18 @@
   apart from the other permission modes.
 
 ### Fixed
+
+- 团队模式下结构化审查与流水线 JSON 在对话中的展示更干净，侧栏详情与合并审查面板宽度调整；
+  委派与工作区路径标签等团队协作界面问题一并修复。
+  Structured review and pipeline JSON in team mode render more cleanly in the chat; side-panel details
+  and merge-review panel width are adjusted, along with delegation and worktree path labels.
+
+- 对话流与 Agent 委派的展示与操作体验优化（含输入框浮动卡片对齐与共享开关样式）。
+  Chat transcript and agent-delegation UX polish, including composer float-card alignment and shared
+  Switch styling.
+
+- 供应商标签、记忆芯片、「记住这条」收纳与思考过程换行等界面细节修复。
+  Fixes for provider labels, memory chips, Remember-this placement and thought-text wrapping.
 
 - 宽窗口里从侧栏打开搜索、或在搜索结果里选中会话后，侧栏不再被收起；收起侧栏后进设置再返回
   也保持收起。窄窗口仍用抽屉。抽屉与浮层工作台背后恢复了压暗遮罩（主题去掉了 Tailwind 自带
@@ -738,7 +823,8 @@ Beta 版本。Windows x64、macOS arm64/x64 与 Linux x64 的发布产物需通�
 - 单实例锁在打开数据库之前获取，避免两个实例同时写入。
 - 诊断包导出前统一脱敏用户目录、API Key 与令牌。
 
-[Unreleased]: https://github.com/960602906/Cairn/compare/v0.1.8...HEAD
+[Unreleased]: https://github.com/960602906/Cairn/compare/v0.1.9...HEAD
+[0.1.9]: https://github.com/960602906/Cairn/releases/tag/v0.1.9
 [0.1.8]: https://github.com/960602906/Cairn/releases/tag/v0.1.8
 [0.1.7]: https://github.com/960602906/Cairn/releases/tag/v0.1.7
 [0.1.6]: https://github.com/960602906/Cairn/releases/tag/v0.1.6
