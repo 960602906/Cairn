@@ -463,6 +463,203 @@ describe('runLinuxSandboxCommand lifecycle', () => {
   })
 })
 
+describe('runLinuxSandboxCommand lifecycle corner cases', () => {
+  /** 在 spawnFn 调用时 tempDir 已存在：定位状态文件并预写一行，模拟 helper 写 fd 3 后退出。 */
+  const spawnWithStatusLine = (statusLine: string, exitCode: number) => {
+    return ((_file: string, _args: readonly string[], options: never) => {
+      // TMPDIR 由 runLinuxSandboxCommand 注入为规范化后的专用临时目录，状态文件就在其中
+      const tmp = (options as { env?: Record<string, string | undefined> }).env?.['TMPDIR']
+      if (tmp) fs.writeFileSync(path.join(tmp, 'sandbox-status.log'), `${statusLine}\n`)
+      const child = new FakeChild(7)
+      queueMicrotask(() => {
+        child.emit('exit', exitCode, null)
+        child.emit('close', exitCode, null)
+      })
+      return child
+    }) as never
+  }
+
+  it('aborts without spawning when the signal fires while the process tree is created', async () => {
+    const signal = fakeSignal()
+    let spawned = false
+    let disposed = false
+    const result = await runLinuxSandboxCommand({
+      helperPath: '/nonexistent/helper',
+      tempRoot: tmpdir(),
+      terminateGraceMs: 50,
+      policy: { profile: 'workspace-write', network: 'none' },
+      execution: landlockExecution(),
+      processTree: async () => {
+        signal.abort()
+        return {
+          mechanism: 'process-group',
+          detached: true,
+          attach: () => undefined,
+          terminate: async () => undefined,
+          dispose: () => {
+            disposed = true
+          },
+        }
+      },
+      spawnFn: (() => {
+        spawned = true
+        return new FakeChild(1)
+      }) as never,
+      input: {
+        invocation: { file: '/bin/sh', args: ['-c', 'echo hi'] },
+        cwd: tmpdir(),
+        env: {},
+        timeoutMs: 1_000,
+        signal,
+      },
+    })
+    expect(result).toMatchObject({ exitCode: null, aborted: true, timedOut: false, durationMs: 0 })
+    expect(spawned).toBe(false)
+    expect(disposed).toBe(true)
+  })
+
+  it('resolves a clean exit with timeoutMs 0: no timeout timer is scheduled or cleared', async () => {
+    const stdout: string[] = []
+    const result = await runLinuxSandboxCommand({
+      helperPath: '/nonexistent/helper',
+      tempRoot: tmpdir(),
+      terminateGraceMs: 50,
+      policy: { profile: 'read-only', network: 'none' },
+      execution: landlockExecution('read-only'),
+      spawnFn: (() => {
+        const child = new FakeChild(42)
+        queueMicrotask(() => {
+          child.stdout.write('done')
+          child.stdout.end()
+          child.stderr.end()
+          child.emit('close', 0, null)
+        })
+        return child
+      }) as never,
+      input: {
+        invocation: { file: '/bin/sh', args: ['-c', 'echo done'] },
+        cwd: tmpdir(),
+        env: {},
+        timeoutMs: 0,
+        onStdout: (chunk) => stdout.push(chunk),
+      },
+    })
+    expect(result).toMatchObject({ exitCode: 0, aborted: false, timedOut: false })
+    expect(stdout.join('')).toBe('done')
+  })
+
+  it('ignores an async spawn error when the helper already has a pid, then exits cleanly', async () => {
+    const result = await runLinuxSandboxCommand({
+      helperPath: '/nonexistent/helper',
+      tempRoot: tmpdir(),
+      terminateGraceMs: 50,
+      policy: { profile: 'workspace-write', network: 'none' },
+      execution: landlockExecution(),
+      spawnFn: (() => {
+        const child = new FakeChild(9)
+        queueMicrotask(() => {
+          child.emit('error', new Error('late boom'))
+          child.emit('close', 0, null)
+        })
+        return child
+      }) as never,
+      input: {
+        invocation: { file: '/bin/sh', args: ['-c', 'echo hi'] },
+        cwd: tmpdir(),
+        env: {},
+        timeoutMs: 1_000,
+      },
+    })
+    expect(result).toMatchObject({ exitCode: 0, aborted: false, timedOut: false })
+  })
+
+  it('reports the spawn error message when the error carries no code', async () => {
+    const error = await runLinuxSandboxCommand({
+      helperPath: '/nonexistent/helper',
+      tempRoot: tmpdir(),
+      terminateGraceMs: 50,
+      policy: { profile: 'workspace-write', network: 'none' },
+      execution: landlockExecution(),
+      spawnFn: (() => {
+        const child = new FakeChild(undefined)
+        queueMicrotask(() => child.emit('error', new Error('no exec file')))
+        return child
+      }) as never,
+      input: {
+        invocation: { file: '/bin/sh', args: ['-c', 'echo hi'] },
+        cwd: tmpdir(),
+        env: {},
+        timeoutMs: 1_000,
+      },
+    }).catch((err: unknown) => err)
+    expect(error).toBeInstanceOf(SandboxError)
+    expect(error).toMatchObject({
+      code: 'sandbox.spawn_failed',
+      message: expect.stringContaining('no exec file'),
+    })
+  })
+
+  it('treats a non-125/126/127 exit with an fd 3 line as a helper failure', async () => {
+    const tempRoot = await fsp.mkdtemp(path.join(tmpdir(), 'cairn-landlock-nonzero-'))
+    try {
+      const error = await runLinuxSandboxCommand({
+        helperPath: '/nonexistent/helper',
+        tempRoot,
+        terminateGraceMs: 50,
+        policy: { profile: 'workspace-write', network: 'none' },
+        execution: landlockExecution(),
+        spawnFn: spawnWithStatusLine('{"message":"helper rejected the command"}', 1),
+        input: {
+          invocation: { file: '/bin/sh', args: ['-c', 'echo'] },
+          cwd: tempRoot,
+          env: {},
+          timeoutMs: 1_000,
+        },
+      }).catch((err: unknown) => err)
+      expect(error).toBeInstanceOf(SandboxError)
+      // fd 3 行优先于退出码本身：退出码 1 不是包装器退出码，但状态行说明 helper 失败
+      expect(error).toMatchObject({
+        code: 'sandbox.setup_failed',
+        message: 'helper rejected the command',
+        params: { reason: 'sandbox.setup_failed' },
+      })
+    } finally {
+      await fsp.rm(tempRoot, { recursive: true, force: true }).catch(() => undefined)
+    }
+  })
+
+  it('maps the fd 3 sandbox.spawn_failed code to SandboxErrorCode.SpawnFailed', async () => {
+    const tempRoot = await fsp.mkdtemp(path.join(tmpdir(), 'cairn-landlock-spawnfailed-'))
+    try {
+      const error = await runLinuxSandboxCommand({
+        helperPath: '/nonexistent/helper',
+        tempRoot,
+        terminateGraceMs: 50,
+        policy: { profile: 'workspace-write', network: 'none' },
+        execution: landlockExecution(),
+        spawnFn: spawnWithStatusLine(
+          '{"code":"sandbox.spawn_failed","message":"seccomp apply failed"}',
+          125,
+        ),
+        input: {
+          invocation: { file: '/bin/sh', args: ['-c', 'echo'] },
+          cwd: tempRoot,
+          env: {},
+          timeoutMs: 1_000,
+        },
+      }).catch((err: unknown) => err)
+      expect(error).toBeInstanceOf(SandboxError)
+      expect(error).toMatchObject({
+        code: 'sandbox.spawn_failed',
+        message: 'seccomp apply failed',
+        params: { reason: 'sandbox.spawn_failed' },
+      })
+    } finally {
+      await fsp.rm(tempRoot, { recursive: true, force: true }).catch(() => undefined)
+    }
+  })
+})
+
 describe('runLinuxSandboxCommand argument validation', () => {
   it('resolves the workspace and temp directory through realpath', async () => {
     const tempRoot = await fsp.mkdtemp(path.join(tmpdir(), 'cairn-landlock-test-'))
