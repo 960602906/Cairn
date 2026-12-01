@@ -51,10 +51,11 @@ export function ScheduledTasksSettings() {
       ? t('scheduled.cronSummary', { expression: task.spec.expression })
       : t('scheduled.onceSummary', { time: formatter.format(task.spec.at) })
 
-  const statusLabel = (task: ScheduledTask) =>
-    task.lastStatus === undefined
-      ? t('scheduled.notScheduled')
-      : t(`scheduled.status.${task.lastStatus}`)
+  const statusLabel = (task: ScheduledTask): string | undefined => {
+    if (task.lastStatus !== undefined) return t(`scheduled.status.${task.lastStatus}`)
+    if (task.enabled && task.nextRunAt !== undefined) return t('scheduled.neverRun')
+    return undefined
+  }
 
   const runNow = async (task: ScheduledTask) => {
     setBusy(task.taskId)
@@ -114,13 +115,15 @@ export function ScheduledTasksSettings() {
                 {projectName(task.projectPath)} · {scheduleSummary(task)}
               </p>
               <p className="mt-0.5 text-note text-muted">
-                {task.nextRunAt === undefined
-                  ? t('scheduled.notScheduled')
-                  : t('scheduled.nextRun', { time: formatter.format(task.nextRunAt) })}
-                {' · '}
-                {statusLabel(task)}
-                {' · '}
-                {t('scheduled.runCount', { count: task.runCount })}
+                {[
+                  task.nextRunAt === undefined
+                    ? t('scheduled.notScheduled')
+                    : t('scheduled.nextRun', { time: formatter.format(task.nextRunAt) }),
+                  statusLabel(task),
+                  t('scheduled.runCount', { count: task.runCount }),
+                ]
+                  .filter((part): part is string => part !== undefined)
+                  .join(' · ')}
               </p>
             </div>
             <Switch

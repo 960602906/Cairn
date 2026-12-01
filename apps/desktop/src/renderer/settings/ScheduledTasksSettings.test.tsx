@@ -150,6 +150,16 @@ describe('ScheduledTasksSettings（ADR-0053）', () => {
     expect(await screen.findByRole('dialog')).toBeTruthy()
   })
 
+  it('已启用且已安排、从未运行显示尚未运行', async () => {
+    wrap(
+      <ScheduledTasksSettings />,
+      makeStore({
+        schedule: [{ ...task, lastStatus: undefined, runCount: 0 }],
+      }),
+    )
+    expect(await screen.findByText(/尚未运行/)).toBeTruthy()
+  })
+
   it('一次性与停用任务显示对应摘要', async () => {
     wrap(
       <ScheduledTasksSettings />,
@@ -169,15 +179,23 @@ describe('ScheduledTasksSettings（ADR-0053）', () => {
     expect(screen.getAllByText(/未安排/).length).toBeGreaterThan(0)
   })
 
-  it('未知项目回退到路径，未运行时显示未安排', async () => {
+  it('未知项目回退到路径，已安排未运行显示尚未运行', async () => {
     wrap(
       <ScheduledTasksSettings />,
       makeStore({
-        schedule: [{ ...task, projectPath: '/unknown', lastStatus: undefined }],
+        schedule: [
+          {
+            ...task,
+            projectPath: '/unknown',
+            lastStatus: undefined,
+            nextRunAt: Date.parse('2026-12-02T09:00:00+08:00'),
+          },
+        ],
       }),
     )
     expect(await screen.findByText(/\/unknown/)).toBeTruthy()
-    expect(screen.getByText(/未安排/)).toBeTruthy()
+    expect(screen.getByText(/尚未运行/)).toBeTruthy()
+    expect(screen.queryByText(/未安排/)).toBeNull()
   })
 
   it('加载中不显示空状态', () => {

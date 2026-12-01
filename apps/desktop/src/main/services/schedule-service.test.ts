@@ -304,7 +304,7 @@ describe('createScheduleService', () => {
     ).toBe(true)
   })
 
-  it('全局并发上限：超出的任务跳过', () => {
+  it('全局并发上限：超出的任务保留本次触发，空位后再跑', () => {
     const h = harness({ maxConcurrent: 1 })
     const first = h.service.create(cronTask({ title: 'A' }))
     const second = h.service.create(cronTask({ title: 'B' }))
@@ -312,10 +312,12 @@ describe('createScheduleService', () => {
     h.now.value = at('2026-12-01T09:00:00Z')
     h.fireLatest()
     expect(h.sessions.promptScheduled).toHaveBeenCalledTimes(1)
-    const statuses = [first, second].map(
-      (task) => h.storage.scheduledTasks.runs.list(task.taskId)[0]?.status,
-    )
-    expect(statuses.sort()).toEqual(['running', 'skipped'])
+    expect(h.storage.scheduledTasks.runs.list(first.taskId)[0]?.status).toBe('running')
+    expect(h.storage.scheduledTasks.runs.list(second.taskId)).toHaveLength(0)
+    expect(h.storage.scheduledTasks.get(second.taskId)?.nextRunAt).toBe(at('2026-12-01T09:00:00Z'))
+    h.listener.current?.('s1', [doneEvent()])
+    expect(h.sessions.promptScheduled).toHaveBeenCalledTimes(2)
+    expect(h.storage.scheduledTasks.runs.list(second.taskId)[0]?.status).toBe('running')
     expect(DEFAULT_MAX_CONCURRENT).toBe(2)
   })
 
@@ -1006,5 +1008,55 @@ describe('createScheduleService', () => {
     expect(() => h.service.create(cronTask({ title: '第二个' }))).toThrow(
       expect.objectContaining({ code: 'schedule.too_many' }),
     )
+  })
+
+  it('项目移除后停用其定时任务', () => {
+    const h = harness()
+    const task = h.service.create(cronTask())
+    h.service.start()
+    expect(h.storage.scheduledTasks.get(task.taskId)?.enabled).toBe(true)
+    h.service.disableTasksForProject('/work/demo')
+    const stored = h.storage.scheduledTasks.get(task.taskId)!
+    expect(stored.enabled).toBe(false)
+    expect(stored.nextRunAt).toBeUndefined()
+  })
+
+  it('已移除项目不能再用于新建或编辑任务', () => {
+    const h = harness()
+    h.storage.projects.remove('p1')
+    expect(() => h.service.create(cronTask())).toThrow(
+      expect.objectContaining({ code: 'schedule.untrusted_project' }),
+    )
+    const task = h.storage.scheduledTasks.create({
+      taskId: 'legacy',
+      title: '遗留',
+      projectPath: '/work/demo',
+      prompt: 'x',
+      permissionMode: 'read-only',
+      spec: { kind: 'cron', expression: '0 9 * * *' },
+      enabled: true,
+      nextRunAt: at('2026-12-02T09:00:00Z'),
+    })
+    expect(() =>
+      h.service.update({
+        taskId: task.taskId,
+        title: task.title,
+        projectPath: task.projectPath,
+        prompt: task.prompt,
+        permissionMode: task.permissionMode,
+        spec: task.spec,
+        enabled: true,
+      }),
+    ).toThrow(expect.objectContaining({ code: 'schedule.untrusted_project' }))
+  })
+
+  it('wake 会触发已到期的任务', () => {
+    const h = harness()
+    const task = h.service.create(cronTask())
+    h.service.start()
+    h.now.value = at('2026-12-01T09:00:00Z')
+    h.service.wake()
+    expect(h.sessions.promptScheduled).toHaveBeenCalledTimes(1)
+    expect(h.storage.scheduledTasks.get(task.taskId)?.nextRunAt).toBe(at('2026-12-02T09:00:00Z'))
   })
 })
