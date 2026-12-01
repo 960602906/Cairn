@@ -95,7 +95,8 @@ test('模型卡片是单行紧凑布局，编辑为纯图标', async ({ launch }
 
   const models = await openModelSection(window, { enterSettings: true })
   await expect(models.getByText('已启用 8 / 9 个模型')).toBeVisible()
-  await expect(models.getByText('默认')).toBeVisible()
+  // 「默认」徽标；模型分区标题里还有「默认：o3」，这里只认徽标本身。
+  await expect(models.getByText('默认', { exact: true })).toBeVisible()
   await expect(models.getByText('不支持工具')).toBeVisible()
   await expect(models.getByText('1M').first()).toBeVisible()
 
