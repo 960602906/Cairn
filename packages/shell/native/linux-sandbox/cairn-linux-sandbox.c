@@ -131,6 +131,21 @@ static void sanitize(char *out, size_t size, const char *in) {
   out[j] = '\0';
 }
 
+/* 尽力写满 fd：write 返回值必须检查（glibc 声明了 warn_unused_result），
+ * 且管道可能 partial write、可能被信号打断。彻底失败时只能放弃。 */
+static void write_all(int fd, const char *buf, size_t len) {
+  size_t off = 0;
+  while (off < len) {
+    ssize_t written = write(fd, buf + off, len - off);
+    if (written < 0) {
+      if (errno == EINTR) continue;
+      return;
+    }
+    if (written == 0) return;
+    off += (size_t)written;
+  }
+}
+
 /* 把错误写到 fd 3（状态管道）；写失败时退回 stderr。 */
 static void report_error(const char *code, const char *message) {
   char safe[1024];
@@ -139,9 +154,9 @@ static void report_error(const char *code, const char *message) {
   int n = snprintf(line, sizeof(line), "{\"code\":\"%s\",\"message\":\"%s\"}\n", code, safe);
   if (n <= 0) return;
   if (write(STATUS_FD, line, (size_t)n) < 0) {
-    (void)write(STDERR_FILENO, "cairn-linux-sandbox: ", 22);
-    (void)write(STDERR_FILENO, message, strlen(message));
-    (void)write(STDERR_FILENO, "\n", 1);
+    write_all(STDERR_FILENO, "cairn-linux-sandbox: ", sizeof("cairn-linux-sandbox: ") - 1);
+    write_all(STDERR_FILENO, message, strlen(message));
+    write_all(STDERR_FILENO, "\n", 1);
   }
 }
 
