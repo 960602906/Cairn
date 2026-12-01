@@ -26,13 +26,13 @@ describe('probeCapability 的默认参数', () => {
       expect(capability).toMatchObject({ supported: true, reason: 'sandbox.native_unavailable' })
     } else if (process.platform === 'darwin') {
       expect(capability).toMatchObject({ supported: true })
+    } else if (process.platform === 'linux') {
+      // Linux 通过 helper 探测；CI 容器没有 Landlock 时失败关闭而不是声称可用
+      expect(capability).toMatchObject({ supported: true, available: false })
     } else {
       expect(capability).toMatchObject({
         supported: false,
-        reason:
-          process.platform === 'linux'
-            ? 'sandbox.platform_unsupported_linux'
-            : 'sandbox.platform_unsupported',
+        reason: 'sandbox.platform_unsupported',
       })
     }
     expect(loadCalls).toEqual([])

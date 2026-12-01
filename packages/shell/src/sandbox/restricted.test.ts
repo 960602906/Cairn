@@ -557,9 +557,10 @@ describe('createSandboxRunner', () => {
       })
       .catch((e: unknown) => e)
     expect(danger).toMatchObject({ code: 'sandbox.unavailable' })
+    // Linux 没有探测到 helper：失败关闭，原因指向 helper 不可用
     const unsupported = await createSandboxRunner({
       platform: 'linux',
-      api: null,
+      linuxSandboxPath: '/nonexistent/cairn-linux-sandbox',
       tempRoot: test.root,
     })
     const unavailable = await unsupported
@@ -572,7 +573,7 @@ describe('createSandboxRunner', () => {
       .catch((e: unknown) => e)
     expect(unavailable).toMatchObject({ code: 'sandbox.unavailable' })
     expect(unsupported.executionFor(policy('workspace-write')).reason).toBe(
-      'sandbox.platform_unsupported_linux',
+      'sandbox.helper_unavailable',
     )
   })
 
@@ -657,12 +658,15 @@ describe('createSandboxRunner', () => {
     expect(runner.capability).toEqual(availableCapability)
   })
 
-  it('loads the native API when none is provided', async () => {
-    const runner = await createSandboxRunner({ platform: 'linux' })
+  it('probes the Linux helper when no capability is given', async () => {
+    const runner = await createSandboxRunner({
+      platform: 'linux',
+      linuxSandboxPath: '/nonexistent/cairn-linux-sandbox',
+    })
     expect(runner.capability).toMatchObject({
-      supported: false,
+      supported: true,
       available: false,
-      reason: 'sandbox.platform_unsupported_linux',
+      reason: 'sandbox.helper_unavailable',
     })
   })
 

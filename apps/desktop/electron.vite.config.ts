@@ -15,7 +15,7 @@
  * koffi（@cairn/shell 的 Job Object，M1-09b）相反，列在本包的 dependencies 中、不打进产物：它按自身所在位置
  * 查找各平台的预编译二进制（`@koromix/koffi-<平台>`），打包时（M5）需列入 asarUnpack。
  */
-import { chmodSync, copyFileSync, mkdirSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync } from 'node:fs'
 import { basename, resolve } from 'node:path'
 import { rgPath } from '@vscode/ripgrep'
 import tailwindcss from '@tailwindcss/vite'
@@ -87,9 +87,37 @@ function bundleRipgrep(): Plugin {
   }
 }
 
+/**
+ * 把 Linux 沙箱包装器复制到 `out/bin/`（ADR-0054）。二进制由 CI 的 build-linux 任务
+ * 或 `packages/shell/native/linux-sandbox/build.sh` 预先构建，存放在该目录；只在
+ * Linux 构建机上复制（其他平台不需要）。文件缺失时跳过——Windows/macOS 不受影响，
+ * Linux 打包由 verify-package 检查缺失并失败。
+ */
+function bundleLinuxSandbox(): Plugin {
+  return {
+    name: 'cairn-linux-sandbox',
+    apply: 'build',
+    closeBundle() {
+      if (process.platform !== 'linux') return
+      const source = resolve(root, '../../packages/shell/native/linux-sandbox/cairn-linux-sandbox')
+      if (!existsSync(source)) {
+        // 构建脚本先于 electron-vite 运行（package.json 的 build 流程）；缺失说明构建顺序错误
+        throw new Error(
+          'cairn-linux-sandbox is missing: run packages/shell/native/linux-sandbox/build.sh before building the desktop app on Linux',
+        )
+      }
+      const dir = resolve(root, 'out/bin')
+      const target = resolve(dir, 'cairn-linux-sandbox')
+      mkdirSync(dir, { recursive: true })
+      copyFileSync(source, target)
+      chmodSync(target, 0o755)
+    },
+  }
+}
+
 export default defineConfig({
   main: {
-    plugins: [bundleRipgrep()],
+    plugins: [bundleRipgrep(), bundleLinuxSandbox()],
     build: {
       externalizeDeps: { exclude: workspacePackages },
       rollupOptions: {

@@ -25,6 +25,7 @@ const NETWORK_OPTIONS: readonly SandboxNetwork[] = ['none', 'internet', 'private
 const UNAVAILABLE_OPTIONS: readonly SandboxUnavailableBehavior[] = ['deny', 'ask']
 const WINDOWS_CHECK_KEYS = ['restrictedToken', 'lowIntegrity', 'jobObject', 'appContainer'] as const
 const DARWIN_CHECK_KEYS = ['seatbelt'] as const
+const LINUX_CHECK_KEYS = ['landlock', 'seccomp'] as const
 
 function CapabilityPanel({ status }: { readonly status: SandboxStatus | 'loading' | 'failed' }) {
   const { t } = useTranslation('settings')
@@ -66,7 +67,12 @@ function CapabilityPanel({ status }: { readonly status: SandboxStatus | 'loading
     ? tc(`sandbox.network.${status.policy.network}`)
     : tc('sandbox.network.notIsolated')
 
-  const checkKeys = status.platform === 'darwin' ? DARWIN_CHECK_KEYS : WINDOWS_CHECK_KEYS
+  const checkKeys =
+    status.platform === 'darwin'
+      ? DARWIN_CHECK_KEYS
+      : status.platform === 'linux'
+        ? LINUX_CHECK_KEYS
+        : WINDOWS_CHECK_KEYS
 
   return (
     <div
@@ -174,7 +180,9 @@ export function SandboxSettings() {
             ? 'general.sandbox.network.hintAppContainer'
             : mechanism === 'seatbelt'
               ? 'general.sandbox.network.hintSeatbelt'
-              : 'general.sandbox.network.hintRestricted',
+              : mechanism === 'landlock'
+                ? 'general.sandbox.network.hintLandlock'
+                : 'general.sandbox.network.hintRestricted',
         )}
       >
         <SegmentedControl

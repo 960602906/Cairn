@@ -385,6 +385,10 @@ jobs:
       - name: Check dependency licenses (ADR-0014)
         run: pnpm check:licenses
 
+      # Linux 沙箱包装器（ADR-0054）：静态二进制先于桌面构建产出，out/bin 复制依赖它
+      - name: Build Linux sandbox helper
+        run: sh packages/shell/native/linux-sandbox/build.sh
+
       - name: Build desktop app with release metadata
         run: pnpm build
         env:

@@ -359,6 +359,10 @@ export async function verifyPackage({
 
   for (const { label, pattern } of [
     { label: 'ripgrep', pattern: platform === 'win32' ? /^rg\.exe$/i : /^rg$/ },
+    // Linux 沙箱包装器（ADR-0054）只在 Linux 产物里要求
+    ...(platform === 'linux'
+      ? [{ label: 'Linux sandbox helper', pattern: /^cairn-linux-sandbox$/ }]
+      : []),
     {
       label: 'better-sqlite3 native module',
       pattern: new RegExp(`^${sqlitePrebuild.replaceAll('.', '\\.')}$`, 'i'),
@@ -366,7 +370,7 @@ export async function verifyPackage({
     { label: 'koffi native module', pattern: /\.node$/i },
   ]) {
     const roots =
-      label === 'ripgrep'
+      label === 'ripgrep' || label === 'Linux sandbox helper'
         ? [path.join(unpacked, 'out/bin')]
         : label === 'better-sqlite3 native module'
           ? [path.join(unpacked, 'node_modules/better-sqlite3')]
@@ -397,6 +401,16 @@ export async function verifyPackage({
     })
     if (result.status !== 0 || !String(result.stdout).startsWith('ripgrep ')) {
       problems.push(`bundled ripgrep cannot run: ${String(result.stderr).trim()}`)
+    }
+  }
+
+  // Linux 沙箱包装器（ADR-0054）：必须能运行 --probe 并输出 JSON。
+  // 探测结果本身（内核是否支持 Landlock）随环境而定，这里只验证产物可执行。
+  const helper = path.join(unpacked, 'out/bin/cairn-linux-sandbox')
+  if (platform === 'linux' && existsSync(helper)) {
+    const result = runner(helper, ['--probe'], { encoding: 'utf8', timeout: 15_000 })
+    if (result.status !== 0 || !String(result.stdout).includes('"landlockAbi"')) {
+      problems.push(`bundled Linux sandbox helper cannot probe: ${String(result.stderr).trim()}`)
     }
   }
 

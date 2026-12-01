@@ -31,13 +31,58 @@ function api(overrides: Partial<SandboxNativeApi> = {}): SandboxNativeApi {
 }
 
 describe('probeCapability', () => {
-  it('reports unsupported on Linux/unknown platforms and supports macOS Seatbelt', async () => {
-    const linux = await probeCapability({ platform: 'linux' })
+  it('probes Linux via the helper, leaves unknown platforms unsupported, supports macOS Seatbelt', async () => {
+    // helper 缺失：Linux 失败关闭，原因指向包装器不可用
+    const linux = await probeCapability({ platform: 'linux', linuxSandboxPath: '/nonexistent' })
     expect(linux).toMatchObject({
-      supported: false,
+      supported: true,
       available: false,
       mechanism: 'none',
-      reason: 'sandbox.platform_unsupported_linux',
+      networkIsolated: false,
+      checks: { landlock: false, seccomp: false },
+      reason: 'sandbox.helper_unavailable',
+    })
+    // helper 报告 ABI 过旧（< 2）：内核缺少 Landlock，失败关闭
+    const linuxOld = await probeCapability({
+      platform: 'linux',
+      linuxSandboxProbe: async () => ({ landlockAbi: 1, seccomp: true }),
+    })
+    expect(linuxOld).toMatchObject({
+      available: false,
+      mechanism: 'none',
+      checks: { landlock: false, seccomp: true },
+      reason: 'sandbox.landlock_abi_too_old',
+    })
+    // ABI 足够但 seccomp 不可用
+    const linuxNoSeccomp = await probeCapability({
+      platform: 'linux',
+      linuxSandboxProbe: async () => ({ landlockAbi: 4, seccomp: false }),
+    })
+    expect(linuxNoSeccomp).toMatchObject({
+      available: false,
+      mechanism: 'none',
+      checks: { landlock: true, seccomp: false },
+      reason: 'sandbox.seccomp_unavailable',
+    })
+    // 探测本身崩溃：保守结果
+    const linuxCrash = await probeCapability({
+      platform: 'linux',
+      linuxSandboxProbe: async () => {
+        throw new Error('probe crash')
+      },
+    })
+    expect(linuxCrash).toMatchObject({ available: false, reason: 'sandbox.helper_unavailable' })
+    // helper 可用：Landlock + seccomp 生效，网络隔离真实
+    const linuxOk = await probeCapability({
+      platform: 'linux',
+      linuxSandboxProbe: async () => ({ landlockAbi: 4, seccomp: true }),
+    })
+    expect(linuxOk).toMatchObject({
+      supported: true,
+      available: true,
+      mechanism: 'landlock',
+      networkIsolated: true,
+      checks: { landlock: true, seccomp: true },
     })
     expect(await probeCapability({ platform: 'freebsd' })).toMatchObject({
       supported: false,

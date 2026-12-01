@@ -270,6 +270,8 @@ export function stageApplication({
     'preload/index.cjs',
     'renderer/index.html',
     stagedBinaryPath(platform),
+    // Linux 沙箱包装器（ADR-0054）：Linux 构建必须带上；其他平台没有这个文件
+    ...(platform === 'linux' ? ['bin/cairn-linux-sandbox'] : []),
     'build-info.json',
     'THIRD_PARTY_NOTICES.txt',
   ]) {

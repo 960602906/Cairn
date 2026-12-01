@@ -413,20 +413,52 @@ describe('SettingsPage', () => {
   it('explains a platform without the command sandbox (M6-05)', async () => {
     setup({}, undefined, {
       ...SANDBOX_STATUS,
-      platform: 'linux',
+      platform: 'other',
       capability: {
         ...SANDBOX_STATUS.capability,
         supported: false,
         available: false,
-        reason: 'sandbox.platform_unsupported_linux',
+        reason: 'sandbox.platform_unsupported',
       },
     })
     await openSettings()
     const panel = await screen.findByTestId('sandbox-capability')
     expect(panel.getAttribute('data-sandbox-available')).toBe('false')
-    expect(within(panel).getByText('不可用 · Linux 版本尚未提供命令沙箱')).toBeTruthy()
+    expect(within(panel).getByText('不可用 · 当前平台不支持')).toBeTruthy()
     expect(within(panel).getByText(/此平台尚未提供命令沙箱/)).toBeTruthy()
     // 不展示 Windows 专属的四项能力检查
+    expect(within(panel).queryByText('AppContainer')).toBeNull()
+  })
+
+  it('shows Linux Landlock checks and helper-unavailable reasons', async () => {
+    setup({}, undefined, {
+      ...SANDBOX_STATUS,
+      platform: 'linux',
+      mechanism: 'landlock',
+      capability: {
+        ...SANDBOX_STATUS.capability,
+        supported: true,
+        available: false,
+        reason: 'sandbox.helper_unavailable',
+        checks: {
+          restrictedToken: false,
+          lowIntegrity: false,
+          jobObject: false,
+          appContainer: false,
+          landlock: false,
+          seccomp: false,
+        },
+      },
+    })
+    await openSettings()
+    const panel = await screen.findByTestId('sandbox-capability')
+    expect(panel.getAttribute('data-sandbox-available')).toBe('false')
+    expect(
+      within(panel).getByText('不可用 · Linux 沙箱包装器（cairn-linux-sandbox）不可用'),
+    ).toBeTruthy()
+    // 展示 Linux 的两项能力检查
+    expect(within(panel).getByText('Landlock（ABI ≥ 2）')).toBeTruthy()
+    expect(within(panel).getByText('seccomp-bpf')).toBeTruthy()
     expect(within(panel).queryByText('AppContainer')).toBeNull()
   })
 

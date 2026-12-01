@@ -71,6 +71,11 @@ jobs:
       - name: Check i18n keys (ADR-0013)
         run: pnpm check:i18n
 
+      # Linux 沙箱包装器（ADR-0054）：静态二进制先于桌面构建产出，out/bin 复制依赖它
+      - name: Build Linux sandbox helper
+        if: matrix.os == 'ubuntu-latest'
+        run: sh packages/shell/native/linux-sandbox/build.sh
+
       - name: Build desktop app
         run: pnpm build
 
