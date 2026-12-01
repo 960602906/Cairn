@@ -556,6 +556,21 @@ describe('ApprovalList', () => {
     ).toContain('更新')
   })
 
+  it('shows enable state when schedule_set_enabled sets enabled true', async () => {
+    const { open } = setup([
+      approval('sched-en', {
+        tool: { name: 'schedule_set_enabled', category: 'write', trust: 'builtin' },
+        input: { taskId: 'task-2', enabled: true },
+        preview: undefined,
+        targets: {},
+      }),
+    ])
+    await open()
+    const body = screen.getByTestId('schedule-approval-body')
+    const enabledField = within(body).getAllByText('启用')
+    expect(enabledField.length).toBeGreaterThanOrEqual(2)
+  })
+
   it('shows schedule set_enabled approval', async () => {
     const { open } = setup([
       approval('sched-off', {

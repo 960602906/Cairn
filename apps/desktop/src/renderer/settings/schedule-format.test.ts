@@ -147,6 +147,10 @@ describe('schedule-format', () => {
     expect(formatCompactRunTime(sameDay, 'en-US', now)).toContain('Today')
     expect(formatCompactRunTime(tomorrow, 'en-US', now)).toContain('Tomorrow')
     expect(formatCompactRunTime(nextWeek, 'en-US', now)).toMatch(/Sat/)
+    const midWeek = Date.parse('2026-12-04T09:00:00')
+    expect(formatCompactRunTime(midWeek, 'en-US', now)).toMatch(/Fri/)
+    const farEn = Date.parse('2027-02-10T09:00:00')
+    expect(formatCompactRunTime(farEn, 'en-US', now)).toMatch(/Feb|2/)
   })
 
   it('exposes preset options and cron description', () => {

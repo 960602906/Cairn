@@ -5,6 +5,7 @@ import {
   formatTimeOfDay,
   parseTimeOfDay,
   presetFromCron,
+  type SchedulePresetId,
 } from './schedule-presets.js'
 
 describe('schedule-presets', () => {
@@ -50,7 +51,14 @@ describe('schedule-presets', () => {
       time: { hour: 8, minute: 15 },
     })
     expect(cronFromPreset({ preset: 'custom' })).toBeUndefined()
+    expect(cronFromPreset({ preset: 'hourly' })).toBe('0 */1 * * *')
     expect(cronFromPreset({ preset: 'hourly', intervalHours: 1 })).toBe('0 */1 * * *')
+    expect(
+      cronFromPreset({
+        preset: 'bogus' as SchedulePresetId,
+        time: { hour: 9, minute: 0 },
+      }),
+    ).toBeUndefined()
     expect(describeCron('0 */2 * * *', 'en-US')).toMatch(/2/)
     expect(describeCron('0 9 * * *', 'en-US')).toMatch(/9/)
     expect(cronFromPreset({ preset: 'hourly', intervalHours: 6 })).toBe('0 */6 * * *')

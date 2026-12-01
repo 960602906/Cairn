@@ -454,6 +454,29 @@ describe('schedule-tools', () => {
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ permissionMode: 'auto' }))
   })
 
+  it('passes agent and model on schedule_update', async () => {
+    const registry = createToolRegistry()
+    const update = vi.fn(async () => sampleTask)
+    registerScheduleTools(registry, host({ update }))
+    await execute(registry, SCHEDULE_UPDATE_TOOL, {
+      taskId: 't1',
+      title: 'T',
+      projectPath: '/work/proj',
+      prompt: 'p',
+      spec: { kind: 'cron', expression: '0 9 * * *' },
+      permissionMode: 'read-only',
+      enabled: true,
+      agent: { id: 'agent.a', version: 2 },
+      model: { providerId: 'prov', modelId: 'mod' },
+    })
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agent: { id: 'agent.a', version: 2 },
+        model: { providerId: 'prov', modelId: 'mod' },
+      }),
+    )
+  })
+
   it('passes confirmFullAccess through update', async () => {
     const registry = createToolRegistry()
     const update = vi.fn(async () => sampleTask)
