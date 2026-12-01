@@ -5,7 +5,7 @@ import { translateError } from '@cairn/i18n'
 import type { ErrorInfo, IconSource, ProviderKind } from '@cairn/protocol'
 import { useTranslation } from 'react-i18next'
 import type { CredentialStatus, ProviderTestResult } from '../../session-store.js'
-import { useSessionStore } from '../../store-context.js'
+import { useOptionalSessionStore } from '../../store-context.js'
 import { Button, cn, ConfirmDialog, IconButton } from '../../ui/index.js'
 import { DeepseekIcon, ProviderBrandIcon } from '../ProviderBrandIcon.js'
 import { BRAND_TEMPLATES, initials } from '../providers-model.js'
@@ -40,11 +40,11 @@ export function useErrorText() {
 
 /** 图标的 `data:` 地址（主进程下载的显式图标或网站图标）；还没拿到或找不到时为 undefined。 */
 function useIcon(source: IconSource | undefined): string | undefined {
-  const providerIcon = useSessionStore((s) => s.providerIcon)
+  const providerIcon = useOptionalSessionStore((s) => s.providerIcon)
   const key = source ? JSON.stringify(source) : ''
   const [loaded, setLoaded] = useState<{ readonly key: string; readonly url?: string }>()
   useEffect(() => {
-    if (!source) return
+    if (!source || !providerIcon) return
     let cancelled = false
     void providerIcon(source).then((url) => {
       if (!cancelled) setLoaded(url === undefined ? { key } : { key, url })
@@ -58,24 +58,20 @@ function useIcon(source: IconSource | undefined): string | undefined {
 }
 
 /** 远程图标：加载完成前和失败时显示 `fallback`，不挡住界面。 */
-function RemoteIcon({
+export function RemoteIcon({
   source,
   fallback,
+  className = 'size-[64%] object-contain',
 }: {
   readonly source: IconSource | undefined
   readonly fallback: ReactNode
+  readonly className?: string
 }) {
   const url = useIcon(source)
   const [broken, setBroken] = useState<string>()
   if (url === undefined || broken === url) return <>{fallback}</>
   return (
-    <img
-      src={url}
-      alt=""
-      draggable={false}
-      onError={() => setBroken(url)}
-      className="size-[64%] object-contain"
-    />
+    <img src={url} alt="" draggable={false} onError={() => setBroken(url)} className={className} />
   )
 }
 
@@ -107,7 +103,7 @@ export function Logo({
   readonly name: string
   readonly kind: ProviderKind
   readonly template?: string | undefined
-  /** 目录项的图标依据；内置品牌图标的四个模板不需要。 */
+  /** 图标来源；官方品牌模板无需传入，中转或目录模板传入后会异步解析站点图标。 */
   readonly source?: IconSource | undefined
   readonly size?: number
 }) {
@@ -119,6 +115,13 @@ export function Logo({
       {initials(name)}
     </span>
   )
+  const brand =
+    template === 'deepseek' ? (
+      <DeepseekIcon className="w-[68%]" />
+    ) : (
+      <ProviderBrandIcon kind={kind} className="size-[58%]" />
+    )
+  const useMonogram = template !== undefined && !BRAND_TEMPLATES.has(template)
   return (
     <span
       aria-hidden
@@ -129,12 +132,12 @@ export function Logo({
         height: size,
       }}
     >
-      {template === 'deepseek' && source?.icon === undefined ? (
-        <DeepseekIcon className="w-[68%]" />
-      ) : template !== undefined && (!BRAND_TEMPLATES.has(template) || source?.icon) ? (
-        <RemoteIcon source={source} fallback={monogram} />
+      {source !== undefined ? (
+        <RemoteIcon source={source} fallback={useMonogram ? monogram : brand} />
+      ) : useMonogram ? (
+        monogram
       ) : (
-        <ProviderBrandIcon kind={kind} className="size-[58%]" />
+        brand
       )}
     </span>
   )

@@ -4,8 +4,11 @@ import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { I18nextProvider } from 'react-i18next'
+import { createStore } from 'zustand/vanilla'
 import { createI18n } from '@cairn/i18n'
 import type { ProviderConfig } from '@cairn/protocol'
+import { SessionStoreProvider } from './store-context.js'
+import type { SessionStore } from './session-store.js'
 import {
   buildModelPickerRows,
   MODEL_PICKER_SEARCH_AFTER,
@@ -690,5 +693,181 @@ describe('ModelPicker', () => {
     await user.keyboard('{ArrowDown}')
     await user.keyboard('{Enter}')
     expect(onSelect).not.toHaveBeenCalled()
+  })
+
+  it('shows brand, template relay, custom relay, and plugin relay icons on group headers', async () => {
+    const relayIcon = 'data:image/png;base64,iVBORw0KGgo='
+    const pluginIcon = 'data:image/svg+xml;base64,PHN2Zy8+'
+    const providerIcon = vi.fn(async (source: { icon?: string; baseUrl?: string }) => {
+      if (source.icon === 'https://acme.example/relay.svg') return pluginIcon
+      if (source.baseUrl === 'https://custom-relay.example/v1') return relayIcon
+      if (source.baseUrl === 'https://deepseek-relay.example/v1') return relayIcon
+      return undefined
+    })
+    const plugin = {
+      id: 'acme',
+      name: 'Acme Relay',
+      templates: [
+        {
+          id: 'acme.relay',
+          kind: 'openai' as const,
+          category: 'relay' as const,
+          displayName: 'Acme 中转',
+          baseUrl: 'https://api.acme.example/v1',
+          icon: 'https://acme.example/relay.svg',
+          requiresKey: true,
+          models: [],
+          modelDefaults: capabilities,
+          pluginId: 'acme',
+        },
+      ],
+    }
+    const loadProviderPlugins = vi.fn(async () => {
+      store.setState({ providerPlugins: { plugins: [plugin], skipped: [] } })
+      return { plugins: [plugin], skipped: [] }
+    })
+    const store = createStore<Record<string, unknown>>(() => ({
+      providerPlugins: undefined,
+      loadProviderPlugins,
+      providerIcon,
+    }))
+    const mixedProviders: ProviderConfig[] = [
+      {
+        id: 'ds-official',
+        kind: 'openai',
+        template: 'deepseek',
+        displayName: 'DeepSeek 官方',
+        baseUrl: 'https://api.deepseek.com',
+        models: [{ id: 'ds-1', ...capabilities }],
+      },
+      {
+        id: 'ds-relay',
+        kind: 'openai',
+        template: 'deepseek',
+        displayName: 'DeepSeek 中转',
+        baseUrl: 'https://deepseek-relay.example/v1',
+        models: [{ id: 'ds-2', ...capabilities }],
+      },
+      {
+        id: 'custom-relay',
+        kind: 'openai',
+        displayName: '自建中转',
+        baseUrl: 'https://custom-relay.example/v1',
+        models: [{ id: 'cr-1', ...capabilities }],
+      },
+      {
+        id: 'plugin-relay',
+        kind: 'openai',
+        template: 'acme.relay',
+        displayName: 'Acme 中转',
+        baseUrl: 'https://api.acme.example/v1',
+        models: [{ id: 'ac-1', ...capabilities }],
+      },
+    ]
+
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider store={store as unknown as SessionStore}>
+          <ModelPicker
+            providers={mixedProviders}
+            model={undefined}
+            fixed={false}
+            disabled={false}
+            open
+            onOpenChange={() => {}}
+            onSelect={() => {}}
+          />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+
+    // 官方 DeepSeek 显示 DeepSeek 品牌图标（viewBox 0 0 256 189），不请求远端图标
+    const officialHeader = screen.getByText('DeepSeek 官方').parentElement!
+    expect(officialHeader.querySelector('svg')?.getAttribute('viewBox')).toBe('0 0 256 189')
+    expect(providerIcon).not.toHaveBeenCalledWith(
+      expect.objectContaining({ baseUrl: 'https://api.deepseek.com' }),
+    )
+
+    // 第三方中转、改用中转地址的模板与插件中转都在分组头显示各自中转图标
+    await waitFor(() => expect(loadProviderPlugins).toHaveBeenCalledTimes(1))
+    await waitFor(() => {
+      expect(
+        screen.getByText('DeepSeek 中转').parentElement?.querySelector(`img[src="${relayIcon}"]`),
+      ).not.toBeNull()
+      expect(
+        screen.getByText('自建中转').parentElement?.querySelector(`img[src="${relayIcon}"]`),
+      ).not.toBeNull()
+      expect(
+        screen.getByText('Acme 中转').parentElement?.querySelector(`img[src="${pluginIcon}"]`),
+      ).not.toBeNull()
+    })
+  })
+
+  it('shows the current provider or relay icon on the closed trigger button', async () => {
+    const relayIcon = 'data:image/png;base64,iVBORw0KGgo='
+    const providerIcon = vi.fn(async (source: { baseUrl?: string }) =>
+      source.baseUrl === 'https://relay.example/v1' ? relayIcon : undefined,
+    )
+    const store = createStore<Record<string, unknown>>(() => ({
+      providerPlugins: undefined,
+      providerIcon,
+    }))
+    const triggerProviders: ProviderConfig[] = [
+      {
+        id: 'ds',
+        kind: 'openai',
+        template: 'deepseek',
+        displayName: 'DeepSeek',
+        baseUrl: 'https://api.deepseek.com',
+        models: [{ id: 'ds-flash', displayName: 'DeepSeek V4.1 Flash', ...capabilities }],
+      },
+      {
+        id: 'relay',
+        kind: 'openai',
+        displayName: '自建中转',
+        baseUrl: 'https://relay.example/v1',
+        models: [{ id: 'r-1', displayName: 'Relay Model', ...capabilities }],
+      },
+    ]
+
+    const { rerender } = render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider store={store as unknown as SessionStore}>
+          <ModelPicker
+            providers={triggerProviders}
+            model={{ providerId: 'ds', modelId: 'ds-flash' }}
+            fixed={false}
+            disabled={false}
+            open={false}
+            onOpenChange={() => {}}
+            onSelect={() => {}}
+          />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+
+    const dsTrigger = screen.getByRole('button', { name: '模型：DeepSeek · DeepSeek V4.1 Flash' })
+    expect(dsTrigger.querySelector('svg')?.getAttribute('viewBox')).toBe('0 0 256 189')
+
+    rerender(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider store={store as unknown as SessionStore}>
+          <ModelPicker
+            providers={triggerProviders}
+            model={{ providerId: 'relay', modelId: 'r-1' }}
+            fixed={false}
+            disabled={false}
+            open={false}
+            onOpenChange={() => {}}
+            onSelect={() => {}}
+          />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+
+    const relayTrigger = screen.getByRole('button', { name: '模型：自建中转 · Relay Model' })
+    await waitFor(() =>
+      expect(relayTrigger.querySelector(`img[src="${relayIcon}"]`)).not.toBeNull(),
+    )
   })
 })

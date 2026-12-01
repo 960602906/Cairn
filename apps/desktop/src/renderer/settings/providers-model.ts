@@ -81,7 +81,9 @@ const catalogMatches = (t: ProviderTemplate, q: string) =>
   q === '' ||
   t.displayName.toLowerCase().includes(q) ||
   t.id.toLowerCase().includes(q) ||
-  hostOf(t.baseUrl).includes(q)
+  t.kind.toLowerCase().includes(q) ||
+  hostOf(t.baseUrl).includes(q) ||
+  (t.regions ?? []).some((r) => hostOf(r.baseUrl).includes(q))
 
 /** 目录里的服务是否已有任一协议形式的供应商。 */
 export function isCatalogTemplateTaken(
@@ -127,6 +129,11 @@ export function hostOf(url: string): string {
   return (match?.[1] ?? url).toLowerCase()
 }
 
+/** 目录展示用的代表地址：有区域接入点时按当前语言优先选（如中文界面显示国内站）。 */
+export function displayBaseUrlOf(template: ProviderTemplate, locale = ''): string {
+  return preferredRegion(template, locale)?.baseUrl ?? template.baseUrl
+}
+
 /** 列表与编辑区的图标：名称的首字母（两个词取两个首字母，中文取第一个字），底色按模板。 */
 export function initials(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean)
@@ -159,6 +166,37 @@ export function iconSourceOf(
     ...(keysUrl ? { keysUrl } : {}),
     baseUrl: template.baseUrl,
   }
+}
+
+const HTTPS_URL_PATTERN = /^https:\/\//i
+
+/** 目录项的图标来源：内置品牌模板（无显式图标时）不走远端抓取，其余用 `iconSourceOf`。 */
+export function templateIconSourceOf(template: ProviderTemplate): IconSource | undefined {
+  return BRAND_TEMPLATES.has(template.id) && !template.icon ? undefined : iconSourceOf(template)
+}
+
+/**
+ * 已配置供应商的图标来源：
+ * - 非品牌模板且在目录中找到时，沿用目录模板的图标来源；
+ * - 未关联目录模板（自定义 / 第三方中转）或品牌模板改用了第三方中转地址时，
+ *   若地址为 `https://`，按 `baseUrl` 解析中转站点图标；
+ * - 其余内置品牌模板（DeepSeek / Anthropic / OpenAI / Gemini 官方地址）用内置品牌图标。
+ */
+export function providerIconSourceOf(
+  provider: Pick<ProviderConfig, 'baseUrl' | 'template'>,
+  catalog: readonly ProviderTemplate[] = PROVIDER_TEMPLATES,
+): IconSource | undefined {
+  const found = findTemplateIn(catalog, provider.template)
+  if (found !== undefined) {
+    if (!BRAND_TEMPLATES.has(found.id) || found.icon) return iconSourceOf(found)
+    const baseUrl = provider.baseUrl.trim()
+    if (!isTemplateUrl(found, baseUrl) && HTTPS_URL_PATTERN.test(baseUrl)) {
+      return { baseUrl }
+    }
+    return undefined
+  }
+  const baseUrl = provider.baseUrl.trim()
+  return HTTPS_URL_PATTERN.test(baseUrl) ? { baseUrl } : undefined
 }
 
 /** 官方插件目录仓库（ADR-0050）；目录内容由主进程读取，界面只用它显示来源链接。 */

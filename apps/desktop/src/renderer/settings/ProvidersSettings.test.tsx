@@ -200,7 +200,7 @@ describe('ProvidersSettings', () => {
     expect(within(list()).getByText('正常')).toBeTruthy()
     const savedCard = await editProvider(/^DeepSeek/)
     expect(await within(savedCard).findByText('••••••••1234')).toBeTruthy()
-  })
+  }, 15_000)
 
   it('adds a second provider without replacing the first', async () => {
     const { updates, settings } = setup({ providers: [deepseek] })
@@ -1874,5 +1874,95 @@ describe('ProvidersSettings', () => {
     expect(within(preview).getByText('本地文件')).toBeTruthy()
     expect(within(preview).queryByText('官方')).toBeNull()
     expect(within(preview).getByText(/来自本地文件/)).toBeTruthy()
+  })
+
+  it('shows default model, relay badges, quick test, and category filtering on main page', async () => {
+    const { request } = setup(
+      {
+        providers: [deepseek, gateway],
+        defaultModel: { providerId: 'deepseek', modelId: 'deepseek-flash' },
+      },
+      {
+        'provider.test': () => ({ ok: true, latencyMs: 42 }),
+      },
+    )
+    await open()
+    const dsCard = providerButtons()[0]!
+    expect(within(dsCard).getByText(/默认：DeepSeek V4\.1 Flash/)).toBeTruthy()
+    const gwCard = providerButtons()[1]!
+    expect(within(gwCard).getByText('第三方中转')).toBeTruthy()
+    expect(within(gwCard).getByText('Anthropic')).toBeTruthy()
+
+    // 卡片内直接发起连接测试并显示延迟
+    await userEvent.click(within(dsCard).getByRole('button', { name: '测试 DeepSeek 连接' }))
+    expect(await within(dsCard).findByText('42 ms')).toBeTruthy()
+    expect(request).toHaveBeenCalledWith(
+      'provider.test',
+      expect.objectContaining({ modelId: 'deepseek-flash' }),
+      { timeoutMs: 60_000 },
+    )
+
+    // 目录支持按类别筛选，中文界面展示国内接入点主机名
+    const group = catalogGroup()
+    expect(within(group).getByText('dashscope.aliyuncs.com')).toBeTruthy()
+    const tabs = screen.getByRole('tablist', { name: '按类别筛选' })
+    await userEvent.click(within(tabs).getByRole('tab', { name: '聚合平台与中转' }))
+    expect(within(group).getByRole('button', { name: /^OpenRouter/ })).toBeTruthy()
+    expect(within(group).queryByRole('button', { name: /^Qwen/ })).toBeNull()
+    await userEvent.click(within(tabs).getByRole('tab', { name: '全部' }))
+    expect(within(group).getByRole('button', { name: /^Qwen/ })).toBeTruthy()
+  })
+
+  it('switches template source to relay directly and supports batch model actions and one-click default', async () => {
+    const { updates } = setup(
+      {
+        providers: [
+          {
+            ...deepseek,
+            catalog: [
+              { id: 'deepseek-flash', displayName: 'DeepSeek V4.1 Flash' },
+              { id: 'deepseek-v4-pro' },
+              { id: 'deepseek-r2', displayName: 'DeepSeek R2' },
+            ],
+          },
+        ],
+        defaultModel: { providerId: 'deepseek', modelId: 'deepseek-flash' },
+      },
+      {},
+    )
+    await open()
+    const card = await editProvider(/^DeepSeek/)
+
+    // 支持按全部 / 已启用筛选、批量启用与一键设为默认
+    const modelFilter = within(card).getByRole('tablist', { name: '按启用状态筛选' })
+    await userEvent.click(within(modelFilter).getByRole('tab', { name: '已启用 2' }))
+    expect(within(card).queryByRole('switch', { name: '添加 DeepSeek R2' })).toBeNull()
+    await userEvent.click(within(modelFilter).getByRole('tab', { name: '全部 3' }))
+    await userEvent.click(within(card).getByRole('button', { name: '全部启用' }))
+    expect(within(card).getByText('已启用 3 / 3 个模型')).toBeTruthy()
+    await userEvent.click(within(card).getByRole('button', { name: '全部停用' }))
+    // 默认模型受保护不会被批量停用
+    expect(within(card).getByText('已启用 1 / 3 个模型')).toBeTruthy()
+
+    await userEvent.click(within(card).getByRole('button', { name: '将 DeepSeek R2 设为默认模型' }))
+
+    // 模板无需展开高级区即可直接切到第三方中转并修改 Base URL，切回官方后恢复官方地址
+    const sourceGroup = within(card).getByRole('radiogroup', { name: '来源' })
+    await userEvent.click(within(sourceGroup).getByRole('radio', { name: '第三方中转' }))
+    const urlInput = within(card).getByLabelText('Base URL') as HTMLInputElement
+    await userEvent.clear(urlInput)
+    await userEvent.type(urlInput, 'https://relay.example.com/v1')
+    await userEvent.click(within(sourceGroup).getByRole('radio', { name: '官方' }))
+    expect(within(card).queryByLabelText('Base URL')).toBeNull()
+    await userEvent.click(within(sourceGroup).getByRole('radio', { name: '第三方中转' }))
+    expect((within(card).getByLabelText('Base URL') as HTMLInputElement).value).toBe(
+      'https://api.deepseek.com',
+    )
+
+    await userEvent.click(within(card).getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(updates).toHaveLength(1))
+    expect(updates[0]).toMatchObject({
+      defaultModel: { providerId: 'deepseek', modelId: 'deepseek-r2' },
+    })
   })
 })

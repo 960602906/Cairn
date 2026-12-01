@@ -39,14 +39,15 @@ import {
   defaultProviderIdForKind,
   draftOf,
   enabledModelIdsOf,
-  iconSourceOf,
   LOCAL_AUTO_ENABLE_LIMIT,
   modelRowsOf,
   problemsOf,
   profileFrom,
+  providerIconSourceOf,
   slugId,
   sourceOf,
   supportedKinds,
+  templateIconSourceOf,
   templatesOf,
   testTargetOf,
   uniqueProviderId,
@@ -468,6 +469,7 @@ export function ProviderEditor({
   const [manual, setManual] = useState(false)
   const [advanced, setAdvanced] = useState(false)
   const [search, setSearch] = useState('')
+  const [modelFilter, setModelFilter] = useState<'all' | 'enabled'>('all')
   const [touched, setTouched] = useState(false)
   const [confirmClose, setConfirmClose] = useState(false)
   const [saveError, setSaveError] = useState<'key' | 'settings' | 'settingsKeyKept' | undefined>()
@@ -504,6 +506,9 @@ export function ProviderEditor({
   const templates = templatesOf(draft.kind, catalog)
   const template = findTemplateIn(catalog, draft.template)
   const templateKinds = template ? supportedKinds(template) : []
+  const [relayFieldsOpen, setRelayFieldsOpen] = useState(
+    () => template !== undefined && sourceOf(initial, catalog) === 'relay',
+  )
   const id =
     saved?.id ??
     (template
@@ -528,18 +533,29 @@ export function ProviderEditor({
     }
   }, [saved, id, credentialStatus])
   const keyOnly = template !== undefined
+  const showRelayFields = keyOnly && (relayFieldsOpen || sourceOf(draft, catalog) === 'relay')
   const region = template ? regionOf(template, draft.baseUrl.trim()) : undefined
   const keysUrl = template ? keysUrlFor(template, draft.baseUrl.trim()) : undefined
   const autoFetch = !saved && (template?.models.length ?? 0) === 0
   const enabledCount = draft.models.filter((model) => model.enabled !== false).length
   const rows = modelRowsOf(draft.models, draft.catalog)
   const filteredRows = rows.filter((row) => {
+    if (modelFilter === 'enabled' && (row.profile === undefined || row.profile.enabled === false)) {
+      return false
+    }
     const query = search.trim().toLowerCase()
     if (!query) return true
     return (
       row.id.toLowerCase().includes(query) || (row.displayName ?? '').toLowerCase().includes(query)
     )
   })
+  const canEnableFiltered = filteredRows.some(
+    (row) => row.profile === undefined || row.profile.enabled === false,
+  )
+  const canDisableFiltered = filteredRows.some(
+    (row) =>
+      row.profile !== undefined && row.profile.enabled !== false && row.id !== defaultModelId,
+  )
   const update = (patch: Partial<ProviderDraft>) => {
     setDraft((d) => ({ ...d, ...patch }))
     setTouched(true)
@@ -699,6 +715,36 @@ export function ProviderEditor({
     }
   }
 
+  const enableFiltered = () => {
+    const wanted = new Set(filteredRows.map((row) => row.id))
+    const have = new Set(draft.models.map((model) => model.id))
+    const updated = draft.models.map((model) =>
+      wanted.has(model.id) && model.enabled === false ? { ...model, enabled: undefined } : model,
+    )
+    const added = filteredRows
+      .filter((row) => !have.has(row.id))
+      .map((row) => profileFrom(remoteOf(row), draft.template, catalog))
+    update({ models: [...updated, ...added] })
+  }
+
+  const disableFiltered = () => {
+    const wanted = new Set(
+      filteredRows.filter((row) => row.id !== defaultModelId).map((row) => row.id),
+    )
+    update({
+      models: draft.models.map((model) =>
+        wanted.has(model.id) ? { ...model, enabled: false } : model,
+      ),
+    })
+  }
+
+  const setRowAsDefault = (row: ModelRow) => {
+    if (!row.profile || row.profile.enabled === false) {
+      toggleRow(row, true)
+    }
+    setDefaultModelId(row.id)
+  }
+
   const openEdit = (row: ModelRow) => {
     if (!row.profile) {
       const profile = profileFrom(remoteOf(row), draft.template, catalog)
@@ -789,6 +835,47 @@ export function ProviderEditor({
     if (result) onSaved(undefined)
   }
 
+  const defaultModel =
+    defaultModelId !== undefined
+      ? draft.models.find((model) => model.id === defaultModelId)
+      : undefined
+  const defaultModelName = defaultModel?.displayName ?? defaultModel?.id ?? defaultModelId
+
+  const identityFields = (
+    <div className="grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+      <Labeled label={t('providers.field.name')} labelFor={nameId}>
+        <input
+          id={nameId}
+          className={inputClass}
+          value={draft.displayName}
+          aria-invalid={problems.displayName ? true : undefined}
+          onChange={(e) => update({ displayName: e.target.value })}
+        />
+      </Labeled>
+      <Labeled
+        label={t('providers.field.baseUrl')}
+        labelFor={urlId}
+        hint={
+          problems.baseUrl && draft.baseUrl.trim() !== '' ? (
+            <span className="text-danger">{t('providers.baseUrl.invalid')}</span>
+          ) : (
+            t(`providers.baseUrl.hint.${draft.kind}`)
+          )
+        }
+      >
+        <input
+          id={urlId}
+          className={cn(inputClass, 'font-mono text-[13px]')}
+          value={draft.baseUrl}
+          spellCheck={false}
+          placeholder={t('providers.baseUrl.placeholder')}
+          aria-invalid={problems.baseUrl && draft.baseUrl.trim() !== '' ? true : undefined}
+          onChange={(e) => update({ baseUrl: e.target.value, catalog: undefined })}
+        />
+      </Labeled>
+    </div>
+  )
+
   return (
     <Dialog open onOpenChange={(open) => !open && requestClose()}>
       <DialogContent
@@ -808,7 +895,13 @@ export function ProviderEditor({
             name={draft.displayName || '?'}
             kind={draft.kind}
             template={draft.template}
-            source={template ? iconSourceOf(template) : undefined}
+            source={
+              saved
+                ? providerIconSourceOf(saved, catalog)
+                : template
+                  ? templateIconSourceOf(template)
+                  : undefined
+            }
             size={36}
           />
           <div className="min-w-0 flex-1">
@@ -884,42 +977,40 @@ export function ProviderEditor({
                     />
                   </Labeled>
                 )}
-                {!keyOnly && (
-                  <div className="grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-                    <Labeled label={t('providers.field.name')} labelFor={nameId}>
-                      <input
-                        id={nameId}
-                        className={inputClass}
-                        value={draft.displayName}
-                        aria-invalid={problems.displayName ? true : undefined}
-                        onChange={(e) => update({ displayName: e.target.value })}
-                      />
-                    </Labeled>
-                    <Labeled
-                      label={t('providers.field.baseUrl')}
-                      labelFor={urlId}
-                      hint={
-                        problems.baseUrl && draft.baseUrl.trim() !== '' ? (
-                          <span className="text-danger">{t('providers.baseUrl.invalid')}</span>
-                        ) : (
-                          t(`providers.baseUrl.hint.${draft.kind}`)
-                        )
-                      }
-                    >
-                      <input
-                        id={urlId}
-                        className={cn(inputClass, 'font-mono text-[13px]')}
-                        value={draft.baseUrl}
-                        spellCheck={false}
-                        placeholder={t('providers.baseUrl.placeholder')}
-                        aria-invalid={
-                          problems.baseUrl && draft.baseUrl.trim() !== '' ? true : undefined
+                {keyOnly && template.category !== 'local' && (
+                  <Labeled
+                    label={t('providers.field.source')}
+                    hint={
+                      showRelayFields
+                        ? t('providers.source.relayAddressHint')
+                        : t('providers.source.officialHint')
+                    }
+                  >
+                    <SegmentedControl
+                      label={t('providers.field.source')}
+                      value={showRelayFields ? 'relay' : 'official'}
+                      options={[
+                        { value: 'official', label: t('providers.source.official') },
+                        { value: 'relay', label: t('providers.source.relay') },
+                      ]}
+                      onChange={(next) => {
+                        if (next === 'relay') {
+                          setRelayFieldsOpen(true)
+                          return
                         }
-                        onChange={(e) => update({ baseUrl: e.target.value, catalog: undefined })}
-                      />
-                    </Labeled>
-                  </div>
+                        setRelayFieldsOpen(false)
+                        if (sourceOf(draft, catalog) === 'relay') {
+                          update({
+                            baseUrl: baseUrlForKind(template, draft.kind, settings?.locale ?? ''),
+                            catalog: undefined,
+                          })
+                        }
+                      }}
+                      className="w-fit"
+                    />
+                  </Labeled>
                 )}
+                {(!keyOnly || showRelayFields) && identityFields}
                 {template?.regions && (
                   <Labeled label={t('providers.field.region')} hint={t('providers.region.hint')}>
                     <SegmentedControl
@@ -971,13 +1062,18 @@ export function ProviderEditor({
             <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2">
               <div className="min-w-0">
                 <h3 className="text-[13px] font-medium text-fg">{t('providers.section.models')}</h3>
-                <p className="mt-0.5 text-note text-muted tabular">
-                  {search.trim() !== ''
-                    ? t('providers.model.matched', { count: filteredRows.length })
-                    : t('providers.model.enabledCount', {
-                        enabled: enabledCount,
-                        total: rows.length,
-                      })}
+                <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-note text-muted tabular">
+                  <span>
+                    {search.trim() !== ''
+                      ? t('providers.model.matched', { count: filteredRows.length })
+                      : t('providers.model.enabledCount', {
+                          enabled: enabledCount,
+                          total: rows.length,
+                        })}
+                  </span>
+                  {defaultModelName !== undefined && (
+                    <span>{t('providers.card.defaultModel', { model: defaultModelName })}</span>
+                  )}
                 </p>
               </div>
               <Button
@@ -992,16 +1088,58 @@ export function ProviderEditor({
               </Button>
             </div>
 
-            <SearchInput
-              className="mt-3"
-              value={search}
-              onValueChange={setSearch}
-              label={t('providers.model.search')}
-              placeholder={t('providers.model.search')}
-              autoComplete="off"
-              spellCheck={false}
-              inputClassName={cn(inputClass, 'h-8 text-[12.5px]')}
-            />
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <SearchInput
+                className="min-w-[12rem] flex-1"
+                value={search}
+                onValueChange={setSearch}
+                label={t('providers.model.search')}
+                placeholder={t('providers.model.search')}
+                autoComplete="off"
+                spellCheck={false}
+                inputClassName={cn(inputClass, 'h-8 text-[12.5px]')}
+              />
+              {rows.length > 0 && (
+                <div
+                  role="tablist"
+                  aria-label={t('providers.model.filter')}
+                  className="flex items-center gap-1"
+                >
+                  {(['all', 'enabled'] as const).map((mode) => {
+                    const selected = modelFilter === mode
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        role="tab"
+                        aria-selected={selected}
+                        onClick={() => setModelFilter(mode)}
+                        className={cn(
+                          'h-8 rounded-item px-2.5 text-note tabular transition-colors',
+                          selected
+                            ? 'bg-paper font-medium text-fg shadow-[inset_0_0_0_0.5px_var(--hair2)]'
+                            : 'text-muted hover:bg-hover hover:text-fg',
+                        )}
+                      >
+                        {mode === 'all'
+                          ? t('providers.model.filterAll', { count: rows.length })
+                          : t('providers.model.filterEnabled', { count: enabledCount })}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+              {filteredRows.length > 1 && canEnableFiltered && (
+                <Button variant="ghost" size="sm" className="h-8" onClick={enableFiltered}>
+                  {t('providers.model.enableAll')}
+                </Button>
+              )}
+              {filteredRows.length > 1 && canDisableFiltered && (
+                <Button variant="ghost" size="sm" className="h-8" onClick={disableFiltered}>
+                  {t('providers.model.disableAll')}
+                </Button>
+              )}
+            </div>
 
             {fetchFailure !== undefined && (
               <p
@@ -1046,6 +1184,7 @@ export function ProviderEditor({
                       enabled={enabled}
                       isDefault={isDefault}
                       onToggle={(next) => toggleRow(row, next)}
+                      onSetDefault={() => setRowAsDefault(row)}
                       onEdit={() => openEdit(row)}
                     />
                   )
@@ -1086,42 +1225,7 @@ export function ProviderEditor({
             </button>
             {advanced && (
               <div className="mt-3 flex flex-col gap-3">
-                {keyOnly && (
-                  <>
-                    <Labeled label={t('providers.field.name')} labelFor={nameId}>
-                      <input
-                        id={nameId}
-                        className={inputClass}
-                        value={draft.displayName}
-                        aria-invalid={problems.displayName ? true : undefined}
-                        onChange={(e) => update({ displayName: e.target.value })}
-                      />
-                    </Labeled>
-                    <Labeled
-                      label={t('providers.field.baseUrl')}
-                      labelFor={urlId}
-                      hint={
-                        problems.baseUrl && draft.baseUrl.trim() !== '' ? (
-                          <span className="text-danger">{t('providers.baseUrl.invalid')}</span>
-                        ) : (
-                          t(`providers.baseUrl.hint.${draft.kind}`)
-                        )
-                      }
-                    >
-                      <input
-                        id={urlId}
-                        className={cn(inputClass, 'font-mono text-[13px]')}
-                        value={draft.baseUrl}
-                        spellCheck={false}
-                        placeholder={t('providers.baseUrl.placeholder')}
-                        aria-invalid={
-                          problems.baseUrl && draft.baseUrl.trim() !== '' ? true : undefined
-                        }
-                        onChange={(e) => update({ baseUrl: e.target.value, catalog: undefined })}
-                      />
-                    </Labeled>
-                  </>
-                )}
+                {keyOnly && !showRelayFields && identityFields}
                 {draft.kind === 'openai' ? (
                   <div className="flex flex-col gap-3">
                     <Labeled

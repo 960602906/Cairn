@@ -1,12 +1,18 @@
-/** 设置页「可添加」目录：三列格点、按类别分组、排除已配置的服务。 */
+/** 设置页「可添加」目录：分类筛选、三列格点、按类别分组、排除已配置的服务。 */
 import { ChevronRight } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { ProviderTemplate } from '@cairn/core'
-import type { ProviderConfig, ProviderPluginInfo } from '@cairn/protocol'
+import { supportedKinds, type ProviderTemplate } from '@cairn/core'
+import type { ProviderCategory, ProviderConfig, ProviderPluginInfo } from '@cairn/protocol'
 import { Badge, cn, SearchInput } from '../../ui/index.js'
 import { inputClass } from '../Field.js'
-import { catalogGroups, hostOf, iconSourceOf } from '../providers-model.js'
+import {
+  catalogGroups,
+  CATEGORIES,
+  displayBaseUrlOf,
+  hostOf,
+  templateIconSourceOf,
+} from '../providers-model.js'
 import { Logo, type EditorLaunch } from './shared.js'
 
 const pickRowClass =
@@ -14,14 +20,18 @@ const pickRowClass =
 
 function ServiceTile({
   template,
+  locale,
   pluginName,
   onPick,
 }: {
   readonly template: ProviderTemplate
+  readonly locale: string
   readonly pluginName: string | undefined
   readonly onPick: () => void
 }) {
   const { t } = useTranslation('settings')
+  const host = hostOf(displayBaseUrlOf(template, locale))
+  const multiKind = supportedKinds(template).length > 1
   return (
     <li>
       <button type="button" onClick={onPick} className={pickRowClass}>
@@ -29,17 +39,22 @@ function ServiceTile({
           name={template.displayName}
           kind={template.kind}
           template={template.id}
-          source={iconSourceOf(template)}
+          source={templateIconSourceOf(template)}
           size={28}
         />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[13.5px] font-medium text-fg">
             {template.displayName}
           </span>
-          <span className="block truncate font-mono text-[11.5px] text-muted">
-            {hostOf(template.baseUrl)}
+          <span className="block truncate font-mono text-[11.5px] text-muted" title={host}>
+            {host}
           </span>
         </span>
+        {multiKind && (
+          <Badge tone="paper" size="xs">
+            {t('providers.add.multiProtocol')}
+          </Badge>
+        )}
         {pluginName !== undefined && (
           <Badge tone="paper" size="xs">
             {t('providers.add.pluginTag')}
@@ -67,14 +82,53 @@ export function AvailableCatalogSection({
   readonly providers: readonly ProviderConfig[]
   readonly onPick: (choice: EditorLaunch) => void
 }) {
-  const { t } = useTranslation('settings')
+  const { t, i18n } = useTranslation('settings')
   const [query, setQuery] = useState('')
-  const groups = catalogGroups(catalog, query, providers)
+  const [category, setCategory] = useState<ProviderCategory | 'all'>('all')
+  const availableCategories = new Set(
+    catalogGroups(catalog, '', providers).map((group) => group.category),
+  )
+  const activeCategory = category !== 'all' && !availableCategories.has(category) ? 'all' : category
+  const allGroups = catalogGroups(catalog, query, providers)
+  const groups =
+    activeCategory === 'all'
+      ? allGroups
+      : allGroups.filter((group) => group.category === activeCategory)
   const pluginNames = new Map(plugins.map((plugin) => [plugin.id, plugin.name]))
+  const showFilters = availableCategories.size > 1
   return (
     <section aria-label={t('providers.section.available')} className="mt-8 flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-[13px] font-medium text-fg">{t('providers.section.available')}</h2>
+        {showFilters && (
+          <div
+            role="tablist"
+            aria-label={t('providers.category.filter')}
+            className="flex flex-wrap items-center gap-1"
+          >
+            {(['all', ...CATEGORIES] as const).map((item) => {
+              if (item !== 'all' && !availableCategories.has(item)) return null
+              const selected = activeCategory === item
+              return (
+                <button
+                  key={item}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => setCategory(item)}
+                  className={cn(
+                    'h-7 rounded-item px-2.5 text-note transition-colors',
+                    selected
+                      ? 'bg-raise font-medium text-fg shadow-1'
+                      : 'text-muted hover:bg-hover hover:text-fg',
+                  )}
+                >
+                  {item === 'all' ? t('providers.category.all') : t(`providers.category.${item}`)}
+                </button>
+              )
+            })}
+          </div>
+        )}
         <span className="flex-1" />
         <SearchInput
           className="w-full max-w-[220px] min-w-[12rem]"
@@ -90,14 +144,17 @@ export function AvailableCatalogSection({
       <div role="group" aria-label={t('providers.add.serviceList')} className="flex flex-col gap-4">
         {groups.map((group) => (
           <div key={group.category} className="flex flex-col gap-1.5">
-            <h3 className="px-0.5 text-[11.5px] font-medium text-muted">
-              {t(`providers.category.${group.category}`)}
-            </h3>
+            {activeCategory === 'all' && (
+              <h3 className="px-0.5 text-[11.5px] font-medium text-muted">
+                {t(`providers.category.${group.category}`)}
+              </h3>
+            )}
             <ul className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
               {group.templates.map((template) => (
                 <ServiceTile
                   key={template.id}
                   template={template}
+                  locale={i18n.language}
                   pluginName={
                     template.pluginId !== undefined
                       ? (pluginNames.get(template.pluginId) ?? template.pluginId)

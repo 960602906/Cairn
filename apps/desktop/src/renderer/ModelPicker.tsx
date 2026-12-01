@@ -1,7 +1,7 @@
 /**
  * 输入框与新建会话页的模型选择器。
  *
- * 紧凑触发按钮只显示模型短名；打开后是可搜索的浮层：顶部最近选用、下方按供应商分组（带协议图标），
+ * 紧凑触发按钮显示当前供应商 / 中转图标与模型短名；打开后是可搜索的浮层：顶部最近选用、下方按供应商分组（带供应商 / 中转图标），
  * 长列表虚拟滚动；思考强度钉在底部不随列表滚走。最近记录写在 localStorage（`cairn.recentModels`）。
  */
 import { Brain, Check, ChevronDown, Search, Wrench } from 'lucide-react'
@@ -17,6 +17,7 @@ import {
   type ReactNode,
 } from 'react'
 import { useTranslation } from 'react-i18next'
+import { findTemplateIn, PROVIDER_TEMPLATES, type ProviderTemplate } from '@cairn/core'
 import type { ModelRef, ProviderConfig, ProviderKind, ReasoningEffort } from '@cairn/protocol'
 import { enabledModelChoices, modelLabels, sameModel, type ModelChoice } from './model-labels.js'
 import {
@@ -25,8 +26,10 @@ import {
   resolveRecentChoices,
   modelRefKey,
 } from './recent-models.js'
-import { formatTokens } from './settings/providers-model.js'
-import { ProviderBrandIcon } from './settings/ProviderBrandIcon.js'
+import { catalogOf, formatTokens, providerIconSourceOf } from './settings/providers-model.js'
+import { DeepseekIcon, ProviderBrandIcon } from './settings/ProviderBrandIcon.js'
+import { RemoteIcon } from './settings/providers/shared.js'
+import { useOptionalSessionStore } from './store-context.js'
 import { cn, Popover, PopoverContent, PopoverTrigger } from './ui/index.js'
 
 /** 思考强度的三档；模型不支持推理时显示说明。 */
@@ -47,6 +50,7 @@ type ListRow =
       readonly key: string
       readonly label: string
       readonly protocol?: ProviderKind
+      readonly providerId?: string
     }
   | {
       readonly kind: 'option'
@@ -101,6 +105,7 @@ export function buildModelPickerRows(
         key: `provider:${choice.ref.providerId}`,
         label: choice.provider,
         protocol: choice.kind,
+        providerId: choice.ref.providerId,
       })
     }
     rows.push({
@@ -199,15 +204,37 @@ export function ModelPicker({
   const [recent, setRecent] = useState<ModelRef[]>(() => readRecentModels())
   const [scrollTop, setScrollTop] = useState(0)
 
+  const pluginList = useOptionalSessionStore((s) => s.providerPlugins)
+  const loadProviderPlugins = useOptionalSessionStore((s) => s.loadProviderPlugins)
+  const needsPlugins = useMemo(
+    () =>
+      providers.some(
+        (provider) =>
+          provider.template !== undefined &&
+          findTemplateIn(PROVIDER_TEMPLATES, provider.template) === undefined,
+      ),
+    [providers],
+  )
+  useEffect(() => {
+    if (!needsPlugins || pluginList !== undefined || loadProviderPlugins === undefined) {
+      return
+    }
+    void loadProviderPlugins()
+  }, [needsPlugins, pluginList, loadProviderPlugins])
+  const catalog = useMemo(() => catalogOf(pluginList?.plugins), [pluginList?.plugins])
+  const providersById = useMemo(
+    () => new Map(providers.map((provider) => [provider.id, provider])),
+    [providers],
+  )
+
   const choices = useMemo(() => enabledModelChoices(providers), [providers])
   const showSearch = choices.length >= MODEL_PICKER_SEARCH_AFTER
   const { full, short } = modelLabels(model, providers)
   /** 触发按钮只显示模型短名；读屏仍用「供应商 · 模型」全名，方便区分同名模型。 */
   const triggerLabel = short ?? t('composer.model.none')
   const a11yLabel = full ?? triggerLabel
-  const current = providers
-    .find((provider) => provider.id === model?.providerId)
-    ?.models.find((item) => item.id === model?.modelId)
+  const currentProvider = model ? providersById.get(model.providerId) : undefined
+  const current = currentProvider?.models.find((item) => item.id === model?.modelId)
   const level = thinkingLevel ?? current?.thinkingLevel ?? 'high'
 
   // 未显示搜索时忽略残留查询，始终展示完整列表。
@@ -350,8 +377,17 @@ export function ModelPicker({
         disabled={disabled}
         aria-label={t('composer.model.label', { model: a11yLabel })}
         title={fixed ? t('composer.model.fixedByAgent') : undefined}
-        className="flex h-7 max-w-[240px] items-center gap-1 rounded-item px-2 text-note text-fg2 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-60 [&_svg]:size-3.5"
+        className="flex h-7 max-w-[240px] items-center gap-1.5 rounded-item px-2 text-note text-fg2 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-60 [&_svg]:size-3.5"
       >
+        {currentProvider !== undefined && (
+          <span aria-hidden className="inline-grid size-3.5 shrink-0 place-items-center text-muted">
+            <ProviderHeaderIcon
+              provider={currentProvider}
+              protocol={currentProvider.kind}
+              catalog={catalog}
+            />
+          </span>
+        )}
         <span className="truncate">{triggerLabel}</span>
         <ChevronDown className="shrink-0 text-faint" />
       </PopoverTrigger>
@@ -428,6 +464,8 @@ export function ModelPicker({
                     activeKey={
                       selectedOption === undefined ? undefined : modelRefKey(selectedOption.ref)
                     }
+                    providersById={providersById}
+                    catalog={catalog}
                     onHover={setActive}
                     onChoose={choose}
                   />
@@ -444,6 +482,8 @@ export function ModelPicker({
                 activeKey={
                   selectedOption === undefined ? undefined : modelRefKey(selectedOption.ref)
                 }
+                providersById={providersById}
+                catalog={catalog}
                 onHover={setActive}
                 onChoose={choose}
               />
@@ -493,11 +533,40 @@ export function ModelPicker({
   )
 }
 
+function ProviderHeaderIcon({
+  provider,
+  protocol,
+  catalog,
+}: {
+  readonly provider: ProviderConfig | undefined
+  readonly protocol: ProviderKind
+  readonly catalog: readonly ProviderTemplate[]
+}) {
+  const source = provider ? providerIconSourceOf(provider, catalog) : undefined
+  const template = provider ? findTemplateIn(catalog, provider.template) : undefined
+  const fallback =
+    template?.id === 'deepseek' ? (
+      <DeepseekIcon className="size-3.5" />
+    ) : (
+      <ProviderBrandIcon kind={protocol} className="size-3" />
+    )
+  if (source === undefined) return fallback
+  return (
+    <RemoteIcon
+      source={source}
+      fallback={fallback}
+      className="size-3.5 rounded-[2px] object-contain"
+    />
+  )
+}
+
 function PickerRow({
   row,
   listId,
   model,
   activeKey,
+  providersById,
+  catalog,
   onHover,
   onChoose,
 }: {
@@ -505,10 +574,13 @@ function PickerRow({
   readonly listId: string
   readonly model: ModelRef | undefined
   readonly activeKey: string | undefined
+  readonly providersById: ReadonlyMap<string, ProviderConfig>
+  readonly catalog: readonly ProviderTemplate[]
   readonly onHover: (index: number) => void
   readonly onChoose: (choice: ModelChoice) => void
 }) {
   if (row.kind === 'header') {
+    const provider = row.providerId !== undefined ? providersById.get(row.providerId) : undefined
     return (
       <div
         role="presentation"
@@ -521,7 +593,7 @@ function PickerRow({
             className="inline-grid size-3.5 shrink-0 place-items-center text-muted"
             title={row.label}
           >
-            <ProviderBrandIcon kind={row.protocol} className="size-3" />
+            <ProviderHeaderIcon provider={provider} protocol={row.protocol} catalog={catalog} />
           </span>
         )}
         <span className="truncate">{row.label}</span>
