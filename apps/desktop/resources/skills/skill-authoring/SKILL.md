@@ -49,8 +49,7 @@ Optional files (e.g. `refs/guide.md`, templates) may sit next to `SKILL.md` in t
 1. Clarify the skill name, trigger (description), and what the body should tell the model to do.
 2. If naming is wrong, fix it before writing — invalid names fail parsing and the skill will not appear.
 3. Write `<workspace>/.cairn/skills/<name>/SKILL.md` (and optional files) with `write_file` or `edit_file`.
-4. After a successful write, tell the user to open **Settings → Skills** and confirm the skill appears under **Project** (or the right source), is **enabled**, and optionally **pinned** if they want it always in the system prompt (pinned bodies are size-limited; the rest stays available via `load_skill`).
-5. Explain invocation: natural language (“use the my-skill skill”) or, where slash commands are supported, `/my-skill`; the model should call `load_skill` with the name before relying on full instructions.
+4. After a successful write, tell the user to open **Settings → Skills** and confirm the skill appears under **Project** (or the right source) and is **enabled**. Explain invocation: `/my-skill` (slash plus the skill `name`) injects the skill for that turn, or they can ask in natural language; either way, call `load_skill` with the name before relying on full instructions.
 
 ## Safety and trust
 
