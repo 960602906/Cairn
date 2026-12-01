@@ -136,6 +136,19 @@ describe('ThinkStreamSplitter', () => {
     })
   })
 
+  it('同一分片里标签前有正文时先刷出正文再切换状态', () => {
+    // 单个分片：正文 + 完整 <think>，覆盖 scan > 0 的开标签分支。
+    expect(collectStream(['先说明。<think>再想</think>正文'])).toEqual({
+      reasoning: '再想',
+      text: '先说明。正文',
+    })
+    // 单个分片：正文 + 孤立 </think>，覆盖 scan > 0 的闭标签分支。
+    expect(collectStream(['先读第 10 行。\n</think>\n\n已定位原因。'])).toEqual({
+      reasoning: '',
+      text: '先读第 10 行。\n已定位原因。',
+    })
+  })
+
   it('覆盖流式前导空白、波浪线代码块、句中 <think> 与未闭合 flush', () => {
     // 超过 32 字符的前导空白会直接作为正文刷出
     const longWs = ' '.repeat(40)

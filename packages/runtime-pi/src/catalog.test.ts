@@ -34,6 +34,18 @@ describe('lookupCatalogModel', () => {
     })
   })
 
+  it('未知的提示提供方回退到裸 id 查询', () => {
+    expect(
+      lookupCatalogModel('claude-sonnet-4-5-20250929', {
+        template: 'not-a-provider',
+        kind: 'also-not-a-provider',
+      }),
+    ).toMatchObject({
+      contextWindow: 200_000,
+      maxOutputTokens: 64_000,
+    })
+  })
+
   it('未知模型或空 id 返回 undefined', () => {
     expect(lookupCatalogModel('')).toBeUndefined()
     expect(lookupCatalogModel('custom-unknown-model-xyz')).toBeUndefined()
