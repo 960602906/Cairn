@@ -836,7 +836,9 @@ export class RunEngine {
     if (!step || step.completed || turn.messageId === undefined) return
     step.completed = true
     const parsed = extractThinkContent(step.text)
-    const reasoningText = [step.reasoning, parsed.reasoning].filter((s) => s !== '').join('\n\n')
+    const reasoningText = [step.reasoning, parsed.reasoning]
+      .filter((s) => s.trim() !== '')
+      .join('\n\n')
     const content = parsed.text === '' ? [] : [{ type: 'text' as const, text: parsed.text }]
     this.#emit('message.assistant.completed', {
       messageId: turn.messageId,

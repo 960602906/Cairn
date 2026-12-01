@@ -98,17 +98,13 @@ export function TurnActions({
   )
 }
 
-/** 思考过程：收起时显示可换行的摘要（最多两行），点开看全文。 */
-export const Reasoning = memo(function Reasoning({
-  text,
-  live = false,
-}: {
-  readonly text: string
-  readonly live?: boolean
-}) {
+/** 思考过程：收起时显示可换行的摘要，点开看全文；仅含空白时不渲染空折叠框。 */
+export const Reasoning = memo(function Reasoning({ text }: { readonly text: string }) {
   const { t } = useTranslation('session')
   const [open, setOpen] = useState(false)
-  const summary = text.replace(/\s+/g, ' ').trim()
+  const body = text.trim()
+  const summary = body.replace(/\s+/g, ' ')
+  if (summary === '') return null
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="max-w-full">
       <CollapsibleTrigger
@@ -126,15 +122,7 @@ export const Reasoning = memo(function Reasoning({
         </span>
         {!open && (
           <span className="min-w-0 line-clamp-1 text-[12.5px] leading-[18px] break-words whitespace-normal text-faint">
-            {summary === '' ? (
-              live ? (
-                <Shimmer>{t('message.reasoning')}</Shimmer>
-              ) : (
-                t('message.reasoning')
-              )
-            ) : (
-              summary
-            )}
+            {summary}
           </span>
         )}
         <ChevronRight
@@ -147,7 +135,7 @@ export const Reasoning = memo(function Reasoning({
       </CollapsibleTrigger>
       <CollapsibleContent forceMount aria-hidden={!open} className={cn(!open && 'hidden')}>
         <div className="mt-1 mb-1.5 ml-[25px] rounded-[8px] border border-hair bg-sunk px-3 py-2 text-[13px] leading-relaxed whitespace-pre-wrap text-fg2">
-          {text}
+          {body}
         </div>
       </CollapsibleContent>
     </Collapsible>
@@ -245,7 +233,9 @@ export const TurnActivityGroup = memo(function TurnActivityGroup({
 
   const body = steps.map((step) => (
     <Fragment key={step.key}>
-      {step.reasoning && <Reasoning text={step.reasoning} />}
+      {step.reasoning !== undefined && step.reasoning.trim() !== '' && (
+        <Reasoning text={step.reasoning} />
+      )}
       {step.toolCalls && step.toolCalls.length > 0 && (
         <ToolTimeline>
           {step.toolCalls.map((call) => (
@@ -517,7 +507,7 @@ export function LiveMessage({
   const parsedLive =
     live.text !== '' && hasThinkTag(live.text) ? extractThinkContent(live.text) : undefined
   const liveReasoning = [live.reasoning, parsedLive?.reasoning ?? '']
-    .filter((s) => s !== '')
+    .filter((s) => s.trim() !== '')
     .join('\n\n')
   const liveText = parsedLive ? parsedLive.text : live.text
   return (
@@ -529,7 +519,7 @@ export function LiveMessage({
       {showAgentBadge && agentDisplayName !== undefined && (
         <AgentBadgeHeader summary={agentSummary} displayName={agentDisplayName} />
       )}
-      {liveReasoning !== '' && <Reasoning text={liveReasoning} live={liveText === ''} />}
+      {liveReasoning !== '' && <Reasoning text={liveReasoning} />}
       {liveText !== '' &&
         (looksLikeStructuredJson(liveText) ? (
           <StreamingStructuredMessage text={liveText} />

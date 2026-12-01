@@ -51,7 +51,9 @@ export function normalizeAssistantThinkTags(message: MessageView): MessageView {
   }
   if (!changed) return message
   const existing = message.reasoning?.text ?? ''
-  const mergedReasoning = [existing, ...extractedReasoning].filter((s) => s !== '').join('\n\n')
+  const mergedReasoning = [existing, ...extractedReasoning]
+    .filter((s) => s.trim() !== '')
+    .join('\n\n')
   return {
     ...message,
     content: nextContent,
@@ -308,14 +310,15 @@ export function groupMessages(messages: readonly MessageView[]): RenderItem[] {
       return
     }
     const reasoning = message.reasoning?.text ?? ''
-    if (!hasTools && reasoning === '') {
+    const hasReasoning = reasoning.trim() !== ''
+    if (!hasTools && !hasReasoning) {
       close()
       items.push({ kind: 'message', message, index })
       return
     }
     const step: TurnActivityStep = {
       key: message.messageId,
-      ...(reasoning === '' ? {} : { reasoning }),
+      ...(hasReasoning ? { reasoning } : {}),
       ...(hasTools ? { toolCalls: message.toolCalls } : {}),
     }
     if (group === undefined) {

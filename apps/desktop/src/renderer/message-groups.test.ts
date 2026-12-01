@@ -111,7 +111,7 @@ describe('groupMessages', () => {
     expect(describe_(items)).toEqual(['m:u1', 'm:a1', 'm:a2'])
   })
 
-  it('轮次或运行不同就不并组；空回复照常一条', () => {
+  it('轮次或运行不同就不并组；空回复与纯空白思考照常一条', () => {
     expect(
       describe_(
         groupMessages([
@@ -119,9 +119,18 @@ describe('groupMessages', () => {
           user('u2', 't2'),
           assistant('a2', { tools: ['read_file'], turnId: 't2' }),
           assistant('a3', { tools: ['read_file'], turnId: 't2', runId: 'r2' }),
-          assistant('a4', { turnId: 't2', runId: 'r2' }),
+          assistant('a4', { turnId: 't2', runId: 'r2', reasoning: '\n  ' }),
         ]),
       ),
     ).toEqual(['g:a1[a1]', 'm:u2', 'g:a2[a2]', 'g:a3[a3]', 'm:a4'])
+
+    const groupedWithBlankReasoning = groupMessages([
+      assistant('a5', { reasoning: '\n\n', tools: ['read_file'] }),
+    ])
+    const first = groupedWithBlankReasoning[0]
+    expect(first).toMatchObject({ kind: 'activity_group', steps: [{ key: 'a5' }] })
+    if (first?.kind === 'activity_group') {
+      expect(first.steps[0]?.reasoning).toBeUndefined()
+    }
   })
 })

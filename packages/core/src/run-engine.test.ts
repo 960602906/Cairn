@@ -1443,6 +1443,27 @@ describe('RunEngine：运行时的异常与边界', () => {
     })
   })
 
+  it('未完成步骤仅有纯空白推理增量时不保存空的 reasoning', async () => {
+    const { engine, events } = await start(
+      manual(async (emit) => {
+        emit({ type: 'step.started', model: ref })
+        emit({ type: 'reasoning.delta', text: '\n  ' })
+        emit({ type: 'text.delta', text: '半截回答' })
+        emit({ type: 'step.completed', finishReason: 'aborted' })
+        emit({ type: 'loop.ended', outcome: 'aborted' })
+      }),
+    )
+    await engine.prompt({ messageId: 'u1', content: text('?') })
+    const saved = events.find((e) => e.type === 'message.assistant.completed')
+    expect(saved).toMatchObject({
+      payload: {
+        incomplete: true,
+        content: text('半截回答'),
+      },
+    })
+    expect((saved?.payload as { reasoning?: unknown } | undefined)?.reasoning).toBeUndefined()
+  })
+
   it('并行工具调用：只进入一次 tooling', async () => {
     const { engine, events } = await start(
       manual(async (emit, init) => {
