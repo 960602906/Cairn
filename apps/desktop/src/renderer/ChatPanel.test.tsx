@@ -1122,6 +1122,74 @@ describe('ChatPanel', () => {
     expect(screen.getByRole('dialog', { name: '会话信息' })).toBeTruthy()
   })
 
+  it('colors top-bar turn change counts and fades a zero side', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('min-width'),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }))
+    const { open } = setup({
+      history: HISTORY,
+      handlers: {
+        'changes.list': () => ({
+          changes: [
+            {
+              changeId: 'c1',
+              path: 'src/app.ts',
+              kind: 'modify',
+              status: 'pending',
+              turnId: 't1',
+              hunks: [],
+              added: 5,
+              removed: 0,
+              createdAt: 1,
+            },
+          ],
+        }),
+      },
+    })
+    await open()
+    const btn = await screen.findByRole('button', { name: '本轮 1 个文件 +5 −0' })
+    expect(btn.getAttribute('aria-label')).toBe('本轮 1 个文件 +5 −0')
+    expect(within(btn).getByText('本轮 1 个文件')).toBeTruthy()
+    expect(within(btn).getByText('+5').className).toMatch(/\btext-add-fg\b/)
+    expect(within(btn).getByText('−0').className).toMatch(/\btext-faint\b/)
+  })
+
+  it('uses the English turn-change label with colored counts', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('min-width'),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }))
+    const { open } = setup({
+      locale: 'en-US',
+      history: HISTORY,
+      handlers: {
+        'changes.list': () => ({
+          changes: [
+            {
+              changeId: 'c1',
+              path: 'src/app.ts',
+              kind: 'modify',
+              status: 'pending',
+              turnId: 't1',
+              hunks: [],
+              added: 3,
+              removed: 1,
+              createdAt: 1,
+            },
+          ],
+        }),
+      },
+    })
+    await open()
+    const btn = await screen.findByRole('button', { name: '1 files this turn +3 −1' })
+    expect(within(btn).getByText('1 files this turn')).toBeTruthy()
+    expect(within(btn).getByText('+3').className).toMatch(/\btext-add-fg\b/)
+    expect(within(btn).getByText('−1').className).toMatch(/\btext-del-fg\b/)
+  })
+
   it('starts with the session panel open on wide windows and can collapse it', async () => {
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: query.includes('min-width'),

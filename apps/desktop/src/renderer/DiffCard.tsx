@@ -94,13 +94,18 @@ export function RatioBlocks({
 export function ChangeCounts({
   added,
   removed,
+  zeroFaint = false,
 }: {
   readonly added: number
   readonly removed: number
+  /** 顶栏等场景：0 的一侧用 faint，避免无意义的绿/红。默认关闭，保持 Diff 列表现状。 */
+  readonly zeroFaint?: boolean
 }) {
+  const addedClass = zeroFaint && added === 0 ? 'text-faint' : 'text-add-fg'
+  const removedClass = zeroFaint && removed === 0 ? 'text-faint' : 'text-del-fg'
   return (
     <span className="tabular shrink-0 font-mono text-[12px]">
-      <span className="text-add-fg">+{added}</span> <span className="text-del-fg">−{removed}</span>
+      <span className={addedClass}>+{added}</span> <span className={removedClass}>−{removed}</span>
     </span>
   )
 }
