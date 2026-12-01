@@ -569,11 +569,11 @@ describe('MessageStream 渲染', () => {
     expect(triggers.length).toBe(2)
     // 收起时摘要在触发器里；展开后摘要移入正文，避免短思考重复一行。
     expect(screen.getAllByText('想一想').length).toBeGreaterThan(0)
-    expect(triggers[0]!.querySelector('.line-clamp-2')).toBeTruthy()
+    expect(triggers[0]!.querySelector('.line-clamp-1')).toBeTruthy()
     expect(triggers[0]!.getAttribute('aria-expanded')).toBe('false')
     await userEvent.click(triggers[0]!)
     expect(triggers[0]!.getAttribute('aria-expanded')).toBe('true')
-    expect(triggers[0]!.querySelector('.line-clamp-2')).toBeNull()
+    expect(triggers[0]!.querySelector('.line-clamp-1')).toBeNull()
     expect(screen.getAllByText('想一想').length).toBeGreaterThan(0)
   })
 
@@ -1371,6 +1371,27 @@ describe('MessageStream 状态呈现', () => {
     renderStream(stream)
     expect(screen.getByTestId('streaming-structured-ready').textContent).toContain('结构探索完成')
     expect(screen.queryByTestId('streaming-structured-placeholder')).toBeNull()
+  })
+
+  it('salvages truncated or malformed completed envelope JSON into a summary card', () => {
+    const stream = view([
+      ...START,
+      ev(5, 'message.assistant.completed', {
+        messageId: 'm1',
+        content: [
+          {
+            type: 'text',
+            text: '{"status":"completed","summary":"按指定命令运行了 4 组测试","output":{"command":"export PATH="/opt/bin"","totals":{"failed":7',
+          },
+        ],
+        model,
+      }),
+    ])
+    renderStream(stream)
+    expect(screen.getByTestId('structured-envelope-result').textContent).toContain(
+      '按指定命令运行了 4 组测试',
+    )
+    expect(screen.queryByText(/export PATH/)).toBeNull()
   })
 
   it('hides the running indicator while a tool is running', () => {

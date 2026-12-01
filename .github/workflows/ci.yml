@@ -161,8 +161,17 @@ jobs:
         with:
           node-version-file: .nvmrc
 
+      # base.sha 来自触发事件，可能落后于本次 checkout 的合并引用：合并引用会随基线分支
+      # 前进而更新，于是基线分支上的提交会落进 base.sha..HEAD 而被误判成 PR 提交
+      # （例如基线分支上未经签署的 squash 提交）。改用基线分支引用作为范围起点，
+      # fetch-depth: 0 已抓取全部远端分支；引用缺失时回退到 base.sha。
       - name: Check DCO sign-off (ADR-0039)
-        run: node scripts/check-dco.mjs --base "${{ github.event.pull_request.base.sha }}"
+        run: |
+          base="origin/${{ github.event.pull_request.base.ref }}"
+          if ! git rev-parse --verify --quiet "${base}^{commit}" > /dev/null; then
+            base="${{ github.event.pull_request.base.sha }}"
+          fi
+          node scripts/check-dco.mjs --base "$base"
 
   licenses:
     name: licenses

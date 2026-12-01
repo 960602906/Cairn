@@ -689,11 +689,15 @@ export function ProviderEditor({
     // fetchList 每次渲染都是新函数；触发条件只看这两个值
   }, [canAutoFetch, autoFetchKey])
 
-  const remoteOf = (row: ModelRow): RemoteModel => ({
-    id: row.id,
-    ...(row.displayName ? { displayName: row.displayName } : {}),
-    ...(row.contextWindow ? { contextWindow: row.contextWindow } : {}),
-  })
+  const remoteOf = (row: ModelRow): RemoteModel => {
+    const maxOutputTokens = draft.catalog?.find((item) => item.id === row.id)?.maxOutputTokens
+    return {
+      id: row.id,
+      ...(row.displayName ? { displayName: row.displayName } : {}),
+      ...(row.contextWindow ? { contextWindow: row.contextWindow } : {}),
+      ...(maxOutputTokens ? { maxOutputTokens } : {}),
+    }
+  }
 
   const addModels = (models: readonly RemoteModel[]) => {
     const have = new Set(draft.models.map((m) => m.id))

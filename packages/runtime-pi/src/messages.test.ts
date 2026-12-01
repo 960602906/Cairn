@@ -443,6 +443,47 @@ describe('转换细节', () => {
     expect(none).not.toHaveProperty('toolCalls')
   })
 
+  it('从正文中剥离 <think>...</think> 与孤立 </think> 并归入 reasoning', () => {
+    const base: PiAssistantMessage = {
+      role: 'assistant',
+      content: [],
+      api: 'openai-completions',
+      provider: 'deepseek',
+      model: 'deepseek-flash',
+      usage: usage(),
+      stopReason: 'toolUse',
+      timestamp: 1,
+    }
+    const paired = fromPiAssistant(
+      {
+        ...base,
+        content: [
+          { type: 'text', text: '<think>先检查文件</think>\n\n已完成' },
+          { type: 'toolCall', id: 'c1', name: 'read_file', arguments: { path: 'a.ts' } },
+        ],
+      },
+      target.ref,
+    )
+    expect(paired.reasoning).toEqual({ text: '先检查文件', providerId: 'deepseek' })
+    expect(paired.content).toEqual([{ type: 'text', text: '已完成' }])
+
+    const orphan = fromPiAssistant(
+      {
+        ...base,
+        content: [
+          { type: 'text', text: "Also `currentAgent` used? Let's read 755–780.</think>" },
+          { type: 'toolCall', id: 'c2', name: 'read_file', arguments: { path: 'b.ts' } },
+        ],
+      },
+      target.ref,
+    )
+    expect(orphan.reasoning).toEqual({
+      text: "Also `currentAgent` used? Let's read 755–780.",
+      providerId: 'deepseek',
+    })
+    expect(orphan.content).toEqual([])
+  })
+
   it('sameModel 比较提供方与模型', () => {
     expect(sameModel({ providerId: 'a', modelId: 'm' }, { providerId: 'a', modelId: 'm' })).toBe(
       true,

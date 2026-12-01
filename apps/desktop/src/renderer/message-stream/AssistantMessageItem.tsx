@@ -2,13 +2,14 @@
 import { Check, ChevronRight, CirclePause, Copy, Lightbulb } from 'lucide-react'
 import { Fragment, memo, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import type {
-  LiveMessageView,
-  PipelineView,
-  PlanView,
-  RestoreView,
-  ReviewLoopView,
-  SessionView,
+import {
+  salvageStructuredEnvelope,
+  type LiveMessageView,
+  type PipelineView,
+  type PlanView,
+  type RestoreView,
+  type ReviewLoopView,
+  type SessionView,
 } from '@cairn/core'
 import type { AgentSummary, ContentPart } from '@cairn/protocol'
 import { AgentAvatar } from '../agents/AgentAvatar.js'
@@ -122,7 +123,7 @@ export const Reasoning = memo(function Reasoning({
           {t('message.reasoningShort')}
         </span>
         {!open && (
-          <span className="min-w-0 line-clamp-2 text-[12.5px] leading-[18px] break-words whitespace-normal text-faint">
+          <span className="min-w-0 line-clamp-1 text-[12.5px] leading-[18px] break-words whitespace-normal text-faint">
             {summary === '' ? (
               live ? (
                 <Shimmer>{t('message.reasoning')}</Shimmer>
@@ -185,6 +186,18 @@ export const AssistantContent = memo(function AssistantContent({
             envelope={payload.envelope}
             compact
             onOpenDetail={bindOpenDetail(onOpenStructuredDetail, payload)}
+          />
+        )
+      }
+      const salvaged = salvageStructuredEnvelope(part.text)
+      if (salvaged) {
+        const salvagedPayload: StructuredPayload = { kind: 'envelope', envelope: salvaged }
+        return (
+          <StructuredEnvelopeResult
+            key={index}
+            envelope={salvaged}
+            compact
+            onOpenDetail={bindOpenDetail(onOpenStructuredDetail, salvagedPayload)}
           />
         )
       }

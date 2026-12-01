@@ -98,7 +98,7 @@ export function looksLikeStructuredJson(text: string): boolean {
   return STRUCTURED_KEY_RE.test(trimmed.slice(brace))
 }
 
-/** 从未闭合 / 残缺 JSON 里窥探字符串字段（如 summary），供流式占位使用。 */
+/** 从未闭合 / 残缺 JSON 里窥探字符串字段（如 summary），供流式占位与抢救使用。 */
 export function peekJsonStringField(text: string, field: string): string | undefined {
   const escaped = field.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const re = new RegExp(`"${escaped}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"`)
@@ -107,7 +107,59 @@ export function peekJsonStringField(text: string, field: string): string | undef
   try {
     return JSON.parse(`"${match[1]}"`) as string
   } catch {
-    return match[1]
+    const normalized = match[1].replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/\t/g, '\\t')
+    try {
+      return JSON.parse(`"${normalized}"`) as string
+    } catch {
+      return match[1]
+    }
+  }
+}
+
+export interface SalvagedEnvelope {
+  readonly status?: string
+  readonly summary: string
+  readonly output?: unknown
+  readonly question?: string
+}
+
+function stripOuterFence(trimmed: string): string {
+  if (!/^```(?:json)?\b/i.test(trimmed)) return trimmed
+  return trimmed.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')
+}
+
+function extractRawOutputSlice(body: string): unknown | undefined {
+  const match = /"output"\s*:\s*/.exec(body)
+  if (!match) return undefined
+  let rest = body.slice(match.index + match[0].length).trim()
+  if (rest === '' || /^null(?:\s*[,}]|\s*$)/.test(rest)) return undefined
+  const parsed = extractBalancedJson(rest)
+  if (parsed !== undefined) return coerceMaybeJsonString(parsed)
+  if (rest.endsWith('}')) rest = rest.slice(0, -1).trimEnd()
+  return rest === '' ? undefined : rest
+}
+
+/**
+ * 当模型输出的结构化 JSON 信封因截断或局部未转义引号导致 `JSON.parse` 失败时，
+ * 抢救出可读的 `summary` 与可选 `status`/`question`/`output`，避免界面退化成整墙原始 JSON。
+ */
+export function salvageStructuredEnvelope(text: string): SalvagedEnvelope | undefined {
+  if (!looksLikeStructuredJson(text)) return undefined
+  const body = stripOuterFence(text.trim())
+  if (!/"(?:status|output|verdict|findings|issues|gradedFindings)"\s*:/.test(body)) {
+    return undefined
+  }
+  const rawSummary = peekJsonStringField(body, 'summary') ?? peekJsonStringField(body, 'feedback')
+  const summary = rawSummary?.trim()
+  if (summary === undefined || summary === '') return undefined
+  const status = peekJsonStringField(body, 'status')?.trim()
+  const question = peekJsonStringField(body, 'question')
+  const output = extractRawOutputSlice(body)
+  return {
+    ...(status !== undefined && status !== '' ? { status } : {}),
+    summary,
+    ...(output !== undefined ? { output } : {}),
+    ...(question !== undefined ? { question } : {}),
   }
 }
 

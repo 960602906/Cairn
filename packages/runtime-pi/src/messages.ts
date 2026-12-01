@@ -63,6 +63,7 @@ export const IMAGE_PLACEHOLDER = '[image omitted]'
 
 /** `summary` 转为用户消息时的前缀（发给模型，因此用英文）。定义在 core，这里再导出。 */
 import {
+  extractThinkContent,
   isSessionBrief,
   SESSION_BRIEF_PREFIX,
   sessionBriefMessage,
@@ -261,9 +262,19 @@ export function fromPiAssistant(message: PiAssistantMessage, model: ModelRef): C
   const thinking: ThinkingContent[] = []
   const toolCalls: CanonicalToolCall[] = []
   for (const block of message.content) {
-    if (block.type === 'text') content.push({ type: 'text', text: block.text })
-    else if (block.type === 'thinking') thinking.push(block)
-    else toolCalls.push(fromPiToolCall(block))
+    if (block.type === 'text') {
+      const extracted = extractThinkContent(block.text)
+      if (extracted.reasoning !== '') {
+        thinking.push({ type: 'thinking', thinking: extracted.reasoning })
+      }
+      if (extracted.text !== '' || block.text === '') {
+        content.push({ type: 'text', text: extracted.text })
+      }
+    } else if (block.type === 'thinking') {
+      thinking.push(block)
+    } else {
+      toolCalls.push(fromPiToolCall(block))
+    }
   }
   const reasoning = fromPiThinking(thinking, model.providerId)
   return {

@@ -397,6 +397,13 @@ describe('DelegationSession', () => {
     expect(again.issues.some((entry) => entry.code === 'delegation.duplicate_task')).toBe(false)
   })
 
+  it('cancelReservation 对从未占位的任务是无操作', async () => {
+    const { session } = await sessionOf({ maxChildrenPerTurn: 1, maxParallel: 1 })
+    session.cancelReservation(delegate({ task: 'never reserved' }))
+    expect(session.childrenThisTurn).toBe(0)
+    expect(session.runningChildren).toBe(0)
+  })
+
   it('cancelReservation 在重复占位时逐次递减派发计数', async () => {
     const { session } = await sessionOf({ maxChildrenPerTurn: 3, maxParallel: 3 })
     const input = delegate()
@@ -450,6 +457,40 @@ describe('parseDelegateReply', () => {
       status: 'completed',
       summary: '有问题',
       output: { verdict: 'revise' },
+    })
+    expect(
+      parseDelegateReply(
+        '{"status":"completed","summary":"测试已运行","output":{"command":"export PATH="/opt/bin"","failedSuites":[',
+      ),
+    ).toEqual({
+      status: 'completed',
+      summary: '测试已运行',
+      output: '{"command":"export PATH="/opt/bin"","failedSuites":[',
+    })
+    expect(
+      parseDelegateReply(
+        '{"status":"needs_input","summary":"需要确认","question":"哪个?","extra":{',
+      ),
+    ).toEqual({
+      status: 'needs_input',
+      summary: '需要确认',
+      question: '哪个?',
+    })
+    // 抢救出的信封同时带 output 与 question 时都要保留。
+    expect(
+      parseDelegateReply(
+        '{"status":"needs_input","summary":"需要确认","output":{"a":1},"question":"继续吗？"',
+      ),
+    ).toEqual({
+      status: 'needs_input',
+      summary: '需要确认',
+      output: { a: 1 },
+      question: '继续吗？',
+    })
+    // 抢救结果没有 output/question 时也返回可读摘要。
+    expect(parseDelegateReply('{"status":"completed","summary":"仅摘要"')).toEqual({
+      status: 'completed',
+      summary: '仅摘要',
     })
   })
 

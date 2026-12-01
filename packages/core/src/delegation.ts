@@ -46,7 +46,11 @@ import type { AgentRunHandle, RunContext, WorkspaceInfo } from './run-supervisor
 import { computeChildLimits } from './run-supervisor.js'
 import type { RunSupervisor } from './run-supervisor.js'
 import type { RuntimeToolSpec } from './runtime.js'
-import { coerceEnvelopeRecord, extractJsonValue } from './json-extract.js'
+import {
+  coerceEnvelopeRecord,
+  extractJsonValue,
+  salvageStructuredEnvelope,
+} from './json-extract.js'
 import { billedTokens, estimateCost } from './usage.js'
 import { ToolError, ToolErrorCode } from './tools.js'
 
@@ -529,7 +533,17 @@ export function parseDelegateReply(
     }
   | undefined {
   const parsed = extractJsonValue(reply)
-  if (parsed === undefined) return undefined
+  if (parsed === undefined) {
+    const salvaged = salvageStructuredEnvelope(reply)
+    if (!salvaged) return undefined
+    const summary = salvaged.summary.slice(0, DELEGATE_SUMMARY_MAX_CHARS)
+    return {
+      status: toStatus(salvaged.status),
+      summary,
+      ...(salvaged.output !== undefined ? { output: salvaged.output } : {}),
+      ...(salvaged.question !== undefined ? { question: salvaged.question } : {}),
+    }
+  }
   // 还原字符串化的 output，并去掉 question:null 等，避免整封回退成原文墙。
   const coerced = coerceEnvelopeRecord(parsed)
   const envelope = childEnvelope.safeParse(coerced)

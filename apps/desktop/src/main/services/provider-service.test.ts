@@ -214,4 +214,162 @@ describe('helpers', () => {
     const many = { data: Array.from({ length: 1200 }, (_, i) => ({ id: `m${i}` })) }
     expect(parseModels('openai', many)).toHaveLength(1000)
   })
+
+  it('解析 OpenAI / Anthropic / OpenRouter / vLLM 返回的上下文与输出长度字段', () => {
+    expect(
+      parseModels('openai', {
+        data: [
+          {
+            id: 'anthropic/claude-sonnet-4.6',
+            name: 'Anthropic: Claude Sonnet 4.6',
+            context_length: 1_000_000,
+            top_provider: { max_completion_tokens: 128_000 },
+          },
+          {
+            id: 'qwen-local',
+            max_model_len: 32_768,
+            max_output_tokens: 8_192,
+          },
+        ],
+      }),
+    ).toEqual([
+      {
+        id: 'anthropic/claude-sonnet-4.6',
+        displayName: 'Anthropic: Claude Sonnet 4.6',
+        contextWindow: 1_000_000,
+        maxOutputTokens: 128_000,
+      },
+      {
+        id: 'qwen-local',
+        contextWindow: 32_768,
+        maxOutputTokens: 8_192,
+      },
+    ])
+
+    expect(
+      parseModels('anthropic', {
+        data: [
+          {
+            id: 'claude-relay',
+            display_name: 'Claude Relay',
+            max_input_tokens: 200_000,
+            max_tokens: 64_000,
+          },
+          {
+            id: 'limits-model',
+            name: 'limits-model',
+            limits: { context_length: 128_000, max_output_tokens: 16_000 },
+          },
+          {
+            id: 'top-model',
+            displayName: 'Top Model',
+            top_provider: { context_length: 64_000, max_output_tokens: 4_096 },
+          },
+        ],
+      }),
+    ).toEqual([
+      {
+        id: 'claude-relay',
+        displayName: 'Claude Relay',
+        contextWindow: 200_000,
+        maxOutputTokens: 64_000,
+      },
+      {
+        id: 'limits-model',
+        contextWindow: 128_000,
+        maxOutputTokens: 16_000,
+      },
+      {
+        id: 'top-model',
+        displayName: 'Top Model',
+        contextWindow: 64_000,
+        maxOutputTokens: 4_096,
+      },
+    ])
+  })
+
+  it('服务端未返回长度时结合内置目录补齐；Ollama 通过 /api/show 读取真实 context_length', async () => {
+    const fetch = vi.fn(async (url: string | URL | Request) => {
+      const target = String(url)
+      if (target.endsWith('/api/show')) {
+        return json({
+          parameters: 'num_ctx 65536\ntemperature 0.7',
+          model_info: { 'qwen2.context_length': 32_768 },
+        })
+      }
+      return json({ data: [{ id: 'qwen2.5:14b' }] })
+    })
+    const ollamaService = createProviderService({
+      credentials,
+      fetch,
+      lookupCatalog: async () => undefined,
+    })
+    await expect(
+      ollamaService.models({
+        provider: provider({
+          id: 'ollama',
+          template: 'ollama',
+          baseUrl: 'http://127.0.0.1:11434/v1',
+        }),
+      }),
+    ).resolves.toEqual({
+      ok: true,
+      models: [{ id: 'qwen2.5:14b', contextWindow: 65_536 }],
+    })
+
+    // 无 parameters 时回退读取 model_info["*.context_length"]；/api/show 失败也不阻塞列表返回
+    const ollamaFallback = createProviderService({
+      credentials,
+      lookupCatalog: async () => undefined,
+      fetch: vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        if (String(url).endsWith('/api/show')) {
+          const parsedBody = JSON.parse(String(init?.body)) as { model: string }
+          if (parsedBody.model === 'net-err') throw new Error('offline')
+          return parsedBody.model === 'llama3'
+            ? json({ model_info: { 'llama.context_length': 8_192 } })
+            : json({ error: 'not found' }, 404)
+        }
+        return json({ data: [{ id: 'llama3' }, { id: 'broken-show' }, { id: 'net-err' }] })
+      }),
+    })
+    await expect(
+      ollamaFallback.models({
+        provider: provider({
+          id: 'ollama',
+          template: 'ollama',
+          baseUrl: 'http://127.0.0.1:11434/v1',
+        }),
+      }),
+    ).resolves.toEqual({
+      ok: true,
+      models: [{ id: 'llama3', contextWindow: 8_192 }, { id: 'broken-show' }, { id: 'net-err' }],
+    })
+
+    const relayService = createProviderService({
+      credentials,
+      fetch: vi.fn(async () =>
+        json({
+          data: [
+            { id: 'claude-sonnet-4-5-20250929' },
+            { id: 'custom-override', context_length: 40_000 },
+          ],
+        }),
+      ),
+    })
+    const res = await relayService.models({ provider: provider() })
+    expect(res).toEqual({
+      ok: true,
+      models: [
+        {
+          id: 'claude-sonnet-4-5-20250929',
+          contextWindow: 200_000,
+          maxOutputTokens: 64_000,
+        },
+        {
+          id: 'custom-override',
+          contextWindow: 40_000,
+        },
+      ],
+    })
+  })
 })

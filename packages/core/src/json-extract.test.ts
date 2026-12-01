@@ -8,6 +8,7 @@ import {
   extractJsonValue,
   looksLikeStructuredJson,
   peekJsonStringField,
+  salvageStructuredEnvelope,
 } from './json-extract.js'
 
 describe('extractJsonValue', () => {
@@ -132,5 +133,61 @@ describe('looksLikeStructuredJson / peekJsonStringField / coerceJsonNullFields',
       summary: 'plain',
       data: 'text',
     })
+  })
+
+  it('从截断或局部未转义引号的结构化信封中抢救 summary 与 output', () => {
+    const broken =
+      '{"status":"completed","summary":"4 组测试中 7 个导入失败","output":{"command":"export PATH="/opt/bin"","totals":{"passed":1}}'
+    expect(extractJsonValue(broken)).toBeUndefined()
+    expect(salvageStructuredEnvelope(broken)).toEqual({
+      status: 'completed',
+      summary: '4 组测试中 7 个导入失败',
+      output: '{"command":"export PATH="/opt/bin"","totals":{"passed":1}',
+    })
+    expect(
+      salvageStructuredEnvelope('{"status":"completed","summary":"截断","output":{"a":1}'),
+    ).toEqual({
+      status: 'completed',
+      summary: '截断',
+      output: { a: 1 },
+    })
+    expect(
+      salvageStructuredEnvelope(
+        '```json\n{"status":"completed","summary":"围栏抢救","output":{bad\n```',
+      ),
+    ).toEqual({
+      status: 'completed',
+      summary: '围栏抢救',
+      output: '{bad',
+    })
+    expect(
+      salvageStructuredEnvelope('{"status":"completed","summary":"无输出","output":null,"broken":'),
+    ).toEqual({
+      status: 'completed',
+      summary: '无输出',
+    })
+    expect(salvageStructuredEnvelope('{"other":1}')).toBeUndefined()
+    expect(salvageStructuredEnvelope('普通文本')).toBeUndefined()
+    expect(salvageStructuredEnvelope('{"status":"completed","output":{')).toBeUndefined()
+    // 围栏包裹的信封：剥离 ```json 外层后仍能抢救。
+    expect(
+      salvageStructuredEnvelope(
+        '```json\n{"status":"completed","summary":"围栏","output":{"a":1}}\n```',
+      ),
+    ).toEqual({ status: 'completed', summary: '围栏', output: { a: 1 } })
+    // 看起来像结构化 JSON，但没有 status/output 等关键字段时不抢救。
+    expect(salvageStructuredEnvelope('{"summary":"只有摘要"}')).toBeUndefined()
+    // 只有 verdict 等关键字段、没有 output/status 时仍保留 summary。
+    expect(salvageStructuredEnvelope('{"summary":"审查","verdict":"revise"')).toEqual({
+      summary: '审查',
+    })
+    // output 后直接结束或只剩 `}`：抢救 summary，但不带 output。
+    expect(salvageStructuredEnvelope('{"status":"completed","summary":"空输出","output":')).toEqual(
+      { status: 'completed', summary: '空输出' },
+    )
+    expect(
+      salvageStructuredEnvelope('{"status":"completed","summary":"空输出","output": }'),
+    ).toEqual({ status: 'completed', summary: '空输出' })
+    expect(peekJsonStringField('{"summary":"第一行\n第二行"}', 'summary')).toBe('第一行\n第二行')
   })
 })

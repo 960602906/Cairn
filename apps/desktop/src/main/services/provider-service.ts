@@ -41,12 +41,26 @@ export type Probe = (
   options: { readonly signal?: AbortSignal },
 ) => Promise<{ ok: true; latencyMs: number } | { ok: false; latencyMs: number; error: ErrorInfo }>
 
+export type CatalogLookup = (
+  modelId: string,
+  hint?: { readonly template?: string | undefined; readonly kind?: string | undefined },
+) => Promise<
+  | {
+      readonly contextWindow: number
+      readonly maxOutputTokens: number
+      readonly displayName?: string
+    }
+  | undefined
+>
+
 export interface ProviderServiceOptions {
   readonly credentials: Pick<CredentialProvider, 'resolve'>
   /** 测试用：替换连接测试（默认按需加载 `runtime-pi` 的 `probeModel`）。 */
   readonly probe?: Probe
   /** 测试用：替换 `fetch`。 */
   readonly fetch?: typeof fetch
+  /** 测试用：替换内置模型目录查表（默认按需加载 `runtime-pi` 的 `lookupCatalogModel`）。 */
+  readonly lookupCatalog?: CatalogLookup
   /** 单次请求的时限，默认 30 秒。 */
   readonly timeoutMs?: number
 }
@@ -59,6 +73,11 @@ export interface ProviderService {
 const defaultProbe: Probe = async (resolved, options) => {
   const { probeModel } = await import('@cairn/runtime-pi')
   return probeModel(resolved, options)
+}
+
+const defaultCatalogLookup: CatalogLookup = async (modelId, hint) => {
+  const { lookupCatalogModel } = await import('@cairn/runtime-pi')
+  return lookupCatalogModel(modelId, hint)
 }
 
 /** HTTP 状态 → 错误码（与 `runtime-pi` 的归类一致）。 */
@@ -81,6 +100,17 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 
 const positive = (value: unknown): number | undefined =>
   typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined
+
+const firstPositive = (
+  record: Readonly<Record<string, unknown>>,
+  keys: readonly string[],
+): number | undefined => {
+  for (const key of keys) {
+    const value = positive(record[key])
+    if (value !== undefined) return value
+  }
+  return undefined
+}
 
 const text = (value: unknown): string | undefined =>
   typeof value === 'string' && value.trim() !== '' ? value.slice(0, 256) : undefined
@@ -141,8 +171,45 @@ export function parseModels(
     } else {
       id = text(item['id'])
       if (!id) continue
-      const displayName = text(item['display_name'])
-      model = { id, ...(displayName ? { displayName } : {}) }
+      const rawName = text(item['name'])
+      const displayName =
+        text(item['display_name']) ??
+        text(item['displayName']) ??
+        (rawName !== id ? rawName : undefined)
+      const topProvider = isRecord(item['top_provider']) ? item['top_provider'] : undefined
+      const limits = isRecord(item['limits']) ? item['limits'] : undefined
+      const contextWindow =
+        firstPositive(item, [
+          'context_length',
+          'context_window',
+          'max_context_length',
+          'max_model_len',
+          'max_input_tokens',
+          'input_token_limit',
+          'inputTokenLimit',
+        ]) ??
+        (topProvider
+          ? firstPositive(topProvider, ['context_length', 'context_window'])
+          : undefined) ??
+        (limits ? firstPositive(limits, ['context_length', 'max_input_tokens']) : undefined)
+      const maxOutputTokens =
+        firstPositive(item, [
+          'max_output_tokens',
+          'max_completion_tokens',
+          'max_tokens',
+          'output_token_limit',
+          'outputTokenLimit',
+        ]) ??
+        (topProvider
+          ? firstPositive(topProvider, ['max_completion_tokens', 'max_output_tokens'])
+          : undefined) ??
+        (limits ? firstPositive(limits, ['max_output_tokens', 'max_completion_tokens']) : undefined)
+      model = {
+        id,
+        ...(displayName ? { displayName } : {}),
+        ...(contextWindow ? { contextWindow } : {}),
+        ...(maxOutputTokens ? { maxOutputTokens } : {}),
+      }
     }
     if (seen.has(id)) continue
     seen.add(id)
@@ -152,9 +219,90 @@ export function parseModels(
   return models
 }
 
+const OLLAMA_SHOW_LIMIT = 20
+
+function parseOllamaContextLength(body: unknown): number | undefined {
+  if (!isRecord(body)) return undefined
+  if (typeof body['parameters'] === 'string') {
+    const match = /\bnum_ctx\s+(\d+)/.exec(body['parameters'])
+    if (match?.[1]) {
+      const configured = positive(Number(match[1]))
+      if (configured !== undefined) return configured
+    }
+  }
+  if (isRecord(body['model_info'])) {
+    for (const [key, value] of Object.entries(body['model_info'])) {
+      if (key.endsWith('.context_length')) {
+        const length = positive(value)
+        if (length !== undefined) return length
+      }
+    }
+  }
+  return undefined
+}
+
+async function enrichOllamaModels(
+  models: RemoteModel[],
+  provider: ProviderConfig,
+  doFetch: typeof fetch,
+  timeoutMs: number,
+): Promise<RemoteModel[]> {
+  if (provider.template !== 'ollama') return models
+  const showUrl = `${trimSlash(provider.baseUrl).replace(/\/v1$/i, '')}/api/show`
+  const showTimeout = Math.min(timeoutMs, 3_000)
+  const targets = models
+    .map((model, index) => ({ model, index }))
+    .filter(({ model }) => model.contextWindow === undefined)
+    .slice(0, OLLAMA_SHOW_LIMIT)
+  if (targets.length === 0) return models
+
+  const next = [...models]
+  await Promise.allSettled(
+    targets.map(async ({ model, index }) => {
+      try {
+        const res = await doFetch(showUrl, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', accept: 'application/json' },
+          body: JSON.stringify({ model: model.id }),
+          signal: AbortSignal.timeout(showTimeout),
+        })
+        if (!res.ok) return
+        const contextWindow = parseOllamaContextLength(await res.json())
+        if (contextWindow !== undefined) {
+          next[index] = { ...model, contextWindow }
+        }
+      } catch {
+        // 单个本地模型探测失败不影响整体列表返回
+      }
+    }),
+  )
+  return next
+}
+
+async function enrichWithCatalog(
+  models: readonly RemoteModel[],
+  provider: ProviderConfig,
+  lookupCatalog: CatalogLookup,
+): Promise<RemoteModel[]> {
+  const hint = { template: provider.template, kind: provider.kind }
+  return Promise.all(
+    models.map(async (model) => {
+      if (model.contextWindow !== undefined && model.maxOutputTokens !== undefined) return model
+      const spec = await lookupCatalog(model.id, hint).catch(() => undefined)
+      if (!spec) return model
+      return {
+        ...model,
+        ...(model.contextWindow === undefined ? { contextWindow: spec.contextWindow } : {}),
+        ...(model.maxOutputTokens === undefined ? { maxOutputTokens: spec.maxOutputTokens } : {}),
+      }
+    }),
+  )
+}
+
 export function createProviderService(options: ProviderServiceOptions): ProviderService {
   const probe = options.probe ?? defaultProbe
   const doFetch = options.fetch ?? fetch
+  const lookupCatalog = options.lookupCatalog ?? defaultCatalogLookup
   const timeoutMs = options.timeoutMs ?? 30_000
 
   const keyFor = async (provider: ProviderConfig, secret: string | undefined) => {
@@ -194,8 +342,10 @@ export function createProviderService(options: ProviderServiceOptions): Provider
       } catch {
         return { ok: false, error: { code: ProviderErrorCode.InvalidResponse } }
       }
-      const models = parseModels(provider.kind, body)
-      if (!models) return { ok: false, error: { code: ProviderErrorCode.InvalidResponse } }
+      const parsed = parseModels(provider.kind, body)
+      if (!parsed) return { ok: false, error: { code: ProviderErrorCode.InvalidResponse } }
+      const withLocal = await enrichOllamaModels(parsed, provider, doFetch, timeoutMs)
+      const models = await enrichWithCatalog(withLocal, provider, lookupCatalog)
       return { ok: true, models }
     },
   }
