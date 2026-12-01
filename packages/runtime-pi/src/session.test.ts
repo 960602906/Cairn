@@ -704,6 +704,57 @@ describe('PiRuntime：中止与监听器异常（防御路径）', () => {
     expect(h.session.exportHistory().at(-1)).toMatchObject({ role: 'tool', status: 'error' })
   })
 
+  it('正文中的 <think>...</think> 与孤立 </think> 在流式与完成消息中正确拆分为 reasoning', async () => {
+    const firstTurn: MockResponse = {
+      kind: 'stream',
+      chunks: [
+        sse.text('Let us read 755–780.</thi'),
+        sse.text('nk>'),
+        sse.toolCall(0, 'call_1', 'get_order', '{"order_id":"A-1024"}'),
+        sse.finish('tool_calls', { prompt: 20, completion: 10 }),
+      ],
+    }
+    const secondTurn: MockResponse = {
+      kind: 'stream',
+      chunks: [
+        sse.text('<thi'),
+        sse.text('nk>核对结果'),
+        sse.text('</think>\n\n最终回复。'),
+        sse.finish('stop', { prompt: 30, completion: 8 }),
+      ],
+    }
+    const h = await setup([firstTurn, secondTurn])
+    await h.session.prompt(user('查一下'))
+
+    const completed = h.events.filter((e) => e.type === 'message.completed')
+    expect(completed).toHaveLength(2)
+    expect(completed[0]).toMatchObject({
+      type: 'message.completed',
+      message: {
+        content: [],
+        reasoning: { text: 'Let us read 755–780.', providerId: 'deepseek' },
+      },
+    })
+    expect(completed[1]).toMatchObject({
+      type: 'message.completed',
+      message: {
+        content: [{ type: 'text', text: '最终回复。' }],
+        reasoning: { text: '核对结果', providerId: 'deepseek' },
+      },
+    })
+    const reasoningDeltas = h.events
+      .filter((e) => e.type === 'reasoning.delta')
+      .map((e) => e.text)
+      .join('')
+    expect(reasoningDeltas).toContain('核对结果')
+    const textDeltas = h.events
+      .filter((e) => e.type === 'text.delta')
+      .map((e) => e.text)
+      .join('')
+    expect(textDeltas).not.toContain('</think>')
+    expect(textDeltas).not.toContain('<think>')
+  })
+
   it('message.completed 监听器抛出：本轮以失败结束且恰好一个 loop.ended', async () => {
     const h = await setup([ANSWER_TURN])
     h.session.onEvent((e) => {

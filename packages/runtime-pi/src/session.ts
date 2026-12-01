@@ -39,7 +39,7 @@ import type {
   UserMessage,
 } from '@cairn/core'
 import type { CanonicalMessage, ErrorInfo } from '@cairn/protocol'
-import { ToolErrorCode } from '@cairn/core'
+import { ThinkStreamSplitter, ToolErrorCode } from '@cairn/core'
 import {
   Agent,
   type AgentEvent,
@@ -113,6 +113,7 @@ class PiSession implements RuntimeSession {
   #lastAssistant: PiAssistantMessage | undefined
   /** 本次循环中 pi 开始处理的工具调用的参数，`execute` 被调用后移除。 */
   readonly #toolCalls = new Map<string, unknown>()
+  readonly #thinkSplitter = new ThinkStreamSplitter()
   #disposed = false
   /** 当前这一轮的工具，`setTools` 会换掉。 */
   #tools: RuntimeSessionInit['tools']
@@ -239,6 +240,7 @@ class PiSession implements RuntimeSession {
     this.#inStep = false
     this.#lastAssistant = undefined
     this.#toolCalls.clear()
+    this.#thinkSplitter.reset()
     try {
       if (this.#abortRequested) {
         // 会话已被中止：不发请求，直接以 aborted 结束
@@ -346,11 +348,18 @@ class PiSession implements RuntimeSession {
         const e = event.assistantMessageEvent
         // 中止后不再转发增量：pi 会继续解析已经收到的同一网络块中剩余的事件
         if (this.#abortRequested || this.#agent.signal?.aborted) break
-        if (e.type === 'text_delta') this.#emit({ type: 'text.delta', text: e.delta })
+        if (e.type === 'text_delta') this.#emitThinkSplit(this.#thinkSplitter.push(e.delta))
         else if (e.type === 'thinking_delta') this.#emit({ type: 'reasoning.delta', text: e.delta })
         break
       }
       case 'message_end':
+        if (
+          event.message.role === 'assistant' &&
+          !this.#abortRequested &&
+          !this.#agent.signal?.aborted
+        ) {
+          this.#emitThinkSplit(this.#thinkSplitter.flush())
+        }
         this.#endMessage(event.message as PiMessage)
         break
       case 'tool_execution_start':
@@ -384,7 +393,19 @@ class PiSession implements RuntimeSession {
   #startStep(): void {
     if (this.#inStep) return
     this.#inStep = true
+    this.#thinkSplitter.reset()
     this.#emit({ type: 'step.started', model: this.#init.model.ref })
+  }
+
+  #emitThinkSplit(
+    chunks: readonly { readonly kind: 'text' | 'reasoning'; readonly text: string }[],
+  ): void {
+    for (const chunk of chunks) {
+      this.#emit({
+        type: chunk.kind === 'reasoning' ? 'reasoning.delta' : 'text.delta',
+        text: chunk.text,
+      })
+    }
   }
 
   #endMessage(message: PiMessage): void {

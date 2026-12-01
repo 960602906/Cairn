@@ -352,6 +352,71 @@ describe('omitToolOutputs', () => {
     const messages = [tool('c1', OMITTED_TOOL_OUTPUT, 1)]
     expect(omitToolOutputs(messages, 0)).toBeUndefined()
   })
+
+  it('永远保留最后一条助手消息之后尚未被模型消费的新工具输出', async () => {
+    const hugeAssistant = assistant('word '.repeat(800), 2, 'c1')
+    const messages = [
+      user('t1', 'fix', 1),
+      hugeAssistant,
+      tool('c1', 'word '.repeat(400), 3),
+      assistant('', 4, 'c2'),
+      tool('c2', 'echo hi output', 5),
+      tool('c3', 'word '.repeat(200), 6),
+    ]
+    const outcome = await compactConversation({
+      messages,
+      budget: tight,
+      now: 7,
+    })
+    expect(outcome.kind).toBe('degraded')
+    if (outcome.kind !== 'degraded') return
+    // 只省略更早的 c1；紧跟在最后助手消息后的 c2 / c3 即使仍超限也不得抹掉
+    expect(outcome.omittedToolCallIds).toEqual(['c1'])
+    expect(outcome.messages.find((m) => m.role === 'tool' && m.toolCallId === 'c2')).toMatchObject({
+      content: text('echo hi output'),
+    })
+    expect(outcome.messages.find((m) => m.role === 'tool' && m.toolCallId === 'c3')).toMatchObject({
+      content: text('word '.repeat(200)),
+    })
+
+    // 下一轮调用新工具 c4：上一轮的大输出 c3 变为历史可被省略，但本轮刚产生的 c4 必须保留
+    const nextMessages = [
+      ...outcome.messages,
+      assistant('word '.repeat(800), 8, 'c4'),
+      tool('c4', 'hi\n', 9),
+    ]
+    const nextOutcome = await compactConversation({
+      messages: nextMessages,
+      budget: tight,
+      now: 10,
+    })
+    expect(nextOutcome.kind).toBe('degraded')
+    if (nextOutcome.kind !== 'degraded') return
+    expect(nextOutcome.omittedToolCallIds).toEqual(['c3'])
+    expect(
+      nextOutcome.messages.find((m) => m.role === 'tool' && m.toolCallId === 'c4'),
+    ).toMatchObject({
+      content: text('hi\n'),
+    })
+
+    // 所有大历史输出都已省略后再次调用新工具 c5：返回 none，绝不抹掉 c5
+    const afterExhausted = await compactConversation({
+      messages: [...nextOutcome.messages, assistant('', 11, 'c5'), tool('c5', 'echo output', 12)],
+      budget: tight,
+      now: 13,
+    })
+    expect(afterExhausted).toEqual({ kind: 'none' })
+  })
+
+  it('不把比占位提示还短的历史工具输出越替越长', () => {
+    const messages = [
+      user('t1', 'word '.repeat(800), 1),
+      assistant('', 2, 'c1'),
+      tool('c1', 'hi\n', 3),
+      assistant('ok', 4),
+    ]
+    expect(omitToolOutputs(messages, 10)).toBeUndefined()
+  })
 })
 
 describe('coveredSeqRange', () => {

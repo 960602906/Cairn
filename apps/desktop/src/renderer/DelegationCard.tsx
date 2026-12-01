@@ -12,6 +12,7 @@ import { resolveAgentName } from './agents/model.js'
 import { ApprovalCard } from './ApprovalCard.js'
 import { formatCompactTokens as compactTokens } from './format.js'
 import { Markdown } from './Markdown.js'
+import { readableCardText } from './StructuredReviewResult.js'
 import { inspectionKey } from './session-store.js'
 import { useSessionStore } from './store-context.js'
 import { Badge, type BadgeTone } from './ui/index.js'
@@ -126,7 +127,7 @@ export function DelegationCard({
       </button>
       {delegation.completed?.summary && (
         <div className="mt-2 rounded-item bg-sunk px-2.5 py-2 text-note text-fg2">
-          <Markdown text={delegation.completed.summary} />
+          <Markdown text={readableCardText(delegation.completed.summary)} />
         </div>
       )}
       {delegation.completed?.issues && delegation.completed.issues.length > 0 && (

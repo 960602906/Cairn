@@ -66,6 +66,7 @@ import {
 } from './compaction.js'
 import { acceptsInput, canTransition, isActiveRunState } from './run-state.js'
 import { TOOL_RESULT_NOTICE } from './system-prompt.js'
+import { extractThinkContent } from './think-tags.js'
 import type { ToolCallObserver, ToolOutcome, ToolPipeline } from './tool-pipeline.js'
 import type { ToolCheckpoints } from './tools.js'
 import { billedTokens, estimateCost } from './usage.js'
@@ -834,12 +835,15 @@ export class RunEngine {
     const step = turn.step
     if (!step || step.completed || turn.messageId === undefined) return
     step.completed = true
+    const parsed = extractThinkContent(step.text)
+    const reasoningText = [step.reasoning, parsed.reasoning].filter((s) => s !== '').join('\n\n')
+    const content = parsed.text === '' ? [] : [{ type: 'text' as const, text: parsed.text }]
     this.#emit('message.assistant.completed', {
       messageId: turn.messageId,
-      content: step.text === '' ? [] : [{ type: 'text', text: step.text }],
-      ...(step.reasoning === ''
+      content,
+      ...(reasoningText === ''
         ? {}
-        : { reasoning: { text: step.reasoning, providerId: step.model.providerId } }),
+        : { reasoning: { text: reasoningText, providerId: step.model.providerId } }),
       model: step.model,
       incomplete: true,
     })

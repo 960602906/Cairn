@@ -1423,6 +1423,26 @@ describe('RunEngine：运行时的异常与边界', () => {
     expect(events.filter((e) => e.type === 'usage.reported')).toEqual([])
   })
 
+  it('未完成步骤保存部分回复时也剥离孤立 </think> 到 reasoning', async () => {
+    const { engine, events } = await start(
+      manual(async (emit) => {
+        emit({ type: 'step.started', model: ref })
+        emit({ type: 'text.delta', text: '先读文件\n部分回答' })
+        emit({ type: 'text.delta', text: '</think>' })
+        emit({ type: 'step.completed', finishReason: 'aborted' })
+        emit({ type: 'loop.ended', outcome: 'aborted' })
+      }),
+    )
+    await engine.prompt({ messageId: 'u1', content: text('?') })
+    expect(events.find((e) => e.type === 'message.assistant.completed')).toMatchObject({
+      payload: {
+        incomplete: true,
+        content: [],
+        reasoning: { text: '先读文件\n部分回答', providerId: 'fake' },
+      },
+    })
+  })
+
   it('并行工具调用：只进入一次 tooling', async () => {
     const { engine, events } = await start(
       manual(async (emit, init) => {

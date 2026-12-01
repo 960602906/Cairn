@@ -8,6 +8,7 @@ import {
   extractJsonValue,
   looksLikeStructuredJson,
   peekJsonStringField,
+  salvageStructuredEnvelope,
 } from './json-extract.js'
 
 describe('extractJsonValue', () => {
@@ -132,5 +133,26 @@ describe('looksLikeStructuredJson / peekJsonStringField / coerceJsonNullFields',
       summary: 'plain',
       data: 'text',
     })
+  })
+
+  it('从截断或局部未转义引号的结构化信封中抢救 summary 与 output', () => {
+    const broken =
+      '{"status":"completed","summary":"4 组测试中 7 个导入失败","output":{"command":"export PATH="/opt/bin"","totals":{"passed":1}}'
+    expect(extractJsonValue(broken)).toBeUndefined()
+    expect(salvageStructuredEnvelope(broken)).toEqual({
+      status: 'completed',
+      summary: '4 组测试中 7 个导入失败',
+      output: '{"command":"export PATH="/opt/bin"","totals":{"passed":1}',
+    })
+    expect(
+      salvageStructuredEnvelope('{"status":"completed","summary":"截断","output":{"a":1}'),
+    ).toEqual({
+      status: 'completed',
+      summary: '截断',
+      output: { a: 1 },
+    })
+    expect(salvageStructuredEnvelope('普通文本')).toBeUndefined()
+    expect(salvageStructuredEnvelope('{"status":"completed","output":{')).toBeUndefined()
+    expect(peekJsonStringField('{"summary":"第一行\n第二行"}', 'summary')).toBe('第一行\n第二行')
   })
 })

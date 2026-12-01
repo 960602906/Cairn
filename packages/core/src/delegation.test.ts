@@ -451,6 +451,15 @@ describe('parseDelegateReply', () => {
       summary: '有问题',
       output: { verdict: 'revise' },
     })
+    expect(
+      parseDelegateReply(
+        '{"status":"completed","summary":"测试已运行","output":{"command":"export PATH="/opt/bin"","failedSuites":[',
+      ),
+    ).toEqual({
+      status: 'completed',
+      summary: '测试已运行',
+      output: '{"command":"export PATH="/opt/bin"","failedSuites":[',
+    })
   })
 
   it('拒绝空摘要与非法 JSON；多余顶层字段与不合规 output 仍保留可读 summary', () => {

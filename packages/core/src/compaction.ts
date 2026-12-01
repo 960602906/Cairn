@@ -34,6 +34,8 @@ export const SUMMARY_PREFIX = 'Summary of the earlier conversation:\n\n'
 export const OMITTED_TOOL_OUTPUT =
   'Tool output omitted to free context space. The call itself still happened; do not assume its output.'
 
+const OMITTED_TOOL_OUTPUT_TOKENS = estimateTokens(OMITTED_TOOL_OUTPUT)
+
 /** 摘要模型的系统提示词（英文，和系统提示词的其他层一致）。 */
 export const COMPACTION_SYSTEM_PROMPT = [
   'You summarize an earlier part of a coding session for another model that will continue the work.',
@@ -186,20 +188,30 @@ export interface OmittedToolOutputs {
 
 /**
  * 从最早的工具结果开始，把输出换成说明，直到不超过 `limit` 或没有可丢的输出。
- * 一次都没丢时返回 undefined。
+ *
+ * 保护紧跟在最后一条助手消息之后、模型尚未读取过的最新工具输出（即使上下文仍超限也不会抹掉当前步结果）；
+ * 同时跳过本身比占位说明更短的输出，避免越替越占空间。一次都没丢时返回 undefined。
  */
 export function omitToolOutputs(
   messages: readonly CanonicalMessage[],
   limit: number,
 ): OmittedToolOutputs | undefined {
+  let lastNonTool = messages.length - 1
+  while (lastNonTool >= 0 && messages[lastNonTool]?.role === 'tool') {
+    lastNonTool -= 1
+  }
+  const end =
+    lastNonTool >= 0 && messages[lastNonTool]?.role === 'assistant' ? lastNonTool : messages.length
+
   const next = messages.map((message) => message)
   const omitted: string[] = []
-  for (let i = 0; i < next.length; i += 1) {
+  for (let i = 0; i < end; i += 1) {
     if (omitted.length > 0 && estimateMessagesTokens(next) <= limit) break
     const message = next[i]
     if (!message || message.role !== 'tool') continue
     const text = message.content.map(partText).join('')
     if (text === OMITTED_TOOL_OUTPUT) continue
+    if (estimateMessageTokens(message) <= OMITTED_TOOL_OUTPUT_TOKENS) continue
     next[i] = { ...message, content: [{ type: 'text', text: OMITTED_TOOL_OUTPUT }] }
     omitted.push(message.toolCallId)
   }
