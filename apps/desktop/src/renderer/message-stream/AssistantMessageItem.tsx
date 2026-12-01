@@ -3,6 +3,8 @@ import { Check, ChevronRight, CirclePause, Copy, Lightbulb } from 'lucide-react'
 import { Fragment, memo, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
+  extractThinkContent,
+  hasThinkTag,
   salvageStructuredEnvelope,
   type LiveMessageView,
   type PipelineView,
@@ -512,6 +514,12 @@ export function LiveMessage({
     t,
   )
   const showAgentBadge = !continued && agentDisplayName !== undefined
+  const parsedLive =
+    live.text !== '' && hasThinkTag(live.text) ? extractThinkContent(live.text) : undefined
+  const liveReasoning = [live.reasoning, parsedLive?.reasoning ?? '']
+    .filter((s) => s !== '')
+    .join('\n\n')
+  const liveText = parsedLive ? parsedLive.text : live.text
   return (
     <li
       aria-busy="true"
@@ -521,14 +529,14 @@ export function LiveMessage({
       {showAgentBadge && agentDisplayName !== undefined && (
         <AgentBadgeHeader summary={agentSummary} displayName={agentDisplayName} />
       )}
-      {live.reasoning !== '' && <Reasoning text={live.reasoning} live={live.text === ''} />}
-      {live.text !== '' &&
-        (looksLikeStructuredJson(live.text) ? (
-          <StreamingStructuredMessage text={live.text} />
+      {liveReasoning !== '' && <Reasoning text={liveReasoning} live={liveText === ''} />}
+      {liveText !== '' &&
+        (looksLikeStructuredJson(liveText) ? (
+          <StreamingStructuredMessage text={liveText} />
         ) : (
           <div className="stream-caret-anchor">
             <Markdown
-              text={live.text}
+              text={liveText}
               resolvePaths={resolvePaths}
               onOpenFile={onOpenFile}
               debounceMs={300}
@@ -537,7 +545,7 @@ export function LiveMessage({
             <span aria-hidden className="stream-caret" />
           </div>
         ))}
-      {live.reasoning === '' && live.text === '' && (
+      {liveReasoning === '' && liveText === '' && (
         <p className="flex items-center gap-1.5 text-note text-muted">
           <Shimmer>{t('run.thinking')}</Shimmer>
         </p>

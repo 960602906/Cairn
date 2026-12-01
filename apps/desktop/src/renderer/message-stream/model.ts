@@ -1,7 +1,13 @@
 /**
  * 消息流的纯归组、轮次尾注、memo 比较与辅助逻辑。
  */
-import type { AssistantMessageView, MessageView, SessionView } from '@cairn/core'
+import {
+  extractThinkContent,
+  hasThinkTag,
+  type AssistantMessageView,
+  type MessageView,
+  type SessionView,
+} from '@cairn/core'
 import type { TFunction } from '@cairn/i18n'
 import type { AgentSummary, ContentPart, ToolCall } from '@cairn/protocol'
 import { resolveAgentName } from '../agents/model.js'
@@ -14,6 +20,51 @@ export const NO_FOOTERS: ReadonlyMap<string, TurnFooter> = new Map()
 
 export const textOf = (parts: readonly ContentPart[]) =>
   parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n\n')
+
+/**
+ * 兜底剥离历史消息正文里残留的 `<think>` / `<thought>` / `<thinking>` / `<reasoning>` 标签到 `reasoning`，
+ * 让升级前已落盘或未提前分离的思考内容也能在聊天区默认折叠。
+ */
+export function normalizeAssistantThinkTags(message: MessageView): MessageView {
+  if (message.role !== 'assistant') return message
+  if (!message.content.some((part) => part.type === 'text' && hasThinkTag(part.text))) {
+    return message
+  }
+  const extractedReasoning: string[] = []
+  const nextContent: ContentPart[] = []
+  let changed = false
+  for (const part of message.content) {
+    if (part.type !== 'text' || !hasThinkTag(part.text)) {
+      nextContent.push(part)
+      continue
+    }
+    const parsed = extractThinkContent(part.text)
+    if (parsed.reasoning !== '') {
+      extractedReasoning.push(parsed.reasoning)
+      changed = true
+    } else if (parsed.text !== part.text) {
+      changed = true
+    }
+    if (parsed.text !== '') {
+      nextContent.push({ type: 'text', text: parsed.text })
+    }
+  }
+  if (!changed) return message
+  const existing = message.reasoning?.text ?? ''
+  const mergedReasoning = [existing, ...extractedReasoning].filter((s) => s !== '').join('\n\n')
+  return {
+    ...message,
+    content: nextContent,
+    ...(mergedReasoning !== ''
+      ? {
+          reasoning: {
+            ...(message.reasoning ?? { providerId: message.model?.providerId ?? '' }),
+            text: mergedReasoning,
+          },
+        }
+      : {}),
+  }
+}
 
 /** 流里要展示的消息：顶层全部保留；子运行只保留助手消息（隐藏委派注入的任务用户消息）。 */
 export function isStreamMessage(
@@ -120,7 +171,9 @@ export function turnFooters(view: SessionView): ReadonlyMap<string, TurnFooter> 
       .map((run) => run.turn!.turnId),
   )
   const footers = new Map<string, TurnFooter>()
-  const messages = view.messages.filter((message) => isStreamMessage(message, view.runs))
+  const messages = view.messages
+    .filter((message) => isStreamMessage(message, view.runs))
+    .map(normalizeAssistantThinkTags)
   const texts: string[] = []
   messages.forEach((message, index) => {
     if (message.role === 'user') {

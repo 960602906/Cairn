@@ -66,6 +66,7 @@ import {
   NO_FOOTERS,
   NO_MESSAGES,
   noopPlan,
+  normalizeAssistantThinkTags,
   propsEqualExceptLive,
   resolveAgentDisplay,
   sameViewExceptLive,
@@ -371,7 +372,10 @@ export function MessageStream({
   const viewRuns = view?.runs
   const viewRunOrder = view?.runOrder
   const messages = useMemo<readonly MessageView[]>(
-    () => viewMessages?.filter((message) => isStreamMessage(message, viewRuns)) ?? NO_MESSAGES,
+    () =>
+      viewMessages
+        ?.filter((message) => isStreamMessage(message, viewRuns))
+        .map(normalizeAssistantThinkTags) ?? NO_MESSAGES,
     [viewMessages, viewRuns],
   )
   const groupedItems = useMemo(() => groupMessages(messages), [messages])

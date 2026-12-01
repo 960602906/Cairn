@@ -2980,4 +2980,74 @@ describe('目标续轮与结束卡（ADR-0047）', () => {
     expect(screen.getByText('已用完轮次预算。')).toBeTruthy()
     expect(screen.getByText(/1h 00m/)).toBeTruthy()
   })
+
+  it('folds persisted and live <thought>/<thinking> blocks into collapsible reasoning', async () => {
+    const baseStream = reduceSessionEvents(createSessionView('s1'), [
+      ev(1, 'session.created', {
+        projectId: 'p1',
+        projectPath: '/w',
+        workspacePath: '/w',
+        title: 'x',
+      }),
+      ev(2, 'run.created', {
+        agent: { id: 'a', version: 1 },
+        model,
+        mode: 'interactive',
+        limits,
+      }),
+      ev(3, 'turn.started', {}),
+      ev(4, 'message.user', { messageId: 'u1', content: text('跑一下测试') }),
+      ev(5, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: text('<thought>\nLet us inspect i18n keys quickly.\n</thought>权限边界测试通过。'),
+        model,
+      }),
+      ev(6, 'turn.completed', { durationMs: 10 }),
+    ])
+    expect(turnFooters(baseStream).get('a1')).toEqual({ text: '权限边界测试通过。' })
+
+    const stream = {
+      ...baseStream,
+      live: {
+        l1: {
+          messageId: 'l1',
+          runId: 'r1',
+          turnId: 't2',
+          text: '<thinking>流式内部思考</thinking>正在回答',
+          reasoning: '',
+          lastDeltaSeq: 7,
+          startedAt: 7,
+        },
+      },
+    } as unknown as SessionView
+    const store = createStore<Record<string, unknown>>(() => ({
+      activeSessionId: undefined,
+      awaitingTurn: {},
+      approvals: {},
+      settings: { providers: [] },
+      agents: [],
+      changes: {},
+      sendPrompt: vi.fn(),
+    })) as unknown as SessionStore
+
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider store={store}>
+          <MessageStream view={stream} />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+
+    // 持久化与流式消息里的 <thought>/<thinking> 均折叠在「思考过程」中，仅直接显示正文
+    const triggers = screen.getAllByRole('button', { name: '思考过程' })
+    expect(triggers).toHaveLength(2)
+    expect(triggers[0]!.getAttribute('aria-expanded')).toBe('false')
+    expect(triggers[1]!.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.getByText('权限边界测试通过。')).toBeTruthy()
+    expect(screen.getByText('正在回答')).toBeTruthy()
+    expect(screen.queryByText(/Let us inspect i18n keys quickly\.权限边界测试通过/)).toBeNull()
+
+    await userEvent.click(triggers[0]!)
+    expect(triggers[0]!.getAttribute('aria-expanded')).toBe('true')
+  })
 })

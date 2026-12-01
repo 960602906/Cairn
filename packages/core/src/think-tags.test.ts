@@ -210,4 +210,33 @@ describe('ThinkStreamSplitter', () => {
     expect(splitter.push('ok')).toEqual([{ kind: 'text', text: 'ok' }])
     expect(splitter.flush()).toEqual([])
   })
+
+  it('提取并流式拆分 <thought> / <thinking> / <reasoning> 标签且要求成对匹配', () => {
+    expect(
+      extractThinkContent('<thought>\nLet us inspect i18n.\n</thought>权限边界测试通过。'),
+    ).toEqual({
+      reasoning: 'Let us inspect i18n.',
+      text: '权限边界测试通过。',
+    })
+    expect(extractThinkContent('<thinking>提到 </think> 不提前结束</thinking>\n\n答复')).toEqual({
+      reasoning: '提到 </think> 不提前结束',
+      text: '答复',
+    })
+    expect(extractThinkContent('<reasoning>推理</reasoning>正文')).toEqual({
+      reasoning: '推理',
+      text: '正文',
+    })
+    expect(extractThinkContent('先想好。\n</thought>正式回复')).toEqual({
+      reasoning: '先想好。',
+      text: '正式回复',
+    })
+    expect(collectStream(['<thou', 'ght>\n内部', '</thou', 'ght>中文正文'])).toEqual({
+      reasoning: '\n内部',
+      text: '中文正文',
+    })
+    expect(collectStream(['<think', 'ing>a</thinking>b'])).toEqual({
+      reasoning: 'a',
+      text: 'b',
+    })
+  })
 })
