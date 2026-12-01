@@ -270,6 +270,8 @@ export class ThinkStreamSplitter {
   readonly #code = new CodeContext()
   #buffer = ''
   #pendingLeadingWs = ''
+  #pendingReasoningWs = ''
+  #emittedReasoningInBlock = false
   #activeCloseTag: string | undefined
   #atStart = true
   #skipWhitespaceAfterClose = false
@@ -279,6 +281,8 @@ export class ThinkStreamSplitter {
     this.#code.reset()
     this.#buffer = ''
     this.#pendingLeadingWs = ''
+    this.#pendingReasoningWs = ''
+    this.#emittedReasoningInBlock = false
     this.#activeCloseTag = undefined
     this.#atStart = true
     this.#skipWhitespaceAfterClose = false
@@ -310,12 +314,30 @@ export class ThinkStreamSplitter {
       }
     }
 
+    const emitReasoning = (slice: string) => {
+      if (slice === '') return
+      if (!this.#emittedReasoningInBlock) {
+        if (slice.trim() === '') {
+          this.#pendingReasoningWs += slice
+          return
+        }
+        this.#emittedReasoningInBlock = true
+        const combined = this.#pendingReasoningWs + slice
+        this.#pendingReasoningWs = ''
+        emit('reasoning', combined)
+        return
+      }
+      emit('reasoning', slice)
+    }
+
     while (this.#buffer.length > 0) {
       if (this.#activeCloseTag !== undefined) {
         const lower = this.#buffer.toLowerCase()
         const closeIdx = lower.indexOf(this.#activeCloseTag)
         if (closeIdx !== -1) {
-          emit('reasoning', this.#buffer.slice(0, closeIdx))
+          emitReasoning(this.#buffer.slice(0, closeIdx))
+          this.#pendingReasoningWs = ''
+          this.#emittedReasoningInBlock = false
           this.#buffer = this.#buffer.slice(closeIdx + this.#activeCloseTag.length)
           this.#activeCloseTag = undefined
           this.#skipWhitespaceAfterClose = this.#lastEmittedEndedWithWs
@@ -324,7 +346,11 @@ export class ThinkStreamSplitter {
         }
         const hold = final ? 0 : suffixPrefixLength(lower, this.#activeCloseTag)
         const ready = this.#buffer.slice(0, this.#buffer.length - hold)
-        emit('reasoning', ready)
+        emitReasoning(ready)
+        if (final) {
+          this.#pendingReasoningWs = ''
+          this.#emittedReasoningInBlock = false
+        }
         this.#buffer = this.#buffer.slice(this.#buffer.length - hold)
         break
       }

@@ -441,6 +441,33 @@ describe('转换细节', () => {
     const none = fromPiAssistant({ ...base, content: [] }, target.ref)
     expect(none).not.toHaveProperty('reasoning')
     expect(none).not.toHaveProperty('toolCalls')
+
+    const whitespaceOnly = fromPiAssistant(
+      {
+        ...base,
+        content: [
+          { type: 'thinking', thinking: '\n  ' },
+          { type: 'thinking', thinking: '' },
+        ],
+      },
+      target.ref,
+    )
+    expect(whitespaceOnly).not.toHaveProperty('reasoning')
+
+    const redactedOnly = fromPiAssistant(
+      {
+        ...base,
+        content: [
+          { type: 'thinking', thinking: '\n', thinkingSignature: 'opaque', redacted: true },
+        ],
+      },
+      target.ref,
+    )
+    expect(redactedOnly.reasoning).toEqual({
+      text: '',
+      providerId: 'deepseek',
+      blocks: [{ text: '\n', signature: 'opaque', redacted: true }],
+    })
   })
 
   it('从正文中剥离 <think>...</think> 与孤立 </think> 并归入 reasoning', () => {

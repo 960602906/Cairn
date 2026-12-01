@@ -238,5 +238,14 @@ describe('ThinkStreamSplitter', () => {
       reasoning: 'a',
       text: 'b',
     })
+    // 仅含空白字符的思考块与未闭合纯空白思考流均丢弃，不产生空思考
+    expect(collectStream(['<think>\n  ', '</think>\n正文'])).toEqual({
+      reasoning: '',
+      text: '正文',
+    })
+    expect(collectStream(['<thought>\n  '])).toEqual({
+      reasoning: '',
+      text: '',
+    })
   })
 })

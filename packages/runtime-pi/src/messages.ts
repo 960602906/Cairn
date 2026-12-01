@@ -293,10 +293,12 @@ function fromPiThinking(
 ): ReasoningPart | undefined {
   if (blocks.length === 0) return undefined
   const text = blocks
-    .filter((b) => !b.redacted)
+    .filter((b) => !b.redacted && b.thinking.trim() !== '')
     .map((b) => b.thinking)
     .join('\n\n')
-  const exact = blocks.length > 1 || blocks.some((b) => b.redacted || b.thinkingSignature)
+  const hasRoundTripMetadata = blocks.some((b) => b.redacted || Boolean(b.thinkingSignature))
+  if (text === '' && !hasRoundTripMetadata) return undefined
+  const exact = blocks.length > 1 || hasRoundTripMetadata
   if (!exact) return { text, providerId }
   return {
     text,

@@ -218,7 +218,7 @@ function Message({
       {showAgentBadge && agentDisplayName !== undefined && (
         <AgentBadgeHeader summary={agentSummary} displayName={agentDisplayName} />
       )}
-      {message.reasoning && message.reasoning.text !== '' && (
+      {message.reasoning && message.reasoning.text.trim() !== '' && (
         <Reasoning text={message.reasoning.text} />
       )}
       <AssistantContent

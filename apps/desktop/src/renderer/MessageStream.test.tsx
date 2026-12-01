@@ -12,6 +12,7 @@ import { SessionStoreProvider } from './store-context.js'
 import { codeBlockOf, Markdown } from './Markdown.js'
 import { fileRefCandidates, parseFileRef } from './file-refs.js'
 import { clearAttachmentPreviews } from './composer-attachments.js'
+import { Reasoning } from './message-stream/AssistantMessageItem.js'
 import { MessageStream, turnFooters } from './MessageStream.js'
 
 afterEach(cleanup)
@@ -3049,5 +3050,62 @@ describe('目标续轮与结束卡（ADR-0047）', () => {
 
     await userEvent.click(triggers[0]!)
     expect(triggers[0]!.getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it('skips empty or whitespace-only reasoning in persisted, grouped and live messages', () => {
+    const { container } = render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <Reasoning text={'\n  \t'} />
+      </I18nextProvider>,
+    )
+    expect(container.firstChild).toBeNull()
+
+    const baseStream = view([
+      ...START,
+      ev(5, 'message.assistant.completed', {
+        messageId: 'm1',
+        content: text('正文答案'),
+        reasoning: { type: 'text', text: '\n\n' },
+        model,
+      }),
+      ev(6, 'turn.completed', { durationMs: 10 }),
+      ev(7, 'message.user', { messageId: 'u2', content: text('继续') }, 't2'),
+      ev(8, 'turn.started', {}, 't2'),
+    ])
+    const stream = {
+      ...baseStream,
+      live: {
+        l1: {
+          messageId: 'l1',
+          runId: 'r1',
+          turnId: 't2',
+          text: '',
+          reasoning: ' \n ',
+          lastDeltaSeq: 9,
+          startedAt: 9,
+        },
+      },
+    } as unknown as SessionView
+    const store = createStore<Record<string, unknown>>(() => ({
+      activeSessionId: undefined,
+      awaitingTurn: {},
+      approvals: {},
+      settings: { providers: [] },
+      agents: [],
+      changes: {},
+      sendPrompt: vi.fn(),
+    })) as unknown as SessionStore
+
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider store={store}>
+          <MessageStream view={stream} />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+
+    expect(screen.queryByRole('button', { name: '思考过程' })).toBeNull()
+    expect(screen.getByText('正文答案')).toBeTruthy()
+    expect(screen.getAllByText('思考中').length).toBeGreaterThan(0)
   })
 })
