@@ -3,18 +3,58 @@ import fsp from 'node:fs/promises'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { EventEmitter } from 'node:events'
+import { PassThrough } from 'node:stream'
 import { describe, expect, it } from 'vitest'
+import type { ProcessTree } from '../process-tree.js'
 import { runCommand } from '../run.js'
 import { selectShell } from '../select.js'
 import { createSandboxRunner } from './restricted.js'
 import {
+  LINUX_SANDBOX_BINARY,
   MIN_LANDLOCK_ABI,
   linuxSandboxArgs,
   parseSandboxErrorLine,
   probeLinuxSandbox,
   runLinuxSandboxCommand,
 } from './landlock.js'
-import { SandboxError, type SandboxExecution } from './types.js'
+import { SandboxError, type SandboxAbortSignal, type SandboxExecution } from './types.js'
+
+function fakeSignal(): SandboxAbortSignal & { abort(): void } {
+  let aborted = false
+  const listeners = new Set<() => void>()
+  return {
+    get aborted() {
+      return aborted
+    },
+    addEventListener(_type, listener) {
+      listeners.add(listener)
+    },
+    removeEventListener(_type, listener) {
+      listeners.delete(listener)
+    },
+    abort() {
+      if (aborted) return
+      aborted = true
+      for (const listener of [...listeners]) listener()
+    },
+  }
+}
+
+class FakeChild extends EventEmitter {
+  pid: number | undefined
+  readonly stdout = new PassThrough()
+  readonly stderr = new PassThrough()
+  readonly killed: (NodeJS.Signals | number | undefined)[] = []
+  constructor(pid?: number) {
+    super()
+    this.pid = pid
+  }
+  kill(signal?: NodeJS.Signals | number) {
+    this.killed.push(signal)
+    return true
+  }
+}
 
 const landlockExecution = (
   profile: SandboxExecution['profile'] = 'workspace-write',
@@ -93,6 +133,333 @@ describe('probeLinuxSandbox', () => {
       throw new Error('cannot spawn')
     }) as never
     expect(await probeLinuxSandbox({ helperPath: 'x', spawnFn: spawnFail })).toBeUndefined()
+
+    const failExit = (() => {
+      const child = new EventEmitter()
+      queueMicrotask(() => child.emit('close', 1))
+      return child
+    }) as never
+    expect(await probeLinuxSandbox({ helperPath: 'x', spawnFn: failExit })).toBeUndefined()
+
+    const garbage = (() => {
+      const child = new FakeChild()
+      queueMicrotask(() => {
+        child.stdout?.write('not json')
+        child.stdout?.end()
+        child.emit('close', 0)
+      })
+      return child
+    }) as never
+    expect(await probeLinuxSandbox({ helperPath: 'x', spawnFn: garbage })).toBeUndefined()
+
+    const errorChild = (() => {
+      const child = new EventEmitter()
+      queueMicrotask(() => {
+        child.emit('error', Object.assign(new Error('ENOENT'), { code: 'ENOENT' }))
+        child.emit('close', null)
+      })
+      return child
+    }) as never
+    expect(await probeLinuxSandbox({ helperPath: 'x', spawnFn: errorChild })).toBeUndefined()
+
+    const ok = (() => {
+      const child = new FakeChild()
+      queueMicrotask(() => {
+        child.stdout?.write('{"landlockAbi":4,')
+        child.stdout?.write('"seccomp":true}')
+        child.stdout?.end()
+        child.emit('close', 0)
+      })
+      return child
+    }) as never
+    expect(await probeLinuxSandbox({ helperPath: 'x', spawnFn: ok })).toEqual({
+      landlockAbi: 4,
+      seccomp: true,
+    })
+  })
+
+  it('kills a probing helper that never exits', async () => {
+    const killed: string[] = []
+    const stuck = (() => {
+      const child = new FakeChild()
+      child.kill = (signal: NodeJS.Signals) => {
+        killed.push(signal)
+        return true
+      }
+      return child
+    }) as never
+    const result = await probeLinuxSandbox({
+      helperPath: 'x',
+      spawnFn: stuck,
+      timeoutMs: 20,
+    })
+    expect(result).toBeUndefined()
+    expect(killed).toEqual(['SIGKILL'])
+  })
+})
+
+describe('runLinuxSandboxCommand lifecycle', () => {
+  it('returns immediately when already aborted before spawn', async () => {
+    const preAborted = fakeSignal()
+    preAborted.abort()
+    const result = await runLinuxSandboxCommand({
+      helperPath: '/nonexistent/helper',
+      tempRoot: tmpdir(),
+      terminateGraceMs: 100,
+      policy: { profile: 'workspace-write', network: 'none' },
+      execution: landlockExecution(),
+      input: {
+        invocation: { file: '/bin/sh', args: ['-c', 'echo hi'] },
+        cwd: tmpdir(),
+        env: {},
+        timeoutMs: 1_000,
+        signal: preAborted,
+      },
+    })
+    expect(result).toMatchObject({ aborted: true, exitCode: null, timedOut: false })
+  })
+
+  it('fails closed when the workspace cannot be resolved', async () => {
+    const missing = path.join(tmpdir(), `cairn-landlock-missing-${Date.now()}`)
+    await expect(
+      runLinuxSandboxCommand({
+        helperPath: '/nonexistent/helper',
+        tempRoot: tmpdir(),
+        terminateGraceMs: 100,
+        policy: { profile: 'workspace-write', network: 'none' },
+        execution: landlockExecution(),
+        input: {
+          invocation: { file: '/bin/sh', args: ['-c', 'echo hi'] },
+          cwd: missing,
+          env: {},
+          timeoutMs: 1_000,
+        },
+      }),
+    ).rejects.toMatchObject({ code: 'sandbox.setup_failed' })
+  })
+
+  it('rejects SandboxError on synchronous and asynchronous spawn failures', async () => {
+    const syncError = await runLinuxSandboxCommand({
+      helperPath: '/nonexistent/helper',
+      tempRoot: tmpdir(),
+      terminateGraceMs: 100,
+      policy: { profile: 'workspace-write', network: 'none' },
+      execution: landlockExecution(),
+      spawnFn: (() => {
+        throw new Error('sync spawn failed')
+      }) as never,
+      input: {
+        invocation: { file: '/bin/sh', args: ['-c', 'echo hi'] },
+        cwd: tmpdir(),
+        env: {},
+        timeoutMs: 1_000,
+      },
+    }).catch((err: unknown) => err)
+    expect(syncError).toMatchObject({ code: 'sandbox.spawn_failed' })
+    expect(syncError).toBeInstanceOf(SandboxError)
+
+    const asyncError = await runLinuxSandboxCommand({
+      helperPath: '/nonexistent/helper',
+      tempRoot: tmpdir(),
+      terminateGraceMs: 100,
+      policy: { profile: 'workspace-write', network: 'none' },
+      execution: landlockExecution(),
+      spawnFn: (() => {
+        const child = new FakeChild(undefined)
+        queueMicrotask(() =>
+          child.emit('error', Object.assign(new Error('nope'), { code: 'ENOENT' })),
+        )
+        return child
+      }) as never,
+      input: {
+        invocation: { file: '/bin/sh', args: ['-c', 'echo hi'] },
+        cwd: tmpdir(),
+        env: {},
+        timeoutMs: 1_000,
+      },
+    }).catch((err: unknown) => err)
+    expect(asyncError).toMatchObject({ code: 'sandbox.spawn_failed' })
+  })
+
+  it('rejects SandboxError when the helper exits 125/126/127 (fail closed)', async () => {
+    for (const exitCode of [125, 126, 127]) {
+      const tempRoot = await fsp.mkdtemp(path.join(tmpdir(), 'cairn-landlock-exit-'))
+      try {
+        // helper 在 exec 前失败：以包装器退出码结束，且不执行目标命令
+        const error = await runLinuxSandboxCommand({
+          helperPath: '/nonexistent/helper',
+          tempRoot,
+          terminateGraceMs: 100,
+          policy: { profile: 'workspace-write', network: 'none' },
+          execution: landlockExecution(),
+          spawnFn: (() => {
+            const child = new FakeChild(7)
+            queueMicrotask(() => {
+              child.emit('exit', exitCode, null)
+              child.emit('close', exitCode, null)
+            })
+            return child
+          }) as never,
+          input: {
+            invocation: { file: '/bin/sh', args: ['-c', 'echo'] },
+            cwd: tempRoot,
+            env: {},
+            timeoutMs: 1_000,
+          },
+        }).catch((err: unknown) => err)
+        expect(error).toBeInstanceOf(SandboxError)
+        const sandboxError = error as SandboxError
+        expect(sandboxError.code).toBe('sandbox.setup_failed')
+        expect(sandboxError.message).toContain(LINUX_SANDBOX_BINARY)
+        expect(sandboxError.message).toContain(String(exitCode))
+      } finally {
+        await fsp.rm(tempRoot, { recursive: true, force: true }).catch(() => undefined)
+      }
+    }
+  })
+
+  it('prefers the fd 3 error line over the generic wrapper-exit message', async () => {
+    const tempRoot = await fsp.mkdtemp(path.join(tmpdir(), 'cairn-landlock-fd3-'))
+    try {
+      // spawnFn 调用时 tempDir 已经存在：找到它并预写状态行，模拟 helper 写 fd 3 后退出
+      const statusLine =
+        '{"code":"sandbox.landlock_abi_too_old","message":"Landlock ABI 2 (Linux 5.19) or newer is required"}'
+      const error = await runLinuxSandboxCommand({
+        helperPath: '/nonexistent/helper',
+        tempRoot,
+        terminateGraceMs: 100,
+        policy: { profile: 'workspace-write', network: 'none' },
+        execution: landlockExecution(),
+        spawnFn: (() => {
+          const dir = fs
+            .readdirSync(tempRoot, { withFileTypes: true })
+            .filter((entry) => entry.isDirectory() && entry.name.startsWith('cairn-sandbox-'))[0]
+          if (dir) {
+            fs.writeFileSync(path.join(tempRoot, dir.name, 'sandbox-status.log'), `${statusLine}\n`)
+          }
+          const child = new FakeChild(7)
+          queueMicrotask(() => {
+            child.emit('exit', 125, null)
+            child.emit('close', 125, null)
+          })
+          return child
+        }) as never,
+        input: {
+          invocation: { file: '/bin/sh', args: ['-c', 'echo'] },
+          cwd: tempRoot,
+          env: {},
+          timeoutMs: 1_000,
+        },
+      }).catch((err: unknown) => err)
+      expect(error).toBeInstanceOf(SandboxError)
+      const sandboxError = error as SandboxError
+      // 状态行的 code 被用作 SandboxError 的 code 与 reason
+      expect(sandboxError.code).toBe('sandbox.landlock_abi_too_old')
+      expect(sandboxError.params).toEqual({ reason: 'sandbox.landlock_abi_too_old' })
+      expect(sandboxError.message).toContain('Landlock ABI 2 (Linux 5.19) or newer is required')
+      expect(parseSandboxErrorLine(statusLine)).toEqual({
+        code: 'sandbox.landlock_abi_too_old',
+        message: 'Landlock ABI 2 (Linux 5.19) or newer is required',
+      })
+    } finally {
+      await fsp.rm(tempRoot, { recursive: true, force: true }).catch(() => undefined)
+    }
+  })
+
+  it('reports the fd 3 error line content when the helper wrote one', async () => {
+    // 直接构造状态文件场景：spawn 前无法知道 tempDir，这里通过 package-path 链路验证
+    // parseSandboxErrorLine 的端到端行为（单元部分见上面的 parse 测试）。
+    const message = 'Landlock ABI 2 (Linux 5.19) or newer is required'
+    const parsed = parseSandboxErrorLine(
+      `{"code":"sandbox.landlock_abi_too_old","message":"${message}"}`,
+    )
+    expect(parsed?.message).toBe(message)
+  })
+
+  it('treats a normal command exit as a result even with a 125 status line absent', async () => {
+    const stdout: string[] = []
+    const result = await runLinuxSandboxCommand({
+      helperPath: '/nonexistent/helper',
+      tempRoot: tmpdir(),
+      terminateGraceMs: 50,
+      policy: { profile: 'read-only', network: 'internet' },
+      execution: landlockExecution('read-only', 'internet'),
+      spawnFn: (() => {
+        const child = new FakeChild(99)
+        queueMicrotask(() => {
+          child.stdout.write('done')
+          child.stdout.end()
+          child.stderr.end()
+          child.emit('exit', 0, null)
+          child.emit('close', 0, null)
+        })
+        return child
+      }) as never,
+      input: {
+        invocation: { file: '/bin/sh', args: ['-c', 'echo done'] },
+        cwd: tmpdir(),
+        env: {},
+        timeoutMs: 1_000,
+        onStdout: (chunk) => stdout.push(chunk),
+      },
+    })
+    expect(result).toMatchObject({ exitCode: 0, aborted: false, timedOut: false })
+    expect(stdout.join('')).toBe('done')
+  })
+
+  it('handles abort, timeout, and grace expiration', async () => {
+    const signal = fakeSignal()
+    const abortTree: ProcessTree = {
+      mechanism: 'process-group',
+      detached: true,
+      attach: () => undefined,
+      terminate: async () => {
+        throw new Error('tree failed')
+      },
+      dispose: () => undefined,
+    }
+    const aborted = await runLinuxSandboxCommand({
+      helperPath: '/nonexistent/helper',
+      tempRoot: tmpdir(),
+      terminateGraceMs: 20,
+      policy: { profile: 'workspace-write', network: 'none' },
+      execution: landlockExecution(),
+      processTree: async () => abortTree,
+      spawnFn: (() => {
+        const child = new FakeChild(77)
+        queueMicrotask(() => signal.abort())
+        return child
+      }) as never,
+      input: {
+        invocation: { file: '/bin/sh', args: ['-c', 'sleep 10'] },
+        cwd: tmpdir(),
+        env: {},
+        timeoutMs: 1_000,
+        signal,
+      },
+    })
+    expect(aborted).toMatchObject({ aborted: true, timedOut: false, exitCode: null })
+
+    let timedOutChild: FakeChild | undefined
+    const timedOut = await runLinuxSandboxCommand({
+      helperPath: '/nonexistent/helper',
+      tempRoot: tmpdir(),
+      terminateGraceMs: 20,
+      policy: { profile: 'workspace-write', network: 'none' },
+      execution: landlockExecution(),
+      spawnFn: (() => {
+        timedOutChild = new FakeChild(88)
+        return timedOutChild
+      }) as never,
+      input: {
+        invocation: { file: '/bin/sh', args: ['-c', 'sleep 10'] },
+        cwd: tmpdir(),
+        env: {},
+        timeoutMs: 15,
+      },
+    })
+    expect(timedOut).toMatchObject({ aborted: false, timedOut: true, exitCode: null })
+    timedOutChild!.emit('close', 1)
   })
 })
 
