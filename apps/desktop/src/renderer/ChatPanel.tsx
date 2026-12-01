@@ -48,6 +48,7 @@ import {
   toggleWorkbenchShortcut,
 } from './layout/shortcuts.js'
 import { TopBar } from './layout/TopBar.js'
+import { ChangeCounts } from './DiffCard.js'
 import { cn, IconButton } from './ui/index.js'
 
 /** 工作台从浮层切到常驻列的宽度；1280/1366 下仍保持浮层，避免把正文挤到 600px 以下。 */
@@ -438,15 +439,17 @@ export function ChatPanel({
             <button
               type="button"
               onClick={() => openPanel('diff')}
+              aria-label={t('chat.turnChanges', {
+                count: turnChanges.files,
+                added: turnChanges.added,
+                removed: turnChanges.removed,
+              })}
               className="hidden h-7 items-center gap-1.5 rounded-item px-2 text-note text-muted outline-none hover:bg-hover hover:text-fg2 focus-visible:ring-1 focus-visible:ring-accent min-[1200px]:flex"
             >
               <FileDiff aria-hidden className="size-3.5" />
-              <span className="tabular">
-                {t('chat.turnChanges', {
-                  count: turnChanges.files,
-                  added: turnChanges.added,
-                  removed: turnChanges.removed,
-                })}
+              <span className="inline-flex items-baseline gap-1 tabular-nums">
+                <span>{t('chat.turnChanges.label', { count: turnChanges.files })}</span>
+                <ChangeCounts added={turnChanges.added} removed={turnChanges.removed} zeroFaint />
               </span>
             </button>
           )}

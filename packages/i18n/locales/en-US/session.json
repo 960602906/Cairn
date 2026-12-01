@@ -6,6 +6,7 @@
   "chat.agentsMd.mark": "AGENTS.md",
   "chat.agentsMd.loaded": "Loaded project instructions AGENTS.md ({{lines}} lines)",
   "chat.turnChanges": "{{count}} files this turn +{{added}} −{{removed}}",
+  "chat.turnChanges.label": "{{count}} files this turn",
   "chat.more": "More",
   "find.open": "Find in conversation",
   "find.placeholder": "Find in conversation",

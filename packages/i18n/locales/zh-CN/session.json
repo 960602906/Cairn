@@ -6,6 +6,7 @@
   "chat.agentsMd.mark": "AGENTS.md",
   "chat.agentsMd.loaded": "已加载项目说明 AGENTS.md（{{lines}} 行）",
   "chat.turnChanges": "本轮 {{count}} 个文件 +{{added}} −{{removed}}",
+  "chat.turnChanges.label": "本轮 {{count}} 个文件",
   "chat.more": "更多",
   "find.open": "在对话中查找",
   "find.placeholder": "在对话中查找",
