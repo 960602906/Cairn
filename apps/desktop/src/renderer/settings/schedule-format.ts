@@ -25,7 +25,8 @@ const SCHEDULE_ERROR_KEYS = new Set([
 ])
 
 export function translateScheduleError(t: TFunction<'settings'>, code: string): string {
-  if (SCHEDULE_ERROR_KEYS.has(code)) return t(`scheduled.errors.${code}` as 'scheduled.errors.schedule.not_found')
+  if (SCHEDULE_ERROR_KEYS.has(code))
+    return t(`scheduled.errors.${code}` as 'scheduled.errors.schedule.not_found')
   return code
 }
 
@@ -110,7 +111,12 @@ export function formatCompactRunTime(ms: number, locale: string, now = Date.now(
       const weekday = new Intl.DateTimeFormat(locale, { weekday: 'short' }).format(date)
       return `${weekday} ${time}`
     }
-    return new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(date)
+    return new Intl.DateTimeFormat(locale, {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(date)
   }
   if (dayDelta === 0) return `Today ${time}`
   if (dayDelta === 1) return `Tomorrow ${time}`
@@ -118,7 +124,12 @@ export function formatCompactRunTime(ms: number, locale: string, now = Date.now(
     const weekday = new Intl.DateTimeFormat(locale, { weekday: 'short' }).format(date)
     return `${weekday} ${time}`
   }
-  return new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(date)
+  return new Intl.DateTimeFormat(locale, {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(date)
 }
 
 export function describeCronForForm(expression: string, locale: string): string {

@@ -84,7 +84,9 @@ export function ScheduledTaskDialog({
   const [scheduleKind, setScheduleKind] = useState<'cron' | 'once'>(task?.spec.kind ?? 'cron')
   const initialPreset = useMemo(
     () =>
-      task?.spec.kind === 'cron' ? presetFromCron(task.spec.expression) : { preset: 'daily' as const, time: { hour: 9, minute: 0 } },
+      task?.spec.kind === 'cron'
+        ? presetFromCron(task.spec.expression)
+        : { preset: 'daily' as const, time: { hour: 9, minute: 0 } },
     [task],
   )
   const [preset, setPreset] = useState(initialPreset.preset)
@@ -127,15 +129,15 @@ export function ScheduledTaskDialog({
     setPermissionMode(task?.permissionMode ?? 'read-only')
     setScheduleKind(task?.spec.kind ?? 'cron')
     const nextPreset =
-      task?.spec.kind === 'cron' ? presetFromCron(task.spec.expression) : { preset: 'daily' as const, time: { hour: 9, minute: 0 } }
+      task?.spec.kind === 'cron'
+        ? presetFromCron(task.spec.expression)
+        : { preset: 'daily' as const, time: { hour: 9, minute: 0 } }
     setPreset(nextPreset.preset)
     setTimeOfDay(nextPreset.time ? formatTimeOfDay(nextPreset.time) : '09:00')
     setIntervalHours(nextPreset.intervalHours ?? 2)
     setCustomExpression(task?.spec.kind === 'cron' ? task.spec.expression : '0 9 * * *')
     setOnceDate(
-      task?.spec.kind === 'once'
-        ? toDateInput(task.spec.at)
-        : toDateInput(Date.now() + 86_400_000),
+      task?.spec.kind === 'once' ? toDateInput(task.spec.at) : toDateInput(Date.now() + 86_400_000),
     )
     setOnceTime(
       task?.spec.kind === 'once'
@@ -297,9 +299,7 @@ export function ScheduledTaskDialog({
                 ? t('scheduled.dialog.descriptionCreate')
                 : t('scheduled.dialog.descriptionEdit')}
             </DialogDescription>
-            {editMeta !== undefined && (
-              <p className="mt-1 text-note text-muted">{editMeta}</p>
-            )}
+            {editMeta !== undefined && <p className="mt-1 text-note text-muted">{editMeta}</p>}
           </div>
           <label className="flex shrink-0 items-center gap-2 text-note text-fg2">
             {t('scheduled.form.enabled')}
@@ -515,7 +515,9 @@ export function ScheduledTaskDialog({
             <p className="text-note text-muted">{permissionHint}</p>
             {permissionMode === 'full-access' && (
               <div className="border-t border-hair pt-3">
-                <p className="text-note text-danger">{t('scheduled.form.permission.fullAccessHint')}</p>
+                <p className="text-note text-danger">
+                  {t('scheduled.form.permission.fullAccessHint')}
+                </p>
                 <label className="mt-2 flex items-start gap-2 text-note text-danger">
                   <Checkbox
                     className="mt-0.5"
@@ -572,9 +574,7 @@ export function ScheduledTaskDialog({
                   id="schedule-model"
                   className={selectClass}
                   value={
-                    modelRef === undefined
-                      ? ''
-                      : `${modelRef.providerId}\u0000${modelRef.modelId}`
+                    modelRef === undefined ? '' : `${modelRef.providerId}\u0000${modelRef.modelId}`
                   }
                   onChange={(event) => {
                     setAgentModelTouched(true)

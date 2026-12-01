@@ -57,7 +57,16 @@ function makeStore(overrides: Record<string, unknown> = {}) {
           id: 'p1',
           displayName: '供应商一',
           kind: 'vendor',
-          models: [{ id: 'm1', displayName: '快', enabled: true, contextWindow: 128_000, supportsTools: true, supportsReasoning: false }],
+          models: [
+            {
+              id: 'm1',
+              displayName: '快',
+              enabled: true,
+              contextWindow: 128_000,
+              supportsTools: true,
+              supportsReasoning: false,
+            },
+          ],
         },
       ],
     },

@@ -76,11 +76,9 @@ function toRpcText(error: unknown): ToolError {
   if (error instanceof ToolError) return error
   if (error instanceof RpcError) {
     if (error.code === ScheduleErrorCode.ChatForbidden) {
-      return new ToolError(
-        error.code,
-        'This session cannot change scheduled tasks from chat.',
-        { name: SCHEDULE_CREATE_TOOL },
-      )
+      return new ToolError(error.code, 'This session cannot change scheduled tasks from chat.', {
+        name: SCHEDULE_CREATE_TOOL,
+      })
     }
     if (error.code === ScheduleErrorCode.FullAccessConfirmRequired) {
       return new ToolError(
@@ -145,8 +143,7 @@ export function registerScheduleTools(registry: ToolRegistry, host: ScheduleTool
       title: { type: 'string', minLength: 1, maxLength: 200 },
       projectPath: {
         type: 'string',
-        description:
-          'Absolute project path. Omit to use the current session project.',
+        description: 'Absolute project path. Omit to use the current session project.',
       },
       prompt: { type: 'string', minLength: 1, maxLength: 20_000 },
       spec: {
@@ -295,7 +292,9 @@ export function registerScheduleTools(registry: ToolRegistry, host: ScheduleTool
       try {
         const task = await host.update(input)
         return {
-          content: [{ type: 'text', text: `Updated scheduled task ${task.taskId}: "${task.title}".` }],
+          content: [
+            { type: 'text', text: `Updated scheduled task ${task.taskId}: "${task.title}".` },
+          ],
         }
       } catch (error) {
         throw toRpcText(error)
@@ -351,9 +350,7 @@ export function registerScheduleTools(registry: ToolRegistry, host: ScheduleTool
     trust: 'builtin',
     async execute(raw) {
       assertInteractive(host, SCHEDULE_SET_ENABLED_TOOL)
-      const parsed = z
-        .object({ taskId: z.string().min(1), enabled: z.boolean() })
-        .safeParse(raw)
+      const parsed = z.object({ taskId: z.string().min(1), enabled: z.boolean() }).safeParse(raw)
       if (!parsed.success) {
         throw new ToolError(ToolErrorCode.InvalidInput, parsed.error.message, {
           name: SCHEDULE_SET_ENABLED_TOOL,
