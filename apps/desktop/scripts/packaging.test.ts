@@ -12,7 +12,7 @@ import {
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { BUILTIN_SMOKE_SKILL } from './builtin-skill.mjs'
+import { BUILTIN_SKILLS, BUILTIN_SMOKE_SKILL } from './builtin-skill.mjs'
 import {
   AFTER_PACK_HOOK,
   createStagedManifest,
@@ -59,7 +59,9 @@ function desktopFixture(): string {
     write(path.join(root, file))
   }
   write(path.join(root, 'out/main/index.js'), "import { z } from 'zod'\n")
-  write(path.join(root, 'resources/skills', BUILTIN_SMOKE_SKILL, 'SKILL.md'), '# Built-in\n')
+  for (const name of BUILTIN_SKILLS) {
+    write(path.join(root, 'resources/skills', name, 'SKILL.md'), '# Built-in\n')
+  }
   write(path.join(root, 'build/icons/icon.ico'))
   write(
     path.join(root, 'package.json'),

@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { parseSkillMarkdown } from '@cairn/skills'
 import { describe, expect, it } from 'vitest'
-import { BUILTIN_SMOKE_SKILL } from '../../scripts/builtin-skill.mjs'
+import { BUILTIN_SKILLS, BUILTIN_SMOKE_SKILL } from '../../scripts/builtin-skill.mjs'
 import { resolveBuiltinSkillsDir } from './builtin-skills.js'
 
 describe('resolveBuiltinSkillsDir', () => {
@@ -34,12 +34,25 @@ describe('built-in skills resources', () => {
     resourcesPath: '',
   })
 
-  it('ships exactly the built-in smoke skill and parses it', () => {
-    expect(readdirSync(skillsDir).sort()).toEqual([BUILTIN_SMOKE_SKILL])
-    const markdown = readFileSync(path.join(skillsDir, BUILTIN_SMOKE_SKILL, 'SKILL.md'))
-    const skill = parseSkillMarkdown(markdown)
-    expect(skill.name).toBe(BUILTIN_SMOKE_SKILL)
-    expect(skill.description).toContain('Interview the user')
-    expect(skill.body).toContain('# Grill me')
+  it('ships the built-in skill set and each SKILL.md parses', () => {
+    expect(readdirSync(skillsDir).sort()).toEqual(BUILTIN_SKILLS)
+    for (const name of BUILTIN_SKILLS) {
+      const markdown = readFileSync(path.join(skillsDir, name, 'SKILL.md'))
+      const skill = parseSkillMarkdown(markdown)
+      expect(skill.name).toBe(name)
+    }
+    const grill = parseSkillMarkdown(
+      readFileSync(path.join(skillsDir, BUILTIN_SMOKE_SKILL, 'SKILL.md')),
+    )
+    expect(grill.description).toContain('Interview the user')
+    expect(grill.body).toContain('# Grill me')
+    const authoring = parseSkillMarkdown(
+      readFileSync(path.join(skillsDir, 'skill-authoring', 'SKILL.md')),
+    )
+    expect(authoring.description).toContain('creating a Cairn skill')
+    expect(authoring.body).toContain('# Skill authoring')
+    const mcp = parseSkillMarkdown(readFileSync(path.join(skillsDir, 'add-mcp', 'SKILL.md')))
+    expect(mcp.description).toContain('MCP server')
+    expect(mcp.body).toContain('# Add MCP')
   })
 })
