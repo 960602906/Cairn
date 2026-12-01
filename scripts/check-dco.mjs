@@ -1,9 +1,9 @@
 // @ts-check
 /**
  * DCO 校验（M6-07，ADR-0039）：PR 中的每个非合并提交都必须带与作者一致的
- * `Signed-off-by:` 行。CI 在 `pull_request` 上运行；本地可显式传 `--base <sha>`。
+ * `Signed-off-by:` 行。CI 在 `pull_request` 上运行；本地可显式传 `--base <rev>`。
  *
- * 用法：node scripts/check-dco.mjs --base <sha> [--head HEAD]
+ * 用法：node scripts/check-dco.mjs --base <rev> [--head HEAD]
  *      默认从 `GITHUB_BASE_SHA` 读取 base。
  */
 import { spawnSync } from 'node:child_process'
@@ -128,7 +128,7 @@ export function main({
   const base = value('--base') ?? env['GITHUB_BASE_SHA']
   const head = value('--head') ?? 'HEAD'
   if (base === undefined || base.trim() === '') {
-    error('usage: check-dco.mjs --base <sha> [--head HEAD]')
+    error('usage: check-dco.mjs --base <rev> [--head HEAD]')
     return 1
   }
   try {
