@@ -943,6 +943,119 @@ describe('startHost', () => {
       confirmFullAccess: true,
     })
     expect(scheduleChat.create).toHaveBeenCalled()
+
+    scheduleChat.list = vi.fn(
+      () =>
+        [
+          {
+            taskId: 't1',
+            title: 'Daily',
+            projectPath: '/work',
+            prompt: 'go',
+            permissionMode: 'read-only' as const,
+            spec: { kind: 'cron' as const, expression: '0 9 * * *' },
+            enabled: true,
+            runCount: 0,
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        ] as ReturnType<typeof scheduleChat.list>,
+    )
+    const listed = await host.endpoint?.request('host.schedule.list', {})
+    expect(listed?.tasks).toHaveLength(1)
+
+    scheduleChat.preview = vi.fn(
+      () => ({ runs: [100, 200] }) as ReturnType<typeof scheduleChat.preview>,
+    )
+    const previewed = await host.endpoint?.request('host.schedule.preview', {
+      spec: { kind: 'cron', expression: '0 9 * * *' },
+    })
+    expect(previewed?.runs).toEqual([100, 200])
+
+    scheduleChat.update = vi.fn((input) => {
+      if (input.permissionMode === 'full-access' && input.confirmFullAccess !== true) {
+        throw new RpcError('schedule.full_access_confirm_required')
+      }
+      return {
+        taskId: 't1',
+        title: 'Daily',
+        projectPath: '/work',
+        prompt: 'go',
+        permissionMode: 'auto' as const,
+        spec: { kind: 'cron' as const, expression: '0 10 * * *' },
+        enabled: true,
+        runCount: 0,
+        createdAt: 1,
+        updatedAt: 1,
+      }
+    })
+    await expect(
+      host.endpoint?.request('host.schedule.update', {
+        taskId: 't1',
+        title: 'Daily',
+        projectPath: '/work',
+        prompt: 'go',
+        spec: { kind: 'cron', expression: '0 9 * * *' },
+        permissionMode: 'full-access',
+        enabled: true,
+      }),
+    ).rejects.toMatchObject({ code: 'schedule.full_access_confirm_required' })
+    await host.endpoint?.request('host.schedule.update', {
+      taskId: 't1',
+      title: 'Daily',
+      projectPath: '/work',
+      prompt: 'go',
+      spec: { kind: 'cron', expression: '0 10 * * *' },
+      permissionMode: 'auto',
+      enabled: true,
+    })
+    expect(scheduleChat.update).toHaveBeenCalled()
+
+    scheduleChat.remove = vi.fn()
+    await host.endpoint?.request('host.schedule.remove', { taskId: 't1' })
+    expect(scheduleChat.remove).toHaveBeenCalledWith('t1')
+
+    scheduleChat.setEnabled = vi.fn(() => ({
+      taskId: 't1',
+      title: 'Daily',
+      projectPath: '/work',
+      prompt: 'go',
+      permissionMode: 'read-only' as const,
+      spec: { kind: 'cron' as const, expression: '0 9 * * *' },
+      enabled: false,
+      runCount: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    }))
+    await host.endpoint?.request('host.schedule.setEnabled', { taskId: 't1', enabled: false })
+    expect(scheduleChat.setEnabled).toHaveBeenCalledWith('t1', false)
+  })
+
+  it('rejects schedule RPC when chat guard or scheduleChat is missing', async () => {
+    const host = fakeHost()
+    const blocked = {
+      assertAllowed: vi.fn(() => {
+        throw new RpcError('schedule.chat_forbidden')
+      }),
+      list: () => [],
+      preview: () => ({ runs: [] }),
+      create: vi.fn(),
+      update: vi.fn(),
+      remove: vi.fn(),
+      setEnabled: vi.fn(),
+    }
+    const { supervisor } = setup(host, { scheduleChat: blocked })
+    await supervisor.startHost(init)
+    await expect(host.endpoint?.request('host.schedule.list', {})).rejects.toMatchObject({
+      code: 'schedule.chat_forbidden',
+    })
+
+    const bare = fakeHost()
+    const bareSupervisor = setup(bare, {}).supervisor
+    await bareSupervisor.startHost(init)
+    await expect(bare.endpoint?.request('host.schedule.list', {})).rejects.toMatchObject({
+      code: 'run.unsupported',
+    })
   })
 
   it('passes the shell preference in host.init (M2-09)', async () => {

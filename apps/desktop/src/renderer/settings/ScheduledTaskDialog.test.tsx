@@ -104,4 +104,233 @@ describe('ScheduledTaskDialog agent/model round-trip', () => {
       )
     })
   })
+
+  it('create submits weekdays cron after full-access confirm', async () => {
+    const createSchedule = vi.fn(async () => ({ ok: true, result: baseTask }))
+    const store = makeStore({ createSchedule })
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreProvider store={store}>
+          <ScheduledTaskDialog
+            open
+            projects={[{ projectId: 'p1', name: 'desktop', path: '/work', createdAt: 1 }]}
+            onOpenChange={() => undefined}
+          />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+
+    await userEvent.type(screen.getByLabelText('名称'), '晨间摘要')
+    await userEvent.type(screen.getByLabelText('Prompt'), '汇总变更')
+    await userEvent.click(screen.getByRole('radio', { name: '完全访问' }))
+    await userEvent.click(
+      screen.getByRole('checkbox', { name: /我明白这个任务会以完全访问权限运行/ }),
+    )
+    await userEvent.click(screen.getByRole('button', { name: '创建' }))
+
+    await waitFor(() => {
+      expect(createSchedule).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: '晨间摘要',
+          permissionMode: 'full-access',
+          spec: expect.objectContaining({ kind: 'cron', expression: '0 9 * * *' }),
+        }),
+      )
+    })
+  })
+
+  it('creates a one-time schedule', async () => {
+    const createSchedule = vi.fn(async () => ({ ok: true, result: baseTask }))
+    const store = makeStore({ createSchedule })
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreProvider store={store}>
+          <ScheduledTaskDialog
+            open
+            projects={[{ projectId: 'p1', name: 'desktop', path: '/work', createdAt: 1 }]}
+            onOpenChange={() => undefined}
+          />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    await userEvent.type(screen.getByLabelText('名称'), '一次性')
+    await userEvent.type(screen.getByLabelText('Prompt'), 'run')
+    await userEvent.click(screen.getByRole('radio', { name: '一次性' }))
+    await userEvent.click(screen.getByRole('button', { name: '创建' }))
+    await waitFor(() => {
+      expect(createSchedule).toHaveBeenCalledWith(
+        expect.objectContaining({ spec: { kind: 'once', at: expect.any(Number) } }),
+      )
+    })
+  })
+
+  it('edits a one-time task', async () => {
+    const updateSchedule = vi.fn(async () => ({ ok: true, result: baseTask }))
+    const onceTask = {
+      ...baseTask,
+      spec: { kind: 'once' as const, at: Date.now() + 3_600_000 },
+    }
+    const store = makeStore({ updateSchedule })
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreProvider store={store}>
+          <ScheduledTaskDialog
+            open
+            task={onceTask}
+            projects={[{ projectId: 'p1', name: 'desktop', path: '/work', createdAt: 1 }]}
+            onOpenChange={() => undefined}
+          />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => {
+      expect(updateSchedule).toHaveBeenCalledWith(
+        expect.objectContaining({ taskId: 't1', spec: expect.objectContaining({ kind: 'once' }) }),
+      )
+    })
+  })
+
+  it('creates a custom cron schedule', async () => {
+    const createSchedule = vi.fn(async () => ({ ok: true, result: baseTask }))
+    const store = makeStore({ createSchedule })
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreProvider store={store}>
+          <ScheduledTaskDialog
+            open
+            projects={[{ projectId: 'p1', name: 'desktop', path: '/work', createdAt: 1 }]}
+            onOpenChange={() => undefined}
+          />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    await userEvent.type(screen.getByLabelText('名称'), '自定义')
+    await userEvent.type(screen.getByLabelText('Prompt'), 'run')
+    await userEvent.selectOptions(screen.getByLabelText('频率'), 'custom')
+    const cron = screen.getByLabelText('Cron 表达式')
+    await userEvent.clear(cron)
+    await userEvent.type(cron, '0 9 * * 1-5')
+    await userEvent.click(screen.getByRole('button', { name: '创建' }))
+    await waitFor(() => {
+      expect(createSchedule).toHaveBeenCalledWith(
+        expect.objectContaining({ spec: { kind: 'cron', expression: '0 9 * * 1-5' } }),
+      )
+    })
+  })
+
+  it('creates an hourly cron schedule', async () => {
+    const createSchedule = vi.fn(async () => ({ ok: true, result: baseTask }))
+    const store = makeStore({ createSchedule })
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreProvider store={store}>
+          <ScheduledTaskDialog
+            open
+            projects={[{ projectId: 'p1', name: 'desktop', path: '/work', createdAt: 1 }]}
+            onOpenChange={() => undefined}
+          />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    await userEvent.type(screen.getByLabelText('名称'), '小时报')
+    await userEvent.type(screen.getByLabelText('Prompt'), 'tick')
+    await userEvent.selectOptions(screen.getByLabelText('频率'), 'hourly')
+    await userEvent.clear(screen.getByLabelText('间隔（小时）'))
+    await userEvent.type(screen.getByLabelText('间隔（小时）'), '4')
+    await userEvent.click(screen.getByRole('button', { name: '创建' }))
+    await waitFor(() => {
+      expect(createSchedule).toHaveBeenCalledWith(
+        expect.objectContaining({
+          spec: { kind: 'cron', expression: '0 */4 * * *' },
+        }),
+      )
+    })
+  })
+
+  it('shows preview errors from the host', async () => {
+    const store = makeStore({
+      previewSchedule: vi.fn(async () => ({
+        ok: false as const,
+        error: { code: 'schedule.invalid_spec' },
+      })),
+    })
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreProvider store={store}>
+          <ScheduledTaskDialog
+            open
+            projects={[{ projectId: 'p1', name: 'desktop', path: '/work', createdAt: 1 }]}
+            onOpenChange={() => undefined}
+          />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    await userEvent.type(screen.getByLabelText('名称'), 'X')
+    await userEvent.type(screen.getByLabelText('Prompt'), 'Y')
+    await waitFor(
+      () => {
+        expect(screen.getByText(/无效|invalid/i)).toBeTruthy()
+      },
+      { timeout: 3000 },
+    )
+  })
+
+  it('disables save for past one-time schedules and unconfirmed full-access', async () => {
+    const pastTask = {
+      ...baseTask,
+      spec: { kind: 'once' as const, at: Date.now() - 60_000 },
+    }
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreProvider store={makeStore()}>
+          <ScheduledTaskDialog
+            open
+            task={pastTask}
+            projects={[{ projectId: 'p1', name: 'desktop', path: '/work', createdAt: 1 }]}
+            onOpenChange={() => undefined}
+          />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    expect((screen.getByRole('button', { name: '保存' }) as HTMLButtonElement).disabled).toBe(true)
+
+    cleanup()
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreProvider store={makeStore()}>
+          <ScheduledTaskDialog
+            open
+            projects={[{ projectId: 'p1', name: 'desktop', path: '/work', createdAt: 1 }]}
+            onOpenChange={() => undefined}
+          />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    await userEvent.click(screen.getByRole('radio', { name: '完全访问' }))
+    expect((screen.getByRole('button', { name: '创建' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('surfaces translated save errors', async () => {
+    const createSchedule = vi.fn(async () => ({
+      ok: false as const,
+      error: { code: 'schedule.invalid_spec' },
+    }))
+    const store = makeStore({ createSchedule })
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreProvider store={store}>
+          <ScheduledTaskDialog
+            open
+            projects={[{ projectId: 'p1', name: 'desktop', path: '/work', createdAt: 1 }]}
+            onOpenChange={() => undefined}
+          />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    await userEvent.type(screen.getByLabelText('名称'), 'X')
+    await userEvent.type(screen.getByLabelText('Prompt'), 'Y')
+    await userEvent.click(screen.getByRole('button', { name: '创建' }))
+    expect(await screen.findByRole('alert')).toBeTruthy()
+  })
 })

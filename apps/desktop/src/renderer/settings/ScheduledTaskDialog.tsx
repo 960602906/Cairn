@@ -515,10 +515,7 @@ export function ScheduledTaskDialog({
             <p className="text-note text-muted">{permissionHint}</p>
             {permissionMode === 'full-access' && (
               <div className="border-t border-hair pt-3">
-                <p className="text-note text-danger">
-                  {t('scheduled.form.permission.fullAccessHint')}
-                </p>
-                <label className="mt-2 flex items-start gap-2 text-note text-danger">
+                <label className="flex items-start gap-2 text-note text-danger">
                   <Checkbox
                     className="mt-0.5"
                     checked={confirmed}
@@ -612,7 +609,7 @@ export function ScheduledTaskDialog({
           <Button variant="secondary" onClick={() => onOpenChange(false)} disabled={saving}>
             {t('scheduled.form.cancel')}
           </Button>
-          <Button onClick={() => void submit()} disabled={!canSave}>
+          <Button variant="primary" onClick={() => void submit()} disabled={!canSave}>
             {saving
               ? t('scheduled.form.saving')
               : task === undefined

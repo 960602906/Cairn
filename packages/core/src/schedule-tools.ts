@@ -1,19 +1,16 @@
 /**
  * 定时任务管理工具（ADR-0053）：交互式聊天里创建与管理定时任务。
- *
- * - 写入类工具走权限审批；无人值守运行（含定时触发的会话）不能调用。
- * - 任务的 `full-access` 需要 `confirmFullAccess: true`，主进程会再校验。
  */
 import { z } from 'zod'
 import {
   RpcError,
   ScheduleErrorCode,
   type PermissionMode,
-  type ScheduleSpec,
   type ScheduledTask,
   type ScheduledTaskCreate,
   type ScheduledTaskUpdate,
 } from '@cairn/protocol'
+import { SCHEDULE_SPEC_JSON_SCHEMA, parseScheduleToolSpec } from './schedule-tool-spec.js'
 import { ToolError, ToolErrorCode, type ToolDefinition, type ToolRegistry } from './tools.js'
 
 export const SCHEDULE_LIST_TOOL = 'schedule_list'
@@ -22,11 +19,25 @@ export const SCHEDULE_UPDATE_TOOL = 'schedule_update'
 export const SCHEDULE_REMOVE_TOOL = 'schedule_remove'
 export const SCHEDULE_SET_ENABLED_TOOL = 'schedule_set_enabled'
 
+export const SCHEDULE_TOOL_NAMES = [
+  SCHEDULE_LIST_TOOL,
+  SCHEDULE_CREATE_TOOL,
+  SCHEDULE_UPDATE_TOOL,
+  SCHEDULE_REMOVE_TOOL,
+  SCHEDULE_SET_ENABLED_TOOL,
+] as const
+
+export function isScheduleToolName(name: string): boolean {
+  return (SCHEDULE_TOOL_NAMES as readonly string[]).includes(name)
+}
+
 export interface ScheduleToolHost {
   readonly mode: 'interactive' | 'unattended'
   readonly defaultProjectPath: string
   list(): Promise<{ tasks: readonly ScheduledTask[] }>
-  preview(spec: ScheduleSpec): Promise<{ runs: readonly number[] }>
+  preview(
+    spec: Parameters<ScheduleToolHost['create']>[0]['spec'],
+  ): Promise<{ runs: readonly number[] }>
   create(input: ScheduledTaskCreate & { confirmFullAccess?: true }): Promise<ScheduledTask>
   update(input: ScheduledTaskUpdate & { confirmFullAccess?: true }): Promise<ScheduledTask>
   remove(taskId: string): Promise<void>
@@ -36,17 +47,6 @@ export interface ScheduleToolHost {
 const PermissionModeArg = z.enum(['read-only', 'auto', 'full-access'])
 const AgentRefArg = z.object({ id: z.string().min(1), version: z.number().int().positive() })
 const ModelRefArg = z.object({ providerId: z.string().min(1), modelId: z.string().min(1) })
-
-const ScheduleSpecArg = z.discriminatedUnion('kind', [
-  z.object({
-    kind: z.literal('cron'),
-    expression: z.string().trim().min(1).max(200),
-  }),
-  z.object({
-    kind: z.literal('once'),
-    at: z.number().int().positive(),
-  }),
-])
 
 function assertInteractive(host: ScheduleToolHost, tool: string): void {
   if (host.mode !== 'interactive') {
@@ -72,26 +72,27 @@ function assertFullAccessConfirm(
   }
 }
 
-function toRpcText(error: unknown): ToolError {
+function toRpcText(error: unknown, tool: string): ToolError {
   if (error instanceof ToolError) return error
   if (error instanceof RpcError) {
     if (error.code === ScheduleErrorCode.ChatForbidden) {
       return new ToolError(error.code, 'This session cannot change scheduled tasks from chat.', {
-        name: SCHEDULE_CREATE_TOOL,
+        name: tool,
       })
     }
     if (error.code === ScheduleErrorCode.FullAccessConfirmRequired) {
       return new ToolError(
         error.code,
         'Full access requires confirmFullAccess: true after explicit user confirmation.',
-        { name: SCHEDULE_CREATE_TOOL },
+        { name: tool },
       )
     }
-    return new ToolError(error.code, error.code)
+    return new ToolError(error.code, error.code, { name: tool })
   }
   return new ToolError(
     ToolErrorCode.ExecutionFailed,
     error instanceof Error ? error.message : String(error),
+    { name: tool },
   )
 }
 
@@ -102,6 +103,63 @@ function taskSummary(task: ScheduledTask): string {
       : `once at ${new Date(task.spec.at).toISOString()}`
   return `${task.title} (${task.taskId}): ${spec}, enabled=${task.enabled}, permission=${task.permissionMode}`
 }
+
+const CREATE_INPUT_SCHEMA = {
+  type: 'object',
+  properties: {
+    title: { type: 'string', minLength: 1, maxLength: 200 },
+    projectPath: {
+      type: 'string',
+      description: 'Absolute project path. Omit to use the current session project.',
+    },
+    prompt: { type: 'string', minLength: 1, maxLength: 20_000 },
+    spec: SCHEDULE_SPEC_JSON_SCHEMA,
+    permissionMode: {
+      type: 'string',
+      enum: ['read-only', 'auto', 'full-access'],
+      description: 'Default read-only. full-access needs confirmFullAccess.',
+    },
+    enabled: { type: 'boolean' },
+    agent: {
+      type: 'object',
+      properties: {
+        id: { type: 'string' },
+        version: { type: 'integer', minimum: 1 },
+      },
+      required: ['id', 'version'],
+      additionalProperties: true,
+    },
+    model: {
+      type: 'object',
+      properties: {
+        providerId: { type: 'string' },
+        modelId: { type: 'string' },
+      },
+      required: ['providerId', 'modelId'],
+      additionalProperties: true,
+    },
+    confirmFullAccess: {
+      type: 'boolean',
+      description: 'Must be true when permissionMode is full-access.',
+    },
+  },
+  required: ['title', 'prompt', 'spec'],
+  additionalProperties: true,
+} as const
+
+const CreateBody = z
+  .object({
+    title: z.string().trim().min(1).max(200),
+    projectPath: z.string().min(1).max(4096).optional(),
+    prompt: z.string().trim().min(1).max(20_000),
+    spec: z.unknown(),
+    permissionMode: PermissionModeArg.default('read-only'),
+    enabled: z.boolean().default(true),
+    agent: AgentRefArg.optional(),
+    model: ModelRefArg.optional(),
+    confirmFullAccess: z.literal(true).optional(),
+  })
+  .strip()
 
 export function registerScheduleTools(registry: ToolRegistry, host: ScheduleToolHost): void {
   registry.register({
@@ -116,8 +174,9 @@ export function registerScheduleTools(registry: ToolRegistry, host: ScheduleTool
     category: 'read',
     source: { kind: 'builtin' },
     trust: 'builtin',
-    async execute() {
+    async execute(raw, _ctx) {
       assertInteractive(host, SCHEDULE_LIST_TOOL)
+      void raw
       try {
         const { tasks } = await host.list()
         if (tasks.length === 0) {
@@ -132,82 +191,35 @@ export function registerScheduleTools(registry: ToolRegistry, host: ScheduleTool
           ],
         }
       } catch (error) {
-        throw toRpcText(error)
+        throw toRpcText(error, SCHEDULE_LIST_TOOL)
       }
     },
   } satisfies ToolDefinition)
 
-  const createSchema = {
-    type: 'object',
-    properties: {
-      title: { type: 'string', minLength: 1, maxLength: 200 },
-      projectPath: {
-        type: 'string',
-        description: 'Absolute project path. Omit to use the current session project.',
-      },
-      prompt: { type: 'string', minLength: 1, maxLength: 20_000 },
-      spec: {
-        type: 'object',
-        description: 'Cron (5-field) or once (epoch ms).',
-      },
-      permissionMode: {
-        type: 'string',
-        enum: ['read-only', 'auto', 'full-access'],
-        description: 'Default read-only. full-access needs confirmFullAccess.',
-      },
-      enabled: { type: 'boolean' },
-      agent: {
-        type: 'object',
-        description: 'Optional published agent id/version; omit for runtime default.',
-      },
-      model: {
-        type: 'object',
-        description: 'Optional model providerId/modelId; omit for project default.',
-      },
-      confirmFullAccess: {
-        type: 'boolean',
-        description: 'Must be true when permissionMode is full-access.',
-      },
-    },
-    required: ['title', 'prompt', 'spec'],
-    additionalProperties: false,
-  } as const
-
   registry.register({
     name: SCHEDULE_CREATE_TOOL,
     description:
-      'Create a scheduled task that starts an unattended session with a preset prompt at the given cron or one-time time. Default permission is read-only. Only runs while Cairn is open; missed runs are not caught up. The user must approve this tool call when permissions require it.',
-    inputSchema: createSchema,
+      'Create a scheduled task that starts an unattended session with a preset prompt. Default permission is read-only. Only runs while Cairn is open; missed runs are not caught up. Example spec for weekdays 09:00: {"kind":"cron","expression":"0 9 * * 1-5"}. The user must approve this tool call when permissions require it.',
+    inputSchema: CREATE_INPUT_SCHEMA,
     category: 'write',
     source: { kind: 'builtin' },
     trust: 'builtin',
     async execute(raw) {
       assertInteractive(host, SCHEDULE_CREATE_TOOL)
-      const parsed = z
-        .object({
-          title: z.string().trim().min(1).max(200),
-          projectPath: z.string().min(1).max(4096).optional(),
-          prompt: z.string().trim().min(1).max(20_000),
-          spec: ScheduleSpecArg,
-          permissionMode: PermissionModeArg.default('read-only'),
-          enabled: z.boolean().default(true),
-          agent: AgentRefArg.optional(),
-          model: ModelRefArg.optional(),
-          confirmFullAccess: z.literal(true).optional(),
-        })
-        .safeParse(raw)
+      const parsed = CreateBody.safeParse(raw)
       if (!parsed.success) {
         throw new ToolError(ToolErrorCode.InvalidInput, parsed.error.message, {
           name: SCHEDULE_CREATE_TOOL,
         })
       }
       const data = parsed.data
+      const spec = parseScheduleToolSpec(data.spec, SCHEDULE_CREATE_TOOL)
       assertFullAccessConfirm(data.permissionMode, data.confirmFullAccess, SCHEDULE_CREATE_TOOL)
       const input: ScheduledTaskCreate & { confirmFullAccess?: true } = {
         title: data.title,
         projectPath: data.projectPath ?? host.defaultProjectPath,
         prompt: data.prompt,
-        spec: data.spec,
+        spec,
         permissionMode: data.permissionMode,
         enabled: data.enabled,
         ...(data.agent === undefined ? {} : { agent: data.agent }),
@@ -225,7 +237,7 @@ export function registerScheduleTools(registry: ToolRegistry, host: ScheduleTool
           ],
         }
       } catch (error) {
-        throw toRpcText(error)
+        throw toRpcText(error, SCHEDULE_CREATE_TOOL)
       }
     },
   } satisfies ToolDefinition)
@@ -233,23 +245,14 @@ export function registerScheduleTools(registry: ToolRegistry, host: ScheduleTool
   registry.register({
     name: SCHEDULE_UPDATE_TOOL,
     description:
-      'Replace an existing scheduled task (full update). Call schedule_list first for taskId. full-access needs confirmFullAccess.',
+      'Replace an existing scheduled task (full update). Call schedule_list first for taskId. spec uses the same shape as schedule_create. full-access needs confirmFullAccess.',
     inputSchema: {
-      type: 'object',
+      ...CREATE_INPUT_SCHEMA,
       properties: {
+        ...CREATE_INPUT_SCHEMA.properties,
         taskId: { type: 'string', minLength: 1 },
-        title: { type: 'string', minLength: 1, maxLength: 200 },
-        projectPath: { type: 'string' },
-        prompt: { type: 'string', minLength: 1, maxLength: 20_000 },
-        spec: { type: 'object' },
-        permissionMode: { type: 'string', enum: ['read-only', 'auto', 'full-access'] },
-        enabled: { type: 'boolean' },
-        agent: { type: 'object', description: 'Omit to clear to runtime default.' },
-        model: { type: 'object' },
-        confirmFullAccess: { type: 'boolean' },
       },
       required: ['taskId', 'title', 'projectPath', 'prompt', 'spec', 'permissionMode', 'enabled'],
-      additionalProperties: false,
     },
     category: 'write',
     source: { kind: 'builtin' },
@@ -262,13 +265,14 @@ export function registerScheduleTools(registry: ToolRegistry, host: ScheduleTool
           title: z.string().trim().min(1).max(200),
           projectPath: z.string().min(1).max(4096),
           prompt: z.string().trim().min(1).max(20_000),
-          spec: ScheduleSpecArg,
+          spec: z.unknown(),
           permissionMode: PermissionModeArg,
           enabled: z.boolean(),
           agent: AgentRefArg.optional(),
           model: ModelRefArg.optional(),
           confirmFullAccess: z.literal(true).optional(),
         })
+        .strip()
         .safeParse(raw)
       if (!parsed.success) {
         throw new ToolError(ToolErrorCode.InvalidInput, parsed.error.message, {
@@ -276,13 +280,14 @@ export function registerScheduleTools(registry: ToolRegistry, host: ScheduleTool
         })
       }
       const data = parsed.data
+      const spec = parseScheduleToolSpec(data.spec, SCHEDULE_UPDATE_TOOL)
       assertFullAccessConfirm(data.permissionMode, data.confirmFullAccess, SCHEDULE_UPDATE_TOOL)
       const input: ScheduledTaskUpdate & { confirmFullAccess?: true } = {
         taskId: data.taskId,
         title: data.title,
         projectPath: data.projectPath,
         prompt: data.prompt,
-        spec: data.spec,
+        spec,
         permissionMode: data.permissionMode,
         enabled: data.enabled,
         ...(data.agent === undefined ? {} : { agent: data.agent }),
@@ -297,7 +302,7 @@ export function registerScheduleTools(registry: ToolRegistry, host: ScheduleTool
           ],
         }
       } catch (error) {
-        throw toRpcText(error)
+        throw toRpcText(error, SCHEDULE_UPDATE_TOOL)
       }
     },
   } satisfies ToolDefinition)
@@ -328,7 +333,7 @@ export function registerScheduleTools(registry: ToolRegistry, host: ScheduleTool
           content: [{ type: 'text', text: `Removed scheduled task ${taskId.data.taskId}.` }],
         }
       } catch (error) {
-        throw toRpcText(error)
+        throw toRpcText(error, SCHEDULE_REMOVE_TOOL)
       }
     },
   } satisfies ToolDefinition)
@@ -367,7 +372,7 @@ export function registerScheduleTools(registry: ToolRegistry, host: ScheduleTool
           ],
         }
       } catch (error) {
-        throw toRpcText(error)
+        throw toRpcText(error, SCHEDULE_SET_ENABLED_TOOL)
       }
     },
   } satisfies ToolDefinition)

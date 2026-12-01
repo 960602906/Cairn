@@ -95,7 +95,9 @@ export function ScheduledTasksSettings() {
 
       <div className="flex items-center justify-between gap-3">
         <p className="text-note text-muted">{t('scheduled.count', { count: schedule.length })}</p>
-        <Button onClick={() => setEditing('new')}>{t('scheduled.new')}</Button>
+        <Button variant="primary" onClick={() => setEditing('new')}>
+          {t('scheduled.new')}
+        </Button>
       </div>
 
       {actionError !== undefined && (
@@ -115,7 +117,11 @@ export function ScheduledTasksSettings() {
           icon={<CalendarClock />}
           title={t('scheduled.empty.title')}
           description={t('scheduled.empty.description')}
-          action={<Button onClick={() => setEditing('new')}>{t('scheduled.new')}</Button>}
+          action={
+            <Button variant="primary" onClick={() => setEditing('new')}>
+              {t('scheduled.new')}
+            </Button>
+          }
         />
       )}
 
