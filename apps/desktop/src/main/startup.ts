@@ -30,6 +30,7 @@ import {
   MessageChannelMain,
   nativeTheme,
   Notification,
+  powerMonitor,
   safeStorage,
   screen,
   session,
@@ -502,7 +503,10 @@ const autoFixRef: { service?: ReturnType<typeof createAutoFixService> } = {}
  * 这里只需要最小接口，避免初始化顺序耦合。
  */
 const scheduleRef: {
-  service?: { permissionPresetFor(sessionId: string): PermissionMode | undefined }
+  service?: {
+    permissionPresetFor(sessionId: string): PermissionMode | undefined
+    disableTasksForProject(projectPath: string): void
+  }
 } = {}
 /** 自动修复会话的权限预设（M8-03）：无人值守运行没有人在场审批，写入与执行改成直接放行。 */
 const autoFixPresetRules: readonly PermissionRule[] = [
@@ -872,7 +876,11 @@ const projects = createProjectService({
   defaultProjectPath: paths.defaultProject,
   onError: reportError,
   // 项目从列表移除后不再可见：暂停其目标并停止运行中的会话，避免后台继续续轮（ADR-0047）。
-  onProjectRemoved: (projectId) => sessions.stopProjectSessions(projectId),
+  onProjectRemoved: (projectId) => {
+    sessions.stopProjectSessions(projectId)
+    const project = storage.projects.get(projectId)
+    if (project?.path) scheduleRef.service?.disableTasksForProject(project.path)
+  },
   pickDirectory: async () => {
     const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
     const options: Electron.OpenDialogOptions = { properties: ['openDirectory', 'createDirectory'] }
@@ -969,13 +977,7 @@ const schedule = createScheduleService({
       const sessionId = run.sessionId
       if (sessionId !== undefined) {
         notification.on('click', () => {
-          const window = BrowserWindow.getAllWindows()[0]
-          if (window) {
-            if (window.isMinimized()) window.restore()
-            window.show()
-            window.focus()
-          }
-          scheduleNotifierRef.openSession?.(sessionId)
+          openActivitySessionWhenReady(() => scheduleNotifierRef.openSession?.(sessionId))
         })
       }
       notification.show()
@@ -1135,13 +1137,7 @@ const activityNotifier = createActivityNotifier({
     try {
       const notification = new Notification({ title, body })
       notification.on('click', () => {
-        const window = BrowserWindow.getAllWindows()[0]
-        if (window) {
-          if (window.isMinimized()) window.restore()
-          window.show()
-          window.focus()
-        }
-        gateway.openActivitySession(sessionId)
+        openActivitySessionWhenReady(() => gateway.openActivitySession(sessionId))
       })
       notification.show()
     } catch (error) {
@@ -1209,6 +1205,31 @@ export function focusPrimaryWindow(): void {
   if (window.isMinimized()) window.restore()
   window.show()
   window.focus()
+}
+
+/** 通知点击时聚焦已有窗口；macOS 关闭全部窗口后仍可能无窗体，需新建。 */
+function focusOrCreateWindow(): BrowserWindow | undefined {
+  let window = BrowserWindow.getAllWindows()[0]
+  if (window === undefined) window = createWindow()
+  if (window === undefined) return undefined
+  if (window.isMinimized()) window.restore()
+  window.show()
+  window.focus()
+  return window
+}
+
+/**
+ * 聚焦或新建窗口后再打开会话。新建窗口时渲染进程尚未连接网关，需等
+ * `did-finish-load` 再发 `activity.open`，否则点击通知无效果。
+ */
+function openActivitySessionWhenReady(open: () => void): void {
+  const window = focusOrCreateWindow()
+  if (window === undefined) return
+  if (window.webContents.isLoading()) {
+    window.webContents.once('did-finish-load', open)
+  } else {
+    open()
+  }
 }
 
 function createWindow(): BrowserWindow | undefined {
@@ -1491,6 +1512,7 @@ void app.whenReady().then(() => {
   updates.start()
   autoFix.start()
   schedule.start()
+  powerMonitor.on('resume', () => schedule.wake())
   if (isSmokeRun(process.env)) startSmoke(window)
   app.on('activate', () => {
     if (quitGuard.shouldCreateOnActivate(BrowserWindow.getAllWindows().length)) createWindow()

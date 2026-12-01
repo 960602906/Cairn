@@ -86,6 +86,10 @@ export interface ScheduleService {
   subscribe(listener: () => void): () => void
   /** 该会话对应的任务的权限模式；供启动宿主时按会话应用预设。 */
   permissionPresetFor(sessionId: string): PermissionMode | undefined
+  /** 项目从列表移除后停用其定时任务，避免反复触发失败。 */
+  disableTasksForProject(projectPath: string): void
+  /** 系统从休眠恢复后重新检查已到期的任务。 */
+  wake(): void
 }
 
 function detailOf(error: unknown): string {
@@ -174,7 +178,8 @@ export function createScheduleService(options: ScheduleServiceOptions): Schedule
   }
 
   function requireProject(projectPath: string): void {
-    if (storage.projects.getByPath(projectPath) === undefined) {
+    const project = storage.projects.getByPath(projectPath)
+    if (project === undefined || project.removedAt !== undefined) {
       throw new RpcError(ScheduleErrorCode.UntrustedProject, { projectPath })
     }
   }
@@ -282,15 +287,18 @@ export function createScheduleService(options: ScheduleServiceOptions): Schedule
     task: ScheduledTaskRecord,
     scheduledFor: number,
     manual: boolean,
-  ): { sessionId?: string } {
+  ): { sessionId?: string; concurrencyDeferred?: boolean } {
+    let advanceSchedule = true
+    let retryDeferredAfterSlot = false
     try {
       if (isOverlapping(task)) {
         recordSkipped(task, scheduledFor, 'overlap')
         return {}
       }
       if (storage.scheduledTasks.runs.countRunning() >= maxConcurrent) {
-        recordSkipped(task, scheduledFor, 'concurrency')
-        return {}
+        // 全局并发已满：保留本次 `next_run_at`，等空位后再试，不记为已消费的跳过。
+        advanceSchedule = false
+        return { concurrencyDeferred: true }
       }
       let sessionId: string
       try {
@@ -333,6 +341,7 @@ export function createScheduleService(options: ScheduleServiceOptions): Schedule
         notifyChange()
         notifyRunFinished(run, updated)
         options.onError?.(error)
+        retryDeferredAfterSlot = true
         return { sessionId }
       }
       const current = storage.scheduledTasks.get(task.taskId) ?? task
@@ -345,7 +354,8 @@ export function createScheduleService(options: ScheduleServiceOptions): Schedule
       notifyChange()
       return { sessionId }
     } finally {
-      if (!manual) reschedule(task.taskId)
+      if (!manual && advanceSchedule) reschedule(task.taskId)
+      if (retryDeferredAfterSlot) tryFireDeferredDue()
     }
   }
 
@@ -358,6 +368,8 @@ export function createScheduleService(options: ScheduleServiceOptions): Schedule
     const due = storage.scheduledTasks.nextDue()
     if (due === undefined || due.nextRunAt === undefined) return
     const delay = Math.max(0, due.nextRunAt - now())
+    // 到期任务因全局并发推迟时不要用 0ms 定时器空转；等运行结束或 wake() 再 fire()。
+    if (delay === 0 && storage.scheduledTasks.runs.countRunning() >= maxConcurrent) return
     timer = setTimer(
       () => {
         timer = undefined
@@ -365,6 +377,15 @@ export function createScheduleService(options: ScheduleServiceOptions): Schedule
       },
       Math.min(delay, MAX_TIMER_MS),
     )
+  }
+
+  /** 全局并发释放后，若仍有到期任务则再试（在 reschedule 之后调用）。 */
+  function tryFireDeferredDue(): void {
+    if (!started || closed) return
+    const due = storage.scheduledTasks.nextDue()
+    if (due === undefined || due.nextRunAt === undefined || due.nextRunAt > now()) return
+    if (storage.scheduledTasks.runs.countRunning() >= maxConcurrent) return
+    fire()
   }
 
   function fire(): void {
@@ -375,7 +396,8 @@ export function createScheduleService(options: ScheduleServiceOptions): Schedule
         const due = storage.scheduledTasks.nextDue()
         if (due === undefined || due.nextRunAt === undefined) break
         if (due.nextRunAt > now()) break
-        trigger(due, due.nextRunAt, false)
+        const result = trigger(due, due.nextRunAt, false)
+        if (result.concurrencyDeferred) break
       }
     } catch (error) {
       options.onError?.(error)
@@ -434,10 +456,24 @@ export function createScheduleService(options: ScheduleServiceOptions): Schedule
         sessionPermission.delete(sessionId)
         notifyChange()
         notifyRunFinished(updated, nextTask)
+        tryFireDeferredDue()
         return
       }
     } catch (error) {
       options.onError?.(error)
+    }
+  }
+
+  function disableTasksForProject(projectPath: string): void {
+    let changed = false
+    for (const task of storage.scheduledTasks.list()) {
+      if (task.projectPath !== projectPath || !task.enabled) continue
+      storage.scheduledTasks.update(task.taskId, { enabled: false, nextRunAt: null })
+      changed = true
+    }
+    if (changed) {
+      notifyChange()
+      arm()
     }
   }
 
@@ -601,6 +637,13 @@ export function createScheduleService(options: ScheduleServiceOptions): Schedule
 
     permissionPresetFor(sessionId) {
       return sessionPermission.get(sessionId)
+    },
+
+    disableTasksForProject,
+
+    wake() {
+      if (!started || closed) return
+      fire()
     },
   }
 }

@@ -633,6 +633,7 @@
   "scheduled.enabled": "Enabled",
   "scheduled.nextRun": "Next run: {{time}}",
   "scheduled.notScheduled": "Not scheduled",
+  "scheduled.neverRun": "Not run yet",
   "scheduled.runCount": "{{count}} runs",
   "scheduled.cronSummary": "Cron: {{expression}}",
   "scheduled.onceSummary": "One-time: {{time}}",

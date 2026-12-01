@@ -633,6 +633,7 @@
   "scheduled.enabled": "启用",
   "scheduled.nextRun": "下次运行：{{time}}",
   "scheduled.notScheduled": "未安排",
+  "scheduled.neverRun": "尚未运行",
   "scheduled.runCount": "已运行 {{count}} 次",
   "scheduled.cronSummary": "Cron：{{expression}}",
   "scheduled.onceSummary": "一次性：{{time}}",
