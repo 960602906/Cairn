@@ -27,8 +27,10 @@
   服务重新校验会话（`getBySession`）、监视与 worktree 后再执行。令牌只存在于主进程，随一次推送
   子进程的环境传入（`GIT_CONFIG_*` 的 `http.https://github.com/.extraheader`），不进入 argv、事件、
   错误参数或日志；错误文本中的远端凭据会被遮掉。
-- **提交使用受控身份。** `git add -A` + `git -c user.name=Cairn -c user.email=cairn@users.noreply.github.com
-  commit`：不改用户 Git 配置、不接受 amend，提交对象只可能落在监视 worktree 的分支历史上。
+- **提交使用受控身份并自动签署。** `git add -A` + `git -c user.name=Cairn -c
+  user.email=cairn@users.noreply.github.com commit --signoff`：不改用户 Git 配置、不接受
+  amend，提交对象只可能落在监视 worktree 的分支历史上。`--signoff` 让提交带上与受控身份一致的
+  `Signed-off-by`，满足 DCO 校验（ADR-0039、ADR-0043）；模型不应在提交说明里自行签署别的身份。
 - **分支守卫以最新的 PR 快照为准。** 推送前先 `fetch`，再读取 PR：PR 必须仍为打开状态；head 必须
   与监视的仓库相同（fork 的同名分支——比如也叫 `main`——不能推到基准仓库）；PR 当前的 head 提交
   必须已在本地；`merge-base --is-ancestor <PR head> HEAD` 必须成立（不得改写已推送的历史、不得推

@@ -1082,6 +1082,7 @@ describe('auto-fix git tools (M8-03)', () => {
         '-c',
         'user.email=cairn@users.noreply.github.com',
         'commit',
+        '--signoff',
         '-m',
         'fix: test',
       ],
