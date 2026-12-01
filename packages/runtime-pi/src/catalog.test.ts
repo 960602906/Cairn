@@ -37,5 +37,12 @@ describe('lookupCatalogModel', () => {
   it('未知模型或空 id 返回 undefined', () => {
     expect(lookupCatalogModel('')).toBeUndefined()
     expect(lookupCatalogModel('custom-unknown-model-xyz')).toBeUndefined()
+    expect(lookupCatalogModel('custom/unknown-model-xyz', { template: 'unknown' })).toBeUndefined()
+    // 命中带 prefix 的聚合目录项，以及未命中提示提供方后回退裸 id
+    expect(
+      lookupCatalogModel('claude-sonnet-4-5-20250929', { template: 'openrouter' }),
+    ).toMatchObject({
+      contextWindow: 200_000,
+    })
   })
 })

@@ -460,6 +460,15 @@ describe('parseDelegateReply', () => {
       summary: '测试已运行',
       output: '{"command":"export PATH="/opt/bin"","failedSuites":[',
     })
+    expect(
+      parseDelegateReply(
+        '{"status":"needs_input","summary":"需要确认","question":"哪个?","extra":{',
+      ),
+    ).toEqual({
+      status: 'needs_input',
+      summary: '需要确认',
+      question: '哪个?',
+    })
   })
 
   it('拒绝空摘要与非法 JSON；多余顶层字段与不合规 output 仍保留可读 summary', () => {

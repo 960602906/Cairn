@@ -12,7 +12,6 @@ import {
 export interface CatalogModelSpec {
   readonly contextWindow: number
   readonly maxOutputTokens: number
-  readonly displayName?: string
 }
 
 const AGGREGATOR_PROVIDERS = new Set<string>([
@@ -51,10 +50,6 @@ interface CatalogIndex {
 
 let cachedIndex: CatalogIndex | undefined
 
-function positiveInt(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined
-}
-
 function buildIndex(): CatalogIndex {
   const byProviderAndId = new Map<string, CatalogModelSpec>()
   const byId = new Map<string, CatalogModelSpec>()
@@ -66,18 +61,12 @@ function buildIndex(): CatalogIndex {
   ]
   for (const provider of ordered) {
     for (const entry of getBuiltinModels(provider as BuiltinProvider)) {
-      const contextWindow = positiveInt(entry.contextWindow)
-      const maxOutputTokens = positiveInt(entry.maxTokens)
-      if (!contextWindow || !maxOutputTokens) continue
       const spec: CatalogModelSpec = {
-        contextWindow,
-        maxOutputTokens,
-        ...(typeof entry.name === 'string' && entry.name.trim() !== ''
-          ? { displayName: entry.name.trim() }
-          : {}),
+        contextWindow: entry.contextWindow,
+        maxOutputTokens: entry.maxTokens,
       }
       const key = `${provider}:${entry.id.toLowerCase()}`
-      if (!byProviderAndId.has(key)) byProviderAndId.set(key, spec)
+      byProviderAndId.set(key, spec)
       const bareKey = entry.id.toLowerCase()
       if (!byId.has(bareKey)) byId.set(bareKey, spec)
     }

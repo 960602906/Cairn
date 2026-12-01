@@ -255,6 +255,16 @@ describe('helpers', () => {
             max_input_tokens: 200_000,
             max_tokens: 64_000,
           },
+          {
+            id: 'limits-model',
+            name: 'limits-model',
+            limits: { context_length: 128_000, max_output_tokens: 16_000 },
+          },
+          {
+            id: 'top-model',
+            displayName: 'Top Model',
+            top_provider: { context_length: 64_000, max_output_tokens: 4_096 },
+          },
         ],
       }),
     ).toEqual([
@@ -263,6 +273,17 @@ describe('helpers', () => {
         displayName: 'Claude Relay',
         contextWindow: 200_000,
         maxOutputTokens: 64_000,
+      },
+      {
+        id: 'limits-model',
+        contextWindow: 128_000,
+        maxOutputTokens: 16_000,
+      },
+      {
+        id: 'top-model',
+        displayName: 'Top Model',
+        contextWindow: 64_000,
+        maxOutputTokens: 4_096,
       },
     ])
   })
@@ -303,11 +324,12 @@ describe('helpers', () => {
       fetch: vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
         if (String(url).endsWith('/api/show')) {
           const parsedBody = JSON.parse(String(init?.body)) as { model: string }
+          if (parsedBody.model === 'net-err') throw new Error('offline')
           return parsedBody.model === 'llama3'
             ? json({ model_info: { 'llama.context_length': 8_192 } })
             : json({ error: 'not found' }, 404)
         }
-        return json({ data: [{ id: 'llama3' }, { id: 'broken-show' }] })
+        return json({ data: [{ id: 'llama3' }, { id: 'broken-show' }, { id: 'net-err' }] })
       }),
     })
     await expect(
@@ -320,7 +342,7 @@ describe('helpers', () => {
       }),
     ).resolves.toEqual({
       ok: true,
-      models: [{ id: 'llama3', contextWindow: 8_192 }, { id: 'broken-show' }],
+      models: [{ id: 'llama3', contextWindow: 8_192 }, { id: 'broken-show' }, { id: 'net-err' }],
     })
 
     const relayService = createProviderService({

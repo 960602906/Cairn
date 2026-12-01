@@ -155,6 +155,40 @@ describe('ThinkStreamSplitter', () => {
     })
     // 开头就是 </think> 时直接剥离
     expect(collectStream(['</think>\n正文'])).toEqual({ reasoning: '', text: '正文' })
+    // 带前导空白的正文中间出现 <think> 或 </think>（覆盖 scan > 0 分支）
+    expect(collectStream(['  前置<think>内部</think>后续'])).toEqual({
+      reasoning: '内部',
+      text: '  前置后续',
+    })
+    expect(collectStream(['  前置</think>后续'])).toEqual({
+      reasoning: '',
+      text: '  前置后续',
+    })
+    // CRLF、4 空格缩进、info 含反引号、不匹配的 ~~~ 关闭、超长行、双空行重置未闭合反引号
+    expect(extractThinkContent('第一行\r\n    <think>缩进</think>\r\n正文')).toEqual({
+      reasoning: '缩进',
+      text: '第一行\r\n    正文',
+    })
+    expect(extractThinkContent('```a`b```\n<think>非围栏</think>\n正文')).toEqual({
+      reasoning: '非围栏',
+      text: '```a`b```\n正文',
+    })
+    expect(extractThinkContent('```\n~~~\n<think>仍在围栏</think>\n```\n正文')).toEqual({
+      reasoning: '',
+      text: '```\n~~~\n<think>仍在围栏</think>\n```\n正文',
+    })
+    expect(extractThinkContent('`未闭合反引号\n\n<think>新段思考</think>\n正文')).toEqual({
+      reasoning: '新段思考',
+      text: '`未闭合反引号\n\n正文',
+    })
+    expect(extractThinkContent(`${'a'.repeat(270)}\n<think>长行后</think>\n答`)).toEqual({
+      reasoning: '长行后',
+      text: `${'a'.repeat(270)}\n答`,
+    })
+    expect(extractThinkContent('~~~<think>波浪线同行</think>')).toEqual({
+      reasoning: '',
+      text: '~~~<think>波浪线同行</think>',
+    })
     // 空 delta 与重置后可复用
     const splitter = new ThinkStreamSplitter()
     expect(splitter.push('')).toEqual([])

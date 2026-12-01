@@ -151,6 +151,22 @@ describe('looksLikeStructuredJson / peekJsonStringField / coerceJsonNullFields',
       summary: '截断',
       output: { a: 1 },
     })
+    expect(
+      salvageStructuredEnvelope(
+        '```json\n{"status":"completed","summary":"围栏抢救","output":{bad\n```',
+      ),
+    ).toEqual({
+      status: 'completed',
+      summary: '围栏抢救',
+      output: '{bad',
+    })
+    expect(
+      salvageStructuredEnvelope('{"status":"completed","summary":"无输出","output":null,"broken":'),
+    ).toEqual({
+      status: 'completed',
+      summary: '无输出',
+    })
+    expect(salvageStructuredEnvelope('{"other":1}')).toBeUndefined()
     expect(salvageStructuredEnvelope('普通文本')).toBeUndefined()
     expect(salvageStructuredEnvelope('{"status":"completed","output":{')).toBeUndefined()
     expect(peekJsonStringField('{"summary":"第一行\n第二行"}', 'summary')).toBe('第一行\n第二行')
