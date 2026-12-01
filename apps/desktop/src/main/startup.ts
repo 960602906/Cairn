@@ -13,9 +13,12 @@ import { createGitRunner, isolatedGitEnv, openShadowRepo } from '@cairn/checkpoi
 import { applyPreset, BUILTIN_CODER_ID, createLogger, redact, type Logger } from '@cairn/core'
 import {
   RpcError,
+  ScheduleErrorCode,
   type McpStatusEvent,
   type PermissionMode,
   type PermissionRule,
+  type ScheduledTaskCreate,
+  type ScheduledTaskUpdate,
   type Theme,
 } from '@cairn/protocol'
 import { createJobObject, loadKernel32 } from '@cairn/shell'
@@ -80,7 +83,7 @@ import {
 import { createGitlabService, createGitlabTokenResolver } from './services/gitlab-service.js'
 import { createForgeService } from './services/forge-service.js'
 import { createAutoFixService } from './services/auto-fix-service.js'
-import { createScheduleService } from './services/schedule-service.js'
+import { createScheduleService, type ScheduleService } from './services/schedule-service.js'
 import { createSessionEventService } from './services/event-service.js'
 import { createInspectService } from './services/inspect-service.js'
 import { createUtilityHostSpawner } from './services/host-process.js'
@@ -513,6 +516,7 @@ const scheduleRef: {
     disableTasksForProject(projectPath: string): void
   }
 } = {}
+const scheduleChatRef: { api?: ScheduleService } = {}
 /** 自动修复会话的权限预设（M8-03）：无人值守运行没有人在场审批，写入与执行改成直接放行。 */
 const autoFixPresetRules: readonly PermissionRule[] = [
   {
@@ -758,6 +762,45 @@ const supervisor = createHostSupervisor({
     }),
   callMcpTool: (_sessionId, serverId, toolName, input, maxOutputTokens) =>
     mcp.call(serverId, toolName, input, maxOutputTokens),
+  scheduleChat: {
+    assertAllowed(sessionId) {
+      const kind = storage.sessions.get(sessionId)?.kind
+      if (kind === 'scheduled' || kind === 'auto-fix') {
+        throw new RpcError(ScheduleErrorCode.ChatForbidden)
+      }
+    },
+    list: () => scheduleChatRef.api?.list() ?? [],
+    preview: (spec) => {
+      const preview = scheduleChatRef.api?.preview(spec)
+      return preview ? { runs: [...preview.runs] } : { runs: [] }
+    },
+    create: (input) => {
+      const api = scheduleChatRef.api
+      if (!api) throw new RpcError(ScheduleErrorCode.Closed)
+      if (input.permissionMode === 'full-access' && input.confirmFullAccess !== true) {
+        throw new RpcError(ScheduleErrorCode.FullAccessConfirmRequired)
+      }
+      const { confirmFullAccess: _confirm, ...rest } = input
+      return api.create(rest as ScheduledTaskCreate)
+    },
+    update: (input) => {
+      const api = scheduleChatRef.api
+      if (!api) throw new RpcError(ScheduleErrorCode.Closed)
+      if (input.permissionMode === 'full-access' && input.confirmFullAccess !== true) {
+        throw new RpcError(ScheduleErrorCode.FullAccessConfirmRequired)
+      }
+      const { confirmFullAccess: _confirm, ...rest } = input
+      return api.update(rest as ScheduledTaskUpdate)
+    },
+    remove: (taskId) => {
+      scheduleChatRef.api?.remove(taskId)
+    },
+    setEnabled: (taskId, enabled) => {
+      const api = scheduleChatRef.api
+      if (!api) throw new RpcError(ScheduleErrorCode.Closed)
+      return api.setEnabled(taskId, enabled)
+    },
+  },
   onError: reportError,
 })
 const sessions = createSessionManager({
@@ -992,6 +1035,7 @@ const schedule = createScheduleService({
   },
 })
 scheduleRef.service = schedule
+scheduleChatRef.api = schedule
 
 const gateway = createRendererGateway({
   appInfo: createAppInfoCommands(

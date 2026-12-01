@@ -136,5 +136,9 @@ export const ScheduleErrorCode = {
   TooMany: 'schedule.too_many',
   /** 服务已关闭（应用正在退出）。 */
   Closed: 'schedule.closed',
+  /** 无人值守或定时会话中不允许从聊天修改任务。 */
+  ChatForbidden: 'schedule.chat_forbidden',
+  /** 完全访问权限需要用户明确确认。 */
+  FullAccessConfirmRequired: 'schedule.full_access_confirm_required',
 } as const
 export type ScheduleErrorCode = (typeof ScheduleErrorCode)[keyof typeof ScheduleErrorCode]

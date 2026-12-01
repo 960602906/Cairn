@@ -45,6 +45,8 @@ function makeStore(overrides: Record<string, unknown> = {}) {
       ok: true,
       result: { runs: [Date.parse('2026-12-02T09:00:00+08:00')] },
     })),
+    agents: [],
+    settings: { providers: [] },
     ...overrides,
   })) as unknown as SessionStore
 }
@@ -63,9 +65,8 @@ describe('ScheduledTasksSettings（ADR-0053）', () => {
     wrap(<ScheduledTasksSettings />)
     expect(await screen.findByText('每日整理')).toBeTruthy()
     expect(screen.getByText(/Demo/)).toBeTruthy()
-    expect(screen.getByText(/Cron：0 9 \* \* 1-5/)).toBeTruthy()
+    expect(screen.getByText(/工作日 09:00/)).toBeTruthy()
     expect(screen.getByText(/已完成/)).toBeTruthy()
-    expect(screen.getByText(/已运行 3 次/)).toBeTruthy()
   })
 
   it('显示空状态', async () => {
@@ -112,9 +113,9 @@ describe('ScheduledTasksSettings（ADR-0053）', () => {
     await screen.findByText('每日整理')
 
     await userEvent.click(screen.getByRole('button', { name: '运行一次' }))
-    expect((await screen.findByRole('alert')).textContent).toContain('schedule.not_found')
+    expect((await screen.findByRole('alert')).textContent).toContain('找不到该任务')
     await userEvent.click(screen.getByRole('switch', { name: '启用' }))
-    expect((await screen.findByRole('alert')).textContent).toContain('schedule.closed')
+    expect((await screen.findByRole('alert')).textContent).toContain('正在退出')
   })
 
   it('删除失败时显示错误并保留确认框', async () => {
@@ -130,7 +131,7 @@ describe('ScheduledTasksSettings（ADR-0053）', () => {
     await userEvent.click(screen.getByRole('button', { name: '删除' }))
     const dialog = await screen.findByRole('dialog')
     await userEvent.click(within(dialog).getByRole('button', { name: '删除' }))
-    await waitFor(() => expect(document.body.textContent).toContain('schedule.not_found'))
+    await waitFor(() => expect(document.body.textContent).toContain('找不到该任务'))
     expect(screen.getByRole('dialog')).toBeTruthy()
   })
 
@@ -175,8 +176,8 @@ describe('ScheduledTasksSettings（ADR-0053）', () => {
         ],
       }),
     )
-    expect(await screen.findByText(/一次性：/)).toBeTruthy()
-    expect(screen.getAllByText(/未安排/).length).toBeGreaterThan(0)
+    expect(await screen.findByText(/，一次/)).toBeTruthy()
+    expect(screen.getByText(/已停用/)).toBeTruthy()
   })
 
   it('未知项目回退到路径，已安排未运行显示尚未运行', async () => {
@@ -213,7 +214,7 @@ describe('ScheduledTasksSettings（ADR-0053）', () => {
     await userEvent.type(screen.getByLabelText('名称'), '周报')
     await userEvent.clear(screen.getByLabelText('Prompt'))
     await userEvent.type(screen.getByLabelText('Prompt'), '生成本周周报')
-    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    await userEvent.click(screen.getByRole('button', { name: '创建' }))
 
     await waitFor(() => {
       expect(store.getState().createSchedule).toHaveBeenCalledWith({
@@ -235,9 +236,9 @@ describe('ScheduledTasksSettings（ADR-0053）', () => {
     await userEvent.type(screen.getByLabelText('名称'), '高风险任务')
     await userEvent.clear(screen.getByLabelText('Prompt'))
     await userEvent.type(screen.getByLabelText('Prompt'), '执行任务')
-    await userEvent.selectOptions(screen.getByLabelText('权限模式'), 'full-access')
+    await userEvent.click(screen.getByRole('radio', { name: /完全访问/ }))
 
-    const save = screen.getByRole('button', { name: '保存' })
+    const save = screen.getByRole('button', { name: '创建' })
     expect((save as HTMLButtonElement).disabled).toBe(true)
     await userEvent.click(screen.getByRole('checkbox'))
     expect((save as HTMLButtonElement).disabled).toBe(false)
@@ -253,18 +254,19 @@ describe('ScheduledTasksSettings（ADR-0053）', () => {
     wrap(<ScheduledTasksSettings />, store)
     await screen.findByText('每日整理')
     await userEvent.click(screen.getAllByRole('button', { name: '新建定时任务' })[0]!)
+    await userEvent.selectOptions(screen.getByLabelText('频率'), 'custom')
     const cron = screen.getByLabelText('Cron 表达式')
     await userEvent.clear(cron)
     await userEvent.type(cron, 'bad cron')
 
-    expect(await screen.findByText(/无法计算下次运行/)).toBeTruthy()
+    expect(await screen.findByText(/计划无效/)).toBeTruthy()
   })
 
   it('必填项为空时禁用保存', async () => {
     wrap(<ScheduledTasksSettings />)
     await screen.findByText('每日整理')
     await userEvent.click(screen.getAllByRole('button', { name: '新建定时任务' })[0]!)
-    const save = screen.getByRole('button', { name: '保存' }) as HTMLButtonElement
+    const save = screen.getByRole('button', { name: '创建' }) as HTMLButtonElement
     expect(save.disabled).toBe(true)
     await userEvent.type(screen.getByLabelText('名称'), '任务')
     expect(save.disabled).toBe(true)
@@ -278,10 +280,10 @@ describe('ScheduledTasksSettings（ADR-0053）', () => {
     await userEvent.click(screen.getAllByRole('button', { name: '新建定时任务' })[0]!)
     await userEvent.type(screen.getByLabelText('名称'), '任务')
     await userEvent.type(screen.getByLabelText('Prompt'), '内容')
-    expect((screen.getByRole('button', { name: '保存' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: '创建' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
-  it('一次性计划提交本地时间，清空时间时禁用保存', async () => {
+  it('一次性计划提交本地时间，过去时间时禁用保存', async () => {
     const store = makeStore()
     wrap(<ScheduledTasksSettings />, store)
     await screen.findByText('每日整理')
@@ -290,16 +292,16 @@ describe('ScheduledTasksSettings（ADR-0053）', () => {
     await userEvent.type(screen.getByLabelText('Prompt'), '执行一次')
     await userEvent.click(screen.getByRole('radio', { name: '一次性' }))
 
-    const input = screen.getByLabelText('触发时间')
-    fireEvent.change(input, { target: { value: '2020-01-01T00:00' } })
-    expect((screen.getByRole('button', { name: '保存' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText('日期'), { target: { value: '2020-01-01' } })
+    fireEvent.change(screen.getByLabelText('时间'), { target: { value: '09:00' } })
+    expect((screen.getByRole('button', { name: '创建' }) as HTMLButtonElement).disabled).toBe(true)
 
-    fireEvent.change(input, { target: { value: '2026-12-02T09:00' } })
-    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    fireEvent.change(screen.getByLabelText('日期'), { target: { value: '2026-12-02' } })
+    await userEvent.click(screen.getByRole('button', { name: '创建' }))
     await waitFor(() => {
       expect(store.getState().createSchedule).toHaveBeenCalledWith(
         expect.objectContaining({
-          spec: { kind: 'once', at: new Date('2026-12-02T09:00').getTime() },
+          spec: { kind: 'once', at: new Date(2026, 11, 2, 9, 0).getTime() },
         }),
       )
     })
@@ -317,9 +319,9 @@ describe('ScheduledTasksSettings（ADR-0053）', () => {
     await userEvent.click(screen.getAllByRole('button', { name: '新建定时任务' })[0]!)
     await userEvent.type(screen.getByLabelText('名称'), '任务')
     await userEvent.type(screen.getByLabelText('Prompt'), '内容')
-    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    await userEvent.click(screen.getByRole('button', { name: '创建' }))
 
-    expect((await screen.findByRole('alert')).textContent).toContain('保存失败')
+    expect((await screen.findByRole('alert')).textContent).toContain('计划无效')
   })
 
   it('切换项目、权限与启用后提交', async () => {
@@ -335,12 +337,12 @@ describe('ScheduledTasksSettings（ADR-0053）', () => {
     await userEvent.type(screen.getByLabelText('名称'), '任务')
     await userEvent.type(screen.getByLabelText('Prompt'), '内容')
     await userEvent.selectOptions(screen.getByLabelText('项目'), '/other')
-    await userEvent.selectOptions(screen.getByLabelText('权限模式'), 'auto')
-    expect(screen.getByText('自动放行写入与命令')).toBeTruthy()
+    await userEvent.click(screen.getByRole('radio', { name: /自动放行/ }))
+    expect(screen.getByText(/直接放行/)).toBeTruthy()
 
     const dialog = screen.getByRole('dialog')
-    await userEvent.click(within(dialog).getByRole('switch'))
-    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    await userEvent.click(within(dialog).getAllByRole('switch')[0]!)
+    await userEvent.click(screen.getByRole('button', { name: '创建' }))
     await waitFor(() => {
       expect(store.getState().createSchedule).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -369,7 +371,7 @@ describe('ScheduledTasksSettings（ADR-0053）', () => {
     await screen.findByText('每日整理')
     await userEvent.click(screen.getAllByRole('button', { name: '新建定时任务' })[0]!)
     await waitFor(() => expect(store.getState().previewSchedule).toHaveBeenCalled())
-    expect(await screen.findByRole('listitem')).toBeTruthy()
+    expect(await screen.findByText(/接下来/)).toBeTruthy()
   })
 
   it('空 Cron 禁用保存并清空预览', async () => {
@@ -378,8 +380,9 @@ describe('ScheduledTasksSettings（ADR-0053）', () => {
     await userEvent.click(screen.getAllByRole('button', { name: '新建定时任务' })[0]!)
     await userEvent.type(screen.getByLabelText('名称'), '任务')
     await userEvent.type(screen.getByLabelText('Prompt'), '内容')
+    await userEvent.selectOptions(screen.getByLabelText('频率'), 'custom')
     await userEvent.clear(screen.getByLabelText('Cron 表达式'))
-    expect((screen.getByRole('button', { name: '保存' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: '创建' }) as HTMLButtonElement).disabled).toBe(true)
     expect(await screen.findByText('填写有效的计划后显示预览。')).toBeTruthy()
   })
 
@@ -395,6 +398,7 @@ describe('ScheduledTasksSettings（ADR-0053）', () => {
     wrap(<ScheduledTasksSettings />)
     await screen.findByText('每日整理')
     await userEvent.click(screen.getAllByRole('button', { name: '新建定时任务' })[0]!)
+    await userEvent.selectOptions(screen.getByLabelText('频率'), 'custom')
     const cron = screen.getByLabelText('Cron 表达式')
     await userEvent.clear(cron)
     await userEvent.type(cron, '0 9 * * *')

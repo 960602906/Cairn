@@ -399,6 +399,210 @@ describe('ApprovalList', () => {
     })
   })
 
+  it('shows schedule-specific approval copy for schedule_create', async () => {
+    const { open } = setup([
+      approval('sched', {
+        tool: { name: 'schedule_create', category: 'write', trust: 'builtin' },
+        input: {
+          title: '晨间摘要',
+          prompt: 'go',
+          spec: { kind: 'cron', expression: '0 9 * * 1-5' },
+          projectPath: '/work/proj',
+          permissionMode: 'full-access',
+        },
+        preview: undefined,
+        targets: {},
+      }),
+    ])
+    await open()
+    const article = await screen.findByRole('article', { name: '需要审批：schedule_create' })
+    expect(within(article).getByRole('heading', { level: 3 }).textContent).toContain(
+      '要创建这个定时任务吗？',
+    )
+    expect(within(article).getByText(/创建或修改定时任务默认需要审批/)).toBeTruthy()
+    expect(screen.getByTestId('schedule-approval-body')).toBeTruthy()
+    expect(screen.getByTestId('schedule-approval-permission').textContent).toContain('完全访问')
+  })
+
+  it('omits permission row for unknown permissionMode values', async () => {
+    const { open } = setup([
+      approval('sched-bad-mode', {
+        tool: { name: 'schedule_create', category: 'write', trust: 'builtin' },
+        input: {
+          title: 'X',
+          prompt: 'p',
+          spec: { kind: 'cron', expression: '0 9 * * *' },
+          permissionMode: 'yolo',
+        },
+        preview: undefined,
+        targets: {},
+      }),
+    ])
+    await open()
+    expect(screen.queryByTestId('schedule-approval-permission')).toBeNull()
+  })
+
+  it('shows auto permission mode on schedule approval', async () => {
+    const { open } = setup([
+      approval('sched-auto', {
+        tool: { name: 'schedule_create', category: 'write', trust: 'builtin' },
+        input: {
+          title: 'Auto',
+          prompt: 'go',
+          spec: { kind: 'cron', expression: '0 9 * * *' },
+          permissionMode: 'auto',
+        },
+        preview: undefined,
+        targets: {},
+      }),
+    ])
+    await open()
+    expect(screen.getByTestId('schedule-approval-permission').textContent).toContain('自动')
+  })
+
+  it('shows read-only permission without full-access emphasis', async () => {
+    const { open } = setup([
+      approval('sched-ro', {
+        tool: { name: 'schedule_create', category: 'write', trust: 'builtin' },
+        input: {
+          title: 'RO',
+          prompt: 'go',
+          spec: { kind: 'cron', expression: '0 9 * * *' },
+          permissionMode: 'read-only',
+        },
+        preview: undefined,
+        targets: {},
+      }),
+    ])
+    await open()
+    const mode = screen.getByTestId('schedule-approval-permission')
+    expect(mode.textContent).toContain('只读')
+    expect(mode.className).not.toContain('text-danger')
+  })
+
+  it('falls back to JSON when schedule spec is null', async () => {
+    const { open } = setup([
+      approval('sched-null-spec', {
+        tool: { name: 'schedule_create', category: 'write', trust: 'builtin' },
+        input: { title: 'T', prompt: 'p', spec: null, permissionMode: 'read-only' },
+        preview: undefined,
+        targets: {},
+      }),
+    ])
+    await open()
+    expect(screen.getByTestId('schedule-approval-body').textContent).toContain('null')
+  })
+
+  it('falls back to JSON for unparseable schedule spec in approval', async () => {
+    const { open } = setup([
+      approval('sched-bad', {
+        tool: { name: 'schedule_update', category: 'write', trust: 'builtin' },
+        input: {
+          title: 'U',
+          prompt: 'go',
+          spec: { kind: 'cron', expression: 42 },
+          projectPath: '/work',
+          permissionMode: 'read-only',
+        },
+        preview: undefined,
+        targets: {},
+      }),
+    ])
+    await open()
+    expect(screen.getByTestId('schedule-approval-body').textContent).toContain('42')
+  })
+
+  it('shows schedule create approval for one-time spec', async () => {
+    const { open } = setup([
+      approval('sched-once', {
+        tool: { name: 'schedule_create', category: 'write', trust: 'builtin' },
+        input: {
+          title: 'Once',
+          prompt: 'go',
+          spec: { kind: 'once', at: 1_735_689_600_000 },
+          projectPath: '/work/proj',
+          permissionMode: 'auto',
+        },
+        preview: undefined,
+        targets: {},
+      }),
+    ])
+    await open()
+    expect(screen.getByTestId('schedule-approval-body').textContent).toMatch(/once|2025|2026/i)
+  })
+
+  it('asks update-specific schedule approval title', async () => {
+    const { open } = setup([
+      approval('sched-up', {
+        tool: { name: 'schedule_update', category: 'write', trust: 'builtin' },
+        input: {
+          taskId: 't1',
+          title: 'U',
+          prompt: 'go',
+          spec: { kind: 'cron', expression: '0 9 * * 1-5' },
+          projectPath: '/work',
+          permissionMode: 'auto',
+        },
+        preview: undefined,
+        targets: {},
+      }),
+    ])
+    await open()
+    expect(
+      within(screen.getByRole('article', { name: '需要审批：schedule_update' })).getByRole(
+        'heading',
+        { level: 3 },
+      ).textContent,
+    ).toContain('更新')
+  })
+
+  it('shows enable state when schedule_set_enabled sets enabled true', async () => {
+    const { open } = setup([
+      approval('sched-en', {
+        tool: { name: 'schedule_set_enabled', category: 'write', trust: 'builtin' },
+        input: { taskId: 'task-2', enabled: true },
+        preview: undefined,
+        targets: {},
+      }),
+    ])
+    await open()
+    const body = screen.getByTestId('schedule-approval-body')
+    const enabledField = within(body).getAllByText('启用')
+    expect(enabledField.length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('shows schedule set_enabled approval', async () => {
+    const { open } = setup([
+      approval('sched-off', {
+        tool: { name: 'schedule_set_enabled', category: 'write', trust: 'builtin' },
+        input: { taskId: 'task-1', enabled: false },
+        preview: undefined,
+        targets: {},
+      }),
+    ])
+    await open()
+    const article = await screen.findByRole('article', { name: '需要审批：schedule_set_enabled' })
+    expect(within(article).getByRole('heading', { level: 3 }).textContent).toContain('启用状态')
+    expect(within(article).getByText('停用')).toBeTruthy()
+  })
+
+  it('shows schedule remove approval without spec block', async () => {
+    const { open } = setup([
+      approval('sched-remove', {
+        tool: { name: 'schedule_remove', category: 'write', trust: 'builtin' },
+        input: { taskId: 'task-99' },
+        preview: undefined,
+        targets: {},
+      }),
+    ])
+    await open()
+    const article = await screen.findByRole('article', { name: '需要审批：schedule_remove' })
+    expect(within(article).getByRole('heading', { level: 3 }).textContent).toContain(
+      '要删除这个定时任务吗？',
+    )
+    expect(within(article).getByText('task-99')).toBeTruthy()
+  })
+
   it('reloads pending approvals when the active session is notified', async () => {
     const { open, notify, setPending } = setup([])
     await open()

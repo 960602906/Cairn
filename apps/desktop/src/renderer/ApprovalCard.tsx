@@ -17,7 +17,9 @@ import {
   APPROVAL_FEEDBACK_MAX_LENGTH,
   type ApprovalDecision,
   type PendingApproval,
+  type PermissionMode,
 } from '@cairn/protocol'
+import { describeCron, isScheduleToolName } from '@cairn/core'
 import { resolveAgentName } from './agents/model.js'
 import { useSessionStore } from './store-context.js'
 import { SandboxBadge } from './SandboxBadge.js'
@@ -98,6 +100,104 @@ function DelegateApprovalBody({
           {formatInput(input)}
         </pre>
       </details>
+    </div>
+  )
+}
+
+function scheduleToolActionKey(toolName: string): string {
+  return toolName.replace(/^schedule_/, '')
+}
+
+function formatScheduleSpec(spec: unknown, locale: string): string {
+  const record = asRecord(spec)
+  if (record?.kind === 'cron' && typeof record.expression === 'string') {
+    return `${record.expression} — ${describeCron(record.expression, locale)}`
+  }
+  if (record?.kind === 'once' && typeof record.at === 'number') {
+    return new Date(record.at).toLocaleString(locale)
+  }
+  return formatInput(spec)
+}
+
+function permissionModeLabel(t: (key: string) => string, mode: PermissionMode): string {
+  return t(`approval.schedule.permission.${mode}`)
+}
+
+/** `schedule_*` 审批：可读摘要（标题、计划、项目、权限）。 */
+function ScheduleApprovalBody({
+  toolName,
+  input,
+}: {
+  readonly toolName: string
+  readonly input: unknown
+}) {
+  const { t, i18n } = useTranslation('session')
+  const record = asRecord(input)
+  const permissionMode =
+    record?.permissionMode === 'read-only' ||
+    record?.permissionMode === 'auto' ||
+    record?.permissionMode === 'full-access'
+      ? record.permissionMode
+      : undefined
+  const isFull = permissionMode === 'full-access'
+  const showSpec = toolName !== 'schedule_remove' && toolName !== 'schedule_set_enabled'
+  return (
+    <div className="mb-2 rounded-item bg-sunk px-3 py-2.5" data-testid="schedule-approval-body">
+      <dl className="flex flex-col gap-2 text-ui">
+        {typeof record?.title === 'string' && record.title !== '' && (
+          <div>
+            <dt className="text-note text-muted">{t('approval.schedule.field.title')}</dt>
+            <dd className="mt-0.5 font-medium text-fg">{record.title}</dd>
+          </div>
+        )}
+        {showSpec && record?.spec !== undefined && (
+          <div>
+            <dt className="text-note text-muted">{t('approval.schedule.field.schedule')}</dt>
+            <dd className="mt-0.5 text-fg2">{formatScheduleSpec(record.spec, i18n.language)}</dd>
+          </div>
+        )}
+        {typeof record?.projectPath === 'string' && record.projectPath !== '' && (
+          <div>
+            <dt className="text-note text-muted">{t('approval.schedule.field.project')}</dt>
+            <dd className="mt-0.5 break-all font-mono text-[13px] text-fg2">
+              {record.projectPath}
+            </dd>
+          </div>
+        )}
+        {toolName === 'schedule_set_enabled' && typeof record?.enabled === 'boolean' && (
+          <div>
+            <dt className="text-note text-muted">{t('approval.schedule.field.enabled')}</dt>
+            <dd className="mt-0.5 text-fg2">
+              {record.enabled
+                ? t('approval.schedule.enabled.true')
+                : t('approval.schedule.enabled.false')}
+            </dd>
+          </div>
+        )}
+        {typeof record?.taskId === 'string' &&
+          (toolName === 'schedule_remove' || toolName === 'schedule_set_enabled') && (
+            <div>
+              <dt className="text-note text-muted">{t('approval.schedule.field.taskId')}</dt>
+              <dd className="mt-0.5 font-mono text-[13px] text-fg2">{record.taskId}</dd>
+            </div>
+          )}
+        {permissionMode !== undefined && (
+          <div>
+            <dt className="text-note text-muted">{t('approval.schedule.field.permission')}</dt>
+            <dd
+              className={cn('mt-0.5 font-medium', isFull ? 'text-danger' : 'text-fg')}
+              data-testid="schedule-approval-permission"
+            >
+              {permissionModeLabel(t, permissionMode)}
+              {isFull && (
+                <span className="ml-1 text-note font-normal text-danger">
+                  — {t('approval.schedule.permission.fullAccessEmphasis')}
+                </span>
+              )}
+            </dd>
+          </div>
+        )}
+      </dl>
     </div>
   )
 }
@@ -224,11 +324,20 @@ export function ApprovalCard({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [active, alwaysAllowed])
 
-  const title = noCheckpoint ? t('approval.ask.noCheckpoint') : t(`approval.ask.${kind}`)
+  const scheduleTool = isScheduleToolName(tool.name)
+  const title = noCheckpoint
+    ? t('approval.ask.noCheckpoint')
+    : scheduleTool
+      ? t(`approval.ask.schedule.${scheduleToolActionKey(tool.name)}`, {
+          defaultValue: t('approval.ask.schedule.other'),
+        })
+      : t(`approval.ask.${kind}`)
   const verb = kind === 'command' ? 'run' : 'allow'
-  const reason = t(`approval.reason.${approval.reasonCode}`, {
-    defaultValue: t('approval.reason.unknown'),
-  })
+  const reason = scheduleTool
+    ? t('approval.reason.schedule.default')
+    : t(`approval.reason.${approval.reasonCode}`, {
+        defaultValue: t('approval.reason.unknown'),
+      })
 
   return (
     <article
@@ -271,6 +380,8 @@ export function ApprovalCard({
           input={approval.input}
           detailsLabel={t('approval.delegate.details')}
         />
+      ) : scheduleTool ? (
+        <ScheduleApprovalBody toolName={tool.name} input={approval.input} />
       ) : (
         <figure className="mb-2">
           <figcaption className="sr-only">{t('approval.input')}</figcaption>

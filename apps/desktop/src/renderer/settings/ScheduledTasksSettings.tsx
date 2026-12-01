@@ -1,19 +1,27 @@
 /**
- * 设置页“定时任务”（ADR-0053）：列出任务、启停、立即运行、编辑与删除。
- *
- * - 只在 Cairn 运行时触发；关闭后不补跑，界面在说明里写清楚。
- * - 列表来自 `schedule.list`，主进程在任务或运行状态变化时推送 `schedule.changed`。
- * - 删除用统一确认弹窗；运行与启停失败就地显示错误码。
+ * 设置页“定时任务”（ADR-0053）：列表为克制表格，操作与启停保留。
  */
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CalendarClock } from 'lucide-react'
 import type { ScheduledTask } from '@cairn/protocol'
 import { useSessionStore } from '../store-context.js'
-import { Button, ConfirmDialog, Spinner, Switch } from '../ui/index.js'
-import { SettingsCard, SettingsEmpty } from './Field.js'
+import { Button, ConfirmDialog, Spinner, Switch, cn } from '../ui/index.js'
+import { SettingsEmpty } from './Field.js'
 import { ScheduledTaskDialog } from './ScheduledTaskDialog.js'
 import { SettingsHeader } from './SettingsPage.js'
+import {
+  formatCompactRunTime,
+  humanScheduleSummary,
+  translateScheduleError,
+} from './schedule-format.js'
+
+function statusClass(status: string | undefined, enabled: boolean): string {
+  if (!enabled) return 'text-muted'
+  if (status === 'running') return 'text-accent'
+  if (status === 'skipped') return 'text-warn'
+  return 'text-muted'
+}
 
 export function ScheduledTasksSettings() {
   const { t, i18n } = useTranslation('settings')
@@ -46,15 +54,21 @@ export function ScheduledTasksSettings() {
   const projectName = (path: string) =>
     projects.find((project) => project.path === path)?.name ?? path
 
-  const scheduleSummary = (task: ScheduledTask) =>
-    task.spec.kind === 'cron'
-      ? t('scheduled.cronSummary', { expression: task.spec.expression })
-      : t('scheduled.onceSummary', { time: formatter.format(task.spec.at) })
+  const onceLabel = (ms: number) => formatter.format(ms)
 
-  const statusLabel = (task: ScheduledTask): string | undefined => {
+  const statusLabel = (task: ScheduledTask): string => {
+    if (!task.enabled) return t('scheduled.status.disabled')
+    if (task.lastStatus === 'running') return t('scheduled.status.running')
+    if (task.lastStatus === 'skipped') return t('scheduled.status.skipped')
     if (task.lastStatus !== undefined) return t(`scheduled.status.${task.lastStatus}`)
-    if (task.enabled && task.nextRunAt !== undefined) return t('scheduled.neverRun')
-    return undefined
+    if (task.nextRunAt !== undefined) return t('scheduled.neverRun')
+    return t('scheduled.notScheduled')
+  }
+
+  const nextRunLabel = (task: ScheduledTask): string => {
+    if (!task.enabled) return '—'
+    if (task.nextRunAt === undefined) return '—'
+    return formatCompactRunTime(task.nextRunAt, i18n.language)
   }
 
   const runNow = async (task: ScheduledTask) => {
@@ -62,13 +76,13 @@ export function ScheduledTasksSettings() {
     setActionError(undefined)
     const result = await runScheduleNow(task.taskId)
     setBusy(undefined)
-    if (!result.ok) setActionError(result.error.code)
+    if (!result.ok) setActionError(translateScheduleError(t, result.error.code))
   }
 
   const toggle = async (task: ScheduledTask, enabled: boolean) => {
     setActionError(undefined)
     const result = await setScheduleEnabled(task.taskId, enabled)
-    if (!result.ok) setActionError(result.error.code)
+    if (!result.ok) setActionError(translateScheduleError(t, result.error.code))
   }
 
   return (
@@ -78,17 +92,18 @@ export function ScheduledTasksSettings() {
         title={t('section.scheduled.title')}
         description={t('section.scheduled.description')}
       />
-      <p className="text-note text-muted">{t('section.scheduled.hint')}</p>
 
       <div className="flex items-center justify-between gap-3">
         <p className="text-note text-muted">{t('scheduled.count', { count: schedule.length })}</p>
-        <Button onClick={() => setEditing('new')}>{t('scheduled.new')}</Button>
+        <Button variant="primary" onClick={() => setEditing('new')}>
+          {t('scheduled.new')}
+        </Button>
       </div>
 
       {actionError !== undefined && (
-        <div role="alert" className="rounded-card bg-danger-soft px-4 py-3 text-note text-fg">
+        <p role="alert" className="text-note text-danger">
           {t('scheduled.actionFailed', { reason: actionError })}
-        </div>
+        </p>
       )}
 
       {!loaded && (
@@ -102,54 +117,78 @@ export function ScheduledTasksSettings() {
           icon={<CalendarClock />}
           title={t('scheduled.empty.title')}
           description={t('scheduled.empty.description')}
-          action={<Button onClick={() => setEditing('new')}>{t('scheduled.new')}</Button>}
+          action={
+            <Button variant="primary" onClick={() => setEditing('new')}>
+              {t('scheduled.new')}
+            </Button>
+          }
         />
       )}
 
-      {schedule.map((task) => (
-        <SettingsCard key={task.taskId} className="gap-3">
-          <div className="flex items-start justify-between gap-4">
-            <div className="min-w-0">
-              <p className="text-ui font-medium text-fg">{task.title}</p>
-              <p className="mt-0.5 text-note text-muted">
-                {projectName(task.projectPath)} · {scheduleSummary(task)}
-              </p>
-              <p className="mt-0.5 text-note text-muted">
-                {[
-                  task.nextRunAt === undefined
-                    ? t('scheduled.notScheduled')
-                    : t('scheduled.nextRun', { time: formatter.format(task.nextRunAt) }),
-                  statusLabel(task),
-                  t('scheduled.runCount', { count: task.runCount }),
-                ]
-                  .filter((part): part is string => part !== undefined)
-                  .join(' · ')}
-              </p>
-            </div>
-            <Switch
-              checked={task.enabled}
-              onCheckedChange={(enabled) => void toggle(task, enabled)}
-              aria-label={t('scheduled.enabled')}
-            />
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={busy === task.taskId}
-              onClick={() => void runNow(task)}
-            >
-              {t('scheduled.runNow')}
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => setEditing(task)}>
-              {t('scheduled.edit')}
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => setDeleting(task)}>
-              {t('scheduled.delete')}
-            </Button>
-          </div>
-        </SettingsCard>
-      ))}
+      {loaded && schedule.length > 0 && (
+        <div className="overflow-hidden rounded-card border border-hair bg-raise shadow-raise">
+          {schedule.map((task, index) => {
+            const scheduleText =
+              task.spec.kind === 'once'
+                ? humanScheduleSummary(task, t, i18n.language, onceLabel(task.spec.at))
+                : humanScheduleSummary(task, t, i18n.language)
+            return (
+              <div
+                key={task.taskId}
+                className={cn(
+                  'grid items-center gap-x-4 gap-y-2 px-4 py-3 text-note max-[900px]:grid-cols-1',
+                  'grid-cols-[minmax(0,1.4fr)_minmax(0,0.9fr)_minmax(0,0.7fr)_auto_auto]',
+                  index > 0 && 'border-t border-hair',
+                  !task.enabled && 'opacity-60',
+                )}
+              >
+                <div className="min-w-0">
+                  <p className="text-ui font-medium text-fg">{task.title}</p>
+                  <p className="mt-0.5 truncate text-note text-muted">
+                    {projectName(task.projectPath)} · {scheduleText}
+                  </p>
+                </div>
+                <p className="text-note text-fg2 max-[900px]:hidden">{nextRunLabel(task)}</p>
+                <p className={cn('text-note', statusClass(task.lastStatus, task.enabled))}>
+                  {task.lastStatus === 'running' && (
+                    <span className="mr-1 inline-block size-1.5 rounded-full bg-current align-middle" />
+                  )}
+                  {statusLabel(task)}
+                </p>
+                <Switch
+                  checked={task.enabled}
+                  onCheckedChange={(enabled) => void toggle(task, enabled)}
+                  aria-label={t('scheduled.enabled')}
+                />
+                <div className="flex flex-wrap items-center justify-end gap-1 max-[900px]:col-span-full">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy === task.taskId || !task.enabled}
+                    onClick={() => void runNow(task)}
+                  >
+                    {t('scheduled.runNow')}
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setEditing(task)}>
+                    {t('scheduled.edit')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="text-muted"
+                    onClick={() => setDeleting(task)}
+                  >
+                    {t('scheduled.delete')}
+                  </Button>
+                </div>
+                <p className="hidden text-note text-muted max-[900px]:block">
+                  {t('scheduled.nextRunInline', { time: nextRunLabel(task) })}
+                </p>
+              </div>
+            )
+          })}
+        </div>
+      )}
 
       <ScheduledTaskDialog
         key={editing === 'new' ? 'new' : (editing?.taskId ?? 'closed')}
@@ -180,7 +219,7 @@ export function ScheduledTasksSettings() {
           if (deleting === undefined) return
           const result = await removeSchedule(deleting.taskId)
           if (result.ok) setDeleting(undefined)
-          else setActionError(result.error.code)
+          else setActionError(translateScheduleError(t, result.error.code))
         }}
       />
     </>
