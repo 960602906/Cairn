@@ -138,15 +138,24 @@ test('审批卡片显示这条命令实际的沙箱档位', async ({ launch, use
 })
 
 test('沙箱：工作区写入成功，工作区外写入被拒绝', async ({ launch, userData }) => {
-  test.skip(process.platform !== 'win32', '命令沙箱目前只在 Windows 上生效')
+  test.skip(
+    process.platform !== 'win32' && process.platform !== 'darwin',
+    '命令沙箱目前只在 Windows 与 macOS 上生效',
+  )
 
   const outsideDir = path.join(userData, 'outside')
   mkdirSync(outsideDir, { recursive: true })
   const outside = path.join(outsideDir, 'escape.txt')
-  const command = [
-    "Set-Content -LiteralPath 'inside.txt' -Value ok -ErrorAction Stop",
-    `Set-Content -LiteralPath '${outside.replaceAll("'", "''")}' -Value nope -ErrorAction Stop`,
-  ].join('\n')
+  const command =
+    process.platform === 'win32'
+      ? [
+          "Set-Content -LiteralPath 'inside.txt' -Value ok -ErrorAction Stop",
+          `Set-Content -LiteralPath '${outside.replaceAll("'", "''")}' -Value nope -ErrorAction Stop`,
+        ].join('\n')
+      : [
+          "printf 'ok\\n' > inside.txt",
+          `printf 'nope\\n' > '${outside.replaceAll("'", "'\\''")}'`,
+        ].join(' && ')
   const workspace = projectDir(userData)
   const mock = await startMockModel({
     reply: 'sandbox check done',

@@ -23,6 +23,8 @@ import { buildEnvironmentBlock, buildWindowsCommandLine } from './command-line.j
 import { createIntegrityController, type IntegrityController } from './integrity.js'
 import { createSandboxJob, type SandboxJobFactory } from './job.js'
 import { probeCapability } from './probe.js'
+import { DEFAULT_SEATBELT_EXEC, runSeatbeltCommand } from './seatbelt.js'
+import { type ProcessTreeFactory } from '../process-tree.js'
 import {
   SandboxError,
   SandboxErrorCode,
@@ -56,6 +58,9 @@ export interface SandboxRunnerOptions {
   readonly restoreIdleMs?: number
   /** 已经探测过的能力（避免重复探测）。 */
   readonly capability?: SandboxCapability
+  readonly seatbeltExec?: string
+  readonly seatbeltProbe?: () => Promise<boolean>
+  readonly processTree?: ProcessTreeFactory
 }
 
 const DEFAULT_POLL_MS = 20
@@ -178,8 +183,13 @@ export async function createSandboxRunner(
   options: SandboxRunnerOptions = {},
 ): Promise<SandboxRunner> {
   const platform = options.platform ?? process.platform
-  const api = options.api === undefined ? await loadSandboxNativeApi(platform) : options.api
-  const mechanism = options.mechanism ?? 'restricted-token'
+  const api =
+    options.api !== undefined
+      ? options.api
+      : platform === 'win32'
+        ? await loadSandboxNativeApi(platform)
+        : undefined
+  const mechanism = options.mechanism ?? (platform === 'darwin' ? 'seatbelt' : 'restricted-token')
   const capability =
     options.capability ??
     (await probeCapability({
@@ -188,6 +198,8 @@ export async function createSandboxRunner(
       mechanism,
       ...(options.appContainer ? { appContainerName: options.appContainer.name } : {}),
       ...(options.jobFactory ? { jobFactory: options.jobFactory } : {}),
+      ...(options.seatbeltExec ? { seatbeltExec: options.seatbeltExec } : {}),
+      ...(options.seatbeltProbe ? { seatbeltProbe: options.seatbeltProbe } : {}),
     }))
   const integrity =
     options.integrity ?? createIntegrityController({ ...(options.env ? { env: options.env } : {}) })
@@ -206,18 +218,32 @@ export async function createSandboxRunner(
           { reason: 'sandbox.full_access' },
         )
       }
+      if (!capability.available || capability.mechanism === 'none') {
+        const reason =
+          capability.reason ??
+          (platform === 'win32' && !api ? 'sandbox.native_unavailable' : 'sandbox.unavailable')
+        throw new SandboxError(
+          SandboxErrorCode.Unavailable,
+          `The command sandbox is not available (${reason}).`,
+          { reason },
+        )
+      }
+      if (execution.mechanism === 'seatbelt') {
+        return runSeatbeltCommand({
+          execPath: options.seatbeltExec ?? DEFAULT_SEATBELT_EXEC,
+          tempRoot: options.tempRoot ?? tmpdir(),
+          terminateGraceMs: options.terminateGraceMs ?? TERMINATE_GRACE_MS,
+          policy,
+          execution,
+          input,
+          ...(options.processTree ? { processTree: options.processTree } : {}),
+        })
+      }
       if (!api) {
         throw new SandboxError(
           SandboxErrorCode.Unavailable,
           'The command sandbox is not available on this platform.',
           { reason: capability.reason ?? 'sandbox.native_unavailable' },
-        )
-      }
-      if (!capability.available || capability.mechanism === 'none') {
-        throw new SandboxError(
-          SandboxErrorCode.Unavailable,
-          `The command sandbox is not available (${capability.reason ?? 'unknown'}).`,
-          { reason: capability.reason ?? 'sandbox.unavailable' },
         )
       }
       return runSandboxed({

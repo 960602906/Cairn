@@ -937,4 +937,64 @@ describe('createSandboxRunner', () => {
     ])
     expect(test.state.spawns[0]!.appContainer).toEqual({ sid: 5n, capabilitySids: [] })
   })
+
+  it('supports macOS Seatbelt and fails closed when Seatbelt is unavailable', async () => {
+    const test = harness()
+    const unavailable = await createSandboxRunner({
+      platform: 'darwin',
+      tempRoot: test.root,
+      seatbeltProbe: async () => false,
+    })
+    expect(unavailable.capability).toMatchObject({
+      supported: true,
+      available: false,
+      mechanism: 'none',
+      reason: 'sandbox.seatbelt_unavailable',
+      checks: { seatbelt: false },
+    })
+    await expect(
+      unavailable.run(policy('workspace-write', 'none'), {
+        invocation,
+        cwd: test.workspace,
+        env: {},
+        timeoutMs: 1_000,
+      }),
+    ).rejects.toMatchObject({
+      code: 'sandbox.unavailable',
+      params: { reason: 'sandbox.seatbelt_unavailable' },
+    })
+
+    const missingExec = await createSandboxRunner({
+      platform: 'darwin',
+      tempRoot: test.root,
+      seatbeltExec: '/nonexistent/sandbox-exec',
+      seatbeltProbe: async () => true,
+    })
+    await expect(
+      missingExec.run(policy('workspace-write', 'none'), {
+        invocation,
+        cwd: test.workspace,
+        env: {},
+        timeoutMs: 1_000,
+      }),
+    ).rejects.toMatchObject({ code: 'sandbox.spawn_failed' })
+
+    const winMissingApi = await createSandboxRunner({
+      platform: 'win32',
+      api: null,
+      tempRoot: test.root,
+      capability: availableCapability,
+    })
+    await expect(
+      winMissingApi.run(policy('workspace-write', 'none'), {
+        invocation,
+        cwd: test.workspace,
+        env: {},
+        timeoutMs: 1_000,
+      }),
+    ).rejects.toMatchObject({
+      code: 'sandbox.unavailable',
+      params: { reason: 'sandbox.native_unavailable' },
+    })
+  })
 })

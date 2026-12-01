@@ -7,7 +7,7 @@ import type { ShellInvocation } from '../invocation.js'
 
 export type SandboxProfile = 'read-only' | 'workspace-write' | 'danger-full-access'
 export type SandboxNetwork = 'none' | 'internet' | 'private'
-export type SandboxMechanism = 'restricted-token' | 'appcontainer' | 'none'
+export type SandboxMechanism = 'restricted-token' | 'appcontainer' | 'seatbelt' | 'none'
 export type SandboxUnavailableBehavior = 'deny' | 'ask'
 
 export interface SandboxPolicy {
@@ -35,6 +35,7 @@ export interface SandboxCapability {
     readonly lowIntegrity: boolean
     readonly jobObject: boolean
     readonly appContainer: boolean
+    readonly seatbelt?: boolean | undefined
   }
   readonly reason?: string | undefined
 }

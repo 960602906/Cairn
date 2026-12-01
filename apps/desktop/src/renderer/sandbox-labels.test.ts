@@ -22,6 +22,15 @@ describe('sandboxLabels', () => {
     expect(labels.summary).toBe('沙箱：工作区可写 · 无网络')
     expect(labels.warning).toBeUndefined()
     expect(labels.reason).toBeUndefined()
+
+    const mac = sandboxLabels(
+      t,
+      execution({ mechanism: 'seatbelt', networkIsolated: true, network: 'private' }),
+    )
+    expect(mac.mechanism).toBe('Seatbelt')
+    expect(mac.network).toBe('本地网络')
+    expect(mac.summary).toBe('沙箱：工作区可写 · 本地网络')
+    expect(mac.warning).toBeUndefined()
   })
 
   it('warns that the restricted-token mechanism cannot isolate the network', () => {

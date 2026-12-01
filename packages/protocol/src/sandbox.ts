@@ -34,8 +34,8 @@ export const SandboxPolicy = z.object({
 })
 export type SandboxPolicy = z.infer<typeof SandboxPolicy>
 
-/** 实际使用的隔离机制：受限令牌、实验性 AppContainer，或未使用沙箱。 */
-export const SandboxMechanism = z.enum(['restricted-token', 'appcontainer', 'none'])
+/** 实际使用的隔离机制：Windows 受限令牌、实验性 AppContainer、macOS Seatbelt，或未使用沙箱。 */
+export const SandboxMechanism = z.enum(['restricted-token', 'appcontainer', 'seatbelt', 'none'])
 export type SandboxMechanism = z.infer<typeof SandboxMechanism>
 
 /**
@@ -57,9 +57,9 @@ export type SandboxExecution = z.infer<typeof SandboxExecution>
 
 /** 沙箱能力探测结果（诊断用，不包含项目内容、用户名或凭据）。 */
 export const SandboxCapability = z.object({
-  /** Windows 上所需能力都可用时为 true；其他平台为 false。 */
+  /** 所需能力都可用时为 true；其他平台或探测失败为 false。 */
   available: z.boolean(),
-  /** 当前平台是否支持 M5 的命令沙箱（目前只有 Windows）。 */
+  /** 当前平台是否支持命令沙箱（目前支持 Windows 与 macOS）。 */
   supported: z.boolean(),
   mechanism: SandboxMechanism,
   networkIsolated: z.boolean(),
@@ -68,6 +68,7 @@ export const SandboxCapability = z.object({
     lowIntegrity: z.boolean(),
     jobObject: z.boolean(),
     appContainer: z.boolean(),
+    seatbelt: z.boolean().optional(),
   }),
   reason: z.string().optional(),
 })
@@ -84,7 +85,7 @@ export type SandboxUnavailableBehavior = z.infer<typeof SandboxUnavailableBehavi
 export const SandboxStatus = z.object({
   /** 记录平台，便于诊断区分“没有实现”与“实现不可用”（M6-05）。 */
   platform: z.enum(['win32', 'darwin', 'linux', 'other']),
-  mechanism: z.enum(['restricted-token', 'appcontainer']),
+  mechanism: z.enum(['restricted-token', 'appcontainer', 'seatbelt']),
   policy: SandboxPolicy,
   unavailable: SandboxUnavailableBehavior,
   capability: SandboxCapability,

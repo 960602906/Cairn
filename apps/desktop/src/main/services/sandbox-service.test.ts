@@ -36,7 +36,9 @@ function setup(
     settings?: Partial<Settings>
     env?: NodeJS.ProcessEnv
     platform?: NodeJS.Platform
-    probe?: (mechanism: 'restricted-token' | 'appcontainer') => Promise<SandboxCapability>
+    probe?: (
+      mechanism: 'restricted-token' | 'appcontainer' | 'seatbelt',
+    ) => Promise<SandboxCapability>
     createRunner?: () => Promise<SandboxRunner>
     api?: () => Promise<SandboxNativeApi | undefined>
   } = {},
@@ -281,5 +283,42 @@ describe('createSandboxService', () => {
       api: async () => undefined,
     })
     await expect(missingApi.service.cleanup()).resolves.toBeUndefined()
+  })
+
+  it('uses Seatbelt on macOS and marks probe failures as supported but unavailable', async () => {
+    const probe = vi.fn(async () =>
+      capability({
+        mechanism: 'seatbelt',
+        networkIsolated: true,
+        checks: {
+          restrictedToken: false,
+          lowIntegrity: false,
+          jobObject: false,
+          appContainer: false,
+          seatbelt: true,
+        },
+      }),
+    )
+    const mac = setup({ platform: 'darwin', probe })
+    expect(await mac.service.diagnostics()).toMatchObject({
+      platform: 'darwin',
+      mechanism: 'seatbelt',
+      capability: { mechanism: 'seatbelt', networkIsolated: true },
+    })
+    expect(probe).toHaveBeenCalledWith('seatbelt')
+
+    const failedMac = setup({
+      platform: 'darwin',
+      probe: async () => {
+        throw new Error('boom')
+      },
+    })
+    expect(await failedMac.service.capability()).toMatchObject({
+      supported: true,
+      available: false,
+      mechanism: 'none',
+      checks: { seatbelt: false },
+      reason: 'sandbox.probe_failed',
+    })
   })
 })

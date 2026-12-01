@@ -22,18 +22,17 @@ const { probeCapability } = await import('./probe.js')
 describe('probeCapability 的默认参数', () => {
   it('不传平台时使用当前平台，不传 api 时按平台加载', async () => {
     const capability = await probeCapability({ api: null })
-    // 只有 Windows 有命令沙箱；其他平台按不支持的平台返回原因
     if (process.platform === 'win32') {
       expect(capability).toMatchObject({ supported: true, reason: 'sandbox.native_unavailable' })
+    } else if (process.platform === 'darwin') {
+      expect(capability).toMatchObject({ supported: true })
     } else {
       expect(capability).toMatchObject({
         supported: false,
         reason:
           process.platform === 'linux'
             ? 'sandbox.platform_unsupported_linux'
-            : process.platform === 'darwin'
-              ? 'sandbox.platform_unsupported_macos'
-              : 'sandbox.platform_unsupported',
+            : 'sandbox.platform_unsupported',
       })
     }
     expect(loadCalls).toEqual([])

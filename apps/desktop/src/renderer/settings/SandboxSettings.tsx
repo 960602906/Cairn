@@ -23,7 +23,8 @@ import { useSettingsData } from './settings-data-cache.js'
 const PROFILE_OPTIONS: readonly SandboxDefaultProfile[] = ['read-only', 'workspace-write']
 const NETWORK_OPTIONS: readonly SandboxNetwork[] = ['none', 'internet', 'private']
 const UNAVAILABLE_OPTIONS: readonly SandboxUnavailableBehavior[] = ['deny', 'ask']
-const CHECK_KEYS = ['restrictedToken', 'lowIntegrity', 'jobObject', 'appContainer'] as const
+const WINDOWS_CHECK_KEYS = ['restrictedToken', 'lowIntegrity', 'jobObject', 'appContainer'] as const
+const DARWIN_CHECK_KEYS = ['seatbelt'] as const
 
 function CapabilityPanel({ status }: { readonly status: SandboxStatus | 'loading' | 'failed' }) {
   const { t } = useTranslation('settings')
@@ -65,6 +66,8 @@ function CapabilityPanel({ status }: { readonly status: SandboxStatus | 'loading
     ? tc(`sandbox.network.${status.policy.network}`)
     : tc('sandbox.network.notIsolated')
 
+  const checkKeys = status.platform === 'darwin' ? DARWIN_CHECK_KEYS : WINDOWS_CHECK_KEYS
+
   return (
     <div
       data-testid="sandbox-capability"
@@ -100,8 +103,8 @@ function CapabilityPanel({ status }: { readonly status: SandboxStatus | 'loading
             {t('general.sandbox.status.checks')}
           </span>
           <ul className="grid grid-cols-2 gap-x-4 gap-y-1">
-            {CHECK_KEYS.map((key) => {
-              const ok = capability.checks[key]
+            {checkKeys.map((key) => {
+              const ok = Boolean(capability.checks[key])
               return (
                 <li key={key} className="flex items-center gap-1.5 text-note text-muted">
                   {ok ? (
@@ -169,7 +172,9 @@ export function SandboxSettings() {
         hint={t(
           mechanism === 'appcontainer'
             ? 'general.sandbox.network.hintAppContainer'
-            : 'general.sandbox.network.hintRestricted',
+            : mechanism === 'seatbelt'
+              ? 'general.sandbox.network.hintSeatbelt'
+              : 'general.sandbox.network.hintRestricted',
         )}
       >
         <SegmentedControl
