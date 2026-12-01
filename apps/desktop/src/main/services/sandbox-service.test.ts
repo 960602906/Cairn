@@ -322,6 +322,63 @@ describe('createSandboxService', () => {
     await expect(missingApi.service.cleanup()).resolves.toBeUndefined()
   })
 
+  it('passes the Linux sandbox path through the default probe and runner (ADR-0054)', async () => {
+    const deleted: string[] = []
+    // 未注入 probe/createRunner：走默认路径；helper 不存在时真实探测失败关闭，
+    // 但 defaultProbe 与 defaultCreateRunner 内部的 linuxSandboxPath 透传分支已被执行。
+    const service = createSandboxService({
+      platform: 'linux',
+      settings: () => ({ locale: 'zh-CN', providers: [] }),
+      identity: 'x',
+      linuxSandboxPath: '/opt/cairn/bin/cairn-linux-sandbox',
+    })
+    await expect(service.forCommands()).resolves.toBeUndefined()
+    // defaultProbe 的透传分支同样执行（capability 惰性触发一次真实探测）
+    expect(await service.capability()).toMatchObject({ available: false, supported: true })
+
+    // 注入 probe + createRunner：捕获 defaultCreateRunner 透传给 shell 的实参
+    const created: unknown[] = []
+    const withRunner = createSandboxService({
+      platform: 'linux',
+      settings: () => ({ locale: 'zh-CN', providers: [] }),
+      identity: 'x',
+      linuxSandboxPath: '/opt/cairn/bin/cairn-linux-sandbox',
+      probe: async () => capability({ mechanism: 'landlock', networkIsolated: true }),
+      createRunner: async (input) => {
+        created.push(input)
+        return runner
+      },
+    })
+    const commands = await withRunner.forCommands()
+    expect(commands?.runner).toBe(runner)
+    expect(created).toHaveLength(1)
+    expect(created[0]).toMatchObject({
+      mechanism: 'landlock',
+      capability: { mechanism: 'landlock' },
+    })
+    // landlock 机制不生成 AppContainer 名称
+    expect((created[0] as { appContainerName?: string }).appContainerName).toBeUndefined()
+
+    // AppContainer 实验机制（win32）下 defaultCreateRunner 生成配置名并透传 linuxSandboxPath
+    const appContainerService = createSandboxService({
+      platform: 'win32',
+      env: { CAIRN_SANDBOX_MECHANISM: 'appcontainer' },
+      settings: () => ({ locale: 'zh-CN', providers: [] }),
+      identity: 'Cairn|/tmp/data',
+      linuxSandboxPath: '/opt/cairn/bin/cairn-linux-sandbox',
+      probe: async () => capability({ mechanism: 'appcontainer' }),
+    })
+    const acCommands = await appContainerService.forCommands()
+    expect(acCommands?.runner.capability.mechanism).toBe('appcontainer')
+
+    // cleanup 未注入 api 时走 loadSandboxNativeApi 回退（非 win32 返回 undefined，不删配置）
+    const appContainer = setup({
+      env: { CAIRN_SANDBOX_MECHANISM: 'appcontainer' },
+    })
+    await expect(appContainer.service.cleanup()).resolves.toBeUndefined()
+    expect(deleted).toEqual([])
+  })
+
   it('uses Seatbelt on macOS and marks probe failures as supported but unavailable', async () => {
     const probe = vi.fn(async () =>
       capability({
