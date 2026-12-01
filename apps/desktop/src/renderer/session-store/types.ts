@@ -55,6 +55,11 @@ import type {
   ReasoningEffort,
   RunInspectResult,
   SandboxStatus,
+  SchedulePreview,
+  ScheduleSpec,
+  ScheduledTask,
+  ScheduledTaskCreate,
+  ScheduledTaskUpdate,
   SessionSummary,
   Settings,
   SettingsPatch,
@@ -161,6 +166,9 @@ export interface SessionState {
   readonly activityError: ErrorInfo | undefined
   /** 自动修复监视（M8-02）：全局暂停、监视列表与最近的任务；读取之前为 undefined。 */
   readonly autofix: AutoFixStatus | undefined
+  /** 定时任务（ADR-0053）；读取之前为空数组。 */
+  readonly schedule: readonly ScheduledTask[]
+  readonly scheduleLoaded: boolean
   /** 后台命令（M4-14）：跨会话的活动进程与已结束记录。 */
   readonly commands: readonly BackgroundCommand[]
   readonly commandsLoading: boolean
@@ -521,6 +529,16 @@ export interface SessionActions {
   }): Promise<AutoFixStatus | undefined>
   /** 停止监视并清理它的工作区与任务记录（M8-02）；开启由会话里的 Agent 完成。 */
   removeAutoFixWatch(watchId: string): Promise<AutoFixStatus | undefined>
+  /** 定时任务（ADR-0053）；变化时主进程推送 `schedule.changed`。 */
+  refreshSchedule(): Promise<void>
+  createSchedule(input: ScheduledTaskCreate): Promise<Outcome<ScheduledTask>>
+  updateSchedule(input: ScheduledTaskUpdate): Promise<Outcome<ScheduledTask>>
+  removeSchedule(taskId: string): Promise<Outcome<void>>
+  setScheduleEnabled(taskId: string, enabled: boolean): Promise<Outcome<ScheduledTask>>
+  /** 立即触发一次；不改变下一次计划时间。 */
+  runScheduleNow(taskId: string): Promise<Outcome<{ sessionId?: string | undefined }>>
+  /** 校验计划并返回未来三次触发时间。 */
+  previewSchedule(spec: ScheduleSpec): Promise<Outcome<SchedulePreview>>
   /** 保存的全局与项目权限规则（M2-11）；失败时返回 undefined。 */
   permissionRules(): Promise<PermissionRuleEntry[] | undefined>
   /** 手动添加一条权限规则（M2-11）；失败时返回 undefined。 */

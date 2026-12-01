@@ -24,7 +24,13 @@ import {
   type AutoFixJobRecord,
   type CreateAutoFixJobInput,
   type CreateWatchInput,
+  type CreateScheduledTaskInput,
+  type CreateScheduledTaskRunInput,
   type PullRequestWatchRecord,
+  type ScheduledTaskRecord,
+  type ScheduledTaskRunRecord,
+  type UpdateScheduledTaskInput,
+  type UpdateScheduledTaskRunInput,
   type UpdateAutoFixJobInput,
   type UpdateWatchInput,
   type ChangeSetFileRecord,
@@ -80,6 +86,8 @@ interface State {
   commandOutputs: Map<string, BackgroundCommandOutput>
   watches: Map<string, PullRequestWatchRecord>
   autoFixJobs: Map<string, AutoFixJobRecord>
+  scheduledTasks: Map<string, ScheduledTaskRecord>
+  scheduledTaskRuns: Map<string, ScheduledTaskRunRecord>
 }
 
 const prefKey = (scope: string, source: string, name: string) => `${scope}\0${source}\0${name}`
@@ -108,6 +116,8 @@ function cloneState(state: State): State {
     commandOutputs: new Map(state.commandOutputs),
     watches: new Map(state.watches),
     autoFixJobs: new Map(state.autoFixJobs),
+    scheduledTasks: new Map(state.scheduledTasks),
+    scheduledTaskRuns: new Map(state.scheduledTaskRuns),
   }
 }
 
@@ -140,6 +150,8 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
     commandOutputs: new Map(),
     watches: new Map(),
     autoFixJobs: new Map(),
+    scheduledTasks: new Map(),
+    scheduledTaskRuns: new Map(),
   }
   let closed = false
 
@@ -1228,6 +1240,182 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
               updatedAt: now(),
             })
             count++
+          }
+          return count
+        },
+      },
+    },
+
+    scheduledTasks: {
+      list() {
+        return [...live().scheduledTasks.values()]
+          .sort((a, b) => b.createdAt - a.createdAt || b.taskId.localeCompare(a.taskId))
+          .map(copy)
+      },
+      get(taskId) {
+        const record = live().scheduledTasks.get(taskId)
+        return record && copy(record)
+      },
+      nextDue() {
+        const record = [...live().scheduledTasks.values()]
+          .filter((task) => task.enabled && task.nextRunAt !== undefined)
+          .sort(
+            (a, b) => (a.nextRunAt ?? 0) - (b.nextRunAt ?? 0) || a.taskId.localeCompare(b.taskId),
+          )[0]
+        return record && copy(record)
+      },
+      create(input: CreateScheduledTaskInput) {
+        const s = live()
+        if (s.scheduledTasks.has(input.taskId)) {
+          throw new StorageError(StorageErrorCode.Conflict, { taskId: input.taskId })
+        }
+        const at = now()
+        const record: ScheduledTaskRecord = {
+          taskId: input.taskId,
+          title: input.title,
+          projectPath: input.projectPath,
+          prompt: input.prompt,
+          ...(input.agent === undefined ? {} : { agent: input.agent }),
+          ...(input.model === undefined ? {} : { model: input.model }),
+          permissionMode: input.permissionMode,
+          spec: input.spec,
+          enabled: input.enabled,
+          ...(input.nextRunAt === undefined ? {} : { nextRunAt: input.nextRunAt }),
+          runCount: 0,
+          createdAt: at,
+          updatedAt: at,
+        }
+        s.scheduledTasks.set(record.taskId, record)
+        return copy(record)
+      },
+      update(taskId: string, patch: UpdateScheduledTaskInput) {
+        const s = live()
+        const current = s.scheduledTasks.get(taskId)
+        if (!current) throw new StorageError(StorageErrorCode.NotFound, { taskId })
+        const agent =
+          patch.agent === undefined ? current.agent : patch.agent === null ? undefined : patch.agent
+        const model =
+          patch.model === undefined ? current.model : patch.model === null ? undefined : patch.model
+        const nextRunAt =
+          patch.nextRunAt === undefined
+            ? current.nextRunAt
+            : patch.nextRunAt === null
+              ? undefined
+              : patch.nextRunAt
+        const lastRunAt = patch.lastRunAt ?? current.lastRunAt
+        const lastStatus = patch.lastStatus ?? current.lastStatus
+        const lastSessionId = patch.lastSessionId ?? current.lastSessionId
+        const next: ScheduledTaskRecord = {
+          taskId: current.taskId,
+          title: patch.title ?? current.title,
+          projectPath: patch.projectPath ?? current.projectPath,
+          prompt: patch.prompt ?? current.prompt,
+          ...(agent === undefined ? {} : { agent }),
+          ...(model === undefined ? {} : { model }),
+          permissionMode: patch.permissionMode ?? current.permissionMode,
+          spec: patch.spec ?? current.spec,
+          enabled: patch.enabled ?? current.enabled,
+          ...(nextRunAt === undefined ? {} : { nextRunAt }),
+          ...(lastRunAt === undefined ? {} : { lastRunAt }),
+          ...(lastStatus === undefined ? {} : { lastStatus }),
+          ...(lastSessionId === undefined ? {} : { lastSessionId }),
+          runCount: patch.runCount ?? current.runCount,
+          createdAt: current.createdAt,
+          updatedAt: now(),
+        }
+        s.scheduledTasks.set(taskId, next)
+        return copy(next)
+      },
+      remove(taskId) {
+        const s = live()
+        if (!s.scheduledTasks.has(taskId)) {
+          throw new StorageError(StorageErrorCode.NotFound, { taskId })
+        }
+        s.scheduledTasks.delete(taskId)
+        for (const [runId, run] of s.scheduledTaskRuns) {
+          if (run.taskId === taskId) s.scheduledTaskRuns.delete(runId)
+        }
+      },
+      runs: {
+        create(input: CreateScheduledTaskRunInput) {
+          const s = live()
+          if (!s.scheduledTasks.has(input.taskId)) {
+            throw new StorageError(StorageErrorCode.NotFound, { taskId: input.taskId })
+          }
+          if (s.scheduledTaskRuns.has(input.runId)) {
+            throw new StorageError(StorageErrorCode.Conflict, { runId: input.runId })
+          }
+          const record: ScheduledTaskRunRecord = {
+            runId: input.runId,
+            taskId: input.taskId,
+            scheduledFor: input.scheduledFor,
+            ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
+            status: input.status,
+            ...(input.detail === undefined ? {} : { detail: input.detail }),
+            startedAt: now(),
+            ...(input.finishedAt === undefined ? {} : { finishedAt: input.finishedAt }),
+          }
+          s.scheduledTaskRuns.set(record.runId, record)
+          return copy(record)
+        },
+        update(runId: string, patch: UpdateScheduledTaskRunInput) {
+          const s = live()
+          const current = s.scheduledTaskRuns.get(runId)
+          if (!current) throw new StorageError(StorageErrorCode.NotFound, { runId })
+          const sessionId = patch.sessionId === undefined ? current.sessionId : patch.sessionId
+          const detail =
+            patch.detail === undefined
+              ? current.detail
+              : patch.detail === null
+                ? undefined
+                : patch.detail
+          const finishedAt = patch.finishedAt ?? current.finishedAt
+          const next: ScheduledTaskRunRecord = {
+            runId: current.runId,
+            taskId: current.taskId,
+            scheduledFor: current.scheduledFor,
+            ...(sessionId === undefined ? {} : { sessionId }),
+            status: patch.status ?? current.status,
+            ...(detail === undefined ? {} : { detail }),
+            startedAt: current.startedAt,
+            ...(finishedAt === undefined ? {} : { finishedAt }),
+          }
+          s.scheduledTaskRuns.set(runId, next)
+          return copy(next)
+        },
+        get(runId) {
+          const record = live().scheduledTaskRuns.get(runId)
+          return record && copy(record)
+        },
+        list(taskId, limit = 20) {
+          return [...live().scheduledTaskRuns.values()]
+            .filter((run) => run.taskId === taskId)
+            .sort((a, b) => b.startedAt - a.startedAt || b.runId.localeCompare(a.runId))
+            .slice(0, Math.max(0, limit))
+            .map(copy)
+        },
+        activeForTask(taskId) {
+          const record = [...live().scheduledTaskRuns.values()]
+            .filter((run) => run.taskId === taskId && run.status === 'running')
+            .sort((a, b) => b.startedAt - a.startedAt)[0]
+          return record && copy(record)
+        },
+        countRunning() {
+          return [...live().scheduledTaskRuns.values()].filter((run) => run.status === 'running')
+            .length
+        },
+        interruptRunning() {
+          const s = live()
+          let count = 0
+          for (const [runId, run] of s.scheduledTaskRuns) {
+            if (run.status !== 'running') continue
+            s.scheduledTaskRuns.set(runId, {
+              ...run,
+              status: 'error',
+              detail: run.detail ?? 'interrupted',
+              finishedAt: now(),
+            })
+            count += 1
           }
           return count
         },

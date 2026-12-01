@@ -30,6 +30,7 @@ import {
 import type { z } from 'zod'
 import type { CredentialCommands } from './credential-store.js'
 import type { SessionEventService } from './event-service.js'
+import type { ScheduleService } from './schedule-service.js'
 import type { ProjectCommands } from './project-service.js'
 import type { FileCommands } from './file-service.js'
 import type { MentionCommands } from './mention-service.js'
@@ -270,6 +271,13 @@ export interface RendererGatewayOptions {
   readonly autofix: AutoFixCommands & {
     readonly subscribe: (listener: () => void) => () => void
   }
+  /** 定时任务（ADR-0053）：任务管理、计划预览与状态推送。 */
+  readonly schedule: Pick<
+    ScheduleService,
+    'list' | 'create' | 'update' | 'remove' | 'setEnabled' | 'runNow' | 'preview'
+  > & {
+    readonly subscribe: (listener: () => void) => () => void
+  }
   /** 运行检查器（M4-04）：运行树、上下文快照与生效设置。 */
   readonly inspect: InspectCommands
   /** 活动中心（M4-06）：跨会话快照与就地审批。 */
@@ -360,7 +368,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
   const { hub, mentions, attachments } = options
   const { agents, teams, activity, changeSets } = options
   const { sandbox } = options
-  const { update, autofix } = options
+  const { update, autofix, schedule } = options
   const backgroundCommands = options.backgroundCommands
   const frameMs = options.frameMs ?? DEFAULT_FRAME_MS
   const connections = new Set<{
@@ -373,6 +381,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
     mcpStatus: (event: z.output<typeof McpStatusEvent>) => void
     updateStatus: (status: UpdateStatus) => void
     autoFixChanged: () => void
+    scheduleChanged: () => void
     close: () => void
   }>()
 
@@ -399,6 +408,9 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
   })
   const unsubscribeAutoFix = autofix.subscribe(() => {
     for (const connection of connections) connection.autoFixChanged()
+  })
+  const unsubscribeSchedule = schedule.subscribe(() => {
+    for (const connection of connections) connection.scheduleChanged()
   })
 
   return {
@@ -693,6 +705,16 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       endpoint.handle('autofix.watch.remove', (params) => autofix.removeWatch(params))
       endpoint.handle('autofix.pause', (params) => autofix.setPaused(params))
 
+      endpoint.handle('schedule.list', () => ({ tasks: schedule.list() }))
+      endpoint.handle('schedule.create', (params) => schedule.create(params))
+      endpoint.handle('schedule.update', (params) => schedule.update(params))
+      endpoint.handle('schedule.remove', (params) => schedule.remove(params.taskId))
+      endpoint.handle('schedule.setEnabled', (params) =>
+        schedule.setEnabled(params.taskId, params.enabled),
+      )
+      endpoint.handle('schedule.runNow', (params) => schedule.runNow(params.taskId))
+      endpoint.handle('schedule.preview', (params) => schedule.preview(params.spec))
+
       endpoint.handle('session.subscribe', ({ sessionId, afterSeq }) => {
         // 读取与登记在同一个同步步骤中完成，期间不会有新事件发布
         const backfill = events.readAfter(sessionId, afterSeq)
@@ -765,6 +787,10 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
           if (closed) return
           endpoint.emit('autofix.changed', {})
         },
+        scheduleChanged() {
+          if (closed) return
+          endpoint.emit('schedule.changed', {})
+        },
         close() {
           if (closed) return
           closed = true
@@ -797,6 +823,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       unsubscribeCommands()
       unsubscribeUpdate()
       unsubscribeAutoFix()
+      unsubscribeSchedule()
       for (const connection of [...connections]) connection.close()
     },
   }

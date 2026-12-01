@@ -4,6 +4,7 @@ import {
   createEndpoint,
   MainForRenderer,
   RendererForMain,
+  RpcError,
   type EventEnvelope,
   type RunInspectResult,
   type RpcChannel,
@@ -132,8 +133,19 @@ const activityListeners = new Set<() => void>()
 const commandListeners = new Set<(commandId: string) => void>()
 const updateListeners = new Set<(status: UpdateStatus) => void>()
 const autoFixListeners = new Set<() => void>()
+const scheduleListeners = new Set<() => void>()
 
 const AUTO_FIX_STATUS = { paused: false, watches: [], jobs: [] }
+
+const scheduleCommands = {
+  list: vi.fn(() => [] as unknown[]),
+  create: vi.fn(),
+  update: vi.fn(),
+  remove: vi.fn(() => ({})),
+  setEnabled: vi.fn(),
+  runNow: vi.fn(() => ({})),
+  preview: vi.fn(() => ({ runs: [] })),
+}
 
 const INSPECT_RESULT: RunInspectResult = {
   tree: {
@@ -571,6 +583,13 @@ function setup(
         return () => autoFixListeners.delete(listener)
       }),
     },
+    schedule: {
+      ...scheduleCommands,
+      subscribe: vi.fn((listener: () => void) => {
+        scheduleListeners.add(listener)
+        return () => scheduleListeners.delete(listener)
+      }),
+    } as unknown as RendererGatewayOptions['schedule'],
     inspect,
     activity,
     backgroundCommands,
@@ -835,6 +854,89 @@ describe('createRendererGateway: subscribe', () => {
     service.publish([user('s1', 'u3')])
     await vi.advanceTimersByTimeAsync(0)
     expect(pushed.map(seqs)).toEqual([[3]])
+  })
+})
+
+describe('createRendererGateway: schedule (ADR-0053)', () => {
+  const task = {
+    taskId: 't1',
+    title: '定时整理',
+    projectPath: '/work',
+    prompt: '整理提交',
+    permissionMode: 'read-only' as const,
+    spec: { kind: 'cron' as const, expression: '0 9 * * *' },
+    enabled: true,
+    runCount: 0,
+    createdAt: 1,
+    updatedAt: 1,
+  }
+
+  it('forwards schedule requests and pushes schedule.changed', async () => {
+    const { client } = setup()
+    const changes: unknown[] = []
+    client.on('schedule.changed', (payload) => changes.push(payload))
+
+    scheduleCommands.list.mockReturnValueOnce([task])
+    const listed = await client.request('schedule.list', {})
+    expect(listed.tasks).toEqual([task])
+
+    scheduleCommands.setEnabled.mockReturnValueOnce(task)
+    await client.request('schedule.setEnabled', { taskId: 't1', enabled: true })
+    expect(scheduleCommands.setEnabled).toHaveBeenCalledWith('t1', true)
+
+    scheduleListeners.forEach((listener) => listener())
+    await vi.advanceTimersByTimeAsync(0)
+    expect(changes).toEqual([{}])
+  })
+
+  it('applies defaults and rejects malformed params before the service', async () => {
+    const { client } = setup()
+    scheduleCommands.create.mockReturnValueOnce(task)
+    await client.request('schedule.create', {
+      title: '任务',
+      projectPath: '/work',
+      prompt: '整理',
+      spec: { kind: 'cron', expression: '0 9 * * *' },
+    })
+    expect(scheduleCommands.create).toHaveBeenCalledWith({
+      title: '任务',
+      projectPath: '/work',
+      prompt: '整理',
+      spec: { kind: 'cron', expression: '0 9 * * *' },
+      permissionMode: 'read-only',
+      enabled: true,
+    })
+
+    await expect(
+      client.request('schedule.create', {
+        title: '',
+        projectPath: 'relative',
+        prompt: '',
+        spec: { kind: 'cron', expression: '' },
+      }),
+    ).rejects.toMatchObject({ code: 'rpc.invalid_params' })
+    await expect(
+      client.request('schedule.preview', { spec: { kind: 'once', at: -1 } }),
+    ).rejects.toMatchObject({ code: 'rpc.invalid_params' })
+    await expect(client.request('schedule.runNow', { taskId: '' })).rejects.toMatchObject({
+      code: 'rpc.invalid_params',
+    })
+    expect(scheduleCommands.create).toHaveBeenCalledTimes(1)
+  })
+
+  it('forwards schedule service errors', async () => {
+    const { client } = setup()
+    scheduleCommands.create.mockImplementationOnce(() => {
+      throw new RpcError('schedule.untrusted_project', { projectPath: '/nowhere' })
+    })
+    await expect(
+      client.request('schedule.create', {
+        title: '任务',
+        projectPath: '/nowhere',
+        prompt: '整理',
+        spec: { kind: 'cron', expression: '0 9 * * *' },
+      }),
+    ).rejects.toMatchObject({ code: 'schedule.untrusted_project' })
   })
 })
 
@@ -1775,6 +1877,9 @@ describe('createRendererGateway: commands and lifecycle', () => {
       sandbox,
       update,
       autofix: { subscribe: () => () => undefined } as unknown as RendererGatewayOptions['autofix'],
+      schedule: {
+        subscribe: () => () => undefined,
+      } as unknown as RendererGatewayOptions['schedule'],
       inspect: {} as unknown as InspectCommands,
       activity: { subscribe: () => () => undefined } as unknown as ActivityCommands,
       backgroundCommands,

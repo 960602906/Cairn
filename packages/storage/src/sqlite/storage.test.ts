@@ -61,6 +61,7 @@ describe('openSqliteStorage', () => {
         '0025_session-pinning',
         '0026_session-search',
         '0027_auto-fix-git-base',
+        '0028_scheduled-tasks',
       ],
     })
     storage.close()
@@ -92,6 +93,8 @@ describe('openSqliteStorage', () => {
       'provider_configs',
       'pull_request_watches',
       'run_snapshots',
+      'scheduled_task_runs',
+      'scheduled_tasks',
       'schema_meta',
       'schema_migrations',
       'session_search_fts',
@@ -119,6 +122,22 @@ describe('openSqliteStorage', () => {
       { ...userEvent('s1', 1), parentRunId: 'run-0', turnId: 't1', stepId: 'st1' },
       userEvent('s1', 2, '你好'),
     ])
+    first.scheduledTasks.create({
+      taskId: 'st1',
+      title: '每日整理',
+      projectPath: '/work/demo',
+      prompt: '整理提交',
+      permissionMode: 'read-only',
+      spec: { kind: 'cron', expression: '0 9 * * *' },
+      enabled: true,
+      nextRunAt: 999,
+    })
+    first.scheduledTasks.runs.create({
+      runId: 'sr1',
+      taskId: 'st1',
+      scheduledFor: 999,
+      status: 'running',
+    })
     first.close()
 
     const second = openSqliteStorage({ file })
@@ -133,6 +152,16 @@ describe('openSqliteStorage', () => {
       userEvent('s1', 2, '你好'),
     ])
     expect(second.events.maxSeq('s1')).toBe(2)
+    expect(second.scheduledTasks.get('st1')).toMatchObject({
+      taskId: 'st1',
+      title: '每日整理',
+      enabled: true,
+      nextRunAt: 999,
+      spec: { kind: 'cron', expression: '0 9 * * *' },
+    })
+    expect(second.scheduledTasks.runs.list('st1')).toMatchObject([
+      { runId: 'sr1', taskId: 'st1', scheduledFor: 999, status: 'running' },
+    ])
     second.close()
   })
 
@@ -232,6 +261,7 @@ describe('openSqliteStorage', () => {
       '0025_session-pinning',
       '0026_session-search',
       '0027_auto-fix-git-base',
+      '0028_scheduled-tasks',
     ])
     expect(storage.projects.get('p1')?.enableProjectSkills).toBe(true)
     storage.close()

@@ -28,6 +28,7 @@ import {
 } from './session-store/helpers.js'
 import { createSessionsSlice } from './session-store/sessions-slice.js'
 import { createSettingsSlice } from './session-store/settings-slice.js'
+import { createScheduleSlice } from './session-store/schedule-slice.js'
 import type {
   SessionActions,
   SessionState,
@@ -91,6 +92,7 @@ export function createSessionStore(api: MainApi): SessionStore {
     sessionsSlice = createSessionsSlice(ctx, workspaceSlice.loaders)
     const catalogActions = createCatalogSlice(ctx)
     const settingsActions = createSettingsSlice(ctx)
+    const scheduleActions = createScheduleSlice(ctx)
 
     return {
       ...createInitialSessionState(),
@@ -98,6 +100,7 @@ export function createSessionStore(api: MainApi): SessionStore {
       ...workspaceSlice.actions,
       ...catalogActions,
       ...settingsActions,
+      ...scheduleActions,
 
       clearError: () => set({ error: undefined }),
 
@@ -155,6 +158,9 @@ export function createSessionStore(api: MainApi): SessionStore {
   })
   const _offAutoFix = api.on('autofix.changed', () => {
     void store.getState().refreshAutofix()
+  })
+  const _offSchedule = api.on('schedule.changed', () => {
+    void store.getState().refreshSchedule()
   })
   const _offUpdate = api.on('update.status', (status) => {
     store.setState({ updateStatus: status })

@@ -1,0 +1,606 @@
+/**
+ * 定时任务服务（ADR-0053）：应用运行期间在主进程里按计划发起无人值守会话。
+ *
+ * - 只为最早到期的启用任务设置一个定时器；每次触发、创建、编辑、启停与启动后都从当前
+ *   时间重算 `next_run_at`，避免休眠、时钟回拨与重启造成漂移或重复。
+ * - 到点后新建 `scheduled` 会话并发送任务的预设 Prompt；同一任务重叠时跳过，全局并发
+ *   有上限。
+ * - 一次性任务触发后自动停用；应用关闭期间不补跑。
+ * - 不依赖 Electron：存储、会话、事件、时钟与定时器全部注入，便于单测。
+ */
+import { randomUUID } from 'node:crypto'
+import {
+  CronError,
+  nextCronOccurrence,
+  nextCronOccurrences,
+  systemCronClock,
+  type CronClock,
+} from '@cairn/core'
+import {
+  RpcError,
+  SCHEDULE_MAX_TASKS,
+  ScheduleErrorCode,
+  type EventEnvelope,
+  type PermissionMode,
+  type SchedulePreview,
+  type ScheduleSpec,
+  type ScheduledTask,
+  type ScheduledTaskCreate,
+  type ScheduledTaskUpdate,
+} from '@cairn/protocol'
+import type {
+  ScheduledTaskRecord,
+  ScheduledTaskRunRecord,
+  ScheduledTaskStatus,
+  Storage,
+} from '@cairn/storage'
+import type { SessionEventService } from './event-service.js'
+import type { SessionManager } from './session-manager.js'
+
+/** `setTimeout` 的最大延迟（约 24.8 天）；更远的任务分段重新设置。 */
+export const MAX_TIMER_MS = 2_147_483_647
+
+/** 全局同时运行的定时任务上限，避免占满会话宿主名额。 */
+export const DEFAULT_MAX_CONCURRENT = 2
+
+/** 运行记录里保留的最近条数（界面展示用）。 */
+const RECENT_RUNS = 5
+
+export type ScheduleTimerHandle = unknown
+
+export interface ScheduleServiceOptions {
+  readonly storage: Pick<Storage, 'scheduledTasks' | 'projects'>
+  readonly sessions: Pick<SessionManager, 'createWithKind' | 'promptScheduled' | 'isBusy'>
+  readonly events: Pick<SessionEventService, 'subscribe'>
+  readonly now?: () => number
+  readonly setTimer?: (fn: () => void, ms: number) => ScheduleTimerHandle
+  readonly clearTimer?: (handle: ScheduleTimerHandle) => void
+  readonly createId?: () => string
+  /** 全局同时运行的定时任务上限，默认 2。 */
+  readonly maxConcurrent?: number
+  /** 任务总数上限，默认 `SCHEDULE_MAX_TASKS`。 */
+  readonly maxTasks?: number
+  /** Cron 计算使用的时间适配器；默认系统本地时区。 */
+  readonly clock?: CronClock
+  readonly onRunFinished?: (run: ScheduledTaskRunRecord, task: ScheduledTaskRecord) => void
+  readonly onChange?: () => void
+  readonly onError?: (error: unknown) => void
+}
+
+export interface ScheduleService {
+  /** 启动调度：清理上次遗留的运行记录、重算所有任务并设置定时器。 */
+  start(): void
+  /** 停止调度；之后不再触发。应用退出时调用。 */
+  stop(): void
+  /** 任务列表（附带最近运行记录）。 */
+  list(): ScheduledTask[]
+  create(input: ScheduledTaskCreate): ScheduledTask
+  update(input: ScheduledTaskUpdate): ScheduledTask
+  remove(taskId: string): Record<string, never>
+  setEnabled(taskId: string, enabled: boolean): ScheduledTask
+  /** 立即触发一次；不改变下一次计划时间。 */
+  runNow(taskId: string): { sessionId?: string }
+  /** 校验计划并返回未来 3 次触发时间。 */
+  preview(spec: ScheduleSpec): SchedulePreview
+  /** 订阅任务或运行状态变化；返回取消订阅的函数。 */
+  subscribe(listener: () => void): () => void
+  /** 该会话对应的任务的权限模式；供启动宿主时按会话应用预设。 */
+  permissionPresetFor(sessionId: string): PermissionMode | undefined
+}
+
+function detailOf(error: unknown): string {
+  if (error instanceof RpcError) return `${error.code}`.slice(0, 500)
+  if (error instanceof CronError) return `${error.code}: ${error.message}`.slice(0, 500)
+  if (error instanceof Error) return error.message.slice(0, 500)
+  return String(error).slice(0, 500)
+}
+
+function cronRpcError(error: unknown): RpcError {
+  if (error instanceof CronError) {
+    return new RpcError(ScheduleErrorCode.InvalidSpec, {
+      reason: error.code,
+      ...(error.field === undefined ? {} : { field: error.field }),
+    })
+  }
+  return new RpcError(ScheduleErrorCode.InvalidSpec, { reason: 'unknown' })
+}
+
+interface NextPlan {
+  readonly nextRunAt: number | null
+  /** 省略表示不改启用状态。 */
+  readonly enabled?: boolean
+}
+
+export function createScheduleService(options: ScheduleServiceOptions): ScheduleService {
+  const {
+    storage,
+    sessions,
+    events,
+    now = Date.now,
+    createId = randomUUID,
+    clock = systemCronClock,
+  } = options
+  const setTimer = options.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms))
+  const clearTimer =
+    options.clearTimer ??
+    ((handle: ScheduleTimerHandle) => clearTimeout(handle as ReturnType<typeof setTimeout>))
+  const maxConcurrent = Math.max(1, options.maxConcurrent ?? DEFAULT_MAX_CONCURRENT)
+  const maxTasks = Math.max(1, options.maxTasks ?? SCHEDULE_MAX_TASKS)
+
+  let started = false
+  let closed = false
+  let timer: ScheduleTimerHandle | undefined
+  let unsubscribe: (() => void) | undefined
+
+  /** 触发创建的会话 → 任务；用于把轮次结束映射回运行记录。 */
+  const sessionTask = new Map<string, string>()
+  /** 触发创建的会话 → 任务的权限模式；启动宿主时按会话读取。 */
+  const sessionPermission = new Map<string, PermissionMode>()
+  /** 任务或运行状态变化的订阅者（界面推送）。 */
+  const changeListeners = new Set<() => void>()
+
+  const notifyChange = (): void => {
+    for (const listener of changeListeners) {
+      try {
+        listener()
+      } catch (error) {
+        options.onError?.(error)
+      }
+    }
+    try {
+      options.onChange?.()
+    } catch (error) {
+      options.onError?.(error)
+    }
+  }
+
+  const notifyRunFinished = (run: ScheduledTaskRunRecord, task: ScheduledTaskRecord): void => {
+    try {
+      options.onRunFinished?.(run, task)
+    } catch (error) {
+      options.onError?.(error)
+    }
+  }
+
+  const toView = (task: ScheduledTaskRecord): ScheduledTask => ({
+    ...task,
+    recentRuns: storage.scheduledTasks.runs.list(task.taskId, RECENT_RUNS),
+  })
+
+  function requireTask(taskId: string): ScheduledTaskRecord {
+    const task = storage.scheduledTasks.get(taskId)
+    if (!task) throw new RpcError(ScheduleErrorCode.NotFound, { taskId })
+    return task
+  }
+
+  function requireProject(projectPath: string): void {
+    if (storage.projects.getByPath(projectPath) === undefined) {
+      throw new RpcError(ScheduleErrorCode.UntrustedProject, { projectPath })
+    }
+  }
+
+  /** 校验计划并返回下一次触发时间；一次性时间必须在未来。 */
+  function validateAndNext(spec: ScheduleSpec, from: number): number {
+    if (spec.kind === 'once') {
+      if (spec.at <= from) throw new RpcError(ScheduleErrorCode.PastOnce, { at: spec.at })
+      return spec.at
+    }
+    try {
+      return nextCronOccurrence(spec.expression, new Date(from), clock).getTime()
+    } catch (error) {
+      throw cronRpcError(error)
+    }
+  }
+
+  /** 从 `from` 起安排下一次；一次性任务过期或被触发后停用。 */
+  function planNext(task: ScheduledTaskRecord, from: number): NextPlan {
+    if (!task.enabled) return { nextRunAt: null }
+    if (task.spec.kind === 'once') {
+      return task.spec.at > from ? { nextRunAt: task.spec.at } : { nextRunAt: null, enabled: false }
+    }
+    const next = nextCronOccurrence(task.spec.expression, new Date(from), clock)
+    return { nextRunAt: next.getTime() }
+  }
+
+  /** 只更新调度时间，不触发。 */
+  function reschedule(taskId: string): void {
+    const task = storage.scheduledTasks.get(taskId)
+    if (!task) return
+    try {
+      const plan = planNext(task, now())
+      storage.scheduledTasks.update(taskId, {
+        nextRunAt: plan.nextRunAt,
+        ...(plan.enabled === undefined ? {} : { enabled: plan.enabled }),
+      })
+    } catch (error) {
+      // 计划损坏（例如数据库里的表达式无效）：停用并记录，不让调度器卡住。
+      try {
+        storage.scheduledTasks.update(taskId, {
+          enabled: false,
+          nextRunAt: null,
+          lastStatus: 'error',
+        })
+      } catch (inner) {
+        options.onError?.(inner)
+      }
+      options.onError?.(error)
+    }
+  }
+
+  function recordSkipped(
+    task: ScheduledTaskRecord,
+    scheduledFor: number,
+    reason: 'overlap' | 'concurrency',
+  ): void {
+    try {
+      storage.scheduledTasks.runs.create({
+        runId: createId(),
+        taskId: task.taskId,
+        scheduledFor,
+        status: 'skipped',
+        detail: reason,
+      })
+      storage.scheduledTasks.update(task.taskId, { lastStatus: 'skipped' })
+      notifyChange()
+    } catch (error) {
+      options.onError?.(error)
+    }
+  }
+
+  function recordTriggerError(
+    task: ScheduledTaskRecord,
+    scheduledFor: number,
+    error: unknown,
+  ): void {
+    try {
+      const run = storage.scheduledTasks.runs.create({
+        runId: createId(),
+        taskId: task.taskId,
+        scheduledFor,
+        status: 'error',
+        detail: detailOf(error),
+        finishedAt: now(),
+      })
+      const updated = storage.scheduledTasks.update(task.taskId, {
+        lastRunAt: now(),
+        lastStatus: 'error',
+      })
+      notifyChange()
+      notifyRunFinished(run, updated)
+    } catch (inner) {
+      options.onError?.(inner)
+    }
+    options.onError?.(error)
+  }
+
+  function isOverlapping(task: ScheduledTaskRecord): boolean {
+    if (storage.scheduledTasks.runs.activeForTask(task.taskId) !== undefined) return true
+    return task.lastSessionId !== undefined && sessions.isBusy(task.lastSessionId)
+  }
+
+  function trigger(
+    task: ScheduledTaskRecord,
+    scheduledFor: number,
+    manual: boolean,
+  ): { sessionId?: string } {
+    try {
+      if (isOverlapping(task)) {
+        recordSkipped(task, scheduledFor, 'overlap')
+        return {}
+      }
+      if (storage.scheduledTasks.runs.countRunning() >= maxConcurrent) {
+        recordSkipped(task, scheduledFor, 'concurrency')
+        return {}
+      }
+      let sessionId: string
+      try {
+        sessionId = sessions.createWithKind({
+          projectPath: task.projectPath,
+          title: task.title,
+          ...(task.model === undefined ? {} : { model: task.model }),
+          kind: 'scheduled',
+        }).sessionId
+      } catch (error) {
+        recordTriggerError(task, scheduledFor, error)
+        return {}
+      }
+      sessionPermission.set(sessionId, task.permissionMode)
+      sessionTask.set(sessionId, task.taskId)
+      const run = storage.scheduledTasks.runs.create({
+        runId: createId(),
+        taskId: task.taskId,
+        scheduledFor,
+        sessionId,
+        status: 'running',
+      })
+      try {
+        sessions.promptScheduled(sessionId, task.prompt, task.agent)
+      } catch (error) {
+        storage.scheduledTasks.runs.update(run.runId, {
+          status: 'error',
+          detail: detailOf(error),
+          finishedAt: now(),
+        })
+        sessionTask.delete(sessionId)
+        sessionPermission.delete(sessionId)
+        const current = storage.scheduledTasks.get(task.taskId) ?? task
+        const updated = storage.scheduledTasks.update(task.taskId, {
+          lastRunAt: now(),
+          lastStatus: 'error',
+          lastSessionId: sessionId,
+          runCount: current.runCount + 1,
+        })
+        notifyChange()
+        notifyRunFinished(run, updated)
+        options.onError?.(error)
+        return { sessionId }
+      }
+      const current = storage.scheduledTasks.get(task.taskId) ?? task
+      storage.scheduledTasks.update(task.taskId, {
+        lastRunAt: now(),
+        lastStatus: 'running',
+        lastSessionId: sessionId,
+        runCount: current.runCount + 1,
+      })
+      notifyChange()
+      return { sessionId }
+    } finally {
+      if (!manual) reschedule(task.taskId)
+    }
+  }
+
+  function arm(): void {
+    if (timer !== undefined) {
+      clearTimer(timer)
+      timer = undefined
+    }
+    if (!started || closed) return
+    const due = storage.scheduledTasks.nextDue()
+    if (due === undefined || due.nextRunAt === undefined) return
+    const delay = Math.max(0, due.nextRunAt - now())
+    timer = setTimer(
+      () => {
+        timer = undefined
+        fire()
+      },
+      Math.min(delay, MAX_TIMER_MS),
+    )
+  }
+
+  function fire(): void {
+    if (!started || closed) return
+    try {
+      // 一次处理所有已到期的任务；`reschedule` 会把下一次推到未来，正常不会循环。
+      for (let guard = 0; guard < 100; guard += 1) {
+        const due = storage.scheduledTasks.nextDue()
+        if (due === undefined || due.nextRunAt === undefined) break
+        if (due.nextRunAt > now()) break
+        trigger(due, due.nextRunAt, false)
+      }
+    } catch (error) {
+      options.onError?.(error)
+    } finally {
+      arm()
+    }
+  }
+
+  function handleEvents(sessionId: string, batch: readonly EventEnvelope[]): void {
+    const taskId = sessionTask.get(sessionId)
+    if (taskId === undefined) return
+    try {
+      for (const event of batch) {
+        // 只看根运行：委派子运行的结束不结束整个定时任务。
+        if (event.parentRunId !== undefined) continue
+        let status: ScheduledTaskStatus
+        let detail: string | undefined
+        switch (event.type) {
+          case 'turn.completed':
+            status = 'completed'
+            break
+          case 'turn.failed':
+            status = 'failed'
+            detail = event.payload.error.code
+            break
+          case 'turn.aborted':
+            status = 'aborted'
+            detail = event.payload.reason
+            break
+          case 'turn.limit_reached':
+            status = 'failed'
+            detail = `limit:${event.payload.limit}`
+            break
+          case 'session.crashed':
+            status = 'error'
+            detail = event.payload.error.code
+            break
+          default:
+            continue
+        }
+        const task = storage.scheduledTasks.get(taskId)
+        if (!task) {
+          sessionTask.delete(sessionId)
+          sessionPermission.delete(sessionId)
+          return
+        }
+        const run = storage.scheduledTasks.runs.activeForTask(taskId)
+        if (run === undefined || run.sessionId !== sessionId) continue
+        const updated = storage.scheduledTasks.runs.update(run.runId, {
+          status,
+          ...(detail === undefined ? {} : { detail }),
+          finishedAt: now(),
+        })
+        const nextTask = storage.scheduledTasks.update(taskId, { lastStatus: status })
+        sessionTask.delete(sessionId)
+        sessionPermission.delete(sessionId)
+        notifyChange()
+        notifyRunFinished(updated, nextTask)
+        return
+      }
+    } catch (error) {
+      options.onError?.(error)
+    }
+  }
+
+  return {
+    start() {
+      if (started || closed) return
+      started = true
+      try {
+        storage.scheduledTasks.runs.interruptRunning()
+      } catch (error) {
+        options.onError?.(error)
+      }
+      for (const task of storage.scheduledTasks.list()) {
+        try {
+          // 上次退出时还在运行的任务：运行记录已由 interruptRunning 标为 error，
+          // 任务自身的状态也要同步，避免界面一直显示“运行中”。
+          const interrupted = task.lastStatus === 'running'
+          if (!task.enabled) {
+            if (task.nextRunAt !== undefined || interrupted) {
+              storage.scheduledTasks.update(task.taskId, {
+                nextRunAt: null,
+                ...(interrupted ? { lastStatus: 'error' } : {}),
+              })
+            }
+            continue
+          }
+          const plan = planNext(task, now())
+          storage.scheduledTasks.update(task.taskId, {
+            nextRunAt: plan.nextRunAt,
+            ...(plan.enabled === undefined ? {} : { enabled: plan.enabled }),
+            ...(interrupted ? { lastStatus: 'error' } : {}),
+          })
+        } catch (error) {
+          try {
+            storage.scheduledTasks.update(task.taskId, {
+              enabled: false,
+              nextRunAt: null,
+              lastStatus: 'error',
+            })
+          } catch (inner) {
+            options.onError?.(inner)
+          }
+          options.onError?.(error)
+        }
+      }
+      unsubscribe = events.subscribe(handleEvents)
+      arm()
+      notifyChange()
+    },
+
+    stop() {
+      if (closed) return
+      closed = true
+      started = false
+      if (timer !== undefined) {
+        clearTimer(timer)
+        timer = undefined
+      }
+      unsubscribe?.()
+      unsubscribe = undefined
+      sessionTask.clear()
+      sessionPermission.clear()
+    },
+
+    list() {
+      return storage.scheduledTasks.list().map(toView)
+    },
+
+    create(input) {
+      if (closed) throw new RpcError(ScheduleErrorCode.Closed)
+      if (storage.scheduledTasks.list().length >= maxTasks) {
+        throw new RpcError(ScheduleErrorCode.TooMany, { max: maxTasks })
+      }
+      requireProject(input.projectPath)
+      const nextRunAt = validateAndNext(input.spec, now())
+      const taskId = createId()
+      const created = storage.scheduledTasks.create({
+        taskId,
+        title: input.title,
+        projectPath: input.projectPath,
+        prompt: input.prompt,
+        ...(input.agent === undefined ? {} : { agent: input.agent }),
+        ...(input.model === undefined ? {} : { model: input.model }),
+        permissionMode: input.permissionMode,
+        spec: input.spec,
+        enabled: input.enabled,
+        ...(input.enabled ? { nextRunAt } : {}),
+      })
+      notifyChange()
+      arm()
+      return toView(created)
+    },
+
+    update(input) {
+      if (closed) throw new RpcError(ScheduleErrorCode.Closed)
+      requireTask(input.taskId)
+      requireProject(input.projectPath)
+      const nextRunAt = validateAndNext(input.spec, now())
+      const updated = storage.scheduledTasks.update(input.taskId, {
+        title: input.title,
+        projectPath: input.projectPath,
+        prompt: input.prompt,
+        agent: input.agent ?? null,
+        model: input.model ?? null,
+        permissionMode: input.permissionMode,
+        spec: input.spec,
+        enabled: input.enabled,
+        nextRunAt: input.enabled ? nextRunAt : null,
+      })
+      notifyChange()
+      arm()
+      return toView(updated)
+    },
+
+    remove(taskId) {
+      if (closed) throw new RpcError(ScheduleErrorCode.Closed)
+      requireTask(taskId)
+      storage.scheduledTasks.remove(taskId)
+      notifyChange()
+      arm()
+      return {}
+    },
+
+    setEnabled(taskId, enabled) {
+      if (closed) throw new RpcError(ScheduleErrorCode.Closed)
+      const task = requireTask(taskId)
+      const nextRunAt = enabled ? validateAndNext(task.spec, now()) : null
+      const updated = storage.scheduledTasks.update(taskId, { enabled, nextRunAt })
+      notifyChange()
+      arm()
+      return toView(updated)
+    },
+
+    runNow(taskId) {
+      if (closed) throw new RpcError(ScheduleErrorCode.Closed)
+      const task = requireTask(taskId)
+      return trigger(task, now(), true)
+    },
+
+    preview(spec) {
+      const from = now()
+      if (spec.kind === 'once') {
+        if (spec.at <= from) throw new RpcError(ScheduleErrorCode.PastOnce, { at: spec.at })
+        return { runs: [spec.at] }
+      }
+      try {
+        return {
+          runs: nextCronOccurrences(spec.expression, new Date(from), 3, clock).map((date) =>
+            date.getTime(),
+          ),
+        }
+      } catch (error) {
+        throw cronRpcError(error)
+      }
+    },
+
+    subscribe(listener) {
+      changeListeners.add(listener)
+      return () => changeListeners.delete(listener)
+    },
+
+    permissionPresetFor(sessionId) {
+      return sessionPermission.get(sessionId)
+    },
+  }
+}

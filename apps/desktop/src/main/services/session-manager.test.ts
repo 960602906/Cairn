@@ -1715,6 +1715,44 @@ describe('legacy trial sessions', () => {
   })
 })
 
+describe('scheduled sessions (ADR-0053)', () => {
+  it('creates via the internal entry, runs unattended, and rejects public prompts', () => {
+    const { supervisor, hosts } = fakeSupervisor()
+    const { manager } = setup(supervisor)
+    storage.projects.create({ projectId: 'p1', name: 'Demo', path: '/work' })
+
+    const { sessionId } = manager.createWithKind({
+      projectPath: '/work',
+      title: '定时整理',
+      kind: 'scheduled',
+    })
+    expect(storage.sessions.get(sessionId)?.kind).toBe('scheduled')
+    expect(manager.list({}).sessions).toEqual([
+      expect.objectContaining({ sessionId, kind: 'scheduled' }),
+    ])
+
+    expect(() => manager.prompt({ sessionId, content: text('x') })).toThrow(
+      expect.objectContaining({ code: 'run.unsupported' }),
+    )
+    expect(hosts).toEqual([])
+
+    const result = manager.promptScheduled(sessionId, '整理昨天的提交')
+    expect(result.messageId).toBeTruthy()
+    expect(hosts).toHaveLength(1)
+    expect(supervisor.startHost).toHaveBeenCalledWith(
+      expect.objectContaining({ mode: 'unattended' }),
+    )
+  })
+
+  it('rejects kinds other than scheduled from the internal entry', () => {
+    const { manager } = setup(fakeSupervisor().supervisor)
+    storage.projects.create({ projectId: 'p1', name: 'Demo', path: '/work' })
+    expect(() => manager.createWithKind({ projectPath: '/work', kind: 'normal' })).toThrow(
+      expect.objectContaining({ code: 'rpc.invalid_params' }),
+    )
+  })
+})
+
 describe('edit and regenerate (ADR-0046)', () => {
   /** 两轮完整的问答；返回会话、运行 id、两轮的用户消息事件与最后一条助手消息 id。 */
   async function twoTurns() {

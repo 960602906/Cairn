@@ -101,6 +101,13 @@ import {
 } from '../teams.js'
 import { UpdateStatus, UpdateVersion } from '../update.js'
 import { AutoFixStatus, AutoFixTrigger, WatchRepo } from '../github.js'
+import {
+  SchedulePreview,
+  SchedulePreviewInput,
+  ScheduledTask,
+  ScheduledTaskCreate,
+  ScheduledTaskUpdate,
+} from '../schedule.js'
 
 /** 会话在列表中显示的状态（由运行状态汇总得出）。 */
 export const SessionStatus = z.enum([
@@ -128,6 +135,8 @@ export const SessionSummary = z.object({
   pinned: z.boolean().optional(),
   /** 当前绑定的团队模板（M7-09）；省略表示普通 Agent 会话。 */
   team: SessionTeamBinding.optional(),
+  /** 会话种类；`scheduled` 表示定时任务发起的会话（ADR-0053）。 */
+  kind: z.enum(['normal', 'trial', 'auto-fix', 'scheduled']).optional(),
 })
 export type SessionSummary = z.infer<typeof SessionSummary>
 
@@ -1617,6 +1626,38 @@ export const MainForRenderer = defineSide({
       params: z.object({ paused: z.boolean() }),
       result: AutoFixStatus,
     },
+    /**
+     * 定时任务（ADR-0053）：任务列表、创建、编辑、删除、启停、立即运行与计划预览。
+     * 任务或运行状态变化时主进程推送 `schedule.changed`，界面重新读取 `schedule.list`。
+     */
+    'schedule.list': {
+      params: z.object({}),
+      result: z.object({ tasks: z.array(ScheduledTask) }),
+    },
+    'schedule.create': {
+      params: ScheduledTaskCreate,
+      result: ScheduledTask,
+    },
+    'schedule.update': {
+      params: ScheduledTaskUpdate,
+      result: ScheduledTask,
+    },
+    'schedule.remove': {
+      params: z.object({ taskId: Id }),
+      result: z.object({}),
+    },
+    'schedule.setEnabled': {
+      params: z.object({ taskId: Id, enabled: z.boolean() }),
+      result: ScheduledTask,
+    },
+    'schedule.runNow': {
+      params: z.object({ taskId: Id }),
+      result: z.object({ sessionId: Id.optional() }),
+    },
+    'schedule.preview': {
+      params: SchedulePreviewInput,
+      result: SchedulePreview,
+    },
   },
   events: {
     /** 实时事件推送；增量事件在主进程合并后按帧率批量推送（架构 §22）。 */
@@ -1642,6 +1683,8 @@ export const MainForRenderer = defineSide({
     'command.changed': z.object({ commandId: Id }),
     /** 自动修复的监视或任务有变化（M8-02）；界面重新读取 `autofix.status`。 */
     'autofix.changed': z.object({}),
+    /** 定时任务或运行状态有变化（ADR-0053）；界面重新读取 `schedule.list`。 */
+    'schedule.changed': z.object({}),
   },
 })
 

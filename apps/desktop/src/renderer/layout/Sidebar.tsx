@@ -4,7 +4,7 @@
  * 三栏布局里它是唯一的左栏，原来 60px 的图标栏已经并进来。宽窗口常驻，可以收成 0 宽
  * （收起后由顶栏的按钮展开）；窄窗口由 App 放进抽屉。
  */
-import { Activity, PanelLeftClose, Search, Settings, SquarePen } from 'lucide-react'
+import { Activity, CalendarClock, PanelLeftClose, Search, Settings, SquarePen } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ProjectSummary } from '@cairn/protocol'
@@ -98,6 +98,7 @@ export function Sidebar({
   onSearch,
   onSelect,
   onNewChat,
+  onScheduled,
   onActivity,
   onSettings,
   activityActive = false,
@@ -111,6 +112,7 @@ export function Sidebar({
   readonly onSearch: () => void
   readonly onSelect: () => void
   readonly onNewChat?: () => void
+  readonly onScheduled?: () => void
   readonly onActivity?: () => void
   readonly onSettings?: () => void
   readonly activityActive?: boolean
@@ -202,6 +204,9 @@ export function Sidebar({
             trailing={<Kbd aria-hidden>{searchShortcut()}</Kbd>}
             onClick={onSearch}
           />
+          {onScheduled && (
+            <NavRow icon={<CalendarClock />} label={t('sidebar.scheduled')} onClick={onScheduled} />
+          )}
         </div>
 
         <nav aria-label={t('list.title')} className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">

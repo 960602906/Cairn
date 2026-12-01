@@ -2381,5 +2381,279 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
         expect(storage.sessions.get('s1')?.title).toBe('after')
       })
     })
+
+    describe('scheduled tasks', () => {
+      const task = (taskId: string, extra: Record<string, unknown> = {}) => ({
+        taskId,
+        title: `任务 ${taskId}`,
+        projectPath: '/work/demo',
+        prompt: '整理提交',
+        permissionMode: 'read-only' as const,
+        spec: { kind: 'cron' as const, expression: '0 9 * * *' },
+        enabled: true,
+        nextRunAt: 1_000,
+        ...extra,
+      })
+
+      it('creates, lists and reads tasks', () => {
+        const created = storage.scheduledTasks.create(task('t1'))
+        expect(created).toMatchObject({ taskId: 't1', enabled: true, runCount: 0 })
+        expect(storage.scheduledTasks.get('t1')).toEqual(created)
+        expect(storage.scheduledTasks.list().map((item) => item.taskId)).toEqual(['t1'])
+      })
+
+      it('orders nextDue by next_run_at and ignores disabled tasks', () => {
+        storage.scheduledTasks.create(task('late', { nextRunAt: 500 }))
+        storage.scheduledTasks.create(task('soon', { nextRunAt: 200 }))
+        storage.scheduledTasks.create(task('off', { enabled: false, nextRunAt: 100 }))
+        expect(storage.scheduledTasks.nextDue()?.taskId).toBe('soon')
+      })
+
+      it('updates and clears optional fields', () => {
+        storage.scheduledTasks.create(
+          task('t1', {
+            agent: { id: 'a1', version: 1 },
+            model: { providerId: 'p1', modelId: 'm1' },
+          }),
+        )
+        const updated = storage.scheduledTasks.update('t1', {
+          title: '新标题',
+          agent: null,
+          model: null,
+          spec: { kind: 'once', at: 9_000 },
+          nextRunAt: null,
+          enabled: false,
+          lastRunAt: 50,
+          lastStatus: 'completed',
+          lastSessionId: 's1',
+          runCount: 2,
+        })
+        expect(updated).toMatchObject({
+          title: '新标题',
+          spec: { kind: 'once', at: 9_000 },
+          enabled: false,
+          lastRunAt: 50,
+          lastStatus: 'completed',
+          lastSessionId: 's1',
+          runCount: 2,
+        })
+        expect(updated.agent).toBeUndefined()
+        expect(updated.model).toBeUndefined()
+        expect(updated.nextRunAt).toBeUndefined()
+      })
+
+      it('rejects duplicate ids and missing tasks', () => {
+        storage.scheduledTasks.create(task('t1'))
+        expectStorageError(
+          () => storage.scheduledTasks.create(task('t1')),
+          StorageErrorCode.Conflict,
+        )
+        expectStorageError(
+          () => storage.scheduledTasks.update('missing', { title: 'x' }),
+          StorageErrorCode.NotFound,
+        )
+        expectStorageError(
+          () => storage.scheduledTasks.remove('missing'),
+          StorageErrorCode.NotFound,
+        )
+      })
+
+      it('persists runs and updates their status', () => {
+        storage.scheduledTasks.create(task('t1'))
+        const run = storage.scheduledTasks.runs.create({
+          runId: 'r1',
+          taskId: 't1',
+          scheduledFor: 1_000,
+          sessionId: 's1',
+          status: 'running',
+        })
+        expect(run).toMatchObject({ runId: 'r1', status: 'running', startedAt: 100 })
+        expect(storage.scheduledTasks.runs.countRunning()).toBe(1)
+        expect(storage.scheduledTasks.runs.activeForTask('t1')?.runId).toBe('r1')
+        const done = storage.scheduledTasks.runs.update('r1', {
+          status: 'completed',
+          finishedAt: 200,
+        })
+        expect(done).toMatchObject({ status: 'completed', finishedAt: 200 })
+        expect(storage.scheduledTasks.runs.countRunning()).toBe(0)
+        expect(storage.scheduledTasks.runs.list('t1').map((item) => item.runId)).toEqual(['r1'])
+      })
+
+      it('removes runs with the task and interrupts running runs', () => {
+        storage.scheduledTasks.create(task('t1'))
+        storage.scheduledTasks.runs.create({
+          runId: 'r1',
+          taskId: 't1',
+          scheduledFor: 1,
+          status: 'running',
+        })
+        expect(storage.scheduledTasks.runs.interruptRunning()).toBe(1)
+        expect(storage.scheduledTasks.runs.get('r1')).toMatchObject({
+          status: 'error',
+          detail: 'interrupted',
+        })
+        storage.scheduledTasks.remove('t1')
+        expect(storage.scheduledTasks.get('t1')).toBeUndefined()
+        expect(storage.scheduledTasks.runs.get('r1')).toBeUndefined()
+      })
+
+      it('updates agent, model and cron schedule without clearing other fields', () => {
+        storage.scheduledTasks.create(task('t1'))
+        const updated = storage.scheduledTasks.update('t1', {
+          agent: { id: 'a1', version: 1 },
+          model: { providerId: 'p1', modelId: 'm1' },
+          spec: { kind: 'cron', expression: '0 10 * * *' },
+          nextRunAt: 2_000,
+          enabled: true,
+        })
+        expect(updated).toMatchObject({
+          title: '任务 t1',
+          agent: { id: 'a1', version: 1 },
+          model: { providerId: 'p1', modelId: 'm1' },
+          spec: { kind: 'cron', expression: '0 10 * * *' },
+          nextRunAt: 2_000,
+          enabled: true,
+        })
+      })
+
+      it('updates run session, detail and clears detail', () => {
+        storage.scheduledTasks.create(task('t1'))
+        storage.scheduledTasks.runs.create({
+          runId: 'r1',
+          taskId: 't1',
+          scheduledFor: 1,
+          status: 'running',
+        })
+        const updated = storage.scheduledTasks.runs.update('r1', {
+          status: 'failed',
+          detail: 'boom',
+          sessionId: 's2',
+          finishedAt: 200,
+        })
+        expect(updated).toMatchObject({
+          status: 'failed',
+          detail: 'boom',
+          sessionId: 's2',
+          finishedAt: 200,
+        })
+        const cleared = storage.scheduledTasks.runs.update('r1', { detail: null })
+        expect(cleared.detail).toBeUndefined()
+        expect(cleared.status).toBe('failed')
+      })
+
+      it('handles missing runs, empty limits and no active run', () => {
+        expect(storage.scheduledTasks.nextDue()).toBeUndefined()
+        storage.scheduledTasks.create(task('t1'))
+        expectStorageError(
+          () => storage.scheduledTasks.runs.update('missing', { status: 'completed' }),
+          StorageErrorCode.NotFound,
+        )
+        expect(storage.scheduledTasks.runs.list('t1', 0)).toEqual([])
+        expect(storage.scheduledTasks.runs.activeForTask('t1')).toBeUndefined()
+      })
+
+      it('removes only the deleted task runs', () => {
+        storage.scheduledTasks.create(task('t1'))
+        storage.scheduledTasks.create(task('t2'))
+        storage.scheduledTasks.runs.create({
+          runId: 'r1',
+          taskId: 't1',
+          scheduledFor: 1,
+          status: 'completed',
+        })
+        storage.scheduledTasks.runs.create({
+          runId: 'r2',
+          taskId: 't2',
+          scheduledFor: 2,
+          status: 'completed',
+        })
+        storage.scheduledTasks.remove('t1')
+        expect(storage.scheduledTasks.runs.get('r1')).toBeUndefined()
+        expect(storage.scheduledTasks.runs.get('r2')?.taskId).toBe('t2')
+      })
+
+      it('interrupts only running runs', () => {
+        storage.scheduledTasks.create(task('t1'))
+        storage.scheduledTasks.runs.create({
+          runId: 'done',
+          taskId: 't1',
+          scheduledFor: 1,
+          status: 'completed',
+        })
+        storage.scheduledTasks.runs.create({
+          runId: 'active',
+          taskId: 't1',
+          scheduledFor: 2,
+          status: 'running',
+        })
+        expect(storage.scheduledTasks.runs.interruptRunning()).toBe(1)
+        expect(storage.scheduledTasks.runs.get('done')?.status).toBe('completed')
+        expect(storage.scheduledTasks.runs.get('active')?.status).toBe('error')
+      })
+
+      it('creates disabled tasks without next run and updates only provided fields', () => {
+        const created = storage.scheduledTasks.create(
+          task('t1', { enabled: false, nextRunAt: undefined }),
+        )
+        expect(created.nextRunAt).toBeUndefined()
+        const updated = storage.scheduledTasks.update('t1', { title: '只改标题' })
+        expect(updated.title).toBe('只改标题')
+        expect(updated.agent).toBeUndefined()
+        expect(updated.model).toBeUndefined()
+        expect(updated.nextRunAt).toBeUndefined()
+        expect(updated.enabled).toBe(false)
+      })
+
+      it('keeps run fields when only some fields are updated', () => {
+        storage.scheduledTasks.create(task('t1'))
+        const run = storage.scheduledTasks.runs.create({
+          runId: 'r1',
+          taskId: 't1',
+          scheduledFor: 1,
+          sessionId: 's1',
+          status: 'completed',
+          detail: 'done',
+          finishedAt: 300,
+        })
+        expect(run.finishedAt).toBe(300)
+        const updated = storage.scheduledTasks.runs.update('r1', { detail: 'changed' })
+        expect(updated).toMatchObject({
+          status: 'completed',
+          sessionId: 's1',
+          detail: 'changed',
+          finishedAt: 300,
+        })
+      })
+
+      it('rejects runs for missing tasks and duplicate run ids', () => {
+        expectStorageError(
+          () =>
+            storage.scheduledTasks.runs.create({
+              runId: 'r1',
+              taskId: 'missing',
+              scheduledFor: 1,
+              status: 'running',
+            }),
+          StorageErrorCode.NotFound,
+        )
+        storage.scheduledTasks.create(task('t1'))
+        storage.scheduledTasks.runs.create({
+          runId: 'r1',
+          taskId: 't1',
+          scheduledFor: 1,
+          status: 'running',
+        })
+        expectStorageError(
+          () =>
+            storage.scheduledTasks.runs.create({
+              runId: 'r1',
+              taskId: 't1',
+              scheduledFor: 2,
+              status: 'skipped',
+            }),
+          StorageErrorCode.Conflict,
+        )
+      })
+    })
   })
 }

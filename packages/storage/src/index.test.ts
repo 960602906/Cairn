@@ -34,6 +34,7 @@ it('exports the public API', () => {
     'session-pinning',
     'session-search',
     'auto-fix-git-base',
+    'scheduled-tasks',
   ])
   expect(storage.StorageErrorCode.SeqConflict).toBe('storage.seq_conflict')
   const error = new storage.StorageError(storage.StorageErrorCode.NotFound)

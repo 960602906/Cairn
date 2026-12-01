@@ -146,6 +146,7 @@ describe('SettingsPage', () => {
     expect(titles(groups[1]!)).toEqual([
       'Agents',
       '团队模板',
+      '定时任务',
       '模型供应商',
       '技能',
       'MCP 服务',

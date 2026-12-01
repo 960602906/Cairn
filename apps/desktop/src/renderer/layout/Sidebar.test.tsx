@@ -71,6 +71,16 @@ describe('Sidebar', () => {
     expect(screen.queryByRole('button', { name: '设置' })).toBeNull()
   })
 
+  it('opens scheduled tasks below the search entry', () => {
+    const onScheduled = vi.fn()
+    renderSidebar(true, { onScheduled })
+    const search = screen.getByRole('button', { name: '搜索对话' })
+    const scheduled = screen.getByRole('button', { name: '定时任务' })
+    expect(search.nextElementSibling).toBe(scheduled)
+    fireEvent.click(scheduled)
+    expect(onScheduled).toHaveBeenCalled()
+  })
+
   it('offers new chat, activity with a badge, and settings', () => {
     const onNewChat = vi.fn()
     const onActivity = vi.fn()
