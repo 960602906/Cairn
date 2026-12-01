@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi, type Mock } from 'vitest'
 import { CronError, CronErrorCode, type CronClock } from '@cairn/core'
 import { RpcError, type EventEnvelope, type ScheduledTaskCreate } from '@cairn/protocol'
 import { createMemoryStorage, type Storage } from '@cairn/storage'
@@ -9,6 +9,12 @@ import {
   type ScheduleService,
   type ScheduleTimerHandle,
 } from './schedule-service.js'
+import type { SessionManager } from './session-manager.js'
+
+type SessionsDeps = Pick<SessionManager, 'createWithKind' | 'promptScheduled' | 'isBusy'>
+
+/** 按依赖签名声明 mock，避免 `vi.fn()` 退化成 `Mock<Procedure | Constructable>` 而不可赋值。 */
+type MockSessions = { readonly [K in keyof SessionsDeps]: Mock<SessionsDeps[K]> }
 
 const utc: CronClock = {
   parts: (at) => ({
@@ -27,11 +33,7 @@ const at = (iso: string) => Date.parse(iso)
 interface Harness {
   readonly storage: Storage
   readonly service: ScheduleService
-  readonly sessions: {
-    createWithKind: ReturnType<typeof vi.fn>
-    promptScheduled: ReturnType<typeof vi.fn>
-    isBusy: ReturnType<typeof vi.fn>
-  }
+  readonly sessions: MockSessions
   readonly timers: { fn: () => void; ms: number }[]
   readonly changes: ReturnType<typeof vi.fn>
   readonly finished: ReturnType<typeof vi.fn>
@@ -58,7 +60,7 @@ function harness(
   storage.projects.create({ projectId: 'p1', name: 'Demo', path: '/work/demo' })
   let sessionCounter = 0
   let idCounter = 0
-  const sessions = {
+  const sessions: MockSessions = {
     createWithKind: vi.fn(() => ({ sessionId: `s${++sessionCounter}` })),
     promptScheduled: vi.fn(() => ({ messageId: 'm1' })),
     isBusy: vi.fn(() => false),
@@ -980,8 +982,8 @@ describe('createScheduleService', () => {
       const service = createScheduleService({
         storage,
         sessions: {
-          createWithKind: vi.fn(),
-          promptScheduled: vi.fn(),
+          createWithKind: vi.fn(() => ({ sessionId: 's1' })),
+          promptScheduled: vi.fn(() => ({ messageId: 'm1' })),
           isBusy: vi.fn(() => false),
         },
         events: { subscribe: () => () => undefined },
