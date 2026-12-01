@@ -12,6 +12,7 @@ import {
   createSandboxRunner,
   loadSandboxNativeApi,
   probeCapability,
+  sandboxPlatformSupport,
   type SandboxCapability,
   type SandboxNativeApi,
   type SandboxPolicy,
@@ -28,7 +29,7 @@ import {
   type Settings,
 } from '@cairn/protocol'
 
-export type SandboxMechanismPreference = 'restricted-token' | 'appcontainer'
+export type SandboxMechanismPreference = 'restricted-token' | 'appcontainer' | 'seatbelt'
 
 export interface SandboxHostInit {
   readonly policy: SandboxPolicy
@@ -79,7 +80,11 @@ export function createSandboxService(options: SandboxServiceOptions): SandboxSer
   const platform = options.platform ?? process.platform
   const env = options.env ?? process.env
   const mechanism: SandboxMechanismPreference =
-    env['CAIRN_SANDBOX_MECHANISM'] === 'appcontainer' ? 'appcontainer' : 'restricted-token'
+    platform === 'darwin'
+      ? 'seatbelt'
+      : env['CAIRN_SANDBOX_MECHANISM'] === 'appcontainer'
+        ? 'appcontainer'
+        : 'restricted-token'
   const name =
     mechanism === 'appcontainer'
       ? appContainerName(
@@ -93,7 +98,7 @@ export function createSandboxService(options: SandboxServiceOptions): SandboxSer
   const capability = (): Promise<SandboxCapability> => {
     capabilityPromise ??= (options.probe ?? defaultProbe)(mechanism).catch((error: unknown) => {
       options.onError?.(error)
-      return unsupportedProbeResult(platform === 'win32')
+      return unsupportedProbeResult(platform)
     })
     return capabilityPromise
   }
@@ -188,10 +193,10 @@ function diagnosticsPlatform(platform: NodeJS.Platform): SandboxStatus['platform
 }
 
 /** 探测异常时的保守结果：不声称支持，也不影响应用启动。 */
-function unsupportedProbeResult(supported: boolean): SandboxCapability {
+function unsupportedProbeResult(platform: NodeJS.Platform): SandboxCapability {
   return {
     available: false,
-    supported,
+    supported: sandboxPlatformSupport(platform).supported,
     mechanism: 'none',
     networkIsolated: false,
     checks: {
@@ -199,6 +204,7 @@ function unsupportedProbeResult(supported: boolean): SandboxCapability {
       lowIntegrity: false,
       jobObject: false,
       appContainer: false,
+      ...(platform === 'darwin' ? { seatbelt: false } : {}),
     },
     reason: 'sandbox.probe_failed',
   }

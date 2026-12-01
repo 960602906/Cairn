@@ -4,6 +4,7 @@
  */
 import { createSandboxJob, type SandboxJobFactory } from './job.js'
 import { sandboxPlatformSupport } from './platform.js'
+import { probeSeatbelt } from './seatbelt.js'
 import { unsupportedCapability, type SandboxCapability, type SandboxMechanism } from './types.js'
 import { loadSandboxNativeApi, type SandboxNativeApi } from './windows-api.js'
 
@@ -15,6 +16,8 @@ export interface ProbeOptions {
   /** 用于派生 SID 的稳定名称；不创建 AppContainer 配置。 */
   readonly appContainerName?: string
   readonly jobFactory?: SandboxJobFactory
+  readonly seatbeltExec?: string | undefined
+  readonly seatbeltProbe?: (() => Promise<boolean>) | undefined
 }
 
 export const PROBE_APP_CONTAINER_NAME = 'com.cairn.sandbox.probe'
@@ -23,6 +26,26 @@ export async function probeCapability(options: ProbeOptions = {}): Promise<Sandb
   const platform = options.platform ?? process.platform
   const support = sandboxPlatformSupport(platform)
   if (!support.supported) return unsupportedCapability(support.reason)
+  if (platform === 'darwin') {
+    const seatbelt = await (
+      options.seatbeltProbe ?? (() => probeSeatbelt({ execPath: options.seatbeltExec }))
+    )().catch(() => false)
+    const mechanism: SandboxMechanism = seatbelt ? 'seatbelt' : 'none'
+    return {
+      available: seatbelt,
+      supported: true,
+      mechanism,
+      networkIsolated: seatbelt,
+      checks: {
+        restrictedToken: false,
+        lowIntegrity: false,
+        jobObject: false,
+        appContainer: false,
+        seatbelt,
+      },
+      ...(seatbelt ? {} : { reason: 'sandbox.seatbelt_unavailable' }),
+    }
+  }
   const api = options.api === undefined ? await loadSandboxNativeApi(platform) : options.api
   if (!api) {
     return {

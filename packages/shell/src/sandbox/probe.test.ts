@@ -31,7 +31,7 @@ function api(overrides: Partial<SandboxNativeApi> = {}): SandboxNativeApi {
 }
 
 describe('probeCapability', () => {
-  it('reports unsupported on non-Windows platforms with a platform-specific reason', async () => {
+  it('reports unsupported on Linux/unknown platforms and supports macOS Seatbelt', async () => {
     const linux = await probeCapability({ platform: 'linux' })
     expect(linux).toMatchObject({
       supported: false,
@@ -39,13 +39,46 @@ describe('probeCapability', () => {
       mechanism: 'none',
       reason: 'sandbox.platform_unsupported_linux',
     })
-    expect(await probeCapability({ platform: 'darwin' })).toMatchObject({
-      supported: false,
-      reason: 'sandbox.platform_unsupported_macos',
-    })
     expect(await probeCapability({ platform: 'freebsd' })).toMatchObject({
       supported: false,
       reason: 'sandbox.platform_unsupported',
+    })
+
+    const macOk = await probeCapability({
+      platform: 'darwin',
+      seatbeltProbe: async () => true,
+    })
+    expect(macOk).toMatchObject({
+      supported: true,
+      available: true,
+      mechanism: 'seatbelt',
+      networkIsolated: true,
+      checks: { seatbelt: true },
+    })
+
+    const macUnavailable = await probeCapability({
+      platform: 'darwin',
+      seatbeltProbe: async () => false,
+    })
+    expect(macUnavailable).toMatchObject({
+      supported: true,
+      available: false,
+      mechanism: 'none',
+      networkIsolated: false,
+      checks: { seatbelt: false },
+      reason: 'sandbox.seatbelt_unavailable',
+    })
+
+    const macThrows = await probeCapability({
+      platform: 'darwin',
+      seatbeltProbe: async () => {
+        throw new Error('probe crash')
+      },
+    })
+    expect(macThrows).toMatchObject({
+      supported: true,
+      available: false,
+      reason: 'sandbox.seatbelt_unavailable',
     })
   })
 

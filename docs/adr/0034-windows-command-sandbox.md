@@ -81,6 +81,15 @@
 - **验收边界。** “不声称已沙箱”由能力探测、事件字段与界面文案三处共同保证；Linux/macOS 上
   命令确实未隔离，文档与界面必须继续这样写。
 
+## macOS Seatbelt 实施补充
+
+- **已接入 macOS (`darwin`)。** 默认机制为系统内建 `/usr/bin/sandbox-exec`（Seatbelt）：
+  - `workspace-write` 允许写入经 `realpath` 规范化后的工作区（解析 `/var`、`/tmp` 等符号链接）与专用临时目录（同时注入 `TMPDIR`），拒绝写入工作区外与软链逃逸目标；
+  - `read-only` 仅允许写入专用临时目录及标准设备（`/dev/null` 等），工作区不可写；
+  - 网络策略真实生效（`SandboxExecution.networkIsolated = true`）：`none` 阻断网络，`private` 仅允许 `localhost:*` 回环连接与本地 `mDNSResponder` 解析，`internet` 允许联网；
+  - 进程树仍通过 `process-tree` 独立进程组在退出、超时或取消时向整个进程组发送 `SIGKILL`。
+- **已知边界。** Apple 已将 `sandbox-exec` 标为弃用（未上架 Mac App Store、以独立 DMG/ZIP 分发时仍可正常使用）；若目标环境禁用了 `sandbox-exec`，能力探测按失败关闭处理。Linux 仍维持不支持并如实标注“未沙箱化”。
+
 ## 备选方案
 
 - **AppContainer 默认**：隔离更强，但真实开发工具链不可用，否决。

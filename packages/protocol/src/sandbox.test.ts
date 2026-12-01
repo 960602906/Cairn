@@ -5,6 +5,7 @@ import {
   DEFAULT_SANDBOX_UNAVAILABLE,
   SandboxCapability,
   SandboxPolicy,
+  SandboxStatus,
   sandboxExecution,
 } from './sandbox.js'
 import { Settings, SettingsPatch } from './contracts/renderer-main.js'
@@ -12,7 +13,7 @@ import { Settings, SettingsPatch } from './contracts/renderer-main.js'
 const capability = (
   options: {
     available?: boolean
-    mechanism?: 'restricted-token' | 'appcontainer' | 'none'
+    mechanism?: 'restricted-token' | 'appcontainer' | 'seatbelt' | 'none'
     networkIsolated?: boolean
   } = {},
 ) => ({
@@ -91,6 +92,27 @@ describe('sandbox protocol', () => {
         capability({ mechanism: 'appcontainer', networkIsolated: true }),
       ),
     ).toMatchObject({ mechanism: 'appcontainer', enforced: true, networkIsolated: true })
+    expect(
+      SandboxStatus.parse({
+        platform: 'darwin',
+        mechanism: 'seatbelt',
+        policy: { profile: 'workspace-write', network: 'none' },
+        unavailable: 'deny',
+        capability: {
+          available: true,
+          supported: true,
+          mechanism: 'seatbelt',
+          networkIsolated: true,
+          checks: {
+            restrictedToken: false,
+            lowIntegrity: false,
+            jobObject: false,
+            appContainer: false,
+            seatbelt: true,
+          },
+        },
+      }).capability.checks.seatbelt,
+    ).toBe(true)
   })
 
   it('cannot persist danger-full-access or an unknown profile in settings', () => {

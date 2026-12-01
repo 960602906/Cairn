@@ -436,6 +436,36 @@ describe('SettingsPage', () => {
     expect(within(panel).getByText(/所选机制 AppContainer 不可用，已回退到 受限令牌/)).toBeTruthy()
   })
 
+  it('shows Seatbelt checks and isolated network details on macOS', async () => {
+    setup({}, undefined, {
+      platform: 'darwin',
+      mechanism: 'seatbelt',
+      policy: { profile: 'workspace-write', network: 'none' },
+      unavailable: 'deny',
+      capability: {
+        available: true,
+        supported: true,
+        mechanism: 'seatbelt',
+        networkIsolated: true,
+        checks: {
+          restrictedToken: false,
+          lowIntegrity: false,
+          jobObject: false,
+          appContainer: false,
+          seatbelt: true,
+        },
+      },
+    })
+    await openSettings()
+    const panel = await screen.findByTestId('sandbox-capability')
+    expect(panel.getAttribute('data-sandbox-available')).toBe('true')
+    expect(within(panel).getByText(/可用 · Seatbelt/)).toBeTruthy()
+    expect(within(panel).getByText(/网络：无网络/)).toBeTruthy()
+    expect(within(panel).getByText('Seatbelt（sandbox-exec）')).toBeTruthy()
+    expect(within(panel).queryByText('AppContainer')).toBeNull()
+    expect(screen.getByText(/由 macOS Seatbelt 执行/)).toBeTruthy()
+  })
+
   it('keeps the category list visible in a narrow window', async () => {
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: query.includes('max-width'),
