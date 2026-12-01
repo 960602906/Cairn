@@ -669,7 +669,7 @@ export function createGoalService(options: GoalServiceOptions): GoalService {
 
   async function pauseOnStartup(): Promise<void> {
     for (const session of storage.sessions.list({ includeArchived: true })) {
-      if (session.kind === 'auto-fix') continue
+      if (session.kind === 'auto-fix' || session.kind === 'scheduled') continue
       try {
         const goal = sessions.goalView(session.sessionId)
         if (goal === undefined || goal.status !== 'active') continue

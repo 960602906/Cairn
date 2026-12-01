@@ -5,6 +5,17 @@
 
 ## [Unreleased]
 
+### Added
+
+- 新增「定时任务」：可在设置页按 5 段 Cron 或一次性时间创建任务，到点由主进程自动新建
+  无人值守会话并发送预设 Prompt；支持启用/停用、运行一次、未来三次预览、运行记录与完成/失败
+  通知。仅在应用运行时调度，关闭期间不补跑；默认只读，写入与命令需显式选择权限模式（ADR-0053）。
+  Added scheduled tasks: create cron or one-time tasks in Settings; at the scheduled time the main
+  process starts an unattended session and sends the preset prompt, with enable/disable, run-now,
+  next-three-runs preview, run history and completion/failure notifications. Runs only while the
+  app is open, never catches up, and defaults to read-only unless a write/command permission mode
+  is chosen explicitly (ADR-0053).
+
 ## [0.1.10] - 2026-12-01
 
 ### Added

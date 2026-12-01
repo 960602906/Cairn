@@ -14,6 +14,7 @@ import {
   Archive,
   Bot,
   Brain,
+  CalendarClock,
   ChevronLeft,
   Cpu,
   Info,
@@ -35,6 +36,7 @@ import { MemorySettings } from './MemorySettings.js'
 import { PermissionsSettings } from './PermissionsSettings.js'
 import { ProvidersSettings } from './ProvidersSettings.js'
 import { McpGlyph, SkillGlyph } from './SettingIcons.js'
+import { ScheduledTasksSettings } from './ScheduledTasksSettings.js'
 import { SkillsSettings } from './SkillsSettings.js'
 import { TeamsSettings } from './TeamsSettings.js'
 import { TITLE_BAR_INSET } from '../layout/WindowControls.js'
@@ -44,6 +46,7 @@ export type SettingsSection =
   | 'archived'
   | 'agents'
   | 'teams'
+  | 'scheduled'
   | 'providers'
   | 'skills'
   | 'mcp'
@@ -73,6 +76,7 @@ const GROUPS: readonly {
     sections: [
       { id: 'agents', icon: <Bot /> },
       { id: 'teams', icon: <UsersRound /> },
+      { id: 'scheduled', icon: <CalendarClock /> },
       { id: 'providers', icon: <Cpu /> },
       { id: 'skills', icon: <SkillGlyph /> },
       { id: 'mcp', icon: <McpGlyph /> },
@@ -286,6 +290,7 @@ export function SettingsContent({
           {section === 'archived' && <ArchivedSessionsSettings />}
           {section === 'agents' && <AgentsSettings />}
           {section === 'teams' && <TeamsSettings />}
+          {section === 'scheduled' && <ScheduledTasksSettings />}
           {section === 'providers' && <ProvidersSettings />}
           {section === 'skills' && (
             <SkillsSettings onOpenPermissions={() => onNavigate?.('permissions')} />

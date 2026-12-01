@@ -7,6 +7,7 @@
 import {
   Archive,
   ArchiveRestore,
+  CalendarClock,
   ChevronRight,
   Copy,
   Download,
@@ -232,6 +233,12 @@ export function SessionItem({
         <span title={title} className="min-w-0 flex-1 truncate">
           {title}
         </span>
+        {session.kind === 'scheduled' && (
+          <span className="shrink-0 text-muted" title={t('item.scheduled')}>
+            <CalendarClock aria-hidden className="size-3" />
+            <span className="sr-only">{t('item.scheduled')}</span>
+          </span>
+        )}
         {teamName !== undefined && (
           <span className="shrink-0 text-accent" title={t('item.team', { name: teamName })}>
             <UsersRound aria-hidden className="size-3" />

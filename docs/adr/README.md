@@ -59,3 +59,4 @@
 | [0049](0049-macos-ad-hoc-signing.md) | macOS 默认 ad-hoc 签名 | 已接受 |
 | [0050](0050-provider-catalog-and-plugins.md) | 供应商目录与声明式供应商插件 | 已接受 |
 | [0051](0051-local-credential-persistence.md) | 本机持久化凭据：不再依赖系统密钥环 | 已接受 |
+| [0053](0053-scheduled-tasks.md) | 定时任务：应用内调度、自动发起无人值守会话 | 已接受（实施） |

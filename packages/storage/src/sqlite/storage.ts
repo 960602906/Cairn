@@ -40,7 +40,15 @@ import {
   type AutoFixTrigger,
   type CreateAutoFixJobInput,
   type CreateWatchInput,
+  type CreateScheduledTaskInput,
+  type CreateScheduledTaskRunInput,
   type PullRequestWatchRecord,
+  type ScheduledTaskRecord,
+  type ScheduledTaskRunRecord,
+  type ScheduledTaskSpec,
+  type ScheduledTaskStatus,
+  type UpdateScheduledTaskInput,
+  type UpdateScheduledTaskRunInput,
   type UpdateAutoFixJobInput,
   type UpdateWatchInput,
   type ChangeSetFileRecord,
@@ -618,6 +626,77 @@ const toAutoFixJob = (row: AutoFixJobRow): AutoFixJobRecord => ({
   ...(row.detail === null ? {} : { detail: row.detail }),
   createdAt: row.created_at,
   updatedAt: row.updated_at,
+})
+
+interface ScheduledTaskRow {
+  task_id: string
+  title: string
+  project_path: string
+  prompt: string
+  agent_id: string | null
+  agent_version: number | null
+  model_provider_id: string | null
+  model_id: string | null
+  permission_mode: string
+  schedule_kind: string
+  schedule_expr: string
+  timezone: string | null
+  enabled: number
+  next_run_at: number | null
+  last_run_at: number | null
+  last_status: string | null
+  last_session_id: string | null
+  run_count: number
+  created_at: number
+  updated_at: number
+}
+
+interface ScheduledTaskRunRow {
+  run_id: string
+  task_id: string
+  scheduled_for: number
+  session_id: string | null
+  status: string
+  detail: string | null
+  started_at: number
+  finished_at: number | null
+}
+
+const toScheduledTaskSpec = (kind: string, expression: string): ScheduledTaskSpec =>
+  kind === 'cron' ? { kind: 'cron', expression } : { kind: 'once', at: Number(expression) }
+
+const toScheduledTask = (row: ScheduledTaskRow): ScheduledTaskRecord => ({
+  taskId: row.task_id,
+  title: row.title,
+  projectPath: row.project_path,
+  prompt: row.prompt,
+  ...(row.agent_id === null || row.agent_version === null
+    ? {}
+    : { agent: { id: row.agent_id, version: row.agent_version } }),
+  ...(row.model_provider_id === null || row.model_id === null
+    ? {}
+    : { model: { providerId: row.model_provider_id, modelId: row.model_id } }),
+  permissionMode: row.permission_mode as ScheduledTaskRecord['permissionMode'],
+  spec: toScheduledTaskSpec(row.schedule_kind, row.schedule_expr),
+  enabled: row.enabled === 1,
+  ...(row.next_run_at === null ? {} : { nextRunAt: row.next_run_at }),
+  ...(row.last_run_at === null ? {} : { lastRunAt: row.last_run_at }),
+  ...(row.last_status === null ? {} : { lastStatus: row.last_status as ScheduledTaskStatus }),
+  ...(row.last_session_id === null ? {} : { lastSessionId: row.last_session_id }),
+  runCount: row.run_count,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+})
+
+const toScheduledTaskRun = (row: ScheduledTaskRunRow): ScheduledTaskRunRecord => ({
+  runId: row.run_id,
+  taskId: row.task_id,
+  scheduledFor: row.scheduled_for,
+  ...(row.session_id === null ? {} : { sessionId: row.session_id }),
+  status: row.status as ScheduledTaskRunRecord['status'],
+  ...(row.detail === null ? {} : { detail: row.detail }),
+  startedAt: row.started_at,
+  ...(row.finished_at === null ? {} : { finishedAt: row.finished_at }),
 })
 
 const toMcpToolPref = (row: McpToolPrefRow): McpToolPref => ({
@@ -1348,6 +1427,20 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
       .prepare<[string], AutoFixJobRow>('SELECT * FROM auto_fix_jobs WHERE job_id = ?')
       .get(jobId)
     return row && toAutoFixJob(row)
+  }
+
+  const scheduledTaskById = (taskId: string): ScheduledTaskRecord | undefined => {
+    const row = db
+      .prepare<[string], ScheduledTaskRow>('SELECT * FROM scheduled_tasks WHERE task_id = ?')
+      .get(taskId)
+    return row && toScheduledTask(row)
+  }
+
+  const scheduledTaskRunById = (runId: string): ScheduledTaskRunRecord | undefined => {
+    const row = db
+      .prepare<[string], ScheduledTaskRunRow>('SELECT * FROM scheduled_task_runs WHERE run_id = ?')
+      .get(runId)
+    return row && toScheduledTaskRun(row)
   }
 
   const backgroundCommand = (commandId: string): BackgroundCommand | undefined => {
@@ -2174,6 +2267,220 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
                WHERE status IN ('queued', 'running')`,
             )
             .run(now())
+          return result.changes
+        },
+      },
+    },
+
+    scheduledTasks: {
+      list: () =>
+        db
+          .prepare<[], ScheduledTaskRow>(
+            'SELECT * FROM scheduled_tasks ORDER BY created_at DESC, task_id DESC',
+          )
+          .all()
+          .map(toScheduledTask),
+      get: scheduledTaskById,
+      nextDue() {
+        const row = db
+          .prepare<[], ScheduledTaskRow>(
+            `SELECT * FROM scheduled_tasks
+             WHERE enabled = 1 AND next_run_at IS NOT NULL
+             ORDER BY next_run_at ASC, task_id ASC
+             LIMIT 1`,
+          )
+          .get()
+        return row && toScheduledTask(row)
+      },
+      create(input: CreateScheduledTaskInput) {
+        if (scheduledTaskById(input.taskId)) {
+          throw new StorageError(StorageErrorCode.Conflict, { taskId: input.taskId })
+        }
+        const at = now()
+        db.prepare(
+          `INSERT INTO scheduled_tasks
+             (task_id, title, project_path, prompt, agent_id, agent_version,
+              model_provider_id, model_id, permission_mode, schedule_kind, schedule_expr,
+              enabled, next_run_at, run_count, created_at, updated_at)
+           VALUES (@taskId, @title, @projectPath, @prompt, @agentId, @agentVersion,
+              @modelProviderId, @modelId, @permissionMode, @scheduleKind, @scheduleExpr,
+              @enabled, @nextRunAt, 0, @at, @at)`,
+        ).run({
+          taskId: input.taskId,
+          title: input.title,
+          projectPath: input.projectPath,
+          prompt: input.prompt,
+          agentId: input.agent?.id ?? null,
+          agentVersion: input.agent?.version ?? null,
+          modelProviderId: input.model?.providerId ?? null,
+          modelId: input.model?.modelId ?? null,
+          permissionMode: input.permissionMode,
+          scheduleKind: input.spec.kind,
+          scheduleExpr: input.spec.kind === 'cron' ? input.spec.expression : String(input.spec.at),
+          enabled: input.enabled ? 1 : 0,
+          nextRunAt: input.nextRunAt ?? null,
+          at,
+        })
+        return scheduledTaskById(input.taskId)!
+      },
+      update(taskId: string, patch: UpdateScheduledTaskInput) {
+        if (!scheduledTaskById(taskId)) {
+          throw new StorageError(StorageErrorCode.NotFound, { taskId })
+        }
+        const agentChanged = patch.agent !== undefined
+        const modelChanged = patch.model !== undefined
+        const specChanged = patch.spec !== undefined
+        const nextRunAtChanged = patch.nextRunAt !== undefined
+        db.prepare(
+          `UPDATE scheduled_tasks SET
+             title = coalesce(@title, title),
+             project_path = coalesce(@projectPath, project_path),
+             prompt = coalesce(@prompt, prompt),
+             agent_id = CASE WHEN @agentChanged = 1 THEN @agentId ELSE agent_id END,
+             agent_version = CASE WHEN @agentChanged = 1 THEN @agentVersion
+               ELSE agent_version END,
+             model_provider_id = CASE WHEN @modelChanged = 1 THEN @modelProviderId
+               ELSE model_provider_id END,
+             model_id = CASE WHEN @modelChanged = 1 THEN @modelId ELSE model_id END,
+             permission_mode = coalesce(@permissionMode, permission_mode),
+             schedule_kind = CASE WHEN @specChanged = 1 THEN @scheduleKind
+               ELSE schedule_kind END,
+             schedule_expr = CASE WHEN @specChanged = 1 THEN @scheduleExpr
+               ELSE schedule_expr END,
+             enabled = coalesce(@enabled, enabled),
+             next_run_at = CASE WHEN @nextRunAtChanged = 1 THEN @nextRunAt
+               ELSE next_run_at END,
+             last_run_at = coalesce(@lastRunAt, last_run_at),
+             last_status = coalesce(@lastStatus, last_status),
+             last_session_id = coalesce(@lastSessionId, last_session_id),
+             run_count = coalesce(@runCount, run_count),
+             updated_at = @at
+           WHERE task_id = @taskId`,
+        ).run({
+          taskId,
+          title: patch.title ?? null,
+          projectPath: patch.projectPath ?? null,
+          prompt: patch.prompt ?? null,
+          agentChanged: agentChanged ? 1 : 0,
+          agentId: patch.agent?.id ?? null,
+          agentVersion: patch.agent?.version ?? null,
+          modelChanged: modelChanged ? 1 : 0,
+          modelProviderId: patch.model?.providerId ?? null,
+          modelId: patch.model?.modelId ?? null,
+          permissionMode: patch.permissionMode ?? null,
+          specChanged: specChanged ? 1 : 0,
+          scheduleKind: patch.spec?.kind ?? null,
+          scheduleExpr:
+            patch.spec === undefined
+              ? null
+              : patch.spec.kind === 'cron'
+                ? patch.spec.expression
+                : String(patch.spec.at),
+          enabled: patch.enabled === undefined ? null : patch.enabled ? 1 : 0,
+          nextRunAtChanged: nextRunAtChanged ? 1 : 0,
+          nextRunAt: patch.nextRunAt ?? null,
+          lastRunAt: patch.lastRunAt ?? null,
+          lastStatus: patch.lastStatus ?? null,
+          lastSessionId: patch.lastSessionId ?? null,
+          runCount: patch.runCount ?? null,
+          at: now(),
+        })
+        return scheduledTaskById(taskId)!
+      },
+      remove(taskId: string) {
+        if (!scheduledTaskById(taskId)) {
+          throw new StorageError(StorageErrorCode.NotFound, { taskId })
+        }
+        db.transaction(() => {
+          db.prepare('DELETE FROM scheduled_task_runs WHERE task_id = ?').run(taskId)
+          db.prepare('DELETE FROM scheduled_tasks WHERE task_id = ?').run(taskId)
+        })()
+      },
+      runs: {
+        create(input: CreateScheduledTaskRunInput) {
+          if (!scheduledTaskById(input.taskId)) {
+            throw new StorageError(StorageErrorCode.NotFound, { taskId: input.taskId })
+          }
+          if (scheduledTaskRunById(input.runId)) {
+            throw new StorageError(StorageErrorCode.Conflict, { runId: input.runId })
+          }
+          db.prepare(
+            `INSERT INTO scheduled_task_runs
+               (run_id, task_id, scheduled_for, session_id, status, detail, started_at, finished_at)
+             VALUES (@runId, @taskId, @scheduledFor, @sessionId, @status, @detail, @startedAt,
+               @finishedAt)`,
+          ).run({
+            runId: input.runId,
+            taskId: input.taskId,
+            scheduledFor: input.scheduledFor,
+            sessionId: input.sessionId ?? null,
+            status: input.status,
+            detail: input.detail ?? null,
+            startedAt: now(),
+            finishedAt: input.finishedAt ?? null,
+          })
+          return scheduledTaskRunById(input.runId)!
+        },
+        update(runId: string, patch: UpdateScheduledTaskRunInput) {
+          if (!scheduledTaskRunById(runId)) {
+            throw new StorageError(StorageErrorCode.NotFound, { runId })
+          }
+          const detailChanged = patch.detail !== undefined
+          db.prepare(
+            `UPDATE scheduled_task_runs SET
+               status = coalesce(@status, status),
+               session_id = coalesce(@sessionId, session_id),
+               detail = CASE WHEN @detailChanged = 1 THEN @detail ELSE detail END,
+               finished_at = coalesce(@finishedAt, finished_at)
+             WHERE run_id = @runId`,
+          ).run({
+            runId,
+            status: patch.status ?? null,
+            sessionId: patch.sessionId ?? null,
+            detailChanged: detailChanged ? 1 : 0,
+            detail: patch.detail ?? null,
+            finishedAt: patch.finishedAt ?? null,
+          })
+          return scheduledTaskRunById(runId)!
+        },
+        get: scheduledTaskRunById,
+        list(taskId: string, limit = 20) {
+          return db
+            .prepare<{ taskId: string; limit: number }, ScheduledTaskRunRow>(
+              `SELECT * FROM scheduled_task_runs
+               WHERE task_id = @taskId
+               ORDER BY started_at DESC, run_id DESC
+               LIMIT @limit`,
+            )
+            .all({ taskId, limit: Math.max(0, limit) })
+            .map(toScheduledTaskRun)
+        },
+        activeForTask(taskId: string) {
+          const row = db
+            .prepare<[string], ScheduledTaskRunRow>(
+              `SELECT * FROM scheduled_task_runs
+               WHERE task_id = ? AND status = 'running'
+               ORDER BY started_at DESC LIMIT 1`,
+            )
+            .get(taskId)
+          return row && toScheduledTaskRun(row)
+        },
+        countRunning() {
+          const row = db
+            .prepare<[], { count: number }>(
+              "SELECT COUNT(*) AS count FROM scheduled_task_runs WHERE status = 'running'",
+            )
+            .get()
+          return row?.count ?? 0
+        },
+        interruptRunning() {
+          const result = db
+            .prepare(
+              `UPDATE scheduled_task_runs
+               SET status = 'error', detail = coalesce(detail, 'interrupted'), finished_at = @at
+               WHERE status = 'running'`,
+            )
+            .run({ at: now() })
           return result.changes
         },
       },

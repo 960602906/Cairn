@@ -26,6 +26,7 @@ import { autoFixLastComment } from './0024-auto-fix-last-comment.js'
 import { sessionPinning } from './0025-session-pinning.js'
 import { sessionSearch } from './0026-session-search.js'
 import { autoFixGitBase } from './0027-auto-fix-git-base.js'
+import { scheduledTasks } from './0028-scheduled-tasks.js'
 
 /** 应用的全部迁移，按编号排列。新增迁移时追加到末尾。 */
 export const MIGRATIONS: readonly Migration[] = [
@@ -56,4 +57,5 @@ export const MIGRATIONS: readonly Migration[] = [
   sessionPinning,
   sessionSearch,
   autoFixGitBase,
+  scheduledTasks,
 ]

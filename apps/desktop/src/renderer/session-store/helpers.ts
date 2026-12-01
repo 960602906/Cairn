@@ -141,6 +141,8 @@ export function createInitialSessionState(): SessionState {
     inspections: {},
     activity: undefined,
     autofix: undefined,
+    schedule: [],
+    scheduleLoaded: false,
     activityLoading: false,
     activityError: undefined,
     commands: [],

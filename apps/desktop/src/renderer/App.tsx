@@ -311,6 +311,10 @@ function Workspace() {
       setActivity(false)
     },
     onNewChat: startNewChat,
+    onScheduled: () => {
+      if (narrow) setSessionsOpen(false)
+      setSettings('scheduled')
+    },
     onActivity: openActivity,
     onSettings: () => {
       if (narrow) setSessionsOpen(false)

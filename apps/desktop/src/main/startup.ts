@@ -11,7 +11,13 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createGitRunner, isolatedGitEnv, openShadowRepo } from '@cairn/checkpoint'
 import { applyPreset, BUILTIN_CODER_ID, createLogger, redact, type Logger } from '@cairn/core'
-import { RpcError, type McpStatusEvent, type PermissionRule, type Theme } from '@cairn/protocol'
+import {
+  RpcError,
+  type McpStatusEvent,
+  type PermissionMode,
+  type PermissionRule,
+  type Theme,
+} from '@cairn/protocol'
 import { createJobObject, loadKernel32 } from '@cairn/shell'
 import { bundledRipgrepPath } from '@cairn/tools'
 import { MIGRATIONS, openSqliteStorage } from '@cairn/storage'
@@ -72,6 +78,7 @@ import {
 import { createGitlabService, createGitlabTokenResolver } from './services/gitlab-service.js'
 import { createForgeService } from './services/forge-service.js'
 import { createAutoFixService } from './services/auto-fix-service.js'
+import { createScheduleService } from './services/schedule-service.js'
 import { createSessionEventService } from './services/event-service.js'
 import { createInspectService } from './services/inspect-service.js'
 import { createUtilityHostSpawner } from './services/host-process.js'
@@ -490,6 +497,13 @@ const compaction = createCompactService({
  * 自动修复服务在会话管理器之后创建，监督器先拿到一个可变的引用（M8-03）：宿主请求到达时它已经就绪。
  */
 const autoFixRef: { service?: ReturnType<typeof createAutoFixService> } = {}
+/**
+ * 定时任务服务同样在会话管理器之后创建；宿主启动时按会话读取任务的权限模式（ADR-0053）。
+ * 这里只需要最小接口，避免初始化顺序耦合。
+ */
+const scheduleRef: {
+  service?: { permissionPresetFor(sessionId: string): PermissionMode | undefined }
+} = {}
 /** 自动修复会话的权限预设（M8-03）：无人值守运行没有人在场审批，写入与执行改成直接放行。 */
 const autoFixPresetRules: readonly PermissionRule[] = [
   {
@@ -555,19 +569,33 @@ const supervisor = createHostSupervisor({
   },
   // MCP 工具在设置页单独选的效果也是规则，和其他规则一起取最严格的
   resolvePermissionRules: (sessionId, agent) => {
-    const autoFix = storage.sessions.get(sessionId)?.kind === 'auto-fix'
+    const kind = storage.sessions.get(sessionId)?.kind
+    const autoFix = kind === 'auto-fix'
+    const scheduled = kind === 'scheduled'
+    // 定时任务默认只读；auto / full-access 由任务显式选择（ADR-0053）。
+    const scheduledMode: PermissionMode = scheduled
+      ? (scheduleRef.service?.permissionPresetFor(sessionId) ?? 'read-only')
+      : 'read-only'
     const sessionRules = autoFix
       ? applyPreset(permissions.rulesForSession(sessionId), 'auto')
-      : permissions.rulesForSession(sessionId)
+      : scheduled
+        ? applyPreset(permissions.rulesForSession(sessionId), scheduledMode)
+        : permissions.rulesForSession(sessionId)
     const rules = [
       ...sessionRules,
-      ...(autoFix ? autoFixPresetRules : watchPullRequestPresetRules),
+      ...(autoFix ? autoFixPresetRules : scheduled ? [] : watchPullRequestPresetRules),
       ...mcp.permissionRules(),
     ]
     return agents.permissionRulesFor(agent, rules)
   },
-  // 权限模式（ADR-0048）：宿主只在“完全访问”时跳过强制拦截；规则仍按上面的汇总下发
-  resolvePermissionMode: () => settings.permissionMode(),
+  // 权限模式（ADR-0048）：宿主只在“完全访问”时跳过强制拦截；规则仍按上面的汇总下发。
+  // 定时任务按会话使用自己保存的模式，不改变全局设置（ADR-0053）。
+  resolvePermissionMode: (sessionId) => {
+    if (storage.sessions.get(sessionId)?.kind === 'scheduled') {
+      return scheduleRef.service?.permissionPresetFor(sessionId) ?? 'read-only'
+    }
+    return settings.permissionMode()
+  },
   // 自动修复会话（M8-03）：宿主据此注册受控的 git_commit / git_push
   resolveAutoFix: (sessionId) => autoFixRef.service?.contextFor(sessionId),
   commitGit: (sessionId, input) => {
@@ -820,7 +848,10 @@ const briefs = createBriefService({
   events,
   settings,
   credentials,
-  shouldSkip: (sessionId) => storage.sessions.get(sessionId)?.kind === 'auto-fix',
+  shouldSkip: (sessionId) => {
+    const kind = storage.sessions.get(sessionId)?.kind
+    return kind === 'auto-fix' || kind === 'scheduled'
+  },
   onError: reportError,
 })
 /** 自动标题（M3-01）：第一轮结束后用会话模型生成，失败只写日志。 */
@@ -906,6 +937,55 @@ const files = createFileService({
   revealPath: (target) => shell.showItemInFolder(target),
   listFiles: ripgrepFileLister(ripgrepPath),
 })
+/** 定时任务通知点击后打开生成的会话；网关创建后再填入（ADR-0053）。 */
+const scheduleNotifierRef: { openSession?: (sessionId: string) => void } = {}
+
+/** 定时任务（ADR-0053）：只在应用运行期间调度；网关订阅变化推送界面。 */
+const schedule = createScheduleService({
+  storage,
+  sessions,
+  events,
+  onError: reportError,
+  onRunFinished: (run, task) => {
+    if (settings.get().activityNotifications === false) return
+    if (BrowserWindow.getAllWindows().some((window) => window.isVisible() && window.isFocused())) {
+      return
+    }
+    if (!Notification.isSupported()) return
+    const english = settings.get().locale === 'en-US'
+    const label: Record<typeof run.status, string> = {
+      running: english ? 'running' : '运行中',
+      completed: english ? 'completed' : '已完成',
+      failed: english ? 'failed' : '失败',
+      aborted: english ? 'aborted' : '已中止',
+      skipped: english ? 'skipped' : '已跳过',
+      error: english ? 'error' : '出错',
+    }
+    try {
+      const notification = new Notification({
+        title: english ? 'Cairn scheduled task' : 'Cairn 定时任务',
+        body: `${task.title} · ${label[run.status]}`,
+      })
+      const sessionId = run.sessionId
+      if (sessionId !== undefined) {
+        notification.on('click', () => {
+          const window = BrowserWindow.getAllWindows()[0]
+          if (window) {
+            if (window.isMinimized()) window.restore()
+            window.show()
+            window.focus()
+          }
+          scheduleNotifierRef.openSession?.(sessionId)
+        })
+      }
+      notification.show()
+    } catch (error) {
+      reportError(error)
+    }
+  },
+})
+scheduleRef.service = schedule
+
 const gateway = createRendererGateway({
   appInfo: createAppInfoCommands(
     () => appInfo,
@@ -997,6 +1077,16 @@ const gateway = createRendererGateway({
     watchFromSession: (sessionId, params) => autoFix.watchFromSession(sessionId, params),
     subscribe: (listener) => autoFix.subscribe(listener),
   },
+  schedule: {
+    list: () => schedule.list(),
+    create: (params) => schedule.create(params),
+    update: (params) => schedule.update(params),
+    remove: (taskId) => schedule.remove(taskId),
+    setEnabled: (taskId, enabled) => schedule.setEnabled(taskId, enabled),
+    runNow: (taskId) => schedule.runNow(taskId),
+    preview: (spec) => schedule.preview(spec),
+    subscribe: (listener) => schedule.subscribe(listener),
+  },
   inspect: {
     inspect: (params) =>
       inspect.inspect({
@@ -1010,12 +1100,14 @@ const gateway = createRendererGateway({
   },
   onProtocolError: (error) => reportError(error),
 })
+scheduleNotifierRef.openSession = (sessionId) => gateway.openActivitySession(sessionId)
 /** 活动中心系统通知（M4-06）：只在所有窗口都不在前台时发送，按会话合并。 */
 const activityNotifier = createActivityNotifier({
   activity,
   isForeground: () =>
     BrowserWindow.getAllWindows().some((window) => window.isVisible() && window.isFocused()),
   enabled: () => settings.get().activityNotifications !== false,
+  shouldNotify: (sessionId) => storage.sessions.get(sessionId)?.kind !== 'scheduled',
   format: ({ kind, title, agentId }) => {
     const english = settings.get().locale === 'en-US'
     let agentName = agentId
@@ -1273,6 +1365,7 @@ app.on('before-quit', (event) => {
   activityNotifier.close()
   gateway.close()
   autoFix.stop()
+  schedule.stop()
   updates.stop()
   void mcp.close()
   const timeout = new Promise<void>((resolve) => setTimeout(resolve, SHUTDOWN_TIMEOUT_MS))
@@ -1397,6 +1490,7 @@ void app.whenReady().then(() => {
   void mcp.initialize()
   updates.start()
   autoFix.start()
+  schedule.start()
   if (isSmokeRun(process.env)) startSmoke(window)
   app.on('activate', () => {
     if (quitGuard.shouldCreateOnActivate(BrowserWindow.getAllWindows().length)) createWindow()

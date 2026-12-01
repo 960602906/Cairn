@@ -29,7 +29,13 @@ const completed = (sessionId: string, sessionTitle: string, turnId = 't1') => ({
   completedAt: 1,
 })
 
-function setup(options: { foreground?: boolean; enabled?: boolean } = {}) {
+function setup(
+  options: {
+    foreground?: boolean
+    enabled?: boolean
+    shouldNotify?: (sessionId: string) => boolean
+  } = {},
+) {
   let listener: ((change: ActivityChange) => void) | undefined
   let now = 1_000
   const notify = vi.fn()
@@ -45,6 +51,7 @@ function setup(options: { foreground?: boolean; enabled?: boolean } = {}) {
     },
     isForeground: () => options.foreground ?? false,
     enabled: () => options.enabled ?? true,
+    ...(options.shouldNotify === undefined ? {} : { shouldNotify: options.shouldNotify }),
     notify,
     format: ({ kind, title, agentId }) => ({
       title,
@@ -66,6 +73,14 @@ function setup(options: { foreground?: boolean; enabled?: boolean } = {}) {
 }
 
 describe('createActivityNotifier', () => {
+  it('skips sessions handled by a dedicated notifier', () => {
+    const { emit, notify } = setup({ shouldNotify: (sessionId) => sessionId !== 'scheduled' })
+    emit({ reason: 'completed', approvals: [], completed: [completed('scheduled', '定时')] })
+    expect(notify).not.toHaveBeenCalled()
+    emit({ reason: 'completed', approvals: [], completed: [completed('normal', '普通')] })
+    expect(notify).toHaveBeenCalledTimes(1)
+  })
+
   it('notifies new approvals and completions with only title and agent text', () => {
     const { emit, notify } = setup()
     emit({ reason: 'approvals', approvals: [approval('s1', '重构 utils')], completed: [] })

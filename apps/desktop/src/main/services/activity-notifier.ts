@@ -18,6 +18,8 @@ export interface ActivityNotifierOptions {
   readonly activity: Pick<ActivityService, 'subscribe'>
   readonly isForeground: () => boolean
   readonly enabled: () => boolean
+  /** 某些会话由专门的通道通知（例如定时任务），活动中心不再重复发送。 */
+  readonly shouldNotify?: (sessionId: string) => boolean
   readonly notify: (notification: ActivityNotification) => void
   readonly format: (input: {
     readonly kind: ActivityNotificationKind
@@ -51,6 +53,7 @@ export function createActivityNotifier(options: ActivityNotifierOptions): Activi
   ): void => {
     try {
       if (!options.enabled() || options.isForeground()) return
+      if (options.shouldNotify?.(item.sessionId) === false) return
       const at = now()
       const previous = lastSent.get(item.sessionId)
       if (previous !== undefined && at - previous < interval) return
