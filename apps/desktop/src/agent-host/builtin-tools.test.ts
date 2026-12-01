@@ -14,17 +14,15 @@ vi.mock('@cairn/shell', async (importOriginal) => {
   const actual = await importOriginal<object>()
   return {
     ...actual,
-    createSandboxRunner: vi.fn(
-      (options: { mechanism: string; capability: SandboxCapability }) => {
-        createRunnerCalls.push(options)
-        // 注册阶段只创建 runner 并读取 executionFor；不执行命令，按真实语义派生描述
-        return Promise.resolve({
-          capability: options.capability,
-          executionFor: (policy: SandboxPolicy) => sandboxExecution(policy, options.capability),
-          run: async () => undefined,
-        } as never as SandboxRunner)
-      },
-    ),
+    createSandboxRunner: vi.fn((options: { mechanism: string; capability: SandboxCapability }) => {
+      createRunnerCalls.push(options)
+      // 注册阶段只创建 runner 并读取 executionFor；不执行命令，按真实语义派生描述
+      return Promise.resolve({
+        capability: options.capability,
+        executionFor: (policy: SandboxPolicy) => sandboxExecution(policy, options.capability),
+        run: async () => undefined,
+      } as never as SandboxRunner)
+    }),
   }
 })
 
