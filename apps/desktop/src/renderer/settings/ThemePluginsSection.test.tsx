@@ -186,10 +186,8 @@ describe('ThemePluginsSection', () => {
   it('browses official theme marketplace, previews, installs, activates, resets, and removes', async () => {
     const { updates } = setup()
 
-    expect(await screen.findByText(/尚未安装主题插件/)).toBeTruthy()
-
     // Open marketplace dialog
-    fireEvent.click(screen.getByRole('button', { name: '主题市场' }))
+    fireEvent.click(await screen.findByRole('button', { name: '主题市场' }))
     expect(await screen.findByText('Prism Optical')).toBeTruthy()
     expect(screen.getByText('Community Theme')).toBeTruthy()
 
@@ -199,27 +197,29 @@ describe('ThemePluginsSection', () => {
     expect(await screen.findByText('安装主题插件「Prism Optical」')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '安装' }))
 
-    // Now installed themes appear; activate single-mode dark theme
-    const obsidianBtn = await screen.findByRole('button', { name: /Obsidian Dark/ })
+    // Now installed themes appear in the unified radiogroup; activate Obsidian Dark
+    const obsidianBtn = await screen.findByRole('radio', { name: /Obsidian Dark/ })
     fireEvent.click(obsidianBtn)
     await waitFor(
       () => expect(updates.at(-1)).toEqual({ themePlugin: 'prism-optical.obsidian-dark' }),
       { timeout: 500 },
     )
 
-    // Click reset to built-in
-    fireEvent.click(await screen.findByRole('button', { name: '恢复内置配色' }, { timeout: 500 }))
-    await waitFor(() => expect(updates.at(-1)).toEqual({ themePlugin: null }), { timeout: 500 })
+    // Click built-in light card to switch back to built-in
+    fireEvent.click(screen.getByRole('radio', { name: /^浅色/ }))
+    await waitFor(() => expect(updates.at(-1)).toEqual({ theme: 'light', themePlugin: null }), {
+      timeout: 500,
+    })
 
     // Activate adaptive theme, then remove the plugin (auto-resets themePlugin)
-    fireEvent.click(screen.getByRole('button', { name: /Prism Adaptive/ }))
+    fireEvent.click(screen.getByRole('radio', { name: /Prism Adaptive/ }))
     await waitFor(() => expect(updates.at(-1)).toEqual({ themePlugin: 'prism-optical.adaptive' }), {
       timeout: 500,
     })
 
     fireEvent.click(screen.getByRole('button', { name: '卸载主题插件 Prism Optical' }))
     fireEvent.click(await screen.findByRole('button', { name: '卸载插件' }, { timeout: 500 }))
-    await waitFor(() => expect(screen.getByText(/尚未安装主题插件/)).toBeTruthy(), { timeout: 500 })
+    await waitFor(() => expect(screen.queryByText('Prism Optical')).toBeNull(), { timeout: 500 })
     expect(updates.at(-1)).toEqual({ themePlugin: null })
   })
 
@@ -330,15 +330,15 @@ describe('ThemePluginsSection', () => {
       </I18nextProvider>,
     )
 
-    // Single-mode dark plugin active -> clicking built-in light clears themePlugin
-    await screen.findByRole('button', { name: /Obsidian Dark/ })
-    fireEvent.click(screen.getByRole('radio', { name: /浅色/ }))
+    // Clicking built-in light clears any active theme plugin
+    await screen.findByRole('radio', { name: /Obsidian Dark/ })
+    fireEvent.click(screen.getByRole('radio', { name: /^浅色/ }))
     await waitFor(() => expect(updates.at(-1)).toEqual({ theme: 'light', themePlugin: null }))
 
-    // Switch to adaptive plugin -> clicking built-in dark keeps themePlugin
-    fireEvent.click(screen.getByRole('button', { name: /Prism Adaptive/ }))
+    // Switch to adaptive plugin -> clicking built-in dark also switches directly to built-in dark
+    fireEvent.click(screen.getByRole('radio', { name: /Prism Adaptive/ }))
     await waitFor(() => expect(updates.at(-1)).toEqual({ themePlugin: 'prism-optical.adaptive' }))
-    fireEvent.click(screen.getByRole('radio', { name: /深色/ }))
-    await waitFor(() => expect(updates.at(-1)).toEqual({ theme: 'dark' }))
+    fireEvent.click(screen.getByRole('radio', { name: /^深色/ }))
+    await waitFor(() => expect(updates.at(-1)).toEqual({ theme: 'dark', themePlugin: null }))
   })
 })

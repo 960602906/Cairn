@@ -9,19 +9,22 @@
  */
 import { useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Check, Languages, MessageSquareText, Monitor, Moon, Palette, Sun } from 'lucide-react'
+import { Languages, MessageSquareText, Palette } from 'lucide-react'
 import { switchLocale } from '../locale.js'
 import { SUPPORTED_LOCALES, type Locale } from '@cairn/i18n'
 import { INSTRUCTIONS_MAX_LENGTH, type ModelRef, type ShellPreference } from '@cairn/protocol'
 import { useSessionStore } from '../store-context.js'
-import { DEFAULT_THEME, THEME_CHOICES, themeChoice } from '../theme.js'
 import { Button, cn, SegmentedControl, Switch } from '../ui/index.js'
 import { Field, inputClass, selectClass, SettingsGroup, ToggleRow } from './Field.js'
 import { formatTokens } from './providers-model.js'
 import { useSettingsData } from './settings-data-cache.js'
 import { SandboxSettings } from './SandboxSettings.js'
 import { SettingsHeader } from './SettingsPage.js'
-import { ThemePluginsSection } from './ThemePluginsSection.js'
+import {
+  ThemeMarketplaceActions,
+  ThemePluginsSection,
+  type ThemePreview,
+} from './ThemePluginsSection.js'
 
 function ShellField() {
   const { t } = useTranslation('settings')
@@ -216,65 +219,6 @@ function InstructionsField() {
   )
 }
 
-const THEME_ICON = { system: Monitor, light: Sun, dark: Moon } as const
-
-function ThemeGrid() {
-  const { t } = useTranslation('settings')
-  const theme = useSessionStore((s) => themeChoice(s.settings?.theme ?? DEFAULT_THEME))
-  const activePluginId = useSessionStore((s) => s.settings?.themePlugin)
-  const themePlugins = useSessionStore((s) => s.themePlugins)
-  const updateSettings = useSessionStore((s) => s.updateSettings)
-  const activePluginMode = (() => {
-    if (!activePluginId || !themePlugins) return undefined
-    for (const plugin of themePlugins.plugins) {
-      const match = plugin.themes.find((item) => item.id === activePluginId)
-      if (match) return match.mode
-    }
-    return undefined
-  })()
-  return (
-    <div
-      role="radiogroup"
-      aria-label={t('general.theme.label')}
-      className="grid grid-cols-1 gap-2 min-[700px]:grid-cols-3"
-    >
-      {THEME_CHOICES.map(({ value, label }) => {
-        const active =
-          theme === value && (activePluginId === undefined || activePluginMode === 'adaptive')
-        const Icon = THEME_ICON[value]
-        return (
-          <button
-            key={value}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            onClick={() =>
-              void updateSettings(
-                activePluginId && activePluginMode !== 'adaptive'
-                  ? { theme: value, themePlugin: null }
-                  : { theme: value },
-              )
-            }
-            className={cn(
-              'flex items-center gap-2.5 rounded-card bg-paper px-3 py-2.5 text-left shadow-hair transition-colors hover:bg-hover',
-              active && 'bg-accent-soft shadow-[0_0_0_1.5px_var(--accent)] hover:bg-accent-soft',
-            )}
-          >
-            <span className="grid size-8 shrink-0 place-items-center rounded-[8px] bg-sunk2 text-muted">
-              <Icon className="size-4" />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-ui font-medium text-fg">{t(label)}</span>
-              <span className="block truncate text-note text-muted">{t(`${label}.hint`)}</span>
-            </span>
-            {active && <Check className="size-4 shrink-0 text-accent" />}
-          </button>
-        )
-      })}
-    </div>
-  )
-}
-
 export function GeneralSettings() {
   const { t, i18n } = useTranslation('settings')
   const { t: tc } = useTranslation()
@@ -283,6 +227,7 @@ export function GeneralSettings() {
   const updateSettings = useSessionStore((s) => s.updateSettings)
   const loadSettings = useSessionStore((s) => s.loadSettings)
   const loaded = useSessionStore((s) => s.settings !== undefined)
+  const [themePreview, setThemePreview] = useState<ThemePreview>()
 
   useEffect(() => {
     if (!loaded) void loadSettings()
@@ -304,9 +249,9 @@ export function GeneralSettings() {
         icon={<Palette />}
         title={t('general.appearance.title')}
         description={t('general.appearance.description')}
+        action={<ThemeMarketplaceActions onPreview={setThemePreview} />}
       >
-        <ThemeGrid />
-        <ThemePluginsSection />
+        <ThemePluginsSection preview={themePreview} onPreviewChange={setThemePreview} />
       </SettingsGroup>
       <SettingsGroup
         icon={<Languages />}
