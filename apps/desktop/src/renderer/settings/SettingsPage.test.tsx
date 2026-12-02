@@ -38,6 +38,10 @@ function setup(
   initial: Partial<Settings> = {},
   shell: ShellResult = { detected: 'bash', options: ['auto'] },
   sandbox: SandboxStatus | 'error' = SANDBOX_STATUS,
+  themePlugins: { plugins: unknown[]; skipped: unknown[] } | 'pending' = {
+    plugins: [],
+    skipped: [],
+  },
 ) {
   let settings: Settings = { locale: 'zh-CN', providers: [], ...initial }
   const updates: SettingsPatch[] = []
@@ -68,6 +72,9 @@ function setup(
     if (method === 'project.list') return { projects: [] }
     if (method === 'agent.list') return { agents: [] }
     if (method === 'team.list') return { teams: [] }
+    if (method === 'themePlugin.list') {
+      return themePlugins === 'pending' ? new Promise(() => {}) : themePlugins
+    }
     return {}
   })
   const api = { ready: async () => {}, request, on: () => () => {} } as unknown as MainApi
@@ -208,6 +215,99 @@ describe('SettingsPage', () => {
     await userEvent.click(screen.getByRole('button', { name: '保存' }))
     expect((await screen.findByRole('alert')).textContent).toContain('设置保存失败')
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  const themePlugin = (mode: 'dark' | 'adaptive') => ({
+    id: 'prism',
+    name: 'Prism',
+    origin: 'official',
+    themes: [
+      {
+        id: 'prism.obsidian',
+        pluginId: 'prism',
+        name: 'Obsidian',
+        mode,
+        ...(mode === 'dark'
+          ? { dark: { '--paper': '#000000' } }
+          : { light: { '--paper': '#ffffff' }, dark: { '--paper': '#000000' } }),
+        swatches: {
+          chrome: '#111111',
+          paper: '#222222',
+          raise: '#333333',
+          accent: '#444444',
+          fg: '#555555',
+        },
+      },
+    ],
+  })
+
+  it('clears a fixed theme plugin when choosing a built-in appearance', async () => {
+    const { updates } = setup(
+      { theme: 'system', themePlugin: 'prism.obsidian' },
+      undefined,
+      undefined,
+      { plugins: [themePlugin('dark')], skipped: [] },
+    )
+    await openSettings()
+    await screen.findByText('Prism')
+    const theme = screen.getByRole('radiogroup', { name: '主题' })
+    await waitFor(() =>
+      expect(
+        within(theme)
+          .getAllByRole('radio')
+          .every((radio) => radio.getAttribute('aria-checked') === 'false'),
+      ).toBe(true),
+    )
+    await userEvent.click(within(theme).getByRole('radio', { name: /^浅色/ }))
+    expect(updates).toContainEqual({ theme: 'light', themePlugin: null })
+  })
+
+  it('keeps an adaptive theme plugin when choosing a built-in appearance', async () => {
+    const { updates } = setup(
+      { theme: 'system', themePlugin: 'prism.obsidian' },
+      undefined,
+      undefined,
+      { plugins: [themePlugin('adaptive')], skipped: [] },
+    )
+    await openSettings()
+    await screen.findByText('Prism')
+    const theme = screen.getByRole('radiogroup', { name: '主题' })
+    await waitFor(() =>
+      expect(
+        within(theme)
+          .getByRole('radio', { name: /^跟随系统/ })
+          .getAttribute('aria-checked'),
+      ).toBe('true'),
+    )
+    await userEvent.click(within(theme).getByRole('radio', { name: /^深色/ }))
+    expect(updates).toContainEqual({ theme: 'dark' })
+  })
+
+  it('clears a theme plugin that is not installed or still loading', async () => {
+    const { updates } = setup(
+      { theme: 'system', themePlugin: 'prism.missing' },
+      undefined,
+      undefined,
+      { plugins: [themePlugin('dark')], skipped: [] },
+    )
+    await openSettings()
+    await screen.findByText('Prism')
+    const theme = screen.getByRole('radiogroup', { name: '主题' })
+    await userEvent.click(within(theme).getByRole('radio', { name: /^浅色/ }))
+    expect(updates).toContainEqual({ theme: 'light', themePlugin: null })
+  })
+
+  it('clears an active theme plugin before the plugin list has loaded', async () => {
+    const { updates } = setup(
+      { theme: 'system', themePlugin: 'prism.obsidian' },
+      undefined,
+      undefined,
+      'pending',
+    )
+    await openSettings()
+    const theme = screen.getByRole('radiogroup', { name: '主题' })
+    await userEvent.click(within(theme).getByRole('radio', { name: /^浅色/ }))
+    expect(updates).toContainEqual({ theme: 'light', themePlugin: null })
   })
 
   it('keeps the new language and shows an error when saving fails', async () => {

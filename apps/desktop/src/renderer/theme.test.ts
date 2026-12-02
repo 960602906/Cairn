@@ -134,4 +134,42 @@ describe('applyTheme', () => {
     expect(attrs.has('data-theme-plugin')).toBe(false)
     expect(props.size).toBe(0)
   })
+
+  it('forces a single-mode light plugin even when the system is dark', () => {
+    const props = new Map<string, string>()
+    const attrs = new Map<string, string>()
+    const root = {
+      setAttribute: (k: string, v: string) => attrs.set(k, v),
+      removeAttribute: (k: string) => attrs.delete(k),
+      style: {
+        setProperty: (k: string, v: string) => props.set(k, v),
+        removeProperty: (k: string) => {
+          props.delete(k)
+        },
+      },
+    }
+    const fake = fakeMedia(true)
+    applyTheme(
+      'system',
+      { root, matchMedia: () => fake.media as unknown as MediaQueryList },
+      undefined,
+      {
+        id: 'prism.paper',
+        pluginId: 'prism',
+        name: 'Paper',
+        mode: 'light',
+        light: { '--chrome': '#ffffff' },
+        swatches: {
+          chrome: '#ffffff',
+          paper: '#ffffff',
+          raise: '#ffffff',
+          accent: '#18181b',
+          fg: '#18181b',
+        },
+      },
+    )()
+    expect(attrs.get('data-theme')).toBe('light')
+    expect(attrs.get('data-theme-plugin')).toBe('prism.paper')
+    expect(props.get('--chrome')).toBe('#ffffff')
+  })
 })

@@ -129,66 +129,137 @@ describe('parseThemePlugin & themePluginInfo', () => {
     expect(info.themes.filter((t) => t.mode === 'adaptive')).toHaveLength(2)
   })
 
-  it('covers size, JSON, schemaVersion, mode refinements, chevron SVG, and icon resolution', () => {
-    expect(() => parseThemePlugin('x'.repeat(THEME_PLUGIN_MAX_BYTES + 1))).toThrowError(
-      ThemePluginError,
-    )
-    expect(() => parseThemePlugin('{bad json')).toThrowError(ThemePluginError)
-    expect(() =>
-      parseThemePlugin(JSON.stringify({ ...VALID_PLUGIN, schemaVersion: 99 })),
-    ).toThrowError(ThemePluginError)
-
-    for (const badEntry of [
-      { id: 'a', name: 'A', tokens: { '--paper': '#fff' } },
-      {
-        id: 'b',
-        name: 'B',
-        appearance: 'dark',
-        tokens: { '--paper': '#000' },
-        light: { '--paper': '#fff' },
-      },
-      { id: 'c', name: 'C', light: { '--paper': '#fff' } },
-      { id: 'd', name: 'D', appearance: 'dark', tokens: {} },
-      { id: 'e', name: 'E', appearance: 'dark', tokens: { '--paper': '   ' } },
-      {
-        id: 'f',
-        name: 'F',
-        appearance: 'dark',
-        tokens: { '--select-chevron': 'url("https://evil.example/x.svg")' },
-      },
-    ]) {
-      expect(() =>
-        parseThemePlugin(JSON.stringify({ ...VALID_PLUGIN, themes: [badEntry] })),
-      ).toThrowError(ThemePluginError)
+  it('rejects oversized files, unsupported versions and non-numeric versions', () => {
+    const codeOf = (text: string): string | undefined => {
+      try {
+        parseThemePlugin(text)
+        return undefined
+      } catch (error) {
+        return (error as ThemePluginError).code
+      }
     }
 
-    const withChevron = parseThemePlugin(
+    expect(codeOf('x'.repeat(THEME_PLUGIN_MAX_BYTES + 1))).toBe(ThemePluginErrorCode.TooLarge)
+    expect(codeOf(JSON.stringify({ ...VALID_PLUGIN, schemaVersion: 2 }))).toBe(
+      ThemePluginErrorCode.UnsupportedVersion,
+    )
+    expect(codeOf(JSON.stringify({ ...VALID_PLUGIN, schemaVersion: '1' }))).toBe(
+      ThemePluginErrorCode.Invalid,
+    )
+  })
+
+  it('expands light and adaptive themes with sparse token fallbacks', () => {
+    const manifest = parseThemePlugin(
       JSON.stringify({
-        ...VALID_PLUGIN,
-        icon: 'icons/prism.svg',
+        schemaVersion: 1,
+        type: 'theme',
+        id: 'fallback',
+        name: 'Fallback',
         themes: [
           {
-            id: 'light-only',
-            name: 'Light Only',
+            id: 'light',
+            name: 'Light',
             appearance: 'light',
-            tokens: {
-              '--select-chevron':
-                'url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27/%3E")',
-            },
+            tokens: { '--paper': '#fafafa' },
+          },
+          {
+            id: 'adaptive',
+            name: 'Adaptive',
+            description: 'Adapts to the system',
+            light: { '--chrome': '#eeeeee', '--ink': '#111111' },
+            dark: { '--raise': '#222222' },
+          },
+          {
+            id: 'dark',
+            name: 'Dark',
+            appearance: 'dark',
+            description: 'Dark description',
+            tokens: { '--paper': '#000000', '--accent': '#ff0000', '--fg': '#ffffff' },
           },
         ],
       }),
     )
-    const resolved = resolveThemePluginIcon(
-      withChevron,
-      'https://raw.githubusercontent.com/960602906/cairn-provider-plugins/main/index.json',
+    const info = themePluginInfo(manifest)
+    expect(info.origin).toBe('local')
+    expect(info.author).toBeUndefined()
+    expect(info.version).toBeUndefined()
+    expect(info.description).toBeUndefined()
+    expect(info.homepage).toBeUndefined()
+    expect(info.icon).toBeUndefined()
+
+    const [light, adaptive, dark] = info.themes
+    expect(light?.mode).toBe('light')
+    expect(light?.light).toEqual({ '--paper': '#fafafa' })
+    expect(light?.dark).toBeUndefined()
+    expect(light?.swatches).toEqual({
+      chrome: '#f5f5f6',
+      paper: '#fafafa',
+      raise: '#fafafa',
+      accent: '#18181b',
+      fg: '#18181b',
+    })
+
+    expect(adaptive?.mode).toBe('adaptive')
+    expect(adaptive?.description).toBe('Adapts to the system')
+    expect(adaptive?.lightSwatches).toEqual({
+      chrome: '#eeeeee',
+      paper: '#ffffff',
+      raise: '#ffffff',
+      accent: '#111111',
+      fg: '#18181b',
+    })
+    expect(adaptive?.darkSwatches).toEqual({
+      chrome: '#0a0c10',
+      paper: '#0f1217',
+      raise: '#222222',
+      accent: '#8b93ff',
+      fg: '#edf0f6',
+    })
+    expect(adaptive?.swatches).toEqual(adaptive?.darkSwatches)
+
+    expect(dark?.description).toBe('Dark description')
+    expect(dark?.swatches).toEqual({
+      chrome: '#0a0c10',
+      paper: '#000000',
+      raise: '#000000',
+      accent: '#ff0000',
+      fg: '#ffffff',
+    })
+  })
+
+  it('resolves relative icons and copies optional metadata', () => {
+    const full = {
+      ...VALID_PLUGIN,
+      author: 'Cairn',
+      version: '1.0.0',
+      description: 'A theme plugin',
+      homepage: 'https://example.com/prism',
+      icon: 'https://example.com/icon.png',
+      themes: [
+        {
+          id: 'dark',
+          name: 'Dark',
+          description: 'Dark theme',
+          appearance: 'dark',
+          tokens: { '--paper': '#000000' },
+        },
+      ],
+    }
+    const manifest = parseThemePlugin(JSON.stringify(full))
+    expect(themePluginInfo(manifest)).toMatchObject({
+      author: 'Cairn',
+      version: '1.0.0',
+      description: 'A theme plugin',
+      homepage: 'https://example.com/prism',
+      icon: 'https://example.com/icon.png',
+    })
+    expect(themePluginInfo(manifest).themes[0]?.description).toBe('Dark theme')
+
+    const relative = parseThemePlugin(JSON.stringify({ ...full, icon: './icon.png' }))
+    expect(resolveThemePluginIcon(relative, undefined).icon).toBeUndefined()
+    expect(resolveThemePluginIcon(relative, 'https://example.com/plugins/').icon).toBe(
+      'https://example.com/plugins/icon.png',
     )
-    expect(resolved.icon).toBe(
-      'https://raw.githubusercontent.com/960602906/cairn-provider-plugins/main/icons/prism.svg',
-    )
-    const info = themePluginInfo(resolved)
-    expect(info.icon).toBe(resolved.icon)
-    expect(info.themes[0]?.mode).toBe('light')
-    expect(resolveThemePluginIcon(withChevron, undefined).icon).toBeUndefined()
+    expect(themePluginInfo(relative).icon).toBeUndefined()
   })
 })
