@@ -59,7 +59,8 @@
 ## 跨平台语义（M6-05）
 
 > 2026-12-02 更新：Linux 已由 [ADR-0054](0054-linux-command-sandbox.md)（Landlock + seccomp）、
-> macOS 已由下方“macOS Seatbelt 实施补充”接入；本节的“只有 Windows”表述保留为当时决策记录。
+> macOS 已由 [ADR-0055](0055-macos-command-sandbox.md)（Seatbelt，并见下方实施补充）接入；
+> 本节的“只有 Windows”表述保留为当时决策记录。
 
 - **只有 Windows 有 OS 级命令沙箱。** `sandboxPlatformSupport(platform)` 是唯一判断点：
   `win32` 支持；`linux` 与 `darwin` 明确返回不支持，并分别给出
@@ -91,7 +92,7 @@
   - `read-only` 仅允许写入专用临时目录及标准设备（`/dev/null` 等），工作区不可写；
   - 网络策略真实生效（`SandboxExecution.networkIsolated = true`）：`none` 阻断网络，`private` 仅允许 `localhost:*` 回环连接与本地 `mDNSResponder` 解析，`internet` 允许联网；
   - 进程树仍通过 `process-tree` 独立进程组在退出、超时或取消时向整个进程组发送 `SIGKILL`。
-- **已知边界。** Apple 已将 `sandbox-exec` 标为弃用（未上架 Mac App Store、以独立 DMG/ZIP 分发时仍可正常使用）；若目标环境禁用了 `sandbox-exec`，能力探测按失败关闭处理。Linux 仍维持不支持并如实标注“未沙箱化”。
+- **已知边界。** Apple 已将 `sandbox-exec` 标为弃用（未上架 Mac App Store、以独立 DMG/ZIP 分发时仍可正常使用）；若目标环境禁用了 `sandbox-exec`，能力探测按失败关闭处理。完整决策见 [ADR-0055](0055-macos-command-sandbox.md)；Linux 命令沙箱已由 [ADR-0054](0054-linux-command-sandbox.md) 接入。
 
 ## 备选方案
 

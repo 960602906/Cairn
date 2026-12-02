@@ -2,7 +2,7 @@
 
 - 状态：已接受（实施）
 - 日期：2026-12-02
-- 相关决策：ADR-0034（Windows 命令沙箱与跨平台语义）、ADR-0042（Linux 打包）、ADR-0043（跨平台 CI）
+- 相关决策：ADR-0034（Windows 命令沙箱与跨平台语义）、ADR-0042（Linux 打包）、ADR-0043（跨平台 CI）、ADR-0055（macOS 命令沙箱）
 - 相关代码：`packages/shell/src/sandbox/landlock.ts`、`packages/shell/native/linux-sandbox/`
 
 ## 背景

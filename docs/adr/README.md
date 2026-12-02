@@ -62,3 +62,4 @@
 | [0052](0052-composer-attachments.md) | 输入框附件：粘贴截图与文件 | 已接受 |
 | [0053](0053-scheduled-tasks.md) | 定时任务：应用内调度、自动发起无人值守会话 | 已接受（实施） |
 | [0054](0054-linux-command-sandbox.md) | Linux 命令沙箱：Landlock + seccomp | 已接受（实施） |
+| [0055](0055-macos-command-sandbox.md) | macOS 命令沙箱：Seatbelt | 已接受（实施） |
