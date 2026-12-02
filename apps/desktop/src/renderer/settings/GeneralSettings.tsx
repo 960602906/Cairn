@@ -12,7 +12,14 @@ import { useTranslation } from 'react-i18next'
 import { Languages, MessageSquareText, Palette } from 'lucide-react'
 import { switchLocale } from '../locale.js'
 import { SUPPORTED_LOCALES, type Locale } from '@cairn/i18n'
-import { INSTRUCTIONS_MAX_LENGTH, type ModelRef, type ShellPreference } from '@cairn/protocol'
+import {
+  EXTERNAL_TERMINAL_COMMAND_MAX_LENGTH,
+  INSTRUCTIONS_MAX_LENGTH,
+  type ExternalTerminalInfo,
+  type ExternalTerminalPreset,
+  type ModelRef,
+  type ShellPreference,
+} from '@cairn/protocol'
 import { useSessionStore } from '../store-context.js'
 import { Button, cn, SegmentedControl, Switch } from '../ui/index.js'
 import { Field, inputClass, selectClass, SettingsGroup, ToggleRow } from './Field.js'
@@ -67,6 +74,121 @@ function ShellField() {
         </p>
       )}
     </Field>
+  )
+}
+
+function ExternalTerminalField() {
+  const { t } = useTranslation('settings')
+  const selectId = useId()
+  const commandId = useId()
+  const terminalOptions = useSessionStore((s) => s.terminalOptions)
+  const preference = useSessionStore((s) => s.settings?.externalTerminal ?? 'auto')
+  const savedCommand = useSessionStore((s) => s.settings?.externalTerminalCommand ?? '')
+  const updateSettings = useSessionStore((s) => s.updateSettings)
+  const { value, failed } = useSettingsData('settings:terminal-options', terminalOptions)
+  const [commandDraft, setCommandDraft] = useState(savedCommand)
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    setCommandDraft(savedCommand)
+  }, [savedCommand])
+
+  const info: ExternalTerminalInfo | 'loading' | 'failed' = value ?? (failed ? 'failed' : 'loading')
+
+  const detected =
+    info === 'loading'
+      ? t('general.terminal.detecting')
+      : info === 'failed' || !info.detected
+        ? t('general.terminal.unknown')
+        : info.detected
+
+  const options =
+    typeof info === 'object' && Array.isArray(info.options)
+      ? info.options
+      : ([
+          { id: 'auto', label: 'auto', available: true },
+          { id: 'custom', label: 'custom', available: true },
+        ] as const)
+
+  const commandDirty = commandDraft !== savedCommand
+
+  const saveCommand = async () => {
+    setSaving(true)
+    const trimmed = commandDraft.trim()
+    await updateSettings({ externalTerminalCommand: trimmed === '' ? null : trimmed })
+    setSaving(false)
+  }
+
+  return (
+    <>
+      <Field
+        label={t('general.terminal.label')}
+        labelFor={selectId}
+        hint={t('general.terminal.hint')}
+      >
+        <select
+          id={selectId}
+          value={preference}
+          onChange={(event) =>
+            void updateSettings({
+              externalTerminal: event.target.value as ExternalTerminalPreset,
+            })
+          }
+          className={selectClass}
+        >
+          {options.map((option) => (
+            <option key={option.id} value={option.id}>
+              {option.id === 'auto'
+                ? t('general.terminal.auto', { terminal: detected })
+                : option.id === 'custom'
+                  ? t('general.terminal.custom')
+                  : option.available
+                    ? option.label
+                    : t('general.terminal.unavailable', { label: option.label })}
+            </option>
+          ))}
+        </select>
+      </Field>
+      {preference === 'custom' && (
+        <Field
+          label={t('general.terminal.commandLabel')}
+          labelFor={commandId}
+          hint={t('general.terminal.commandHint')}
+        >
+          <div className="flex flex-col gap-2">
+            <input
+              id={commandId}
+              type="text"
+              value={commandDraft}
+              maxLength={EXTERNAL_TERMINAL_COMMAND_MAX_LENGTH}
+              placeholder={t('general.terminal.commandPlaceholder')}
+              onChange={(event) => setCommandDraft(event.target.value)}
+              className={cn(inputClass, 'font-mono text-[13px] [font-variant-ligatures:none]')}
+            />
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                disabled={!commandDirty || saving}
+                onClick={() => void saveCommand()}
+              >
+                {t('general.terminal.save')}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={!commandDirty || saving}
+                onClick={() => setCommandDraft(savedCommand)}
+              >
+                {t('general.terminal.reset')}
+              </Button>
+            </div>
+          </div>
+        </Field>
+      )}
+    </>
   )
 }
 
@@ -270,6 +392,7 @@ export function GeneralSettings() {
           />
         </Field>
         <ShellField />
+        <ExternalTerminalField />
       </SettingsGroup>
       <SettingsGroup
         icon={<MessageSquareText />}

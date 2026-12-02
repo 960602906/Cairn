@@ -19,9 +19,15 @@ function setup(options: { listFiles?: (root: string) => Promise<string[]> } = {}
   const storage = createMemoryStorage()
   storage.projects.create({ projectId: 'p1', name: 'Demo', path: root })
   const reveal = vi.fn()
+  const openTerminal = vi.fn(async (_dir: string) => undefined)
   const listFiles = options.listFiles ?? vi.fn(async () => [])
-  const service = createFileService({ storage, revealPath: reveal, listFiles })
-  return { root, service, reveal, listFiles }
+  const service = createFileService({
+    storage,
+    revealPath: reveal,
+    openTerminalPath: openTerminal,
+    listFiles,
+  })
+  return { root, service, reveal, openTerminal, listFiles }
 }
 
 afterEach(() => {
@@ -410,5 +416,45 @@ describe('file service', () => {
       code: 'fs.not_found',
     })
     vi.restoreAllMocks()
+  })
+
+  it('opens a terminal in project root, subdirectory, or parent directory of a file', async () => {
+    mkdirSync(path.join(ctx.root, 'nested'), { recursive: true })
+    writeFileSync(path.join(ctx.root, 'nested', 'readme.md'), 'hi')
+
+    await ctx.service.openTerminal({ projectId: 'p1' })
+    await ctx.service.openTerminal({ projectId: 'p1', path: 'nested' })
+    await ctx.service.openTerminal({ projectId: 'p1', path: 'nested/readme.md' })
+
+    const realRoot = await fsp.realpath(ctx.root)
+    expect(ctx.openTerminal.mock.calls.map(([dir]) => dir)).toEqual([
+      realRoot,
+      path.join(realRoot, 'nested'),
+      path.join(realRoot, 'nested'),
+    ])
+
+    await expect(
+      ctx.service.openTerminal({ projectId: 'p1', path: 'missing' }),
+    ).rejects.toMatchObject({ code: 'fs.not_found' })
+
+    const failure = (code: string) => Object.assign(new Error(code), { code })
+    vi.spyOn(fsp, 'stat').mockRejectedValueOnce(failure('EACCES'))
+    await expect(ctx.service.openTerminal({ projectId: 'p1' })).rejects.toMatchObject({
+      code: 'fs.failed',
+    })
+    vi.spyOn(fsp, 'stat').mockRejectedValueOnce(failure('ENOENT'))
+    await expect(ctx.service.openTerminal({ projectId: 'p1' })).rejects.toMatchObject({
+      code: 'fs.not_found',
+    })
+    vi.restoreAllMocks()
+  })
+
+  it('defaults to a no-op terminal opener when none is injected', async () => {
+    const root = workspace()
+    const storage = createMemoryStorage()
+    storage.projects.create({ projectId: 'p1', name: 'Demo', path: root })
+    const service = createFileService({ storage })
+
+    await expect(service.openTerminal({ projectId: 'p1' })).resolves.toEqual({})
   })
 })

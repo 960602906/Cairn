@@ -135,6 +135,7 @@ import { createSettingsService } from './services/settings-service.js'
 import { createSandboxService } from './services/sandbox-service.js'
 import { createUpdateService } from './services/update-service.js'
 import { createShellInfo } from './services/shell-info.js'
+import { createTerminalLauncher } from './services/terminal-launcher.js'
 import { createProviderService } from './services/provider-service.js'
 import { createProviderPluginService } from './services/provider-plugin-service.js'
 import { createProviderCatalogService } from './services/provider-catalog-service.js'
@@ -1076,9 +1077,14 @@ const autoFix = createAutoFixService({
   onError: reportError,
 })
 autoFixRef.service = autoFix
+const terminalLauncher = createTerminalLauncher({
+  getPreference: () => settings.externalTerminal(),
+  getCustomCommand: () => settings.externalTerminalCommand(),
+})
 const files = createFileService({
   storage,
   revealPath: (target) => shell.showItemInFolder(target),
+  openTerminalPath: (directory) => terminalLauncher.open(directory),
   listFiles: ripgrepFileLister(ripgrepPath),
 })
 /** 定时任务通知点击后打开生成的会话；网关创建后再填入（ADR-0053）。 */
@@ -1157,6 +1163,7 @@ const gateway = createRendererGateway({
       return next
     },
     shell: createShellInfo(),
+    terminal: () => terminalLauncher.detectOptions(),
   },
   credentials: createCredentialCommands(credentials),
   providers: {

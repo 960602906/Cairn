@@ -27,6 +27,7 @@ import { readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { hostModelConfig } from '@cairn/core'
 import { resolveLocale } from '@cairn/i18n'
 import {
+  ExternalTerminalPreset,
   ModelRef,
   PermissionMode,
   RpcError,
@@ -88,6 +89,10 @@ export interface SettingsService {
   instructions(): string | undefined
   /** 命令执行使用的 shell（M2-09）；没有设置时为 undefined（按 `auto`）。 */
   shell(): ShellPreference | undefined
+  /** 外部终端预设（ADR-0058）；没有设置时为 undefined（按 `auto`）。 */
+  externalTerminal(): ExternalTerminalPreset | undefined
+  /** 自定义外部终端命令模板（ADR-0058）；没有设置时为 undefined。 */
+  externalTerminalCommand(): string | undefined
 }
 
 /** 没有设置权限模式时使用的模式。 */
@@ -163,6 +168,18 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
     return parsed.success ? parsed.data : undefined
   }
 
+  const storedExternalTerminal = (): ExternalTerminalPreset | undefined => {
+    const parsed = ExternalTerminalPreset.safeParse(stored['externalTerminal'])
+    return parsed.success ? parsed.data : undefined
+  }
+
+  const storedExternalTerminalCommand = (): string | undefined => {
+    const parsed = Settings.shape.externalTerminalCommand.safeParse(
+      stored['externalTerminalCommand'],
+    )
+    return parsed.success ? parsed.data : undefined
+  }
+
   const storedSandboxProfile = (): SandboxDefaultProfile | undefined => {
     const parsed = SandboxDefaultProfile.safeParse(stored['sandboxProfile'])
     return parsed.success ? parsed.data : undefined
@@ -208,6 +225,8 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
     const theme = storedTheme()
     const themePlugin = storedThemePlugin()
     const shell = storedShell()
+    const externalTerminal = storedExternalTerminal()
+    const externalTerminalCommand = storedExternalTerminalCommand()
     const sandboxProfile = storedSandboxProfile()
     const sandboxNetwork = storedSandboxNetwork()
     const sandboxUnavailable = storedSandboxUnavailable()
@@ -225,6 +244,8 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       ...(theme ? { theme } : {}),
       ...(themePlugin ? { themePlugin } : {}),
       ...(shell ? { shell } : {}),
+      ...(externalTerminal ? { externalTerminal } : {}),
+      ...(externalTerminalCommand ? { externalTerminalCommand } : {}),
       ...(sandboxProfile ? { sandboxProfile } : {}),
       ...(sandboxNetwork ? { sandboxNetwork } : {}),
       ...(sandboxUnavailable ? { sandboxUnavailable } : {}),
@@ -271,6 +292,15 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       if (patch.theme !== undefined) next['theme'] = patch.theme
       if (patch.themePlugin !== undefined) next['themePlugin'] = patch.themePlugin ?? undefined
       if (patch.shell !== undefined) next['shell'] = patch.shell
+      if (patch.externalTerminal !== undefined) {
+        next['externalTerminal'] =
+          patch.externalTerminal === 'auto' ? undefined : patch.externalTerminal
+      }
+      if (patch.externalTerminalCommand !== undefined) {
+        next['externalTerminalCommand'] = patch.externalTerminalCommand?.trim()
+          ? patch.externalTerminalCommand
+          : undefined
+      }
       // `danger-full-access` 不在 SettingsPatch 的类型中，不能保存为默认值
       if (patch.sandboxProfile !== undefined) next['sandboxProfile'] = patch.sandboxProfile
       if (patch.sandboxNetwork !== undefined) next['sandboxNetwork'] = patch.sandboxNetwork
@@ -347,5 +377,7 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
     permissionMode: () => storedMode() ?? DEFAULT_PERMISSION_MODE,
     instructions: storedInstructions,
     shell: storedShell,
+    externalTerminal: storedExternalTerminal,
+    externalTerminalCommand: storedExternalTerminalCommand,
   }
 }

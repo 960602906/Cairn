@@ -267,6 +267,14 @@ function setup(
     get: vi.fn(() => ({ locale: 'zh-CN' as const, providers: [] })),
     update: vi.fn((patch) => ({ locale: patch.locale ?? ('zh-CN' as const), providers: [] })),
     shell: vi.fn(async () => ({ detected: 'bash', options: ['auto' as const] })),
+    terminal: vi.fn(async () => ({
+      detected: 'Terminal',
+      options: [
+        { id: 'auto' as const, label: 'auto', available: true },
+        { id: 'terminal' as const, label: 'Terminal', available: true },
+        { id: 'custom' as const, label: 'custom', available: true },
+      ],
+    })),
   }
   credentials = {
     set: vi.fn(async () => ({})),
@@ -541,6 +549,7 @@ function setup(
       rename: vi.fn(async () => ({ path: '' })),
       delete: vi.fn(async () => ({})),
       reveal: vi.fn(async () => ({})),
+      openTerminal: vi.fn(async () => ({})),
     },
     settings,
     credentials,
@@ -1657,6 +1666,17 @@ describe('createRendererGateway: commands and lifecycle', () => {
       detected: 'bash',
       options: ['auto'],
     })
+    await expect(client.request('settings.terminal', {})).resolves.toEqual({
+      detected: 'Terminal',
+      options: [
+        { id: 'auto', label: 'auto', available: true },
+        { id: 'terminal', label: 'Terminal', available: true },
+        { id: 'custom', label: 'custom', available: true },
+      ],
+    })
+    await expect(
+      client.request('fs.openTerminal', { projectId: 'p1', path: 'src' }),
+    ).resolves.toEqual({})
   })
 
   it('delegates sandbox.status to the sandbox service (M5-05)', async () => {
@@ -1876,6 +1896,7 @@ describe('createRendererGateway: commands and lifecycle', () => {
         rename: async () => ({ path: '' }),
         delete: async () => ({}),
         reveal: async () => ({}),
+        openTerminal: async () => ({}),
       },
       settings,
       credentials,

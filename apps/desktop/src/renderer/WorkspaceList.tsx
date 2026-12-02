@@ -15,6 +15,7 @@ import {
   PinOff,
   Plus,
   SquarePen,
+  Terminal,
   Trash2,
 } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
@@ -83,6 +84,7 @@ function WorkspaceRow({
   const { t: tc } = useTranslation()
   const updateProject = useSessionStore((s) => s.updateProject)
   const removeProject = useSessionStore((s) => s.removeProject)
+  const openTerminal = useSessionStore((s) => s.openTerminal)
   const isDefault = project.isDefault === true
   const displayName = projectDisplayName(project, tc('project.defaultName'))
   const [confirming, setConfirming] = useState(false)
@@ -108,6 +110,10 @@ function WorkspaceRow({
 
   const browseExplorer = () => {
     void getMainApi()?.request('fs.reveal', { projectId: project.projectId })
+  }
+
+  const openInTerminal = () => {
+    void openTerminal(project.projectId)
   }
 
   const openRename = () => {
@@ -258,6 +264,10 @@ function WorkspaceRow({
             <DropdownMenuItem onSelect={browseExplorer}>
               <FolderOpen />
               {t('workspace.browseExplorer')}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={openInTerminal}>
+              <Terminal />
+              {t('workspace.openTerminal')}
             </DropdownMenuItem>
             {!isDefault && (
               <>

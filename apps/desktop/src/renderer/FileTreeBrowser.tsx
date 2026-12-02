@@ -17,6 +17,7 @@ import {
   Pencil,
   RefreshCw,
   Search,
+  Terminal,
   Trash2,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -235,6 +236,14 @@ export function FileTreeBrowser({
     })
   }
 
+  const openTerminal = (path?: string) => {
+    if (!project) return
+    void getMainApi()?.request('fs.openTerminal', {
+      projectId: project.projectId,
+      ...(path ? { path } : {}),
+    })
+  }
+
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase()
     if (needle === '') return children
@@ -325,6 +334,10 @@ export function FileTreeBrowser({
                 <DropdownMenuItem onSelect={() => reveal(entry.path)}>
                   <FolderOpen />
                   {t('fileTree.reveal')}
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => openTerminal(entry.path)}>
+                  <Terminal />
+                  {t('fileTree.openTerminal')}
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem tone="danger" onSelect={() => setDeleteTarget(entry)}>

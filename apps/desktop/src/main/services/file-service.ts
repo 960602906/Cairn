@@ -54,12 +54,18 @@ export interface FileCommands {
   rename(input: { projectId: string; from: string; to: string }): Promise<{ path: string }>
   delete(input: { projectId: string; path: string }): Promise<Record<string, never>>
   reveal(input: { projectId: string; path?: string | undefined }): Promise<Record<string, never>>
+  openTerminal(input: {
+    projectId: string
+    path?: string | undefined
+  }): Promise<Record<string, never>>
 }
 
 export interface FileServiceOptions {
   readonly storage: Pick<Storage, 'projects'>
   /** 在系统文件管理器中定位路径；测试可注入。 */
   readonly revealPath?: (absolutePath: string) => void
+  /** 在外部终端中打开目录；测试可注入。 */
+  readonly openTerminalPath?: (directoryPath: string) => Promise<void>
   /** 列出项目内文件（相对路径，遵守 .gitignore）；用于解析正文里的裸文件名。 */
   readonly listFiles?: (root: string) => Promise<string[]>
 }
@@ -169,6 +175,7 @@ export function matchIndexedPath(files: readonly string[], candidate: string): s
 export function createFileService(options: FileServiceOptions): FileCommands {
   const { storage } = options
   const revealPath = options.revealPath ?? (() => undefined)
+  const openTerminalPath = options.openTerminalPath ?? (async () => undefined)
 
   const projectRoot = async (projectId: string): Promise<string> => {
     const project = storage.projects.get(projectId)
@@ -472,6 +479,25 @@ export function createFileService(options: FileServiceOptions): FileCommands {
         mustExist: true,
       })
       revealPath(target.absolute)
+      return {}
+    },
+
+    async openTerminal(input) {
+      const target = await resolveTarget(input.projectId, input.path, {
+        allowRoot: true,
+        mustExist: true,
+      })
+      let directory = target.absolute
+      try {
+        const stat = await fsp.stat(target.absolute)
+        if (!stat.isDirectory()) directory = path.dirname(target.absolute)
+      } catch (error) {
+        throw new RpcError(
+          isNotFound(error) ? FileServiceErrorCode.NotFound : FileServiceErrorCode.Failed,
+          { path: target.relative },
+        )
+      }
+      await openTerminalPath(directory)
       return {}
     },
   }

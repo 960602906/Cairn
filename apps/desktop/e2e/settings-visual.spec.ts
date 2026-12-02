@@ -6,6 +6,7 @@ import { mkdirSync } from 'node:fs'
 import path from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from './app.js'
+import { seedOfficialTeamPlugins } from './team-plugin-seed.js'
 import { resizeWindow } from './window-size.js'
 
 const ARTIFACTS = path.resolve(import.meta.dirname, '../../../.cache/cairn-visual-check/settings')
@@ -56,7 +57,9 @@ async function waitForSectionContent(window: Page, id: string) {
   await expect(window.getByText('代码审查小组')).toBeVisible()
 }
 
-test('设置页在四种窗口尺寸下都不溢出', async ({ launch }) => {
+test('设置页在四种窗口尺寸下都不溢出', async ({ launch, userData }) => {
+  // 官方团队模板由插件提供（ADR-0055）：种入后团队分类才有内容可检查。
+  seedOfficialTeamPlugins(userData)
   const app = await launch({ env: { CAIRN_RUNTIME: 'fake' } })
   const window = app.window
 
@@ -98,7 +101,8 @@ test('设置页在四种窗口尺寸下都不溢出', async ({ launch }) => {
   await expect(nav.getByRole('button', { name: /^技能/ })).toHaveCount(0)
 })
 
-test('浅色主题在窄窗口下全部分类都不溢出', async ({ launch }) => {
+test('浅色主题在窄窗口下全部分类都不溢出', async ({ launch, userData }) => {
+  seedOfficialTeamPlugins(userData)
   const app = await launch({ env: { CAIRN_RUNTIME: 'fake' } })
   const window = app.window
 
