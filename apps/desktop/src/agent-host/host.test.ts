@@ -497,6 +497,40 @@ describe('agent host', () => {
     })
   })
 
+  it('executes remember without builtin tools when delegation is off (M7-03 regression)', async () => {
+    const script: FakeScript = {
+      turns: [
+        {
+          steps: [
+            { kind: 'tool', name: 'remember', input: { scope: 'session', content: 'note' } },
+            { kind: 'reply', text: 'ok' },
+          ],
+        },
+      ],
+    }
+    const h = setup(script, { registerTools: () => ({}) })
+    const remember = vi.fn(() => ({ memoryId: 'mem-2', status: 'proposed' as const }))
+    h.main.handle('host.memory.remember', remember)
+    await h.main.request('host.init', {
+      ...init,
+      agentDefinition: {
+        ...BUILTIN_CODER,
+        memory: { scopes: ['session'], write: 'propose' },
+      },
+      permissionRules: presetRules('auto'),
+    })
+    await h.main.request('host.prompt', { messageId: 'm1', content: text('remember') })
+    await h.waitFor('turn.completed')
+    expect(remember).toHaveBeenCalledWith({
+      runId: 'r1',
+      agent: init.agent,
+      scope: 'session',
+      content: 'note',
+    })
+    const failed = h.events.find((event) => event.type === 'tool.failed')
+    expect(failed).toBeUndefined()
+  })
+
   it('refuses memory proposals in unattended runs (M7-03)', async () => {
     const script: FakeScript = {
       turns: [

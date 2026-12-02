@@ -1599,7 +1599,8 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
     /** 真正交给模型的内置 / MCP 工具（计划工具在 `prepareTurn` 里按模式加回）。 */
     // 无人值守运行没有用户可回答（ADR-0018）：不注册提问工具，模型按需要直接返回结果。
     if (hasBuiltinTools && init.mode === 'interactive') registerAskUserTool(registry)
-    const hasTools = registry
+  /** 内置/MCP 等 Agent 工具是否进入系统提示（不含计划/任务列表/记忆工具）。 */
+    const promptHasTools = registry
       .list()
       .some((definition) => toolSelected(agentDefinition?.tools, definition))
     registerPlanTools(registry, { createId: options.createId })
@@ -1626,18 +1627,22 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       })
     }
     registerScheduleToolsFromEndpoint(registry, init, endpoint)
+    const rememberEnabled =
+      memoryPolicy !== undefined && memoryPolicy.write !== 'never'
+    /** 可执行工具流水线：模型工具 + 记忆写入（计划工具只在 plan 模式暴露，不算“有工具”提示）。 */
+    const hasToolPipeline = promptHasTools || rememberEnabled
     // 系统提示词（M1-13b）：基础提示词、用户的自定义说明与环境信息。项目说明每轮再补（M3-02）。
     const askUserDefinition = registry.get(ASK_USER_TOOL)
     const watchDefinition = registry.get(WATCH_PULL_REQUEST_TOOL)
     const promptBase = {
-      tools: hasTools,
+      tools: promptHasTools,
       userQuestions:
         askUserDefinition !== undefined && toolSelected(agentDefinition?.tools, askUserDefinition),
       pullRequestWatch:
         watchDefinition !== undefined && toolSelected(agentDefinition?.tools, watchDefinition),
       environment: {
         os: operatingSystemName(options.platform ?? process.platform),
-        ...(hasTools && toolEnvironment.shell ? { shell: toolEnvironment.shell } : {}),
+        ...(promptHasTools && toolEnvironment.shell ? { shell: toolEnvironment.shell } : {}),
         workspacePath: init.workspacePath,
         date: localDate(now()),
       },
@@ -1647,7 +1652,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
         : {}),
     }
     const systemPrompt = buildSystemPrompt(promptBase)
-    const toolPipeline = hasTools
+    const toolPipeline = hasToolPipeline
       ? createToolPipeline({
           registry,
           permissions: rootPermissions,

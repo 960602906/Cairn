@@ -353,7 +353,7 @@ describe('builtin agents (M4-11)', () => {
       allowedAgents: [OFFICIAL_AGENT_EXPLORER_ID],
     })
     expect(BUILTIN_CODER.delegation).toEqual({
-      enabled: true,
+      enabled: false,
       allowedAgents: [],
       maxDepth: 1,
       maxChildrenPerTurn: 6,

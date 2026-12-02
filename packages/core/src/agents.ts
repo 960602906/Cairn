@@ -85,7 +85,7 @@ export const BUILTIN_CODER: AgentDefinition = {
   context: { includeProjectInstructions: true, compaction: 'auto' },
   memory: { scopes: ['session', 'project'], write: 'propose' },
   delegation: {
-    enabled: true,
+    enabled: false,
     allowedAgents: [],
     maxDepth: 1,
     maxChildrenPerTurn: 6,
