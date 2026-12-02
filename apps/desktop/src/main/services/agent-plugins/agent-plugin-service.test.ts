@@ -65,6 +65,30 @@ describe('agent plugin service (ADR-0056)', () => {
     expect(service.list().plugins.map((item) => item.id)).toEqual(['agent-explorer'])
   })
 
+  it('does not install when a user agent occupies the id', () => {
+    const source = write(downloads, 'agent-explorer.json', AGENT_EXPLORER_PLUGIN_TEXT)
+    const userOccupied = new Set<string>()
+    const service = createAgentPluginService({
+      dir,
+      userAgentOccupied: (id) => userOccupied.has(id),
+      validationContext: () => ({
+        knownTools: BUILTIN_TOOL_CATALOG.map((tool) => tool.name),
+        mcpServers: [],
+        mcpTools: [],
+        skillNames: [],
+        hasModel: () => true,
+      }),
+    })
+    const preview = service.install({ path: source })
+    expect(preview.replaces).toBe(false)
+    userOccupied.add('agent-explorer')
+    const blocked = service.install({ path: source })
+    expect(blocked).toMatchObject({ installed: false, replaces: true })
+    expect(() => service.install({ path: source, confirm: true })).toThrowError(
+      expect.objectContaining({ code: 'agents.plugin.user_agent_occupied' }),
+    )
+  })
+
   it('removes an installed plugin', () => {
     const source = write(downloads, 'agent-explorer.json', AGENT_EXPLORER_PLUGIN_TEXT)
     const service = createAgentPluginService({

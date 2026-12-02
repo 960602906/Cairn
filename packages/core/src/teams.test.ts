@@ -5,7 +5,6 @@ import {
   BUILTIN_EXPLORER,
   BUILTIN_REVIEWER,
   BUILTIN_TESTER,
-  builtinAgent,
   officialAgentTemplates,
 } from './agents.js'
 import {

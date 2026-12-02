@@ -13,10 +13,7 @@ import {
   BUILTIN_REVIEWER,
   BUILTIN_REVIEWER_ID,
   BUILTIN_TESTER,
-  BUILTIN_TESTER_ID,
   OFFICIAL_AGENT_EXPLORER_ID,
-  OFFICIAL_AGENT_REVIEWER_ID,
-  OFFICIAL_AGENT_TESTER_ID,
   builtinAgent,
   selectSkills,
   skillSelected,
@@ -337,17 +334,24 @@ describe('builtin agents (M4-11)', () => {
   })
 
   it('validates builtin coder and merges delegation targets from installed plugins', () => {
-    expect(validateAgentDefinition(BUILTIN_CODER, context)).toEqual({
-      ok: false,
-      errors: [{ path: 'delegation.allowedAgents', code: 'delegation_agents_required' }],
+    const withoutPlugins = withCoderDelegation(BUILTIN_CODER, [])
+    expect(validateAgentDefinition(withoutPlugins, context)).toEqual({
+      ok: true,
+      errors: [],
       warnings: [],
     })
+    expect(withoutPlugins.delegation?.enabled).toBe(false)
+    const withExplorer = withCoderDelegation(BUILTIN_CODER, [OFFICIAL_AGENT_EXPLORER_ID])
     expect(
-      validateAgentDefinition(withCoderDelegation(BUILTIN_CODER, [OFFICIAL_AGENT_EXPLORER_ID]), {
+      validateAgentDefinition(withExplorer, {
         ...context,
         publishedAgentIds: [BUILTIN_CODER_ID, OFFICIAL_AGENT_EXPLORER_ID],
       }),
     ).toEqual({ ok: true, errors: [], warnings: [] })
+    expect(withExplorer.delegation).toMatchObject({
+      enabled: true,
+      allowedAgents: [OFFICIAL_AGENT_EXPLORER_ID],
+    })
     expect(BUILTIN_CODER.delegation).toEqual({
       enabled: true,
       allowedAgents: [],

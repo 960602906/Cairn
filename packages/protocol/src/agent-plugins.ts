@@ -38,8 +38,9 @@ export const AgentPluginManifest = z
       .optional(),
     icon: IconRef.optional(),
     agent: AgentDraftFields,
+    /** JSON Schema 引用（官方目录）；不参与运行时逻辑。 */
+    $schema: z.string().max(2048).optional(),
   })
-  .strict()
 export type AgentPluginManifest = z.infer<typeof AgentPluginManifest>
 
 /** 已安装的 Agent 插件（界面用）。 */

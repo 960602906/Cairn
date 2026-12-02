@@ -27,13 +27,19 @@ export interface AgentPluginServiceOptions {
   readonly dir: string
   readonly pickFile?: () => Promise<string | undefined>
   readonly validationContext?: () => AgentValidationContext
+  /** 用户/导入 Agent 是否已占用同 id（storage）；插件不得覆盖。 */
+  readonly userAgentOccupied?: (id: string) => boolean
 }
 
 export interface AgentPluginService {
   list(): { plugins: AgentPluginInfo[]; skipped: AgentPluginSkipped[] }
   get(agentId: string): AgentPluginManifest | undefined
   pick(): Promise<{ path?: string }>
-  install(input: { path: string; confirm?: boolean | undefined }): {
+  install(input: {
+    path: string
+    confirm?: boolean | undefined
+    replaceUserAgent?: boolean | undefined
+  }): {
     installed: boolean
     replaces: boolean
     plugin: AgentPluginInfo
@@ -48,6 +54,7 @@ export interface AgentPluginService {
   installText(
     text: string,
     source: TextSource,
+    options?: { readonly replaceUserAgent?: boolean },
   ): {
     installed: true
     replaces: boolean
@@ -201,6 +208,16 @@ export function createAgentPluginService(options: AgentPluginServiceOptions): Ag
 
   const existingOf = (id: string) => scan().all.filter((item) => item.manifest.id === id)
 
+  const userOccupied = (id: string) => options.userAgentOccupied?.(id) ?? false
+
+  const wouldReplace = (id: string) => existingOf(id).length > 0 || userOccupied(id)
+
+  const assertCanInstall = (id: string, replaceUserAgent: boolean | undefined) => {
+    if (!userOccupied(id)) return
+    if (replaceUserAgent === true) return
+    throw new RpcError(AgentPluginErrorCode.UserAgentOccupied, { id })
+  }
+
   const parseText = (text: string, source: TextSource) => {
     let parsed: { manifest: AgentPluginManifest; info: AgentPluginInfo }
     try {
@@ -235,7 +252,7 @@ export function createAgentPluginService(options: AgentPluginServiceOptions): Ag
       return picked === undefined ? {} : { path: picked }
     },
 
-    install({ path: source, confirm }) {
+    install({ path: source, confirm, replaceUserAgent }) {
       let parsed: { manifest: AgentPluginManifest; info: AgentPluginInfo }
       try {
         parsed = load(source)
@@ -251,10 +268,11 @@ export function createAgentPluginService(options: AgentPluginServiceOptions): Ag
       if (confirm !== true) {
         return {
           installed: false,
-          replaces: existingOf(parsed.manifest.id).length > 0,
+          replaces: wouldReplace(parsed.manifest.id),
           plugin: parsed.info,
         }
       }
+      assertCanInstall(parsed.manifest.id, replaceUserAgent)
       const text = serialize(parsed.manifest)
       const existing = existingOf(parsed.manifest.id)
       fs.mkdirSync(options.dir, { recursive: true })
@@ -276,13 +294,14 @@ export function createAgentPluginService(options: AgentPluginServiceOptions): Ag
     previewText(text, source) {
       const parsed = parseText(text, source)
       return {
-        replaces: existingOf(parsed.manifest.id).length > 0,
+        replaces: wouldReplace(parsed.manifest.id),
         plugin: parsed.info,
       }
     },
 
-    installText(text, source) {
+    installText(text, source, installOptions) {
       const parsed = parseText(text, source)
+      assertCanInstall(parsed.manifest.id, installOptions?.replaceUserAgent)
       const existing = existingOf(parsed.manifest.id)
       fs.mkdirSync(options.dir, { recursive: true })
       const dest = path.join(options.dir, `${parsed.manifest.id}.json`)

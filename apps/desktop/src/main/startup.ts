@@ -481,9 +481,11 @@ const mcp = createMcpService({
   onToolsChanged: () => refreshIdleHosts(),
   onError: reportError,
 })
+let userAgentOccupied: (id: string) => boolean = () => false
 /** Agent 模板插件（ADR-0056）：`agent-plugins/` 下的 JSON 文件。 */
 const agentPlugins = createAgentPluginService({
   dir: join(paths.root, 'agent-plugins'),
+  userAgentOccupied: (id) => userAgentOccupied(id),
   pickFile: async () => {
     const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
     const options: Electron.OpenDialogOptions = {
@@ -502,11 +504,6 @@ const agentCatalog = createAgentCatalogService({
     ? { files: catalogOverride.endsWith('/') ? catalogOverride : `${catalogOverride}/` }
     : {}),
 })
-const agentSync = createAgentSyncService({
-  dir: join(paths.root, 'agent-plugins'),
-  catalog: agentCatalog,
-  plugins: agentPlugins,
-})
 /** Agent 定义（M3-11）：内置编程助手 + 用户/导入的 Agent，草稿与已发布版本分开。 */
 const agents = createAgentService({
   storage,
@@ -515,6 +512,13 @@ const agents = createAgentService({
   mcp,
   models: { has: (model) => settings.hasModel(model) },
   plugins: agentPlugins,
+})
+userAgentOccupied = (id) => agents.userAgentOccupied(id)
+const agentSync = createAgentSyncService({
+  dir: join(paths.root, 'agent-plugins'),
+  catalog: agentCatalog,
+  plugins: agentPlugins,
+  userAgentOccupied: (id) => agents.userAgentOccupied(id),
 })
 /** 团队模板插件（ADR-0055）：`team-plugins/` 下的 JSON 文件。 */
 const teamPlugins = createTeamPluginService({

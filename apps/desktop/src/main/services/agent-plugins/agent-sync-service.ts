@@ -40,6 +40,7 @@ export interface AgentSyncServiceOptions {
   readonly dir: string
   readonly catalog: Pick<AgentCatalogService, 'list' | 'preview' | 'install'>
   readonly plugins: Pick<AgentPluginService, 'list' | 'remove'>
+  readonly userAgentOccupied?: (id: string) => boolean
 }
 
 export interface AgentSyncService {
@@ -67,6 +68,7 @@ export function createAgentSyncService(options: AgentSyncServiceOptions): AgentS
         for (const entry of catalog) {
           if (entry.source !== 'official') continue
           if (local.has(entry.id) || skip.has(entry.id)) continue
+          if (options.userAgentOccupied?.(entry.id)) continue
           const preview = await options.catalog.preview({ id: entry.id })
           await options.catalog.install({ id: entry.id, sha256: preview.sha256 })
           installed.push(entry.id)

@@ -5,7 +5,6 @@ import {
   AGENT_PLUGIN_SCHEMA_VERSION,
   AGENT_PLUGIN_TYPE,
   AgentPluginManifest,
-  type AgentDraftFields,
   type AgentDefinition,
   type AgentSource,
   type AgentPluginInfo,
@@ -28,6 +27,7 @@ export const AgentPluginErrorCode = {
   Duplicate: 'agents.plugin.duplicate',
   NotFound: 'agents.plugin.not_found',
   UnsupportedType: 'agents.plugin.unsupported_type',
+  UserAgentOccupied: 'agents.plugin.user_agent_occupied',
 } as const
 export type AgentPluginErrorCode = (typeof AgentPluginErrorCode)[keyof typeof AgentPluginErrorCode]
 

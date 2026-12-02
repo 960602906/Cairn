@@ -2,9 +2,6 @@ import { describe, expect, it } from 'vitest'
 import {
   BUILTIN_AGENTS,
   BUILTIN_CODER_ID,
-  BUILTIN_EXPLORER_ID,
-  BUILTIN_REVIEWER_ID,
-  BUILTIN_TESTER_ID,
   OFFICIAL_AGENT_EXPLORER_ID,
   OFFICIAL_AGENT_REVIEWER_ID,
   OFFICIAL_AGENT_TESTER_ID,
@@ -157,13 +154,13 @@ describe('agent-service drafts and versions', () => {
     const list = service.list({})
     expect(list.agents.map((agent) => agent.agentId)).toEqual([
       BUILTIN_CODER_ID,
+      created.agentId,
       OFFICIAL_AGENT_EXPLORER_ID,
       OFFICIAL_AGENT_REVIEWER_ID,
       OFFICIAL_AGENT_TESTER_ID,
-      created.agentId,
     ])
     expect(list.agents[0]).toMatchObject({ source: 'builtin', status: 'published', version: 1 })
-    expect(list.agents.at(-1)).toMatchObject({
+    expect(list.agents.find((agent) => agent.agentId === created.agentId)).toMatchObject({
       source: 'user',
       status: 'draft',
       version: 0,
@@ -310,6 +307,37 @@ describe('agent-service drafts and versions', () => {
       created.agentId,
     ])
     expect(service.list({ query: 'nothing' }).agents).toEqual([])
+  })
+
+  it('prefers a user agent over an installed plugin with the same id', () => {
+    const { service, storage } = setup()
+    const fields = officialAgentTemplates()[0]!.fields
+    storage.agents.create({ agentId: OFFICIAL_AGENT_EXPLORER_ID, source: 'user' })
+    storage.agents.saveDraft(OFFICIAL_AGENT_EXPLORER_ID, {
+      id: OFFICIAL_AGENT_EXPLORER_ID,
+      ...fields,
+      name: { 'zh-CN': '我的探索员' },
+    })
+    storage.agents.addVersion({
+      agentId: OFFICIAL_AGENT_EXPLORER_ID,
+      version: 1,
+      definition: {
+        id: OFFICIAL_AGENT_EXPLORER_ID,
+        version: 1,
+        source: 'user',
+        status: 'published',
+        ...fields,
+        name: { 'zh-CN': '我的探索员' },
+        createdAt: 1,
+        updatedAt: 1,
+        schemaVersion: 1,
+      },
+    })
+    const list = service.list({}).agents.filter((a) => a.agentId === OFFICIAL_AGENT_EXPLORER_ID)
+    expect(list).toHaveLength(1)
+    expect(list[0]?.source).toBe('user')
+    expect(list[0]?.name['zh-CN']).toBe('我的探索员')
+    expect(service.get({ agentId: OFFICIAL_AGENT_EXPLORER_ID }).source).toBe('user')
   })
 
   it('lists builtin coder and official plugins as published read-only definitions', () => {

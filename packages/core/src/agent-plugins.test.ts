@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { BUILTIN_TOOL_CATALOG } from './agents.js'
 import { AGENT_EXPLORER_PLUGIN_TEXT } from './agent-plugins.fixture.js'
+import { TEAM_REVIEW_LOOP_PLUGIN_TEXT } from './team-plugins.fixture.js'
+import { parseTeamPlugin } from './team-plugins.js'
 import {
   agentPluginDefinition,
   agentPluginInfo,
@@ -32,6 +34,24 @@ describe('agent template plugins (ADR-0056)', () => {
     expect(definition.id).toBe('agent-explorer')
     expect(definition.source).toBe('official')
     expect(definition.permissions).toBe('read-only')
+  })
+
+  it('accepts official catalog $schema on agent and team plugins', () => {
+    const agent = parseAgentPlugin(
+      AGENT_EXPLORER_PLUGIN_TEXT.replace(
+        '"schemaVersion": 1',
+        '"$schema": "../schema/agent-plugin.schema.json",\n    "schemaVersion": 1',
+      ),
+    )
+    expect(agent.id).toBe('agent-explorer')
+    const team = parseTeamPlugin(
+      TEAM_REVIEW_LOOP_PLUGIN_TEXT.replace(
+        '"schemaVersion": 1',
+        '"$schema": "../schema/team-plugin.schema.json",\n    "schemaVersion": 1',
+      ),
+    )
+    expect(team.id).toBe('team-review-loop')
+    expect(team.agents?.length).toBeGreaterThan(0)
   })
 
   it('rejects non-agent plugin types from file install', () => {
