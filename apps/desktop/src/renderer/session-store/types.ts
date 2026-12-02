@@ -97,6 +97,11 @@ export type AgentCatalogList = z.output<Requests['agentCatalog.list']['result']>
 export type AgentCatalogPreview = z.output<Requests['agentCatalog.preview']['result']>
 export type AgentCatalogSync = z.output<Requests['agentCatalog.sync']['result']>
 export type AgentPluginInstall = z.output<Requests['agentPlugin.install']['result']>
+/** 已安装的主题插件与官方主题目录。 */
+export type ThemePluginList = z.output<Requests['themePlugin.list']['result']>
+export type ThemePluginInstall = z.output<Requests['themePlugin.install']['result']>
+export type ThemeCatalogList = z.output<Requests['themeCatalog.list']['result']>
+export type ThemeCatalogPreview = z.output<Requests['themeCatalog.preview']['result']>
 
 /** 目录操作的结果：失败时带回错误码，由目录界面就地说明（目录不可达不影响其余功能）。 */
 export type Outcome<T> =
@@ -162,6 +167,8 @@ export interface SessionState {
   readonly settings: Settings | undefined
   /** 已安装的供应商插件（ADR-0050）；读取之前为 undefined。 */
   readonly providerPlugins: ProviderPluginList | undefined
+  /** 已安装的主题插件；读取之前为 undefined。 */
+  readonly themePlugins: ThemePluginList | undefined
   /** 应用版本与构建信息（M5-01）；关于页读取之前为 undefined。 */
   readonly appInfo: AppInfo | undefined
   /** 自动更新状态（M5-07）；更新设置与提示读取之前为 undefined。 */
@@ -526,9 +533,9 @@ export interface SessionActions {
   previewCatalogPlugin(id: string): Promise<Outcome<ProviderCatalogPreview>>
   /** 安装预览过的目录插件，成功后刷新 `providerPlugins`。 */
   installCatalogPlugin(id: string, sha256: string): Promise<Outcome<ProviderPluginInstall>>
-  /** 手动触发官方团队插件自动同步（ADR-0055）。 */
+  /** 手动触发官方团队插件自动同步（ADR-0056）。 */
   syncTeamCatalog(): Promise<Outcome<TeamCatalogSync>>
-  /** 官方团队插件目录（ADR-0055）。 */
+  /** 官方团队插件目录（ADR-0056）。 */
   loadTeamCatalog(): Promise<Outcome<TeamCatalogList>>
   /** 下载目录中的团队插件并预览。 */
   previewTeamCatalogPlugin(id: string): Promise<Outcome<TeamCatalogPreview>>
@@ -538,9 +545,9 @@ export interface SessionActions {
   pickTeamPlugin(): Promise<string | undefined>
   /** 预览（`confirm` 省略）或安装团队插件文件；安装后刷新团队列表。 */
   installTeamPlugin(path: string, confirm?: boolean): Promise<TeamPluginInstallOutcome>
-  /** 手动触发官方 Agent 插件自动同步（ADR-0056）。 */
+  /** 手动触发官方 Agent 插件自动同步（ADR-0057）。 */
   syncAgentCatalog(): Promise<Outcome<AgentCatalogSync>>
-  /** 官方 Agent 插件目录（ADR-0056）。 */
+  /** 官方 Agent 插件目录（ADR-0057）。 */
   loadAgentCatalog(): Promise<Outcome<AgentCatalogList>>
   /** 下载目录中的 Agent 插件并预览。 */
   previewAgentCatalogPlugin(id: string): Promise<Outcome<AgentCatalogPreview>>
@@ -550,6 +557,20 @@ export interface SessionActions {
   pickAgentPlugin(): Promise<string | undefined>
   /** 预览（`confirm` 省略）或安装 Agent 插件文件；安装后刷新 Agent 列表。 */
   installAgentPlugin(path: string, confirm?: boolean): Promise<AgentPluginInstallOutcome>
+  /** 读取已安装的主题插件，结果保存在 `themePlugins`。 */
+  loadThemePlugins(): Promise<ThemePluginList | undefined>
+  /** 用系统对话框选择主题插件文件。 */
+  pickThemePlugin(): Promise<string | undefined>
+  /** 预览或安装本地主题插件文件；安装后刷新 `themePlugins`。 */
+  installThemePlugin(path: string, confirm?: boolean): Promise<Outcome<ThemePluginInstall>>
+  /** 卸载主题插件并刷新 `themePlugins`；若当前启用该插件内主题则自动回退到内置主题。 */
+  removeThemePlugin(id: string): Promise<boolean>
+  /** 官方主题插件目录。 */
+  loadThemeCatalog(): Promise<Outcome<ThemeCatalogList>>
+  /** 下载目录中的主题插件并预览。 */
+  previewThemeCatalogPlugin(id: string): Promise<Outcome<ThemeCatalogPreview>>
+  /** 安装预览过的目录主题插件，成功后刷新 `themePlugins`。 */
+  installThemeCatalogPlugin(id: string, sha256: string): Promise<Outcome<ThemePluginInstall>>
   /** 供应商图标的 `data:` 地址；同一来源只请求一次，找不到或失败时为 undefined。 */
   providerIcon(source: IconSource): Promise<string | undefined>
   /** 测试供应商的连接（M2-10）；请求本身失败时返回 undefined（错误写入 `error`）。 */

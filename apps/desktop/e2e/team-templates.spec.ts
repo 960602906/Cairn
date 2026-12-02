@@ -1,5 +1,5 @@
 /**
- * 团队模板插件（ADR-0055）：设置 → 团队模板里的官方插件团队只读，可复制为副本。
+ * 团队模板插件（ADR-0056）：设置 → 团队模板里的官方插件团队只读，可复制为副本。
  */
 import { expect, test } from './app.js'
 import { seedOfficialAgentPlugins } from './agent-plugin-seed.js'

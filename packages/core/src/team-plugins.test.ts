@@ -36,7 +36,7 @@ const validationContext: TeamValidationContext = {
     ),
 }
 
-describe('team template plugins (ADR-0055)', () => {
+describe('team template plugins (ADR-0056)', () => {
   it('parses official team-review-loop sample and uses team.name for displayName', () => {
     const manifest = parseTeamPlugin(TEAM_REVIEW_LOOP_PLUGIN_TEXT)
     expect(manifest.id).toBe('team-review-loop')

@@ -1,5 +1,5 @@
 /**
- * 官方 Agent 插件自动同步（ADR-0056）：目录可达时安装尚未卸载的官方 Agent 模板。
+ * 官方 Agent 插件自动同步（ADR-0057）：目录可达时安装尚未卸载的官方 Agent 模板。
  */
 import fs from 'node:fs'
 import path from 'node:path'

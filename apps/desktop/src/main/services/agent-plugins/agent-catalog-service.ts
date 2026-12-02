@@ -1,5 +1,5 @@
 /**
- * 官方 Agent 模板插件目录（ADR-0056）：与供应商插件共用 `cairn-provider-plugins` 仓库，按 `type: agent` 筛选。
+ * 官方 Agent 模板插件目录（ADR-0057）：与供应商插件共用 `cairn-provider-plugins` 仓库，按 `type: agent` 筛选。
  */
 import { createHash } from 'node:crypto'
 import { claimsOfficial, AGENT_PLUGIN_MAX_BYTES, resolveAssetUrl } from '@cairn/core'

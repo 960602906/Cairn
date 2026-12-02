@@ -1,5 +1,5 @@
 /**
- * Agent 模板插件（ADR-0056）：应用数据目录 `agent-plugins/` 下的 JSON 文件。
+ * Agent 模板插件（ADR-0057）：应用数据目录 `agent-plugins/` 下的 JSON 文件。
  */
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'

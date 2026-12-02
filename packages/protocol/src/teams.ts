@@ -25,12 +25,12 @@ export const TeamPattern = z.enum(['delegate', 'review-loop', 'pipeline'])
 export type TeamPattern = z.infer<typeof TeamPattern>
 
 /**
- * 模板来源：用户模板为 `user`；插件模板为 `official` / `third-party` / `local`（与插件实际来源一致，ADR-0055）。
+ * 模板来源：用户模板为 `user`；插件模板为 `official` / `third-party` / `local`（与插件实际来源一致，ADR-0056）。
  */
 export const TeamSource = z.enum(['user', 'official', 'third-party', 'local'])
 export type TeamSource = z.infer<typeof TeamSource>
 
-/** 团队模板插件（ADR-0055）：JSON 插件，装在应用数据目录的 `team-plugins/` 下。 */
+/** 团队模板插件（ADR-0056）：JSON 插件，装在应用数据目录的 `team-plugins/` 下。 */
 export const TEAM_PLUGIN_TYPE = 'team'
 export const TEAM_PLUGIN_SCHEMA_VERSION = PROVIDER_PLUGIN_SCHEMA_VERSION
 export const TEAM_PLUGIN_ID_PATTERN = PROVIDER_PLUGIN_ID_PATTERN

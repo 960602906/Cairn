@@ -95,13 +95,13 @@ icons/…                    可选的图标 / optional icons
 官方目录仓库可以存放多种插件，用 `type` 区分（目录项与插件文件都有这个字段）：
 
 - **`provider`**（API / 模型供应商）：`type` 省略时视为 `provider`；从文件安装时只接受 `provider`。
-- **`team`**（团队模板，ADR-0055）：目录项必须写 `type: "team"`；Cairn 在 `teamCatalog.*` / `team-plugins/` 中处理，与供应商插件互不干扰。
-- **`agent`**（Agent 模板，ADR-0056）：目录项必须写 `type: "agent"`；Cairn 在 `agentCatalog.*` / `agent-plugins/` 中处理；仅 `builtin.coder` 仍为内置 Agent。
+- **`team`**（团队模板，ADR-0056）：目录项必须写 `type: "team"`；Cairn 在 `teamCatalog.*` / `team-plugins/` 中处理，与供应商插件互不干扰。
+- **`agent`**（Agent 模板，ADR-0057）：目录项必须写 `type: "agent"`；Cairn 在 `agentCatalog.*` / `agent-plugins/` 中处理；仅 `builtin.coder` 仍为内置 Agent。
 
 The catalog repo holds multiple plugin kinds. Supplier entries default to `provider` when `type` is omitted.
 Team template entries use `type: "team"` and are installed under `team-plugins/` via `teamCatalog.*`.
 
-团队模板插件格式见 ADR-0055 与 `@cairn/protocol` 的 `TeamPluginManifest`。
+团队模板插件格式见 ADR-0056 与 `@cairn/protocol` 的 `TeamPluginManifest`。
 
 ## 官方与第三方 / Official and third-party
 

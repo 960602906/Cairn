@@ -13,7 +13,7 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
-describe('team plugin sync (ADR-0055)', () => {
+describe('team plugin sync (ADR-0056)', () => {
   it('installs official catalog entries and remembers uninstall', async () => {
     const catalog = {
       list: vi.fn(async () => ({

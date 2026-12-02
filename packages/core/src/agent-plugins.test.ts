@@ -23,7 +23,7 @@ const validationContext = {
   hasModel: () => true,
 }
 
-describe('agent template plugins (ADR-0056)', () => {
+describe('agent template plugins (ADR-0057)', () => {
   it('parses official agent-explorer sample and uses agent.name for displayName', () => {
     const manifest = parseAgentPlugin(AGENT_EXPLORER_PLUGIN_TEXT)
     expect(manifest.id).toBe('agent-explorer')

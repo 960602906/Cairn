@@ -31,7 +31,7 @@ const write = (folder: string, name: string, content: string) => {
   return file
 }
 
-describe('agent plugin service (ADR-0056)', () => {
+describe('agent plugin service (ADR-0057)', () => {
   it('lists nothing when the folder does not exist', () => {
     const service = createAgentPluginService({
       dir,

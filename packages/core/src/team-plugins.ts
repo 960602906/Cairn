@@ -1,5 +1,5 @@
 /**
- * 团队模板插件（ADR-0055）：只有数据的 JSON 文件，展开为已发布的团队模板。
+ * 团队模板插件（ADR-0056）：只有数据的 JSON 文件，展开为已发布的团队模板。
  */
 import {
   TEAM_PLUGIN_SCHEMA_VERSION,

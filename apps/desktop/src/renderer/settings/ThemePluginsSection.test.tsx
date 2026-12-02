@@ -1,0 +1,344 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { I18nextProvider } from 'react-i18next'
+import { createI18n } from '@cairn/i18n'
+import {
+  RpcError,
+  type ProviderCatalogItem,
+  type Settings,
+  type SettingsPatch,
+  type ThemePluginInfo,
+} from '@cairn/protocol'
+import type { MainApi } from '../api.js'
+import { createSessionStore } from '../session-store.js'
+import { SessionStoreProvider } from '../store-context.js'
+import { ThemeSync } from '../ThemeSync.js'
+import { GeneralSettings } from './GeneralSettings.js'
+import { ThemePluginsSection } from './ThemePluginsSection.js'
+
+afterEach(cleanup)
+
+const OFFICIAL_PLUGIN: ThemePluginInfo = {
+  id: 'prism-optical',
+  name: 'Prism Optical',
+  author: 'Cairn',
+  origin: 'official',
+  version: '1.0.0',
+  description: 'Optical themes',
+  homepage: 'https://github.com/960602906/Cairn',
+  themes: [
+    {
+      id: 'prism-optical.obsidian-dark',
+      pluginId: 'prism-optical',
+      name: 'Obsidian Dark',
+      description: 'Deep dark slate',
+      mode: 'dark',
+      dark: { '--chrome': '#08080a', '--paper': '#0d0e11', '--accent': '#8b93ff' },
+      swatches: {
+        chrome: '#08080a',
+        paper: '#0d0e11',
+        raise: '#131419',
+        accent: '#8b93ff',
+        fg: '#f2f4f8',
+      },
+    },
+    {
+      id: 'prism-optical.adaptive',
+      pluginId: 'prism-optical',
+      name: 'Prism Adaptive',
+      mode: 'adaptive',
+      light: { '--chrome': '#e8eef6', '--paper': '#f6f8fc', '--accent': '#2563eb' },
+      dark: { '--chrome': '#08080a', '--paper': '#0d0e11', '--accent': '#8b93ff' },
+      swatches: {
+        chrome: '#08080a',
+        paper: '#0d0e11',
+        raise: '#131419',
+        accent: '#8b93ff',
+        fg: '#f2f4f8',
+      },
+      lightSwatches: {
+        chrome: '#e8eef6',
+        paper: '#f6f8fc',
+        raise: '#ffffff',
+        accent: '#2563eb',
+        fg: '#141a24',
+      },
+      darkSwatches: {
+        chrome: '#08080a',
+        paper: '#0d0e11',
+        raise: '#131419',
+        accent: '#8b93ff',
+        fg: '#f2f4f8',
+      },
+    },
+  ],
+}
+
+const CATALOG_ITEMS: ProviderCatalogItem[] = [
+  {
+    id: 'prism-optical',
+    name: 'Prism Optical',
+    author: 'Cairn',
+    source: 'official',
+    version: '1.1.0',
+    description: 'Optical themes',
+    homepage: 'https://github.com/960602906/Cairn',
+  },
+  {
+    id: 'community-theme',
+    name: 'Community Theme',
+    author: 'Alice',
+    source: 'third-party',
+    version: '0.2.0',
+    description: 'Community palette',
+  },
+]
+
+function setup(options?: {
+  plugins?: ThemePluginInfo[]
+  skipped?: { file: string; code: string }[]
+  catalog?: ProviderCatalogItem[] | Error
+  previewError?: Error
+  installError?: Error
+  initialThemePlugin?: string
+}) {
+  let installed = [...(options?.plugins ?? [])]
+  let settings: Settings = {
+    locale: 'zh-CN',
+    providers: [],
+    ...(options?.initialThemePlugin ? { themePlugin: options.initialThemePlugin } : {}),
+  }
+  const updates: SettingsPatch[] = []
+  const request = vi.fn(async (method: string, params: unknown) => {
+    if (method === 'settings.get') return settings
+    if (method === 'settings.update') {
+      const patch = params as SettingsPatch
+      updates.push(patch)
+      const { themePlugin, ...rest } = patch
+      settings = { ...settings, ...rest } as Settings
+      if (themePlugin !== undefined) {
+        const { themePlugin: _, ...without } = settings
+        settings = themePlugin === null ? without : { ...without, themePlugin }
+      }
+      return settings
+    }
+    if (method === 'themePlugin.list') {
+      return { plugins: installed, skipped: options?.skipped ?? [] }
+    }
+    if (method === 'themePlugin.remove') {
+      const { id } = params as { id: string }
+      installed = installed.filter((p) => p.id !== id)
+      return {}
+    }
+    if (method === 'themeCatalog.list') {
+      if (options?.catalog instanceof Error) throw options.catalog
+      return {
+        source: 'https://github.com/960602906/cairn-provider-plugins',
+        plugins: options?.catalog ?? CATALOG_ITEMS,
+      }
+    }
+    if (method === 'themeCatalog.preview') {
+      if (options?.previewError) throw options.previewError
+      const { id } = params as { id: string }
+      const plugin =
+        id === 'prism-optical'
+          ? OFFICIAL_PLUGIN
+          : { ...OFFICIAL_PLUGIN, id, name: 'Community Theme', origin: 'third-party' as const }
+      return {
+        replaces: installed.some((p) => p.id === id),
+        sha256: 'a'.repeat(64),
+        plugin,
+      }
+    }
+    if (method === 'themeCatalog.install') {
+      if (options?.installError) throw options.installError
+      const { id } = params as { id: string }
+      const plugin =
+        id === 'prism-optical'
+          ? OFFICIAL_PLUGIN
+          : { ...OFFICIAL_PLUGIN, id, name: 'Community Theme', origin: 'third-party' as const }
+      installed = [...installed.filter((p) => p.id !== id), plugin]
+      return { installed: true, replaces: false, plugin }
+    }
+    return {}
+  })
+  const api: MainApi = {
+    ready: async () => undefined,
+    request: request as MainApi['request'],
+    on: () => () => undefined,
+  }
+  const store = createSessionStore(api)
+  const i18n = createI18n('zh-CN')
+  const view = render(
+    <I18nextProvider i18n={i18n}>
+      <SessionStoreProvider store={store}>
+        <ThemeSync />
+        <ThemePluginsSection />
+      </SessionStoreProvider>
+    </I18nextProvider>,
+  )
+  return { view, store, request, updates }
+}
+
+describe('ThemePluginsSection', () => {
+  it('browses official theme marketplace, previews, installs, activates, resets, and removes', async () => {
+    const { updates } = setup()
+
+    expect(await screen.findByText(/尚未安装主题插件/)).toBeTruthy()
+
+    // Open marketplace dialog
+    fireEvent.click(screen.getByRole('button', { name: '主题市场' }))
+    expect(await screen.findByText('Prism Optical')).toBeTruthy()
+    expect(screen.getByText('Community Theme')).toBeTruthy()
+
+    // Preview and install Prism Optical
+    const inspectButtons = screen.getAllByRole('button', { name: '查看' })
+    fireEvent.click(inspectButtons[0]!)
+    expect(await screen.findByText('安装主题插件「Prism Optical」')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '安装' }))
+
+    // Now installed themes appear; activate single-mode dark theme
+    const obsidianBtn = await screen.findByRole('button', { name: /Obsidian Dark/ })
+    fireEvent.click(obsidianBtn)
+    await waitFor(
+      () => expect(updates.at(-1)).toEqual({ themePlugin: 'prism-optical.obsidian-dark' }),
+      { timeout: 500 },
+    )
+
+    // Click reset to built-in
+    fireEvent.click(await screen.findByRole('button', { name: '恢复内置配色' }, { timeout: 500 }))
+    await waitFor(() => expect(updates.at(-1)).toEqual({ themePlugin: null }), { timeout: 500 })
+
+    // Activate adaptive theme, then remove the plugin (auto-resets themePlugin)
+    fireEvent.click(screen.getByRole('button', { name: /Prism Adaptive/ }))
+    await waitFor(() => expect(updates.at(-1)).toEqual({ themePlugin: 'prism-optical.adaptive' }), {
+      timeout: 500,
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: '卸载主题插件 Prism Optical' }))
+    fireEvent.click(await screen.findByRole('button', { name: '卸载插件' }, { timeout: 500 }))
+    await waitFor(() => expect(screen.getByText(/尚未安装主题插件/)).toBeTruthy(), { timeout: 500 })
+    expect(updates.at(-1)).toEqual({ themePlugin: null })
+  })
+
+  it('handles catalog fetch failure, retry, empty catalog, preview/install errors, and skipped files', async () => {
+    const user = userEvent.setup()
+    setup({
+      plugins: [OFFICIAL_PLUGIN],
+      skipped: [{ file: 'broken.json', code: 'themes.plugin.invalid' }],
+      catalog: new RpcError('providers.catalog.unreachable'),
+    })
+
+    expect(await screen.findByText(/broken\.json/)).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: '主题市场' }))
+    expect(await screen.findByRole('button', { name: '重试' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: '重试' }))
+    cleanup()
+
+    // Empty catalog + preview error + install error
+    setup({ catalog: [] })
+    await user.click(screen.getByRole('button', { name: '主题市场' }))
+    expect(await screen.findByText(/暂时还没有主题插件/)).toBeTruthy()
+    cleanup()
+
+    setup({
+      plugins: [OFFICIAL_PLUGIN],
+      previewError: new RpcError('providers.catalog.not_found'),
+    })
+    await user.click(screen.getByRole('button', { name: '主题市场' }))
+    await user.click(await screen.findByRole('button', { name: '更新' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: '更新' })).toBeTruthy())
+    cleanup()
+
+    setup({
+      plugins: [OFFICIAL_PLUGIN],
+      installError: new RpcError('providers.catalog.changed'),
+    })
+    await user.click(screen.getByRole('button', { name: '主题市场' }))
+    await user.click(await screen.findByRole('button', { name: '更新' }))
+    expect(await screen.findByText(/已安装同 ID 的主题插件/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: '安装' }))
+    await waitFor(() => expect(screen.queryByText('安装主题插件「Prism Optical」')).toBeNull())
+    cleanup()
+
+    // Reinstall state (same version), refresh button, and unmatched themePlugin fallback in ThemeSync
+    const sameVersionCatalog: ProviderCatalogItem[] = [{ ...CATALOG_ITEMS[0]!, version: '1.0.0' }]
+    setup({
+      plugins: [OFFICIAL_PLUGIN],
+      catalog: sameVersionCatalog,
+      initialThemePlugin: 'prism-optical.missing-theme',
+    })
+    await user.click(screen.getByRole('button', { name: '主题市场' }))
+    expect(await screen.findByRole('button', { name: '重新安装' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: '刷新目录' }))
+    expect(await screen.findByRole('button', { name: '重新安装' })).toBeTruthy()
+  })
+
+  it('clears single-mode theme plugin when selecting built-in theme, but preserves adaptive theme', async () => {
+    const updates: SettingsPatch[] = []
+    let settings: Settings = {
+      locale: 'zh-CN',
+      providers: [],
+      theme: 'system',
+      themePlugin: 'prism-optical.obsidian-dark',
+    }
+    const request = vi.fn(async (method: string, params: unknown) => {
+      if (method === 'settings.get') return settings
+      if (method === 'settings.update') {
+        const patch = params as SettingsPatch
+        updates.push(patch)
+        const { themePlugin, ...rest } = patch
+        settings = { ...settings, ...rest } as Settings
+        if (themePlugin !== undefined) {
+          const { themePlugin: _, ...without } = settings
+          settings = themePlugin === null ? without : { ...without, themePlugin }
+        }
+        return settings
+      }
+      if (method === 'themePlugin.list') return { plugins: [OFFICIAL_PLUGIN], skipped: [] }
+      if (method === 'settings.shell') return { detected: 'zsh', options: ['auto'] }
+      if (method === 'sandbox.status') {
+        return {
+          platform: 'darwin',
+          mechanism: 'seatbelt',
+          policy: { profile: 'workspace-write', network: 'none' },
+          unavailable: 'deny',
+          capability: {
+            available: true,
+            supported: true,
+            mechanism: 'seatbelt',
+            networkIsolated: true,
+            checks: {},
+          },
+        }
+      }
+      return {}
+    })
+    const store = createSessionStore({
+      ready: async () => undefined,
+      request: request as MainApi['request'],
+      on: () => () => undefined,
+    })
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider store={store}>
+          <GeneralSettings />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+
+    // Single-mode dark plugin active -> clicking built-in light clears themePlugin
+    await screen.findByRole('button', { name: /Obsidian Dark/ })
+    fireEvent.click(screen.getByRole('radio', { name: /浅色/ }))
+    await waitFor(() => expect(updates.at(-1)).toEqual({ theme: 'light', themePlugin: null }))
+
+    // Switch to adaptive plugin -> clicking built-in dark keeps themePlugin
+    fireEvent.click(screen.getByRole('button', { name: /Prism Adaptive/ }))
+    await waitFor(() => expect(updates.at(-1)).toEqual({ themePlugin: 'prism-optical.adaptive' }))
+    fireEvent.click(screen.getByRole('radio', { name: /深色/ }))
+    await waitFor(() => expect(updates.at(-1)).toEqual({ theme: 'dark' }))
+  })
+})

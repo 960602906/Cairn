@@ -3108,4 +3108,86 @@ describe('目标续轮与结束卡（ADR-0047）', () => {
     expect(screen.getByText('正文答案')).toBeTruthy()
     expect(screen.getAllByText('思考中').length).toBeGreaterThan(0)
   })
+
+  it('memoizes completed activity groups across streaming live deltas and marks newly added messages entering', () => {
+    const baseStream = view([
+      ...START,
+      ev(5, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: [],
+        toolCalls: [{ id: 'tc1', name: 'read_file', arguments: { path: 'a.ts' } }],
+        model,
+      }),
+      ev(6, 'tool.called', { toolCallId: 'tc1', name: 'read_file', input: { path: 'a.ts' } }),
+      ev(7, 'tool.result', { toolCallId: 'tc1', ok: true, output: { text: 'ok' } }),
+      ev(8, 'turn.completed', { durationMs: 10 }),
+      ev(9, 'message.user', { messageId: 'u2', content: text('下一步') }, 't2'),
+      ev(10, 'turn.started', {}, 't2'),
+    ])
+    const live1 = reduceSessionEvents(baseStream, [
+      {
+        v: 1,
+        sessionId: 's1',
+        runId: 'r1',
+        turnId: 't2',
+        ts: 11,
+        seq: 11,
+        type: 'message.assistant.delta',
+        payload: { messageId: 'a2', text: '正在' },
+      },
+    ])
+    const store = createStore<Record<string, unknown>>(() => ({
+      activeSessionId: undefined,
+      awaitingTurn: {},
+      approvals: {},
+      settings: { providers: [] },
+      agents: [],
+      changes: {},
+      sendPrompt: vi.fn(),
+    })) as unknown as SessionStore
+
+    const { rerender } = render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider store={store}>
+          <MessageStream view={live1} />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+
+    const activityTrigger = screen.getByRole('button', { name: /读取/ })
+    const live2 = reduceSessionEvents(live1, [
+      {
+        v: 1,
+        sessionId: 's1',
+        runId: 'r1',
+        turnId: 't2',
+        ts: 12,
+        seq: 12,
+        type: 'message.assistant.delta',
+        payload: { messageId: 'a2', text: '处理中' },
+      },
+    ])
+    rerender(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider store={store}>
+          <MessageStream view={live2} />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    expect(screen.getByRole('button', { name: /读取/ })).toBe(activityTrigger)
+    expect(screen.getByText('正在处理中')).toBeTruthy()
+
+    const completed2 = reduceSessionEvents(live2, [
+      ev(13, 'message.assistant.completed', { messageId: 'a2', content: text('完成') }, 't2'),
+      ev(14, 'turn.completed', { durationMs: 5 }, 't2'),
+    ])
+    rerender(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider store={store}>
+          <MessageStream view={completed2} />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    expect(screen.getByText('完成')).toBeTruthy()
+  })
 })

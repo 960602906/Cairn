@@ -166,7 +166,7 @@ export interface CommandCommands {
   readonly subscribe: (listener: (commandId: string) => void) => () => void
 }
 
-/** Agent 模板插件（ADR-0056）。 */
+/** Agent 模板插件（ADR-0057）。 */
 export interface AgentPluginCommands {
   readonly listPlugins: Handler<'agentPlugin.list'>
   readonly pickPlugin: Handler<'agentPlugin.pick'>
@@ -178,7 +178,7 @@ export interface AgentPluginCommands {
   readonly syncCatalog: Handler<'agentCatalog.sync'>
 }
 
-/** 团队模板插件（ADR-0055）。 */
+/** 团队模板插件（ADR-0056）。 */
 export interface TeamPluginCommands {
   readonly listPlugins: Handler<'teamPlugin.list'>
   readonly pickPlugin: Handler<'teamPlugin.pick'>
@@ -204,6 +204,17 @@ export interface ProviderCommands {
   readonly previewCatalog: Handler<'providerCatalog.preview'>
   readonly installCatalog: Handler<'providerCatalog.install'>
   readonly resolveIcon: Handler<'providerIcon.resolve'>
+}
+
+/** 主题插件与官方主题目录。 */
+export interface ThemeCommands {
+  readonly listPlugins: Handler<'themePlugin.list'>
+  readonly pickPlugin: Handler<'themePlugin.pick'>
+  readonly installPlugin: Handler<'themePlugin.install'>
+  readonly removePlugin: Handler<'themePlugin.remove'>
+  readonly listCatalog: Handler<'themeCatalog.list'>
+  readonly previewCatalog: Handler<'themeCatalog.preview'>
+  readonly installCatalog: Handler<'themeCatalog.install'>
 }
 
 /** 由权限服务实现的规则管理（M2-11）。增删之后由调用方通知运行中的宿主。 */
@@ -258,6 +269,8 @@ export interface RendererGatewayOptions {
   readonly credentials: CredentialCommands
   /** 供应商（M2-10）：测试连接与拉取模型列表。 */
   readonly providers: ProviderCommands
+  /** 主题插件与官方主题目录。 */
+  readonly themes?: ThemeCommands | undefined
   /** 权限规则（M2-11）：列出、手动添加与删除。 */
   readonly permissions: PermissionCommands
   /** 改动记录（M1-08b）：列出与整文件撤销。 */
@@ -287,9 +300,9 @@ export interface RendererGatewayOptions {
   readonly agents: AgentCommands
   /** 团队模板（M7-09）：草稿、发布与在会话中选用。 */
   readonly teams: TeamCommands
-  /** Agent 模板插件与官方目录（ADR-0056）。 */
+  /** Agent 模板插件与官方目录（ADR-0057）。 */
   readonly agentPlugins: AgentPluginCommands
-  /** 团队模板插件与官方目录（ADR-0055）。 */
+  /** 团队模板插件与官方目录（ADR-0056）。 */
   readonly teamPlugins: TeamPluginCommands
   /** 命令沙箱（M5-05）：当前配置与能力探测。 */
   readonly sandbox: SandboxCommands
@@ -394,7 +407,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
   const { appInfo, events, commands, projects, files, settings, credentials, providers } = options
   const { changes, checkpoints, approvals, questions, memories, permissions, skills, mcp } = options
   const { hub, mentions, attachments } = options
-  const { agents, teams, agentPlugins, teamPlugins, activity, changeSets } = options
+  const { agents, teams, agentPlugins, teamPlugins, activity, changeSets, themes } = options
   const { sandbox } = options
   const { update, autofix, schedule } = options
   const backgroundCommands = options.backgroundCommands
@@ -653,6 +666,15 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       endpoint.handle('providerCatalog.preview', (params) => providers.previewCatalog(params))
       endpoint.handle('providerCatalog.install', (params) => providers.installCatalog(params))
       endpoint.handle('providerIcon.resolve', (params) => providers.resolveIcon(params))
+      if (themes) {
+        endpoint.handle('themePlugin.list', (params) => themes.listPlugins(params))
+        endpoint.handle('themePlugin.pick', (params) => themes.pickPlugin(params))
+        endpoint.handle('themePlugin.install', (params) => themes.installPlugin(params))
+        endpoint.handle('themePlugin.remove', (params) => themes.removePlugin(params))
+        endpoint.handle('themeCatalog.list', (params) => themes.listCatalog(params))
+        endpoint.handle('themeCatalog.preview', (params) => themes.previewCatalog(params))
+        endpoint.handle('themeCatalog.install', (params) => themes.installCatalog(params))
+      }
       endpoint.handle('permissions.list', (params) => permissions.list(params))
       endpoint.handle('permissions.add', (params) => permissions.add(params))
       endpoint.handle('permissions.delete', (params) => permissions.delete(params))

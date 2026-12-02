@@ -607,8 +607,8 @@ interface CredentialProvider {
 | 密钥泄露 | 只在主进程解密；清洗子进程环境变量；日志自动脱敏 |
 | 提示注入（项目文件、命令输出中夹带指令） | 工具结果标注为数据；高风险操作始终经过权限引擎，不因模型"声称已获授权"而放行 |
 | 数据篡改 | 数据库和配置只由主进程写入；渲染进程无法直接调用存储 |
-| 命令越界执行 | Windows 默认 `restricted-workspace`：受限令牌 + 低完整性 + 工作区 ACL + Job Object（ADR-0034）。工作区外、系统目录与其他用户目录写入被拒绝，默认不授予管理员能力；AppContainer 仅作实验档位 |
-| 误以为沙箱等于安全边界 | 受限令牌档不隔离网络，界面、审批、事件与诊断统一标注“网络未隔离”；沙箱不可用时失败关闭，除非用户显式升级并留下事件 |
+| 命令越界执行 | 三平台均启用命令级沙箱：Windows 默认 `restricted-token`（受限令牌 + 低完整性 + 工作区 ACL + Job Object，ADR-0034；AppContainer 仅作实验档位），macOS 用 Seatbelt（`/usr/bin/sandbox-exec`，ADR-0055），Linux 用 Landlock + seccomp（随包 `cairn-linux-sandbox`，内核 5.19+，ADR-0054）。工作区外写入默认被拒绝 |
+| 误以为沙箱等于安全边界 | Windows 受限令牌档不隔离网络，界面、审批、事件与诊断统一标注“网络未隔离”；macOS/Linux 读取不受限且同用户本地 Mach/Unix IPC 不在隔离范围内；沙箱不可用时失败关闭，除非用户显式改为逐次询问并批准后标注“未沙箱化” |
 | 更新包被替换或降级 | 更新源必须公开只读 HTTPS；校验 SHA-512、大小与发布者签名，`allowDowngrade=false`；升级前备份数据库/设置/凭据元数据，`SchemaTooNew` 阻断降级（ADR-0036） |
 | 未签名分发被误认为已验证发布者 | beta 安装包明确标注 unsigned 与 SmartScreen 预期；stable 必须完成 Authenticode 签名与 `signtool verify`，发布说明不得承诺“无警告”（M5-08、M5-10） |
 
@@ -707,10 +707,10 @@ agent 循环设置最大步数和单轮最长时间，防止无限循环。
 - **随包 MinGit**：固定 MinGit `2.56.0.4` 与 SHA-256，构建时下载、裁剪、校验；安装版优先使用
   本机 Git，没有可用 Git 时用随包产物建立检查点。GPLv2 全文、源码地址与第三方声明随包分发
   （`THIRD_PARTY_NOTICES.txt`、`license-exceptions.json`）。
-- **命令沙箱**：Windows 默认受限令牌档（ADR-0034）；macOS 用 Seatbelt；Linux 用 Landlock +
-  seccomp（ADR-0054，随包 `cairn-linux-sandbox` 包装器，内核 5.19+）；设置页、审批卡片与终端
-  标记显示实际档位；受限令牌明确标注网络未隔离。沙箱不可用的平台与机器返回能力原因，命令
-  按权限规则在沙箱外运行并标注“未沙箱化”（失败关闭）。
+- **命令沙箱**：Windows 默认受限令牌档（ADR-0034）；macOS 用 Seatbelt（ADR-0055）；Linux 用
+  Landlock + seccomp（ADR-0054，随包 `cairn-linux-sandbox` 包装器，内核 5.19+）；设置页、审批卡片与
+  终端标记显示实际档位；受限令牌明确标注网络未隔离。沙箱不可用的环境返回能力原因并默认失败关闭，
+  仅在用户改为逐次询问并批准后才在沙箱外运行并标注“未沙箱化”。
 - **自动更新**：electron-updater 6.8.11 + 公开只读 HTTPS 源；检查 → 下载 → 校验
   （SHA-512、大小、发布者签名）→ 重启安装。运行中任务、待审批与检查点恢复期间禁止静默重启；
   不提供二进制降级，升级前备份，`SchemaTooNew` 阻断降级（ADR-0036）。Windows 可以原地更新；
@@ -777,9 +777,9 @@ Cairn/
 | **M6 跨平台与开源** | macOS、Linux 适配与打包，Linux 凭据存储处理，开源准备（许可证、贡献指南） | 三个平台可用，仓库可公开 |
 | **M7 记忆与协作** | 跨会话记忆（会话 / 项目 / 全局严格隔离、提议与自动写入）、团队模板（审查循环、流水线、版本与桌面端编辑） | 记忆可见可控；两种协作模式端到端可用 |
 | **M8 自动修复** | PR 监视、CI / 冲突 / 评审意见触发、独立 worktree 中的无人值守修复、受控提交推送、活动中心与暂停 | 失败检查自动修复并推送；不合并、不强制推送 |
-| **M9 定时任务** | 应用内 Cron / 一次性调度、无人值守会话、按任务权限策略与管理界面 | 到点自动发起会话；关闭期间不补跑 |
+| **M9 定时任务与跨平台沙箱** | 应用内 Cron / 一次性调度、对话内 `schedule_*` 工具、无人值守会话与管理界面；macOS Seatbelt 与 Linux Landlock + seccomp 命令沙箱 | 到点自动发起会话、关闭期间不补跑；三平台命令沙箱语义与失败关闭对齐 |
 
-各阶段的任务分解见 [`docs/plan/`](plan/)：[M0 基础](plan/m0.md)、[M1 最小可用](plan/m1.md)、[M2 可审阅](plan/m2.md)、[M3 日常可用](plan/m3.md)、[M4 多 Agent 协作](plan/m4.md)、[M5 发布](plan/m5.md)、[M6 跨平台与开源](plan/m6.md)、[M7 记忆与协作](plan/m7.md)、[M8 自动修复](plan/m8.md)、[M9 定时任务](design/scheduled-tasks.md)。
+各阶段的任务分解见 [`docs/plan/`](plan/)：[M0 基础](plan/m0.md)、[M1 最小可用](plan/m1.md)、[M2 可审阅](plan/m2.md)、[M3 日常可用](plan/m3.md)、[M4 多 Agent 协作](plan/m4.md)、[M5 发布](plan/m5.md)、[M6 跨平台与开源](plan/m6.md)、[M7 记忆与协作](plan/m7.md)、[M8 自动修复](plan/m8.md)、[M9 定时任务与跨平台沙箱](plan/m9.md)（[定时任务设计](design/scheduled-tasks.md)）。
 
 > M5 状态（2026-11-10）：M5-00～M5-10 已实施，产出 unsigned beta；stable 的阻塞项、已执行的
 > 自动化证据与未执行的干净 VM 矩阵见 [M5 发布验收报告](plan/m5-report.md) 与
@@ -798,8 +798,10 @@ Cairn/
 > 入口，改为会话内 `watch_pull_request` 开启监视、令牌静默解析
 > （[M8 计划与验收](plan/m8.md)）。
 
-> M9 状态（2026-12-01）：定时任务已实施（[ADR-0053](adr/0053-scheduled-tasks.md)）；仅在应用运行时
-> 调度，关闭期间不补跑，默认只读，写入与命令需显式选择权限模式。
+> M9 状态（2026-12-02）：应用内定时任务与交互式 `schedule_*` 工具已实施（[ADR-0053](adr/0053-scheduled-tasks.md)、
+> [M9 计划与验收](plan/m9.md)），仅在应用运行时调度、关闭期间不补跑、默认只读；macOS Seatbelt
+> （[ADR-0055](adr/0055-macos-command-sandbox.md)）与 Linux Landlock + seccomp
+> （[ADR-0054](adr/0054-linux-command-sandbox.md)）命令沙箱同期落地，补齐三平台命令隔离。
 
 ---
 

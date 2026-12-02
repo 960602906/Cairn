@@ -62,6 +62,7 @@ import {
   type CanonicalMessage,
   type ContentPart,
   type ModelRef,
+  type PersistedEvent,
   type PromptMode,
   type RunAgentRef,
   type RunLimits,
@@ -426,20 +427,13 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     ts: now(),
   })
 
-  /**
-   * 定向读取各运行当前的状态（run 事件，P1-4）：会话列表与启动恢复共用的轻量读取，
-   * 不需要重放完整事件流。
-   */
-  function readRunStates(
-    sessionId: string,
+  /** 从一组事件中提取各运行的状态（供列表头与启动恢复共用）。 */
+  function extractRunStates(
+    list: readonly PersistedEvent[],
   ): { readonly parentRunId?: string; readonly state: RunState }[] {
     const runs = new Map<string, { readonly parentRunId?: string; state: RunState }>()
     const order: string[] = []
-    for (const event of events.readTypes(sessionId, [
-      'run.created',
-      'run.state.changed',
-      'run.disposed',
-    ])) {
+    for (const event of list) {
       switch (event.type) {
         case 'run.created':
           runs.set(event.runId, {
@@ -463,6 +457,18 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     return order.map((id) => runs.get(id)!)
   }
 
+  /**
+   * 定向读取各运行当前的状态（run 事件，P1-4）：启动恢复用的轻量读取，
+   * 不需要重放完整事件流。
+   */
+  function readRunStates(
+    sessionId: string,
+  ): { readonly parentRunId?: string; readonly state: RunState }[] {
+    return extractRunStates(
+      events.readTypes(sessionId, ['run.created', 'run.state.changed', 'run.disposed']),
+    )
+  }
+
   interface ListHead {
     readonly archived: boolean
     readonly crash: boolean
@@ -470,14 +476,20 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     readonly team: SessionTeamBinding | undefined
   }
 
+  const LIST_HEAD_TYPES = [
+    'session.crashed',
+    'session.team.changed',
+    'turn.started',
+    'run.created',
+    'run.state.changed',
+    'run.disposed',
+  ] as const
+
   function readListHead(sessionId: string, archived: boolean): ListHead {
     let crash = false
     let team: SessionTeamBinding | undefined
-    for (const event of events.readTypes(sessionId, [
-      'session.crashed',
-      'session.team.changed',
-      'turn.started',
-    ])) {
+    const headEvents = events.readTypes(sessionId, LIST_HEAD_TYPES)
+    for (const event of headEvents) {
       switch (event.type) {
         case 'session.crashed':
           crash = true
@@ -491,7 +503,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
           break
       }
     }
-    const rootState = readRunStates(sessionId).findLast(
+    const rootState = extractRunStates(headEvents).findLast(
       (run) => run.parentRunId === undefined,
     )?.state
     return { archived, crash, rootState, team }
@@ -1911,7 +1923,8 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       if (closed) throw new RpcError(SessionErrorCode.Closed)
       requireSession(sessionId)
       const next = content.trim()
-      const current = latestBrief(events.readAfter(sessionId, 0))?.content ?? ''
+      const current =
+        latestBrief(events.readTypes(sessionId, ['session.brief.updated']))?.content ?? ''
       if (current === next) return {}
       const root = rootRun(getView(sessionId))
       events.publish([

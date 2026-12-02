@@ -114,6 +114,10 @@ export function createSessionStore(api: MainApi): SessionStore {
         offApprovals()
         offQuestions()
         offActivity()
+        offAutoFix()
+        offSchedule()
+        offUpdate()
+        offCommands()
         sessionsSlice.subscription.clear()
         workspaceSlice.clearTracking()
       },
@@ -161,16 +165,16 @@ export function createSessionStore(api: MainApi): SessionStore {
   const offActivity = api.on('activity.changed', () => {
     void store.getState().refreshActivity()
   })
-  const _offAutoFix = api.on('autofix.changed', () => {
+  const offAutoFix = api.on('autofix.changed', () => {
     void store.getState().refreshAutofix()
   })
-  const _offSchedule = api.on('schedule.changed', () => {
+  const offSchedule = api.on('schedule.changed', () => {
     void store.getState().refreshSchedule()
   })
-  const _offUpdate = api.on('update.status', (status) => {
+  const offUpdate = api.on('update.status', (status) => {
     store.setState({ updateStatus: status })
   })
-  const _offCommands = api.on('command.changed', ({ commandId }) => {
+  const offCommands = api.on('command.changed', ({ commandId }) => {
     void store.getState().refreshCommands()
     if (store.getState().commandOutputs[commandId] !== undefined) {
       void store.getState().loadCommandOutput(commandId)

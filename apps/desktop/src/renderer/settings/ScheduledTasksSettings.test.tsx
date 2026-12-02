@@ -296,12 +296,13 @@ describe('ScheduledTasksSettings（ADR-0053）', () => {
     fireEvent.change(screen.getByLabelText('时间'), { target: { value: '09:00' } })
     expect((screen.getByRole('button', { name: '创建' }) as HTMLButtonElement).disabled).toBe(true)
 
-    fireEvent.change(screen.getByLabelText('日期'), { target: { value: '2026-12-02' } })
+    const futureYear = new Date().getFullYear() + 1
+    fireEvent.change(screen.getByLabelText('日期'), { target: { value: `${futureYear}-12-02` } })
     await userEvent.click(screen.getByRole('button', { name: '创建' }))
     await waitFor(() => {
       expect(store.getState().createSchedule).toHaveBeenCalledWith(
         expect.objectContaining({
-          spec: { kind: 'once', at: new Date(2026, 11, 2, 9, 0).getTime() },
+          spec: { kind: 'once', at: new Date(futureYear, 11, 2, 9, 0).getTime() },
         }),
       )
     })

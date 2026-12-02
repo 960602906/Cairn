@@ -13,7 +13,7 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
-describe('agent plugin sync (ADR-0056)', () => {
+describe('agent plugin sync (ADR-0057)', () => {
   it('installs official catalog entries and remembers uninstall', async () => {
     const catalog = {
       list: vi.fn(async () => ({

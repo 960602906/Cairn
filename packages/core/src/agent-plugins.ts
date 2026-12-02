@@ -1,5 +1,5 @@
 /**
- * Agent 模板插件（ADR-0056）：JSON 文件展开为已发布的 Agent 定义。
+ * Agent 模板插件（ADR-0057）：JSON 文件展开为已发布的 Agent 定义。
  */
 import {
   AGENT_PLUGIN_SCHEMA_VERSION,

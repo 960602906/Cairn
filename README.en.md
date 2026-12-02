@@ -57,6 +57,8 @@ Architecturally, Cairn = **our own agent platform** + **a pluggable agent engine
 - **Self-healing**: watch a PR for failing CI, merge conflicts and new review comments; Cairn opens
   a fix session, edits and verifies the code in an isolated worktree, then pushes to the PR branch.
   It never merges or force-pushes, and stops with a notification once attempts run out.
+- **Scheduled**: run unattended sessions on a 5-field cron or one-time schedule from Settings or via
+  approval-gated chat tools; tasks default to read-only and never catch up while the app is closed.
 - **Handy**: type `/` in the composer for 20+ built-in commands, and `/help` for the full command
   and shortcut list; switch agents, change the permission mode or check context and run status
   without leaving the chat.

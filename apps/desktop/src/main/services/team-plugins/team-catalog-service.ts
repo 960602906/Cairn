@@ -1,5 +1,5 @@
 /**
- * 官方团队模板插件目录（ADR-0055）：与供应商插件共用 `cairn-provider-plugins` 仓库，按 `type: team` 筛选。
+ * 官方团队模板插件目录（ADR-0056）：与供应商插件共用 `cairn-provider-plugins` 仓库，按 `type: team` 筛选。
  */
 import { createHash } from 'node:crypto'
 import { claimsOfficial, TEAM_PLUGIN_MAX_BYTES, resolveAssetUrl } from '@cairn/core'

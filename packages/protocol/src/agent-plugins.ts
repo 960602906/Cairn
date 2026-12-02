@@ -1,5 +1,5 @@
 /**
- * Agent 模板插件（ADR-0056）：JSON 插件，装在应用数据目录的 `agent-plugins/` 下。
+ * Agent 模板插件（ADR-0057）：JSON 插件，装在应用数据目录的 `agent-plugins/` 下。
  */
 import { z } from 'zod'
 import { AgentDraftFields, LocalizedText } from './agents.js'

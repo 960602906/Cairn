@@ -91,6 +91,7 @@ import {
   ReasoningEffort,
   RemoteModel,
 } from '../providers.js'
+import { ThemePluginInfo, ThemePluginRef } from '../themes.js'
 import { defineSide } from '../rpc.js'
 import { HostApprovalRequest, ShellPreference } from './host-main.js'
 import {
@@ -285,6 +286,8 @@ export const Settings = z.object({
   permissionMode: PermissionMode.optional(),
   instructions: z.string().min(1).max(INSTRUCTIONS_MAX_LENGTH).optional(),
   theme: Theme.optional(),
+  /** 当前启用的主题插件条目（`<插件 id>.<主题 id>`）；省略表示使用内置主题。 */
+  themePlugin: ThemePluginRef.optional(),
   shell: ShellPreference.optional(),
   sessionBrief: z.boolean().optional(),
   activityNotifications: z.boolean().optional(),
@@ -336,6 +339,8 @@ export const SettingsPatch = z.object({
   /** 空字符串或 null 清除自定义说明。 */
   instructions: z.string().max(INSTRUCTIONS_MAX_LENGTH).nullable().optional(),
   theme: Theme.optional(),
+  /** null 清除，回到内置主题。 */
+  themePlugin: ThemePluginRef.nullable().optional(),
   shell: ShellPreference.optional(),
   /** false 关闭自动更新；true 重新打开（保存时省略，与没设置一样）。 */
   sessionBrief: z.boolean().optional(),
@@ -902,12 +907,12 @@ export const MainForRenderer = defineSide({
       params: z.object({ teamId: Id }),
       result: AgentTeamDetail,
     },
-    /** 将已发布的用户团队模板导出为团队插件 JSON（ADR-0055）。插件/内置模板不可导出。 */
+    /** 将已发布的用户团队模板导出为团队插件 JSON（ADR-0056）。插件/内置模板不可导出。 */
     'team.export': {
       params: z.object({ teamId: Id }),
       result: z.object({ json: z.string().max(262_144) }),
     },
-    /** 已安装的 Agent 模板插件（ADR-0056）。 */
+    /** 已安装的 Agent 模板插件（ADR-0057）。 */
     'agentPlugin.list': {
       params: z.object({}),
       result: z.object({
@@ -967,7 +972,7 @@ export const MainForRenderer = defineSide({
         error: ErrorInfo.optional(),
       }),
     },
-    /** 已安装的团队模板插件（ADR-0055）。 */
+    /** 已安装的团队模板插件（ADR-0056）。 */
     'teamPlugin.list': {
       params: z.object({}),
       result: z.object({
@@ -1025,7 +1030,7 @@ export const MainForRenderer = defineSide({
         agents: TeamPluginInstallAgentPreview,
       }),
     },
-    /** 手动触发官方团队插件自动同步（ADR-0055）。 */
+    /** 手动触发官方团队插件自动同步（ADR-0056）。 */
     'teamCatalog.sync': {
       params: z.object({}),
       result: z.object({
@@ -1241,6 +1246,62 @@ export const MainForRenderer = defineSide({
     'providerPlugin.remove': {
       params: z.object({ id: z.string().min(1).max(64) }),
       result: z.object({}),
+    },
+    /** 已安装的主题插件：每个插件的主题列表，以及无法加载的文件。 */
+    'themePlugin.list': {
+      params: z.object({}),
+      result: z.object({
+        plugins: z.array(ThemePluginInfo),
+        skipped: z.array(ProviderPluginSkipped),
+      }),
+    },
+    /** 用系统对话框选择主题插件文件（`.json`）。 */
+    'themePlugin.pick': {
+      params: z.object({}),
+      result: z.object({ path: z.string().min(1).optional() }),
+    },
+    /** 安装本地主题插件文件。`confirm` 为 false 或省略时只预览不写盘。 */
+    'themePlugin.install': {
+      params: z.object({ path: z.string().min(1).max(4096), confirm: z.boolean().optional() }),
+      result: z.object({
+        installed: z.boolean(),
+        replaces: z.boolean(),
+        plugin: ThemePluginInfo,
+      }),
+    },
+    /** 卸载主题插件。若当前正在使用该插件内的主题，界面自动回退到内置主题。 */
+    'themePlugin.remove': {
+      params: z.object({ id: z.string().min(1).max(64) }),
+      result: z.object({}),
+    },
+    /** 官方主题插件目录：与供应商插件共用 `cairn-provider-plugins` 仓库，只列出 `type: "theme"` 的项。 */
+    'themeCatalog.list': {
+      params: z.object({}),
+      result: z.object({
+        source: z.string().url().max(2048),
+        plugins: z.array(ProviderCatalogItem).max(500),
+      }),
+    },
+    /** 下载目录中的主题插件并预览，不写盘；返回 `sha256` 供安装核验。 */
+    'themeCatalog.preview': {
+      params: z.object({ id: z.string().min(1).max(64) }),
+      result: z.object({
+        replaces: z.boolean(),
+        sha256: z.string().regex(/^[a-f0-9]{64}$/),
+        plugin: ThemePluginInfo,
+      }),
+    },
+    /** 安装预览过的官方目录主题插件。 */
+    'themeCatalog.install': {
+      params: z.object({
+        id: z.string().min(1).max(64),
+        sha256: z.string().regex(/^[a-f0-9]{64}$/),
+      }),
+      result: z.object({
+        installed: z.boolean(),
+        replaces: z.boolean(),
+        plugin: ThemePluginInfo,
+      }),
     },
     /**
      * 保存的全局与项目权限规则（M2-11）：全局在前，项目按打开时间倒序，同一范围内按添加顺序。

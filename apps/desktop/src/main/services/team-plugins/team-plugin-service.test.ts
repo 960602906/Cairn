@@ -63,7 +63,7 @@ const agents = () => {
   } as never
 }
 
-describe('team plugin service (ADR-0055)', () => {
+describe('team plugin service (ADR-0056)', () => {
   it('lists nothing when the folder does not exist', () => {
     const service = createTeamPluginService({ dir, agents: agents() })
     expect(service.list()).toEqual({ plugins: [], skipped: [] })

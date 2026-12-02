@@ -89,7 +89,7 @@ function setup(routes: Routes, now: () => number = () => 0) {
   return { fetch, plugins, catalog }
 }
 
-describe('official team catalog (ADR-0055)', () => {
+describe('official team catalog (ADR-0056)', () => {
   it('lists only type team entries and uses teamName for display', async () => {
     const { catalog, fetch } = setup({ [`${FILES}index.json`]: JSON.stringify(index) })
     const listed = await catalog.list()

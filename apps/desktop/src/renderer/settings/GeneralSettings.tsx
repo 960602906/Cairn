@@ -21,6 +21,7 @@ import { formatTokens } from './providers-model.js'
 import { useSettingsData } from './settings-data-cache.js'
 import { SandboxSettings } from './SandboxSettings.js'
 import { SettingsHeader } from './SettingsPage.js'
+import { ThemePluginsSection } from './ThemePluginsSection.js'
 
 function ShellField() {
   const { t } = useTranslation('settings')
@@ -220,7 +221,17 @@ const THEME_ICON = { system: Monitor, light: Sun, dark: Moon } as const
 function ThemeGrid() {
   const { t } = useTranslation('settings')
   const theme = useSessionStore((s) => themeChoice(s.settings?.theme ?? DEFAULT_THEME))
+  const activePluginId = useSessionStore((s) => s.settings?.themePlugin)
+  const themePlugins = useSessionStore((s) => s.themePlugins)
   const updateSettings = useSessionStore((s) => s.updateSettings)
+  const activePluginMode = (() => {
+    if (!activePluginId || !themePlugins) return undefined
+    for (const plugin of themePlugins.plugins) {
+      const match = plugin.themes.find((item) => item.id === activePluginId)
+      if (match) return match.mode
+    }
+    return undefined
+  })()
   return (
     <div
       role="radiogroup"
@@ -228,7 +239,8 @@ function ThemeGrid() {
       className="grid grid-cols-1 gap-2 min-[700px]:grid-cols-3"
     >
       {THEME_CHOICES.map(({ value, label }) => {
-        const active = theme === value
+        const active =
+          theme === value && (activePluginId === undefined || activePluginMode === 'adaptive')
         const Icon = THEME_ICON[value]
         return (
           <button
@@ -236,7 +248,13 @@ function ThemeGrid() {
             type="button"
             role="radio"
             aria-checked={active}
-            onClick={() => void updateSettings({ theme: value })}
+            onClick={() =>
+              void updateSettings(
+                activePluginId && activePluginMode !== 'adaptive'
+                  ? { theme: value, themePlugin: null }
+                  : { theme: value },
+              )
+            }
             className={cn(
               'flex items-center gap-2.5 rounded-card bg-paper px-3 py-2.5 text-left shadow-hair transition-colors hover:bg-hover',
               active && 'bg-accent-soft shadow-[0_0_0_1.5px_var(--accent)] hover:bg-accent-soft',
@@ -288,6 +306,7 @@ export function GeneralSettings() {
         description={t('general.appearance.description')}
       >
         <ThemeGrid />
+        <ThemePluginsSection />
       </SettingsGroup>
       <SettingsGroup
         icon={<Languages />}

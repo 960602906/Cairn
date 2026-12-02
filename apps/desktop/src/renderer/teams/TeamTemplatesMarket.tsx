@@ -1,5 +1,5 @@
 /**
- * 团队模板插件市场（ADR-0055）：官方目录浏览、预览与本地 JSON 安装。
+ * 团队模板插件市场（ADR-0056）：官方目录浏览、预览与本地 JSON 安装。
  */
 import { teamPluginPublishedVersion } from '@cairn/core'
 import type {

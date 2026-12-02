@@ -1,5 +1,5 @@
 /**
- * Agent 模板插件市场（ADR-0056）：官方目录浏览、预览与本地 JSON 安装。
+ * Agent 模板插件市场（ADR-0057）：官方目录浏览、预览与本地 JSON 安装。
  */
 import { agentPluginPublishedVersion } from '@cairn/core'
 import type {

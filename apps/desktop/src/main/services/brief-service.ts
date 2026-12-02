@@ -31,7 +31,8 @@ export interface BriefSettings {
 export type CompleteFn = (request: CompleteRequest) => Promise<CompleteResult>
 
 export interface BriefServiceOptions {
-  readonly events: Pick<SessionEventService, 'subscribe' | 'publish' | 'readAfter'>
+  readonly events: Pick<SessionEventService, 'subscribe' | 'publish' | 'readAfter'> &
+    Partial<Pick<SessionEventService, 'readTypes'>>
   readonly settings: BriefSettings
   readonly credentials: Pick<CredentialProvider, 'resolve'>
   /** 测试用：替换一次性补全（默认按需加载 `runtime-pi` 的 `complete`）。 */
@@ -110,7 +111,10 @@ export function createBriefService(options: BriefServiceOptions): BriefService {
         },
       ]
       if (auto()) {
-        const latest = latestBrief(options.events.readAfter(sessionId, 0))
+        const briefEvents = options.events.readTypes
+          ? options.events.readTypes(sessionId, ['session.brief.updated'])
+          : options.events.readAfter(sessionId, 0)
+        const latest = latestBrief(briefEvents)
         const base: SessionBriefSnapshot | undefined =
           latest?.editedBy === 'user' ? latest : (latest ?? input.brief)
         const merged = mergeBrief(base, result.text)

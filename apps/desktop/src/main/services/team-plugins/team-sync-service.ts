@@ -1,5 +1,5 @@
 /**
- * 官方团队插件自动同步（ADR-0055）：目录可达时安装尚未卸载的官方团队模板。
+ * 官方团队插件自动同步（ADR-0056）：目录可达时安装尚未卸载的官方团队模板。
  */
 import fs from 'node:fs'
 import path from 'node:path'

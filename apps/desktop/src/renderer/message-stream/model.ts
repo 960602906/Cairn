@@ -165,17 +165,19 @@ export interface TurnFooter {
 /**
  * 每轮最后一条助手消息的轮次操作：本轮已结束（不是进行中的那一轮）时才有。
  * 返回 messageId → 本轮所有助手回复的文本。
+ * 调用方已按 {@link isStreamMessage} 过滤并归一化思考标签时直接复用该数组，避免重复扫描。
  */
-export function turnFooters(view: SessionView): ReadonlyMap<string, TurnFooter> {
+export function turnFootersFor(
+  messages: readonly MessageView[],
+  runs: SessionView['runs'],
+  hasLive: boolean,
+): ReadonlyMap<string, TurnFooter> {
   const runningTurnIds = new Set(
-    Object.values(view.runs)
+    Object.values(runs)
       .filter((run) => run.turn?.status === 'running')
       .map((run) => run.turn!.turnId),
   )
   const footers = new Map<string, TurnFooter>()
-  const messages = view.messages
-    .filter((message) => isStreamMessage(message, view.runs))
-    .map(normalizeAssistantThinkTags)
   const texts: string[] = []
   messages.forEach((message, index) => {
     if (message.role === 'user') {
@@ -191,11 +193,22 @@ export function turnFooters(view: SessionView): ReadonlyMap<string, TurnFooter> 
       next.turnId !== message.turnId ||
       next.runId !== message.runId
     if (!lastOfTurn || (message.turnId !== undefined && runningTurnIds.has(message.turnId))) return
-    if (next === undefined && Object.keys(view.live).length > 0) return
+    if (next === undefined && hasLive) return
     footers.set(message.messageId, { text: texts.join('\n\n') })
     texts.length = 0
   })
   return footers
+}
+
+/**
+ * 每轮最后一条助手消息的轮次操作：本轮已结束（不是进行中的那一轮）时才有。
+ * 返回 messageId → 本轮所有助手回复的文本。
+ */
+export function turnFooters(view: SessionView): ReadonlyMap<string, TurnFooter> {
+  const messages = view.messages
+    .filter((message) => isStreamMessage(message, view.runs))
+    .map(normalizeAssistantThinkTags)
+  return turnFootersFor(messages, view.runs, Object.keys(view.live).length > 0)
 }
 
 /** 同一轮同一运行中紧跟在助手消息之后的助手块（换人说话时重新显示分组头）。 */

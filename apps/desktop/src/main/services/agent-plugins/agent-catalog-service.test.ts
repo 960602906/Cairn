@@ -86,7 +86,7 @@ const codeOf = async (promise: Promise<unknown>) => {
   throw new Error('expected an error')
 }
 
-describe('official agent catalog (ADR-0056)', () => {
+describe('official agent catalog (ADR-0057)', () => {
   it('lists only type agent entries and uses agentName for display', async () => {
     const { catalog, fetch } = setup({ [`${FILES}index.json`]: JSON.stringify(index) })
     const listed = await catalog.list()

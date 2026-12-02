@@ -131,6 +131,7 @@ export function createInitialSessionState(): SessionState {
     projects: [],
     settings: undefined,
     providerPlugins: undefined,
+    themePlugins: undefined,
     appInfo: undefined,
     updateStatus: undefined,
     error: undefined,
