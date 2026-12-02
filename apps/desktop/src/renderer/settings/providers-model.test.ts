@@ -183,6 +183,13 @@ describe('providers-model', () => {
     expect(geminiDraft.compat).toEqual({ maxTokensField: 'max_tokens' })
   })
 
+  it('omits compat on drafts when the template has no compat block', () => {
+    const anthropic = findTemplate('anthropic')!
+    expect(newDraft(anthropic, 'en-US').compat).toBeUndefined()
+    const stripped = { ...anthropic, compat: undefined }
+    expect(newDraft(stripped, 'en-US').compat).toBeUndefined()
+  })
+
   it('picks the endpoint by locale for services with regions', () => {
     const qwen = findTemplate('qwen')!
     expect(newDraft(qwen, 'zh-CN').baseUrl).toBe(

@@ -99,10 +99,11 @@ function setup() {
     }),
   }
   const refreshed: string[] = []
-  const pluginList = { plugins: [] as never[], skipped: [] as never[] }
+  const pluginList = { plugins: [] as ReturnType<typeof teamPluginInfo>[], skipped: [] as never[] }
+  const pluginManifests = new Map<string, ReturnType<typeof parseTeamPlugin>>()
   const plugins = {
     list: () => pluginList,
-    get: () => undefined as never,
+    get: (id: string) => pluginManifests.get(id),
   }
   const service = createTeamService({
     storage,
@@ -122,6 +123,8 @@ function setup() {
     definitions,
     service,
     refreshed,
+    pluginList,
+    pluginManifests,
     advance: () => {
       clock += 1
     },
@@ -244,6 +247,134 @@ describe('团队模板命令（M7-09）', () => {
       expect.objectContaining({ code: 'team.not_found' }),
     )
     expect(() => service.unarchive({ teamId: 'missing' })).toThrowError(
+      expect.objectContaining({ code: 'team.not_found' }),
+    )
+  })
+
+  it('lists installed team plugins as readonly published templates', () => {
+    const manifest = parseTeamPlugin(TEAM_REVIEW_LOOP_PLUGIN_TEXT)
+    const { service, pluginList, pluginManifests } = setup()
+    pluginList.plugins = [teamPluginInfo(manifest, 'official')]
+    pluginManifests.set('team-review-loop', manifest)
+    const detail = service.get({ teamId: 'team-review-loop' })
+    expect(detail.source).toBe('official')
+    expect(detail.published?.pattern).toBe('review-loop')
+  })
+
+  it('includes plugin-only rows in list and versions when manifest is missing', () => {
+    const info = teamPluginInfo(parseTeamPlugin(TEAM_REVIEW_LOOP_PLUGIN_TEXT), 'official')
+    const { service, pluginList } = setup()
+    pluginList.plugins = [info]
+    expect(service.list({}).teams).toContainEqual(
+      expect.objectContaining({
+        teamId: 'team-review-loop',
+        source: 'official',
+        status: 'draft',
+        version: 0,
+      }),
+    )
+    expect(() => service.versions({ teamId: 'team-review-loop' })).toThrowError(
+      expect.objectContaining({ code: 'team.not_found' }),
+    )
+  })
+
+  it('exposes plugin team versions when manifest is present', () => {
+    const manifest = parseTeamPlugin(TEAM_REVIEW_LOOP_PLUGIN_TEXT)
+    const { service, pluginList, pluginManifests } = setup()
+    pluginList.plugins = [teamPluginInfo(manifest, 'official')]
+    pluginManifests.set('team-review-loop', manifest)
+    expect(service.versions({ teamId: 'team-review-loop' }).versions[0]?.pattern).toBe(
+      'review-loop',
+    )
+    expect(() => service.get({ teamId: 'team-review-loop', version: 99 })).toThrowError(
+      expect.objectContaining({ code: 'team.not_found' }),
+    )
+  })
+
+  it('blocks mutating and exporting installed team plugins', () => {
+    const manifest = parseTeamPlugin(TEAM_REVIEW_LOOP_PLUGIN_TEXT)
+    const { service, pluginList, pluginManifests } = setup()
+    pluginList.plugins = [teamPluginInfo(manifest, 'third-party')]
+    pluginManifests.set('team-review-loop', manifest)
+    expect(() => service.publish({ teamId: 'team-review-loop' })).toThrowError(
+      expect.objectContaining({ code: 'team.readonly' }),
+    )
+    expect(() => service.archive({ teamId: 'team-review-loop' })).toThrowError(
+      expect.objectContaining({ code: 'team.readonly' }),
+    )
+    expect(() => service.export({ teamId: 'team-review-loop' })).toThrowError(
+      expect.objectContaining({ code: 'team.readonly' }),
+    )
+  })
+
+  it('exports manifests with zh-CN display names when en-US is absent', () => {
+    const { service } = setup()
+    const created = service.saveDraft({ definition: draft() })
+    service.publish({ teamId: created.teamId })
+    const manifest = JSON.parse(service.export({ teamId: created.teamId }).json) as {
+      name: string
+    }
+    expect(manifest.name).toBe('审查小组')
+  })
+
+  it('returns the coordinator unchanged when the session binding references a missing team', () => {
+    const { storage, events, service } = setup()
+    storage.projects.create({ projectId: 'p1', name: 'Team', path: projectPath })
+    storage.sessions.create({
+      sessionId: 's1',
+      projectId: 'p1',
+      workspacePath: projectPath,
+      title: '',
+    })
+    events.publish([
+      {
+        v: 1,
+        sessionId: 's1',
+        runId: 's1',
+        ts: 1,
+        type: 'session.team.changed',
+        payload: {
+          team: {
+            teamId: 'user.missing-team',
+            name: draft().name,
+            version: 1,
+            pattern: 'review-loop',
+          },
+        },
+      },
+    ])
+    expect(service.applySessionTeam('s1', coordinator)).toBe(coordinator)
+  })
+
+  it('exports a published user team with bundled non-builtin agents', () => {
+    const { agents, definitions, service } = setup()
+    definitions.set('user.member', {
+      ...maker,
+      id: 'user.member',
+      name: { 'en-US': 'Member' },
+    })
+    agents.get.mockImplementation(({ agentId }: { agentId: string }) => {
+      const published = definitions.get(agentId)
+      if (!published) throw new RpcError('agent.not_found', { agentId })
+      return { agentId, published }
+    })
+    const created = service.saveDraft({
+      definition: {
+        ...draft(),
+        pattern: 'delegate',
+        members: ['user.maker', 'user.member'],
+        reviewLoop: undefined,
+      },
+    })
+    service.publish({ teamId: created.teamId })
+    definitions.delete('user.member')
+    const exported = service.export({ teamId: created.teamId })
+    const manifest = JSON.parse(exported.json) as { agents?: { id: string }[] }
+    expect(manifest.agents?.map((agent) => agent.id).sort()).toEqual([
+      'user.coordinator',
+      'user.maker',
+    ])
+    expect(() => service.export({ teamId: 'missing' })).toThrowError(
       expect.objectContaining({ code: 'team.not_found' }),
     )
   })
@@ -499,6 +630,14 @@ describe('官方插件团队模板', () => {
     })
     expect(copy.source).toBe('user')
     expect(copy.teamId).toMatch(/^user\.team-/)
+  })
+
+  it('builds coordinator definitions from installed plugin teams', () => {
+    const { service } = setupWithOfficialReviewLoop()
+    const definition = service.definitionForTeam(TEAM_REVIEW_LOOP_ID)
+    expect(definition?.delegation?.allowedAgents).toEqual(
+      expect.arrayContaining(['agent-explorer', 'agent-reviewer']),
+    )
   })
 
   it('未安装插件时旧 id 不可用', () => {

@@ -249,6 +249,22 @@ describe('provider plugin service (ADR-0050)', () => {
     ).toEqual(['other'])
   })
 
+  it('tolerates provenance files without a plugins map', () => {
+    write(dir, 'acme.json', plugin('acme'))
+    write(dir, '.provenance.json', { version: 1 })
+    const service = createProviderPluginService({ dir })
+    expect(service.list().plugins[0]?.origin).toBe('local')
+  })
+
+  it('records invalid JSON plugin files with a generic invalid code', () => {
+    write(dir, 'broken.json', '{')
+    const service = createProviderPluginService({ dir })
+    expect(service.list().skipped[0]).toEqual({
+      file: 'broken.json',
+      code: 'providers.plugin.invalid',
+    })
+  })
+
   it('refuses plugins of other types (ADR-0050)', () => {
     const service = createProviderPluginService({ dir })
     const theme = write(downloads, 'theme.json', { ...plugin('night'), type: 'theme' })

@@ -995,6 +995,108 @@ describe('agent-service defaults and edge paths', () => {
     expect(service.versions({ agentId: created.agentId }).versions[0]?.usedBySessions).toBe(0)
   })
 
+  it('treats installed plugins as read-only and defaults missing origins to local', () => {
+    const template = officialAgentTemplates()[0]!
+    const plugins = {
+      list: () => ({ plugins: [{ id: OFFICIAL_AGENT_EXPLORER_ID }] }),
+      get: () => ({
+        schemaVersion: 1 as const,
+        type: 'agent' as const,
+        id: OFFICIAL_AGENT_EXPLORER_ID,
+        name: 'Explorer',
+        agent: template.fields,
+      }),
+      originOf: () => undefined,
+    }
+    const { service } = setup({ plugins: plugins as never })
+    expect(service.get({ agentId: OFFICIAL_AGENT_EXPLORER_ID }).source).toBe('local')
+    expect(() =>
+      service.saveDraft({ definition: draft({ id: OFFICIAL_AGENT_EXPLORER_ID }) }),
+    ).toThrowError(expect.objectContaining({ code: 'agent.readonly' }))
+    expect(() => service.get({ agentId: OFFICIAL_AGENT_EXPLORER_ID, version: 99 })).toThrowError(
+      expect.objectContaining({ code: 'agent.not_found' }),
+    )
+  })
+
+  it('lists agents from storage when the plugin service returns nothing', () => {
+    const { service } = setup({
+      plugins: {
+        list: () => ({ plugins: [] }),
+        get: () => undefined,
+        originOf: () => undefined,
+      } as never,
+    })
+    const created = service.saveDraft({ definition: draft() })
+    service.publish({ agentId: created.agentId })
+    expect(service.list({}).agents.some((agent) => agent.agentId === created.agentId)).toBe(true)
+    expect(service.get({ agentId: created.agentId }).published).toBeDefined()
+  })
+
+  it('keeps icon and color when exporting agent drafts', () => {
+    const { service } = setup()
+    const created = service.saveDraft({
+      definition: {
+        ...draft(),
+        icon: 'https://example.com/icon.png',
+        color: '#123456',
+      },
+    })
+    const fields = pickAgentDraftFields(service.get({ agentId: created.agentId }).draft!)
+    expect(fields).toMatchObject({
+      icon: 'https://example.com/icon.png',
+      color: '#123456',
+    })
+  })
+
+  it('validates agents without consulting a plugin service', () => {
+    const storage = createMemoryStorage({ now: () => 1_000 })
+    const events = createSessionEventService({ storage })
+    const service = createAgentService({
+      storage,
+      events,
+      skills: { list: () => ({ skills: [] }), catalog: () => [] },
+      mcp: { exposures: () => [] },
+      models: { has: () => true },
+      now: () => 1_000,
+      createId: () => '1',
+    })
+    const created = service.saveDraft({ definition: draft() })
+    expect(created.validation.ok).toBe(true)
+  })
+
+  it('rejects archiving or publishing plugin-provided agents', () => {
+    const { service } = setup()
+    expect(() => service.archive({ agentId: OFFICIAL_AGENT_EXPLORER_ID })).toThrowError(
+      expect.objectContaining({ code: 'agent.readonly' }),
+    )
+    expect(() => service.publish({ agentId: OFFICIAL_AGENT_EXPLORER_ID })).toThrowError(
+      expect.objectContaining({ code: 'agent.readonly' }),
+    )
+  })
+
+  it('returns plugin agents by explicit version and includes plugin ids in delegation validation', () => {
+    const { service } = setup()
+    expect(
+      service.get({ agentId: OFFICIAL_AGENT_EXPLORER_ID, version: 1 }).published?.version,
+    ).toBe(1)
+    const created = service.saveDraft({
+      definition: draft({
+        delegation: {
+          enabled: true,
+          allowedAgents: [OFFICIAL_AGENT_REVIEWER_ID],
+          maxDepth: 1,
+          maxChildrenPerTurn: 2,
+          maxParallel: 2,
+          childBudgetShare: 0.5,
+          defaultWorkspace: 'shared',
+          mergeReview: 'user',
+        },
+      }),
+    })
+    service.publish({ agentId: created.agentId })
+    expect(created.validation).toEqual({ ok: true, errors: [], warnings: [] })
+  })
+
   it('rejects an import that passes the schema but fails validation', () => {
     const { service } = setup()
     expect(() =>

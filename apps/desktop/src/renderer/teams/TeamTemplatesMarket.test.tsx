@@ -1,0 +1,762 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { I18nextProvider } from 'react-i18next'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createI18n } from '@cairn/i18n'
+import { RpcError, type TeamPluginInfo } from '@cairn/protocol'
+import { SessionStoreContext } from '../store-context.js'
+import { createSessionStore } from '../session-store.js'
+import type { MainApi } from '../api.js'
+import {
+  TeamCatalogErrorBanner,
+  TeamInstallFromFileButton,
+  TeamMarketButton,
+  TeamOriginBadge,
+  TeamPluginPreviewDialog,
+} from './TeamTemplatesMarket.js'
+
+const i18n = createI18n('zh-CN')
+afterEach(cleanup)
+
+const plugin: TeamPluginInfo = {
+  id: 'team-review-loop',
+  name: 'team-review-loop',
+  displayName: { 'en-US': 'Code review pair' },
+  origin: 'official',
+  team: {
+    name: { 'en-US': 'Code review pair' },
+    description: { 'en-US': 'Pair' },
+    coordinator: 'builtin.coder',
+    members: ['agent-explorer', 'agent-reviewer'],
+    pattern: 'review-loop',
+    reviewLoop: { maker: 'agent-explorer', checker: 'agent-reviewer', maxRounds: 2 },
+  },
+  bundledAgentIds: ['agent-explorer', 'agent-reviewer'],
+}
+
+describe('TeamTemplatesMarket', () => {
+  it('renders origin badges', () => {
+    render(
+      <I18nextProvider i18n={i18n}>
+        <TeamOriginBadge source="official" />
+      </I18nextProvider>,
+    )
+    expect(screen.getByText('官方')).toBeDefined()
+    cleanup()
+    render(
+      <I18nextProvider i18n={i18n}>
+        <TeamOriginBadge source="user" />
+      </I18nextProvider>,
+    )
+    expect(screen.queryByText('官方')).toBeNull()
+    cleanup()
+    render(
+      <I18nextProvider i18n={i18n}>
+        <TeamOriginBadge source="local" />
+      </I18nextProvider>,
+    )
+    expect(screen.getByText('本地文件')).toBeDefined()
+    cleanup()
+    render(
+      <I18nextProvider i18n={i18n}>
+        <TeamOriginBadge source="third-party" />
+      </I18nextProvider>,
+    )
+    expect(screen.getByText('第三方')).toBeDefined()
+  })
+
+  it('shows catalog error banner and retries', () => {
+    const onRetry = vi.fn()
+    render(
+      <I18nextProvider i18n={i18n}>
+        <TeamCatalogErrorBanner error={{ code: 'teams.catalog.unreachable' }} onRetry={onRetry} />
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    expect(onRetry).toHaveBeenCalled()
+  })
+
+  it('labels file-sourced preview dialogs', () => {
+    const store = createSessionStore({
+      request: async () => ({ agents: [] }),
+      on: () => () => {},
+    } as unknown as MainApi)
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreContext.Provider value={store}>
+          <TeamPluginPreviewDialog
+            preview={{
+              plugin,
+              agents: { toImport: [], existing: [] },
+              replaces: false,
+              origin: 'file',
+              install: async () => ({ ok: true as const }),
+            }}
+            onClose={() => undefined}
+            onFailed={() => undefined}
+          />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+    expect(screen.getByText(/来自本地插件文件/)).toBeDefined()
+  })
+
+  it('renders preview dialog icon and bundled-agent list', () => {
+    const store = createSessionStore({
+      request: async () => ({ agents: [] }),
+      on: () => () => {},
+    } as unknown as MainApi)
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreContext.Provider value={store}>
+          <TeamPluginPreviewDialog
+            preview={{
+              plugin: { ...plugin, icon: 'https://example.com/team.png' },
+              agents: {
+                toImport: [{ id: 'agent-explorer', name: { 'en-US': 'Explorer' } }],
+                existing: [],
+              },
+              replaces: true,
+              origin: 'catalog',
+              install: async () => ({ ok: true as const }),
+            }}
+            onClose={() => undefined}
+            onFailed={() => undefined}
+          />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+    expect(document.querySelector('img[src="https://example.com/team.png"]')).toBeTruthy()
+    expect(screen.getByText('Explorer')).toBeDefined()
+  })
+
+  it('surfaces preview install failures in the team preview dialog', async () => {
+    const onFailed = vi.fn()
+    const store = createSessionStore({
+      request: async () => ({ agents: [] }),
+      on: () => () => {},
+    } as unknown as MainApi)
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreContext.Provider value={store}>
+          <TeamPluginPreviewDialog
+            preview={{
+              plugin,
+              agents: { toImport: [], existing: [] },
+              replaces: true,
+              origin: 'catalog',
+              install: async () => ({ ok: false, error: { code: 'teams.plugin.invalid' } }),
+            }}
+            onClose={() => undefined}
+            onFailed={onFailed}
+          />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '安装' }))
+    await waitFor(() => expect(onFailed).toHaveBeenCalled())
+  })
+
+  it('confirms team preview install', async () => {
+    const install = vi.fn(async () => ({ ok: true as const }))
+    const store = createSessionStore({
+      request: async () => ({ agents: [] }),
+      on: () => () => {},
+    } as unknown as MainApi)
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreContext.Provider value={store}>
+          <TeamPluginPreviewDialog
+            preview={{
+              plugin,
+              agents: { toImport: [], existing: [] },
+              replaces: false,
+              origin: 'catalog',
+              install,
+            }}
+            onClose={() => undefined}
+            onFailed={() => undefined}
+          />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '安装' }))
+    await waitFor(() => expect(install).toHaveBeenCalled())
+  })
+
+  it('shows catalog failure and retries from the market dialog', async () => {
+    const api = {
+      request: vi.fn(async (method: string) => {
+        if (method === 'teamCatalog.list') throw { code: 'teams.catalog.unreachable' }
+        return {}
+      }),
+      on: () => () => {},
+    }
+    const store = createSessionStore(api as unknown as MainApi)
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreContext.Provider value={store}>
+          <TeamMarketButton installedTeams={[]} onInstalled={() => undefined} />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
+    await waitFor(() => expect(screen.getByRole('alert')).toBeDefined())
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    expect(api.request).toHaveBeenCalledTimes(2)
+  })
+
+  it('opens team catalog preview from the market dialog', async () => {
+    const api = {
+      request: vi.fn(async (method: string, _params?: unknown) => {
+        if (method === 'teamCatalog.list') {
+          return {
+            source: 'https://github.com/960602906/cairn-provider-plugins',
+            plugins: [
+              {
+                id: 'team-review-loop',
+                name: { 'en-US': 'Code review pair' },
+                source: 'official',
+              },
+            ],
+          }
+        }
+        if (method === 'teamCatalog.preview') {
+          return {
+            replaces: false,
+            sha256: 'hash-team',
+            plugin: {
+              id: 'team-review-loop',
+              name: 'team-review-loop',
+              displayName: { 'en-US': 'Code review pair' },
+              origin: 'official',
+              team: plugin.team,
+              bundledAgentIds: plugin.bundledAgentIds,
+            },
+            agents: { toImport: [], existing: [] },
+          }
+        }
+        return {}
+      }),
+      on: () => () => {},
+    }
+    const store = createSessionStore(api as unknown as MainApi)
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreContext.Provider value={store}>
+          <TeamMarketButton installedTeams={[]} onInstalled={() => undefined} />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
+    await waitFor(() => expect(screen.getByText('Code review pair')).toBeDefined())
+    fireEvent.click(screen.getByRole('button', { name: '查看 Code review pair' }))
+    await waitFor(() =>
+      expect(api.request).toHaveBeenCalledWith('teamCatalog.preview', { id: 'team-review-loop' }),
+    )
+  })
+
+  it('surfaces team file install failures', async () => {
+    const api = {
+      request: vi.fn(async (method: string) => {
+        if (method === 'teamPlugin.pick') return { path: '/tmp/team-review-loop.json' }
+        if (method === 'teamPlugin.install') throw { code: 'teams.plugin.invalid' }
+        return {}
+      }),
+      on: () => () => {},
+    }
+    const store = createSessionStore(api as unknown as MainApi)
+    const onFailed = vi.fn()
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreContext.Provider value={store}>
+          <TeamInstallFromFileButton onPreview={() => undefined} onFailed={onFailed} />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '从文件安装…' }))
+    await waitFor(() => expect(onFailed).toHaveBeenCalled())
+  })
+
+  it('installs from a picked team plugin file', async () => {
+    const api = {
+      request: vi.fn(async (method: string) => {
+        if (method === 'teamPlugin.pick') return { path: '/tmp/team-review-loop.json' }
+        if (method === 'teamPlugin.install') {
+          return {
+            installed: false,
+            replaces: false,
+            plugin,
+            agents: { toImport: [], existing: [] },
+          }
+        }
+        return {}
+      }),
+      on: () => () => {},
+    }
+    const store = createSessionStore(api as unknown as MainApi)
+    const onPreview = vi.fn()
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreContext.Provider value={store}>
+          <TeamInstallFromFileButton onPreview={onPreview} onFailed={() => undefined} />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '从文件安装…' }))
+    await waitFor(() => expect(onPreview).toHaveBeenCalled())
+  })
+
+  it('surfaces preview install failures', async () => {
+    const onFailed = vi.fn()
+    const store = createSessionStore({
+      request: async () => ({ agents: [] }),
+      on: () => () => {},
+    } as unknown as MainApi)
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreContext.Provider value={store}>
+          <TeamPluginPreviewDialog
+            preview={{
+              plugin,
+              agents: { toImport: [], existing: [] },
+              replaces: true,
+              origin: 'catalog',
+              install: async () => ({ ok: false, error: { code: 'teams.plugin.invalid' } }),
+            }}
+            onClose={() => undefined}
+            onFailed={onFailed}
+          />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '安装' }))
+    await waitFor(() => expect(onFailed).toHaveBeenCalled())
+  })
+
+  it('shows update badges and third-party groups in the market dialog', async () => {
+    const api = {
+      request: vi.fn(async (method: string, params?: unknown) => {
+        if (method === 'teamCatalog.list') {
+          return {
+            source: 'https://github.com/960602906/cairn-provider-plugins',
+            plugins: [
+              {
+                id: 'team-review-loop',
+                name: { 'en-US': 'Code review pair' },
+                source: 'official',
+                version: '2.0.0',
+              },
+              {
+                id: 'team-custom',
+                name: { 'en-US': 'Custom team' },
+                source: 'third-party',
+                version: '1.0.0',
+                description: 'Third-party team',
+              },
+            ],
+          }
+        }
+        if (method === 'teamCatalog.preview') {
+          const { id } = params as { id: string }
+          return {
+            replaces: id === 'team-review-loop',
+            sha256: `hash-${id}`,
+            plugin: {
+              ...plugin,
+              id,
+              origin: id === 'team-review-loop' ? 'official' : 'third-party',
+            },
+            agents: { toImport: [], existing: [] },
+          }
+        }
+        return {}
+      }),
+      on: () => () => {},
+    }
+    const store = createSessionStore(api as unknown as MainApi)
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreContext.Provider value={store}>
+          <TeamMarketButton
+            installedTeams={[
+              {
+                teamId: 'team-review-loop',
+                name: { 'en-US': 'Code review pair' },
+                description: {},
+                source: 'official',
+                archived: false,
+                status: 'published',
+                pattern: 'review-loop',
+                coordinator: 'builtin.coder',
+                memberCount: 2,
+                version: 1,
+                hasDraft: false,
+                updatedAt: 1,
+              },
+            ]}
+            onInstalled={() => undefined}
+          />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
+    await waitFor(() => expect(screen.getByText('第三方模板')).toBeDefined())
+    expect(screen.getByText('可更新')).toBeDefined()
+    expect(screen.getByText('Third-party team')).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: '查看 Code review pair' }))
+    await waitFor(() =>
+      expect(api.request).toHaveBeenCalledWith('teamCatalog.preview', { id: 'team-review-loop' }),
+    )
+  })
+
+  it('reports catalog preview failures inside the market dialog', async () => {
+    const api = {
+      request: vi.fn(async (method: string) => {
+        if (method === 'teamCatalog.list') {
+          return {
+            source: 'https://github.com/960602906/cairn-provider-plugins',
+            plugins: [
+              {
+                id: 'team-review-loop',
+                name: { 'en-US': 'Code review pair' },
+                source: 'official',
+              },
+            ],
+          }
+        }
+        if (method === 'teamCatalog.preview') throw { code: 'teams.catalog.not_found' }
+        return {}
+      }),
+      on: () => () => {},
+    }
+    const store = createSessionStore(api as unknown as MainApi)
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreContext.Provider value={store}>
+          <TeamMarketButton installedTeams={[]} onInstalled={() => undefined} />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
+    await waitFor(() => expect(screen.getByText('Code review pair')).toBeDefined())
+    fireEvent.click(screen.getByRole('button', { name: '查看 Code review pair' }))
+    await waitFor(() => expect(screen.getAllByRole('alert').length).toBeGreaterThan(0))
+  })
+
+  it('surfaces catalog install failures from the preview flow', async () => {
+    const api = {
+      request: vi.fn(async (method: string) => {
+        if (method === 'teamCatalog.list') {
+          return {
+            source: 'https://github.com/960602906/cairn-provider-plugins',
+            plugins: [
+              {
+                id: 'team-review-loop',
+                name: { 'en-US': 'Code review pair' },
+                source: 'official',
+              },
+            ],
+          }
+        }
+        if (method === 'teamCatalog.preview') {
+          return {
+            replaces: false,
+            sha256: 'b'.repeat(64),
+            plugin,
+            agents: { toImport: [], existing: [] },
+          }
+        }
+        if (method === 'teamCatalog.install') throw new RpcError('teams.catalog.changed')
+        return {}
+      }),
+      on: () => () => {},
+    }
+    const store = createSessionStore(api as unknown as MainApi)
+    const onInstalled = vi.fn()
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreContext.Provider value={store}>
+          <TeamMarketButton installedTeams={[]} onInstalled={onInstalled} />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
+    await waitFor(() => expect(screen.getByText('Code review pair')).toBeDefined())
+    fireEvent.click(screen.getByRole('button', { name: '查看 Code review pair' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: '安装' })).toBeDefined())
+    fireEvent.click(screen.getByRole('button', { name: '安装' }))
+    await waitFor(() =>
+      expect(api.request).toHaveBeenCalledWith('teamCatalog.install', {
+        id: 'team-review-loop',
+        sha256: 'b'.repeat(64),
+      }),
+    )
+    expect(onInstalled).not.toHaveBeenCalled()
+  })
+
+  it('calls onInstalled after a successful catalog install', async () => {
+    const onInstalled = vi.fn()
+    const api = {
+      request: vi.fn(async (method: string) => {
+        if (method === 'teamCatalog.list') {
+          return {
+            source: 'https://github.com/960602906/cairn-provider-plugins',
+            plugins: [
+              {
+                id: 'team-review-loop',
+                name: { 'en-US': 'Code review pair' },
+                source: 'official',
+              },
+            ],
+          }
+        }
+        if (method === 'teamCatalog.preview') {
+          return {
+            replaces: true,
+            sha256: 'hash-team',
+            plugin: { ...plugin, author: 'Cairn', homepage: 'https://example.com' },
+            agents: {
+              toImport: [{ id: 'agent-new', name: { 'en-US': 'New agent' } }],
+              existing: ['agent-explorer'],
+            },
+          }
+        }
+        if (method === 'teamCatalog.install') {
+          return { installed: true, replaces: true, plugin, agents: { toImport: [], existing: [] } }
+        }
+        if (method === 'team.list') return { teams: [] }
+        if (method === 'agent.list') return { agents: [] }
+        return {}
+      }),
+      on: () => () => {},
+    }
+    const store = createSessionStore(api as unknown as MainApi)
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreContext.Provider value={store}>
+          <TeamMarketButton installedTeams={[]} onInstalled={onInstalled} />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
+    await waitFor(() => expect(screen.getByText('Code review pair')).toBeDefined())
+    fireEvent.click(screen.getByRole('button', { name: '查看 Code review pair' }))
+    await waitFor(() => expect(screen.getByText('New agent')).toBeDefined())
+    fireEvent.click(screen.getByRole('button', { name: '安装' }))
+    await waitFor(() => expect(onInstalled).toHaveBeenCalled())
+  })
+
+  it('shows reinstall when an installed team is up to date', async () => {
+    const api = {
+      request: vi.fn(async (method: string) => {
+        if (method === 'teamCatalog.list') {
+          return {
+            source: 'https://github.com/960602906/cairn-provider-plugins',
+            plugins: [
+              {
+                id: 'team-review-loop',
+                name: { 'en-US': 'Code review pair' },
+                source: 'official',
+                version: '1.0.0',
+              },
+            ],
+          }
+        }
+        return {}
+      }),
+      on: () => () => {},
+    }
+    const store = createSessionStore(api as unknown as MainApi)
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreContext.Provider value={store}>
+          <TeamMarketButton
+            installedTeams={[
+              {
+                teamId: 'team-review-loop',
+                name: { 'en-US': 'Code review pair' },
+                description: {},
+                source: 'official',
+                archived: false,
+                status: 'published',
+                pattern: 'review-loop',
+                coordinator: 'builtin.coder',
+                memberCount: 2,
+                version: 1,
+                hasDraft: false,
+                updatedAt: 1,
+              },
+            ]}
+            onInstalled={() => undefined}
+          />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
+    await waitFor(() => expect(screen.getByText('已安装')).toBeDefined())
+    expect(screen.getByRole('button', { name: '查看 Code review pair' }).textContent).toContain(
+      '重新安装',
+    )
+  })
+
+  it('filters team catalog by description and id and ignores user installs for badges', async () => {
+    const api = {
+      request: vi.fn(async (method: string) => {
+        if (method === 'teamCatalog.list') {
+          return {
+            source: 'https://github.com/960602906/cairn-provider-plugins',
+            plugins: [
+              {
+                id: 'team-review-loop',
+                name: { 'en-US': 'Code review pair' },
+                description: 'unique-team-desc',
+                source: 'official',
+              },
+              {
+                id: 'team-other',
+                name: { 'en-US': 'Other team' },
+                description: 'other',
+                source: 'third-party',
+              },
+            ],
+          }
+        }
+        return {}
+      }),
+      on: () => () => {},
+    }
+    const store = createSessionStore(api as unknown as MainApi)
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreContext.Provider value={store}>
+          <TeamMarketButton
+            installedTeams={[
+              {
+                teamId: 'team-review-loop',
+                name: { 'en-US': 'Code review pair' },
+                description: {},
+                source: 'user',
+                archived: false,
+                status: 'published',
+                pattern: 'review-loop',
+                coordinator: 'builtin.coder',
+                memberCount: 2,
+                version: 1,
+                hasDraft: false,
+                updatedAt: 1,
+              },
+            ]}
+            onInstalled={() => undefined}
+          />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
+    await waitFor(() => expect(screen.getByText('Code review pair')).toBeDefined())
+    expect(screen.queryByText('已安装')).toBeNull()
+    fireEvent.change(screen.getByLabelText('搜索团队名称或描述'), {
+      target: { value: 'unique-team-desc' },
+    })
+    expect(screen.getByText('Code review pair')).toBeDefined()
+    expect(screen.queryByText('Other team')).toBeNull()
+    fireEvent.change(screen.getByLabelText('搜索团队名称或描述'), {
+      target: { value: 'team-other' },
+    })
+    expect(screen.getByText('Other team')).toBeDefined()
+  })
+
+  it('shows third-party hints and catalog row icons', async () => {
+    const api = {
+      request: vi.fn(async (method: string) => {
+        if (method === 'teamCatalog.list') {
+          return {
+            source: 'https://github.com/960602906/cairn-provider-plugins',
+            plugins: [
+              {
+                id: 'team-review-loop',
+                name: { 'en-US': 'Code review pair' },
+                source: 'official',
+                icon: 'https://example.com/team.png',
+                version: '2.0.0',
+              },
+              {
+                id: 'team-other',
+                name: { 'en-US': 'Other team' },
+                source: 'third-party',
+              },
+            ],
+          }
+        }
+        return {}
+      }),
+      on: () => () => {},
+    }
+    const store = createSessionStore(api as unknown as MainApi)
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreContext.Provider value={store}>
+          <TeamMarketButton
+            installedTeams={[
+              {
+                teamId: 'team-review-loop',
+                name: { 'en-US': 'Code review pair' },
+                description: {},
+                source: 'official',
+                archived: false,
+                status: 'published',
+                pattern: 'review-loop',
+                coordinator: 'builtin.coder',
+                memberCount: 2,
+                version: 1,
+                hasDraft: false,
+                updatedAt: 1,
+              },
+            ]}
+            onInstalled={() => undefined}
+          />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
+    await waitFor(() => expect(screen.getByText('第三方模板')).toBeDefined())
+    expect(screen.getByText(/由各自作者维护/)).toBeDefined()
+    expect(document.querySelector('img[src="https://example.com/team.png"]')).toBeTruthy()
+    expect(screen.getByText('可更新')).toBeDefined()
+  })
+
+  it('loads team catalog in market dialog', async () => {
+    const api = {
+      request: vi.fn(async (method: string) => {
+        if (method === 'teamCatalog.list') {
+          return {
+            source: 'https://github.com/960602906/cairn-provider-plugins',
+            plugins: [
+              {
+                id: 'team-review-loop',
+                name: { 'en-US': 'Code review pair' },
+                source: 'official',
+              },
+            ],
+          }
+        }
+        return {}
+      }),
+      on: () => () => {},
+    }
+    const store = createSessionStore(api as unknown as MainApi)
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreContext.Provider value={store}>
+          <TeamMarketButton installedTeams={[]} onInstalled={() => undefined} />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
+    await waitFor(() => expect(screen.getByText('Code review pair')).toBeDefined())
+    fireEvent.change(screen.getByLabelText('搜索团队名称或描述'), {
+      target: { value: 'missing-name' },
+    })
+    expect(screen.getByText('目录中还没有团队模板。')).toBeDefined()
+  })
+})

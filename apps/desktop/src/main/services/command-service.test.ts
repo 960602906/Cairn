@@ -262,6 +262,26 @@ describe('command service', () => {
     })
   })
 
+  it('notes full access when no runner is available but policy requires it', async () => {
+    const { publish, service } = setup({
+      sandbox: async () => undefined,
+      execute: async () => result(),
+    })
+    await service.start({
+      sessionId: 's1',
+      runId: 'r1',
+      command: 'echo ok',
+      cwd: '/work',
+      sandbox: { profile: 'danger-full-access', network: 'none' },
+    })
+    expect(publish.mock.calls[0]![0][0]).toMatchObject({
+      type: 'command.started',
+      payload: {
+        sandbox: { mechanism: 'none', enforced: false, reason: 'sandbox.full_access' },
+      },
+    })
+  })
+
   it('validates the workspace, session and capacity', async () => {
     const { service } = setup({
       execute: (_shell, _command, opts) =>

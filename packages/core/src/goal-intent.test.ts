@@ -29,6 +29,36 @@ describe('resolveGoalModeIntent', () => {
     })
   })
 
+  it('recognizes additional verifiable completion phrases', () => {
+    expect(resolveGoalModeIntent('lint clean')).toEqual({
+      kind: 'start',
+      condition: 'lint clean',
+    })
+    expect(resolveGoalModeIntent('直到测试全部通过')).toEqual({
+      kind: 'start',
+      condition: '直到测试全部通过',
+    })
+    expect(resolveGoalModeIntent('build succeeds')).toEqual({
+      kind: 'start',
+      condition: 'build succeeds',
+    })
+    expect(resolveGoalModeIntent('typecheck 必须通过')).toEqual({
+      kind: 'start',
+      condition: 'typecheck 必须通过',
+    })
+    expect(resolveGoalModeIntent('零错误再提交')).toEqual({
+      kind: 'start',
+      condition: '零错误再提交',
+    })
+    expect(resolveGoalModeIntent('怎么写文档？')).toEqual({ kind: 'skip' })
+    expect(resolveGoalModeIntent('写')).toEqual({ kind: 'skip' })
+  })
+
+  it('skips very short task fragments without verifiable completion', () => {
+    expect(resolveGoalModeIntent('修')).toEqual({ kind: 'skip' })
+    expect(resolveGoalModeIntent('go')).toEqual({ kind: 'skip' })
+  })
+
   it('skips questions, greetings, and empty input', () => {
     expect(resolveGoalModeIntent('')).toEqual({ kind: 'skip' })
     expect(resolveGoalModeIntent('   ')).toEqual({ kind: 'skip' })
@@ -52,5 +82,7 @@ describe('normalizeGoalCondition', () => {
   it('strips polite prefixes and collapses whitespace', () => {
     expect(normalizeGoalCondition('  请帮我  测试全部通过  ')).toBe('测试全部通过')
     expect(normalizeGoalCondition('帮我把测试跑绿')).toBe('把测试跑绿')
+    expect(normalizeGoalCondition('请帮我')).toBe('请帮我')
+    expect(resolveGoalModeIntent('请帮我')).toEqual({ kind: 'skip' })
   })
 })
