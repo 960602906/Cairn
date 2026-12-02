@@ -16,7 +16,14 @@ import {
   type ToolContext,
   type ToolDefinition,
 } from '@cairn/core'
-import type { FileHunk } from '@cairn/protocol'
+import {
+  ARTIFACT_MAX_FILE_BYTES,
+  ARTIFACT_MAX_SESSION_BYTES,
+  inferArtifactMimeType,
+  isArtifactVirtualPath,
+  stripArtifactVirtualPrefix,
+  type FileHunk,
+} from '@cairn/protocol'
 import { createTwoFilesPatch } from 'diff'
 import { resolveWritableOrThrow } from './paths.js'
 import {
@@ -118,16 +125,17 @@ async function readExisting(
   absolute: string,
   relative: string,
   codes: { IsDirectory: string; TooLarge: string; Failed: string },
+  maxBytes = WRITE_FILE_MAX_BYTES,
 ): Promise<Buffer | undefined> {
   try {
     const stat = await fs.stat(absolute)
     if (stat.isDirectory()) {
       throw new ToolError(codes.IsDirectory, `${relative} is a directory.`, { path: relative })
     }
-    if (stat.size > WRITE_FILE_MAX_BYTES) {
+    if (stat.size > maxBytes) {
       throw new ToolError(
         codes.TooLarge,
-        `${relative} is too large to edit (${stat.size} bytes, limit ${WRITE_FILE_MAX_BYTES}).`,
+        `${relative} is too large to edit (${stat.size} bytes, limit ${maxBytes}).`,
         { path: relative, size: stat.size },
       )
     }
@@ -157,7 +165,10 @@ function formatNote(encoding: Encoding, lineEnding: WritePlan['lineEnding']): st
 /** 计算 `write_file` 的结果，不写入。 */
 export async function planWrite(input: WriteFileInput, ctx: ToolContext): Promise<WritePlan> {
   const path = await resolveWritableOrThrow(ctx, input.path)
-  const before = await readExisting(path.absolute, path.relative, WriteFileErrorCode)
+  const maxBytes = isArtifactVirtualPath(path.relative)
+    ? ARTIFACT_MAX_FILE_BYTES
+    : WRITE_FILE_MAX_BYTES
+  const before = await readExisting(path.absolute, path.relative, WriteFileErrorCode, maxBytes)
   let encoding: Encoding = 'UTF-8'
   let lineEnding: WritePlan['lineEnding']
   let beforeText = ''
@@ -175,10 +186,10 @@ export async function planWrite(input: WriteFileInput, ctx: ToolContext): Promis
     }
   }
   const after = encodeText(text, encoding)
-  if (after.length > WRITE_FILE_MAX_BYTES) {
+  if (after.length > maxBytes) {
     throw new ToolError(
       WriteFileErrorCode.TooLarge,
-      `The content is too large to write (${after.length} bytes, limit ${WRITE_FILE_MAX_BYTES}).`,
+      `The content is too large to write (${after.length} bytes, limit ${maxBytes}).`,
       { path: path.relative, size: after.length },
     )
   }
@@ -226,7 +237,10 @@ function findLoosely(text: string, search: string): number | undefined {
 /** 计算 `edit_file` 的结果，不写入。 */
 export async function planEdit(input: EditFileInput, ctx: ToolContext): Promise<WritePlan> {
   const path = await resolveWritableOrThrow(ctx, input.path)
-  const before = await readExisting(path.absolute, path.relative, EditFileErrorCode)
+  const maxBytes = isArtifactVirtualPath(path.relative)
+    ? ARTIFACT_MAX_FILE_BYTES
+    : WRITE_FILE_MAX_BYTES
+  const before = await readExisting(path.absolute, path.relative, EditFileErrorCode, maxBytes)
   if (before === undefined) {
     throw new ToolError(
       EditFileErrorCode.NotFound,
@@ -283,6 +297,13 @@ export async function planEdit(input: EditFileInput, ctx: ToolContext): Promise<
   const edited = text.split(oldText).join(newText)
   const output = mixed || lineEndings === undefined ? edited : withLineEnding(edited, lineEndings)
   const after = encodeText(output, decoded.encoding)
+  if (after.length > maxBytes) {
+    throw new ToolError(
+      EditFileErrorCode.TooLarge,
+      `The edited content is too large (${after.length} bytes, limit ${maxBytes}).`,
+      { path: path.relative, size: after.length },
+    )
+  }
   const where = found.length === 1 ? ` at line ${lineAt(text, found[0]!)}` : ''
   return {
     path: path.relative,
@@ -454,8 +475,62 @@ export function diffHunks(diff: string): FileHunk[] {
 const RECORD_FAILED_NOTE =
   '\n[The file was written, but the change could not be recorded, so it cannot be reverted from the change list.]'
 
-/** 记录已写入的改动（M1-08b）；失败时返回给模型的说明，不让工具失败。 */
+async function sumDirectoryBytes(root: string, excludeFile: string): Promise<number> {
+  let total = 0
+  let entries
+  try {
+    entries = await fs.readdir(root, { withFileTypes: true })
+  } catch {
+    return 0
+  }
+  for (const entry of entries) {
+    const full = nodePath.join(root, entry.name)
+    if (entry.isSymbolicLink()) continue
+    if (entry.isDirectory()) {
+      total += await sumDirectoryBytes(full, excludeFile)
+    } else if (entry.isFile() && full !== excludeFile) {
+      try {
+        const stat = await fs.stat(full)
+        total += stat.size
+      } catch {
+        // 并发删除时忽略
+      }
+    }
+  }
+  return total
+}
+
+async function assertArtifactSessionQuota(plan: WritePlan, tooLargeCode: string): Promise<void> {
+  const sub = stripArtifactVirtualPrefix(plan.path)
+  if (!sub) return
+  let artifactsRoot = plan.absolute
+  for (let i = 0; i < sub.split('/').filter(Boolean).length; i++) {
+    artifactsRoot = nodePath.dirname(artifactsRoot)
+  }
+  const existing = await sumDirectoryBytes(artifactsRoot, plan.absolute)
+  if (existing + plan.after.byteLength > ARTIFACT_MAX_SESSION_BYTES) {
+    throw new ToolError(
+      tooLargeCode,
+      `Session artifacts directory quota exceeded (${existing + plan.after.byteLength} bytes, limit ${ARTIFACT_MAX_SESSION_BYTES}). Delete unused artifacts first.`,
+      { path: plan.path, size: plan.after.byteLength },
+    )
+  }
+}
+
+/** 记录已写入的改动（M1-08b）；若写向 `@artifacts/…` 则改发产物事件，不计入工作区改动。 */
 async function recordChange(plan: WritePlan, diff: string, ctx: ToolContext): Promise<string> {
+  const artifactSub = stripArtifactVirtualPrefix(plan.path)
+  if (artifactSub !== undefined) {
+    if (artifactSub !== '') {
+      await ctx.recordArtifact?.({
+        path: artifactSub,
+        size: plan.after.byteLength,
+        mimeType: inferArtifactMimeType(artifactSub),
+        sha256: createHash('sha256').update(plan.after).digest('hex'),
+      })
+    }
+    return ''
+  }
   try {
     await ctx.recordChange({
       path: plan.path,
@@ -476,9 +551,12 @@ async function recordChange(plan: WritePlan, diff: string, ctx: ToolContext): Pr
 async function commit(
   plan: WritePlan,
   ctx: ToolContext,
-  codes: { Failed: string },
+  codes: { Failed: string; TooLarge: string },
 ): Promise<boolean> {
   if (ctx.signal.aborted) return false
+  if (isArtifactVirtualPath(plan.path)) {
+    await assertArtifactSessionQuota(plan, codes.TooLarge)
+  }
   try {
     if (plan.before === undefined) {
       await fs.mkdir(nodePath.dirname(plan.absolute), { recursive: true })

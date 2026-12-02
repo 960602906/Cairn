@@ -63,6 +63,7 @@ import {
   type ContentPart,
   type ModelRef,
   type PersistedEvent,
+  type PlanDocument,
   type PromptMode,
   type RunAgentRef,
   type RunLimits,
@@ -189,6 +190,11 @@ export interface SessionManagerOptions {
   readonly showSaveDialog?: (defaultName: string) => Promise<string | undefined>
   /** 写入导出文件；测试可替换。 */
   readonly writeFile?: (path: string, text: string) => void
+  /** 计划批准时导出只读 `plan.md` 快照到会话产物目录（ADR-0059）。 */
+  readonly exportPlanSnapshot?: (
+    sessionId: string,
+    content: PlanDocument,
+  ) => { readonly path: string; readonly size: number; readonly sha256: string } | undefined
 }
 
 type Sync<F> = F extends (params: infer P) => infer R
@@ -1842,6 +1848,20 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         type: 'plan.approved',
         payload: { planId, content },
       })
+      const snapshot = options.exportPlanSnapshot?.(sessionId, content)
+      if (snapshot) {
+        batch.push({
+          ...header(sessionId, runId),
+          type: 'artifact.written',
+          payload: {
+            path: snapshot.path,
+            size: snapshot.size,
+            mimeType: 'text/markdown',
+            sha256: snapshot.sha256,
+            source: 'plan',
+          },
+        })
+      }
       events.publish(batch)
       return manager.prompt({
         sessionId,

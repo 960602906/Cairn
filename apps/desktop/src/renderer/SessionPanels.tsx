@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next'
 import { planProgressSteps, type SessionView } from '@cairn/core'
 import type { ChangeSetSummary, ProjectSummary, SessionStatus } from '@cairn/protocol'
 import { BackgroundTasksPanel } from './BackgroundTasksPanel.js'
+import { ArtifactsPanel } from './ArtifactsPanel.js'
 import { ChangeSetReview, ChangeSetStatusBadge } from './ChangeSetReview.js'
 import { DelegationPanel } from './DelegationPanel.js'
 import { GoalPanel } from './GoalPanel.js'
@@ -26,7 +27,16 @@ import { useSessionStore } from './store-context.js'
 import { PanelEmpty, SegmentedControl } from './ui/index.js'
 
 export type SessionPanel =
-  'files' | 'background' | 'diff' | 'brief' | 'plan' | 'goal' | 'delegation' | 'memory' | 'result'
+  | 'files'
+  | 'artifacts'
+  | 'background'
+  | 'diff'
+  | 'brief'
+  | 'plan'
+  | 'goal'
+  | 'delegation'
+  | 'memory'
+  | 'result'
 /** 文件预览标签的标识：`file:` + 相对项目根的路径。 */
 export type FileTabId = `file:${string}`
 /** 标签栏里的一项：固定面板或一个文件。 */
@@ -281,6 +291,13 @@ export const SESSION_PANEL_DEFINITIONS: readonly SessionPanelDefinition[] = [
     label: 'sidePanel.files',
     addable: true,
     content: FilesPanel,
+  },
+  {
+    id: 'artifacts',
+    shortLabel: 'sidePanel.artifactsShort',
+    label: 'sidePanel.artifacts',
+    addable: true,
+    content: ArtifactsPanel,
   },
   {
     id: 'background',

@@ -26,7 +26,7 @@ import {
   registerWriteTools,
 } from '@cairn/tools'
 import type { ToolRegistry } from '@cairn/core'
-import { sandboxExecution } from '@cairn/protocol'
+import { ARTIFACT_DIR_ENV, sandboxExecution } from '@cairn/protocol'
 
 export interface BuiltinToolsOptions {
   /** 打包的外部程序所在目录（ripgrep）。 */
@@ -58,10 +58,11 @@ export function createBuiltinTools(
   workspacePath?: string,
   preference?: ShellPreference,
   sandbox?: BuiltinSandboxConfig,
+  artifactsDir?: string,
 ) => Promise<{ shell: string }> {
   let shell: Promise<ShellInfo> | undefined
   let runner: Promise<SandboxRunner> | undefined
-  return async (registry, _workspacePath, preference = 'auto', sandbox) => {
+  return async (registry, _workspacePath, preference = 'auto', sandbox, artifactsDir) => {
     /**
      * 沙箱起不来的状态按注册（= 按运行）记录（P2-6）：子运行的沙箱失败只降级它自己的
      * execute 工具，根运行与其他运行的执行器不受影响。共享的 `runner` 是通用启动器，
@@ -107,6 +108,7 @@ export function createBuiltinTools(
     }
     registerExecuteTools(registry, {
       shell: selected,
+      ...(artifactsDir ? { extraEnv: { [ARTIFACT_DIR_ENV]: artifactsDir } } : {}),
       // 降级后不再把执行器交给 run_command：命令以应用用户权限运行，卡片标注“未沙箱化”
       ...(executeSandbox ? { sandbox: () => (sandboxBroken ? undefined : executeSandbox) } : {}),
       ...(execution || policy

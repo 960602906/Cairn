@@ -10,7 +10,12 @@
  *
  * 最终结果取强制拦截与第 2、3 步中最严格的一个，因此强制拦截不能被 allow 规则覆盖。
  */
-import type { PermissionEffect, PermissionMode, PermissionRule } from '@cairn/protocol'
+import {
+  isArtifactVirtualPath,
+  type PermissionEffect,
+  type PermissionMode,
+  type PermissionRule,
+} from '@cairn/protocol'
 import { matchCommand, parseCommand, type ParsedCommand } from './command-match.js'
 import { matchGlob } from './glob.js'
 import type { PermissionDecision, PermissionGate, PermissionRequest } from './tool-pipeline.js'
@@ -116,12 +121,27 @@ export function isSpecificCommandPattern(pattern: string): boolean {
 
 const DENY_REASON = 'This tool call is not allowed by the permission rules set by the user.'
 
+/**
+ * 判断一次调用是否为写向会话私有产物目录（`@artifacts/…`）的内置文件工具（ADR-0059）。
+ * 这类写入免审批且在只读/计划模式下允许执行，不污染用户的工作区。
+ */
+export function isArtifactWriteRequest(request: PermissionRequest): boolean {
+  if (request.definition.trust !== 'builtin') return false
+  if (request.definition.name !== 'write_file' && request.definition.name !== 'edit_file') {
+    return false
+  }
+  const paths = request.targets.paths ?? []
+  return paths.length > 0 && paths.every(isArtifactVirtualPath)
+}
+
 /** 判定一次调用（纯函数）。 */
 export function decidePermission(
   request: PermissionRequest,
   rules: readonly PermissionRule[],
   options: { guards?: readonly PermissionGuard[]; caseInsensitive?: boolean } = {},
 ): PermissionDecision {
+  const artifactWrite = isArtifactWriteRequest(request)
+  const effectiveRules = artifactWrite ? rules.filter((r) => r.source !== 'preset') : rules
   const command =
     request.targets.command === undefined ? undefined : parseCommand(request.targets.command)
   const subject: Subject = { definition: request.definition, targets: request.targets, command }
@@ -137,13 +157,17 @@ export function decidePermission(
   }
 
   // 2. 规则
-  const matched = rules.filter((rule) => ruleMatches(rule, subject, options.caseInsensitive))
+  const matched = effectiveRules.filter((rule) =>
+    ruleMatches(rule, subject, options.caseInsensitive),
+  )
   let ruleEffect: PermissionEffect | undefined
   for (const rule of matched) ruleEffect = stricter(ruleEffect ?? 'allow', rule.effect)
 
-  // 3. 类别默认值
+  // 3. 类别默认值（会话私有产物目录默认放行）
   const thirdParty = request.definition.trust === 'third-party'
-  const effect = ruleEffect ?? (thirdParty ? 'ask' : CATEGORY_DEFAULTS[request.definition.category])
+  const effect =
+    ruleEffect ??
+    (artifactWrite ? 'allow' : thirdParty ? 'ask' : CATEGORY_DEFAULTS[request.definition.category])
 
   // 可取消的询问：用户明确放行了这条命令（没有更严格的规则匹配）
   const explicitlyAllowed =

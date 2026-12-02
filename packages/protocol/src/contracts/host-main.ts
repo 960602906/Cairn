@@ -221,6 +221,8 @@ export const HostForMain = defineSide({
          * `git_commit` / `git_push`，其他会话看不到这两个工具。
          */
         autoFix: AutoFixSessionContext.optional(),
+        /** 本会话的独立产物目录绝对路径（ADR-0059）；提供后支持 `@artifacts/…` 读写与 `CAIRN_ARTIFACTS_DIR`。 */
+        artifactsDir: z.string().min(1).optional(),
       }),
       result: z.object({}),
     },

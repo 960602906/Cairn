@@ -402,7 +402,10 @@ export function UserMessage({
           </div>
         </div>
       ) : (
-        <div className="max-w-[78%] rounded-[10px] bg-sunk2 px-3.5 py-2.5 text-fg shadow-1">
+        <div
+          data-message-id={message.messageId}
+          className="max-w-[78%] rounded-[10px] bg-sunk2 px-3.5 py-2.5 text-fg shadow-1"
+        >
           <UserContent
             parts={message.content}
             mentions={message.mentions ?? []}

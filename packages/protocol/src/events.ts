@@ -21,6 +21,7 @@ import {
   GoalVerdict,
 } from './goal.js'
 import { PLAN_STEP_MAX, PlanDocument, PlanStep, PlanStepStatus } from './plan.js'
+import { ArtifactSource } from './artifacts.js'
 import {
   TASK_ITEM_ID_PATTERN,
   TASK_ITEM_NOTE_MAX,
@@ -322,6 +323,15 @@ const payloadSchemas = {
   'checkpoint.restored': z.object({
     checkpointId: Id,
     truncateConversation: z.boolean(),
+  }),
+  /** 会话产物写入记录（ADR-0059）：文件工具写 `@artifacts/…` 或计划批准导出 `plan.md` 时发出。 */
+  'artifact.written': z.object({
+    path: z.string().min(1).max(4096),
+    size: z.number().int().nonnegative(),
+    mimeType: z.string().min(1).max(255),
+    sha256: z.string().regex(/^[0-9a-f]{64}$/),
+    source: ArtifactSource,
+    toolCallId: Id.optional(),
   }),
 
   // ---------- 改动集（M4-09，ADR-0031） ----------

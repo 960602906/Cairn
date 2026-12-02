@@ -204,6 +204,7 @@ export interface AgentHostOptions {
     workspacePath: string,
     shell: ShellPreference,
     sandbox?: HostSandboxConfig,
+    artifactsDir?: string,
   ) => void | ToolEnvironment | Promise<void | ToolEnvironment>
   /** 操作系统（`process.platform` 的值），写入系统提示词；默认当前进程的。 */
   readonly platform?: string
@@ -561,14 +562,22 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
     )
     const registry = createToolRegistry()
     const toolEnvironment =
-      (effectiveSandbox
+      (init.artifactsDir !== undefined
         ? await options.registerTools?.(
             registry,
             init.workspacePath,
             init.shell ?? 'auto',
-            rootSandbox?.config,
+            effectiveSandbox ? rootSandbox?.config : undefined,
+            init.artifactsDir,
           )
-        : await options.registerTools?.(registry, init.workspacePath, init.shell ?? 'auto')) ?? {}
+        : effectiveSandbox
+          ? await options.registerTools?.(
+              registry,
+              init.workspacePath,
+              init.shell ?? 'auto',
+              rootSandbox?.config,
+            )
+          : await options.registerTools?.(registry, init.workspacePath, init.shell ?? 'auto')) ?? {}
     const hasBuiltinTools = registry.list().length > 0
     /** Agent 定义（M3-11）：决定这一份运行的指令、工具选择与上下文策略。 */
     agentDefinition = init.agentDefinition
@@ -774,15 +783,25 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
         resolved.modelConfig,
       )
       const childRegistry = createToolRegistry()
+      const childArtifactsSubdir = () =>
+        handleRef.current?.runId ? `runs/${handleRef.current.runId}` : undefined
       const environment =
-        (childSandbox
+        (init.artifactsDir !== undefined
           ? await options.registerTools?.(
               childRegistry,
               workspace.path,
               init.shell ?? 'auto',
-              childSandboxUnit?.config,
+              childSandbox ? childSandboxUnit?.config : undefined,
+              init.artifactsDir,
             )
-          : await options.registerTools?.(childRegistry, workspace.path, init.shell ?? 'auto')) ??
+          : childSandbox
+            ? await options.registerTools?.(
+                childRegistry,
+                workspace.path,
+                init.shell ?? 'auto',
+                childSandboxUnit?.config,
+              )
+            : await options.registerTools?.(childRegistry, workspace.path, init.shell ?? 'auto')) ??
         {}
       registerMcpToolsInto(childRegistry, resolved.mcpTools)
       childRegistry.register(
@@ -884,6 +903,12 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
             workspaceRoot: workspace.path,
             resolvePath: createPathResolver(workspace.path, {
               readOnlyRoots: () => roots,
+              ...(init.artifactsDir
+                ? {
+                    artifactsDir: init.artifactsDir,
+                    artifactWriteSubdir: childArtifactsSubdir,
+                  }
+                : {}),
             }),
             log: options.log ?? silentLogger,
             maxOutputTokens: toolOutputBudget(child.model.profile),
@@ -925,6 +950,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
         const skillList = input.skillList ?? []
         const prompt = buildSystemPrompt({
           tools: hasTools,
+          artifacts: init.artifactsDir !== undefined,
           environment: {
             os: operatingSystemName(options.platform ?? process.platform),
             ...(hasTools && environment.shell ? { shell: environment.shell } : {}),
@@ -1635,6 +1661,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
     const watchDefinition = registry.get(WATCH_PULL_REQUEST_TOOL)
     const promptBase = {
       tools: promptHasTools,
+      artifacts: init.artifactsDir !== undefined,
       userQuestions:
         askUserDefinition !== undefined && toolSelected(agentDefinition?.tools, askUserDefinition),
       pullRequestWatch:
@@ -1670,6 +1697,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
           workspaceRoot: init.workspacePath,
           resolvePath: createPathResolver(init.workspacePath, {
             readOnlyRoots: () => readOnlyRoots,
+            ...(init.artifactsDir ? { artifactsDir: init.artifactsDir } : {}),
           }),
           log: options.log ?? silentLogger,
           // 单个工具结果的上限按模型的上下文窗口计算（M1-13a）

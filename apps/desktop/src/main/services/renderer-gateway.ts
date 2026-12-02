@@ -33,6 +33,7 @@ import type { SessionEventService } from './event-service.js'
 import type { ScheduleService } from './schedule-service.js'
 import type { ProjectCommands } from './project-service.js'
 import type { FileCommands } from './file-service.js'
+import type { ArtifactCommands } from './artifact-service.js'
 import type { MentionCommands } from './mention-service.js'
 import type { AttachmentService } from './attachment-service.js'
 import type { SkillCommands } from './skill-service.js'
@@ -266,6 +267,10 @@ export interface RendererGatewayOptions {
   readonly mentions?: MentionCommands | undefined
   /** 图片附件（ADR-0052）：保存粘贴的截图与读取缩略图。省略时相关请求报 `attachment.unavailable`。 */
   readonly attachments?: AttachmentService | undefined
+  /** 会话产物（ADR-0059）：列出、读取、重命名、删除、定位与另存到项目。 */
+  readonly artifacts?:
+    | (ArtifactCommands & { subscribe?: (listener: (sessionId: string) => void) => () => void })
+    | undefined
   readonly settings: SettingsCommands
   /** 凭据命令（M1-03b）：界面只能写入、删除与查询是否已配置。 */
   readonly credentials: CredentialCommands
@@ -425,6 +430,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
     updateStatus: (status: UpdateStatus) => void
     autoFixChanged: () => void
     scheduleChanged: () => void
+    artifactChanged: (sessionId: string) => void
     close: () => void
   }>()
 
@@ -455,6 +461,10 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
   const unsubscribeSchedule = schedule.subscribe(() => {
     for (const connection of connections) connection.scheduleChanged()
   })
+  const unsubscribeArtifacts =
+    options.artifacts?.subscribe?.((sessionId) => {
+      for (const connection of connections) connection.artifactChanged(sessionId)
+    }) ?? (() => undefined)
 
   return {
     connect(channel) {
@@ -529,6 +539,19 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
         if (!attachments) throw new RpcError('attachment.unavailable')
         return attachments.read(params)
       })
+      const requireArtifacts = () => {
+        if (!options.artifacts) throw new RpcError('artifact.unavailable')
+        return options.artifacts
+      }
+      endpoint.handle('artifact.list', (params) => requireArtifacts().list(params))
+      endpoint.handle('artifact.read', (params) => requireArtifacts().read(params))
+      endpoint.handle('artifact.rename', (params) => requireArtifacts().rename(params))
+      endpoint.handle('artifact.delete', (params) => requireArtifacts().delete(params))
+      endpoint.handle('artifact.reveal', (params) => requireArtifacts().reveal(params))
+      endpoint.handle('artifact.openExternal', (params) => requireArtifacts().openExternal(params))
+      endpoint.handle('artifact.saveToProject', (params) =>
+        requireArtifacts().saveToProject(params),
+      )
       /**
        * 展开一次输入里的引用（ADR-0037）：`@` 文件、`/技能名` 与 `@Agent名`。
        * 附件（ADR-0052）的文字也在这里抽取，和引用一样只给模型看、随消息落库。
@@ -862,6 +885,10 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
           if (closed) return
           endpoint.emit('schedule.changed', {})
         },
+        artifactChanged(sessionId: string) {
+          if (closed || !subs.has(sessionId)) return
+          endpoint.emit('artifact.changed', { sessionId })
+        },
         close() {
           if (closed) return
           closed = true
@@ -895,6 +922,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       unsubscribeUpdate()
       unsubscribeAutoFix()
       unsubscribeSchedule()
+      unsubscribeArtifacts()
       for (const connection of [...connections]) connection.close()
     },
   }

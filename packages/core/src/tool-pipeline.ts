@@ -180,7 +180,12 @@ export interface ToolCallObserver {
   /** 当前轮次，写入改动记录。 */
   readonly turnId?: string
   emit<
-    T extends 'approval.requested' | 'approval.resolved' | 'file.changed' | 'checkpoint.created',
+    T extends
+      | 'approval.requested'
+      | 'approval.resolved'
+      | 'file.changed'
+      | 'checkpoint.created'
+      | 'artifact.written',
   >(
     type: T,
     payload: EventPayload<T>,
@@ -443,6 +448,16 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
           ...(observer.turnId === undefined ? {} : { turnId: observer.turnId }),
         })
         observer.emit('file.changed', { changeId, path: change.path, kind: change.kind })
+      },
+      recordArtifact: async (artifact) => {
+        observer.emit('artifact.written', {
+          path: artifact.path,
+          size: artifact.size,
+          mimeType: artifact.mimeType,
+          sha256: artifact.sha256,
+          source: 'tool',
+          toolCallId: call.id,
+        })
       },
       ...(options.askUser
         ? {

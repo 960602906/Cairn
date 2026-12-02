@@ -15,7 +15,7 @@
  * `$(…)` 与反引号中的命令也会检查。这是防误操作的安全网，不是安全边界（ADR-0007、架构 §10.5）：脚本、
  * 变量拼接等间接执行无法识别。
  */
-import type { AgentPathPolicy, SandboxProfile } from '@cairn/protocol'
+import { isArtifactVirtualPath, type AgentPathPolicy, type SandboxProfile } from '@cairn/protocol'
 import { normalizeCommand, parseCommand } from './command-match.js'
 import { matchGlob } from './glob.js'
 import { PermissionReasonCode, type GuardResult, type PermissionGuard } from './permissions.js'
@@ -472,6 +472,7 @@ export function createAgentPathGuard(
   return (request) => {
     if (request.definition.category !== 'write') return undefined
     const paths = request.targets.paths ?? []
+    if (paths.length > 0 && paths.every(isArtifactVirtualPath)) return undefined
     const permitted =
       paths.length > 0 &&
       paths.every((path) =>

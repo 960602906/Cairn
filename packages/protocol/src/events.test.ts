@@ -126,6 +126,14 @@ const validPayloads: { [K in EventType]: EventPayload<K> } = {
   'file.changed': { changeId: 'ch1', path: 'src/a.ts', kind: 'modify' },
   'checkpoint.created': { checkpointId: 'cp1', reason: 'turn_start' },
   'checkpoint.restored': { checkpointId: 'cp1', truncateConversation: false },
+  'artifact.written': {
+    path: 'report.md',
+    size: 128,
+    mimeType: 'text/markdown',
+    sha256: 'a'.repeat(64),
+    source: 'tool',
+    toolCallId: 'c1',
+  },
   'changeset.created': {
     changeSetId: 'cs1',
     childRunId: 'run-child',

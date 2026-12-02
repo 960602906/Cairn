@@ -35,6 +35,10 @@ const TOOLS_SECTION = `# Tools
 - Long results are cut off with a note on how to get the rest; follow it instead of repeating the same call.
 - Some tool calls need the user's approval. If the user denies one, do not retry it unchanged; follow their feedback or ask.`
 
+const ARTIFACTS_SECTION = `# Session artifacts (@artifacts)
+- Each session has a private scratch directory mapped to @artifacts/ (for example, @artifacts/notes.md or @artifacts/report.md) that works with read_file, write_file, edit_file and list_dir (@artifacts).
+- Write temporary documents, investigation notes, analysis reports, scratch drafts and generated assets under @artifacts/ instead of polluting the user's project workspace. Only create or modify workspace files when the user asks for project changes or deliverables.`
+
 const ASK_USER_SECTION = `# Asking the user
 - When you need a decision between concrete options, or information you cannot find in the workspace, call ask_user instead of ending your turn with a question in plain text.
 - Give 2-6 concrete options per question and mark the one you recommend with recommended: true; put it first. Ask only what you actually need, and answer routine questions yourself.
@@ -60,6 +64,8 @@ export interface SystemPromptEnvironment {
 export interface SystemPromptInput {
   /** 是否有可用的工具：有时加入工具使用说明与安全规则。 */
   readonly tools: boolean
+  /** 是否启用会话独立产物目录（`@artifacts/…`，ADR-0059）。 */
+  readonly artifacts?: boolean
   /** 这一轮有 `ask_user` 工具时加入提问说明。 */
   readonly userQuestions?: boolean
   /**
@@ -185,6 +191,7 @@ export function buildSystemPrompt(input: SystemPromptInput): string {
   return [
     BASE_SYSTEM_PROMPT,
     input.tools ? TOOLS_SECTION : undefined,
+    input.tools && input.artifacts ? ARTIFACTS_SECTION : undefined,
     input.userQuestions ? ASK_USER_SECTION : undefined,
     input.pullRequestWatch ? PULL_REQUESTS_SECTION : undefined,
     input.tools ? `# Safety\n- ${TOOL_RESULT_NOTICE}` : undefined,

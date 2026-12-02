@@ -6,6 +6,7 @@ import type { Dirent } from 'node:fs'
 import fs from 'node:fs/promises'
 import nodePath from 'node:path'
 import { estimateTokens, ToolError, type ToolDefinition } from '@cairn/core'
+import { isArtifactVirtualPath } from '@cairn/protocol'
 import ignore, { type Ignore } from 'ignore'
 import { resolveOrThrow } from './paths.js'
 import { bodyTokens } from './read-file.js'
@@ -99,7 +100,6 @@ export const listDirTool: ToolDefinition<ListDirInput> = {
   },
 
   async execute(input, ctx) {
-    const root = await resolveOrThrow(ctx, '.')
     const target = await resolveOrThrow(ctx, input.path ?? '.')
     try {
       const stat = await fs.stat(target.absolute)
@@ -125,15 +125,19 @@ export const listDirTool: ToolDefinition<ListDirInput> = {
 
     const depth = input.depth ?? LIST_DIR_DEFAULT_DEPTH
     const limit = input.limit ?? LIST_DIR_DEFAULT_LIMIT
-    const prefix = target.relative === '.' ? '' : target.relative
+    const artifactTarget = isArtifactVirtualPath(target.relative)
+    const prefix = target.relative === '.' || artifactTarget ? '' : target.relative
 
-    // 工作区根目录到目标目录之间（不含目标）的 .gitignore
+    // 工作区根目录到目标目录之间（不含目标）的 .gitignore；会话产物目录不读工作区 .gitignore。
     const matchers: Matcher[] = []
-    const parts = prefix === '' ? [] : prefix.split('/')
-    for (let i = 0; i < parts.length; i++) {
-      const base = parts.slice(0, i).join('/')
-      const m = await loadGitignore(nodePath.join(root.absolute, ...parts.slice(0, i)), base)
-      if (m) matchers.push(m)
+    if (!artifactTarget) {
+      const root = await resolveOrThrow(ctx, '.')
+      const parts = prefix === '' ? [] : prefix.split('/')
+      for (let i = 0; i < parts.length; i++) {
+        const base = parts.slice(0, i).join('/')
+        const m = await loadGitignore(nodePath.join(root.absolute, ...parts.slice(0, i)), base)
+        if (m) matchers.push(m)
+      }
     }
 
     const lines: string[] = []
