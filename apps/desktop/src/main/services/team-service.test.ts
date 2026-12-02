@@ -333,7 +333,7 @@ describe('团队模板命令（M7-09）', () => {
   })
 
   it('resolveTeam 只返回已发布、未归档且主控可用的模板', () => {
-    const { agents, service } = setup()
+    const { agents, definitions, service } = setup()
     const created = service.saveDraft({ definition: draft() })
     expect(service.resolveTeam(created.teamId)).toBeUndefined()
     service.publish({ teamId: created.teamId })
@@ -347,10 +347,20 @@ describe('团队模板命令（M7-09）', () => {
       coordinator: { id: coordinator.id, version: coordinator.version },
     })
     // 主控 Agent 找不到（例如之后被删除）时不能选用。
-    agents.get.mockImplementationOnce(() => {
-      throw new RpcError('agent.not_found', { agentId: coordinator.id })
+    agents.get.mockImplementation(({ agentId }: { agentId: string }) => {
+      if (agentId === coordinator.id) {
+        throw new RpcError('agent.not_found', { agentId: coordinator.id })
+      }
+      const published = definitions.get(agentId)
+      if (!published) throw new RpcError('agent.not_found', { agentId })
+      return { agentId, published }
     })
     expect(service.resolveTeam(created.teamId)).toBeUndefined()
+    agents.get.mockImplementation(({ agentId }: { agentId: string }) => {
+      const published = definitions.get(agentId)
+      if (!published) throw new RpcError('agent.not_found', { agentId })
+      return { agentId, published }
+    })
     // 归档后不再出现在选择器里；取消归档后恢复。
     service.archive({ teamId: created.teamId })
     expect(service.resolveTeam(created.teamId)).toBeUndefined()

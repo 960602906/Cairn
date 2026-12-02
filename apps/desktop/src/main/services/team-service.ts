@@ -3,11 +3,14 @@
  */
 import { createHash, randomUUID } from 'node:crypto'
 import {
+  agentForTeamValidation,
   applyTeamToAgentDefinition,
   isBuiltinAgentId,
+  OFFICIAL_DELEGATION_AGENT_IDS,
   teamPluginAgentTeam,
   teamSourceFromOrigin,
   validateAgentTeam,
+  type TeamValidationContext,
 } from '@cairn/core'
 import {
   AgentTeam,
@@ -147,14 +150,30 @@ export function createTeamService(options: TeamServiceOptions): TeamService {
     return binding
   }
 
-  const validationContext = {
-    agent: (agentId: string): AgentDefinition | undefined => {
+  const installedDelegationAgentIds = (): string[] =>
+    OFFICIAL_DELEGATION_AGENT_IDS.filter((agentId) => {
+      try {
+        agents.get({ agentId })
+        return true
+      } catch {
+        return false
+      }
+    })
+
+  const validationContextFor = (fields: TeamDraftFields): TeamValidationContext => {
+    const delegationContextAgentIds = [
+      ...new Set([...referencedAgentIds(fields), ...installedDelegationAgentIds()]),
+    ]
+    const resolve = (agentId: string): AgentDefinition | undefined => {
       try {
         return agents.get({ agentId }).published
       } catch {
         return undefined
       }
-    },
+    }
+    return {
+      agent: (agentId) => agentForTeamValidation(agentId, resolve, delegationContextAgentIds),
+    }
   }
 
   const publishedTeamWithCoordinator = (
@@ -165,12 +184,13 @@ export function createTeamService(options: TeamServiceOptions): TeamService {
     if (!plugin && (!record || record.archived)) return undefined
     const team = publishedOf(teamId)
     if (!team) return undefined
-    const coordinator = validationContext.agent(team.coordinator)
+    const coordinator = validationContextFor(team).agent(team.coordinator)
     if (!coordinator) return undefined
     return { team, coordinator }
   }
 
-  const validate = (fields: TeamDraftFields) => validateAgentTeam(fields, validationContext)
+  const validate = (fields: TeamDraftFields) =>
+    validateAgentTeam(fields, validationContextFor(fields))
 
   const sourceOf = (teamId: string): TeamSource => {
     const pluginSource = pluginSourceOf(teamId)

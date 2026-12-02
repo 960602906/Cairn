@@ -5,6 +5,7 @@
  * `@cairn/core` 的 `validateAgentTeam`，与主进程保存 / 发布时同一套规则。
  */
 import {
+  agentForTeamValidation,
   BUILTIN_CODER_ID,
   OFFICIAL_AGENT_EXPLORER_ID,
   OFFICIAL_AGENT_REVIEWER_ID,
@@ -165,7 +166,13 @@ export function validateTeamFields(
   fields: TeamDraftFields,
   definitions: Readonly<Record<string, AgentDefinition>>,
 ): TeamValidationResult {
-  return validateAgentTeam(fields, { agent: (agentId) => definitions[agentId] })
+  const delegationContextAgentIds = [
+    ...new Set([...Object.keys(definitions), ...referencedAgents(fields)]),
+  ]
+  return validateAgentTeam(fields, {
+    agent: (agentId) =>
+      agentForTeamValidation(agentId, (id) => definitions[id], delegationContextAgentIds),
+  })
 }
 
 /** 校验问题的字段归属。 */
