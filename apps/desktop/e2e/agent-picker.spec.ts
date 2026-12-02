@@ -7,6 +7,8 @@ import { mkdirSync } from 'node:fs'
 import path from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from './app.js'
+import { seedOfficialAgentPlugins } from './agent-plugin-seed.js'
+import { seedOfficialTeamPlugins } from './team-plugin-seed.js'
 import { converse, createSession, projectDir } from './session.js'
 
 const ARTIFACTS = path.resolve(
@@ -35,6 +37,9 @@ async function shot(window: Page, name: string) {
 }
 
 test('在新对话页与会话里选择 Agent', async ({ launch, userData }) => {
+  // 官方 Agent 与团队模板由插件提供（ADR-0055/0057）：e2e 离线种入，选择器内容才稳定。
+  seedOfficialAgentPlugins(userData)
+  seedOfficialTeamPlugins(userData)
   const { window } = await launch({ env: { CAIRN_RUNTIME: 'fake' } })
 
   // 新对话页：还没有会话，选择器显示默认 Agent。
@@ -50,7 +55,8 @@ test('在新对话页与会话里选择 Agent', async ({ launch, userData }) => 
   await trigger.click()
 
   const list = window.getByRole('listbox', { name: '选择 Agent' })
-  // 三个内置团队模板与四个内置 Agent 都已发布；草稿与归档的不会出现（这里也没有）。
+  // 三个官方团队模板与四个 Agent（内置编程助手 + 三个官方插件）都已发布；
+  // 草稿与归档的不会出现（这里也没有）。
   await expect(list.getByRole('option')).toHaveCount(7)
   await expect(list.locator('[role="option"][data-kind="team"]')).toHaveCount(3)
   await expect(list.getByRole('option', { name: /代码审查小组/ })).toBeVisible()
