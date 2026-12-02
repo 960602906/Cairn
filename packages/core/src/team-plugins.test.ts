@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BUILTIN_CODER, officialAgentTemplates } from './agents.js'
+import { agentForTeamValidation, BUILTIN_CODER, officialAgentTemplates } from './agents.js'
 import { TEAM_REVIEW_LOOP_PLUGIN_TEXT } from './team-plugins.fixture.js'
 import {
   parseTeamPlugin,
@@ -20,8 +20,15 @@ const officialAgents = officialAgentTemplates().map(({ id, fields }) => ({
   schemaVersion: 1 as const,
 }))
 
+const officialAgentIds = officialAgents.map((agent) => agent.id)
+
 const validationContext: TeamValidationContext = {
-  agent: (agentId) => [BUILTIN_CODER, ...officialAgents].find((agent) => agent.id === agentId),
+  agent: (agentId) =>
+    agentForTeamValidation(
+      agentId,
+      (id) => [BUILTIN_CODER, ...officialAgents].find((agent) => agent.id === id),
+      officialAgentIds,
+    ),
 }
 
 describe('team template plugins (ADR-0055)', () => {

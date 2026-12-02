@@ -1,6 +1,7 @@
 import type { AgentDefinition, TeamDraftFields, TeamPipelineStage } from '@cairn/protocol'
 import { describe, expect, it } from 'vitest'
 import {
+  agentForTeamValidation,
   BUILTIN_CODER,
   BUILTIN_EXPLORER,
   BUILTIN_REVIEWER,
@@ -33,16 +34,23 @@ const officialAgents = officialAgentTemplates().map(({ id, fields }) => ({
   schemaVersion: 1 as const,
 }))
 
+const officialAgentIds = officialAgents.map((agent) => agent.id)
+
 const context: TeamValidationContext = {
   agent: (agentId) =>
-    [
-      BUILTIN_CODER,
-      ...officialAgents,
-      BUILTIN_EXPLORER,
-      BUILTIN_REVIEWER,
-      BUILTIN_TESTER,
-      noDelegation,
-    ].find((agent) => agent.id === agentId),
+    agentForTeamValidation(
+      agentId,
+      (id) =>
+        [
+          BUILTIN_CODER,
+          ...officialAgents,
+          BUILTIN_EXPLORER,
+          BUILTIN_REVIEWER,
+          BUILTIN_TESTER,
+          noDelegation,
+        ].find((agent) => agent.id === id),
+      officialAgentIds,
+    ),
 }
 
 const delegateTeam: TeamDraftFields = {
@@ -392,9 +400,9 @@ describe('团队模板的定义合并（M7-09）', () => {
     })
   })
 
-  it('模板没有委派覆盖时沿用主控策略', () => {
+  it('模板没有委派覆盖时沿用主控策略，并启用主控委派', () => {
     const merged = applyTeamToAgentDefinition(BUILTIN_CODER, delegateTeam)
-    expect(merged.delegation).toEqual(BUILTIN_CODER.delegation)
+    expect(merged.delegation).toEqual({ ...BUILTIN_CODER.delegation, enabled: true })
   })
 
   it('非主控 Agent 不合并团队说明，避免成员去调编排工具', () => {

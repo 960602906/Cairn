@@ -248,11 +248,13 @@ export function applyTeamToAgentDefinition(
     Object.entries(team.delegation ?? {}).filter(([, value]) => value !== undefined),
   )
   const policy = resolveDelegationPolicy({ ...definition.delegation, ...overrides })
+  // 团队会话要求主控可委派；模板的 `delegation` 仍是部分覆盖，省略字段沿用主控策略。
+  const delegation = { ...policy, enabled: true }
   const brief = teamBrief(team)
   const instructions = definition.instructions.trim()
   return {
     ...definition,
-    delegation: policy,
+    delegation,
     instructions: instructions === '' ? brief : `${instructions}\n\n${brief}`,
   }
 }

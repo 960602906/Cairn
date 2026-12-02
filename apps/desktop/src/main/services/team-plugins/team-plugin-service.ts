@@ -5,8 +5,10 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import {
+  agentForTeamValidation,
   builtinAgent,
   isBuiltinAgentId,
+  OFFICIAL_DELEGATION_AGENT_IDS,
   parseTeamPlugin,
   resolveTeamPluginIcons,
   TEAM_PLUGIN_MAX_BYTES,
@@ -213,17 +215,24 @@ export function createTeamPluginService(options: TeamPluginServiceOptions): Team
 
   const existingOf = (id: string) => scan().all.filter((item) => item.manifest.id === id)
 
-  const validationContext = (manifest: TeamPluginManifest): TeamValidationContext => ({
-    agent: (agentId: string) => {
-      if (builtinAgent(agentId)) return builtinAgent(agentId)
+  const validationContext = (manifest: TeamPluginManifest): TeamValidationContext => {
+    const bundledIds = (manifest.agents ?? []).map((agent) => agent.id)
+    const installedDelegationIds = OFFICIAL_DELEGATION_AGENT_IDS.filter((id) =>
+      options.agents.agentExists(id),
+    )
+    const delegationContextAgentIds = [...new Set([...bundledIds, ...installedDelegationIds])]
+
+    const resolve = (
+      agentId: string,
+    ): ReturnType<typeof options.agents.get>['published'] | undefined => {
       for (const bundled of manifest.agents ?? []) {
         if (bundled.id === agentId) {
           const { id: _id, ...fields } = bundled
           return {
             id: agentId,
             version: 1,
-            source: 'imported',
-            status: 'published',
+            source: 'imported' as const,
+            status: 'published' as const,
             ...fields,
             createdAt: 0,
             updatedAt: 0,
@@ -231,13 +240,18 @@ export function createTeamPluginService(options: TeamPluginServiceOptions): Team
           }
         }
       }
+      if (builtinAgent(agentId)) return builtinAgent(agentId)
       try {
         return options.agents.get({ agentId }).published
       } catch {
         return undefined
       }
-    },
-  })
+    }
+
+    return {
+      agent: (agentId) => agentForTeamValidation(agentId, resolve, delegationContextAgentIds),
+    }
+  }
 
   const agentPreview = (manifest: TeamPluginManifest): TeamPluginInstallAgentPreview => {
     const toImport: TeamPluginInstallAgentPreview['toImport'] = []
