@@ -55,8 +55,8 @@ describe('splitCommandLine', () => {
 describe('createTerminalLauncher (macOS)', () => {
   it('detects installed macOS apps and opens Terminal by default', async () => {
     const spawned: SpawnCommand[] = []
-    // 前两处检查用字面量 `/Applications/...`；homeDir 下的路径由 path.join 拼出，
-    // Windows 上分隔符是 `\`，这里同步构造。
+    // `/Applications` 由 macAppExists 用字面量拼接（恒为正斜杠）；仅 home 目录走
+    // path.join，Windows 上分隔符是 `\`，这里与源码保持一致的构造方式。
     const existing = new Set([
       '/Applications/iTerm.app',
       path.join('/Users/tester', 'Applications', 'Ghostty.app'),
