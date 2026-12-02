@@ -41,7 +41,7 @@ export class ThemePluginError extends Error {
   }
 }
 
-const DEFAULT_DARK_SWATCHES: ThemeSwatches = {
+export const DEFAULT_DARK_SWATCHES: ThemeSwatches = {
   chrome: '#0a0c10',
   paper: '#0f1217',
   raise: '#151a21',
@@ -49,7 +49,7 @@ const DEFAULT_DARK_SWATCHES: ThemeSwatches = {
   fg: '#edf0f6',
 }
 
-const DEFAULT_LIGHT_SWATCHES: ThemeSwatches = {
+export const DEFAULT_LIGHT_SWATCHES: ThemeSwatches = {
   chrome: '#f5f5f6',
   paper: '#ffffff',
   raise: '#ffffff',

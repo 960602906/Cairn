@@ -64,12 +64,14 @@ export function SettingsGroup({
   icon,
   title,
   description,
+  action,
   children,
   className,
 }: {
   readonly icon?: ReactNode
   readonly title: string
   readonly description?: string
+  readonly action?: ReactNode
   readonly children: ReactNode
   readonly className?: string
 }) {
@@ -84,12 +86,13 @@ export function SettingsGroup({
             {icon}
           </span>
         )}
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <h3 className="text-[14px] font-semibold tracking-[-0.005em] text-fg">{title}</h3>
           {description && (
             <p className="mt-0.5 text-note leading-relaxed text-muted">{description}</p>
           )}
         </div>
+        {action && <div className="flex shrink-0 items-center gap-2">{action}</div>}
       </div>
       <div className="flex flex-col gap-4">{children}</div>
     </SettingsCard>

@@ -202,12 +202,12 @@ describe('SettingsPage', () => {
     expect(await screen.findByRole('heading', { name: 'General & appearance' })).toBeTruthy()
   })
 
-  it('offers the system theme and reports instruction save failures', async () => {
+  it('switches built-in dark theme and reports instruction save failures', async () => {
     const { updates, fail } = setup()
     await openSettings()
     const theme = screen.getByRole('radiogroup', { name: '主题' })
-    await userEvent.click(within(theme).getByRole('radio', { name: /^跟随系统/ }))
-    expect(updates).toContainEqual({ theme: 'system' })
+    await userEvent.click(within(theme).getByRole('radio', { name: /^深色/ }))
+    expect(updates).toContainEqual({ theme: 'dark' })
 
     fail()
     const instructions = screen.getByRole('textbox', { name: '全局指令' })
@@ -241,7 +241,7 @@ describe('SettingsPage', () => {
     ],
   })
 
-  it('clears a fixed theme plugin when choosing a built-in appearance', async () => {
+  it('shows active theme plugin in the unified grid and switches back when clicking built-in theme', async () => {
     const { updates } = setup(
       { theme: 'system', themePlugin: 'prism.obsidian' },
       undefined,
@@ -254,15 +254,18 @@ describe('SettingsPage', () => {
     await waitFor(() =>
       expect(
         within(theme)
-          .getAllByRole('radio')
-          .every((radio) => radio.getAttribute('aria-checked') === 'false'),
-      ).toBe(true),
+          .getByRole('radio', { name: /^Obsidian/ })
+          .getAttribute('aria-checked'),
+      ).toBe('true'),
+    )
+    expect(within(theme).getByRole('radio', { name: /^浅色/ }).getAttribute('aria-checked')).toBe(
+      'false',
     )
     await userEvent.click(within(theme).getByRole('radio', { name: /^浅色/ }))
     expect(updates).toContainEqual({ theme: 'light', themePlugin: null })
   })
 
-  it('keeps an adaptive theme plugin when choosing a built-in appearance', async () => {
+  it('switches directly from an adaptive theme plugin to built-in dark theme', async () => {
     const { updates } = setup(
       { theme: 'system', themePlugin: 'prism.obsidian' },
       undefined,
@@ -275,12 +278,12 @@ describe('SettingsPage', () => {
     await waitFor(() =>
       expect(
         within(theme)
-          .getByRole('radio', { name: /^跟随系统/ })
+          .getByRole('radio', { name: /^Obsidian/ })
           .getAttribute('aria-checked'),
       ).toBe('true'),
     )
     await userEvent.click(within(theme).getByRole('radio', { name: /^深色/ }))
-    expect(updates).toContainEqual({ theme: 'dark' })
+    expect(updates).toContainEqual({ theme: 'dark', themePlugin: null })
   })
 
   it('clears a theme plugin that is not installed or still loading', async () => {

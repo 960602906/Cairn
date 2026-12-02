@@ -36,6 +36,7 @@ import {
   Settings,
   ShellPreference,
   Theme,
+  ThemePluginRef,
   type HostModelConfig,
   type ProviderConfig,
   type SettingsPatch as ProtocolSettingsPatch,
@@ -192,6 +193,11 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
     return parsed.success ? parsed.data : undefined
   }
 
+  const storedThemePlugin = (): ThemePluginRef | undefined => {
+    const parsed = ThemePluginRef.safeParse(stored['themePlugin'])
+    return parsed.success ? parsed.data : undefined
+  }
+
   const current = (): Settings => {
     const providers = storage.providers.list()
     const defaultModel = storedDefaultModel(providers)
@@ -200,6 +206,7 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
     const permissionMode = storedMode()
     const instructions = storedInstructions()
     const theme = storedTheme()
+    const themePlugin = storedThemePlugin()
     const shell = storedShell()
     const sandboxProfile = storedSandboxProfile()
     const sandboxNetwork = storedSandboxNetwork()
@@ -216,6 +223,7 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       ...(permissionMode ? { permissionMode } : {}),
       ...(instructions ? { instructions } : {}),
       ...(theme ? { theme } : {}),
+      ...(themePlugin ? { themePlugin } : {}),
       ...(shell ? { shell } : {}),
       ...(sandboxProfile ? { sandboxProfile } : {}),
       ...(sandboxNetwork ? { sandboxNetwork } : {}),
