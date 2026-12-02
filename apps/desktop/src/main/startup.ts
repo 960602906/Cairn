@@ -682,7 +682,8 @@ const supervisor = createHostSupervisor({
   // 记忆写入（M7-03）：范围与写入方式由 Agent 定义把关，`auto` 还受设置开关限制。
   rememberMemory: (sessionId, params) => memories.remember({ sessionId, ...params }),
   summarize: (sessionId, transcript) => compaction.summarize(sessionId, transcript),
-  sessionBrief: (sessionId) => latestBrief(events.readAfter(sessionId, 0))?.content,
+  sessionBrief: (sessionId) =>
+    latestBrief(events.readTypes(sessionId, ['session.brief.updated']))?.content,
   loadSkills: (sessionId, agent) => agents.skillsFor(agent, sessionId),
   resolveMcpTools: (_sessionId, agent) => agents.mcpToolsFor(agent),
   // 团队模板（M7-09）：普通会话并入选中的模板（最新已发布版本）。

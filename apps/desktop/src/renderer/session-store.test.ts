@@ -1309,11 +1309,13 @@ describe('commands', () => {
   })
 
   it('stops listening after dispose', async () => {
-    const { api, listeners } = fakeApi()
+    const { api, listeners, channels } = fakeApi()
     const store = createSessionStore(api)
     expect(listeners.size).toBe(1)
+    expect([...channels.values()].some((set) => set.size > 0)).toBe(true)
     store.getState().dispose()
     expect(listeners.size).toBe(0)
+    for (const set of channels.values()) expect(set.size).toBe(0)
   })
 })
 

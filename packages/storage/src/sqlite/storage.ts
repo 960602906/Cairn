@@ -1477,6 +1477,32 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
     }
   }
 
+  const readTypesStatements = new Map<
+    number,
+    Database.Statement<[string, ...(string | number)[]], EventRow>
+  >()
+
+  const readTypesStatement = (count: number) => {
+    let stmt = readTypesStatements.get(count)
+    if (!stmt) {
+      const placeholders = Array.from({ length: count }, () => '?').join(', ')
+      stmt = db.prepare<[string, ...(string | number)[]], EventRow>(
+        `SELECT * FROM events INDEXED BY events_by_session_type
+         WHERE session_id = ? AND type IN (${placeholders}) ORDER BY seq LIMIT ?`,
+      )
+      readTypesStatements.set(count, stmt)
+    }
+    return stmt
+  }
+
+  const toPersistedEvents = (rows: readonly EventRow[]): PersistedEvent[] =>
+    rows.flatMap((row) => {
+      const event = toEvent(row, (problem) =>
+        options.onInvalidEvent?.(row.session_id, row.seq, problem),
+      )
+      return event ? [event] : []
+    })
+
   return {
     migration,
 
@@ -1666,28 +1692,12 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
       append: (events) => append(events),
       readAfter(sessionId, afterSeq, limit) {
         const max = limit === undefined ? -1 : Math.max(0, limit)
-        return q.readAfter.all(sessionId, afterSeq, max).flatMap((row) => {
-          const event = toEvent(row, (problem) =>
-            options.onInvalidEvent?.(row.session_id, row.seq, problem),
-          )
-          return event ? [event] : []
-        })
+        return toPersistedEvents(q.readAfter.all(sessionId, afterSeq, max))
       },
       readTypes(sessionId, types, limit) {
-        if (types.length === 0) return []
-        const placeholders = types.map(() => '?').join(', ')
-        const rows = db
-          .prepare<[string, ...string[]], EventRow>(
-            `SELECT * FROM events WHERE session_id = ? AND type IN (${placeholders}) ORDER BY seq`,
-          )
-          .all(sessionId, ...types)
-        const max = limit === undefined ? rows.length : Math.min(rows.length, Math.max(0, limit))
-        return rows.slice(0, max).flatMap((row) => {
-          const event = toEvent(row, (problem) =>
-            options.onInvalidEvent?.(row.session_id, row.seq, problem),
-          )
-          return event ? [event] : []
-        })
+        if (types.length === 0 || (limit !== undefined && limit <= 0)) return []
+        const max = limit === undefined ? -1 : limit
+        return toPersistedEvents(readTypesStatement(types.length).all(sessionId, ...types, max))
       },
       maxSeq,
     },
