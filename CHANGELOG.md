@@ -5,6 +5,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- 新增「在终端中打开」：可在右侧工作台首页、工作空间菜单和文件树菜单一键在系统外部终端打开项目根目录或目标目录，支持 macOS（Terminal / iTerm2 / Warp / Ghostty / kitty / Alacritty / WezTerm）、Windows（Windows Terminal / PowerShell / Command Prompt / Alacritty / WezTerm）、Linux 常见终端预设以及自定义命令模板（ADR-0058）。
+  Added "Open in terminal" in the right workbench home, workspace menu, and file tree menu, with auto-detection and presets for macOS, Windows, and Linux terminals plus a custom command template in Settings (ADR-0058).
+
 ## [0.1.11] - 2026-12-02
 
 ### Added

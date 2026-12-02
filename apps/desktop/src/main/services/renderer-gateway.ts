@@ -247,6 +247,8 @@ export interface SettingsCommands {
   ) => z.input<Requests['settings.update']['result']>
   /** 可选的 shell（M2-09）。 */
   readonly shell: Handler<'settings.shell'>
+  /** 可选的外部终端（ADR-0058）。 */
+  readonly terminal: Handler<'settings.terminal'>
 }
 
 export const DEFAULT_FRAME_MS = 33
@@ -514,6 +516,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       endpoint.handle('fs.rename', (params) => files.rename(params))
       endpoint.handle('fs.delete', (params) => files.delete(params))
       endpoint.handle('fs.reveal', (params) => files.reveal(params))
+      endpoint.handle('fs.openTerminal', (params) => files.openTerminal(params))
       endpoint.handle('fs.search', async (params) =>
         mentions ? mentions.search(params) : { entries: [], truncated: false },
       )
@@ -653,6 +656,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       endpoint.handle('settings.get', () => settings.get())
       endpoint.handle('settings.update', (patch) => settings.update(patch))
       endpoint.handle('settings.shell', (params) => settings.shell(params))
+      endpoint.handle('settings.terminal', (params) => settings.terminal(params))
       endpoint.handle('credentials.set', (params) => credentials.set(params))
       endpoint.handle('credentials.delete', (params) => credentials.delete(params))
       endpoint.handle('credentials.status', (params) => credentials.status(params))

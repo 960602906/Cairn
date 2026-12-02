@@ -92,6 +92,11 @@ import {
   RemoteModel,
 } from '../providers.js'
 import { ThemePluginInfo, ThemePluginRef } from '../themes.js'
+import {
+  EXTERNAL_TERMINAL_COMMAND_MAX_LENGTH,
+  ExternalTerminalInfo,
+  ExternalTerminalPreset,
+} from '../terminal.js'
 import { defineSide } from '../rpc.js'
 import { HostApprovalRequest, ShellPreference } from './host-main.js'
 import {
@@ -289,6 +294,10 @@ export const Settings = z.object({
   /** 当前启用的主题插件条目（`<插件 id>.<主题 id>`）；省略表示使用内置主题。 */
   themePlugin: ThemePluginRef.optional(),
   shell: ShellPreference.optional(),
+  /** 点击「在终端中打开」时使用的外部终端预设（ADR-0058）；省略按 `auto`。 */
+  externalTerminal: ExternalTerminalPreset.optional(),
+  /** `externalTerminal` 为 `custom` 时的命令模板；支持 `{dir}` 占位符。 */
+  externalTerminalCommand: z.string().min(1).max(EXTERNAL_TERMINAL_COMMAND_MAX_LENGTH).optional(),
   sessionBrief: z.boolean().optional(),
   activityNotifications: z.boolean().optional(),
   /**
@@ -342,6 +351,13 @@ export const SettingsPatch = z.object({
   /** null 清除，回到内置主题。 */
   themePlugin: ThemePluginRef.nullable().optional(),
   shell: ShellPreference.optional(),
+  externalTerminal: ExternalTerminalPreset.optional(),
+  /** 空字符串或 null 清除自定义终端命令。 */
+  externalTerminalCommand: z
+    .string()
+    .max(EXTERNAL_TERMINAL_COMMAND_MAX_LENGTH)
+    .nullable()
+    .optional(),
   /** false 关闭自动更新；true 重新打开（保存时省略，与没设置一样）。 */
   sessionBrief: z.boolean().optional(),
   /** false 关闭活动中心通知；true 重新打开（保存时省略，与没设置一样）。 */
@@ -655,6 +671,14 @@ export const MainForRenderer = defineSide({
     },
     /** 在系统文件管理器中定位项目或某个条目。 */
     'fs.reveal': {
+      params: z.object({
+        projectId: Id,
+        path: z.string().max(4096).optional(),
+      }),
+      result: z.object({}),
+    },
+    /** 在偏好的外部终端中打开项目根目录或指定路径所在目录（ADR-0058）。 */
+    'fs.openTerminal': {
       params: z.object({
         projectId: Id,
         path: z.string().max(4096).optional(),
@@ -1110,6 +1134,11 @@ export const MainForRenderer = defineSide({
         detected: z.string().min(1),
         options: z.array(ShellPreference).min(1),
       }),
+    },
+    /** 当前平台可选的外部终端列表及 `auto` 探测结果（ADR-0058）。 */
+    'settings.terminal': {
+      params: z.object({}),
+      result: ExternalTerminalInfo,
     },
     /**
      * 凭据（ADR-0010，M1-03）：界面只能写入、删除与查询是否已配置，没有读出明文的接口。

@@ -65,3 +65,4 @@
 | [0055](0055-macos-command-sandbox.md) | macOS 命令沙箱：Seatbelt | 已接受（实施） |
 | [0056](0056-team-template-plugins.md) | 团队模板插件 | 已接受（实施） |
 | [0057](0057-agent-template-plugins.md) | Agent 模板插件 | 已接受（实施） |
+| [0058](0058-open-in-external-terminal.md) | 在外部终端中打开 | 已接受（实施） |

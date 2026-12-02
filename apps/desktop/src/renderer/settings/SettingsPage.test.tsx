@@ -52,17 +52,34 @@ function setup(
       if (failing) throw new RpcError('settings.write_failed')
       const patch = params as SettingsPatch
       updates.push(patch)
-      const { instructions, ...rest } = patch
+      const { instructions, externalTerminalCommand, ...rest } = patch
       settings = { ...settings, ...rest } as Settings
       if (instructions !== undefined) {
         const { instructions: _, ...without } = settings
         settings = instructions?.trim() ? { ...without, instructions } : without
+      }
+      if (externalTerminalCommand !== undefined) {
+        const { externalTerminalCommand: _, ...without } = settings
+        settings = externalTerminalCommand?.trim()
+          ? { ...without, externalTerminalCommand }
+          : without
       }
       return settings
     }
     if (method === 'settings.shell') {
       if (shell instanceof Error) throw shell
       return shell
+    }
+    if (method === 'settings.terminal') {
+      return {
+        detected: 'Terminal',
+        options: [
+          { id: 'auto', label: 'auto', available: true },
+          { id: 'terminal', label: 'Terminal', available: true },
+          { id: 'iterm', label: 'iTerm2', available: false },
+          { id: 'custom', label: 'custom', available: true },
+        ],
+      }
     }
     if (method === 'sandbox.status') {
       if (sandbox === 'error') throw new RpcError('sandbox.status_failed')
@@ -743,5 +760,30 @@ describe('SettingsPage', () => {
 
     await userEvent.clear(search)
     expect(within(nav).getByRole('button', { name: 'MCP 服务' })).toBeTruthy()
+  })
+
+  it('selects external terminal presets and saves or reverts a custom command', async () => {
+    const { updates } = setup()
+    await openSettings()
+
+    const select = (await screen.findByLabelText('外部终端')) as HTMLSelectElement
+    await waitFor(() => {
+      expect(within(select).getByRole('option', { name: '自动（Terminal）' })).toBeTruthy()
+    })
+    expect(within(select).getByRole('option', { name: 'iTerm2（未检测到）' })).toBeTruthy()
+
+    await userEvent.selectOptions(select, 'custom')
+    expect(updates.at(-1)).toEqual({ externalTerminal: 'custom' })
+
+    const input = await screen.findByLabelText('自定义终端命令')
+    await userEvent.type(input, 'wezterm start --cwd {{dir}')
+    const saveButtons = screen.getAllByRole('button', { name: '保存' })
+    await userEvent.click(saveButtons[0]!)
+    expect(updates.at(-1)).toEqual({ externalTerminalCommand: 'wezterm start --cwd {dir}' })
+
+    await userEvent.type(input, ' --extra')
+    const resetButtons = screen.getAllByRole('button', { name: '还原' })
+    await userEvent.click(resetButtons[0]!)
+    expect((input as HTMLInputElement).value).toBe('wezterm start --cwd {dir}')
   })
 })

@@ -132,6 +132,46 @@ describe('createSettingsService', () => {
     ).toBe('cmd')
   })
 
+  it('saves external terminal preference and custom command (ADR-0058)', () => {
+    writeFileSync(
+      file,
+      JSON.stringify({ externalTerminal: 'nonexistent', externalTerminalCommand: '' }),
+    )
+    const settings = createSettingsService({
+      storage: createMemoryStorage(),
+      file,
+      systemLocales: () => ['zh-CN'],
+    })
+    expect(settings.externalTerminal()).toBeUndefined()
+    expect(settings.externalTerminalCommand()).toBeUndefined()
+
+    expect(
+      settings.update({
+        externalTerminal: 'custom',
+        externalTerminalCommand: 'wezterm start --cwd {dir}',
+      }),
+    ).toMatchObject({
+      externalTerminal: 'custom',
+      externalTerminalCommand: 'wezterm start --cwd {dir}',
+    })
+    expect(settings.externalTerminal()).toBe('custom')
+    expect(settings.externalTerminalCommand()).toBe('wezterm start --cwd {dir}')
+
+    // Setting back to auto / clearing command removes them from stored JSON.
+    expect(
+      settings.update({
+        externalTerminal: 'auto',
+        externalTerminalCommand: '   ',
+      }),
+    ).toEqual({
+      locale: 'zh-CN',
+      providers: [],
+      onboardingSeen: false,
+    })
+    expect(settings.externalTerminal()).toBeUndefined()
+    expect(settings.externalTerminalCommand()).toBeUndefined()
+  })
+
   it('saves the sandbox settings; danger-full-access cannot be persisted (M5-04)', () => {
     writeFileSync(
       file,

@@ -3,7 +3,14 @@
  *
  * 上下文用量已移到输入框的圆环弹层，检查器和运行统计卡片不再占用右栏。
  */
-import { Activity, ChevronRight, FolderTree, MoreHorizontal } from 'lucide-react'
+import {
+  Activity,
+  ArrowUpRight,
+  ChevronRight,
+  FolderTree,
+  MoreHorizontal,
+  Terminal,
+} from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SessionView } from '@cairn/core'
@@ -21,11 +28,17 @@ const EMPTY_PROJECTS: readonly ProjectSummary[] = []
 function HomeCard({
   icon,
   title,
+  ariaLabel,
+  trailing,
+  disabled = false,
   onClick,
   children,
 }: {
   readonly icon: ReactNode
   readonly title: string
+  readonly ariaLabel?: string
+  readonly trailing?: ReactNode
+  readonly disabled?: boolean
   readonly onClick: () => void
   readonly children: ReactNode
 }) {
@@ -33,19 +46,22 @@ function HomeCard({
   return (
     <button
       type="button"
-      aria-label={t('sidePanel.openSection', { name: title })}
+      disabled={disabled}
+      aria-label={ariaLabel ?? t('sidePanel.openSection', { name: title })}
       onClick={onClick}
-      className="group flex w-full flex-col gap-1.5 rounded-item px-3 py-2.5 text-left outline-none transition-colors hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
+      className="group flex w-full flex-col gap-1.5 rounded-item px-3 py-2.5 text-left outline-none transition-colors enabled:hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent disabled:cursor-default"
     >
       <span className="flex min-w-0 items-center gap-2">
-        <span className="grid size-6 shrink-0 place-items-center rounded-[7px] bg-sunk text-muted transition-colors group-hover:text-fg2 [&_svg]:size-3.5">
+        <span className="grid size-6 shrink-0 place-items-center rounded-[7px] bg-sunk text-muted transition-colors group-enabled:group-hover:text-fg2 [&_svg]:size-3.5">
           {icon}
         </span>
         <span className="min-w-0 flex-1 truncate text-ui font-medium text-fg">{title}</span>
-        <ChevronRight
-          aria-hidden
-          className="size-3.5 shrink-0 text-faint transition-transform group-hover:translate-x-0.5"
-        />
+        {trailing ?? (
+          <ChevronRight
+            aria-hidden
+            className="size-3.5 shrink-0 text-faint transition-transform group-enabled:group-hover:translate-x-0.5"
+          />
+        )}
       </span>
       <span className="flex min-w-0 flex-col gap-1 pl-8 text-note">{children}</span>
     </button>
@@ -66,6 +82,9 @@ export function SessionHome({
   const { t } = useTranslation('session')
   const { t: tc } = useTranslation()
   const projects = useSessionStore((state) => state.projects ?? EMPTY_PROJECTS)
+  const storeOpenTerminal = useSessionStore(
+    (state) => (state as { openTerminal?: (projectId: string) => Promise<boolean> }).openTerminal,
+  )
   const [entries, setEntries] = useState<readonly FileTreeEntry[]>([])
   const [treeTruncated, setTreeTruncated] = useState(false)
   const [treeLoading, setTreeLoading] = useState(false)
@@ -160,6 +179,32 @@ export function SessionHome({
                 </span>
               )}
             </>
+          )}
+        </HomeCard>
+        <HomeCard
+          icon={<Terminal />}
+          title={t('sidePanel.home.terminal')}
+          ariaLabel={t('sidePanel.home.terminalOpen')}
+          disabled={project === undefined}
+          trailing={
+            <ArrowUpRight
+              aria-hidden
+              className="size-3.5 shrink-0 text-faint transition-transform group-enabled:group-hover:translate-x-0.5 group-enabled:group-hover:-translate-y-0.5"
+            />
+          }
+          onClick={() => {
+            if (!project) return
+            if (typeof storeOpenTerminal === 'function') {
+              void storeOpenTerminal(project.projectId)
+            } else {
+              void getMainApi()?.request('fs.openTerminal', { projectId: project.projectId })
+            }
+          }}
+        >
+          {project === undefined ? (
+            <span className="text-faint">{t('sidePanel.home.terminalDisabled')}</span>
+          ) : (
+            <span className="truncate text-muted">{t('sidePanel.home.terminalHint')}</span>
           )}
         </HomeCard>
         {onOpenBackground !== undefined && (

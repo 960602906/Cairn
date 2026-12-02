@@ -131,6 +131,9 @@ describe('SessionHome', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '打开文件树' }))
     expect(callbacks.onOpenFiles).toHaveBeenCalledOnce()
+
+    await userEvent.click(screen.getByRole('button', { name: '在终端中打开' }))
+    expect(request).toHaveBeenCalledWith('fs.openTerminal', { projectId: 'p1' }, undefined)
   })
 
   it('marks a truncated file preview instead of hiding the rest silently', async () => {

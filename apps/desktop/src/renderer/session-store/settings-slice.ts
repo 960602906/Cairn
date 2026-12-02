@@ -52,6 +52,8 @@ export type SettingsActionKeys =
   | 'installThemeCatalogPlugin'
   | 'providerIcon'
   | 'shellOptions'
+  | 'terminalOptions'
+  | 'openTerminal'
   | 'permissionRules'
   | 'addPermissionRule'
   | 'deletePermissionRule'
@@ -302,6 +304,16 @@ export function createSettingsSlice({
     },
 
     shellOptions: () => run(() => api.request('settings.shell', {})),
+
+    terminalOptions: () => run(() => api.request('settings.terminal', {})),
+
+    openTerminal: async (projectId, path) =>
+      (await run(() =>
+        api.request('fs.openTerminal', {
+          projectId,
+          ...(path !== undefined ? { path } : {}),
+        }),
+      )) !== undefined,
 
     permissionRules: async () => (await run(() => api.request('permissions.list', {})))?.rules,
 
