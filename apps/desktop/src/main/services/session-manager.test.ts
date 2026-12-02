@@ -514,7 +514,7 @@ describe('create and list', () => {
     const { sessions } = manager.list({})
     expect(sessions).toMatchObject([{ sessionId, status: 'running' }])
     expect(readAfter).not.toHaveBeenCalled()
-    expect(readTypes).toHaveBeenCalled()
+    expect(readTypes).toHaveBeenCalledTimes(1)
     readAfter.mockRestore()
     readTypes.mockRestore()
   })

@@ -62,6 +62,7 @@ describe('openSqliteStorage', () => {
         '0026_session-search',
         '0027_auto-fix-git-base',
         '0028_scheduled-tasks',
+        '0029_events-session-type-index',
       ],
     })
     storage.close()
@@ -262,6 +263,7 @@ describe('openSqliteStorage', () => {
       '0026_session-search',
       '0027_auto-fix-git-base',
       '0028_scheduled-tasks',
+      '0029_events-session-type-index',
     ])
     expect(storage.projects.get('p1')?.enableProjectSkills).toBe(true)
     storage.close()
@@ -286,6 +288,42 @@ describe('openSqliteStorage', () => {
     const row = restored.prepare('SELECT name FROM projects WHERE project_id = ?').get('p1')
     expect(row).toEqual({ name: 'Demo' })
     restored.close()
+  })
+
+  it('uses events_by_session_type index for readTypes queries', () => {
+    const storage = openSqliteStorage({ file, now: () => 5 })
+    storage.projects.create({ projectId: 'p1', name: 'Demo', path: '/work/demo' })
+    storage.sessions.create({
+      sessionId: 's1',
+      projectId: 'p1',
+      workspacePath: '/work/demo',
+      title: 'T',
+    })
+    storage.events.append([
+      userEvent('s1', 1),
+      {
+        v: 1,
+        sessionId: 's1',
+        runId: 'r1',
+        ts: 10,
+        seq: 2,
+        type: 'session.crashed',
+        payload: { error: { code: 'unknown' } },
+      },
+      userEvent('s1', 3),
+    ])
+    expect(storage.events.readTypes('s1', ['session.crashed']).map((e) => e.seq)).toEqual([2])
+    expect(storage.events.readTypes('s1', ['message.user'], 1).map((e) => e.seq)).toEqual([1])
+    storage.close()
+
+    const db = new Database(file, { readonly: true })
+    const plan = db
+      .prepare(
+        'EXPLAIN QUERY PLAN SELECT * FROM events INDEXED BY events_by_session_type WHERE session_id = ? AND type IN (?, ?) ORDER BY seq LIMIT ?',
+      )
+      .all('s1', 'session.crashed', 'turn.started', -1) as { detail: string }[]
+    expect(plan.some((row) => row.detail.includes('events_by_session_type'))).toBe(true)
+    db.close()
   })
 
   it('refuses to be used after close', () => {

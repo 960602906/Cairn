@@ -27,6 +27,7 @@ import { sessionPinning } from './0025-session-pinning.js'
 import { sessionSearch } from './0026-session-search.js'
 import { autoFixGitBase } from './0027-auto-fix-git-base.js'
 import { scheduledTasks } from './0028-scheduled-tasks.js'
+import { eventsSessionTypeIndex } from './0029-events-session-type-index.js'
 
 /** 应用的全部迁移，按编号排列。新增迁移时追加到末尾。 */
 export const MIGRATIONS: readonly Migration[] = [
@@ -58,4 +59,5 @@ export const MIGRATIONS: readonly Migration[] = [
   sessionSearch,
   autoFixGitBase,
   scheduledTasks,
+  eventsSessionTypeIndex,
 ]

@@ -19,6 +19,7 @@ import {
   goalUsage,
   rootRun,
   type GoalView,
+  type LiveMessageView,
   type MessageView,
   type PipelineView,
   type PlanView,
@@ -29,7 +30,7 @@ import {
   type TeamChangeView,
 } from '@cairn/core'
 import { translateError, type I18nInstance, type TFunction } from '@cairn/i18n'
-import { isAgentDraftRef, type ErrorInfo } from '@cairn/protocol'
+import { isAgentDraftRef, type AgentSummary, type ErrorInfo } from '@cairn/protocol'
 import { RestoreMarks, restoresByMessage } from './Checkpoints.js'
 import { PipelineCard } from './PipelineCard.js'
 import { PlanSummaryCard } from './PlanCard.js'
@@ -65,12 +66,14 @@ import {
   markBetween,
   NO_FOOTERS,
   NO_MESSAGES,
+  NONE,
   noopPlan,
   normalizeAssistantThinkTags,
   propsEqualExceptLive,
   resolveAgentDisplay,
   sameViewExceptLive,
   turnFooters,
+  turnFootersFor,
   turnItems,
   type RenderItem,
   type TurnActivityStep,
@@ -89,6 +92,10 @@ export {
 }
 
 const NO_RESTORES: ReadonlyMap<string, readonly RestoreView[]> = new Map()
+const NO_LIVE: readonly LiveMessageView[] = []
+const NO_RUNS: SessionView['runs'] = {}
+const EMPTY_STRING_SET: ReadonlySet<string> = new Set()
+const EMPTY_AGENTS: readonly AgentSummary[] = []
 
 /** 父组件每次渲染都传入新的回调时，换成引用稳定的包装（调用最新的回调），不打断子组件的 memo。 */
 function useStableCallback<A extends unknown[], R>(
@@ -103,10 +110,34 @@ function useStableCallback<A extends unknown[], R>(
 }
 
 /** 本次会话挂载时不播动画；之后新出现的消息才淡入。 */
-function useEnteringIds(ids: readonly string[]): ReadonlySet<string> {
+function useEnteringIds(
+  messages: readonly MessageView[],
+  live: readonly LiveMessageView[],
+): ReadonlySet<string> {
   const initial = useRef<ReadonlySet<string> | null>(null)
-  if (initial.current === null) initial.current = new Set(ids)
-  return new Set(ids.filter((id) => !initial.current!.has(id)))
+  if (initial.current === null) {
+    const seed = new Set<string>()
+    for (const message of messages) seed.add(message.messageId)
+    for (const message of live) seed.add(message.messageId)
+    initial.current = seed
+  }
+  return useMemo(() => {
+    const base = initial.current!
+    let entering: Set<string> | undefined
+    for (const message of messages) {
+      if (!base.has(message.messageId)) {
+        entering ??= new Set()
+        entering.add(message.messageId)
+      }
+    }
+    for (const message of live) {
+      if (!base.has(message.messageId)) {
+        entering ??= new Set()
+        entering.add(message.messageId)
+      }
+    }
+    return entering ?? EMPTY_STRING_SET
+  }, [messages, live])
 }
 
 function Message({
@@ -154,7 +185,7 @@ function Message({
   readonly onOpenStructuredDetail?: ((payload: StructuredPayload) => void) | undefined
 }) {
   const { t, i18n } = useTranslation('session')
-  const agents = useSessionStore((s) => s.agents) ?? []
+  const agents = useSessionStore((s) => s.agents) ?? EMPTY_AGENTS
   const run = view.runs[message.runId]
   const isRootRun = run === undefined || run.parentRunId === undefined
   const { summary: agentSummary, displayName: agentDisplayName } = resolveAgentDisplay(
@@ -251,6 +282,105 @@ function Message({
 
 /** 已完成的消息：流式增量（只改 `view.live`）不触发重渲染。 */
 const MemoMessage = memo(Message, propsEqualExceptLive)
+
+function ActivityGroupItem({
+  steps,
+  view,
+  messageId,
+  runId,
+  turnId,
+  incomplete,
+  isRunning,
+  awaiting,
+  footer,
+  plans,
+  reviewLoops,
+  pipelines,
+  continued,
+  restores,
+  compacted,
+  omitted,
+  entering,
+  turnNumber,
+  turnCount,
+  onOpenPlan,
+  onOpenChanges,
+  onOpenFile,
+  onOpenStructuredDetail,
+}: {
+  readonly steps: readonly TurnActivityStep[]
+  readonly view: SessionView
+  readonly messageId: string
+  readonly runId: string
+  readonly turnId: string | undefined
+  readonly incomplete: boolean
+  readonly isRunning: boolean
+  readonly awaiting: ReadonlySet<string>
+  readonly footer: TurnFooter | undefined
+  readonly plans: readonly PlanView[]
+  readonly reviewLoops: readonly ReviewLoopView[]
+  readonly pipelines: readonly PipelineView[]
+  readonly continued: boolean
+  readonly restores: readonly RestoreView[] | undefined
+  readonly compacted: boolean
+  readonly omitted: boolean
+  readonly entering: boolean
+  readonly turnNumber: number | undefined
+  readonly turnCount: number
+  readonly onOpenPlan: (planId: string) => void
+  readonly onOpenChanges?: ((changeSetId?: string) => void) | undefined
+  readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
+  readonly onOpenStructuredDetail?: ((payload: StructuredPayload) => void) | undefined
+}) {
+  const { t, i18n } = useTranslation('session')
+  const agents = useSessionStore((s) => s.agents) ?? EMPTY_AGENTS
+  const run = view.runs[runId]
+  const isRootRun = run === undefined || run.parentRunId === undefined
+  const { summary: agentSummary, displayName: agentDisplayName } = resolveAgentDisplay(
+    run,
+    agents,
+    i18n.language,
+    t,
+  )
+  const showAgentBadge = !continued && agentDisplayName !== undefined
+  return (
+    <li className={cn(continued ? '-mt-3.5 text-fg' : 'text-fg', entering && 'animate-message-in')}>
+      <StreamMarks compacted={compacted} omitted={omitted} summary={view.compaction?.summary} />
+      <strong className="sr-only">{t('message.assistant')}</strong>
+      {showAgentBadge && agentDisplayName !== undefined && (
+        <AgentBadgeHeader summary={agentSummary} displayName={agentDisplayName} />
+      )}
+      <TurnActivityGroup
+        steps={steps}
+        view={view}
+        isRunning={isRunning}
+        awaiting={awaiting}
+        onOpenFile={onOpenFile}
+      />
+      <AssistantTurnTail
+        view={view}
+        messageId={messageId}
+        turnId={turnId}
+        incomplete={incomplete}
+        isRootRun={isRootRun}
+        footer={footer}
+        plans={plans}
+        reviewLoops={reviewLoops}
+        pipelines={pipelines}
+        restores={restores}
+        turnNumber={turnNumber}
+        turnCount={turnCount}
+        onOpenPlan={onOpenPlan}
+        onOpenChanges={onOpenChanges}
+        onOpenFile={onOpenFile}
+        onOpenStructuredDetail={onOpenStructuredDetail}
+      />
+    </li>
+  )
+}
+
+/** 活动组与轮次尾注：流式正文增量（只改 `view.live`）不触发重渲染。 */
+const MemoActivityGroupItem = memo(ActivityGroupItem, propsEqualExceptLive)
 
 function EmptyStream() {
   const { t } = useTranslation('session')
@@ -357,6 +487,8 @@ export function MessageStream({
   const { t, i18n } = useTranslation('session')
   const openPlan = useStableCallback(onOpenPlan) ?? noopPlan
   const openChanges = useStableCallback(onOpenChanges)
+  const openFile = useStableCallback(onOpenFile)
+  const openGoal = useStableCallback(onOpenGoal)
   const openStructuredDetail = useStableCallback(onOpenStructuredDetail)
   const projects = useSessionStore((s) => s.projects)
   const pathsExist = useSessionStore((s) => s.pathsExist)
@@ -407,11 +539,15 @@ export function MessageStream({
     }
     return starts
   }, [rootMessages])
-  const live = Object.values(view?.live ?? {}).sort((a, b) => a.startedAt - b.startedAt)
-  const enteringIds = useEnteringIds([
-    ...messages.map((message) => message.messageId),
-    ...live.map((message) => message.messageId),
-  ])
+  const viewLive = view?.live
+  const live = useMemo(
+    () =>
+      viewLive === undefined || Object.keys(viewLive).length === 0
+        ? NO_LIVE
+        : Object.values(viewLive).sort((a, b) => a.startedAt - b.startedAt),
+    [viewLive],
+  )
+  const enteringIds = useEnteringIds(messages, live)
   const awaiting = useSessionStore(
     (s) => view !== undefined && s.awaitingTurn[view.sessionId] === true,
   )
@@ -420,12 +556,12 @@ export function MessageStream({
   const runningKey =
     view !== undefined && outcome === undefined ? runningActivityKey(view, awaiting) : undefined
   const sendPrompt = useSessionStore((s) => s.sendPrompt)
-  const agents = useSessionStore((s) => s.agents) ?? []
+  const agents = useSessionStore((s) => s.agents) ?? EMPTY_AGENTS
   const canContinue = view !== undefined && rootRun(view)?.turn?.limitReached !== undefined
-  const hasLive = view !== undefined && Object.keys(view.live).length > 0
+  const hasLive = live.length > 0
   const footers = useMemo(
-    () => (view ? turnFooters(view) : NO_FOOTERS),
-    [viewMessages, viewRuns, viewRunOrder, hasLive],
+    () => (view ? turnFootersFor(messages, viewRuns ?? NO_RUNS, hasLive) : NO_FOOTERS),
+    [view !== undefined, messages, viewRuns, hasLive],
   )
   const switchedRuns = useMemo(() => {
     if (!view || view.runOrder.length <= 1)
@@ -614,7 +750,7 @@ export function MessageStream({
                   onOpenPlan={openPlan}
                   onOpenChanges={openChanges}
                   resolvePaths={resolvePaths}
-                  onOpenFile={onOpenFile}
+                  onOpenFile={openFile}
                   onOpenStructuredDetail={openStructuredDetail}
                   canEdit={message.role === 'user' && turnStarts.has(message.messageId)}
                   turnNumber={message.turnId === undefined ? undefined : turns.get(message.turnId)}
@@ -623,13 +759,9 @@ export function MessageStream({
                 />
                 {lastOfTurn &&
                   message.turnId !== undefined &&
-                  (endedGoalsByTurn.get(message.turnId) ?? []).map((goal) => (
+                  (endedGoalsByTurn.get(message.turnId) ?? NONE).map((goal) => (
                     <li key={`goal-${goal.goalId}`} className="list-none">
-                      <GoalEndedCard
-                        goal={goal}
-                        usage={goalUsage(view, goal)}
-                        onOpen={onOpenGoal}
-                      />
+                      <GoalEndedCard goal={goal} usage={goalUsage(view, goal)} onOpen={openGoal} />
                     </li>
                   ))}
               </Fragment>
@@ -655,16 +787,6 @@ export function MessageStream({
           const omitted =
             !item.afterProse && markBetween(previous, firstMsg.seq, view.toolOutputOmitted)
 
-          const run = view.runs[firstMsg.runId]
-          const isRootRun = run === undefined || run.parentRunId === undefined
-          const { summary: agentSummary, displayName: agentDisplayName } = resolveAgentDisplay(
-            run,
-            agents,
-            i18n.language,
-            t,
-          )
-          const showAgentBadge = !continued && agentDisplayName !== undefined
-
           return (
             <Fragment key={item.key}>
               {teamChange?.team !== undefined && !item.afterProse && (
@@ -680,52 +802,36 @@ export function MessageStream({
                   <AgentSwitchDivider name={switchInfo.name} version={switchInfo.version} />
                 </li>
               )}
-              <li
-                className={cn(
-                  continued ? '-mt-3.5 text-fg' : 'text-fg',
-                  entering && 'animate-message-in',
-                )}
-              >
-                <StreamMarks
-                  compacted={compacted}
-                  omitted={omitted}
-                  summary={view.compaction?.summary}
-                />
-                <strong className="sr-only">{t('message.assistant')}</strong>
-                {showAgentBadge && agentDisplayName !== undefined && (
-                  <AgentBadgeHeader summary={agentSummary} displayName={agentDisplayName} />
-                )}
-                <TurnActivityGroup
-                  steps={item.steps}
-                  view={view}
-                  isRunning={isRunning}
-                  awaiting={awaitingApprovalSet}
-                  onOpenFile={onOpenFile}
-                />
-                <AssistantTurnTail
-                  view={view}
-                  messageId={lastMsg.messageId}
-                  turnId={lastMsg.turnId}
-                  incomplete={Boolean(lastMsg.incomplete)}
-                  isRootRun={isRootRun}
-                  footer={footers.get(lastMsg.messageId)}
-                  plans={turnItems(plansByTurn, lastOfTurn, lastMsg.turnId)}
-                  reviewLoops={turnItems(loopsByTurn, lastOfTurn, lastMsg.turnId)}
-                  pipelines={turnItems(pipelinesByTurn, lastOfTurn, lastMsg.turnId)}
-                  restores={restores.get(lastMsg.messageId)}
-                  turnNumber={lastMsg.turnId === undefined ? undefined : turns.get(lastMsg.turnId)}
-                  turnCount={turns.size}
-                  onOpenPlan={openPlan}
-                  onOpenChanges={openChanges}
-                  onOpenFile={onOpenFile}
-                  onOpenStructuredDetail={openStructuredDetail}
-                />
-              </li>
+              <MemoActivityGroupItem
+                steps={item.steps}
+                view={view}
+                messageId={lastMsg.messageId}
+                runId={firstMsg.runId}
+                turnId={lastMsg.turnId}
+                incomplete={Boolean(lastMsg.incomplete)}
+                isRunning={isRunning}
+                awaiting={awaitingApprovalSet}
+                footer={footers.get(lastMsg.messageId)}
+                plans={turnItems(plansByTurn, lastOfTurn, lastMsg.turnId)}
+                reviewLoops={turnItems(loopsByTurn, lastOfTurn, lastMsg.turnId)}
+                pipelines={turnItems(pipelinesByTurn, lastOfTurn, lastMsg.turnId)}
+                continued={continued}
+                restores={restores.get(lastMsg.messageId)}
+                compacted={compacted}
+                omitted={omitted}
+                entering={entering}
+                turnNumber={lastMsg.turnId === undefined ? undefined : turns.get(lastMsg.turnId)}
+                turnCount={turns.size}
+                onOpenPlan={openPlan}
+                onOpenChanges={openChanges}
+                onOpenFile={openFile}
+                onOpenStructuredDetail={openStructuredDetail}
+              />
               {lastOfTurn &&
                 lastMsg.turnId !== undefined &&
-                (endedGoalsByTurn.get(lastMsg.turnId) ?? []).map((goal) => (
+                (endedGoalsByTurn.get(lastMsg.turnId) ?? NONE).map((goal) => (
                   <li key={`goal-${goal.goalId}`} className="list-none">
-                    <GoalEndedCard goal={goal} usage={goalUsage(view, goal)} onOpen={onOpenGoal} />
+                    <GoalEndedCard goal={goal} usage={goalUsage(view, goal)} onOpen={openGoal} />
                   </li>
                 ))}
             </Fragment>
