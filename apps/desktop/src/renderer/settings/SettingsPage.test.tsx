@@ -4,7 +4,13 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from '@cairn/i18n'
 import { I18nextProvider } from 'react-i18next'
-import { RpcError, type SandboxStatus, type Settings, type SettingsPatch } from '@cairn/protocol'
+import {
+  RpcError,
+  type ExternalTerminalInfo,
+  type SandboxStatus,
+  type Settings,
+  type SettingsPatch,
+} from '@cairn/protocol'
 import type { MainApi } from '../api.js'
 import { App } from '../App.js'
 import { createSessionStore } from '../session-store.js'
@@ -19,6 +25,16 @@ afterEach(() => {
 })
 
 type ShellResult = { detected: string; options: ('auto' | 'cmd')[] } | Error
+
+const TERMINAL_INFO: ExternalTerminalInfo = {
+  detected: 'Terminal',
+  options: [
+    { id: 'auto', label: 'auto', available: true },
+    { id: 'terminal', label: 'Terminal', available: true },
+    { id: 'iterm', label: 'iTerm2', available: false },
+    { id: 'custom', label: 'custom', available: true },
+  ],
+}
 
 const SANDBOX_STATUS: SandboxStatus = {
   platform: 'win32',
@@ -42,6 +58,7 @@ function setup(
     plugins: [],
     skipped: [],
   },
+  terminal: ExternalTerminalInfo | 'error' = TERMINAL_INFO,
 ) {
   let settings: Settings = { locale: 'zh-CN', providers: [], ...initial }
   const updates: SettingsPatch[] = []
@@ -71,15 +88,8 @@ function setup(
       return shell
     }
     if (method === 'settings.terminal') {
-      return {
-        detected: 'Terminal',
-        options: [
-          { id: 'auto', label: 'auto', available: true },
-          { id: 'terminal', label: 'Terminal', available: true },
-          { id: 'iterm', label: 'iTerm2', available: false },
-          { id: 'custom', label: 'custom', available: true },
-        ],
-      }
+      if (terminal === 'error') throw new RpcError('terminal.detect_failed')
+      return terminal
     }
     if (method === 'sandbox.status') {
       if (sandbox === 'error') throw new RpcError('sandbox.status_failed')
@@ -785,5 +795,26 @@ describe('SettingsPage', () => {
     const resetButtons = screen.getAllByRole('button', { name: '还原' })
     await userEvent.click(resetButtons[0]!)
     expect((input as HTMLInputElement).value).toBe('wezterm start --cwd {dir}')
+
+    // 清空后保存：存 null 而不是空字符串，回到平台默认终端。
+    await userEvent.clear(input)
+    await userEvent.click(screen.getAllByRole('button', { name: '保存' })[0]!)
+    expect(updates.at(-1)).toEqual({ externalTerminalCommand: null })
+  })
+
+  it('shows the unknown terminal label when detection fails', async () => {
+    setup(
+      {},
+      { detected: 'bash', options: ['auto'] },
+      SANDBOX_STATUS,
+      { plugins: [], skipped: [] },
+      'error',
+    )
+    await openSettings()
+
+    const select = (await screen.findByLabelText('外部终端')) as HTMLSelectElement
+    await waitFor(() => {
+      expect(within(select).getByRole('option', { name: '自动（无法检测）' })).toBeTruthy()
+    })
   })
 })

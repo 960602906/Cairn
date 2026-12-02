@@ -1,3 +1,4 @@
+import type * as childProcess from 'node:child_process'
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -12,6 +13,17 @@ import {
   type SpawnCommand,
 } from './terminal-launcher.js'
 
+/** 真实 spawn 由 mock 工厂捕获；默认透传，个别用例覆盖行为。 */
+const spawnState = vi.hoisted(() => ({
+  impl: undefined as unknown as typeof childProcess.spawn,
+  spawnMock: vi.fn(),
+}))
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof childProcess>()
+  spawnState.impl = actual.spawn
+  return { ...actual, spawn: spawnState.spawnMock }
+})
+
 describe('splitCommandLine', () => {
   it('splits plain tokens and respects single and double quotes', () => {
     expect(splitCommandLine('wezterm start --cwd {dir}')).toEqual([
@@ -23,6 +35,9 @@ describe('splitCommandLine', () => {
     expect(
       splitCommandLine(`"/Applications/My Term.app/bin/term" '--dir={dir}' "a\\"b\\\\c"`),
     ).toEqual(['/Applications/My Term.app/bin/term', '--dir={dir}', 'a"b\\c'])
+    // 双引号内反斜杠后不是引号或反斜杠时按字面保留（Windows 路径常见）。
+    expect(splitCommandLine(`"C:\\Users\\me"`)).toEqual(['C:\\Users\\me'])
+    expect(splitCommandLine(`"a\\qb"`)).toEqual(['a\\qb'])
   })
 
   it('throws invalid_command for empty or unbalanced quotes', () => {
@@ -40,13 +55,14 @@ describe('splitCommandLine', () => {
 describe('createTerminalLauncher (macOS)', () => {
   it('detects installed macOS apps and opens Terminal by default', async () => {
     const spawned: SpawnCommand[] = []
+    // 路径由 macAppExists 用 path.join 拼出，Windows 上分隔符是 `\`，这里同步构造。
     const existing = new Set([
-      '/Applications/iTerm.app',
-      '/Users/tester/Applications/Ghostty.app',
-      '/Applications/kitty.app',
-      '/Applications/Alacritty.app',
-      '/Applications/WezTerm.app',
-      '/Applications/Warp.app',
+      path.join('/Applications', 'iTerm.app'),
+      path.join('/Users/tester', 'Applications', 'Ghostty.app'),
+      path.join('/Applications', 'kitty.app'),
+      path.join('/Applications', 'Alacritty.app'),
+      path.join('/Applications', 'WezTerm.app'),
+      path.join('/Applications', 'Warp.app'),
     ])
     let preference: ExternalTerminalPreset | undefined
 
@@ -101,6 +117,23 @@ describe('createTerminalLauncher (macOS)', () => {
     await expect(launcher.open('/tmp/proj')).rejects.toMatchObject({
       code: TerminalErrorCode.NotFound,
     })
+  })
+
+  it('marks third-party macOS presets unavailable when none is installed', async () => {
+    const launcher = createTerminalLauncher({
+      platform: 'darwin',
+      homeDir: '/Users/tester',
+      getPreference: () => undefined,
+      getCustomCommand: () => undefined,
+      pathExists: () => false,
+      spawnCommand: async () => undefined,
+    })
+
+    const info = launcher.detectOptions()
+    expect(info.detected).toBe('Terminal')
+    for (const id of ['iterm', 'warp', 'ghostty', 'kitty', 'alacritty', 'wezterm'] as const) {
+      expect(info.options.find((o) => o.id === id)?.available).toBe(false)
+    }
   })
 })
 
@@ -189,6 +222,48 @@ describe('createTerminalLauncher (Windows)', () => {
     expect(launcher.detectOptions().detected).toBe('Command Prompt')
     await launcher.open('C:\\repo')
     expect(spawned.at(-1)?.file).toBe('cmd.exe')
+  })
+
+  it('prefers wt.exe from PATH and tolerates a missing LOCALAPPDATA', async () => {
+    const spawned: SpawnCommand[] = []
+    const launcher = createTerminalLauncher({
+      platform: 'win32',
+      env: {},
+      getPreference: () => undefined,
+      getCustomCommand: () => undefined,
+      pathExists: () => false,
+      findInPath: (bin) => (bin === 'wt.exe' ? 'C:\\Tools\\wt.exe' : undefined),
+      spawnCommand: async (cmd) => {
+        spawned.push(cmd)
+      },
+    })
+
+    expect(launcher.detectOptions().detected).toBe('Windows Terminal')
+    await launcher.open('C:\\repo')
+    expect(spawned.at(-1)).toEqual({
+      file: 'C:\\Tools\\wt.exe',
+      args: ['-d', 'C:\\repo'],
+      cwd: 'C:\\repo',
+    })
+  })
+
+  it('marks wt unavailable when neither PATH nor the store shortcut has it', async () => {
+    const localAppData = 'C:\\Users\\tester\\AppData\\Local'
+    const launcher = createTerminalLauncher({
+      platform: 'win32',
+      env: { LOCALAPPDATA: localAppData },
+      getPreference: () => 'wt',
+      getCustomCommand: () => undefined,
+      pathExists: () => false,
+      findInPath: () => undefined,
+      spawnCommand: async () => undefined,
+    })
+
+    const wt = launcher.detectOptions().options.find((o) => o.id === 'wt')
+    expect(wt?.available).toBe(false)
+    await expect(launcher.open('C:\\repo')).rejects.toMatchObject({
+      code: TerminalErrorCode.NotFound,
+    })
   })
 })
 
@@ -289,10 +364,51 @@ describe('createTerminalLauncher (custom)', () => {
       code: TerminalErrorCode.InvalidCommand,
     })
   })
+
+  it('treats an undefined custom template like an empty one and falls back to platform defaults', async () => {
+    const spawned: SpawnCommand[] = []
+    // 不传 platform/env/homeDir/pathExists/spawnCommand，走全部默认值分支。
+    const launcher = createTerminalLauncher({
+      getPreference: () => 'custom',
+      getCustomCommand: () => undefined,
+      spawnCommand: async (cmd) => {
+        spawned.push(cmd)
+      },
+    })
+
+    await expect(launcher.open('/work')).rejects.toMatchObject({
+      code: TerminalErrorCode.InvalidCommand,
+    })
+    expect(spawned).toEqual([])
+
+    // 默认注入下仍能探测当前平台的预设列表。
+    const info = launcher.detectOptions()
+    expect(info.options[0]?.id).toBe('auto')
+    expect(info.options.at(-1)?.id).toBe('custom')
+  })
+
+  it('detects the platform default terminal without injected probes', async () => {
+    // 不传 platform 与 findInPath：走 `platform ?? process.platform`、
+    // `findInPath ?? defaultFindInPath` 与 `spawnCommand ?? defaultSpawnCommand` 默认分支。
+    const launcher = createTerminalLauncher({
+      getPreference: () => undefined,
+      getCustomCommand: () => undefined,
+    })
+
+    const info = launcher.detectOptions()
+    expect(info.options[0]?.id).toBe('auto')
+    // auto 恒可用：macOS 的 Terminal、Windows 的 cmd、Linux 的 xterm 都兜底。
+    expect(info.options[0]?.available).toBe(true)
+    expect(info.detected).not.toBe('')
+  })
 })
 
 describe('defaultSpawnCommand', () => {
+  /** 透传到真实 spawn；每个用例开始前恢复默认。 */
+  const passThrough = (...args: Parameters<typeof spawnState.impl>) => spawnState.impl(...args)
+
   it('resolves when waitForExit command exits with 0 and rejects on non-zero', async () => {
+    spawnState.spawnMock.mockImplementation(passThrough)
     await expect(
       defaultSpawnCommand({
         file: process.execPath,
@@ -315,6 +431,7 @@ describe('defaultSpawnCommand', () => {
   })
 
   it('resolves on detached spawn and maps ENOENT to terminal.not_found', async () => {
+    spawnState.spawnMock.mockImplementation(passThrough)
     await expect(
       defaultSpawnCommand({
         file: process.execPath,
@@ -332,6 +449,61 @@ describe('defaultSpawnCommand', () => {
     ).rejects.toMatchObject({
       code: TerminalErrorCode.NotFound,
     })
+  })
+
+  it('ignores events after the promise already settled', async () => {
+    spawnState.spawnMock.mockImplementation((...args: Parameters<typeof spawnState.impl>) => {
+      const child = spawnState.impl(...args)
+      // close(2) 先到，晚到的 error 不再改变结果（settled 早退）。
+      queueMicrotask(() => {
+        child.emit('close', 2, null)
+        child.emit('error', Object.assign(new Error('late'), { code: 'EACCES' }))
+      })
+      return child
+    })
+    await expect(
+      defaultSpawnCommand({
+        file: process.execPath,
+        args: ['-e', 'process.exit(2)'],
+        cwd: process.cwd(),
+        waitForExit: true,
+      }),
+    ).rejects.toMatchObject({ code: TerminalErrorCode.LaunchFailed })
+  })
+
+  it('maps non-ENOENT spawn errors to terminal.launch_failed', async () => {
+    spawnState.spawnMock.mockImplementation((...args: Parameters<typeof spawnState.impl>) => {
+      const child = spawnState.impl(...args)
+      queueMicrotask(() => {
+        child.emit('error', Object.assign(new Error('denied'), { code: 'EACCES' }))
+      })
+      return child
+    })
+    await expect(
+      defaultSpawnCommand({
+        file: process.execPath,
+        args: ['-e', 'process.exit(0)'],
+        cwd: process.cwd(),
+      }),
+    ).rejects.toMatchObject({ code: TerminalErrorCode.LaunchFailed })
+  })
+
+  it('reports an unknown exit code when close has no code', async () => {
+    spawnState.spawnMock.mockImplementation((...args: Parameters<typeof spawnState.impl>) => {
+      const child = spawnState.impl(...args)
+      child.once('spawn', () => {
+        child.emit('close', null, null)
+      })
+      return child
+    })
+    await expect(
+      defaultSpawnCommand({
+        file: process.execPath,
+        args: ['-e', 'process.exit(0)'],
+        cwd: process.cwd(),
+        waitForExit: true,
+      }),
+    ).rejects.toMatchObject({ code: TerminalErrorCode.LaunchFailed })
   })
 })
 

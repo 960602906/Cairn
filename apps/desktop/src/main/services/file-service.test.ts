@@ -448,4 +448,13 @@ describe('file service', () => {
     })
     vi.restoreAllMocks()
   })
+
+  it('defaults to a no-op terminal opener when none is injected', async () => {
+    const root = workspace()
+    const storage = createMemoryStorage()
+    storage.projects.create({ projectId: 'p1', name: 'Demo', path: root })
+    const service = createFileService({ storage })
+
+    await expect(service.openTerminal({ projectId: 'p1' })).resolves.toEqual({})
+  })
 })

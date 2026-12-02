@@ -83,18 +83,35 @@ function installBridge(request: (method: string, params: unknown) => unknown) {
   return handler
 }
 
-function setup({ homeView = view, projects = [project], onOpenFiles = vi.fn() } = {}) {
+function setup({
+  homeView = view,
+  projects = [project],
+  onOpenFiles = vi.fn(),
+  onOpenBackground,
+  extraState = {},
+}: {
+  homeView?: SessionView
+  projects?: readonly ProjectSummary[]
+  onOpenFiles?: () => void
+  onOpenBackground?: () => void
+  extraState?: Record<string, unknown>
+} = {}) {
   const store = createStore<Record<string, unknown>>(() => ({
     projects,
+    ...extraState,
   }))
-  render(
+  const rendered = render(
     <I18nextProvider i18n={i18n}>
       <SessionStoreProvider store={store as never}>
-        <SessionHome view={homeView} onOpenFiles={onOpenFiles} />
+        <SessionHome
+          view={homeView}
+          onOpenFiles={onOpenFiles}
+          {...(onOpenBackground !== undefined ? { onOpenBackground } : {})}
+        />
       </SessionStoreProvider>
     </I18nextProvider>,
   )
-  return { onOpenFiles }
+  return { onOpenFiles, unmount: rendered.unmount }
 }
 
 afterEach(() => {
@@ -192,5 +209,72 @@ describe('SessionHome', () => {
     expect(await screen.findByRole('button', { name: '打开文件树' })).toBeTruthy()
     expect(screen.queryByText('无法读取文件树。')).toBeNull()
     expect(screen.queryByText('正在读取目录…')).toBeNull()
+  })
+
+  it('opens the terminal through the store action when it exists', async () => {
+    const request = installBridge(() => ({ entries: [], truncated: false }))
+    const openTerminal = vi.fn(async () => true)
+    setup({ extraState: { openTerminal } })
+
+    await userEvent.click(await screen.findByRole('button', { name: '在终端中打开' }))
+    expect(openTerminal).toHaveBeenCalledWith('p1')
+    // 有 store action 时不再直连 IPC。
+    expect(request).not.toHaveBeenCalledWith('fs.openTerminal', expect.anything(), undefined)
+  })
+
+  it('counts how many running background tasks are not shown', async () => {
+    installBridge(() => ({ entries: [], truncated: false }))
+    const busyView: SessionView = {
+      ...view,
+      delegations: Array.from({ length: 3 }, (_, index) => ({
+        childRunId: `child-${index}`,
+        parentRunId: 'r1',
+        agent: { id: 'agent-1', version: 1 },
+        task: `任务 ${index}`,
+        workspace: undefined,
+        workspacePath: undefined,
+        budget: undefined,
+        turnId: undefined,
+        createdAt: index,
+        completed: undefined,
+      })),
+    }
+    setup({ homeView: busyView, onOpenBackground: vi.fn() })
+
+    expect(await screen.findByText('还有 1 个')).toBeTruthy()
+  })
+
+  it('ignores tree results that arrive after unmount', async () => {
+    let resolveList: ((value: unknown) => void) | undefined
+    installBridge((method) =>
+      method === 'fs.list'
+        ? new Promise((resolve) => {
+            resolveList = resolve
+          })
+        : {},
+    )
+    const { unmount } = setup()
+    unmount()
+    resolveList?.({
+      entries: [{ path: 'late.ts', name: 'late.ts', kind: 'file', hidden: false }],
+      truncated: false,
+    })
+    // 等回调链跑完：卸载后的结果不再写入状态。
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+
+  it('ignores tree failures that arrive after unmount', async () => {
+    let rejectList: ((reason: unknown) => void) | undefined
+    installBridge((method) =>
+      method === 'fs.list'
+        ? new Promise((_resolve, reject) => {
+            rejectList = reject
+          })
+        : {},
+    )
+    const { unmount } = setup()
+    unmount()
+    rejectList?.(new Error('offline'))
+    await new Promise((resolve) => setTimeout(resolve, 0))
   })
 })
