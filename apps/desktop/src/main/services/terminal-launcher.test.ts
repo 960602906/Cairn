@@ -55,14 +55,15 @@ describe('splitCommandLine', () => {
 describe('createTerminalLauncher (macOS)', () => {
   it('detects installed macOS apps and opens Terminal by default', async () => {
     const spawned: SpawnCommand[] = []
-    // 路径由 macAppExists 用 path.join 拼出，Windows 上分隔符是 `\`，这里同步构造。
+    // 前两处检查用字面量 `/Applications/...`；homeDir 下的路径由 path.join 拼出，
+    // Windows 上分隔符是 `\`，这里同步构造。
     const existing = new Set([
-      path.join('/Applications', 'iTerm.app'),
+      '/Applications/iTerm.app',
       path.join('/Users/tester', 'Applications', 'Ghostty.app'),
-      path.join('/Applications', 'kitty.app'),
-      path.join('/Applications', 'Alacritty.app'),
-      path.join('/Applications', 'WezTerm.app'),
-      path.join('/Applications', 'Warp.app'),
+      '/Applications/kitty.app',
+      '/Applications/Alacritty.app',
+      '/Applications/WezTerm.app',
+      '/Applications/Warp.app',
     ])
     let preference: ExternalTerminalPreset | undefined
 
