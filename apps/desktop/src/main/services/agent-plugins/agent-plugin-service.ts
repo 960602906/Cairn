@@ -131,7 +131,9 @@ const codeOf = (error: unknown): string =>
 
 export function createAgentPluginService(options: AgentPluginServiceOptions): AgentPluginService {
   const provenanceFile = path.join(options.dir, AGENT_PROVENANCE_FILE)
-  const validationContext = options.validationContext ?? (() => ({ knownTools: [], mcpServers: [], mcpTools: [], skillNames: [], hasModel: () => true }))
+  const validationContext =
+    options.validationContext ??
+    (() => ({ knownTools: [], mcpServers: [], mcpTools: [], skillNames: [], hasModel: () => true }))
 
   const readProvenance = (): Record<string, Provenance> => {
     try {
@@ -309,7 +311,10 @@ export function createAgentPluginService(options: AgentPluginServiceOptions): Ag
       const serialized = serialize(parsed.manifest)
       fs.writeFileSync(temp, serialized)
       fs.renameSync(temp, dest)
-      writeProvenance(parsed.manifest.id, source.origin ? { origin: source.origin, sha256: sha256(serialized) } : undefined)
+      writeProvenance(
+        parsed.manifest.id,
+        source.origin ? { origin: source.origin, sha256: sha256(serialized) } : undefined,
+      )
       for (const item of existing) {
         if (path.resolve(item.file) !== path.resolve(dest)) fs.rmSync(item.file, { force: true })
       }

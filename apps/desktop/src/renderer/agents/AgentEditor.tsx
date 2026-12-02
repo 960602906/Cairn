@@ -137,9 +137,7 @@ export function AgentEditor({
 
   const archived = detail?.archived === true
   const pluginAgent =
-    detail?.source === 'official' ||
-    detail?.source === 'third-party' ||
-    detail?.source === 'local'
+    detail?.source === 'official' || detail?.source === 'third-party' || detail?.source === 'local'
   const readonly = detail?.source === 'builtin' || pluginAgent || archived
   const published = detail?.published
   const dirtySections = useMemo(() => {

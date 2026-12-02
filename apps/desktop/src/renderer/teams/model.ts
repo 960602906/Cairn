@@ -45,9 +45,7 @@ export function defaultTeamDraft(
     OFFICIAL_AGENT_EXPLORER_ID,
     OFFICIAL_AGENT_REVIEWER_ID,
     OFFICIAL_AGENT_TESTER_ID,
-  ].filter(
-    (agentId) => ids.has(agentId) && agentId !== coordinator,
-  )
+  ].filter((agentId) => ids.has(agentId) && agentId !== coordinator)
   return {
     name: {},
     description: {},

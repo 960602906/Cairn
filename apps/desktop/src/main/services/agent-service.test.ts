@@ -351,17 +351,17 @@ describe('agent-service drafts and versions', () => {
       expect(detail.published?.id).toBe(summary.agentId)
       expect(detail.validation).toEqual({ ok: true, errors: [], warnings: [] })
     }
-    expect(service.get({ agentId: OFFICIAL_AGENT_REVIEWER_ID }).published?.outputSchema).toMatchObject({
+    expect(
+      service.get({ agentId: OFFICIAL_AGENT_REVIEWER_ID }).published?.outputSchema,
+    ).toMatchObject({
       required: ['issues'],
     })
     expect(service.get({ agentId: OFFICIAL_AGENT_TESTER_ID }).published?.pathPolicy?.write).toEqual(
       expect.arrayContaining(['**/*.{test,spec}.*', '**/tests/**']),
     )
-    expect(service.get({ agentId: BUILTIN_CODER_ID }).published?.delegation?.allowedAgents).toEqual([
-      OFFICIAL_AGENT_EXPLORER_ID,
-      OFFICIAL_AGENT_REVIEWER_ID,
-      OFFICIAL_AGENT_TESTER_ID,
-    ])
+    expect(service.get({ agentId: BUILTIN_CODER_ID }).published?.delegation?.allowedAgents).toEqual(
+      [OFFICIAL_AGENT_EXPLORER_ID, OFFICIAL_AGENT_REVIEWER_ID, OFFICIAL_AGENT_TESTER_ID],
+    )
   })
 
   it('validates delegation targets against published agents only', () => {

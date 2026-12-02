@@ -267,7 +267,8 @@ export const withCoderDelegation = (
   definition: AgentDefinition,
   installedAgentIds: readonly string[],
 ): AgentDefinition => {
-  if (definition.id !== BUILTIN_CODER_ID || definition.delegation?.enabled !== true) return definition
+  if (definition.id !== BUILTIN_CODER_ID || definition.delegation?.enabled !== true)
+    return definition
   const allowedAgents = coderDelegationAllowlist(installedAgentIds)
   if (allowedAgents.length === 0) {
     return {

@@ -59,7 +59,9 @@ export interface AgentCatalogService {
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
 
-export function createAgentCatalogService(options: AgentCatalogServiceOptions): AgentCatalogService {
+export function createAgentCatalogService(
+  options: AgentCatalogServiceOptions,
+): AgentCatalogService {
   const files = options.files ?? OFFICIAL_AGENT_CATALOG.files
   const page = options.page ?? OFFICIAL_AGENT_CATALOG.page
   const official = files === OFFICIAL_AGENT_CATALOG.files

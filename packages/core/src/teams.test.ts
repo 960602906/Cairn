@@ -35,9 +35,14 @@ const officialAgents = officialAgentTemplates().map(({ id, fields }) => ({
 
 const context: TeamValidationContext = {
   agent: (agentId) =>
-    [BUILTIN_CODER, ...officialAgents, BUILTIN_EXPLORER, BUILTIN_REVIEWER, BUILTIN_TESTER, noDelegation].find(
-      (agent) => agent.id === agentId,
-    ),
+    [
+      BUILTIN_CODER,
+      ...officialAgents,
+      BUILTIN_EXPLORER,
+      BUILTIN_REVIEWER,
+      BUILTIN_TESTER,
+      noDelegation,
+    ].find((agent) => agent.id === agentId),
 }
 
 const delegateTeam: TeamDraftFields = {

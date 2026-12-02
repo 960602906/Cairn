@@ -45,7 +45,7 @@ const agents = () => {
         schemaVersion: 1 as const,
       },
     ]),
-  ] as [string, (typeof BUILTIN_CODER) | object][])
+  ] as [string, typeof BUILTIN_CODER | object][])
   return {
     agentExists: vi.fn((id: string) => published.has(id)),
     importPublishedFromPlugin: vi.fn(() => ({ imported: true, agentId: 'x' })),

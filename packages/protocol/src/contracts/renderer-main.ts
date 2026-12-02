@@ -103,11 +103,7 @@ import {
   TeamPluginInstallAgentPreview,
   TeamPluginSkipped,
 } from '../teams.js'
-import {
-  AgentCatalogItem,
-  AgentPluginInfo,
-  AgentPluginSkipped,
-} from '../agent-plugins.js'
+import { AgentCatalogItem, AgentPluginInfo, AgentPluginSkipped } from '../agent-plugins.js'
 import { UpdateStatus, UpdateVersion } from '../update.js'
 import { AutoFixStatus, AutoFixTrigger, WatchRepo } from '../github.js'
 import {

@@ -20,27 +20,26 @@ export const AGENT_PLUGIN_ID_PATTERN = PROVIDER_PLUGIN_ID_PATTERN
 
 const AgentPluginId = z.string().regex(AGENT_PLUGIN_ID_PATTERN)
 
-export const AgentPluginManifest = z
-  .object({
-    schemaVersion: z.literal(AGENT_PLUGIN_SCHEMA_VERSION),
-    type: PluginType.optional(),
-    id: AgentPluginId,
-    /** 目录 envelope 显示名（zh-CN 字符串，与官方目录一致）。 */
-    name: z.string().trim().min(1).max(80),
-    author: PluginAuthor.optional(),
-    source: PluginSourceClaim.optional(),
-    version: z.string().max(32).optional(),
-    description: z.string().max(280).optional(),
-    homepage: z
-      .string()
-      .max(2048)
-      .regex(/^https:\/\/[^\s/?#@]+(?:[/?#]\S*)?$/i)
-      .optional(),
-    icon: IconRef.optional(),
-    agent: AgentDraftFields,
-    /** JSON Schema 引用（官方目录）；不参与运行时逻辑。 */
-    $schema: z.string().max(2048).optional(),
-  })
+export const AgentPluginManifest = z.object({
+  schemaVersion: z.literal(AGENT_PLUGIN_SCHEMA_VERSION),
+  type: PluginType.optional(),
+  id: AgentPluginId,
+  /** 目录 envelope 显示名（zh-CN 字符串，与官方目录一致）。 */
+  name: z.string().trim().min(1).max(80),
+  author: PluginAuthor.optional(),
+  source: PluginSourceClaim.optional(),
+  version: z.string().max(32).optional(),
+  description: z.string().max(280).optional(),
+  homepage: z
+    .string()
+    .max(2048)
+    .regex(/^https:\/\/[^\s/?#@]+(?:[/?#]\S*)?$/i)
+    .optional(),
+  icon: IconRef.optional(),
+  agent: AgentDraftFields,
+  /** JSON Schema 引用（官方目录）；不参与运行时逻辑。 */
+  $schema: z.string().max(2048).optional(),
+})
 export type AgentPluginManifest = z.infer<typeof AgentPluginManifest>
 
 /** 已安装的 Agent 插件（界面用）。 */

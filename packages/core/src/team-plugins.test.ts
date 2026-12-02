@@ -21,8 +21,7 @@ const officialAgents = officialAgentTemplates().map(({ id, fields }) => ({
 }))
 
 const validationContext: TeamValidationContext = {
-  agent: (agentId) =>
-    [BUILTIN_CODER, ...officialAgents].find((agent) => agent.id === agentId),
+  agent: (agentId) => [BUILTIN_CODER, ...officialAgents].find((agent) => agent.id === agentId),
 }
 
 describe('team template plugins (ADR-0055)', () => {

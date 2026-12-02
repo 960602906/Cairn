@@ -606,12 +606,11 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
       const storageIds = storage.agents.list().map((record) => record.agentId)
       const storageSet = new Set(storageIds)
       const pluginIds =
-        plugins?.list().plugins.map((plugin) => plugin.id).filter((id) => !storageSet.has(id)) ?? []
-      const all = [
-        ...BUILTIN_AGENTS.map((agent) => agent.id),
-        ...storageIds,
-        ...pluginIds,
-      ]
+        plugins
+          ?.list()
+          .plugins.map((plugin) => plugin.id)
+          .filter((id) => !storageSet.has(id)) ?? []
+      const all = [...BUILTIN_AGENTS.map((agent) => agent.id), ...storageIds, ...pluginIds]
       const query = input.query?.trim().toLowerCase()
       const agents = all
         .map(summaryOf)

@@ -2,11 +2,7 @@ import { officialAgentTemplates } from './agents.js'
 
 const bundledAgents = officialAgentTemplates().map(({ id, fields }) => ({ id, ...fields }))
 
-const agentPluginText = (
-  id: string,
-  name: string,
-  description: string,
-): string =>
+const agentPluginText = (id: string, name: string, description: string): string =>
   `${JSON.stringify(
     {
       schemaVersion: 1,
