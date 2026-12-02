@@ -124,4 +124,120 @@ describe('createThemeCatalogService', () => {
       okCatalog.install({ id: 'prism-optical', sha256: '0'.repeat(64) }),
     ).rejects.toMatchObject({ code: 'providers.catalog.changed' })
   })
+
+  it('covers url/path/default resolution, origin downgrades, icon resolution, cache hit, and too_large', async () => {
+    const plugins = createThemePluginService({ dir: path.join(root, 'theme-plugins-extra') })
+    const thirdPartyJson = JSON.stringify({
+      schemaVersion: 1,
+      type: 'theme',
+      id: 'community-pack',
+      name: 'Community Pack',
+      author: 'Alice',
+      source: 'third-party',
+      version: '1.0.0',
+      themes: [
+        {
+          id: 'warm',
+          name: 'Warm',
+          appearance: 'light',
+          tokens: { '--paper': '#faf8f4' },
+        },
+      ],
+    })
+    const richIndex = JSON.stringify({
+      schemaVersion: 1,
+      plugins: [
+        {
+          type: 'theme',
+          id: 'prism-optical',
+          name: 'Prism Optical',
+          author: 'Cairn',
+          source: 'official',
+          version: '1.0.0',
+          icon: 'icons/prism.svg',
+          url: 'https://catalog.example/themes/prism-optical.json',
+        },
+        {
+          type: 'theme',
+          id: 'community-pack',
+          name: 'Community Pack',
+          author: 'Alice',
+          source: 'official',
+          version: '1.0.0',
+          path: 'themes/community-pack.json',
+        },
+        {
+          type: 'theme',
+          id: 'default-loc',
+          name: 'Default Loc',
+          version: '1.0.0',
+        },
+        {
+          type: 'theme',
+          id: 'outside-repo',
+          name: 'Outside',
+          url: 'https://evil.example/a.json',
+        },
+        {
+          type: 'theme',
+          id: 'bad-rel',
+          name: 'Bad Rel',
+          url: '../escape.json',
+        },
+      ],
+    })
+
+    let indexHits = 0
+    const catalog = createThemeCatalogService({
+      plugins,
+      files: 'https://catalog.example/',
+      now: () => 1000,
+      fetch: async (input) => {
+        const url = String(input)
+        if (url.endsWith('/index.json')) {
+          indexHits += 1
+          return new Response(richIndex, { status: 200 })
+        }
+        if (url.endsWith('/themes/community-pack.json')) {
+          return new Response(thirdPartyJson, { status: 200 })
+        }
+        return new Response(THEME_JSON, { status: 200 })
+      },
+    })
+
+    const first = await catalog.list()
+    const second = await catalog.list()
+    expect(indexHits).toBe(1)
+    expect(second.plugins.map((p) => p.id)).toEqual([
+      'prism-optical',
+      'community-pack',
+      'default-loc',
+    ])
+    expect(first.plugins[0]?.icon).toBe('https://catalog.example/icons/prism.svg')
+
+    // Entry claims official, file claims third-party -> downgraded to third-party
+    const preview = await catalog.preview({ id: 'community-pack' })
+    expect(preview.plugin.origin).toBe('third-party')
+
+    // Fresh catalog without cached download re-downloads on install
+    const freshCatalog = createThemeCatalogService({
+      plugins,
+      files: 'http://127.0.0.1:9999/',
+      fetch: async (input) => {
+        const url = String(input)
+        if (url.endsWith('/index.json')) return new Response(richIndex, { status: 200 })
+        return new Response(thirdPartyJson, { status: 200 })
+      },
+    })
+    const installed = await freshCatalog.install({ id: 'community-pack', sha256: preview.sha256 })
+    expect(installed.installed).toBe(true)
+
+    // Oversized index triggers providers.catalog.invalid
+    const hugeCatalog = createThemeCatalogService({
+      plugins,
+      files: 'http://127.0.0.1:9999/',
+      fetch: async () => new Response('x'.repeat(600 * 1024), { status: 200 }),
+    })
+    await expect(hugeCatalog.list()).rejects.toMatchObject({ code: 'providers.catalog.invalid' })
+  })
 })

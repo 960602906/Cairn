@@ -15,6 +15,7 @@ import type { MainApi } from '../api.js'
 import { createSessionStore } from '../session-store.js'
 import { SessionStoreProvider } from '../store-context.js'
 import { ThemeSync } from '../ThemeSync.js'
+import { GeneralSettings } from './GeneralSettings.js'
 import { ThemePluginsSection } from './ThemePluginsSection.js'
 
 afterEach(cleanup)
@@ -261,5 +262,83 @@ describe('ThemePluginsSection', () => {
     expect(await screen.findByText(/已安装同 ID 的主题插件/)).toBeTruthy()
     await user.click(screen.getByRole('button', { name: '安装' }))
     await waitFor(() => expect(screen.queryByText('安装主题插件「Prism Optical」')).toBeNull())
+    cleanup()
+
+    // Reinstall state (same version), refresh button, and unmatched themePlugin fallback in ThemeSync
+    const sameVersionCatalog: ProviderCatalogItem[] = [{ ...CATALOG_ITEMS[0]!, version: '1.0.0' }]
+    setup({
+      plugins: [OFFICIAL_PLUGIN],
+      catalog: sameVersionCatalog,
+      initialThemePlugin: 'prism-optical.missing-theme',
+    })
+    await user.click(screen.getByRole('button', { name: '主题市场' }))
+    expect(await screen.findByRole('button', { name: '重新安装' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: '刷新目录' }))
+    expect(await screen.findByRole('button', { name: '重新安装' })).toBeTruthy()
+  })
+
+  it('clears single-mode theme plugin when selecting built-in theme, but preserves adaptive theme', async () => {
+    const updates: SettingsPatch[] = []
+    let settings: Settings = {
+      locale: 'zh-CN',
+      providers: [],
+      theme: 'system',
+      themePlugin: 'prism-optical.obsidian-dark',
+    }
+    const request = vi.fn(async (method: string, params: unknown) => {
+      if (method === 'settings.get') return settings
+      if (method === 'settings.update') {
+        const patch = params as SettingsPatch
+        updates.push(patch)
+        const { themePlugin, ...rest } = patch
+        settings = { ...settings, ...rest } as Settings
+        if (themePlugin !== undefined) {
+          const { themePlugin: _, ...without } = settings
+          settings = themePlugin === null ? without : { ...without, themePlugin }
+        }
+        return settings
+      }
+      if (method === 'themePlugin.list') return { plugins: [OFFICIAL_PLUGIN], skipped: [] }
+      if (method === 'settings.shell') return { detected: 'zsh', options: ['auto'] }
+      if (method === 'sandbox.status') {
+        return {
+          platform: 'darwin',
+          mechanism: 'seatbelt',
+          policy: { profile: 'workspace-write', network: 'none' },
+          unavailable: 'deny',
+          capability: {
+            available: true,
+            supported: true,
+            mechanism: 'seatbelt',
+            networkIsolated: true,
+            checks: {},
+          },
+        }
+      }
+      return {}
+    })
+    const store = createSessionStore({
+      ready: async () => undefined,
+      request: request as MainApi['request'],
+      on: () => () => undefined,
+    })
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider store={store}>
+          <GeneralSettings />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+
+    // Single-mode dark plugin active -> clicking built-in light clears themePlugin
+    await screen.findByRole('button', { name: /Obsidian Dark/ })
+    fireEvent.click(screen.getByRole('radio', { name: /浅色/ }))
+    await waitFor(() => expect(updates.at(-1)).toEqual({ theme: 'light', themePlugin: null }))
+
+    // Switch to adaptive plugin -> clicking built-in dark keeps themePlugin
+    fireEvent.click(screen.getByRole('button', { name: /Prism Adaptive/ }))
+    await waitFor(() => expect(updates.at(-1)).toEqual({ themePlugin: 'prism-optical.adaptive' }))
+    fireEvent.click(screen.getByRole('radio', { name: /深色/ }))
+    await waitFor(() => expect(updates.at(-1)).toEqual({ theme: 'dark' }))
   })
 })

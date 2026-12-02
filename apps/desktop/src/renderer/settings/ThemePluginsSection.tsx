@@ -44,7 +44,6 @@ import { useErrorText } from './providers/shared.js'
 interface ThemePreview {
   readonly plugin: ThemePluginInfo
   readonly replaces: boolean
-  readonly origin: 'catalog' | 'file'
   readonly install: () => Promise<{ readonly ok: true } | { readonly ok: false; error: ErrorInfo }>
 }
 
@@ -137,11 +136,7 @@ function ThemePreviewDialog({
           </DialogTitle>
           {preview && <OriginBadge origin={preview.plugin.origin} />}
         </div>
-        <DialogDescription>
-          {preview?.origin === 'catalog'
-            ? t('general.themePlugins.previewFromCatalog')
-            : t('general.themePlugins.previewFromFile')}
-        </DialogDescription>
+        <DialogDescription>{t('general.themePlugins.previewFromCatalog')}</DialogDescription>
         {preview && (preview.plugin.author || preview.plugin.homepage) && (
           <div className="mt-2 flex items-center gap-1.5 text-note text-muted">
             {preview.plugin.author && (
@@ -241,7 +236,6 @@ function OfficialThemeCatalog({
     onPreview({
       plugin,
       replaces,
-      origin: 'catalog',
       install: async () => {
         const res = await installPlugin(item.id, sha256)
         return res.ok ? { ok: true } : { ok: false, error: res.error }

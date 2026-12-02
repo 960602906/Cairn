@@ -101,5 +101,16 @@ describe('createThemePluginService', () => {
     expect(() => service.install({ path: dir })).toThrow()
     expect(() => service.remove({ id: 'BAD ID' })).toThrow()
     expect(() => service.remove({ id: 'nonexistent' })).toThrow()
+
+    // Oversized file rejected
+    const bigFile = path.join(root, 'big.json')
+    fs.writeFileSync(bigFile, 'x'.repeat(300 * 1024))
+    expect(() => service.install({ path: bigFile })).toThrow()
+
+    // Non-existent dir lists empty cleanly
+    expect(createThemePluginService({ dir: path.join(root, 'never-created') }).list()).toEqual({
+      plugins: [],
+      skipped: [],
+    })
   })
 })
