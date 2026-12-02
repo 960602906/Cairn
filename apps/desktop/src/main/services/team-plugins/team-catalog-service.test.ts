@@ -5,7 +5,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BUILTIN_CODER, BUILTIN_EXPLORER, BUILTIN_REVIEWER } from '@cairn/core'
 import { RpcError } from '@cairn/protocol'
-import { TEAM_REVIEW_LOOP_PLUGIN_TEXT } from '../../../../../../packages/core/src/team-plugins.fixture.js'
+import { TEAM_REVIEW_LOOP_PLUGIN_TEXT } from '@cairn/core'
 import { createTeamCatalogService, OFFICIAL_TEAM_CATALOG } from './team-catalog-service.js'
 import { createTeamPluginService } from './team-plugin-service.js'
 

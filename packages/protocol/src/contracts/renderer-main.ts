@@ -101,7 +101,6 @@ import {
   TeamDraftInput,
   TeamPluginInfo,
   TeamPluginInstallAgentPreview,
-  TeamPluginManifest,
   TeamPluginSkipped,
 } from '../teams.js'
 import { UpdateStatus, UpdateVersion } from '../update.js'

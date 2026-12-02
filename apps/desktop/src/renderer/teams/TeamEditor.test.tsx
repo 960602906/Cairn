@@ -1111,14 +1111,14 @@ describe('TeamEditor', () => {
     expect(screen.getByText(/已归档的模板只读/)).toBeDefined()
   })
 
-  it('内置模板只读：只提供复制副本', async () => {
+  it('官方插件团队只读：只提供复制副本', async () => {
     const template = BUILTIN_TEAMS[0]!
     const { store, calls } = setup({
       team: {
-        teamId: template.id,
+        teamId: 'team-review-loop',
         source: 'official',
         archived: false,
-        published: template,
+        published: { ...template, id: 'team-review-loop' },
         validation: { ok: true, errors: [], warnings: [] },
       },
       versions: [
@@ -1132,8 +1132,8 @@ describe('TeamEditor', () => {
         },
       ],
     })
-    await renderEditor(store, { teamId: template.id })
-    await waitFor(() => expect(screen.getByText(/已安装的插件/)).toBeDefined())
+    await renderEditor(store, { teamId: 'team-review-loop' })
+    await waitFor(() => expect(screen.getByText(/插件团队只读/)).toBeDefined())
     // 标题区标出来源；只读模板没有保存、发布与归档入口，只留复制副本；表单本身也不可编辑。
     expect(screen.getByText('官方')).toBeDefined()
     expect(screen.getByLabelText('中文名称').closest('fieldset')?.disabled).toBe(true)

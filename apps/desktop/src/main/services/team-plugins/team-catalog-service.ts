@@ -14,6 +14,7 @@ import {
   TEAM_PLUGIN_TYPE,
   type TeamCatalogItem,
   type TeamPluginInfo,
+  type TeamPluginInstallAgentPreview,
 } from '@cairn/protocol'
 import type { TeamPluginService } from './team-plugin-service.js'
 import { SafeFetchError, safeFetch } from '../safe-fetch.js'
@@ -49,13 +50,13 @@ export interface TeamCatalogService {
     replaces: boolean
     sha256: string
     plugin: TeamPluginInfo
-    agents: import('@cairn/protocol').TeamPluginInstallAgentPreview
+    agents: TeamPluginInstallAgentPreview
   }>
   install(input: { id: string; sha256: string; replaceAgents?: boolean | undefined }): Promise<{
     installed: boolean
     replaces: boolean
     plugin: TeamPluginInfo
-    agents: import('@cairn/protocol').TeamPluginInstallAgentPreview
+    agents: TeamPluginInstallAgentPreview
   }>
 }
 
@@ -68,7 +69,10 @@ export function createTeamCatalogService(options: TeamCatalogServiceOptions): Te
   const now = options.now ?? Date.now
   const indexUrl = `${files}index.json`
   let index:
-    | { at: number; entries: (ProviderCatalogIndexEntry & { file: string; teamName?: LocalizedText })[] }
+    | {
+        at: number
+        entries: (ProviderCatalogIndexEntry & { file: string; teamName?: LocalizedText })[]
+      }
     | undefined
 
   const indexNameFallback = (name: string): LocalizedText => {
@@ -204,11 +208,15 @@ export function createTeamCatalogService(options: TeamCatalogServiceOptions): Te
       let fetched = downloads.get(id)
       if (fetched?.sha256 !== expected) fetched = await download(id)
       if (fetched.sha256 !== expected) throw new RpcError(TeamCatalogErrorCode.Changed, { id })
-      const result = options.plugins.installText(fetched.text, {
-        base: indexUrl,
-        expectId: id,
-        origin: fetched.origin,
-      }, { replaceAgents })
+      const result = options.plugins.installText(
+        fetched.text,
+        {
+          base: indexUrl,
+          expectId: id,
+          origin: fetched.origin,
+        },
+        { replaceAgents },
+      )
       downloads.delete(id)
       return result
     },

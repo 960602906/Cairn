@@ -249,7 +249,6 @@ export function createCatalogSlice({
 
     unarchiveTeam: (teamId) => run(() => api.request('team.unarchive', { teamId })),
 
-    exportTeam: async (teamId) =>
-      (await run(() => api.request('team.export', { teamId })))?.json,
+    exportTeam: async (teamId) => (await run(() => api.request('team.export', { teamId })))?.json,
   }
 }

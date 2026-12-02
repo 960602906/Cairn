@@ -37,7 +37,7 @@
   "editor.unarchive": "取消归档",
   "editor.archivedHint": "已归档的模板只读，可以复制为副本；取消归档后可以继续编辑、发布，并在会话里选用。",
   "editor.builtinHint": "内置模板只读，发布后即可在会话里选用；要修改请点「复制为副本」，副本可以编辑和发布。",
-  "editor.pluginHint": "该团队模板来自已安装的插件，只读。可复制后编辑，或从插件市场更新。",
+  "editor.pluginHint": "插件团队只读，随目录更新；要修改请点「复制为副本」。",
   "editor.exportPlugin": "导出为插件 JSON",
   "source.builtin": "内置",
   "source.official": "官方",

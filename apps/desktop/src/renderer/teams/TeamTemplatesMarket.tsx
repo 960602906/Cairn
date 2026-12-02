@@ -155,7 +155,15 @@ export function TeamPluginPreviewDialog({
 
   return (
     <Dialog open={preview !== undefined} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent icon={preview ? <TeamPluginIcon icon={preview.plugin.icon} /> : null}>
+      <DialogContent
+        icon={
+          preview ? (
+            <TeamPluginIcon
+              {...(preview.plugin.icon === undefined ? {} : { icon: preview.plugin.icon })}
+            />
+          ) : null
+        }
+      >
         <div className="flex items-center gap-2">
           <DialogTitle>{t('plugin.previewTitle', { name: title })}</DialogTitle>
           {preview && <TeamOriginBadge source={preview.plugin.origin} />}
@@ -182,17 +190,15 @@ export function TeamPluginPreviewDialog({
               })}
             </p>
             <p className="mt-1 line-clamp-3 text-[12px] leading-relaxed text-muted">
-              {localized(
-                preview.plugin.team.description,
-                i18n.language,
-                t('editor.untitled'),
-              )}
+              {localized(preview.plugin.team.description, i18n.language, t('editor.untitled'))}
             </p>
           </div>
         )}
         {preview && preview.agents.toImport.length > 0 && (
           <section className="mt-4" aria-label={t('plugin.agentsToImport')}>
-            <h3 className="px-1 text-[11.5px] font-medium text-muted">{t('plugin.agentsToImport')}</h3>
+            <h3 className="px-1 text-[11.5px] font-medium text-muted">
+              {t('plugin.agentsToImport')}
+            </h3>
             <p className="px-1 text-note text-muted">{t('plugin.agentImportHint')}</p>
             <ul className="mt-1.5 flex max-h-40 flex-col gap-1 overflow-y-auto">
               {preview.agents.toImport.map((agent) => (
@@ -212,7 +218,9 @@ export function TeamPluginPreviewDialog({
         )}
         {preview && preview.agents.existing.length > 0 && (
           <section className="mt-3" aria-label={t('plugin.agentsExisting')}>
-            <h3 className="px-1 text-[11.5px] font-medium text-muted">{t('plugin.agentsExisting')}</h3>
+            <h3 className="px-1 text-[11.5px] font-medium text-muted">
+              {t('plugin.agentsExisting')}
+            </h3>
             <p className="px-1 text-note text-muted">{t('plugin.agentExistingHint')}</p>
             <ul className="mt-1.5 flex flex-col gap-1">
               {preview.agents.existing.map((agentId) => (
@@ -263,9 +271,7 @@ export function TeamCatalogErrorBanner({
       className="flex flex-wrap items-center gap-2 rounded-[9px] bg-danger-soft px-2.5 py-2 text-note text-danger"
     >
       <TriangleAlert className="size-3.5 shrink-0" />
-      <span className="min-w-0 flex-1">
-        {t('catalog.failed', { reason: errorText(error) })}
-      </span>
+      <span className="min-w-0 flex-1">{t('catalog.failed', { reason: errorText(error) })}</span>
       <Button size="sm" variant="ghost" className="h-7" onClick={() => void onRetry()}>
         <RefreshCw />
         {t('catalog.retry')}
@@ -360,9 +366,7 @@ export function TeamMarketButton({
   const installedById = useMemo(
     () =>
       new Map(
-        installedTeams
-          .filter((team) => team.source !== 'user')
-          .map((team) => [team.teamId, team]),
+        installedTeams.filter((team) => team.source !== 'user').map((team) => [team.teamId, team]),
       ),
     [installedTeams],
   )
@@ -497,13 +501,15 @@ export function TeamMarketButton({
                             key={item.id}
                             className="flex items-center gap-2.5 rounded-[9px] bg-sunk px-2.5 py-2"
                           >
-                            <TeamPluginIcon icon={item.icon} />
+                            <TeamPluginIcon
+                              {...(item.icon === undefined ? {} : { icon: item.icon })}
+                            />
                             <span className="min-w-0 flex-1">
                               <span className="flex min-w-0 items-center gap-1.5 text-[13px] font-medium text-fg">
                                 <span className="truncate">{name}</span>
                                 {item.version && (
                                   <span className="shrink-0 font-normal text-faint">
-                                    v{item.version}
+                                    {t('version', { version: item.version })}
                                   </span>
                                 )}
                                 {group === 'official' && <TeamOriginBadge source="official" />}

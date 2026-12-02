@@ -37,7 +37,7 @@
   "editor.unarchive": "Unarchive",
   "editor.archivedHint": "Archived templates are read-only. Duplicate one for an editable copy, or unarchive to edit, publish, and use in sessions again.",
   "editor.builtinHint": "Built-in templates are read-only and can be used in sessions as-is. Choose \"Duplicate\" to create an editable copy.",
-  "editor.pluginHint": "This team template comes from an installed plugin and is read-only. Duplicate it to edit, or update it from the plugin market.",
+  "editor.pluginHint": "Plugin teams are read-only and update with the catalog. Choose \"Duplicate\" to edit.",
   "editor.exportPlugin": "Export as plugin JSON",
   "source.builtin": "Built-in",
   "source.official": "Official",

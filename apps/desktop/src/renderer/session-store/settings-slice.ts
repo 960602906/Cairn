@@ -179,8 +179,7 @@ export function createSettingsSlice({
       return outcome
     },
 
-    syncTeamCatalog: () =>
-      requestOutcome(() => api.request('teamCatalog.sync', {})),
+    syncTeamCatalog: () => requestOutcome(() => api.request('teamCatalog.sync', {})),
 
     loadTeamCatalog: () => requestOutcome(() => api.request('teamCatalog.list', {})),
 
@@ -188,9 +187,7 @@ export function createSettingsSlice({
       requestOutcome(() => api.request('teamCatalog.preview', { id })),
 
     async installTeamCatalogPlugin(id, sha256) {
-      const outcome = await requestOutcome(() =>
-        api.request('teamCatalog.install', { id, sha256 }),
-      )
+      const outcome = await requestOutcome(() => api.request('teamCatalog.install', { id, sha256 }))
       if (outcome.ok) await get().refreshTeams(true)
       return outcome
     },
@@ -199,10 +196,7 @@ export function createSettingsSlice({
 
     async installTeamPlugin(path, confirm) {
       const outcome = await requestOutcome<TeamPluginInstall>(() =>
-        api.request(
-          'teamPlugin.install',
-          confirm ? { path, confirm } : { path },
-        ),
+        api.request('teamPlugin.install', confirm ? { path, confirm } : { path }),
       )
       if (outcome.ok && outcome.result.installed) await get().refreshTeams(true)
       return outcome

@@ -7,8 +7,10 @@ import {
   BUILTIN_TEAM_REVIEW_LOOP_ID,
   BUILTIN_TEAMS,
   TEAM_REVIEW_LOOP_ID,
-  mapLegacyTeamId,
   BUILTIN_TESTER,
+  parseTeamPlugin,
+  teamPluginInfo,
+  TEAM_REVIEW_LOOP_PLUGIN_TEXT,
 } from '@cairn/core'
 import { RpcError, type AgentDefinition, type TeamDraftInput } from '@cairn/protocol'
 import { createMemoryStorage } from '@cairn/storage'
@@ -411,13 +413,29 @@ describe('团队模板命令（M7-09）', () => {
   })
 })
 
-describe('内置团队模板', () => {
-  it('默认列表里排在最前，标记为内置并可直接选用', () => {
-    const { service } = setup()
+function setupWithOfficialReviewLoop() {
+  const base = setup()
+  const manifest = parseTeamPlugin(TEAM_REVIEW_LOOP_PLUGIN_TEXT)
+  const info = teamPluginInfo(manifest, 'official')
+  const plugins = {
+    list: () => ({ plugins: [info], skipped: [] }),
+    get: (id: string) => (id === TEAM_REVIEW_LOOP_ID ? manifest : undefined),
+  }
+  const service = createTeamService({
+    storage: base.storage,
+    events: base.events,
+    agents: base.agents as never,
+    plugins: plugins as never,
+    sessions: { refreshTeam: () => undefined },
+  })
+  return { ...base, service, manifest, plugins }
+}
+
+describe('官方插件团队模板', () => {
+  it('已安装插件排在列表前部，标记为官方并可直接选用（含旧 id 映射）', () => {
+    const { service } = setupWithOfficialReviewLoop()
     const { teams } = service.list({})
-    expect(teams.slice(0, BUILTIN_TEAMS.length).map((team) => team.teamId)).toEqual(
-      BUILTIN_TEAMS.map((team) => mapLegacyTeamId(team.id)),
-    )
+    expect(teams[0]?.teamId).toBe(TEAM_REVIEW_LOOP_ID)
     expect(teams[0]).toMatchObject({
       source: 'official',
       status: 'published',
@@ -432,15 +450,16 @@ describe('内置团队模板', () => {
   })
 
   it('详情与版本可读，校验通过且没有草稿', () => {
-    const { service } = setup()
-    const team = BUILTIN_TEAMS[0]!
-    const detail = service.get({ teamId: team.id })
+    const { service } = setupWithOfficialReviewLoop()
+    const detail = service.get({ teamId: TEAM_REVIEW_LOOP_ID })
     expect(detail).toMatchObject({ source: 'official', archived: false })
-    expect(detail.published?.id).toBe(team.id)
+    expect(detail.published?.id).toBe(TEAM_REVIEW_LOOP_ID)
     expect(detail.draft).toBeUndefined()
     expect(detail.validation).toEqual({ ok: true, errors: [], warnings: [] })
     expect(
-      service.versions({ teamId: BUILTIN_TEAM_REVIEW_LOOP_ID }).versions.map((entry) => entry.version),
+      service
+        .versions({ teamId: BUILTIN_TEAM_REVIEW_LOOP_ID })
+        .versions.map((entry) => entry.version),
     ).toEqual([1])
     expect(() => service.get({ teamId: TEAM_REVIEW_LOOP_ID, version: 9 })).toThrowError(
       expect.objectContaining({ code: 'team.not_found' }),
@@ -448,20 +467,25 @@ describe('内置团队模板', () => {
   })
 
   it('只读：保存、发布、归档都返回 team.readonly，复制副本另存为用户模板', () => {
-    const { service } = setup()
-    const team = BUILTIN_TEAMS[0]!
+    const { service } = setupWithOfficialReviewLoop()
     const readonly = expect.objectContaining({ code: 'team.readonly' })
-    expect(() => service.saveDraft({ definition: { id: team.id, ...draft() } })).toThrowError(
-      readonly,
-    )
-    expect(() => service.publish({ teamId: team.id })).toThrowError(readonly)
-    expect(() => service.archive({ teamId: team.id })).toThrowError(readonly)
-    expect(() => service.unarchive({ teamId: team.id })).toThrowError(readonly)
+    expect(() =>
+      service.saveDraft({ definition: { id: TEAM_REVIEW_LOOP_ID, ...draft() } }),
+    ).toThrowError(readonly)
+    expect(() => service.publish({ teamId: TEAM_REVIEW_LOOP_ID })).toThrowError(readonly)
+    expect(() => service.archive({ teamId: TEAM_REVIEW_LOOP_ID })).toThrowError(readonly)
+    expect(() => service.unarchive({ teamId: TEAM_REVIEW_LOOP_ID })).toThrowError(readonly)
 
     const copy = service.saveDraft({
       definition: { ...draft(), name: { 'zh-CN': '我的审查小组' } },
     })
     expect(copy.source).toBe('user')
     expect(copy.teamId).toMatch(/^user\.team-/)
+  })
+
+  it('未安装插件时旧 id 不可用', () => {
+    const { service } = setup()
+    expect(service.resolveTeam(BUILTIN_TEAM_REVIEW_LOOP_ID)).toBeUndefined()
+    expect(service.list({}).teams.every((team) => team.teamId !== TEAM_REVIEW_LOOP_ID)).toBe(true)
   })
 })

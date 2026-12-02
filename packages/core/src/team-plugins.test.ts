@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  BUILTIN_CODER,
-  BUILTIN_EXPLORER,
-  BUILTIN_REVIEWER,
-  BUILTIN_TESTER,
-} from './agents.js'
+import { BUILTIN_CODER, BUILTIN_EXPLORER, BUILTIN_REVIEWER, BUILTIN_TESTER } from './agents.js'
 import { TEAM_REVIEW_LOOP_PLUGIN_TEXT } from './team-plugins.fixture.js'
 import {
   parseTeamPlugin,

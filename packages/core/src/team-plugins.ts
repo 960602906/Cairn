@@ -7,7 +7,6 @@ import {
   TeamPluginManifest,
   type AgentTeam,
   type PluginOrigin,
-  type TeamDraftFields,
   type TeamPluginInfo,
   type TeamSource,
 } from '@cairn/protocol'
