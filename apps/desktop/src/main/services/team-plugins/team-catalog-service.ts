@@ -71,6 +71,14 @@ export function createTeamCatalogService(options: TeamCatalogServiceOptions): Te
     | { at: number; entries: (ProviderCatalogIndexEntry & { file: string; teamName?: LocalizedText })[] }
     | undefined
 
+  const indexNameFallback = (name: string): LocalizedText => {
+    const parts = name.split(/\s*\/\s*/)
+    if (parts.length >= 2) {
+      return { 'zh-CN': parts[0]!.trim(), 'en-US': parts[parts.length - 1]!.trim() }
+    }
+    return { 'zh-CN': name, 'en-US': name }
+  }
+
   const teamNameOf = (raw: unknown): LocalizedText | undefined => {
     const parsed = LocalizedText.safeParse((raw as { teamName?: unknown } | null)?.teamName)
     return parsed.success ? parsed.data : undefined
@@ -167,12 +175,7 @@ export function createTeamCatalogService(options: TeamCatalogServiceOptions): Te
     async list() {
       const plugins = (await entries()).map((entry): TeamCatalogItem => {
         const icon = entry.icon === undefined ? undefined : resolveAssetUrl(entry.icon, indexUrl)
-        const name =
-          entry.teamName ??
-          ({
-            'en-US': entry.name,
-            'zh-CN': entry.name,
-          } satisfies LocalizedText)
+        const name = entry.teamName ?? indexNameFallback(entry.name)
         return {
           id: entry.id,
           name,

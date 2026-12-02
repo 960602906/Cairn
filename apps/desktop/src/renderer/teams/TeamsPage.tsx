@@ -6,13 +6,14 @@
 import { UsersRound } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { AgentTeamSummary } from '@cairn/protocol'
+import type { AgentTeamSummary, ErrorInfo } from '@cairn/protocol'
 import { DraftStatusBadge } from '../agents/DraftEntityBadge.js'
 import { localized, matchesLocalizedQuery, resolveAgentName } from '../agents/model.js'
 import { SettingsCard, SettingsEmpty } from '../settings/Field.js'
 import { useSessionStore } from '../store-context.js'
 import { Badge, SearchInput, SegmentedControl, Spinner } from '../ui/index.js'
 import { teamStatus, type TeamStatus } from './model.js'
+import { TeamCatalogErrorBanner, TeamOriginBadge } from './TeamTemplatesMarket.js'
 
 type Filter = 'all' | 'published' | 'draft' | 'archived'
 
@@ -66,11 +67,7 @@ function TeamRow({
                 {t('version', { version: team.version })}
               </Badge>
             )}
-            {team.source !== 'user' && (
-              <Badge shape="pill" size="md">
-                {t('source.builtin')}
-              </Badge>
-            )}
+            <TeamOriginBadge source={team.source} />
             <Badge shape="pill" size="md">
               {t(`pattern.${team.pattern}`)}
             </Badge>
@@ -90,9 +87,13 @@ function TeamRow({
 
 export function TeamsPage({
   onOpen,
+  catalogError,
+  onCatalogRetry,
 }: {
   /** 打开编辑器；`teamId` 为空时创建新草稿。 */
   readonly onOpen: (teamId: string) => void
+  readonly catalogError?: ErrorInfo | undefined
+  readonly onCatalogRetry?: () => void
 }) {
   const { t, i18n } = useTranslation('teams')
   const listTeams = useSessionStore((s) => s.listTeams)
@@ -130,6 +131,9 @@ export function TeamsPage({
 
   return (
     <div className="flex w-full flex-col gap-5">
+      {catalogError !== undefined && onCatalogRetry !== undefined && (
+        <TeamCatalogErrorBanner error={catalogError} onRetry={onCatalogRetry} />
+      )}
       <div className="flex flex-wrap items-center gap-3">
         <SearchInput
           className="min-w-[220px]"

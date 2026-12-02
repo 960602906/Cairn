@@ -47,6 +47,7 @@ export type CatalogActionKeys =
   | 'publishTeam'
   | 'archiveTeam'
   | 'unarchiveTeam'
+  | 'exportTeam'
 
 export function createCatalogSlice({
   api,
@@ -247,5 +248,8 @@ export function createCatalogSlice({
     archiveTeam: (teamId) => run(() => api.request('team.archive', { teamId })),
 
     unarchiveTeam: (teamId) => run(() => api.request('team.unarchive', { teamId })),
+
+    exportTeam: async (teamId) =>
+      (await run(() => api.request('team.export', { teamId })))?.json,
   }
 }

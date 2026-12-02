@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   Check,
   Copy,
+  Download,
   MoreHorizontal,
   Save,
   Upload,
@@ -45,6 +46,7 @@ import {
   TeamMembersSection,
   TeamPatternSection,
 } from './TeamSections.js'
+import { TeamOriginBadge } from './TeamTemplatesMarket.js'
 import { TeamVersions } from './TeamVersions.js'
 
 export function TeamEditor({
@@ -66,6 +68,7 @@ export function TeamEditor({
   const publishTeam = useSessionStore((s) => s.publishTeam)
   const archiveTeam = useSessionStore((s) => s.archiveTeam)
   const unarchiveTeam = useSessionStore((s) => s.unarchiveTeam)
+  const exportTeam = useSessionStore((s) => s.exportTeam)
   const getAgent = useSessionStore((s) => s.getAgent)
 
   const [initialFields] = useState<TeamDraftFields | undefined>(() =>
@@ -266,6 +269,19 @@ export function TeamEditor({
     onOpenTeam(next.teamId)
   }
 
+  const exportPlugin = async () => {
+    if (currentId === undefined) return
+    const json = await exportTeam(currentId)
+    if (json === undefined) return
+    const blob = new Blob([json], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${currentId.replace(/[^\w.-]+/g, '-')}.team.json`
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
   const restoreVersion = async (version: number): Promise<boolean> => {
     if (currentId === undefined) return false
     const versionDetail = await getTeam(currentId, version)
@@ -322,11 +338,7 @@ export function TeamEditor({
               {t('version', { version: published.version })}
             </Badge>
           )}
-          {readonlyTeam && (
-            <Badge shape="pill" size="md">
-              {t('source.builtin')}
-            </Badge>
-          )}
+          <TeamOriginBadge source={detail?.source ?? 'user'} />
           <DraftStatusBadge status={status} label={t(`status.${status}`)} />
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
@@ -380,6 +392,12 @@ export function TeamEditor({
                       <Copy />
                       {t('editor.duplicate')}
                     </DropdownMenuItem>
+                    {published && !readonlyTeam && (
+                      <DropdownMenuItem disabled={busy} onSelect={() => void exportPlugin()}>
+                        <Download />
+                        {t('editor.exportPlugin')}
+                      </DropdownMenuItem>
+                    )}
                     <DropdownMenuSeparator />
                     <DropdownMenuItem disabled={busy} onSelect={() => setConfirmArchive(true)}>
                       <Archive />
@@ -395,7 +413,7 @@ export function TeamEditor({
 
       {readonly && (
         <p className="text-note text-muted">
-          {t(readonlyTeam ? 'editor.builtinHint' : 'editor.archivedHint')}
+          {t(readonlyTeam ? 'editor.pluginHint' : 'editor.archivedHint')}
         </p>
       )}
 

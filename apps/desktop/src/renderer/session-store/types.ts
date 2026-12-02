@@ -89,6 +89,10 @@ export type ProviderPluginList = z.output<Requests['providerPlugin.list']['resul
 export type ProviderPluginInstall = z.output<Requests['providerPlugin.install']['result']>
 export type ProviderCatalogList = z.output<Requests['providerCatalog.list']['result']>
 export type ProviderCatalogPreview = z.output<Requests['providerCatalog.preview']['result']>
+export type TeamCatalogList = z.output<Requests['teamCatalog.list']['result']>
+export type TeamCatalogPreview = z.output<Requests['teamCatalog.preview']['result']>
+export type TeamCatalogSync = z.output<Requests['teamCatalog.sync']['result']>
+export type TeamPluginInstall = z.output<Requests['teamPlugin.install']['result']>
 
 /** 目录操作的结果：失败时带回错误码，由目录界面就地说明（目录不可达不影响其余功能）。 */
 export type Outcome<T> =
@@ -97,6 +101,11 @@ export type Outcome<T> =
 /** 安装插件的结果：文件无效时带回错误码，由安装界面就地说明，不写全局 `error`。 */
 export type ProviderPluginInstallOutcome =
   | { readonly ok: true; readonly result: ProviderPluginInstall }
+  | { readonly ok: false; readonly error: ErrorInfo }
+
+/** 安装团队插件的结果：无效文件时带回错误码，由安装界面就地说明。 */
+export type TeamPluginInstallOutcome =
+  | { readonly ok: true; readonly result: TeamPluginInstall }
   | { readonly ok: false; readonly error: ErrorInfo }
 
 /**
@@ -441,6 +450,8 @@ export interface SessionActions {
   archiveTeam(teamId: string): Promise<AgentTeamDetail | undefined>
   /** 取消归档团队模板；失败时返回 undefined。 */
   unarchiveTeam(teamId: string): Promise<AgentTeamDetail | undefined>
+  /** 将已发布的用户团队模板导出为团队插件 JSON；失败时返回 undefined。 */
+  exportTeam(teamId: string): Promise<string | undefined>
   /** 命令沙箱的当前配置与能力（M5-05）。 */
   sandboxStatus(): Promise<SandboxStatus | undefined>
   /** 在会话中切换 Agent（新建一个运行）；运行中会失败。 */
@@ -506,6 +517,18 @@ export interface SessionActions {
   previewCatalogPlugin(id: string): Promise<Outcome<ProviderCatalogPreview>>
   /** 安装预览过的目录插件，成功后刷新 `providerPlugins`。 */
   installCatalogPlugin(id: string, sha256: string): Promise<Outcome<ProviderPluginInstall>>
+  /** 手动触发官方团队插件自动同步（ADR-0055）。 */
+  syncTeamCatalog(): Promise<Outcome<TeamCatalogSync>>
+  /** 官方团队插件目录（ADR-0055）。 */
+  loadTeamCatalog(): Promise<Outcome<TeamCatalogList>>
+  /** 下载目录中的团队插件并预览。 */
+  previewTeamCatalogPlugin(id: string): Promise<Outcome<TeamCatalogPreview>>
+  /** 安装预览过的目录团队插件，成功后刷新团队列表。 */
+  installTeamCatalogPlugin(id: string, sha256: string): Promise<Outcome<TeamPluginInstall>>
+  /** 用系统对话框选择团队插件文件；取消或失败时返回 undefined。 */
+  pickTeamPlugin(): Promise<string | undefined>
+  /** 预览（`confirm` 省略）或安装团队插件文件；安装后刷新团队列表。 */
+  installTeamPlugin(path: string, confirm?: boolean): Promise<TeamPluginInstallOutcome>
   /** 供应商图标的 `data:` 地址；同一来源只请求一次，找不到或失败时为 undefined。 */
   providerIcon(source: IconSource): Promise<string | undefined>
   /** 测试供应商的连接（M2-10）；请求本身失败时返回 undefined（错误写入 `error`）。 */
