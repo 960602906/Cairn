@@ -66,4 +66,40 @@ describe('createThemePluginService', () => {
     fs.appendFileSync(file, '\n')
     expect(service.list().plugins[0]?.origin).toBe('local')
   })
+
+  it('handles pick, duplicates, skipped invalid files, replacements, and error cases', async () => {
+    const picked = createThemePluginService({ dir, pickFile: async () => '/tmp/theme.json' })
+    expect(await picked.pick()).toEqual({ path: '/tmp/theme.json' })
+    expect(await createThemePluginService({ dir }).pick()).toEqual({})
+
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, 'a-prism.json'), SAMPLE_THEME_JSON)
+    fs.writeFileSync(path.join(dir, 'b-prism.json'), SAMPLE_THEME_JSON)
+    fs.writeFileSync(path.join(dir, 'broken.json'), '{not-json')
+    fs.writeFileSync(path.join(dir, '.provenance.json'), '{bad-json')
+
+    const service = createThemePluginService({ dir })
+    const listed = service.list()
+    expect(listed.plugins).toHaveLength(1)
+    expect(listed.skipped.map((s) => s.code)).toEqual([
+      'themes.plugin.duplicate',
+      'themes.plugin.invalid',
+    ])
+
+    // Replacing existing via installText cleans up old filename
+    const replaced = service.installText(SAMPLE_THEME_JSON, {
+      expectId: 'prism-optical',
+      origin: 'third-party',
+    })
+    expect(replaced.replaces).toBe(true)
+    expect(fs.existsSync(path.join(dir, 'a-prism.json'))).toBe(false)
+
+    // Preview mismatch & error paths
+    expect(() => service.previewText(SAMPLE_THEME_JSON, { expectId: 'other-id' })).toThrow()
+    expect(() => service.previewText('{bad', {})).toThrow()
+    expect(() => service.install({ path: path.join(root, 'missing.json') })).toThrow()
+    expect(() => service.install({ path: dir })).toThrow()
+    expect(() => service.remove({ id: 'BAD ID' })).toThrow()
+    expect(() => service.remove({ id: 'nonexistent' })).toThrow()
+  })
 })

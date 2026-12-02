@@ -237,6 +237,7 @@ function OfficialThemeCatalog({
       return
     }
     const { replaces, sha256, plugin } = outcome.result
+    setOpen(false)
     onPreview({
       plugin,
       replaces,
@@ -269,7 +270,7 @@ function OfficialThemeCatalog({
           <DialogTitle>{t('general.themePlugins.catalogTitle')}</DialogTitle>
           <IconButton
             size="sm"
-            label={t('providers.plugins.catalogRefresh')}
+            label={t('general.themePlugins.catalogRefresh')}
             disabled={state.status === 'loading'}
             onClick={() => void refresh()}
           >
@@ -307,7 +308,7 @@ function OfficialThemeCatalog({
             <div className="rounded-card bg-sunk p-4 text-center">
               <p className="text-note text-danger">{errorText(state.error)}</p>
               <Button size="sm" className="mt-3" onClick={() => void refresh()}>
-                {t('providers.plugins.catalogRetry')}
+                {t('general.themePlugins.catalogRetry')}
               </Button>
             </div>
           )}
@@ -360,10 +361,10 @@ function OfficialThemeCatalog({
                     >
                       {opening === item.id && <Spinner />}
                       {hasUpdate
-                        ? t('providers.plugins.catalogUpdate')
+                        ? t('general.themePlugins.catalogUpdate')
                         : existing
-                          ? t('providers.plugins.catalogReinstall')
-                          : t('providers.plugins.catalogInspect')}
+                          ? t('general.themePlugins.catalogReinstall')
+                          : t('general.themePlugins.catalogInspect')}
                     </Button>
                   </li>
                 )
@@ -526,7 +527,7 @@ export function ThemePluginsSection() {
         onOpenChange={(next) => !next && setRemoving(undefined)}
         title={t('general.themePlugins.removeTitle', { name: removing?.name ?? '' })}
         description={t('general.themePlugins.removeDescription')}
-        confirmLabel={tc('action.delete')}
+        confirmLabel={t('providers.plugins.removeConfirm')}
         cancelLabel={tc('action.cancel')}
         confirmVariant="danger"
         tone="danger"

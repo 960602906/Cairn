@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import {
   parseThemePlugin,
+  resolveThemePluginIcon,
+  THEME_PLUGIN_MAX_BYTES,
   ThemePluginError,
   ThemePluginErrorCode,
   themePluginInfo,
@@ -125,5 +127,68 @@ describe('parseThemePlugin & themePluginInfo', () => {
     expect(info.id).toBe('prism-optical')
     expect(info.themes).toHaveLength(6)
     expect(info.themes.filter((t) => t.mode === 'adaptive')).toHaveLength(2)
+  })
+
+  it('covers size, JSON, schemaVersion, mode refinements, chevron SVG, and icon resolution', () => {
+    expect(() => parseThemePlugin('x'.repeat(THEME_PLUGIN_MAX_BYTES + 1))).toThrowError(
+      ThemePluginError,
+    )
+    expect(() => parseThemePlugin('{bad json')).toThrowError(ThemePluginError)
+    expect(() =>
+      parseThemePlugin(JSON.stringify({ ...VALID_PLUGIN, schemaVersion: 99 })),
+    ).toThrowError(ThemePluginError)
+
+    for (const badEntry of [
+      { id: 'a', name: 'A', tokens: { '--paper': '#fff' } },
+      {
+        id: 'b',
+        name: 'B',
+        appearance: 'dark',
+        tokens: { '--paper': '#000' },
+        light: { '--paper': '#fff' },
+      },
+      { id: 'c', name: 'C', light: { '--paper': '#fff' } },
+      { id: 'd', name: 'D', appearance: 'dark', tokens: {} },
+      { id: 'e', name: 'E', appearance: 'dark', tokens: { '--paper': '   ' } },
+      {
+        id: 'f',
+        name: 'F',
+        appearance: 'dark',
+        tokens: { '--select-chevron': 'url("https://evil.example/x.svg")' },
+      },
+    ]) {
+      expect(() =>
+        parseThemePlugin(JSON.stringify({ ...VALID_PLUGIN, themes: [badEntry] })),
+      ).toThrowError(ThemePluginError)
+    }
+
+    const withChevron = parseThemePlugin(
+      JSON.stringify({
+        ...VALID_PLUGIN,
+        icon: 'icons/prism.svg',
+        themes: [
+          {
+            id: 'light-only',
+            name: 'Light Only',
+            appearance: 'light',
+            tokens: {
+              '--select-chevron':
+                'url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27/%3E")',
+            },
+          },
+        ],
+      }),
+    )
+    const resolved = resolveThemePluginIcon(
+      withChevron,
+      'https://raw.githubusercontent.com/960602906/cairn-provider-plugins/main/index.json',
+    )
+    expect(resolved.icon).toBe(
+      'https://raw.githubusercontent.com/960602906/cairn-provider-plugins/main/icons/prism.svg',
+    )
+    const info = themePluginInfo(resolved)
+    expect(info.icon).toBe(resolved.icon)
+    expect(info.themes[0]?.mode).toBe('light')
+    expect(resolveThemePluginIcon(withChevron, undefined).icon).toBeUndefined()
   })
 })

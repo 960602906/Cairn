@@ -88,4 +88,40 @@ describe('createThemeCatalogService', () => {
     expect(plugins.list().plugins).toHaveLength(1)
     expect(plugins.list().plugins[0]?.origin).toBe('official')
   })
+
+  it('handles unreachable, invalid index, unsupported version, changed sha256, and not_found', async () => {
+    const plugins = createThemePluginService({ dir: path.join(root, 'theme-plugins-err') })
+    const makeCatalog = (handler: (url: string) => Promise<Response>) =>
+      createThemeCatalogService({
+        plugins,
+        files: 'http://127.0.0.1:9999/',
+        fetch: (input) => handler(String(input)),
+      })
+
+    await expect(
+      makeCatalog(async () => new Response('down', { status: 503 })).list(),
+    ).rejects.toMatchObject({ code: 'providers.catalog.unreachable' })
+
+    await expect(
+      makeCatalog(async () => new Response('{bad-json', { status: 200 })).list(),
+    ).rejects.toMatchObject({ code: 'providers.catalog.invalid' })
+
+    await expect(
+      makeCatalog(
+        async () =>
+          new Response(JSON.stringify({ schemaVersion: 99, plugins: [] }), { status: 200 }),
+      ).list(),
+    ).rejects.toMatchObject({ code: 'providers.catalog.unsupported_version' })
+
+    const okCatalog = makeCatalog(async (url) => {
+      if (url.endsWith('/index.json')) return new Response(INDEX_JSON, { status: 200 })
+      return new Response(THEME_JSON, { status: 200 })
+    })
+    await expect(okCatalog.preview({ id: 'missing' })).rejects.toMatchObject({
+      code: 'providers.catalog.not_found',
+    })
+    await expect(
+      okCatalog.install({ id: 'prism-optical', sha256: '0'.repeat(64) }),
+    ).rejects.toMatchObject({ code: 'providers.catalog.changed' })
+  })
 })
