@@ -24,6 +24,13 @@ export type SettingsActionKeys =
   | 'loadProviderCatalog'
   | 'previewCatalogPlugin'
   | 'installCatalogPlugin'
+  | 'loadThemePlugins'
+  | 'pickThemePlugin'
+  | 'installThemePlugin'
+  | 'removeThemePlugin'
+  | 'loadThemeCatalog'
+  | 'previewThemeCatalogPlugin'
+  | 'installThemeCatalogPlugin'
   | 'providerIcon'
   | 'shellOptions'
   | 'permissionRules'
@@ -182,6 +189,46 @@ export function createSettingsSlice({
     async removeProviderPlugin(id) {
       const removed = (await run(() => api.request('providerPlugin.remove', { id }))) !== undefined
       if (removed) await get().loadProviderPlugins()
+      return removed
+    },
+
+    async loadThemePlugins() {
+      const result = await run(() => api.request('themePlugin.list', {}))
+      if (result) set({ themePlugins: result })
+      return result
+    },
+
+    pickThemePlugin: async () => (await run(() => api.request('themePlugin.pick', {})))?.path,
+
+    async installThemePlugin(path, confirm) {
+      const outcome = await requestOutcome(() =>
+        api.request('themePlugin.install', confirm ? { path, confirm } : { path }),
+      )
+      if (outcome.ok && outcome.result.installed) await get().loadThemePlugins()
+      return outcome
+    },
+
+    loadThemeCatalog: () => requestOutcome(() => api.request('themeCatalog.list', {})),
+
+    previewThemeCatalogPlugin: (id) =>
+      requestOutcome(() => api.request('themeCatalog.preview', { id })),
+
+    async installThemeCatalogPlugin(id, sha256) {
+      const outcome = await requestOutcome(() =>
+        api.request('themeCatalog.install', { id, sha256 }),
+      )
+      if (outcome.ok) await get().loadThemePlugins()
+      return outcome
+    },
+
+    async removeThemePlugin(id) {
+      const removed = (await run(() => api.request('themePlugin.remove', { id }))) !== undefined
+      if (removed) {
+        if (get().settings?.themePlugin?.startsWith(`${id}.`)) {
+          await get().updateSettings({ themePlugin: null })
+        }
+        await get().loadThemePlugins()
+      }
       return removed
     },
 

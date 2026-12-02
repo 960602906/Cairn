@@ -3,7 +3,12 @@
  *
  * 只有三个选项：跟随系统、浅色、深色。旧版本保存的五套彩色配色继续可读，按明暗归到这两套。
  */
-import type { Theme } from '@cairn/protocol'
+import {
+  THEME_TOKEN_NAMES,
+  type Theme,
+  type ThemePluginTheme,
+  type ThemeTokens,
+} from '@cairn/protocol'
 
 /** 实际渲染的配色，同时也是 `<html data-theme>` 的取值。 */
 export type ResolvedTheme = 'light' | 'dark'
@@ -35,7 +40,14 @@ export function themeChoice(theme: Theme): 'system' | ResolvedTheme {
 }
 
 export interface ThemeEnvironment {
-  readonly root: { setAttribute(name: string, value: string): void }
+  readonly root: {
+    setAttribute(name: string, value: string): void
+    removeAttribute?(name: string): void
+    readonly style?: {
+      setProperty(name: string, value: string): void
+      removeProperty(name: string): string | void
+    }
+  }
   readonly matchMedia?: (query: string) => MediaQueryList
 }
 
@@ -46,8 +58,23 @@ export function resolveTheme(theme: Theme, systemDark: boolean): ResolvedTheme {
   return choice === 'system' ? (systemDark ? 'dark' : 'light') : choice
 }
 
+function applyTokenOverrides(
+  root: ThemeEnvironment['root'],
+  tokens: ThemeTokens | undefined,
+): void {
+  const style = root.style
+  if (!style) return
+  for (const name of THEME_TOKEN_NAMES) {
+    const next = tokens?.[name]
+    if (next !== undefined) style.setProperty(name, next)
+    else style.removeProperty(name)
+  }
+}
+
 /**
- * 应用主题；返回取消监听的函数。没有 `matchMedia`（如测试环境）时“跟随系统”按浅色处理。
+ * 应用主题（含可选的主题插件）；返回取消监听的函数。
+ * - 单色主题插件固定明暗；双色自适应主题插件跟随系统或用户的浅/深设置自动切换。
+ * - 切回内置主题或插件不存在时，清除所有内联令牌覆盖，恢复 `tokens.css` 默认值。
  * @param onResolved 每次解析出的配色与明暗（例如同步 Windows 标题栏按钮颜色）
  */
 export function applyTheme(
@@ -57,11 +84,32 @@ export function applyTheme(
     matchMedia: window.matchMedia?.bind(window),
   },
   onResolved?: (resolved: ResolvedTheme, dark: boolean) => void,
+  pluginTheme?: ThemePluginTheme,
 ): () => void {
-  const media = theme === 'system' ? env.matchMedia?.(DARK_QUERY) : undefined
+  const needsSystem =
+    theme === 'system' && (pluginTheme === undefined || pluginTheme.mode === 'adaptive')
+  const media = needsSystem ? env.matchMedia?.(DARK_QUERY) : undefined
   const apply = () => {
-    const resolved = resolveTheme(theme, media?.matches ?? false)
+    const baseResolved = resolveTheme(theme, media?.matches ?? false)
+    let resolved: ResolvedTheme = baseResolved
+    let tokens: ThemeTokens | undefined
+    if (pluginTheme) {
+      if (pluginTheme.mode === 'light') {
+        resolved = 'light'
+        tokens = pluginTheme.light
+      } else if (pluginTheme.mode === 'dark') {
+        resolved = 'dark'
+        tokens = pluginTheme.dark
+      } else {
+        resolved = baseResolved
+        tokens = resolved === 'dark' ? pluginTheme.dark : pluginTheme.light
+      }
+      env.root.setAttribute('data-theme-plugin', pluginTheme.id)
+    } else {
+      env.root.removeAttribute?.('data-theme-plugin')
+    }
     env.root.setAttribute('data-theme', resolved)
+    applyTokenOverrides(env.root, tokens)
     onResolved?.(resolved, isDarkTheme(resolved))
   }
   apply()

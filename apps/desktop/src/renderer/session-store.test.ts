@@ -2927,3 +2927,118 @@ describe('provider catalog and icon actions (ADR-0050)', () => {
     expect(store.getState().error).toBeUndefined()
   })
 })
+
+describe('theme plugin and catalog actions', () => {
+  it('loads, picks, previews, installs and removes theme plugins and reports failures', async () => {
+    const list = { plugins: [], skipped: [] }
+    const plugin = { id: 'a', name: 'A', origin: 'official' as const, themes: [] }
+    let fail = false
+    const { api, calls } = fakeApi({
+      'themePlugin.list': () => {
+        if (fail) throw new RpcError('rpc.internal')
+        return list
+      },
+      'themePlugin.pick': () => (fail ? {} : { path: '/tmp/theme.json' }),
+      'themePlugin.install': (params: never) => {
+        if (fail) throw new RpcError('themes.plugin.invalid', { path: 'id' })
+        const { confirm } = params as { confirm?: boolean }
+        return { installed: confirm === true, replaces: false, plugin }
+      },
+      'themePlugin.remove': () => {
+        if (fail) throw new RpcError('themes.plugin.not_found')
+        return {}
+      },
+      'settings.update': (params: never) => ({
+        locale: 'zh-CN',
+        providers: [],
+        ...(params as object),
+      }),
+      'themeCatalog.list': () => {
+        if (fail) throw new RpcError('providers.catalog.unreachable')
+        return { source: 'https://example.com/catalog', plugins: [] }
+      },
+      'themeCatalog.preview': () => {
+        if (fail) throw new RpcError('providers.catalog.not_found')
+        return { replaces: false, sha256: 'a'.repeat(64), plugin }
+      },
+      'themeCatalog.install': () => {
+        if (fail) throw new RpcError('providers.catalog.changed')
+        return { installed: true, replaces: false, plugin }
+      },
+    })
+    const store = createSessionStore(api)
+
+    expect(await store.getState().loadThemePlugins()).toEqual(list)
+    expect(store.getState().themePlugins).toEqual(list)
+    expect(await store.getState().pickThemePlugin()).toBe('/tmp/theme.json')
+
+    expect(await store.getState().installThemePlugin('/tmp/theme.json')).toMatchObject({
+      ok: true,
+      result: { installed: false },
+    })
+    expect(await store.getState().installThemePlugin('/tmp/theme.json', true)).toMatchObject({
+      ok: true,
+      result: { installed: true },
+    })
+    expect(calls).toContainEqual(['themePlugin.install', { path: '/tmp/theme.json' }])
+    expect(calls).toContainEqual([
+      'themePlugin.install',
+      { path: '/tmp/theme.json', confirm: true },
+    ])
+    expect(calls.filter(([method]) => method === 'themePlugin.list')).toHaveLength(2)
+
+    expect(await store.getState().loadThemeCatalog()).toEqual({
+      ok: true,
+      result: { source: 'https://example.com/catalog', plugins: [] },
+    })
+    expect(await store.getState().previewThemeCatalogPlugin('a')).toMatchObject({ ok: true })
+    expect(await store.getState().installThemeCatalogPlugin('a', 'a'.repeat(64))).toMatchObject({
+      ok: true,
+    })
+    expect(calls.filter(([method]) => method === 'themePlugin.list')).toHaveLength(3)
+
+    expect(await store.getState().removeThemePlugin('a')).toBe(true)
+    expect(calls.filter(([method]) => method === 'themePlugin.list')).toHaveLength(4)
+
+    store.setState({
+      settings: { locale: 'zh-CN', providers: [], themePlugin: 'a.dark' },
+    })
+    expect(await store.getState().removeThemePlugin('a')).toBe(true)
+    expect(calls).toContainEqual(['settings.update', { themePlugin: null }])
+
+    store.setState({
+      settings: { locale: 'zh-CN', providers: [], themePlugin: 'other.dark' },
+    })
+    expect(await store.getState().removeThemePlugin('a')).toBe(true)
+    expect(
+      calls.filter(
+        ([method, params]) =>
+          method === 'settings.update' &&
+          (params as { themePlugin?: unknown }).themePlugin === null,
+      ),
+    ).toHaveLength(1)
+
+    fail = true
+    expect(await store.getState().loadThemePlugins()).toBeUndefined()
+    expect(store.getState().themePlugins).toEqual(list)
+    expect(await store.getState().pickThemePlugin()).toBeUndefined()
+    expect(await store.getState().installThemePlugin('/tmp/theme.json')).toEqual({
+      ok: false,
+      error: { code: 'themes.plugin.invalid', params: { path: 'id' } },
+    })
+    expect(await store.getState().loadThemeCatalog()).toEqual({
+      ok: false,
+      error: { code: 'providers.catalog.unreachable' },
+    })
+    expect(await store.getState().previewThemeCatalogPlugin('a')).toEqual({
+      ok: false,
+      error: { code: 'providers.catalog.not_found' },
+    })
+    expect(await store.getState().installThemeCatalogPlugin('a', 'a'.repeat(64))).toEqual({
+      ok: false,
+      error: { code: 'providers.catalog.changed' },
+    })
+    expect(await store.getState().removeThemePlugin('a')).toBe(false)
+    expect(store.getState().error).toEqual({ code: 'themes.plugin.not_found' })
+  })
+})

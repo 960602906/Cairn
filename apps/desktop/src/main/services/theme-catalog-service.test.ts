@@ -1,0 +1,337 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { createHash } from 'node:crypto'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { RpcError } from '@cairn/protocol'
+import { OFFICIAL_PROVIDER_CATALOG } from './provider-catalog-service.js'
+import { createThemeCatalogService } from './theme-catalog-service.js'
+import { createThemePluginService } from './theme-plugin-service.js'
+
+const THEME_JSON = JSON.stringify({
+  schemaVersion: 1,
+  type: 'theme',
+  id: 'prism-optical',
+  name: 'Prism Optical',
+  author: 'Cairn',
+  source: 'official',
+  version: '1.0.0',
+  themes: [
+    {
+      id: 'obsidian-dark',
+      name: 'Obsidian Dark',
+      appearance: 'dark',
+      tokens: { '--chrome': '#08080a', '--paper': '#0d0e11', '--accent': '#8b93ff' },
+    },
+  ],
+})
+
+const INDEX_JSON = JSON.stringify({
+  schemaVersion: 1,
+  plugins: [
+    {
+      type: 'provider',
+      id: 'some-provider',
+      name: 'Some Provider',
+      url: 'plugins/some-provider.json',
+    },
+    {
+      type: 'theme',
+      id: 'prism-optical',
+      name: 'Prism Optical',
+      author: 'Cairn',
+      source: 'official',
+      version: '1.0.0',
+      url: 'themes/prism-optical.json',
+    },
+  ],
+})
+
+const themeText = (id = 'prism-optical', patch: Record<string, unknown> = {}): string =>
+  JSON.stringify({
+    schemaVersion: 1,
+    type: 'theme',
+    id,
+    name: id,
+    themes: [
+      {
+        id: 'dark',
+        name: 'Dark',
+        appearance: 'dark',
+        tokens: { '--paper': '#000000' },
+      },
+    ],
+    ...patch,
+  })
+
+const indexText = (plugins: unknown[], schemaVersion = 1): string =>
+  JSON.stringify({ schemaVersion, plugins })
+
+const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
+
+type Route =
+  | string
+  | {
+      readonly status?: number
+      readonly body?: string
+      readonly headers?: Record<string, string>
+      readonly throw?: boolean
+    }
+
+const fakeFetchFor = (routes: Record<string, Route>): typeof globalThis.fetch =>
+  (async (input: string | URL | Request) => {
+    const route = routes[String(input)]
+    if (route === undefined) return new Response('missing', { status: 404 })
+    if (typeof route === 'string') return new Response(route, { status: 200 })
+    if (route.throw) throw new Error('offline')
+    return new Response(route.body ?? '', {
+      status: route.status ?? 200,
+      ...(route.headers ? { headers: route.headers } : {}),
+    })
+  }) as typeof globalThis.fetch
+
+async function rejection(action: () => Promise<unknown>): Promise<RpcError | undefined> {
+  try {
+    await action()
+    return undefined
+  } catch (error) {
+    return error as RpcError
+  }
+}
+
+describe('createThemeCatalogService', () => {
+  let root: string
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'cairn-theme-catalog-'))
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    fs.rmSync(root, { recursive: true, force: true })
+  })
+
+  it('lists only theme plugins from shared index.json, previews, and installs', async () => {
+    const plugins = createThemePluginService({ dir: path.join(root, 'theme-plugins') })
+    const fakeFetch: typeof fetch = async (input) => {
+      const url = String(input)
+      if (url.endsWith('/index.json')) {
+        return new Response(INDEX_JSON, { status: 200 })
+      }
+      if (url.endsWith('/themes/prism-optical.json')) {
+        return new Response(THEME_JSON, { status: 200 })
+      }
+      return new Response('not found', { status: 404 })
+    }
+
+    const catalog = createThemeCatalogService({
+      plugins,
+      files: 'http://127.0.0.1:9999/',
+      page: 'https://github.com/960602906/cairn-provider-plugins',
+      fetch: fakeFetch,
+    })
+
+    const listed = await catalog.list()
+    expect(listed.plugins).toHaveLength(1)
+    expect(listed.plugins[0]?.id).toBe('prism-optical')
+
+    const preview = await catalog.preview({ id: 'prism-optical' })
+    expect(preview.plugin.origin).toBe('official')
+    expect(preview.plugin.themes).toHaveLength(1)
+
+    const installed = await catalog.install({ id: 'prism-optical', sha256: preview.sha256 })
+    expect(installed.installed).toBe(true)
+    expect(plugins.list().plugins).toHaveLength(1)
+    expect(plugins.list().plugins[0]?.origin).toBe('official')
+  })
+
+  it('filters non-theme, invalid, duplicate and out-of-tree index entries', async () => {
+    const files = 'https://example.com/catalog/'
+    const index = indexText([
+      { type: 'theme', id: 'a', name: 'A', url: 'themes/a.json' },
+      { type: 'theme', id: 'b', name: 'B', path: 'themes/b.json' },
+      { type: 'theme', id: 'c', name: 'C' },
+      { type: 'theme', id: 'a', name: 'A duplicate' },
+      { type: 'provider', id: 'p', name: 'P' },
+      { type: 'theme', id: 'bad', name: 'Bad', url: 'https://evil.example/x.json' },
+      { type: 'theme', id: 'bad2', name: 'Bad2', url: 'javascript:alert(1)' },
+      { type: 'theme', id: 'bad3', name: 'Bad3', url: '../x.json' },
+      { id: 'invalid' },
+      { type: 'theme', id: 'd', name: 'D', url: `${files}themes/d.json` },
+    ])
+    const fetch = fakeFetchFor({
+      [`${files}index.json`]: index,
+      [`${files}themes/a.json`]: themeText('a'),
+      [`${files}themes/b.json`]: themeText('b'),
+      [`${files}themes/c.json`]: themeText('c'),
+      [`${files}themes/d.json`]: themeText('d'),
+    })
+    const catalog = createThemeCatalogService({
+      plugins: createThemePluginService({ dir: path.join(root, 'theme-plugins') }),
+      files,
+      page: 'https://example.com/catalog',
+      fetch,
+    })
+
+    const listed = await catalog.list()
+    expect(listed.plugins.map((plugin) => plugin.id)).toEqual(['a', 'b', 'c', 'd'])
+    expect(listed.source).toBe('https://example.com/catalog')
+  })
+
+  it('maps optional catalog metadata and resolves icons', async () => {
+    const files = 'https://example.com/catalog/'
+    const index = indexText([
+      {
+        type: 'theme',
+        id: 'full',
+        name: 'Full',
+        author: 'Cairn',
+        source: 'official',
+        description: 'A full entry',
+        version: '1.2.3',
+        homepage: 'https://example.com/full',
+        icon: 'themes/icon.png',
+      },
+      { type: 'theme', id: 'minimal', name: 'Minimal' },
+      { type: 'theme', id: 'third', name: 'Third', source: 'third-party' },
+    ])
+    const catalog = createThemeCatalogService({
+      plugins: createThemePluginService({ dir: path.join(root, 'theme-plugins') }),
+      files,
+      fetch: fakeFetchFor({ [`${files}index.json`]: index }),
+    })
+
+    const [full, minimal, third] = (await catalog.list()).plugins
+    expect(full).toEqual({
+      id: 'full',
+      name: 'Full',
+      author: 'Cairn',
+      source: 'official',
+      description: 'A full entry',
+      version: '1.2.3',
+      homepage: 'https://example.com/full',
+      icon: `${files}themes/icon.png`,
+    })
+    expect(minimal).toEqual({ id: 'minimal', name: 'Minimal', source: 'third-party' })
+    expect(third?.source).toBe('third-party')
+  })
+
+  it('reports invalid, unsupported, unreachable and oversized indexes', async () => {
+    const files = 'http://127.0.0.1:9999/catalog/'
+    const plugins = createThemePluginService({ dir: path.join(root, 'theme-plugins') })
+    const make = (route: Route) =>
+      createThemeCatalogService({
+        plugins,
+        files,
+        fetch: fakeFetchFor({ [`${files}index.json`]: route }),
+      })
+
+    expect((await rejection(() => make('not json').list()))?.code).toBe('providers.catalog.invalid')
+    expect((await rejection(() => make(indexText([], 99)).list()))?.code).toBe(
+      'providers.catalog.unsupported_version',
+    )
+    expect((await rejection(() => make(JSON.stringify({ schemaVersion: 1 })).list()))?.code).toBe(
+      'providers.catalog.invalid',
+    )
+
+    const status = await rejection(() => make({ status: 500 }).list())
+    expect(status?.code).toBe('providers.catalog.unreachable')
+    expect(status?.params).toEqual({ status: 500 })
+
+    const offline = await rejection(() => make({ throw: true }).list())
+    expect(offline?.code).toBe('providers.catalog.unreachable')
+    expect(offline?.params).toBeUndefined()
+
+    const tooLarge = await rejection(() =>
+      make({ body: '{}', headers: { 'content-length': String(600 * 1024) } }).list(),
+    )
+    expect(tooLarge?.code).toBe('providers.catalog.invalid')
+
+    expect((await rejection(() => make(indexText([])).preview({ id: 'absent' })))?.code).toBe(
+      'providers.catalog.not_found',
+    )
+  })
+
+  it('downloads when not previewed and rejects changed content', async () => {
+    const files = 'http://127.0.0.1:9999/catalog/'
+    const text = themeText('a')
+    const catalog = createThemeCatalogService({
+      plugins: createThemePluginService({ dir: path.join(root, 'theme-plugins') }),
+      files,
+      fetch: fakeFetchFor({
+        [`${files}index.json`]: indexText([{ type: 'theme', id: 'a', name: 'A' }]),
+        [`${files}themes/a.json`]: text,
+      }),
+    })
+
+    const installed = await catalog.install({ id: 'a', sha256: sha256(text) })
+    expect(installed).toMatchObject({ installed: true, replaces: false, plugin: { id: 'a' } })
+
+    expect(
+      (await rejection(() => catalog.install({ id: 'a', sha256: '0'.repeat(64) })))?.code,
+    ).toBe('providers.catalog.changed')
+    expect(
+      (await rejection(() => catalog.install({ id: 'absent', sha256: '0'.repeat(64) })))?.code,
+    ).toBe('providers.catalog.not_found')
+  })
+
+  it('uses the official catalog defaults and classifies origins from the file', async () => {
+    const files = OFFICIAL_PROVIDER_CATALOG.files
+    const index = indexText([
+      { type: 'theme', id: 'a', name: 'A', source: 'official' },
+      { type: 'theme', id: 'b', name: 'B', source: 'official' },
+      { type: 'theme', id: 'c', name: 'C', source: 'official' },
+      { type: 'theme', id: 'd', name: 'D' },
+    ])
+    vi.stubGlobal(
+      'fetch',
+      fakeFetchFor({
+        [`${files}index.json`]: index,
+        [`${files}themes/a.json`]: themeText('a', { source: 'third-party' }),
+        [`${files}themes/b.json`]: themeText('b'),
+        [`${files}themes/c.json`]: 'not json',
+        [`${files}themes/d.json`]: themeText('d'),
+      }),
+    )
+    const catalog = createThemeCatalogService({
+      plugins: createThemePluginService({ dir: path.join(root, 'theme-plugins') }),
+    })
+
+    const listed = await catalog.list()
+    expect(listed.source).toBe(OFFICIAL_PROVIDER_CATALOG.page)
+    expect(listed.plugins.map((plugin) => plugin.id)).toEqual(['a', 'b', 'c', 'd'])
+
+    expect((await catalog.preview({ id: 'a' })).plugin.origin).toBe('third-party')
+    expect((await catalog.preview({ id: 'b' })).plugin.origin).toBe('official')
+    expect((await rejection(() => catalog.preview({ id: 'c' })))?.code).toBe(
+      'themes.plugin.invalid',
+    )
+    expect((await catalog.preview({ id: 'd' })).plugin.origin).toBe('third-party')
+  })
+
+  it('caches the index for a minute', async () => {
+    const files = 'http://127.0.0.1:9999/catalog/'
+    let indexCalls = 0
+    let now = 1_000
+    const fetchImpl = (async (input: string | URL | Request) => {
+      if (String(input) === `${files}index.json`) {
+        indexCalls += 1
+        return new Response(indexText([{ type: 'theme', id: 'a', name: 'A' }]), { status: 200 })
+      }
+      return new Response(themeText('a'), { status: 200 })
+    }) as typeof globalThis.fetch
+    const catalog = createThemeCatalogService({
+      plugins: createThemePluginService({ dir: path.join(root, 'theme-plugins') }),
+      files,
+      fetch: fetchImpl,
+      now: () => now,
+    })
+
+    await catalog.list()
+    await catalog.list()
+    expect(indexCalls).toBe(1)
+    now += 61_000
+    await catalog.list()
+    expect(indexCalls).toBe(2)
+  })
+})

@@ -132,6 +132,8 @@ import { createShellInfo } from './services/shell-info.js'
 import { createProviderService } from './services/provider-service.js'
 import { createProviderPluginService } from './services/provider-plugin-service.js'
 import { createProviderCatalogService } from './services/provider-catalog-service.js'
+import { createThemePluginService } from './services/theme-plugin-service.js'
+import { createThemeCatalogService } from './services/theme-catalog-service.js'
 import { createIconService } from './services/icon-service.js'
 import { createAppInfoCommands } from './services/app-info-service.js'
 import { readLicenseNotices } from './services/licenses-service.js'
@@ -451,6 +453,27 @@ const providerPlugins = createProviderPluginService({
 const catalogOverride = process.env.CAIRN_PROVIDER_CATALOG_URL?.trim()
 const providerCatalog = createProviderCatalogService({
   plugins: providerPlugins,
+  ...(catalogOverride
+    ? { files: catalogOverride.endsWith('/') ? catalogOverride : `${catalogOverride}/` }
+    : {}),
+})
+/** 主题插件：`theme-plugins/` 下声明配色的 JSON 文件，与供应商插件共用官方目录仓库。 */
+const themePlugins = createThemePluginService({
+  dir: join(paths.root, 'theme-plugins'),
+  pickFile: async () => {
+    const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+    const options: Electron.OpenDialogOptions = {
+      properties: ['openFile'],
+      filters: [{ name: 'JSON', extensions: ['json'] }],
+    }
+    const result = parent
+      ? await dialog.showOpenDialog(parent, options)
+      : await dialog.showOpenDialog(options)
+    return result.canceled ? undefined : result.filePaths[0]
+  },
+})
+const themeCatalog = createThemeCatalogService({
+  plugins: themePlugins,
   ...(catalogOverride
     ? { files: catalogOverride.endsWith('/') ? catalogOverride : `${catalogOverride}/` }
     : {}),
@@ -1083,6 +1106,15 @@ const gateway = createRendererGateway({
     previewCatalog: (params) => providerCatalog.preview(params),
     installCatalog: (params) => providerCatalog.install(params),
     resolveIcon: (params) => providerIcons.resolve(params),
+  },
+  themes: {
+    listPlugins: () => themePlugins.list(),
+    pickPlugin: () => themePlugins.pick(),
+    installPlugin: (params) => themePlugins.install(params),
+    removePlugin: (params) => themePlugins.remove(params),
+    listCatalog: () => themeCatalog.list(),
+    previewCatalog: (params) => themeCatalog.preview(params),
+    installCatalog: (params) => themeCatalog.install(params),
   },
   // 权限规则（M2-11）：增删之后运行中的宿主立即改用新规则
   permissions: {

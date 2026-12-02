@@ -31,6 +31,8 @@
   --color-win-close-fg: var(--win-close-fg);
   --color-hair: var(--hair);
   --color-hair2: var(--hair2);
+  --color-kbd-bg: var(--kbd-bg);
+  --color-chip-bg: var(--chip-bg);
 
   --color-fg: var(--fg);
   --color-fg2: var(--fg2);
@@ -83,6 +85,8 @@
   --shadow-raise: var(--sh-raise);
   --shadow-hair: 0 0 0 0.5px var(--hair);
   --shadow-hair2: 0 0 0 0.5px var(--hair2);
+  --shadow-kbd:
+    inset 0 0.5px 0 0 var(--top-glint), 0 0 0 0.5px var(--hair2), 0 1px 0 0 var(--kbd-edge);
 
   /* 圆角（§5）：叠层方案更克制，按钮 8、卡片 10、纸面与输入框 12 */
   --radius-item: 8px;

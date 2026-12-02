@@ -32,6 +32,10 @@
   --win-close-fg: #ffffff;
   --hair: rgba(255, 255, 255, 0.07);
   --hair2: rgba(255, 255, 255, 0.14);
+  --top-glint: rgba(255, 255, 255, 0.08);
+  --kbd-bg: #161b23;
+  --kbd-edge: rgba(0, 0, 0, 0.55);
+  --chip-bg: #171c24;
   --fg: #edf0f6;
   --fg2: #c5cbd7;
   --muted: #98a2b1;
@@ -97,15 +101,18 @@
   --term-c13: #f0aee8;
   --term-c14: #96e2eb;
   --term-c15: #f4f4f6;
-  --sh-1: 0 0 0 0.5px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.32);
+  --sh-1:
+    inset 0 0.5px 0 0 var(--top-glint), 0 0 0 0.5px rgba(255, 255, 255, 0.07),
+    0 1px 2px rgba(0, 0, 0, 0.32);
   --sh-2:
-    0 0 0 0.5px rgba(255, 255, 255, 0.09), 0 2px 4px rgba(0, 0, 0, 0.22),
-    0 14px 36px -10px rgba(0, 0, 0, 0.6);
+    inset 0 0.5px 0 0 var(--top-glint), 0 0 0 0.5px rgba(255, 255, 255, 0.09),
+    0 2px 4px rgba(0, 0, 0, 0.22), 0 14px 36px -10px rgba(0, 0, 0, 0.6);
   --sh-3:
-    0 0 0 0.5px rgba(255, 255, 255, 0.11), 0 8px 18px rgba(0, 0, 0, 0.32),
-    0 36px 90px -14px rgba(0, 0, 0, 0.8);
-  /* 设置页 / 管理页的卡片：发丝描边加一层很轻的投影 */
-  --sh-raise: 0 0 0 0.5px var(--hair2), 0 1px 2px rgba(20, 22, 30, 0.03);
+    inset 0 0.5px 0 0 var(--top-glint), 0 0 0 0.5px rgba(255, 255, 255, 0.11),
+    0 8px 18px rgba(0, 0, 0, 0.32), 0 36px 90px -14px rgba(0, 0, 0, 0.8);
+  /* 设置页 / 管理页的卡片：顶部微光 + 发丝描边 + 轻投影 */
+  --sh-raise:
+    inset 0 0.5px 0 0 var(--top-glint), 0 0 0 0.5px var(--hair2), 0 1px 2px rgba(0, 0, 0, 0.22);
 
   /* 下拉箭头的图像；主题插件可覆盖此变量换箭头颜色 */
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2398a2b1' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
@@ -132,6 +139,10 @@
   --win-close-fg: #ffffff;
   --hair: rgba(24, 24, 27, 0.09);
   --hair2: rgba(24, 24, 27, 0.17);
+  --top-glint: rgba(255, 255, 255, 0.85);
+  --kbd-bg: #ffffff;
+  --kbd-edge: rgba(24, 24, 27, 0.14);
+  --chip-bg: #f2f3f6;
   --fg: #18181b;
   --fg2: #3f3f46;
   --muted: #5c5c66;
@@ -197,15 +208,18 @@
   --term-c13: #f0aee8;
   --term-c14: #96e2eb;
   --term-c15: #f4f4f6;
-  --sh-1: 0 0 0 0.5px rgba(24, 24, 27, 0.1), 0 1px 2px rgba(24, 24, 27, 0.05);
+  --sh-1:
+    inset 0 0.5px 0 0 var(--top-glint), 0 0 0 0.5px rgba(24, 24, 27, 0.1),
+    0 1px 2px rgba(24, 24, 27, 0.05);
   --sh-2:
-    0 0 0 0.5px rgba(24, 24, 27, 0.09), 0 2px 4px rgba(24, 24, 27, 0.04),
-    0 12px 32px -8px rgba(24, 24, 27, 0.14);
+    inset 0 0.5px 0 0 var(--top-glint), 0 0 0 0.5px rgba(24, 24, 27, 0.09),
+    0 2px 4px rgba(24, 24, 27, 0.04), 0 12px 32px -8px rgba(24, 24, 27, 0.14);
   --sh-3:
-    0 0 0 0.5px rgba(24, 24, 27, 0.1), 0 8px 16px rgba(24, 24, 27, 0.06),
-    0 32px 80px -12px rgba(24, 24, 27, 0.28);
-  /* 设置页 / 管理页的卡片：发丝描边加一层很轻的投影 */
-  --sh-raise: 0 0 0 0.5px var(--hair2), 0 1px 2px rgba(20, 22, 30, 0.03);
+    inset 0 0.5px 0 0 var(--top-glint), 0 0 0 0.5px rgba(24, 24, 27, 0.1),
+    0 8px 16px rgba(24, 24, 27, 0.06), 0 32px 80px -12px rgba(24, 24, 27, 0.28);
+  /* 设置页 / 管理页的卡片：顶部微光 + 发丝描边 + 轻投影 */
+  --sh-raise:
+    inset 0 0.5px 0 0 var(--top-glint), 0 0 0 0.5px var(--hair2), 0 1px 2px rgba(20, 22, 30, 0.04);
 
   /* 下拉箭头的图像；主题插件可覆盖此变量换箭头颜色 */
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%235c5c66' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");

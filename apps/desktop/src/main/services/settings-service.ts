@@ -261,6 +261,7 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       }
       if (patch.permissionMode !== undefined) next['permissionMode'] = patch.permissionMode
       if (patch.theme !== undefined) next['theme'] = patch.theme
+      if (patch.themePlugin !== undefined) next['themePlugin'] = patch.themePlugin ?? undefined
       if (patch.shell !== undefined) next['shell'] = patch.shell
       // `danger-full-access` 不在 SettingsPatch 的类型中，不能保存为默认值
       if (patch.sandboxProfile !== undefined) next['sandboxProfile'] = patch.sandboxProfile
