@@ -1,4 +1,11 @@
-import { BUILTIN_CODER, BUILTIN_EXPLORER, BUILTIN_REVIEWER, BUILTIN_TESTER } from '@cairn/core'
+import {
+  BUILTIN_CODER,
+  BUILTIN_EXPLORER,
+  BUILTIN_REVIEWER,
+  BUILTIN_TESTER,
+  OFFICIAL_AGENT_EXPLORER_ID,
+  officialAgentTemplates,
+} from '@cairn/core'
 import { describe, expect, it } from 'vitest'
 import type {
   AgentDefinition,
@@ -44,11 +51,27 @@ const summary = (agentId: string, overrides: Partial<AgentSummary> = {}): AgentS
   ...overrides,
 })
 
+const officialAgents = Object.fromEntries(
+  officialAgentTemplates().map(({ id, fields: agentFields }) => [
+    id,
+    {
+      id,
+      version: 1,
+      source: 'official' as const,
+      status: 'published' as const,
+      ...agentFields,
+      createdAt: 0,
+      updatedAt: 0,
+      schemaVersion: 1 as const,
+    },
+  ]),
+)
+
 const fields = (overrides: Partial<TeamDraftFields> = {}): TeamDraftFields => ({
   name: { 'zh-CN': '日常协作' },
   description: { 'zh-CN': '说明' },
   coordinator: BUILTIN_CODER.id,
-  members: [BUILTIN_EXPLORER.id],
+  members: [OFFICIAL_AGENT_EXPLORER_ID],
   pattern: 'delegate',
   ...overrides,
 })
@@ -65,6 +88,7 @@ const stage = (
 
 const definitions: Readonly<Record<string, AgentDefinition>> = {
   [BUILTIN_CODER.id]: BUILTIN_CODER,
+  ...officialAgents,
   [BUILTIN_EXPLORER.id]: BUILTIN_EXPLORER,
   [BUILTIN_REVIEWER.id]: BUILTIN_REVIEWER,
   [BUILTIN_TESTER.id]: BUILTIN_TESTER,
@@ -272,6 +296,7 @@ describe('team model', () => {
     expect(teamSectionOf('description.en-US')).toBe('basic')
     expect(teamSectionOf('members.0')).toBe('members')
     expect(teamSectionOf('reviewLoop.maker')).toBe('pattern')
+    expect(teamSectionOf('')).toBe('pattern')
     expect(teamIssues(missing, 'members', 'errors')).toHaveLength(1)
     expect(teamIssues(missing, 'basic', 'errors')).toEqual([])
     expect(teamIssues(undefined, 'pattern', 'warnings')).toEqual([])

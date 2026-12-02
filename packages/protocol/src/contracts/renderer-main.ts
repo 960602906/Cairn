@@ -98,8 +98,13 @@ import {
   AgentTeamDetail,
   AgentTeamSummary,
   AgentTeamVersionSummary,
+  TeamCatalogItem,
   TeamDraftInput,
+  TeamPluginInfo,
+  TeamPluginInstallAgentPreview,
+  TeamPluginSkipped,
 } from '../teams.js'
+import { AgentCatalogItem, AgentPluginInfo, AgentPluginSkipped } from '../agent-plugins.js'
 import { UpdateStatus, UpdateVersion } from '../update.js'
 import { AutoFixStatus, AutoFixTrigger, WatchRepo } from '../github.js'
 import {
@@ -901,6 +906,137 @@ export const MainForRenderer = defineSide({
     'team.unarchive': {
       params: z.object({ teamId: Id }),
       result: AgentTeamDetail,
+    },
+    /** 将已发布的用户团队模板导出为团队插件 JSON（ADR-0056）。插件/内置模板不可导出。 */
+    'team.export': {
+      params: z.object({ teamId: Id }),
+      result: z.object({ json: z.string().max(262_144) }),
+    },
+    /** 已安装的 Agent 模板插件（ADR-0057）。 */
+    'agentPlugin.list': {
+      params: z.object({}),
+      result: z.object({
+        plugins: z.array(AgentPluginInfo),
+        skipped: z.array(AgentPluginSkipped),
+      }),
+    },
+    'agentPlugin.pick': {
+      params: z.object({}),
+      result: z.object({ path: z.string().min(1).optional() }),
+    },
+    'agentPlugin.install': {
+      params: z.object({
+        path: z.string().min(1).max(4096),
+        confirm: z.boolean().optional(),
+      }),
+      result: z.object({
+        installed: z.boolean(),
+        replaces: z.boolean(),
+        plugin: AgentPluginInfo,
+      }),
+    },
+    'agentPlugin.remove': {
+      params: z.object({ id: z.string().min(1).max(64) }),
+      result: z.object({}),
+    },
+    'agentCatalog.list': {
+      params: z.object({}),
+      result: z.object({
+        source: z.string().url().max(2048),
+        plugins: z.array(AgentCatalogItem).max(500),
+      }),
+    },
+    'agentCatalog.preview': {
+      params: z.object({ id: z.string().min(1).max(64) }),
+      result: z.object({
+        replaces: z.boolean(),
+        sha256: z.string().regex(/^[a-f0-9]{64}$/),
+        plugin: AgentPluginInfo,
+      }),
+    },
+    'agentCatalog.install': {
+      params: z.object({
+        id: z.string().min(1).max(64),
+        sha256: z.string().regex(/^[a-f0-9]{64}$/),
+      }),
+      result: z.object({
+        installed: z.boolean(),
+        replaces: z.boolean(),
+        plugin: AgentPluginInfo,
+      }),
+    },
+    'agentCatalog.sync': {
+      params: z.object({}),
+      result: z.object({
+        installed: z.array(z.string()),
+        error: ErrorInfo.optional(),
+      }),
+    },
+    /** 已安装的团队模板插件（ADR-0056）。 */
+    'teamPlugin.list': {
+      params: z.object({}),
+      result: z.object({
+        plugins: z.array(TeamPluginInfo),
+        skipped: z.array(TeamPluginSkipped),
+      }),
+    },
+    'teamPlugin.pick': {
+      params: z.object({}),
+      result: z.object({ path: z.string().min(1).optional() }),
+    },
+    'teamPlugin.install': {
+      params: z.object({
+        path: z.string().min(1).max(4096),
+        confirm: z.boolean().optional(),
+        replaceAgents: z.boolean().optional(),
+      }),
+      result: z.object({
+        installed: z.boolean(),
+        replaces: z.boolean(),
+        plugin: TeamPluginInfo,
+        agents: TeamPluginInstallAgentPreview,
+      }),
+    },
+    'teamPlugin.remove': {
+      params: z.object({ id: z.string().min(1).max(64) }),
+      result: z.object({}),
+    },
+    'teamCatalog.list': {
+      params: z.object({}),
+      result: z.object({
+        source: z.string().url().max(2048),
+        plugins: z.array(TeamCatalogItem).max(500),
+      }),
+    },
+    'teamCatalog.preview': {
+      params: z.object({ id: z.string().min(1).max(64) }),
+      result: z.object({
+        replaces: z.boolean(),
+        sha256: z.string().regex(/^[a-f0-9]{64}$/),
+        plugin: TeamPluginInfo,
+        agents: TeamPluginInstallAgentPreview,
+      }),
+    },
+    'teamCatalog.install': {
+      params: z.object({
+        id: z.string().min(1).max(64),
+        sha256: z.string().regex(/^[a-f0-9]{64}$/),
+        replaceAgents: z.boolean().optional(),
+      }),
+      result: z.object({
+        installed: z.boolean(),
+        replaces: z.boolean(),
+        plugin: TeamPluginInfo,
+        agents: TeamPluginInstallAgentPreview,
+      }),
+    },
+    /** 手动触发官方团队插件自动同步（ADR-0056）。 */
+    'teamCatalog.sync': {
+      params: z.object({}),
+      result: z.object({
+        installed: z.array(z.string()),
+        error: ErrorInfo.optional(),
+      }),
     },
     /**
      * 删除（归档）会话（M2-02），写入 `session.archived`：不再出现在列表中，事件与改动记录保留。

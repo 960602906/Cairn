@@ -228,6 +228,8 @@ describe('agent actions in session store', () => {
     expect(readRecentAgents({ getItem: () => 'invalid-json' } as Pick<Storage, 'getItem'>)).toEqual(
       [],
     )
+    expect(readRecentAgents({ getItem: () => null } as Pick<Storage, 'getItem'>)).toEqual([])
+    expect(readRecentAgents({ getItem: () => '123' } as Pick<Storage, 'getItem'>)).toEqual([])
   })
 })
 
@@ -2925,6 +2927,200 @@ describe('provider catalog and icon actions (ADR-0050)', () => {
       await store.getState().providerIcon({ homepage: 'https://down.example' }),
     ).toBeUndefined()
     expect(store.getState().error).toBeUndefined()
+  })
+})
+
+describe('agent and team template catalog actions (ADR-0056/0057)', () => {
+  it('returns agent catalog results and refreshes agents after install', async () => {
+    let fail = false
+    const plugin = {
+      id: 'agent-explorer',
+      name: 'agent-explorer',
+      displayName: { 'en-US': 'Explorer' },
+      origin: 'official' as const,
+    }
+    const { api, calls } = fakeApi({
+      'agentCatalog.list': () => {
+        if (fail) throw new RpcError('agents.catalog.unreachable')
+        return { source: 'https://github.com/o/r', plugins: [] }
+      },
+      'agentCatalog.preview': () => ({
+        replaces: false,
+        sha256: 'b'.repeat(64),
+        plugin,
+      }),
+      'agentCatalog.install': () => {
+        if (fail) throw new RpcError('agents.catalog.changed')
+        return { installed: true, replaces: false, plugin }
+      },
+      'agentCatalog.sync': () => ({ installed: [] }),
+      'agent.list': () => ({ agents: [] }),
+    })
+    const store = createSessionStore(api)
+    expect(await store.getState().loadAgentCatalog()).toEqual({
+      ok: true,
+      result: { source: 'https://github.com/o/r', plugins: [] },
+    })
+    expect(await store.getState().previewAgentCatalogPlugin('agent-explorer')).toMatchObject({
+      ok: true,
+    })
+    expect(
+      await store.getState().installAgentCatalogPlugin('agent-explorer', 'b'.repeat(64)),
+    ).toMatchObject({ ok: true })
+    expect(calls).toContainEqual([
+      'agentCatalog.install',
+      { id: 'agent-explorer', sha256: 'b'.repeat(64) },
+    ])
+    expect(calls).toContainEqual(['agent.list', { includeArchived: true }])
+    expect(await store.getState().syncAgentCatalog()).toMatchObject({ ok: true })
+
+    fail = true
+    expect(await store.getState().loadAgentCatalog()).toEqual({
+      ok: false,
+      error: { code: 'agents.catalog.unreachable' },
+    })
+    expect(
+      await store.getState().installAgentCatalogPlugin('agent-explorer', 'b'.repeat(64)),
+    ).toEqual({
+      ok: false,
+      error: { code: 'agents.catalog.changed' },
+    })
+    expect(store.getState().error).toBeUndefined()
+  })
+
+  it('returns team catalog results and refreshes teams after install', async () => {
+    let fail = false
+    const plugin = {
+      id: 'team-review-loop',
+      name: 'team-review-loop',
+      displayName: { 'en-US': 'Pair' },
+      origin: 'official' as const,
+      team: {
+        name: { 'en-US': 'Pair' },
+        description: { 'en-US': 'Pair' },
+        coordinator: 'builtin.coder',
+        members: [],
+        pattern: 'delegate',
+      },
+      bundledAgentIds: [],
+    }
+    const { api, calls } = fakeApi({
+      'teamCatalog.list': () => {
+        if (fail) throw new RpcError('teams.catalog.unreachable')
+        return { source: 'https://github.com/o/r', plugins: [] }
+      },
+      'teamCatalog.preview': () => ({
+        replaces: false,
+        sha256: 'c'.repeat(64),
+        plugin,
+        agents: { toImport: [], existing: [] },
+      }),
+      'teamCatalog.install': () => {
+        if (fail) throw new RpcError('teams.catalog.changed')
+        return { installed: true, replaces: false, plugin, agents: { toImport: [], existing: [] } }
+      },
+      'teamCatalog.sync': () => ({ installed: [] }),
+      'team.list': () => ({ teams: [] }),
+    })
+    const store = createSessionStore(api)
+    expect(await store.getState().loadTeamCatalog()).toMatchObject({ ok: true })
+    expect(await store.getState().previewTeamCatalogPlugin('team-review-loop')).toMatchObject({
+      ok: true,
+    })
+    expect(
+      await store.getState().installTeamCatalogPlugin('team-review-loop', 'c'.repeat(64)),
+    ).toMatchObject({ ok: true })
+    expect(calls).toContainEqual(['team.list', { includeArchived: true }])
+    expect(await store.getState().syncTeamCatalog()).toMatchObject({ ok: true })
+
+    fail = true
+    expect(await store.getState().loadTeamCatalog()).toMatchObject({
+      ok: false,
+      error: { code: 'teams.catalog.unreachable' },
+    })
+    expect(store.getState().error).toBeUndefined()
+  })
+
+  it('installs template plugins from picked files', async () => {
+    const agentPlugin = {
+      id: 'agent-explorer',
+      name: 'agent-explorer',
+      displayName: { 'en-US': 'Explorer' },
+      origin: 'official' as const,
+    }
+    const teamPlugin = {
+      id: 'team-review-loop',
+      name: 'team-review-loop',
+      displayName: { 'en-US': 'Pair' },
+      origin: 'official' as const,
+      team: {
+        name: { 'en-US': 'Pair' },
+        description: { 'en-US': 'Pair' },
+        coordinator: 'builtin.coder',
+        members: [],
+        pattern: 'delegate',
+      },
+      bundledAgentIds: [],
+    }
+    const { api, calls } = fakeApi({
+      'agentPlugin.pick': () => ({ path: '/tmp/agent.json' }),
+      'agentPlugin.install': (params: never) => {
+        const confirm = (params as { confirm?: boolean }).confirm
+        return { installed: confirm === true, replaces: false, plugin: agentPlugin }
+      },
+      'teamPlugin.pick': () => ({ path: '/tmp/team.json' }),
+      'teamPlugin.install': (params: never) => {
+        const confirm = (params as { confirm?: boolean }).confirm
+        return {
+          installed: confirm === true,
+          replaces: false,
+          plugin: teamPlugin,
+          agents: { toImport: [], existing: [] },
+        }
+      },
+      'agent.list': () => ({ agents: [] }),
+      'team.list': () => ({ teams: [] }),
+    })
+    const store = createSessionStore(api)
+    expect(await store.getState().pickAgentPlugin()).toBe('/tmp/agent.json')
+    const beforeAgents = calls.filter(([method]) => method === 'agent.list').length
+    expect(await store.getState().installAgentPlugin('/tmp/agent.json')).toMatchObject({
+      ok: true,
+      result: { installed: false },
+    })
+    expect(calls.filter(([method]) => method === 'agent.list')).toHaveLength(beforeAgents)
+    expect(await store.getState().installAgentPlugin('/tmp/agent.json', true)).toMatchObject({
+      ok: true,
+      result: { installed: true },
+    })
+    expect(await store.getState().pickTeamPlugin()).toBe('/tmp/team.json')
+    const beforeTeams = calls.filter(([method]) => method === 'team.list').length
+    expect(await store.getState().installTeamPlugin('/tmp/team.json')).toMatchObject({
+      ok: true,
+      result: { installed: false },
+    })
+    expect(calls.filter(([method]) => method === 'team.list')).toHaveLength(beforeTeams)
+    expect(await store.getState().installTeamPlugin('/tmp/team.json', true)).toMatchObject({
+      ok: true,
+      result: { installed: true },
+    })
+    expect(calls).toContainEqual([
+      'agentPlugin.install',
+      { path: '/tmp/agent.json', confirm: true },
+    ])
+    expect(calls).toContainEqual(['teamPlugin.install', { path: '/tmp/team.json', confirm: true }])
+  })
+
+  it('ignores install when plugin pick returns no path', async () => {
+    const { api, calls } = fakeApi({
+      'agentPlugin.pick': () => ({}),
+      'teamPlugin.pick': () => ({}),
+    })
+    const store = createSessionStore(api)
+    expect(await store.getState().pickAgentPlugin()).toBeUndefined()
+    expect(await store.getState().pickTeamPlugin()).toBeUndefined()
+    expect(calls.some(([method]) => method === 'agentPlugin.install')).toBe(false)
+    expect(calls.some(([method]) => method === 'teamPlugin.install')).toBe(false)
   })
 })
 

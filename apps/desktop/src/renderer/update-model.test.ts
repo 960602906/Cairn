@@ -30,6 +30,7 @@ describe('hasRunningSessions', () => {
     expect(hasRunningSessions([{ status: 'idle' }, { status: 'failed' }])).toBe(false)
     expect(hasRunningSessions([{ status: 'running' }])).toBe(true)
     expect(hasRunningSessions([{ status: 'waiting_approval' }])).toBe(true)
+    expect(hasRunningSessions([{ status: 'waiting_input' }])).toBe(true)
   })
 })
 
@@ -100,6 +101,8 @@ describe('formatBytes', () => {
     expect(formatBytes(10 * 1024)).toBe('10 KB')
     expect(formatBytes(1024 * 1024)).toBe('1 MB')
     expect(formatBytes(5.5 * 1024 * 1024 * 1024)).toBe('5.5 GB')
+    expect(formatBytes(1024 ** 4 * 2)).toBe('2 TB')
+    expect(formatBytes(1023.9 * 1024)).toBe('1 MB')
   })
 
   it('rolls over to the next unit when rounding reaches 1024', () => {

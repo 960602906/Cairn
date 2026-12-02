@@ -7,12 +7,17 @@
 import type {
   AgentDefinition,
   AgentDraftFields,
+  AgentSource,
   AgentSummary,
   AgentValidationIssue,
   AgentValidationResult,
   DelegationPolicy,
   LocalizedText,
 } from '@cairn/protocol'
+
+/** i18n 键：`third-party` → `source.thirdParty`。 */
+export const agentSourceKey = (source: AgentSource): string =>
+  source === 'third-party' ? 'thirdParty' : source
 
 export type AgentSection =
   | 'basic'

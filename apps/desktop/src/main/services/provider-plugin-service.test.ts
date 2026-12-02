@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RpcError } from '@cairn/protocol'
 import { createProviderPluginService } from './provider-plugin-service.js'
 
@@ -247,6 +247,42 @@ describe('provider plugin service (ADR-0050)', () => {
     expect(
       Object.keys(JSON.parse(fs.readFileSync(path.join(dir, '.provenance.json'), 'utf8')).plugins),
     ).toEqual(['other'])
+  })
+
+  it('tolerates provenance files without a plugins map', () => {
+    write(dir, 'acme.json', plugin('acme'))
+    write(dir, '.provenance.json', { version: 1 })
+    const service = createProviderPluginService({ dir })
+    expect(service.list().plugins[0]?.origin).toBe('local')
+  })
+
+  it('skips files that cannot be stat-ed', () => {
+    write(dir, 'acme.json', plugin('acme'))
+    const target = path.join(dir, 'acme.json')
+    const lstatSync = fs.lstatSync.bind(fs)
+    const spy = vi.spyOn(fs, 'lstatSync').mockImplementation((...args) => {
+      if (args[0] === target) {
+        throw Object.assign(new Error('EACCES'), { code: 'EACCES' })
+      }
+      return lstatSync(...args)
+    })
+    try {
+      const service = createProviderPluginService({ dir })
+      expect(service.list().skipped).toEqual([
+        { file: 'acme.json', code: 'providers.plugin.invalid' },
+      ])
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('records invalid JSON plugin files with a generic invalid code', () => {
+    write(dir, 'broken.json', '{')
+    const service = createProviderPluginService({ dir })
+    expect(service.list().skipped[0]).toEqual({
+      file: 'broken.json',
+      code: 'providers.plugin.invalid',
+    })
   })
 
   it('refuses plugins of other types (ADR-0050)', () => {

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { AgentDefinition, AgentValidationResult } from '@cairn/protocol'
 import {
   AGENT_SECTIONS,
+  agentSourceKey,
   defaultDraft,
   defaultDelegationPolicy,
   draftFieldsOf,
@@ -14,6 +15,12 @@ import {
 } from './model.js'
 
 describe('agents/model', () => {
+  it('maps third-party sources to the thirdParty i18n key', () => {
+    expect(agentSourceKey('third-party')).toBe('thirdParty')
+    expect(agentSourceKey('official')).toBe('official')
+    expect(agentSourceKey('user')).toBe('user')
+  })
+
   describe('sectionOf', () => {
     it('classifies field paths into corresponding sections', () => {
       expect(sectionOf('name')).toBe('basic')

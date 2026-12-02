@@ -166,6 +166,30 @@ export interface CommandCommands {
   readonly subscribe: (listener: (commandId: string) => void) => () => void
 }
 
+/** Agent 模板插件（ADR-0057）。 */
+export interface AgentPluginCommands {
+  readonly listPlugins: Handler<'agentPlugin.list'>
+  readonly pickPlugin: Handler<'agentPlugin.pick'>
+  readonly installPlugin: Handler<'agentPlugin.install'>
+  readonly removePlugin: Handler<'agentPlugin.remove'>
+  readonly listCatalog: Handler<'agentCatalog.list'>
+  readonly previewCatalog: Handler<'agentCatalog.preview'>
+  readonly installCatalog: Handler<'agentCatalog.install'>
+  readonly syncCatalog: Handler<'agentCatalog.sync'>
+}
+
+/** 团队模板插件（ADR-0056）。 */
+export interface TeamPluginCommands {
+  readonly listPlugins: Handler<'teamPlugin.list'>
+  readonly pickPlugin: Handler<'teamPlugin.pick'>
+  readonly installPlugin: Handler<'teamPlugin.install'>
+  readonly removePlugin: Handler<'teamPlugin.remove'>
+  readonly listCatalog: Handler<'teamCatalog.list'>
+  readonly previewCatalog: Handler<'teamCatalog.preview'>
+  readonly installCatalog: Handler<'teamCatalog.install'>
+  readonly syncCatalog: Handler<'teamCatalog.sync'>
+}
+
 /** 由供应商服务实现的连接测试与模型列表（M2-10）。 */
 export interface ProviderCommands {
   readonly test: Handler<'provider.test'>
@@ -276,6 +300,10 @@ export interface RendererGatewayOptions {
   readonly agents: AgentCommands
   /** 团队模板（M7-09）：草稿、发布与在会话中选用。 */
   readonly teams: TeamCommands
+  /** Agent 模板插件与官方目录（ADR-0057）。 */
+  readonly agentPlugins: AgentPluginCommands
+  /** 团队模板插件与官方目录（ADR-0056）。 */
+  readonly teamPlugins: TeamPluginCommands
   /** 命令沙箱（M5-05）：当前配置与能力探测。 */
   readonly sandbox: SandboxCommands
   /** 自动更新（M5-06）。 */
@@ -379,7 +407,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
   const { appInfo, events, commands, projects, files, settings, credentials, providers } = options
   const { changes, checkpoints, approvals, questions, memories, permissions, skills, mcp } = options
   const { hub, mentions, attachments } = options
-  const { agents, teams, activity, changeSets, themes } = options
+  const { agents, teams, agentPlugins, teamPlugins, activity, changeSets, themes } = options
   const { sandbox } = options
   const { update, autofix, schedule } = options
   const backgroundCommands = options.backgroundCommands
@@ -707,6 +735,14 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       endpoint.handle('agent.export', (params) => agents.export(params))
       endpoint.handle('agent.import', (params) => agents.import(params))
       endpoint.handle('agent.effectiveConfig', (params) => agents.effectiveConfig(params))
+      endpoint.handle('agentPlugin.list', (params) => agentPlugins.listPlugins(params))
+      endpoint.handle('agentPlugin.pick', (params) => agentPlugins.pickPlugin(params))
+      endpoint.handle('agentPlugin.install', (params) => agentPlugins.installPlugin(params))
+      endpoint.handle('agentPlugin.remove', (params) => agentPlugins.removePlugin(params))
+      endpoint.handle('agentCatalog.list', (params) => agentPlugins.listCatalog(params))
+      endpoint.handle('agentCatalog.preview', (params) => agentPlugins.previewCatalog(params))
+      endpoint.handle('agentCatalog.install', (params) => agentPlugins.installCatalog(params))
+      endpoint.handle('agentCatalog.sync', (params) => agentPlugins.syncCatalog(params))
       endpoint.handle('team.list', (params) => teams.list(params))
       endpoint.handle('team.get', (params) => teams.get(params))
       endpoint.handle('team.versions', (params) => teams.versions(params))
@@ -714,6 +750,15 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       endpoint.handle('team.publish', (params) => teams.publish(params))
       endpoint.handle('team.archive', (params) => teams.archive(params))
       endpoint.handle('team.unarchive', (params) => teams.unarchive(params))
+      endpoint.handle('team.export', (params) => teams.export(params))
+      endpoint.handle('teamPlugin.list', (params) => teamPlugins.listPlugins(params))
+      endpoint.handle('teamPlugin.pick', (params) => teamPlugins.pickPlugin(params))
+      endpoint.handle('teamPlugin.install', (params) => teamPlugins.installPlugin(params))
+      endpoint.handle('teamPlugin.remove', (params) => teamPlugins.removePlugin(params))
+      endpoint.handle('teamCatalog.list', (params) => teamPlugins.listCatalog(params))
+      endpoint.handle('teamCatalog.preview', (params) => teamPlugins.previewCatalog(params))
+      endpoint.handle('teamCatalog.install', (params) => teamPlugins.installCatalog(params))
+      endpoint.handle('teamCatalog.sync', (params) => teamPlugins.syncCatalog(params))
       endpoint.handle('sandbox.status', (params) => sandbox.status(params))
       endpoint.handle('update.status', (params) => update.status(params))
       endpoint.handle('update.check', (params) => update.check(params))

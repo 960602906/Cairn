@@ -6,17 +6,36 @@
  * 归档；校验规则在 `@cairn/core` 的 `validateAgentTeam`，这里只管数据形状。
  */
 import { z } from 'zod'
-import { LocalizedText } from './agents.js'
+import { AgentDraftFields, LocalizedText } from './agents.js'
 import { Id } from './common.js'
 import { DelegationPolicy } from './delegation.js'
+import {
+  IconRef,
+  IconUrl,
+  PluginAuthor,
+  PluginOrigin,
+  PluginSourceClaim,
+  PluginType,
+  PROVIDER_PLUGIN_ID_PATTERN,
+  PROVIDER_PLUGIN_SCHEMA_VERSION,
+} from './providers.js'
 
 /** 协作模式。`delegate` 由主控自由分派；`review-loop` 与 `pipeline` 由运行时固定编排。 */
 export const TeamPattern = z.enum(['delegate', 'review-loop', 'pipeline'])
 export type TeamPattern = z.infer<typeof TeamPattern>
 
-/** 模板来源：`builtin` 由代码提供、只读；`user` 为用户创建。 */
-export const TeamSource = z.enum(['builtin', 'user'])
+/**
+ * 模板来源：用户模板为 `user`；插件模板为 `official` / `third-party` / `local`（与插件实际来源一致，ADR-0056）。
+ */
+export const TeamSource = z.enum(['user', 'official', 'third-party', 'local'])
 export type TeamSource = z.infer<typeof TeamSource>
+
+/** 团队模板插件（ADR-0056）：JSON 插件，装在应用数据目录的 `team-plugins/` 下。 */
+export const TEAM_PLUGIN_TYPE = 'team'
+export const TEAM_PLUGIN_SCHEMA_VERSION = PROVIDER_PLUGIN_SCHEMA_VERSION
+export const TEAM_PLUGIN_ID_PATTERN = PROVIDER_PLUGIN_ID_PATTERN
+
+const TeamPluginId = z.string().regex(TEAM_PLUGIN_ID_PATTERN)
 
 export const TEAM_MAX_MEMBERS = 50
 export const TEAM_MAX_PIPELINE_STAGES = 20
@@ -60,6 +79,89 @@ const draftFields = {
 /** 草稿字段（不含 id 与时间戳）。 */
 export const TeamDraftFields = z.object(draftFields).strict()
 export type TeamDraftFields = z.infer<typeof TeamDraftFields>
+
+/** 插件捆绑的 Agent：非内置条目必须带 `id`。 */
+export const TeamPluginBundledAgent = AgentDraftFields.extend({ id: Id })
+export type TeamPluginBundledAgent = z.infer<typeof TeamPluginBundledAgent>
+
+export const TeamPluginManifest = z
+  .object({
+    schemaVersion: z.literal(TEAM_PLUGIN_SCHEMA_VERSION),
+    type: PluginType.optional(),
+    id: TeamPluginId,
+    name: z.string().trim().min(1).max(80),
+    author: PluginAuthor.optional(),
+    source: PluginSourceClaim.optional(),
+    version: z.string().max(32).optional(),
+    description: z.string().max(280).optional(),
+    homepage: z
+      .string()
+      .max(2048)
+      .regex(/^https:\/\/[^\s/?#@]+(?:[/?#]\S*)?$/i)
+      .optional(),
+    icon: IconRef.optional(),
+    team: TeamDraftFields,
+    agents: z.array(TeamPluginBundledAgent).max(32).optional(),
+  })
+  .refine(
+    (plugin) =>
+      plugin.agents === undefined ||
+      new Set(plugin.agents.map((agent) => agent.id)).size === plugin.agents.length,
+    { message: 'duplicate agent id', path: ['agents'] },
+  )
+export type TeamPluginManifest = z.infer<typeof TeamPluginManifest>
+
+/** 已安装的团队插件（界面用）。 */
+export const TeamPluginInfo = z.object({
+  id: TeamPluginId,
+  name: z.string().min(1).max(80),
+  /** 界面显示名：取自 `team.name`，不是 envelope 的 `name`。 */
+  displayName: LocalizedText,
+  author: z.string().min(1).max(80).optional(),
+  origin: PluginOrigin,
+  version: z.string().max(32).optional(),
+  description: z.string().max(280).optional(),
+  homepage: z
+    .string()
+    .max(2048)
+    .regex(/^https:\/\/[^\s/?#@]+(?:[/?#]\S*)?$/i)
+    .optional(),
+  icon: IconUrl.optional(),
+  team: TeamDraftFields,
+  bundledAgentIds: z.array(Id).max(32),
+})
+export type TeamPluginInfo = z.infer<typeof TeamPluginInfo>
+
+export const TeamPluginSkipped = z.object({
+  file: z.string().min(1).max(260),
+  code: z.string().min(1),
+})
+export type TeamPluginSkipped = z.infer<typeof TeamPluginSkipped>
+
+/** 安装预览：需要导入的捆绑 Agent 与本机已有的 id。 */
+export const TeamPluginInstallAgentPreview = z.object({
+  toImport: z.array(z.object({ id: Id, name: LocalizedText })),
+  existing: z.array(Id),
+})
+export type TeamPluginInstallAgentPreview = z.infer<typeof TeamPluginInstallAgentPreview>
+
+/** 官方目录中的团队插件项（图标已解析）。 */
+export const TeamCatalogItem = z.object({
+  id: TeamPluginId,
+  /** 列表显示名：`team.name`（目录项可带 `teamName`），不显示 envelope `name`。 */
+  name: LocalizedText,
+  author: z.string().min(1).max(80).optional(),
+  source: z.enum(['official', 'third-party']),
+  description: z.string().max(280).optional(),
+  version: z.string().max(32).optional(),
+  homepage: z
+    .string()
+    .max(2048)
+    .regex(/^https:\/\/[^\s/?#@]+(?:[/?#]\S*)?$/i)
+    .optional(),
+  icon: IconUrl.optional(),
+})
+export type TeamCatalogItem = z.infer<typeof TeamCatalogItem>
 
 /** 已保存的草稿。 */
 export const TeamDraft = z.object({ id: Id, ...draftFields }).strict()

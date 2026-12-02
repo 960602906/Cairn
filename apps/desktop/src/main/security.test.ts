@@ -72,6 +72,16 @@ describe('isAppUrl', () => {
     expect(isAppUrl('file:///C:/app/out/renderer/index.html?x=1#/sessions', policy)).toBe(true)
   })
 
+  it('compares file URLs case-insensitively on Windows', () => {
+    const rendererUrl = 'file:///C:/App/out/renderer/index.html'
+    const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
+    try {
+      expect(isAppUrl('file:///c:/app/out/renderer/index.html', { rendererUrl })).toBe(true)
+    } finally {
+      platform.mockRestore()
+    }
+  })
+
   it('rejects other files, remote pages and malformed URLs', () => {
     expect(isAppUrl('file:///C:/Windows/System32/drivers/etc/hosts', policy)).toBe(false)
     expect(isAppUrl('https://example.com/', policy)).toBe(false)

@@ -20,6 +20,12 @@ function setup() {
 }
 
 describe('createQuestionService', () => {
+  it('defaults the clock when now is omitted', () => {
+    const before = Date.now()
+    const service = createQuestionService({})
+    void service.request('s1', request('q1'))
+    expect(service.list()[0]?.requestedAt).toBeGreaterThanOrEqual(before)
+  })
   it('lists pending questions per session and resolves them', async () => {
     const { service } = setup()
     const first = service.request('s1', request('q1'))

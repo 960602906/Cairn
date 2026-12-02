@@ -1,16 +1,16 @@
 import type { AgentDefinition, TeamDraftFields, TeamPipelineStage } from '@cairn/protocol'
 import { describe, expect, it } from 'vitest'
 import {
+  agentForTeamValidation,
   BUILTIN_CODER,
   BUILTIN_EXPLORER,
   BUILTIN_REVIEWER,
   BUILTIN_TESTER,
-  builtinAgent,
+  officialAgentTemplates,
 } from './agents.js'
 import {
   applyTeamToAgentDefinition,
   BUILTIN_TEAMS,
-  builtinTeam,
   teamBrief,
   teamPipelineOrder,
   validateAgentTeam,
@@ -23,10 +23,33 @@ const noDelegation: AgentDefinition = {
   delegation: { ...BUILTIN_CODER.delegation!, enabled: false },
 }
 
+const officialAgents = officialAgentTemplates().map(({ id, fields }) => ({
+  id,
+  version: 1,
+  source: 'official' as const,
+  status: 'published' as const,
+  ...fields,
+  createdAt: 0,
+  updatedAt: 0,
+  schemaVersion: 1 as const,
+}))
+
+const officialAgentIds = officialAgents.map((agent) => agent.id)
+
 const context: TeamValidationContext = {
   agent: (agentId) =>
-    [BUILTIN_CODER, BUILTIN_EXPLORER, BUILTIN_REVIEWER, BUILTIN_TESTER, noDelegation].find(
-      (agent) => agent.id === agentId,
+    agentForTeamValidation(
+      agentId,
+      (id) =>
+        [
+          BUILTIN_CODER,
+          ...officialAgents,
+          BUILTIN_EXPLORER,
+          BUILTIN_REVIEWER,
+          BUILTIN_TESTER,
+          noDelegation,
+        ].find((agent) => agent.id === id),
+      officialAgentIds,
     ),
 }
 
@@ -377,9 +400,9 @@ describe('团队模板的定义合并（M7-09）', () => {
     })
   })
 
-  it('模板没有委派覆盖时沿用主控策略', () => {
+  it('模板没有委派覆盖时沿用主控策略，并启用主控委派', () => {
     const merged = applyTeamToAgentDefinition(BUILTIN_CODER, delegateTeam)
-    expect(merged.delegation).toEqual(BUILTIN_CODER.delegation)
+    expect(merged.delegation).toEqual({ ...BUILTIN_CODER.delegation, enabled: true })
   })
 
   it('非主控 Agent 不合并团队说明，避免成员去调编排工具', () => {
@@ -410,17 +433,12 @@ describe('内置团队模板', () => {
     ])
   })
 
-  it('全部引用内置 Agent，id 唯一且从 1 版开始', () => {
+  it('主控引用 builtin.coder，id 唯一且从 1 版开始', () => {
     const ids = BUILTIN_TEAMS.map((team) => team.id)
     expect(new Set(ids).size).toBe(ids.length)
     for (const team of BUILTIN_TEAMS) {
       expect(team.version).toBe(1)
-      expect([team.coordinator, ...team.members].every((agent) => builtinAgent(agent))).toBe(true)
+      expect(team.coordinator).toBe(BUILTIN_CODER.id)
     }
-  })
-
-  it('按 id 查找内置模板', () => {
-    expect(builtinTeam(BUILTIN_TEAMS[0]!.id)).toBe(BUILTIN_TEAMS[0])
-    expect(builtinTeam('user.team-1')).toBeUndefined()
   })
 })

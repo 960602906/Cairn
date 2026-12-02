@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import {
   BUILTIN_CODER,
-  BUILTIN_EXPLORER,
-  BUILTIN_REVIEWER,
   BUILTIN_TEAMS,
-  BUILTIN_TESTER,
+  OFFICIAL_AGENT_EXPLORER_ID,
+  OFFICIAL_AGENT_REVIEWER_ID,
+  OFFICIAL_AGENT_TESTER_ID,
+  officialAgentTemplates,
 } from '@cairn/core'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -29,7 +30,17 @@ const i18n = createI18n('zh-CN')
 
 afterEach(cleanup)
 
-const builtin = [BUILTIN_CODER, BUILTIN_EXPLORER, BUILTIN_REVIEWER, BUILTIN_TESTER]
+const officialAgents = officialAgentTemplates().map(({ id, fields: agentFields }) => ({
+  id,
+  version: 1,
+  source: 'official' as const,
+  status: 'published' as const,
+  ...agentFields,
+  createdAt: 0,
+  updatedAt: 0,
+  schemaVersion: 1 as const,
+}))
+const builtin = [BUILTIN_CODER, ...officialAgents]
 const summary = (agent: AgentDefinition): AgentSummary => ({
   agentId: agent.id,
   name: agent.name,
@@ -55,7 +66,7 @@ const fields = (overrides: Partial<TeamDraftFields> = {}): TeamDraftFields => ({
   name: { 'zh-CN': '发布团队' },
   description: { 'zh-CN': '主控分派与审查' },
   coordinator: BUILTIN_CODER.id,
-  members: [BUILTIN_EXPLORER.id, BUILTIN_REVIEWER.id],
+  members: [OFFICIAL_AGENT_EXPLORER_ID, OFFICIAL_AGENT_REVIEWER_ID],
   pattern: 'delegate',
   ...overrides,
 })
@@ -217,7 +228,11 @@ describe('TeamEditor', () => {
             name: { 'zh-CN': '发布团队' },
             description: { 'zh-CN': '主控分派与审查' },
             coordinator: BUILTIN_CODER.id,
-            members: [BUILTIN_EXPLORER.id, BUILTIN_REVIEWER.id, BUILTIN_TESTER.id],
+            members: [
+              OFFICIAL_AGENT_EXPLORER_ID,
+              OFFICIAL_AGENT_REVIEWER_ID,
+              OFFICIAL_AGENT_TESTER_ID,
+            ],
             pattern: 'delegate',
           },
         },
@@ -248,7 +263,7 @@ describe('TeamEditor', () => {
         pattern: 'pipeline',
         pipeline: [
           { stage: 'stage-1', agent: BUILTIN_CODER.id },
-          { stage: 'stage-2', agent: BUILTIN_EXPLORER.id, dependsOn: ['stage-1'] },
+          { stage: 'stage-2', agent: OFFICIAL_AGENT_EXPLORER_ID, dependsOn: ['stage-1'] },
         ],
       }),
       published: published({}, 2),
@@ -260,7 +275,7 @@ describe('TeamEditor', () => {
     await waitFor(() => expect(screen.getAllByText('阶段 1').length).toBeGreaterThan(0))
     expect(screen.getAllByText('阶段 2').length).toBeGreaterThan(0)
     expect((screen.getAllByLabelText('执行 Agent')[1] as HTMLSelectElement).value).toBe(
-      BUILTIN_EXPLORER.id,
+      OFFICIAL_AGENT_EXPLORER_ID,
     )
 
     // 新增阶段默认依赖上一阶段。
@@ -275,7 +290,7 @@ describe('TeamEditor', () => {
 
     // 修改阶段 Agent，删除阶段。
     fireEvent.change(screen.getAllByLabelText('执行 Agent')[2]!, {
-      target: { value: BUILTIN_REVIEWER.id },
+      target: { value: OFFICIAL_AGENT_REVIEWER_ID },
     })
     fireEvent.click(screen.getByRole('button', { name: '删除阶段 3' }))
     expect(screen.queryAllByText('阶段 3')).toHaveLength(0)
@@ -319,7 +334,7 @@ describe('TeamEditor', () => {
       BUILTIN_CODER.id,
     )
     expect((screen.getByLabelText('审查者（checker）') as HTMLSelectElement).value).toBe(
-      BUILTIN_EXPLORER.id,
+      OFFICIAL_AGENT_EXPLORER_ID,
     )
 
     const rounds = screen.getByLabelText('最多轮次')
@@ -330,7 +345,7 @@ describe('TeamEditor', () => {
 
     // 选择另一个审查者：保存后配置带上 reviewLoop。
     fireEvent.change(screen.getByLabelText('审查者（checker）'), {
-      target: { value: BUILTIN_REVIEWER.id },
+      target: { value: OFFICIAL_AGENT_REVIEWER_ID },
     })
     fireEvent.click(screen.getByRole('button', { name: '保存草稿' }))
     await waitFor(() => expect(screen.getByLabelText('已保存')).toBeDefined())
@@ -418,11 +433,11 @@ describe('TeamEditor', () => {
 
     // 第一次选人时补齐 maker / checker，checker 用另一个引用 Agent。
     fireEvent.change(screen.getByLabelText('执行者（maker）'), {
-      target: { value: BUILTIN_REVIEWER.id },
+      target: { value: OFFICIAL_AGENT_REVIEWER_ID },
     })
     await waitFor(() =>
       expect((screen.getByLabelText('执行者（maker）') as HTMLSelectElement).value).toBe(
-        BUILTIN_REVIEWER.id,
+        OFFICIAL_AGENT_REVIEWER_ID,
       ),
     )
     expect((screen.getByLabelText('审查者（checker）') as HTMLSelectElement).value).toBe(
@@ -469,7 +484,7 @@ describe('TeamEditor', () => {
       archived: false,
       draft: draft({
         coordinator: '',
-        members: [BUILTIN_EXPLORER.id],
+        members: [OFFICIAL_AGENT_EXPLORER_ID],
         pattern: 'pipeline',
         pipeline: [],
       }),
@@ -482,7 +497,7 @@ describe('TeamEditor', () => {
     fireEvent.click(screen.getByRole('button', { name: '添加阶段' }))
     await waitFor(() => expect(screen.getAllByText('阶段 1').length).toBeGreaterThan(0))
     expect((screen.getAllByLabelText('执行 Agent')[0] as HTMLSelectElement).value).toBe(
-      BUILTIN_EXPLORER.id,
+      OFFICIAL_AGENT_EXPLORER_ID,
     )
   })
 
@@ -575,10 +590,10 @@ describe('TeamEditor', () => {
 
     // 换主控会把它从成员里去掉；换回来再手动增删成员。
     fireEvent.change(screen.getByLabelText('主控 Agent'), {
-      target: { value: BUILTIN_REVIEWER.id },
+      target: { value: OFFICIAL_AGENT_REVIEWER_ID },
     })
     expect((screen.getByLabelText('主控 Agent') as HTMLSelectElement).value).toBe(
-      BUILTIN_REVIEWER.id,
+      OFFICIAL_AGENT_REVIEWER_ID,
     )
     expect(screen.queryByRole('checkbox', { name: '代码审查员' })).toBeNull()
     fireEvent.change(screen.getByLabelText('主控 Agent'), {
@@ -602,10 +617,10 @@ describe('TeamEditor', () => {
     fireEvent.click(screen.getByRole('radio', { name: '审查循环' }))
     await waitFor(() => expect(screen.getByLabelText('执行者（maker）')).toBeDefined())
     fireEvent.change(screen.getByLabelText('执行者（maker）'), {
-      target: { value: BUILTIN_REVIEWER.id },
+      target: { value: OFFICIAL_AGENT_REVIEWER_ID },
     })
     expect((screen.getByLabelText('执行者（maker）') as HTMLSelectElement).value).toBe(
-      BUILTIN_REVIEWER.id,
+      OFFICIAL_AGENT_REVIEWER_ID,
     )
 
     fireEvent.click(screen.getByRole('button', { name: '保存草稿' }))
@@ -616,12 +631,13 @@ describe('TeamEditor', () => {
     expect(definition.name['en-US']).toBe('Release team')
     expect(definition.description['en-US']).toBe('Coordinator and reviewer')
     expect(definition.pattern).toBe('review-loop')
-    expect(definition.reviewLoop?.maker).toBe(BUILTIN_REVIEWER.id)
+    expect(definition.reviewLoop?.maker).toBe(OFFICIAL_AGENT_REVIEWER_ID)
   })
 
   it('lists archived referenced members so they can be unchecked', async () => {
+    const officialTester = officialAgents.find((agent) => agent.id === OFFICIAL_AGENT_TESTER_ID)!
     const retiredDefinition: AgentDefinition = {
-      ...BUILTIN_TESTER,
+      ...officialTester,
       id: 'user.retired',
       source: 'user',
       name: { 'zh-CN': '退役助手', 'en-US': 'Retired helper' },
@@ -651,7 +667,7 @@ describe('TeamEditor', () => {
       teamId: 'user.team-1',
       source: 'user',
       archived: false,
-      draft: draft({ members: [BUILTIN_EXPLORER.id, 'user.retired'] }),
+      draft: draft({ members: [OFFICIAL_AGENT_EXPLORER_ID, 'user.retired'] }),
       validation: { ok: true, errors: [], warnings: [] },
     }
     const { store, calls } = setup({ team, extraAgents: [retired] })
@@ -670,7 +686,7 @@ describe('TeamEditor', () => {
       expect(calls).toContainEqual({
         method: 'team.saveDraft',
         params: {
-          definition: expect.objectContaining({ members: [BUILTIN_EXPLORER.id] }),
+          definition: expect.objectContaining({ members: [OFFICIAL_AGENT_EXPLORER_ID] }),
         },
       }),
     )
@@ -1111,14 +1127,14 @@ describe('TeamEditor', () => {
     expect(screen.getByText(/已归档的模板只读/)).toBeDefined()
   })
 
-  it('内置模板只读：只提供复制副本', async () => {
+  it('官方插件团队只读：只提供复制副本', async () => {
     const template = BUILTIN_TEAMS[0]!
     const { store, calls } = setup({
       team: {
-        teamId: template.id,
-        source: 'builtin',
+        teamId: 'team-review-loop',
+        source: 'official',
         archived: false,
-        published: template,
+        published: { ...template, id: 'team-review-loop' },
         validation: { ok: true, errors: [], warnings: [] },
       },
       versions: [
@@ -1132,10 +1148,10 @@ describe('TeamEditor', () => {
         },
       ],
     })
-    await renderEditor(store, { teamId: template.id })
-    await waitFor(() => expect(screen.getByText(/内置模板只读/)).toBeDefined())
+    await renderEditor(store, { teamId: 'team-review-loop' })
+    await waitFor(() => expect(screen.getByText(/插件团队只读/)).toBeDefined())
     // 标题区标出来源；只读模板没有保存、发布与归档入口，只留复制副本；表单本身也不可编辑。
-    expect(screen.getByText('内置')).toBeDefined()
+    expect(screen.getByText('官方')).toBeDefined()
     expect(screen.getByLabelText('中文名称').closest('fieldset')?.disabled).toBe(true)
     expect(screen.getByLabelText('主控 Agent').closest('fieldset')?.disabled).toBe(true)
     expect(screen.queryByRole('button', { name: '保存草稿' })).toBeNull()

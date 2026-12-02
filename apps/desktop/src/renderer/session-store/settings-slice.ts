@@ -1,6 +1,13 @@
 import type { Settings } from '@cairn/protocol'
 import { toError } from './helpers.js'
-import type { Outcome, ProviderPluginInstall, SessionActions, SliceContext } from './types.js'
+import type {
+  Outcome,
+  ProviderPluginInstall,
+  SessionActions,
+  SliceContext,
+  TeamPluginInstall,
+  AgentPluginInstall,
+} from './types.js'
 
 export type SettingsActionKeys =
   | 'loadSettings'
@@ -24,6 +31,18 @@ export type SettingsActionKeys =
   | 'loadProviderCatalog'
   | 'previewCatalogPlugin'
   | 'installCatalogPlugin'
+  | 'syncTeamCatalog'
+  | 'loadTeamCatalog'
+  | 'previewTeamCatalogPlugin'
+  | 'installTeamCatalogPlugin'
+  | 'pickTeamPlugin'
+  | 'installTeamPlugin'
+  | 'syncAgentCatalog'
+  | 'loadAgentCatalog'
+  | 'previewAgentCatalogPlugin'
+  | 'installAgentCatalogPlugin'
+  | 'pickAgentPlugin'
+  | 'installAgentPlugin'
   | 'loadThemePlugins'
   | 'pickThemePlugin'
   | 'installThemePlugin'
@@ -171,6 +190,56 @@ export function createSettingsSlice({
         api.request('providerCatalog.install', { id, sha256 }),
       )
       if (outcome.ok) await get().loadProviderPlugins()
+      return outcome
+    },
+
+    syncTeamCatalog: () => requestOutcome(() => api.request('teamCatalog.sync', {})),
+
+    loadTeamCatalog: () => requestOutcome(() => api.request('teamCatalog.list', {})),
+
+    previewTeamCatalogPlugin: (id) =>
+      requestOutcome(() => api.request('teamCatalog.preview', { id })),
+
+    async installTeamCatalogPlugin(id, sha256) {
+      const outcome = await requestOutcome(() => api.request('teamCatalog.install', { id, sha256 }))
+      if (outcome.ok) await get().refreshTeams(true)
+      return outcome
+    },
+
+    pickTeamPlugin: async () => (await run(() => api.request('teamPlugin.pick', {})))?.path,
+
+    async installTeamPlugin(path, confirm) {
+      const outcome = await requestOutcome<TeamPluginInstall>(() =>
+        api.request('teamPlugin.install', confirm ? { path, confirm } : { path }),
+      )
+      if (outcome.ok && outcome.result.installed) await get().refreshTeams(true)
+      return outcome
+    },
+
+    syncAgentCatalog: () => requestOutcome(() => api.request('agentCatalog.sync', {})),
+
+    loadAgentCatalog: () => requestOutcome(() => api.request('agentCatalog.list', {})),
+
+    previewAgentCatalogPlugin: (id) =>
+      requestOutcome(() => api.request('agentCatalog.preview', { id })),
+
+    async installAgentCatalogPlugin(id, sha256) {
+      const outcome = await requestOutcome<AgentPluginInstall>(() =>
+        api.request('agentCatalog.install', { id, sha256 }),
+      )
+      if (outcome.ok) await get().refreshAgents({ includeArchived: true })
+      return outcome
+    },
+
+    pickAgentPlugin: async () => (await run(() => api.request('agentPlugin.pick', {})))?.path,
+
+    async installAgentPlugin(path, confirm) {
+      const outcome = await requestOutcome<AgentPluginInstall>(() =>
+        api.request('agentPlugin.install', confirm ? { path, confirm } : { path }),
+      )
+      if (outcome.ok && outcome.result.installed) {
+        await get().refreshAgents({ includeArchived: true })
+      }
       return outcome
     },
 

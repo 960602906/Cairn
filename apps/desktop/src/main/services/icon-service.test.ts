@@ -66,11 +66,13 @@ describe('icon service (ADR-0050)', () => {
       <link rel="icon" href="data:image/png;base64,AAAA">
       <link rel="icon" href="http://[bad">
       <link rel="icon" href="/plain.ico">
+      <link rel=icon href=/unquoted.png sizes=32x32>
     </head>`
     expect(iconLinksOf(html, 'https://www.example.com/docs/')).toEqual([
       'https://cdn.example.com/logo.svg?v=1&x=2',
       'https://www.example.com/apple.png',
       'https://www.example.com/logo-64.png',
+      'https://www.example.com/unquoted.png',
       'data:image/png;base64,AAAA',
       'https://www.example.com/plain.ico',
       'https://www.example.com/favicon-16.png',

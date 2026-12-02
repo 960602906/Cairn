@@ -251,6 +251,28 @@ describe('hub service', () => {
     expect(result.items[0]?.requiresAuth).toBe(false)
   })
 
+  it('accepts MCP servers whose registry name has no slash', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        json({
+          servers: [
+            {
+              server: {
+                name: 'linear',
+                remotes: [{ type: 'http', url: 'https://mcp.example.com/mcp' }],
+              },
+            },
+          ],
+        }),
+      ),
+    )
+    const result = await createHubService().mcp({})
+    expect(result.items).toEqual([
+      expect.objectContaining({ id: 'linear', title: 'linear', transport: 'http' }),
+    ])
+  })
+
   it('handles alternate MCP entries, invalid URLs and title fallbacks', async () => {
     const fetchMock = vi.fn(async (_input: string | URL | Request) =>
       json({

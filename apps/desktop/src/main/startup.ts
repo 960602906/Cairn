@@ -112,6 +112,12 @@ import { createApprovalService } from './services/approval-service.js'
 import { createQuestionService } from './services/question-service.js'
 import { createPermissionService } from './services/permission-service.js'
 import { createSessionManager, type RunDefaults } from './services/session-manager.js'
+import { createAgentCatalogService } from './services/agent-plugins/agent-catalog-service.js'
+import { createAgentPluginService } from './services/agent-plugins/agent-plugin-service.js'
+import { createAgentSyncService } from './services/agent-plugins/agent-sync-service.js'
+import { createTeamCatalogService } from './services/team-plugins/team-catalog-service.js'
+import { createTeamPluginService } from './services/team-plugins/team-plugin-service.js'
+import { createTeamSyncService } from './services/team-plugins/team-sync-service.js'
 import { createTeamService } from './services/team-service.js'
 import {
   recordPickedPath,
@@ -498,6 +504,29 @@ const mcp = createMcpService({
   onToolsChanged: () => refreshIdleHosts(),
   onError: reportError,
 })
+let userAgentOccupied: (id: string) => boolean = () => false
+/** Agent 模板插件（ADR-0057）：`agent-plugins/` 下的 JSON 文件。 */
+const agentPlugins = createAgentPluginService({
+  dir: join(paths.root, 'agent-plugins'),
+  userAgentOccupied: (id) => userAgentOccupied(id),
+  pickFile: async () => {
+    const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+    const options: Electron.OpenDialogOptions = {
+      properties: ['openFile'],
+      filters: [{ name: 'JSON', extensions: ['json'] }],
+    }
+    const result = parent
+      ? await dialog.showOpenDialog(parent, options)
+      : await dialog.showOpenDialog(options)
+    return result.canceled ? undefined : result.filePaths[0]
+  },
+})
+const agentCatalog = createAgentCatalogService({
+  plugins: agentPlugins,
+  ...(catalogOverride
+    ? { files: catalogOverride.endsWith('/') ? catalogOverride : `${catalogOverride}/` }
+    : {}),
+})
 /** Agent 定义（M3-11）：内置编程助手 + 用户/导入的 Agent，草稿与已发布版本分开。 */
 const agents = createAgentService({
   storage,
@@ -505,6 +534,41 @@ const agents = createAgentService({
   skills,
   mcp,
   models: { has: (model) => settings.hasModel(model) },
+  plugins: agentPlugins,
+})
+userAgentOccupied = (id) => agents.userAgentOccupied(id)
+const agentSync = createAgentSyncService({
+  dir: join(paths.root, 'agent-plugins'),
+  catalog: agentCatalog,
+  plugins: agentPlugins,
+  userAgentOccupied: (id) => agents.userAgentOccupied(id),
+})
+/** 团队模板插件（ADR-0056）：`team-plugins/` 下的 JSON 文件。 */
+const teamPlugins = createTeamPluginService({
+  dir: join(paths.root, 'team-plugins'),
+  agents,
+  pickFile: async () => {
+    const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+    const options: Electron.OpenDialogOptions = {
+      properties: ['openFile'],
+      filters: [{ name: 'JSON', extensions: ['json'] }],
+    }
+    const result = parent
+      ? await dialog.showOpenDialog(parent, options)
+      : await dialog.showOpenDialog(options)
+    return result.canceled ? undefined : result.filePaths[0]
+  },
+})
+const teamCatalog = createTeamCatalogService({
+  plugins: teamPlugins,
+  ...(catalogOverride
+    ? { files: catalogOverride.endsWith('/') ? catalogOverride : `${catalogOverride}/` }
+    : {}),
+})
+const teamSync = createTeamSyncService({
+  dir: join(paths.root, 'team-plugins'),
+  catalog: teamCatalog,
+  plugins: teamPlugins,
 })
 /**
  * 记忆写入（M7-03）：`remember` 工具经宿主转交到这里，按 Agent 定义提议或直接生效。
@@ -886,7 +950,7 @@ goals = createGoalService({
   onError: reportError,
 })
 /** 团队模板（M7-09）：草稿、发布与在普通会话中选用。 */
-const teams = createTeamService({ storage, events, agents, sessions })
+const teams = createTeamService({ storage, events, agents, sessions, plugins: teamPlugins })
 /**
  * 自动更新（M5-06，ADR-0036）：公开只读 HTTPS 静态源；开发模式默认关闭。
  * `CAIRN_UPDATE_*` 由构建/测试注入；安装前要求没有运行中任务并备份数据。
@@ -1143,6 +1207,54 @@ const gateway = createRendererGateway({
   mcp,
   agents,
   teams,
+  agentPlugins: {
+    listPlugins: () => agentPlugins.list(),
+    pickPlugin: () => agentPlugins.pick(),
+    installPlugin: (params) => agentPlugins.install(params),
+    removePlugin: (params) => {
+      const removed = agentPlugins.remove(params)
+      if (removed.wasOfficial) agentSync.markUninstalled(params.id)
+      return {}
+    },
+    listCatalog: () => agentCatalog.list(),
+    previewCatalog: (params) => agentCatalog.preview(params),
+    installCatalog: (params) => {
+      const result = agentCatalog.install(params)
+      agentSync.clearUninstalled(params.id)
+      return result
+    },
+    syncCatalog: async () => {
+      const result = await agentSync.syncOfficial()
+      return {
+        installed: result.installed,
+        ...(result.error ? { error: { code: result.error.code } } : {}),
+      }
+    },
+  },
+  teamPlugins: {
+    listPlugins: () => teamPlugins.list(),
+    pickPlugin: () => teamPlugins.pick(),
+    installPlugin: (params) => teamPlugins.install(params),
+    removePlugin: (params) => {
+      const removed = teamPlugins.remove(params)
+      if (removed.wasOfficial) teamSync.markUninstalled(params.id)
+      return {}
+    },
+    listCatalog: () => teamCatalog.list(),
+    previewCatalog: (params) => teamCatalog.preview(params),
+    installCatalog: (params) => {
+      const result = teamCatalog.install(params)
+      teamSync.clearUninstalled(params.id)
+      return result
+    },
+    syncCatalog: async () => {
+      const result = await teamSync.syncOfficial()
+      return {
+        installed: result.installed,
+        ...(result.error ? { error: { code: result.error.code } } : {}),
+      }
+    },
+  },
   sandbox: { status: () => sandbox.diagnostics() },
   update: {
     status: () => updates.status(),
@@ -1560,6 +1672,8 @@ mark('services_ready')
 
 void app.whenReady().then(() => {
   mark('when_ready')
+  void teamSync.syncOfficial()
+  void agentSync.syncOfficial()
   restrictPermissions(session.defaultSession)
   if (shouldInstallApplicationMenu()) {
     Menu.setApplicationMenu(Menu.buildFromTemplate(macApplicationMenu()))

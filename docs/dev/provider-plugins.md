@@ -92,16 +92,16 @@ icons/…                    可选的图标 / optional icons
 
 ## 插件类型 / Plugin types
 
-官方目录仓库以后可以放别的插件种类，用 `type` 区分（目录项与插件文件都有这个字段）。当前 Cairn 只认识
-`provider`（API / 模型供应商插件）：
+官方目录仓库可以存放多种插件，用 `type` 区分（目录项与插件文件都有这个字段）：
 
-- `type` 省略时视为 `provider`，所以当前目录中没写 `type` 的项照常可用；
-- 目录中其他 `type` 的项不列出、不安装，旧版 Cairn 遇到新种类的插件不会出错；
-- 从文件安装或放进插件目录的插件 `type` 不是 `provider` 时被拒绝（“这不是供应商插件”）。
+- **`provider`**（API / 模型供应商）：`type` 省略时视为 `provider`；从文件安装时只接受 `provider`。
+- **`team`**（团队模板，ADR-0056）：目录项必须写 `type: "team"`；Cairn 在 `teamCatalog.*` / `team-plugins/` 中处理，与供应商插件互不干扰。
+- **`agent`**（Agent 模板，ADR-0057）：目录项必须写 `type: "agent"`；Cairn 在 `agentCatalog.*` / `agent-plugins/` 中处理；仅 `builtin.coder` 仍为内置 Agent。
 
-The catalog repo may later hold other plugin kinds, told apart by `type`. Current Cairn only understands
-`provider`; an omitted `type` means `provider`, and other types are skipped in the catalog and refused
-from files.
+The catalog repo holds multiple plugin kinds. Supplier entries default to `provider` when `type` is omitted.
+Team template entries use `type: "team"` and are installed under `team-plugins/` via `teamCatalog.*`.
+
+团队模板插件格式见 ADR-0056 与 `@cairn/protocol` 的 `TeamPluginManifest`。
 
 ## 官方与第三方 / Official and third-party
 

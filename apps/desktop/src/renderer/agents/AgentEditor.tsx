@@ -53,6 +53,7 @@ import { AgentVersions } from './AgentVersions.js'
 import { DraftStatusBadge, useDraftEditorShortcuts } from './DraftEntityBadge.js'
 import {
   AGENT_SECTIONS,
+  agentSourceKey,
   defaultDraft,
   draftFieldsOf,
   sectionChanged,
@@ -135,7 +136,9 @@ export function AgentEditor({
   }, [agentId])
 
   const archived = detail?.archived === true
-  const readonly = detail?.source === 'builtin' || archived
+  const pluginAgent =
+    detail?.source === 'official' || detail?.source === 'third-party' || detail?.source === 'local'
+  const readonly = detail?.source === 'builtin' || pluginAgent || archived
   const published = detail?.published
   const dirtySections = useMemo(() => {
     if (!fields || !baseline) return new Set<AgentSection>()
@@ -331,7 +334,7 @@ export function AgentEditor({
           )}
           {detail?.source && (
             <Badge shape="pill" size="md">
-              {t(`source.${detail.source}`)}
+              {t(`source.${agentSourceKey(detail.source)}`)}
             </Badge>
           )}
           <DraftStatusBadge
@@ -349,10 +352,10 @@ export function AgentEditor({
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           {savedAt && !dirty && <Check aria-label={t('editor.saved')} className="size-4 text-ok" />}
-          {detail?.source === 'builtin' ? (
+          {detail?.source === 'builtin' || pluginAgent ? (
             <Button variant="primary" size="sm" disabled={busy} onClick={() => void duplicate()}>
               <Copy />
-              {t('editor.duplicateAsNew')}
+              {t(pluginAgent ? 'editor.duplicate' : 'editor.duplicateAsNew')}
             </Button>
           ) : detail?.archived ? (
             <>
@@ -406,7 +409,13 @@ export function AgentEditor({
           >
             {readonly && (
               <p className="rounded-card bg-sunk px-3.5 py-2.5 text-note text-muted">
-                {t(archived ? 'editor.archivedReadonly' : 'editor.readonly')}
+                {t(
+                  archived
+                    ? 'editor.archivedReadonly'
+                    : pluginAgent
+                      ? 'editor.pluginHint'
+                      : 'editor.readonly',
+                )}
               </p>
             )}
             {view === 'versions' && detail && (

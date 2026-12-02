@@ -20,9 +20,9 @@ import type {
 } from '@cairn/protocol'
 import {
   BUILTIN_CODER_ID,
-  BUILTIN_EXPLORER_ID,
-  BUILTIN_REVIEWER_ID,
-  BUILTIN_TESTER_ID,
+  OFFICIAL_AGENT_EXPLORER_ID,
+  OFFICIAL_AGENT_REVIEWER_ID,
+  OFFICIAL_AGENT_TESTER_ID,
 } from './agents.js'
 import { resolveDelegationPolicy } from './delegation.js'
 
@@ -248,11 +248,13 @@ export function applyTeamToAgentDefinition(
     Object.entries(team.delegation ?? {}).filter(([, value]) => value !== undefined),
   )
   const policy = resolveDelegationPolicy({ ...definition.delegation, ...overrides })
+  // 团队会话要求主控可委派；模板的 `delegation` 仍是部分覆盖，省略字段沿用主控策略。
+  const delegation = { ...policy, enabled: true }
   const brief = teamBrief(team)
   const instructions = definition.instructions.trim()
   return {
     ...definition,
-    delegation: policy,
+    delegation,
     instructions: instructions === '' ? brief : `${instructions}\n\n${brief}`,
   }
 }
@@ -261,6 +263,10 @@ export function applyTeamToAgentDefinition(
 export const BUILTIN_TEAM_REVIEW_LOOP_ID = 'builtin.team-review-loop'
 export const BUILTIN_TEAM_EXPLORE_BUILD_ID = 'builtin.team-explore-build'
 export const BUILTIN_TEAM_PIPELINE_ID = 'builtin.team-pipeline'
+
+export const TEAM_REVIEW_LOOP_ID = 'team-review-loop'
+export const TEAM_EXPLORE_BUILD_ID = 'team-explore-build'
+export const TEAM_PIPELINE_ID = 'team-pipeline'
 
 const builtinTeamVersion = { version: 1, createdAt: 0, updatedAt: 0, schemaVersion: 1 } as const
 
@@ -280,12 +286,12 @@ export const BUILTIN_TEAMS: readonly AgentTeam[] = [
         'The coordinator implements while an explorer drafts a read-only review and a reviewer verifies it with a verdict; failing verdicts trigger a rework round, up to two rounds.',
     },
     coordinator: BUILTIN_CODER_ID,
-    members: [BUILTIN_EXPLORER_ID, BUILTIN_REVIEWER_ID],
+    members: [OFFICIAL_AGENT_EXPLORER_ID, OFFICIAL_AGENT_REVIEWER_ID],
     pattern: 'review-loop',
     reviewLoop: {
       // maker 与 checker 都必须是只读 Agent（M7-07）：实现由主控自己完成。
-      maker: BUILTIN_EXPLORER_ID,
-      checker: BUILTIN_REVIEWER_ID,
+      maker: OFFICIAL_AGENT_EXPLORER_ID,
+      checker: OFFICIAL_AGENT_REVIEWER_ID,
       maxRounds: 2,
     },
   },
@@ -299,7 +305,7 @@ export const BUILTIN_TEAMS: readonly AgentTeam[] = [
         'The coordinator has an explorer locate the relevant code and dependencies first, then makes the changes, and hands test work to the tester when needed.',
     },
     coordinator: BUILTIN_CODER_ID,
-    members: [BUILTIN_EXPLORER_ID, BUILTIN_TESTER_ID],
+    members: [OFFICIAL_AGENT_EXPLORER_ID, OFFICIAL_AGENT_TESTER_ID],
     pattern: 'delegate',
   },
   {
@@ -312,15 +318,12 @@ export const BUILTIN_TEAMS: readonly AgentTeam[] = [
         'Runs read-only exploration then read-only review as fixed dependent stages, suited to change analysis and code review.',
     },
     coordinator: BUILTIN_CODER_ID,
-    members: [BUILTIN_EXPLORER_ID, BUILTIN_REVIEWER_ID],
+    members: [OFFICIAL_AGENT_EXPLORER_ID, OFFICIAL_AGENT_REVIEWER_ID],
     pattern: 'pipeline',
     pipeline: [
       // 阶段 Agent 都必须是只读（M7-08）；需要写入的阶段用普通委派（mergeReview 会审阅改动）。
-      { stage: 'explore', agent: BUILTIN_EXPLORER_ID },
-      { stage: 'review', agent: BUILTIN_REVIEWER_ID, dependsOn: ['explore'] },
+      { stage: 'explore', agent: OFFICIAL_AGENT_EXPLORER_ID },
+      { stage: 'review', agent: OFFICIAL_AGENT_REVIEWER_ID, dependsOn: ['explore'] },
     ],
   },
 ]
-
-export const builtinTeam = (teamId: string): AgentTeam | undefined =>
-  BUILTIN_TEAMS.find((team) => team.id === teamId)
