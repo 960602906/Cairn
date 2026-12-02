@@ -6,6 +6,7 @@ import type {
   SessionActions,
   SliceContext,
   TeamPluginInstall,
+  AgentPluginInstall,
 } from './types.js'
 
 export type SettingsActionKeys =
@@ -36,6 +37,12 @@ export type SettingsActionKeys =
   | 'installTeamCatalogPlugin'
   | 'pickTeamPlugin'
   | 'installTeamPlugin'
+  | 'syncAgentCatalog'
+  | 'loadAgentCatalog'
+  | 'previewAgentCatalogPlugin'
+  | 'installAgentCatalogPlugin'
+  | 'pickAgentPlugin'
+  | 'installAgentPlugin'
   | 'providerIcon'
   | 'shellOptions'
   | 'permissionRules'
@@ -199,6 +206,33 @@ export function createSettingsSlice({
         api.request('teamPlugin.install', confirm ? { path, confirm } : { path }),
       )
       if (outcome.ok && outcome.result.installed) await get().refreshTeams(true)
+      return outcome
+    },
+
+    syncAgentCatalog: () => requestOutcome(() => api.request('agentCatalog.sync', {})),
+
+    loadAgentCatalog: () => requestOutcome(() => api.request('agentCatalog.list', {})),
+
+    previewAgentCatalogPlugin: (id) =>
+      requestOutcome(() => api.request('agentCatalog.preview', { id })),
+
+    async installAgentCatalogPlugin(id, sha256) {
+      const outcome = await requestOutcome<AgentPluginInstall>(() =>
+        api.request('agentCatalog.install', { id, sha256 }),
+      )
+      if (outcome.ok) await get().refreshAgents({ includeArchived: true })
+      return outcome
+    },
+
+    pickAgentPlugin: async () => (await run(() => api.request('agentPlugin.pick', {})))?.path,
+
+    async installAgentPlugin(path, confirm) {
+      const outcome = await requestOutcome<AgentPluginInstall>(() =>
+        api.request('agentPlugin.install', confirm ? { path, confirm } : { path }),
+      )
+      if (outcome.ok && outcome.result.installed) {
+        await get().refreshAgents({ includeArchived: true })
+      }
       return outcome
     },
 

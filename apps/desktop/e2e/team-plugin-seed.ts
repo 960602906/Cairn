@@ -13,6 +13,7 @@ import {
   TEAM_PIPELINE_ID,
   TEAM_REVIEW_LOOP_ID,
   TEAM_REVIEW_LOOP_PLUGIN_TEXT,
+  OFFICIAL_AGENT_PLUGIN_BUNDLED_AGENTS,
 } from '@cairn/core'
 
 const teamPluginId = (builtinId: string): string => {
@@ -56,6 +57,7 @@ const texts = new Map<string, string>([
             ...(fields.reviewLoop ? { reviewLoop: fields.reviewLoop } : {}),
             ...(fields.pipeline ? { pipeline: fields.pipeline } : {}),
           },
+          agents: OFFICIAL_AGENT_PLUGIN_BUNDLED_AGENTS,
         },
         null,
         2,

@@ -8,14 +8,21 @@
 import { Bot } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { AgentSource, AgentSummary } from '@cairn/protocol'
+import type { AgentSource, AgentSummary, ErrorInfo } from '@cairn/protocol'
 import { modelLabel } from '../model-labels.js'
 import { SettingsCard, SettingsEmpty } from '../settings/Field.js'
 import { useSessionStore } from '../store-context.js'
 import { Badge, SearchInput, SegmentedControl } from '../ui/index.js'
+import { AgentCatalogErrorBanner, AgentOriginBadge } from './AgentTemplatesMarket.js'
 import { AgentAvatar } from './AgentAvatar.js'
 import { DraftStatusBadge } from './DraftEntityBadge.js'
-import { agentName, draftEntityStatus, localized, matchesLocalizedQuery } from './model.js'
+import {
+  agentName,
+  agentSourceKey,
+  draftEntityStatus,
+  localized,
+  matchesLocalizedQuery,
+} from './model.js'
 
 type Filter = 'all' | AgentSource | 'draft' | 'archived'
 
@@ -34,7 +41,7 @@ export function filterAgents(
   return agents.filter((agent) => {
     if (filter === 'archived' ? !agent.archived : agent.archived) return false
     if (filter === 'builtin' && agent.source !== 'builtin') return false
-    if (filter === 'user' && agent.source === 'builtin') return false
+    if (filter === 'user' && agent.source !== 'user' && agent.source !== 'imported') return false
     if (filter === 'draft' && agent.status !== 'draft') return false
     return matchesLocalizedQuery(agent, agent.agentId, query)
   })
@@ -68,9 +75,15 @@ function AgentRow({
                 {t('version', { version: agent.version })}
               </Badge>
             )}
-            <Badge shape="pill" size="md">
-              {t(`source.${agent.source}`)}
-            </Badge>
+            {agent.source === 'official' ||
+            agent.source === 'third-party' ||
+            agent.source === 'local' ? (
+              <AgentOriginBadge source={agent.source} />
+            ) : (
+              <Badge shape="pill" size="md">
+                {t(`source.${agentSourceKey(agent.source)}`)}
+              </Badge>
+            )}
             <DraftStatusBadge status={status} label={t(`status.${status}`)} />
           </span>
           <span className="mt-1 block line-clamp-2 text-[13px] leading-relaxed text-muted">
@@ -89,9 +102,13 @@ function AgentRow({
 
 export function AgentsPage({
   onOpen,
+  catalogError,
+  onCatalogRetry,
 }: {
   /** 打开编辑器。`agentId` 为空时创建新草稿。 */
   readonly onOpen: (agentId: string) => void
+  readonly catalogError?: ErrorInfo | undefined
+  readonly onCatalogRetry?: () => void
 }) {
   const { t } = useTranslation('agents')
   const agents = useSessionStore((s) => s.agents)
@@ -105,13 +122,18 @@ export function AgentsPage({
 
   const open = useCallback((agent: AgentSummary) => onOpen(agent.agentId), [onOpen])
   const visible = filterAgents(agents, filter, query)
-  const custom = agents.filter((agent) => agent.source !== 'builtin' && !agent.archived)
+  const custom = agents.filter(
+    (agent) => (agent.source === 'user' || agent.source === 'imported') && !agent.archived,
+  )
   // 列表还没加载出来（agents 为空）时先不显示空状态，避免打开页面时闪一下提示。
   const customEmpty =
     agents.length > 0 && filter === 'user' && custom.length === 0 && query.trim() === ''
 
   return (
     <div className="flex w-full flex-col gap-5">
+      {catalogError !== undefined && onCatalogRetry !== undefined && (
+        <AgentCatalogErrorBanner error={catalogError} onRetry={onCatalogRetry} />
+      )}
       <div className="flex flex-wrap items-center gap-3">
         <SearchInput
           className="min-w-[220px]"

@@ -6,9 +6,9 @@
  */
 import {
   BUILTIN_CODER_ID,
-  BUILTIN_EXPLORER_ID,
-  BUILTIN_REVIEWER_ID,
-  BUILTIN_TESTER_ID,
+  OFFICIAL_AGENT_EXPLORER_ID,
+  OFFICIAL_AGENT_REVIEWER_ID,
+  OFFICIAL_AGENT_TESTER_ID,
 } from '@cairn/core'
 import type {
   AgentDefinition,
@@ -41,7 +41,11 @@ export function defaultTeamDraft(
 ): TeamDraftFields {
   const ids = new Set(agents.map((agent) => agent.agentId))
   const coordinator = ids.has(BUILTIN_CODER_ID) ? BUILTIN_CODER_ID : (agents[0]?.agentId ?? '')
-  const preferred = [BUILTIN_EXPLORER_ID, BUILTIN_REVIEWER_ID, BUILTIN_TESTER_ID].filter(
+  const preferred = [
+    OFFICIAL_AGENT_EXPLORER_ID,
+    OFFICIAL_AGENT_REVIEWER_ID,
+    OFFICIAL_AGENT_TESTER_ID,
+  ].filter(
     (agentId) => ids.has(agentId) && agentId !== coordinator,
   )
   return {

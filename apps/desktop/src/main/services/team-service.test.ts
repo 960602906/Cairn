@@ -8,8 +8,12 @@ import {
   BUILTIN_TEAMS,
   TEAM_REVIEW_LOOP_ID,
   BUILTIN_TESTER,
+  agentPluginDefinition,
+  parseAgentPlugin,
   parseTeamPlugin,
   teamPluginInfo,
+  AGENT_EXPLORER_PLUGIN_TEXT,
+  AGENT_REVIEWER_PLUGIN_TEXT,
   TEAM_REVIEW_LOOP_PLUGIN_TEXT,
 } from '@cairn/core'
 import { RpcError, type AgentDefinition, type TeamDraftInput } from '@cairn/protocol'
@@ -78,7 +82,7 @@ function setup() {
   let counter = 0
   const storage = createMemoryStorage({ now: () => clock })
   const events = createSessionEventService({ storage })
-  const definitions = new Map([
+  const definitions = new Map<string, AgentDefinition>([
     [coordinator.id, coordinator],
     [reviewer.id, reviewer],
     [maker.id, maker],
@@ -115,6 +119,7 @@ function setup() {
     storage,
     events,
     agents,
+    definitions,
     service,
     refreshed,
     advance: () => {
@@ -417,6 +422,10 @@ function setupWithOfficialReviewLoop() {
   const base = setup()
   const manifest = parseTeamPlugin(TEAM_REVIEW_LOOP_PLUGIN_TEXT)
   const info = teamPluginInfo(manifest, 'official')
+  for (const text of [AGENT_EXPLORER_PLUGIN_TEXT, AGENT_REVIEWER_PLUGIN_TEXT]) {
+    const agentManifest = parseAgentPlugin(text)
+    base.definitions.set(agentManifest.id, agentPluginDefinition(agentManifest, 'official'))
+  }
   const plugins = {
     list: () => ({ plugins: [info], skipped: [] }),
     get: (id: string) => (id === TEAM_REVIEW_LOOP_ID ? manifest : undefined),
@@ -432,7 +441,7 @@ function setupWithOfficialReviewLoop() {
 }
 
 describe('官方插件团队模板', () => {
-  it('已安装插件排在列表前部，标记为官方并可直接选用（含旧 id 映射）', () => {
+  it('已安装插件排在列表前部，标记为官方并可直接选用', () => {
     const { service } = setupWithOfficialReviewLoop()
     const { teams } = service.list({})
     expect(teams[0]?.teamId).toBe(TEAM_REVIEW_LOOP_ID)
@@ -443,7 +452,8 @@ describe('官方插件团队模板', () => {
       archived: false,
       hasDraft: false,
     })
-    expect(service.resolveTeam(BUILTIN_TEAMS[0]!.id)?.team).toMatchObject({
+    expect(service.resolveTeam(BUILTIN_TEAMS[0]!.id)).toBeUndefined()
+    expect(service.resolveTeam(TEAM_REVIEW_LOOP_ID)?.team).toMatchObject({
       teamId: TEAM_REVIEW_LOOP_ID,
       version: 1,
     })
@@ -457,9 +467,7 @@ describe('官方插件团队模板', () => {
     expect(detail.draft).toBeUndefined()
     expect(detail.validation).toEqual({ ok: true, errors: [], warnings: [] })
     expect(
-      service
-        .versions({ teamId: BUILTIN_TEAM_REVIEW_LOOP_ID })
-        .versions.map((entry) => entry.version),
+      service.versions({ teamId: TEAM_REVIEW_LOOP_ID }).versions.map((entry) => entry.version),
     ).toEqual([1])
     expect(() => service.get({ teamId: TEAM_REVIEW_LOOP_ID, version: 9 })).toThrowError(
       expect.objectContaining({ code: 'team.not_found' }),

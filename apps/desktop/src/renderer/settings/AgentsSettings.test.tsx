@@ -61,6 +61,7 @@ function makeStore(agents: AgentSummary[]) {
         const { agentId } = params as { agentId: string }
         return agentId === 'builtin.coder' ? builtinDetail : copiedDetail
       }
+      if (method === 'agentCatalog.sync') return { installed: [] }
       return undefined
     },
     on: () => () => {},
@@ -124,6 +125,7 @@ describe('AgentsSettings', () => {
     const fakeApi = {
       request: async (method: string) => {
         if (method === 'agent.list') return { agents: [builtin] }
+        if (method === 'agentCatalog.sync') return { installed: [] }
         return undefined
       },
       on: () => () => {},

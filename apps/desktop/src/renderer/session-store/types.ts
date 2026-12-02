@@ -93,6 +93,10 @@ export type TeamCatalogList = z.output<Requests['teamCatalog.list']['result']>
 export type TeamCatalogPreview = z.output<Requests['teamCatalog.preview']['result']>
 export type TeamCatalogSync = z.output<Requests['teamCatalog.sync']['result']>
 export type TeamPluginInstall = z.output<Requests['teamPlugin.install']['result']>
+export type AgentCatalogList = z.output<Requests['agentCatalog.list']['result']>
+export type AgentCatalogPreview = z.output<Requests['agentCatalog.preview']['result']>
+export type AgentCatalogSync = z.output<Requests['agentCatalog.sync']['result']>
+export type AgentPluginInstall = z.output<Requests['agentPlugin.install']['result']>
 
 /** 目录操作的结果：失败时带回错误码，由目录界面就地说明（目录不可达不影响其余功能）。 */
 export type Outcome<T> =
@@ -106,6 +110,11 @@ export type ProviderPluginInstallOutcome =
 /** 安装团队插件的结果：无效文件时带回错误码，由安装界面就地说明。 */
 export type TeamPluginInstallOutcome =
   | { readonly ok: true; readonly result: TeamPluginInstall }
+  | { readonly ok: false; readonly error: ErrorInfo }
+
+/** 安装 Agent 插件的结果：无效文件时带回错误码，由安装界面就地说明。 */
+export type AgentPluginInstallOutcome =
+  | { readonly ok: true; readonly result: AgentPluginInstall }
   | { readonly ok: false; readonly error: ErrorInfo }
 
 /**
@@ -529,6 +538,18 @@ export interface SessionActions {
   pickTeamPlugin(): Promise<string | undefined>
   /** 预览（`confirm` 省略）或安装团队插件文件；安装后刷新团队列表。 */
   installTeamPlugin(path: string, confirm?: boolean): Promise<TeamPluginInstallOutcome>
+  /** 手动触发官方 Agent 插件自动同步（ADR-0056）。 */
+  syncAgentCatalog(): Promise<Outcome<AgentCatalogSync>>
+  /** 官方 Agent 插件目录（ADR-0056）。 */
+  loadAgentCatalog(): Promise<Outcome<AgentCatalogList>>
+  /** 下载目录中的 Agent 插件并预览。 */
+  previewAgentCatalogPlugin(id: string): Promise<Outcome<AgentCatalogPreview>>
+  /** 安装预览过的目录 Agent 插件，成功后刷新 Agent 列表。 */
+  installAgentCatalogPlugin(id: string, sha256: string): Promise<Outcome<AgentPluginInstall>>
+  /** 用系统对话框选择 Agent 插件文件；取消或失败时返回 undefined。 */
+  pickAgentPlugin(): Promise<string | undefined>
+  /** 预览（`confirm` 省略）或安装 Agent 插件文件；安装后刷新 Agent 列表。 */
+  installAgentPlugin(path: string, confirm?: boolean): Promise<AgentPluginInstallOutcome>
   /** 供应商图标的 `data:` 地址；同一来源只请求一次，找不到或失败时为 undefined。 */
   providerIcon(source: IconSource): Promise<string | undefined>
   /** 测试供应商的连接（M2-10）；请求本身失败时返回 undefined（错误写入 `error`）。 */
