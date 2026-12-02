@@ -339,8 +339,9 @@ deb 使用 electron-builder 的默认运行库依赖（含 `libsecret-1-0`、`li
 
 - 默认不关闭 Chromium 沙箱。Ubuntu 24.04 等限制非特权用户命名空间的环境可能无法启动
   AppImage；排障时可显式加 `--no-sandbox`。
-- `--no-sandbox` 只影响 Chromium 进程沙箱，不改变 Cairn 的命令执行权限模型；Linux 尚未
-  实现命令沙箱（ADR-0034 / M6-05），界面与事件继续标注“未沙箱化”。
+- `--no-sandbox` 只影响 Chromium 进程沙箱，不改变 Cairn 的命令执行权限模型，也不会关闭随包
+  `cairn-linux-sandbox` 命令沙箱（Landlock + seccomp，内核 5.19+，ADR-0054；内核不支持时失败关闭
+  并在界面与事件标注“未沙箱化”）。
 - 不得把 `--no-sandbox` 写进桌面项或发布脚本作为默认值；发布说明中说明风险与替代修复
   （启用用户命名空间或改用 deb）。
 

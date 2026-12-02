@@ -5,7 +5,17 @@
 
 ## [Unreleased]
 
+## [0.1.11] - 2026-12-02
+
 ### Added
+
+- 新增 macOS 命令沙箱：基于系统内建 Seatbelt（`/usr/bin/sandbox-exec`），提供经 `realpath`
+  规范化的 `read-only` / `workspace-write` 写入隔离（防软链越界），以及真实生效的 `无网络` /
+  `本地网络`（回环与本机 mDNS 解析）/ `公网` 策略；环境不可用时失败关闭并如实标注（ADR-0055）。
+  Added the macOS command sandbox powered by `/usr/bin/sandbox-exec` (Seatbelt), enforcing
+  `realpath`-normalized `read-only` / `workspace-write` filesystem boundaries and real `none` /
+  `private` (localhost + mDNSResponder) / `internet` network policies, failing closed with honest
+  labeling when unavailable (ADR-0055).
 
 - 新增 Linux 命令沙箱：随包 Landlock + seccomp 包装器（`cairn-linux-sandbox`，内核 5.19+），
   档位与 Windows/macOS 对齐（只读 / 工作区可写），`无网络` 策略真实阻断 IP 网络；
@@ -15,14 +25,38 @@
   kernel 5.19+) with profiles aligned to Windows/macOS (read-only / workspace-write); the
   No-network policy truly blocks IP traffic, the local-network policy is unavailable on Linux and
   runs as No-network, and unsupported kernels fail closed with honest labeling (ADR-0054).
-- 新增「定时任务」：可在设置页按 5 段 Cron 或一次性时间创建任务，到点由主进程自动新建
-  无人值守会话并发送预设 Prompt；支持启用/停用、运行一次、未来三次预览、运行记录与完成/失败
-  通知。仅在应用运行时调度，关闭期间不补跑；默认只读，写入与命令需显式选择权限模式（ADR-0053）。
-  Added scheduled tasks: create cron or one-time tasks in Settings; at the scheduled time the main
-  process starts an unattended session and sends the preset prompt, with enable/disable, run-now,
-  next-three-runs preview, run history and completion/failure notifications. Runs only while the
-  app is open, never catches up, and defaults to read-only unless a write/command permission mode
-  is chosen explicitly (ADR-0053).
+
+- 新增「定时任务」与对话内调度工具：可在设置页按常用预设、5 段 Cron 或一次性时间创建任务
+  （支持可选指定 Agent 与模型、未来三次预览、运行一次、运行记录与完成/失败通知），也可在交互式
+  对话中经审批调用 `schedule_*` 工具管理任务；到点由主进程自动新建无人值守会话，仅在应用运行时
+  调度、关闭期间不补跑，默认只读，写入与命令需显式选择权限模式（ADR-0053）。
+  Added scheduled tasks and interactive chat `schedule_*` tools: create and manage tasks via
+  frequency presets, 5-field cron or one-time schedules in Settings (with optional agent/model
+  selection, next-three-runs preview, run-now, history and notifications) or from chat with
+  approval-gated writes. Runs unattended while the app is open, never catches up when closed, and
+  defaults to read-only unless a write/command permission mode is chosen explicitly (ADR-0053).
+
+### Changed
+
+- 为事件表补充 `(session_id, type, seq)` 复合索引，并对对话消息流渲染做记忆化优化，降低长会话
+  要点读取与流式更新时的重渲染开销。
+  Added a composite `(session_id, type, seq)` SQLite index on events and memoized message stream
+  rendering to reduce query and re-render overhead in long sessions.
+
+### Fixed
+
+- 统一将正文中的 `<thought>`、`<thinking>`、`<reasoning>` 标签折入 `reasoning` 折叠区，并忽略
+  空内容、纯空白推理块与空 `thinkingSignature`，避免展示空白思考条。
+  Folded `<thought>`, `<thinking>` and `<reasoning>` blocks into `reasoning` and ignored empty or
+  whitespace-only reasoning blocks and empty `thinkingSignature` fields.
+
+- 计划与待办列表强制至多保留一个 `in_progress` 步骤，乱序跳步时返回提示，并在轮次中止或失败时
+  将进行中的步骤切换为暂停状态。
+  Kept at most a single active (`in_progress`) plan step, returned warnings on out-of-order step
+  updates, and paused active steps when a turn stops or fails.
+
+- 修复应用退出或重置时未释放主进程侧会话状态订阅的问题。
+  Disposed the session-store subscription cleanly on app shutdown.
 
 ## [0.1.10] - 2026-12-01
 
@@ -891,7 +925,8 @@ Beta 版本。Windows x64、macOS arm64/x64 与 Linux x64 的发布产物需通�
 - 单实例锁在打开数据库之前获取，避免两个实例同时写入。
 - 诊断包导出前统一脱敏用户目录、API Key 与令牌。
 
-[Unreleased]: https://github.com/960602906/Cairn/compare/v0.1.10...HEAD
+[Unreleased]: https://github.com/960602906/Cairn/compare/v0.1.11...HEAD
+[0.1.11]: https://github.com/960602906/Cairn/releases/tag/v0.1.11
 [0.1.10]: https://github.com/960602906/Cairn/releases/tag/v0.1.10
 [0.1.9]: https://github.com/960602906/Cairn/releases/tag/v0.1.9
 [0.1.8]: https://github.com/960602906/Cairn/releases/tag/v0.1.8

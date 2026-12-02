@@ -145,9 +145,10 @@ chmod +x Cairn-0.1.0-x64.AppImage
 ```
 
   如果系统禁用了非特权用户命名空间，AppImage 可能无法启动 Chromium 沙箱。此时可临时用
-  `./Cairn-0.1.0-x64.AppImage --no-sandbox` 排障；这会关闭 Chromium 沙箱，不等于 Cairn
-  的命令沙箱，命令仍按权限规则在未沙箱化模式下运行，界面会标注该状态。优先修复系统的
-  用户命名空间配置，而不是长期关闭沙箱。
+  `./Cairn-0.1.0-x64.AppImage --no-sandbox` 排障；这只会关闭 Chromium 渲染进程沙箱，不影响
+  Cairn 的命令沙箱（随包 `cairn-linux-sandbox`，基于 Landlock + seccomp，内核 5.19+，ADR-0054；
+  旧内核不可用时失败关闭并标注“未沙箱化”）。优先修复系统的用户命名空间配置，而不是长期关闭
+  Chromium 沙箱。
 
 - **deb（系统安装）**：
 

@@ -1,9 +1,9 @@
 # 定时任务设计
 
-> 状态：实施中（M9-01）
+> 状态：已实施（M9，随 0.1.11 beta 发布）
 > 相关决策：[ADR-0053](../adr/0053-scheduled-tasks.md)、[ADR-0018](../adr/0018-interactive-and-unattended-runs.md)、
 > [ADR-0007](../adr/0007-rule-based-permissions.md)
-> 上级文档：[架构设计](../architecture.md)
+> 上级文档：[架构设计](../architecture.md)、[M9 计划与验收](../plan/m9.md)
 
 ## 1. 目标与边界
 
@@ -32,7 +32,8 @@
 | 主进程 | `apps/desktop/src/main/startup.ts` | 组装、启停、按会话权限 |
 | 主进程 | `apps/desktop/src/main/services/renderer-gateway.ts` | IPC 处理与推送 |
 | 界面 | `apps/desktop/src/renderer/settings/ScheduledTasksSettings.tsx` | 列表与管理 |
-| 界面 | `apps/desktop/src/renderer/settings/ScheduledTaskDialog.tsx` | 创建/编辑与 Cron 预览 |
+| 界面 | `apps/desktop/src/renderer/settings/ScheduledTaskDialog.tsx` | 分组创建/编辑、预设频率与 Cron 预览 |
+| 对话工具 | `packages/core/src/schedule-tools.ts`、`apps/desktop/src/agent-host/schedule-host.ts` | 交互式会话内的 `schedule_*` 工具与审批门禁 |
 
 ## 3. 数据模型
 

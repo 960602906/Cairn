@@ -51,6 +51,17 @@ you in the release notes unless you ask to stay anonymous.
 
 ## 安全设计 / Security model
 
-边界与威胁模型见[架构设计](docs/architecture.md)、[ADR-0007 规则化权限](docs/adr/0007-rule-based-permissions.md)
-与 [ADR-0034 Windows 命令沙箱](docs/adr/0034-windows-command-sandbox.md)。
-报告前建议先阅读，避免与已知的、有意的降级行为（例如非 Windows 平台上沙箱不生效）重复。
+边界与威胁模型见[架构设计](docs/architecture.md)、[ADR-0007 规则化权限](docs/adr/0007-rule-based-permissions.md)、
+[ADR-0034 Windows 命令沙箱](docs/adr/0034-windows-command-sandbox.md)、
+[ADR-0054 Linux 命令沙箱](docs/adr/0054-linux-command-sandbox.md)与
+[ADR-0055 macOS 命令沙箱](docs/adr/0055-macos-command-sandbox.md)。
+报告前建议先阅读，避免与已声明的设计边界（例如 Windows 受限令牌档默认不隔离网络、同用户本地
+Unix/Mach IPC 不在命令沙箱隔离范围内，或旧内核/受限环境下失败关闭并经用户显式审批后标注
+“未沙箱化”）重复。
+
+See [architecture](docs/architecture.md), [ADR-0007](docs/adr/0007-rule-based-permissions.md),
+[ADR-0034](docs/adr/0034-windows-command-sandbox.md),
+[ADR-0054](docs/adr/0054-linux-command-sandbox.md) and
+[ADR-0055](docs/adr/0055-macos-command-sandbox.md) before reporting so declared boundaries
+(such as unisolated networking under Windows restricted tokens, same-user Unix/Mach IPC, or
+explicit fail-closed fallback on unsupported kernels) are not confused with unintended bypasses.
