@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { BUILTIN_CODER, BUILTIN_EXPLORER, BUILTIN_REVIEWER } from '@cairn/core'
+import { BUILTIN_CODER, officialAgentTemplates } from '@cairn/core'
 import { RpcError } from '@cairn/protocol'
 import { TEAM_REVIEW_LOOP_PLUGIN_TEXT } from '@cairn/core'
 import { createTeamPluginService } from './team-plugin-service.js'
@@ -32,9 +32,20 @@ const write = (folder: string, name: string, content: unknown) => {
 const agents = () => {
   const published = new Map([
     [BUILTIN_CODER.id, BUILTIN_CODER],
-    [BUILTIN_EXPLORER.id, BUILTIN_EXPLORER],
-    [BUILTIN_REVIEWER.id, BUILTIN_REVIEWER],
-  ])
+    ...officialAgentTemplates().map(({ id, fields }) => [
+      id,
+      {
+        id,
+        version: 1,
+        source: 'official' as const,
+        status: 'published' as const,
+        ...fields,
+        createdAt: 0,
+        updatedAt: 0,
+        schemaVersion: 1 as const,
+      },
+    ]),
+  ] as [string, (typeof BUILTIN_CODER) | object][])
   return {
     agentExists: vi.fn((id: string) => published.has(id)),
     importPublishedFromPlugin: vi.fn(() => ({ imported: true, agentId: 'x' })),

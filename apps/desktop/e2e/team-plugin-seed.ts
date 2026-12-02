@@ -5,17 +5,29 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import {
+  BUILTIN_TEAM_EXPLORE_BUILD_ID,
+  BUILTIN_TEAM_PIPELINE_ID,
+  BUILTIN_TEAM_REVIEW_LOOP_ID,
   BUILTIN_TEAMS,
-  mapLegacyTeamId,
+  TEAM_EXPLORE_BUILD_ID,
+  TEAM_PIPELINE_ID,
+  TEAM_REVIEW_LOOP_ID,
   TEAM_REVIEW_LOOP_PLUGIN_TEXT,
 } from '@cairn/core'
+
+const teamPluginId = (builtinId: string): string => {
+  if (builtinId === BUILTIN_TEAM_REVIEW_LOOP_ID) return TEAM_REVIEW_LOOP_ID
+  if (builtinId === BUILTIN_TEAM_EXPLORE_BUILD_ID) return TEAM_EXPLORE_BUILD_ID
+  if (builtinId === BUILTIN_TEAM_PIPELINE_ID) return TEAM_PIPELINE_ID
+  return builtinId
+}
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
 
 const texts = new Map<string, string>([
   ['team-review-loop', TEAM_REVIEW_LOOP_PLUGIN_TEXT],
-  ...BUILTIN_TEAMS.filter((team) => team.id !== 'builtin.team-review-loop').map((team) => {
-    const id = mapLegacyTeamId(team.id)
+  ...BUILTIN_TEAMS.filter((team) => team.id !== BUILTIN_TEAM_REVIEW_LOOP_ID).map((team) => {
+    const id = teamPluginId(team.id)
     const {
       id: _id,
       version: _v,

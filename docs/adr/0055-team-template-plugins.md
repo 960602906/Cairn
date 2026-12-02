@@ -19,7 +19,7 @@
   省略 `type` 的项视为 `provider`，不会出现在团队目录里。插件文件默认在 `teams/<id>.json`（`url` 字段）。
 - **显示名**使用 `team.name`（`LocalizedText`），不是 envelope 的 `name`；目录项可带 `teamName`。
 - **来源**：`.provenance.json` 记录官方/第三方；`team.list` 合并插件模板与用户模板；未安装插件时官方
-  范例不出现。`mapLegacyTeamId` 仅用于会话与 API 里旧 id 的解析。
+  范例不出现。团队 id 即插件 id，不做旧 `builtin.team-*` 映射（ADR-0056 起）。
 - **只读**：插件模板与内置模板不可编辑；`team.export` 仅对用户模板，导出 JSON 字符串并捆绑引用到的非内置 Agent。
 - **自动同步**：`team-plugins/.state.json` 记录用户卸载的官方模板；启动后 `syncOfficial` 安装尚未卸载的官方项。
 - **IPC**：`teamPlugin.*`、`teamCatalog.*`（含可选 `teamCatalog.sync`）、`team.export`。

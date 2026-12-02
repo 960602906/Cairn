@@ -5,7 +5,6 @@ import { createHash, randomUUID } from 'node:crypto'
 import {
   applyTeamToAgentDefinition,
   isBuiltinAgentId,
-  mapLegacyTeamId,
   teamPluginAgentTeam,
   teamSourceFromOrigin,
   validateAgentTeam,
@@ -101,10 +100,8 @@ export function createTeamService(options: TeamServiceOptions): TeamService {
   const createId = options.createId ?? randomUUID
   const now = options.now ?? Date.now
 
-  const canonicalId = (teamId: string) => mapLegacyTeamId(teamId)
-
   const pluginOf = (teamId: string) => {
-    const manifest = plugins.get(canonicalId(teamId))
+    const manifest = plugins.get(teamId)
     return manifest === undefined
       ? undefined
       : { manifest, team: teamPluginAgentTeam(manifest), source: pluginSourceOf(teamId) }
@@ -113,7 +110,7 @@ export function createTeamService(options: TeamServiceOptions): TeamService {
   const pluginListed = () => plugins.list().plugins
 
   const pluginSourceOf = (teamId: string): TeamSource | undefined => {
-    const listed = pluginListed().find((item) => item.id === canonicalId(teamId))
+    const listed = pluginListed().find((item) => item.id === teamId)
     return listed === undefined ? undefined : teamSourceFromOrigin(listed.origin)
   }
 
@@ -126,12 +123,11 @@ export function createTeamService(options: TeamServiceOptions): TeamService {
   }
 
   const publishedOf = (teamId: string, version?: number): AgentTeam | undefined => {
-    const id = canonicalId(teamId)
-    const plugin = pluginOf(id)
+    const plugin = pluginOf(teamId)
     if (plugin) {
       return version === undefined || version === plugin.team.version ? plugin.team : undefined
     }
-    const versions = storage.teams.versions(id)
+    const versions = storage.teams.versions(teamId)
     const wanted =
       version === undefined ? versions.at(-1) : versions.find((v) => v.version === version)
     return wanted ? AgentTeam.parse(wanted.definition) : undefined
@@ -164,11 +160,10 @@ export function createTeamService(options: TeamServiceOptions): TeamService {
   const publishedTeamWithCoordinator = (
     teamId: string,
   ): { team: AgentTeam; coordinator: AgentDefinition } | undefined => {
-    const id = canonicalId(teamId)
-    const plugin = pluginOf(id)
-    const record = plugin ? undefined : storage.teams.get(id)
+    const plugin = pluginOf(teamId)
+    const record = plugin ? undefined : storage.teams.get(teamId)
     if (!plugin && (!record || record.archived)) return undefined
-    const team = publishedOf(id)
+    const team = publishedOf(teamId)
     if (!team) return undefined
     const coordinator = validationContext.agent(team.coordinator)
     if (!coordinator) return undefined
@@ -189,12 +184,11 @@ export function createTeamService(options: TeamServiceOptions): TeamService {
     draft: TeamDraft | undefined,
     published: AgentTeam | undefined,
   ): AgentTeamSummary => {
-    const id = canonicalId(teamId)
-    const plugin = pluginOf(id)
-    const record = plugin ? undefined : storage.teams.get(id)
+    const plugin = pluginOf(teamId)
+    const record = plugin ? undefined : storage.teams.get(teamId)
     return {
-      teamId: id,
-      source: sourceOf(id),
+      teamId,
+      source: sourceOf(teamId),
       name: fields.name,
       description: fields.description,
       pattern: fields.pattern,
@@ -209,19 +203,18 @@ export function createTeamService(options: TeamServiceOptions): TeamService {
   }
 
   const detailOf = (teamId: string, version?: number): AgentTeamDetail => {
-    const id = canonicalId(teamId)
-    const plugin = pluginOf(id)
-    const record = plugin ? undefined : requireRecord(id)
-    const draft = plugin ? undefined : draftOf(id)
-    const published = publishedOf(id, version)
+    const plugin = pluginOf(teamId)
+    const record = plugin ? undefined : requireRecord(teamId)
+    const draft = plugin ? undefined : draftOf(teamId)
+    const published = publishedOf(teamId, version)
     if (version !== undefined && !published) {
-      throw new RpcError(TeamErrorCode.NotFound, { teamId: id, version })
+      throw new RpcError(TeamErrorCode.NotFound, { teamId, version })
     }
     const fields = draft ?? published
-    if (!fields) throw new RpcError(TeamErrorCode.NotFound, { teamId: id })
+    if (!fields) throw new RpcError(TeamErrorCode.NotFound, { teamId })
     return {
-      teamId: id,
-      source: sourceOf(id),
+      teamId,
+      source: sourceOf(teamId),
       archived: record?.archived ?? false,
       ...(draft ? { draft } : {}),
       ...(published ? { published } : {}),
@@ -252,7 +245,7 @@ export function createTeamService(options: TeamServiceOptions): TeamService {
     },
 
     versions({ teamId }) {
-      const id = canonicalId(teamId)
+      const id = teamId
       const plugin = plugins.get(id)
       if (plugin) {
         const team = teamPluginAgentTeam(plugin)
@@ -350,7 +343,7 @@ export function createTeamService(options: TeamServiceOptions): TeamService {
     },
 
     export({ teamId }) {
-      const id = canonicalId(teamId)
+      const id = teamId
       if (pluginOf(id) !== undefined) {
         throw new RpcError(TeamErrorCode.Readonly, { teamId: id })
       }
@@ -390,7 +383,7 @@ export function createTeamService(options: TeamServiceOptions): TeamService {
     resolveTeam(teamId) {
       const resolved = publishedTeamWithCoordinator(teamId)
       if (!resolved) return undefined
-      const id = canonicalId(teamId)
+      const id = teamId
       return {
         team: {
           teamId: id,

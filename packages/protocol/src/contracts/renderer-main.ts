@@ -103,6 +103,11 @@ import {
   TeamPluginInstallAgentPreview,
   TeamPluginSkipped,
 } from '../teams.js'
+import {
+  AgentCatalogItem,
+  AgentPluginInfo,
+  AgentPluginSkipped,
+} from '../agent-plugins.js'
 import { UpdateStatus, UpdateVersion } from '../update.js'
 import { AutoFixStatus, AutoFixTrigger, WatchRepo } from '../github.js'
 import {
@@ -905,6 +910,66 @@ export const MainForRenderer = defineSide({
     'team.export': {
       params: z.object({ teamId: Id }),
       result: z.object({ json: z.string().max(262_144) }),
+    },
+    /** 已安装的 Agent 模板插件（ADR-0056）。 */
+    'agentPlugin.list': {
+      params: z.object({}),
+      result: z.object({
+        plugins: z.array(AgentPluginInfo),
+        skipped: z.array(AgentPluginSkipped),
+      }),
+    },
+    'agentPlugin.pick': {
+      params: z.object({}),
+      result: z.object({ path: z.string().min(1).optional() }),
+    },
+    'agentPlugin.install': {
+      params: z.object({
+        path: z.string().min(1).max(4096),
+        confirm: z.boolean().optional(),
+      }),
+      result: z.object({
+        installed: z.boolean(),
+        replaces: z.boolean(),
+        plugin: AgentPluginInfo,
+      }),
+    },
+    'agentPlugin.remove': {
+      params: z.object({ id: z.string().min(1).max(64) }),
+      result: z.object({}),
+    },
+    'agentCatalog.list': {
+      params: z.object({}),
+      result: z.object({
+        source: z.string().url().max(2048),
+        plugins: z.array(AgentCatalogItem).max(500),
+      }),
+    },
+    'agentCatalog.preview': {
+      params: z.object({ id: z.string().min(1).max(64) }),
+      result: z.object({
+        replaces: z.boolean(),
+        sha256: z.string().regex(/^[a-f0-9]{64}$/),
+        plugin: AgentPluginInfo,
+      }),
+    },
+    'agentCatalog.install': {
+      params: z.object({
+        id: z.string().min(1).max(64),
+        sha256: z.string().regex(/^[a-f0-9]{64}$/),
+      }),
+      result: z.object({
+        installed: z.boolean(),
+        replaces: z.boolean(),
+        plugin: AgentPluginInfo,
+      }),
+    },
+    'agentCatalog.sync': {
+      params: z.object({}),
+      result: z.object({
+        installed: z.array(z.string()),
+        error: ErrorInfo.optional(),
+      }),
     },
     /** 已安装的团队模板插件（ADR-0055）。 */
     'teamPlugin.list': {

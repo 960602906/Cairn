@@ -112,6 +112,9 @@ import { createApprovalService } from './services/approval-service.js'
 import { createQuestionService } from './services/question-service.js'
 import { createPermissionService } from './services/permission-service.js'
 import { createSessionManager, type RunDefaults } from './services/session-manager.js'
+import { createAgentCatalogService } from './services/agent-plugins/agent-catalog-service.js'
+import { createAgentPluginService } from './services/agent-plugins/agent-plugin-service.js'
+import { createAgentSyncService } from './services/agent-plugins/agent-sync-service.js'
 import { createTeamCatalogService } from './services/team-plugins/team-catalog-service.js'
 import { createTeamPluginService } from './services/team-plugins/team-plugin-service.js'
 import { createTeamSyncService } from './services/team-plugins/team-sync-service.js'
@@ -478,6 +481,32 @@ const mcp = createMcpService({
   onToolsChanged: () => refreshIdleHosts(),
   onError: reportError,
 })
+/** Agent 模板插件（ADR-0056）：`agent-plugins/` 下的 JSON 文件。 */
+const agentPlugins = createAgentPluginService({
+  dir: join(paths.root, 'agent-plugins'),
+  pickFile: async () => {
+    const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+    const options: Electron.OpenDialogOptions = {
+      properties: ['openFile'],
+      filters: [{ name: 'JSON', extensions: ['json'] }],
+    }
+    const result = parent
+      ? await dialog.showOpenDialog(parent, options)
+      : await dialog.showOpenDialog(options)
+    return result.canceled ? undefined : result.filePaths[0]
+  },
+})
+const agentCatalog = createAgentCatalogService({
+  plugins: agentPlugins,
+  ...(catalogOverride
+    ? { files: catalogOverride.endsWith('/') ? catalogOverride : `${catalogOverride}/` }
+    : {}),
+})
+const agentSync = createAgentSyncService({
+  dir: join(paths.root, 'agent-plugins'),
+  catalog: agentCatalog,
+  plugins: agentPlugins,
+})
 /** Agent 定义（M3-11）：内置编程助手 + 用户/导入的 Agent，草稿与已发布版本分开。 */
 const agents = createAgentService({
   storage,
@@ -485,6 +514,7 @@ const agents = createAgentService({
   skills,
   mcp,
   models: { has: (model) => settings.hasModel(model) },
+  plugins: agentPlugins,
 })
 /** 团队模板插件（ADR-0055）：`team-plugins/` 下的 JSON 文件。 */
 const teamPlugins = createTeamPluginService({
@@ -1140,6 +1170,30 @@ const gateway = createRendererGateway({
   mcp,
   agents,
   teams,
+  agentPlugins: {
+    listPlugins: () => agentPlugins.list(),
+    pickPlugin: () => agentPlugins.pick(),
+    installPlugin: (params) => agentPlugins.install(params),
+    removePlugin: (params) => {
+      const removed = agentPlugins.remove(params)
+      if (removed.wasOfficial) agentSync.markUninstalled(params.id)
+      return {}
+    },
+    listCatalog: () => agentCatalog.list(),
+    previewCatalog: (params) => agentCatalog.preview(params),
+    installCatalog: (params) => {
+      const result = agentCatalog.install(params)
+      agentSync.clearUninstalled(params.id)
+      return result
+    },
+    syncCatalog: async () => {
+      const result = await agentSync.syncOfficial()
+      return {
+        installed: result.installed,
+        ...(result.error ? { error: { code: result.error.code } } : {}),
+      }
+    },
+  },
   teamPlugins: {
     listPlugins: () => teamPlugins.list(),
     pickPlugin: () => teamPlugins.pick(),
@@ -1582,6 +1636,7 @@ mark('services_ready')
 void app.whenReady().then(() => {
   mark('when_ready')
   void teamSync.syncOfficial()
+  void agentSync.syncOfficial()
   restrictPermissions(session.defaultSession)
   if (shouldInstallApplicationMenu()) {
     Menu.setApplicationMenu(Menu.buildFromTemplate(macApplicationMenu()))

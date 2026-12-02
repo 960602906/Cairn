@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BUILTIN_CODER, BUILTIN_EXPLORER, BUILTIN_REVIEWER, BUILTIN_TESTER } from './agents.js'
+import { BUILTIN_CODER, officialAgentTemplates } from './agents.js'
 import { TEAM_REVIEW_LOOP_PLUGIN_TEXT } from './team-plugins.fixture.js'
 import {
   parseTeamPlugin,
@@ -9,11 +9,20 @@ import {
 } from './team-plugins.js'
 import type { TeamValidationContext } from './teams.js'
 
+const officialAgents = officialAgentTemplates().map(({ id, fields }) => ({
+  id,
+  version: 1,
+  source: 'official' as const,
+  status: 'published' as const,
+  ...fields,
+  createdAt: 0,
+  updatedAt: 0,
+  schemaVersion: 1 as const,
+}))
+
 const validationContext: TeamValidationContext = {
   agent: (agentId) =>
-    [BUILTIN_CODER, BUILTIN_EXPLORER, BUILTIN_REVIEWER, BUILTIN_TESTER].find(
-      (agent) => agent.id === agentId,
-    ),
+    [BUILTIN_CODER, ...officialAgents].find((agent) => agent.id === agentId),
 }
 
 describe('team template plugins (ADR-0055)', () => {
@@ -31,7 +40,7 @@ describe('team template plugins (ADR-0055)', () => {
     const team = teamPluginAgentTeam(manifest)
     expect(team.name['en-US']).toBe('Code review pair')
     expect(team.pattern).toBe('review-loop')
-    expect(team.members).toEqual([BUILTIN_EXPLORER.id, BUILTIN_REVIEWER.id])
+    expect(team.members).toEqual(['agent-explorer', 'agent-reviewer'])
   })
 
   it('rejects non-team plugin types from file install', () => {

@@ -6,11 +6,11 @@ import {
   BUILTIN_REVIEWER,
   BUILTIN_TESTER,
   builtinAgent,
+  officialAgentTemplates,
 } from './agents.js'
 import {
   applyTeamToAgentDefinition,
   BUILTIN_TEAMS,
-  builtinTeam,
   teamBrief,
   teamPipelineOrder,
   validateAgentTeam,
@@ -23,9 +23,20 @@ const noDelegation: AgentDefinition = {
   delegation: { ...BUILTIN_CODER.delegation!, enabled: false },
 }
 
+const officialAgents = officialAgentTemplates().map(({ id, fields }) => ({
+  id,
+  version: 1,
+  source: 'official' as const,
+  status: 'published' as const,
+  ...fields,
+  createdAt: 0,
+  updatedAt: 0,
+  schemaVersion: 1 as const,
+}))
+
 const context: TeamValidationContext = {
   agent: (agentId) =>
-    [BUILTIN_CODER, BUILTIN_EXPLORER, BUILTIN_REVIEWER, BUILTIN_TESTER, noDelegation].find(
+    [BUILTIN_CODER, ...officialAgents, BUILTIN_EXPLORER, BUILTIN_REVIEWER, BUILTIN_TESTER, noDelegation].find(
       (agent) => agent.id === agentId,
     ),
 }
@@ -410,17 +421,12 @@ describe('内置团队模板', () => {
     ])
   })
 
-  it('全部引用内置 Agent，id 唯一且从 1 版开始', () => {
+  it('主控引用 builtin.coder，id 唯一且从 1 版开始', () => {
     const ids = BUILTIN_TEAMS.map((team) => team.id)
     expect(new Set(ids).size).toBe(ids.length)
     for (const team of BUILTIN_TEAMS) {
       expect(team.version).toBe(1)
-      expect([team.coordinator, ...team.members].every((agent) => builtinAgent(agent))).toBe(true)
+      expect(team.coordinator).toBe(BUILTIN_CODER.id)
     }
-  })
-
-  it('按 id 查找内置模板', () => {
-    expect(builtinTeam(BUILTIN_TEAMS[0]!.id)).toBe(BUILTIN_TEAMS[0])
-    expect(builtinTeam('user.team-1')).toBeUndefined()
   })
 })

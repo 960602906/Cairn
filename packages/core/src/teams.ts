@@ -20,9 +20,9 @@ import type {
 } from '@cairn/protocol'
 import {
   BUILTIN_CODER_ID,
-  BUILTIN_EXPLORER_ID,
-  BUILTIN_REVIEWER_ID,
-  BUILTIN_TESTER_ID,
+  OFFICIAL_AGENT_EXPLORER_ID,
+  OFFICIAL_AGENT_REVIEWER_ID,
+  OFFICIAL_AGENT_TESTER_ID,
 } from './agents.js'
 import { resolveDelegationPolicy } from './delegation.js'
 
@@ -266,16 +266,6 @@ export const TEAM_REVIEW_LOOP_ID = 'team-review-loop'
 export const TEAM_EXPLORE_BUILD_ID = 'team-explore-build'
 export const TEAM_PIPELINE_ID = 'team-pipeline'
 
-const LEGACY_BUILTIN_TEAM_ID_MAP: Readonly<Record<string, string>> = {
-  [BUILTIN_TEAM_REVIEW_LOOP_ID]: TEAM_REVIEW_LOOP_ID,
-  [BUILTIN_TEAM_EXPLORE_BUILD_ID]: TEAM_EXPLORE_BUILD_ID,
-  [BUILTIN_TEAM_PIPELINE_ID]: TEAM_PIPELINE_ID,
-}
-
-/** 将旧的 `builtin.team-*` id 映射为插件 id；未知 id 原样返回。 */
-export const mapLegacyTeamId = (teamId: string): string =>
-  LEGACY_BUILTIN_TEAM_ID_MAP[teamId] ?? teamId
-
 const builtinTeamVersion = { version: 1, createdAt: 0, updatedAt: 0, schemaVersion: 1 } as const
 
 /**
@@ -294,12 +284,12 @@ export const BUILTIN_TEAMS: readonly AgentTeam[] = [
         'The coordinator implements while an explorer drafts a read-only review and a reviewer verifies it with a verdict; failing verdicts trigger a rework round, up to two rounds.',
     },
     coordinator: BUILTIN_CODER_ID,
-    members: [BUILTIN_EXPLORER_ID, BUILTIN_REVIEWER_ID],
+    members: [OFFICIAL_AGENT_EXPLORER_ID, OFFICIAL_AGENT_REVIEWER_ID],
     pattern: 'review-loop',
     reviewLoop: {
       // maker 与 checker 都必须是只读 Agent（M7-07）：实现由主控自己完成。
-      maker: BUILTIN_EXPLORER_ID,
-      checker: BUILTIN_REVIEWER_ID,
+      maker: OFFICIAL_AGENT_EXPLORER_ID,
+      checker: OFFICIAL_AGENT_REVIEWER_ID,
       maxRounds: 2,
     },
   },
@@ -313,7 +303,7 @@ export const BUILTIN_TEAMS: readonly AgentTeam[] = [
         'The coordinator has an explorer locate the relevant code and dependencies first, then makes the changes, and hands test work to the tester when needed.',
     },
     coordinator: BUILTIN_CODER_ID,
-    members: [BUILTIN_EXPLORER_ID, BUILTIN_TESTER_ID],
+    members: [OFFICIAL_AGENT_EXPLORER_ID, OFFICIAL_AGENT_TESTER_ID],
     pattern: 'delegate',
   },
   {
@@ -326,19 +316,12 @@ export const BUILTIN_TEAMS: readonly AgentTeam[] = [
         'Runs read-only exploration then read-only review as fixed dependent stages, suited to change analysis and code review.',
     },
     coordinator: BUILTIN_CODER_ID,
-    members: [BUILTIN_EXPLORER_ID, BUILTIN_REVIEWER_ID],
+    members: [OFFICIAL_AGENT_EXPLORER_ID, OFFICIAL_AGENT_REVIEWER_ID],
     pattern: 'pipeline',
     pipeline: [
       // 阶段 Agent 都必须是只读（M7-08）；需要写入的阶段用普通委派（mergeReview 会审阅改动）。
-      { stage: 'explore', agent: BUILTIN_EXPLORER_ID },
-      { stage: 'review', agent: BUILTIN_REVIEWER_ID, dependsOn: ['explore'] },
+      { stage: 'explore', agent: OFFICIAL_AGENT_EXPLORER_ID },
+      { stage: 'review', agent: OFFICIAL_AGENT_REVIEWER_ID, dependsOn: ['explore'] },
     ],
   },
 ]
-
-export const builtinTeam = (teamId: string): AgentTeam | undefined => {
-  const direct = BUILTIN_TEAMS.find((team) => team.id === teamId)
-  if (direct) return direct
-  const legacy = Object.entries(LEGACY_BUILTIN_TEAM_ID_MAP).find(([, next]) => next === teamId)?.[0]
-  return legacy === undefined ? undefined : BUILTIN_TEAMS.find((team) => team.id === legacy)
-}

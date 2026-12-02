@@ -560,6 +560,16 @@ function setup(
     mcp: {} as unknown as McpCommands,
     agents,
     teams,
+    agentPlugins: {
+      listPlugins: vi.fn(() => ({ plugins: [], skipped: [] })),
+      pickPlugin: vi.fn(async () => ({})),
+      installPlugin: vi.fn(),
+      removePlugin: vi.fn(() => ({})),
+      listCatalog: vi.fn(async () => ({ source: 'https://github.com', plugins: [] })),
+      previewCatalog: vi.fn(),
+      installCatalog: vi.fn(),
+      syncCatalog: vi.fn(async () => ({ installed: [] })),
+    },
     teamPlugins: {
       listPlugins: vi.fn(() => ({ plugins: [], skipped: [] })),
       pickPlugin: vi.fn(async () => ({})),
@@ -1885,6 +1895,16 @@ describe('createRendererGateway: commands and lifecycle', () => {
       mcp: {} as unknown as McpCommands,
       agents,
       teams,
+      agentPlugins: {
+        listPlugins: vi.fn(() => ({ plugins: [], skipped: [] })),
+        pickPlugin: vi.fn(async () => ({})),
+        installPlugin: vi.fn(),
+        removePlugin: vi.fn(() => ({})),
+        listCatalog: vi.fn(async () => ({ source: 'https://github.com', plugins: [] })),
+        previewCatalog: vi.fn(),
+        installCatalog: vi.fn(),
+        syncCatalog: vi.fn(async () => ({ installed: [] })),
+      },
       teamPlugins: {
         listPlugins: vi.fn(() => ({ plugins: [], skipped: [] })),
         pickPlugin: vi.fn(async () => ({})),

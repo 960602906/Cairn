@@ -86,7 +86,7 @@ export const BUILTIN_CODER: AgentDefinition = {
   memory: { scopes: ['session', 'project'], write: 'propose' },
   delegation: {
     enabled: true,
-    allowedAgents: [BUILTIN_EXPLORER_ID, BUILTIN_REVIEWER_ID, BUILTIN_TESTER_ID],
+    allowedAgents: [],
     maxDepth: 1,
     maxChildrenPerTurn: 6,
     maxParallel: 3,
@@ -218,16 +218,62 @@ export const BUILTIN_TESTER: AgentDefinition = {
   schemaVersion: 1,
 }
 
-/** 所有内置 Agent，按列表显示顺序。 */
-export const BUILTIN_AGENTS: readonly AgentDefinition[] = [
-  BUILTIN_CODER,
-  BUILTIN_EXPLORER,
-  BUILTIN_REVIEWER,
-  BUILTIN_TESTER,
-]
+/** 内置 Agent 列表：仅 `builtin.coder`。 */
+export const BUILTIN_AGENTS: readonly AgentDefinition[] = [BUILTIN_CODER]
 
 export const builtinAgent = (agentId: string): AgentDefinition | undefined =>
-  BUILTIN_AGENTS.find((agent) => agent.id === agentId)
+  agentId === BUILTIN_CODER_ID ? BUILTIN_CODER : undefined
+
+/** 官方 Agent 插件 id（与 cairn-provider-plugins 中 `agents/*.json` 一致）。 */
+export const OFFICIAL_AGENT_EXPLORER_ID = 'agent-explorer'
+export const OFFICIAL_AGENT_REVIEWER_ID = 'agent-reviewer'
+export const OFFICIAL_AGENT_TESTER_ID = 'agent-tester'
+
+export const OFFICIAL_DELEGATION_AGENT_IDS = [
+  OFFICIAL_AGENT_EXPLORER_ID,
+  OFFICIAL_AGENT_REVIEWER_ID,
+  OFFICIAL_AGENT_TESTER_ID,
+] as const
+
+const agentTemplateFields = (definition: AgentDefinition): AgentDraftFields => {
+  const {
+    id: _id,
+    version: _version,
+    source: _source,
+    status: _status,
+    createdAt: _createdAt,
+    updatedAt: _updatedAt,
+    schemaVersion: _schemaVersion,
+    ...fields
+  } = definition
+  return fields
+}
+
+/** 官方目录 / 测试用 Agent 插件 manifest 中的 `agent` 字段（不含 id）。 */
+export const officialAgentTemplates = (): readonly {
+  readonly id: string
+  readonly fields: AgentDraftFields
+}[] => [
+  { id: OFFICIAL_AGENT_EXPLORER_ID, fields: agentTemplateFields(BUILTIN_EXPLORER) },
+  { id: OFFICIAL_AGENT_REVIEWER_ID, fields: agentTemplateFields(BUILTIN_REVIEWER) },
+  { id: OFFICIAL_AGENT_TESTER_ID, fields: agentTemplateFields(BUILTIN_TESTER) },
+]
+
+/** 已安装的官方 Agent 插件 id 中，可作为 `builtin.coder` 委派目标的子集。 */
+export const coderDelegationAllowlist = (installedAgentIds: readonly string[]): string[] =>
+  OFFICIAL_DELEGATION_AGENT_IDS.filter((id) => installedAgentIds.includes(id))
+
+export const withCoderDelegation = (
+  definition: AgentDefinition,
+  installedAgentIds: readonly string[],
+): AgentDefinition => {
+  if (definition.id !== BUILTIN_CODER_ID || definition.delegation?.enabled !== true) return definition
+  const allowedAgents = coderDelegationAllowlist(installedAgentIds)
+  return {
+    ...definition,
+    delegation: { ...definition.delegation, allowedAgents },
+  }
+}
 
 export interface ToolLike {
   readonly name: string

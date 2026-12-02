@@ -1,4 +1,6 @@
-import { BUILTIN_CODER, BUILTIN_EXPLORER, BUILTIN_REVIEWER } from './agents.js'
+import { BUILTIN_CODER, officialAgentTemplates } from './agents.js'
+
+const bundledAgents = officialAgentTemplates().map(({ id, fields }) => ({ id, ...fields }))
 
 /** 与官方目录 `teams/team-review-loop.json` 一致（cairn-provider-plugins）。 */
 export const TEAM_REVIEW_LOOP_PLUGIN_TEXT = `${JSON.stringify(
@@ -19,14 +21,15 @@ export const TEAM_REVIEW_LOOP_PLUGIN_TEXT = `${JSON.stringify(
           'The coordinator implements while an explorer drafts a read-only review and a reviewer verifies it with a verdict; failing verdicts trigger a rework round, up to two rounds.',
       },
       coordinator: BUILTIN_CODER.id,
-      members: [BUILTIN_EXPLORER.id, BUILTIN_REVIEWER.id],
+      members: ['agent-explorer', 'agent-reviewer'],
       pattern: 'review-loop',
       reviewLoop: {
-        maker: BUILTIN_EXPLORER.id,
-        checker: BUILTIN_REVIEWER.id,
+        maker: 'agent-explorer',
+        checker: 'agent-reviewer',
         maxRounds: 2,
       },
     },
+    agents: bundledAgents,
   },
   null,
   2,
