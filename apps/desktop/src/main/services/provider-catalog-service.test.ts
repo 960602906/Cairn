@@ -241,6 +241,32 @@ describe('official provider catalog (ADR-0050)', () => {
     expect(await codeOf(broken.catalog.preview({ id: 'beta' }))).toBe('providers.plugin.invalid')
   })
 
+  it('uses the global fetch implementation when no fetch is injected', async () => {
+    const original = globalThis.fetch
+    const fetch = vi.fn(async () => new Response(JSON.stringify({ schemaVersion: 1, plugins: [] })))
+    globalThis.fetch = fetch as typeof globalThis.fetch
+    try {
+      const catalog = createProviderCatalogService({
+        plugins: createProviderPluginService({ dir }),
+      })
+      const listed = await catalog.list()
+      expect(listed.plugins).toEqual([])
+      expect(fetch).toHaveBeenCalled()
+    } finally {
+      globalThis.fetch = original
+    }
+  })
+
+  it('maps generic fetch failures to unreachable without HTTP status', async () => {
+    const catalog = createProviderCatalogService({
+      plugins: createProviderPluginService({ dir }),
+      fetch: vi.fn(async () => {
+        throw new Error('offline')
+      }) as unknown as typeof globalThis.fetch,
+    })
+    expect(await codeOf(catalog.list())).toBe('providers.catalog.unreachable')
+  })
+
   it('can point at a local catalog for development and tests', async () => {
     const fetch = fakeFetch({
       'http://127.0.0.1:8123/index.json': JSON.stringify({ schemaVersion: 1, plugins: [] }),

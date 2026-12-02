@@ -501,6 +501,25 @@ describe('official agent catalog (ADR-0056)', () => {
     expect(await codeOf(offline.list())).toBe('agents.catalog.unreachable')
   })
 
+  it('maps generic fetch read failures to unreachable without status', async () => {
+    const catalog = createAgentCatalogService({
+      plugins: createAgentPluginService({
+        dir: path.join(dir, 'offline-read'),
+        validationContext: () => ({
+          knownTools: BUILTIN_TOOL_CATALOG.map((tool) => tool.name),
+          mcpServers: [],
+          mcpTools: [],
+          skillNames: [],
+          hasModel: () => true,
+        }),
+      }),
+      fetch: vi.fn(async () => {
+        throw new Error('offline')
+      }) as unknown as typeof globalThis.fetch,
+    })
+    expect(await codeOf(catalog.list())).toBe('agents.catalog.unreachable')
+  })
+
   it('uses TypeError offline fetch as unreachable without status params', async () => {
     const offline = createAgentCatalogService({
       plugins: createAgentPluginService({

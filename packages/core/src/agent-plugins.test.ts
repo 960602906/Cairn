@@ -106,6 +106,7 @@ describe('agent template plugins (ADR-0056)', () => {
     ).toThrow(/Invalid plugin/)
     expect(agentSourceFromOrigin('local')).toBe('local')
     expect(agentSourceFromOrigin('official')).toBe('official')
+    expect(agentSourceFromOrigin('third-party')).toBe('third-party')
     expect(() => parseAgentPlugin(JSON.stringify({ schemaVersion: 1, type: 'agent' }))).toThrow(
       /Invalid plugin/,
     )

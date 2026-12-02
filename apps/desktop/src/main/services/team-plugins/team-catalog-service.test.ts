@@ -514,6 +514,16 @@ describe('official team catalog (ADR-0055)', () => {
     expect(await codeOf(catalog.list())).toBe('teams.catalog.unreachable')
   })
 
+  it('maps generic fetch read failures to unreachable without status', async () => {
+    const catalog = createTeamCatalogService({
+      plugins: createTeamPluginService({ dir: path.join(dir, 'offline-read'), agents: agents() }),
+      fetch: vi.fn(async () => {
+        throw new Error('offline')
+      }) as unknown as typeof globalThis.fetch,
+    })
+    expect(await codeOf(catalog.list())).toBe('teams.catalog.unreachable')
+  })
+
   it('uses TypeError offline fetch as unreachable without status params', async () => {
     const offline = createTeamCatalogService({
       plugins: createTeamPluginService({ dir: path.join(dir, 'offline'), agents: agents() }),

@@ -63,6 +63,7 @@ describe('statusPresentation', () => {
     expect(statusPresentation('idle').tone).toBe('neutral')
     expect(statusPresentation('running').tone).toBe('accent')
     expect(statusPresentation('waiting_approval').tone).toBe('warn')
+    expect(statusPresentation('waiting_input').tone).toBe('warn')
     expect(statusPresentation('failed').tone).toBe('danger')
     expect(statusPresentation('interrupted').tone).toBe('warn')
     expect(statusPresentation('crashed').tone).toBe('danger')
@@ -189,5 +190,25 @@ describe('runningActivityKey', () => {
     expect(runningActivityKey(viewFor('thinking', { live: true }), false)).toBeUndefined()
     expect(runningActivityKey(viewFor('tooling', { tool: 'running' }), false)).toBeUndefined()
     expect(runningActivityKey(viewFor('tooling', { tool: 'requested' }), false)).toBeUndefined()
+  })
+
+  it('hides the indicator when only reasoning is streaming', () => {
+    const base = viewWith({ status: 'running' })
+    const view = {
+      ...base,
+      runs: { r1: { ...base.runs.r1!, state: 'thinking' as const } },
+      live: {
+        m1: {
+          messageId: 'm1',
+          runId: 'r1',
+          turnId: 't1',
+          text: '',
+          reasoning: 'thinking…',
+          lastDeltaSeq: 1,
+          startedAt: 1,
+        },
+      },
+    } as unknown as SessionView
+    expect(runningActivityKey(view, false)).toBeUndefined()
   })
 })

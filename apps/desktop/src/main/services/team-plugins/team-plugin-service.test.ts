@@ -107,15 +107,51 @@ describe('team plugin service (ADR-0055)', () => {
   it('skips unreadable plugin files', () => {
     fs.mkdirSync(dir, { recursive: true })
     const file = write(dir, 'team-review-loop.json', TEAM_REVIEW_LOOP_PLUGIN_TEXT)
-    fs.chmodSync(file, 0o000)
+    const readFileSync = fs.readFileSync.bind(fs)
+    const spy = vi.spyOn(fs, 'readFileSync').mockImplementation((...args) => {
+      if (args[0] === file) {
+        throw Object.assign(new Error('EACCES: permission denied, read'), { code: 'EACCES' })
+      }
+      return readFileSync(...args)
+    })
     try {
       const service = createTeamPluginService({ dir, agents: agents() })
       const listed = service.list()
       expect(listed.plugins).toEqual([])
-      expect(listed.skipped.some((item) => item.file === 'team-review-loop.json')).toBe(true)
+      expect(listed.skipped).toEqual([
+        { file: 'team-review-loop.json', code: 'teams.plugin.invalid' },
+      ])
     } finally {
-      fs.chmodSync(file, 0o644)
+      spy.mockRestore()
     }
+  })
+
+  it('skips files that cannot be stat-ed', () => {
+    fs.mkdirSync(dir, { recursive: true })
+    write(dir, 'team-review-loop.json', TEAM_REVIEW_LOOP_PLUGIN_TEXT)
+    const target = path.join(dir, 'team-review-loop.json')
+    const lstatSync = fs.lstatSync.bind(fs)
+    const spy = vi.spyOn(fs, 'lstatSync').mockImplementation((...args) => {
+      if (args[0] === target) {
+        throw Object.assign(new Error('EACCES'), { code: 'EACCES' })
+      }
+      return lstatSync(...args)
+    })
+    try {
+      const service = createTeamPluginService({ dir, agents: agents() })
+      expect(service.list().skipped).toEqual([
+        { file: 'team-review-loop.json', code: 'teams.plugin.invalid' },
+      ])
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('skips corrupt JSON plugin files with an invalid code', () => {
+    fs.mkdirSync(dir, { recursive: true })
+    write(dir, 'broken.json', '{')
+    const service = createTeamPluginService({ dir, agents: agents() })
+    expect(service.list().skipped).toEqual([{ file: 'broken.json', code: 'teams.plugin.invalid' }])
   })
 
   it('skips symlinks and oversize plugin files', () => {

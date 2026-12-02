@@ -66,6 +66,21 @@ const baseValidation = {
 }
 
 describe('resolveDelegationPolicy', () => {
+  it('merges partial overrides with defaults', () => {
+    expect(
+      resolveDelegationPolicy({
+        enabled: true,
+        allowedAgents: ['builtin.reviewer'],
+        defaultWorkspace: 'shared',
+      }),
+    ).toMatchObject({
+      enabled: true,
+      allowedAgents: ['builtin.reviewer'],
+      defaultWorkspace: 'shared',
+      maxParallel: 3,
+    })
+  })
+
   it('省略时全部取默认值，委派未启用', () => {
     expect(resolveDelegationPolicy(undefined)).toEqual({
       enabled: false,

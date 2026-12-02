@@ -296,6 +296,7 @@ describe('team model', () => {
     expect(teamSectionOf('description.en-US')).toBe('basic')
     expect(teamSectionOf('members.0')).toBe('members')
     expect(teamSectionOf('reviewLoop.maker')).toBe('pattern')
+    expect(teamSectionOf('')).toBe('pattern')
     expect(teamIssues(missing, 'members', 'errors')).toHaveLength(1)
     expect(teamIssues(missing, 'basic', 'errors')).toEqual([])
     expect(teamIssues(undefined, 'pattern', 'warnings')).toEqual([])

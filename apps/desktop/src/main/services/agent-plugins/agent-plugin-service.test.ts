@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   AGENT_EXPLORER_PLUGIN_TEXT,
   AGENT_PLUGIN_MAX_BYTES,
@@ -179,15 +179,51 @@ describe('agent plugin service (ADR-0056)', () => {
   it('skips unreadable plugin files', () => {
     fs.mkdirSync(dir, { recursive: true })
     const file = write(dir, 'agent-explorer.json', AGENT_EXPLORER_PLUGIN_TEXT)
-    fs.chmodSync(file, 0o000)
+    const readFileSync = fs.readFileSync.bind(fs)
+    const spy = vi.spyOn(fs, 'readFileSync').mockImplementation((...args) => {
+      if (args[0] === file) {
+        throw Object.assign(new Error('EACCES: permission denied, read'), { code: 'EACCES' })
+      }
+      return readFileSync(...args)
+    })
     try {
       const service = createAgentPluginService({ dir, validationContext })
       const listed = service.list()
       expect(listed.plugins).toEqual([])
-      expect(listed.skipped.some((item) => item.file === 'agent-explorer.json')).toBe(true)
+      expect(listed.skipped).toEqual([
+        { file: 'agent-explorer.json', code: 'agents.plugin.invalid' },
+      ])
     } finally {
-      fs.chmodSync(file, 0o644)
+      spy.mockRestore()
     }
+  })
+
+  it('skips files that cannot be stat-ed', () => {
+    fs.mkdirSync(dir, { recursive: true })
+    write(dir, 'agent-explorer.json', AGENT_EXPLORER_PLUGIN_TEXT)
+    const target = path.join(dir, 'agent-explorer.json')
+    const lstatSync = fs.lstatSync.bind(fs)
+    const spy = vi.spyOn(fs, 'lstatSync').mockImplementation((...args) => {
+      if (args[0] === target) {
+        throw Object.assign(new Error('EACCES'), { code: 'EACCES' })
+      }
+      return lstatSync(...args)
+    })
+    try {
+      const service = createAgentPluginService({ dir, validationContext })
+      expect(service.list().skipped).toEqual([
+        { file: 'agent-explorer.json', code: 'agents.plugin.invalid' },
+      ])
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('skips corrupt JSON plugin files with an invalid code', () => {
+    fs.mkdirSync(dir, { recursive: true })
+    write(dir, 'broken.json', '{')
+    const service = createAgentPluginService({ dir, validationContext })
+    expect(service.list().skipped).toEqual([{ file: 'broken.json', code: 'agents.plugin.invalid' }])
   })
 
   it('skips symlinks and oversize plugin files', () => {

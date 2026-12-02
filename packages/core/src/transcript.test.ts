@@ -103,6 +103,12 @@ describe('transcriptMarkdown', () => {
         locale: 'zh-CN',
       }),
     ).toContain('> 工具调用：Read、Bash')
+    expect(
+      transcriptMarkdown([assistant('done', { toolCalls: [call('Read'), call('Bash')] })], {
+        title: 'Chat',
+        locale: 'en-US',
+      }),
+    ).toContain('> Tool calls: Read, Bash')
   })
 
   it('marks incomplete replies and skips empty messages', () => {

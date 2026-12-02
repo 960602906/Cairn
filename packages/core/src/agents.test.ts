@@ -333,6 +333,13 @@ describe('builtin agents (M4-11)', () => {
     expect(builtinAgent('user.custom')).toBeUndefined()
   })
 
+  it('reuses builtin coder delegation defaults when the definition omits delegation', () => {
+    const stripped = { ...BUILTIN_CODER, delegation: undefined } as typeof BUILTIN_CODER
+    const merged = withCoderDelegation(stripped, [OFFICIAL_AGENT_EXPLORER_ID])
+    expect(merged.delegation?.enabled).toBe(true)
+    expect(merged.delegation?.allowedAgents).toContain(OFFICIAL_AGENT_EXPLORER_ID)
+  })
+
   it('validates builtin coder and merges delegation targets from installed plugins', () => {
     const withoutPlugins = withCoderDelegation(BUILTIN_CODER, [])
     expect(validateAgentDefinition(withoutPlugins, context)).toEqual({
