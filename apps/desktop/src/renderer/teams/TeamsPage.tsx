@@ -66,7 +66,7 @@ function TeamRow({
                 {t('version', { version: team.version })}
               </Badge>
             )}
-            {team.source === 'builtin' && (
+            {team.source !== 'user' && (
               <Badge shape="pill" size="md">
                 {t('source.builtin')}
               </Badge>

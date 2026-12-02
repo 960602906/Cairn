@@ -4,7 +4,10 @@ import {
   BUILTIN_CODER,
   BUILTIN_EXPLORER,
   BUILTIN_REVIEWER,
+  BUILTIN_TEAM_REVIEW_LOOP_ID,
   BUILTIN_TEAMS,
+  TEAM_REVIEW_LOOP_ID,
+  mapLegacyTeamId,
   BUILTIN_TESTER,
 } from '@cairn/core'
 import { RpcError, type AgentDefinition, type TeamDraftInput } from '@cairn/protocol'
@@ -90,10 +93,16 @@ function setup() {
     }),
   }
   const refreshed: string[] = []
+  const pluginList = { plugins: [] as never[], skipped: [] as never[] }
+  const plugins = {
+    list: () => pluginList,
+    get: () => undefined as never,
+  }
   const service = createTeamService({
     storage,
     events,
     agents: agents as never,
+    plugins: plugins as never,
     sessions: {
       refreshTeam: (teamId) => refreshed.push(teamId),
     },
@@ -393,6 +402,7 @@ describe('团队模板命令（M7-09）', () => {
       storage,
       events,
       agents: { get: () => undefined } as never,
+      plugins: { list: () => ({ plugins: [], skipped: [] }), get: () => undefined } as never,
       sessions: { refreshTeam: () => undefined },
     })
     const detail = service.saveDraft({ definition: draft() })
@@ -406,18 +416,17 @@ describe('内置团队模板', () => {
     const { service } = setup()
     const { teams } = service.list({})
     expect(teams.slice(0, BUILTIN_TEAMS.length).map((team) => team.teamId)).toEqual(
-      BUILTIN_TEAMS.map((team) => team.id),
+      BUILTIN_TEAMS.map((team) => mapLegacyTeamId(team.id)),
     )
     expect(teams[0]).toMatchObject({
-      source: 'builtin',
+      source: 'official',
       status: 'published',
       version: 1,
       archived: false,
       hasDraft: false,
     })
-    // 普通会话可以按 id 解析到内置模板的主控与版本。
     expect(service.resolveTeam(BUILTIN_TEAMS[0]!.id)?.team).toMatchObject({
-      teamId: BUILTIN_TEAMS[0]!.id,
+      teamId: TEAM_REVIEW_LOOP_ID,
       version: 1,
     })
   })
@@ -426,14 +435,14 @@ describe('内置团队模板', () => {
     const { service } = setup()
     const team = BUILTIN_TEAMS[0]!
     const detail = service.get({ teamId: team.id })
-    expect(detail).toMatchObject({ source: 'builtin', archived: false })
+    expect(detail).toMatchObject({ source: 'official', archived: false })
     expect(detail.published?.id).toBe(team.id)
     expect(detail.draft).toBeUndefined()
     expect(detail.validation).toEqual({ ok: true, errors: [], warnings: [] })
-    expect(service.versions({ teamId: team.id }).versions.map((entry) => entry.version)).toEqual([
-      1,
-    ])
-    expect(() => service.get({ teamId: team.id, version: 9 })).toThrowError(
+    expect(
+      service.versions({ teamId: BUILTIN_TEAM_REVIEW_LOOP_ID }).versions.map((entry) => entry.version),
+    ).toEqual([1])
+    expect(() => service.get({ teamId: TEAM_REVIEW_LOOP_ID, version: 9 })).toThrowError(
       expect.objectContaining({ code: 'team.not_found' }),
     )
   })

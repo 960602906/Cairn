@@ -429,6 +429,7 @@ function setup(
       archived: false,
       validation: { ok: true, errors: [], warnings: [] },
     })),
+    export: vi.fn(),
   } as unknown as TeamCommands
   approvals = {
     pending: vi.fn(() => ({ approvals: [] })),
@@ -559,6 +560,16 @@ function setup(
     mcp: {} as unknown as McpCommands,
     agents,
     teams,
+    teamPlugins: {
+      listPlugins: vi.fn(() => ({ plugins: [], skipped: [] })),
+      pickPlugin: vi.fn(async () => ({})),
+      installPlugin: vi.fn(),
+      removePlugin: vi.fn(() => ({})),
+      listCatalog: vi.fn(async () => ({ source: 'https://github.com', plugins: [] })),
+      previewCatalog: vi.fn(),
+      installCatalog: vi.fn(),
+      syncCatalog: vi.fn(async () => ({ installed: [] })),
+    },
     sandbox,
     update,
     autofix: {
@@ -1874,6 +1885,16 @@ describe('createRendererGateway: commands and lifecycle', () => {
       mcp: {} as unknown as McpCommands,
       agents,
       teams,
+      teamPlugins: {
+        listPlugins: vi.fn(() => ({ plugins: [], skipped: [] })),
+        pickPlugin: vi.fn(async () => ({})),
+        installPlugin: vi.fn(),
+        removePlugin: vi.fn(() => ({})),
+        listCatalog: vi.fn(async () => ({ source: 'https://github.com', plugins: [] })),
+        previewCatalog: vi.fn(),
+        installCatalog: vi.fn(),
+        syncCatalog: vi.fn(async () => ({ installed: [] })),
+      },
       sandbox,
       update,
       autofix: { subscribe: () => () => undefined } as unknown as RendererGatewayOptions['autofix'],

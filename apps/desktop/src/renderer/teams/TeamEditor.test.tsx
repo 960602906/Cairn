@@ -1116,7 +1116,7 @@ describe('TeamEditor', () => {
     const { store, calls } = setup({
       team: {
         teamId: template.id,
-        source: 'builtin',
+        source: 'official',
         archived: false,
         published: template,
         validation: { ok: true, errors: [], warnings: [] },

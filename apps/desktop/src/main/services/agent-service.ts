@@ -11,6 +11,7 @@ import { isDeepStrictEqual } from 'node:util'
 import {
   BUILTIN_AGENTS,
   builtinAgent,
+  isBuiltinAgentId,
   BUILTIN_TOOL_CATALOG,
   buildSystemPrompt,
   estimateTokens,
@@ -97,6 +98,16 @@ export interface AgentCommands {
 }
 
 export interface AgentService extends AgentCommands {
+  /** 本机是否已有该 Agent（含内置）。 */
+  agentExists(agentId: string): boolean
+  /**
+   * 从团队插件导入并发布捆绑 Agent：内置 id 跳过；已存在时除非 `replace` 为 true 否则跳过。
+   */
+  importPublishedFromPlugin(input: {
+    agentId: string
+    fields: AgentDraftFields
+    replace?: boolean | undefined
+  }): 'imported' | 'skipped' | 'unchanged'
   /** 运行引用：已发布版本按 `id@version`，草稿按当前内容哈希。 */
   definition(ref: RunAgentRef): AgentDefinition | undefined
   /** 按 Agent 的选择过滤这一轮的技能。 */
@@ -429,7 +440,55 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
     throw new RpcError(AgentServiceErrorCode.NotFound, { agentId })
   }
 
+  const importPublishedFromPlugin = (input: {
+    agentId: string
+    fields: AgentDraftFields
+    replace?: boolean | undefined
+  }): 'imported' | 'skipped' | 'unchanged' => {
+    const { agentId, fields, replace } = input
+    if (isBuiltinAgentId(agentId) || builtinAgent(agentId)) {
+      return 'skipped'
+    }
+    const exists = storage.agents.get(agentId) !== undefined
+    if (exists && replace !== true) return 'unchanged'
+    if (!exists) {
+      storage.agents.create({ agentId, source: 'imported', draft: { id: agentId, ...fields } })
+    } else {
+      storage.agents.saveDraft(agentId, { id: agentId, ...fields })
+    }
+    const validation = validate(fields)
+    if (!validation.ok) {
+      const first = validation.errors[0]!
+      throw new RpcError(AgentServiceErrorCode.Invalid, { path: first.path, code: first.code })
+    }
+    const record = storage.agents.get(agentId)!
+    const version = (storage.agents.versions(agentId).at(-1)?.version ?? 0) + 1
+    const at = now()
+    storage.agents.addVersion({
+      agentId,
+      version,
+      definition: {
+        id: agentId,
+        version,
+        source: 'imported',
+        status: 'published',
+        ...fields,
+        createdAt: record.createdAt,
+        updatedAt: at,
+        schemaVersion: 1,
+      },
+    })
+    storage.agents.clearDraft(agentId)
+    return 'imported'
+  }
+
   return {
+    agentExists(agentId: string) {
+      return builtinAgent(agentId) !== undefined || storage.agents.get(agentId) !== undefined
+    },
+
+    importPublishedFromPlugin,
+
     list(input) {
       const all = [
         ...BUILTIN_AGENTS.map((agent) => agent.id),

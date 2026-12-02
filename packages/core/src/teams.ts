@@ -262,6 +262,20 @@ export const BUILTIN_TEAM_REVIEW_LOOP_ID = 'builtin.team-review-loop'
 export const BUILTIN_TEAM_EXPLORE_BUILD_ID = 'builtin.team-explore-build'
 export const BUILTIN_TEAM_PIPELINE_ID = 'builtin.team-pipeline'
 
+export const TEAM_REVIEW_LOOP_ID = 'team-review-loop'
+export const TEAM_EXPLORE_BUILD_ID = 'team-explore-build'
+export const TEAM_PIPELINE_ID = 'team-pipeline'
+
+const LEGACY_BUILTIN_TEAM_ID_MAP: Readonly<Record<string, string>> = {
+  [BUILTIN_TEAM_REVIEW_LOOP_ID]: TEAM_REVIEW_LOOP_ID,
+  [BUILTIN_TEAM_EXPLORE_BUILD_ID]: TEAM_EXPLORE_BUILD_ID,
+  [BUILTIN_TEAM_PIPELINE_ID]: TEAM_PIPELINE_ID,
+}
+
+/** 将旧的 `builtin.team-*` id 映射为插件 id；未知 id 原样返回。 */
+export const mapLegacyTeamId = (teamId: string): string =>
+  LEGACY_BUILTIN_TEAM_ID_MAP[teamId] ?? teamId
+
 const builtinTeamVersion = { version: 1, createdAt: 0, updatedAt: 0, schemaVersion: 1 } as const
 
 /**
@@ -322,5 +336,9 @@ export const BUILTIN_TEAMS: readonly AgentTeam[] = [
   },
 ]
 
-export const builtinTeam = (teamId: string): AgentTeam | undefined =>
-  BUILTIN_TEAMS.find((team) => team.id === teamId)
+export const builtinTeam = (teamId: string): AgentTeam | undefined => {
+  const direct = BUILTIN_TEAMS.find((team) => team.id === teamId)
+  if (direct) return direct
+  const legacy = Object.entries(LEGACY_BUILTIN_TEAM_ID_MAP).find(([, next]) => next === teamId)?.[0]
+  return legacy === undefined ? undefined : BUILTIN_TEAMS.find((team) => team.id === legacy)
+}

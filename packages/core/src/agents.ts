@@ -19,6 +19,9 @@ import type {
 } from '@cairn/protocol'
 import { AGENT_INSTRUCTIONS_MAX_CHARS } from '@cairn/protocol'
 
+/** Agent id 以 `builtin.` 开头时视为内置，插件捆绑导入时跳过。 */
+export const isBuiltinAgentId = (agentId: string): boolean => agentId.startsWith('builtin.')
+
 export const BUILTIN_CODER_ID = 'builtin.coder'
 export const BUILTIN_EXPLORER_ID = 'builtin.explorer'
 export const BUILTIN_REVIEWER_ID = 'builtin.reviewer'
