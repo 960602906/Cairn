@@ -1107,3 +1107,115 @@ describe('agent-service defaults and edge paths', () => {
     ).toThrow('agent.invalid')
   })
 })
+
+describe('agent-service coder delegation vs team imports', () => {
+  const emptyPlugins = {
+    list: () => ({ plugins: [] as { id: string }[] }),
+    get: () => undefined,
+    originOf: () => undefined,
+  } as NonNullable<AgentServiceOptions['plugins']>
+
+  const importOfficialAgents = (
+    service: ReturnType<typeof setup>['service'],
+    ids: string[] = [
+      OFFICIAL_AGENT_EXPLORER_ID,
+      OFFICIAL_AGENT_REVIEWER_ID,
+      OFFICIAL_AGENT_TESTER_ID,
+    ],
+  ) => {
+    for (const { id, fields } of officialAgentTemplates()) {
+      if (!ids.includes(id)) continue
+      service.importPublishedFromPlugin({ agentId: id, fields })
+    }
+  }
+
+  it('enables builtin coder delegation from team-imported official agents without agent plugins', () => {
+    const { service } = setup({ plugins: emptyPlugins })
+    importOfficialAgents(service)
+    const coder = service.get({ agentId: BUILTIN_CODER_ID }).published!
+    expect(coder.delegation).toMatchObject({
+      enabled: true,
+      allowedAgents: [
+        OFFICIAL_AGENT_EXPLORER_ID,
+        OFFICIAL_AGENT_REVIEWER_ID,
+        OFFICIAL_AGENT_TESTER_ID,
+      ],
+    })
+    expect(service.definition({ id: BUILTIN_CODER_ID, version: 1 })?.delegation?.enabled).toBe(true)
+  })
+
+  it('merges plugin ids with published imported official agents for delegation', () => {
+    const { service } = setup({
+      plugins: {
+        list: () => ({ plugins: [{ id: OFFICIAL_AGENT_EXPLORER_ID }] }),
+        get: (agentId) =>
+          agentId === OFFICIAL_AGENT_EXPLORER_ID
+            ? ({
+                schemaVersion: 1,
+                type: 'agent',
+                id: OFFICIAL_AGENT_EXPLORER_ID,
+                name: 'explorer',
+                agent: officialAgentTemplates()[0]!.fields,
+              } as AgentPluginManifest)
+            : undefined,
+        originOf: () => 'official' as const,
+      } as NonNullable<AgentServiceOptions['plugins']>,
+    })
+    service.importPublishedFromPlugin({
+      agentId: OFFICIAL_AGENT_REVIEWER_ID,
+      fields: officialAgentTemplates().find((t) => t.id === OFFICIAL_AGENT_REVIEWER_ID)!.fields,
+    })
+    const allowed = service.get({ agentId: BUILTIN_CODER_ID }).published?.delegation?.allowedAgents
+    expect(allowed).toEqual([OFFICIAL_AGENT_EXPLORER_ID, OFFICIAL_AGENT_REVIEWER_ID])
+  })
+
+  it('does not treat team-imported official ids as user-occupied', () => {
+    const { service } = setup({ plugins: emptyPlugins })
+    importOfficialAgents(service)
+    expect(service.userAgentOccupied(OFFICIAL_AGENT_EXPLORER_ID)).toBe(false)
+    expect(service.userAgentOccupied(OFFICIAL_AGENT_REVIEWER_ID)).toBe(false)
+    expect(service.userAgentOccupied(OFFICIAL_AGENT_TESTER_ID)).toBe(false)
+  })
+
+  it('still treats a user agent at an official id as occupied', () => {
+    const { service, storage } = setup({ plugins: emptyPlugins })
+    const fields = officialAgentTemplates()[0]!.fields
+    storage.agents.create({ agentId: OFFICIAL_AGENT_EXPLORER_ID, source: 'user' })
+    storage.agents.saveDraft(OFFICIAL_AGENT_EXPLORER_ID, {
+      id: OFFICIAL_AGENT_EXPLORER_ID,
+      ...fields,
+      name: { 'zh-CN': '我的探索员' },
+    })
+    storage.agents.addVersion({
+      agentId: OFFICIAL_AGENT_EXPLORER_ID,
+      version: 1,
+      definition: {
+        id: OFFICIAL_AGENT_EXPLORER_ID,
+        version: 1,
+        source: 'user',
+        status: 'published',
+        ...fields,
+        name: { 'zh-CN': '我的探索员' },
+        createdAt: 1,
+        updatedAt: 1,
+        schemaVersion: 1,
+      },
+    })
+    expect(service.userAgentOccupied(OFFICIAL_AGENT_EXPLORER_ID)).toBe(true)
+    const coder = service.get({ agentId: BUILTIN_CODER_ID }).published!
+    expect(coder.delegation?.allowedAgents).toContain(OFFICIAL_AGENT_EXPLORER_ID)
+  })
+
+  it('leaves coder delegation disabled when official agents are only draft records', () => {
+    const { service, storage } = setup({ plugins: emptyPlugins })
+    const fields = officialAgentTemplates()[0]!.fields
+    storage.agents.create({
+      agentId: OFFICIAL_AGENT_EXPLORER_ID,
+      source: 'imported',
+      draft: { id: OFFICIAL_AGENT_EXPLORER_ID, ...fields },
+    })
+    const coder = service.get({ agentId: BUILTIN_CODER_ID }).published!
+    expect(coder.delegation?.enabled).toBe(false)
+    expect(coder.delegation?.allowedAgents).toEqual([])
+  })
+})

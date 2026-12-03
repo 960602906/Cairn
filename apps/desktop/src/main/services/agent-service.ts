@@ -23,6 +23,7 @@ import {
   skillSelected,
   toolSelected,
   validateAgentDefinition,
+  OFFICIAL_DELEGATION_AGENT_IDS,
   withCoderDelegation,
   type AgentValidationContext,
 } from '@cairn/core'
@@ -207,6 +208,18 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
   const installedPluginIds = () =>
     plugins === undefined ? [] : plugins.list().plugins.map((plugin) => plugin.id)
 
+  /** 团队插件 `importPublishedFromPlugin` 写入的已发布官方 id，也算作编程助手可委派目标。 */
+  const publishedImportedOfficialDelegationIds = (): string[] =>
+    OFFICIAL_DELEGATION_AGENT_IDS.filter((agentId) => {
+      const record = storage.agents.get(agentId)
+      if (!record) return false
+      return storage.agents.versions(agentId).length > 0
+    })
+
+  const coderDelegationInstalledIds = (): string[] => [
+    ...new Set([...installedPluginIds(), ...publishedImportedOfficialDelegationIds()]),
+  ]
+
   const pluginOf = (agentId: string) => {
     if (plugins === undefined) return undefined
     const manifest = plugins.get(agentId)
@@ -216,14 +229,14 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
       manifest,
       definition: withCoderDelegation(
         agentPluginDefinition(manifest, origin),
-        installedPluginIds(),
+        coderDelegationInstalledIds(),
       ),
       source: agentSourceFromOrigin(origin),
     }
   }
 
   const finalizeDefinition = (definition: AgentDefinition): AgentDefinition =>
-    withCoderDelegation(definition, installedPluginIds())
+    withCoderDelegation(definition, coderDelegationInstalledIds())
 
   function projectIdOf(sessionId: string | undefined): string | undefined {
     if (sessionId === undefined) return undefined
@@ -597,7 +610,10 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
     },
 
     userAgentOccupied(agentId: string) {
-      return storage.agents.get(agentId) !== undefined
+      const record = storage.agents.get(agentId)
+      if (!record) return false
+      // 团队模板捆绑导入的官方 Agent 不写插件目录，不应阻塞市场重装。
+      return record.source !== 'imported'
     },
 
     importPublishedFromPlugin,

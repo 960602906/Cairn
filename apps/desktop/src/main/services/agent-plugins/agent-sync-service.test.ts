@@ -73,6 +73,42 @@ describe('agent plugin sync (ADR-0057)', () => {
     expect(state.uninstalledOfficial).toEqual([])
   })
 
+  it('installs when team-imported agents left the id unoccupied', async () => {
+    const catalog = {
+      list: vi.fn(async () => ({
+        source: 'x',
+        plugins: [
+          { id: 'agent-explorer', source: 'official' as const, name: { 'en-US': 'E' } },
+          { id: 'agent-reviewer', source: 'official' as const, name: { 'en-US': 'R' } },
+        ],
+      })),
+      preview: vi.fn(async ({ id }: { id: string }) => ({
+        sha256: `hash-${id}`,
+        replaces: false,
+        plugin: { id, name: id, displayName: { 'en-US': id }, origin: 'official' as const },
+      })),
+      install: vi.fn(async ({ id }: { id: string }) => ({
+        installed: true,
+        replaces: false,
+        plugin: { id, name: id, displayName: { 'en-US': id }, origin: 'official' },
+      })),
+    }
+    const plugins = {
+      list: vi.fn(() => ({ plugins: [] as { id: string }[], skipped: [] })),
+      remove: vi.fn(),
+    }
+    const sync = createAgentSyncService({
+      dir,
+      catalog: catalog as never,
+      plugins: plugins as never,
+      userAgentOccupied: () => false,
+    })
+    expect(await sync.syncOfficial()).toEqual({
+      installed: ['agent-explorer', 'agent-reviewer'],
+    })
+    expect(catalog.install).toHaveBeenCalledTimes(2)
+  })
+
   it('skips user-occupied ids and returns catalog errors without throwing', async () => {
     const catalog = {
       list: vi
