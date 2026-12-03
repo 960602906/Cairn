@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { I18nextProvider } from 'react-i18next'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -734,5 +734,109 @@ describe('GitGraphPanel', () => {
     const row = (await screen.findByText('Local commit')).closest('li')!
     await userEvent.click(within(row).getByRole('button', { name: '提交操作' }))
     expect(screen.queryByRole('menuitem', { name: '在远端打开提交' })).toBeNull()
+  })
+
+  it('falls back to initials when a Gravatar lookup fails or the image cannot load', async () => {
+    const avatarLog: GitLogResult = {
+      ...sampleLog,
+      commits: [
+        {
+          ...sampleLog.commits[0]!,
+          sha: '1'.repeat(40),
+          shortSha: '1111111',
+          subject: 'Failing avatar lookup',
+          authorName: 'Alice Adams',
+          avatarHash: '11'.repeat(16),
+        },
+        {
+          ...sampleLog.commits[0]!,
+          sha: '2'.repeat(40),
+          shortSha: '2222222',
+          subject: 'Broken avatar image',
+          authorName: 'Bob Brown',
+          avatarHash: '22'.repeat(16),
+        },
+      ],
+    }
+    const request = installBridge((method, params) => {
+      if (method === 'project.gitLog') return avatarLog
+      if (method === 'gitAvatar.resolve') {
+        if ((params as { hash: string }).hash.startsWith('11')) throw new Error('lookup failed')
+        return { dataUrl: 'data:image/png;base64,BBBB' }
+      }
+      return {}
+    })
+    const store = createStore(() => ({
+      projects: [project],
+      settings: { locale: 'zh-CN', providers: [], gitGravatars: true },
+      selectSession: vi.fn(async () => undefined),
+    }))
+
+    const { container } = render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreProvider store={store as never}>
+          <GitGraphPanel
+            sessionId="s1"
+            view={sessionView}
+            status="idle"
+            active
+            panelWidth={560}
+            selectedPlanId={undefined}
+            selectedChangeSetId={undefined}
+            selectedRunId={undefined}
+            onOpenPanel={vi.fn()}
+          />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+
+    expect(await screen.findByText('Failing avatar lookup')).toBeTruthy()
+    // 主进程拒绝时保持本地首字母头像，不发第二轮请求。
+    await waitFor(() => expect(screen.getByText('AA')).toBeTruthy())
+    await waitFor(() => {
+      expect(container.querySelector('img')?.getAttribute('src')).toBe('data:image/png;base64,BBBB')
+    })
+    expect(request).toHaveBeenCalledWith('gitAvatar.resolve', { hash: '22'.repeat(16) }, undefined)
+    // 返回的 data: 图片加载失败时同样退回首字母。
+    fireEvent.error(container.querySelector('img')!)
+    await waitFor(() => expect(screen.getByText('BB')).toBeTruthy())
+  })
+
+  it('falls back to a localized date when relative time formatting is unavailable', async () => {
+    const relativeTimeSpy = vi.spyOn(Intl, 'RelativeTimeFormat').mockImplementation(function () {
+      throw new TypeError('unsupported locale')
+    })
+    try {
+      installBridge((method) => {
+        if (method === 'project.gitLog') return sampleLog
+        return {}
+      })
+      const store = createStore(() => ({
+        projects: [project],
+        settings: { locale: 'zh-CN', providers: [] },
+        selectSession: vi.fn(async () => undefined),
+      }))
+      render(
+        <I18nextProvider i18n={i18n}>
+          <SessionStoreProvider store={store as never}>
+            <GitGraphPanel
+              sessionId="s1"
+              view={sessionView}
+              status="idle"
+              active
+              panelWidth={560}
+              selectedPlanId={undefined}
+              selectedChangeSetId={undefined}
+              selectedRunId={undefined}
+              onOpenPanel={vi.fn()}
+            />
+          </SessionStoreProvider>
+        </I18nextProvider>,
+      )
+      const expected = new Date(sampleLog.commits[0]!.authoredAt).toLocaleDateString('zh-CN')
+      expect(await screen.findByText(expected)).toBeTruthy()
+    } finally {
+      relativeTimeSpy.mockRestore()
+    }
   })
 })

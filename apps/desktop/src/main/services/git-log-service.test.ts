@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { createGitRunner } from '@cairn/checkpoint'
+import { createGitRunner, type GitRunner } from '@cairn/checkpoint'
 import { GIT_WORKING_TREE_REF } from '@cairn/protocol'
 import { createMemoryStorage } from '@cairn/storage'
 import { createSessionEventService } from './event-service.js'
@@ -49,6 +49,17 @@ describe('deriveRemoteCommitUrlPrefix & parseWorkingPorcelain', () => {
     expect(deriveRemoteCommitUrlPrefix('ssh://git@github.com/org/repo.git')).toBe(
       'https://github.com/org/repo/commit/',
     )
+    expect(deriveRemoteCommitUrlPrefix('http://gitlab.example.com/group/repo.git')).toBe(
+      'https://gitlab.example.com/group/repo/-/commit/',
+    )
+    expect(deriveRemoteCommitUrlPrefix('git@sub.github.com:org/repo.git')).toBe(
+      'https://sub.github.com/org/repo/commit/',
+    )
+    expect(deriveRemoteCommitUrlPrefix('https://gitee.com/team/app///')).toBe(
+      'https://gitee.com/team/app/commit/',
+    )
+    expect(deriveRemoteCommitUrlPrefix('not a url')).toBeUndefined()
+    expect(deriveRemoteCommitUrlPrefix('https://example.com/a/b')).toBeUndefined()
   })
 
   it('parses porcelain status entries accurately', () => {
@@ -57,20 +68,44 @@ describe('deriveRemoteCommitUrlPrefix & parseWorkingPorcelain', () => {
       ' M unstaged.ts',
       'MM both.ts',
       'R  new.ts\0old.ts',
+      ' C copied.ts\0source.ts',
+      ' D deleted.ts',
+      'A  added.ts',
       '?? untracked.ts',
       '!! ignored.log',
+      'M',
       '',
     ].join('\0')
     expect(parseWorkingPorcelain(raw)).toEqual({
-      staged: 3,
-      unstaged: 2,
+      staged: 4,
+      unstaged: 4,
       untracked: 1,
-      total: 5,
+      total: 8,
     })
   })
 })
 
 describe('computeGitGraphLayout', () => {
+  it('handles empty and single-root histories', () => {
+    expect(computeGitGraphLayout([])).toEqual([])
+    expect(computeGitGraphLayout([{ sha: 'root', parents: [] }])).toEqual([
+      { lane: 0, color: 0, rails: [], edges: [] },
+    ])
+  })
+
+  it('reuses an interior empty lane when a fork happens after a root commit', () => {
+    const rows = computeGitGraphLayout([
+      { sha: 'm', parents: ['a', 'b'] },
+      { sha: 'a', parents: [] },
+      { sha: 'b', parents: ['c', 'd'] },
+    ])
+    // a 是根部提交，lane 0 空出；b 分叉时优先复用这个内部空列，而不是追加新列。
+    expect(rows[2]!.lane).toBe(1)
+    expect(rows[2]!.edges).toEqual([
+      { fromCol: 1, toCol: 0, direction: 'out', color: expect.any(Number) },
+    ])
+  })
+
   it('computes symmetrical swimlanes and converges at the parent commit row', () => {
     const rows = computeGitGraphLayout([
       { sha: 'c4', parents: ['c2', 'c3'] },
@@ -190,6 +225,27 @@ describe('computeGitGraphLayout', () => {
   it('ignores duplicated parents', () => {
     const rows = computeGitGraphLayout([{ sha: 'm', parents: ['a', 'a'] }])
     expect(rows[0]!.edges).toEqual([])
+  })
+
+  it('falls back to the node lane when all 12 lanes are blocked by converging parents', () => {
+    // 12 条轨道先全部指向同一个父提交；该提交所在行汇入后又分叉出 12 个父提交，
+    // 前 11 个分叉依次复用空出的列，最后一个只能回退到节点自身列。
+    const commits = [
+      ...Array.from({ length: 12 }, (_, i) => ({ sha: `c${i}`, parents: ['X'] })),
+      {
+        sha: 'X',
+        parents: ['p0', ...Array.from({ length: 12 }, (_, i) => `e${i}`)],
+      },
+    ]
+    const rows = computeGitGraphLayout(commits)
+    const xRow = rows[12]!
+    expect(xRow.lane).toBe(0)
+    expect(xRow.edges).toContainEqual({
+      fromCol: 0,
+      toCol: 0,
+      direction: 'out',
+      color: expect.any(Number),
+    })
   })
 })
 
@@ -341,10 +397,12 @@ describe('createGitLogService (real git repo)', () => {
     // 远端跟踪引用显示为 remote 徽章（origin/HEAD 跳过）；detached HEAD 显示 HEAD 徽章
     await git.run(['update-ref', 'refs/remotes/origin/main', mergeSha], { cwd: repoDir })
     await git.run(['update-ref', 'refs/remotes/origin/HEAD', mergeSha], { cwd: repoDir })
+    await git.run(['update-ref', 'refs/notes/test', mergeSha], { cwd: repoDir })
     const withRemotes = await service.log({ projectId: 'p1', limit: 5 })
     const headRefs = withRemotes.commits[0]!.refs
     expect(headRefs.some((r) => r.name === 'origin/main' && r.kind === 'remote')).toBe(true)
     expect(headRefs.some((r) => r.name === 'origin/HEAD')).toBe(false)
+    expect(headRefs.some((r) => r.name === 'notes/test')).toBe(false)
     await git.run(['checkout', '--detach'], { cwd: repoDir })
     const detached = await service.log({ projectId: 'p1', limit: 5 })
     expect(detached.currentBranch).toBeUndefined()
@@ -616,5 +674,41 @@ describe('createGitLogService (real git repo)', () => {
     const bySubject = new Map(log.commits.map((commit) => [commit.subject, commit]))
     expect(bySubject.get('new commit')?.session).toEqual({ sessionId: 's1', title: 'Live turn' })
     expect(bySubject.get('old commit')?.session).toBeUndefined()
+  })
+
+  it('skips empty ref lines and tolerates failed status/log commands', async () => {
+    const repoDir = makeDir('cairn-gitlog-stub-')
+    const storage = createMemoryStorage()
+    storage.projects.create({ projectId: 'p1', name: 'Stub', path: repoDir })
+    const output = (code: number, stdout: string) => ({
+      code,
+      stdout: Buffer.from(stdout),
+      stderr: '',
+    })
+    const git: GitRunner = {
+      binary: 'git',
+      run: async (args) => {
+        if (args[0] === 'rev-parse' && args[1] === '--is-inside-work-tree') {
+          return output(0, 'true\n')
+        }
+        if (args[0] === 'symbolic-ref') return output(0, 'main\n')
+        if (args[0] === 'rev-parse' && args[1] === '--verify') {
+          return output(0, `${'a'.repeat(40)}\n`)
+        }
+        if (args[0] === 'for-each-ref') {
+          return output(0, `\n${'a'.repeat(40)}\trefs/heads/main\tcommit\t\n`)
+        }
+        return output(1, '')
+      },
+    }
+    const service = createGitLogService({ git, storage })
+
+    const log = await service.log({ projectId: 'p1' })
+    expect(log.isRepo).toBe(true)
+    expect(log.currentBranch).toBe('main')
+    expect(log.branches).toEqual(['main'])
+    expect(log.working.total).toBe(0)
+    expect(log.commits).toEqual([])
+    expect(log.hasMore).toBe(false)
   })
 })
