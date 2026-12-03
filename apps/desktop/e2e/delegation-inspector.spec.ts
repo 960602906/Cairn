@@ -1,6 +1,6 @@
 /**
- * 多 Agent 委派界面（M4-05）：父运行并行派出两个只读子运行，成员助手消息进主消息流；
- * 从右侧「后台任务」打开子 Agent 详情，按需读取该子运行的只读过程树。
+ * 多 Agent 委派界面（M4-05）：父运行并行派出两个只读子运行；主对话只留协调结果，
+ * 子 Agent 完整对话在右侧「子 Agent」面板展示。
  */
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
@@ -158,7 +158,7 @@ test('并行子运行的委派卡片与运行树', async ({ launch, userData }) 
     await expect(
       window.getByRole('list', { name: '消息' }).getByText('父运行完成').first(),
     ).toBeVisible({ timeout: 30_000 })
-    await expect(window.getByText('只读检查员').first()).toBeVisible({ timeout: 30_000 })
+    await expect(window.getByRole('list', { name: '消息' }).getByText('只读检查员')).toHaveCount(0)
     await expect(runStatus(window)).toHaveText('空闲', { timeout: 30_000 })
     await expect(window.getByRole('article', { name: /委派任务/ })).toHaveCount(0)
 
@@ -168,9 +168,9 @@ test('并行子运行的委派卡片与运行树', async ({ launch, userData }) 
     await composer.press('Enter')
     const detail = sessionPanel(window).getByRole('region', { name: '子 Agent' })
     await expect(detail).toBeVisible({ timeout: 15_000 })
-    await expect(detail.getByRole('list', { name: '运行树' })).toBeVisible({ timeout: 15_000 })
+    await expect(detail.getByRole('list', { name: '消息' })).toBeVisible({ timeout: 15_000 })
     await expect(detail.getByText('只读检查员').first()).toBeVisible()
-    await expect(detail.getByRole('button', { name: /第 1 轮/ })).toBeVisible()
+    await expect(detail.getByRole('list', { name: '运行树' })).toHaveCount(0)
 
     await sessionPanel(window).getByRole('button', { name: '打开其他面板' }).click()
     await window.getByRole('menuitem', { name: '后台' }).click()

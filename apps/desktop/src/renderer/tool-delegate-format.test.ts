@@ -15,11 +15,9 @@ describe('formatDelegateOutput', () => {
       }),
     )
     expect(text).toContain('status: completed')
-    expect(text).toContain('Found src/math.ts')
-    expect(text).toContain('It exports add.')
+    expect(text).not.toContain('Found src/math.ts')
     expect(text).toContain('tokens 1200')
-    expect(text).toContain('childRunId: child-1')
-    expect(text).not.toContain('\\n')
+    expect(text).not.toContain('childRunId: child-1')
   })
 
   it('returns undefined for non-JSON output', () => {
@@ -50,6 +48,14 @@ describe('formatDelegateOutput', () => {
     expect(text).toBe('steps 4')
   })
 
+  it('hints to open the sub-agent panel when the expanded output has no summary', () => {
+    const text = formatDelegateOutput(
+      JSON.stringify({ status: 'completed', childRunId: 'child-1' }),
+    )
+    expect(text).toContain('sub-agent chat')
+    expect(text).not.toContain('child-1')
+  })
+
   it('skips empty summary and question strings', () => {
     const text = formatDelegateOutput(
       JSON.stringify({ status: 'running', summary: '', question: '', usage: { tokens: 9 } }),
@@ -64,9 +70,11 @@ describe('describeToolCall for delegate', () => {
       'delegate',
       { agent: 'builtin.explorer', task: 'Explore the project tree' },
       t,
+      { formatAgentId: () => '代码探索员' },
     )
     expect(description.action).toBe('Delegate')
-    expect(description.object).toContain('builtin.explorer')
+    expect(description.object).toContain('代码探索员')
+    expect(description.object).toContain('Explore the project tree')
     expect(description.object).toContain('Explore the project tree')
     expect(description.plain).toBe(true)
   })

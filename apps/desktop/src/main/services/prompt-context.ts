@@ -13,7 +13,7 @@ export const SKILL_CONTEXT_HEADER =
 
 export const AGENT_CONTEXT_HEADER =
   'The user used @ to ask for the matching part of this work to be delegated to an agent. ' +
-  'Call the delegate tool with the agent id below for that part instead of doing it yourself.'
+  'Call the delegate tool with the agent id below for that part; prefer delegating when that agent can complete it independently.'
 
 const escapeAttr = (value: string) =>
   value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')

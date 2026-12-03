@@ -307,6 +307,7 @@ function ActivityGroupItem({
   onOpenChanges,
   onOpenFile,
   onOpenStructuredDetail,
+  onOpenRun,
 }: {
   readonly steps: readonly TurnActivityStep[]
   readonly view: SessionView
@@ -331,6 +332,7 @@ function ActivityGroupItem({
   readonly onOpenChanges?: ((changeSetId?: string) => void) | undefined
   readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
   readonly onOpenStructuredDetail?: ((payload: StructuredPayload) => void) | undefined
+  readonly onOpenRun?: ((runId: string) => void) | undefined
 }) {
   const { t, i18n } = useTranslation('session')
   const agents = useSessionStore((s) => s.agents) ?? EMPTY_AGENTS
@@ -356,6 +358,7 @@ function ActivityGroupItem({
         isRunning={isRunning}
         awaiting={awaiting}
         onOpenFile={onOpenFile}
+        onOpenRun={onOpenRun}
       />
       <AssistantTurnTail
         view={view}
@@ -471,30 +474,33 @@ export function MessageStream({
   onOpenRun,
   onOpenGoal,
   onOpenStructuredDetail,
+  scopedRunId,
 }: {
   readonly view: SessionView | undefined
   readonly onOpenPlan?: ((planId: string) => void) | undefined
   readonly onOpenChanges?: ((changeSetId?: string) => void) | undefined
   readonly onOpenGoal?: (() => void) | undefined
-  /** @deprecated 成员输出已进消息流；保留以免调用方立刻报错，现已忽略。 */
+  /** 点主对话里的 `delegate` 行时，在右侧打开对应子运行。 */
   readonly onOpenRun?: ((runId: string) => void) | undefined
+  /** 只渲染这一条子运行的消息（右侧子 Agent 面板）。 */
+  readonly scopedRunId?: string | undefined
   readonly sessionId?: string | undefined
   readonly onContinue?: ((prompt: string) => void) | undefined
   readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
   readonly onOpenStructuredDetail?: ((payload: StructuredPayload) => void) | undefined
 }) {
-  void onOpenRun
   const { t, i18n } = useTranslation('session')
   const openPlan = useStableCallback(onOpenPlan) ?? noopPlan
   const openChanges = useStableCallback(onOpenChanges)
   const openFile = useStableCallback(onOpenFile)
   const openGoal = useStableCallback(onOpenGoal)
   const openStructuredDetail = useStableCallback(onOpenStructuredDetail)
+  const openRun = useStableCallback(onOpenRun)
   const projects = useSessionStore((s) => s.projects)
   const pathsExist = useSessionStore((s) => s.pathsExist)
   const approvals = useSessionStore((s) => {
     const id = sessionId ?? s.activeSessionId
-    return id === undefined ? undefined : s.approvals[id]
+    return id === undefined ? undefined : s.approvals?.[id]
   })
   const awaitingApprovalSet = useMemo(
     () => new Set(approvals?.map((a) => a.toolCallId)),
@@ -506,18 +512,20 @@ export function MessageStream({
   const messages = useMemo<readonly MessageView[]>(
     () =>
       viewMessages
-        ?.filter((message) => isStreamMessage(message, viewRuns))
+        ?.filter((message) => isStreamMessage(message, viewRuns, scopedRunId))
         .map(normalizeAssistantThinkTags) ?? NO_MESSAGES,
-    [viewMessages, viewRuns],
+    [viewMessages, viewRuns, scopedRunId],
   )
   const groupedItems = useMemo(() => groupMessages(messages), [messages])
   const rootMessages = useMemo(
     () =>
-      messages.filter((message) => {
-        const run = viewRuns?.[message.runId]
-        return run === undefined || run.parentRunId === undefined
-      }),
-    [messages, viewRuns],
+      scopedRunId === undefined
+        ? messages.filter((message) => {
+            const run = viewRuns?.[message.runId]
+            return run === undefined || run.parentRunId === undefined
+          })
+        : messages,
+    [messages, viewRuns, scopedRunId],
   )
   const turns = useMemo(() => {
     const numbers = new Map<string, number>()
@@ -826,6 +834,7 @@ export function MessageStream({
                 onOpenChanges={openChanges}
                 onOpenFile={openFile}
                 onOpenStructuredDetail={openStructuredDetail}
+                onOpenRun={openRun}
               />
               {lastOfTurn &&
                 lastMsg.turnId !== undefined &&

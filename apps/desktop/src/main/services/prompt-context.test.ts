@@ -7,6 +7,12 @@ import {
   SKILL_CONTEXT_HEADER,
 } from './prompt-context.js'
 
+describe('agent context header', () => {
+  it('encourages delegation when the user @-mentions an agent', () => {
+    expect(AGENT_CONTEXT_HEADER).toContain('prefer delegating')
+  })
+})
+
 const skill = (name: string, body = `${name} body`): SkillCatalogEntry => ({
   name,
   description: `${name} description`,

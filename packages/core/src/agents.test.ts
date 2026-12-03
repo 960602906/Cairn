@@ -19,6 +19,7 @@ import {
   skillSelected,
   toolSelected,
   validateAgentDefinition,
+  CODER_DELEGATION_INSTRUCTION,
   withCoderDelegation,
   type AgentValidationContext,
   type ToolLike,
@@ -367,6 +368,7 @@ describe('builtin agents (M4-11)', () => {
       enabled: true,
       allowedAgents: [BUILTIN_EXPLORER_ID, BUILTIN_REVIEWER_ID, BUILTIN_TESTER.id],
     })
+    expect(coder.instructions).toContain('about half of tasks')
     expect(BUILTIN_CODER.delegation).toEqual({
       enabled: true,
       allowedAgents: [BUILTIN_EXPLORER_ID, BUILTIN_REVIEWER_ID, BUILTIN_TESTER.id],
@@ -377,6 +379,19 @@ describe('builtin agents (M4-11)', () => {
       defaultWorkspace: 'auto',
       mergeReview: 'user',
     })
+  })
+
+  it('appends the coder delegation instruction to non-empty instructions', () => {
+    const custom = { ...BUILTIN_CODER, instructions: 'Custom lead instructions' }
+    const merged = withCoderDelegation(custom)
+    expect(merged.instructions).toContain('Custom lead instructions')
+    expect(merged.instructions).toContain(CODER_DELEGATION_INSTRUCTION)
+  })
+
+  it('does not duplicate the coder delegation instruction when it is already present', () => {
+    const withText = { ...BUILTIN_CODER, instructions: CODER_DELEGATION_INSTRUCTION }
+    const merged = withCoderDelegation(withText)
+    expect(merged.instructions).toBe(CODER_DELEGATION_INSTRUCTION)
   })
 
   it('keeps the explorer and reviewer strictly read-only', () => {

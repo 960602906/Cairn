@@ -632,7 +632,7 @@ describe('MessageStream 渲染', () => {
     expect(screen.getByRole('listitem').className).not.toContain('ring-1')
   })
 
-  it('shows child assistant messages in the stream with the member badge and hides child user prompts', () => {
+  it('keeps child-run messages out of the root stream but shows them when scopedRunId is set', () => {
     const richRuns = (rich as unknown as { runs: Record<string, unknown> }).runs
     const richMessages = (rich as unknown as { messages: unknown[] }).messages
     const withChild = {
@@ -714,17 +714,26 @@ describe('MessageStream 渲染', () => {
       ],
       sendPrompt: vi.fn(),
     })) as unknown as SessionStore
-    render(
+    const { rerender } = render(
       <I18nextProvider i18n={createI18n('zh-CN')}>
         <SessionStoreProvider store={store}>
           <MessageStream view={withChild} />
         </SessionStoreProvider>
       </I18nextProvider>,
     )
-    expect(screen.getByText('找到了 divide')).toBeTruthy()
-    expect(screen.getByText('代码探索员')).toBeTruthy()
+    expect(screen.queryByText('找到了 divide')).toBeNull()
     expect(screen.queryByText('子任务输入')).toBeNull()
     expect(screen.queryByRole('article', { name: /委派任务/ })).toBeNull()
+    rerender(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider store={store}>
+          <MessageStream view={withChild} scopedRunId="child1" />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    expect(screen.getByText('找到了 divide')).toBeTruthy()
+    expect(screen.getByText('代码探索员')).toBeTruthy()
+    expect(screen.getByText('子任务输入')).toBeTruthy()
   })
 
   it('does not render delegation task cards in the message stream', () => {

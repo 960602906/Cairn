@@ -62,9 +62,19 @@ import {
 } from '@cairn/core'
 import { translateError, type TFunction } from '@cairn/i18n'
 import type { ContentPart, ToolCall } from '@cairn/protocol'
+import { AgentAvatar } from './agents/AgentAvatar.js'
 import { CodeCard } from './CodeCard.js'
 import { ChangeCounts } from './DiffCard.js'
+import {
+  delegateAgentAppearance,
+  delegateAgentDisplayName,
+  delegateAgentId,
+  isDelegateTool,
+  resolveDelegateOpenRunId,
+} from './delegate-tool-ui.js'
 import { FileTypeIcon } from './file-icons.js'
+import type { AgentSummary } from '@cairn/protocol'
+import type { SessionView } from '@cairn/core'
 import { formatDuration } from './format.js'
 import { languageForPath } from './languages.js'
 import { TerminalCard, type TerminalCardProps } from './TerminalCard.js'
@@ -153,9 +163,6 @@ export function formatDelegateOutput(output: string): string | undefined {
     if (typeof parsed !== 'object' || parsed === null) return undefined
     const lines: string[] = []
     if (typeof parsed['status'] === 'string') lines.push(`status: ${parsed['status']}`)
-    if (typeof parsed['summary'] === 'string' && parsed['summary'] !== '') {
-      lines.push('', parsed['summary'])
-    }
     if (typeof parsed['question'] === 'string' && parsed['question'] !== '') {
       lines.push('', parsed['question'])
     }
@@ -170,8 +177,11 @@ export function formatDelegateOutput(output: string): string | undefined {
       ].filter((part): part is string => part !== undefined)
       if (parts.length > 0) lines.push('', parts.join(' · '))
     }
-    if (typeof parsed['childRunId'] === 'string') {
-      lines.push(`childRunId: ${parsed['childRunId']}`)
+    if (
+      (typeof parsed['summary'] !== 'string' || parsed['summary'] === '') &&
+      typeof parsed['childRunId'] === 'string'
+    ) {
+      lines.push('Open the sub-agent chat on the right for the full conversation.')
     }
     return lines.join('\n').trim() === '' ? undefined : lines.join('\n').trim()
   } catch {
@@ -408,7 +418,12 @@ export interface ToolCallDescription {
   readonly plain: boolean
 }
 
-export function describeToolCall(name: string, args: unknown, t: TFunction): ToolCallDescription {
+export function describeToolCall(
+  name: string,
+  args: unknown,
+  t: TFunction,
+  options?: { readonly formatAgentId?: (id: string) => string },
+): ToolCallDescription {
   const argsRecord =
     typeof args === 'object' && args !== null ? (args as Record<string, unknown>) : {}
   // 计划与待办列表工具的参数是结构化对象，直接抖 JSON 很丑；用一句人能读懂的话代替。
@@ -476,7 +491,11 @@ export function describeToolCall(name: string, args: unknown, t: TFunction): Too
         : summarizeInput(args)
   } else if (name === DELEGATE_TOOL_NAME) {
     action = t('tool.action.delegate')
-    const agent = typeof argsRecord['agent'] === 'string' ? argsRecord['agent'] : ''
+    const agentId = typeof argsRecord['agent'] === 'string' ? argsRecord['agent'] : ''
+    const agent =
+      agentId !== '' && options?.formatAgentId !== undefined
+        ? options.formatAgentId(agentId)
+        : agentId
     const task = typeof argsRecord['task'] === 'string' ? argsRecord['task'] : ''
     const label = [agent, task].filter((part) => part !== '').join(' · ')
     object =
@@ -618,6 +637,9 @@ export interface ToolStepProps {
   readonly awaitingApproval?: boolean
   /** 点击文件类工具的对象：在右侧工作台打开这个文件。 */
   readonly onOpenFile?: ((path: string) => void) | undefined
+  readonly view?: SessionView
+  readonly onOpenRun?: ((runId: string) => void) | undefined
+  readonly agents?: readonly AgentSummary[]
 }
 
 /** 时间线中的一步。 */
@@ -628,6 +650,9 @@ export function ToolStep({
   live,
   awaitingApproval = false,
   onOpenFile,
+  view,
+  onOpenRun,
+  agents = [],
 }: ToolStepProps) {
   const { t, i18n } = useTranslation('session')
   const [openState, setOpen] = useState<boolean>()
@@ -648,7 +673,23 @@ export function ToolStep({
   const open = openState ?? false
   const liveText = running && live && !terminal ? live.chunks.map((c) => c.text).join('') : ''
   const tail = liveText.trim() === '' ? undefined : previewLines(liveText, 'end')
-  const { action, object, plain } = describeToolCall(name, args, t)
+  const formatAgentId = (id: string) =>
+    delegateAgentDisplayName(id, agents, i18n.language, (agentId) => agentId)
+  const { action, object, plain } = describeToolCall(name, args, t, {
+    ...(isDelegateTool(name) ? { formatAgentId } : {}),
+  })
+  const delegateAppearance =
+    isDelegateTool(name) && delegateAgentId(args) !== undefined
+      ? delegateAgentAppearance(delegateAgentId(args)!, agents)
+      : undefined
+  const delegateRunId =
+    isDelegateTool(name) && view !== undefined
+      ? resolveDelegateOpenRunId(view, args, tool?.output ? outputText(tool.output) : undefined)
+      : undefined
+  const openDelegation =
+    delegateRunId !== undefined && onOpenRun !== undefined
+      ? () => onOpenRun(delegateRunId)
+      : undefined
   /** 文件类工具的对象就是路径：点它直接在右侧工作台打开（修改过的文件自动显示 diff）。 */
   const filePath = filePathForTool(name, args)
   /** 编辑完成后的增删行数，跟在文件名后面。 */
@@ -672,17 +713,41 @@ export function ToolStep({
   return (
     <li className="relative">
       <section aria-label={t('message.toolCall', { name })} data-status={status}>
-        <div className="group/step relative -mx-[7px] grid h-7 w-full grid-cols-[18px_auto_minmax(0,1fr)_auto_14px] items-center gap-x-[7px] rounded-[7px] px-[7px] text-left text-ui text-fg2 hover:bg-hover hover:text-fg">
+        <div
+          className={cn(
+            'group/step relative -mx-[7px] grid h-7 w-full grid-cols-[18px_auto_minmax(0,1fr)_auto_14px] items-center gap-x-[7px] rounded-[7px] px-[7px] text-left text-ui text-fg2 hover:bg-hover hover:text-fg',
+            openDelegation !== undefined && 'cursor-pointer',
+          )}
+        >
           {/* 整行是展开开关；内容层不拦截点击，路径按钮单独浮在上面，点它去右侧打开文件。 */}
           <button
             type="button"
             aria-expanded={open}
-            aria-label={t('tool.details', { name })}
-            onClick={() => setOpen(!open)}
+            aria-label={
+              openDelegation !== undefined
+                ? t('delegation.openDetail')
+                : t('tool.details', { name })
+            }
+            onClick={() => {
+              if (openDelegation !== undefined) {
+                openDelegation()
+                return
+              }
+              setOpen(!open)
+            }}
             className="absolute inset-0 cursor-pointer rounded-[7px] outline-none focus-visible:ring-1 focus-visible:ring-accent"
           />
           <span className="pointer-events-none flex items-center">
-            <ToolKindIcon name={name} status={status} exitCode={exitCode} />
+            {delegateAppearance !== undefined ? (
+              <AgentAvatar
+                icon={delegateAppearance.icon}
+                color={delegateAppearance.color}
+                size={14}
+                className="rounded-[4px]"
+              />
+            ) : (
+              <ToolKindIcon name={name} status={status} exitCode={exitCode} />
+            )}
           </span>
           {/* 动作列始终保留占位，技能这类没有动作词的工具才不会让后面几列整体左移。 */}
           <span className="pointer-events-none shrink-0">

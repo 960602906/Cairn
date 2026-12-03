@@ -211,6 +211,7 @@ interface TurnActivityGroupProps {
   readonly isRunning: boolean
   readonly awaiting: ReadonlySet<string>
   readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
+  readonly onOpenRun?: ((runId: string) => void) | undefined
 }
 
 /** 活动组：同一轮里连续的思考与工具调用，默认折叠。 */
@@ -220,8 +221,10 @@ export const TurnActivityGroup = memo(function TurnActivityGroup({
   isRunning,
   awaiting,
   onOpenFile,
+  onOpenRun,
 }: TurnActivityGroupProps) {
   const { t } = useTranslation('session')
+  const agents = useSessionStore((s) => s.agents) ?? []
   const calls = useMemo(() => steps.flatMap((step) => step.toolCalls ?? []), [steps])
 
   const headline = useMemo<ActivityHeadline>(
@@ -247,6 +250,9 @@ export const TurnActivityGroup = memo(function TurnActivityGroup({
               live={view.liveToolOutput[call.id]}
               awaitingApproval={awaiting.has(call.id)}
               onOpenFile={onOpenFile}
+              view={view}
+              onOpenRun={onOpenRun}
+              agents={agents}
             />
           ))}
         </ToolTimeline>
