@@ -1,5 +1,5 @@
 /**
- * 待办列表（ADR-0038）：普通轮次里 Agent 创建列表，进度卡在输入框上方显示。
+ * 待办列表（ADR-0038）：普通轮次里 Agent 创建列表，进度卡在消息列末尾显示。
  * 计划来源的列表与兼容别名由 `plan-mode.spec.ts` 覆盖。
  */
 import type { Page } from '@playwright/test'
