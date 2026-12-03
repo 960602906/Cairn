@@ -1,6 +1,6 @@
 /**
- * 输入框上方上下文条里的工作空间与 Git 分支：新对话首页显示两个下拉，可以切换分支、
- * 新建分支、拉取；外部终端切换分支后窗口重新获得焦点时刷新。
+ * 顶栏里的工作空间与 Git 分支：新对话首页显示两个下拉，可以切换分支、
+ * 新建分支、拉取；拉取反馈留在分支菜单内；外部终端切换分支后窗口重新获得焦点时刷新。
  */
 import { execFileSync } from 'node:child_process'
 import { expect, test } from './app.js'
@@ -10,7 +10,7 @@ function git(dir: string, ...args: readonly string[]) {
   execFileSync('git', ['-C', dir, ...args], { stdio: 'pipe' })
 }
 
-test('新对话输入框上方显示工作空间与分支，支持新建分支与焦点刷新', async ({ launch, userData }) => {
+test('新对话顶栏显示工作空间与分支，支持新建分支与焦点刷新', async ({ launch, userData }) => {
   const { app, window } = await launch({ env: { CAIRN_RUNTIME: 'fake' } })
   const dir = projectDir(userData)
   git(dir, 'init')
@@ -46,12 +46,16 @@ test('新对话输入框上方显示工作空间与分支，支持新建分支�
   await window.getByRole('button', { name: '新建并切换' }).click()
   await expect(branchButton('当前分支：feature/from-menu')).toBeVisible()
 
-  // 没有远端时拉取会立刻失败（不访问网络），Git 的说明显示在上下文条里。
+  // 没有远端时拉取会立刻失败（不访问网络），Git 的说明留在已展开的分支菜单里。
   git(dir, 'remote', 'remove', 'origin')
   await branchButton('当前分支：feature/from-menu').click()
   await window.getByRole('menuitem', { name: '拉取' }).click()
-  await expect(context.getByRole('alert')).toContainText('拉取失败')
+  await expect(window.getByRole('menu')).toBeVisible()
+  await expect(window.getByRole('alert')).toContainText('拉取失败')
 
+  // 失败后菜单保持展开以便阅读原因；关掉菜单再验证焦点刷新后的顶栏芯片。
+  await window.keyboard.press('Escape')
+  await expect(window.getByRole('menu')).toBeHidden()
   git(dir, 'checkout', '-b', 'fix/focus-refresh')
   await window.evaluate("window.dispatchEvent(new Event('focus'))")
   await expect(branchButton('当前分支：fix/focus-refresh')).toBeVisible()
