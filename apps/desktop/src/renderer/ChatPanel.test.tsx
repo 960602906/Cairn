@@ -838,7 +838,7 @@ describe('ChatPanel', () => {
     expect(content?.style.paddingBottom).toMatch(/px$/)
   })
 
-  it('floats an ad-hoc task list without a plan (ADR-0038)', async () => {
+  it('shows an ad-hoc task list in the chat column, not above the composer (ADR-0038)', async () => {
     const { open, emit } = setup({ history: HISTORY })
     await open()
     const base = HISTORY.length
@@ -859,9 +859,49 @@ describe('ChatPanel', () => {
     expect(within(card).getByText('1 / 2')).toBeTruthy()
     // 临时列表没有计划可打开。
     expect(within(card).queryByRole('button', { name: '修测试' })).toBeNull()
+    const column = document.querySelector('[class*="max-w-[840px]"]')
+    const composerShell = document.querySelector('[class*="max-w-[880px]"]')
+    expect(column?.contains(card)).toBe(true)
+    expect(composerShell?.contains(card)).toBe(false)
+    expect(within(card).getByText('读用例')).toBeTruthy()
+    expect(within(card).getByText('改代码')).toBeTruthy()
 
     emit(ev(base + 3, 'tasklist.item.updated', { listId: 'tl1', itemId: 'b', status: 'done' }))
     await waitFor(() => expect(screen.queryByRole('region', { name: '任务进度' })).toBeNull())
+  })
+
+  it('relives and relocates the task list to the message tail after a mid-run user message', async () => {
+    const { open, emit } = setup({ history: RUNNING })
+    await open()
+    const base = RUNNING.length
+    emit(
+      ev(base + 1, 'tasklist.created', {
+        listId: 'tl1',
+        title: '修测试',
+        source: 'ad_hoc',
+        items: [
+          { itemId: 'a', title: '读用例' },
+          { itemId: 'b', title: '改代码' },
+        ],
+      }),
+    )
+    const card = await screen.findByRole('region', { name: '任务进度' })
+    emit(
+      ev(base + 2, 'message.user', { messageId: 'm4', content: text('再加一项：补测试') }, 't2'),
+      ev(base + 3, 'tasklist.items.revised', {
+        listId: 'tl1',
+        items: [
+          { itemId: 'a', title: '读用例' },
+          { itemId: 'b', title: '改代码' },
+          { itemId: 'c', title: '补测试' },
+        ],
+      }),
+    )
+    await waitFor(() => expect(within(card).getByText('补测试')).toBeTruthy())
+    expect(within(card).getByText('0 / 3')).toBeTruthy()
+    expect(screen.getAllByRole('region', { name: '任务进度' })).toHaveLength(1)
+    const userBubble = screen.getByText('再加一项：补测试')
+    expect(userBubble.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('closes the overlay with the backdrop or Esc and returns focus to the toggle', async () => {
@@ -1060,7 +1100,8 @@ describe('ChatPanel', () => {
     expect(composerShell?.contains(floatStack)).toBe(true)
     expect(composerShell?.contains(screen.getByRole('region', { name: '需要你回答' }))).toBe(true)
 
-    // GoalBar / TaskProgress 在文档流内，与 Composer 同属 880px 外壳的内容宽。
+    // 任务进度在 840px 消息列，不应出现在 composer 外壳里。
+    expect(composerShell?.querySelector('[data-chat-task-progress]')).toBeNull()
     expect(composerShell?.querySelector('[class*="rounded-[14px]"]')).toBeTruthy()
   })
 

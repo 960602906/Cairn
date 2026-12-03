@@ -400,6 +400,26 @@ describe('PlanProgress', () => {
     expect(within(card).getByText('读入口')).toBeTruthy()
   })
 
+  it('uses the sunk chat-column surface instead of the composer float bar', () => {
+    wrap(
+      <TaskProgress
+        labelKey="taskList.progress.label"
+        list={{
+          title: '临时清单',
+          items: [{ itemId: 'a', title: '读入口', status: 'pending' }],
+        }}
+        running
+      />,
+    )
+    const card = screen.getByRole('region', { name: '任务进度' })
+    expect(card.className).toMatch(/\bbg-sunk\b/)
+    expect(card.className).toMatch(/\bshadow-hair\b/)
+    expect(card.className).toMatch(/\brounded-card\b/)
+    expect(card.querySelector('.rounded-approval')).toBeNull()
+    expect(within(card).getByText('执行中')).toBeTruthy()
+    expect(card.querySelector('.bg-accent-soft')).toBeNull()
+  })
+
   it('renders an ad-hoc list without an open action and reads from the list items', async () => {
     const user = userEvent.setup()
     wrap(

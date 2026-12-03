@@ -4,8 +4,8 @@
  * 宽屏（≥1440px）工作台占布局宽度；更窄时改为右侧浮层，由顶栏按钮开合，避免把正文挤到
  * 500px 以下。正文列最大 840px（含左右边距）；输入区外壳最大 880px，左右用 px-5 /
  * ≥1200px 时 px-8，内容宽与 Composer 对齐。提问 / 计划操作 / 记忆提议等浮层必须复用同一套
- * 左右边距（不能 absolute inset-x-0，否则会盖住父级 padding 比输入框更宽）。GoalBar 与
- * TaskProgress 在文档流里，已天然对齐；斜杠指令与 @ 提及列表挂在 Composer 自身上，也已对齐。
+ * 左右边距（不能 absolute inset-x-0，否则会盖住父级 padding 比输入框更宽）。GoalBar 在输入区
+ * 文档流里；TaskProgress 在 840px 消息列末尾；斜杠指令与 @ 提及列表挂在 Composer 自身上。
  * 会话切换、订阅恢复、审批与检查器行为沿用原有 store 投影（M0-15c、M1-11b、M2-04、M2-07、M2-08）。
  */
 import { ArrowDown, FileDiff, PanelRight, Search } from 'lucide-react'
@@ -381,7 +381,7 @@ export function ChatPanel({
       ? view.plans.find((plan) => plan.planId === progressList.planId)
       : undefined
   const goal = view === undefined ? undefined : openGoal(view)
-  /** 「回到底部」只给绝对定位的提问/计划/记忆浮层让位；目标条与任务进度在流布局里，不挡。 */
+  /** 「回到底部」只给绝对定位的提问/计划/记忆浮层让位；目标条在输入区流布局里，不挡。 */
   const overlayFloating = pendingQuestions > 0 || pendingPlan !== undefined || pendingMemories > 0
   /** 未贴底且没有提问浮层时显示；位置在正文列右侧留白，避免压住代码块 Wrap/Copy。 */
   const showJump = !isPinned && !overlayFloating
@@ -521,6 +521,18 @@ export function ChatPanel({
                 onOpenStructuredDetail={openStructuredDetail}
               />
               <ApprovalList />
+              {progressList && (
+                <TaskProgress
+                  key={progressList.listId}
+                  list={progressList}
+                  running={status === 'running'}
+                  {...(progressPlan
+                    ? {
+                        onOpen: () => openPanel('plan', { planId: progressPlan.planId }),
+                      }
+                    : { labelKey: 'taskList.progress.label' as const })}
+                />
+              )}
             </div>
           </div>
           <TurnRail view={view} />
@@ -541,18 +553,6 @@ export function ChatPanel({
                   <MemoryProposalList />
                 </div>
               </div>
-              {progressList && (
-                <TaskProgress
-                  key={progressList.listId}
-                  list={progressList}
-                  running={status === 'running'}
-                  {...(progressPlan
-                    ? {
-                        onOpen: () => openPanel('plan', { planId: progressPlan.planId }),
-                      }
-                    : { labelKey: 'taskList.progress.label' as const })}
-                />
-              )}
               {view !== undefined && goal !== undefined && (
                 <GoalBar
                   view={view}

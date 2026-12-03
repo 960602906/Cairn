@@ -294,8 +294,8 @@ export function planInProgress(plan: PlanView): boolean {
 type ProgressList = Pick<TaskListView, 'title' | 'items'>
 
 /**
- * 待办列表进度卡（ADR-0038）：悬浮在输入框上方，计划关联列表与普通轮次的临时列表共用。
- * 标题行可以收起条目；只有计划来源的列表提供 `onOpen`（打开完整计划）。
+ * 待办列表进度卡（ADR-0038）：在 840px 消息列末尾展示，计划关联列表与普通轮次的临时列表共用。
+ * 默认展开完整列表；标题行可选手动收起。只有计划来源的列表提供 `onOpen`（打开完整计划）。
  */
 export function TaskProgress({
   list,
@@ -315,12 +315,17 @@ export function TaskProgress({
   const finished = list.items.filter(
     (item) => item.status === 'done' || item.status === 'skipped',
   ).length
+  const allDone = finished === list.items.length && list.items.length > 0
   const current =
     list.items.find((item) => item.status === 'in_progress') ??
     list.items.find((item) => item.status === 'pending')
   const title = expanded || !current ? list.title : current.title
   return (
-    <FloatCard variant="bar" aria-label={t(labelKey)}>
+    <section
+      data-chat-task-progress=""
+      aria-label={t(labelKey)}
+      className="w-full overflow-hidden rounded-card bg-sunk shadow-hair"
+    >
       <div className="flex h-9 items-center gap-2 pr-1.5 pl-3">
         <ListTodo
           aria-hidden
@@ -338,12 +343,17 @@ export function TaskProgress({
         ) : (
           <span className="min-w-0 flex-1 truncate text-note font-medium text-fg">{title}</span>
         )}
-        {running && (
-          <span className="flex shrink-0 items-center gap-1 rounded-full bg-accent-soft px-2 py-0.5 text-[11px] text-accent">
-            <Spinner size={10} />
+        {running ? (
+          <span className="flex shrink-0 items-center gap-1 text-[11px] text-accent">
+            <Spinner size={12} />
             {t('plan.progress.running')}
           </span>
-        )}
+        ) : allDone ? (
+          <span className="flex shrink-0 items-center gap-1 text-[11px] text-ok">
+            <CircleCheck aria-hidden className="size-3 shrink-0" />
+            {t('plan.step.done')}
+          </span>
+        ) : null}
         <span className="tabular shrink-0 text-note text-muted">
           {t('plan.progress.count', { done: finished, total: list.items.length })}
         </span>
@@ -357,7 +367,7 @@ export function TaskProgress({
         </IconButton>
       </div>
       {expanded && (
-        <ol className="flex max-h-44 flex-col gap-1.5 overflow-y-auto border-t-[0.5px] border-hair px-3 py-2.5">
+        <ol className="flex max-h-[220px] flex-col gap-1.5 overflow-y-auto border-t-[0.5px] border-hair px-3 py-2.5">
           {list.items.map((item) => (
             <li key={item.itemId} className="flex items-center gap-2.5 text-ui">
               <StepIcon status={item.status} running={running} />
@@ -380,7 +390,7 @@ export function TaskProgress({
           ))}
         </ol>
       )}
-    </FloatCard>
+    </section>
   )
 }
 
