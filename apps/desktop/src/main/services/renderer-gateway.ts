@@ -34,6 +34,7 @@ import type { ScheduleService } from './schedule-service.js'
 import type { ProjectCommands } from './project-service.js'
 import type { FileCommands } from './file-service.js'
 import type { ArtifactCommands } from './artifact-service.js'
+import { GitLogErrorCode, type GitLogCommands } from './git-log-service.js'
 import type { MentionCommands } from './mention-service.js'
 import type { AttachmentService } from './attachment-service.js'
 import type { SkillCommands } from './skill-service.js'
@@ -261,6 +262,13 @@ export interface RendererGatewayOptions {
   readonly commands: SessionCommands
   /** 项目（M1-16a）：列表与用系统对话框打开。 */
   readonly projects: ProjectCommands
+  /** 只读 Git 提交图与单提交文件 Diff（ADR-0060）。省略时报 `git_log.unavailable`。 */
+  readonly gitLog?: GitLogCommands | undefined
+  /**
+   * 提交作者头像（ADR-0060）：按 Gravatar 哈希下载并以 `data:` 返回（CSP 不允许远程图片）。
+   * 省略时 `gitAvatar.resolve` 返回空结果。
+   */
+  readonly resolveGitAvatar?: ((hash: string) => Promise<{ dataUrl?: string }>) | undefined
   /** 文件树：列出、新建、重命名、删除与在系统文件管理器中定位。 */
   readonly files: FileCommands
   /** 输入框的 `@` 引用（ADR-0037）：候选搜索与发送时展开。省略时 `fs.search` 返回空。 */
@@ -520,6 +528,16 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       endpoint.handle('project.clone', (params) => projects.clone(params))
       endpoint.handle('project.update', (params) => projects.update(params))
       endpoint.handle('project.remove', (params) => projects.remove(params))
+      const requireGitLog = () => {
+        if (!options.gitLog) throw new RpcError(GitLogErrorCode.Unavailable)
+        return options.gitLog
+      }
+      endpoint.handle('project.gitLog', (params) => requireGitLog().log(params))
+      endpoint.handle('project.gitCommitDetail', (params) => requireGitLog().commitDetail(params))
+      endpoint.handle('project.gitFileDiff', (params) => requireGitLog().fileDiff(params))
+      endpoint.handle('gitAvatar.resolve', async (params) =>
+        options.resolveGitAvatar ? options.resolveGitAvatar(params.hash) : {},
+      )
       endpoint.handle('fs.list', (params) => files.list(params))
       endpoint.handle('fs.read', (params) => files.read(params))
       endpoint.handle('fs.create', (params) => files.create(params))

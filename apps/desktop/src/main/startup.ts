@@ -105,6 +105,7 @@ import {
   pushGitBranch,
   readGitInfo,
 } from './services/git-info.js'
+import { createGitLogService } from './services/git-log-service.js'
 import { createFileService } from './services/file-service.js'
 import { createMentionService, ripgrepFileLister } from './services/mention-service.js'
 import { createRendererGateway } from './services/renderer-gateway.js'
@@ -1051,6 +1052,11 @@ const projects = createProjectService({
   pushGitBranch: (path) => pushGitBranch(projectGit, path),
 })
 projects.ensureDefault()
+const gitLog = createGitLogService({
+  git: gitLocation.available ? projectGit : undefined,
+  storage,
+  events,
+})
 /**
  * 自动修复监视（M8-02 / M8-03）：轮询被监视的 PR，CI 失败或合并冲突时在独立工作区开一个无人值守
  * 会话；修复会话可以用受控的 `git_commit` / `git_push` 推送到 PR 的 head 分支，下一轮回检。
@@ -1157,6 +1163,14 @@ const gateway = createRendererGateway({
   events,
   commands: sessions,
   projects,
+  gitLog,
+  // 联网头像只在用户显式开启 gitGravatars 后请求；主进程下载后以 data: 交给界面（CSP 不放宽远程图片）。
+  resolveGitAvatar: async (hash) => {
+    if (settings.get().gitGravatars !== true) return {}
+    return providerIcons.resolve({
+      icon: `https://www.gravatar.com/avatar/${hash}?s=40&d=404`,
+    })
+  },
   files,
   mentions: createMentionService({ storage, listFiles: ripgrepFileLister(ripgrepPath) }),
   attachments,

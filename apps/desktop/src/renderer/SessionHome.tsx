@@ -9,6 +9,7 @@ import {
   ChevronRight,
   FileStack,
   FolderTree,
+  GitBranch,
   MoreHorizontal,
   Terminal,
 } from 'lucide-react'
@@ -74,12 +75,14 @@ export function SessionHome({
   sessionId = '',
   onOpenFiles,
   onOpenArtifacts,
+  onOpenGit,
   onOpenBackground,
 }: {
   readonly view: SessionView | undefined
   readonly sessionId?: string
   readonly onOpenFiles: () => void
   readonly onOpenArtifacts?: () => void
+  readonly onOpenGit?: () => void
   readonly onOpenBackground?: () => void
 }) {
   const { t } = useTranslation('session')
@@ -272,6 +275,11 @@ export function SessionHome({
                 })}
               </span>
             )}
+          </HomeCard>
+        )}
+        {onOpenGit !== undefined && (
+          <HomeCard icon={<GitBranch />} title={t('sidePanel.git')} onClick={onOpenGit}>
+            <span className="truncate text-muted">{t('sidePanel.home.gitHint')}</span>
           </HomeCard>
         )}
         {onOpenBackground !== undefined && (

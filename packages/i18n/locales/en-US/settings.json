@@ -55,6 +55,8 @@
   "general.terminal.commandHint": "Use {dir} for the target directory; if omitted, the command starts with the directory as cwd.",
   "general.terminal.save": "Save",
   "general.terminal.reset": "Revert",
+  "general.gitGravatars.label": "Load network avatars in Git commit graph",
+  "general.gitGravatars.hint": "When enabled, requests author avatars from Gravatar using email hashes. Off by default (uses local colored initials only).",
   "general.sessionBrief.label": "Update the session brief automatically",
   "general.sessionBrief.hint": "After each turn, the current model records goals, constraints, and preferences you stated. You can still edit the brief when this is off.",
   "general.goalJudgeModel.label": "Goal evaluation model",

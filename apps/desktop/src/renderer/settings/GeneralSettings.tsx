@@ -346,6 +346,7 @@ export function GeneralSettings() {
   const { t: tc } = useTranslation()
   const sessionBrief = useSessionStore((s) => s.settings?.sessionBrief !== false)
   const agentAutoMemory = useSessionStore((s) => s.settings?.agentAutoMemory === true)
+  const gitGravatars = useSessionStore((s) => s.settings?.gitGravatars === true)
   const updateSettings = useSessionStore((s) => s.updateSettings)
   const loadSettings = useSessionStore((s) => s.loadSettings)
   const loaded = useSessionStore((s) => s.settings !== undefined)
@@ -393,6 +394,13 @@ export function GeneralSettings() {
         </Field>
         <ShellField />
         <ExternalTerminalField />
+        <ToggleRow title={t('general.gitGravatars.label')} hint={t('general.gitGravatars.hint')}>
+          <Switch
+            checked={gitGravatars}
+            aria-label={t('general.gitGravatars.label')}
+            onCheckedChange={(checked) => void updateSettings({ gitGravatars: checked })}
+          />
+        </ToggleRow>
       </SettingsGroup>
       <SettingsGroup
         icon={<MessageSquareText />}

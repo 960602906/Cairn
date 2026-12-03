@@ -12,6 +12,9 @@
 - 新增会话产物（Artifacts）与右侧工作台「产物」面板：每个会话拥有独立的 `@artifacts/…` 草稿目录（不污染 Git 工作区，支持免审批写入、子运行按 `runs/<runId>/` 归组与计划批准时自动导出 `plan.md` 快照），可在右侧「产物」面板与预览标签统一查看 Agent 产出的文档/图片及用户发送的会话附件，并支持另存到工作区（ADR-0059）。
   Added per-session `@artifacts/…` scratch directories and the right-workbench Artifacts panel: agents can write temporary docs and assets without polluting the Git workspace (including sub-agent `runs/<runId>/` grouping and automatic `plan.md` snapshots on plan approval), and users can preview Markdown/images/code, browse sent attachments, and save artifacts into the workspace (ADR-0059).
 
+- 新增右侧工作台只读「Git 提交图」面板：提供分支轨道与合并曲线、分支/标签/远端徽章、工作区未提交改动概览、按分支与关键词筛选、单提交文件 Diff 展开、复制 SHA / 远端打开 / 引用到对话，以及与 Cairn 会话的自动关联徽章；作者头像默认使用本地着色首字母（零网络请求），可在设置中按需开启联网头像（ADR-0060）。
+  Added the read-only Git commit graph panel in the right workbench: branch rails and merge curves, branch/tag/remote badges, Working Changes overview, branch/search filters, inline per-file diffs, copy SHA / open on remote / reference in chat actions, and Cairn session attribution badges, with local-first initials avatars and opt-in Gravatar support (ADR-0060).
+
 ## [0.1.11] - 2026-12-02
 
 ### Added

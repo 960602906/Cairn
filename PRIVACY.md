@@ -76,6 +76,13 @@ configuration and credentials remain on your computer unless you remove them.
 技能市场搜索和 MCP 连接会访问你选择的服务，相关请求受对应服务的隐私政策约束。已安装
 技能、MCP 配置与凭据保存在本机，除非你主动删除。
 
+Git commit author avatars default to local colored initials with no network requests. If you
+explicitly turn on network avatars in Settings, Cairn requests avatar images from Gravatar
+over HTTPS using the MD5 hash of the commit author's email address (ADR-0060).
+
+Git 提交图中的作者头像默认使用本地着色的首字母，不发起任何联网请求。仅当你在设置中显式开启
+联网头像时，Cairn 才会按提交作者邮箱的 MD5 哈希通过 HTTPS 向 Gravatar 请求头像图片（ADR-0060）。
+
 ## 7. Retention and deletion / 保留与删除
 
 Local data remains until you delete it; deleting a session or project also deletes the

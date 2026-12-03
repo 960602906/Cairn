@@ -146,6 +146,14 @@ export function SessionSidePanel({
     max: 720,
     edge: 'left',
   })
+  const [expanded, setExpanded] = useState(false)
+  const effectiveWidth = !bottom && expanded ? 720 : width
+  const panelWidth = bottom ? 720 : effectiveWidth
+  const toggleExpand = bottom ? undefined : () => setExpanded((current) => !current)
+  // 拉宽按钮只在 Git 面板里：切换标签或收起侧栏时复位，避免停留在宽版却没有收起入口。
+  useEffect(() => {
+    setExpanded(false)
+  }, [panel, open])
   // 浮层模式是模态的：把焦点收进面板，Tab 在面板内循环，关闭后还给原控件。
   useEffect(() => {
     if (!open || docked) return
@@ -299,7 +307,7 @@ export function SessionSidePanel({
       aria-hidden={!open}
       inert={!open}
       data-side-panel-dialog={docked ? undefined : ''}
-      style={bottom ? undefined : { width: open ? width : 0 }}
+      style={bottom ? undefined : { width: open ? effectiveWidth : 0 }}
       className={cn(
         'flex shrink-0 flex-col bg-paper',
         bottom
@@ -318,7 +326,7 @@ export function SessionSidePanel({
     >
       {open && !bottom && <ResizeHandle label={t('sidePanel.resize')} {...handleProps} />}
       <div
-        style={bottom ? undefined : { width }}
+        style={bottom ? undefined : { width: effectiveWidth }}
         className={cn(
           'flex h-full max-w-full shrink-0 flex-col overflow-hidden',
           bottom && 'w-full',
@@ -464,6 +472,7 @@ export function SessionSidePanel({
               sessionId={sessionId}
               onOpenFiles={() => openFromHome('files')}
               onOpenArtifacts={() => openFromHome('artifacts')}
+              onOpenGit={() => openFromHome('git')}
               onOpenBackground={() => openFromHome('background')}
             />
           )}
@@ -474,6 +483,9 @@ export function SessionSidePanel({
               view={view}
               status={status}
               active
+              panelWidth={panelWidth}
+              panelExpanded={expanded}
+              {...(toggleExpand === undefined ? {} : { onToggleExpand: toggleExpand })}
               {...(onOpenFile === undefined ? {} : { onOpenFile: openFile })}
               {...(onFileRenamed === undefined ? {} : { onFileRenamed })}
               {...(onFileDeleted === undefined ? {} : { onFileDeleted })}

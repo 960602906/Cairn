@@ -63,7 +63,7 @@ import {
 } from './file-drag.js'
 import { formatCompactTokens } from './format.js'
 import { onIdle } from './idle.js'
-import { COMPOSER_FOCUS_EVENT, isPlanModeKey } from './layout/shortcuts.js'
+import { COMPOSER_FOCUS_EVENT, COMPOSER_INSERT_EVENT, isPlanModeKey } from './layout/shortcuts.js'
 import { enabledModelChoices, modelLabels } from './model-labels.js'
 import { ModelPicker } from './ModelPicker.js'
 import { rememberRecentModel } from './recent-models.js'
@@ -324,8 +324,21 @@ export function Composer({
 
   useEffect(() => {
     const onFocus = () => textarea.current?.focus()
+    const onInsert = (event: Event) => {
+      const snippet = (event as CustomEvent<{ readonly text?: string }>).detail?.text
+      if (!snippet) return
+      setText((prev) => {
+        const sep = prev === '' || /\s$/.test(prev) ? '' : ' '
+        return `${prev}${sep}${snippet}`
+      })
+      textarea.current?.focus()
+    }
     window.addEventListener(COMPOSER_FOCUS_EVENT, onFocus)
-    return () => window.removeEventListener(COMPOSER_FOCUS_EVENT, onFocus)
+    window.addEventListener(COMPOSER_INSERT_EVENT, onInsert)
+    return () => {
+      window.removeEventListener(COMPOSER_FOCUS_EVENT, onFocus)
+      window.removeEventListener(COMPOSER_INSERT_EVENT, onInsert)
+    }
   }, [])
 
   const compactNow = async (): Promise<boolean | undefined> => {

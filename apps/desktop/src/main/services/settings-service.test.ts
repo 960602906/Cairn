@@ -681,6 +681,15 @@ describe('model settings', () => {
     expect(settings.get()).not.toHaveProperty('agentAutoMemory')
   })
 
+  it('stores Git avatars as on only, off by default (ADR-0060)', () => {
+    const { settings } = setup()
+    expect(settings.get()).not.toHaveProperty('gitGravatars')
+    expect(settings.update({ gitGravatars: true })).toMatchObject({ gitGravatars: true })
+    expect(read()).toEqual({ gitGravatars: true })
+    expect(settings.update({ gitGravatars: false })).not.toHaveProperty('gitGravatars')
+    expect(settings.get()).not.toHaveProperty('gitGravatars')
+  })
+
   it('stores update preferences, check time and skipped/installed versions (M5-06)', () => {
     const { settings } = setup()
     expect(settings.get()).not.toHaveProperty('updateAutoCheck')
