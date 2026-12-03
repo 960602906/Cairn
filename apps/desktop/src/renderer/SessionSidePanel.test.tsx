@@ -731,6 +731,42 @@ describe('SessionSidePanel', () => {
     expect(within(panel).getByRole('region', { name: '本会话的改动' })).toBeTruthy()
   })
 
+  it('expands the Git panel and restores the width', async () => {
+    const user = userEvent.setup()
+    const gitView = {
+      ...createSessionView('s1'),
+      info: {
+        projectId: 'p1',
+        projectPath: '/work',
+        workspacePath: '/work',
+        title: 'Session',
+        model: undefined,
+        thinkingLevel: undefined,
+        team: undefined,
+        createdAt: 1,
+      },
+    }
+    wrap(
+      <SessionSidePanel
+        sessionId="s1"
+        view={gitView}
+        status="idle"
+        panel="git"
+        selectedPlanId={undefined}
+        onOpenPanel={() => {}}
+        onActivateTab={() => {}}
+        onHome={() => {}}
+        tabs={['git']}
+        onCloseTab={() => {}}
+      />,
+    )
+    const panel = screen.getByRole('dialog', { name: '会话信息' })
+    await user.click(within(panel).getByRole('button', { name: '拉宽面板' }))
+    expect(panel.style.width).toBe('720px')
+    await user.click(within(panel).getByRole('button', { name: '还原宽度' }))
+    expect(panel.style.width).not.toBe('720px')
+  })
+
   it('opens a change set without a back callback', () => {
     wrap(
       <SessionSidePanel

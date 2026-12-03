@@ -114,6 +114,12 @@ import { AgentCatalogItem, AgentPluginInfo, AgentPluginSkipped } from '../agent-
 import { UpdateStatus, UpdateVersion } from '../update.js'
 import { AutoFixStatus, AutoFixTrigger, WatchRepo } from '../github.js'
 import {
+  GIT_LOG_PAGE_SIZE_MAX,
+  GitCommitDetail,
+  GitFileDiffResult,
+  GitLogResult,
+} from '../git-log.js'
+import {
   SchedulePreview,
   SchedulePreviewInput,
   ScheduledTask,
@@ -330,6 +336,8 @@ export const Settings = z.object({
    * 没有设置时不出现，按关；关闭时这些 Agent 的写入也退回“待确认”。
    */
   agentAutoMemory: z.boolean().optional(),
+  /** 是否在 Git 提交图中联网加载 Gravatar 头像（ADR-0060）；默认关闭（省略），只用本地首字母头像。 */
+  gitGravatars: z.boolean().optional(),
 })
 export type Settings = z.infer<typeof Settings>
 
@@ -378,6 +386,8 @@ export const SettingsPatch = z.object({
   onboardingSeen: z.boolean().optional(),
   /** true 允许自动记忆；false 关闭（保存时省略，与没设置一样）。 */
   agentAutoMemory: z.boolean().optional(),
+  /** 是否在 Git 提交图中联网加载 Gravatar 头像（ADR-0060）；默认关闭（省略），只用本地首字母头像。 */
+  gitGravatars: z.boolean().optional(),
 })
 export type SettingsPatch = z.infer<typeof SettingsPatch>
 
@@ -587,6 +597,43 @@ export const MainForRenderer = defineSide({
     'project.remove': {
       params: z.object({ projectId: Id }),
       result: z.object({}),
+    },
+    /** 读取项目只读 Git 提交图、未提交改动计数与可选分支/搜索分页（ADR-0060）。 */
+    'project.gitLog': {
+      params: z.object({
+        projectId: Id,
+        branch: z.string().max(255).optional(),
+        search: z.string().max(255).optional(),
+        skip: z.number().int().nonnegative().optional(),
+        limit: z.number().int().min(1).max(GIT_LOG_PAGE_SIZE_MAX).optional(),
+      }),
+      result: GitLogResult,
+    },
+    /** 读取单次提交或工作区（`WORKING`）的变更文件列表与提交说明（ADR-0060）。 */
+    'project.gitCommitDetail': {
+      params: z.object({
+        projectId: Id,
+        sha: z.string().min(1).max(64),
+      }),
+      result: GitCommitDetail,
+    },
+    /** 读取某次提交或工作区（`WORKING`）中单个文件的前后文本供 `DiffCard` 展示（ADR-0060）。 */
+    'project.gitFileDiff': {
+      params: z.object({
+        projectId: Id,
+        sha: z.string().min(1).max(64),
+        path: z.string().min(1).max(4096),
+        oldPath: z.string().min(1).max(4096).optional(),
+      }),
+      result: GitFileDiffResult,
+    },
+    /**
+     * Git 提交作者头像（ADR-0060）：按 Gravatar 哈希由主进程下载并以 `data:` 地址返回（界面的 CSP
+     * 不允许直接加载远程图片）。设置未开启时不发起请求；找不到头像是结果里不含 `dataUrl`。
+     */
+    'gitAvatar.resolve': {
+      params: z.object({ hash: z.string().regex(/^[0-9a-f]{32}$/) }),
+      result: z.object({ dataUrl: z.string().max(200_000).optional() }),
     },
     /**
      * 列出项目内一个目录的直接子项（文件树）。`path` 省略表示项目根目录；

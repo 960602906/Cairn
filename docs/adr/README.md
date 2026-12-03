@@ -67,3 +67,4 @@
 | [0057](0057-agent-template-plugins.md) | Agent 模板插件 | 已接受（实施） |
 | [0058](0058-open-in-external-terminal.md) | 在外部终端中打开 | 已接受（实施） |
 | [0059](0059-session-artifacts.md) | 会话产物（Artifacts）目录与右侧「产物」面板 | 已接受（实施） |
+| [0060](0060-git-commit-graph-panel.md) | 右侧工作台只读 Git 提交图面板 | 已接受（实施） |

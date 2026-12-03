@@ -11,6 +11,7 @@ import { App } from './App.js'
 import { ChatPanel } from './ChatPanel.js'
 import { FILE_DRAG_TYPE } from './file-drag.js'
 import { createSessionStore } from './session-store.js'
+import { COMPOSER_INSERT_EVENT } from './layout/shortcuts.js'
 import { SessionStoreProvider } from './store-context.js'
 import { TooltipProvider } from './ui/index.js'
 
@@ -277,6 +278,7 @@ describe('ChatPanel', () => {
     expect(screen.getAllByRole('menuitem').map((item) => item.textContent?.trim())).toEqual([
       '文件',
       '产物',
+      'Git',
       '后台',
       '记忆',
     ])
@@ -1762,6 +1764,34 @@ describe('ChatPanel', () => {
 
     fireEvent.drop(form, { dataTransfer })
     expect(input().value).toBe('看 @docs/a.md ')
+  })
+
+  it('inserts a snippet referenced from another panel into the prompt', async () => {
+    const { open } = setup({ history: HISTORY })
+    await open()
+    // 空内容直接插入；已有内容且不以空白结尾时补一个空格
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent(COMPOSER_INSERT_EVENT, { detail: { text: '`abc1234` (fix)' } }),
+      )
+    })
+    expect(input().value).toBe('`abc1234` (fix)')
+    act(() => {
+      window.dispatchEvent(new CustomEvent(COMPOSER_INSERT_EVENT, { detail: { text: 'next' } }))
+    })
+    expect(input().value).toBe('`abc1234` (fix) next')
+    // 以空白结尾时不重复补空格
+    await userEvent.clear(input())
+    await userEvent.type(input(), 'note ')
+    act(() => {
+      window.dispatchEvent(new CustomEvent(COMPOSER_INSERT_EVENT, { detail: { text: 'more' } }))
+    })
+    expect(input().value).toBe('note more')
+    // 没有 text 的事件被忽略
+    act(() => {
+      window.dispatchEvent(new CustomEvent(COMPOSER_INSERT_EVENT, { detail: {} }))
+    })
+    expect(input().value).toBe('note more')
   })
 
   it('inserts a file dropped from the operating system as a workspace-relative mention', async () => {

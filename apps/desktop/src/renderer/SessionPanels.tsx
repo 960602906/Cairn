@@ -12,6 +12,7 @@ import { planProgressSteps, type SessionView } from '@cairn/core'
 import type { ChangeSetSummary, ProjectSummary, SessionStatus } from '@cairn/protocol'
 import { BackgroundTasksPanel } from './BackgroundTasksPanel.js'
 import { ArtifactsPanel } from './ArtifactsPanel.js'
+import { GitGraphPanel } from './GitGraphPanel.js'
 import { ChangeSetReview, ChangeSetStatusBadge } from './ChangeSetReview.js'
 import { DelegationPanel } from './DelegationPanel.js'
 import { GoalPanel } from './GoalPanel.js'
@@ -29,6 +30,7 @@ import { PanelEmpty, SegmentedControl } from './ui/index.js'
 export type SessionPanel =
   | 'files'
   | 'artifacts'
+  | 'git'
   | 'background'
   | 'diff'
   | 'brief'
@@ -78,6 +80,12 @@ export interface SessionPanelContext {
   readonly onSelectChangeSet?: ((changeSetId: string | undefined) => void) | undefined
   /** 打开某个面板；可附带要选中的计划、改动集或子运行。 */
   readonly onOpenPanel: (panel: SessionPanel, target?: SessionPanelTarget) => void
+  /** 当前侧栏宽度（像素），供 Git 提交图等高密度面板做窄宽自适应。 */
+  readonly panelWidth?: number | undefined
+  /** 当前是否处于临时拉宽状态。 */
+  readonly panelExpanded?: boolean | undefined
+  /** 切换临时拉宽状态（仅在右侧常驻/浮层模式下提供）。 */
+  readonly onToggleExpand?: (() => void) | undefined
 }
 
 export interface SessionPanelDefinition {
@@ -298,6 +306,13 @@ export const SESSION_PANEL_DEFINITIONS: readonly SessionPanelDefinition[] = [
     label: 'sidePanel.artifacts',
     addable: true,
     content: ArtifactsPanel,
+  },
+  {
+    id: 'git',
+    shortLabel: 'sidePanel.gitShort',
+    label: 'sidePanel.git',
+    addable: true,
+    content: GitGraphPanel,
   },
   {
     id: 'background',

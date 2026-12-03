@@ -55,6 +55,8 @@
   "general.terminal.commandHint": "用 {dir} 表示目标目录；省略时以目标目录作为工作目录启动。",
   "general.terminal.save": "保存",
   "general.terminal.reset": "还原",
+  "general.gitGravatars.label": "在 Git 提交图中加载联网头像",
+  "general.gitGravatars.hint": "开启后会按提交邮箱哈希向 Gravatar 请求头像图片；默认关闭，仅显示本地着色的首字母头像。",
   "general.sessionBrief.label": "自动更新会话要点",
   "general.sessionBrief.hint": "每轮结束后，用当前模型记下你明确说过的目标、约束和偏好。关掉后仍可以手动编辑。",
   "general.goalJudgeModel.label": "目标判定模型",

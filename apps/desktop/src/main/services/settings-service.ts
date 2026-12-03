@@ -256,6 +256,7 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       ...(stored['activityNotifications'] === false ? { activityNotifications: false } : {}),
       ...(stored['updateAutoCheck'] === false ? { updateAutoCheck: false } : {}),
       ...(stored['agentAutoMemory'] === true ? { agentAutoMemory: true } : {}),
+      ...(stored['gitGravatars'] === true ? { gitGravatars: true } : {}),
       onboardingSeen: stored['onboardingSeen'] === true,
     }
   }
@@ -331,6 +332,10 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       if (patch.agentAutoMemory !== undefined) {
         // 关是默认值，不写入文件
         next['agentAutoMemory'] = patch.agentAutoMemory ? true : undefined
+      }
+      if (patch.gitGravatars !== undefined) {
+        // 关是默认值，不写入文件
+        next['gitGravatars'] = patch.gitGravatars ? true : undefined
       }
       if (patch.onboardingSeen !== undefined) {
         // 没看过是默认值，不写入文件

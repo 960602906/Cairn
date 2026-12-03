@@ -101,6 +101,15 @@
   --term-c13: #f0aee8;
   --term-c14: #96e2eb;
   --term-c15: #f4f4f6;
+  /* Git 提交图分支轨道色板（8 色循环） */
+  --git-lane-0: #5ee2a0;
+  --git-lane-1: #8b93ff;
+  --git-lane-2: #6fd2df;
+  --git-lane-3: #f0a36b;
+  --git-lane-4: #e58fda;
+  --git-lane-5: #f4c77f;
+  --git-lane-6: #ff8095;
+  --git-lane-7: #a9bdff;
   --sh-1:
     inset 0 0.5px 0 0 var(--top-glint), 0 0 0 0.5px rgba(255, 255, 255, 0.07),
     0 1px 2px rgba(0, 0, 0, 0.32);
@@ -208,6 +217,15 @@
   --term-c13: #f0aee8;
   --term-c14: #96e2eb;
   --term-c15: #f4f4f6;
+  /* Git 提交图分支轨道色板（浅色纸面加深对比度） */
+  --git-lane-0: #168a53;
+  --git-lane-1: #4f56d8;
+  --git-lane-2: #0d8599;
+  --git-lane-3: #c96a1b;
+  --git-lane-4: #b83b9e;
+  --git-lane-5: #a17207;
+  --git-lane-6: #d1345b;
+  --git-lane-7: #2563eb;
   --sh-1:
     inset 0 0.5px 0 0 var(--top-glint), 0 0 0 0.5px rgba(24, 24, 27, 0.1),
     0 1px 2px rgba(24, 24, 27, 0.05);

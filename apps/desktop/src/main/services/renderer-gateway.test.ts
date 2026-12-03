@@ -16,6 +16,7 @@ import {
 import { createMemoryStorage } from '@cairn/storage'
 import type { CredentialCommands } from './credential-store.js'
 import type { ArtifactCommands } from './artifact-service.js'
+import type { GitLogCommands } from './git-log-service.js'
 import type { AttachmentService } from './attachment-service.js'
 import { createSessionEventService, type SessionEventService } from './event-service.js'
 import type { ProjectCommands } from './project-service.js'
@@ -131,6 +132,8 @@ let attachments: AttachmentService | undefined
 let artifacts:
   | (ArtifactCommands & { subscribe?: (listener: (sessionId: string) => void) => () => void })
   | undefined
+let gitLog: GitLogCommands | undefined
+let resolveGitAvatar: ((hash: string) => Promise<{ dataUrl?: string }>) | undefined
 const artifactListeners = new Set<(sessionId: string) => void>()
 const approvalListeners = new Set<(sessionId: string) => void>()
 const questionListeners = new Set<(sessionId: string) => void>()
@@ -191,7 +194,15 @@ function setup(
     withMentions = true,
     withAttachments = true,
     withArtifacts = true,
-  }: { withMentions?: boolean; withAttachments?: boolean; withArtifacts?: boolean } = {},
+    withGitLog = true,
+    withGitAvatar = true,
+  }: {
+    withMentions?: boolean
+    withAttachments?: boolean
+    withArtifacts?: boolean
+    withGitLog?: boolean
+    withGitAvatar?: boolean
+  } = {},
 ) {
   mentions = withMentions
     ? {
@@ -234,6 +245,30 @@ function setup(
           return () => artifactListeners.delete(listener)
         }),
       }
+    : undefined
+  gitLog = withGitLog
+    ? {
+        log: vi.fn(async () => ({
+          isRepo: true,
+          currentBranch: 'main',
+          branches: ['main'],
+          working: { staged: 0, unstaged: 0, untracked: 0, total: 0 },
+          commits: [],
+          hasMore: false,
+        })),
+        commitDetail: vi.fn(async ({ sha }) => ({
+          sha,
+          message: 'demo',
+          authorName: 'Alice',
+          authorEmail: 'alice@example.com',
+          authoredAt: 1,
+          files: [],
+        })),
+        fileDiff: vi.fn(async () => ({ state: 'ready' as const, before: '', after: '' })),
+      }
+    : undefined
+  resolveGitAvatar = withGitAvatar
+    ? vi.fn(async () => ({ dataUrl: 'data:image/png;base64,AAAA' }))
     : undefined
   const storage = createMemoryStorage({ now: () => 1 })
   storage.projects.create({ projectId: 'p1', name: 'demo', path: '/work' })
@@ -649,6 +684,8 @@ function setup(
     mentions,
     attachments,
     artifacts,
+    gitLog,
+    resolveGitAvatar,
     mcpStatus: () => () => undefined,
   })
   return connectRenderer()
@@ -988,6 +1025,48 @@ describe('createRendererGateway: artifacts (ADR-0059)', () => {
     artifactListeners.forEach((listener) => listener('s2'))
     await vi.advanceTimersByTimeAsync(0)
     expect(changes).toHaveLength(1)
+  })
+})
+
+describe('createRendererGateway: git log (ADR-0060)', () => {
+  it('project.git* 转发给 Git 服务；未启用时报 git_log.unavailable', async () => {
+    const { client } = setup()
+    const sha = 'a'.repeat(40)
+    await expect(client.request('project.gitLog', { projectId: 'p1' })).resolves.toMatchObject({
+      isRepo: true,
+    })
+    expect(gitLog!.log).toHaveBeenCalledWith({ projectId: 'p1' })
+    await expect(
+      client.request('project.gitCommitDetail', { projectId: 'p1', sha }),
+    ).resolves.toMatchObject({ sha, files: [] })
+    expect(gitLog!.commitDetail).toHaveBeenCalledWith({ projectId: 'p1', sha })
+    await expect(
+      client.request('project.gitFileDiff', { projectId: 'p1', sha, path: 'a.ts' }),
+    ).resolves.toEqual({ state: 'ready', before: '', after: '' })
+    expect(gitLog!.fileDiff).toHaveBeenCalledWith({ projectId: 'p1', sha, path: 'a.ts' })
+
+    const bare = setup({}, { withGitLog: false })
+    await expect(bare.client.request('project.gitLog', { projectId: 'p1' })).rejects.toMatchObject({
+      code: 'git_log.unavailable',
+    })
+    await expect(
+      bare.client.request('project.gitCommitDetail', { projectId: 'p1', sha }),
+    ).rejects.toMatchObject({ code: 'git_log.unavailable' })
+    await expect(
+      bare.client.request('project.gitFileDiff', { projectId: 'p1', sha, path: 'a.ts' }),
+    ).rejects.toMatchObject({ code: 'git_log.unavailable' })
+  })
+
+  it('gitAvatar.resolve 在配置了头像代理时返回 data 地址，否则返回空对象', async () => {
+    const { client } = setup()
+    const hash = 'a'.repeat(32)
+    await expect(client.request('gitAvatar.resolve', { hash })).resolves.toEqual({
+      dataUrl: 'data:image/png;base64,AAAA',
+    })
+    expect(resolveGitAvatar).toHaveBeenCalledWith(hash)
+
+    const bare = setup({}, { withGitAvatar: false })
+    await expect(bare.client.request('gitAvatar.resolve', { hash })).resolves.toEqual({})
   })
 })
 

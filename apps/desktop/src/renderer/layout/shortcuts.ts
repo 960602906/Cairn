@@ -20,6 +20,9 @@ export function isEditableTarget(target: EventTarget | null): boolean {
 /** 请求聚焦输入框的窗口事件：`⌘L` 由根组件派发，当前挂载的输入框自行响应。 */
 export const COMPOSER_FOCUS_EVENT = 'cairn:focus-composer'
 
+/** 向当前挂载的输入框追加引用文本并聚焦（如从 Git 提交图引用提交）。 */
+export const COMPOSER_INSERT_EVENT = 'cairn:insert-composer'
+
 /** “新对话”的快捷键提示。 */
 export const newChatShortcut = (platform?: string): string =>
   isMacPlatform(platform) ? '⌘N' : 'Ctrl N'
