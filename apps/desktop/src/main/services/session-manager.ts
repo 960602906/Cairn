@@ -817,7 +817,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     sessionId: string,
     runId: string,
     fromSeq: number,
-    reason: 'edit' | 'regenerate',
+    reason: 'edit' | 'regenerate' | 'delete',
   ) {
     events.publish([
       {
@@ -1806,6 +1806,32 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         },
         { rewind: 'regenerate' },
       )
+    },
+
+    deleteTurn({ sessionId, messageId }) {
+      const view = requireRewindable(sessionId)
+      const target = view.messages.find((message) => message.messageId === messageId)
+      if (target === undefined || !isTurnStart(view, messageId)) {
+        throw new RpcError(SessionErrorCode.InvalidParams, { messageId })
+      }
+      const batch: UnsequencedEvent[] = []
+      const goal = openGoal(view)
+      if (goal?.status === 'active') {
+        batch.push({
+          ...header(sessionId, sessionId),
+          type: 'goal.paused',
+          payload: { goalId: goal.goalId, reason: 'rewind', detail: 'delete' },
+        })
+      }
+      batch.push({
+        ...header(sessionId, target.runId),
+        type: 'conversation.rewound',
+        payload: { fromSeq: target.seq, reason: 'delete' },
+      })
+      events.publish(batch)
+      const slot = slots.get(sessionId)
+      if (slot?.handle) void slot.handle.stop()
+      return {}
     },
 
     approvePlan({ sessionId, planId, steps }) {

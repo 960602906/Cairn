@@ -849,6 +849,14 @@ export const MainForRenderer = defineSide({
       result: z.object({ messageId: Id }),
     },
     /**
+     * 删除这一轮对话：从这一轮的第一条用户消息开始回退，移除该轮的用户消息与助手回复，
+     * 不自动恢复工作区文件，也不重新开始一轮（与编辑重发、重新生成不同）。
+     */
+    'session.deleteTurn': {
+      params: z.object({ sessionId: Id, messageId: Id }),
+      result: z.object({}),
+    },
+    /**
      * 批准一份待审计划并开始执行（M3-05）。`steps` 是用户改过的步骤标题，按 id 对应；
      * 省略表示不改。随后以正常模式开始新的一轮，输入是批准后的计划。
      */

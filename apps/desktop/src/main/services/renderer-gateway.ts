@@ -70,6 +70,7 @@ export interface SessionCommands {
     },
   ) => z.input<Requests['session.editMessage']['result']>
   readonly regenerate: Handler<'session.regenerate'>
+  readonly deleteTurn: Handler<'session.deleteTurn'>
   readonly abort: Handler<'session.abort'>
   readonly rename: Handler<'session.rename'>
   readonly setPinned: Handler<'session.setPinned'>
@@ -670,6 +671,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
           }),
       )
       endpoint.handle('session.regenerate', (params) => commands.regenerate(params))
+      endpoint.handle('session.deleteTurn', (params) => commands.deleteTurn(params))
       endpoint.handle('plan.approve', (params) => commands.approvePlan(params))
       endpoint.handle('plan.replan', (params) => commands.replan(params))
       endpoint.handle('plan.abandon', (params) => commands.abandonPlan(params))

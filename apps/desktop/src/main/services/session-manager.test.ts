@@ -1853,6 +1853,19 @@ describe('edit and regenerate (ADR-0046)', () => {
     expect(resent?.payload).toMatchObject({ content: text('第二轮') })
   })
 
+  it('删除本轮：回退对话，停掉宿主，不再发新消息', async () => {
+    const { manager, hosts, sessionId, user2 } = await twoTurns()
+    const beforeUsers = published.filter((event) => event.type === 'message.user').length
+    manager.deleteTurn({ sessionId, messageId: user2.payload.messageId })
+    const rewound = published.filter((event) => event.type === 'conversation.rewound').at(-1)
+    expect(rewound?.payload).toEqual({ fromSeq: user2.seq, reason: 'delete' })
+    expect(published.filter((event) => event.type === 'message.user')).toHaveLength(beforeUsers)
+
+    await flush()
+    expect(hosts[0]?.stop).toHaveBeenCalled()
+    expect(published.filter((event) => event.type === 'message.user')).toHaveLength(beforeUsers)
+  })
+
   it('运行中或目标不是轮次开头时拒绝回退', async () => {
     const { manager, hosts, sessionId, runId, user1 } = await twoTurns()
     manager.prompt({ sessionId, content: text('第三轮') })

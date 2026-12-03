@@ -282,6 +282,7 @@ function setup(
     prompt: vi.fn(() => ({ messageId: 'm1' })),
     editMessage: vi.fn(() => ({ messageId: 'm1' })),
     regenerate: vi.fn(() => ({ messageId: 'm1' })),
+    deleteTurn: vi.fn(() => ({})),
     abort: vi.fn(() => ({})),
     rename: vi.fn(() => ({})),
     setPinned: vi.fn(() => ({})),

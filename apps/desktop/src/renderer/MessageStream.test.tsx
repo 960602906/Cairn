@@ -2639,7 +2639,11 @@ describe('编辑重发与重新生成（ADR-0046）', () => {
 
   function renderStream(
     stream: SessionView,
-    actions: { editMessage?: ReturnType<typeof vi.fn>; regenerate?: ReturnType<typeof vi.fn> } = {},
+    actions: {
+      editMessage?: ReturnType<typeof vi.fn>
+      regenerate?: ReturnType<typeof vi.fn>
+      deleteTurn?: ReturnType<typeof vi.fn>
+    } = {},
     awaiting = false,
   ) {
     const store = createStore<Record<string, unknown>>(() => ({
@@ -2653,6 +2657,7 @@ describe('编辑重发与重新生成（ADR-0046）', () => {
       sendPrompt: vi.fn(),
       editMessage: actions.editMessage ?? vi.fn(async () => true),
       regenerate: actions.regenerate ?? vi.fn(async () => true),
+      deleteTurn: actions.deleteTurn ?? vi.fn(async () => true),
     })) as unknown as SessionStore
     render(
       <I18nextProvider i18n={createI18n('zh-CN')}>
@@ -2715,7 +2720,7 @@ describe('编辑重发与重新生成（ADR-0046）', () => {
 
   it('运行中不可编辑或重新生成', () => {
     renderStream(finished(), {}, true)
-    for (const name of ['编辑消息', '重新生成']) {
+    for (const name of ['编辑消息', '复制', '删除本轮', '重新生成']) {
       for (const button of screen.getAllByRole('button', { name })) {
         expect((button as HTMLButtonElement).disabled).toBe(true)
       }
@@ -2841,6 +2846,7 @@ describe('目标续轮与结束卡（ADR-0047）', () => {
       sendPrompt: vi.fn(),
       editMessage: vi.fn(async () => true),
       regenerate: vi.fn(async () => true),
+      deleteTurn: vi.fn(async () => true),
     })) as unknown as SessionStore
     render(
       <I18nextProvider i18n={createI18n('zh-CN')}>
