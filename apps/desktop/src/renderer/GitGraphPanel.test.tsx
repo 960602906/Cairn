@@ -802,6 +802,150 @@ describe('GitGraphPanel', () => {
     await waitFor(() => expect(screen.getByText('BB')).toBeTruthy())
   })
 
+  it('falls back to the selected sha and empty subject when the commit leaves the log', async () => {
+    const inserted: string[] = []
+    const onInsert = (ev: Event) => {
+      inserted.push((ev as CustomEvent<{ text: string }>).detail.text)
+    }
+    window.addEventListener(COMPOSER_INSERT_EVENT, onInsert)
+    try {
+      let logCalls = 0
+      const request = installBridge((method, params) => {
+        if (method === 'project.gitLog') {
+          logCalls += 1
+          // 第一次加载包含目标提交；刷新后该提交从日志中消失，但详情仍打开。
+          return logCalls === 1
+            ? richLog
+            : {
+                ...richLog,
+                commits: [makeCommit({ sha: 'f'.repeat(40), subject: 'Other commit' })],
+              }
+        }
+        if (method === 'project.gitCommitDetail') {
+          // 详情没有 message，覆盖 subject / message / 空字符串两级回退。
+          return { sha: (params as { sha: string }).sha, files: [] }
+        }
+        return {}
+      })
+      const store = createStore(() => ({
+        projects: [project],
+        settings: { locale: 'zh-CN', providers: [] },
+        selectSession: vi.fn(async () => undefined),
+      }))
+      const tree = (active: boolean) => (
+        <I18nextProvider i18n={i18n}>
+          <SessionStoreProvider store={store as never}>
+            <GitGraphPanel
+              sessionId="s1"
+              view={sessionView}
+              status="idle"
+              active={active}
+              panelWidth={560}
+              selectedPlanId={undefined}
+              selectedChangeSetId={undefined}
+              selectedRunId={undefined}
+              onOpenPanel={vi.fn()}
+            />
+          </SessionStoreProvider>
+        </I18nextProvider>
+      )
+
+      const { rerender } = render(tree(true))
+      await userEvent.click(await screen.findByText('Merge branch feat/themes'))
+      expect(await screen.findByRole('button', { name: '返回提交图' })).toBeTruthy()
+
+      // 详情视图里没有刷新按钮，切换 active 触发日志重新加载。
+      rerender(tree(false))
+      rerender(tree(true))
+      await waitFor(() => expect(logCalls).toBeGreaterThanOrEqual(2))
+      // 等待第二次日志响应被应用（详情视图不显示提交列表，按请求次数判断）。
+      await waitFor(() =>
+        expect(request.mock.calls.filter(([method]) => method === 'project.gitLog').length).toBe(
+          logCalls,
+        ),
+      )
+
+      await userEvent.click(screen.getByRole('button', { name: '引用提交到对话' }))
+      expect(inserted.at(-1)).toBe('`aaaaaaaa` ()')
+    } finally {
+      window.removeEventListener(COMPOSER_INSERT_EVENT, onInsert)
+    }
+  })
+
+  it('keeps local initials when the preload bridge disappears before the avatar lookup', async () => {
+    installBridge((method) => {
+      if (method === 'project.gitLog') {
+        // 日志到达后 preload 被卸载：头像请求拿不到 bridge，只能保留本地首字母。
+        delete (window as { cairn?: unknown }).cairn
+        return richLog
+      }
+      return {}
+    })
+    const store = createStore(() => ({
+      projects: [project],
+      settings: { locale: 'zh-CN', providers: [], gitGravatars: true },
+      selectSession: vi.fn(async () => undefined),
+    }))
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreProvider store={store as never}>
+          <GitGraphPanel
+            sessionId="s1"
+            view={sessionView}
+            status="idle"
+            active
+            panelWidth={560}
+            selectedPlanId={undefined}
+            selectedChangeSetId={undefined}
+            selectedRunId={undefined}
+            onOpenPanel={vi.fn()}
+          />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    expect(await screen.findByText('Merge branch feat/themes')).toBeTruthy()
+    expect(screen.getAllByText('QY').length).toBeGreaterThan(0)
+  })
+
+  it('does not apply an avatar resolved after unmount', async () => {
+    let resolveAvatar: ((value: { dataUrl: string }) => void) | undefined
+    installBridge((method) => {
+      if (method === 'project.gitLog') return sampleLog
+      if (method === 'gitAvatar.resolve') {
+        return new Promise((resolve) => {
+          resolveAvatar = resolve
+        })
+      }
+      return {}
+    })
+    const store = createStore(() => ({
+      projects: [project],
+      settings: { locale: 'zh-CN', providers: [], gitGravatars: true },
+      selectSession: vi.fn(async () => undefined),
+    }))
+    const { unmount } = render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreProvider store={store as never}>
+          <GitGraphPanel
+            sessionId="s1"
+            view={sessionView}
+            status="idle"
+            active
+            panelWidth={560}
+            selectedPlanId={undefined}
+            selectedChangeSetId={undefined}
+            selectedRunId={undefined}
+            onOpenPanel={vi.fn()}
+          />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    await screen.findByText('feat(themes): add theme marketplace')
+    await waitFor(() => expect(resolveAvatar).toBeDefined())
+    unmount()
+    resolveAvatar!({ dataUrl: 'data:image/png;base64,CCCC' })
+  })
+
   it('falls back to a localized date when relative time formatting is unavailable', async () => {
     const relativeTimeSpy = vi.spyOn(Intl, 'RelativeTimeFormat').mockImplementation(function () {
       throw new TypeError('unsupported locale')

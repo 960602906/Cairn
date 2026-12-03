@@ -711,4 +711,26 @@ describe('createGitLogService (real git repo)', () => {
     expect(log.commits).toEqual([])
     expect(log.hasMore).toBe(false)
   })
+
+  it('rejects working-tree diffs reached through a link escaping the repo', async () => {
+    const repoDir = makeDir('cairn-gitlog-link-')
+    const outsideDir = makeDir('cairn-gitlog-outside-')
+    writeFileSync(path.join(outsideDir, 'outside.txt'), 'outside\n')
+    // Windows 上目录 junction 不需要管理员权限，realpath 会解析到仓库外。
+    symlinkSync(outsideDir, path.join(repoDir, 'linkdir'), 'junction')
+    const storage = createMemoryStorage()
+    storage.projects.create({ projectId: 'p1', name: 'Repo', path: repoDir })
+    const git: GitRunner = {
+      binary: 'git',
+      run: async () => ({ code: 1, stdout: Buffer.from(''), stderr: '' }),
+    }
+    const service = createGitLogService({ git, storage })
+    await expect(
+      service.fileDiff({
+        projectId: 'p1',
+        sha: GIT_WORKING_TREE_REF,
+        path: 'linkdir/outside.txt',
+      }),
+    ).rejects.toMatchObject({ code: GitLogErrorCode.InvalidPath })
+  })
 })
