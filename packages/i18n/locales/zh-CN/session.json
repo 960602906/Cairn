@@ -478,7 +478,7 @@
   "composer.workspace.switching": "正在切换…",
   "composer.workspace.pulling": "正在拉取…",
   "composer.workspace.pushing": "正在推送…",
-  "composer.workspace.pulled": "已拉取",
+  "composer.workspace.pulled": "已是最新",
   "composer.workspace.pushed": "已推送",
   "composer.workspace.created": "已新建并切换到 {{branch}}",
   "composer.workspace.actionFailed": "操作失败",

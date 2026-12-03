@@ -4,14 +4,15 @@
  * 新对话页（传了 `onSelectProject`）显示「工作空间 · 分支」两个下拉：工作空间菜单切换项目、
  * 选择文件夹；分支菜单切换分支，并提供新建、拉取（只接受快进）与推送。对话页的项目已在顶栏
  * 面包屑里，这里只保留分支；不是 Git 仓库或读取失败时整条不出现。窗口重新获得焦点时刷新一次，
- * 用户在外面的终端切换分支后回来即可看到。操作结果以一行 `role="status"` 简短显示（顶栏里
- * 限宽截断，避免挤掉会话标题），失败显示 Git 的说明。
+ * 用户在外面的终端切换分支后回来即可看到。拉取 / 推送的进度与结果只在分支菜单内展示，顶栏芯片
+ * 只显示分支名。
  */
 import {
-  ArrowDownToLine,
-  ArrowUpFromLine,
+  AlertCircle,
   Check,
   ChevronDown,
+  CloudDownload,
+  CloudUpload,
   FolderOpen,
   GitBranch,
   GitBranchPlus,
@@ -41,7 +42,7 @@ import {
   Spinner,
 } from './ui/index.js'
 
-/** 成功提示的停留时间；失败提示留到下一次操作。 */
+/** 成功提示的停留时间；失败提示留到下一次操作或关菜单。 */
 const NOTICE_MS = 2400
 
 const triggerClass =
@@ -50,6 +51,9 @@ const triggerClass =
 /** 下拉的箭头只在悬停 / 聚焦 / 展开时出现，静止时保持一行干净的文字。 */
 const chevronClass =
   'shrink-0 text-faint opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 group-data-[state=open]:opacity-100'
+
+const gitActionClass =
+  'flex size-7 cursor-default items-center justify-center rounded-[7px] px-0 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent disabled:pointer-events-none disabled:opacity-45 [&_svg]:size-4 [&_svg]:stroke-[1.75]'
 
 const fieldClass =
   'h-9 w-full rounded-item bg-raise px-3 text-ui text-fg shadow-hair2 outline-none placeholder:text-faint focus:shadow-[0_0_0_1.5px_var(--accent)] disabled:opacity-60'
@@ -73,6 +77,10 @@ interface GitInfo {
 
 type RemoteKind = 'github' | 'gitee' | 'git'
 
+type SyncAction = 'pull' | 'push'
+
+type MenuSuccess = { readonly tone: 'ok'; readonly action: SyncAction | 'checkout' }
+
 /** Simple Icons 的品牌标记（CC0），统一用 currentColor，跟随亮 / 暗主题。 */
 const REMOTE_LOGOS: Readonly<Record<RemoteKind, { label: string; path: string }>> = {
   github: {
@@ -87,6 +95,11 @@ const REMOTE_LOGOS: Readonly<Record<RemoteKind, { label: string; path: string }>
     label: 'Git',
     path: 'M13.09 23.549a1.54 1.54 0 0 1-2.18 0L.451 13.089a1.54 1.54 0 0 1 0-2.179l7.191-7.19 2.733 2.733a1.85 1.85 0 0 0 .964 2.326v6.66a1.849 1.849 0 1 0 1.54 0V8.957l2.508 2.508a1.85 1.85 0 1 0 1.09-1.09l-2.634-2.634a1.85 1.85 0 0 0-2.378-2.377L8.73 2.63 10.91.451a1.54 1.54 0 0 1 2.179 0l10.459 10.46a1.54 1.54 0 0 1 0 2.179z',
   },
+}
+
+/** 展示用：去掉 Git 行首的 `fatal:` / `error:` 前缀。 */
+export function stripFatalGitReason(reason: string): string {
+  return reason.replace(/^(?:fatal|error):\s*/i, '').trim()
 }
 
 function RemoteLogo({
@@ -113,11 +126,6 @@ function RemoteLogo({
 
 type Action = 'checkout' | 'create' | 'pull' | 'push'
 
-interface Notice {
-  readonly tone: 'ok' | 'error'
-  readonly text: string
-}
-
 export function WorkspaceGitBar({
   projectPath,
   projects,
@@ -129,7 +137,9 @@ export function WorkspaceGitBar({
   const { t: tc } = useTranslation()
   const [info, setInfo] = useState<GitInfo>({})
   const [busy, setBusy] = useState<Action>()
-  const [notice, setNotice] = useState<Notice>()
+  const [menuSuccess, setMenuSuccess] = useState<MenuSuccess>()
+  const [menuError, setMenuError] = useState('')
+  const [branchOpen, setBranchOpen] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
   const [createName, setCreateName] = useState('')
   const [createError, setCreateError] = useState('')
@@ -140,7 +150,9 @@ export function WorkspaceGitBar({
 
   useEffect(() => {
     setInfo({})
-    setNotice(undefined)
+    setMenuSuccess(undefined)
+    setMenuError('')
+    setBranchOpen(false)
     setCreateOpen(false)
     setCreateName('')
     setCreateError('')
@@ -168,13 +180,30 @@ export function WorkspaceGitBar({
   }, [projectPath])
 
   useEffect(() => {
-    if (notice?.tone !== 'ok') return
-    const timer = setTimeout(() => setNotice(undefined), NOTICE_MS)
+    if (menuSuccess === undefined) return
+    const timer = setTimeout(() => {
+      setMenuSuccess(undefined)
+      setBranchOpen(false)
+    }, NOTICE_MS)
     return () => clearTimeout(timer)
-  }, [notice])
+  }, [menuSuccess])
 
   const describe = (reason: unknown, fallback: string): string =>
     reason instanceof RpcError ? translateError(i18n, reason.toInfo()) : fallback
+
+  const describeSyncFailure = (
+    reason: unknown,
+    code: 'project.pull_failed' | 'project.push_failed',
+  ) => {
+    if (!(reason instanceof RpcError)) return describe(reason, t('composer.workspace.actionFailed'))
+    const info = reason.toInfo()
+    if (info.code !== code) return describe(reason, t('composer.workspace.actionFailed'))
+    const rawReason = typeof info.params?.reason === 'string' ? info.params.reason : ''
+    return translateError(i18n, {
+      ...info,
+      params: { ...info.params, reason: stripFatalGitReason(rawReason) },
+    })
+  }
 
   const apply = (result: GitInfo) => {
     setInfo((current) => ({ ...current, ...result }))
@@ -185,11 +214,13 @@ export function WorkspaceGitBar({
     const api = getMainApi()
     if (api === undefined) return
     setBusy('checkout')
-    setNotice(undefined)
+    setMenuError('')
+    setMenuSuccess(undefined)
     try {
       apply(await api.request('project.gitCheckout', { path: projectPath, branch: next }))
+      setBranchOpen(false)
     } catch (reason) {
-      setNotice({ tone: 'error', text: describe(reason, t('composer.workspace.switchFailed')) })
+      setMenuError(describe(reason, t('composer.workspace.switchFailed')))
     } finally {
       setBusy(undefined)
     }
@@ -200,12 +231,13 @@ export function WorkspaceGitBar({
     const api = getMainApi()
     if (api === undefined) return
     setBusy('pull')
-    setNotice(undefined)
+    setMenuError('')
+    setMenuSuccess(undefined)
     try {
       apply(await api.request('project.gitPull', { path: projectPath }))
-      setNotice({ tone: 'ok', text: t('composer.workspace.pulled') })
+      setMenuSuccess({ tone: 'ok', action: 'pull' })
     } catch (reason) {
-      setNotice({ tone: 'error', text: describe(reason, t('composer.workspace.actionFailed')) })
+      setMenuError(describeSyncFailure(reason, 'project.pull_failed'))
     } finally {
       setBusy(undefined)
     }
@@ -216,12 +248,13 @@ export function WorkspaceGitBar({
     const api = getMainApi()
     if (api === undefined) return
     setBusy('push')
-    setNotice(undefined)
+    setMenuError('')
+    setMenuSuccess(undefined)
     try {
       apply(await api.request('project.gitPush', { path: projectPath }))
-      setNotice({ tone: 'ok', text: t('composer.workspace.pushed') })
+      setMenuSuccess({ tone: 'ok', action: 'push' })
     } catch (reason) {
-      setNotice({ tone: 'error', text: describe(reason, t('composer.workspace.actionFailed')) })
+      setMenuError(describeSyncFailure(reason, 'project.push_failed'))
     } finally {
       setBusy(undefined)
     }
@@ -243,7 +276,6 @@ export function WorkspaceGitBar({
       apply({ ...result, branch: result.branch ?? name })
       setCreateOpen(false)
       setCreateName('')
-      setNotice({ tone: 'ok', text: t('composer.workspace.created', { branch: name }) })
     } catch (reason) {
       setCreateError(describe(reason, t('composer.workspace.actionFailed')))
     } finally {
@@ -270,16 +302,23 @@ export function WorkspaceGitBar({
       ? t('new.chooseWorkspace')
       : t('new.workspaceLabel', { name: workspaceLabel })
   const branches = info.branches ?? (branch === undefined ? [] : [branch])
-  const busyText =
-    busy === 'pull'
-      ? t('composer.workspace.pulling')
-      : busy === 'push'
-        ? t('composer.workspace.pushing')
-        : busy === 'create'
-          ? t('composer.workspace.creating')
-          : busy === 'checkout'
-            ? t('composer.workspace.switching')
-            : ''
+
+  const branchMenuTitle = (() => {
+    if (busy === 'pull') return { text: t('composer.workspace.pulling'), className: 'text-muted' }
+    if (busy === 'push') return { text: t('composer.workspace.pushing'), className: 'text-muted' }
+    if (busy === 'checkout')
+      return { text: t('composer.workspace.switching'), className: 'text-muted' }
+    if (menuSuccess?.action === 'pull') {
+      return { text: t('composer.workspace.pulled'), className: 'text-ok' }
+    }
+    if (menuSuccess?.action === 'push') {
+      return { text: t('composer.workspace.pushed'), className: 'text-ok' }
+    }
+    return { text: t('composer.workspace.branches'), className: 'text-muted' }
+  })()
+
+  const pullButtonState = busy === 'pull' ? 'busy' : menuSuccess?.action === 'pull' ? 'ok' : 'idle'
+  const pushButtonState = busy === 'push' ? 'busy' : menuSuccess?.action === 'push' ? 'ok' : 'idle'
 
   return (
     <div
@@ -343,12 +382,19 @@ export function WorkspaceGitBar({
 
       {branch !== undefined && (
         <DropdownMenu
+          open={branchOpen}
           onOpenChange={(open) => {
-            if (open) interactedOutside.current = false
+            setBranchOpen(open)
+            if (open) {
+              interactedOutside.current = false
+              if (busy === undefined) {
+                setMenuSuccess(undefined)
+                setMenuError('')
+              }
+            }
           }}
         >
           <DropdownMenuTrigger
-            disabled={busy !== undefined}
             aria-label={t('composer.workspace.branch', { branch })}
             title={branch}
             className={triggerClass}
@@ -375,10 +421,14 @@ export function WorkspaceGitBar({
               returnFocus()
             }}
           >
-            {/* 「切换分支」右边是三个 Git 操作，只用图标；悬停与读屏靠 title / aria-label 说明。 */}
             <div className="flex items-center gap-1 py-0.5 pr-1 pl-2">
-              <DropdownMenuLabel className="min-w-0 flex-1 truncate px-0 py-0 text-note text-muted">
-                {t('composer.workspace.branches')}
+              <DropdownMenuLabel
+                className={cn(
+                  'min-w-0 flex-1 truncate px-0 py-0 text-note',
+                  branchMenuTitle.className,
+                )}
+              >
+                {branchMenuTitle.text}
               </DropdownMenuLabel>
               {info.remote !== undefined && (
                 <RemoteLogo remote={info.remote} host={info.remoteHost} />
@@ -386,40 +436,78 @@ export function WorkspaceGitBar({
               <DropdownMenuItem
                 aria-label={t('composer.workspace.newBranch')}
                 title={t('composer.workspace.newBranch')}
-                disabled={projectPath === undefined}
-                onSelect={() => {
+                disabled={projectPath === undefined || busy !== undefined}
+                onSelect={(event) => {
+                  event.preventDefault()
                   skipReturnFocus.current = true
+                  setBranchOpen(false)
                   setCreateDialogOpen(true)
                 }}
-                className="size-7 justify-center px-0"
+                className={gitActionClass}
               >
-                <GitBranchPlus className="shrink-0" />
+                <GitBranchPlus className="shrink-0 stroke-[1.75]" />
               </DropdownMenuItem>
               <DropdownMenuItem
                 aria-label={t('composer.workspace.pull')}
                 title={t('composer.workspace.pull')}
-                disabled={busy !== undefined}
-                onSelect={() => void pull()}
-                className="size-7 justify-center px-0"
+                disabled={busy !== undefined && busy !== 'pull'}
+                onSelect={(event) => {
+                  event.preventDefault()
+                  void pull()
+                }}
+                className={cn(
+                  gitActionClass,
+                  pullButtonState === 'ok' && 'bg-ok-soft text-ok [&_svg]:text-ok',
+                )}
               >
-                <ArrowDownToLine className="shrink-0" />
+                {pullButtonState === 'busy' ? (
+                  <Spinner className="text-accent" />
+                ) : pullButtonState === 'ok' ? (
+                  <Check className="shrink-0 stroke-[1.75]" aria-hidden />
+                ) : (
+                  <CloudDownload className="shrink-0" aria-hidden />
+                )}
               </DropdownMenuItem>
               <DropdownMenuItem
                 aria-label={t('composer.workspace.push')}
                 title={t('composer.workspace.push')}
-                disabled={busy !== undefined}
-                onSelect={() => void push()}
-                className="size-7 justify-center px-0"
+                disabled={busy !== undefined && busy !== 'push'}
+                onSelect={(event) => {
+                  event.preventDefault()
+                  void push()
+                }}
+                className={cn(
+                  gitActionClass,
+                  pushButtonState === 'ok' && 'bg-ok-soft text-ok [&_svg]:text-ok',
+                )}
               >
-                <ArrowUpFromLine className="shrink-0" />
+                {pushButtonState === 'busy' ? (
+                  <Spinner className="text-accent" />
+                ) : pushButtonState === 'ok' ? (
+                  <Check className="shrink-0 stroke-[1.75]" aria-hidden />
+                ) : (
+                  <CloudUpload className="shrink-0" aria-hidden />
+                )}
               </DropdownMenuItem>
             </div>
+            {menuError !== '' && (
+              <div
+                role="alert"
+                className="mx-1 mb-1 flex items-start gap-1.5 rounded-item bg-danger-soft px-2 py-1.5 text-note text-danger"
+              >
+                <AlertCircle aria-hidden className="mt-0.5 size-3.5 shrink-0 stroke-[1.75]" />
+                <span className="min-w-0 flex-1 text-pretty">{menuError}</span>
+              </div>
+            )}
             <div className="max-h-52 overflow-y-auto">
               {branches.map((item) => (
                 <DropdownMenuItem
                   key={item}
                   disabled={item === branch || busy !== undefined}
-                  onSelect={() => void switchTo(item)}
+                  onSelect={(event) => {
+                    event.preventDefault()
+                    void switchTo(item)
+                  }}
                 >
                   <span className="min-w-0 flex-1 truncate">{item}</span>
                   {item === branch && <Check className="text-fg!" />}
@@ -428,28 +516,6 @@ export function WorkspaceGitBar({
             </div>
           </DropdownMenuContent>
         </DropdownMenu>
-      )}
-
-      {busyText !== '' && (
-        <span
-          role="status"
-          title={busyText}
-          className="max-w-[9rem] shrink-0 truncate text-note text-muted"
-        >
-          {busyText}
-        </span>
-      )}
-      {busyText === '' && notice !== undefined && (
-        <span
-          role={notice.tone === 'error' ? 'alert' : 'status'}
-          title={notice.text}
-          className={cn(
-            'max-w-[9rem] shrink-0 truncate text-note',
-            notice.tone === 'error' ? 'text-danger' : 'text-ok',
-          )}
-        >
-          {notice.text}
-        </span>
       )}
 
       <Dialog open={createOpen} onOpenChange={setCreateDialogOpen}>

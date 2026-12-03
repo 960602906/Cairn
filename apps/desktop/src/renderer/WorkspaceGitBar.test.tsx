@@ -5,7 +5,7 @@ import { I18nextProvider } from 'react-i18next'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from '@cairn/i18n'
 import { RpcError } from '@cairn/protocol'
-import { WorkspaceGitBar } from './WorkspaceGitBar.js'
+import { stripFatalGitReason, WorkspaceGitBar } from './WorkspaceGitBar.js'
 
 const i18n = createI18n('zh-CN')
 
@@ -50,6 +50,25 @@ function view(
 afterEach(() => {
   cleanup()
   delete (window as { cairn?: unknown }).cairn
+})
+
+function expectNoStatusBesideChip(container: HTMLElement) {
+  const group = container.querySelector('[role="group"][aria-label="工作空间与分支"]')
+  expect(group).not.toBeNull()
+  expect(group?.querySelector('[role="status"]')).toBeNull()
+  expect(group?.querySelector('[role="alert"]')).toBeNull()
+}
+
+describe('stripFatalGitReason', () => {
+  it('drops fatal and error prefixes from git stderr lines', () => {
+    expect(stripFatalGitReason('fatal: no upstream')).toBe('no upstream')
+    expect(stripFatalGitReason('Not possible to fast-forward, aborting.')).toBe(
+      'Not possible to fast-forward, aborting.',
+    )
+    expect(stripFatalGitReason('fatal: Not possible to fast-forward, aborting.')).toBe(
+      'Not possible to fast-forward, aborting.',
+    )
+  })
 })
 
 describe('WorkspaceGitBar', () => {
@@ -254,7 +273,7 @@ describe('WorkspaceGitBar', () => {
       }
       return { branch: 'main', branches: ['main'] }
     })
-    render(view('/work/demo'))
+    const { container } = render(view('/work/demo'))
     await screen.findByLabelText('当前分支：main')
 
     await userEvent.click(screen.getByLabelText('当前分支：main'))
@@ -263,7 +282,7 @@ describe('WorkspaceGitBar', () => {
     await userEvent.click(screen.getByRole('button', { name: '新建并切换' }))
 
     expect(await screen.findByLabelText('当前分支：feature/login')).toBeTruthy()
-    expect(await screen.findByText('已新建并切换到 feature/login')).toBeTruthy()
+    expectNoStatusBesideChip(container)
     expect(request).toHaveBeenCalledWith('project.gitCreateBranch', {
       path: '/work/demo',
       branch: 'feature/login',
@@ -293,47 +312,100 @@ describe('WorkspaceGitBar', () => {
     expect(screen.getByLabelText('当前分支：main')).toBeTruthy()
   })
 
-  it('pulls the current branch and reports success', async () => {
+  it('keeps the menu open while pulling and shows progress inside the menu', async () => {
+    const pull = deferred<{ branch: string; branches: string[] }>()
+    installBridge(async (method) => {
+      if (method === 'project.gitPull') return pull.promise
+      return { branch: 'main', branches: ['main'] }
+    })
+    const { container } = render(view('/work/demo'))
+    await screen.findByLabelText('当前分支：main')
+
+    await userEvent.click(screen.getByLabelText('当前分支：main'))
+    await userEvent.click(await screen.findByRole('menuitem', { name: '拉取' }))
+
+    expect(await screen.findByRole('menu')).toBeTruthy()
+    expect(await screen.findByText('正在拉取…')).toBeTruthy()
+    expectNoStatusBesideChip(container)
+
+    await act(async () => pull.resolve({ branch: 'main', branches: ['main'] }))
+    expect(await screen.findByText('已是最新')).toBeTruthy()
+    expectNoStatusBesideChip(container)
+  })
+
+  it('pulls the current branch and reports success in the menu header', async () => {
     const request = installBridge(async (method) => {
       if (method === 'project.gitPull') return { branch: 'main', branches: ['main'] }
       return { branch: 'main', branches: ['main'] }
     })
-    render(view('/work/demo'))
+    const { container } = render(view('/work/demo'))
     await screen.findByLabelText('当前分支：main')
 
     await userEvent.click(screen.getByLabelText('当前分支：main'))
     await userEvent.click(await screen.findByRole('menuitem', { name: '拉取' }))
 
-    expect(await screen.findByText('已拉取')).toBeTruthy()
+    expect(await screen.findByText('已是最新')).toBeTruthy()
+    expect(screen.getByRole('menu')).toBeTruthy()
+    expectNoStatusBesideChip(container)
     expect(request).toHaveBeenCalledWith('project.gitPull', { path: '/work/demo' })
   })
 
-  it('shows the Git reason when pulling fails', async () => {
+  it('shows the Git reason in the menu when pulling fails', async () => {
     installBridge(async (method) => {
       if (method === 'project.gitPull') {
-        throw new RpcError('project.pull_failed', { reason: 'fatal: no upstream' })
+        throw new RpcError('project.pull_failed', {
+          reason: 'fatal: Not possible to fast-forward, aborting.',
+        })
       }
       return { branch: 'main', branches: ['main'] }
     })
-    render(view('/work/demo'))
+    const { container } = render(view('/work/demo'))
     await screen.findByLabelText('当前分支：main')
 
     await userEvent.click(screen.getByLabelText('当前分支：main'))
     await userEvent.click(await screen.findByRole('menuitem', { name: '拉取' }))
 
-    expect((await screen.findByRole('alert')).textContent).toContain('拉取失败：fatal: no upstream')
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('拉取失败：Not possible to fast-forward, aborting.')
+    expect(alert.textContent).not.toContain('fatal:')
+    expect(screen.getByRole('menu')).toBeTruthy()
+    expectNoStatusBesideChip(container)
   })
 
-  it('pushes the current branch and reports success', async () => {
-    const request = installBridge(async () => ({ branch: 'main', branches: ['main'] }))
-    render(view('/work/demo'))
+  it('pushes the current branch and reports success inside the menu', async () => {
+    const request = installBridge(async (method) => {
+      if (method === 'project.gitPush') return { branch: 'main', branches: ['main'] }
+      return { branch: 'main', branches: ['main'] }
+    })
+    const { container } = render(view('/work/demo'))
     await screen.findByLabelText('当前分支：main')
 
     await userEvent.click(screen.getByLabelText('当前分支：main'))
     await userEvent.click(await screen.findByRole('menuitem', { name: '推送' }))
 
     expect(await screen.findByText('已推送')).toBeTruthy()
+    expect(screen.getByRole('menu')).toBeTruthy()
+    expectNoStatusBesideChip(container)
     expect(request).toHaveBeenCalledWith('project.gitPush', { path: '/work/demo' })
+  })
+
+  it('shows push failure in the menu and strips the fatal prefix', async () => {
+    installBridge(async (method) => {
+      if (method === 'project.gitPush') {
+        throw new RpcError('project.push_failed', { reason: 'fatal: no upstream' })
+      }
+      return { branch: 'main', branches: ['main'] }
+    })
+    const { container } = render(view('/work/demo'))
+    await screen.findByLabelText('当前分支：main')
+
+    await userEvent.click(screen.getByLabelText('当前分支：main'))
+    await userEvent.click(await screen.findByRole('menuitem', { name: '推送' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('推送失败：no upstream')
+    expect(alert.textContent).not.toContain('fatal:')
+    expectNoStatusBesideChip(container)
   })
 
   it('switches the workspace and opens a folder from the directory menu', async () => {
