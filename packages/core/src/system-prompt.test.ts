@@ -75,6 +75,17 @@ describe('buildSystemPrompt', () => {
     expect(buildSystemPrompt({ tools: true, environment })).not.toContain('# Pull requests')
   })
 
+  it('documents the session artifacts directory only when it is enabled (ADR-0059)', () => {
+    const prompt = buildSystemPrompt({ tools: true, artifacts: true, environment })
+    expect(prompt).toContain('# Session artifacts (@artifacts)')
+    expect(prompt).toContain('@artifacts/notes.md')
+    expect(prompt.indexOf('# Session artifacts')).toBeLessThan(prompt.indexOf('# Safety'))
+    expect(buildSystemPrompt({ tools: true, environment })).not.toContain('# Session artifacts')
+    expect(buildSystemPrompt({ tools: false, artifacts: true, environment })).not.toContain(
+      '# Session artifacts',
+    )
+  })
+
   it('places project instructions after the safety rules (M3-02)', () => {
     const prompt = buildSystemPrompt({
       tools: true,

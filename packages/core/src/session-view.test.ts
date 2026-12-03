@@ -2604,3 +2604,62 @@ describe('reduceSession：目标（ADR-0047）', () => {
     })
   })
 })
+
+describe('artifact.written（ADR-0059）', () => {
+  it('projects artifact metadata and keeps the latest write per path', () => {
+    const sha = (c: string) => c.repeat(64)
+    const ev = stream()
+    const view = reduceAll([
+      ev(
+        'artifact.written',
+        { path: 'notes.md', size: 3, mimeType: 'text/markdown', sha256: sha('a'), source: 'tool' },
+        { turnId: 't1' },
+      ),
+      ev('artifact.written', {
+        path: 'plan.md',
+        size: 10,
+        mimeType: 'text/markdown',
+        sha256: sha('b'),
+        source: 'plan',
+        toolCallId: 'tc1',
+      }),
+      ev(
+        'artifact.written',
+        {
+          path: 'notes.md',
+          size: 5,
+          mimeType: 'text/markdown',
+          sha256: sha('c'),
+          source: 'tool',
+          toolCallId: 'tc2',
+        },
+        { turnId: 't2' },
+      ),
+    ])
+    expect(view.artifacts).toEqual([
+      {
+        path: 'plan.md',
+        size: 10,
+        mimeType: 'text/markdown',
+        sha256: sha('b'),
+        source: 'plan',
+        runId: RUN,
+        updatedAt: 20,
+        seq: 2,
+        toolCallId: 'tc1',
+      },
+      {
+        path: 'notes.md',
+        size: 5,
+        mimeType: 'text/markdown',
+        sha256: sha('c'),
+        source: 'tool',
+        runId: RUN,
+        updatedAt: 30,
+        seq: 3,
+        turnId: 't2',
+        toolCallId: 'tc2',
+      },
+    ])
+  })
+})

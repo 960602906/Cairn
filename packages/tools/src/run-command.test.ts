@@ -185,7 +185,12 @@ describe('run_command', () => {
     const seen: { options?: RunCommandOptions; command?: string } = {}
     const signal = new AbortController().signal
     await exec(
-      { run: fakeRun({}, {}, seen), env: { A: '1' }, tempDir: '/tmp/x' },
+      {
+        run: fakeRun({}, {}, seen),
+        env: { A: '1' },
+        extraEnv: { CAIRN_ARTIFACTS_DIR: '/artifacts' },
+        tempDir: '/tmp/x',
+      },
       { command: 'echo hi', timeoutSeconds: 5 },
       toolContext(fx.root, signal),
     )
@@ -196,6 +201,7 @@ describe('run_command', () => {
       signal,
       collectOutput: false,
       env: { A: '1' },
+      extraEnv: { CAIRN_ARTIFACTS_DIR: '/artifacts' },
       tempDir: '/tmp/x',
     })
     await exec({ run: fakeRun({}, {}, seen) }, { command: 'echo hi' })

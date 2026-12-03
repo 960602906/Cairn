@@ -1100,9 +1100,12 @@ describe('plan (M3-05)', () => {
     markdown: '1. 读 a.ts',
   }
 
-  async function proposed(mode: 'plan' | 'normal' = 'plan') {
+  async function proposed(
+    mode: 'plan' | 'normal' = 'plan',
+    extra: Partial<SessionManagerOptions> = {},
+  ) {
     const { supervisor, hosts } = fakeSupervisor()
-    const { manager } = setup(supervisor, { idleTimeoutMs: 60_000 })
+    const { manager } = setup(supervisor, { idleTimeoutMs: 60_000, ...extra })
     const { sessionId } = manager.create({ projectPath: '/work' })
     manager.prompt({ sessionId, content: text('计划一下'), ...(mode === 'plan' ? { mode } : {}) })
     await flush()
@@ -1172,6 +1175,30 @@ describe('plan (M3-05)', () => {
     await flush()
     expect(host.inputs.at(-1)).toMatchObject({ plan: { planId: 'pl1' } })
     expect(host.inputs.at(-1)).not.toHaveProperty('mode')
+  })
+
+  it('exports a plan snapshot and records it as an artifact when approved (ADR-0059)', async () => {
+    const exportPlanSnapshot = vi.fn(() => ({ path: 'plan.md', size: 42, sha256: 'abc123' }))
+    const { manager, sessionId } = await proposed('plan', { exportPlanSnapshot })
+    manager.approvePlan({ sessionId, planId: 'pl1' })
+    await flush()
+    expect(exportPlanSnapshot).toHaveBeenCalledWith(sessionId, content)
+    expect(published.find((event) => event.type === 'artifact.written')?.payload).toEqual({
+      path: 'plan.md',
+      size: 42,
+      mimeType: 'text/markdown',
+      sha256: 'abc123',
+      source: 'plan',
+    })
+  })
+
+  it('skips the artifact event when no snapshot was exported', async () => {
+    const exportPlanSnapshot = vi.fn(() => undefined)
+    const { manager, sessionId } = await proposed('plan', { exportPlanSnapshot })
+    manager.approvePlan({ sessionId, planId: 'pl1' })
+    await flush()
+    expect(exportPlanSnapshot).toHaveBeenCalled()
+    expect(types()).not.toContain('artifact.written')
   })
 
   it('passes the executed plan snapshot when steering mid-turn', async () => {

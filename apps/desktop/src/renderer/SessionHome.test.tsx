@@ -61,7 +61,12 @@ const view: SessionView = {
   usage: { inputTokens: 20_000, outputTokens: 5_000 },
 }
 
-function installBridge(request: (method: string, params: unknown) => unknown) {
+function installBridge(
+  request: (method: string, params: unknown) => unknown,
+  options: {
+    readonly on?: (name: string, listener: (data: unknown) => void) => () => void
+  } = {},
+) {
   const handler = vi.fn(async (method: string, params: unknown) => {
     try {
       return { ok: true, result: await request(method, params) }
@@ -78,7 +83,7 @@ function installBridge(request: (method: string, params: unknown) => unknown) {
   ;(window as { cairn?: unknown }).cairn = {
     ready: async () => ({ ok: true, result: undefined }),
     request: handler,
-    on: () => () => undefined,
+    on: options.on ?? (() => () => undefined),
   }
   return handler
 }
@@ -88,12 +93,16 @@ function setup({
   projects = [project],
   onOpenFiles = vi.fn(),
   onOpenBackground,
+  onOpenArtifacts,
+  sessionId,
   extraState = {},
 }: {
   homeView?: SessionView
   projects?: readonly ProjectSummary[]
   onOpenFiles?: () => void
   onOpenBackground?: () => void
+  onOpenArtifacts?: () => void
+  sessionId?: string
   extraState?: Record<string, unknown>
 } = {}) {
   const store = createStore<Record<string, unknown>>(() => ({
@@ -105,7 +114,9 @@ function setup({
       <SessionStoreProvider store={store as never}>
         <SessionHome
           view={homeView}
+          {...(sessionId !== undefined ? { sessionId } : {})}
           onOpenFiles={onOpenFiles}
+          {...(onOpenArtifacts !== undefined ? { onOpenArtifacts } : {})}
           {...(onOpenBackground !== undefined ? { onOpenBackground } : {})}
         />
       </SessionStoreProvider>
@@ -276,5 +287,95 @@ describe('SessionHome', () => {
     unmount()
     rejectList?.(new Error('offline'))
     await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+
+  it('shows artifact counts on the home card and refreshes them on changes', async () => {
+    const listeners: ((data: unknown) => void)[] = []
+    let listResult: unknown = {
+      artifacts: [{ path: 'a.md' }, { path: 'b.md' }],
+      attachments: [{ blobRef: 'x' }],
+    }
+    const onOpenArtifacts = vi.fn()
+    installBridge(
+      (method) => {
+        if (method === 'artifact.list') return listResult
+        if (method === 'fs.list') return { entries: [], truncated: false }
+        return {}
+      },
+      {
+        on: (name, listener) => {
+          if (name === 'artifact.changed') listeners.push(listener)
+          return () => undefined
+        },
+      },
+    )
+    setup({ sessionId: 's1', onOpenArtifacts })
+    expect(await screen.findByText('2 个产出 · 1 个附件')).toBeTruthy()
+    expect(listeners).toHaveLength(1)
+
+    await userEvent.click(screen.getByText('产物'))
+    expect(onOpenArtifacts).toHaveBeenCalled()
+
+    // 其他会话的变化不刷新
+    listResult = { artifacts: [{ path: 'c.md' }], attachments: [] }
+    listeners[0]!({ sessionId: 'other' })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(screen.getByText('2 个产出 · 1 个附件')).toBeTruthy()
+
+    // 本会话的变化重新统计
+    listeners[0]!({ sessionId: 's1' })
+    expect(await screen.findByText('1 个产出 · 0 个附件')).toBeTruthy()
+
+    // 返回结构不合法时保留上一次的统计
+    listResult = { artifacts: null }
+    listeners[0]!({ sessionId: 's1' })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(screen.getByText('1 个产出 · 0 个附件')).toBeTruthy()
+  })
+
+  it('falls back to view counts when artifact listing fails and skips without a session', async () => {
+    installBridge((method) => {
+      if (method === 'artifact.list') throw new Error('offline')
+      if (method === 'fs.list') return { entries: [], truncated: false }
+      return {}
+    })
+    const { unmount } = setup({ sessionId: 's1', onOpenArtifacts: vi.fn() })
+    expect(await screen.findByText('暂无产物或附件')).toBeTruthy()
+    unmount()
+
+    // 没有会话 id：不请求产物，卡片按消息里的图片与文件计数
+    const handler = installBridge((method) => {
+      if (method === 'fs.list') return { entries: [], truncated: false }
+      return {}
+    })
+    const withAttachments: SessionView = {
+      ...view,
+      messages: [
+        {
+          role: 'user',
+          messageId: 'm1',
+          runId: 'r1',
+          turnId: 't1',
+          seq: 1,
+          ts: 1,
+          content: [
+            { type: 'image', blobRef: 'x'.repeat(64), mimeType: 'image/png' },
+            {
+              type: 'file',
+              blobRef: 'y'.repeat(64),
+              name: 'a.pdf',
+              mimeType: 'application/pdf',
+              size: 1,
+            },
+          ],
+          mentions: [],
+          skills: [],
+          agents: [],
+        },
+      ],
+    }
+    setup({ sessionId: '', onOpenArtifacts: vi.fn(), homeView: withAttachments })
+    expect(screen.getByText('0 个产出 · 2 个附件')).toBeTruthy()
+    expect(handler).not.toHaveBeenCalledWith('artifact.list', expect.anything(), expect.anything())
   })
 })

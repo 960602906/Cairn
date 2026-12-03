@@ -9,6 +9,7 @@ import {
   CATEGORY_DEFAULTS,
   createPermissionEngine,
   decidePermission,
+  isArtifactWriteRequest,
   PermissionReasonCode,
   presetRules,
   type PermissionGuard,
@@ -353,6 +354,46 @@ describe('预设', () => {
     const user = rule('deny', { path: ['secret/**'] })
     const next = applyPreset([...presetRules('read-only'), user], 'auto')
     expect(next).toEqual([...presetRules('auto'), user])
+  })
+})
+
+describe('会话产物写入（ADR-0059）', () => {
+  const edit = def('edit_file', 'write')
+  const artifactTargets = { paths: ['@artifacts/notes.md'] }
+
+  it('identifies only built-in file writes aimed entirely at @artifacts paths', () => {
+    expect(isArtifactWriteRequest(req(tools.write, artifactTargets))).toBe(true)
+    expect(isArtifactWriteRequest(req(edit, artifactTargets))).toBe(true)
+    const thirdParty = def('write_file', 'write', 'third-party')
+    expect(isArtifactWriteRequest(req(thirdParty, artifactTargets))).toBe(false)
+    expect(isArtifactWriteRequest(req(tools.read, artifactTargets))).toBe(false)
+    expect(isArtifactWriteRequest(req(tools.write))).toBe(false)
+    expect(
+      isArtifactWriteRequest(req(tools.write, { paths: ['@artifacts/a.md', 'src/a.ts'] })),
+    ).toBe(false)
+  })
+
+  it('allows artifact writes by default and ignores preset rules, but keeps user rules', () => {
+    for (const definition of [tools.write, edit]) {
+      for (const mode of ['read-only', 'auto', 'full-access'] as const) {
+        expect(decidePermission(req(definition, artifactTargets), presetRules(mode)).decision).toBe(
+          'allow',
+        )
+      }
+    }
+    expect(decidePermission(req(tools.write, artifactTargets), [])).toEqual({ decision: 'allow' })
+    expect(
+      decidePermission(req(tools.write, artifactTargets), [rule('deny', { tool: 'write_file' })]),
+    ).toMatchObject({
+      decision: 'deny',
+    })
+    // 混入工作区路径后不再享受产物豁免，只读预设照常拦截。
+    expect(
+      decidePermission(
+        req(tools.write, { paths: ['@artifacts/a.md', 'src/a.ts'] }),
+        presetRules('read-only'),
+      ).decision,
+    ).toBe('deny')
   })
 })
 

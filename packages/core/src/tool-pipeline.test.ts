@@ -1149,6 +1149,33 @@ describe('ToolPipeline：改动记录（M1-08b）', () => {
     expect(h.log).toContain('file.changed:{"changeId":"ch1","path":"a.ts","kind":"modify"}')
   })
 
+  it('记录产物写入（带工具调用），发出 artifact.written（ADR-0059）', async () => {
+    const artifact = {
+      path: 'notes.md',
+      size: 12,
+      mimeType: 'text/markdown',
+      sha256: 'a'.repeat(64),
+    }
+    const results: unknown[] = []
+    const h = setup([
+      tool({
+        execute: async (_input, ctx) => {
+          results.push(await ctx.recordArtifact?.(artifact))
+          return { content: text('ok') }
+        },
+      }),
+    ])
+    await createToolPipeline(h.options).run(
+      call({ path: '@artifacts/notes.md' }),
+      signal(),
+      h.observer,
+    )
+    expect(results).toEqual([undefined])
+    expect(h.log).toContain(
+      `artifact.written:${JSON.stringify({ ...artifact, source: 'tool', toolCallId: 'c1' })}`,
+    )
+  })
+
   it('没有配置改动记录时什么也不做；记录失败时交给工具处理，不发出事件', async () => {
     const results: unknown[] = []
     const h = setup([writer(results)])
