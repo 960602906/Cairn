@@ -478,7 +478,7 @@
   "composer.workspace.switching": "Switching…",
   "composer.workspace.pulling": "Pulling…",
   "composer.workspace.pushing": "Pushing…",
-  "composer.workspace.pulled": "Pulled",
+  "composer.workspace.pulled": "Up to date",
   "composer.workspace.pushed": "Pushed",
   "composer.workspace.created": "Created and switched to {{branch}}",
   "composer.workspace.actionFailed": "That did not work",

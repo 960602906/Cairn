@@ -30,7 +30,6 @@ import {
   toggleSidebarShortcut,
 } from './layout/shortcuts.js'
 import { Sidebar } from './layout/Sidebar.js'
-import { TopBar } from './layout/TopBar.js'
 import { useMediaQuery } from './layout/use-media-query.js'
 import { WindowControls } from './layout/WindowControls.js'
 import { readNewSessionProject, writeNewSessionProject } from './composer-drafts.js'
@@ -460,17 +459,15 @@ function Workspace() {
           <ErrorBanner />
           {composing ? (
             <ErrorBoundary variant="area">
-              <>
-                <TopBar>{reveal}</TopBar>
-                <NewSession
-                  initialProjectPath={newChatProjectPath}
-                  onCreatingChange={(creating) => {
-                    creatingSession.current = creating
-                  }}
-                  onOpenSettings={setSettings}
-                  onDone={() => setComposing(false)}
-                />
-              </>
+              <NewSession
+                leading={reveal}
+                initialProjectPath={newChatProjectPath}
+                onCreatingChange={(creating) => {
+                  creatingSession.current = creating
+                }}
+                onOpenSettings={setSettings}
+                onDone={() => setComposing(false)}
+              />
             </ErrorBoundary>
           ) : (
             <ErrorBoundary variant="area" resetKey={activeSessionId}>

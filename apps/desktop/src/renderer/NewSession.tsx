@@ -1,6 +1,6 @@
 /**
  * 新对话首页（对齐 LiveAgent）：上方是应用标志与随时段变化的问候，输入框像对话页一样贴在底部，
- * 工作空间与分支显示在输入框下方。发送时先用当前工作空间创建会话，再把这条输入作为第一轮发送。
+ * 工作空间与分支在顶栏切换。发送时先用当前工作空间创建会话，再把这条输入作为第一轮发送。
  * 还没有工作空间时可以打开本地文件夹。输入 `@` 可以引用所选工作空间里的文件（ADR-0037）。
  *
  * 输入体验与会话内的输入框一致（对齐两者的输入体验）：同样支持 `/plan`、`/goal` 与 `/技能名`、
@@ -15,6 +15,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type ReactNode,
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BUILTIN_CODER_ID, resolveGoalModeIntent } from '@cairn/core'
@@ -72,6 +73,7 @@ import { agentName, localized } from './agents/model.js'
 import { mark, markReady } from './startup-trace.js'
 import { COMPOSER_FOCUS_EVENT, isPlanModeKey } from './layout/shortcuts.js'
 import type { SettingsSection } from './settings/SettingsPage.js'
+import { TopBar } from './layout/TopBar.js'
 import { useSessionStore } from './store-context.js'
 import { WorkspaceGitBar } from './WorkspaceGitBar.js'
 import { CairnMark, cn } from './ui/index.js'
@@ -115,10 +117,13 @@ export function titleFromPrompt(text: string, max = SESSION_TITLE_MAX_LENGTH): s
 
 export function NewSession({
   initialProjectPath,
+  leading,
   onCreatingChange,
   onOpenSettings,
   onDone,
 }: {
+  /** 顶栏最左侧：侧栏收起时的展开与新对话按钮。 */
+  readonly leading?: ReactNode
   /** 从某个工作空间的“新建会话”进入时预先选中的项目路径。 */
   readonly initialProjectPath?: string | undefined
   /**
@@ -666,6 +671,16 @@ export function NewSession({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <TopBar>
+        {leading}
+        <WorkspaceGitBar
+          projectPath={projectPath === '' ? undefined : projectPath}
+          projects={projects}
+          onSelectProject={changeProject}
+          onOpenFolder={() => void chooseFolder()}
+          returnFocus={() => textarea.current?.focus()}
+        />
+      </TopBar>
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-6">
         <div className="relative mb-7 grid size-20 place-items-center">
           <span aria-hidden className="absolute inset-0 rounded-full bg-accent-soft blur-2xl" />
@@ -719,13 +734,6 @@ export function NewSession({
               onHover={setCommandIndex}
             />
           )}
-          <WorkspaceGitBar
-            projectPath={projectPath === '' ? undefined : projectPath}
-            projects={projects}
-            onSelectProject={changeProject}
-            onOpenFolder={() => void chooseFolder()}
-            returnFocus={() => textarea.current?.focus()}
-          />
           <div
             onDragOver={(event) => {
               if (

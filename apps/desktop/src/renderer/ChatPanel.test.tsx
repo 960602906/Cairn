@@ -36,6 +36,53 @@ const model = { providerId: 'fake', modelId: 'fake-1' }
 const limits = { maxStepsPerTurn: 50, maxTurnDurationMs: 1_800_000, maxConsecutiveToolErrors: 5 }
 const text = (t: string) => [{ type: 'text' as const, text: t }]
 
+/** Git 分支条走 `window.cairn`（与真实桌面一致），测试里单独装桥。 */
+function installGitBridge(handler: (method: string, params: Record<string, unknown>) => unknown) {
+  const request = vi.fn(handler)
+  ;(window as { cairn?: unknown }).cairn = {
+    ready: async () => ({ ok: true, result: undefined }),
+    request: async (method: string, params: Record<string, unknown>) => {
+      try {
+        return { ok: true, result: await request(method, params) }
+      } catch (error) {
+        if (error instanceof RpcError) return { ok: false, error: error.toInfo() }
+        return { ok: false, error: { code: 'rpc.internal' } }
+      }
+    },
+    on: () => () => undefined,
+  }
+  return request
+}
+
+function renderActiveChat(
+  gitInfo: () => unknown,
+  view: ReturnType<typeof createSessionView> = createSessionView('s1'),
+) {
+  installGitBridge((method) => (method === 'project.gitInfo' ? gitInfo() : {}))
+  const api = {
+    ready: () => Promise.resolve(),
+    request: async () => ({}),
+    on: () => () => {},
+  } as unknown as MainApi
+  const store = createSessionStore(api)
+  store.setState({
+    activeSessionId: 's1',
+    sessions: [summary('修复登录')],
+    views: { s1: view },
+    awaitingTurn: {},
+    projects: [{ projectId: 'p1', name: 'work', path: '/work', createdAt: 1 }],
+  })
+  render(
+    <I18nextProvider i18n={createI18n('zh-CN')}>
+      <SessionStoreProvider store={store}>
+        <TooltipProvider>
+          <ChatPanel />
+        </TooltipProvider>
+      </SessionStoreProvider>
+    </I18nextProvider>,
+  )
+}
+
 /** 文件树直接走 `window.cairn`，测试里把 store 的请求替身转成桥接响应。 */
 function installFileBridge(request: (method: string, params: unknown) => unknown) {
   ;(window as { cairn?: unknown }).cairn = {
@@ -1978,6 +2025,20 @@ describe('ChatPanel', () => {
     expect(heading?.className).toContain('truncate')
     expect(heading?.className).toContain('basis-0')
     expect(heading?.className).toContain('min-w-0')
+  })
+
+  it('shows the git branch in the top bar instead of above the composer', async () => {
+    renderActiveChat(() => ({ branch: 'main', branches: ['main', 'feature/x'] }))
+    const branch = await screen.findByLabelText('当前分支：main')
+    expect(screen.getByRole('banner').contains(branch)).toBe(true)
+    expect(input().closest('form')?.contains(branch)).toBe(false)
+    expect(screen.queryByRole('button', { name: /^工作空间/ })).toBeNull()
+  })
+
+  it('hides the branch chip when the workspace is not a git repository', async () => {
+    renderActiveChat(() => ({}))
+    await waitFor(() => expect(screen.queryByLabelText(/^当前分支/)).toBeNull())
+    expect(screen.getByRole('banner')).toBeTruthy()
   })
 
   it('stops the running turn', async () => {
