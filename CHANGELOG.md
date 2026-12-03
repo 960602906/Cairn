@@ -9,6 +9,8 @@
 
 - 新增「在终端中打开」：可在右侧工作台首页、工作空间菜单和文件树菜单一键在系统外部终端打开项目根目录或目标目录，支持 macOS（Terminal / iTerm2 / Warp / Ghostty / kitty / Alacritty / WezTerm）、Windows（Windows Terminal / PowerShell / Command Prompt / Alacritty / WezTerm）、Linux 常见终端预设以及自定义命令模板（ADR-0058）。
   Added "Open in terminal" in the right workbench home, workspace menu, and file tree menu, with auto-detection and presets for macOS, Windows, and Linux terminals plus a custom command template in Settings (ADR-0058).
+- 新增会话产物（Artifacts）与右侧工作台「产物」面板：每个会话拥有独立的 `@artifacts/…` 草稿目录（不污染 Git 工作区，支持免审批写入、子运行按 `runs/<runId>/` 归组与计划批准时自动导出 `plan.md` 快照），可在右侧「产物」面板与预览标签统一查看 Agent 产出的文档/图片及用户发送的会话附件，并支持另存到工作区（ADR-0059）。
+  Added per-session `@artifacts/…` scratch directories and the right-workbench Artifacts panel: agents can write temporary docs and assets without polluting the Git workspace (including sub-agent `runs/<runId>/` grouping and automatic `plan.md` snapshots on plan approval), and users can preview Markdown/images/code, browse sent attachments, and save artifacts into the workspace (ADR-0059).
 
 ## [0.1.11] - 2026-12-02
 

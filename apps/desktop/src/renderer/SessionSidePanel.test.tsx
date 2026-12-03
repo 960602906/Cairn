@@ -894,6 +894,43 @@ describe('SessionSidePanel', () => {
     expect(onOpenPanel).toHaveBeenCalledWith('diff', { changeSetId: 'cs1' })
   })
 
+  it('routes @artifacts virtual path tabs to the artifact viewer (ADR-0059)', async () => {
+    const request = vi.fn(async (method: string) => {
+      if (method === 'artifact.read') {
+        return {
+          ok: true,
+          result: {
+            content: {
+              kind: 'text',
+              text: '# 快照',
+              size: 5,
+              truncated: false,
+              mimeType: 'text/markdown',
+            },
+          },
+        }
+      }
+      return { ok: true, result: undefined }
+    })
+    ;(window as { cairn?: unknown }).cairn = {
+      ready: async () => ({ ok: true, result: undefined }),
+      request,
+      on: () => () => undefined,
+    }
+    try {
+      wrap(<Harness initialPanel="file:@artifacts/plan.md" initialTabs={[]} />)
+      const panel = screen.getByRole('dialog', { name: '会话信息' })
+      expect(await within(panel).findByText('快照')).toBeTruthy()
+      expect(request).toHaveBeenCalledWith(
+        'artifact.read',
+        { sessionId: 's1', path: 'plan.md' },
+        undefined,
+      )
+    } finally {
+      delete (window as { cairn?: unknown }).cairn
+    }
+  })
+
   it('collapses to zero width and removes itself from the accessible tree', () => {
     wrap(<Harness open={false} />)
     const panel = screen.getByRole('dialog', { hidden: true })

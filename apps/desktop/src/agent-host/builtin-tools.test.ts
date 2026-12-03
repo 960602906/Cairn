@@ -71,6 +71,13 @@ describe('createBuiltinTools', () => {
     expect(selectShell).toHaveBeenCalledWith('cmd')
   })
 
+  it('hands the artifacts directory to run_command when provided (ADR-0059)', async () => {
+    const register = createBuiltinTools({ binDir: '/bin', selectShell: async () => shell })
+    const registry = createToolRegistry()
+    await register(registry, '/w', 'auto', undefined, '/data/artifacts/s1')
+    expect(registry.get('run_command')).toBeDefined()
+  })
+
   it('uses the real shell selection by default', async () => {
     const register = createBuiltinTools({ binDir: '/bin' })
     const result = await register(createToolRegistry())

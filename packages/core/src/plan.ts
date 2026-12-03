@@ -8,7 +8,7 @@
  */
 import { PlanDocument as PlanDocumentSchema } from '@cairn/protocol'
 import type { PlanDocument } from '@cairn/protocol'
-import type { PermissionGuard } from './permissions.js'
+import { isArtifactWriteRequest, type PermissionGuard } from './permissions.js'
 import { ToolError, ToolErrorCode, type ToolDefinition, type ToolRegistry } from './tools.js'
 import type { RuntimeToolEffect } from './runtime.js'
 
@@ -33,6 +33,7 @@ const CHANGING = new Set(['write', 'execute', 'network'])
 export function planModeGuard(active: () => boolean): PermissionGuard {
   return (request) => {
     if (!active() || !CHANGING.has(request.definition.category)) return undefined
+    if (isArtifactWriteRequest(request)) return undefined
     return {
       effect: 'deny',
       reasonCode: PlanModeReasonCode,

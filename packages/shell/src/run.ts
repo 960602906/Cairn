@@ -76,6 +76,8 @@ export interface RunCommandOptions {
   readonly cwd: string
   /** 子进程的环境变量，默认当前进程的；都会经过 `sanitizeEnv` 清洗。 */
   readonly env?: NodeJS.ProcessEnv
+  /** 清洗后额外注入的受信任环境变量（如 `CAIRN_ARTIFACTS_DIR`）。 */
+  readonly extraEnv?: Readonly<Record<string, string>>
   /** 取消：结束进程树，结果的 `aborted` 为 true。 */
   readonly signal?: ShellAbortSignal
   /** 超时（毫秒），默认 `DEFAULT_COMMAND_TIMEOUT_MS`；0 表示不限时。超时时结束进程树，结果的 `timedOut` 为 true。 */
@@ -129,8 +131,12 @@ export async function runCommand(
   const temp = invocation.tempScript
   if (temp) await fs.writeFile(temp.path, temp.content)
   try {
-    // 先清洗，再加上调用本身需要的变量（cmd 的 CAIRN_SHELL_COMMAND）
-    const env = { ...sanitizeEnv(options.env ?? process.env), ...invocation.env }
+    // 先清洗，再加上受信任的额外变量与调用本身需要的变量（cmd 的 CAIRN_SHELL_COMMAND）
+    const env = {
+      ...sanitizeEnv(options.env ?? process.env),
+      ...options.extraEnv,
+      ...invocation.env,
+    }
     const sandbox = options.sandbox
     if (sandbox && sandbox.policy.profile !== 'danger-full-access') {
       const out: string[] = []

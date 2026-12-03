@@ -15,6 +15,7 @@ import {
 } from '@cairn/protocol'
 import { createMemoryStorage } from '@cairn/storage'
 import type { CredentialCommands } from './credential-store.js'
+import type { ArtifactCommands } from './artifact-service.js'
 import type { AttachmentService } from './attachment-service.js'
 import { createSessionEventService, type SessionEventService } from './event-service.js'
 import type { ProjectCommands } from './project-service.js'
@@ -127,6 +128,10 @@ let activity: ActivityCommands
 let backgroundCommands: CommandCommands
 let mentions: MentionCommands | undefined
 let attachments: AttachmentService | undefined
+let artifacts:
+  | (ArtifactCommands & { subscribe?: (listener: (sessionId: string) => void) => () => void })
+  | undefined
+const artifactListeners = new Set<(sessionId: string) => void>()
 const approvalListeners = new Set<(sessionId: string) => void>()
 const questionListeners = new Set<(sessionId: string) => void>()
 const activityListeners = new Set<() => void>()
@@ -185,7 +190,8 @@ function setup(
   {
     withMentions = true,
     withAttachments = true,
-  }: { withMentions?: boolean; withAttachments?: boolean } = {},
+    withArtifacts = true,
+  }: { withMentions?: boolean; withAttachments?: boolean; withArtifacts?: boolean } = {},
 ) {
   mentions = withMentions
     ? {
@@ -210,6 +216,23 @@ function setup(
         })),
         read: vi.fn(async () => ({ data: 'AAAA' })),
         expand: vi.fn(async () => '<attachment name="a.md"/>'),
+      }
+    : undefined
+  artifacts = withArtifacts
+    ? {
+        list: vi.fn(async () => ({ artifacts: [], attachments: [] })),
+        read: vi.fn(async () => ({
+          content: { kind: 'text' as const, text: 'hi', mimeType: 'text/plain', size: 2 },
+        })),
+        rename: vi.fn(async ({ to }) => ({ path: to })),
+        delete: vi.fn(async () => ({})),
+        reveal: vi.fn(async () => ({})),
+        openExternal: vi.fn(async () => ({})),
+        saveToProject: vi.fn(async ({ targetPath }) => ({ path: targetPath })),
+        subscribe: vi.fn((listener: (sessionId: string) => void) => {
+          artifactListeners.add(listener)
+          return () => artifactListeners.delete(listener)
+        }),
       }
     : undefined
   const storage = createMemoryStorage({ now: () => 1 })
@@ -625,6 +648,7 @@ function setup(
     backgroundCommands,
     mentions,
     attachments,
+    artifacts,
     mcpStatus: () => () => undefined,
   })
   return connectRenderer()
@@ -884,6 +908,86 @@ describe('createRendererGateway: subscribe', () => {
     service.publish([user('s1', 'u3')])
     await vi.advanceTimersByTimeAsync(0)
     expect(pushed.map(seqs)).toEqual([[3]])
+  })
+})
+
+describe('createRendererGateway: artifacts (ADR-0059)', () => {
+  it('artifact.* 转发给产物服务；未启用时报 unavailable', async () => {
+    const { client } = setup()
+    await client.request('artifact.list', { sessionId: 's1' })
+    expect(artifacts!.list).toHaveBeenCalledWith({ sessionId: 's1' })
+    await client.request('artifact.read', { sessionId: 's1', path: 'a.md' })
+    expect(artifacts!.read).toHaveBeenCalledWith({ sessionId: 's1', path: 'a.md' })
+    await client.request('artifact.rename', { sessionId: 's1', from: 'a.md', to: 'b.md' })
+    expect(artifacts!.rename).toHaveBeenCalledWith({ sessionId: 's1', from: 'a.md', to: 'b.md' })
+    await client.request('artifact.delete', { sessionId: 's1', path: 'b.md' })
+    expect(artifacts!.delete).toHaveBeenCalledWith({ sessionId: 's1', path: 'b.md' })
+    await client.request('artifact.reveal', { sessionId: 's1' })
+    expect(artifacts!.reveal).toHaveBeenCalledWith({ sessionId: 's1' })
+    await client.request('artifact.openExternal', { sessionId: 's1', path: 'b.md' })
+    expect(artifacts!.openExternal).toHaveBeenCalledWith({ sessionId: 's1', path: 'b.md' })
+    await client.request('artifact.saveToProject', {
+      sessionId: 's1',
+      path: 'b.md',
+      targetPath: 'docs/b.md',
+    })
+    expect(artifacts!.saveToProject).toHaveBeenCalledWith({
+      sessionId: 's1',
+      path: 'b.md',
+      targetPath: 'docs/b.md',
+    })
+
+    // 未启用产物服务：每个入口都报 unavailable
+    const bare = setup({}, { withArtifacts: false })
+    await expect(bare.client.request('artifact.list', { sessionId: 's1' })).rejects.toMatchObject({
+      code: 'artifact.unavailable',
+    })
+    await expect(
+      bare.client.request('artifact.read', { sessionId: 's1', path: 'a.md' }),
+    ).rejects.toMatchObject({ code: 'artifact.unavailable' })
+    await expect(
+      bare.client.request('artifact.rename', { sessionId: 's1', from: 'a.md', to: 'b.md' }),
+    ).rejects.toMatchObject({ code: 'artifact.unavailable' })
+    await expect(
+      bare.client.request('artifact.delete', { sessionId: 's1', path: 'a.md' }),
+    ).rejects.toMatchObject({ code: 'artifact.unavailable' })
+    await expect(bare.client.request('artifact.reveal', { sessionId: 's1' })).rejects.toMatchObject(
+      {
+        code: 'artifact.unavailable',
+      },
+    )
+    await expect(
+      bare.client.request('artifact.openExternal', { sessionId: 's1', path: 'a.md' }),
+    ).rejects.toMatchObject({ code: 'artifact.unavailable' })
+    await expect(
+      bare.client.request('artifact.saveToProject', {
+        sessionId: 's1',
+        path: 'a.md',
+        targetPath: 'a.md',
+      }),
+    ).rejects.toMatchObject({ code: 'artifact.unavailable' })
+  })
+
+  it('pushes artifact.changed only for subscribed sessions', async () => {
+    const { client } = setup()
+    const changes: unknown[] = []
+    client.on('artifact.changed', (payload) => changes.push(payload))
+
+    // 没有订阅：不推送
+    artifactListeners.forEach((listener) => listener('s1'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(changes).toEqual([])
+
+    await client.request('session.subscribe', { sessionId: 's1', afterSeq: 0 })
+    await vi.advanceTimersByTimeAsync(0)
+    artifactListeners.forEach((listener) => listener('s1'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(changes).toEqual([{ sessionId: 's1' }])
+
+    // 其他会话的变化不推给这个连接
+    artifactListeners.forEach((listener) => listener('s2'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(changes).toHaveLength(1)
   })
 })
 
@@ -1837,6 +1941,24 @@ describe('createRendererGateway: commands and lifecycle', () => {
     expect(other.pushed.map(seqs)).toEqual([[1]])
     expect(connection.subscriptions()).toEqual([])
     await expect(connection.ready).resolves.toBeUndefined()
+  })
+
+  it('ignores notifications that arrive after the connection closes', async () => {
+    const { connection, pushed } = setup()
+    await vi.advanceTimersByTimeAsync(0)
+    connection.close()
+    gateway.openActivitySession('s1')
+    service.publish([delta('s1', 'a', 'late')])
+    const status = await update.check({})
+    for (const listener of approvalListeners) listener('s1')
+    for (const listener of questionListeners) listener('s1')
+    for (const listener of activityListeners) listener()
+    for (const listener of commandListeners) listener('c1')
+    for (const listener of updateListeners) listener(status)
+    for (const listener of autoFixListeners) listener()
+    for (const listener of scheduleListeners) listener()
+    await vi.advanceTimersByTimeAsync(100)
+    expect(pushed).toEqual([])
   })
 
   it('closing the gateway stops all connections', async () => {

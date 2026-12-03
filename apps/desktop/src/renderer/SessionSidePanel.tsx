@@ -11,7 +11,12 @@ import { House, Plus, X } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SessionView } from '@cairn/core'
-import type { SessionStatus } from '@cairn/protocol'
+import {
+  isArtifactVirtualPath,
+  stripArtifactVirtualPrefix,
+  type SessionStatus,
+} from '@cairn/protocol'
+import { ArtifactViewer } from './ArtifactViewer.js'
 import type { FileDiffMode } from './file-changes.js'
 import { FileTypeIcon } from './file-icons.js'
 import { FileViewer } from './FileViewer.js'
@@ -458,6 +463,7 @@ export function SessionSidePanel({
               view={view}
               sessionId={sessionId}
               onOpenFiles={() => openFromHome('files')}
+              onOpenArtifacts={() => openFromHome('artifacts')}
               onOpenBackground={() => openFromHome('background')}
             />
           )}
@@ -479,21 +485,29 @@ export function SessionSidePanel({
               {...(onSelectChangeSet === undefined ? {} : { onSelectChangeSet })}
             />
           )}
-          {panel !== 'home' && isFileTab(panel) && (
-            <FileViewer
-              path={fileTabPath(panel)}
-              view={view}
-              sessionId={sessionId}
-              {...(fileLines[fileTabPath(panel)] !== undefined
-                ? { line: fileLines[fileTabPath(panel)] }
-                : {})}
-              {...(fileModes[fileTabPath(panel)] !== undefined
-                ? { mode: fileModes[fileTabPath(panel)] }
-                : {})}
-              {...(onFileModeChange === undefined ? {} : { onModeChange: onFileModeChange })}
-              onOpenChangeSet={(changeSetId) => onOpenPanel('diff', { changeSetId })}
-            />
-          )}
+          {panel !== 'home' &&
+            isFileTab(panel) &&
+            (isArtifactVirtualPath(fileTabPath(panel)) ? (
+              <ArtifactViewer
+                sessionId={sessionId}
+                path={stripArtifactVirtualPrefix(fileTabPath(panel)) ?? ''}
+                view={view}
+              />
+            ) : (
+              <FileViewer
+                path={fileTabPath(panel)}
+                view={view}
+                sessionId={sessionId}
+                {...(fileLines[fileTabPath(panel)] !== undefined
+                  ? { line: fileLines[fileTabPath(panel)] }
+                  : {})}
+                {...(fileModes[fileTabPath(panel)] !== undefined
+                  ? { mode: fileModes[fileTabPath(panel)] }
+                  : {})}
+                {...(onFileModeChange === undefined ? {} : { onModeChange: onFileModeChange })}
+                onOpenChangeSet={(changeSetId) => onOpenPanel('diff', { changeSetId })}
+              />
+            ))}
           {tabs.includes('files') && (
             <div hidden={panel !== 'files'} className="h-full min-h-0">
               <SessionPanelContent

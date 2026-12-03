@@ -7,6 +7,7 @@ import {
   Activity,
   ArrowUpRight,
   ChevronRight,
+  FileStack,
   FolderTree,
   MoreHorizontal,
   Terminal,
@@ -72,11 +73,13 @@ export function SessionHome({
   view,
   sessionId = '',
   onOpenFiles,
+  onOpenArtifacts,
   onOpenBackground,
 }: {
   readonly view: SessionView | undefined
   readonly sessionId?: string
   readonly onOpenFiles: () => void
+  readonly onOpenArtifacts?: () => void
   readonly onOpenBackground?: () => void
 }) {
   const { t } = useTranslation('session')
@@ -101,6 +104,52 @@ export function SessionHome({
     projectPath === undefined ? '' : lastSegment(projectPath),
   )
   const background = useBackgroundTasks(view, sessionId)
+  const [artifactCounts, setArtifactCounts] = useState<{
+    readonly artifacts: number
+    readonly attachments: number
+  }>()
+
+  const fallbackCounts = useMemo(() => {
+    const artifacts = view?.artifacts?.length ?? 0
+    let attachments = 0
+    for (const msg of view?.messages ?? []) {
+      if (msg.role !== 'user') continue
+      for (const part of msg.content) {
+        if (part.type === 'image' || part.type === 'file') attachments += 1
+      }
+    }
+    return { artifacts, attachments }
+  }, [view?.artifacts, view?.messages])
+
+  useEffect(() => {
+    if (onOpenArtifacts === undefined || sessionId === '') return
+    const api = getMainApi()
+    if (!api) return
+    let alive = true
+    const loadCounts = () => {
+      void api
+        .request('artifact.list', { sessionId })
+        .then((res) => {
+          if (alive && Array.isArray(res?.artifacts) && Array.isArray(res?.attachments)) {
+            setArtifactCounts({
+              artifacts: res.artifacts.length,
+              attachments: res.attachments.length,
+            })
+          }
+        })
+        .catch(() => undefined)
+    }
+    loadCounts()
+    const off = api.on('artifact.changed', (ev) => {
+      if (ev.sessionId === sessionId) loadCounts()
+    })
+    return () => {
+      alive = false
+      off()
+    }
+  }, [onOpenArtifacts, sessionId, fallbackCounts.artifacts, fallbackCounts.attachments])
+
+  const counts = artifactCounts ?? fallbackCounts
 
   useEffect(() => {
     if (project === undefined) {
@@ -207,6 +256,24 @@ export function SessionHome({
             <span className="truncate text-muted">{t('sidePanel.home.terminalHint')}</span>
           )}
         </HomeCard>
+        {onOpenArtifacts !== undefined && (
+          <HomeCard
+            icon={<FileStack />}
+            title={t('sidePanel.artifactsShort')}
+            onClick={onOpenArtifacts}
+          >
+            {counts.artifacts + counts.attachments === 0 ? (
+              <span className="text-faint">{t('sidePanel.home.artifactsEmpty')}</span>
+            ) : (
+              <span className="text-muted">
+                {t('sidePanel.home.artifactsSummary', {
+                  artifacts: counts.artifacts,
+                  attachments: counts.attachments,
+                })}
+              </span>
+            )}
+          </HomeCard>
+        )}
         {onOpenBackground !== undefined && (
           <HomeCard
             icon={<Activity />}

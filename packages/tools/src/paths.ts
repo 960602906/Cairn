@@ -2,6 +2,7 @@
  * Node 版的工作区路径解析（M1-06b 的 `resolveWorkspacePath` + `fs.realpath`）。
  */
 import fs from 'node:fs/promises'
+import nodePath from 'node:path'
 import {
   PathErrorCode,
   pathStyleFor,
@@ -13,6 +14,7 @@ import {
   type ToolContext,
   type WorkspacePath,
 } from '@cairn/core'
+import { stripArtifactVirtualPrefix, toArtifactVirtualPath } from '@cairn/protocol'
 
 export const PATH_STYLE: PathStyle = pathStyleFor(process.platform)
 
@@ -49,6 +51,27 @@ export interface PathResolverOptions {
    * 每次解析时读取，以便每轮换上当前启用的技能。
    */
   readonly readOnlyRoots?: () => readonly string[]
+  /**
+   * 会话独立产物目录（ADR-0059）：支持 `@artifacts` 与 `@artifacts/…` 虚拟前缀，或位于该目录下的绝对路径。
+   */
+  readonly artifactsDir?: string | (() => string | undefined)
+  /**
+   * 子运行写入子目录（如 `runs/<runId>`）：给出时子运行默认写入该子目录，读取根或其他子运行产物时标为只读。
+   */
+  readonly artifactWriteSubdir?: string | (() => string | undefined)
+}
+
+function toVirtualResolution(resolved: PathResolution, readOnly?: boolean): PathResolution {
+  if (!resolved.ok) return resolved
+  const rel = resolved.path.relative === '.' ? '' : resolved.path.relative
+  return {
+    ok: true,
+    path: {
+      absolute: resolved.path.absolute,
+      relative: toArtifactVirtualPath(rel),
+    },
+    ...(readOnly ? { readOnly: true } : {}),
+  }
 }
 
 /** `ToolContext.resolvePath` 的 Node 实现。第二个参数可以是路径风格，或带只读根目录的选项。 */
@@ -59,8 +82,58 @@ export function createPathResolver(
   const options = typeof styleOrOptions === 'string' ? { style: styleOrOptions } : styleOrOptions
   const style = options.style ?? PATH_STYLE
   const readOnlyRoots = options.readOnlyRoots ?? (() => [])
+  const rawArtifactsDir = options.artifactsDir
+  const getArtifactsDir = (): string | undefined =>
+    typeof rawArtifactsDir === 'function' ? rawArtifactsDir() : rawArtifactsDir
+  const rawWriteSubdir = options.artifactWriteSubdir
+  const getWriteSubdir = (): string | undefined => {
+    const val = typeof rawWriteSubdir === 'function' ? rawWriteSubdir() : rawWriteSubdir
+    return val?.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
+  }
   const fsOptions = { style, fs: nodePathFileSystem }
+
+  const resolveArtifactSubpath = async (dir: string, sub: string): Promise<PathResolution> => {
+    const writeSubdir = getWriteSubdir()
+    await fs.mkdir(dir, { recursive: true })
+    if (!writeSubdir) {
+      const resolved = await resolveWorkspacePath(dir, sub === '' ? '.' : sub, fsOptions)
+      return toVirtualResolution(resolved)
+    }
+    // 子运行：`@artifacts` 根指向其专属子目录；`runs/…` 按所属运行区分读写；其余路径若父目录已存在而子目录不存在则只读读取父产物，否则落入子目录。
+    if (sub === '') {
+      await fs.mkdir(nodePath.join(dir, ...writeSubdir.split('/')), { recursive: true })
+      const resolved = await resolveWorkspacePath(dir, writeSubdir, fsOptions)
+      return toVirtualResolution(resolved)
+    }
+    const checkReadOnly = (rel: string) => rel !== writeSubdir && !rel.startsWith(`${writeSubdir}/`)
+    // 先对根产物目录做一次词法与越界校验，拒绝 `@artifacts/../…` 逃逸。
+    const baseCheck = await resolveWorkspacePath(dir, sub, fsOptions)
+    if (!baseCheck.ok) return baseCheck
+    if (sub === 'runs' || sub.startsWith('runs/')) {
+      return toVirtualResolution(baseCheck, checkReadOnly(baseCheck.path.relative))
+    }
+    const childRoot = nodePath.join(dir, ...writeSubdir.split('/'))
+    await fs.mkdir(childRoot, { recursive: true })
+    const inChild = await resolveWorkspacePath(childRoot, sub, fsOptions)
+    if (!inChild.ok) return inChild
+    const childRel =
+      inChild.path.relative === '.' ? writeSubdir : `${writeSubdir}/${inChild.path.relative}`
+    const scopedCandidate = await resolveWorkspacePath(dir, childRel, fsOptions)
+    if (!scopedCandidate.ok) return scopedCandidate
+    const scopedExists = await nodePathFileSystem.exists(scopedCandidate.path.absolute)
+    if (!scopedExists && (await nodePathFileSystem.exists(baseCheck.path.absolute))) {
+      return toVirtualResolution(baseCheck, true)
+    }
+    return toVirtualResolution(scopedCandidate)
+  }
+
   return async (input) => {
+    const artifactSub = stripArtifactVirtualPrefix(input)
+    if (artifactSub !== undefined) {
+      const dir = getArtifactsDir()
+      if (!dir) return { ok: false, code: PathErrorCode.OutsideWorkspace }
+      return resolveArtifactSubpath(dir, artifactSub)
+    }
     const primary = await resolveWorkspacePath(workspaceRoot, input, fsOptions)
     const roots = readOnlyRoots()
     if (primary.ok) {
@@ -71,6 +144,18 @@ export function createPathResolver(
       return primary
     }
     if (primary.code !== PathErrorCode.OutsideWorkspace) return primary
+    const artifactsDir = getArtifactsDir()
+    if (artifactsDir) {
+      await fs.mkdir(artifactsDir, { recursive: true })
+      const inArtifacts = await resolveWorkspacePath(artifactsDir, input, fsOptions)
+      if (inArtifacts.ok) {
+        const writeSubdir = getWriteSubdir()
+        const rel = inArtifacts.path.relative
+        const readOnly =
+          writeSubdir !== undefined && rel !== writeSubdir && !rel.startsWith(`${writeSubdir}/`)
+        return toVirtualResolution(inArtifacts, readOnly)
+      }
+    }
     for (const root of roots) {
       const extra = await resolveWorkspacePath(root, input, fsOptions)
       if (extra.ok) return { ok: true, path: extra.path, readOnly: true }

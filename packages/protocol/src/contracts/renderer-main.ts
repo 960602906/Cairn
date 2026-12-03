@@ -16,6 +16,7 @@ import {
   SESSION_TITLE_MAX_LENGTH,
 } from '../limits.js'
 import { AppInfo, AppLicenses } from '../app-info.js'
+import { ArtifactContent, ArtifactListResult } from '../artifacts.js'
 import { FileChangeSummary, FileContent } from '../changes.js'
 import { ActivityDecision, ActivityListResult } from '../activity.js'
 import { CheckpointId, CheckpointRestorePlan, CheckpointSummary } from '../checkpoints.js'
@@ -684,6 +685,49 @@ export const MainForRenderer = defineSide({
         path: z.string().max(4096).optional(),
       }),
       result: z.object({}),
+    },
+    /** 列出会话产物（合并事件归因与磁盘扫描）及用户发送的会话附件（ADR-0059）。 */
+    'artifact.list': {
+      params: z.object({ sessionId: Id }),
+      result: ArtifactListResult,
+    },
+    /** 读取会话产物内容（文本、图片 data URL 或二进制元信息）。 */
+    'artifact.read': {
+      params: z.object({ sessionId: Id, path: z.string().min(1).max(4096) }),
+      result: z.object({ content: ArtifactContent }),
+    },
+    /** 重命名会话产物；只读快照（如 `plan.md`）或冲突时报 `artifact.*`。 */
+    'artifact.rename': {
+      params: z.object({
+        sessionId: Id,
+        from: z.string().min(1).max(4096),
+        to: z.string().min(1).max(4096),
+      }),
+      result: z.object({ path: z.string() }),
+    },
+    /** 删除会话产物。 */
+    'artifact.delete': {
+      params: z.object({ sessionId: Id, path: z.string().min(1).max(4096) }),
+      result: z.object({}),
+    },
+    /** 在系统文件管理器中显示产物目录或某个产物文件。 */
+    'artifact.reveal': {
+      params: z.object({ sessionId: Id, path: z.string().max(4096).optional() }),
+      result: z.object({}),
+    },
+    /** 用系统默认应用打开产物（例如 HTML / PDF）。 */
+    'artifact.openExternal': {
+      params: z.object({ sessionId: Id, path: z.string().min(1).max(4096) }),
+      result: z.object({}),
+    },
+    /** 将产物另存到关联项目的指定相对路径（已存在时不覆盖，报 `artifact.conflict`）。 */
+    'artifact.saveToProject': {
+      params: z.object({
+        sessionId: Id,
+        path: z.string().min(1).max(4096),
+        targetPath: z.string().min(1).max(4096),
+      }),
+      result: z.object({ path: z.string() }),
     },
     /**
      * 保存一个粘贴 / 拖入的附件（ADR-0052）。`data` 是 base64，按内容寻址写入 blob 存储，
@@ -1911,6 +1955,8 @@ export const MainForRenderer = defineSide({
     'autofix.changed': z.object({}),
     /** 定时任务或运行状态有变化（ADR-0053）；界面重新读取 `schedule.list`。 */
     'schedule.changed': z.object({}),
+    /** 会话产物目录发生变化（`fs.watch` 或操作后，ADR-0059）；界面重新读取 `artifact.list`。 */
+    'artifact.changed': z.object({ sessionId: Id }),
   },
 })
 

@@ -62,6 +62,7 @@ import {
 } from './security.js'
 import { createBlobStore } from './services/blob-store.js'
 import { createAttachmentService } from './services/attachment-service.js'
+import { createArtifactService } from './services/artifact-service.js'
 import { createActivityNotifier } from './services/activity-notifier.js'
 import { createActivityService } from './services/activity-service.js'
 import { createChangeService } from './services/change-service.js'
@@ -332,6 +333,17 @@ const inspect = createInspectService({ storage, events })
 const blobs = createBlobStore(paths.blobs)
 /** 图片附件（ADR-0052）：输入框里粘贴的截图按内容寻址存进 blob 存储，发送时再交给宿主。 */
 const attachments = createAttachmentService(blobs)
+/** 会话独立产物目录（ADR-0059）：`<paths.artifacts>/<sessionId>`。 */
+const artifacts = createArtifactService({
+  artifactsRoot: paths.artifacts,
+  storage,
+  events,
+  blobs,
+  revealPath: (target) => shell.showItemInFolder(target),
+  openExternalPath: async (target) => {
+    await shell.openPath(target)
+  },
+})
 /** 改动记录（M1-08b）：宿主报告的改动写入 blob 存储与数据库；界面列出与撤销。 */
 const changes = createChangeService({
   storage,
@@ -736,6 +748,7 @@ const supervisor = createHostSupervisor({
   resolveSandbox: () => sandbox.hostInit(),
   // 检查点（M1-12b）：每个项目一个影子仓库，会话各用自己的引用
   resolveCheckpoints: (sessionId) => checkpointLocation(paths.checkpoints, storage, sessionId),
+  resolveArtifactsDir: (sessionId) => artifacts.sessionDir(sessionId),
   // 检查点使用的 Git（M5-03）：宿主按同一个定位结果打开影子仓库
   resolveGit: () =>
     gitLocation.available
@@ -913,7 +926,11 @@ const sessions = createSessionManager({
   },
   isLocked: (sessionId) => changes.isReverting(sessionId) || checkpoints.isRestoring(sessionId),
   finishGoalBudget: (sessionId) => goals?.finishBudget(sessionId),
-  onSessionDeleted: (sessionId) => goals?.forget(sessionId),
+  onSessionDeleted: (sessionId) => {
+    goals?.forget(sessionId)
+    artifacts.removeSessionArtifacts(sessionId)
+  },
+  exportPlanSnapshot: (sessionId, content) => artifacts.exportPlanSnapshot(sessionId, content),
   summarize: (sessionId, transcript) => compaction.summarize(sessionId, transcript),
   contextBudget: (sessionId) => {
     const session = storage.sessions.get(sessionId)
@@ -1143,6 +1160,7 @@ const gateway = createRendererGateway({
   files,
   mentions: createMentionService({ storage, listFiles: ripgrepFileLister(ripgrepPath) }),
   attachments,
+  artifacts,
   settings: {
     get: () => settings.get(),
     // 切换权限模式后，运行中的宿主改用新的预设
@@ -1585,6 +1603,7 @@ app.on('before-quit', (event) => {
   compaction.stop()
   goals?.stop()
   activityNotifier.close()
+  artifacts.dispose()
   gateway.close()
   autoFix.stop()
   schedule.stop()

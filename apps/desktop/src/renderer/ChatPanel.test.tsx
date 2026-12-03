@@ -276,6 +276,7 @@ describe('ChatPanel', () => {
     await userEvent.click(within(panel).getByRole('button', { name: '打开其他面板' }))
     expect(screen.getAllByRole('menuitem').map((item) => item.textContent?.trim())).toEqual([
       '文件',
+      '产物',
       '后台',
       '记忆',
     ])

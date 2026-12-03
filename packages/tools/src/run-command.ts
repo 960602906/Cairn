@@ -59,6 +59,8 @@ export interface RunCommandToolOptions {
   readonly tempDir?: string
   /** 子进程环境变量的来源（会被清洗），默认当前进程的。 */
   readonly env?: NodeJS.ProcessEnv
+  /** 清洗后额外注入的环境变量（如 `CAIRN_ARTIFACTS_DIR`）。 */
+  readonly extraEnv?: Readonly<Record<string, string>>
   /** 测试用：替换执行函数。 */
   readonly run?: typeof runCommand
   /**
@@ -361,6 +363,7 @@ export function createRunCommandTool(
         onStdout: onOutput(stdout, 'stdout'),
         onStderr: onOutput(stderr, 'stderr'),
         ...(options.env ? { env: options.env } : {}),
+        ...(options.extraEnv ? { extraEnv: options.extraEnv } : {}),
         ...(options.tempDir ? { tempDir: options.tempDir } : {}),
         ...(sandbox ? { sandbox } : {}),
       }

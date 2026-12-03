@@ -89,6 +89,15 @@ export interface ToolFileChange {
   readonly removed: number
 }
 
+/** 会话产物写入记录（ADR-0059）：写向 `@artifacts/…` 时交给 `ToolContext.recordArtifact`。 */
+export interface ToolArtifactWrite {
+  /** 相对会话产物目录的路径（不含 `@artifacts/` 前缀）。 */
+  readonly path: string
+  readonly size: number
+  readonly mimeType: string
+  readonly sha256: string
+}
+
 /** 工具执行时可用的一切；工具不能绕过它直接访问外部资源。 */
 export interface ToolContext {
   /** 工作区根目录（绝对路径）。 */
@@ -112,6 +121,8 @@ export interface ToolContext {
    * 记录失败时抛出，文件本身已经改动，工具应在结果中说明而不是报告失败。
    */
   recordChange(change: ToolFileChange): Promise<void>
+  /** 记录写入 `@artifacts/…` 的产物（ADR-0059），发出 `artifact.written` 事件。 */
+  recordArtifact?(artifact: ToolArtifactWrite): Promise<void>
   /**
    * 向用户提问并等待回答（`ask_user`）。没有提供时（例如委派子运行）返回 undefined，
    * 工具应报不可用。`toolCallId` 与取消信号由流水线补上。

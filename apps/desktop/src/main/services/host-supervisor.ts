@@ -89,6 +89,7 @@ export type HostInit = Omit<
   | 'mcpTools'
   | 'agentDefinition'
   | 'sandbox'
+  | 'artifactsDir'
 >
 
 /** 命令沙箱的初始化配置（M5-04）；由沙箱服务解析，随 `host.init` 下发。 */
@@ -193,6 +194,8 @@ export interface HostSupervisorOptions {
   readonly resolveShell?: () => ShellPreference | undefined
   /** 会话的检查点位置（M1-12b）；省略或返回 undefined 时宿主不创建检查点。 */
   readonly resolveCheckpoints?: (sessionId: string) => HostCheckpointLocation | undefined
+  /** 会话的独立产物目录（ADR-0059）；提供后下发给宿主启用 `@artifacts/…`。 */
+  readonly resolveArtifactsDir?: (sessionId: string) => string | undefined
   /** 检查点使用的 Git（M5-03）；省略时不传，宿主用 PATH 中的 `git`。 */
   readonly resolveGit?: () => HostGit | undefined
   /** 命令沙箱（M5-04）；省略时不传，宿主按平台不支持处理。 */
@@ -763,11 +766,13 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
         const agentDefinition = options.resolveAgentDefinition?.(init.agent, sessionId)
         const credential = await options.resolveCredential?.(init.model)
         const autoFix = await options.resolveAutoFix?.(sessionId)
+        const artifactsDir = options.resolveArtifactsDir?.(sessionId)
         await endpoint.request(
           'host.init',
           {
             ...init,
             ...(autoFix ? { autoFix } : {}),
+            ...(artifactsDir ? { artifactsDir } : {}),
             ...(agentDefinition ? { agentDefinition } : {}),
             ...(credential ? { credential: { apiKey: credential.apiKey } } : {}),
             ...(modelConfig ? { modelConfig } : {}),

@@ -19,6 +19,7 @@
  */
 import {
   type AgentDefinitionRef,
+  type ArtifactSource,
   type RunAgentRef,
   type ContentPart,
   type ErrorInfo,
@@ -324,6 +325,20 @@ export interface RestoreView {
   readonly ts: number
 }
 
+/** 会话产物写入投影（`artifact.written`，ADR-0059）：同一路径保留最新一次写入元信息。 */
+export interface ArtifactRecordView {
+  readonly path: string
+  readonly size: number
+  readonly mimeType: string
+  readonly sha256: string
+  readonly source: ArtifactSource
+  readonly runId: string
+  readonly turnId?: string
+  readonly toolCallId?: string
+  readonly updatedAt: number
+  readonly seq: number
+}
+
 /** 计划里的一步（M3-05）。状态从 `pending` 起，由 `plan.step.updated` 推进。 */
 export interface PlanStepView {
   readonly id: string
@@ -590,6 +605,8 @@ export interface SessionView {
   readonly reviewLoops: readonly ReviewLoopView[]
   /** 会话里执行过的流水线（M7-08），按发生顺序。 */
   readonly pipelineRuns: readonly PipelineView[]
+  /** 由事件记录的会话产物元信息（ADR-0059）；有写入后出现，按路径去重保留最新项。 */
+  readonly artifacts?: readonly ArtifactRecordView[]
 }
 
 /** 当前未结束的目标（`active` 或 `paused`）。 */
@@ -1563,6 +1580,25 @@ function apply(view: SessionView, event: PersistedEvent): SessionView | undefine
       return remaining.length === view.memoryProposals.length
         ? undefined
         : { ...view, memoryProposals: remaining }
+    }
+
+    case 'artifact.written': {
+      const { path, size, mimeType, sha256, source, toolCallId } = event.payload
+      const record: ArtifactRecordView = {
+        path,
+        size,
+        mimeType,
+        sha256,
+        source,
+        runId: event.runId,
+        updatedAt: event.ts,
+        seq: event.seq,
+        ...(event.turnId === undefined ? {} : { turnId: event.turnId }),
+        ...(toolCallId === undefined ? {} : { toolCallId }),
+      }
+      const previous = view.artifacts ?? []
+      const filtered = previous.filter((item) => item.path !== path)
+      return { ...view, artifacts: [...filtered, record] }
     }
 
     case 'session.brief.updated': {

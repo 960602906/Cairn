@@ -19,6 +19,8 @@ export interface AppPaths {
   readonly data: string
   readonly database: string
   readonly blobs: string
+  /** 会话独立产物目录根（ADR-0059）：`<root>/artifacts/<sessionId>`。 */
+  readonly artifacts: string
   readonly checkpoints: string
   /** 隔离工作区（M4-08）：`<root>/worktrees/<sessionId>/<runId>`。 */
   readonly worktrees: string
@@ -55,6 +57,7 @@ export function resolveAppPaths({ appData, dev, env = {} }: ResolveAppPathsOptio
     data,
     database: join(data, 'cairn.db'),
     blobs: join(data, 'blobs'),
+    artifacts: join(root, 'artifacts'),
     checkpoints: join(root, 'checkpoints'),
     worktrees: join(root, 'worktrees'),
     autoFixWorktrees: join(root, 'autofix-worktrees'),
@@ -74,6 +77,7 @@ export function requiredDirectories(paths: AppPaths): readonly string[] {
     paths.root,
     paths.data,
     paths.blobs,
+    paths.artifacts,
     paths.checkpoints,
     paths.worktrees,
     paths.updateBackups,

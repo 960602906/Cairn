@@ -734,6 +734,19 @@ describe('startHost', () => {
     expect(host.inits).toEqual([{ ...init, checkpoints }])
   })
 
+  it('passes the session artifacts directory in host.init (ADR-0059)', async () => {
+    const host = fakeHost()
+    const resolveArtifactsDir = vi.fn(() => '/data/artifacts/s1')
+    const { supervisor } = setup(host, { resolveArtifactsDir })
+    await supervisor.startHost(init)
+    expect(resolveArtifactsDir).toHaveBeenCalledWith(init.sessionId)
+    expect(host.inits).toEqual([{ ...init, artifactsDir: '/data/artifacts/s1' }])
+
+    const none = fakeHost()
+    await setup(none, { resolveArtifactsDir: () => undefined }).supervisor.startHost(init)
+    expect(none.inits).toEqual([init])
+  })
+
   it('passes the located Git runtime in host.init (M5-03)', async () => {
     const host = fakeHost()
     const git = {
