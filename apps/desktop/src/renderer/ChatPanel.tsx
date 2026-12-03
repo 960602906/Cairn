@@ -48,6 +48,7 @@ import {
   toggleWorkbenchShortcut,
 } from './layout/shortcuts.js'
 import { TopBar } from './layout/TopBar.js'
+import { WorkspaceGitBar } from './WorkspaceGitBar.js'
 import { ChangeCounts } from './DiffCard.js'
 import { cn, IconButton } from './ui/index.js'
 
@@ -413,6 +414,10 @@ export function ChatPanel({
               </svg>
               <span className="max-w-[220px] truncate">{project}</span>
             </span>
+            <WorkspaceGitBar
+              projectPath={path}
+              returnFocus={() => window.dispatchEvent(new Event(COMPOSER_FOCUS_EVENT))}
+            />
             <span aria-hidden className="shrink-0 text-faint">
               /
             </span>

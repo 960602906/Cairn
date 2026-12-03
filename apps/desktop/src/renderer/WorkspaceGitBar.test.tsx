@@ -53,6 +53,13 @@ afterEach(() => {
 })
 
 describe('WorkspaceGitBar', () => {
+  it('lays out as a top-bar chip row without composer margin', () => {
+    const { container } = render(view('/work/src', { onSelectProject: vi.fn() }))
+    const group = container.querySelector('[role="group"]')
+    expect(group?.className).toContain('no-drag')
+    expect(group?.className).not.toContain('mb-1.5')
+  })
+
   it('shows the workspace with its material folder icon in a new session', async () => {
     const { container } = render(view('/work/src', { onSelectProject: vi.fn() }))
 

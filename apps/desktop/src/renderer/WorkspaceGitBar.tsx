@@ -1,11 +1,11 @@
 /**
- * 输入框上方的上下文条：工作空间、Git 分支与分支的常用操作。
+ * 顶栏的工作空间 / Git 分支上下文：工作空间、分支下拉与常用 Git 操作。
  *
  * 新对话页（传了 `onSelectProject`）显示「工作空间 · 分支」两个下拉：工作空间菜单切换项目、
  * 选择文件夹；分支菜单切换分支，并提供新建、拉取（只接受快进）与推送。对话页的项目已在顶栏
- * 面包屑里，这里只保留分支；不是 Git 仓库或读取失败时整条不出现，免得在输入框上方留一行
- * 悬空的文字。窗口重新获得焦点时刷新一次，用户在外面的终端切换分支后回来即可看到。操作结果
- * 以一行 `role="status"` 文字短暂显示，失败显示 Git 的说明。
+ * 面包屑里，这里只保留分支；不是 Git 仓库或读取失败时整条不出现。窗口重新获得焦点时刷新一次，
+ * 用户在外面的终端切换分支后回来即可看到。操作结果以一行 `role="status"` 简短显示（顶栏里
+ * 限宽截断，避免挤掉会话标题），失败显示 Git 的说明。
  */
 import {
   ArrowDownToLine,
@@ -286,7 +286,7 @@ export function WorkspaceGitBar({
       role="group"
       aria-label={t('composer.workspace.label')}
       aria-busy={busy !== undefined || undefined}
-      className="mb-1.5 flex min-w-0 items-center gap-1 px-1"
+      className="no-drag flex min-w-0 shrink-0 items-center gap-1"
     >
       {switchable && (
         <DropdownMenu
@@ -308,7 +308,7 @@ export function WorkspaceGitBar({
           </DropdownMenuTrigger>
           <DropdownMenuContent
             align="start"
-            side="top"
+            side="bottom"
             className="max-h-80 w-64 overflow-y-auto"
             onInteractOutside={() => {
               interactedOutside.current = true
@@ -359,7 +359,7 @@ export function WorkspaceGitBar({
           </DropdownMenuTrigger>
           <DropdownMenuContent
             align="start"
-            side="top"
+            side="bottom"
             className="w-64"
             onInteractOutside={() => {
               interactedOutside.current = true
@@ -431,7 +431,11 @@ export function WorkspaceGitBar({
       )}
 
       {busyText !== '' && (
-        <span role="status" className="min-w-0 truncate text-note text-muted">
+        <span
+          role="status"
+          title={busyText}
+          className="max-w-[9rem] shrink-0 truncate text-note text-muted"
+        >
           {busyText}
         </span>
       )}
@@ -440,7 +444,7 @@ export function WorkspaceGitBar({
           role={notice.tone === 'error' ? 'alert' : 'status'}
           title={notice.text}
           className={cn(
-            'min-w-0 flex-1 truncate text-note',
+            'max-w-[9rem] shrink-0 truncate text-note',
             notice.tone === 'error' ? 'text-danger' : 'text-ok',
           )}
         >

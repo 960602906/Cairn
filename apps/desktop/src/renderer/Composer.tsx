@@ -71,7 +71,6 @@ import type { SessionPanel } from './SessionPanels.js'
 import type { SettingsSection } from './settings/SettingsPage.js'
 import { useSessionStore } from './store-context.js'
 import { cn } from './ui/index.js'
-import { WorkspaceGitBar } from './WorkspaceGitBar.js'
 
 export { ModeMenu }
 export { ModelPicker }
@@ -901,7 +900,6 @@ export function Composer({
             onHover={setCommandIndex}
           />
         )}
-        <WorkspaceGitBar projectPath={projectPath} returnFocus={() => textarea.current?.focus()} />
         <form
           onSubmit={submit}
           onClick={(e) => {
