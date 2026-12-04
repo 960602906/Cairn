@@ -303,7 +303,7 @@ describe('createThemeCatalogService', () => {
 
     expect(
       (await rejection(() => catalog.install({ id: 'a', sha256: '0'.repeat(64) })))?.code,
-    ).toBe('providers.catalog.changed')
+    ).toBe('providers.catalog.already_installed')
     expect(
       (await rejection(() => catalog.install({ id: 'absent', sha256: '0'.repeat(64) })))?.code,
     ).toBe('providers.catalog.not_found')

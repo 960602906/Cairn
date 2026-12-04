@@ -5,7 +5,7 @@
  *   一步到位，不再弹选择框；复制其他 Agent 走列表行进入编辑器后的「复制」。
  * - 列表与编辑器沿用 `agents/` 下的组件，只负责列表 ↔ 编辑器切换。
  */
-import type { AgentSummary, ErrorInfo } from '@cairn/protocol'
+import type { ErrorInfo } from '@cairn/protocol'
 import { Bot, Plus } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -25,13 +25,13 @@ export function AgentsSettings() {
   const syncAgentCatalog = useSessionStore((s) => s.syncAgentCatalog)
   /** `undefined` 为列表；`'new'` 为空白草稿；其他为 Agent id。 */
   const [open, setOpen] = useState<string | 'new' | undefined>(undefined)
-  const [installedAgents, setInstalledAgents] = useState<readonly AgentSummary[]>([])
+  const loadAgentPlugins = useSessionStore((s) => s.loadAgentPlugins)
   const [catalogError, setCatalogError] = useState<ErrorInfo | undefined>()
 
-  const loadAgents = useCallback(async () => {
-    const agents = await refreshAgents({ includeArchived: true })
-    setInstalledAgents(agents ?? [])
-  }, [refreshAgents])
+  const reloadMarketplace = useCallback(async () => {
+    await refreshAgents({ includeArchived: true })
+    await loadAgentPlugins()
+  }, [loadAgentPlugins, refreshAgents])
 
   const syncCatalog = useCallback(async () => {
     const outcome = await syncAgentCatalog()
@@ -43,9 +43,11 @@ export function AgentsSettings() {
   }, [syncAgentCatalog])
 
   useEffect(() => {
-    void syncCatalog()
-    void loadAgents()
-  }, [loadAgents, syncCatalog])
+    void (async () => {
+      await syncCatalog()
+      await reloadMarketplace()
+    })()
+  }, [reloadMarketplace, syncCatalog])
 
   const create = async (mode: 'blank' | 'copy') => {
     if (mode === 'blank') {
@@ -67,10 +69,7 @@ export function AgentsSettings() {
             description={t('section.agents.description')}
           />
           <div className="flex shrink-0 items-center gap-2 pt-1">
-            <AgentMarketButton
-              installedAgents={installedAgents}
-              onInstalled={() => void loadAgents()}
-            />
+            <AgentMarketButton onInstalled={() => void reloadMarketplace()} />
             <Button variant="ghost" onClick={() => void create('blank')}>
               {ta('new.blank')}
             </Button>

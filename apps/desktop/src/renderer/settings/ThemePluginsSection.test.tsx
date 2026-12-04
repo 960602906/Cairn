@@ -273,7 +273,7 @@ describe('ThemePluginsSection', () => {
     await waitFor(() => expect(screen.queryByText('安装主题插件「Prism Optical」')).toBeNull())
     cleanup()
 
-    // Reinstall state (same version), refresh button, and unmatched themePlugin fallback in ThemeSync
+    // Same-version install state, refresh button, and unmatched themePlugin fallback in ThemeSync
     const sameVersionCatalog: ProviderCatalogItem[] = [{ ...CATALOG_ITEMS[0]!, version: '1.0.0' }]
     setup({
       plugins: [OFFICIAL_PLUGIN],
@@ -282,8 +282,9 @@ describe('ThemePluginsSection', () => {
     })
     await user.click(screen.getByRole('button', { name: '主题市场' }))
     const market = await screen.findByRole('dialog')
-    const reinstall = await within(market).findByRole('button', { name: '安装 Prism Optical' })
-    expect(reinstall.textContent).toContain('重新安装')
+    const installed = await within(market).findByRole('button', { name: '安装 Prism Optical' })
+    expect(installed.textContent).toContain('已安装')
+    expect((installed as HTMLButtonElement).disabled).toBe(true)
   }, 20_000)
 
   it('clears single-mode theme plugin when selecting built-in theme, but preserves adaptive theme', async () => {

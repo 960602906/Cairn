@@ -9,6 +9,7 @@ import {
   PluginCatalogMarket,
   type PluginCatalogMarketLabels,
 } from '../catalog/PluginCatalogMarket.js'
+import { catalogRowAction, exactCatalogVersionSame } from '../catalog/catalog-install-state.js'
 import { DEFAULT_DARK_SWATCHES, DEFAULT_LIGHT_SWATCHES } from '@cairn/core'
 import type {
   ErrorInfo,
@@ -249,6 +250,9 @@ function OfficialThemeCatalog({
 
   const show = async (item: ProviderCatalogItem) => {
     setDialogError(undefined)
+    const installed = installedById.get(item.id)
+    const action = catalogRowAction(installed, item.version, exactCatalogVersionSame)
+    if (action === 'installed') return
     const outcome = await previewPlugin(item.id)
     if (!outcome.ok) {
       setDialogError(outcome.error)
@@ -296,8 +300,7 @@ function OfficialThemeCatalog({
       }
       renderRow={(item, { busy, onAction }) => {
         const existing = installedById.get(item.id)
-        const hasUpdate =
-          existing !== undefined && item.version !== undefined && existing.version !== item.version
+        const action = catalogRowAction(existing, item.version, exactCatalogVersionSame)
         const group = item.source
         return (
           <div className="flex items-center gap-2.5 rounded-[9px] bg-sunk px-2.5 py-2">
@@ -316,9 +319,9 @@ function OfficialThemeCatalog({
                   </span>
                 )}
                 {group === 'official' && <OriginBadge origin="official" />}
-                {existing !== undefined && (
+                {action !== 'install' && (
                   <Badge tone="paper" size="xs">
-                    {hasUpdate
+                    {action === 'update'
                       ? t('general.themePlugins.catalogUpdate')
                       : t('providers.catalog.installed')}
                   </Badge>
@@ -331,16 +334,16 @@ function OfficialThemeCatalog({
             </span>
             <Button
               size="sm"
-              disabled={busy}
+              disabled={busy || action === 'installed'}
               aria-label={t('providers.catalog.details', { name: item.name })}
-              onClick={onAction}
+              onClick={action === 'installed' ? undefined : onAction}
             >
               {busy && <Spinner />}
-              {existing === undefined
+              {action === 'install'
                 ? t('general.themePlugins.catalogInstall')
-                : hasUpdate
+                : action === 'update'
                   ? t('general.themePlugins.catalogUpdate')
-                  : t('general.themePlugins.catalogReinstall')}
+                  : t('providers.catalog.installed')}
             </Button>
           </div>
         )

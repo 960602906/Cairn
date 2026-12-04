@@ -99,6 +99,8 @@ export type AgentCatalogList = z.output<Requests['agentCatalog.list']['result']>
 export type AgentCatalogPreview = z.output<Requests['agentCatalog.preview']['result']>
 export type AgentCatalogSync = z.output<Requests['agentCatalog.sync']['result']>
 export type AgentPluginInstall = z.output<Requests['agentPlugin.install']['result']>
+export type AgentPluginList = z.output<Requests['agentPlugin.list']['result']>
+export type TeamPluginList = z.output<Requests['teamPlugin.list']['result']>
 /** 已安装的主题插件与官方主题目录。 */
 export type ThemePluginList = z.output<Requests['themePlugin.list']['result']>
 export type ThemePluginInstall = z.output<Requests['themePlugin.install']['result']>
@@ -171,6 +173,8 @@ export interface SessionState {
   readonly providerPlugins: ProviderPluginList | undefined
   /** 已安装的主题插件；读取之前为 undefined。 */
   readonly themePlugins: ThemePluginList | undefined
+  readonly agentPlugins: AgentPluginList | undefined
+  readonly teamPlugins: TeamPluginList | undefined
   /** 应用版本与构建信息（M5-01）；关于页读取之前为 undefined。 */
   readonly appInfo: AppInfo | undefined
   /** 自动更新状态（M5-07）；更新设置与提示读取之前为 undefined。 */
@@ -545,6 +549,8 @@ export interface SessionActions {
   previewTeamCatalogPlugin(id: string): Promise<Outcome<TeamCatalogPreview>>
   /** 安装预览过的目录团队插件，成功后刷新团队列表。 */
   installTeamCatalogPlugin(id: string, sha256: string): Promise<Outcome<TeamPluginInstall>>
+  /** 读取已安装的团队模板插件，结果保存在 `teamPlugins`。 */
+  loadTeamPlugins(): Promise<TeamPluginList | undefined>
   /** 用系统对话框选择团队插件文件；取消或失败时返回 undefined。 */
   pickTeamPlugin(): Promise<string | undefined>
   /** 预览（`confirm` 省略）或安装团队插件文件；安装后刷新团队列表。 */
@@ -557,6 +563,8 @@ export interface SessionActions {
   previewAgentCatalogPlugin(id: string): Promise<Outcome<AgentCatalogPreview>>
   /** 安装预览过的目录 Agent 插件，成功后刷新 Agent 列表。 */
   installAgentCatalogPlugin(id: string, sha256: string): Promise<Outcome<AgentPluginInstall>>
+  /** 读取已安装的 Agent 模板插件，结果保存在 `agentPlugins`。 */
+  loadAgentPlugins(): Promise<AgentPluginList | undefined>
   /** 用系统对话框选择 Agent 插件文件；取消或失败时返回 undefined。 */
   pickAgentPlugin(): Promise<string | undefined>
   /** 预览（`confirm` 省略）或安装 Agent 插件文件；安装后刷新 Agent 列表。 */
