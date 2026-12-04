@@ -21,7 +21,7 @@ import type {
 } from '@cairn/protocol'
 import { agentPickerShortcut, isAgentPickerKey } from '../layout/shortcuts.js'
 import { useSessionStore } from '../store-context.js'
-import { Kbd, cn } from '../ui/index.js'
+import { Kbd, Popover, PopoverContent, PopoverTrigger, cn } from '../ui/index.js'
 import { AgentAvatar } from './AgentAvatar.js'
 import { agentName, localized, matchesLocalizedQuery } from './model.js'
 
@@ -127,8 +127,9 @@ export function AgentPicker({
   const [active, setActive] = useState(0)
   const trigger = useRef<HTMLButtonElement>(null)
   const search = useRef<HTMLInputElement>(null)
-  const root = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLUListElement>(null)
+  const interactedOutside = useRef(false)
+  const suppressCloseAutoFocus = useRef(false)
   const listId = useId()
 
   // 绑定了团队时显示团队名称；否则按主进程的默认 Agent（内置编程助手）显示，避免“没有选中项”。
@@ -172,16 +173,6 @@ export function AgentPicker({
         : team === undefined && entry.agent.agentId === currentId,
     )
     setActive(currentIndex === -1 ? 0 : currentIndex)
-    search.current?.focus()
-    const onPointer = (event: MouseEvent) => {
-      if (!(event.target instanceof Node)) return
-      if (root.current?.contains(event.target) === true) return
-      setOpen(false)
-      // 下次打开回到完整列表，不沿用这次的搜索词。
-      setQuery('')
-    }
-    document.addEventListener('mousedown', onPointer)
-    return () => document.removeEventListener('mousedown', onPointer)
   }, [open])
 
   // 换了搜索词就回到第一项，避免高亮停在用户已经看不到的位置。
@@ -220,11 +211,11 @@ export function AgentPicker({
   }, [disabled])
 
   const close = (focusTrigger: boolean) => {
+    if (!focusTrigger) suppressCloseAutoFocus.current = true
     setOpen(false)
     setQuery('')
-    if (!focusTrigger) return
-    if (returnFocus !== undefined) returnFocus()
-    else trigger.current?.focus()
+    if (!focusTrigger || returnFocus !== undefined) return
+    trigger.current?.focus()
   }
 
   const choose = (next: AgentSummary | undefined) => {
@@ -280,268 +271,288 @@ export function AgentPicker({
   }
 
   return (
-    <div ref={root} className="relative">
-      <button
-        ref={trigger}
-        type="button"
-        disabled={disabled}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-label={
-          teamLabel === undefined
-            ? t('composer.agent.label', { name: label })
-            : t('composer.team.label', { name: label })
-        }
-        title={disabled ? t('composer.agent.busy') : label}
-        onClick={() => (open ? close(false) : setOpen(true))}
-        className="flex h-7 max-w-[190px] items-center gap-1.5 rounded-item px-2 text-note text-fg2 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-45 [&_svg]:size-3.5"
-      >
-        {team !== undefined ? (
-          <span className="flex size-[18px] shrink-0 items-center justify-center rounded-[6px] bg-accent-soft text-accent">
-            <UsersRound aria-hidden className="size-3" />
-          </span>
-        ) : (
-          <AgentAvatar
-            icon={current?.icon}
-            color={current?.color}
-            size={18}
-            className="rounded-[6px]"
-          />
-        )}
-        <span className="truncate">{label}</span>
-        <ChevronDown className="shrink-0 text-faint" />
-      </button>
-      {open && (
-        <div className="absolute bottom-full left-0 z-50 mb-2 w-80 rounded-card border border-hair bg-raise p-1.5 text-ui shadow-2">
-          <label className="mb-1 flex h-8 items-center gap-2 rounded-item bg-sunk px-2">
-            <Search aria-hidden className="size-3.5 shrink-0 text-faint" />
-            <input
-              ref={search}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={onSearchKeyDown}
-              placeholder={hasTeams ? t('composer.picker.search') : t('composer.agent.search')}
-              role="combobox"
-              aria-label={hasTeams ? t('composer.picker.search') : t('composer.agent.search')}
-              aria-autocomplete="list"
-              aria-expanded={true}
-              aria-controls={listId}
-              aria-activedescendant={
-                selected === undefined ? undefined : `${listId}-${selected.key}`
-              }
-              className="min-w-0 flex-1 bg-transparent text-[12.5px] text-fg outline-none placeholder:text-faint"
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        if (next) interactedOutside.current = false
+        else setQuery('')
+        setOpen(next)
+      }}
+    >
+      <PopoverTrigger asChild>
+        <button
+          ref={trigger}
+          type="button"
+          disabled={disabled}
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          aria-label={
+            teamLabel === undefined
+              ? t('composer.agent.label', { name: label })
+              : t('composer.team.label', { name: label })
+          }
+          title={disabled ? t('composer.agent.busy') : label}
+          className="flex h-7 max-w-[190px] items-center gap-1.5 rounded-item px-2 text-note text-fg2 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-45 [&_svg]:size-3.5"
+        >
+          {team !== undefined ? (
+            <span className="flex size-[18px] shrink-0 items-center justify-center rounded-[6px] bg-accent-soft text-accent">
+              <UsersRound aria-hidden className="size-3" />
+            </span>
+          ) : (
+            <AgentAvatar
+              icon={current?.icon}
+              color={current?.color}
+              size={18}
+              className="rounded-[6px]"
             />
-            <Kbd aria-hidden>{agentPickerShortcut()}</Kbd>
-          </label>
-          <ul
-            ref={listRef}
-            id={listId}
-            role="listbox"
-            aria-label={hasTeams ? t('composer.picker.title') : t('composer.agent.title')}
-            className="max-h-96 scroll-py-2 overflow-y-auto py-1"
-          >
-            {archivedCurrent && current !== undefined && (
-              <li
-                role="option"
-                aria-selected={true}
-                aria-disabled={true}
-                className="flex cursor-default select-none items-center gap-2 rounded-[7px] px-2 py-1.5 opacity-60"
-              >
-                <AgentAvatar icon={current.icon} color={current.color} size={20} />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[13px] text-fg">{label}</span>
-                  <span className="block text-[11px] text-faint">
-                    {t('composer.agent.archived')}
-                  </span>
+          )}
+          <span className="truncate">{label}</span>
+          <ChevronDown className="shrink-0 text-faint" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        side="top"
+        sideOffset={8}
+        className="flex w-80 max-h-[var(--radix-popper-available-height)] flex-col overflow-hidden rounded-card border border-hair bg-raise p-1.5 text-ui shadow-2"
+        onOpenAutoFocus={(event) => {
+          event.preventDefault()
+          search.current?.focus()
+        }}
+        onInteractOutside={() => {
+          interactedOutside.current = true
+        }}
+        onCloseAutoFocus={(event) => {
+          if (interactedOutside.current || suppressCloseAutoFocus.current) {
+            suppressCloseAutoFocus.current = false
+            return
+          }
+          event.preventDefault()
+          if (returnFocus !== undefined) returnFocus()
+          else trigger.current?.focus()
+        }}
+      >
+        <label className="mb-1 flex h-8 shrink-0 items-center gap-2 rounded-item bg-sunk px-2">
+          <Search aria-hidden className="size-3.5 shrink-0 text-faint" />
+          <input
+            ref={search}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={onSearchKeyDown}
+            placeholder={hasTeams ? t('composer.picker.search') : t('composer.agent.search')}
+            role="combobox"
+            aria-label={hasTeams ? t('composer.picker.search') : t('composer.agent.search')}
+            aria-autocomplete="list"
+            aria-expanded={true}
+            aria-controls={listId}
+            aria-activedescendant={selected === undefined ? undefined : `${listId}-${selected.key}`}
+            className="min-w-0 flex-1 bg-transparent text-[12.5px] text-fg outline-none placeholder:text-faint"
+          />
+          <Kbd aria-hidden>{agentPickerShortcut()}</Kbd>
+        </label>
+        <ul
+          ref={listRef}
+          id={listId}
+          role="listbox"
+          aria-label={hasTeams ? t('composer.picker.title') : t('composer.agent.title')}
+          className="min-h-0 flex-1 scroll-py-2 overflow-y-auto py-1"
+        >
+          {archivedCurrent && current !== undefined && (
+            <li
+              role="option"
+              aria-selected={true}
+              aria-disabled={true}
+              className="flex cursor-default select-none items-center gap-2 rounded-[7px] px-2 py-1.5 opacity-60"
+            >
+              <AgentAvatar icon={current.icon} color={current.color} size={20} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[13px] text-fg">{label}</span>
+                <span className="block text-[11px] text-faint">{t('composer.agent.archived')}</span>
+              </span>
+              <Check aria-hidden className="size-3.5 shrink-0 text-fg" />
+            </li>
+          )}
+          {unavailableTeam && (
+            <li
+              role="option"
+              aria-selected={true}
+              aria-disabled={true}
+              className="flex cursor-default select-none items-center gap-2 rounded-[7px] px-2 py-1.5 opacity-60"
+            >
+              <span className="flex size-5 shrink-0 items-center justify-center rounded-[6px] bg-accent-soft text-accent">
+                <UsersRound aria-hidden className="size-3" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[13px] text-fg">{label}</span>
+                <span className="block text-[11px] text-faint">
+                  {t('composer.team.unavailable')}
                 </span>
-                <Check aria-hidden className="size-3.5 shrink-0 text-fg" />
-              </li>
-            )}
-            {unavailableTeam && (
-              <li
-                role="option"
-                aria-selected={true}
-                aria-disabled={true}
-                className="flex cursor-default select-none items-center gap-2 rounded-[7px] px-2 py-1.5 opacity-60"
-              >
-                <span className="flex size-5 shrink-0 items-center justify-center rounded-[6px] bg-accent-soft text-accent">
-                  <UsersRound aria-hidden className="size-3" />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[13px] text-fg">{label}</span>
-                  <span className="block text-[11px] text-faint">
-                    {t('composer.team.unavailable')}
-                  </span>
-                </span>
-                <Check aria-hidden className="size-3.5 shrink-0 text-fg" />
-              </li>
-            )}
-            {agentOptions.length > 0 && (
-              <li
-                role="presentation"
-                className="px-2 pb-0.5 pt-1 text-[11px] font-medium text-faint"
-              >
-                {t('composer.agent.section')}
-              </li>
-            )}
-            {entries.map((entry, index) => {
-              const isActive = selected?.key === entry.key
-              const activeRow = isActive && 'bg-hover'
-              if (entry.kind === 'agent') {
-                const option = entry.agent
-                const isCurrent = team === undefined && option.agentId === currentId
-                const description = localized(option.description, i18n.language, '')
-                const builtin = option.source === 'builtin'
-                const canDelegate = option.agentId === BUILTIN_CODER_ID
-                const subtitle =
-                  description === ''
-                    ? t('composer.agent.version', { version: option.version })
-                    : t('composer.agent.meta', {
-                        description,
-                        version: option.version,
-                      })
-                return (
-                  <li
-                    key={entry.key}
-                    id={`${listId}-${entry.key}`}
-                    role="option"
-                    data-kind="agent"
-                    aria-selected={isCurrent}
-                    data-active={isActive}
-                    onMouseEnter={() => setActive(index)}
-                    onMouseDown={(event) => {
-                      event.preventDefault()
-                      choose(option)
-                    }}
-                    className={cn(
-                      'flex cursor-default select-none items-center gap-2 rounded-[7px] px-2 py-1.5',
-                      activeRow,
-                    )}
-                  >
-                    <AgentAvatar icon={option.icon} color={option.color} size={20} />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex min-w-0 items-center gap-1.5">
-                        <span className="truncate text-[13px] text-fg">
-                          {agentName(option, i18n.language)}
-                        </span>
-                        {builtin && (
-                          <span className="shrink-0 rounded-[4px] bg-sunk px-1 py-px text-[10px] font-medium text-muted">
-                            {t('composer.agent.builtin')}
-                          </span>
-                        )}
+              </span>
+              <Check aria-hidden className="size-3.5 shrink-0 text-fg" />
+            </li>
+          )}
+          {agentOptions.length > 0 && (
+            <li role="presentation" className="px-2 pb-0.5 pt-1 text-[11px] font-medium text-faint">
+              {t('composer.agent.section')}
+            </li>
+          )}
+          {entries.map((entry, index) => {
+            const isActive = selected?.key === entry.key
+            const activeRow = isActive && 'bg-hover'
+            if (entry.kind === 'agent') {
+              const option = entry.agent
+              const isCurrent = team === undefined && option.agentId === currentId
+              const description = localized(option.description, i18n.language, '')
+              const builtin = option.source === 'builtin'
+              const canDelegate = option.agentId === BUILTIN_CODER_ID
+              const subtitle =
+                description === ''
+                  ? t('composer.agent.version', { version: option.version })
+                  : t('composer.agent.meta', {
+                      description,
+                      version: option.version,
+                    })
+              return (
+                <li
+                  key={entry.key}
+                  id={`${listId}-${entry.key}`}
+                  role="option"
+                  data-kind="agent"
+                  aria-selected={isCurrent}
+                  data-active={isActive}
+                  onMouseEnter={() => setActive(index)}
+                  onMouseDown={(event) => {
+                    event.preventDefault()
+                    choose(option)
+                  }}
+                  className={cn(
+                    'flex cursor-default select-none items-center gap-2 rounded-[7px] px-2 py-1.5',
+                    activeRow,
+                  )}
+                >
+                  <AgentAvatar icon={option.icon} color={option.color} size={20} />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span className="truncate text-[13px] text-fg">
+                        {agentName(option, i18n.language)}
                       </span>
-                      <span className="block truncate text-[11px] text-faint" title={subtitle}>
-                        {subtitle}
-                      </span>
-                      {canDelegate && (
-                        <span className="mt-0.5 block truncate text-[10.5px] text-faint">
-                          {t('composer.agent.canDelegate')}
+                      {builtin && (
+                        <span className="shrink-0 rounded-[4px] bg-sunk px-1 py-px text-[10px] font-medium text-muted">
+                          {t('composer.agent.builtin')}
                         </span>
                       )}
                     </span>
-                    {isCurrent && <Check aria-hidden className="size-3.5 shrink-0 text-fg" />}
-                  </li>
-                )
-              }
-              const option = entry.team
-              const isCurrent = option.teamId === team?.teamId
-              const coordinator = agents.find((item) => item.agentId === option.coordinator)
-              return (
-                <Fragment key={entry.key}>
-                  {index === agentOptions.length && teamOptions.length > 0 && (
-                    <li
-                      role="presentation"
-                      className="mt-1 border-t border-hair px-2 pb-0.5 pt-1.5 text-[11px] font-medium text-faint"
-                    >
-                      {t('composer.team.section')}
-                    </li>
-                  )}
-                  <li
-                    id={`${listId}-${entry.key}`}
-                    role="option"
-                    data-kind="team"
-                    aria-selected={isCurrent}
-                    data-active={isActive}
-                    onMouseEnter={() => setActive(index)}
-                    onMouseDown={(event) => {
-                      event.preventDefault()
-                      chooseTeam(option)
-                    }}
-                    className={cn(
-                      'flex cursor-default select-none items-center gap-2 rounded-[7px] px-2 py-1.5',
-                      activeRow,
+                    <span className="block truncate text-[11px] text-faint" title={subtitle}>
+                      {subtitle}
+                    </span>
+                    {canDelegate && (
+                      <span className="mt-0.5 block truncate text-[10.5px] text-faint">
+                        {t('composer.agent.canDelegate')}
+                      </span>
                     )}
-                  >
-                    <span className="flex size-5 shrink-0 items-center justify-center rounded-[6px] bg-accent-soft text-accent">
-                      <UsersRound aria-hidden className="size-3" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[13px] text-fg">
-                        {localized(option.name, i18n.language, option.teamId)}
-                      </span>
-                      <span className="block truncate text-[11px] text-faint">
-                        {t('composer.team.meta', {
-                          pattern: tt(`pattern.${option.pattern}`),
-                          count: option.memberCount,
-                          coordinator: coordinator
-                            ? agentName(coordinator, i18n.language)
-                            : option.coordinator,
-                        })}
-                      </span>
-                    </span>
-                    {isCurrent && <Check aria-hidden className="size-3.5 shrink-0 text-fg" />}
-                  </li>
-                </Fragment>
+                  </span>
+                  {isCurrent && <Check aria-hidden className="size-3.5 shrink-0 text-fg" />}
+                </li>
               )
-            })}
-          </ul>
-          {entries.length === 0 && (
-            <p className="px-2 py-2 text-note text-muted">
-              {hasTeams ? t('composer.picker.empty') : t('composer.agent.empty')}
-            </p>
-          )}
-          {(onManage !== undefined || onManageTeams !== undefined) && (
-            <div className="mt-1 flex gap-1 border-t border-hair pt-1">
-              {onManage !== undefined && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    close(false)
-                    onManage()
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key !== 'Escape') return
+            }
+            const option = entry.team
+            const isCurrent = option.teamId === team?.teamId
+            const coordinator = agents.find((item) => item.agentId === option.coordinator)
+            return (
+              <Fragment key={entry.key}>
+                {index === agentOptions.length && teamOptions.length > 0 && (
+                  <li
+                    role="presentation"
+                    className="mt-1 border-t border-hair px-2 pb-0.5 pt-1.5 text-[11px] font-medium text-faint"
+                  >
+                    {t('composer.team.section')}
+                  </li>
+                )}
+                <li
+                  id={`${listId}-${entry.key}`}
+                  role="option"
+                  data-kind="team"
+                  aria-selected={isCurrent}
+                  data-active={isActive}
+                  onMouseEnter={() => setActive(index)}
+                  onMouseDown={(event) => {
                     event.preventDefault()
-                    close(true)
+                    chooseTeam(option)
                   }}
-                  className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-[7px] px-2 text-left text-[13px] text-fg2 outline-none hover:bg-hover focus-visible:bg-hover"
+                  className={cn(
+                    'flex cursor-default select-none items-center gap-2 rounded-[7px] px-2 py-1.5',
+                    activeRow,
+                  )}
                 >
-                  <Settings2 aria-hidden className="size-4 shrink-0 text-muted" />
-                  <span className="truncate">{t('composer.agent.manage')}</span>
-                </button>
-              )}
-              {onManageTeams !== undefined && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    close(false)
-                    onManageTeams()
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key !== 'Escape') return
-                    event.preventDefault()
-                    close(true)
-                  }}
-                  className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-[7px] px-2 text-left text-[13px] text-fg2 outline-none hover:bg-hover focus-visible:bg-hover"
-                >
-                  <UsersRound aria-hidden className="size-4 shrink-0 text-muted" />
-                  <span className="truncate">{t('composer.team.manage')}</span>
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-    </div>
+                  <span className="flex size-5 shrink-0 items-center justify-center rounded-[6px] bg-accent-soft text-accent">
+                    <UsersRound aria-hidden className="size-3" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13px] text-fg">
+                      {localized(option.name, i18n.language, option.teamId)}
+                    </span>
+                    <span className="block truncate text-[11px] text-faint">
+                      {t('composer.team.meta', {
+                        pattern: tt(`pattern.${option.pattern}`),
+                        count: option.memberCount,
+                        coordinator: coordinator
+                          ? agentName(coordinator, i18n.language)
+                          : option.coordinator,
+                      })}
+                    </span>
+                  </span>
+                  {isCurrent && <Check aria-hidden className="size-3.5 shrink-0 text-fg" />}
+                </li>
+              </Fragment>
+            )
+          })}
+        </ul>
+        {entries.length === 0 && (
+          <p className="px-2 py-2 text-note text-muted">
+            {hasTeams ? t('composer.picker.empty') : t('composer.agent.empty')}
+          </p>
+        )}
+        {(onManage !== undefined || onManageTeams !== undefined) && (
+          <div className="mt-1 flex shrink-0 gap-1 border-t border-hair pt-1">
+            {onManage !== undefined && (
+              <button
+                type="button"
+                onClick={() => {
+                  close(false)
+                  onManage()
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Escape') return
+                  event.preventDefault()
+                  close(true)
+                }}
+                className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-[7px] px-2 text-left text-[13px] text-fg2 outline-none hover:bg-hover focus-visible:bg-hover"
+              >
+                <Settings2 aria-hidden className="size-4 shrink-0 text-muted" />
+                <span className="truncate">{t('composer.agent.manage')}</span>
+              </button>
+            )}
+            {onManageTeams !== undefined && (
+              <button
+                type="button"
+                onClick={() => {
+                  close(false)
+                  onManageTeams()
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Escape') return
+                  event.preventDefault()
+                  close(true)
+                }}
+                className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-[7px] px-2 text-left text-[13px] text-fg2 outline-none hover:bg-hover focus-visible:bg-hover"
+              >
+                <UsersRound aria-hidden className="size-4 shrink-0 text-muted" />
+                <span className="truncate">{t('composer.team.manage')}</span>
+              </button>
+            )}
+          </div>
+        )}
+      </PopoverContent>
+    </Popover>
   )
 }

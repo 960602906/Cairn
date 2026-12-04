@@ -9,14 +9,16 @@ export const DropdownMenuTrigger = MenuPrimitive.Trigger
 export function DropdownMenuContent({
   className,
   sideOffset = 6,
+  collisionPadding = 8,
   ...props
 }: ComponentProps<typeof MenuPrimitive.Content>) {
   return (
     <MenuPrimitive.Portal>
       <MenuPrimitive.Content
         sideOffset={sideOffset}
+        collisionPadding={collisionPadding}
         className={cn(
-          'z-50 min-w-[180px] rounded-card bg-raise p-1 text-ui text-fg shadow-2 outline-none',
+          'z-50 min-w-[180px] max-h-[var(--radix-popper-available-height)] overflow-y-auto rounded-card bg-raise p-1 text-ui text-fg shadow-2 outline-none',
           className,
         )}
         {...props}

@@ -227,13 +227,16 @@ describe('AgentPicker', () => {
     expect(active?.textContent).toContain('日常协作')
   })
 
-  it('listbox has enough height and edge padding so items are not clipped', async () => {
+  it('listbox scrolls inside the portaled panel when vertical space is tight', async () => {
     const { trigger } = setup()
     await userEvent.click(trigger())
     const box = await screen.findByRole('listbox', { name: '选择 Agent' })
-    expect(box.className).toContain('max-h-96')
+    expect(box.className).toContain('overflow-y-auto')
+    expect(box.className).toContain('flex-1')
     expect(box.className).toContain('py-1')
     expect(box.className).toContain('scroll-py-2')
+    const panel = box.closest('[class*="max-h-[var(--radix-popper-available-height)]"]')
+    expect(panel).not.toBeNull()
   })
 
   it('lists only usable agents, marking the current one', async () => {
@@ -335,7 +338,7 @@ describe('AgentPicker', () => {
   it('closes when clicking outside', async () => {
     setup()
     await userEvent.click(screen.getByRole('button', { name: /^切换 Agent：/ }))
-    fireEvent.mouseDown(document.body)
+    await userEvent.click(document.body)
     expect(screen.queryByRole('listbox')).toBeNull()
   })
 
@@ -343,7 +346,7 @@ describe('AgentPicker', () => {
     const { trigger } = setup()
     await userEvent.click(trigger())
     await userEvent.type(screen.getByRole('combobox', { name: '搜索 Agent' }), '审查')
-    fireEvent.mouseDown(document.body)
+    await userEvent.click(document.body)
     expect(screen.queryByRole('listbox')).toBeNull()
 
     await userEvent.click(trigger())
