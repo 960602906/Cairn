@@ -16,6 +16,7 @@ import {
   Puzzle,
   RefreshCw,
   ShieldCheck,
+  Trash2,
   TriangleAlert,
   UsersRound,
 } from 'lucide-react'
@@ -33,6 +34,7 @@ import { useSessionStore } from '../store-context.js'
 import {
   Badge,
   Button,
+  ConfirmDialog,
   Dialog,
   DialogClose,
   DialogContent,
@@ -317,6 +319,48 @@ export function TeamInstallFromFileButton({
   )
 }
 
+function TeamPluginUninstallButton({
+  pluginId,
+  name,
+  disabled,
+  onRemoved,
+}: {
+  readonly pluginId: string
+  readonly name: string
+  readonly disabled?: boolean
+  readonly onRemoved: () => void
+}) {
+  const { t } = useTranslation('teams')
+  const { t: tc } = useTranslation()
+  const remove = useSessionStore((s) => s.removeTeamPlugin)
+
+  return (
+    <ConfirmDialog
+      trigger={
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-8 shrink-0 text-muted hover:bg-danger-soft hover:text-danger"
+          disabled={disabled}
+          aria-label={t('catalog.uninstallLabel', { name })}
+        >
+          {t('catalog.uninstall')}
+        </Button>
+      }
+      tone="danger"
+      icon={<Trash2 />}
+      title={t('catalog.removeTitle', { name })}
+      description={t('catalog.removeDescription')}
+      cancelLabel={tc('action.cancel')}
+      confirmLabel={t('catalog.removeConfirm')}
+      closeOnConfirm
+      onConfirm={async () => {
+        if (await remove(pluginId)) onRemoved()
+      }}
+    />
+  )
+}
+
 function filterCatalogItems(
   items: readonly TeamCatalogItem[],
   query: string,
@@ -414,6 +458,44 @@ export function TeamMarketButton({ onInstalled }: { readonly onInstalled: () => 
         filterItems={(items, query) => filterCatalogItems(items, query, i18n.language)}
         onItemAction={show}
         onDialogError={setDialogError}
+        afterList={(catalogIds) => {
+          const local = installedTeams.filter(
+            (team) => team.source !== 'user' && !catalogIds.has(team.teamId),
+          )
+          if (local.length === 0) return null
+          return (
+            <section aria-label={t('catalog.installedLocal')} className="flex flex-col gap-1 pt-2">
+              <h3 className="px-1 text-[11.5px] font-medium text-muted">
+                {t('catalog.installedLocal')}
+              </h3>
+              <p className="px-1 text-note leading-relaxed text-muted">
+                {t('catalog.installedLocalHint')}
+              </p>
+              <ul className="flex flex-col gap-1">
+                {local.map((team) => {
+                  const name = localized(team.name, i18n.language, team.teamId)
+                  return (
+                    <li
+                      key={team.teamId}
+                      className="flex items-center gap-2.5 rounded-[9px] bg-sunk px-2.5 py-2"
+                    >
+                      <TeamPluginIcon />
+                      <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-fg">
+                        {name}
+                      </span>
+                      <TeamOriginBadge source={team.source} />
+                      <TeamPluginUninstallButton
+                        pluginId={team.teamId}
+                        name={name}
+                        onRemoved={onInstalled}
+                      />
+                    </li>
+                  )
+                })}
+              </ul>
+            </section>
+          )
+        }}
         topAlert={
           dialogError ? (
             <p
@@ -469,19 +551,29 @@ export function TeamMarketButton({ onInstalled }: { readonly onInstalled: () => 
                   </span>
                 )}
               </span>
-              <Button
-                size="sm"
-                disabled={busy || action === 'installed'}
-                aria-label={t('catalog.details', { name })}
-                onClick={action === 'installed' ? undefined : onAction}
-              >
-                {busy && <Spinner />}
-                {action === 'install'
-                  ? t('catalog.install')
-                  : action === 'update'
-                    ? t('catalog.updateAction')
-                    : t('catalog.installed')}
-              </Button>
+              <span className="flex shrink-0 items-center gap-1">
+                {current !== undefined && (
+                  <TeamPluginUninstallButton
+                    pluginId={item.id}
+                    name={name}
+                    disabled={busy}
+                    onRemoved={onInstalled}
+                  />
+                )}
+                <Button
+                  size="sm"
+                  disabled={busy || action === 'installed'}
+                  aria-label={t('catalog.details', { name })}
+                  onClick={action === 'installed' ? undefined : onAction}
+                >
+                  {busy && <Spinner />}
+                  {action === 'install'
+                    ? t('catalog.install')
+                    : action === 'update'
+                      ? t('catalog.updateAction')
+                      : t('catalog.installed')}
+                </Button>
+              </span>
             </div>
           )
         }}

@@ -208,9 +208,14 @@ describe('helpers', () => {
     ).toEqual([{ id: 'x', displayName: 'X' }])
     expect(
       parseModels('gemini', {
-        models: [{ displayName: 'no name' }, { name: 'models/y', inputTokenLimit: -1 }],
+        models: [
+          { displayName: 'no name' },
+          { name: 'models/y', inputTokenLimit: -1 },
+          { name: 'models/tiny', inputTokenLimit: 255 },
+          { name: 'models/min', inputTokenLimit: 256 },
+        ],
       }),
-    ).toEqual([{ id: 'y' }])
+    ).toEqual([{ id: 'y' }, { id: 'tiny' }, { id: 'min', contextWindow: 256 }])
     const many = { data: Array.from({ length: 1200 }, (_, i) => ({ id: `m${i}` })) }
     expect(parseModels('openai', many)).toHaveLength(1000)
   })

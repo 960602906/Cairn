@@ -73,6 +73,7 @@ export function PluginCatalogMarket<
   footerStart,
   onDialogError,
   topAlert,
+  afterList,
   dialogClassName,
 }: {
   readonly trigger: ReactNode
@@ -96,6 +97,8 @@ export function PluginCatalogMarket<
   readonly footerStart?: ReactNode
   readonly onDialogError?: (error: ErrorInfo | undefined) => void
   readonly topAlert?: ReactNode
+  /** 目录列表下方追加内容（例如仅本地安装的插件）。仅在目录加载成功时渲染。 */
+  readonly afterList?: (catalogIds: ReadonlySet<string>) => ReactNode
   readonly dialogClassName?: string
 }) {
   const { t: tc } = useTranslation()
@@ -255,6 +258,7 @@ export function PluginCatalogMarket<
                 </section>
               )
             })}
+          {state.status === 'ready' && afterList?.(new Set(state.plugins.map((item) => item.id)))}
         </div>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-hair pt-3">
           <div className="flex min-w-0 flex-wrap items-center gap-2">

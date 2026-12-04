@@ -764,6 +764,40 @@ describe('ProvidersSettings', () => {
     expect(within(gatewayCard).getByText('manual-by-enter')).toBeTruthy()
   })
 
+  it('rejects a context window below 256 in model edit and manual add', async () => {
+    const { updates } = setup({ providers: [deepseek, gateway] })
+    await open()
+    const card = await editProvider(/^DeepSeek/)
+    const model = await editModel(card, 'deepseek-v4-pro')
+    const context = within(model).getByLabelText('上下文长度') as HTMLInputElement
+    await userEvent.clear(context)
+    await userEvent.type(context, '255{Enter}')
+    expect(context.value).toBe('1000000')
+    await userEvent.clear(context)
+    await userEvent.type(context, '256{Enter}')
+    expect(context.value).toBe('256')
+    await userEvent.click(within(model).getByRole('button', { name: '保存' }))
+    await userEvent.click(within(card).getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(updates.length).toBeGreaterThan(0))
+    const saved = updates.at(-1)?.providers?.find((p) => p.id === 'deepseek')
+    expect(saved?.models.find((m) => m.id === 'deepseek-v4-pro')?.contextWindow).toBe(256)
+
+    const gatewayCard = await editProvider(/^公司网关/)
+    await userEvent.click(within(gatewayCard).getByRole('button', { name: '手动添加' }))
+    const id = within(gatewayCard).getByLabelText('模型名称，例如 deepseek-chat')
+    const manualContext = within(gatewayCard).getAllByLabelText('上下文长度')[0] as HTMLInputElement
+    await userEvent.type(id, 'tiny-model')
+    await userEvent.clear(manualContext)
+    await userEvent.type(manualContext, '255')
+    expect(
+      (within(gatewayCard).getByRole('button', { name: '添加' }) as HTMLButtonElement).disabled,
+    ).toBe(true)
+    await userEvent.clear(manualContext)
+    await userEvent.type(manualContext, '256')
+    await userEvent.click(within(gatewayCard).getByRole('button', { name: '添加' }))
+    expect(within(gatewayCard).getByText('tiny-model')).toBeTruthy()
+  }, 15_000)
+
   it('picks a thinking level for models that support reasoning', async () => {
     const { updates } = setup({ providers: [deepseek, gateway] })
     await open()

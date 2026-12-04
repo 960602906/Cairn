@@ -569,6 +569,10 @@ export interface SessionActions {
   pickAgentPlugin(): Promise<string | undefined>
   /** 预览（`confirm` 省略）或安装 Agent 插件文件；安装后刷新 Agent 列表。 */
   installAgentPlugin(path: string, confirm?: boolean): Promise<AgentPluginInstallOutcome>
+  /** 卸载 Agent 插件并刷新 Agent 列表；成功时返回 true。 */
+  removeAgentPlugin(id: string): Promise<boolean>
+  /** 卸载团队插件并刷新团队列表；成功时返回 true。 */
+  removeTeamPlugin(id: string): Promise<boolean>
   /** 读取已安装的主题插件，结果保存在 `themePlugins`。 */
   loadThemePlugins(): Promise<ThemePluginList | undefined>
   /** 用系统对话框选择主题插件文件。 */
