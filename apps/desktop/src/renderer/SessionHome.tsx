@@ -10,7 +10,6 @@ import {
   FileStack,
   FolderTree,
   GitBranch,
-  MoreHorizontal,
   Terminal,
 } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
@@ -23,26 +22,35 @@ import { FileTypeIcon, FolderTypeIcon } from './file-icons.js'
 import { lastSegment } from './paths.js'
 import { projectDisplayName } from './project-name.js'
 import { useSessionStore } from './store-context.js'
+import { cn } from './ui/index.js'
 
 const TREE_PREVIEW_LIMIT = 6
 const EMPTY_PROJECTS: readonly ProjectSummary[] = []
 
-function HomeCard({
+function SectionLabel({ children }: { readonly children: ReactNode }) {
+  return (
+    <p className="px-2 pb-1.5 text-[11px] font-medium tracking-[0.04em] text-faint uppercase">
+      {children}
+    </p>
+  )
+}
+
+function ToolRow({
   icon,
   title,
+  subtitle,
   ariaLabel,
-  trailing,
   disabled = false,
+  trailing,
   onClick,
-  children,
 }: {
   readonly icon: ReactNode
   readonly title: string
+  readonly subtitle: ReactNode
   readonly ariaLabel?: string
-  readonly trailing?: ReactNode
   readonly disabled?: boolean
+  readonly trailing?: ReactNode
   readonly onClick: () => void
-  readonly children: ReactNode
 }) {
   const { t } = useTranslation('session')
   return (
@@ -51,21 +59,21 @@ function HomeCard({
       disabled={disabled}
       aria-label={ariaLabel ?? t('sidePanel.openSection', { name: title })}
       onClick={onClick}
-      className="group flex w-full flex-col gap-1.5 rounded-item px-3 py-2.5 text-left outline-none transition-colors enabled:hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent disabled:cursor-default"
+      className="group flex w-full items-center gap-2.5 rounded-item px-2 py-2 text-left outline-none transition-colors enabled:hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent disabled:cursor-default disabled:opacity-70"
     >
-      <span className="flex min-w-0 items-center gap-2">
-        <span className="grid size-6 shrink-0 place-items-center rounded-[7px] bg-sunk text-muted transition-colors group-enabled:group-hover:text-fg2 [&_svg]:size-3.5">
-          {icon}
-        </span>
-        <span className="min-w-0 flex-1 truncate text-ui font-medium text-fg">{title}</span>
-        {trailing ?? (
-          <ChevronRight
-            aria-hidden
-            className="size-3.5 shrink-0 text-faint transition-transform group-enabled:group-hover:translate-x-0.5"
-          />
-        )}
+      <span className="grid size-7 shrink-0 place-items-center rounded-[8px] bg-sunk text-muted [&_svg]:size-3.5">
+        {icon}
       </span>
-      <span className="flex min-w-0 flex-col gap-1 pl-8 text-note">{children}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-ui font-medium text-fg">{title}</span>
+        <span className="mt-0.5 block truncate text-note text-muted">{subtitle}</span>
+      </span>
+      {trailing ?? (
+        <ChevronRight
+          aria-hidden
+          className="size-3.5 shrink-0 text-faint transition-transform group-enabled:group-hover:translate-x-0.5"
+        />
+      )}
     </button>
   )
 }
@@ -95,6 +103,7 @@ export function SessionHome({
   const [treeTruncated, setTreeTruncated] = useState(false)
   const [treeLoading, setTreeLoading] = useState(false)
   const [treeError, setTreeError] = useState(false)
+  const [gitBranch, setGitBranch] = useState<string | undefined>()
   const projectPath = view?.info?.projectPath
   const project = useMemo<ProjectSummary | undefined>(
     () =>
@@ -155,6 +164,30 @@ export function SessionHome({
   const counts = artifactCounts ?? fallbackCounts
 
   useEffect(() => {
+    if (projectPath === undefined) {
+      setGitBranch(undefined)
+      return
+    }
+    const api = getMainApi()
+    if (!api) {
+      setGitBranch(undefined)
+      return
+    }
+    let alive = true
+    void api
+      .request('project.gitInfo', { path: projectPath })
+      .then((result) => {
+        if (alive) setGitBranch(result?.branch)
+      })
+      .catch(() => {
+        if (alive) setGitBranch(undefined)
+      })
+    return () => {
+      alive = false
+    }
+  }, [projectPath])
+
+  useEffect(() => {
     if (project === undefined) {
       setEntries([])
       setTreeTruncated(false)
@@ -191,9 +224,40 @@ export function SessionHome({
     }
   }, [project])
 
+  const openTerminal = () => {
+    if (!project) return
+    if (typeof storeOpenTerminal === 'function') {
+      void storeOpenTerminal(project.projectId)
+    } else {
+      void getMainApi()?.request('fs.openTerminal', { projectId: project.projectId })
+    }
+  }
+
+  const gitSubtitle =
+    gitBranch === undefined ? (
+      <span className="text-faint">{t('sidePanel.home.gitHint')}</span>
+    ) : (
+      <span className="inline-flex min-w-0 items-center gap-1.5 text-fg2">
+        <GitBranch aria-hidden className="size-3 shrink-0 text-muted" />
+        <span className="truncate">{gitBranch}</span>
+      </span>
+    )
+
+  const backgroundSummary =
+    background.running.length + background.finished.length === 0 ? (
+      <span className="text-faint">{t('background.empty')}</span>
+    ) : (
+      <span className="text-ui font-medium text-fg">
+        {t('background.summary', {
+          running: background.running.length,
+          finished: background.finished.length,
+        })}
+      </span>
+    )
+
   return (
     <div className="flex h-full min-h-0 flex-col overflow-y-auto">
-      <header className="flex shrink-0 items-start gap-2 px-4 pt-3 pb-2">
+      <header className="flex shrink-0 items-start gap-2 px-4 pt-3 pb-3">
         <span className="min-w-0 flex-1">
           <h2 className="truncate text-ui font-semibold text-fg">{t('sidePanel.title')}</h2>
           <p className="mt-0.5 truncate text-note text-faint" title={projectPath}>
@@ -202,116 +266,150 @@ export function SessionHome({
         </span>
       </header>
 
-      <div className="flex flex-col gap-0.5 px-2 pb-4">
-        <HomeCard icon={<FolderTree />} title={t('sidePanel.files')} onClick={onOpenFiles}>
-          {project === undefined ? (
-            <span className="text-faint">{t('fileTree.noProject')}</span>
-          ) : treeLoading ? (
-            <span className="text-muted">{t('fileTree.loading')}</span>
-          ) : treeError ? (
-            <span className="text-faint">{t('sidePanel.home.treeError')}</span>
-          ) : entries.length === 0 ? (
-            <span className="text-faint">{t('fileTree.empty')}</span>
-          ) : (
-            <>
-              {entries.slice(0, TREE_PREVIEW_LIMIT).map((entry) => (
-                <span key={entry.path} className="flex items-center gap-1.5 text-fg2">
-                  {entry.kind === 'dir' ? (
-                    <FolderTypeIcon name={entry.name} />
+      <div className="flex flex-col gap-4 px-2 pb-4">
+        <section>
+          <SectionLabel>{t('sidePanel.home.sectionProject')}</SectionLabel>
+          <div className="rounded-card bg-sunk px-3 py-2.5 shadow-[inset_0_0_0_0.5px_var(--hair2)]">
+            <div className="mb-2 flex items-center gap-2">
+              <span className="grid size-6 shrink-0 place-items-center text-muted [&_svg]:size-3.5">
+                <FolderTree aria-hidden />
+              </span>
+              <span className="min-w-0 flex-1 truncate text-ui font-medium text-fg">
+                {t('sidePanel.files')}
+              </span>
+              {treeTruncated && (
+                <button
+                  type="button"
+                  onClick={onOpenFiles}
+                  className="shrink-0 text-note text-muted outline-none transition-colors hover:text-fg2 focus-visible:underline"
+                >
+                  {t('sidePanel.home.viewAll')}
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              aria-label={t('sidePanel.openSection', { name: t('sidePanel.files') })}
+              onClick={onOpenFiles}
+              className="flex w-full flex-col gap-1 text-left text-note outline-none transition-colors hover:opacity-90 focus-visible:ring-1 focus-visible:ring-accent"
+            >
+              {project === undefined ? (
+                <span className="text-faint">{t('fileTree.noProject')}</span>
+              ) : treeLoading ? (
+                <span className="text-muted">{t('fileTree.loading')}</span>
+              ) : treeError ? (
+                <span className="text-faint">{t('sidePanel.home.treeError')}</span>
+              ) : entries.length === 0 ? (
+                <span className="text-faint">{t('fileTree.empty')}</span>
+              ) : (
+                entries.slice(0, TREE_PREVIEW_LIMIT).map((entry) => (
+                  <span key={entry.path} className="flex items-center gap-1.5 text-fg2">
+                    {entry.kind === 'dir' ? (
+                      <FolderTypeIcon name={entry.name} />
+                    ) : (
+                      <FileTypeIcon name={entry.name} />
+                    )}
+                    <span className="min-w-0 truncate">{entry.name}</span>
+                  </span>
+                ))
+              )}
+            </button>
+          </div>
+        </section>
+
+        <section>
+          <SectionLabel>{t('sidePanel.home.sectionTools')}</SectionLabel>
+          <div className="flex flex-col gap-0.5">
+            <ToolRow
+              icon={<Terminal />}
+              title={t('sidePanel.home.terminal')}
+              ariaLabel={t('sidePanel.home.terminalOpen')}
+              disabled={project === undefined}
+              trailing={
+                <ArrowUpRight
+                  aria-hidden
+                  className="size-3.5 shrink-0 text-faint transition-transform group-enabled:group-hover:translate-x-0.5 group-enabled:group-hover:-translate-y-0.5"
+                />
+              }
+              onClick={openTerminal}
+              subtitle={
+                project === undefined ? (
+                  <span className="text-faint">{t('sidePanel.home.terminalDisabled')}</span>
+                ) : (
+                  <span className="truncate text-muted">{t('sidePanel.home.terminalHint')}</span>
+                )
+              }
+            />
+            {onOpenArtifacts !== undefined && (
+              <ToolRow
+                icon={<FileStack />}
+                title={t('sidePanel.artifactsShort')}
+                onClick={onOpenArtifacts}
+                subtitle={
+                  counts.artifacts + counts.attachments === 0 ? (
+                    <span className="text-faint">{t('sidePanel.home.artifactsEmpty')}</span>
                   ) : (
-                    <FileTypeIcon name={entry.name} />
-                  )}
-                  <span className="min-w-0 truncate">{entry.name}</span>
+                    <span className="text-muted">
+                      {t('sidePanel.home.artifactsSummary', {
+                        artifacts: counts.artifacts,
+                        attachments: counts.attachments,
+                      })}
+                    </span>
+                  )
+                }
+              />
+            )}
+            {onOpenGit !== undefined && (
+              <ToolRow
+                icon={<GitBranch />}
+                title={t('sidePanel.git')}
+                onClick={onOpenGit}
+                subtitle={gitSubtitle}
+              />
+            )}
+          </div>
+        </section>
+
+        {onOpenBackground !== undefined && (
+          <section>
+            <SectionLabel>{t('sidePanel.home.sectionBackground')}</SectionLabel>
+            <button
+              type="button"
+              aria-label={t('sidePanel.openSection', { name: t('sidePanel.background') })}
+              onClick={onOpenBackground}
+              className={cn(
+                'group flex w-full flex-col gap-2 rounded-card bg-sunk px-3 py-2.5 text-left shadow-[inset_0_0_0_0.5px_var(--hair2)] outline-none transition-colors hover:bg-sunk2 focus-visible:ring-1 focus-visible:ring-accent',
+              )}
+            >
+              <span className="flex items-center gap-2">
+                <span className="grid size-6 shrink-0 place-items-center rounded-[7px] bg-paper text-muted [&_svg]:size-3.5">
+                  <Activity aria-hidden />
+                </span>
+                <span className="min-w-0 flex-1 truncate text-ui font-medium text-fg">
+                  {t('sidePanel.background')}
+                </span>
+                <ChevronRight
+                  aria-hidden
+                  className="size-3.5 shrink-0 text-faint transition-transform group-hover:translate-x-0.5"
+                />
+              </span>
+              {backgroundSummary}
+              {background.running.slice(0, 2).map((task) => (
+                <span
+                  key={task.key}
+                  className="flex min-w-0 items-center gap-1.5 text-note text-fg2"
+                >
+                  <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-accent" />
+                  <span className="min-w-0 truncate">{backgroundTaskTitle(task)}</span>
                 </span>
               ))}
-              {treeTruncated && (
-                <span className="flex items-center gap-1.5 text-faint">
-                  <MoreHorizontal aria-hidden className="size-3.5 shrink-0" />
-                  <span className="min-w-0 truncate">{t('sidePanel.home.moreFiles')}</span>
+              {background.running.length > 2 && (
+                <span className="text-note text-faint">
+                  {t('sidePanel.home.moreRunning', { count: background.running.length - 2 })}
                 </span>
               )}
-            </>
-          )}
-        </HomeCard>
-        <HomeCard
-          icon={<Terminal />}
-          title={t('sidePanel.home.terminal')}
-          ariaLabel={t('sidePanel.home.terminalOpen')}
-          disabled={project === undefined}
-          trailing={
-            <ArrowUpRight
-              aria-hidden
-              className="size-3.5 shrink-0 text-faint transition-transform group-enabled:group-hover:translate-x-0.5 group-enabled:group-hover:-translate-y-0.5"
-            />
-          }
-          onClick={() => {
-            if (!project) return
-            if (typeof storeOpenTerminal === 'function') {
-              void storeOpenTerminal(project.projectId)
-            } else {
-              void getMainApi()?.request('fs.openTerminal', { projectId: project.projectId })
-            }
-          }}
-        >
-          {project === undefined ? (
-            <span className="text-faint">{t('sidePanel.home.terminalDisabled')}</span>
-          ) : (
-            <span className="truncate text-muted">{t('sidePanel.home.terminalHint')}</span>
-          )}
-        </HomeCard>
-        {onOpenArtifacts !== undefined && (
-          <HomeCard
-            icon={<FileStack />}
-            title={t('sidePanel.artifactsShort')}
-            onClick={onOpenArtifacts}
-          >
-            {counts.artifacts + counts.attachments === 0 ? (
-              <span className="text-faint">{t('sidePanel.home.artifactsEmpty')}</span>
-            ) : (
-              <span className="text-muted">
-                {t('sidePanel.home.artifactsSummary', {
-                  artifacts: counts.artifacts,
-                  attachments: counts.attachments,
-                })}
-              </span>
-            )}
-          </HomeCard>
-        )}
-        {onOpenGit !== undefined && (
-          <HomeCard icon={<GitBranch />} title={t('sidePanel.git')} onClick={onOpenGit}>
-            <span className="truncate text-muted">{t('sidePanel.home.gitHint')}</span>
-          </HomeCard>
-        )}
-        {onOpenBackground !== undefined && (
-          <HomeCard
-            icon={<Activity />}
-            title={t('sidePanel.background')}
-            onClick={onOpenBackground}
-          >
-            {background.running.length + background.finished.length === 0 ? (
-              <span className="text-faint">{t('background.empty')}</span>
-            ) : (
-              <>
-                <span className="text-muted">
-                  {t('background.summary', {
-                    running: background.running.length,
-                    finished: background.finished.length,
-                  })}
-                </span>
-                {background.running.slice(0, 2).map((task) => (
-                  <span key={task.key} className="flex min-w-0 items-center gap-1.5 text-fg2">
-                    <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-accent" />
-                    <span className="min-w-0 truncate">{backgroundTaskTitle(task)}</span>
-                  </span>
-                ))}
-                {background.running.length > 2 && (
-                  <span className="text-faint">
-                    {t('sidePanel.home.moreRunning', { count: background.running.length - 2 })}
-                  </span>
-                )}
-              </>
-            )}
-          </HomeCard>
+            </button>
+          </section>
         )}
       </div>
     </div>

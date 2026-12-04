@@ -467,6 +467,7 @@ function Workspace() {
                 }}
                 onOpenSettings={setSettings}
                 onDone={() => setComposing(false)}
+                onContinueSession={openSessionById}
               />
             </ErrorBoundary>
           ) : (

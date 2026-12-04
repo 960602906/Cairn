@@ -108,8 +108,10 @@ describe('SessionList', () => {
       }),
       'session.list': () => ({ sessions: [summary('s1', '工作空间里的会话')] }),
     })
-    expect(await screen.findByText('工作空间里的会话')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'demo 的会话' })).toBeTruthy()
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'demo 的会话' })).toBeTruthy()
+    })
+    expect(screen.getAllByRole('button', { name: '工作空间里的会话' }).length).toBeGreaterThan(0)
     expect(screen.queryByRole('region', { name: '项目 work' })).toBeNull()
     expect(screen.queryByRole('region', { name: '项目 demo' })).toBeNull()
   })

@@ -179,7 +179,7 @@ describe('SessionHome', () => {
         : {},
     )
     setup()
-    expect(await screen.findByText('还有更多条目')).toBeTruthy()
+    expect(await screen.findByRole('button', { name: '查看全部' })).toBeTruthy()
   })
 
   it('keeps the remaining entries visible with empty states and no plan card', async () => {
