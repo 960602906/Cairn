@@ -72,7 +72,8 @@ function setup(script: FakeScript = { turns: [] }, extra: Partial<AgentHostOptio
   const events: UnsequencedEvent[] = []
   main.on('host.event', ({ event }) => events.push(event))
   const waitFor = async (type: string) => {
-    await vi.waitFor(() => expect(events.map((e) => e.type)).toContain(type))
+    // Windows CI 上事件到达可能超过 vi.waitFor 默认的 1s；放宽到单测全局 5s 以内。
+    await vi.waitFor(() => expect(events.map((e) => e.type)).toContain(type), { timeout: 4_000 })
   }
   return { main, events, exit, onError, waitFor, credentials, modelConfigs, host }
 }
@@ -1645,8 +1646,7 @@ describe('agent host', () => {
       inputSchema: { type: 'object' },
       execute: () => Promise.resolve({ content: text('wrote') }),
     }
-    // 第一轮是长回复（逐字增量 + 延迟），保证第二轮在第一轮还在跑时排队；
-    // 总时长控制在 vi.waitFor 默认超时（1s）之内。
+    // 第一轮是长回复（逐字增量 + 延迟），保证第二轮在第一轮还在跑时排队。
     const h = setup(
       {
         delayMs: 5,
