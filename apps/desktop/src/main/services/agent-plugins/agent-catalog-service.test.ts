@@ -207,6 +207,13 @@ describe('official agent catalog (ADR-0057)', () => {
     )
   })
 
+  it('rejects installing an unknown catalog entry', async () => {
+    const { catalog } = setup({ [`${FILES}index.json`]: JSON.stringify(index) })
+    expect(await codeOf(catalog.install({ id: 'missing', sha256: 'f'.repeat(64) }))).toBe(
+      'agents.catalog.not_found',
+    )
+  })
+
   it('refuses to install content that changed after the preview', async () => {
     const routes: Routes = {
       [`${FILES}index.json`]: JSON.stringify(index),

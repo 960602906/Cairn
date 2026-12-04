@@ -186,6 +186,13 @@ describe('official team catalog (ADR-0056)', () => {
     )
   })
 
+  it('rejects installing an unknown catalog entry', async () => {
+    const { catalog } = setup({ [`${FILES}index.json`]: JSON.stringify(index) })
+    expect(await codeOf(catalog.install({ id: 'missing', sha256: 'f'.repeat(64) }))).toBe(
+      'teams.catalog.not_found',
+    )
+  })
+
   it('resolves catalog paths and single-part index names', async () => {
     const { catalog } = setup({
       [`${FILES}index.json`]: JSON.stringify({
