@@ -170,6 +170,7 @@ export function autoTitleInput(events: readonly PersistedEvent[]): AutoTitleInpu
   const assistantText = (assistants.get(done.turnId) ?? [])
     .filter((text) => text.trim() !== '')
     .join('\n')
-  if (userText === undefined || userText.trim() === '' || assistantText.trim() === '') return undefined
+  if (userText === undefined || userText.trim() === '' || assistantText.trim() === '')
+    return undefined
   return { userText, assistantText, model, runId: done.runId, turnId: done.turnId }
 }
