@@ -1,5 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import {
+  thinkingIntensityFillPercent,
+  thinkingIntensityTokenClasses,
+} from './ThinkingIntensitySlider.js'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -342,8 +346,7 @@ describe('ModelPicker', () => {
     expect(onSelect).not.toHaveBeenCalled()
   })
 
-  it('pins thinking level at the bottom and hides it without a session', async () => {
-    const user = userEvent.setup()
+  it('pins thinking level at the bottom and hides it without a session', () => {
     const onSelectThinkingLevel = vi.fn()
     const reasoning: ProviderConfig[] = [
       {
@@ -369,9 +372,10 @@ describe('ModelPicker', () => {
         />
       </I18nextProvider>,
     )
-    expect(screen.getByText('思考强度')).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: '高' }))
-    expect(onSelectThinkingLevel).toHaveBeenCalledWith('high')
+    const slider = screen.getByRole('slider', { name: '思考强度' })
+    expect(screen.getByText('低')).toBeTruthy()
+    fireEvent.keyDown(slider, { key: 'ArrowRight' })
+    expect(onSelectThinkingLevel).toHaveBeenCalledWith('medium')
 
     rerender(
       <I18nextProvider i18n={createI18n('zh-CN')}>
@@ -638,13 +642,12 @@ describe('ModelPicker', () => {
     expect(screen.getByText('供应商openai').parentElement?.querySelector('svg')).toBeTruthy()
 
     // 思考强度钉在 listbox 外的底部，不随列表滚走。
-    const thinking = screen.getByRole('group', { name: '思考强度' })
+    const thinking = screen.getByRole('slider', { name: '思考强度' })
     expect(list.compareDocumentPosition(thinking) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(within(thinking).getByRole('button', { name: '中' }).getAttribute('aria-pressed')).toBe(
-      'true',
-    )
+    expect(thinking.getAttribute('aria-valuenow')).toBe('1')
+    expect(thinking.className).toMatch(new RegExp(thinkingIntensityTokenClasses('medium').soft))
     fireEvent.scroll(list, { target: { scrollTop: 800 } })
-    expect(screen.getByRole('group', { name: '思考强度' })).toBeTruthy()
+    expect(screen.getByRole('slider', { name: '思考强度' })).toBeTruthy()
 
     const search = screen.getByRole('combobox', { name: '搜索模型' })
     await user.clear(search)
@@ -693,6 +696,78 @@ describe('ModelPicker', () => {
     await user.keyboard('{ArrowDown}')
     await user.keyboard('{Enter}')
     expect(onSelect).not.toHaveBeenCalled()
+  })
+
+  it('keeps the popover open when the thinking slider changes', async () => {
+    const onOpenChange = vi.fn()
+    const onSelectThinkingLevel = vi.fn()
+    const reasoning: ProviderConfig[] = [
+      {
+        id: 'p2',
+        kind: 'openai',
+        displayName: '供应商二',
+        baseUrl: 'https://example.com',
+        models: [{ id: 'strong', displayName: '强', ...capabilities, supportsReasoning: true }],
+      },
+    ]
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <ModelPicker
+          providers={reasoning}
+          model={strong}
+          fixed={false}
+          disabled={false}
+          open
+          onOpenChange={onOpenChange}
+          onSelect={() => {}}
+          thinkingLevel="high"
+          onSelectThinkingLevel={onSelectThinkingLevel}
+        />
+      </I18nextProvider>,
+    )
+    const slider = screen.getByRole('slider', { name: '思考强度' })
+    fireEvent.keyDown(slider, { key: 'ArrowLeft' })
+    expect(onSelectThinkingLevel).toHaveBeenCalledWith('medium')
+    expect(onOpenChange).not.toHaveBeenCalledWith(false)
+    expect(screen.getByRole('listbox', { name: '下一轮使用的模型' })).toBeTruthy()
+  })
+
+  it('defaults to high in the slider and ignores model profile thinkingLevel', () => {
+    const reasoning: ProviderConfig[] = [
+      {
+        id: 'p1',
+        kind: 'openai',
+        displayName: '供应商一',
+        baseUrl: 'https://example.com',
+        models: [
+          {
+            id: 'think',
+            displayName: '思考',
+            ...capabilities,
+            supportsReasoning: true,
+            thinkingLevel: 'low',
+          },
+        ],
+      },
+    ]
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <ModelPicker
+          providers={reasoning}
+          model={{ providerId: 'p1', modelId: 'think' }}
+          fixed={false}
+          disabled={false}
+          open
+          onOpenChange={() => {}}
+          onSelect={() => {}}
+          onSelectThinkingLevel={() => {}}
+        />
+      </I18nextProvider>,
+    )
+    const slider = screen.getByRole('slider', { name: '思考强度' })
+    expect(slider.getAttribute('aria-valuenow')).toBe('2')
+    expect(screen.getByText('高').className).toMatch(/text-accent/)
+    expect(thinkingIntensityFillPercent('high')).toBe(100)
   })
 
   it('shows brand, template relay, custom relay, and plugin relay icons on group headers', async () => {

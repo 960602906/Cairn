@@ -2789,7 +2789,8 @@ describe('Composer (M2-04)', () => {
     })
     await open()
     await userEvent.click(await screen.findByRole('button', { name: '模型：测试供应商 · 快' }))
-    await userEvent.click(await screen.findByRole('button', { name: '中' }))
+    const slider = await screen.findByRole('slider', { name: '思考强度' })
+    fireEvent.keyDown(slider, { key: 'ArrowLeft' })
     expect(request).toHaveBeenCalledWith('session.setThinkingLevel', {
       sessionId: 's1',
       thinkingLevel: 'medium',
