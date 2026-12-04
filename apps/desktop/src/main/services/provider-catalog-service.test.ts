@@ -651,4 +651,199 @@ describe('official provider catalog (ADR-0050)', () => {
       })
     }
   })
+
+  it('reuses parsed catalog entries within the service TTL without refetching index.json', async () => {
+    const { catalog, fetch } = setup({ [`${FILES}index.json`]: JSON.stringify(index) })
+    await catalog.list()
+    fetch.mockClear()
+    await catalog.list()
+    expect(fetch.mock.calls.some(([url]) => String(url).endsWith('index.json'))).toBe(false)
+  })
+
+  it('parses index.json that starts with a UTF-8 BOM', async () => {
+    const { catalog } = setup({
+      [`${FILES}index.json`]: `\uFEFF${JSON.stringify({ schemaVersion: 1, plugins: [] })}`,
+    })
+    await expect(catalog.list()).resolves.toMatchObject({ plugins: [] })
+  })
+
+  it('resolves in-repo https plugin URLs that share the catalog files root', async () => {
+    const inRepo = `${FILES}plugins/inrepo.json`
+    const { catalog } = setup({
+      [`${FILES}index.json`]: JSON.stringify({
+        schemaVersion: 1,
+        plugins: [{ id: 'inrepo', name: 'In repo', type: 'provider', url: inRepo }],
+      }),
+      [inRepo]: JSON.stringify(plugin({ id: 'inrepo' })),
+    })
+    const preview = await catalog.preview({ id: 'inrepo' })
+    expect(preview.plugin.id).toBe('inrepo')
+  })
+
+  it('resolves relative plugin paths that contain empty segments', async () => {
+    const text = JSON.stringify(plugin({ id: 'dotted' }))
+    const { catalog } = setup({
+      [`${FILES}index.json`]: JSON.stringify({
+        schemaVersion: 1,
+        plugins: [
+          { id: 'dotted', name: 'Dotted', type: 'provider', path: 'plugins/./dotted.json' },
+        ],
+      }),
+      [`${FILES}plugins/dotted.json`]: text,
+    })
+    const preview = await catalog.preview({ id: 'dotted' })
+    expect(preview.plugin.id).toBe('dotted')
+  })
+
+  it('marks plugins third-party when the file declares third-party despite an official catalog entry', async () => {
+    const text = JSON.stringify(plugin({ id: 'mixed', source: 'third-party' }))
+    const { catalog } = setup({
+      [`${FILES}index.json`]: JSON.stringify({
+        schemaVersion: 1,
+        plugins: [
+          {
+            id: 'mixed',
+            name: 'Mixed',
+            type: 'provider',
+            source: 'official',
+            url: 'plugins/mixed.json',
+          },
+        ],
+      }),
+      [`${FILES}plugins/mixed.json`]: text,
+    })
+    const preview = await catalog.preview({ id: 'mixed' })
+    expect(preview.plugin.origin).toBe('third-party')
+  })
+
+  it('includes fallback metadata when listing from the secondary mirror', async () => {
+    const giteeFiles = OFFICIAL_CATALOG_SOURCES.gitee.files
+    const fetch = fakeFetch({
+      [`${FILES}index.json`]: 503,
+      [`${giteeFiles}index.json`]: JSON.stringify(index),
+    })
+    const plugins = createProviderPluginService({ dir: path.join(dir, 'provider-plugins') })
+    const catalog = createProviderCatalogService({
+      plugins,
+      index: createOfficialCatalogIndexSession({
+        fetch: fetch as unknown as typeof globalThis.fetch,
+        errors: {
+          unreachable: ProviderCatalogErrorCode.Unreachable,
+          invalid: ProviderCatalogErrorCode.Invalid,
+        },
+      }),
+      fetch: fetch as unknown as typeof globalThis.fetch,
+    })
+    const listed = await catalog.list()
+    expect(listed.fallbackFrom).toBe('github')
+    expect(listed.origin).toBe('gitee')
+  })
+
+  it('downloads plugins through global fetch when the catalog service omits fetch', async () => {
+    const text = JSON.stringify(plugin({ id: 'global' }))
+    const routes = withGiteeUnreachable({
+      [`${FILES}index.json`]: JSON.stringify({
+        schemaVersion: 1,
+        plugins: [{ id: 'global', name: 'Global', type: 'provider', url: 'plugins/global.json' }],
+      }),
+      [`${FILES}plugins/global.json`]: text,
+    })
+    const injected = fakeFetch(routes)
+    const original = globalThis.fetch
+    globalThis.fetch = injected as typeof globalThis.fetch
+    try {
+      const catalog = createProviderCatalogService({
+        plugins: createProviderPluginService({ dir: path.join(dir, 'provider-plugins') }),
+        index: createOfficialCatalogIndexSession({
+          fetch: injected as unknown as typeof globalThis.fetch,
+          errors: {
+            unreachable: ProviderCatalogErrorCode.Unreachable,
+            invalid: ProviderCatalogErrorCode.Invalid,
+          },
+        }),
+      })
+      const preview = await catalog.preview({ id: 'global' })
+      expect(preview.plugin.id).toBe('global')
+    } finally {
+      globalThis.fetch = original
+    }
+  })
+
+  it('treats official catalog entries as official when the plugin file omits source', async () => {
+    const { catalog } = setup({
+      [`${FILES}index.json`]: JSON.stringify({
+        schemaVersion: 1,
+        plugins: [
+          {
+            id: 'nosrc',
+            name: 'No source',
+            type: 'provider',
+            source: 'official',
+            url: 'plugins/nosrc.json',
+          },
+        ],
+      }),
+      [`${FILES}plugins/nosrc.json`]: JSON.stringify(plugin({ id: 'nosrc' })),
+    })
+    const preview = await catalog.preview({ id: 'nosrc' })
+    expect(preview.plugin.origin).toBe('official')
+  })
+
+  it('infers origin from plugin bytes that start with a UTF-8 BOM', async () => {
+    const text = `\uFEFF${JSON.stringify(plugin({ id: 'bom', source: 'official', author: 'Cairn' }))}`
+    const { catalog } = setup({
+      [`${FILES}index.json`]: JSON.stringify({
+        schemaVersion: 1,
+        plugins: [
+          {
+            id: 'bom',
+            name: 'BOM',
+            type: 'provider',
+            source: 'official',
+            url: 'plugins/bom.json',
+          },
+        ],
+      }),
+      [`${FILES}plugins/bom.json`]: text,
+    })
+    const preview = await catalog.preview({ id: 'bom' })
+    expect(preview.plugin.origin).toBe('official')
+  })
+
+  it('maps plugin download network failures to unreachable without HTTP status', async () => {
+    const fetch = vi.fn(async (input: URL | string) => {
+      const url = String(input)
+      if (url.endsWith('index.json')) {
+        return new Response(
+          JSON.stringify({
+            schemaVersion: 1,
+            plugins: [
+              {
+                id: 'acme',
+                name: 'Acme Cloud',
+                type: 'provider',
+                url: 'plugins/acme/plugin.json',
+              },
+            ],
+          }),
+        )
+      }
+      throw new TypeError('offline')
+    })
+    const catalog = createProviderCatalogService({
+      plugins: createProviderPluginService({ dir: path.join(dir, 'provider-plugins') }),
+      index: createOfficialCatalogIndexSession({
+        fetch: fetch as unknown as typeof globalThis.fetch,
+        errors: {
+          unreachable: ProviderCatalogErrorCode.Unreachable,
+          invalid: ProviderCatalogErrorCode.Invalid,
+        },
+      }),
+      fetch: fetch as unknown as typeof globalThis.fetch,
+    })
+    await expect(catalog.preview({ id: 'acme' })).rejects.toMatchObject({
+      code: ProviderCatalogErrorCode.Unreachable,
+      params: undefined,
+    })
+  })
 })

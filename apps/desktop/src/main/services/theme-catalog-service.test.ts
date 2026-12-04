@@ -571,6 +571,208 @@ describe('createThemeCatalogService', () => {
     expect(preview.plugin.origin).toBe('official')
   })
 
+  it('reuses parsed theme catalog entries within the service TTL without refetching index.json', async () => {
+    const clock = 0
+    const files = 'http://127.0.0.1:9999/'
+    let indexFetches = 0
+    const fetch: typeof globalThis.fetch = async (input) => {
+      const url = String(input)
+      if (url.endsWith('/index.json')) {
+        indexFetches += 1
+        return new Response(INDEX_JSON)
+      }
+      return new Response('missing', { status: 404 })
+    }
+    const catalog = createThemeCatalogService({
+      plugins: createThemePluginService({ dir: path.join(root, 'theme-plugins') }),
+      fetch,
+      now: () => clock,
+      index: createOfficialCatalogIndexSession({
+        filesOverride: files,
+        pageOverride: files,
+        fetch,
+        now: () => clock,
+        errors: {
+          unreachable: ProviderCatalogErrorCode.Unreachable,
+          invalid: ProviderCatalogErrorCode.Invalid,
+        },
+      }),
+    })
+    await catalog.list()
+    const first = indexFetches
+    await catalog.list()
+    expect(indexFetches).toBe(first)
+  })
+
+  it('parses theme index.json that starts with a UTF-8 BOM', async () => {
+    const files = 'http://127.0.0.1:9999/'
+    const fetch = fakeFetchFor({
+      [`${files}index.json`]: `\uFEFF${indexText([])}`,
+    })
+    const catalog = makeThemeCatalog(
+      createThemePluginService({ dir: path.join(root, 'theme-plugins') }),
+      { files, page: files, fetch },
+    )
+    await expect(catalog.list()).resolves.toMatchObject({ plugins: [] })
+  })
+
+  it('resolves in-repo https theme URLs that share the catalog files root', async () => {
+    const files = OFFICIAL_PROVIDER_CATALOG.files
+    const inRepo = `${files}themes/prism-optical.json`
+    const fetch = fakeFetchFor({
+      [`${files}index.json`]: indexText([
+        {
+          type: 'theme',
+          id: 'prism-optical',
+          name: 'Prism Optical',
+          url: inRepo,
+        },
+      ]),
+      [inRepo]: THEME_JSON,
+    })
+    const catalog = createThemeCatalogService({
+      plugins: createThemePluginService({ dir: path.join(root, 'theme-plugins') }),
+      fetch,
+      index: createOfficialCatalogIndexSession({
+        fetch,
+        errors: {
+          unreachable: ProviderCatalogErrorCode.Unreachable,
+          invalid: ProviderCatalogErrorCode.Invalid,
+        },
+      }),
+    })
+    const preview = await catalog.preview({ id: 'prism-optical' })
+    expect(preview.plugin.id).toBe('prism-optical')
+  })
+
+  it('includes fallback metadata when listing themes from the secondary mirror', async () => {
+    const files = OFFICIAL_PROVIDER_CATALOG.files
+    const giteeFiles = OFFICIAL_CATALOG_SOURCES.gitee.files
+    const fetchImpl = fakeFetchFor({
+      [`${files}index.json`]: { status: 503 },
+      [`${giteeFiles}index.json`]: INDEX_JSON,
+    })
+    const catalog = createThemeCatalogService({
+      plugins: createThemePluginService({ dir: path.join(root, 'theme-plugins') }),
+      fetch: fetchImpl,
+      index: createOfficialCatalogIndexSession({
+        fetch: fetchImpl,
+        errors: {
+          unreachable: ProviderCatalogErrorCode.Unreachable,
+          invalid: ProviderCatalogErrorCode.Invalid,
+        },
+      }),
+    })
+    const listed = await catalog.list()
+    expect(listed.fallbackFrom).toBe('github')
+    expect(listed.origin).toBe('gitee')
+  })
+
+  it('marks themes third-party when the file declares third-party despite an official catalog entry', async () => {
+    const files = 'http://127.0.0.1:9999/'
+    const text = JSON.stringify({
+      ...JSON.parse(THEME_JSON),
+      source: 'third-party',
+    })
+    const fetch = fakeFetchFor({
+      [`${files}index.json`]: indexText([
+        {
+          type: 'theme',
+          id: 'prism-optical',
+          name: 'Prism Optical',
+          source: 'official',
+          url: 'themes/prism-optical.json',
+        },
+      ]),
+      [`${files}themes/prism-optical.json`]: text,
+    })
+    const catalog = makeThemeCatalog(
+      createThemePluginService({ dir: path.join(root, 'theme-plugins') }),
+      { files, page: files, fetch },
+    )
+    const preview = await catalog.preview({ id: 'prism-optical' })
+    expect(preview.plugin.origin).toBe('third-party')
+  })
+
+  it('previews from a local catalog without public-only fetch restrictions', async () => {
+    const files = 'http://127.0.0.1:8123/'
+    const fetch = fakeFetchFor({
+      [`${files}index.json`]: indexText([
+        {
+          type: 'theme',
+          id: 'prism-optical',
+          name: 'Prism Optical',
+          url: 'themes/prism-optical.json',
+        },
+      ]),
+      [`${files}themes/prism-optical.json`]: THEME_JSON,
+    })
+    const catalog = makeThemeCatalog(
+      createThemePluginService({ dir: path.join(root, 'theme-plugins') }),
+      { files, page: files, fetch },
+    )
+    await expect(catalog.preview({ id: 'prism-optical' })).resolves.toMatchObject({
+      plugin: { id: 'prism-optical' },
+    })
+  })
+
+  it('maps theme plugin download network failures to unreachable without HTTP status', async () => {
+    const fetch = vi.fn(async (input: URL | string) => {
+      const url = String(input)
+      if (url.endsWith('index.json')) {
+        return new Response(INDEX_JSON)
+      }
+      throw new TypeError('offline')
+    }) as typeof globalThis.fetch
+    const catalog = createThemeCatalogService({
+      plugins: createThemePluginService({ dir: path.join(root, 'theme-plugins') }),
+      index: createOfficialCatalogIndexSession({
+        fetch,
+        errors: {
+          unreachable: ProviderCatalogErrorCode.Unreachable,
+          invalid: ProviderCatalogErrorCode.Invalid,
+        },
+      }),
+      fetch,
+    })
+    await expect(catalog.preview({ id: 'prism-optical' })).rejects.toMatchObject({
+      code: ProviderCatalogErrorCode.Unreachable,
+      params: undefined,
+    })
+  })
+
+  it('downloads theme plugins through global fetch when the catalog service omits fetch', async () => {
+    const files = 'http://127.0.0.1:9999/'
+    const giteeIndex = `${OFFICIAL_CATALOG_SOURCES.gitee.files}index.json`
+    const routes: Record<string, Route> = {
+      [giteeIndex]: { status: 503 },
+      [`${files}index.json`]: INDEX_JSON,
+      [`${files}themes/prism-optical.json`]: THEME_JSON,
+    }
+    const injected = fakeFetchFor(routes)
+    const original = globalThis.fetch
+    globalThis.fetch = injected as typeof globalThis.fetch
+    try {
+      const catalog = createThemeCatalogService({
+        plugins: createThemePluginService({ dir: path.join(root, 'theme-plugins') }),
+        index: createOfficialCatalogIndexSession({
+          filesOverride: files,
+          pageOverride: files,
+          fetch: injected,
+          errors: {
+            unreachable: ProviderCatalogErrorCode.Unreachable,
+            invalid: ProviderCatalogErrorCode.Invalid,
+          },
+        }),
+      })
+      await expect(catalog.preview({ id: 'prism-optical' })).resolves.toMatchObject({
+        plugin: { id: 'prism-optical' },
+      })
+    } finally {
+      globalThis.fetch = original
+    }
+  })
+
   it('previews themes when only the index session supplies fetch', async () => {
     const files = 'http://127.0.0.1:9999'
     const fetch = fakeFetchFor({

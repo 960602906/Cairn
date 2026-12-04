@@ -315,4 +315,68 @@ describe('official catalog index session', () => {
       params: undefined,
     })
   })
+
+  it('returns no active source before the first successful load', () => {
+    const session = createOfficialCatalogIndexSession({ errors, now: () => 0 })
+    expect(session.active()).toBeUndefined()
+  })
+
+  it('reports unreachable without params when a pinned mirror fetch fails offline', async () => {
+    const fetch = vi.fn(async (input: URL | string | Request) => {
+      const url = String(input instanceof Request ? input.url : input)
+      if (url === GITHUB_INDEX) throw new TypeError('offline')
+      return new Response(INDEX)
+    })
+    const session = createOfficialCatalogIndexSession({
+      fetch: fetch as unknown as typeof fetch,
+      errors,
+      now: () => 0,
+    })
+    await expect(session.load({ pin: 'github' })).rejects.toMatchObject({
+      code: errors.unreachable,
+      params: undefined,
+    })
+  })
+
+  it('does not mask invalid payloads from GitHub when the secondary mirror still responds', async () => {
+    const fetch = vi.fn(async (input: URL | string | Request) => {
+      const url = String(input instanceof Request ? input.url : input)
+      if (url === GITHUB_INDEX) return new Response('x'.repeat(600_000))
+      if (url === GITEE_INDEX) return new Response(INDEX)
+      return new Response('missing', { status: 404 })
+    })
+    const session = createOfficialCatalogIndexSession({
+      fetch: fetch as unknown as typeof fetch,
+      errors,
+      now: () => 0,
+    })
+    await expect(session.load()).rejects.toMatchObject({ code: errors.invalid })
+  })
+
+  it('maps dev override index fetch failures without HTTP status to unreachable', async () => {
+    const base = 'http://127.0.0.1:8123'
+    const fetch = vi.fn(async () => {
+      throw new TypeError('offline')
+    })
+    const session = createOfficialCatalogIndexSession({
+      fetch: fetch as unknown as typeof fetch,
+      errors,
+      filesOverride: base,
+    })
+    await expect(session.load()).rejects.toMatchObject({
+      code: errors.unreachable,
+      params: undefined,
+    })
+  })
+
+  it('does not attach fallback metadata when both mirrors respond', async () => {
+    const fetch = fakeFetch({ [GITHUB_INDEX]: INDEX, [GITEE_INDEX]: INDEX })
+    const session = createOfficialCatalogIndexSession({
+      fetch: fetch as unknown as typeof fetch,
+      errors,
+      now: () => 0,
+    })
+    const active = await session.load()
+    expect(active.fallbackFrom).toBeUndefined()
+  })
 })

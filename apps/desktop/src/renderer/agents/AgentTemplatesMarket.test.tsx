@@ -126,6 +126,39 @@ describe('AgentTemplatesMarket', () => {
     await waitFor(() => expect(onFailed).toHaveBeenCalled())
   })
 
+  it('returns ok when file install confirmation succeeds', async () => {
+    let confirmInstall: (() => Promise<{ ok: boolean }>) | undefined
+    const api = {
+      request: vi.fn(async (method: string, params?: unknown) => {
+        if (method === 'agentPlugin.pick') return { path: '/tmp/agent-explorer.json' }
+        if (method === 'agentPlugin.install') {
+          if ((params as { confirm?: boolean }).confirm) {
+            return { installed: true, replaces: false, plugin }
+          }
+          return { installed: false, replaces: false, plugin }
+        }
+        return {}
+      }),
+      on: () => () => {},
+    }
+    const store = createSessionStore(api as unknown as MainApi)
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreContext.Provider value={store}>
+          <AgentInstallFromFileButton
+            onPreview={(preview) => {
+              confirmInstall = preview.install
+            }}
+            onFailed={() => undefined}
+          />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '从文件安装…' }))
+    await waitFor(() => expect(confirmInstall).toBeDefined())
+    await expect(confirmInstall!()).resolves.toEqual({ ok: true })
+  })
+
   it('returns a failed outcome when file install confirmation fails', async () => {
     let confirmInstall: (() => Promise<{ ok: boolean }>) | undefined
     const api = {

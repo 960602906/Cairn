@@ -801,6 +801,213 @@ describe('official team catalog (ADR-0056)', () => {
     expect(preview.plugin.origin).toBe('official')
   })
 
+  it('reuses parsed team catalog entries within the service TTL without refetching index.json', async () => {
+    const { catalog, fetch } = setup({ [`${FILES}index.json`]: JSON.stringify(index) })
+    await catalog.list()
+    fetch.mockClear()
+    await catalog.list()
+    expect(fetch.mock.calls.some(([url]) => String(url).endsWith('index.json'))).toBe(false)
+  })
+
+  it('parses team index.json that starts with a UTF-8 BOM', async () => {
+    const { catalog } = setup({
+      [`${FILES}index.json`]: `\uFEFF${JSON.stringify({ schemaVersion: 1, plugins: [] })}`,
+    })
+    await expect(catalog.list()).resolves.toMatchObject({ plugins: [] })
+  })
+
+  it('prefers teamName metadata over slash-separated index names', async () => {
+    const { catalog } = setup({
+      [`${FILES}index.json`]: JSON.stringify({
+        schemaVersion: 1,
+        plugins: [
+          {
+            type: 'team',
+            id: 'team-review-loop',
+            name: 'Ignored / Split',
+            teamName: { 'en-US': 'Review loop', 'zh-CN': '审查循环' },
+            url: 'teams/team-review-loop.json',
+          },
+        ],
+      }),
+      [`${FILES}teams/team-review-loop.json`]: TEAM_REVIEW_LOOP_PLUGIN_TEXT,
+    })
+    const listed = await catalog.list()
+    expect(listed.plugins[0]?.name).toEqual({ 'en-US': 'Review loop', 'zh-CN': '审查循环' })
+  })
+
+  it('resolves in-repo https team URLs that share the catalog files root', async () => {
+    const inRepo = `${FILES}teams/team-review-loop.json`
+    const { catalog } = setup({
+      [`${FILES}index.json`]: JSON.stringify({
+        schemaVersion: 1,
+        plugins: [
+          {
+            type: 'team',
+            id: 'team-review-loop',
+            name: 'team-review-loop',
+            url: inRepo,
+          },
+        ],
+      }),
+      [inRepo]: TEAM_REVIEW_LOOP_PLUGIN_TEXT,
+    })
+    const preview = await catalog.preview({ id: 'team-review-loop' })
+    expect(preview.plugin.id).toBe('team-review-loop')
+  })
+
+  it('splits slash-separated index names when teamName is omitted', async () => {
+    const { catalog } = setup({
+      [`${FILES}index.json`]: JSON.stringify({
+        schemaVersion: 1,
+        plugins: [
+          { type: 'team', id: 'split', name: '审查循环 / Review loop', url: 'teams/split.json' },
+        ],
+      }),
+    })
+    const listed = await catalog.list()
+    expect(listed.plugins[0]?.name).toEqual({
+      'zh-CN': '审查循环',
+      'en-US': 'Review loop',
+    })
+  })
+
+  it('includes fallback metadata when listing teams from the secondary mirror', async () => {
+    const giteeFiles = OFFICIAL_CATALOG_SOURCES.gitee.files
+    const fetch = fakeFetch({
+      [`${FILES}index.json`]: 503,
+      [`${giteeFiles}index.json`]: JSON.stringify(index),
+    })
+    const catalog = createTeamCatalogService({
+      plugins: createTeamPluginService({ dir: path.join(dir, 'team-plugins'), agents: agents() }),
+      index: createOfficialCatalogIndexSession({
+        fetch: fetch as unknown as typeof globalThis.fetch,
+        errors: {
+          unreachable: TeamCatalogErrorCode.Unreachable,
+          invalid: TeamCatalogErrorCode.Invalid,
+        },
+      }),
+      fetch: fetch as unknown as typeof globalThis.fetch,
+    })
+    const listed = await catalog.list()
+    expect(listed.fallbackFrom).toBe('github')
+    expect(listed.origin).toBe('gitee')
+  })
+
+  it('marks teams third-party when the file declares third-party despite an official catalog entry', async () => {
+    const text = JSON.stringify({
+      ...JSON.parse(TEAM_REVIEW_LOOP_PLUGIN_TEXT),
+      source: 'third-party',
+    })
+    const { catalog } = setup({
+      [`${FILES}index.json`]: JSON.stringify({
+        schemaVersion: 1,
+        plugins: [
+          {
+            type: 'team',
+            id: 'team-review-loop',
+            name: 'team-review-loop',
+            source: 'official',
+            url: 'teams/team-review-loop.json',
+          },
+        ],
+      }),
+      [`${FILES}teams/team-review-loop.json`]: text,
+    })
+    const preview = await catalog.preview({ id: 'team-review-loop' })
+    expect(preview.plugin.origin).toBe('third-party')
+  })
+
+  it('previews from a local catalog without public-only fetch restrictions', async () => {
+    const base = 'http://127.0.0.1:8123/'
+    const fetch = fakeFetch({
+      [`${base}index.json`]: JSON.stringify({
+        schemaVersion: 1,
+        plugins: [
+          {
+            type: 'team',
+            id: 'team-review-loop',
+            name: 'team-review-loop',
+            url: 'teams/team-review-loop.json',
+          },
+        ],
+      }),
+      [`${base}teams/team-review-loop.json`]: TEAM_REVIEW_LOOP_PLUGIN_TEXT,
+    })
+    const catalog = catalogWithFetch(
+      createTeamPluginService({ dir: path.join(dir, 'team-plugins'), agents: agents() }),
+      fetch as unknown as typeof globalThis.fetch,
+      base,
+    )
+    await expect(catalog.preview({ id: 'team-review-loop' })).resolves.toMatchObject({
+      plugin: { id: 'team-review-loop' },
+    })
+  })
+
+  it('maps team plugin download network failures to unreachable without HTTP status', async () => {
+    const fetch = vi.fn(async (input: URL | string) => {
+      const url = String(input)
+      if (url.endsWith('index.json')) {
+        return new Response(
+          JSON.stringify({
+            schemaVersion: 1,
+            plugins: [
+              {
+                type: 'team',
+                id: 'team-review-loop',
+                name: 'team-review-loop',
+                url: 'teams/team-review-loop.json',
+              },
+            ],
+          }),
+        )
+      }
+      throw new TypeError('offline')
+    })
+    const catalog = createTeamCatalogService({
+      plugins: createTeamPluginService({ dir: path.join(dir, 'team-plugins'), agents: agents() }),
+      index: createOfficialCatalogIndexSession({
+        fetch: fetch as unknown as typeof globalThis.fetch,
+        errors: {
+          unreachable: TeamCatalogErrorCode.Unreachable,
+          invalid: TeamCatalogErrorCode.Invalid,
+        },
+      }),
+      fetch: fetch as unknown as typeof globalThis.fetch,
+    })
+    await expect(catalog.preview({ id: 'team-review-loop' })).rejects.toMatchObject({
+      code: TeamCatalogErrorCode.Unreachable,
+      params: undefined,
+    })
+  })
+
+  it('downloads team plugins through global fetch when the catalog service omits fetch', async () => {
+    const routes = withGiteeUnreachable({
+      [`${FILES}index.json`]: JSON.stringify(index),
+      [`${FILES}teams/team-review-loop.json`]: TEAM_REVIEW_LOOP_PLUGIN_TEXT,
+    })
+    const injected = fakeFetch(routes)
+    const original = globalThis.fetch
+    globalThis.fetch = injected as typeof globalThis.fetch
+    try {
+      const catalog = createTeamCatalogService({
+        plugins: createTeamPluginService({ dir: path.join(dir, 'team-plugins'), agents: agents() }),
+        index: createOfficialCatalogIndexSession({
+          fetch: injected as unknown as typeof globalThis.fetch,
+          errors: {
+            unreachable: TeamCatalogErrorCode.Unreachable,
+            invalid: TeamCatalogErrorCode.Invalid,
+          },
+        }),
+      })
+      await expect(catalog.preview({ id: 'team-review-loop' })).resolves.toMatchObject({
+        plugin: { id: 'team-review-loop' },
+      })
+    } finally {
+      globalThis.fetch = original
+    }
+  })
+
   it('previews teams when only the index session supplies fetch', async () => {
     const fetch = fakeFetch(
       withGiteeUnreachable({

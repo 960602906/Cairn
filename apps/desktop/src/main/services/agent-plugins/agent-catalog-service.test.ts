@@ -765,6 +765,213 @@ describe('official agent catalog (ADR-0057)', () => {
     expect(preview.plugin.origin).toBe('official')
   })
 
+  it('reuses parsed agent catalog entries within the service TTL without refetching index.json', async () => {
+    const { catalog, fetch } = setup({ [`${FILES}index.json`]: JSON.stringify(index) })
+    await catalog.list()
+    fetch.mockClear()
+    await catalog.list()
+    expect(fetch.mock.calls.some(([url]) => String(url).endsWith('index.json'))).toBe(false)
+  })
+
+  it('parses agent index.json that starts with a UTF-8 BOM', async () => {
+    const { catalog } = setup({
+      [`${FILES}index.json`]: `\uFEFF${JSON.stringify({ schemaVersion: 1, plugins: [] })}`,
+    })
+    await expect(catalog.list()).resolves.toMatchObject({ plugins: [] })
+  })
+
+  it('prefers agentName metadata over slash-separated index names', async () => {
+    const { catalog } = setup({
+      [`${FILES}index.json`]: JSON.stringify({
+        schemaVersion: 1,
+        plugins: [
+          {
+            type: 'agent',
+            id: 'agent-explorer',
+            name: 'Ignored / Split',
+            agentName: { 'en-US': 'Explorer', 'zh-CN': '探索员' },
+            url: 'agents/agent-explorer.json',
+          },
+        ],
+      }),
+      [`${FILES}agents/agent-explorer.json`]: AGENT_EXPLORER_PLUGIN_TEXT,
+    })
+    const listed = await catalog.list()
+    expect(listed.plugins[0]?.name).toEqual({ 'en-US': 'Explorer', 'zh-CN': '探索员' })
+  })
+
+  it('resolves in-repo https agent URLs that share the catalog files root', async () => {
+    const inRepo = `${FILES}agents/agent-explorer.json`
+    const { catalog } = setup({
+      [`${FILES}index.json`]: JSON.stringify({
+        schemaVersion: 1,
+        plugins: [
+          {
+            type: 'agent',
+            id: 'agent-explorer',
+            name: 'Explorer',
+            url: inRepo,
+          },
+        ],
+      }),
+      [inRepo]: AGENT_EXPLORER_PLUGIN_TEXT,
+    })
+    const preview = await catalog.preview({ id: 'agent-explorer' })
+    expect(preview.plugin.id).toBe('agent-explorer')
+  })
+
+  it('splits slash-separated index names when agentName is omitted', async () => {
+    const { catalog } = setup({
+      [`${FILES}index.json`]: JSON.stringify({
+        schemaVersion: 1,
+        plugins: [
+          { type: 'agent', id: 'split', name: '代码探索员 / Explorer', url: 'agents/split.json' },
+        ],
+      }),
+    })
+    const listed = await catalog.list()
+    expect(listed.plugins[0]?.name).toEqual({
+      'zh-CN': '代码探索员',
+      'en-US': 'Explorer',
+    })
+  })
+
+  it('includes fallback metadata when listing agents from the secondary mirror', async () => {
+    const giteeFiles = OFFICIAL_CATALOG_SOURCES.gitee.files
+    const fetch = fakeFetch({
+      [`${FILES}index.json`]: 503,
+      [`${giteeFiles}index.json`]: JSON.stringify(index),
+    })
+    const catalog = createAgentCatalogService({
+      plugins: agentPluginsAt('fallback'),
+      index: createOfficialCatalogIndexSession({
+        fetch: fetch as unknown as typeof globalThis.fetch,
+        errors: {
+          unreachable: AgentCatalogErrorCode.Unreachable,
+          invalid: AgentCatalogErrorCode.Invalid,
+        },
+      }),
+      fetch: fetch as unknown as typeof globalThis.fetch,
+    })
+    const listed = await catalog.list()
+    expect(listed.fallbackFrom).toBe('github')
+    expect(listed.origin).toBe('gitee')
+  })
+
+  it('marks agents third-party when the file declares third-party despite an official catalog entry', async () => {
+    const text = JSON.stringify({
+      ...JSON.parse(AGENT_EXPLORER_PLUGIN_TEXT),
+      source: 'third-party',
+    })
+    const { catalog } = setup({
+      [`${FILES}index.json`]: JSON.stringify({
+        schemaVersion: 1,
+        plugins: [
+          {
+            type: 'agent',
+            id: 'agent-explorer',
+            name: 'Explorer',
+            source: 'official',
+            url: 'agents/agent-explorer.json',
+          },
+        ],
+      }),
+      [`${FILES}agents/agent-explorer.json`]: text,
+    })
+    const preview = await catalog.preview({ id: 'agent-explorer' })
+    expect(preview.plugin.origin).toBe('third-party')
+  })
+
+  it('previews from a local catalog without public-only fetch restrictions', async () => {
+    const base = 'http://127.0.0.1:8123/'
+    const fetch = fakeFetch({
+      [`${base}index.json`]: JSON.stringify({
+        schemaVersion: 1,
+        plugins: [
+          {
+            type: 'agent',
+            id: 'agent-explorer',
+            name: 'Explorer',
+            url: 'agents/agent-explorer.json',
+          },
+        ],
+      }),
+      [`${base}agents/agent-explorer.json`]: AGENT_EXPLORER_PLUGIN_TEXT,
+    })
+    const catalog = catalogWithFetch(
+      agentPluginsAt('local-preview'),
+      fetch as unknown as typeof globalThis.fetch,
+      base,
+    )
+    await expect(catalog.preview({ id: 'agent-explorer' })).resolves.toMatchObject({
+      plugin: { id: 'agent-explorer' },
+    })
+  })
+
+  it('maps agent plugin download network failures to unreachable without HTTP status', async () => {
+    const fetch = vi.fn(async (input: URL | string) => {
+      const url = String(input)
+      if (url.endsWith('index.json')) {
+        return new Response(
+          JSON.stringify({
+            schemaVersion: 1,
+            plugins: [
+              {
+                type: 'agent',
+                id: 'agent-explorer',
+                name: 'Explorer',
+                url: 'agents/agent-explorer.json',
+              },
+            ],
+          }),
+        )
+      }
+      throw new TypeError('offline')
+    })
+    const catalog = createAgentCatalogService({
+      plugins: agentPluginsAt('offline-agent'),
+      index: createOfficialCatalogIndexSession({
+        fetch: fetch as unknown as typeof globalThis.fetch,
+        errors: {
+          unreachable: AgentCatalogErrorCode.Unreachable,
+          invalid: AgentCatalogErrorCode.Invalid,
+        },
+      }),
+      fetch: fetch as unknown as typeof globalThis.fetch,
+    })
+    await expect(catalog.preview({ id: 'agent-explorer' })).rejects.toMatchObject({
+      code: AgentCatalogErrorCode.Unreachable,
+      params: undefined,
+    })
+  })
+
+  it('downloads agent plugins through global fetch when the catalog service omits fetch', async () => {
+    const routes = withGiteeUnreachable({
+      [`${FILES}index.json`]: JSON.stringify(index),
+      [`${FILES}agents/agent-explorer.json`]: AGENT_EXPLORER_PLUGIN_TEXT,
+    })
+    const injected = fakeFetch(routes)
+    const original = globalThis.fetch
+    globalThis.fetch = injected as typeof globalThis.fetch
+    try {
+      const catalog = createAgentCatalogService({
+        plugins: agentPluginsAt('global-only'),
+        index: createOfficialCatalogIndexSession({
+          fetch: injected as unknown as typeof globalThis.fetch,
+          errors: {
+            unreachable: AgentCatalogErrorCode.Unreachable,
+            invalid: AgentCatalogErrorCode.Invalid,
+          },
+        }),
+      })
+      await expect(catalog.preview({ id: 'agent-explorer' })).resolves.toMatchObject({
+        plugin: { id: 'agent-explorer' },
+      })
+    } finally {
+      globalThis.fetch = original
+    }
+  })
+
   it('previews agents when only the index session supplies fetch', async () => {
     const fetch = fakeFetch(
       withGiteeUnreachable({

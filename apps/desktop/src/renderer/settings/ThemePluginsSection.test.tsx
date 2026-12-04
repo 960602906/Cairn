@@ -100,6 +100,7 @@ function setup(options?: {
   plugins?: ThemePluginInfo[]
   skipped?: { file: string; code: string }[]
   catalog?: ProviderCatalogItem[] | Error
+  previewPlugin?: ThemePluginInfo
   previewError?: Error
   installError?: Error
   initialThemePlugin?: string
@@ -145,9 +146,10 @@ function setup(options?: {
       if (options?.previewError) throw options.previewError
       const { id } = params as { id: string }
       const plugin =
-        id === 'prism-optical'
+        options?.previewPlugin ??
+        (id === 'prism-optical'
           ? OFFICIAL_PLUGIN
-          : { ...OFFICIAL_PLUGIN, id, name: 'Community Theme', origin: 'third-party' as const }
+          : { ...OFFICIAL_PLUGIN, id, name: 'Community Theme', origin: 'third-party' as const })
       return {
         replaces: installed.some((p) => p.id === id),
         sha256: 'a'.repeat(64),
@@ -347,6 +349,70 @@ describe('ThemePluginsSection', () => {
     await waitFor(() => expect(updates.at(-1)).toEqual({ themePlugin: 'prism-optical.adaptive' }))
     fireEvent.click(screen.getByRole('radio', { name: /^深色/ }))
     await waitFor(() => expect(updates.at(-1)).toEqual({ theme: 'dark', themePlugin: null }))
+  })
+
+  it('shows homepage-only rows in the theme market list', async () => {
+    setup({
+      catalog: [
+        {
+          id: 'row-meta',
+          name: 'Row Meta',
+          source: 'third-party',
+          homepage: 'https://example.com/row',
+        },
+      ],
+    })
+    fireEvent.click(screen.getByRole('button', { name: '主题市场' }))
+    const link = await screen.findByRole('link', { name: 'example.com' })
+    expect(link.getAttribute('href')).toBe('https://example.com/row')
+  })
+
+  it('shows author-only rows in the theme market list', async () => {
+    setup({
+      catalog: [
+        {
+          id: 'row-author',
+          name: 'Row Author',
+          source: 'third-party',
+          author: 'Palette Labs',
+        },
+      ],
+    })
+    fireEvent.click(screen.getByRole('button', { name: '主题市场' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('作者：Palette Labs')).toBeTruthy()
+    expect(
+      within(dialog)
+        .queryAllByRole('link')
+        .some((node) => node.getAttribute('href') === 'https://example.com/row'),
+    ).toBe(false)
+  })
+
+  it('shows homepage-only metadata in the theme preview dialog', async () => {
+    setup({
+      catalog: [
+        {
+          id: 'meta',
+          name: 'Meta Theme',
+          source: 'third-party',
+          homepage: 'https://example.com/themes',
+        },
+      ],
+      previewPlugin: {
+        ...OFFICIAL_PLUGIN,
+        id: 'meta',
+        name: 'Meta Theme',
+        author: undefined,
+        homepage: 'https://example.com/themes',
+      },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '主题市场' }))
+    expect(await screen.findByText('Meta Theme')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '安装 Meta Theme' }))
+    expect(await screen.findByText('安装主题插件「Meta Theme」')).toBeTruthy()
+    const link = await screen.findByRole('link', { name: 'example.com' })
+    expect(link.getAttribute('href')).toBe('https://example.com/themes')
+    expect(screen.queryByText(/作者：Cairn/)).toBeNull()
   })
 
   it('shows a quiet fallback note in the theme market when GitHub is unreachable', async () => {
