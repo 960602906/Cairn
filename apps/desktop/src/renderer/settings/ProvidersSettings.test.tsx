@@ -798,23 +798,17 @@ describe('ProvidersSettings', () => {
     expect(within(gatewayCard).getByText('tiny-model')).toBeTruthy()
   }, 15_000)
 
-  it('picks a thinking level for models that support reasoning', async () => {
+  it('does not edit thinking level in the model dialog', async () => {
     const { updates } = setup({ providers: [deepseek, gateway] })
     await open()
     const card = await editProvider(/^DeepSeek/)
     const model = await editModel(card, 'deepseek-v4-pro')
-    // 不支持思考的模型没有档位可选
     expect(within(model).queryByRole('radiogroup', { name: '思考强度' })).toBeNull()
+    expect(within(model).queryByText('思考强度')).toBeNull()
 
     await userEvent.click(within(model).getByRole('switch', { name: '支持思考' }))
-    const group = within(model).getByRole('radiogroup', { name: '思考强度' })
-    expect(within(group).getByRole('radio', { name: '高' }).getAttribute('aria-checked')).toBe(
-      'true',
-    )
-    await userEvent.click(within(group).getByRole('radio', { name: '中' }))
-    expect(within(group).getByRole('radio', { name: '中' }).getAttribute('aria-checked')).toBe(
-      'true',
-    )
+    expect(within(model).queryByRole('radiogroup', { name: '思考强度' })).toBeNull()
+    expect(within(model).queryByText('思考强度')).toBeNull()
 
     await userEvent.click(within(model).getByRole('button', { name: '保存' }))
     await userEvent.click(within(card).getByRole('button', { name: '保存' }))
@@ -822,8 +816,10 @@ describe('ProvidersSettings', () => {
     const saved = updates.at(-1)?.providers?.find((p) => p.id === 'deepseek')
     expect(saved?.models.find((m) => m.id === 'deepseek-v4-pro')).toMatchObject({
       supportsReasoning: true,
-      thinkingLevel: 'medium',
     })
+    expect(saved?.models.find((m) => m.id === 'deepseek-v4-pro')).not.toHaveProperty(
+      'thinkingLevel',
+    )
   })
 
   it('edits a model in a dedicated dialog and discards dirty model changes', async () => {

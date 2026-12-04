@@ -76,7 +76,7 @@ export const ModelProfile = z.object({
   supportsTools: z.boolean(),
   supportsParallelToolCalls: z.boolean(),
   supportsReasoning: z.boolean(),
-  /** 思考强度；只在 `supportsReasoning` 为真时生效，省略时按 `high`。 */
+  /** 可选存档字段；运行时会话强度在输入框模型菜单设置，未设置时按 `high`。 */
   thinkingLevel: ReasoningEffort.optional(),
   verifiedAt: Timestamp.optional(),
   /**

@@ -30,10 +30,8 @@ import { catalogOf, formatTokens, providerIconSourceOf } from './settings/provid
 import { DeepseekIcon, ProviderBrandIcon } from './settings/ProviderBrandIcon.js'
 import { RemoteIcon } from './settings/providers/shared.js'
 import { useOptionalSessionStore } from './store-context.js'
+import { ThinkingIntensitySlider } from './ThinkingIntensitySlider.js'
 import { cn, Popover, PopoverContent, PopoverTrigger } from './ui/index.js'
-
-/** 思考强度的三档；模型不支持推理时显示说明。 */
-const THINKING_LEVELS: readonly ReasoningEffort[] = ['low', 'medium', 'high']
 
 const HEADER_H = 26
 const ROW_H = 32
@@ -186,7 +184,7 @@ export function ModelPicker({
   readonly open: boolean
   readonly onOpenChange: (open: boolean) => void
   readonly onSelect: (model: ModelRef) => void
-  /** 本会话设定的思考强度；没有时用模型配置里的默认值。 */
+  /** 本会话设定的思考强度；没有时界面与运行均按 `high`。 */
   readonly thinkingLevel?: ReasoningEffort | undefined
   /** 给出时才能改思考强度；没有会话（新会话页）时不显示这一段。 */
   readonly onSelectThinkingLevel?: ((level: ReasoningEffort) => void) | undefined
@@ -235,7 +233,7 @@ export function ModelPicker({
   const a11yLabel = full ?? triggerLabel
   const currentProvider = model ? providersById.get(model.providerId) : undefined
   const current = currentProvider?.models.find((item) => item.id === model?.modelId)
-  const level = thinkingLevel ?? current?.thinkingLevel ?? 'high'
+  const level = thinkingLevel ?? 'high'
 
   // 未显示搜索时忽略残留查询，始终展示完整列表。
   const listQuery = showSearch ? query : ''
@@ -334,8 +332,7 @@ export function ModelPicker({
   }
 
   const chooseThinking = (next: ReasoningEffort) => {
-    onSelectThinkingLevel?.(next)
-    close(true)
+    if (next !== level) onSelectThinkingLevel?.(next)
   }
 
   const onListKeyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -492,39 +489,24 @@ export function ModelPicker({
         </div>
 
         {showThinking && (
-          <div className="border-t border-hair px-1.5 py-1.5">
-            <p className="px-1.5 pb-1 text-[11px] font-medium text-faint">
-              {t('composer.thinkingLevel.title')}
-            </p>
+          <div className="border-t border-hair px-0 py-1.5">
             {current.supportsReasoning === true ? (
-              <div
-                role="group"
-                aria-label={t('composer.thinkingLevel.title')}
-                className="flex flex-col"
-              >
-                {THINKING_LEVELS.map((option) => (
-                  <button
-                    key={option}
-                    type="button"
-                    aria-pressed={level === option}
-                    onClick={() => chooseThinking(option)}
-                    className={cn(
-                      'flex h-8 w-full cursor-default items-center gap-2 rounded-[7px] px-2 text-left text-[13px] text-fg outline-none hover:bg-hover focus-visible:bg-hover',
-                    )}
-                  >
-                    <span className="min-w-0 flex-1 truncate">
-                      {t(`composer.thinkingLevel.${option}`)}
-                    </span>
-                    {level === option && (
-                      <Check aria-hidden className="size-3.5 shrink-0 text-fg" />
-                    )}
-                  </button>
-                ))}
-              </div>
+              <ThinkingIntensitySlider
+                value={level}
+                onChange={chooseThinking}
+                ariaLabel={t('composer.thinkingLevel.title')}
+                titleLabel={t('composer.thinkingLevel.title')}
+                valueLabel={t(`composer.thinkingLevel.${level}`)}
+              />
             ) : (
-              <p className="px-2 py-1.5 text-[12.5px] text-muted">
-                {t('composer.thinkingLevel.unsupported')}
-              </p>
+              <>
+                <p className="px-3 pb-1 text-[11px] font-medium text-faint">
+                  {t('composer.thinkingLevel.title')}
+                </p>
+                <p className="px-3 py-1.5 text-[12.5px] text-muted">
+                  {t('composer.thinkingLevel.unsupported')}
+                </p>
+              </>
             )}
           </div>
         )}
