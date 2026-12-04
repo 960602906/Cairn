@@ -11,6 +11,7 @@ export function PopoverContent({
   side = 'top',
   align = 'end',
   sideOffset = 8,
+  collisionPadding = 8,
   ...props
 }: ComponentProps<typeof PopoverPrimitive.Content>) {
   return (
@@ -19,6 +20,7 @@ export function PopoverContent({
         side={side}
         align={align}
         sideOffset={sideOffset}
+        collisionPadding={collisionPadding}
         className={cn(
           'z-50 w-72 rounded-card bg-raise p-3 text-ui text-fg shadow-2 outline-none',
           className,
