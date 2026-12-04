@@ -116,7 +116,7 @@ describe('AgentTemplatesMarket', () => {
     render(
       <I18nextProvider i18n={i18n}>
         <SessionStoreContext.Provider value={store}>
-          <AgentMarketButton installedAgents={[]} onInstalled={() => undefined} />
+          <AgentMarketButton onInstalled={() => undefined} />
         </SessionStoreContext.Provider>
       </I18nextProvider>,
     )
