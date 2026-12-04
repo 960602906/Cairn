@@ -15,6 +15,9 @@ export const ProviderKind = z.enum(['openai', 'anthropic', 'gemini'])
 export type ProviderKind = z.infer<typeof ProviderKind>
 
 const PositiveInt = z.number().int().positive()
+/** 上下文长度的下限：小于 256 token 的窗口无法容纳系统提示与一轮输入。 */
+export const MIN_CONTEXT_WINDOW = 256
+const ContextWindow = PositiveInt.min(MIN_CONTEXT_WINDOW)
 
 /** 推理内容的请求格式（openai 格式的兼容服务各不相同）。 */
 export const ThinkingFormat = z.enum(['openai', 'deepseek', 'qwen', 'openrouter', 'zai'])
@@ -68,7 +71,7 @@ export const ModelProfile = z.object({
   /** 提供方的模型名。 */
   id: Id.max(256),
   displayName: z.string().max(256).optional(),
-  contextWindow: PositiveInt,
+  contextWindow: ContextWindow,
   maxOutputTokens: PositiveInt,
   supportsTools: z.boolean(),
   supportsParallelToolCalls: z.boolean(),
@@ -97,7 +100,7 @@ export const BaseUrl = z.string().max(2048).regex(BASE_URL_PATTERN)
 export const RemoteModel = z.object({
   id: Id.max(256),
   displayName: z.string().max(256).optional(),
-  contextWindow: PositiveInt.optional(),
+  contextWindow: ContextWindow.optional(),
   maxOutputTokens: PositiveInt.optional(),
 })
 export type RemoteModel = z.infer<typeof RemoteModel>
@@ -317,7 +320,7 @@ export type PluginOrigin = z.infer<typeof PluginOrigin>
 export const ProviderPluginModel = z.object({
   id: Id.max(256),
   displayName: z.string().max(256).optional(),
-  contextWindow: PositiveInt.optional(),
+  contextWindow: ContextWindow.optional(),
   maxOutputTokens: PositiveInt.optional(),
   supportsTools: z.boolean().optional(),
   supportsParallelToolCalls: z.boolean().optional(),

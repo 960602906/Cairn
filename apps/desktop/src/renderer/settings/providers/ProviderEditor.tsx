@@ -9,14 +9,15 @@ import {
   suggestedModelIds,
   type ProviderTemplate,
 } from '@cairn/core'
-import type {
-  ErrorInfo,
-  ModelCompat,
-  ModelProfile,
-  ProviderConfig,
-  ProviderKind,
-  RemoteModel,
-  ThinkingFormat,
+import {
+  MIN_CONTEXT_WINDOW,
+  type ErrorInfo,
+  type ModelCompat,
+  type ModelProfile,
+  type ProviderConfig,
+  type ProviderKind,
+  type RemoteModel,
+  type ThinkingFormat,
 } from '@cairn/protocol'
 import { useSessionStore } from '../../store-context.js'
 import {
@@ -312,7 +313,8 @@ function ManualModel({
   const [id, setId] = useState('')
   const [context, setContext] = useState(String(defaultContext))
   const contextValue = Number(context)
-  const valid = id.trim() !== '' && Number.isInteger(contextValue) && contextValue > 0
+  const valid =
+    id.trim() !== '' && Number.isInteger(contextValue) && contextValue >= MIN_CONTEXT_WINDOW
   return (
     <div className="flex items-center gap-2">
       <input

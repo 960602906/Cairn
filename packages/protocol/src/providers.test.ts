@@ -52,8 +52,10 @@ describe('ProviderConfig', () => {
     expect(ProviderConfig.safeParse({ ...provider, catalog: [{ id: '' }] }).success).toBe(false)
   })
 
-  it('requires positive limits', () => {
+  it('requires a context window of at least 256 tokens', () => {
     expect(ModelProfile.safeParse({ ...model, contextWindow: 0 }).success).toBe(false)
+    expect(ModelProfile.safeParse({ ...model, contextWindow: 255 }).success).toBe(false)
+    expect(ModelProfile.safeParse({ ...model, contextWindow: 256 }).success).toBe(true)
     expect(ModelProfile.safeParse({ ...model, maxOutputTokens: 1.5 }).success).toBe(false)
     expect(ModelProfile.safeParse({ ...model, verifiedAt: 1 }).success).toBe(true)
   })

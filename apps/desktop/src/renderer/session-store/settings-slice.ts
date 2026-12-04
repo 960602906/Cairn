@@ -43,6 +43,8 @@ export type SettingsActionKeys =
   | 'installAgentCatalogPlugin'
   | 'pickAgentPlugin'
   | 'installAgentPlugin'
+  | 'removeAgentPlugin'
+  | 'removeTeamPlugin'
   | 'loadThemePlugins'
   | 'pickThemePlugin'
   | 'installThemePlugin'
@@ -246,6 +248,18 @@ export function createSettingsSlice({
         await get().refreshAgents({ includeArchived: true })
       }
       return outcome
+    },
+
+    async removeAgentPlugin(id) {
+      const removed = (await run(() => api.request('agentPlugin.remove', { id }))) !== undefined
+      if (removed) await get().refreshAgents({ includeArchived: true })
+      return removed
+    },
+
+    async removeTeamPlugin(id) {
+      const removed = (await run(() => api.request('teamPlugin.remove', { id }))) !== undefined
+      if (removed) await get().refreshTeams(true)
+      return removed
     },
 
     providerIcon(source) {
