@@ -118,6 +118,25 @@ describe('用户消息操作栏', () => {
     expect(await screen.findByRole('button', { name: '已复制' })).toBeTruthy()
   })
 
+  it('正文为空时禁用复制，编辑和删除仍可用', () => {
+    renderStream(
+      view([
+        ...START.slice(0, 2),
+        ev(3, 'message.user', { messageId: 'u1', content: [] }),
+        ...START.slice(3),
+        ev(5, 'message.assistant.completed', { messageId: 'a1', content: text('回答一'), model }),
+        ev(6, 'turn.completed', { durationMs: 5 }),
+      ]),
+    )
+    const group = screen.getAllByTestId('user-turn-hover')[0]!
+    expect(
+      (within(group).getByRole('button', { name: '复制' }) as HTMLButtonElement).disabled,
+    ).toBe(true)
+    expect(
+      (within(group).getByRole('button', { name: '编辑消息' }) as HTMLButtonElement).disabled,
+    ).toBe(false)
+  })
+
   it('删除确认条始终显示，不依赖悬停；取消后回到图标行', async () => {
     renderStream(finished())
     await revealUserActions('第二轮问题')

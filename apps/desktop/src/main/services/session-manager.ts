@@ -1815,6 +1815,12 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         throw new RpcError(SessionErrorCode.InvalidParams, { messageId })
       }
       const batch: UnsequencedEvent[] = []
+      // 先回退再暂停目标：回退会把目标状态重建到 fromSeq 之前，若先暂停会被这次重建撤销。
+      batch.push({
+        ...header(sessionId, target.runId),
+        type: 'conversation.rewound',
+        payload: { fromSeq: target.seq, reason: 'delete' },
+      })
       const goal = openGoal(view)
       if (goal?.status === 'active') {
         batch.push({
@@ -1823,11 +1829,6 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
           payload: { goalId: goal.goalId, reason: 'rewind', detail: 'delete' },
         })
       }
-      batch.push({
-        ...header(sessionId, target.runId),
-        type: 'conversation.rewound',
-        payload: { fromSeq: target.seq, reason: 'delete' },
-      })
       events.publish(batch)
       const slot = slots.get(sessionId)
       if (slot?.handle) void slot.handle.stop()

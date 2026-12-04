@@ -983,6 +983,25 @@ describe('commands', () => {
     expect(store.getState().error?.code).toBe('run.busy')
   })
 
+  it('deletes a turn for the active session and reports failures', async () => {
+    let fail = false
+    const { api, calls } = fakeApi({
+      'session.subscribe': () => ({ events: [], lastSeq: 0 }),
+      'session.deleteTurn': () => {
+        if (fail) throw new RpcError('rpc.internal')
+        return {}
+      },
+    })
+    const store = createSessionStore(api)
+    expect(await store.getState().deleteTurn('u1')).toBe(false)
+    await store.getState().selectSession('s1')
+    expect(await store.getState().deleteTurn('u1')).toBe(true)
+    expect(calls).toContainEqual(['session.deleteTurn', { sessionId: 's1', messageId: 'u1' }])
+    fail = true
+    expect(await store.getState().deleteTurn('u1')).toBe(false)
+    expect(store.getState().error?.code).toBe('rpc.internal')
+  })
+
   it('附件随输入发送：图片和文件各成内容片段，只有附件也能发（ADR-0052）', async () => {
     const { api, calls } = fakeApi({
       'session.subscribe': () => ({ events: [], lastSeq: 0 }),

@@ -1877,6 +1877,9 @@ describe('edit and regenerate (ADR-0046)', () => {
     expect(() => manager.regenerate({ sessionId, messageId: 'a1' })).toThrow(
       expect.objectContaining({ code: 'run.busy' }),
     )
+    expect(() => manager.deleteTurn({ sessionId, messageId: user1.payload.messageId })).toThrow(
+      expect.objectContaining({ code: 'run.busy' }),
+    )
     // 运行中再发一条会成为这一轮的引导；它不是轮次开头，结束后不能作为编辑起点。
     const steer = manager.prompt({ sessionId, content: text('补充') })
     finishTurn(sessionId, runId, 't3')
@@ -1886,6 +1889,12 @@ describe('edit and regenerate (ADR-0046)', () => {
     expect(() =>
       manager.editMessage({ sessionId, messageId: 'missing', content: text('x') }),
     ).toThrow(expect.objectContaining({ code: 'rpc.invalid_params' }))
+    expect(() => manager.deleteTurn({ sessionId, messageId: steer.messageId })).toThrow(
+      expect.objectContaining({ code: 'rpc.invalid_params' }),
+    )
+    expect(() => manager.deleteTurn({ sessionId, messageId: 'missing' })).toThrow(
+      expect.objectContaining({ code: 'rpc.invalid_params' }),
+    )
     expect(hosts.length).toBeGreaterThan(0)
   })
 })
@@ -2397,6 +2406,40 @@ describe('goal mode (ADR-0047)', () => {
     expect(
       published.filter((event) => event.type === 'message.user').at(-1)?.payload,
     ).not.toHaveProperty('origin')
+  })
+
+  it('pauses the goal when the user deletes a turn', async () => {
+    const { manager, sessionId, hosts, goal } = await started()
+    const host = hosts[0]!
+    startTurn(sessionId, host.runId, 't1')
+    finishTurn(sessionId, host.runId, 't1')
+    await flush()
+    const later = manager.prompt({ sessionId, content: text('换个文件先看') })
+    await flush()
+    startTurn(sessionId, host.runId, 't2', false)
+    finishTurn(sessionId, host.runId, 't2')
+    await flush()
+    const target = published.find(
+      (event) => event.type === 'message.user' && event.payload.messageId === later.messageId,
+    )
+    expect(target).toBeDefined()
+
+    manager.deleteTurn({ sessionId, messageId: later.messageId })
+
+    expect(published.filter((event) => event.type === 'conversation.rewound').at(-1)).toMatchObject(
+      { payload: { fromSeq: target?.seq, reason: 'delete' } },
+    )
+    expect(published.filter((event) => event.type === 'goal.paused').at(-1)).toMatchObject({
+      payload: { goalId: goal.goalId, reason: 'rewind', detail: 'delete' },
+    })
+    await flush()
+    await flush()
+    expect(manager.goalView(sessionId)).toMatchObject({
+      status: 'paused',
+      pauseReason: 'rewind',
+      pauseDetail: 'delete',
+    })
+    expect(host.stop).toHaveBeenCalled()
   })
 
   it('never steers a goal continuation into a running turn', async () => {
