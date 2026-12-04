@@ -316,7 +316,10 @@ function UserMessageActions({
 
   if (confirmingDelete) {
     return (
-      <div className="mt-1 w-full rounded-[10px] bg-sunk2 px-3.5 py-2.5 shadow-1">
+      <div
+        data-testid="user-message-delete-confirm"
+        className="mt-1 w-full rounded-[10px] bg-sunk2 px-3.5 py-2.5 shadow-1"
+      >
         <div className="flex items-center justify-between gap-2">
           <span className="text-ui text-fg">{t('message.deleteTurn.title')}</span>
           <div className="flex shrink-0 items-center gap-1.5">
@@ -346,7 +349,14 @@ function UserMessageActions({
   }
 
   return (
-    <div className="mt-1 flex items-center justify-end gap-0.5">
+    <div
+      data-testid="user-message-actions"
+      className={cn(
+        'mt-1 flex items-center justify-end gap-0.5 opacity-0 pointer-events-none transition-opacity',
+        'group-hover/user-turn:opacity-100 group-hover/user-turn:pointer-events-auto',
+        'group-focus-within/user-turn:opacity-100 group-focus-within/user-turn:pointer-events-auto',
+      )}
+    >
       <IconButton label={t('message.edit')} size="icon-sm" disabled={!canAct} onClick={onEdit}>
         <Pencil />
       </IconButton>
@@ -487,7 +497,10 @@ export function UserMessage({
           </div>
         </div>
       ) : (
-        <div className="flex w-full max-w-[78%] flex-col items-stretch">
+        <div
+          data-testid="user-turn-hover"
+          className="group/user-turn flex w-full max-w-[78%] flex-col items-stretch"
+        >
           <div
             data-message-id={message.messageId}
             className="rounded-[10px] bg-sunk2 px-3.5 py-2.5 text-fg shadow-1"

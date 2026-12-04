@@ -71,56 +71,86 @@ function renderStream(
   )
 }
 
+function userTurnGroup(messageText: string) {
+  const item = screen.getAllByRole('listitem').find((li) => within(li).queryByText(messageText))
+  expect(item).toBeTruthy()
+  return within(item!).getByTestId('user-turn-hover')
+}
+
+/** jsdom 不应用 Tailwind group-hover；悬停后再聚焦，与 focus-within 路径一致。 */
+async function revealUserActions(messageText: string) {
+  const group = userTurnGroup(messageText)
+  await userEvent.hover(group)
+  within(group).getByRole('button', { name: '编辑消息' }).focus()
+}
+
 describe('用户消息操作栏', () => {
-  it('轮次开头的用户消息显示编辑、复制和删除，且不复用助手栏复制标签', () => {
+  it('默认隐藏图标行，并带悬停 / focus-within 显示样式', () => {
     renderStream(finished())
-    expect(screen.getAllByRole('button', { name: '编辑消息' })).toHaveLength(2)
-    expect(screen.getAllByRole('button', { name: '复制' })).toHaveLength(2)
-    expect(screen.getAllByRole('button', { name: '删除本轮' })).toHaveLength(2)
-    expect(screen.getAllByRole('button', { name: '复制本轮回复' })).toHaveLength(2)
+    const actions = screen.getAllByTestId('user-message-actions')
+    expect(actions).toHaveLength(2)
+    for (const row of actions) {
+      expect(row.className).toContain('opacity-0')
+      expect(row.className).toContain('group-hover/user-turn:opacity-100')
+      expect(row.className).toContain('group-focus-within/user-turn:opacity-100')
+    }
+  })
+
+  it('键盘 focus-within 时仍可操作图标按钮', async () => {
+    renderStream(finished())
+    const group = userTurnGroup('第二轮问题')
+    const edit = within(group).getByRole('button', { name: '编辑消息' })
+    edit.focus()
+    expect(group.contains(document.activeElement)).toBe(true)
+    const row = within(group).getByTestId('user-message-actions')
+    expect(row.className).toContain('group-focus-within/user-turn:opacity-100')
+    await userEvent.click(edit)
+    expect(screen.getByRole('textbox', { name: '编辑消息' })).toBeTruthy()
   })
 
   it('复制只写入本条用户消息正文', async () => {
     const writeText = vi.fn(() => Promise.resolve())
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     renderStream(finished())
-    const copies = screen.getAllByRole('button', { name: '复制' })
-    await userEvent.click(copies[1]!)
+    await revealUserActions('第二轮问题')
+    await userEvent.click(within(userTurnGroup('第二轮问题')).getByRole('button', { name: '复制' }))
     expect(writeText).toHaveBeenCalledWith('第二轮问题')
     expect(await screen.findByRole('button', { name: '已复制' })).toBeTruthy()
   })
 
-  it('点击删除显示内联确认条；取消回到三个图标', async () => {
+  it('删除确认条始终显示，不依赖悬停；取消后回到图标行', async () => {
     renderStream(finished())
-    const deleteButtons = screen.getAllByRole('button', { name: '删除本轮' })
-    await userEvent.click(deleteButtons[1]!)
+    await revealUserActions('第二轮问题')
+    const group = userTurnGroup('第二轮问题')
+    await userEvent.click(within(group).getByRole('button', { name: '删除本轮' }))
+    const confirmBar = screen.getByTestId('user-message-delete-confirm')
+    expect(confirmBar.className).not.toContain('opacity-0')
     expect(screen.getByText('删除这一轮？')).toBeTruthy()
-    expect(screen.getByText('这条消息和本轮回复都会移除。工作区文件不会自动恢复。')).toBeTruthy()
-    const userItems = screen.getAllByRole('listitem').filter((item) =>
-      within(item).queryByText('第二轮问题'),
-    )
-    expect(within(userItems[0]!).queryByRole('button', { name: '编辑消息' })).toBeNull()
+    await userEvent.unhover(group)
+    expect(screen.getByText('删除这一轮？')).toBeTruthy()
+    expect(within(group).queryByRole('button', { name: '编辑消息' })).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: '取消' }))
-    expect(screen.getAllByRole('button', { name: '删除本轮' })).toHaveLength(2)
+    expect(within(group).getByTestId('user-message-actions')).toBeTruthy()
   })
 
   it('确认删除调用 deleteTurn，重新生成仍在助手栏', async () => {
     const deleteTurn = vi.fn(async () => true)
     renderStream(finished(), { deleteTurn })
-    const userItems = screen
-      .getAllByRole('listitem')
-      .filter((item) => within(item).queryByText('第二轮问题'))
-    await userEvent.click(within(userItems[0]!).getByRole('button', { name: '删除本轮' }))
-    const confirmBar = screen.getByText('删除这一轮？').parentElement!.parentElement!
+    await revealUserActions('第二轮问题')
+    const group = userTurnGroup('第二轮问题')
+    await userEvent.click(within(group).getByRole('button', { name: '删除本轮' }))
+    const confirmBar = screen.getByTestId('user-message-delete-confirm')
     await userEvent.click(within(confirmBar).getByRole('button', { name: '删除' }))
     expect(deleteTurn).toHaveBeenCalledWith('u2')
     expect(screen.getAllByRole('button', { name: '重新生成' })).toHaveLength(2)
   })
 
-  it('运行中禁用用户消息操作', () => {
+  it('运行中禁用用户消息操作', async () => {
     renderStream(finished(), {}, true)
+    await revealUserActions('第二轮问题')
+    const group = userTurnGroup('第二轮问题')
     for (const name of ['编辑消息', '复制', '删除本轮']) {
-      for (const button of screen.getAllByRole('button', { name })) {
+      for (const button of within(group).getAllByRole('button', { name })) {
         expect((button as HTMLButtonElement).disabled).toBe(true)
       }
     }

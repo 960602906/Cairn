@@ -2668,13 +2668,22 @@ describe('编辑重发与重新生成（ADR-0046）', () => {
     )
   }
 
+  async function hoverUserTurn(messageText: string) {
+    const item = screen.getAllByRole('listitem').find((li) => within(li).queryByText(messageText))
+    await userEvent.hover(within(item!).getByTestId('user-turn-hover'))
+  }
+
   it('编辑轮次开头的用户消息：显示输入框，确认后带新文本重发', async () => {
     const editMessage = vi.fn(async () => true)
     renderStream(finished(), { editMessage })
     // 每一轮开头的用户消息都有编辑入口；中间的引导输入没有。
-    const edits = screen.getAllByRole('button', { name: '编辑消息' })
-    expect(edits).toHaveLength(2)
-    await userEvent.click(edits[0]!)
+    expect(screen.getAllByRole('button', { name: '编辑消息' })).toHaveLength(2)
+    await hoverUserTurn('你好')
+    await userEvent.click(
+      within(screen.getAllByTestId('user-turn-hover')[0]!).getByRole('button', {
+        name: '编辑消息',
+      }),
+    )
 
     const box = screen.getByRole('textbox', { name: '编辑消息' })
     expect((box as HTMLTextAreaElement).value).toBe('你好')
@@ -2695,7 +2704,9 @@ describe('编辑重发与重新生成（ADR-0046）', () => {
   it('取消编辑不发请求', async () => {
     const editMessage = vi.fn(async () => true)
     renderStream(finished(), { editMessage })
-    await userEvent.click(screen.getAllByRole('button', { name: '编辑消息' })[1]!)
+    await hoverUserTurn('第二轮')
+    const secondTurn = screen.getAllByTestId('user-turn-hover')[1]!
+    await userEvent.click(within(secondTurn).getByRole('button', { name: '编辑消息' }))
     await userEvent.click(screen.getByRole('button', { name: '取消' }))
     expect(screen.queryByRole('textbox', { name: '编辑消息' })).toBeNull()
     expect(editMessage).not.toHaveBeenCalled()
@@ -2718,12 +2729,21 @@ describe('编辑重发与重新生成（ADR-0046）', () => {
     expect(regenerate).toHaveBeenCalledWith('a1')
   })
 
-  it('运行中不可编辑或重新生成', () => {
+  it('运行中不可编辑或重新生成', async () => {
     renderStream(finished(), {}, true)
-    for (const name of ['编辑消息', '复制', '删除本轮', '重新生成']) {
-      for (const button of screen.getAllByRole('button', { name })) {
+    await userEvent.hover(screen.getAllByTestId('user-turn-hover')[0]!)
+    for (const name of ['编辑消息', '复制', '删除本轮']) {
+      for (const button of within(screen.getAllByTestId('user-turn-hover')[0]!).getAllByRole(
+        'button',
+        {
+          name,
+        },
+      )) {
         expect((button as HTMLButtonElement).disabled).toBe(true)
       }
+    }
+    for (const button of screen.getAllByRole('button', { name: '重新生成' })) {
+      expect((button as HTMLButtonElement).disabled).toBe(true)
     }
   })
 
@@ -2797,8 +2817,9 @@ describe('编辑重发与重新生成（ADR-0046）', () => {
         ev(9, 'turn.completed', { durationMs: 5 }, 't2'),
       ])
     renderStream(attachmentView(), { editMessage })
-    const edits = screen.getAllByRole('button', { name: '编辑消息' })
-    await userEvent.click(edits[1]!)
+    await hoverUserTurn('看这个')
+    const turn = screen.getAllByTestId('user-turn-hover')[1]!
+    await userEvent.click(within(turn).getByRole('button', { name: '编辑消息' }))
 
     const box = screen.getByRole('textbox', { name: '编辑消息' })
     expect((box as HTMLTextAreaElement).value).toBe('看这个')
