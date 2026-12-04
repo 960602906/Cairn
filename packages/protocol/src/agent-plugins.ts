@@ -5,7 +5,6 @@ import { z } from 'zod'
 import { AgentDraftFields, LocalizedText } from './agents.js'
 import {
   IconRef,
-  IconUrl,
   PluginAuthor,
   PluginOrigin,
   PluginSourceClaim,
@@ -57,7 +56,8 @@ export const AgentPluginInfo = z.object({
     .max(2048)
     .regex(/^https:\/\/[^\s/?#@]+(?:[/?#]\S*)?$/i)
     .optional(),
-  icon: IconUrl.optional(),
+  /** 已解析的目录图标（https/data）或 `agent.icon` 令牌。 */
+  icon: z.string().max(2048).optional(),
 })
 export type AgentPluginInfo = z.infer<typeof AgentPluginInfo>
 
@@ -80,6 +80,7 @@ export const AgentCatalogItem = z.object({
     .max(2048)
     .regex(/^https:\/\/[^\s/?#@]+(?:[/?#]\S*)?$/i)
     .optional(),
-  icon: IconUrl.optional(),
+  /** 已解析的目录图标（https/data）或 `agent.icon` 令牌。 */
+  icon: z.string().max(2048).optional(),
 })
 export type AgentCatalogItem = z.infer<typeof AgentCatalogItem>

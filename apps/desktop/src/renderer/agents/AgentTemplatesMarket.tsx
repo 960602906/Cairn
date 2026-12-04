@@ -9,15 +9,7 @@ import type {
   ErrorInfo,
   LocalizedText,
 } from '@cairn/protocol'
-import {
-  Bot,
-  ExternalLink,
-  FileUp,
-  Puzzle,
-  RefreshCw,
-  ShieldCheck,
-  TriangleAlert,
-} from 'lucide-react'
+import { ExternalLink, FileUp, Puzzle, RefreshCw, ShieldCheck, TriangleAlert } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -38,6 +30,7 @@ import {
   DialogTitle,
   Spinner,
 } from '../ui/index.js'
+import { AgentAvatar } from './AgentAvatar.js'
 import { localized } from './model.js'
 
 type AgentPluginSource = 'official' | 'third-party' | 'local'
@@ -64,20 +57,6 @@ export function AgentOriginBadge({ source }: { readonly source: AgentPluginSourc
     <Badge tone="paper" size="xs">
       {t(`source.${source === 'third-party' ? 'thirdParty' : 'local'}`)}
     </Badge>
-  )
-}
-
-function AgentPluginIcon({ icon }: { readonly icon?: string }) {
-  if (icon) {
-    return <img src={icon} alt="" className="size-8 shrink-0 rounded-[8px] object-cover" />
-  }
-  return (
-    <span
-      aria-hidden
-      className="grid size-8 shrink-0 place-items-center rounded-[8px] bg-accent-soft text-accent [&_svg]:size-4"
-    >
-      <Bot />
-    </span>
   )
 }
 
@@ -145,15 +124,7 @@ export function AgentPluginPreviewDialog({
 
   return (
     <Dialog open={preview !== undefined} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent
-        icon={
-          preview ? (
-            <AgentPluginIcon
-              {...(preview.plugin.icon === undefined ? {} : { icon: preview.plugin.icon })}
-            />
-          ) : null
-        }
-      >
+      <DialogContent icon={preview ? <AgentAvatar icon={preview.plugin.icon} size={32} /> : null}>
         <div className="flex items-center gap-2">
           <DialogTitle>{t('plugin.previewTitle', { name: title })}</DialogTitle>
           {preview && <AgentOriginBadge source={preview.plugin.origin} />}
@@ -392,7 +363,7 @@ export function AgentMarketButton({
           const group = item.source
           return (
             <div className="flex items-center gap-2.5 rounded-[9px] bg-sunk px-2.5 py-2">
-              <AgentPluginIcon {...(item.icon === undefined ? {} : { icon: item.icon })} />
+              <AgentAvatar icon={item.icon} size={32} />
               <span className="min-w-0 flex-1">
                 <span className="flex min-w-0 items-center gap-1.5 text-[13px] font-medium text-fg">
                   <span className="truncate">{name}</span>

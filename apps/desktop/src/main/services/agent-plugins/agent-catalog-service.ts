@@ -2,7 +2,12 @@
  * 官方 Agent 模板插件目录（ADR-0057）：与供应商插件共用 `cairn-provider-plugins` 仓库，按 `type: agent` 筛选。
  */
 import { createHash } from 'node:crypto'
-import { claimsOfficial, AGENT_PLUGIN_MAX_BYTES, resolveAssetUrl } from '@cairn/core'
+import {
+  agentCatalogDisplayIcon,
+  claimsOfficial,
+  AGENT_PLUGIN_MAX_BYTES,
+  resolveAssetUrl,
+} from '@cairn/core'
 import {
   HTTPS_URL_PATTERN,
   LocalizedText,
@@ -72,7 +77,11 @@ export function createAgentCatalogService(
         at: number
         files: string
         indexUrl: string
-        entries: (ProviderCatalogIndexEntry & { file: string; agentName?: LocalizedText })[]
+        entries: (ProviderCatalogIndexEntry & {
+          file: string
+          agentName?: LocalizedText
+          agentIcon?: string
+        })[]
       }
     | undefined
 
@@ -89,6 +98,11 @@ export function createAgentCatalogService(
   const agentNameOf = (raw: unknown): LocalizedText | undefined => {
     const parsed = LocalizedText.safeParse((raw as { agentName?: unknown } | null)?.agentName)
     return parsed.success ? parsed.data : undefined
+  }
+
+  const agentIconOf = (raw: unknown): string | undefined => {
+    const icon = (raw as { agentIcon?: unknown } | null)?.agentIcon
+    return typeof icon === 'string' && icon.trim() ? icon.trim() : undefined
   }
 
   const fileOf = (entry: ProviderCatalogIndexEntry, files: string): string | undefined => {
@@ -157,7 +171,11 @@ export function createAgentCatalogService(
     const parsed = ProviderCatalogIndex.safeParse(json)
     if (!parsed.success) throw new RpcError(AgentCatalogErrorCode.Invalid)
     const seen = new Set<string>()
-    const list: (ProviderCatalogIndexEntry & { file: string; agentName?: LocalizedText })[] = []
+    const list: (ProviderCatalogIndexEntry & {
+      file: string
+      agentName?: LocalizedText
+      agentIcon?: string
+    })[] = []
     for (const raw of parsed.data.plugins) {
       const entry = ProviderCatalogIndexEntry.safeParse(raw)
       if (!entry.success || seen.has(entry.data.id)) continue
@@ -166,7 +184,13 @@ export function createAgentCatalogService(
       if (file === undefined) continue
       seen.add(entry.data.id)
       const agentName = agentNameOf(raw)
-      list.push({ ...entry.data, file, ...(agentName ? { agentName } : {}) })
+      const agentIcon = agentIconOf(raw)
+      list.push({
+        ...entry.data,
+        file,
+        ...(agentName ? { agentName } : {}),
+        ...(agentIcon ? { agentIcon } : {}),
+      })
     }
     index = { at: now(), files: source.files, indexUrl: source.indexUrl, entries: list }
     return { source, entries: list }
@@ -186,8 +210,13 @@ export function createAgentCatalogService(
     async list(input) {
       const { source, entries: list } = await entries(input)
       const plugins = list.map((entry): AgentCatalogItem => {
-        const icon =
+        const envelopeIcon =
           entry.icon === undefined ? undefined : resolveAssetUrl(entry.icon, source.indexUrl)
+        const icon = agentCatalogDisplayIcon({
+          id: entry.id,
+          envelopeIcon,
+          agentIcon: entry.agentIcon,
+        })
         const name = entry.agentName ?? indexNameFallback(entry.name)
         return {
           id: entry.id,
