@@ -23,6 +23,10 @@ import {
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import {
+  PluginCatalogMarket,
+  type PluginCatalogMarketLabels,
+} from '../catalog/PluginCatalogMarket.js'
 import { localized, resolveAgentName } from '../agents/model.js'
 import { hostOf } from '../settings/providers-model.js'
 import { useErrorText } from '../settings/providers/shared.js'
@@ -36,13 +40,8 @@ import {
   DialogDescription,
   DialogFooter,
   DialogTitle,
-  DialogTrigger,
-  SearchInput,
   Spinner,
 } from '../ui/index.js'
-
-export const OFFICIAL_TEAM_CATALOG_PAGE =
-  'https://github.com/960602906/cairn-provider-plugins' as const
 
 interface TeamPluginPreview {
   readonly plugin: TeamPluginInfo
@@ -348,20 +347,8 @@ export function TeamMarketButton({
   const load = useSessionStore((s) => s.loadTeamCatalog)
   const previewPlugin = useSessionStore((s) => s.previewTeamCatalogPlugin)
   const installPlugin = useSessionStore((s) => s.installTeamCatalogPlugin)
-  const [open, setOpen] = useState(false)
-  const [query, setQuery] = useState('')
   const [preview, setPreview] = useState<TeamPluginPreview>()
   const [dialogError, setDialogError] = useState<ErrorInfo>()
-  const [state, setState] = useState<
-    | { readonly status: 'loading' }
-    | { readonly status: 'failed'; readonly error: ErrorInfo }
-    | {
-        readonly status: 'ready'
-        readonly source: string
-        readonly plugins: readonly TeamCatalogItem[]
-      }
-  >({ status: 'loading' })
-  const [opening, setOpening] = useState<string>()
 
   const installedById = useMemo(
     () =>
@@ -371,28 +358,31 @@ export function TeamMarketButton({
     [installedTeams],
   )
 
-  const refresh = async () => {
-    setState({ status: 'loading' })
-    setDialogError(undefined)
-    const outcome = await load()
-    setState(
-      outcome.ok
-        ? { status: 'ready', source: outcome.result.source, plugins: outcome.result.plugins }
-        : { status: 'failed', error: outcome.error },
-    )
+  const labels: PluginCatalogMarketLabels = {
+    loading: t('catalog.loading'),
+    empty: t('catalog.empty'),
+    failed: t('catalog.failed'),
+    failedBoth: t('catalog.failedBoth'),
+    fallbackGithub: t('catalog.fallbackGithub'),
+    fallbackGitee: t('catalog.fallbackGitee'),
+    retry: t('catalog.retry'),
+    previewFailed: t('catalog.previewFailed'),
+    groupOfficial: t('catalog.groupOfficial'),
+    groupThirdParty: t('catalog.groupThirdParty'),
+    thirdPartyHint: t('catalog.thirdPartyHint'),
+    officialCatalog: t('catalog.officialCatalog'),
+    installFromFile: t('plugin.installFromFile'),
+    searchPlaceholder: t('search.placeholder'),
   }
 
   const show = async (item: TeamCatalogItem) => {
     setDialogError(undefined)
-    setOpening(item.id)
     const outcome = await previewPlugin(item.id)
-    setOpening(undefined)
     if (!outcome.ok) {
       setDialogError(outcome.error)
       return
     }
     const { plugin, replaces, sha256, agents } = outcome.result
-    setOpen(false)
     setPreview({
       plugin,
       agents,
@@ -406,178 +396,100 @@ export function TeamMarketButton({
     })
   }
 
-  const visiblePlugins = useMemo(() => {
-    if (state.status !== 'ready') return []
-    return filterCatalogItems(state.plugins, query, i18n.language)
-  }, [i18n.language, query, state])
-
   return (
     <>
-      <Dialog
-        open={open}
-        onOpenChange={(next) => {
-          setOpen(next)
-          if (next) void refresh()
-          else setQuery('')
-        }}
-      >
-        <DialogTrigger asChild>
+      <PluginCatalogMarket
+        trigger={
           <Button variant="ghost" size="sm" className="h-8">
             <Puzzle />
             {t('action.market')}
           </Button>
-        </DialogTrigger>
-        <DialogContent className="flex max-h-[calc(100dvh-64px)] w-[min(560px,calc(100vw-32px))] flex-col">
-          <DialogTitle>{t('catalog.title')}</DialogTitle>
-          <DialogDescription>{t('plugin.marketDescription')}</DialogDescription>
-          <SearchInput
-            className="mt-3"
-            value={query}
-            onValueChange={setQuery}
-            label={t('search.placeholder')}
-            placeholder={t('search.placeholder')}
-            inputClassName="h-8 rounded-item bg-raise pr-2.5 text-[13px] shadow-hair2"
-          />
-          <div className="mt-3 flex min-h-24 flex-col gap-1.5 overflow-y-auto">
-            {state.status === 'loading' && (
-              <p className="flex items-center gap-2 px-1 py-6 text-note text-muted">
-                <Spinner />
-                {t('catalog.loading')}
-              </p>
-            )}
-            {state.status === 'failed' && (
-              <div
-                role="alert"
-                className="flex items-center gap-2 rounded-[9px] bg-danger-soft px-2.5 py-2 text-note text-danger"
-              >
-                <TriangleAlert className="size-3.5 shrink-0" />
-                <span className="min-w-0 flex-1">
-                  {t('catalog.failed', { reason: errorText(state.error) })}
-                </span>
-                <Button size="sm" variant="ghost" className="h-7" onClick={() => void refresh()}>
-                  <RefreshCw />
-                  {t('catalog.retry')}
-                </Button>
-              </div>
-            )}
-            {dialogError !== undefined && (
-              <p
-                role="alert"
-                className="rounded-[9px] bg-danger-soft px-2.5 py-1.5 text-note text-danger"
-              >
-                {t('catalog.previewFailed', { reason: errorText(dialogError) })}
-              </p>
-            )}
-            {state.status === 'ready' && visiblePlugins.length === 0 && (
-              <p className="px-1 py-6 text-note text-muted">{t('catalog.empty')}</p>
-            )}
-            {state.status === 'ready' &&
-              (['official', 'third-party'] as const).map((group) => {
-                const items = visiblePlugins.filter((item) => item.source === group)
-                if (items.length === 0) return null
-                const heading =
-                  group === 'official' ? t('catalog.groupOfficial') : t('catalog.groupThirdParty')
-                return (
-                  <section key={group} aria-label={heading} className="flex flex-col gap-1">
-                    <h3 className="flex items-center gap-1.5 px-1 pt-1 text-[11.5px] font-medium text-muted">
-                      {group === 'official' && <ShieldCheck className="size-3.5 text-ok" />}
-                      {heading}
-                    </h3>
-                    {group === 'third-party' && (
-                      <p className="px-1 text-note leading-relaxed text-muted">
-                        {t('catalog.thirdPartyHint')}
-                      </p>
-                    )}
-                    <ul className="flex flex-col gap-1">
-                      {items.map((item) => {
-                        const current = installedById.get(item.id)
-                        const name = localized(item.name, i18n.language, item.id)
-                        const update =
-                          current !== undefined &&
-                          item.version !== undefined &&
-                          teamPluginPublishedVersion(item.version) !== current.version
-                        return (
-                          <li
-                            key={item.id}
-                            className="flex items-center gap-2.5 rounded-[9px] bg-sunk px-2.5 py-2"
-                          >
-                            <TeamPluginIcon
-                              {...(item.icon === undefined ? {} : { icon: item.icon })}
-                            />
-                            <span className="min-w-0 flex-1">
-                              <span className="flex min-w-0 items-center gap-1.5 text-[13px] font-medium text-fg">
-                                <span className="truncate">{name}</span>
-                                {item.version && (
-                                  <span className="shrink-0 font-normal text-faint">
-                                    {t('version', { version: item.version })}
-                                  </span>
-                                )}
-                                {group === 'official' && <TeamOriginBadge source="official" />}
-                                {current !== undefined && (
-                                  <Badge tone="paper" size="xs">
-                                    {update ? t('catalog.update') : t('catalog.installed')}
-                                  </Badge>
-                                )}
-                              </span>
-                              <PluginMeta author={item.author} homepage={item.homepage} />
-                              {item.description && (
-                                <span className="block truncate text-[11.5px] text-muted">
-                                  {item.description}
-                                </span>
-                              )}
-                            </span>
-                            <Button
-                              size="sm"
-                              disabled={opening !== undefined}
-                              aria-label={t('catalog.details', { name })}
-                              onClick={() => void show(item)}
-                            >
-                              {opening === item.id && <Spinner />}
-                              {current === undefined
-                                ? t('catalog.view')
-                                : update
-                                  ? t('catalog.updateAction')
-                                  : t('catalog.reinstall')}
-                            </Button>
-                          </li>
-                        )
-                      })}
-                    </ul>
-                  </section>
-                )
-              })}
-          </div>
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-            <TeamInstallFromFileButton
-              onPreview={(next) => {
-                setOpen(false)
-                setPreview({
-                  ...next,
-                  install: async () => {
-                    const done = await next.install()
-                    if (done.ok) onInstalled()
-                    return done
-                  },
-                })
-              }}
-              onFailed={setDialogError}
-            />
-            <a
-              href={OFFICIAL_TEAM_CATALOG_PAGE}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex w-fit items-center gap-1 text-note text-muted hover:text-fg [&_svg]:size-3"
+        }
+        title={t('catalog.title')}
+        description={t('plugin.marketDescription')}
+        labels={labels}
+        loadCatalog={async (pin) => {
+          const outcome = await load(pin)
+          return outcome.ok ? { ok: true, result: outcome.result } : outcome
+        }}
+        filterItems={(items, query) => filterCatalogItems(items, query, i18n.language)}
+        onItemAction={show}
+        onDialogError={setDialogError}
+        topAlert={
+          dialogError ? (
+            <p
+              role="alert"
+              className="mt-2 rounded-[9px] bg-danger-soft px-2.5 py-1.5 text-note text-danger"
             >
-              {t('catalog.source', {
-                source: hostOf(
-                  state.status === 'ready' ? state.source : OFFICIAL_TEAM_CATALOG_PAGE,
-                ),
-              })}
-              <ExternalLink />
-            </a>
-          </div>
-        </DialogContent>
-      </Dialog>
+              {t('catalog.previewFailed', { reason: errorText(dialogError) })}
+            </p>
+          ) : undefined
+        }
+        footerStart={
+          <TeamInstallFromFileButton
+            onPreview={(next) => {
+              setPreview({
+                ...next,
+                install: async () => {
+                  const done = await next.install()
+                  if (done.ok) onInstalled()
+                  return done
+                },
+              })
+            }}
+            onFailed={setDialogError}
+          />
+        }
+        renderRow={(item, { busy, onAction }) => {
+          const current = installedById.get(item.id)
+          const name = localized(item.name, i18n.language, item.id)
+          const update =
+            current !== undefined &&
+            item.version !== undefined &&
+            teamPluginPublishedVersion(item.version) !== current.version
+          const group = item.source
+          return (
+            <div className="flex items-center gap-2.5 rounded-[9px] bg-sunk px-2.5 py-2">
+              <TeamPluginIcon {...(item.icon === undefined ? {} : { icon: item.icon })} />
+              <span className="min-w-0 flex-1">
+                <span className="flex min-w-0 items-center gap-1.5 text-[13px] font-medium text-fg">
+                  <span className="truncate">{name}</span>
+                  {item.version && (
+                    <span className="shrink-0 font-normal text-faint">
+                      {t('version', { version: item.version })}
+                    </span>
+                  )}
+                  {group === 'official' && <TeamOriginBadge source="official" />}
+                  {current !== undefined && (
+                    <Badge tone="paper" size="xs">
+                      {update ? t('catalog.update') : t('catalog.installed')}
+                    </Badge>
+                  )}
+                </span>
+                <PluginMeta author={item.author} homepage={item.homepage} />
+                {item.description && (
+                  <span className="block truncate text-[11.5px] text-muted">
+                    {item.description}
+                  </span>
+                )}
+              </span>
+              <Button
+                size="sm"
+                disabled={busy}
+                aria-label={t('catalog.details', { name })}
+                onClick={onAction}
+              >
+                {busy && <Spinner />}
+                {current === undefined
+                  ? t('catalog.install')
+                  : update
+                    ? t('catalog.updateAction')
+                    : t('catalog.reinstall')}
+              </Button>
+            </div>
+          )
+        }}
+      />
 
       <TeamPluginPreviewDialog
         preview={preview}

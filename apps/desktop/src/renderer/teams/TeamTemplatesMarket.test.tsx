@@ -184,6 +184,34 @@ describe('TeamTemplatesMarket', () => {
     await waitFor(() => expect(install).toHaveBeenCalled())
   })
 
+  it('shows a quiet fallback note when the catalog loaded from Gitee', async () => {
+    const api = {
+      request: vi.fn(async (method: string) => {
+        if (method === 'teamCatalog.list') {
+          return {
+            source: 'https://gitee.com/qin18502331997/cairn-provider-plugins',
+            origin: 'gitee',
+            fallbackFrom: 'github',
+            pinned: false,
+            plugins: [],
+          }
+        }
+        return {}
+      }),
+      on: () => () => {},
+    }
+    const store = createSessionStore(api as unknown as MainApi)
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreContext.Provider value={store}>
+          <TeamMarketButton installedTeams={[]} onInstalled={() => undefined} />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
+    expect(await screen.findByText('GitHub 暂不可达，已从 Gitee 加载。')).toBeTruthy()
+  })
+
   it('shows catalog failure and retries from the market dialog', async () => {
     const api = {
       request: vi.fn(async (method: string) => {
@@ -212,6 +240,8 @@ describe('TeamTemplatesMarket', () => {
         if (method === 'teamCatalog.list') {
           return {
             source: 'https://github.com/960602906/cairn-provider-plugins',
+            origin: 'github',
+            pinned: false,
             plugins: [
               {
                 id: 'team-review-loop',
@@ -250,7 +280,7 @@ describe('TeamTemplatesMarket', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
     await waitFor(() => expect(screen.getByText('Code review pair')).toBeDefined())
-    fireEvent.click(screen.getByRole('button', { name: '查看 Code review pair' }))
+    fireEvent.click(screen.getByRole('button', { name: '安装 Code review pair' }))
     await waitFor(() =>
       expect(api.request).toHaveBeenCalledWith('teamCatalog.preview', { id: 'team-review-loop' }),
     )
@@ -276,6 +306,86 @@ describe('TeamTemplatesMarket', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: '从文件安装…' }))
     await waitFor(() => expect(onFailed).toHaveBeenCalled())
+  })
+
+  it('returns a failed outcome when file install confirmation fails', async () => {
+    let confirmInstall: (() => Promise<{ ok: boolean }>) | undefined
+    const api = {
+      request: vi.fn(async (method: string, params?: unknown) => {
+        if (method === 'teamPlugin.pick') return { path: '/tmp/team-review-loop.json' }
+        if (method === 'teamPlugin.install') {
+          if ((params as { confirm?: boolean }).confirm) {
+            throw new RpcError('teams.plugin.invalid')
+          }
+          return {
+            installed: false,
+            replaces: false,
+            plugin,
+            agents: { toImport: [], existing: [] },
+          }
+        }
+        return {}
+      }),
+      on: () => () => {},
+    }
+    const store = createSessionStore(api as unknown as MainApi)
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreContext.Provider value={store}>
+          <TeamInstallFromFileButton
+            onPreview={(preview) => {
+              confirmInstall = preview.install
+            }}
+            onFailed={() => undefined}
+          />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '从文件安装…' }))
+    await waitFor(() => expect(confirmInstall).toBeDefined())
+    expect((await confirmInstall!()).ok).toBe(false)
+
+    confirmInstall = undefined
+    cleanup()
+    const apiOk = {
+      request: vi.fn(async (method: string, params?: unknown) => {
+        if (method === 'teamPlugin.pick') return { path: '/tmp/team-review-loop.json' }
+        if (method === 'teamPlugin.install') {
+          if ((params as { confirm?: boolean }).confirm) {
+            return {
+              installed: true,
+              replaces: false,
+              plugin,
+              agents: { toImport: [], existing: [] },
+            }
+          }
+          return {
+            installed: false,
+            replaces: false,
+            plugin,
+            agents: { toImport: [], existing: [] },
+          }
+        }
+        return {}
+      }),
+      on: () => () => {},
+    }
+    const storeOk = createSessionStore(apiOk as unknown as MainApi)
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreContext.Provider value={storeOk}>
+          <TeamInstallFromFileButton
+            onPreview={(preview) => {
+              confirmInstall = preview.install
+            }}
+            onFailed={() => undefined}
+          />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '从文件安装…' }))
+    await waitFor(() => expect(confirmInstall).toBeDefined())
+    expect((await confirmInstall!()).ok).toBe(true)
   })
 
   it('installs from a picked team plugin file', async () => {
@@ -340,6 +450,8 @@ describe('TeamTemplatesMarket', () => {
         if (method === 'teamCatalog.list') {
           return {
             source: 'https://github.com/960602906/cairn-provider-plugins',
+            origin: 'github',
+            pinned: false,
             plugins: [
               {
                 id: 'team-review-loop',
@@ -404,7 +516,7 @@ describe('TeamTemplatesMarket', () => {
     await waitFor(() => expect(screen.getByText('第三方模板')).toBeDefined())
     expect(screen.getByText('可更新')).toBeDefined()
     expect(screen.getByText('Third-party team')).toBeDefined()
-    fireEvent.click(screen.getByRole('button', { name: '查看 Code review pair' }))
+    fireEvent.click(screen.getByRole('button', { name: '安装 Code review pair' }))
     await waitFor(() =>
       expect(api.request).toHaveBeenCalledWith('teamCatalog.preview', { id: 'team-review-loop' }),
     )
@@ -416,6 +528,8 @@ describe('TeamTemplatesMarket', () => {
         if (method === 'teamCatalog.list') {
           return {
             source: 'https://github.com/960602906/cairn-provider-plugins',
+            origin: 'github',
+            pinned: false,
             plugins: [
               {
                 id: 'team-review-loop',
@@ -440,7 +554,7 @@ describe('TeamTemplatesMarket', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
     await waitFor(() => expect(screen.getByText('Code review pair')).toBeDefined())
-    fireEvent.click(screen.getByRole('button', { name: '查看 Code review pair' }))
+    fireEvent.click(screen.getByRole('button', { name: '安装 Code review pair' }))
     await waitFor(() => expect(screen.getAllByRole('alert').length).toBeGreaterThan(0))
   })
 
@@ -450,6 +564,8 @@ describe('TeamTemplatesMarket', () => {
         if (method === 'teamCatalog.list') {
           return {
             source: 'https://github.com/960602906/cairn-provider-plugins',
+            origin: 'github',
+            pinned: false,
             plugins: [
               {
                 id: 'team-review-loop',
@@ -483,7 +599,7 @@ describe('TeamTemplatesMarket', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
     await waitFor(() => expect(screen.getByText('Code review pair')).toBeDefined())
-    fireEvent.click(screen.getByRole('button', { name: '查看 Code review pair' }))
+    fireEvent.click(screen.getByRole('button', { name: '安装 Code review pair' }))
     await waitFor(() => expect(screen.getByRole('button', { name: '安装' })).toBeDefined())
     fireEvent.click(screen.getByRole('button', { name: '安装' }))
     await waitFor(() =>
@@ -502,6 +618,8 @@ describe('TeamTemplatesMarket', () => {
         if (method === 'teamCatalog.list') {
           return {
             source: 'https://github.com/960602906/cairn-provider-plugins',
+            origin: 'github',
+            pinned: false,
             plugins: [
               {
                 id: 'team-review-loop',
@@ -541,7 +659,7 @@ describe('TeamTemplatesMarket', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
     await waitFor(() => expect(screen.getByText('Code review pair')).toBeDefined())
-    fireEvent.click(screen.getByRole('button', { name: '查看 Code review pair' }))
+    fireEvent.click(screen.getByRole('button', { name: '安装 Code review pair' }))
     await waitFor(() => expect(screen.getByText('New agent')).toBeDefined())
     fireEvent.click(screen.getByRole('button', { name: '安装' }))
     await waitFor(() => expect(onInstalled).toHaveBeenCalled())
@@ -553,6 +671,8 @@ describe('TeamTemplatesMarket', () => {
         if (method === 'teamCatalog.list') {
           return {
             source: 'https://github.com/960602906/cairn-provider-plugins',
+            origin: 'github',
+            pinned: false,
             plugins: [
               {
                 id: 'team-review-loop',
@@ -595,7 +715,7 @@ describe('TeamTemplatesMarket', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
     await waitFor(() => expect(screen.getByText('已安装')).toBeDefined())
-    expect(screen.getByRole('button', { name: '查看 Code review pair' }).textContent).toContain(
+    expect(screen.getByRole('button', { name: '安装 Code review pair' }).textContent).toContain(
       '重新安装',
     )
   })
@@ -606,6 +726,8 @@ describe('TeamTemplatesMarket', () => {
         if (method === 'teamCatalog.list') {
           return {
             source: 'https://github.com/960602906/cairn-provider-plugins',
+            origin: 'github',
+            pinned: false,
             plugins: [
               {
                 id: 'team-review-loop',
@@ -672,6 +794,8 @@ describe('TeamTemplatesMarket', () => {
         if (method === 'teamCatalog.list') {
           return {
             source: 'https://github.com/960602906/cairn-provider-plugins',
+            origin: 'github',
+            pinned: false,
             plugins: [
               {
                 id: 'team-review-loop',
@@ -731,6 +855,8 @@ describe('TeamTemplatesMarket', () => {
         if (method === 'teamCatalog.list') {
           return {
             source: 'https://github.com/960602906/cairn-provider-plugins',
+            origin: 'github',
+            pinned: false,
             plugins: [
               {
                 id: 'team-review-loop',

@@ -406,6 +406,27 @@ export type ProviderPluginSkipped = z.infer<typeof ProviderPluginSkipped>
  */
 export const PROVIDER_CATALOG_SCHEMA_VERSION = 1
 
+/** 官方插件目录的两个同源：`cairn-provider-plugins` 在 GitHub 与 Gitee 上各有一份。 */
+export const OfficialCatalogOrigin = z.enum(['github', 'gitee'])
+export type OfficialCatalogOrigin = z.infer<typeof OfficialCatalogOrigin>
+
+export const OfficialCatalogListParams = z.object({
+  /** 用户在市场页脚选定来源后传入，只从该源读取并视为固定来源。 */
+  pin: OfficialCatalogOrigin.optional(),
+})
+export type OfficialCatalogListParams = z.infer<typeof OfficialCatalogListParams>
+
+export const OfficialCatalogListMeta = z.object({
+  /** 当前生效源的仓库网页地址。 */
+  source: z.string().url().max(2048),
+  origin: OfficialCatalogOrigin,
+  /** 自动模式下另一方不可达、已从当前源加载时出现。 */
+  fallbackFrom: OfficialCatalogOrigin.optional(),
+  /** 用户是否已通过页脚固定来源。 */
+  pinned: z.boolean(),
+})
+export type OfficialCatalogListMeta = z.infer<typeof OfficialCatalogListMeta>
+
 /** `index.json` 中的一项；无效的项跳过，不影响其余插件。 */
 export const ProviderCatalogIndexEntry = z.object({
   /** 省略时为 `provider`；其他类型的项被跳过。 */

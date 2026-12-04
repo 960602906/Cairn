@@ -86,6 +86,8 @@ import {
   ProviderConfig,
   ProviderConfigList,
   IconSource,
+  OfficialCatalogListMeta,
+  OfficialCatalogListParams,
   ProviderCatalogItem,
   ProviderPluginInfo,
   ProviderPluginSkipped,
@@ -1063,9 +1065,8 @@ export const MainForRenderer = defineSide({
       result: z.object({}),
     },
     'agentCatalog.list': {
-      params: z.object({}),
-      result: z.object({
-        source: z.string().url().max(2048),
+      params: OfficialCatalogListParams,
+      result: OfficialCatalogListMeta.extend({
         plugins: z.array(AgentCatalogItem).max(500),
       }),
     },
@@ -1125,9 +1126,8 @@ export const MainForRenderer = defineSide({
       result: z.object({}),
     },
     'teamCatalog.list': {
-      params: z.object({}),
-      result: z.object({
-        source: z.string().url().max(2048),
+      params: OfficialCatalogListParams,
+      result: OfficialCatalogListMeta.extend({
         plugins: z.array(TeamCatalogItem).max(500),
       }),
     },
@@ -1329,9 +1329,8 @@ export const MainForRenderer = defineSide({
      * 格式不对时报 `providers.catalog.invalid`；目录中无效的项被跳过。`source` 是目录仓库的网页地址。
      */
     'providerCatalog.list': {
-      params: z.object({}),
-      result: z.object({
-        source: z.string().url().max(2048),
+      params: OfficialCatalogListParams,
+      result: OfficialCatalogListMeta.extend({
         plugins: z.array(ProviderCatalogItem).max(500),
       }),
     },
@@ -1404,9 +1403,8 @@ export const MainForRenderer = defineSide({
     },
     /** 官方主题插件目录：与供应商插件共用 `cairn-provider-plugins` 仓库，只列出 `type: "theme"` 的项。 */
     'themeCatalog.list': {
-      params: z.object({}),
-      result: z.object({
-        source: z.string().url().max(2048),
+      params: OfficialCatalogListParams,
+      result: OfficialCatalogListMeta.extend({
         plugins: z.array(ProviderCatalogItem).max(500),
       }),
     },

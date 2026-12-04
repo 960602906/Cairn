@@ -126,6 +126,73 @@ describe('AgentTemplatesMarket', () => {
     await waitFor(() => expect(onFailed).toHaveBeenCalled())
   })
 
+  it('returns ok when file install confirmation succeeds', async () => {
+    let confirmInstall: (() => Promise<{ ok: boolean }>) | undefined
+    const api = {
+      request: vi.fn(async (method: string, params?: unknown) => {
+        if (method === 'agentPlugin.pick') return { path: '/tmp/agent-explorer.json' }
+        if (method === 'agentPlugin.install') {
+          if ((params as { confirm?: boolean }).confirm) {
+            return { installed: true, replaces: false, plugin }
+          }
+          return { installed: false, replaces: false, plugin }
+        }
+        return {}
+      }),
+      on: () => () => {},
+    }
+    const store = createSessionStore(api as unknown as MainApi)
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreContext.Provider value={store}>
+          <AgentInstallFromFileButton
+            onPreview={(preview) => {
+              confirmInstall = preview.install
+            }}
+            onFailed={() => undefined}
+          />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '从文件安装…' }))
+    await waitFor(() => expect(confirmInstall).toBeDefined())
+    await expect(confirmInstall!()).resolves.toEqual({ ok: true })
+  })
+
+  it('returns a failed outcome when file install confirmation fails', async () => {
+    let confirmInstall: (() => Promise<{ ok: boolean }>) | undefined
+    const api = {
+      request: vi.fn(async (method: string, params?: unknown) => {
+        if (method === 'agentPlugin.pick') return { path: '/tmp/agent-explorer.json' }
+        if (method === 'agentPlugin.install') {
+          if ((params as { confirm?: boolean }).confirm) {
+            throw new RpcError('agents.plugin.invalid')
+          }
+          return { installed: false, replaces: false, plugin }
+        }
+        return {}
+      }),
+      on: () => () => {},
+    }
+    const store = createSessionStore(api as unknown as MainApi)
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreContext.Provider value={store}>
+          <AgentInstallFromFileButton
+            onPreview={(preview) => {
+              confirmInstall = preview.install
+            }}
+            onFailed={() => undefined}
+          />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '从文件安装…' }))
+    await waitFor(() => expect(confirmInstall).toBeDefined())
+    const outcome = await confirmInstall!()
+    expect(outcome.ok).toBe(false)
+  })
+
   it('installs from a picked file through the file button', async () => {
     const api = {
       request: vi.fn(async (method: string) => {
@@ -190,6 +257,34 @@ describe('AgentTemplatesMarket', () => {
     expect(onFailed).not.toHaveBeenCalled()
   })
 
+  it('shows a quiet fallback note when the catalog loaded from Gitee', async () => {
+    const api = {
+      request: vi.fn(async (method: string) => {
+        if (method === 'agentCatalog.list') {
+          return {
+            source: 'https://gitee.com/qin18502331997/cairn-provider-plugins',
+            origin: 'gitee',
+            fallbackFrom: 'github',
+            pinned: false,
+            plugins: [],
+          }
+        }
+        return {}
+      }),
+      on: () => () => {},
+    }
+    const store = createSessionStore(api as unknown as MainApi)
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreContext.Provider value={store}>
+          <AgentMarketButton installedAgents={[]} onInstalled={() => undefined} />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
+    expect(await screen.findByText('GitHub 暂不可达，已从 Gitee 加载。')).toBeTruthy()
+  })
+
   it('shows catalog failure and retries from the market dialog', async () => {
     const api = {
       request: vi.fn(async (method: string) => {
@@ -218,6 +313,8 @@ describe('AgentTemplatesMarket', () => {
         if (method === 'agentCatalog.list') {
           return {
             source: 'https://github.com/960602906/cairn-provider-plugins',
+            origin: 'github',
+            pinned: false,
             plugins: [
               {
                 id: 'agent-explorer',
@@ -281,7 +378,7 @@ describe('AgentTemplatesMarket', () => {
     await waitFor(() => expect(screen.getByText('第三方插件')).toBeDefined())
     expect(screen.getByText('Other')).toBeDefined()
     expect(screen.getByText('可更新')).toBeDefined()
-    fireEvent.click(screen.getByRole('button', { name: '查看 Explorer' }))
+    fireEvent.click(screen.getByRole('button', { name: '安装 Explorer' }))
     await waitFor(() =>
       expect(api.request).toHaveBeenCalledWith('agentCatalog.preview', { id: 'agent-explorer' }),
     )
@@ -293,6 +390,8 @@ describe('AgentTemplatesMarket', () => {
         if (method === 'agentCatalog.list') {
           return {
             source: 'https://github.com/960602906/cairn-provider-plugins',
+            origin: 'github',
+            pinned: false,
             plugins: [
               {
                 id: 'agent-explorer',
@@ -326,7 +425,7 @@ describe('AgentTemplatesMarket', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
     await waitFor(() => expect(screen.getByText('Explorer')).toBeDefined())
-    fireEvent.click(screen.getByRole('button', { name: '查看 Explorer' }))
+    fireEvent.click(screen.getByRole('button', { name: '安装 Explorer' }))
     await waitFor(() => expect(screen.getByRole('button', { name: '安装' })).toBeDefined())
     fireEvent.click(screen.getByRole('button', { name: '安装' }))
     await waitFor(() =>
@@ -345,6 +444,8 @@ describe('AgentTemplatesMarket', () => {
         if (method === 'agentCatalog.list') {
           return {
             source: 'https://github.com/960602906/cairn-provider-plugins',
+            origin: 'github',
+            pinned: false,
             plugins: [
               {
                 id: 'agent-explorer',
@@ -384,7 +485,7 @@ describe('AgentTemplatesMarket', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
     await waitFor(() => expect(screen.getByText('Explorer')).toBeDefined())
-    fireEvent.click(screen.getByRole('button', { name: '查看 Explorer' }))
+    fireEvent.click(screen.getByRole('button', { name: '安装 Explorer' }))
     await waitFor(() => expect(screen.getByText('Cairn')).toBeDefined())
     fireEvent.click(screen.getByRole('button', { name: '安装' }))
     await waitFor(() => expect(onInstalled).toHaveBeenCalled())
@@ -400,6 +501,8 @@ describe('AgentTemplatesMarket', () => {
         if (method === 'agentCatalog.list') {
           return {
             source: 'https://github.com/960602906/cairn-provider-plugins',
+            origin: 'github',
+            pinned: false,
             plugins: [
               {
                 id: 'agent-explorer',
@@ -440,7 +543,7 @@ describe('AgentTemplatesMarket', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
     await waitFor(() => expect(screen.getByText('已安装')).toBeDefined())
-    expect(screen.getByRole('button', { name: '查看 Explorer' }).textContent).toContain('重新安装')
+    expect(screen.getByRole('button', { name: '安装 Explorer' }).textContent).toContain('重新安装')
   })
 
   it('renders catalog row icons in the market dialog', async () => {
@@ -449,6 +552,8 @@ describe('AgentTemplatesMarket', () => {
         if (method === 'agentCatalog.list') {
           return {
             source: 'https://github.com/960602906/cairn-provider-plugins',
+            origin: 'github',
+            pinned: false,
             plugins: [
               {
                 id: 'agent-explorer',
@@ -483,6 +588,8 @@ describe('AgentTemplatesMarket', () => {
         if (method === 'agentCatalog.list') {
           return {
             source: 'https://github.com/960602906/cairn-provider-plugins',
+            origin: 'github',
+            pinned: false,
             plugins: [
               {
                 id: 'agent-explorer',
@@ -547,6 +654,8 @@ describe('AgentTemplatesMarket', () => {
         if (method === 'agentCatalog.list') {
           return {
             source: 'https://github.com/960602906/cairn-provider-plugins',
+            origin: 'github',
+            pinned: false,
             plugins: [
               {
                 id: 'agent-explorer',
@@ -607,6 +716,8 @@ describe('AgentTemplatesMarket', () => {
         if (method === 'agentCatalog.list') {
           return {
             source: 'https://github.com/960602906/cairn-provider-plugins',
+            origin: 'github',
+            pinned: false,
             plugins: [
               {
                 id: 'agent-explorer',
@@ -631,7 +742,7 @@ describe('AgentTemplatesMarket', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
     await waitFor(() => expect(screen.getByText('Explorer')).toBeDefined())
-    fireEvent.click(screen.getByRole('button', { name: '查看 Explorer' }))
+    fireEvent.click(screen.getByRole('button', { name: '安装 Explorer' }))
     await waitFor(() => expect(screen.getAllByRole('alert').length).toBeGreaterThan(0))
   })
 
@@ -641,6 +752,8 @@ describe('AgentTemplatesMarket', () => {
         if (method === 'agentCatalog.list') {
           return {
             source: 'https://github.com/960602906/cairn-provider-plugins',
+            origin: 'github',
+            pinned: false,
             plugins: [
               {
                 id: 'agent-explorer',

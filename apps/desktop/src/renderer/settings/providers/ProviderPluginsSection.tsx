@@ -1,17 +1,13 @@
 /**
  * 供应商插件（ADR-0050）：官方目录浏览、插件预览与本地文件安装/卸载。
  */
-import {
-  ExternalLink,
-  FileUp,
-  Puzzle,
-  RefreshCw,
-  ShieldCheck,
-  Trash2,
-  TriangleAlert,
-} from 'lucide-react'
+import { ExternalLink, FileUp, Puzzle, ShieldCheck, Trash2, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import {
+  PluginCatalogMarket,
+  type PluginCatalogMarketLabels,
+} from '../../catalog/PluginCatalogMarket.js'
 import type { ProviderTemplate } from '@cairn/core'
 import type {
   ErrorInfo,
@@ -30,17 +26,10 @@ import {
   DialogDescription,
   DialogFooter,
   DialogTitle,
-  DialogTrigger,
   IconButton,
   Spinner,
 } from '../../ui/index.js'
-import {
-  hostOf,
-  iconSourceOf,
-  OFFICIAL_CATALOG_PAGE,
-  pluginIconSourceOf,
-  supportedKinds,
-} from '../providers-model.js'
+import { hostOf, iconSourceOf, pluginIconSourceOf, supportedKinds } from '../providers-model.js'
 import { Logo, PluginGlyph, useErrorText } from './shared.js'
 
 /** 安装前的预览：插件的服务与 Key 会发送到的全部地址；确认后由 `install` 写入。 */
@@ -209,6 +198,20 @@ function PluginPreviewDialog({
   )
 }
 
+function filterProviderCatalogItems(
+  items: readonly ProviderCatalogItem[],
+  query: string,
+): ProviderCatalogItem[] {
+  const text = query.trim().toLowerCase()
+  if (text === '') return [...items]
+  return items.filter(
+    (item) =>
+      item.name.toLowerCase().includes(text) ||
+      item.id.toLowerCase().includes(text) ||
+      item.description?.toLowerCase().includes(text),
+  )
+}
+
 /** 官方插件目录（ADR-0050）。 */
 function OfficialCatalog({
   installed,
@@ -222,37 +225,32 @@ function OfficialCatalog({
   const load = useSessionStore((s) => s.loadProviderCatalog)
   const previewPlugin = useSessionStore((s) => s.previewCatalogPlugin)
   const installPlugin = useSessionStore((s) => s.installCatalogPlugin)
-  const [open, setOpen] = useState(false)
-  const [state, setState] = useState<
-    | { readonly status: 'loading' }
-    | { readonly status: 'failed'; readonly error: ErrorInfo }
-    | {
-        readonly status: 'ready'
-        readonly source: string
-        readonly plugins: readonly ProviderCatalogItem[]
-      }
-  >({ status: 'loading' })
-  const [opening, setOpening] = useState<string>()
-  const [failure, setFailure] = useState<ErrorInfo>()
+  const [dialogError, setDialogError] = useState<ErrorInfo>()
 
-  const refresh = async () => {
-    setState({ status: 'loading' })
-    setFailure(undefined)
-    const outcome = await load()
-    setState(
-      outcome.ok
-        ? { status: 'ready', source: outcome.result.source, plugins: outcome.result.plugins }
-        : { status: 'failed', error: outcome.error },
-    )
+  const installedById = new Map(installed.map((plugin) => [plugin.id, plugin]))
+
+  const labels: PluginCatalogMarketLabels = {
+    loading: t('providers.catalog.loading'),
+    empty: t('providers.catalog.empty'),
+    failed: t('providers.catalog.failed'),
+    failedBoth: t('providers.catalog.failedBoth'),
+    fallbackGithub: t('providers.catalog.fallbackGithub'),
+    fallbackGitee: t('providers.catalog.fallbackGitee'),
+    retry: t('providers.catalog.retry'),
+    previewFailed: t('providers.catalog.previewFailed'),
+    groupOfficial: t('providers.catalog.groupOfficial'),
+    groupThirdParty: t('providers.catalog.groupThirdParty'),
+    thirdPartyHint: t('providers.catalog.thirdPartyHint'),
+    officialCatalog: t('providers.catalog.officialCatalog'),
+    installFromFile: t('providers.plugins.install'),
+    searchPlaceholder: t('providers.catalog.search'),
   }
 
   const show = async (item: ProviderCatalogItem) => {
-    setFailure(undefined)
-    setOpening(item.id)
+    setDialogError(undefined)
     const outcome = await previewPlugin(item.id)
-    setOpening(undefined)
     if (!outcome.ok) {
-      setFailure(outcome.error)
+      setDialogError(outcome.error)
       return
     }
     const { plugin, replaces, sha256 } = outcome.result
@@ -267,148 +265,80 @@ function OfficialCatalog({
     })
   }
 
-  const installedById = new Map(installed.map((plugin) => [plugin.id, plugin]))
-
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next)
-        if (next) void refresh()
-      }}
-    >
-      <DialogTrigger asChild>
+    <PluginCatalogMarket
+      trigger={
         <Button variant="ghost" size="sm" className="h-7">
           <Puzzle />
           {t('providers.catalog.browse')}
         </Button>
-      </DialogTrigger>
-      <DialogContent className="flex max-h-[calc(100dvh-64px)] w-[min(560px,calc(100vw-32px))] flex-col">
-        <DialogTitle>{t('providers.catalog.title')}</DialogTitle>
-        <DialogDescription>{t('providers.catalog.description')}</DialogDescription>
-        <div className="mt-4 flex min-h-24 flex-col gap-1.5 overflow-y-auto">
-          {state.status === 'loading' && (
-            <p className="flex items-center gap-2 px-1 py-6 text-note text-muted">
-              <Spinner />
-              {t('providers.catalog.loading')}
-            </p>
-          )}
-          {state.status === 'failed' && (
-            <div
-              role="alert"
-              className="flex items-center gap-2 rounded-[9px] bg-danger-soft px-2.5 py-2 text-note text-danger"
-            >
-              <TriangleAlert className="size-3.5 shrink-0" />
-              <span className="min-w-0 flex-1">
-                {t('providers.catalog.failed', { reason: errorText(state.error) })}
+      }
+      title={t('providers.catalog.title')}
+      description={t('providers.catalog.description')}
+      labels={labels}
+      footerStart={<></>}
+      loadCatalog={async (pin) => {
+        const outcome = await load(pin)
+        return outcome.ok ? { ok: true, result: outcome.result } : outcome
+      }}
+      filterItems={filterProviderCatalogItems}
+      onItemAction={show}
+      onDialogError={setDialogError}
+      topAlert={
+        dialogError ? (
+          <p
+            role="alert"
+            className="mt-2 rounded-[9px] bg-danger-soft px-2.5 py-1.5 text-note text-danger"
+          >
+            {t('providers.catalog.previewFailed', { reason: errorText(dialogError) })}
+          </p>
+        ) : undefined
+      }
+      renderRow={(item, { busy, onAction }) => {
+        const current = installedById.get(item.id)
+        const update =
+          current !== undefined && item.version !== undefined && current.version !== item.version
+        const group = item.source
+        return (
+          <div className="flex items-center gap-2.5 rounded-[9px] bg-sunk px-2.5 py-2">
+            <PluginGlyph source={pluginIconSourceOf(item)} />
+            <span className="min-w-0 flex-1">
+              <span className="flex min-w-0 items-center gap-1.5 text-[13px] font-medium text-fg">
+                <span className="truncate">{item.name}</span>
+                {item.version && (
+                  <span className="shrink-0 font-normal text-faint">
+                    {t('providers.plugins.version', { version: item.version })}
+                  </span>
+                )}
+                {group === 'official' && <OriginBadge origin="official" />}
+                {current !== undefined && (
+                  <Badge tone="paper" size="xs">
+                    {update ? t('providers.catalog.update') : t('providers.catalog.installed')}
+                  </Badge>
+                )}
               </span>
-              <Button size="sm" variant="ghost" className="h-7" onClick={() => void refresh()}>
-                <RefreshCw />
-                {t('providers.catalog.retry')}
-              </Button>
-            </div>
-          )}
-          {failure !== undefined && (
-            <p
-              role="alert"
-              className="rounded-[9px] bg-danger-soft px-2.5 py-1.5 text-note text-danger"
+              <PluginMeta author={item.author} homepage={item.homepage} />
+              {item.description && (
+                <span className="block truncate text-[11.5px] text-muted">{item.description}</span>
+              )}
+            </span>
+            <Button
+              size="sm"
+              disabled={busy}
+              aria-label={t('providers.catalog.details', { name: item.name })}
+              onClick={onAction}
             >
-              {t('providers.catalog.previewFailed', { reason: errorText(failure) })}
-            </p>
-          )}
-          {state.status === 'ready' && state.plugins.length === 0 && (
-            <p className="px-1 py-6 text-note text-muted">{t('providers.catalog.empty')}</p>
-          )}
-          {state.status === 'ready' &&
-            (['official', 'third-party'] as const).map((group) => {
-              const items = state.plugins.filter((item) => item.source === group)
-              if (items.length === 0) return null
-              const heading =
-                group === 'official'
-                  ? t('providers.catalog.groupOfficial')
-                  : t('providers.catalog.groupThirdParty')
-              return (
-                <section key={group} aria-label={heading} className="flex flex-col gap-1">
-                  <h3 className="flex items-center gap-1.5 px-1 pt-1 text-[11.5px] font-medium text-muted">
-                    {group === 'official' && <ShieldCheck className="size-3.5 text-ok" />}
-                    {heading}
-                  </h3>
-                  {group === 'third-party' && (
-                    <p className="px-1 text-note leading-relaxed text-muted">
-                      {t('providers.catalog.thirdPartyHint')}
-                    </p>
-                  )}
-                  <ul className="flex flex-col gap-1">
-                    {items.map((item) => {
-                      const current = installedById.get(item.id)
-                      const update =
-                        current !== undefined &&
-                        item.version !== undefined &&
-                        current.version !== item.version
-                      return (
-                        <li
-                          key={item.id}
-                          className="flex items-center gap-2.5 rounded-[9px] bg-sunk px-2.5 py-2"
-                        >
-                          <PluginGlyph source={pluginIconSourceOf(item)} />
-                          <span className="min-w-0 flex-1">
-                            <span className="flex min-w-0 items-center gap-1.5 text-[13px] font-medium text-fg">
-                              <span className="truncate">{item.name}</span>
-                              {item.version && (
-                                <span className="shrink-0 font-normal text-faint">
-                                  {t('providers.plugins.version', { version: item.version })}
-                                </span>
-                              )}
-                              {group === 'official' && <OriginBadge origin="official" />}
-                              {current !== undefined && (
-                                <Badge tone="paper" size="xs">
-                                  {update
-                                    ? t('providers.catalog.update')
-                                    : t('providers.catalog.installed')}
-                                </Badge>
-                              )}
-                            </span>
-                            <PluginMeta author={item.author} homepage={item.homepage} />
-                            {item.description && (
-                              <span className="block truncate text-[11.5px] text-muted">
-                                {item.description}
-                              </span>
-                            )}
-                          </span>
-                          <Button
-                            size="sm"
-                            disabled={opening !== undefined}
-                            aria-label={t('providers.catalog.details', { name: item.name })}
-                            onClick={() => void show(item)}
-                          >
-                            {opening === item.id && <Spinner />}
-                            {current === undefined
-                              ? t('providers.catalog.view')
-                              : update
-                                ? t('providers.catalog.updateAction')
-                                : t('providers.catalog.reinstall')}
-                          </Button>
-                        </li>
-                      )
-                    })}
-                  </ul>
-                </section>
-              )
-            })}
-        </div>
-        <a
-          href={OFFICIAL_CATALOG_PAGE}
-          target="_blank"
-          rel="noreferrer"
-          className="mt-3 inline-flex w-fit items-center gap-1 text-note text-muted hover:text-fg [&_svg]:size-3"
-        >
-          {t('providers.catalog.source', {
-            source: hostOf(state.status === 'ready' ? state.source : OFFICIAL_CATALOG_PAGE),
-          })}
-          <ExternalLink />
-        </a>
-      </DialogContent>
-    </Dialog>
+              {busy && <Spinner />}
+              {current === undefined
+                ? t('providers.catalog.install')
+                : update
+                  ? t('providers.catalog.updateAction')
+                  : t('providers.catalog.reinstall')}
+            </Button>
+          </div>
+        )
+      }}
+    />
   )
 }
 

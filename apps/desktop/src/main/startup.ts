@@ -114,10 +114,16 @@ import { createApprovalService } from './services/approval-service.js'
 import { createQuestionService } from './services/question-service.js'
 import { createPermissionService } from './services/permission-service.js'
 import { createSessionManager, type RunDefaults } from './services/session-manager.js'
-import { createAgentCatalogService } from './services/agent-plugins/agent-catalog-service.js'
+import {
+  AgentCatalogErrorCode,
+  createAgentCatalogService,
+} from './services/agent-plugins/agent-catalog-service.js'
 import { createAgentPluginService } from './services/agent-plugins/agent-plugin-service.js'
 import { createAgentSyncService } from './services/agent-plugins/agent-sync-service.js'
-import { createTeamCatalogService } from './services/team-plugins/team-catalog-service.js'
+import {
+  createTeamCatalogService,
+  TeamCatalogErrorCode,
+} from './services/team-plugins/team-catalog-service.js'
 import { createTeamPluginService } from './services/team-plugins/team-plugin-service.js'
 import { createTeamSyncService } from './services/team-plugins/team-sync-service.js'
 import { createTeamService } from './services/team-service.js'
@@ -140,7 +146,11 @@ import { createShellInfo } from './services/shell-info.js'
 import { createTerminalLauncher } from './services/terminal-launcher.js'
 import { createProviderService } from './services/provider-service.js'
 import { createProviderPluginService } from './services/provider-plugin-service.js'
-import { createProviderCatalogService } from './services/provider-catalog-service.js'
+import { createOfficialCatalogIndexSession } from './services/official-catalog-index.js'
+import {
+  createProviderCatalogService,
+  ProviderCatalogErrorCode,
+} from './services/provider-catalog-service.js'
 import { createThemePluginService } from './services/theme-plugin-service.js'
 import { createThemeCatalogService } from './services/theme-catalog-service.js'
 import { createIconService } from './services/icon-service.js'
@@ -471,11 +481,22 @@ const providerPlugins = createProviderPluginService({
  * 正式使用时总是官方仓库。
  */
 const catalogOverride = process.env.CAIRN_PROVIDER_CATALOG_URL?.trim()
+const catalogOverrideFiles = catalogOverride
+  ? catalogOverride.endsWith('/')
+    ? catalogOverride
+    : `${catalogOverride}/`
+  : undefined
+const officialCatalogIndex = (errors: { unreachable: string; invalid: string }) =>
+  createOfficialCatalogIndexSession({
+    ...(catalogOverrideFiles ? { filesOverride: catalogOverrideFiles } : {}),
+    errors,
+  })
 const providerCatalog = createProviderCatalogService({
   plugins: providerPlugins,
-  ...(catalogOverride
-    ? { files: catalogOverride.endsWith('/') ? catalogOverride : `${catalogOverride}/` }
-    : {}),
+  index: officialCatalogIndex({
+    unreachable: ProviderCatalogErrorCode.Unreachable,
+    invalid: ProviderCatalogErrorCode.Invalid,
+  }),
 })
 /** 主题插件：`theme-plugins/` 下声明配色的 JSON 文件，与供应商插件共用官方目录仓库。 */
 const themePlugins = createThemePluginService({
@@ -494,9 +515,10 @@ const themePlugins = createThemePluginService({
 })
 const themeCatalog = createThemeCatalogService({
   plugins: themePlugins,
-  ...(catalogOverride
-    ? { files: catalogOverride.endsWith('/') ? catalogOverride : `${catalogOverride}/` }
-    : {}),
+  index: officialCatalogIndex({
+    unreachable: ProviderCatalogErrorCode.Unreachable,
+    invalid: ProviderCatalogErrorCode.Invalid,
+  }),
 })
 /** 供应商图标与网站图标的缓存（ADR-0050）。 */
 const providerIcons = createIconService({ cacheDir: join(paths.root, 'icon-cache') })
@@ -537,9 +559,10 @@ const agentPlugins = createAgentPluginService({
 })
 const agentCatalog = createAgentCatalogService({
   plugins: agentPlugins,
-  ...(catalogOverride
-    ? { files: catalogOverride.endsWith('/') ? catalogOverride : `${catalogOverride}/` }
-    : {}),
+  index: officialCatalogIndex({
+    unreachable: AgentCatalogErrorCode.Unreachable,
+    invalid: AgentCatalogErrorCode.Invalid,
+  }),
 })
 /** Agent 定义（M3-11）：内置编程助手 + 用户/导入的 Agent，草稿与已发布版本分开。 */
 const agents = createAgentService({
@@ -575,9 +598,10 @@ const teamPlugins = createTeamPluginService({
 })
 const teamCatalog = createTeamCatalogService({
   plugins: teamPlugins,
-  ...(catalogOverride
-    ? { files: catalogOverride.endsWith('/') ? catalogOverride : `${catalogOverride}/` }
-    : {}),
+  index: officialCatalogIndex({
+    unreachable: TeamCatalogErrorCode.Unreachable,
+    invalid: TeamCatalogErrorCode.Invalid,
+  }),
 })
 const teamSync = createTeamSyncService({
   dir: join(paths.root, 'team-plugins'),
@@ -1205,7 +1229,7 @@ const gateway = createRendererGateway({
     pickPlugin: () => providerPlugins.pick(),
     installPlugin: (params) => providerPlugins.install(params),
     removePlugin: (params) => providerPlugins.remove(params),
-    listCatalog: () => providerCatalog.list(),
+    listCatalog: (params) => providerCatalog.list(params),
     previewCatalog: (params) => providerCatalog.preview(params),
     installCatalog: (params) => providerCatalog.install(params),
     resolveIcon: (params) => providerIcons.resolve(params),
@@ -1215,7 +1239,7 @@ const gateway = createRendererGateway({
     pickPlugin: () => themePlugins.pick(),
     installPlugin: (params) => themePlugins.install(params),
     removePlugin: (params) => themePlugins.remove(params),
-    listCatalog: () => themeCatalog.list(),
+    listCatalog: (params) => themeCatalog.list(params),
     previewCatalog: (params) => themeCatalog.preview(params),
     installCatalog: (params) => themeCatalog.install(params),
   },
@@ -1255,7 +1279,7 @@ const gateway = createRendererGateway({
       if (removed.wasOfficial) agentSync.markUninstalled(params.id)
       return {}
     },
-    listCatalog: () => agentCatalog.list(),
+    listCatalog: (params) => agentCatalog.list(params),
     previewCatalog: (params) => agentCatalog.preview(params),
     installCatalog: (params) => {
       const result = agentCatalog.install(params)
@@ -1279,7 +1303,7 @@ const gateway = createRendererGateway({
       if (removed.wasOfficial) teamSync.markUninstalled(params.id)
       return {}
     },
-    listCatalog: () => teamCatalog.list(),
+    listCatalog: (params) => teamCatalog.list(params),
     previewCatalog: (params) => teamCatalog.preview(params),
     installCatalog: (params) => {
       const result = teamCatalog.install(params)

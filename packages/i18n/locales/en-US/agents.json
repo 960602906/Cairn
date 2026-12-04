@@ -250,6 +250,10 @@
   "catalog.title": "Agent plugins",
   "catalog.loading": "Loading catalog…",
   "catalog.failed": "Could not load the official catalog: {{reason}}. Installed agents and file installs are unaffected.",
+  "catalog.failedBoth": "The official catalog is temporarily unavailable. Both GitHub and Gitee are unreachable.",
+  "catalog.fallbackGithub": "GitHub is unreachable; loaded from Gitee.",
+  "catalog.fallbackGitee": "Gitee is unreachable; loaded from GitHub.",
+  "catalog.officialCatalog": "Official catalog",
   "catalog.retry": "Retry",
   "catalog.previewFailed": "Could not open the agent plugin: {{reason}}",
   "catalog.empty": "No agent plugins in the catalog yet.",
@@ -260,7 +264,6 @@
   "catalog.update": "Update available",
   "catalog.updateAction": "Update",
   "catalog.reinstall": "Reinstall",
-  "catalog.view": "View",
-  "catalog.details": "View {{name}}",
-  "catalog.source": "Catalog source: {{source}}"
+  "catalog.install": "Install",
+  "catalog.details": "Install {{name}}"
 }

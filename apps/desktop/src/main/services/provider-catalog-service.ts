@@ -22,17 +22,16 @@ import {
   ProviderCatalogIndexEntry,
   RELATIVE_ASSET_PATTERN,
   RpcError,
+  type OfficialCatalogListParams,
   type ProviderCatalogItem,
   type ProviderPluginInfo,
 } from '@cairn/protocol'
+import type { OfficialCatalogIndexSession } from './official-catalog-index.js'
+import { OFFICIAL_PROVIDER_CATALOG } from './official-catalog-index.js'
 import type { ProviderPluginService } from './provider-plugin-service.js'
 import { SafeFetchError, safeFetch } from './safe-fetch.js'
 
-/** 官方目录：仓库网页与默认分支上文件的地址。 */
-export const OFFICIAL_PROVIDER_CATALOG = {
-  page: 'https://github.com/960602906/cairn-provider-plugins',
-  files: 'https://raw.githubusercontent.com/960602906/cairn-provider-plugins/main/',
-} as const
+export { OFFICIAL_CATALOG_SOURCES, OFFICIAL_PROVIDER_CATALOG } from './official-catalog-index.js'
 
 export const ProviderCatalogErrorCode = {
   Unreachable: 'providers.catalog.unreachable',
@@ -42,22 +41,25 @@ export const ProviderCatalogErrorCode = {
   UnsupportedVersion: 'providers.catalog.unsupported_version',
 } as const
 
-const INDEX_MAX_BYTES = 512 * 1024
 const TIMEOUT_MS = 15_000
 /** 目录列表的缓存时间：浏览后马上预览、安装时不重复下载。 */
 const INDEX_TTL_MS = 60_000
 
 export interface ProviderCatalogServiceOptions {
   readonly plugins: Pick<ProviderPluginService, 'previewText' | 'installText'>
-  /** 目录文件的根地址（以 `/` 结尾）；测试或开发时可指向本机服务。 */
-  readonly files?: string
-  readonly page?: string
+  readonly index: OfficialCatalogIndexSession
   readonly fetch?: typeof fetch
   readonly now?: () => number
 }
 
 export interface ProviderCatalogService {
-  list(): Promise<{ source: string; plugins: ProviderCatalogItem[] }>
+  list(input?: OfficialCatalogListParams): Promise<{
+    source: string
+    origin: 'github' | 'gitee'
+    fallbackFrom?: 'github' | 'gitee'
+    pinned: boolean
+    plugins: ProviderCatalogItem[]
+  }>
   preview(input: { id: string }): Promise<{
     replaces: boolean
     sha256: string
@@ -75,15 +77,20 @@ const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
 export function createProviderCatalogService(
   options: ProviderCatalogServiceOptions,
 ): ProviderCatalogService {
-  const files = options.files ?? OFFICIAL_PROVIDER_CATALOG.files
-  const page = options.page ?? OFFICIAL_PROVIDER_CATALOG.page
-  const official = files === OFFICIAL_PROVIDER_CATALOG.files
   const now = options.now ?? Date.now
-  const indexUrl = `${files}index.json`
-  let index: { at: number; entries: (ProviderCatalogIndexEntry & { file: string })[] } | undefined
+  let index:
+    | {
+        at: number
+        files: string
+        indexUrl: string
+        entries: (ProviderCatalogIndexEntry & { file: string })[]
+      }
+    | undefined
+
+  const activeSource = async (input?: OfficialCatalogListParams) => options.index.load(input)
 
   /** 插件文件的地址；不在目录仓库里时为 undefined。 */
-  const fileOf = (entry: ProviderCatalogIndexEntry): string | undefined => {
+  const fileOf = (entry: ProviderCatalogIndexEntry, files: string): string | undefined => {
     const location = entry.url ?? entry.path ?? `plugins/${entry.id}.json`
     if (HTTPS_URL_PATTERN.test(location)) return location.startsWith(files) ? location : undefined
     if (!RELATIVE_ASSET_PATTERN.test(location)) return undefined
@@ -109,14 +116,14 @@ export function createProviderCatalogService(
     return fileSource === undefined || fileSource === 'official' ? 'official' : 'third-party'
   }
 
-  const read = async (url: string, maxBytes: number): Promise<string> => {
+  const read = async (url: string, maxBytes: number, publicOnly: boolean): Promise<string> => {
     try {
       const response = await safeFetch(url, {
         ...(options.fetch ? { fetch: options.fetch } : {}),
         accept: 'application/json, text/plain;q=0.5',
         maxBytes,
         timeoutMs: TIMEOUT_MS,
-        ...(official ? {} : { publicOnly: false, allowHttp: true }),
+        ...(publicOnly ? {} : { publicOnly: false, allowHttp: true }),
       })
       return response.body.toString('utf8')
     } catch (error) {
@@ -131,9 +138,12 @@ export function createProviderCatalogService(
     }
   }
 
-  const entries = async () => {
-    if (index && now() - index.at < INDEX_TTL_MS) return index.entries
-    const text = await read(indexUrl, INDEX_MAX_BYTES)
+  const entries = async (input?: OfficialCatalogListParams) => {
+    const source = await activeSource(input)
+    if (index && index.files === source.files && now() - index.at < INDEX_TTL_MS) {
+      return { source, entries: index.entries }
+    }
+    const text = source.indexText
     let json: unknown
     try {
       json = JSON.parse(text.replace(/^\uFEFF/, ''))
@@ -152,28 +162,31 @@ export function createProviderCatalogService(
       const entry = ProviderCatalogIndexEntry.safeParse(raw)
       if (!entry.success || seen.has(entry.data.id)) continue
       if ((entry.data.type ?? PROVIDER_PLUGIN_TYPE) !== PROVIDER_PLUGIN_TYPE) continue
-      const file = fileOf(entry.data)
+      const file = fileOf(entry.data, source.files)
       if (file === undefined) continue
       seen.add(entry.data.id)
       list.push({ ...entry.data, file })
     }
-    index = { at: now(), entries: list }
-    return list
+    index = { at: now(), files: source.files, indexUrl: source.indexUrl, entries: list }
+    return { source, entries: list }
   }
 
   const download = async (id: string) => {
-    const entry = (await entries()).find((item) => item.id === id)
+    const { source, entries: list } = await entries()
+    const entry = list.find((item) => item.id === id)
     if (!entry) throw new RpcError(ProviderCatalogErrorCode.NotFound, { id })
-    const text = await read(entry.file, PROVIDER_PLUGIN_MAX_BYTES)
+    const text = await read(entry.file, PROVIDER_PLUGIN_MAX_BYTES, source.dualSource)
     const result = { sha256: sha256(text), text, origin: originOf(entry.source, text) }
     downloads.set(id, result)
-    return result
+    return { fetched: result, indexUrl: source.indexUrl }
   }
 
   return {
-    async list() {
-      const plugins = (await entries()).map((entry): ProviderCatalogItem => {
-        const icon = entry.icon === undefined ? undefined : resolveAssetUrl(entry.icon, indexUrl)
+    async list(input) {
+      const { source, entries: list } = await entries(input)
+      const plugins = list.map((entry): ProviderCatalogItem => {
+        const icon =
+          entry.icon === undefined ? undefined : resolveAssetUrl(entry.icon, source.indexUrl)
         return {
           id: entry.id,
           name: entry.name,
@@ -185,11 +198,17 @@ export function createProviderCatalogService(
           ...(icon ? { icon } : {}),
         }
       })
-      return { source: page, plugins }
+      return {
+        source: source.source,
+        origin: source.origin,
+        pinned: source.pinned,
+        ...(source.fallbackFrom ? { fallbackFrom: source.fallbackFrom } : {}),
+        plugins,
+      }
     },
 
     async preview({ id }) {
-      const fetched = await download(id)
+      const { fetched, indexUrl } = await download(id)
       const { replaces, plugin } = options.plugins.previewText(fetched.text, {
         base: indexUrl,
         expectId: id,
@@ -199,11 +218,10 @@ export function createProviderCatalogService(
     },
 
     async install({ id, sha256: expected }) {
-      let fetched = downloads.get(id)
-      if (fetched?.sha256 !== expected) fetched = await download(id)
+      const { fetched, indexUrl } = await download(id)
       if (fetched.sha256 !== expected) throw new RpcError(ProviderCatalogErrorCode.Changed, { id })
       const result = options.plugins.installText(fetched.text, {
-        base: indexUrl,
+        base: indexUrl ?? `${OFFICIAL_PROVIDER_CATALOG.files}index.json`,
         expectId: id,
         origin: fetched.origin,
       })
