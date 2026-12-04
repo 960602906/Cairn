@@ -6,7 +6,10 @@ import {
   autoTitleBlocked,
   autoTitleInput,
   clipText,
+  effectivePersistedEvents,
   normalizeTitle,
+  provisionalAutoTitle,
+  shouldSyncAutoTitleOnRewind,
 } from './title.js'
 
 const model = { providerId: 'local', modelId: 'm' }
@@ -271,10 +274,72 @@ describe('autoTitleInput edge cases', () => {
 })
 
 describe('autoTitleBlocked', () => {
-  it('is blocked by a manual rename and by a non-empty title', () => {
+  it('is blocked by a manual rename and a non-empty create title, not by auto titles', () => {
     expect(autoTitleBlocked(firstTurn())).toBe(false)
     expect(autoTitleBlocked(firstTurn({ renamed: { title: '手', source: 'user' } }))).toBe(true)
-    expect(autoTitleBlocked(firstTurn({ renamed: { title: '自动', source: 'auto' } }))).toBe(true)
+    expect(autoTitleBlocked(firstTurn({ renamed: { title: '自动', source: 'auto' } }))).toBe(false)
     expect(autoTitleBlocked(firstTurn({ title: '已有' }))).toBe(true)
+    expect(autoTitleBlocked(firstTurn({ renamed: { title: '', source: 'user' } }))).toBe(true)
+  })
+})
+
+describe('effectivePersistedEvents and rewind titles', () => {
+  it('ignores rewound turns for auto-title input and can title again after rewind', () => {
+    const done = firstTurn({ renamed: { title: '旧自动', source: 'auto' } })
+    const rewindAt = done.find((event) => event.type === 'message.user')!.seq
+    const rewound = sequenced([
+      ...done.map(({ seq: _seq, ...event }) => event),
+      {
+        ...header('conversation.rewound'),
+        type: 'conversation.rewound' as const,
+        payload: { fromSeq: rewindAt, reason: 'edit' as const },
+      },
+      { ...header('turn.started', { turnId: 't2' }), type: 'turn.started', payload: {} },
+      {
+        ...header('message.user', { turnId: 't2' }),
+        type: 'message.user',
+        payload: {
+          messageId: 'u2',
+          content: [{ type: 'text' as const, text: '2+3 变成 8+5' }],
+        },
+      },
+      {
+        ...header('message.assistant.completed', { turnId: 't2' }),
+        type: 'message.assistant.completed',
+        payload: {
+          messageId: 'a2',
+          content: [{ type: 'text' as const, text: '等于 13' }],
+          model,
+        },
+      },
+      {
+        ...header('turn.completed', { turnId: 't2' }),
+        type: 'turn.completed',
+        payload: { durationMs: 1 },
+      },
+    ])
+    expect(effectivePersistedEvents(rewound).some((event) => event.type === 'turn.completed')).toBe(
+      true,
+    )
+    expect(autoTitleInput(rewound)).toMatchObject({
+      userText: '2+3 变成 8+5',
+      assistantText: '等于 13',
+      turnId: 't2',
+    })
+  })
+
+  it('provisional title clips the first surviving user message', () => {
+    const events = firstTurn({ user: '帮我整理很长的日志'.repeat(3) })
+    expect(provisionalAutoTitle(events)).toBe(normalizeTitle('帮我整理很长的日志'.repeat(3)))
+  })
+
+  it('shouldSyncAutoTitleOnRewind only when the first turn is touched', () => {
+    const once = firstTurn({ renamed: { title: '自动', source: 'auto' } })
+    const userSeq = once.find((event) => event.type === 'message.user')!.seq
+    expect(shouldSyncAutoTitleOnRewind(once, userSeq)).toBe(true)
+    expect(shouldSyncAutoTitleOnRewind(once, userSeq + 1)).toBe(false)
+    expect(
+      shouldSyncAutoTitleOnRewind(firstTurn({ renamed: { title: '手', source: 'user' } }), userSeq),
+    ).toBe(false)
   })
 })

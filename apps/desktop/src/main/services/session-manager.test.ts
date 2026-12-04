@@ -1853,6 +1853,47 @@ describe('edit and regenerate (ADR-0046)', () => {
     expect(resent?.payload).toMatchObject({ content: text('第二轮') })
   })
 
+  it('编辑第一条用户消息时同步临时自动标题', async () => {
+    const { manager, sessionId, user1 } = await twoTurns()
+    service.publish([
+      {
+        v: 1,
+        sessionId,
+        runId: sessionId,
+        ts: clock,
+        type: 'session.renamed',
+        payload: { title: '第一轮', source: 'auto' },
+      },
+    ])
+    storage.sessions.rename(sessionId, '第一轮')
+    manager.editMessage({
+      sessionId,
+      messageId: user1.payload.messageId,
+      content: text('8+5'),
+    })
+    expect(storage.sessions.get(sessionId)?.title).toBe('8+5')
+    const renamed = published.filter((event) => event.type === 'session.renamed').at(-1)
+    expect(renamed?.payload).toEqual({ title: '8+5', source: 'auto' })
+    await flush()
+  })
+
+  it('回退后续轮次时不改已有的自动标题', async () => {
+    const { manager, sessionId, user2 } = await twoTurns()
+    service.publish([
+      {
+        v: 1,
+        sessionId,
+        runId: sessionId,
+        ts: clock,
+        type: 'session.renamed',
+        payload: { title: '第一轮', source: 'auto' },
+      },
+    ])
+    storage.sessions.rename(sessionId, '第一轮')
+    manager.deleteTurn({ sessionId, messageId: user2.payload.messageId })
+    expect(storage.sessions.get(sessionId)?.title).toBe('第一轮')
+  })
+
   it('删除本轮：回退对话，停掉宿主，不再发新消息', async () => {
     const { manager, hosts, sessionId, user2 } = await twoTurns()
     const beforeUsers = published.filter((event) => event.type === 'message.user').length

@@ -81,6 +81,7 @@ import type { SessionEventService } from './event-service.js'
 import type { HostHandle, HostInit, HostSupervisor } from './host-supervisor.js'
 import type { SessionCommands } from './renderer-gateway.js'
 import { isPickedPath } from './trusted-paths.js'
+import { autoTitleBlocked, provisionalAutoTitle, shouldSyncAutoTitleOnRewind } from './title.js'
 
 export const SessionErrorCode = {
   NotFound: 'storage.not_found',
@@ -812,6 +813,22 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
 
   type PromptParams = Parameters<SessionCommands['prompt']>[0]
 
+  /** 用户未锁定标题时，把自动标题改成当前第一条用户消息的裁剪版（或空）。 */
+  function syncProvisionalAutoTitle(sessionId: string) {
+    const recorded = events.readAfter(sessionId, 0)
+    if (autoTitleBlocked(recorded)) return
+    const title = provisionalAutoTitle(recorded)
+    if (storage.sessions.get(sessionId)?.title === title) return
+    storage.sessions.rename(sessionId, title)
+    events.publish([
+      {
+        ...header(sessionId, sessionId),
+        type: 'session.renamed',
+        payload: { title, source: 'auto' },
+      },
+    ])
+  }
+
   /** 回退对话后重新开始时，必须先让宿主丢掉内存里的旧历史，下一次输入重建（见 runPrompt）。 */
   function publishRewind(
     sessionId: string,
@@ -826,6 +843,8 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         payload: { fromSeq, reason },
       },
     ])
+    const recorded = events.readAfter(sessionId, 0)
+    if (shouldSyncAutoTitleOnRewind(recorded, fromSeq)) syncProvisionalAutoTitle(sessionId)
   }
 
   /** 一条用户消息是不是它所在轮次的第一条（编辑只允许从轮次开头回退）。 */
@@ -970,6 +989,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       },
     })
     events.publish(batch)
+    if (flags.rewind !== undefined) syncProvisionalAutoTitle(sessionId)
     // 模型看到的是输入加上展开的引用；界面只显示输入本身。
     const content = userTurnContent({ content: typed, context })
 
