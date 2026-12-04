@@ -512,4 +512,86 @@ describe('createThemeCatalogService', () => {
       params: { status: 502 },
     })
   })
+
+  it('lists theme entries with optional catalog metadata fields when present', async () => {
+    const files = 'http://127.0.0.1:9999/'
+    const fetch = fakeFetchFor({
+      [`${files}index.json`]: indexText([
+        {
+          type: 'theme',
+          id: 'rich',
+          name: 'Rich',
+          author: 'Labs',
+          description: 'Desc',
+          version: '4.0.0',
+          homepage: 'https://example.com',
+          icon: 'icons/rich.svg',
+          url: 'themes/rich.json',
+        },
+      ]),
+    })
+    const catalog = makeThemeCatalog(
+      createThemePluginService({ dir: path.join(root, 'theme-plugins') }),
+      { files, page: files, fetch },
+    )
+    const listed = await catalog.list()
+    expect(listed.plugins[0]).toMatchObject({
+      id: 'rich',
+      author: 'Labs',
+      description: 'Desc',
+      version: '4.0.0',
+      homepage: 'https://example.com',
+      source: 'third-party',
+    })
+  })
+
+  it('keeps official origin when the theme plugin file also declares official explicitly', async () => {
+    const files = 'http://127.0.0.1:9999/'
+    const text = JSON.stringify({
+      ...JSON.parse(THEME_JSON),
+      source: 'official',
+    })
+    const fetch = fakeFetchFor({
+      [`${files}index.json`]: indexText([
+        {
+          type: 'theme',
+          id: 'prism-optical',
+          name: 'Prism Optical',
+          source: 'official',
+          url: 'themes/prism-optical.json',
+        },
+      ]),
+      [`${files}themes/prism-optical.json`]: text,
+    })
+    const catalog = makeThemeCatalog(
+      createThemePluginService({ dir: path.join(root, 'theme-plugins') }),
+      { files, page: files, fetch },
+    )
+    const preview = await catalog.preview({ id: 'prism-optical' })
+    expect(preview.plugin.origin).toBe('official')
+  })
+
+  it('previews themes when only the index session supplies fetch', async () => {
+    const files = 'http://127.0.0.1:9999'
+    const fetch = fakeFetchFor({
+      [`${files}/index.json`]: INDEX_JSON,
+      [`${files}/themes/prism-optical.json`]: THEME_JSON,
+    })
+    const catalog = createThemeCatalogService({
+      plugins: createThemePluginService({ dir: path.join(root, 'theme-plugins') }),
+      fetch,
+      index: createOfficialCatalogIndexSession({
+        filesOverride: files,
+        pageOverride: files,
+        fetch,
+        errors: {
+          unreachable: ProviderCatalogErrorCode.Unreachable,
+          invalid: ProviderCatalogErrorCode.Invalid,
+        },
+      }),
+    })
+    await expect(catalog.preview({ id: 'prism-optical' })).resolves.toMatchObject({
+      plugin: { id: 'prism-optical' },
+    })
+  })
 })

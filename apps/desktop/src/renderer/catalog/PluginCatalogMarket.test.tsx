@@ -195,6 +195,37 @@ describe('PluginCatalogMarket', () => {
     expect(await screen.findByText('Gitee fallback')).toBeTruthy()
   })
 
+  it('applies a custom dialog class name when provided', async () => {
+    const loadCatalog = vi.fn().mockResolvedValue({
+      ok: true,
+      result: {
+        source: 'https://github.com/960602906/cairn-provider-plugins',
+        origin: 'github',
+        pinned: false,
+        plugins: [],
+      },
+    })
+
+    render(
+      <I18nextProvider i18n={createI18n('en-US')}>
+        <PluginCatalogMarket
+          trigger={<button type="button">Open</button>}
+          title="Market"
+          description="Desc"
+          labels={labels}
+          dialogClassName="custom-market-dialog"
+          loadCatalog={loadCatalog}
+          filterItems={(items) => [...items]}
+          onItemAction={async () => undefined}
+          renderRow={() => null}
+        />
+      </I18nextProvider>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }))
+    expect((await screen.findByRole('dialog')).className).toContain('custom-market-dialog')
+  })
+
   it('shows the default install-from-file placeholder when no footer actions are provided', async () => {
     const loadCatalog = vi.fn().mockResolvedValue({
       ok: true,

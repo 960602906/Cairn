@@ -583,6 +583,59 @@ describe('official provider catalog (ADR-0050)', () => {
     expect(listed.plugins.length).toBeGreaterThan(0)
   })
 
+  it('lists entries with optional catalog metadata fields when present', async () => {
+    const { catalog } = setup({
+      [`${FILES}index.json`]: JSON.stringify({
+        schemaVersion: 1,
+        plugins: [
+          {
+            id: 'rich',
+            name: 'Rich',
+            type: 'provider',
+            author: 'Labs',
+            description: 'Desc',
+            version: '2.0.0',
+            homepage: 'https://example.com',
+            icon: 'icons/rich.svg',
+            url: 'plugins/rich.json',
+          },
+        ],
+      }),
+    })
+    const listed = await catalog.list()
+    expect(listed.plugins[0]).toEqual({
+      id: 'rich',
+      name: 'Rich',
+      author: 'Labs',
+      description: 'Desc',
+      version: '2.0.0',
+      homepage: 'https://example.com',
+      icon: `${FILES}icons/rich.svg`,
+      source: 'third-party',
+    })
+  })
+
+  it('keeps official origin when the plugin file also declares official explicitly', async () => {
+    const text = JSON.stringify(plugin({ source: 'official', author: 'Cairn' }))
+    const { catalog } = setup({
+      [`${FILES}index.json`]: JSON.stringify({
+        schemaVersion: 1,
+        plugins: [
+          {
+            id: 'acme',
+            name: 'Acme Cloud',
+            type: 'provider',
+            source: 'official',
+            url: 'plugins/acme.json',
+          },
+        ],
+      }),
+      [`${FILES}plugins/acme.json`]: text,
+    })
+    const preview = await catalog.preview({ id: 'acme' })
+    expect(preview.plugin.origin).toBe('official')
+  })
+
   it('reports HTTP status when a plugin file fetch fails', async () => {
     const { catalog } = setup({
       [`${FILES}index.json`]: JSON.stringify(index),

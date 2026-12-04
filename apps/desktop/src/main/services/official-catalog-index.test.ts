@@ -245,4 +245,74 @@ describe('official catalog index session', () => {
     expect(active.files).toBe(base)
     expect(fetch).toHaveBeenCalledTimes(1)
   })
+
+  it('reuses pinned index bytes from the in-memory cache within TTL', async () => {
+    const fetch = fakeFetch({ [GITHUB_INDEX]: INDEX, [GITEE_INDEX]: INDEX })
+    const session = createOfficialCatalogIndexSession({
+      fetch: fetch as unknown as typeof fetch,
+      errors,
+      now: () => 0,
+    })
+    await session.load({ pin: 'github' })
+    fetch.mockClear()
+    await session.load()
+    expect(fetch).toHaveBeenCalledTimes(0)
+  })
+
+  it('refetches a pinned mirror after the in-memory index cache expires', async () => {
+    let clock = 0
+    const fetch = fakeFetch({ [GITHUB_INDEX]: INDEX, [GITEE_INDEX]: INDEX })
+    const session = createOfficialCatalogIndexSession({
+      fetch: fetch as unknown as typeof fetch,
+      errors,
+      now: () => clock,
+    })
+    await session.load({ pin: 'github' })
+    fetch.mockClear()
+    clock = 61_000
+    await session.load()
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(String(fetch.mock.calls[0]![0])).toBe(GITHUB_INDEX)
+  })
+
+  it('normalizes dev override roots that omit a trailing slash', async () => {
+    const base = 'http://127.0.0.1:8123'
+    const fetch = fakeFetch({ [`${base}/index.json`]: INDEX })
+    const session = createOfficialCatalogIndexSession({
+      fetch: fetch as unknown as typeof fetch,
+      errors,
+      filesOverride: base,
+      now: () => 0,
+    })
+    const active = await session.load()
+    expect(active.files).toBe(`${base}/`)
+    expect(active.indexUrl).toBe(`${base}/index.json`)
+  })
+
+  it('surfaces invalid bodies for a pinned mirror without coercing them to unreachable', async () => {
+    const fetch = vi.fn(async (input: URL | string | Request) => {
+      const url = String(input instanceof Request ? input.url : input)
+      if (url === GITHUB_INDEX) return new Response('x'.repeat(600_000))
+      return new Response(INDEX)
+    })
+    const session = createOfficialCatalogIndexSession({
+      fetch: fetch as unknown as typeof fetch,
+      errors,
+      now: () => 0,
+    })
+    await expect(session.load({ pin: 'github' })).rejects.toMatchObject({ code: errors.invalid })
+  })
+
+  it('reports unreachable for pinned mirrors without HTTP status params', async () => {
+    const fetch = fakeFetch({ [GITHUB_INDEX]: 502, [GITEE_INDEX]: INDEX })
+    const session = createOfficialCatalogIndexSession({
+      fetch: fetch as unknown as typeof fetch,
+      errors,
+      now: () => 0,
+    })
+    await expect(session.load({ pin: 'github' })).rejects.toMatchObject({
+      code: errors.unreachable,
+      params: undefined,
+    })
+  })
 })

@@ -709,6 +709,84 @@ describe('official agent catalog (ADR-0057)', () => {
       })
     }
   })
+
+  it('lists agent entries with optional catalog metadata fields when present', async () => {
+    const { catalog } = setup({
+      [`${FILES}index.json`]: JSON.stringify({
+        schemaVersion: 1,
+        plugins: [
+          {
+            type: 'agent',
+            id: 'rich',
+            name: 'Rich',
+            author: 'Labs',
+            description: 'Desc',
+            version: '1.2.0',
+            homepage: 'https://example.com',
+            icon: 'icons/rich.svg',
+            url: 'agents/rich.json',
+          },
+        ],
+      }),
+    })
+    const listed = await catalog.list()
+    expect(listed.plugins[0]).toMatchObject({
+      id: 'rich',
+      author: 'Labs',
+      description: 'Desc',
+      version: '1.2.0',
+      homepage: 'https://example.com',
+      icon: `${FILES}icons/rich.svg`,
+      source: 'third-party',
+    })
+  })
+
+  it('keeps official origin when the agent plugin file also declares official explicitly', async () => {
+    const text = JSON.stringify({
+      ...JSON.parse(AGENT_EXPLORER_PLUGIN_TEXT),
+      source: 'official',
+    })
+    const { catalog } = setup({
+      [`${FILES}index.json`]: JSON.stringify({
+        schemaVersion: 1,
+        plugins: [
+          {
+            type: 'agent',
+            id: 'agent-explorer',
+            name: 'Explorer',
+            source: 'official',
+            url: 'agents/agent-explorer.json',
+          },
+        ],
+      }),
+      [`${FILES}agents/agent-explorer.json`]: text,
+    })
+    const preview = await catalog.preview({ id: 'agent-explorer' })
+    expect(preview.plugin.origin).toBe('official')
+  })
+
+  it('previews agents when only the index session supplies fetch', async () => {
+    const fetch = fakeFetch(
+      withGiteeUnreachable({
+        [`${FILES}index.json`]: JSON.stringify(index),
+        [`${FILES}agents/agent-explorer.json`]: AGENT_EXPLORER_PLUGIN_TEXT,
+      }),
+    )
+    const catalog = createAgentCatalogService({
+      plugins: agentPluginsAt('solo-fetch'),
+      fetch: fetch as unknown as typeof globalThis.fetch,
+      index: createOfficialCatalogIndexSession({
+        fetch: fetch as unknown as typeof globalThis.fetch,
+        errors: {
+          unreachable: AgentCatalogErrorCode.Unreachable,
+          invalid: AgentCatalogErrorCode.Invalid,
+        },
+      }),
+    })
+    await expect(catalog.preview({ id: 'agent-explorer' })).resolves.toMatchObject({
+      plugin: { id: 'agent-explorer' },
+    })
+  })
 })
 
 async function catalogPreviewMissing() {
