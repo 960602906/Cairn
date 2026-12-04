@@ -6,7 +6,12 @@ import { I18nextProvider } from 'react-i18next'
 import { createI18n } from '@cairn/i18n'
 import type { MainApi } from './api.js'
 import { App } from './App.js'
-import { greetingPeriod, NewSession, titleFromPrompt } from './NewSession.js'
+import {
+  greetingPeriod,
+  NewSession,
+  recentSessionsForProject,
+  titleFromPrompt,
+} from './NewSession.js'
 import { createSessionStore } from './session-store.js'
 import { SessionStoreProvider } from './store-context.js'
 import { FILE_DRAG_TYPE } from './file-drag.js'
@@ -150,6 +155,29 @@ describe('greetingPeriod', () => {
   })
 })
 
+describe('recentSessionsForProject', () => {
+  const base = {
+    projectPath: '/work',
+    status: 'idle' as const,
+    createdAt: 1,
+    model: undefined,
+  }
+
+  it('returns the most recently updated sessions in the workspace, up to two', () => {
+    const sessions = [
+      { ...base, sessionId: 'a', title: '旧', updatedAt: 1 },
+      { ...base, sessionId: 'b', title: '新', updatedAt: 3 },
+      { ...base, sessionId: 'c', title: '中', updatedAt: 2 },
+      { ...base, sessionId: 'd', title: '别的', projectPath: '/other', updatedAt: 9 },
+    ]
+    expect(recentSessionsForProject(sessions, '/work')).toEqual([
+      expect.objectContaining({ sessionId: 'b' }),
+      expect.objectContaining({ sessionId: 'c' }),
+    ])
+    expect(recentSessionsForProject(sessions, '')).toEqual([])
+  })
+})
+
 describe('NewSession welcome', () => {
   it('fills the composer from a suggestion chip without creating a session', async () => {
     const { request } = setup()
@@ -167,6 +195,42 @@ describe('NewSession welcome', () => {
     const chip = await screen.findByRole('button', { name: '找出并修复当前失败的测试' })
     expect(chip.textContent).toBe('找出并修复当前失败的测试')
     expect(chip.textContent).not.toContain('修复复')
+  })
+
+  it('lists recent workspace sessions in a quiet continue row', async () => {
+    const sessions = [
+      {
+        sessionId: 's1',
+        title: '梳理 packages 的依赖边界',
+        projectPath: '/work',
+        status: 'idle' as const,
+        createdAt: 1,
+        updatedAt: 10,
+      },
+      {
+        sessionId: 's2',
+        title: '修复失败的集成测试',
+        projectPath: '/work',
+        status: 'idle' as const,
+        createdAt: 1,
+        updatedAt: 9,
+      },
+      {
+        sessionId: 's3',
+        title: '别的项目',
+        projectPath: '/other',
+        status: 'idle' as const,
+        createdAt: 1,
+        updatedAt: 99,
+      },
+    ]
+    setup({}, undefined, undefined, {
+      'session.list': () => ({ sessions }),
+    })
+    expect(await screen.findByText('继续')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '梳理 packages 的依赖边界' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '修复失败的集成测试' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '别的项目' })).toBeNull()
   })
 
   it('stays on the welcome page until the first message is sent', async () => {
@@ -194,13 +258,13 @@ describe('NewSession welcome', () => {
         title: '做点事',
       }),
     )
-    expect(screen.getByText('今天想从哪里开始？')).toBeTruthy()
+    expect(screen.getByText(/准备做什么？/)).toBeTruthy()
     expect(screen.queryByText('开始一个新任务')).toBeNull()
 
     await act(async () => {
       release()
     })
-    await waitFor(() => expect(screen.queryByText('今天想从哪里开始？')).toBeNull())
+    await waitFor(() => expect(screen.queryByText(/准备做什么？/)).toBeNull())
   })
 })
 

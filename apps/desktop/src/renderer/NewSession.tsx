@@ -1,6 +1,6 @@
 /**
- * 新对话首页（对齐 LiveAgent）：上方是应用标志与随时段变化的问候，输入框像对话页一样贴在底部，
- * 工作空间与分支在顶栏切换。发送时先用当前工作空间创建会话，再把这条输入作为第一轮发送。
+ * 新对话首页：居中问候与输入区（建议芯片在输入框下，最近会话在「继续」一行），工作空间与分支在顶栏切换。
+ * 发送时先用当前工作空间创建会话，再把这条输入作为第一轮发送。
  * 还没有工作空间时可以打开本地文件夹。输入 `@` 可以引用所选工作空间里的文件（ADR-0037）。
  *
  * 输入体验与会话内的输入框一致（对齐两者的输入体验）：同样支持 `/plan`、`/goal` 与 `/技能名`、
@@ -19,7 +19,12 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BUILTIN_CODER_ID, resolveGoalModeIntent } from '@cairn/core'
-import { SESSION_TITLE_MAX_LENGTH, type ModelRef, type SkillSummary } from '@cairn/protocol'
+import {
+  SESSION_TITLE_MAX_LENGTH,
+  type ModelRef,
+  type SessionSummary,
+  type SkillSummary,
+} from '@cairn/protocol'
 import { ModeMenu } from './Composer.js'
 import { ModelPicker } from './ModelPicker.js'
 import { enabledModelChoices, resolveDefaultModel, sameModel } from './model-labels.js'
@@ -76,7 +81,7 @@ import type { SettingsSection } from './settings/SettingsPage.js'
 import { TopBar } from './layout/TopBar.js'
 import { useSessionStore } from './store-context.js'
 import { WorkspaceGitBar } from './WorkspaceGitBar.js'
-import { CairnMark, cn } from './ui/index.js'
+import { cn } from './ui/index.js'
 
 /** 文本框最高（px），超过后滚动。 */
 const MAX_TEXTAREA_HEIGHT = 200
@@ -89,6 +94,20 @@ export function greetingPeriod(hour: number): GreetingPeriod {
   if (hour >= 14 && hour < 18) return 'afternoon'
   if (hour >= 18 && hour < 23) return 'evening'
   return 'night'
+}
+
+/** 新对话页「继续」行：当前工作空间里最近更新的会话（不含正在新建的）。 */
+export function recentSessionsForProject(
+  sessions: readonly SessionSummary[],
+  projectPath: string,
+  limit = 2,
+): readonly SessionSummary[] {
+  const path = projectPath.trim()
+  if (path === '') return []
+  return [...sessions]
+    .filter((session) => session.projectPath === path)
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .slice(0, limit)
 }
 
 function useGreetingPeriod(): GreetingPeriod {
@@ -121,6 +140,7 @@ export function NewSession({
   onCreatingChange,
   onOpenSettings,
   onDone,
+  onContinueSession,
 }: {
   /** 顶栏最左侧：侧栏收起时的展开与新对话按钮。 */
   readonly leading?: ReactNode
@@ -135,8 +155,11 @@ export function NewSession({
   readonly onOpenSettings?: ((section: SettingsSection) => void) | undefined
   /** 会话创建并发出第一条消息后离开新对话页。 */
   readonly onDone: () => void
+  /** 点击「继续」里的最近会话标题时打开该会话。 */
+  readonly onContinueSession?: ((sessionId: string) => void) | undefined
 }) {
   const { t, i18n } = useTranslation('session')
+  const { t: tc } = useTranslation('common')
   const createSession = useSessionStore((s) => s.createSession)
   const setSessionModel = useSessionStore((s) => s.setSessionModel)
   const setSessionAgent = useSessionStore((s) => s.setSessionAgent)
@@ -145,6 +168,7 @@ export function NewSession({
   const setGoal = useSessionStore((s) => s.setGoal)
   const listSkills = useSessionStore((s) => s.listSkills)
   const projects = useSessionStore((s) => s.projects)
+  const sessions = useSessionStore((s) => s.sessions)
   const agents = useSessionStore((s) => s.agents) ?? []
   const teams = useSessionStore((s) => s.teams)
   const delegationTargets = useSessionStore((s) => s.delegationTargets)
@@ -296,6 +320,10 @@ export function NewSession({
   const model = fixedModel ?? resolveDefaultModel(providers, selectedModel ?? defaultModel)
   /** 欢迎页的建议提示词。 */
   const suggestions = [1, 2, 3].map((index) => t(`new.suggestion.${index}`))
+  const recentSessions = useMemo(
+    () => recentSessionsForProject(sessions, projectPath),
+    [sessions, projectPath],
+  )
 
   // 新对话页还没有会话，只有 `/plan`、`/goal` 和技能能在创建会话前执行。
   const commands: readonly AvailableComposerCommand[] = availableCommands(skills, t, {}, false)
@@ -681,237 +709,267 @@ export function NewSession({
           returnFocus={() => textarea.current?.focus()}
         />
       </TopBar>
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-6">
-        <div className="relative mb-7 grid size-20 place-items-center">
-          <span aria-hidden className="absolute inset-0 rounded-full bg-accent-soft blur-2xl" />
-          <CairnMark size={72} className="relative text-fg" />
-        </div>
-        <p className="text-center text-[26px] leading-[1.2] font-semibold tracking-[-0.02em] text-fg">
-          {t(`new.greeting.${period}`)}
-        </p>
-        <p className="mt-2 text-center text-note text-muted">{t('new.greetingSubtitle')}</p>
-        {/* 建议提示词：点一下填进输入框，用户可以改写或补充后再发送。 */}
-        <div className="mt-7 flex max-w-[680px] flex-wrap justify-center gap-2">
-          {suggestions.map((suggestion) => (
-            <button
-              key={suggestion}
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                setText(suggestion)
-                requestAnimationFrame(() => {
-                  const element = textarea.current
-                  element?.focus()
-                  element?.setSelectionRange(suggestion.length, suggestion.length)
-                })
-              }}
-              className="rounded-full bg-raise px-3.5 py-1.5 text-note text-muted shadow-hair outline-none transition-colors hover:bg-sunk2 hover:text-fg2 focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-40"
-            >
-              {suggestion}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="mx-auto w-full max-w-[880px] shrink-0 px-5 pb-4 min-[1200px]:px-8">
-        {sessionOnlyNotice && (
-          <p role="status" className="px-1 pb-2 text-note text-muted">
-            {t('composer.command.delegation.needsSession')}
-          </p>
-        )}
-        {dropNotice && (
-          <p role="status" className="px-1 pb-2 text-note text-muted">
-            {t(dropNotice)}
-          </p>
-        )}
-        <div ref={box} className="relative">
-          {mention.list}
-          {commandPanelOpen && (
-            <ComposerCommandList
-              commands={filteredCommands}
-              activeIndex={activeCommandIndex}
-              onSelect={runCommand}
-              onHover={setCommandIndex}
-            />
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-5 py-8 min-[1200px]:px-8">
+        <div className="w-full max-w-[880px]">
+          <h2 className="text-center text-[26px] leading-[1.2] font-semibold tracking-[-0.02em] text-fg">
+            {t(`new.greeting.${period}`)}
+          </h2>
+          {sessionOnlyNotice && (
+            <p role="status" className="mt-4 px-1 text-center text-note text-muted">
+              {t('composer.command.delegation.needsSession')}
+            </p>
           )}
-          <div
-            onDragOver={(event) => {
-              if (
-                busy ||
-                (!event.dataTransfer.types.includes(FILE_DRAG_TYPE) &&
-                  !event.dataTransfer.types.includes('Files'))
-              ) {
-                return
-              }
-              event.preventDefault()
-              event.dataTransfer.dropEffect = 'copy'
-              setDragging(true)
-            }}
-            onDragLeave={(event) => {
-              if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
-              setDragging(false)
-            }}
-            onDrop={(event) => {
-              setDragging(false)
-              if (busy) return
-              const internal = draggedFile(event)
-              if (internal !== undefined) {
-                event.preventDefault()
-                insertReference(internal.path, internal.kind)
-                return
-              }
-              // 其它拖入（如选中的文字）保持浏览器默认行为。
-              if (!event.dataTransfer.types.includes('Files')) return
-              event.preventDefault()
-              const paths = externalDroppedFiles(event, window.cairn?.filePaths?.fromFile)
-              if (paths.length > 0) {
-                insertExternalFiles(paths)
-                return
-              }
-              // 没有磁盘路径的文件（浏览器拖来的图片、文档）作为附件保存。
-              void addAttachments(droppedAttachmentFiles(event, window.cairn?.filePaths?.fromFile))
-            }}
-            onPaste={(event) => {
-              const files = pastedFilePaths(event, window.cairn?.filePaths?.fromFile)
-              if (files.length > 0) {
-                event.preventDefault()
-                insertExternalFiles(files)
-                return
-              }
-              const attached = pastedAttachmentFiles(event, window.cairn?.filePaths?.fromFile)
-              if (attached.length === 0) return
-              event.preventDefault()
-              void addAttachments(attached)
-            }}
-            className={cn(
-              'relative rounded-[16px] border border-hair2 bg-raise px-4 pt-3.5 pb-2.5 shadow-2 transition-colors focus-within:border-accent/60',
-              dragging && 'border-accent ring-2 ring-accent/20',
-            )}
-          >
-            {dragging && (
-              <div
-                aria-hidden
-                className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-[16px] border-2 border-dashed border-accent bg-accent/5 text-note text-accent"
-              >
-                {t('input.dropFiles')}
-              </div>
-            )}
-            <ComposerAttachments
-              attachments={attachments}
-              onRemove={(blobRef) =>
-                setAttachments((current) =>
-                  current.filter((attachment) => attachment.blobRef !== blobRef),
-                )
-              }
+          {dropNotice && (
+            <p role="status" className="mt-4 px-1 text-center text-note text-muted">
+              {t(dropNotice)}
+            </p>
+          )}
+          <div className="relative mt-6">
+            <span
+              aria-hidden
+              className="pointer-events-none absolute top-1/2 left-1/2 h-28 w-[min(100%,640px)] -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent-soft/80 blur-3xl dark:bg-accent-soft"
             />
-            <div className="relative">
-              <textarea
-                ref={textarea}
-                rows={2}
-                aria-label={t('input.label')}
-                placeholder={
-                  planMode
-                    ? t('composer.plan.placeholder')
-                    : goalMode
-                      ? t('composer.goal.placeholder')
-                      : t('new.placeholder')
-                }
-                value={text}
-                onChange={(e) => {
-                  const next = e.target.value
-                  setText(next)
-                  if (sessionOnlyNotice) setSessionOnlyNotice(false)
-                  // 用户可能在空闲加载前就输入 `/`：立即补一次（store 会复用进行中的请求）。
-                  if (next.trimStart().startsWith('/')) requestSkills()
-                }}
-                onKeyDown={keyDown}
-                onSelect={mention.onCaret}
-                aria-expanded={commandPanelOpen || mention.open}
-                aria-controls={
-                  mention.open ? MENTION_LIST_ID : commandPanelOpen ? COMMAND_LIST_ID : undefined
-                }
-                aria-activedescendant={
-                  mention.open
-                    ? mention.activeId
-                    : commandPanelOpen && activeCommandIndex >= 0
-                      ? commandOptionId(filteredCommands[activeCommandIndex]!)
-                      : undefined
-                }
-                className="relative block max-h-[200px] min-h-12 w-full resize-none break-words bg-transparent px-1 text-body text-transparent caret-fg outline-none placeholder:text-faint"
-              />
-              {/* 放在文本框之后：它的布局副作用要等文本框的 ref 就绪 */}
-              <ComposerHighlight
-                text={text}
-                commands={commandNames}
-                textarea={textarea}
-                className="px-1 text-body text-fg break-words"
-              />
-            </div>
-            <div className="mt-2 flex flex-wrap items-center gap-1">
-              <AgentPicker
-                agent={
-                  selectedAgent === undefined
-                    ? undefined
-                    : { id: selectedAgent.agentId, version: selectedAgent.version }
-                }
-                team={selectedTeam}
-                open={agentPickerOpen}
-                onOpenChange={setAgentPickerOpen}
-                returnFocus={() => textarea.current?.focus()}
-                onSelect={(next) => {
-                  setSelectedAgentId(next.agentId)
-                  setSelectedTeamId(undefined)
-                  writeNewSessionAgent(projectPath.trim(), next.agentId)
-                }}
-                onSelectTeam={(next) => {
-                  setSelectedTeamId(next.teamId)
-                  setSelectedAgentId(undefined)
-                  writeNewSessionTeam(projectPath.trim(), next.teamId)
-                }}
-                onManage={onOpenSettings === undefined ? undefined : () => onOpenSettings('agents')}
-                onManageTeams={
-                  onOpenSettings === undefined ? undefined : () => onOpenSettings('teams')
-                }
-              />
-              <ModeMenu
-                planMode={planMode}
-                goalMode={goalMode}
-                onTogglePlan={() => setPlanMode((on) => !on)}
-                onToggleGoal={() => setGoalMode((on) => !on)}
-                returnFocus={() => textarea.current?.focus()}
-              />
-              <div className="ml-auto flex min-w-0 items-center gap-1">
-                <ModelPicker
-                  providers={providers}
-                  model={model}
-                  fixed={fixedModel !== undefined}
-                  disabled={fixedModel !== undefined || !hasModel}
-                  open={modelMenuOpen}
-                  onOpenChange={setModelMenuOpen}
-                  returnFocus={() => textarea.current?.focus()}
-                  onSelect={(next) => {
-                    setSelectedModel(next)
-                    writeNewSessionModel(projectPath.trim(), next)
-                  }}
+            <span
+              aria-hidden
+              className="pointer-events-none absolute top-[calc(50%+1rem)] left-1/2 h-12 w-[min(100%,520px)] -translate-x-1/2 bg-[linear-gradient(to_right,transparent,var(--accent-soft),transparent)] opacity-70 dark:opacity-100"
+            />
+            <div ref={box} className="relative">
+              {mention.list}
+              {commandPanelOpen && (
+                <ComposerCommandList
+                  commands={filteredCommands}
+                  activeIndex={activeCommandIndex}
+                  onSelect={runCommand}
+                  onHover={setCommandIndex}
                 />
-                <button
-                  type="button"
-                  aria-label={t('input.send')}
-                  title={t('input.send')}
-                  disabled={
+              )}
+              <div
+                onDragOver={(event) => {
+                  if (
                     busy ||
-                    projectPath.trim() === '' ||
-                    (text.trim() === '' && attachments.length === 0) ||
-                    model === undefined
+                    (!event.dataTransfer.types.includes(FILE_DRAG_TYPE) &&
+                      !event.dataTransfer.types.includes('Files'))
+                  ) {
+                    return
                   }
-                  onClick={submit}
-                  className="flex size-8 shrink-0 items-center justify-center rounded-[10px] bg-ink text-ink-fg outline-none transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-25"
-                >
-                  <ArrowUp className="size-4" />
-                </button>
+                  event.preventDefault()
+                  event.dataTransfer.dropEffect = 'copy'
+                  setDragging(true)
+                }}
+                onDragLeave={(event) => {
+                  if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
+                  setDragging(false)
+                }}
+                onDrop={(event) => {
+                  setDragging(false)
+                  if (busy) return
+                  const internal = draggedFile(event)
+                  if (internal !== undefined) {
+                    event.preventDefault()
+                    insertReference(internal.path, internal.kind)
+                    return
+                  }
+                  // 其它拖入（如选中的文字）保持浏览器默认行为。
+                  if (!event.dataTransfer.types.includes('Files')) return
+                  event.preventDefault()
+                  const paths = externalDroppedFiles(event, window.cairn?.filePaths?.fromFile)
+                  if (paths.length > 0) {
+                    insertExternalFiles(paths)
+                    return
+                  }
+                  // 没有磁盘路径的文件（浏览器拖来的图片、文档）作为附件保存。
+                  void addAttachments(
+                    droppedAttachmentFiles(event, window.cairn?.filePaths?.fromFile),
+                  )
+                }}
+                onPaste={(event) => {
+                  const files = pastedFilePaths(event, window.cairn?.filePaths?.fromFile)
+                  if (files.length > 0) {
+                    event.preventDefault()
+                    insertExternalFiles(files)
+                    return
+                  }
+                  const attached = pastedAttachmentFiles(event, window.cairn?.filePaths?.fromFile)
+                  if (attached.length === 0) return
+                  event.preventDefault()
+                  void addAttachments(attached)
+                }}
+                className={cn(
+                  'relative rounded-[16px] border border-hair2 bg-raise px-4 pt-3.5 pb-2.5 shadow-2 transition-colors focus-within:border-accent/60',
+                  dragging && 'border-accent ring-2 ring-accent/20',
+                )}
+              >
+                {dragging && (
+                  <div
+                    aria-hidden
+                    className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-[16px] border-2 border-dashed border-accent bg-accent/5 text-note text-accent"
+                  >
+                    {t('input.dropFiles')}
+                  </div>
+                )}
+                <ComposerAttachments
+                  attachments={attachments}
+                  onRemove={(blobRef) =>
+                    setAttachments((current) =>
+                      current.filter((attachment) => attachment.blobRef !== blobRef),
+                    )
+                  }
+                />
+                <div className="relative">
+                  <textarea
+                    ref={textarea}
+                    rows={2}
+                    aria-label={t('input.label')}
+                    placeholder={
+                      planMode
+                        ? t('composer.plan.placeholder')
+                        : goalMode
+                          ? t('composer.goal.placeholder')
+                          : t('new.placeholder')
+                    }
+                    value={text}
+                    onChange={(e) => {
+                      const next = e.target.value
+                      setText(next)
+                      if (sessionOnlyNotice) setSessionOnlyNotice(false)
+                      // 用户可能在空闲加载前就输入 `/`：立即补一次（store 会复用进行中的请求）。
+                      if (next.trimStart().startsWith('/')) requestSkills()
+                    }}
+                    onKeyDown={keyDown}
+                    onSelect={mention.onCaret}
+                    aria-expanded={commandPanelOpen || mention.open}
+                    aria-controls={
+                      mention.open
+                        ? MENTION_LIST_ID
+                        : commandPanelOpen
+                          ? COMMAND_LIST_ID
+                          : undefined
+                    }
+                    aria-activedescendant={
+                      mention.open
+                        ? mention.activeId
+                        : commandPanelOpen && activeCommandIndex >= 0
+                          ? commandOptionId(filteredCommands[activeCommandIndex]!)
+                          : undefined
+                    }
+                    className="relative block max-h-[200px] min-h-12 w-full resize-none break-words bg-transparent px-1 text-body text-transparent caret-fg outline-none placeholder:text-faint"
+                  />
+                  {/* 放在文本框之后：它的布局副作用要等文本框的 ref 就绪 */}
+                  <ComposerHighlight
+                    text={text}
+                    commands={commandNames}
+                    textarea={textarea}
+                    className="px-1 text-body text-fg break-words"
+                  />
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-1">
+                  <AgentPicker
+                    agent={
+                      selectedAgent === undefined
+                        ? undefined
+                        : { id: selectedAgent.agentId, version: selectedAgent.version }
+                    }
+                    team={selectedTeam}
+                    open={agentPickerOpen}
+                    onOpenChange={setAgentPickerOpen}
+                    returnFocus={() => textarea.current?.focus()}
+                    onSelect={(next) => {
+                      setSelectedAgentId(next.agentId)
+                      setSelectedTeamId(undefined)
+                      writeNewSessionAgent(projectPath.trim(), next.agentId)
+                    }}
+                    onSelectTeam={(next) => {
+                      setSelectedTeamId(next.teamId)
+                      setSelectedAgentId(undefined)
+                      writeNewSessionTeam(projectPath.trim(), next.teamId)
+                    }}
+                    onManage={
+                      onOpenSettings === undefined ? undefined : () => onOpenSettings('agents')
+                    }
+                    onManageTeams={
+                      onOpenSettings === undefined ? undefined : () => onOpenSettings('teams')
+                    }
+                  />
+                  <ModeMenu
+                    planMode={planMode}
+                    goalMode={goalMode}
+                    onTogglePlan={() => setPlanMode((on) => !on)}
+                    onToggleGoal={() => setGoalMode((on) => !on)}
+                    returnFocus={() => textarea.current?.focus()}
+                  />
+                  <div className="ml-auto flex min-w-0 items-center gap-1">
+                    <ModelPicker
+                      providers={providers}
+                      model={model}
+                      fixed={fixedModel !== undefined}
+                      disabled={fixedModel !== undefined || !hasModel}
+                      open={modelMenuOpen}
+                      onOpenChange={setModelMenuOpen}
+                      returnFocus={() => textarea.current?.focus()}
+                      onSelect={(next) => {
+                        setSelectedModel(next)
+                        writeNewSessionModel(projectPath.trim(), next)
+                      }}
+                    />
+                    <button
+                      type="button"
+                      aria-label={t('input.send')}
+                      title={t('input.send')}
+                      disabled={
+                        busy ||
+                        projectPath.trim() === '' ||
+                        (text.trim() === '' && attachments.length === 0) ||
+                        model === undefined
+                      }
+                      onClick={submit}
+                      className="flex size-8 shrink-0 items-center justify-center rounded-[10px] bg-ink text-ink-fg outline-none transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-25"
+                    >
+                      <ArrowUp className="size-4" />
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
+          {/* 建议提示词：点一下填进输入框，用户可以改写或补充后再发送。 */}
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            {suggestions.map((suggestion) => (
+              <button
+                key={suggestion}
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setText(suggestion)
+                  requestAnimationFrame(() => {
+                    const element = textarea.current
+                    element?.focus()
+                    element?.setSelectionRange(suggestion.length, suggestion.length)
+                  })
+                }}
+                className="rounded-full bg-raise px-3.5 py-1.5 text-note text-muted shadow-hair outline-none transition-colors hover:bg-sunk2 hover:text-fg2 focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-40"
+              >
+                {suggestion}
+              </button>
+            ))}
+          </div>
+          {recentSessions.length > 0 && onContinueSession !== undefined && (
+            <p className="mt-8 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-center text-note text-faint">
+              <span>{tc('action.continue')}</span>
+              {recentSessions.map((session, index) => (
+                <span key={session.sessionId} className="inline-flex items-center gap-2">
+                  {index > 0 && <span aria-hidden>·</span>}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => onContinueSession(session.sessionId)}
+                    className="max-w-[min(100vw-4rem,240px)] truncate text-fg2 outline-none transition-colors hover:text-fg focus-visible:underline disabled:opacity-40"
+                  >
+                    {session.title.trim() === '' ? t('title.untitled') : session.title}
+                  </button>
+                </span>
+              ))}
+            </p>
+          )}
         </div>
       </div>
     </div>

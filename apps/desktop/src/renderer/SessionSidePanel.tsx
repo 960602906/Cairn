@@ -443,13 +443,17 @@ export function SessionSidePanel({
               />
             )}
           </div>
-          {availablePanels.length > 0 && (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <IconButton label={t('sidePanel.addTab')} size="icon-sm">
-                  <Plus />
-                </IconButton>
-              </DropdownMenuTrigger>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild disabled={availablePanels.length === 0}>
+              <IconButton
+                label={t('sidePanel.addTab')}
+                size="icon-sm"
+                disabled={availablePanels.length === 0}
+              >
+                <Plus />
+              </IconButton>
+            </DropdownMenuTrigger>
+            {availablePanels.length > 0 && (
               <DropdownMenuContent align="start" className="min-w-[140px]">
                 {availablePanels.map(({ id, shortLabel }) => (
                   <DropdownMenuItem key={id} onSelect={() => onOpenPanel(id)}>
@@ -457,8 +461,8 @@ export function SessionSidePanel({
                   </DropdownMenuItem>
                 ))}
               </DropdownMenuContent>
-            </DropdownMenu>
-          )}
+            )}
+          </DropdownMenu>
           {onClose && !docked && (
             <IconButton label={t('sidePanel.close')} size="icon-sm" onClick={onClose}>
               <X />

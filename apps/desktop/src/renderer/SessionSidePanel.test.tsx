@@ -688,7 +688,7 @@ describe('SessionSidePanel', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  it('hides the add menu when every tab is open', () => {
+  it('disables the add button when every tab is open', () => {
     wrap(
       <SessionSidePanel
         sessionId="s1"
@@ -705,7 +705,9 @@ describe('SessionSidePanel', () => {
     )
     const panel = screen.getByRole('dialog', { name: '会话信息' })
     expect(within(panel).getAllByRole('tab')).toHaveLength(SESSION_PANELS.length + 1)
-    expect(within(panel).queryByRole('button', { name: '打开其他面板' })).toBeNull()
+    expect(
+      within(panel).getByRole('button', { name: '打开其他面板' }).getAttribute('disabled'),
+    ).not.toBeNull()
   })
 
   it('supports the bottom placement', () => {
