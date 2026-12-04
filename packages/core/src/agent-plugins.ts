@@ -16,7 +16,11 @@ import {
   PROVIDER_PLUGIN_MAX_BYTES,
   resolveAssetUrl,
 } from './provider-plugins.js'
-import { validateAgentDefinition, type AgentValidationContext } from './agents.js'
+import {
+  officialAgentTemplates,
+  validateAgentDefinition,
+  type AgentValidationContext,
+} from './agents.js'
 
 export { claimsOfficial }
 
@@ -44,8 +48,46 @@ export class AgentPluginError extends Error {
   }
 }
 
-const displayIcon = (icon: string | undefined) =>
-  icon !== undefined && isIconUrl(icon) ? { icon } : {}
+const officialIconTokenById = (): Readonly<Record<string, string | undefined>> => {
+  const out: Record<string, string | undefined> = {}
+  for (const { id, fields } of officialAgentTemplates()) {
+    if (fields.icon) out[id] = fields.icon
+  }
+  return out
+}
+
+let cachedOfficialIconTokens: Readonly<Record<string, string | undefined>> | undefined
+
+const officialIconToken = (id: string): string | undefined => {
+  cachedOfficialIconTokens ??= officialIconTokenById()
+  return cachedOfficialIconTokens[id]
+}
+
+/** 目录列表：envelope 图片优先，其次索引 `agentIcon`，最后已捆绑官方模板的 `agent.icon`。 */
+export function agentCatalogDisplayIcon(input: {
+  readonly id: string
+  readonly envelopeIcon?: string | undefined
+  readonly agentIcon?: string | undefined
+}): string | undefined {
+  if (input.envelopeIcon !== undefined && isIconUrl(input.envelopeIcon)) {
+    return input.envelopeIcon
+  }
+  const fromIndex = input.agentIcon?.trim()
+  if (fromIndex) return fromIndex
+  return officialIconToken(input.id)
+}
+
+/** 已安装/预览插件：envelope 图片优先，否则 `agent.icon`（含官方模板回退）。 */
+export function agentPluginDisplayIcon(
+  manifest: Pick<AgentPluginManifest, 'id' | 'icon' | 'agent'>,
+): string | undefined {
+  if (manifest.icon !== undefined && isIconUrl(manifest.icon)) {
+    return manifest.icon
+  }
+  const token = manifest.agent.icon?.trim()
+  if (token) return token
+  return officialIconToken(manifest.id)
+}
 
 export function parseAgentPlugin(text: string): AgentPluginManifest {
   if (text.length > AGENT_PLUGIN_MAX_BYTES) {
@@ -114,7 +156,10 @@ export function agentPluginInfo(
     ...(manifest.version ? { version: manifest.version } : {}),
     ...(manifest.description ? { description: manifest.description } : {}),
     ...(manifest.homepage ? { homepage: manifest.homepage } : {}),
-    ...displayIcon(manifest.icon),
+    ...(() => {
+      const icon = agentPluginDisplayIcon(manifest)
+      return icon ? { icon } : {}
+    })(),
   }
 }
 

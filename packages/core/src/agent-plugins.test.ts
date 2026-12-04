@@ -10,6 +10,8 @@ import {
   agentPluginInfo,
   agentPluginPublishedVersion,
   agentSourceFromOrigin,
+  agentCatalogDisplayIcon,
+  agentPluginDisplayIcon,
   parseAgentPlugin,
   resolveAgentPluginIcons,
   validateAgentPluginForInstall,
@@ -202,5 +204,34 @@ describe('agent template plugins (ADR-0057)', () => {
         }),
       ),
     ).toThrow(/this Cairn only installs agent plugins/i)
+  })
+})
+
+describe('agent plugin display icons', () => {
+  it('prefers envelope image over agent.icon token', () => {
+    const manifest = parseAgentPlugin(AGENT_EXPLORER_PLUGIN_TEXT)
+    expect(agentPluginDisplayIcon({ ...manifest, icon: 'https://cdn.example/icon.png' })).toBe(
+      'https://cdn.example/icon.png',
+    )
+    expect(
+      agentCatalogDisplayIcon({
+        id: 'agent-planner',
+        envelopeIcon: 'https://cdn.example/planner.png',
+        agentIcon: 'list-checks',
+      }),
+    ).toBe('https://cdn.example/planner.png')
+  })
+
+  it('falls back to agent.icon and bundled official tokens', () => {
+    const manifest = parseAgentPlugin(AGENT_EXPLORER_PLUGIN_TEXT)
+    const catalogEnvelope =
+      'https://raw.githubusercontent.com/960602906/cairn-provider-plugins/main/icons/agent-explorer.svg'
+    expect(agentPluginDisplayIcon({ ...manifest, icon: catalogEnvelope })).toBe(catalogEnvelope)
+    expect(agentPluginDisplayIcon(manifest)).toBe('sparkles')
+    expect(agentPluginInfo(manifest, 'official').icon).toBe('sparkles')
+    expect(agentCatalogDisplayIcon({ id: 'agent-writer', agentIcon: 'file-text' })).toBe(
+      'file-text',
+    )
+    expect(agentCatalogDisplayIcon({ id: 'agent-reviewer' })).toBe('shield')
   })
 })

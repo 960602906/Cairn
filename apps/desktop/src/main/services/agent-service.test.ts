@@ -340,6 +340,37 @@ describe('agent-service drafts and versions', () => {
     expect(service.get({ agentId: OFFICIAL_AGENT_EXPLORER_ID }).source).toBe('user')
   })
 
+  it('summaries plugin agents with envelope icon when present', () => {
+    const explorer = officialAgentTemplates().find(
+      (item) => item.id === OFFICIAL_AGENT_EXPLORER_ID,
+    )!
+    const plugins = {
+      list: () => ({
+        plugins: [
+          {
+            id: OFFICIAL_AGENT_EXPLORER_ID,
+            icon: 'https://cdn.example/explorer.png',
+          },
+        ],
+      }),
+      get: (agentId: string) =>
+        agentId === OFFICIAL_AGENT_EXPLORER_ID
+          ? ({
+              schemaVersion: 1,
+              type: 'agent',
+              id: OFFICIAL_AGENT_EXPLORER_ID,
+              name: OFFICIAL_AGENT_EXPLORER_ID,
+              icon: 'https://cdn.example/explorer.png',
+              agent: explorer.fields,
+            } satisfies AgentPluginManifest)
+          : undefined,
+      originOf: () => 'official' as const,
+    }
+    const { service } = setup({ plugins })
+    const summary = service.list({}).agents.find((a) => a.agentId === OFFICIAL_AGENT_EXPLORER_ID)
+    expect(summary?.icon).toBe('https://cdn.example/explorer.png')
+  })
+
   it('lists builtin coder and official plugins as published read-only definitions', () => {
     const { service } = setup()
     const builtins = service.list({ source: 'builtin' }).agents

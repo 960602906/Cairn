@@ -11,6 +11,7 @@ import { isDeepStrictEqual } from 'node:util'
 import {
   BUILTIN_AGENTS,
   agentPluginDefinition,
+  agentPluginDisplayIcon,
   agentSourceFromOrigin,
   builtinAgent,
   isBuiltinAgentId,
@@ -418,12 +419,13 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
     }
     const plugin = pluginOf(agentId)
     if (plugin) {
-      const { definition } = plugin
+      const { definition, manifest } = plugin
+      const icon = agentPluginDisplayIcon(manifest)
       return {
         agentId,
         name: definition.name,
         description: definition.description,
-        ...(definition.icon ? { icon: definition.icon } : {}),
+        ...(icon ? { icon } : {}),
         ...(definition.color ? { color: definition.color } : {}),
         source: plugin.source,
         archived: false,
