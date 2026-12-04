@@ -164,6 +164,10 @@
   "catalog.description": "Cairn 维护的团队模板目录。安装前可预览捆绑的 Agent。",
   "catalog.loading": "正在读取目录…",
   "catalog.failed": "无法读取官方目录：{{reason}}。已安装的团队与从文件安装不受影响。",
+  "catalog.failedBoth": "官方目录暂时无法加载。GitHub 与 Gitee 都不可达。",
+  "catalog.fallbackGithub": "GitHub 暂不可达，已从 Gitee 加载。",
+  "catalog.fallbackGitee": "Gitee 暂不可达，已从 GitHub 加载。",
+  "catalog.officialCatalog": "官方目录",
   "catalog.retry": "重试",
   "catalog.previewFailed": "无法打开团队模板：{{reason}}",
   "catalog.empty": "目录中还没有团队模板。",
@@ -175,7 +179,7 @@
   "catalog.update": "可更新",
   "catalog.updateAction": "更新",
   "catalog.reinstall": "重新安装",
-  "catalog.view": "查看",
-  "catalog.details": "查看 {{name}}",
+  "catalog.install": "安装",
+  "catalog.details": "安装 {{name}}",
   "catalog.source": "目录来源：{{source}}"
 }

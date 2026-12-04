@@ -2887,7 +2887,12 @@ describe('provider catalog and icon actions (ADR-0050)', () => {
     const { api, calls } = fakeApi({
       'providerCatalog.list': () => {
         if (fail) throw new RpcError('providers.catalog.unreachable')
-        return { source: 'https://github.com/o/r', plugins: [] }
+        return {
+          source: 'https://github.com/o/r',
+          origin: 'github',
+          pinned: false,
+          plugins: [],
+        }
       },
       'providerCatalog.preview': () => {
         if (fail) throw new RpcError('providers.catalog.not_found')
@@ -2902,8 +2907,15 @@ describe('provider catalog and icon actions (ADR-0050)', () => {
     const store = createSessionStore(api)
     expect(await store.getState().loadProviderCatalog()).toEqual({
       ok: true,
-      result: { source: 'https://github.com/o/r', plugins: [] },
+      result: {
+        source: 'https://github.com/o/r',
+        origin: 'github',
+        pinned: false,
+        plugins: [],
+      },
     })
+    await store.getState().loadProviderCatalog('gitee')
+    expect(calls).toContainEqual(['providerCatalog.list', { pin: 'gitee' }])
     expect(await store.getState().previewCatalogPlugin('a')).toMatchObject({ ok: true })
     expect(await store.getState().installCatalogPlugin('a', 'a'.repeat(64))).toMatchObject({
       ok: true,
@@ -2961,7 +2973,12 @@ describe('agent and team template catalog actions (ADR-0056/0057)', () => {
     const { api, calls } = fakeApi({
       'agentCatalog.list': () => {
         if (fail) throw new RpcError('agents.catalog.unreachable')
-        return { source: 'https://github.com/o/r', plugins: [] }
+        return {
+          source: 'https://github.com/o/r',
+          origin: 'github',
+          pinned: false,
+          plugins: [],
+        }
       },
       'agentCatalog.preview': () => ({
         replaces: false,
@@ -2978,8 +2995,15 @@ describe('agent and team template catalog actions (ADR-0056/0057)', () => {
     const store = createSessionStore(api)
     expect(await store.getState().loadAgentCatalog()).toEqual({
       ok: true,
-      result: { source: 'https://github.com/o/r', plugins: [] },
+      result: {
+        source: 'https://github.com/o/r',
+        origin: 'github',
+        pinned: false,
+        plugins: [],
+      },
     })
+    await store.getState().loadAgentCatalog('gitee')
+    expect(calls).toContainEqual(['agentCatalog.list', { pin: 'gitee' }])
     expect(await store.getState().previewAgentCatalogPlugin('agent-explorer')).toMatchObject({
       ok: true,
     })
@@ -3026,7 +3050,12 @@ describe('agent and team template catalog actions (ADR-0056/0057)', () => {
     const { api, calls } = fakeApi({
       'teamCatalog.list': () => {
         if (fail) throw new RpcError('teams.catalog.unreachable')
-        return { source: 'https://github.com/o/r', plugins: [] }
+        return {
+          source: 'https://github.com/o/r',
+          origin: 'github',
+          pinned: false,
+          plugins: [],
+        }
       },
       'teamCatalog.preview': () => ({
         replaces: false,
@@ -3043,6 +3072,8 @@ describe('agent and team template catalog actions (ADR-0056/0057)', () => {
     })
     const store = createSessionStore(api)
     expect(await store.getState().loadTeamCatalog()).toMatchObject({ ok: true })
+    await store.getState().loadTeamCatalog('github')
+    expect(calls).toContainEqual(['teamCatalog.list', { pin: 'github' }])
     expect(await store.getState().previewTeamCatalogPlugin('team-review-loop')).toMatchObject({
       ok: true,
     })
@@ -3170,7 +3201,12 @@ describe('theme plugin and catalog actions', () => {
       }),
       'themeCatalog.list': () => {
         if (fail) throw new RpcError('providers.catalog.unreachable')
-        return { source: 'https://example.com/catalog', plugins: [] }
+        return {
+          source: 'https://example.com/catalog',
+          origin: 'github',
+          pinned: false,
+          plugins: [],
+        }
       },
       'themeCatalog.preview': () => {
         if (fail) throw new RpcError('providers.catalog.not_found')
@@ -3204,8 +3240,15 @@ describe('theme plugin and catalog actions', () => {
 
     expect(await store.getState().loadThemeCatalog()).toEqual({
       ok: true,
-      result: { source: 'https://example.com/catalog', plugins: [] },
+      result: {
+        source: 'https://example.com/catalog',
+        origin: 'github',
+        pinned: false,
+        plugins: [],
+      },
     })
+    await store.getState().loadThemeCatalog('gitee')
+    expect(calls).toContainEqual(['themeCatalog.list', { pin: 'gitee' }])
     expect(await store.getState().previewThemeCatalogPlugin('a')).toMatchObject({ ok: true })
     expect(await store.getState().installThemeCatalogPlugin('a', 'a'.repeat(64))).toMatchObject({
       ok: true,

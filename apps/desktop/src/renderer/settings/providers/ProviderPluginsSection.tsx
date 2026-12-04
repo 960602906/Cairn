@@ -4,7 +4,10 @@
 import { ExternalLink, FileUp, Puzzle, ShieldCheck, Trash2, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { PluginCatalogMarket, type PluginCatalogMarketLabels } from '../../catalog/PluginCatalogMarket.js'
+import {
+  PluginCatalogMarket,
+  type PluginCatalogMarketLabels,
+} from '../../catalog/PluginCatalogMarket.js'
 import type { ProviderTemplate } from '@cairn/core'
 import type {
   ErrorInfo,
@@ -294,9 +297,7 @@ function OfficialCatalog({
       renderRow={(item, { busy, onAction }) => {
         const current = installedById.get(item.id)
         const update =
-          current !== undefined &&
-          item.version !== undefined &&
-          current.version !== item.version
+          current !== undefined && item.version !== undefined && current.version !== item.version
         const group = item.source
         return (
           <div className="flex items-center gap-2.5 rounded-[9px] bg-sunk px-2.5 py-2">

@@ -182,7 +182,8 @@ export function createSettingsSlice({
       return outcome
     },
 
-    loadProviderCatalog: () => requestOutcome(() => api.request('providerCatalog.list', {})),
+    loadProviderCatalog: (pin) =>
+      requestOutcome(() => api.request('providerCatalog.list', pin ? { pin } : {})),
 
     previewCatalogPlugin: (id) =>
       requestOutcome(() => api.request('providerCatalog.preview', { id })),
@@ -197,7 +198,8 @@ export function createSettingsSlice({
 
     syncTeamCatalog: () => requestOutcome(() => api.request('teamCatalog.sync', {})),
 
-    loadTeamCatalog: () => requestOutcome(() => api.request('teamCatalog.list', {})),
+    loadTeamCatalog: (pin) =>
+      requestOutcome(() => api.request('teamCatalog.list', pin ? { pin } : {})),
 
     previewTeamCatalogPlugin: (id) =>
       requestOutcome(() => api.request('teamCatalog.preview', { id })),
@@ -220,7 +222,8 @@ export function createSettingsSlice({
 
     syncAgentCatalog: () => requestOutcome(() => api.request('agentCatalog.sync', {})),
 
-    loadAgentCatalog: () => requestOutcome(() => api.request('agentCatalog.list', {})),
+    loadAgentCatalog: (pin) =>
+      requestOutcome(() => api.request('agentCatalog.list', pin ? { pin } : {})),
 
     previewAgentCatalogPlugin: (id) =>
       requestOutcome(() => api.request('agentCatalog.preview', { id })),
@@ -279,7 +282,8 @@ export function createSettingsSlice({
       return outcome
     },
 
-    loadThemeCatalog: () => requestOutcome(() => api.request('themeCatalog.list', {})),
+    loadThemeCatalog: (pin) =>
+      requestOutcome(() => api.request('themeCatalog.list', pin ? { pin } : {})),
 
     previewThemeCatalogPlugin: (id) =>
       requestOutcome(() => api.request('themeCatalog.preview', { id })),

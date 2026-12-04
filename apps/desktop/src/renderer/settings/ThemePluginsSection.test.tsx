@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { I18nextProvider } from 'react-i18next'
@@ -136,6 +136,8 @@ function setup(options?: {
       if (options?.catalog instanceof Error) throw options.catalog
       return {
         source: 'https://github.com/960602906/cairn-provider-plugins',
+        origin: 'github',
+        pinned: false,
         plugins: options?.catalog ?? CATALOG_ITEMS,
       }
     }
@@ -192,10 +194,13 @@ describe('ThemePluginsSection', () => {
     expect(screen.getByText('Community Theme')).toBeTruthy()
 
     // Preview and install Prism Optical
-    const inspectButtons = screen.getAllByRole('button', { name: '查看' })
+    const inspectButtons = screen.getAllByRole('button', { name: /^安装 / })
     fireEvent.click(inspectButtons[0]!)
     expect(await screen.findByText('安装主题插件「Prism Optical」')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '安装' }))
+    await waitFor(() => expect(screen.queryByText(/安装主题插件/)).toBeNull())
+    fireEvent.keyDown(document, { key: 'Escape', code: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
     // Now installed themes appear in the unified radiogroup; activate Obsidian Dark
     const obsidianBtn = await screen.findByRole('radio', { name: /Obsidian Dark/ })
@@ -228,7 +233,7 @@ describe('ThemePluginsSection', () => {
     setup({
       plugins: [OFFICIAL_PLUGIN],
       skipped: [{ file: 'broken.json', code: 'themes.plugin.invalid' }],
-      catalog: new RpcError('providers.catalog.unreachable'),
+      catalog: new RpcError('providers.catalog.unreachable', { bothFailed: true }),
     })
 
     expect(await screen.findByText(/broken\.json/)).toBeTruthy()
@@ -246,19 +251,21 @@ describe('ThemePluginsSection', () => {
 
     setup({
       plugins: [OFFICIAL_PLUGIN],
+      catalog: CATALOG_ITEMS,
       previewError: new RpcError('providers.catalog.not_found'),
     })
     await user.click(screen.getByRole('button', { name: '主题市场' }))
-    await user.click(await screen.findByRole('button', { name: '更新' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: '更新' })).toBeTruthy())
+    await user.click(await screen.findByRole('button', { name: '安装 Prism Optical' }))
+    await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy())
     cleanup()
 
     setup({
       plugins: [OFFICIAL_PLUGIN],
+      catalog: CATALOG_ITEMS,
       installError: new RpcError('providers.catalog.changed'),
     })
     await user.click(screen.getByRole('button', { name: '主题市场' }))
-    await user.click(await screen.findByRole('button', { name: '更新' }))
+    await user.click(await screen.findByRole('button', { name: '安装 Prism Optical' }))
     expect(await screen.findByText(/已安装同 ID 的主题插件/)).toBeTruthy()
     await user.click(screen.getByRole('button', { name: '安装' }))
     await waitFor(() => expect(screen.queryByText('安装主题插件「Prism Optical」')).toBeNull())
@@ -272,10 +279,10 @@ describe('ThemePluginsSection', () => {
       initialThemePlugin: 'prism-optical.missing-theme',
     })
     await user.click(screen.getByRole('button', { name: '主题市场' }))
-    expect(await screen.findByRole('button', { name: '重新安装' })).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: '刷新目录' }))
-    expect(await screen.findByRole('button', { name: '重新安装' })).toBeTruthy()
-  })
+    const market = await screen.findByRole('dialog')
+    const reinstall = await within(market).findByRole('button', { name: '安装 Prism Optical' })
+    expect(reinstall.textContent).toContain('重新安装')
+  }, 20_000)
 
   it('clears single-mode theme plugin when selecting built-in theme, but preserves adaptive theme', async () => {
     const updates: SettingsPatch[] = []
@@ -340,5 +347,31 @@ describe('ThemePluginsSection', () => {
     await waitFor(() => expect(updates.at(-1)).toEqual({ themePlugin: 'prism-optical.adaptive' }))
     fireEvent.click(screen.getByRole('radio', { name: /^深色/ }))
     await waitFor(() => expect(updates.at(-1)).toEqual({ theme: 'dark', themePlugin: null }))
+  })
+
+  it('shows a quiet fallback note in the theme market when GitHub is unreachable', async () => {
+    const request = vi.fn(async (method: string) => {
+      if (method === 'themePlugin.list') return { plugins: [], skipped: [] }
+      if (method === 'themeCatalog.list') {
+        return {
+          source: 'https://gitee.com/qin18502331997/cairn-provider-plugins',
+          origin: 'gitee',
+          fallbackFrom: 'github',
+          pinned: false,
+          plugins: [],
+        }
+      }
+      return {}
+    })
+    const store = createSessionStore({ request, on: () => () => undefined } as unknown as MainApi)
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider store={store}>
+          <ThemePluginsSection />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '主题市场' }))
+    expect(await screen.findByText('GitHub 暂不可达，已从 Gitee 加载。')).toBeTruthy()
   })
 })

@@ -45,6 +45,7 @@ import type {
   MemoryScope,
   MemoryStatus,
   ModelRef,
+  OfficialCatalogOrigin,
   PendingApproval,
   PendingQuestion,
   PermissionEffect,
@@ -531,7 +532,7 @@ export interface SessionActions {
   /** 卸载插件并刷新 `providerPlugins`；成功时返回 true。 */
   removeProviderPlugin(id: string): Promise<boolean>
   /** 官方插件目录（ADR-0050）。 */
-  loadProviderCatalog(): Promise<Outcome<ProviderCatalogList>>
+  loadProviderCatalog(pin?: OfficialCatalogOrigin): Promise<Outcome<ProviderCatalogList>>
   /** 下载目录中的插件并预览。 */
   previewCatalogPlugin(id: string): Promise<Outcome<ProviderCatalogPreview>>
   /** 安装预览过的目录插件，成功后刷新 `providerPlugins`。 */
@@ -539,7 +540,7 @@ export interface SessionActions {
   /** 手动触发官方团队插件自动同步（ADR-0056）。 */
   syncTeamCatalog(): Promise<Outcome<TeamCatalogSync>>
   /** 官方团队插件目录（ADR-0056）。 */
-  loadTeamCatalog(): Promise<Outcome<TeamCatalogList>>
+  loadTeamCatalog(pin?: OfficialCatalogOrigin): Promise<Outcome<TeamCatalogList>>
   /** 下载目录中的团队插件并预览。 */
   previewTeamCatalogPlugin(id: string): Promise<Outcome<TeamCatalogPreview>>
   /** 安装预览过的目录团队插件，成功后刷新团队列表。 */
@@ -551,7 +552,7 @@ export interface SessionActions {
   /** 手动触发官方 Agent 插件自动同步（ADR-0057）。 */
   syncAgentCatalog(): Promise<Outcome<AgentCatalogSync>>
   /** 官方 Agent 插件目录（ADR-0057）。 */
-  loadAgentCatalog(): Promise<Outcome<AgentCatalogList>>
+  loadAgentCatalog(pin?: OfficialCatalogOrigin): Promise<Outcome<AgentCatalogList>>
   /** 下载目录中的 Agent 插件并预览。 */
   previewAgentCatalogPlugin(id: string): Promise<Outcome<AgentCatalogPreview>>
   /** 安装预览过的目录 Agent 插件，成功后刷新 Agent 列表。 */
@@ -569,7 +570,7 @@ export interface SessionActions {
   /** 卸载主题插件并刷新 `themePlugins`；若当前启用该插件内主题则自动回退到内置主题。 */
   removeThemePlugin(id: string): Promise<boolean>
   /** 官方主题插件目录。 */
-  loadThemeCatalog(): Promise<Outcome<ThemeCatalogList>>
+  loadThemeCatalog(pin?: OfficialCatalogOrigin): Promise<Outcome<ThemeCatalogList>>
   /** 下载目录中的主题插件并预览。 */
   previewThemeCatalogPlugin(id: string): Promise<Outcome<ThemeCatalogPreview>>
   /** 安装预览过的目录主题插件，成功后刷新 `themePlugins`。 */

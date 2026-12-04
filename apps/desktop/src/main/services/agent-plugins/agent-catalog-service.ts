@@ -11,17 +11,17 @@ import {
   ProviderCatalogIndexEntry,
   RELATIVE_ASSET_PATTERN,
   RpcError,
+  type OfficialCatalogListParams,
   AGENT_PLUGIN_TYPE,
   type AgentCatalogItem,
   type AgentPluginInfo,
 } from '@cairn/protocol'
+import type { OfficialCatalogIndexSession } from '../official-catalog-index.js'
+import { OFFICIAL_PROVIDER_CATALOG } from '../official-catalog-index.js'
 import type { AgentPluginService } from './agent-plugin-service.js'
 import { SafeFetchError, safeFetch } from '../safe-fetch.js'
 
-export const OFFICIAL_AGENT_CATALOG = {
-  page: 'https://github.com/960602906/cairn-provider-plugins',
-  files: 'https://raw.githubusercontent.com/960602906/cairn-provider-plugins/main/',
-} as const
+export const OFFICIAL_AGENT_CATALOG = OFFICIAL_PROVIDER_CATALOG
 
 export const AgentCatalogErrorCode = {
   Unreachable: 'agents.catalog.unreachable',
@@ -31,20 +31,24 @@ export const AgentCatalogErrorCode = {
   UnsupportedVersion: 'agents.catalog.unsupported_version',
 } as const
 
-const INDEX_MAX_BYTES = 512 * 1024
 const TIMEOUT_MS = 15_000
 const INDEX_TTL_MS = 60_000
 
 export interface AgentCatalogServiceOptions {
   readonly plugins: Pick<AgentPluginService, 'previewText' | 'installText'>
-  readonly files?: string
-  readonly page?: string
+  readonly index: OfficialCatalogIndexSession
   readonly fetch?: typeof fetch
   readonly now?: () => number
 }
 
 export interface AgentCatalogService {
-  list(): Promise<{ source: string; plugins: AgentCatalogItem[] }>
+  list(input?: OfficialCatalogListParams): Promise<{
+    source: string
+    origin: 'github' | 'gitee'
+    fallbackFrom?: 'github' | 'gitee'
+    pinned: boolean
+    plugins: AgentCatalogItem[]
+  }>
   preview(input: { id: string }): Promise<{
     replaces: boolean
     sha256: string
@@ -62,17 +66,17 @@ const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
 export function createAgentCatalogService(
   options: AgentCatalogServiceOptions,
 ): AgentCatalogService {
-  const files = options.files ?? OFFICIAL_AGENT_CATALOG.files
-  const page = options.page ?? OFFICIAL_AGENT_CATALOG.page
-  const official = files === OFFICIAL_AGENT_CATALOG.files
   const now = options.now ?? Date.now
-  const indexUrl = `${files}index.json`
   let index:
     | {
         at: number
+        files: string
+        indexUrl: string
         entries: (ProviderCatalogIndexEntry & { file: string; agentName?: LocalizedText })[]
       }
     | undefined
+
+  const activeSource = async (input?: OfficialCatalogListParams) => options.index.load(input)
 
   const indexNameFallback = (name: string): LocalizedText => {
     const parts = name.split(/\s*\/\s*/)
@@ -87,7 +91,7 @@ export function createAgentCatalogService(
     return parsed.success ? parsed.data : undefined
   }
 
-  const fileOf = (entry: ProviderCatalogIndexEntry): string | undefined => {
+  const fileOf = (entry: ProviderCatalogIndexEntry, files: string): string | undefined => {
     const location = entry.url ?? entry.path ?? `agents/${entry.id}.json`
     if (HTTPS_URL_PATTERN.test(location)) return location.startsWith(files) ? location : undefined
     if (!RELATIVE_ASSET_PATTERN.test(location)) return undefined
@@ -112,14 +116,14 @@ export function createAgentCatalogService(
     return fileSource === undefined || fileSource === 'official' ? 'official' : 'third-party'
   }
 
-  const read = async (url: string, maxBytes: number): Promise<string> => {
+  const read = async (url: string, maxBytes: number, publicOnly: boolean): Promise<string> => {
     try {
       const response = await safeFetch(url, {
         ...(options.fetch ? { fetch: options.fetch } : {}),
         accept: 'application/json, text/plain;q=0.5',
         maxBytes,
         timeoutMs: TIMEOUT_MS,
-        ...(official ? {} : { publicOnly: false, allowHttp: true }),
+        ...(publicOnly ? {} : { publicOnly: false, allowHttp: true }),
       })
       return response.body.toString('utf8')
     } catch (error) {
@@ -134,9 +138,12 @@ export function createAgentCatalogService(
     }
   }
 
-  const entries = async () => {
-    if (index && now() - index.at < INDEX_TTL_MS) return index.entries
-    const text = await read(indexUrl, INDEX_MAX_BYTES)
+  const entries = async (input?: OfficialCatalogListParams) => {
+    const source = await activeSource(input)
+    if (index && index.files === source.files && now() - index.at < INDEX_TTL_MS) {
+      return { source, entries: index.entries }
+    }
+    const text = source.indexText
     let json: unknown
     try {
       json = JSON.parse(text.replace(/^\uFEFF/, ''))
@@ -155,29 +162,32 @@ export function createAgentCatalogService(
       const entry = ProviderCatalogIndexEntry.safeParse(raw)
       if (!entry.success || seen.has(entry.data.id)) continue
       if (entry.data.type !== AGENT_PLUGIN_TYPE) continue
-      const file = fileOf(entry.data)
+      const file = fileOf(entry.data, source.files)
       if (file === undefined) continue
       seen.add(entry.data.id)
       const agentName = agentNameOf(raw)
       list.push({ ...entry.data, file, ...(agentName ? { agentName } : {}) })
     }
-    index = { at: now(), entries: list }
-    return list
+    index = { at: now(), files: source.files, indexUrl: source.indexUrl, entries: list }
+    return { source, entries: list }
   }
 
   const download = async (id: string) => {
-    const entry = (await entries()).find((item) => item.id === id)
+    const { source, entries: list } = await entries()
+    const entry = list.find((item) => item.id === id)
     if (!entry) throw new RpcError(AgentCatalogErrorCode.NotFound, { id })
-    const text = await read(entry.file, AGENT_PLUGIN_MAX_BYTES)
+    const text = await read(entry.file, AGENT_PLUGIN_MAX_BYTES, source.dualSource)
     const result = { sha256: sha256(text), text, origin: originOf(entry.source, text) }
     downloads.set(id, result)
-    return result
+    return { fetched: result, indexUrl: source.indexUrl }
   }
 
   return {
-    async list() {
-      const plugins = (await entries()).map((entry): AgentCatalogItem => {
-        const icon = entry.icon === undefined ? undefined : resolveAssetUrl(entry.icon, indexUrl)
+    async list(input) {
+      const { source, entries: list } = await entries(input)
+      const plugins = list.map((entry): AgentCatalogItem => {
+        const icon =
+          entry.icon === undefined ? undefined : resolveAssetUrl(entry.icon, source.indexUrl)
         const name = entry.agentName ?? indexNameFallback(entry.name)
         return {
           id: entry.id,
@@ -190,11 +200,17 @@ export function createAgentCatalogService(
           ...(icon ? { icon } : {}),
         }
       })
-      return { source: page, plugins }
+      return {
+        source: source.source,
+        origin: source.origin,
+        pinned: source.pinned,
+        ...(source.fallbackFrom ? { fallbackFrom: source.fallbackFrom } : {}),
+        plugins,
+      }
     },
 
     async preview({ id }) {
-      const fetched = await download(id)
+      const { fetched, indexUrl } = await download(id)
       const { replaces, plugin } = options.plugins.previewText(fetched.text, {
         base: indexUrl,
         expectId: id,
@@ -204,11 +220,10 @@ export function createAgentCatalogService(
     },
 
     async install({ id, sha256: expected }) {
-      let fetched = downloads.get(id)
-      if (fetched?.sha256 !== expected) fetched = await download(id)
+      const { fetched, indexUrl } = await download(id)
       if (fetched.sha256 !== expected) throw new RpcError(AgentCatalogErrorCode.Changed, { id })
       const result = options.plugins.installText(fetched.text, {
-        base: indexUrl,
+        base: indexUrl ?? `${OFFICIAL_AGENT_CATALOG.files}index.json`,
         expectId: id,
         origin: fetched.origin,
       })

@@ -5,7 +5,10 @@
 import { Check, ExternalLink, Palette, ShieldCheck, Trash2, TriangleAlert } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { PluginCatalogMarket, type PluginCatalogMarketLabels } from '../catalog/PluginCatalogMarket.js'
+import {
+  PluginCatalogMarket,
+  type PluginCatalogMarketLabels,
+} from '../catalog/PluginCatalogMarket.js'
 import { DEFAULT_DARK_SWATCHES, DEFAULT_LIGHT_SWATCHES } from '@cairn/core'
 import type {
   ErrorInfo,
@@ -294,9 +297,7 @@ function OfficialThemeCatalog({
       renderRow={(item, { busy, onAction }) => {
         const existing = installedById.get(item.id)
         const hasUpdate =
-          existing !== undefined &&
-          item.version !== undefined &&
-          existing.version !== item.version
+          existing !== undefined && item.version !== undefined && existing.version !== item.version
         const group = item.source
         return (
           <div className="flex items-center gap-2.5 rounded-[9px] bg-sunk px-2.5 py-2">

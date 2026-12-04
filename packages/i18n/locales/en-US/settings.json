@@ -275,7 +275,7 @@
   "providers.catalog.updateAction": "Update",
   "providers.catalog.reinstall": "Reinstall",
   "providers.catalog.install": "Install",
-  "providers.catalog.details": "View {{name}}",
+  "providers.catalog.details": "Install {{name}}",
   "providers.catalog.source": "Catalog source: {{source}}",
   "providers.add.genericHint": "Any OpenAI, Anthropic, or Gemini compatible endpoint: fill in the Base URL, key, and models yourself.",
   "providers.add.genericFor": "Custom / third-party relay ({{format}} format)",

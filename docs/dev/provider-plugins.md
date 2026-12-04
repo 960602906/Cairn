@@ -10,10 +10,10 @@ like built-in ones: the user pastes a key and is done.
 ## 安装 / Installing
 
 - **官方目录 / Official catalog**：在“添加供应商”对话框底部点“官方目录”，浏览
-  [cairn-provider-plugins](https://github.com/960602906/cairn-provider-plugins) 中的插件，点“查看”下载并预览，
-  确认后安装。已安装的插件标为“已安装”，目录中的版本不同时标为“可更新”。
-  Choose **Official catalog**, pick a plugin, review the preview, then install. Installed plugins are
-  marked, and a different catalog version is offered as an update.
+  [cairn-provider-plugins](https://github.com/960602906/cairn-provider-plugins) 中的插件，点“安装”先下载并校验，
+  再在确认对话框中安装（仍会预览将要写入的服务与地址）。已安装的插件标为“已安装”，目录中的版本不同时标为“可更新”。
+  Choose **Official catalog**, pick a plugin with **Install**, then confirm the install preview. Installed
+  plugins are marked, and a different catalog version is offered as an update.
 - **本地文件 / Local file**：点“从文件安装…”，选择插件文件，确认预览。
   Choose **Install from file…**, pick the plugin, and confirm the preview.
 - 或者直接把文件放进应用数据目录下的 `provider-plugins/`（与 `credentials.json` 同级，见
@@ -29,13 +29,15 @@ plugin does not affect providers already added from it.
 
 ## 官方目录的约定 / Official catalog contract
 
-官方目录是 [`960602906/cairn-provider-plugins`](https://github.com/960602906/cairn-provider-plugins)
-仓库的默认分支（`main`）。Cairn 只读这个仓库里的文件，地址为
-`https://raw.githubusercontent.com/960602906/cairn-provider-plugins/main/<路径>`。目录是默认的信任来源，
-不是开放市场：插件由仓库维护者审核后合入。
+官方目录是同一份 `index.json` 的两个镜像：GitHub
+[`960602906/cairn-provider-plugins`](https://github.com/960602906/cairn-provider-plugins)（`raw.githubusercontent.com`）
+与 Gitee
+[`qin18502331997/cairn-provider-plugins`](https://gitee.com/qin18502331997/cairn-provider-plugins)（`gitee.com/.../raw/main/`）。
+Cairn 默认并行请求两边、采用先返回的有效索引；一边不可达时自动改用另一边。目录是默认的信任来源，不是开放市场。
 
-The catalog is the `main` branch of that repository. Cairn only reads files from it, through
-`raw.githubusercontent.com`. It is the default trust source, not an open marketplace.
+The catalog is the same `index.json` on GitHub and Gitee. Cairn fetches both in parallel by default and uses the
+first valid index; when one origin is unreachable it falls back to the other. It is the default trust source, not an
+open marketplace.
 
 仓库结构 / Layout:
 

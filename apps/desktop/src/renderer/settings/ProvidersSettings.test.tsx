@@ -1384,9 +1384,14 @@ describe('ProvidersSettings', () => {
       {
         'providerPlugin.list': () => ({ plugins: installed, skipped: [] }),
         'providerCatalog.list': () => {
-          if (!reachable) throw new RpcError('providers.catalog.unreachable')
+          if (!reachable) {
+            throw new RpcError('providers.catalog.unreachable', { bothFailed: true })
+          }
           return {
-            source: 'https://github.com/960602906/cairn-provider-plugins',
+            source: 'https://gitee.com/qin18502331997/cairn-provider-plugins',
+            origin: 'gitee',
+            pinned: false,
+            fallbackFrom: 'github',
             plugins: [
               {
                 id: 'acme',
@@ -1426,16 +1431,24 @@ describe('ProvidersSettings', () => {
     const catalog = await screen.findByRole('dialog', { name: '官方供应商插件' })
     // 目录不可达：就地说明，内置服务仍可添加
     expect((await within(catalog).findByRole('alert')).textContent).toContain(
-      '无法读取官方目录：无法连接官方插件目录',
+      '官方目录暂时无法加载。GitHub 与 Gitee 都不可达。',
     )
-    expect(
-      within(catalog)
-        .getByRole('link', { name: /github\.com/ })
-        .getAttribute('href'),
-    ).toBe('https://github.com/960602906/cairn-provider-plugins')
+    expect(within(catalog).getByRole('link').getAttribute('href')).toBe(
+      'https://github.com/960602906/cairn-provider-plugins',
+    )
 
     reachable = true
     await userEvent.click(within(catalog).getByRole('button', { name: '重试' }))
+    expect(within(catalog).getByText(/GitHub 暂不可达/)).toBeTruthy()
+    const marketSearch = within(catalog).getByRole('searchbox', { name: '搜索插件' })
+    await userEvent.type(marketSearch, 'hosted')
+    expect(within(catalog).queryByText('Beta Relay')).toBeNull()
+    await userEvent.clear(marketSearch)
+    await userEvent.type(marketSearch, 'beta')
+    expect(within(catalog).getByText('Beta Relay')).toBeTruthy()
+    expect(within(catalog).queryByText('Acme Cloud')).toBeNull()
+    await userEvent.clear(marketSearch)
+
     // 按官方与第三方分组；作者与网站显示在每一行，网站是可点击的文字链接
     const official = await within(catalog).findByRole('region', { name: '官方插件' })
     const thirdParty = within(catalog).getByRole('region', { name: '第三方插件' })
@@ -1461,10 +1474,10 @@ describe('ProvidersSettings', () => {
     ).toBe('https://beta.example/relay')
 
     // 预览失败（目录在预览时变了）就地说明
-    await userEvent.click(within(catalog).getByRole('button', { name: '查看 Beta Relay' }))
+    await userEvent.click(within(catalog).getByRole('button', { name: '安装 Beta Relay' }))
     expect((await within(catalog).findByRole('alert')).textContent).toContain('请重新打开')
 
-    await userEvent.click(within(catalog).getByRole('button', { name: '查看 Acme Cloud' }))
+    await userEvent.click(within(catalog).getByRole('button', { name: '安装 Acme Cloud' }))
     const preview = await screen.findByRole('dialog', { name: '安装 Acme Cloud？' })
     expect(within(preview).getByText(/来自 Cairn 官方插件目录/)).toBeTruthy()
     expect(within(preview).getByText('官方')).toBeTruthy()
@@ -1482,7 +1495,7 @@ describe('ProvidersSettings', () => {
       expect(screen.queryByRole('dialog', { name: '安装 Acme Cloud？' })).toBeNull(),
     )
     expect(await within(catalog).findByText('已安装')).toBeTruthy()
-    expect(within(catalog).getByRole('button', { name: '查看 Acme Cloud' }).textContent).toBe(
+    expect(within(catalog).getByRole('button', { name: '安装 Acme Cloud' }).textContent).toBe(
       '重新安装',
     )
   })
@@ -1495,6 +1508,8 @@ describe('ProvidersSettings', () => {
       {
         'providerCatalog.list': () => ({
           source: 'https://github.com/960602906/cairn-provider-plugins',
+          origin: 'github',
+          pinned: false,
           // 没有 source 的项（当前目录仓库 main 的格式）列在第三方
           plugins: empty ? [] : [{ id: 'acme', name: 'Acme Cloud', source: 'third-party' }],
         }),
@@ -1522,7 +1537,7 @@ describe('ProvidersSettings', () => {
     catalog = await screen.findByRole('dialog', { name: '官方供应商插件' })
     expect(await within(catalog).findByRole('region', { name: '第三方插件' })).toBeTruthy()
     expect(within(catalog).queryByRole('region', { name: '官方插件' })).toBeNull()
-    await userEvent.click(await within(catalog).findByRole('button', { name: '查看 Acme Cloud' }))
+    await userEvent.click(await within(catalog).findByRole('button', { name: '安装 Acme Cloud' }))
     const preview = await screen.findByRole('dialog', { name: '安装 Acme Cloud？' })
     expect(within(preview).getByText('第三方')).toBeTruthy()
     await userEvent.click(within(preview).getByRole('button', { name: '安装' }))

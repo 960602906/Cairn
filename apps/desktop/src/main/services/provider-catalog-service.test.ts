@@ -5,8 +5,14 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RpcError } from '@cairn/protocol'
 import {
+  createOfficialCatalogIndexSession,
+  OFFICIAL_CATALOG_SOURCES,
+  resetOfficialCatalogIndexSessionForTests,
+} from './official-catalog-index.js'
+import {
   createProviderCatalogService,
   OFFICIAL_PROVIDER_CATALOG,
+  ProviderCatalogErrorCode,
 } from './provider-catalog-service.js'
 import { createProviderPluginService } from './provider-plugin-service.js'
 
@@ -76,21 +82,56 @@ function fakeFetch(routes: Routes) {
 
 let dir: string
 beforeEach(() => {
+  resetOfficialCatalogIndexSessionForTests()
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cairn-catalog-'))
 })
 afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
+function withGiteeUnreachable(routes: Routes): Routes {
+  const giteeIndex = `${OFFICIAL_CATALOG_SOURCES.gitee.files}index.json`
+  if (routes[giteeIndex] === undefined) routes[giteeIndex] = 503
+  return routes
+}
+
 function setup(routes: Routes, now = () => 0) {
-  const fetch = fakeFetch(routes)
+  const fetch = fakeFetch(withGiteeUnreachable(routes))
   const plugins = createProviderPluginService({ dir: path.join(dir, 'provider-plugins') })
+  const index = createOfficialCatalogIndexSession({
+    fetch: fetch as unknown as typeof globalThis.fetch,
+    now,
+    errors: {
+      unreachable: 'providers.catalog.unreachable',
+      invalid: 'providers.catalog.invalid',
+    },
+  })
   const catalog = createProviderCatalogService({
     plugins,
+    index,
     fetch: fetch as unknown as typeof globalThis.fetch,
     now,
   })
   return { fetch, plugins, catalog }
+}
+
+function catalogWithFetch(
+  plugins: ReturnType<typeof createProviderPluginService>,
+  fetch: typeof globalThis.fetch,
+  filesOverride?: string,
+) {
+  return createProviderCatalogService({
+    plugins,
+    fetch,
+    index: createOfficialCatalogIndexSession({
+      ...(filesOverride ? { filesOverride, pageOverride: filesOverride } : {}),
+      fetch,
+      errors: {
+        unreachable: ProviderCatalogErrorCode.Unreachable,
+        invalid: ProviderCatalogErrorCode.Invalid,
+      },
+    }),
+  })
 }
 
 const codeOf = async (promise: Promise<unknown>) => {
@@ -104,9 +145,21 @@ const codeOf = async (promise: Promise<unknown>) => {
 }
 
 describe('official provider catalog (ADR-0050)', () => {
+  it('refetches the index after the in-memory TTL expires', async () => {
+    let clock = 0
+    const { catalog, fetch } = setup({ [`${FILES}index.json`]: JSON.stringify(index) }, () => clock)
+    await catalog.list()
+    fetch.mockClear()
+    clock = 61_000
+    await catalog.list()
+    expect(fetch.mock.calls.some(([url]) => String(url).endsWith('index.json'))).toBe(true)
+  })
+
   it('lists valid entries from index.json and resolves their icons in the repository', async () => {
     const { catalog, fetch } = setup({ [`${FILES}index.json`]: JSON.stringify(index) })
     const listed = await catalog.list()
+    expect(listed.origin).toBe('github')
+    expect(listed.pinned).toBe(false)
     expect(listed.source).toBe('https://github.com/960602906/cairn-provider-plugins')
     expect(listed.plugins).toEqual([
       {
@@ -125,11 +178,14 @@ describe('official provider catalog (ADR-0050)', () => {
       { id: 'gamma', name: 'Gamma', source: 'third-party' },
       { id: 'legacy', name: 'Legacy', source: 'third-party' },
     ])
-    // 一分钟内复用目录
+    // 一分钟内复用目录（双源首次竞速各拉一次 index）
     await catalog.list()
-    expect(fetch).toHaveBeenCalledTimes(1)
-    expect(String(fetch.mock.calls[0]![0])).toBe(
-      'https://raw.githubusercontent.com/960602906/cairn-provider-plugins/main/index.json',
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetch.mock.calls.map(([url]) => String(url))).toEqual(
+      expect.arrayContaining([
+        'https://raw.githubusercontent.com/960602906/cairn-provider-plugins/main/index.json',
+        `${OFFICIAL_CATALOG_SOURCES.gitee.files}index.json`,
+      ]),
     )
   })
 
@@ -204,36 +260,43 @@ describe('official provider catalog (ADR-0050)', () => {
 
   it('reports an unreachable or invalid catalog clearly', async () => {
     expect(await codeOf(setup({}).catalog.list())).toBe('providers.catalog.unreachable')
-    const down = setup({ [`${FILES}index.json`]: 503 })
+    const base = 'http://127.0.0.1:9/'
+    const down = catalogWithFetch(
+      createProviderPluginService({ dir }),
+      fakeFetch({ [`${base}index.json`]: 503 }) as unknown as typeof globalThis.fetch,
+      base,
+    )
     try {
-      await down.catalog.list()
+      await down.list()
     } catch (error) {
       expect((error as RpcError).toInfo()).toEqual({
         code: 'providers.catalog.unreachable',
         params: { status: 503 },
       })
     }
-    const offline = createProviderCatalogService({
-      plugins: createProviderPluginService({ dir }),
-      fetch: (async () => {
-        throw new TypeError('offline')
-      }) as unknown as typeof globalThis.fetch,
-    })
+    const offline = catalogWithFetch(createProviderPluginService({ dir }), (async () => {
+      throw new TypeError('offline')
+    }) as unknown as typeof globalThis.fetch)
     try {
       await offline.list()
     } catch (error) {
-      expect((error as RpcError).toInfo()).toEqual({ code: 'providers.catalog.unreachable' })
+      expect((error as RpcError).toInfo()).toEqual({
+        code: 'providers.catalog.unreachable',
+        params: { bothFailed: true },
+      })
     }
     for (const body of [
       '{',
       JSON.stringify({ schemaVersion: '1', plugins: [] }),
       'x'.repeat(600_000),
     ]) {
+      resetOfficialCatalogIndexSessionForTests()
       expect(await codeOf(setup({ [`${FILES}index.json`]: body }).catalog.list())).toBe(
         'providers.catalog.invalid',
       )
     }
     // 插件文件本身无效时报插件的错误码
+    resetOfficialCatalogIndexSessionForTests()
     const broken = setup({
       [`${FILES}index.json`]: JSON.stringify(index),
       [`${FILES}plugins/beta.json`]: '{"schemaVersion":1}',
@@ -246,9 +309,10 @@ describe('official provider catalog (ADR-0050)', () => {
     const fetch = vi.fn(async () => new Response(JSON.stringify({ schemaVersion: 1, plugins: [] })))
     globalThis.fetch = fetch as typeof globalThis.fetch
     try {
-      const catalog = createProviderCatalogService({
-        plugins: createProviderPluginService({ dir }),
-      })
+      const catalog = catalogWithFetch(
+        createProviderPluginService({ dir }),
+        fetch as unknown as typeof globalThis.fetch,
+      )
       const listed = await catalog.list()
       expect(listed.plugins).toEqual([])
       expect(fetch).toHaveBeenCalled()
@@ -258,12 +322,12 @@ describe('official provider catalog (ADR-0050)', () => {
   })
 
   it('maps generic fetch failures to unreachable without HTTP status', async () => {
-    const catalog = createProviderCatalogService({
-      plugins: createProviderPluginService({ dir }),
-      fetch: vi.fn(async () => {
+    const catalog = catalogWithFetch(
+      createProviderPluginService({ dir }),
+      vi.fn(async () => {
         throw new Error('offline')
       }) as unknown as typeof globalThis.fetch,
-    })
+    )
     expect(await codeOf(catalog.list())).toBe('providers.catalog.unreachable')
   })
 
@@ -271,13 +335,17 @@ describe('official provider catalog (ADR-0050)', () => {
     const fetch = fakeFetch({
       'http://127.0.0.1:8123/index.json': JSON.stringify({ schemaVersion: 1, plugins: [] }),
     })
-    const catalog = createProviderCatalogService({
-      plugins: createProviderPluginService({ dir }),
-      files: 'http://127.0.0.1:8123/',
-      page: 'http://127.0.0.1:8123/',
-      fetch: fetch as unknown as typeof globalThis.fetch,
+    const catalog = catalogWithFetch(
+      createProviderPluginService({ dir }),
+      fetch as unknown as typeof globalThis.fetch,
+      'http://127.0.0.1:8123/',
+    )
+    await expect(catalog.list()).resolves.toEqual({
+      source: 'http://127.0.0.1:8123/',
+      origin: 'github',
+      pinned: false,
+      plugins: [],
     })
-    await expect(catalog.list()).resolves.toEqual({ source: 'http://127.0.0.1:8123/', plugins: [] })
   })
 
   it('serves the documented example index and plugin as a catalog', async () => {
@@ -309,6 +377,18 @@ describe('official provider catalog (ADR-0050)', () => {
       homepage: 'https://acme.example/gateway',
       icon: `${FILES}icons/acme-gateway.png`,
     })
+  })
+
+  it('accepts catalog indexes whose schema version matches the supported number', async () => {
+    const { catalog } = setup({
+      [`${FILES}index.json`]: JSON.stringify({ schemaVersion: 1, plugins: [] }),
+    })
+    await expect(catalog.list()).resolves.toEqual(
+      expect.objectContaining({
+        plugins: [],
+        origin: 'github',
+      }),
+    )
   })
 
   it('marks a plugin official only when the catalog entry and the plugin file both say so', async () => {
@@ -363,5 +443,159 @@ describe('official provider catalog (ADR-0050)', () => {
       [`${FILES}plugins/beta.json`]: JSON.stringify(plugin({ id: 'beta', type: 'theme' })),
     })
     expect(await codeOf(catalog.preview({ id: 'beta' }))).toBe('providers.plugin.unsupported_type')
+  })
+
+  it('falls back to Gitee when GitHub is unreachable and reports fallback metadata', async () => {
+    const giteeFiles = OFFICIAL_CATALOG_SOURCES.gitee.files
+    const fetch = fakeFetch({
+      [`${FILES}index.json`]: 503,
+      [`${giteeFiles}index.json`]: JSON.stringify(index),
+    })
+    const indexSession = createOfficialCatalogIndexSession({
+      fetch: fetch as unknown as typeof globalThis.fetch,
+      errors: {
+        unreachable: 'providers.catalog.unreachable',
+        invalid: 'providers.catalog.invalid',
+      },
+    })
+    const plugins = createProviderPluginService({ dir: path.join(dir, 'provider-plugins') })
+    const catalog = createProviderCatalogService({ plugins, index: indexSession })
+    const listed = await catalog.list()
+    expect(listed.origin).toBe('gitee')
+    expect(listed.fallbackFrom).toBe('github')
+    expect(listed.source).toBe(OFFICIAL_CATALOG_SOURCES.gitee.page)
+  })
+
+  it('loads from a pinned source only', async () => {
+    const giteeFiles = OFFICIAL_CATALOG_SOURCES.gitee.files
+    const fetch = fakeFetch({
+      [`${FILES}index.json`]: JSON.stringify(index),
+      [`${giteeFiles}index.json`]: JSON.stringify({ schemaVersion: 1, plugins: [] }),
+    })
+    const indexSession = createOfficialCatalogIndexSession({
+      fetch: fetch as unknown as typeof globalThis.fetch,
+      errors: {
+        unreachable: 'providers.catalog.unreachable',
+        invalid: 'providers.catalog.invalid',
+      },
+    })
+    const plugins = createProviderPluginService({ dir: path.join(dir, 'provider-plugins') })
+    const catalog = createProviderCatalogService({ plugins, index: indexSession })
+    const listed = await catalog.list({ pin: 'gitee' })
+    expect(listed.origin).toBe('gitee')
+    expect(listed.pinned).toBe(true)
+    expect(listed.plugins).toEqual([])
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(String(fetch.mock.calls[0]![0])).toBe(`${giteeFiles}index.json`)
+  })
+
+  it('lists minimal entries without optional catalog metadata fields', async () => {
+    const { catalog } = setup({
+      [`${FILES}index.json`]: JSON.stringify({
+        schemaVersion: 1,
+        plugins: [{ id: 'min', name: 'Min', type: 'provider' }],
+      }),
+    })
+    const listed = await catalog.list()
+    expect(listed.plugins).toEqual([{ id: 'min', name: 'Min', source: 'third-party' }])
+  })
+
+  it('treats malformed plugin JSON as third-party when inferring origin', async () => {
+    const plugins = createProviderPluginService({ dir: path.join(dir, 'provider-plugins') })
+    const previewText = vi.spyOn(plugins, 'previewText').mockImplementation((_text, ctx) => {
+      expect(ctx.origin).toBe('third-party')
+      throw new RpcError('providers.plugin.invalid')
+    })
+    const fetch = fakeFetch(
+      withGiteeUnreachable({
+        [`${FILES}index.json`]: JSON.stringify({
+          schemaVersion: 1,
+          plugins: [
+            {
+              id: 'broken',
+              name: 'Broken',
+              type: 'provider',
+              source: 'official',
+              url: 'plugins/broken.json',
+            },
+          ],
+        }),
+        [`${FILES}plugins/broken.json`]: 'not-json',
+      }),
+    )
+    const catalog = createProviderCatalogService({
+      plugins,
+      index: createOfficialCatalogIndexSession({
+        fetch: fetch as unknown as typeof globalThis.fetch,
+        errors: {
+          unreachable: ProviderCatalogErrorCode.Unreachable,
+          invalid: ProviderCatalogErrorCode.Invalid,
+        },
+      }),
+      fetch: fetch as unknown as typeof globalThis.fetch,
+    })
+    expect(await codeOf(catalog.preview({ id: 'broken' }))).toBe('providers.plugin.invalid')
+    expect(previewText).toHaveBeenCalled()
+  })
+
+  it('rejects oversized plugin downloads as invalid catalog content', async () => {
+    const { catalog } = setup({
+      [`${FILES}index.json`]: JSON.stringify({
+        schemaVersion: 1,
+        plugins: [{ id: 'huge', name: 'Huge', type: 'provider', url: 'plugins/huge.json' }],
+      }),
+      [`${FILES}plugins/huge.json`]: 'x'.repeat(300_000),
+    })
+    expect(await codeOf(catalog.preview({ id: 'huge' }))).toBe('providers.catalog.invalid')
+  })
+
+  it('previews from a local catalog without public-only fetch restrictions', async () => {
+    const base = 'http://127.0.0.1:8123/'
+    const text = JSON.stringify(plugin({ id: 'local' }))
+    const fetch = fakeFetch({
+      [`${base}index.json`]: JSON.stringify({
+        schemaVersion: 1,
+        plugins: [{ id: 'local', name: 'Local', type: 'provider', url: 'plugins/local.json' }],
+      }),
+      [`${base}plugins/local.json`]: text,
+    })
+    const catalog = catalogWithFetch(
+      createProviderPluginService({ dir }),
+      fetch as unknown as typeof globalThis.fetch,
+      base,
+    )
+    const preview = await catalog.preview({ id: 'local' })
+    expect(preview.plugin.id).toBe('local')
+  })
+
+  it('lists plugins when the catalog service omits its own fetch implementation', async () => {
+    const fetch = fakeFetch(withGiteeUnreachable({ [`${FILES}index.json`]: JSON.stringify(index) }))
+    const plugins = createProviderPluginService({ dir: path.join(dir, 'provider-plugins') })
+    const indexSession = createOfficialCatalogIndexSession({
+      fetch: fetch as unknown as typeof globalThis.fetch,
+      errors: {
+        unreachable: ProviderCatalogErrorCode.Unreachable,
+        invalid: ProviderCatalogErrorCode.Invalid,
+      },
+    })
+    const catalog = createProviderCatalogService({ plugins, index: indexSession })
+    const listed = await catalog.list()
+    expect(listed.plugins.length).toBeGreaterThan(0)
+  })
+
+  it('reports HTTP status when a plugin file fetch fails', async () => {
+    const { catalog } = setup({
+      [`${FILES}index.json`]: JSON.stringify(index),
+      [`${FILES}plugins/acme/plugin.json`]: 502,
+    })
+    try {
+      await catalog.preview({ id: 'acme' })
+      throw new Error('expected preview to fail')
+    } catch (error) {
+      expect((error as RpcError).toInfo()).toEqual({
+        code: 'providers.catalog.unreachable',
+        params: { status: 502 },
+      })
+    }
   })
 })

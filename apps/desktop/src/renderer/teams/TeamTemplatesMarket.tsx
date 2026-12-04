@@ -23,7 +23,10 @@ import {
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { PluginCatalogMarket, type PluginCatalogMarketLabels } from '../catalog/PluginCatalogMarket.js'
+import {
+  PluginCatalogMarket,
+  type PluginCatalogMarketLabels,
+} from '../catalog/PluginCatalogMarket.js'
 import { localized, resolveAgentName } from '../agents/model.js'
 import { hostOf } from '../settings/providers-model.js'
 import { useErrorText } from '../settings/providers/shared.js'
@@ -465,7 +468,9 @@ export function TeamMarketButton({
                 </span>
                 <PluginMeta author={item.author} homepage={item.homepage} />
                 {item.description && (
-                  <span className="block truncate text-[11.5px] text-muted">{item.description}</span>
+                  <span className="block truncate text-[11.5px] text-muted">
+                    {item.description}
+                  </span>
                 )}
               </span>
               <Button

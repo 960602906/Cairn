@@ -275,7 +275,7 @@
   "providers.catalog.updateAction": "更新",
   "providers.catalog.reinstall": "重新安装",
   "providers.catalog.install": "安装",
-  "providers.catalog.details": "查看 {{name}}",
+  "providers.catalog.details": "安装 {{name}}",
   "providers.catalog.source": "目录来源：{{source}}",
   "providers.add.genericHint": "任意 OpenAI、Anthropic 或 Gemini 兼容的地址：自己填写 Base URL、Key 和模型。",
   "providers.add.genericFor": "自定义 / 第三方中转（{{format}} 格式）",
