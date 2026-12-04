@@ -17,7 +17,13 @@ import {
   type CredentialProvider,
   type ResolvedModel,
 } from '@cairn/core'
-import type { ErrorInfo, MainForRenderer, ProviderConfig, RemoteModel } from '@cairn/protocol'
+import {
+  MIN_CONTEXT_WINDOW,
+  type ErrorInfo,
+  type MainForRenderer,
+  type ProviderConfig,
+  type RemoteModel,
+} from '@cairn/protocol'
 import type { z } from 'zod'
 
 type Requests = (typeof MainForRenderer)['requests']
@@ -101,12 +107,29 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 const positive = (value: unknown): number | undefined =>
   typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined
 
+/** 上下文长度下限 256；更小的远端值当作未提供，回退到模板默认值。 */
+const contextWindowOf = (value: unknown): number | undefined => {
+  const parsed = positive(value)
+  return parsed !== undefined && parsed >= MIN_CONTEXT_WINDOW ? parsed : undefined
+}
+
 const firstPositive = (
   record: Readonly<Record<string, unknown>>,
   keys: readonly string[],
 ): number | undefined => {
   for (const key of keys) {
     const value = positive(record[key])
+    if (value !== undefined) return value
+  }
+  return undefined
+}
+
+const firstContextWindow = (
+  record: Readonly<Record<string, unknown>>,
+  keys: readonly string[],
+): number | undefined => {
+  for (const key of keys) {
+    const value = contextWindowOf(record[key])
     if (value !== undefined) return value
   }
   return undefined
@@ -160,7 +183,7 @@ export function parseModels(
       id = text(item['name'])?.replace(/^models\//, '')
       if (!id) continue
       const displayName = text(item['displayName'])
-      const contextWindow = positive(item['inputTokenLimit'])
+      const contextWindow = contextWindowOf(item['inputTokenLimit'])
       const maxOutputTokens = positive(item['outputTokenLimit'])
       model = {
         id,
@@ -179,7 +202,7 @@ export function parseModels(
       const topProvider = isRecord(item['top_provider']) ? item['top_provider'] : undefined
       const limits = isRecord(item['limits']) ? item['limits'] : undefined
       const contextWindow =
-        firstPositive(item, [
+        firstContextWindow(item, [
           'context_length',
           'context_window',
           'max_context_length',
@@ -189,9 +212,9 @@ export function parseModels(
           'inputTokenLimit',
         ]) ??
         (topProvider
-          ? firstPositive(topProvider, ['context_length', 'context_window'])
+          ? firstContextWindow(topProvider, ['context_length', 'context_window'])
           : undefined) ??
-        (limits ? firstPositive(limits, ['context_length', 'max_input_tokens']) : undefined)
+        (limits ? firstContextWindow(limits, ['context_length', 'max_input_tokens']) : undefined)
       const maxOutputTokens =
         firstPositive(item, [
           'max_output_tokens',
@@ -226,14 +249,14 @@ function parseOllamaContextLength(body: unknown): number | undefined {
   if (typeof body['parameters'] === 'string') {
     const match = /\bnum_ctx\s+(\d+)/.exec(body['parameters'])
     if (match?.[1]) {
-      const configured = positive(Number(match[1]))
+      const configured = contextWindowOf(Number(match[1]))
       if (configured !== undefined) return configured
     }
   }
   if (isRecord(body['model_info'])) {
     for (const [key, value] of Object.entries(body['model_info'])) {
       if (key.endsWith('.context_length')) {
-        const length = positive(value)
+        const length = contextWindowOf(value)
         if (length !== undefined) return length
       }
     }

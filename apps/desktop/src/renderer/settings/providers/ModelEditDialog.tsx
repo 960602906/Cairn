@@ -2,7 +2,7 @@
 import { Check, SquarePen, Star, Trash2, TriangleAlert, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { ModelProfile } from '@cairn/protocol'
+import { MIN_CONTEXT_WINDOW, type ModelProfile } from '@cairn/protocol'
 import {
   Badge,
   Button,
@@ -23,17 +23,19 @@ import { Labeled } from './shared.js'
 function NumberField({
   label,
   value,
+  min = 1,
   onCommit,
 }: {
   readonly label: string
   readonly value: number
+  readonly min?: number
   readonly onCommit: (value: number) => void
 }) {
   const [text, setText] = useState(String(value))
   useEffect(() => setText(String(value)), [value])
   const commit = () => {
     const next = Number(text)
-    if (Number.isInteger(next) && next > 0) onCommit(next)
+    if (Number.isInteger(next) && next >= min) onCommit(next)
     else setText(String(value))
   }
   return (
@@ -234,6 +236,7 @@ export function ModelEditDialog({
             <NumberField
               label={t('providers.model.contextLength')}
               value={draft.contextWindow}
+              min={MIN_CONTEXT_WINDOW}
               onCommit={(contextWindow) => patch({ contextWindow })}
             />
             <NumberField
