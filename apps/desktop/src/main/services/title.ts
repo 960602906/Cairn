@@ -126,7 +126,8 @@ export function autoTitleInput(events: readonly PersistedEvent[]): AutoTitleInpu
   const usersByTurn = new Map<string, string>()
   const assistants = new Map<string, string[]>()
 
-  for (const event of effectivePersistedEvents(events)) {
+  const effective = effectivePersistedEvents(events)
+  for (const event of effective) {
     switch (event.type) {
       case 'session.created':
         model = event.payload.model

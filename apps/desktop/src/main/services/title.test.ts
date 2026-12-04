@@ -135,16 +135,23 @@ describe('autoTitleInput', () => {
           model,
         },
       },
-      { ...header('turn.started', { turnId: 't1' }), type: 'turn.started', payload: {} },
       {
         ...header('message.user'),
         type: 'message.user',
-        payload: { messageId: 'u1', content: [{ type: 'text', text: '帮我整理日志' }] },
+        payload: {
+          messageId: 'u1',
+          content: [{ type: 'text' as const, text: '帮我整理今天的日志' }],
+        },
       },
+      { ...header('turn.started', { turnId: 't1' }), type: 'turn.started', payload: {} },
       {
         ...header('message.assistant.completed', { turnId: 't1' }),
         type: 'message.assistant.completed',
-        payload: { messageId: 'a1', content: [{ type: 'text', text: '好的' }], model },
+        payload: {
+          messageId: 'a1',
+          content: [{ type: 'text' as const, text: 'reply from configured provider' }],
+          model,
+        },
       },
       {
         ...header('turn.completed', { turnId: 't1' }),
@@ -152,9 +159,11 @@ describe('autoTitleInput', () => {
         payload: { durationMs: 5 },
       },
     ])
-    expect(autoTitleInput(events)).toMatchObject({
-      userText: '帮我整理日志',
-      assistantText: '好的',
+    expect(autoTitleInput(events)).toEqual({
+      userText: '帮我整理今天的日志',
+      assistantText: 'reply from configured provider',
+      model,
+      runId: 'r1',
       turnId: 't1',
     })
   })
