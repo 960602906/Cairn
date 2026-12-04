@@ -265,5 +265,12 @@
   "catalog.updateAction": "Update",
   "catalog.reinstall": "Reinstall",
   "catalog.install": "Install",
-  "catalog.details": "Install {{name}}"
+  "catalog.details": "Install {{name}}",
+  "catalog.uninstall": "Remove",
+  "catalog.uninstallLabel": "Remove {{name}}",
+  "catalog.removeTitle": "Remove “{{name}}”?",
+  "catalog.removeDescription": "Deletes the agent plugin file on this machine and removes that agent from the list. Your own agents and agents imported from teams are not affected.",
+  "catalog.removeConfirm": "Remove plugin",
+  "catalog.installedLocal": "Installed locally",
+  "catalog.installedLocalHint": "These agents were installed from a local file and are not listed in the official catalog."
 }

@@ -2964,6 +2964,7 @@ describe('provider catalog and icon actions (ADR-0050)', () => {
 describe('agent and team template catalog actions (ADR-0056/0057)', () => {
   it('returns agent catalog results and refreshes agents after install', async () => {
     let fail = false
+    let removeFail = false
     const plugin = {
       id: 'agent-explorer',
       name: 'agent-explorer',
@@ -2991,6 +2992,10 @@ describe('agent and team template catalog actions (ADR-0056/0057)', () => {
       },
       'agentCatalog.sync': () => ({ installed: [] }),
       'agent.list': () => ({ agents: [] }),
+      'agentPlugin.remove': () => {
+        if (removeFail) throw new RpcError('agents.plugin.not_found')
+        return {}
+      },
     })
     const store = createSessionStore(api)
     expect(await store.getState().loadAgentCatalog()).toEqual({
@@ -3017,6 +3022,11 @@ describe('agent and team template catalog actions (ADR-0056/0057)', () => {
     expect(calls).toContainEqual(['agent.list', { includeArchived: true }])
     expect(await store.getState().syncAgentCatalog()).toMatchObject({ ok: true })
 
+    const beforeRemoveAgents = calls.filter(([method]) => method === 'agent.list').length
+    expect(await store.getState().removeAgentPlugin('agent-explorer')).toBe(true)
+    expect(calls).toContainEqual(['agentPlugin.remove', { id: 'agent-explorer' }])
+    expect(calls.filter(([method]) => method === 'agent.list')).toHaveLength(beforeRemoveAgents + 1)
+
     fail = true
     expect(await store.getState().loadAgentCatalog()).toEqual({
       ok: false,
@@ -3028,11 +3038,14 @@ describe('agent and team template catalog actions (ADR-0056/0057)', () => {
       ok: false,
       error: { code: 'agents.catalog.changed' },
     })
-    expect(store.getState().error).toBeUndefined()
+    removeFail = true
+    expect(await store.getState().removeAgentPlugin('agent-explorer')).toBe(false)
+    expect(store.getState().error).toEqual({ code: 'agents.plugin.not_found' })
   })
 
   it('returns team catalog results and refreshes teams after install', async () => {
     let fail = false
+    let removeFail = false
     const plugin = {
       id: 'team-review-loop',
       name: 'team-review-loop',
@@ -3069,6 +3082,10 @@ describe('agent and team template catalog actions (ADR-0056/0057)', () => {
       },
       'teamCatalog.sync': () => ({ installed: [] }),
       'team.list': () => ({ teams: [] }),
+      'teamPlugin.remove': () => {
+        if (removeFail) throw new RpcError('teams.plugin.not_found')
+        return {}
+      },
     })
     const store = createSessionStore(api)
     expect(await store.getState().loadTeamCatalog()).toMatchObject({ ok: true })
@@ -3083,12 +3100,19 @@ describe('agent and team template catalog actions (ADR-0056/0057)', () => {
     expect(calls).toContainEqual(['team.list', { includeArchived: true }])
     expect(await store.getState().syncTeamCatalog()).toMatchObject({ ok: true })
 
+    const beforeRemoveTeams = calls.filter(([method]) => method === 'team.list').length
+    expect(await store.getState().removeTeamPlugin('team-review-loop')).toBe(true)
+    expect(calls).toContainEqual(['teamPlugin.remove', { id: 'team-review-loop' }])
+    expect(calls.filter(([method]) => method === 'team.list')).toHaveLength(beforeRemoveTeams + 1)
+
     fail = true
     expect(await store.getState().loadTeamCatalog()).toMatchObject({
       ok: false,
       error: { code: 'teams.catalog.unreachable' },
     })
-    expect(store.getState().error).toBeUndefined()
+    removeFail = true
+    expect(await store.getState().removeTeamPlugin('team-review-loop')).toBe(false)
+    expect(store.getState().error).toEqual({ code: 'teams.plugin.not_found' })
   })
 
   it('installs template plugins from picked files', async () => {

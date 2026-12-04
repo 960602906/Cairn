@@ -181,5 +181,12 @@
   "catalog.reinstall": "Reinstall",
   "catalog.install": "Install",
   "catalog.details": "Install {{name}}",
-  "catalog.source": "Catalog source: {{source}}"
+  "catalog.source": "Catalog source: {{source}}",
+  "catalog.uninstall": "Remove",
+  "catalog.uninstallLabel": "Remove {{name}}",
+  "catalog.removeTitle": "Remove “{{name}}”?",
+  "catalog.removeDescription": "Deletes the team template file on this machine and removes that team from the list. Agents imported when the team was installed are kept.",
+  "catalog.removeConfirm": "Remove plugin",
+  "catalog.installedLocal": "Installed locally",
+  "catalog.installedLocalHint": "These teams were installed from a local file and are not listed in the official catalog."
 }

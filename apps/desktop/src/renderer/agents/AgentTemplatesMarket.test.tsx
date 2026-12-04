@@ -782,4 +782,166 @@ describe('AgentTemplatesMarket', () => {
     })
     expect(screen.getByText('目录中还没有 Agent 插件。')).toBeDefined()
   })
+
+  it('uninstalls an installed catalog plugin from the market row', async () => {
+    const onInstalled = vi.fn()
+    const api = {
+      request: vi.fn(async (method: string) => {
+        if (method === 'agentCatalog.list') {
+          return {
+            source: 'https://github.com/960602906/cairn-provider-plugins',
+            origin: 'github',
+            pinned: false,
+            plugins: [
+              {
+                id: 'agent-explorer',
+                name: { 'en-US': 'Explorer', 'zh-CN': '代码探索员' },
+                source: 'official',
+                version: '1.0.0',
+              },
+            ],
+          }
+        }
+        if (method === 'agentPlugin.remove') return {}
+        if (method === 'agent.list') return { agents: [] }
+        return {}
+      }),
+      on: () => () => {},
+    }
+    const store = createSessionStore(api as unknown as MainApi)
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreContext.Provider value={store}>
+          <AgentMarketButton
+            installedAgents={[
+              {
+                agentId: 'agent-explorer',
+                name: { 'en-US': 'Explorer', 'zh-CN': '代码探索员' },
+                description: {},
+                source: 'official',
+                archived: false,
+                status: 'published',
+                version: 1,
+                hasDraft: false,
+                modelMode: 'inherit',
+                updatedAt: 1,
+              },
+            ]}
+            onInstalled={onInstalled}
+          />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
+    await waitFor(() => expect(screen.getByText('已安装')).toBeDefined())
+    fireEvent.click(screen.getByRole('button', { name: '卸载 代码探索员' }))
+    fireEvent.click(await screen.findByRole('button', { name: '卸载插件' }))
+    await waitFor(() =>
+      expect(api.request).toHaveBeenCalledWith('agentPlugin.remove', { id: 'agent-explorer' }),
+    )
+    expect(onInstalled).toHaveBeenCalled()
+  })
+
+  it('does not show uninstall for user or imported agents in the market', async () => {
+    const api = {
+      request: vi.fn(async (method: string) => {
+        if (method === 'agentCatalog.list') {
+          return {
+            source: 'https://github.com/960602906/cairn-provider-plugins',
+            origin: 'github',
+            pinned: false,
+            plugins: [
+              {
+                id: 'user.custom',
+                name: { 'en-US': 'Custom' },
+                source: 'third-party',
+              },
+            ],
+          }
+        }
+        return {}
+      }),
+      on: () => () => {},
+    }
+    const store = createSessionStore(api as unknown as MainApi)
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreContext.Provider value={store}>
+          <AgentMarketButton
+            installedAgents={[
+              {
+                agentId: 'user.custom',
+                name: { 'en-US': 'Custom' },
+                description: {},
+                source: 'user',
+                archived: false,
+                status: 'published',
+                version: 1,
+                hasDraft: false,
+                modelMode: 'inherit',
+                updatedAt: 1,
+              },
+            ]}
+            onInstalled={() => undefined}
+          />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
+    await waitFor(() => expect(screen.getByText('Custom')).toBeDefined())
+    expect(screen.queryByRole('button', { name: /卸载/ })).toBeNull()
+  })
+
+  it('lists file-installed plugins outside the catalog with uninstall', async () => {
+    const onInstalled = vi.fn()
+    const api = {
+      request: vi.fn(async (method: string) => {
+        if (method === 'agentCatalog.list') {
+          return {
+            source: 'https://github.com/960602906/cairn-provider-plugins',
+            origin: 'github',
+            pinned: false,
+            plugins: [],
+          }
+        }
+        if (method === 'agentPlugin.remove') return {}
+        if (method === 'agent.list') return { agents: [] }
+        return {}
+      }),
+      on: () => () => {},
+    }
+    const store = createSessionStore(api as unknown as MainApi)
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreContext.Provider value={store}>
+          <AgentMarketButton
+            installedAgents={[
+              {
+                agentId: 'agent-local-only',
+                name: { 'zh-CN': '仅本地 Agent' },
+                description: {},
+                source: 'local',
+                archived: false,
+                status: 'published',
+                version: 1,
+                hasDraft: false,
+                modelMode: 'inherit',
+                updatedAt: 1,
+              },
+            ]}
+            onInstalled={onInstalled}
+          />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
+    await waitFor(() => expect(screen.getByText('仅本地 Agent')).toBeDefined())
+    expect(screen.getByText('本地安装')).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: '卸载 仅本地 Agent' }))
+    fireEvent.click(await screen.findByRole('button', { name: '卸载插件' }))
+    await waitFor(() =>
+      expect(api.request).toHaveBeenCalledWith('agentPlugin.remove', { id: 'agent-local-only' }),
+    )
+    expect(onInstalled).toHaveBeenCalled()
+  })
 })
