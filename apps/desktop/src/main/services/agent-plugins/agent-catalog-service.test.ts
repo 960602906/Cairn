@@ -166,6 +166,7 @@ describe('official agent catalog (ADR-0057)', () => {
         author: 'Cairn',
         source: 'official',
         version: '1.0.0',
+        icon: 'sparkles',
       },
       {
         id: 'claims',
@@ -282,6 +283,40 @@ describe('official agent catalog (ADR-0057)', () => {
     })
     const listed = await catalog.list()
     expect(listed.plugins[0]?.name).toEqual({ 'zh-CN': 'Mononym', 'en-US': 'Mononym' })
+  })
+
+  it('resolves catalog list icons from envelope, agentIcon metadata, or official defaults', async () => {
+    const customIndex = {
+      schemaVersion: 1,
+      plugins: [
+        {
+          type: 'agent',
+          id: 'agent-writer',
+          name: 'Writer',
+          source: 'official',
+          icon: 'icons/writer.svg',
+          agentIcon: 'file-text',
+          url: 'agents/agent-writer.json',
+        },
+        {
+          type: 'agent',
+          id: 'agent-planner',
+          name: 'Planner',
+          source: 'official',
+          agentIcon: 'list-checks',
+          url: 'agents/agent-planner.json',
+        },
+      ],
+    }
+    const { catalog } = setup({
+      [`${FILES}index.json`]: JSON.stringify(customIndex),
+      [`${FILES}icons/writer.svg`]: '<svg/>',
+    })
+    const listed = await catalog.list()
+    expect(listed.plugins.find((item) => item.id === 'agent-writer')?.icon).toBe(
+      `${FILES}icons/writer.svg`,
+    )
+    expect(listed.plugins.find((item) => item.id === 'agent-planner')?.icon).toBe('list-checks')
   })
 
   it('ignores invalid agentName metadata on index entries', async () => {

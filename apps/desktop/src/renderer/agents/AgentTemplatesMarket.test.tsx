@@ -83,6 +83,47 @@ describe('AgentTemplatesMarket', () => {
     expect(onRetry).toHaveBeenCalled()
   })
 
+  it('renders purpose-specific icons in catalog rows and preview', async () => {
+    const api = {
+      request: vi.fn(async (method: string) => {
+        if (method === 'agentCatalog.list') {
+          return {
+            source: 'https://github.com/960602906/cairn-provider-plugins',
+            origin: 'github',
+            pinned: false,
+            plugins: [
+              {
+                id: 'agent-planner',
+                name: { 'en-US': 'Planner' },
+                source: 'official',
+                icon: 'list-checks',
+              },
+            ],
+          }
+        }
+        if (method === 'agentCatalog.preview') {
+          return {
+            replaces: false,
+            sha256: 'hash',
+            plugin: { ...plugin, id: 'agent-planner', icon: 'list-checks' },
+          }
+        }
+        return {}
+      }),
+      on: () => () => {},
+    }
+    const store = createSessionStore(api as unknown as MainApi)
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreContext.Provider value={store}>
+          <AgentMarketButton installedAgents={[]} onInstalled={() => undefined} />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
+    await waitFor(() => expect(document.querySelector('.lucide-list-checks')).toBeTruthy())
+  })
+
   it('renders preview dialog icon and replace warning', async () => {
     render(
       <I18nextProvider i18n={i18n}>
