@@ -403,7 +403,7 @@ export function AgentMarketButton({
                       key={agent.agentId}
                       className="flex items-center gap-2.5 rounded-[9px] bg-sunk px-2.5 py-2"
                     >
-                      <AgentPluginIcon />
+                      <AgentAvatar icon={agent.icon} size={32} />
                       <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-fg">
                         {name}
                       </span>
