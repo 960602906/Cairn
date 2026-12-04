@@ -181,5 +181,12 @@
   "catalog.reinstall": "重新安装",
   "catalog.install": "安装",
   "catalog.details": "安装 {{name}}",
-  "catalog.source": "目录来源：{{source}}"
+  "catalog.source": "目录来源：{{source}}",
+  "catalog.uninstall": "卸载",
+  "catalog.uninstallLabel": "卸载 {{name}}",
+  "catalog.removeTitle": "卸载「{{name}}」？",
+  "catalog.removeDescription": "将删除本机上的团队模板插件文件，列表中的该团队会随之消失。安装团队时导入的 Agent 仍保留。",
+  "catalog.removeConfirm": "卸载插件",
+  "catalog.installedLocal": "本地安装",
+  "catalog.installedLocalHint": "以下团队由本地文件安装，不在官方目录中。"
 }

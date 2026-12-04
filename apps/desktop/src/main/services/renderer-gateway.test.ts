@@ -112,6 +112,8 @@ let projects: ProjectCommands
 let settings: SettingsCommands
 let credentials: CredentialCommands
 let providers: ProviderCommands
+let agentPluginRemove: ReturnType<typeof vi.fn<(params: { id: string }) => Record<string, never>>>
+let teamPluginRemove: ReturnType<typeof vi.fn<(params: { id: string }) => Record<string, never>>>
 let permissions: PermissionCommands
 let changes: ChangeCommands
 let checkpoints: CheckpointCommands
@@ -503,6 +505,8 @@ function setup(
     })),
     export: vi.fn(),
   } as unknown as TeamCommands
+  agentPluginRemove = vi.fn((_params: { id: string }) => ({}))
+  teamPluginRemove = vi.fn((_params: { id: string }) => ({}))
   approvals = {
     pending: vi.fn(() => ({ approvals: [] })),
     resolve: vi.fn(() => ({})),
@@ -637,7 +641,7 @@ function setup(
       listPlugins: vi.fn(() => ({ plugins: [], skipped: [] })),
       pickPlugin: vi.fn(async () => ({})),
       installPlugin: vi.fn(),
-      removePlugin: vi.fn(() => ({})),
+      removePlugin: agentPluginRemove,
       listCatalog: vi.fn(async () => ({
         source: 'https://github.com',
         origin: 'github' as const,
@@ -652,7 +656,7 @@ function setup(
       listPlugins: vi.fn(() => ({ plugins: [], skipped: [] })),
       pickPlugin: vi.fn(async () => ({})),
       installPlugin: vi.fn(),
-      removePlugin: vi.fn(() => ({})),
+      removePlugin: teamPluginRemove,
       listCatalog: vi.fn(async () => ({
         source: 'https://github.com',
         origin: 'github' as const,
@@ -1973,6 +1977,18 @@ describe('createRendererGateway: commands and lifecycle', () => {
       client.request('providerIcon.resolve', { homepage: 'https://acme.example' }),
     ).resolves.toEqual({})
     expect(providers.resolveIcon).toHaveBeenCalledWith({ homepage: 'https://acme.example' })
+  })
+
+  it('delegates agent and team plugin remove requests (ADR-0056/0057)', async () => {
+    const { client } = setup()
+    await expect(client.request('agentPlugin.remove', { id: 'agent-explorer' })).resolves.toEqual(
+      {},
+    )
+    expect(agentPluginRemove).toHaveBeenCalledWith({ id: 'agent-explorer' })
+    await expect(client.request('teamPlugin.remove', { id: 'team-review-loop' })).resolves.toEqual(
+      {},
+    )
+    expect(teamPluginRemove).toHaveBeenCalledWith({ id: 'team-review-loop' })
   })
 
   it('delegates permission rule requests to the permission service (M2-11)', async () => {
