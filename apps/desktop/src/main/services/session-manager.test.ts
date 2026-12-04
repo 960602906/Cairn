@@ -1907,6 +1907,20 @@ describe('edit and regenerate (ADR-0046)', () => {
     expect(published.filter((event) => event.type === 'message.user')).toHaveLength(beforeUsers)
   })
 
+  it('删除本轮：宿主已退出时也能回退', async () => {
+    const { manager, hosts, sessionId, user2 } = await twoTurns()
+    hosts[0]!.crash()
+    await flush()
+    expect(manager.activeSessions()).not.toContain(sessionId)
+
+    expect(() =>
+      manager.deleteTurn({ sessionId, messageId: user2.payload.messageId }),
+    ).not.toThrow()
+    expect(
+      published.filter((event) => event.type === 'conversation.rewound').at(-1)?.payload,
+    ).toEqual({ fromSeq: user2.seq, reason: 'delete' })
+  })
+
   it('运行中或目标不是轮次开头时拒绝回退', async () => {
     const { manager, hosts, sessionId, runId, user1 } = await twoTurns()
     manager.prompt({ sessionId, content: text('第三轮') })

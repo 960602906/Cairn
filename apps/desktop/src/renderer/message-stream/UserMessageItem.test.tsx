@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createSessionView, reduceSessionEvents, type SessionView } from '@cairn/core'
@@ -162,6 +162,30 @@ describe('用户消息操作栏', () => {
     await userEvent.click(within(confirmBar).getByRole('button', { name: '删除' }))
     expect(deleteTurn).toHaveBeenCalledWith('u2')
     expect(screen.getAllByRole('button', { name: '重新生成' })).toHaveLength(2)
+  })
+
+  it('删除进行中重复确认只调用一次', async () => {
+    let resolveDelete!: () => void
+    const deleteTurn = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveDelete = () => resolve(true)
+        }),
+    )
+    renderStream(finished(), { deleteTurn })
+    await revealUserActions('第二轮问题')
+    const group = userTurnGroup('第二轮问题')
+    await userEvent.click(within(group).getByRole('button', { name: '删除本轮' }))
+    const confirm = within(screen.getByTestId('user-message-delete-confirm')).getByRole('button', {
+      name: '删除',
+    })
+    fireEvent.click(confirm)
+    fireEvent.click(confirm)
+    expect(deleteTurn).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      resolveDelete()
+      await Promise.resolve()
+    })
   })
 
   it('运行中禁用用户消息操作', async () => {

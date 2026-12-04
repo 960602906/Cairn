@@ -309,9 +309,13 @@ function UserMessageActions({
   const confirmDelete = async () => {
     if (deleting) return
     setDeleting(true)
-    await onDelete()
-    setDeleting(false)
-    setConfirmingDelete(false)
+    try {
+      await onDelete()
+    } finally {
+      // onDelete 抛错时也要恢复按钮，别让确认条永远停在禁用状态。
+      setDeleting(false)
+      setConfirmingDelete(false)
+    }
   }
 
   if (confirmingDelete) {
