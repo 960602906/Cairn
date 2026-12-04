@@ -30,6 +30,7 @@ function write(file: string, content = ''): void {
 }
 
 interface FixtureOptions {
+  readonly unpackedDirectory?: 'win-unpacked' | 'linux-unpacked'
   readonly asarFiles?: Readonly<Record<string, string>>
   readonly removeAsarFiles?: readonly string[]
   readonly omitNative?: boolean
@@ -54,7 +55,7 @@ async function fixture(options: FixtureOptions = {}): Promise<Fixture> {
   const root = temporaryDirectory()
   const desktopRoot = path.join(root, 'desktop')
   const outputDir = path.join(root, 'dist')
-  const directory = path.join(outputDir, 'win-unpacked')
+  const directory = path.join(outputDir, options.unpackedDirectory ?? 'win-unpacked')
   const resources = path.join(directory, 'resources')
   const appAsar = path.join(resources, 'app.asar')
   const unpacked = path.join(resources, 'app.asar.unpacked')
@@ -182,9 +183,11 @@ async function macFixture(): Promise<MacFixture> {
 }
 
 async function linuxFixture(): Promise<Fixture> {
-  const app = await fixture({ asarFiles: { 'out/bin/rg': '' } })
-  const directory = path.join(app.outputDir, 'linux-unpacked')
-  renameSync(app.directory, directory)
+  const app = await fixture({
+    unpackedDirectory: 'linux-unpacked',
+    asarFiles: { 'out/bin/rg': '' },
+  })
+  const directory = app.directory
   write(path.join(directory, 'cairn'), '')
   const prebuilds = path.join(
     directory,
