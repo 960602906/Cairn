@@ -420,6 +420,35 @@ describe('PlanProgress', () => {
     expect(card.querySelector('.bg-accent-soft')).toBeNull()
   })
 
+  it('shows the done mark once every item is finished and the session is idle', () => {
+    wrap(
+      <TaskProgress
+        labelKey="taskList.progress.label"
+        list={{
+          title: '临时清单',
+          items: [
+            { itemId: 'a', title: '读入口', status: 'done' },
+            { itemId: 'b', title: '改实现', status: 'skipped' },
+          ],
+        }}
+      />,
+    )
+    const card = screen.getByRole('region', { name: '任务进度' })
+    const header = card.firstElementChild as HTMLElement
+    expect(within(header).getByText('已完成')).toBeTruthy()
+    expect(within(header).queryByText('执行中')).toBeNull()
+    expect(header.querySelector('svg.lucide-circle-check')).toBeTruthy()
+  })
+
+  it('does not show the done mark for an empty list', () => {
+    wrap(<TaskProgress labelKey="taskList.progress.label" list={{ title: '空清单', items: [] }} />)
+    const card = screen.getByRole('region', { name: '任务进度' })
+    const header = card.firstElementChild as HTMLElement
+    expect(within(header).getByText('空清单')).toBeTruthy()
+    expect(within(header).getByText('0 / 0')).toBeTruthy()
+    expect(within(header).queryByText('已完成')).toBeNull()
+  })
+
   it('renders an ad-hoc list without an open action and reads from the list items', async () => {
     const user = userEvent.setup()
     wrap(

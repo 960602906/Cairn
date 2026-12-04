@@ -169,6 +169,27 @@ describe('createTitleService', () => {
     service.stop()
   })
 
+  it('renames again after a rewind clears the first turn and it completes again', async () => {
+    const { events, storage, requests, service } = setup()
+    publish(events, [opened(), ...turn('t1', '2+3 等于多少', '等于 5')])
+    await vi.waitFor(() => expect(storage.sessions.get('s1')?.title).toBe('整理日志'))
+    const userSeq = events.readAfter('s1', 0).find((event) => event.type === 'message.user')!.seq
+    publish(events, [
+      {
+        v: 1,
+        sessionId: 's1',
+        runId: 'r1',
+        ts: 20,
+        type: 'conversation.rewound',
+        payload: { fromSeq: userSeq, reason: 'edit' },
+      },
+      ...turn('t2', '8+5 等于多少', '等于 13'),
+    ])
+    await vi.waitFor(() => expect(requests).toHaveLength(2))
+    expect(storage.sessions.get('s1')?.title).toBe('整理日志')
+    service.stop()
+  })
+
   it('does not rename a titled session or one the user renamed', async () => {
     const titled = setup()
     publish(titled.events, [opened('已有标题'), ...turn('t1')])

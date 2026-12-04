@@ -35,6 +35,7 @@ export type SessionsActionKeys =
   | 'sendPrompt'
   | 'editMessage'
   | 'regenerate'
+  | 'deleteTurn'
   | 'setGoal'
   | 'pauseGoal'
   | 'resumeGoal'
@@ -337,6 +338,13 @@ export function createSessionsSlice(
       setAwaiting(sessionId, true)
       const sent = await run(() => api.request('session.regenerate', { sessionId, messageId }))
       if (sent === undefined) setAwaiting(sessionId, false)
+      return sent !== undefined
+    },
+
+    async deleteTurn(messageId) {
+      const sessionId = get().activeSessionId
+      if (sessionId === undefined) return false
+      const sent = await run(() => api.request('session.deleteTurn', { sessionId, messageId }))
       return sent !== undefined
     },
 

@@ -247,7 +247,7 @@ const payloadSchemas = {
    */
   'conversation.rewound': z.object({
     fromSeq: z.number().int().positive(),
-    reason: z.enum(['edit', 'regenerate']),
+    reason: z.enum(['edit', 'regenerate', 'delete']),
   }),
 
   // ---------- 工具 ----------

@@ -1,5 +1,5 @@
 /** 用户消息气泡、引用/附件展示、编辑重发与重新生成回退弹窗。 */
-import { Bot, FileText, Pencil, RefreshCw, TriangleAlert } from 'lucide-react'
+import { Bot, Check, Copy, FileText, Pencil, RefreshCw, Trash2, TriangleAlert } from 'lucide-react'
 import { memo, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SessionView, UserMessageView } from '@cairn/core'
@@ -21,7 +21,8 @@ import { extractAgents, parseMention, tokenize } from '../composer-tokens.js'
 import { FileTypeIcon } from '../file-icons.js'
 import { lastSegment } from '../paths.js'
 import { useSessionStore } from '../store-context.js'
-import { Button, ConfirmDialog, IconButton } from '../ui/index.js'
+import { Button, ConfirmDialog, IconButton, cn } from '../ui/index.js'
+import { useCopyFeedback } from '../use-copy.js'
 import { textOf } from './model.js'
 
 const COMMAND_NAMES = COMPOSER_COMMANDS.map((command) => command.name)
@@ -287,6 +288,103 @@ export function RegenerateButton({
   )
 }
 
+/** 用户气泡下：编辑、复制、删除本轮；删除用内联确认条，不用模态框。 */
+function UserMessageActions({
+  text,
+  canAct,
+  onEdit,
+  onDelete,
+}: {
+  readonly text: string
+  readonly canAct: boolean
+  readonly onEdit: () => void
+  readonly onDelete: () => Promise<void>
+}) {
+  const { t } = useTranslation('session')
+  const { t: tc } = useTranslation()
+  const { copied, copy } = useCopyFeedback()
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+
+  const confirmDelete = async () => {
+    if (deleting) return
+    setDeleting(true)
+    try {
+      await onDelete()
+    } finally {
+      // onDelete 抛错时也要恢复按钮，别让确认条永远停在禁用状态。
+      setDeleting(false)
+      setConfirmingDelete(false)
+    }
+  }
+
+  if (confirmingDelete) {
+    return (
+      <div
+        data-testid="user-message-delete-confirm"
+        className="mt-1 w-full rounded-[10px] bg-sunk2 px-3.5 py-2.5 shadow-1"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-ui text-fg">{t('message.deleteTurn.title')}</span>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={deleting}
+              onClick={() => setConfirmingDelete(false)}
+            >
+              {tc('action.cancel')}
+            </Button>
+            <Button
+              size="sm"
+              variant="danger"
+              disabled={deleting}
+              onClick={() => void confirmDelete()}
+            >
+              {t('message.deleteTurn.confirm')}
+            </Button>
+          </div>
+        </div>
+        <p className="mt-1.5 text-[12.5px] leading-relaxed text-muted">
+          {t('message.deleteTurn.description')}
+        </p>
+      </div>
+    )
+  }
+
+  return (
+    <div
+      data-testid="user-message-actions"
+      className={cn(
+        'mt-1 flex items-center justify-end gap-0.5 opacity-0 pointer-events-none transition-opacity',
+        'group-hover/user-turn:opacity-100 group-hover/user-turn:pointer-events-auto',
+        'group-focus-within/user-turn:opacity-100 group-focus-within/user-turn:pointer-events-auto',
+      )}
+    >
+      <IconButton label={t('message.edit')} size="icon-sm" disabled={!canAct} onClick={onEdit}>
+        <Pencil />
+      </IconButton>
+      <IconButton
+        label={copied ? t('message.copied') : t('message.copyUser')}
+        size="icon-sm"
+        disabled={!canAct || text === ''}
+        onClick={() => void copy(text)}
+      >
+        {copied ? <Check className="text-ok" /> : <Copy />}
+      </IconButton>
+      <IconButton
+        label={t('message.deleteTurn')}
+        size="icon-sm"
+        disabled={!canAct}
+        className={cn('hover:bg-danger-soft hover:text-danger')}
+        onClick={() => setConfirmingDelete(true)}
+      >
+        <Trash2 />
+      </IconButton>
+    </div>
+  )
+}
+
 /** 用户消息：气泡，以及“编辑并重发”。 */
 export function UserMessage({
   message,
@@ -306,6 +404,7 @@ export function UserMessage({
   const { t } = useTranslation('session')
   const canRewind = useCanRestore(view)
   const editMessage = useSessionStore((s) => s.editMessage)
+  const deleteTurn = useSessionStore((s) => s.deleteTurn)
   const agents = useSessionStore((s) => s.agents) ?? []
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
@@ -403,28 +502,31 @@ export function UserMessage({
         </div>
       ) : (
         <div
-          data-message-id={message.messageId}
-          className="max-w-[78%] rounded-[10px] bg-sunk2 px-3.5 py-2.5 text-fg shadow-1"
+          data-testid="user-turn-hover"
+          className="group/user-turn flex w-full max-w-[78%] flex-col items-stretch"
         >
-          <UserContent
-            parts={message.content}
-            mentions={message.mentions ?? []}
-            skills={message.skills ?? []}
-            agents={message.agents ?? []}
-            onOpenFile={onOpenFile}
-          />
-        </div>
-      )}
-      {canEdit && !editing && (
-        <div className="mt-1 flex items-center gap-0.5">
-          <IconButton
-            label={t('message.edit')}
-            size="icon-sm"
-            disabled={!canRewind}
-            onClick={startEditing}
+          <div
+            data-message-id={message.messageId}
+            className="rounded-[10px] bg-sunk2 px-3.5 py-2.5 text-fg shadow-1"
           >
-            <Pencil />
-          </IconButton>
+            <UserContent
+              parts={message.content}
+              mentions={message.mentions ?? []}
+              skills={message.skills ?? []}
+              agents={message.agents ?? []}
+              onOpenFile={onOpenFile}
+            />
+          </div>
+          {canEdit && (
+            <UserMessageActions
+              text={textOf(message.content)}
+              canAct={canRewind}
+              onEdit={startEditing}
+              onDelete={async () => {
+                await deleteTurn(message.messageId)
+              }}
+            />
+          )}
         </div>
       )}
       <RewindDialog

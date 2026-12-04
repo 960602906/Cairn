@@ -1853,6 +1853,74 @@ describe('edit and regenerate (ADR-0046)', () => {
     expect(resent?.payload).toMatchObject({ content: text('第二轮') })
   })
 
+  it('编辑第一条用户消息时同步临时自动标题', async () => {
+    const { manager, sessionId, user1 } = await twoTurns()
+    service.publish([
+      {
+        v: 1,
+        sessionId,
+        runId: sessionId,
+        ts: clock,
+        type: 'session.renamed',
+        payload: { title: '第一轮', source: 'auto' },
+      },
+    ])
+    storage.sessions.rename(sessionId, '第一轮')
+    manager.editMessage({
+      sessionId,
+      messageId: user1.payload.messageId,
+      content: text('8+5'),
+    })
+    expect(storage.sessions.get(sessionId)?.title).toBe('8+5')
+    const renamed = published.filter((event) => event.type === 'session.renamed').at(-1)
+    expect(renamed?.payload).toEqual({ title: '8+5', source: 'auto' })
+    await flush()
+  })
+
+  it('回退后续轮次时不改已有的自动标题', async () => {
+    const { manager, sessionId, user2 } = await twoTurns()
+    service.publish([
+      {
+        v: 1,
+        sessionId,
+        runId: sessionId,
+        ts: clock,
+        type: 'session.renamed',
+        payload: { title: '第一轮', source: 'auto' },
+      },
+    ])
+    storage.sessions.rename(sessionId, '第一轮')
+    manager.deleteTurn({ sessionId, messageId: user2.payload.messageId })
+    expect(storage.sessions.get(sessionId)?.title).toBe('第一轮')
+  })
+
+  it('删除本轮：回退对话，停掉宿主，不再发新消息', async () => {
+    const { manager, hosts, sessionId, user2 } = await twoTurns()
+    const beforeUsers = published.filter((event) => event.type === 'message.user').length
+    manager.deleteTurn({ sessionId, messageId: user2.payload.messageId })
+    const rewound = published.filter((event) => event.type === 'conversation.rewound').at(-1)
+    expect(rewound?.payload).toEqual({ fromSeq: user2.seq, reason: 'delete' })
+    expect(published.filter((event) => event.type === 'message.user')).toHaveLength(beforeUsers)
+
+    await flush()
+    expect(hosts[0]?.stop).toHaveBeenCalled()
+    expect(published.filter((event) => event.type === 'message.user')).toHaveLength(beforeUsers)
+  })
+
+  it('删除本轮：宿主已退出时也能回退', async () => {
+    const { manager, hosts, sessionId, user2 } = await twoTurns()
+    hosts[0]!.crash()
+    await flush()
+    expect(manager.activeSessions()).not.toContain(sessionId)
+
+    expect(() =>
+      manager.deleteTurn({ sessionId, messageId: user2.payload.messageId }),
+    ).not.toThrow()
+    expect(
+      published.filter((event) => event.type === 'conversation.rewound').at(-1)?.payload,
+    ).toEqual({ fromSeq: user2.seq, reason: 'delete' })
+  })
+
   it('运行中或目标不是轮次开头时拒绝回退', async () => {
     const { manager, hosts, sessionId, runId, user1 } = await twoTurns()
     manager.prompt({ sessionId, content: text('第三轮') })
@@ -1864,6 +1932,9 @@ describe('edit and regenerate (ADR-0046)', () => {
     expect(() => manager.regenerate({ sessionId, messageId: 'a1' })).toThrow(
       expect.objectContaining({ code: 'run.busy' }),
     )
+    expect(() => manager.deleteTurn({ sessionId, messageId: user1.payload.messageId })).toThrow(
+      expect.objectContaining({ code: 'run.busy' }),
+    )
     // 运行中再发一条会成为这一轮的引导；它不是轮次开头，结束后不能作为编辑起点。
     const steer = manager.prompt({ sessionId, content: text('补充') })
     finishTurn(sessionId, runId, 't3')
@@ -1873,6 +1944,12 @@ describe('edit and regenerate (ADR-0046)', () => {
     expect(() =>
       manager.editMessage({ sessionId, messageId: 'missing', content: text('x') }),
     ).toThrow(expect.objectContaining({ code: 'rpc.invalid_params' }))
+    expect(() => manager.deleteTurn({ sessionId, messageId: steer.messageId })).toThrow(
+      expect.objectContaining({ code: 'rpc.invalid_params' }),
+    )
+    expect(() => manager.deleteTurn({ sessionId, messageId: 'missing' })).toThrow(
+      expect.objectContaining({ code: 'rpc.invalid_params' }),
+    )
     expect(hosts.length).toBeGreaterThan(0)
   })
 })
@@ -2384,6 +2461,40 @@ describe('goal mode (ADR-0047)', () => {
     expect(
       published.filter((event) => event.type === 'message.user').at(-1)?.payload,
     ).not.toHaveProperty('origin')
+  })
+
+  it('pauses the goal when the user deletes a turn', async () => {
+    const { manager, sessionId, hosts, goal } = await started()
+    const host = hosts[0]!
+    startTurn(sessionId, host.runId, 't1')
+    finishTurn(sessionId, host.runId, 't1')
+    await flush()
+    const later = manager.prompt({ sessionId, content: text('换个文件先看') })
+    await flush()
+    startTurn(sessionId, host.runId, 't2', false)
+    finishTurn(sessionId, host.runId, 't2')
+    await flush()
+    const target = published.find(
+      (event) => event.type === 'message.user' && event.payload.messageId === later.messageId,
+    )
+    expect(target).toBeDefined()
+
+    manager.deleteTurn({ sessionId, messageId: later.messageId })
+
+    expect(published.filter((event) => event.type === 'conversation.rewound').at(-1)).toMatchObject(
+      { payload: { fromSeq: target?.seq, reason: 'delete' } },
+    )
+    expect(published.filter((event) => event.type === 'goal.paused').at(-1)).toMatchObject({
+      payload: { goalId: goal.goalId, reason: 'rewind', detail: 'delete' },
+    })
+    await flush()
+    await flush()
+    expect(manager.goalView(sessionId)).toMatchObject({
+      status: 'paused',
+      pauseReason: 'rewind',
+      pauseDetail: 'delete',
+    })
+    expect(host.stop).toHaveBeenCalled()
   })
 
   it('never steers a goal continuation into a running turn', async () => {

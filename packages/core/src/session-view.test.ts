@@ -1993,6 +1993,49 @@ describe('conversation.rewound', () => {
     expect(rootRun(rewound)?.turn).toBeUndefined()
   })
 
+  it('keeps title until a later session.renamed updates the projection after rewind', () => {
+    const ev = stream()
+    const t1 = { turnId: 't1' }
+    const t2 = { turnId: 't2' }
+    const events: EventEnvelope[] = [
+      ev('session.created', {
+        projectId: 'p1',
+        projectPath: '/code/demo',
+        workspacePath: '/code/demo',
+        title: '',
+      }),
+      ev('run.created', {
+        agent: { id: 'builtin.coder', version: 1 },
+        model,
+        mode: 'interactive',
+        limits,
+      }),
+      ev('message.user', { messageId: 'u1', content: text('第一轮') }, t1),
+      ev('turn.started', {}, t1),
+      ev('message.assistant.completed', { messageId: 'a1', content: text('回复一'), model }, t1),
+      ev('turn.completed', { durationMs: 10 }, t1),
+      ev('message.user', { messageId: 'u2', content: text('第二轮') }, t2),
+      ev('turn.started', {}, t2),
+      ev('message.assistant.completed', { messageId: 'a2', content: text('回复二'), model }, t2),
+      ev('turn.completed', { durationMs: 20 }, t2),
+    ]
+    const autoTitled = reduceSession(
+      reduceAll(events),
+      ev('session.renamed', { title: '旧标题', source: 'auto' }),
+    )
+    const fromSeq = autoTitled.messages.find((message) => message.messageId === 'u2')!.seq
+    const rewound = reduceSession(
+      autoTitled,
+      ev('conversation.rewound', { fromSeq, reason: 'edit' }),
+    )
+    expect(rewound.info?.title).toBe('旧标题')
+    const retitled = reduceSession(
+      rewound,
+      ev('session.renamed', { title: '临时标题', source: 'auto' }),
+    )
+    expect(retitled.info?.title).toBe('临时标题')
+  })
+
   it('回退时丢掉回退点及之后的团队变化记录', () => {
     const ev = stream()
     const view = reduceAll([

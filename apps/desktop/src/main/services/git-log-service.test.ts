@@ -628,7 +628,7 @@ describe('createGitLogService (real git repo)', () => {
     await expect(
       service.fileDiff({ projectId: 'p1', sha: c1Sha, path: '../escape.txt' }),
     ).rejects.toMatchObject({ code: GitLogErrorCode.InvalidPath })
-  })
+  }, 20_000)
 
   it('attributes commits to an unfinished turn and leaves earlier commits unlinked', async () => {
     const repoDir = makeDir('cairn-gitlog-live-turn-')

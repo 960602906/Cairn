@@ -268,6 +268,8 @@ export interface SessionActions {
   ): Promise<boolean>
   /** 重新生成这一轮的回复：回退这一轮并按原输入重新开始。失败时返回 false。 */
   regenerate(messageId: string): Promise<boolean>
+  /** 删除这一轮：移除用户消息与助手回复，不自动恢复工作区文件。失败时返回 false。 */
+  deleteTurn(messageId: string): Promise<boolean>
   /**
    * 新建目标并立即开始第一轮（ADR-0047）；失败时返回错误码。
    * `prompt` 是第一轮用户消息；省略时用 `condition`。

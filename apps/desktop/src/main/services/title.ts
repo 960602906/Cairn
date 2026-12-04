@@ -65,6 +65,47 @@ function textOf(content: readonly ContentPart[]): string {
   return content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('')
 }
 
+/** 与 `rebuildHistory` 相同：跳过被 `conversation.rewound` 丢掉的事件。 */
+export function effectivePersistedEvents(
+  events: readonly PersistedEvent[],
+): readonly PersistedEvent[] {
+  const rewinds = events.filter(
+    (event): event is PersistedEvent & { type: 'conversation.rewound' } =>
+      event.type === 'conversation.rewound',
+  )
+  const isRewound = (seq: number) =>
+    rewinds.some((rewind) => seq >= rewind.payload.fromSeq && seq < rewind.seq)
+  return events.filter((event) => event.type !== 'conversation.rewound' && !isRewound(event.seq))
+}
+
+/** 用户改过标题，或创建时就有非空标题：不再自动改标题。 */
+export function autoTitleBlocked(events: readonly PersistedEvent[]): boolean {
+  for (const event of events) {
+    if (event.type === 'session.created' && event.payload.title.trim() !== '') return true
+    if (event.type === 'session.renamed' && event.payload.source !== 'auto') return true
+  }
+  return false
+}
+
+/** 回退点落在第一条用户消息或更早时，需要同步自动标题（用户未锁定时）。 */
+export function shouldSyncAutoTitleOnRewind(
+  events: readonly PersistedEvent[],
+  fromSeq: number,
+): boolean {
+  if (autoTitleBlocked(events)) return false
+  const users = events.filter((event) => event.type === 'message.user')
+  if (users.length === 0) return false
+  const firstUserSeq = Math.min(...users.map((event) => event.seq))
+  return fromSeq <= firstUserSeq
+}
+
+/** 用当前有效历史里第一条用户消息生成临时自动标题（30 码位）；没有则返回空。 */
+export function provisionalAutoTitle(events: readonly PersistedEvent[]): string {
+  const user = effectivePersistedEvents(events).find((event) => event.type === 'message.user')
+  if (user === undefined || user.type !== 'message.user') return ''
+  return normalizeTitle(textOf(user.payload.content))
+}
+
 /**
  * 是否该为这个会话生成标题。
  *
@@ -73,35 +114,53 @@ function textOf(content: readonly ContentPart[]): string {
  * （用户改过，含改成空标题），也不生成。
  */
 export function autoTitleInput(events: readonly PersistedEvent[]): AutoTitleInput | undefined {
-  let title = ''
-  let manual = false
+  if (autoTitleBlocked(events)) return undefined
   let model: ModelRef | undefined
-  let firstTurnId: string | undefined
+  let firstStartedTurnId: string | undefined
+  let firstUserSeq: number | undefined
+  let firstUserTurnId: string | undefined
+  let firstTurnAfterUser: string | undefined
+  const failedTurns = new Set<string>()
   const completed: { turnId: string; runId: string }[] = []
   const users: string[] = []
+  const usersByTurn = new Map<string, string>()
   const assistants = new Map<string, string[]>()
 
-  for (const event of events) {
+  const effective = effectivePersistedEvents(events)
+  for (const event of effective) {
     switch (event.type) {
       case 'session.created':
-        title = event.payload.title
         model = event.payload.model
-        break
-      case 'session.renamed':
-        title = event.payload.title
-        if (event.payload.source !== 'auto') manual = true
         break
       case 'session.model.changed':
         model = event.payload.model
         break
       case 'turn.started':
-        if (firstTurnId === undefined && event.turnId) firstTurnId = event.turnId
+        if (firstStartedTurnId === undefined && event.turnId) firstStartedTurnId = event.turnId
+        // 真实事件里 message.user 没有 turnId：它属于之后第一个开始的轮次。
+        if (
+          firstTurnAfterUser === undefined &&
+          firstUserSeq !== undefined &&
+          event.seq > firstUserSeq &&
+          event.turnId
+        ) {
+          firstTurnAfterUser = event.turnId
+        }
+        break
+      case 'turn.failed':
+      case 'turn.aborted':
+        if (event.turnId) failedTurns.add(event.turnId)
         break
       case 'turn.completed':
         if (event.turnId) completed.push({ turnId: event.turnId, runId: event.runId })
         break
       case 'message.user':
         users.push(textOf(event.payload.content))
+        if (firstUserSeq === undefined) {
+          firstUserSeq = event.seq
+          if (event.turnId) firstUserTurnId = event.turnId
+        }
+        if (event.turnId) usersByTurn.set(event.turnId, textOf(event.payload.content))
         break
       case 'message.assistant.completed':
         if (event.turnId) {
@@ -115,26 +174,23 @@ export function autoTitleInput(events: readonly PersistedEvent[]): AutoTitleInpu
     }
   }
 
+  // 用户消息事件本身不带 turnId（turn 由随后的 turn.started 标识），所以优先用第一个
+  // 开始的、位于它之后的轮次；只有在没有 turn.started 的旧数据里才退回消息上携带的 turnId。
+  const firstTurnId = firstUserTurnId ?? firstTurnAfterUser ?? firstStartedTurnId
   const done = completed[0]
   if (!done || completed.length !== 1 || done.turnId !== firstTurnId) return undefined
-  if (manual || title.trim() !== '') return undefined
-  const userText = users.find((text) => text.trim() !== '')
+  if (
+    firstStartedTurnId !== undefined &&
+    failedTurns.has(firstStartedTurnId) &&
+    done.turnId !== firstStartedTurnId
+  ) {
+    return undefined
+  }
+  const userText = usersByTurn.get(done.turnId) ?? users.find((text) => text.trim() !== '')
   const assistantText = (assistants.get(done.turnId) ?? [])
     .filter((text) => text.trim() !== '')
     .join('\n')
-  if (!userText || assistantText.trim() === '') return undefined
+  if (userText === undefined || userText.trim() === '' || assistantText.trim() === '')
+    return undefined
   return { userText, assistantText, model, runId: done.runId, turnId: done.turnId }
-}
-
-/** 生成过程中用户改了标题（或标题已经不是空的）时，不再写入自动标题。 */
-export function autoTitleBlocked(events: readonly PersistedEvent[]): boolean {
-  let title = ''
-  for (const event of events) {
-    if (event.type === 'session.created') title = event.payload.title
-    if (event.type === 'session.renamed') {
-      title = event.payload.title
-      if (event.payload.source !== 'auto') return true
-    }
-  }
-  return title.trim() !== ''
 }
