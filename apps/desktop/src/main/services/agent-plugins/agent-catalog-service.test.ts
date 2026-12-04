@@ -193,6 +193,19 @@ describe('official agent catalog (ADR-0057)', () => {
     expect(plugins.list().plugins[0]?.id).toBe('agent-explorer')
   })
 
+  it('refuses same-version catalog reinstall when the plugin is already installed', async () => {
+    const text = AGENT_EXPLORER_PLUGIN_TEXT
+    const { catalog } = setup({
+      [`${FILES}index.json`]: JSON.stringify(index),
+      [`${FILES}agents/agent-explorer.json`]: text,
+    })
+    const preview = await catalog.preview({ id: 'agent-explorer' })
+    await catalog.install({ id: 'agent-explorer', sha256: preview.sha256 })
+    expect(await codeOf(catalog.install({ id: 'agent-explorer', sha256: preview.sha256 }))).toBe(
+      AgentCatalogErrorCode.AlreadyInstalled,
+    )
+  })
+
   it('refuses to install content that changed after the preview', async () => {
     const routes: Routes = {
       [`${FILES}index.json`]: JSON.stringify(index),

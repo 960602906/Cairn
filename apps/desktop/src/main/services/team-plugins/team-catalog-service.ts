@@ -20,6 +20,7 @@ import {
 import type { OfficialCatalogIndexSession } from '../official-catalog-index.js'
 import { OFFICIAL_PROVIDER_CATALOG } from '../official-catalog-index.js'
 import type { TeamPluginService } from './team-plugin-service.js'
+import { assertCatalogAllowsInstall, teamCatalogVersionSame } from '../catalog-install-guard.js'
 import { SafeFetchError, safeFetch } from '../safe-fetch.js'
 
 export const OFFICIAL_TEAM_CATALOG = OFFICIAL_PROVIDER_CATALOG
@@ -30,13 +31,14 @@ export const TeamCatalogErrorCode = {
   NotFound: 'teams.catalog.not_found',
   Changed: 'teams.catalog.changed',
   UnsupportedVersion: 'teams.catalog.unsupported_version',
+  AlreadyInstalled: 'teams.catalog.already_installed',
 } as const
 
 const TIMEOUT_MS = 15_000
 const INDEX_TTL_MS = 60_000
 
 export interface TeamCatalogServiceOptions {
-  readonly plugins: Pick<TeamPluginService, 'previewText' | 'installText'>
+  readonly plugins: Pick<TeamPluginService, 'list' | 'previewText' | 'installText'>
   readonly index: OfficialCatalogIndexSession
   readonly fetch?: typeof fetch
   readonly now?: () => number
@@ -221,6 +223,16 @@ export function createTeamCatalogService(options: TeamCatalogServiceOptions): Te
     },
 
     async install({ id, sha256: expected, replaceAgents }) {
+      const { entries: list } = await entries()
+      const entry = list.find((item) => item.id === id)
+      if (!entry) throw new RpcError(TeamCatalogErrorCode.NotFound, { id })
+      assertCatalogAllowsInstall({
+        list: () => options.plugins.list(),
+        id,
+        catalogVersion: entry.version,
+        sameVersion: teamCatalogVersionSame,
+        alreadyInstalledCode: TeamCatalogErrorCode.AlreadyInstalled,
+      })
       const { fetched, indexUrl } = await download(id)
       if (fetched.sha256 !== expected) throw new RpcError(TeamCatalogErrorCode.Changed, { id })
       const result = options.plugins.installText(

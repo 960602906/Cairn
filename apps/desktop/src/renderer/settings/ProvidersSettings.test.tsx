@@ -1494,11 +1494,12 @@ describe('ProvidersSettings', () => {
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: '安装 Acme Cloud？' })).toBeNull(),
     )
-    expect(await within(catalog).findByText('已安装')).toBeTruthy()
-    expect(within(catalog).getByRole('button', { name: '安装 Acme Cloud' }).textContent).toBe(
-      '重新安装',
-    )
-  })
+    await waitFor(() => {
+      const row = within(catalog).getByRole('button', { name: '安装 Acme Cloud' })
+      expect(row.textContent).toBe('已安装')
+      expect((row as HTMLButtonElement).disabled).toBe(true)
+    })
+  }, 20_000)
 
   it('shows an empty catalog and a failed catalog install', async () => {
     let empty = true

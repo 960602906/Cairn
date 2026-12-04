@@ -132,6 +132,8 @@ export function createInitialSessionState(): SessionState {
     settings: undefined,
     providerPlugins: undefined,
     themePlugins: undefined,
+    agentPlugins: undefined,
+    teamPlugins: undefined,
     appInfo: undefined,
     updateStatus: undefined,
     error: undefined,

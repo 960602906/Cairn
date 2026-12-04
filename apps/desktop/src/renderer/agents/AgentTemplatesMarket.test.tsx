@@ -27,6 +27,24 @@ const plugin: AgentPluginInfo = {
   description: 'Read-only exploration',
 }
 
+function renderMarket(
+  api: MainApi,
+  options?: { readonly installed?: readonly AgentPluginInfo[]; readonly onInstalled?: () => void },
+) {
+  const store = createSessionStore(api)
+  if (options?.installed) {
+    store.setState({ agentPlugins: { plugins: [...options.installed], skipped: [] } })
+  }
+  render(
+    <I18nextProvider i18n={i18n}>
+      <SessionStoreContext.Provider value={store}>
+        <AgentMarketButton onInstalled={options?.onInstalled ?? (() => undefined)} />
+      </SessionStoreContext.Provider>
+    </I18nextProvider>,
+  )
+  return store
+}
+
 describe('AgentTemplatesMarket', () => {
   it('renders origin badges', () => {
     render(
@@ -277,7 +295,7 @@ describe('AgentTemplatesMarket', () => {
     render(
       <I18nextProvider i18n={i18n}>
         <SessionStoreContext.Provider value={store}>
-          <AgentMarketButton installedAgents={[]} onInstalled={() => undefined} />
+          <AgentMarketButton onInstalled={() => undefined} />
         </SessionStoreContext.Provider>
       </I18nextProvider>,
     )
@@ -294,10 +312,11 @@ describe('AgentTemplatesMarket', () => {
       on: () => () => {},
     }
     const store = createSessionStore(api as unknown as MainApi)
+    store.setState({ agentPlugins: { plugins: [], skipped: [] } })
     render(
       <I18nextProvider i18n={i18n}>
         <SessionStoreContext.Provider value={store}>
-          <AgentMarketButton installedAgents={[]} onInstalled={() => undefined} />
+          <AgentMarketButton onInstalled={() => undefined} />
         </SessionStoreContext.Provider>
       </I18nextProvider>,
     )
@@ -350,30 +369,7 @@ describe('AgentTemplatesMarket', () => {
       }),
       on: () => () => {},
     }
-    const store = createSessionStore(api as unknown as MainApi)
-    render(
-      <I18nextProvider i18n={i18n}>
-        <SessionStoreContext.Provider value={store}>
-          <AgentMarketButton
-            installedAgents={[
-              {
-                agentId: 'agent-explorer',
-                name: { 'en-US': 'Explorer' },
-                description: {},
-                source: 'official',
-                archived: false,
-                status: 'published',
-                version: 1,
-                hasDraft: false,
-                modelMode: 'inherit',
-                updatedAt: 1,
-              },
-            ]}
-            onInstalled={() => undefined}
-          />
-        </SessionStoreContext.Provider>
-      </I18nextProvider>,
-    )
+    renderMarket(api as unknown as MainApi, { installed: [plugin] })
     fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
     await waitFor(() => expect(screen.getByText('第三方插件')).toBeDefined())
     expect(screen.getByText('Other')).toBeDefined()
@@ -419,7 +415,7 @@ describe('AgentTemplatesMarket', () => {
     render(
       <I18nextProvider i18n={i18n}>
         <SessionStoreContext.Provider value={store}>
-          <AgentMarketButton installedAgents={[]} onInstalled={onInstalled} />
+          <AgentMarketButton onInstalled={onInstalled} />
         </SessionStoreContext.Provider>
       </I18nextProvider>,
     )
@@ -479,7 +475,7 @@ describe('AgentTemplatesMarket', () => {
     render(
       <I18nextProvider i18n={i18n}>
         <SessionStoreContext.Provider value={store}>
-          <AgentMarketButton installedAgents={[]} onInstalled={onInstalled} />
+          <AgentMarketButton onInstalled={onInstalled} />
         </SessionStoreContext.Provider>
       </I18nextProvider>,
     )
@@ -495,7 +491,7 @@ describe('AgentTemplatesMarket', () => {
     })
   })
 
-  it('shows reinstall when an installed plugin is up to date', async () => {
+  it('shows installed state when a plugin is already on this device', async () => {
     const api = {
       request: vi.fn(async (method: string) => {
         if (method === 'agentCatalog.list') {
@@ -517,33 +513,16 @@ describe('AgentTemplatesMarket', () => {
       }),
       on: () => () => {},
     }
-    const store = createSessionStore(api as unknown as MainApi)
-    render(
-      <I18nextProvider i18n={i18n}>
-        <SessionStoreContext.Provider value={store}>
-          <AgentMarketButton
-            installedAgents={[
-              {
-                agentId: 'agent-explorer',
-                name: { 'en-US': 'Explorer' },
-                description: {},
-                source: 'official',
-                archived: false,
-                status: 'published',
-                version: 1,
-                hasDraft: false,
-                modelMode: 'inherit',
-                updatedAt: 1,
-              },
-            ]}
-            onInstalled={() => undefined}
-          />
-        </SessionStoreContext.Provider>
-      </I18nextProvider>,
-    )
+    renderMarket(api as unknown as MainApi, { installed: [plugin] })
     fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
-    await waitFor(() => expect(screen.getByText('已安装')).toBeDefined())
-    expect(screen.getByRole('button', { name: '安装 Explorer' }).textContent).toContain('重新安装')
+    await waitFor(() => expect(screen.getAllByText('已安装').length).toBeGreaterThan(0))
+    const rowButton = screen.getByRole('button', { name: '安装 Explorer' })
+    expect(rowButton.textContent).toContain('已安装')
+    expect((rowButton as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(rowButton)
+    await waitFor(() =>
+      expect(api.request).not.toHaveBeenCalledWith('agentCatalog.preview', expect.anything()),
+    )
   })
 
   it('renders catalog row icons in the market dialog', async () => {
@@ -572,7 +551,7 @@ describe('AgentTemplatesMarket', () => {
     render(
       <I18nextProvider i18n={i18n}>
         <SessionStoreContext.Provider value={store}>
-          <AgentMarketButton installedAgents={[]} onInstalled={() => undefined} />
+          <AgentMarketButton onInstalled={() => undefined} />
         </SessionStoreContext.Provider>
       </I18nextProvider>,
     )
@@ -582,7 +561,7 @@ describe('AgentTemplatesMarket', () => {
     )
   })
 
-  it('filters catalog by description and id and ignores imported installs for badges', async () => {
+  it('filters catalog by description and id', async () => {
     const api = {
       request: vi.fn(async (method: string) => {
         if (method === 'agentCatalog.list') {
@@ -610,30 +589,7 @@ describe('AgentTemplatesMarket', () => {
       }),
       on: () => () => {},
     }
-    const store = createSessionStore(api as unknown as MainApi)
-    render(
-      <I18nextProvider i18n={i18n}>
-        <SessionStoreContext.Provider value={store}>
-          <AgentMarketButton
-            installedAgents={[
-              {
-                agentId: 'agent-explorer',
-                name: { 'en-US': 'Explorer' },
-                description: {},
-                source: 'imported',
-                archived: false,
-                status: 'published',
-                version: 1,
-                hasDraft: false,
-                modelMode: 'inherit',
-                updatedAt: 1,
-              },
-            ]}
-            onInstalled={() => undefined}
-          />
-        </SessionStoreContext.Provider>
-      </I18nextProvider>,
-    )
+    renderMarket(api as unknown as MainApi)
     fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
     await waitFor(() => expect(screen.getByText('Explorer')).toBeDefined())
     expect(screen.queryByText('已安装')).toBeNull()
@@ -679,30 +635,9 @@ describe('AgentTemplatesMarket', () => {
       }),
       on: () => () => {},
     }
-    const store = createSessionStore(api as unknown as MainApi)
-    render(
-      <I18nextProvider i18n={i18n}>
-        <SessionStoreContext.Provider value={store}>
-          <AgentMarketButton
-            installedAgents={[
-              {
-                agentId: 'agent-explorer',
-                name: { 'en-US': 'Explorer' },
-                description: {},
-                source: 'official',
-                archived: false,
-                status: 'published',
-                version: 1,
-                hasDraft: false,
-                modelMode: 'inherit',
-                updatedAt: 1,
-              },
-            ]}
-            onInstalled={() => undefined}
-          />
-        </SessionStoreContext.Provider>
-      </I18nextProvider>,
-    )
+    renderMarket(api as unknown as MainApi, {
+      installed: [{ ...plugin, version: '1.0.0' }],
+    })
     fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
     await waitFor(() => expect(screen.getByText('第三方插件')).toBeDefined())
     expect(screen.getByText(/由各自作者维护/)).toBeDefined()
@@ -736,7 +671,7 @@ describe('AgentTemplatesMarket', () => {
     render(
       <I18nextProvider i18n={i18n}>
         <SessionStoreContext.Provider value={store}>
-          <AgentMarketButton installedAgents={[]} onInstalled={() => undefined} />
+          <AgentMarketButton onInstalled={() => undefined} />
         </SessionStoreContext.Provider>
       </I18nextProvider>,
     )
@@ -771,7 +706,7 @@ describe('AgentTemplatesMarket', () => {
     render(
       <I18nextProvider i18n={i18n}>
         <SessionStoreContext.Provider value={store}>
-          <AgentMarketButton installedAgents={[]} onInstalled={() => undefined} />
+          <AgentMarketButton onInstalled={() => undefined} />
         </SessionStoreContext.Provider>
       </I18nextProvider>,
     )

@@ -19,6 +19,7 @@ import {
 import type { OfficialCatalogIndexSession } from './official-catalog-index.js'
 import { OFFICIAL_PROVIDER_CATALOG } from './official-catalog-index.js'
 import { ProviderCatalogErrorCode } from './provider-catalog-service.js'
+import { assertCatalogAllowsInstall, exactCatalogVersionSame } from './catalog-install-guard.js'
 import { SafeFetchError, safeFetch } from './safe-fetch.js'
 import type { ThemePluginService } from './theme-plugin-service.js'
 
@@ -26,7 +27,7 @@ const TIMEOUT_MS = 15_000
 const INDEX_TTL_MS = 60_000
 
 export interface ThemeCatalogServiceOptions {
-  readonly plugins: Pick<ThemePluginService, 'previewText' | 'installText'>
+  readonly plugins: Pick<ThemePluginService, 'list' | 'previewText' | 'installText'>
   readonly index: OfficialCatalogIndexSession
   readonly fetch?: typeof fetch
   readonly now?: () => number
@@ -197,6 +198,16 @@ export function createThemeCatalogService(
     },
 
     async install({ id, sha256: expected }) {
+      const { entries: list } = await entries()
+      const entry = list.find((item) => item.id === id)
+      if (!entry) throw new RpcError(ProviderCatalogErrorCode.NotFound, { id })
+      assertCatalogAllowsInstall({
+        list: () => options.plugins.list(),
+        id,
+        catalogVersion: entry.version,
+        sameVersion: exactCatalogVersionSame,
+        alreadyInstalledCode: ProviderCatalogErrorCode.AlreadyInstalled,
+      })
       const { fetched, indexUrl } = await download(id)
       if (fetched.sha256 !== expected) {
         throw new RpcError(ProviderCatalogErrorCode.Changed, { id })

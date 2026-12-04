@@ -1,14 +1,7 @@
 /**
  * Agent 模板插件市场（ADR-0057）：官方目录浏览、预览与本地 JSON 安装。
  */
-import { agentPluginPublishedVersion } from '@cairn/core'
-import type {
-  AgentCatalogItem,
-  AgentPluginInfo,
-  AgentSummary,
-  ErrorInfo,
-  LocalizedText,
-} from '@cairn/protocol'
+import type { AgentCatalogItem, AgentPluginInfo, ErrorInfo, LocalizedText } from '@cairn/protocol'
 import {
   Bot,
   ExternalLink,
@@ -18,12 +11,13 @@ import {
   ShieldCheck,
   TriangleAlert,
 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   PluginCatalogMarket,
   type PluginCatalogMarketLabels,
 } from '../catalog/PluginCatalogMarket.js'
+import { agentCatalogVersionSame, catalogRowAction } from '../catalog/catalog-install-state.js'
 import { hostOf } from '../settings/providers-model.js'
 import { useErrorText } from '../settings/providers/shared.js'
 import { useSessionStore } from '../store-context.js'
@@ -276,29 +270,24 @@ function filterCatalogItems(
   })
 }
 
-export function AgentMarketButton({
-  installedAgents,
-  onInstalled,
-}: {
-  readonly installedAgents: readonly AgentSummary[]
-  readonly onInstalled: () => void
-}) {
+export function AgentMarketButton({ onInstalled }: { readonly onInstalled: () => void }) {
   const { t, i18n } = useTranslation('agents')
   const errorText = useErrorText()
   const load = useSessionStore((s) => s.loadAgentCatalog)
+  const loadInstalled = useSessionStore((s) => s.loadAgentPlugins)
+  const installedPlugins = useSessionStore((s) => s.agentPlugins)
   const previewPlugin = useSessionStore((s) => s.previewAgentCatalogPlugin)
   const installPlugin = useSessionStore((s) => s.installAgentCatalogPlugin)
   const [preview, setPreview] = useState<AgentPluginPreview>()
   const [dialogError, setDialogError] = useState<ErrorInfo>()
 
+  useEffect(() => {
+    if (installedPlugins === undefined) void loadInstalled()
+  }, [installedPlugins, loadInstalled])
+
   const installedById = useMemo(
-    () =>
-      new Map(
-        installedAgents
-          .filter((agent) => agent.source !== 'user' && agent.source !== 'imported')
-          .map((agent) => [agent.agentId, agent]),
-      ),
-    [installedAgents],
+    () => new Map((installedPlugins?.plugins ?? []).map((plugin) => [plugin.id, plugin])),
+    [installedPlugins],
   )
 
   const labels: PluginCatalogMarketLabels = {
@@ -320,6 +309,9 @@ export function AgentMarketButton({
 
   const show = async (item: AgentCatalogItem) => {
     setDialogError(undefined)
+    const installed = installedById.get(item.id)
+    const action = catalogRowAction(installed, item.version, agentCatalogVersionSame)
+    if (action === 'installed') return
     const outcome = await previewPlugin(item.id)
     if (!outcome.ok) {
       setDialogError(outcome.error)
@@ -385,10 +377,7 @@ export function AgentMarketButton({
         renderRow={(item, { busy, onAction }) => {
           const current = installedById.get(item.id)
           const name = localized(item.name, i18n.language, item.id)
-          const update =
-            current !== undefined &&
-            item.version !== undefined &&
-            agentPluginPublishedVersion(item.version) !== current.version
+          const action = catalogRowAction(current, item.version, agentCatalogVersionSame)
           const group = item.source
           return (
             <div className="flex items-center gap-2.5 rounded-[9px] bg-sunk px-2.5 py-2">
@@ -402,9 +391,9 @@ export function AgentMarketButton({
                     </span>
                   )}
                   {group === 'official' && <AgentOriginBadge source="official" />}
-                  {current !== undefined && (
+                  {action !== 'install' && (
                     <Badge tone="paper" size="xs">
-                      {update ? t('catalog.update') : t('catalog.installed')}
+                      {action === 'update' ? t('catalog.update') : t('catalog.installed')}
                     </Badge>
                   )}
                 </span>
@@ -417,16 +406,16 @@ export function AgentMarketButton({
               </span>
               <Button
                 size="sm"
-                disabled={busy}
+                disabled={busy || action === 'installed'}
                 aria-label={t('catalog.details', { name })}
-                onClick={onAction}
+                onClick={action === 'installed' ? undefined : onAction}
               >
                 {busy && <Spinner />}
-                {current === undefined
+                {action === 'install'
                   ? t('catalog.install')
-                  : update
+                  : action === 'update'
                     ? t('catalog.updateAction')
-                    : t('catalog.reinstall')}
+                    : t('catalog.installed')}
               </Button>
             </div>
           )

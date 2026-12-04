@@ -19,6 +19,7 @@ import {
 import type { OfficialCatalogIndexSession } from '../official-catalog-index.js'
 import { OFFICIAL_PROVIDER_CATALOG } from '../official-catalog-index.js'
 import type { AgentPluginService } from './agent-plugin-service.js'
+import { assertCatalogAllowsInstall, agentCatalogVersionSame } from '../catalog-install-guard.js'
 import { SafeFetchError, safeFetch } from '../safe-fetch.js'
 
 export const OFFICIAL_AGENT_CATALOG = OFFICIAL_PROVIDER_CATALOG
@@ -29,13 +30,14 @@ export const AgentCatalogErrorCode = {
   NotFound: 'agents.catalog.not_found',
   Changed: 'agents.catalog.changed',
   UnsupportedVersion: 'agents.catalog.unsupported_version',
+  AlreadyInstalled: 'agents.catalog.already_installed',
 } as const
 
 const TIMEOUT_MS = 15_000
 const INDEX_TTL_MS = 60_000
 
 export interface AgentCatalogServiceOptions {
-  readonly plugins: Pick<AgentPluginService, 'previewText' | 'installText'>
+  readonly plugins: Pick<AgentPluginService, 'list' | 'previewText' | 'installText'>
   readonly index: OfficialCatalogIndexSession
   readonly fetch?: typeof fetch
   readonly now?: () => number
@@ -220,6 +222,16 @@ export function createAgentCatalogService(
     },
 
     async install({ id, sha256: expected }) {
+      const { entries: list } = await entries()
+      const entry = list.find((item) => item.id === id)
+      if (!entry) throw new RpcError(AgentCatalogErrorCode.NotFound, { id })
+      assertCatalogAllowsInstall({
+        list: () => options.plugins.list(),
+        id,
+        catalogVersion: entry.version,
+        sameVersion: agentCatalogVersionSame,
+        alreadyInstalledCode: AgentCatalogErrorCode.AlreadyInstalled,
+      })
       const { fetched, indexUrl } = await download(id)
       if (fetched.sha256 !== expected) throw new RpcError(AgentCatalogErrorCode.Changed, { id })
       const result = options.plugins.installText(fetched.text, {

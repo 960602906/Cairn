@@ -29,6 +29,7 @@ import {
 import type { OfficialCatalogIndexSession } from './official-catalog-index.js'
 import { OFFICIAL_PROVIDER_CATALOG } from './official-catalog-index.js'
 import type { ProviderPluginService } from './provider-plugin-service.js'
+import { assertCatalogAllowsInstall, exactCatalogVersionSame } from './catalog-install-guard.js'
 import { SafeFetchError, safeFetch } from './safe-fetch.js'
 
 export { OFFICIAL_CATALOG_SOURCES, OFFICIAL_PROVIDER_CATALOG } from './official-catalog-index.js'
@@ -39,6 +40,7 @@ export const ProviderCatalogErrorCode = {
   NotFound: 'providers.catalog.not_found',
   Changed: 'providers.catalog.changed',
   UnsupportedVersion: 'providers.catalog.unsupported_version',
+  AlreadyInstalled: 'providers.catalog.already_installed',
 } as const
 
 const TIMEOUT_MS = 15_000
@@ -46,7 +48,7 @@ const TIMEOUT_MS = 15_000
 const INDEX_TTL_MS = 60_000
 
 export interface ProviderCatalogServiceOptions {
-  readonly plugins: Pick<ProviderPluginService, 'previewText' | 'installText'>
+  readonly plugins: Pick<ProviderPluginService, 'list' | 'previewText' | 'installText'>
   readonly index: OfficialCatalogIndexSession
   readonly fetch?: typeof fetch
   readonly now?: () => number
@@ -218,6 +220,16 @@ export function createProviderCatalogService(
     },
 
     async install({ id, sha256: expected }) {
+      const { entries: list } = await entries()
+      const entry = list.find((item) => item.id === id)
+      if (!entry) throw new RpcError(ProviderCatalogErrorCode.NotFound, { id })
+      assertCatalogAllowsInstall({
+        list: () => options.plugins.list(),
+        id,
+        catalogVersion: entry.version,
+        sameVersion: exactCatalogVersionSame,
+        alreadyInstalledCode: ProviderCatalogErrorCode.AlreadyInstalled,
+      })
       const { fetched, indexUrl } = await download(id)
       if (fetched.sha256 !== expected) throw new RpcError(ProviderCatalogErrorCode.Changed, { id })
       const result = options.plugins.installText(fetched.text, {

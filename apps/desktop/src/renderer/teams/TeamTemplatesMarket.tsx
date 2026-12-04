@@ -1,9 +1,7 @@
 /**
  * 团队模板插件市场（ADR-0056）：官方目录浏览、预览与本地 JSON 安装。
  */
-import { teamPluginPublishedVersion } from '@cairn/core'
 import type {
-  AgentTeamSummary,
   ErrorInfo,
   LocalizedText,
   PluginOrigin,
@@ -21,12 +19,13 @@ import {
   TriangleAlert,
   UsersRound,
 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   PluginCatalogMarket,
   type PluginCatalogMarketLabels,
 } from '../catalog/PluginCatalogMarket.js'
+import { catalogRowAction, teamCatalogVersionSame } from '../catalog/catalog-install-state.js'
 import { localized, resolveAgentName } from '../agents/model.js'
 import { hostOf } from '../settings/providers-model.js'
 import { useErrorText } from '../settings/providers/shared.js'
@@ -335,27 +334,24 @@ function filterCatalogItems(
   })
 }
 
-export function TeamMarketButton({
-  installedTeams,
-  onInstalled,
-}: {
-  readonly installedTeams: readonly AgentTeamSummary[]
-  readonly onInstalled: () => void
-}) {
+export function TeamMarketButton({ onInstalled }: { readonly onInstalled: () => void }) {
   const { t, i18n } = useTranslation('teams')
   const errorText = useErrorText()
   const load = useSessionStore((s) => s.loadTeamCatalog)
+  const loadInstalled = useSessionStore((s) => s.loadTeamPlugins)
+  const installedPlugins = useSessionStore((s) => s.teamPlugins)
   const previewPlugin = useSessionStore((s) => s.previewTeamCatalogPlugin)
   const installPlugin = useSessionStore((s) => s.installTeamCatalogPlugin)
   const [preview, setPreview] = useState<TeamPluginPreview>()
   const [dialogError, setDialogError] = useState<ErrorInfo>()
 
+  useEffect(() => {
+    if (installedPlugins === undefined) void loadInstalled()
+  }, [installedPlugins, loadInstalled])
+
   const installedById = useMemo(
-    () =>
-      new Map(
-        installedTeams.filter((team) => team.source !== 'user').map((team) => [team.teamId, team]),
-      ),
-    [installedTeams],
+    () => new Map((installedPlugins?.plugins ?? []).map((plugin) => [plugin.id, plugin])),
+    [installedPlugins],
   )
 
   const labels: PluginCatalogMarketLabels = {
@@ -377,6 +373,9 @@ export function TeamMarketButton({
 
   const show = async (item: TeamCatalogItem) => {
     setDialogError(undefined)
+    const installed = installedById.get(item.id)
+    const action = catalogRowAction(installed, item.version, teamCatalogVersionSame)
+    if (action === 'installed') return
     const outcome = await previewPlugin(item.id)
     if (!outcome.ok) {
       setDialogError(outcome.error)
@@ -443,10 +442,7 @@ export function TeamMarketButton({
         renderRow={(item, { busy, onAction }) => {
           const current = installedById.get(item.id)
           const name = localized(item.name, i18n.language, item.id)
-          const update =
-            current !== undefined &&
-            item.version !== undefined &&
-            teamPluginPublishedVersion(item.version) !== current.version
+          const action = catalogRowAction(current, item.version, teamCatalogVersionSame)
           const group = item.source
           return (
             <div className="flex items-center gap-2.5 rounded-[9px] bg-sunk px-2.5 py-2">
@@ -460,9 +456,9 @@ export function TeamMarketButton({
                     </span>
                   )}
                   {group === 'official' && <TeamOriginBadge source="official" />}
-                  {current !== undefined && (
+                  {action !== 'install' && (
                     <Badge tone="paper" size="xs">
-                      {update ? t('catalog.update') : t('catalog.installed')}
+                      {action === 'update' ? t('catalog.update') : t('catalog.installed')}
                     </Badge>
                   )}
                 </span>
@@ -475,16 +471,16 @@ export function TeamMarketButton({
               </span>
               <Button
                 size="sm"
-                disabled={busy}
+                disabled={busy || action === 'installed'}
                 aria-label={t('catalog.details', { name })}
-                onClick={onAction}
+                onClick={action === 'installed' ? undefined : onAction}
               >
                 {busy && <Spinner />}
-                {current === undefined
+                {action === 'install'
                   ? t('catalog.install')
-                  : update
+                  : action === 'update'
                     ? t('catalog.updateAction')
-                    : t('catalog.reinstall')}
+                    : t('catalog.installed')}
               </Button>
             </div>
           )

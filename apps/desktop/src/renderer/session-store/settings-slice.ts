@@ -37,6 +37,8 @@ export type SettingsActionKeys =
   | 'installTeamCatalogPlugin'
   | 'pickTeamPlugin'
   | 'installTeamPlugin'
+  | 'loadAgentPlugins'
+  | 'loadTeamPlugins'
   | 'syncAgentCatalog'
   | 'loadAgentCatalog'
   | 'previewAgentCatalogPlugin'
@@ -196,7 +198,14 @@ export function createSettingsSlice({
       return outcome
     },
 
-    syncTeamCatalog: () => requestOutcome(() => api.request('teamCatalog.sync', {})),
+    async syncTeamCatalog() {
+      const outcome = await requestOutcome(() => api.request('teamCatalog.sync', {}))
+      if (outcome.ok) {
+        await get().refreshTeams(true)
+        await get().loadTeamPlugins()
+      }
+      return outcome
+    },
 
     loadTeamCatalog: (pin) =>
       requestOutcome(() => api.request('teamCatalog.list', pin ? { pin } : {})),
@@ -206,7 +215,10 @@ export function createSettingsSlice({
 
     async installTeamCatalogPlugin(id, sha256) {
       const outcome = await requestOutcome(() => api.request('teamCatalog.install', { id, sha256 }))
-      if (outcome.ok) await get().refreshTeams(true)
+      if (outcome.ok) {
+        await get().refreshTeams(true)
+        await get().loadTeamPlugins()
+      }
       return outcome
     },
 
@@ -216,11 +228,27 @@ export function createSettingsSlice({
       const outcome = await requestOutcome<TeamPluginInstall>(() =>
         api.request('teamPlugin.install', confirm ? { path, confirm } : { path }),
       )
-      if (outcome.ok && outcome.result.installed) await get().refreshTeams(true)
+      if (outcome.ok && outcome.result.installed) {
+        await get().refreshTeams(true)
+        await get().loadTeamPlugins()
+      }
       return outcome
     },
 
-    syncAgentCatalog: () => requestOutcome(() => api.request('agentCatalog.sync', {})),
+    async loadTeamPlugins() {
+      const result = await run(() => api.request('teamPlugin.list', {}))
+      if (result) set({ teamPlugins: result })
+      return result
+    },
+
+    async syncAgentCatalog() {
+      const outcome = await requestOutcome(() => api.request('agentCatalog.sync', {}))
+      if (outcome.ok) {
+        await get().refreshAgents({ includeArchived: true })
+        await get().loadAgentPlugins()
+      }
+      return outcome
+    },
 
     loadAgentCatalog: (pin) =>
       requestOutcome(() => api.request('agentCatalog.list', pin ? { pin } : {})),
@@ -232,8 +260,17 @@ export function createSettingsSlice({
       const outcome = await requestOutcome<AgentPluginInstall>(() =>
         api.request('agentCatalog.install', { id, sha256 }),
       )
-      if (outcome.ok) await get().refreshAgents({ includeArchived: true })
+      if (outcome.ok) {
+        await get().refreshAgents({ includeArchived: true })
+        await get().loadAgentPlugins()
+      }
       return outcome
+    },
+
+    async loadAgentPlugins() {
+      const result = await run(() => api.request('agentPlugin.list', {}))
+      if (result) set({ agentPlugins: result })
+      return result
     },
 
     pickAgentPlugin: async () => (await run(() => api.request('agentPlugin.pick', {})))?.path,
@@ -244,6 +281,7 @@ export function createSettingsSlice({
       )
       if (outcome.ok && outcome.result.installed) {
         await get().refreshAgents({ includeArchived: true })
+        await get().loadAgentPlugins()
       }
       return outcome
     },
