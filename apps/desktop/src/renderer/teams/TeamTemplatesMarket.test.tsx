@@ -965,4 +965,44 @@ describe('TeamTemplatesMarket', () => {
     await waitFor(() => expect(api.request).toHaveBeenCalledWith('teamPlugin.pick', {}))
     expect(onPreview).not.toHaveBeenCalled()
   })
+  it('lists file-installed teams outside the catalog with uninstall', async () => {
+    const onInstalled = vi.fn()
+    const api = {
+      request: vi.fn(async (method: string) => {
+        if (method === 'teamCatalog.list') {
+          return {
+            source: 'https://github.com/960602906/cairn-provider-plugins',
+            origin: 'github',
+            pinned: false,
+            plugins: [],
+          }
+        }
+        if (method === 'teamPlugin.remove') return {}
+        if (method === 'team.list') return { teams: [] }
+        return {}
+      }),
+      on: () => () => {},
+    }
+    renderMarket(api as unknown as MainApi, {
+      installed: [
+        {
+          ...plugin,
+          id: 'team-local-only',
+          name: 'team-local-only',
+          displayName: { 'zh-CN': '仅本地模板' },
+          origin: 'local',
+        },
+      ],
+      onInstalled,
+    })
+    fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
+    await waitFor(() => expect(screen.getByText('仅本地模板')).toBeDefined())
+    expect(screen.getByText('本地安装')).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: '卸载 仅本地模板' }))
+    fireEvent.click(await screen.findByRole('button', { name: '卸载插件' }))
+    await waitFor(() =>
+      expect(api.request).toHaveBeenCalledWith('teamPlugin.remove', { id: 'team-local-only' }),
+    )
+    expect(onInstalled).toHaveBeenCalled()
+  })
 })
