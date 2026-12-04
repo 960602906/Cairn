@@ -117,9 +117,12 @@ export function autoTitleInput(events: readonly PersistedEvent[]): AutoTitleInpu
   if (autoTitleBlocked(events)) return undefined
   let model: ModelRef | undefined
   let firstStartedTurnId: string | undefined
+  let firstUserSeq: number | undefined
   let firstUserTurnId: string | undefined
+  let firstTurnAfterUser: string | undefined
   const failedTurns = new Set<string>()
   const completed: { turnId: string; runId: string }[] = []
+  const users: string[] = []
   const usersByTurn = new Map<string, string>()
   const assistants = new Map<string, string[]>()
 
@@ -133,6 +136,15 @@ export function autoTitleInput(events: readonly PersistedEvent[]): AutoTitleInpu
         break
       case 'turn.started':
         if (firstStartedTurnId === undefined && event.turnId) firstStartedTurnId = event.turnId
+        // 真实事件里 message.user 没有 turnId：它属于之后第一个开始的轮次。
+        if (
+          firstTurnAfterUser === undefined &&
+          firstUserSeq !== undefined &&
+          event.seq > firstUserSeq &&
+          event.turnId
+        ) {
+          firstTurnAfterUser = event.turnId
+        }
         break
       case 'turn.failed':
       case 'turn.aborted':
@@ -142,7 +154,11 @@ export function autoTitleInput(events: readonly PersistedEvent[]): AutoTitleInpu
         if (event.turnId) completed.push({ turnId: event.turnId, runId: event.runId })
         break
       case 'message.user':
-        if (firstUserTurnId === undefined && event.turnId) firstUserTurnId = event.turnId
+        users.push(textOf(event.payload.content))
+        if (firstUserSeq === undefined) {
+          firstUserSeq = event.seq
+          if (event.turnId) firstUserTurnId = event.turnId
+        }
         if (event.turnId) usersByTurn.set(event.turnId, textOf(event.payload.content))
         break
       case 'message.assistant.completed':
@@ -157,8 +173,11 @@ export function autoTitleInput(events: readonly PersistedEvent[]): AutoTitleInpu
     }
   }
 
+  // 用户消息事件本身不带 turnId（turn 由随后的 turn.started 标识），所以优先用第一个
+  // 开始的、位于它之后的轮次；只有在没有 turn.started 的旧数据里才退回消息上携带的 turnId。
+  const firstTurnId = firstUserTurnId ?? firstTurnAfterUser ?? firstStartedTurnId
   const done = completed[0]
-  if (!done || completed.length !== 1 || done.turnId !== firstUserTurnId) return undefined
+  if (!done || completed.length !== 1 || done.turnId !== firstTurnId) return undefined
   if (
     firstStartedTurnId !== undefined &&
     failedTurns.has(firstStartedTurnId) &&
@@ -166,7 +185,7 @@ export function autoTitleInput(events: readonly PersistedEvent[]): AutoTitleInpu
   ) {
     return undefined
   }
-  const userText = usersByTurn.get(done.turnId)
+  const userText = usersByTurn.get(done.turnId) ?? users.find((text) => text.trim() !== '')
   const assistantText = (assistants.get(done.turnId) ?? [])
     .filter((text) => text.trim() !== '')
     .join('\n')

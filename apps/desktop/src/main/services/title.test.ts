@@ -122,6 +122,43 @@ describe('autoTitleInput', () => {
     })
   })
 
+  it('works when message.user has no turnId, as in real persisted events', () => {
+    const events = sequenced([
+      {
+        ...header('session.created', { runId: 's1' }),
+        type: 'session.created',
+        payload: {
+          projectId: 'p1',
+          projectPath: '/work',
+          workspacePath: '/work',
+          title: '',
+          model,
+        },
+      },
+      { ...header('turn.started', { turnId: 't1' }), type: 'turn.started', payload: {} },
+      {
+        ...header('message.user'),
+        type: 'message.user',
+        payload: { messageId: 'u1', content: [{ type: 'text', text: '帮我整理日志' }] },
+      },
+      {
+        ...header('message.assistant.completed', { turnId: 't1' }),
+        type: 'message.assistant.completed',
+        payload: { messageId: 'a1', content: [{ type: 'text', text: '好的' }], model },
+      },
+      {
+        ...header('turn.completed', { turnId: 't1' }),
+        type: 'turn.completed',
+        payload: { durationMs: 5 },
+      },
+    ])
+    expect(autoTitleInput(events)).toMatchObject({
+      userText: '帮我整理日志',
+      assistantText: '好的',
+      turnId: 't1',
+    })
+  })
+
   it('skips when the session already has a title or the user renamed it', () => {
     expect(autoTitleInput(firstTurn({ title: '已有' }))).toBeUndefined()
     expect(autoTitleInput(firstTurn({ renamed: { title: '' } }))).toBeUndefined()
