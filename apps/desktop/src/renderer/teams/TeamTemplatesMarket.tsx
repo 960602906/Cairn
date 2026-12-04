@@ -459,8 +459,8 @@ export function TeamMarketButton({ onInstalled }: { readonly onInstalled: () => 
         onItemAction={show}
         onDialogError={setDialogError}
         afterList={(catalogIds) => {
-          const local = installedTeams.filter(
-            (team) => team.source !== 'user' && !catalogIds.has(team.teamId),
+          const local = (installedPlugins?.plugins ?? []).filter(
+            (plugin) => plugin.origin === 'local' && !catalogIds.has(plugin.id),
           )
           if (local.length === 0) return null
           return (
@@ -472,20 +472,22 @@ export function TeamMarketButton({ onInstalled }: { readonly onInstalled: () => 
                 {t('catalog.installedLocalHint')}
               </p>
               <ul className="flex flex-col gap-1">
-                {local.map((team) => {
-                  const name = localized(team.name, i18n.language, team.teamId)
+                {local.map((plugin) => {
+                  const name = localized(plugin.displayName, i18n.language, plugin.id)
                   return (
                     <li
-                      key={team.teamId}
+                      key={plugin.id}
                       className="flex items-center gap-2.5 rounded-[9px] bg-sunk px-2.5 py-2"
                     >
-                      <TeamPluginIcon />
+                      <TeamPluginIcon
+                        {...(plugin.icon === undefined ? {} : { icon: plugin.icon })}
+                      />
                       <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-fg">
                         {name}
                       </span>
-                      <TeamOriginBadge source={team.source} />
+                      <TeamOriginBadge source={plugin.origin} />
                       <TeamPluginUninstallButton
-                        pluginId={team.teamId}
+                        pluginId={plugin.id}
                         name={name}
                         onRemoved={onInstalled}
                       />

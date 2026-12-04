@@ -394,11 +394,8 @@ export function AgentMarketButton({ onInstalled }: { readonly onInstalled: () =>
         onItemAction={show}
         onDialogError={setDialogError}
         afterList={(catalogIds) => {
-          const local = installedAgents.filter(
-            (agent) =>
-              agent.source !== 'user' &&
-              agent.source !== 'imported' &&
-              !catalogIds.has(agent.agentId),
+          const local = (installedPlugins?.plugins ?? []).filter(
+            (plugin) => plugin.origin === 'local' && !catalogIds.has(plugin.id),
           )
           if (local.length === 0) return null
           return (
@@ -410,20 +407,22 @@ export function AgentMarketButton({ onInstalled }: { readonly onInstalled: () =>
                 {t('catalog.installedLocalHint')}
               </p>
               <ul className="flex flex-col gap-1">
-                {local.map((agent) => {
-                  const name = localized(agent.name, i18n.language, agent.agentId)
+                {local.map((plugin) => {
+                  const name = localized(plugin.displayName, i18n.language, plugin.id)
                   return (
                     <li
-                      key={agent.agentId}
+                      key={plugin.id}
                       className="flex items-center gap-2.5 rounded-[9px] bg-sunk px-2.5 py-2"
                     >
-                      <AgentPluginIcon />
+                      <AgentPluginIcon
+                        {...(plugin.icon === undefined ? {} : { icon: plugin.icon })}
+                      />
                       <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-fg">
                         {name}
                       </span>
-                      <AgentOriginBadge source={agent.source as AgentPluginSource} />
+                      <AgentOriginBadge source={plugin.origin} />
                       <AgentPluginUninstallButton
-                        pluginId={agent.agentId}
+                        pluginId={plugin.id}
                         name={name}
                         onRemoved={onInstalled}
                       />

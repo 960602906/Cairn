@@ -743,32 +743,9 @@ describe('AgentTemplatesMarket', () => {
       }),
       on: () => () => {},
     }
-    const store = createSessionStore(api as unknown as MainApi)
-    render(
-      <I18nextProvider i18n={i18n}>
-        <SessionStoreContext.Provider value={store}>
-          <AgentMarketButton
-            installedAgents={[
-              {
-                agentId: 'agent-explorer',
-                name: { 'en-US': 'Explorer', 'zh-CN': '代码探索员' },
-                description: {},
-                source: 'official',
-                archived: false,
-                status: 'published',
-                version: 1,
-                hasDraft: false,
-                modelMode: 'inherit',
-                updatedAt: 1,
-              },
-            ]}
-            onInstalled={onInstalled}
-          />
-        </SessionStoreContext.Provider>
-      </I18nextProvider>,
-    )
+    renderMarket(api as unknown as MainApi, { installed: [plugin], onInstalled })
     fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
-    await waitFor(() => expect(screen.getByText('已安装')).toBeDefined())
+    await waitFor(() => expect(screen.getAllByText('已安装').length).toBeGreaterThan(0))
     fireEvent.click(screen.getByRole('button', { name: '卸载 代码探索员' }))
     fireEvent.click(await screen.findByRole('button', { name: '卸载插件' }))
     await waitFor(() =>
@@ -798,30 +775,7 @@ describe('AgentTemplatesMarket', () => {
       }),
       on: () => () => {},
     }
-    const store = createSessionStore(api as unknown as MainApi)
-    render(
-      <I18nextProvider i18n={i18n}>
-        <SessionStoreContext.Provider value={store}>
-          <AgentMarketButton
-            installedAgents={[
-              {
-                agentId: 'user.custom',
-                name: { 'en-US': 'Custom' },
-                description: {},
-                source: 'user',
-                archived: false,
-                status: 'published',
-                version: 1,
-                hasDraft: false,
-                modelMode: 'inherit',
-                updatedAt: 1,
-              },
-            ]}
-            onInstalled={() => undefined}
-          />
-        </SessionStoreContext.Provider>
-      </I18nextProvider>,
-    )
+    renderMarket(api as unknown as MainApi)
     fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
     await waitFor(() => expect(screen.getByText('Custom')).toBeDefined())
     expect(screen.queryByRole('button', { name: /卸载/ })).toBeNull()
@@ -845,30 +799,18 @@ describe('AgentTemplatesMarket', () => {
       }),
       on: () => () => {},
     }
-    const store = createSessionStore(api as unknown as MainApi)
-    render(
-      <I18nextProvider i18n={i18n}>
-        <SessionStoreContext.Provider value={store}>
-          <AgentMarketButton
-            installedAgents={[
-              {
-                agentId: 'agent-local-only',
-                name: { 'zh-CN': '仅本地 Agent' },
-                description: {},
-                source: 'local',
-                archived: false,
-                status: 'published',
-                version: 1,
-                hasDraft: false,
-                modelMode: 'inherit',
-                updatedAt: 1,
-              },
-            ]}
-            onInstalled={onInstalled}
-          />
-        </SessionStoreContext.Provider>
-      </I18nextProvider>,
-    )
+    renderMarket(api as unknown as MainApi, {
+      installed: [
+        {
+          ...plugin,
+          id: 'agent-local-only',
+          name: 'agent-local-only',
+          displayName: { 'zh-CN': '仅本地 Agent' },
+          origin: 'local',
+        },
+      ],
+      onInstalled,
+    })
     fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
     await waitFor(() => expect(screen.getByText('仅本地 Agent')).toBeDefined())
     expect(screen.getByText('本地安装')).toBeDefined()

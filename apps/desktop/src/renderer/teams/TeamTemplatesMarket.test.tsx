@@ -836,34 +836,9 @@ describe('TeamTemplatesMarket', () => {
       }),
       on: () => () => {},
     }
-    const store = createSessionStore(api as unknown as MainApi)
-    render(
-      <I18nextProvider i18n={i18n}>
-        <SessionStoreContext.Provider value={store}>
-          <TeamMarketButton
-            installedTeams={[
-              {
-                teamId: 'team-review-loop',
-                name: { 'en-US': 'Code review pair', 'zh-CN': '代码审查对' },
-                description: {},
-                source: 'official',
-                archived: false,
-                status: 'published',
-                pattern: 'review-loop',
-                coordinator: 'builtin.coder',
-                memberCount: 2,
-                version: 1,
-                hasDraft: false,
-                updatedAt: 1,
-              },
-            ]}
-            onInstalled={onInstalled}
-          />
-        </SessionStoreContext.Provider>
-      </I18nextProvider>,
-    )
+    renderMarket(api as unknown as MainApi, { installed: [plugin], onInstalled })
     fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
-    await waitFor(() => expect(screen.getByText('已安装')).toBeDefined())
+    await waitFor(() => expect(screen.getAllByText('已安装').length).toBeGreaterThan(0))
     fireEvent.click(screen.getByRole('button', { name: '卸载 代码审查对' }))
     fireEvent.click(await screen.findByRole('button', { name: '卸载插件' }))
     await waitFor(() =>
@@ -893,32 +868,7 @@ describe('TeamTemplatesMarket', () => {
       }),
       on: () => () => {},
     }
-    const store = createSessionStore(api as unknown as MainApi)
-    render(
-      <I18nextProvider i18n={i18n}>
-        <SessionStoreContext.Provider value={store}>
-          <TeamMarketButton
-            installedTeams={[
-              {
-                teamId: 'user.team',
-                name: { 'en-US': 'Mine' },
-                description: {},
-                source: 'user',
-                archived: false,
-                status: 'published',
-                pattern: 'delegate',
-                coordinator: 'builtin.coder',
-                memberCount: 1,
-                version: 1,
-                hasDraft: false,
-                updatedAt: 1,
-              },
-            ]}
-            onInstalled={() => undefined}
-          />
-        </SessionStoreContext.Provider>
-      </I18nextProvider>,
-    )
+    renderMarket(api as unknown as MainApi)
     fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
     await waitFor(() => expect(screen.getByText('Mine')).toBeDefined())
     expect(screen.queryByRole('button', { name: /卸载/ })).toBeNull()
