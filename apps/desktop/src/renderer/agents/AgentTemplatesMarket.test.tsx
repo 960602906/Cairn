@@ -862,4 +862,96 @@ describe('AgentTemplatesMarket', () => {
     )
     expect(onInstalled).toHaveBeenCalled()
   })
+  it('does not repeat a local plugin that is already listed in the catalog', async () => {
+    const api = {
+      request: vi.fn(async (method: string) => {
+        if (method === 'agentCatalog.list') {
+          return {
+            source: 'https://github.com/960602906/cairn-provider-plugins',
+            origin: 'github',
+            pinned: false,
+            plugins: [
+              {
+                id: 'agent-explorer',
+                name: { 'en-US': 'Explorer' },
+                source: 'official',
+                version: '1.0.0',
+              },
+            ],
+          }
+        }
+        return {}
+      }),
+      on: () => () => {},
+    }
+    renderMarket(api as unknown as MainApi, { installed: [{ ...plugin, origin: 'local' }] })
+    fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
+    await waitFor(() => expect(screen.getAllByText('已安装').length).toBeGreaterThan(0))
+    expect(screen.queryByText('本地安装')).toBeNull()
+  })
+
+  it('keeps the plugin when uninstall fails', async () => {
+    const onInstalled = vi.fn()
+    const api = {
+      request: vi.fn(async (method: string) => {
+        if (method === 'agentCatalog.list') {
+          return {
+            source: 'https://github.com/960602906/cairn-provider-plugins',
+            origin: 'github',
+            pinned: false,
+            plugins: [
+              {
+                id: 'agent-explorer',
+                name: { 'en-US': 'Explorer' },
+                source: 'official',
+                version: '1.0.0',
+              },
+            ],
+          }
+        }
+        if (method === 'agentPlugin.remove') throw new RpcError('agents.plugin.invalid')
+        if (method === 'agent.list') return { agents: [] }
+        return {}
+      }),
+      on: () => () => {},
+    }
+    renderMarket(api as unknown as MainApi, { installed: [plugin], onInstalled })
+    fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
+    await waitFor(() => expect(screen.getAllByText('已安装').length).toBeGreaterThan(0))
+    fireEvent.click(screen.getByRole('button', { name: '卸载 Explorer' }))
+    fireEvent.click(await screen.findByRole('button', { name: '卸载插件' }))
+    await waitFor(() =>
+      expect(api.request).toHaveBeenCalledWith('agentPlugin.remove', { id: 'agent-explorer' }),
+    )
+    expect(onInstalled).not.toHaveBeenCalled()
+  })
+  it('renders no catalog error banner without an error', () => {
+    render(
+      <I18nextProvider i18n={i18n}>
+        <AgentCatalogErrorBanner error={undefined} onRetry={() => undefined} />
+      </I18nextProvider>,
+    )
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('does nothing when the file picker is cancelled', async () => {
+    const api = {
+      request: vi.fn(async (method: string) =>
+        method === 'agentPlugin.pick' ? { path: undefined } : {},
+      ),
+      on: () => () => {},
+    }
+    const store = createSessionStore(api as unknown as MainApi)
+    const onPreview = vi.fn()
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreContext.Provider value={store}>
+          <AgentInstallFromFileButton onPreview={onPreview} onFailed={() => undefined} />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '从文件安装…' }))
+    await waitFor(() => expect(api.request).toHaveBeenCalledWith('agentPlugin.pick', {}))
+    expect(onPreview).not.toHaveBeenCalled()
+  })
 })

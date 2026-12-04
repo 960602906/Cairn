@@ -873,4 +873,96 @@ describe('TeamTemplatesMarket', () => {
     await waitFor(() => expect(screen.getByText('Mine')).toBeDefined())
     expect(screen.queryByRole('button', { name: /卸载/ })).toBeNull()
   })
+  it('does not repeat a local team already listed in the catalog', async () => {
+    const api = {
+      request: vi.fn(async (method: string) => {
+        if (method === 'teamCatalog.list') {
+          return {
+            source: 'https://github.com/960602906/cairn-provider-plugins',
+            origin: 'github',
+            pinned: false,
+            plugins: [
+              {
+                id: 'team-review-loop',
+                name: { 'en-US': 'Code review pair' },
+                source: 'official',
+                version: '1.0.0',
+              },
+            ],
+          }
+        }
+        return {}
+      }),
+      on: () => () => {},
+    }
+    renderMarket(api as unknown as MainApi, { installed: [{ ...plugin, origin: 'local' }] })
+    fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
+    await waitFor(() => expect(screen.getAllByText('已安装').length).toBeGreaterThan(0))
+    expect(screen.queryByText('本地安装')).toBeNull()
+  })
+
+  it('keeps the team when uninstall fails', async () => {
+    const onInstalled = vi.fn()
+    const api = {
+      request: vi.fn(async (method: string) => {
+        if (method === 'teamCatalog.list') {
+          return {
+            source: 'https://github.com/960602906/cairn-provider-plugins',
+            origin: 'github',
+            pinned: false,
+            plugins: [
+              {
+                id: 'team-review-loop',
+                name: { 'en-US': 'Code review pair' },
+                source: 'official',
+                version: '1.0.0',
+              },
+            ],
+          }
+        }
+        if (method === 'teamPlugin.remove') throw new RpcError('teams.plugin.invalid')
+        if (method === 'team.list') return { teams: [] }
+        return {}
+      }),
+      on: () => () => {},
+    }
+    renderMarket(api as unknown as MainApi, { installed: [plugin], onInstalled })
+    fireEvent.click(screen.getByRole('button', { name: '插件市场' }))
+    await waitFor(() => expect(screen.getAllByText('已安装').length).toBeGreaterThan(0))
+    fireEvent.click(screen.getByRole('button', { name: '卸载 Code review pair' }))
+    fireEvent.click(await screen.findByRole('button', { name: '卸载插件' }))
+    await waitFor(() =>
+      expect(api.request).toHaveBeenCalledWith('teamPlugin.remove', { id: 'team-review-loop' }),
+    )
+    expect(onInstalled).not.toHaveBeenCalled()
+  })
+  it('renders no catalog error banner without an error', () => {
+    render(
+      <I18nextProvider i18n={i18n}>
+        <TeamCatalogErrorBanner error={undefined} onRetry={() => undefined} />
+      </I18nextProvider>,
+    )
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('does nothing when the file picker is cancelled', async () => {
+    const api = {
+      request: vi.fn(async (method: string) =>
+        method === 'teamPlugin.pick' ? { path: undefined } : {},
+      ),
+      on: () => () => {},
+    }
+    const store = createSessionStore(api as unknown as MainApi)
+    const onPreview = vi.fn()
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreContext.Provider value={store}>
+          <TeamInstallFromFileButton onPreview={onPreview} onFailed={() => undefined} />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '从文件安装…' }))
+    await waitFor(() => expect(api.request).toHaveBeenCalledWith('teamPlugin.pick', {}))
+    expect(onPreview).not.toHaveBeenCalled()
+  })
 })
