@@ -20,6 +20,7 @@ import {
 } from '@cairn/protocol'
 import { z } from 'zod'
 import { ToolError, ToolErrorCode, type ToolDefinition, type ToolRegistry } from './tools.js'
+import { formatZodIssues } from './zod-issues.js'
 
 export const ASK_USER_TOOL = 'ask_user'
 
@@ -95,16 +96,6 @@ const QUESTIONS_JSON_SCHEMA = {
   additionalProperties: false,
 } as const
 
-function issuesOf(error: { issues: readonly { path: PropertyKey[]; message: string }[] }): string {
-  return error.issues
-    .slice(0, 8)
-    .map((issue) => {
-      const path = issue.path.map(String).join('.')
-      return path ? `${path}: ${issue.message}` : issue.message
-    })
-    .join('\n')
-}
-
 /** 标题不能重复，推荐项每个问题最多一个；否则界面无法把回答对应回问题/选项。 */
 function checkQuestions(questions: z.infer<typeof InputSchema>['questions']): string | undefined {
   for (const [index, question] of questions.entries()) {
@@ -165,7 +156,7 @@ function askUserTool(): ToolDefinition {
       if (!parsed.success)
         throw new ToolError(
           ToolErrorCode.InvalidInput,
-          `Invalid questions:\n${issuesOf(parsed.error)}`,
+          `Invalid questions:\n${formatZodIssues(parsed.error)}`,
           { name: ASK_USER_TOOL },
         )
       const problem = checkQuestions(parsed.data.questions)

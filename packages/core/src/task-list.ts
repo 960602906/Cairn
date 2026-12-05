@@ -22,6 +22,7 @@ import {
 import { REVISE_PLAN_STEPS_TOOL, UPDATE_PLAN_STEP_TOOL, PlanErrorCode } from './plan.js'
 import { ToolError, ToolErrorCode, type ToolDefinition, type ToolRegistry } from './tools.js'
 import type { RuntimeToolEffect } from './runtime.js'
+import { formatZodIssues } from './zod-issues.js'
 
 export const CREATE_TASK_LIST_TOOL = 'create_task_list'
 export const REVISE_TASK_ITEMS_TOOL = 'revise_task_items'
@@ -86,16 +87,6 @@ export interface TaskListToolDeps {
   /** 回退到旧 `plan.steps.revised` 时同步宿主内存里的步骤标题。 */
   readonly revisePlan?:
     ((steps: readonly { readonly id: string; readonly title: string }[]) => void) | undefined
-}
-
-function issuesOf(error: { issues: readonly { path: PropertyKey[]; message: string }[] }): string {
-  return error.issues
-    .slice(0, 8)
-    .map((issue) => {
-      const path = issue.path.map(String).join('.')
-      return path ? `${path}: ${issue.message}` : issue.message
-    })
-    .join('\n')
 }
 
 const ItemSchema = z.object({
@@ -250,7 +241,7 @@ function createTaskListTool(deps: TaskListToolDeps): ToolDefinition {
       if (!parsed.success) {
         throw new ToolError(
           ToolErrorCode.InvalidInput,
-          `Invalid task list:\n${issuesOf(parsed.error)}`,
+          `Invalid task list:\n${formatZodIssues(parsed.error)}`,
           { name: CREATE_TASK_LIST_TOOL },
         )
       }
@@ -332,7 +323,7 @@ function reviseTaskItemsTool(deps: TaskListToolDeps): ToolDefinition {
       if (!parsed.success) {
         throw new ToolError(
           ToolErrorCode.InvalidInput,
-          `Invalid task items:\n${issuesOf(parsed.error)}`,
+          `Invalid task items:\n${formatZodIssues(parsed.error)}`,
           { name: REVISE_TASK_ITEMS_TOOL },
         )
       }
@@ -415,7 +406,7 @@ function updateTaskItemTool(deps: TaskListToolDeps): ToolDefinition {
       if (!parsed.success) {
         throw new ToolError(
           ToolErrorCode.InvalidInput,
-          `Invalid task item update:\n${issuesOf(parsed.error)}`,
+          `Invalid task item update:\n${formatZodIssues(parsed.error)}`,
           { name: UPDATE_TASK_ITEM_TOOL },
         )
       }
@@ -474,7 +465,7 @@ function updatePlanStepTool(deps: TaskListToolDeps): ToolDefinition {
       if (!parsed.success) {
         throw new ToolError(
           ToolErrorCode.InvalidInput,
-          `Invalid step update:\n${issuesOf(parsed.error)}`,
+          `Invalid step update:\n${formatZodIssues(parsed.error)}`,
           { name: UPDATE_PLAN_STEP_TOOL },
         )
       }
@@ -584,7 +575,7 @@ function revisePlanStepsTool(deps: TaskListToolDeps): ToolDefinition {
       if (!parsed.success) {
         throw new ToolError(
           ToolErrorCode.InvalidInput,
-          `Invalid steps:\n${issuesOf(parsed.error)}`,
+          `Invalid steps:\n${formatZodIssues(parsed.error)}`,
           { name: REVISE_PLAN_STEPS_TOOL },
         )
       }

@@ -5,15 +5,12 @@
  * 和自动标题一样：失败只写日志，用量记为 `usage.reported`（`auxiliary`），不更新上下文圆环。
  * 会话模型没有提供方配置时（开发用的 FakeRuntime）不调用、不记日志。
  */
-import {
-  COMPACTION_SYSTEM_PROMPT,
-  resolveModel,
-  type CredentialProvider,
-  type ResolvedModel,
-} from '@cairn/core'
+import { COMPACTION_SYSTEM_PROMPT, type CredentialProvider } from '@cairn/core'
 import type { HostModelConfig, ModelRef, PersistedEvent, Settings } from '@cairn/protocol'
-import type { CompleteRequest, CompleteResult } from '@cairn/runtime-pi'
+import { defaultComplete, resolveAuxiliaryModel, type CompleteFn } from './auxiliary-model.js'
 import type { SessionEventService } from './event-service.js'
+
+export type { CompleteFn } from './auxiliary-model.js'
 
 const SUMMARY_MAX_OUTPUT_TOKENS = 1024
 
@@ -22,8 +19,6 @@ export interface CompactSettings {
   hostModelConfig(model: ModelRef): HostModelConfig | undefined
   credentialRef(model: ModelRef): string | undefined
 }
-
-export type CompleteFn = (request: CompleteRequest) => Promise<CompleteResult>
 
 export interface CompactServiceOptions {
   readonly events: Pick<SessionEventService, 'publish' | 'readAfter'>
@@ -38,11 +33,6 @@ export interface CompactService {
   /** 摘要这段转录。没有可用模型或模型没写出内容时返回 undefined。 */
   summarize(sessionId: string, transcript: string): Promise<string | undefined>
   stop(): void
-}
-
-const defaultComplete: CompleteFn = async (request) => {
-  const { complete } = await import('@cairn/runtime-pi')
-  return complete(request)
 }
 
 function sessionModel(events: readonly PersistedEvent[]): ModelRef | undefined {
@@ -65,14 +55,6 @@ export function createCompactService(options: CompactServiceOptions): CompactSer
     if (!stopped) options.onError?.(error)
   }
 
-  async function resolve(model: ModelRef): Promise<ResolvedModel | undefined> {
-    const config = options.settings.hostModelConfig(model)
-    if (!config) return undefined
-    const ref = options.settings.credentialRef(model)
-    const credential = ref ? await options.credentials.resolve(ref) : undefined
-    return resolveModel(model, config, credential?.apiKey)
-  }
-
   return {
     async summarize(sessionId, transcript) {
       if (stopped || transcript.trim() === '') return undefined
@@ -80,7 +62,7 @@ export function createCompactService(options: CompactServiceOptions): CompactSer
       const model = sessionModel(recorded)
       if (!model) return undefined
       try {
-        const resolved = await resolve(model)
+        const resolved = await resolveAuxiliaryModel(options.settings, options.credentials, model)
         if (stopped) return undefined
         if (!resolved) return undefined
         const result = await complete({

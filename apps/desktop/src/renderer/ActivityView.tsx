@@ -30,6 +30,7 @@ import type {
 import { translateError, type TFunction } from '@cairn/i18n'
 import { agentName } from './agents/model.js'
 import { useSessionStore } from './store-context.js'
+import { useCommandOutput } from './use-command-output.js'
 import { cn, IconButton } from './ui/index.js'
 import { TITLE_BAR_INSET } from './layout/WindowControls.js'
 
@@ -467,20 +468,11 @@ function IdleWatchRow({
 
 function CommandRow({ command }: { readonly command: BackgroundCommand }) {
   const { t } = useTranslation('session')
-  const output = useSessionStore((state) => state.commandOutputs[command.commandId])
-  const loadCommandOutput = useSessionStore((state) => state.loadCommandOutput)
   const stopCommand = useSessionStore((state) => state.stopCommand)
   const [expanded, setExpanded] = useState(false)
   const [busy, setBusy] = useState(false)
   const running = command.status === 'running' || command.status === 'stopping'
-
-  useEffect(() => {
-    if (!expanded) return
-    void loadCommandOutput(command.commandId)
-    if (!running) return
-    const timer = setInterval(() => void loadCommandOutput(command.commandId), 1_000)
-    return () => clearInterval(timer)
-  }, [command.commandId, expanded, loadCommandOutput, running])
+  const output = useCommandOutput(command.commandId, expanded, running)
 
   const stop = async () => {
     setBusy(true)

@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
-import type { SkillSummary } from '@cairn/protocol'
+import type { AgentSummary, SkillSummary } from '@cairn/protocol'
 import {
+  agentMentionCandidates,
+  agentMentionOptions,
   availableCommands,
   commandPanel,
   parsePrompt,
@@ -22,6 +24,77 @@ const skill = (name: string, enabled = true): SkillSummary => ({
 })
 
 const t = (key: string) => key
+
+const agent = (
+  agentId: string,
+  name: { readonly 'zh-CN'?: string; readonly 'en-US'?: string },
+  extra: Partial<AgentSummary> = {},
+): AgentSummary => ({
+  agentId,
+  name,
+  description: { 'zh-CN': `${agentId} 说明`, 'en-US': `${agentId} description` },
+  source: 'builtin',
+  archived: false,
+  status: 'published',
+  version: 1,
+  hasDraft: false,
+  modelMode: 'inherit',
+  updatedAt: 0,
+  ...extra,
+})
+
+describe('agentMentionOptions', () => {
+  const agents = [
+    agent('builtin.coder', { 'zh-CN': '编码', 'en-US': 'Coder' }),
+    agent('builtin.reviewer', { 'zh-CN': '审查', 'en-US': 'Reviewer' }, { archived: true }),
+    agent('user.writer', { 'en-US': 'Writer' }),
+  ]
+
+  it('localizes names and descriptions, skipping archived agents', () => {
+    expect(agentMentionOptions(agents, 'zh-CN')).toEqual([
+      { agentId: 'builtin.coder', name: '编码', description: 'builtin.coder 说明' },
+      // 没有中文名时退回英文名。
+      { agentId: 'user.writer', name: 'Writer', description: 'user.writer 说明' },
+    ])
+    expect(agentMentionOptions(agents, 'en-US').map((option) => option.name)).toEqual([
+      'Coder',
+      'Writer',
+    ])
+  })
+
+  it('keeps only the agents in the delegate list', () => {
+    expect(agentMentionOptions(agents, 'en-US', ['user.writer'])).toEqual([
+      { agentId: 'user.writer', name: 'Writer', description: 'user.writer description' },
+    ])
+    expect(agentMentionOptions(agents, 'en-US', [])).toEqual([])
+  })
+})
+
+describe('agentMentionCandidates', () => {
+  it('registers both languages, trims names and skips archived agents', () => {
+    const agents = [
+      agent('builtin.coder', { 'zh-CN': ' 编码 ', 'en-US': 'Coder' }),
+      agent('builtin.reviewer', { 'zh-CN': '审查', 'en-US': 'Reviewer' }, { archived: true }),
+      agent('user.writer', { 'en-US': 'Writer', 'zh-CN': '   ' }),
+    ]
+    expect(agentMentionCandidates(agents)).toEqual([
+      { agentId: 'builtin.coder', name: '编码' },
+      { agentId: 'builtin.coder', name: 'Coder' },
+      { agentId: 'user.writer', name: 'Writer' },
+    ])
+  })
+
+  it('lets the later agent win on a duplicate name and honors delegateIds', () => {
+    const agents = [
+      agent('builtin.coder', { 'en-US': 'Reviewer' }),
+      agent('user.reviewer', { 'en-US': 'Reviewer' }),
+    ]
+    expect(agentMentionCandidates(agents)).toEqual([{ agentId: 'user.reviewer', name: 'Reviewer' }])
+    expect(agentMentionCandidates(agents, ['builtin.coder'])).toEqual([
+      { agentId: 'builtin.coder', name: 'Reviewer' },
+    ])
+  })
+})
 
 describe('availableCommands', () => {
   it('offers every command in a session when callbacks exist', () => {

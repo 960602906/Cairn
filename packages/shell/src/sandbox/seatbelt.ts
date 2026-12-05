@@ -12,6 +12,7 @@ import fsp from 'node:fs/promises'
 import nodePath from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { createProcessTree, type ProcessTree, type ProcessTreeFactory } from '../process-tree.js'
+import { resolveSandboxDirectory } from './paths.js'
 import {
   SandboxError,
   SandboxErrorCode,
@@ -128,19 +129,6 @@ export interface RunSeatbeltOptions {
   readonly spawnFn?: typeof spawn | undefined
 }
 
-async function resolveDirectory(directory: string, label: string): Promise<string> {
-  try {
-    return await fsp.realpath(directory)
-  } catch (error) {
-    throw new SandboxError(
-      SandboxErrorCode.SetupFailed,
-      `Cannot resolve ${label} directory (${(error as Error).message}).`,
-      {},
-      { cause: error },
-    )
-  }
-}
-
 /** 在 macOS Seatbelt 沙箱中执行一条已构建好的 shell 调用。 */
 export async function runSeatbeltCommand(options: RunSeatbeltOptions): Promise<SandboxRunResult> {
   const { input, policy, execution } = options
@@ -153,8 +141,8 @@ export async function runSeatbeltCommand(options: RunSeatbeltOptions): Promise<S
   const tempDir = await fsp.mkdtemp(nodePath.join(options.tempRoot, 'cairn-sandbox-'))
 
   try {
-    const realTempDir = await resolveDirectory(tempDir, 'temporary')
-    const realWorkspaceDir = await resolveDirectory(input.cwd, 'workspace')
+    const realTempDir = await resolveSandboxDirectory(tempDir, 'temporary')
+    const realWorkspaceDir = await resolveSandboxDirectory(input.cwd, 'workspace')
     const profile = buildSeatbeltProfile({
       policy,
       tempDir: realTempDir,

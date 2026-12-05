@@ -55,6 +55,8 @@ import {
 import { ComposerHighlight } from './ComposerHighlight.js'
 import { parseComposerCommand } from './composer-commands.js'
 import {
+  agentMentionCandidates,
+  agentMentionOptions,
   availableCommands,
   commandPanel,
   insertMention,
@@ -73,8 +75,7 @@ import {
   type ExternalFile,
 } from './file-drag.js'
 import { onIdle } from './idle.js'
-import { MENTION_LIST_ID, useMentionMenu, type MentionAgent } from './ComposerMentions.js'
-import { agentName, localized } from './agents/model.js'
+import { MENTION_LIST_ID, useMentionMenu } from './ComposerMentions.js'
 import { mark, markReady } from './startup-trace.js'
 import { COMPOSER_FOCUS_EVENT, isPlanModeKey } from './layout/shortcuts.js'
 import type { SettingsSection } from './settings/SettingsPage.js'
@@ -234,32 +235,14 @@ export function NewSession({
   const projectId = projects.find((project) => project.path === projectPath.trim())?.projectId
   /** 新会话的 `@Agent` 跟随所选团队主控 / Agent 的委派名单（M4-02）。 */
   const [delegateIds, setDelegateIds] = useState<readonly string[]>()
-  const agentOptions = useMemo<MentionAgent[]>(
-    () =>
-      agents
-        .filter(
-          (agent) =>
-            !agent.archived && (delegateIds === undefined || delegateIds.includes(agent.agentId)),
-        )
-        .map((agent) => ({
-          agentId: agent.agentId,
-          name: agentName(agent, i18n.language),
-          description: localized(agent.description, i18n.language, ''),
-        })),
+  const agentOptions = useMemo(
+    () => agentMentionOptions(agents, i18n.language, delegateIds),
     [agents, delegateIds, i18n.language],
   )
-  const agentMentions = useMemo(() => {
-    const byName = new Map<string, { agentId: string; name: string }>()
-    for (const agent of agents) {
-      if (agent.archived) continue
-      if (delegateIds !== undefined && !delegateIds.includes(agent.agentId)) continue
-      for (const candidate of [agent.name['zh-CN'], agent.name['en-US']]) {
-        const name = candidate?.trim()
-        if (name !== undefined && name !== '') byName.set(name, { agentId: agent.agentId, name })
-      }
-    }
-    return [...byName.values()]
-  }, [agents, delegateIds])
+  const agentMentions = useMemo(
+    () => agentMentionCandidates(agents, delegateIds),
+    [agents, delegateIds],
+  )
   const mention = useMentionMenu({
     text,
     setText,

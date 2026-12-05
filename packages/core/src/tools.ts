@@ -21,6 +21,7 @@ import type {
 import { z } from 'zod'
 import type { Logger } from './logger.js'
 import type { AbortSignalLike, RuntimeToolEffect, RuntimeToolSpec } from './runtime.js'
+import { formatZodIssueLines } from './zod-issues.js'
 
 /** 工具类别（架构 §9.1）：权限默认值与并行策略据此决定（只有 `read` 可以并行，Runtime §6.2）。 */
 export type ToolCategory = 'read' | 'write' | 'execute' | 'network' | 'delegate'
@@ -247,17 +248,6 @@ export const TOOL_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/
 /** 交给模型的校验说明，条数有上限，避免长输出。 */
 const MAX_ISSUES = 10
 
-function formatIssues(error: z.ZodError): string[] {
-  const issues = error.issues.slice(0, MAX_ISSUES).map((issue) => {
-    const path = issue.path.map(String).join('.')
-    return path ? `${path}: ${issue.message}` : issue.message
-  })
-  if (error.issues.length > MAX_ISSUES) {
-    issues.push(`(${error.issues.length - MAX_ISSUES} more issues omitted)`)
-  }
-  return issues
-}
-
 interface Entry {
   readonly definition: ToolDefinition
   readonly schema: z.ZodType
@@ -305,7 +295,7 @@ export function createToolRegistry(): ToolRegistry {
       const result = entry.schema.safeParse(input)
       return result.success
         ? { ok: true, value: result.data }
-        : { ok: false, issues: formatIssues(result.error) }
+        : { ok: false, issues: formatZodIssueLines(result.error, MAX_ISSUES) }
     },
   }
 }
