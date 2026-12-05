@@ -90,16 +90,23 @@ describe('createSettingsService', () => {
       }).get().theme
     expect(reread()).toBe('dark')
 
-    // 旧版本保存的配色名按明暗归到浅色 / 深色
+    // 旧版本保存的配色名按明暗归到浅色 / 深色；Prism 套装原样保留。
     for (const [stored, expected] of [
       ['system', 'system'],
       ['light', 'light'],
+      ['dark', 'dark'],
       ['paper', 'light'],
       ['tundra', 'light'],
       ['graphite', 'dark'],
       ['obsidian', 'dark'],
       ['bluestone', 'dark'],
       ['slate', 'dark'],
+      ['prism-crystal-obsidian', 'prism-crystal-obsidian'],
+      ['prism-alabaster-charcoal', 'prism-alabaster-charcoal'],
+      ['prism-obsidian-dark', 'prism-obsidian-dark'],
+      ['prism-warm-charcoal', 'prism-warm-charcoal'],
+      ['prism-daylight-crystal', 'prism-daylight-crystal'],
+      ['prism-warm-alabaster', 'prism-warm-alabaster'],
     ] as const) {
       writeFileSync(file, JSON.stringify({ theme: stored }))
       expect(reread()).toBe(expected)

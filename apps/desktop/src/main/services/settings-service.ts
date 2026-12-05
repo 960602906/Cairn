@@ -156,10 +156,13 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
   const storedTheme = (): Theme | undefined => {
     const parsed = Theme.safeParse(stored['theme'])
     if (!parsed.success) return undefined
-    // 旧版本的五套彩色配色（以及旧“石墨”）按明暗归到浅色 / 深色
-    if (parsed.data === 'paper' || parsed.data === 'tundra') return 'light'
-    if (parsed.data !== 'system' && parsed.data !== 'light') return 'dark'
-    return parsed.data
+    const theme = parsed.data
+    // Prism 套装是一等主题，原样保留。
+    if (theme.startsWith('prism-')) return theme
+    // 旧版本保存的五套彩色配色（以及旧“石墨”）按明暗归到浅色 / 深色。
+    if (theme === 'paper' || theme === 'tundra') return 'light'
+    if (theme !== 'system' && theme !== 'light') return 'dark'
+    return theme
   }
 
   const storedShell = (): ShellPreference | undefined => {

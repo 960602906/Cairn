@@ -1,33 +1,34 @@
 /**
- * 主题：内置的浅色 / 深色配色，跟随系统或固定其一。
+ * 主题：跟随系统、浅色 / 深色基础配色，以及从旧主题插件内置的 Prism 冷调 / 暖调套装。
  */
 import { Check } from 'lucide-react'
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSessionStore } from '../store-context.js'
-import { DEFAULT_THEME, themeChoice } from '../theme.js'
+import {
+  DEFAULT_THEME,
+  previewPalettes,
+  THEME_CHOICES,
+  themeChoice,
+  type ThemeChoice,
+} from '../theme.js'
 import { cn } from '../ui/index.js'
 
-const BUILTIN_THEMES: readonly {
-  readonly value: 'light' | 'dark'
-  readonly label: string
-}[] = [
-  { value: 'light', label: 'general.theme.light' },
-  { value: 'dark', label: 'general.theme.dark' },
-]
-
 /** 用目标主题的令牌画预览：在子树里覆盖 `data-theme`，颜色随当前令牌定义解析。 */
-function SwatchBar({ theme }: { readonly theme: 'light' | 'dark' }) {
+function SwatchBar({ theme }: { readonly theme: ThemeChoice }) {
   return (
     <span
       aria-hidden
-      data-theme={theme}
       className="inline-flex h-5 w-14 shrink-0 overflow-hidden rounded-[6px] shadow-hair2"
     >
-      <span className="h-full flex-1 bg-chrome" />
-      <span className="h-full flex-[1.4] bg-paper" />
-      <span className="h-full flex-1 bg-raise" />
-      <span className="h-full w-2.5 bg-accent" />
+      {previewPalettes(theme).map((palette) => (
+        <span key={palette} data-theme={palette} className="flex h-full flex-1">
+          <span className="h-full flex-1 bg-chrome" />
+          <span className="h-full flex-[1.4] bg-paper" />
+          <span className="h-full flex-1 bg-raise" />
+          <span className="h-full w-2 shrink-0 bg-accent" />
+        </span>
+      ))}
     </span>
   )
 }
@@ -49,7 +50,7 @@ export function ThemeSection() {
       aria-label={t('general.theme.label')}
       className="grid grid-cols-1 gap-2 min-[700px]:grid-cols-2"
     >
-      {BUILTIN_THEMES.map(({ value, label }) => {
+      {THEME_CHOICES.map(({ value, label }) => {
         const active = currentTheme === value
         return (
           <button
