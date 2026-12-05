@@ -43,6 +43,9 @@ import type { SessionManager } from './session-manager.js'
 /** 视为需要修复的检查结论。`neutral` / `skipped` 不算失败。 */
 const FAILED_CONCLUSIONS = new Set(['failure', 'cancelled', 'timed_out', 'action_required'])
 
+/** 仍显示在「进行中」里的任务状态；监视结束时应一并收尾。 */
+const OUTSTANDING_JOB_STATUSES = new Set<AutoFixJob['status']>(['queued', 'running', 'pushed'])
+
 /** 签名与说明的长度上限；失败检查可能有几百项，签名只需足以区分。 */
 const SIGNATURE_MAX = 900
 const DETAIL_MAX = 600
@@ -541,6 +544,42 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
     }
   }
 
+  /**
+   * 将监视上仍未终态的任务（排队、运行、已推送）标记为终态，避免界面长期停在「进行中」。
+   * 列表按创建时间倒序，通知只发最近一条。
+   */
+  const settleOutstandingJobs = (
+    watchId: string,
+    status: Exclude<AutoFixJob['status'], 'queued' | 'running' | 'pushed'>,
+    detail?: string,
+  ): void => {
+    const updated: AutoFixJob[] = []
+    for (const job of storage.autoFix.jobs.list({ watchId })) {
+      if (!OUTSTANDING_JOB_STATUSES.has(job.status)) continue
+      storage.autoFix.jobs.update(job.jobId, {
+        status,
+        ...(detail === undefined ? {} : { detail }),
+      })
+      if (job.sessionId !== undefined) jobsBySession.delete(job.sessionId)
+      updated.push({ ...job, status })
+    }
+    if (updated.length === 0) return
+    emit()
+    if (status === 'passed' || status === 'gave_up') {
+      notifyFinished(updated[0]!.jobId, status)
+    }
+  }
+
+  /** 对已禁用但仍挂着未终态任务的监视做兜底收尾（应用启动或轮询时）。 */
+  const reconcileDisabledWatchJobs = (watch: PullRequestWatchRecord) => {
+    if (watch.enabled) return
+    const hasOutstanding = storage.autoFix.jobs
+      .list({ watchId: watch.watchId })
+      .some((job) => OUTSTANDING_JOB_STATUSES.has(job.status))
+    if (!hasOutstanding) return
+    settleOutstandingJobs(watch.watchId, 'failed', '监视已停止')
+  }
+
   /** 会话对应的任务与监视；不是自动修复会话时拒绝。 */
   const jobForSession = (sessionId: string) => {
     const job = storage.autoFix.jobs.getBySession(sessionId)
@@ -933,22 +972,30 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
   const runVerify = options.runVerify ?? defaultRunVerify
 
   const applyGaveUp = (watch: PullRequestWatchRecord, repair: AutoFixRepair) => {
+    settleOutstandingJobs(watch.watchId, 'gave_up')
     storage.autoFix.watches.update(watch.watchId, {
       enabled: false,
       lastSignature: repair.signature,
       lastEvaluatedAt: now(),
     })
-    const gaveUpId = createId()
-    storage.autoFix.jobs.create({
-      jobId: gaveUpId,
-      watchId: watch.watchId,
-      trigger: repair.trigger,
-      signature: repair.signature,
-      status: 'gave_up',
-      attempt: watch.attempts,
-    })
-    emit()
-    notifyFinished(gaveUpId, 'gave_up')
+    const hasGaveUp = storage.autoFix.jobs
+      .list({ watchId: watch.watchId })
+      .some((job) => job.status === 'gave_up')
+    if (!hasGaveUp) {
+      const gaveUpId = createId()
+      storage.autoFix.jobs.create({
+        jobId: gaveUpId,
+        watchId: watch.watchId,
+        trigger: repair.trigger,
+        signature: repair.signature,
+        status: 'gave_up',
+        attempt: watch.attempts,
+      })
+      emit()
+      notifyFinished(gaveUpId, 'gave_up')
+    } else {
+      emit()
+    }
   }
 
   /** 纯 Git 评估：不依赖托管平台 API，直接按远端分支、本地验证命令与基准冲突触发修复。 */
@@ -1080,6 +1127,11 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
       return
     }
     if (pull.state === 'closed') {
+      if (checksGreen(pull)) {
+        settleOutstandingJobs(watch.watchId, 'passed')
+      } else {
+        settleOutstandingJobs(watch.watchId, 'failed', 'Pull request closed')
+      }
       storage.autoFix.watches.update(watch.watchId, { enabled: false, lastEvaluatedAt: now() })
       emit()
       return
@@ -1254,6 +1306,7 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
     const task = (async () => {
       await discoverProjects()
       for (const watch of storage.autoFix.watches.list()) {
+        reconcileDisabledWatchJobs(watch)
         if (!watch.enabled || stopped || paused || now() < rateLimitedUntil) continue
         try {
           await evaluate(watch)
@@ -1665,6 +1718,9 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
         enabled === true && current !== undefined && current.attempts >= current.maxAttempts
           ? 0
           : undefined
+      if (enabled === false) {
+        settleOutstandingJobs(watchId, 'failed', '监视已关闭')
+      }
       storage.autoFix.watches.update(watchId, {
         ...(enabled === undefined ? {} : { enabled }),
         ...(triggers === undefined ? {} : { triggers }),
@@ -1702,6 +1758,9 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
       stopped = false
       const interrupted = storage.autoFix.jobs.interruptActive()
       if (interrupted > 0) emit()
+      for (const watch of storage.autoFix.watches.list()) {
+        reconcileDisabledWatchJobs(watch)
+      }
       timer = setInterval(() => void poll(), intervalMs)
       void poll()
     },
