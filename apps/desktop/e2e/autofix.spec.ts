@@ -108,11 +108,13 @@ test('自动修复：CI 失败触发修复会话，活动中心可查看并暂�
     await expect(item).toBeVisible()
     await expect(item.getByText('失败', { exact: true })).toBeVisible()
     await item.getByRole('button', { name: '查看' }).click()
-    await expect(window.getByRole('heading', { level: 2, name: '自动修复 o/r#1' })).toBeVisible()
+    // 修复会话不占主对话：留在项目的主会话，右侧「自动修复」标签展示修复内容。
+    await expect(window.getByRole('tab', { name: '自动修复' })).toBeVisible()
+    await expect(window.getByRole('heading', { level: 3, name: 'o/r#1' })).toBeVisible()
     await expect(window.getByText(/失败的检查：test/)).toBeVisible()
 
-    // 修复会话的工作台里，这次自动修复同样列在「后台任务」。
-    const toggle = window.getByRole('button', { name: '会话信息' })
+    // 在宿主会话的工作台里，这次自动修复同样列在「后台任务」。
+    const toggle = window.getByRole('button', { name: '会话信息', exact: true })
     if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
     const panel = sessionPanel(window)
     await panel.getByRole('button', { name: '打开其他面板' }).click()
