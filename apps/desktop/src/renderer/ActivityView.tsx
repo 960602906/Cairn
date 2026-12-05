@@ -355,7 +355,11 @@ function AutoFixRow({
 }: {
   readonly job: AutoFixJob
   readonly watch: PullRequestWatch
-  readonly onOpen: (sessionId: string) => void
+  readonly onOpen: (input: {
+    readonly sessionId: string
+    readonly jobId: string
+    readonly projectPath: string
+  }) => void
   readonly onRetry: () => void
   readonly onStop: () => void
   readonly busy: boolean
@@ -400,7 +404,7 @@ function AutoFixRow({
       {sessionId !== undefined && (
         <button
           type="button"
-          onClick={() => onOpen(sessionId)}
+          onClick={() => onOpen({ sessionId, jobId: job.jobId, projectPath: watch.projectPath })}
           className="flex h-7 shrink-0 items-center rounded-item bg-sunk px-2 text-note text-fg2 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
         >
           {t('activity.view')}
@@ -557,9 +561,17 @@ function CommandRow({ command }: { readonly command: BackgroundCommand }) {
 /** 活动内容本体；整页与右侧工作台共用，`compact` 只调整留白与标题层级。 */
 export function ActivityContent({
   onOpenSession,
+  onOpenAutoFix,
   compact = false,
 }: {
   readonly onOpenSession: (sessionId: string, changeSetId?: string) => void
+  readonly onOpenAutoFix?:
+    | ((input: {
+        readonly sessionId: string
+        readonly jobId: string
+        readonly projectPath: string
+      }) => void)
+    | undefined
   readonly compact?: boolean
 }) {
   const { t, i18n } = useTranslation('session')
@@ -759,7 +771,7 @@ export function ActivityContent({
                     key={job.jobId}
                     job={job}
                     watch={watch}
-                    onOpen={onOpenSession}
+                    onOpen={onOpenAutoFix ?? (({ sessionId }) => onOpenSession(sessionId))}
                     onRetry={() => void retryWatch(watch)}
                     onStop={() => void stopWatch(watch)}
                     busy={stoppingWatch === watch.watchId}
@@ -814,9 +826,15 @@ export function ActivityContent({
 export function ActivityView({
   leading,
   onOpenSession,
+  onOpenAutoFix,
 }: {
   readonly leading?: ReactNode
   readonly onOpenSession: (sessionId: string, changeSetId?: string) => void
+  readonly onOpenAutoFix?: (input: {
+    readonly sessionId: string
+    readonly jobId: string
+    readonly projectPath: string
+  }) => void
 }) {
   return (
     <>
@@ -827,7 +845,10 @@ export function ActivityView({
         {leading}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <ActivityContent onOpenSession={onOpenSession} />
+        <ActivityContent
+          onOpenSession={onOpenSession}
+          {...(onOpenAutoFix === undefined ? {} : { onOpenAutoFix })}
+        />
       </div>
     </>
   )

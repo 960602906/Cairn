@@ -14,6 +14,7 @@ import { BackgroundTasksPanel } from './BackgroundTasksPanel.js'
 import { ArtifactsPanel } from './ArtifactsPanel.js'
 import { GitGraphPanel } from './GitGraphPanel.js'
 import { ChangeSetReview, ChangeSetStatusBadge } from './ChangeSetReview.js'
+import { AutoFixPanel } from './AutoFixPanel.js'
 import { DelegationPanel } from './DelegationPanel.js'
 import { GoalPanel } from './GoalPanel.js'
 import { MemoryPanel } from './MemoryPanel.js'
@@ -37,6 +38,7 @@ export type SessionPanel =
   | 'plan'
   | 'goal'
   | 'delegation'
+  | 'autofix'
   | 'memory'
   | 'result'
 /** 文件预览标签的标识：`file:` + 相对项目根的路径。 */
@@ -50,6 +52,11 @@ export interface SessionPanelTarget {
   readonly planId?: string
   readonly changeSetId?: string
   readonly runId?: string
+  /** 自动修复侧栏当前查看的修复会话与任务。 */
+  readonly autoFixSessionId?: string
+  readonly autoFixJobId?: string
+  /** 改动集所属会话（自动修复会话的改动集不在主聊天会话下）。 */
+  readonly changeSetSessionId?: string
   /** 对话列「在侧栏查看」打开的结构化结果。 */
   readonly structuredPayload?: StructuredPayload
 }
@@ -75,6 +82,9 @@ export interface SessionPanelContext {
   readonly selectedChangeSetId: string | undefined
   /** 子 Agent 详情面板当前查看的子运行。 */
   readonly selectedRunId: string | undefined
+  readonly selectedAutoFixSessionId?: string | undefined
+  readonly selectedAutoFixJobId?: string | undefined
+  readonly selectedChangeSetSessionId?: string | undefined
   /** 结构化结果详情（审查 / 探索等）。 */
   readonly structuredPayload?: StructuredPayload | undefined
   readonly onSelectChangeSet?: ((changeSetId: string | undefined) => void) | undefined
@@ -193,13 +203,17 @@ function DiffPanel({
   sessionId,
   view,
   selectedChangeSetId,
+  selectedChangeSetSessionId,
   onSelectChangeSet,
   onOpenFile,
 }: SessionPanelContext) {
   const { t } = useTranslation('session')
-  const changeSets = useSessionStore((state) => state.changeSets?.[sessionId] ?? EMPTY_CHANGE_SETS)
+  const effectiveSessionId = selectedChangeSetSessionId ?? sessionId
+  const changeSets = useSessionStore(
+    (state) => state.changeSets?.[effectiveSessionId] ?? EMPTY_CHANGE_SETS,
+  )
   const changeSetsLoading = useSessionStore(
-    (state) => state.changeSetsLoading?.[sessionId] === true,
+    (state) => state.changeSetsLoading?.[effectiveSessionId] === true,
   )
   // 改动集只在委派子运行后才有；没有时不显示这层切换，直接列出文件改动。
   const hasChangeSets = changeSets.length > 0 || changeSetsLoading
@@ -212,7 +226,7 @@ function DiffPanel({
   useEffect(() => {
     autoSwitched.current = false
     setDiffTab('files')
-  }, [sessionId])
+  }, [effectiveSessionId, sessionId])
   useEffect(() => {
     if (!autoSwitched.current && changeSets.length > 0) {
       autoSwitched.current = true
@@ -222,7 +236,7 @@ function DiffPanel({
   if (selectedChangeSetId !== undefined) {
     return (
       <ChangeSetReview
-        sessionId={sessionId}
+        sessionId={effectiveSessionId}
         changeSetId={selectedChangeSetId}
         {...(delegation === undefined ? {} : { delegation })}
         {...(onSelectChangeSet === undefined ? {} : { onBack: () => onSelectChangeSet(undefined) })}
@@ -248,14 +262,14 @@ function DiffPanel({
         {hasChangeSets && diffTab === 'changesets' ? (
           <div className="h-full overflow-y-auto">
             <ChangeSetList
-              sessionId={sessionId}
+              sessionId={effectiveSessionId}
               view={view}
               onSelect={(changeSetId) => onSelectChangeSet?.(changeSetId)}
             />
           </div>
         ) : (
           <SessionChangesPanel
-            sessionId={sessionId}
+            sessionId={effectiveSessionId}
             {...(onOpenFile === undefined ? {} : { onOpenFile })}
           />
         )}
@@ -355,6 +369,13 @@ export const SESSION_PANEL_DEFINITIONS: readonly SessionPanelDefinition[] = [
     label: 'sidePanel.delegation',
     addable: false,
     content: DelegationPanel,
+  },
+  {
+    id: 'autofix',
+    shortLabel: 'sidePanel.autofixShort',
+    label: 'sidePanel.autofix',
+    addable: false,
+    content: AutoFixPanel,
   },
   {
     id: 'result',
