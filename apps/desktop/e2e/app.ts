@@ -110,9 +110,6 @@ export async function launchApp(
   // 用例的工作区都建在本次运行的数据目录下：把它声明为可信根（P1-2），
   // 这样 `session.create` / `skill.install` 不必逐个模拟目录对话框。
   env.CAIRN_E2E_TRUST_ROOTS ??= userData
-  // 官方插件目录不可达：自动同步立即失败并安静跳过，用例只看到显式种入的插件；
-  // 需要目录内容的用例可用 `env` 覆盖成本地目录服务。
-  env.CAIRN_PROVIDER_CATALOG_URL ??= 'http://127.0.0.1:9/'
   const app = await _electron.launch({
     executablePath: electronPath,
     args: [APP_DIR, ...PLATFORM_ARGS, ...(options.args ?? [])],

@@ -1,5 +1,5 @@
 /** 模型供应商设置页共用的展示小件、图标、标签与删除确认按钮。 */
-import { Puzzle, Trash2 } from 'lucide-react'
+import { Trash2 } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { translateError } from '@cairn/i18n'
 import type { ErrorInfo, IconSource, ProviderKind } from '@cairn/protocol'
@@ -79,20 +79,6 @@ const tileClass =
   'inline-grid shrink-0 place-items-center overflow-hidden rounded-[9px] bg-paper text-fg shadow-[inset_0_0_0_0.5px_var(--hair2)]'
 
 /** 插件与目录项的图标：没有图标时用拼图符号。 */
-export function PluginGlyph({
-  source,
-  size = 28,
-}: {
-  readonly source: IconSource | undefined
-  readonly size?: number
-}) {
-  return (
-    <span aria-hidden className={tileClass} style={{ width: size, height: size }}>
-      <RemoteIcon source={source} fallback={<Puzzle className="size-[52%] text-muted" />} />
-    </span>
-  )
-}
-
 export function Logo({
   name,
   kind,

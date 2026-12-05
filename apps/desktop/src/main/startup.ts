@@ -114,20 +114,8 @@ import { createApprovalService } from './services/approval-service.js'
 import { createQuestionService } from './services/question-service.js'
 import { createPermissionService } from './services/permission-service.js'
 import { createSessionManager, type RunDefaults } from './services/session-manager.js'
-import { applySessionThinkingLevel } from './session-model-config.js'
-import {
-  AgentCatalogErrorCode,
-  createAgentCatalogService,
-} from './services/agent-plugins/agent-catalog-service.js'
-import { createAgentPluginService } from './services/agent-plugins/agent-plugin-service.js'
-import { createAgentSyncService } from './services/agent-plugins/agent-sync-service.js'
-import {
-  createTeamCatalogService,
-  TeamCatalogErrorCode,
-} from './services/team-plugins/team-catalog-service.js'
-import { createTeamPluginService } from './services/team-plugins/team-plugin-service.js'
-import { createTeamSyncService } from './services/team-plugins/team-sync-service.js'
 import { createTeamService } from './services/team-service.js'
+import { applySessionThinkingLevel } from './session-model-config.js'
 import {
   recordPickedPath,
   recordTrustedRoot,
@@ -146,14 +134,6 @@ import { createUpdateService } from './services/update-service.js'
 import { createShellInfo } from './services/shell-info.js'
 import { createTerminalLauncher } from './services/terminal-launcher.js'
 import { createProviderService } from './services/provider-service.js'
-import { createProviderPluginService } from './services/provider-plugin-service.js'
-import { createOfficialCatalogIndexSession } from './services/official-catalog-index.js'
-import {
-  createProviderCatalogService,
-  ProviderCatalogErrorCode,
-} from './services/provider-catalog-service.js'
-import { createThemePluginService } from './services/theme-plugin-service.js'
-import { createThemeCatalogService } from './services/theme-catalog-service.js'
 import { createIconService } from './services/icon-service.js'
 import { createAppInfoCommands } from './services/app-info-service.js'
 import { readLicenseNotices } from './services/licenses-service.js'
@@ -462,65 +442,6 @@ const skills = createSkillService({
     return result.canceled ? undefined : result.filePaths[0]
   },
 })
-/** 供应商插件（ADR-0050）：`provider-plugins/` 下声明服务的 JSON 文件，安装时用系统对话框选择。 */
-const providerPlugins = createProviderPluginService({
-  dir: join(paths.root, 'provider-plugins'),
-  pickFile: async () => {
-    const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-    const options: Electron.OpenDialogOptions = {
-      properties: ['openFile'],
-      filters: [{ name: 'JSON', extensions: ['json'] }],
-    }
-    const result = parent
-      ? await dialog.showOpenDialog(parent, options)
-      : await dialog.showOpenDialog(options)
-    return result.canceled ? undefined : result.filePaths[0]
-  },
-})
-/**
- * 官方插件目录（ADR-0050）。`CAIRN_PROVIDER_CATALOG_URL` 只用于测试与开发（例如指向本机的目录服务），
- * 正式使用时总是官方仓库。
- */
-const catalogOverride = process.env.CAIRN_PROVIDER_CATALOG_URL?.trim()
-const catalogOverrideFiles = catalogOverride
-  ? catalogOverride.endsWith('/')
-    ? catalogOverride
-    : `${catalogOverride}/`
-  : undefined
-const officialCatalogIndex = (errors: { unreachable: string; invalid: string }) =>
-  createOfficialCatalogIndexSession({
-    ...(catalogOverrideFiles ? { filesOverride: catalogOverrideFiles } : {}),
-    errors,
-  })
-const providerCatalog = createProviderCatalogService({
-  plugins: providerPlugins,
-  index: officialCatalogIndex({
-    unreachable: ProviderCatalogErrorCode.Unreachable,
-    invalid: ProviderCatalogErrorCode.Invalid,
-  }),
-})
-/** 主题插件：`theme-plugins/` 下声明配色的 JSON 文件，与供应商插件共用官方目录仓库。 */
-const themePlugins = createThemePluginService({
-  dir: join(paths.root, 'theme-plugins'),
-  pickFile: async () => {
-    const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-    const options: Electron.OpenDialogOptions = {
-      properties: ['openFile'],
-      filters: [{ name: 'JSON', extensions: ['json'] }],
-    }
-    const result = parent
-      ? await dialog.showOpenDialog(parent, options)
-      : await dialog.showOpenDialog(options)
-    return result.canceled ? undefined : result.filePaths[0]
-  },
-})
-const themeCatalog = createThemeCatalogService({
-  plugins: themePlugins,
-  index: officialCatalogIndex({
-    unreachable: ProviderCatalogErrorCode.Unreachable,
-    invalid: ProviderCatalogErrorCode.Invalid,
-  }),
-})
 /** 供应商图标与网站图标的缓存（ADR-0050）。 */
 const providerIcons = createIconService({ cacheDir: join(paths.root, 'icon-cache') })
 const providerService = createProviderService({ credentials })
@@ -541,30 +462,6 @@ const mcp = createMcpService({
   onToolsChanged: () => refreshIdleHosts(),
   onError: reportError,
 })
-let userAgentOccupied: (id: string) => boolean = () => false
-/** Agent 模板插件（ADR-0057）：`agent-plugins/` 下的 JSON 文件。 */
-const agentPlugins = createAgentPluginService({
-  dir: join(paths.root, 'agent-plugins'),
-  userAgentOccupied: (id) => userAgentOccupied(id),
-  pickFile: async () => {
-    const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-    const options: Electron.OpenDialogOptions = {
-      properties: ['openFile'],
-      filters: [{ name: 'JSON', extensions: ['json'] }],
-    }
-    const result = parent
-      ? await dialog.showOpenDialog(parent, options)
-      : await dialog.showOpenDialog(options)
-    return result.canceled ? undefined : result.filePaths[0]
-  },
-})
-const agentCatalog = createAgentCatalogService({
-  plugins: agentPlugins,
-  index: officialCatalogIndex({
-    unreachable: AgentCatalogErrorCode.Unreachable,
-    invalid: AgentCatalogErrorCode.Invalid,
-  }),
-})
 /** Agent 定义（M3-11）：内置编程助手 + 用户/导入的 Agent，草稿与已发布版本分开。 */
 const agents = createAgentService({
   storage,
@@ -572,42 +469,6 @@ const agents = createAgentService({
   skills,
   mcp,
   models: { has: (model) => settings.hasModel(model) },
-  plugins: agentPlugins,
-})
-userAgentOccupied = (id) => agents.userAgentOccupied(id)
-const agentSync = createAgentSyncService({
-  dir: join(paths.root, 'agent-plugins'),
-  catalog: agentCatalog,
-  plugins: agentPlugins,
-  userAgentOccupied: (id) => agents.userAgentOccupied(id),
-})
-/** 团队模板插件（ADR-0056）：`team-plugins/` 下的 JSON 文件。 */
-const teamPlugins = createTeamPluginService({
-  dir: join(paths.root, 'team-plugins'),
-  agents,
-  pickFile: async () => {
-    const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-    const options: Electron.OpenDialogOptions = {
-      properties: ['openFile'],
-      filters: [{ name: 'JSON', extensions: ['json'] }],
-    }
-    const result = parent
-      ? await dialog.showOpenDialog(parent, options)
-      : await dialog.showOpenDialog(options)
-    return result.canceled ? undefined : result.filePaths[0]
-  },
-})
-const teamCatalog = createTeamCatalogService({
-  plugins: teamPlugins,
-  index: officialCatalogIndex({
-    unreachable: TeamCatalogErrorCode.Unreachable,
-    invalid: TeamCatalogErrorCode.Invalid,
-  }),
-})
-const teamSync = createTeamSyncService({
-  dir: join(paths.root, 'team-plugins'),
-  catalog: teamCatalog,
-  plugins: teamPlugins,
 })
 /**
  * 记忆写入（M7-03）：`remember` 工具经宿主转交到这里，按 Agent 定义提议或直接生效。
@@ -982,6 +843,8 @@ const sessions = createSessionManager({
   },
 })
 refreshIdleHosts = () => sessions.refreshTools()
+/** 团队模板（M7-09）：草稿、发布与在普通会话中选用。 */
+const teams = createTeamService({ storage, events, agents, sessions })
 /** 目标模式（ADR-0047）：监听根轮次的完成事件，判定未达成时自动续轮。 */
 goals = createGoalService({
   events,
@@ -991,8 +854,6 @@ goals = createGoalService({
   credentials,
   onError: reportError,
 })
-/** 团队模板（M7-09）：草稿、发布与在普通会话中选用。 */
-const teams = createTeamService({ storage, events, agents, sessions, plugins: teamPlugins })
 /**
  * 自动更新（M5-06，ADR-0036）：公开只读 HTTPS 静态源；开发模式默认关闭。
  * `CAIRN_UPDATE_*` 由构建/测试注入；安装前要求没有运行中任务并备份数据。
@@ -1224,23 +1085,7 @@ const gateway = createRendererGateway({
   providers: {
     test: (params) => providerService.test(params),
     models: (params) => providerService.models(params),
-    listPlugins: () => providerPlugins.list(),
-    pickPlugin: () => providerPlugins.pick(),
-    installPlugin: (params) => providerPlugins.install(params),
-    removePlugin: (params) => providerPlugins.remove(params),
-    listCatalog: (params) => providerCatalog.list(params),
-    previewCatalog: (params) => providerCatalog.preview(params),
-    installCatalog: (params) => providerCatalog.install(params),
     resolveIcon: (params) => providerIcons.resolve(params),
-  },
-  themes: {
-    listPlugins: () => themePlugins.list(),
-    pickPlugin: () => themePlugins.pick(),
-    installPlugin: (params) => themePlugins.install(params),
-    removePlugin: (params) => themePlugins.remove(params),
-    listCatalog: (params) => themeCatalog.list(params),
-    previewCatalog: (params) => themeCatalog.preview(params),
-    installCatalog: (params) => themeCatalog.install(params),
   },
   // 权限规则（M2-11）：增删之后运行中的宿主立即改用新规则
   permissions: {
@@ -1269,54 +1114,6 @@ const gateway = createRendererGateway({
   mcp,
   agents,
   teams,
-  agentPlugins: {
-    listPlugins: () => agentPlugins.list(),
-    pickPlugin: () => agentPlugins.pick(),
-    installPlugin: (params) => agentPlugins.install(params),
-    removePlugin: (params) => {
-      const removed = agentPlugins.remove(params)
-      if (removed.wasOfficial) agentSync.markUninstalled(params.id)
-      return {}
-    },
-    listCatalog: (params) => agentCatalog.list(params),
-    previewCatalog: (params) => agentCatalog.preview(params),
-    installCatalog: (params) => {
-      const result = agentCatalog.install(params)
-      agentSync.clearUninstalled(params.id)
-      return result
-    },
-    syncCatalog: async () => {
-      const result = await agentSync.syncOfficial()
-      return {
-        installed: result.installed,
-        ...(result.error ? { error: { code: result.error.code } } : {}),
-      }
-    },
-  },
-  teamPlugins: {
-    listPlugins: () => teamPlugins.list(),
-    pickPlugin: () => teamPlugins.pick(),
-    installPlugin: (params) => teamPlugins.install(params),
-    removePlugin: (params) => {
-      const removed = teamPlugins.remove(params)
-      if (removed.wasOfficial) teamSync.markUninstalled(params.id)
-      return {}
-    },
-    listCatalog: (params) => teamCatalog.list(params),
-    previewCatalog: (params) => teamCatalog.preview(params),
-    installCatalog: (params) => {
-      const result = teamCatalog.install(params)
-      teamSync.clearUninstalled(params.id)
-      return result
-    },
-    syncCatalog: async () => {
-      const result = await teamSync.syncOfficial()
-      return {
-        installed: result.installed,
-        ...(result.error ? { error: { code: result.error.code } } : {}),
-      }
-    },
-  },
   sandbox: { status: () => sandbox.diagnostics() },
   update: {
     status: () => updates.status(),
@@ -1735,8 +1532,6 @@ mark('services_ready')
 
 void app.whenReady().then(() => {
   mark('when_ready')
-  void teamSync.syncOfficial()
-  void agentSync.syncOfficial()
   restrictPermissions(session.defaultSession)
   if (shouldInstallApplicationMenu()) {
     Menu.setApplicationMenu(Menu.buildFromTemplate(macApplicationMenu()))

@@ -8,12 +8,11 @@
 import { Bot } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { AgentSource, AgentSummary, ErrorInfo } from '@cairn/protocol'
+import type { AgentSource, AgentSummary } from '@cairn/protocol'
 import { modelLabel } from '../model-labels.js'
 import { SettingsCard, SettingsEmpty } from '../settings/Field.js'
 import { useSessionStore } from '../store-context.js'
 import { Badge, SearchInput, SegmentedControl } from '../ui/index.js'
-import { AgentCatalogErrorBanner, AgentOriginBadge } from './AgentTemplatesMarket.js'
 import { AgentAvatar } from './AgentAvatar.js'
 import { DraftStatusBadge } from './DraftEntityBadge.js'
 import {
@@ -70,20 +69,14 @@ function AgentRow({
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-2">
             <span className="truncate text-[14.5px] font-medium text-fg">{name}</span>
-            {agent.version > 0 && (
+            {agent.source !== 'builtin' && agent.version > 0 && (
               <Badge shape="pill" size="md" className="tabular">
                 {t('version', { version: agent.version })}
               </Badge>
             )}
-            {agent.source === 'official' ||
-            agent.source === 'third-party' ||
-            agent.source === 'local' ? (
-              <AgentOriginBadge source={agent.source} />
-            ) : (
-              <Badge shape="pill" size="md">
-                {t(`source.${agentSourceKey(agent.source)}`)}
-              </Badge>
-            )}
+            <Badge shape="pill" size="md">
+              {t(`source.${agentSourceKey(agent.source)}`)}
+            </Badge>
             <DraftStatusBadge status={status} label={t(`status.${status}`)} />
           </span>
           <span className="mt-1 block line-clamp-2 text-[13px] leading-relaxed text-muted">
@@ -102,13 +95,9 @@ function AgentRow({
 
 export function AgentsPage({
   onOpen,
-  catalogError,
-  onCatalogRetry,
 }: {
   /** 打开编辑器。`agentId` 为空时创建新草稿。 */
   readonly onOpen: (agentId: string) => void
-  readonly catalogError?: ErrorInfo | undefined
-  readonly onCatalogRetry?: () => void
 }) {
   const { t } = useTranslation('agents')
   const agents = useSessionStore((s) => s.agents)
@@ -131,9 +120,6 @@ export function AgentsPage({
 
   return (
     <div className="flex w-full flex-col gap-5">
-      {catalogError !== undefined && onCatalogRetry !== undefined && (
-        <AgentCatalogErrorBanner error={catalogError} onRetry={onCatalogRetry} />
-      )}
       <div className="flex flex-wrap items-center gap-3">
         <SearchInput
           className="min-w-[220px]"

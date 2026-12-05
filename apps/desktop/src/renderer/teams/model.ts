@@ -5,11 +5,10 @@
  * `@cairn/core` 的 `validateAgentTeam`，与主进程保存 / 发布时同一套规则。
  */
 import {
-  agentForTeamValidation,
   BUILTIN_CODER_ID,
-  OFFICIAL_AGENT_EXPLORER_ID,
-  OFFICIAL_AGENT_REVIEWER_ID,
-  OFFICIAL_AGENT_TESTER_ID,
+  BUILTIN_EXPLORER_ID,
+  BUILTIN_REVIEWER_ID,
+  BUILTIN_TESTER_ID,
 } from '@cairn/core'
 import type {
   AgentDefinition,
@@ -42,11 +41,9 @@ export function defaultTeamDraft(
 ): TeamDraftFields {
   const ids = new Set(agents.map((agent) => agent.agentId))
   const coordinator = ids.has(BUILTIN_CODER_ID) ? BUILTIN_CODER_ID : (agents[0]?.agentId ?? '')
-  const preferred = [
-    OFFICIAL_AGENT_EXPLORER_ID,
-    OFFICIAL_AGENT_REVIEWER_ID,
-    OFFICIAL_AGENT_TESTER_ID,
-  ].filter((agentId) => ids.has(agentId) && agentId !== coordinator)
+  const preferred = [BUILTIN_EXPLORER_ID, BUILTIN_REVIEWER_ID, BUILTIN_TESTER_ID].filter(
+    (agentId) => ids.has(agentId) && agentId !== coordinator,
+  )
   return {
     name: {},
     description: {},
@@ -166,13 +163,7 @@ export function validateTeamFields(
   fields: TeamDraftFields,
   definitions: Readonly<Record<string, AgentDefinition>>,
 ): TeamValidationResult {
-  const delegationContextAgentIds = [
-    ...new Set([...Object.keys(definitions), ...referencedAgents(fields)]),
-  ]
-  return validateAgentTeam(fields, {
-    agent: (agentId) =>
-      agentForTeamValidation(agentId, (id) => definitions[id], delegationContextAgentIds),
-  })
+  return validateAgentTeam(fields, { agent: (agentId) => definitions[agentId] })
 }
 
 /** 校验问题的字段归属。 */

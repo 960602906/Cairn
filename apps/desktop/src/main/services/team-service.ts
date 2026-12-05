@@ -1,22 +1,16 @@
 /**
  * 团队模板（M7-09，多 Agent 协作 §15）：草稿、发布与在普通会话中选用。
  */
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import {
-  agentForTeamValidation,
   applyTeamToAgentDefinition,
-  isBuiltinAgentId,
-  OFFICIAL_DELEGATION_AGENT_IDS,
-  teamPluginAgentTeam,
-  teamSourceFromOrigin,
+  BUILTIN_TEAMS,
   validateAgentTeam,
   type TeamValidationContext,
 } from '@cairn/core'
 import {
   AgentTeam,
   RpcError,
-  TEAM_PLUGIN_SCHEMA_VERSION,
-  TEAM_PLUGIN_TYPE,
   TeamDraft,
   type AgentDefinition,
   type AgentTeamDetail,
@@ -25,15 +19,12 @@ import {
   type SessionTeamBinding,
   type TeamDraftFields,
   type TeamDraftInput,
-  type TeamPluginBundledAgent,
-  type TeamPluginManifest,
   type TeamSource,
 } from '@cairn/protocol'
 import type { Storage } from '@cairn/storage'
-import { pickAgentDraftFields, type AgentService } from './agent-service.js'
+import type { AgentService } from './agent-service.js'
 import type { SessionEventService } from './event-service.js'
 import type { SessionManager, SessionTeamResolution } from './session-manager.js'
-import type { TeamPluginService } from './team-plugins/team-plugin-service.js'
 
 export const TeamErrorCode = {
   NotFound: 'team.not_found',
@@ -46,7 +37,6 @@ export interface TeamServiceOptions {
   readonly storage: Pick<Storage, 'teams' | 'sessions' | 'projects'>
   readonly events: Pick<SessionEventService, 'publish' | 'readAfter'>
   readonly agents: Pick<AgentService, 'get'>
-  readonly plugins: Pick<TeamPluginService, 'list' | 'get'>
   readonly sessions: Pick<SessionManager, 'refreshTeam'>
   readonly createId?: () => string
   readonly now?: () => number
@@ -70,54 +60,16 @@ export interface TeamService extends TeamCommands {
   applySessionTeam(sessionId: string, definition: AgentDefinition): AgentDefinition
 }
 
-const canonicalJson = (value: unknown): unknown => {
-  if (Array.isArray(value)) return value.map(canonicalJson)
-  if (value !== null && typeof value === 'object') {
-    return Object.fromEntries(
-      Object.entries(value as Record<string, unknown>)
-        .filter(([, item]) => item !== undefined)
-        .sort(([left], [right]) => left.localeCompare(right))
-        .map(([key, item]) => [key, canonicalJson(item)]),
-    )
-  }
-  return value
-}
-
-export const teamDraftHash = (fields: TeamDraftFields): string =>
-  createHash('sha256')
-    .update(JSON.stringify(canonicalJson(fields)))
-    .digest('hex')
-
-const referencedAgentIds = (team: TeamDraftFields): string[] => {
-  const ids = new Set([team.coordinator, ...team.members])
-  if (team.reviewLoop) {
-    ids.add(team.reviewLoop.maker)
-    ids.add(team.reviewLoop.checker)
-  }
-  for (const stage of team.pipeline ?? []) ids.add(stage.agent)
-  return [...ids]
-}
-
 export function createTeamService(options: TeamServiceOptions): TeamService {
-  const { storage, events, agents, sessions, plugins } = options
+  const { storage, events, agents, sessions } = options
   const createId = options.createId ?? randomUUID
   const now = options.now ?? Date.now
 
-  const pluginOf = (teamId: string) => {
-    const manifest = plugins.get(teamId)
-    return manifest === undefined
-      ? undefined
-      : { manifest, team: teamPluginAgentTeam(manifest), source: pluginSourceOf(teamId) }
-  }
+  /** 内置模板由代码提供，只读、版本随应用。 */
+  const builtinOf = (teamId: string): AgentTeam | undefined =>
+    BUILTIN_TEAMS.find((team) => team.id === teamId)
 
-  const pluginListed = () => plugins.list().plugins
-
-  const pluginSourceOf = (teamId: string): TeamSource | undefined => {
-    const listed = pluginListed().find((item) => item.id === teamId)
-    return listed === undefined ? undefined : teamSourceFromOrigin(listed.origin)
-  }
-
-  const isReadonly = (teamId: string): boolean => pluginOf(teamId) !== undefined
+  const isReadonly = (teamId: string): boolean => builtinOf(teamId) !== undefined
 
   const requireRecord = (teamId: string) => {
     const record = storage.teams.get(teamId)
@@ -126,10 +78,8 @@ export function createTeamService(options: TeamServiceOptions): TeamService {
   }
 
   const publishedOf = (teamId: string, version?: number): AgentTeam | undefined => {
-    const plugin = pluginOf(teamId)
-    if (plugin) {
-      return version === undefined || version === plugin.team.version ? plugin.team : undefined
-    }
+    const builtin = builtinOf(teamId)
+    if (builtin) return version === undefined || version === builtin.version ? builtin : undefined
     const versions = storage.teams.versions(teamId)
     const wanted =
       version === undefined ? versions.at(-1) : versions.find((v) => v.version === version)
@@ -150,53 +100,33 @@ export function createTeamService(options: TeamServiceOptions): TeamService {
     return binding
   }
 
-  const installedDelegationAgentIds = (): string[] =>
-    OFFICIAL_DELEGATION_AGENT_IDS.filter((agentId) => {
-      try {
-        agents.get({ agentId })
-        return true
-      } catch {
-        return false
-      }
-    })
-
-  const validationContextFor = (fields: TeamDraftFields): TeamValidationContext => {
-    const delegationContextAgentIds = [
-      ...new Set([...referencedAgentIds(fields), ...installedDelegationAgentIds()]),
-    ]
-    const resolve = (agentId: string): AgentDefinition | undefined => {
+  const validationContextFor = (): TeamValidationContext => ({
+    agent: (agentId) => {
       try {
         return agents.get({ agentId }).published
       } catch {
         return undefined
       }
-    }
-    return {
-      agent: (agentId) => agentForTeamValidation(agentId, resolve, delegationContextAgentIds),
-    }
-  }
+    },
+  })
 
   const publishedTeamWithCoordinator = (
     teamId: string,
   ): { team: AgentTeam; coordinator: AgentDefinition } | undefined => {
-    const plugin = pluginOf(teamId)
-    const record = plugin ? undefined : storage.teams.get(teamId)
-    if (!plugin && (!record || record.archived)) return undefined
+    const builtin = builtinOf(teamId) !== undefined
+    const record = builtin ? undefined : storage.teams.get(teamId)
+    if (!builtin && (!record || record.archived)) return undefined
     const team = publishedOf(teamId)
     if (!team) return undefined
-    const coordinator = validationContextFor(team).agent(team.coordinator)
+    const coordinator = validationContextFor().agent(team.coordinator)
     if (!coordinator) return undefined
     return { team, coordinator }
   }
 
-  const validate = (fields: TeamDraftFields) =>
-    validateAgentTeam(fields, validationContextFor(fields))
+  const validate = (fields: TeamDraftFields) => validateAgentTeam(fields, validationContextFor())
 
-  const sourceOf = (teamId: string): TeamSource => {
-    const pluginSource = pluginSourceOf(teamId)
-    if (pluginSource) return pluginSource
-    return 'user'
-  }
+  const sourceOf = (teamId: string): TeamSource =>
+    builtinOf(teamId) !== undefined ? 'builtin' : 'user'
 
   const summaryOf = (
     teamId: string,
@@ -204,8 +134,8 @@ export function createTeamService(options: TeamServiceOptions): TeamService {
     draft: TeamDraft | undefined,
     published: AgentTeam | undefined,
   ): AgentTeamSummary => {
-    const plugin = pluginOf(teamId)
-    const record = plugin ? undefined : storage.teams.get(teamId)
+    const builtin = builtinOf(teamId) !== undefined
+    const record = builtin ? undefined : storage.teams.get(teamId)
     return {
       teamId,
       source: sourceOf(teamId),
@@ -223,9 +153,9 @@ export function createTeamService(options: TeamServiceOptions): TeamService {
   }
 
   const detailOf = (teamId: string, version?: number): AgentTeamDetail => {
-    const plugin = pluginOf(teamId)
-    const record = plugin ? undefined : requireRecord(teamId)
-    const draft = plugin ? undefined : draftOf(teamId)
+    const builtin = builtinOf(teamId) !== undefined
+    const record = builtin ? undefined : requireRecord(teamId)
+    const draft = builtin ? undefined : draftOf(teamId)
     const published = publishedOf(teamId, version)
     if (version !== undefined && !published) {
       throw new RpcError(TeamErrorCode.NotFound, { teamId, version })
@@ -244,12 +174,7 @@ export function createTeamService(options: TeamServiceOptions): TeamService {
 
   return {
     list({ includeArchived = false }) {
-      const fromPlugins = pluginListed().map((plugin) => {
-        const manifest = plugins.get(plugin.id)
-        if (!manifest) return summaryOf(plugin.id, plugin.team, undefined, undefined)
-        const team = teamPluginAgentTeam(manifest)
-        return summaryOf(plugin.id, plugin.team, undefined, team)
-      })
+      const builtins = BUILTIN_TEAMS.map((team) => summaryOf(team.id, team, undefined, team))
       const teams = storage.teams.list().flatMap((record) => {
         if (!includeArchived && record.archived) return []
         const draft = draftOf(record.teamId)
@@ -257,7 +182,7 @@ export function createTeamService(options: TeamServiceOptions): TeamService {
         const fields = draft ?? published
         return fields ? [summaryOf(record.teamId, fields, draft, published)] : []
       })
-      return { teams: [...fromPlugins, ...teams] }
+      return { teams: [...builtins, ...teams] }
     },
 
     get({ teamId, version }) {
@@ -266,18 +191,17 @@ export function createTeamService(options: TeamServiceOptions): TeamService {
 
     versions({ teamId }) {
       const id = teamId
-      const plugin = plugins.get(id)
-      if (plugin) {
-        const team = teamPluginAgentTeam(plugin)
+      const builtin = builtinOf(id)
+      if (builtin) {
         return {
           versions: [
             {
-              version: team.version,
+              version: builtin.version,
               publishedAt: 0,
-              name: team.name,
-              description: team.description,
-              pattern: team.pattern,
-              memberCount: team.members.length,
+              name: builtin.name,
+              description: builtin.description,
+              pattern: builtin.pattern,
+              memberCount: builtin.members.length,
             },
           ],
         }
@@ -364,40 +288,12 @@ export function createTeamService(options: TeamServiceOptions): TeamService {
 
     export({ teamId }) {
       const id = teamId
-      if (pluginOf(id) !== undefined) {
+      if (builtinOf(id) !== undefined) {
         throw new RpcError(TeamErrorCode.Readonly, { teamId: id })
       }
       const published = publishedOf(id)
       if (!published) throw new RpcError(TeamErrorCode.NotFound, { teamId: id })
-      const {
-        id: _id,
-        version,
-        createdAt: _c,
-        updatedAt: _u,
-        schemaVersion: _s,
-        ...team
-      } = published
-      const bundled: TeamPluginBundledAgent[] = []
-      for (const agentId of referencedAgentIds(team)) {
-        if (isBuiltinAgentId(agentId)) continue
-        try {
-          const detail = agents.get({ agentId })
-          if (!detail.published) continue
-          bundled.push({ id: agentId, ...pickAgentDraftFields(detail.published) })
-        } catch {
-          continue
-        }
-      }
-      const manifest: TeamPluginManifest = {
-        schemaVersion: TEAM_PLUGIN_SCHEMA_VERSION,
-        type: TEAM_PLUGIN_TYPE,
-        id: id.startsWith('user.') ? id.slice('user.'.length) : id,
-        name: team.name['en-US'] ?? team.name['zh-CN'] ?? id,
-        version: String(version),
-        team,
-        ...(bundled.length > 0 ? { agents: bundled } : {}),
-      }
-      return { json: `${JSON.stringify(manifest, null, 2)}\n` }
+      return { json: `${JSON.stringify(published, null, 2)}\n` }
     },
 
     resolveTeam(teamId) {

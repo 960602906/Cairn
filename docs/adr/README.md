@@ -57,14 +57,15 @@
 | [0047](0047-goal-mode.md) | 目标模式：可验证完成条件、独立判定与自动续轮 | 已接受（实施） |
 | [0048](0048-full-access-permission-mode.md) | 完全访问权限模式 | 已接受 |
 | [0049](0049-macos-ad-hoc-signing.md) | macOS 默认 ad-hoc 签名 | 已接受 |
-| [0050](0050-provider-catalog-and-plugins.md) | 供应商目录与声明式供应商插件 | 已接受 |
+| [0050](0050-provider-catalog-and-plugins.md) | 供应商目录与声明式供应商插件 | 已移除（2026-12-05：插件功能整体移除；内置模板目录保留） |
 | [0051](0051-local-credential-persistence.md) | 本机持久化凭据：不再依赖系统密钥环 | 已接受 |
 | [0052](0052-composer-attachments.md) | 输入框附件：粘贴截图与文件 | 已接受 |
 | [0053](0053-scheduled-tasks.md) | 定时任务：应用内调度、自动发起无人值守会话 | 已接受（实施） |
 | [0054](0054-linux-command-sandbox.md) | Linux 命令沙箱：Landlock + seccomp | 已接受（实施） |
 | [0055](0055-macos-command-sandbox.md) | macOS 命令沙箱：Seatbelt | 已接受（实施） |
-| [0056](0056-team-template-plugins.md) | 团队模板插件 | 已接受（实施） |
-| [0057](0057-agent-template-plugins.md) | Agent 模板插件 | 已接受（实施） |
+| [0056](0056-team-template-plugins.md) | 团队模板插件 | 已恢复为内置（2026-12-05：引用内置 Agent，不再依赖插件） |
+| [0057](0057-agent-template-plugins.md) | Agent 模板插件 | 已移除（2026-12-05：插件功能整体移除；内置 Agent 替代） |
 | [0058](0058-open-in-external-terminal.md) | 在外部终端中打开 | 已接受（实施） |
 | [0059](0059-session-artifacts.md) | 会话产物（Artifacts）目录与右侧「产物」面板 | 已接受（实施） |
 | [0060](0060-git-commit-graph-panel.md) | 右侧工作台只读 Git 提交图面板 | 已接受（实施） |
+| [0061](0061-team-agent-plugin-boundary.md) | 团队模板与 Agent 插件的职责边界 | 已废弃（2026-12-05：团队模板改为内置，插件移除） |

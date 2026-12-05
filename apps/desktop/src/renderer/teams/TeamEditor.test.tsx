@@ -1,11 +1,10 @@
 // @vitest-environment jsdom
 import {
   BUILTIN_CODER,
+  BUILTIN_EXPLORER,
+  BUILTIN_REVIEWER,
   BUILTIN_TEAMS,
-  OFFICIAL_AGENT_EXPLORER_ID,
-  OFFICIAL_AGENT_REVIEWER_ID,
-  OFFICIAL_AGENT_TESTER_ID,
-  officialAgentTemplates,
+  BUILTIN_TESTER,
 } from '@cairn/core'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -30,17 +29,7 @@ const i18n = createI18n('zh-CN')
 
 afterEach(cleanup)
 
-const officialAgents = officialAgentTemplates().map(({ id, fields: agentFields }) => ({
-  id,
-  version: 1,
-  source: 'official' as const,
-  status: 'published' as const,
-  ...agentFields,
-  createdAt: 0,
-  updatedAt: 0,
-  schemaVersion: 1 as const,
-}))
-const builtin = [BUILTIN_CODER, ...officialAgents]
+const builtin = [BUILTIN_CODER, BUILTIN_EXPLORER, BUILTIN_REVIEWER, BUILTIN_TESTER]
 const summary = (agent: AgentDefinition): AgentSummary => ({
   agentId: agent.id,
   name: agent.name,
@@ -66,7 +55,7 @@ const fields = (overrides: Partial<TeamDraftFields> = {}): TeamDraftFields => ({
   name: { 'zh-CN': '发布团队' },
   description: { 'zh-CN': '主控分派与审查' },
   coordinator: BUILTIN_CODER.id,
-  members: [OFFICIAL_AGENT_EXPLORER_ID, OFFICIAL_AGENT_REVIEWER_ID],
+  members: [BUILTIN_EXPLORER.id, BUILTIN_REVIEWER.id],
   pattern: 'delegate',
   ...overrides,
 })
@@ -93,6 +82,12 @@ function setup(
     readonly versionGetFails?: boolean
     readonly saveFails?: boolean
     readonly publishFails?: boolean
+    /** 模拟服务端只返回 teamId，没有带回保存后的草稿字段。 */
+    readonly saveWithoutDraft?: boolean
+    /** 模拟发布成功但没有带回已发布版本。 */
+    readonly publishWithoutPublished?: boolean
+    /** 模拟导出接口没有返回 JSON 内容。 */
+    readonly exportEmpty?: boolean
     readonly archiveFails?: boolean
     readonly unarchiveFails?: boolean
     /** 额外的 Agent（例如已归档的用户 Agent），用于验证编辑器的成员列表。 */
@@ -136,7 +131,7 @@ function setup(
           teamId,
           source: 'user',
           archived: false,
-          draft: { id: teamId, ...definition },
+          ...(options.saveWithoutDraft ? {} : { draft: { id: teamId, ...definition } }),
           validation: { ok: true, errors: [], warnings: [] },
         } satisfies AgentTeamDetail
       }
@@ -147,9 +142,14 @@ function setup(
           teamId,
           source: 'user',
           archived: false,
-          published: published(latest ?? fields(), 3),
+          ...(options.publishWithoutPublished
+            ? {}
+            : { published: published(latest ?? fields(), 3) }),
           validation: { ok: true, errors: [], warnings: [] },
         } satisfies AgentTeamDetail
+      }
+      if (method === 'team.export') {
+        return options.exportEmpty ? {} : { json: '{"id":"user.team-1"}\n' }
       }
       if (method === 'team.archive' || method === 'team.unarchive') {
         const archive = method === 'team.archive'
@@ -228,11 +228,7 @@ describe('TeamEditor', () => {
             name: { 'zh-CN': '发布团队' },
             description: { 'zh-CN': '主控分派与审查' },
             coordinator: BUILTIN_CODER.id,
-            members: [
-              OFFICIAL_AGENT_EXPLORER_ID,
-              OFFICIAL_AGENT_REVIEWER_ID,
-              OFFICIAL_AGENT_TESTER_ID,
-            ],
+            members: [BUILTIN_EXPLORER.id, BUILTIN_REVIEWER.id, BUILTIN_TESTER.id],
             pattern: 'delegate',
           },
         },
@@ -254,6 +250,61 @@ describe('TeamEditor', () => {
     await waitFor(() => expect(screen.getByText('v3')).toBeDefined())
   })
 
+  it('keeps the edited fields when a save response has no draft', async () => {
+    const { store, calls } = setup({ saveWithoutDraft: true })
+    const { onChanged } = await renderEditor(store)
+
+    fireEvent.change(screen.getByLabelText('中文名称'), { target: { value: '只回 id 的保存' } })
+    fireEvent.change(screen.getByLabelText('中文描述'), {
+      target: { value: '只回 id 的保存说明' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '保存草稿' }))
+
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        method: 'team.saveDraft',
+        params: {
+          definition: {
+            name: { 'zh-CN': '只回 id 的保存' },
+            description: { 'zh-CN': '只回 id 的保存说明' },
+            coordinator: BUILTIN_CODER.id,
+            members: [BUILTIN_EXPLORER.id, BUILTIN_REVIEWER.id, BUILTIN_TESTER.id],
+            pattern: 'delegate',
+          },
+        },
+      }),
+    )
+    await waitFor(() => expect(screen.getByLabelText('已保存')).toBeDefined())
+    expect((screen.getByLabelText('中文名称') as HTMLInputElement).value).toBe('只回 id 的保存')
+    expect(onChanged).toHaveBeenCalled()
+  })
+
+  it('keeps the draft after publishing when no version is returned', async () => {
+    const { store, calls } = setup({ publishWithoutPublished: true })
+    await renderEditor(store)
+
+    fireEvent.change(screen.getByLabelText('中文名称'), { target: { value: '只发布不返版本' } })
+    fireEvent.change(screen.getByLabelText('中文描述'), {
+      target: { value: '发布成功但没返回版本' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '保存草稿' }))
+    await waitFor(() => expect(screen.getByLabelText('已保存')).toBeDefined())
+    const publishButton = screen.getByRole('button', { name: '发布 v1' })
+    expect((publishButton as HTMLButtonElement).disabled).toBe(false)
+    fireEvent.click(publishButton)
+    expect(screen.getByText('发布 v1？')).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: /^发布$/ }))
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        method: 'team.publish',
+        params: { teamId: 'user.team-new' },
+      }),
+    )
+    await waitFor(() => expect(screen.getByLabelText('已保存')).toBeDefined())
+    // 没有已发布版本时，标题旁不出现版本标记。
+    expect(screen.queryByText('v1', { selector: 'span' })).toBeNull()
+  })
+
   it('edits pipeline stages and dependencies, and warns about unused config', async () => {
     const team: AgentTeamDetail = {
       teamId: 'user.team-1',
@@ -263,7 +314,7 @@ describe('TeamEditor', () => {
         pattern: 'pipeline',
         pipeline: [
           { stage: 'stage-1', agent: BUILTIN_CODER.id },
-          { stage: 'stage-2', agent: OFFICIAL_AGENT_EXPLORER_ID, dependsOn: ['stage-1'] },
+          { stage: 'stage-2', agent: BUILTIN_EXPLORER.id, dependsOn: ['stage-1'] },
         ],
       }),
       published: published({}, 2),
@@ -275,7 +326,7 @@ describe('TeamEditor', () => {
     await waitFor(() => expect(screen.getAllByText('阶段 1').length).toBeGreaterThan(0))
     expect(screen.getAllByText('阶段 2').length).toBeGreaterThan(0)
     expect((screen.getAllByLabelText('执行 Agent')[1] as HTMLSelectElement).value).toBe(
-      OFFICIAL_AGENT_EXPLORER_ID,
+      BUILTIN_EXPLORER.id,
     )
 
     // 新增阶段默认依赖上一阶段。
@@ -290,7 +341,7 @@ describe('TeamEditor', () => {
 
     // 修改阶段 Agent，删除阶段。
     fireEvent.change(screen.getAllByLabelText('执行 Agent')[2]!, {
-      target: { value: OFFICIAL_AGENT_REVIEWER_ID },
+      target: { value: BUILTIN_REVIEWER.id },
     })
     fireEvent.click(screen.getByRole('button', { name: '删除阶段 3' }))
     expect(screen.queryAllByText('阶段 3')).toHaveLength(0)
@@ -334,7 +385,7 @@ describe('TeamEditor', () => {
       BUILTIN_CODER.id,
     )
     expect((screen.getByLabelText('审查者（checker）') as HTMLSelectElement).value).toBe(
-      OFFICIAL_AGENT_EXPLORER_ID,
+      BUILTIN_EXPLORER.id,
     )
 
     const rounds = screen.getByLabelText('最多轮次')
@@ -345,7 +396,7 @@ describe('TeamEditor', () => {
 
     // 选择另一个审查者：保存后配置带上 reviewLoop。
     fireEvent.change(screen.getByLabelText('审查者（checker）'), {
-      target: { value: OFFICIAL_AGENT_REVIEWER_ID },
+      target: { value: BUILTIN_REVIEWER.id },
     })
     fireEvent.click(screen.getByRole('button', { name: '保存草稿' }))
     await waitFor(() => expect(screen.getByLabelText('已保存')).toBeDefined())
@@ -433,11 +484,11 @@ describe('TeamEditor', () => {
 
     // 第一次选人时补齐 maker / checker，checker 用另一个引用 Agent。
     fireEvent.change(screen.getByLabelText('执行者（maker）'), {
-      target: { value: OFFICIAL_AGENT_REVIEWER_ID },
+      target: { value: BUILTIN_REVIEWER.id },
     })
     await waitFor(() =>
       expect((screen.getByLabelText('执行者（maker）') as HTMLSelectElement).value).toBe(
-        OFFICIAL_AGENT_REVIEWER_ID,
+        BUILTIN_REVIEWER.id,
       ),
     )
     expect((screen.getByLabelText('审查者（checker）') as HTMLSelectElement).value).toBe(
@@ -484,7 +535,7 @@ describe('TeamEditor', () => {
       archived: false,
       draft: draft({
         coordinator: '',
-        members: [OFFICIAL_AGENT_EXPLORER_ID],
+        members: [BUILTIN_EXPLORER.id],
         pattern: 'pipeline',
         pipeline: [],
       }),
@@ -497,7 +548,7 @@ describe('TeamEditor', () => {
     fireEvent.click(screen.getByRole('button', { name: '添加阶段' }))
     await waitFor(() => expect(screen.getAllByText('阶段 1').length).toBeGreaterThan(0))
     expect((screen.getAllByLabelText('执行 Agent')[0] as HTMLSelectElement).value).toBe(
-      OFFICIAL_AGENT_EXPLORER_ID,
+      BUILTIN_EXPLORER.id,
     )
   })
 
@@ -570,6 +621,21 @@ describe('TeamEditor', () => {
     expect(back).toHaveBeenCalled()
   })
 
+  it('shows the load failure when the team has no draft or published version', async () => {
+    const { store } = setup({
+      team: {
+        teamId: 'user.team-1',
+        source: 'user',
+        archived: false,
+        validation: { ok: true, errors: [], warnings: [] },
+      },
+    })
+    await renderEditor(store, { teamId: 'user.team-1' })
+    await waitFor(() =>
+      expect(screen.getByText('读不到这个团队模板，返回团队列表再试一次。')).toBeDefined(),
+    )
+  })
+
   it('edits bilingual fields, members, coordinator, and refills pipeline stages', async () => {
     const team: AgentTeamDetail = {
       teamId: 'user.team-1',
@@ -590,10 +656,10 @@ describe('TeamEditor', () => {
 
     // 换主控会把它从成员里去掉；换回来再手动增删成员。
     fireEvent.change(screen.getByLabelText('主控 Agent'), {
-      target: { value: OFFICIAL_AGENT_REVIEWER_ID },
+      target: { value: BUILTIN_REVIEWER.id },
     })
     expect((screen.getByLabelText('主控 Agent') as HTMLSelectElement).value).toBe(
-      OFFICIAL_AGENT_REVIEWER_ID,
+      BUILTIN_REVIEWER.id,
     )
     expect(screen.queryByRole('checkbox', { name: '代码审查员' })).toBeNull()
     fireEvent.change(screen.getByLabelText('主控 Agent'), {
@@ -617,10 +683,10 @@ describe('TeamEditor', () => {
     fireEvent.click(screen.getByRole('radio', { name: '审查循环' }))
     await waitFor(() => expect(screen.getByLabelText('执行者（maker）')).toBeDefined())
     fireEvent.change(screen.getByLabelText('执行者（maker）'), {
-      target: { value: OFFICIAL_AGENT_REVIEWER_ID },
+      target: { value: BUILTIN_REVIEWER.id },
     })
     expect((screen.getByLabelText('执行者（maker）') as HTMLSelectElement).value).toBe(
-      OFFICIAL_AGENT_REVIEWER_ID,
+      BUILTIN_REVIEWER.id,
     )
 
     fireEvent.click(screen.getByRole('button', { name: '保存草稿' }))
@@ -631,13 +697,13 @@ describe('TeamEditor', () => {
     expect(definition.name['en-US']).toBe('Release team')
     expect(definition.description['en-US']).toBe('Coordinator and reviewer')
     expect(definition.pattern).toBe('review-loop')
-    expect(definition.reviewLoop?.maker).toBe(OFFICIAL_AGENT_REVIEWER_ID)
+    expect(definition.reviewLoop?.maker).toBe(BUILTIN_REVIEWER.id)
   })
 
   it('lists archived referenced members so they can be unchecked', async () => {
-    const officialTester = officialAgents.find((agent) => agent.id === OFFICIAL_AGENT_TESTER_ID)!
+    const builtinTester = BUILTIN_TESTER
     const retiredDefinition: AgentDefinition = {
-      ...officialTester,
+      ...builtinTester,
       id: 'user.retired',
       source: 'user',
       name: { 'zh-CN': '退役助手', 'en-US': 'Retired helper' },
@@ -667,7 +733,7 @@ describe('TeamEditor', () => {
       teamId: 'user.team-1',
       source: 'user',
       archived: false,
-      draft: draft({ members: [OFFICIAL_AGENT_EXPLORER_ID, 'user.retired'] }),
+      draft: draft({ members: [BUILTIN_EXPLORER.id, 'user.retired'] }),
       validation: { ok: true, errors: [], warnings: [] },
     }
     const { store, calls } = setup({ team, extraAgents: [retired] })
@@ -686,7 +752,7 @@ describe('TeamEditor', () => {
       expect(calls).toContainEqual({
         method: 'team.saveDraft',
         params: {
-          definition: expect.objectContaining({ members: [OFFICIAL_AGENT_EXPLORER_ID] }),
+          definition: expect.objectContaining({ members: [BUILTIN_EXPLORER.id] }),
         },
       }),
     )
@@ -897,6 +963,82 @@ describe('TeamEditor', () => {
     expect(saveFails.calls.some((call) => call.method === 'team.saveDraft')).toBe(true)
     expect((screen.getByLabelText('中文名称') as HTMLInputElement).value).toBe('发布团队')
     expect(screen.queryByLabelText('已保存')).toBeNull()
+
+    // 版本详情里没有已发布内容：无法恢复，也不写草稿。
+    cleanup()
+    const missingVersion = setup({
+      team,
+      versions: [summary],
+      versionDetail: () => ({
+        teamId: 'user.team-1',
+        source: 'user',
+        archived: false,
+        validation: { ok: true, errors: [], warnings: [] },
+      }),
+    })
+    await renderEditor(missingVersion.store, { teamId: 'user.team-1' })
+    const missingList = await screen.findByRole('list', { name: '版本历史' })
+    fireEvent.click(within(missingList).getByRole('button', { name: '恢复为草稿' }))
+    fireEvent.click(screen.getByRole('button', { name: '恢复' }))
+    await waitFor(() => expect(screen.queryByText('恢复 v1 为草稿？')).toBeNull())
+    expect(missingVersion.calls.some((call) => call.method === 'team.saveDraft')).toBe(false)
+    expect((screen.getByLabelText('中文名称') as HTMLInputElement).value).toBe('发布团队')
+  })
+
+  it('exports a published team as JSON', async () => {
+    const team: AgentTeamDetail = {
+      teamId: 'user.team-1',
+      source: 'user',
+      archived: false,
+      published: published({}, 2),
+      validation: { ok: true, errors: [], warnings: [] },
+    }
+    const { store, calls } = setup({ team })
+    await renderEditor(store, { teamId: 'user.team-1' })
+    await waitFor(() => expect(screen.getByText('发布团队')).toBeDefined())
+
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:team')
+    const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+    await userEvent.click(screen.getByRole('button', { name: '更多操作' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: '导出 JSON' }))
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        method: 'team.export',
+        params: { teamId: 'user.team-1' },
+      }),
+    )
+    expect(createObjectURL).toHaveBeenCalled()
+    expect(click).toHaveBeenCalled()
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:team')
+    createObjectURL.mockRestore()
+    revokeObjectURL.mockRestore()
+    click.mockRestore()
+  })
+
+  it('does not download when the export response has no content', async () => {
+    const team: AgentTeamDetail = {
+      teamId: 'user.team-1',
+      source: 'user',
+      archived: false,
+      published: published({}, 2),
+      validation: { ok: true, errors: [], warnings: [] },
+    }
+    const { store, calls } = setup({ team, exportEmpty: true })
+    await renderEditor(store, { teamId: 'user.team-1' })
+    await waitFor(() => expect(screen.getByText('发布团队')).toBeDefined())
+
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:team')
+    await userEvent.click(screen.getByRole('button', { name: '更多操作' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: '导出 JSON' }))
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        method: 'team.export',
+        params: { teamId: 'user.team-1' },
+      }),
+    )
+    expect(createObjectURL).not.toHaveBeenCalled()
+    createObjectURL.mockRestore()
   })
 
   it('archives a team and unarchives it again', async () => {
@@ -1127,14 +1269,14 @@ describe('TeamEditor', () => {
     expect(screen.getByText(/已归档的模板只读/)).toBeDefined()
   })
 
-  it('官方插件团队只读：只提供复制副本', async () => {
+  it('内置团队只读：只提供复制副本', async () => {
     const template = BUILTIN_TEAMS[0]!
     const { store, calls } = setup({
       team: {
-        teamId: 'team-review-loop',
-        source: 'official',
+        teamId: template.id,
+        source: 'builtin',
         archived: false,
-        published: { ...template, id: 'team-review-loop' },
+        published: template,
         validation: { ok: true, errors: [], warnings: [] },
       },
       versions: [
@@ -1148,10 +1290,10 @@ describe('TeamEditor', () => {
         },
       ],
     })
-    await renderEditor(store, { teamId: 'team-review-loop' })
-    await waitFor(() => expect(screen.getByText(/插件团队只读/)).toBeDefined())
+    await renderEditor(store, { teamId: template.id })
+    await waitFor(() => expect(screen.getByText(/内置模板只读/)).toBeDefined())
     // 标题区标出来源；只读模板没有保存、发布与归档入口，只留复制副本；表单本身也不可编辑。
-    expect(screen.getByText('官方')).toBeDefined()
+    expect(screen.getByText('内置')).toBeDefined()
     expect(screen.getByLabelText('中文名称').closest('fieldset')?.disabled).toBe(true)
     expect(screen.getByLabelText('主控 Agent').closest('fieldset')?.disabled).toBe(true)
     expect(screen.queryByRole('button', { name: '保存草稿' })).toBeNull()

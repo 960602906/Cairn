@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest'
 import {
   BUILTIN_AGENTS,
   BUILTIN_CODER_ID,
+  BUILTIN_EXPLORER,
+  BUILTIN_EXPLORER_ID,
+  BUILTIN_REVIEWER_ID,
+  BUILTIN_TESTER_ID,
   OFFICIAL_AGENT_EXPLORER_ID,
   OFFICIAL_AGENT_REVIEWER_ID,
   OFFICIAL_AGENT_TESTER_ID,
-  officialAgentTemplates,
 } from '@cairn/core'
-import type { AgentPluginManifest } from '@cairn/protocol'
 import type {
   AgentDraftInput,
   McpToolExposure,
@@ -28,20 +30,7 @@ import {
 let clock = 1_000
 let counter = 0
 
-const officialAgentPlugins = (): AgentServiceOptions['plugins'] => {
-  const manifests: AgentPluginManifest[] = officialAgentTemplates().map(({ id, fields }) => ({
-    schemaVersion: 1,
-    type: 'agent',
-    id,
-    name: id,
-    agent: fields,
-  }))
-  return {
-    list: () => ({ plugins: manifests.map((manifest) => ({ id: manifest.id })) }),
-    get: (agentId) => manifests.find((manifest) => manifest.id === agentId),
-    originOf: () => 'official',
-  } as NonNullable<AgentServiceOptions['plugins']>
-}
+const explorerFields = () => pickAgentDraftFields(BUILTIN_EXPLORER)
 
 function setup(overrides: Partial<AgentServiceOptions> = {}) {
   clock = 1_000
@@ -114,7 +103,6 @@ function setup(overrides: Partial<AgentServiceOptions> = {}) {
     models: { has: (model) => model.providerId === 'openai' && model.modelId === 'gpt' },
     now: () => clock,
     createId: () => `${++counter}`,
-    plugins: officialAgentPlugins(),
     ...overrides,
   } as AgentServiceOptions)
   return { storage, events, service, skill, catalog, exposures }
@@ -154,10 +142,10 @@ describe('agent-service drafts and versions', () => {
     const list = service.list({})
     expect(list.agents.map((agent) => agent.agentId)).toEqual([
       BUILTIN_CODER_ID,
+      BUILTIN_EXPLORER_ID,
+      BUILTIN_REVIEWER_ID,
+      BUILTIN_TESTER_ID,
       created.agentId,
-      OFFICIAL_AGENT_EXPLORER_ID,
-      OFFICIAL_AGENT_REVIEWER_ID,
-      OFFICIAL_AGENT_TESTER_ID,
     ])
     expect(list.agents[0]).toMatchObject({ source: 'builtin', status: 'published', version: 1 })
     expect(list.agents.find((agent) => agent.agentId === created.agentId)).toMatchObject({
@@ -252,13 +240,21 @@ describe('agent-service drafts and versions', () => {
     expect(copy.draft?.instructions).toBe('Review the diff.')
   })
 
-  it('duplicates builtin coder and official plugin agents as user copies', () => {
+  it('duplicates builtin agents as user copies', () => {
     const { service } = setup()
     const coder = service.duplicate({ agentId: BUILTIN_CODER_ID })
     expect(coder.source).toBe('user')
-    expect(coder.draft?.delegation?.allowedAgents).toEqual([])
-    expect(() => service.duplicate({ agentId: OFFICIAL_AGENT_TESTER_ID })).toThrow('agent.readonly')
-    const tester = service.get({ agentId: OFFICIAL_AGENT_TESTER_ID }).published!
+    expect(coder.draft?.delegation?.allowedAgents).toEqual([
+      BUILTIN_EXPLORER_ID,
+      BUILTIN_REVIEWER_ID,
+      BUILTIN_TESTER_ID,
+    ])
+    const testerCopy = service.duplicate({ agentId: BUILTIN_TESTER_ID })
+    expect(testerCopy.source).toBe('user')
+    expect(testerCopy.draft?.pathPolicy?.write).toEqual(
+      expect.arrayContaining(['**/*.{test,spec}.*', '**/tests/**']),
+    )
+    const tester = service.get({ agentId: BUILTIN_TESTER_ID }).published!
     expect(tester.pathPolicy?.write).toEqual(
       expect.arrayContaining(['**/*.{test,spec}.*', '**/tests/**']),
     )
@@ -294,11 +290,9 @@ describe('agent-service drafts and versions', () => {
     ])
     expect(service.list({ source: 'builtin' }).agents.map((agent) => agent.agentId)).toEqual([
       BUILTIN_CODER_ID,
-    ])
-    expect(service.list({ source: 'official' }).agents.map((agent) => agent.agentId)).toEqual([
-      OFFICIAL_AGENT_EXPLORER_ID,
-      OFFICIAL_AGENT_REVIEWER_ID,
-      OFFICIAL_AGENT_TESTER_ID,
+      BUILTIN_EXPLORER_ID,
+      BUILTIN_REVIEWER_ID,
+      BUILTIN_TESTER_ID,
     ])
     expect(service.list({ status: 'draft' }).agents.map((agent) => agent.agentId)).toEqual([
       created.agentId,
@@ -309,9 +303,9 @@ describe('agent-service drafts and versions', () => {
     expect(service.list({ query: 'nothing' }).agents).toEqual([])
   })
 
-  it('prefers a user agent over an installed plugin with the same id', () => {
+  it('keeps a user agent that reuses a legacy official id', () => {
     const { service, storage } = setup()
-    const fields = officialAgentTemplates()[0]!.fields
+    const fields = explorerFields()
     storage.agents.create({ agentId: OFFICIAL_AGENT_EXPLORER_ID, source: 'user' })
     storage.agents.saveDraft(OFFICIAL_AGENT_EXPLORER_ID, {
       id: OFFICIAL_AGENT_EXPLORER_ID,
@@ -340,38 +334,7 @@ describe('agent-service drafts and versions', () => {
     expect(service.get({ agentId: OFFICIAL_AGENT_EXPLORER_ID }).source).toBe('user')
   })
 
-  it('summaries plugin agents with envelope icon when present', () => {
-    const explorer = officialAgentTemplates().find(
-      (item) => item.id === OFFICIAL_AGENT_EXPLORER_ID,
-    )!
-    const plugins = {
-      list: () => ({
-        plugins: [
-          {
-            id: OFFICIAL_AGENT_EXPLORER_ID,
-            icon: 'https://cdn.example/explorer.png',
-          },
-        ],
-      }),
-      get: (agentId: string) =>
-        agentId === OFFICIAL_AGENT_EXPLORER_ID
-          ? ({
-              schemaVersion: 1,
-              type: 'agent',
-              id: OFFICIAL_AGENT_EXPLORER_ID,
-              name: OFFICIAL_AGENT_EXPLORER_ID,
-              icon: 'https://cdn.example/explorer.png',
-              agent: explorer.fields,
-            } satisfies AgentPluginManifest)
-          : undefined,
-      originOf: () => 'official' as const,
-    }
-    const { service } = setup({ plugins })
-    const summary = service.list({}).agents.find((a) => a.agentId === OFFICIAL_AGENT_EXPLORER_ID)
-    expect(summary?.icon).toBe('https://cdn.example/explorer.png')
-  })
-
-  it('lists builtin coder and official plugins as published read-only definitions', () => {
+  it('lists builtins as published read-only definitions', () => {
     const { service } = setup()
     const builtins = service.list({ source: 'builtin' }).agents
     expect(builtins).toHaveLength(BUILTIN_AGENTS.length)
@@ -382,16 +345,14 @@ describe('agent-service drafts and versions', () => {
       expect(detail.published?.id).toBe(summary.agentId)
       expect(detail.validation).toEqual({ ok: true, errors: [], warnings: [] })
     }
-    expect(
-      service.get({ agentId: OFFICIAL_AGENT_REVIEWER_ID }).published?.outputSchema,
-    ).toMatchObject({
+    expect(service.get({ agentId: BUILTIN_REVIEWER_ID }).published?.outputSchema).toMatchObject({
       required: ['issues'],
     })
-    expect(service.get({ agentId: OFFICIAL_AGENT_TESTER_ID }).published?.pathPolicy?.write).toEqual(
+    expect(service.get({ agentId: BUILTIN_TESTER_ID }).published?.pathPolicy?.write).toEqual(
       expect.arrayContaining(['**/*.{test,spec}.*', '**/tests/**']),
     )
     expect(service.get({ agentId: BUILTIN_CODER_ID }).published?.delegation?.allowedAgents).toEqual(
-      [OFFICIAL_AGENT_EXPLORER_ID, OFFICIAL_AGENT_REVIEWER_ID, OFFICIAL_AGENT_TESTER_ID],
+      [BUILTIN_EXPLORER_ID, BUILTIN_REVIEWER_ID, BUILTIN_TESTER_ID],
     )
   })
 
@@ -423,7 +384,7 @@ describe('agent-service drafts and versions', () => {
       definition: draft({
         delegation: {
           enabled: true,
-          allowedAgents: [OFFICIAL_AGENT_EXPLORER_ID, OFFICIAL_AGENT_REVIEWER_ID],
+          allowedAgents: [BUILTIN_EXPLORER_ID, BUILTIN_REVIEWER_ID],
           maxDepth: 1,
           maxChildrenPerTurn: 2,
           maxParallel: 2,
@@ -549,7 +510,7 @@ describe('agent-service diff, export and import', () => {
         pathPolicy: { write: ['tests/**'] },
         delegation: {
           enabled: true,
-          allowedAgents: [OFFICIAL_AGENT_EXPLORER_ID],
+          allowedAgents: [BUILTIN_EXPLORER_ID],
           maxDepth: 1,
           maxChildrenPerTurn: 2,
           maxParallel: 2,
@@ -565,7 +526,7 @@ describe('agent-service diff, export and import', () => {
     expect(imported.draft?.pathPolicy).toEqual({ write: ['tests/**'] })
     expect(imported.draft?.delegation).toMatchObject({
       enabled: true,
-      allowedAgents: [OFFICIAL_AGENT_EXPLORER_ID],
+      allowedAgents: [BUILTIN_EXPLORER_ID],
     })
   })
 
@@ -580,7 +541,7 @@ describe('agent-service diff, export and import', () => {
         pathPolicy: { write: ['tests/**'] },
         delegation: {
           enabled: true,
-          allowedAgents: [OFFICIAL_AGENT_REVIEWER_ID],
+          allowedAgents: [BUILTIN_REVIEWER_ID],
           maxDepth: 1,
           maxChildrenPerTurn: 2,
           maxParallel: 2,
@@ -1026,37 +987,8 @@ describe('agent-service defaults and edge paths', () => {
     expect(service.versions({ agentId: created.agentId }).versions[0]?.usedBySessions).toBe(0)
   })
 
-  it('treats installed plugins as read-only and defaults missing origins to local', () => {
-    const template = officialAgentTemplates()[0]!
-    const plugins = {
-      list: () => ({ plugins: [{ id: OFFICIAL_AGENT_EXPLORER_ID }] }),
-      get: () => ({
-        schemaVersion: 1 as const,
-        type: 'agent' as const,
-        id: OFFICIAL_AGENT_EXPLORER_ID,
-        name: 'Explorer',
-        agent: template.fields,
-      }),
-      originOf: () => undefined,
-    }
-    const { service } = setup({ plugins: plugins as never })
-    expect(service.get({ agentId: OFFICIAL_AGENT_EXPLORER_ID }).source).toBe('local')
-    expect(() =>
-      service.saveDraft({ definition: draft({ id: OFFICIAL_AGENT_EXPLORER_ID }) }),
-    ).toThrowError(expect.objectContaining({ code: 'agent.readonly' }))
-    expect(() => service.get({ agentId: OFFICIAL_AGENT_EXPLORER_ID, version: 99 })).toThrowError(
-      expect.objectContaining({ code: 'agent.not_found' }),
-    )
-  })
-
-  it('lists agents from storage when the plugin service returns nothing', () => {
-    const { service } = setup({
-      plugins: {
-        list: () => ({ plugins: [] }),
-        get: () => undefined,
-        originOf: () => undefined,
-      } as never,
-    })
+  it('lists and reads a published user agent from storage', () => {
+    const { service } = setup()
     const created = service.saveDraft({ definition: draft() })
     service.publish({ agentId: created.agentId })
     expect(service.list({}).agents.some((agent) => agent.agentId === created.agentId)).toBe(true)
@@ -1079,7 +1011,7 @@ describe('agent-service defaults and edge paths', () => {
     })
   })
 
-  it('validates agents without consulting a plugin service', () => {
+  it('validates agents with only the injected catalogs', () => {
     const storage = createMemoryStorage({ now: () => 1_000 })
     const events = createSessionEventService({ storage })
     const service = createAgentService({
@@ -1095,39 +1027,6 @@ describe('agent-service defaults and edge paths', () => {
     expect(created.validation.ok).toBe(true)
   })
 
-  it('rejects archiving or publishing plugin-provided agents', () => {
-    const { service } = setup()
-    expect(() => service.archive({ agentId: OFFICIAL_AGENT_EXPLORER_ID })).toThrowError(
-      expect.objectContaining({ code: 'agent.readonly' }),
-    )
-    expect(() => service.publish({ agentId: OFFICIAL_AGENT_EXPLORER_ID })).toThrowError(
-      expect.objectContaining({ code: 'agent.readonly' }),
-    )
-  })
-
-  it('returns plugin agents by explicit version and includes plugin ids in delegation validation', () => {
-    const { service } = setup()
-    expect(
-      service.get({ agentId: OFFICIAL_AGENT_EXPLORER_ID, version: 1 }).published?.version,
-    ).toBe(1)
-    const created = service.saveDraft({
-      definition: draft({
-        delegation: {
-          enabled: true,
-          allowedAgents: [OFFICIAL_AGENT_REVIEWER_ID],
-          maxDepth: 1,
-          maxChildrenPerTurn: 2,
-          maxParallel: 2,
-          childBudgetShare: 0.5,
-          defaultWorkspace: 'shared',
-          mergeReview: 'user',
-        },
-      }),
-    })
-    service.publish({ agentId: created.agentId })
-    expect(created.validation).toEqual({ ok: true, errors: [], warnings: [] })
-  })
-
   it('rejects an import that passes the schema but fails validation', () => {
     const { service } = setup()
     expect(() =>
@@ -1139,78 +1038,66 @@ describe('agent-service defaults and edge paths', () => {
   })
 })
 
-describe('agent-service coder delegation vs team imports', () => {
-  const emptyPlugins = {
-    list: () => ({ plugins: [] as { id: string }[] }),
-    get: () => undefined,
-    originOf: () => undefined,
-  } as NonNullable<AgentServiceOptions['plugins']>
-
+describe('agent-service coder delegation vs legacy imports', () => {
   const importOfficialAgents = (
-    service: ReturnType<typeof setup>['service'],
+    storage: ReturnType<typeof setup>['storage'],
     ids: string[] = [
       OFFICIAL_AGENT_EXPLORER_ID,
       OFFICIAL_AGENT_REVIEWER_ID,
       OFFICIAL_AGENT_TESTER_ID,
     ],
   ) => {
-    for (const { id, fields } of officialAgentTemplates()) {
-      if (!ids.includes(id)) continue
-      service.importPublishedFromPlugin({ agentId: id, fields })
+    for (const id of ids) {
+      storage.agents.create({ agentId: id, source: 'imported' })
+      storage.agents.addVersion({
+        agentId: id,
+        version: 1,
+        definition: {
+          id,
+          version: 1,
+          source: 'imported',
+          status: 'published',
+          ...explorerFields(),
+          createdAt: 0,
+          updatedAt: 0,
+          schemaVersion: 1,
+        },
+      })
     }
   }
 
-  it('enables builtin coder delegation from team-imported official agents without agent plugins', () => {
-    const { service } = setup({ plugins: emptyPlugins })
-    importOfficialAgents(service)
+  it('delegates to the built-in agents', () => {
+    const { service } = setup()
     const coder = service.get({ agentId: BUILTIN_CODER_ID }).published!
     expect(coder.delegation).toMatchObject({
       enabled: true,
-      allowedAgents: [
-        OFFICIAL_AGENT_EXPLORER_ID,
-        OFFICIAL_AGENT_REVIEWER_ID,
-        OFFICIAL_AGENT_TESTER_ID,
-      ],
+      allowedAgents: [BUILTIN_EXPLORER_ID, BUILTIN_REVIEWER_ID, BUILTIN_TESTER_ID],
     })
     expect(service.definition({ id: BUILTIN_CODER_ID, version: 1 })?.delegation?.enabled).toBe(true)
   })
 
-  it('merges plugin ids with published imported official agents for delegation', () => {
-    const { service } = setup({
-      plugins: {
-        list: () => ({ plugins: [{ id: OFFICIAL_AGENT_EXPLORER_ID }] }),
-        get: (agentId) =>
-          agentId === OFFICIAL_AGENT_EXPLORER_ID
-            ? ({
-                schemaVersion: 1,
-                type: 'agent',
-                id: OFFICIAL_AGENT_EXPLORER_ID,
-                name: 'explorer',
-                agent: officialAgentTemplates()[0]!.fields,
-              } as AgentPluginManifest)
-            : undefined,
-        originOf: () => 'official' as const,
-      } as NonNullable<AgentServiceOptions['plugins']>,
-    })
-    service.importPublishedFromPlugin({
-      agentId: OFFICIAL_AGENT_REVIEWER_ID,
-      fields: officialAgentTemplates().find((t) => t.id === OFFICIAL_AGENT_REVIEWER_ID)!.fields,
-    })
-    const allowed = service.get({ agentId: BUILTIN_CODER_ID }).published?.delegation?.allowedAgents
-    expect(allowed).toEqual([OFFICIAL_AGENT_EXPLORER_ID, OFFICIAL_AGENT_REVIEWER_ID])
+  it('hides superseded official ids and their legacy imported copies', () => {
+    const { service, storage } = setup()
+    importOfficialAgents(storage)
+    const listed = service.list({}).agents
+    expect(listed.some((agent) => agent.agentId === OFFICIAL_AGENT_EXPLORER_ID)).toBe(false)
+    expect(listed.some((agent) => agent.agentId === OFFICIAL_AGENT_REVIEWER_ID)).toBe(false)
+    expect(listed.some((agent) => agent.agentId === OFFICIAL_AGENT_TESTER_ID)).toBe(false)
+    expect(listed.map((agent) => agent.agentId)).toEqual([
+      BUILTIN_CODER_ID,
+      BUILTIN_EXPLORER_ID,
+      BUILTIN_REVIEWER_ID,
+      BUILTIN_TESTER_ID,
+    ])
+    // 旧会话仍按对应的内置定义运行。
+    expect(service.definition({ id: OFFICIAL_AGENT_REVIEWER_ID, version: 1 })?.id).toBe(
+      BUILTIN_REVIEWER_ID,
+    )
   })
 
-  it('does not treat team-imported official ids as user-occupied', () => {
-    const { service } = setup({ plugins: emptyPlugins })
-    importOfficialAgents(service)
-    expect(service.userAgentOccupied(OFFICIAL_AGENT_EXPLORER_ID)).toBe(false)
-    expect(service.userAgentOccupied(OFFICIAL_AGENT_REVIEWER_ID)).toBe(false)
-    expect(service.userAgentOccupied(OFFICIAL_AGENT_TESTER_ID)).toBe(false)
-  })
-
-  it('still treats a user agent at an official id as occupied', () => {
-    const { service, storage } = setup({ plugins: emptyPlugins })
-    const fields = officialAgentTemplates()[0]!.fields
+  it('keeps a user agent at a legacy official id and delegates to built-ins', () => {
+    const { service, storage } = setup()
+    const fields = explorerFields()
     storage.agents.create({ agentId: OFFICIAL_AGENT_EXPLORER_ID, source: 'user' })
     storage.agents.saveDraft(OFFICIAL_AGENT_EXPLORER_ID, {
       id: OFFICIAL_AGENT_EXPLORER_ID,
@@ -1232,21 +1119,14 @@ describe('agent-service coder delegation vs team imports', () => {
         schemaVersion: 1,
       },
     })
-    expect(service.userAgentOccupied(OFFICIAL_AGENT_EXPLORER_ID)).toBe(true)
+    expect(
+      service.list({}).agents.some((agent) => agent.agentId === OFFICIAL_AGENT_EXPLORER_ID),
+    ).toBe(true)
     const coder = service.get({ agentId: BUILTIN_CODER_ID }).published!
-    expect(coder.delegation?.allowedAgents).toContain(OFFICIAL_AGENT_EXPLORER_ID)
-  })
-
-  it('leaves coder delegation disabled when official agents are only draft records', () => {
-    const { service, storage } = setup({ plugins: emptyPlugins })
-    const fields = officialAgentTemplates()[0]!.fields
-    storage.agents.create({
-      agentId: OFFICIAL_AGENT_EXPLORER_ID,
-      source: 'imported',
-      draft: { id: OFFICIAL_AGENT_EXPLORER_ID, ...fields },
-    })
-    const coder = service.get({ agentId: BUILTIN_CODER_ID }).published!
-    expect(coder.delegation?.enabled).toBe(false)
-    expect(coder.delegation?.allowedAgents).toEqual([])
+    expect(coder.delegation?.allowedAgents).toEqual([
+      BUILTIN_EXPLORER_ID,
+      BUILTIN_REVIEWER_ID,
+      BUILTIN_TESTER_ID,
+    ])
   })
 })

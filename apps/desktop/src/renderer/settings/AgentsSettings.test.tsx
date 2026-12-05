@@ -61,7 +61,6 @@ function makeStore(agents: AgentSummary[]) {
         const { agentId } = params as { agentId: string }
         return agentId === 'builtin.coder' ? builtinDetail : copiedDetail
       }
-      if (method === 'agentCatalog.sync') return { installed: [] }
       return undefined
     },
     on: () => () => {},
@@ -116,7 +115,7 @@ describe('AgentsSettings', () => {
     fireEvent.click(await screen.findByRole('radio', { name: '自定义' }))
     expect(await screen.findByText('还没有自定义 Agent')).toBeDefined()
     expect(screen.queryByRole('button', { name: '基于编程助手创建' })).toBeNull()
-    // 空状态里不再重复放创建按钮，入口仍只有设置页头部的两个。
+    // 空状态里不再重复放创建按钮，入口仍在设置页头部。
     expect(screen.getByRole('button', { name: '新建 Agent' })).toBeDefined()
     expect(screen.getByRole('button', { name: '从空白开始' })).toBeDefined()
   })
@@ -125,7 +124,6 @@ describe('AgentsSettings', () => {
     const fakeApi = {
       request: async (method: string) => {
         if (method === 'agent.list') return { agents: [builtin] }
-        if (method === 'agentCatalog.sync') return { installed: [] }
         return undefined
       },
       on: () => () => {},

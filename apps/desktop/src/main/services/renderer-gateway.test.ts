@@ -24,7 +24,6 @@ import type { SkillCommands } from './skill-service.js'
 import type { McpCommands } from './mcp-service.js'
 import type { MentionCommands } from './mention-service.js'
 import type { AgentCommands } from './agent-service.js'
-import type { TeamCommands } from './team-service.js'
 import {
   coalesceDeltas,
   createRendererGateway,
@@ -46,6 +45,7 @@ import {
   type QuestionCommands,
   type SettingsCommands,
 } from './renderer-gateway.js'
+import type { TeamCommands } from './team-service.js'
 
 /** 一对内存通道（异步投递，结构化克隆）；记录界面一侧收到的原始消息。 */
 function channelPair() {
@@ -112,8 +112,6 @@ let projects: ProjectCommands
 let settings: SettingsCommands
 let credentials: CredentialCommands
 let providers: ProviderCommands
-let agentPluginRemove: ReturnType<typeof vi.fn<(params: { id: string }) => Record<string, never>>>
-let teamPluginRemove: ReturnType<typeof vi.fn<(params: { id: string }) => Record<string, never>>>
 let permissions: PermissionCommands
 let changes: ChangeCommands
 let checkpoints: CheckpointCommands
@@ -345,30 +343,6 @@ function setup(
   providers = {
     test: vi.fn(async () => ({ ok: true as const, latencyMs: 12 })),
     models: vi.fn(async () => ({ ok: true as const, models: [{ id: 'm1' }] })),
-    listPlugins: vi.fn(() => ({ plugins: [], skipped: [] })),
-    pickPlugin: vi.fn(async () => ({ path: '/tmp/acme.json' })),
-    installPlugin: vi.fn(({ confirm }) => ({
-      installed: confirm === true,
-      replaces: false,
-      plugin: { id: 'acme', name: 'Acme', origin: 'local' as const, templates: [] },
-    })),
-    removePlugin: vi.fn(() => ({})),
-    listCatalog: vi.fn(async () => ({
-      source: 'https://github.com/o/r',
-      origin: 'github' as const,
-      pinned: false,
-      plugins: [],
-    })),
-    previewCatalog: vi.fn(async () => ({
-      replaces: false,
-      sha256: 'a'.repeat(64),
-      plugin: { id: 'acme', name: 'Acme', origin: 'local' as const, templates: [] },
-    })),
-    installCatalog: vi.fn(async () => ({
-      installed: true,
-      replaces: false,
-      plugin: { id: 'acme', name: 'Acme', origin: 'local' as const, templates: [] },
-    })),
     resolveIcon: vi.fn(async () => ({})),
   }
   permissions = {
@@ -491,22 +465,10 @@ function setup(
     versions: vi.fn(() => ({ versions: [] })),
     saveDraft: vi.fn(),
     publish: vi.fn(),
-    archive: vi.fn(() => ({
-      teamId: 't1',
-      source: 'user',
-      archived: true,
-      validation: { ok: true, errors: [], warnings: [] },
-    })),
-    unarchive: vi.fn(() => ({
-      teamId: 't1',
-      source: 'user',
-      archived: false,
-      validation: { ok: true, errors: [], warnings: [] },
-    })),
-    export: vi.fn(),
-  } as unknown as TeamCommands
-  agentPluginRemove = vi.fn((_params: { id: string }) => ({}))
-  teamPluginRemove = vi.fn((_params: { id: string }) => ({}))
+    archive: vi.fn(),
+    unarchive: vi.fn(),
+    export: vi.fn(() => ({ json: '' })),
+  }
   approvals = {
     pending: vi.fn(() => ({ approvals: [] })),
     resolve: vi.fn(() => ({})),
@@ -637,36 +599,6 @@ function setup(
     mcp: {} as unknown as McpCommands,
     agents,
     teams,
-    agentPlugins: {
-      listPlugins: vi.fn(() => ({ plugins: [], skipped: [] })),
-      pickPlugin: vi.fn(async () => ({})),
-      installPlugin: vi.fn(),
-      removePlugin: agentPluginRemove,
-      listCatalog: vi.fn(async () => ({
-        source: 'https://github.com',
-        origin: 'github' as const,
-        pinned: false,
-        plugins: [],
-      })),
-      previewCatalog: vi.fn(),
-      installCatalog: vi.fn(),
-      syncCatalog: vi.fn(async () => ({ installed: [] })),
-    },
-    teamPlugins: {
-      listPlugins: vi.fn(() => ({ plugins: [], skipped: [] })),
-      pickPlugin: vi.fn(async () => ({})),
-      installPlugin: vi.fn(),
-      removePlugin: teamPluginRemove,
-      listCatalog: vi.fn(async () => ({
-        source: 'https://github.com',
-        origin: 'github' as const,
-        pinned: false,
-        plugins: [],
-      })),
-      previewCatalog: vi.fn(),
-      installCatalog: vi.fn(),
-      syncCatalog: vi.fn(async () => ({ installed: [] })),
-    },
     sandbox,
     update,
     autofix: {
@@ -1206,19 +1138,6 @@ describe('createRendererGateway: frames', () => {
 })
 
 describe('createRendererGateway: commands and lifecycle', () => {
-  it('routes team template commands (M7-09)', async () => {
-    const { client } = setup()
-    await expect(client.request('team.list', {})).resolves.toEqual({ teams: [] })
-    await expect(client.request('team.versions', { teamId: 't1' })).resolves.toEqual({
-      versions: [],
-    })
-    expect(teams.versions).toHaveBeenCalledWith({ teamId: 't1' })
-    await client.request('team.archive', { teamId: 't1' })
-    await client.request('team.unarchive', { teamId: 't1' })
-    expect(teams.archive).toHaveBeenCalledWith({ teamId: 't1' })
-    expect(teams.unarchive).toHaveBeenCalledWith({ teamId: 't1' })
-  })
-
   it('delegates validated commands to the session manager', async () => {
     const { client } = setup()
     await expect(client.request('session.create', { projectPath: '/work' })).resolves.toEqual({
@@ -1443,15 +1362,6 @@ describe('createRendererGateway: commands and lifecycle', () => {
       enabled: false,
       agentIds: [],
     })
-    // 新对话页可以按所选团队或 Agent 查询。
-    vi.mocked(commands.delegationTargets).mockReturnValueOnce({
-      enabled: true,
-      agentIds: ['user.maker'],
-    })
-    await expect(
-      client.request('agent.delegationTargets', { teamId: 'user.team-1' }),
-    ).resolves.toEqual({ enabled: true, agentIds: ['user.maker'] })
-    expect(commands.delegationTargets).toHaveBeenCalledWith({ teamId: 'user.team-1' })
     vi.mocked(commands.delegationTargets).mockReturnValueOnce({ enabled: false, agentIds: [] })
     await client.request('agent.delegationTargets', {
       agent: { id: 'user.checker', version: 2 },
@@ -1829,17 +1739,6 @@ describe('createRendererGateway: commands and lifecycle', () => {
       sessionId: 's1',
       agent: { id: 'user.x', version: 1 },
     })
-    await expect(
-      client.request('session.setTeam', { sessionId: 's1', teamId: 'user.team-1' }),
-    ).resolves.toEqual({})
-    expect(commands.setTeam).toHaveBeenCalledWith({
-      sessionId: 's1',
-      teamId: 'user.team-1',
-    })
-    await expect(
-      client.request('session.setTeam', { sessionId: 's1', teamId: null }),
-    ).resolves.toEqual({})
-    expect(commands.setTeam).toHaveBeenLastCalledWith({ sessionId: 's1', teamId: null })
   })
 
   it('delegates run.inspect requests to the inspect service (M4-04)', async () => {
@@ -1952,43 +1851,12 @@ describe('createRendererGateway: commands and lifecycle', () => {
     expect(providers.test).toHaveBeenCalledWith({ provider, modelId: 'm' })
   })
 
-  it('delegates provider plugin requests to the plugin service (ADR-0050)', async () => {
+  it('delegates provider icon requests (ADR-0050)', async () => {
     const { client } = setup()
-    await expect(client.request('providerPlugin.list', {})).resolves.toEqual({
-      plugins: [],
-      skipped: [],
-    })
-    await expect(client.request('providerPlugin.pick', {})).resolves.toEqual({
-      path: '/tmp/acme.json',
-    })
-    await expect(
-      client.request('providerPlugin.install', { path: '/tmp/acme.json', confirm: true }),
-    ).resolves.toMatchObject({ installed: true, plugin: { id: 'acme' } })
-    await expect(client.request('providerPlugin.remove', { id: 'acme' })).resolves.toEqual({})
-    expect(providers.removePlugin).toHaveBeenCalledWith({ id: 'acme' })
-    await expect(client.request('providerCatalog.list', {})).resolves.toMatchObject({ plugins: [] })
-    await expect(client.request('providerCatalog.preview', { id: 'acme' })).resolves.toMatchObject({
-      sha256: 'a'.repeat(64),
-    })
-    await expect(
-      client.request('providerCatalog.install', { id: 'acme', sha256: 'a'.repeat(64) }),
-    ).resolves.toMatchObject({ installed: true })
     await expect(
       client.request('providerIcon.resolve', { homepage: 'https://acme.example' }),
     ).resolves.toEqual({})
     expect(providers.resolveIcon).toHaveBeenCalledWith({ homepage: 'https://acme.example' })
-  })
-
-  it('delegates agent and team plugin remove requests (ADR-0056/0057)', async () => {
-    const { client } = setup()
-    await expect(client.request('agentPlugin.remove', { id: 'agent-explorer' })).resolves.toEqual(
-      {},
-    )
-    expect(agentPluginRemove).toHaveBeenCalledWith({ id: 'agent-explorer' })
-    await expect(client.request('teamPlugin.remove', { id: 'team-review-loop' })).resolves.toEqual(
-      {},
-    )
-    expect(teamPluginRemove).toHaveBeenCalledWith({ id: 'team-review-loop' })
   })
 
   it('delegates permission rule requests to the permission service (M2-11)', async () => {
@@ -2149,36 +2017,6 @@ describe('createRendererGateway: commands and lifecycle', () => {
       mcp: {} as unknown as McpCommands,
       agents,
       teams,
-      agentPlugins: {
-        listPlugins: vi.fn(() => ({ plugins: [], skipped: [] })),
-        pickPlugin: vi.fn(async () => ({})),
-        installPlugin: vi.fn(),
-        removePlugin: vi.fn(() => ({})),
-        listCatalog: vi.fn(async () => ({
-          source: 'https://github.com',
-          origin: 'github' as const,
-          pinned: false,
-          plugins: [],
-        })),
-        previewCatalog: vi.fn(),
-        installCatalog: vi.fn(),
-        syncCatalog: vi.fn(async () => ({ installed: [] })),
-      },
-      teamPlugins: {
-        listPlugins: vi.fn(() => ({ plugins: [], skipped: [] })),
-        pickPlugin: vi.fn(async () => ({})),
-        installPlugin: vi.fn(),
-        removePlugin: vi.fn(() => ({})),
-        listCatalog: vi.fn(async () => ({
-          source: 'https://github.com',
-          origin: 'github' as const,
-          pinned: false,
-          plugins: [],
-        })),
-        previewCatalog: vi.fn(),
-        installCatalog: vi.fn(),
-        syncCatalog: vi.fn(async () => ({ installed: [] })),
-      },
       sandbox,
       update,
       autofix: { subscribe: () => () => undefined } as unknown as RendererGatewayOptions['autofix'],

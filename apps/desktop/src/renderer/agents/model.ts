@@ -15,9 +15,8 @@ import type {
   LocalizedText,
 } from '@cairn/protocol'
 
-/** i18n 键：`third-party` → `source.thirdParty`。 */
-export const agentSourceKey = (source: AgentSource): string =>
-  source === 'third-party' ? 'thirdParty' : source
+/** i18n 键：来源与文案键同名。 */
+export const agentSourceKey = (source: AgentSource): string => source
 
 export type AgentSection =
   | 'basic'

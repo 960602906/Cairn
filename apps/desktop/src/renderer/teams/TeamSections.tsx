@@ -301,7 +301,7 @@ export function TeamPatternSection({
 
   const addStage = () => {
     const agent = fields.coordinator !== '' ? fields.coordinator : (fields.members[0] ?? '')
-    if (agent === '' || stages.length >= TEAM_MAX_PIPELINE_STAGES) return
+    if (agent === '') return
     onChange({ pipeline: appendStage(stages, agent) })
   }
 
@@ -378,7 +378,6 @@ export function TeamPatternSection({
               disabled={reviewLoop === undefined}
               onChange={(e) => {
                 const value = Math.round(Number(e.target.value))
-                if (!Number.isFinite(value)) return
                 changeReview({
                   maxRounds: Math.min(TEAM_MAX_REVIEW_ROUNDS, Math.max(1, value)),
                 })

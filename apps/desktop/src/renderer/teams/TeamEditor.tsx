@@ -46,7 +46,7 @@ import {
   TeamMembersSection,
   TeamPatternSection,
 } from './TeamSections.js'
-import { TeamOriginBadge } from './TeamTemplatesMarket.js'
+import { TeamOriginBadge } from './TeamBadges.js'
 import { TeamVersions } from './TeamVersions.js'
 
 export function TeamEditor({
@@ -212,10 +212,6 @@ export function TeamEditor({
         setBaseline(nextFields)
       }
     }
-    if (id === undefined) {
-      setBusy(false)
-      return
-    }
     const next = await publishTeam(id)
     setBusy(false)
     setConfirmPublish(false)
@@ -269,7 +265,7 @@ export function TeamEditor({
     onOpenTeam(next.teamId)
   }
 
-  const exportPlugin = async () => {
+  const exportJson = async () => {
     if (currentId === undefined) return
     const json = await exportTeam(currentId)
     if (json === undefined) return
@@ -393,9 +389,9 @@ export function TeamEditor({
                       {t('editor.duplicate')}
                     </DropdownMenuItem>
                     {published && !readonlyTeam && (
-                      <DropdownMenuItem disabled={busy} onSelect={() => void exportPlugin()}>
+                      <DropdownMenuItem disabled={busy} onSelect={() => void exportJson()}>
                         <Download />
-                        {t('editor.exportPlugin')}
+                        {t('editor.exportJson')}
                       </DropdownMenuItem>
                     )}
                     <DropdownMenuSeparator />
@@ -413,7 +409,7 @@ export function TeamEditor({
 
       {readonly && (
         <p className="text-note text-muted">
-          {t(readonlyTeam ? 'editor.pluginHint' : 'editor.archivedHint')}
+          {t(readonlyTeam ? 'editor.builtinHint' : 'editor.archivedHint')}
         </p>
       )}
 

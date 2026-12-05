@@ -1,14 +1,11 @@
 /**
- * 内置 Agent（M3-12 打磨）：设置 → Agents 里有内置编程助手与三个官方插件 Agent（ADR-0057）。
+ * 内置 Agent（M3-12 打磨）：设置 → Agents 里有内置编程助手、探索者、代码审查员与测试员。
  * 内置 Agent 打开后表单只读、版本历史不能恢复；可以拆成「复制为新 Agent」，副本能编辑、发布、
  * 归档，并在「已归档」里找到、取消归档后继续编辑。
  */
 import { expect, test } from './app.js'
-import { seedOfficialAgentPlugins } from './agent-plugin-seed.js'
 
-test('内置 Agent 只读，复制后可编辑、发布、归档与恢复', async ({ launch, userData }) => {
-  // 官方 Agent 改为插件提供：e2e 离线种入，列表内容不受网络目录影响。
-  seedOfficialAgentPlugins(userData)
+test('内置 Agent 只读，复制后可编辑、发布、归档与恢复', async ({ launch }) => {
   const { window } = await launch()
 
   await window.getByRole('button', { name: /^设置/ }).click()
@@ -19,8 +16,7 @@ test('内置 Agent 只读，复制后可编辑、发布、归档与恢复', asyn
   const list = window.getByRole('list', { name: 'Agents' })
   const rows = list.getByRole('listitem')
   await expect(rows).toHaveCount(4)
-  await expect(rows.filter({ hasText: '内置' })).toHaveCount(1)
-  await expect(rows.filter({ hasText: '官方' })).toHaveCount(3)
+  await expect(rows.filter({ hasText: '内置' })).toHaveCount(4)
 
   // 打开内置编程助手：整块只读，只保留复制。
   await list.getByRole('button', { name: /编程助手/ }).click()

@@ -12,7 +12,7 @@
 import { Check, ChevronDown, Search, Settings2, UsersRound } from 'lucide-react'
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { BUILTIN_CODER_ID } from '@cairn/core'
+import { BUILTIN_CODER_ID, canonicalAgentId } from '@cairn/core'
 import type {
   AgentDefinitionRef,
   AgentSummary,
@@ -133,7 +133,11 @@ export function AgentPicker({
   const listId = useId()
 
   // 绑定了团队时显示团队名称；否则按主进程的默认 Agent（内置编程助手）显示，避免“没有选中项”。
-  const currentId = agent?.id ?? BUILTIN_CODER_ID
+  // 旧会话引用的官方插件 Agent 已内置，按对应的 builtin id 显示当前项。
+  const requestedId = agent?.id ?? BUILTIN_CODER_ID
+  const currentId = agents.some((item) => item.agentId === requestedId)
+    ? requestedId
+    : canonicalAgentId(requestedId)
   const current = agents.find((item) => item.agentId === currentId)
   const usableTeams = useMemo(() => availableTeams(teams), [teams])
   const boundTeam =
@@ -405,8 +409,10 @@ export function AgentPicker({
               const description = localized(option.description, i18n.language, '')
               const builtin = option.source === 'builtin'
               const canDelegate = option.agentId === BUILTIN_CODER_ID
-              const subtitle =
-                description === ''
+              // 内置 Agent 随应用发布，不显示版本号。
+              const subtitle = builtin
+                ? description
+                : description === ''
                   ? t('composer.agent.version', { version: option.version })
                   : t('composer.agent.meta', {
                       description,

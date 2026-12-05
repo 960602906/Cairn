@@ -10,11 +10,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import {
   BUILTIN_AGENTS,
-  agentPluginDefinition,
-  agentPluginDisplayIcon,
-  agentSourceFromOrigin,
   builtinAgent,
-  isBuiltinAgentId,
   BUILTIN_TOOL_CATALOG,
   buildSystemPrompt,
   estimateTokens,
@@ -24,11 +20,11 @@ import {
   skillSelected,
   toolSelected,
   validateAgentDefinition,
-  OFFICIAL_DELEGATION_AGENT_IDS,
+  canonicalAgentId,
+  isSupersededOfficialAgentId,
   withCoderDelegation,
   type AgentValidationContext,
 } from '@cairn/core'
-import type { AgentPluginManifest } from '@cairn/protocol'
 import {
   AgentDefinition,
   AgentDraft,
@@ -50,7 +46,6 @@ import {
   type ModelRef,
   type PermissionMode,
   type PermissionRule,
-  type PluginOrigin,
   type RunAgentRef,
   type SkillCatalogEntry,
   type SkillSummary,
@@ -78,11 +73,6 @@ export interface AgentServiceOptions {
   /** 当前可用的 MCP 工具。 */
   readonly mcp: { exposures(): McpToolExposure[] }
   readonly models: { has(model: ModelRef): boolean }
-  readonly plugins?: {
-    list(): { plugins: { id: string }[] }
-    get(agentId: string): AgentPluginManifest | undefined
-    originOf(id: string): PluginOrigin | undefined
-  }
   readonly now?: () => number
   readonly createId?: () => string
 }
@@ -112,16 +102,6 @@ export interface AgentCommands {
 export interface AgentService extends AgentCommands {
   /** 本机是否已有该 Agent（含内置）。 */
   agentExists(agentId: string): boolean
-  /** 用户或导入的 Agent 是否已占用该 id（storage 记录，不含插件文件）。 */
-  userAgentOccupied(agentId: string): boolean
-  /**
-   * 从团队插件导入并发布捆绑 Agent：内置 id 跳过；已存在时除非 `replace` 为 true 否则跳过。
-   */
-  importPublishedFromPlugin(input: {
-    agentId: string
-    fields: AgentDraftFields
-    replace?: boolean | undefined
-  }): 'imported' | 'skipped' | 'unchanged'
   /** 运行引用：已发布版本按 `id@version`，草稿按当前内容哈希。 */
   definition(ref: RunAgentRef): AgentDefinition | undefined
   /** 按 Agent 的选择过滤这一轮的技能。 */
@@ -202,42 +182,12 @@ export function agentPresetRules(mode: PermissionMode): PermissionRule[] {
 }
 
 export function createAgentService(options: AgentServiceOptions): AgentService {
-  const { storage, events, plugins } = options
+  const { storage, events } = options
   const now = options.now ?? Date.now
   const createId = options.createId ?? (() => randomBytes(3).toString('hex'))
 
-  const installedPluginIds = () =>
-    plugins === undefined ? [] : plugins.list().plugins.map((plugin) => plugin.id)
-
-  /** 团队插件 `importPublishedFromPlugin` 写入的已发布官方 id，也算作编程助手可委派目标。 */
-  const publishedImportedOfficialDelegationIds = (): string[] =>
-    OFFICIAL_DELEGATION_AGENT_IDS.filter((agentId) => {
-      const record = storage.agents.get(agentId)
-      if (!record) return false
-      return storage.agents.versions(agentId).length > 0
-    })
-
-  const coderDelegationInstalledIds = (): string[] => [
-    ...new Set([...installedPluginIds(), ...publishedImportedOfficialDelegationIds()]),
-  ]
-
-  const pluginOf = (agentId: string) => {
-    if (plugins === undefined) return undefined
-    const manifest = plugins.get(agentId)
-    if (manifest === undefined) return undefined
-    const origin = plugins.originOf(agentId) ?? 'local'
-    return {
-      manifest,
-      definition: withCoderDelegation(
-        agentPluginDefinition(manifest, origin),
-        coderDelegationInstalledIds(),
-      ),
-      source: agentSourceFromOrigin(origin),
-    }
-  }
-
   const finalizeDefinition = (definition: AgentDefinition): AgentDefinition =>
-    withCoderDelegation(definition, coderDelegationInstalledIds())
+    withCoderDelegation(definition)
 
   function projectIdOf(sessionId: string | undefined): string | undefined {
     if (sessionId === undefined) return undefined
@@ -256,7 +206,6 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
       hasModel: (model) => options.models.has(model),
       publishedAgentIds: [
         ...BUILTIN_AGENTS.map((agent) => agent.id),
-        ...(plugins?.list().plugins.map((plugin) => plugin.id) ?? []),
         ...records
           .filter((record) => storage.agents.versions(record.agentId).length > 0)
           .map((record) => record.agentId),
@@ -274,6 +223,14 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
     return record
   }
 
+  function publishedFromStorage(agentId: string, version?: number): AgentDefinition | undefined {
+    const versions = storage.agents.versions(agentId)
+    const wanted =
+      version === undefined ? versions.at(-1) : versions.find((item) => item.version === version)
+    if (!wanted) return undefined
+    return AgentDefinition.parse(wanted.definition)
+  }
+
   function publishedOf(agentId: string, version?: number): AgentDefinition | undefined {
     const builtin = builtinAgent(agentId)
     if (builtin) {
@@ -281,19 +238,7 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
       return finalizeDefinition(builtin)
     }
     const record = storage.agents.get(agentId)
-    if (record) {
-      const versions = storage.agents.versions(agentId)
-      const wanted =
-        version === undefined ? versions.at(-1) : versions.find((item) => item.version === version)
-      if (!wanted) return undefined
-      return AgentDefinition.parse(wanted.definition)
-    }
-    const plugin = pluginOf(agentId)
-    if (plugin) {
-      return version === undefined || version === plugin.definition.version
-        ? plugin.definition
-        : undefined
-    }
+    if (record) return publishedFromStorage(agentId, version)
     return undefined
   }
 
@@ -304,8 +249,27 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
       if (record.draft === undefined) return undefined
       return AgentDraft.parse(record.draft)
     }
-    if (pluginOf(agentId) !== undefined) return undefined
     return undefined
+  }
+
+  type AgentRecord = NonNullable<ReturnType<typeof storage.agents.get>>
+
+  function detailFromStorage(agentId: string, record: AgentRecord, version?: number): AgentDetail {
+    const draft = draftOf(agentId)
+    const published = publishedOf(agentId, version)
+    if (version !== undefined && !published) {
+      throw new RpcError(AgentServiceErrorCode.NotFound, { agentId, version })
+    }
+    const fields = draft ?? published
+    if (!fields) throw new RpcError(AgentServiceErrorCode.NotFound, { agentId })
+    return {
+      agentId,
+      source: record.source,
+      archived: record.archived,
+      ...(draft ? { draft } : {}),
+      ...(published ? { published } : {}),
+      validation: validate(fields),
+    }
   }
 
   function detailOf(agentId: string, version?: number): AgentDetail {
@@ -324,36 +288,7 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
       }
     }
     const record = storage.agents.get(agentId)
-    if (record) {
-      const draft = draftOf(agentId)
-      const published = publishedOf(agentId, version)
-      if (version !== undefined && !published) {
-        throw new RpcError(AgentServiceErrorCode.NotFound, { agentId, version })
-      }
-      const fields = draft ?? published
-      if (!fields) throw new RpcError(AgentServiceErrorCode.NotFound, { agentId })
-      return {
-        agentId,
-        source: record.source,
-        archived: record.archived,
-        ...(draft ? { draft } : {}),
-        ...(published ? { published } : {}),
-        validation: validate(fields),
-      }
-    }
-    const plugin = pluginOf(agentId)
-    if (plugin) {
-      if (version !== undefined && version !== plugin.definition.version) {
-        throw new RpcError(AgentServiceErrorCode.NotFound, { agentId, version })
-      }
-      return {
-        agentId,
-        source: plugin.source,
-        archived: false,
-        published: plugin.definition,
-        validation: validate(plugin.definition),
-      }
-    }
+    if (record) return detailFromStorage(agentId, record, version)
     throw new RpcError(AgentServiceErrorCode.NotFound, { agentId })
   }
 
@@ -364,7 +299,7 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
   ): string {
     const agentId =
       requestedId ?? generatedId(fields.name, source === 'imported' ? 'imported' : 'user', createId)
-    if (builtinAgent(agentId) || pluginOf(agentId) !== undefined) {
+    if (builtinAgent(agentId)) {
       throw new RpcError(AgentServiceErrorCode.Readonly)
     }
     if (!storage.agents.get(agentId)) {
@@ -373,6 +308,30 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
       storage.agents.saveDraft(agentId, { id: agentId, ...fields })
     }
     return agentId
+  }
+
+  function summaryFromStorage(agentId: string, record: AgentRecord): AgentSummary {
+    const draft = draftOf(agentId)
+    const published = publishedOf(agentId)
+    const fields = draft ?? published
+    if (!fields) throw new RpcError(AgentServiceErrorCode.NotFound, { agentId })
+    return {
+      agentId,
+      name: fields.name,
+      description: fields.description,
+      ...(fields.icon ? { icon: fields.icon } : {}),
+      ...(fields.color ? { color: fields.color } : {}),
+      source: record.source,
+      archived: record.archived,
+      status: published ? 'published' : 'draft',
+      version: published?.version ?? 0,
+      hasDraft: draft !== undefined,
+      modelMode: fields.model.mode,
+      ...(fields.model.mode === 'fixed' && fields.model.primary
+        ? { model: fields.model.primary }
+        : {}),
+      updatedAt: record.updatedAt,
+    }
   }
 
   function summaryOf(agentId: string): AgentSummary {
@@ -394,48 +353,7 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
       }
     }
     const record = storage.agents.get(agentId)
-    if (record) {
-      const draft = draftOf(agentId)
-      const published = publishedOf(agentId)
-      const fields = draft ?? published
-      if (!fields) throw new RpcError(AgentServiceErrorCode.NotFound, { agentId })
-      return {
-        agentId,
-        name: fields.name,
-        description: fields.description,
-        ...(fields.icon ? { icon: fields.icon } : {}),
-        ...(fields.color ? { color: fields.color } : {}),
-        source: record.source,
-        archived: record.archived,
-        status: published ? 'published' : 'draft',
-        version: published?.version ?? 0,
-        hasDraft: draft !== undefined,
-        modelMode: fields.model.mode,
-        ...(fields.model.mode === 'fixed' && fields.model.primary
-          ? { model: fields.model.primary }
-          : {}),
-        updatedAt: record.updatedAt,
-      }
-    }
-    const plugin = pluginOf(agentId)
-    if (plugin) {
-      const { definition, manifest } = plugin
-      const icon = agentPluginDisplayIcon(manifest)
-      return {
-        agentId,
-        name: definition.name,
-        description: definition.description,
-        ...(icon ? { icon } : {}),
-        ...(definition.color ? { color: definition.color } : {}),
-        source: plugin.source,
-        archived: false,
-        status: 'published',
-        version: definition.version,
-        hasDraft: false,
-        modelMode: definition.model.mode,
-        updatedAt: 0,
-      }
-    }
+    if (record) return summaryFromStorage(agentId, record)
     throw new RpcError(AgentServiceErrorCode.NotFound, { agentId })
   }
 
@@ -461,6 +379,13 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
    * 调用方按“不过滤”处理，不能因此让宿主启动失败。
    */
   function runDefinition(ref: AgentDefinitionRef): AgentDefinition | undefined {
+    // 旧会话可能引用已内置的官方插件 Agent（agent-explorer 等）：按内置定义继续运行。
+    // 用户自己在同一 id 上建的 Agent 仍优先。
+    const canonicalId = canonicalAgentId(ref.id)
+    if (canonicalId !== ref.id && storage.agents.get(ref.id)?.source !== 'user') {
+      const canonical = builtinAgent(canonicalId)
+      if (canonical && ref.version === canonical.version) return finalizeDefinition(canonical)
+    }
     const definition = publishedOf(ref.id, ref.version)
     return definition && definition.status === 'published' ? definition : undefined
   }
@@ -476,13 +401,6 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
       return {
         definition,
         draftHash: agentDraftHash(pickAgentDraftFields(definition)),
-      }
-    }
-    const plugin = pluginOf(agentId)
-    if (plugin) {
-      return {
-        definition: plugin.definition,
-        draftHash: agentDraftHash(pickAgentDraftFields(plugin.definition)),
       }
     }
     const record = recordOf(agentId)
@@ -527,9 +445,6 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
   }
 
   function exportFields(agentId: string, version?: number): AgentDraftFields {
-    if (pluginOf(agentId) !== undefined && version === undefined) {
-      throw new RpcError(AgentServiceErrorCode.Readonly, { agentId })
-    }
     const builtin = builtinAgent(agentId)
     if (builtin) {
       if (version !== undefined && version !== builtin.version) {
@@ -560,75 +475,20 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
     throw new RpcError(AgentServiceErrorCode.NotFound, { agentId })
   }
 
-  const importPublishedFromPlugin = (input: {
-    agentId: string
-    fields: AgentDraftFields
-    replace?: boolean | undefined
-  }): 'imported' | 'skipped' | 'unchanged' => {
-    const { agentId, fields, replace } = input
-    if (isBuiltinAgentId(agentId) || builtinAgent(agentId)) {
-      return 'skipped'
-    }
-    const exists = storage.agents.get(agentId) !== undefined
-    if (exists && replace !== true) return 'unchanged'
-    if (!exists) {
-      storage.agents.create({ agentId, source: 'imported', draft: { id: agentId, ...fields } })
-    } else {
-      storage.agents.saveDraft(agentId, { id: agentId, ...fields })
-    }
-    const validation = validate(fields)
-    if (!validation.ok) {
-      const first = validation.errors[0]!
-      throw new RpcError(AgentServiceErrorCode.Invalid, { path: first.path, code: first.code })
-    }
-    const record = storage.agents.get(agentId)!
-    const version = (storage.agents.versions(agentId).at(-1)?.version ?? 0) + 1
-    const at = now()
-    storage.agents.addVersion({
-      agentId,
-      version,
-      definition: {
-        id: agentId,
-        version,
-        source: 'imported',
-        status: 'published',
-        ...fields,
-        createdAt: record.createdAt,
-        updatedAt: at,
-        schemaVersion: 1,
-      },
-    })
-    storage.agents.clearDraft(agentId)
-    return 'imported'
-  }
-
   return {
     agentExists(agentId: string) {
-      return (
-        builtinAgent(agentId) !== undefined ||
-        pluginOf(agentId) !== undefined ||
-        storage.agents.get(agentId) !== undefined
-      )
+      return builtinAgent(agentId) !== undefined || storage.agents.get(agentId) !== undefined
     },
-
-    userAgentOccupied(agentId: string) {
-      const record = storage.agents.get(agentId)
-      if (!record) return false
-      // 团队模板捆绑导入的官方 Agent 不写插件目录，不应阻塞市场重装。
-      return record.source !== 'imported'
-    },
-
-    importPublishedFromPlugin,
 
     list(input) {
-      const storageIds = storage.agents.list().map((record) => record.agentId)
-      const storageSet = new Set(storageIds)
-      const pluginIds =
-        plugins
-          ?.list()
-          .plugins.map((plugin) => plugin.id)
-          .filter((id) => !storageSet.has(id)) ?? []
-      const all = [...BUILTIN_AGENTS.map((agent) => agent.id), ...storageIds, ...pluginIds]
+      // 旧版官方 Agent 的导入副本不再显示；用户自建的 Agent 不受影响。
+      const storageIds = storage.agents
+        .list()
+        .filter(
+          (record) => record.source === 'user' || !isSupersededOfficialAgentId(record.agentId),
+        )
+        .map((record) => record.agentId)
+      const all = [...BUILTIN_AGENTS.map((agent) => agent.id), ...storageIds]
       const query = input.query?.trim().toLowerCase()
       const agents = all
         .map(summaryOf)
@@ -665,15 +525,12 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
         })
       }
       const { id, ...fields } = parsed.data
-      if (id !== undefined && pluginOf(id) !== undefined) {
-        throw new RpcError(AgentServiceErrorCode.Readonly, { agentId: id })
-      }
       const agentId = saveFields(fields, 'user', option(id))
       return detailOf(agentId)
     },
 
     publish({ agentId }) {
-      if (builtinAgent(agentId) || pluginOf(agentId) !== undefined) {
+      if (builtinAgent(agentId)) {
         throw new RpcError(AgentServiceErrorCode.Readonly)
       }
       const record = recordOf(agentId)!
@@ -709,7 +566,6 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
     },
 
     duplicate({ agentId, name }) {
-      if (pluginOf(agentId) !== undefined) throw new RpcError(AgentServiceErrorCode.Readonly)
       const fields = pickAgentDraftFields(exportFields(agentId))
       const duplicateName: LocalizedText = name ?? {
         'zh-CN': `${fields.name['zh-CN'] ?? fields.name['en-US'] ?? 'Agent'} 副本`,
@@ -720,7 +576,7 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
     },
 
     archive({ agentId }) {
-      if (builtinAgent(agentId) || pluginOf(agentId) !== undefined) {
+      if (builtinAgent(agentId)) {
         throw new RpcError(AgentServiceErrorCode.Readonly)
       }
       recordOf(agentId)
@@ -729,7 +585,7 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
     },
 
     unarchive({ agentId }) {
-      if (builtinAgent(agentId) || pluginOf(agentId) !== undefined) {
+      if (builtinAgent(agentId)) {
         throw new RpcError(AgentServiceErrorCode.Readonly)
       }
       recordOf(agentId)
@@ -738,7 +594,7 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
     },
 
     delete({ agentId }) {
-      if (builtinAgent(agentId) || pluginOf(agentId) !== undefined) {
+      if (builtinAgent(agentId)) {
         throw new RpcError(AgentServiceErrorCode.Readonly)
       }
       recordOf(agentId)

@@ -4,12 +4,10 @@
  * 团队模板把一个主控 Agent、可委派的成员与协作模式打包；列表展示状态与版本，
  * 编辑器负责基本信息、成员、协作模式、校验与发布。
  */
-import type { ErrorInfo } from '@cairn/protocol'
 import { Plus, UsersRound } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TeamEditor } from '../teams/TeamEditor.js'
-import { TeamMarketButton } from '../teams/TeamTemplatesMarket.js'
 import { TeamsPage } from '../teams/TeamsPage.js'
 import { useSessionStore } from '../store-context.js'
 import { Button } from '../ui/index.js'
@@ -20,32 +18,12 @@ export function TeamsSettings() {
   const { t: tt } = useTranslation('teams')
   const refreshAgents = useSessionStore((s) => s.refreshAgents)
   const refreshTeams = useSessionStore((s) => s.refreshTeams)
-  const syncTeamCatalog = useSessionStore((s) => s.syncTeamCatalog)
   /** `undefined` 为列表；`'new'` 为空白草稿；其他为团队 id。 */
   const [open, setOpen] = useState<string | 'new' | undefined>(undefined)
-  const loadTeamPlugins = useSessionStore((s) => s.loadTeamPlugins)
-  const [catalogError, setCatalogError] = useState<ErrorInfo | undefined>()
-
-  const reloadMarketplace = useCallback(async () => {
-    await refreshTeams(true)
-    await loadTeamPlugins()
-  }, [loadTeamPlugins, refreshTeams])
-
-  const syncCatalog = useCallback(async () => {
-    const outcome = await syncTeamCatalog()
-    if (!outcome.ok) {
-      setCatalogError(outcome.error)
-      return
-    }
-    setCatalogError(outcome.result.error)
-  }, [syncTeamCatalog])
 
   useEffect(() => {
-    void (async () => {
-      await syncCatalog()
-      await reloadMarketplace()
-    })()
-  }, [reloadMarketplace, syncCatalog])
+    void refreshTeams(true)
+  }, [refreshTeams])
 
   const create = async () => {
     // 新建草稿默认引用内置 Agent，先确保列表已读取。
@@ -63,18 +41,13 @@ export function TeamsSettings() {
             description={t('section.teams.description')}
           />
           <div className="flex shrink-0 items-center gap-2 pt-1">
-            <TeamMarketButton onInstalled={() => void reloadMarketplace()} />
             <Button variant="primary" onClick={() => void create()}>
               <Plus />
               {tt('action.new')}
             </Button>
           </div>
         </div>
-        <TeamsPage
-          onOpen={setOpen}
-          catalogError={catalogError}
-          onCatalogRetry={() => void syncCatalog()}
-        />
+        <TeamsPage onOpen={setOpen} />
       </>
     )
   }

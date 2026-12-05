@@ -3,7 +3,7 @@ import { ChevronRight } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { supportedKinds, type ProviderTemplate } from '@cairn/core'
-import type { ProviderCategory, ProviderConfig, ProviderPluginInfo } from '@cairn/protocol'
+import type { ProviderCategory, ProviderConfig } from '@cairn/protocol'
 import { Badge, cn, SearchInput } from '../../ui/index.js'
 import { inputClass } from '../Field.js'
 import {
@@ -21,12 +21,10 @@ const pickRowClass =
 function ServiceTile({
   template,
   locale,
-  pluginName,
   onPick,
 }: {
   readonly template: ProviderTemplate
   readonly locale: string
-  readonly pluginName: string | undefined
   readonly onPick: () => void
 }) {
   const { t } = useTranslation('settings')
@@ -55,11 +53,6 @@ function ServiceTile({
             {t('providers.add.multiProtocol')}
           </Badge>
         )}
-        {pluginName !== undefined && (
-          <Badge tone="paper" size="xs">
-            {t('providers.add.pluginTag')}
-          </Badge>
-        )}
         {!template.requiresKey && (
           <Badge tone="paper" size="xs">
             {t('providers.add.noKeyTag')}
@@ -73,12 +66,10 @@ function ServiceTile({
 
 export function AvailableCatalogSection({
   catalog,
-  plugins,
   providers,
   onPick,
 }: {
   readonly catalog: readonly ProviderTemplate[]
-  readonly plugins: readonly ProviderPluginInfo[]
   readonly providers: readonly ProviderConfig[]
   readonly onPick: (choice: EditorLaunch) => void
 }) {
@@ -94,7 +85,6 @@ export function AvailableCatalogSection({
     activeCategory === 'all'
       ? allGroups
       : allGroups.filter((group) => group.category === activeCategory)
-  const pluginNames = new Map(plugins.map((plugin) => [plugin.id, plugin.name]))
   const showFilters = availableCategories.size > 1
   return (
     <section aria-label={t('providers.section.available')} className="mt-8 flex flex-col gap-3">
@@ -155,11 +145,6 @@ export function AvailableCatalogSection({
                   key={template.id}
                   template={template}
                   locale={i18n.language}
-                  pluginName={
-                    template.pluginId !== undefined
-                      ? (pluginNames.get(template.pluginId) ?? template.pluginId)
-                      : undefined
-                  }
                   onPick={() =>
                     onPick({
                       kind: template.kind,

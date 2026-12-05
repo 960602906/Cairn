@@ -22,7 +22,13 @@ import { ActivityDecision, ActivityListResult } from '../activity.js'
 import { CheckpointId, CheckpointRestorePlan, CheckpointSummary } from '../checkpoints.js'
 import { BackgroundCommand, BackgroundCommandOutput } from '../commands.js'
 import { RunInspectResult } from '../inspect.js'
-import { SessionTeamBinding } from '../teams.js'
+import {
+  AgentTeamDetail,
+  AgentTeamSummary,
+  AgentTeamVersionSummary,
+  SessionTeamBinding,
+  TeamDraftInput,
+} from '../teams.js'
 import {
   AgentDefinitionRef,
   ContentPart,
@@ -86,15 +92,9 @@ import {
   ProviderConfig,
   ProviderConfigList,
   IconSource,
-  OfficialCatalogListMeta,
-  OfficialCatalogListParams,
-  ProviderCatalogItem,
-  ProviderPluginInfo,
-  ProviderPluginSkipped,
   ReasoningEffort,
   RemoteModel,
 } from '../providers.js'
-import { ThemePluginInfo, ThemePluginRef } from '../themes.js'
 import {
   EXTERNAL_TERMINAL_COMMAND_MAX_LENGTH,
   ExternalTerminalInfo,
@@ -102,17 +102,6 @@ import {
 } from '../terminal.js'
 import { defineSide } from '../rpc.js'
 import { HostApprovalRequest, ShellPreference } from './host-main.js'
-import {
-  AgentTeamDetail,
-  AgentTeamSummary,
-  AgentTeamVersionSummary,
-  TeamCatalogItem,
-  TeamDraftInput,
-  TeamPluginInfo,
-  TeamPluginInstallAgentPreview,
-  TeamPluginSkipped,
-} from '../teams.js'
-import { AgentCatalogItem, AgentPluginInfo, AgentPluginSkipped } from '../agent-plugins.js'
 import { UpdateStatus, UpdateVersion } from '../update.js'
 import { AutoFixStatus, AutoFixTrigger, WatchRepo } from '../github.js'
 import {
@@ -300,8 +289,6 @@ export const Settings = z.object({
   permissionMode: PermissionMode.optional(),
   instructions: z.string().min(1).max(INSTRUCTIONS_MAX_LENGTH).optional(),
   theme: Theme.optional(),
-  /** 当前启用的主题插件条目（`<插件 id>.<主题 id>`）；省略表示使用内置主题。 */
-  themePlugin: ThemePluginRef.optional(),
   shell: ShellPreference.optional(),
   /** 点击「在终端中打开」时使用的外部终端预设（ADR-0058）；省略按 `auto`。 */
   externalTerminal: ExternalTerminalPreset.optional(),
@@ -359,8 +346,6 @@ export const SettingsPatch = z.object({
   /** 空字符串或 null 清除自定义说明。 */
   instructions: z.string().max(INSTRUCTIONS_MAX_LENGTH).nullable().optional(),
   theme: Theme.optional(),
-  /** null 清除，回到内置主题。 */
-  themePlugin: ThemePluginRef.nullable().optional(),
   shell: ShellPreference.optional(),
   externalTerminal: ExternalTerminalPreset.optional(),
   /** 空字符串或 null 清除自定义终端命令。 */
@@ -989,7 +974,7 @@ export const MainForRenderer = defineSide({
       result: z.object({}),
     },
     /**
-     * 在会话中选用团队模板（多 Agent 协作 §15）：以主控 Agent 为根新建运行，
+     * 给会话绑定团队模板（M7-09）：写入 `session.team.changed`，以模板主控为根，
      * 之后每一轮并入模板的委派覆盖与协作说明。传 `null` 改回普通 Agent。
      * 运行中不能切换；草稿、未发布或已归档的模板不能选用。
      */
@@ -1032,134 +1017,10 @@ export const MainForRenderer = defineSide({
       params: z.object({ teamId: Id }),
       result: AgentTeamDetail,
     },
-    /** 将已发布的用户团队模板导出为团队插件 JSON（ADR-0056）。插件/内置模板不可导出。 */
+    /** 将已发布的用户团队模板导出为 JSON。 */
     'team.export': {
       params: z.object({ teamId: Id }),
       result: z.object({ json: z.string().max(262_144) }),
-    },
-    /** 已安装的 Agent 模板插件（ADR-0057）。 */
-    'agentPlugin.list': {
-      params: z.object({}),
-      result: z.object({
-        plugins: z.array(AgentPluginInfo),
-        skipped: z.array(AgentPluginSkipped),
-      }),
-    },
-    'agentPlugin.pick': {
-      params: z.object({}),
-      result: z.object({ path: z.string().min(1).optional() }),
-    },
-    'agentPlugin.install': {
-      params: z.object({
-        path: z.string().min(1).max(4096),
-        confirm: z.boolean().optional(),
-      }),
-      result: z.object({
-        installed: z.boolean(),
-        replaces: z.boolean(),
-        plugin: AgentPluginInfo,
-      }),
-    },
-    'agentPlugin.remove': {
-      params: z.object({ id: z.string().min(1).max(64) }),
-      result: z.object({}),
-    },
-    'agentCatalog.list': {
-      params: OfficialCatalogListParams,
-      result: OfficialCatalogListMeta.extend({
-        plugins: z.array(AgentCatalogItem).max(500),
-      }),
-    },
-    'agentCatalog.preview': {
-      params: z.object({ id: z.string().min(1).max(64) }),
-      result: z.object({
-        replaces: z.boolean(),
-        sha256: z.string().regex(/^[a-f0-9]{64}$/),
-        plugin: AgentPluginInfo,
-      }),
-    },
-    'agentCatalog.install': {
-      params: z.object({
-        id: z.string().min(1).max(64),
-        sha256: z.string().regex(/^[a-f0-9]{64}$/),
-      }),
-      result: z.object({
-        installed: z.boolean(),
-        replaces: z.boolean(),
-        plugin: AgentPluginInfo,
-      }),
-    },
-    'agentCatalog.sync': {
-      params: z.object({}),
-      result: z.object({
-        installed: z.array(z.string()),
-        error: ErrorInfo.optional(),
-      }),
-    },
-    /** 已安装的团队模板插件（ADR-0056）。 */
-    'teamPlugin.list': {
-      params: z.object({}),
-      result: z.object({
-        plugins: z.array(TeamPluginInfo),
-        skipped: z.array(TeamPluginSkipped),
-      }),
-    },
-    'teamPlugin.pick': {
-      params: z.object({}),
-      result: z.object({ path: z.string().min(1).optional() }),
-    },
-    'teamPlugin.install': {
-      params: z.object({
-        path: z.string().min(1).max(4096),
-        confirm: z.boolean().optional(),
-        replaceAgents: z.boolean().optional(),
-      }),
-      result: z.object({
-        installed: z.boolean(),
-        replaces: z.boolean(),
-        plugin: TeamPluginInfo,
-        agents: TeamPluginInstallAgentPreview,
-      }),
-    },
-    'teamPlugin.remove': {
-      params: z.object({ id: z.string().min(1).max(64) }),
-      result: z.object({}),
-    },
-    'teamCatalog.list': {
-      params: OfficialCatalogListParams,
-      result: OfficialCatalogListMeta.extend({
-        plugins: z.array(TeamCatalogItem).max(500),
-      }),
-    },
-    'teamCatalog.preview': {
-      params: z.object({ id: z.string().min(1).max(64) }),
-      result: z.object({
-        replaces: z.boolean(),
-        sha256: z.string().regex(/^[a-f0-9]{64}$/),
-        plugin: TeamPluginInfo,
-        agents: TeamPluginInstallAgentPreview,
-      }),
-    },
-    'teamCatalog.install': {
-      params: z.object({
-        id: z.string().min(1).max(64),
-        sha256: z.string().regex(/^[a-f0-9]{64}$/),
-        replaceAgents: z.boolean().optional(),
-      }),
-      result: z.object({
-        installed: z.boolean(),
-        replaces: z.boolean(),
-        plugin: TeamPluginInfo,
-        agents: TeamPluginInstallAgentPreview,
-      }),
-    },
-    /** 手动触发官方团队插件自动同步（ADR-0056）。 */
-    'teamCatalog.sync': {
-      params: z.object({}),
-      result: z.object({
-        installed: z.array(z.string()),
-        error: ErrorInfo.optional(),
-      }),
     },
     /**
      * 删除（归档）会话（M2-02），写入 `session.archived`：不再出现在列表中，事件与改动记录保留。
@@ -1296,138 +1157,12 @@ export const MainForRenderer = defineSide({
       ]),
     },
     /**
-     * 已安装的供应商插件（ADR-0050）：每个插件的目录项，以及无法加载的文件（只有文件名与错误码）。
-     * 同一插件 id 出现在多个文件中时只用文件名排在前面的那个，其余记为 `providers.plugin.duplicate`。
-     */
-    'providerPlugin.list': {
-      params: z.object({}),
-      result: z.object({
-        plugins: z.array(ProviderPluginInfo),
-        skipped: z.array(ProviderPluginSkipped),
-      }),
-    },
-    /** 用系统对话框选择插件文件（`.json`）。取消时结果不含 `path`；选中后交给 `providerPlugin.install`。 */
-    'providerPlugin.pick': {
-      params: z.object({}),
-      result: z.object({ path: z.string().min(1).optional() }),
-    },
-    /**
-     * 安装插件文件。`confirm` 省略或为 false 时只校验并返回预览，不写盘；为 true 时写入插件目录。
-     * `replaces` 表示已有同 id 的插件（确认后被替换）。文件无效时报 `providers.plugin.invalid`，
-     * 格式版本不支持时报 `providers.plugin.unsupported_version`，过大时报 `providers.plugin.too_large`。
-     */
-    'providerPlugin.install': {
-      params: z.object({ path: z.string().min(1).max(4096), confirm: z.boolean().optional() }),
-      result: z.object({
-        installed: z.boolean(),
-        replaces: z.boolean(),
-        plugin: ProviderPluginInfo,
-      }),
-    },
-    /**
-     * 官方插件目录（ADR-0050）：读取 `index.json`。网络不通或 HTTP 出错时报 `providers.catalog.unreachable`，
-     * 格式不对时报 `providers.catalog.invalid`；目录中无效的项被跳过。`source` 是目录仓库的网页地址。
-     */
-    'providerCatalog.list': {
-      params: OfficialCatalogListParams,
-      result: OfficialCatalogListMeta.extend({
-        plugins: z.array(ProviderCatalogItem).max(500),
-      }),
-    },
-    /**
-     * 下载目录中的插件并预览，不写盘。`sha256` 是下载到的插件文件的摘要，安装时带回，保证装的就是预览过的
-     * 内容。插件不在目录中时报 `providers.catalog.not_found`，文件无效时报 `providers.plugin.*`。
-     */
-    'providerCatalog.preview': {
-      params: z.object({ id: z.string().min(1).max(64) }),
-      result: z.object({
-        replaces: z.boolean(),
-        sha256: z.string().regex(/^[a-f0-9]{64}$/),
-        plugin: ProviderPluginInfo,
-      }),
-    },
-    /**
-     * 安装预览过的目录插件：内容与 `sha256` 不一致（目录在预览之后变了）时报 `providers.catalog.changed`，
-     * 需要重新预览。相对路径的图标解析为目录仓库中的 https 地址后写入插件目录。
-     */
-    'providerCatalog.install': {
-      params: z.object({
-        id: z.string().min(1).max(64),
-        sha256: z.string().regex(/^[a-f0-9]{64}$/),
-      }),
-      result: z.object({
-        installed: z.boolean(),
-        replaces: z.boolean(),
-        plugin: ProviderPluginInfo,
-      }),
-    },
-    /**
      * 供应商图标（ADR-0050）：显式图标或网站图标（favicon），由主进程下载并以 `data:` 地址返回（界面的 CSP
      * 不允许直接加载远程图片）。只访问公网的 https 地址，结果缓存在应用数据目录；找不到时不含 `dataUrl`。
      */
     'providerIcon.resolve': {
       params: IconSource,
       result: z.object({ dataUrl: z.string().max(200_000).optional() }),
-    },
-    /** 卸载插件（删除文件）。已用它添加的供应商不受影响。没有这个插件时报 `providers.plugin.not_found`。 */
-    'providerPlugin.remove': {
-      params: z.object({ id: z.string().min(1).max(64) }),
-      result: z.object({}),
-    },
-    /** 已安装的主题插件：每个插件的主题列表，以及无法加载的文件。 */
-    'themePlugin.list': {
-      params: z.object({}),
-      result: z.object({
-        plugins: z.array(ThemePluginInfo),
-        skipped: z.array(ProviderPluginSkipped),
-      }),
-    },
-    /** 用系统对话框选择主题插件文件（`.json`）。 */
-    'themePlugin.pick': {
-      params: z.object({}),
-      result: z.object({ path: z.string().min(1).optional() }),
-    },
-    /** 安装本地主题插件文件。`confirm` 为 false 或省略时只预览不写盘。 */
-    'themePlugin.install': {
-      params: z.object({ path: z.string().min(1).max(4096), confirm: z.boolean().optional() }),
-      result: z.object({
-        installed: z.boolean(),
-        replaces: z.boolean(),
-        plugin: ThemePluginInfo,
-      }),
-    },
-    /** 卸载主题插件。若当前正在使用该插件内的主题，界面自动回退到内置主题。 */
-    'themePlugin.remove': {
-      params: z.object({ id: z.string().min(1).max(64) }),
-      result: z.object({}),
-    },
-    /** 官方主题插件目录：与供应商插件共用 `cairn-provider-plugins` 仓库，只列出 `type: "theme"` 的项。 */
-    'themeCatalog.list': {
-      params: OfficialCatalogListParams,
-      result: OfficialCatalogListMeta.extend({
-        plugins: z.array(ProviderCatalogItem).max(500),
-      }),
-    },
-    /** 下载目录中的主题插件并预览，不写盘；返回 `sha256` 供安装核验。 */
-    'themeCatalog.preview': {
-      params: z.object({ id: z.string().min(1).max(64) }),
-      result: z.object({
-        replaces: z.boolean(),
-        sha256: z.string().regex(/^[a-f0-9]{64}$/),
-        plugin: ThemePluginInfo,
-      }),
-    },
-    /** 安装预览过的官方目录主题插件。 */
-    'themeCatalog.install': {
-      params: z.object({
-        id: z.string().min(1).max(64),
-        sha256: z.string().regex(/^[a-f0-9]{64}$/),
-      }),
-      result: z.object({
-        installed: z.boolean(),
-        replaces: z.boolean(),
-        plugin: ThemePluginInfo,
-      }),
     },
     /**
      * 保存的全局与项目权限规则（M2-11）：全局在前，项目按打开时间倒序，同一范围内按添加顺序。

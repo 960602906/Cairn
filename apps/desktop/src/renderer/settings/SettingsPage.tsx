@@ -20,6 +20,7 @@ import {
   Info,
   Palette,
   PanelLeftClose,
+  Puzzle,
   ShieldCheck,
   UsersRound,
 } from 'lucide-react'
@@ -34,6 +35,7 @@ import { AboutSettings } from './AboutSettings.js'
 import { McpSettings } from './McpSettings.js'
 import { MemorySettings } from './MemorySettings.js'
 import { PermissionsSettings } from './PermissionsSettings.js'
+import { PluginsSettings } from './PluginsSettings.js'
 import { ProvidersSettings } from './ProvidersSettings.js'
 import { McpGlyph, SkillGlyph } from './SettingIcons.js'
 import { ScheduledTasksSettings } from './ScheduledTasksSettings.js'
@@ -52,6 +54,7 @@ export type SettingsSection =
   | 'mcp'
   | 'memory'
   | 'permissions'
+  | 'plugins'
   | 'about'
 
 interface SectionEntry {
@@ -86,7 +89,10 @@ const GROUPS: readonly {
   { group: 'security', sections: [{ id: 'permissions', icon: <ShieldCheck /> }] },
   {
     group: 'app',
-    sections: [{ id: 'about', icon: <Info /> }],
+    sections: [
+      { id: 'plugins', icon: <Puzzle /> },
+      { id: 'about', icon: <Info /> },
+    ],
   },
 ]
 
@@ -298,6 +304,7 @@ export function SettingsContent({
           {section === 'mcp' && <McpSettings />}
           {section === 'memory' && <MemorySettings />}
           {section === 'permissions' && <PermissionsSettings />}
+          {section === 'plugins' && <PluginsSettings />}
           {section === 'about' && <AboutSettings />}
         </div>
       </div>

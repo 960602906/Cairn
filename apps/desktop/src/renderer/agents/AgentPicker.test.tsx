@@ -249,10 +249,10 @@ describe('AgentPicker', () => {
     ])
     expect(options()[0]!.getAttribute('aria-selected')).toBe('true')
     expect(options()[2]!.getAttribute('aria-selected')).toBe('false')
-    // 有描述时带出版本；没有描述时只显示版本号，行高保持一致。
-    expect(within(listbox()).getByText('默认的编程助手 · v1')).toBeTruthy()
-    expect(within(listbox()).getByText('审查改动的正确性 · v3')).toBeTruthy()
-    expect(within(listbox()).getByText('v1')).toBeTruthy()
+    // 内置 Agent 不显示版本号；用户 Agent 有描述时带出版本。
+    expect(within(listbox()).getByText('默认的编程助手')).toBeTruthy()
+    expect(within(listbox()).getByText('审查改动的正确性')).toBeTruthy()
+    expect(within(listbox()).queryByText(/· v\d+/)).toBeNull()
     expect(within(listbox()).getAllByText('内置').length).toBeGreaterThanOrEqual(3)
     expect(within(listbox()).getByText(/可委派给/)).toBeTruthy()
   })

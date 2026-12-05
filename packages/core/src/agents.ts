@@ -85,8 +85,8 @@ export const BUILTIN_CODER: AgentDefinition = {
   context: { includeProjectInstructions: true, compaction: 'auto' },
   memory: { scopes: ['session', 'project'], write: 'propose' },
   delegation: {
-    enabled: false,
-    allowedAgents: [],
+    enabled: true,
+    allowedAgents: [BUILTIN_EXPLORER_ID, BUILTIN_REVIEWER_ID, BUILTIN_TESTER_ID],
     maxDepth: 1,
     maxChildrenPerTurn: 6,
     maxParallel: 3,
@@ -218,84 +218,63 @@ export const BUILTIN_TESTER: AgentDefinition = {
   schemaVersion: 1,
 }
 
-/** 内置 Agent 列表：仅 `builtin.coder`。 */
-export const BUILTIN_AGENTS: readonly AgentDefinition[] = [BUILTIN_CODER]
+/** 内置 Agent 列表：编程助手与三个常用的只读 / 测试 Agent。 */
+export const BUILTIN_AGENTS: readonly AgentDefinition[] = [
+  BUILTIN_CODER,
+  BUILTIN_EXPLORER,
+  BUILTIN_REVIEWER,
+  BUILTIN_TESTER,
+]
+
+/** 编程助手默认可以委派的常用内置 Agent。 */
+export const BUILTIN_DELEGATION_AGENT_IDS = [
+  BUILTIN_EXPLORER_ID,
+  BUILTIN_REVIEWER_ID,
+  BUILTIN_TESTER_ID,
+] as const
 
 export const builtinAgent = (agentId: string): AgentDefinition | undefined =>
-  agentId === BUILTIN_CODER_ID ? BUILTIN_CODER : undefined
+  BUILTIN_AGENTS.find((agent) => agent.id === agentId)
 
-/** 官方 Agent 插件 id（与 cairn-provider-plugins 中 `agents/*.json` 一致）。 */
+/** 旧版官方 Agent 插件 id（旧版本从插件或导入副本创建过这些 Agent）。 */
 export const OFFICIAL_AGENT_EXPLORER_ID = 'agent-explorer'
 export const OFFICIAL_AGENT_REVIEWER_ID = 'agent-reviewer'
 export const OFFICIAL_AGENT_TESTER_ID = 'agent-tester'
 
-export const OFFICIAL_DELEGATION_AGENT_IDS = [
+/** 旧版官方 Agent 插件 id 对应的内置 Agent：升级后旧会话与旧引用仍能显示与运行。 */
+export const canonicalAgentId = (agentId: string): string =>
+  agentId === OFFICIAL_AGENT_EXPLORER_ID
+    ? BUILTIN_EXPLORER_ID
+    : agentId === OFFICIAL_AGENT_REVIEWER_ID
+      ? BUILTIN_REVIEWER_ID
+      : agentId === OFFICIAL_AGENT_TESTER_ID
+        ? BUILTIN_TESTER_ID
+        : agentId
+
+/**
+ * 这些旧版官方 Agent 的能力已经内置：旧版导入副本不再出现在列表中，委派改用 `builtin.*`。
+ * 旧会话引用这些 id 时按对应的内置 Agent 继续运行。
+ */
+export const SUPERSEDED_OFFICIAL_AGENT_IDS = [
   OFFICIAL_AGENT_EXPLORER_ID,
   OFFICIAL_AGENT_REVIEWER_ID,
   OFFICIAL_AGENT_TESTER_ID,
 ] as const
 
-const agentTemplateFields = (definition: AgentDefinition): AgentDraftFields => {
-  const {
-    id: _id,
-    version: _version,
-    source: _source,
-    status: _status,
-    createdAt: _createdAt,
-    updatedAt: _updatedAt,
-    schemaVersion: _schemaVersion,
-    ...fields
-  } = definition
-  return fields
-}
+export const isSupersededOfficialAgentId = (agentId: string): boolean =>
+  (SUPERSEDED_OFFICIAL_AGENT_IDS as readonly string[]).includes(agentId)
 
-/** 官方目录 / 测试用 Agent 插件 manifest 中的 `agent` 字段（不含 id）。 */
-export const officialAgentTemplates = (): readonly {
-  readonly id: string
-  readonly fields: AgentDraftFields
-}[] => [
-  { id: OFFICIAL_AGENT_EXPLORER_ID, fields: agentTemplateFields(BUILTIN_EXPLORER) },
-  { id: OFFICIAL_AGENT_REVIEWER_ID, fields: agentTemplateFields(BUILTIN_REVIEWER) },
-  { id: OFFICIAL_AGENT_TESTER_ID, fields: agentTemplateFields(BUILTIN_TESTER) },
-]
-
-/** 已安装的官方 Agent 插件 id 中，可作为 `builtin.coder` 委派目标的子集。 */
-export const coderDelegationAllowlist = (installedAgentIds: readonly string[]): string[] =>
-  OFFICIAL_DELEGATION_AGENT_IDS.filter((id) => installedAgentIds.includes(id))
-
-/**
- * 团队校验 / 模板预览里解析 Agent：对 `builtin.coder` 按已安装或捆绑的官方 Agent 插件
- * 计算可委派定义，其它 id 原样返回。
- */
-export const agentForTeamValidation = (
-  agentId: string,
-  resolve: (id: string) => AgentDefinition | undefined,
-  delegationContextAgentIds: readonly string[],
-): AgentDefinition | undefined => {
-  const definition = resolve(agentId)
-  if (!definition) return undefined
-  if (agentId === BUILTIN_CODER_ID) {
-    return withCoderDelegation(definition, delegationContextAgentIds)
-  }
-  return definition
-}
-
-export const withCoderDelegation = (
-  definition: AgentDefinition,
-  installedAgentIds: readonly string[],
-): AgentDefinition => {
+/** 编程助手定义（含缺少 delegation 的旧副本）统一指向内置的委派目标。 */
+export const withCoderDelegation = (definition: AgentDefinition): AgentDefinition => {
   if (definition.id !== BUILTIN_CODER_ID) return definition
   const base = definition.delegation ?? BUILTIN_CODER.delegation!
-  const allowedAgents = coderDelegationAllowlist(installedAgentIds)
-  if (allowedAgents.length === 0) {
-    return {
-      ...definition,
-      delegation: { ...base, enabled: false, allowedAgents: [] },
-    }
-  }
   return {
     ...definition,
-    delegation: { ...base, enabled: true, allowedAgents },
+    delegation: {
+      ...base,
+      enabled: true,
+      allowedAgents: [...BUILTIN_DELEGATION_AGENT_IDS],
+    },
   }
 }
 

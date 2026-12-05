@@ -1,13 +1,6 @@
 import type { AgentDefinition, TeamDraftFields, TeamPipelineStage } from '@cairn/protocol'
 import { describe, expect, it } from 'vitest'
-import {
-  agentForTeamValidation,
-  BUILTIN_CODER,
-  BUILTIN_EXPLORER,
-  BUILTIN_REVIEWER,
-  BUILTIN_TESTER,
-  officialAgentTemplates,
-} from './agents.js'
+import { BUILTIN_CODER, BUILTIN_EXPLORER, BUILTIN_REVIEWER, BUILTIN_TESTER } from './agents.js'
 import {
   applyTeamToAgentDefinition,
   BUILTIN_TEAMS,
@@ -23,34 +16,10 @@ const noDelegation: AgentDefinition = {
   delegation: { ...BUILTIN_CODER.delegation!, enabled: false },
 }
 
-const officialAgents = officialAgentTemplates().map(({ id, fields }) => ({
-  id,
-  version: 1,
-  source: 'official' as const,
-  status: 'published' as const,
-  ...fields,
-  createdAt: 0,
-  updatedAt: 0,
-  schemaVersion: 1 as const,
-}))
-
-const officialAgentIds = officialAgents.map((agent) => agent.id)
+const agents = [BUILTIN_CODER, BUILTIN_EXPLORER, BUILTIN_REVIEWER, BUILTIN_TESTER, noDelegation]
 
 const context: TeamValidationContext = {
-  agent: (agentId) =>
-    agentForTeamValidation(
-      agentId,
-      (id) =>
-        [
-          BUILTIN_CODER,
-          ...officialAgents,
-          BUILTIN_EXPLORER,
-          BUILTIN_REVIEWER,
-          BUILTIN_TESTER,
-          noDelegation,
-        ].find((agent) => agent.id === id),
-      officialAgentIds,
-    ),
+  agent: (agentId) => agents.find((agent) => agent.id === agentId),
 }
 
 const delegateTeam: TeamDraftFields = {

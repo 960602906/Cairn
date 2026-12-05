@@ -346,6 +346,8 @@ describe('AgentEditor sections and actions', () => {
     renderEditor(store, { agentId: 'builtin.coder', initial: builtin, onOpenAgent })
 
     expect(await screen.findByText(/内置 Agent 只读/)).toBeDefined()
+    // 内置 Agent 不显示版本号。
+    expect(screen.queryByText('v1')).toBeNull()
     // 只读栏只剩复制为新 Agent：没有保存、发布和「⋯」，表单也不可编辑。
     expect(screen.getByLabelText('英文名称').closest('fieldset')?.disabled).toBe(true)
     expect(screen.queryByRole('button', { name: '保存草稿' })).toBeNull()

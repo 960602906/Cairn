@@ -15,6 +15,18 @@
 - 新增右侧工作台只读「Git 提交图」面板：提供分支轨道与合并曲线、分支/标签/远端徽章、工作区未提交改动概览、按分支与关键词筛选、单提交文件 Diff 展开、复制 SHA / 远端打开 / 引用到对话，以及与 Cairn 会话的自动关联徽章；作者头像默认使用本地着色首字母（零网络请求），可在设置中按需开启联网头像（ADR-0060）。
   Added the read-only Git commit graph panel in the right workbench: branch rails and merge curves, branch/tag/remote badges, Working Changes overview, branch/search filters, inline per-file diffs, copy SHA / open on remote / reference in chat actions, and Cairn session attribution badges, with local-first initials avatars and opt-in Gravatar support (ADR-0060).
 
+### Changed
+
+- 探索者、代码审查员与测试员恢复为内置 Agent（`builtin.explorer` / `builtin.reviewer` / `builtin.tester`）；编程助手默认委派给这三个 Agent，不再依赖 Agent 插件。已安装的旧官方插件文件与导入副本不再显示，用户自建的 Agent 不受影响。
+  Made the explorer, reviewer and tester built-in agents (`builtin.explorer` / `builtin.reviewer` / `builtin.tester`); the coder delegates to them by default and no longer depends on agent plugins. Superseded official plugin files and imported copies are hidden; user-created agents are unaffected.
+- 团队模板恢复为内置：代码审查小组、探索与实现、只读分析流水线三个模板随应用提供并引用内置 Agent，可在设置中查看、复制为用户模板，在会话里选用；用户模板的草稿、版本、发布与导出保留，输入框中的团队选择、审查循环与流水线一并恢复。
+  Restored team templates as built-in: the code review pair, explore-and-build, and read-only analysis pipeline templates ship with the app and reference built-in agents; they can be inspected, duplicated into user templates, and selected in sessions. User-template drafts, versions, publishing and export remain, along with team selection in the composer, review loops and pipelines.
+
+### Removed
+
+- 移除插件功能：Agent / 供应商 / 主题插件与官方目录、市场入口、目录安装/更新/卸载与启动同步（ADR-0050 / 0057）；设置里保留一个占位入口，Agent、模型供应商与浅色/深色主题全部改为内置。
+  Removed plugin functionality: Agent / provider / theme plugins and their official catalogs, marketplace entries, catalog install/update/uninstall and startup sync (ADR-0050 / 0057). A placeholder entry remains in Settings; agents, model providers, and light/dark themes are all built in now.
+
 ## [0.1.11] - 2026-12-02
 
 ### Added

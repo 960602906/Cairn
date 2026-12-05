@@ -26,10 +26,9 @@ import {
   resolveRecentChoices,
   modelRefKey,
 } from './recent-models.js'
-import { catalogOf, formatTokens, providerIconSourceOf } from './settings/providers-model.js'
+import { formatTokens, providerIconSourceOf } from './settings/providers-model.js'
 import { DeepseekIcon, ProviderBrandIcon } from './settings/ProviderBrandIcon.js'
 import { RemoteIcon } from './settings/providers/shared.js'
-import { useOptionalSessionStore } from './store-context.js'
 import { ThinkingIntensitySlider } from './ThinkingIntensitySlider.js'
 import { cn, Popover, PopoverContent, PopoverTrigger } from './ui/index.js'
 
@@ -202,24 +201,7 @@ export function ModelPicker({
   const [recent, setRecent] = useState<ModelRef[]>(() => readRecentModels())
   const [scrollTop, setScrollTop] = useState(0)
 
-  const pluginList = useOptionalSessionStore((s) => s.providerPlugins)
-  const loadProviderPlugins = useOptionalSessionStore((s) => s.loadProviderPlugins)
-  const needsPlugins = useMemo(
-    () =>
-      providers.some(
-        (provider) =>
-          provider.template !== undefined &&
-          findTemplateIn(PROVIDER_TEMPLATES, provider.template) === undefined,
-      ),
-    [providers],
-  )
-  useEffect(() => {
-    if (!needsPlugins || pluginList !== undefined || loadProviderPlugins === undefined) {
-      return
-    }
-    void loadProviderPlugins()
-  }, [needsPlugins, pluginList, loadProviderPlugins])
-  const catalog = useMemo(() => catalogOf(pluginList?.plugins), [pluginList?.plugins])
+  const catalog = PROVIDER_TEMPLATES
   const providersById = useMemo(
     () => new Map(providers.map((provider) => [provider.id, provider])),
     [providers],
