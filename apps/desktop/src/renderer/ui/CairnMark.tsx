@@ -53,20 +53,5 @@ export function CairnMark({
   )
 }
 
-/** 应用图标：环石 C。 */
-export function CairnAppMark({
-  size = 24,
-  label,
-  className,
-}: {
-  readonly size?: number
-  readonly label?: string
-  readonly className?: string
-}) {
-  return (
-    <Svg size={size} className={className} {...(label === undefined ? {} : { label })}>
-      <path d={HALO_C} fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" />
-      <circle cx={19.6} cy={12} r={1.9} fill="currentColor" />
-    </Svg>
-  )
-}
+/** 应用图标：环石 C，与产品内记号相同。 */
+export const CairnAppMark = CairnMark

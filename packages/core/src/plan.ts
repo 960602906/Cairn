@@ -11,6 +11,7 @@ import type { PlanDocument } from '@cairn/protocol'
 import { isArtifactWriteRequest, type PermissionGuard } from './permissions.js'
 import { ToolError, ToolErrorCode, type ToolDefinition, type ToolRegistry } from './tools.js'
 import type { RuntimeToolEffect } from './runtime.js'
+import { formatZodIssues } from './zod-issues.js'
 
 export const PROPOSE_PLAN_TOOL = 'propose_plan'
 export const UPDATE_PLAN_STEP_TOOL = 'update_plan_step'
@@ -172,16 +173,6 @@ export interface PlanToolDeps {
   readonly createId: () => string
 }
 
-function issuesOf(error: { issues: readonly { path: PropertyKey[]; message: string }[] }): string {
-  return error.issues
-    .slice(0, 8)
-    .map((issue) => {
-      const path = issue.path.map(String).join('.')
-      return path ? `${path}: ${issue.message}` : issue.message
-    })
-    .join('\n')
-}
-
 function proposePlanTool(deps: PlanToolDeps): ToolDefinition {
   return {
     name: PROPOSE_PLAN_TOOL,
@@ -196,7 +187,7 @@ function proposePlanTool(deps: PlanToolDeps): ToolDefinition {
       if (!parsed.success) {
         throw new ToolError(
           ToolErrorCode.InvalidInput,
-          `Invalid plan:\n${issuesOf(parsed.error)}`,
+          `Invalid plan:\n${formatZodIssues(parsed.error)}`,
           { name: PROPOSE_PLAN_TOOL },
         )
       }

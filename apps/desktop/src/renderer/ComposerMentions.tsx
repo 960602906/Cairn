@@ -18,6 +18,7 @@ import {
 import { Bot } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { FileSearchEntry } from '@cairn/protocol'
+import type { MentionAgent } from './composer-shared.js'
 import { activeMention, mentionText } from './composer-tokens.js'
 import { FileTypeIcon, FolderTypeIcon } from './file-icons.js'
 import { useSessionStore } from './store-context.js'
@@ -25,13 +26,6 @@ import { cn } from './ui/index.js'
 
 /** 在哪里搜：会话的工作区，或者（还没有会话时）项目目录。 */
 export type MentionScope = { readonly sessionId: string } | { readonly projectId: string }
-
-/** `@` 候选里的 Agent：名称用于插入草稿，说明只在菜单里显示。 */
-export interface MentionAgent {
-  readonly agentId: string
-  readonly name: string
-  readonly description: string
-}
 
 const SEARCH_LIMIT = 50
 /** 打字时等多久再搜（毫秒）。 */

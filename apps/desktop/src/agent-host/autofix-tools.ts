@@ -3,8 +3,9 @@
  * - 普通会话：`watch_pull_request`（静默将非草稿 PR 交给后台自动修复服务监视）；
  * - 自动修复会话：`pr_check_log`、`pr_comments`（只读补查完整检查日志与所有 PR 评论）。
  */
-import { ToolError, type ToolRegistry } from '@cairn/core'
+import type { ToolRegistry } from '@cairn/core'
 import { RpcError, type GithubReviewComment } from '@cairn/protocol'
+import { createRpcToolError } from './rpc-tool-error.js'
 
 export const WATCH_PULL_REQUEST_TOOL = 'watch_pull_request'
 export const WATCH_BRANCH_TOOL = 'watch_branch'
@@ -58,17 +59,7 @@ const MESSAGES: Readonly<Record<string, string>> = {
   'autofix.not_auto_fix': 'This session cannot start a pull request watch.',
 }
 
-function toToolError(error: unknown): ToolError {
-  if (error instanceof RpcError) {
-    const reason = error.params?.['reason']
-    const text = typeof reason === 'string' ? reason : (MESSAGES[error.code] ?? error.code)
-    return new ToolError(error.code, text)
-  }
-  return new ToolError(
-    'tool.execution_failed',
-    error instanceof Error ? error.message : String(error),
-  )
-}
+const toToolError = createRpcToolError(MESSAGES)
 
 export function registerPullRequestWatchTool(
   registry: ToolRegistry,

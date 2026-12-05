@@ -15,6 +15,7 @@ import { agentName } from './agents/model.js'
 import { lastSegment } from './paths.js'
 import type { SessionPanelContext } from './SessionPanels.js'
 import { useSessionStore } from './store-context.js'
+import { useCommandOutput } from './use-command-output.js'
 import { cn, IconButton, PanelEmpty, PanelSectionTitle } from './ui/index.js'
 
 const EMPTY_COMMANDS: readonly BackgroundCommand[] = []
@@ -241,20 +242,11 @@ function TaskHeader({ task, now }: { readonly task: BackgroundTask; readonly now
 function CommandTaskRow({ task, now }: { readonly task: BackgroundTask; readonly now: number }) {
   const { t } = useTranslation('session')
   const command = task.command!
-  const output = useSessionStore((state) => state.commandOutputs[command.commandId])
-  const loadCommandOutput = useSessionStore((state) => state.loadCommandOutput)
   const stopCommand = useSessionStore((state) => state.stopCommand)
   const [expanded, setExpanded] = useState(false)
   const [busy, setBusy] = useState(false)
   const running = commandRunning(command.status)
-
-  useEffect(() => {
-    if (!expanded) return
-    void loadCommandOutput(command.commandId)
-    if (!running) return
-    const timer = setInterval(() => void loadCommandOutput(command.commandId), 1_000)
-    return () => clearInterval(timer)
-  }, [command.commandId, expanded, loadCommandOutput, running])
+  const output = useCommandOutput(command.commandId, expanded, running)
 
   const ariaLabel = t('activity.commandItem', { command: command.command })
   const toggleLabel = expanded ? t('activity.hideOutput') : t('activity.showOutput')

@@ -18,6 +18,7 @@ import fsp from 'node:fs/promises'
 import nodePath from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { createProcessTree, type ProcessTree, type ProcessTreeFactory } from '../process-tree.js'
+import { resolveSandboxDirectory } from './paths.js'
 import {
   SandboxError,
   SandboxErrorCode,
@@ -59,19 +60,6 @@ export interface ProbeLinuxSandboxOptions {
 interface SpawnErrorLine {
   readonly code?: string
   readonly message?: string
-}
-
-async function resolveDirectory(directory: string, label: string): Promise<string> {
-  try {
-    return await fsp.realpath(directory)
-  } catch (error) {
-    throw new SandboxError(
-      SandboxErrorCode.SetupFailed,
-      `Cannot resolve ${label} directory (${(error as Error).message}).`,
-      {},
-      { cause: error },
-    )
-  }
 }
 
 /** 组装 helper 的参数；单独导出便于测试。 */
@@ -174,8 +162,8 @@ export async function runLinuxSandboxCommand(
     await fsp.writeFile(statusPath, '', { flag: 'wx' })
     const statusFd = await fsp.open(statusPath, 'r+')
     try {
-      const realTempDir = await resolveDirectory(tempDir, 'temporary')
-      const realWorkspaceDir = await resolveDirectory(input.cwd, 'workspace')
+      const realTempDir = await resolveSandboxDirectory(tempDir, 'temporary')
+      const realWorkspaceDir = await resolveSandboxDirectory(input.cwd, 'workspace')
       const writable =
         policy.profile === 'workspace-write' ? [realTempDir, realWorkspaceDir] : [realTempDir]
       const tree: ProcessTree = await (

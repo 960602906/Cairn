@@ -17,7 +17,7 @@ import { openGoal, resolveGoalModeIntent, type RunView, type SessionView } from 
 import { GOAL_CONDITION_MAX } from '@cairn/protocol'
 import type { AgentDefinitionRef, ModelRef, SessionStatus, SkillSummary } from '@cairn/protocol'
 import { AgentPicker, availableAgents } from './agents/AgentPicker.js'
-import { agentName, localized } from './agents/model.js'
+import { agentName } from './agents/model.js'
 import {
   RestoreDialog,
   turnCheckpoints,
@@ -41,6 +41,8 @@ import {
   SETTINGS_SECTIONS,
 } from './composer-commands.js'
 import {
+  agentMentionCandidates,
+  agentMentionOptions,
   availableCommands,
   commandPanel,
   type AvailableComposerCommand,
@@ -49,7 +51,7 @@ import { extractAgents, mentionText } from './composer-tokens.js'
 import { ComposerAttachments } from './ComposerAttachments.js'
 import { COMMAND_LIST_ID, commandOptionId, ComposerCommandList } from './ComposerCommandList.js'
 import { ComposerHighlight } from './ComposerHighlight.js'
-import { MENTION_LIST_ID, useMentionMenu, type MentionAgent } from './ComposerMentions.js'
+import { MENTION_LIST_ID, useMentionMenu } from './ComposerMentions.js'
 import { ContextUsage } from './composer/ContextUsage.js'
 import { DEFAULT_PERMISSION_MODE, ModeMenu, PERMISSION_MODES } from './composer/ModeMenu.js'
 import { useComposerDraft } from './composer/useComposerDraft.js'
@@ -231,32 +233,14 @@ export function Composer({
     }
   }, [delegationTargets, sessionId])
 
-  const agentOptions = useMemo<MentionAgent[]>(
-    () =>
-      agents
-        .filter(
-          (item) =>
-            !item.archived && (delegateIds === undefined || delegateIds.includes(item.agentId)),
-        )
-        .map((item) => ({
-          agentId: item.agentId,
-          name: agentName(item, i18n.language),
-          description: localized(item.description, i18n.language, ''),
-        })),
+  const agentOptions = useMemo(
+    () => agentMentionOptions(agents, i18n.language, delegateIds),
     [agents, delegateIds, i18n.language],
   )
-  const agentMentions = useMemo(() => {
-    const byName = new Map<string, { agentId: string; name: string }>()
-    for (const item of agents) {
-      if (item.archived) continue
-      if (delegateIds !== undefined && !delegateIds.includes(item.agentId)) continue
-      for (const candidate of [item.name['zh-CN'], item.name['en-US']]) {
-        const name = candidate?.trim()
-        if (name !== undefined && name !== '') byName.set(name, { agentId: item.agentId, name })
-      }
-    }
-    return [...byName.values()]
-  }, [agents, delegateIds])
+  const agentMentions = useMemo(
+    () => agentMentionCandidates(agents, delegateIds),
+    [agents, delegateIds],
+  )
 
   const commands: readonly AvailableCommand[] = availableCommands(
     skills,

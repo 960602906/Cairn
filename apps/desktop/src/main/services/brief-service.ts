@@ -5,10 +5,9 @@
  * 与当前要点相同时不发 `session.brief.updated`。失败只交给 `onError`，不产生界面上的错误。
  * 用量记为 `usage.reported`（`auxiliary`），计入会话 token 统计，不计入上下文圆环。
  */
-import { resolveModel, type CredentialProvider, type ResolvedModel } from '@cairn/core'
+import type { CredentialProvider } from '@cairn/core'
 import type { HostModelConfig, ModelRef, Settings, UnsequencedEvent } from '@cairn/protocol'
-import type { CompleteRequest, CompleteResult } from '@cairn/runtime-pi'
-import type { SessionEventService } from './event-service.js'
+import { defaultComplete, resolveAuxiliaryModel, type CompleteFn } from './auxiliary-model.js'
 import {
   BRIEF_SYSTEM_PROMPT,
   briefRequest,
@@ -18,6 +17,9 @@ import {
   sameBrief,
   type SessionBriefSnapshot,
 } from './brief.js'
+import type { SessionEventService } from './event-service.js'
+
+export type { CompleteFn } from './auxiliary-model.js'
 
 /** 要点是短文。留出余量给思考型模型的推理。 */
 const BRIEF_MAX_OUTPUT_TOKENS = 1024
@@ -27,8 +29,6 @@ export interface BriefSettings {
   hostModelConfig(model: ModelRef): HostModelConfig | undefined
   credentialRef(model: ModelRef): string | undefined
 }
-
-export type CompleteFn = (request: CompleteRequest) => Promise<CompleteResult>
 
 export interface BriefServiceOptions {
   readonly events: Pick<SessionEventService, 'subscribe' | 'publish' | 'readAfter'> &
@@ -48,11 +48,6 @@ export interface BriefService {
   stop(): void
 }
 
-const defaultComplete: CompleteFn = async (request) => {
-  const { complete } = await import('@cairn/runtime-pi')
-  return complete(request)
-}
-
 export function createBriefService(options: BriefServiceOptions): BriefService {
   const now = options.now ?? Date.now
   const complete = options.complete ?? defaultComplete
@@ -66,14 +61,6 @@ export function createBriefService(options: BriefServiceOptions): BriefService {
 
   const auto = () => options.settings.get().sessionBrief !== false
 
-  async function resolve(model: ModelRef): Promise<ResolvedModel | undefined> {
-    const config = options.settings.hostModelConfig(model)
-    if (!config) return undefined
-    const ref = options.settings.credentialRef(model)
-    const credential = ref ? await options.credentials.resolve(ref) : undefined
-    return resolveModel(model, config, credential?.apiKey)
-  }
-
   async function generate(sessionId: string): Promise<void> {
     if (stopped || pending.has(sessionId) || !auto() || options.shouldSkip?.(sessionId)) return
     const recorded = options.events.readAfter(sessionId, 0)
@@ -83,7 +70,7 @@ export function createBriefService(options: BriefServiceOptions): BriefService {
     if (!model) return
     pending.add(sessionId)
     try {
-      const resolved = await resolve(model)
+      const resolved = await resolveAuxiliaryModel(options.settings, options.credentials, model)
       if (stopped) return
       if (!resolved) {
         // 会话模型没有提供方配置（开发用的 FakeRuntime）时安静跳过。

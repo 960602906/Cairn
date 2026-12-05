@@ -17,7 +17,6 @@ import {
   GOAL_EVALUATOR_SYSTEM_PROMPT,
   GOAL_EVIDENCE_MAX_CHARS,
   parseGoalEvaluation,
-  resolveModel,
   type CredentialProvider,
   type GoalEvidenceResult,
   type GoalView,
@@ -34,10 +33,13 @@ import type {
   TokenUsage,
   UnsequencedEvent,
 } from '@cairn/protocol'
-import type { CompleteRequest, CompleteResult } from '@cairn/runtime-pi'
+import type { CompleteResult } from '@cairn/runtime-pi'
 import type { Storage } from '@cairn/storage'
+import { defaultComplete, resolveAuxiliaryModel, type CompleteFn } from './auxiliary-model.js'
 import type { SessionEventService } from './event-service.js'
 import type { SessionManager } from './session-manager.js'
+
+export type { CompleteFn } from './auxiliary-model.js'
 
 /** 每次判定补全的超时；无效输出重试一次，总预算 120 秒。 */
 const JUDGE_ATTEMPT_TIMEOUT_MS = 60_000
@@ -46,8 +48,6 @@ const JUDGE_TOTAL_TIMEOUT_MS = 120_000
 const JUDGE_MAX_OUTPUT_TOKENS = 2_048
 /** 连续多少个自动续轮没有可验证进展后暂停。 */
 const STALLED_TURN_LIMIT = 3
-
-export type CompleteFn = (request: CompleteRequest) => Promise<CompleteResult>
 
 export interface GoalSettings {
   get(): Settings
@@ -122,11 +122,6 @@ type JudgeOutcome =
       readonly evidence: readonly GoalEvidence[]
     }
   | { readonly kind: 'error'; readonly detail: string }
-
-const defaultComplete: CompleteFn = async (request) => {
-  const { complete } = await import('@cairn/runtime-pi')
-  return complete(request)
-}
 
 const lastLifecycleSeq = (goal: GoalView): number => goal.lifecycle.at(-1)?.seq ?? goal.seq
 
@@ -287,14 +282,6 @@ export function createGoalService(options: GoalServiceOptions): GoalService {
     return !newerTurn
   }
 
-  async function resolve(model: ModelRef): Promise<ResolvedModel | undefined> {
-    const config = settings.hostModelConfig(model)
-    if (!config) return undefined
-    const ref = settings.credentialRef(model)
-    const credential = ref ? await credentials.resolve(ref) : undefined
-    return resolveModel(model, config, credential?.apiKey)
-  }
-
   function publishUsage(
     sessionId: string,
     prepared: PreparedEvaluation,
@@ -355,7 +342,7 @@ export function createGoalService(options: GoalServiceOptions): GoalService {
     prepared: PreparedEvaluation,
     model: ModelRef,
   ): Promise<JudgeOutcome> {
-    const resolved = await resolve(model)
+    const resolved = await resolveAuxiliaryModel(settings, credentials, model)
     if (stopped) return { kind: 'error', detail: 'stopped' }
     if (resolved === undefined) {
       // 模型没有提供方配置（开发用 FakeRuntime）：安静暂停，不写界面错误。

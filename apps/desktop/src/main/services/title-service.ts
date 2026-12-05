@@ -5,10 +5,10 @@
  * 失败只交给 `onError`（主进程写日志），不产生界面上的错误。用量记为 `usage.reported`
  * （`auxiliary`），计入会话 token 统计，不计入上下文圆环。
  */
-import { resolveModel, type CredentialProvider, type ResolvedModel } from '@cairn/core'
+import type { CredentialProvider } from '@cairn/core'
 import type { HostModelConfig, ModelRef, Settings, UnsequencedEvent } from '@cairn/protocol'
-import type { CompleteRequest, CompleteResult } from '@cairn/runtime-pi'
 import type { Storage } from '@cairn/storage'
+import { defaultComplete, resolveAuxiliaryModel, type CompleteFn } from './auxiliary-model.js'
 import type { SessionEventService } from './event-service.js'
 import {
   autoTitleBlocked,
@@ -18,6 +18,8 @@ import {
   TITLE_SYSTEM_PROMPT,
 } from './title.js'
 
+export type { CompleteFn } from './auxiliary-model.js'
+
 /** 标题很短；留出余量给思考型模型的推理，正文仍会被截到 30 个字符。 */
 const TITLE_MAX_OUTPUT_TOKENS = 128
 
@@ -26,8 +28,6 @@ export interface TitleSettings {
   hostModelConfig(model: ModelRef): HostModelConfig | undefined
   credentialRef(model: ModelRef): string | undefined
 }
-
-export type CompleteFn = (request: CompleteRequest) => Promise<CompleteResult>
 
 export interface TitleServiceOptions {
   readonly events: Pick<SessionEventService, 'subscribe' | 'publish' | 'readAfter'>
@@ -45,11 +45,6 @@ export interface TitleService {
   stop(): void
 }
 
-const defaultComplete: CompleteFn = async (request) => {
-  const { complete } = await import('@cairn/runtime-pi')
-  return complete(request)
-}
-
 export function createTitleService(options: TitleServiceOptions): TitleService {
   const now = options.now ?? Date.now
   const complete = options.complete ?? defaultComplete
@@ -61,14 +56,6 @@ export function createTitleService(options: TitleServiceOptions): TitleService {
     if (!stopped) options.onError?.(error)
   }
 
-  async function resolve(model: ModelRef): Promise<ResolvedModel | undefined> {
-    const config = options.settings.hostModelConfig(model)
-    if (!config) return undefined
-    const ref = options.settings.credentialRef(model)
-    const credential = ref ? await options.credentials.resolve(ref) : undefined
-    return resolveModel(model, config, credential?.apiKey)
-  }
-
   async function generate(sessionId: string): Promise<void> {
     if (stopped || pending.has(sessionId)) return
     const input = autoTitleInput(options.events.readAfter(sessionId, 0))
@@ -77,7 +64,7 @@ export function createTitleService(options: TitleServiceOptions): TitleService {
     if (!model) return
     pending.add(sessionId)
     try {
-      const resolved = await resolve(model)
+      const resolved = await resolveAuxiliaryModel(options.settings, options.credentials, model)
       if (stopped) return
       if (!resolved) {
         // 会话模型没有提供方配置（开发用的 FakeRuntime）时安静跳过。

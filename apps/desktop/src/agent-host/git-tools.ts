@@ -7,8 +7,8 @@
  * - 没有 `--force`、amend、切分支等参数：推送目标与守卫都由主进程按最新的 PR 快照决定；
  * - 失败原因会作为工具结果交给模型，模型可以据此调整，而不是让整轮失败。
  */
-import { ToolError, type ToolRegistry } from '@cairn/core'
-import { RpcError } from '@cairn/protocol'
+import type { ToolRegistry } from '@cairn/core'
+import { createRpcToolError } from './rpc-tool-error.js'
 
 export const GIT_COMMIT_TOOL = 'git_commit'
 export const GIT_PUSH_TOOL = 'git_push'
@@ -32,17 +32,7 @@ const MESSAGES: Readonly<Record<string, string>> = {
     'The push failed. Check the network and credentials; do not retry with a force push.',
 }
 
-function toToolError(error: unknown): ToolError {
-  if (error instanceof RpcError) {
-    const reason = error.params?.['reason']
-    const text = typeof reason === 'string' ? reason : (MESSAGES[error.code] ?? error.code)
-    return new ToolError(error.code, text)
-  }
-  return new ToolError(
-    'tool.execution_failed',
-    error instanceof Error ? error.message : String(error),
-  )
-}
+const toToolError = createRpcToolError(MESSAGES)
 
 export function registerAutoFixGitTools(registry: ToolRegistry, tools: AutoFixGitTools): void {
   registry.register({

@@ -5,7 +5,8 @@
  * 两边共用「可用指令 → 面板 → 草稿解析 → 发送参数」这段代码，避免新对话页漏掉技能、
  * 高亮和发送时的 skills 负载。
  */
-import type { SkillSummary } from '@cairn/protocol'
+import type { AgentSummary, SkillSummary } from '@cairn/protocol'
+import { agentName, localized } from './agents/model.js'
 import {
   COMPOSER_COMMANDS,
   composerCommandQuery,
@@ -222,4 +223,49 @@ export function insertMention(
 ): { readonly text: string; readonly caret: number } {
   const inserted = mentionText(path, kind)
   return { text: text.slice(0, start) + inserted + text.slice(end), caret: start + inserted.length }
+}
+
+/**
+ * `@Agent` 菜单候选：按当前语言取名称与说明；`delegateIds` 给出时只保留可委派的 Agent。
+ * 新对话页与会话内输入框共用。
+ */
+export interface MentionAgent {
+  readonly agentId: string
+  readonly name: string
+  /** 只在候选菜单里显示，不会插入草稿。 */
+  readonly description: string
+}
+
+export function agentMentionOptions(
+  agents: readonly AgentSummary[],
+  language: string,
+  delegateIds?: readonly string[],
+): MentionAgent[] {
+  return agents
+    .filter(
+      (agent) =>
+        !agent.archived && (delegateIds === undefined || delegateIds.includes(agent.agentId)),
+    )
+    .map((agent) => ({
+      agentId: agent.agentId,
+      name: agentName(agent, language),
+      description: localized(agent.description, language, ''),
+    }))
+}
+
+/** 草稿里可识别的 `@名称`：中英文名称都登记，同名的后一个覆盖前一个。 */
+export function agentMentionCandidates(
+  agents: readonly AgentSummary[],
+  delegateIds?: readonly string[],
+): Pick<MentionAgent, 'agentId' | 'name'>[] {
+  const byName = new Map<string, Pick<MentionAgent, 'agentId' | 'name'>>()
+  for (const agent of agents) {
+    if (agent.archived) continue
+    if (delegateIds !== undefined && !delegateIds.includes(agent.agentId)) continue
+    for (const candidate of [agent.name['zh-CN'], agent.name['en-US']]) {
+      const name = candidate?.trim()
+      if (name !== undefined && name !== '') byName.set(name, { agentId: agent.agentId, name })
+    }
+  }
+  return [...byName.values()]
 }
