@@ -7,7 +7,7 @@
  * - 没有保存过的项取默认值：语言按系统语言检测（首次启动跟随系统，非中文默认英文）。
  * - 文件不存在、不是 JSON 或字段无效时按默认值处理，不阻止应用启动；文件中的未知字段原样保留，
  *   旧版本应用不会丢掉新版本写入的设置。
- * - 权限模式（M1-10c）保存在 `settings.json`；没有设置或无效时按“询问”，`settings.get` 中不出现。
+ * - 权限模式（M1-10c）保存在 `settings.json`；没有设置或无效时按“完全访问”，`settings.get` 中不出现。
  * - 自定义说明（M1-13b）保存在 `settings.json`；空字符串、只有空白或 null 清除。启动宿主时经 `host.init`
  *   下发，已在运行的宿主不受影响。shell 偏好（M2-09）同样在启动宿主时下发。
  * - 默认模型必须是已配置的模型，否则报 `settings.invalid_default_model`；更新提供方后默认模型
@@ -31,14 +31,15 @@ import {
   ModelRef,
   PermissionMode,
   RpcError,
-  SandboxDefaultProfile,
-  SandboxNetwork,
-  SandboxUnavailableBehavior,
   Settings,
   ShellPreference,
   Theme,
+  normalizeStoredSandboxSettings,
   type HostModelConfig,
   type ProviderConfig,
+  type SandboxDefaultProfile,
+  type SandboxNetwork,
+  type SandboxUnavailableBehavior,
   type SettingsPatch as ProtocolSettingsPatch,
 } from '@cairn/protocol'
 import type { ProviderStore, Storage } from '@cairn/storage'
@@ -82,7 +83,7 @@ export interface SettingsService {
   hostModelConfig(model: ModelRef): HostModelConfig | undefined
   /** 模型所属提供方的凭据引用；提供方没有配置或不需要 Key 时为 undefined。 */
   credentialRef(model: ModelRef): string | undefined
-  /** 当前的权限模式（M1-10c）；没有设置时为“询问”。 */
+  /** 当前的权限模式（M1-10c）；没有设置时为“完全访问”。 */
   permissionMode(): PermissionMode
   /** 用户的自定义说明（M1-13b）；没有设置时为 undefined。 */
   instructions(): string | undefined
@@ -95,7 +96,7 @@ export interface SettingsService {
 }
 
 /** 没有设置权限模式时使用的模式。 */
-export const DEFAULT_PERMISSION_MODE: PermissionMode = 'ask'
+export const DEFAULT_PERMISSION_MODE: PermissionMode = 'full-access'
 
 type Stored = Readonly<Record<string, unknown>>
 
@@ -182,20 +183,16 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
     return parsed.success ? parsed.data : undefined
   }
 
-  const storedSandboxProfile = (): SandboxDefaultProfile | undefined => {
-    const parsed = SandboxDefaultProfile.safeParse(stored['sandboxProfile'])
-    return parsed.success ? parsed.data : undefined
-  }
-
-  const storedSandboxNetwork = (): SandboxNetwork | undefined => {
-    const parsed = SandboxNetwork.safeParse(stored['sandboxNetwork'])
-    return parsed.success ? parsed.data : undefined
-  }
-
-  const storedSandboxUnavailable = (): SandboxUnavailableBehavior | undefined => {
-    const parsed = SandboxUnavailableBehavior.safeParse(stored['sandboxUnavailable'])
-    return parsed.success ? parsed.data : undefined
-  }
+  const storedSandbox = (): {
+    sandboxProfile: SandboxDefaultProfile | undefined
+    sandboxNetwork: SandboxNetwork | undefined
+    sandboxUnavailable: SandboxUnavailableBehavior | undefined
+  } =>
+    normalizeStoredSandboxSettings({
+      sandboxProfile: stored['sandboxProfile'],
+      sandboxNetwork: stored['sandboxNetwork'],
+      sandboxUnavailable: stored['sandboxUnavailable'],
+    })
 
   const storedUpdateLastCheckedAt = (): number | undefined => {
     const value = stored['updateLastCheckedAt']
@@ -223,9 +220,7 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
     const shell = storedShell()
     const externalTerminal = storedExternalTerminal()
     const externalTerminalCommand = storedExternalTerminalCommand()
-    const sandboxProfile = storedSandboxProfile()
-    const sandboxNetwork = storedSandboxNetwork()
-    const sandboxUnavailable = storedSandboxUnavailable()
+    const { sandboxProfile, sandboxNetwork, sandboxUnavailable } = storedSandbox()
     const updateLastCheckedAt = storedUpdateLastCheckedAt()
     const updateSkippedVersion = storedUpdateSkippedVersion()
     const updateInstalledVersion = storedUpdateInstalledVersion()
@@ -296,7 +291,6 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
           ? patch.externalTerminalCommand
           : undefined
       }
-      // `danger-full-access` 不在 SettingsPatch 的类型中，不能保存为默认值
       if (patch.sandboxProfile !== undefined) next['sandboxProfile'] = patch.sandboxProfile
       if (patch.sandboxNetwork !== undefined) next['sandboxNetwork'] = patch.sandboxNetwork
       if (patch.sandboxUnavailable !== undefined) {

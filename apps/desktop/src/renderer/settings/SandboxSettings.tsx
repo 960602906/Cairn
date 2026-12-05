@@ -1,13 +1,16 @@
 /**
  * 设置页“命令沙箱”（M5-05，ADR-0034）：默认档位、网络策略、不可用行为与能力状态。
  *
- * - 档位只提供可保存的 `read-only` / `workspace-write`；`danger-full-access` 只能逐次审批，不能设成默认。
+ * - 档位提供 `read-only`、`workspace-write` 与 `danger-full-access`，均可保存为默认值。
  * - 受限令牌机制不隔离网络；这里必须如实显示“网络未隔离”，不能只按所选策略暗示已隔离。
  * - 能力探测结果来自主进程（`sandbox.status`）；失败时在界面提示，不静默隐藏。
  */
 import { useTranslation } from 'react-i18next'
 import { Check, ShieldCheck, ShieldOff, X } from 'lucide-react'
 import {
+  DEFAULT_SANDBOX_NETWORK,
+  DEFAULT_SANDBOX_PROFILE,
+  DEFAULT_SANDBOX_UNAVAILABLE,
   SandboxStatus as SandboxStatusSchema,
   type SandboxDefaultProfile,
   type SandboxNetwork,
@@ -20,7 +23,11 @@ import { cn, SegmentedControl, Spinner } from '../ui/index.js'
 import { Field, SettingsGroup } from './Field.js'
 import { useSettingsData } from './settings-data-cache.js'
 
-const PROFILE_OPTIONS: readonly SandboxDefaultProfile[] = ['read-only', 'workspace-write']
+const PROFILE_OPTIONS: readonly SandboxDefaultProfile[] = [
+  'read-only',
+  'workspace-write',
+  'danger-full-access',
+]
 const NETWORK_OPTIONS: readonly SandboxNetwork[] = ['none', 'internet', 'private']
 const UNAVAILABLE_OPTIONS: readonly SandboxUnavailableBehavior[] = ['deny', 'ask']
 const WINDOWS_CHECK_KEYS = ['restrictedToken', 'lowIntegrity', 'jobObject', 'appContainer'] as const
@@ -140,9 +147,11 @@ function CapabilityPanel({ status }: { readonly status: SandboxStatus | 'loading
 
 export function SandboxSettings() {
   const { t } = useTranslation('settings')
-  const profile = useSessionStore((s) => s.settings?.sandboxProfile ?? 'workspace-write')
-  const network = useSessionStore((s) => s.settings?.sandboxNetwork ?? 'none')
-  const unavailable = useSessionStore((s) => s.settings?.sandboxUnavailable ?? 'deny')
+  const profile = useSessionStore((s) => s.settings?.sandboxProfile ?? DEFAULT_SANDBOX_PROFILE)
+  const network = useSessionStore((s) => s.settings?.sandboxNetwork ?? DEFAULT_SANDBOX_NETWORK)
+  const unavailable = useSessionStore(
+    (s) => s.settings?.sandboxUnavailable ?? DEFAULT_SANDBOX_UNAVAILABLE,
+  )
   const updateSettings = useSessionStore((s) => s.updateSettings)
   const sandboxStatus = useSessionStore((s) => s.sandboxStatus)
   const { value: statusData, failed } = useSettingsData('settings:sandbox-status', async () => {

@@ -520,6 +520,8 @@
   "general.sandbox.profile.read-only.hint": "工作区不可写，专用临时目录可写",
   "general.sandbox.profile.workspace-write": "工作区可写",
   "general.sandbox.profile.workspace-write.hint": "工作区与临时目录可写，其他位置不可写",
+  "general.sandbox.profile.danger-full-access": "不使用沙箱",
+  "general.sandbox.profile.danger-full-access.hint": "命令以应用用户权限运行，不使用 OS 隔离",
   "general.sandbox.network.label": "网络策略",
   "general.sandbox.network.hintRestricted": "受限令牌机制不能隔离网络；命令仍可联网。此选项只在实验性 AppContainer 下生效。",
   "general.sandbox.network.hintAppContainer": "由 AppContainer 能力执行。",

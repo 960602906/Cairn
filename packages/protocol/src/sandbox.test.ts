@@ -3,9 +3,13 @@ import {
   DEFAULT_SANDBOX_NETWORK,
   DEFAULT_SANDBOX_PROFILE,
   DEFAULT_SANDBOX_UNAVAILABLE,
+  LEGACY_DEFAULT_SANDBOX_NETWORK,
+  LEGACY_DEFAULT_SANDBOX_PROFILE,
+  LEGACY_DEFAULT_SANDBOX_UNAVAILABLE,
   SandboxCapability,
   SandboxPolicy,
   SandboxStatus,
+  normalizeStoredSandboxSettings,
   sandboxExecution,
 } from './sandbox.js'
 import { Settings, SettingsPatch } from './contracts/renderer-main.js'
@@ -23,10 +27,10 @@ const capability = (
 })
 
 describe('sandbox protocol', () => {
-  it('has conservative defaults', () => {
-    expect(DEFAULT_SANDBOX_PROFILE).toBe('workspace-write')
-    expect(DEFAULT_SANDBOX_NETWORK).toBe('none')
-    expect(DEFAULT_SANDBOX_UNAVAILABLE).toBe('deny')
+  it('has permissive product defaults', () => {
+    expect(DEFAULT_SANDBOX_PROFILE).toBe('danger-full-access')
+    expect(DEFAULT_SANDBOX_NETWORK).toBe('internet')
+    expect(DEFAULT_SANDBOX_UNAVAILABLE).toBe('ask')
   })
 
   it('parses policies, capability and executions', () => {
@@ -115,20 +119,101 @@ describe('sandbox protocol', () => {
     ).toBe(true)
   })
 
-  it('cannot persist danger-full-access or an unknown profile in settings', () => {
+  it('persists danger-full-access as a default profile in settings', () => {
     expect(
       Settings.safeParse({ locale: 'zh-CN', providers: [], sandboxProfile: 'read-only' }).success,
     ).toBe(true)
     expect(
       Settings.safeParse({ locale: 'zh-CN', providers: [], sandboxProfile: 'danger-full-access' })
         .success,
-    ).toBe(false)
-    expect(SettingsPatch.safeParse({ sandboxProfile: 'danger-full-access' }).success).toBe(false)
+    ).toBe(true)
+    expect(SettingsPatch.safeParse({ sandboxProfile: 'danger-full-access' }).success).toBe(true)
     expect(
       SettingsPatch.safeParse({
         sandboxNetwork: 'private',
         sandboxUnavailable: 'ask',
       }).success,
     ).toBe(true)
+  })
+
+  describe('normalizeStoredSandboxSettings', () => {
+    it('treats the legacy factory default combination as unset', () => {
+      expect(
+        normalizeStoredSandboxSettings({
+          sandboxProfile: LEGACY_DEFAULT_SANDBOX_PROFILE,
+          sandboxNetwork: LEGACY_DEFAULT_SANDBOX_NETWORK,
+          sandboxUnavailable: LEGACY_DEFAULT_SANDBOX_UNAVAILABLE,
+        }),
+      ).toEqual({
+        sandboxProfile: undefined,
+        sandboxNetwork: undefined,
+        sandboxUnavailable: undefined,
+      })
+      expect(normalizeStoredSandboxSettings({})).toEqual({
+        sandboxProfile: undefined,
+        sandboxNetwork: undefined,
+        sandboxUnavailable: undefined,
+      })
+      expect(
+        normalizeStoredSandboxSettings({
+          sandboxProfile: LEGACY_DEFAULT_SANDBOX_PROFILE,
+          sandboxNetwork: LEGACY_DEFAULT_SANDBOX_NETWORK,
+        }),
+      ).toEqual({
+        sandboxProfile: undefined,
+        sandboxNetwork: undefined,
+        sandboxUnavailable: undefined,
+      })
+    })
+
+    it('keeps explicit non-default sandbox choices', () => {
+      expect(
+        normalizeStoredSandboxSettings({
+          sandboxProfile: 'read-only',
+          sandboxNetwork: LEGACY_DEFAULT_SANDBOX_NETWORK,
+          sandboxUnavailable: LEGACY_DEFAULT_SANDBOX_UNAVAILABLE,
+        }),
+      ).toEqual({
+        sandboxProfile: 'read-only',
+        sandboxNetwork: LEGACY_DEFAULT_SANDBOX_NETWORK,
+        sandboxUnavailable: LEGACY_DEFAULT_SANDBOX_UNAVAILABLE,
+      })
+      expect(
+        normalizeStoredSandboxSettings({
+          sandboxProfile: LEGACY_DEFAULT_SANDBOX_PROFILE,
+          sandboxNetwork: 'internet',
+          sandboxUnavailable: LEGACY_DEFAULT_SANDBOX_UNAVAILABLE,
+        }),
+      ).toEqual({
+        sandboxProfile: LEGACY_DEFAULT_SANDBOX_PROFILE,
+        sandboxNetwork: 'internet',
+        sandboxUnavailable: LEGACY_DEFAULT_SANDBOX_UNAVAILABLE,
+      })
+      expect(
+        normalizeStoredSandboxSettings({
+          sandboxProfile: LEGACY_DEFAULT_SANDBOX_PROFILE,
+          sandboxNetwork: LEGACY_DEFAULT_SANDBOX_NETWORK,
+          sandboxUnavailable: 'ask',
+        }),
+      ).toEqual({
+        sandboxProfile: LEGACY_DEFAULT_SANDBOX_PROFILE,
+        sandboxNetwork: LEGACY_DEFAULT_SANDBOX_NETWORK,
+        sandboxUnavailable: 'ask',
+      })
+    })
+
+    it('drops invalid stored values', () => {
+      expect(
+        normalizeStoredSandboxSettings({
+          sandboxProfile: 'nope',
+          sandboxNetwork: 'everywhere',
+          sandboxUnavailable: 'allow',
+        }),
+      ).toEqual({
+        sandboxProfile: undefined,
+        sandboxNetwork: undefined,
+        sandboxUnavailable: undefined,
+      })
+    })
   })
 })

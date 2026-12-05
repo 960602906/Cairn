@@ -40,7 +40,7 @@ describe('createSettingsService', () => {
     expect(existsSync(file)).toBe(false)
   })
 
-  it('saves the permission mode; defaults to ask when missing or invalid', () => {
+  it('saves the permission mode; defaults to full-access when missing or invalid', () => {
     writeFileSync(file, JSON.stringify({ permissionMode: 'yolo' }))
     const settings = createSettingsService({
       storage: createMemoryStorage(),
@@ -48,7 +48,7 @@ describe('createSettingsService', () => {
       systemLocales: () => ['zh-CN'],
     })
     expect(settings.get()).toEqual({ locale: 'zh-CN', providers: [], onboardingSeen: false })
-    expect(settings.permissionMode()).toBe('ask')
+    expect(settings.permissionMode()).toBe('full-access')
     expect(settings.update({ permissionMode: 'read-only' })).toEqual({
       locale: 'zh-CN',
       providers: [],
@@ -179,11 +179,27 @@ describe('createSettingsService', () => {
     expect(settings.externalTerminalCommand()).toBeUndefined()
   })
 
-  it('saves the sandbox settings; danger-full-access cannot be persisted (M5-04)', () => {
+  it('saves the sandbox settings, including danger-full-access, and migrates legacy factory defaults', () => {
     writeFileSync(
       file,
       JSON.stringify({
-        sandboxProfile: 'danger-full-access',
+        sandboxProfile: 'workspace-write',
+        sandboxNetwork: 'none',
+        sandboxUnavailable: 'deny',
+      }),
+    )
+    expect(
+      createSettingsService({
+        storage: createMemoryStorage(),
+        file,
+        systemLocales: () => ['zh-CN'],
+      }).get(),
+    ).toEqual({ locale: 'zh-CN', providers: [], onboardingSeen: false })
+
+    writeFileSync(
+      file,
+      JSON.stringify({
+        sandboxProfile: 'nope',
         sandboxNetwork: 'everywhere',
         sandboxUnavailable: 'allow',
       }),
@@ -197,23 +213,43 @@ describe('createSettingsService', () => {
 
     expect(
       settings.update({
-        sandboxProfile: 'read-only',
-        sandboxNetwork: 'private',
+        sandboxProfile: 'danger-full-access',
+        sandboxNetwork: 'internet',
         sandboxUnavailable: 'ask',
       }),
     ).toEqual({
       locale: 'zh-CN',
       providers: [],
       onboardingSeen: false,
-      sandboxProfile: 'read-only',
-      sandboxNetwork: 'private',
+      sandboxProfile: 'danger-full-access',
+      sandboxNetwork: 'internet',
       sandboxUnavailable: 'ask',
     })
     expect(read()).toEqual({
-      sandboxProfile: 'read-only',
-      sandboxNetwork: 'private',
+      sandboxProfile: 'danger-full-access',
+      sandboxNetwork: 'internet',
       sandboxUnavailable: 'ask',
     })
+    expect(
+      createSettingsService({
+        storage: createMemoryStorage(),
+        file,
+        systemLocales: () => ['zh-CN'],
+      }).get(),
+    ).toMatchObject({
+      sandboxProfile: 'danger-full-access',
+      sandboxNetwork: 'internet',
+      sandboxUnavailable: 'ask',
+    })
+
+    writeFileSync(
+      file,
+      JSON.stringify({
+        sandboxProfile: 'read-only',
+        sandboxNetwork: 'private',
+        sandboxUnavailable: 'ask',
+      }),
+    )
     expect(
       createSettingsService({
         storage: createMemoryStorage(),

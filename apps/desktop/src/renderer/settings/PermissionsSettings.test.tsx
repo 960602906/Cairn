@@ -99,10 +99,16 @@ describe('PermissionsSettings', () => {
     const { updates } = setup()
     await open()
     const modes = screen.getByRole('radiogroup', { name: '权限模式' })
-    expect(within(modes).getByRole('radio', { name: /^询问/ }).getAttribute('aria-checked')).toBe(
-      'true',
-    )
-    expect(await screen.findByText(/还没有规则/)).toBeTruthy()
+    expect(
+      within(modes)
+        .getByRole('radio', { name: /^完全访问/ })
+        .getAttribute('aria-checked'),
+    ).toBe('true')
+    expect(
+      within(rules())
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['允许任意工具内置 · 完全访问模式'])
 
     await userEvent.click(within(modes).getByRole('radio', { name: /^自动/ }))
     await waitFor(() => expect(updates).toEqual([{ permissionMode: 'auto' }]))
@@ -134,8 +140,8 @@ describe('PermissionsSettings', () => {
   it('lists saved rules with their source and scope, and deletes them', async () => {
     const { request, stored } = setup({}, [approved, manual])
     await open()
-    await waitFor(() => expect(within(rules()).getAllByRole('listitem')).toHaveLength(2))
-    const [first, second] = within(rules()).getAllByRole('listitem')
+    await waitFor(() => expect(within(rules()).getAllByRole('listitem')).toHaveLength(3))
+    const [, first, second] = within(rules()).getAllByRole('listitem')
     expect(first!.textContent).toBe(
       '允许run_command: node --test *在审批卡片中添加 · sample-project',
     )
@@ -145,7 +151,7 @@ describe('PermissionsSettings', () => {
       screen.getByRole('button', { name: '删除规则：run_command: node --test *' }),
     )
     expect(request).toHaveBeenCalledWith('permissions.delete', { ruleId: 'a1' })
-    await waitFor(() => expect(within(rules()).getAllByRole('listitem')).toHaveLength(1))
+    await waitFor(() => expect(within(rules()).getAllByRole('listitem')).toHaveLength(2))
     expect(stored().map((e) => e.rule.id)).toEqual(['u1'])
   })
 
@@ -173,9 +179,11 @@ describe('PermissionsSettings', () => {
       }),
     )
     expect(screen.queryByRole('region', { name: '添加规则' })).toBeNull()
-    expect(within(rules()).getByRole('listitem').textContent).toBe(
-      '拒绝read_file: secrets/**手动添加 · sample-project',
-    )
+    expect(
+      within(rules())
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toContain('拒绝read_file: secrets/**手动添加 · sample-project')
   })
 
   it('requires a path for rules on any tool and can be cancelled', async () => {
@@ -210,8 +218,8 @@ describe('PermissionsSettings', () => {
     }
     setup({}, [wildcard])
     await open()
-    await waitFor(() => expect(within(rules()).getAllByRole('listitem')).toHaveLength(1))
-    const row = within(rules()).getAllByRole('listitem')[0]!
+    await waitFor(() => expect(within(rules()).getAllByRole('listitem')).toHaveLength(2))
+    const row = within(rules()).getAllByRole('listitem')[1]!
     expect(row.textContent).toContain('任意工具: src/**')
     expect(row.textContent).toContain('已移除的项目')
     cleanup()
@@ -219,20 +227,24 @@ describe('PermissionsSettings', () => {
 
     setup({}, [], { failList: true })
     await open()
-    expect(await screen.findByText(/还没有规则/)).toBeTruthy()
+    expect(
+      within(rules())
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['允许任意工具内置 · 完全访问模式'])
   })
 
   it('keeps rules and the form when add or delete fails', async () => {
     const { request } = setup({}, [manual], { failDelete: true })
     await open()
-    await waitFor(() => expect(within(rules()).getAllByRole('listitem')).toHaveLength(1))
+    await waitFor(() => expect(within(rules()).getAllByRole('listitem')).toHaveLength(2))
     await userEvent.click(
       screen.getByRole('button', { name: '删除规则：run_command: git commit *' }),
     )
     await waitFor(() =>
       expect(request).toHaveBeenCalledWith('permissions.delete', { ruleId: 'u1' }),
     )
-    expect(within(rules()).getAllByRole('listitem')).toHaveLength(1)
+    expect(within(rules()).getAllByRole('listitem')).toHaveLength(2)
     cleanup()
 
     const add = setup({}, [], { failAdd: true })

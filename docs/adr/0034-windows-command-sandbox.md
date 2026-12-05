@@ -115,3 +115,13 @@
   路径含中文、空格与较长层级（`apps/desktop/e2e/acceptance.spec.ts`）。
 - 仍未验证：真正标准用户、Windows 10、干净 VM、网络隔离与恶意命令场景。受限令牌档“网络未隔离”
   的标注已在界面、设置、审批与诊断中核对，不得据此宣称网络沙箱。
+
+## 产品默认调整（2026-12-05）
+
+- 出厂默认改为 `danger-full-access` + `internet`，沙箱不可用时默认 `ask`；权限模式默认 `full-access`。
+  用户仍可在设置中收紧档位、网络、不可用行为与权限模式。
+- `danger-full-access` 可持久化为默认档位；在“完全访问”权限模式下不再强制逐次审批沙箱升级，非完全访问
+  模式下仍按上文实施记录执行。
+- 读取 `settings.json` 时，若沙箱三件套仍为旧工厂默认（`workspace-write` + `none` + `deny`），视为未设置，
+  以便已安装用户自动获得新默认，而显式选择的非默认组合（例如 `read-only` 或 `workspace-write` +
+  `internet`）原样保留。

@@ -314,7 +314,7 @@ const settings = createSettingsService({
   onError: reportError,
 })
 /**
- * 命令沙箱（M5-04）：启动时探测能力；默认工作区可写、无网络、不可用时失败关闭。
+ * 命令沙箱（M5-04）：启动时探测能力；默认不使用 OS 沙箱、授予网络、不可用时逐次询问。
  * 沙箱只覆盖 `run_command` / `start_command` 启动的进程树。Linux 使用随包的
  * `cairn-linux-sandbox` 包装器（ADR-0054）。
  */

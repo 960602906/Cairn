@@ -520,6 +520,8 @@
   "general.sandbox.profile.read-only.hint": "The workspace is not writable; the dedicated temp directory is",
   "general.sandbox.profile.workspace-write": "Workspace writable",
   "general.sandbox.profile.workspace-write.hint": "The workspace and temp directory are writable; other locations are not",
+  "general.sandbox.profile.danger-full-access": "No sandbox",
+  "general.sandbox.profile.danger-full-access.hint": "Commands run with the app's permissions, without OS isolation",
   "general.sandbox.network.label": "Network policy",
   "general.sandbox.network.hintRestricted": "The restricted-token mechanism cannot isolate the network; commands can still connect. This option only takes effect with the experimental AppContainer.",
   "general.sandbox.network.hintAppContainer": "Enforced by AppContainer capabilities.",

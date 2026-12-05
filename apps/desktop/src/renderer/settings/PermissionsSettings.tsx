@@ -11,6 +11,7 @@
  * 增删规则后，运行中的会话立即改用新规则（主进程通知宿主）。
  */
 import type { PermissionMode, PermissionRule, PermissionRuleEntry } from '@cairn/protocol'
+import { DEFAULT_PERMISSION_MODE } from '../composer/ModeMenu.js'
 import { Plus, ShieldCheck, Trash2 } from 'lucide-react'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -37,7 +38,7 @@ import {
 import { SettingsHeader } from './SettingsPage.js'
 
 const MODES: readonly PermissionMode[] = ['read-only', 'ask', 'auto', 'full-access']
-const DEFAULT_MODE: PermissionMode = 'ask'
+const DEFAULT_MODE: PermissionMode = DEFAULT_PERMISSION_MODE
 
 function ModeCards() {
   const { t } = useTranslation('settings')
