@@ -126,6 +126,8 @@ test('有任务运行时重启被阻止', async ({ launch, userData }) => {
       ).cairn
       await cairn.ready()
       await cairn.request('settings.update', {
+        // 产品默认已是「完全访问」；这个用例要让任务停在等待审批，显式选回「询问」。
+        permissionMode: 'ask',
         providers: [
           {
             id: 'local',

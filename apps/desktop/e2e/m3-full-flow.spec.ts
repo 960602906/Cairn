@@ -92,6 +92,8 @@ test('自定义 Agent、Skill、MCP、计划模式、压缩与撤销在同一会
       ).cairn
       await cairn.ready()
       await cairn.request('settings.update', {
+        // 产品默认已是「完全访问」；这个用例验证写入与第三方工具审批，显式选回「询问」。
+        permissionMode: 'ask',
         providers: [
           {
             id: 'local',

@@ -24,6 +24,12 @@ async function configureProvider(window: Page, baseUrl: string) {
     ).cairn
     await cairn.ready()
     await cairn.request('settings.update', {
+      // 产品默认已是「完全访问 + 不沙箱」；审批用例显式选回「询问 + 工作区可写」。
+      // 不可用行为取「每次询问」：旧的三项组合会被当成升级前的工厂默认值迁回新默认。
+      permissionMode: 'ask',
+      sandboxProfile: 'workspace-write',
+      sandboxNetwork: 'none',
+      sandboxUnavailable: 'ask',
       providers: [
         {
           id: 'local',

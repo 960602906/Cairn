@@ -26,6 +26,8 @@ test('消息流显示工具调用，撤销本轮恢复项目文件', async ({ la
       ).cairn
       await cairn.ready()
       await cairn.request('settings.update', {
+        // 产品默认已是「完全访问」；这个用例验证写入审批，显式选回「询问」。
+        permissionMode: 'ask',
         providers: [
           {
             id: 'local',
