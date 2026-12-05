@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+## [0.1.12] - 2026-12-05
+
 ### Added
 
 - 新增「在终端中打开」：可在右侧工作台首页、工作空间菜单和文件树菜单一键在系统外部终端打开项目根目录或目标目录，支持 macOS（Terminal / iTerm2 / Warp / Ghostty / kitty / Alacritty / WezTerm）、Windows（Windows Terminal / PowerShell / Command Prompt / Alacritty / WezTerm）、Linux 常见终端预设以及自定义命令模板（ADR-0058）。
@@ -949,7 +951,8 @@ Beta 版本。Windows x64、macOS arm64/x64 与 Linux x64 的发布产物需通�
 - 单实例锁在打开数据库之前获取，避免两个实例同时写入。
 - 诊断包导出前统一脱敏用户目录、API Key 与令牌。
 
-[Unreleased]: https://github.com/960602906/Cairn/compare/v0.1.11...HEAD
+[Unreleased]: https://github.com/960602906/Cairn/compare/v0.1.12...HEAD
+[0.1.12]: https://github.com/960602906/Cairn/releases/tag/v0.1.12
 [0.1.11]: https://github.com/960602906/Cairn/releases/tag/v0.1.11
 [0.1.10]: https://github.com/960602906/Cairn/releases/tag/v0.1.10
 [0.1.9]: https://github.com/960602906/Cairn/releases/tag/v0.1.9
