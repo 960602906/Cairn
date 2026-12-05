@@ -58,9 +58,18 @@ for (const item of CASES) {
     const userData = path.join(root, '用户 数据 目录')
     const workspace = path.join(userData, ...item.segments)
     mkdirSync(workspace, { recursive: true })
+    // 产品默认已是「完全访问 + 不沙箱」；这个用例验证沙箱写入与审批，显式选回旧行为。
+    // 不可用行为取「每次询问」：旧的三项组合会被当成升级前的工厂默认值迁回新默认。
     writeFileSync(
       path.join(userData, 'settings.json'),
-      `${JSON.stringify({ locale: 'zh-CN', onboardingSeen: true })}\n`,
+      `${JSON.stringify({
+        locale: 'zh-CN',
+        onboardingSeen: true,
+        permissionMode: 'ask',
+        sandboxProfile: 'workspace-write',
+        sandboxNetwork: 'none',
+        sandboxUnavailable: 'ask',
+      })}\n`,
     )
 
     const reply = '沙箱写入完成'

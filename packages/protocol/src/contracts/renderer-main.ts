@@ -268,7 +268,7 @@ export type Theme = z.infer<typeof Theme>
  * - `defaultModel`：新会话默认使用的模型，指向 `providers` 中的某个模型；没有设置时不出现。
  * - `goalJudgeModel`：目标模式判定使用的模型（ADR-0047）；没有设置时不出现，跟随会话模型。
  * - `goalTokenBudget`：新建目标的累计 token 上限（ADR-0047）；没有设置时不出现，不设 token 预算。
- * - `permissionMode`：权限模式（M1-10c，架构 §10.3），即使用哪组预设规则；没有设置时不出现，按“询问”。
+ * - `permissionMode`：权限模式（M1-10c，架构 §10.3），即使用哪组预设规则；没有设置时不出现，按“完全访问”。
  * - `instructions`：用户的自定义说明（M1-13b，架构 §13），加入每个会话的系统提示词；没有设置时不出现。
  * - `theme`：界面主题（M2-01）；没有设置时不出现，按“跟随系统”。
  * - `shell`：命令执行使用的 shell（M2-09）；没有设置时不出现，按 `auto`。
@@ -304,13 +304,13 @@ export const Settings = z.object({
   sessionBrief: z.boolean().optional(),
   activityNotifications: z.boolean().optional(),
   /**
-   * 默认沙箱档位（M5-04）：只允许 `read-only` 与 `workspace-write`；`danger-full-access` 不能保存为默认值。
-   * 没有设置时不出现，按 `workspace-write`。
+   * 默认沙箱档位（M5-04）：`read-only`、`workspace-write` 或 `danger-full-access`。
+   * 没有设置时不出现，按 `danger-full-access`。
    */
   sandboxProfile: SandboxDefaultProfile.optional(),
-  /** 网络策略（M5-04）。没有设置时不出现，按 `none`。 */
+  /** 网络策略（M5-04）。没有设置时不出现，按 `internet`。 */
   sandboxNetwork: SandboxNetwork.optional(),
-  /** 沙箱不可用时的行为（M5-04）。没有设置时不出现，按失败关闭。 */
+  /** 沙箱不可用时的行为（M5-04）。没有设置时不出现，按逐次询问。 */
   sandboxUnavailable: SandboxUnavailableBehavior.optional(),
   /**
    * 是否自动检查更新（M5-06）。没有设置时不出现，按开。

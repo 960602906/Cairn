@@ -1,7 +1,7 @@
 /**
  * 命令沙箱服务（M5-04，ADR-0034）：解析设置、探测能力、给出宿主与后台命令使用的执行器。
  *
- * - 默认档位 `workspace-write`、网络 `none`、不可用时失败关闭；`danger-full-access` 不能保存为默认值。
+ * - 默认档位 `danger-full-access`、网络 `internet`、不可用时逐次询问；各档位均可保存为默认值。
  * - 能力只探测一次（启动后），结果写入诊断；非 Windows 平台标记为“不支持”，M5 不改变现有命令语义。
  * - AppContainer 仅作为实验机制（`CAIRN_SANDBOX_MECHANISM=appcontainer`）；默认使用受限令牌。
  * - 这里不做路径或项目内容记录；配置名由安装标识的摘要生成，能力结果不包含用户名与路径。
@@ -63,7 +63,7 @@ export interface SandboxServiceOptions {
 }
 
 export interface SandboxService {
-  /** 当前设置解析出的策略（默认 `workspace-write` + `none`）。 */
+  /** 当前设置解析出的策略（默认 `danger-full-access` + `internet`）。 */
   policy(): SandboxPolicy
   unavailable(): SandboxUnavailableBehavior
   capability(): Promise<SandboxCapability>

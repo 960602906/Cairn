@@ -16,6 +16,11 @@ async function configureModel(window: Page, baseUrl: string) {
     await cairn.ready()
     await cairn.request('settings.update', {
       permissionMode: 'auto',
+      // 产品默认已是「不沙箱」，沙箱外的命令在自动模式下仍需逐次确认；显式选回工作区可写。
+      // 不可用行为取「每次询问」：旧的三项组合会被当成升级前的工厂默认值迁回新默认。
+      sandboxProfile: 'workspace-write',
+      sandboxNetwork: 'none',
+      sandboxUnavailable: 'ask',
       providers: [
         {
           id: 'local',

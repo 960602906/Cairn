@@ -34,6 +34,8 @@ test('多步骤工具调用归组：默认折叠，只有手动展开才显示�
       ).cairn
       await cairn.ready()
       await cairn.request('settings.update', {
+        // 产品默认已是「完全访问」；这个用例验证审批与归组，显式选回「询问」。
+        permissionMode: 'ask',
         providers: [
           {
             id: 'local',

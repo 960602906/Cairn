@@ -24,7 +24,7 @@ import {
   DropdownMenuTrigger,
 } from '../ui/index.js'
 
-export const DEFAULT_PERMISSION_MODE: PermissionMode = 'ask'
+export const DEFAULT_PERMISSION_MODE: PermissionMode = 'full-access'
 export const PERMISSION_MODES: readonly PermissionMode[] = [
   'read-only',
   'ask',

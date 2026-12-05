@@ -125,7 +125,7 @@ describe('createSandboxService', () => {
     })
     const commands = await supported.forCommands()
     expect(commands?.runner.capability.mechanism).toBe('appcontainer')
-    expect(commands?.policy).toEqual({ profile: 'workspace-write', network: 'none' })
+    expect(commands?.policy).toEqual({ profile: 'danger-full-access', network: 'internet' })
     await expect(supported.cleanup()).resolves.toBeUndefined()
 
     const plain = createSandboxService({
@@ -138,14 +138,14 @@ describe('createSandboxService', () => {
     expect((await plain.forCommands())?.runner.capability.mechanism).toBe('restricted-token')
   })
 
-  it('uses workspace-write with no network and deny-on-unavailable by default', async () => {
+  it('uses danger-full-access with internet and ask-on-unavailable by default', async () => {
     const { service } = setup()
-    expect(service.policy()).toEqual({ profile: 'workspace-write', network: 'none' })
-    expect(service.unavailable()).toBe('deny')
+    expect(service.policy()).toEqual({ profile: 'danger-full-access', network: 'internet' })
+    expect(service.unavailable()).toBe('ask')
     expect(await service.execution()).toMatchObject({
-      profile: 'workspace-write',
-      mechanism: 'restricted-token',
-      enforced: true,
+      profile: 'danger-full-access',
+      mechanism: 'none',
+      enforced: false,
     })
   })
 
@@ -176,6 +176,11 @@ describe('createSandboxService', () => {
 
   it('fails closed with a diagnosable reason when probing throws', async () => {
     const { service, onError, probe } = setup({
+      settings: {
+        sandboxProfile: 'workspace-write',
+        sandboxNetwork: 'none',
+        sandboxUnavailable: 'deny',
+      },
       probe: async () => {
         throw new Error('probe boom')
       },
@@ -217,6 +222,11 @@ describe('createSandboxService', () => {
 
   it('does not hand out a runner when the sandbox is unavailable', async () => {
     const { service, createRunner } = setup({
+      settings: {
+        sandboxProfile: 'workspace-write',
+        sandboxNetwork: 'none',
+        sandboxUnavailable: 'deny',
+      },
       probe: async () =>
         capability({ available: false, mechanism: 'none', reason: 'sandbox.native_unavailable' }),
     })
@@ -234,7 +244,7 @@ describe('createSandboxService', () => {
     const commands = await service.forCommands()
     expect(commands).toEqual({
       runner,
-      policy: { profile: 'workspace-write', network: 'none' },
+      policy: { profile: 'danger-full-access', network: 'internet' },
     })
     expect(createRunner).toHaveBeenCalledWith({
       mechanism: 'restricted-token',
@@ -288,8 +298,8 @@ describe('createSandboxService', () => {
     expect(diagnostics).toEqual({
       platform: 'win32',
       mechanism: 'restricted-token',
-      policy: { profile: 'workspace-write', network: 'none' },
-      unavailable: 'deny',
+      policy: { profile: 'danger-full-access', network: 'internet' },
+      unavailable: 'ask',
       capability: capability(),
     })
     const text = JSON.stringify(diagnostics)

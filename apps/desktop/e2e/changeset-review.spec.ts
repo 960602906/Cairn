@@ -117,6 +117,8 @@ test('在隔离工作区写入后按文件接受，并撤销合并检查点', as
         }
       ).cairn
       await cairn.request('settings.update', {
+        // 产品默认已是「完全访问」；这个用例验证写入审批，显式选回「询问」。
+        permissionMode: 'ask',
         providers: [
           {
             id: 'local',

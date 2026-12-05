@@ -37,6 +37,12 @@ async function configureProvider(window: Page, baseUrl: string) {
     ).cairn
     await cairn.ready()
     await cairn.request('settings.update', {
+      // 沙箱用例显式选回工作区可写；产品默认已是不沙箱。
+      // 不可用行为取「每次询问」：旧的三项组合会被当成升级前的工厂默认值迁回新默认。
+      permissionMode: 'ask',
+      sandboxProfile: 'workspace-write',
+      sandboxNetwork: 'none',
+      sandboxUnavailable: 'ask',
       providers: [
         {
           id: 'local',

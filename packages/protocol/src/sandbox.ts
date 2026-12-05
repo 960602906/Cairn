@@ -3,7 +3,7 @@
  *
  * - 档位（`profile`）决定文件系统的隔离程度，与权限预设正交：权限预设决定“是否询问”，档位决定
  *   “OS 隔离到什么程度”。
- * - `danger-full-access` 只在用户明确选择“本次不使用沙箱”后使用，不能保存为默认值。
+ * - `danger-full-access` 表示默认不在 OS 沙箱中运行命令，可与任意网络策略一并保存为默认值。
  * - 受限令牌档位不能隔离网络：`networkIsolated` 必须如实为 false，界面与事件不得暗示网络已被隔离。
  */
 import { z } from 'zod'
@@ -11,14 +11,14 @@ import { z } from 'zod'
 /**
  * 沙箱档位：
  * - `read-only`：工作区只读，专用临时目录可写；
- * - `workspace-write`：工作区与专用临时目录可写，其他地方不可写；默认档位；
- * - `danger-full-access`：不使用 OS 隔离（当前行为），必须逐次审批。
+ * - `workspace-write`：工作区与专用临时目录可写，其他地方不可写；
+ * - `danger-full-access`：不使用 OS 隔离，为产品默认档位。
  */
 export const SandboxProfile = z.enum(['read-only', 'workspace-write', 'danger-full-access'])
 export type SandboxProfile = z.infer<typeof SandboxProfile>
 
-/** 可保存为默认值的档位：`danger-full-access` 不能持久化。 */
-export const SandboxDefaultProfile = z.enum(['read-only', 'workspace-write'])
+/** 可保存为默认值的档位（与 `SandboxProfile` 相同）。 */
+export const SandboxDefaultProfile = SandboxProfile
 export type SandboxDefaultProfile = z.infer<typeof SandboxDefaultProfile>
 
 /**
@@ -89,7 +89,7 @@ export const SandboxCapability = z.object({
 })
 export type SandboxCapability = z.infer<typeof SandboxCapability>
 
-/** 沙箱不可用时的行为：默认失败关闭；`ask` 时经审批后本次不使用沙箱。 */
+/** 沙箱不可用时的行为：默认逐次询问；`deny` 时失败关闭。 */
 export const SandboxUnavailableBehavior = z.enum(['deny', 'ask'])
 export type SandboxUnavailableBehavior = z.infer<typeof SandboxUnavailableBehavior>
 
@@ -107,18 +107,61 @@ export const SandboxStatus = z.object({
 })
 export type SandboxStatus = z.infer<typeof SandboxStatus>
 
-/** 默认策略：工作区可写，不授予网络能力（受限令牌下网络并未隔离，见 ADR-0034）。 */
+/** 默认策略：不使用 OS 沙箱，并授予网络能力（受限令牌下网络并未隔离，见 ADR-0034）。 */
 export const DEFAULT_SANDBOX_POLICY: SandboxPolicy = Object.freeze({
-  profile: 'workspace-write',
-  network: 'none',
+  profile: 'danger-full-access',
+  network: 'internet',
 })
 
 /** 默认档位与网络策略（设置中没有保存时使用）。 */
-export const DEFAULT_SANDBOX_PROFILE: SandboxDefaultProfile = 'workspace-write'
-export const DEFAULT_SANDBOX_NETWORK: SandboxNetwork = 'none'
+export const DEFAULT_SANDBOX_PROFILE: SandboxDefaultProfile = 'danger-full-access'
+export const DEFAULT_SANDBOX_NETWORK: SandboxNetwork = 'internet'
 
-/** 沙箱创建失败时默认失败关闭。 */
-export const DEFAULT_SANDBOX_UNAVAILABLE: SandboxUnavailableBehavior = 'deny'
+/** 沙箱创建失败时默认逐次询问。 */
+export const DEFAULT_SANDBOX_UNAVAILABLE: SandboxUnavailableBehavior = 'ask'
+
+/** 升级前写入 `settings.json` 的工厂默认档位。 */
+export const LEGACY_DEFAULT_SANDBOX_PROFILE: SandboxDefaultProfile = 'workspace-write'
+/** 升级前写入 `settings.json` 的工厂默认网络策略。 */
+export const LEGACY_DEFAULT_SANDBOX_NETWORK: SandboxNetwork = 'none'
+/** 升级前写入 `settings.json` 的工厂默认不可用行为。 */
+export const LEGACY_DEFAULT_SANDBOX_UNAVAILABLE: SandboxUnavailableBehavior = 'deny'
+
+const legacySandboxDefaults = (
+  profile: SandboxDefaultProfile | undefined,
+  network: SandboxNetwork | undefined,
+  unavailable: SandboxUnavailableBehavior | undefined,
+): boolean =>
+  (profile ?? LEGACY_DEFAULT_SANDBOX_PROFILE) === LEGACY_DEFAULT_SANDBOX_PROFILE &&
+  (network ?? LEGACY_DEFAULT_SANDBOX_NETWORK) === LEGACY_DEFAULT_SANDBOX_NETWORK &&
+  (unavailable ?? LEGACY_DEFAULT_SANDBOX_UNAVAILABLE) === LEGACY_DEFAULT_SANDBOX_UNAVAILABLE
+
+/**
+ * 从 `settings.json` 读出沙箱相关字段。若仍是旧版本的工厂默认组合，视为未设置，以便沿用新的默认值。
+ */
+export function normalizeStoredSandboxSettings(stored: {
+  readonly sandboxProfile?: unknown
+  readonly sandboxNetwork?: unknown
+  readonly sandboxUnavailable?: unknown
+}): {
+  sandboxProfile: SandboxDefaultProfile | undefined
+  sandboxNetwork: SandboxNetwork | undefined
+  sandboxUnavailable: SandboxUnavailableBehavior | undefined
+} {
+  const sandboxProfile = SandboxDefaultProfile.safeParse(stored.sandboxProfile).success
+    ? SandboxDefaultProfile.parse(stored.sandboxProfile)
+    : undefined
+  const sandboxNetwork = SandboxNetwork.safeParse(stored.sandboxNetwork).success
+    ? SandboxNetwork.parse(stored.sandboxNetwork)
+    : undefined
+  const sandboxUnavailable = SandboxUnavailableBehavior.safeParse(stored.sandboxUnavailable).success
+    ? SandboxUnavailableBehavior.parse(stored.sandboxUnavailable)
+    : undefined
+  if (legacySandboxDefaults(sandboxProfile, sandboxNetwork, sandboxUnavailable)) {
+    return { sandboxProfile: undefined, sandboxNetwork: undefined, sandboxUnavailable: undefined }
+  }
+  return { sandboxProfile, sandboxNetwork, sandboxUnavailable }
+}
 
 /** 由策略与能力探测得出实际执行描述。 */
 export function sandboxExecution(

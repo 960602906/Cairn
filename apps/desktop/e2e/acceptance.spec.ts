@@ -57,9 +57,18 @@ test('已打包应用完成首次运行到许可证的全流程验收', async ()
   const workspace = path.join(userData, ...WORKSPACE_SEGMENTS)
   mkdirSync(workspace, { recursive: true })
   mkdirSync(path.join(userData, 'diagnostics'), { recursive: true })
+  // 产品默认已是「完全访问 + 不沙箱」；验收要验证审批与沙箱命令，显式选回旧行为。
+  // 不可用行为取「每次询问」：旧的三项组合会被当成升级前的工厂默认值迁回新默认。
   writeFileSync(
     path.join(userData, 'settings.json'),
-    `${JSON.stringify({ locale: 'zh-CN', onboardingSeen: false })}\n`,
+    `${JSON.stringify({
+      locale: 'zh-CN',
+      onboardingSeen: false,
+      permissionMode: 'ask',
+      sandboxProfile: 'workspace-write',
+      sandboxNetwork: 'none',
+      sandboxUnavailable: 'ask',
+    })}\n`,
   )
 
   const minimalPath = systemOnlyPath()

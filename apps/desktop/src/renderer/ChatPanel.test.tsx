@@ -2799,7 +2799,7 @@ describe('Composer (M2-04)', () => {
         name: '上下文已用 25%（25,000 / 100,000 tokens）',
       }),
     ).toBeTruthy()
-    await userEvent.click(screen.getByRole('button', { name: '权限模式：询问' }))
+    await userEvent.click(screen.getByRole('button', { name: '权限模式：完全访问' }))
     // Anchor at start: goal-mode hint also contains「自动」in its accessible name.
     await userEvent.click(await screen.findByRole('menuitem', { name: /^自动/ }))
     expect(request).toHaveBeenCalledWith('settings.update', { permissionMode: 'auto' })
