@@ -15,6 +15,13 @@
 - 新增右侧工作台只读「Git 提交图」面板：提供分支轨道与合并曲线、分支/标签/远端徽章、工作区未提交改动概览、按分支与关键词筛选、单提交文件 Diff 展开、复制 SHA / 远端打开 / 引用到对话，以及与 Cairn 会话的自动关联徽章；作者头像默认使用本地着色首字母（零网络请求），可在设置中按需开启联网头像（ADR-0060）。
   Added the read-only Git commit graph panel in the right workbench: branch rails and merge curves, branch/tag/remote badges, Working Changes overview, branch/search filters, inline per-file diffs, copy SHA / open on remote / reference in chat actions, and Cairn session attribution badges, with local-first initials avatars and opt-in Gravatar support (ADR-0060).
 
+### Removed
+
+- 移除团队模板功能（设置分类、模板编辑器与版本、输入框中的团队选择、审查循环与流水线、团队插件市场及同步，ADR-0056 / 0061）；自定义 Agent 与委派保留。数据库中的团队表与迁移暂不删除，待后续重新规划。
+  Removed team templates (Settings section, template editor and versions, team selection in the composer, review loops and pipelines, team plugin catalog and sync; ADR-0056 / 0061). Custom agents and delegation remain. Team tables and migrations are kept for a future redesign.
+- 移除插件市场：Agent / 主题 / 供应商的官方目录、市场入口、目录安装/更新/卸载与启动同步（ADR-0050 / 0057）；依赖本地 JSON 导入的 Agent 插件安装、已安装的 Agent / 供应商 / 主题插件与主题切换保留。
+  Removed the plugin marketplace: the official Agent / theme / provider catalogs, marketplace entries, catalog install/update/uninstall and startup sync (ADR-0050 / 0057). Agent plugin installation from local JSON files, already-installed Agent / provider / theme plugins, and theme switching remain.
+
 ## [0.1.11] - 2026-12-02
 
 ### Added

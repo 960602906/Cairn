@@ -6,7 +6,6 @@ import { mkdirSync } from 'node:fs'
 import path from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from './app.js'
-import { seedOfficialTeamPlugins } from './team-plugin-seed.js'
 import { resizeWindow } from './window-size.js'
 
 const ARTIFACTS = path.resolve(import.meta.dirname, '../../../.cache/cairn-visual-check/settings')
@@ -23,7 +22,6 @@ const SECTIONS = [
   ['general', '通用与外观'],
   ['archived', '已归档的对话'],
   ['agents', 'Agents'],
-  ['teams', '团队模板'],
   ['providers', '模型供应商'],
   ['skills', '技能'],
   ['mcp', 'MCP 服务'],
@@ -51,15 +49,7 @@ async function noHorizontalOverflow(page: Page) {
   expect(metrics.body, JSON.stringify(metrics)).toBeLessThanOrEqual(metrics.inner + 1)
 }
 
-/** 等分类里的异步内容就绪：团队模板列表至少要有内置模板，否则测到的是空状态。 */
-async function waitForSectionContent(window: Page, id: string) {
-  if (id !== 'teams') return
-  await expect(window.getByText('代码审查小组')).toBeVisible()
-}
-
-test('设置页在四种窗口尺寸下都不溢出', async ({ launch, userData }) => {
-  // 官方团队模板由插件提供（ADR-0055）：种入后团队分类才有内容可检查。
-  seedOfficialTeamPlugins(userData)
+test('设置页在四种窗口尺寸下都不溢出', async ({ launch }) => {
   const app = await launch({ env: { CAIRN_RUNTIME: 'fake' } })
   const window = app.window
 
@@ -71,7 +61,6 @@ test('设置页在四种窗口尺寸下都不溢出', async ({ launch, userData 
     for (const [id, title] of SECTIONS) {
       await nav.getByRole('button', { name: new RegExp(`^${title}`) }).click()
       await expect(window.getByRole('heading', { name: title, level: 2 })).toBeVisible()
-      await waitForSectionContent(window, id)
       await noHorizontalOverflow(window)
       if (size.width === 1440) {
         await window.screenshot({
@@ -90,19 +79,13 @@ test('设置页在四种窗口尺寸下都不溢出', async ({ launch, userData 
   await expect(nav.getByRole('button', { name: /^模型供应商/ })).toHaveCount(0)
   await expect(nav.getByRole('button', { name: /^通用与外观/ })).toHaveCount(0)
 
-  // 团队模板的关键词也能命中所属分类。
-  await window.getByRole('searchbox', { name: '搜索设置' }).fill('团队')
-  await expect(nav.getByRole('button', { name: /^团队模板/ })).toBeVisible()
-  await expect(nav.getByRole('button', { name: /^Agents/ })).toHaveCount(0)
-
   // 搜索具体设置项（而不是分类名）也能定位到所属分类
   await window.getByRole('searchbox', { name: '搜索设置' }).fill('shell')
   await expect(nav.getByRole('button', { name: /^通用与外观/ })).toBeVisible()
   await expect(nav.getByRole('button', { name: /^技能/ })).toHaveCount(0)
 })
 
-test('浅色主题在窄窗口下全部分类都不溢出', async ({ launch, userData }) => {
-  seedOfficialTeamPlugins(userData)
+test('浅色主题在窄窗口下全部分类都不溢出', async ({ launch }) => {
   const app = await launch({ env: { CAIRN_RUNTIME: 'fake' } })
   const window = app.window
 
@@ -117,9 +100,8 @@ test('浅色主题在窄窗口下全部分类都不溢出', async ({ launch, use
   for (const [id, title] of SECTIONS) {
     await nav.getByRole('button', { name: new RegExp(`^${title}`) }).click()
     await expect(window.getByRole('heading', { name: title, level: 2 })).toBeVisible()
-    await waitForSectionContent(window, id)
     await noHorizontalOverflow(window)
-    if (id === 'general' || id === 'skills' || id === 'mcp' || id === 'memory' || id === 'teams') {
+    if (id === 'general' || id === 'skills' || id === 'mcp' || id === 'memory') {
       await window.screenshot({
         path: path.join(ARTIFACTS, `section-${id}-light-880x800.png`),
       })
@@ -127,9 +109,8 @@ test('浅色主题在窄窗口下全部分类都不溢出', async ({ launch, use
   }
 
   await resizeWindow(app.app, window, { width: 1024, height: 768 })
-  for (const [id, title] of SECTIONS) {
+  for (const [, title] of SECTIONS) {
     await nav.getByRole('button', { name: new RegExp(`^${title}`) }).click()
-    await waitForSectionContent(window, id)
     await noHorizontalOverflow(window)
   }
 

@@ -15,7 +15,6 @@ import {
 import { createSessionStore } from './session-store.js'
 import { SessionStoreProvider } from './store-context.js'
 import { FILE_DRAG_TYPE } from './file-drag.js'
-import { readNewSessionTeam, writeNewSessionTeam } from './composer-drafts.js'
 
 afterEach(() => {
   cleanup()
@@ -75,21 +74,6 @@ const agentFixture = (agentId: string, name: string, extra: object = {}) => ({
 
 /** 计划模式开启时，权限 / 计划合并菜单的读屏名称会带上「计划模式已开启」。 */
 const planOn = () => screen.queryByRole('button', { name: /计划模式已开启/ }) !== null
-
-const teamFixture = (teamId: string, name: string, extra: object = {}) => ({
-  teamId,
-  name: { 'zh-CN': name },
-  description: {},
-  pattern: 'delegate',
-  coordinator: 'builtin.coder',
-  memberCount: 2,
-  archived: false,
-  status: 'published',
-  version: 1,
-  hasDraft: false,
-  updatedAt: 1,
-  ...extra,
-})
 
 function setup(
   settings: object = {},
@@ -409,7 +393,7 @@ describe('NewSession composer parity', () => {
     expect(screen.queryByText('探索员')).toBeNull()
   })
 
-  it('follows the selected team or agent when suggesting @agents', async () => {
+  it('follows the selected agent when suggesting @agents', async () => {
     const agents = [
       agentFixture('builtin.coder', '编程助手'),
       agentFixture('builtin.explorer', '探索员'),
@@ -421,11 +405,10 @@ describe('NewSession composer parity', () => {
       { skills: [] },
       {
         'agent.list': () => ({ agents }),
-        'team.list': () => ({ teams: [teamFixture('user.team-1', '日常协作')] }),
         'agent.delegationTargets': (params) => {
-          const selection = params as { teamId?: string; agent?: { id: string } }
-          // 团队主控与选中的探索员各自允许审查员；默认 Agent 只允许探索员。
-          return selection.teamId === 'user.team-1' || selection.agent?.id === 'builtin.explorer'
+          const selection = params as { agent?: { id: string } }
+          // 选中的探索员允许审查员；默认 Agent 只允许探索员。
+          return selection.agent?.id === 'builtin.explorer'
             ? { enabled: true, agentIds: ['user.checker'] }
             : { enabled: true, agentIds: ['builtin.explorer'] }
         },
@@ -434,30 +417,29 @@ describe('NewSession composer parity', () => {
     const user = userEvent.setup()
     const input = await screen.findByPlaceholderText('有什么可以帮你？')
 
-    await user.click(await screen.findByRole('button', { name: '切换 Agent：编程助手' }))
-    const picker = await screen.findByRole('listbox', { name: '选择 Agent 或团队' })
-    await user.click(within(picker).getByText('日常协作'))
-    await waitFor(() =>
-      expect(request).toHaveBeenCalledWith('agent.delegationTargets', {
-        teamId: 'user.team-1',
-      }),
-    )
-    await user.type(input, '请 @审')
+    // 默认 Agent 只建议它允许的探索员。
+    await user.type(input, '请 @探')
     const list = await screen.findByRole('listbox', { name: '引用文件' })
-    await within(list).findByText('审查员')
-    expect(within(list).queryByText('探索员')).toBeNull()
+    await within(list).findByText('探索员')
+    expect(within(list).queryByText('审查员')).toBeNull()
     await user.keyboard('{Escape}')
+    await user.clear(input)
 
     // 改选单个 Agent：候选跟着它的委派名单走。
-    await user.click(screen.getByRole('button', { name: '切换团队：日常协作' }))
-    const again = await screen.findByRole('listbox', { name: '选择 Agent 或团队' })
-    await user.click(within(again).getByText('探索员'))
+    await user.click(screen.getByRole('button', { name: '切换 Agent：编程助手' }))
+    const picker = await screen.findByRole('listbox', { name: '选择 Agent' })
+    await user.click(within(picker).getByText('探索员'))
     await waitFor(() =>
       expect(request).toHaveBeenCalledWith('agent.delegationTargets', {
         agent: { id: 'builtin.explorer', version: 1 },
       }),
     )
     expect(screen.getByRole('button', { name: '切换 Agent：探索员' })).toBeTruthy()
+
+    await user.type(input, '请 @审')
+    const next = await screen.findByRole('listbox', { name: '引用文件' })
+    await within(next).findByText('审查员')
+    expect(within(next).queryByText('探索员')).toBeNull()
   })
 
   it('completes a dismissed skill name instead of sending it', async () => {
@@ -951,134 +933,6 @@ describe('NewSession controls', () => {
     expect(calls).toEqual(['session.create', 'session.setAgent', 'session.prompt'])
   })
 
-  it('applies the selected team when the session is created', async () => {
-    const agents = [
-      agentFixture('builtin.coder', '编程助手'),
-      agentFixture('builtin.reviewer', '代码审查员'),
-    ]
-    const teams = [
-      teamFixture('user.team-1', '日常协作'),
-      teamFixture('user.team-draft', '草稿团队', { status: 'draft', version: 0 }),
-    ]
-    const { request } = setup(
-      {},
-      { sessionId: 's1' },
-      { skills: [] },
-      {
-        'agent.list': () => ({ agents }),
-        'team.list': () => ({ teams }),
-      },
-    )
-    const user = userEvent.setup()
-    const input = await screen.findByPlaceholderText('有什么可以帮你？')
-
-    await user.click(await screen.findByRole('button', { name: '切换 Agent：编程助手' }))
-    const list = await screen.findByRole('listbox', { name: '选择 Agent 或团队' })
-    // 没有发布版本的团队不能选。
-    expect(within(list).queryByText('草稿团队')).toBeNull()
-    await user.click(within(list).getByText('日常协作'))
-    expect(screen.getByRole('button', { name: '切换团队：日常协作' })).toBeTruthy()
-
-    await user.type(input, '做点事')
-    await user.click(screen.getByRole('button', { name: '发送' }))
-    await waitFor(() =>
-      expect(request).toHaveBeenCalledWith('session.setTeam', {
-        sessionId: 's1',
-        teamId: 'user.team-1',
-      }),
-    )
-    expect(request).not.toHaveBeenCalledWith('session.setAgent', expect.anything())
-    const calls = request.mock.calls
-      .map(([method]) => method)
-      .filter((method) =>
-        ['session.create', 'session.setTeam', 'session.setAgent', 'session.prompt'].includes(
-          method as string,
-        ),
-      )
-    expect(calls).toEqual(['session.create', 'session.setTeam', 'session.prompt'])
-  })
-
-  it('uses the coordinator fixed model for a selected team', async () => {
-    const agents = [
-      agentFixture('builtin.coder', '编程助手'),
-      agentFixture('user.fixed', '固定模型助手', {
-        source: 'user',
-        modelMode: 'fixed',
-        model: { providerId: 'fake', modelId: 'strong' },
-      }),
-    ]
-    const teams = [teamFixture('user.team-1', '日常协作', { coordinator: 'user.fixed' })]
-    setup({}, undefined, undefined, {
-      'agent.list': () => ({ agents }),
-      'team.list': () => ({ teams }),
-    })
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: '切换 Agent：编程助手' }))
-    await user.click(await screen.findByRole('option', { name: /日常协作/ }))
-    expect(screen.getByRole('button', { name: '切换团队：日常协作' })).toBeTruthy()
-    const model = screen.getByRole('button', { name: '模型：测试供应商 · 强' })
-    expect((model as HTMLButtonElement).disabled).toBe(true)
-  })
-
-  it('remembers the selected team per workspace', async () => {
-    const projects = [
-      { projectId: 'p1', name: 'work', path: '/work', createdAt: 1 },
-      { projectId: 'p2', name: 'side', path: '/side', createdAt: 2 },
-    ]
-    const teams = [teamFixture('user.team-1', '日常协作')]
-    const agents = [agentFixture('builtin.coder', '编程助手')]
-    const handlers = {
-      'project.list': () => ({ projects }),
-      'agent.list': () => ({ agents }),
-      'team.list': () => ({ teams }),
-    }
-    setup({}, undefined, undefined, handlers)
-    const user = userEvent.setup()
-    expect(await screen.findByRole('button', { name: '工作空间：work' })).toBeTruthy()
-
-    await user.click(await screen.findByRole('button', { name: '切换 Agent：编程助手' }))
-    await user.click(await screen.findByRole('option', { name: /日常协作/ }))
-    expect(screen.getByRole('button', { name: '切换团队：日常协作' })).toBeTruthy()
-
-    // 另一个工作空间仍用默认 Agent。
-    await user.click(screen.getByRole('button', { name: '工作空间：work' }))
-    await user.click(await screen.findByRole('menuitem', { name: 'side' }))
-    expect(await screen.findByRole('button', { name: '切换 Agent：编程助手' })).toBeTruthy()
-
-    // 切回 work 时恢复它自己的团队。
-    await user.click(screen.getByRole('button', { name: '工作空间：side' }))
-    await user.click(await screen.findByRole('menuitem', { name: 'work' }))
-    expect(await screen.findByRole('button', { name: '切换团队：日常协作' })).toBeTruthy()
-
-    // 重新进入页面：回到上次的工作空间，团队也在。
-    cleanup()
-    setup({}, undefined, undefined, handlers)
-    expect(await screen.findByRole('button', { name: '切换团队：日常协作' })).toBeTruthy()
-  })
-
-  it('drops a remembered team that is no longer available', async () => {
-    writeNewSessionTeam('/work', 'user.team-gone')
-    const { request } = setup(
-      {},
-      { sessionId: 's1' },
-      { skills: [] },
-      {
-        'agent.list': () => ({ agents: [agentFixture('builtin.coder', '编程助手')] }),
-        'team.list': () => ({ teams: [] }),
-      },
-    )
-    // 模板列表读回来后清掉记录，输入框回到默认 Agent。
-    await waitFor(() => expect(readNewSessionTeam('/work')).toBeUndefined())
-    expect(screen.getByRole('button', { name: '切换 Agent：编程助手' })).toBeTruthy()
-
-    const user = userEvent.setup()
-    const input = await screen.findByPlaceholderText('有什么可以帮你？')
-    await user.type(input, '做点事')
-    await user.click(screen.getByRole('button', { name: '发送' }))
-    await waitFor(() => expect(request).toHaveBeenCalledWith('session.prompt', expect.anything()))
-    expect(request).not.toHaveBeenCalledWith('session.setTeam', expect.anything())
-  })
-
   it('opens Agents settings from the new-session picker', async () => {
     const agents = [agentFixture('builtin.coder', '编程助手')]
     setup({}, undefined, undefined, { 'agent.list': () => ({ agents }) })
@@ -1087,19 +941,6 @@ describe('NewSession controls', () => {
     await user.click(await screen.findByRole('button', { name: '切换 Agent：编程助手' }))
     await user.click(await screen.findByRole('button', { name: '管理 Agents' }))
     expect(await screen.findByRole('heading', { name: 'Agents' })).toBeTruthy()
-  })
-
-  it('opens Teams settings from the new-session picker', async () => {
-    const agents = [agentFixture('builtin.coder', '编程助手')]
-    setup({}, undefined, undefined, {
-      'agent.list': () => ({ agents }),
-      'team.list': () => ({ teams: [] }),
-    })
-    const user = userEvent.setup()
-
-    await user.click(await screen.findByRole('button', { name: '切换 Agent：编程助手' }))
-    await user.click(await screen.findByRole('button', { name: '管理团队' }))
-    expect(await screen.findByRole('heading', { name: '团队模板' })).toBeTruthy()
   })
 
   it('remembers the selected agent per workspace', async () => {

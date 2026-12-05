@@ -10,9 +10,6 @@ import type {
   AgentEffectiveConfig,
   AgentSource,
   AgentSummary,
-  AgentTeamDetail,
-  AgentTeamSummary,
-  AgentTeamVersionSummary,
   AgentVersionSummary,
   AppInfo,
   AppLicenses,
@@ -45,7 +42,6 @@ import type {
   MemoryScope,
   MemoryStatus,
   ModelRef,
-  OfficialCatalogOrigin,
   PendingApproval,
   PendingQuestion,
   PermissionEffect,
@@ -70,7 +66,6 @@ import type {
   SkillInstallSource,
   SkillSource,
   SkillSummary,
-  TeamDraftInput,
   ToolCategory,
   UpdateStatus,
 } from '@cairn/protocol'
@@ -88,38 +83,14 @@ export type CredentialStatus = z.output<Requests['credentials.status']['result']
 
 /** 已安装的供应商插件与无法加载的文件（ADR-0050）。 */
 export type ProviderPluginList = z.output<Requests['providerPlugin.list']['result']>
-export type ProviderPluginInstall = z.output<Requests['providerPlugin.install']['result']>
-export type ProviderCatalogList = z.output<Requests['providerCatalog.list']['result']>
-export type ProviderCatalogPreview = z.output<Requests['providerCatalog.preview']['result']>
-export type TeamCatalogList = z.output<Requests['teamCatalog.list']['result']>
-export type TeamCatalogPreview = z.output<Requests['teamCatalog.preview']['result']>
-export type TeamCatalogSync = z.output<Requests['teamCatalog.sync']['result']>
-export type TeamPluginInstall = z.output<Requests['teamPlugin.install']['result']>
-export type AgentCatalogList = z.output<Requests['agentCatalog.list']['result']>
-export type AgentCatalogPreview = z.output<Requests['agentCatalog.preview']['result']>
-export type AgentCatalogSync = z.output<Requests['agentCatalog.sync']['result']>
 export type AgentPluginInstall = z.output<Requests['agentPlugin.install']['result']>
 export type AgentPluginList = z.output<Requests['agentPlugin.list']['result']>
-export type TeamPluginList = z.output<Requests['teamPlugin.list']['result']>
-/** 已安装的主题插件与官方主题目录。 */
+/** 已安装的主题插件。 */
 export type ThemePluginList = z.output<Requests['themePlugin.list']['result']>
-export type ThemePluginInstall = z.output<Requests['themePlugin.install']['result']>
-export type ThemeCatalogList = z.output<Requests['themeCatalog.list']['result']>
-export type ThemeCatalogPreview = z.output<Requests['themeCatalog.preview']['result']>
 
 /** 目录操作的结果：失败时带回错误码，由目录界面就地说明（目录不可达不影响其余功能）。 */
 export type Outcome<T> =
   { readonly ok: true; readonly result: T } | { readonly ok: false; readonly error: ErrorInfo }
-
-/** 安装插件的结果：文件无效时带回错误码，由安装界面就地说明，不写全局 `error`。 */
-export type ProviderPluginInstallOutcome =
-  | { readonly ok: true; readonly result: ProviderPluginInstall }
-  | { readonly ok: false; readonly error: ErrorInfo }
-
-/** 安装团队插件的结果：无效文件时带回错误码，由安装界面就地说明。 */
-export type TeamPluginInstallOutcome =
-  | { readonly ok: true; readonly result: TeamPluginInstall }
-  | { readonly ok: false; readonly error: ErrorInfo }
 
 /** 安装 Agent 插件的结果：无效文件时带回错误码，由安装界面就地说明。 */
 export type AgentPluginInstallOutcome =
@@ -174,7 +145,6 @@ export interface SessionState {
   /** 已安装的主题插件；读取之前为 undefined。 */
   readonly themePlugins: ThemePluginList | undefined
   readonly agentPlugins: AgentPluginList | undefined
-  readonly teamPlugins: TeamPluginList | undefined
   /** 应用版本与构建信息（M5-01）；关于页读取之前为 undefined。 */
   readonly appInfo: AppInfo | undefined
   /** 自动更新状态（M5-07）；更新设置与提示读取之前为 undefined。 */
@@ -183,8 +153,6 @@ export interface SessionState {
   readonly error: ErrorInfo | undefined
   /** 已保存的 Agent（M3-12）：内置编程助手加上用户与导入的 Agent。 */
   readonly agents: readonly AgentSummary[]
-  /** 团队模板（M7-09）：输入框选择器用；应用启动时读取，设置页改动后刷新。 */
-  readonly teams: readonly AgentTeamSummary[] | undefined
   /** 最近在会话里选用过的 Agent，最近的在前。 */
   readonly recentAgents: readonly string[]
   /** 运行检查器的按需结果，键为 `inspectionKey(sessionId, runId)`。 */
@@ -425,19 +393,16 @@ export interface SessionActions {
     status?: 'draft' | 'published'
     query?: string
   }): Promise<AgentSummary[] | undefined>
-  /** 重新读取团队模板（M7-09），供输入框选择器使用；失败时返回 undefined。 */
-  refreshTeams(includeArchived?: boolean): Promise<AgentTeamSummary[] | undefined>
   /** 一份 Agent 的当前状态（草稿优先）；失败时返回 undefined。 */
   getAgent(agentId: string, version?: number): Promise<AgentDetail | undefined>
   /**
    * 允许委派的目标（M4-02）：输入框 `@Agent` 候选只列这些。已有会话传 `sessionId`；
-   * 新对话页传选中的团队或 Agent，省略时按默认 Agent 计算。主进程没有这个接口时返回 undefined。
+   * 新对话页传选中的 Agent，省略时按默认 Agent 计算。主进程没有这个接口时返回 undefined。
    */
   delegationTargets(
     sessionId?: string,
     selection?: {
       readonly agent?: AgentDefinitionRef | undefined
-      readonly teamId?: string | undefined
     },
   ): Promise<{ enabled: boolean; agentIds: readonly string[] } | undefined>
   /** 保存草稿；校验错误由主进程返回在 detail.validation 中。 */
@@ -461,27 +426,10 @@ export interface SessionActions {
     agentId: string,
     sessionId?: string,
   ): Promise<AgentEffectiveConfig | undefined>
-  /** 团队模板列表（M7-09）；失败时返回 undefined。 */
-  listTeams(includeArchived?: boolean): Promise<AgentTeamSummary[] | undefined>
-  /** 一份团队模板的当前状态（草稿优先）；失败时返回 undefined。 */
-  getTeam(teamId: string, version?: number): Promise<AgentTeamDetail | undefined>
-  /** 团队模板的已发布版本历史，按版本号升序；失败时返回 undefined。 */
-  teamVersions(teamId: string): Promise<AgentTeamVersionSummary[] | undefined>
-  /** 保存团队模板草稿；校验结果在返回的 detail 里。 */
-  saveTeamDraft(definition: TeamDraftInput): Promise<AgentTeamDetail | undefined>
-  publishTeam(teamId: string): Promise<AgentTeamDetail | undefined>
-  /** 归档团队模板：从默认列表隐藏；失败时返回 undefined。 */
-  archiveTeam(teamId: string): Promise<AgentTeamDetail | undefined>
-  /** 取消归档团队模板；失败时返回 undefined。 */
-  unarchiveTeam(teamId: string): Promise<AgentTeamDetail | undefined>
-  /** 将已发布的用户团队模板导出为团队插件 JSON；失败时返回 undefined。 */
-  exportTeam(teamId: string): Promise<string | undefined>
   /** 命令沙箱的当前配置与能力（M5-05）。 */
   sandboxStatus(): Promise<SandboxStatus | undefined>
   /** 在会话中切换 Agent（新建一个运行）；运行中会失败。 */
   setSessionAgent(sessionId: string, agent: AgentDefinitionRef): Promise<boolean>
-  /** 在会话中选用团队模板（传 null 取消选用）；运行中会失败。 */
-  setSessionTeam(sessionId: string, teamId: string | null): Promise<boolean>
   /** 按需读取运行检查器；`runId` 省略时读取会话当前根运行。 */
   inspectRun(sessionId: string, runId?: string): Promise<RunInspectResult | undefined>
   /** 重新读取活动中心快照（M4-07）。 */
@@ -529,40 +477,6 @@ export interface SessionActions {
   credentialStatus(ref: string): Promise<CredentialStatus | undefined>
   /** 读取已安装的供应商插件（ADR-0050），结果保存在 `providerPlugins`。 */
   loadProviderPlugins(): Promise<ProviderPluginList | undefined>
-  /** 用系统对话框选择插件文件；取消或失败时返回 undefined。 */
-  pickProviderPlugin(): Promise<string | undefined>
-  /** 预览（`confirm` 省略）或安装插件文件；安装后刷新 `providerPlugins`。 */
-  installProviderPlugin(path: string, confirm?: boolean): Promise<ProviderPluginInstallOutcome>
-  /** 卸载插件并刷新 `providerPlugins`；成功时返回 true。 */
-  removeProviderPlugin(id: string): Promise<boolean>
-  /** 官方插件目录（ADR-0050）。 */
-  loadProviderCatalog(pin?: OfficialCatalogOrigin): Promise<Outcome<ProviderCatalogList>>
-  /** 下载目录中的插件并预览。 */
-  previewCatalogPlugin(id: string): Promise<Outcome<ProviderCatalogPreview>>
-  /** 安装预览过的目录插件，成功后刷新 `providerPlugins`。 */
-  installCatalogPlugin(id: string, sha256: string): Promise<Outcome<ProviderPluginInstall>>
-  /** 手动触发官方团队插件自动同步（ADR-0056）。 */
-  syncTeamCatalog(): Promise<Outcome<TeamCatalogSync>>
-  /** 官方团队插件目录（ADR-0056）。 */
-  loadTeamCatalog(pin?: OfficialCatalogOrigin): Promise<Outcome<TeamCatalogList>>
-  /** 下载目录中的团队插件并预览。 */
-  previewTeamCatalogPlugin(id: string): Promise<Outcome<TeamCatalogPreview>>
-  /** 安装预览过的目录团队插件，成功后刷新团队列表。 */
-  installTeamCatalogPlugin(id: string, sha256: string): Promise<Outcome<TeamPluginInstall>>
-  /** 读取已安装的团队模板插件，结果保存在 `teamPlugins`。 */
-  loadTeamPlugins(): Promise<TeamPluginList | undefined>
-  /** 用系统对话框选择团队插件文件；取消或失败时返回 undefined。 */
-  pickTeamPlugin(): Promise<string | undefined>
-  /** 预览（`confirm` 省略）或安装团队插件文件；安装后刷新团队列表。 */
-  installTeamPlugin(path: string, confirm?: boolean): Promise<TeamPluginInstallOutcome>
-  /** 手动触发官方 Agent 插件自动同步（ADR-0057）。 */
-  syncAgentCatalog(): Promise<Outcome<AgentCatalogSync>>
-  /** 官方 Agent 插件目录（ADR-0057）。 */
-  loadAgentCatalog(pin?: OfficialCatalogOrigin): Promise<Outcome<AgentCatalogList>>
-  /** 下载目录中的 Agent 插件并预览。 */
-  previewAgentCatalogPlugin(id: string): Promise<Outcome<AgentCatalogPreview>>
-  /** 安装预览过的目录 Agent 插件，成功后刷新 Agent 列表。 */
-  installAgentCatalogPlugin(id: string, sha256: string): Promise<Outcome<AgentPluginInstall>>
   /** 读取已安装的 Agent 模板插件，结果保存在 `agentPlugins`。 */
   loadAgentPlugins(): Promise<AgentPluginList | undefined>
   /** 用系统对话框选择 Agent 插件文件；取消或失败时返回 undefined。 */
@@ -571,22 +485,8 @@ export interface SessionActions {
   installAgentPlugin(path: string, confirm?: boolean): Promise<AgentPluginInstallOutcome>
   /** 卸载 Agent 插件并刷新 Agent 列表；成功时返回 true。 */
   removeAgentPlugin(id: string): Promise<boolean>
-  /** 卸载团队插件并刷新团队列表；成功时返回 true。 */
-  removeTeamPlugin(id: string): Promise<boolean>
   /** 读取已安装的主题插件，结果保存在 `themePlugins`。 */
   loadThemePlugins(): Promise<ThemePluginList | undefined>
-  /** 用系统对话框选择主题插件文件。 */
-  pickThemePlugin(): Promise<string | undefined>
-  /** 预览或安装本地主题插件文件；安装后刷新 `themePlugins`。 */
-  installThemePlugin(path: string, confirm?: boolean): Promise<Outcome<ThemePluginInstall>>
-  /** 卸载主题插件并刷新 `themePlugins`；若当前启用该插件内主题则自动回退到内置主题。 */
-  removeThemePlugin(id: string): Promise<boolean>
-  /** 官方主题插件目录。 */
-  loadThemeCatalog(pin?: OfficialCatalogOrigin): Promise<Outcome<ThemeCatalogList>>
-  /** 下载目录中的主题插件并预览。 */
-  previewThemeCatalogPlugin(id: string): Promise<Outcome<ThemeCatalogPreview>>
-  /** 安装预览过的目录主题插件，成功后刷新 `themePlugins`。 */
-  installThemeCatalogPlugin(id: string, sha256: string): Promise<Outcome<ThemePluginInstall>>
   /** 供应商图标的 `data:` 地址；同一来源只请求一次，找不到或失败时为 undefined。 */
   providerIcon(source: IconSource): Promise<string | undefined>
   /** 测试供应商的连接（M2-10）；请求本身失败时返回 undefined（错误写入 `error`）。 */

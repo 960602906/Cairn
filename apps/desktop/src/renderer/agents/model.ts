@@ -176,7 +176,7 @@ export function resolveAgentName(
   return found ? agentName(found, language) : fallback
 }
 
-/** 双语名称、描述与 id 是否命中搜索词（Agent 与 Team 共用）。 */
+/** Agent 的双语名称、描述与 id 是否命中搜索词。 */
 export function matchesLocalizedQuery(
   item: {
     readonly name: LocalizedText
@@ -202,7 +202,7 @@ export function matchesLocalizedQuery(
 
 export type DraftEntityStatus = 'archived' | 'draft' | 'dirty' | 'published'
 
-/** 列表项状态（Agent 与 Team 共用）：归档优先，其次草稿 / 有未发布修改 / 已发布。 */
+/** Agent 列表项状态：归档优先，其次草稿 / 有未发布修改 / 已发布。 */
 export function draftEntityStatus(item: {
   readonly archived?: boolean | undefined
   readonly status: 'draft' | 'published'

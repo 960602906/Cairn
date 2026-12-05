@@ -63,20 +63,6 @@ const officialIconToken = (id: string): string | undefined => {
   return cachedOfficialIconTokens[id]
 }
 
-/** 目录列表：envelope 图片优先，其次索引 `agentIcon`，最后已捆绑官方模板的 `agent.icon`。 */
-export function agentCatalogDisplayIcon(input: {
-  readonly id: string
-  readonly envelopeIcon?: string | undefined
-  readonly agentIcon?: string | undefined
-}): string | undefined {
-  if (input.envelopeIcon !== undefined && isIconUrl(input.envelopeIcon)) {
-    return input.envelopeIcon
-  }
-  const fromIndex = input.agentIcon?.trim()
-  if (fromIndex) return fromIndex
-  return officialIconToken(input.id)
-}
-
 /** 已安装/预览插件：envelope 图片优先，否则 `agent.icon`（含官方模板回退）。 */
 export function agentPluginDisplayIcon(
   manifest: Pick<AgentPluginManifest, 'id' | 'icon' | 'agent'>,

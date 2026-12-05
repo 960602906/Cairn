@@ -50,8 +50,6 @@ Architecturally, Cairn = **our own agent platform** + **a pluggable agent engine
 - **Remembering**: agents can remember project conventions and preferences across sessions. Items
   are strictly scoped to this session / this project / all projects, written only after you confirm
   by default, and can be edited or deleted at any time.
-- **Collaborative**: common multi-agent setups can be saved as team templates with maker/checker
-  review loops and fixed-stage pipelines; templates are versioned and published like agents.
 - **Observable**: activity center, background commands, run inspector and context usage so you can
   see what the agent is doing and how much context it uses.
 - **Self-healing**: watch a PR for failing CI, merge conflicts and new review comments; Cairn opens
@@ -72,8 +70,6 @@ Architecturally, Cairn = **our own agent platform** + **a pluggable agent engine
 | <img src="docs/images/commands-light.png" alt="Built-in / command panel in the composer" width="100%"> | <img src="docs/images/help-light.png" alt="All commands and shortcuts from /help" width="100%"> |
 | **Model providers** | **Dark theme** |
 | <img src="docs/images/settings-providers-light.png" alt="Single-column provider and model list" width="100%"> | <img src="docs/images/chat-dark.png" alt="Chat in dark theme" width="100%"> |
-| **Team templates** | **Team conversation** |
-| <img src="docs/images/team-picker.png" alt="Team template picker" width="100%"> | <img src="docs/images/team-chat.png" alt="Team-mode conversation with member avatars and names" width="100%"> |
 
 > The chat screenshots come from a real DeepSeek model run, for illustration only; actual content
 > depends on the model you configure.

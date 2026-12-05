@@ -27,11 +27,7 @@ import { formatTokens } from './providers-model.js'
 import { useSettingsData } from './settings-data-cache.js'
 import { SandboxSettings } from './SandboxSettings.js'
 import { SettingsHeader } from './SettingsPage.js'
-import {
-  ThemeMarketplaceActions,
-  ThemePluginsSection,
-  type ThemePreview,
-} from './ThemePluginsSection.js'
+import { ThemePluginsSection } from './ThemePluginsSection.js'
 
 function ShellField() {
   const { t } = useTranslation('settings')
@@ -350,7 +346,6 @@ export function GeneralSettings() {
   const updateSettings = useSessionStore((s) => s.updateSettings)
   const loadSettings = useSessionStore((s) => s.loadSettings)
   const loaded = useSessionStore((s) => s.settings !== undefined)
-  const [themePreview, setThemePreview] = useState<ThemePreview>()
 
   useEffect(() => {
     if (!loaded) void loadSettings()
@@ -372,9 +367,8 @@ export function GeneralSettings() {
         icon={<Palette />}
         title={t('general.appearance.title')}
         description={t('general.appearance.description')}
-        action={<ThemeMarketplaceActions onPreview={setThemePreview} />}
       >
-        <ThemePluginsSection preview={themePreview} onPreviewChange={setThemePreview} />
+        <ThemePluginsSection />
       </SettingsGroup>
       <SettingsGroup
         icon={<Languages />}

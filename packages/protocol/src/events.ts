@@ -55,7 +55,6 @@ import { CheckpointReason } from './checkpoints.js'
 import { BackgroundCommandStatus } from './commands.js'
 import { SandboxExecution } from './sandbox.js'
 import { ReasoningEffort } from './providers.js'
-import { SessionTeamBinding } from './teams.js'
 
 /** 事件信封的 schema 版本（架构 §7.1 `EventEnvelope.v`）。 */
 export const EVENT_SCHEMA_VERSION = 1 as const
@@ -133,8 +132,6 @@ const payloadSchemas = {
   }),
   /** 会话换了模型（M2-04），从下一轮起使用。 */
   'session.model.changed': z.object({ model: ModelRef }),
-  /** 会话绑定的团队模板（多 Agent 协作 §15）；省略 `team` 表示改回普通 Agent。 */
-  'session.team.changed': z.object({ team: SessionTeamBinding.optional() }),
   'session.crashed': z.object({ error: ErrorInfo }),
   'session.archived': z.object({}),
   /** 取消归档：会话重新出现在默认列表里。 */
@@ -543,44 +540,6 @@ const payloadSchemas = {
   'memory.rejected': z.object({ memoryId: Id }),
   /** 用户删除了已生效的条目。 */
   'memory.deleted': z.object({ memoryId: Id, scope: MemoryScope.optional() }),
-  /**
-   * 审查循环的一轮（M7-07）：maker 与 checker 各是一个子运行；`verdict` 决定是否再来一轮。
-   * 事件属于父运行（`runId`），界面按 `turnId` 把整段循环挂到这一轮。
-   */
-  'team.review.round': z.object({
-    reviewId: Id,
-    round: z.number().int().positive(),
-    makerRunId: Id,
-    checkerRunId: Id,
-    verdict: z.enum(['pass', 'revise']),
-    feedback: z.string().max(4_000).optional(),
-  }),
-  /** 审查循环的结局（M7-07）：通过、轮次用尽、失败、被停止或触发限额。 */
-  'team.review.completed': z.object({
-    reviewId: Id,
-    status: z.enum(['passed', 'exhausted', 'failed', 'stopped', 'limit_reached']),
-    rounds: z.number().int().nonnegative(),
-    summary: z.string().max(4_000).optional(),
-  }),
-  /**
-   * pipeline 的一个阶段结束（M7-08）：阶段 id、实际子运行与结果。
-   * 事件属于父运行，界面按 `turnId` 把整条流水线挂到这一轮。
-   */
-  'team.pipeline.stage': z.object({
-    pipelineId: Id,
-    stage: z.string().min(1).max(200),
-    agentRunId: Id,
-    status: z.enum(['completed', 'failed', 'aborted', 'needs_input', 'limit_reached']),
-    summary: z.string().max(4_000).optional(),
-  }),
-  /** pipeline 的结局（M7-08）：`skipped` 是因前面阶段失败或停止而没有执行的阶段。 */
-  'team.pipeline.completed': z.object({
-    pipelineId: Id,
-    status: z.enum(['completed', 'failed', 'stopped', 'limit_reached']),
-    stages: z.number().int().nonnegative(),
-    skipped: z.array(z.string().min(1).max(200)).max(20),
-    summary: z.string().max(4_000).optional(),
-  }),
 } satisfies Record<string, z.ZodType>
 
 type PayloadSchemas = typeof payloadSchemas

@@ -26,7 +26,6 @@ export type CatalogActionKeys =
   | 'mcpLogs'
   | 'onMcpStatus'
   | 'refreshAgents'
-  | 'refreshTeams'
   | 'getAgent'
   | 'delegationTargets'
   | 'saveAgentDraft'
@@ -40,14 +39,6 @@ export type CatalogActionKeys =
   | 'exportAgent'
   | 'importAgent'
   | 'agentEffectiveConfig'
-  | 'listTeams'
-  | 'getTeam'
-  | 'teamVersions'
-  | 'saveTeamDraft'
-  | 'publishTeam'
-  | 'archiveTeam'
-  | 'unarchiveTeam'
-  | 'exportTeam'
 
 export function createCatalogSlice({
   api,
@@ -167,15 +158,6 @@ export function createCatalogSlice({
       return result.agents
     },
 
-    async refreshTeams(includeArchived = false) {
-      const result = await run(() =>
-        api.request('team.list', includeArchived ? { includeArchived: true } : {}),
-      )
-      if (!result) return undefined
-      set({ teams: result.teams })
-      return result.teams
-    },
-
     getAgent: (agentId, version) =>
       run(() =>
         api.request('agent.get', version === undefined ? { agentId } : { agentId, version }),
@@ -185,7 +167,6 @@ export function createCatalogSlice({
       const params = {
         ...(sessionId === undefined ? {} : { sessionId }),
         ...(selection?.agent === undefined ? {} : { agent: selection.agent }),
-        ...(selection?.teamId === undefined ? {} : { teamId: selection.teamId }),
       }
       const result = await run(() => api.request('agent.delegationTargets', params))
       // 旧主进程或测试替身没有这个接口时返回 undefined，调用方不做过滤。
@@ -227,28 +208,5 @@ export function createCatalogSlice({
           sessionId === undefined ? { agentId } : { agentId, sessionId },
         ),
       ),
-
-    listTeams: async (includeArchived) =>
-      (
-        await run(() =>
-          api.request('team.list', includeArchived === true ? { includeArchived: true } : {}),
-        )
-      )?.teams,
-
-    getTeam: (teamId, version) =>
-      run(() => api.request('team.get', version === undefined ? { teamId } : { teamId, version })),
-
-    teamVersions: async (teamId) =>
-      (await run(() => api.request('team.versions', { teamId })))?.versions,
-
-    saveTeamDraft: (definition) => run(() => api.request('team.saveDraft', { definition })),
-
-    publishTeam: (teamId) => run(() => api.request('team.publish', { teamId })),
-
-    archiveTeam: (teamId) => run(() => api.request('team.archive', { teamId })),
-
-    unarchiveTeam: (teamId) => run(() => api.request('team.unarchive', { teamId })),
-
-    exportTeam: async (teamId) => (await run(() => api.request('team.export', { teamId })))?.json,
   }
 }

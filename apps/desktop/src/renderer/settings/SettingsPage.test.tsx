@@ -98,7 +98,6 @@ function setup(
     if (method === 'session.list') return { sessions: [] }
     if (method === 'project.list') return { projects: [] }
     if (method === 'agent.list') return { agents: [] }
-    if (method === 'team.list') return { teams: [] }
     if (method === 'themePlugin.list') {
       return themePlugins === 'pending' ? new Promise(() => {}) : themePlugins
     }
@@ -179,7 +178,6 @@ describe('SettingsPage', () => {
     expect(titles(groups[0]!)).toEqual(['通用与外观', '已归档的对话'])
     expect(titles(groups[1]!)).toEqual([
       'Agents',
-      '团队模板',
       '定时任务',
       '模型供应商',
       '技能',
@@ -731,16 +729,6 @@ describe('SettingsPage', () => {
     )
     await userEvent.click(collapse)
     expect(onCollapse).toHaveBeenCalledTimes(1)
-  })
-
-  it('opens the team templates section from the categories', async () => {
-    setup()
-    await openSettings()
-    await userEvent.click(screen.getByRole('button', { name: '团队模板' }))
-    expect(await screen.findByRole('heading', { name: '团队模板' })).toBeTruthy()
-    expect(await screen.findByText(/还没有团队模板/)).toBeTruthy()
-    await userEvent.click(screen.getByRole('button', { name: '新建团队' }))
-    expect(await screen.findByLabelText('中文名称')).toBeTruthy()
   })
 
   it('filters the category list by title, description and keywords', async () => {

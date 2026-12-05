@@ -263,23 +263,6 @@ export const officialAgentTemplates = (): readonly {
 export const coderDelegationAllowlist = (installedAgentIds: readonly string[]): string[] =>
   OFFICIAL_DELEGATION_AGENT_IDS.filter((id) => installedAgentIds.includes(id))
 
-/**
- * 团队校验 / 模板预览里解析 Agent：对 `builtin.coder` 按已安装或捆绑的官方 Agent 插件
- * 计算可委派定义，其它 id 原样返回。
- */
-export const agentForTeamValidation = (
-  agentId: string,
-  resolve: (id: string) => AgentDefinition | undefined,
-  delegationContextAgentIds: readonly string[],
-): AgentDefinition | undefined => {
-  const definition = resolve(agentId)
-  if (!definition) return undefined
-  if (agentId === BUILTIN_CODER_ID) {
-    return withCoderDelegation(definition, delegationContextAgentIds)
-  }
-  return definition
-}
-
 export const withCoderDelegation = (
   definition: AgentDefinition,
   installedAgentIds: readonly string[],

@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { BUILTIN_TOOL_CATALOG } from './agents.js'
 import { AGENT_EXPLORER_PLUGIN_TEXT } from './agent-plugins.fixture.js'
-import { TEAM_REVIEW_LOOP_PLUGIN_TEXT } from './team-plugins.fixture.js'
-import { parseTeamPlugin } from './team-plugins.js'
 import {
   AGENT_PLUGIN_MAX_BYTES,
   AgentPluginError,
@@ -10,7 +8,6 @@ import {
   agentPluginInfo,
   agentPluginPublishedVersion,
   agentSourceFromOrigin,
-  agentCatalogDisplayIcon,
   agentPluginDisplayIcon,
   parseAgentPlugin,
   resolveAgentPluginIcons,
@@ -57,7 +54,7 @@ describe('agent template plugins (ADR-0057)', () => {
     expect(definition.permissions).toBe('read-only')
   })
 
-  it('accepts official catalog $schema on agent and team plugins', () => {
+  it('accepts official catalog $schema on agent plugins', () => {
     const agent = parseAgentPlugin(
       AGENT_EXPLORER_PLUGIN_TEXT.replace(
         '"schemaVersion": 1',
@@ -65,14 +62,6 @@ describe('agent template plugins (ADR-0057)', () => {
       ),
     )
     expect(agent.id).toBe('agent-explorer')
-    const team = parseTeamPlugin(
-      TEAM_REVIEW_LOOP_PLUGIN_TEXT.replace(
-        '"schemaVersion": 1',
-        '"$schema": "../schema/team-plugin.schema.json",\n    "schemaVersion": 1',
-      ),
-    )
-    expect(team.id).toBe('team-review-loop')
-    expect(team.agents?.length).toBeGreaterThan(0)
   })
 
   it('formats parse errors with and without field paths', () => {
@@ -213,13 +202,6 @@ describe('agent plugin display icons', () => {
     expect(agentPluginDisplayIcon({ ...manifest, icon: 'https://cdn.example/icon.png' })).toBe(
       'https://cdn.example/icon.png',
     )
-    expect(
-      agentCatalogDisplayIcon({
-        id: 'agent-planner',
-        envelopeIcon: 'https://cdn.example/planner.png',
-        agentIcon: 'list-checks',
-      }),
-    ).toBe('https://cdn.example/planner.png')
   })
 
   it('falls back to agent.icon and bundled official tokens', () => {
@@ -229,9 +211,5 @@ describe('agent plugin display icons', () => {
     expect(agentPluginDisplayIcon({ ...manifest, icon: catalogEnvelope })).toBe(catalogEnvelope)
     expect(agentPluginDisplayIcon(manifest)).toBe('sparkles')
     expect(agentPluginInfo(manifest, 'official').icon).toBe('sparkles')
-    expect(agentCatalogDisplayIcon({ id: 'agent-writer', agentIcon: 'file-text' })).toBe(
-      'file-text',
-    )
-    expect(agentCatalogDisplayIcon({ id: 'agent-reviewer' })).toBe('shield')
   })
 })

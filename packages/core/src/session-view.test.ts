@@ -124,8 +124,6 @@ describe('createSessionView', () => {
       openGoalId: undefined,
       delegations: [],
       memoryProposals: [],
-      reviewLoops: [],
-      pipelineRuns: [],
     })
   })
 })
@@ -446,12 +444,6 @@ describe('reduceSession：会话事件', () => {
       workspacePath: '/a',
       title: '旧',
     }
-    const binding = {
-      teamId: 'user.team-1',
-      name: { 'zh-CN': '日常协作' },
-      version: 2,
-      pattern: 'delegate' as const,
-    }
     const view = reduceAll([
       ev('session.renamed', { title: '太早' }),
       ev('session.created', created),
@@ -459,37 +451,22 @@ describe('reduceSession：会话事件', () => {
       ev('session.renamed', { title: '新' }),
       ev('session.model.changed', { model: { providerId: 'p', modelId: 'm2' } }),
       ev('session.thinkingLevel.changed', { thinkingLevel: 'low' }),
-      ev('session.team.changed', { team: binding }),
       ev('session.archived', {}),
     ])
     expect(view.info?.title).toBe('新')
     expect(view.info?.model).toEqual({ providerId: 'p', modelId: 'm2' })
     expect(view.info?.thinkingLevel).toBe('low')
-    expect(view.info?.team).toMatchObject({ teamId: 'user.team-1', version: 2 })
-    expect(view.teamChanges).toEqual([{ seq: 7, team: binding }])
     expect(view.info?.createdAt).toBe(20)
     expect(view.archived).toBe(true)
     expect(sessionStatus(view)).toBe('archived')
     const restored = reduceSession(view, ev('session.unarchived', {}))
     expect(restored.archived).toBe(false)
     expect(sessionStatus(restored)).not.toBe('archived')
-    // 省略 team 表示改回普通 Agent；同样记一条变化，界面据此不再显示团队分隔。
-    const cleared = reduceSession(view, ev('session.team.changed', {}))
-    expect(cleared.info?.team).toBeUndefined()
-    expect(cleared.teamChanges?.at(-1)).toEqual({ seq: 10, team: undefined })
-    // 相同的绑定重复送达时不重复记录。
-    const again = reduceSession(
-      reduceSession(cleared, ev('session.team.changed', { team: binding })),
-      ev('session.team.changed', { team: binding }),
-    )
-    expect(again.teamChanges).toHaveLength(3)
     const early = reduceAll([
       ev('session.model.changed', { model: { providerId: 'p', modelId: 'm' } }),
       ev('session.thinkingLevel.changed', { thinkingLevel: 'high' }),
-      ev('session.team.changed', {}),
     ])
     expect(early.info).toBeUndefined()
-    expect(early.teamChanges).toBeUndefined()
   })
 
   it('崩溃后显示 crashed，开始新一轮时清除', () => {
@@ -1678,205 +1655,6 @@ describe('reduceSession：待办列表（ADR-0038）', () => {
   })
 })
 
-describe('reduceSession：审查循环（M7-07）', () => {
-  const round = (ev: ReturnType<typeof stream>, reviewId: string, round: number) =>
-    ev(
-      'team.review.round',
-      {
-        reviewId,
-        round,
-        makerRunId: `maker-${round}`,
-        checkerRunId: `checker-${round}`,
-        verdict: round === 2 ? ('pass' as const) : ('revise' as const),
-        ...(round === 2 ? {} : { feedback: `意见 ${round}` }),
-      },
-      { turnId: 't1' },
-    )
-
-  it('按轮次累积，重复轮次只记一次，完成事件补上结局', () => {
-    const ev = stream()
-    const view = reduceAll([
-      round(ev, 'rv1', 1),
-      round(ev, 'rv1', 1),
-      round(ev, 'rv1', 2),
-      ev('team.review.completed', {
-        reviewId: 'rv1',
-        status: 'passed',
-        rounds: 2,
-        summary: '可以了',
-      }),
-    ])
-    expect(view.reviewLoops).toEqual([
-      {
-        reviewId: 'rv1',
-        runId: RUN,
-        turnId: 't1',
-        seq: 1,
-        rounds: [
-          {
-            round: 1,
-            makerRunId: 'maker-1',
-            checkerRunId: 'checker-1',
-            verdict: 'revise',
-            feedback: '意见 1',
-          },
-          { round: 2, makerRunId: 'maker-2', checkerRunId: 'checker-2', verdict: 'pass' },
-        ],
-        status: 'passed',
-        summary: '可以了',
-      },
-    ])
-  })
-
-  it('同一轮里的两段循环互不影响', () => {
-    const ev = stream()
-    const view = reduceAll([
-      round(ev, 'rv1', 1),
-      round(ev, 'rv3', 1),
-      round(ev, 'rv1', 2),
-      ev('team.review.completed', {
-        reviewId: 'rv3',
-        status: 'exhausted',
-        rounds: 1,
-        summary: '放弃',
-      }),
-      ev('team.review.completed', { reviewId: 'rv4', status: 'passed', rounds: 0 }),
-    ])
-    expect(view.reviewLoops.map((loop) => [loop.reviewId, loop.rounds.length])).toEqual([
-      ['rv1', 2],
-      ['rv3', 1],
-      ['rv4', 0],
-    ])
-    expect(view.reviewLoops[1]?.status).toBe('exhausted')
-    expect(view.reviewLoops[2]?.summary).toBeUndefined()
-  })
-
-  it('第一轮就失败时完成事件仍留下这段循环', () => {
-    const ev = stream()
-    const view = reduceAll([
-      ev(
-        'team.review.completed',
-        { reviewId: 'rv2', status: 'failed', rounds: 0, summary: 'maker 失败' },
-        { turnId: 't1' },
-      ),
-    ])
-    expect(view.reviewLoops).toEqual([
-      {
-        reviewId: 'rv2',
-        runId: RUN,
-        turnId: 't1',
-        seq: 1,
-        rounds: [],
-        status: 'failed',
-        summary: 'maker 失败',
-      },
-    ])
-  })
-})
-
-describe('reduceSession：流水线（M7-08）', () => {
-  const stage = (
-    ev: ReturnType<typeof stream>,
-    pipelineId: string,
-    name: string,
-    status = 'completed',
-  ) =>
-    ev(
-      'team.pipeline.stage',
-      {
-        pipelineId,
-        stage: name,
-        agentRunId: `run-${name}`,
-        status: status as 'completed',
-        summary: `${name} 完成`,
-      },
-      { turnId: 't1' },
-    )
-
-  it('按完成顺序累积阶段，重复阶段只记一次，完成事件补上结局与跳过项', () => {
-    const ev = stream()
-    const view = reduceAll([
-      stage(ev, 'pl1', 'build'),
-      stage(ev, 'pl1', 'build'),
-      stage(ev, 'pl1', 'test'),
-      ev(
-        'team.pipeline.completed',
-        { pipelineId: 'pl1', status: 'failed', stages: 2, skipped: ['docs'], summary: 'test 失败' },
-        { turnId: 't1' },
-      ),
-    ])
-    expect(view.pipelineRuns).toEqual([
-      {
-        pipelineId: 'pl1',
-        runId: RUN,
-        turnId: 't1',
-        seq: 1,
-        stages: [
-          { stage: 'build', agentRunId: 'run-build', status: 'completed', summary: 'build 完成' },
-          { stage: 'test', agentRunId: 'run-test', status: 'completed', summary: 'test 完成' },
-        ],
-        status: 'failed',
-        skipped: ['docs'],
-        summary: 'test 失败',
-      },
-    ])
-  })
-
-  it('并行的两条流水线互不影响，没有摘要时不写 summary', () => {
-    const ev = stream()
-    const bare = (pipelineId: string, name: string) =>
-      ev(
-        'team.pipeline.stage',
-        { pipelineId, stage: name, agentRunId: `run-${name}`, status: 'completed' },
-        { turnId: 't1' },
-      )
-    const view = reduceAll([
-      bare('pl3', 'a'),
-      bare('pl4', 'b'),
-      bare('pl4', 'c'),
-      ev(
-        'team.pipeline.completed',
-        { pipelineId: 'pl3', status: 'completed', stages: 1, skipped: [] },
-        { turnId: 't1' },
-      ),
-    ])
-    expect(view.pipelineRuns.map((run) => [run.pipelineId, run.stages, run.summary])).toEqual([
-      ['pl3', [{ stage: 'a', agentRunId: 'run-a', status: 'completed' }], undefined],
-      [
-        'pl4',
-        [
-          { stage: 'b', agentRunId: 'run-b', status: 'completed' },
-          { stage: 'c', agentRunId: 'run-c', status: 'completed' },
-        ],
-        undefined,
-      ],
-    ])
-  })
-
-  it('一个阶段都没跑时完成事件仍留下这条流水线', () => {
-    const ev = stream()
-    const view = reduceAll([
-      ev(
-        'team.pipeline.completed',
-        { pipelineId: 'pl2', status: 'failed', stages: 0, skipped: ['a'], summary: '阶段非法' },
-        { turnId: 't1' },
-      ),
-    ])
-    expect(view.pipelineRuns).toEqual([
-      {
-        pipelineId: 'pl2',
-        runId: RUN,
-        turnId: 't1',
-        seq: 1,
-        stages: [],
-        status: 'failed',
-        skipped: ['a'],
-        summary: '阶段非法',
-      },
-    ])
-  })
-})
-
 describe('reduceSession：记忆提议（M7-03）', () => {
   const proposed = (ev: ReturnType<typeof stream>, memoryId: string, scope = 'project') =>
     ev(
@@ -2034,36 +1812,6 @@ describe('conversation.rewound', () => {
       ev('session.renamed', { title: '临时标题', source: 'auto' }),
     )
     expect(retitled.info?.title).toBe('临时标题')
-  })
-
-  it('回退时丢掉回退点及之后的团队变化记录', () => {
-    const ev = stream()
-    const view = reduceAll([
-      ev('session.created', {
-        projectId: 'p1',
-        projectPath: '/code/demo',
-        workspacePath: '/code/demo',
-        title: '新会话',
-      }),
-      ev('session.team.changed', {
-        team: {
-          teamId: 'user.team-1',
-          name: { 'zh-CN': '日常协作' },
-          version: 1,
-          pattern: 'delegate',
-        },
-      }),
-      ev('message.user', { messageId: 'u1', content: text('继续') }, { turnId: 't1' }),
-    ])
-    expect(view.teamChanges).toHaveLength(1)
-    // 回退到切换团队之前：分隔提示一并消失。
-    expect(
-      reduceSession(view, ev('conversation.rewound', { fromSeq: 2, reason: 'edit' })).teamChanges,
-    ).toBeUndefined()
-    // 回退点仍在切换之后：保留分隔提示。
-    expect(
-      reduceSession(view, ev('conversation.rewound', { fromSeq: 3, reason: 'edit' })).teamChanges,
-    ).toHaveLength(1)
   })
 
   it('回退之后的输入进入视图，旧轮次不会回来', () => {

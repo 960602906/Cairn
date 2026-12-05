@@ -21,26 +21,20 @@ import {
   type GoalView,
   type LiveMessageView,
   type MessageView,
-  type PipelineView,
   type PlanView,
   type RestoreView,
   type RetryView,
-  type ReviewLoopView,
   type SessionView,
-  type TeamChangeView,
 } from '@cairn/core'
 import { translateError, type I18nInstance, type TFunction } from '@cairn/i18n'
 import { isAgentDraftRef, type AgentSummary, type ErrorInfo } from '@cairn/protocol'
 import { RestoreMarks, restoresByMessage } from './Checkpoints.js'
-import { PipelineCard } from './PipelineCard.js'
 import { PlanSummaryCard } from './PlanCard.js'
-import { ReviewLoopCard } from './ReviewLoopCard.js'
 import { RunningIndicator } from './RunningIndicator.js'
 import { outcomePresentation, runningActivityKey, TONE_SOFT } from './status-presentation.js'
 import type { StructuredPayload } from './StructuredReviewResult.js'
 import { useSessionStore } from './store-context.js'
 import { Button, CairnMark, cn } from './ui/index.js'
-import { localized } from './agents/model.js'
 import {
   AgentBadgeHeader,
   AgentSwitchDivider,
@@ -51,7 +45,6 @@ import {
   OmissionNote,
   Reasoning,
   StreamMarks,
-  TeamSwitchDivider,
   TurnActivityGroup,
 } from './message-stream/AssistantMessageItem.js'
 import { GoalContinuationRow, GoalEndedCard } from './message-stream/GoalCards.js'
@@ -145,8 +138,6 @@ function Message({
   view,
   footer,
   plans,
-  reviewLoops,
-  pipelines,
   continued,
   restores,
   compacted,
@@ -170,8 +161,6 @@ function Message({
   readonly turnCount: number
   readonly footer: TurnFooter | undefined
   readonly plans: readonly PlanView[]
-  readonly reviewLoops: readonly ReviewLoopView[]
-  readonly pipelines: readonly PipelineView[]
   readonly restores: readonly RestoreView[] | undefined
   readonly continued: boolean
   readonly compacted: boolean
@@ -228,16 +217,6 @@ function Message({
         {plans.map((plan) => (
           <PlanSummaryCard key={plan.planId} plan={plan} onOpen={onOpenPlan} />
         ))}
-        {reviewLoops.map((loop) => (
-          <ReviewLoopCard key={loop.reviewId} loop={loop} onOpenDetail={onOpenStructuredDetail} />
-        ))}
-        {pipelines.map((pipeline) => (
-          <PipelineCard
-            key={pipeline.pipelineId}
-            pipeline={pipeline}
-            onOpenDetail={onOpenStructuredDetail}
-          />
-        ))}
       </li>
     )
   }
@@ -266,15 +245,12 @@ function Message({
         isRootRun={isRootRun}
         footer={footer}
         plans={plans}
-        reviewLoops={reviewLoops}
-        pipelines={pipelines}
         restores={restores}
         turnNumber={turnNumber}
         turnCount={turnCount}
         onOpenPlan={onOpenPlan}
         onOpenChanges={onOpenChanges}
         onOpenFile={onOpenFile}
-        onOpenStructuredDetail={onOpenStructuredDetail}
       />
     </li>
   )
@@ -294,8 +270,6 @@ function ActivityGroupItem({
   awaiting,
   footer,
   plans,
-  reviewLoops,
-  pipelines,
   continued,
   restores,
   compacted,
@@ -306,7 +280,6 @@ function ActivityGroupItem({
   onOpenPlan,
   onOpenChanges,
   onOpenFile,
-  onOpenStructuredDetail,
 }: {
   readonly steps: readonly TurnActivityStep[]
   readonly view: SessionView
@@ -318,8 +291,6 @@ function ActivityGroupItem({
   readonly awaiting: ReadonlySet<string>
   readonly footer: TurnFooter | undefined
   readonly plans: readonly PlanView[]
-  readonly reviewLoops: readonly ReviewLoopView[]
-  readonly pipelines: readonly PipelineView[]
   readonly continued: boolean
   readonly restores: readonly RestoreView[] | undefined
   readonly compacted: boolean
@@ -330,7 +301,6 @@ function ActivityGroupItem({
   readonly onOpenPlan: (planId: string) => void
   readonly onOpenChanges?: ((changeSetId?: string) => void) | undefined
   readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
-  readonly onOpenStructuredDetail?: ((payload: StructuredPayload) => void) | undefined
 }) {
   const { t, i18n } = useTranslation('session')
   const agents = useSessionStore((s) => s.agents) ?? EMPTY_AGENTS
@@ -365,15 +335,12 @@ function ActivityGroupItem({
         isRootRun={isRootRun}
         footer={footer}
         plans={plans}
-        reviewLoops={reviewLoops}
-        pipelines={pipelines}
         restores={restores}
         turnNumber={turnNumber}
         turnCount={turnCount}
         onOpenPlan={onOpenPlan}
         onOpenChanges={onOpenChanges}
         onOpenFile={onOpenFile}
-        onOpenStructuredDetail={onOpenStructuredDetail}
       />
     </li>
   )
@@ -600,48 +567,13 @@ export function MessageStream({
     }
     return undefined
   }, [view, live, messages, agents, i18n.language, t])
-  const teamDividers = useMemo(() => {
-    const byMessage = new Map<string, TeamChangeView>()
-    const changes = view?.teamChanges
-    const first = messages[0]
-    if (changes === undefined || changes.length === 0 || first === undefined) {
-      return { byMessage, live: undefined as TeamChangeView | undefined }
-    }
-    let cursor = 0
-    while (cursor < changes.length && changes[cursor]!.seq <= first.seq) cursor += 1
-    for (let index = 1; index < messages.length; index++) {
-      const from = messages[index - 1]!.seq
-      const to = messages[index]!.seq
-      let latest: TeamChangeView | undefined
-      while (cursor < changes.length && changes[cursor]!.seq <= to) {
-        const change = changes[cursor]!
-        if (change.seq > from) latest = change
-        cursor += 1
-      }
-      if (latest?.team !== undefined) byMessage.set(messages[index]!.messageId, latest)
-    }
-    let latest: TeamChangeView | undefined
-    while (cursor < changes.length) {
-      latest = changes[cursor]
-      cursor += 1
-    }
-    const lastSeq = messages.at(-1)!.seq
-    const liveChange =
-      latest !== undefined && latest.seq > lastSeq && latest.team !== undefined ? latest : undefined
-    return { byMessage, live: liveChange }
-  }, [view?.teamChanges, messages])
-  const liveTeamChange = teamDividers.live
   const viewRestores = view?.restores
   const restores = useMemo(
     () => (view ? restoresByMessage(view) : NO_RESTORES),
     [viewRestores, viewMessages],
   )
   const viewPlans = view?.plans
-  const viewLoops = view?.reviewLoops
-  const viewPipelines = view?.pipelineRuns
   const plansByTurn = useMemo(() => byTurn(viewPlans), [viewPlans])
-  const loopsByTurn = useMemo(() => byTurn(viewLoops), [viewLoops])
-  const pipelinesByTurn = useMemo(() => byTurn(viewPipelines), [viewPipelines])
   const messageTurnIds = useMemo(
     () => new Set(messages.map((message) => message.turnId)),
     [messages],
@@ -654,26 +586,6 @@ export function MessageStream({
           .map((plan) => plan.planId),
       ),
     [viewPlans, messageTurnIds],
-  )
-  const anchoredLoops = useMemo(
-    () =>
-      new Set(
-        (viewLoops ?? [])
-          .filter((loop) => loop.turnId !== undefined && messageTurnIds.has(loop.turnId))
-          .map((loop) => loop.reviewId),
-      ),
-    [viewLoops, messageTurnIds],
-  )
-  const anchoredPipelines = useMemo(
-    () =>
-      new Set(
-        (viewPipelines ?? [])
-          .filter(
-            (pipeline) => pipeline.turnId !== undefined && messageTurnIds.has(pipeline.turnId),
-          )
-          .map((pipeline) => pipeline.pipelineId),
-      ),
-    [viewPipelines, messageTurnIds],
   )
   const endedGoalsByTurn = useMemo(() => {
     const map = new Map<string, GoalView[]>()
@@ -717,19 +629,9 @@ export function MessageStream({
             const previous = messages[item.index - 1]?.seq ?? 0
             const toolsFollow = item.toolsFollow === true
             const lastOfTurn = !toolsFollow && isLastOfRunTurn(messages, item.index)
-            const teamChange = teamDividers.byMessage.get(message.messageId)
-            const switchInfo =
-              teamChange === undefined ? switchedRuns.get(message.messageId) : undefined
+            const switchInfo = switchedRuns.get(message.messageId)
             return (
               <Fragment key={message.messageId}>
-                {teamChange?.team !== undefined && (
-                  <li className="list-none">
-                    <TeamSwitchDivider
-                      name={localized(teamChange.team.name, i18n.language, teamChange.team.teamId)}
-                      version={teamChange.team.version}
-                    />
-                  </li>
-                )}
                 {switchInfo && (
                   <li className="list-none">
                     <AgentSwitchDivider name={switchInfo.name} version={switchInfo.version} />
@@ -740,8 +642,6 @@ export function MessageStream({
                   view={view}
                   footer={toolsFollow ? undefined : footers.get(message.messageId)}
                   plans={turnItems(plansByTurn, lastOfTurn, message.turnId)}
-                  reviewLoops={turnItems(loopsByTurn, lastOfTurn, message.turnId)}
-                  pipelines={turnItems(pipelinesByTurn, lastOfTurn, message.turnId)}
                   continued={continues(messages[item.index - 1], message)}
                   restores={toolsFollow ? undefined : restores.get(message.messageId)}
                   compacted={markBetween(previous, message.seq, view.compaction)}
@@ -775,11 +675,7 @@ export function MessageStream({
           const lastIndex = item.indices[item.indices.length - 1]!
           const previous = messages[firstIndex - 1]?.seq ?? 0
           const lastOfTurn = isLastOfRunTurn(messages, lastIndex)
-          const teamChange = teamDividers.byMessage.get(firstMsg.messageId)
-          const switchInfo =
-            item.afterProse || teamChange !== undefined
-              ? undefined
-              : switchedRuns.get(firstMsg.messageId)
+          const switchInfo = item.afterProse ? undefined : switchedRuns.get(firstMsg.messageId)
           const continued = item.afterProse || continues(messages[firstIndex - 1], firstMsg)
           const entering = group.some((m) => enteringIds.has(m.messageId))
           const isRunning = groupHasActiveTools(view, item) || (item === tail && tailIsLive)
@@ -789,14 +685,6 @@ export function MessageStream({
 
           return (
             <Fragment key={item.key}>
-              {teamChange?.team !== undefined && !item.afterProse && (
-                <li className="list-none">
-                  <TeamSwitchDivider
-                    name={localized(teamChange.team.name, i18n.language, teamChange.team.teamId)}
-                    version={teamChange.team.version}
-                  />
-                </li>
-              )}
               {switchInfo && (
                 <li className="list-none">
                   <AgentSwitchDivider name={switchInfo.name} version={switchInfo.version} />
@@ -813,8 +701,6 @@ export function MessageStream({
                 awaiting={awaitingApprovalSet}
                 footer={footers.get(lastMsg.messageId)}
                 plans={turnItems(plansByTurn, lastOfTurn, lastMsg.turnId)}
-                reviewLoops={turnItems(loopsByTurn, lastOfTurn, lastMsg.turnId)}
-                pipelines={turnItems(pipelinesByTurn, lastOfTurn, lastMsg.turnId)}
                 continued={continued}
                 restores={restores.get(lastMsg.messageId)}
                 compacted={compacted}
@@ -825,7 +711,6 @@ export function MessageStream({
                 onOpenPlan={openPlan}
                 onOpenChanges={openChanges}
                 onOpenFile={openFile}
-                onOpenStructuredDetail={openStructuredDetail}
               />
               {lastOfTurn &&
                 lastMsg.turnId !== undefined &&
@@ -844,20 +729,6 @@ export function MessageStream({
               <PlanSummaryCard plan={plan} onOpen={openPlan} />
             </li>
           ))}
-        {(view?.reviewLoops ?? [])
-          .filter((loop) => !anchoredLoops.has(loop.reviewId))
-          .map((loop) => (
-            <li key={loop.reviewId} className="list-none">
-              <ReviewLoopCard loop={loop} onOpenDetail={openStructuredDetail} />
-            </li>
-          ))}
-        {(view?.pipelineRuns ?? [])
-          .filter((pipeline) => !anchoredPipelines.has(pipeline.pipelineId))
-          .map((pipeline) => (
-            <li key={pipeline.pipelineId} className="list-none">
-              <PipelineCard pipeline={pipeline} onOpenDetail={openStructuredDetail} />
-            </li>
-          ))}
         {view?.compaction && afterLast(messages.at(-1)?.seq ?? 0, view.compaction) && (
           <li className="list-none">
             <CompactionMark summary={view.compaction.summary} />
@@ -869,15 +740,7 @@ export function MessageStream({
               <OmissionNote />
             </li>
           )}
-        {liveTeamChange?.team !== undefined && (
-          <li className="list-none">
-            <TeamSwitchDivider
-              name={localized(liveTeamChange.team.name, i18n.language, liveTeamChange.team.teamId)}
-              version={liveTeamChange.team.version}
-            />
-          </li>
-        )}
-        {liveTeamChange === undefined && liveSwitch && (
+        {liveSwitch && (
           <li className="list-none">
             <AgentSwitchDivider name={liveSwitch.name} version={liveSwitch.version} />
           </li>

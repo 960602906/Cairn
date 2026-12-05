@@ -48,7 +48,6 @@ import {
   type PlanDocument,
   type PlanStepStatus,
   type SessionStatus,
-  type SessionTeamBinding,
   type TaskListSource,
   type TokenUsage,
   type ToolCall,
@@ -68,15 +67,7 @@ export interface SessionInfo {
   readonly model: ModelRef | undefined
   /** 本会话的思考强度（下一轮起）；没有设置时用模型配置里的默认值。 */
   readonly thinkingLevel: ReasoningEffort | undefined
-  /** 绑定的团队模板（多 Agent 协作 §15）；普通 Agent 会话为 undefined。 */
-  readonly team: SessionTeamBinding | undefined
   readonly createdAt: number
-}
-
-/** 一次团队绑定的变化（`session.team.changed`）；`team` 为 undefined 表示回到普通 Agent。 */
-export interface TeamChangeView {
-  readonly seq: number
-  readonly team: SessionTeamBinding | undefined
 }
 
 interface MessageMeta {
@@ -255,52 +246,6 @@ export interface MemoryProposalView {
   /** 提议它的运行；界面用它把提议归到对应的轮次。 */
   readonly runId: string
   readonly createdAt: number
-}
-
-/** 审查循环的一轮（`team.review.round`，M7-07）。 */
-export interface ReviewRoundView {
-  readonly round: number
-  readonly makerRunId: string
-  readonly checkerRunId: string
-  readonly verdict: 'pass' | 'revise'
-  readonly feedback?: string
-}
-
-/**
- * 一段审查循环（M7-07）：`rounds` 记录每轮的 maker / checker，`status` 在
- * `team.review.completed` 后出现。界面按 `turnId` 把它挂到对应的轮次。
- */
-export interface ReviewLoopView {
-  readonly reviewId: string
-  readonly runId: string
-  readonly turnId: string | undefined
-  readonly seq: number
-  readonly rounds: readonly ReviewRoundView[]
-  readonly status: 'passed' | 'exhausted' | 'failed' | 'stopped' | 'limit_reached' | undefined
-  readonly summary: string | undefined
-}
-
-/** pipeline 的一个阶段（`team.pipeline.stage`，M7-08）。 */
-export interface PipelineStageView {
-  readonly stage: string
-  readonly agentRunId: string
-  readonly status: 'completed' | 'failed' | 'aborted' | 'needs_input' | 'limit_reached'
-  readonly summary?: string
-}
-
-/**
- * 一条流水线（M7-08）：阶段按完成顺序记录，`status` / `skipped` 在
- * `team.pipeline.completed` 后出现。界面按 `turnId` 把它挂到对应的轮次。
- */
-export interface PipelineView {
-  readonly pipelineId: string
-  readonly runId: string
-  readonly turnId: string | undefined
-  readonly seq: number
-  readonly stages: readonly PipelineStageView[]
-  readonly status: 'completed' | 'failed' | 'stopped' | 'limit_reached' | undefined
-  readonly skipped: readonly string[]
-  readonly summary: string | undefined
 }
 
 /** 会话的一个检查点（`checkpoint.created`，M2-08 的检查点分隔线与历史菜单）。 */
@@ -577,11 +522,6 @@ export interface SessionView {
    */
   readonly toolOutputOmitted?: { readonly seq: number }
   /**
-   * 团队绑定的变化（M7-09），按 seq 顺序；界面只在下一条消息上方显示最后一条，
-   * 连续的相同绑定合并不重复记录。开场前的绑定没有“切换”含义，不显示。
-   */
-  readonly teamChanges?: readonly TeamChangeView[]
-  /**
    * 最新的会话要点（M3-04）。只来自 `session.brief.updated`，不放进 `messages`。
    * 后面的轮次不会清掉它；空内容表示用户把它清空了。
    */
@@ -602,9 +542,6 @@ export interface SessionView {
   readonly delegations: readonly DelegationView[]
   /** 等待用户确认的记忆提议（M7-03），按提议顺序；确认、忽略或删除后移除。 */
   readonly memoryProposals: readonly MemoryProposalView[]
-  readonly reviewLoops: readonly ReviewLoopView[]
-  /** 会话里执行过的流水线（M7-08），按发生顺序。 */
-  readonly pipelineRuns: readonly PipelineView[]
   /** 由事件记录的会话产物元信息（ADR-0059）；有写入后出现，按路径去重保留最新项。 */
   readonly artifacts?: readonly ArtifactRecordView[]
 }
@@ -694,8 +631,6 @@ export function createSessionView(sessionId: string): SessionView {
     openGoalId: undefined,
     delegations: [],
     memoryProposals: [],
-    reviewLoops: [],
-    pipelineRuns: [],
   }
 }
 
@@ -966,7 +901,6 @@ function apply(view: SessionView, event: PersistedEvent): SessionView | undefine
           title,
           model,
           thinkingLevel: undefined,
-          team: undefined,
           createdAt: event.ts,
         },
       }
@@ -975,22 +909,6 @@ function apply(view: SessionView, event: PersistedEvent): SessionView | undefine
       return view.info ? { ...view, info: { ...view.info, title: event.payload.title } } : undefined
     case 'session.model.changed':
       return view.info ? { ...view, info: { ...view.info, model: event.payload.model } } : undefined
-    case 'session.team.changed': {
-      if (!view.info) return undefined
-      const team = event.payload.team
-      const previous = view.teamChanges?.at(-1)?.team
-      const unchanged =
-        previous === undefined || team === undefined
-          ? previous === team
-          : previous.teamId === team.teamId && previous.version === team.version
-      return {
-        ...view,
-        info: { ...view.info, team },
-        ...(unchanged
-          ? {}
-          : { teamChanges: [...(view.teamChanges ?? []), { seq: event.seq, team }] }),
-      }
-    }
     case 'session.thinkingLevel.changed':
       return view.info
         ? { ...view, info: { ...view.info, thinkingLevel: event.payload.thinkingLevel } }
@@ -1430,146 +1348,6 @@ function apply(view: SessionView, event: PersistedEvent): SessionView | undefine
         ],
       }
     }
-    case 'team.review.round': {
-      const { reviewId, round, makerRunId, checkerRunId, verdict, feedback } = event.payload
-      const entry: ReviewRoundView = {
-        round,
-        makerRunId,
-        checkerRunId,
-        verdict,
-        ...(feedback === undefined ? {} : { feedback }),
-      }
-      const existing = view.reviewLoops.find((item) => item.reviewId === reviewId)
-      if (existing) {
-        if (existing.rounds.some((item) => item.round === round)) return undefined
-        return {
-          ...view,
-          reviewLoops: view.reviewLoops.map((item) =>
-            item.reviewId === reviewId ? { ...item, rounds: [...item.rounds, entry] } : item,
-          ),
-        }
-      }
-      return {
-        ...view,
-        reviewLoops: [
-          ...view.reviewLoops,
-          {
-            reviewId,
-            runId: event.runId,
-            turnId: event.turnId,
-            seq: event.seq,
-            rounds: [entry],
-            status: undefined,
-            summary: undefined,
-          },
-        ],
-      }
-    }
-    case 'team.review.completed': {
-      const { reviewId, status, summary } = event.payload
-      const completed = (item: ReviewLoopView): ReviewLoopView => ({
-        ...item,
-        status,
-        ...(summary === undefined ? {} : { summary }),
-      })
-      const existing = view.reviewLoops.find((item) => item.reviewId === reviewId)
-      if (existing) {
-        return {
-          ...view,
-          reviewLoops: view.reviewLoops.map((item) =>
-            item.reviewId === reviewId ? completed(item) : item,
-          ),
-        }
-      }
-      // 第一轮就失败（maker 或 checker 没拿到判定）时不会发出轮次事件，完成事件要能补出这段循环。
-      return {
-        ...view,
-        reviewLoops: [
-          ...view.reviewLoops,
-          completed({
-            reviewId,
-            runId: event.runId,
-            turnId: event.turnId,
-            seq: event.seq,
-            rounds: [],
-            status: undefined,
-            summary: undefined,
-          }),
-        ],
-      }
-    }
-
-    case 'team.pipeline.stage': {
-      const { pipelineId, stage, agentRunId, status, summary } = event.payload
-      const entry: PipelineStageView = {
-        stage,
-        agentRunId,
-        status,
-        ...(summary === undefined ? {} : { summary }),
-      }
-      const existing = view.pipelineRuns.find((item) => item.pipelineId === pipelineId)
-      if (existing) {
-        if (existing.stages.some((item) => item.stage === stage)) return undefined
-        return {
-          ...view,
-          pipelineRuns: view.pipelineRuns.map((item) =>
-            item.pipelineId === pipelineId ? { ...item, stages: [...item.stages, entry] } : item,
-          ),
-        }
-      }
-      return {
-        ...view,
-        pipelineRuns: [
-          ...view.pipelineRuns,
-          {
-            pipelineId,
-            runId: event.runId,
-            turnId: event.turnId,
-            seq: event.seq,
-            stages: [entry],
-            status: undefined,
-            skipped: [],
-            summary: undefined,
-          },
-        ],
-      }
-    }
-    case 'team.pipeline.completed': {
-      const { pipelineId, status, skipped, summary } = event.payload
-      const completed = (item: PipelineView): PipelineView => ({
-        ...item,
-        status,
-        skipped,
-        ...(summary === undefined ? {} : { summary }),
-      })
-      const existing = view.pipelineRuns.find((item) => item.pipelineId === pipelineId)
-      if (existing) {
-        return {
-          ...view,
-          pipelineRuns: view.pipelineRuns.map((item) =>
-            item.pipelineId === pipelineId ? completed(item) : item,
-          ),
-        }
-      }
-      // 一个阶段都没跑（例如阶段列表非法）时补出这条流水线，界面仍能看到失败原因。
-      return {
-        ...view,
-        pipelineRuns: [
-          ...view.pipelineRuns,
-          completed({
-            pipelineId,
-            runId: event.runId,
-            turnId: event.turnId,
-            seq: event.seq,
-            stages: [],
-            status: undefined,
-            skipped: [],
-            summary: undefined,
-          }),
-        ],
-      }
-    }
-
     // 确认、忽略、删除都会让提议从界面上消失；`auto` 写入只有 accepted，没有提议可移除。
     case 'memory.accepted':
     case 'memory.rejected':
@@ -2053,12 +1831,6 @@ function rewindView(view: SessionView, event: EventEnvelope<'conversation.rewoun
   const taskLists = keep(beforeSeq(view.taskLists), (list) =>
     isRemovedTurn(list.turnId, removedTurns),
   )
-  const reviewLoops = keep(beforeSeq(view.reviewLoops), (loop) =>
-    isRemovedTurn(loop.turnId, removedTurns),
-  )
-  const pipelineRuns = keep(beforeSeq(view.pipelineRuns), (pipeline) =>
-    isRemovedTurn(pipeline.turnId, removedTurns),
-  )
   const delegations = keep(
     view.delegations,
     (delegation) =>
@@ -2078,7 +1850,6 @@ function rewindView(view: SessionView, event: EventEnvelope<'conversation.rewoun
     agentsMd: _agentsMd,
     compaction: _compaction,
     toolOutputOmitted: _omitted,
-    teamChanges: _teamChanges,
     ...rest
   } = view
   return {
@@ -2098,17 +1869,12 @@ function rewindView(view: SessionView, event: EventEnvelope<'conversation.rewoun
     taskLists,
     delegations,
     memoryProposals,
-    reviewLoops,
-    pipelineRuns,
     crash: undefined,
     ...(view.compaction !== undefined && view.compaction.seq < fromSeq
       ? { compaction: view.compaction }
       : {}),
     ...(view.toolOutputOmitted !== undefined && view.toolOutputOmitted.seq < fromSeq
       ? { toolOutputOmitted: view.toolOutputOmitted }
-      : {}),
-    ...(view.teamChanges !== undefined && view.teamChanges.some((change) => change.seq < fromSeq)
-      ? { teamChanges: view.teamChanges.filter((change) => change.seq < fromSeq) }
       : {}),
   }
 }

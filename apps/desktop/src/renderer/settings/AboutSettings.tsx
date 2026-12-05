@@ -22,7 +22,6 @@ const PRODUCT_HIGHLIGHT_KEYS = [
   'about.product.items.multiModel',
   'about.product.items.extensible',
   'about.product.items.memory',
-  'about.product.items.collaboration',
   'about.product.items.observable',
   'about.product.items.autofix',
   'about.product.items.slashCommands',

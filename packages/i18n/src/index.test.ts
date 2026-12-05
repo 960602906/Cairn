@@ -13,15 +13,7 @@ import {
 describe('resources', () => {
   it('支持中文与英文（ADR-0013），按命名空间拆分', () => {
     expect(SUPPORTED_LOCALES).toEqual(['zh-CN', 'en-US'])
-    expect(NAMESPACES).toEqual([
-      'common',
-      'session',
-      'settings',
-      'agents',
-      'teams',
-      'onboarding',
-      'errors',
-    ])
+    expect(NAMESPACES).toEqual(['common', 'session', 'settings', 'agents', 'onboarding', 'errors'])
     for (const locale of SUPPORTED_LOCALES) {
       expect(Object.keys(RESOURCES[locale]).sort()).toEqual([...NAMESPACES].sort())
     }
@@ -279,18 +271,6 @@ describe('translateError', () => {
       'providers.catalog.changed',
       'providers.catalog.unsupported_version',
       'providers.catalog.already_installed',
-      'teams.plugin.invalid',
-      'teams.plugin.unsupported_version',
-      'teams.plugin.too_large',
-      'teams.plugin.duplicate',
-      'teams.plugin.not_found',
-      'teams.plugin.unsupported_type',
-      'teams.catalog.unreachable',
-      'teams.catalog.invalid',
-      'teams.catalog.not_found',
-      'teams.catalog.changed',
-      'teams.catalog.unsupported_version',
-      'teams.catalog.already_installed',
       'agents.plugin.invalid',
       'agents.plugin.unsupported_version',
       'agents.plugin.too_large',
@@ -322,11 +302,6 @@ describe('translateError', () => {
       'autofix.push_denied',
       'autofix.push_failed',
       'agent.no_draft',
-      'team.not_found',
-      'team.no_draft',
-      'team.invalid',
-      'team.readonly',
-      'team.unavailable',
       'update.not_packaged',
       'update.disabled_by_env',
       'update.platform_unsupported',

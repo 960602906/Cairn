@@ -16,6 +16,7 @@ import {
   Sparkles,
 } from 'lucide-react'
 import { useState } from 'react'
+import { PluginIconImage, usePluginIconUrl } from './plugin-icon.js'
 import { cn } from '../ui/index.js'
 
 const ICONS = {
@@ -51,8 +52,10 @@ export function AgentAvatar({
   const [imageBroken, setImageBroken] = useState(false)
   const colorClass = COLORS[color ?? 'agent-blue'] ?? COLORS['agent-blue']
   const glyphSize = Math.round(size * 0.52)
+  // https 图标由主进程取回成 data:（CSP 不允许直接加载远程图片）；data: 图标原样使用。
+  const iconUrl = usePluginIconUrl(icon && isIconUrl(icon) ? { icon } : undefined)
 
-  if (icon && isIconUrl(icon) && !imageBroken) {
+  if (iconUrl !== undefined && !imageBroken) {
     return (
       <span
         aria-hidden
@@ -63,10 +66,8 @@ export function AgentAvatar({
           className,
         )}
       >
-        <img
-          src={icon}
-          alt=""
-          draggable={false}
+        <PluginIconImage
+          url={iconUrl}
           onError={() => setImageBroken(true)}
           style={{ width: glyphSize, height: glyphSize }}
           className="object-contain"

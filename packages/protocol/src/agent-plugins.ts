@@ -66,21 +66,3 @@ export const AgentPluginSkipped = z.object({
   code: z.string().min(1),
 })
 export type AgentPluginSkipped = z.infer<typeof AgentPluginSkipped>
-
-/** 官方目录中的 Agent 插件项（图标已解析）。 */
-export const AgentCatalogItem = z.object({
-  id: AgentPluginId,
-  name: LocalizedText,
-  author: z.string().min(1).max(80).optional(),
-  source: z.enum(['official', 'third-party']),
-  description: z.string().max(280).optional(),
-  version: z.string().max(32).optional(),
-  homepage: z
-    .string()
-    .max(2048)
-    .regex(/^https:\/\/[^\s/?#@]+(?:[/?#]\S*)?$/i)
-    .optional(),
-  /** 已解析的目录图标（https/data）或 `agent.icon` 令牌。 */
-  icon: z.string().max(2048).optional(),
-})
-export type AgentCatalogItem = z.infer<typeof AgentCatalogItem>

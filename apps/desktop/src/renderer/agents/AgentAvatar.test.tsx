@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
-import { render } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { render, waitFor } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import type { MainApi } from '../api.js'
+import { createSessionStore } from '../session-store.js'
+import { SessionStoreProvider } from '../store-context.js'
 import { AGENT_COLOR_NAMES, AGENT_ICON_NAMES, AgentAvatar } from './AgentAvatar.js'
 
-const iconUrl = 'https://cdn.example/agent.png'
+const iconUrl = 'data:image/png;base64,iVBORw0KGgo='
 
 describe('AgentAvatar', () => {
   it('renders default icon when none provided', () => {
@@ -33,6 +36,25 @@ describe('AgentAvatar', () => {
     expect(img).toBeTruthy()
     expect(container.firstElementChild?.className).toContain('bg-ok-soft')
     expect(container.querySelector('svg')).toBeNull()
+  })
+
+  it('resolves remote catalog icons through the main process', async () => {
+    const api = {
+      request: vi.fn(async (method: string) =>
+        method === 'providerIcon.resolve' ? { dataUrl: iconUrl } : {},
+      ),
+      on: () => () => {},
+    }
+    const store = createSessionStore(api as unknown as MainApi)
+    const { container } = render(
+      <SessionStoreProvider store={store}>
+        <AgentAvatar icon="https://cdn.example/agent.png" />
+      </SessionStoreProvider>,
+    )
+    await waitFor(() => expect(container.querySelector(`img[src="${iconUrl}"]`)).toBeTruthy())
+    expect(api.request).toHaveBeenCalledWith('providerIcon.resolve', {
+      icon: 'https://cdn.example/agent.png',
+    })
   })
 
   it('renders official plugin icon tokens', () => {

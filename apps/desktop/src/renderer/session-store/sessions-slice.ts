@@ -46,7 +46,6 @@ export type SessionsActionKeys =
   | 'abandonPlan'
   | 'abort'
   | 'setSessionAgent'
-  | 'setSessionTeam'
 
 export interface SubscriptionController {
   readonly isSubscribed: (sessionId: string) => boolean
@@ -432,11 +431,6 @@ export function createSessionsSlice(
       }))
       writeRecentAgents(get().recentAgents)
       return true
-    },
-
-    async setSessionTeam(sessionId, teamId) {
-      const done = await run(() => api.request('session.setTeam', { sessionId, teamId }))
-      return done !== undefined
     },
   }
 

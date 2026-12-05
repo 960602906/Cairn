@@ -17,12 +17,10 @@ import {
   PinOff,
   Trash2,
   TriangleAlert,
-  UsersRound,
 } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ProjectSummary, SessionStatus, SessionSummary } from '@cairn/protocol'
-import { localized } from './agents/model.js'
 import { FolderTypeIcon } from './file-icons.js'
 import { lastSegment } from './paths.js'
 import { statusPresentation, TONE_DOT } from './status-presentation.js'
@@ -141,7 +139,7 @@ export function SessionItem({
   readonly active: boolean
   readonly onSelect: () => void
 }) {
-  const { t, i18n } = useTranslation('session')
+  const { t } = useTranslation('session')
   const { t: tc } = useTranslation()
   const renameSession = useSessionStore((s) => s.renameSession)
   const setSessionPinned = useSessionStore((s) => s.setSessionPinned)
@@ -150,7 +148,6 @@ export function SessionItem({
   const archiveSession = useSessionStore((s) => s.archiveSession)
   const unarchiveSession = useSessionStore((s) => s.unarchiveSession)
   const deleteSession = useSessionStore((s) => s.deleteSession)
-  const teams = useSessionStore((s) => s.teams)
   const [renaming, setRenaming] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
@@ -182,14 +179,6 @@ export function SessionItem({
   const pinned = session.pinned === true
   const title = session.title === '' ? t('title.untitled') : session.title
   const time = formatSessionTime(session.updatedAt, t('list.yesterday'))
-  const boundTeam = session.team
-  // 模板改名后按列表里的最新名称显示；列表还没读回或已不可用时用绑定时的名称。
-  const latestTeam =
-    boundTeam === undefined ? undefined : teams?.find((item) => item.teamId === boundTeam.teamId)
-  const teamName =
-    boundTeam === undefined
-      ? undefined
-      : localized(latestTeam?.name ?? boundTeam.name, i18n.language, boundTeam.teamId)
 
   if (renaming) {
     return (
@@ -237,12 +226,6 @@ export function SessionItem({
           <span className="shrink-0 text-muted" title={t('item.scheduled')}>
             <CalendarClock aria-hidden className="size-3" />
             <span className="sr-only">{t('item.scheduled')}</span>
-          </span>
-        )}
-        {teamName !== undefined && (
-          <span className="shrink-0 text-accent" title={t('item.team', { name: teamName })}>
-            <UsersRound aria-hidden className="size-3" />
-            <span className="sr-only">{t('item.team', { name: teamName })}</span>
           </span>
         )}
         {pinned && (

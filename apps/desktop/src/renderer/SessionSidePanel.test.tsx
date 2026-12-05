@@ -744,7 +744,6 @@ describe('SessionSidePanel', () => {
         title: 'Session',
         model: undefined,
         thinkingLevel: undefined,
-        team: undefined,
         createdAt: 1,
       },
     }

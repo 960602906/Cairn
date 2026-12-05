@@ -99,16 +99,8 @@ export function reduceInto(
       if (session.sessionId !== sessionId) return session
       const status = displayStatus({ awaitingTurn }, view)
       const title = view.info ? view.info.title : session.title
-      const team = view.info?.team
-      if (
-        session.status === status &&
-        session.title === title &&
-        session.team?.teamId === team?.teamId &&
-        session.team?.version === team?.version
-      )
-        return session
-      const { team: _team, ...rest } = session
-      return { ...rest, status, title, ...(team ? { team } : {}) }
+      if (session.status === status && session.title === title) return session
+      return { ...session, status, title }
     }),
   }
 }
@@ -133,13 +125,10 @@ export function createInitialSessionState(): SessionState {
     providerPlugins: undefined,
     themePlugins: undefined,
     agentPlugins: undefined,
-    teamPlugins: undefined,
     appInfo: undefined,
     updateStatus: undefined,
     error: undefined,
     agents: [],
-    // 还没读回来；`undefined` 与“确实没有模板”区分开，新对话页据此决定是否清掉记住的选择。
-    teams: undefined,
     recentAgents: readRecentAgents(),
     inspections: {},
     activity: undefined,

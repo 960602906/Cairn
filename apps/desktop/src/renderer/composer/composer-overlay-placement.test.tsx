@@ -9,7 +9,7 @@ import { type ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { I18nextProvider } from 'react-i18next'
 import { createI18n } from '@cairn/i18n'
-import type { AgentSummary, AgentTeamSummary } from '@cairn/protocol'
+import type { AgentSummary } from '@cairn/protocol'
 import { AgentPicker } from '../agents/AgentPicker.js'
 import type { MainApi } from '../api.js'
 import { createSessionStore } from '../session-store.js'
@@ -35,22 +35,6 @@ const agent = (agentId: string, name: string, extra: Partial<AgentSummary> = {})
   modelMode: 'inherit',
   updatedAt: 1,
   ...extra,
-})
-
-const team = (overrides: Partial<AgentTeamSummary> = {}): AgentTeamSummary => ({
-  teamId: 'user.team-1',
-  source: 'user',
-  name: { 'zh-CN': '文档写作小组', 'en-US': 'Docs' },
-  description: {},
-  pattern: 'delegate',
-  coordinator: 'builtin.coder',
-  memberCount: 2,
-  archived: false,
-  status: 'published',
-  version: 1,
-  hasDraft: false,
-  updatedAt: 1,
-  ...overrides,
 })
 
 /** Mirrors NewSession: clipped shell with a vertically centered composer strip. */
@@ -80,7 +64,7 @@ function BottomComposerShell({ children }: { readonly children: ReactNode }) {
   )
 }
 
-function agentPickerStore(teams: AgentTeamSummary[] = []) {
+function agentPickerStore() {
   const request = vi.fn(async () => ({}))
   const api = {
     ready: () => Promise.resolve(),
@@ -96,7 +80,6 @@ function agentPickerStore(teams: AgentTeamSummary[] = []) {
       agent('builtin.explorer', '代码探索员'),
       agent('builtin.test', '测试补全员'),
     ],
-    teams,
     recentAgents: [],
   })
   return { store, request }
@@ -122,12 +105,8 @@ function overlayRoot(node: Element | null): Element | null {
 
 describe('composer overlay placement', () => {
   it('renders the agent picker menu in a portal outside the clipped centered shell', async () => {
-    const { store } = agentPickerStore([
-      team(),
-      team({ teamId: 'user.team-2', name: { 'zh-CN': '探索与实现' } }),
-    ])
+    const { store } = agentPickerStore()
     const onManage = vi.fn()
-    const onManageTeams = vi.fn()
     render(
       <I18nextProvider i18n={createI18n('zh-CN')}>
         <SessionStoreProvider store={store}>
@@ -135,7 +114,6 @@ describe('composer overlay placement', () => {
             <AgentPicker
               agent={{ id: 'builtin.coder', version: 1 }}
               onManage={onManage}
-              onManageTeams={onManageTeams}
               onSelect={() => {}}
             />
           </CenteredComposerShell>
@@ -144,7 +122,7 @@ describe('composer overlay placement', () => {
     )
     const shell = screen.getByTestId('clip-shell')
     await userEvent.click(screen.getByRole('button', { name: /^切换 Agent：/ }))
-    const listbox = await screen.findByRole('listbox', { name: '选择 Agent 或团队' })
+    const listbox = await screen.findByRole('listbox', { name: '选择 Agent' })
     expect(shell.contains(listbox)).toBe(false)
     expect(
       listbox.closest('[class*="max-h-[var(--radix-popper-available-height)]"]'),
@@ -172,7 +150,7 @@ describe('composer overlay placement', () => {
   })
 
   it('scrolls inside the agent list when vertical space is tight', async () => {
-    const { store } = agentPickerStore([team()])
+    const { store } = agentPickerStore()
     render(
       <I18nextProvider i18n={createI18n('zh-CN')}>
         <SessionStoreProvider store={store}>
@@ -183,7 +161,7 @@ describe('composer overlay placement', () => {
       </I18nextProvider>,
     )
     await userEvent.click(screen.getByRole('button', { name: /^切换 Agent：/ }))
-    const listbox = await screen.findByRole('listbox', { name: '选择 Agent 或团队' })
+    const listbox = await screen.findByRole('listbox', { name: '选择 Agent' })
     const panel = overlayRoot(listbox)
     expect(panel).not.toBeNull()
     ;(panel as HTMLElement).style.setProperty('--radix-popper-available-height', '180px')

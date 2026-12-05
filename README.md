@@ -39,7 +39,6 @@ Cairn 是一个**本地优先**的编程桌面 Agent。选择本地项目目录�
 - **多模型**：支持 Anthropic、OpenAI、Gemini 三种协议格式，可配置自定义 `baseUrl`；DeepSeek 等兼容服务走 OpenAI 格式。
 - **可扩展**：内置工具、Skills、MCP 服务、自定义 Agent、委派与隔离工作区进入同一套工具注册表。
 - **记得住**：Agent 能跨会话记住项目约定与偏好，条目按本会话 / 本项目 / 所有项目严格隔离，默认由你确认后才写入，可随时编辑或删除。
-- **可协作**：常用的多 Agent 协作可以存成团队模板，支持 maker/checker 审查循环与固定阶段流水线，模板和 Agent 一样有版本与发布状态。
 - **可观测**：活动中心、后台命令、运行检查器与上下文用量，便于理解 Agent 在做什么、花了多少上下文。
 - **能自愈**：监视 PR 的 CI、合并冲突与新评审意见，自动开修复会话，在独立 worktree 里改代码、验证并推送到 PR 分支；不合并、不强制推送，次数用尽后停止并通知。
 - **可定时**：按 Cron 或一次性时间在应用内自动发起无人值守会话，也可在对话中经审批创建和管理任务；默认只读，应用关闭期间不补跑。
@@ -54,8 +53,6 @@ Cairn 是一个**本地优先**的编程桌面 Agent。选择本地项目目录�
 | <img src="docs/images/commands-light.png" alt="输入框里的内置 / 指令面板" width="100%"> | <img src="docs/images/help-light.png" alt="用 /help 查看全部指令与快捷键" width="100%"> |
 | **模型供应商** | **深色主题** |
 | <img src="docs/images/settings-providers-light.png" alt="单栏的供应商与模型列表" width="100%"> | <img src="docs/images/chat-dark.png" alt="深色主题下的对话" width="100%"> |
-| **团队模板** | **团队对话** |
-| <img src="docs/images/team-picker.png" alt="选择团队模板" width="100%"> | <img src="docs/images/team-chat.png" alt="团队模式下的对话，成员带头像与名字" width="100%"> |
 
 > 对话截图由 DeepSeek 模型实际生成，仅用于展示界面；实际内容取决于你配置的模型。
 

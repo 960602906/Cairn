@@ -21,7 +21,6 @@ import {
   Palette,
   PanelLeftClose,
   ShieldCheck,
-  UsersRound,
 } from 'lucide-react'
 import { useEffect, type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -38,14 +37,12 @@ import { ProvidersSettings } from './ProvidersSettings.js'
 import { McpGlyph, SkillGlyph } from './SettingIcons.js'
 import { ScheduledTasksSettings } from './ScheduledTasksSettings.js'
 import { SkillsSettings } from './SkillsSettings.js'
-import { TeamsSettings } from './TeamsSettings.js'
 import { TITLE_BAR_INSET } from '../layout/WindowControls.js'
 
 export type SettingsSection =
   | 'general'
   | 'archived'
   | 'agents'
-  | 'teams'
   | 'scheduled'
   | 'providers'
   | 'skills'
@@ -75,7 +72,6 @@ const GROUPS: readonly {
     group: 'modelCapabilities',
     sections: [
       { id: 'agents', icon: <Bot /> },
-      { id: 'teams', icon: <UsersRound /> },
       { id: 'scheduled', icon: <CalendarClock /> },
       { id: 'providers', icon: <Cpu /> },
       { id: 'skills', icon: <SkillGlyph /> },
@@ -289,7 +285,6 @@ export function SettingsContent({
           {section === 'general' && <GeneralSettings />}
           {section === 'archived' && <ArchivedSessionsSettings />}
           {section === 'agents' && <AgentsSettings />}
-          {section === 'teams' && <TeamsSettings />}
           {section === 'scheduled' && <ScheduledTasksSettings />}
           {section === 'providers' && <ProvidersSettings />}
           {section === 'skills' && (

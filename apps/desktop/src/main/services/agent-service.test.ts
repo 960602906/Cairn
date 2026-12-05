@@ -1139,7 +1139,7 @@ describe('agent-service defaults and edge paths', () => {
   })
 })
 
-describe('agent-service coder delegation vs team imports', () => {
+describe('agent-service coder delegation vs legacy imports', () => {
   const emptyPlugins = {
     list: () => ({ plugins: [] as { id: string }[] }),
     get: () => undefined,
@@ -1147,7 +1147,7 @@ describe('agent-service coder delegation vs team imports', () => {
   } as NonNullable<AgentServiceOptions['plugins']>
 
   const importOfficialAgents = (
-    service: ReturnType<typeof setup>['service'],
+    storage: ReturnType<typeof setup>['storage'],
     ids: string[] = [
       OFFICIAL_AGENT_EXPLORER_ID,
       OFFICIAL_AGENT_REVIEWER_ID,
@@ -1156,13 +1156,27 @@ describe('agent-service coder delegation vs team imports', () => {
   ) => {
     for (const { id, fields } of officialAgentTemplates()) {
       if (!ids.includes(id)) continue
-      service.importPublishedFromPlugin({ agentId: id, fields })
+      storage.agents.create({ agentId: id, source: 'imported' })
+      storage.agents.addVersion({
+        agentId: id,
+        version: 1,
+        definition: {
+          id,
+          version: 1,
+          source: 'imported',
+          status: 'published',
+          ...fields,
+          createdAt: 0,
+          updatedAt: 0,
+          schemaVersion: 1,
+        },
+      })
     }
   }
 
-  it('enables builtin coder delegation from team-imported official agents without agent plugins', () => {
-    const { service } = setup({ plugins: emptyPlugins })
-    importOfficialAgents(service)
+  it('enables builtin coder delegation from legacy imported official agents without agent plugins', () => {
+    const { service, storage } = setup({ plugins: emptyPlugins })
+    importOfficialAgents(storage)
     const coder = service.get({ agentId: BUILTIN_CODER_ID }).published!
     expect(coder.delegation).toMatchObject({
       enabled: true,
@@ -1175,8 +1189,8 @@ describe('agent-service coder delegation vs team imports', () => {
     expect(service.definition({ id: BUILTIN_CODER_ID, version: 1 })?.delegation?.enabled).toBe(true)
   })
 
-  it('merges plugin ids with published imported official agents for delegation', () => {
-    const { service } = setup({
+  it('merges plugin ids with published legacy imported official agents for delegation', () => {
+    const { service, storage } = setup({
       plugins: {
         list: () => ({ plugins: [{ id: OFFICIAL_AGENT_EXPLORER_ID }] }),
         get: (agentId) =>
@@ -1192,17 +1206,26 @@ describe('agent-service coder delegation vs team imports', () => {
         originOf: () => 'official' as const,
       } as NonNullable<AgentServiceOptions['plugins']>,
     })
-    service.importPublishedFromPlugin({
-      agentId: OFFICIAL_AGENT_REVIEWER_ID,
-      fields: officialAgentTemplates().find((t) => t.id === OFFICIAL_AGENT_REVIEWER_ID)!.fields,
-    })
+    importOfficialAgents(storage, [OFFICIAL_AGENT_REVIEWER_ID])
     const allowed = service.get({ agentId: BUILTIN_CODER_ID }).published?.delegation?.allowedAgents
     expect(allowed).toEqual([OFFICIAL_AGENT_EXPLORER_ID, OFFICIAL_AGENT_REVIEWER_ID])
   })
 
-  it('does not treat team-imported official ids as user-occupied', () => {
-    const { service } = setup({ plugins: emptyPlugins })
-    importOfficialAgents(service)
+  it('prefers an installed agent plugin over a legacy imported copy', () => {
+    const { service, storage } = setup()
+    importOfficialAgents(storage, [OFFICIAL_AGENT_EXPLORER_ID])
+    const listed = service
+      .list({})
+      .agents.filter((agent) => agent.agentId === OFFICIAL_AGENT_EXPLORER_ID)
+    expect(listed).toHaveLength(1)
+    expect(listed[0]?.source).toBe('official')
+    expect(service.get({ agentId: OFFICIAL_AGENT_EXPLORER_ID }).source).toBe('official')
+    expect(service.userAgentOccupied(OFFICIAL_AGENT_EXPLORER_ID)).toBe(false)
+  })
+
+  it('does not treat legacy imported official ids as user-occupied', () => {
+    const { service, storage } = setup({ plugins: emptyPlugins })
+    importOfficialAgents(storage)
     expect(service.userAgentOccupied(OFFICIAL_AGENT_EXPLORER_ID)).toBe(false)
     expect(service.userAgentOccupied(OFFICIAL_AGENT_REVIEWER_ID)).toBe(false)
     expect(service.userAgentOccupied(OFFICIAL_AGENT_TESTER_ID)).toBe(false)

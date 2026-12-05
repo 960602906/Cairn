@@ -1,13 +1,6 @@
 import type { Settings } from '@cairn/protocol'
 import { toError } from './helpers.js'
-import type {
-  Outcome,
-  ProviderPluginInstall,
-  SessionActions,
-  SliceContext,
-  TeamPluginInstall,
-  AgentPluginInstall,
-} from './types.js'
+import type { AgentPluginInstall, Outcome, SessionActions, SliceContext } from './types.js'
 
 export type SettingsActionKeys =
   | 'loadSettings'
@@ -25,35 +18,11 @@ export type SettingsActionKeys =
   | 'deleteCredential'
   | 'credentialStatus'
   | 'loadProviderPlugins'
-  | 'pickProviderPlugin'
-  | 'installProviderPlugin'
-  | 'removeProviderPlugin'
-  | 'loadProviderCatalog'
-  | 'previewCatalogPlugin'
-  | 'installCatalogPlugin'
-  | 'syncTeamCatalog'
-  | 'loadTeamCatalog'
-  | 'previewTeamCatalogPlugin'
-  | 'installTeamCatalogPlugin'
-  | 'pickTeamPlugin'
-  | 'installTeamPlugin'
   | 'loadAgentPlugins'
-  | 'loadTeamPlugins'
-  | 'syncAgentCatalog'
-  | 'loadAgentCatalog'
-  | 'previewAgentCatalogPlugin'
-  | 'installAgentCatalogPlugin'
   | 'pickAgentPlugin'
   | 'installAgentPlugin'
   | 'removeAgentPlugin'
-  | 'removeTeamPlugin'
   | 'loadThemePlugins'
-  | 'pickThemePlugin'
-  | 'installThemePlugin'
-  | 'removeThemePlugin'
-  | 'loadThemeCatalog'
-  | 'previewThemeCatalogPlugin'
-  | 'installThemeCatalogPlugin'
   | 'providerIcon'
   | 'shellOptions'
   | 'terminalOptions'
@@ -176,99 +145,6 @@ export function createSettingsSlice({
       return result
     },
 
-    pickProviderPlugin: async () => (await run(() => api.request('providerPlugin.pick', {})))?.path,
-
-    async installProviderPlugin(path, confirm) {
-      const outcome = await requestOutcome<ProviderPluginInstall>(() =>
-        api.request('providerPlugin.install', confirm ? { path, confirm } : { path }),
-      )
-      if (outcome.ok && outcome.result.installed) await get().loadProviderPlugins()
-      return outcome
-    },
-
-    loadProviderCatalog: (pin) =>
-      requestOutcome(() => api.request('providerCatalog.list', pin ? { pin } : {})),
-
-    previewCatalogPlugin: (id) =>
-      requestOutcome(() => api.request('providerCatalog.preview', { id })),
-
-    async installCatalogPlugin(id, sha256) {
-      const outcome = await requestOutcome(() =>
-        api.request('providerCatalog.install', { id, sha256 }),
-      )
-      if (outcome.ok) await get().loadProviderPlugins()
-      return outcome
-    },
-
-    async syncTeamCatalog() {
-      const outcome = await requestOutcome(() => api.request('teamCatalog.sync', {}))
-      if (outcome.ok) {
-        await get().refreshTeams(true)
-        await get().loadTeamPlugins()
-      }
-      return outcome
-    },
-
-    loadTeamCatalog: (pin) =>
-      requestOutcome(() => api.request('teamCatalog.list', pin ? { pin } : {})),
-
-    previewTeamCatalogPlugin: (id) =>
-      requestOutcome(() => api.request('teamCatalog.preview', { id })),
-
-    async installTeamCatalogPlugin(id, sha256) {
-      const outcome = await requestOutcome(() => api.request('teamCatalog.install', { id, sha256 }))
-      if (outcome.ok) {
-        await get().refreshTeams(true)
-        await get().loadTeamPlugins()
-      }
-      return outcome
-    },
-
-    pickTeamPlugin: async () => (await run(() => api.request('teamPlugin.pick', {})))?.path,
-
-    async installTeamPlugin(path, confirm) {
-      const outcome = await requestOutcome<TeamPluginInstall>(() =>
-        api.request('teamPlugin.install', confirm ? { path, confirm } : { path }),
-      )
-      if (outcome.ok && outcome.result.installed) {
-        await get().refreshTeams(true)
-        await get().loadTeamPlugins()
-      }
-      return outcome
-    },
-
-    async loadTeamPlugins() {
-      const result = await run(() => api.request('teamPlugin.list', {}))
-      if (result) set({ teamPlugins: result })
-      return result
-    },
-
-    async syncAgentCatalog() {
-      const outcome = await requestOutcome(() => api.request('agentCatalog.sync', {}))
-      if (outcome.ok) {
-        await get().refreshAgents({ includeArchived: true })
-        await get().loadAgentPlugins()
-      }
-      return outcome
-    },
-
-    loadAgentCatalog: (pin) =>
-      requestOutcome(() => api.request('agentCatalog.list', pin ? { pin } : {})),
-
-    previewAgentCatalogPlugin: (id) =>
-      requestOutcome(() => api.request('agentCatalog.preview', { id })),
-
-    async installAgentCatalogPlugin(id, sha256) {
-      const outcome = await requestOutcome<AgentPluginInstall>(() =>
-        api.request('agentCatalog.install', { id, sha256 }),
-      )
-      if (outcome.ok) {
-        await get().refreshAgents({ includeArchived: true })
-        await get().loadAgentPlugins()
-      }
-      return outcome
-    },
-
     async loadAgentPlugins() {
       const result = await run(() => api.request('agentPlugin.list', {}))
       if (result) set({ agentPlugins: result })
@@ -294,12 +170,6 @@ export function createSettingsSlice({
       return removed
     },
 
-    async removeTeamPlugin(id) {
-      const removed = (await run(() => api.request('teamPlugin.remove', { id }))) !== undefined
-      if (removed) await get().refreshTeams(true)
-      return removed
-    },
-
     providerIcon(source) {
       const key = JSON.stringify([source.icon, source.homepage, source.keysUrl, source.baseUrl])
       const cached = providerIcons.get(key)
@@ -312,51 +182,10 @@ export function createSettingsSlice({
       return pending
     },
 
-    async removeProviderPlugin(id) {
-      const removed = (await run(() => api.request('providerPlugin.remove', { id }))) !== undefined
-      if (removed) await get().loadProviderPlugins()
-      return removed
-    },
-
     async loadThemePlugins() {
       const result = await run(() => api.request('themePlugin.list', {}))
       if (result) set({ themePlugins: result })
       return result
-    },
-
-    pickThemePlugin: async () => (await run(() => api.request('themePlugin.pick', {})))?.path,
-
-    async installThemePlugin(path, confirm) {
-      const outcome = await requestOutcome(() =>
-        api.request('themePlugin.install', confirm ? { path, confirm } : { path }),
-      )
-      if (outcome.ok && outcome.result.installed) await get().loadThemePlugins()
-      return outcome
-    },
-
-    loadThemeCatalog: (pin) =>
-      requestOutcome(() => api.request('themeCatalog.list', pin ? { pin } : {})),
-
-    previewThemeCatalogPlugin: (id) =>
-      requestOutcome(() => api.request('themeCatalog.preview', { id })),
-
-    async installThemeCatalogPlugin(id, sha256) {
-      const outcome = await requestOutcome(() =>
-        api.request('themeCatalog.install', { id, sha256 }),
-      )
-      if (outcome.ok) await get().loadThemePlugins()
-      return outcome
-    },
-
-    async removeThemePlugin(id) {
-      const removed = (await run(() => api.request('themePlugin.remove', { id }))) !== undefined
-      if (removed) {
-        if (get().settings?.themePlugin?.startsWith(`${id}.`)) {
-          await get().updateSettings({ themePlugin: null })
-        }
-        await get().loadThemePlugins()
-      }
-      return removed
     },
 
     shellOptions: () => run(() => api.request('settings.shell', {})),

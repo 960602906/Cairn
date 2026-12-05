@@ -8,7 +8,6 @@ import path from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from './app.js'
 import { seedOfficialAgentPlugins } from './agent-plugin-seed.js'
-import { seedOfficialTeamPlugins } from './team-plugin-seed.js'
 import { converse, createSession, projectDir } from './session.js'
 
 const ARTIFACTS = path.resolve(
@@ -37,9 +36,8 @@ async function shot(window: Page, name: string) {
 }
 
 test('在新对话页与会话里选择 Agent', async ({ launch, userData }) => {
-  // 官方 Agent 与团队模板由插件提供（ADR-0055/0057）：e2e 离线种入，选择器内容才稳定。
+  // 官方 Agent 由插件提供（ADR-0057）：e2e 离线种入，选择器内容才稳定。
   seedOfficialAgentPlugins(userData)
-  seedOfficialTeamPlugins(userData)
   const { window } = await launch({ env: { CAIRN_RUNTIME: 'fake' } })
 
   // 新对话页：还没有会话，选择器显示默认 Agent。
@@ -55,12 +53,12 @@ test('在新对话页与会话里选择 Agent', async ({ launch, userData }) => 
   await trigger.click()
 
   const list = window.getByRole('listbox', { name: '选择 Agent' })
-  // 三个官方团队模板与四个 Agent（内置编程助手 + 三个官方插件）都已发布；
-  // 草稿与归档的不会出现（这里也没有）。
-  await expect(list.getByRole('option')).toHaveCount(7)
-  await expect(list.locator('[role="option"][data-kind="team"]')).toHaveCount(3)
-  await expect(list.getByRole('option', { name: /代码审查小组/ })).toBeVisible()
-  // 团队模板的副标题里也会出现主控名，这里只看单个 Agent 行。
+  // 四个 Agent（内置编程助手 + 三个官方插件）都已发布；草稿与归档的不会出现（这里也没有）。
+  await expect(list.getByRole('option')).toHaveCount(4)
+  // Coder 的「可委派给…代码审查员…」提示也会命中名称匹配；按插件 id 精确定位。
+  await expect(
+    list.locator('[role="option"][data-kind="agent"][id$="agent-reviewer"]'),
+  ).toBeVisible()
   await expect(
     list.locator('[role="option"][data-kind="agent"]').filter({ hasText: '编程助手' }),
   ).toHaveAttribute('aria-selected', 'true')
@@ -70,8 +68,8 @@ test('在新对话页与会话里选择 Agent', async ({ launch, userData }) => 
   const search = window.getByRole('combobox', { name: '搜索 Agent' })
   await expect(search).toBeFocused()
   await search.fill('审查')
-  // 代码审查员、代码审查小组，以及副标题含“只读审查”的只读分析流水线（P1-3 后内置团队改为只读）。
-  await expect(list.getByRole('option')).toHaveCount(3)
+  // 只有代码审查员命中。
+  await expect(list.getByRole('option')).toHaveCount(1)
   await search.fill('')
 
   // Coder 的「可委派给…代码审查员…」提示也会命中 hasText；按插件 id 精确点审查员。
@@ -95,7 +93,7 @@ test('在新对话页与会话里选择 Agent', async ({ launch, userData }) => 
   await window.getByRole('button', { name: '停止' }).click()
   await expect(runningTrigger).toBeEnabled()
 
-  // 最近使用的排在前面（同一组内；团队模板单独成组，不计入）。
+  // 最近使用的排在前面（同一组内）。
   await runningTrigger.click()
   await expect(list.locator('[role="option"][data-kind="agent"]').first()).toContainText(
     '代码审查员',

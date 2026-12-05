@@ -84,8 +84,8 @@ Cairn 是一个类似 Codex 的**编程类桌面 agent 应用**。用户选择�
 - 云端运行、多人协作、账号体系、计费。
 - 通用办公类任务，只聚焦编程（架构上不限制以后扩展）。
 - 插件市场（但保留 Skills、MCP 和工具注册的扩展点）。
-- 通用工作流与 DAG 编排：定时 Agent 运行已支持（ADR-0053），但自动修复只覆盖 PR 监视，
-  团队模板只执行固定阶段；不做多步依赖、失败重试编排与系统级后台调度。
+- 通用工作流与 DAG 编排：定时 Agent 运行已支持（ADR-0053），但自动修复只覆盖 PR 监视；
+  不做多步依赖、失败重试编排与系统级后台调度。
 - 向量检索与重排（RAG）；代码搜索先使用 ripgrep。
 - 交互式命令（需要用户在终端里输入的命令）。
 
@@ -242,7 +242,7 @@ interface EventEnvelope<T extends EventType = EventType> {
 
 | 分类 | 事件 | 说明 |
 |---|---|---|
-| 会话 | `session.created` `session.renamed` `session.team.changed` `session.crashed` `session.archived` | 生命周期；团队绑定记录所选模板与版本 |
+| 会话 | `session.created` `session.renamed` `session.crashed` `session.archived` | 生命周期 |
 | 运行 | `run.created` `run.state.changed` `run.disposed` `run.delegated` `run.child.completed` | 运行生命周期与委派 |
 | 步骤 | `step.started` `step.completed` | 每次模型调用的边界 |
 | 轮次 | `turn.started` `turn.completed` `turn.aborted` `turn.failed` | 一次任务的边界 |
@@ -251,7 +251,6 @@ interface EventEnvelope<T extends EventType = EventType> {
 | 审批 | `approval.requested` `approval.resolved` | 含决策来源（用户或规则） |
 | 改动 | `file.changed` | 引用改动记录 id，不内嵌文件内容 |
 | 检查点 | `checkpoint.created` `checkpoint.restored` | |
-| 团队协作 | `team.review.round` `team.review.completed` `team.pipeline.stage` `team.pipeline.completed` | 审查循环与流水线的进度、结局（M7-07、M7-08） |
 | 用量 | `usage.reported` | token 数、耗时 |
 | 其他 | `turn.limit_reached` `context.compacted` `model.fallback` `model.retry` `tool.cancelled` | 详见 Agent Runtime 设计第 12 节 |
 
@@ -468,9 +467,9 @@ interface ModelProfile {
 聚合平台与中转、本机运行分组，除上表外还有通义千问、Kimi、智谱 GLM / Z.ai、MiniMax、火山方舟、xAI、
 OpenRouter、SiliconFlow、Vercel AI Gateway、Ollama、LM Studio，预填地址、接口格式与兼容参数，用户只需
 填 Key。目录可由声明式的供应商插件（应用数据目录 `provider-plugins/` 下的 JSON 文件，见
-[供应商插件](dev/provider-plugins.md)）扩展，可以从文件或官方插件目录
-（`960602906/cairn-provider-plugins`）安装；“自定义”仍可接入任意兼容地址。目录项显示图标，默认是服务网站的
-图标（favicon），由主进程下载并缓存。
+[供应商插件](dev/provider-plugins.md)）扩展；插件文件放在应用数据目录的 `provider-plugins/` 下。
+官方插件目录与插件市场已于 2026-12-05 移除，待重新规划。“自定义”仍可接入任意兼容地址。目录项显示图标，
+默认是服务网站的图标（favicon），由主进程下载并缓存。
 
 ### 12.3 能力探测
 
@@ -793,6 +792,7 @@ Cairn/
 > M7 状态（2026-11-18）：M7-00～M7-09 已实施，跨会话记忆与团队模板（审查循环、流水线）
 > 全部落地；团队模板的桌面端编辑、版本回退、复制与归档在 M7 之后补齐
 > （[M7 验收报告](plan/m7-report.md) §5）。Agent / 团队试运行随后已从产品中移除。
+> 团队模板功能已于 2026-12-05 整体移除（ADR-0056 / ADR-0061 废弃，数据库表与迁移保留）。
 
 > M8 状态（2026-11-18）：M8-01～M8-05 已实施，自动修复随 0.1.2 beta 发布；0.1.4 起去掉设置页
 > 入口，改为会话内 `watch_pull_request` 开启监视、令牌静默解析
