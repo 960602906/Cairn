@@ -49,7 +49,6 @@ import {
   CompactionMark,
   LiveMessage,
   OmissionNote,
-  Reasoning,
   StreamMarks,
   TeamSwitchDivider,
   TurnActivityGroup,
@@ -62,7 +61,9 @@ import {
   groupHasActiveTools,
   groupMessages,
   isLastOfRunTurn,
+  isRootStreamLive,
   isStreamMessage,
+  liveAssistantParts,
   markBetween,
   NO_FOOTERS,
   NO_MESSAGES,
@@ -249,9 +250,6 @@ function Message({
       {showAgentBadge && agentDisplayName !== undefined && (
         <AgentBadgeHeader summary={agentSummary} displayName={agentDisplayName} />
       )}
-      {message.reasoning && message.reasoning.text.trim() !== '' && (
-        <Reasoning text={message.reasoning.text} />
-      )}
       <AssistantContent
         parts={message.content}
         resolvePaths={resolvePaths}
@@ -305,9 +303,12 @@ function ActivityGroupItem({
   turnCount,
   onOpenPlan,
   onOpenChanges,
+  resolvePaths,
   onOpenFile,
   onOpenStructuredDetail,
   onOpenRun,
+  liveReasoning,
+  thinkingPlaceholder = false,
 }: {
   readonly steps: readonly TurnActivityStep[]
   readonly view: SessionView
@@ -317,6 +318,8 @@ function ActivityGroupItem({
   readonly incomplete: boolean
   readonly isRunning: boolean
   readonly awaiting: ReadonlySet<string>
+  readonly liveReasoning?: string | undefined
+  readonly thinkingPlaceholder?: boolean
   readonly footer: TurnFooter | undefined
   readonly plans: readonly PlanView[]
   readonly reviewLoops: readonly ReviewLoopView[]
@@ -330,6 +333,8 @@ function ActivityGroupItem({
   readonly turnCount: number
   readonly onOpenPlan: (planId: string) => void
   readonly onOpenChanges?: ((changeSetId?: string) => void) | undefined
+  readonly resolvePaths?:
+    ((paths: readonly string[]) => Promise<ReadonlyMap<string, string>>) | undefined
   readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
   readonly onOpenStructuredDetail?: ((payload: StructuredPayload) => void) | undefined
   readonly onOpenRun?: ((runId: string) => void) | undefined
@@ -357,6 +362,9 @@ function ActivityGroupItem({
         view={view}
         isRunning={isRunning}
         awaiting={awaiting}
+        liveReasoning={liveReasoning}
+        thinkingPlaceholder={thinkingPlaceholder}
+        resolvePaths={resolvePaths}
         onOpenFile={onOpenFile}
         onOpenRun={onOpenRun}
       />
@@ -714,6 +722,30 @@ export function MessageStream({
   const tail = groupedItems.at(-1)
   const tailIsLive =
     runningKey !== undefined && tail?.kind === 'activity_group' && tail.turnId === rootTurnId
+  const rootLive = live.filter((entry) => isRootStreamLive(entry, view.runs))
+  const primaryLive = rootLive[0]
+  const liveParts = primaryLive === undefined ? undefined : liveAssistantParts(primaryLive)
+  const tailMatchesLive =
+    primaryLive !== undefined &&
+    tail?.kind === 'activity_group' &&
+    tail.turnId === primaryLive.turnId &&
+    tail.messages.at(-1)?.runId === primaryLive.runId
+  const liveThinkingFolded = liveParts !== undefined && liveParts.answerText === ''
+  const extendTailWithThinking =
+    runningKey === 'run.thinking' &&
+    primaryLive === undefined &&
+    tail?.kind === 'activity_group' &&
+    tail.turnId === rootTurnId
+  const syntheticThinking =
+    runningKey === 'run.thinking' &&
+    primaryLive === undefined &&
+    rootTurnId !== undefined &&
+    !extendTailWithThinking
+  const showDetachedThinkingGroup =
+    syntheticThinking || (liveThinkingFolded && !tailMatchesLive && !extendTailWithThinking)
+  const thinkingCoveredByActivity =
+    runningKey === 'run.thinking' &&
+    (showDetachedThinkingGroup || tailMatchesLive || extendTailWithThinking)
 
   return (
     <>
@@ -790,7 +822,18 @@ export function MessageStream({
               : switchedRuns.get(firstMsg.messageId)
           const continued = item.afterProse || continues(messages[firstIndex - 1], firstMsg)
           const entering = group.some((m) => enteringIds.has(m.messageId))
-          const isRunning = groupHasActiveTools(view, item) || (item === tail && tailIsLive)
+          const isTailGroup = item === tail
+          const overlay =
+            isTailGroup && (tailMatchesLive || extendTailWithThinking) ? liveParts : undefined
+          const groupLiveReasoning = overlay?.reasoningText
+          const groupThinkingPlaceholder =
+            (overlay !== undefined && overlay.answerText === '' && overlay.reasoningText === '') ||
+            (isTailGroup && extendTailWithThinking)
+          const isRunning =
+            groupHasActiveTools(view, item) ||
+            (isTailGroup && tailIsLive) ||
+            overlay !== undefined ||
+            (isTailGroup && extendTailWithThinking)
           const compacted = !item.afterProse && markBetween(previous, firstMsg.seq, view.compaction)
           const omitted =
             !item.afterProse && markBetween(previous, firstMsg.seq, view.toolOutputOmitted)
@@ -819,6 +862,8 @@ export function MessageStream({
                 incomplete={Boolean(lastMsg.incomplete)}
                 isRunning={isRunning}
                 awaiting={awaitingApprovalSet}
+                liveReasoning={groupLiveReasoning}
+                thinkingPlaceholder={groupThinkingPlaceholder}
                 footer={footers.get(lastMsg.messageId)}
                 plans={turnItems(plansByTurn, lastOfTurn, lastMsg.turnId)}
                 reviewLoops={turnItems(loopsByTurn, lastOfTurn, lastMsg.turnId)}
@@ -832,6 +877,7 @@ export function MessageStream({
                 turnCount={turns.size}
                 onOpenPlan={openPlan}
                 onOpenChanges={openChanges}
+                resolvePaths={resolvePaths}
                 onOpenFile={openFile}
                 onOpenStructuredDetail={openStructuredDetail}
                 onOpenRun={openRun}
@@ -891,19 +937,57 @@ export function MessageStream({
             <AgentSwitchDivider name={liveSwitch.name} version={liveSwitch.version} />
           </li>
         )}
-        {live.map((message, index) => (
-          <LiveMessage
-            key={message.messageId}
-            live={message}
-            view={view}
-            continued={index === 0 && continues(messages.at(-1), message)}
-            entering={enteringIds.has(message.messageId)}
-            resolvePaths={resolvePaths}
-            onOpenFile={onOpenFile}
-          />
-        ))}
+        {showDetachedThinkingGroup &&
+          (() => {
+            const detachedLive = primaryLive
+            const detachedRun =
+              detachedLive === undefined ? undefined : view.runs[detachedLive.runId]
+            const detachedContinued =
+              detachedLive === undefined ? false : continues(messages.at(-1), detachedLive)
+            const { summary: detachedAgentSummary, displayName: detachedAgentName } =
+              detachedRun === undefined
+                ? { summary: undefined, displayName: undefined }
+                : resolveAgentDisplay(detachedRun, agents, i18n.language, t)
+            return (
+              <li className="list-none text-fg">
+                {!detachedContinued && detachedAgentName !== undefined && (
+                  <AgentBadgeHeader
+                    summary={detachedAgentSummary}
+                    displayName={detachedAgentName}
+                  />
+                )}
+                <TurnActivityGroup
+                  key={detachedLive?.messageId ?? `thinking:${rootTurnId ?? 'live'}`}
+                  steps={[]}
+                  view={view}
+                  isRunning
+                  awaiting={awaitingApprovalSet}
+                  liveReasoning={liveParts?.reasoningText}
+                  thinkingPlaceholder={liveParts === undefined || liveParts.reasoningText === ''}
+                  resolvePaths={resolvePaths}
+                  onOpenFile={openFile}
+                  onOpenRun={openRun}
+                />
+              </li>
+            )
+          })()}
+        {live
+          .filter((message) => liveAssistantParts(message).answerText !== '')
+          .map((message, index) => (
+            <LiveMessage
+              key={message.messageId}
+              live={message}
+              view={view}
+              continued={index === 0 && continues(messages.at(-1), message)}
+              entering={enteringIds.has(message.messageId)}
+              resolvePaths={resolvePaths}
+              onOpenFile={onOpenFile}
+            />
+          ))}
       </ol>
-      {runningKey !== undefined && !tailIsLive && <RunningIndicator text={t(runningKey)} />}
+      {runningKey !== undefined && !tailIsLive && !thinkingCoveredByActivity && (
+        <RunningIndicator text={t(runningKey)} />
+      )}
       {outcome && outcomeStyle && (
         <div
           className={`flex items-center gap-3 rounded-card px-3.5 py-2.5 text-ui ${TONE_SOFT[outcomeStyle.tone]}`}

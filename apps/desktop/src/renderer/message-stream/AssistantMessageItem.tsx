@@ -210,6 +210,10 @@ interface TurnActivityGroupProps {
   readonly view: SessionView
   readonly isRunning: boolean
   readonly awaiting: ReadonlySet<string>
+  readonly liveReasoning?: string | undefined
+  readonly thinkingPlaceholder?: boolean | undefined
+  readonly resolvePaths?:
+    ((paths: readonly string[]) => Promise<ReadonlyMap<string, string>>) | undefined
   readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
   readonly onOpenRun?: ((runId: string) => void) | undefined
 }
@@ -220,6 +224,9 @@ export const TurnActivityGroup = memo(function TurnActivityGroup({
   view,
   isRunning,
   awaiting,
+  liveReasoning,
+  thinkingPlaceholder = false,
+  resolvePaths,
   onOpenFile,
   onOpenRun,
 }: TurnActivityGroupProps) {
@@ -234,31 +241,48 @@ export const TurnActivityGroup = memo(function TurnActivityGroup({
 
   const [open, setOpen] = useState(false)
 
-  const body = steps.map((step) => (
-    <Fragment key={step.key}>
-      {step.reasoning !== undefined && step.reasoning.trim() !== '' && (
-        <Reasoning text={step.reasoning} />
+  const body = (
+    <>
+      {steps.map((step) => (
+        <Fragment key={step.key}>
+          {step.reasoning !== undefined && step.reasoning.trim() !== '' && (
+            <Reasoning text={step.reasoning} />
+          )}
+          {step.text !== undefined && step.text.trim() !== '' && (
+            <div className="mb-1.5 ml-[25px] max-w-full rounded-[8px] border border-hair bg-sunk px-3 py-2 text-[13px] leading-relaxed text-fg2">
+              <Markdown text={step.text} resolvePaths={resolvePaths} onOpenFile={onOpenFile} />
+            </div>
+          )}
+          {step.toolCalls && step.toolCalls.length > 0 && (
+            <ToolTimeline>
+              {step.toolCalls.map((call) => (
+                <ToolStep
+                  key={call.id}
+                  name={call.name}
+                  input={call.input}
+                  tool={view.tools[call.id]}
+                  live={view.liveToolOutput[call.id]}
+                  awaitingApproval={awaiting.has(call.id)}
+                  onOpenFile={onOpenFile}
+                  view={view}
+                  onOpenRun={onOpenRun}
+                  agents={agents}
+                />
+              ))}
+            </ToolTimeline>
+          )}
+        </Fragment>
+      ))}
+      {liveReasoning !== undefined && liveReasoning.trim() !== '' && (
+        <Reasoning text={liveReasoning} />
       )}
-      {step.toolCalls && step.toolCalls.length > 0 && (
-        <ToolTimeline>
-          {step.toolCalls.map((call) => (
-            <ToolStep
-              key={call.id}
-              name={call.name}
-              input={call.input}
-              tool={view.tools[call.id]}
-              live={view.liveToolOutput[call.id]}
-              awaitingApproval={awaiting.has(call.id)}
-              onOpenFile={onOpenFile}
-              view={view}
-              onOpenRun={onOpenRun}
-              agents={agents}
-            />
-          ))}
-        </ToolTimeline>
+      {thinkingPlaceholder && (liveReasoning === undefined || liveReasoning.trim() === '') && (
+        <p className="ml-[25px] flex items-center gap-1.5 text-note text-muted">
+          <Shimmer>{t('run.thinking')}</Shimmer>
+        </p>
       )}
-    </Fragment>
-  ))
+    </>
+  )
 
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="my-2 max-w-full">
@@ -512,10 +536,8 @@ export function LiveMessage({
   const showAgentBadge = !continued && agentDisplayName !== undefined
   const parsedLive =
     live.text !== '' && hasThinkTag(live.text) ? extractThinkContent(live.text) : undefined
-  const liveReasoning = [live.reasoning, parsedLive?.reasoning ?? '']
-    .filter((s) => s.trim() !== '')
-    .join('\n\n')
   const liveText = parsedLive ? parsedLive.text : live.text
+  if (liveText === '') return null
   return (
     <li
       aria-busy="true"
@@ -525,26 +547,19 @@ export function LiveMessage({
       {showAgentBadge && agentDisplayName !== undefined && (
         <AgentBadgeHeader summary={agentSummary} displayName={agentDisplayName} />
       )}
-      {liveReasoning !== '' && <Reasoning text={liveReasoning} />}
-      {liveText !== '' &&
-        (looksLikeStructuredJson(liveText) ? (
-          <StreamingStructuredMessage text={liveText} />
-        ) : (
-          <div className="stream-caret-anchor">
-            <Markdown
-              text={liveText}
-              resolvePaths={resolvePaths}
-              onOpenFile={onOpenFile}
-              debounceMs={300}
-              streaming
-            />
-            <span aria-hidden className="stream-caret" />
-          </div>
-        ))}
-      {liveReasoning === '' && liveText === '' && (
-        <p className="flex items-center gap-1.5 text-note text-muted">
-          <Shimmer>{t('run.thinking')}</Shimmer>
-        </p>
+      {looksLikeStructuredJson(liveText) ? (
+        <StreamingStructuredMessage text={liveText} />
+      ) : (
+        <div className="stream-caret-anchor">
+          <Markdown
+            text={liveText}
+            resolvePaths={resolvePaths}
+            onOpenFile={onOpenFile}
+            debounceMs={300}
+            streaming
+          />
+          <span aria-hidden className="stream-caret" />
+        </div>
       )}
     </li>
   )
