@@ -1377,6 +1377,171 @@ describe('auto-fix recheck (M8-03)', () => {
   })
 })
 
+describe('auto-fix outstanding job settlement', () => {
+  it('settles older pushed attempts when giving up and avoids a duplicate gave_up row', async () => {
+    const onJobFinished = vi.fn()
+    const service = seedWatch(setup({ onJobFinished }), { attempts: 3, maxAttempts: 3 })
+    storage.autoFix.jobs.create({
+      jobId: 'j-pushed-1',
+      watchId: 'w1',
+      trigger: 'ci',
+      signature: 'push-1',
+      status: 'pushed',
+      attempt: 1,
+    })
+    storage.autoFix.jobs.create({
+      jobId: 'j-pushed-2',
+      watchId: 'w1',
+      trigger: 'ci',
+      signature: 'push-2',
+      status: 'pushed',
+      attempt: 2,
+    })
+    storage.autoFix.jobs.create({
+      jobId: 'j-failed-3',
+      watchId: 'w1',
+      trigger: 'ci',
+      signature: 'fail-3',
+      status: 'failed',
+      attempt: 3,
+    })
+    storage.autoFix.jobs.update('j-failed-3', { detail: '修复完成但未推送提交' })
+
+    await service.poll()
+
+    expect(storage.autoFix.watches.get('w1')!.enabled).toBe(false)
+    expect(storage.autoFix.jobs.get('j-pushed-1')!.status).toBe('gave_up')
+    expect(storage.autoFix.jobs.get('j-pushed-2')!.status).toBe('gave_up')
+    expect(storage.autoFix.jobs.get('j-failed-3')!.status).toBe('failed')
+    expect(
+      storage.autoFix.jobs.list({ watchId: 'w1' }).filter((j) => j.status === 'gave_up'),
+    ).toHaveLength(2)
+    expect(onJobFinished).toHaveBeenCalledWith(
+      expect.objectContaining({ jobId: 'j-pushed-2', status: 'gave_up' }),
+      expect.objectContaining({ watchId: 'w1' }),
+    )
+  })
+
+  it('marks pushed jobs passed when the pull request was closed with green checks', async () => {
+    const onJobFinished = vi.fn()
+    const service = setup({ pull: { ...GREEN, state: 'closed' }, onJobFinished })
+    seedWatch(service)
+    storage.autoFix.jobs.create({
+      jobId: 'j-pushed',
+      watchId: 'w1',
+      trigger: 'ci',
+      signature: 'sig',
+      status: 'pushed',
+      attempt: 1,
+    })
+
+    await service.poll()
+
+    expect(storage.autoFix.watches.get('w1')!.enabled).toBe(false)
+    expect(storage.autoFix.jobs.get('j-pushed')!.status).toBe('passed')
+    expect(onJobFinished).toHaveBeenCalledWith(
+      expect.objectContaining({ jobId: 'j-pushed', status: 'passed' }),
+      expect.objectContaining({ watchId: 'w1' }),
+    )
+  })
+
+  it('marks pushed jobs failed when the pull request was closed without green checks', async () => {
+    const service = setup({ pull: { ...PULL, state: 'closed' } })
+    seedWatch(service)
+    storage.autoFix.jobs.create({
+      jobId: 'j-pushed',
+      watchId: 'w1',
+      trigger: 'ci',
+      signature: 'sig',
+      status: 'pushed',
+      attempt: 1,
+    })
+
+    await service.poll()
+
+    expect(storage.autoFix.watches.get('w1')!.enabled).toBe(false)
+    expect(storage.autoFix.jobs.get('j-pushed')!.status).toBe('failed')
+    expect(storage.autoFix.jobs.get('j-pushed')!.detail).toMatch(/closed/i)
+  })
+
+  it('settles outstanding jobs when the watch is disabled manually', () => {
+    const service = seedWatch(setup())
+    storage.autoFix.jobs.create({
+      jobId: 'j-pushed',
+      watchId: 'w1',
+      trigger: 'ci',
+      signature: 'sig',
+      status: 'pushed',
+      attempt: 1,
+    })
+    storage.autoFix.jobs.create({
+      jobId: 'j-running',
+      watchId: 'w1',
+      trigger: 'ci',
+      signature: 'run',
+      status: 'running',
+      attempt: 2,
+      sessionId: 's-run',
+    })
+
+    service.updateWatch({ watchId: 'w1', enabled: false })
+
+    expect(storage.autoFix.watches.get('w1')!.enabled).toBe(false)
+    expect(storage.autoFix.jobs.get('j-pushed')!.status).toBe('failed')
+    expect(storage.autoFix.jobs.get('j-running')!.status).toBe('failed')
+  })
+
+  it('reconciles stuck pushed jobs on disabled watches when the service starts', () => {
+    const service = setup()
+    storage.autoFix.watches.create({
+      watchId: 'w-stale',
+      repo: 'o/r',
+      prNumber: 99,
+      projectPath,
+      triggers: ['ci'],
+      maxAttempts: 3,
+    })
+    storage.autoFix.watches.update('w-stale', { enabled: false })
+    storage.autoFix.jobs.create({
+      jobId: 'j-stale',
+      watchId: 'w-stale',
+      trigger: 'ci',
+      signature: 'old',
+      status: 'pushed',
+      attempt: 1,
+    })
+
+    service.start()
+
+    expect(storage.autoFix.jobs.get('j-stale')!.status).toBe('failed')
+    service.stop()
+  })
+
+  it('reconciles stuck jobs on disabled watches during poll even when evaluation is skipped', async () => {
+    const service = setup()
+    storage.autoFix.watches.create({
+      watchId: 'w-off',
+      repo: 'o/r',
+      prNumber: 88,
+      projectPath,
+      triggers: ['ci'],
+      maxAttempts: 3,
+    })
+    storage.autoFix.watches.update('w-off', { enabled: false })
+    storage.autoFix.jobs.create({
+      jobId: 'j-queued',
+      watchId: 'w-off',
+      trigger: 'ci',
+      signature: 'q',
+      status: 'queued',
+      attempt: 1,
+    })
+    await service.poll()
+    expect(storage.autoFix.jobs.get('j-queued')!.status).toBe('failed')
+    expect(pulls).not.toHaveBeenCalled()
+  })
+})
+
 describe('background auto-fix enhancements', () => {
   it('parses owner/repo from GitHub HTTPS and SSH remotes', () => {
     expect(parseGithubRepoFromRemote('https://github.com/acme/app.git')).toBe('acme/app')
