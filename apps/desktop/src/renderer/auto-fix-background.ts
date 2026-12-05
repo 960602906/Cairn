@@ -1,0 +1,95 @@
+import type { AutoFixJob, PullRequestWatch } from '@cairn/protocol'
+
+export const autoFixJobRunning = (status: AutoFixJob['status']) =>
+  status === 'queued' || status === 'running' || status === 'pushed'
+
+export interface AutoFixWatchGroup {
+  readonly watchId: string
+  readonly watch: PullRequestWatch | undefined
+  /** 按尝试次数从新到旧。 */
+  readonly jobs: readonly AutoFixJob[]
+  readonly latest: AutoFixJob
+  readonly running: boolean
+  readonly startedAt: number
+  readonly endedAt: number | undefined
+  readonly durationMs: number | undefined
+}
+
+export function watchTitle(watch: PullRequestWatch | undefined, watchId: string): string {
+  if (watch === undefined) return watchId
+  return watch.prNumber !== undefined
+    ? `${watch.repo}#${watch.prNumber}`
+    : `${watch.repo}:${watch.branch ?? ''}`
+}
+
+/** 把属于当前视图的后台自动修复任务按 PR/分支分组。 */
+export function groupAutoFixJobs(
+  jobs: readonly AutoFixJob[],
+  watches: readonly PullRequestWatch[],
+  context: {
+    readonly sessionId: string
+    readonly projectPath: string | undefined
+  },
+): {
+  readonly running: readonly AutoFixWatchGroup[]
+  readonly finished: readonly AutoFixWatchGroup[]
+} {
+  const byWatch = new Map<string, AutoFixJob[]>()
+  for (const job of jobs) {
+    const watch = watches.find((item) => item.watchId === job.watchId)
+    const sameSession = job.sessionId === context.sessionId
+    const sameProject =
+      watch !== undefined &&
+      context.projectPath !== undefined &&
+      watch.projectPath === context.projectPath
+    if (!sameSession && !sameProject) continue
+    const list = byWatch.get(job.watchId)
+    if (list) list.push(job)
+    else byWatch.set(job.watchId, [job])
+  }
+
+  const groups: AutoFixWatchGroup[] = []
+  for (const [watchId, list] of byWatch) {
+    const sorted = [...list].sort((a, b) => b.attempt - a.attempt || b.updatedAt - a.updatedAt)
+    const latest = sorted[0]!
+    const running = sorted.some((job) => autoFixJobRunning(job.status))
+    const endedAt = running ? undefined : latest.updatedAt
+    const durationMs =
+      endedAt === undefined
+        ? undefined
+        : Math.max(0, endedAt - Math.min(...sorted.map((j) => j.createdAt)))
+    groups.push({
+      watchId,
+      watch: watches.find((item) => item.watchId === watchId),
+      jobs: sorted,
+      latest,
+      running,
+      startedAt: Math.min(...sorted.map((j) => j.createdAt)),
+      endedAt,
+      durationMs,
+    })
+  }
+
+  const byRecency = (a: AutoFixWatchGroup, b: AutoFixWatchGroup) =>
+    (b.endedAt ?? b.startedAt) - (a.endedAt ?? a.startedAt)
+  return {
+    running: groups.filter((group) => group.running).sort((a, b) => a.startedAt - b.startedAt),
+    finished: groups.filter((group) => !group.running).sort(byRecency),
+  }
+}
+
+export function pickAutoFixJob(
+  jobs: readonly AutoFixJob[],
+  preferred?: { readonly sessionId?: string | undefined; readonly jobId?: string | undefined },
+): AutoFixJob | undefined {
+  if (jobs.length === 0) return undefined
+  if (preferred?.jobId !== undefined) {
+    const match = jobs.find((job) => job.jobId === preferred.jobId)
+    if (match) return match
+  }
+  if (preferred?.sessionId !== undefined) {
+    const match = jobs.find((job) => job.sessionId === preferred.sessionId)
+    if (match) return match
+  }
+  return jobs[0]
+}

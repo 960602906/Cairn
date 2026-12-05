@@ -64,6 +64,9 @@ export function SessionSidePanel({
   selectedPlanId,
   selectedChangeSetId,
   selectedRunId,
+  selectedAutoFixSessionId,
+  selectedAutoFixJobId,
+  selectedChangeSetSessionId,
   structuredPayload,
   onSelectChangeSet,
   onOpenPanel,
@@ -91,6 +94,9 @@ export function SessionSidePanel({
   readonly selectedChangeSetId?: string | undefined
   /** 子 Agent 详情面板当前查看的子运行。 */
   readonly selectedRunId?: string | undefined
+  readonly selectedAutoFixSessionId?: string | undefined
+  readonly selectedAutoFixJobId?: string | undefined
+  readonly selectedChangeSetSessionId?: string | undefined
   /** 对话列打开的结构化结果详情。 */
   readonly structuredPayload?: StructuredPayload | undefined
   readonly onSelectChangeSet?: ((changeSetId: string | undefined) => void) | undefined
@@ -496,6 +502,9 @@ export function SessionSidePanel({
               selectedPlanId={selectedPlanId}
               selectedChangeSetId={selectedChangeSetId}
               selectedRunId={selectedRunId}
+              selectedAutoFixSessionId={selectedAutoFixSessionId}
+              selectedAutoFixJobId={selectedAutoFixJobId}
+              selectedChangeSetSessionId={selectedChangeSetSessionId}
               structuredPayload={structuredPayload}
               onOpenPanel={onOpenPanel}
               {...(onSelectChangeSet === undefined ? {} : { onSelectChangeSet })}
@@ -538,6 +547,9 @@ export function SessionSidePanel({
                 selectedPlanId={selectedPlanId}
                 selectedChangeSetId={selectedChangeSetId}
                 selectedRunId={selectedRunId}
+                selectedAutoFixSessionId={selectedAutoFixSessionId}
+                selectedAutoFixJobId={selectedAutoFixJobId}
+                selectedChangeSetSessionId={selectedChangeSetSessionId}
                 structuredPayload={structuredPayload}
                 onOpenPanel={onOpenPanel}
                 {...(onSelectChangeSet === undefined ? {} : { onSelectChangeSet })}

@@ -13,6 +13,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSPrope
 import { I18nextProvider, useTranslation } from 'react-i18next'
 import type { I18nInstance } from '@cairn/i18n'
 import type { ProjectSummary } from '@cairn/protocol'
+import { pickProjectSession } from './session-sidebar.js'
 import { ErrorBanner } from './ErrorBanner.js'
 import { ErrorBoundary } from './ErrorBoundary.js'
 import { onIdle } from './idle.js'
@@ -106,6 +107,9 @@ function Workspace() {
   /** 活动中心要求打开的改动集；`ChatPanel` 打开后清空。 */
   const [pendingChangeSet, setPendingChangeSet] = useState<
     { sessionId: string; changeSetId: string } | undefined
+  >()
+  const [pendingAutoFix, setPendingAutoFix] = useState<
+    { sessionId: string; jobId?: string | undefined } | undefined
   >()
   const [newChatProjectPath, setNewChatProjectPath] = useState<string | undefined>()
   const refreshActivity = useSessionStore((s) => s.refreshActivity)
@@ -273,6 +277,35 @@ function Workspace() {
     [openSessionById],
   )
 
+  const openAutoFixFromActivity = useCallback(
+    (input: {
+      readonly sessionId: string
+      readonly jobId: string
+      readonly projectPath: string
+    }) => {
+      setSettings(undefined)
+      setActivity(false)
+      setComposing(false)
+      setPendingChangeSet(undefined)
+      const activeSummary = sessions.find((session) => session.sessionId === activeSessionId)
+      const needsHost =
+        activeSessionId === undefined ||
+        activeSessionId === input.sessionId ||
+        activeSummary?.kind === 'auto-fix' ||
+        activeSummary?.projectPath !== input.projectPath
+      if (needsHost) {
+        const host =
+          pickProjectSession(sessions, input.projectPath, { excludeSessionId: input.sessionId }) ??
+          sessions.find((session) => session.kind !== 'auto-fix' && session.status !== 'archived')
+            ?.sessionId
+        if (host !== undefined) openSessionById(host)
+      }
+      setPendingAutoFix({ sessionId: input.sessionId, jobId: input.jobId })
+      if (narrow) setSessionsOpen(false)
+    },
+    [activeSessionId, narrow, openSessionById, sessions],
+  )
+
   const configureModels = useCallback(() => {
     setSettings('providers')
     setActivity(false)
@@ -436,7 +469,11 @@ function Workspace() {
             <ErrorBanner />
             <ErrorBoundary variant="area" resetKey="activity">
               <Suspense fallback={<div className="flex-1 bg-paper" />}>
-                <ActivityView leading={reveal} onOpenSession={openSessionFromActivity} />
+                <ActivityView
+                  leading={reveal}
+                  onOpenSession={openSessionFromActivity}
+                  onOpenAutoFix={openAutoFixFromActivity}
+                />
               </Suspense>
             </ErrorBoundary>
           </main>
@@ -485,6 +522,8 @@ function Workspace() {
                         initialChangeSetSessionId: pendingChangeSet.sessionId,
                       })}
                   onInitialChangeSetOpened={() => setPendingChangeSet(undefined)}
+                  {...(pendingAutoFix === undefined ? {} : { initialAutoFix: pendingAutoFix })}
+                  onInitialAutoFixOpened={() => setPendingAutoFix(undefined)}
                 />
               </Suspense>
             </ErrorBoundary>

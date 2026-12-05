@@ -26,6 +26,7 @@ import { localized } from './agents/model.js'
 import { FolderTypeIcon } from './file-icons.js'
 import { lastSegment } from './paths.js'
 import { statusPresentation, TONE_DOT } from './status-presentation.js'
+import { isSidebarSession } from './session-sidebar.js'
 import { useSessionStore } from './store-context.js'
 import {
   cn,
@@ -411,7 +412,9 @@ export function SessionList({ onSelect }: { readonly onSelect?: () => void }) {
   }
   // 工作空间行下面已经列出各自工作空间的会话，这里只补上不属于任何已打开工作空间的会话。
   const projectPaths = new Set(projects.map((project) => project.path))
-  const orphans = sessions.filter((session) => !projectPaths.has(session.projectPath))
+  const orphans = sessions.filter(
+    (session) => isSidebarSession(session) && !projectPaths.has(session.projectPath),
+  )
   if (orphans.length === 0) return null
   return (
     <div className="flex flex-col gap-3">

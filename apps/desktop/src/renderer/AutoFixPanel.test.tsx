@@ -1,0 +1,258 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { I18nextProvider } from 'react-i18next'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createSessionView } from '@cairn/core'
+import { createI18n } from '@cairn/i18n'
+import type { MainApi } from './api.js'
+import { AutoFixPanel, pickAutoFixSessionId } from './AutoFixPanel.js'
+import { createSessionStore } from './session-store.js'
+import { SessionStoreProvider } from './store-context.js'
+
+afterEach(cleanup)
+
+describe('pickAutoFixSessionId', () => {
+  it('resolves session id from jobs', () => {
+    expect(
+      pickAutoFixSessionId(
+        [
+          {
+            jobId: 'j1',
+            watchId: 'w',
+            sessionId: 's-fix',
+            trigger: 'ci',
+            signature: 's',
+            status: 'running',
+            attempt: 1,
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        ],
+        { jobId: 'j1' },
+      ),
+    ).toBe('s-fix')
+    expect(pickAutoFixSessionId(undefined)).toBeUndefined()
+  })
+})
+
+describe('AutoFixPanel', () => {
+  it('renders header and messages for the watched repair session', () => {
+    const base = createSessionView('s-fix')
+    const view = {
+      ...base,
+      messages: [
+        ...base.messages,
+        {
+          messageId: 'm1',
+          role: 'assistant' as const,
+          runId: 'r1',
+          turnId: 't1',
+          seq: 2,
+          ts: 2,
+          content: [{ type: 'text' as const, text: '补齐测试并通过检查' }],
+          toolCalls: [],
+          reasoning: undefined,
+          incomplete: false,
+          model: { providerId: 'p', modelId: 'm' },
+        },
+      ],
+    }
+    const store = createSessionStore({
+      request: vi.fn(async (method: string) => {
+        if (method === 'session.subscribe') return { events: [], lastSeq: 0 }
+        return undefined
+      }),
+      on: () => () => {},
+      ready: async () => {},
+    } as unknown as MainApi)
+    store.setState({
+      views: { 's-fix': view },
+      autofix: {
+        paused: false,
+        watches: [
+          {
+            watchId: 'w1',
+            repo: 'o/r',
+            prNumber: 12,
+            projectPath: '/work/demo',
+            triggers: ['ci'],
+            maxAttempts: 3,
+            enabled: true,
+            attempts: 1,
+            createdAt: 1,
+          },
+        ],
+        jobs: [
+          {
+            jobId: 'j1',
+            watchId: 'w1',
+            sessionId: 's-fix',
+            trigger: 'ci',
+            signature: 'sig',
+            status: 'pushed',
+            attempt: 2,
+            createdAt: 1,
+            updatedAt: 2,
+          },
+        ],
+      },
+    })
+    const watchSession = vi.spyOn(store.getState(), 'watchSession').mockResolvedValue()
+    const unwatchSession = vi.spyOn(store.getState(), 'unwatchSession').mockResolvedValue()
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider store={store}>
+          <AutoFixPanel
+            sessionId="host"
+            view={undefined}
+            status="idle"
+            active
+            selectedAutoFixSessionId="s-fix"
+            selectedAutoFixJobId="j1"
+            selectedPlanId={undefined}
+            selectedChangeSetId={undefined}
+            selectedRunId={undefined}
+            onOpenPanel={vi.fn()}
+          />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    expect(screen.getByRole('region', { name: '自动修复' })).toBeTruthy()
+    expect(screen.getByText('o/r#12')).toBeTruthy()
+    expect(screen.getByText('补齐测试并通过检查')).toBeTruthy()
+    expect(watchSession).toHaveBeenCalledWith('s-fix')
+    cleanup()
+    expect(unwatchSession).toHaveBeenCalledWith('s-fix')
+  })
+
+  it('shows loading until the repair view is hydrated', () => {
+    const store = createSessionStore({
+      request: vi.fn(async () => undefined),
+      on: () => () => {},
+      ready: async () => {},
+    } as unknown as MainApi)
+    store.setState({
+      autofix: {
+        paused: false,
+        watches: [],
+        jobs: [
+          {
+            jobId: 'j1',
+            watchId: 'w1',
+            sessionId: 's-fix',
+            trigger: 'ci',
+            signature: 's',
+            status: 'running',
+            attempt: 1,
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        ],
+      },
+    })
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider store={store}>
+          <AutoFixPanel
+            sessionId="host"
+            view={undefined}
+            status="idle"
+            active
+            selectedAutoFixSessionId="s-fix"
+            selectedAutoFixJobId="j1"
+            selectedPlanId={undefined}
+            selectedChangeSetId={undefined}
+            selectedRunId={undefined}
+            onOpenPanel={vi.fn()}
+          />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    expect(screen.getByText('正在读取运行检查器…')).toBeTruthy()
+  })
+
+  it('shows empty state and opens change sets from the header', async () => {
+    const onOpenPanel = vi.fn()
+    const store = createSessionStore({
+      request: vi.fn(async () => undefined),
+      on: () => () => {},
+      ready: async () => {},
+    } as unknown as MainApi)
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider store={store}>
+          <AutoFixPanel
+            sessionId="host"
+            view={undefined}
+            status="idle"
+            active
+            selectedPlanId={undefined}
+            selectedChangeSetId={undefined}
+            selectedRunId={undefined}
+            onOpenPanel={onOpenPanel}
+          />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    expect(screen.getByText('未选择自动修复')).toBeTruthy()
+
+    const base = createSessionView('s-fix')
+    store.setState({
+      views: { 's-fix': base },
+      changeSets: { 's-fix': [{ changeSetId: 'cs1', status: 'applied', files: 1, added: 1, removed: 0, conflicts: 0 }] },
+      autofix: {
+        paused: false,
+        watches: [
+          {
+            watchId: 'w1',
+            repo: 'o/r',
+            prNumber: 1,
+            projectPath: '/p',
+            triggers: ['ci'],
+            maxAttempts: 1,
+            enabled: true,
+            attempts: 1,
+            createdAt: 1,
+          },
+        ],
+        jobs: [
+          {
+            jobId: 'j1',
+            watchId: 'w1',
+            sessionId: 's-fix',
+            trigger: 'ci',
+            signature: 's',
+            status: 'passed',
+            attempt: 1,
+            createdAt: 1,
+            updatedAt: 2,
+          },
+        ],
+      },
+    })
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider store={store}>
+          <AutoFixPanel
+            sessionId="host"
+            view={undefined}
+            status="idle"
+            active
+            selectedAutoFixSessionId="s-fix"
+            selectedAutoFixJobId="j1"
+            selectedPlanId={undefined}
+            selectedChangeSetId={undefined}
+            selectedRunId={undefined}
+            onOpenPanel={onOpenPanel}
+          />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: '查看改动' }))
+    expect(onOpenPanel).toHaveBeenCalledWith('diff', {
+      changeSetId: 'cs1',
+      changeSetSessionId: 's-fix',
+    })
+  })
+})

@@ -169,9 +169,8 @@ describe('BackgroundTasksPanel', () => {
     expect(running.textContent).toContain('第 1/3 次')
   })
 
-  it('shows project auto-fix jobs in a normal session and navigates on click', async () => {
-    const request = vi.fn(async () => undefined)
-    const { store } = setup({
+  it('opens the auto-fix side panel instead of switching sessions', async () => {
+    const { onOpenPanel } = setup({
       view: {
         info: { projectPath: 'C:\\work\\demo' },
         delegations: [],
@@ -185,11 +184,49 @@ describe('BackgroundTasksPanel', () => {
           },
         ],
       },
-      request,
     })
-    const spy = vi.spyOn(store.getState(), 'selectSession').mockResolvedValue()
     await userEvent.click(screen.getByRole('button', { name: /owner\/repo#7/ }))
-    expect(spy).toHaveBeenCalledWith('s-autofix')
+    expect(onOpenPanel).toHaveBeenCalledWith('autofix', {
+      autoFixSessionId: 's-autofix',
+      autoFixJobId: 'j1',
+    })
+  })
+
+  it('groups attempts under one PR row', () => {
+    setup({
+      view: {
+        info: { projectPath: 'C:\\work\\demo' },
+        delegations: [],
+      } as unknown as SessionView,
+      autoFix: {
+        ...autofix,
+        jobs: [
+          { ...autofix.jobs[0]!, jobId: 'j2', attempt: 2, status: 'pushed', sessionId: 's2' },
+          { ...autofix.jobs[0]!, jobId: 'j1', attempt: 1, status: 'passed', sessionId: 's1' },
+        ],
+      },
+    })
+    const running = screen.getByRole('region', { name: '进行中' })
+    expect(running.textContent).toContain('最新第 2/3 次')
+    expect(screen.getAllByRole('button', { name: /第 1\/3 次/ }).length).toBeGreaterThan(0)
+  })
+
+  it('collapses nested attempts from the chevron', async () => {
+    const user = userEvent.setup()
+    setup({
+      view: { info: { projectPath: 'C:\\work\\demo' }, delegations: [] } as unknown as SessionView,
+      autoFix: {
+        ...autofix,
+        jobs: [
+          { ...autofix.jobs[0]!, jobId: 'j2', attempt: 2, status: 'pushed', sessionId: 's2' },
+          { ...autofix.jobs[0]!, jobId: 'j1', attempt: 1, status: 'passed', sessionId: 's1' },
+        ],
+      },
+    })
+    await user.click(screen.getByRole('button', { name: '收起各次尝试' }))
+    expect(screen.queryByRole('button', { name: /第 1\/3 次/ })).toBeNull()
+    await user.click(screen.getByRole('button', { name: '展开各次尝试' }))
+    expect(screen.getByRole('button', { name: /第 1\/3 次/ })).toBeTruthy()
   })
 
   it('expands command output and stops a running command', async () => {

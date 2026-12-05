@@ -5,12 +5,21 @@
  * `commands`（`start_command` 启动的后台命令）。运行中的在上面按启动时间排列，结束的按
  * 结束时间倒序；命令可以就地展开输出并停止。会话切换或关闭标签不影响任务本身。
  */
-import { Activity, ChevronRight, GitBranch, Square, Terminal, Wrench } from 'lucide-react'
+import {
+  Activity,
+  ChevronDown,
+  ChevronRight,
+  GitBranch,
+  Square,
+  Terminal,
+  Wrench,
+} from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { DelegationView, SessionView } from '@cairn/core'
 import type { AutoFixJob, BackgroundCommand, PullRequestWatch } from '@cairn/protocol'
 import type { TFunction } from '@cairn/i18n'
+import { groupAutoFixJobs, watchTitle, type AutoFixWatchGroup } from './auto-fix-background.js'
 import { agentName } from './agents/model.js'
 import { lastSegment } from './paths.js'
 import type { SessionPanelContext } from './SessionPanels.js'
@@ -50,9 +59,6 @@ export function backgroundTaskTitle(task: BackgroundTask): string {
   return task.command?.command ?? ''
 }
 
-const jobRunning = (status: AutoFixJob['status']) =>
-  status === 'queued' || status === 'running' || status === 'pushed'
-
 const commandRunning = (status: BackgroundCommand['status']) =>
   status === 'running' || status === 'stopping'
 
@@ -60,11 +66,20 @@ const commandRunning = (status: BackgroundCommand['status']) =>
 export function useBackgroundTasks(
   view: SessionView | undefined,
   sessionId: string,
-): { readonly running: readonly BackgroundTask[]; readonly finished: readonly BackgroundTask[] } {
+): {
+  readonly running: readonly BackgroundTask[]
+  readonly finished: readonly BackgroundTask[]
+  readonly autoFixRunning: readonly AutoFixWatchGroup[]
+  readonly autoFixFinished: readonly AutoFixWatchGroup[]
+} {
   const commands = useSessionStore((state) => state.commands ?? EMPTY_COMMANDS)
   const jobs = useSessionStore((state) => state.autofix?.jobs ?? EMPTY_JOBS)
   const watches = useSessionStore((state) => state.autofix?.watches ?? EMPTY_WATCHES)
   return useMemo(() => {
+    const autoFixGroups = groupAutoFixJobs(jobs, watches, {
+      sessionId,
+      projectPath: view?.info?.projectPath,
+    })
     const items: BackgroundTask[] = []
     for (const delegation of view?.delegations ?? []) {
       items.push({
@@ -78,28 +93,6 @@ export function useBackgroundTasks(
         delegation,
         job: undefined,
         watch: undefined,
-        command: undefined,
-      })
-    }
-    for (const job of jobs) {
-      const watch = watches.find((item) => item.watchId === job.watchId)
-      const sameSession = job.sessionId === sessionId
-      const sameProject =
-        watch !== undefined &&
-        view?.info?.projectPath !== undefined &&
-        watch.projectPath === view.info.projectPath
-      if (!sameSession && !sameProject) continue
-      const running = jobRunning(job.status)
-      items.push({
-        key: `autofix:${job.jobId}`,
-        kind: 'autofix',
-        running,
-        startedAt: job.createdAt,
-        endedAt: running ? undefined : job.updatedAt,
-        durationMs: running ? undefined : Math.max(0, job.updatedAt - job.createdAt),
-        delegation: undefined,
-        job,
-        watch,
         command: undefined,
       })
     }
@@ -129,6 +122,8 @@ export function useBackgroundTasks(
     return {
       running: items.filter((item) => item.running).sort(byStart),
       finished: items.filter((item) => !item.running).sort(byEnd),
+      autoFixRunning: autoFixGroups.running,
+      autoFixFinished: autoFixGroups.finished,
     }
   }, [commands, jobs, sessionId, view, watches])
 }
@@ -310,33 +305,130 @@ function CommandTaskRow({ task, now }: { readonly task: BackgroundTask; readonly
   )
 }
 
+function AutoFixGroupRow({
+  group,
+  now,
+  onOpenAutoFix,
+}: {
+  readonly group: AutoFixWatchGroup
+  readonly now: number
+  readonly onOpenAutoFix: (target: { readonly sessionId: string; readonly jobId: string }) => void
+}) {
+  const { t } = useTranslation('session')
+  const [expanded, setExpanded] = useState(group.jobs.length > 1)
+  const title = watchTitle(group.watch, group.watchId)
+  const max = group.watch?.maxAttempts ?? group.latest.attempt
+  const statusLabel = t(`autofix.job.status.${group.latest.status}`, { ns: 'settings' })
+  const meta = t('background.autoFixLatest', {
+    status: statusLabel,
+    attempt: group.latest.attempt,
+    max,
+  })
+  const durationTask: BackgroundTask = {
+    key: `autofix-group:${group.watchId}`,
+    kind: 'autofix',
+    running: group.running,
+    startedAt: group.startedAt,
+    endedAt: group.endedAt,
+    durationMs: group.durationMs,
+    delegation: undefined,
+    job: group.latest,
+    watch: group.watch,
+    command: undefined,
+  }
+  const openLatest = () => {
+    const sessionId = group.latest.sessionId
+    if (sessionId === undefined) return
+    onOpenAutoFix({ sessionId, jobId: group.latest.jobId })
+  }
+  const ariaLabel =
+    group.watch?.prNumber !== undefined
+      ? t('background.autoFixItem', { repo: group.watch.repo, number: group.watch.prNumber })
+      : t('background.autoFixFallback', { id: title })
+  return (
+    <article aria-label={ariaLabel} className="rounded-item">
+      <div className="flex items-start gap-2 rounded-item px-2 py-1.5 hover:bg-hover">
+        <button
+          type="button"
+          onClick={openLatest}
+          className="flex min-w-0 flex-1 items-start gap-2 text-left outline-none focus-visible:ring-1 focus-visible:ring-accent"
+        >
+          <Wrench aria-hidden className="mt-0.5 size-3.5 shrink-0 text-accent" />
+          <span className="min-w-0 flex-1">
+            <span className="flex items-center gap-2">
+              <span className="min-w-0 flex-1 truncate text-note font-medium text-fg2">
+                {title}
+              </span>
+              <TaskDuration task={durationTask} now={now} />
+            </span>
+            <span className="mt-0.5 block truncate text-note text-muted">{meta}</span>
+          </span>
+          <ChevronRight aria-hidden className="mt-1 size-3.5 shrink-0 text-faint" />
+        </button>
+        {group.jobs.length > 1 && (
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-label={
+              expanded ? t('background.collapseAttempts') : t('background.expandAttempts')
+            }
+            onClick={() => setExpanded((value) => !value)}
+            className="mt-0.5 shrink-0 rounded-item p-0.5 text-faint outline-none hover:bg-hover hover:text-muted focus-visible:ring-1 focus-visible:ring-accent"
+          >
+            <ChevronDown
+              aria-hidden
+              className={cn(
+                'size-3.5 transition-transform motion-reduce:transition-none',
+                expanded && 'rotate-180',
+              )}
+            />
+          </button>
+        )}
+      </div>
+      {expanded && group.jobs.length > 1 && (
+        <ul className="mb-1 flex flex-col gap-px pl-7 pr-2">
+          {group.jobs.map((job) => {
+            const sessionId = job.sessionId
+            const attemptLabel = t('background.attempt', { attempt: job.attempt, max })
+            const jobStatus = t(`autofix.job.status.${job.status}`, { ns: 'settings' })
+            return (
+              <li key={job.jobId}>
+                <button
+                  type="button"
+                  disabled={sessionId === undefined}
+                  onClick={() => {
+                    if (sessionId === undefined) return
+                    onOpenAutoFix({ sessionId, jobId: job.jobId })
+                  }}
+                  className="flex w-full items-center gap-2 rounded-item px-2 py-1 text-left text-note text-fg2 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-50"
+                >
+                  <span className="min-w-0 flex-1 truncate">
+                    {attemptLabel} · {jobStatus}
+                  </span>
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </article>
+  )
+}
+
 function TaskRow({
   task,
   now,
-  sessionId,
   onOpenRun,
-  onOpenSession,
 }: {
   readonly task: BackgroundTask
   readonly now: number
-  readonly sessionId: string
   /** 子 Agent 任务点开时查看它的运行详情。 */
   readonly onOpenRun?: ((runId: string) => void) | undefined
-  /** 后台自动修复任务点开时跳到对应修复会话。 */
-  readonly onOpenSession?: ((sessionId: string) => void) | undefined
 }) {
   const { ariaLabel } = useTaskText(task)
   if (task.kind === 'command') return <CommandTaskRow task={task} now={now} />
   const runId = task.delegation?.childRunId
-  const autoFixSessionId = task.job?.sessionId
-  const open =
-    onOpenRun !== undefined && runId !== undefined
-      ? () => onOpenRun(runId)
-      : onOpenSession !== undefined &&
-          autoFixSessionId !== undefined &&
-          autoFixSessionId !== sessionId
-        ? () => onOpenSession(autoFixSessionId)
-        : undefined
+  const open = onOpenRun !== undefined && runId !== undefined ? () => onOpenRun(runId) : undefined
   const content = (
     <>
       <TaskHeader task={task} now={now} />
@@ -383,18 +475,21 @@ function Group({
 
 export function BackgroundTasksPanel({ sessionId, view, onOpenPanel }: SessionPanelContext) {
   const { t } = useTranslation('session')
-  const { running, finished } = useBackgroundTasks(view, sessionId)
+  const { running, finished, autoFixRunning, autoFixFinished } = useBackgroundTasks(view, sessionId)
   const refreshCommands = useSessionStore((state) => state.refreshCommands)
   const refreshAutofix = useSessionStore((state) => state.refreshAutofix)
-  const selectSession = useSessionStore((state) => state.selectSession)
-  const now = useNow(running.length > 0)
+  const now = useNow(running.length > 0 || autoFixRunning.length > 0)
+  const openAutoFix = (target: { readonly sessionId: string; readonly jobId: string }) =>
+    onOpenPanel('autofix', { autoFixSessionId: target.sessionId, autoFixJobId: target.jobId })
 
   useEffect(() => {
     void refreshCommands()
     void refreshAutofix()
   }, [refreshAutofix, refreshCommands])
 
-  if (running.length === 0 && finished.length === 0) {
+  const totalRunning = running.length + autoFixRunning.length
+  const totalFinished = finished.length + autoFixFinished.length
+  if (totalRunning === 0 && totalFinished === 0) {
     return (
       <PanelEmpty icon={<Activity />} hint={t('background.emptyHint')}>
         {t('background.empty')}
@@ -403,31 +498,37 @@ export function BackgroundTasksPanel({ sessionId, view, onOpenPanel }: SessionPa
   }
   return (
     <div className="flex h-full min-h-0 flex-col overflow-y-auto pb-3">
-      {running.length > 0 && (
-        <Group title={t('background.running')} count={running.length}>
+      {totalRunning > 0 && (
+        <Group title={t('background.running')} count={totalRunning}>
+          {autoFixRunning.map((group) => (
+            <li key={`autofix:${group.watchId}`}>
+              <AutoFixGroupRow group={group} now={now} onOpenAutoFix={openAutoFix} />
+            </li>
+          ))}
           {running.map((task) => (
             <li key={task.key}>
               <TaskRow
                 task={task}
                 now={now}
-                sessionId={sessionId}
                 onOpenRun={(runId) => onOpenPanel('delegation', { runId })}
-                onOpenSession={(target) => void selectSession(target)}
               />
             </li>
           ))}
         </Group>
       )}
-      {finished.length > 0 && (
-        <Group title={t('background.finished')} count={finished.length}>
+      {totalFinished > 0 && (
+        <Group title={t('background.finished')} count={totalFinished}>
+          {autoFixFinished.map((group) => (
+            <li key={`autofix:${group.watchId}`}>
+              <AutoFixGroupRow group={group} now={now} onOpenAutoFix={openAutoFix} />
+            </li>
+          ))}
           {finished.map((task) => (
             <li key={task.key}>
               <TaskRow
                 task={task}
                 now={now}
-                sessionId={sessionId}
                 onOpenRun={(runId) => onOpenPanel('delegation', { runId })}
-                onOpenSession={(target) => void selectSession(target)}
               />
             </li>
           ))}

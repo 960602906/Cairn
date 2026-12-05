@@ -18,6 +18,7 @@ import { MemoryProposalList } from './MemoryProposalCard.js'
 import { QuestionList } from './QuestionCard.js'
 import { TurnRail } from './Checkpoints.js'
 import { Composer } from './Composer.js'
+import { pickAutoFixSessionId } from './AutoFixPanel.js'
 import { pickDelegationRunId } from './DelegationPanel.js'
 import { totals, turnEntries, type FileDiffMode } from './file-changes.js'
 import { FindBar } from './FindBar.js'
@@ -59,6 +60,8 @@ export function ChatPanel({
   initialChangeSetId,
   initialChangeSetSessionId,
   onInitialChangeSetOpened,
+  initialAutoFix,
+  onInitialAutoFixOpened,
   leading,
   onNewChat,
   onOpenSettings,
@@ -69,6 +72,9 @@ export function ChatPanel({
   /** 请求打开改动集的会话；当前会话不同时不打开。 */
   readonly initialChangeSetSessionId?: string | undefined
   readonly onInitialChangeSetOpened?: (() => void) | undefined
+  readonly initialAutoFix?:
+    { readonly sessionId: string; readonly jobId?: string | undefined } | undefined
+  readonly onInitialAutoFixOpened?: (() => void) | undefined
   /** 顶栏最左侧的内容：左栏收起时的展开与新对话按钮。 */
   readonly leading?: ReactNode
   /** 输入框 `/new`。 */
@@ -109,6 +115,10 @@ export function ChatPanel({
   const [selectedChangeSetId, setSelectedChangeSetId] = useState<string | undefined>()
   /** 子 Agent 详情面板当前查看的子运行。 */
   const [selectedRunId, setSelectedRunId] = useState<string | undefined>()
+  const [selectedAutoFixSessionId, setSelectedAutoFixSessionId] = useState<string | undefined>()
+  const [selectedAutoFixJobId, setSelectedAutoFixJobId] = useState<string | undefined>()
+  const [selectedChangeSetSessionId, setSelectedChangeSetSessionId] = useState<string | undefined>()
+  const autofixJobs = useSessionStore((s) => s.autofix?.jobs)
   /** 从消息里的路径打开文件时要定位的行号；按路径记住，换标签时仍生效。 */
   const [fileLines, setFileLines] = useState<Readonly<Record<string, number>>>({})
   /** 用户显式选择的文件视图；缺省时由文件是否有改动自动决定。 */
@@ -155,18 +165,29 @@ export function ChatPanel({
   /** 从首页、对话卡片或「+」菜单打开：必要时补标签，并回到该面板的概览状态。 */
   const openPanel = useCallback(
     (next: SessionPanel, target?: SessionPanelTarget) => {
-      if (next === 'diff') setSelectedChangeSetId(target?.changeSetId)
+      if (next === 'diff') {
+        setSelectedChangeSetId(target?.changeSetId)
+        setSelectedChangeSetSessionId(target?.changeSetSessionId)
+      }
       if (next === 'plan') setSelectedPlanId(target?.planId)
       if (next === 'delegation') {
         // `/delegation` 不带 runId：有委派时自动选中当前/最近一条，避免空白「未选择」。
         const delegations = view?.delegations
         setSelectedRunId((current) => pickDelegationRunId(delegations, target?.runId ?? current))
       }
+      if (next === 'autofix') {
+        const sessionId = pickAutoFixSessionId(autofixJobs, {
+          sessionId: target?.autoFixSessionId,
+          jobId: target?.autoFixJobId,
+        })
+        setSelectedAutoFixSessionId(sessionId)
+        setSelectedAutoFixJobId(target?.autoFixJobId)
+      }
       if (next === 'result') setStructuredPayload(target?.structuredPayload)
       activateTab(next)
       setPanelPreference(true)
     },
-    [activateTab, view?.delegations],
+    [activateTab, autofixJobs, view?.delegations],
   )
 
   const openStructuredDetail = useCallback(
@@ -320,6 +341,9 @@ export function ChatPanel({
     setSelectedPlanId(undefined)
     setSelectedChangeSetId(undefined)
     setSelectedRunId(undefined)
+    setSelectedAutoFixSessionId(undefined)
+    setSelectedAutoFixJobId(undefined)
+    setSelectedChangeSetSessionId(undefined)
     setStructuredPayload(undefined)
     setFileModes({})
     setTabs([])
@@ -339,6 +363,16 @@ export function ChatPanel({
     openPanel,
     sessionId,
   ])
+
+  useEffect(() => {
+    if (initialAutoFix === undefined) return
+    if (sessionId === undefined) return
+    openPanel('autofix', {
+      autoFixSessionId: initialAutoFix.sessionId,
+      ...(initialAutoFix.jobId === undefined ? {} : { autoFixJobId: initialAutoFix.jobId }),
+    })
+    onInitialAutoFixOpened?.()
+  }, [initialAutoFix, onInitialAutoFixOpened, openPanel, sessionId])
 
   const closeTab = (id: SessionTab) => {
     const remaining = tabs.filter((item) => item !== id)
@@ -612,6 +646,9 @@ export function ChatPanel({
           selectedPlanId={selectedPlanId}
           selectedChangeSetId={selectedChangeSetId}
           selectedRunId={selectedRunId}
+          selectedAutoFixSessionId={selectedAutoFixSessionId}
+          selectedAutoFixJobId={selectedAutoFixJobId}
+          selectedChangeSetSessionId={selectedChangeSetSessionId}
           structuredPayload={structuredPayload}
           onSelectChangeSet={setSelectedChangeSetId}
           onOpenPanel={openPanel}
