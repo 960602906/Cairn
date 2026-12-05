@@ -172,6 +172,34 @@ describe('AutoFixPanel', () => {
     expect(screen.getByText('正在读取运行检查器…')).toBeTruthy()
   })
 
+  it('shows empty when the selected repair job is missing from the snapshot', () => {
+    const store = createSessionStore({
+      request: vi.fn(async () => undefined),
+      on: () => () => {},
+      ready: async () => {},
+    } as unknown as MainApi)
+    store.setState({ autofix: { paused: false, watches: [], jobs: [] } })
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider store={store}>
+          <AutoFixPanel
+            sessionId="host"
+            view={undefined}
+            status="idle"
+            active
+            selectedAutoFixSessionId="missing"
+            selectedAutoFixJobId="j-missing"
+            selectedPlanId={undefined}
+            selectedChangeSetId={undefined}
+            selectedRunId={undefined}
+            onOpenPanel={vi.fn()}
+          />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    expect(screen.getByText('未选择自动修复')).toBeTruthy()
+  })
+
   it('shows empty state and opens change sets from the header', async () => {
     const onOpenPanel = vi.fn()
     const store = createSessionStore({
@@ -200,7 +228,20 @@ describe('AutoFixPanel', () => {
     const base = createSessionView('s-fix')
     store.setState({
       views: { 's-fix': base },
-      changeSets: { 's-fix': [{ changeSetId: 'cs1', status: 'applied', files: 1, added: 1, removed: 0, conflicts: 0 }] },
+      changeSets: {
+        's-fix': [
+          {
+            changeSetId: 'cs1',
+            runId: 'r1',
+            status: 'applied',
+            createdAt: 1,
+            files: 1,
+            added: 1,
+            removed: 0,
+            conflicts: 0,
+          },
+        ],
+      },
       autofix: {
         paused: false,
         watches: [

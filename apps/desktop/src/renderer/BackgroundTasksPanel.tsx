@@ -185,25 +185,6 @@ function useTaskText(task: BackgroundTask): {
       ariaLabel: t('background.delegationItem', { task: delegation.task }),
     }
   }
-  if (task.job !== undefined) {
-    const job = task.job
-    const attempt =
-      task.watch === undefined
-        ? ''
-        : ` · ${t('background.attempt', { attempt: job.attempt, max: task.watch.maxAttempts })}`
-    return {
-      icon: <Wrench aria-hidden className="size-3.5" />,
-      title: backgroundTaskTitle(task),
-      meta: `${t(`autofix.job.status.${job.status}`, { ns: 'settings' })}${attempt}`,
-      tone: task.running ? 'text-accent' : 'text-muted',
-      ariaLabel:
-        task.watch === undefined
-          ? t('background.autoFixFallback', { id: job.watchId })
-          : task.watch.prNumber !== undefined
-            ? t('background.autoFixItem', { repo: task.watch.repo, number: task.watch.prNumber })
-            : t('background.autoFixFallback', { id: backgroundTaskTitle(task) }),
-    }
-  }
   const command = task.command!
   return {
     icon: <Terminal aria-hidden className="size-3.5" />,

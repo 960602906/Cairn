@@ -877,6 +877,32 @@ describe('subscription', () => {
     expect(store.getState().error?.code).toBe('rpc.closed')
   })
 
+  it('does not unwatch the active session when the panel closes', async () => {
+    const { api, calls } = fakeApi({
+      'session.subscribe': () => ({ events: [], lastSeq: 0 }),
+    })
+    const store = createSessionStore(api)
+    await store.getState().selectSession('s-fix')
+    await store.getState().watchSession('s-fix')
+    await store.getState().unwatchSession('s-fix')
+    expect(calls.filter(([method]) => method === 'session.unsubscribe')).toHaveLength(0)
+  })
+
+  it('reuses an existing watch subscription when re-selecting the same session', async () => {
+    const { api, calls } = fakeApi({
+      'session.subscribe': ({ sessionId }: { sessionId: string }) => ({
+        events: [created(sessionId)],
+        lastSeq: 1,
+      }),
+    })
+    const store = createSessionStore(api)
+    await store.getState().watchSession('s-fix')
+    await store.getState().selectSession('s-fix')
+    const subscribes = calls.filter(([method]) => method === 'session.subscribe')
+    expect(subscribes).toHaveLength(1)
+    expect(store.getState().activeSessionId).toBe('s-fix')
+  })
+
   it('subscribes to a repair session for inspection without making it active', async () => {
     const { api, calls } = fakeApi({
       'session.subscribe': ({ sessionId }: { sessionId: string }) => ({
@@ -913,7 +939,7 @@ describe('subscription', () => {
   })
 
   it('clears watch refs when subscribing to a repair session fails', async () => {
-    const { api } = fakeApi({
+    const { api, calls } = fakeApi({
       'session.subscribe': ({ sessionId }: { sessionId: string }) => {
         if (sessionId === 's-fix') throw new RpcError('rpc.closed')
         return { events: [], lastSeq: 0 }
@@ -923,13 +949,7 @@ describe('subscription', () => {
     await store.getState().selectSession('s1')
     await store.getState().watchSession('s-fix')
     await store.getState().watchSession('s-fix')
-    const unsubscribes = (
-      (api as { request: { mock: { calls: [string, unknown][] } } }).request.mock.calls as [
-        string,
-        unknown,
-      ][]
-    ).filter(([method]) => method === 'session.unsubscribe')
-    expect(unsubscribes).toHaveLength(0)
+    expect(calls.filter(([method]) => method === 'session.unsubscribe')).toHaveLength(0)
   })
 
   it('tracks nested watches and skips redundant unsubscribes', async () => {
@@ -941,9 +961,16 @@ describe('subscription', () => {
     await store.getState().watchSession('s-fix')
     await store.getState().watchSession('s-fix')
     await store.getState().unwatchSession('s-fix')
-    expect(calls.filter(([m, p]) => m === 'session.unsubscribe' && p?.sessionId === 's-fix')).toHaveLength(
-      0,
-    )
+    expect(
+      calls.filter(
+        ([m, p]) =>
+          m === 'session.unsubscribe' &&
+          typeof p === 'object' &&
+          p !== null &&
+          'sessionId' in p &&
+          (p as { sessionId: string }).sessionId === 's-fix',
+      ),
+    ).toHaveLength(0)
     await store.getState().unwatchSession('s-fix')
     expect(calls).toContainEqual(['session.unsubscribe', { sessionId: 's-fix' }])
   })

@@ -28,5 +28,11 @@ describe('session-sidebar', () => {
     ]
     expect(pickProjectSession(sessions, '/work/demo')).toBe('host')
     expect(pickProjectSession(sessions, '/work/demo', { excludeSessionId: 'host' })).toBeUndefined()
+    expect(
+      pickProjectSession(
+        [summary({ sessionId: 'archived', status: 'archived', kind: 'normal' })],
+        '/work/demo',
+      ),
+    ).toBeUndefined()
   })
 })

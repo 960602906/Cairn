@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { I18nextProvider } from 'react-i18next'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -209,6 +209,82 @@ describe('BackgroundTasksPanel', () => {
     const running = screen.getByRole('region', { name: '进行中' })
     expect(running.textContent).toContain('最新第 2/3 次')
     expect(screen.getAllByRole('button', { name: /第 1\/3 次/ }).length).toBeGreaterThan(0)
+  })
+
+  it('ignores a group click when the latest attempt has no session yet', async () => {
+    const { onOpenPanel } = setup({
+      view: { info: { projectPath: 'C:\\work\\demo' }, delegations: [] } as unknown as SessionView,
+      autoFix: {
+        paused: false,
+        watches: [autofix.watches[0]!],
+        jobs: [{ ...autofix.jobs[0]!, sessionId: undefined, status: 'queued' }],
+      },
+    })
+    const row = screen.getByRole('article', { name: '自动修复：owner/repo#7' })
+    await userEvent.click(within(row).getAllByRole('button')[0]!)
+    expect(onOpenPanel).not.toHaveBeenCalled()
+  })
+
+  it('uses branch fallback labels and guards rows without a session id', async () => {
+    const user = userEvent.setup()
+    const { onOpenPanel } = setup({
+      view: { info: { projectPath: 'C:\\work\\priv' }, delegations: [] } as unknown as SessionView,
+      autoFix: {
+        paused: false,
+        watches: [
+          {
+            watchId: 'w-git',
+            repo: 'private-repo',
+            branch: 'feat/ssh',
+            forge: 'git',
+            projectPath: 'C:\\work\\priv',
+            triggers: ['conflict'],
+            maxAttempts: 2,
+            enabled: true,
+            attempts: 2,
+            createdAt: 1,
+          },
+        ],
+        jobs: [
+          {
+            jobId: 'j2',
+            watchId: 'w-git',
+            sessionId: 's2',
+            trigger: 'conflict',
+            signature: 'sig',
+            status: 'pushed',
+            attempt: 2,
+            createdAt: 2,
+            updatedAt: 3,
+          },
+          {
+            jobId: 'j1',
+            watchId: 'w-git',
+            sessionId: undefined,
+            trigger: 'conflict',
+            signature: 'sig',
+            status: 'failed',
+            attempt: 1,
+            createdAt: 1,
+            updatedAt: 2,
+          },
+        ],
+      },
+    })
+    const row = screen.getByRole('article', { name: '自动修复：private-repo:feat/ssh' })
+    expect(row).toBeTruthy()
+    const nested = within(row).getByRole('button', { name: /第 1\/2 次/ })
+    expect(nested.hasAttribute('disabled')).toBe(true)
+    await user.click(within(row).getAllByRole('button')[0]!)
+    expect(onOpenPanel).toHaveBeenCalledWith('autofix', {
+      autoFixSessionId: 's2',
+      autoFixJobId: 'j2',
+    })
+    await user.click(within(row).getByRole('button', { name: /第 2\/2 次 · 已推送/ }))
+    expect(onOpenPanel).toHaveBeenLastCalledWith('autofix', {
+      autoFixSessionId: 's2',
+      autoFixJobId: 'j2',
+    })
   })
 
   it('collapses nested attempts from the chevron', async () => {
