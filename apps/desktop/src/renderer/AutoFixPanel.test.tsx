@@ -296,4 +296,118 @@ describe('AutoFixPanel', () => {
       changeSetSessionId: 's-fix',
     })
   })
+
+  it.each(['failed', 'cancelled', 'queued'] as const)(
+    'renders the %s status tone with the job detail',
+    (status) => {
+      const store = createSessionStore({
+        request: vi.fn(async () => undefined),
+        on: () => () => {},
+        ready: async () => {},
+      } as unknown as MainApi)
+      store.setState({
+        views: { 's-fix': createSessionView('s-fix') },
+        autofix: {
+          paused: false,
+          watches: [
+            {
+              watchId: 'w1',
+              repo: 'o/r',
+              prNumber: 12,
+              projectPath: '/work/demo',
+              triggers: ['ci'],
+              maxAttempts: 3,
+              enabled: true,
+              attempts: 1,
+              createdAt: 1,
+            },
+          ],
+          jobs: [
+            {
+              jobId: 'j1',
+              watchId: 'w1',
+              sessionId: 's-fix',
+              trigger: 'ci',
+              signature: 'sig',
+              status,
+              attempt: 2,
+              detail: '重试细节',
+              createdAt: 1,
+              updatedAt: 2,
+            },
+          ],
+        },
+      })
+      render(
+        <I18nextProvider i18n={createI18n('zh-CN')}>
+          <SessionStoreProvider store={store}>
+            <AutoFixPanel
+              sessionId="host"
+              view={undefined}
+              status="idle"
+              active
+              selectedAutoFixSessionId="s-fix"
+              selectedAutoFixJobId="j1"
+              selectedPlanId={undefined}
+              selectedChangeSetId={undefined}
+              selectedRunId={undefined}
+              onOpenPanel={vi.fn()}
+            />
+          </SessionStoreProvider>
+        </I18nextProvider>,
+      )
+      expect(screen.getByRole('region', { name: '自动修复' })).toBeTruthy()
+      expect(screen.getByText(/重试细节/)).toBeTruthy()
+    },
+  )
+
+  it('falls back to the job attempt and hides an empty detail when the watch is gone', () => {
+    const store = createSessionStore({
+      request: vi.fn(async () => undefined),
+      on: () => () => {},
+      ready: async () => {},
+    } as unknown as MainApi)
+    store.setState({
+      views: { 's-fix': createSessionView('s-fix') },
+      autofix: {
+        paused: false,
+        watches: [],
+        jobs: [
+          {
+            jobId: 'j1',
+            watchId: 'gone',
+            sessionId: 's-fix',
+            trigger: 'ci',
+            signature: 'sig',
+            status: 'passed',
+            attempt: 4,
+            detail: '',
+            createdAt: 1,
+            updatedAt: 2,
+          },
+        ],
+      },
+    })
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider store={store}>
+          <AutoFixPanel
+            sessionId="host"
+            view={undefined}
+            status="idle"
+            active
+            selectedAutoFixSessionId="s-fix"
+            selectedAutoFixJobId="j1"
+            selectedPlanId={undefined}
+            selectedChangeSetId={undefined}
+            selectedRunId={undefined}
+            onOpenPanel={vi.fn()}
+          />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    expect(screen.getByText('gone')).toBeTruthy()
+    expect(screen.getByText('第 4/4 次')).toBeTruthy()
+    expect(screen.queryByText(/·/)).toBeNull()
+  })
 })

@@ -37,7 +37,7 @@ export interface BackgroundTask {
   readonly key: string
   readonly kind: BackgroundTaskKind
   readonly running: boolean
-  readonly startedAt: number | undefined
+  readonly startedAt: number
   readonly endedAt: number | undefined
   /** 已经结束的任务耗时；运行中的任务按当前时间计算。 */
   readonly durationMs: number | undefined
@@ -115,10 +115,9 @@ export function useBackgroundTasks(
         command,
       })
     }
-    const byStart = (a: BackgroundTask, b: BackgroundTask) =>
-      (a.startedAt ?? 0) - (b.startedAt ?? 0)
+    const byStart = (a: BackgroundTask, b: BackgroundTask) => a.startedAt - b.startedAt
     const byEnd = (a: BackgroundTask, b: BackgroundTask) =>
-      (b.endedAt ?? b.startedAt ?? 0) - (a.endedAt ?? a.startedAt ?? 0)
+      (b.endedAt ?? b.startedAt) - (a.endedAt ?? a.startedAt)
     return {
       running: items.filter((item) => item.running).sort(byStart),
       finished: items.filter((item) => !item.running).sort(byEnd),
@@ -152,9 +151,7 @@ function formatElapsed(ms: number, t: TFunction): string {
 
 function TaskDuration({ task, now }: { readonly task: BackgroundTask; readonly now: number }) {
   const { t } = useTranslation('session')
-  const ms =
-    task.durationMs ??
-    (task.running && task.startedAt !== undefined ? now - task.startedAt : undefined)
+  const ms = task.durationMs ?? (task.running ? now - task.startedAt : undefined)
   if (ms === undefined) return null
   return <span className="tabular shrink-0 text-note text-faint">{formatElapsed(ms, t)}</span>
 }
@@ -167,7 +164,7 @@ function useTaskText(task: BackgroundTask): {
   readonly ariaLabel: string
 } {
   const { t, i18n } = useTranslation('session')
-  const agents = useSessionStore((state) => state.agents) ?? []
+  const agents = useSessionStore((state) => state.agents)
   if (task.delegation !== undefined) {
     const delegation = task.delegation
     const agent = agents.find((item) => item.agentId === delegation.agent.id)
@@ -377,10 +374,11 @@ function AutoFixGroupRow({
                 <button
                   type="button"
                   disabled={sessionId === undefined}
-                  onClick={() => {
-                    if (sessionId === undefined) return
-                    onOpenAutoFix({ sessionId, jobId: job.jobId })
-                  }}
+                  onClick={
+                    sessionId === undefined
+                      ? undefined
+                      : () => onOpenAutoFix({ sessionId, jobId: job.jobId })
+                  }
                   className="flex w-full items-center gap-2 rounded-item px-2 py-1 text-left text-note text-fg2 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-50"
                 >
                   <span className="min-w-0 flex-1 truncate">
@@ -404,35 +402,21 @@ function TaskRow({
   readonly task: BackgroundTask
   readonly now: number
   /** 子 Agent 任务点开时查看它的运行详情。 */
-  readonly onOpenRun?: ((runId: string) => void) | undefined
+  readonly onOpenRun: (runId: string) => void
 }) {
   const { ariaLabel } = useTaskText(task)
   if (task.kind === 'command') return <CommandTaskRow task={task} now={now} />
-  const runId = task.delegation?.childRunId
-  const open = onOpenRun !== undefined && runId !== undefined ? () => onOpenRun(runId) : undefined
-  const content = (
-    <>
-      <TaskHeader task={task} now={now} />
-      {open !== undefined && (
-        <ChevronRight aria-hidden className="mt-1 size-3.5 shrink-0 text-faint" />
-      )}
-    </>
-  )
+  const runId = task.delegation!.childRunId
   return (
     <article aria-label={ariaLabel} className="rounded-item">
-      {open === undefined ? (
-        <div className="flex items-start gap-2 rounded-item px-2 py-1.5 hover:bg-hover">
-          {content}
-        </div>
-      ) : (
-        <button
-          type="button"
-          onClick={open}
-          className="flex w-full items-start gap-2 rounded-item px-2 py-1.5 text-left outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
-        >
-          {content}
-        </button>
-      )}
+      <button
+        type="button"
+        onClick={() => onOpenRun(runId)}
+        className="flex w-full items-start gap-2 rounded-item px-2 py-1.5 text-left outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
+      >
+        <TaskHeader task={task} now={now} />
+        <ChevronRight aria-hidden className="mt-1 size-3.5 shrink-0 text-faint" />
+      </button>
     </article>
   )
 }

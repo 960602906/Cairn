@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { I18nextProvider } from 'react-i18next'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { DelegationView, SessionView } from '@cairn/core'
 import { createI18n } from '@cairn/i18n'
 import type { AutoFixStatus, BackgroundCommand, BackgroundCommandOutput } from '@cairn/protocol'
+import type { AgentSummary } from '@cairn/protocol'
 import type { MainApi } from './api.js'
 import { createSessionStore } from './session-store.js'
 import { SessionStoreContext } from './store-context.js'
@@ -87,12 +88,14 @@ function setup({
   commands = [],
   autoFix,
   outputs = {},
+  agents,
   request = vi.fn(async () => undefined),
 }: {
   view?: SessionView
   commands?: readonly BackgroundCommand[]
   autoFix?: AutoFixStatus
   outputs?: Record<string, BackgroundCommandOutput>
+  agents?: readonly AgentSummary[]
   request?: ReturnType<typeof vi.fn>
 } = {}) {
   const store = createSessionStore({
@@ -103,6 +106,7 @@ function setup({
   store.setState({
     commands,
     commandOutputs: outputs,
+    ...(agents === undefined ? {} : { agents }),
     ...(autoFix === undefined ? {} : { autofix: autoFix }),
   })
   const onOpenPanel = vi.fn()
@@ -160,6 +164,29 @@ describe('BackgroundTasksPanel', () => {
     expect(screen.getByRole('region', { name: '进行中' }).textContent).toContain('user.custom')
     await userEvent.click(screen.getByRole('button', { name: /检查登录流程/ }))
     expect(onOpenPanel).toHaveBeenCalledWith('delegation', { runId: 'run-2' })
+  })
+
+  it('shows the catalog name for a delegated agent', () => {
+    setup({
+      agents: [
+        {
+          agentId: 'builtin.coder',
+          source: 'builtin',
+          version: 1,
+          status: 'published',
+          hasDraft: false,
+          archived: false,
+          name: { 'zh-CN': '代码工匠', 'en-US': 'Coding Assistant' },
+          description: {},
+          modelMode: 'inherit',
+          updatedAt: 1,
+        },
+      ],
+      view: { delegations: [delegation] } as unknown as SessionView,
+    })
+    const running = screen.getByRole('region', { name: '进行中' })
+    expect(running.textContent).toContain('代码工匠')
+    expect(running.textContent).not.toContain('编程助手')
   })
 
   it('shows auto-fix jobs with trigger attempt', () => {
@@ -275,6 +302,9 @@ describe('BackgroundTasksPanel', () => {
     expect(row).toBeTruthy()
     const nested = within(row).getByRole('button', { name: /第 1\/2 次/ })
     expect(nested.hasAttribute('disabled')).toBe(true)
+    // 禁用按钮不会触发用户点击，但程序化事件仍会进入处理函数；守卫必须拦住。
+    fireEvent.click(nested)
+    expect(onOpenPanel).not.toHaveBeenCalled()
     await user.click(within(row).getAllByRole('button')[0]!)
     expect(onOpenPanel).toHaveBeenCalledWith('autofix', {
       autoFixSessionId: 's2',
@@ -354,6 +384,19 @@ describe('BackgroundTasksPanel', () => {
               status: 'completed',
               summary: '完成',
               usage: { inputTokens: 1, outputTokens: 2 },
+              changeSetId: undefined,
+              issues: undefined,
+            },
+          },
+          {
+            ...delegation,
+            childRunId: 'run-5',
+            task: '补充回归测试',
+            createdAt: 2_000,
+            completed: {
+              status: 'completed',
+              summary: '完成',
+              usage: { inputTokens: 3, outputTokens: 4 },
               changeSetId: undefined,
               issues: undefined,
             },
@@ -489,7 +532,7 @@ describe('BackgroundTasksPanel', () => {
         key: 'k1',
         kind: 'autofix',
         running: false,
-        startedAt: undefined,
+        startedAt: 1,
         endedAt: undefined,
         durationMs: undefined,
         delegation: undefined,
@@ -517,12 +560,69 @@ describe('BackgroundTasksPanel', () => {
         },
       }),
     ).toBe('org/app:')
+    // PR 号存在时用 `repo#number`；监视快照没了就退回任务记录的 watchId。
+    expect(
+      backgroundTaskTitle({
+        key: 'k3',
+        kind: 'autofix',
+        running: false,
+        startedAt: 1,
+        endedAt: 2,
+        durationMs: undefined,
+        delegation: undefined,
+        command: undefined,
+        watch: {
+          watchId: 'w',
+          repo: 'org/app',
+          prNumber: 7,
+          projectPath: '/repo',
+          triggers: ['ci'],
+          maxAttempts: 3,
+          enabled: true,
+          attempts: 1,
+          createdAt: 1,
+        },
+        job: {
+          jobId: 'j',
+          watchId: 'w',
+          trigger: 'ci',
+          signature: 's',
+          status: 'passed',
+          attempt: 1,
+          createdAt: 1,
+          updatedAt: 2,
+        },
+      }),
+    ).toBe('org/app#7')
+    expect(
+      backgroundTaskTitle({
+        key: 'k4',
+        kind: 'autofix',
+        running: false,
+        startedAt: 1,
+        endedAt: 2,
+        durationMs: undefined,
+        delegation: undefined,
+        command: undefined,
+        watch: undefined,
+        job: {
+          jobId: 'j',
+          watchId: 'gone',
+          trigger: 'ci',
+          signature: 's',
+          status: 'failed',
+          attempt: 1,
+          createdAt: 1,
+          updatedAt: 2,
+        },
+      }),
+    ).toBe('gone')
     expect(
       backgroundTaskTitle({
         key: 'k2',
         kind: 'command',
         running: false,
-        startedAt: undefined,
+        startedAt: 1,
         endedAt: undefined,
         durationMs: undefined,
         delegation: undefined,

@@ -70,8 +70,8 @@ export function groupAutoFixJobs(
     })
   }
 
-  const byRecency = (a: AutoFixWatchGroup, b: AutoFixWatchGroup) =>
-    (b.endedAt ?? b.startedAt) - (a.endedAt ?? a.startedAt)
+  // 只有已结束的分组会排进 finished，而它们的 endedAt 必然有值。
+  const byRecency = (a: AutoFixWatchGroup, b: AutoFixWatchGroup) => b.endedAt! - a.endedAt!
   return {
     running: groups.filter((group) => group.running).sort((a, b) => a.startedAt - b.startedAt),
     finished: groups.filter((group) => !group.running).sort(byRecency),

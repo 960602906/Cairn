@@ -465,6 +465,11 @@ describe('session list', () => {
     expect(calls).toContainEqual(['session.list', { includeArchived: true }])
     expect(store.getState().sessions.map((s) => s.sessionId)).toEqual(['s1', 's2'])
 
+    // 重复设置同一个值不再刷新列表。
+    const listCalls = calls.filter(([method]) => method === 'session.list').length
+    await store.getState().setShowArchivedSessions(true)
+    expect(calls.filter(([method]) => method === 'session.list').length).toBe(listCalls)
+
     sessions = [summary('s1')]
     await expect(store.getState().unarchiveSession('s2')).resolves.toBe(true)
     expect(calls).toContainEqual(['session.unarchive', { sessionId: 's2' }])
@@ -669,6 +674,22 @@ describe('session list', () => {
     const store = createSessionStore(api)
     await expect(store.getState().renameSession('x', 'y')).resolves.toBe(false)
     expect(store.getState().error?.code).toBe('storage.not_found')
+  })
+
+  it('reports failed pinning and transcript copies', async () => {
+    const { api } = fakeApi({
+      'session.setPinned': () => {
+        throw new RpcError('storage.not_found')
+      },
+      'session.transcript': () => {
+        throw new RpcError('rpc.internal')
+      },
+    })
+    const store = createSessionStore(api)
+    await expect(store.getState().setSessionPinned('s1', true)).resolves.toBe(false)
+    expect(store.getState().error?.code).toBe('storage.not_found')
+    await expect(store.getState().copyTranscript('s1')).resolves.toBe(false)
+    expect(store.getState().error?.code).toBe('rpc.internal')
   })
 
   it('returns undefined when creating fails', async () => {
@@ -1105,6 +1126,59 @@ describe('commands', () => {
     ])
     expect(await store.getState().sendPrompt('', 'normal', { attachments: [] })).toBe(false)
     void api
+  })
+
+  it('edits messages with attachments, mentions, agents and handles failures', async () => {
+    let fail = false
+    const { api, calls } = fakeApi({
+      'session.subscribe': () => ({ events: [], lastSeq: 0 }),
+      'session.editMessage': () => {
+        if (fail) throw new RpcError('rpc.internal')
+        return { messageId: 'm2' }
+      },
+    })
+    const store = createSessionStore(api)
+    // 没有选中会话时不能编辑。
+    expect(await store.getState().editMessage('u1', '看这个')).toBe(false)
+    await store.getState().selectSession('s1')
+    // 空白文本且没有附件：没有可发送的内容。
+    expect(await store.getState().editMessage('u1', '   ')).toBe(false)
+    expect(calls.filter(([method]) => method === 'session.editMessage')).toEqual([])
+
+    const attachments = [
+      { blobRef: 'b1', kind: 'image' as const, name: '截图.png', mimeType: 'image/png', size: 8 },
+    ]
+    expect(await store.getState().editMessage('u1', '', { attachments })).toBe(true)
+    expect(
+      await store.getState().editMessage('u1', '看 @a.ts', {
+        agents: [{ agentId: 'user.review', name: '审查员' }],
+        agentNames: ['审查员'],
+      }),
+    ).toBe(true)
+    expect(calls.filter(([method]) => method === 'session.editMessage')).toEqual([
+      [
+        'session.editMessage',
+        {
+          sessionId: 's1',
+          messageId: 'u1',
+          content: [{ type: 'image', blobRef: 'b1', mimeType: 'image/png' }],
+        },
+      ],
+      [
+        'session.editMessage',
+        {
+          sessionId: 's1',
+          messageId: 'u1',
+          content: [{ type: 'text', text: '看 @a.ts' }],
+          mentions: [{ path: 'a.ts' }],
+          agents: [{ agentId: 'user.review', name: '审查员' }],
+        },
+      ],
+    ])
+
+    fail = true
+    expect(await store.getState().editMessage('u1', '再试一次')).toBe(false)
+    expect(store.getState().error?.code).toBe('rpc.internal')
   })
 
   it('sends / skills and @ agents with the prompt', async () => {
