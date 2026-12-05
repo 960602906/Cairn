@@ -15,9 +15,9 @@ import {
 } from './model.js'
 
 describe('agents/model', () => {
-  it('maps third-party sources to the thirdParty i18n key', () => {
-    expect(agentSourceKey('third-party')).toBe('thirdParty')
-    expect(agentSourceKey('official')).toBe('official')
+  it('maps each agent source to its i18n key', () => {
+    expect(agentSourceKey('builtin')).toBe('builtin')
+    expect(agentSourceKey('imported')).toBe('imported')
     expect(agentSourceKey('user')).toBe('user')
   })
 

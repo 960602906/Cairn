@@ -19,14 +19,7 @@ export const LocalizedText = z
   .strict()
 export type LocalizedText = z.infer<typeof LocalizedText>
 
-export const AgentSource = z.enum([
-  'builtin',
-  'user',
-  'imported',
-  'official',
-  'third-party',
-  'local',
-])
+export const AgentSource = z.enum(['builtin', 'user', 'imported'])
 export type AgentSource = z.infer<typeof AgentSource>
 
 export const AgentStatus = z.enum(['draft', 'published'])

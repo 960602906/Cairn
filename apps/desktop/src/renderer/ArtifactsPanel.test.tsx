@@ -19,6 +19,7 @@ const sessionView: SessionView = {
     title: 'Demo',
     model: undefined,
     thinkingLevel: undefined,
+    team: undefined,
     createdAt: 1,
   },
   delegations: [

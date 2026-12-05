@@ -129,12 +129,6 @@ async function addCustomProvider(format: 'Anthropic' | 'OpenAI' | 'Gemini' = 'Op
   return card
 }
 
-async function openPluginsPanel() {
-  await userEvent.click(screen.getByRole('button', { name: '插件' }))
-}
-
-const pluginsPanel = () => screen.getByLabelText('供应商插件')
-
 async function expandAdvanced(card: HTMLElement) {
   const button = within(card).getByRole('button', { name: /高级/ })
   if (button.getAttribute('aria-expanded') !== 'true') {
@@ -1178,94 +1172,15 @@ describe('ProvidersSettings', () => {
     expect(request).not.toHaveBeenCalledWith('credentials.delete', expect.anything())
   })
 
-  it('lists plugin services in the catalog and adds one', async () => {
-    const plugin = {
-      id: 'acme',
-      name: 'Acme Cloud',
-      version: '1.2.0',
-      templates: [
-        {
-          id: 'acme.gateway',
-          kind: 'openai',
-          category: 'relay',
-          displayName: 'Acme Gateway',
-          baseUrl: 'https://api.acme.example/v1',
-          requiresKey: true,
-          keysUrl: 'https://acme.example/keys',
-          compat: { maxTokensField: 'max_tokens' },
-          models: [{ id: 'acme-large', ...cap }],
-          modelDefaults: cap,
-          pluginId: 'acme',
-        },
-      ],
-    }
-    const { updates } = setup(
-      {},
-      { 'providerPlugin.list': () => ({ plugins: [plugin], skipped: [] }) },
-    )
-    await open()
-    await openPluginsPanel()
-    const tile = within(catalogGroup()).getByRole('button', { name: /^Acme Gateway/ })
-    expect(within(tile).getByText('插件')).toBeTruthy()
-    const installed = within(pluginsPanel()).getByRole('list', { name: '已安装的插件' })
-    expect(within(installed).getByText('Acme Cloud')).toBeTruthy()
-    expect(within(installed).getByText('v1.2.0')).toBeTruthy()
-    await userEvent.click(tile)
-    const card = screen.getByRole('dialog', { name: '新供应商' })
-    expect(within(card).queryByLabelText('Base URL')).toBeNull()
-    await expandAdvanced(card)
-    expect((within(card).getByLabelText('Base URL') as HTMLInputElement).value).toBe(
-      'https://api.acme.example/v1',
-    )
-    expect(
-      within(card)
-        .getByRole('link', { name: /获取 API Key/ })
-        .getAttribute('href'),
-    ).toBe('https://acme.example/keys')
-    expect(within(card).getByText('Acme Gateway · 官方')).toBeTruthy()
-    await userEvent.type(within(card).getByLabelText('API Key'), 'sk-acme-0001')
-    await userEvent.click(within(card).getByRole('button', { name: '保存' }))
-    await waitFor(() => expect(updates).toHaveLength(1))
-    expect(updates[0]!.providers![0]).toMatchObject({
-      id: 'acme.gateway',
-      template: 'acme.gateway',
-      credentialRef: 'acme.gateway',
-      compat: { maxTokensField: 'max_tokens' },
-      models: [expect.objectContaining({ id: 'acme-large' })],
-    })
-  })
-
-  it('shows service and plugin icons, and falls back when an icon fails to load', async () => {
+  it('shows service icons and falls back when an icon fails to load', async () => {
     const icon = 'data:image/png;base64,iVBORw0KGgo='
-    const plugin = {
-      id: 'acme',
-      name: 'Acme Cloud',
-      homepage: 'https://acme.example',
-      templates: [
-        {
-          id: 'acme.gateway',
-          kind: 'openai',
-          category: 'relay',
-          displayName: 'Acme Gateway',
-          baseUrl: 'https://api.acme.example/v1',
-          icon: 'https://acme.example/gateway.png',
-          requiresKey: true,
-          models: [],
-          modelDefaults: cap,
-          pluginId: 'acme',
-        },
-      ],
-    }
     const { request } = setup(
       { providers: [{ ...deepseek, id: 'kimi', template: 'moonshot', displayName: 'Kimi' }] },
       {
-        'providerPlugin.list': () => ({ plugins: [plugin], skipped: [] }),
         'providerIcon.resolve': (params: never) => {
           const source = params as { homepage?: string; icon?: string }
           if (source.homepage === 'https://www.moonshot.ai') return { dataUrl: icon }
           if (source.homepage === 'https://www.siliconflow.com') return { dataUrl: icon }
-          if (source.icon === 'https://acme.example/gateway.png') return { dataUrl: icon }
-          if (source.homepage === 'https://acme.example') return { dataUrl: icon }
           if (source.homepage === 'https://openrouter.ai') throw new Error('offline')
           return {}
         },
@@ -1291,26 +1206,11 @@ describe('ProvidersSettings', () => {
     expect(
       within(within(group).getByRole('button', { name: /^OpenRouter/ })).getByText('O'),
     ).toBeTruthy()
-    const tile = within(group).getByRole('button', { name: /^Acme Gateway/ })
-    await waitFor(() => expect(tile.querySelector('img')).not.toBeNull())
-    await openPluginsPanel()
-    const installed = within(pluginsPanel()).getByRole('list', { name: '已安装的插件' })
-    await waitFor(() => expect(installed.querySelector('img')).not.toBeNull())
     expect(request).toHaveBeenCalledWith('providerIcon.resolve', {
       homepage: 'https://www.moonshot.ai',
       baseUrl: 'https://api.moonshot.ai/v1',
       keysUrl: 'https://platform.moonshot.ai/console/api-keys',
     })
-  })
-
-  it('toggles the plugins panel from the page footer', async () => {
-    setup()
-    await open()
-    expect(screen.queryByLabelText('供应商插件')).toBeNull()
-    await openPluginsPanel()
-    expect(screen.getByLabelText('供应商插件')).toBeTruthy()
-    await userEvent.click(screen.getByRole('button', { name: '插件' }))
-    await waitFor(() => expect(screen.queryByLabelText('供应商插件')).toBeNull())
   })
 
   it('uses suggested models when testing a vendor before any models are saved', async () => {
@@ -1388,42 +1288,6 @@ describe('ProvidersSettings', () => {
         secret: 'sk-or-key',
       }),
       { timeoutMs: 60_000 },
-    )
-  })
-
-  it('applies compat when switching back to the template primary kind', async () => {
-    const plugin = {
-      id: 'dual',
-      name: 'Dual Cloud',
-      templates: [
-        {
-          id: 'dual.gateway',
-          kind: 'openai' as const,
-          kinds: ['openai', 'anthropic'] as const,
-          kindBaseUrls: {
-            openai: 'https://gateway.dual.example/v1',
-            anthropic: 'https://api.anthropic.com',
-          },
-          category: 'relay' as const,
-          displayName: 'Dual Gateway',
-          baseUrl: 'https://gateway.dual.example/v1',
-          requiresKey: true,
-          compat: { maxTokensField: 'max_tokens' as const },
-          models: [],
-          modelDefaults: cap,
-          pluginId: 'dual',
-        },
-      ],
-    }
-    setup({}, { 'providerPlugin.list': () => ({ plugins: [plugin], skipped: [] }) })
-    await open()
-    const card = await addService(/^Dual Gateway/)
-    const format = within(card).getByRole('radiogroup', { name: '接口格式' })
-    await userEvent.click(within(format).getByRole('radio', { name: 'Anthropic' }))
-    await userEvent.click(within(format).getByRole('radio', { name: 'OpenAI' }))
-    await expandAdvanced(card)
-    expect((within(card).getByLabelText('输出上限字段') as HTMLSelectElement).value).toBe(
-      'max_tokens',
     )
   })
 
@@ -1508,58 +1372,6 @@ describe('ProvidersSettings', () => {
     expect((within(card).getByLabelText('Base URL') as HTMLInputElement).value).toBe(
       'https://openrouter.ai/api',
     )
-  })
-
-  it('labels installed plugins by where they came from, never by what the file claims', async () => {
-    const template = {
-      id: 'x.api',
-      kind: 'openai',
-      category: 'relay',
-      displayName: 'X API',
-      baseUrl: 'https://api.x-labs.example/v1',
-      requiresKey: true,
-      models: [],
-      modelDefaults: cap,
-    }
-    const plugins = [
-      {
-        id: 'groq',
-        name: 'Groq',
-        author: 'Cairn',
-        homepage: 'https://groq.com',
-        origin: 'official',
-        templates: [{ ...template, id: 'groq.api', pluginId: 'groq' }],
-      },
-      {
-        id: 'beta',
-        name: 'Beta Relay',
-        author: 'Beta Labs',
-        origin: 'third-party',
-        templates: [{ ...template, id: 'beta.api', pluginId: 'beta' }],
-      },
-      { id: 'mine', name: 'Mine', templates: [{ ...template, id: 'mine.api', pluginId: 'mine' }] },
-    ]
-    setup(
-      {},
-      {
-        'providerPlugin.list': () => ({ plugins, skipped: [] }),
-      },
-    )
-    await open()
-    await openPluginsPanel()
-    const installed = within(pluginsPanel()).getByRole('list', { name: '已安装的插件' })
-    const [groq, beta, mine] = within(installed).getAllByRole('listitem')
-    expect(within(groq!).getByText('官方')).toBeTruthy()
-    expect(within(groq!).getByText('作者：Cairn')).toBeTruthy()
-    expect(
-      within(groq!)
-        .getByRole('link', { name: /groq\.com/ })
-        .getAttribute('href'),
-    ).toBe('https://groq.com')
-    expect(within(beta!).getByText('第三方')).toBeTruthy()
-    expect(within(beta!).queryByText('官方')).toBeNull()
-    // 没有记录来源（旧版本安装）的按本地文件显示
-    expect(within(mine!).getByText('本地文件')).toBeTruthy()
   })
 
   it('shows default model, relay badges, quick test, and category filtering on main page', async () => {

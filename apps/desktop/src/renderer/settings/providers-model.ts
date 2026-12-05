@@ -2,8 +2,8 @@
  * 模型供应商页的纯逻辑（M2-10、ADR-0050）：来源判断、图标、目录分组、编辑中的草稿与保存的配置之间的转换、
  * 默认能力、测试目标等。
  *
- * 目录（`catalog`）是内置模板加已安装插件的模板；参数省略时只用内置模板。已保存的供应商找不到模板
- * （例如插件已卸载）时按普通的第三方中转处理，配置本身不受影响。
+ * 目录（`catalog`）是内置模板；参数省略时同样只用内置模板。已保存的供应商找不到模板
+ * （例如旧版本从插件添加）时按普通的第三方中转处理，配置本身不受影响。
  */
 import {
   baseUrlForKind,
@@ -25,7 +25,6 @@ import {
   type ProviderCategory,
   type ProviderConfig,
   type ProviderKind,
-  type ProviderPluginInfo,
   type RemoteModel,
 } from '@cairn/protocol'
 import { brandSwatch } from './provider-brand.js'
@@ -53,11 +52,6 @@ export function slugId(name: string): string {
 }
 
 /** 内置模板加插件模板；插件模板的 id 带插件前缀，不会与内置模板重名。 */
-export function catalogOf(plugins: readonly ProviderPluginInfo[] | undefined) {
-  if (!plugins || plugins.length === 0) return PROVIDER_TEMPLATES
-  return [...PROVIDER_TEMPLATES, ...plugins.flatMap((plugin) => plugin.templates)]
-}
-
 export type ProviderSource = 'official' | 'relay'
 
 /** 来源：用模板创建、地址仍是模板的地址（含各接入点）时为官方，否则为第三方中转。 */
@@ -197,27 +191,6 @@ export function providerIconSourceOf(
   }
   const baseUrl = provider.baseUrl.trim()
   return HTTPS_URL_PATTERN.test(baseUrl) ? { baseUrl } : undefined
-}
-
-/** 官方插件目录仓库（ADR-0050）；目录内容由主进程读取，界面只用它显示来源链接。 */
-export const OFFICIAL_CATALOG_PAGE = 'https://github.com/960602906/cairn-provider-plugins'
-
-/** 插件的图标依据：插件自己的图标与网站优先，其余依据取第一个服务的。 */
-export function pluginIconSourceOf(plugin: {
-  readonly icon?: string | undefined
-  readonly homepage?: string | undefined
-  readonly templates?: readonly ProviderTemplate[]
-}): IconSource | undefined {
-  const first = plugin.templates?.[0]
-  const base = first ? iconSourceOf(first) : {}
-  const icon = plugin.icon ?? base.icon
-  const homepage = plugin.homepage ?? base.homepage
-  const source: IconSource = {
-    ...base,
-    ...(icon ? { icon } : {}),
-    ...(homepage ? { homepage } : {}),
-  }
-  return Object.keys(source).length > 0 ? source : undefined
 }
 
 /**

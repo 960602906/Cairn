@@ -4,11 +4,18 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { I18nextProvider } from 'react-i18next'
 import { createI18n } from '@cairn/i18n'
-import type { AgentSummary } from '@cairn/protocol'
+import type { AgentSummary, AgentTeamSummary } from '@cairn/protocol'
 import type { MainApi } from '../api.js'
 import { createSessionStore } from '../session-store.js'
 import { SessionStoreProvider } from '../store-context.js'
-import { availableAgents, AgentPicker, pickerAgents } from './AgentPicker.js'
+import {
+  availableAgents,
+  availableTeams,
+  AgentPicker,
+  pickerAgents,
+  pickerTeams,
+  type CurrentTeam,
+} from './AgentPicker.js'
 
 afterEach(() => {
   cleanup()
@@ -45,6 +52,22 @@ const custom = agent('user.custom', '前端审查员', {
 })
 const draft = agent('user.draft', '草稿', { status: 'draft', version: 0 })
 const archived = agent('user.archived', '旧助手', { archived: true })
+
+const team = (overrides: Partial<AgentTeamSummary> = {}): AgentTeamSummary => ({
+  teamId: 'user.team-1',
+  source: 'user',
+  name: { 'zh-CN': '日常协作', 'en-US': 'Daily pair' },
+  description: { 'zh-CN': '主控分派给探索员' },
+  pattern: 'delegate',
+  coordinator: 'builtin.coder',
+  memberCount: 2,
+  archived: false,
+  status: 'published',
+  version: 2,
+  hasDraft: false,
+  updatedAt: 1,
+  ...overrides,
+})
 
 describe('pickerAgents', () => {
   it('keeps only published, unarchived agents with a version', () => {
@@ -95,14 +118,37 @@ describe('pickerAgents', () => {
   })
 })
 
+describe('pickerTeams', () => {
+  it('keeps published, unarchived teams with a version and searches both languages', () => {
+    const daily = team()
+    const archivedTeam = team({ teamId: 'user.team-2', archived: true })
+    const draftTeam = team({ teamId: 'user.team-3', status: 'draft', version: 0 })
+    expect(availableTeams([daily, archivedTeam, draftTeam]).map((item) => item.teamId)).toEqual([
+      'user.team-1',
+    ])
+    expect(pickerTeams([daily, archivedTeam], '')).toEqual([daily])
+    expect(pickerTeams([daily], '日常').map((item) => item.teamId)).toEqual(['user.team-1'])
+    expect(pickerTeams([daily], 'daily').map((item) => item.teamId)).toEqual(['user.team-1'])
+    expect(pickerTeams([daily], '探索').map((item) => item.teamId)).toEqual(['user.team-1'])
+    expect(pickerTeams([daily], 'user.team-1').map((item) => item.teamId)).toEqual(['user.team-1'])
+    expect(pickerTeams([daily], 'missing')).toEqual([])
+  })
+})
+
 function setup({
   agents = [coder, explorer, reviewer, draft, archived],
+  teams = [] as AgentTeamSummary[],
+  // `false` 表示模板列表还没读回来（store 里仍是 undefined），与“确实没有模板”区分开。
+  teamsLoaded = true,
   recent = [] as string[],
   // `null` 表示会话还没有运行（主进程 Default 是内置编程助手）。
   current = { id: 'builtin.coder', version: 1 } as { id: string; version: number } | null,
+  team = undefined as CurrentTeam | undefined,
   disabled = false,
   onManage = undefined as (() => void) | undefined,
+  onManageTeams = undefined as (() => void) | undefined,
   onSelect = undefined as ((agent: AgentSummary) => void) | undefined,
+  onSelectTeam = undefined as ((team: AgentTeamSummary) => void) | undefined,
   returnFocus = undefined as (() => void) | undefined,
 } = {}) {
   const request = vi.fn(async () => {
@@ -114,22 +160,25 @@ function setup({
     on: () => () => undefined,
   } as unknown as MainApi
   const store = createSessionStore(api)
-  store.setState({ agents, recentAgents: recent })
+  store.setState({ agents, teams: teamsLoaded ? teams : undefined, recentAgents: recent })
   render(
     <I18nextProvider i18n={createI18n('zh-CN')}>
       <SessionStoreProvider store={store}>
         <AgentPicker
           sessionId="s1"
           agent={current ?? undefined}
+          team={team}
           disabled={disabled}
           onManage={onManage}
+          onManageTeams={onManageTeams}
           onSelect={onSelect}
+          onSelectTeam={onSelectTeam}
           returnFocus={returnFocus}
         />
       </SessionStoreProvider>
     </I18nextProvider>,
   )
-  const trigger = () => screen.getByRole('button', { name: /^切换 Agent：/ })
+  const trigger = () => screen.getByRole('button', { name: /^(切换 Agent|切换团队)：/ })
   return { request, store, trigger }
 }
 
@@ -166,6 +215,18 @@ describe('AgentPicker', () => {
     expect(screen.queryByRole('listbox')).toBeNull()
   })
 
+  it('highlights the bound team when opened', async () => {
+    const { trigger } = setup({
+      teams: [team()],
+      team: { teamId: 'user.team-1', name: { 'zh-CN': '日常协作' } },
+    })
+    await userEvent.click(trigger())
+    const active = within(screen.getByRole('listbox'))
+      .getAllByRole('option')
+      .find((row) => row.getAttribute('data-active') === 'true')
+    expect(active?.textContent).toContain('日常协作')
+  })
+
   it('listbox scrolls inside the portaled panel when vertical space is tight', async () => {
     const { trigger } = setup()
     await userEvent.click(trigger())
@@ -188,10 +249,10 @@ describe('AgentPicker', () => {
     ])
     expect(options()[0]!.getAttribute('aria-selected')).toBe('true')
     expect(options()[2]!.getAttribute('aria-selected')).toBe('false')
-    // 有描述时带出版本；没有描述时只显示版本号，行高保持一致。
-    expect(within(listbox()).getByText('默认的编程助手 · v1')).toBeTruthy()
-    expect(within(listbox()).getByText('审查改动的正确性 · v3')).toBeTruthy()
-    expect(within(listbox()).getByText('v1')).toBeTruthy()
+    // 内置 Agent 不显示版本号；用户 Agent 有描述时带出版本。
+    expect(within(listbox()).getByText('默认的编程助手')).toBeTruthy()
+    expect(within(listbox()).getByText('审查改动的正确性')).toBeTruthy()
+    expect(within(listbox()).queryByText(/· v\d+/)).toBeNull()
     expect(within(listbox()).getAllByText('内置').length).toBeGreaterThanOrEqual(3)
     expect(within(listbox()).getByText(/可委派给/)).toBeTruthy()
   })
@@ -325,6 +386,51 @@ describe('AgentPicker', () => {
     expect(request).not.toHaveBeenCalledWith('session.setAgent', expect.anything())
   })
 
+  it('keeps an unavailable bound team visible but not selectable', async () => {
+    const archivedTeam = team({ archived: true })
+    const { request, trigger } = setup({
+      teams: [archivedTeam],
+      team: { teamId: archivedTeam.teamId, name: archivedTeam.name },
+    })
+    expect(screen.getByRole('button', { name: '切换团队：日常协作' })).toBeTruthy()
+    await userEvent.click(trigger())
+    const box = await screen.findByRole('listbox', { name: '选择 Agent 或团队' })
+    const row = within(box).getByRole('option', { name: /日常协作/ })
+    expect(row.getAttribute('aria-disabled')).toBe('true')
+    expect(row.getAttribute('aria-selected')).toBe('true')
+    expect(within(row).getByText('已归档或不可用')).toBeTruthy()
+    await userEvent.click(row)
+    expect(request).not.toHaveBeenCalledWith('session.setTeam', expect.anything())
+  })
+
+  it('does not treat a bound team as unavailable before the list loads', async () => {
+    setup({ teams: [team()], teamsLoaded: false, team: team() })
+    await userEvent.click(screen.getByRole('button', { name: '切换团队：日常协作' }))
+    expect(await screen.findByRole('listbox', { name: '选择 Agent 或团队' })).toBeTruthy()
+    expect(screen.queryByText('已归档或不可用')).toBeNull()
+  })
+
+  it('shows the latest team name on the trigger, falling back when unavailable', async () => {
+    const renamed = team({ name: { 'zh-CN': '新名字', 'en-US': 'New name' } })
+    const binding = { teamId: renamed.teamId, name: { 'zh-CN': '旧名字' } }
+    setup({ teams: [renamed], team: binding })
+    expect(screen.getByRole('button', { name: '切换团队：新名字' })).toBeTruthy()
+    cleanup()
+
+    setup({ teams: [team({ archived: true, name: renamed.name })], team: binding })
+    expect(screen.getByRole('button', { name: '切换团队：旧名字' })).toBeTruthy()
+    cleanup()
+
+    // 列表里找不到主控时如实显示 id。
+    setup({ agents: [coder], teams: [team({ coordinator: 'user.missing' })] })
+    await userEvent.click(screen.getByRole('button', { name: /^切换 Agent：/ }))
+    expect(
+      within(await screen.findByRole('listbox', { name: '选择 Agent 或团队' })).getByText(
+        /主控 user\.missing/,
+      ),
+    ).toBeTruthy()
+  })
+
   it('hands the choice to the caller in new-session mode', async () => {
     const onSelect = vi.fn()
     const { request, trigger } = setup({ onSelect })
@@ -355,11 +461,121 @@ describe('AgentPicker', () => {
     expect(document.activeElement).toBe(trigger())
   })
 
+  it('opens Manage teams from the menu footer and supports Escape', async () => {
+    const onManageTeams = vi.fn()
+    const { trigger } = setup({ onManageTeams })
+    await userEvent.click(trigger())
+    const manage = screen.getByRole('button', { name: '管理团队' })
+    manage.focus()
+    await userEvent.keyboard('{Escape}')
+    expect(onManageTeams).not.toHaveBeenCalled()
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(document.activeElement).toBe(trigger())
+
+    await userEvent.click(trigger())
+    await userEvent.click(screen.getByRole('button', { name: '管理团队' }))
+    expect(onManageTeams).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('listbox')).toBeNull()
+  })
+
+  it('shows both manage entries when both callbacks are provided', async () => {
+    const onManage = vi.fn()
+    const onManageTeams = vi.fn()
+    setup({ onManage, onManageTeams })
+    await userEvent.click(screen.getByRole('button', { name: /^切换 Agent：/ }))
+    await userEvent.click(screen.getByRole('button', { name: '管理 Agents' }))
+    expect(onManage).toHaveBeenCalledTimes(1)
+    await userEvent.click(screen.getByRole('button', { name: /^切换 Agent：/ }))
+    await userEvent.click(screen.getByRole('button', { name: '管理团队' }))
+    expect(onManageTeams).toHaveBeenCalledTimes(1)
+  })
+
   it('toggles from the trigger', async () => {
     const { trigger } = setup()
     await userEvent.click(trigger())
     expect(screen.getByRole('listbox', { name: '选择 Agent' })).toBeTruthy()
     await userEvent.click(trigger())
     expect(screen.queryByRole('listbox')).toBeNull()
+  })
+
+  it('lists agents before teams and shows the bound team on the trigger', async () => {
+    const { trigger } = setup({ teams: [team()], team: team() })
+    expect(screen.getByRole('button', { name: '切换团队：日常协作' })).toBeTruthy()
+    await userEvent.click(trigger())
+    const box = await screen.findByRole('listbox', { name: '选择 Agent 或团队' })
+    const rows = within(box).getAllByRole('option')
+    expect(rows[0]!.textContent).toContain('编程助手')
+    expect(rows[0]!.textContent).toContain('内置')
+    // 绑定团队时当前根 Agent 是主控，不把它标成当前选择。
+    expect(rows[0]!.getAttribute('aria-selected')).toBe('false')
+    const teamRow = rows.find((row) => row.textContent?.includes('日常协作'))
+    expect(teamRow).toBeTruthy()
+    expect(teamRow!.textContent).toContain('自由委派 · 2 名成员')
+    expect(teamRow!.textContent).toContain('主控 编程助手')
+    expect(teamRow!.getAttribute('aria-selected')).toBe('true')
+    expect(within(box).getByText('团队模板')).toBeTruthy()
+    expect(within(box).getByText('单个 Agent')).toBeTruthy()
+  })
+
+  it('switches the session team and can leave it by choosing an agent', async () => {
+    const { request, trigger } = setup({ teams: [team()] })
+    await userEvent.click(trigger())
+    await userEvent.click(within(await screen.findByRole('listbox')).getByText('日常协作'))
+    expect(request).toHaveBeenCalledWith('session.setTeam', {
+      sessionId: 's1',
+      teamId: 'user.team-1',
+    })
+    cleanup()
+
+    const second = setup({ teams: [team()], team: team() })
+    await userEvent.click(second.trigger())
+    await userEvent.click(
+      within(await screen.findByRole('listbox', { name: '选择 Agent 或团队' })).getByText(
+        '代码审查员',
+      ),
+    )
+    // 团队的主控就是当前 Agent：仍然要显式切回单个 Agent，主进程会顺带清除绑定。
+    expect(second.request).toHaveBeenCalledWith('session.setAgent', {
+      sessionId: 's1',
+      agent: { id: 'builtin.reviewer', version: 3 },
+    })
+  })
+
+  it('hands team choices to the caller in new-session mode', async () => {
+    const onSelectTeam = vi.fn()
+    const { request, trigger } = setup({ teams: [team()], onSelectTeam })
+    await userEvent.click(trigger())
+    await userEvent.click(within(await screen.findByRole('listbox')).getByText('日常协作'))
+    expect(onSelectTeam).toHaveBeenCalledWith(expect.objectContaining({ teamId: 'user.team-1' }))
+    expect(request).not.toHaveBeenCalledWith('session.setTeam', expect.anything())
+  })
+
+  it('picks a team with the keyboard and ignores navigation on empty results', async () => {
+    const onSelectTeam = vi.fn()
+    const { trigger } = setup({ teams: [team()], onSelectTeam })
+    await userEvent.click(trigger())
+    const search = await screen.findByRole('combobox', { name: '搜索 Agent 或团队' })
+    await userEvent.type(search, 'zzz{ArrowDown}{ArrowUp}{Enter}')
+    expect(onSelectTeam).not.toHaveBeenCalled()
+    await userEvent.clear(search)
+    // Agent 排在团队前面：用方向键移到团队行再确认。
+    await userEvent.type(search, '{ArrowDown}{ArrowDown}{ArrowDown}{Enter}')
+    expect(onSelectTeam).toHaveBeenCalledWith(expect.objectContaining({ teamId: 'user.team-1' }))
+  })
+
+  it('searches teams together with agents and explains an empty result', async () => {
+    const { trigger } = setup({ teams: [team()] })
+    await userEvent.click(trigger())
+    const search = await screen.findByRole('combobox', { name: '搜索 Agent 或团队' })
+    await userEvent.type(search, '分派')
+    expect(
+      within(screen.getByRole('listbox'))
+        .getAllByRole('option')
+        .map((item) => item.textContent),
+    ).toEqual([expect.stringContaining('日常协作')])
+    await userEvent.clear(search)
+    await userEvent.type(search, 'zzz')
+    expect(screen.queryAllByRole('option')).toEqual([])
+    expect(screen.getByText('没有匹配的 Agent 或团队')).toBeTruthy()
   })
 })

@@ -3,7 +3,6 @@ import { findTemplate, PROVIDER_TEMPLATES } from '@cairn/core'
 import type { ProviderConfig } from '@cairn/protocol'
 import {
   catalogGroups,
-  catalogOf,
   isCatalogTemplateTaken,
   remainingKindsForTemplate,
   configOf,
@@ -13,7 +12,6 @@ import {
   enabledModelIdsOf,
   hostOf,
   iconSourceOf,
-  pluginIconSourceOf,
   formatTokens,
   initials,
   logoColor,
@@ -55,7 +53,7 @@ describe('providers-model', () => {
     expect(
       sourceOf({ template: 'qwen', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1' }),
     ).toBe('official')
-    // 找不到模板（如插件已卸载）时按中转处理
+    // 找不到模板（如旧版本保存的已下线服务）时按中转处理
     expect(sourceOf({ template: 'gone.plugin', baseUrl: 'https://x' })).toBe('relay')
     const openai = templatesOf('openai').map((t) => t.id)
     expect(openai).toEqual(expect.arrayContaining(['deepseek', 'openai', 'qwen', 'openrouter']))
@@ -63,38 +61,19 @@ describe('providers-model', () => {
     expect(templatesOf('anthropic').map((t) => t.id)).toEqual(['anthropic'])
   })
 
-  it('merges plugin templates into the catalog and groups it by category', () => {
-    const plugin = {
-      id: 'acme',
-      name: 'Acme',
-      origin: 'local' as const,
-      templates: [
-        {
-          ...findTemplate('openrouter')!,
-          id: 'acme.gw',
-          displayName: 'Acme Gateway',
-          baseUrl: 'https://gw.acme.example/v1',
-          pluginId: 'acme',
-        },
-      ],
-    }
-    expect(catalogOf(undefined)).toBe(catalogOf([]))
-    const catalog = catalogOf([plugin])
-    expect(catalog.at(-1)?.id).toBe('acme.gw')
-    expect(sourceOf({ template: 'acme.gw', baseUrl: 'https://gw.acme.example/v1' }, catalog)).toBe(
-      'official',
-    )
-    expect(modelDefaults('acme.gw', catalog)).toBe(plugin.templates[0]!.modelDefaults)
-
-    const groups = catalogGroups(catalog)
+  it('groups the built-in catalog by category', () => {
+    const groups = catalogGroups(PROVIDER_TEMPLATES)
     expect(groups.map((g) => g.category)).toEqual(['vendor', 'relay', 'local'])
     expect(groups[0]!.templates[0]!.id).toBe('deepseek')
-    expect(groups[1]!.templates.map((t) => t.id)).toContain('acme.gw')
+    expect(groups[1]!.templates.map((t) => t.id)).toContain('openrouter')
     expect(groups[2]!.templates.map((t) => t.id)).toEqual(['ollama', 'lmstudio'])
     // 按名称、id 或主机名搜索，大小写不敏感
-    expect(catalogGroups(catalog, 'ACME')[0]!.templates.map((t) => t.id)).toEqual(['acme.gw'])
-    expect(catalogGroups(catalog, 'bigmodel.cn')[0]!.templates.map((t) => t.id)).toEqual(['zhipu'])
-    expect(catalogGroups(catalog, 'nothing-matches')).toEqual([])
+    expect(
+      catalogGroups(PROVIDER_TEMPLATES, 'BIGMODEL.CN')
+        .flatMap((g) => g.templates)
+        .map((t) => t.id),
+    ).toEqual(['zhipu'])
+    expect(catalogGroups(PROVIDER_TEMPLATES, 'nothing-matches')).toEqual([])
     const taken = PROVIDER_TEMPLATES.map((template) => ({
       ...p(template.id),
       template: template.id,
@@ -113,7 +92,7 @@ describe('providers-model', () => {
     expect(hostOf('not a url')).toBe('not a url')
   })
 
-  it('builds icon sources from templates and plugins', () => {
+  it('builds icon sources from templates', () => {
     const kimi = findTemplate('moonshot')!
     expect(iconSourceOf(kimi)).toEqual({
       homepage: 'https://www.moonshot.ai',
@@ -128,15 +107,6 @@ describe('providers-model', () => {
     expect(iconSourceOf({ baseUrl: 'http://localhost:1234/v1' })).toEqual({
       baseUrl: 'http://localhost:1234/v1',
     })
-    // 插件自己的图标与网站优先，其余取第一个服务的
-    expect(pluginIconSourceOf({ homepage: 'https://acme.example', templates: [kimi] })).toEqual({
-      ...iconSourceOf(kimi),
-      homepage: 'https://acme.example',
-    })
-    expect(pluginIconSourceOf({ icon: 'data:image/png;base64,AA' })).toEqual({
-      icon: 'data:image/png;base64,AA',
-    })
-    expect(pluginIconSourceOf({ templates: [] })).toBeUndefined()
 
     const deepseekTemplate = findTemplate('deepseek')!
     const openrouterTemplate = findTemplate('openrouter')!

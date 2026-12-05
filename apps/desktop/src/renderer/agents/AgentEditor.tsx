@@ -136,9 +136,7 @@ export function AgentEditor({
   }, [agentId])
 
   const archived = detail?.archived === true
-  const pluginAgent =
-    detail?.source === 'official' || detail?.source === 'third-party' || detail?.source === 'local'
-  const readonly = detail?.source === 'builtin' || pluginAgent || archived
+  const readonly = detail?.source === 'builtin' || archived
   const published = detail?.published
   const dirtySections = useMemo(() => {
     if (!fields || !baseline) return new Set<AgentSection>()
@@ -327,7 +325,7 @@ export function AgentEditor({
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <AgentAvatar icon={fields.icon} color={fields.color} size={26} />
           <h2 className="min-w-0 truncate text-ui font-medium text-fg">{title}</h2>
-          {published && (
+          {published && detail?.source !== 'builtin' && (
             <Badge shape="pill" size="md" className="tabular">
               {t('version', { version: published.version })}
             </Badge>
@@ -352,10 +350,10 @@ export function AgentEditor({
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           {savedAt && !dirty && <Check aria-label={t('editor.saved')} className="size-4 text-ok" />}
-          {detail?.source === 'builtin' || pluginAgent ? (
+          {detail?.source === 'builtin' ? (
             <Button variant="primary" size="sm" disabled={busy} onClick={() => void duplicate()}>
               <Copy />
-              {t(pluginAgent ? 'editor.duplicate' : 'editor.duplicateAsNew')}
+              {t('editor.duplicateAsNew')}
             </Button>
           ) : detail?.archived ? (
             <>
@@ -409,13 +407,7 @@ export function AgentEditor({
           >
             {readonly && (
               <p className="rounded-card bg-sunk px-3.5 py-2.5 text-note text-muted">
-                {t(
-                  archived
-                    ? 'editor.archivedReadonly'
-                    : pluginAgent
-                      ? 'editor.pluginHint'
-                      : 'editor.readonly',
-                )}
+                {t(archived ? 'editor.archivedReadonly' : 'editor.readonly')}
               </p>
             )}
             {view === 'versions' && detail && (

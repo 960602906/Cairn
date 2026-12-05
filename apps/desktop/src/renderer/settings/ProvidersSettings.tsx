@@ -1,22 +1,21 @@
 /**
  * 设置页“模型供应商”（M2-10、ADR-0050）。
  *
- * 主界面渲染已配置列表、可添加目录与自定义/插件入口；目录、插件管理、模型参数弹窗与编辑弹窗拆分在 `./providers/`。
+ * 主界面渲染已配置列表与可添加目录；目录、模型参数弹窗与编辑弹窗拆分在 `./providers/`。
  */
-import { findTemplateIn, type ProviderTemplate } from '@cairn/core'
+import { findTemplateIn, PROVIDER_TEMPLATES, type ProviderTemplate } from '@cairn/core'
 import {
   BASE_URL_PATTERN,
   type IconSource,
   type ProviderConfig,
   type ProviderKind,
 } from '@cairn/protocol'
-import { Activity, Cpu, Plus, Puzzle, SquarePen } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { Activity, Cpu, Plus, SquarePen } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSessionStore } from '../store-context.js'
 import { Badge, Button, IconButton, Spinner } from '../ui/index.js'
 import {
-  catalogOf,
   draftOf,
   genericDraftFor,
   newDraftForTemplate,
@@ -29,7 +28,6 @@ import {
 } from './providers-model.js'
 import { AvailableCatalogSection } from './providers/AvailableCatalogSection.js'
 import { ProviderEditor } from './providers/ProviderEditor.js'
-import { ProviderPlugins } from './providers/ProviderPluginsSection.js'
 import {
   DeleteProviderButton,
   failuresOf,
@@ -195,13 +193,10 @@ function ProviderCard({
 export function ProvidersSettings() {
   const { t, i18n } = useTranslation('settings')
   const settings = useSessionStore((s) => s.settings)
-  const pluginList = useSessionStore((s) => s.providerPlugins)
-  const loadProviderPlugins = useSessionStore((s) => s.loadProviderPlugins)
   const updateSettings = useSessionStore((s) => s.updateSettings)
   const credentialStatus = useSessionStore((s) => s.credentialStatus)
   const testProvider = useSessionStore((s) => s.testProvider)
   const providers = settings?.providers ?? []
-  const [pluginsOpen, setPluginsOpen] = useState(false)
   const [testingId, setTestingId] = useState<string>()
   const [editor, setEditor] = useState<
     | {
@@ -215,12 +210,7 @@ export function ProvidersSettings() {
   const [keys, setKeys] = useState<Readonly<Record<string, KeyStatus>>>({})
   const [keysVersion, setKeysVersion] = useState(0)
 
-  useEffect(() => {
-    void loadProviderPlugins()
-  }, [loadProviderPlugins])
-
-  const plugins = pluginList?.plugins ?? []
-  const catalog = useMemo(() => catalogOf(plugins), [plugins])
+  const catalog = PROVIDER_TEMPLATES
 
   const refList = providers
     .flatMap((p) => (p.credentialRef ? [p.credentialRef] : []))
@@ -312,28 +302,7 @@ export function ProvidersSettings() {
             <Plus />
             {t('providers.custom')}
           </Button>
-          <Button
-            variant={pluginsOpen ? 'secondary' : 'ghost'}
-            size="sm"
-            aria-label={t('providers.plugins.footer')}
-            aria-expanded={pluginsOpen}
-            className={pluginsOpen ? undefined : 'text-muted'}
-            onClick={() => setPluginsOpen((v) => !v)}
-          >
-            <Puzzle />
-            <span>{t('providers.plugins.footer')}</span>
-            {plugins.length > 0 && (
-              <span aria-hidden className="tabular text-[11px] text-muted">
-                {plugins.length}
-              </span>
-            )}
-          </Button>
         </div>
-        {pluginsOpen && (
-          <div className="rounded-card bg-sunk/60 p-4 shadow-[inset_0_0_0_0.5px_var(--hair2)]">
-            <ProviderPlugins />
-          </div>
-        )}
         {providers.length === 0 ? (
           <p className="rounded-card bg-sunk/60 px-4 py-6 text-note text-muted">
             {t('providers.empty')}
@@ -369,12 +338,7 @@ export function ProvidersSettings() {
         )}
       </section>
 
-      <AvailableCatalogSection
-        catalog={catalog}
-        plugins={plugins}
-        providers={providers}
-        onPick={openCatalog}
-      />
+      <AvailableCatalogSection catalog={catalog} providers={providers} onPick={openCatalog} />
 
       {editor && (
         <ProviderEditor

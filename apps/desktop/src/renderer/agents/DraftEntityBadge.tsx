@@ -1,4 +1,4 @@
-/** Agent 的状态胶囊和编辑器键盘快捷键（保存 / Esc 返回）。 */
+/** Agent 与团队模板共用的状态胶囊和编辑器键盘快捷键（保存 / Esc 返回）。 */
 import { useEffect, useRef } from 'react'
 import { Badge, type BadgeTone } from '../ui/index.js'
 import type { DraftEntityStatus } from './model.js'

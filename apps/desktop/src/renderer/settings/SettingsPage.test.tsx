@@ -54,10 +54,6 @@ function setup(
   initial: Partial<Settings> = {},
   shell: ShellResult = { detected: 'bash', options: ['auto'] },
   sandbox: SandboxStatus | 'error' = SANDBOX_STATUS,
-  themePlugins: { plugins: unknown[]; skipped: unknown[] } | 'pending' = {
-    plugins: [],
-    skipped: [],
-  },
   terminal: ExternalTerminalInfo | 'error' = TERMINAL_INFO,
 ) {
   let settings: Settings = { locale: 'zh-CN', providers: [], ...initial }
@@ -97,10 +93,8 @@ function setup(
     }
     if (method === 'session.list') return { sessions: [] }
     if (method === 'project.list') return { projects: [] }
+    if (method === 'schedule.list') return { tasks: [] }
     if (method === 'agent.list') return { agents: [] }
-    if (method === 'themePlugin.list') {
-      return themePlugins === 'pending' ? new Promise(() => {}) : themePlugins
-    }
     return {}
   })
   const api = { ready: async () => {}, request, on: () => () => {} } as unknown as MainApi
@@ -178,6 +172,7 @@ describe('SettingsPage', () => {
     expect(titles(groups[0]!)).toEqual(['通用与外观', '已归档的对话'])
     expect(titles(groups[1]!)).toEqual([
       'Agents',
+      '团队模板',
       '定时任务',
       '模型供应商',
       '技能',
@@ -185,10 +180,37 @@ describe('SettingsPage', () => {
       '记忆',
     ])
     expect(titles(groups[2]!)).toEqual(['权限与审批'])
-    expect(titles(groups[3]!)).toEqual(['关于 Cairn'])
+    expect(titles(groups[3]!)).toEqual(['插件', '关于 Cairn'])
     // 自动修复没有设置分类：由会话按需开启。
     expect(within(nav).queryByRole('button', { name: '自动修复' })).toBeNull()
   })
+
+  it('opens the built-in teams section and the plugin placeholder', async () => {
+    setup()
+    await openSettings()
+    const nav = screen.getByRole('navigation', { name: '设置分类' })
+    await userEvent.click(within(nav).getByRole('button', { name: /^团队模板/ }))
+    expect(await screen.findByRole('heading', { name: '团队模板' })).toBeDefined()
+    await userEvent.click(within(nav).getByRole('button', { name: /^插件/ }))
+    expect(await screen.findByRole('heading', { name: '插件' })).toBeDefined()
+    expect(screen.getByText('插件功能暂未开放')).toBeDefined()
+  })
+
+  it('opens the archived, scheduled, memory and about sections', async () => {
+    setup()
+    await openSettings()
+    const nav = screen.getByRole('navigation', { name: '设置分类' })
+    const sections = [
+      ['已归档的对话', '已归档的对话'],
+      ['定时任务', '定时任务'],
+      ['记忆', '记忆'],
+      ['关于 Cairn', '关于 Cairn'],
+    ] as const
+    for (const [button, heading] of sections) {
+      await userEvent.click(within(nav).getByRole('button', { name: new RegExp(`^${button}`) }))
+      expect(await screen.findByRole('heading', { name: heading })).toBeDefined()
+    }
+  }, 15000)
 
   it('opens with Ctrl+, and leaves Esc to an open dialog', async () => {
     setup()
@@ -240,102 +262,6 @@ describe('SettingsPage', () => {
     await userEvent.click(screen.getByRole('button', { name: '保存' }))
     expect((await screen.findByRole('alert')).textContent).toContain('设置保存失败')
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-  })
-
-  const themePlugin = (mode: 'dark' | 'adaptive') => ({
-    id: 'prism',
-    name: 'Prism',
-    origin: 'official',
-    themes: [
-      {
-        id: 'prism.obsidian',
-        pluginId: 'prism',
-        name: 'Obsidian',
-        mode,
-        ...(mode === 'dark'
-          ? { dark: { '--paper': '#000000' } }
-          : { light: { '--paper': '#ffffff' }, dark: { '--paper': '#000000' } }),
-        swatches: {
-          chrome: '#111111',
-          paper: '#222222',
-          raise: '#333333',
-          accent: '#444444',
-          fg: '#555555',
-        },
-      },
-    ],
-  })
-
-  it('shows active theme plugin in the unified grid and switches back when clicking built-in theme', async () => {
-    const { updates } = setup(
-      { theme: 'system', themePlugin: 'prism.obsidian' },
-      undefined,
-      undefined,
-      { plugins: [themePlugin('dark')], skipped: [] },
-    )
-    await openSettings()
-    await screen.findByText('Prism')
-    const theme = screen.getByRole('radiogroup', { name: '主题' })
-    await waitFor(() =>
-      expect(
-        within(theme)
-          .getByRole('radio', { name: /^Obsidian/ })
-          .getAttribute('aria-checked'),
-      ).toBe('true'),
-    )
-    expect(within(theme).getByRole('radio', { name: /^浅色/ }).getAttribute('aria-checked')).toBe(
-      'false',
-    )
-    await userEvent.click(within(theme).getByRole('radio', { name: /^浅色/ }))
-    expect(updates).toContainEqual({ theme: 'light', themePlugin: null })
-  })
-
-  it('switches directly from an adaptive theme plugin to built-in dark theme', async () => {
-    const { updates } = setup(
-      { theme: 'system', themePlugin: 'prism.obsidian' },
-      undefined,
-      undefined,
-      { plugins: [themePlugin('adaptive')], skipped: [] },
-    )
-    await openSettings()
-    await screen.findByText('Prism')
-    const theme = screen.getByRole('radiogroup', { name: '主题' })
-    await waitFor(() =>
-      expect(
-        within(theme)
-          .getByRole('radio', { name: /^Obsidian/ })
-          .getAttribute('aria-checked'),
-      ).toBe('true'),
-    )
-    await userEvent.click(within(theme).getByRole('radio', { name: /^深色/ }))
-    expect(updates).toContainEqual({ theme: 'dark', themePlugin: null })
-  })
-
-  it('clears a theme plugin that is not installed or still loading', async () => {
-    const { updates } = setup(
-      { theme: 'system', themePlugin: 'prism.missing' },
-      undefined,
-      undefined,
-      { plugins: [themePlugin('dark')], skipped: [] },
-    )
-    await openSettings()
-    await screen.findByText('Prism')
-    const theme = screen.getByRole('radiogroup', { name: '主题' })
-    await userEvent.click(within(theme).getByRole('radio', { name: /^浅色/ }))
-    expect(updates).toContainEqual({ theme: 'light', themePlugin: null })
-  })
-
-  it('clears an active theme plugin before the plugin list has loaded', async () => {
-    const { updates } = setup(
-      { theme: 'system', themePlugin: 'prism.obsidian' },
-      undefined,
-      undefined,
-      'pending',
-    )
-    await openSettings()
-    const theme = screen.getByRole('radiogroup', { name: '主题' })
-    await userEvent.click(within(theme).getByRole('radio', { name: /^浅色/ }))
-    expect(updates).toContainEqual({ theme: 'light', themePlugin: null })
   })
 
   it('keeps the new language and shows an error when saving fails', async () => {
@@ -791,13 +717,7 @@ describe('SettingsPage', () => {
   })
 
   it('shows the unknown terminal label when detection fails', async () => {
-    setup(
-      {},
-      { detected: 'bash', options: ['auto'] },
-      SANDBOX_STATUS,
-      { plugins: [], skipped: [] },
-      'error',
-    )
+    setup({}, { detected: 'bash', options: ['auto'] }, SANDBOX_STATUS, 'error')
     await openSettings()
 
     const select = (await screen.findByLabelText('外部终端')) as HTMLSelectElement

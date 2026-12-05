@@ -13,8 +13,8 @@ import {
   BUILTIN_REVIEWER,
   BUILTIN_REVIEWER_ID,
   BUILTIN_TESTER,
-  OFFICIAL_AGENT_EXPLORER_ID,
   builtinAgent,
+  canonicalAgentId,
   selectSkills,
   skillSelected,
   toolSelected,
@@ -326,42 +326,50 @@ describe('builtin agents (M4-11)', () => {
     publishedAgentIds: BUILTIN_AGENTS.map((agent) => agent.id),
   }
 
-  it('lists only builtin.coder and resolves it by id', () => {
-    expect(BUILTIN_AGENTS.map((agent) => agent.id)).toEqual([BUILTIN_CODER_ID])
+  it('lists the builtin agents and resolves them by id', () => {
+    expect(BUILTIN_AGENTS.map((agent) => agent.id)).toEqual([
+      BUILTIN_CODER_ID,
+      BUILTIN_EXPLORER_ID,
+      BUILTIN_REVIEWER_ID,
+      BUILTIN_TESTER.id,
+    ])
     expect(builtinAgent(BUILTIN_CODER_ID)).toBe(BUILTIN_CODER)
-    expect(builtinAgent(BUILTIN_EXPLORER_ID)).toBeUndefined()
+    expect(builtinAgent(BUILTIN_EXPLORER_ID)).toBe(BUILTIN_EXPLORER)
     expect(builtinAgent('user.custom')).toBeUndefined()
+  })
+
+  it('maps superseded official agent ids to their builtin replacements', () => {
+    expect(canonicalAgentId('agent-explorer')).toBe(BUILTIN_EXPLORER_ID)
+    expect(canonicalAgentId('agent-reviewer')).toBe(BUILTIN_REVIEWER_ID)
+    expect(canonicalAgentId('agent-tester')).toBe(BUILTIN_TESTER.id)
+    expect(canonicalAgentId('user.custom')).toBe('user.custom')
   })
 
   it('reuses builtin coder delegation defaults when the definition omits delegation', () => {
     const stripped = { ...BUILTIN_CODER, delegation: undefined } as typeof BUILTIN_CODER
-    const merged = withCoderDelegation(stripped, [OFFICIAL_AGENT_EXPLORER_ID])
+    const merged = withCoderDelegation(stripped)
     expect(merged.delegation?.enabled).toBe(true)
-    expect(merged.delegation?.allowedAgents).toContain(OFFICIAL_AGENT_EXPLORER_ID)
+    expect(merged.delegation?.allowedAgents).toEqual([
+      BUILTIN_EXPLORER_ID,
+      BUILTIN_REVIEWER_ID,
+      BUILTIN_TESTER.id,
+    ])
   })
 
-  it('validates builtin coder and merges delegation targets from installed plugins', () => {
-    const withoutPlugins = withCoderDelegation(BUILTIN_CODER, [])
-    expect(validateAgentDefinition(withoutPlugins, context)).toEqual({
+  it('validates builtin coder with builtin delegation targets', () => {
+    const coder = withCoderDelegation(BUILTIN_CODER)
+    expect(validateAgentDefinition(coder, context)).toEqual({
       ok: true,
       errors: [],
       warnings: [],
     })
-    expect(withoutPlugins.delegation?.enabled).toBe(false)
-    const withExplorer = withCoderDelegation(BUILTIN_CODER, [OFFICIAL_AGENT_EXPLORER_ID])
-    expect(
-      validateAgentDefinition(withExplorer, {
-        ...context,
-        publishedAgentIds: [BUILTIN_CODER_ID, OFFICIAL_AGENT_EXPLORER_ID],
-      }),
-    ).toEqual({ ok: true, errors: [], warnings: [] })
-    expect(withExplorer.delegation).toMatchObject({
+    expect(coder.delegation).toMatchObject({
       enabled: true,
-      allowedAgents: [OFFICIAL_AGENT_EXPLORER_ID],
+      allowedAgents: [BUILTIN_EXPLORER_ID, BUILTIN_REVIEWER_ID, BUILTIN_TESTER.id],
     })
     expect(BUILTIN_CODER.delegation).toEqual({
-      enabled: false,
-      allowedAgents: [],
+      enabled: true,
+      allowedAgents: [BUILTIN_EXPLORER_ID, BUILTIN_REVIEWER_ID, BUILTIN_TESTER.id],
       maxDepth: 1,
       maxChildrenPerTurn: 6,
       maxParallel: 3,

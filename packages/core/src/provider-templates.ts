@@ -7,7 +7,6 @@
  *   中有测试核对）；其余没有预置模型，填 Key 后拉取模型列表，并启用 `suggestedModels` 中存在的那些。
  * - 兼容参数：运行时只按地址自动判断部分服务（如 `deepseek.com`），经代理接入时要靠模板显式给出（S2），
  *   所以模板总是写全它需要的兼容参数。
- * - 供应商插件（ADR-0050）给出的目录项与内置模板同一结构，见 `provider-plugins.ts`。
  * - 图标：DeepSeek、Anthropic、OpenAI、Gemini 用随应用的品牌图标；其余没有 `icon` 时显示网站图标
  *   （从 `homepage`、`keysUrl`、`baseUrl` 依次找），所以模板不必自带图片。
  * - 覆盖规则：用模板创建提供方时，模板的值复制进 `ProviderConfig`，之后以配置为准（用户可修改地址、

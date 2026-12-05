@@ -20,7 +20,9 @@ import {
   Info,
   Palette,
   PanelLeftClose,
+  Puzzle,
   ShieldCheck,
+  UsersRound,
 } from 'lucide-react'
 import { useEffect, type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -33,22 +35,26 @@ import { AboutSettings } from './AboutSettings.js'
 import { McpSettings } from './McpSettings.js'
 import { MemorySettings } from './MemorySettings.js'
 import { PermissionsSettings } from './PermissionsSettings.js'
+import { PluginsSettings } from './PluginsSettings.js'
 import { ProvidersSettings } from './ProvidersSettings.js'
 import { McpGlyph, SkillGlyph } from './SettingIcons.js'
 import { ScheduledTasksSettings } from './ScheduledTasksSettings.js'
 import { SkillsSettings } from './SkillsSettings.js'
+import { TeamsSettings } from './TeamsSettings.js'
 import { TITLE_BAR_INSET } from '../layout/WindowControls.js'
 
 export type SettingsSection =
   | 'general'
   | 'archived'
   | 'agents'
+  | 'teams'
   | 'scheduled'
   | 'providers'
   | 'skills'
   | 'mcp'
   | 'memory'
   | 'permissions'
+  | 'plugins'
   | 'about'
 
 interface SectionEntry {
@@ -72,6 +78,7 @@ const GROUPS: readonly {
     group: 'modelCapabilities',
     sections: [
       { id: 'agents', icon: <Bot /> },
+      { id: 'teams', icon: <UsersRound /> },
       { id: 'scheduled', icon: <CalendarClock /> },
       { id: 'providers', icon: <Cpu /> },
       { id: 'skills', icon: <SkillGlyph /> },
@@ -82,7 +89,10 @@ const GROUPS: readonly {
   { group: 'security', sections: [{ id: 'permissions', icon: <ShieldCheck /> }] },
   {
     group: 'app',
-    sections: [{ id: 'about', icon: <Info /> }],
+    sections: [
+      { id: 'plugins', icon: <Puzzle /> },
+      { id: 'about', icon: <Info /> },
+    ],
   },
 ]
 
@@ -285,6 +295,7 @@ export function SettingsContent({
           {section === 'general' && <GeneralSettings />}
           {section === 'archived' && <ArchivedSessionsSettings />}
           {section === 'agents' && <AgentsSettings />}
+          {section === 'teams' && <TeamsSettings />}
           {section === 'scheduled' && <ScheduledTasksSettings />}
           {section === 'providers' && <ProvidersSettings />}
           {section === 'skills' && (
@@ -293,6 +304,7 @@ export function SettingsContent({
           {section === 'mcp' && <McpSettings />}
           {section === 'memory' && <MemorySettings />}
           {section === 'permissions' && <PermissionsSettings />}
+          {section === 'plugins' && <PluginsSettings />}
           {section === 'about' && <AboutSettings />}
         </div>
       </div>

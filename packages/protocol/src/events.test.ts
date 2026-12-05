@@ -30,6 +30,14 @@ const validPayloads: { [K in EventType]: EventPayload<K> } = {
   },
   'session.renamed': { title: '重命名' },
   'session.model.changed': { model },
+  'session.team.changed': {
+    team: {
+      teamId: 'user.team-1',
+      name: { 'zh-CN': '日常协作' },
+      version: 1,
+      pattern: 'delegate',
+    },
+  },
   'session.thinkingLevel.changed': { thinkingLevel: 'high' },
   'session.crashed': { error: { code: 'host.crashed' } },
   'session.archived': {},
@@ -196,6 +204,29 @@ const validPayloads: { [K in EventType]: EventPayload<K> } = {
   'memory.accepted': { memoryId: 'm1', scope: 'session', content: '用 pnpm', origin: 'propose' },
   'memory.rejected': { memoryId: 'm1' },
   'memory.deleted': { memoryId: 'm1', scope: 'project' },
+  'team.review.round': {
+    reviewId: 'r1',
+    round: 1,
+    makerRunId: 'run-maker',
+    checkerRunId: 'run-checker',
+    verdict: 'revise',
+    feedback: '补测试',
+  },
+  'team.review.completed': { reviewId: 'r1', status: 'passed', rounds: 2, summary: '可以了' },
+  'team.pipeline.stage': {
+    pipelineId: 'p1',
+    stage: 'build',
+    agentRunId: 'run-build',
+    status: 'completed',
+    summary: '测试通过',
+  },
+  'team.pipeline.completed': {
+    pipelineId: 'p1',
+    status: 'failed',
+    stages: 2,
+    skipped: ['docs'],
+    summary: 'check 失败',
+  },
 }
 
 function envelope(type: string, payload: unknown, extra: Record<string, unknown> = {}) {

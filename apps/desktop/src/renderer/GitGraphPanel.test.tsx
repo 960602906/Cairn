@@ -34,6 +34,7 @@ const sessionView: SessionView = {
     title: 'Current session',
     model: undefined,
     thinkingLevel: undefined,
+    team: undefined,
     createdAt: 1,
   },
 }

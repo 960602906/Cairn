@@ -23,6 +23,13 @@ import { CheckpointId, CheckpointRestorePlan, CheckpointSummary } from '../check
 import { BackgroundCommand, BackgroundCommandOutput } from '../commands.js'
 import { RunInspectResult } from '../inspect.js'
 import {
+  AgentTeamDetail,
+  AgentTeamSummary,
+  AgentTeamVersionSummary,
+  SessionTeamBinding,
+  TeamDraftInput,
+} from '../teams.js'
+import {
   AgentDefinitionRef,
   ContentPart,
   DurationMs,
@@ -85,12 +92,9 @@ import {
   ProviderConfig,
   ProviderConfigList,
   IconSource,
-  ProviderPluginInfo,
-  ProviderPluginSkipped,
   ReasoningEffort,
   RemoteModel,
 } from '../providers.js'
-import { ThemePluginInfo, ThemePluginRef } from '../themes.js'
 import {
   EXTERNAL_TERMINAL_COMMAND_MAX_LENGTH,
   ExternalTerminalInfo,
@@ -98,7 +102,6 @@ import {
 } from '../terminal.js'
 import { defineSide } from '../rpc.js'
 import { HostApprovalRequest, ShellPreference } from './host-main.js'
-import { AgentPluginInfo, AgentPluginSkipped } from '../agent-plugins.js'
 import { UpdateStatus, UpdateVersion } from '../update.js'
 import { AutoFixStatus, AutoFixTrigger, WatchRepo } from '../github.js'
 import {
@@ -139,6 +142,8 @@ export const SessionSummary = z.object({
   model: ModelRef.optional(),
   /** 是否置顶（桌面手感）；省略表示未置顶。 */
   pinned: z.boolean().optional(),
+  /** 当前绑定的团队模板（M7-09）；省略表示普通 Agent 会话。 */
+  team: SessionTeamBinding.optional(),
   /** 会话种类；`scheduled` 表示定时任务发起的会话（ADR-0053）。 */
   kind: z.enum(['normal', 'trial', 'auto-fix', 'scheduled']).optional(),
 })
@@ -284,8 +289,6 @@ export const Settings = z.object({
   permissionMode: PermissionMode.optional(),
   instructions: z.string().min(1).max(INSTRUCTIONS_MAX_LENGTH).optional(),
   theme: Theme.optional(),
-  /** 当前启用的主题插件条目（`<插件 id>.<主题 id>`）；省略表示使用内置主题。 */
-  themePlugin: ThemePluginRef.optional(),
   shell: ShellPreference.optional(),
   /** 点击「在终端中打开」时使用的外部终端预设（ADR-0058）；省略按 `auto`。 */
   externalTerminal: ExternalTerminalPreset.optional(),
@@ -343,8 +346,6 @@ export const SettingsPatch = z.object({
   /** 空字符串或 null 清除自定义说明。 */
   instructions: z.string().max(INSTRUCTIONS_MAX_LENGTH).nullable().optional(),
   theme: Theme.optional(),
-  /** null 清除，回到内置主题。 */
-  themePlugin: ThemePluginRef.nullable().optional(),
   shell: ShellPreference.optional(),
   externalTerminal: ExternalTerminalPreset.optional(),
   /** 空字符串或 null 清除自定义终端命令。 */
@@ -972,32 +973,54 @@ export const MainForRenderer = defineSide({
       params: z.object({ sessionId: Id, agent: AgentDefinitionRef }),
       result: z.object({}),
     },
-    /** 已安装的 Agent 模板插件（ADR-0057）。 */
-    'agentPlugin.list': {
-      params: z.object({}),
-      result: z.object({
-        plugins: z.array(AgentPluginInfo),
-        skipped: z.array(AgentPluginSkipped),
-      }),
-    },
-    'agentPlugin.pick': {
-      params: z.object({}),
-      result: z.object({ path: z.string().min(1).optional() }),
-    },
-    'agentPlugin.install': {
-      params: z.object({
-        path: z.string().min(1).max(4096),
-        confirm: z.boolean().optional(),
-      }),
-      result: z.object({
-        installed: z.boolean(),
-        replaces: z.boolean(),
-        plugin: AgentPluginInfo,
-      }),
-    },
-    'agentPlugin.remove': {
-      params: z.object({ id: z.string().min(1).max(64) }),
+    /**
+     * 给会话绑定团队模板（M7-09）：写入 `session.team.changed`，以模板主控为根，
+     * 之后每一轮并入模板的委派覆盖与协作说明。传 `null` 改回普通 Agent。
+     * 运行中不能切换；草稿、未发布或已归档的模板不能选用。
+     */
+    'session.setTeam': {
+      params: z.object({ sessionId: Id, teamId: Id.nullable() }),
       result: z.object({}),
+    },
+    /** 团队模板列表（M7-09）：草稿与已发布版本都在一份摘要里。 */
+    'team.list': {
+      params: z.object({ includeArchived: z.boolean().optional() }),
+      result: z.object({ teams: z.array(AgentTeamSummary) }),
+    },
+    /** 一份团队模板：草稿优先，`published` 是最新的已发布版本，并带上校验结果。 */
+    'team.get': {
+      params: z.object({ teamId: Id, version: z.number().int().positive().optional() }),
+      result: AgentTeamDetail,
+    },
+    /** 团队模板的已发布版本历史，按版本号升序；用于对比与恢复为草稿。 */
+    'team.versions': {
+      params: z.object({ teamId: Id }),
+      result: z.object({ versions: z.array(AgentTeamVersionSummary) }),
+    },
+    /** 保存团队模板草稿：新模板可以不给 id；校验有问题时仍然保存，界面负责展示。 */
+    'team.saveDraft': {
+      params: z.object({ definition: TeamDraftInput }),
+      result: AgentTeamDetail,
+    },
+    /** 发布当前草稿：校验不通过时报 `team.invalid`，版本号自增。 */
+    'team.publish': {
+      params: z.object({ teamId: Id }),
+      result: AgentTeamDetail,
+    },
+    /** 归档团队模板：从默认列表隐藏，保留草稿与已发布版本。 */
+    'team.archive': {
+      params: z.object({ teamId: Id }),
+      result: AgentTeamDetail,
+    },
+    /** 取消归档：模板重新出现在默认列表里，可继续编辑与发布。 */
+    'team.unarchive': {
+      params: z.object({ teamId: Id }),
+      result: AgentTeamDetail,
+    },
+    /** 将已发布的用户团队模板导出为 JSON。 */
+    'team.export': {
+      params: z.object({ teamId: Id }),
+      result: z.object({ json: z.string().max(262_144) }),
     },
     /**
      * 删除（归档）会话（M2-02），写入 `session.archived`：不再出现在列表中，事件与改动记录保留。
@@ -1134,31 +1157,12 @@ export const MainForRenderer = defineSide({
       ]),
     },
     /**
-     * 已安装的供应商插件（ADR-0050）：每个插件的目录项，以及无法加载的文件（只有文件名与错误码）。
-     * 同一插件 id 出现在多个文件中时只用文件名排在前面的那个，其余记为 `providers.plugin.duplicate`。
-     */
-    'providerPlugin.list': {
-      params: z.object({}),
-      result: z.object({
-        plugins: z.array(ProviderPluginInfo),
-        skipped: z.array(ProviderPluginSkipped),
-      }),
-    },
-    /**
      * 供应商图标（ADR-0050）：显式图标或网站图标（favicon），由主进程下载并以 `data:` 地址返回（界面的 CSP
      * 不允许直接加载远程图片）。只访问公网的 https 地址，结果缓存在应用数据目录；找不到时不含 `dataUrl`。
      */
     'providerIcon.resolve': {
       params: IconSource,
       result: z.object({ dataUrl: z.string().max(200_000).optional() }),
-    },
-    /** 已安装的主题插件：每个插件的主题列表，以及无法加载的文件。 */
-    'themePlugin.list': {
-      params: z.object({}),
-      result: z.object({
-        plugins: z.array(ThemePluginInfo),
-        skipped: z.array(ProviderPluginSkipped),
-      }),
     },
     /**
      * 保存的全局与项目权限规则（M2-11）：全局在前，项目按打开时间倒序，同一范围内按添加顺序。
@@ -1612,13 +1616,14 @@ export const MainForRenderer = defineSide({
     },
     /**
      * 这个会话当前 Agent 允许委派的目标（M4-02）：`@Agent` 候选与主进程展开共用同一份名单。
-     * 省略 `sessionId` 时按新会话页选中的 Agent（`agent`）计算；
-     * 省略时用默认 Agent。委派关闭时 `enabled` 为 false、名单为空。
+     * 省略 `sessionId` 时按新会话页选中的团队主控（`teamId`）或 Agent（`agent`）计算；
+     * 两者都省略时用默认 Agent。委派关闭时 `enabled` 为 false、名单为空。
      */
     'agent.delegationTargets': {
       params: z.object({
         sessionId: Id.optional(),
         agent: AgentDefinitionRef.optional(),
+        teamId: Id.optional(),
       }),
       result: z.object({ enabled: z.boolean(), agentIds: z.array(Id) }),
     },

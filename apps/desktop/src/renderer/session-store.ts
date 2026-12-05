@@ -44,7 +44,6 @@ export type {
   InspectionState,
   Outcome,
   ProviderModelsResult,
-  ProviderPluginList,
   ProviderTestResult,
   SessionActions,
   SessionState,

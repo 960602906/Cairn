@@ -1021,11 +1021,15 @@ export function Composer({
             <AgentPicker
               sessionId={sessionId}
               agent={agent}
+              team={view?.info?.team}
               disabled={active}
               open={agentPickerOpen}
               onOpenChange={setAgentPickerOpen}
               returnFocus={() => textarea.current?.focus()}
               onManage={onOpenSettings === undefined ? undefined : () => onOpenSettings('agents')}
+              onManageTeams={
+                onOpenSettings === undefined ? undefined : () => onOpenSettings('teams')
+              }
             />
             <ModeMenu
               planMode={planMode}

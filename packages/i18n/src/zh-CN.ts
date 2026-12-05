@@ -1,5 +1,6 @@
 /** 中文文案。单独成模块：界面只带当前语言，另一种在切换语言时按需加载。 */
 import agents from '../locales/zh-CN/agents.json' with { type: 'json' }
+import teams from '../locales/zh-CN/teams.json' with { type: 'json' }
 import common from '../locales/zh-CN/common.json' with { type: 'json' }
 import errors from '../locales/zh-CN/errors.json' with { type: 'json' }
 import onboarding from '../locales/zh-CN/onboarding.json' with { type: 'json' }
@@ -12,6 +13,7 @@ export const messages: LocaleMessages = {
   session,
   settings,
   agents,
+  teams,
   onboarding,
   errors,
 }

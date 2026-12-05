@@ -10,14 +10,7 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createGitRunner, isolatedGitEnv, openShadowRepo } from '@cairn/checkpoint'
-import {
-  applyPreset,
-  BUILTIN_CODER_ID,
-  BUILTIN_TOOL_CATALOG,
-  createLogger,
-  redact,
-  type Logger,
-} from '@cairn/core'
+import { applyPreset, BUILTIN_CODER_ID, createLogger, redact, type Logger } from '@cairn/core'
 import {
   RpcError,
   ScheduleErrorCode,
@@ -121,8 +114,8 @@ import { createApprovalService } from './services/approval-service.js'
 import { createQuestionService } from './services/question-service.js'
 import { createPermissionService } from './services/permission-service.js'
 import { createSessionManager, type RunDefaults } from './services/session-manager.js'
+import { createTeamService } from './services/team-service.js'
 import { applySessionThinkingLevel } from './session-model-config.js'
-import { createAgentPluginService } from './services/agent-plugins/agent-plugin-service.js'
 import {
   recordPickedPath,
   recordTrustedRoot,
@@ -141,8 +134,6 @@ import { createUpdateService } from './services/update-service.js'
 import { createShellInfo } from './services/shell-info.js'
 import { createTerminalLauncher } from './services/terminal-launcher.js'
 import { createProviderService } from './services/provider-service.js'
-import { createProviderPluginService } from './services/provider-plugin-service.js'
-import { createThemePluginService } from './services/theme-plugin-service.js'
 import { createIconService } from './services/icon-service.js'
 import { createAppInfoCommands } from './services/app-info-service.js'
 import { readLicenseNotices } from './services/licenses-service.js'
@@ -451,36 +442,6 @@ const skills = createSkillService({
     return result.canceled ? undefined : result.filePaths[0]
   },
 })
-/** 供应商插件（ADR-0050）：`provider-plugins/` 下声明服务的 JSON 文件，安装时用系统对话框选择。 */
-const providerPlugins = createProviderPluginService({
-  dir: join(paths.root, 'provider-plugins'),
-  pickFile: async () => {
-    const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-    const options: Electron.OpenDialogOptions = {
-      properties: ['openFile'],
-      filters: [{ name: 'JSON', extensions: ['json'] }],
-    }
-    const result = parent
-      ? await dialog.showOpenDialog(parent, options)
-      : await dialog.showOpenDialog(options)
-    return result.canceled ? undefined : result.filePaths[0]
-  },
-})
-/** 主题插件：`theme-plugins/` 下声明配色的 JSON 文件，与供应商插件共用官方目录仓库。 */
-const themePlugins = createThemePluginService({
-  dir: join(paths.root, 'theme-plugins'),
-  pickFile: async () => {
-    const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-    const options: Electron.OpenDialogOptions = {
-      properties: ['openFile'],
-      filters: [{ name: 'JSON', extensions: ['json'] }],
-    }
-    const result = parent
-      ? await dialog.showOpenDialog(parent, options)
-      : await dialog.showOpenDialog(options)
-    return result.canceled ? undefined : result.filePaths[0]
-  },
-})
 /** 供应商图标与网站图标的缓存（ADR-0050）。 */
 const providerIcons = createIconService({ cacheDir: join(paths.root, 'icon-cache') })
 const providerService = createProviderService({ credentials })
@@ -501,31 +462,6 @@ const mcp = createMcpService({
   onToolsChanged: () => refreshIdleHosts(),
   onError: reportError,
 })
-let userAgentOccupied: (id: string) => boolean = () => false
-/** Agent 模板插件（ADR-0057）：`agent-plugins/` 下的 JSON 文件。 */
-const agentPlugins = createAgentPluginService({
-  dir: join(paths.root, 'agent-plugins'),
-  userAgentOccupied: (id) => userAgentOccupied(id),
-  // 与 Agent 编辑器使用同一份清单；缺少它时官方 Agent 的具名工具会被判成未知工具，安装必然失败。
-  validationContext: () => ({
-    knownTools: BUILTIN_TOOL_CATALOG.map((tool) => tool.name),
-    mcpServers: storage.mcpServers.list().map((server) => server.serverId),
-    mcpTools: mcp.exposures().map((tool) => tool.name),
-    skillNames: skills.list({}).skills.map((skill) => skill.name),
-    hasModel: (model) => settings.hasModel(model),
-  }),
-  pickFile: async () => {
-    const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-    const options: Electron.OpenDialogOptions = {
-      properties: ['openFile'],
-      filters: [{ name: 'JSON', extensions: ['json'] }],
-    }
-    const result = parent
-      ? await dialog.showOpenDialog(parent, options)
-      : await dialog.showOpenDialog(options)
-    return result.canceled ? undefined : result.filePaths[0]
-  },
-})
 /** Agent 定义（M3-11）：内置编程助手 + 用户/导入的 Agent，草稿与已发布版本分开。 */
 const agents = createAgentService({
   storage,
@@ -533,9 +469,7 @@ const agents = createAgentService({
   skills,
   mcp,
   models: { has: (model) => settings.hasModel(model) },
-  plugins: agentPlugins,
 })
-userAgentOccupied = (id) => agents.userAgentOccupied(id)
 /**
  * 记忆写入（M7-03）：`remember` 工具经宿主转交到这里，按 Agent 定义提议或直接生效。
  * `auto` 还要用户在设置里打开“允许 Agent 自动记忆”，否则退回提议。
@@ -738,6 +672,13 @@ const supervisor = createHostSupervisor({
     latestBrief(events.readTypes(sessionId, ['session.brief.updated']))?.content,
   loadSkills: (sessionId, agent) => agents.skillsFor(agent, sessionId),
   resolveMcpTools: (_sessionId, agent) => agents.mcpToolsFor(agent),
+  // 团队模板（M7-09）：普通会话并入选中的模板（最新已发布版本）。
+  resolveAgentDefinition: (agent, sessionId) => {
+    const definition = agents.definition(agent)
+    return definition && sessionId !== undefined
+      ? teams.applySessionTeam(sessionId, definition)
+      : definition
+  },
   // 委派目标（M4-02）：已发布定义、模型、凭据、工具与工作区方式。凭据只经私有接口传回宿主内存。
   resolveDelegation: async (sessionId, agentId) => {
     const definition = agents.get({ agentId }).published
@@ -857,6 +798,12 @@ const sessions = createSessionManager({
   readBlob: (hash) => blobs.get(hash),
   runDefaults: RUN_DEFAULTS,
   resolveAgent: (agent) => agents.definition(agent),
+  resolveSessionAgent: (sessionId, agent) => {
+    const definition = agents.definition(agent)
+    return definition && teams.applySessionTeam(sessionId, definition)
+  },
+  resolveTeam: (teamId) => teams.resolveTeam(teamId),
+  resolveTeamAgent: (teamId) => teams.definitionForTeam(teamId),
   models: { defaultModel: () => settings.get().defaultModel, has: settings.hasModel },
   goalDefaults: () => {
     const maxTokens = settings.get().goalTokenBudget
@@ -896,6 +843,8 @@ const sessions = createSessionManager({
   },
 })
 refreshIdleHosts = () => sessions.refreshTools()
+/** 团队模板（M7-09）：草稿、发布与在普通会话中选用。 */
+const teams = createTeamService({ storage, events, agents, sessions })
 /** 目标模式（ADR-0047）：监听根轮次的完成事件，判定未达成时自动续轮。 */
 goals = createGoalService({
   events,
@@ -1136,11 +1085,7 @@ const gateway = createRendererGateway({
   providers: {
     test: (params) => providerService.test(params),
     models: (params) => providerService.models(params),
-    listPlugins: () => providerPlugins.list(),
     resolveIcon: (params) => providerIcons.resolve(params),
-  },
-  themes: {
-    listPlugins: () => themePlugins.list(),
   },
   // 权限规则（M2-11）：增删之后运行中的宿主立即改用新规则
   permissions: {
@@ -1168,15 +1113,7 @@ const gateway = createRendererGateway({
   skills,
   mcp,
   agents,
-  agentPlugins: {
-    listPlugins: () => agentPlugins.list(),
-    pickPlugin: () => agentPlugins.pick(),
-    installPlugin: (params) => agentPlugins.install(params),
-    removePlugin: (params) => {
-      agentPlugins.remove(params)
-      return {}
-    },
-  },
+  teams,
   sandbox: { status: () => sandbox.diagnostics() },
   update: {
     status: () => updates.status(),

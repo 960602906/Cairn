@@ -910,7 +910,7 @@ describe('NewSession controls', () => {
 
     await user.click(await screen.findByRole('button', { name: '切换 Agent：编程助手' }))
     const list = await screen.findByRole('listbox', { name: '选择 Agent' })
-    expect(within(list).getByText('审查改动的正确性 · v2')).toBeTruthy()
+    expect(within(list).getByText('审查改动的正确性')).toBeTruthy()
     // 草稿与已归档的不出现在可选列表里。
     expect(within(list).queryByText('草稿')).toBeNull()
     expect(within(list).queryByText('旧助手')).toBeNull()

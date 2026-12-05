@@ -22,9 +22,6 @@
   "source.builtin": "内置",
   "source.user": "自定义",
   "source.imported": "导入",
-  "source.official": "官方",
-  "source.thirdParty": "第三方",
-  "source.local": "本地文件",
   "version": "v{{version}}",
   "model.follow": "跟随会话",
   "new.blank": "从空白开始",
@@ -40,7 +37,6 @@
   "editor.delete": "删除",
   "editor.more": "更多操作",
   "editor.readonly": "内置 Agent 只读，可以复制为新 Agent。",
-  "editor.pluginHint": "插件 Agent 只读，随目录更新；要修改请点「复制」。",
   "editor.archivedReadonly": "已归档的 Agent 只读；取消归档后可以继续编辑与发布。",
   "editor.leave.title": "放弃未保存的修改？",
   "editor.leave.description": "这个 Agent 有还没保存的修改。",
@@ -236,13 +232,5 @@
   "memory.write": "写入",
   "memory.write.never": "不写入",
   "memory.write.propose": "先提议，等你确认",
-  "memory.write.auto": "自动写入（需在设置中允许）",
-  "plugin.author": "{{author}}",
-  "plugin.installFailed": "无法安装 Agent 插件：{{reason}}",
-  "plugin.installFromFile": "从文件安装…",
-  "plugin.previewTitle": "安装 {{name}}",
-  "plugin.previewFromFile": "来自本地插件文件。",
-  "plugin.previewDescription": "安装前请确认 Agent 定义。",
-  "plugin.previewReplaces": "安装将替换本机同 id 的插件。",
-  "plugin.installConfirm": "安装"
+  "memory.write.auto": "自动写入（需在设置中允许）"
 }

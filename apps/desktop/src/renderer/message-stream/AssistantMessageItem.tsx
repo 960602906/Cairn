@@ -7,8 +7,10 @@ import {
   hasThinkTag,
   salvageStructuredEnvelope,
   type LiveMessageView,
+  type PipelineView,
   type PlanView,
   type RestoreView,
+  type ReviewLoopView,
   type SessionView,
 } from '@cairn/core'
 import type { AgentSummary, ContentPart } from '@cairn/protocol'
@@ -16,7 +18,9 @@ import { AgentAvatar } from '../agents/AgentAvatar.js'
 import { RestoreMarks, UndoTurnButton } from '../Checkpoints.js'
 import { TurnChanges } from '../FileChanges.js'
 import { Markdown } from '../Markdown.js'
+import { PipelineCard } from '../PipelineCard.js'
 import { PlanSummaryCard } from '../PlanCard.js'
+import { ReviewLoopCard } from '../ReviewLoopCard.js'
 import { useSessionStore } from '../store-context.js'
 import {
   bindOpenDetail,
@@ -266,7 +270,7 @@ export const TurnActivityGroup = memo(function TurnActivityGroup({
   )
 }, propsEqualExceptLive)
 
-/** 助手消息 / 活动组末尾的收尾内容（未完成条、本轮变更、轮次操作、计划卡片、恢复标记）。 */
+/** 助手消息 / 活动组末尾的收尾内容（未完成条、本轮变更、轮次操作、计划/审查/流水线卡片、恢复标记）。 */
 export function AssistantTurnTail({
   view,
   messageId,
@@ -275,12 +279,15 @@ export function AssistantTurnTail({
   isRootRun,
   footer,
   plans,
+  reviewLoops,
+  pipelines,
   restores,
   turnNumber,
   turnCount,
   onOpenPlan,
   onOpenChanges,
   onOpenFile,
+  onOpenStructuredDetail,
 }: {
   readonly view: SessionView
   readonly messageId: string
@@ -289,12 +296,15 @@ export function AssistantTurnTail({
   readonly isRootRun: boolean
   readonly footer: TurnFooter | undefined
   readonly plans: readonly PlanView[]
+  readonly reviewLoops: readonly ReviewLoopView[]
+  readonly pipelines: readonly PipelineView[]
   readonly restores: readonly RestoreView[] | undefined
   readonly turnNumber: number | undefined
   readonly turnCount: number
   readonly onOpenPlan: (planId: string) => void
   readonly onOpenChanges?: ((changeSetId?: string) => void) | undefined
   readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
+  readonly onOpenStructuredDetail?: ((payload: StructuredPayload) => void) | undefined
 }) {
   const { t } = useTranslation('session')
   return (
@@ -330,6 +340,16 @@ export function AssistantTurnTail({
       )}
       {plans.map((plan) => (
         <PlanSummaryCard key={plan.planId} plan={plan} onOpen={onOpenPlan} />
+      ))}
+      {reviewLoops.map((loop) => (
+        <ReviewLoopCard key={loop.reviewId} loop={loop} onOpenDetail={onOpenStructuredDetail} />
+      ))}
+      {pipelines.map((pipeline) => (
+        <PipelineCard
+          key={pipeline.pipelineId}
+          pipeline={pipeline}
+          onOpenDetail={onOpenStructuredDetail}
+        />
       ))}
       {restores && <RestoreMarks view={view} restores={restores} />}
     </>
@@ -381,6 +401,23 @@ export function AgentSwitchDivider({
           ? t('chat.agentSwitchedDraft', { name })
           : t('chat.agentSwitched', { name, version })}
       </span>
+      <span aria-hidden className="h-px flex-1 bg-hair" />
+    </div>
+  )
+}
+
+export function TeamSwitchDivider({
+  name,
+  version,
+}: {
+  readonly name: string
+  readonly version: number
+}) {
+  const { t } = useTranslation('session')
+  return (
+    <div className="flex items-center gap-3 text-note text-faint">
+      <span aria-hidden className="h-px flex-1 bg-hair" />
+      <span className="shrink-0">{t('chat.teamSwitched', { name, version })}</span>
       <span aria-hidden className="h-px flex-1 bg-hair" />
     </div>
   )

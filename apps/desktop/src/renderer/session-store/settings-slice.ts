@@ -1,6 +1,5 @@
 import type { Settings } from '@cairn/protocol'
-import { toError } from './helpers.js'
-import type { AgentPluginInstall, Outcome, SessionActions, SliceContext } from './types.js'
+import type { SessionActions, SliceContext } from './types.js'
 
 export type SettingsActionKeys =
   | 'loadSettings'
@@ -17,12 +16,6 @@ export type SettingsActionKeys =
   | 'saveCredential'
   | 'deleteCredential'
   | 'credentialStatus'
-  | 'loadProviderPlugins'
-  | 'loadAgentPlugins'
-  | 'pickAgentPlugin'
-  | 'installAgentPlugin'
-  | 'removeAgentPlugin'
-  | 'loadThemePlugins'
   | 'providerIcon'
   | 'shellOptions'
   | 'terminalOptions'
@@ -44,14 +37,6 @@ export function createSettingsSlice({
   let settingsLoad: Promise<Settings | undefined> | undefined
   /** 供应商图标：同一来源在这个窗口里只向主进程请求一次。 */
   const providerIcons = new Map<string, Promise<string | undefined>>()
-
-  const requestOutcome = async <T>(action: () => Promise<T>): Promise<Outcome<T>> => {
-    try {
-      return { ok: true, result: await action() }
-    } catch (error) {
-      return { ok: false, error: toError(error) }
-    }
-  }
 
   return {
     async loadSettings() {
@@ -139,37 +124,6 @@ export function createSettingsSlice({
 
     credentialStatus: (ref) => run(() => api.request('credentials.status', { ref })),
 
-    async loadProviderPlugins() {
-      const result = await run(() => api.request('providerPlugin.list', {}))
-      if (result) set({ providerPlugins: result })
-      return result
-    },
-
-    async loadAgentPlugins() {
-      const result = await run(() => api.request('agentPlugin.list', {}))
-      if (result) set({ agentPlugins: result })
-      return result
-    },
-
-    pickAgentPlugin: async () => (await run(() => api.request('agentPlugin.pick', {})))?.path,
-
-    async installAgentPlugin(path, confirm) {
-      const outcome = await requestOutcome<AgentPluginInstall>(() =>
-        api.request('agentPlugin.install', confirm ? { path, confirm } : { path }),
-      )
-      if (outcome.ok && outcome.result.installed) {
-        await get().refreshAgents({ includeArchived: true })
-        await get().loadAgentPlugins()
-      }
-      return outcome
-    },
-
-    async removeAgentPlugin(id) {
-      const removed = (await run(() => api.request('agentPlugin.remove', { id }))) !== undefined
-      if (removed) await get().refreshAgents({ includeArchived: true })
-      return removed
-    },
-
     providerIcon(source) {
       const key = JSON.stringify([source.icon, source.homepage, source.keysUrl, source.baseUrl])
       const cached = providerIcons.get(key)
@@ -180,12 +134,6 @@ export function createSettingsSlice({
       )
       providerIcons.set(key, pending)
       return pending
-    },
-
-    async loadThemePlugins() {
-      const result = await run(() => api.request('themePlugin.list', {}))
-      if (result) set({ themePlugins: result })
-      return result
     },
 
     shellOptions: () => run(() => api.request('settings.shell', {})),

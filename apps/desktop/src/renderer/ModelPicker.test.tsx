@@ -770,40 +770,15 @@ describe('ModelPicker', () => {
     expect(thinkingIntensityFillPercent('high')).toBe(100)
   })
 
-  it('shows brand, template relay, custom relay, and plugin relay icons on group headers', async () => {
+  it('shows brand, template relay, and custom relay icons on group headers', async () => {
     const relayIcon = 'data:image/png;base64,iVBORw0KGgo='
-    const pluginIcon = 'data:image/svg+xml;base64,PHN2Zy8+'
     const providerIcon = vi.fn(async (source: { icon?: string; baseUrl?: string }) => {
-      if (source.icon === 'https://acme.example/relay.svg') return pluginIcon
       if (source.baseUrl === 'https://custom-relay.example/v1') return relayIcon
       if (source.baseUrl === 'https://deepseek-relay.example/v1') return relayIcon
       return undefined
     })
-    const plugin = {
-      id: 'acme',
-      name: 'Acme Relay',
-      templates: [
-        {
-          id: 'acme.relay',
-          kind: 'openai' as const,
-          category: 'relay' as const,
-          displayName: 'Acme 中转',
-          baseUrl: 'https://api.acme.example/v1',
-          icon: 'https://acme.example/relay.svg',
-          requiresKey: true,
-          models: [],
-          modelDefaults: capabilities,
-          pluginId: 'acme',
-        },
-      ],
-    }
-    const loadProviderPlugins = vi.fn(async () => {
-      store.setState({ providerPlugins: { plugins: [plugin], skipped: [] } })
-      return { plugins: [plugin], skipped: [] }
-    })
     const store = createStore<Record<string, unknown>>(() => ({
       providerPlugins: undefined,
-      loadProviderPlugins,
       providerIcon,
     }))
     const mixedProviders: ProviderConfig[] = [
@@ -830,14 +805,6 @@ describe('ModelPicker', () => {
         baseUrl: 'https://custom-relay.example/v1',
         models: [{ id: 'cr-1', ...capabilities }],
       },
-      {
-        id: 'plugin-relay',
-        kind: 'openai',
-        template: 'acme.relay',
-        displayName: 'Acme 中转',
-        baseUrl: 'https://api.acme.example/v1',
-        models: [{ id: 'ac-1', ...capabilities }],
-      },
     ]
 
     render(
@@ -863,17 +830,13 @@ describe('ModelPicker', () => {
       expect.objectContaining({ baseUrl: 'https://api.deepseek.com' }),
     )
 
-    // 第三方中转、改用中转地址的模板与插件中转都在分组头显示各自中转图标
-    await waitFor(() => expect(loadProviderPlugins).toHaveBeenCalledTimes(1))
+    // 第三方中转与改用中转地址的模板都在分组头显示各自中转图标
     await waitFor(() => {
       expect(
         screen.getByText('DeepSeek 中转').parentElement?.querySelector(`img[src="${relayIcon}"]`),
       ).not.toBeNull()
       expect(
         screen.getByText('自建中转').parentElement?.querySelector(`img[src="${relayIcon}"]`),
-      ).not.toBeNull()
-      expect(
-        screen.getByText('Acme 中转').parentElement?.querySelector(`img[src="${pluginIcon}"]`),
       ).not.toBeNull()
     })
   })

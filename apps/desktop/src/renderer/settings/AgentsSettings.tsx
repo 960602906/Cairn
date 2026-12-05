@@ -10,7 +10,6 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BUILTIN_CODER_ID } from '@cairn/core'
 import { AgentEditor } from '../agents/AgentEditor.js'
-import { AgentInstallFromFile } from '../agents/AgentPluginInstall.js'
 import { AgentsPage } from '../agents/AgentsPage.js'
 import { useSessionStore } from '../store-context.js'
 import { Button } from '../ui/index.js'
@@ -44,9 +43,6 @@ export function AgentsSettings() {
             description={t('section.agents.description')}
           />
           <div className="flex shrink-0 items-center gap-2 pt-1">
-            <AgentInstallFromFile
-              onInstalled={() => void refreshAgents({ includeArchived: true })}
-            />
             <Button variant="ghost" onClick={() => void create('blank')}>
               {ta('new.blank')}
             </Button>

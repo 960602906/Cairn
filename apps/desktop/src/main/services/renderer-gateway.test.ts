@@ -45,6 +45,7 @@ import {
   type QuestionCommands,
   type SettingsCommands,
 } from './renderer-gateway.js'
+import type { TeamCommands } from './team-service.js'
 
 /** 一对内存通道（异步投递，结构化克隆）；记录界面一侧收到的原始消息。 */
 function channelPair() {
@@ -111,7 +112,6 @@ let projects: ProjectCommands
 let settings: SettingsCommands
 let credentials: CredentialCommands
 let providers: ProviderCommands
-let agentPluginRemove: ReturnType<typeof vi.fn<(params: { id: string }) => Record<string, never>>>
 let permissions: PermissionCommands
 let changes: ChangeCommands
 let checkpoints: CheckpointCommands
@@ -121,6 +121,7 @@ let questions: QuestionCommands
 let memories: MemoryCommands
 let skills: SkillCommands & { catalog: (sessionId: string) => SkillCatalogEntry[] }
 let agents: AgentCommands
+let teams: TeamCommands
 let sandbox: SandboxCommands
 let update: UpdateCommands
 let inspect: InspectCommands
@@ -304,6 +305,7 @@ function setup(
     clearGoal: vi.fn(() => ({})),
     updateGoalCondition: vi.fn(() => ({})),
     setAgent: vi.fn(() => ({})),
+    setTeam: vi.fn(() => ({})),
     delegationTargets: vi.fn(() => ({ enabled: true, agentIds: ['user.review'] })),
   }
   projects = {
@@ -341,7 +343,6 @@ function setup(
   providers = {
     test: vi.fn(async () => ({ ok: true as const, latencyMs: 12 })),
     models: vi.fn(async () => ({ ok: true as const, models: [{ id: 'm1' }] })),
-    listPlugins: vi.fn(() => ({ plugins: [], skipped: [] })),
     resolveIcon: vi.fn(async () => ({})),
   }
   permissions = {
@@ -458,7 +459,16 @@ function setup(
       },
     })),
   }
-  agentPluginRemove = vi.fn((_params: { id: string }) => ({}))
+  teams = {
+    list: vi.fn(() => ({ teams: [] })),
+    get: vi.fn(),
+    versions: vi.fn(() => ({ versions: [] })),
+    saveDraft: vi.fn(),
+    publish: vi.fn(),
+    archive: vi.fn(),
+    unarchive: vi.fn(),
+    export: vi.fn(() => ({ json: '' })),
+  }
   approvals = {
     pending: vi.fn(() => ({ approvals: [] })),
     resolve: vi.fn(() => ({})),
@@ -588,12 +598,7 @@ function setup(
     skills,
     mcp: {} as unknown as McpCommands,
     agents,
-    agentPlugins: {
-      listPlugins: vi.fn(() => ({ plugins: [], skipped: [] })),
-      pickPlugin: vi.fn(async () => ({})),
-      installPlugin: vi.fn(),
-      removePlugin: agentPluginRemove,
-    },
+    teams,
     sandbox,
     update,
     autofix: {
@@ -1846,24 +1851,12 @@ describe('createRendererGateway: commands and lifecycle', () => {
     expect(providers.test).toHaveBeenCalledWith({ provider, modelId: 'm' })
   })
 
-  it('delegates provider plugin list requests to the plugin service (ADR-0050)', async () => {
+  it('delegates provider icon requests (ADR-0050)', async () => {
     const { client } = setup()
-    await expect(client.request('providerPlugin.list', {})).resolves.toEqual({
-      plugins: [],
-      skipped: [],
-    })
     await expect(
       client.request('providerIcon.resolve', { homepage: 'https://acme.example' }),
     ).resolves.toEqual({})
     expect(providers.resolveIcon).toHaveBeenCalledWith({ homepage: 'https://acme.example' })
-  })
-
-  it('delegates agent plugin remove requests (ADR-0057)', async () => {
-    const { client } = setup()
-    await expect(client.request('agentPlugin.remove', { id: 'agent-explorer' })).resolves.toEqual(
-      {},
-    )
-    expect(agentPluginRemove).toHaveBeenCalledWith({ id: 'agent-explorer' })
   })
 
   it('delegates permission rule requests to the permission service (M2-11)', async () => {
@@ -2023,12 +2016,7 @@ describe('createRendererGateway: commands and lifecycle', () => {
       skills,
       mcp: {} as unknown as McpCommands,
       agents,
-      agentPlugins: {
-        listPlugins: vi.fn(() => ({ plugins: [], skipped: [] })),
-        pickPlugin: vi.fn(async () => ({})),
-        installPlugin: vi.fn(),
-        removePlugin: vi.fn(() => ({})),
-      },
+      teams,
       sandbox,
       update,
       autofix: { subscribe: () => () => undefined } as unknown as RendererGatewayOptions['autofix'],

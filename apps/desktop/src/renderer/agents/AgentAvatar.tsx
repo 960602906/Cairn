@@ -1,9 +1,7 @@
 /**
  * Agent 图标（M3-12，管理界面 §3.2）：分类色底 + 图标；内置编程助手用代码图标。
  * 颜色只接受设计令牌里的分类名，未知名字按 accent 处理。
- * `icon` 可为编辑器令牌、官方插件 `agent.icon` 扩展令牌，或已解析的 https/data 图片。
  */
-import { isIconUrl } from '@cairn/core'
 import {
   Bot,
   Braces,
@@ -15,8 +13,6 @@ import {
   ShieldCheck,
   Sparkles,
 } from 'lucide-react'
-import { useState } from 'react'
-import { PluginIconImage, usePluginIconUrl } from './plugin-icon.js'
 import { cn } from '../ui/index.js'
 
 const ICONS = {
@@ -49,33 +45,7 @@ export function AgentAvatar({
   readonly size?: number
   readonly className?: string
 }) {
-  const [imageBroken, setImageBroken] = useState(false)
   const colorClass = COLORS[color ?? 'agent-blue'] ?? COLORS['agent-blue']
-  const glyphSize = Math.round(size * 0.52)
-  // https 图标由主进程取回成 data:（CSP 不允许直接加载远程图片）；data: 图标原样使用。
-  const iconUrl = usePluginIconUrl(icon && isIconUrl(icon) ? { icon } : undefined)
-
-  if (iconUrl !== undefined && !imageBroken) {
-    return (
-      <span
-        aria-hidden
-        style={{ width: size, height: size }}
-        className={cn(
-          'inline-flex shrink-0 items-center justify-center rounded-[10px]',
-          colorClass,
-          className,
-        )}
-      >
-        <PluginIconImage
-          url={iconUrl}
-          onError={() => setImageBroken(true)}
-          style={{ width: glyphSize, height: glyphSize }}
-          className="object-contain"
-        />
-      </span>
-    )
-  }
-
   const Icon = (icon && ICONS[icon as keyof typeof ICONS]) || Bot
   return (
     <span
@@ -103,7 +73,7 @@ const COLOR_SWATCHES: Readonly<Record<string, string>> = {
 export type AgentIconName = keyof typeof ICONS
 export type AgentColorName = keyof typeof COLORS
 
-/** 自定义 Agent 编辑器可选的图标（不含仅官方插件使用的扩展令牌）。 */
+/** 自定义 Agent 编辑器可选的图标。 */
 const EDITOR_ICONS = {
   code: Code,
   bot: Bot,

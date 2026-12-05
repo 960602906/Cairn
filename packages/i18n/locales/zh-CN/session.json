@@ -1165,5 +1165,15 @@
   "review.value.blocking": "高",
   "review.value.important": "中",
   "review.value.warning": "中",
-  "review.value.suggestion": "低"
+  "review.value.suggestion": "低",
+  "item.team": "团队：{{name}}",
+  "composer.picker.title": "选择 Agent 或团队",
+  "composer.picker.search": "搜索 Agent 或团队",
+  "composer.picker.empty": "没有匹配的 Agent 或团队",
+  "composer.team.label": "切换团队：{{name}}",
+  "composer.team.section": "团队模板",
+  "composer.team.meta": "{{pattern}} · {{count}} 名成员 · 主控 {{coordinator}}",
+  "composer.team.manage": "管理团队",
+  "composer.team.unavailable": "已归档或不可用",
+  "chat.teamSwitched": "已切换到团队 {{name}} v{{version}}"
 }

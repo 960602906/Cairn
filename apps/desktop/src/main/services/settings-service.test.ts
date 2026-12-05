@@ -403,35 +403,15 @@ describe('createSettingsService', () => {
     ).toBe(false)
   })
 
-  it('persists, returns, validates, and clears themePlugin', () => {
-    const settings = createSettingsService({
-      storage: createMemoryStorage(),
-      file,
-      systemLocales: () => ['zh-CN'],
-    })
-    expect(settings.get().themePlugin).toBeUndefined()
-    expect(settings.update({ themePlugin: 'prism-optical.obsidian-dark' }).themePlugin).toBe(
-      'prism-optical.obsidian-dark',
-    )
+  it('ignores the legacy themePlugin setting', () => {
+    writeFileSync(file, JSON.stringify({ themePlugin: 'prism-optical.obsidian-dark' }))
     expect(
       createSettingsService({
         storage: createMemoryStorage(),
         file,
         systemLocales: () => ['zh-CN'],
-      }).get().themePlugin,
-    ).toBe('prism-optical.obsidian-dark')
-
-    expect(settings.update({ themePlugin: null }).themePlugin).toBeUndefined()
-    expect(read()).toEqual({})
-
-    writeFileSync(file, JSON.stringify({ themePlugin: 'INVALID REF' }))
-    expect(
-      createSettingsService({
-        storage: createMemoryStorage(),
-        file,
-        systemLocales: () => ['zh-CN'],
-      }).get().themePlugin,
-    ).toBeUndefined()
+      }).get(),
+    ).not.toHaveProperty('themePlugin')
   })
 })
 

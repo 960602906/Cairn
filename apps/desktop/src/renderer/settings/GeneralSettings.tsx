@@ -27,7 +27,7 @@ import { formatTokens } from './providers-model.js'
 import { useSettingsData } from './settings-data-cache.js'
 import { SandboxSettings } from './SandboxSettings.js'
 import { SettingsHeader } from './SettingsPage.js'
-import { ThemePluginsSection } from './ThemePluginsSection.js'
+import { ThemeSection } from './ThemeSection.js'
 
 function ShellField() {
   const { t } = useTranslation('settings')
@@ -368,7 +368,7 @@ export function GeneralSettings() {
         title={t('general.appearance.title')}
         description={t('general.appearance.description')}
       >
-        <ThemePluginsSection />
+        <ThemeSection />
       </SettingsGroup>
       <SettingsGroup
         icon={<Languages />}

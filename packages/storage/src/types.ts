@@ -132,6 +132,10 @@ export interface SessionRecord {
   readonly trialAgentId?: string
   /** 遗留试运行使用的草稿内容哈希；普通会话没有。 */
   readonly trialDraftHash?: string
+  /** 遗留团队试运行引用的模板（M7-09）；普通会话没有。 */
+  readonly trialTeamId?: string
+  /** 遗留团队试运行草稿哈希（M7-09）。 */
+  readonly trialTeamDraftHash?: string
   /** 会话使用的模型（M1-04a）；之前创建的会话没有。 */
   readonly model?: ModelRef
   /** 本会话的思考强度覆盖（下一轮生效）；没有时用模型配置里的默认值。 */
@@ -149,6 +153,8 @@ export interface CreateSessionInput {
   readonly kind?: SessionKind
   readonly trialAgentId?: string
   readonly trialDraftHash?: string
+  readonly trialTeamId?: string
+  readonly trialTeamDraftHash?: string
   readonly model?: ModelRef
 }
 
@@ -342,7 +348,7 @@ export interface EventStore {
   readAfter(sessionId: string, afterSeq: number, limit?: number): PersistedEvent[]
   /**
    * 返回该会话中类型在 `types` 里的事件，按 seq 升序；`limit` 限制条数。
-   * 供列表状态等只需要少数事件类型的轻量场景使用，避免重放全部历史（P1-4）。
+   * 供列表状态、团队绑定等只需要少数事件类型的轻量场景使用，避免重放全部历史（P1-4）。
    */
   readTypes(sessionId: string, types: readonly string[], limit?: number): PersistedEvent[]
   /** 会话没有事件时为 0。 */
@@ -570,6 +576,58 @@ export interface AgentStore {
   version(agentId: string, version: number): AgentVersionRecord | undefined
   /** 版本号重复时报 `storage.conflict`。 */
   addVersion(input: AddAgentVersionInput): AgentVersionRecord
+}
+
+// ---------- 团队模板（M7-06） ----------
+
+/**
+ * 一条团队模板记录。`draft` 是 `TeamDraft` 的 JSON（未解析，读取方负责 zod 校验）。
+ * 与 Agent 一样，草稿与已发布版本分开保存。
+ */
+export interface AgentTeamRecord {
+  readonly teamId: string
+  readonly archived: boolean
+  readonly draft?: unknown
+  readonly createdAt: number
+  readonly updatedAt: number
+}
+
+export interface CreateAgentTeamInput {
+  readonly teamId: string
+  readonly draft?: unknown
+}
+
+/** 一个已发布的团队模板版本。`definition` 是 `AgentTeam` 的 JSON。 */
+export interface AgentTeamVersionRecord {
+  readonly teamId: string
+  readonly version: number
+  readonly definition: unknown
+  readonly publishedAt: number
+}
+
+export interface AddAgentTeamVersionInput {
+  readonly teamId: string
+  readonly version: number
+  readonly definition: unknown
+}
+
+export interface AgentTeamStore {
+  get(teamId: string): AgentTeamRecord | undefined
+  list(): AgentTeamRecord[]
+  /** id 重复时报 `storage.conflict`。 */
+  create(input: CreateAgentTeamInput): AgentTeamRecord
+  /** 写入或覆盖草稿；不存在时报 `storage.not_found`。 */
+  saveDraft(teamId: string, draft: unknown): AgentTeamRecord
+  /** 发布后清掉草稿；不存在时报 `storage.not_found`。 */
+  clearDraft(teamId: string): AgentTeamRecord
+  setArchived(teamId: string, archived: boolean): AgentTeamRecord
+  /** 连同已发布版本一起删除；不存在时报 `storage.not_found`。 */
+  remove(teamId: string): void
+  /** 按版本号升序。 */
+  versions(teamId: string): AgentTeamVersionRecord[]
+  version(teamId: string, version: number): AgentTeamVersionRecord | undefined
+  /** 版本号重复时报 `storage.conflict`。 */
+  addVersion(input: AddAgentTeamVersionInput): AgentTeamVersionRecord
 }
 
 // ---------- 运行快照（M4-04） ----------
@@ -977,6 +1035,7 @@ export interface Storage {
   readonly mcpServers: McpServerStore
   readonly mcpToolPrefs: McpToolPrefStore
   readonly agents: AgentStore
+  readonly teams: AgentTeamStore
   readonly runSnapshots: RunSnapshotStore
   readonly changeSets: ChangeSetStore
   readonly commands: BackgroundCommandStore

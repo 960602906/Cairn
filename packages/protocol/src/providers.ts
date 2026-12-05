@@ -224,10 +224,10 @@ export const ModelCapabilities = ModelProfile.pick({
 })
 export type ModelCapabilities = z.infer<typeof ModelCapabilities>
 
-/** 目录中的一项（内置或插件提供），经 `providerPlugin.*` 传给界面。 */
+/** 目录中的一项（内置模板）。 */
 export const ProviderTemplateSpec = z
   .object({
-    /** 模板 id；插件的模板为 `<插件 id>.<条目 id>`，不会与内置模板重名。 */
+    /** 模板 id。 */
     id: z.string().regex(CONFIG_ID_PATTERN),
     kind: ProviderKind,
     category: ProviderCategory,
@@ -250,8 +250,6 @@ export const ProviderTemplateSpec = z
      */
     suggestedModels: z.array(Id.max(256)).max(16).optional(),
     modelDefaults: ModelCapabilities,
-    /** 提供这一项的插件；内置模板没有。 */
-    pluginId: z.string().regex(CONFIG_ID_PATTERN).optional(),
     /**
      * 支持的接口格式（M2-10 多协议中转）：`kind` 仍是默认/主格式。目录仍为一项；
      * 添加时由用户选格式，每种格式保存为独立供应商（如 `openrouter` / `openrouter-anthropic`）。
@@ -278,126 +276,9 @@ export const ProviderTemplateSpec = z
 export type ProviderTemplateSpec = z.infer<typeof ProviderTemplateSpec>
 
 /**
- * Catalog template (built-in or from a plugin). `kinds` is readonly so inferred `as const`
- * tuples and parsed JSON arrays both type-check under `exactOptionalPropertyTypes`.
+ * 内置目录模板。`kinds` is readonly so inferred `as const` tuples type-check under
+ * `exactOptionalPropertyTypes`.
  */
 export type ProviderCatalogTemplate = Readonly<Omit<ProviderTemplateSpec, 'kinds'>> & {
   readonly kinds?: readonly ProviderKind[] | undefined
 }
-
-/** 供应商插件与其中条目的 id：小写字母、数字与 `-`，不以 `-` 开头或结尾。 */
-export const PROVIDER_PLUGIN_ID_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/
-const PluginId = z.string().regex(PROVIDER_PLUGIN_ID_PATTERN)
-
-/** 当前支持的插件格式版本。 */
-export const PROVIDER_PLUGIN_SCHEMA_VERSION = 1
-
-/**
- * 插件类型（ADR-0050）：官方目录仓库以后可以放别的插件种类，用 `type` 区分。当前 Cairn 只认识 `provider`
- * （API / 模型供应商）；省略时视为 `provider`，其他类型在目录中跳过，从文件安装时拒绝。
- */
-export const PROVIDER_PLUGIN_TYPE = 'provider'
-export const PluginType = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/)
-
-/**
- * 插件声明的来源：`official`（Cairn 官方目录维护）或 `third-party`。只是声明：界面上的“官方”标记只给从官方目录
- * 安装、且目录项（与插件文件，如果写了）都声明 `official` 的插件；其他值与省略都按第三方处理。
- */
-export const PluginSourceClaim = z.string().max(32)
-export type PluginSource = 'official' | 'third-party'
-
-/** 插件作者：个人或组织名，只用于显示。官方插件为 `Cairn`。 */
-export const PluginAuthor = z.string().trim().min(1).max(80)
-
-/**
- * 已安装插件的实际来源（界面显示用，不来自插件内容）：`official` 从官方目录安装且声明为官方、文件未被改动；
- * `third-party` 从官方目录安装的第三方插件；`local` 从文件安装或直接放进插件目录。
- */
-export const PluginOrigin = z.enum(['official', 'third-party', 'local'])
-export type PluginOrigin = z.infer<typeof PluginOrigin>
-
-/** 插件中的模型：只有 `id` 必填，其余缺省时取条目的 `modelDefaults`。 */
-export const ProviderPluginModel = z.object({
-  id: Id.max(256),
-  displayName: z.string().max(256).optional(),
-  contextWindow: ContextWindow.optional(),
-  maxOutputTokens: PositiveInt.optional(),
-  supportsTools: z.boolean().optional(),
-  supportsParallelToolCalls: z.boolean().optional(),
-  supportsReasoning: z.boolean().optional(),
-  thinkingLevel: ReasoningEffort.optional(),
-  pricing: ModelPricing.optional(),
-})
-export type ProviderPluginModel = z.infer<typeof ProviderPluginModel>
-
-/** 插件中的一个服务（ADR-0050）。 */
-export const ProviderPluginEntry = z.object({
-  id: PluginId,
-  name: z.string().trim().min(1).max(80),
-  kind: ProviderKind,
-  kinds: z.array(ProviderKind).min(2).max(3).optional(),
-  kindBaseUrls: KindBaseUrls.optional(),
-  category: ProviderCategory.optional(),
-  baseUrl: BaseUrl,
-  regions: z.array(ProviderRegion).min(2).max(4).optional(),
-  /** 省略时需要 Key。 */
-  requiresKey: z.boolean().optional(),
-  keysUrl: HttpsUrl.optional(),
-  homepage: HttpsUrl.optional(),
-  icon: IconRef.optional(),
-  compat: ModelCompat.optional(),
-  models: z.array(ProviderPluginModel).max(64).optional(),
-  suggestedModels: z.array(Id.max(256)).max(16).optional(),
-  modelDefaults: ModelCapabilities.partial().optional(),
-})
-export type ProviderPluginEntry = z.infer<typeof ProviderPluginEntry>
-
-/**
- * 供应商插件（ADR-0050）：一个 JSON 文件，声明一个或多个服务。只有数据，不含代码；
- * 装在应用数据目录的 `provider-plugins/` 下。未知字段忽略，`compat` 中的未知字段报错。
- */
-export const ProviderPluginManifest = z
-  .object({
-    schemaVersion: z.literal(PROVIDER_PLUGIN_SCHEMA_VERSION),
-    /** 省略时为 `provider`；其他类型由 `parseProviderPlugin` 拒绝。 */
-    type: PluginType.optional(),
-    id: PluginId,
-    name: z.string().trim().min(1).max(80),
-    author: PluginAuthor.optional(),
-    /** 声明的来源，见 `PluginSourceClaim`。 */
-    source: PluginSourceClaim.optional(),
-    version: z.string().max(32).optional(),
-    description: z.string().max(280).optional(),
-    homepage: HttpsUrl.optional(),
-    icon: IconRef.optional(),
-    providers: z.array(ProviderPluginEntry).min(1).max(32),
-  })
-  .refine((plugin) => new Set(plugin.providers.map((p) => p.id)).size === plugin.providers.length, {
-    message: 'duplicate provider id',
-    path: ['providers'],
-  })
-export type ProviderPluginManifest = z.infer<typeof ProviderPluginManifest>
-
-/** 已安装的插件（界面用）：模板已展开为目录项。 */
-const ProviderCatalogTemplateSchema = ProviderTemplateSpec as z.ZodType<ProviderCatalogTemplate>
-
-export const ProviderPluginInfo = z.object({
-  id: PluginId,
-  name: z.string().min(1).max(80),
-  author: z.string().min(1).max(80).optional(),
-  /** 实际来源（由 Cairn 记录，不取自插件内容）。 */
-  origin: PluginOrigin,
-  version: z.string().max(32).optional(),
-  description: z.string().max(280).optional(),
-  homepage: HttpsUrl.optional(),
-  icon: IconUrl.optional(),
-  templates: z.array(ProviderCatalogTemplateSchema).max(32),
-})
-export type ProviderPluginInfo = z.infer<typeof ProviderPluginInfo>
-
-/** 插件目录中无法加载的文件：只给文件名与错误码。 */
-export const ProviderPluginSkipped = z.object({
-  file: z.string().min(1).max(260),
-  code: z.string().min(1),
-})
-export type ProviderPluginSkipped = z.infer<typeof ProviderPluginSkipped>

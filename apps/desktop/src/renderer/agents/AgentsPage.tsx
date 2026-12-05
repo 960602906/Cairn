@@ -13,7 +13,6 @@ import { modelLabel } from '../model-labels.js'
 import { SettingsCard, SettingsEmpty } from '../settings/Field.js'
 import { useSessionStore } from '../store-context.js'
 import { Badge, SearchInput, SegmentedControl } from '../ui/index.js'
-import { AgentOriginBadge } from './AgentPluginInstall.js'
 import { AgentAvatar } from './AgentAvatar.js'
 import { DraftStatusBadge } from './DraftEntityBadge.js'
 import {
@@ -70,20 +69,14 @@ function AgentRow({
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-2">
             <span className="truncate text-[14.5px] font-medium text-fg">{name}</span>
-            {agent.version > 0 && (
+            {agent.source !== 'builtin' && agent.version > 0 && (
               <Badge shape="pill" size="md" className="tabular">
                 {t('version', { version: agent.version })}
               </Badge>
             )}
-            {agent.source === 'official' ||
-            agent.source === 'third-party' ||
-            agent.source === 'local' ? (
-              <AgentOriginBadge source={agent.source} />
-            ) : (
-              <Badge shape="pill" size="md">
-                {t(`source.${agentSourceKey(agent.source)}`)}
-              </Badge>
-            )}
+            <Badge shape="pill" size="md">
+              {t(`source.${agentSourceKey(agent.source)}`)}
+            </Badge>
             <DraftStatusBadge status={status} label={t(`status.${status}`)} />
           </span>
           <span className="mt-1 block line-clamp-2 text-[13px] leading-relaxed text-muted">

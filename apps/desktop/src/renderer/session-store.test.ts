@@ -2624,27 +2624,6 @@ describe('首屏请求合并（single-flight）', () => {
   })
 })
 
-describe('provider plugin actions (ADR-0050)', () => {
-  it('loads installed plugins and reports failures', async () => {
-    const list = { plugins: [], skipped: [] }
-    let fail = false
-    const { api } = fakeApi({
-      'providerPlugin.list': () => {
-        if (fail) throw new RpcError('rpc.internal')
-        return list
-      },
-    })
-    const store = createSessionStore(api)
-    expect(await store.getState().loadProviderPlugins()).toEqual(list)
-    expect(store.getState().providerPlugins).toEqual(list)
-
-    fail = true
-    expect(await store.getState().loadProviderPlugins()).toBeUndefined()
-    expect(store.getState().providerPlugins).toEqual(list)
-    expect(store.getState().error).toEqual({ code: 'rpc.internal' })
-  })
-})
-
 describe('provider icon actions (ADR-0050)', () => {
   it('asks for each icon source once and treats failures as no icon', async () => {
     const { api, calls } = fakeApi({
@@ -2668,70 +2647,5 @@ describe('provider icon actions (ADR-0050)', () => {
       await store.getState().providerIcon({ homepage: 'https://down.example' }),
     ).toBeUndefined()
     expect(store.getState().error).toBeUndefined()
-  })
-})
-
-describe('agent plugin actions (ADR-0057)', () => {
-  it('installs agent plugins from picked files', async () => {
-    const agentPlugin = {
-      id: 'agent-explorer',
-      name: 'agent-explorer',
-      displayName: { 'en-US': 'Explorer' },
-      origin: 'official' as const,
-    }
-    const { api, calls } = fakeApi({
-      'agentPlugin.pick': () => ({ path: '/tmp/agent.json' }),
-      'agentPlugin.install': (params: never) => {
-        const confirm = (params as { confirm?: boolean }).confirm
-        return { installed: confirm === true, replaces: false, plugin: agentPlugin }
-      },
-      'agent.list': () => ({ agents: [] }),
-    })
-    const store = createSessionStore(api)
-    expect(await store.getState().pickAgentPlugin()).toBe('/tmp/agent.json')
-    const beforeAgents = calls.filter(([method]) => method === 'agent.list').length
-    expect(await store.getState().installAgentPlugin('/tmp/agent.json')).toMatchObject({
-      ok: true,
-      result: { installed: false },
-    })
-    expect(calls.filter(([method]) => method === 'agent.list')).toHaveLength(beforeAgents)
-    expect(await store.getState().installAgentPlugin('/tmp/agent.json', true)).toMatchObject({
-      ok: true,
-      result: { installed: true },
-    })
-    expect(calls).toContainEqual([
-      'agentPlugin.install',
-      { path: '/tmp/agent.json', confirm: true },
-    ])
-  })
-
-  it('ignores install when plugin pick returns no path', async () => {
-    const { api, calls } = fakeApi({
-      'agentPlugin.pick': () => ({}),
-    })
-    const store = createSessionStore(api)
-    expect(await store.getState().pickAgentPlugin()).toBeUndefined()
-    expect(calls.some(([method]) => method === 'agentPlugin.install')).toBe(false)
-  })
-})
-
-describe('theme plugin actions', () => {
-  it('loads installed theme plugins and reports failures', async () => {
-    const list = { plugins: [], skipped: [] }
-    let fail = false
-    const { api } = fakeApi({
-      'themePlugin.list': () => {
-        if (fail) throw new RpcError('rpc.internal')
-        return list
-      },
-    })
-    const store = createSessionStore(api)
-    expect(await store.getState().loadThemePlugins()).toEqual(list)
-    expect(store.getState().themePlugins).toEqual(list)
-
-    fail = true
-    expect(await store.getState().loadThemePlugins()).toBeUndefined()
-    expect(store.getState().themePlugins).toEqual(list)
-    expect(store.getState().error).toEqual({ code: 'rpc.internal' })
   })
 })

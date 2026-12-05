@@ -22,6 +22,7 @@ const SECTIONS = [
   ['general', '通用与外观'],
   ['archived', '已归档的对话'],
   ['agents', 'Agents'],
+  ['teams', '团队模板'],
   ['providers', '模型供应商'],
   ['skills', '技能'],
   ['mcp', 'MCP 服务'],
