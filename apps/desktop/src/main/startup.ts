@@ -51,7 +51,12 @@ import { configureElectronRuntime } from './electron-runtime.js'
 import { createQuitGuard } from './quit-guard.js'
 import { createWindowStateService, restoreWindowState } from './services/window-state.js'
 import { nextZoomLevel, zoomActionFor } from './window-zoom.js'
-import { resolveChromeTheme, windowChromeOptions } from './window-chrome.js'
+import {
+  followsSystemTheme,
+  isDarkChromeTheme,
+  resolveChromeTheme,
+  windowChromeOptions,
+} from './window-chrome.js'
 import { WINDOW_CONTROLS_CHANNEL } from '../shared/window-controls.js'
 import {
   hardenWebContents,
@@ -1212,7 +1217,8 @@ app.on('web-contents-created', (_event, contents) => {
 /** 以 `--ozone-platform=headless` 运行（冒烟测试）。 */
 /** 把主题设置映射成 Electron 的 system / light / dark（标题栏与滚动条跟随明暗）。 */
 function nativeThemeSource(theme: Theme): 'system' | 'light' | 'dark' {
-  return theme === 'system' ? 'system' : resolveChromeTheme(theme, true)
+  if (followsSystemTheme(theme)) return 'system'
+  return isDarkChromeTheme(resolveChromeTheme(theme, true)) ? 'dark' : 'light'
 }
 
 function followThemeSetting(): void {

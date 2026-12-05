@@ -1,17 +1,23 @@
 /*
  * 设计令牌（视觉规范 §3，ADR-0024）。
  *
- * 只有两套配色：
+ * 两套基础配色：
  *   dark  深色（板岩）—— 冷蓝黑 + 鸢尾，也是没有 data-theme 时的回退
  *   light 浅色 —— 中性白灰
- * “跟随系统”由 theme.ts 解析成其中一套，写到 <html data-theme>。强调色就是前景色本身
- * （浅色近黑、深色用鸢尾紫），只有成功 / 警告 / 危险和 diff 另行用色。
+ * 另有从旧主题插件内置的 Prism 冷调 / 暖调，各含浅色与深色两套：
+ *   prism-crystal-light / prism-crystal-dark —— 冷雾白 / 冷黑曜石
+ *   prism-warm-light / prism-warm-dark —— 暖宣纸 / 暖炭黑
+ * 它们只覆盖核心令牌，终端色板、Git 轨道色等新增令牌沿用对应基础配色。
+ * “跟随系统”与两套自适应主题由 theme.ts 解析成具体配色，写到 <html data-theme>。
+ * 强调色就是前景色本身（浅色近黑、深色用鸢尾紫），只有成功 / 警告 / 危险和 diff 另行用色。
  *
  * 组件只能引用这些变量（或 index.css 中映射出的 Tailwind 工具类），不能写死颜色。
- * 新增令牌时两套配色都要给出值。
+ * 新增令牌时两套基础配色都要给出值，Prism 配色会从对应基础配色继承。
  */
 :root,
-[data-theme='dark'] {
+[data-theme='dark'],
+[data-theme='prism-crystal-dark'],
+[data-theme='prism-warm-dark'] {
   color-scheme: dark;
 
   --chrome: #0a0c10;
@@ -123,11 +129,13 @@
   --sh-raise:
     inset 0 0.5px 0 0 var(--top-glint), 0 0 0 0.5px var(--hair2), 0 1px 2px rgba(0, 0, 0, 0.22);
 
-  /* 下拉箭头的图像；主题插件可覆盖此变量换箭头颜色 */
+  /* 下拉箭头的图像；彩色配色沿用基础配色的弱化文字颜色 */
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2398a2b1' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 
-[data-theme='light'] {
+[data-theme='light'],
+[data-theme='prism-crystal-light'],
+[data-theme='prism-warm-light'] {
   color-scheme: light;
 
   --chrome: #f5f5f6;
@@ -239,6 +247,132 @@
   --sh-raise:
     inset 0 0.5px 0 0 var(--top-glint), 0 0 0 0.5px var(--hair2), 0 1px 2px rgba(20, 22, 30, 0.04);
 
-  /* 下拉箭头的图像；主题插件可覆盖此变量换箭头颜色 */
+  /* 下拉箭头的图像；彩色配色沿用基础配色的弱化文字颜色 */
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%235c5c66' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+/* Prism 冷调：冷雾白 / 冷黑曜石（来自旧主题插件，现已内置） */
+[data-theme='prism-crystal-light'] {
+  color-scheme: light;
+
+  --chrome: #e8eef6;
+  --chrome-glow: #dce6f4;
+  --paper: #f6f8fc;
+  --raise: #ffffff;
+  --sunk: #ecf1f8;
+  --sunk2: #dfe7f2;
+  --hover: rgba(20, 34, 58, 0.05);
+  --press: rgba(20, 34, 58, 0.09);
+  --hair: rgba(20, 34, 58, 0.085);
+  --hair2: rgba(20, 34, 58, 0.15);
+  --top-glint: rgba(255, 255, 255, 0.92);
+  --kbd-bg: #f7f9fd;
+  --kbd-edge: rgba(20, 34, 58, 0.16);
+  --chip-bg: #edf2f9;
+  --fg: #141a24;
+  --fg2: #384354;
+  --muted: #637187;
+  --faint: #7a879c;
+  --ink: #2563eb;
+  --ink-fg: #ffffff;
+  --accent: #2563eb;
+  --accent-soft: rgba(37, 99, 235, 0.1);
+  --brand-accent: #2563eb;
+  --code-bg: #f2f5fa;
+  --code-head: #e8eef7;
+  --gutter-bg: #eef2f8;
+}
+
+[data-theme='prism-crystal-dark'] {
+  color-scheme: dark;
+
+  --chrome: #08080a;
+  --chrome-glow: #131726;
+  --paper: #0d0e11;
+  --raise: #131419;
+  --sunk: #16171d;
+  --sunk2: #1e2028;
+  --hover: rgba(255, 255, 255, 0.05);
+  --press: rgba(255, 255, 255, 0.095);
+  --hair: rgba(255, 255, 255, 0.075);
+  --hair2: rgba(255, 255, 255, 0.14);
+  --top-glint: rgba(255, 255, 255, 0.11);
+  --kbd-bg: #15171d;
+  --kbd-edge: rgba(0, 0, 0, 0.72);
+  --chip-bg: #171920;
+  --fg: #f2f4f8;
+  --fg2: #c7ccd8;
+  --muted: #8a91a0;
+  --faint: #7c8394;
+  --ink: #8b93ff;
+  --ink-fg: #0a0f1e;
+  --accent: #8b93ff;
+  --accent-soft: rgba(139, 147, 255, 0.14);
+  --brand-accent: #8b93ff;
+  --code-bg: #090a0d;
+  --code-head: #111218;
+  --gutter-bg: #0b0c10;
+}
+
+/* Prism 暖调：暖宣纸 / 暖炭黑（来自旧主题插件，现已内置） */
+[data-theme='prism-warm-light'] {
+  color-scheme: light;
+
+  --chrome: #f0ece4;
+  --chrome-glow: #e9e3d8;
+  --paper: #faf8f4;
+  --raise: #ffffff;
+  --sunk: #f2ede5;
+  --sunk2: #e7e0d5;
+  --hover: rgba(42, 32, 20, 0.05);
+  --press: rgba(42, 32, 20, 0.09);
+  --hair: rgba(42, 32, 20, 0.085);
+  --hair2: rgba(42, 32, 20, 0.155);
+  --top-glint: rgba(255, 255, 255, 0.94);
+  --kbd-bg: #fcfaf6;
+  --kbd-edge: rgba(42, 32, 20, 0.16);
+  --chip-bg: #f2ede5;
+  --fg: #1f1c18;
+  --fg2: #474038;
+  --muted: #746c60;
+  --faint: #8a8175;
+  --ink: #b4620a;
+  --ink-fg: #ffffff;
+  --accent: #b4620a;
+  --accent-soft: rgba(180, 98, 10, 0.11);
+  --brand-accent: #b4620a;
+  --code-bg: #f6f2eb;
+  --code-head: #ede8df;
+  --gutter-bg: #f2ede4;
+}
+
+[data-theme='prism-warm-dark'] {
+  color-scheme: dark;
+
+  --chrome: #100f0e;
+  --chrome-glow: #1f1b16;
+  --paper: #151413;
+  --raise: #1c1a18;
+  --sunk: #211f1c;
+  --sunk2: #2a2723;
+  --hover: rgba(255, 246, 232, 0.05);
+  --press: rgba(255, 246, 232, 0.09);
+  --hair: rgba(255, 246, 232, 0.075);
+  --hair2: rgba(255, 246, 232, 0.14);
+  --top-glint: rgba(255, 246, 232, 0.1);
+  --kbd-bg: #1f1d1a;
+  --kbd-edge: rgba(0, 0, 0, 0.65);
+  --chip-bg: #22201d;
+  --fg: #f3efe8;
+  --fg2: #cdc7bd;
+  --muted: #968f84;
+  --faint: #857e73;
+  --ink: #eba452;
+  --ink-fg: #1a1106;
+  --accent: #eba452;
+  --accent-soft: rgba(235, 164, 82, 0.15);
+  --brand-accent: #eba452;
+  --code-bg: #11100f;
+  --code-head: #191715;
+  --gutter-bg: #131210;
 }

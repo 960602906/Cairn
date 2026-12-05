@@ -238,9 +238,10 @@ export const Locale = z.enum(['zh-CN', 'en-US'])
 export type Locale = z.infer<typeof Locale>
 
 /**
- * 界面主题（视觉规范 §3）：`system` 跟随系统、`light` 浅色、`dark` 深色。
- * 其余取值是旧版本保存过的配色名，仍然可读，读取时按明暗归到 `light` / `dark`
- * （`paper`、`tundra` 是浅色，其余是深色）。新代码不要再写入它们。
+ * 界面主题（视觉规范 §3）：`system` 跟随系统，`light` / `dark` 是基础配色，
+ * `prism-*` 是从旧主题插件内置的 Prism 套装（两套自适应 + 四套固定明暗）。
+ * `bluestone` / `obsidian` / `paper` / `tundra` / `slate` / `graphite` 是旧版本保存过的名称，
+ * 读取时按明暗归到基础配色。
  */
 export const Theme = z.enum([
   'system',
@@ -252,6 +253,12 @@ export const Theme = z.enum([
   'light',
   'dark',
   'graphite',
+  'prism-crystal-obsidian',
+  'prism-alabaster-charcoal',
+  'prism-obsidian-dark',
+  'prism-warm-charcoal',
+  'prism-daylight-crystal',
+  'prism-warm-alabaster',
 ])
 export type Theme = z.infer<typeof Theme>
 

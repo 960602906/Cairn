@@ -21,6 +21,8 @@
   Made the explorer, reviewer and tester built-in agents (`builtin.explorer` / `builtin.reviewer` / `builtin.tester`); the coder delegates to them by default and no longer depends on agent plugins. Superseded official plugin files and imported copies are hidden; user-created agents are unaffected.
 - 团队模板恢复为内置：代码审查小组、探索与实现、只读分析流水线三个模板随应用提供并引用内置 Agent，可在设置中查看、复制为用户模板，在会话里选用；用户模板的草稿、版本、发布与导出保留，输入框中的团队选择、审查循环与流水线一并恢复。
   Restored team templates as built-in: the code review pair, explore-and-build, and read-only analysis pipeline templates ship with the app and reference built-in agents; they can be inspected, duplicated into user templates, and selected in sessions. User-template drafts, versions, publishing and export remain, along with team selection in the composer, review loops and pipelines.
+- 主题把旧主题插件里的 Prism 套装内置：冷调 / 暖调两套自适应主题随系统明暗切换，另有冷黑曜石、暖炭黑、冷雾白、暖宣纸四套固定主题；设置页同时提供跟随系统、浅色与深色。旧版本保存的配色名继续可用。
+  Brought the Prism theme suite from the old theme plugin in as built-ins: cool and warm adaptive themes that follow the system, plus fixed Cool Obsidian, Warm Charcoal, Cool Crystal and Warm Alabaster themes, alongside System, Light and Dark in Settings. Legacy saved theme names keep working.
 
 ### Removed
 

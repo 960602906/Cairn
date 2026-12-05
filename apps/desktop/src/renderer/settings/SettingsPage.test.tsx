@@ -231,16 +231,22 @@ describe('SettingsPage', () => {
   })
 
   it('saves the theme and the language', async () => {
-    const { updates, i18n } = setup({ theme: 'obsidian' }) // 旧版本的配色名归到深色
+    const { updates, i18n } = setup({ theme: 'prism-warm-charcoal' })
     await openSettings()
     const theme = screen.getByRole('radiogroup', { name: '主题' })
+    // Prism 套装按原值保留，不归到浅色 / 深色。
     await waitFor(() =>
-      expect(within(theme).getByRole('radio', { name: /^深色/ }).getAttribute('aria-checked')).toBe(
-        'true',
-      ),
+      expect(
+        within(theme)
+          .getByRole('radio', { name: /^暖炭黑/ })
+          .getAttribute('aria-checked'),
+      ).toBe('true'),
     )
-    await userEvent.click(within(theme).getByRole('radio', { name: /^浅色/ }))
-    expect(updates).toContainEqual({ theme: 'light' })
+    expect(within(theme).getByRole('radio', { name: /^深色/ }).getAttribute('aria-checked')).toBe(
+      'false',
+    )
+    await userEvent.click(within(theme).getByRole('radio', { name: /^Prism 冷调自适应/ }))
+    expect(updates).toContainEqual({ theme: 'prism-crystal-obsidian' })
 
     const language = screen.getByRole('radiogroup', { name: '界面语言' })
     await userEvent.click(within(language).getByRole('radio', { name: 'English' }))

@@ -9,8 +9,14 @@
  */
 import type { Theme } from '@cairn/protocol'
 
-/** 实际渲染的配色，对应 tokens.css 中的两套主题。 */
-export type ChromeTheme = 'light' | 'dark'
+/** 实际渲染的配色，对应 tokens.css 中的基础与 Prism 主题。 */
+export type ChromeTheme =
+  | 'light'
+  | 'dark'
+  | 'prism-crystal-light'
+  | 'prism-crystal-dark'
+  | 'prism-warm-light'
+  | 'prism-warm-dark'
 
 interface ChromePalette {
   /** 窗口底色（`--chrome`），也是启动时的 backgroundColor。 */
@@ -21,19 +27,55 @@ interface ChromePalette {
 const CHROME_PALETTES: Record<ChromeTheme, ChromePalette> = {
   light: { chrome: '#f5f5f6' },
   dark: { chrome: '#0a0c10' },
+  'prism-crystal-light': { chrome: '#e8eef6' },
+  'prism-crystal-dark': { chrome: '#08080a' },
+  'prism-warm-light': { chrome: '#f0ece4' },
+  'prism-warm-dark': { chrome: '#100f0e' },
 }
 
-/** 把设置中的主题（含 `system` 与旧版本的配色名）解析成实际配色。 */
+const DARK_THEMES: ReadonlySet<ChromeTheme> = new Set([
+  'dark',
+  'prism-crystal-dark',
+  'prism-warm-dark',
+])
+
+/** 这套配色是否属于深色，用于设置系统原生主题（红绿灯 / 滚动条等）。 */
+export const isDarkChromeTheme = (theme: ChromeTheme): boolean => DARK_THEMES.has(theme)
+
+/** 是否要保留系统的明暗来源：跟随系统本身，以及两套 Prism 自适应主题。 */
+export function followsSystemTheme(theme: Theme | undefined): boolean {
+  return (
+    theme === undefined ||
+    theme === 'system' ||
+    theme === 'prism-crystal-obsidian' ||
+    theme === 'prism-alabaster-charcoal'
+  )
+}
+
+/** 把设置中的主题（含 `system`、自适应 Prism 主题与旧版本配色名）解析成实际配色。 */
 export function resolveChromeTheme(theme: Theme | undefined, dark: boolean): ChromeTheme {
   switch (theme) {
+    case undefined:
+    case 'system':
+      return dark ? 'dark' : 'light'
+    case 'prism-crystal-obsidian':
+      return dark ? 'prism-crystal-dark' : 'prism-crystal-light'
+    case 'prism-alabaster-charcoal':
+      return dark ? 'prism-warm-dark' : 'prism-warm-light'
+    case 'prism-obsidian-dark':
+      return 'prism-crystal-dark'
+    case 'prism-warm-charcoal':
+      return 'prism-warm-dark'
+    case 'prism-daylight-crystal':
+      return 'prism-crystal-light'
+    case 'prism-warm-alabaster':
+      return 'prism-warm-light'
     case 'light':
     case 'paper':
     case 'tundra':
       return 'light'
-    case undefined:
-    case 'system':
-      return dark ? 'dark' : 'light'
     default:
+      // dark / bluestone / obsidian / slate / graphite：旧版彩色深色按深色处理。
       return 'dark'
   }
 }

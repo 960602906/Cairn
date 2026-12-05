@@ -40,18 +40,29 @@ function setup(initialTheme: Settings['theme'] = 'system') {
 }
 
 describe('ThemeSection', () => {
-  it('switches between the built-in light and dark themes', async () => {
+  it('switches between system, base and Prism themes', async () => {
     const { updates } = setup('system')
-    fireEvent.click(screen.getByRole('radio', { name: /^浅色/ }))
-    await waitFor(() => expect(updates.at(-1)).toEqual({ theme: 'light' }))
-    fireEvent.click(screen.getByRole('radio', { name: /^深色/ }))
-    await waitFor(() => expect(updates.at(-1)).toEqual({ theme: 'dark' }))
+    expect(screen.getAllByRole('radio')).toHaveLength(9)
+    for (const [label, theme] of [
+      ['跟随系统', 'system'],
+      ['浅色', 'light'],
+      ['深色', 'dark'],
+      ['Prism 冷调自适应', 'prism-crystal-obsidian'],
+      ['Prism 暖调自适应', 'prism-alabaster-charcoal'],
+      ['冷黑曜石', 'prism-obsidian-dark'],
+      ['暖炭黑', 'prism-warm-charcoal'],
+      ['冷雾白', 'prism-daylight-crystal'],
+      ['暖宣纸', 'prism-warm-alabaster'],
+    ] as const) {
+      fireEvent.click(screen.getByRole('radio', { name: new RegExp(`^${label}`) }))
+      await waitFor(() => expect(updates.at(-1)).toEqual({ theme }))
+    }
   })
 
   it('marks the current built-in theme', async () => {
-    setup('dark')
+    setup('prism-warm-alabaster')
     await waitFor(() =>
-      expect(screen.getByRole('radio', { name: /^深色/ }).getAttribute('aria-checked')).toBe(
+      expect(screen.getByRole('radio', { name: /^暖宣纸/ }).getAttribute('aria-checked')).toBe(
         'true',
       ),
     )
