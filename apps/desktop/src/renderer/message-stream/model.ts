@@ -68,14 +68,15 @@ export function normalizeAssistantThinkTags(message: MessageView): MessageView {
   }
 }
 
-/** 流里要展示的消息：顶层全部保留；子运行只保留助手消息（隐藏委派注入的任务用户消息）。 */
+/** 流里要展示的消息：默认只保留根运行；子运行消息在右侧子 Agent 面板单独展示。 */
 export function isStreamMessage(
   message: MessageView,
   runs: SessionView['runs'] | undefined,
+  scopedRunId?: string,
 ): boolean {
   const run = runs?.[message.runId]
-  if (run === undefined || run.parentRunId === undefined) return true
-  return message.role === 'assistant'
+  if (scopedRunId !== undefined) return message.runId === scopedRunId
+  return run === undefined || run.parentRunId === undefined
 }
 
 /** 解析运行对应的 Agent 头像与本地化名称；目录没有时退回内置编码 Agent 或 id。 */

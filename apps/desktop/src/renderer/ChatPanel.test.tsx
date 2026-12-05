@@ -3739,7 +3739,7 @@ describe('delegation stream', () => {
     await open()
     expect(screen.queryByRole('article', { name: '委派任务：检查登录流程' })).toBeNull()
     expect(screen.queryByText('子任务输入')).toBeNull()
-    expect(await screen.findByText('审查完成')).toBeTruthy()
+    expect(screen.queryByText('审查完成')).toBeNull()
     expect(screen.getAllByRole('article', { name: '需要审批：write_file' })).toHaveLength(1)
   })
 

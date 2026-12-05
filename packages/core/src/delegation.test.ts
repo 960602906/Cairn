@@ -317,6 +317,8 @@ describe('delegate 工具说明', () => {
     ])
     expect(spec).toMatchObject({ name: 'delegate', parallel: true })
     expect(spec?.description).toContain('builtin.reviewer: Reviewer — Reviews diffs')
+    expect(spec?.description).toContain('roughly half of suitable tasks')
+    expect(spec?.description).toContain('do not paste the sub-agent transcript')
     const schema = delegateInputSchema() as {
       properties: { agent: { type: string } }
       required: string[]

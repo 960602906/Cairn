@@ -264,12 +264,26 @@ export const SUPERSEDED_OFFICIAL_AGENT_IDS = [
 export const isSupersededOfficialAgentId = (agentId: string): boolean =>
   (SUPERSEDED_OFFICIAL_AGENT_IDS as readonly string[]).includes(agentId)
 
+/** 编程助手启用委派时附加的协作说明（与 `delegate` 工具策略一致）。 */
+export const CODER_DELEGATION_INSTRUCTION =
+  'Delegation is enabled: default toward using the delegate tool for about half of tasks that a ' +
+  'listed teammate can finish independently. After delegate completes, answer with a concise ' +
+  'user-facing summary only; do not repeat the sub-agent full report in chat.'
+
 /** 编程助手定义（含缺少 delegation 的旧副本）统一指向内置的委派目标。 */
 export const withCoderDelegation = (definition: AgentDefinition): AgentDefinition => {
   if (definition.id !== BUILTIN_CODER_ID) return definition
   const base = definition.delegation ?? BUILTIN_CODER.delegation!
+  const instructions = definition.instructions.trim()
+  const withBrief =
+    instructions === ''
+      ? CODER_DELEGATION_INSTRUCTION
+      : instructions.includes(CODER_DELEGATION_INSTRUCTION)
+        ? instructions
+        : `${instructions}\n\n${CODER_DELEGATION_INSTRUCTION}`
   return {
     ...definition,
+    instructions: withBrief,
     delegation: {
       ...base,
       enabled: true,

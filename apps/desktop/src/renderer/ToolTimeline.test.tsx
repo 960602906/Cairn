@@ -653,6 +653,66 @@ describe('ToolStep：计划工具', () => {
     expect(code().textContent).toBe('')
   })
 
+  it('shows the delegate agent avatar and opens the child run on click', async () => {
+    const user = userEvent.setup()
+    const onOpenRun = vi.fn()
+    render(
+      <I18nextProvider i18n={i18n}>
+        <ToolTimeline>
+          <ToolStep
+            name="delegate"
+            input={{ agent: 'builtin.explorer', task: 'Read the tree' }}
+            tool={tool({
+              name: 'delegate',
+              input: { agent: 'builtin.explorer', task: 'Read the tree' },
+              status: 'completed',
+              output: text(JSON.stringify({ status: 'completed', childRunId: 'child-1' })),
+            })}
+            live={undefined}
+            agents={[
+              {
+                agentId: 'builtin.explorer',
+                name: { 'zh-CN': '代码探索员', 'en-US': 'Explorer' },
+                description: {},
+                version: 1,
+                status: 'published',
+                source: 'builtin',
+                archived: false,
+                hasDraft: false,
+                modelMode: 'inherit',
+                icon: 'sparkles',
+                color: 'agent-green',
+                updatedAt: 1,
+              },
+            ]}
+            view={
+              {
+                delegations: [
+                  {
+                    childRunId: 'child-1',
+                    parentRunId: 'r1',
+                    agent: { id: 'builtin.explorer', version: 1 },
+                    task: 'Read the tree',
+                    workspace: 'shared',
+                    workspacePath: undefined,
+                    budget: undefined,
+                    turnId: undefined,
+                    createdAt: 1,
+                    completed: undefined,
+                  },
+                ],
+              } as never
+            }
+            onOpenRun={onOpenRun}
+          />
+        </ToolTimeline>
+      </I18nextProvider>,
+    )
+    expect(screen.getByText(/代码探索员/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: '打开子 Agent 详情' }))
+    expect(onOpenRun).toHaveBeenCalledWith('child-1')
+  })
+
   it('执行中的工具显示最后几行实时输出，并提示前面省略了行', () => {
     step({
       name: 'read_file',

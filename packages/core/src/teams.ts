@@ -228,7 +228,12 @@ export function teamBrief(team: TeamDraftFields): string {
     lines.push(`Pipeline: ${stages.join(' -> ')}`)
     lines.push('Use the run_pipeline tool to execute the stages above.')
   }
-  if (team.pattern === 'delegate') lines.push('Delegate sub-tasks with the delegate tool.')
+  if (team.pattern === 'delegate') {
+    lines.push(
+      'Use the delegate tool for sub-tasks. Prefer delegating about half of independent specialist ' +
+        'work instead of doing it all in the coordinator turn.',
+    )
+  }
   return lines.join('\n')
 }
 

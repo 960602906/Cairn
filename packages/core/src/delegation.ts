@@ -335,6 +335,17 @@ export function delegateInputSchema(): Readonly<Record<string, unknown>> {
 const describeTargets = (targets: readonly DelegateTargetInfo[]): string =>
   targets.map((target) => `- ${target.id}: ${target.name} — ${target.description}`).join('\n')
 
+/** 主控默认委派倾向与主对话摘要约束（锁测试与产品策略）。 */
+export const DELEGATE_TOOL_COORDINATOR_HINT =
+  'Default toward delegating: for roughly half of suitable tasks, prefer delegate over doing all ' +
+  'exploration or review yourself when a listed agent can complete the work independently with its ' +
+  'allowed tools. Suitable work includes search-heavy exploration, read-only code review, locating ' +
+  'files, and other parallelizable tasks that do not require your direct writes in this turn. Still ' +
+  'handle coordination, user-facing decisions, and write or execute changes yourself unless policy ' +
+  'allows a write-capable delegate. After delegate returns, reply with a short actionable summary for ' +
+  'the user only — do not paste the sub-agent transcript or long report into this chat (the UI keeps ' +
+  'the full sub-agent conversation separately). '
+
 /** 构造交给模型的 `delegate` 工具说明；没有可委派目标时返回 undefined。 */
 export function delegateToolSpec(
   targets: readonly DelegateTargetInfo[],
@@ -344,8 +355,8 @@ export function delegateToolSpec(
     name: DELEGATE_TOOL_NAME,
     description:
       'Delegate a focused sub-task to another agent and wait for its structured result. ' +
-      'Use it when a task can be split into independent read-only work. The sub-agent only ' +
-      'sees the task brief, not this conversation. Available agents:\n' +
+      DELEGATE_TOOL_COORDINATOR_HINT +
+      'The sub-agent only sees the task brief, not this conversation. Available agents:\n' +
       describeTargets(targets),
     inputSchema: delegateInputSchema(),
     parallel: true,
