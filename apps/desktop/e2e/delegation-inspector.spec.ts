@@ -92,7 +92,7 @@ async function createAgent(
   return { agentId: saved.agentId, version: published.published?.version ?? 1 }
 }
 
-test('并行子运行的委派卡片与运行树', async ({ launch, userData }) => {
+test('并行子运行的委派卡片与子 Agent 对话', async ({ launch, userData }) => {
   let mock: Awaited<ReturnType<typeof startMockModel>> | undefined
   try {
     const { window } = await launch()
@@ -158,11 +158,15 @@ test('并行子运行的委派卡片与运行树', async ({ launch, userData }) 
     await expect(
       window.getByRole('list', { name: '消息' }).getByText('父运行完成').first(),
     ).toBeVisible({ timeout: 30_000 })
-    await expect(window.getByRole('list', { name: '消息' }).getByText('只读检查员')).toHaveCount(0)
+    // 子 Agent 的助手消息不出现主对话：工具行会显示 Agent 名（“只读检查员 · 检查…”，
+    // 精确匹配排除它们），作者署名与消息正文才不会。
+    await expect(
+      window.getByRole('list', { name: '消息' }).getByText('只读检查员', { exact: true }),
+    ).toHaveCount(0)
     await expect(runStatus(window)).toHaveText('空闲', { timeout: 30_000 })
     await expect(window.getByRole('article', { name: /委派任务/ })).toHaveCount(0)
 
-    // 从 /delegation 打开子 Agent 详情并读取运行树；后台任务列表同样能看到这两条。
+    // 从 /delegation 打开子 Agent 详情并读取该子运行的对话；后台任务列表同样能看到这两条。
     const composer = window.getByLabel('输入消息')
     await composer.fill('/delegation')
     await composer.press('Enter')
