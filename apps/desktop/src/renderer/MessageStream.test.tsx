@@ -467,9 +467,9 @@ describe('MessageStream 渲染', () => {
         </SessionStoreProvider>
       </I18nextProvider>,
     )
-    expect(screen.getAllByText('想一想').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('正在思考').length).toBeGreaterThan(0)
     expect(screen.getByText('完成')).toBeTruthy()
+    expect(screen.getAllByText('想一想')[0]!.closest('[aria-hidden="true"]')).toBeTruthy()
+    expect(screen.getAllByText('正在思考')[0]!.closest('[aria-hidden="true"]')).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: /较早的对话已压缩/ }))
     expect(screen.getByText('压缩摘要')).toBeTruthy()
     expect(screen.getAllByText(/分钟/).length).toBeGreaterThan(0)
@@ -566,15 +566,11 @@ describe('MessageStream 渲染', () => {
         </SessionStoreProvider>
       </I18nextProvider>,
     )
-    const triggers = screen.getAllByRole('button', { name: '思考过程' })
-    expect(triggers.length).toBe(2)
-    // 收起时摘要在触发器里；展开后摘要移入正文，避免短思考重复一行。
-    expect(screen.getAllByText('想一想').length).toBeGreaterThan(0)
-    expect(triggers[0]!.querySelector('.line-clamp-1')).toBeTruthy()
-    expect(triggers[0]!.getAttribute('aria-expanded')).toBe('false')
-    await userEvent.click(triggers[0]!)
-    expect(triggers[0]!.getAttribute('aria-expanded')).toBe('true')
-    expect(triggers[0]!.querySelector('.line-clamp-1')).toBeNull()
+    const trigger = screen.getByRole('button', { name: '思考过程' })
+    expect(screen.getAllByText('想一想')[0]!.closest('[aria-hidden="true"]')).toBeTruthy()
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+    await userEvent.click(trigger)
+    expect(trigger.getAttribute('aria-expanded')).toBe('true')
     expect(screen.getAllByText('想一想').length).toBeGreaterThan(0)
   })
 
@@ -1332,11 +1328,13 @@ describe('MessageStream 状态呈现', () => {
     expect(container.querySelector('[data-running-status]')).toBeTruthy()
   })
 
-  it('shows the current activity while the model is thinking', () => {
+  it('shows thinking inside a collapsed activity group while the model is thinking', () => {
     const stream = view([...START, ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' })])
     const { container } = renderStream(stream)
-    expect(screen.getByText('思考中')).toBeTruthy()
-    expect(container.querySelector('[data-running-status]')).toBeTruthy()
+    const group = screen.getByRole('button', { name: /思考过程/ })
+    expect(group.getAttribute('aria-expanded')).toBe('false')
+    expect(group.querySelector('.animate-shimmer')).toBeTruthy()
+    expect(container.querySelector('[data-running-status]')).toBeNull()
   })
 
   it('hides the running indicator once the reply starts streaming', () => {
@@ -1738,6 +1736,121 @@ describe('MessageStream 非活动会话（sessionId / onContinue）', () => {
     await userEvent.click(activityButton)
     expect(activityButton.getAttribute('aria-expanded')).toBe('false')
   })
+
+  it('folds mid-turn assistant prose into the activity group and shows it when expanded', async () => {
+    const view = {
+      sessionId: 's1',
+      lastSeq: 10,
+      info: undefined,
+      archived: false,
+      crash: undefined,
+      tools: {
+        t1: { toolCallId: 't1', status: 'completed', durationMs: 100 },
+        t2: { toolCallId: 't2', status: 'completed', durationMs: 200 },
+      },
+      liveToolOutput: {},
+      usage: { inputTokens: 0, outputTokens: 0 },
+      usageByTurn: {},
+      contextTokens: undefined,
+      checkpoints: [],
+      restores: [],
+      compaction: undefined,
+      toolOutputOmitted: undefined,
+      plans: [],
+      reviewLoops: [],
+      delegations: [],
+      runs: { r1: { runId: 'r1', agent: { id: 'builtin.coder', version: 1 } } },
+      runOrder: ['r1'],
+      messages: [
+        {
+          messageId: 'u1',
+          role: 'user',
+          runId: 'r1',
+          turnId: 't1',
+          seq: 1,
+          ts: 1,
+          content: [{ type: 'text', text: '查代码' }],
+        },
+        {
+          messageId: 'a1',
+          role: 'assistant',
+          runId: 'r1',
+          turnId: 't1',
+          seq: 2,
+          ts: 2,
+          content: [],
+          toolCalls: [{ id: 't1', name: 'read_file', input: { path: 'a.ts' } }],
+          model: { providerId: 'p', modelId: 'm' },
+          incomplete: false,
+        },
+        {
+          messageId: 'a2',
+          role: 'assistant',
+          runId: 'r1',
+          turnId: 't1',
+          seq: 3,
+          ts: 3,
+          content: [{ type: 'text', text: '中途说明：先看配置' }],
+          toolCalls: [],
+          model: { providerId: 'p', modelId: 'm' },
+          incomplete: false,
+        },
+        {
+          messageId: 'a3',
+          role: 'assistant',
+          runId: 'r1',
+          turnId: 't1',
+          seq: 4,
+          ts: 4,
+          content: [],
+          toolCalls: [{ id: 't2', name: 'run_command', input: { command: 'pnpm test' } }],
+          model: { providerId: 'p', modelId: 'm' },
+          incomplete: false,
+        },
+        {
+          messageId: 'a4',
+          role: 'assistant',
+          runId: 'r1',
+          turnId: 't1',
+          seq: 5,
+          ts: 5,
+          content: [{ type: 'text', text: '全部完成' }],
+          toolCalls: [],
+          model: { providerId: 'p', modelId: 'm' },
+          incomplete: false,
+        },
+      ],
+      live: {},
+    } as unknown as SessionView
+
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider
+          store={
+            createStore<Record<string, unknown>>(() => ({
+              activeSessionId: undefined,
+              awaitingTurn: {},
+              approvals: {},
+              settings: { providers: [] },
+              agents: [],
+              changes: {},
+              sendPrompt: vi.fn(),
+            })) as unknown as SessionStore
+          }
+        >
+          <MessageStream view={view} />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+
+    const midTurn = screen.getByText('中途说明：先看配置')
+    const finalReply = screen.getByText('全部完成')
+    expect(midTurn.closest('[aria-hidden="true"]')).toBeTruthy()
+    expect(finalReply.closest('[aria-hidden="true"]')).toBeFalsy()
+    const activityButton = screen.getByRole('button', { name: /运行 pnpm test/ })
+    await userEvent.click(activityButton)
+    expect(midTurn.closest('[aria-hidden="true"]')).toBeFalsy()
+  })
 })
 
 describe('MessageStream 多步骤归组的细节', () => {
@@ -1982,7 +2095,7 @@ describe('MessageStream 多步骤归组的细节', () => {
     )
   })
 
-  it('正在运行的这一轮，只有末尾的活动组在闪', () => {
+  it('正在运行的这一轮，末尾的活动组在闪', () => {
     const stream = {
       ...base,
       runs: {
@@ -1995,24 +2108,21 @@ describe('MessageStream 多步骤归组的细节', () => {
       runOrder: ['r1'],
     } as unknown as SessionView
     renderStream(stream)
-    // 前面的组不闪，只有末尾组承担“这一轮还在进行”
-    expect(
-      screen.getByRole('button', { name: /读取 a\.ts/ }).querySelector('.animate-shimmer'),
-    ).toBeNull()
-    expect(
-      screen.getByRole('button', { name: /查看目录 src/ }).querySelector('.animate-shimmer'),
-    ).toBeTruthy()
+    const groups = screen
+      .getAllByRole('button')
+      .filter((node) => node.hasAttribute('data-activity-group'))
+    expect(groups).toHaveLength(1)
+    expect(groups[0]!.querySelector('.animate-shimmer')).toBeTruthy()
   })
 
-  it('组里有没跑完的工具时，即使不是末尾也闪', () => {
+  it('组里有没跑完的工具时活动组会闪', () => {
     const stream = {
       ...base,
       tools: { ...base.tools, tc1: { ...base.tools.tc1!, status: 'running' } },
     } as unknown as SessionView
     renderStream(stream)
-    expect(
-      screen.getByRole('button', { name: /读取 a\.ts/ }).querySelector('.animate-shimmer'),
-    ).toBeTruthy()
+    const activity = screen.getByRole('button', { name: /查看目录 src/ })
+    expect(activity.querySelector('.animate-shimmer')).toBeTruthy()
   })
 
   it('等待审批的步骤不改变组头，也不自动展开', async () => {
@@ -2222,7 +2332,9 @@ describe('MessageStream 多步骤归组的细节', () => {
     } as unknown as SessionView
     renderStream(single)
     expect(screen.queryByRole('button', { name: /个步骤/ })).toBeNull()
-    expect(screen.getAllByText('只想一下').length).toBeGreaterThan(0)
+    const trigger = screen.getByRole('button', { name: /思考过程/ })
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.getAllByText('只想一下')[0]!.closest('[aria-hidden="true"]')).toBeTruthy()
   })
 
   it('复制本轮回复后显示已复制，剪贴板失败时保持原样', async () => {
@@ -2272,7 +2384,7 @@ describe('MessageStream 多步骤归组的细节', () => {
     expect(screen.getByText('本轮已中断，可以继续对话。')).toBeTruthy()
   })
 
-  it('只有实时消息且还没有内容时显示思考中占位', () => {
+  it('folds empty live thinking into the activity group header instead of a loose row', () => {
     const stream = {
       ...base,
       messages: [base.messages[0]],
@@ -2289,7 +2401,9 @@ describe('MessageStream 多步骤归组的细节', () => {
       },
     } as unknown as SessionView
     renderStream(stream)
-    expect(screen.getAllByText('思考中').length).toBeGreaterThan(0)
+    const group = screen.getByRole('button', { name: /思考过程/ })
+    expect(group.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.getByText('思考中').closest('[aria-hidden="true"]')).toBeTruthy()
   })
 
   it('归组会收集没有工具但有后续工具的思考步骤，并在不连续处停止', () => {
@@ -3076,16 +3190,14 @@ describe('目标续轮与结束卡（ADR-0047）', () => {
     )
 
     // 持久化与流式消息里的 <thought>/<thinking> 均折叠在「思考过程」中，仅直接显示正文
-    const triggers = screen.getAllByRole('button', { name: '思考过程' })
-    expect(triggers).toHaveLength(2)
-    expect(triggers[0]!.getAttribute('aria-expanded')).toBe('false')
-    expect(triggers[1]!.getAttribute('aria-expanded')).toBe('false')
+    const trigger = screen.getByRole('button', { name: '思考过程' })
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
     expect(screen.getByText('权限边界测试通过。')).toBeTruthy()
     expect(screen.getByText('正在回答')).toBeTruthy()
     expect(screen.queryByText(/Let us inspect i18n keys quickly\.权限边界测试通过/)).toBeNull()
 
-    await userEvent.click(triggers[0]!)
-    expect(triggers[0]!.getAttribute('aria-expanded')).toBe('true')
+    await userEvent.click(trigger)
+    expect(trigger.getAttribute('aria-expanded')).toBe('true')
   })
 
   it('skips empty or whitespace-only reasoning in persisted, grouped and live messages', () => {
@@ -3140,9 +3252,10 @@ describe('目标续轮与结束卡（ADR-0047）', () => {
       </I18nextProvider>,
     )
 
-    expect(screen.queryByRole('button', { name: '思考过程' })).toBeNull()
     expect(screen.getByText('正文答案')).toBeTruthy()
-    expect(screen.getAllByText('思考中').length).toBeGreaterThan(0)
+    const group = screen.getByRole('button', { name: /思考过程/ })
+    expect(group.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.getByText('思考中').closest('[aria-hidden="true"]')).toBeTruthy()
   })
 
   it('memoizes completed activity groups across streaming live deltas and marks newly added messages entering', () => {

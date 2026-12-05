@@ -1412,7 +1412,7 @@ describe('ChatPanel', () => {
     )
     const live = screen.getAllByRole('listitem').at(-1)!
     expect(live.getAttribute('aria-busy')).toBe('true')
-    expect(live.textContent).toBe('助手a思考想想想想好的，')
+    expect(live.textContent).toBe('助手a好的，')
 
     emit(state(15, 'thinking', 'tooling'))
 
@@ -1443,8 +1443,8 @@ describe('ChatPanel', () => {
       '你你好',
       '助手a你好！',
       '你再说一次',
-      '助手a思考想想想想好的，\n你好！[图片]',
-      '助手读取 {}读取 {}等待执行',
+      '助手a好的，\n你好！[图片]',
+      '助手读取 {}思考想想想想读取 {}等待执行',
     ])
     expect(screen.queryByRole('listitem', { busy: true })).toBeNull()
     expect(stopButton()).toBeNull()
