@@ -6,6 +6,7 @@
  */
 import {
   CheckCircle2,
+  ChevronDown,
   Clock3,
   FileDiff,
   Play,
@@ -15,7 +16,7 @@ import {
   Terminal,
   Wrench,
 } from 'lucide-react'
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type {
   ActivityApproval,
@@ -31,6 +32,11 @@ import { translateError, type TFunction } from '@cairn/i18n'
 import { agentName } from './agents/model.js'
 import { useSessionStore } from './store-context.js'
 import { useCommandOutput } from './use-command-output.js'
+import {
+  groupAutoFixJobsForActivity,
+  watchTitle,
+  type AutoFixWatchGroup,
+} from './auto-fix-background.js'
 import { cn, IconButton } from './ui/index.js'
 import { TITLE_BAR_INSET } from './layout/WindowControls.js'
 
@@ -339,22 +345,49 @@ function autoFixTone(status: AutoFixJob['status']): string {
   return 'bg-accent-soft text-accent'
 }
 
-function watchLabel(watch: PullRequestWatch): string {
+function autoFixAriaLabel(watch: PullRequestWatch, label: string, t: TFunction): string {
   return watch.prNumber !== undefined
-    ? `${watch.repo}#${watch.prNumber}`
-    : `${watch.repo}:${watch.branch ?? ''}`
+    ? t('activity.autoFixItem', { repo: watch.repo, number: watch.prNumber })
+    : t('activity.autoFixBranch', { target: label })
 }
 
-function AutoFixRow({
+function AutoFixAttemptBody({
   job,
   watch,
+}: {
+  readonly job: AutoFixJob
+  readonly watch: PullRequestWatch
+}) {
+  const { t } = useTranslation('session')
+  return (
+    <>
+      <p className="mt-1 truncate text-note text-fg2">
+        {t('activity.autoFixTrigger', {
+          trigger: t(`autofix.trigger.${job.trigger}`, { ns: 'settings' }),
+        })}
+        {' · '}
+        {t('activity.autoFixAttempt', { attempt: job.attempt, max: watch.maxAttempts })}
+      </p>
+      {job.detail !== undefined && job.detail !== '' && (
+        <p className="mt-1 truncate text-note text-muted">{job.detail}</p>
+      )}
+      <TimeAgo
+        timestamp={job.updatedAt}
+        kind="updated"
+        className="mt-1 block text-note text-faint"
+      />
+    </>
+  )
+}
+
+function AutoFixGroupCard({
+  group,
   onOpen,
   onRetry,
   onStop,
   busy,
 }: {
-  readonly job: AutoFixJob
-  readonly watch: PullRequestWatch
+  readonly group: AutoFixWatchGroup & { readonly watch: PullRequestWatch }
   readonly onOpen: (input: {
     readonly sessionId: string
     readonly jobId: string
@@ -365,69 +398,131 @@ function AutoFixRow({
   readonly busy: boolean
 }) {
   const { t } = useTranslation('session')
-  const sessionId = job.sessionId
-  const canRetry = !watch.enabled || job.status === 'gave_up' || job.status === 'failed'
-  const label = watchLabel(watch)
+  const watch = group.watch
+  const latest = group.latest
+  const [expanded, setExpanded] = useState(group.jobs.length > 1)
+  const canRetry = !watch.enabled || latest.status === 'gave_up' || latest.status === 'failed'
+  const label = watchTitle(watch, group.watchId)
+  const max = watch.maxAttempts
+  const latestSessionId = latest.sessionId
+  const openJob = (job: AutoFixJob) => {
+    const sessionId = job.sessionId
+    if (sessionId === undefined) return
+    onOpen({ sessionId, jobId: job.jobId, projectPath: watch.projectPath })
+  }
   return (
     <article
-      aria-label={
-        watch.prNumber !== undefined
-          ? t('activity.autoFixItem', { repo: watch.repo, number: watch.prNumber })
-          : t('activity.autoFixBranch', { target: label })
-      }
-      className="flex items-start gap-2 rounded-card bg-raise p-3 shadow-1"
+      aria-label={autoFixAriaLabel(watch, label, t)}
+      className="flex flex-col gap-2 rounded-card bg-raise p-3 shadow-1"
     >
-      <Wrench aria-hidden className="mt-0.5 size-4 shrink-0 text-fg2" />
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-          <h4 className="min-w-0 truncate text-ui font-medium text-fg">{label}</h4>
-          <span className={cn('rounded-[5px] px-1.5 py-0.5 text-[11px]', autoFixTone(job.status))}>
-            {t(`autofix.job.status.${job.status}`, { ns: 'settings' })}
-          </span>
+      <div className="flex items-start gap-2">
+        <Wrench aria-hidden className="mt-0.5 size-4 shrink-0 text-fg2" />
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+            <h4 className="min-w-0 truncate text-ui font-medium text-fg">{label}</h4>
+            <span
+              className={cn('rounded-[5px] px-1.5 py-0.5 text-[11px]', autoFixTone(latest.status))}
+            >
+              {t(`autofix.job.status.${latest.status}`, { ns: 'settings' })}
+            </span>
+          </div>
+          {group.jobs.length === 1 ? (
+            <AutoFixAttemptBody job={latest} watch={watch} />
+          ) : (
+            <p className="mt-1 truncate text-note text-fg2">
+              {t('background.autoFixLatest', {
+                status: t(`autofix.job.status.${latest.status}`, { ns: 'settings' }),
+                attempt: latest.attempt,
+                max,
+              })}
+            </p>
+          )}
         </div>
-        <p className="mt-1 truncate text-note text-fg2">
-          {t('activity.autoFixTrigger', {
-            trigger: t(`autofix.trigger.${job.trigger}`, { ns: 'settings' }),
-          })}
-          {' · '}
-          {t('activity.autoFixAttempt', { attempt: job.attempt, max: watch.maxAttempts })}
-        </p>
-        {job.detail !== undefined && job.detail !== '' && (
-          <p className="mt-1 truncate text-note text-muted">{job.detail}</p>
+        {latestSessionId !== undefined && (
+          <button
+            type="button"
+            onClick={() => openJob(latest)}
+            className="flex h-7 shrink-0 items-center rounded-item bg-sunk px-2 text-note text-fg2 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
+          >
+            {t('activity.view')}
+          </button>
         )}
-        <TimeAgo
-          timestamp={job.updatedAt}
-          kind="updated"
-          className="mt-1 block text-note text-faint"
-        />
-      </div>
-      {sessionId !== undefined && (
-        <button
-          type="button"
-          onClick={() => onOpen({ sessionId, jobId: job.jobId, projectPath: watch.projectPath })}
-          className="flex h-7 shrink-0 items-center rounded-item bg-sunk px-2 text-note text-fg2 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
-        >
-          {t('activity.view')}
-        </button>
-      )}
-      {canRetry && (
+        {canRetry && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onRetry}
+            className="flex h-7 shrink-0 items-center rounded-item bg-sunk px-2 text-note text-fg2 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-50"
+          >
+            {t('activity.retryWatch')}
+          </button>
+        )}
         <button
           type="button"
           disabled={busy}
-          onClick={onRetry}
-          className="flex h-7 shrink-0 items-center rounded-item bg-sunk px-2 text-note text-fg2 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-50"
+          onClick={onStop}
+          className="flex h-7 shrink-0 items-center rounded-item px-2 text-note text-muted outline-none hover:bg-hover hover:text-fg2 focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-50"
         >
-          {t('activity.retryWatch')}
+          {t('activity.stopWatch')}
         </button>
+        {group.jobs.length > 1 && (
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-label={
+              expanded ? t('background.collapseAttempts') : t('background.expandAttempts')
+            }
+            onClick={() => setExpanded((value) => !value)}
+            className="mt-0.5 shrink-0 rounded-item p-0.5 text-faint outline-none hover:bg-hover hover:text-muted focus-visible:ring-1 focus-visible:ring-accent"
+          >
+            <ChevronDown
+              aria-hidden
+              className={cn(
+                'size-4 transition-transform motion-reduce:transition-none',
+                expanded && 'rotate-180',
+              )}
+            />
+          </button>
+        )}
+      </div>
+      {expanded && group.jobs.length > 1 && (
+        <ul className="flex flex-col gap-2 border-t-[0.5px] border-hair pt-2">
+          {group.jobs.map((job) => {
+            const sessionId = job.sessionId
+            const attemptLabel = t('background.attempt', { attempt: job.attempt, max })
+            const jobStatus = t(`autofix.job.status.${job.status}`, { ns: 'settings' })
+            return (
+              <li
+                key={job.jobId}
+                className="flex flex-col gap-1 rounded-item bg-sunk px-2.5 py-2 sm:flex-row sm:items-start sm:gap-2"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="text-note font-medium text-fg2">
+                    {attemptLabel} · {jobStatus}
+                  </p>
+                  {job.detail !== undefined && job.detail !== '' && (
+                    <p className="mt-0.5 truncate text-note text-muted">{job.detail}</p>
+                  )}
+                  <TimeAgo
+                    timestamp={job.updatedAt}
+                    kind="updated"
+                    className="mt-0.5 block text-note text-faint"
+                  />
+                </div>
+                {sessionId !== undefined && (
+                  <button
+                    type="button"
+                    onClick={() => openJob(job)}
+                    className="flex h-7 shrink-0 items-center self-start rounded-item bg-paper px-2 text-note text-fg2 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
+                  >
+                    {t('activity.view')}
+                  </button>
+                )}
+              </li>
+            )
+          })}
+        </ul>
       )}
-      <button
-        type="button"
-        disabled={busy}
-        onClick={onStop}
-        className="flex h-7 shrink-0 items-center rounded-item px-2 text-note text-muted outline-none hover:bg-hover hover:text-fg2 focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-50"
-      >
-        {t('activity.stopWatch')}
-      </button>
     </article>
   )
 }
@@ -443,14 +538,10 @@ function IdleWatchRow({
   readonly busy: boolean
 }) {
   const { t } = useTranslation('session')
-  const label = watchLabel(watch)
+  const label = watchTitle(watch, watch.watchId)
   return (
     <article
-      aria-label={
-        watch.prNumber !== undefined
-          ? t('activity.autoFixItem', { repo: watch.repo, number: watch.prNumber })
-          : t('activity.autoFixBranch', { target: label })
-      }
+      aria-label={autoFixAriaLabel(watch, label, t)}
       className="flex items-start gap-2 rounded-card bg-raise p-3 shadow-1"
     >
       <Wrench aria-hidden className="mt-0.5 size-4 shrink-0 text-fg2" />
@@ -612,13 +703,17 @@ export function ActivityContent({
   const updateAutoFixWatch = useSessionStore((state) => state.updateAutoFixWatch)
   const [pausingAutoFix, setPausingAutoFix] = useState(false)
   const watches = autofix?.watches ?? []
-  const autoFixRows = (autofix?.jobs ?? []).flatMap((job) => {
-    const watch = watches.find((item) => item.watchId === job.watchId)
-    return watch === undefined ? [] : [{ job, watch }]
-  })
-  const busyWatchIds = new Set(autoFixRows.map(({ watch }) => watch.watchId))
+  const autoFixGroups = useMemo(
+    () =>
+      groupAutoFixJobsForActivity(autofix?.jobs ?? [], watches).filter(
+        (group): group is AutoFixWatchGroup & { readonly watch: PullRequestWatch } =>
+          group.watch !== undefined,
+      ),
+    [autofix?.jobs, watches],
+  )
+  const busyWatchIds = new Set(autoFixGroups.map((group) => group.watchId))
   const idleWatches = watches.filter((watch) => !busyWatchIds.has(watch.watchId))
-  const showAutoFix = watches.length > 0 || autoFixRows.length > 0
+  const showAutoFix = watches.length > 0 || autoFixGroups.length > 0
   const stopWatch = async (watch: PullRequestWatch) => {
     if (stoppingWatch !== undefined) return
     setStoppingWatch(watch.watchId)
@@ -766,15 +861,14 @@ export function ActivityContent({
                     {t('autofix.watch.paused', { ns: 'settings' })}
                   </p>
                 )}
-                {autoFixRows.map(({ job, watch }) => (
-                  <AutoFixRow
-                    key={job.jobId}
-                    job={job}
-                    watch={watch}
+                {autoFixGroups.map((group) => (
+                  <AutoFixGroupCard
+                    key={group.watchId}
+                    group={group}
                     onOpen={onOpenAutoFix ?? (({ sessionId }) => onOpenSession(sessionId))}
-                    onRetry={() => void retryWatch(watch)}
-                    onStop={() => void stopWatch(watch)}
-                    busy={stoppingWatch === watch.watchId}
+                    onRetry={() => void retryWatch(group.watch)}
+                    onStop={() => void stopWatch(group.watch)}
+                    busy={stoppingWatch === group.watchId}
                   />
                 ))}
                 {idleWatches.map((watch) => (

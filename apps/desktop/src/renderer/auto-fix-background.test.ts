@@ -3,6 +3,7 @@ import type { AutoFixJob, PullRequestWatch } from '@cairn/protocol'
 import {
   autoFixJobRunning,
   groupAutoFixJobs,
+  groupAutoFixJobsForActivity,
   pickAutoFixJob,
   watchTitle,
 } from './auto-fix-background.js'
@@ -134,6 +135,39 @@ describe('groupAutoFixJobs', () => {
       projectPath: '/work/demo',
     })
     expect(grouped.finished[0]?.latest.jobId).toBe('j2')
+  })
+})
+
+describe('groupAutoFixJobsForActivity', () => {
+  it('groups all attempts for a watch without session scoping', () => {
+    const jobs = [
+      job({ jobId: 'j1', attempt: 1, status: 'failed', sessionId: 's1' }),
+      job({ jobId: 'j2', attempt: 2, status: 'failed', sessionId: 's2' }),
+    ]
+    const groups = groupAutoFixJobsForActivity(jobs, [watch])
+    expect(groups).toHaveLength(1)
+    expect(groups[0]?.jobs.map((row) => row.attempt)).toEqual([2, 1])
+    expect(groups[0]?.latest.jobId).toBe('j2')
+  })
+
+  it('drops jobs whose watch no longer exists and sorts running before finished', () => {
+    const w2 = { ...watch, watchId: 'w2', prNumber: 9 }
+    const jobs = [
+      job({ jobId: 'j-run', attempt: 1, status: 'running', sessionId: 's-run' }),
+      {
+        ...job({ jobId: 'j-done', attempt: 1, status: 'passed', sessionId: 's-done' }),
+        watchId: 'w2',
+        updatedAt: 5_000,
+      },
+      {
+        ...job({ jobId: 'j-orphan', attempt: 1, status: 'failed', sessionId: 's-x' }),
+        watchId: 'missing',
+      },
+    ]
+    const groups = groupAutoFixJobsForActivity(jobs, [watch, w2])
+    expect(groups.map((g) => g.watchId)).toEqual(['w1', 'w2'])
+    expect(groups[0]?.running).toBe(true)
+    expect(groups[1]?.running).toBe(false)
   })
 })
 
