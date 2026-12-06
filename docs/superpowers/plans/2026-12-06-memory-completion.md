@@ -112,10 +112,10 @@
 **Files (primary):** `memory-service.ts` (scheduler hook from session-manager / host after `turn.completed`), new `packages/core/src/memory-extract.ts` (pure prompt + parse), `MemoryProposalCard.tsx`, settings schema, ADR-0027 hook in compaction completion.
 
 **Acceptance:**
-- [ ] Conventions proposed without user saying 记住; secrets never stored (unit fixtures).
-- [ ] `generateFromChat` default on; `allowSensitiveMemory` default off.
-- [ ] Live Chinese multi-turn with DeepSeek V4.1 Flash.
-- [ ] Unattended/scheduled: propose rejected unless full auto enabled.
+- [x] Conventions proposed without user saying 记住; secrets never stored (unit fixtures).
+- [x] `generateFromChat` default on; `allowSensitiveMemory` default off.
+- [x] Live Chinese multi-turn with DeepSeek V4.1 Flash.
+- [x] Unattended/scheduled: propose rejected unless full auto enabled. (Post-compaction pass remains optional and is not wired yet.)
 
 ---
 

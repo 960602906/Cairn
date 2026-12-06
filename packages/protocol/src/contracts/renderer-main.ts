@@ -278,6 +278,9 @@ export type Theme = z.infer<typeof Theme>
  *   界面据此显示一次欢迎页；关闭后保存为 `true`。
  * - `agentAutoMemory`：是否允许配置为自动记忆的 Agent 直接写入记忆（M7-03）。没有设置时不出现，按关；
  *   关闭时这类 Agent 的写入也退回“待确认”。
+ * - `generateFromChat`：是否在每轮结束后从对话中自动提取记忆（M10-02）。没有设置时不出现，按开。
+ * - `allowSensitiveMemory`：是否允许自动提取保留敏感个人属性（M10-02）。没有设置时不出现，按关；
+ *   密钥与凭据无论是否开启都会被丢弃。
  */
 export const Settings = z.object({
   locale: Locale,
@@ -332,6 +335,16 @@ export const Settings = z.object({
    * 没有设置时不出现，按关；关闭时这些 Agent 的写入也退回“待确认”。
    */
   agentAutoMemory: z.boolean().optional(),
+  /**
+   * 是否在每轮结束后从对话中自动提取记忆（M10-02）。没有设置时不出现，按开。
+   * 关闭后仍可显式使用 `remember`。
+   */
+  generateFromChat: z.boolean().optional(),
+  /**
+   * 是否允许自动提取保留敏感个人属性（M10-02）。没有设置时不出现，按关；
+   * 密钥与凭据无论是否开启都会被丢弃。
+   */
+  allowSensitiveMemory: z.boolean().optional(),
   /** 是否在 Git 提交图中联网加载 Gravatar 头像（ADR-0060）；默认关闭（省略），只用本地首字母头像。 */
   gitGravatars: z.boolean().optional(),
 })
@@ -380,6 +393,10 @@ export const SettingsPatch = z.object({
   onboardingSeen: z.boolean().optional(),
   /** true 允许自动记忆；false 关闭（保存时省略，与没设置一样）。 */
   agentAutoMemory: z.boolean().optional(),
+  /** false 关闭从对话自动提取；true 恢复默认（保存时省略）。 */
+  generateFromChat: z.boolean().optional(),
+  /** true 允许提取敏感个人属性；false 关闭（保存时省略，与没设置一样）。 */
+  allowSensitiveMemory: z.boolean().optional(),
   /** 是否在 Git 提交图中联网加载 Gravatar 头像（ADR-0060）；默认关闭（省略），只用本地首字母头像。 */
   gitGravatars: z.boolean().optional(),
 })

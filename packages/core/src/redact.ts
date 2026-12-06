@@ -144,3 +144,27 @@ export function createRedactor(options: RedactOptions = {}): Redactor {
 export function redact<T>(value: T, options?: RedactOptions): T {
   return createRedactor(options)(value)
 }
+
+/**
+ * 文本里是否含有密钥、令牌或凭据（M10-02 记忆提取过滤器）。
+ *
+ * 与 `redact` 的「改写」不同，这里只判断是否命中：命中就整条丢弃，不做部分保留。识别范围与
+ * `redact` 的字符串规则一致（常见密钥格式、`Bearer`/`Basic`、URL 令牌参数、`password=` 等键值），
+ * 外加调用方已知的真实密钥原文。纯文本里的普通单词不会被误判为密钥。
+ */
+export function containsSecret(text: string, secrets: readonly string[] = []): boolean {
+  if (text.trim() === '') return false
+  for (const secret of secrets) {
+    if (secret.length >= MIN_SECRET_LENGTH && text.includes(secret)) return true
+  }
+  const matches = (pattern: RegExp): boolean => {
+    pattern.lastIndex = 0
+    return pattern.test(text)
+  }
+  return (
+    SECRET_PATTERNS.some(matches) ||
+    matches(AUTH_SCHEME) ||
+    matches(QUERY_PARAM) ||
+    matches(KEY_VALUE)
+  )
+}

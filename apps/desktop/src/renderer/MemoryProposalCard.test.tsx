@@ -116,6 +116,14 @@ describe('shouldTuckMemoryProposal', () => {
 })
 
 describe('MemoryProposalList（M7-03）', () => {
+  it('没有活动会话时不渲染', () => {
+    const store = createStore<Record<string, unknown>>(() => ({
+      activeSessionId: undefined,
+      views: {},
+    })) as unknown as SessionStore
+    const { container } = wrap(<MemoryProposalList />, store)
+    expect(container.textContent).toBe('')
+  })
   it('没有提议时什么都不渲染', () => {
     const { container } = wrap(<MemoryProposalList />, makeStore([]))
     expect(container.innerHTML).toBe('')

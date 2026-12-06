@@ -19,9 +19,10 @@ import { createServer } from 'node:http'
  * `title`（M3-01）：请求内容里带有自动标题的系统提示时，改回这段文字，用来区分对话回复。
  * `summary`（M3-03）：请求内容里带有压缩摘要的系统提示时，改回这段文字。
  * `brief`（M3-04）：请求内容里带有会话要点的系统提示时，改回这段文字。
+ * `extract`（M10-02）：请求内容里带有记忆提取系统提示时，改回这段文字（通常是 JSON 数组）。
  * `parallelToolCalls`（M4-05）：第一次对话请求同时返回多个工具调用，用于端到端验证并行委派。
  * `delayByPrompt`（ADR-0047）：命中最后一条用户消息的请求延迟返回（毫秒），用于端到端验证「判定中暂停」。
- * @param {{ apiKey?: string, reply: string, toolCall?: MockToolCall, toolCalls?: readonly MockToolCall[], parallelToolCalls?: readonly MockToolCall[], toolCallsByPrompt?: Readonly<Record<string, readonly MockToolCall[]>>, replyByPrompt?: Readonly<Record<string, string>>, failByPrompt?: Readonly<Record<string, boolean>>, delayByPrompt?: Readonly<Record<string, number>>, title?: string, summary?: string, brief?: string }} options
+ * @param {{ apiKey?: string, reply: string, toolCall?: MockToolCall, toolCalls?: readonly MockToolCall[], parallelToolCalls?: readonly MockToolCall[], toolCallsByPrompt?: Readonly<Record<string, readonly MockToolCall[]>>, replyByPrompt?: Readonly<Record<string, string>>, failByPrompt?: Readonly<Record<string, boolean>>, delayByPrompt?: Readonly<Record<string, number>>, title?: string, summary?: string, brief?: string, extract?: string }} options
  * @returns {Promise<{ baseUrl: string, requests: MockModelRequest[], close: () => Promise<void> }>}
  */
 export async function startMockModel({
@@ -37,6 +38,7 @@ export async function startMockModel({
   title,
   summary,
   brief,
+  extract,
 }) {
   const script = toolCalls ?? (toolCall ? [toolCall] : [])
   /**
@@ -141,8 +143,10 @@ export async function startMockModel({
           ? (brief ?? reply)
           : messages.includes('You summarize an earlier part of a coding session')
             ? (summary ?? reply)
-            : undefined
-      // 标题、要点、摘要不是对话，不能占掉工具脚本的位置（M3-05）
+            : messages.includes('You extract durable memory')
+              ? (extract ?? reply)
+              : undefined
+      // 标题、要点、摘要、记忆提取不是对话，不能占掉工具脚本的位置（M3-05、M10-02）
       if (auxiliary !== undefined) {
         for (const piece of auxiliary.split(' ')) {
           res.write(
@@ -163,7 +167,8 @@ export async function startMockModel({
           return (
             !text.includes('You name a conversation.') &&
             !text.includes('You keep a session brief.') &&
-            !text.includes('You summarize an earlier part of a coding session')
+            !text.includes('You summarize an earlier part of a coding session') &&
+            !text.includes('You extract durable memory')
           )
         }).length - 1
       if (parallelToolCalls && chatIndex === 0) {

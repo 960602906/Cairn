@@ -43,7 +43,6 @@ function MemoryProposalCard({
   const compact = tucked && !expanded
 
   const respond = async (action: 'accept' | 'reject') => {
-    if (busy) return
     setBusy(true)
     await resolveMemory(proposal.memoryId, action)
     setBusy(false)

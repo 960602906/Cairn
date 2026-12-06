@@ -11,6 +11,7 @@ function setup(
     readonly memory?: Partial<AgentDefinition['memory']>
     readonly autoWriteEnabled?: boolean
     readonly definition?: AgentDefinition | 'missing'
+    readonly defaultIds?: boolean
   } = {},
 ) {
   const storage = createMemoryStorage()
@@ -39,8 +40,7 @@ function setup(
     },
     definition: () => definition,
     autoWriteEnabled: () => options.autoWriteEnabled === true,
-    createId: () => `mem-${++nextId}`,
-    now: () => 456,
+    ...(options.defaultIds ? {} : { createId: () => `mem-${++nextId}`, now: () => 456 }),
   })
   return { service, storage, published, definition }
 }
@@ -157,6 +157,54 @@ describe('createMemoryService：写入（M7-03）', () => {
       ),
     ).toBe('storage.not_found')
   })
+
+  it('自动提取可记录来源（M10-02）', () => {
+    const { service, storage } = setup()
+    service.remember({
+      sessionId: 's1',
+      runId: 'r1',
+      agent,
+      scope: 'project',
+      content: '提交信息用中文',
+      source: 'extract',
+    })
+    expect(storage.memories.get('mem-1')).toMatchObject({ source: 'extract' })
+  })
+
+  it('无人值守运行不能 propose，只有 auto 全开启才能写（M10-02）', () => {
+    const { service, storage, published } = setup()
+    expect(
+      errorCode(() =>
+        service.remember({
+          sessionId: 's1',
+          runId: 'r1',
+          agent,
+          scope: 'project',
+          content: 'x',
+          mode: 'unattended',
+        }),
+      ),
+    ).toBe(MemoryErrorCode.Unattended)
+    expect(storage.memories.list({ sessionId: 's1', projectId: 'p1' })).toEqual([])
+    expect(published).toEqual([])
+
+    const auto = setup({ memory: { write: 'auto' }, autoWriteEnabled: true })
+    expect(
+      auto.service.remember({
+        sessionId: 's1',
+        runId: 'r1',
+        agent,
+        scope: 'project',
+        content: 'x',
+        mode: 'unattended',
+        source: 'extract',
+      }),
+    ).toEqual({ memoryId: 'mem-1', status: 'active' })
+    expect(auto.storage.memories.get('mem-1')).toMatchObject({
+      status: 'active',
+      source: 'extract',
+    })
+  })
 })
 
 describe('createMemoryService：确认与忽略（M7-03）', () => {
@@ -192,6 +240,15 @@ describe('createMemoryService：确认与忽略（M7-03）', () => {
         },
       },
     ])
+  })
+
+  it('没有来源运行时的旧提议用会话 id 记事件', () => {
+    const { service, storage, published } = setup()
+    storage.memories.propose({ memoryId: 'g1', scope: 'global', content: '全局偏好' })
+    published.length = 0
+    service.respond({ sessionId: 's1', memoryId: 'g1', action: 'accept' })
+    expect(published[0]).toMatchObject({ runId: 's1', type: 'memory.accepted' })
+    expect(storage.memories.get('g1')?.status).toBe('active')
   })
 
   it('忽略后删除条目并发布 memory.rejected', () => {
@@ -290,6 +347,23 @@ describe('createMemoryService：管理界面（M7-04）', () => {
     ])
   })
 
+  it('删除没有来源运行的会话记忆时用会话 id 记事件', () => {
+    const { service, storage, published } = setup()
+    storage.memories.propose({
+      memoryId: 'old-session',
+      scope: 'session',
+      sessionId: 's1',
+      content: '旧会话记忆',
+    })
+    published.length = 0
+    service.remove({ memoryId: 'old-session' })
+    expect(published[0]).toMatchObject({
+      runId: 's1',
+      type: 'memory.deleted',
+      payload: { memoryId: 'old-session', scope: 'session' },
+    })
+  })
+
   it('从某个会话删除项目条目时按给出的会话记事件', () => {
     const { service, published } = seed()
     published.length = 0
@@ -374,6 +448,15 @@ describe('createMemoryService：创建、钉选、遗忘与更正（M10-01）', 
     )
   })
 
+  it('未注入 id 与时钟时使用默认实现', () => {
+    const { service } = setup({ defaultIds: true })
+    const before = Date.now()
+    const { entry } = service.create({ scope: 'global', content: '默认实现' })
+    expect(entry.memoryId).toMatch(/^[0-9a-f-]{36}$/)
+    expect(entry.createdAt).toBeGreaterThanOrEqual(before)
+    expect(entry.updatedAt).toBe(entry.createdAt)
+  })
+
   it('按 id 遗忘：硬删除并发布 memory.deleted', () => {
     const { service, storage, published } = setup(allScopes)
     const { entry } = service.create({ scope: 'global', content: '全局' })
@@ -448,6 +531,27 @@ describe('createMemoryService：创建、钉选、遗忘与更正（M10-01）', 
     ).toBe(MemoryErrorCode.NotFound)
   })
 
+  it('跨会话的会话记忆按不存在处理', () => {
+    const { service, storage } = setup(allScopes)
+    storage.sessions.create({
+      sessionId: 's2',
+      projectId: 'p1',
+      workspacePath: '/work',
+      title: 'A2',
+    })
+    storage.memories.create({
+      memoryId: 'other-session',
+      scope: 'session',
+      sessionId: 's2',
+      content: '别的会话',
+    })
+    expect(
+      errorCode(() =>
+        service.forget({ sessionId: 's1', runId: 'r1', agent, memoryId: 'other-session' }),
+      ),
+    ).toBe(MemoryErrorCode.NotFound)
+  })
+
   it('更正：新建同归属条目并取代旧条，旧条不再注入', () => {
     const { service, storage, published } = setup(allScopes)
     const { entry } = service.create({
@@ -493,6 +597,39 @@ describe('createMemoryService：创建、钉选、遗忘与更正（M10-01）', 
         },
       },
     ])
+  })
+
+  it('更正全局条目时不需要归属字段', () => {
+    const { service, storage } = setup(allScopes)
+    const { entry } = service.create({ scope: 'global', content: '全局旧约定' })
+    const corrected = service.correct({
+      sessionId: 's1',
+      runId: 'r1',
+      agent,
+      memoryId: entry.memoryId,
+      content: '全局新约定',
+    })
+    const row = storage.memories.get(corrected.memoryId)!
+    expect(row).toMatchObject({ scope: 'global', content: '全局新约定' })
+    expect('projectId' in row).toBe(false)
+    expect('sessionId' in row).toBe(false)
+  })
+
+  it('更正会话范围条目时保留会话归属', () => {
+    const { service, storage } = setup(allScopes)
+    const { entry } = service.create({ scope: 'session', sessionId: 's1', content: '会话旧约定' })
+    const corrected = service.correct({
+      sessionId: 's1',
+      runId: 'r1',
+      agent,
+      memoryId: entry.memoryId,
+      content: '会话新约定',
+    })
+    expect(storage.memories.get(corrected.memoryId)).toMatchObject({
+      scope: 'session',
+      sessionId: 's1',
+      content: '会话新约定',
+    })
   })
 
   it('Agent 未配置记忆时遗忘与更正都拒绝', () => {

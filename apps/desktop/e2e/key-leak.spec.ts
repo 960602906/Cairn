@@ -92,11 +92,17 @@ test('Key 只发给模型端点，不出现在渲染进程、进程输出与数�
     await expect(window.getByText(REPLY)).toBeVisible()
     await expect(runStatus(window)).toHaveText('空闲')
 
-    // Key 确实用于请求模型：调用工具、回复，以及轮次结束后的会话要点。
-    await expect
-      .poll(() => mock.requests.map((request) => request.authorization))
-      .toEqual([`Bearer ${SECRET}`, `Bearer ${SECRET}`, `Bearer ${SECRET}`])
-    expect(JSON.stringify(mock.requests[2]?.messages)).toContain('You keep a session brief.')
+    // Key 确实用于请求模型：调用工具、回复，以及轮次结束后的会话要点与记忆提取。
+    await expect.poll(() => mock.requests.length).toBe(4)
+    expect(mock.requests.map((request) => request.authorization)).toEqual([
+      `Bearer ${SECRET}`,
+      `Bearer ${SECRET}`,
+      `Bearer ${SECRET}`,
+      `Bearer ${SECRET}`,
+    ])
+    const auxiliary = JSON.stringify(mock.requests.slice(2).map((request) => request.messages))
+    expect(auxiliary).toContain('You keep a session brief.')
+    expect(auxiliary).toContain('You extract durable memory')
 
     expect(await window.content()).not.toContain(SECRET)
     expect(JSON.stringify(replies)).not.toContain(SECRET)

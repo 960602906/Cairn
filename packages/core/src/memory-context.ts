@@ -102,7 +102,7 @@ function compareScore(a: MemoryContextEntry, b: MemoryContextEntry): number {
   const left = score(a)
   const right = score(b)
   for (let index = 0; index < left.length; index += 1) {
-    const difference = (right[index] ?? 0) - (left[index] ?? 0)
+    const difference = right[index]! - left[index]!
     if (difference !== 0) return difference
   }
   return 0

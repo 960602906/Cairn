@@ -16,6 +16,7 @@ const AUXILIARY_PROMPTS = [
   'You name a conversation.',
   'You keep a session brief.',
   'You summarize an earlier part of a coding session',
+  'You extract durable memory',
 ] as const
 
 export function chatRequests<T extends { readonly messages: unknown }>(
@@ -125,9 +126,25 @@ export async function configureProvider(
   baseUrl: string,
   secret: string,
   id = 'acceptance',
+  model: {
+    readonly id?: string
+    readonly contextWindow?: number
+    readonly maxOutputTokens?: number
+    readonly supportsTools?: boolean
+    readonly supportsParallelToolCalls?: boolean
+    readonly supportsReasoning?: boolean
+  } = {},
 ): Promise<void> {
+  const modelId = model.id ?? 'acceptance-model'
+  const capabilities = {
+    contextWindow: model.contextWindow ?? 32_000,
+    maxOutputTokens: model.maxOutputTokens ?? 1_000,
+    supportsTools: model.supportsTools ?? true,
+    supportsParallelToolCalls: model.supportsParallelToolCalls ?? false,
+    supportsReasoning: model.supportsReasoning ?? false,
+  }
   await window.evaluate(
-    async ({ url, key, providerId }) => {
+    async ({ url, key, providerId, selectedModel, modelCaps }) => {
       const cairn = (
         globalThis as unknown as {
           cairn: { ready(): Promise<unknown>; request(m: string, p: object): Promise<unknown> }
@@ -151,22 +168,17 @@ export async function configureProvider(
             baseUrl: url,
             credentialRef: `${providerId}-key`,
             models: [
-              {
-                id: 'acceptance-model',
-                contextWindow: 32_000,
-                maxOutputTokens: 1_000,
-                supportsTools: true,
-                supportsParallelToolCalls: false,
-                supportsReasoning: false,
-              },
+              selectedModel === 'acceptance-model'
+                ? { id: selectedModel, ...modelCaps }
+                : { id: selectedModel, displayName: selectedModel, ...modelCaps },
             ],
           },
         ],
-        defaultModel: { providerId, modelId: 'acceptance-model' },
+        defaultModel: { providerId, modelId: selectedModel },
       })
       if (!(updated as { ok: boolean }).ok) throw new Error('settings.update failed')
     },
-    { url: baseUrl, key: secret, providerId: id },
+    { url: baseUrl, key: secret, providerId: id, selectedModel: modelId, modelCaps: capabilities },
   )
 }
 

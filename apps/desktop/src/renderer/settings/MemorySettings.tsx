@@ -11,8 +11,8 @@ import { useTranslation } from 'react-i18next'
 import type { MemoryScope } from '@cairn/protocol'
 import { useSessionStore } from '../store-context.js'
 import { MemoryEntryCard } from '../MemoryEntryCard.js'
-import { Button, SearchInput, Spinner } from '../ui/index.js'
-import { inputClass, selectClass, SettingsCard, SettingsEmpty } from './Field.js'
+import { Button, SearchInput, Spinner, Switch } from '../ui/index.js'
+import { inputClass, selectClass, SettingsCard, SettingsEmpty, ToggleRow } from './Field.js'
 import { SettingsHeader } from './SettingsPage.js'
 import { useSettingsData } from './settings-data-cache.js'
 
@@ -24,6 +24,10 @@ export function MemorySettings() {
   const listMemories = useSessionStore((s) => s.listMemories)
   const createMemory = useSessionStore((s) => s.createMemory)
   const projects = useSessionStore((s) => s.projects)
+  const settings = useSessionStore((s) => s.settings)
+  const updateSettings = useSessionStore((s) => s.updateSettings)
+  const generateFromChat = settings?.generateFromChat !== false
+  const allowSensitiveMemory = settings?.allowSensitiveMemory === true
   const { value: entries, failed, reload: load } = useSettingsData('settings:memory', listMemories)
   const [query, setQuery] = useState('')
   const [creating, setCreating] = useState(false)
@@ -38,7 +42,6 @@ export function MemorySettings() {
 
   const save = async () => {
     const text = content.trim()
-    if (!canCreate || text === '') return
     setBusy(true)
     const saved = await createMemory({
       scope,
@@ -57,10 +60,11 @@ export function MemorySettings() {
   }
 
   const normalized = query.trim().toLocaleLowerCase()
+  const all = entries ?? []
   const visible =
     normalized === ''
-      ? (entries ?? [])
-      : (entries ?? []).filter((entry) =>
+      ? all
+      : all.filter((entry) =>
           `${entry.content} ${entry.sourceAgentId ?? ''}`.toLocaleLowerCase().includes(normalized),
         )
 
@@ -71,6 +75,28 @@ export function MemorySettings() {
         title={t('section.memory.title')}
         description={t('section.memory.description')}
       />
+      <SettingsCard>
+        <ToggleRow
+          title={t('section.memory.generateFromChat.label')}
+          hint={t('section.memory.generateFromChat.hint')}
+        >
+          <Switch
+            checked={generateFromChat}
+            aria-label={t('section.memory.generateFromChat.label')}
+            onCheckedChange={(checked) => void updateSettings({ generateFromChat: checked })}
+          />
+        </ToggleRow>
+        <ToggleRow
+          title={t('section.memory.allowSensitiveMemory.label')}
+          hint={t('section.memory.allowSensitiveMemory.hint')}
+        >
+          <Switch
+            checked={allowSensitiveMemory}
+            aria-label={t('section.memory.allowSensitiveMemory.label')}
+            onCheckedChange={(checked) => void updateSettings({ allowSensitiveMemory: checked })}
+          />
+        </ToggleRow>
+      </SettingsCard>
       <div className="flex items-center justify-between gap-3">
         <p className="text-note text-muted">{t('section.memory.hint')}</p>
         <Button

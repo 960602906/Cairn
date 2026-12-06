@@ -704,6 +704,30 @@ describe('model settings', () => {
     expect(settings.get()).not.toHaveProperty('agentAutoMemory')
   })
 
+  it('stores generateFromChat as off only, on by default (M10-02)', () => {
+    const { settings } = setup()
+    expect(settings.get()).not.toHaveProperty('generateFromChat')
+    expect(settings.update({ generateFromChat: false })).toMatchObject({
+      generateFromChat: false,
+    })
+    expect(read()).toEqual({ generateFromChat: false })
+    expect(settings.update({ generateFromChat: true })).not.toHaveProperty('generateFromChat')
+    expect(settings.get()).not.toHaveProperty('generateFromChat')
+  })
+
+  it('stores allowSensitiveMemory as on only, off by default (M10-02)', () => {
+    const { settings } = setup()
+    expect(settings.get()).not.toHaveProperty('allowSensitiveMemory')
+    expect(settings.update({ allowSensitiveMemory: true })).toMatchObject({
+      allowSensitiveMemory: true,
+    })
+    expect(read()).toEqual({ allowSensitiveMemory: true })
+    expect(settings.update({ allowSensitiveMemory: false })).not.toHaveProperty(
+      'allowSensitiveMemory',
+    )
+    expect(settings.get()).not.toHaveProperty('allowSensitiveMemory')
+  })
+
   it('stores Git avatars as on only, off by default (ADR-0060)', () => {
     const { settings } = setup()
     expect(settings.get()).not.toHaveProperty('gitGravatars')

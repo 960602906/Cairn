@@ -132,6 +132,36 @@ describe('MemoryEntryCard（M7-04）', () => {
     expect(screen.queryByText('已钉选，裁剪时优先保留')).toBeNull()
   })
 
+  it('保存失败时不提示成功也不刷新', async () => {
+    const updateMemory = vi.fn(async () => false)
+    const onChanged = vi.fn()
+    const user = userEvent.setup()
+    wrap(<MemoryEntryCard entry={entry} editable onChanged={onChanged} />, makeStore(updateMemory))
+    await user.click(screen.getByRole('button', { name: '编辑' }))
+    const textarea = screen.getByRole('textbox', { name: '编辑' })
+    await user.clear(textarea)
+    await user.type(textarea, '新的约定')
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(updateMemory).toHaveBeenCalled())
+    expect(onChanged).not.toHaveBeenCalled()
+    expect(screen.queryByText('已保存')).toBeNull()
+  })
+
+  it('删除失败时不提示已删除', async () => {
+    const deleteMemory = vi.fn(async () => false)
+    const onChanged = vi.fn()
+    const user = userEvent.setup()
+    wrap(
+      <MemoryEntryCard entry={entry} sessionId="s1" onChanged={onChanged} />,
+      makeStore(undefined, deleteMemory),
+    )
+    await user.click(screen.getByRole('button', { name: '删除' }))
+    await user.click(screen.getByRole('button', { name: '删除' }))
+    await waitFor(() => expect(deleteMemory).toHaveBeenCalled())
+    expect(onChanged).not.toHaveBeenCalled()
+    expect(screen.queryByText('已删除')).toBeNull()
+  })
+
   it('删除前确认，并把会话 id 一起交给 store', async () => {
     const deleteMemory = vi.fn(async () => true)
     const onChanged = vi.fn()

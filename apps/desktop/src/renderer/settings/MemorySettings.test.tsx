@@ -5,7 +5,7 @@ import type { ReactNode } from 'react'
 import { I18nextProvider } from 'react-i18next'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from '@cairn/i18n'
-import type { MemoryEntry } from '@cairn/protocol'
+import type { MemoryEntry, Settings } from '@cairn/protocol'
 import { createStore } from 'zustand/vanilla'
 import type { SessionStore } from '../session-store.js'
 import { SessionStoreProvider } from '../store-context.js'
@@ -60,6 +60,8 @@ const makeStore = (
   listMemories: () => Promise<MemoryEntry[] | undefined> = vi.fn(async () => [...entries]),
   createMemory = vi.fn(async () => entries[0]),
   projects: readonly { projectId: string; name: string; path: string; createdAt: number }[] = [],
+  settings: Settings = { locale: 'zh-CN', providers: [] },
+  updateSettings = vi.fn(async () => true),
 ) =>
   createStore<Record<string, unknown>>(() => ({
     listMemories,
@@ -68,6 +70,8 @@ const makeStore = (
     deleteMemory: vi.fn(async () => true),
     pinMemory: vi.fn(async () => true),
     projects,
+    settings,
+    updateSettings,
   })) as unknown as SessionStore
 
 const wrap = (ui: ReactNode, store = makeStore()) =>
@@ -146,19 +150,21 @@ describe('MemorySettings（M7-04）', () => {
       <MemorySettings />,
       makeStore(undefined, createMemory, [
         { projectId: 'p1', name: 'Cairn', path: '/work/cairn', createdAt: 1 },
+        { projectId: 'p2', name: 'Other', path: '/work/other', createdAt: 2 },
       ]),
     )
     await screen.findByText('提交信息用中文')
     await userEvent.click(screen.getByRole('button', { name: '新建记忆' }))
     await userEvent.selectOptions(screen.getByRole('combobox', { name: '范围' }), 'project')
     expect(screen.getByRole('combobox', { name: '项目' })).toBeTruthy()
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: '项目' }), 'p2')
     await userEvent.type(screen.getByRole('textbox', { name: '内容' }), '项目约定')
     await userEvent.click(screen.getByRole('button', { name: '保存' }))
     await waitFor(() =>
       expect(createMemory).toHaveBeenCalledWith({
         scope: 'project',
         content: '项目约定',
-        projectId: 'p1',
+        projectId: 'p2',
       }),
     )
   })
@@ -182,5 +188,37 @@ describe('MemorySettings（M7-04）', () => {
     const cancelButtons = screen.getAllByRole('button', { name: '取消' })
     await userEvent.click(cancelButtons[cancelButtons.length - 1]!)
     expect(screen.queryByRole('textbox', { name: '内容' })).toBeNull()
+  })
+
+  it('可以开关从对话生成与敏感个人属性（M10-02）', async () => {
+    const updateSettings = vi.fn(async () => true)
+    wrap(<MemorySettings />, makeStore(undefined, undefined, [], undefined, updateSettings))
+    const generate = await screen.findByRole('switch', { name: '从对话生成记忆' })
+    expect(generate.getAttribute('aria-checked')).toBe('true')
+    await userEvent.click(generate)
+    expect(updateSettings).toHaveBeenCalledWith({ generateFromChat: false })
+
+    const sensitive = screen.getByRole('switch', { name: '允许敏感个人属性' })
+    expect(sensitive.getAttribute('aria-checked')).toBe('false')
+    await userEvent.click(sensitive)
+    expect(updateSettings).toHaveBeenCalledWith({ allowSensitiveMemory: true })
+  })
+
+  it('设置关闭时开关显示为关（M10-02）', async () => {
+    wrap(
+      <MemorySettings />,
+      makeStore(undefined, undefined, [], {
+        locale: 'zh-CN',
+        providers: [],
+        generateFromChat: false,
+        allowSensitiveMemory: true,
+      }),
+    )
+    expect(
+      (await screen.findByRole('switch', { name: '从对话生成记忆' })).getAttribute('aria-checked'),
+    ).toBe('false')
+    expect(
+      screen.getByRole('switch', { name: '允许敏感个人属性' }).getAttribute('aria-checked'),
+    ).toBe('true')
   })
 })

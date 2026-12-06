@@ -16,6 +16,7 @@ import {
   type AgentDefinition,
   type MemoryEntry,
   type MemoryScope,
+  type MemorySource,
   type MemoryStatus,
   type RunAgentRef,
 } from '@cairn/protocol'
@@ -35,6 +36,8 @@ export const MemoryErrorCode = {
   NotActive: 'memory.not_active',
   /** 创建时范围与归属不匹配（会话/项目记忆缺少归属）。 */
   InvalidOwner: 'memory.invalid_owner',
+  /** 无人值守运行没有用户可确认，`propose` 被拒绝。 */
+  Unattended: 'memory.unattended',
 } as const
 
 export interface RememberParams {
@@ -43,6 +46,10 @@ export interface RememberParams {
   readonly agent: RunAgentRef
   readonly scope: MemoryScope
   readonly content: string
+  /** 交互运行才有用户确认；无人值守运行不能 `propose`（M10-02）。默认 interactive。 */
+  readonly mode?: 'interactive' | 'unattended'
+  /** 来源；`remember` 工具省略，自动提取传 `extract` / `compaction_extract`（M10-02）。 */
+  readonly source?: MemorySource
 }
 
 export interface RespondMemoryParams {
@@ -183,7 +190,7 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
   }
 
   return {
-    remember({ sessionId, runId, agent, scope, content }) {
+    remember({ sessionId, runId, agent, scope, content, mode = 'interactive', source }) {
       const policy = options.definition(agent)?.memory
       if (!policy || policy.write === 'never') {
         throw new RpcError(MemoryErrorCode.Disabled, { agentId: agent.id })
@@ -193,6 +200,11 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
           scope,
           scopes: policy.scopes.join(','),
         })
+      }
+      const auto = policy.write === 'auto' && options.autoWriteEnabled()
+      // 无人值守运行没有用户可确认提议：只有 auto 全开启时才能写（M10-02）。
+      if (mode === 'unattended' && !auto) {
+        throw new RpcError(MemoryErrorCode.Unattended, { agentId: agent.id })
       }
       const session = options.storage.sessions.get(sessionId)
       if (!session) throw new RpcError('storage.not_found', { sessionId })
@@ -205,8 +217,8 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
         ...(scope === 'project' ? { projectId: session.projectId } : {}),
         sourceRunId: runId,
         sourceAgentId: agent.id,
+        ...(source === undefined ? {} : { source }),
       })
-      const auto = policy.write === 'auto' && options.autoWriteEnabled()
       if (auto) {
         options.storage.memories.confirm(memoryId)
         options.events.publish([
