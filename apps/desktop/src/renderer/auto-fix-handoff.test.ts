@@ -202,7 +202,7 @@ describe('auto-fix handoff helpers', () => {
       info: { ...base.info!, projectPath: '/w/cairn' },
       tools: {
         ok: watchTool(),
-        bad: watchTool({ status: 'failed', error: { code: 'x', message: 'no' } }),
+        bad: watchTool({ status: 'failed', error: { code: 'x' } }),
         junk: watchTool({ name: 'other_tool' }),
         badInput: watchTool({ input: { repo: 'only-repo' } }),
       },
