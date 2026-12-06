@@ -1076,12 +1076,36 @@ describe('ChatPanel', () => {
     const button = screen.getByRole('button', { name: '回到底部' })
     // 运行中且不在底部时，按钮上有一个脉冲小点。
     expect(button.querySelector('.animate-pulse')).not.toBeNull()
-    // 正文右缘让出轨宽；钮用 calc 贴在 840px 列外侧，避免压住代码块 Wrap/Copy。
     const column = scroller.firstElementChild as HTMLElement
-    expect(column.className).toMatch(/pr-14/)
-    expect(button.style.right).toContain('420px')
+    expect(column.className).not.toMatch(/pr-14/)
+    expect(column.className).toMatch(/\bpr-5\b/)
+    const composerShell = document.querySelector('[class*="max-w-[880px]"]') as HTMLElement | null
+    expect(composerShell?.contains(button)).toBe(true)
+    expect(button.className).toMatch(/left-1\/2/)
+    expect(button.className).toMatch(/-translate-x-1\/2/)
+    expect(button.parentElement?.contains(input())).toBe(true)
     await userEvent.click(button)
     expect(screen.queryByRole('button', { name: '回到底部' })).toBeNull()
+  })
+
+  it('renders the scroll-to-bottom control centered above the composer when visible', async () => {
+    const { open } = setup({ history: HISTORY })
+    await open()
+    const scroller = screen
+      .getByRole('list', { name: '消息' })
+      .closest('.overflow-y-auto') as HTMLElement
+    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1000 })
+    Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: 300 })
+    scroller.scrollTop = 100
+    act(() => {
+      scroller.dispatchEvent(new Event('scroll'))
+    })
+
+    const button = screen.getByRole('button', { name: '回到底部' })
+    const composer = input()
+    expect(button.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+    expect(button.className).toMatch(/bottom-full/)
+    expect(button.parentElement?.className).toMatch(/\brelative\b/)
   })
 
   it('hides the back-to-bottom button while a floating card sits above the composer', async () => {

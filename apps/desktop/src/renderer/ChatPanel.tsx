@@ -51,7 +51,7 @@ import {
 import { TopBar } from './layout/TopBar.js'
 import { WorkspaceGitBar } from './WorkspaceGitBar.js'
 import { ChangeCounts } from './DiffCard.js'
-import { cn, IconButton } from './ui/index.js'
+import { IconButton } from './ui/index.js'
 
 /** 工作台从浮层切到常驻列的宽度；1280/1366 下仍保持浮层，避免把正文挤到 600px 以下。 */
 const PANEL_DOCK_QUERY = '(min-width: 1440px)'
@@ -418,7 +418,7 @@ export function ChatPanel({
   const goal = view === undefined ? undefined : openGoal(view)
   /** 「回到底部」只给绝对定位的提问/计划/记忆浮层让位；目标条在输入区流布局里，不挡。 */
   const overlayFloating = pendingQuestions > 0 || pendingPlan !== undefined || pendingMemories > 0
-  /** 未贴底且没有提问浮层时显示；位置在正文列右侧留白，避免压住代码块 Wrap/Copy。 */
+  /** 未贴底且没有提问浮层时显示；水平居中叠在输入框正上方。 */
   const showJump = !isPinned && !overlayFloating
   const turnId = run?.turn?.turnId
   const turnChanges =
@@ -542,11 +542,7 @@ export function ChatPanel({
             <div
               ref={content}
               style={{ paddingBottom: composerPad }}
-              className={cn(
-                'mx-auto flex w-full max-w-[840px] flex-col gap-4 pt-6 text-body pl-5 min-[1200px]:pl-8',
-                // 跳转钮可见时给正文右侧让出轨宽，代码块 Wrap/Copy 不会被挡住；贴底时恢复对称边距。
-                showJump ? 'pr-14 min-[1200px]:pr-14' : 'pr-5 min-[1200px]:pr-8',
-              )}
+              className="mx-auto flex w-full max-w-[840px] flex-col gap-4 pt-6 text-body pl-5 pr-5 min-[1200px]:pl-8 min-[1200px]:pr-8"
             >
               <MessageStream
                 view={view}
@@ -575,8 +571,7 @@ export function ChatPanel({
             </div>
           </div>
           <TurnRail view={view} />
-          {/* 输入区全宽相对定位：跳转钮落在 840px 正文列外侧的右轨，而不是压在卡片工具条上。 */}
-          <div className="relative w-full shrink-0">
+          <div className="w-full shrink-0">
             <div className="relative mx-auto w-full max-w-[880px] px-5 pb-4 min-[1200px]:px-8">
               {/* 提问 / 计划 / 记忆浮在输入框上方，不占消息流；周围留空处不拦截点击。
                   absolute 的 containing block 是 padding edge，inset-x-0 会吃掉父级 px-5/px-8，
@@ -600,40 +595,38 @@ export function ChatPanel({
                   returnFocus={() => window.dispatchEvent(new Event(COMPOSER_FOCUS_EVENT))}
                 />
               )}
-              <Composer
-                key={sessionId}
-                sessionId={sessionId}
-                status={status}
-                run={run}
-                agent={run?.agent && !isAgentDraftRef(run.agent) ? run.agent : undefined}
-                model={model}
-                projectPath={path}
-                contextTokens={view?.contextTokens}
-                onOpenPanel={(next) => openPanel(next)}
-                onNewChat={onNewChat}
-                onOpenSettings={onOpenSettings}
-                onOpenSearch={onOpenSearch}
-                onPromptSent={() => scrollToBottom(false)}
-              />
-            </div>
-            {showJump && (
-              <button
-                type="button"
-                aria-label={t('chat.scrollToBottom')}
-                title={t('chat.scrollToBottom')}
-                onClick={() => scrollToBottom(true)}
-                className="absolute bottom-full z-20 mb-3 flex size-8 items-center justify-center rounded-full border border-hair2 bg-raise text-fg shadow-2 transition-all hover:bg-hover hover:scale-105 active:scale-95 focus-visible:ring-1 focus-visible:ring-accent"
-                style={{
-                  // 宽屏：贴在 840px 正文右缘外侧；窄屏：退到窗边 0.75rem，正文已用 pr-14 让路。
-                  right: 'max(0.75rem, calc(50% - 420px - 2.75rem))',
-                }}
-              >
-                <ArrowDown className="size-4 text-muted" />
-                {status === 'running' && (
-                  <span className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-accent animate-pulse" />
+              <div className="relative">
+                {showJump && (
+                  <button
+                    type="button"
+                    aria-label={t('chat.scrollToBottom')}
+                    title={t('chat.scrollToBottom')}
+                    onClick={() => scrollToBottom(true)}
+                    className="absolute bottom-full left-1/2 z-20 mb-3 flex size-8 -translate-x-1/2 items-center justify-center rounded-full border border-hair2 bg-raise text-fg shadow-2 transition-all hover:bg-hover hover:scale-105 active:scale-95 focus-visible:ring-1 focus-visible:ring-accent"
+                  >
+                    <ArrowDown className="size-4 text-muted" />
+                    {status === 'running' && (
+                      <span className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-accent animate-pulse" />
+                    )}
+                  </button>
                 )}
-              </button>
-            )}
+                <Composer
+                  key={sessionId}
+                  sessionId={sessionId}
+                  status={status}
+                  run={run}
+                  agent={run?.agent && !isAgentDraftRef(run.agent) ? run.agent : undefined}
+                  model={model}
+                  projectPath={path}
+                  contextTokens={view?.contextTokens}
+                  onOpenPanel={(next) => openPanel(next)}
+                  onNewChat={onNewChat}
+                  onOpenSettings={onOpenSettings}
+                  onOpenSearch={onOpenSearch}
+                  onPromptSent={() => scrollToBottom(false)}
+                />
+              </div>
+            </div>
           </div>
         </div>
         <SessionSidePanel
