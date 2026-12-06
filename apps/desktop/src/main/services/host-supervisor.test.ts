@@ -847,9 +847,16 @@ describe('startHost', () => {
     const { supervisor } = setup(host, { loadMemory })
     await supervisor.startHost(init)
     await expect(
-      host.endpoint?.request('host.memory', { agent: { id: 'default', version: 1 } }),
+      host.endpoint?.request('host.memory', {
+        agent: { id: 'default', version: 1 },
+        query: 'fix the failing test',
+      }),
     ).resolves.toEqual(loaded)
-    expect(loadMemory).toHaveBeenCalledWith('s1', { id: 'default', version: 1 })
+    expect(loadMemory).toHaveBeenCalledWith(
+      's1',
+      { id: 'default', version: 1 },
+      'fix the failing test',
+    )
 
     const empty = fakeHost()
     await setup(empty, { loadMemory: () => undefined }).supervisor.startHost(init)
@@ -932,6 +939,26 @@ describe('startHost', () => {
     await expect(
       unsupported.endpoint?.request('host.memory.update', updateParams),
     ).rejects.toMatchObject({ code: 'run.unsupported' })
+  })
+
+  it('forwards host.memory.recall (M10-03)', async () => {
+    const host = fakeHost()
+    const recallMemory = vi.fn(() => ({
+      entries: [{ memoryId: 'mem-1', scope: 'project' as const, content: '提交信息用中文' }],
+    }))
+    const { supervisor } = setup(host, { recallMemory })
+    await supervisor.startHost(init)
+    const params = { agent: { id: 'default', version: 1 }, query: '中文', limit: 3 }
+    await expect(host.endpoint?.request('host.memory.recall', params)).resolves.toEqual({
+      entries: [{ memoryId: 'mem-1', scope: 'project', content: '提交信息用中文' }],
+    })
+    expect(recallMemory).toHaveBeenCalledWith('s1', params)
+
+    const unsupported = fakeHost()
+    await setup(unsupported).supervisor.startHost(init)
+    await expect(unsupported.endpoint?.request('host.memory.recall', params)).rejects.toMatchObject(
+      { code: 'run.unsupported' },
+    )
   })
 
   it('forwards host.schedule.create with full-access guard (ADR-0053)', async () => {

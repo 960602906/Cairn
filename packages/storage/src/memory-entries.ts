@@ -39,3 +39,40 @@ export const MEMORY_SCOPE_ORDER: Readonly<Record<MemoryScope, number>> = {
   project: 1,
   global: 2,
 }
+
+/** 查询是否能在当前会话/项目里读到这条记忆（M10-03：检索与 list 使用同一套隔离规则）。 */
+export function memoryVisibleTo(
+  entry: Pick<ProposeMemoryInput, 'scope' | 'sessionId' | 'projectId'>,
+  sessionId: string | undefined,
+  projectId: string | undefined,
+): boolean {
+  if (entry.scope === 'global') return true
+  if (entry.scope === 'project') {
+    return projectId !== undefined && entry.projectId === projectId
+  }
+  return sessionId !== undefined && entry.sessionId === sessionId
+}
+
+/** 把查询拆成小写词项；空白查询没有词项。 */
+export function memoryQueryTerms(query: string): string[] {
+  return query
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((term) => term !== '')
+}
+
+/** 内存实现的相关度：所有词项都出现才算命中，按出现次数排序。 */
+export function memoryMatchCount(content: string, terms: readonly string[]): number | undefined {
+  if (terms.length === 0) return undefined
+  const haystack = content.toLowerCase()
+  let count = 0
+  for (const term of terms) {
+    let index = haystack.indexOf(term)
+    if (index === -1) return undefined
+    while (index !== -1) {
+      count += 1
+      index = haystack.indexOf(term, index + term.length)
+    }
+  }
+  return count
+}

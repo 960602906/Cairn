@@ -258,11 +258,12 @@ export interface HostSupervisorOptions {
     | undefined
   /**
    * 这一轮的记忆（M7-02）。按 Agent 的 `memory.scopes` 只取对应范围里 `active` 的条目，已排好序并按
-   * 上限裁剪。省略或抛出时宿主这一轮不带记忆。
+   * 上限裁剪；`query`（M10-03）是本轮用户消息，用于按需召回。省略或抛出时宿主这一轮不带记忆。
    */
   readonly loadMemory?: (
     sessionId: string,
     agent: RunAgentRef,
+    query?: string,
   ) =>
     | {
         readonly text: string
@@ -309,6 +310,17 @@ export interface HostSupervisorOptions {
       readonly content: string
     },
   ) => { readonly memoryId: string; readonly supersededBy: string }
+  /**
+   * 按查询检索记忆（M10-03）；主进程按最新 Agent 定义校验范围并累计使用次数。
+   */
+  readonly recallMemory?: (
+    sessionId: string,
+    params: {
+      readonly agent: RunAgentRef
+      readonly query: string
+      readonly limit?: number
+    },
+  ) => { readonly entries: readonly { memoryId: string; scope: MemoryScope; content: string }[] }
   /**
    * 这一轮交给模型的技能（M3-07）。省略或抛出时宿主这一轮不带技能。
    * 只应返回已启用、且没有被同名技能盖住的。
@@ -570,9 +582,9 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
         return { text, context: { agentsMd: { sha256, bytes, truncated, lines } } }
       })
 
-      endpoint.handle('host.memory', ({ agent }) => {
+      endpoint.handle('host.memory', ({ agent, query }) => {
         try {
-          const loaded = options.loadMemory?.(sessionId, agent)
+          const loaded = options.loadMemory?.(sessionId, agent, query)
           if (!loaded) return {}
           const { text, entries, dropped, truncated } = loaded
           return { text, entries, dropped, truncated }
@@ -610,6 +622,16 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
           memoryId,
           content,
         })
+      })
+
+      endpoint.handle('host.memory.recall', ({ agent, query, limit }) => {
+        if (!options.recallMemory) throw new RpcError('run.unsupported')
+        const result = options.recallMemory(sessionId, {
+          agent,
+          query,
+          ...(limit === undefined ? {} : { limit }),
+        })
+        return { entries: [...result.entries] }
       })
 
       endpoint.handle('host.skills', () => {

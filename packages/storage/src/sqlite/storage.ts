@@ -70,6 +70,7 @@ import {
   type PermissionRuleRecord,
   type ProjectRecord,
   type RunSnapshotRecord,
+  type SearchMemoryOptions,
   type SessionRecord,
   type SessionSearchHit,
   type SessionSearchOptions,
@@ -77,7 +78,12 @@ import {
   type Storage,
   type StorageOptions,
 } from '../types.js'
-import { checkMemoryContent, checkMemoryImportance, checkMemoryOwner } from '../memory-entries.js'
+import {
+  checkMemoryContent,
+  checkMemoryImportance,
+  checkMemoryOwner,
+  memoryQueryTerms,
+} from '../memory-entries.js'
 import { checkPermissionRuleOwner } from '../permission-rules.js'
 import { contentText, normalizeQuery, searchableText, searchSnippet } from '../search.js'
 import { migrateDatabase, type MigrateResult, type Migration } from './migrate.js'
@@ -919,6 +925,9 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
       'UPDATE memory_entries SET content = ?, updated_at = ? WHERE memory_id = ?',
     ),
     setMemoryPinned: db.prepare('UPDATE memory_entries SET pinned = ? WHERE memory_id = ?'),
+    setMemoryUsage: db.prepare(
+      'UPDATE memory_entries SET use_count = use_count + 1, last_used_at = ? WHERE memory_id = ?',
+    ),
     setMemorySuperseded: db.prepare(
       'UPDATE memory_entries SET superseded_by = ? WHERE memory_id = ?',
     ),
@@ -1444,6 +1453,78 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
       at: now(),
     })
     return toMemoryEntry(q.memoryById.get(input.memoryId)!)
+  })
+
+  /** SQLite LIKE 的字面量转义。 */
+  const escapeLike = (value: string): string =>
+    value.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_')
+
+  /**
+   * 记忆检索（M10-03）：trigram FTS 覆盖 ≥3 字符的词（中文与英文子串都可用）；更短的词退回 LIKE。
+   * 所有词项都必须命中，范围隔离与 `list` 相同。
+   */
+  const searchMemories = (searchOptions: SearchMemoryOptions): MemoryEntryRecord[] => {
+    const terms = memoryQueryTerms(searchOptions.query)
+    if (terms.length === 0) return []
+    if (searchOptions.scopes !== undefined && searchOptions.scopes.length === 0) return []
+    const limit = Math.min(50, Math.max(0, searchOptions.limit ?? 5))
+    if (limit === 0) return []
+
+    const filters = [
+      "m.status = 'active'",
+      'm.superseded_by IS NULL',
+      `(m.scope = 'global'
+        OR (m.scope = 'project' AND m.project_id = @projectId)
+        OR (m.scope = 'session' AND m.session_id = @sessionId))`,
+    ]
+    const params: Record<string, unknown> = {
+      sessionId: searchOptions.sessionId ?? null,
+      projectId: searchOptions.projectId ?? null,
+      limit,
+    }
+    if (searchOptions.scopes !== undefined) {
+      filters.push(
+        `m.scope IN (${searchOptions.scopes.map((_, index) => `@scope${index}`).join(', ')})`,
+      )
+      searchOptions.scopes.forEach((scope, index) => {
+        params[`scope${index}`] = scope
+      })
+    }
+
+    const ftsEligible = terms.every((term) => term.length >= 3 && /[\p{L}\p{N}]/u.test(term))
+    const order = `m.pinned DESC, m.importance DESC, m.use_count DESC,
+      m.last_used_at DESC, m.updated_at DESC`
+    if (ftsEligible) {
+      params['match'] = terms.map((term) => `"${term.replaceAll('"', '""')}"`).join(' AND ')
+      return db
+        .prepare<Record<string, unknown>, MemoryEntryRow>(
+          `SELECT m.* FROM memory_entries m
+           JOIN memory_search_fts ON memory_search_fts.rowid = m.rowid
+           WHERE memory_search_fts MATCH @match AND ${filters.join(' AND ')}
+           ORDER BY bm25(memory_search_fts), ${order}
+           LIMIT @limit`,
+        )
+        .all(params)
+        .map(toMemoryEntry)
+    }
+
+    terms.forEach((term, index) => {
+      filters.push(`m.content LIKE @like${index} ESCAPE '\\'`)
+      params[`like${index}`] = `%${escapeLike(term)}%`
+    })
+    return db
+      .prepare<Record<string, unknown>, MemoryEntryRow>(
+        `SELECT m.* FROM memory_entries m
+         WHERE ${filters.join(' AND ')}
+         ORDER BY ${order}
+         LIMIT @limit`,
+      )
+      .all(params)
+      .map(toMemoryEntry)
+  }
+
+  const touchMemoryUsage = db.transaction((memoryIds: readonly string[], at: number) => {
+    for (const memoryId of memoryIds) q.setMemoryUsage.run(at, memoryId)
   })
 
   const watchById = (watchId: string): PullRequestWatchRecord | undefined => {
@@ -2043,6 +2124,8 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
             status: listOptions.status ?? null,
           })
           .map(toMemoryEntry),
+      search: (searchOptions) => searchMemories(searchOptions),
+      touchUsage: (memoryIds, at) => touchMemoryUsage(memoryIds, at),
       listAll: (allOptions = {}) =>
         q.allMemories
           .all({

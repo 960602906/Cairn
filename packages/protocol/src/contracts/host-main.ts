@@ -335,10 +335,11 @@ export const MainForHost = defineSide({
     /**
      * 这一轮要放进系统提示词的记忆（M7-02）。会话由连接确定，Agent 由参数给出：主进程按该 Agent 的
      * `memory.scopes` 只选出对应范围里 `active` 的条目，跨项目的条目根本读不到。没有可用条目时没有
-     * `text`；`dropped` 是超过记忆上限被裁剪掉的条数，供运行检查器显示。
+     * `text`；`dropped` 是超过记忆上限被裁剪掉的条数，供运行检查器显示。`query`（M10-03）是本轮用户
+     * 消息，主进程据此检索 recall 条目并填满剩余预算；省略时只做 core 注入。
      */
     'host.memory': {
-      params: z.object({ agent: RunAgentRef }),
+      params: z.object({ agent: RunAgentRef, query: z.string().max(20_000).optional() }),
       result: z.object({
         text: z.string().min(1).optional(),
         entries: z.number().int().nonnegative().optional(),
@@ -389,6 +390,26 @@ export const MainForHost = defineSide({
       result: z.object({
         memoryId: Id,
         supersededBy: Id,
+      }),
+    },
+    /**
+     * 按查询检索已确认记忆（M10-03，`recall` 工具）。范围与项目/会话隔离由主进程负责；
+     * 结果计入 `useCount` / `lastUsedAt`，`limit` 默认 5、上限 20。
+     */
+    'host.memory.recall': {
+      params: z.object({
+        agent: RunAgentRef,
+        query: z.string().min(1).max(2_000),
+        limit: z.number().int().min(1).max(20).optional(),
+      }),
+      result: z.object({
+        entries: z.array(
+          z.object({
+            memoryId: Id,
+            scope: MemoryScope,
+            content: z.string().min(1),
+          }),
+        ),
       }),
     },
     /**

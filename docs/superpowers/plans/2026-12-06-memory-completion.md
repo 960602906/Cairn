@@ -126,9 +126,9 @@
 **Files (primary):** migration FTS, `memory-service.ts` search, `memory-context.ts` layering, provider embedding adapter reuse from model settings.
 
 **Acceptance:**
-- [ ] ≥100 mixed zh/en fixture corpus: top-5 ≥0.90 vs FIFO baseline.
-- [ ] Offline/no embedding: Chinese queries still pass fixture suite.
-- [ ] Cross-project leak tests = 0.
+- [x] ≥100 mixed zh/en fixture corpus: top-5 ≥0.90 vs FIFO baseline.
+- [x] Offline/no embedding: Chinese queries still pass fixture suite.
+- [x] Cross-project leak tests = 0. (Embedding is an optional path and is not wired yet.)
 
 ---
 

@@ -1204,6 +1204,76 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
         expect(ids({ projectId: 'p1', sessionId: 's1', status: 'proposed' })).toEqual(['p1m', 'g1'])
       })
 
+      it('searches active entries by CJK and English substrings, isolated by scope (M10-03)', () => {
+        seed()
+        storage.projects.create({ projectId: 'p2', name: 'Other', path: '/work/other' })
+        storage.sessions.create({
+          sessionId: 's2',
+          projectId: 'p2',
+          workspacePath: '/work/other',
+          title: '另一个会话',
+        })
+        const create = (
+          memoryId: string,
+          input: Partial<Parameters<Storage['memories']['create']>[0]>,
+        ) => storage.memories.create({ memoryId, content: 'x', scope: 'global', ...input })
+        create('g1', { content: '提交信息用中文' })
+        create('g2', { content: 'UI 文案保持克制' })
+        create('p1m', {
+          scope: 'project',
+          projectId: 'p1',
+          content: '项目约定：提交信息用中文，先跑 pnpm test',
+        })
+        create('s1m', { scope: 'session', sessionId: 's1', content: '本会话用中文写文档' })
+        create('p2m', { scope: 'project', projectId: 'p2', content: '其他项目也要用中文' })
+        create('s2m', { scope: 'session', sessionId: 's2', content: '其他会话用中文' })
+        storage.memories.propose({ memoryId: 'pending', scope: 'global', content: '中文提议' })
+
+        const ids = (
+          query: string,
+          extra: Partial<Parameters<Storage['memories']['search']>[0]> = {},
+        ) =>
+          storage.memories
+            .search({ query, projectId: 'p1', sessionId: 's1', ...extra })
+            .map((entry) => entry.memoryId)
+
+        expect(ids('中文').sort()).toEqual(['g1', 'p1m', 's1m'])
+        expect(ids('中文')).not.toContain('p2m')
+        expect(ids('中文')).not.toContain('s2m')
+        expect(ids('中文')).not.toContain('pending')
+        expect(ids('pnpm')).toEqual(['p1m'])
+        expect(ids('中文', { scopes: ['project'] })).toEqual(['p1m'])
+        expect(ids('中文', { scopes: [] })).toEqual([])
+        // 少于 3 个字符的查询走 LIKE，中文短词与英文缩写都可用。
+        expect(ids('UI')).toEqual(['g2'])
+        expect(ids('中文', { limit: 1 })).toHaveLength(1)
+        expect(ids('   ')).toEqual([])
+        expect(storage.memories.search({ query: '中文' }).map((entry) => entry.memoryId)).toEqual([
+          'g1',
+        ])
+      })
+
+      it('records recall usage without touching updatedAt (M10-03)', () => {
+        seed()
+        const created = storage.memories.create({
+          memoryId: 'g1',
+          scope: 'global',
+          content: '提交信息用中文',
+        })
+        clock = 500
+        storage.memories.touchUsage(['g1', 'missing'], clock)
+        let entry = storage.memories.get('g1')!
+        expect(entry.useCount).toBe(1)
+        expect(entry.lastUsedAt).toBe(500)
+        expect(entry.updatedAt).toBe(created.updatedAt)
+
+        clock = 600
+        storage.memories.touchUsage(['g1'], clock)
+        entry = storage.memories.get('g1')!
+        expect(entry.useCount).toBe(2)
+        expect(entry.lastUsedAt).toBe(600)
+      })
+
       it('lists every scope for the management view, optionally filtered (M7-04)', () => {
         seed()
         storage.projects.create({ projectId: 'p2', name: 'Other', path: '/work/other' })

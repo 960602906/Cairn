@@ -51,12 +51,19 @@ describe('buildMemoryContext', () => {
   })
 
   it('跳过空内容，没有可用条目时不产生正文', () => {
-    expect(buildMemoryContext([])).toEqual({ included: 0, dropped: 0, truncated: false, bytes: 0 })
+    expect(buildMemoryContext([])).toEqual({
+      included: 0,
+      dropped: 0,
+      truncated: false,
+      bytes: 0,
+      memoryIds: [],
+    })
     expect(buildMemoryContext([entry('session', '   ')])).toEqual({
       included: 0,
       dropped: 0,
       truncated: false,
       bytes: 0,
+      memoryIds: [],
     })
   })
 
@@ -85,7 +92,13 @@ describe('buildMemoryContext', () => {
 
   it('一条都放不下时没有正文，但仍报告裁剪', () => {
     const built = buildMemoryContext([entry('session', 'x'.repeat(200))], { maxBytes: 10 })
-    expect(built).toEqual({ included: 0, dropped: 1, truncated: true, bytes: 0 })
+    expect(built).toEqual({
+      included: 0,
+      dropped: 1,
+      truncated: true,
+      bytes: 0,
+      memoryIds: [],
+    })
   })
 
   it('按 UTF-8 计算两字节字符与代理对', () => {
@@ -147,6 +160,60 @@ describe('buildMemoryContext', () => {
       { scope: 'project', content: 'fresh', updatedAt: 40, useCount: 1 },
     ])
     expect(built.text).toBe(['## Project', '- new-use', '- old-use', '- fresh'].join('\n'))
+  })
+
+  it('core 用独立预算，recall 填满剩余空间（M10-03）', () => {
+    const built = buildMemoryContext(
+      [
+        {
+          memoryId: 'pinned',
+          scope: 'session',
+          content: 'a'.repeat(20),
+          updatedAt: 1,
+          pinned: true,
+        },
+        { memoryId: 'extra', scope: 'session', content: 'b'.repeat(20), updatedAt: 99 },
+      ],
+      {
+        maxBytes: 90,
+        coreMaxBytes: 45,
+        recall: [{ memoryId: 'r1', scope: 'global', content: 'r'.repeat(20), updatedAt: 3 }],
+      },
+    )
+    // core 只够钉选项；未钉选的 core 被裁掉，recall 仍可进入剩余预算。
+    expect(built.text).toContain('aaaa')
+    expect(built.text).not.toContain('bbbb')
+    expect(built.text).toContain('rrrr')
+    expect(built.memoryIds).toEqual(['pinned', 'r1'])
+    expect(built.dropped).toBe(1)
+  })
+
+  it('钉选项跨 core 预算仍优先保留（M10-03）', () => {
+    const built = buildMemoryContext(
+      [
+        { memoryId: 'p1', scope: 'session', content: 'a'.repeat(30), updatedAt: 1, pinned: true },
+        { memoryId: 'p2', scope: 'project', content: 'b'.repeat(30), updatedAt: 2, pinned: true },
+        { memoryId: 'normal', scope: 'session', content: 'c'.repeat(30), updatedAt: 3 },
+      ],
+      { maxBytes: 200, coreMaxBytes: 40 },
+    )
+    expect(built.memoryIds).toEqual(['p1', 'p2'])
+    expect(built.text).toContain('aaaa')
+    expect(built.text).toContain('bbbb')
+    expect(built.text).not.toContain('cccc')
+  })
+
+  it('recall 与 core 重复时只保留 core（M10-03）', () => {
+    const built = buildMemoryContext(
+      [{ memoryId: 'core', scope: 'project', content: '共享约定', updatedAt: 1 }],
+      {
+        coreMaxBytes: 2_000,
+        recall: [{ memoryId: 'dup', scope: 'global', content: '共享约定', updatedAt: 2 }],
+      },
+    )
+    expect(built.text).toBe('## Project\n- 共享约定')
+    expect(built.memoryIds).toEqual(['core'])
+    expect(built.dropped).toBe(0)
   })
 
   it('忽略已被取代的条目（M10-01）', () => {
