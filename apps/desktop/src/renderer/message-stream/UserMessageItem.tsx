@@ -503,7 +503,7 @@ export function UserMessage({
       ) : (
         <div
           data-testid="user-turn-hover"
-          className="group/user-turn flex w-full max-w-[78%] flex-col items-stretch"
+          className="group/user-turn flex w-fit max-w-[78%] flex-col items-stretch"
         >
           <div
             data-message-id={message.messageId}

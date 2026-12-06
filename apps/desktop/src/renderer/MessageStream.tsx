@@ -73,6 +73,7 @@ import {
   propsEqualExceptLive,
   resolveAgentDisplay,
   sameViewExceptLive,
+  scopeItemsByRun,
   turnFooters,
   turnFootersFor,
   turnItems,
@@ -601,12 +602,12 @@ export function MessageStream({
   }, [viewRunOrder, viewRuns, viewMessages, agents, i18n.language, t])
   const liveSwitch = useMemo(() => {
     if (!view || view.runOrder.length <= 1 || live.length === 0) return undefined
-    const firstLive = live[0]
-    if (!firstLive) return undefined
+    const firstLive = live.find((entry) => isRootStreamLive(entry, view.runs))
+    if (firstLive === undefined) return undefined
     const runIdx = view.runOrder.indexOf(firstLive.runId)
     if (runIdx > 0 && !messages.some((m) => m.runId === firstLive.runId)) {
       const run = view.runs[firstLive.runId]
-      if (run) {
+      if (run !== undefined && run.parentRunId === undefined) {
         const { displayName } = resolveAgentDisplay(run, agents, i18n.language, t)
         return {
           name: displayName ?? run.agent.id,
@@ -652,9 +653,18 @@ export function MessageStream({
     () => (view ? restoresByMessage(view) : NO_RESTORES),
     [viewRestores, viewMessages],
   )
-  const viewPlans = view?.plans
-  const viewLoops = view?.reviewLoops
-  const viewPipelines = view?.pipelineRuns
+  const viewPlans = useMemo(
+    () => scopeItemsByRun(view?.plans, scopedRunId),
+    [view?.plans, scopedRunId],
+  )
+  const viewLoops = useMemo(
+    () => scopeItemsByRun(view?.reviewLoops, scopedRunId),
+    [view?.reviewLoops, scopedRunId],
+  )
+  const viewPipelines = useMemo(
+    () => scopeItemsByRun(view?.pipelineRuns, scopedRunId),
+    [view?.pipelineRuns, scopedRunId],
+  )
   const plansByTurn = useMemo(() => byTurn(viewPlans), [viewPlans])
   const loopsByTurn = useMemo(() => byTurn(viewLoops), [viewLoops])
   const pipelinesByTurn = useMemo(() => byTurn(viewPipelines), [viewPipelines])
@@ -797,7 +807,8 @@ export function MessageStream({
                   turnCount={turns.size}
                   toolsFollow={toolsFollow}
                 />
-                {lastOfTurn &&
+                {scopedRunId === undefined &&
+                  lastOfTurn &&
                   message.turnId !== undefined &&
                   (endedGoalsByTurn.get(message.turnId) ?? NONE).map((goal) => (
                     <li key={`goal-${goal.goalId}`} className="list-none">
@@ -882,7 +893,8 @@ export function MessageStream({
                 onOpenStructuredDetail={openStructuredDetail}
                 onOpenRun={openRun}
               />
-              {lastOfTurn &&
+              {scopedRunId === undefined &&
+                lastOfTurn &&
                 lastMsg.turnId !== undefined &&
                 (endedGoalsByTurn.get(lastMsg.turnId) ?? NONE).map((goal) => (
                   <li key={`goal-${goal.goalId}`} className="list-none">
@@ -892,21 +904,21 @@ export function MessageStream({
             </Fragment>
           )
         })}
-        {view?.plans
+        {viewPlans
           .filter((plan) => !anchored.has(plan.planId))
           .map((plan) => (
             <li key={plan.planId} className="list-none">
               <PlanSummaryCard plan={plan} onOpen={openPlan} />
             </li>
           ))}
-        {(view?.reviewLoops ?? [])
+        {viewLoops
           .filter((loop) => !anchoredLoops.has(loop.reviewId))
           .map((loop) => (
             <li key={loop.reviewId} className="list-none">
               <ReviewLoopCard loop={loop} onOpenDetail={openStructuredDetail} />
             </li>
           ))}
-        {(view?.pipelineRuns ?? [])
+        {viewPipelines
           .filter((pipeline) => !anchoredPipelines.has(pipeline.pipelineId))
           .map((pipeline) => (
             <li key={pipeline.pipelineId} className="list-none">

@@ -77,6 +77,84 @@ describe('turnFooters（M2-03）', () => {
   })
 })
 
+describe('本轮变更卡片', () => {
+  const turnChange = {
+    changeId: 'c1',
+    path: 'apps/desktop/e2e/memory-real-model.spec.ts',
+    kind: 'create' as const,
+    status: 'pending' as const,
+    turnId: 't1',
+    hunks: [],
+    added: 130,
+    removed: 4,
+    createdAt: 1,
+  }
+
+  const renderWithChanges = (stream: SessionView) => {
+    const store = createStore<Record<string, unknown>>(() => ({
+      activeSessionId: 's1',
+      awaitingTurn: {},
+      approvals: {},
+      changes: { s1: [turnChange] },
+      views: { s1: stream },
+      agents: [],
+      projects: [],
+      settings: { providers: [] },
+      sendPrompt: vi.fn(),
+      editMessage: vi.fn(async () => true),
+      regenerate: vi.fn(async () => true),
+      deleteTurn: vi.fn(async () => true),
+    })) as unknown as SessionStore
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider store={store}>
+          <MessageStream view={stream} />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+  }
+
+  it('final prose with folded reasoning shows only one 本轮变更 card', () => {
+    renderWithChanges(
+      view([
+        ...START,
+        ev(5, 'message.assistant.completed', {
+          messageId: 'a1',
+          content: text('代码'),
+          model,
+          reasoning: { text: '想一想', providerId: 'fake' },
+        }),
+        ev(6, 'turn.completed', { durationMs: 10 }),
+      ]),
+    )
+    expect(screen.getAllByRole('region', { name: '本轮变更' })).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: '重新生成' })).toHaveLength(1)
+  })
+
+  it('final prose with tools in a following activity group still shows one card', () => {
+    renderWithChanges(
+      view([
+        ...START,
+        ev(5, 'message.assistant.completed', {
+          messageId: 'a1',
+          content: text('先检查'),
+          model,
+          toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
+        }),
+        ev(6, 'tool.requested', { toolCallId: 'tc1', name: 'read_file', input: { path: 'a.ts' } }),
+        ev(7, 'tool.completed', {
+          toolCallId: 'tc1',
+          output: text('ok'),
+          truncated: false,
+          durationMs: 50,
+        }),
+        ev(8, 'turn.completed', { durationMs: 100 }),
+      ]),
+    )
+    expect(screen.getAllByRole('region', { name: '本轮变更' })).toHaveLength(1)
+  })
+})
+
 describe('助手结构化审查结果', () => {
   it('把审查 JSON 渲染为判定卡片而不是 Markdown 代码块', () => {
     const store = createStore<Record<string, unknown>>(() => ({
@@ -1285,6 +1363,86 @@ describe('MessageStream Agent 标记', () => {
       },
     } as unknown as SessionView
     renderStream(first, [])
+    expect(screen.queryByText(/已切换到/)).toBeNull()
+  })
+
+  it('does not show a switch divider while a delegated child run is streaming', () => {
+    const explorerAgent = {
+      agentId: 'builtin.explorer',
+      name: { 'zh-CN': '代码探索员', 'en-US': 'Explorer' },
+      description: {},
+      version: 1,
+      status: 'published',
+      source: 'builtin',
+      archived: false,
+      hasDraft: false,
+      modelMode: 'inherit',
+      updatedAt: 1,
+    }
+    const delegating = {
+      ...base,
+      runs: {
+        r1: {
+          runId: 'r1',
+          agent: agent('builtin.coder', 1),
+          turn: { turnId: 't1', status: 'running' },
+        },
+        child1: {
+          runId: 'child1',
+          parentRunId: 'r1',
+          agent: agent('builtin.explorer', 1),
+        },
+      },
+      runOrder: ['r1', 'child1'],
+      messages: [
+        user('u1', 'r1', 't1', 1),
+        assistant('a1', 'r1', 't1', 2, {
+          content: [],
+          toolCalls: [
+            {
+              id: 'tc1',
+              name: 'delegate',
+              input: { agent: 'builtin.explorer', task: '定位 M10-02 接线点' },
+            },
+          ],
+        }),
+      ],
+      tools: {
+        tc1: {
+          toolCallId: 'tc1',
+          name: 'delegate',
+          status: 'running',
+          input: { agent: 'builtin.explorer', task: '定位 M10-02 接线点' },
+        },
+      },
+      delegations: [
+        {
+          childRunId: 'child1',
+          parentRunId: 'r1',
+          agent: agent('builtin.explorer', 1),
+          task: '定位 M10-02 接线点',
+          workspace: 'shared',
+          workspacePath: '/w',
+          budget: undefined,
+          turnId: 't1',
+          createdAt: 1,
+          completed: undefined,
+        },
+      ],
+      live: {
+        lc1: {
+          messageId: 'lc1',
+          runId: 'child1',
+          turnId: 'ct1',
+          text: '',
+          reasoning: '正在探索',
+          lastDeltaSeq: 10,
+          startedAt: 5,
+        },
+      },
+    } as unknown as SessionView
+    renderStream(delegating, [explorerAgent])
+    expect(screen.getByText(/代码探索员/)).toBeTruthy()
     expect(screen.queryByText(/已切换到/)).toBeNull()
   })
 })
