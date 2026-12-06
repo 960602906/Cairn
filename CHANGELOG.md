@@ -5,6 +5,27 @@
 
 ## [Unreleased]
 
+## [0.1.13] - 2026-12-06
+
+### Added
+
+- 自动修复任务可在右侧工作台「自动修复」标签中查看：修复会话不再出现在会话侧栏，从活动中心或后台任务打开时停留在项目主会话，标签内显示修复进度与对话流，并按需订阅修复会话事件。
+  Auto-fix jobs can be inspected in the workbench's "自动修复" tab: repair sessions stay out of the sidebar, opening one from Activity or background tasks keeps the project's main session in place, and the tab shows progress plus the repair conversation via on-demand session subscription.
+
+### Changed
+
+- 子 Agent 对话改版：主对话只保留根运行的消息，委派工具行显示目标 Agent 的头像与名称，右侧「子 Agent」面板以独立对话流展示子运行；协调者被鼓励把约一半可并行的独立工作委派出去。
+  Redesigned delegated sub-agent conversations: the main chat keeps only root-run messages, delegate tool rows show the target agent's avatar and name, and the right-side sub-agent panel renders the child run as its own stream; coordinator prompts now target delegating roughly half of suitable independent work.
+- 默认放开权限与沙箱：新会话默认使用「完全访问」权限、不启用操作系统命令沙箱并允许公网访问；仍保留显式的只读/工作区写入与网络策略。升级前未改过沙箱三项默认值的安装会迁移到新默认，显式设置过非默认组合的保持不变。
+  Opened up the product defaults: new sessions start with full-access permissions, no OS command sandbox, and internet access, while explicit read-only/workspace-write and network policies remain available. Installs still on the legacy factory sandbox triple migrate to the new defaults; explicit non-default combinations are preserved.
+- 回合中间的助手说明文字与思考过程折叠进默认收起的活动分组，主对话只保留本轮最终结论。
+  Mid-turn assistant prose and reasoning now fold into the default-collapsed activity group, leaving only the turn's final conclusion in the main stream.
+
+### Fixed
+
+- 停止监视时，排队中、运行中与已推送的自动修复任务会一并结束，不再显示为进行中；服务启动时也会清理已禁用监视遗留的任务。
+  Stopping a watch now settles queued, running, and pushed auto-fix jobs instead of leaving them marked as running; stale jobs for disabled watches are reconciled when the service starts.
+
 ## [0.1.12] - 2026-12-05
 
 ### Added
@@ -951,7 +972,8 @@ Beta 版本。Windows x64、macOS arm64/x64 与 Linux x64 的发布产物需通�
 - 单实例锁在打开数据库之前获取，避免两个实例同时写入。
 - 诊断包导出前统一脱敏用户目录、API Key 与令牌。
 
-[Unreleased]: https://github.com/960602906/Cairn/compare/v0.1.12...HEAD
+[Unreleased]: https://github.com/960602906/Cairn/compare/v0.1.13...HEAD
+[0.1.13]: https://github.com/960602906/Cairn/releases/tag/v0.1.13
 [0.1.12]: https://github.com/960602906/Cairn/releases/tag/v0.1.12
 [0.1.11]: https://github.com/960602906/Cairn/releases/tag/v0.1.11
 [0.1.10]: https://github.com/960602906/Cairn/releases/tag/v0.1.10
