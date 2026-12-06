@@ -119,8 +119,9 @@ export function sessionAutoFixHandoffs(
       })
     }
   }
+  const entries = [...earliestByPr.values()].sort((a, b) => a.requestedAt - b.requestedAt)
   const handoffs: SessionAutoFixHandoff[] = []
-  for (const entry of earliestByPr.values()) {
+  for (const entry of entries) {
     const watch = findWatchForHandoff(entry, watches, projectPath)
     handoffs.push({
       key: watch?.watchId ?? `${entry.repo}#${entry.prNumber}`,
@@ -129,23 +130,7 @@ export function sessionAutoFixHandoffs(
       prNumber: entry.prNumber,
     })
   }
-  return handoffs.sort((a, b) => {
-    const toolA = Object.values(view.tools ?? {}).find(
-      (tool) =>
-        isSuccessfulWatchTool(tool) &&
-        tool.turnId === a.turnId &&
-        parseWatchPullRequestInput(tool.input)?.repo === a.repo &&
-        parseWatchPullRequestInput(tool.input)?.prNumber === a.prNumber,
-    )
-    const toolB = Object.values(view.tools ?? {}).find(
-      (tool) =>
-        isSuccessfulWatchTool(tool) &&
-        tool.turnId === b.turnId &&
-        parseWatchPullRequestInput(tool.input)?.repo === b.repo &&
-        parseWatchPullRequestInput(tool.input)?.prNumber === b.prNumber,
-    )
-    return (toolA?.requestedAt ?? 0) - (toolB?.requestedAt ?? 0)
-  })
+  return handoffs
 }
 
 /** 本会话已开启监视、尚无运行中修复任务的后台 PR 监视。 */

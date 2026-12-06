@@ -547,6 +547,50 @@ describe('BackgroundTasksPanel', () => {
     expect(screen.getByText('private-repo:feat/ssh')).toBeTruthy()
   })
 
+  it('opens branch auto-fix watches without session or pr number', async () => {
+    const user = userEvent.setup()
+    const { onOpenPanel } = setup({
+      view: {
+        info: { projectPath: 'C:\\work\\priv' },
+        delegations: [],
+      } as unknown as SessionView,
+      autoFix: {
+        paused: false,
+        watches: [
+          {
+            watchId: 'w-git',
+            repo: 'private-repo',
+            branch: 'feat/ssh',
+            forge: 'git',
+            projectPath: 'C:\\work\\priv',
+            triggers: ['conflict'],
+            maxAttempts: 3,
+            enabled: true,
+            attempts: 0,
+            createdAt: 1_000,
+          },
+        ],
+        jobs: [
+          {
+            jobId: 'j-git',
+            watchId: 'w-git',
+            trigger: 'conflict',
+            signature: 'sig',
+            status: 'queued',
+            attempt: 1,
+            createdAt: 1_000,
+            updatedAt: 2_000,
+          },
+        ],
+      },
+    })
+    await user.click(screen.getByText('private-repo:feat/ssh'))
+    expect(onOpenPanel).toHaveBeenCalledWith('autofix', {
+      autoFixWatchId: 'w-git',
+      autoFixRepo: 'private-repo',
+    })
+  })
+
   it('handles backgroundTaskTitle fallbacks, stderr styling, and multi-item sorting', async () => {
     expect(
       backgroundTaskTitle({

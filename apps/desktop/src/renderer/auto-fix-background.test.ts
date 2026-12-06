@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { AutoFixJob, PullRequestWatch } from '@cairn/protocol'
 import {
   autoFixJobRunning,
+  autoFixTone,
   groupAutoFixJobs,
   groupAutoFixJobsForActivity,
   pickAutoFixJob,
@@ -31,6 +32,20 @@ const job = (
   createdAt: patch.attempt * 1_000,
   updatedAt: patch.attempt * 1_000 + 500,
   ...patch,
+})
+
+describe('autoFixTone', () => {
+  it('maps display statuses to badge classes', () => {
+    expect(autoFixTone('watch_stopped')).toContain('bg-sunk')
+    expect(autoFixTone('watching')).toContain('bg-sunk2')
+    expect(autoFixTone('passed')).toContain('bg-ok-soft')
+    expect(autoFixTone('failed')).toContain('bg-danger-soft')
+    expect(autoFixTone('gave_up')).toContain('bg-danger-soft')
+    expect(autoFixTone('cancelled')).toContain('bg-sunk')
+    expect(autoFixTone('queued')).toContain('bg-sunk2')
+    expect(autoFixTone('running')).toContain('bg-accent-soft')
+    expect(autoFixTone('pushed')).toContain('bg-accent-soft')
+  })
 })
 
 describe('watchTitle', () => {
