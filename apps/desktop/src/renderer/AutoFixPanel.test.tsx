@@ -200,6 +200,52 @@ describe('AutoFixPanel', () => {
     expect(screen.getByText('未选择自动修复')).toBeTruthy()
   })
 
+  it('shows a waiting state when only a watch is selected', () => {
+    const store = createSessionStore({
+      request: vi.fn(async () => undefined),
+      on: () => () => {},
+      ready: async () => {},
+    } as unknown as MainApi)
+    store.setState({
+      autofix: {
+        paused: false,
+        watches: [
+          {
+            watchId: 'w1',
+            repo: 'o/r',
+            prNumber: 12,
+            projectPath: '/w',
+            triggers: ['ci'],
+            maxAttempts: 3,
+            enabled: true,
+            attempts: 0,
+            createdAt: 1,
+          },
+        ],
+        jobs: [],
+      },
+    })
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider store={store}>
+          <AutoFixPanel
+            sessionId="host"
+            view={undefined}
+            status="idle"
+            active
+            selectedAutoFixWatchId="w1"
+            selectedPlanId={undefined}
+            selectedChangeSetId={undefined}
+            selectedRunId={undefined}
+            onOpenPanel={vi.fn()}
+          />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    expect(screen.getByText('监视中')).toBeTruthy()
+    expect(screen.getByText(/正在监视该 PR/)).toBeTruthy()
+  })
+
   it('shows empty state and opens change sets from the header', async () => {
     const onOpenPanel = vi.fn()
     const store = createSessionStore({

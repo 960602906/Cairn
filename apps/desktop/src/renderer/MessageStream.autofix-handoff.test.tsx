@@ -1,0 +1,116 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { I18nextProvider } from 'react-i18next'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createSessionView, type SessionView, type ToolCallView } from '@cairn/core'
+import { createI18n } from '@cairn/i18n'
+import { WATCH_PULL_REQUEST_TOOL_NAME } from './auto-fix-handoff.js'
+import { MessageStream } from './MessageStream.js'
+import { createStore } from 'zustand/vanilla'
+import type { SessionStore } from './session-store.js'
+import { SessionStoreProvider } from './store-context.js'
+
+const i18n = createI18n('zh-CN')
+
+const watchTool: ToolCallView = {
+  toolCallId: 'tc-watch',
+  runId: 'r1',
+  turnId: 't1',
+  name: WATCH_PULL_REQUEST_TOOL_NAME,
+  input: { repo: '960602906/Cairn', prNumber: 409 },
+  status: 'completed',
+  requestedAt: 10,
+  output: [{ type: 'text', text: 'ok' }],
+  display: undefined,
+  sandbox: undefined,
+  truncated: false,
+  error: undefined,
+  cancelReason: undefined,
+  durationMs: 5,
+}
+
+const makeView = (): SessionView => {
+  const base = createSessionView('s1')
+  return {
+    ...base,
+    info: base.info === undefined ? base.info : { ...base.info, projectPath: '/w/cairn' },
+    tools: { 'tc-watch': watchTool },
+    messages: [
+      {
+        messageId: 'u1',
+        role: 'user',
+        runId: 'r1',
+        turnId: 't1',
+        seq: 1,
+        ts: 1,
+        content: [{ type: 'text', text: '修下 PR' }],
+      },
+      {
+        messageId: 'a1',
+        role: 'assistant',
+        runId: 'r1',
+        turnId: 't1',
+        seq: 2,
+        ts: 2,
+        content: [{ type: 'text', text: '已交给后台' }],
+        toolCalls: [{ id: 'tc-watch', name: WATCH_PULL_REQUEST_TOOL_NAME, input: watchTool.input }],
+        incomplete: false,
+        reasoning: undefined,
+        model: { providerId: 'p', modelId: 'm' },
+      },
+    ],
+  } as SessionView
+}
+
+const storeWithAutofix = () => {
+  const store = createStore<Record<string, unknown>>(() => ({
+    autofix: {
+      paused: false,
+      watches: [
+        {
+          watchId: 'w1',
+          repo: '960602906/Cairn',
+          prNumber: 409,
+          projectPath: '/w/cairn',
+          triggers: ['ci'],
+          maxAttempts: 3,
+          enabled: true,
+          attempts: 0,
+          createdAt: 1,
+        },
+      ],
+      jobs: [],
+    },
+    projects: [],
+    pathsExist: undefined,
+    agents: [],
+    approvals: {},
+    changes: { s1: [] },
+    activeSessionId: 's1',
+    awaitingTurn: {},
+  })) as unknown as SessionStore
+  return store
+}
+
+afterEach(cleanup)
+
+describe('MessageStream auto-fix handoff card', () => {
+  it('shows the handoff card and opens the sidebar callback', () => {
+    const onOpenAutoFix = vi.fn()
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreProvider store={storeWithAutofix()}>
+          <MessageStream view={makeView()} onOpenAutoFix={onOpenAutoFix} />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    expect(screen.getByText('自动修复')).toBeTruthy()
+    expect(screen.getByText('960602906/Cairn#409')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /960602906\/Cairn#409/ }))
+    expect(onOpenAutoFix).toHaveBeenCalledWith({
+      watchId: 'w1',
+      jobId: undefined,
+      sessionId: undefined,
+    })
+  })
+})

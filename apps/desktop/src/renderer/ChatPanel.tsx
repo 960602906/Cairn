@@ -19,6 +19,7 @@ import { QuestionList } from './QuestionCard.js'
 import { TurnRail } from './Checkpoints.js'
 import { Composer } from './Composer.js'
 import { pickAutoFixSessionId } from './AutoFixPanel.js'
+import { pickLatestJobForWatch } from './auto-fix-background.js'
 import { pickDelegationRunId } from './DelegationPanel.js'
 import { totals, turnEntries, type FileDiffMode } from './file-changes.js'
 import { FindBar } from './FindBar.js'
@@ -117,6 +118,7 @@ export function ChatPanel({
   const [selectedRunId, setSelectedRunId] = useState<string | undefined>()
   const [selectedAutoFixSessionId, setSelectedAutoFixSessionId] = useState<string | undefined>()
   const [selectedAutoFixJobId, setSelectedAutoFixJobId] = useState<string | undefined>()
+  const [selectedAutoFixWatchId, setSelectedAutoFixWatchId] = useState<string | undefined>()
   const [selectedChangeSetSessionId, setSelectedChangeSetSessionId] = useState<string | undefined>()
   const autofixJobs = useSessionStore((s) => s.autofix?.jobs)
   /** 从消息里的路径打开文件时要定位的行号；按路径记住，换标签时仍生效。 */
@@ -176,12 +178,19 @@ export function ChatPanel({
         setSelectedRunId((current) => pickDelegationRunId(delegations, target?.runId ?? current))
       }
       if (next === 'autofix') {
+        setSelectedAutoFixWatchId(target?.autoFixWatchId)
+        const jobFromWatch =
+          target?.autoFixWatchId === undefined
+            ? undefined
+            : pickLatestJobForWatch(autofixJobs ?? [], target.autoFixWatchId)
+        const jobId = target?.autoFixJobId ?? jobFromWatch?.jobId
         const sessionId = pickAutoFixSessionId(autofixJobs, {
-          sessionId: target?.autoFixSessionId,
-          jobId: target?.autoFixJobId,
+          sessionId: target?.autoFixSessionId ?? jobFromWatch?.sessionId,
+          jobId,
+          watchId: target?.autoFixWatchId,
         })
         setSelectedAutoFixSessionId(sessionId)
-        setSelectedAutoFixJobId(target?.autoFixJobId)
+        setSelectedAutoFixJobId(jobId)
       }
       if (next === 'result') setStructuredPayload(target?.structuredPayload)
       activateTab(next)
@@ -343,6 +352,7 @@ export function ChatPanel({
     setSelectedRunId(undefined)
     setSelectedAutoFixSessionId(undefined)
     setSelectedAutoFixJobId(undefined)
+    setSelectedAutoFixWatchId(undefined)
     setSelectedChangeSetSessionId(undefined)
     setStructuredPayload(undefined)
     setFileModes({})
@@ -550,6 +560,24 @@ export function ChatPanel({
                   openPanel('diff', changeSetId === undefined ? {} : { changeSetId })
                 }
                 onOpenPlan={(planId) => openPanel('plan', { planId })}
+                onOpenAutoFix={(target) =>
+                  openPanel('autofix', {
+                    ...(target.watchId === undefined ? {} : { autoFixWatchId: target.watchId }),
+                    ...(target.jobId === undefined ? {} : { autoFixJobId: target.jobId }),
+                    ...(target.sessionId === undefined
+                      ? {}
+                      : { autoFixSessionId: target.sessionId }),
+                  })
+                }
+                autoFixSidebar={
+                  panel === 'autofix' && panelOpen
+                    ? {
+                        watchId: selectedAutoFixWatchId,
+                        jobId: selectedAutoFixJobId,
+                        sessionId: selectedAutoFixSessionId,
+                      }
+                    : undefined
+                }
                 onOpenRun={(runId) => openPanel('delegation', { runId })}
                 onOpenGoal={() => openPanel('goal')}
                 onOpenFile={openFile}
@@ -641,6 +669,7 @@ export function ChatPanel({
           selectedRunId={selectedRunId}
           selectedAutoFixSessionId={selectedAutoFixSessionId}
           selectedAutoFixJobId={selectedAutoFixJobId}
+          selectedAutoFixWatchId={selectedAutoFixWatchId}
           selectedChangeSetSessionId={selectedChangeSetSessionId}
           structuredPayload={structuredPayload}
           onSelectChangeSet={setSelectedChangeSetId}

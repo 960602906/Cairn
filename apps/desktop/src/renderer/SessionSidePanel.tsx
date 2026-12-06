@@ -66,6 +66,7 @@ export function SessionSidePanel({
   selectedRunId,
   selectedAutoFixSessionId,
   selectedAutoFixJobId,
+  selectedAutoFixWatchId,
   selectedChangeSetSessionId,
   structuredPayload,
   onSelectChangeSet,
@@ -96,6 +97,7 @@ export function SessionSidePanel({
   readonly selectedRunId?: string | undefined
   readonly selectedAutoFixSessionId?: string | undefined
   readonly selectedAutoFixJobId?: string | undefined
+  readonly selectedAutoFixWatchId?: string | undefined
   readonly selectedChangeSetSessionId?: string | undefined
   /** 对话列打开的结构化结果详情。 */
   readonly structuredPayload?: StructuredPayload | undefined
@@ -504,6 +506,7 @@ export function SessionSidePanel({
               selectedRunId={selectedRunId}
               selectedAutoFixSessionId={selectedAutoFixSessionId}
               selectedAutoFixJobId={selectedAutoFixJobId}
+              selectedAutoFixWatchId={selectedAutoFixWatchId}
               selectedChangeSetSessionId={selectedChangeSetSessionId}
               structuredPayload={structuredPayload}
               onOpenPanel={onOpenPanel}
@@ -549,6 +552,7 @@ export function SessionSidePanel({
                 selectedRunId={selectedRunId}
                 selectedAutoFixSessionId={selectedAutoFixSessionId}
                 selectedAutoFixJobId={selectedAutoFixJobId}
+                selectedAutoFixWatchId={selectedAutoFixWatchId}
                 selectedChangeSetSessionId={selectedChangeSetSessionId}
                 structuredPayload={structuredPayload}
                 onOpenPanel={onOpenPanel}

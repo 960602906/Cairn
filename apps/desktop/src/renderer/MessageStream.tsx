@@ -34,6 +34,12 @@ import { translateError, type I18nInstance, type TFunction } from '@cairn/i18n'
 import { isAgentDraftRef, type AgentSummary, type ErrorInfo } from '@cairn/protocol'
 import { RestoreMarks, restoresByMessage } from './Checkpoints.js'
 import { PipelineCard } from './PipelineCard.js'
+import { AutoFixHandoffTurnCards, type AutoFixSidebarSelection } from './AutoFixHandoffCard.js'
+import {
+  sessionAutoFixHandoffs,
+  type AutoFixHandoffTarget,
+  type SessionAutoFixHandoff,
+} from './auto-fix-handoff.js'
 import { PlanSummaryCard } from './PlanCard.js'
 import { ReviewLoopCard } from './ReviewLoopCard.js'
 import { RunningIndicator } from './RunningIndicator.js'
@@ -150,12 +156,16 @@ function Message({
   plans,
   reviewLoops,
   pipelines,
+  autoFixHandoffs,
+  projectPath,
+  autoFixSidebar,
   continued,
   restores,
   compacted,
   omitted,
   entering,
   onOpenPlan,
+  onOpenAutoFix,
   onOpenChanges,
   resolvePaths,
   onOpenFile,
@@ -175,12 +185,16 @@ function Message({
   readonly plans: readonly PlanView[]
   readonly reviewLoops: readonly ReviewLoopView[]
   readonly pipelines: readonly PipelineView[]
+  readonly autoFixHandoffs: readonly SessionAutoFixHandoff[]
+  readonly projectPath: string | undefined
+  readonly autoFixSidebar: AutoFixSidebarSelection | undefined
   readonly restores: readonly RestoreView[] | undefined
   readonly continued: boolean
   readonly compacted: boolean
   readonly omitted: boolean
   readonly entering: boolean
   readonly onOpenPlan: (planId: string) => void
+  readonly onOpenAutoFix: (target: AutoFixHandoffTarget) => void
   readonly onOpenChanges?: ((changeSetId?: string) => void) | undefined
   readonly resolvePaths?:
     ((paths: readonly string[]) => Promise<ReadonlyMap<string, string>>) | undefined
@@ -246,6 +260,12 @@ function Message({
             onOpenDetail={onOpenStructuredDetail}
           />
         ))}
+        <AutoFixHandoffTurnCards
+          handoffs={autoFixHandoffs}
+          projectPath={projectPath}
+          sidebarSelection={autoFixSidebar}
+          onOpen={onOpenAutoFix}
+        />
       </li>
     )
   }
@@ -273,10 +293,14 @@ function Message({
         plans={plans}
         reviewLoops={reviewLoops}
         pipelines={pipelines}
+        autoFixHandoffs={autoFixHandoffs}
+        projectPath={projectPath}
+        autoFixSidebar={autoFixSidebar}
         restores={restores}
         turnNumber={turnNumber}
         turnCount={turnCount}
         onOpenPlan={onOpenPlan}
+        onOpenAutoFix={onOpenAutoFix}
         onOpenChanges={onOpenChanges}
         onOpenFile={onOpenFile}
         onOpenStructuredDetail={onOpenStructuredDetail}
@@ -301,6 +325,9 @@ function ActivityGroupItem({
   plans,
   reviewLoops,
   pipelines,
+  autoFixHandoffs,
+  projectPath,
+  autoFixSidebar,
   continued,
   restores,
   compacted,
@@ -309,6 +336,7 @@ function ActivityGroupItem({
   turnNumber,
   turnCount,
   onOpenPlan,
+  onOpenAutoFix,
   onOpenChanges,
   resolvePaths,
   onOpenFile,
@@ -331,6 +359,9 @@ function ActivityGroupItem({
   readonly plans: readonly PlanView[]
   readonly reviewLoops: readonly ReviewLoopView[]
   readonly pipelines: readonly PipelineView[]
+  readonly autoFixHandoffs: readonly SessionAutoFixHandoff[]
+  readonly projectPath: string | undefined
+  readonly autoFixSidebar: AutoFixSidebarSelection | undefined
   readonly continued: boolean
   readonly restores: readonly RestoreView[] | undefined
   readonly compacted: boolean
@@ -339,6 +370,7 @@ function ActivityGroupItem({
   readonly turnNumber: number | undefined
   readonly turnCount: number
   readonly onOpenPlan: (planId: string) => void
+  readonly onOpenAutoFix: (target: AutoFixHandoffTarget) => void
   readonly onOpenChanges?: ((changeSetId?: string) => void) | undefined
   readonly resolvePaths?:
     ((paths: readonly string[]) => Promise<ReadonlyMap<string, string>>) | undefined
@@ -385,10 +417,14 @@ function ActivityGroupItem({
         plans={plans}
         reviewLoops={reviewLoops}
         pipelines={pipelines}
+        autoFixHandoffs={autoFixHandoffs}
+        projectPath={projectPath}
+        autoFixSidebar={autoFixSidebar}
         restores={restores}
         turnNumber={turnNumber}
         turnCount={turnCount}
         onOpenPlan={onOpenPlan}
+        onOpenAutoFix={onOpenAutoFix}
         onOpenChanges={onOpenChanges}
         onOpenFile={onOpenFile}
         onOpenStructuredDetail={onOpenStructuredDetail}
@@ -479,9 +515,12 @@ function turnOutcome(view: SessionView, t: TFunction, i18n: I18nInstance): React
   return t('turn.failed', { reason: translateError(i18n, turn.error ?? { code: 'unknown' }) })
 }
 
+const noopAutoFix = () => undefined
+
 export function MessageStream({
   view,
   onOpenPlan,
+  onOpenAutoFix,
   onOpenChanges,
   sessionId,
   onContinue,
@@ -489,10 +528,12 @@ export function MessageStream({
   onOpenRun,
   onOpenGoal,
   onOpenStructuredDetail,
+  autoFixSidebar,
   scopedRunId,
 }: {
   readonly view: SessionView | undefined
   readonly onOpenPlan?: ((planId: string) => void) | undefined
+  readonly onOpenAutoFix?: ((target: AutoFixHandoffTarget) => void) | undefined
   readonly onOpenChanges?: ((changeSetId?: string) => void) | undefined
   readonly onOpenGoal?: (() => void) | undefined
   /** 点主对话里的 `delegate` 行时，在右侧打开对应子运行。 */
@@ -503,9 +544,11 @@ export function MessageStream({
   readonly onContinue?: ((prompt: string) => void) | undefined
   readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
   readonly onOpenStructuredDetail?: ((payload: StructuredPayload) => void) | undefined
+  readonly autoFixSidebar?: AutoFixSidebarSelection | undefined
 }) {
   const { t, i18n } = useTranslation('session')
   const openPlan = useStableCallback(onOpenPlan) ?? noopPlan
+  const openAutoFix = useStableCallback(onOpenAutoFix) ?? noopAutoFix
   const openChanges = useStableCallback(onOpenChanges)
   const openFile = useStableCallback(onOpenFile)
   const openGoal = useStableCallback(onOpenGoal)
@@ -674,6 +717,13 @@ export function MessageStream({
   const plansByTurn = useMemo(() => byTurn(viewPlans), [viewPlans])
   const loopsByTurn = useMemo(() => byTurn(viewLoops), [viewLoops])
   const pipelinesByTurn = useMemo(() => byTurn(viewPipelines), [viewPipelines])
+  const autofix = useSessionStore((state) => state.autofix)
+  const projectPath = view?.info?.projectPath
+  const viewHandoffs = useMemo(
+    () => (view === undefined ? [] : sessionAutoFixHandoffs(view, autofix)),
+    [view, autofix],
+  )
+  const handoffsByTurn = useMemo(() => byTurn(viewHandoffs), [viewHandoffs])
   const messageTurnIds = useMemo(
     () => new Set(messages.map((message) => message.turnId)),
     [messages],
@@ -706,6 +756,15 @@ export function MessageStream({
           .map((pipeline) => pipeline.pipelineId),
       ),
     [viewPipelines, messageTurnIds],
+  )
+  const anchoredHandoffs = useMemo(
+    () =>
+      new Set(
+        viewHandoffs
+          .filter((handoff) => messageTurnIds.has(handoff.turnId))
+          .map((handoff) => handoff.key),
+      ),
+    [viewHandoffs, messageTurnIds],
   )
   const endedGoalsByTurn = useMemo(() => {
     const map = new Map<string, GoalView[]>()
@@ -798,12 +857,16 @@ export function MessageStream({
                   plans={turnItems(plansByTurn, lastOfTurn, message.turnId)}
                   reviewLoops={turnItems(loopsByTurn, lastOfTurn, message.turnId)}
                   pipelines={turnItems(pipelinesByTurn, lastOfTurn, message.turnId)}
+                  autoFixHandoffs={turnItems(handoffsByTurn, lastOfTurn, message.turnId)}
+                  projectPath={projectPath}
+                  autoFixSidebar={autoFixSidebar}
                   continued={continues(messages[item.index - 1], message)}
                   restores={toolsFollow ? undefined : restores.get(message.messageId)}
                   compacted={markBetween(previous, message.seq, view.compaction)}
                   omitted={markBetween(previous, message.seq, view.toolOutputOmitted)}
                   entering={enteringIds.has(message.messageId)}
                   onOpenPlan={openPlan}
+                  onOpenAutoFix={openAutoFix}
                   onOpenChanges={openChanges}
                   resolvePaths={resolvePaths}
                   onOpenFile={openFile}
@@ -885,6 +948,9 @@ export function MessageStream({
                 plans={turnItems(plansByTurn, lastOfTurn, lastMsg.turnId)}
                 reviewLoops={turnItems(loopsByTurn, lastOfTurn, lastMsg.turnId)}
                 pipelines={turnItems(pipelinesByTurn, lastOfTurn, lastMsg.turnId)}
+                autoFixHandoffs={turnItems(handoffsByTurn, lastOfTurn, lastMsg.turnId)}
+                projectPath={projectPath}
+                autoFixSidebar={autoFixSidebar}
                 continued={continued}
                 restores={restores.get(lastMsg.messageId)}
                 compacted={compacted}
@@ -893,6 +959,7 @@ export function MessageStream({
                 turnNumber={lastMsg.turnId === undefined ? undefined : turns.get(lastMsg.turnId)}
                 turnCount={turns.size}
                 onOpenPlan={openPlan}
+                onOpenAutoFix={openAutoFix}
                 onOpenChanges={openChanges}
                 resolvePaths={resolvePaths}
                 onOpenFile={openFile}
@@ -933,6 +1000,18 @@ export function MessageStream({
           .map((pipeline) => (
             <li key={pipeline.pipelineId} className="list-none">
               <PipelineCard pipeline={pipeline} onOpenDetail={openStructuredDetail} />
+            </li>
+          ))}
+        {viewHandoffs
+          .filter((handoff) => !anchoredHandoffs.has(handoff.key))
+          .map((handoff) => (
+            <li key={handoff.key} className="list-none">
+              <AutoFixHandoffTurnCards
+                handoffs={[handoff]}
+                projectPath={projectPath}
+                sidebarSelection={autoFixSidebar}
+                onOpen={openAutoFix}
+              />
             </li>
           ))}
         {view?.compaction && afterLast(messages.at(-1)?.seq ?? 0, view.compaction) && (

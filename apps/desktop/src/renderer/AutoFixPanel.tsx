@@ -6,19 +6,11 @@ import { FileDiff, Wrench } from 'lucide-react'
 import { useContext, useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AutoFixJob, PullRequestWatch } from '@cairn/protocol'
-import { pickAutoFixJob, watchTitle } from './auto-fix-background.js'
+import { autoFixTone, pickAutoFixJob, watchTitle } from './auto-fix-background.js'
 import { MessageStream } from './MessageStream.js'
 import type { SessionPanelContext } from './SessionPanels.js'
 import { SessionStoreContext, useSessionStore } from './store-context.js'
 import { cn, PanelEmpty, Spinner } from './ui/index.js'
-
-function autoFixTone(status: AutoFixJob['status']): string {
-  if (status === 'passed') return 'bg-ok-soft text-ok'
-  if (status === 'gave_up' || status === 'failed') return 'bg-danger-soft text-danger'
-  if (status === 'cancelled') return 'bg-sunk text-fg2'
-  if (status === 'queued') return 'bg-sunk2 text-muted'
-  return 'bg-accent-soft text-accent'
-}
 
 function AutoFixHeader({
   job,
@@ -71,10 +63,43 @@ function AutoFixHeader({
   )
 }
 
+function AutoFixWatchWaiting({ watch }: { readonly watch: PullRequestWatch }) {
+  const { t } = useTranslation('session')
+  const label = watchTitle(watch, watch.watchId)
+  return (
+    <section aria-label={t('sidePanel.autofix')} className="flex h-full min-h-0 flex-col">
+      <div className="flex flex-col gap-2 border-b-[0.5px] border-hair px-3 py-3">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <Wrench aria-hidden className="size-4 shrink-0 text-muted" />
+          <h3 className="min-w-0 flex-1 truncate text-ui font-medium text-fg">
+            {t('autofix.handoff.title')} {label}
+          </h3>
+          <span
+            className={cn(
+              'rounded-[5px] px-1.5 py-0.5 text-[11px] font-medium',
+              autoFixTone('watching'),
+            )}
+          >
+            {t('autofix.handoff.status.watching')}
+          </span>
+        </div>
+      </div>
+      <div className="flex flex-1 items-center px-4 py-6">
+        <p className="text-note text-fg2">{t('autofix.panel.waiting')}</p>
+      </div>
+    </section>
+  )
+}
+
 export function pickAutoFixSessionId(
   jobs: readonly AutoFixJob[] | undefined,
-  preferred?: { readonly sessionId?: string | undefined; readonly jobId?: string | undefined },
+  preferred?: {
+    readonly sessionId?: string | undefined
+    readonly jobId?: string | undefined
+    readonly watchId?: string | undefined
+  },
 ): string | undefined {
+  if (preferred?.sessionId !== undefined) return preferred.sessionId
   const job = jobs === undefined ? undefined : pickAutoFixJob(jobs, preferred)
   return job?.sessionId
 }
@@ -82,6 +107,7 @@ export function pickAutoFixSessionId(
 export function AutoFixPanel({
   selectedAutoFixSessionId,
   selectedAutoFixJobId,
+  selectedAutoFixWatchId,
   onOpenPanel,
 }: SessionPanelContext) {
   const { t } = useTranslation('session')
@@ -99,9 +125,13 @@ export function AutoFixPanel({
   const job = pickAutoFixJob(jobs, {
     sessionId: selectedAutoFixSessionId,
     jobId: selectedAutoFixJobId,
+    watchId: selectedAutoFixWatchId,
   })
   const watch =
-    job === undefined ? undefined : autofix?.watches.find((w) => w.watchId === job.watchId)
+    (selectedAutoFixWatchId === undefined
+      ? undefined
+      : autofix?.watches.find((item) => item.watchId === selectedAutoFixWatchId)) ??
+    (job === undefined ? undefined : autofix?.watches.find((w) => w.watchId === job.watchId))
   const changeSetId = useMemo(() => {
     const list = changeSets ?? []
     return list.find((item) => item.status === 'applied')?.changeSetId ?? list[0]?.changeSetId
@@ -114,6 +144,15 @@ export function AutoFixPanel({
       void store.getState().unwatchSession(autoFixSessionId)
     }
   }, [autoFixSessionId, store])
+
+  if (
+    watch !== undefined &&
+    job === undefined &&
+    autoFixSessionId === undefined &&
+    selectedAutoFixWatchId !== undefined
+  ) {
+    return <AutoFixWatchWaiting watch={watch} />
+  }
 
   if (autoFixSessionId === undefined || job === undefined) {
     return (
