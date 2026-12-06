@@ -21,6 +21,10 @@ const entry: MemoryEntry = {
   status: 'active',
   sourceRunId: 'r1',
   sourceAgentId: 'builtin.coder',
+  importance: 0.5,
+  pinned: false,
+  useCount: 0,
+  source: 'remember',
   createdAt: 1_700_000_000_000,
   updatedAt: 1_700_000_000_000,
 }
@@ -28,10 +32,12 @@ const entry: MemoryEntry = {
 const makeStore = (
   updateMemory = vi.fn(async () => true),
   deleteMemory = vi.fn(async () => true),
+  pinMemory = vi.fn(async () => true),
 ) =>
   createStore<Record<string, unknown>>(() => ({
     updateMemory,
     deleteMemory,
+    pinMemory,
   })) as unknown as SessionStore
 
 const wrap = (ui: ReactNode, store = makeStore()) =>
@@ -86,6 +92,44 @@ describe('MemoryEntryCard（M7-04）', () => {
     await user.click(screen.getByRole('button', { name: '编辑' }))
     await user.click(screen.getByRole('button', { name: '保存' }))
     expect(updateMemory).not.toHaveBeenCalled()
+  })
+
+  it('可以钉选与取消钉选（M10-01）', async () => {
+    const pinMemory = vi.fn(async () => true)
+    const onChanged = vi.fn()
+    const user = userEvent.setup()
+    wrap(
+      <MemoryEntryCard entry={entry} onChanged={onChanged} />,
+      makeStore(undefined, undefined, pinMemory),
+    )
+    await user.click(screen.getByRole('button', { name: '钉选' }))
+    await waitFor(() => expect(pinMemory).toHaveBeenCalledWith('m1', true))
+    expect(onChanged).toHaveBeenCalled()
+    expect(screen.getByText('已钉选，裁剪时优先保留')).toBeTruthy()
+  })
+
+  it('已钉选的条目显示标记，可按取消钉选', async () => {
+    const pinMemory = vi.fn(async () => true)
+    wrap(
+      <MemoryEntryCard entry={{ ...entry, pinned: true }} />,
+      makeStore(undefined, undefined, pinMemory),
+    )
+    expect(screen.getByText('已钉选')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: '取消钉选' }))
+    await waitFor(() => expect(pinMemory).toHaveBeenCalledWith('m1', false))
+  })
+
+  it('钉选失败时不提示成功也不刷新', async () => {
+    const pinMemory = vi.fn(async () => false)
+    const onChanged = vi.fn()
+    wrap(
+      <MemoryEntryCard entry={entry} onChanged={onChanged} />,
+      makeStore(undefined, undefined, pinMemory),
+    )
+    await userEvent.click(screen.getByRole('button', { name: '钉选' }))
+    await waitFor(() => expect(pinMemory).toHaveBeenCalledWith('m1', true))
+    expect(onChanged).not.toHaveBeenCalled()
+    expect(screen.queryByText('已钉选，裁剪时优先保留')).toBeNull()
   })
 
   it('删除前确认，并把会话 id 一起交给 store', async () => {

@@ -26,6 +26,13 @@ export function checkMemoryContent(content: string): void {
   }
 }
 
+/** 重要性必须在 0～1 之间（M10-01）；省略时由调用方填默认值。 */
+export function checkMemoryImportance(importance: number): void {
+  if (!Number.isFinite(importance) || importance < 0 || importance > 1) {
+    throw new StorageError(StorageErrorCode.InvalidRecord, { field: 'importance' })
+  }
+}
+
 /** 列表顺序：会话、项目、全局（M7-02 的上下文组装按这个顺序追加）。 */
 export const MEMORY_SCOPE_ORDER: Readonly<Record<MemoryScope, number>> = {
   session: 0,

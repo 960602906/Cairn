@@ -364,6 +364,34 @@ export const MainForHost = defineSide({
       }),
     },
     /**
+     * 按 id 遗忘一条记忆（M10-01，`forget` 工具）。主进程按最新的 Agent 定义再校验范围与归属；
+     * `never`、范围不允许、跨项目/会话或条目不存在时报错，宿主把原因交给模型。
+     */
+    'host.memory.forget': {
+      params: z.object({
+        runId: Id,
+        agent: RunAgentRef,
+        memoryId: Id,
+      }),
+      result: z.object({ memoryId: Id }),
+    },
+    /**
+     * 按 id 更正一条记忆（M10-01，`update_memory` 工具）。主进程新建一条同范围、同归属的生效条目，
+     * 旧条目标记被取代（不再注入）并发布 `memory.accepted`（`origin: correct`）。
+     */
+    'host.memory.update': {
+      params: z.object({
+        runId: Id,
+        agent: RunAgentRef,
+        memoryId: Id,
+        content: z.string().min(1).max(2_000),
+      }),
+      result: z.object({
+        memoryId: Id,
+        supersededBy: Id,
+      }),
+    },
+    /**
      * 把更早的对话总结成一段（M3-03）。会话由连接确定。没有可用模型或总结失败时没有 `text`，
      * 宿主改为丢掉最早的工具输出。
      */

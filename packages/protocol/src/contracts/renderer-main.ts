@@ -1262,6 +1262,25 @@ export const MainForRenderer = defineSide({
       result: z.object({ entry: MemoryEntry }),
     },
     /**
+     * 用户直接创建一条记忆（M10-01）。`session` 范围必须给出 `sessionId`，`project` 范围必须给出
+     * `projectId`；创建后立即生效（`active`），来源记为 `user`。
+     */
+    'memory.create': {
+      params: z.object({
+        scope: MemoryScope,
+        content: z.string().trim().min(1).max(MEMORY_CONTENT_MAX),
+        sessionId: Id.optional(),
+        projectId: Id.optional(),
+        importance: z.number().min(0).max(1).optional(),
+      }),
+      result: z.object({ entry: MemoryEntry }),
+    },
+    /** 钉选或取消钉选一条记忆（M10-01）；钉选项在注入裁剪时优先保留。 */
+    'memory.pin': {
+      params: z.object({ memoryId: Id, pinned: z.boolean() }),
+      result: z.object({ entry: MemoryEntry }),
+    },
+    /**
      * 删除一条记忆（M7-04）。给出 `sessionId` 时删除记进那个会话的事件日志（用于让该会话里的
      * 提议卡片一起消失）；不给出时只有会话范围的条目能记事件，项目与全局条目只改存储。
      */

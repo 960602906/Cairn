@@ -335,6 +335,11 @@ describe('builtin agents (M4-11)', () => {
       BUILTIN_TESTER.id,
     ])
     expect(builtinAgent(BUILTIN_CODER_ID)).toBe(BUILTIN_CODER)
+    // M10-01：编程助手可以读取并提议写入全局记忆（写入仍需确认）。
+    expect(BUILTIN_CODER.memory).toEqual({
+      scopes: ['session', 'project', 'global'],
+      write: 'propose',
+    })
     expect(builtinAgent(BUILTIN_EXPLORER_ID)).toBe(BUILTIN_EXPLORER)
     expect(builtinAgent('user.custom')).toBeUndefined()
   })

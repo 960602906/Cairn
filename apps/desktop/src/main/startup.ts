@@ -672,6 +672,9 @@ const supervisor = createHostSupervisor({
     loadSessionMemory(storage, sessionId, agents.definition(agent)?.memory.scopes ?? []),
   // 记忆写入（M7-03）：范围与写入方式由 Agent 定义把关，`auto` 还受设置开关限制。
   rememberMemory: (sessionId, params) => memories.remember({ sessionId, ...params }),
+  // 遗忘与更正（M10-01）：同样按最新 Agent 定义校验范围与归属，旧条目标记被取代。
+  forgetMemory: (sessionId, params) => memories.forget({ sessionId, ...params }),
+  correctMemory: (sessionId, params) => memories.correct({ sessionId, ...params }),
   summarize: (sessionId, transcript) => compaction.summarize(sessionId, transcript),
   sessionBrief: (sessionId) =>
     latestBrief(events.readTypes(sessionId, ['session.brief.updated']))?.content,

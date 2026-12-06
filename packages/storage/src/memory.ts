@@ -3,13 +3,19 @@
  */
 import {
   isLiveEventType,
+  MEMORY_IMPORTANCE_DEFAULT,
   type FileChangeStatus,
   type PersistedEvent,
   type ProviderConfig,
   type BackgroundCommand,
   type BackgroundCommandOutput,
 } from '@cairn/protocol'
-import { checkMemoryContent, checkMemoryOwner, MEMORY_SCOPE_ORDER } from './memory-entries.js'
+import {
+  checkMemoryContent,
+  checkMemoryImportance,
+  checkMemoryOwner,
+  MEMORY_SCOPE_ORDER,
+} from './memory-entries.js'
 import { checkPermissionRuleOwner, SCOPE_ORDER } from './permission-rules.js'
 import { matchesQuery, normalizeQuery, searchableText, searchSnippet } from './search.js'
 import {
@@ -42,6 +48,9 @@ import {
   type ListSessionsOptions,
   type McpServerRecord,
   type MemoryEntryRecord,
+  type MemoryStatus,
+  type CreateMemoryInput,
+  type ProposeMemoryInput,
   type McpToolPref,
   type PermissionRuleRecord,
   type ProjectRecord,
@@ -124,6 +133,36 @@ function cloneState(state: State): State {
 /** 记录与事件在存入和读出时都复制，调用方修改返回值不会影响存储内容。 */
 function copy<T>(value: T): T {
   return structuredClone(value)
+}
+
+/** 组装一条记忆记录并填入 M10-01 的默认元数据。 */
+function memoryRecord(
+  input: ProposeMemoryInput | CreateMemoryInput,
+  status: MemoryStatus,
+  at: number,
+): MemoryEntryRecord {
+  const importance = input.importance ?? MEMORY_IMPORTANCE_DEFAULT
+  checkMemoryImportance(importance)
+  return {
+    memoryId: input.memoryId,
+    scope: input.scope,
+    ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
+    ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
+    content: input.content,
+    status,
+    ...('sourceRunId' in input && input.sourceRunId !== undefined
+      ? { sourceRunId: input.sourceRunId }
+      : {}),
+    ...('sourceAgentId' in input && input.sourceAgentId !== undefined
+      ? { sourceAgentId: input.sourceAgentId }
+      : {}),
+    importance,
+    pinned: false,
+    useCount: 0,
+    source: input.source ?? 'remember',
+    createdAt: at,
+    updatedAt: at,
+  }
 }
 
 export function createMemoryStorage(options: StorageOptions = {}): Storage {
@@ -857,18 +896,21 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
         if (s.memories.has(input.memoryId)) {
           throw new StorageError(StorageErrorCode.Conflict, { memoryId: input.memoryId })
         }
-        const record: MemoryEntryRecord = {
-          memoryId: input.memoryId,
-          scope: input.scope,
-          ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
-          ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
-          content: input.content,
-          status: 'proposed',
-          ...(input.sourceRunId === undefined ? {} : { sourceRunId: input.sourceRunId }),
-          ...(input.sourceAgentId === undefined ? {} : { sourceAgentId: input.sourceAgentId }),
-          createdAt: now(),
-          updatedAt: now(),
+        const record = memoryRecord(input, 'proposed', now())
+        s.memories.set(record.memoryId, record)
+        return copy(record)
+      },
+      create(input) {
+        checkMemoryOwner(input)
+        const s = live()
+        if (input.sessionId !== undefined) requireSession(input.sessionId)
+        if (input.projectId !== undefined && !s.projects.has(input.projectId)) {
+          throw new StorageError(StorageErrorCode.NotFound, { projectId: input.projectId })
         }
+        if (s.memories.has(input.memoryId)) {
+          throw new StorageError(StorageErrorCode.Conflict, { memoryId: input.memoryId })
+        }
+        const record = memoryRecord({ ...input, source: input.source ?? 'user' }, 'active', now())
         s.memories.set(record.memoryId, record)
         return copy(record)
       },
@@ -878,6 +920,7 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
       },
       list(listOptions = {}) {
         return [...live().memories.values()]
+          .filter((entry) => entry.supersededBy === undefined)
           .filter(
             (entry) =>
               entry.scope === 'global' ||
@@ -896,6 +939,7 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
       },
       listAll(allOptions = {}) {
         return [...live().memories.values()]
+          .filter((entry) => entry.supersededBy === undefined)
           .filter((entry) => allOptions.scope === undefined || entry.scope === allOptions.scope)
           .filter((entry) => allOptions.status === undefined || entry.status === allOptions.status)
           .sort(
@@ -920,6 +964,26 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
         if (!record) throw new StorageError(StorageErrorCode.NotFound, { memoryId })
         checkMemoryContent(content)
         const next: MemoryEntryRecord = { ...record, content, updatedAt: now() }
+        s.memories.set(memoryId, next)
+        return copy(next)
+      },
+      pin(memoryId, pinned) {
+        const s = live()
+        const record = s.memories.get(memoryId)
+        if (!record) throw new StorageError(StorageErrorCode.NotFound, { memoryId })
+        const next: MemoryEntryRecord = { ...record, pinned }
+        s.memories.set(memoryId, next)
+        return copy(next)
+      },
+      supersede(memoryId, supersededBy) {
+        const s = live()
+        const record = s.memories.get(memoryId)
+        if (!record) throw new StorageError(StorageErrorCode.NotFound, { memoryId })
+        if (!s.memories.has(supersededBy)) {
+          throw new StorageError(StorageErrorCode.NotFound, { memoryId: supersededBy })
+        }
+        if (record.supersededBy !== undefined) return copy(record)
+        const next: MemoryEntryRecord = { ...record, supersededBy }
         s.memories.set(memoryId, next)
         return copy(next)
       },

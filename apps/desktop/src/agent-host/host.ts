@@ -63,9 +63,11 @@ import {
   planModeGuard,
   planToolVisible,
   registerAskUserTool,
+  registerForgetTool,
   registerPlanTools,
   registerRememberTool,
   registerTaskListTools,
+  registerUpdateMemoryTool,
   REMEMBER_TOOL,
   ASK_USER_TOOL,
   sandboxGuard,
@@ -704,6 +706,67 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
         throw new ToolError(ToolErrorCode.ExecutionFailed, `Memory was not saved: ${reason}.`, {
           code: error.code,
         })
+      }
+    }
+
+    /** 把主进程的记忆拒绝原因转成模型能读懂的短语。 */
+    function memoryReason(error: RpcError): string {
+      switch (error.code) {
+        case 'memory.scope_not_allowed':
+          return 'the requested scope is not enabled for this agent'
+        case 'memory.disabled':
+          return 'memory is turned off for this agent'
+        case 'memory.not_found':
+          return 'the note does not exist or is not visible in this session'
+        case 'memory.not_active':
+          return 'only active notes can be corrected'
+        default:
+          return error.code
+      }
+    }
+
+    /** 转交主进程遗忘一条记忆（M10-01）：拒绝原因转成工具失败交给模型。 */
+    async function forgetMemory(
+      runId: string,
+      agent: RunAgentRef,
+      input: { readonly memoryId: string },
+    ): Promise<{ memoryId: string }> {
+      try {
+        return await endpoint.request('host.memory.forget', {
+          runId,
+          agent,
+          memoryId: input.memoryId,
+        })
+      } catch (error) {
+        if (!(error instanceof RpcError)) throw error
+        throw new ToolError(
+          ToolErrorCode.ExecutionFailed,
+          `Memory was not forgotten: ${memoryReason(error)}.`,
+          { code: error.code },
+        )
+      }
+    }
+
+    /** 转交主进程更正一条记忆（M10-01）：新条目取代旧条目。 */
+    async function updateMemory(
+      runId: string,
+      agent: RunAgentRef,
+      input: { readonly memoryId: string; readonly content: string },
+    ): Promise<{ memoryId: string; supersededBy: string }> {
+      try {
+        return await endpoint.request('host.memory.update', {
+          runId,
+          agent,
+          memoryId: input.memoryId,
+          content: input.content,
+        })
+      } catch (error) {
+        if (!(error instanceof RpcError)) throw error
+        throw new ToolError(
+          ToolErrorCode.ExecutionFailed,
+          `Memory was not updated: ${memoryReason(error)}.`,
+          { code: error.code },
+        )
       }
     }
 
@@ -1645,11 +1708,25 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
     // 记忆写入（M7-03）：`never` 不登记，模型看不到这个工具；登记后主进程仍按最新定义再校验一次。
     const memoryPolicy = agentDefinition?.memory
     if (memoryPolicy !== undefined && memoryPolicy.write !== 'never') {
+      const memoryMode = init.mode === 'interactive' ? 'interactive' : 'unattended'
       registerRememberTool(registry, {
         scopes: memoryPolicy.scopes,
         write: memoryPolicy.write,
-        mode: init.mode === 'interactive' ? 'interactive' : 'unattended',
+        mode: memoryMode,
         remember: (input) => rememberMemory(init.runId, init.agent, input),
+      })
+      // 遗忘与更正（M10-01）：与写入同一套闸门，`never` 时不登记。
+      registerForgetTool(registry, {
+        scopes: memoryPolicy.scopes,
+        write: memoryPolicy.write,
+        mode: memoryMode,
+        forget: (input) => forgetMemory(init.runId, init.agent, input),
+      })
+      registerUpdateMemoryTool(registry, {
+        scopes: memoryPolicy.scopes,
+        write: memoryPolicy.write,
+        mode: memoryMode,
+        update: (input) => updateMemory(init.runId, init.agent, input),
       })
     }
     registerScheduleToolsFromEndpoint(registry, init, endpoint)

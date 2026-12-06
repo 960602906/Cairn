@@ -905,6 +905,35 @@ describe('startHost', () => {
     ).rejects.toMatchObject({ code: 'run.unsupported' })
   })
 
+  it('forwards host.memory.forget and host.memory.update (M10-01)', async () => {
+    const host = fakeHost()
+    const forgetMemory = vi.fn(() => ({ memoryId: 'mem-1' }))
+    const correctMemory = vi.fn(() => ({ memoryId: 'mem-2', supersededBy: 'mem-1' }))
+    const { supervisor } = setup(host, { forgetMemory, correctMemory })
+    await supervisor.startHost(init)
+    const forgetParams = { runId: 'r1', agent: { id: 'default', version: 1 }, memoryId: 'mem-1' }
+    await expect(host.endpoint?.request('host.memory.forget', forgetParams)).resolves.toEqual({
+      memoryId: 'mem-1',
+    })
+    expect(forgetMemory).toHaveBeenCalledWith('s1', forgetParams)
+
+    const updateParams = { ...forgetParams, content: 'Use npm.' }
+    await expect(host.endpoint?.request('host.memory.update', updateParams)).resolves.toEqual({
+      memoryId: 'mem-2',
+      supersededBy: 'mem-1',
+    })
+    expect(correctMemory).toHaveBeenCalledWith('s1', updateParams)
+
+    const unsupported = fakeHost()
+    await setup(unsupported).supervisor.startHost(init)
+    await expect(
+      unsupported.endpoint?.request('host.memory.forget', forgetParams),
+    ).rejects.toMatchObject({ code: 'run.unsupported' })
+    await expect(
+      unsupported.endpoint?.request('host.memory.update', updateParams),
+    ).rejects.toMatchObject({ code: 'run.unsupported' })
+  })
+
   it('forwards host.schedule.create with full-access guard (ADR-0053)', async () => {
     const host = fakeHost()
     const scheduleChat = {

@@ -5,7 +5,7 @@
  * - 删除要二次确认；会话面板里传入 `sessionId`，删除后该会话里的提议卡片会一起消失。
  * - 来源显示写入它的 Agent 与时间；没有来源（早期条目或手工写入）时显示时间。
  */
-import { Pencil, Trash2 } from 'lucide-react'
+import { Pencil, Pin, PinOff, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { MemoryEntry } from '@cairn/protocol'
@@ -31,6 +31,7 @@ export function MemoryEntryCard({
   const { t, i18n } = useTranslation('session')
   const updateMemory = useSessionStore((s) => s.updateMemory)
   const deleteMemory = useSessionStore((s) => s.deleteMemory)
+  const pinMemory = useSessionStore((s) => s.pinMemory)
   const [expanded, setExpanded] = useState(false)
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(entry.content)
@@ -74,6 +75,18 @@ export function MemoryEntryCard({
     }
   }
 
+  const togglePin = async () => {
+    if (busy) return
+    setBusy(true)
+    const pinned = !entry.pinned
+    const saved = await pinMemory(entry.memoryId, pinned)
+    setBusy(false)
+    if (saved) {
+      setMessage(t(pinned ? 'memory.manage.pinnedDone' : 'memory.manage.unpinnedDone'))
+      onChanged?.()
+    }
+  }
+
   return (
     <article aria-label={entry.content} className="rounded-card bg-raise p-3.5 shadow-1">
       <header className="flex items-center gap-2">
@@ -88,6 +101,22 @@ export function MemoryEntryCard({
         <span className="min-w-0 flex-1 truncate text-note text-muted" title={source}>
           {source}
         </span>
+        {entry.pinned && (
+          <span className="rounded-item bg-accent-soft px-1.5 py-0.5 text-note font-medium text-accent">
+            {t('memory.manage.pinned')}
+          </span>
+        )}
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={entry.pinned ? t('memory.manage.unpin') : t('memory.manage.pin')}
+          title={entry.pinned ? t('memory.manage.unpin') : t('memory.manage.pin')}
+          aria-pressed={entry.pinned}
+          disabled={busy}
+          onClick={() => void togglePin()}
+        >
+          {entry.pinned ? <PinOff /> : <Pin />}
+        </Button>
         {editable && !editing && (
           <Button
             variant="ghost"

@@ -6,6 +6,7 @@
 import {
   isLiveEventType,
   parseEvent,
+  MEMORY_IMPORTANCE_DEFAULT,
   type AutoFixForge,
   type ChangeSetFileKind,
   type ChangeSetFileStatus,
@@ -21,6 +22,7 @@ import {
   type SkillSource,
   type McpAuthKind,
   type MemoryScope,
+  type MemorySource,
   type McpServerKind,
   type PermissionEffect,
   type ToolCategory,
@@ -61,6 +63,7 @@ import {
   type McpEnvRef,
   type MemoryEntryRecord,
   type MemoryStatus,
+  type CreateMemoryInput,
   type ProposeMemoryInput,
   type McpServerRecord,
   type McpToolPref,
@@ -74,7 +77,7 @@ import {
   type Storage,
   type StorageOptions,
 } from '../types.js'
-import { checkMemoryContent, checkMemoryOwner } from '../memory-entries.js'
+import { checkMemoryContent, checkMemoryImportance, checkMemoryOwner } from '../memory-entries.js'
 import { checkPermissionRuleOwner } from '../permission-rules.js'
 import { contentText, normalizeQuery, searchableText, searchSnippet } from '../search.js'
 import { migrateDatabase, type MigrateResult, type Migration } from './migrate.js'
@@ -214,6 +217,12 @@ interface MemoryEntryRow {
   project_id: string | null
   content: string
   status: MemoryStatus
+  source: MemorySource
+  importance: number
+  pinned: number
+  use_count: number
+  last_used_at: number | null
+  superseded_by: string | null
   source_run_id: string | null
   source_agent_id: string | null
   created_at: number
@@ -397,6 +406,12 @@ const toMemoryEntry = (row: MemoryEntryRow): MemoryEntryRecord => ({
   status: row.status,
   ...(row.source_run_id === null ? {} : { sourceRunId: row.source_run_id }),
   ...(row.source_agent_id === null ? {} : { sourceAgentId: row.source_agent_id }),
+  importance: row.importance,
+  pinned: row.pinned === 1,
+  useCount: row.use_count,
+  ...(row.last_used_at === null ? {} : { lastUsedAt: row.last_used_at }),
+  ...(row.superseded_by === null ? {} : { supersededBy: row.superseded_by }),
+  source: row.source,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
 })
@@ -878,6 +893,7 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
     >(
       `SELECT * FROM memory_entries
        WHERE (@status IS NULL OR status = @status)
+         AND superseded_by IS NULL
          AND ((scope = 'session' AND session_id = @sessionId)
            OR (scope = 'project' AND project_id = @projectId)
            OR scope = 'global')
@@ -886,20 +902,25 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
     allMemories: db.prepare<{ scope: string | null; status: string | null }, MemoryEntryRow>(
       `SELECT * FROM memory_entries
        WHERE (@status IS NULL OR status = @status) AND (@scope IS NULL OR scope = @scope)
+         AND superseded_by IS NULL
        ORDER BY CASE scope WHEN 'session' THEN 0 WHEN 'project' THEN 1 ELSE 2 END, rowid`,
     ),
     insertMemory: db.prepare(
       `INSERT INTO memory_entries
-         (memory_id, scope, session_id, project_id, content, status, source_run_id,
-          source_agent_id, created_at, updated_at)
-       VALUES (@memoryId, @scope, @sessionId, @projectId, @content, 'proposed', @sourceRunId,
-          @sourceAgentId, @at, @at)`,
+         (memory_id, scope, session_id, project_id, content, status, source, importance,
+          source_run_id, source_agent_id, created_at, updated_at)
+       VALUES (@memoryId, @scope, @sessionId, @projectId, @content, @status, @source, @importance,
+          @sourceRunId, @sourceAgentId, @at, @at)`,
     ),
     setMemoryStatus: db.prepare(
       'UPDATE memory_entries SET status = ?, updated_at = ? WHERE memory_id = ?',
     ),
     setMemoryContent: db.prepare(
       'UPDATE memory_entries SET content = ?, updated_at = ? WHERE memory_id = ?',
+    ),
+    setMemoryPinned: db.prepare('UPDATE memory_entries SET pinned = ? WHERE memory_id = ?'),
+    setMemorySuperseded: db.prepare(
+      'UPDATE memory_entries SET superseded_by = ? WHERE memory_id = ?',
     ),
     deleteMemory: db.prepare('DELETE FROM memory_entries WHERE memory_id = ?'),
     setHunkStatus: db.prepare('UPDATE hunks SET status = ? WHERE change_id = ?'),
@@ -1378,14 +1399,48 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
     if (q.memoryById.get(input.memoryId)) {
       throw new StorageError(StorageErrorCode.Conflict, { memoryId: input.memoryId })
     }
+    const importance = input.importance ?? MEMORY_IMPORTANCE_DEFAULT
+    checkMemoryImportance(importance)
     q.insertMemory.run({
       memoryId: input.memoryId,
       scope: input.scope,
       sessionId: input.sessionId ?? null,
       projectId: input.projectId ?? null,
       content: input.content,
+      status: 'proposed',
+      source: input.source ?? 'remember',
+      importance,
       sourceRunId: input.sourceRunId ?? null,
       sourceAgentId: input.sourceAgentId ?? null,
+      at: now(),
+    })
+    return toMemoryEntry(q.memoryById.get(input.memoryId)!)
+  })
+
+  const createMemory = db.transaction((input: CreateMemoryInput): MemoryEntryRecord => {
+    checkMemoryOwner(input)
+    if (input.sessionId !== undefined && !q.sessionById.get(input.sessionId)) {
+      throw new StorageError(StorageErrorCode.NotFound, { sessionId: input.sessionId })
+    }
+    if (input.projectId !== undefined && !q.projectById.get(input.projectId)) {
+      throw new StorageError(StorageErrorCode.NotFound, { projectId: input.projectId })
+    }
+    if (q.memoryById.get(input.memoryId)) {
+      throw new StorageError(StorageErrorCode.Conflict, { memoryId: input.memoryId })
+    }
+    const importance = input.importance ?? MEMORY_IMPORTANCE_DEFAULT
+    checkMemoryImportance(importance)
+    q.insertMemory.run({
+      memoryId: input.memoryId,
+      scope: input.scope,
+      sessionId: input.sessionId ?? null,
+      projectId: input.projectId ?? null,
+      content: input.content,
+      status: 'active',
+      source: input.source ?? 'user',
+      importance,
+      sourceRunId: null,
+      sourceAgentId: null,
       at: now(),
     })
     return toMemoryEntry(q.memoryById.get(input.memoryId)!)
@@ -1975,6 +2030,7 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
 
     memories: {
       propose: (input) => proposeMemory(input),
+      create: (input) => createMemory(input),
       get(memoryId) {
         const row = q.memoryById.get(memoryId)
         return row && toMemoryEntry(row)
@@ -2007,6 +2063,23 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
         }
         checkMemoryContent(content)
         q.setMemoryContent.run(content, now(), memoryId)
+        return toMemoryEntry(q.memoryById.get(memoryId)!)
+      },
+      pin(memoryId, pinned) {
+        if (!q.memoryById.get(memoryId)) {
+          throw new StorageError(StorageErrorCode.NotFound, { memoryId })
+        }
+        q.setMemoryPinned.run(pinned ? 1 : 0, memoryId)
+        return toMemoryEntry(q.memoryById.get(memoryId)!)
+      },
+      supersede(memoryId, supersededBy) {
+        const row = q.memoryById.get(memoryId)
+        if (!row) throw new StorageError(StorageErrorCode.NotFound, { memoryId })
+        if (!q.memoryById.get(supersededBy)) {
+          throw new StorageError(StorageErrorCode.NotFound, { memoryId: supersededBy })
+        }
+        if (row.superseded_by !== null) return toMemoryEntry(row)
+        q.setMemorySuperseded.run(supersededBy, memoryId)
         return toMemoryEntry(q.memoryById.get(memoryId)!)
       },
       delete(memoryId) {

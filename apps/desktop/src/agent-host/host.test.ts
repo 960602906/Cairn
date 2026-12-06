@@ -498,6 +498,163 @@ describe('agent host', () => {
     })
   })
 
+  it('forgets and corrects memories through the main process (M10-01)', async () => {
+    const script: FakeScript = {
+      turns: [
+        {
+          steps: [
+            { kind: 'tool', name: 'forget', input: { memoryId: 'mem-1' } },
+            {
+              kind: 'tool',
+              name: 'update_memory',
+              input: { memoryId: 'mem-1', content: 'Use npm.' },
+            },
+            { kind: 'reply', text: 'done' },
+          ],
+        },
+      ],
+    }
+    const h = setup(script)
+    const calls: unknown[] = []
+    h.main.handle('host.memory.forget', (params) => {
+      calls.push({ forget: params })
+      return { memoryId: 'mem-1' }
+    })
+    h.main.handle('host.memory.update', (params) => {
+      calls.push({ update: params })
+      return { memoryId: 'mem-2', supersededBy: 'mem-1' }
+    })
+    await h.main.request('host.init', {
+      ...init,
+      agentDefinition: {
+        ...BUILTIN_CODER,
+        memory: { scopes: ['session', 'project'], write: 'propose' },
+      },
+      permissionRules: presetRules('auto'),
+    })
+    await h.main.request('host.prompt', { messageId: 'm1', content: text('fix that note') })
+    await h.waitFor('turn.completed')
+    expect(calls).toEqual([
+      { forget: { runId: 'r1', agent: init.agent, memoryId: 'mem-1' } },
+      { update: { runId: 'r1', agent: init.agent, memoryId: 'mem-1', content: 'Use npm.' } },
+    ])
+    const completed = h.events
+      .filter((event) => event.type === 'tool.completed')
+      .map((event) => event.payload)
+    expect(completed[0]).toMatchObject({
+      output: text('Forgot memory mem-1. It will not be used in later runs.'),
+    })
+    expect(completed[1]).toMatchObject({
+      output: text(
+        'Updated memory mem-2; the previous note is superseded and will not be used again.',
+      ),
+    })
+  })
+
+  const correctionRun = async (
+    script: FakeScript,
+    forget: (params: { memoryId: string }) => { memoryId: string },
+    update: () => { memoryId: string; supersededBy: string } | never,
+  ) => {
+    const h = setup(script)
+    h.main.handle('host.memory.forget', forget)
+    h.main.handle('host.memory.update', update)
+    await h.main.request('host.init', {
+      ...init,
+      agentDefinition: {
+        ...BUILTIN_CODER,
+        memory: { scopes: ['session', 'project'], write: 'propose' },
+      },
+      permissionRules: presetRules('auto'),
+    })
+    await h.main.request('host.prompt', { messageId: 'm1', content: text('forget it') })
+    await h.waitFor('turn.completed')
+    return h.events.filter((event) => event.type === 'tool.failed').map((event) => event.payload)
+  }
+
+  it('maps scope and unknown memory rejections to readable tool errors (M10-01)', async () => {
+    const failed = await correctionRun(
+      {
+        turns: [
+          {
+            steps: [
+              { kind: 'tool', name: 'forget', input: { memoryId: 'scope' } },
+              { kind: 'tool', name: 'forget', input: { memoryId: 'weird' } },
+              { kind: 'reply', text: 'done' },
+            ],
+          },
+        ],
+      },
+      ({ memoryId }) => {
+        if (memoryId === 'scope') throw new RpcError('memory.scope_not_allowed', {})
+        throw new RpcError('memory.weird', {})
+      },
+      () => {
+        throw new RpcError('unused', {})
+      },
+    )
+    expect(failed).toHaveLength(2)
+    expect(failed[0]).toMatchObject({
+      error: { code: 'tool.execution_failed', params: { code: 'memory.scope_not_allowed' } },
+    })
+    expect(failed[1]).toMatchObject({
+      error: { code: 'tool.execution_failed', params: { code: 'memory.weird' } },
+    })
+  })
+
+  it('maps disabled and missing memory rejections to readable tool errors (M10-01)', async () => {
+    const failed = await correctionRun(
+      {
+        turns: [
+          {
+            steps: [
+              { kind: 'tool', name: 'forget', input: { memoryId: 'disabled' } },
+              { kind: 'tool', name: 'forget', input: { memoryId: 'missing' } },
+              { kind: 'reply', text: 'done' },
+            ],
+          },
+        ],
+      },
+      ({ memoryId }) => {
+        if (memoryId === 'disabled') throw new RpcError('memory.disabled', {})
+        throw new RpcError('memory.not_found', { memoryId })
+      },
+      () => {
+        throw new RpcError('unused', {})
+      },
+    )
+    expect(failed).toHaveLength(2)
+    expect(failed[0]).toMatchObject({
+      error: { params: { code: 'memory.disabled' } },
+    })
+    expect(failed[1]).toMatchObject({
+      error: { params: { code: 'memory.not_found' } },
+    })
+  })
+
+  it('maps correcting a proposal to a readable tool error (M10-01)', async () => {
+    const failed = await correctionRun(
+      {
+        turns: [
+          {
+            steps: [
+              { kind: 'tool', name: 'update_memory', input: { memoryId: 'm1', content: 'x' } },
+              { kind: 'reply', text: 'done' },
+            ],
+          },
+        ],
+      },
+      () => ({ memoryId: 'unused' }),
+      () => {
+        throw new RpcError('memory.not_active', { memoryId: 'm1' })
+      },
+    )
+    expect(failed).toHaveLength(1)
+    expect(failed[0]).toMatchObject({
+      error: { params: { code: 'memory.not_active' } },
+    })
+  })
+
   it('executes remember without builtin tools when delegation is off (M7-03 regression)', async () => {
     const script: FakeScript = {
       turns: [

@@ -298,6 +298,19 @@ export interface SessionActions {
   }): Promise<MemoryEntry[] | undefined>
   /** 管理界面：编辑一条记忆的正文；成功时返回 true。 */
   updateMemory(memoryId: string, content: string): Promise<boolean>
+  /**
+   * 管理界面：直接创建一条记忆（M10-01），创建后立即生效。`session` 范围需要 `sessionId`，
+   * `project` 范围需要 `projectId`；失败时返回 undefined。
+   */
+  createMemory(input: {
+    scope: MemoryScope
+    content: string
+    sessionId?: string
+    projectId?: string
+    importance?: number
+  }): Promise<MemoryEntry | undefined>
+  /** 钉选或取消钉选一条记忆（M10-01）；成功时返回 true。 */
+  pinMemory(memoryId: string, pinned: boolean): Promise<boolean>
   /** 管理界面：删除一条记忆；给了 `sessionId` 时会话里的提议卡片一起消失。 */
   deleteMemory(memoryId: string, sessionId?: string): Promise<boolean>
   /** 重新读取已打开过的项目；成功时返回最新列表，供需要立即使用的地方。 */

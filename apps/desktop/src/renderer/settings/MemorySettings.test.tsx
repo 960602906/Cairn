@@ -21,6 +21,10 @@ const entries: readonly MemoryEntry[] = [
     sessionId: 's1',
     content: '本会话先跑单测',
     status: 'active',
+    importance: 0.5,
+    pinned: false,
+    useCount: 0,
+    source: 'user',
     createdAt: 1,
     updatedAt: 1,
   },
@@ -31,6 +35,10 @@ const entries: readonly MemoryEntry[] = [
     content: '提交信息用中文',
     status: 'proposed',
     sourceAgentId: 'builtin.coder',
+    importance: 0.5,
+    pinned: false,
+    useCount: 0,
+    source: 'remember',
     createdAt: 2,
     updatedAt: 2,
   },
@@ -39,6 +47,10 @@ const entries: readonly MemoryEntry[] = [
     scope: 'global',
     content: '回复用英文',
     status: 'active',
+    importance: 0.5,
+    pinned: false,
+    useCount: 0,
+    source: 'user',
     createdAt: 3,
     updatedAt: 3,
   },
@@ -46,11 +58,16 @@ const entries: readonly MemoryEntry[] = [
 
 const makeStore = (
   listMemories: () => Promise<MemoryEntry[] | undefined> = vi.fn(async () => [...entries]),
+  createMemory = vi.fn(async () => entries[0]),
+  projects: readonly { projectId: string; name: string; path: string; createdAt: number }[] = [],
 ) =>
   createStore<Record<string, unknown>>(() => ({
     listMemories,
+    createMemory,
     updateMemory: vi.fn(async () => true),
     deleteMemory: vi.fn(async () => true),
+    pinMemory: vi.fn(async () => true),
+    projects,
   })) as unknown as SessionStore
 
 const wrap = (ui: ReactNode, store = makeStore()) =>
@@ -97,5 +114,73 @@ describe('MemorySettings（M7-04）', () => {
     expect(await screen.findByRole('alert')).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: '重试' }))
     await waitFor(() => expect(screen.getByText('提交信息用中文')).toBeTruthy())
+  })
+
+  it('可以新建全局记忆并刷新列表（M10-01）', async () => {
+    const createMemory = vi.fn(async () => entries[0])
+    wrap(<MemorySettings />, makeStore(undefined, createMemory))
+    await screen.findByText('提交信息用中文')
+    await userEvent.click(screen.getByRole('button', { name: '新建记忆' }))
+    expect(screen.getByRole('textbox', { name: '内容' })).toBeTruthy()
+    await userEvent.type(screen.getByRole('textbox', { name: '内容' }), '新约定')
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() =>
+      expect(createMemory).toHaveBeenCalledWith({ scope: 'global', content: '新约定' }),
+    )
+    expect(await screen.findByText('已创建，下一轮对话生效。')).toBeTruthy()
+  })
+
+  it('新建失败时显示错误（M10-01）', async () => {
+    const createMemory = vi.fn(async () => undefined)
+    wrap(<MemorySettings />, makeStore(undefined, createMemory))
+    await screen.findByText('提交信息用中文')
+    await userEvent.click(screen.getByRole('button', { name: '新建记忆' }))
+    await userEvent.type(screen.getByRole('textbox', { name: '内容' }), '新约定')
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByText('创建失败，请重试。')).toBeTruthy()
+  })
+
+  it('项目范围选择项目并按项目创建（M10-01）', async () => {
+    const createMemory = vi.fn(async () => entries[1])
+    wrap(
+      <MemorySettings />,
+      makeStore(undefined, createMemory, [
+        { projectId: 'p1', name: 'Cairn', path: '/work/cairn', createdAt: 1 },
+      ]),
+    )
+    await screen.findByText('提交信息用中文')
+    await userEvent.click(screen.getByRole('button', { name: '新建记忆' }))
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: '范围' }), 'project')
+    expect(screen.getByRole('combobox', { name: '项目' })).toBeTruthy()
+    await userEvent.type(screen.getByRole('textbox', { name: '内容' }), '项目约定')
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() =>
+      expect(createMemory).toHaveBeenCalledWith({
+        scope: 'project',
+        content: '项目约定',
+        projectId: 'p1',
+      }),
+    )
+  })
+
+  it('没有项目时提示只能创建全局记忆（M10-01）', async () => {
+    wrap(<MemorySettings />)
+    await screen.findByText('提交信息用中文')
+    await userEvent.click(screen.getByRole('button', { name: '新建记忆' }))
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: '范围' }), 'project')
+    expect(screen.getByText('还没有打开过项目，只能创建全局记忆。')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '保存' }).hasAttribute('disabled')).toBe(true)
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: '范围' }), 'global')
+    expect(screen.queryByRole('combobox', { name: '项目' })).toBeNull()
+  })
+
+  it('取消新建会收起表单（M10-01）', async () => {
+    wrap(<MemorySettings />)
+    await screen.findByText('提交信息用中文')
+    await userEvent.click(screen.getByRole('button', { name: '新建记忆' }))
+    expect(screen.getByRole('textbox', { name: '内容' })).toBeTruthy()
+    const cancelButtons = screen.getAllByRole('button', { name: '取消' })
+    await userEvent.click(cancelButtons[cancelButtons.length - 1]!)
+    expect(screen.queryByRole('textbox', { name: '内容' })).toBeNull()
   })
 })

@@ -35,6 +35,10 @@ const entries: readonly MemoryEntry[] = [
     sessionId: 's1',
     content: '本会话约定',
     status: 'active',
+    importance: 0.5,
+    pinned: false,
+    useCount: 0,
+    source: 'user',
     createdAt: 1,
     updatedAt: 1,
   },
@@ -44,6 +48,10 @@ const entries: readonly MemoryEntry[] = [
     projectId: 'p1',
     content: '本项目约定',
     status: 'active',
+    importance: 0.5,
+    pinned: false,
+    useCount: 0,
+    source: 'user',
     createdAt: 2,
     updatedAt: 2,
   },
@@ -53,6 +61,10 @@ const entries: readonly MemoryEntry[] = [
     projectId: 'p2',
     content: '别的项目',
     status: 'active',
+    importance: 0.5,
+    pinned: false,
+    useCount: 0,
+    source: 'user',
     createdAt: 3,
     updatedAt: 3,
   },
@@ -61,6 +73,10 @@ const entries: readonly MemoryEntry[] = [
     scope: 'global',
     content: '全局偏好',
     status: 'active',
+    importance: 0.5,
+    pinned: false,
+    useCount: 0,
+    source: 'user',
     createdAt: 4,
     updatedAt: 4,
   },
@@ -69,10 +85,12 @@ const entries: readonly MemoryEntry[] = [
 const makeStore = (
   listMemories: () => Promise<MemoryEntry[] | undefined> = vi.fn(async () => [...entries]),
   deleteMemory = vi.fn(async () => true),
+  pinMemory = vi.fn(async () => true),
 ) =>
   createStore<Record<string, unknown>>(() => ({
     listMemories,
     deleteMemory,
+    pinMemory,
   })) as unknown as SessionStore
 
 const wrap = (ui: ReactNode, store = makeStore()) =>

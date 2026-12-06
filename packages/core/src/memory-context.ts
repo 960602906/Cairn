@@ -1,9 +1,12 @@
 /**
- * 记忆注入系统提示词（M7-02，Runtime §22、ADR-0019）。
+ * 记忆注入系统提示词（M7-02，M10-01 排序；Runtime §22、ADR-0019、ADR-0062）。
  *
- * 只处理已经选出的条目：范围过滤与 `active` 过滤在查询层完成（跨项目条目根本读不到），这里负责
- * 固定顺序、去重、按独立上限裁剪。三个范围的顺序是会话 → 项目 → 全局：越靠近当前工作的记忆越靠前，
- * 被裁剪时也是越久没更新的越先离开。
+ * 只处理已经选出的条目：范围过滤、`active` 与 supersede 过滤在查询层完成（跨项目条目根本读不到），
+ * 这里负责去重、排序与按独立上限裁剪。三个范围的输出顺序仍是会话 → 项目 → 全局：越靠近当前工作的
+ * 记忆越靠前；范围内部按综合得分从高到低排列。
+ *
+ * 排序（M10-01）：钉选 > importance > useCount > lastUsedAt > updatedAt。钉选项先占预算，
+ * 不会因为「更久没更新」被 FIFO 裁掉；只有钉选项本身就超过上限时才会被截断。
  *
  * 与 `AGENTS.md` 的区别：项目说明是用户维护的固定上下文，记忆是运行中积累的内容，两者分开管理，
  * 记忆排在项目说明之后（见 `system-prompt.ts`）。
@@ -12,9 +15,9 @@ import type { MemoryScope } from '@cairn/protocol'
 
 /**
  * 记忆正文的独立上限（字节）。与 `AGENTS.md` 的 32 KB 分开计算：记忆可能很长，而且会随确认不断增长，
- * 不能挤占项目说明与对话历史的预算。
+ * 不能挤占项目说明与对话历史的预算。M10-01 从 4 KB 提高到 6 KB（ADR-0062）。
  */
-export const MEMORY_CONTEXT_MAX_BYTES = 4 * 1024
+export const MEMORY_CONTEXT_MAX_BYTES = 6 * 1024
 
 /** 范围的固定顺序：会话 → 项目 → 全局。 */
 export const MEMORY_SCOPE_ORDER: readonly MemoryScope[] = ['session', 'project', 'global']
@@ -28,8 +31,18 @@ const SCOPE_TITLES: Readonly<Record<MemoryScope, string>> = {
 export interface MemoryContextEntry {
   readonly scope: MemoryScope
   readonly content: string
-  /** 裁剪依据：上限不够时先去掉最久没有更新的条目。 */
+  /** 排序的最后依据：内容更新过的条目优先。 */
   readonly updatedAt: number
+  /** 重要性 0～1，默认 0.5（M10-01）。 */
+  readonly importance?: number
+  /** 钉选条目优先保留（M10-01）。 */
+  readonly pinned?: boolean
+  /** 最近进入上下文的次数，默认 0（M10-01）。 */
+  readonly useCount?: number
+  /** 最近一次进入上下文的时间；从未使用时不出现（M10-01）。 */
+  readonly lastUsedAt?: number
+  /** 有值时表示已被取代，不参与注入（M10-01）。 */
+  readonly supersededBy?: string
 }
 
 export interface MemoryContextOptions {
@@ -75,9 +88,30 @@ const scopeRank = (scope: MemoryScope): number => {
 
 const bullet = (content: string): string => `- ${content.trim()}`
 
+/** 综合得分：钉选 > importance > useCount > lastUsedAt > updatedAt。 */
+const score = (entry: MemoryContextEntry): readonly number[] => [
+  entry.pinned === true ? 1 : 0,
+  entry.importance ?? 0.5,
+  entry.useCount ?? 0,
+  entry.lastUsedAt ?? 0,
+  entry.updatedAt,
+]
+
+/** 从高到低比较得分；完全相同时保持输入顺序。 */
+function compareScore(a: MemoryContextEntry, b: MemoryContextEntry): number {
+  const left = score(a)
+  const right = score(b)
+  for (let index = 0; index < left.length; index += 1) {
+    const difference = (right[index] ?? 0) - (left[index] ?? 0)
+    if (difference !== 0) return difference
+  }
+  return 0
+}
+
 /**
- * 组装记忆正文。顺序固定为会话 → 项目 → 全局；同一内容只在最靠前的范围保留一次；
- * 超过上限时按 `updatedAt` 从旧到新去掉，并在正文末尾注明去掉了多少条。
+ * 组装记忆正文。输出顺序固定为会话 → 项目 → 全局；同一内容只在最靠前的范围保留一次；
+ * 超过上限时按综合得分从低到高去掉（钉选项最后被去），并在正文末尾注明去掉了多少条。
+ * 已被取代（`supersededBy` 有值）的条目直接忽略。
  */
 export function buildMemoryContext(
   entries: readonly MemoryContextEntry[],
@@ -87,6 +121,7 @@ export function buildMemoryContext(
   const seen = new Set<string>()
   const candidates = entries
     .map((entry, index) => ({ entry, index }))
+    .filter(({ entry }) => entry.supersededBy === undefined)
     .filter(({ entry }) => normalize(entry.content) !== '')
     .sort((a, b) => scopeRank(a.entry.scope) - scopeRank(b.entry.scope) || a.index - b.index)
     .filter(({ entry }) => {
@@ -100,15 +135,14 @@ export function buildMemoryContext(
     return { included: 0, dropped: 0, truncated: false, bytes: 0 }
   }
 
-  // 先按更新时间从新到旧挑能放下的条目，再按范围顺序输出。
+  // 先按综合得分从高到低挑能放下的条目（钉选项排在最前），再按范围分组输出。
   /* v8 ignore next -- MemoryScope is a closed union; SCOPE_TITLES covers every member */
   const headingBytes = (scope: MemoryScope) => utf8Length(`## ${SCOPE_TITLES[scope] ?? scope}\n`)
+  const ranked = [...candidates].sort((a, b) => compareScore(a.entry, b.entry) || a.index - b.index)
   const selected = new Set<number>()
   const scopes = new Set<MemoryScope>()
   let bytes = 0
-  for (const { entry, index } of [...candidates].sort(
-    (a, b) => b.entry.updatedAt - a.entry.updatedAt || a.index - b.index,
-  )) {
+  for (const { entry, index } of ranked) {
     const cost =
       utf8Length(`${bullet(entry.content)}\n`) +
       (scopes.has(entry.scope) ? 0 : headingBytes(entry.scope))
@@ -118,7 +152,7 @@ export function buildMemoryContext(
     bytes += cost
   }
 
-  const chosen = candidates.filter(({ index }) => selected.has(index))
+  const chosen = ranked.filter(({ index }) => selected.has(index))
   const dropped = candidates.length - chosen.length
   if (chosen.length === 0) {
     return {

@@ -31,6 +31,10 @@ export const MemoryErrorCode = {
   ScopeNotAllowed: 'memory.scope_not_allowed',
   /** 条目已经确认过，不能再次处理。 */
   AlreadyHandled: 'memory.already_handled',
+  /** 只能更正已经生效（`active`）的条目；待确认的提议先由用户处理。 */
+  NotActive: 'memory.not_active',
+  /** 创建时范围与归属不匹配（会话/项目记忆缺少归属）。 */
+  InvalidOwner: 'memory.invalid_owner',
 } as const
 
 export interface RememberParams {
@@ -68,8 +72,42 @@ export interface DeleteMemoryParams {
   readonly sessionId?: string | undefined
 }
 
+/** 用户在界面直接创建一条记忆（M10-01）。会话/项目范围必须给出归属。 */
+export interface CreateMemoryParams {
+  readonly scope: MemoryScope
+  readonly content: string
+  readonly sessionId?: string | undefined
+  readonly projectId?: string | undefined
+  readonly importance?: number | undefined
+}
+
+export interface PinMemoryParams {
+  readonly memoryId: string
+  readonly pinned: boolean
+}
+
+/** 模型通过 `forget` / `update_memory` 纠正记忆时，主进程按最新 Agent 定义再校验一次。 */
+export interface ForgetMemoryParams {
+  readonly sessionId: string
+  readonly runId: string
+  readonly agent: RunAgentRef
+  readonly memoryId: string
+}
+
+export interface CorrectMemoryParams extends ForgetMemoryParams {
+  readonly content: string
+}
+
+export interface CorrectedMemory {
+  /** 新条目 id。 */
+  readonly memoryId: string
+  /** 被取代的旧条目 id。 */
+  readonly supersededBy: string
+}
+
 export interface MemoryServiceOptions {
-  readonly storage: Pick<Storage, 'sessions' | 'memories'>
+  /** 记忆归属校验需要会话与项目；创建项目记忆时还会查项目是否存在。 */
+  readonly storage: Pick<Storage, 'sessions' | 'projects' | 'memories'>
   readonly events: Pick<SessionEventService, 'publish'>
   readonly definition: (agent: RunAgentRef) => AgentDefinition | undefined
   /** 设置里是否打开“允许 Agent 自动记忆”；默认关闭。 */
@@ -89,11 +127,60 @@ export interface MemoryService {
   update(params: UpdateMemoryParams): { readonly entry: MemoryEntry }
   /** 管理界面：删除条目；会话上下文里的删除会让提议卡片一起消失。 */
   remove(params: DeleteMemoryParams): Record<string, never>
+  /** 用户直接创建一条生效的记忆（M10-01）。 */
+  create(params: CreateMemoryParams): { readonly entry: MemoryEntry }
+  /** 钉选或取消钉选（M10-01）。 */
+  pin(params: PinMemoryParams): { readonly entry: MemoryEntry }
+  /** 模型按 id 遗忘（M10-01）：硬删除并发布 `memory.deleted`。 */
+  forget(params: ForgetMemoryParams): { readonly memoryId: string }
+  /**
+   * 模型按 id 更正（M10-01）：新建一条同范围、同归属的生效条目，旧条目标 `supersededBy`，
+   * 之后旧条不再注入；发布 `memory.accepted`（`origin: correct`）。
+   */
+  correct(params: CorrectMemoryParams): CorrectedMemory
 }
 
 export function createMemoryService(options: MemoryServiceOptions): MemoryService {
   const createId = options.createId ?? randomUUID
   const now = options.now ?? Date.now
+
+  /** 按最新 Agent 定义取写入策略；未配置或 `never` 时拒绝（工具列表可能来自旧定义）。 */
+  function writablePolicy(agent: RunAgentRef) {
+    const policy = options.definition(agent)?.memory
+    if (!policy || policy.write === 'never') {
+      throw new RpcError(MemoryErrorCode.Disabled, { agentId: agent.id })
+    }
+    return policy
+  }
+
+  function requireSession(sessionId: string) {
+    const session = options.storage.sessions.get(sessionId)
+    if (!session) throw new RpcError('storage.not_found', { sessionId })
+    return session
+  }
+
+  /**
+   * 按 id 取一条模型可见的记忆：范围必须在 Agent 声明里，会话/项目归属必须与当前会话一致。
+   * 跨会话或跨项目的条目按不存在处理，避免泄漏。
+   */
+  function visibleEntry(sessionId: string, memoryId: string, scopes: readonly MemoryScope[]) {
+    const session = requireSession(sessionId)
+    const entry = options.storage.memories.get(memoryId)
+    if (!entry) throw new RpcError(MemoryErrorCode.NotFound, { memoryId })
+    if (!scopes.includes(entry.scope)) {
+      throw new RpcError(MemoryErrorCode.ScopeNotAllowed, {
+        scope: entry.scope,
+        scopes: scopes.join(','),
+      })
+    }
+    if (entry.scope === 'session' && entry.sessionId !== sessionId) {
+      throw new RpcError(MemoryErrorCode.NotFound, { memoryId })
+    }
+    if (entry.scope === 'project' && entry.projectId !== session.projectId) {
+      throw new RpcError(MemoryErrorCode.NotFound, { memoryId })
+    }
+    return entry
+  }
 
   return {
     remember({ sessionId, runId, agent, scope, content }) {
@@ -182,6 +269,98 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
         ])
       }
       return {}
+    },
+
+    create({ scope, content, sessionId, projectId, importance }) {
+      let ownerSessionId: string | undefined
+      let ownerProjectId: string | undefined
+      if (scope === 'session') {
+        if (sessionId === undefined) {
+          throw new RpcError(MemoryErrorCode.InvalidOwner, { scope })
+        }
+        requireSession(sessionId)
+        ownerSessionId = sessionId
+      } else if (scope === 'project') {
+        if (projectId === undefined) {
+          throw new RpcError(MemoryErrorCode.InvalidOwner, { scope })
+        }
+        if (!options.storage.projects.get(projectId)) {
+          throw new RpcError('storage.not_found', { projectId })
+        }
+        ownerProjectId = projectId
+      }
+      const entry = options.storage.memories.create({
+        memoryId: createId(),
+        scope,
+        content: content.trim(),
+        ...(ownerSessionId === undefined ? {} : { sessionId: ownerSessionId }),
+        ...(ownerProjectId === undefined ? {} : { projectId: ownerProjectId }),
+        ...(importance === undefined ? {} : { importance }),
+        source: 'user',
+      })
+      return { entry }
+    },
+
+    pin({ memoryId, pinned }) {
+      if (!options.storage.memories.get(memoryId)) {
+        throw new RpcError(MemoryErrorCode.NotFound, { memoryId })
+      }
+      return { entry: options.storage.memories.pin(memoryId, pinned) }
+    },
+
+    forget({ sessionId, runId, agent, memoryId }) {
+      // 按最新 Agent 定义再校验一次范围与归属（工具列表可能来自旧定义）。
+      const policy = writablePolicy(agent)
+      const entry = visibleEntry(sessionId, memoryId, policy.scopes)
+      options.storage.memories.delete(memoryId)
+      options.events.publish([
+        {
+          v: 1,
+          sessionId,
+          runId,
+          ts: now(),
+          type: 'memory.deleted',
+          payload: { memoryId, scope: entry.scope },
+        },
+      ])
+      return { memoryId }
+    },
+
+    correct({ sessionId, runId, agent, memoryId, content }) {
+      const policy = writablePolicy(agent)
+      const entry = visibleEntry(sessionId, memoryId, policy.scopes)
+      // 只更正已经生效的条目；待确认的提议由用户确认或忽略，避免绕过确认闸门。
+      if (entry.status !== 'active') {
+        throw new RpcError(MemoryErrorCode.NotActive, { memoryId })
+      }
+      const newId = createId()
+      const created = options.storage.memories.create({
+        memoryId: newId,
+        scope: entry.scope,
+        content: content.trim(),
+        ...(entry.sessionId === undefined ? {} : { sessionId: entry.sessionId }),
+        ...(entry.projectId === undefined ? {} : { projectId: entry.projectId }),
+        importance: entry.importance,
+        source: 'remember',
+      })
+      // 旧条目标记被取代：不再进入查询、注入与管理列表，但保留审计记录。
+      options.storage.memories.supersede(memoryId, newId)
+      options.events.publish([
+        {
+          v: 1,
+          sessionId,
+          runId,
+          ts: now(),
+          type: 'memory.accepted',
+          payload: {
+            memoryId: newId,
+            scope: created.scope,
+            content: created.content,
+            origin: 'correct',
+          },
+        },
+      ])
+      return { memoryId: newId, supersededBy: memoryId }
     },
 
     respond({ sessionId, memoryId, action }) {

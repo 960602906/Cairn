@@ -314,3 +314,225 @@ describe('createMemoryService：管理界面（M7-04）', () => {
     expect(errorCode(() => service.remove({ memoryId: 'missing' }))).toBe(MemoryErrorCode.NotFound)
   })
 })
+
+describe('createMemoryService：创建、钉选、遗忘与更正（M10-01）', () => {
+  const allScopes = {
+    memory: { scopes: ['session', 'project', 'global'] as AgentDefinition['memory']['scopes'] },
+  }
+
+  it('用户直接创建生效条目，归属按范围校验', () => {
+    const { service, storage } = setup()
+    const { entry } = service.create({
+      scope: 'project',
+      projectId: 'p1',
+      content: '  约定  ',
+      importance: 0.8,
+    })
+    expect(entry).toMatchObject({
+      scope: 'project',
+      projectId: 'p1',
+      content: '约定',
+      status: 'active',
+      source: 'user',
+      importance: 0.8,
+      pinned: false,
+      useCount: 0,
+    })
+    expect(storage.memories.get(entry.memoryId)).toBeDefined()
+    expect(service.create({ scope: 'global', content: '全局' }).entry).toMatchObject({
+      scope: 'global',
+      status: 'active',
+    })
+    expect(
+      service.create({ scope: 'session', sessionId: 's1', content: '会话' }).entry,
+    ).toMatchObject({ scope: 'session', sessionId: 's1' })
+  })
+
+  it('创建时缺少归属、归属不存在时报错', () => {
+    const { service } = setup()
+    expect(errorCode(() => service.create({ scope: 'session', content: 'x' }))).toBe(
+      MemoryErrorCode.InvalidOwner,
+    )
+    expect(
+      errorCode(() => service.create({ scope: 'session', sessionId: 's9', content: 'x' })),
+    ).toBe('storage.not_found')
+    expect(errorCode(() => service.create({ scope: 'project', content: 'x' }))).toBe(
+      MemoryErrorCode.InvalidOwner,
+    )
+    expect(
+      errorCode(() => service.create({ scope: 'project', projectId: 'p9', content: 'x' })),
+    ).toBe('storage.not_found')
+  })
+
+  it('钉选与取消钉选；条目不存在时报 memory.not_found', () => {
+    const { service } = setup()
+    const { entry } = service.create({ scope: 'global', content: 'x' })
+    expect(service.pin({ memoryId: entry.memoryId, pinned: true }).entry.pinned).toBe(true)
+    expect(service.pin({ memoryId: entry.memoryId, pinned: false }).entry.pinned).toBe(false)
+    expect(errorCode(() => service.pin({ memoryId: 'missing', pinned: true }))).toBe(
+      MemoryErrorCode.NotFound,
+    )
+  })
+
+  it('按 id 遗忘：硬删除并发布 memory.deleted', () => {
+    const { service, storage, published } = setup(allScopes)
+    const { entry } = service.create({ scope: 'global', content: '全局' })
+    published.length = 0
+    expect(
+      service.forget({ sessionId: 's1', runId: 'r1', agent, memoryId: entry.memoryId }),
+    ).toEqual({ memoryId: entry.memoryId })
+    expect(storage.memories.get(entry.memoryId)).toBeUndefined()
+    expect(published).toEqual([
+      {
+        v: 1,
+        sessionId: 's1',
+        runId: 'r1',
+        ts: 456,
+        type: 'memory.deleted',
+        payload: { memoryId: entry.memoryId, scope: 'global' },
+      },
+    ])
+  })
+
+  it('遗忘时校验策略、范围与归属', () => {
+    const never = setup({ memory: { write: 'never' } })
+    never.storage.memories.create({ memoryId: 'g1', scope: 'global', content: 'x' })
+    expect(
+      errorCode(() =>
+        never.service.forget({ sessionId: 's1', runId: 'r1', agent, memoryId: 'g1' }),
+      ),
+    ).toBe(MemoryErrorCode.Disabled)
+
+    const limited = setup({ memory: { scopes: ['project'] } })
+    limited.storage.memories.create({ memoryId: 'g1', scope: 'global', content: 'x' })
+    expect(
+      errorCode(() =>
+        limited.service.forget({ sessionId: 's1', runId: 'r1', agent, memoryId: 'g1' }),
+      ),
+    ).toBe(MemoryErrorCode.ScopeNotAllowed)
+
+    const { service } = setup(allScopes)
+    expect(
+      errorCode(() => service.forget({ sessionId: 's1', runId: 'r1', agent, memoryId: 'nope' })),
+    ).toBe(MemoryErrorCode.NotFound)
+  })
+
+  it('跨项目的条目按不存在处理', () => {
+    const { service, storage } = setup(allScopes)
+    storage.projects.create({ projectId: 'p2', name: 'B', path: '/work/b' })
+    storage.sessions.create({
+      sessionId: 's2',
+      projectId: 'p2',
+      workspacePath: '/work/b',
+      title: 'B1',
+    })
+    storage.memories.create({
+      memoryId: 'other',
+      scope: 'project',
+      projectId: 'p2',
+      content: '别处的约定',
+    })
+    expect(
+      errorCode(() => service.forget({ sessionId: 's1', runId: 'r1', agent, memoryId: 'other' })),
+    ).toBe(MemoryErrorCode.NotFound)
+    expect(
+      errorCode(() =>
+        service.correct({
+          sessionId: 's1',
+          runId: 'r1',
+          agent,
+          memoryId: 'other',
+          content: 'x',
+        }),
+      ),
+    ).toBe(MemoryErrorCode.NotFound)
+  })
+
+  it('更正：新建同归属条目并取代旧条，旧条不再注入', () => {
+    const { service, storage, published } = setup(allScopes)
+    const { entry } = service.create({
+      scope: 'project',
+      projectId: 'p1',
+      content: '旧约定',
+      importance: 0.9,
+    })
+    published.length = 0
+    const corrected = service.correct({
+      sessionId: 's1',
+      runId: 'r1',
+      agent,
+      memoryId: entry.memoryId,
+      content: '  新约定  ',
+    })
+    expect(corrected.supersededBy).toBe(entry.memoryId)
+    expect(corrected.memoryId).not.toBe(entry.memoryId)
+    expect(storage.memories.get(corrected.memoryId)).toMatchObject({
+      scope: 'project',
+      projectId: 'p1',
+      content: '新约定',
+      status: 'active',
+      importance: 0.9,
+      source: 'remember',
+    })
+    expect(storage.memories.get(entry.memoryId)?.supersededBy).toBe(corrected.memoryId)
+    expect(
+      storage.memories.list({ sessionId: 's1', projectId: 'p1' }).map((item) => item.memoryId),
+    ).not.toContain(entry.memoryId)
+    expect(published).toEqual([
+      {
+        v: 1,
+        sessionId: 's1',
+        runId: 'r1',
+        ts: 456,
+        type: 'memory.accepted',
+        payload: {
+          memoryId: corrected.memoryId,
+          scope: 'project',
+          content: '新约定',
+          origin: 'correct',
+        },
+      },
+    ])
+  })
+
+  it('Agent 未配置记忆时遗忘与更正都拒绝', () => {
+    const { service, storage } = setup({ definition: 'missing' })
+    storage.memories.create({ memoryId: 'g1', scope: 'global', content: 'x' })
+    expect(
+      errorCode(() => service.forget({ sessionId: 's1', runId: 'r1', agent, memoryId: 'g1' })),
+    ).toBe(MemoryErrorCode.Disabled)
+    expect(
+      errorCode(() =>
+        service.correct({
+          sessionId: 's1',
+          runId: 'r1',
+          agent,
+          memoryId: 'g1',
+          content: 'y',
+        }),
+      ),
+    ).toBe(MemoryErrorCode.Disabled)
+  })
+
+  it('只能更正已生效的条目', () => {
+    const { service } = setup(allScopes)
+    const proposed = service.remember({
+      sessionId: 's1',
+      runId: 'r1',
+      agent,
+      scope: 'project',
+      content: '待确认',
+    })
+    expect(
+      errorCode(() =>
+        service.correct({
+          sessionId: 's1',
+          runId: 'r1',
+          agent,
+          memoryId: proposed.memoryId,
+          content: 'x',
+        }),
+      ),
+    ).toBe(MemoryErrorCode.NotActive)
+  })
+})
