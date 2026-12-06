@@ -246,6 +246,8 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       ...(stored['activityNotifications'] === false ? { activityNotifications: false } : {}),
       ...(stored['updateAutoCheck'] === false ? { updateAutoCheck: false } : {}),
       ...(stored['agentAutoMemory'] === true ? { agentAutoMemory: true } : {}),
+      ...(stored['generateFromChat'] === false ? { generateFromChat: false } : {}),
+      ...(stored['allowSensitiveMemory'] === true ? { allowSensitiveMemory: true } : {}),
       ...(stored['gitGravatars'] === true ? { gitGravatars: true } : {}),
       onboardingSeen: stored['onboardingSeen'] === true,
     }
@@ -320,6 +322,14 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       if (patch.agentAutoMemory !== undefined) {
         // 关是默认值，不写入文件
         next['agentAutoMemory'] = patch.agentAutoMemory ? true : undefined
+      }
+      if (patch.generateFromChat !== undefined) {
+        // 开是默认值，不写入文件
+        next['generateFromChat'] = patch.generateFromChat ? undefined : false
+      }
+      if (patch.allowSensitiveMemory !== undefined) {
+        // 关是默认值，不写入文件
+        next['allowSensitiveMemory'] = patch.allowSensitiveMemory ? true : undefined
       }
       if (patch.gitGravatars !== undefined) {
         // 关是默认值，不写入文件

@@ -44,6 +44,34 @@ function lastSystemPrompt(requests: readonly { readonly messages: unknown }[]): 
     : JSON.stringify(system?.content ?? '')
 }
 
+test('记忆：从对话自动生成提议（M10-02）', async ({ launch, userData }) => {
+  const mock = await startMockModel({
+    reply: REPLY,
+    extract: JSON.stringify([{ scope: 'project', content: CONTENT }]),
+  })
+  try {
+    const { window } = await launch()
+    await configureProvider(window, mock.baseUrl, 'sk-e2e-memory')
+    await createSession(window, projectDir(userData), '自动记忆验收')
+
+    // 用户没有说“记住”，只是陈述了一条约定；提取器在回合结束后提议。
+    await sendPrompt(window, '这个项目的提交信息一律用中文。')
+    await expect(runStatus(window)).toHaveText('空闲')
+    const proposal = window.getByRole('article', { name: '把这条记下来？' })
+    await expect(proposal).toBeVisible({ timeout: 30_000 })
+    await expect(proposal).toContainText(CONTENT)
+    await proposal.getByRole('button', { name: '记住' }).click()
+    await expect(proposal).toHaveCount(0)
+
+    // 确认后，下一轮的模型请求带上这条记忆。
+    await sendPrompt(window, '下一轮')
+    await expect(runStatus(window)).toHaveText('空闲')
+    await expect.poll(() => lastSystemPrompt(mock.requests)).toContain(CONTENT)
+  } finally {
+    await mock.close()
+  }
+})
+
 test('记忆：提议 → 确认 → 注入 → 删除，且不跨项目', async ({ launch, userData }) => {
   const mock = await startMockModel({
     reply: REPLY,

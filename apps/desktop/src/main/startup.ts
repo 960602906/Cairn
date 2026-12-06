@@ -97,6 +97,7 @@ import { createHostSupervisor } from './services/host-supervisor.js'
 import { loadProjectAgentsMd } from './services/agents-md.js'
 import { loadSessionMemory } from './services/session-memory.js'
 import { createMemoryService } from './services/memory-service.js'
+import { createMemoryExtractService } from './services/memory-extract-service.js'
 import { createSkillService } from './services/skill-service.js'
 import { createHubService } from './services/hub-service.js'
 import { createMcpService } from './services/mcp-service.js'
@@ -484,6 +485,24 @@ const memories = createMemoryService({
   events,
   definition: (agent) => agents.definition(agent),
   autoWriteEnabled: () => settings.get().agentAutoMemory === true,
+})
+/**
+ * 自动记忆提取（M10-02）：每轮成功后用会话模型提取 durable 事实，默认以提议落库；
+ * 关闭设置、无人值守与 auto-fix/定时会话不提取。
+ */
+const memoryExtract = createMemoryExtractService({
+  events,
+  storage,
+  settings,
+  credentials,
+  memories,
+  definition: (agent) => agents.definition(agent),
+  shouldSkip: (sessionId) => {
+    const kind = storage.sessions.get(sessionId)?.kind
+    return kind === 'auto-fix' || kind === 'scheduled'
+  },
+  secrets: () => credentials.knownSecrets(),
+  onError: reportError,
 })
 /** 自动更新服务在会话管理器之后创建；诊断服务只持有闭包，不会在赋值前调用。 */
 const updateRef: { current?: ReturnType<typeof createUpdateService> } = {}
@@ -1443,6 +1462,7 @@ app.on('before-quit', (event) => {
   servicesClosed = true
   titles.stop()
   briefs.stop()
+  memoryExtract.stop()
   compaction.stop()
   goals?.stop()
   activityNotifier.close()

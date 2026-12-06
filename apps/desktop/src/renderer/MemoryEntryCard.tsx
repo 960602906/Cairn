@@ -49,7 +49,7 @@ export function MemoryEntryCard({
 
   const save = async () => {
     const content = draft.trim()
-    if (busy || content === '' || content === entry.content) {
+    if (content === '' || content === entry.content) {
       setEditing(false)
       return
     }
@@ -64,7 +64,6 @@ export function MemoryEntryCard({
   }
 
   const remove = async () => {
-    if (busy) return
     setBusy(true)
     const removed = await deleteMemory(entry.memoryId, sessionId)
     setBusy(false)
@@ -76,7 +75,6 @@ export function MemoryEntryCard({
   }
 
   const togglePin = async () => {
-    if (busy) return
     setBusy(true)
     const pinned = !entry.pinned
     const saved = await pinMemory(entry.memoryId, pinned)

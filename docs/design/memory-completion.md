@@ -1,6 +1,6 @@
 # 记忆补全设计
 
-> 状态：**M10-01 已实施**，M10-02～04 待实施（里程碑 M10，ADR-0062）
+> 状态：**M10-01、M10-02 已实施**，M10-03～04 待实施（里程碑 M10，ADR-0062）
 > 相关决策：[ADR-0019](../adr/0019-memory-scopes.md)（三层范围）、[ADR-0062](../adr/0062-memory-retrieval-and-extraction.md)（检索、提取与生命周期）、
 > [ADR-0027](../adr/0027-context-compaction.md)（上下文压缩与记忆边界）
 > 上级文档：[架构设计](../architecture.md)、[M10 计划](../plan/m10.md)

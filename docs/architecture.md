@@ -804,8 +804,8 @@ Cairn/
 > （[ADR-0055](adr/0055-macos-command-sandbox.md)）与 Linux Landlock + seccomp
 > （[ADR-0054](adr/0054-linux-command-sandbox.md)）命令沙箱同期落地，补齐三平台命令隔离。
 
-> M10 状态（2026-12-06）：记忆补全（自动提取、混合检索、可纠正注入）已规划待实施，见 [ADR-0062](adr/0062-memory-retrieval-and-extraction.md) 与
-> [M10 计划](plan/m10.md)；三层范围仍由 ADR-0019 约束。
+> M10 状态（2026-12-06）：记忆补全的 M10-01（可纠正、钉选、排序注入）与 M10-02（回合后自动提取、默认提议、秘密/敏感过滤）已实施，见 [ADR-0062](adr/0062-memory-retrieval-and-extraction.md) 与
+> [M10 计划](plan/m10.md)；M10-03（混合检索）与 M10-04（巩固与评价）待实施。三层范围仍由 ADR-0019 约束。
 
 ---
 

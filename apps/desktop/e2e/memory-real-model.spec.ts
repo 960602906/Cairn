@@ -15,7 +15,7 @@
 import Database from 'better-sqlite3'
 import { expect, test } from './app.js'
 import { databaseFile, ofType, readEvents } from './database.js'
-import { createSession, projectDir, runStatus, sendPrompt } from './session.js'
+import { configureProvider, createSession, projectDir, runStatus, sendPrompt } from './session.js'
 
 const KEY = process.env['DEEPSEEK_API_KEY']
 
@@ -39,6 +39,7 @@ interface SnapshotRow {
 interface MemoryRow {
   readonly content: string
   readonly superseded_by: string | null
+  readonly source: string
 }
 
 /** 每次模型调用保存的系统提示词快照，按时间顺序。 */
@@ -59,7 +60,7 @@ function memoryRows(userData: string): MemoryRow[] {
   try {
     return db
       .prepare<[], MemoryRow>(
-        'SELECT content, superseded_by FROM memory_entries ORDER BY created_at',
+        'SELECT content, superseded_by, source FROM memory_entries ORDER BY created_at',
       )
       .all()
   } finally {
@@ -127,4 +128,36 @@ test('真实模型：remember → 更正 → 旧内容不再注入', async ({ la
   expect(
     rows.find((row) => row.content.includes('提交信息用英文'))?.superseded_by ?? null,
   ).toBeNull()
+})
+
+test('真实模型：未说「记住」也能从对话自动提议（M10-02）', async ({ launch, userData }) => {
+  test.setTimeout(300_000)
+  const { window, close } = await launch()
+  // 自动提取走主进程的辅助模型解析，必须在设置里配置真实提供方（环境变量的模型不经过这里）。
+  await configureProvider(window, 'https://api.deepseek.com', KEY ?? '', 'deepseek', {
+    id: 'deepseek-flash',
+    contextWindow: 1_000_000,
+    maxOutputTokens: 384_000,
+  })
+  await createSession(window, projectDir(userData), '自动记忆真实验收')
+
+  // 只陈述约定，明确不要调用工具；提取器在回合结束后用真实模型生成提议。
+  await sendAndWait(
+    window,
+    '这个项目的提交信息全部用中文写，以后也都这样。不要调用任何工具，只回复「知道了」。',
+  )
+  const proposal = window.getByRole('article', { name: '把这条记下来？' }).first()
+  await expect(proposal).toBeVisible({ timeout: 120_000 })
+  await expect(proposal).toContainText('中文')
+  await proposal.getByRole('button', { name: '记住' }).click()
+
+  // 确认后，下一轮注入这条自动提取的记忆。
+  await sendAndWait(window, '只回复「OK」，不要使用任何工具。')
+  expect(latestMemorySection(userData)).toContain('中文')
+
+  await close()
+
+  // 来源记为 extract，证明不是模型显式调用 remember 写进去的。
+  const extracted = memoryRows(userData).filter((row) => row.source === 'extract')
+  expect(extracted.some((row) => row.content.includes('中文'))).toBe(true)
 })

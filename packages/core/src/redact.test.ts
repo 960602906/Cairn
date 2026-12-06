@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createRedactor, redact, REDACTED } from './redact.js'
+import { containsSecret, createRedactor, redact, REDACTED } from './redact.js'
 
 const R = REDACTED
 
@@ -144,5 +144,27 @@ describe('redact: values', () => {
     const bare = Object.create(null) as Record<string, unknown>
     bare.password = 'x'
     expect(redact(bare)).toEqual({ password: R })
+  })
+})
+
+describe('containsSecret（M10-02 记忆过滤）', () => {
+  it('识别常见密钥格式与认证头', () => {
+    expect(containsSecret('key sk-proj-AbCdEf0123456789abcdEF')).toBe(true)
+    expect(containsSecret('Authorization: Bearer abc.DEF-123_456~xyz')).toBe(true)
+    expect(containsSecret('url?token=abcdef123456&x=1')).toBe(true)
+    expect(containsSecret('password=hunter2')).toBe(true)
+    expect(containsSecret('api_key: "abcdef123456"')).toBe(true)
+  })
+
+  it('识别调用方已知的真实密钥', () => {
+    expect(containsSecret('use abcdef1234567890 for access', ['abcdef1234567890'])).toBe(true)
+    expect(containsSecret('short mention abc', ['abc'])).toBe(false)
+  })
+
+  it('普通约定与短词不误判', () => {
+    expect(containsSecret('提交信息用中文')).toBe(false)
+    expect(containsSecret('token 过期后要刷新，但不要贴出具体值')).toBe(false)
+    expect(containsSecret('sk-short task-list key=session.title')).toBe(false)
+    expect(containsSecret('   ')).toBe(false)
   })
 })
