@@ -22,6 +22,61 @@ export function watchTitle(watch: PullRequestWatch | undefined, watchId: string)
     : `${watch.repo}:${watch.branch ?? ''}`
 }
 
+function buildAutoFixWatchGroups(
+  byWatch: ReadonlyMap<string, readonly AutoFixJob[]>,
+  watches: readonly PullRequestWatch[],
+): AutoFixWatchGroup[] {
+  const groups: AutoFixWatchGroup[] = []
+  for (const [watchId, list] of byWatch) {
+    const sorted = [...list].sort((a, b) => b.attempt - a.attempt || b.updatedAt - a.updatedAt)
+    const latest = sorted[0]!
+    const running = sorted.some((job) => autoFixJobRunning(job.status))
+    const endedAt = running ? undefined : latest.updatedAt
+    const durationMs =
+      endedAt === undefined
+        ? undefined
+        : Math.max(0, endedAt - Math.min(...sorted.map((j) => j.createdAt)))
+    groups.push({
+      watchId,
+      watch: watches.find((item) => item.watchId === watchId),
+      jobs: sorted,
+      latest,
+      running,
+      startedAt: Math.min(...sorted.map((j) => j.createdAt)),
+      endedAt,
+      durationMs,
+    })
+  }
+  return groups
+}
+
+function splitAutoFixGroups(groups: readonly AutoFixWatchGroup[]): {
+  readonly running: readonly AutoFixWatchGroup[]
+  readonly finished: readonly AutoFixWatchGroup[]
+} {
+  const byRecency = (a: AutoFixWatchGroup, b: AutoFixWatchGroup) => b.endedAt! - a.endedAt!
+  return {
+    running: groups.filter((group) => group.running).sort((a, b) => a.startedAt - b.startedAt),
+    finished: groups.filter((group) => !group.running).sort(byRecency),
+  }
+}
+
+/** 把全部自动修复任务按 PR/分支分组，供活动中心使用。 */
+export function groupAutoFixJobsForActivity(
+  jobs: readonly AutoFixJob[],
+  watches: readonly PullRequestWatch[],
+): readonly AutoFixWatchGroup[] {
+  const byWatch = new Map<string, AutoFixJob[]>()
+  for (const job of jobs) {
+    if (watches.find((item) => item.watchId === job.watchId) === undefined) continue
+    const list = byWatch.get(job.watchId)
+    if (list) list.push(job)
+    else byWatch.set(job.watchId, [job])
+  }
+  const { running, finished } = splitAutoFixGroups(buildAutoFixWatchGroups(byWatch, watches))
+  return [...running, ...finished]
+}
+
 /** 把属于当前视图的后台自动修复任务按 PR/分支分组。 */
 export function groupAutoFixJobs(
   jobs: readonly AutoFixJob[],
@@ -47,35 +102,7 @@ export function groupAutoFixJobs(
     if (list) list.push(job)
     else byWatch.set(job.watchId, [job])
   }
-
-  const groups: AutoFixWatchGroup[] = []
-  for (const [watchId, list] of byWatch) {
-    const sorted = [...list].sort((a, b) => b.attempt - a.attempt || b.updatedAt - a.updatedAt)
-    const latest = sorted[0]!
-    const running = sorted.some((job) => autoFixJobRunning(job.status))
-    const endedAt = running ? undefined : latest.updatedAt
-    const durationMs =
-      endedAt === undefined
-        ? undefined
-        : Math.max(0, endedAt - Math.min(...sorted.map((j) => j.createdAt)))
-    groups.push({
-      watchId,
-      watch: watches.find((item) => item.watchId === watchId),
-      jobs: sorted,
-      latest,
-      running,
-      startedAt: Math.min(...sorted.map((j) => j.createdAt)),
-      endedAt,
-      durationMs,
-    })
-  }
-
-  // 只有已结束的分组会排进 finished，而它们的 endedAt 必然有值。
-  const byRecency = (a: AutoFixWatchGroup, b: AutoFixWatchGroup) => b.endedAt! - a.endedAt!
-  return {
-    running: groups.filter((group) => group.running).sort((a, b) => a.startedAt - b.startedAt),
-    finished: groups.filter((group) => !group.running).sort(byRecency),
-  }
+  return splitAutoFixGroups(buildAutoFixWatchGroups(byWatch, watches))
 }
 
 export function pickAutoFixJob(

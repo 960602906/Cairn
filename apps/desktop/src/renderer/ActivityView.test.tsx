@@ -169,6 +169,72 @@ describe('ActivityView', () => {
     expect(screen.getByText('重构完成')).toBeTruthy()
   })
 
+  it('groups multiple attempts for one watch into a single activity card', async () => {
+    const user = userEvent.setup()
+    const { onOpenAutoFix } = setup({
+      autofix: {
+        paused: false,
+        watches: [
+          {
+            watchId: 'w378',
+            repo: '960602906/Cairn',
+            prNumber: 378,
+            projectPath: '/work/cairn',
+            triggers: ['ci'],
+            maxAttempts: 3,
+            enabled: true,
+            attempts: 2,
+            createdAt: 1_700_000_000_000,
+          },
+        ],
+        jobs: [
+          {
+            jobId: 'j2',
+            watchId: 'w378',
+            sessionId: 's2',
+            trigger: 'ci',
+            signature: 'sig2',
+            status: 'failed',
+            detail: 'fetch 之后仍然找不到目标提交',
+            attempt: 2,
+            createdAt: 1_700_000_001_000,
+            updatedAt: 1_700_000_005_000,
+          },
+          {
+            jobId: 'j1',
+            watchId: 'w378',
+            sessionId: 's1',
+            trigger: 'ci',
+            signature: 'sig1',
+            status: 'failed',
+            detail: '监视已停止',
+            attempt: 1,
+            createdAt: 1_700_000_000_000,
+            updatedAt: 1_700_000_004_000,
+          },
+        ],
+      },
+    })
+
+    const cards = screen.getAllByRole('article', { name: '自动修复：960602906/Cairn#378' })
+    expect(cards).toHaveLength(1)
+    const card = cards[0]!
+    expect(within(card).getByText('失败 · 最新第 2/3 次')).toBeTruthy()
+    expect(within(card).getByText(/第 2\/3 次 · 失败/)).toBeTruthy()
+    expect(within(card).getByText(/第 1\/3 次 · 失败/)).toBeTruthy()
+    expect(within(card).getByText('fetch 之后仍然找不到目标提交')).toBeTruthy()
+
+    const firstAttempt = within(card)
+      .getByText(/第 1\/3 次 · 失败/)
+      .closest('li')!
+    await user.click(within(firstAttempt).getByRole('button', { name: '查看' }))
+    expect(onOpenAutoFix).toHaveBeenCalledWith({
+      sessionId: 's1',
+      jobId: 'j1',
+      projectPath: '/work/cairn',
+    })
+  })
+
   it('lists auto-fix jobs and opens the auto-fix side panel target', async () => {
     const user = userEvent.setup()
     const { onOpenAutoFix } = setup({
