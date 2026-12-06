@@ -1255,6 +1255,10 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
           status: 'proposed',
           sourceRunId: 'r1',
           sourceAgentId: 'builtin.default',
+          importance: 0.5,
+          pinned: false,
+          useCount: 0,
+          source: 'remember',
           createdAt: 100,
           updatedAt: 100,
         })
@@ -1347,6 +1351,105 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
           'first',
           'second',
         ])
+      })
+
+      it('creates active user entries, pins and supersedes (M10-01)', () => {
+        seed()
+        const created = storage.memories.create({
+          memoryId: 'u1',
+          scope: 'global',
+          content: '用户创建',
+          importance: 0.9,
+        })
+        expect(created).toMatchObject({
+          status: 'active',
+          source: 'user',
+          importance: 0.9,
+          pinned: false,
+          useCount: 0,
+        })
+        expect(storage.memories.listAll().map((entry) => entry.memoryId)).toEqual(['u1'])
+
+        const pinned = storage.memories.pin('u1', true)
+        expect(pinned.pinned).toBe(true)
+        // 钉选不改变更新时间：排序仍按内容与使用情况决定。
+        expect(pinned.updatedAt).toBe(created.updatedAt)
+        expect(storage.memories.pin('u1', false).pinned).toBe(false)
+
+        // 创建也支持显式来源；省略时按 user。
+        expect(
+          storage.memories.create({
+            memoryId: 'u2',
+            scope: 'global',
+            content: '提取来源',
+            source: 'extract',
+          }).source,
+        ).toBe('extract')
+        expectStorageError(
+          () =>
+            storage.memories.create({
+              memoryId: 'bad',
+              scope: 'project',
+              projectId: 'nope',
+              content: 'x',
+            }),
+          StorageErrorCode.NotFound,
+        )
+        expectStorageError(
+          () =>
+            storage.memories.create({
+              memoryId: 'bad',
+              scope: 'session',
+              sessionId: 'nope',
+              content: 'x',
+            }),
+          StorageErrorCode.NotFound,
+        )
+        expectStorageError(
+          () => storage.memories.create({ memoryId: 'u1', scope: 'global', content: 'again' }),
+          StorageErrorCode.Conflict,
+        )
+
+        storage.memories.propose({ memoryId: 'old', scope: 'global', content: '旧' })
+        storage.memories.create({ memoryId: 'new', scope: 'global', content: '新' })
+        const superseded = storage.memories.supersede('old', 'new')
+        expect(superseded.supersededBy).toBe('new')
+        // 被取代的条目不再出现在 Agent 查询与管理列表里，但仍可按 id 读到审计记录。
+        expect(storage.memories.list().map((entry) => entry.memoryId)).not.toContain('old')
+        expect(storage.memories.listAll().map((entry) => entry.memoryId)).not.toContain('old')
+        expect(storage.memories.get('old')?.supersededBy).toBe('new')
+        // 再次取代保持原来的指向。
+        expect(storage.memories.supersede('old', 'u1').supersededBy).toBe('new')
+
+        expectStorageError(
+          () => storage.memories.supersede('nope', 'new'),
+          StorageErrorCode.NotFound,
+        )
+        expectStorageError(
+          () => storage.memories.supersede('new', 'nope'),
+          StorageErrorCode.NotFound,
+        )
+        expectStorageError(() => storage.memories.pin('nope', true), StorageErrorCode.NotFound)
+        expectStorageError(
+          () =>
+            storage.memories.create({
+              memoryId: 'bad',
+              scope: 'global',
+              content: 'x',
+              importance: 2,
+            }),
+          StorageErrorCode.InvalidRecord,
+        )
+        expectStorageError(
+          () =>
+            storage.memories.propose({
+              memoryId: 'bad',
+              scope: 'global',
+              content: 'x',
+              importance: -0.1,
+            }),
+          StorageErrorCode.InvalidRecord,
+        )
       })
 
       it('rolls back with transactions and drops session memory with its session', () => {

@@ -530,14 +530,14 @@ const payloadSchemas = {
     sourceAgentId: Id.optional(),
   }),
   /**
-   * 条目变成 `active`：用户确认 `propose` 的提议，或 `auto` 直接写入。
-   * `origin` 区分两种来源，界面据此提示“自动记住”。
+   * 条目变成 `active`：用户确认 `propose` 的提议、`auto` 直接写入，或模型更正后取代旧条目（M10-01）。
+   * `origin` 区分来源，界面据此提示“自动记住”或“已更正”。
    */
   'memory.accepted': z.object({
     memoryId: Id,
     scope: MemoryScope,
     content: z.string().min(1),
-    origin: z.enum(['propose', 'auto']),
+    origin: z.enum(['propose', 'auto', 'correct']),
   }),
   /** 用户忽略了提议，候选条目已删除。 */
   'memory.rejected': z.object({ memoryId: Id }),

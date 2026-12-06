@@ -63,6 +63,7 @@ describe('openSqliteStorage', () => {
         '0027_auto-fix-git-base',
         '0028_scheduled-tasks',
         '0029_events-session-type-index',
+        '0030_memory-completion',
       ],
     })
     storage.close()
@@ -264,6 +265,7 @@ describe('openSqliteStorage', () => {
       '0027_auto-fix-git-base',
       '0028_scheduled-tasks',
       '0029_events-session-type-index',
+      '0030_memory-completion',
     ])
     expect(storage.projects.get('p1')?.enableProjectSkills).toBe(true)
     storage.close()

@@ -487,6 +487,39 @@ function setup(
         sessionId: 's1',
         content: 'new',
         status: 'active' as const,
+        importance: 0.5,
+        pinned: false,
+        useCount: 0,
+        source: 'remember' as const,
+        createdAt: 1,
+        updatedAt: 2,
+      },
+    })),
+    create: vi.fn(() => ({
+      entry: {
+        memoryId: 'm2',
+        scope: 'global' as const,
+        content: 'new',
+        status: 'active' as const,
+        importance: 0.5,
+        pinned: false,
+        useCount: 0,
+        source: 'user' as const,
+        createdAt: 3,
+        updatedAt: 3,
+      },
+    })),
+    pin: vi.fn(() => ({
+      entry: {
+        memoryId: 'm1',
+        scope: 'session' as const,
+        sessionId: 's1',
+        content: 'new',
+        status: 'active' as const,
+        importance: 0.5,
+        pinned: true,
+        useCount: 0,
+        source: 'remember' as const,
         createdAt: 1,
         updatedAt: 2,
       },
@@ -1595,6 +1628,14 @@ describe('createRendererGateway: commands and lifecycle', () => {
     const remove = { memoryId: 'm1', sessionId: 's1' }
     await expect(client.request('memory.delete', remove)).resolves.toEqual({})
     expect(memories.remove).toHaveBeenCalledWith(remove)
+    const create = { scope: 'global' as const, content: '新约定' }
+    await expect(client.request('memory.create', create)).resolves.toEqual({
+      entry: expect.anything(),
+    })
+    expect(memories.create).toHaveBeenCalledWith(create)
+    const pin = { memoryId: 'm1', pinned: true }
+    await expect(client.request('memory.pin', pin)).resolves.toEqual({ entry: expect.anything() })
+    expect(memories.pin).toHaveBeenCalledWith(pin)
     await expect(
       client.request('memory.update', { memoryId: 'm1', content: '   ' }),
     ).rejects.toMatchObject({ code: 'rpc.invalid_params' })

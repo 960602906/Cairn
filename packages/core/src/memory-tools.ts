@@ -132,3 +132,166 @@ export function createRememberTool(deps: RememberToolDeps): ToolDefinition {
 export function registerRememberTool(registry: ToolRegistry, deps: RememberToolDeps): void {
   registry.register(createRememberTool(deps))
 }
+
+// ---------- 遗忘与更正（M10-01，ADR-0062 §5.1） ----------
+
+export const FORGET_TOOL = 'forget'
+export const UPDATE_MEMORY_TOOL = 'update_memory'
+
+export interface ForgetInput {
+  readonly memoryId: string
+}
+
+export interface UpdateMemoryInput {
+  readonly memoryId: string
+  readonly content: string
+}
+
+export interface MemoryCorrectionDeps {
+  /** Agent 定义里声明可读取（也是可写入）的范围；范围校验由主进程按最新定义再做一次。 */
+  readonly scopes: readonly MemoryScope[]
+  readonly write: MemoryWriteMode
+  /** 交互运行才有用户确认；无人值守运行不能 `propose`。 */
+  readonly mode: 'interactive' | 'unattended'
+}
+
+export interface ForgetToolDeps extends MemoryCorrectionDeps {
+  /** 交给主进程：按 id 遗忘；受策略、范围与设置限制，可能抛出 `RpcError`。 */
+  readonly forget: (input: ForgetInput) => Promise<{ memoryId: string }>
+}
+
+export interface UpdateMemoryToolDeps extends MemoryCorrectionDeps {
+  /**
+   * 交给主进程：更正正文。新条目取代旧条目（旧条不再注入），返回新的 id。
+   */
+  readonly update: (input: UpdateMemoryInput) => Promise<{ memoryId: string; supersededBy: string }>
+}
+
+const FORGET_INPUT_SCHEMA = {
+  type: 'object',
+  properties: {
+    memoryId: {
+      type: 'string',
+      minLength: 1,
+      description:
+        'The id of the memory entry to forget. Use the id returned when the note was saved.',
+    },
+  },
+  required: ['memoryId'],
+  additionalProperties: false,
+} as const
+
+const UPDATE_MEMORY_INPUT_SCHEMA = {
+  type: 'object',
+  properties: {
+    memoryId: {
+      type: 'string',
+      minLength: 1,
+      description:
+        'The id of the memory entry to correct. The old entry is superseded by the new one.',
+    },
+    content: {
+      type: 'string',
+      minLength: 1,
+      maxLength: MEMORY_CONTENT_MAX,
+      description: 'The corrected note. Keep it short and self-contained; never include secrets.',
+    },
+  },
+  required: ['memoryId', 'content'],
+  additionalProperties: false,
+} as const
+
+const ForgetArguments = z.object({ memoryId: z.string().trim().min(1) })
+const UpdateMemoryArguments = z.object({
+  memoryId: z.string().trim().min(1),
+  content: z.string().trim().min(1).max(MEMORY_CONTENT_MAX),
+})
+
+/** 写入类记忆工具共用的策略闸门：`never` 拒绝；无人值守只有 `auto` 能写。 */
+function guardMemoryWrite(deps: MemoryCorrectionDeps, name: string): void {
+  if (deps.write === 'never') {
+    throw new ToolError(
+      ToolErrorCode.ExecutionFailed,
+      'Memory is turned off for this agent (memory.write = "never"). Do not try again; the user can turn memory on for this agent.',
+      { name },
+    )
+  }
+  if (deps.mode !== 'interactive' && deps.write !== 'auto') {
+    throw new ToolError(
+      ToolErrorCode.ExecutionFailed,
+      'This run has no user to confirm a memory change, so nothing was changed. Only automatic memory (memory.write = "auto") can write here.',
+      { name },
+    )
+  }
+}
+
+function invalidMemoryInput(name: string, error: z.ZodError): ToolError {
+  return new ToolError(
+    ToolErrorCode.InvalidInput,
+    `Invalid memory id or content: ${error.issues
+      .map((issue) => `${issue.path.join('.') || 'input'}: ${issue.message}`)
+      .join('; ')}`,
+    { name },
+  )
+}
+
+export function createForgetTool(deps: ForgetToolDeps): ToolDefinition {
+  return {
+    name: FORGET_TOOL,
+    description:
+      'Forget a saved memory entry by id. Use it when the user says a note is wrong, obsolete or should not apply anymore. The note stops being used in later runs.',
+    inputSchema: FORGET_INPUT_SCHEMA,
+    category: 'read',
+    source: { kind: 'builtin' },
+    trust: 'builtin',
+    async execute(raw) {
+      guardMemoryWrite(deps, FORGET_TOOL)
+      const parsed = ForgetArguments.safeParse(raw)
+      if (!parsed.success) throw invalidMemoryInput(FORGET_TOOL, parsed.error)
+      // 主进程按最新定义校验范围与归属；拒绝时抛出的 RpcError 由运行时转成工具失败。
+      const forgotten = await deps.forget(parsed.data)
+      return {
+        content: [
+          {
+            type: 'text',
+            text: `Forgot memory ${forgotten.memoryId}. It will not be used in later runs.`,
+          },
+        ],
+      }
+    },
+  }
+}
+
+export function createUpdateMemoryTool(deps: UpdateMemoryToolDeps): ToolDefinition {
+  return {
+    name: UPDATE_MEMORY_TOOL,
+    description:
+      'Correct a saved memory entry by id. Use it when the user changes their mind or the note is outdated; the old entry is superseded and stops being used. Never include secrets.',
+    inputSchema: UPDATE_MEMORY_INPUT_SCHEMA,
+    category: 'read',
+    source: { kind: 'builtin' },
+    trust: 'builtin',
+    async execute(raw) {
+      guardMemoryWrite(deps, UPDATE_MEMORY_TOOL)
+      const parsed = UpdateMemoryArguments.safeParse(raw)
+      if (!parsed.success) throw invalidMemoryInput(UPDATE_MEMORY_TOOL, parsed.error)
+      const updated = await deps.update(parsed.data)
+      return {
+        content: [
+          {
+            type: 'text',
+            text: `Updated memory ${updated.memoryId}; the previous note is superseded and will not be used again.`,
+          },
+        ],
+      }
+    },
+  }
+}
+
+export function registerForgetTool(registry: ToolRegistry, deps: ForgetToolDeps): void {
+  registry.register(createForgetTool(deps))
+}
+
+export function registerUpdateMemoryTool(registry: ToolRegistry, deps: UpdateMemoryToolDeps): void {
+  registry.register(createUpdateMemoryTool(deps))
+}

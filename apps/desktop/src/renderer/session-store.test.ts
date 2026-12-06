@@ -2655,6 +2655,10 @@ describe('memory management (M7-04)', () => {
     projectId: 'p1',
     content: '用 pnpm',
     status: 'active' as const,
+    importance: 0.5,
+    pinned: false,
+    useCount: 0,
+    source: 'user' as const,
     createdAt: 1,
     updatedAt: 1,
   }
@@ -2663,6 +2667,8 @@ describe('memory management (M7-04)', () => {
     const { api, calls } = fakeApi({
       'memory.list': () => ({ entries: [entry] }),
       'memory.update': () => ({ entry: { ...entry, content: 'new' } }),
+      'memory.create': () => ({ entry: { ...entry, memoryId: 'm2', content: '新约定' } }),
+      'memory.pin': () => ({ entry: { ...entry, pinned: true } }),
       'memory.delete': () => ({}),
     })
     const store = createSessionStore(api)
@@ -2673,6 +2679,14 @@ describe('memory management (M7-04)', () => {
     expect(calls).toContainEqual(['memory.list', { scope: 'project', status: 'active' }])
     expect(await store.getState().updateMemory('m1', 'new')).toBe(true)
     expect(calls).toContainEqual(['memory.update', { memoryId: 'm1', content: 'new' }])
+    expect(
+      await store.getState().createMemory({ scope: 'global', content: '新约定' }),
+    ).toMatchObject({
+      memoryId: 'm2',
+    })
+    expect(calls).toContainEqual(['memory.create', { scope: 'global', content: '新约定' }])
+    expect(await store.getState().pinMemory('m1', true)).toBe(true)
+    expect(calls).toContainEqual(['memory.pin', { memoryId: 'm1', pinned: true }])
     expect(await store.getState().deleteMemory('m1', 's1')).toBe(true)
     expect(calls).toContainEqual(['memory.delete', { memoryId: 'm1', sessionId: 's1' }])
   })
@@ -2685,6 +2699,12 @@ describe('memory management (M7-04)', () => {
       'memory.update': () => {
         throw new RpcError('memory.not_found')
       },
+      'memory.create': () => {
+        throw new RpcError('rpc.internal')
+      },
+      'memory.pin': () => {
+        throw new RpcError('memory.not_found')
+      },
       'memory.delete': () => {
         throw new RpcError('memory.not_found')
       },
@@ -2692,6 +2712,8 @@ describe('memory management (M7-04)', () => {
     const store = createSessionStore(api)
     expect(await store.getState().listMemories()).toBeUndefined()
     expect(await store.getState().updateMemory('m1', 'x')).toBe(false)
+    expect(await store.getState().createMemory({ scope: 'global', content: 'x' })).toBeUndefined()
+    expect(await store.getState().pinMemory('m1', true)).toBe(false)
     expect(await store.getState().deleteMemory('m1')).toBe(false)
   })
 })

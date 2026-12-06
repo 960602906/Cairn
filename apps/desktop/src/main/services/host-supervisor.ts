@@ -285,6 +285,31 @@ export interface HostSupervisorOptions {
     },
   ) => { readonly memoryId: string; readonly status: 'proposed' | 'active' }
   /**
+   * 按 id 遗忘一条记忆（M10-01，`forget` 工具）。策略、范围与归属由记忆服务校验；拒绝时抛出
+   * `RpcError`。省略时宿主的 `forget` 工具报 `run.unsupported`。
+   */
+  readonly forgetMemory?: (
+    sessionId: string,
+    params: {
+      readonly runId: string
+      readonly agent: RunAgentRef
+      readonly memoryId: string
+    },
+  ) => { readonly memoryId: string }
+  /**
+   * 按 id 更正一条记忆（M10-01，`update_memory` 工具）：新条目取代旧条目。省略时报
+   * `run.unsupported`。
+   */
+  readonly correctMemory?: (
+    sessionId: string,
+    params: {
+      readonly runId: string
+      readonly agent: RunAgentRef
+      readonly memoryId: string
+      readonly content: string
+    },
+  ) => { readonly memoryId: string; readonly supersededBy: string }
+  /**
    * 这一轮交给模型的技能（M3-07）。省略或抛出时宿主这一轮不带技能。
    * 只应返回已启用、且没有被同名技能盖住的。
    */
@@ -564,6 +589,25 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
           runId: sourceRunId,
           agent,
           scope,
+          content,
+        })
+      })
+
+      endpoint.handle('host.memory.forget', ({ runId: sourceRunId, agent, memoryId }) => {
+        if (!options.forgetMemory) throw new RpcError('run.unsupported')
+        return options.forgetMemory(sessionId, {
+          runId: sourceRunId,
+          agent,
+          memoryId,
+        })
+      })
+
+      endpoint.handle('host.memory.update', ({ runId: sourceRunId, agent, memoryId, content }) => {
+        if (!options.correctMemory) throw new RpcError('run.unsupported')
+        return options.correctMemory(sessionId, {
+          runId: sourceRunId,
+          agent,
+          memoryId,
           content,
         })
       })

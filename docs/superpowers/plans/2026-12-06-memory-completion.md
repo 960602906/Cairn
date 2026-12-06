@@ -1,4 +1,4 @@
-# Memory Completion Implementation Plan
+﻿# Memory Completion Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -54,9 +54,9 @@
 - Modify: `packages/storage/src/memory-entries.ts`, `sqlite/migrations/index.ts`
 - Test: `packages/storage/src/memory.test.ts`
 
-- [ ] **Step 1:** Extend row type: `importance`, `pinned`, `useCount`, `lastUsedAt`, `supersededBy`, `source` (defaults for backfill).
-- [ ] **Step 2:** Migration adds columns + indexes; `supersededBy` FK nullable.
-- [ ] **Step 3:** Register migration in index; store contract tests green.
+- [x] **Step 1:** Extend row type: `importance`, `pinned`, `useCount`, `lastUsedAt`, `supersededBy`, `source` (defaults for backfill).
+- [x] **Step 2:** Migration adds columns + indexes; `supersededBy` FK nullable.
+- [x] **Step 3:** Register migration in index; store contract tests green.
 
 ### Task 1.2: `forget` / `update_memory` tools
 
@@ -64,9 +64,9 @@
 - Modify: `packages/core/src/memory-tools.ts`
 - Test: `packages/core/src/memory-tools.test.ts`
 
-- [ ] **Step 1:** Define Zod schemas; `forget` by `memoryId`; `update_memory` with new content and/or supersede semantics.
-- [ ] **Step 2:** Permission category align with `remember` (read vs write paths).
-- [ ] **Step 3:** Tests: policy `never` rejects; supersede links old → new id.
+- [x] **Step 1:** Define Zod schemas; `forget` by `memoryId`; `update_memory` with new content and/or supersede semantics.
+- [x] **Step 2:** Permission category align with `remember` (read vs write paths).
+- [x] **Step 3:** Tests: policy `never` rejects; supersede links old → new id.
 
 ### Task 1.3: MemoryService CRUD + `memory.create`
 
@@ -74,9 +74,9 @@
 - Modify: `apps/desktop/src/main/services/memory-service.ts`
 - Test: `apps/desktop/src/main/services/memory-service.test.ts`
 
-- [ ] **Step 1:** `create` for UI/user origin; pin toggle; enforce scope/project/session isolation.
-- [ ] **Step 2:** `forget` / `update` publish existing events (`memory.deleted`, update event or supersede + new `memory.accepted`).
-- [ ] **Step 3:** Query `list`/`listAll` exclude superseded from active inject set.
+- [x] **Step 1:** `create` for UI/user origin; pin toggle; enforce scope/project/session isolation.
+- [x] **Step 2:** `forget` / `update` publish existing events (`memory.deleted`, update event or supersede + new `memory.accepted`).
+- [x] **Step 3:** Query `list`/`listAll` exclude superseded from active inject set.
 
 ### Task 1.4: Ranked `buildMemoryContext`
 
@@ -84,9 +84,9 @@
 - Modify: `packages/core/src/memory-context.ts`
 - Test: `packages/core/src/memory-context.test.ts`
 
-- [ ] **Step 1:** Replace pure `updatedAt` drop order with score: pinned > importance > useCount > lastUsedAt > updatedAt.
-- [ ] **Step 2:** Set `MEMORY_CONTEXT_MAX_BYTES = 6 * 1024`; reserve pinned before dropping.
-- [ ] **Step 3:** Tests: pin survives truncation; superseded entries omitted when wired through options.
+- [x] **Step 1:** Replace pure `updatedAt` drop order with score: pinned > importance > useCount > lastUsedAt > updatedAt.
+- [x] **Step 2:** Set `MEMORY_CONTEXT_MAX_BYTES = 6 * 1024`; reserve pinned before dropping.
+- [x] **Step 3:** Tests: pin survives truncation; superseded entries omitted when wired through options.
 
 ### Task 1.5: Renderer create + pin
 
@@ -94,9 +94,9 @@
 - Modify: `MemorySettings.tsx`, `MemoryPanel.tsx`, IPC contracts, i18n
 - Test: `MemorySettings.test.tsx`, `MemoryPanel.test.tsx`
 
-- [ ] **Step 1:** Wire `memory.create` / pin API from renderer-gateway.
-- [ ] **Step 2:** UI actions (minimal—full visual polish gated on design approval).
-- [ ] **Step 3:** Component tests for create and pin.
+- [x] **Step 1:** Wire `memory.create` / pin API from renderer-gateway.
+- [x] **Step 2:** UI actions (minimal—full visual polish gated on design approval).
+- [x] **Step 3:** Component tests for create and pin.
 
 ### Task 1.6: Phase 1 acceptance
 

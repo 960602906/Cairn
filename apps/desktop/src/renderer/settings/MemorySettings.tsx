@@ -12,7 +12,7 @@ import type { MemoryScope } from '@cairn/protocol'
 import { useSessionStore } from '../store-context.js'
 import { MemoryEntryCard } from '../MemoryEntryCard.js'
 import { Button, SearchInput, Spinner } from '../ui/index.js'
-import { inputClass, SettingsCard, SettingsEmpty } from './Field.js'
+import { inputClass, selectClass, SettingsCard, SettingsEmpty } from './Field.js'
 import { SettingsHeader } from './SettingsPage.js'
 import { useSettingsData } from './settings-data-cache.js'
 
@@ -22,8 +22,39 @@ export function MemorySettings() {
   const { t } = useTranslation('settings')
   const { t: ts } = useTranslation('session')
   const listMemories = useSessionStore((s) => s.listMemories)
+  const createMemory = useSessionStore((s) => s.createMemory)
+  const projects = useSessionStore((s) => s.projects)
   const { value: entries, failed, reload: load } = useSettingsData('settings:memory', listMemories)
   const [query, setQuery] = useState('')
+  const [creating, setCreating] = useState(false)
+  const [scope, setScope] = useState<'project' | 'global'>('global')
+  const [projectId, setProjectId] = useState('')
+  const [content, setContent] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState<string>()
+  const effectiveProjectId = projectId === '' ? (projects[0]?.projectId ?? '') : projectId
+  const canCreate =
+    content.trim() !== '' && (scope === 'global' || effectiveProjectId !== '') && !busy
+
+  const save = async () => {
+    const text = content.trim()
+    if (!canCreate || text === '') return
+    setBusy(true)
+    const saved = await createMemory({
+      scope,
+      content: text,
+      ...(scope === 'project' ? { projectId: effectiveProjectId } : {}),
+    })
+    setBusy(false)
+    if (saved === undefined) {
+      setMessage(t('section.memory.createFailed'))
+      return
+    }
+    setContent('')
+    setCreating(false)
+    setMessage(t('section.memory.created'))
+    await load()
+  }
 
   const normalized = query.trim().toLocaleLowerCase()
   const visible =
@@ -40,7 +71,86 @@ export function MemorySettings() {
         title={t('section.memory.title')}
         description={t('section.memory.description')}
       />
-      <p className="text-note text-muted">{t('section.memory.hint')}</p>
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-note text-muted">{t('section.memory.hint')}</p>
+        <Button
+          size="sm"
+          onClick={() => {
+            setCreating((value) => !value)
+            setMessage(undefined)
+          }}
+        >
+          {creating ? t('section.memory.cancel') : t('section.memory.create')}
+        </Button>
+      </div>
+
+      {creating && (
+        <SettingsCard className="gap-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="flex flex-col gap-1">
+              <span className="text-note text-fg2">{t('section.memory.scope')}</span>
+              <select
+                aria-label={t('section.memory.scope')}
+                className={selectClass}
+                value={scope}
+                onChange={(event) =>
+                  setScope(event.target.value === 'project' ? 'project' : 'global')
+                }
+              >
+                <option value="global">{ts('memory.scope.global')}</option>
+                <option value="project">{ts('memory.scope.project')}</option>
+              </select>
+            </label>
+            {scope === 'project' && (
+              <label className="flex flex-col gap-1">
+                <span className="text-note text-fg2">{t('section.memory.project')}</span>
+                <select
+                  aria-label={t('section.memory.project')}
+                  className={selectClass}
+                  value={effectiveProjectId}
+                  onChange={(event) => setProjectId(event.target.value)}
+                >
+                  {projects.map((project) => (
+                    <option key={project.projectId} value={project.projectId}>
+                      {project.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+          {scope === 'project' && projects.length === 0 && (
+            <p className="text-note text-warn">{t('section.memory.noProjects')}</p>
+          )}
+          <textarea
+            aria-label={t('section.memory.content')}
+            className={`${inputClass} min-h-24 resize-y`}
+            placeholder={t('section.memory.contentPlaceholder')}
+            value={content}
+            onChange={(event) => setContent(event.target.value)}
+          />
+          <div className="flex items-center justify-end gap-2">
+            {message !== undefined && (
+              <p role="status" className="mr-auto text-note text-muted">
+                {message}
+              </p>
+            )}
+            <Button size="sm" disabled={busy} onClick={() => setCreating(false)}>
+              {t('section.memory.cancel')}
+            </Button>
+            <Button variant="primary" size="sm" disabled={!canCreate} onClick={() => void save()}>
+              {t('section.memory.save')}
+            </Button>
+          </div>
+        </SettingsCard>
+      )}
+
+      {message !== undefined && !creating && (
+        <p role="status" className="text-note text-muted">
+          {message}
+        </p>
+      )}
+
       <div className="flex items-center gap-2">
         <SearchInput
           value={query}

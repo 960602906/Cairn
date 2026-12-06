@@ -142,11 +142,13 @@ export interface QuestionCommands {
   readonly subscribe: (listener: (sessionId: string) => void) => () => void
 }
 
-/** 记忆（M7-03 / M7-04）：确认或忽略提议，以及在设置页与会话面板里管理条目。 */
+/** 记忆（M7-03 / M7-04，M10-01 扩展）：确认或忽略提议，管理条目、创建与钉选。 */
 export interface MemoryCommands {
   readonly respond: Handler<'memory.respond'>
   readonly list: Handler<'memory.list'>
   readonly update: Handler<'memory.update'>
+  readonly create: Handler<'memory.create'>
+  readonly pin: Handler<'memory.pin'>
   readonly remove: Handler<'memory.delete'>
 }
 
@@ -679,6 +681,8 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       endpoint.handle('memory.respond', (params) => memories.respond(params))
       endpoint.handle('memory.list', (params) => memories.list(params))
       endpoint.handle('memory.update', (params) => memories.update(params))
+      endpoint.handle('memory.create', (params) => memories.create(params))
+      endpoint.handle('memory.pin', (params) => memories.pin(params))
       endpoint.handle('memory.delete', (params) => memories.remove(params))
       endpoint.handle('activity.list', (params) => activity.list(params))
       endpoint.handle('activity.resolve', (params) => activity.resolve(params))

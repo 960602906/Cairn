@@ -83,7 +83,7 @@ export const BUILTIN_CODER: AgentDefinition = {
   permissions: 'ask',
   limits: {},
   context: { includeProjectInstructions: true, compaction: 'auto' },
-  memory: { scopes: ['session', 'project'], write: 'propose' },
+  memory: { scopes: ['session', 'project', 'global'], write: 'propose' },
   delegation: {
     enabled: true,
     allowedAgents: [BUILTIN_EXPLORER_ID, BUILTIN_REVIEWER_ID, BUILTIN_TESTER_ID],

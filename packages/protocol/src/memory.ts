@@ -1,7 +1,7 @@
 /**
- * 记忆条目（M7-04，ADR-0019）：用户可见的记忆数据，供设置页与会话信息面板管理。
+ * 记忆条目（M7-04，ADR-0019；M10-01 扩展生命周期字段）：用户可见的记忆数据，供设置页与会话信息面板管理。
  *
- * Agent 读取记忆走内部查询（`host.memory`），不经过这些协议；这里只给界面列出、编辑与删除。
+ * Agent 读取记忆走内部查询（`host.memory`），不经过这些协议；这里只给界面列出、创建、编辑与删除。
  */
 import { z } from 'zod'
 import { Id, Timestamp } from './common.js'
@@ -14,8 +14,23 @@ export const MemoryStatus = z.enum(['proposed', 'active'])
 export type MemoryStatus = z.infer<typeof MemoryStatus>
 
 /**
+ * 条目来源（M10-01）：`remember` 是模型调用工具写入，`extract` 是回合后自动提取（M10-02），
+ * `user` 是用户在设置页直接创建，`compaction_extract` 是压缩后的补充提取（M10-02）。
+ */
+export const MemorySource = z.enum(['remember', 'extract', 'user', 'compaction_extract'])
+export type MemorySource = z.infer<typeof MemorySource>
+
+/** 重要性的取值范围：0（最低）～1（最高）。新条目默认 0.5。 */
+export const MEMORY_IMPORTANCE_MIN = 0
+export const MEMORY_IMPORTANCE_MAX = 1
+export const MEMORY_IMPORTANCE_DEFAULT = 0.5
+
+/**
  * 一条记忆。`sessionId` 只出现在会话范围，`projectId` 只出现在项目范围；
  * `sourceRunId` / `sourceAgentId` 说明是哪次运行的哪个 Agent 写入的。
+ *
+ * M10-01：`importance`、`pinned`、`useCount`、`lastUsedAt` 参与注入排序；
+ * `supersededBy` 指向取代它的新条目（被取代者不再注入）；`source` 说明来源。
  */
 export const MemoryEntry = z.object({
   memoryId: Id,
@@ -26,6 +41,12 @@ export const MemoryEntry = z.object({
   projectId: Id.optional(),
   sourceRunId: Id.optional(),
   sourceAgentId: Id.optional(),
+  importance: z.number().min(MEMORY_IMPORTANCE_MIN).max(MEMORY_IMPORTANCE_MAX),
+  pinned: z.boolean(),
+  useCount: z.number().int().nonnegative(),
+  lastUsedAt: Timestamp.optional(),
+  supersededBy: Id.optional(),
+  source: MemorySource,
   createdAt: Timestamp,
   updatedAt: Timestamp,
 })

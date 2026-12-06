@@ -1,6 +1,6 @@
 # 记忆补全设计
 
-> 状态：**待实施**（里程碑 M10，ADR-0062）
+> 状态：**M10-01 已实施**，M10-02～04 待实施（里程碑 M10，ADR-0062）
 > 相关决策：[ADR-0019](../adr/0019-memory-scopes.md)（三层范围）、[ADR-0062](../adr/0062-memory-retrieval-and-extraction.md)（检索、提取与生命周期）、
 > [ADR-0027](../adr/0027-context-compaction.md)（上下文压缩与记忆边界）
 > 上级文档：[架构设计](../architecture.md)、[M10 计划](../plan/m10.md)
@@ -89,8 +89,8 @@ FTS5 虚表（或并行表）索引 `content`，分词器须支持 **中文**（
 | 工具 | 类别 | 行为 |
 |---|---|---|
 | `remember` | 既有 | `{ scope, content }` → propose 或 auto |
-| `forget` | 新增 | 按 id 或语义匹配删除/软删；发布 `memory.deleted` |
-| `update_memory` | 新增 | 更正正文或元数据；旧条目标 `supersededBy` 或就地更新（实现二选一，须保持审计事件） |
+| `forget` | 新增 | 按 id 或语义匹配删除/软删；发布 `memory.deleted`（M10-01 先实现按 `memoryId`；语义匹配随 `recall` 在 M10-03 补齐） |
+| `update_memory` | 新增 | 更正正文或元数据；旧条目标 `supersededBy` 或就地更新（实现二选一，须保持审计事件）。M10-01 采用取代链：新建同归属 `active` 条目，旧条不再注入 |
 | `recall`（可选工具或宿主内建） | 读 | 显式查询；结果计入 `useCount` / `lastUsedAt` |
 
 主进程 **`memory-service`** 统一校验 Agent 策略、范围、写入方式与项目隔离。

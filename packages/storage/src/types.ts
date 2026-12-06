@@ -14,6 +14,7 @@ import type {
   FileChangeStatus,
   FileHunk,
   MemoryScope,
+  MemorySource,
   ModelRef,
   PermissionMode,
   PermissionRule,
@@ -266,6 +267,9 @@ export type MemoryStatus = 'proposed' | 'active'
 /**
  * 一条记忆条目。范围与归属一一对应：`session` 有 `session_id`，`project` 有 `project_id`，
  * `global` 两者都没有。`proposed` 条目要等用户确认后才变 `active`，不进入模型请求（M7-02）。
+ *
+ * M10-01：`importance`（0～1）、`pinned`、`useCount`、`lastUsedAt` 参与注入排序；
+ * `supersededBy` 指向取代它的新条目，被取代的条目不再进入查询与注入；`source` 记录来源。
  */
 export interface MemoryEntryRecord {
   readonly memoryId: string
@@ -277,6 +281,18 @@ export interface MemoryEntryRecord {
   /** 提议或写入这条记忆的运行与 Agent；由调用方给出，M7-03 起使用。 */
   readonly sourceRunId?: string
   readonly sourceAgentId?: string
+  /** 重要性 0～1，默认 0.5（M10-01）。 */
+  readonly importance: number
+  /** 钉选条目在裁剪与衰减时优先保留（M10-01）。 */
+  readonly pinned: boolean
+  /** 进入上下文或 `recall` 命中的次数（M10-01；M10-03 起累计）。 */
+  readonly useCount: number
+  /** 最近一次进入上下文的时间；从未使用时不出现。 */
+  readonly lastUsedAt?: number
+  /** 取代这条记忆的新条目 id；有值时不再查询与注入。 */
+  readonly supersededBy?: string
+  /** 来源：`remember` / `extract` / `user` / `compaction_extract`（M10-01）。 */
+  readonly source: MemorySource
   readonly createdAt: number
   readonly updatedAt: number
 }
@@ -292,9 +308,27 @@ export interface ProposeMemoryInput {
   readonly projectId?: string
   readonly sourceRunId?: string
   readonly sourceAgentId?: string
+  /** 0～1；省略时为默认值 0.5。 */
+  readonly importance?: number
+  /** 省略时为 `remember`。 */
+  readonly source?: MemorySource
 }
 
-/** 管理界面用的筛选（M7-04）：跨项目列出全部条目，不做范围隔离。 */
+/** 用户直接创建（M10-01）：直接生效（`active`），来源默认 `user`。 */
+export interface CreateMemoryInput {
+  readonly memoryId: string
+  readonly scope: MemoryScope
+  /** 必填且不能为空。 */
+  readonly content: string
+  readonly sessionId?: string
+  readonly projectId?: string
+  /** 0～1；省略时为默认值 0.5。 */
+  readonly importance?: number
+  /** 省略时为 `user`。 */
+  readonly source?: MemorySource
+}
+
+/** 管理界面用的筛选（M7-04）：跨项目列出全部条目，不做范围隔离。被取代的条目不出现。 */
 export interface ListAllMemoryOptions {
   readonly scope?: MemoryScope
   readonly status?: MemoryStatus
@@ -311,6 +345,7 @@ export interface ListMemoryOptions {
 
 /**
  * 记忆存储。查询按范围隔离：给出哪个项目/会话就只能读到哪一份记忆，跨项目的条目在查询层就不可达。
+ * 被取代（`supersededBy` 有值）的条目不进入 `list` / `listAll`，也不会被注入。
  * 删除是硬删除；调用方负责写 `memory.deleted` 事件（M7-03）。
  */
 export interface MemoryStore {
@@ -319,11 +354,15 @@ export interface MemoryStore {
    * 项目或会话不存在时报 `storage.not_found`；id 重复时报 `storage.conflict`。
    */
   propose(input: ProposeMemoryInput): MemoryEntryRecord
+  /**
+   * 用户直接创建一条 `active` 条目（M10-01）。校验与 `propose` 相同；来源默认 `user`。
+   */
+  create(input: CreateMemoryInput): MemoryEntryRecord
   get(memoryId: string): MemoryEntryRecord | undefined
-  /** 全局，加上给出的项目与会话的条目；按会话、项目、全局排列，同一范围内按创建顺序。 */
+  /** 全局，加上给出的项目与会话的条目；不含被取代的条目。按会话、项目、全局排列，同一范围内按创建顺序。 */
   list(options?: ListMemoryOptions): MemoryEntryRecord[]
   /**
-   * 列出全部条目（M7-04 管理界面）：不按项目或会话隔离，可按范围与状态筛选。
+   * 列出全部条目（M7-04 管理界面）：不按项目或会话隔离，可按范围与状态筛选；不含被取代的条目。
    * 只给用户的管理界面使用；Agent 读取一律走 `list`。
    */
   listAll(options?: ListAllMemoryOptions): MemoryEntryRecord[]
@@ -331,6 +370,13 @@ export interface MemoryStore {
   confirm(memoryId: string): MemoryEntryRecord
   /** 编辑内容并更新 `updatedAt`。内容为空时报 `storage.invalid_record`，不存在时报 `storage.not_found`。 */
   update(memoryId: string, content: string): MemoryEntryRecord
+  /** 钉选或取消钉选（M10-01）；不存在时报 `storage.not_found`。不改变 `updatedAt`。 */
+  pin(memoryId: string, pinned: boolean): MemoryEntryRecord
+  /**
+   * 把旧条目标记为被新条目取代（M10-01）：旧条 `supersededBy` 指向新条，之后不再查询与注入。
+   * 旧条或新条不存在时报 `storage.not_found`；已取代的条目再次取代时原样返回。
+   */
+  supersede(memoryId: string, supersededBy: string): MemoryEntryRecord
   /** 硬删除并返回被删除的条目。不存在时报 `storage.not_found`。 */
   delete(memoryId: string): MemoryEntryRecord
 }

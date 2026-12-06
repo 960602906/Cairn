@@ -5,6 +5,8 @@ export type CatalogActionKeys =
   | 'resolveMemory'
   | 'listMemories'
   | 'updateMemory'
+  | 'createMemory'
+  | 'pinMemory'
   | 'deleteMemory'
   | 'listSkills'
   | 'getSkill'
@@ -78,6 +80,24 @@ export function createCatalogSlice({
 
     async updateMemory(memoryId, content) {
       const result = await run(() => api.request('memory.update', { memoryId, content }))
+      return result !== undefined
+    },
+
+    async createMemory(input) {
+      const result = await run(() =>
+        api.request('memory.create', {
+          scope: input.scope,
+          content: input.content,
+          ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
+          ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
+          ...(input.importance === undefined ? {} : { importance: input.importance }),
+        }),
+      )
+      return result?.entry
+    },
+
+    async pinMemory(memoryId, pinned) {
+      const result = await run(() => api.request('memory.pin', { memoryId, pinned }))
       return result !== undefined
     },
 

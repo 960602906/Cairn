@@ -104,14 +104,58 @@ describe('buildMemoryContext', () => {
     expect(built.dropped).toBe(1)
   })
 
-  it('默认上限是 4 KB', () => {
-    expect(MEMORY_CONTEXT_MAX_BYTES).toBe(4 * 1024)
-    const many = Array.from({ length: 300 }, (_, index) =>
+  it('默认上限是 6 KB', () => {
+    expect(MEMORY_CONTEXT_MAX_BYTES).toBe(6 * 1024)
+    const many = Array.from({ length: 400 }, (_, index) =>
       entry('session', `${index}`.padEnd(20, 'x'), index),
     )
     const built = buildMemoryContext(many)
     expect(built.truncated).toBe(true)
     expect(built.included).toBeGreaterThan(0)
     expect(built.bytes).toBeLessThanOrEqual(MEMORY_CONTEXT_MAX_BYTES + 120)
+  })
+
+  it('钉选条目先占预算，不因更新时间旧被裁掉（M10-01）', () => {
+    const built = buildMemoryContext(
+      [
+        { scope: 'session', content: 'a'.repeat(20), updatedAt: 1, pinned: true },
+        { scope: 'session', content: 'b'.repeat(20), updatedAt: 99 },
+      ],
+      { maxBytes: 40 },
+    )
+    // 上限只够放一条正文：钉选项保留，较新的非钉选项被裁掉。
+    expect(built.included).toBe(1)
+    expect(built.dropped).toBe(1)
+    expect(built.text).toContain('aaaa')
+    expect(built.text).not.toContain('bbbb')
+  })
+
+  it('同范围按 importance > useCount > lastUsedAt > updatedAt 排序（M10-01）', () => {
+    const built = buildMemoryContext([
+      { scope: 'session', content: 'low', updatedAt: 100, importance: 0.1 },
+      { scope: 'session', content: 'high', updatedAt: 1, importance: 0.9 },
+      { scope: 'session', content: 'used', updatedAt: 1, importance: 0.5, useCount: 5 },
+      { scope: 'session', content: 'recent', updatedAt: 50, importance: 0.5 },
+    ])
+    expect(built.text).toBe(['## Session', '- high', '- used', '- recent', '- low'].join('\n'))
+  })
+
+  it('useCount 相同时看 lastUsedAt，最后看 updatedAt', () => {
+    const built = buildMemoryContext([
+      { scope: 'project', content: 'old-use', updatedAt: 10, useCount: 2, lastUsedAt: 20 },
+      { scope: 'project', content: 'new-use', updatedAt: 1, useCount: 2, lastUsedAt: 30 },
+      { scope: 'project', content: 'fresh', updatedAt: 40, useCount: 1 },
+    ])
+    expect(built.text).toBe(['## Project', '- new-use', '- old-use', '- fresh'].join('\n'))
+  })
+
+  it('忽略已被取代的条目（M10-01）', () => {
+    const built = buildMemoryContext([
+      { scope: 'session', content: '旧约定', updatedAt: 10, supersededBy: 'new-id' },
+      { scope: 'session', content: '新约定', updatedAt: 5 },
+    ])
+    expect(built.text).toBe('## Session\n- 新约定')
+    expect(built.included).toBe(1)
+    expect(built.dropped).toBe(0)
   })
 })
