@@ -209,8 +209,8 @@ const payloadSchemas = {
   'message.user': z.object({
     messageId: Id,
     content: z.array(ContentPart),
-    /** 自动续轮消息的来源（ADR-0047）；省略或 `user` 是用户自己发送的。 */
-    origin: z.enum(['user', 'goal']).optional(),
+    /** 自动续轮或计划批准消息的来源；省略或 `user` 是用户自己发送的。 */
+    origin: z.enum(['user', 'goal', 'plan']).optional(),
     /** `origin === 'goal'` 时指向目标。 */
     goalId: Id.optional(),
     /** 展开成功的 `@` 引用（ADR-0037），界面用它高亮消息里的引用。 */

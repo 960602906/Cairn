@@ -741,6 +741,7 @@
   "plan.openSide": "在右侧打开计划",
   "plan.short.proposed": "待批准",
   "plan.short.approved": "执行中",
+  "plan.short.completed": "已完成",
   "plan.short.rejected": "已取消",
   "plan.short.replanned": "已重新规划",
   "plan.stepLabel": "步骤 {{index}}",

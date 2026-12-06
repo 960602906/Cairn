@@ -11,6 +11,7 @@ import {
   type PlanView,
   type RestoreView,
   type ReviewLoopView,
+  planProgressSteps,
   type SessionView,
 } from '@cairn/core'
 import type { AgentSummary, ContentPart } from '@cairn/protocol'
@@ -369,7 +370,12 @@ export function AssistantTurnTail({
         </TurnActions>
       )}
       {plans.map((plan) => (
-        <PlanSummaryCard key={plan.planId} plan={plan} onOpen={onOpenPlan} />
+        <PlanSummaryCard
+          key={plan.planId}
+          plan={plan}
+          progressSteps={planProgressSteps(view, plan)}
+          onOpen={onOpenPlan}
+        />
       ))}
       {reviewLoops.map((loop) => (
         <ReviewLoopCard key={loop.reviewId} loop={loop} onOpenDetail={onOpenStructuredDetail} />

@@ -123,6 +123,36 @@ describe('PlanSummaryCard', () => {
     expect(screen.getByRole('button', { name: '复制计划' })).toBeTruthy()
   })
 
+  it('shows completed on the summary card when every step is done in the task list', () => {
+    wrap(
+      <PlanSummaryCard
+        plan={{
+          ...plan,
+          status: 'approved',
+          steps: [{ id: 'read', title: '读 src/a.ts', status: 'pending' }],
+        }}
+        progressSteps={[{ itemId: 'read', title: '读 src/a.ts', status: 'done' }]}
+        onOpen={vi.fn()}
+      />,
+    )
+    expect(screen.getByText('已完成')).toBeTruthy()
+    expect(screen.queryByText('执行中')).toBeNull()
+    cleanup()
+
+    wrap(
+      <PlanSummaryCard
+        plan={{
+          ...plan,
+          status: 'approved',
+          steps: [{ id: 'read', title: '读 src/a.ts', status: 'in_progress' }],
+        }}
+        progressSteps={[{ itemId: 'read', title: '读 src/a.ts', status: 'in_progress' }]}
+        onOpen={vi.fn()}
+      />,
+    )
+    expect(screen.getByText('执行中')).toBeTruthy()
+  })
+
   it('shows a canceled badge for canceled plans and a replanned one with feedback', () => {
     wrap(<PlanSummaryCard plan={{ ...plan, status: 'rejected' }} onOpen={vi.fn()} />)
     expect(screen.getByText('已取消')).toBeTruthy()

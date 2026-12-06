@@ -888,6 +888,8 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       readonly allowScheduled?: boolean
       /** 仅内部入口使用：这一轮使用的 Agent（定时任务保存的 Agent）。 */
       readonly agent?: RunAgentRef
+      /** 计划批准后的执行轮：内容给模型，界面不显示用户气泡。 */
+      readonly planKickoff?: boolean
     },
   ): { messageId: string }
   function runPrompt(
@@ -897,6 +899,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       readonly rewind?: 'edit' | 'regenerate'
       readonly allowScheduled?: boolean
       readonly agent?: RunAgentRef
+      readonly planKickoff?: boolean
     },
   ): { messageId: string } | undefined
   function runPrompt(
@@ -906,6 +909,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       readonly goalId?: string
       readonly allowScheduled?: boolean
       readonly agent?: RunAgentRef
+      readonly planKickoff?: boolean
     } = {},
   ): { messageId: string } | undefined {
     const { sessionId, content: raw, mode = 'normal', mentions, skills, agents, context } = params
@@ -982,6 +986,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         messageId,
         content: typed,
         ...(flags.goalId !== undefined ? { origin: 'goal' as const, goalId: flags.goalId } : {}),
+        ...(flags.planKickoff === true ? { origin: 'plan' as const } : {}),
         ...(mentions && mentions.length > 0 ? { mentions } : {}),
         ...(skills && skills.length > 0 ? { skills } : {}),
         ...(agents && agents.length > 0 ? { agents } : {}),
@@ -1910,10 +1915,13 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         })
       }
       events.publish(batch)
-      return manager.prompt({
-        sessionId,
-        content: [{ type: 'text', text: approvedPlanMessage(plan.content, content) }],
-      })
+      return runPrompt(
+        {
+          sessionId,
+          content: [{ type: 'text', text: approvedPlanMessage(plan.content, content) }],
+        },
+        { planKickoff: true },
+      )
     },
 
     replan({ sessionId, planId, feedback }) {

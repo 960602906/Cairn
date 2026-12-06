@@ -170,20 +170,27 @@ export function PlanActions({ plan }: { readonly plan: PlanView | undefined }) {
 export function PlanSummaryCard({
   plan,
   onOpen,
+  progressSteps,
 }: {
   readonly plan: PlanView
   readonly onOpen: (planId: string) => void
+  /** 执行进度（优先于计划快照上的步骤状态）。 */
+  readonly progressSteps?: readonly TaskItemView[]
 }) {
   const { t } = useTranslation('session')
   const [copied, setCopied] = useState(false)
+  const steps = progressSteps ?? plan.steps
+  const executing = plan.status === 'approved' && planInProgress(plan, steps)
   const status =
     plan.status === 'proposed'
       ? t('plan.short.proposed')
-      : plan.status === 'approved'
+      : executing
         ? t('plan.short.approved')
-        : plan.feedback
-          ? t('plan.short.replanned')
-          : t('plan.short.rejected')
+        : plan.status === 'approved'
+          ? t('plan.short.completed')
+          : plan.feedback
+            ? t('plan.short.replanned')
+            : t('plan.short.rejected')
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(planDocument(plan))
@@ -212,10 +219,18 @@ export function PlanSummaryCard({
         <span
           className={cn(
             'flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px]',
-            plan.status === 'approved' ? 'bg-accent-soft text-accent' : 'bg-sunk text-muted',
+            executing
+              ? 'bg-accent-soft text-accent'
+              : plan.status === 'approved'
+                ? 'bg-sunk text-ok'
+                : 'bg-sunk text-muted',
           )}
         >
-          {plan.status === 'approved' && <Spinner size={11} />}
+          {executing ? (
+            <Spinner size={11} />
+          ) : plan.status === 'approved' ? (
+            <CircleCheck aria-hidden className="size-3 shrink-0" />
+          ) : null}
           {status}
         </span>
         <span className="ml-auto flex shrink-0 items-center">
@@ -285,9 +300,12 @@ function StepIcon({
   }
 }
 
-/** 计划还有没做完的步骤。 */
-export function planInProgress(plan: PlanView): boolean {
-  return plan.steps.some((step) => step.status === 'pending' || step.status === 'in_progress')
+/** 计划还有没做完的步骤；可传入关联待办列表里的进度（ADR-0038）。 */
+export function planInProgress(
+  plan: PlanView,
+  steps: readonly { readonly status: StepStatus }[] = plan.steps,
+): boolean {
+  return steps.some((step) => step.status === 'pending' || step.status === 'in_progress')
 }
 
 /** 进度卡只需要标题与条目；计划视图与待办列表都能直接传入。 */
