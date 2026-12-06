@@ -5,6 +5,43 @@
 
 ## [Unreleased]
 
+## [0.1.15] - 2026-12-06
+
+### Added
+
+- 每轮对话结束后自动抽取可长期保留的项目记忆，并写入持久存储供后续回合使用。
+  After each turn, Cairn extracts durable project memories and persists them for later turns.
+- 记忆召回采用 FTS5 全文检索与分层注入：按相关度与优先级将全局记忆、项目记忆与近期条目组合进上下文。
+  Memory recall uses FTS5 full-text search and layered injection, blending global notes, project memories, and recent entries into context by relevance and priority.
+- 记忆合并与质量门禁：后台整合相近条目，并通过评测门槛与注入轨迹帮助观察记忆进入上下文的来源与取舍。
+  Memory consolidation merges similar entries in the background, with eval gates and injection tracing to show how memories enter context.
+- 可为项目 `AGENTS.md` 推荐待采纳的记忆条目，便于把运行中沉淀的约定写入仓库指引。
+  Cairn can suggest project memories to add to `AGENTS.md`, helping capture conventions from runs into the repo guide.
+- 对话流中展示 CI 自动修复转交卡片：提示后台修复任务已接手，点击可打开右侧「自动修复」侧栏查看进度。
+  An in-chat auto-fix handoff card signals that a background repair job has taken over CI fixes; clicking it opens the Auto-fix sidebar for progress.
+
+### Changed
+
+- 记忆相关界面采用与页边批注一致的视觉语言，与对话中的 marginalia 风格统一。
+  Memory UI now follows the marginalia visual language used elsewhere in the chat.
+- CI 修复失败时交由后台自动修复流水线处理；监视结果为「无需推送」时不再记为失败。
+  Failed CI repair hands off to the background auto-fix pipeline; a nothing-to-push watch outcome is no longer treated as a failure.
+- 计划模式不再显示开场气泡，已完成计划会显示明确的完成状态。
+  Plan mode hides the kickoff bubble and shows a clear completed status when the plan finishes.
+
+### Fixed
+
+- 活动中心在会话 live 更新时不再整页闪烁。
+  The Activity page no longer flickers during live session updates.
+- 「回到底部」按钮居中显示在输入框上方。
+  The scroll-to-bottom control is centered above the composer.
+- Diff 标题路径不再被「新文件」徽章遮挡。
+  The new-file badge no longer overlaps the diff header path.
+- 记忆召回搜索改为匹配任意关键词（OR），不再要求同时命中全部词（AND）。
+  Recall search matches any query term (OR) instead of requiring all terms (AND).
+- 运行中插入消息不再重复出现计划卡片；重新规划后右侧计划侧栏与当前计划保持同步。
+  Inserting a message mid-run no longer duplicates plan cards, and the plan sidebar stays in sync after replan.
+
 ## [0.1.14] - 2026-12-06
 
 ### Changed
@@ -986,7 +1023,8 @@ Beta 版本。Windows x64、macOS arm64/x64 与 Linux x64 的发布产物需通�
 - 单实例锁在打开数据库之前获取，避免两个实例同时写入。
 - 诊断包导出前统一脱敏用户目录、API Key 与令牌。
 
-[Unreleased]: https://github.com/960602906/Cairn/compare/v0.1.14...HEAD
+[Unreleased]: https://github.com/960602906/Cairn/compare/v0.1.15...HEAD
+[0.1.15]: https://github.com/960602906/Cairn/releases/tag/v0.1.15
 [0.1.14]: https://github.com/960602906/Cairn/releases/tag/v0.1.14
 [0.1.13]: https://github.com/960602906/Cairn/releases/tag/v0.1.13
 [0.1.12]: https://github.com/960602906/Cairn/releases/tag/v0.1.12
