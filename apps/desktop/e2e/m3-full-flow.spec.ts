@@ -23,6 +23,7 @@ import {
   projectDir,
   runStatus,
   sendPrompt,
+  sessionPanel,
   setAgentOnSession,
 } from './session.js'
 
@@ -215,7 +216,11 @@ test('自定义 Agent、Skill、MCP、计划模式、压缩与撤销在同一会
     const planSummary = window.getByRole('button', { name: '查看完整计划：给 flow.md 加标题' })
     await expect(planSummary).toBeVisible({ timeout: 20_000 })
     await planSummary.click()
-    await expect(window.getByText('已完成', { exact: true })).toBeVisible({ timeout: 20_000 })
+    // 摘要卡现在也会写“已完成”，断言限定在右侧完整计划里，避免 strict mode 命中两处。
+    const planDetails = sessionPanel(window).getByRole('article', { name: '计划' })
+    await expect(planDetails.getByText('已完成', { exact: true })).toBeVisible({
+      timeout: 20_000,
+    })
     await expect(runStatus(window)).toHaveText('空闲', { timeout: 20_000 })
     await window.keyboard.press('Escape')
 
