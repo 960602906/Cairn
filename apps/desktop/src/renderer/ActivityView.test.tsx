@@ -495,15 +495,23 @@ describe('ActivityView', () => {
     expect(screen.getByText('目前没有需要关注的活动')).toBeTruthy()
     cleanup()
 
-    const loading = setup({ loading: true })
+    const loading = setup({ activity: undefined, loading: true })
     expect(screen.getByRole('status').textContent).toContain('正在读取活动…')
-    expect(loading.refreshActivity).toHaveBeenCalled()
+    expect(loading.refreshActivity).toHaveBeenCalledWith({ showLoading: true })
     cleanup()
 
     const failed = setup({ activity: undefined, error: { code: 'activity.failed' } })
     expect(screen.getByRole('alert')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: '重试' }))
     expect(failed.refreshActivity).toHaveBeenCalledTimes(2)
+    expect(failed.refreshActivity).toHaveBeenLastCalledWith({ showLoading: true })
+  })
+
+  it('keeps the activity list visible while a background refresh is in flight', () => {
+    setup({ loading: true })
+    expect(screen.queryByText('正在读取活动…')).toBeNull()
+    expect(screen.getByRole('region', { name: '运行中' })).toBeTruthy()
+    expect(screen.getByText('npm test')).toBeTruthy()
   })
 
   it('omits empty sections when another section has content', () => {
@@ -611,6 +619,7 @@ describe('ActivityView', () => {
     })
     await user.click(screen.getByRole('button', { name: '刷新活动' }))
     expect(refreshActivity).toHaveBeenCalledTimes(2)
+    expect(refreshActivity).toHaveBeenLastCalledWith({ showLoading: true })
 
     const first = screen.getByRole('article', { name: '修复登录 · run_command 的审批' })
     const second = screen.getByRole('article', { name: '调整布局 · no_checkpoint 的审批' })

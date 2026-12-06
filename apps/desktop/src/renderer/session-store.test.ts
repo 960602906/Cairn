@@ -2437,6 +2437,7 @@ describe('activity center', () => {
     await vi.waitFor(() =>
       expect(calls.filter(([method]) => method === 'activity.list')).toHaveLength(2),
     )
+    expect(store.getState().activityLoading).toBe(false)
 
     await expect(store.getState().resolveActivity('a1', 'allow_session', '  ')).resolves.toBe(true)
     expect(calls).toContainEqual([
@@ -2449,6 +2450,20 @@ describe('activity center', () => {
     emitChannel('activity.open', { sessionId: 's1' })
     expect(opened).toEqual(['s1'])
     off()
+  })
+
+  it('does not toggle activityLoading on background refreshes when a snapshot exists', async () => {
+    const { api } = fakeApi({
+      'activity.list': () => snapshot,
+    })
+    const store = createSessionStore(api)
+    await store.getState().refreshActivity({ showLoading: true })
+    expect(store.getState().activity).toEqual(snapshot)
+
+    const refresh = store.getState().refreshActivity()
+    expect(store.getState().activityLoading).toBe(false)
+    await refresh
+    expect(store.getState().activityLoading).toBe(false)
   })
 
   it('records activity load failures without clearing a previous snapshot', async () => {

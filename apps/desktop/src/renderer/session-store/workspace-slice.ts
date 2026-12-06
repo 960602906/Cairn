@@ -366,14 +366,17 @@ export function createWorkspaceSlice({ api, set, get, run }: SliceContext): {
       return result
     },
 
-    async refreshActivity() {
+    async refreshActivity(options) {
       // 活动事件可能密集到达：进行中只记一次“再刷新”，避免请求风暴。
       if (activityLoad !== undefined) {
         activityRefreshQueued = true
         return activityLoad
       }
+      const showLoading = options?.showLoading === true || get().activity === undefined
       activityLoad = (async () => {
-        set({ activityLoading: true, activityError: undefined })
+        if (showLoading) {
+          set({ activityLoading: true, activityError: undefined })
+        }
         try {
           const result = await api.request('activity.list', {})
           set({ activity: result, activityLoading: false })

@@ -458,8 +458,8 @@ export interface SessionActions {
   setSessionTeam(sessionId: string, teamId: string | null): Promise<boolean>
   /** 按需读取运行检查器；`runId` 省略时读取会话当前根运行。 */
   inspectRun(sessionId: string, runId?: string): Promise<RunInspectResult | undefined>
-  /** 重新读取活动中心快照（M4-07）。 */
-  refreshActivity(): Promise<void>
+  /** 重新读取活动中心快照（M4-07）。`showLoading` 为真时显示加载指示（首屏与手动刷新）。 */
+  refreshActivity(options?: Readonly<{ readonly showLoading?: boolean }>): Promise<void>
   /** 重新读取后台命令列表（M4-14）。 */
   refreshCommands(): Promise<void>
   /** 读取一个后台命令的开头与结尾输出。 */

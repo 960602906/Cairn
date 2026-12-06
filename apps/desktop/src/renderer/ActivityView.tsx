@@ -680,7 +680,7 @@ export function ActivityContent({
   const [stoppingWatch, setStoppingWatch] = useState<string | undefined>()
 
   useEffect(() => {
-    void refreshActivity()
+    void refreshActivity({ showLoading: true })
     void refreshCommands()
     void refreshAutofix()
   }, [refreshActivity, refreshCommands, refreshAutofix])
@@ -761,7 +761,7 @@ export function ActivityContent({
             label={t('activity.refresh')}
             size="icon-sm"
             disabled={loading}
-            onClick={() => void refreshActivity()}
+            onClick={() => void refreshActivity({ showLoading: true })}
           >
             <RefreshCw className={cn(loading && 'animate-spin')} />
           </IconButton>
@@ -783,14 +783,14 @@ export function ActivityContent({
             <p className="text-danger">{translateError(i18n, error)}</p>
             <button
               type="button"
-              onClick={() => void refreshActivity()}
+              onClick={() => void refreshActivity({ showLoading: true })}
               className="flex h-7 items-center gap-1.5 rounded-item bg-sunk px-2 text-note text-fg2 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
             >
               <RefreshCw aria-hidden className="size-3.5" />
               {t('activity.retry')}
             </button>
           </div>
-        ) : activity === undefined || loading ? (
+        ) : activity === undefined ? (
           <p role="status" className="text-ui text-muted">
             {t('activity.loading')}
           </p>
