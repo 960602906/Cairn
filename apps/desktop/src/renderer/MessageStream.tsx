@@ -17,6 +17,7 @@ import {
 import { useTranslation } from 'react-i18next'
 import {
   goalUsage,
+  planProgressSteps,
   rootRun,
   type GoalView,
   type LiveMessageView,
@@ -212,7 +213,7 @@ function Message({
         <strong className="sr-only">{t('message.user')}</strong>
         {message.origin === 'goal' ? (
           <GoalContinuationRow message={message} view={view} />
-        ) : (
+        ) : message.origin === 'plan' ? null : (
           <UserMessage
             message={message}
             view={view}
@@ -228,7 +229,12 @@ function Message({
           </div>
         )}
         {plans.map((plan) => (
-          <PlanSummaryCard key={plan.planId} plan={plan} onOpen={onOpenPlan} />
+          <PlanSummaryCard
+            key={plan.planId}
+            plan={plan}
+            progressSteps={planProgressSteps(view, plan)}
+            onOpen={onOpenPlan}
+          />
         ))}
         {reviewLoops.map((loop) => (
           <ReviewLoopCard key={loop.reviewId} loop={loop} onOpenDetail={onOpenStructuredDetail} />
@@ -908,7 +914,11 @@ export function MessageStream({
           .filter((plan) => !anchored.has(plan.planId))
           .map((plan) => (
             <li key={plan.planId} className="list-none">
-              <PlanSummaryCard plan={plan} onOpen={openPlan} />
+              <PlanSummaryCard
+                plan={plan}
+                progressSteps={planProgressSteps(view, plan)}
+                onOpen={openPlan}
+              />
             </li>
           ))}
         {viewLoops

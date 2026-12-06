@@ -3159,6 +3159,59 @@ describe('目标续轮与结束卡（ADR-0047）', () => {
     )
   }
 
+  const planContent = {
+    goal: '整理设置页',
+    files: [] as string[],
+    steps: [
+      { id: 'a', title: '重排入口' },
+      { id: 'b', title: '统一间距' },
+    ],
+    risks: '',
+    verification: '',
+    markdown: '## 计划\n\n先重排入口',
+  }
+
+  it('计划批准后只保留计划卡片，不显示冗长的执行指令气泡', () => {
+    const kickoff = `已批准此计划，请立即开始执行。先调用 update_plan_step 把第一步（a）标记为 in_progress\n\n${planContent.markdown}`
+    const stream = reduceSessionEvents(createSessionView('s1'), [
+      ...START,
+      ev(5, 'plan.proposed', { planId: 'pl1', content: planContent }),
+      ev(6, 'plan.approved', { planId: 'pl1' }),
+      ev(7, 'message.user', { messageId: 'u-plan', content: text(kickoff), origin: 'plan' }, 't2'),
+      ev(8, 'tasklist.created', {
+        listId: 'plan-pl1',
+        title: planContent.goal,
+        source: 'plan',
+        planId: 'pl1',
+        items: planContent.steps.map((step) => ({ itemId: step.id, title: step.title })),
+      }),
+    ])
+    renderGoal(stream)
+    expect(screen.getByText('整理设置页')).toBeTruthy()
+    expect(screen.queryByText(/已批准此计划/)).toBeNull()
+    expect(screen.queryByText(/update_plan_step/)).toBeNull()
+  })
+
+  it('计划步骤全部完成后摘要卡显示已完成而不是执行中', () => {
+    const stream = reduceSessionEvents(createSessionView('s1'), [
+      ...START,
+      ev(5, 'plan.proposed', { planId: 'pl1', content: planContent }),
+      ev(6, 'plan.approved', { planId: 'pl1' }),
+      ev(7, 'tasklist.created', {
+        listId: 'plan-pl1',
+        title: planContent.goal,
+        source: 'plan',
+        planId: 'pl1',
+        items: planContent.steps.map((step) => ({ itemId: step.id, title: step.title })),
+      }),
+      ev(8, 'tasklist.item.updated', { listId: 'plan-pl1', itemId: 'a', status: 'done' }),
+      ev(9, 'tasklist.item.updated', { listId: 'plan-pl1', itemId: 'b', status: 'done' }),
+    ])
+    renderGoal(stream)
+    expect(screen.getByText('已完成')).toBeTruthy()
+    expect(screen.queryByText('执行中')).toBeNull()
+  })
+
   it('把自动续轮消息折叠成目标继续行，不提供编辑入口', () => {
     const stream = reduceSessionEvents(createSessionView('s1'), [
       ...goalBase(),

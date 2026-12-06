@@ -2291,6 +2291,24 @@ describe('reduceSession：目标（ADR-0047）', () => {
     expect(view.goals.g1!.initialMessageSeq).toBeUndefined()
   })
 
+  it('计划批准后的执行轮消息带上 origin=plan 且不锚定目标首条消息', () => {
+    const { ev, events } = begin()
+    const view = reduceAll([
+      ...events,
+      ev(
+        'message.user',
+        {
+          messageId: 'm-plan',
+          content: text('已批准此计划，请立即开始执行。'),
+          origin: 'plan',
+        },
+        { turnId: 't2' },
+      ),
+    ])
+    expect(view.messages.at(-1)).toMatchObject({ origin: 'plan' })
+    expect(view.goals.g1!.initialMessageSeq).toBe(3)
+  })
+
   it('同轮判定只记一次，判定后不再处于判定中', () => {
     const { ev, events } = begin()
     const view = reduceAll([

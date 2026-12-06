@@ -744,6 +744,7 @@
   "plan.openSide": "Open plan in sidebar",
   "plan.short.proposed": "Pending",
   "plan.short.approved": "Running",
+  "plan.short.completed": "Completed",
   "plan.short.rejected": "Canceled",
   "plan.short.replanned": "Replanned",
   "plan.stepLabel": "Step {{index}}",

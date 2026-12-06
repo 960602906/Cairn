@@ -281,6 +281,17 @@ describe('parseEvent', () => {
     expect(result.ok && result.value.payload).toMatchObject({ origin: 'goal', goalId: 'g1' })
   })
 
+  it('保留计划批准执行轮的消息来源字段', () => {
+    const result = parseEvent(
+      envelope('message.user', {
+        messageId: 'm1',
+        content: text,
+        origin: 'plan',
+      }),
+    )
+    expect(result.ok && result.value.payload).toMatchObject({ origin: 'plan' })
+  })
+
   it('目标预算拒绝超过上限', () => {
     const schema = payloadSchemaOf('goal.created')
     const base = { goalId: 'g1', condition: '测试通过' }

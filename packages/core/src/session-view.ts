@@ -91,7 +91,7 @@ export interface UserMessageView extends MessageMeta {
   readonly role: 'user'
   readonly content: readonly ContentPart[]
   /** 自动续轮消息的来源（ADR-0047）；省略或 `user` 是用户自己发送的。 */
-  readonly origin?: 'user' | 'goal'
+  readonly origin?: 'user' | 'goal' | 'plan'
   /** `origin === 'goal'` 时指向目标。 */
   readonly goalId?: string
   /** 用 `@` 引用的文件与文件夹（ADR-0037）。展开的内容只给模型，不在这里。 */
@@ -408,7 +408,7 @@ export function activeTaskLists(view: SessionView): readonly TaskListView[] {
 
 /** 计划关联的执行列表；旧会话没有时返回 undefined，调用方回退到 `plan.steps`。 */
 export function taskListForPlan(view: SessionView, planId: string): TaskListView | undefined {
-  return view.taskLists.find((list) => list.source === 'plan' && list.planId === planId)
+  return (view.taskLists ?? []).find((list) => list.source === 'plan' && list.planId === planId)
 }
 
 /** 列表里是否还有没做完的项。 */
@@ -1839,9 +1839,9 @@ function updateGoal(
 function anchorGoalMessage(
   view: SessionView,
   seq: number,
-  origin: 'user' | 'goal' | undefined,
+  origin: 'user' | 'goal' | 'plan' | undefined,
 ): SessionView {
-  if (origin === 'goal') return view
+  if (origin === 'goal' || origin === 'plan') return view
   const goal = openGoal(view)
   if (goal === undefined || goal.initialMessageSeq !== undefined) return view
   return (

@@ -1159,9 +1159,9 @@ describe('plan (M3-05)', () => {
       ],
     })
     expect(host.inputs[1]).not.toHaveProperty('mode')
-    expect(
-      JSON.stringify(published.filter((event) => event.type === 'message.user').at(-1)),
-    ).toContain('先读测试')
+    const kickoff = published.filter((event) => event.type === 'message.user').at(-1)
+    expect(kickoff?.payload).toMatchObject({ origin: 'plan' })
+    expect(JSON.stringify(kickoff)).toContain('先读测试')
 
     startTurn(sessionId, host.runId, 't2', false)
     finishTurn(sessionId, host.runId, 't2')
