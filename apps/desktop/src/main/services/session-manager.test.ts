@@ -1215,6 +1215,26 @@ describe('plan (M3-05)', () => {
     })
   })
 
+  it('rejects a pending plan before a follow-up plan-mode prompt with the user text as feedback', async () => {
+    const { manager, sessionId, host } = await proposed()
+    const followUp = manager.prompt({
+      sessionId,
+      content: text('跨平台也要考虑进去哦。'),
+      mode: 'plan',
+    })
+    await flush()
+    expect(published.filter((event) => event.type === 'plan.rejected')).toContainEqual(
+      expect.objectContaining({
+        payload: { planId: 'pl1', feedback: '跨平台也要考虑进去哦。' },
+      }),
+    )
+    expect(host.inputs.at(-1)).toMatchObject({
+      messageId: followUp.messageId,
+      mode: 'plan',
+    })
+    expect(host.inputs.at(-1)).not.toHaveProperty('plan')
+  })
+
   it('replans in plan mode and rejects a plan that is not pending', async () => {
     const { manager, sessionId, host } = await proposed()
     const next = manager.replan({ sessionId, planId: 'pl1', feedback: '换个做法' })
@@ -1327,20 +1347,42 @@ describe('task lists in prompts (ADR-0038)', () => {
     manager.prompt({ sessionId, content: text('再计划'), mode: 'plan' })
     await flush()
     expect(host.inputs.at(-1)).not.toHaveProperty('taskLists')
+    expect(
+      published.some(
+        (event) =>
+          event.type === 'plan.rejected' && (event.payload as { planId: string }).planId === 'pl1',
+      ),
+    ).toBe(true)
     startTurn(sessionId, host.runId, 't2', false)
+    hostEmits(sessionId, host.runId, [
+      'plan.proposed',
+      {
+        planId: 'pl2',
+        content: {
+          goal: '读代码',
+          files: [],
+          steps: [{ id: 'read', title: '读 a.ts' }],
+          risks: '',
+          verification: '',
+          markdown: '',
+        },
+      },
+      { turnId: 't2' },
+    ])
     finishTurn(sessionId, host.runId, 't2')
 
-    manager.approvePlan({ sessionId, planId: 'pl1' })
+    manager.approvePlan({ sessionId, planId: 'pl2' })
     await flush()
     expect(published.filter((event) => event.type === 'tasklist.closed')).toMatchObject([
       { payload: { listId: 'plan-pl0', reason: 'superseded' } },
+      { payload: { listId: 'plan-pl1', reason: 'superseded' } },
     ])
-    // 已经存在同 id 的列表时不重复创建。
+    // 已经存在同 id 的列表时不重复创建；新计划用新 listId。
     expect(
       published
         .filter((event) => event.type === 'tasklist.created')
         .map((event) => (event.payload as { listId: string }).listId),
-    ).toEqual(['plan-pl0', 'plan-pl1'])
+    ).toEqual(['plan-pl0', 'plan-pl1', 'plan-pl2'])
   })
 })
 

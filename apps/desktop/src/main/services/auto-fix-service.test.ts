@@ -492,6 +492,33 @@ describe('auto-fix service', () => {
     })
   })
 
+  it('keeps the job pushed when repair ends after nothing-to-push on an in-sync head', async () => {
+    const service = seedWatch(setup({ token: 'secret-token' }))
+    await service.poll()
+    const job = storage.autoFix.jobs.list()[0]!
+    mkdirSync(join(root, 'pr-w1'), { recursive: true })
+    gitByStep({ head: { code: 0, stdout: Buffer.from(`${PULL.headSha}\n`), stderr: '' } })
+    await expect(service.push(job.sessionId!)).rejects.toThrow(/autofix.nothing_to_push/)
+    expect(storage.autoFix.jobs.get(job.jobId)).toMatchObject({
+      status: 'pushed',
+      detail: '远端已包含等价修复，无需推送',
+    })
+    events.publish([
+      {
+        v: 1,
+        sessionId: job.sessionId!,
+        runId: job.sessionId!,
+        ts: clock,
+        type: 'turn.completed',
+        payload: { durationMs: 5 },
+      },
+    ])
+    expect(storage.autoFix.jobs.get(job.jobId)).toMatchObject({
+      status: 'pushed',
+      detail: '远端已包含等价修复，无需推送',
+    })
+  })
+
   it('marks the job failed when the run fails or the session crashes', async () => {
     const service = seedWatch(setup())
     await service.poll()
@@ -1225,6 +1252,10 @@ describe('auto-fix git tools (M8-03)', () => {
     seedSession(withToken)
     gitByStep({ head: { code: 0, stdout: Buffer.from(`${PULL.headSha}\n`), stderr: '' } })
     await expect(withToken.push('s1')).rejects.toThrow(/autofix.nothing_to_push/)
+    expect(storage.autoFix.jobs.get('j1')).toMatchObject({
+      status: 'pushed',
+      detail: '远端已包含等价修复，无需推送',
+    })
 
     const withoutToken = setup()
     seedSession(withoutToken)

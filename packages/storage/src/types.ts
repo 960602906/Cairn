@@ -378,6 +378,7 @@ export interface MemoryStore {
   list(options?: ListMemoryOptions): MemoryEntryRecord[]
   /**
    * 按查询检索相关的 `active` 条目（M10-03）：SQLite 走 FTS5 trigram，短查询与内存实现走子串匹配；
+   * 多词查询为「任一词项命中」再按相关度排序，不要求每个词都出现在正文里；
    * 只返回当前会话/项目与全局的条目，`proposed` 与被取代的条目不参与。结果按相关度、钉选与重要性排序。
    */
   search(options: SearchMemoryOptions): MemoryEntryRecord[]

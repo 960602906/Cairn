@@ -2815,7 +2815,9 @@ describe('pull request watch tool', () => {
       .filter((event) => event.type === 'tool.completed')
       .map((event) => (event.payload as { output: unknown }).output)
     expect(outputs).toEqual([
-      text('Watching o/r#12: failing checks and merge conflicts will be repaired automatically.'),
+      text(
+        'Watching o/r#12 in the background. Failing checks and merge conflicts will be repaired, committed, and pushed automatically. Do not investigate CI or fix this pull request in the current session.',
+      ),
     ])
   })
 
@@ -2845,7 +2847,9 @@ describe('pull request watch tool', () => {
     await h.main.request('host.prompt', { messageId: 'm1', content: text('go') })
     await h.waitFor('turn.completed')
     expect(h.events.find((event) => event.type === 'tool.completed')?.payload).toMatchObject({
-      output: text('Already watching o/r#12 in the background.'),
+      output: text(
+        'Already watching o/r#12 in the background. Do not investigate CI or fix this pull request in the current session.',
+      ),
     })
   })
 
