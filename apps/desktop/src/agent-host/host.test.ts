@@ -317,6 +317,7 @@ describe('agent host', () => {
     const prompts: string[] = []
     const agents: unknown[] = []
     const queries: (string | undefined)[] = []
+    const snapshots: unknown[] = []
     const script: FakeScript = { turns: [{ steps: [{ kind: 'reply', text: 'ok' }] }] }
     const h = setup(script, {
       createRuntime: (model) => {
@@ -352,7 +353,12 @@ describe('agent host', () => {
         entries: 1,
         dropped: 0,
         truncated: false,
+        memoryIds: ['mem-1'],
       }
+    })
+    h.main.handle('host.snapshot', (snapshot) => {
+      snapshots.push(snapshot)
+      return {}
     })
     await h.main.request('host.init', { ...init, instructions: 'Use pnpm.' })
     await h.main.request('host.prompt', { messageId: 'm1', content: text('hi') })
@@ -360,6 +366,10 @@ describe('agent host', () => {
     expect(agents).toEqual([init.agent])
     // 本轮用户消息作为 query 交给主进程做按需召回（M10-03）。
     expect(queries).toEqual(['hi'])
+    // 实际注入的记忆 id 随模型调用写进检查器快照（M10-04）。
+    expect(snapshots.at(-1)).toMatchObject({
+      memory: { ids: ['mem-1'], entries: 1, dropped: 0, truncated: false },
+    })
     expect(
       prompts.some((prompt) => prompt.includes('# Memory') && prompt.includes('- 用 pnpm。')),
     ).toBe(true)

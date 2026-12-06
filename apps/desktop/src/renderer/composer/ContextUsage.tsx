@@ -122,6 +122,32 @@ export function ContextUsage({
             )}
           </section>
 
+          {snapshot?.memory !== undefined && (
+            <section className="flex flex-col gap-1.5">
+              <h4 className="text-note font-medium text-fg2">
+                {t('composer.context.memoryTitle')}
+              </h4>
+              <p className="text-note text-faint">
+                {t('composer.context.memorySummary', { entries: snapshot.memory.entries })}
+                {snapshot.memory.dropped > 0
+                  ? ` ${t('composer.context.memoryDropped', { dropped: snapshot.memory.dropped })}`
+                  : ''}
+              </p>
+              {snapshot.memory.ids.length > 0 && (
+                <ul aria-label={t('composer.context.memoryTitle')} className="flex flex-wrap gap-1">
+                  {snapshot.memory.ids.map((memoryId) => (
+                    <li
+                      key={memoryId}
+                      className="rounded-[5px] bg-sunk px-1.5 py-0.5 font-mono text-[11px] text-fg2"
+                    >
+                      {memoryId}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
+
           <section className="flex flex-col gap-2">
             <div className="flex flex-col gap-0.5">
               <h4 className="text-note font-medium text-fg2">

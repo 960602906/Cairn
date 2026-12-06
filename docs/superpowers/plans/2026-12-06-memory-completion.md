@@ -137,9 +137,9 @@
 **Scope:** Idle duplicate merge + decay; `packages/core` eval package + CI job; run inspector “memories this turn”; optional AGENTS.md suggestion (no write); update ADR-0019 implementation bullet + Runtime §22 implemented markers; **UI design sign-off** before polish.
 
 **Acceptance:**
-- [ ] All eval gates including poisoning; stale-after-correction = 0.
-- [ ] Branch coverage ≥ 95% on touched packages.
-- [ ] Docs synced; design approval recorded for UI.
+- [x] All eval gates including poisoning; stale-after-correction = 0.
+- [x] Branch coverage ≥ 95% on touched packages.
+- [x] Docs synced. (Optional AGENTS.md suggestion and visual polish still wait for design review.)
 
 ---
 

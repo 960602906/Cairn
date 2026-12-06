@@ -5,7 +5,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { I18nextProvider } from 'react-i18next'
 import { createI18n } from '@cairn/i18n'
 import { createSessionView, reduceSessionEvents } from '@cairn/core'
-import type { EventEnvelope, ProviderConfig, SessionStatus } from '@cairn/protocol'
+import type {
+  EventEnvelope,
+  ProviderConfig,
+  RunInspectResult,
+  SessionStatus,
+} from '@cairn/protocol'
 import { createStore } from 'zustand/vanilla'
 import { Composer, ModeMenu } from './Composer.js'
 import { COMPOSER_FOCUS_EVENT } from './layout/shortcuts.js'
@@ -159,6 +164,7 @@ describe('Composer /goal', () => {
     } = {},
     onOpenPanel?: ((panel: string) => void) | undefined,
     status: SessionStatus = 'idle',
+    inspection?: RunInspectResult,
   ) {
     const setGoal = goalActions.setGoal ?? vi.fn(async () => ({ ok: true }))
     const pauseGoal = goalActions.pauseGoal ?? vi.fn(async () => ({ ok: true }))
@@ -181,7 +187,10 @@ describe('Composer /goal', () => {
       pauseGoal,
       resumeGoal,
       clearGoal,
-      inspections: {},
+      inspections:
+        inspection === undefined
+          ? {}
+          : { 's1:root': { loading: false, result: inspection, error: undefined } },
       settings: { providers, permissionMode: 'ask' },
       agents: [],
       projects: [],
@@ -458,6 +467,36 @@ describe('Composer /goal', () => {
     await screen.findByRole('listbox', { name: '下一轮使用的模型' })
     // 启用模型很少时不显示搜索框。
     expect(screen.queryByRole('combobox', { name: '搜索模型' })).toBeNull()
+  })
+
+  it('shows the memories injected this turn (M10-04)', async () => {
+    const inspection = {
+      tree: {},
+      snapshots: [
+        {
+          snapshotId: 'snap-1',
+          sessionId: 's1',
+          runId: 'r1',
+          agent: { id: 'builtin.coder', version: 1 },
+          model: mainModel,
+          createdAt: 1,
+          tokens: 10,
+          systemPrompt: [{ title: 'Memory', text: '# Memory\n- 用 pnpm', tokens: 10 }],
+          skills: [],
+          tools: [],
+          history: { messages: 0, tokens: 0, preview: [] },
+          memory: { ids: ['mem-1'], entries: 1, dropped: 2, truncated: true },
+        },
+      ],
+      settings: { projectPath: '/w', workspacePath: '/w', permissionRules: [] },
+    } as unknown as RunInspectResult
+    const user = userEvent.setup()
+    renderComposer(undefined, {}, undefined, 'idle', inspection)
+    await user.type(input(), '/context{Enter}')
+    expect(await screen.findByText('本轮注入的记忆')).toBeTruthy()
+    expect(screen.getByText('mem-1')).toBeTruthy()
+    expect(screen.getByText(/1 条进入上下文/)).toBeTruthy()
+    expect(screen.getByText(/2 条因记忆预算被裁剪/)).toBeTruthy()
   })
 
   it('returns focus to the input after closing the context popover', async () => {

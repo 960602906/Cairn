@@ -13,6 +13,8 @@ export interface SessionMemory {
   readonly entries: number
   readonly dropped: number
   readonly truncated: boolean
+  /** 实际进入正文的条目 id（M10-04），供运行检查器溯源。 */
+  readonly memoryIds: readonly string[]
 }
 
 /**
@@ -49,5 +51,6 @@ export function loadSessionMemory(
     entries: built.included,
     dropped: built.dropped,
     truncated: built.truncated,
+    memoryIds: built.memoryIds,
   }
 }

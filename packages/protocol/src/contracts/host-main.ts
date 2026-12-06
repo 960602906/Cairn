@@ -345,6 +345,8 @@ export const MainForHost = defineSide({
         entries: z.number().int().nonnegative().optional(),
         dropped: z.number().int().nonnegative().optional(),
         truncated: z.boolean().optional(),
+        /** 实际进入正文的条目 id（M10-04），供运行检查器溯源。 */
+        memoryIds: z.array(Id).optional(),
       }),
     },
     /**

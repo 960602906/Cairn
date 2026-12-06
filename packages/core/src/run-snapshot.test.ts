@@ -75,6 +75,24 @@ describe('buildRunSnapshot', () => {
     expect(snapshot.tokens).toBeGreaterThan(0)
   })
 
+  it('记录本 turn 注入的记忆 id（M10-04）', () => {
+    const snapshot = buildRunSnapshot({
+      runId: 'r1',
+      agent,
+      model,
+      systemPrompt: '# Memory\n- 用 pnpm',
+      tools: [],
+      history: [user('hello')],
+      memory: { ids: ['mem-1'], entries: 1, dropped: 2, truncated: true },
+    })
+    expect(snapshot.memory).toEqual({
+      ids: ['mem-1'],
+      entries: 1,
+      dropped: 2,
+      truncated: true,
+    })
+  })
+
   it('预览摘要、带工具调用的助手消息与空描述的工具', () => {
     const snapshot = buildRunSnapshot({
       runId: 'r1',

@@ -139,6 +139,15 @@ export const RunSnapshotCompaction = z.object({
 })
 export type RunSnapshotCompaction = z.infer<typeof RunSnapshotCompaction>
 
+export const RunSnapshotMemory = z.object({
+  /** 本轮实际注入的记忆 id，按输出顺序。 */
+  ids: z.array(Id),
+  entries: z.number().int().nonnegative(),
+  dropped: z.number().int().nonnegative(),
+  truncated: z.boolean(),
+})
+export type RunSnapshotMemory = z.infer<typeof RunSnapshotMemory>
+
 export const RunSnapshot = z.object({
   snapshotId: Id,
   sessionId: Id,
@@ -153,6 +162,8 @@ export const RunSnapshot = z.object({
   tokens: z.number().int().nonnegative(),
   systemPrompt: z.array(RunSnapshotSection),
   skills: z.array(RunSnapshotSkill),
+  /** 本 turn 注入的记忆（M10-04）；没有记忆时不出现。 */
+  memory: RunSnapshotMemory.optional(),
   tools: z.array(RunSnapshotTool),
   history: z.object({
     messages: z.number().int().nonnegative(),

@@ -109,6 +109,7 @@ import {
   type MemoryScope,
   type RunAgentRef,
   type ModelRef,
+  type RunSnapshotMemory,
   type PermissionMode,
   type PermissionRule,
   type RpcChannel,
@@ -343,6 +344,8 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
    * 与 `planTurnQueue` 同序推进：FIFO 排队时每一轮能取到自己的输入。
    */
   const turnQueries: string[] = []
+  /** 本 turn 实际注入的记忆（M10-04），随模型调用写进检查器快照。 */
+  let turnMemory: RunSnapshotMemory | undefined
   const promptQuery = (
     content: readonly { readonly type: string; readonly text?: string }[],
   ): string =>
@@ -829,6 +832,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
     function reportModelCall(
       call: ModelCallSnapshot,
       skills: readonly { name: string; description: string; pinned: boolean }[],
+      memory?: RunSnapshotMemory,
     ): void {
       const snapshot = buildRunSnapshot({
         runId: call.runId,
@@ -840,6 +844,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
         systemPrompt: call.systemPrompt,
         tools: call.tools,
         skills,
+        ...(memory === undefined ? {} : { memory }),
         history: call.messages,
         ...(call.compaction
           ? {
@@ -1841,6 +1846,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       limits: init.limits,
       systemPrompt,
       prepareTurn: async () => {
+        turnMemory = undefined
         let text: string | undefined
         let context:
           | { agentsMd: { sha256: string; bytes: number; truncated: boolean; lines: number } }
@@ -1865,6 +1871,14 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
             ...(query === undefined ? {} : { query }),
           })
           memory = loaded.text
+          if (loaded.memoryIds !== undefined) {
+            turnMemory = {
+              ids: [...loaded.memoryIds],
+              entries: loaded.entries ?? loaded.memoryIds.length,
+              dropped: loaded.dropped ?? 0,
+              truncated: loaded.truncated ?? false,
+            }
+          }
         } catch (error) {
           // 测试里的主进程没有这个接口。其他错误只记日志，这一轮不带记忆。
           if (!(error instanceof RpcError) || error.code !== 'rpc.method_not_found') onError(error)
@@ -1939,6 +1953,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
             description: skill.description,
             pinned: skill.pinned,
           })),
+          turnMemory,
         ),
       onModelCallError: onError,
       signal: shutdown.signal,
