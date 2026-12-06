@@ -139,7 +139,7 @@
 **Acceptance:**
 - [x] All eval gates including poisoning; stale-after-correction = 0.
 - [x] Branch coverage ≥ 95% on touched packages.
-- [x] Docs synced. (Optional AGENTS.md suggestion and visual polish still wait for design review.)
+- [x] Docs synced. (The optional AGENTS.md suggestion is implemented as copy-only; visual polish still waits for design review.)
 
 ---
 

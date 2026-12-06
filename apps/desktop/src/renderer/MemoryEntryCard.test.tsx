@@ -162,6 +162,39 @@ describe('MemoryEntryCard（M7-04）', () => {
     expect(screen.queryByText('已删除')).toBeNull()
   })
 
+  it('项目记忆给出 AGENTS.md 建议，只复制不写文件（M10 收尾）', async () => {
+    const user = userEvent.setup()
+    const writeText = vi.fn(async () => undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    wrap(<MemoryEntryCard entry={entry} />)
+    await user.click(screen.getByRole('button', { name: '建议写入 AGENTS.md' }))
+    expect(writeText).toHaveBeenCalledWith('- 提交信息用中文')
+    expect(await screen.findByText(/已复制为 AGENTS\.md 条目/)).toBeTruthy()
+  })
+
+  it('剪贴板不可用时给出提示；非项目或待确认条目不显示建议', async () => {
+    const user = userEvent.setup()
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: vi.fn(async () => {
+          throw new Error('denied')
+        }),
+      },
+      configurable: true,
+    })
+    wrap(<MemoryEntryCard entry={entry} />)
+    await user.click(screen.getByRole('button', { name: '建议写入 AGENTS.md' }))
+    expect(await screen.findByText('无法访问剪贴板。')).toBeTruthy()
+
+    cleanup()
+    wrap(<MemoryEntryCard entry={{ ...entry, scope: 'global', projectId: undefined }} />)
+    expect(screen.queryByRole('button', { name: '建议写入 AGENTS.md' })).toBeNull()
+
+    cleanup()
+    wrap(<MemoryEntryCard entry={{ ...entry, status: 'proposed' }} />)
+    expect(screen.queryByRole('button', { name: '建议写入 AGENTS.md' })).toBeNull()
+  })
+
   it('删除前确认，并把会话 id 一起交给 store', async () => {
     const deleteMemory = vi.fn(async () => true)
     const onChanged = vi.fn()
