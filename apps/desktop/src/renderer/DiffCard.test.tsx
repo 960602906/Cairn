@@ -89,6 +89,24 @@ describe('DiffCard：标题栏', () => {
     expect(screen.getByText('空文件')).toBeTruthy()
   })
 
+  it('新文件标记与文件名分开展示，不叠在文件名上', () => {
+    const path = 'packages/storage/src/migrations/p0030-memory-completion.ts'
+    const c = card({ kind: 'create', path, onRevert: () => {}, added: 45, removed: 0 })
+    const cap = c.querySelector('figcaption')!
+    const group = within(cap).getByTestId('diff-card-path-group')
+    const badge = within(group).getByText('新文件')
+    const pathRoot = group.querySelector('[title]')
+    expect(pathRoot?.getAttribute('title')).toBe(path)
+    expect(pathRoot?.textContent).toContain('p0030-memory-completion.ts')
+    expect(group.className).toMatch(/\bgap-/)
+    expect(group.className).toMatch(/overflow-hidden/)
+    expect(group.contains(badge)).toBe(true)
+    expect(group.querySelector('.bg-ok-soft')?.textContent).toBe('新文件')
+    const nameEl = group.querySelector('.font-semibold')
+    expect(nameEl).toBeTruthy()
+    expect(nameEl!.compareDocumentPosition(badge) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('撤销此文件：传入 onRevert 才有，可以禁用', async () => {
     const onRevert = vi.fn()
     card({ onRevert })

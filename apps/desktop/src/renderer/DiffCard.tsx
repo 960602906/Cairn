@@ -447,10 +447,15 @@ export function DiffCard({
       aria-label={t('diff.label', { path })}
       className={cn('my-3 overflow-hidden rounded-card bg-code-bg shadow-hair2', className)}
     >
-      <figcaption className="flex h-[38px] items-center gap-2 bg-code-head pr-1.5 pl-3 text-note">
+      <figcaption className="flex h-[38px] min-w-0 items-center gap-2 bg-code-head pr-1.5 pl-3 text-note">
         <FileTypeIcon name={path} />
-        <PathLabel path={path} className="min-w-0 flex-1" />
-        <KindBadge kind={kind} />
+        <span
+          data-testid="diff-card-path-group"
+          className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden"
+        >
+          <PathLabel path={path} className="min-w-0 flex-1 overflow-hidden" />
+          <KindBadge kind={kind} />
+        </span>
         {content.state !== 'binary' && content.state !== 'too_large' && (
           <>
             <ChangeCounts {...counts} />
