@@ -749,6 +749,10 @@ interface ToolDefinition {
 - **可控**：所有记忆条目对用户可见、可编辑、可删除，并标注来源（哪次运行、哪个 Agent 写入）。
 - **与 `AGENTS.md` 的关系**：`AGENTS.md` 是用户维护的项目说明，属于上下文的固定部分；记忆是运行中积累的内容，两者分开管理。
 
+**后续（M10）**：在 ADR-0019 三层范围不变的前提下，[ADR-0062](../adr/0062-memory-retrieval-and-extraction.md) 与
+[记忆补全设计](memory-completion.md) 定义自动提取、`forget` / `update_memory`、混合检索（CJK FTS5）、
+核心/按需注入（总预算约 6 KB）与评价门禁；[M10 计划](../plan/m10.md) 为实施里程碑。上文 M7 行为在 M10 完成前仍以本节为准。
+
 ---
 
 ## 23. 交互运行与无人值守运行
