@@ -9,6 +9,7 @@ import {
   findWatchForHandoff,
   parseWatchPullRequestInput,
   resolveAutoFixHandoff,
+  resolveAutoFixPanelSelection,
   resolveWatchFromSelection,
   sessionAutoFixHandoffs,
   sessionAutoFixIdleWatches,
@@ -356,6 +357,13 @@ describe('auto-fix handoff helpers', () => {
       tools: { ok: watchTool() },
     } as SessionView
     const autofix = { paused: false, watches: [watchRecord()], jobs: [] } as AutoFixStatus
+    expect(sessionAutoFixIdleWatches(view, undefined)).toEqual([])
+    expect(sessionAutoFixIdleWatches(view, {} as AutoFixStatus)).toEqual([])
+    expect(
+      sessionAutoFixIdleWatches(view, { watches: [watchRecord()] } as unknown as AutoFixStatus).map(
+        (w) => w.watchId,
+      ),
+    ).toEqual(['w1'])
     expect(sessionAutoFixIdleWatches(view, autofix).map((w) => w.watchId)).toEqual(['w1'])
     expect(
       sessionAutoFixIdleWatches(view, {
@@ -363,5 +371,71 @@ describe('auto-fix handoff helpers', () => {
         watches: [watchRecord({ enabled: false })],
       }),
     ).toHaveLength(0)
+    expect(
+      sessionAutoFixIdleWatches(view, {
+        ...autofix,
+        jobs: [
+          {
+            jobId: 'j1',
+            watchId: 'w1',
+            sessionId: 's-fix',
+            trigger: 'ci',
+            signature: 'sig',
+            status: 'running',
+            attempt: 1,
+            createdAt: 1,
+            updatedAt: 2,
+          },
+        ],
+      }),
+    ).toHaveLength(0)
+  })
+
+  it('resolves panel selection from watch, job, or fallback targets', () => {
+    const jobs: AutoFixStatus['jobs'] = [
+      {
+        jobId: 'j1',
+        watchId: 'w1',
+        sessionId: 's-fix-1',
+        trigger: 'ci',
+        signature: 'sig',
+        status: 'running',
+        attempt: 1,
+        createdAt: 1,
+        updatedAt: 2,
+      },
+    ]
+    expect(resolveAutoFixPanelSelection(undefined)).toEqual({
+      watchId: undefined,
+      jobId: undefined,
+      sessionId: undefined,
+      repo: undefined,
+      prNumber: undefined,
+    })
+    expect(
+      resolveAutoFixPanelSelection(jobs, {
+        autoFixWatchId: 'w1',
+        autoFixRepo: 'o/r',
+        autoFixPrNumber: 12,
+      }),
+    ).toEqual({
+      watchId: 'w1',
+      jobId: 'j1',
+      sessionId: 's-fix-1',
+      repo: 'o/r',
+      prNumber: 12,
+    })
+    expect(
+      resolveAutoFixPanelSelection(jobs, {
+        autoFixJobId: 'j1',
+        autoFixSessionId: 'explicit-session',
+      }),
+    ).toEqual({
+      watchId: undefined,
+      jobId: 'j1',
+      sessionId: 'explicit-session',
+      repo: undefined,
+      prNumber: undefined,
+    })
   })
 })

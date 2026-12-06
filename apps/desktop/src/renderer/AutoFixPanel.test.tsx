@@ -33,6 +33,7 @@ describe('pickAutoFixSessionId', () => {
       ),
     ).toBe('s-fix')
     expect(pickAutoFixSessionId(undefined)).toBeUndefined()
+    expect(pickAutoFixSessionId([], { sessionId: 's-explicit' })).toBe('s-explicit')
   })
 })
 

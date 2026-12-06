@@ -19,7 +19,7 @@ import { useTranslation } from 'react-i18next'
 import type { DelegationView, SessionView } from '@cairn/core'
 import type { AutoFixJob, BackgroundCommand, PullRequestWatch } from '@cairn/protocol'
 import type { TFunction } from '@cairn/i18n'
-import { sessionAutoFixIdleWatches } from './auto-fix-handoff.js'
+import { sessionAutoFixIdleWatches, type PullRequestWatchWithNumber } from './auto-fix-handoff.js'
 import { groupAutoFixJobs, watchTitle, type AutoFixWatchGroup } from './auto-fix-background.js'
 import { agentName } from './agents/model.js'
 import { lastSegment } from './paths.js'
@@ -72,7 +72,7 @@ export function useBackgroundTasks(
   readonly finished: readonly BackgroundTask[]
   readonly autoFixRunning: readonly AutoFixWatchGroup[]
   readonly autoFixFinished: readonly AutoFixWatchGroup[]
-  readonly autoFixIdle: readonly PullRequestWatch[]
+  readonly autoFixIdle: readonly PullRequestWatchWithNumber[]
 } {
   const commands = useSessionStore((state) => state.commands ?? EMPTY_COMMANDS)
   const autofix = useSessionStore((state) => state.autofix)
@@ -300,7 +300,7 @@ function AutoFixIdleWatchRow({
   watch,
   onOpenAutoFix,
 }: {
-  readonly watch: PullRequestWatch
+  readonly watch: PullRequestWatchWithNumber
   readonly onOpenAutoFix: (target: AutoFixPanelTarget) => void
 }) {
   const { t } = useTranslation('session')
@@ -309,15 +309,11 @@ function AutoFixIdleWatchRow({
     onOpenAutoFix({
       watchId: watch.watchId,
       repo: watch.repo,
-      ...(watch.prNumber === undefined ? {} : { prNumber: watch.prNumber }),
+      prNumber: watch.prNumber,
     })
   return (
     <article
-      aria-label={
-        watch.prNumber !== undefined
-          ? t('background.autoFixItem', { repo: watch.repo, number: watch.prNumber })
-          : t('background.autoFixFallback', { id: title })
-      }
+      aria-label={t('background.autoFixItem', { repo: watch.repo, number: watch.prNumber })}
       className="rounded-item"
     >
       <button
@@ -372,23 +368,13 @@ function AutoFixGroupRow({
   const openLatest = () => {
     const sessionId = group.latest.sessionId
     const watch = group.watch
-    if (sessionId !== undefined) {
-      onOpenAutoFix({
-        sessionId,
-        jobId: group.latest.jobId,
-        ...(watch === undefined
-          ? {}
-          : { watchId: watch.watchId, repo: watch.repo, prNumber: watch.prNumber }),
-      })
-      return
-    }
-    if (watch !== undefined) {
-      onOpenAutoFix({
-        watchId: watch.watchId,
-        repo: watch.repo,
-        ...(watch.prNumber === undefined ? {} : { prNumber: watch.prNumber }),
-      })
-    }
+    onOpenAutoFix({
+      sessionId,
+      jobId: sessionId === undefined ? undefined : group.latest.jobId,
+      watchId: watch?.watchId,
+      repo: watch?.repo,
+      prNumber: watch?.prNumber,
+    })
   }
   const ariaLabel =
     group.watch?.prNumber !== undefined

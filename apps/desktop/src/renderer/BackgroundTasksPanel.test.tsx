@@ -721,4 +721,33 @@ describe('BackgroundTasksPanel', () => {
     await userEvent.click(screen.getAllByRole('button', { name: '查看输出' })[0]!)
     expect(screen.getByText('err-line').className).toContain('text-danger')
   })
+
+  it('handles auto-fix group rows whose watch was removed', async () => {
+    const { onOpenPanel } = setup({
+      view: { info: { projectPath: undefined }, delegations: [] } as unknown as SessionView,
+      autoFix: {
+        paused: false,
+        watches: [],
+        jobs: [
+          {
+            jobId: 'j-with-session',
+            watchId: 'w-orphan',
+            sessionId: 's1',
+            trigger: 'ci',
+            signature: 'sig',
+            status: 'running',
+            attempt: 1,
+            createdAt: 1,
+            updatedAt: 2,
+          },
+        ],
+      },
+    })
+    const row = screen.getByRole('article', { name: '自动修复：w-orphan' })
+    await userEvent.click(within(row).getAllByRole('button')[0]!)
+    expect(onOpenPanel).toHaveBeenCalledWith('autofix', {
+      autoFixSessionId: 's1',
+      autoFixJobId: 'j-with-session',
+    })
+  })
 })

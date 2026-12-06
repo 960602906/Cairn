@@ -2,9 +2,12 @@ import type { SessionView, ToolCallView } from '@cairn/core'
 import type { AutoFixJob, AutoFixStatus, PullRequestWatch } from '@cairn/protocol'
 import {
   autoFixJobRunning,
+  pickAutoFixJob,
   pickLatestJobForWatch,
   type AutoFixDisplayStatus,
 } from './auto-fix-background.js'
+
+export type PullRequestWatchWithNumber = PullRequestWatch & { readonly prNumber: number }
 
 /** 与宿主 `watch_pull_request` 工具名一致；避免渲染进程引用 agent-host 源码。 */
 export const WATCH_PULL_REQUEST_TOOL_NAME = 'watch_pull_request'
@@ -52,11 +55,13 @@ export function parseWatchPullRequestInput(
   return { repo: record.repo.trim(), prNumber: record.prNumber }
 }
 
-function isSuccessfulWatchTool(tool: ToolCallView): boolean {
-  if (tool.name !== WATCH_PULL_REQUEST_TOOL_NAME) return false
-  if (tool.status !== 'completed') return false
-  if (tool.error !== undefined) return false
-  return parseWatchPullRequestInput(tool.input) !== undefined
+function parseSuccessfulWatchTool(
+  tool: ToolCallView,
+): { readonly repo: string; readonly prNumber: number } | undefined {
+  if (tool.name !== WATCH_PULL_REQUEST_TOOL_NAME) return undefined
+  if (tool.status !== 'completed') return undefined
+  if (tool.error !== undefined) return undefined
+  return parseWatchPullRequestInput(tool.input)
 }
 
 /** 按 PR 定位监视；同一路径优先，否则任意路径下的同 PR（会话工作区与监视注册路径可能不同）。 */
@@ -64,9 +69,10 @@ export function findWatchForHandoff(
   handoff: Pick<SessionAutoFixHandoff, 'repo' | 'prNumber'>,
   watches: readonly PullRequestWatch[],
   projectPath: string | undefined,
-): PullRequestWatch | undefined {
+): PullRequestWatchWithNumber | undefined {
   const matches = watches.filter(
-    (watch) => watch.repo === handoff.repo && watch.prNumber === handoff.prNumber,
+    (watch): watch is PullRequestWatchWithNumber =>
+      watch.repo === handoff.repo && watch.prNumber === handoff.prNumber,
   )
   if (matches.length === 0) return undefined
   if (projectPath !== undefined) {
@@ -105,9 +111,8 @@ export function sessionAutoFixHandoffs(
     { turnId: string; requestedAt: number; repo: string; prNumber: number }
   >()
   for (const tool of Object.values(view.tools ?? {})) {
-    if (!isSuccessfulWatchTool(tool) || tool.turnId === undefined) continue
-    const parsed = parseWatchPullRequestInput(tool.input)
-    if (parsed === undefined) continue
+    const parsed = parseSuccessfulWatchTool(tool)
+    if (parsed === undefined || tool.turnId === undefined) continue
     const prKey = `${parsed.repo}#${parsed.prNumber}`
     const existing = earliestByPr.get(prKey)
     if (existing === undefined || tool.requestedAt < existing.requestedAt) {
@@ -137,20 +142,17 @@ export function sessionAutoFixHandoffs(
 export function sessionAutoFixIdleWatches(
   view: SessionView,
   autofix: AutoFixStatus | undefined,
-): readonly PullRequestWatch[] {
+): readonly PullRequestWatchWithNumber[] {
+  if (!autofix?.watches?.length) return []
   const handoffs = sessionAutoFixHandoffs(view, autofix)
-  const watches = autofix?.watches ?? []
-  const jobs = autofix?.jobs ?? []
+  const jobs = autofix.jobs ?? []
   const runningWatchIds = new Set(
     jobs.filter((job) => autoFixJobRunning(job.status)).map((job) => job.watchId),
   )
-  const idle: PullRequestWatch[] = []
-  const seen = new Set<string>()
+  const idle: PullRequestWatchWithNumber[] = []
   for (const handoff of handoffs) {
-    const watch = findWatchForHandoff(handoff, watches, view.info?.projectPath)
+    const watch = findWatchForHandoff(handoff, autofix.watches, view.info?.projectPath)
     if (watch === undefined || !watch.enabled || runningWatchIds.has(watch.watchId)) continue
-    if (seen.has(watch.watchId)) continue
-    seen.add(watch.watchId)
     idle.push(watch)
   }
   return idle
@@ -165,9 +167,36 @@ export function autoFixHandoffDisplayStatus(
   latestJob: AutoFixJob | undefined,
 ): AutoFixDisplayStatus {
   if (!isHandoffWatchActive(watch)) return 'watch_stopped'
-  if (latestJob === undefined) return 'watching'
-  if (autoFixJobRunning(latestJob.status)) return latestJob.status
-  return latestJob.status
+  return latestJob === undefined ? 'watching' : latestJob.status
+}
+
+export function resolveAutoFixPanelSelection(
+  jobs: readonly AutoFixJob[] | undefined,
+  target?: {
+    readonly autoFixWatchId?: string | undefined
+    readonly autoFixJobId?: string | undefined
+    readonly autoFixSessionId?: string | undefined
+    readonly autoFixRepo?: string | undefined
+    readonly autoFixPrNumber?: number | undefined
+  },
+): AutoFixSidebarSelection {
+  const list = jobs ?? []
+  const jobFromWatch =
+    target?.autoFixWatchId === undefined
+      ? undefined
+      : pickLatestJobForWatch(list, target.autoFixWatchId)
+  const jobId = target?.autoFixJobId ?? jobFromWatch?.jobId
+  const preferredSessionId = target?.autoFixSessionId ?? jobFromWatch?.sessionId
+  const sessionId =
+    preferredSessionId ??
+    pickAutoFixJob(list, { jobId, watchId: target?.autoFixWatchId })?.sessionId
+  return {
+    watchId: target?.autoFixWatchId,
+    jobId,
+    sessionId,
+    repo: target?.autoFixRepo,
+    prNumber: target?.autoFixPrNumber,
+  }
 }
 
 export function autoFixHandoffOpenTarget(

@@ -18,8 +18,7 @@ import { MemoryProposalList } from './MemoryProposalCard.js'
 import { QuestionList } from './QuestionCard.js'
 import { TurnRail } from './Checkpoints.js'
 import { Composer } from './Composer.js'
-import { pickAutoFixSessionId } from './AutoFixPanel.js'
-import { pickLatestJobForWatch } from './auto-fix-background.js'
+import { resolveAutoFixPanelSelection } from './auto-fix-handoff.js'
 import { pickDelegationRunId } from './DelegationPanel.js'
 import { totals, turnEntries, type FileDiffMode } from './file-changes.js'
 import { FindBar } from './FindBar.js'
@@ -180,21 +179,12 @@ export function ChatPanel({
         setSelectedRunId((current) => pickDelegationRunId(delegations, target?.runId ?? current))
       }
       if (next === 'autofix') {
-        setSelectedAutoFixWatchId(target?.autoFixWatchId)
-        setSelectedAutoFixRepo(target?.autoFixRepo)
-        setSelectedAutoFixPrNumber(target?.autoFixPrNumber)
-        const jobFromWatch =
-          target?.autoFixWatchId === undefined
-            ? undefined
-            : pickLatestJobForWatch(autofixJobs ?? [], target.autoFixWatchId)
-        const jobId = target?.autoFixJobId ?? jobFromWatch?.jobId
-        const sessionId = pickAutoFixSessionId(autofixJobs, {
-          sessionId: target?.autoFixSessionId ?? jobFromWatch?.sessionId,
-          jobId,
-          watchId: target?.autoFixWatchId,
-        })
-        setSelectedAutoFixSessionId(sessionId)
-        setSelectedAutoFixJobId(jobId)
+        const nextSelection = resolveAutoFixPanelSelection(autofixJobs, target)
+        setSelectedAutoFixWatchId(nextSelection.watchId)
+        setSelectedAutoFixRepo(nextSelection.repo)
+        setSelectedAutoFixPrNumber(nextSelection.prNumber)
+        setSelectedAutoFixSessionId(nextSelection.sessionId)
+        setSelectedAutoFixJobId(nextSelection.jobId)
       }
       if (next === 'result') setStructuredPayload(target?.structuredPayload)
       activateTab(next)
@@ -583,11 +573,9 @@ export function ChatPanel({
                   openPanel('autofix', {
                     autoFixRepo: target.repo,
                     autoFixPrNumber: target.prNumber,
-                    ...(target.watchId === undefined ? {} : { autoFixWatchId: target.watchId }),
-                    ...(target.jobId === undefined ? {} : { autoFixJobId: target.jobId }),
-                    ...(target.sessionId === undefined
-                      ? {}
-                      : { autoFixSessionId: target.sessionId }),
+                    autoFixWatchId: target.watchId,
+                    autoFixJobId: target.jobId,
+                    autoFixSessionId: target.sessionId,
                   })
                 }
                 autoFixSidebar={

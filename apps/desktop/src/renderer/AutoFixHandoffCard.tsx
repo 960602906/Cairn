@@ -13,7 +13,7 @@ import {
   type AutoFixSidebarSelection,
   type SessionAutoFixHandoff,
 } from './auto-fix-handoff.js'
-import { autoFixTone, watchTitle } from './auto-fix-background.js'
+import { autoFixTone, watchTitle, type AutoFixDisplayStatus } from './auto-fix-background.js'
 import { useSessionStore } from './store-context.js'
 import { cn, IconButton } from './ui/index.js'
 
@@ -28,15 +28,20 @@ function HandoffSpinner({ size }: { readonly size: number }) {
   )
 }
 
-function handoffDetailKey(status: ReturnType<typeof autoFixHandoffDisplayStatus>): string {
-  if (status === 'watching') return 'autofix.handoff.detail.watching'
-  if (status === 'running' || status === 'queued') return 'autofix.handoff.detail.running'
-  if (status === 'pushed') return 'autofix.handoff.detail.pushed'
-  if (status === 'passed') return 'autofix.handoff.detail.passed'
-  if (status === 'failed' || status === 'gave_up') return 'autofix.handoff.detail.failed'
-  if (status === 'cancelled') return 'autofix.handoff.detail.cancelled'
-  if (status === 'watch_stopped') return 'autofix.handoff.detail.stopped'
-  return 'autofix.handoff.detail.watching'
+const HANDOFF_DETAIL_KEYS: Readonly<Record<AutoFixDisplayStatus, string>> = {
+  watching: 'autofix.handoff.detail.watching',
+  queued: 'autofix.handoff.detail.running',
+  running: 'autofix.handoff.detail.running',
+  pushed: 'autofix.handoff.detail.pushed',
+  passed: 'autofix.handoff.detail.passed',
+  failed: 'autofix.handoff.detail.failed',
+  gave_up: 'autofix.handoff.detail.failed',
+  cancelled: 'autofix.handoff.detail.cancelled',
+  watch_stopped: 'autofix.handoff.detail.stopped',
+}
+
+function handoffDetailKey(status: AutoFixDisplayStatus): string {
+  return HANDOFF_DETAIL_KEYS[status]
 }
 
 export function AutoFixHandoffCard({

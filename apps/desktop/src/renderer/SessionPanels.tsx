@@ -53,12 +53,12 @@ export interface SessionPanelTarget {
   readonly changeSetId?: string
   readonly runId?: string
   /** 自动修复侧栏当前查看的修复会话与任务。 */
-  readonly autoFixSessionId?: string
-  readonly autoFixJobId?: string
+  readonly autoFixSessionId?: string | undefined
+  readonly autoFixJobId?: string | undefined
   /** 仅监视、尚无修复任务时用于打开等待态面板。 */
-  readonly autoFixWatchId?: string
-  readonly autoFixRepo?: string
-  readonly autoFixPrNumber?: number
+  readonly autoFixWatchId?: string | undefined
+  readonly autoFixRepo?: string | undefined
+  readonly autoFixPrNumber?: number | undefined
   /** 改动集所属会话（自动修复会话的改动集不在主聊天会话下）。 */
   readonly changeSetSessionId?: string
   /** 对话列「在侧栏查看」打开的结构化结果。 */

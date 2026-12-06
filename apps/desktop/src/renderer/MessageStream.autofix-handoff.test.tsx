@@ -115,4 +115,21 @@ describe('MessageStream auto-fix handoff card', () => {
       sessionId: undefined,
     })
   })
+
+  it('renders unanchored handoffs when turn messages were compacted and tolerates omitted onOpenAutoFix', () => {
+    const view: SessionView = {
+      ...makeView(),
+      messages: [],
+    }
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreProvider store={storeWithAutofix()}>
+          <MessageStream view={view} />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    const button = screen.getByRole('button', { name: /960602906\/Cairn#409/ })
+    expect(button).toBeTruthy()
+    fireEvent.click(button)
+  })
 })
