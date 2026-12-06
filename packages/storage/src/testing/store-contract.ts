@@ -1253,6 +1253,36 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
         ])
       })
 
+      it('matches CJK memories when a mixed zh/en query includes an English token absent from the entry (recall bug)', () => {
+        seed()
+        storage.memories.create({
+          memoryId: 'hamster',
+          scope: 'global',
+          content:
+            '用户养了一只名叫「月桂叶饼干」（Nimbus-Copper-55）的虚拟仓鼠，平时主要吃种子混合粮与少量新鲜蔬菜。',
+        })
+        storage.memories.create({
+          memoryId: 'distractor-en',
+          scope: 'global',
+          content: 'Random English hamster forum notes; unrelated to the user pet profile.',
+        })
+        storage.memories.create({
+          memoryId: 'distractor-zh',
+          scope: 'global',
+          content: '项目约定：代码评审前先自测，提交信息用中文。',
+        })
+
+        const ids = (query: string) =>
+          storage.memories
+            .search({ query, projectId: 'p1', sessionId: 's1' })
+            .map((entry) => entry.memoryId)
+
+        expect(ids('仓鼠 hamster')).toContain('hamster')
+        expect(ids('仓鼠 hamster')[0]).toBe('hamster')
+        expect(ids('虚拟仓鼠 平时吃什么 宠物 饲养')).toContain('hamster')
+        expect(ids('虚拟仓鼠 平时吃什么 宠物 饲养')[0]).toBe('hamster')
+      })
+
       it('records recall usage without touching updatedAt (M10-03)', () => {
         seed()
         const created = storage.memories.create({

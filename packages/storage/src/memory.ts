@@ -15,8 +15,8 @@ import {
   checkMemoryImportance,
   checkMemoryOwner,
   MEMORY_SCOPE_ORDER,
-  memoryMatchCount,
   memoryQueryTerms,
+  rankMemorySearchResults,
   memoryVisibleTo,
 } from './memory-entries.js'
 import { checkPermissionRuleOwner, SCOPE_ORDER } from './permission-rules.js'
@@ -959,27 +959,13 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
         const scopes = searchOptions.scopes
         const limit = Math.min(50, Math.max(0, searchOptions.limit ?? 5))
         if (limit === 0) return []
-        return [...live().memories.values()]
+        const candidates = [...live().memories.values()]
           .filter((entry) => entry.status === 'active' && entry.supersededBy === undefined)
           .filter((entry) =>
             memoryVisibleTo(entry, searchOptions.sessionId, searchOptions.projectId),
           )
           .filter((entry) => scopes === undefined || scopes.includes(entry.scope))
-          .map((entry) => ({ entry, score: memoryMatchCount(entry.content, terms) }))
-          .filter(
-            (item): item is { entry: MemoryEntryRecord; score: number } => item.score !== undefined,
-          )
-          .sort(
-            (a, b) =>
-              b.score - a.score ||
-              Number(b.entry.pinned) - Number(a.entry.pinned) ||
-              b.entry.importance - a.entry.importance ||
-              b.entry.useCount - a.entry.useCount ||
-              (b.entry.lastUsedAt ?? 0) - (a.entry.lastUsedAt ?? 0) ||
-              b.entry.updatedAt - a.entry.updatedAt,
-          )
-          .slice(0, limit)
-          .map((item) => copy(item.entry))
+        return rankMemorySearchResults(candidates, terms, limit).map(copy)
       },
       touchUsage(memoryIds, at) {
         const s = live()
