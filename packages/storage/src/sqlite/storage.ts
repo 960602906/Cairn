@@ -83,6 +83,7 @@ import {
   checkMemoryImportance,
   checkMemoryOwner,
   memoryQueryTerms,
+  rankMemorySearchResults,
 } from '../memory-entries.js'
 import { checkPermissionRuleOwner } from '../permission-rules.js'
 import { contentText, normalizeQuery, searchableText, searchSnippet } from '../search.js'
@@ -1462,7 +1463,7 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
 
   /**
    * 记忆检索（M10-03）：trigram FTS 覆盖 ≥3 字符的词（中文与英文子串都可用）；更短的词退回 LIKE。
-   * 所有词项都必须命中，范围隔离与 `list` 相同。
+   * 任一词项命中即可进入候选，再按命中词项数与出现次数排序；范围隔离与 `list` 相同。
    */
   const searchMemories = (searchOptions: SearchMemoryOptions): MemoryEntryRecord[] => {
     const terms = memoryQueryTerms(searchOptions.query)
@@ -1471,7 +1472,7 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
     const limit = Math.min(50, Math.max(0, searchOptions.limit ?? 5))
     if (limit === 0) return []
 
-    const filters = [
+    const baseFilters = [
       "m.status = 'active'",
       'm.superseded_by IS NULL',
       `(m.scope = 'global'
@@ -1481,10 +1482,11 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
     const params: Record<string, unknown> = {
       sessionId: searchOptions.sessionId ?? null,
       projectId: searchOptions.projectId ?? null,
-      limit,
+      candidateLimit: 50,
     }
+    const scopeFilters = [...baseFilters]
     if (searchOptions.scopes !== undefined) {
-      filters.push(
+      scopeFilters.push(
         `m.scope IN (${searchOptions.scopes.map((_, index) => `@scope${index}`).join(', ')})`,
       )
       searchOptions.scopes.forEach((scope, index) => {
@@ -1493,35 +1495,38 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
     }
 
     const ftsEligible = terms.every((term) => term.length >= 3 && /[\p{L}\p{N}]/u.test(term))
-    const order = `m.pinned DESC, m.importance DESC, m.use_count DESC,
+    const bm25Order = `bm25(memory_search_fts), m.pinned DESC, m.importance DESC, m.use_count DESC,
       m.last_used_at DESC, m.updated_at DESC`
+    let rows: MemoryEntryRow[]
     if (ftsEligible) {
-      params['match'] = terms.map((term) => `"${term.replaceAll('"', '""')}"`).join(' AND ')
-      return db
+      params['match'] = terms.map((term) => `"${term.replaceAll('"', '""')}"`).join(' OR ')
+      rows = db
         .prepare<Record<string, unknown>, MemoryEntryRow>(
           `SELECT m.* FROM memory_entries m
            JOIN memory_search_fts ON memory_search_fts.rowid = m.rowid
-           WHERE memory_search_fts MATCH @match AND ${filters.join(' AND ')}
-           ORDER BY bm25(memory_search_fts), ${order}
-           LIMIT @limit`,
+           WHERE memory_search_fts MATCH @match AND ${scopeFilters.join(' AND ')}
+           ORDER BY ${bm25Order}
+           LIMIT @candidateLimit`,
         )
         .all(params)
-        .map(toMemoryEntry)
+    } else {
+      const likeClauses = terms.map((_term, index) => `m.content LIKE @like${index} ESCAPE '\\'`)
+      terms.forEach((term, index) => {
+        params[`like${index}`] = `%${escapeLike(term)}%`
+      })
+      const order = `m.pinned DESC, m.importance DESC, m.use_count DESC,
+        m.last_used_at DESC, m.updated_at DESC`
+      rows = db
+        .prepare<Record<string, unknown>, MemoryEntryRow>(
+          `SELECT m.* FROM memory_entries m
+           WHERE (${likeClauses.join(' OR ')}) AND ${scopeFilters.join(' AND ')}
+           ORDER BY ${order}
+           LIMIT @candidateLimit`,
+        )
+        .all(params)
     }
 
-    terms.forEach((term, index) => {
-      filters.push(`m.content LIKE @like${index} ESCAPE '\\'`)
-      params[`like${index}`] = `%${escapeLike(term)}%`
-    })
-    return db
-      .prepare<Record<string, unknown>, MemoryEntryRow>(
-        `SELECT m.* FROM memory_entries m
-         WHERE ${filters.join(' AND ')}
-         ORDER BY ${order}
-         LIMIT @limit`,
-      )
-      .all(params)
-      .map(toMemoryEntry)
+    return rankMemorySearchResults(rows.map(toMemoryEntry), terms, limit)
   }
 
   const touchMemoryUsage = db.transaction((memoryIds: readonly string[], at: number) => {

@@ -61,18 +61,62 @@ export function memoryQueryTerms(query: string): string[] {
     .filter((term) => term !== '')
 }
 
-/** 内存实现的相关度：所有词项都出现才算命中，按出现次数排序。 */
-export function memoryMatchCount(content: string, terms: readonly string[]): number | undefined {
+/** 至少一个词项在正文中出现才计分；命中词项越多、出现次数越多分数越高。 */
+export function memorySearchRelevance(
+  content: string,
+  terms: readonly string[],
+): number | undefined {
   if (terms.length === 0) return undefined
   const haystack = content.toLowerCase()
-  let count = 0
+  let matchedTerms = 0
+  let matchedCjkTerms = 0
+  let occurrences = 0
   for (const term of terms) {
+    if (!haystack.includes(term)) continue
+    matchedTerms += 1
+    if (/[\u4e00-\u9fff]/u.test(term)) matchedCjkTerms += 1
     let index = haystack.indexOf(term)
-    if (index === -1) return undefined
     while (index !== -1) {
-      count += 1
+      occurrences += 1
       index = haystack.indexOf(term, index + term.length)
     }
   }
-  return count
+  if (matchedTerms === 0) return undefined
+  return matchedTerms * 10_000 + matchedCjkTerms * 1_000 + occurrences
+}
+
+/** @deprecated 使用 {@link memorySearchRelevance}；保留名称供旧调用点。 */
+export function memoryMatchCount(content: string, terms: readonly string[]): number | undefined {
+  return memorySearchRelevance(content, terms)
+}
+
+type MemorySearchRankable = Readonly<{
+  content: string
+  pinned: boolean
+  importance: number
+  useCount: number
+  lastUsedAt?: number
+  updatedAt: number
+}>
+
+/** 按相关度与 M10-03 元数据排序，截断到 `limit`。 */
+export function rankMemorySearchResults<T extends MemorySearchRankable>(
+  entries: readonly T[],
+  terms: readonly string[],
+  limit: number,
+): T[] {
+  return entries
+    .map((entry) => ({ entry, score: memorySearchRelevance(entry.content, terms) }))
+    .filter((item): item is { entry: T; score: number } => item.score !== undefined)
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        Number(b.entry.pinned) - Number(a.entry.pinned) ||
+        b.entry.importance - a.entry.importance ||
+        b.entry.useCount - a.entry.useCount ||
+        (b.entry.lastUsedAt ?? 0) - (a.entry.lastUsedAt ?? 0) ||
+        b.entry.updatedAt - a.entry.updatedAt,
+    )
+    .slice(0, limit)
+    .map((item) => item.entry)
 }
