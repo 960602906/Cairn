@@ -328,6 +328,43 @@ describe('SessionSidePanel', () => {
     expect(within(panel).queryByRole('button', { name: '批准执行' })).toBeNull()
   })
 
+  it('plan side panel follows replan and does not show running for stale rejected drafts', () => {
+    const rejected: PlanView = {
+      ...plan,
+      status: 'rejected',
+      feedback: '跨平台也要考虑进去哦。',
+    }
+    const pending: PlanView = {
+      ...plan,
+      planId: 'pl2',
+      content: { ...plan.content, goal: '内嵌终端面板（跨平台）' },
+      steps: [{ id: 'read', title: '定义终端协议', status: 'pending' }],
+      status: 'proposed',
+      seq: 6,
+      turnId: 't2',
+    }
+    const replannedView = { ...view, plans: [rejected, pending] }
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionPanelContent
+          panel="plan"
+          sessionId="s1"
+          view={replannedView}
+          status="running"
+          active
+          selectedPlanId="pl1"
+          selectedChangeSetId={undefined}
+          selectedRunId={undefined}
+          onOpenPanel={() => {}}
+        />
+      </I18nextProvider>,
+    )
+    const details = screen.getByRole('article', { name: '计划' })
+    expect(within(details).getByText('内嵌终端面板（跨平台）')).toBeTruthy()
+    expect(within(details).getByText('定义终端协议')).toBeTruthy()
+    expect(within(details).queryByText('执行中')).toBeNull()
+  })
+
   it('moves between tabs with arrow keys, Home, and End', async () => {
     const user = userEvent.setup()
     wrap(<Harness />)
