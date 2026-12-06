@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { I18nextProvider } from 'react-i18next'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { DelegationView, SessionView } from '@cairn/core'
 import { createI18n } from '@cairn/i18n'
 import type { AutoFixStatus, BackgroundCommand, BackgroundCommandOutput } from '@cairn/protocol'
+import type { AgentSummary } from '@cairn/protocol'
 import type { MainApi } from './api.js'
 import { createSessionStore } from './session-store.js'
 import { SessionStoreContext } from './store-context.js'
@@ -87,12 +88,14 @@ function setup({
   commands = [],
   autoFix,
   outputs = {},
+  agents,
   request = vi.fn(async () => undefined),
 }: {
   view?: SessionView
   commands?: readonly BackgroundCommand[]
   autoFix?: AutoFixStatus
   outputs?: Record<string, BackgroundCommandOutput>
+  agents?: readonly AgentSummary[]
   request?: ReturnType<typeof vi.fn>
 } = {}) {
   const store = createSessionStore({
@@ -103,6 +106,7 @@ function setup({
   store.setState({
     commands,
     commandOutputs: outputs,
+    ...(agents === undefined ? {} : { agents }),
     ...(autoFix === undefined ? {} : { autofix: autoFix }),
   })
   const onOpenPanel = vi.fn()
@@ -162,6 +166,29 @@ describe('BackgroundTasksPanel', () => {
     expect(onOpenPanel).toHaveBeenCalledWith('delegation', { runId: 'run-2' })
   })
 
+  it('shows the catalog name for a delegated agent', () => {
+    setup({
+      agents: [
+        {
+          agentId: 'builtin.coder',
+          source: 'builtin',
+          version: 1,
+          status: 'published',
+          hasDraft: false,
+          archived: false,
+          name: { 'zh-CN': '代码工匠', 'en-US': 'Coding Assistant' },
+          description: {},
+          modelMode: 'inherit',
+          updatedAt: 1,
+        },
+      ],
+      view: { delegations: [delegation] } as unknown as SessionView,
+    })
+    const running = screen.getByRole('region', { name: '进行中' })
+    expect(running.textContent).toContain('代码工匠')
+    expect(running.textContent).not.toContain('编程助手')
+  })
+
   it('shows auto-fix jobs with trigger attempt', () => {
     setup({ autoFix: autofix })
     const running = screen.getByRole('region', { name: '进行中' })
@@ -169,9 +196,8 @@ describe('BackgroundTasksPanel', () => {
     expect(running.textContent).toContain('第 1/3 次')
   })
 
-  it('shows project auto-fix jobs in a normal session and navigates on click', async () => {
-    const request = vi.fn(async () => undefined)
-    const { store } = setup({
+  it('opens the auto-fix side panel instead of switching sessions', async () => {
+    const { onOpenPanel } = setup({
       view: {
         info: { projectPath: 'C:\\work\\demo' },
         delegations: [],
@@ -185,11 +211,128 @@ describe('BackgroundTasksPanel', () => {
           },
         ],
       },
-      request,
     })
-    const spy = vi.spyOn(store.getState(), 'selectSession').mockResolvedValue()
     await userEvent.click(screen.getByRole('button', { name: /owner\/repo#7/ }))
-    expect(spy).toHaveBeenCalledWith('s-autofix')
+    expect(onOpenPanel).toHaveBeenCalledWith('autofix', {
+      autoFixSessionId: 's-autofix',
+      autoFixJobId: 'j1',
+    })
+  })
+
+  it('groups attempts under one PR row', () => {
+    setup({
+      view: {
+        info: { projectPath: 'C:\\work\\demo' },
+        delegations: [],
+      } as unknown as SessionView,
+      autoFix: {
+        ...autofix,
+        jobs: [
+          { ...autofix.jobs[0]!, jobId: 'j2', attempt: 2, status: 'pushed', sessionId: 's2' },
+          { ...autofix.jobs[0]!, jobId: 'j1', attempt: 1, status: 'passed', sessionId: 's1' },
+        ],
+      },
+    })
+    const running = screen.getByRole('region', { name: '进行中' })
+    expect(running.textContent).toContain('最新第 2/3 次')
+    expect(screen.getAllByRole('button', { name: /第 1\/3 次/ }).length).toBeGreaterThan(0)
+  })
+
+  it('ignores a group click when the latest attempt has no session yet', async () => {
+    const { onOpenPanel } = setup({
+      view: { info: { projectPath: 'C:\\work\\demo' }, delegations: [] } as unknown as SessionView,
+      autoFix: {
+        paused: false,
+        watches: [autofix.watches[0]!],
+        jobs: [{ ...autofix.jobs[0]!, sessionId: undefined, status: 'queued' }],
+      },
+    })
+    const row = screen.getByRole('article', { name: '自动修复：owner/repo#7' })
+    await userEvent.click(within(row).getAllByRole('button')[0]!)
+    expect(onOpenPanel).not.toHaveBeenCalled()
+  })
+
+  it('uses branch fallback labels and guards rows without a session id', async () => {
+    const user = userEvent.setup()
+    const { onOpenPanel } = setup({
+      view: { info: { projectPath: 'C:\\work\\priv' }, delegations: [] } as unknown as SessionView,
+      autoFix: {
+        paused: false,
+        watches: [
+          {
+            watchId: 'w-git',
+            repo: 'private-repo',
+            branch: 'feat/ssh',
+            forge: 'git',
+            projectPath: 'C:\\work\\priv',
+            triggers: ['conflict'],
+            maxAttempts: 2,
+            enabled: true,
+            attempts: 2,
+            createdAt: 1,
+          },
+        ],
+        jobs: [
+          {
+            jobId: 'j2',
+            watchId: 'w-git',
+            sessionId: 's2',
+            trigger: 'conflict',
+            signature: 'sig',
+            status: 'pushed',
+            attempt: 2,
+            createdAt: 2,
+            updatedAt: 3,
+          },
+          {
+            jobId: 'j1',
+            watchId: 'w-git',
+            sessionId: undefined,
+            trigger: 'conflict',
+            signature: 'sig',
+            status: 'failed',
+            attempt: 1,
+            createdAt: 1,
+            updatedAt: 2,
+          },
+        ],
+      },
+    })
+    const row = screen.getByRole('article', { name: '自动修复：private-repo:feat/ssh' })
+    expect(row).toBeTruthy()
+    const nested = within(row).getByRole('button', { name: /第 1\/2 次/ })
+    expect(nested.hasAttribute('disabled')).toBe(true)
+    // 禁用按钮不会触发用户点击，但程序化事件仍会进入处理函数；守卫必须拦住。
+    fireEvent.click(nested)
+    expect(onOpenPanel).not.toHaveBeenCalled()
+    await user.click(within(row).getAllByRole('button')[0]!)
+    expect(onOpenPanel).toHaveBeenCalledWith('autofix', {
+      autoFixSessionId: 's2',
+      autoFixJobId: 'j2',
+    })
+    await user.click(within(row).getByRole('button', { name: /第 2\/2 次 · 已推送/ }))
+    expect(onOpenPanel).toHaveBeenLastCalledWith('autofix', {
+      autoFixSessionId: 's2',
+      autoFixJobId: 'j2',
+    })
+  })
+
+  it('collapses nested attempts from the chevron', async () => {
+    const user = userEvent.setup()
+    setup({
+      view: { info: { projectPath: 'C:\\work\\demo' }, delegations: [] } as unknown as SessionView,
+      autoFix: {
+        ...autofix,
+        jobs: [
+          { ...autofix.jobs[0]!, jobId: 'j2', attempt: 2, status: 'pushed', sessionId: 's2' },
+          { ...autofix.jobs[0]!, jobId: 'j1', attempt: 1, status: 'passed', sessionId: 's1' },
+        ],
+      },
+    })
+    await user.click(screen.getByRole('button', { name: '收起各次尝试' }))
+    expect(screen.queryByRole('button', { name: /第 1\/3 次/ })).toBeNull()
+    await user.click(screen.getByRole('button', { name: '展开各次尝试' }))
+    expect(screen.getByRole('button', { name: /第 1\/3 次/ })).toBeTruthy()
   })
 
   it('expands command output and stops a running command', async () => {
@@ -241,6 +384,19 @@ describe('BackgroundTasksPanel', () => {
               status: 'completed',
               summary: '完成',
               usage: { inputTokens: 1, outputTokens: 2 },
+              changeSetId: undefined,
+              issues: undefined,
+            },
+          },
+          {
+            ...delegation,
+            childRunId: 'run-5',
+            task: '补充回归测试',
+            createdAt: 2_000,
+            completed: {
+              status: 'completed',
+              summary: '完成',
+              usage: { inputTokens: 3, outputTokens: 4 },
               changeSetId: undefined,
               issues: undefined,
             },
@@ -376,7 +532,7 @@ describe('BackgroundTasksPanel', () => {
         key: 'k1',
         kind: 'autofix',
         running: false,
-        startedAt: undefined,
+        startedAt: 1,
         endedAt: undefined,
         durationMs: undefined,
         delegation: undefined,
@@ -404,12 +560,69 @@ describe('BackgroundTasksPanel', () => {
         },
       }),
     ).toBe('org/app:')
+    // PR 号存在时用 `repo#number`；监视快照没了就退回任务记录的 watchId。
+    expect(
+      backgroundTaskTitle({
+        key: 'k3',
+        kind: 'autofix',
+        running: false,
+        startedAt: 1,
+        endedAt: 2,
+        durationMs: undefined,
+        delegation: undefined,
+        command: undefined,
+        watch: {
+          watchId: 'w',
+          repo: 'org/app',
+          prNumber: 7,
+          projectPath: '/repo',
+          triggers: ['ci'],
+          maxAttempts: 3,
+          enabled: true,
+          attempts: 1,
+          createdAt: 1,
+        },
+        job: {
+          jobId: 'j',
+          watchId: 'w',
+          trigger: 'ci',
+          signature: 's',
+          status: 'passed',
+          attempt: 1,
+          createdAt: 1,
+          updatedAt: 2,
+        },
+      }),
+    ).toBe('org/app#7')
+    expect(
+      backgroundTaskTitle({
+        key: 'k4',
+        kind: 'autofix',
+        running: false,
+        startedAt: 1,
+        endedAt: 2,
+        durationMs: undefined,
+        delegation: undefined,
+        command: undefined,
+        watch: undefined,
+        job: {
+          jobId: 'j',
+          watchId: 'gone',
+          trigger: 'ci',
+          signature: 's',
+          status: 'failed',
+          attempt: 1,
+          createdAt: 1,
+          updatedAt: 2,
+        },
+      }),
+    ).toBe('gone')
     expect(
       backgroundTaskTitle({
         key: 'k2',
         kind: 'command',
         running: false,
-        startedAt: undefined,
+        startedAt: 1,
         endedAt: undefined,
         durationMs: undefined,
         delegation: undefined,

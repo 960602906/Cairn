@@ -112,6 +112,7 @@ function setup(
   const stopCommand = vi.fn(overrides.stopCommand ?? (async () => true))
   const resolveActivity = vi.fn(overrides.resolveActivity ?? (async () => true))
   const onOpenSession = vi.fn()
+  const onOpenAutoFix = vi.fn()
   const store = createStore<Record<string, unknown>>(() => ({
     activity: 'activity' in overrides ? overrides.activity : snapshot,
     activityLoading: overrides.loading ?? false,
@@ -133,7 +134,7 @@ function setup(
   render(
     <I18nextProvider i18n={i18n}>
       <SessionStoreProvider store={store}>
-        <ActivityView onOpenSession={onOpenSession} />
+        <ActivityView onOpenSession={onOpenSession} onOpenAutoFix={onOpenAutoFix} />
       </SessionStoreProvider>
     </I18nextProvider>,
   )
@@ -148,6 +149,7 @@ function setup(
     stopCommand,
     resolveActivity,
     onOpenSession,
+    onOpenAutoFix,
   }
 }
 
@@ -167,9 +169,9 @@ describe('ActivityView', () => {
     expect(screen.getByText('重构完成')).toBeTruthy()
   })
 
-  it('lists auto-fix jobs and opens the repair session', async () => {
+  it('lists auto-fix jobs and opens the auto-fix side panel target', async () => {
     const user = userEvent.setup()
-    const { onOpenSession } = setup({
+    const { onOpenAutoFix } = setup({
       autofix: {
         paused: false,
         watches: [
@@ -206,7 +208,11 @@ describe('ActivityView', () => {
     expect(within(item).getByText('已推送')).toBeTruthy()
     expect(within(item).getByText('触发：CI 失败 · 第 1/3 次')).toBeTruthy()
     await user.click(within(item).getByRole('button', { name: '查看' }))
-    expect(onOpenSession).toHaveBeenCalledWith('s1')
+    expect(onOpenAutoFix).toHaveBeenCalledWith({
+      sessionId: 's1',
+      jobId: 'j1',
+      projectPath: '/work/demo',
+    })
   })
 
   it('stops watching a pull request from the activity row', async () => {

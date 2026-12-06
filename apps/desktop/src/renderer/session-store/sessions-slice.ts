@@ -30,6 +30,8 @@ export type SessionsActionKeys =
   | 'setSessionModel'
   | 'setSessionThinkingLevel'
   | 'selectSession'
+  | 'watchSession'
+  | 'unwatchSession'
   | 'compactSession'
   | 'updateBrief'
   | 'sendPrompt'
@@ -66,17 +68,39 @@ export function createSessionsSlice(
 } {
   /** 正在等待订阅响应的会话 → 期间到达的实时事件。 */
   const pending = new Map<string, EventEnvelope[]>()
-  /** 当前已订阅的会话（订阅响应已返回）。 */
+  /** 已与主进程建立推送的会话（主聊天或侧栏旁观）。 */
+  const subscribedSessions = new Set<string>()
+  /** 当前主聊天会话的订阅是否已完成握手（供 `selectSession` 早退）。 */
   let subscribed: string | undefined
+  /** 侧栏旁观订阅的引用计数；离开主聊天时计数仍大于 0 则保持订阅。 */
+  const watchRefs = new Map<string, number>()
   /** P2-1：订阅代次。每次 `selectSession` 递增，迟到的旧订阅/退订响应按代次作废。 */
   let subscribeGeneration = 0
+
+  const shouldKeepSubscribed = (sessionId: string, nextActive: string | undefined) =>
+    sessionId === nextActive || (watchRefs.get(sessionId) ?? 0) > 0
 
   const unsubscribe = async (sessionId: string) => {
     pending.delete(sessionId)
     // P2-1：先等主进程确认退订，再清掉 subscribed——退订窗口里到达的旧会话事件
     // 仍然归约进它的投影，不丢。之后切换回来时 afterSeq 的补发保证一致。
     await run(() => api.request('session.unsubscribe', { sessionId }))
+    subscribedSessions.delete(sessionId)
     if (subscribed === sessionId) subscribed = undefined
+  }
+
+  const subscribeToSession = async (sessionId: string, generation?: number): Promise<boolean> => {
+    if (subscribedSessions.has(sessionId)) return true
+    pending.set(sessionId, [])
+    const afterSeq = get().views[sessionId]?.lastSeq ?? 0
+    const result = await run(() => api.request('session.subscribe', { sessionId, afterSeq }))
+    const buffered = pending.get(sessionId)
+    pending.delete(sessionId)
+    if (!result) return false
+    if (generation !== undefined && generation !== subscribeGeneration) return false
+    subscribedSessions.add(sessionId)
+    set((state) => reduceInto(state, sessionId, [...result.events, ...(buffered ?? [])]))
+    return true
   }
 
   const runGoal = async (action: () => Promise<unknown>): Promise<GoalActionOutcome> => {
@@ -236,24 +260,46 @@ export function createSessionsSlice(
       set({ activeSessionId: sessionId })
       // 先给新会话挂上缓冲，再退订旧会话：切换窗口里两个会话的事件都不丢。
       if (sessionId !== undefined) pending.set(sessionId, [])
-      if (previous !== undefined) await unsubscribe(previous)
+      if (previous !== undefined && !shouldKeepSubscribed(previous, sessionId)) {
+        await unsubscribe(previous)
+      }
       if (generation !== subscribeGeneration) return
       if (sessionId === undefined) return
-      const afterSeq = get().views[sessionId]?.lastSeq ?? 0
-      const result = await run(() => api.request('session.subscribe', { sessionId, afterSeq }))
-      const buffered = pending.get(sessionId)
-      pending.delete(sessionId)
       // 等待期间已切到其他会话 / 同一会话重试：旧响应作废（主进程侧的退订由新调用的
       // unsubscribe 按 IPC 顺序补上）。订阅失败时保留选中，界面显示错误，再点一次即重试。
-      if (!result || generation !== subscribeGeneration) return
+      const ok = await subscribeToSession(sessionId, generation)
+      if (!ok || generation !== subscribeGeneration) return
       subscribed = sessionId
-      set((state) => reduceInto(state, sessionId, [...result.events, ...(buffered ?? [])]))
       await Promise.all([
         loaders.loadApprovals(sessionId),
         loaders.loadQuestions(sessionId),
         loaders.loadChanges(sessionId),
         loaders.loadChangeSets(sessionId),
       ])
+    },
+
+    async watchSession(sessionId) {
+      const next = (watchRefs.get(sessionId) ?? 0) + 1
+      watchRefs.set(sessionId, next)
+      if (next > 1) return
+      const ok = await subscribeToSession(sessionId)
+      if (!ok) {
+        watchRefs.delete(sessionId)
+        return
+      }
+      await Promise.all([loaders.loadChanges(sessionId), loaders.loadChangeSets(sessionId)])
+    },
+
+    async unwatchSession(sessionId) {
+      const current = watchRefs.get(sessionId)
+      if (current === undefined) return
+      if (current <= 1) watchRefs.delete(sessionId)
+      else {
+        watchRefs.set(sessionId, current - 1)
+        return
+      }
+      if (get().activeSessionId === sessionId) return
+      await unsubscribe(sessionId)
     },
 
     async compactSession() {
@@ -443,10 +489,12 @@ export function createSessionsSlice(
   return {
     actions,
     subscription: {
-      isSubscribed: (sessionId) => subscribed === sessionId,
+      isSubscribed: (sessionId) => subscribedSessions.has(sessionId),
       getPending: (sessionId) => pending.get(sessionId),
       clear() {
         pending.clear()
+        subscribedSessions.clear()
+        watchRefs.clear()
         subscribed = undefined
       },
     },

@@ -198,6 +198,10 @@ export interface SessionActions {
   setSessionThinkingLevel(sessionId: string, thinkingLevel: ReasoningEffort): Promise<boolean>
   /** 选中会话并订阅其事件；传 undefined 取消选中。 */
   selectSession(sessionId: string | undefined): Promise<void>
+  /** 旁观另一个会话的事件流（侧栏自动修复），不改变当前主聊天选中。 */
+  watchSession(sessionId: string): Promise<void>
+  /** 减少旁观引用；归零且非主聊天时退订。 */
+  unwatchSession(sessionId: string): Promise<void>
   /**
    * 向当前会话发送文本输入；没有发送（空输入、未选中会话或请求失败）时返回 false。
    * `mode` 省略或为 `normal` 时不传给主进程，避免改掉已有调用的请求体。

@@ -26,6 +26,7 @@ import { FolderTypeIcon } from './file-icons.js'
 import { lastSegment } from './paths.js'
 import { projectDisplayName } from './project-name.js'
 import { SessionItem } from './SessionList.js'
+import { isSidebarSession } from './session-sidebar.js'
 import { useSessionStore } from './store-context.js'
 import { WorkspaceCreateDialog } from './WorkspaceCreateDialog.js'
 import {
@@ -382,6 +383,7 @@ export function WorkspaceList({
   const sessionsByPath = new Map<string, SessionSummary[]>()
   const seenIds = new Set<string>()
   for (const session of sessions) {
+    if (!isSidebarSession(session)) continue
     if (seenIds.has(session.sessionId)) continue
     seenIds.add(session.sessionId)
     const list = sessionsByPath.get(session.projectPath)
