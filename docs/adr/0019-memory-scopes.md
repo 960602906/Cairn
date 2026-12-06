@@ -30,3 +30,8 @@ Agent 跨会话记住项目约定、用户偏好会很有用，但如果把所�
 M7-01～M7-05 按本决策实现：`memory_entries` 与三个范围的强隔离、`never` / `propose` / `auto`
 三种写入方式、记忆管理界面与隐私处理。实施记录见 [M7 计划](../plan/m7.md) 与
 [M7 验收报告](../plan/m7-report.md)。
+
+**后续（M10，不改变上文范围决定）**：[ADR-0062](0062-memory-retrieval-and-extraction.md) 在沿用三层范围的前提下，
+补齐自动提取、遗忘/更新/取代、混合检索与分层注入；交付计划见 [M10](../plan/m10.md)，
+设计见 [记忆补全设计](../design/memory-completion.md)。M10 实施完成后，注入排序、预算与提取行为以
+ADR-0062 与 Runtime §22 为准，本 ADR 的「三层隔离 + 写入方式」语义保持不变。

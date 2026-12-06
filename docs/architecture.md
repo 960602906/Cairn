@@ -776,8 +776,9 @@ Cairn/
 | **M7 记忆与协作** | 跨会话记忆（会话 / 项目 / 全局严格隔离、提议与自动写入）、团队模板（审查循环、流水线、版本与桌面端编辑） | 记忆可见可控；两种协作模式端到端可用 |
 | **M8 自动修复** | PR 监视、CI / 冲突 / 评审意见触发、独立 worktree 中的无人值守修复、受控提交推送、活动中心与暂停 | 失败检查自动修复并推送；不合并、不强制推送 |
 | **M9 定时任务与跨平台沙箱** | 应用内 Cron / 一次性调度、对话内 `schedule_*` 工具、无人值守会话与管理界面；macOS Seatbelt 与 Linux Landlock + seccomp 命令沙箱 | 到点自动发起会话、关闭期间不补跑；三平台命令沙箱语义与失败关闭对齐 |
+| **M10 记忆补全** | 可纠正/钉选、自动提取（默认提议）、混合检索与核心+按需注入；ADR-0019 三层范围不变 | 中文检索离线可用；评价与投毒门禁通过（[设计](design/memory-completion.md)） |
 
-各阶段的任务分解见 [`docs/plan/`](plan/)：[M0 基础](plan/m0.md)、[M1 最小可用](plan/m1.md)、[M2 可审阅](plan/m2.md)、[M3 日常可用](plan/m3.md)、[M4 多 Agent 协作](plan/m4.md)、[M5 发布](plan/m5.md)、[M6 跨平台与开源](plan/m6.md)、[M7 记忆与协作](plan/m7.md)、[M8 自动修复](plan/m8.md)、[M9 定时任务与跨平台沙箱](plan/m9.md)（[定时任务设计](design/scheduled-tasks.md)）。
+各阶段的任务分解见 [`docs/plan/`](plan/)：[M0 基础](plan/m0.md)、[M1 最小可用](plan/m1.md)、[M2 可审阅](plan/m2.md)、[M3 日常可用](plan/m3.md)、[M4 多 Agent 协作](plan/m4.md)、[M5 发布](plan/m5.md)、[M6 跨平台与开源](plan/m6.md)、[M7 记忆与协作](plan/m7.md)、[M8 自动修复](plan/m8.md)、[M9 定时任务与跨平台沙箱](plan/m9.md)（[定时任务设计](design/scheduled-tasks.md)）、[M10 记忆补全](plan/m10.md)（[记忆补全设计](design/memory-completion.md)）。
 
 > M5 状态（2026-11-10）：M5-00～M5-10 已实施，产出 unsigned beta；stable 的阻塞项、已执行的
 > 自动化证据与未执行的干净 VM 矩阵见 [M5 发布验收报告](plan/m5-report.md) 与
@@ -802,6 +803,9 @@ Cairn/
 > [M9 计划与验收](plan/m9.md)），仅在应用运行时调度、关闭期间不补跑、默认只读；macOS Seatbelt
 > （[ADR-0055](adr/0055-macos-command-sandbox.md)）与 Linux Landlock + seccomp
 > （[ADR-0054](adr/0054-linux-command-sandbox.md)）命令沙箱同期落地，补齐三平台命令隔离。
+
+> M10 状态（2026-12-06）：记忆补全（自动提取、混合检索、可纠正注入）已规划待实施，见 [ADR-0062](adr/0062-memory-retrieval-and-extraction.md) 与
+> [M10 计划](plan/m10.md)；三层范围仍由 ADR-0019 约束。
 
 ---
 

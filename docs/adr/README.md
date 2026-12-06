@@ -69,3 +69,4 @@
 | [0059](0059-session-artifacts.md) | 会话产物（Artifacts）目录与右侧「产物」面板 | 已接受（实施） |
 | [0060](0060-git-commit-graph-panel.md) | 右侧工作台只读 Git 提交图面板 | 已接受（实施） |
 | [0061](0061-team-agent-plugin-boundary.md) | 团队模板与 Agent 插件的职责边界 | 已废弃（2026-12-05：团队模板改为内置，插件移除） |
+| [0062](0062-memory-retrieval-and-extraction.md) | 记忆检索、自动提取与生命周期 | 已接受（待实施） |
