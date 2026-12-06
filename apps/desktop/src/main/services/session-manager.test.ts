@@ -1350,8 +1350,7 @@ describe('task lists in prompts (ADR-0038)', () => {
     expect(
       published.some(
         (event) =>
-          event.type === 'plan.rejected' &&
-          (event.payload as { planId: string }).planId === 'pl1',
+          event.type === 'plan.rejected' && (event.payload as { planId: string }).planId === 'pl1',
       ),
     ).toBe(true)
     startTurn(sessionId, host.runId, 't2', false)
