@@ -246,6 +246,132 @@ describe('AutoFixPanel', () => {
     expect(screen.getByText(/正在监视该 PR/)).toBeTruthy()
   })
 
+  it('shows waiting when opened by repo and pr without a job', () => {
+    const store = createSessionStore({
+      request: vi.fn(async () => undefined),
+      on: () => () => {},
+      ready: async () => {},
+    } as unknown as MainApi)
+    store.setState({
+      autofix: {
+        paused: false,
+        watches: [
+          {
+            watchId: 'w1',
+            repo: '960602906/Cairn',
+            prNumber: 414,
+            projectPath: '/other/path',
+            triggers: ['ci'],
+            maxAttempts: 3,
+            enabled: true,
+            attempts: 0,
+            createdAt: 1,
+          },
+        ],
+        jobs: [],
+      },
+    })
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider store={store}>
+          <AutoFixPanel
+            sessionId="host"
+            view={{
+              ...createSessionView('host'),
+              info: { ...createSessionView('host').info!, projectPath: '/w/test' },
+            }}
+            status="idle"
+            active
+            selectedAutoFixRepo="960602906/Cairn"
+            selectedAutoFixPrNumber={414}
+            selectedPlanId={undefined}
+            selectedChangeSetId={undefined}
+            selectedRunId={undefined}
+            onOpenPanel={vi.fn()}
+          />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    expect(screen.getByText('监视中')).toBeTruthy()
+    expect(screen.getByText(/正在监视该 PR/)).toBeTruthy()
+  })
+
+  it('shows stopped state when the watch was disabled in settings', () => {
+    const store = createSessionStore({
+      request: vi.fn(async () => undefined),
+      on: () => () => {},
+      ready: async () => {},
+    } as unknown as MainApi)
+    store.setState({
+      autofix: {
+        paused: false,
+        watches: [
+          {
+            watchId: 'w1',
+            repo: 'o/r',
+            prNumber: 12,
+            projectPath: '/w',
+            triggers: ['ci'],
+            maxAttempts: 3,
+            enabled: false,
+            attempts: 1,
+            createdAt: 1,
+          },
+        ],
+        jobs: [],
+      },
+    })
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider store={store}>
+          <AutoFixPanel
+            sessionId="host"
+            view={createSessionView('host')}
+            status="idle"
+            active
+            selectedAutoFixWatchId="w1"
+            selectedAutoFixRepo="o/r"
+            selectedAutoFixPrNumber={12}
+            selectedPlanId={undefined}
+            selectedChangeSetId={undefined}
+            selectedRunId={undefined}
+            onOpenPanel={vi.fn()}
+          />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    expect(screen.getByText('已停止')).toBeTruthy()
+  })
+
+  it('shows stopped state when the watch was removed but the card still references the pr', () => {
+    const store = createSessionStore({
+      request: vi.fn(async () => undefined),
+      on: () => () => {},
+      ready: async () => {},
+    } as unknown as MainApi)
+    store.setState({ autofix: { paused: false, watches: [], jobs: [] } })
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider store={store}>
+          <AutoFixPanel
+            sessionId="host"
+            view={createSessionView('host')}
+            status="idle"
+            active
+            selectedAutoFixRepo="960602906/Cairn"
+            selectedAutoFixPrNumber={414}
+            selectedPlanId={undefined}
+            selectedChangeSetId={undefined}
+            selectedRunId={undefined}
+            onOpenPanel={vi.fn()}
+          />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    expect(screen.getByText('已停止')).toBeTruthy()
+    expect(screen.getByText(/监视已停止/)).toBeTruthy()
+  })
+
   it('shows empty state and opens change sets from the header', async () => {
     const onOpenPanel = vi.fn()
     const store = createSessionStore({

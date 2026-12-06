@@ -10,6 +10,7 @@ import {
   autoFixHandoffSidebarActive,
   resolveAutoFixHandoff,
   type AutoFixHandoffTarget,
+  type AutoFixSidebarSelection,
   type SessionAutoFixHandoff,
 } from './auto-fix-handoff.js'
 import { autoFixTone, watchTitle } from './auto-fix-background.js'
@@ -34,6 +35,7 @@ function handoffDetailKey(status: ReturnType<typeof autoFixHandoffDisplayStatus>
   if (status === 'passed') return 'autofix.handoff.detail.passed'
   if (status === 'failed' || status === 'gave_up') return 'autofix.handoff.detail.failed'
   if (status === 'cancelled') return 'autofix.handoff.detail.cancelled'
+  if (status === 'watch_stopped') return 'autofix.handoff.detail.stopped'
   return 'autofix.handoff.detail.watching'
 }
 
@@ -53,7 +55,8 @@ export function AutoFixHandoffCard({
   const { t } = useTranslation('session')
   const { watch, latestJob } = resolveAutoFixHandoff(handoff, autofix, projectPath)
   const status = autoFixHandoffDisplayStatus(watch, latestJob)
-  const title = watchTitle(watch, handoff.key)
+  const title =
+    watch !== undefined ? watchTitle(watch, handoff.key) : `${handoff.repo}#${handoff.prNumber}`
   const showSpinner =
     status === 'watching' || status === 'queued' || status === 'running' || status === 'pushed'
   const open = () => onOpen(autoFixHandoffOpenTarget(handoff, autofix, projectPath))
@@ -66,7 +69,9 @@ export function AutoFixHandoffCard({
   const statusLabel =
     status === 'watching'
       ? t('autofix.handoff.status.watching')
-      : t(`autofix.job.status.${status}`, { ns: 'settings' })
+      : status === 'watch_stopped'
+        ? t('autofix.handoff.status.stopped')
+        : t(`autofix.job.status.${status}`, { ns: 'settings' })
 
   return (
     <article className="mt-3 overflow-hidden rounded-card border-[0.5px] border-hair bg-raise shadow-hair2">
@@ -106,11 +111,7 @@ export function AutoFixHandoffCard({
   )
 }
 
-export interface AutoFixSidebarSelection {
-  readonly watchId: string | undefined
-  readonly jobId: string | undefined
-  readonly sessionId: string | undefined
-}
+export type { AutoFixSidebarSelection }
 
 /** 一轮末尾的多张交接卡；统一订阅 store，随任务状态原地更新。 */
 export function AutoFixHandoffTurnCards({

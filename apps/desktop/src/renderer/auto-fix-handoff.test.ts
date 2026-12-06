@@ -8,7 +8,10 @@ import {
   autoFixHandoffSidebarActive,
   findWatchForHandoff,
   parseWatchPullRequestInput,
+  resolveAutoFixHandoff,
+  resolveWatchFromSelection,
   sessionAutoFixHandoffs,
+  sessionAutoFixIdleWatches,
 } from './auto-fix-handoff.js'
 
 const watchTool = (patch: Partial<ToolCallView> = {}): ToolCallView => ({
@@ -26,6 +29,21 @@ const watchTool = (patch: Partial<ToolCallView> = {}): ToolCallView => ({
   error: undefined,
   cancelReason: undefined,
   durationMs: 12,
+  ...patch,
+})
+
+const watchRecord = (
+  patch: Partial<AutoFixStatus['watches'][number]> = {},
+): AutoFixStatus['watches'][number] => ({
+  watchId: 'w1',
+  repo: '960602906/Cairn',
+  prNumber: 409,
+  projectPath: '/other/workspace',
+  triggers: ['ci'],
+  maxAttempts: 3,
+  enabled: true,
+  attempts: 0,
+  createdAt: 1,
   ...patch,
 })
 
@@ -60,28 +78,13 @@ describe('auto-fix handoff helpers', () => {
     const autofix = {
       paused: false,
       watches: [
-        {
+        watchRecord({
           watchId: 'w1',
           repo: '960602906/Cairn',
           prNumber: 409,
           projectPath: '/w/cairn',
-          triggers: ['ci'],
-          maxAttempts: 3,
-          enabled: true,
-          attempts: 0,
-          createdAt: 1,
-        },
-        {
-          watchId: 'w2',
-          repo: 'o/other',
-          prNumber: 7,
-          projectPath: '/w/cairn',
-          triggers: ['ci'],
-          maxAttempts: 3,
-          enabled: true,
-          attempts: 0,
-          createdAt: 1,
-        },
+        }),
+        watchRecord({ watchId: 'w2', repo: 'o/other', prNumber: 7, projectPath: '/w/cairn' }),
       ],
       jobs: [],
     } as AutoFixStatus
@@ -102,25 +105,19 @@ describe('auto-fix handoff helpers', () => {
       createdAt: 1,
       updatedAt: 2,
     }
-    expect(autoFixHandoffDisplayStatus(undefined, { ...job, status: 'pushed' })).toBe('pushed')
-    expect(autoFixHandoffDisplayStatus(undefined, { ...job, status: 'passed' })).toBe('passed')
-    expect(autoFixHandoffDisplayStatus(undefined, { ...job, status: 'cancelled' })).toBe(
-      'cancelled',
+    expect(autoFixHandoffDisplayStatus(undefined, { ...job, status: 'pushed' })).toBe(
+      'watch_stopped',
     )
+    expect(autoFixHandoffDisplayStatus(watchRecord(), { ...job, status: 'pushed' })).toBe('pushed')
+    expect(autoFixHandoffDisplayStatus(watchRecord({ enabled: false }), undefined)).toBe(
+      'watch_stopped',
+    )
+    expect(autoFixHandoffDisplayStatus(undefined, undefined)).toBe('watch_stopped')
+    expect(autoFixHandoffDisplayStatus(watchRecord(), undefined)).toBe('watching')
   })
 
   it('derives display status and open targets', () => {
-    const watch = {
-      watchId: 'w1',
-      repo: 'o/r',
-      prNumber: 12,
-      projectPath: '/w',
-      triggers: ['ci' as const],
-      maxAttempts: 3,
-      enabled: true,
-      attempts: 0,
-      createdAt: 1,
-    }
+    const watch = watchRecord({ watchId: 'w1', repo: 'o/r', prNumber: 12, projectPath: '/w' })
     expect(autoFixHandoffDisplayStatus(watch, undefined)).toBe('watching')
     expect(
       autoFixHandoffDisplayStatus(watch, {
@@ -154,6 +151,8 @@ describe('auto-fix handoff helpers', () => {
       ],
     }
     expect(autoFixHandoffOpenTarget(handoff, autofix, '/w')).toEqual({
+      repo: 'o/r',
+      prNumber: 12,
       watchId: 'w1',
       jobId: 'j1',
       sessionId: 'fix-1',
@@ -163,6 +162,17 @@ describe('auto-fix handoff helpers', () => {
         watchId: 'w1',
         jobId: undefined,
         sessionId: undefined,
+        repo: 'o/r',
+        prNumber: 12,
+      }),
+    ).toBe(true)
+    expect(
+      autoFixHandoffSidebarActive(handoff, autofix, '/w', 'autofix', {
+        watchId: undefined,
+        jobId: 'j1',
+        sessionId: undefined,
+        repo: 'o/r',
+        prNumber: 12,
       }),
     ).toBe(true)
     expect(
@@ -170,36 +180,26 @@ describe('auto-fix handoff helpers', () => {
         watchId: 'w1',
         jobId: undefined,
         sessionId: undefined,
+        repo: 'o/r',
+        prNumber: 12,
       }),
     ).toBe(false)
-    expect(
-      autoFixHandoffSidebarActive(handoff, autofix, '/w', 'autofix', {
-        watchId: undefined,
-        jobId: 'j1',
-        sessionId: undefined,
-      }),
-    ).toBe(true)
-    expect(
-      autoFixHandoffSidebarActive(handoff, autofix, '/w', 'autofix', {
-        watchId: undefined,
-        jobId: undefined,
-        sessionId: 'fix-1',
-      }),
-    ).toBe(true)
     expect(
       autoFixHandoffSidebarActive(handoff, autofix, '/w', 'autofix', {
         watchId: 'w-missing',
         jobId: undefined,
         sessionId: undefined,
+        repo: 'o/r',
+        prNumber: 12,
       }),
-    ).toBe(false)
+    ).toBe(true)
   })
 
-  it('ignores failed tools and mismatched project paths', () => {
+  it('ignores failed tools and resolves watches across project paths', () => {
     const base = createSessionView('s1')
     const view = {
       ...base,
-      info: { ...base.info!, projectPath: '/w/cairn' },
+      info: { ...base.info!, projectPath: '/w/cairn-autofix-test' },
       tools: {
         ok: watchTool(),
         bad: watchTool({ status: 'failed', error: { code: 'x' } }),
@@ -208,24 +208,149 @@ describe('auto-fix handoff helpers', () => {
       },
     } as SessionView
     expect(sessionAutoFixHandoffs(view, undefined)).toHaveLength(1)
+    const stored = watchRecord({ projectPath: '/Users/me/cairn-run' })
     expect(
       findWatchForHandoff(
         { repo: '960602906/Cairn', prNumber: 409 },
-        [
-          {
-            watchId: 'w1',
-            repo: '960602906/Cairn',
-            prNumber: 409,
-            projectPath: '/other',
-            triggers: ['ci'],
-            maxAttempts: 3,
-            enabled: true,
-            attempts: 0,
-            createdAt: 1,
-          },
-        ],
-        '/w/cairn',
+        [stored],
+        '/w/cairn-autofix-test',
       ),
-    ).toBeUndefined()
+    ).toEqual(stored)
+    const handoff = sessionAutoFixHandoffs(view, { paused: false, watches: [stored], jobs: [] })[0]!
+    expect(handoff.key).toBe('w1')
+    expect(
+      resolveAutoFixHandoff(
+        handoff,
+        { paused: false, watches: [stored], jobs: [] },
+        view.info?.projectPath,
+      ).watch,
+    ).toEqual(stored)
+    expect(
+      autoFixHandoffOpenTarget(
+        handoff,
+        { paused: false, watches: [stored], jobs: [] },
+        view.info?.projectPath,
+      ).watchId,
+    ).toBe('w1')
+  })
+
+  it('resolves sidebar watches from id or repo and pr', () => {
+    const watches = [watchRecord({ watchId: 'w9', repo: 'a/b', prNumber: 3 })]
+    expect(
+      resolveWatchFromSelection(watches, '/w', {
+        watchId: 'w9',
+        jobId: undefined,
+        sessionId: undefined,
+        repo: undefined,
+        prNumber: undefined,
+      }),
+    ).toEqual(watches[0])
+    expect(
+      resolveWatchFromSelection(watches, '/w', {
+        watchId: undefined,
+        jobId: undefined,
+        sessionId: undefined,
+        repo: 'a/b',
+        prNumber: 3,
+      }),
+    ).toEqual(watches[0])
+    expect(
+      autoFixHandoffSidebarActive(
+        { key: 'w9', turnId: 't', repo: 'a/b', prNumber: 3 },
+        { paused: false, watches, jobs: [] },
+        '/w',
+        'autofix',
+        {
+          watchId: undefined,
+          jobId: undefined,
+          sessionId: undefined,
+          repo: 'other',
+          prNumber: 9,
+        },
+      ),
+    ).toBe(false)
+  })
+
+  it('handles missing autofix, errored tools, and duplicate pr tool calls', () => {
+    const base = createSessionView('s1')
+    const view = {
+      ...base,
+      info: { ...base.info!, projectPath: '/w' },
+      tools: {
+        ok: watchTool({ requestedAt: 5, turnId: 't-earlier' }),
+        dup: watchTool({ toolCallId: 'dup', requestedAt: 50, turnId: 't-later' }),
+        errored: watchTool({
+          toolCallId: 'err',
+          status: 'completed',
+          error: { code: 'watch_failed' },
+        }),
+      },
+    } as SessionView
+    expect(sessionAutoFixHandoffs(view, undefined)).toHaveLength(1)
+    expect(sessionAutoFixHandoffs(view, undefined)[0]?.turnId).toBe('t-earlier')
+    const handoff = sessionAutoFixHandoffs(view, undefined)[0]!
+    expect(resolveAutoFixHandoff(handoff, undefined, '/w')).toEqual({
+      watch: undefined,
+      latestJob: undefined,
+    })
+    const bare = { ...base, tools: {} } as SessionView
+    expect(sessionAutoFixHandoffs(bare, { paused: false, watches: [], jobs: [] })).toEqual([])
+  })
+
+  it('matches sidebar selection by session id and watch id fallback', () => {
+    const handoff = { key: 'w1', turnId: 't1', repo: 'o/r', prNumber: 12 }
+    const autofix = {
+      paused: false,
+      watches: [watchRecord({ watchId: 'w1', repo: 'o/r', prNumber: 12 })],
+      jobs: [
+        {
+          jobId: 'j1',
+          watchId: 'w1',
+          sessionId: 'fix-session',
+          trigger: 'ci' as const,
+          signature: 'sig',
+          status: 'running' as const,
+          attempt: 1,
+          createdAt: 1,
+          updatedAt: 2,
+        },
+      ],
+    }
+    expect(
+      autoFixHandoffSidebarActive(handoff, autofix, '/w', 'autofix', {
+        watchId: undefined,
+        jobId: undefined,
+        sessionId: 'fix-session',
+        repo: undefined,
+        prNumber: undefined,
+      }),
+    ).toBe(true)
+    const watches = [watchRecord({ watchId: 'w1', repo: 'o/r', prNumber: 12 })]
+    expect(
+      resolveWatchFromSelection(watches, '/w', {
+        watchId: 'missing',
+        jobId: undefined,
+        sessionId: undefined,
+        repo: 'o/r',
+        prNumber: 12,
+      }),
+    ).toEqual(watches[0])
+  })
+
+  it('lists idle session watches for background tasks', () => {
+    const base = createSessionView('s1')
+    const view = {
+      ...base,
+      info: { ...base.info!, projectPath: '/w' },
+      tools: { ok: watchTool() },
+    } as SessionView
+    const autofix = { paused: false, watches: [watchRecord()], jobs: [] } as AutoFixStatus
+    expect(sessionAutoFixIdleWatches(view, autofix).map((w) => w.watchId)).toEqual(['w1'])
+    expect(
+      sessionAutoFixIdleWatches(view, {
+        ...autofix,
+        watches: [watchRecord({ enabled: false })],
+      }),
+    ).toHaveLength(0)
   })
 })

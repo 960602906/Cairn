@@ -1,6 +1,6 @@
 import type { AutoFixJob, PullRequestWatch } from '@cairn/protocol'
 
-export type AutoFixDisplayStatus = AutoFixJob['status'] | 'watching'
+export type AutoFixDisplayStatus = AutoFixJob['status'] | 'watching' | 'watch_stopped'
 
 export const autoFixJobRunning = (status: AutoFixJob['status']) =>
   status === 'queued' || status === 'running' || status === 'pushed'
@@ -18,6 +18,7 @@ export interface AutoFixWatchGroup {
 }
 
 export function autoFixTone(status: AutoFixDisplayStatus): string {
+  if (status === 'watch_stopped') return 'bg-sunk text-fg2'
   if (status === 'watching') return 'bg-sunk2 text-muted'
   if (status === 'passed') return 'bg-ok-soft text-ok'
   if (status === 'gave_up' || status === 'failed') return 'bg-danger-soft text-danger'

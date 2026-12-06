@@ -51,6 +51,8 @@ describe('AutoFixHandoffCard', () => {
     expect(screen.getByText('960602906/Cairn#409')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /960602906\/Cairn#409/ }))
     expect(onOpen).toHaveBeenCalledWith({
+      repo: '960602906/Cairn',
+      prNumber: 409,
       watchId: 'w1',
       jobId: undefined,
       sessionId: undefined,
@@ -115,6 +117,20 @@ describe('AutoFixHandoffCard', () => {
       </I18nextProvider>,
     )
     expect(screen.getByText('m3-full-flow timeout')).toBeTruthy()
+
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <AutoFixHandoffCard
+          handoff={handoff}
+          projectPath="/w"
+          autofix={{ paused: false, watches: [], jobs: [] }}
+          sidebarActive={false}
+          onOpen={onOpen}
+        />
+      </I18nextProvider>,
+    )
+    expect(screen.getByText('已停止')).toBeTruthy()
+    expect(screen.getByText(/监视已停止/)).toBeTruthy()
   })
 
   it('renders pushed, passed, and cancelled detail lines', () => {
@@ -149,6 +165,39 @@ describe('AutoFixHandoffCard', () => {
       expect(screen.getByText('自动修复')).toBeTruthy()
       unmount()
     }
+  })
+
+  it('opens from the expand control and shows queued job copy', () => {
+    const onOpen = vi.fn()
+    render(
+      <I18nextProvider i18n={i18n}>
+        <AutoFixHandoffCard
+          handoff={handoff}
+          projectPath="/w"
+          autofix={{
+            paused: false,
+            watches: [watch],
+            jobs: [
+              {
+                jobId: 'j-q',
+                watchId: 'w1',
+                trigger: 'ci',
+                signature: 's',
+                status: 'queued',
+                attempt: 1,
+                createdAt: 1,
+                updatedAt: 2,
+              },
+            ],
+          }}
+          sidebarActive={false}
+          onOpen={onOpen}
+        />
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '在侧栏打开自动修复' }))
+    expect(onOpen).toHaveBeenCalled()
+    expect(screen.getByText(/正在后台修复/)).toBeTruthy()
   })
 
   it('updates from the session store in turn cards', () => {

@@ -19,6 +19,7 @@ import { useTranslation } from 'react-i18next'
 import type { DelegationView, SessionView } from '@cairn/core'
 import type { AutoFixJob, BackgroundCommand, PullRequestWatch } from '@cairn/protocol'
 import type { TFunction } from '@cairn/i18n'
+import { sessionAutoFixIdleWatches } from './auto-fix-handoff.js'
 import { groupAutoFixJobs, watchTitle, type AutoFixWatchGroup } from './auto-fix-background.js'
 import { agentName } from './agents/model.js'
 import { lastSegment } from './paths.js'
@@ -71,10 +72,12 @@ export function useBackgroundTasks(
   readonly finished: readonly BackgroundTask[]
   readonly autoFixRunning: readonly AutoFixWatchGroup[]
   readonly autoFixFinished: readonly AutoFixWatchGroup[]
+  readonly autoFixIdle: readonly PullRequestWatch[]
 } {
   const commands = useSessionStore((state) => state.commands ?? EMPTY_COMMANDS)
-  const jobs = useSessionStore((state) => state.autofix?.jobs ?? EMPTY_JOBS)
-  const watches = useSessionStore((state) => state.autofix?.watches ?? EMPTY_WATCHES)
+  const autofix = useSessionStore((state) => state.autofix)
+  const jobs = autofix?.jobs ?? EMPTY_JOBS
+  const watches = autofix?.watches ?? EMPTY_WATCHES
   return useMemo(() => {
     const autoFixGroups = groupAutoFixJobs(jobs, watches, {
       sessionId,
@@ -123,8 +126,10 @@ export function useBackgroundTasks(
       finished: items.filter((item) => !item.running).sort(byEnd),
       autoFixRunning: autoFixGroups.running,
       autoFixFinished: autoFixGroups.finished,
+      autoFixIdle:
+        view === undefined || autofix === undefined ? [] : sessionAutoFixIdleWatches(view, autofix),
     }
-  }, [commands, jobs, sessionId, view, watches])
+  }, [autofix, commands, jobs, sessionId, view, watches])
 }
 
 /** 运行中的任务每秒刷新一次耗时；没有运行中的任务时不建定时器。 */
@@ -283,6 +288,56 @@ function CommandTaskRow({ task, now }: { readonly task: BackgroundTask; readonly
   )
 }
 
+type AutoFixPanelTarget = {
+  readonly sessionId?: string | undefined
+  readonly jobId?: string | undefined
+  readonly watchId?: string | undefined
+  readonly repo?: string | undefined
+  readonly prNumber?: number | undefined
+}
+
+function AutoFixIdleWatchRow({
+  watch,
+  onOpenAutoFix,
+}: {
+  readonly watch: PullRequestWatch
+  readonly onOpenAutoFix: (target: AutoFixPanelTarget) => void
+}) {
+  const { t } = useTranslation('session')
+  const title = watchTitle(watch, watch.watchId)
+  const open = () =>
+    onOpenAutoFix({
+      watchId: watch.watchId,
+      repo: watch.repo,
+      ...(watch.prNumber === undefined ? {} : { prNumber: watch.prNumber }),
+    })
+  return (
+    <article
+      aria-label={
+        watch.prNumber !== undefined
+          ? t('background.autoFixItem', { repo: watch.repo, number: watch.prNumber })
+          : t('background.autoFixFallback', { id: title })
+      }
+      className="rounded-item"
+    >
+      <button
+        type="button"
+        onClick={open}
+        className="flex w-full min-w-0 items-start gap-2 rounded-item px-2 py-1.5 text-left hover:bg-hover"
+      >
+        <Wrench aria-hidden className="mt-0.5 size-3.5 shrink-0 text-accent" />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-note font-medium text-fg2">{title}</span>
+          <span className="mt-0.5 block truncate text-note text-muted">
+            {t('autofix.handoff.status.watching')}
+          </span>
+        </span>
+        <ChevronRight aria-hidden className="mt-1 size-3.5 shrink-0 text-faint" />
+      </button>
+    </article>
+  )
+}
+
 function AutoFixGroupRow({
   group,
   now,
@@ -290,7 +345,7 @@ function AutoFixGroupRow({
 }: {
   readonly group: AutoFixWatchGroup
   readonly now: number
-  readonly onOpenAutoFix: (target: { readonly sessionId: string; readonly jobId: string }) => void
+  readonly onOpenAutoFix: (target: AutoFixPanelTarget) => void
 }) {
   const { t } = useTranslation('session')
   const [expanded, setExpanded] = useState(group.jobs.length > 1)
@@ -316,8 +371,24 @@ function AutoFixGroupRow({
   }
   const openLatest = () => {
     const sessionId = group.latest.sessionId
-    if (sessionId === undefined) return
-    onOpenAutoFix({ sessionId, jobId: group.latest.jobId })
+    const watch = group.watch
+    if (sessionId !== undefined) {
+      onOpenAutoFix({
+        sessionId,
+        jobId: group.latest.jobId,
+        ...(watch === undefined
+          ? {}
+          : { watchId: watch.watchId, repo: watch.repo, prNumber: watch.prNumber }),
+      })
+      return
+    }
+    if (watch !== undefined) {
+      onOpenAutoFix({
+        watchId: watch.watchId,
+        repo: watch.repo,
+        ...(watch.prNumber === undefined ? {} : { prNumber: watch.prNumber }),
+      })
+    }
   }
   const ariaLabel =
     group.watch?.prNumber !== undefined
@@ -440,19 +511,28 @@ function Group({
 
 export function BackgroundTasksPanel({ sessionId, view, onOpenPanel }: SessionPanelContext) {
   const { t } = useTranslation('session')
-  const { running, finished, autoFixRunning, autoFixFinished } = useBackgroundTasks(view, sessionId)
+  const { running, finished, autoFixRunning, autoFixFinished, autoFixIdle } = useBackgroundTasks(
+    view,
+    sessionId,
+  )
   const refreshCommands = useSessionStore((state) => state.refreshCommands)
   const refreshAutofix = useSessionStore((state) => state.refreshAutofix)
-  const now = useNow(running.length > 0 || autoFixRunning.length > 0)
-  const openAutoFix = (target: { readonly sessionId: string; readonly jobId: string }) =>
-    onOpenPanel('autofix', { autoFixSessionId: target.sessionId, autoFixJobId: target.jobId })
+  const now = useNow(running.length > 0 || autoFixRunning.length > 0 || autoFixIdle.length > 0)
+  const openAutoFix = (target: AutoFixPanelTarget) =>
+    onOpenPanel('autofix', {
+      ...(target.watchId === undefined ? {} : { autoFixWatchId: target.watchId }),
+      ...(target.sessionId === undefined ? {} : { autoFixSessionId: target.sessionId }),
+      ...(target.jobId === undefined ? {} : { autoFixJobId: target.jobId }),
+      ...(target.repo === undefined ? {} : { autoFixRepo: target.repo }),
+      ...(target.prNumber === undefined ? {} : { autoFixPrNumber: target.prNumber }),
+    })
 
   useEffect(() => {
     void refreshCommands()
     void refreshAutofix()
   }, [refreshAutofix, refreshCommands])
 
-  const totalRunning = running.length + autoFixRunning.length
+  const totalRunning = running.length + autoFixRunning.length + autoFixIdle.length
   const totalFinished = finished.length + autoFixFinished.length
   if (totalRunning === 0 && totalFinished === 0) {
     return (
@@ -465,6 +545,11 @@ export function BackgroundTasksPanel({ sessionId, view, onOpenPanel }: SessionPa
     <div className="flex h-full min-h-0 flex-col overflow-y-auto pb-3">
       {totalRunning > 0 && (
         <Group title={t('background.running')} count={totalRunning}>
+          {autoFixIdle.map((watch) => (
+            <li key={`autofix-idle:${watch.watchId}`}>
+              <AutoFixIdleWatchRow watch={watch} onOpenAutoFix={openAutoFix} />
+            </li>
+          ))}
           {autoFixRunning.map((group) => (
             <li key={`autofix:${group.watchId}`}>
               <AutoFixGroupRow group={group} now={now} onOpenAutoFix={openAutoFix} />

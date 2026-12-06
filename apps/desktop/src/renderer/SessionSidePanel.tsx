@@ -67,6 +67,8 @@ export function SessionSidePanel({
   selectedAutoFixSessionId,
   selectedAutoFixJobId,
   selectedAutoFixWatchId,
+  selectedAutoFixRepo,
+  selectedAutoFixPrNumber,
   selectedChangeSetSessionId,
   structuredPayload,
   onSelectChangeSet,
@@ -98,6 +100,8 @@ export function SessionSidePanel({
   readonly selectedAutoFixSessionId?: string | undefined
   readonly selectedAutoFixJobId?: string | undefined
   readonly selectedAutoFixWatchId?: string | undefined
+  readonly selectedAutoFixRepo?: string | undefined
+  readonly selectedAutoFixPrNumber?: number | undefined
   readonly selectedChangeSetSessionId?: string | undefined
   /** 对话列打开的结构化结果详情。 */
   readonly structuredPayload?: StructuredPayload | undefined
@@ -507,6 +511,8 @@ export function SessionSidePanel({
               selectedAutoFixSessionId={selectedAutoFixSessionId}
               selectedAutoFixJobId={selectedAutoFixJobId}
               selectedAutoFixWatchId={selectedAutoFixWatchId}
+              selectedAutoFixRepo={selectedAutoFixRepo}
+              selectedAutoFixPrNumber={selectedAutoFixPrNumber}
               selectedChangeSetSessionId={selectedChangeSetSessionId}
               structuredPayload={structuredPayload}
               onOpenPanel={onOpenPanel}
@@ -553,6 +559,8 @@ export function SessionSidePanel({
                 selectedAutoFixSessionId={selectedAutoFixSessionId}
                 selectedAutoFixJobId={selectedAutoFixJobId}
                 selectedAutoFixWatchId={selectedAutoFixWatchId}
+                selectedAutoFixRepo={selectedAutoFixRepo}
+                selectedAutoFixPrNumber={selectedAutoFixPrNumber}
                 selectedChangeSetSessionId={selectedChangeSetSessionId}
                 structuredPayload={structuredPayload}
                 onOpenPanel={onOpenPanel}

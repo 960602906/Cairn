@@ -119,6 +119,8 @@ export function ChatPanel({
   const [selectedAutoFixSessionId, setSelectedAutoFixSessionId] = useState<string | undefined>()
   const [selectedAutoFixJobId, setSelectedAutoFixJobId] = useState<string | undefined>()
   const [selectedAutoFixWatchId, setSelectedAutoFixWatchId] = useState<string | undefined>()
+  const [selectedAutoFixRepo, setSelectedAutoFixRepo] = useState<string | undefined>()
+  const [selectedAutoFixPrNumber, setSelectedAutoFixPrNumber] = useState<number | undefined>()
   const [selectedChangeSetSessionId, setSelectedChangeSetSessionId] = useState<string | undefined>()
   const autofixJobs = useSessionStore((s) => s.autofix?.jobs)
   /** 从消息里的路径打开文件时要定位的行号；按路径记住，换标签时仍生效。 */
@@ -179,6 +181,8 @@ export function ChatPanel({
       }
       if (next === 'autofix') {
         setSelectedAutoFixWatchId(target?.autoFixWatchId)
+        setSelectedAutoFixRepo(target?.autoFixRepo)
+        setSelectedAutoFixPrNumber(target?.autoFixPrNumber)
         const jobFromWatch =
           target?.autoFixWatchId === undefined
             ? undefined
@@ -353,6 +357,8 @@ export function ChatPanel({
     setSelectedAutoFixSessionId(undefined)
     setSelectedAutoFixJobId(undefined)
     setSelectedAutoFixWatchId(undefined)
+    setSelectedAutoFixRepo(undefined)
+    setSelectedAutoFixPrNumber(undefined)
     setSelectedChangeSetSessionId(undefined)
     setStructuredPayload(undefined)
     setFileModes({})
@@ -562,6 +568,8 @@ export function ChatPanel({
                 onOpenPlan={(planId) => openPanel('plan', { planId })}
                 onOpenAutoFix={(target) =>
                   openPanel('autofix', {
+                    autoFixRepo: target.repo,
+                    autoFixPrNumber: target.prNumber,
                     ...(target.watchId === undefined ? {} : { autoFixWatchId: target.watchId }),
                     ...(target.jobId === undefined ? {} : { autoFixJobId: target.jobId }),
                     ...(target.sessionId === undefined
@@ -575,6 +583,8 @@ export function ChatPanel({
                         watchId: selectedAutoFixWatchId,
                         jobId: selectedAutoFixJobId,
                         sessionId: selectedAutoFixSessionId,
+                        repo: selectedAutoFixRepo,
+                        prNumber: selectedAutoFixPrNumber,
                       }
                     : undefined
                 }
@@ -670,6 +680,8 @@ export function ChatPanel({
           selectedAutoFixSessionId={selectedAutoFixSessionId}
           selectedAutoFixJobId={selectedAutoFixJobId}
           selectedAutoFixWatchId={selectedAutoFixWatchId}
+          selectedAutoFixRepo={selectedAutoFixRepo}
+          selectedAutoFixPrNumber={selectedAutoFixPrNumber}
           selectedChangeSetSessionId={selectedChangeSetSessionId}
           structuredPayload={structuredPayload}
           onSelectChangeSet={setSelectedChangeSetId}

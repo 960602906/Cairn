@@ -57,6 +57,8 @@ export interface SessionPanelTarget {
   readonly autoFixJobId?: string
   /** 仅监视、尚无修复任务时用于打开等待态面板。 */
   readonly autoFixWatchId?: string
+  readonly autoFixRepo?: string
+  readonly autoFixPrNumber?: number
   /** 改动集所属会话（自动修复会话的改动集不在主聊天会话下）。 */
   readonly changeSetSessionId?: string
   /** 对话列「在侧栏查看」打开的结构化结果。 */
@@ -87,6 +89,8 @@ export interface SessionPanelContext {
   readonly selectedAutoFixSessionId?: string | undefined
   readonly selectedAutoFixJobId?: string | undefined
   readonly selectedAutoFixWatchId?: string | undefined
+  readonly selectedAutoFixRepo?: string | undefined
+  readonly selectedAutoFixPrNumber?: number | undefined
   readonly selectedChangeSetSessionId?: string | undefined
   /** 结构化结果详情（审查 / 探索等）。 */
   readonly structuredPayload?: StructuredPayload | undefined

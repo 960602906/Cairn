@@ -108,6 +108,8 @@ describe('MessageStream auto-fix handoff card', () => {
     expect(screen.getByText('960602906/Cairn#409')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /960602906\/Cairn#409/ }))
     expect(onOpenAutoFix).toHaveBeenCalledWith({
+      repo: '960602906/Cairn',
+      prNumber: 409,
       watchId: 'w1',
       jobId: undefined,
       sessionId: undefined,
