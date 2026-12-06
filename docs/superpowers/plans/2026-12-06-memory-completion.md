@@ -132,7 +132,7 @@
 
 ---
 
-## Phase 4 — M10-04 贡固、评价与可溯源
+## Phase 4 — M10-04 巩固、评价与可溯源
 
 **Scope:** Idle duplicate merge + decay; `packages/core` eval package + CI job; run inspector “memories this turn”; optional AGENTS.md suggestion (no write); update ADR-0019 implementation bullet + Runtime §22 implemented markers; **UI design sign-off** before polish.
 
