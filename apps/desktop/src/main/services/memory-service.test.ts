@@ -673,3 +673,53 @@ describe('createMemoryService：创建、钉选、遗忘与更正（M10-01）', 
     ).toBe(MemoryErrorCode.NotActive)
   })
 })
+
+describe('createMemoryService：按需回忆（M10-03）', () => {
+  it('按查询检索、隔离范围并累计使用次数', () => {
+    const { service, storage } = setup()
+    const global = service.create({ scope: 'global', content: '提交信息用中文' }).entry
+    service.create({ scope: 'project', projectId: 'p1', content: '先跑 pnpm test' })
+    storage.projects.create({ projectId: 'p2', name: 'B', path: '/work/b' })
+    storage.sessions.create({
+      sessionId: 's2',
+      projectId: 'p2',
+      workspacePath: '/work/b',
+      title: 'B1',
+    })
+    storage.memories.create({
+      memoryId: 'other',
+      scope: 'project',
+      projectId: 'p2',
+      content: '其他项目的中文约定',
+    })
+
+    const recalled = service.recall({ sessionId: 's1', agent, query: '中文' })
+    expect(recalled.entries.map((entry) => entry.memoryId)).toEqual([global.memoryId])
+    expect(storage.memories.get(global.memoryId)).toMatchObject({
+      useCount: 1,
+      lastUsedAt: 456,
+    })
+
+    expect(service.recall({ sessionId: 's1', agent, query: 'pnpm' }).entries).toHaveLength(1)
+    expect(service.recall({ sessionId: 's1', agent, query: '中文' }).entries).toHaveLength(1)
+    expect(storage.memories.get(global.memoryId)?.useCount).toBe(2)
+  })
+
+  it('按 Agent 声明收窄范围，未配置或会话不存在时拒绝', () => {
+    const limited = setup({ memory: { scopes: ['session'] } })
+    limited.service.create({ scope: 'global', content: '全局中文约定' })
+    expect(limited.service.recall({ sessionId: 's1', agent, query: '中文' })).toEqual({
+      entries: [],
+    })
+
+    const missing = setup({ definition: 'missing' })
+    expect(errorCode(() => missing.service.recall({ sessionId: 's1', agent, query: 'x' }))).toBe(
+      MemoryErrorCode.Disabled,
+    )
+
+    const normal = setup()
+    expect(errorCode(() => normal.service.recall({ sessionId: 'nope', agent, query: 'x' }))).toBe(
+      'storage.not_found',
+    )
+  })
+})

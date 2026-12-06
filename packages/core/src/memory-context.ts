@@ -19,6 +19,9 @@ import type { MemoryScope } from '@cairn/protocol'
  */
 export const MEMORY_CONTEXT_MAX_BYTES = 6 * 1024
 
+/** Core（始终注入）的默认预算（M10-03）：钉选、高 importance 与各范围近期条目。 */
+export const MEMORY_CORE_MAX_BYTES = 2 * 1024
+
 /** 范围的固定顺序：会话 → 项目 → 全局。 */
 export const MEMORY_SCOPE_ORDER: readonly MemoryScope[] = ['session', 'project', 'global']
 
@@ -29,6 +32,7 @@ const SCOPE_TITLES: Readonly<Record<MemoryScope, string>> = {
 }
 
 export interface MemoryContextEntry {
+  readonly memoryId?: string
   readonly scope: MemoryScope
   readonly content: string
   /** 排序的最后依据：内容更新过的条目优先。 */
@@ -47,6 +51,13 @@ export interface MemoryContextEntry {
 
 export interface MemoryContextOptions {
   readonly maxBytes?: number
+  /**
+   * Core（始终注入）的预算（M10-03），默认等于 `maxBytes`。设置后 `entries` 先按预算选出 core，
+   * `recall` 再填满剩余空间；钉选与高 importance 的条目仍优先进入 core。
+   */
+  readonly coreMaxBytes?: number
+  /** 本轮按用户消息检索到的 recall 候选（M10-03）；与 core 重复的内容只保留一次。 */
+  readonly recall?: readonly MemoryContextEntry[]
 }
 
 export interface MemoryContext {
@@ -59,6 +70,8 @@ export interface MemoryContext {
   readonly truncated: boolean
   /** 正文的 UTF-8 字节数。 */
   readonly bytes: number
+  /** 真正纳入的条目 id（M10-03，用于累计 useCount / lastUsedAt）。 */
+  readonly memoryIds: readonly string[]
 }
 
 /** UTF-8 字节数（不依赖 Buffer / TextEncoder）。 */
@@ -108,21 +121,15 @@ function compareScore(a: MemoryContextEntry, b: MemoryContextEntry): number {
   return 0
 }
 
-/**
- * 组装记忆正文。输出顺序固定为会话 → 项目 → 全局；同一内容只在最靠前的范围保留一次；
- * 超过上限时按综合得分从低到高去掉（钉选项最后被去），并在正文末尾注明去掉了多少条。
- * 已被取代（`supersededBy` 有值）的条目直接忽略。
- */
-export function buildMemoryContext(
+/** 过滤、按范围排序并去重；`seen` 在 core / recall 之间共享，core 优先保留。 */
+function prepareEntries(
   entries: readonly MemoryContextEntry[],
-  options: MemoryContextOptions = {},
-): MemoryContext {
-  const maxBytes = options.maxBytes ?? MEMORY_CONTEXT_MAX_BYTES
-  const seen = new Set<string>()
-  const candidates = entries
+  seen: Set<string>,
+): readonly MemoryContextEntry[] {
+  return entries
+    .filter((entry) => entry.supersededBy === undefined)
+    .filter((entry) => normalize(entry.content) !== '')
     .map((entry, index) => ({ entry, index }))
-    .filter(({ entry }) => entry.supersededBy === undefined)
-    .filter(({ entry }) => normalize(entry.content) !== '')
     .sort((a, b) => scopeRank(a.entry.scope) - scopeRank(b.entry.scope) || a.index - b.index)
     .filter(({ entry }) => {
       const key = normalize(entry.content)
@@ -130,29 +137,67 @@ export function buildMemoryContext(
       seen.add(key)
       return true
     })
+    .map(({ entry }) => entry)
+}
+
+/**
+ * 组装记忆正文。输出顺序固定为会话 → 项目 → 全局；同一内容只在最靠前的范围保留一次。
+ *
+ * M10-03 分层：`entries` 是始终注入的 core 候选，先按 `coreMaxBytes`（默认总上限）选出；
+ * `recall` 是本轮检索命中的候选，用剩余预算按得分补入。超过上限时按综合得分从低到高去掉
+ * （钉选项最后被去），并在正文末尾注明去掉了多少条。已被取代的条目直接忽略。
+ */
+export function buildMemoryContext(
+  entries: readonly MemoryContextEntry[],
+  options: MemoryContextOptions = {},
+): MemoryContext {
+  const maxBytes = options.maxBytes ?? MEMORY_CONTEXT_MAX_BYTES
+  const coreMaxBytes = Math.min(options.coreMaxBytes ?? maxBytes, maxBytes)
+  const seen = new Set<string>()
+  const core = prepareEntries(entries, seen)
+  const recall = prepareEntries(options.recall ?? [], seen)
+  const candidates = [...core, ...recall]
 
   if (candidates.length === 0) {
-    return { included: 0, dropped: 0, truncated: false, bytes: 0 }
+    return { included: 0, dropped: 0, truncated: false, bytes: 0, memoryIds: [] }
   }
 
-  // 先按综合得分从高到低挑能放下的条目（钉选项排在最前），再按范围分组输出。
+  // 这里只遍历 MEMORY_SCOPE_ORDER，标题一定存在。
   /* v8 ignore next -- MemoryScope is a closed union; SCOPE_TITLES covers every member */
   const headingBytes = (scope: MemoryScope) => utf8Length(`## ${SCOPE_TITLES[scope] ?? scope}\n`)
-  const ranked = [...candidates].sort((a, b) => compareScore(a.entry, b.entry) || a.index - b.index)
-  const selected = new Set<number>()
+  const ranked = [...candidates].sort((a, b) => compareScore(a, b))
+  const selected = new Set<MemoryContextEntry>()
   const scopes = new Set<MemoryScope>()
   let bytes = 0
-  for (const { entry, index } of ranked) {
-    const cost =
-      utf8Length(`${bullet(entry.content)}\n`) +
-      (scopes.has(entry.scope) ? 0 : headingBytes(entry.scope))
-    if (bytes + cost > maxBytes) continue
-    selected.add(index)
-    scopes.add(entry.scope)
-    bytes += cost
+
+  const take = (budget: number, pool: readonly MemoryContextEntry[]): void => {
+    for (const entry of pool) {
+      const cost =
+        utf8Length(`${bullet(entry.content)}\n`) +
+        (scopes.has(entry.scope) ? 0 : headingBytes(entry.scope))
+      if (bytes + cost > budget) continue
+      selected.add(entry)
+      scopes.add(entry.scope)
+      bytes += cost
+    }
   }
 
-  const chosen = ranked.filter(({ index }) => selected.has(index))
+  const corePool = ranked.filter((entry) => core.includes(entry))
+  // 钉选项不受 core 预算限制，先按总预算占位；之后非钉选的 core 才用 2 KB 的 core 预算。
+  take(
+    maxBytes,
+    corePool.filter((entry) => entry.pinned === true),
+  )
+  take(
+    coreMaxBytes,
+    corePool.filter((entry) => entry.pinned !== true),
+  )
+  take(
+    maxBytes,
+    ranked.filter((entry) => recall.includes(entry)),
+  )
+
+  const chosen = ranked.filter((entry) => selected.has(entry))
   const dropped = candidates.length - chosen.length
   if (chosen.length === 0) {
     return {
@@ -160,18 +205,15 @@ export function buildMemoryContext(
       dropped,
       truncated: dropped > 0,
       bytes: 0,
+      memoryIds: [],
     }
   }
 
   const groups = MEMORY_SCOPE_ORDER.map((scope) => {
-    const items = chosen.filter(({ entry }) => entry.scope === scope)
+    const items = chosen.filter((entry) => entry.scope === scope)
     return items.length === 0
       ? undefined
-      : [
-          // 这里只遍历 MEMORY_SCOPE_ORDER，标题一定存在。
-          `## ${SCOPE_TITLES[scope]}`,
-          ...items.map(({ entry }) => bullet(entry.content)),
-        ].join('\n')
+      : [`## ${SCOPE_TITLES[scope]}`, ...items.map((entry) => bullet(entry.content))].join('\n')
   }).filter((group): group is string => group !== undefined)
 
   const note =
@@ -182,5 +224,16 @@ export function buildMemoryContext(
     .filter((part): part is string => part !== undefined)
     .join('\n\n')
 
-  return { text, included: chosen.length, dropped, truncated: dropped > 0, bytes: utf8Length(text) }
+  return {
+    text,
+    included: chosen.length,
+    dropped,
+    truncated: dropped > 0,
+    bytes: utf8Length(text),
+    memoryIds: MEMORY_SCOPE_ORDER.flatMap((scope) =>
+      chosen
+        .filter((entry) => entry.scope === scope)
+        .flatMap((entry) => (entry.memoryId === undefined ? [] : [entry.memoryId])),
+    ),
+  }
 }

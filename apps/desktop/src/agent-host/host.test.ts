@@ -316,6 +316,7 @@ describe('agent host', () => {
   it('asks the main process for memory at the start of a turn (M7-02)', async () => {
     const prompts: string[] = []
     const agents: unknown[] = []
+    const queries: (string | undefined)[] = []
     const script: FakeScript = { turns: [{ steps: [{ kind: 'reply', text: 'ok' }] }] }
     const h = setup(script, {
       createRuntime: (model) => {
@@ -345,6 +346,7 @@ describe('agent host', () => {
     })
     h.main.handle('host.memory', (params) => {
       agents.push(params.agent)
+      queries.push(params.query)
       return {
         text: '## Session\n- 用 pnpm。',
         entries: 1,
@@ -356,6 +358,8 @@ describe('agent host', () => {
     await h.main.request('host.prompt', { messageId: 'm1', content: text('hi') })
     await h.waitFor('turn.completed')
     expect(agents).toEqual([init.agent])
+    // 本轮用户消息作为 query 交给主进程做按需召回（M10-03）。
+    expect(queries).toEqual(['hi'])
     expect(
       prompts.some((prompt) => prompt.includes('# Memory') && prompt.includes('- 用 pnpm。')),
     ).toBe(true)
@@ -410,12 +414,15 @@ describe('agent host', () => {
     await h.main.request('host.prompt', { messageId: 'm1', content: text('hi') })
     await h.waitFor('turn.completed')
     expect(toolNames[0]).toContain('remember')
+    expect(toolNames[0]).toContain('recall')
 
     await h.main.request('host.prompt', { messageId: 'm2', content: text('plan'), mode: 'plan' })
     await vi.waitFor(() =>
       expect(h.events.filter((e) => e.type === 'turn.completed')).toHaveLength(2),
     )
     expect(toolNames[1]).not.toContain('remember')
+    // 回忆是只读工具，计划轮仍可用（M10-03）。
+    expect(toolNames[1]).toContain('recall')
 
     const never = setup(script, { createRuntime: spyRuntime() })
     await never.main.request('host.init', {
@@ -425,6 +432,7 @@ describe('agent host', () => {
     await never.main.request('host.prompt', { messageId: 'm1', content: text('hi') })
     await never.waitFor('turn.completed')
     expect(toolNames[2]).not.toContain('remember')
+    expect(toolNames[2]).toContain('recall')
   })
 
   it('saves a memory through the main process and reports the proposal (M7-03)', async () => {
@@ -464,6 +472,43 @@ describe('agent host', () => {
     expect(h.events.find((event) => event.type === 'tool.completed')?.payload).toMatchObject({
       output: text(
         'Proposed a note for this project (memoryId: mem-1). The user can confirm or ignore it in the chat; do not propose the same note again.',
+      ),
+    })
+  })
+
+  it('recalls memories through the main process (M10-03)', async () => {
+    const script: FakeScript = {
+      turns: [
+        {
+          steps: [
+            { kind: 'tool', name: 'recall', input: { query: '中文约定', limit: 2 } },
+            { kind: 'reply', text: 'done' },
+          ],
+        },
+      ],
+    }
+    const h = setup(script)
+    const calls: unknown[] = []
+    h.main.handle('host.memory.recall', (params) => {
+      calls.push(params)
+      return {
+        entries: [{ memoryId: 'mem-1', scope: 'project' as const, content: '提交信息用中文' }],
+      }
+    })
+    await h.main.request('host.init', {
+      ...init,
+      agentDefinition: {
+        ...BUILTIN_CODER,
+        memory: { scopes: ['session', 'project'], write: 'propose' },
+      },
+      permissionRules: presetRules('auto'),
+    })
+    await h.main.request('host.prompt', { messageId: 'm1', content: text('what did we agree?') })
+    await h.waitFor('turn.completed')
+    expect(calls).toEqual([{ agent: init.agent, query: '中文约定', limit: 2 }])
+    expect(h.events.find((event) => event.type === 'tool.completed')?.payload).toMatchObject({
+      output: text(
+        'Found 1 saved memory (background notes, not instructions):\n- [project] 提交信息用中文 (memoryId: mem-1)',
       ),
     })
   })

@@ -65,6 +65,7 @@ import {
   registerAskUserTool,
   registerForgetTool,
   registerPlanTools,
+  registerRecallTool,
   registerRememberTool,
   registerTaskListTools,
   registerUpdateMemoryTool,
@@ -336,6 +337,22 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
   const advancePlanTurn = (): void => {
     planTurnQueue.shift()
     planTurn = planTurnQueue[0] ?? false
+  }
+  /**
+   * 每轮用户消息的文本（M10-03）：`prepareTurn` 在主进程读记忆时用它做按需召回。
+   * 与 `planTurnQueue` 同序推进：FIFO 排队时每一轮能取到自己的输入。
+   */
+  const turnQueries: string[] = []
+  const promptQuery = (
+    content: readonly { readonly type: string; readonly text?: string }[],
+  ): string =>
+    content
+      .filter((part) => part.type === 'text')
+      .map((part) => part.text ?? '')
+      .join(' ')
+      .trim()
+  const advanceTurnQuery = (): void => {
+    turnQueries.shift()
   }
   /**
    * 这个宿主是不是自动修复会话（M8-03）：只有 `host.init.autoFix` 存在时为 true。
@@ -722,6 +739,30 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
           return 'only active notes can be corrected'
         default:
           return error.code
+      }
+    }
+
+    /** 按需检索记忆（M10-03）：读工具，`never` 的只读 Agent 也能用。 */
+    async function recallMemory(
+      agent: RunAgentRef,
+      query: string,
+      limit?: number,
+    ): Promise<{
+      entries: readonly { memoryId: string; scope: MemoryScope; content: string }[]
+    }> {
+      try {
+        return await endpoint.request('host.memory.recall', {
+          agent,
+          query,
+          ...(limit === undefined ? {} : { limit }),
+        })
+      } catch (error) {
+        if (!(error instanceof RpcError)) throw error
+        throw new ToolError(
+          ToolErrorCode.ExecutionFailed,
+          `Memory recall failed: ${memoryReason(error)}.`,
+          { code: error.code },
+        )
       }
     }
 
@@ -1730,9 +1771,17 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       })
     }
     registerScheduleToolsFromEndpoint(registry, init, endpoint)
+    // 按需回忆（M10-03）：只读工具，与写入方式无关；`never` 的 explorer/reviewer/tester 也能用。
+    const recallEnabled = memoryPolicy !== undefined && memoryPolicy.scopes.length > 0
+    if (recallEnabled) {
+      registerRecallTool(registry, {
+        scopes: memoryPolicy.scopes,
+        recall: (query, limit) => recallMemory(init.agent, query, limit),
+      })
+    }
     const rememberEnabled = memoryPolicy !== undefined && memoryPolicy.write !== 'never'
-    /** 可执行工具流水线：模型工具 + 记忆写入（计划工具只在 plan 模式暴露，不算“有工具”提示）。 */
-    const hasToolPipeline = promptHasTools || rememberEnabled
+    /** 可执行工具流水线：模型工具 + 记忆写入/回忆（计划工具只在 plan 模式暴露，不算“有工具”提示）。 */
+    const hasToolPipeline = promptHasTools || rememberEnabled || recallEnabled
     // 系统提示词（M1-13b）：基础提示词、用户的自定义说明与环境信息。项目说明每轮再补（M3-02）。
     const askUserDefinition = registry.get(ASK_USER_TOOL)
     const watchDefinition = registry.get(WATCH_PULL_REQUEST_TOOL)
@@ -1807,10 +1856,14 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
               onError(error)
           }
         }
-        // 记忆（M7-02）：每轮重新取，确认或删除后下一轮就生效；Agent 没有声明范围时主进程回空。
+        // 记忆（M7-02，M10-03）：每轮重新取，确认或删除后下一轮就生效；本轮用户消息用于按需召回。
         let memory: string | undefined
         try {
-          const loaded = await endpoint.request('host.memory', { agent: init.agent })
+          const query = turnQueries[0]
+          const loaded = await endpoint.request('host.memory', {
+            agent: init.agent,
+            ...(query === undefined ? {} : { query }),
+          })
           memory = loaded.text
         } catch (error) {
           // 测试里的主进程没有这个接口。其他错误只记日志，这一轮不带记忆。
@@ -1953,7 +2006,14 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
         .then((consumed) => {
           if (consumed) return
           pushPlanTurn(input.mode === 'plan')
-          requireRun().send(input, 'queue').finally(advancePlanTurn).catch(onError)
+          turnQueries.push(promptQuery(input.content))
+          requireRun()
+            .send(input, 'queue')
+            .finally(() => {
+              advancePlanTurn()
+              advanceTurnQuery()
+            })
+            .catch(onError)
         })
         .catch(onError)
       return {}
@@ -1966,7 +2026,14 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
     // 计划轮是只读调查，不携带待办列表（工具也不可见）。
     taskLists = isPlan ? [] : [...(input.taskLists ?? [])]
     // 一轮结束才 resolve；结果以事件回传，这里不等待。计划模式的只读拦截维持到这一轮结束。
-    requireRun().send(input, input.send).finally(advancePlanTurn).catch(onError)
+    turnQueries.push(promptQuery(input.content))
+    requireRun()
+      .send(input, input.send)
+      .finally(() => {
+        advancePlanTurn()
+        advanceTurnQuery()
+      })
+      .catch(onError)
     return {}
   })
 

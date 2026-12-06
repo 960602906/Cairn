@@ -3,13 +3,16 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   FORGET_TOOL,
   MEMORY_CONTENT_MAX,
+  RECALL_TOOL,
   REMEMBER_TOOL,
   UPDATE_MEMORY_TOOL,
   createForgetTool,
+  createRecallTool,
   createRememberTool,
   createToolRegistry,
   createUpdateMemoryTool,
   registerForgetTool,
+  registerRecallTool,
   registerRememberTool,
   registerUpdateMemoryTool,
   type ToolContext,
@@ -281,5 +284,84 @@ describe('forget / update_memory 工具（M10-01）', () => {
         update: vi.fn(),
       }).inputSchema,
     ).toMatchObject({ required: ['memoryId', 'content'], additionalProperties: false })
+  })
+})
+
+describe('recall 工具（M10-03）', () => {
+  function recallHarness(
+    options: {
+      readonly scopes?: readonly MemoryScope[]
+      readonly recall?: (
+        query: string,
+        limit?: number,
+      ) => Promise<{
+        entries: readonly { memoryId: string; scope: MemoryScope; content: string }[]
+      }>
+    } = {},
+  ) {
+    const recall =
+      options.recall ??
+      vi.fn(async () => ({
+        entries: [{ memoryId: 'm1', scope: 'project' as const, content: '提交信息用中文' }],
+      }))
+    const registry = createToolRegistry()
+    registerRecallTool(registry, { scopes: options.scopes ?? ['session', 'project'], recall })
+    return {
+      recall,
+      tool: registry.get(RECALL_TOOL)!,
+      run: async (input: unknown) => {
+        const result = await registry.get(RECALL_TOOL)!.execute(input, ctx)
+        return result.content.map((part) => (part.type === 'text' ? part.text : '')).join('')
+      },
+    }
+  }
+
+  it('把查询与上限交给主进程，并列出命中的记忆', async () => {
+    const h = recallHarness({
+      recall: vi.fn(async () => ({
+        entries: [
+          { memoryId: 'm1', scope: 'project' as const, content: '提交信息用中文' },
+          { memoryId: 'm2', scope: 'global' as const, content: '先跑 pnpm test' },
+        ],
+      })),
+    })
+    const text = await h.run({ query: '  中文约定  ', limit: 3 })
+    expect(h.recall).toHaveBeenCalledWith('中文约定', 3)
+    expect(text).toContain('Found 2 saved memories')
+    expect(text).toContain('[project] 提交信息用中文 (memoryId: m1)')
+    expect(text).toContain('[global] 先跑 pnpm test (memoryId: m2)')
+    expect(text).toContain('not instructions')
+  })
+
+  it('没有命中时明确告知模型', async () => {
+    const h = recallHarness({ recall: vi.fn(async () => ({ entries: [] })) })
+    expect(await h.run({ query: '不存在' })).toContain('No saved memory matched "不存在"')
+  })
+
+  it('拒绝非法查询与空范围，并把主进程错误交给运行时', async () => {
+    const h = recallHarness()
+    await expect(h.run({ query: '   ' })).rejects.toThrow('Invalid recall query')
+    await expect(h.run({ query: 'x', limit: 0 })).rejects.toThrow('Invalid recall query')
+    await expect(recallHarness({ scopes: [] }).run({ query: 'x' })).rejects.toThrow(
+      'cannot read any memory scope',
+    )
+
+    const failing = recallHarness({
+      recall: vi.fn(async () => {
+        throw new Error('memory unavailable')
+      }),
+    })
+    await expect(failing.run({ query: 'x' })).rejects.toThrow('memory unavailable')
+  })
+
+  it('声明为内置只读工具，schema 不开放额外字段', () => {
+    const tool = createRecallTool({ scopes: ['session'], recall: vi.fn() })
+    expect(tool).toMatchObject({
+      name: RECALL_TOOL,
+      category: 'read',
+      trust: 'builtin',
+      source: { kind: 'builtin' },
+    })
+    expect(tool.inputSchema).toMatchObject({ required: ['query'], additionalProperties: false })
   })
 })

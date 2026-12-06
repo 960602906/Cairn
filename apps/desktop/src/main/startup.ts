@@ -687,13 +687,14 @@ const supervisor = createHostSupervisor({
     }
   },
   // 记忆（M7-02）：只取该 Agent 声明的范围里已确认的条目；查询层就带项目与会话，跨项目读不到。
-  loadMemory: (sessionId, agent) =>
-    loadSessionMemory(storage, sessionId, agents.definition(agent)?.memory.scopes ?? []),
+  loadMemory: (sessionId, agent, query) =>
+    loadSessionMemory(storage, sessionId, agents.definition(agent)?.memory.scopes ?? [], query),
   // 记忆写入（M7-03）：范围与写入方式由 Agent 定义把关，`auto` 还受设置开关限制。
   rememberMemory: (sessionId, params) => memories.remember({ sessionId, ...params }),
   // 遗忘与更正（M10-01）：同样按最新 Agent 定义校验范围与归属，旧条目标记被取代。
   forgetMemory: (sessionId, params) => memories.forget({ sessionId, ...params }),
   correctMemory: (sessionId, params) => memories.correct({ sessionId, ...params }),
+  recallMemory: (sessionId, params) => memories.recall({ sessionId, ...params }),
   summarize: (sessionId, transcript) => compaction.summarize(sessionId, transcript),
   sessionBrief: (sessionId) =>
     latestBrief(events.readTypes(sessionId, ['session.brief.updated']))?.content,

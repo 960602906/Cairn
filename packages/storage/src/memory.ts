@@ -15,6 +15,9 @@ import {
   checkMemoryImportance,
   checkMemoryOwner,
   MEMORY_SCOPE_ORDER,
+  memoryMatchCount,
+  memoryQueryTerms,
+  memoryVisibleTo,
 } from './memory-entries.js'
 import { checkPermissionRuleOwner, SCOPE_ORDER } from './permission-rules.js'
 import { matchesQuery, normalizeQuery, searchableText, searchSnippet } from './search.js'
@@ -948,6 +951,47 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
               a.createdAt - b.createdAt,
           )
           .map(copy)
+      },
+      search(searchOptions) {
+        const terms = memoryQueryTerms(searchOptions.query)
+        if (terms.length === 0) return []
+        if (searchOptions.scopes !== undefined && searchOptions.scopes.length === 0) return []
+        const scopes = searchOptions.scopes
+        const limit = Math.min(50, Math.max(0, searchOptions.limit ?? 5))
+        if (limit === 0) return []
+        return [...live().memories.values()]
+          .filter((entry) => entry.status === 'active' && entry.supersededBy === undefined)
+          .filter((entry) =>
+            memoryVisibleTo(entry, searchOptions.sessionId, searchOptions.projectId),
+          )
+          .filter((entry) => scopes === undefined || scopes.includes(entry.scope))
+          .map((entry) => ({ entry, score: memoryMatchCount(entry.content, terms) }))
+          .filter(
+            (item): item is { entry: MemoryEntryRecord; score: number } => item.score !== undefined,
+          )
+          .sort(
+            (a, b) =>
+              b.score - a.score ||
+              Number(b.entry.pinned) - Number(a.entry.pinned) ||
+              b.entry.importance - a.entry.importance ||
+              b.entry.useCount - a.entry.useCount ||
+              (b.entry.lastUsedAt ?? 0) - (a.entry.lastUsedAt ?? 0) ||
+              b.entry.updatedAt - a.entry.updatedAt,
+          )
+          .slice(0, limit)
+          .map((item) => copy(item.entry))
+      },
+      touchUsage(memoryIds, at) {
+        const s = live()
+        for (const memoryId of memoryIds) {
+          const record = s.memories.get(memoryId)
+          if (!record) continue
+          s.memories.set(memoryId, {
+            ...record,
+            useCount: record.useCount + 1,
+            lastUsedAt: at,
+          })
+        }
       },
       confirm(memoryId) {
         const s = live()

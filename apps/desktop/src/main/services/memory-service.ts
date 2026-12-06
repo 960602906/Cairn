@@ -112,6 +112,15 @@ export interface CorrectedMemory {
   readonly supersededBy: string
 }
 
+/** `recall` 工具（M10-03）：按当前问题检索与本会话/项目相关的已确认记忆。 */
+export interface RecallMemoryParams {
+  readonly sessionId: string
+  readonly agent: RunAgentRef
+  readonly query: string
+  /** 默认 5，上限 20。 */
+  readonly limit?: number | undefined
+}
+
 export interface MemoryServiceOptions {
   /** 记忆归属校验需要会话与项目；创建项目记忆时还会查项目是否存在。 */
   readonly storage: Pick<Storage, 'sessions' | 'projects' | 'memories'>
@@ -145,6 +154,11 @@ export interface MemoryService {
    * 之后旧条不再注入；发布 `memory.accepted`（`origin: correct`）。
    */
   correct(params: CorrectMemoryParams): CorrectedMemory
+  /**
+   * 按查询检索当前会话/项目可读的已确认记忆（M10-03）；结果计入 `useCount` / `lastUsedAt`。
+   * 与 `list` 相同的范围隔离：跨项目与其他会话的条目返回不了。
+   */
+  recall(params: RecallMemoryParams): { readonly entries: MemoryEntry[] }
 }
 
 export function createMemoryService(options: MemoryServiceOptions): MemoryService {
@@ -373,6 +387,26 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
         },
       ])
       return { memoryId: newId, supersededBy: memoryId }
+    },
+
+    recall({ sessionId, agent, query, limit }) {
+      const policy = options.definition(agent)?.memory
+      if (!policy || policy.scopes.length === 0) {
+        throw new RpcError(MemoryErrorCode.Disabled, { agentId: agent.id })
+      }
+      const session = requireSession(sessionId)
+      const entries = options.storage.memories.search({
+        query,
+        sessionId,
+        projectId: session.projectId,
+        scopes: policy.scopes,
+        limit: Math.min(20, Math.max(1, limit ?? 5)),
+      })
+      options.storage.memories.touchUsage(
+        entries.map((entry) => entry.memoryId),
+        now(),
+      )
+      return { entries }
     },
 
     respond({ sessionId, memoryId, action }) {

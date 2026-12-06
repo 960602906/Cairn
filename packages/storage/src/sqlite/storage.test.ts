@@ -64,6 +64,7 @@ describe('openSqliteStorage', () => {
         '0028_scheduled-tasks',
         '0029_events-session-type-index',
         '0030_memory-completion',
+        '0031_memory-search',
       ],
     })
     storage.close()
@@ -90,6 +91,11 @@ describe('openSqliteStorage', () => {
       'mcp_servers',
       'mcp_tool_prefs',
       'memory_entries',
+      'memory_search_fts',
+      'memory_search_fts_config',
+      'memory_search_fts_data',
+      'memory_search_fts_docsize',
+      'memory_search_fts_idx',
       'permission_rules',
       'projects',
       'provider_configs',
@@ -266,6 +272,7 @@ describe('openSqliteStorage', () => {
       '0028_scheduled-tasks',
       '0029_events-session-type-index',
       '0030_memory-completion',
+      '0031_memory-search',
     ])
     expect(storage.projects.get('p1')?.enableProjectSkills).toBe(true)
     storage.close()

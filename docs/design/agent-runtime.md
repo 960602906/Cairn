@@ -741,6 +741,7 @@ interface ToolDefinition {
 - **写入流程**（M7-03）：Agent 通过内置工具 `remember` 提交 `{ scope, content }`，正文上限 2 000 字符。宿主不直接写存储，而是经 `host.memory.remember` 交给主进程：主进程按最新的 Agent 定义再校验一次范围与写入方式，`propose` 落库为 `proposed` 并发布 `memory.proposed`，`auto` 直接生效并发布 `memory.accepted`（`origin: auto`）。`never`、范围不允许或 Agent 未配置时报错，宿主把原因交给模型。
 - **纠正与遗忘**（M10-01）：新增 `forget`（按 `memoryId` 硬删除并发布 `memory.deleted`）与 `update_memory`（按 `memoryId` 更正；主进程新建同范围、同归属的 `active` 条目，旧条目标 `supersededBy` 后不再查询与注入，并发布 `memory.accepted`，`origin: correct`）。两者与 `remember` 共用闸门：`never` 不登记、无人值守只有 `auto` 可写；跨项目/会话的条目按不存在处理。只能更正已生效的条目，待确认提议仍由用户处理。
 - **自动提取**（M10-02）：每个成功的交互根轮次结束后，主进程用会话模型提取 durable 偏好、约定、约束与决定，默认走 `propose`；设置「从对话生成记忆」默认开启。每轮最多 3 条，与已有 active/proposed 近重复的条目跳过。密钥/令牌/凭据一律丢弃；敏感个人属性默认丢弃，设置「允许敏感个人属性」后才可提议。auto-fix、定时与无人值守运行不提取；`memory.write = "auto"` 且用户打开自动记忆时才直接生效。提取失败只记日志，不影响对话。
+- **检索与注入**（M10-03）：SQLite 用 FTS5 trigram 索引记忆正文，中文与中英混排按 ≥3 字符子串命中，短查询退回 LIKE；范围隔离与 `list` 相同，`proposed` 与被取代的条目不参与。每轮把用户消息作为查询：先选 core（约 2 KB，钉选与高 importance 优先），再用 recall 命中填满剩余预算（总计约 6 KB）；实际进入上下文的条目累计 `useCount` / `lastUsedAt`。模型也可用只读工具 `recall` 主动检索，结果按相关度、钉选与重要性排序。嵌入检索为可选路径，当前未接线；无嵌入时中文检索为正式支持路径。
 - **用户确认**：提议卡片浮动在输入框上方，与其他待处理事项一起显示，不阻塞当前轮；确认后发布 `memory.accepted`（`origin: propose`），忽略则删除条目并发布 `memory.rejected`。同一条目重复确认视为界面重复提交。
 - **自动写入的开关**：`auto` 必须同时满足 Agent 显式配置为 `auto` 与用户在设置中打开“允许 Agent 自动记忆”（默认关闭），否则退回 `propose`。无人值守运行没有用户可确认，`propose` 直接拒绝，只有 `auto` 能写。
 - **与项目说明、计划的边界**：计划轮（只读）隐藏 `remember`；`remember` 的类别是 `read`，真正的把关是用户在聊天里的确认，不再叠一层审批。

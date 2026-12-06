@@ -344,6 +344,21 @@ export interface ListMemoryOptions {
 }
 
 /**
+ * 记忆检索（M10-03）：按当前用户消息查相关的 `active` 条目。查询层同样带范围隔离：
+ * 给出哪个项目/会话就只能读到哪一份记忆；`scopes` 再按 Agent 声明收窄。
+ */
+export interface SearchMemoryOptions {
+  /** 用户消息或 `recall` 工具的查询；空白查询返回空数组。 */
+  readonly query: string
+  readonly sessionId?: string
+  readonly projectId?: string
+  /** 只查这些范围；省略时按归属查会话、项目与全局。 */
+  readonly scopes?: readonly MemoryScope[]
+  /** 最多返回多少条，默认 5，上限 50。 */
+  readonly limit?: number
+}
+
+/**
  * 记忆存储。查询按范围隔离：给出哪个项目/会话就只能读到哪一份记忆，跨项目的条目在查询层就不可达。
  * 被取代（`supersededBy` 有值）的条目不进入 `list` / `listAll`，也不会被注入。
  * 删除是硬删除；调用方负责写 `memory.deleted` 事件（M7-03）。
@@ -361,6 +376,16 @@ export interface MemoryStore {
   get(memoryId: string): MemoryEntryRecord | undefined
   /** 全局，加上给出的项目与会话的条目；不含被取代的条目。按会话、项目、全局排列，同一范围内按创建顺序。 */
   list(options?: ListMemoryOptions): MemoryEntryRecord[]
+  /**
+   * 按查询检索相关的 `active` 条目（M10-03）：SQLite 走 FTS5 trigram，短查询与内存实现走子串匹配；
+   * 只返回当前会话/项目与全局的条目，`proposed` 与被取代的条目不参与。结果按相关度、钉选与重要性排序。
+   */
+  search(options: SearchMemoryOptions): MemoryEntryRecord[]
+  /**
+   * 记录这些条目被注入或 `recall` 命中（M10-03）：`useCount` 加一，`lastUsedAt` 设为 `at`。
+   * 不存在的 id 忽略；不改变 `updatedAt`。
+   */
+  touchUsage(memoryIds: readonly string[], at: number): void
   /**
    * 列出全部条目（M7-04 管理界面）：不按项目或会话隔离，可按范围与状态筛选；不含被取代的条目。
    * 只给用户的管理界面使用；Agent 读取一律走 `list`。

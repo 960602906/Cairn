@@ -85,6 +85,23 @@ describe('loadSessionMemory', () => {
     expect(loadSessionMemory(storage, 's3', ['project'])?.text).toBe('## Project\n- B 项目约定')
   })
 
+  it('有查询时用检索补足 core，并累计实际注入条目的使用次数（M10-03）', () => {
+    const { storage, add } = setup()
+    add('unrelated', 'global', `很旧的无关内容 ${'y'.repeat(120)}`)
+    for (let index = 0; index < 80; index += 1) {
+      add(`filler-${index}`, 'global', `背景约定 ${index} ${'x'.repeat(100)}`)
+    }
+    add('relevant', 'global', '本轮要用的专属检索词：发布前先跑中文检查')
+
+    const loaded = loadSessionMemory(storage, 's1', ['global'], '专属检索词')
+    expect(loaded?.text).toContain('专属检索词')
+    // 旧且不相关的条目不在 core 的 2 KB 里，也没有被检索命中。
+    expect(loaded?.text).not.toContain('很旧的无关内容')
+    const relevant = storage.memories.get('relevant')!
+    expect(relevant.useCount).toBe(1)
+    expect(relevant.lastUsedAt).toBeTypeOf('number')
+  })
+
   it('会话不存在时返回 undefined', () => {
     const { storage } = setup()
     expect(loadSessionMemory(storage, 'missing', ['session'])).toBeUndefined()
