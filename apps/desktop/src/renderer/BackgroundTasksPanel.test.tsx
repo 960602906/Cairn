@@ -213,10 +213,16 @@ describe('BackgroundTasksPanel', () => {
       },
     })
     await userEvent.click(screen.getByRole('button', { name: /owner\/repo#7/ }))
-    expect(onOpenPanel).toHaveBeenCalledWith('autofix', {
-      autoFixSessionId: 's-autofix',
-      autoFixJobId: 'j1',
-    })
+    expect(onOpenPanel).toHaveBeenCalledWith(
+      'autofix',
+      expect.objectContaining({
+        autoFixSessionId: 's-autofix',
+        autoFixJobId: 'j1',
+        autoFixWatchId: 'w1',
+        autoFixRepo: 'owner/repo',
+        autoFixPrNumber: 7,
+      }),
+    )
   })
 
   it('groups attempts under one PR row', () => {
@@ -238,7 +244,7 @@ describe('BackgroundTasksPanel', () => {
     expect(screen.getAllByRole('button', { name: /第 1\/3 次/ }).length).toBeGreaterThan(0)
   })
 
-  it('ignores a group click when the latest attempt has no session yet', async () => {
+  it('opens the watch when the latest attempt has no session yet', async () => {
     const { onOpenPanel } = setup({
       view: { info: { projectPath: 'C:\\work\\demo' }, delegations: [] } as unknown as SessionView,
       autoFix: {
@@ -249,7 +255,14 @@ describe('BackgroundTasksPanel', () => {
     })
     const row = screen.getByRole('article', { name: '自动修复：owner/repo#7' })
     await userEvent.click(within(row).getAllByRole('button')[0]!)
-    expect(onOpenPanel).not.toHaveBeenCalled()
+    expect(onOpenPanel).toHaveBeenCalledWith(
+      'autofix',
+      expect.objectContaining({
+        autoFixWatchId: 'w1',
+        autoFixRepo: 'owner/repo',
+        autoFixPrNumber: 7,
+      }),
+    )
   })
 
   it('uses branch fallback labels and guards rows without a session id', async () => {
@@ -306,15 +319,23 @@ describe('BackgroundTasksPanel', () => {
     fireEvent.click(nested)
     expect(onOpenPanel).not.toHaveBeenCalled()
     await user.click(within(row).getAllByRole('button')[0]!)
-    expect(onOpenPanel).toHaveBeenCalledWith('autofix', {
-      autoFixSessionId: 's2',
-      autoFixJobId: 'j2',
-    })
+    expect(onOpenPanel).toHaveBeenCalledWith(
+      'autofix',
+      expect.objectContaining({
+        autoFixSessionId: 's2',
+        autoFixJobId: 'j2',
+        autoFixWatchId: 'w-git',
+        autoFixRepo: 'private-repo',
+      }),
+    )
     await user.click(within(row).getByRole('button', { name: /第 2\/2 次 · 已推送/ }))
-    expect(onOpenPanel).toHaveBeenLastCalledWith('autofix', {
-      autoFixSessionId: 's2',
-      autoFixJobId: 'j2',
-    })
+    expect(onOpenPanel).toHaveBeenLastCalledWith(
+      'autofix',
+      expect.objectContaining({
+        autoFixSessionId: 's2',
+        autoFixJobId: 'j2',
+      }),
+    )
   })
 
   it('collapses nested attempts from the chevron', async () => {
@@ -526,6 +547,50 @@ describe('BackgroundTasksPanel', () => {
     expect(screen.getByText('private-repo:feat/ssh')).toBeTruthy()
   })
 
+  it('opens branch auto-fix watches without session or pr number', async () => {
+    const user = userEvent.setup()
+    const { onOpenPanel } = setup({
+      view: {
+        info: { projectPath: 'C:\\work\\priv' },
+        delegations: [],
+      } as unknown as SessionView,
+      autoFix: {
+        paused: false,
+        watches: [
+          {
+            watchId: 'w-git',
+            repo: 'private-repo',
+            branch: 'feat/ssh',
+            forge: 'git',
+            projectPath: 'C:\\work\\priv',
+            triggers: ['conflict'],
+            maxAttempts: 3,
+            enabled: true,
+            attempts: 0,
+            createdAt: 1_000,
+          },
+        ],
+        jobs: [
+          {
+            jobId: 'j-git',
+            watchId: 'w-git',
+            trigger: 'conflict',
+            signature: 'sig',
+            status: 'queued',
+            attempt: 1,
+            createdAt: 1_000,
+            updatedAt: 2_000,
+          },
+        ],
+      },
+    })
+    await user.click(screen.getByText('private-repo:feat/ssh'))
+    expect(onOpenPanel).toHaveBeenCalledWith('autofix', {
+      autoFixWatchId: 'w-git',
+      autoFixRepo: 'private-repo',
+    })
+  })
+
   it('handles backgroundTaskTitle fallbacks, stderr styling, and multi-item sorting', async () => {
     expect(
       backgroundTaskTitle({
@@ -655,5 +720,34 @@ describe('BackgroundTasksPanel', () => {
     })
     await userEvent.click(screen.getAllByRole('button', { name: '查看输出' })[0]!)
     expect(screen.getByText('err-line').className).toContain('text-danger')
+  })
+
+  it('handles auto-fix group rows whose watch was removed', async () => {
+    const { onOpenPanel } = setup({
+      view: { info: { projectPath: undefined }, delegations: [] } as unknown as SessionView,
+      autoFix: {
+        paused: false,
+        watches: [],
+        jobs: [
+          {
+            jobId: 'j-with-session',
+            watchId: 'w-orphan',
+            sessionId: 's1',
+            trigger: 'ci',
+            signature: 'sig',
+            status: 'running',
+            attempt: 1,
+            createdAt: 1,
+            updatedAt: 2,
+          },
+        ],
+      },
+    })
+    const row = screen.getByRole('article', { name: '自动修复：w-orphan' })
+    await userEvent.click(within(row).getAllByRole('button')[0]!)
+    expect(onOpenPanel).toHaveBeenCalledWith('autofix', {
+      autoFixSessionId: 's1',
+      autoFixJobId: 'j-with-session',
+    })
   })
 })

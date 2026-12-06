@@ -18,7 +18,7 @@ import { MemoryProposalList } from './MemoryProposalCard.js'
 import { QuestionList } from './QuestionCard.js'
 import { TurnRail } from './Checkpoints.js'
 import { Composer } from './Composer.js'
-import { pickAutoFixSessionId } from './AutoFixPanel.js'
+import { resolveAutoFixPanelSelection } from './auto-fix-handoff.js'
 import { pickDelegationRunId } from './DelegationPanel.js'
 import { totals, turnEntries, type FileDiffMode } from './file-changes.js'
 import { FindBar } from './FindBar.js'
@@ -117,6 +117,9 @@ export function ChatPanel({
   const [selectedRunId, setSelectedRunId] = useState<string | undefined>()
   const [selectedAutoFixSessionId, setSelectedAutoFixSessionId] = useState<string | undefined>()
   const [selectedAutoFixJobId, setSelectedAutoFixJobId] = useState<string | undefined>()
+  const [selectedAutoFixWatchId, setSelectedAutoFixWatchId] = useState<string | undefined>()
+  const [selectedAutoFixRepo, setSelectedAutoFixRepo] = useState<string | undefined>()
+  const [selectedAutoFixPrNumber, setSelectedAutoFixPrNumber] = useState<number | undefined>()
   const [selectedChangeSetSessionId, setSelectedChangeSetSessionId] = useState<string | undefined>()
   const autofixJobs = useSessionStore((s) => s.autofix?.jobs)
   /** 从消息里的路径打开文件时要定位的行号；按路径记住，换标签时仍生效。 */
@@ -176,12 +179,12 @@ export function ChatPanel({
         setSelectedRunId((current) => pickDelegationRunId(delegations, target?.runId ?? current))
       }
       if (next === 'autofix') {
-        const sessionId = pickAutoFixSessionId(autofixJobs, {
-          sessionId: target?.autoFixSessionId,
-          jobId: target?.autoFixJobId,
-        })
-        setSelectedAutoFixSessionId(sessionId)
-        setSelectedAutoFixJobId(target?.autoFixJobId)
+        const nextSelection = resolveAutoFixPanelSelection(autofixJobs, target)
+        setSelectedAutoFixWatchId(nextSelection.watchId)
+        setSelectedAutoFixRepo(nextSelection.repo)
+        setSelectedAutoFixPrNumber(nextSelection.prNumber)
+        setSelectedAutoFixSessionId(nextSelection.sessionId)
+        setSelectedAutoFixJobId(nextSelection.jobId)
       }
       if (next === 'result') setStructuredPayload(target?.structuredPayload)
       activateTab(next)
@@ -356,6 +359,9 @@ export function ChatPanel({
     setSelectedRunId(undefined)
     setSelectedAutoFixSessionId(undefined)
     setSelectedAutoFixJobId(undefined)
+    setSelectedAutoFixWatchId(undefined)
+    setSelectedAutoFixRepo(undefined)
+    setSelectedAutoFixPrNumber(undefined)
     setSelectedChangeSetSessionId(undefined)
     setStructuredPayload(undefined)
     setFileModes({})
@@ -563,6 +569,26 @@ export function ChatPanel({
                   openPanel('diff', changeSetId === undefined ? {} : { changeSetId })
                 }
                 onOpenPlan={(planId) => openPanel('plan', { planId })}
+                onOpenAutoFix={(target) =>
+                  openPanel('autofix', {
+                    autoFixRepo: target.repo,
+                    autoFixPrNumber: target.prNumber,
+                    autoFixWatchId: target.watchId,
+                    autoFixJobId: target.jobId,
+                    autoFixSessionId: target.sessionId,
+                  })
+                }
+                autoFixSidebar={
+                  panel === 'autofix' && panelOpen
+                    ? {
+                        watchId: selectedAutoFixWatchId,
+                        jobId: selectedAutoFixJobId,
+                        sessionId: selectedAutoFixSessionId,
+                        repo: selectedAutoFixRepo,
+                        prNumber: selectedAutoFixPrNumber,
+                      }
+                    : undefined
+                }
                 onOpenRun={(runId) => openPanel('delegation', { runId })}
                 onOpenGoal={() => openPanel('goal')}
                 onOpenFile={openFile}
@@ -654,6 +680,9 @@ export function ChatPanel({
           selectedRunId={selectedRunId}
           selectedAutoFixSessionId={selectedAutoFixSessionId}
           selectedAutoFixJobId={selectedAutoFixJobId}
+          selectedAutoFixWatchId={selectedAutoFixWatchId}
+          selectedAutoFixRepo={selectedAutoFixRepo}
+          selectedAutoFixPrNumber={selectedAutoFixPrNumber}
           selectedChangeSetSessionId={selectedChangeSetSessionId}
           structuredPayload={structuredPayload}
           onSelectChangeSet={setSelectedChangeSetId}

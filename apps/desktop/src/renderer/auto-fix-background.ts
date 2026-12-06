@@ -1,5 +1,7 @@
 import type { AutoFixJob, PullRequestWatch } from '@cairn/protocol'
 
+export type AutoFixDisplayStatus = AutoFixJob['status'] | 'watching' | 'watch_stopped'
+
 export const autoFixJobRunning = (status: AutoFixJob['status']) =>
   status === 'queued' || status === 'running' || status === 'pushed'
 
@@ -13,6 +15,16 @@ export interface AutoFixWatchGroup {
   readonly startedAt: number
   readonly endedAt: number | undefined
   readonly durationMs: number | undefined
+}
+
+export function autoFixTone(status: AutoFixDisplayStatus): string {
+  if (status === 'watch_stopped') return 'bg-sunk text-fg2'
+  if (status === 'watching') return 'bg-sunk2 text-muted'
+  if (status === 'passed') return 'bg-ok-soft text-ok'
+  if (status === 'gave_up' || status === 'failed') return 'bg-danger-soft text-danger'
+  if (status === 'cancelled') return 'bg-sunk text-fg2'
+  if (status === 'queued') return 'bg-sunk2 text-muted'
+  return 'bg-accent-soft text-accent'
 }
 
 export function watchTitle(watch: PullRequestWatch | undefined, watchId: string): string {
@@ -105,10 +117,36 @@ export function groupAutoFixJobs(
   return splitAutoFixGroups(buildAutoFixWatchGroups(byWatch, watches))
 }
 
+export function pickLatestJobForWatch(
+  jobs: readonly AutoFixJob[],
+  watchId: string,
+): AutoFixJob | undefined {
+  let latest: AutoFixJob | undefined
+  for (const job of jobs) {
+    if (job.watchId !== watchId) continue
+    if (
+      latest === undefined ||
+      job.attempt > latest.attempt ||
+      (job.attempt === latest.attempt && job.updatedAt > latest.updatedAt)
+    ) {
+      latest = job
+    }
+  }
+  return latest
+}
+
 export function pickAutoFixJob(
   jobs: readonly AutoFixJob[],
-  preferred?: { readonly sessionId?: string | undefined; readonly jobId?: string | undefined },
+  preferred?: {
+    readonly sessionId?: string | undefined
+    readonly jobId?: string | undefined
+    readonly watchId?: string | undefined
+  },
 ): AutoFixJob | undefined {
+  if (preferred?.watchId !== undefined) {
+    const match = pickLatestJobForWatch(jobs, preferred.watchId)
+    if (match) return match
+  }
   if (jobs.length === 0) return undefined
   if (preferred?.jobId !== undefined) {
     const match = jobs.find((job) => job.jobId === preferred.jobId)

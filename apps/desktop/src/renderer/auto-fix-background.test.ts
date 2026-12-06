@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest'
 import type { AutoFixJob, PullRequestWatch } from '@cairn/protocol'
 import {
   autoFixJobRunning,
+  autoFixTone,
   groupAutoFixJobs,
   groupAutoFixJobsForActivity,
   pickAutoFixJob,
+  pickLatestJobForWatch,
   watchTitle,
 } from './auto-fix-background.js'
 
@@ -30,6 +32,20 @@ const job = (
   createdAt: patch.attempt * 1_000,
   updatedAt: patch.attempt * 1_000 + 500,
   ...patch,
+})
+
+describe('autoFixTone', () => {
+  it('maps display statuses to badge classes', () => {
+    expect(autoFixTone('watch_stopped')).toContain('bg-sunk')
+    expect(autoFixTone('watching')).toContain('bg-sunk2')
+    expect(autoFixTone('passed')).toContain('bg-ok-soft')
+    expect(autoFixTone('failed')).toContain('bg-danger-soft')
+    expect(autoFixTone('gave_up')).toContain('bg-danger-soft')
+    expect(autoFixTone('cancelled')).toContain('bg-sunk')
+    expect(autoFixTone('queued')).toContain('bg-sunk2')
+    expect(autoFixTone('running')).toContain('bg-accent-soft')
+    expect(autoFixTone('pushed')).toContain('bg-accent-soft')
+  })
 })
 
 describe('watchTitle', () => {
@@ -171,12 +187,28 @@ describe('groupAutoFixJobsForActivity', () => {
   })
 })
 
+describe('pickLatestJobForWatch', () => {
+  it('returns the highest attempt or newest updatedAt for a watch', () => {
+    const jobs = [
+      { ...job({ jobId: 'j2', watchId: 'w1', attempt: 2, status: 'running' }), updatedAt: 10 },
+      job({ jobId: 'j1', watchId: 'w1', attempt: 1, status: 'passed' }),
+      { ...job({ jobId: 'j2-newer', watchId: 'w1', attempt: 2, status: 'pushed' }), updatedAt: 20 },
+      { ...job({ jobId: 'j2-older', watchId: 'w1', attempt: 2, status: 'failed' }), updatedAt: 5 },
+      job({ jobId: 'j3', watchId: 'w2', attempt: 1, status: 'queued' }),
+    ]
+    expect(pickLatestJobForWatch(jobs, 'w1')?.jobId).toBe('j2-newer')
+    expect(pickLatestJobForWatch(jobs, 'missing')).toBeUndefined()
+  })
+})
+
 describe('pickAutoFixJob', () => {
-  it('prefers job id then session id and falls back to the newest row', () => {
+  it('prefers watch id, then job id, then session id and falls back to the newest row', () => {
     const jobs = [
       job({ jobId: 'j1', attempt: 1, status: 'passed' }),
       job({ jobId: 'j2', attempt: 2, status: 'pushed' }),
     ]
+    expect(pickAutoFixJob(jobs, { watchId: 'w1' })?.jobId).toBe('j2')
+    expect(pickAutoFixJob(jobs, { watchId: 'missing', jobId: 'j1' })?.jobId).toBe('j1')
     expect(pickAutoFixJob(jobs, { jobId: 'j1' })?.jobId).toBe('j1')
     expect(pickAutoFixJob(jobs, { jobId: 'missing', sessionId: 's-fix-2' })?.jobId).toBe('j2')
     expect(pickAutoFixJob(jobs, { jobId: 'missing', sessionId: 'missing' })?.jobId).toBe('j1')
