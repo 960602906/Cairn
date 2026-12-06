@@ -361,13 +361,44 @@ export interface PlanView {
   readonly turnId?: string
 }
 
-/** 最近一份还在等用户决定的计划；没有时返回 undefined。 */
-export function proposedPlan(view: SessionView): PlanView | undefined {
-  for (let index = view.plans.length - 1; index >= 0; index -= 1) {
-    const plan = view.plans[index]
+function latestProposedPlan(plans: readonly PlanView[]): PlanView | undefined {
+  for (let index = plans.length - 1; index >= 0; index -= 1) {
+    const plan = plans[index]
     if (plan?.status === 'proposed') return plan
   }
   return undefined
+}
+
+/** 最近一份还在等用户决定的计划；没有时返回 undefined。 */
+export function proposedPlan(view: SessionView): PlanView | undefined {
+  return latestProposedPlan(view.plans)
+}
+
+/**
+ * 消息流里只保留仍需用户看见的计划卡片：已被新一轮待审计划取代的旧稿（含重规划后的
+ * rejected）不再单独占一行，避免中途插入反馈后出现两张计划卡。
+ */
+export function plansForMessageStream(plans: readonly PlanView[]): readonly PlanView[] {
+  const latestProposedIndex = plans.findLastIndex((plan) => plan.status === 'proposed')
+  return plans.filter((plan, index) => {
+    if (plan.status === 'proposed') return index === latestProposedIndex
+    if (plan.status === 'rejected' && latestProposedIndex > index) return false
+    return true
+  })
+}
+
+/** 计划侧栏当前应展示的计划：选中项若已被重规划取代则跟到最新的待审计划。 */
+export function resolvePlanPanelPlan(
+  plans: readonly PlanView[],
+  selectedPlanId: string | undefined,
+): PlanView | undefined {
+  if (plans.length === 0) return undefined
+  const pending = latestProposedPlan(plans)
+  const selected =
+    selectedPlanId === undefined ? undefined : plans.find((plan) => plan.planId === selectedPlanId)
+  if (selected?.status === 'rejected' && pending !== undefined) return pending
+  if (selected !== undefined) return selected
+  return pending ?? plans.at(-1)
 }
 
 /** 最近一份已批准的计划。后面又提出或放弃的计划不会把它盖掉。 */

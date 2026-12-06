@@ -8,7 +8,7 @@
 import { ChevronRight, FileDiff, ListTodo } from 'lucide-react'
 import { useEffect, useRef, useState, type ComponentType } from 'react'
 import { useTranslation } from 'react-i18next'
-import { planProgressSteps, type SessionView } from '@cairn/core'
+import { planProgressSteps, resolvePlanPanelPlan, type SessionView } from '@cairn/core'
 import type { ChangeSetSummary, ProjectSummary, SessionStatus } from '@cairn/protocol'
 import { BackgroundTasksPanel } from './BackgroundTasksPanel.js'
 import { ArtifactsPanel } from './ArtifactsPanel.js'
@@ -21,7 +21,7 @@ import { MemoryPanel } from './MemoryPanel.js'
 import { ChangeCounts } from './DiffCard.js'
 import { SessionChangesPanel } from './FileChanges.js'
 import { FileTreeBrowser } from './FileTreeBrowser.js'
-import { PlanDetails } from './PlanCard.js'
+import { PlanDetails, planInProgress } from './PlanCard.js'
 import { SessionBriefPanel } from './SessionBrief.js'
 import { StructuredResultPanel } from './StructuredResultPanel.js'
 import type { StructuredPayload } from './StructuredReviewResult.js'
@@ -285,15 +285,21 @@ function BriefPanel({ sessionId }: SessionPanelContext) {
 function PlanPanel({ view, selectedPlanId, status }: SessionPanelContext) {
   const { t } = useTranslation('session')
   const plans = view?.plans ?? []
-  const plan = plans.find((item) => item.planId === selectedPlanId) ?? plans.at(-1)
+  const plan = resolvePlanPanelPlan(plans, selectedPlanId)
+  const steps = view && plan ? planProgressSteps(view, plan) : undefined
+  const running =
+    plan !== undefined &&
+    status === 'running' &&
+    plan.status === 'approved' &&
+    planInProgress(plan, steps ?? plan.steps)
   return (
     <div className="h-full overflow-y-auto">
       {plan ? (
         <PlanDetails
           key={plan.planId}
           plan={plan}
-          {...(view ? { steps: planProgressSteps(view, plan) } : {})}
-          running={status === 'running'}
+          {...(steps ? { steps } : {})}
+          running={running}
         />
       ) : (
         <PanelEmpty icon={<ListTodo />}>{t('sidePanel.emptyPlan')}</PanelEmpty>

@@ -9,8 +9,10 @@ import {
   MAX_LIVE_TOOL_OUTPUT_CHARS,
   openGoal,
   planProgressSteps,
+  plansForMessageStream,
   progressTaskList,
   proposedPlan,
+  resolvePlanPanelPlan,
   reduceSession,
   reduceSessionEvents,
   rootRun,
@@ -1289,6 +1291,54 @@ describe('reduceSession：计划（M3-05）', () => {
       ev('plan.proposed', { planId: 'pl2', content: doc }),
     ])
     expect(proposedPlan(view)?.planId).toBe('pl2')
+  })
+
+  it('plansForMessageStream 只保留最新待审计划，隐藏已被取代的旧稿', () => {
+    const proposed1 = {
+      planId: 'pl1',
+      content: doc,
+      steps: [],
+      status: 'proposed' as const,
+      seq: 1,
+      runId: 'r1',
+    }
+    const rejected = {
+      ...proposed1,
+      planId: 'pl1',
+      status: 'rejected' as const,
+      feedback: '跨平台也要考虑进去哦。',
+    }
+    const proposed2 = { ...proposed1, planId: 'pl2', seq: 2 }
+    const approved = {
+      ...proposed1,
+      planId: 'pl0',
+      status: 'approved' as const,
+    }
+    expect(plansForMessageStream([proposed1, proposed2])).toEqual([proposed2])
+    expect(plansForMessageStream([rejected, proposed2])).toEqual([proposed2])
+    expect(plansForMessageStream([approved, rejected, proposed2])).toEqual([approved, proposed2])
+  })
+
+  it('resolvePlanPanelPlan 在重规划后跟到新的待审计划', () => {
+    const rejected = {
+      planId: 'pl1',
+      content: doc,
+      steps: [],
+      status: 'rejected' as const,
+      seq: 2,
+      runId: 'r1',
+      feedback: '跨平台也要考虑进去哦。',
+    }
+    const proposed2 = {
+      planId: 'pl2',
+      content: doc,
+      steps: [],
+      status: 'proposed' as const,
+      seq: 3,
+      runId: 'r1',
+    }
+    expect(resolvePlanPanelPlan([rejected, proposed2], 'pl1')?.planId).toBe('pl2')
+    expect(resolvePlanPanelPlan([rejected, proposed2], 'pl2')?.planId).toBe('pl2')
   })
 
   it('修订保留同 id 步骤的说明', () => {

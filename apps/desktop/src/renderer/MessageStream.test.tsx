@@ -3171,6 +3171,24 @@ describe('目标续轮与结束卡（ADR-0047）', () => {
     markdown: '## 计划\n\n先重排入口',
   }
 
+  it('中途插入计划反馈后消息流只显示一份待审计划卡', () => {
+    const revised = { ...planContent, goal: '内嵌终端面板（跨平台）' }
+    const stream = reduceSessionEvents(createSessionView('s1'), [
+      ...START,
+      ev(5, 'plan.proposed', { planId: 'pl1', content: planContent }),
+      ev(6, 'turn.completed', { durationMs: 10 }),
+      ev(7, 'message.user', { messageId: 'u2', content: text('跨平台也要考虑进去哦。') }, 't2'),
+      ev(8, 'plan.rejected', { planId: 'pl1', feedback: '跨平台也要考虑进去哦。' }),
+      ev(9, 'plan.proposed', { planId: 'pl2', content: revised }, 't2'),
+      ev(10, 'turn.completed', { durationMs: 10 }, 't2'),
+    ])
+    renderGoal(stream)
+    expect(screen.getByText('内嵌终端面板（跨平台）')).toBeTruthy()
+    expect(screen.queryByText('整理设置页')).toBeNull()
+    expect(screen.getAllByText('计划').length).toBe(1)
+    expect(screen.getByText('跨平台也要考虑进去哦。')).toBeTruthy()
+  })
+
   it('计划批准后只保留计划卡片，不显示冗长的执行指令气泡', () => {
     const kickoff = `已批准此计划，请立即开始执行。先调用 update_plan_step 把第一步（a）标记为 in_progress\n\n${planContent.markdown}`
     const stream = reduceSessionEvents(createSessionView('s1'), [

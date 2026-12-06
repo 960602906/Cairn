@@ -18,6 +18,7 @@ import { useTranslation } from 'react-i18next'
 import {
   goalUsage,
   planProgressSteps,
+  plansForMessageStream,
   rootRun,
   type GoalView,
   type LiveMessageView,
@@ -659,10 +660,10 @@ export function MessageStream({
     () => (view ? restoresByMessage(view) : NO_RESTORES),
     [viewRestores, viewMessages],
   )
-  const viewPlans = useMemo(
-    () => scopeItemsByRun(view?.plans, scopedRunId),
-    [view?.plans, scopedRunId],
-  )
+  const viewPlans = useMemo(() => {
+    const scoped = scopeItemsByRun(view?.plans, scopedRunId)
+    return scopedRunId === undefined ? plansForMessageStream(scoped) : scoped
+  }, [view?.plans, scopedRunId])
   const viewLoops = useMemo(
     () => scopeItemsByRun(view?.reviewLoops, scopedRunId),
     [view?.reviewLoops, scopedRunId],

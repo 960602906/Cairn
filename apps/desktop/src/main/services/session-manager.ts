@@ -979,6 +979,21 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         })
       }
     }
+    // 计划模式里中途再发一轮时，先把仍在待审的旧计划标为重规划，避免事件日志里叠两份 proposed。
+    if (mode === 'plan' && flags.planKickoff !== true) {
+      const pending = proposedPlan(view)
+      if (pending) {
+        const feedback = promptPlainText(typed).trim()
+        batch.push({
+          ...header(sessionId, root?.runId ?? sessionId),
+          type: 'plan.rejected',
+          payload: {
+            planId: pending.planId,
+            ...(feedback.length > 0 ? { feedback } : {}),
+          },
+        })
+      }
+    }
     batch.push({
       ...header(sessionId, runId),
       type: 'message.user',
@@ -2079,6 +2094,10 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       }
       await Promise.all(all.map((slot) => slot.gone))
     },
+  }
+
+  function promptPlainText(content: readonly ContentPart[]): string {
+    return content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('')
   }
 
   function requirePendingPlan(sessionId: string, planId: string) {

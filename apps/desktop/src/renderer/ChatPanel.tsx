@@ -338,6 +338,19 @@ export function ChatPanel({
   }, [docked])
 
   useEffect(() => {
+    if (!view || panel !== 'plan' || selectedPlanId === undefined) return
+    const selected = view.plans.find((plan) => plan.planId === selectedPlanId)
+    const pending = proposedPlan(view)
+    if (
+      selected?.status === 'rejected' &&
+      pending !== undefined &&
+      pending.planId !== selectedPlanId
+    ) {
+      setSelectedPlanId(pending.planId)
+    }
+  }, [view, panel, selectedPlanId])
+
+  useEffect(() => {
     setSelectedPlanId(undefined)
     setSelectedChangeSetId(undefined)
     setSelectedRunId(undefined)
