@@ -85,6 +85,16 @@ export function MemoryEntryCard({
     }
   }
 
+  /** AGENTS.md 建议（M10 可选收尾）：只复制一条 Markdown 列表项，不直接改项目文件。 */
+  const suggestAgentsMd = async () => {
+    try {
+      await navigator.clipboard.writeText(`- ${entry.content}`)
+      setMessage(t('memory.manage.suggestAgentsMdDone'))
+    } catch {
+      setMessage(t('memory.manage.suggestAgentsMdFailed'))
+    }
+  }
+
   return (
     <article aria-label={entry.content} className="rounded-card bg-raise p-3.5 shadow-1">
       <header className="flex items-center gap-2">
@@ -186,6 +196,16 @@ export function MemoryEntryCard({
             </button>
           )}
         </>
+      )}
+
+      {entry.scope === 'project' && entry.status === 'active' && (
+        <button
+          type="button"
+          className="mt-1.5 block text-note text-accent hover:underline"
+          onClick={() => void suggestAgentsMd()}
+        >
+          {t('memory.manage.suggestAgentsMd')}
+        </button>
       )}
 
       {message !== undefined && (
