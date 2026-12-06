@@ -485,7 +485,13 @@ describe('Composer /goal', () => {
           skills: [],
           tools: [],
           history: { messages: 0, tokens: 0, preview: [] },
-          memory: { ids: ['mem-1'], entries: 1, dropped: 2, truncated: true },
+          memory: {
+            ids: ['mem-1'],
+            entries: 1,
+            dropped: 2,
+            truncated: true,
+            items: [{ memoryId: 'mem-1', scope: 'project', content: '提交信息用中文' }],
+          },
         },
       ],
       settings: { projectPath: '/w', workspacePath: '/w', permissionRules: [] },
@@ -494,6 +500,7 @@ describe('Composer /goal', () => {
     renderComposer(undefined, {}, undefined, 'idle', inspection)
     await user.type(input(), '/context{Enter}')
     expect(await screen.findByText('本轮注入的记忆')).toBeTruthy()
+    expect(screen.getByText('提交信息用中文')).toBeTruthy()
     expect(screen.getByText('mem-1')).toBeTruthy()
     expect(screen.getByText(/1 条进入上下文/)).toBeTruthy()
     expect(screen.getByText(/2 条因记忆预算被裁剪/)).toBeTruthy()

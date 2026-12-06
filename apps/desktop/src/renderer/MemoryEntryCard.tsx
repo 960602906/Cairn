@@ -5,10 +5,11 @@
  * - 删除要二次确认；会话面板里传入 `sessionId`，删除后该会话里的提议卡片会一起消失。
  * - 来源显示写入它的 Agent 与时间；没有来源（早期条目或手工写入）时显示时间。
  */
-import { Pencil, Pin, PinOff, Trash2 } from 'lucide-react'
+import { FileText, Pencil, Pin, PinOff, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { MemoryEntry } from '@cairn/protocol'
+import { MemoryImportance, MemorySpine } from './memory-visuals.js'
 import { useSessionStore } from './store-context.js'
 import { Button, ConfirmDialog, cn } from './ui/index.js'
 
@@ -41,11 +42,19 @@ export function MemoryEntryCard({
   const collapsible =
     entry.content.length > COLLAPSED_LENGTH || entry.content.split('\n').length > COLLAPSED_LINES
   const hidden = collapsible && !expanded
-  const time = new Date(entry.updatedAt).toLocaleString(i18n.language)
-  const source =
-    entry.sourceAgentId === undefined
-      ? t('memory.manage.sourceUnknown', { time })
-      : t('memory.manage.source', { agent: entry.sourceAgentId, time })
+  const time = new Date(entry.updatedAt).toLocaleDateString(i18n.language, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  })
+  const origin =
+    entry.sourceAgentId ??
+    (entry.source === 'user'
+      ? t('memory.manage.sourceUser')
+      : entry.source === 'extract' || entry.source === 'compaction_extract'
+        ? t('memory.manage.sourceExtract')
+        : t('memory.manage.sourceUnknownName'))
+  const proposed = entry.status === 'proposed'
 
   const save = async () => {
     const content = draft.trim()
@@ -96,61 +105,82 @@ export function MemoryEntryCard({
   }
 
   return (
-    <article aria-label={entry.content} className="rounded-card bg-raise p-3.5 shadow-1">
-      <header className="flex items-center gap-2">
-        <span
-          className={cn(
-            'rounded-item px-1.5 py-0.5 text-note font-medium',
-            entry.status === 'active' ? 'bg-ok-soft text-ok' : 'bg-warn-soft text-warn',
-          )}
-        >
-          {entry.status === 'active' ? t('memory.manage.active') : t('memory.manage.proposed')}
-        </span>
-        <span className="min-w-0 flex-1 truncate text-note text-muted" title={source}>
-          {source}
+    <article
+      aria-label={entry.content}
+      className={cn(
+        'group relative rounded-card bg-raise py-3.5 pr-3.5 pl-6 shadow-raise transition-shadow',
+        proposed && 'border border-dashed border-hair2 shadow-none',
+      )}
+      style={
+        entry.pinned
+          ? {
+              background:
+                'linear-gradient(90deg, var(--accent-soft), transparent 30%), var(--raise)',
+            }
+          : undefined
+      }
+    >
+      <MemorySpine scope={entry.scope} className="absolute top-3.5 bottom-3.5 left-0" />
+      <header className="flex min-h-5 items-center gap-2">
+        <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] text-muted">
+          <MemorySpine scope={entry.scope} className="h-3 w-[2px]" />
+          {t(`memory.scope.${entry.scope}`)}
         </span>
         {entry.pinned && (
-          <span className="rounded-item bg-accent-soft px-1.5 py-0.5 text-note font-medium text-accent">
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-[5px] bg-accent-soft px-1.5 py-0.5 text-[10px] text-accent">
+            <Pin aria-hidden className="size-2.5" />
             {t('memory.manage.pinned')}
           </span>
         )}
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={entry.pinned ? t('memory.manage.unpin') : t('memory.manage.pin')}
-          title={entry.pinned ? t('memory.manage.unpin') : t('memory.manage.pin')}
-          aria-pressed={entry.pinned}
-          disabled={busy}
-          onClick={() => void togglePin()}
+        <span
+          className={cn(
+            'inline-flex shrink-0 items-center gap-1.5 text-[11px] text-muted',
+            proposed && 'text-warn',
+          )}
         >
-          {entry.pinned ? <PinOff /> : <Pin />}
-        </Button>
-        {editable && !editing && (
+          <i aria-hidden className={cn('size-1.5 rounded-full', proposed ? 'bg-warn' : 'bg-ok')} />
+          {proposed ? t('memory.manage.proposed') : t('memory.manage.active')}
+        </span>
+        <div className="ml-auto flex items-center gap-0.5 opacity-[0.55] transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label={t('memory.manage.edit')}
-            title={t('memory.manage.edit')}
+            aria-label={entry.pinned ? t('memory.manage.unpin') : t('memory.manage.pin')}
+            title={entry.pinned ? t('memory.manage.unpin') : t('memory.manage.pin')}
+            aria-pressed={entry.pinned}
             disabled={busy}
-            onClick={() => {
-              setDraft(entry.content)
-              setEditing(true)
-              setMessage(undefined)
-            }}
+            className={cn(entry.pinned && 'text-accent')}
+            onClick={() => void togglePin()}
           >
-            <Pencil />
+            {entry.pinned ? <PinOff /> : <Pin />}
           </Button>
-        )}
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={t('memory.manage.delete')}
-          title={t('memory.manage.delete')}
-          disabled={busy}
-          onClick={() => setConfirming(true)}
-        >
-          <Trash2 />
-        </Button>
+          {editable && !editing && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={t('memory.manage.edit')}
+              title={t('memory.manage.edit')}
+              disabled={busy}
+              onClick={() => {
+                setDraft(entry.content)
+                setEditing(true)
+                setMessage(undefined)
+              }}
+            >
+              <Pencil />
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={t('memory.manage.delete')}
+            title={t('memory.manage.delete')}
+            disabled={busy}
+            onClick={() => setConfirming(true)}
+          >
+            <Trash2 />
+          </Button>
+        </div>
       </header>
 
       {editing ? (
@@ -179,7 +209,7 @@ export function MemoryEntryCard({
         <>
           <p
             className={cn(
-              'mt-2 whitespace-pre-wrap text-ui leading-relaxed text-fg',
+              'mt-2 whitespace-pre-wrap text-[14px] leading-[1.72] text-fg',
               hidden && 'line-clamp-4',
             )}
           >
@@ -195,15 +225,35 @@ export function MemoryEntryCard({
               {expanded ? t('memory.manage.collapse') : t('memory.manage.expand')}
             </button>
           )}
+          <footer className="mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10.5px] text-faint">
+            <span className="max-w-[16rem] truncate" title={origin}>
+              {origin}
+            </span>
+            <i aria-hidden className="size-0.5 rounded-full bg-faint opacity-60" />
+            <span>{time}</span>
+            {entry.useCount > 0 && (
+              <>
+                <i aria-hidden className="size-0.5 rounded-full bg-faint opacity-60" />
+                <span>{t('memory.manage.used', { count: entry.useCount })}</span>
+              </>
+            )}
+            {!proposed && (
+              <>
+                <i aria-hidden className="size-0.5 rounded-full bg-faint opacity-60" />
+                <MemoryImportance value={entry.importance} />
+              </>
+            )}
+          </footer>
         </>
       )}
 
       {entry.scope === 'project' && entry.status === 'active' && (
         <button
           type="button"
-          className="mt-1.5 block text-note text-accent hover:underline"
+          className="mt-2 inline-flex items-center gap-1 text-[11px] text-muted hover:text-accent"
           onClick={() => void suggestAgentsMd()}
         >
+          <FileText aria-hidden className="size-3" />
           {t('memory.manage.suggestAgentsMd')}
         </button>
       )}

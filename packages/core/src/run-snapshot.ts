@@ -11,6 +11,7 @@ import {
   type RunSnapshotSection,
   type RunSnapshotSkill,
   type RunSnapshotTool,
+  type MemoryScope,
 } from '@cairn/protocol'
 import { estimateTokens } from './context-budget.js'
 import type { RuntimeToolSpec } from './runtime.js'
@@ -49,6 +50,13 @@ export interface BuildRunSnapshotInput {
     readonly entries: number
     readonly dropped: number
     readonly truncated: boolean
+    readonly items?:
+      | readonly {
+          readonly memoryId: string
+          readonly scope: MemoryScope
+          readonly content: string
+        }[]
+      | undefined
   }
   readonly history: readonly CanonicalMessage[]
   readonly compaction?: SnapshotCompaction
@@ -217,6 +225,9 @@ export function buildRunSnapshot(input: BuildRunSnapshotInput): RunSnapshotInput
             entries: input.memory.entries,
             dropped: input.memory.dropped,
             truncated: input.memory.truncated,
+            ...(input.memory.items === undefined
+              ? {}
+              : { items: input.memory.items.map((item) => ({ ...item })) }),
           },
         }),
     tools,

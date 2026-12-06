@@ -6,6 +6,7 @@ import { translateError } from '@cairn/i18n'
 import type { ModelRef } from '@cairn/protocol'
 import { contextBreakdown, latestSnapshot } from '../context-breakdown.js'
 import { formatCompactTokens } from '../format.js'
+import { MemorySpine } from '../memory-visuals.js'
 import { inspectionKey } from '../session-store.js'
 import { useSessionStore } from '../store-context.js'
 import { cn, Popover, PopoverContent, PopoverTitle, PopoverTrigger, Tooltip } from '../ui/index.js'
@@ -133,7 +134,19 @@ export function ContextUsage({
                   ? ` ${t('composer.context.memoryDropped', { dropped: snapshot.memory.dropped })}`
                   : ''}
               </p>
-              {snapshot.memory.ids.length > 0 && (
+              {snapshot.memory.items !== undefined ? (
+                <ul aria-label={t('composer.context.memoryTitle')} className="flex flex-col gap-1">
+                  {snapshot.memory.items.map((item) => (
+                    <li key={item.memoryId} className="flex items-center gap-2 text-[11px]">
+                      <MemorySpine scope={item.scope} className="h-3 w-[2px]" />
+                      <span className="min-w-0 flex-1 truncate text-fg2" title={item.content}>
+                        {item.content}
+                      </span>
+                      <span className="mono shrink-0 text-[9.5px] text-faint">{item.memoryId}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : snapshot.memory.ids.length > 0 ? (
                 <ul aria-label={t('composer.context.memoryTitle')} className="flex flex-wrap gap-1">
                   {snapshot.memory.ids.map((memoryId) => (
                     <li
@@ -144,7 +157,7 @@ export function ContextUsage({
                     </li>
                   ))}
                 </ul>
-              )}
+              ) : null}
             </section>
           )}
 

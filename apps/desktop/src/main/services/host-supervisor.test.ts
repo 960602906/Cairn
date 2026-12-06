@@ -843,6 +843,7 @@ describe('startHost', () => {
       dropped: 0,
       truncated: false,
       memoryIds: ['mem-1'],
+      memoryItems: [{ memoryId: 'mem-1', scope: 'project' as const, content: '提交信息用中文' }],
     }
     const loadMemory = vi.fn(() => loaded)
     const { supervisor } = setup(host, { loadMemory })

@@ -15,6 +15,12 @@ export interface SessionMemory {
   readonly truncated: boolean
   /** 实际进入正文的条目 id（M10-04），供运行检查器溯源。 */
   readonly memoryIds: readonly string[]
+  /** 与 `memoryIds` 同序的条目摘要（M10 视觉打磨）。 */
+  readonly memoryItems: readonly {
+    readonly memoryId: string
+    readonly scope: MemoryScope
+    readonly content: string
+  }[]
 }
 
 /**
@@ -46,11 +52,20 @@ export function loadSessionMemory(
   )
   if (built.text === undefined) return undefined
   storage.memories.touchUsage(built.memoryIds, Date.now())
+  const byId = new Map(
+    [...entries, ...(recall ?? [])].flatMap((entry) =>
+      entry.memoryId === undefined ? [] : [[entry.memoryId, entry] as const],
+    ),
+  )
   return {
     text: built.text,
     entries: built.included,
     dropped: built.dropped,
     truncated: built.truncated,
     memoryIds: built.memoryIds,
+    memoryItems: built.memoryIds.flatMap((memoryId) => {
+      const entry = byId.get(memoryId)
+      return entry === undefined ? [] : [{ memoryId, scope: entry.scope, content: entry.content }]
+    }),
   }
 }
