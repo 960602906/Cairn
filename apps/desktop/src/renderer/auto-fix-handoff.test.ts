@@ -193,6 +193,15 @@ describe('auto-fix handoff helpers', () => {
         prNumber: 12,
       }),
     ).toBe(true)
+    expect(
+      autoFixHandoffSidebarActive(handoff, autofix, '/w', 'autofix', {
+        watchId: 'w-missing',
+        jobId: 'j1',
+        sessionId: undefined,
+        repo: 'other/repo',
+        prNumber: 99,
+      }),
+    ).toBe(true)
   })
 
   it('ignores failed tools and resolves watches across project paths', () => {
@@ -295,6 +304,8 @@ describe('auto-fix handoff helpers', () => {
     })
     const bare = { ...base, tools: {} } as SessionView
     expect(sessionAutoFixHandoffs(bare, { paused: false, watches: [], jobs: [] })).toEqual([])
+    const noTools = { ...base, tools: undefined } as unknown as SessionView
+    expect(sessionAutoFixHandoffs(noTools, { paused: false, watches: [], jobs: [] })).toEqual([])
   })
 
   it('matches sidebar selection by session id and watch id fallback', () => {

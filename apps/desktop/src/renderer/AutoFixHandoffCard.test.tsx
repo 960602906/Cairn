@@ -123,6 +123,35 @@ describe('AutoFixHandoffCard', () => {
         <AutoFixHandoffCard
           handoff={handoff}
           projectPath="/w"
+          autofix={{
+            paused: false,
+            watches: [watch],
+            jobs: [
+              {
+                jobId: 'j-gave',
+                watchId: 'w1',
+                trigger: 'ci',
+                signature: 's',
+                status: 'gave_up',
+                attempt: 3,
+                detail: 'max attempts',
+                createdAt: 1,
+                updatedAt: 2,
+              },
+            ],
+          }}
+          sidebarActive={false}
+          onOpen={onOpen}
+        />
+      </I18nextProvider>,
+    )
+    expect(screen.getByText('max attempts')).toBeTruthy()
+
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <AutoFixHandoffCard
+          handoff={handoff}
+          projectPath="/w"
           autofix={{ paused: false, watches: [], jobs: [] }}
           sidebarActive={false}
           onOpen={onOpen}
@@ -204,7 +233,7 @@ describe('AutoFixHandoffCard', () => {
     const store = createStore<Record<string, unknown>>(() => ({
       autofix: { paused: false, watches: [watch], jobs: [] },
     })) as unknown as SessionStore
-    render(
+    const { rerender } = render(
       <I18nextProvider i18n={i18n}>
         <SessionStoreProvider store={store}>
           <AutoFixHandoffTurnCards
@@ -217,5 +246,26 @@ describe('AutoFixHandoffCard', () => {
       </I18nextProvider>,
     )
     expect(screen.getByText('监视中')).toBeTruthy()
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreProvider store={store}>
+          <AutoFixHandoffTurnCards
+            handoffs={[handoff]}
+            projectPath="/w"
+            sidebarSelection={{
+              watchId: 'w1',
+              jobId: undefined,
+              sessionId: undefined,
+              repo: '960602906/Cairn',
+              prNumber: 409,
+            }}
+            onOpen={vi.fn()}
+          />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    expect(screen.getByRole('button', { name: '在侧栏打开自动修复' }).className).toContain(
+      'bg-sunk',
+    )
   })
 })
