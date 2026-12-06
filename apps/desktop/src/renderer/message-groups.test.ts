@@ -80,6 +80,14 @@ describe('groupMessages', () => {
     expect(describe_(items)).toEqual(['m:u1', 'm:a1+tools', 'g:a1:tools[a1]^'])
   })
 
+  it('final prose with reasoning on the same message defers the turn tail to the following group', () => {
+    const items = groupMessages([
+      user('u1'),
+      assistant('a1', { text: '改好了', reasoning: '想一想' }),
+    ])
+    expect(describe_(items)).toEqual(['m:u1', 'm:a1+tools', 'g:a1:fold[a1~想一想]^'])
+  })
+
   it('mid-turn explanations stay inside a single activity group', () => {
     const items = groupMessages([
       user('u1'),

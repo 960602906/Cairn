@@ -2,13 +2,19 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createSessionView, reduceSessionEvents, type SessionView } from '@cairn/core'
+import {
+  createSessionView,
+  reduceSessionEvents,
+  type SessionView,
+  type UserMessageView,
+} from '@cairn/core'
 import type { EventEnvelope } from '@cairn/protocol'
 import { createI18n } from '@cairn/i18n'
 import { I18nextProvider } from 'react-i18next'
 import { createStore } from 'zustand/vanilla'
 import type { SessionStore } from '../session-store.js'
 import { SessionStoreProvider } from '../store-context.js'
+import { UserMessage } from './UserMessageItem.js'
 import { MessageStream } from '../MessageStream.js'
 
 afterEach(cleanup)
@@ -83,6 +89,102 @@ async function revealUserActions(messageText: string) {
   await userEvent.hover(group)
   within(group).getByRole('button', { name: '编辑消息' }).focus()
 }
+
+describe('用户消息气泡宽度', () => {
+  const baseView = view([
+    ...START.slice(0, 2),
+    ev(3, 'message.user', { messageId: 'u1', content: text('短') }),
+    ev(4, 'turn.started', {}),
+    ev(5, 'message.assistant.completed', { messageId: 'a1', content: text('回答'), model }),
+    ev(6, 'turn.completed', { durationMs: 5 }),
+  ])
+
+  function renderUserMessage(messageText: string) {
+    const store = createStore<Record<string, unknown>>(() => ({
+      activeSessionId: 's1',
+      awaitingTurn: {},
+      approvals: {},
+      changes: {},
+      projects: [],
+      agents: [],
+      settings: { providers: [] },
+      sendPrompt: vi.fn(),
+      editMessage: vi.fn(async () => true),
+      regenerate: vi.fn(async () => true),
+      deleteTurn: vi.fn(async () => true),
+    })) as unknown as SessionStore
+    const message = baseView.messages.find(
+      (entry) => entry.role === 'user' && textOfUser(entry) === messageText,
+    ) as UserMessageView | undefined
+    expect(message).toBeTruthy()
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider store={store}>
+          <UserMessage message={message!} view={baseView} canEdit turnNumber={1} turnCount={1} />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    return screen.getByTestId('user-turn-hover')
+  }
+
+  const textOfUser = (message: { readonly content: readonly { type: string; text?: string }[] }) =>
+    message.content
+      .flatMap((part) => (part.type === 'text' && part.text ? [part.text] : []))
+      .join('')
+
+  it('短正文时气泡随内容收缩（w-fit + max-w）', () => {
+    const group = renderUserMessage('短')
+    expect(group.className).toContain('w-fit')
+    expect(group.className).toContain('max-w-[78%]')
+    expect(group.className).not.toContain('w-full')
+  })
+
+  it('长正文仍受 max-w-[78%] 限制', () => {
+    const long = '这是一段很长的用户消息，'.repeat(20)
+    const store = createStore<Record<string, unknown>>(() => ({
+      activeSessionId: 's1',
+      awaitingTurn: {},
+      approvals: {},
+      changes: {},
+      projects: [],
+      agents: [],
+      settings: { providers: [] },
+      sendPrompt: vi.fn(),
+      editMessage: vi.fn(async () => true),
+      regenerate: vi.fn(async () => true),
+      deleteTurn: vi.fn(async () => true),
+    })) as unknown as SessionStore
+    const longView = view([
+      ...START.slice(0, 2),
+      ev(3, 'message.user', { messageId: 'u1', content: text(long) }),
+      ev(4, 'turn.started', {}),
+      ev(5, 'message.assistant.completed', { messageId: 'a1', content: text('回答'), model }),
+      ev(6, 'turn.completed', { durationMs: 5 }),
+    ])
+    const message = longView.messages.find((entry) => entry.role === 'user') as UserMessageView
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider store={store}>
+          <UserMessage message={message} view={longView} canEdit turnNumber={1} turnCount={1} />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    const group = screen.getByTestId('user-turn-hover')
+    expect(group.className).toContain('max-w-[78%]')
+    expect(group.className).toContain('w-fit')
+  })
+
+  it('编辑模式仍使用 capped 宽度的编辑区', async () => {
+    const group = renderUserMessage('短')
+    await userEvent.hover(group)
+    within(group).getByRole('button', { name: '编辑消息' }).focus()
+    await userEvent.click(within(group).getByRole('button', { name: '编辑消息' }))
+    const editor = screen.getByRole('textbox', { name: '编辑消息' }).parentElement as HTMLDivElement
+    expect(editor.className).toContain('max-w-[78%]')
+    expect(editor.className).toContain('w-full')
+    expect(screen.getByRole('textbox', { name: '编辑消息' }).className).toContain('w-full')
+  })
+})
 
 describe('用户消息操作栏', () => {
   it('默认隐藏图标行，并带悬停 / focus-within 显示样式', () => {

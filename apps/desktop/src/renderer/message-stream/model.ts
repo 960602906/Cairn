@@ -141,6 +141,15 @@ export function turnItems<T>(
   return lastOfTurn && turnId !== undefined ? (map.get(turnId) ?? NONE) : NONE
 }
 
+/** 子 Agent 面板只展示该运行的计划 / 审查 / 流水线，不带入主会话的卡片。 */
+export function scopeItemsByRun<T extends { readonly runId: string }>(
+  items: readonly T[] | undefined,
+  scopedRunId: string | undefined,
+): readonly T[] {
+  if (items === undefined) return NONE
+  return scopedRunId === undefined ? items : items.filter((item) => item.runId === scopedRunId)
+}
+
 export function markBetween(
   previous: number,
   seq: number,
@@ -398,10 +407,18 @@ export function groupMessages(messages: readonly MessageView[]): RenderItem[] {
 
     if (showProse) {
       close()
-      items.push({ kind: 'message', message, index, ...(hasTools ? { toolsFollow: true } : {}) })
+      items.push({
+        kind: 'message',
+        message,
+        index,
+        ...((hasTools || hasReasoning) && { toolsFollow: true }),
+      })
       if (hasTools || hasReasoning) {
         group = {
-          key: hasTools ? `${message.messageId}:tools` : message.messageId,
+          key:
+            hasTools || hasReasoning
+              ? `${message.messageId}:${hasTools ? 'tools' : 'fold'}`
+              : message.messageId,
           turnId: message.turnId,
           runId: message.runId,
           messages: [message],

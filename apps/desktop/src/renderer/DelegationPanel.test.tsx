@@ -228,4 +228,76 @@ describe('DelegationPanel', () => {
     await user.click(screen.getByRole('button', { name: '打开改动集审阅' }))
     expect(onOpenPanel).toHaveBeenCalledWith('diff', { changeSetId: 'cs1' })
   })
+
+  it('does not render the parent session plan card in the child panel', () => {
+    const onOpenPanel = vi.fn()
+    const store = createStore<Record<string, unknown>>(() => ({
+      activeSessionId: 's1',
+      awaitingTurn: {},
+      approvals: {},
+      changes: {},
+      changeSets: {},
+      projects: [],
+      agents: [
+        {
+          agentId: 'builtin.reviewer',
+          name: { 'zh-CN': '代码审查员', 'en-US': 'Reviewer' },
+          description: {},
+          version: 1,
+          status: 'published',
+          source: 'builtin',
+          archived: false,
+          hasDraft: false,
+          modelMode: 'inherit',
+          icon: 'shield',
+          color: 'agent-amber',
+          updatedAt: 1,
+        },
+      ],
+    })) as unknown as SessionStore
+    const sessionView = {
+      ...makeView(
+        completed({
+          usage: { inputTokens: 10, outputTokens: 5 },
+        }),
+      ),
+      plans: [
+        {
+          planId: 'pl-parent',
+          turnId: 't1',
+          runId: 'r1',
+          status: 'approved',
+          seq: 10,
+          content: {
+            goal: 'M10-01 记忆补全第一阶段',
+            markdown: '## M10 实施计划',
+            files: [],
+            steps: [],
+            risks: '',
+            verification: '',
+          },
+          steps: [],
+        },
+      ],
+    } as unknown as SessionView
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreProvider store={store}>
+          <DelegationPanel
+            sessionId="s1"
+            view={sessionView}
+            status="idle"
+            active
+            selectedPlanId={undefined}
+            selectedChangeSetId={undefined}
+            selectedRunId="c1"
+            onOpenPanel={onOpenPanel}
+          />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    const region = screen.getByRole('region', { name: '子 Agent' })
+    expect(within(region).queryByText('计划')).toBeNull()
+    expect(within(region).queryByText('M10-01 记忆补全第一阶段')).toBeNull()
+  })
 })
