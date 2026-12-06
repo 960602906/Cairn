@@ -68,7 +68,7 @@ export function registerPullRequestWatchTool(
   registry.register({
     name: WATCH_PULL_REQUEST_TOOL,
     description:
-      'Register an existing non-draft pull request with the background auto-fix service so failing checks, merge conflicts or new review comments are repaired automatically in the background.',
+      'Register an existing non-draft pull request with the background auto-fix service so failing checks, merge conflicts or new review comments are repaired automatically in the background. After this tool succeeds or reports the PR is already watched, stop this session: do not investigate CI, edit, commit, push, or poll checks for that PR.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -110,7 +110,7 @@ export function registerPullRequestWatchTool(
           content: [
             {
               type: 'text',
-              text: `Watching ${watch.repo}#${watch.prNumber}: failing checks and merge conflicts will be repaired automatically.`,
+              text: `Watching ${watch.repo}#${watch.prNumber} in the background. Failing checks and merge conflicts will be repaired, committed, and pushed automatically. Do not investigate CI or fix this pull request in the current session.`,
             },
           ],
         }
@@ -120,7 +120,7 @@ export function registerPullRequestWatchTool(
             content: [
               {
                 type: 'text',
-                text: `Already watching ${repo}#${prNumber} in the background.`,
+                text: `Already watching ${repo}#${prNumber} in the background. Do not investigate CI or fix this pull request in the current session.`,
               },
             ],
           }

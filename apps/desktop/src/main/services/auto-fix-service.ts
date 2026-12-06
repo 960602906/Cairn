@@ -1525,6 +1525,11 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
         })
       }
       if (baseSha !== undefined && sha === baseSha) {
+        storage.autoFix.jobs.update(job.jobId, {
+          status: 'pushed',
+          detail: '远端已包含等价修复，无需推送',
+        })
+        emit()
         throw new RpcError(AutoFixGitErrorCode.NothingToPush)
       }
 

@@ -22,13 +22,17 @@ describe('autofix-tools', () => {
     const registry = createToolRegistry()
     registerPullRequestWatchTool(registry, { watch })
 
+    const watchTool = registry.get(WATCH_PULL_REQUEST_TOOL)!
+    expect(watchTool.description).toContain('stop this session')
+    expect(watchTool.description).toContain('poll checks')
+
     await expect(
       execute(registry, WATCH_PULL_REQUEST_TOOL, { repo: 'o/r', prNumber: 5, comment: true }),
     ).resolves.toEqual({
       content: [
         {
           type: 'text',
-          text: 'Watching o/r#5: failing checks and merge conflicts will be repaired automatically.',
+          text: 'Watching o/r#5 in the background. Failing checks and merge conflicts will be repaired, committed, and pushed automatically. Do not investigate CI or fix this pull request in the current session.',
         },
       ],
     })
@@ -42,7 +46,12 @@ describe('autofix-tools', () => {
     await expect(
       execute(registry, WATCH_PULL_REQUEST_TOOL, { repo: 'o/r', prNumber: 5 }),
     ).resolves.toEqual({
-      content: [{ type: 'text', text: 'Already watching o/r#5 in the background.' }],
+      content: [
+        {
+          type: 'text',
+          text: 'Already watching o/r#5 in the background. Do not investigate CI or fix this pull request in the current session.',
+        },
+      ],
     })
 
     watch.mockRejectedValueOnce(new RpcError('github.not_found'))
