@@ -645,22 +645,40 @@ describe('artifact service', () => {
     })
     changed.length = 0
 
-    // 开监听后新增文件：防抖后推送一次
+    // 等残留的重复事件定时器结算，再开始下一段验证
+    const settle = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400))
+      changed.length = 0
+    }
+
+    // 开监听后新增文件：防抖后推送一次。
+    // macOS 的递归 watch 基于 FSEvents，监听开始投递事件是异步的，紧跟建立监听后的
+    // 写入可能收不到事件；因此轮询写入，直到观察到通知。间隔需大于防抖窗口，
+    // 否则持续写入会不断重置防抖定时器。
     await ctx.service.list({ sessionId: 's1' })
     await ctx.service.list({ sessionId: 's1' })
     const dir = ctx.service.sessionDir('s1')
-    writeFileSync(path.join(dir, 'first.txt'), '1')
-    await vi.waitFor(() => expect(changed).toContain('s1'), { timeout: 2000 })
+    let probe = 0
+    await vi.waitFor(
+      () => {
+        if (!changed.includes('s1')) {
+          probe += 1
+          writeFileSync(path.join(dir, `first-${probe}.txt`), '1')
+        }
+        expect(changed).toContain('s1')
+      },
+      { timeout: 8000, interval: 400 },
+    )
+    await settle()
 
     // 两次快速写入合并（清掉前一个定时器）
-    changed.length = 0
     writeFileSync(path.join(dir, 'second.txt'), '2')
     await new Promise((resolve) => setTimeout(resolve, 50))
     writeFileSync(path.join(dir, 'third.txt'), '3')
-    await vi.waitFor(() => expect(changed).toContain('s1'), { timeout: 2000 })
+    await vi.waitFor(() => expect(changed).toContain('s1'), { timeout: 5000 })
+    await settle()
 
     // 定时器未触发时删除会话：清掉定时器，不再推送
-    changed.length = 0
     writeFileSync(path.join(dir, 'fourth.txt'), '4')
     ctx.service.removeSessionArtifacts('s1')
     await new Promise((resolve) => setTimeout(resolve, 300))
