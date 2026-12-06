@@ -5,6 +5,20 @@
 
 ## [Unreleased]
 
+## [0.1.14] - 2026-12-06
+
+### Changed
+
+- 全局记忆支持纠正与优先级注入：Agent 可通过遗忘与更新工具用新条目取代错误记忆（被取代的条目不再注入上下文），注入时按置顶、重要度、使用次数与最近使用排序并在容量内取舍；设置页可手动创建与置顶记忆。
+  Global memory now supports correction and ranked injection: agents can supersede incorrect entries via forget and update tools so retired notes stop entering context; injection ranks by pinned status, importance, use count, and recency within the budget; Settings adds manual create and pin controls.
+
+### Fixed
+
+- 活动中心同一监视或 PR 的多次自动修复尝试合并为一张卡片并嵌套展示各次尝试，与后台任务面板一致。
+  Activity center groups multiple auto-fix attempts for the same watch or PR into one card with nested attempts, matching the background tasks panel.
+- 短用户消息气泡随文字收窄宽度；每轮只保留一张「本轮变更」卡片；委派子运行不再闪烁「已切换到…」分隔提示；子 Agent 面板不再误显示父级运行的计划卡片。
+  Short user message bubbles hug their text; only one “changes this turn” card renders per turn; delegated child runs no longer flicker agent-switch dividers; plan cards from the parent run no longer appear in the sub-agent panel.
+
 ## [0.1.13] - 2026-12-06
 
 ### Added
@@ -972,7 +986,8 @@ Beta 版本。Windows x64、macOS arm64/x64 与 Linux x64 的发布产物需通�
 - 单实例锁在打开数据库之前获取，避免两个实例同时写入。
 - 诊断包导出前统一脱敏用户目录、API Key 与令牌。
 
-[Unreleased]: https://github.com/960602906/Cairn/compare/v0.1.13...HEAD
+[Unreleased]: https://github.com/960602906/Cairn/compare/v0.1.14...HEAD
+[0.1.14]: https://github.com/960602906/Cairn/releases/tag/v0.1.14
 [0.1.13]: https://github.com/960602906/Cairn/releases/tag/v0.1.13
 [0.1.12]: https://github.com/960602906/Cairn/releases/tag/v0.1.12
 [0.1.11]: https://github.com/960602906/Cairn/releases/tag/v0.1.11
