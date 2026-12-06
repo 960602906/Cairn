@@ -354,6 +354,7 @@ describe('agent host', () => {
         dropped: 0,
         truncated: false,
         memoryIds: ['mem-1'],
+        memoryItems: [{ memoryId: 'mem-1', scope: 'project' as const, content: '提交信息用中文' }],
       }
     })
     h.main.handle('host.snapshot', (snapshot) => {
@@ -368,7 +369,13 @@ describe('agent host', () => {
     expect(queries).toEqual(['hi'])
     // 实际注入的记忆 id 随模型调用写进检查器快照（M10-04）。
     expect(snapshots.at(-1)).toMatchObject({
-      memory: { ids: ['mem-1'], entries: 1, dropped: 0, truncated: false },
+      memory: {
+        ids: ['mem-1'],
+        entries: 1,
+        dropped: 0,
+        truncated: false,
+        items: [{ memoryId: 'mem-1', scope: 'project', content: '提交信息用中文' }],
+      },
     })
     expect(
       prompts.some((prompt) => prompt.includes('# Memory') && prompt.includes('- 用 pnpm。')),

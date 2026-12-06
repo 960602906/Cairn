@@ -83,13 +83,20 @@ describe('buildRunSnapshot', () => {
       systemPrompt: '# Memory\n- 用 pnpm',
       tools: [],
       history: [user('hello')],
-      memory: { ids: ['mem-1'], entries: 1, dropped: 2, truncated: true },
+      memory: {
+        ids: ['mem-1'],
+        entries: 1,
+        dropped: 2,
+        truncated: true,
+        items: [{ memoryId: 'mem-1', scope: 'project', content: '提交信息用中文' }],
+      },
     })
     expect(snapshot.memory).toEqual({
       ids: ['mem-1'],
       entries: 1,
       dropped: 2,
       truncated: true,
+      items: [{ memoryId: 'mem-1', scope: 'project', content: '提交信息用中文' }],
     })
   })
 

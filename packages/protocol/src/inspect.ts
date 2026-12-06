@@ -16,6 +16,7 @@ import {
   Timestamp,
 } from './common.js'
 import { PermissionRule } from './permissions.js'
+import { MemoryScope } from './agents.js'
 
 /** 运行、轮次、步骤与工具调用的用量；不包含金额（ADR-0024）。 */
 export const RunUsage = z.object({
@@ -139,12 +140,21 @@ export const RunSnapshotCompaction = z.object({
 })
 export type RunSnapshotCompaction = z.infer<typeof RunSnapshotCompaction>
 
+export const RunSnapshotMemoryItem = z.object({
+  memoryId: Id,
+  scope: MemoryScope,
+  content: z.string().min(1),
+})
+export type RunSnapshotMemoryItem = z.infer<typeof RunSnapshotMemoryItem>
+
 export const RunSnapshotMemory = z.object({
   /** 本轮实际注入的记忆 id，按输出顺序。 */
   ids: z.array(Id),
   entries: z.number().int().nonnegative(),
   dropped: z.number().int().nonnegative(),
   truncated: z.boolean(),
+  /** 注入内容的摘要（M10 视觉打磨）；旧快照没有，界面回退到 id。 */
+  items: z.array(RunSnapshotMemoryItem).optional(),
 })
 export type RunSnapshotMemory = z.infer<typeof RunSnapshotMemory>
 

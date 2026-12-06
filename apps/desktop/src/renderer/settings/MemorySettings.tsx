@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next'
 import type { MemoryScope } from '@cairn/protocol'
 import { useSessionStore } from '../store-context.js'
 import { MemoryEntryCard } from '../MemoryEntryCard.js'
+import { MemorySpine } from '../memory-visuals.js'
 import { Button, SearchInput, Spinner, Switch } from '../ui/index.js'
 import { inputClass, selectClass, SettingsCard, SettingsEmpty, ToggleRow } from './Field.js'
 import { SettingsHeader } from './SettingsPage.js'
@@ -226,8 +227,9 @@ export function MemorySettings() {
             className="flex flex-col gap-2"
           >
             <h3 className="flex items-center gap-2 text-ui font-medium text-fg2">
+              <MemorySpine scope={scope} className="h-3.5 w-[2px]" />
               {ts(`memory.scope.${scope}`)}
-              <span className="text-note font-normal text-muted">{group.length}</span>
+              <span className="ml-auto text-note font-normal text-muted">{group.length}</span>
             </h3>
             {group.map((entry) => (
               <MemoryEntryCard

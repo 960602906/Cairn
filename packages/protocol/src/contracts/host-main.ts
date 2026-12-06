@@ -347,6 +347,16 @@ export const MainForHost = defineSide({
         truncated: z.boolean().optional(),
         /** 实际进入正文的条目 id（M10-04），供运行检查器溯源。 */
         memoryIds: z.array(Id).optional(),
+        /** 实际进入正文的条目摘要（M10 视觉打磨），与 `memoryIds` 同序。 */
+        memoryItems: z
+          .array(
+            z.object({
+              memoryId: Id,
+              scope: MemoryScope,
+              content: z.string().min(1),
+            }),
+          )
+          .optional(),
       }),
     },
     /**

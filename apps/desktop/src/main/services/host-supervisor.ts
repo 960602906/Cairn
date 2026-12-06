@@ -272,6 +272,12 @@ export interface HostSupervisorOptions {
         readonly truncated: boolean
         /** 实际进入正文的条目 id（M10-04）。 */
         readonly memoryIds?: readonly string[]
+        /** 与 id 同序的条目摘要（M10 视觉打磨）。 */
+        readonly memoryItems?: readonly {
+          readonly memoryId: string
+          readonly scope: MemoryScope
+          readonly content: string
+        }[]
       }
     | undefined
   /**
@@ -588,13 +594,14 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
         try {
           const loaded = options.loadMemory?.(sessionId, agent, query)
           if (!loaded) return {}
-          const { text, entries, dropped, truncated, memoryIds } = loaded
+          const { text, entries, dropped, truncated, memoryIds, memoryItems } = loaded
           return {
             text,
             entries,
             dropped,
             truncated,
             ...(memoryIds === undefined ? {} : { memoryIds: [...memoryIds] }),
+            ...(memoryItems === undefined ? {} : { memoryItems: [...memoryItems] }),
           }
         } catch (error) {
           // 读记忆失败不该让这一轮失败：宿主按没有记忆继续。

@@ -1877,6 +1877,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
               entries: loaded.entries ?? loaded.memoryIds.length,
               dropped: loaded.dropped ?? 0,
               truncated: loaded.truncated ?? false,
+              ...(loaded.memoryItems === undefined ? {} : { items: [...loaded.memoryItems] }),
             }
           }
         } catch (error) {
