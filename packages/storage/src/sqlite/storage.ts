@@ -925,6 +925,7 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
       'UPDATE memory_entries SET content = ?, updated_at = ? WHERE memory_id = ?',
     ),
     setMemoryPinned: db.prepare('UPDATE memory_entries SET pinned = ? WHERE memory_id = ?'),
+    setMemoryImportance: db.prepare('UPDATE memory_entries SET importance = ? WHERE memory_id = ?'),
     setMemoryUsage: db.prepare(
       'UPDATE memory_entries SET use_count = use_count + 1, last_used_at = ? WHERE memory_id = ?',
     ),
@@ -2153,6 +2154,14 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
           throw new StorageError(StorageErrorCode.NotFound, { memoryId })
         }
         q.setMemoryPinned.run(pinned ? 1 : 0, memoryId)
+        return toMemoryEntry(q.memoryById.get(memoryId)!)
+      },
+      setImportance(memoryId, importance) {
+        if (!q.memoryById.get(memoryId)) {
+          throw new StorageError(StorageErrorCode.NotFound, { memoryId })
+        }
+        checkMemoryImportance(importance)
+        q.setMemoryImportance.run(importance, memoryId)
         return toMemoryEntry(q.memoryById.get(memoryId)!)
       },
       supersede(memoryId, supersededBy) {

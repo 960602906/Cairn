@@ -11,6 +11,7 @@
  * 不依赖 Electron。
  */
 import { randomUUID } from 'node:crypto'
+import { isNearDuplicate } from '@cairn/core'
 import {
   RpcError,
   type AgentDefinition,
@@ -121,6 +122,23 @@ export interface RecallMemoryParams {
   readonly limit?: number | undefined
 }
 
+/** 空闲巩固（M10-04）：合并近重复、给长期未用的低分条目降权。 */
+export interface ConsolidateMemoryParams {
+  /** 触发整理的会话；用于给合并事件一个归属，省略时全局整理。 */
+  readonly sessionId?: string | undefined
+  /** 超过这么久没有使用或更新才衰减，默认 90 天。 */
+  readonly idleBeforeMs?: number | undefined
+  /** 每次衰减的幅度，默认 0.1；最低保留 0.1。 */
+  readonly decayStep?: number | undefined
+}
+
+export interface ConsolidationResult {
+  /** 被合并进保留条目的数量。 */
+  readonly merged: number
+  /** 被降权的条目数量。 */
+  readonly decayed: number
+}
+
 export interface MemoryServiceOptions {
   /** 记忆归属校验需要会话与项目；创建项目记忆时还会查项目是否存在。 */
   readonly storage: Pick<Storage, 'sessions' | 'projects' | 'memories'>
@@ -159,6 +177,11 @@ export interface MemoryService {
    * 与 `list` 相同的范围隔离：跨项目与其他会话的条目返回不了。
    */
   recall(params: RecallMemoryParams): { readonly entries: MemoryEntry[] }
+  /**
+   * 空闲巩固（M10-04）：同范围同归属的近似重复条目合并到保留条目（`supersededBy`），
+   * 长期未使用且 importance 低的条目逐步降权；钉选条目不衰减。
+   */
+  consolidate(params?: ConsolidateMemoryParams): ConsolidationResult
 }
 
 export function createMemoryService(options: MemoryServiceOptions): MemoryService {
@@ -407,6 +430,80 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
         now(),
       )
       return { entries }
+    },
+
+    consolidate(params = {}) {
+      const at = now()
+      const idleBefore = params.idleBeforeMs ?? 90 * 24 * 60 * 60 * 1000
+      const decayStep = params.decayStep ?? 0.1
+      const score = (entry: MemoryEntry): readonly number[] => [
+        Number(entry.pinned),
+        entry.importance,
+        entry.useCount,
+        entry.lastUsedAt ?? 0,
+        entry.updatedAt,
+      ]
+      const better = (left: MemoryEntry, right: MemoryEntry): number => {
+        const a = score(left)
+        const b = score(right)
+        for (let index = 0; index < a.length; index += 1) {
+          if (a[index] !== b[index]) return b[index]! - a[index]!
+        }
+        return 0
+      }
+
+      const groups = new Map<string, MemoryEntry[]>()
+      for (const entry of options.storage.memories.listAll({ status: 'active' })) {
+        const key = `${entry.scope}\u0000${entry.sessionId ?? ''}\u0000${entry.projectId ?? ''}`
+        groups.set(key, [...(groups.get(key) ?? []), entry])
+      }
+
+      let merged = 0
+      for (const group of groups.values()) {
+        const kept: MemoryEntry[] = []
+        for (const entry of [...group].sort(better)) {
+          const index = kept.findIndex((keeper) => isNearDuplicate(keeper.content, entry.content))
+          if (index === -1) {
+            kept.push(entry)
+            continue
+          }
+          let keeper = kept[index]!
+          options.storage.memories.supersede(entry.memoryId, keeper.memoryId)
+          if (entry.pinned && !keeper.pinned)
+            keeper = options.storage.memories.pin(keeper.memoryId, true)
+          if (entry.importance > keeper.importance) {
+            keeper = options.storage.memories.setImportance(keeper.memoryId, entry.importance)
+          }
+          kept[index] = keeper
+          merged += 1
+          const eventSession = keeper.sessionId ?? entry.sessionId ?? params.sessionId
+          if (eventSession !== undefined) {
+            options.events.publish([
+              {
+                v: 1,
+                sessionId: eventSession,
+                runId: params.sessionId ?? eventSession,
+                ts: at,
+                type: 'memory.merged',
+                payload: { memoryId: entry.memoryId, mergedInto: keeper.memoryId },
+              },
+            ])
+          }
+        }
+      }
+
+      let decayed = 0
+      for (const entry of options.storage.memories.listAll({ status: 'active' })) {
+        if (entry.pinned || entry.useCount > 0 || entry.importance <= 0.1) continue
+        const lastTouched = entry.lastUsedAt ?? entry.updatedAt
+        if (lastTouched >= at - idleBefore) continue
+        const next = Math.max(0.1, Math.round((entry.importance - decayStep) * 100) / 100)
+        if (next >= entry.importance) continue
+        options.storage.memories.setImportance(entry.memoryId, next)
+        decayed += 1
+      }
+
+      return { merged, decayed }
     },
 
     respond({ sessionId, memoryId, action }) {

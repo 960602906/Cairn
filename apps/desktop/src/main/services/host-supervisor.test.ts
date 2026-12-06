@@ -842,6 +842,7 @@ describe('startHost', () => {
       entries: 1,
       dropped: 0,
       truncated: false,
+      memoryIds: ['mem-1'],
     }
     const loadMemory = vi.fn(() => loaded)
     const { supervisor } = setup(host, { loadMemory })

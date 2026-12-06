@@ -543,6 +543,8 @@ const payloadSchemas = {
   'memory.rejected': z.object({ memoryId: Id }),
   /** 用户删除了已生效的条目。 */
   'memory.deleted': z.object({ memoryId: Id, scope: MemoryScope.optional() }),
+  /** 近重复条目被合并进保留条目（M10-04）；旧条目已标记被取代，不再注入。 */
+  'memory.merged': z.object({ memoryId: Id, mergedInto: Id }),
   /**
    * 审查循环的一轮（M7-07）：maker 与 checker 各是一个子运行；`verdict` 决定是否再来一轮。
    * 事件属于父运行（`runId`），界面按 `turnId` 把整段循环挂到这一轮。

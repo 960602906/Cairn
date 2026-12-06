@@ -1,4 +1,4 @@
-import { BUILTIN_CODER } from '@cairn/core'
+﻿import { BUILTIN_CODER } from '@cairn/core'
 import type { AgentDefinition, UnsequencedEvent } from '@cairn/protocol'
 import { createMemoryStorage } from '@cairn/storage'
 import { describe, expect, it } from 'vitest'
@@ -12,9 +12,12 @@ function setup(
     readonly autoWriteEnabled?: boolean
     readonly definition?: AgentDefinition | 'missing'
     readonly defaultIds?: boolean
+    readonly clock?: number
   } = {},
 ) {
-  const storage = createMemoryStorage()
+  const storage = createMemoryStorage(
+    options.clock === undefined ? {} : { now: () => options.clock! },
+  )
   storage.projects.create({ projectId: 'p1', name: 'A', path: '/work/a' })
   storage.sessions.create({
     sessionId: 's1',
@@ -671,6 +674,72 @@ describe('createMemoryService：创建、钉选、遗忘与更正（M10-01）', 
         }),
       ),
     ).toBe(MemoryErrorCode.NotActive)
+  })
+})
+
+describe('createMemoryService：空闲巩固（M10-04）', () => {
+  it('合并同范围同归属的近重复条目，保留钉选与较高重要性', () => {
+    const { service, storage, published } = setup()
+    const keeper = service.create({
+      scope: 'project',
+      projectId: 'p1',
+      content: '提交信息用中文',
+      importance: 0.4,
+    }).entry
+    service.pin({ memoryId: keeper.memoryId, pinned: true })
+    const duplicate = service.create({
+      scope: 'project',
+      projectId: 'p1',
+      content: '提交信息用中文。',
+      importance: 0.8,
+    }).entry
+    storage.projects.create({ projectId: 'p2', name: 'B', path: '/work/b' })
+    storage.memories.create({
+      memoryId: 'other-project',
+      scope: 'project',
+      projectId: 'p2',
+      content: '提交信息用中文！',
+    })
+
+    const result = service.consolidate({ sessionId: 's1' })
+    expect(result.merged).toBe(1)
+    expect(storage.memories.get(duplicate.memoryId)?.supersededBy).toBe(keeper.memoryId)
+    expect(storage.memories.get(keeper.memoryId)).toMatchObject({
+      pinned: true,
+      importance: 0.8,
+    })
+    // 跨项目不合并。
+    expect(storage.memories.get('other-project')?.supersededBy).toBeUndefined()
+    expect(published.filter((event) => event.type === 'memory.merged')).toHaveLength(1)
+  })
+
+  it('长期未用且低分的非钉选条目降权，钉选与最近使用的条目不受影响', () => {
+    const { service, storage } = setup({ clock: 456 })
+    const old = service.create({
+      scope: 'global',
+      content: '很长时间没用到的约定',
+      importance: 0.3,
+    }).entry
+    const pinned = service.create({
+      scope: 'global',
+      content: '钉选的旧约定',
+      importance: 0.3,
+    }).entry
+    service.pin({ memoryId: pinned.memoryId, pinned: true })
+    const used = service.create({
+      scope: 'global',
+      content: '最近用过的约定',
+      importance: 0.3,
+    }).entry
+    storage.memories.touchUsage([used.memoryId], 456)
+
+    const result = service.consolidate({ sessionId: 's1', idleBeforeMs: -1, decayStep: 0.1 })
+
+    expect(result.decayed).toBe(1)
+    expect(storage.memories.get(old.memoryId)?.importance).toBe(0.2)
+    expect(storage.memories.get(pinned.memoryId)?.importance).toBe(0.3)
+    expect(storage.memories.get(used.memoryId)?.importance).toBe(0.3)
+    expect(storage.memories.get(old.memoryId)?.updatedAt).toBe(old.updatedAt)
   })
 })
 

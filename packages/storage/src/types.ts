@@ -398,6 +398,11 @@ export interface MemoryStore {
   /** 钉选或取消钉选（M10-01）；不存在时报 `storage.not_found`。不改变 `updatedAt`。 */
   pin(memoryId: string, pinned: boolean): MemoryEntryRecord
   /**
+   * 调整重要性（M10-04 衰减）：必须在 0～1 之间，不存在时报 `storage.not_found`。
+   * 不改变 `updatedAt`，避免衰减把条目伪装成“最近更新”。
+   */
+  setImportance(memoryId: string, importance: number): MemoryEntryRecord
+  /**
    * 把旧条目标记为被新条目取代（M10-01）：旧条 `supersededBy` 指向新条，之后不再查询与注入。
    * 旧条或新条不存在时报 `storage.not_found`；已取代的条目再次取代时原样返回。
    */

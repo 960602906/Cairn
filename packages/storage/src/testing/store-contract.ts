@@ -1274,6 +1274,27 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
         expect(entry.lastUsedAt).toBe(600)
       })
 
+      it('updates importance without touching updatedAt (M10-04)', () => {
+        seed()
+        const created = storage.memories.create({
+          memoryId: 'g1',
+          scope: 'global',
+          content: '提交信息用中文',
+        })
+        clock = 500
+        const updated = storage.memories.setImportance('g1', 0.2)
+        expect(updated.importance).toBe(0.2)
+        expect(updated.updatedAt).toBe(created.updatedAt)
+        expectStorageError(
+          () => storage.memories.setImportance('g1', 2),
+          StorageErrorCode.InvalidRecord,
+        )
+        expectStorageError(
+          () => storage.memories.setImportance('missing', 0.2),
+          StorageErrorCode.NotFound,
+        )
+      })
+
       it('lists every scope for the management view, optionally filtered (M7-04)', () => {
         seed()
         storage.projects.create({ projectId: 'p2', name: 'Other', path: '/work/other' })

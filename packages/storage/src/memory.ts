@@ -1019,6 +1019,15 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
         s.memories.set(memoryId, next)
         return copy(next)
       },
+      setImportance(memoryId, importance) {
+        const s = live()
+        const record = s.memories.get(memoryId)
+        if (!record) throw new StorageError(StorageErrorCode.NotFound, { memoryId })
+        checkMemoryImportance(importance)
+        const next: MemoryEntryRecord = { ...record, importance }
+        s.memories.set(memoryId, next)
+        return copy(next)
+      },
       supersede(memoryId, supersededBy) {
         const s = live()
         const record = s.memories.get(memoryId)

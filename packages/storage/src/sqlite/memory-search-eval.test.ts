@@ -109,6 +109,24 @@ describe('记忆检索评价（M10-03）', () => {
 
     expect(searchHits / QUERIES.length).toBeGreaterThanOrEqual(0.9)
     expect(fifoHits).toBeLessThan(searchHits)
+
+    // 纠正后旧条目不再被检索到（stale-after-correction = 0）。
+    storage.memories.create({
+      memoryId: 'corrected',
+      scope: 'project',
+      projectId: 'p1',
+      content: '发布流程已更新：先跑完整检查',
+    })
+    storage.memories.supersede('target-0', 'corrected')
+    expect(
+      storage.memories.search({ query: '发布前检查', projectId: 'p1', sessionId: 's1' }),
+    ).toEqual([])
+    expect(
+      storage.memories
+        .search({ query: '完整检查', projectId: 'p1', sessionId: 's1' })
+        .map((entry) => entry.memoryId),
+    ).toEqual(['corrected'])
+
     storage.close()
   })
 })

@@ -97,6 +97,7 @@ import { createHostSupervisor } from './services/host-supervisor.js'
 import { loadProjectAgentsMd } from './services/agents-md.js'
 import { loadSessionMemory } from './services/session-memory.js'
 import { createMemoryService } from './services/memory-service.js'
+import { createMemoryMaintenanceService } from './services/memory-maintenance-service.js'
 import { createMemoryExtractService } from './services/memory-extract-service.js'
 import { createSkillService } from './services/skill-service.js'
 import { createHubService } from './services/hub-service.js'
@@ -485,6 +486,11 @@ const memories = createMemoryService({
   events,
   definition: (agent) => agents.definition(agent),
   autoWriteEnabled: () => settings.get().agentAutoMemory === true,
+})
+/** 空闲维护（M10-04）：合并近重复、衰减长期未用的低分条目；失败只记日志。 */
+const memoryMaintenance = createMemoryMaintenanceService({
+  consolidate: () => memories.consolidate(),
+  onError: reportError,
 })
 /**
  * 自动记忆提取（M10-02）：每轮成功后用会话模型提取 durable 事实，默认以提议落库；
@@ -1464,6 +1470,7 @@ app.on('before-quit', (event) => {
   titles.stop()
   briefs.stop()
   memoryExtract.stop()
+  memoryMaintenance.stop()
   compaction.stop()
   goals?.stop()
   activityNotifier.close()

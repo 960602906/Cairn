@@ -95,6 +95,7 @@ describe('loadSessionMemory', () => {
 
     const loaded = loadSessionMemory(storage, 's1', ['global'], '专属检索词')
     expect(loaded?.text).toContain('专属检索词')
+    expect(loaded?.memoryIds).toContain('relevant')
     // 旧且不相关的条目不在 core 的 2 KB 里，也没有被检索命中。
     expect(loaded?.text).not.toContain('很旧的无关内容')
     const relevant = storage.memories.get('relevant')!

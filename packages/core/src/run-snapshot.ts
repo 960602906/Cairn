@@ -44,6 +44,12 @@ export interface BuildRunSnapshotInput {
     readonly description: string
     readonly pinned: boolean
   }[]
+  readonly memory?: {
+    readonly ids: readonly string[]
+    readonly entries: number
+    readonly dropped: number
+    readonly truncated: boolean
+  }
   readonly history: readonly CanonicalMessage[]
   readonly compaction?: SnapshotCompaction
 }
@@ -203,6 +209,16 @@ export function buildRunSnapshot(input: BuildRunSnapshotInput): RunSnapshotInput
     tokens,
     systemPrompt,
     skills,
+    ...(input.memory === undefined
+      ? {}
+      : {
+          memory: {
+            ids: [...input.memory.ids],
+            entries: input.memory.entries,
+            dropped: input.memory.dropped,
+            truncated: input.memory.truncated,
+          },
+        }),
     tools,
     history: {
       messages: input.history.length,

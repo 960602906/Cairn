@@ -204,6 +204,7 @@ const validPayloads: { [K in EventType]: EventPayload<K> } = {
   'memory.accepted': { memoryId: 'm1', scope: 'session', content: '用 pnpm', origin: 'propose' },
   'memory.rejected': { memoryId: 'm1' },
   'memory.deleted': { memoryId: 'm1', scope: 'project' },
+  'memory.merged': { memoryId: 'm1', mergedInto: 'm2' },
   'team.review.round': {
     reviewId: 'r1',
     round: 1,
