@@ -64,6 +64,12 @@ export const GithubPullRequest = z.object({
    */
   headRepo: WatchRepo.optional(),
   baseRef: z.string().min(1).max(255),
+  /** 基准分支当前提交；开启合并检查时用于判断 head 是否落后于 base。 */
+  baseSha: z.string().min(7).max(64).optional(),
+  /** PR 合并后的 squash/rebase/merge 提交；仅 `state === 'closed'` 且已合并时有意义。 */
+  mergeCommitSha: z.string().min(7).max(64).optional(),
+  /** GraphQL `node_id`；启用 GitHub 自动合并队列时使用。 */
+  nodeId: z.string().min(1).max(120).optional(),
   /** `clean` / `dirty` / `unknown` 等；仓库未启用合并检查时省略。 */
   mergeableState: z.string().max(40).optional(),
   checks: z.array(GithubCheckRun).max(500),

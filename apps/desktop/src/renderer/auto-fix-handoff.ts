@@ -2,7 +2,6 @@ import type { SessionView, ToolCallView } from '@cairn/core'
 import type { AutoFixJob, AutoFixStatus, PullRequestWatch } from '@cairn/protocol'
 import {
   autoFixJobRunning,
-  pickAutoFixJob,
   pickLatestJobForWatch,
   type AutoFixDisplayStatus,
 } from './auto-fix-background.js'
@@ -185,11 +184,24 @@ export function resolveAutoFixPanelSelection(
     target?.autoFixWatchId === undefined
       ? undefined
       : pickLatestJobForWatch(list, target.autoFixWatchId)
-  const jobId = target?.autoFixJobId ?? jobFromWatch?.jobId
-  const preferredSessionId = target?.autoFixSessionId ?? jobFromWatch?.sessionId
-  const sessionId =
-    preferredSessionId ??
-    pickAutoFixJob(list, { jobId, watchId: target?.autoFixWatchId })?.sessionId
+  let jobId = target?.autoFixJobId ?? jobFromWatch?.jobId
+  if (
+    target?.autoFixWatchId !== undefined &&
+    jobId !== undefined &&
+    jobFromWatch?.jobId !== jobId
+  ) {
+    const explicit = list.find((job) => job.jobId === jobId)
+    if (explicit?.watchId !== target.autoFixWatchId) jobId = jobFromWatch?.jobId
+  }
+  let sessionId = target?.autoFixSessionId ?? jobFromWatch?.sessionId
+  if (
+    target?.autoFixWatchId !== undefined &&
+    sessionId !== undefined &&
+    jobFromWatch?.sessionId !== sessionId
+  ) {
+    const explicit = list.find((job) => job.sessionId === sessionId)
+    if (explicit?.watchId !== target.autoFixWatchId) sessionId = jobFromWatch?.sessionId
+  }
   return {
     watchId: target?.autoFixWatchId,
     jobId,

@@ -88,6 +88,9 @@ export function createBridgeClient<Remote extends Side>(bridge: RpcBridge): Brid
     },
     request: async (method, params, options) =>
       unwrap(await bridge.request(method, params, options)) as never,
-    on: (name, listener) => bridge.on(name, listener as (data: unknown) => void),
+    on: (name, listener) => {
+      if (typeof bridge.on !== 'function') return () => undefined
+      return bridge.on(name, listener as (data: unknown) => void)
+    },
   }
 }

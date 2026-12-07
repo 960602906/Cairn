@@ -245,7 +245,7 @@ describe('DelegationPanel', () => {
 
   it('shows the agent header and child-run chat instead of a run tree', async () => {
     const { onOpenPanel } = setup()
-    const region = screen.getByRole('region', { name: '子 Agent' })
+    const region = screen.getByRole('region', { name: '委派' })
     expect(region.textContent).toContain('代码审查员')
     expect(region.textContent).toContain('检查登录流程')
     expect(region.textContent).toContain('完成')
@@ -339,7 +339,7 @@ describe('DelegationPanel', () => {
         </SessionStoreProvider>
       </I18nextProvider>,
     )
-    const region = screen.getByRole('region', { name: '子 Agent' })
+    const region = screen.getByRole('region', { name: '委派' })
     expect(within(region).queryByText('计划')).toBeNull()
     expect(within(region).queryByText('M10-01 记忆补全第一阶段')).toBeNull()
   })

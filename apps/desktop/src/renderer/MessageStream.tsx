@@ -36,11 +36,13 @@ import { isAgentDraftRef, type AgentSummary, type ErrorInfo } from '@cairn/proto
 import { RestoreMarks, restoresByMessage } from './Checkpoints.js'
 import { PipelineCard } from './PipelineCard.js'
 import { AutoFixHandoffTurnCards, type AutoFixSidebarSelection } from './AutoFixHandoffCard.js'
+import { type AutoFixHandoffTarget, type SessionAutoFixHandoff } from './auto-fix-handoff.js'
 import {
-  sessionAutoFixHandoffs,
-  type AutoFixHandoffTarget,
-  type SessionAutoFixHandoff,
-} from './auto-fix-handoff.js'
+  approvalsAwaitingForStream,
+  liveMessagesForStream,
+  showMainSessionStreamChrome,
+  streamAutoFixHandoffs,
+} from './message-stream/delegation-stream.js'
 import { PlanSummaryCard } from './PlanCard.js'
 import { ReviewLoopCard } from './ReviewLoopCard.js'
 import { RunningIndicator } from './RunningIndicator.js'
@@ -413,6 +415,10 @@ function ActivityGroupItem({
         onOpenRun={onOpenRun}
         compactDelegation={compactDelegation}
         activeDelegationRunId={activeDelegationRunId}
+        autoFixHandoffs={autoFixHandoffs}
+        projectPath={projectPath}
+        autoFixSidebar={autoFixSidebar}
+        onOpenAutoFix={onOpenAutoFix}
       />
       <AssistantTurnTail
         view={view}
@@ -424,7 +430,7 @@ function ActivityGroupItem({
         plans={plans}
         reviewLoops={reviewLoops}
         pipelines={pipelines}
-        autoFixHandoffs={autoFixHandoffs}
+        autoFixHandoffs={NONE}
         projectPath={projectPath}
         autoFixSidebar={autoFixSidebar}
         restores={restores}
@@ -565,6 +571,7 @@ export function MessageStream({
   const openStructuredDetail = useStableCallback(onOpenStructuredDetail)
   const openRun = useStableCallback(onOpenRun)
   const compactDelegation = scopedRunId === undefined
+  const showSessionChrome = showMainSessionStreamChrome(scopedRunId)
   const projects = useSessionStore((s) => s.projects)
   const pathsExist = useSessionStore((s) => s.pathsExist)
   const approvals = useSessionStore((s) => {
@@ -572,8 +579,8 @@ export function MessageStream({
     return id === undefined ? undefined : s.approvals?.[id]
   })
   const awaitingApprovalSet = useMemo(
-    () => new Set(approvals?.map((a) => a.toolCallId)),
-    [approvals],
+    () => approvalsAwaitingForStream(approvals, view, scopedRunId),
+    [approvals, view, scopedRunId],
   )
   const viewMessages = view?.messages
   const viewRuns = view?.runs
@@ -617,21 +624,21 @@ export function MessageStream({
     return starts
   }, [rootMessages])
   const viewLive = view?.live
-  const live = useMemo(
-    () =>
-      viewLive === undefined || Object.keys(viewLive).length === 0
-        ? NO_LIVE
-        : Object.values(viewLive).sort((a, b) => a.startedAt - b.startedAt),
-    [viewLive],
-  )
+  const live = useMemo(() => {
+    if (viewLive === undefined || Object.keys(viewLive).length === 0) return NO_LIVE
+    const sorted = Object.values(viewLive).sort((a, b) => a.startedAt - b.startedAt)
+    return liveMessagesForStream(sorted, scopedRunId)
+  }, [viewLive, scopedRunId])
   const enteringIds = useEnteringIds(messages, live)
   const awaiting = useSessionStore(
     (s) => view !== undefined && s.awaitingTurn[view.sessionId] === true,
   )
-  const outcome = view && turnOutcome(view, t, i18n)
-  const outcomeStyle = view ? outcomePresentation(view) : undefined
+  const outcome = showSessionChrome && view ? turnOutcome(view, t, i18n) : undefined
+  const outcomeStyle = showSessionChrome && view ? outcomePresentation(view) : undefined
   const runningKey =
-    view !== undefined && outcome === undefined ? runningActivityKey(view, awaiting) : undefined
+    showSessionChrome && view !== undefined && outcome === undefined
+      ? runningActivityKey(view, awaiting)
+      : undefined
   const sendPrompt = useSessionStore((s) => s.sendPrompt)
   const agents = useSessionStore((s) => s.agents) ?? EMPTY_AGENTS
   const canContinue = view !== undefined && rootRun(view)?.turn?.limitReached !== undefined
@@ -641,7 +648,7 @@ export function MessageStream({
     [view !== undefined, messages, viewRuns, hasLive],
   )
   const switchedRuns = useMemo(() => {
-    if (!view || view.runOrder.length <= 1)
+    if (!showSessionChrome || !view || view.runOrder.length <= 1)
       return new Map<string, { name: string; version: number | undefined }>()
     const map = new Map<string, { name: string; version: number | undefined }>()
     for (let i = 1; i < view.runOrder.length; i++) {
@@ -659,9 +666,11 @@ export function MessageStream({
       }
     }
     return map
-  }, [viewRunOrder, viewRuns, viewMessages, agents, i18n.language, t])
+  }, [showSessionChrome, viewRunOrder, viewRuns, viewMessages, agents, i18n.language, t])
   const liveSwitch = useMemo(() => {
-    if (!view || view.runOrder.length <= 1 || live.length === 0) return undefined
+    if (!showSessionChrome || !view || view.runOrder.length <= 1 || live.length === 0) {
+      return undefined
+    }
     const firstLive = live.find((entry) => isRootStreamLive(entry, view.runs))
     if (firstLive === undefined) return undefined
     const runIdx = view.runOrder.indexOf(firstLive.runId)
@@ -676,9 +685,12 @@ export function MessageStream({
       }
     }
     return undefined
-  }, [view, live, messages, agents, i18n.language, t])
+  }, [showSessionChrome, view, live, messages, agents, i18n.language, t])
   const teamDividers = useMemo(() => {
     const byMessage = new Map<string, TeamChangeView>()
+    if (!showSessionChrome) {
+      return { byMessage, live: undefined as TeamChangeView | undefined }
+    }
     const changes = view?.teamChanges
     const first = messages[0]
     if (changes === undefined || changes.length === 0 || first === undefined) {
@@ -706,7 +718,7 @@ export function MessageStream({
     const liveChange =
       latest !== undefined && latest.seq > lastSeq && latest.team !== undefined ? latest : undefined
     return { byMessage, live: liveChange }
-  }, [view?.teamChanges, messages])
+  }, [showSessionChrome, view?.teamChanges, messages])
   const liveTeamChange = teamDividers.live
   const viewRestores = view?.restores
   const restores = useMemo(
@@ -731,8 +743,8 @@ export function MessageStream({
   const autofix = useSessionStore((state) => state.autofix)
   const projectPath = view?.info?.projectPath
   const viewHandoffs = useMemo(
-    () => (view === undefined ? [] : sessionAutoFixHandoffs(view, autofix)),
-    [view, autofix],
+    () => streamAutoFixHandoffs(view, autofix, scopedRunId),
+    [view, autofix, scopedRunId],
   )
   const handoffsByTurn = useMemo(() => byTurn(viewHandoffs), [viewHandoffs])
   const messageTurnIds = useMemo(
@@ -848,7 +860,7 @@ export function MessageStream({
               teamChange === undefined ? switchedRuns.get(message.messageId) : undefined
             return (
               <Fragment key={message.messageId}>
-                {teamChange?.team !== undefined && (
+                {showSessionChrome && teamChange?.team !== undefined && (
                   <li className="list-none">
                     <TeamSwitchDivider
                       name={localized(teamChange.team.name, i18n.language, teamChange.team.teamId)}
@@ -856,7 +868,7 @@ export function MessageStream({
                     />
                   </li>
                 )}
-                {switchInfo && (
+                {showSessionChrome && switchInfo && (
                   <li className="list-none">
                     <AgentSwitchDivider name={switchInfo.name} version={switchInfo.version} />
                   </li>
@@ -868,13 +880,19 @@ export function MessageStream({
                   plans={turnItems(plansByTurn, lastOfTurn, message.turnId)}
                   reviewLoops={turnItems(loopsByTurn, lastOfTurn, message.turnId)}
                   pipelines={turnItems(pipelinesByTurn, lastOfTurn, message.turnId)}
-                  autoFixHandoffs={turnItems(handoffsByTurn, lastOfTurn, message.turnId)}
+                  autoFixHandoffs={
+                    showSessionChrome ? turnItems(handoffsByTurn, lastOfTurn, message.turnId) : NONE
+                  }
                   projectPath={projectPath}
                   autoFixSidebar={autoFixSidebar}
                   continued={continues(messages[item.index - 1], message)}
                   restores={toolsFollow ? undefined : restores.get(message.messageId)}
-                  compacted={markBetween(previous, message.seq, view.compaction)}
-                  omitted={markBetween(previous, message.seq, view.toolOutputOmitted)}
+                  compacted={
+                    showSessionChrome && markBetween(previous, message.seq, view.compaction)
+                  }
+                  omitted={
+                    showSessionChrome && markBetween(previous, message.seq, view.toolOutputOmitted)
+                  }
                   entering={enteringIds.has(message.messageId)}
                   onOpenPlan={openPlan}
                   onOpenAutoFix={openAutoFix}
@@ -925,13 +943,18 @@ export function MessageStream({
             (isTailGroup && tailIsLive) ||
             overlay !== undefined ||
             (isTailGroup && extendTailWithThinking)
-          const compacted = !item.afterProse && markBetween(previous, firstMsg.seq, view.compaction)
+          const compacted =
+            showSessionChrome &&
+            !item.afterProse &&
+            markBetween(previous, firstMsg.seq, view.compaction)
           const omitted =
-            !item.afterProse && markBetween(previous, firstMsg.seq, view.toolOutputOmitted)
+            showSessionChrome &&
+            !item.afterProse &&
+            markBetween(previous, firstMsg.seq, view.toolOutputOmitted)
 
           return (
             <Fragment key={item.key}>
-              {teamChange?.team !== undefined && !item.afterProse && (
+              {showSessionChrome && teamChange?.team !== undefined && !item.afterProse && (
                 <li className="list-none">
                   <TeamSwitchDivider
                     name={localized(teamChange.team.name, i18n.language, teamChange.team.teamId)}
@@ -939,7 +962,7 @@ export function MessageStream({
                   />
                 </li>
               )}
-              {switchInfo && (
+              {showSessionChrome && switchInfo && (
                 <li className="list-none">
                   <AgentSwitchDivider name={switchInfo.name} version={switchInfo.version} />
                 </li>
@@ -959,7 +982,9 @@ export function MessageStream({
                 plans={turnItems(plansByTurn, lastOfTurn, lastMsg.turnId)}
                 reviewLoops={turnItems(loopsByTurn, lastOfTurn, lastMsg.turnId)}
                 pipelines={turnItems(pipelinesByTurn, lastOfTurn, lastMsg.turnId)}
-                autoFixHandoffs={turnItems(handoffsByTurn, lastOfTurn, lastMsg.turnId)}
+                autoFixHandoffs={
+                  showSessionChrome ? turnItems(handoffsByTurn, lastOfTurn, lastMsg.turnId) : NONE
+                }
                 projectPath={projectPath}
                 autoFixSidebar={autoFixSidebar}
                 continued={continued}
@@ -1015,30 +1040,34 @@ export function MessageStream({
               <PipelineCard pipeline={pipeline} onOpenDetail={openStructuredDetail} />
             </li>
           ))}
-        {viewHandoffs
-          .filter((handoff) => !anchoredHandoffs.has(handoff.key))
-          .map((handoff) => (
-            <li key={handoff.key} className="list-none">
-              <AutoFixHandoffTurnCards
-                handoffs={[handoff]}
-                projectPath={projectPath}
-                sidebarSelection={autoFixSidebar}
-                onOpen={openAutoFix}
-              />
+        {showSessionChrome &&
+          viewHandoffs
+            .filter((handoff) => !anchoredHandoffs.has(handoff.key))
+            .map((handoff) => (
+              <li key={handoff.key} className="list-none">
+                <AutoFixHandoffTurnCards
+                  handoffs={[handoff]}
+                  projectPath={projectPath}
+                  sidebarSelection={autoFixSidebar}
+                  onOpen={openAutoFix}
+                />
+              </li>
+            ))}
+        {showSessionChrome &&
+          view?.compaction &&
+          afterLast(messages.at(-1)?.seq ?? 0, view.compaction) && (
+            <li className="list-none">
+              <CompactionMark summary={view.compaction.summary} />
             </li>
-          ))}
-        {view?.compaction && afterLast(messages.at(-1)?.seq ?? 0, view.compaction) && (
-          <li className="list-none">
-            <CompactionMark summary={view.compaction.summary} />
-          </li>
-        )}
-        {view?.toolOutputOmitted &&
+          )}
+        {showSessionChrome &&
+          view?.toolOutputOmitted &&
           afterLast(messages.at(-1)?.seq ?? 0, view.toolOutputOmitted) && (
             <li className="list-none">
               <OmissionNote />
             </li>
           )}
-        {liveTeamChange?.team !== undefined && (
+        {showSessionChrome && liveTeamChange?.team !== undefined && (
           <li className="list-none">
             <TeamSwitchDivider
               name={localized(liveTeamChange.team.name, i18n.language, liveTeamChange.team.teamId)}
@@ -1046,12 +1075,13 @@ export function MessageStream({
             />
           </li>
         )}
-        {liveTeamChange === undefined && liveSwitch && (
+        {showSessionChrome && liveTeamChange === undefined && liveSwitch && (
           <li className="list-none">
             <AgentSwitchDivider name={liveSwitch.name} version={liveSwitch.version} />
           </li>
         )}
-        {showDetachedThinkingGroup &&
+        {showSessionChrome &&
+          showDetachedThinkingGroup &&
           (() => {
             const detachedLive = primaryLive
             const detachedRun =

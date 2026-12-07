@@ -141,9 +141,8 @@ export function pickAutoFixSessionId(
     readonly watchId?: string | undefined
   },
 ): string | undefined {
-  if (preferred?.sessionId !== undefined) return preferred.sessionId
-  const job = jobs === undefined ? undefined : pickAutoFixJob(jobs, preferred)
-  return job?.sessionId
+  if (jobs === undefined) return undefined
+  return pickAutoFixJob(jobs, preferred)?.sessionId
 }
 
 function hasAutoFixHandoffSelection(selection: AutoFixSidebarSelection): boolean {
@@ -170,18 +169,6 @@ export function AutoFixPanel({
   const store = useContext(SessionStoreContext)
   const scroller = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
-  const autoFixSessionId = selectedAutoFixSessionId
-  useStickToBottom(
-    scroller,
-    content,
-    autoFixSessionId ?? selectedAutoFixJobId ?? selectedAutoFixWatchId ?? '',
-  )
-  const panelView = useSessionStore((state) =>
-    autoFixSessionId === undefined ? undefined : state.views[autoFixSessionId],
-  )
-  const changeSets = useSessionStore((state) =>
-    autoFixSessionId === undefined ? undefined : state.changeSets?.[autoFixSessionId],
-  )
 
   const selection: AutoFixSidebarSelection = {
     watchId: selectedAutoFixWatchId,
@@ -197,6 +184,18 @@ export function AutoFixPanel({
     jobId: selectedAutoFixJobId,
     watchId: selectedAutoFixWatchId,
   })
+  const autoFixSessionId = job?.sessionId
+  useStickToBottom(
+    scroller,
+    content,
+    autoFixSessionId ?? selectedAutoFixJobId ?? selectedAutoFixWatchId ?? '',
+  )
+  const panelView = useSessionStore((state) =>
+    autoFixSessionId === undefined ? undefined : state.views[autoFixSessionId],
+  )
+  const changeSets = useSessionStore((state) =>
+    autoFixSessionId === undefined ? undefined : state.changeSets?.[autoFixSessionId],
+  )
   const watch = resolveWatchFromSelection(
     autofix?.watches ?? [],
     view?.info?.projectPath,
@@ -215,24 +214,15 @@ export function AutoFixPanel({
     }
   }, [autoFixSessionId, store])
 
-  if (
-    job === undefined &&
-    autoFixSessionId === undefined &&
-    hasAutoFixHandoffSelection(selection)
-  ) {
+  if (job === undefined && hasAutoFixHandoffSelection(selection)) {
     if (watch !== undefined && isHandoffWatchActive(watch)) {
       return <AutoFixWatchWaiting watch={watch} />
     }
-  }
-
-  if (
-    job === undefined &&
-    autoFixSessionId === undefined &&
-    hasAutoFixHandoffSelection(selection) &&
-    selection.repo !== undefined &&
-    selection.prNumber !== undefined
-  ) {
-    return <AutoFixWatchStopped repo={selection.repo} prNumber={selection.prNumber} watch={watch} />
+    if (selection.repo !== undefined && selection.prNumber !== undefined) {
+      return (
+        <AutoFixWatchStopped repo={selection.repo} prNumber={selection.prNumber} watch={watch} />
+      )
+    }
   }
 
   if (autoFixSessionId === undefined || job === undefined) {

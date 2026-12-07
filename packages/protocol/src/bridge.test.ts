@@ -143,6 +143,14 @@ describe('createBridgeClient', () => {
     expect(seen).toEqual([1])
   })
 
+  it('no-ops on() when preload bridge has no event hook', () => {
+    const { bridge } = connect()
+    const rpc = overContextBridge(bridge)
+    const client = createBridgeClient<typeof Main>({ ...rpc, on: undefined as never })
+    const off = client.on('tick', () => undefined)
+    expect(() => off()).not.toThrow()
+  })
+
   it('rejects ready when the protocol handshake fails', async () => {
     const [a, b] = channelPair()
     a.onMessage(() => a.post({ kind: 'hello', protocolVersion: PROTOCOL_VERSION + 1, ack: true }))

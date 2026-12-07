@@ -414,7 +414,7 @@ export function TaskProgress({
         </IconButton>
       </div>
       {expanded && (
-        <ol className="flex max-h-[220px] flex-col gap-1.5 overflow-y-auto border-t-[0.5px] border-hair px-3 py-2.5">
+        <ol className="flex max-h-[220px] flex-col gap-1.5 overflow-y-auto overscroll-contain border-t-[0.5px] border-hair px-3 py-2.5">
           {list.items.map((item) => (
             <li key={item.itemId} className="flex items-center gap-2.5 text-ui">
               <StepIcon status={item.status} running={running} />

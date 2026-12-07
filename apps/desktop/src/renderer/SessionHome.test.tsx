@@ -289,6 +289,25 @@ describe('SessionHome', () => {
     await new Promise((resolve) => setTimeout(resolve, 0))
   })
 
+  it('loads artifact counts without subscribing when the bridge has no on()', async () => {
+    ;(window as { cairn?: unknown }).cairn = {
+      ready: async () => ({ ok: true, result: undefined }),
+      request: async (method: string) => ({
+        ok: true,
+        result:
+          method === 'artifact.list'
+            ? { artifacts: [{ path: 'note.md' }], attachments: [] }
+            : method === 'fs.list'
+              ? { entries: [], truncated: false }
+              : method === 'project.gitInfo'
+                ? { branch: 'main' }
+                : undefined,
+      }),
+    }
+    setup({ sessionId: 's1', onOpenArtifacts: vi.fn() })
+    expect(await screen.findByText('1 个产出 · 0 个附件')).toBeTruthy()
+  })
+
   it('shows artifact counts on the home card and refreshes them on changes', async () => {
     const listeners: ((data: unknown) => void)[] = []
     let listResult: unknown = {
