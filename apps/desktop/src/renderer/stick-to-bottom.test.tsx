@@ -41,6 +41,8 @@ describe('wheelConsumedByNestedScroller', () => {
     Object.defineProperty(inner, 'scrollHeight', { configurable: true, value: 400 })
     Object.defineProperty(inner, 'clientHeight', { configurable: true, value: 120 })
     inner.scrollTop = 80
+    const label = document.createTextNode('item')
+    inner.append(label)
     boundary.append(inner)
     document.body.append(boundary)
 
@@ -48,6 +50,11 @@ describe('wheelConsumedByNestedScroller', () => {
     Object.defineProperty(up, 'deltaY', { value: -30 })
     Object.defineProperty(up, 'target', { value: inner })
     expect(wheelConsumedByNestedScroller(up, boundary)).toBe(true)
+
+    const onLabel = new Event('wheel', { bubbles: true }) as WheelEvent
+    Object.defineProperty(onLabel, 'deltaY', { value: -30 })
+    Object.defineProperty(onLabel, 'target', { value: label })
+    expect(wheelConsumedByNestedScroller(onLabel, boundary)).toBe(true)
 
     inner.scrollTop = 0
     expect(wheelConsumedByNestedScroller(up, boundary)).toBe(false)

@@ -4,6 +4,7 @@ import type { AutoFixStatus } from '@cairn/protocol'
 import { WATCH_PULL_REQUEST_TOOL_NAME } from '../auto-fix-handoff.js'
 import {
   approvalsAwaitingForStream,
+  isDelegationStream,
   liveMessagesForStream,
   showMainSessionStreamChrome,
   streamAutoFixHandoffs,
@@ -60,6 +61,8 @@ describe('delegation stream invariants', () => {
   } as unknown as SessionView
 
   it('treats main-session chrome as off in a delegation stream', () => {
+    expect(isDelegationStream(undefined)).toBe(false)
+    expect(isDelegationStream('r-child')).toBe(true)
     expect(showMainSessionStreamChrome(undefined)).toBe(true)
     expect(showMainSessionStreamChrome('r-child')).toBe(false)
   })
