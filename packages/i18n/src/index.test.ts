@@ -81,6 +81,17 @@ describe('translateError', () => {
     )
   })
 
+  it('appends a redacted upstream detail when present', () => {
+    expect(
+      translateError(createI18n('en-US'), {
+        code: 'model.bad_request',
+        params: { status: 422, detail: 'invalid model' },
+      }),
+    ).toBe(
+      'The model service rejected the request. Check the model name and address: invalid model',
+    )
+  })
+
   it('falls back to a generic message that names the code', () => {
     expect(translateError(createI18n('zh-CN'), { code: 'model.not_a_real_code' })).toBe(
       '发生未知错误（model.not_a_real_code）',

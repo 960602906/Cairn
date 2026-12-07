@@ -28,6 +28,8 @@ export interface InspectServiceOptions {
   readonly createId?: () => string
   /** 当前用户主目录；测试可替换。 */
   readonly homeDir?: string
+  /** 本进程已知的真实密钥原文，用于按原文替换。 */
+  readonly secrets?: () => readonly string[]
 }
 
 export interface InspectService {
@@ -55,7 +57,9 @@ export function createInspectService(options: InspectServiceOptions): InspectSer
 
   return {
     record(sessionId, input) {
-      const clean = fitSnapshot(redact(input, { homeDirs: [homeDir] }))
+      const clean = fitSnapshot(
+        redact(input, { homeDirs: [homeDir], secrets: options.secrets?.() ?? [] }),
+      )
       const record = storage.runSnapshots.add({
         snapshotId: createId(),
         sessionId,
@@ -97,15 +101,19 @@ export function createInspectService(options: InspectServiceOptions): InspectSer
       const rules: PermissionRule[] = storage.permissionRules
         .list({ projectId: session.projectId, sessionId })
         .map((record) => record.rule)
-      return {
-        tree,
-        snapshots,
-        settings: {
-          projectPath: redactWorkspacePath(session.projectPath, session.projectPath, homeDir),
-          workspacePath: redactWorkspacePath(session.workspacePath, session.projectPath, homeDir),
-          permissionRules: rules,
+      // 读取时再脱敏一次：运行树的错误参数、权限规则与升级前落库的旧快照也可能含敏感内容。
+      return redact(
+        {
+          tree,
+          snapshots,
+          settings: {
+            projectPath: redactWorkspacePath(session.projectPath, session.projectPath, homeDir),
+            workspacePath: redactWorkspacePath(session.workspacePath, session.projectPath, homeDir),
+            permissionRules: rules,
+          },
         },
-      }
+        { homeDirs: [homeDir], secrets: options.secrets?.() ?? [] },
+      )
     },
   }
 }

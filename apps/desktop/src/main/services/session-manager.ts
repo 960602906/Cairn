@@ -339,20 +339,31 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
    * 图片附件（ADR-0052）：事件里只有 blob 引用，宿主需要 base64 内容。只在发给宿主前填入；
    * 读不到时保持原样，由运行时用占位文字代替，不让整条消息失败。
    */
-  async function hydrateContent(content: readonly ContentPart[]): Promise<ContentPart[]> {
+  async function hydrateContent(
+    content: readonly ContentPart[],
+    cache?: Map<string, Promise<string | undefined>>,
+  ): Promise<ContentPart[]> {
     if (readBlob === undefined || !content.some((part) => part.type === 'image')) {
       return [...content]
+    }
+    const load = async (blobRef: string): Promise<string | undefined> => {
+      try {
+        const bytes = await readBlob(blobRef)
+        return bytes === undefined ? undefined : Buffer.from(bytes).toString('base64')
+      } catch {
+        return undefined
+      }
     }
     return Promise.all(
       content.map(async (part) => {
         if (part.type !== 'image' || part.data !== undefined) return part
-        let data: string | undefined
-        try {
-          const bytes = await readBlob(part.blobRef)
-          data = bytes === undefined ? undefined : Buffer.from(bytes).toString('base64')
-        } catch {
-          data = undefined
+        let pending = cache?.get(part.blobRef)
+        if (cache && pending === undefined) {
+          pending = load(part.blobRef)
+          cache.set(part.blobRef, pending)
         }
+        const data = await (pending ?? load(part.blobRef))
+        if (data === undefined) cache?.delete(part.blobRef)
         return data === undefined ? part : { ...part, data }
       }),
     )
@@ -368,11 +379,13 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     ) {
       return [...history]
     }
+    // 同一张图片可能在多轮里重复出现：按 blobRef 只读一次、编码一次（缓存 in-flight Promise）。
+    const cache = new Map<string, Promise<string | undefined>>()
     return Promise.all(
       history.map(async (message) =>
         message.role === 'summary'
           ? message
-          : { ...message, content: await hydrateContent(message.content) },
+          : { ...message, content: await hydrateContent(message.content, cache) },
       ),
     )
   }
@@ -737,12 +750,15 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         history: [...history],
         ...(pending.resume ? { resume: pending.resume } : {}),
       })
-    const starting = pending.history.some(
-      (message) =>
-        message.role !== 'summary' &&
-        message.content.some((part) => part.type === 'image' && part.data === undefined) &&
-        readBlob !== undefined,
-    )
+    // 只有恢复（resume）时宿主才使用 init.history；新建运行时不需要把历史图片全量转 Base64。
+    const starting =
+      pending.resume !== undefined &&
+      pending.history.some(
+        (message) =>
+          message.role !== 'summary' &&
+          message.content.some((part) => part.type === 'image' && part.data === undefined) &&
+          readBlob !== undefined,
+      )
     void (starting ? hydrateHistory(pending.history).then(boot) : boot(pending.history)).then(
       (handle) => {
         slot.handle = handle

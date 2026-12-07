@@ -750,6 +750,51 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
         expect(storage.events.readTypes('unknown', ['session.archived'])).toEqual([])
       })
 
+      it('reads one turn since the previous root terminal event', () => {
+        seed()
+        const completed = (seq: number, turnId: string): PersistedEvent => ({
+          v: 1,
+          sessionId: 's1',
+          runId: 'run-1',
+          ts: 1_000 + seq,
+          seq,
+          turnId,
+          type: 'turn.completed',
+          payload: { durationMs: 1 },
+        })
+        storage.events.append([
+          userEvent('s1', 1),
+          completed(2, 't1'),
+          {
+            v: 1,
+            sessionId: 's1',
+            runId: 'child-run',
+            parentRunId: 'run-1',
+            ts: 1_003,
+            seq: 3,
+            turnId: 'child',
+            type: 'turn.completed',
+            payload: { durationMs: 1 },
+          },
+          userEvent('s1', 4, 'next'),
+          {
+            v: 1,
+            sessionId: 's1',
+            runId: 'run-1',
+            ts: 1_005,
+            seq: 5,
+            turnId: 't2',
+            type: 'turn.started',
+            payload: {},
+          },
+          completed(6, 't2'),
+        ])
+        // 子运行的 turn.completed（seq 3）不能当作根轮次边界。
+        expect(storage.events.readTurn('s1', 6).map((event) => event.seq)).toEqual([3, 4, 5, 6])
+        expect(storage.events.readTurn('s1', 2).map((event) => event.seq)).toEqual([1, 2])
+        expect(storage.events.readTurn('s1', 0)).toEqual([])
+      })
+
       it('keeps sessions independent', () => {
         seed()
         storage.sessions.create({

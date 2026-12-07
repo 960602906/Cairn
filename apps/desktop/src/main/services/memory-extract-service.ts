@@ -12,6 +12,7 @@ import type {
   AgentDefinition,
   HostModelConfig,
   ModelRef,
+  PersistedEvent,
   RunAgentRef,
   Settings,
 } from '@cairn/protocol'
@@ -19,7 +20,7 @@ import { memoryExtractRequest, memoryExtractSystemPrompt, parseMemoryExtract } f
 import type { Storage } from '@cairn/storage'
 import { defaultComplete, resolveAuxiliaryModel, type CompleteFn } from './auxiliary-model.js'
 import { memoryExtractTurnInput } from './memory-extract.js'
-import type { SessionEventService } from './event-service.js'
+import { mergeBySeq, persistedBatch, type SessionEventService } from './event-service.js'
 import type { MemoryService } from './memory-service.js'
 
 /** 提取结果是几条短句。留出余量给思考型模型的推理。 */
@@ -35,7 +36,7 @@ export interface MemoryExtractSettings {
 }
 
 export interface MemoryExtractServiceOptions {
-  readonly events: Pick<SessionEventService, 'subscribe' | 'publish' | 'readAfter'>
+  readonly events: Pick<SessionEventService, 'subscribe' | 'publish' | 'readTypes' | 'readTurn'>
   readonly storage: Pick<Storage, 'sessions' | 'memories'>
   readonly settings: MemoryExtractSettings
   readonly credentials: Pick<CredentialProvider, 'resolve'>
@@ -63,7 +64,10 @@ export function createMemoryExtractService(
 ): MemoryExtractService {
   const now = options.now ?? Date.now
   const complete = options.complete ?? defaultComplete
-  const pending = new Set<string>()
+  /** 生成中完成的轮次按顺序排队，不会丢失。 */
+  type Job = { readonly completed: PersistedEvent; readonly batch: readonly PersistedEvent[] }
+  const pending = new Map<string, Job[]>()
+  const running = new Set<string>()
   const abort = new AbortController()
   let stopped = false
 
@@ -73,9 +77,21 @@ export function createMemoryExtractService(
   const enabled = () => options.settings.get().generateFromChat !== false
   const allowSensitive = () => options.settings.get().allowSensitiveMemory === true
 
-  async function generate(sessionId: string): Promise<void> {
-    if (stopped || pending.has(sessionId) || !enabled() || options.shouldSkip?.(sessionId)) return
-    const input = memoryExtractTurnInput(options.events.readAfter(sessionId, 0))
+  async function generate(
+    sessionId: string,
+    completed: PersistedEvent,
+    batch: readonly PersistedEvent[],
+  ): Promise<void> {
+    if (stopped || !enabled() || options.shouldSkip?.(sessionId)) return
+    const input = memoryExtractTurnInput(
+      mergeBySeq(
+        // run.created 只在运行开始时发一次，早于上一轮 turn.completed；必须和本轮一起合并，
+        // 否则同一 run 的第二轮起取不到 agent/model/mode，会静默跳过提取。
+        options.events.readTypes(sessionId, ['run.created']),
+        options.events.readTurn(sessionId, completed.seq),
+        batch,
+      ),
+    )
     // 子运行、无人值守与计划轮不提取；根轮次结束后才有用户可确认的提议。
     if (!input || input.mode !== 'interactive') return
     const session = options.storage.sessions.get(sessionId)
@@ -83,7 +99,6 @@ export function createMemoryExtractService(
     const policy = options.definition(input.agent)?.memory
     if (!policy || policy.write === 'never' || policy.scopes.length === 0) return
 
-    pending.add(sessionId)
     try {
       const resolved = await resolveAuxiliaryModel(
         options.settings,
@@ -155,19 +170,58 @@ export function createMemoryExtractService(
       }
     } catch (error) {
       fail(error)
-    } finally {
-      pending.delete(sessionId)
     }
   }
 
-  const unsubscribe = options.events.subscribe((sessionId, batch) => {
-    if (stopped || !batch.some((event) => event.type === 'turn.completed')) return
-    void generate(sessionId)
+  async function drain(sessionId: string): Promise<void> {
+    try {
+      while (!stopped) {
+        const list = pending.get(sessionId)
+        if (!list) return
+        const job = list.shift()
+        if (!job) {
+          pending.delete(sessionId)
+          return
+        }
+        if (list.length === 0) pending.delete(sessionId)
+        try {
+          await generate(sessionId, job.completed, job.batch)
+        } catch (error) {
+          fail(error)
+        }
+      }
+    } finally {
+      running.delete(sessionId)
+    }
+  }
+
+  function schedule(
+    sessionId: string,
+    completed: PersistedEvent,
+    batch: readonly PersistedEvent[],
+  ): void {
+    if (stopped) return
+    const list = pending.get(sessionId)
+    if (list) list.push({ completed, batch })
+    else pending.set(sessionId, [{ completed, batch }])
+    if (running.has(sessionId)) return
+    running.add(sessionId)
+    void drain(sessionId)
+  }
+
+  const unsubscribe = options.events.subscribe((sessionId, rawBatch) => {
+    const batch = persistedBatch(rawBatch)
+    const completed = batch.find(
+      (event) => event.type === 'turn.completed' && event.parentRunId === undefined,
+    )
+    if (!completed) return
+    schedule(sessionId, completed, batch)
   })
 
   return {
     stop() {
       stopped = true
+      pending.clear()
       abort.abort()
       unsubscribe()
     },

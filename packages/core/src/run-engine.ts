@@ -121,8 +121,19 @@ export const DEFAULT_RETRY_POLICY: RetryPolicy = {
   maxDelayMs: 30_000,
 }
 
-/** 第 `attempt` 次（从 1 起）重试前的等待：`min(base × 2^(attempt-1), max)`。 */
-export function retryDelay(policy: RetryPolicy, attempt: number): number {
+/** 上下文溢出的错误码；运行时不把它标为可重试，但运行引擎压缩后可以再试一次。 */
+const CONTEXT_OVERFLOW_CODE = 'model.context_overflow'
+
+/**
+ * 第 `attempt` 次（从 1 起）重试前的等待。
+ *
+ * 提供方用 `Retry-After` 给出等待时间时优先采用（仍受 `maxDelayMs` 限制）；否则按
+ * `min(base × 2^(attempt-1), max)` 指数退避。
+ */
+export function retryDelay(policy: RetryPolicy, attempt: number, retryAfterMs?: number): number {
+  if (retryAfterMs !== undefined && retryAfterMs > 0) {
+    return Math.min(retryAfterMs, policy.maxDelayMs)
+  }
   return Math.min(policy.baseDelayMs * 2 ** (attempt - 1), policy.maxDelayMs)
 }
 
@@ -275,6 +286,10 @@ interface TurnContext {
   ended: boolean
   /** 本轮已重试的次数。 */
   retries: number
+  /** 上下文溢出后自动压缩重试的次数（每轮最多一次）。 */
+  overflowRetries: number
+  /** 下一个待重试来自上下文溢出，需要先强制压缩。 */
+  overflowPending: boolean
   /** 运行时以可重试的失败结束了循环，等待重试。 */
   retryPending: Extract<RuntimeEvent, { type: 'loop.ended' }> | undefined
   /** 正在退避等待时，提前结束等待（停止）。 */
@@ -391,6 +406,8 @@ export class RunEngine {
       approvalSince: undefined,
       ended: false,
       retries: 0,
+      overflowRetries: 0,
+      overflowPending: false,
       retryPending: undefined,
       wake: undefined,
     }
@@ -445,8 +462,25 @@ export class RunEngine {
       const failure = turn.retryPending
       turn.retryPending = undefined
       if (turn.abortReason) break
+      if (turn.overflowPending) {
+        // 上下文溢出：不占用普通重试次数，先强制压缩一次，再从失败处继续。
+        turn.overflowPending = false
+        this.#forceCompact = true
+        try {
+          await session.retry!()
+        } finally {
+          // 重试在模型调用前就抛错时，不要把这个标记泄漏到下一轮。
+          this.#forceCompact = false
+        }
+        continue
+      }
       turn.retries += 1
-      const delayMs = retryDelay(policy, turn.retries)
+      const retryAfterMs = failure.error?.params?.['retryAfterMs']
+      const delayMs = retryDelay(
+        policy,
+        turn.retries,
+        typeof retryAfterMs === 'number' ? retryAfterMs : undefined,
+      )
       this.#emit('model.retry', {
         attempt: turn.retries,
         maxRetries: policy.maxRetries,
@@ -490,6 +524,21 @@ export class RunEngine {
       !turn.abortReason &&
       !turn.limitHit &&
       turn.retries < policy.maxRetries
+    )
+  }
+
+  /** 上下文溢出是否自动压缩重试：每轮一次，不要求运行时把错误标为可重试。 */
+  #shouldRetryOverflow(
+    turn: TurnContext,
+    event: Extract<RuntimeEvent, { type: 'loop.ended' }>,
+  ): boolean {
+    return (
+      event.outcome === 'failed' &&
+      event.error?.code === CONTEXT_OVERFLOW_CODE &&
+      turn.overflowRetries === 0 &&
+      this.#session?.retry !== undefined &&
+      !turn.abortReason &&
+      !turn.limitHit
     )
   }
 
@@ -736,16 +785,24 @@ export class RunEngine {
         turn.messageId = undefined
         return
       }
-      case 'loop.ended':
-        if (this.#shouldRetry(turn, event)) {
+      case 'loop.ended': {
+        // 溢出优先：即使运行时把它标成可重试，也先压缩一次，而不是先耗尽普通重试。
+        const overflow = this.#shouldRetryOverflow(turn, event)
+        const retryable = !overflow && this.#shouldRetry(turn, event)
+        if (retryable || overflow) {
           // 本轮不结束；`prompt` 返回后由 `#retryLoop` 重试
           this.#savePartial(turn)
           turn.step = undefined
+          if (overflow) {
+            turn.overflowRetries += 1
+            turn.overflowPending = true
+          }
           turn.retryPending = event
           return
         }
         this.#endTurn(turn, event)
         return
+      }
     }
   }
 

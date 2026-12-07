@@ -82,6 +82,25 @@ const defaultSleep = (ms: number) =>
     if (typeof timer === 'object' && 'unref' in timer) timer.unref()
   })
 
+/** SDK 的请求超时错误码（MCP ErrorCode.RequestTimeout）。 */
+const REQUEST_TIMEOUT_CODE = -32001
+const TRANSPORT_FAILURE =
+  /fetch failed|ECONNRESET|ECONNREFUSED|ECONNABORTED|socket hang up|connection (?:closed|lost)/i
+
+function isRequestTimeout(error: unknown): boolean {
+  if (error instanceof McpError && error.code === McpErrorCode.Timeout) return true
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code?: unknown }).code === REQUEST_TIMEOUT_CODE
+  )
+}
+
+function looksLikeTransportFailure(message: string): boolean {
+  return TRANSPORT_FAILURE.test(message)
+}
+
 function secretsOf(spec: McpServerSpec): string[] {
   const transport = spec.transport
   const values =
@@ -182,8 +201,27 @@ export class McpManager {
       return await entry.client.callTool(toolName, input, options)
     } catch (error) {
       const message = this.redact(entry, error instanceof Error ? error.message : String(error))
+      const timeout = isRequestTimeout(error)
       this.log(entry, 'error', `call ${toolName} failed: ${message}`)
-      throw error instanceof McpError ? error : new McpError(McpErrorCode.CallFailed, message)
+      // 只有明确的传输层失败才断开重连；单纯调用超时（服务端仍在处理）不改变连接状态。
+      if (looksLikeTransportFailure(message)) {
+        const client = entry.client
+        entry.client = undefined
+        entry.tools = []
+        this.setStatus(entry, 'disconnected')
+        this.log(entry, 'warn', `connection to ${entry.spec.name} lost; reconnecting`)
+        this.scheduleReconnect(entry)
+        void client?.close().catch(() => undefined)
+      }
+      // 重抛前统一用脱敏后的 message，避免自定义 client 把原始密钥带出去。
+      throw new McpError(
+        timeout
+          ? McpErrorCode.Timeout
+          : error instanceof McpError
+            ? error.code
+            : McpErrorCode.CallFailed,
+        message,
+      )
     }
   }
 
@@ -240,6 +278,7 @@ export class McpManager {
 
   private async connectWithRetry(entry: Entry, reportFailure: boolean): Promise<void> {
     const { attempts, initialDelayMs, factor, maxDelayMs } = this.policy
+    this.cancelReconnect(entry)
     this.setStatus(entry, 'connecting')
     this.log(entry, 'info', `connecting to ${entry.spec.name}`)
     let delay = initialDelayMs
@@ -248,6 +287,7 @@ export class McpManager {
       try {
         await this.connectOnce(entry)
         entry.reconnectAttempt = 0
+        this.cancelReconnect(entry)
         this.setStatus(entry, 'connected')
         this.log(entry, 'info', `connected to ${entry.spec.name} (${entry.tools.length} tools)`)
         return
@@ -277,7 +317,9 @@ export class McpManager {
 
   private async connectOnce(entry: Entry): Promise<void> {
     const client = this.createClient(entry.spec)
+    const previous = entry.client
     entry.client = client
+    if (previous && previous !== client) void previous.close().catch(() => undefined)
     client.onClose?.(() => {
       if (entry.closed || entry.client !== client) return
       entry.client = undefined

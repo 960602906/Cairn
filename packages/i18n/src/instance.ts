@@ -52,6 +52,12 @@ export function createI18nInstance(
 /** 把错误码翻译为当前语言的文案；没有对应文案时显示带错误码的通用提示。 */
 export function translateError(i18n: I18nInstance, error: ErrorLike): string {
   const ns = 'errors'
-  if (i18n.exists(error.code, { ns })) return i18n.t(error.code, { ns, ...error.params })
-  return i18n.t('unknown', { ns, code: error.code })
+  const message = i18n.exists(error.code, { ns })
+    ? i18n.t(error.code, { ns, ...error.params })
+    : i18n.t('unknown', { ns, code: error.code })
+  // 上游请求/MCP 的具体原因放在 params.detail；翻译文案里没有占位符，直接追加在末尾。
+  const detail = error.params?.['detail']
+  return typeof detail === 'string' && detail.trim() !== ''
+    ? `${message}: ${detail.trim().slice(0, 300)}`
+    : message
 }

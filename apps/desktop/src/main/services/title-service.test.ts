@@ -169,6 +169,17 @@ describe('createTitleService', () => {
     service.stop()
   })
 
+  it('reads only the recent turn instead of replaying the full history', async () => {
+    const { events, storage, service } = setup()
+    const readAfter = vi.spyOn(events, 'readAfter')
+    const readTurn = vi.spyOn(events, 'readTurn')
+    publish(events, [opened(), ...turn('t1')])
+    await vi.waitFor(() => expect(storage.sessions.get('s1')?.title).toBe('整理日志'))
+    expect(readAfter).not.toHaveBeenCalled()
+    expect(readTurn).toHaveBeenCalled()
+    service.stop()
+  })
+
   it('renames again after a rewind clears the first turn and it completes again', async () => {
     const { events, storage, requests, service } = setup()
     publish(events, [opened(), ...turn('t1', '2+3 等于多少', '等于 5')])

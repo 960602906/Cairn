@@ -100,13 +100,17 @@ export async function complete(request: CompleteRequest): Promise<CompleteResult
         usage: fromPiUsage(message.usage),
       }
     }
-    const failure = toFailure(message, request.model.profile.contextWindow)
+    const failure = toFailure(message, request.model.profile.contextWindow, binding.retryAfterMs())
     const aborted = message.stopReason === 'aborted' || request.signal?.aborted === true
     if (aborted || !failure.retryable || attempt >= policy.maxRetries) {
       return { ok: false, error: failure.error, retryable: !aborted && failure.retryable }
     }
     attempt += 1
-    const continued = await wait(retryDelay(policy, attempt), request.signal)
+    const retryAfterMs = failure.error.params?.['retryAfterMs']
+    const continued = await wait(
+      retryDelay(policy, attempt, typeof retryAfterMs === 'number' ? retryAfterMs : undefined),
+      request.signal,
+    )
     if (!continued) return { ok: false, error: failure.error, retryable: false }
   }
 }

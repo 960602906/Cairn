@@ -161,6 +161,32 @@ describe('createBriefService', () => {
     service.stop()
   })
 
+  it('reads only the recent turn instead of replaying the full history', async () => {
+    const { events, requests, service } = setup()
+    const readAfter = vi.spyOn(events, 'readAfter')
+    const readTurn = vi.spyOn(events, 'readTurn')
+    publish(events, [opened(), ...turn('t1')])
+    await vi.waitFor(() => expect(requests).toHaveLength(1))
+    expect(readAfter).not.toHaveBeenCalled()
+    expect(readTurn).toHaveBeenCalled()
+    service.stop()
+  })
+
+  it('processes a turn that completes while the previous brief call is still running', async () => {
+    let release!: () => void
+    const pause = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const { events, requests, service } = setup({ pause })
+    publish(events, [opened(), ...turn('t1')])
+    await vi.waitFor(() => expect(requests).toHaveLength(1))
+    publish(events, turn('t2', '第二轮目标：不要动 API', '好'))
+    release()
+    await vi.waitFor(() => expect(requests).toHaveLength(2))
+    expect(requests[1]?.content).toContain('第二轮目标：不要动 API')
+    service.stop()
+  })
+
   it('keeps a user edit and only appends, then stays quiet when nothing new arrives', async () => {
     const { events, requests, service, setText } = setup()
     publish(events, [

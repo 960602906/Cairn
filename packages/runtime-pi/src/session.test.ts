@@ -346,12 +346,17 @@ describe('PiRuntime：失败', () => {
       await h.session.prompt(user('hi'))
       expect(types(h.events)).toEqual(['step.started', 'step.completed', 'loop.ended'])
       expect(h.events[1]).toMatchObject({ finishReason: 'error' })
-      expect(h.events[2]).toEqual({
+      expect(h.events[2]).toMatchObject({
         type: 'loop.ended',
         outcome: 'failed',
         error: { code, params: { status } },
         retryable,
       })
+      if (status === 400) {
+        expect(h.events[2]).toMatchObject({
+          error: { params: { detail: expect.stringContaining('mock failure') } },
+        })
+      }
       // 失败的助手消息不进入历史
       expect(h.session.exportHistory().map((m) => m.role)).toEqual(['user'])
     })

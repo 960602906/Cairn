@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
-import { McpManager, type McpClient, type McpTool } from '@cairn/mcp'
+import { McpError, McpErrorCode, McpManager, type McpClient, type McpTool } from '@cairn/mcp'
 import { createMemoryStorage } from '@cairn/storage'
 import { createMcpService, type McpCredentialStore, type McpService } from './mcp-service.js'
 
@@ -298,14 +298,51 @@ describe('mcp-service', () => {
     expect(service.logs({ serverId: 'srv-1' }).logs.length).toBeGreaterThan(0)
   })
 
-  it('调用底层错误时转换为 mcp.call_failed', async () => {
+  it('调用底层错误时转换为 mcp.call_failed，并保留脱敏后的原因', async () => {
     const { service } = setup({
       client: { callTool: vi.fn(async () => Promise.reject(new Error('boom'))) },
     })
     await service.add({ name: 'S', kind: 'stdio', command: 'node' })
     await expect(service.call('srv-1', 'create_issue', {})).rejects.toMatchObject({
       code: 'mcp.call_failed',
+      params: { detail: 'boom' },
     })
+  })
+
+  it('调用超时保留 mcp.timeout 与原因', async () => {
+    const { service } = setup({
+      client: {
+        callTool: vi.fn(async () =>
+          Promise.reject(new McpError(McpErrorCode.Timeout, 'timed out after 60000 ms')),
+        ),
+      },
+    })
+    await service.add({ name: 'S', kind: 'stdio', command: 'node' })
+    await expect(service.call('srv-1', 'create_issue', {})).rejects.toMatchObject({
+      code: 'mcp.timeout',
+      params: { detail: 'timed out after 60000 ms' },
+    })
+  })
+
+  it('唤醒后重连断开/报错的服务，已连接的服务跳过', async () => {
+    let down = true
+    const connect = vi.fn(async () => {
+      if (down) throw new Error('down')
+    })
+    const { raw, service } = setup({ client: { connect } })
+    await raw.add({ name: 'S', kind: 'stdio', command: 'node' })
+    await raw.settled()
+    expect(service.get({ serverId: 'srv-1' }).status).toBe('error')
+
+    down = false
+    await raw.reconnectDisconnected()
+    await raw.settled()
+    expect(service.get({ serverId: 'srv-1' }).status).toBe('connected')
+
+    const attempts = connect.mock.calls.length
+    await raw.reconnectDisconnected()
+    await raw.settled()
+    expect(connect).toHaveBeenCalledTimes(attempts)
   })
 
   it('返回完整配置字段与凭据状态', async () => {

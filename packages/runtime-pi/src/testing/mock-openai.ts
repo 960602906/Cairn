@@ -10,7 +10,12 @@ import type { AddressInfo } from 'node:net'
 
 export type MockResponse =
   | { readonly kind: 'stream'; readonly chunks: readonly unknown[] }
-  | { readonly kind: 'error'; readonly status: number; readonly body: unknown }
+  | {
+      readonly kind: 'error'
+      readonly status: number
+      readonly body: unknown
+      readonly headers?: Readonly<Record<string, string>>
+    }
   /** 先发出这些分块，然后既不结束也不再发送，直到客户端断开。 */
   | { readonly kind: 'hang'; readonly chunks: readonly unknown[] }
 
@@ -48,7 +53,7 @@ export async function startMockOpenAI(responses: readonly MockResponse[]): Promi
         return
       }
       if (next.kind === 'error') {
-        res.writeHead(next.status, { 'content-type': 'application/json' })
+        res.writeHead(next.status, { 'content-type': 'application/json', ...next.headers })
         res.end(JSON.stringify(next.body))
         return
       }

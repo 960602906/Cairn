@@ -86,6 +86,21 @@ export interface PiModelBinding {
   readonly streamFn: StreamFn
   /** 一次非流式的完整请求（连接测试用，M2-10）。 */
   readonly complete: (context: Context, options?: SimpleStreamOptions) => Promise<AssistantMessage>
+  /** 最近一次请求的 `Retry-After`（毫秒）；没有该响应头时为 undefined。 */
+  readonly retryAfterMs: () => number | undefined
+}
+
+/** 解析 `Retry-After`：秒数或 HTTP 日期。无效值返回 undefined。 */
+export function parseRetryAfter(headers: Readonly<Record<string, string>>): number | undefined {
+  const raw = headers['retry-after'] ?? headers['Retry-After']
+  if (raw === undefined) return undefined
+  const value = raw.trim()
+  if (value === '') return undefined
+  const seconds = Number(value)
+  if (Number.isFinite(seconds)) return seconds >= 0 ? Math.round(seconds * 1_000) : undefined
+  const at = Date.parse(value)
+  if (!Number.isFinite(at)) return undefined
+  return Math.max(0, at - Date.now())
 }
 
 export function bindModel(resolved: ResolvedModel): PiModelBinding {
@@ -106,12 +121,33 @@ export function bindModel(resolved: ResolvedModel): PiModelBinding {
   const model = models.getModel(definition.provider, definition.id)
   /* v8 ignore next -- 刚注册的模型一定能查到 */
   if (!model) throw new Error(`pi 模型注册失败：${definition.provider}/${definition.id}`)
+  let retryAfterMs: number | undefined
+  /** 每次请求前清空；响应头到达时记录 `Retry-After`，供失败后的退避使用。 */
+  const withRetryAfter = (options?: SimpleStreamOptions): SimpleStreamOptions => {
+    retryAfterMs = undefined
+    // Gemini 适配器明确拒绝自定义 fetch；它只能退避等待，不能读取 Retry-After。
+    if (resolved.providerKind === 'gemini') return { ...options, maxRetries: 0 }
+    const baseFetch = options?.fetch ?? globalThis.fetch
+    return {
+      ...options,
+      maxRetries: 0,
+      // 在 fetch 层读取响应头：429 等错误响应不会走到 onResponse，但仍能拿到 Retry-After。
+      fetch: async (input, init) => {
+        const response = await baseFetch(input, init)
+        const headers = response.headers
+        if (headers && typeof headers.entries === 'function') {
+          retryAfterMs = parseRetryAfter(Object.fromEntries(headers.entries()))
+        }
+        return response
+      },
+    }
+  }
   return {
     model,
     identity: { ref: resolved.ref, provider: model.provider, api: model.api, id: model.id },
     streamFn: (m, context, options) =>
-      models.streamSimple(m, context, { ...options, maxRetries: 0 }),
-    complete: (context, options) =>
-      models.completeSimple(model, context, { ...options, maxRetries: 0 }),
+      models.streamSimple(m, context, withRetryAfter(options as SimpleStreamOptions | undefined)),
+    complete: (context, options) => models.completeSimple(model, context, withRetryAfter(options)),
+    retryAfterMs: () => retryAfterMs,
   }
 }

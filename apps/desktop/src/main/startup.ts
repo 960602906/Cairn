@@ -329,7 +329,11 @@ const sandbox = createSandboxService({
 })
 void sandbox.capability().catch(reportError)
 const events = createSessionEventService({ storage, onListenerError: reportError })
-const inspect = createInspectService({ storage, events })
+const inspect = createInspectService({
+  storage,
+  events,
+  secrets: () => credentials.knownSecrets(),
+})
 const blobs = createBlobStore(paths.blobs)
 /** 图片附件（ADR-0052）：输入框里粘贴的截图按内容寻址存进 blob 存储，发送时再交给宿主。 */
 const attachments = createAttachmentService(blobs)
@@ -994,8 +998,8 @@ const autoFix = createAutoFixService({
   sessions,
   git: projectGit,
   worktreesRoot: paths.autoFixWorktrees,
-  githubToken: (host) =>
-    host?.toLowerCase().includes('gitlab') ? resolveGitlabToken(host) : resolveGithubToken(host),
+  // 推送令牌与 API 路由用同一套 host 判定；自建 GitLab 不再按子串猜。
+  githubToken: (host) => forge.resolveToken(host),
   onJobFinished: (job, watch) => {
     if (settings.get().activityNotifications === false) return
     if (BrowserWindow.getAllWindows().some((window) => window.isVisible() && window.isFocused())) {
@@ -1596,7 +1600,11 @@ void app.whenReady().then(() => {
   updates.start()
   autoFix.start()
   schedule.start()
-  powerMonitor.on('resume', () => schedule.wake())
+  powerMonitor.on('resume', () => {
+    schedule.wake()
+    // 休眠可能让远程 MCP 的 HTTP 会话失效；已连接状态不会自动发现，主动补连一次。
+    void mcp.reconnectDisconnected().catch(reportError)
+  })
   if (isSmokeRun(process.env)) startSmoke(window)
   app.on('activate', () => {
     if (quitGuard.shouldCreateOnActivate(BrowserWindow.getAllWindows().length)) createWindow()

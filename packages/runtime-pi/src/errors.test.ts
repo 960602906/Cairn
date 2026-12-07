@@ -59,6 +59,28 @@ describe('toFailure', () => {
     })
   })
 
+  it('400/404/422 保留脱敏后的上游说明', () => {
+    const failure = toFailure(failed('422 invalid model: sk-123456789012345678901234 and more'))
+    expect(failure.error).toMatchObject({
+      code: PiErrorCode.BadRequest,
+      params: {
+        status: 422,
+        detail: expect.stringContaining('invalid model'),
+      },
+    })
+    expect(JSON.stringify(failure)).not.toContain('sk-123456789012345678901234')
+  })
+
+  it('429 带上响应头给出的 Retry-After', () => {
+    expect(toFailure(failed('429 slow down'), undefined, 5_000)).toMatchObject({
+      error: {
+        code: PiErrorCode.RateLimited,
+        params: { status: 429, retryAfterMs: 5_000 },
+      },
+      retryable: true,
+    })
+  })
+
   it('Gemini 的无效 Key（400 + API_KEY_INVALID）归为认证失败', () => {
     const body = JSON.stringify({
       error: {

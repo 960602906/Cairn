@@ -198,6 +198,40 @@ describe('McpManager', () => {
     expect(manager.logs('srv-1').at(-1)?.level).toBe('error')
   })
 
+  it('调用超时转成 mcp.timeout，但不断开仍在工作的连接', async () => {
+    const manager = new McpManager({
+      createClient: () =>
+        fakeClient({
+          callTool: vi.fn(async () =>
+            Promise.reject(Object.assign(new Error('Request timed out'), { code: -32001 })),
+          ),
+        }),
+      sleep: async () => undefined,
+    })
+    await manager.add(spec)
+    await expect(manager.call('srv-1', 'echo', {})).rejects.toMatchObject({
+      code: 'mcp.timeout',
+    })
+    expect(manager.get('srv-1')?.status).toBe('connected')
+    await manager.close()
+  })
+
+  it('传输层失败时标记断开并安排重连', async () => {
+    const manager = new McpManager({
+      createClient: () =>
+        fakeClient({
+          callTool: vi.fn(async () => Promise.reject(new Error('fetch failed'))),
+        }),
+      sleep: async () => undefined,
+    })
+    await manager.add(spec)
+    await expect(manager.call('srv-1', 'echo', {})).rejects.toMatchObject({
+      code: 'mcp.call_failed',
+    })
+    expect(manager.get('srv-1')?.status).toBe('disconnected')
+    await manager.close()
+  })
+
   it('关闭后忽略迟到的事件', async () => {
     let closeListener: (() => void) | undefined
     const manager = new McpManager({

@@ -460,7 +460,11 @@ class PiSession implements RuntimeSession {
     if (this.#abortRequested || last?.stopReason === 'aborted') {
       this.#emit({ type: 'loop.ended', outcome: 'aborted' })
     } else if (last && FINISH[last.stopReason] === 'error') {
-      const { error, retryable } = toFailure(last, this.#init.model.profile.contextWindow)
+      const { error, retryable } = toFailure(
+        last,
+        this.#init.model.profile.contextWindow,
+        this.#binding.retryAfterMs(),
+      )
       this.#emit({ type: 'loop.ended', outcome: 'failed', error, retryable })
     } else {
       this.#emit({ type: 'loop.ended', outcome: 'completed' })
