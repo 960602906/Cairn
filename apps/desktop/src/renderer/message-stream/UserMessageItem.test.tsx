@@ -139,8 +139,7 @@ describe('用户消息气泡宽度', () => {
     expect(group.className).not.toContain('w-full')
   })
 
-  it('长正文仍受 max-w-[78%] 限制', () => {
-    const long = '这是一段很长的用户消息，'.repeat(20)
+  function renderLongUserMessage(long: string) {
     const store = createStore<Record<string, unknown>>(() => ({
       activeSessionId: 's1',
       awaitingTurn: {},
@@ -169,9 +168,38 @@ describe('用户消息气泡宽度', () => {
         </SessionStoreProvider>
       </I18nextProvider>,
     )
-    const group = screen.getByTestId('user-turn-hover')
+    return screen.getByTestId('user-turn-hover')
+  }
+
+  it('长正文仍受 max-w-[78%] 限制', () => {
+    const group = renderLongUserMessage('这是一段很长的用户消息，'.repeat(30))
     expect(group.className).toContain('max-w-[78%]')
     expect(group.className).toContain('w-fit')
+  })
+
+  it('短消息不出现展开按钮', () => {
+    const group = renderUserMessage('短')
+    expect(within(group).queryByRole('button', { name: '展开' })).toBeNull()
+  })
+
+  it('长消息默认折叠为 8 行，可展开和收起', async () => {
+    const group = renderLongUserMessage('这是一段很长的用户消息，'.repeat(30))
+    const content = group.querySelector<HTMLElement>('[data-collapsible-content]')
+    expect(content).not.toBeNull()
+    const expand = within(group).getByRole('button', { name: '展开' })
+    expect(expand.getAttribute('aria-expanded')).toBe('false')
+    expect(content?.getAttribute('data-collapsed')).toBe('true')
+    expect(content?.className).toContain('line-clamp-[8]')
+
+    await userEvent.click(expand)
+    expect(content?.getAttribute('data-collapsed')).toBe('false')
+    expect(content?.className ?? '').not.toContain('line-clamp-[8]')
+    const collapse = within(group).getByRole('button', { name: '收起' })
+    expect(collapse.getAttribute('aria-expanded')).toBe('true')
+
+    await userEvent.click(collapse)
+    expect(content?.getAttribute('data-collapsed')).toBe('true')
+    expect(within(group).getByRole('button', { name: '展开' })).toBeTruthy()
   })
 
   it('编辑模式仍使用 capped 宽度的编辑区', async () => {

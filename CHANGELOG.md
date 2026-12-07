@@ -13,6 +13,8 @@
   General settings now include a hardware acceleration switch. Production builds render with the GPU by default for smoother scrolling and animation; CI and headless environments disable it automatically, and changes apply after restart.
 - 新对话页在没有可用模型时显示提示与「去配置模型供应商」入口，不再静默禁用输入。
   The new-session page now explains when no model is available and links straight to model provider settings instead of silently disabling the composer.
+- 对话里的长用户消息默认折叠为 8 行，可展开或收起；右侧子 Agent 面板里的长任务说明使用同一套折叠。
+  Long user messages in the conversation now fold to 8 lines by default with a Show more / Show less toggle, and long task descriptions in the sub-agent panel use the same behavior.
 
 ### Changed
 
