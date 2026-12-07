@@ -808,7 +808,15 @@ describe('AgentEditor edge paths', () => {
     fireEvent.click(screen.getByRole('radio', { name: '无图标' }))
     fireEvent.click(screen.getByRole('radio', { name: '无颜色' }))
     const tagInputs = screen.getAllByRole('textbox')
-    expect((tagInputs[tagInputs.length - 1] as HTMLInputElement).value).toBe('')
+    const tags = tagInputs[tagInputs.length - 1] as HTMLInputElement
+    fireEvent.change(tags, { target: { value: '插件, 测试' } })
+    // 输入过程中的逗号与空格不会被回写吞掉。
+    expect(tags.value).toBe('插件, 测试')
+    fireEvent.blur(tags)
+    expect(tags.value).toBe('插件, 测试')
+    fireEvent.change(tags, { target: { value: '  ' } })
+    fireEvent.blur(tags)
+    expect(tags.value).toBe('')
   })
 
   it('shows empty capability lists when skills and MCP are unavailable', async () => {

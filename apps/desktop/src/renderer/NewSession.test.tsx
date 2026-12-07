@@ -1118,6 +1118,15 @@ describe('NewSession controls', () => {
     await user.keyboard('{Enter}')
     expect(await screen.findByRole('listbox')).toBeTruthy()
     expect(request).not.toHaveBeenCalledWith('session.create', expect.anything())
+
+    // 会话内指令（/help、/settings、/model 等）不能被当成普通文本发给模型。
+    for (const command of ['/help', '/settings', '/model fast']) {
+      await user.clear(input)
+      await user.type(input, `${command}{Enter}`)
+      expect(await screen.findByText(/先发送一条消息创建会话/)).toBeTruthy()
+      expect(request).not.toHaveBeenCalledWith('session.create', expect.anything())
+      expect(request).not.toHaveBeenCalledWith('session.prompt', expect.anything())
+    }
   })
 
   it('creates a session and starts a goal from /goal <text> on the new-session page', async () => {

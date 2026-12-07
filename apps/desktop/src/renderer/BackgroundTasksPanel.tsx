@@ -16,7 +16,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { DelegationView, SessionView } from '@cairn/core'
+import { parseAnsi, type DelegationView, type SessionView } from '@cairn/core'
 import type { AutoFixJob, BackgroundCommand, PullRequestWatch } from '@cairn/protocol'
 import type { TFunction } from '@cairn/i18n'
 import { sessionAutoFixIdleWatches, type PullRequestWatchWithNumber } from './auto-fix-handoff.js'
@@ -268,13 +268,14 @@ function CommandTaskRow({ task, now }: { readonly task: BackgroundTask; readonly
             ? t('activity.outputLoading')
             : output.chunks.length === 0
               ? t('activity.outputEmpty')
-              : output.chunks.map((chunk, index) => (
-                  <span
-                    key={index}
-                    className={chunk.stream === 'stderr' ? 'text-danger' : undefined}
-                  >
-                    {chunk.text}
-                  </span>
+              : parseAnsi(output.chunks).map((line, lineIndex) => (
+                  <div key={lineIndex} className="whitespace-pre">
+                    {line.map((segment, index) => (
+                      <span key={index} className={segment.stderr ? 'text-danger' : undefined}>
+                        {segment.text}
+                      </span>
+                    ))}
+                  </div>
                 ))}
           {output !== undefined && output.omittedChars > 0 && (
             <span className="text-faint">

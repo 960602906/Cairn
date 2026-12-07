@@ -210,11 +210,16 @@ function wording(approval: PendingApproval): 'command' | 'write' | 'other' {
   return 'other'
 }
 
-/** 键盘事件是否来自正在打字的输入框（空的输入框不算，例如发送后仍有焦点的输入框）。 */
+/**
+ * 键盘事件是否来自输入控件。任何输入框（包括还没输入内容的搜索框、消息输入框）都算：
+ * 在空输入框里敲下的第一个字符不能被当成审批快捷键，否则会把普通文字误判成“允许”。
+ */
 function typing(target: EventTarget | null): boolean {
-  if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement)
-    return target.value !== ''
-  return target instanceof HTMLElement && target.isContentEditable
+  return (
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLInputElement ||
+    (target instanceof HTMLElement && target.isContentEditable)
+  )
 }
 
 function Option({
@@ -301,13 +306,14 @@ export function ApprovalCard({
       if (event.defaultPrevented || event.isComposing) return
       if (event.ctrlKey || event.metaKey || event.altKey) return
       if (document.querySelector('[role="dialog"]:not([aria-hidden="true"]), [role="menu"]')) return
+      // 输入框里的按键留给输入框（含刚打开、还是空的搜索框与消息输入框）。
+      if (typing(event.target) || event.target === field.current) return
       const k = keys.current
       if (event.key === 'Escape') {
         event.preventDefault()
         void k.decide('deny', k.feedback)
         return
       }
-      if (typing(event.target) || event.target === field.current) return
       const action =
         event.key === '1' || event.key === 'Enter'
           ? () => void k.decide('allow_once')

@@ -145,15 +145,17 @@ export interface ParsedPrompt {
   readonly complete?: string
 }
 
+/** 新对话页可以直接执行的指令：其余会话内指令要等会话创建后才能用。 */
+const NEW_SESSION_COMMANDS = new Set(['plan', 'goal', 'agent'])
+
 /**
- * 新对话页能识别但还不能执行的会话内指令。`/delegation` 登记在完整指令表里，
- * 但新会话还没创建，先提示用户发一条消息，而不是把它当普通消息发给模型。
- * `/goal` 已与 `/plan` 一样可在新对话页切换 / 发送。
+ * `/xxx` 是否是只有会话内才能用的指令；是时返回指令 id（例如 `help`、`settings`）。
+ * 新对话页据此提示先创建会话，而不是把整行当成普通消息发给模型。
  */
-export function sessionOnlyCommand(text: string): 'delegation' | undefined {
+export function sessionOnlyCommand(text: string): string | undefined {
   const parsed = parseComposerCommand(text, COMPOSER_COMMANDS)
-  if (parsed?.command.id === 'delegation') return 'delegation'
-  return undefined
+  if (parsed === undefined || NEW_SESSION_COMMANDS.has(parsed.command.id)) return undefined
+  return parsed.command.id
 }
 
 export interface PromptModeFlags {

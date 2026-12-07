@@ -166,3 +166,45 @@ export function relativeMentionPath(
     .replace(/\/+$/, '')
     .slice(r.length + 1)
 }
+
+/** 外部拖入 / 粘贴的条目按工作空间分成引用与附件。 */
+export interface ExternalFilePartition {
+  /** 工作空间内的条目：插入成 `@` 引用。 */
+  readonly references: readonly { readonly path: string; readonly kind: 'file' | 'dir' }[]
+  /** 工作空间外、但拿得到内容的文件：自动转成会话附件，不再报“只能引用工作空间里的文件”。 */
+  readonly attachments: readonly File[]
+  /** 既不能引用也不能当附件的条目（例如工作空间外的目录）。 */
+  readonly skipped: number
+}
+
+/**
+ * 把外部文件分成 `@` 引用与附件：工作空间内保留引用（ADR-0037），工作区外的文件
+ * 自动转成附件（ADR-0052），避免桌面截图、下载目录里的文件被拒绝。
+ */
+export function partitionExternalFiles(
+  files: readonly ExternalFile[],
+  fileObjects: readonly File[],
+  root: string,
+  platform: string | undefined,
+  fromFile: ((file: File) => string) | undefined,
+): ExternalFilePartition {
+  const byPath = new Map<string, File>()
+  for (const file of fileObjects) {
+    const path = filePathFor(file, fromFile)
+    if (path !== undefined && !byPath.has(path)) byPath.set(path, file)
+  }
+  const references: { path: string; kind: 'file' | 'dir' }[] = []
+  const attachments: File[] = []
+  let skipped = 0
+  for (const item of files) {
+    const relative = relativeMentionPath(root, item.path, platform)
+    if (relative !== undefined) {
+      references.push({ path: relative, kind: item.kind })
+      continue
+    }
+    const file = byPath.get(item.path)
+    if (item.kind === 'file' && file !== undefined) attachments.push(file)
+    else skipped += 1
+  }
+  return { references, attachments, skipped }
+}

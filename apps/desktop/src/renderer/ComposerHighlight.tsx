@@ -39,7 +39,14 @@ export function ComposerHighlight({ text, commands, textarea, className }: Compo
     }
     sync()
     input.addEventListener('scroll', sync)
-    return () => input.removeEventListener('scroll', sync)
+    // 开合侧栏、拖动窗口会改变 textarea 宽度，但没有文本变化或滚动事件。
+    const observer =
+      typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => sync())
+    observer?.observe(input)
+    return () => {
+      input.removeEventListener('scroll', sync)
+      observer?.disconnect()
+    }
   }, [text, textarea])
 
   return (

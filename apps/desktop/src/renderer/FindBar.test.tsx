@@ -6,6 +6,7 @@ import { I18nextProvider } from 'react-i18next'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from '@cairn/i18n'
 import { FindBar } from './FindBar.js'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './ui/collapsible.js'
 
 afterEach(() => {
   cleanup()
@@ -112,6 +113,32 @@ describe('FindBar', () => {
     expect(document.activeElement).toBe(screen.getByLabelText('在对话中查找'))
   })
 
+  it('expands a collapsed group when the match is inside it', async () => {
+    const user = userEvent.setup()
+    function Collapsed() {
+      const root = useRef<HTMLDivElement>(null)
+      return (
+        <>
+          <div ref={root}>
+            <Collapsible defaultOpen={false}>
+              <CollapsibleTrigger>展开活动</CollapsibleTrigger>
+              <CollapsibleContent forceMount>隐藏的 cairn</CollapsibleContent>
+            </Collapsible>
+          </div>
+          <FindBar open root={root} revision={0} focusToken={0} onClose={() => {}} />
+        </>
+      )
+    }
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <Collapsed />
+      </I18nextProvider>,
+    )
+    await user.type(screen.getByLabelText('在对话中查找'), 'cairn')
+    const trigger = screen.getByRole('button', { name: '展开活动' })
+    await waitFor(() => expect(trigger.getAttribute('data-state')).toBe('open'))
+  })
+
   it('highlights matches and scrolls the active one into view', async () => {
     const set = vi.fn()
     const remove = vi.fn()
@@ -124,7 +151,7 @@ describe('FindBar', () => {
     const { rerender } = renderBar({ open: true })
     await user.type(screen.getByLabelText('在对话中查找'), 'cairn')
     await waitFor(() => expect(set).toHaveBeenCalledWith('cairn-find', expect.anything()))
-    expect(set).toHaveBeenCalledWith('cairn-find-active', expect.anything())
+    await waitFor(() => expect(set).toHaveBeenCalledWith('cairn-find-active', expect.anything()))
     expect(scrollIntoView).toHaveBeenCalled()
 
     rerender(

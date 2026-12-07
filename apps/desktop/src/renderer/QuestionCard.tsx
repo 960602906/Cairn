@@ -149,6 +149,24 @@ export function QuestionCard({
   // 键盘（只在只有一个问题时）：数字键选择，Enter 提交。
   const keys = useRef({ submit, choose, complete, busy })
   keys.current = { submit, choose, complete, busy }
+
+  // Esc 取消这张提问卡（与「取消」按钮一致）。用捕获阶段注册，先于 Composer 的全局 Esc
+  // （那个会中止整轮运行）；defaultPrevented 也让 Composer 直接放行。
+  const cancelRef = useRef(cancel)
+  cancelRef.current = cancel
+  useEffect(() => {
+    if (!active) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
+      if (event.ctrlKey || event.metaKey || event.altKey) return
+      if (document.querySelector('[role="dialog"]:not([aria-hidden="true"]), [role="menu"]')) return
+      event.preventDefault()
+      void cancelRef.current()
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [active])
+
   useEffect(() => {
     if (!active || question.questions.length !== 1) return
     const only = question.questions[0]!

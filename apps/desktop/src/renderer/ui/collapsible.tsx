@@ -20,9 +20,10 @@ export function CollapsibleContent({
   return (
     <CollapsiblePrimitive.Content
       className={cn(
-        'overflow-hidden data-[state=closed]:h-0 data-[state=open]:animate-collapsible-down',
+        'overflow-hidden data-[state=closed]:invisible data-[state=closed]:h-0 data-[state=open]:animate-collapsible-down',
         className,
       )}
+      data-collapsible-content=""
       {...props}
     />
   )

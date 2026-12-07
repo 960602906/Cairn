@@ -667,6 +667,33 @@ describe('Composer /goal', () => {
       await waitFor(() => expect(input().value).toContain('a.txt'))
     })
 
+    it('把工作区外的文件自动转成附件', async () => {
+      const api = mainApi({
+        blobRef: 'b9',
+        kind: 'image',
+        name: 'screenshot.png',
+        mimeType: 'image/png',
+        size: 10,
+      })
+      vi.stubGlobal('cairn', api)
+      renderComposer()
+      const file = new File([new Uint8Array([1, 2, 3])], 'screenshot.png', {
+        type: 'image/png',
+      }) as File & { path: string }
+      file.path = '/Users/me/Desktop/screenshot.png'
+      fireEvent.paste(input(), {
+        clipboardData: { files: [file], items: [], getData: () => '' },
+      })
+      expect(await screen.findByAltText('screenshot.png')).toBeTruthy()
+      expect(api.request).toHaveBeenCalledWith(
+        'attachment.save',
+        expect.objectContaining({ name: 'screenshot.png', mimeType: 'image/png' }),
+        undefined,
+      )
+      expect(input().value).not.toContain('@')
+      expect(screen.queryByText(/只能引用当前工作空间里的文件/)).toBeNull()
+    })
+
     it('拖入没有路径的文件同样保存成附件', async () => {
       vi.stubGlobal(
         'cairn',

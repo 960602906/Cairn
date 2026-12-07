@@ -8,7 +8,16 @@
 @import './tokens.css';
 
 /* 深色变体跟随 data-theme，不直接跟随系统（“跟随系统”由 theme.ts 解析） */
-@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+@custom-variant dark (
+  &:where(
+    [data-theme='dark'],
+    [data-theme='dark'] *,
+    [data-theme='prism-crystal-dark'],
+    [data-theme='prism-crystal-dark'] *,
+    [data-theme='prism-warm-dark'],
+    [data-theme='prism-warm-dark'] *
+  )
+);
 
 @theme inline {
   /* 只用令牌里的颜色：去掉 Tailwind 自带调色板 */

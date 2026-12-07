@@ -7,6 +7,8 @@
 
 ### Added
 
+- 输入框新增「添加附件」按钮：可以直接选择图片或文件，和拖入、粘贴一样挂到当前消息上。
+  The composer now has an "Add attachments" button for picking images or files directly, alongside drag-and-drop and paste.
 - 通用设置新增「硬件加速」开关：生产包默认启用 GPU 渲染，滚动与动画更流畅；CI 与无头环境自动关闭，更改后重启生效。
   General settings now include a hardware acceleration switch. Production builds render with the GPU by default for smoother scrolling and animation; CI and headless environments disable it automatically, and changes apply after restart.
 - 新对话页在没有可用模型时显示提示与「去配置模型供应商」入口，不再静默禁用输入。
@@ -19,6 +21,24 @@
 
 ### Fixed
 
+- 拖入或粘贴工作区外的文件（如桌面截图）时自动转为会话附件，不再提示「只能引用当前工作空间里的文件」。
+  Files dropped or pasted from outside the workspace (such as desktop screenshots) now become session attachments instead of being rejected.
+- `/plan <任务>`、`/skill <参数>`、`/goal` 会带上已挂载的附件；目标模式的第一轮通过新增的可选 `content` 传递附件。
+  `/plan <task>`, `/skill <args>`, and `/goal` now include attached files; the first goal turn carries attachments through a new optional `content` field.
+- 新对话页输入 `/help`、`/settings`、`/model` 等会话内指令时提示先创建会话，不再当普通文本发给模型。
+  Session-only commands such as `/help`, `/settings`, and `/model` now prompt to create a session first instead of being sent to the model as plain text.
+- Prism 冷调/暖调深色主题下 `dark:` 样式失效：Tailwind 的 dark 变体现已覆盖全部深色主题。
+  `dark:` styles now work under the Prism cool and warm dark themes; the Tailwind dark variant covers every dark token set.
+- 有待审批卡片时，在空搜索框或空消息输入框里输入 `1`/`2`/`3` 不再误触审批；等待回答时按 Esc 取消提问卡，而不是中止整轮。
+  With an approval pending, the first `1`/`2`/`3` typed into an empty search or message box no longer triggers the approval; pressing Escape while answering cancels the question instead of aborting the turn.
+- 收起的活动组不再留在 Tab 顺序里；⌘F 命中折叠内容时会自动展开，并对流式更新做防抖。
+  Collapsed activity groups are no longer keyboard-focusable; ⌘F expands collapsed matches automatically and debounces streaming updates.
+- Agent 编辑器可以选用带 `/` 的模型 ID（如 `deepseek-ai/DeepSeek-V3`），标签输入也不再吞掉逗号和空格。
+  The agent editor now accepts model IDs containing `/` (such as `deepseek-ai/DeepSeek-V3`), and the tags field no longer swallows commas or spaces while typing.
+- 输入框高亮层跟随侧栏开合与窗口缩放调整宽度，不再与换行和光标错位。
+  The composer highlight layer now follows sidebar and window width changes instead of drifting from line wraps and the caret.
+- 后台任务日志按 ANSI 解析，不再显示 `\x1b[32m` 等控制符；工作台首页的后台任务统计包含自动修复任务。
+  Background task logs are parsed as ANSI instead of showing `\x1b[32m` control codes, and the workbench home counts auto-fix jobs in its background summary.
 - 自动修复的暂停状态与用户移除的监视改为持久化：重启应用后保持暂停，删掉的 PR / 分支监视也不会被后台自动发现加回来。
   Auto-fix pause state and dismissed watches are now persisted: a restart keeps the service paused and does not re-add PR or branch watches the user removed.
 - 移除项目时一并停止该项目的全部自动修复监视并清理工作区，不再在后台继续修复它的 PR。
