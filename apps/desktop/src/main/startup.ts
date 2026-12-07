@@ -994,6 +994,8 @@ const autoFix = createAutoFixService({
   sessions,
   git: projectGit,
   worktreesRoot: paths.autoFixWorktrees,
+  // 修复会话可能还在用工作区：终态回收要等它空闲。
+  isSessionBusy: (sessionId) => sessions.isBusy(sessionId),
   githubToken: (host) =>
     host?.toLowerCase().includes('gitlab') ? resolveGitlabToken(host) : resolveGithubToken(host),
   onJobFinished: (job, watch) => {

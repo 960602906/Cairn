@@ -80,6 +80,9 @@ function gitResult(code = 0, stderr = ''): GitResult {
   return { code, stdout: Buffer.from(''), stderr }
 }
 
+/** 等后台回收（`void removeWorktree`）跑完：它跨了一次异步 git 调用。 */
+const flushTimers = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0))
+
 type InjectedAutoFixGithub = Parameters<typeof createAutoFixService>[0]['github']
 
 function autoFixGithubStub(partial: object): InjectedAutoFixGithub {
@@ -97,6 +100,7 @@ function setup(
     token?: string | undefined
     comments?: GithubReviewComment[]
     onJobFinished?: (job: AutoFixJob, watch: PullRequestWatchRecord) => void
+    isSessionBusy?: (sessionId: string) => boolean
   } = {},
 ) {
   clock = 1_000
@@ -139,6 +143,7 @@ function setup(
     worktreesRoot: root,
     ...(overrides.token === undefined ? {} : { githubToken: async () => overrides.token }),
     ...(overrides.onJobFinished === undefined ? {} : { onJobFinished: overrides.onJobFinished }),
+    ...(overrides.isSessionBusy === undefined ? {} : { isSessionBusy: overrides.isSessionBusy }),
     now: () => clock,
     createId: (() => {
       let counter = 0
@@ -532,6 +537,47 @@ describe('auto-fix service', () => {
     await service.poll()
     expect(storage.autoFix.watches.get('w1')!.enabled).toBe(false)
     expect(storage.autoFix.jobs.list()).toEqual([])
+  })
+
+  it('reclaims the worktree once the pull request is closed', async () => {
+    const service = setup({ pull: { ...PULL, state: 'closed' } })
+    const directory = seedSession(service, { status: 'pushed' })
+    writeFileSync(join(directory, 'leftover.txt'), 'x')
+    await service.poll()
+    await flushTimers()
+    expect(existsSync(directory)).toBe(false)
+    expect(gitRun).toHaveBeenCalledWith(
+      expect.arrayContaining(['worktree', 'remove', '--force', directory]),
+      { allowFail: true },
+    )
+  })
+
+  it('reclaims the worktree after giving up', async () => {
+    const service = seedWatch(setup(), { attempts: 3, maxAttempts: 3 })
+    const directory = join(root, 'pr-w1')
+    mkdirSync(directory, { recursive: true })
+    await service.poll()
+    await flushTimers()
+    expect(storage.autoFix.watches.get('w1')!.enabled).toBe(false)
+    expect(existsSync(directory)).toBe(false)
+  })
+
+  it('defers worktree cleanup while the repair session is still running', async () => {
+    let busy = true
+    const service = setup({
+      pull: { ...PULL, state: 'closed' },
+      isSessionBusy: () => busy,
+    })
+    const directory = seedSession(service, { status: 'pushed' })
+    await service.poll()
+    await flushTimers()
+    // 会话还在用它：目录保留，等空闲后再回收。
+    expect(existsSync(directory)).toBe(true)
+
+    busy = false
+    await service.poll()
+    await flushTimers()
+    expect(existsSync(directory)).toBe(false)
   })
 
   it('marks the job failed when the repair run completes without pushing', async () => {
