@@ -417,6 +417,7 @@ export function AssistantTurnTail({
   onOpenChanges,
   onOpenFile,
   onOpenStructuredDetail,
+  readOnly,
 }: {
   readonly view: SessionView
   readonly messageId: string
@@ -438,6 +439,7 @@ export function AssistantTurnTail({
   readonly onOpenChanges?: ((changeSetId?: string) => void) | undefined
   readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
   readonly onOpenStructuredDetail?: ((payload: StructuredPayload) => void) | undefined
+  readonly readOnly: boolean
 }) {
   const { t } = useTranslation('session')
   return (
@@ -458,7 +460,7 @@ export function AssistantTurnTail({
       )}
       {footer && (
         <TurnActions text={footer.text}>
-          {isRootRun && turnId !== undefined && (
+          {!readOnly && isRootRun && turnId !== undefined && (
             <>
               <RegenerateButton
                 view={view}

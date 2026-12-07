@@ -163,6 +163,55 @@ describe('AutoFixHandoffCard', () => {
     expect(screen.getByText(/监视已停止/)).toBeTruthy()
   })
 
+  it('shows paused instead of watching when auto-fix is paused', () => {
+    render(
+      <I18nextProvider i18n={i18n}>
+        <AutoFixHandoffCard
+          handoff={handoff}
+          projectPath="/w"
+          autofix={{ paused: true, watches: [watch], jobs: [] }}
+          sidebarActive={false}
+          onOpen={vi.fn()}
+        />
+      </I18nextProvider>,
+    )
+    expect(screen.getByText('已暂停')).toBeTruthy()
+    expect(screen.queryByText('监视中')).toBeNull()
+    expect(screen.getByText(/自动修复已全局暂停/)).toBeTruthy()
+  })
+
+  it('keeps the last job result and marks a stopped watch', () => {
+    render(
+      <I18nextProvider i18n={i18n}>
+        <AutoFixHandoffCard
+          handoff={handoff}
+          projectPath="/w"
+          autofix={{
+            paused: false,
+            watches: [{ ...watch, enabled: false }],
+            jobs: [
+              {
+                jobId: 'j-passed',
+                watchId: 'w1',
+                trigger: 'ci',
+                signature: 's',
+                status: 'passed',
+                attempt: 1,
+                createdAt: 1,
+                updatedAt: 2,
+              },
+            ],
+          }}
+          sidebarActive={false}
+          onOpen={vi.fn()}
+        />
+      </I18nextProvider>,
+    )
+    expect(screen.getByText('检查通过')).toBeTruthy()
+    expect(screen.getByText('已停止')).toBeTruthy()
+    expect(screen.getByText('检查已通过。')).toBeTruthy()
+  })
+
   it('renders pushed, passed, and cancelled detail lines', () => {
     const onOpen = vi.fn()
     for (const status of ['pushed', 'passed', 'cancelled', 'gave_up'] as const) {

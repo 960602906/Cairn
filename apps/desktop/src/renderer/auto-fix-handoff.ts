@@ -164,9 +164,36 @@ export function isHandoffWatchActive(watch: PullRequestWatch | undefined): boole
 export function autoFixHandoffDisplayStatus(
   watch: PullRequestWatch | undefined,
   latestJob: AutoFixJob | undefined,
+  paused = false,
 ): AutoFixDisplayStatus {
-  if (!isHandoffWatchActive(watch)) return 'watch_stopped'
-  return latestJob === undefined ? 'watching' : latestJob.status
+  return autoFixStatusView(watch, latestJob, paused).status
+}
+
+export interface AutoFixStatusView {
+  /** 主状态：有任务时跟随任务，否则是监视中/已暂停/已停止。 */
+  readonly status: AutoFixDisplayStatus
+  readonly stopped: boolean
+  readonly paused: boolean
+}
+
+/** 聊天区交接卡与右侧面板共用的状态推导，避免同一张卡片/同一会话显示不同状态。 */
+export function autoFixStatusView(
+  watch: PullRequestWatch | undefined,
+  latestJob: AutoFixJob | undefined,
+  paused: boolean,
+): AutoFixStatusView {
+  const stopped = watch === undefined || !watch.enabled
+  const status: AutoFixDisplayStatus =
+    watch === undefined
+      ? 'watch_stopped'
+      : latestJob !== undefined
+        ? latestJob.status
+        : !watch.enabled
+          ? 'watch_stopped'
+          : paused
+            ? 'watch_paused'
+            : 'watching'
+  return { status, stopped, paused }
 }
 
 export function resolveAutoFixPanelSelection(

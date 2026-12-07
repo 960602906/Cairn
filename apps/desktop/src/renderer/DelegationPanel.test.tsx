@@ -348,7 +348,7 @@ describe('DelegationPanel', () => {
 
   it('长任务默认折叠，可展开和收起', async () => {
     setup({ task: '这是一段很长的子任务说明，'.repeat(30) })
-    const region = screen.getByRole('region', { name: '子 Agent' })
+    const region = screen.getByRole('region', { name: '委派' })
     const content = [...region.querySelectorAll<HTMLElement>('[data-collapsible-content]')].find(
       (node) => node.getAttribute('data-collapsed') === 'true',
     )
@@ -369,7 +369,7 @@ describe('DelegationPanel', () => {
 
   it('短任务不显示展开按钮', () => {
     setup({})
-    const region = screen.getByRole('region', { name: '子 Agent' })
+    const region = screen.getByRole('region', { name: '委派' })
     expect(within(region).queryByRole('button', { name: '展开' })).toBeNull()
   })
 })

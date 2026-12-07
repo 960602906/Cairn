@@ -5,20 +5,26 @@ import { LoaderCircle, Maximize2, Wrench } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { AutoFixStatus } from '@cairn/protocol'
 import {
-  autoFixHandoffDisplayStatus,
   autoFixHandoffOpenTarget,
   autoFixHandoffSidebarActive,
+  autoFixStatusView,
   resolveAutoFixHandoff,
   type AutoFixHandoffTarget,
   type AutoFixSidebarSelection,
   type SessionAutoFixHandoff,
 } from './auto-fix-handoff.js'
-import { autoFixTone, watchTitle, type AutoFixDisplayStatus } from './auto-fix-background.js'
+import {
+  autoFixDetailText,
+  autoFixTone,
+  watchTitle,
+  type AutoFixDisplayStatus,
+} from './auto-fix-background.js'
 import { useSessionStore } from './store-context.js'
 import { cn, IconButton } from './ui/index.js'
 
 const HANDOFF_DETAIL_KEYS: Readonly<Record<AutoFixDisplayStatus, string>> = {
   watching: 'autofix.handoff.detail.watching',
+  watch_paused: 'autofix.handoff.detail.paused',
   queued: 'autofix.handoff.detail.running',
   running: 'autofix.handoff.detail.running',
   pushed: 'autofix.handoff.detail.pushed',
@@ -48,7 +54,8 @@ export function AutoFixHandoffCard({
 }) {
   const { t } = useTranslation('session')
   const { watch, latestJob } = resolveAutoFixHandoff(handoff, autofix, projectPath)
-  const status = autoFixHandoffDisplayStatus(watch, latestJob)
+  const statusView = autoFixStatusView(watch, latestJob, autofix?.paused === true)
+  const status = statusView.status
   const title =
     watch !== undefined ? watchTitle(watch, handoff.key) : `${handoff.repo}#${handoff.prNumber}`
   const showSpinner =
@@ -58,14 +65,16 @@ export function AutoFixHandoffCard({
     latestJob?.detail !== undefined &&
     latestJob.detail !== '' &&
     (status === 'failed' || status === 'gave_up')
-      ? latestJob.detail
+      ? autoFixDetailText(latestJob.detail, t)
       : t(handoffDetailKey(status))
   const statusLabel =
     status === 'watching'
       ? t('autofix.handoff.status.watching')
       : status === 'watch_stopped'
         ? t('autofix.handoff.status.stopped')
-        : t(`autofix.job.status.${status}`, { ns: 'settings' })
+        : status === 'watch_paused'
+          ? t('autofix.handoff.status.paused')
+          : t(`autofix.job.status.${status}`, { ns: 'settings' })
 
   return (
     <article
@@ -86,22 +95,44 @@ export function AutoFixHandoffCard({
             >
               <Wrench className="size-3" strokeWidth={2.2} />
             </span>
-            <span className="min-w-0 truncate text-ui font-medium text-fg">{title}</span>
-            <span
-              className={cn(
-                'flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px]',
-                autoFixTone(status),
+            <span className="min-w-0 flex-1 truncate text-ui font-medium text-fg">{title}</span>
+            <span className="flex shrink-0 items-center gap-1">
+              {statusView.stopped && status !== 'watch_stopped' && (
+                <span
+                  className={cn(
+                    'flex shrink-0 items-center rounded-full px-2 py-0.5 text-[11px]',
+                    autoFixTone('watch_stopped'),
+                  )}
+                >
+                  {t('autofix.handoff.status.stopped')}
+                </span>
               )}
-            >
-              {showSpinner ? (
-                <LoaderCircle
-                  aria-hidden
-                  className="size-3 shrink-0 animate-spin"
-                  strokeWidth={2.4}
-                  style={{ animationDuration: '1.4s' }}
-                />
-              ) : null}
-              {statusLabel}
+              {statusView.paused && status !== 'watch_paused' && (
+                <span
+                  className={cn(
+                    'flex shrink-0 items-center rounded-full px-2 py-0.5 text-[11px]',
+                    autoFixTone('watch_paused'),
+                  )}
+                >
+                  {t('autofix.watch.paused', { ns: 'settings' })}
+                </span>
+              )}
+              <span
+                className={cn(
+                  'flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px]',
+                  autoFixTone(status),
+                )}
+              >
+                {showSpinner ? (
+                  <LoaderCircle
+                    aria-hidden
+                    className="size-3 shrink-0 animate-spin"
+                    strokeWidth={2.4}
+                    style={{ animationDuration: '1.4s' }}
+                  />
+                ) : null}
+                {statusLabel}
+              </span>
             </span>
           </span>
           <span className="line-clamp-3 text-note text-muted">{detail}</span>

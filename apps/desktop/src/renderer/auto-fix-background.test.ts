@@ -188,7 +188,7 @@ describe('groupAutoFixJobsForActivity', () => {
 })
 
 describe('pickLatestJobForWatch', () => {
-  it('returns the highest attempt or newest updatedAt for a watch', () => {
+  it('returns the newest job for a watch', () => {
     const jobs = [
       { ...job({ jobId: 'j2', watchId: 'w1', attempt: 2, status: 'running' }), updatedAt: 10 },
       job({ jobId: 'j1', watchId: 'w1', attempt: 1, status: 'passed' }),
@@ -198,6 +198,28 @@ describe('pickLatestJobForWatch', () => {
     ]
     expect(pickLatestJobForWatch(jobs, 'w1')?.jobId).toBe('j2-newer')
     expect(pickLatestJobForWatch(jobs, 'missing')).toBeUndefined()
+  })
+
+  it('prefers a newer cycle after attempts were reset', () => {
+    const jobs = [
+      {
+        ...job({ jobId: 'old-gave-up', attempt: 3, status: 'gave_up' }),
+        createdAt: 1_000,
+        updatedAt: 2_000,
+      },
+      {
+        ...job({ jobId: 'new-running', attempt: 1, status: 'running' }),
+        createdAt: 3_000,
+        updatedAt: 3_500,
+      },
+    ]
+    expect(pickLatestJobForWatch(jobs, 'w1')?.jobId).toBe('new-running')
+    const groups = groupAutoFixJobs(jobs, [watch], { sessionId: 'host', projectPath: '/work/demo' })
+    expect(groups.running[0]?.latest.jobId).toBe('new-running')
+    expect(groups.running[0]?.jobs.map((item) => item.jobId)).toEqual([
+      'new-running',
+      'old-gave-up',
+    ])
   })
 })
 
