@@ -14,9 +14,9 @@
  *
  * 不依赖 Electron：Git、GitHub、会话与时间来源都由调用方注入。
  */
-import { existsSync, lstatSync, mkdirSync, symlinkSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync, symlinkSync } from 'node:fs'
 import { spawn } from 'node:child_process'
-import { basename, join } from 'node:path'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import {
   AUTO_FIX_DEFAULT_ATTEMPTS,
@@ -1322,17 +1322,78 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
     return tracked
   }
 
-  /** 删除监视工作区；失败只记录，不影响监视本身的删除。 */
-  const removeWorktree = async (watch: PullRequestWatchRecord) => {
-    const directory = worktreeOf(options.worktreesRoot, watch.watchId)
-    if (existsSync(directory)) {
+  /** 列出 `autofix-worktrees` 下由本服务创建的目录（`pr-<watchId>`）。 */
+  const worktreeDirectories = (): { watchId: string; directory: string }[] => {
+    if (!existsSync(options.worktreesRoot)) return []
+    try {
+      return readdirSync(options.worktreesRoot, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() && entry.name.startsWith('pr-'))
+        .map((entry) => ({
+          watchId: entry.name.slice('pr-'.length),
+          directory: join(options.worktreesRoot, entry.name),
+        }))
+    } catch (error) {
+      reportError(error)
+      return []
+    }
+  }
+
+  /** 从工作区里的 Git 记录反查项目根目录；用于回收已经没有监视记录的孤儿目录。 */
+  const projectOfWorktree = async (directory: string): Promise<string | undefined> => {
+    const result = await git.run(['-C', directory, 'rev-parse', '--git-common-dir'], {
+      allowFail: true,
+    })
+    if (result.code !== 0) return undefined
+    const raw = result.stdout.toString('utf8').trim()
+    if (raw === '') return undefined
+    const common = isAbsolute(raw) ? raw : resolve(directory, raw)
+    return basename(common) === '.git' ? dirname(common) : undefined
+  }
+
+  /** 删除一个监视工作区：先让 Git 注销，再兜底清掉目录，避免异常退出后残留。 */
+  const removeWorktreeAt = async (directory: string, projectPath?: string) => {
+    if (projectPath !== undefined) {
       const removed = await git.run(
-        ['-C', watch.projectPath, 'worktree', 'remove', '--force', directory],
+        ['-C', projectPath, 'worktree', 'remove', '--force', directory],
         { allowFail: true },
       )
       if (removed.code !== 0) {
-        await git.run(['-C', watch.projectPath, 'worktree', 'prune'], { allowFail: true })
+        await git.run(['-C', projectPath, 'worktree', 'prune'], { allowFail: true })
       }
+    }
+    try {
+      rmSync(directory, { recursive: true, force: true })
+    } catch (error) {
+      reportError(error)
+    }
+  }
+
+  /** 删除监视工作区；失败只记录，不影响监视本身的删除。 */
+  const removeWorktree = async (watch: PullRequestWatchRecord) => {
+    await removeWorktreeAt(worktreeOf(options.worktreesRoot, watch.watchId), watch.projectPath)
+  }
+
+  /**
+   * 启动时回收不再需要的监视工作区：只保留仍启用的监视。
+   * PR 关闭、尝试用尽或应用异常退出都会留下目录，不清理会按监视数量持续累积。
+   */
+  const cleanupStaleWorktrees = async () => {
+    const projects = new Set<string>()
+    for (const { watchId, directory } of worktreeDirectories()) {
+      const watch = storage.autoFix.watches.get(watchId)
+      if (watch?.enabled === true) continue
+      if (watch !== undefined) {
+        projects.add(watch.projectPath)
+        await removeWorktree(watch)
+        continue
+      }
+      const projectPath = await projectOfWorktree(directory)
+      if (projectPath !== undefined) projects.add(projectPath)
+      await removeWorktreeAt(directory, projectPath)
+    }
+    // 目录可能已被手动删除，但 Git 里还留着注册记录。
+    for (const projectPath of projects) {
+      await git.run(['-C', projectPath, 'worktree', 'prune'], { allowFail: true })
     }
   }
 
@@ -1766,6 +1827,8 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
       for (const watch of storage.autoFix.watches.list()) {
         reconcileDisabledWatchJobs(watch)
       }
+      // 只回收停用或已无记录的监视工作区；启用中的监视继续复用原目录。
+      void cleanupStaleWorktrees().catch(reportError)
       timer = setInterval(() => void poll(), intervalMs)
       void poll()
     },

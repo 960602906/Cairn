@@ -637,6 +637,7 @@ describe('auto-fix service', () => {
       ['-C', projectPath, 'worktree', 'remove', '--force', join(root, 'pr-w1')],
       { allowFail: true },
     )
+    expect(existsSync(join(root, 'pr-w1'))).toBe(false)
   })
 
   it('marks jobs left running by the previous process as failed on start', () => {
@@ -831,6 +832,72 @@ describe('auto-fix service', () => {
     expect(gitRun).toHaveBeenCalledWith(['-C', projectPath, 'worktree', 'prune'], {
       allowFail: true,
     })
+  })
+
+  it('reclaims worktrees of disabled and orphaned watches on start', async () => {
+    const service = seedWatch(setup({ pull: GREEN }))
+    storage.autoFix.watches.create({
+      watchId: 'off',
+      repo: 'o/r',
+      prNumber: 13,
+      projectPath,
+      triggers: ['ci'],
+      maxAttempts: 3,
+    })
+    storage.autoFix.watches.update('off', { enabled: false })
+    mkdirSync(join(root, 'pr-w1'), { recursive: true })
+    mkdirSync(join(root, 'pr-off'), { recursive: true })
+    mkdirSync(join(root, 'pr-gone'), { recursive: true })
+
+    service.start()
+    await vi.waitFor(() => {
+      expect(existsSync(join(root, 'pr-off'))).toBe(false)
+      expect(existsSync(join(root, 'pr-gone'))).toBe(false)
+    })
+    expect(existsSync(join(root, 'pr-w1'))).toBe(true)
+    expect(gitRun).toHaveBeenCalledWith(
+      ['-C', projectPath, 'worktree', 'remove', '--force', join(root, 'pr-off')],
+      { allowFail: true },
+    )
+    service.stop()
+  })
+
+  it('locates the project behind an orphan worktree before reclaiming it', async () => {
+    const service = seedWatch(setup({ pull: GREEN }))
+    const repo = join(root, 'repo')
+    mkdirSync(join(root, 'pr-gone'), { recursive: true })
+    mkdirSync(join(root, 'pr-weird'), { recursive: true })
+    mkdirSync(join(root, 'pr-broken'), { recursive: true })
+    gitRun.mockImplementation(async (args: string[]) => {
+      if (args.includes('rev-parse') && args.includes('--git-common-dir')) {
+        if (args[1] === join(root, 'pr-gone')) {
+          return { code: 0, stdout: Buffer.from(`${join(repo, '.git')}\n`), stderr: '' }
+        }
+        if (args[1] === join(root, 'pr-broken')) return gitResult(1)
+        return { code: 0, stdout: Buffer.from('missing\n'), stderr: '' }
+      }
+      return gitResult()
+    })
+
+    service.start()
+    await vi.waitFor(() => {
+      for (const name of ['pr-gone', 'pr-weird', 'pr-broken']) {
+        expect(existsSync(join(root, name))).toBe(false)
+      }
+    })
+    expect(gitRun).toHaveBeenCalledWith(
+      ['-C', repo, 'worktree', 'remove', '--force', join(root, 'pr-gone')],
+      { allowFail: true },
+    )
+    expect(gitRun).toHaveBeenCalledWith(['-C', repo, 'worktree', 'prune'], { allowFail: true })
+    service.stop()
+  })
+
+  it('starts when the worktrees directory is missing', () => {
+    const service = seedWatch(setup({ pull: GREEN }))
+    rmSync(root, { recursive: true, force: true })
+    expect(() => service.start()).not.toThrow()
+    service.stop()
   })
 
   it('skips disabled watches and stops evaluating mid-poll', async () => {
