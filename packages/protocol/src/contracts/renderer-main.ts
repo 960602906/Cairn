@@ -753,7 +753,7 @@ export const MainForRenderer = defineSide({
     },
     /** 列出会话产物（合并事件归因与磁盘扫描）及用户发送的会话附件（ADR-0059）。 */
     'artifact.list': {
-      params: z.object({ sessionId: Id }),
+      params: z.object({ sessionId: Id, watch: z.boolean().optional() }),
       result: ArtifactListResult,
     },
     /** 读取会话产物内容（文本、图片 data URL 或二进制元信息）。 */

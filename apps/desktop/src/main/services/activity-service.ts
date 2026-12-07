@@ -22,6 +22,8 @@ import type { ApprovalService } from './approval-service.js'
 import type { SessionEventService } from './event-service.js'
 
 export const ACTIVITY_COMPLETED_LIMIT = 20
+/** 运行中状态变化很密集：合并推送，避免界面与 `activity.list` 被事件风暴拖死。 */
+export const ACTIVITY_RUN_COALESCE_MS = 750
 const SUMMARY_MAX_CHARS = 120
 
 export interface ActivityChange {
@@ -320,6 +322,27 @@ export function createActivityService(options: ActivityServiceOptions): Activity
     'message.user',
   ])
   const terminalEvents = new Set(['turn.completed', 'turn.aborted', 'turn.failed'])
+  const runCoalesceMs = ACTIVITY_RUN_COALESCE_MS
+  let runCoalesceTimer: ReturnType<typeof setTimeout> | undefined
+
+  const cancelPendingRunChange = (): void => {
+    clearTimeout(runCoalesceTimer)
+    runCoalesceTimer = undefined
+  }
+
+  const scheduleRunChange = (sessionId: string): void => {
+    clearTimeout(runCoalesceTimer)
+    runCoalesceTimer = setTimeout(() => {
+      runCoalesceTimer = undefined
+      emit({
+        reason: 'runs',
+        sessionId,
+        approvals: [],
+        completed: [],
+      })
+    }, runCoalesceMs)
+  }
+
   const unsubscribeEvents = options.events.subscribe((sessionId, batch) => {
     const completed: ActivityCompleted[] = []
     let runs = false
@@ -329,6 +352,7 @@ export function createActivityService(options: ActivityServiceOptions): Activity
       if (terminalEvents.has(event.type)) terminal = true
     }
     if (terminal) {
+      cancelPendingRunChange()
       const session = options.storage.sessions.get(sessionId)
       if (session) {
         try {
@@ -338,13 +362,16 @@ export function createActivityService(options: ActivityServiceOptions): Activity
         }
       }
     }
-    if (!runs && completed.length === 0) return
-    emit({
-      reason: completed.length > 0 ? 'completed' : 'runs',
-      sessionId,
-      approvals: [],
-      completed,
-    })
+    if (completed.length > 0) {
+      emit({
+        reason: 'completed',
+        sessionId,
+        approvals: [],
+        completed,
+      })
+      return
+    }
+    if (runs) scheduleRunChange(sessionId)
   })
 
   return {
@@ -368,6 +395,7 @@ export function createActivityService(options: ActivityServiceOptions): Activity
     },
 
     close() {
+      cancelPendingRunChange()
       unsubscribeApprovals()
       unsubscribeEvents()
       listeners.clear()

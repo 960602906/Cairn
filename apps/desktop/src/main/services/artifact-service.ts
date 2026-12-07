@@ -50,7 +50,7 @@ const IMAGE_MIME_TYPES = new Set([
 ])
 
 export interface ArtifactCommands {
-  list(input: { sessionId: string }): Promise<ArtifactListResult>
+  list(input: { sessionId: string; watch?: boolean | undefined }): Promise<ArtifactListResult>
   read(input: { sessionId: string; path: string }): Promise<{ content: ArtifactContent }>
   rename(input: { sessionId: string; from: string; to: string }): Promise<{ path: string }>
   delete(input: { sessionId: string; path: string }): Promise<Record<string, never>>
@@ -338,7 +338,7 @@ export function createArtifactService(options: ArtifactServiceOptions): Artifact
       for (const sessionId of [...watchers.keys()]) stopWatching(sessionId)
     },
 
-    async list({ sessionId }) {
+    async list({ sessionId, watch }) {
       requireSession(sessionId)
       const view = reduceSessionEvents(createSessionView(sessionId), events.readAfter(sessionId, 0))
       const rootRunId = rootRun(view)?.runId
@@ -387,11 +387,18 @@ export function createArtifactService(options: ArtifactServiceOptions): Artifact
         }
       }
 
+      if (watch === false) {
+        stopWatching(sessionId)
+      }
+
       if (!realRoot) {
         return { artifacts: [], attachments }
       }
 
-      ensureWatching(sessionId, realRoot)
+      if (watch === true) {
+        ensureWatching(sessionId, realRoot)
+      }
+
       const scanned = await scanFiles(realRoot, realRoot, '')
       const artifacts: ArtifactEntry[] = scanned.map((file) => {
         const recorded = recordedByPath.get(file.relative)

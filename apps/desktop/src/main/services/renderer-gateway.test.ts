@@ -939,6 +939,8 @@ describe('createRendererGateway: artifacts (ADR-0059)', () => {
     const { client } = setup()
     await client.request('artifact.list', { sessionId: 's1' })
     expect(artifacts!.list).toHaveBeenCalledWith({ sessionId: 's1' })
+    await client.request('artifact.list', { sessionId: 's1', watch: true })
+    expect(artifacts!.list).toHaveBeenCalledWith({ sessionId: 's1', watch: true })
     await client.request('artifact.read', { sessionId: 's1', path: 'a.md' })
     expect(artifacts!.read).toHaveBeenCalledWith({ sessionId: 's1', path: 'a.md' })
     await client.request('artifact.rename', { sessionId: 's1', from: 'a.md', to: 'b.md' })

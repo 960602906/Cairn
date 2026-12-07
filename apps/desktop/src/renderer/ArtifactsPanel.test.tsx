@@ -305,6 +305,22 @@ function renderViewer(path: string, view: SessionView | undefined = sessionView)
 }
 
 describe('ArtifactsPanel states and actions', () => {
+  it('skips watch setup without a session id', () => {
+    const request = installBridge(() => ({ artifacts: [], attachments: [] }))
+    renderPanel({ sessionId: '', active: true })
+    expect(request.mock.calls.filter((call) => call[0] === 'artifact.list')).toHaveLength(0)
+  })
+
+  it('does not enable directory watching while inactive', () => {
+    const request = installBridge(() => ({ artifacts: [], attachments: [] }))
+    renderPanel({ active: false })
+    expect(
+      request.mock.calls.filter(
+        (call) => call[0] === 'artifact.list' && (call[1] as { watch?: boolean }).watch === true,
+      ),
+    ).toHaveLength(0)
+  })
+
   it('shows loading and empty states without a bridge or session', async () => {
     delete (window as { cairn?: unknown }).cairn
     const { rerender } = renderPanel({ sessionId: '', active: true })
@@ -326,8 +342,14 @@ describe('ArtifactsPanel states and actions', () => {
     )
     await waitFor(() => expect(screen.getByText(/本会话还没有产物/)).toBeTruthy())
 
-    // 有桥但列表为空：同样是空状态；数据变化会让面板重新拉取
-    const request = installBridge(() => ({ artifacts: [], attachments: [] }))
+    // 有桥但列表为空：同样是空状态；产物变化通过推送重新拉取
+    const changedListeners: Array<(data: unknown) => void> = []
+    const request = installBridge(() => ({ artifacts: [], attachments: [] }), {
+      on: (name, listener) => {
+        if (name === 'artifact.changed') changedListeners.push(listener)
+        return () => undefined
+      },
+    })
     rerender(
       <I18nextProvider i18n={i18n}>
         <ArtifactsPanel
@@ -342,37 +364,19 @@ describe('ArtifactsPanel states and actions', () => {
       </I18nextProvider>,
     )
     await waitFor(() =>
-      expect(request).toHaveBeenCalledWith('artifact.list', { sessionId: 's2' }, undefined),
+      expect(request).toHaveBeenCalledWith(
+        'artifact.list',
+        { sessionId: 's2', watch: true },
+        undefined,
+      ),
     )
-    const calls = request.mock.calls.length
-    rerender(
-      <I18nextProvider i18n={i18n}>
-        <ArtifactsPanel
-          sessionId="s2"
-          view={{
-            ...sessionView,
-            artifacts: [
-              {
-                path: 'plan.md',
-                size: 1,
-                mimeType: 'text/markdown',
-                sha256: 'a'.repeat(64),
-                source: 'plan',
-                runId: 'r-root',
-                updatedAt: 1,
-                seq: 2,
-              },
-            ],
-          }}
-          active
-          onOpenFile={vi.fn()}
-          onFileRenamed={vi.fn()}
-          onFileDeleted={vi.fn()}
-          {...PANEL_PROPS}
-        />
-      </I18nextProvider>,
+    const listCalls = request.mock.calls.filter((call) => call[0] === 'artifact.list').length
+    changedListeners[0]!({ sessionId: 's2' })
+    await waitFor(() =>
+      expect(
+        request.mock.calls.filter((call) => call[0] === 'artifact.list').length,
+      ).toBeGreaterThan(listCalls),
     )
-    await waitFor(() => expect(request.mock.calls.length).toBeGreaterThan(calls))
 
     // 只有附件（没有会话视图）时：产出为空提示，附件仍然展示
     installBridge((method) => {
@@ -837,7 +841,11 @@ describe('ArtifactsPanel states and actions', () => {
     expect(request).not.toHaveBeenCalled()
     act(() => listeners[0]!({ sessionId: 's1' }))
     await waitFor(() =>
-      expect(request).toHaveBeenCalledWith('artifact.list', { sessionId: 's1' }, undefined),
+      expect(request).toHaveBeenCalledWith(
+        'artifact.list',
+        { sessionId: 's1', watch: true },
+        undefined,
+      ),
     )
   })
   it('drops attachment thumbnails that resolve after unmount', async () => {

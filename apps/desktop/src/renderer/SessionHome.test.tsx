@@ -122,7 +122,29 @@ function setup({
       </SessionStoreProvider>
     </I18nextProvider>,
   )
-  return { onOpenFiles, unmount: rendered.unmount }
+  const rerender = (next: Parameters<typeof setup>[0] = {}) =>
+    rendered.rerender(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreProvider store={store as never}>
+          <SessionHome
+            view={next.homeView ?? homeView}
+            {...(next.sessionId !== undefined
+              ? { sessionId: next.sessionId }
+              : sessionId !== undefined
+                ? { sessionId }
+                : {})}
+            onOpenFiles={next.onOpenFiles ?? onOpenFiles}
+            {...((next.onOpenArtifacts ?? onOpenArtifacts) !== undefined
+              ? { onOpenArtifacts: next.onOpenArtifacts ?? onOpenArtifacts }
+              : {})}
+            {...((next.onOpenBackground ?? onOpenBackground) !== undefined
+              ? { onOpenBackground: next.onOpenBackground ?? onOpenBackground }
+              : {})}
+          />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+  return { onOpenFiles, unmount: rendered.unmount, rerender }
 }
 
 afterEach(() => {
@@ -331,6 +353,47 @@ describe('SessionHome', () => {
     listeners[0]!({ sessionId: 's1' })
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(screen.getByText('1 个产出 · 0 个附件')).toBeTruthy()
+  })
+
+  it('does not refetch artifact counts when the view message count changes', async () => {
+    const handler = installBridge(
+      (method) => {
+        if (method === 'artifact.list') {
+          return { artifacts: [{ path: 'a.md' }], attachments: [] }
+        }
+        if (method === 'fs.list') return { entries: [], truncated: false }
+        return {}
+      },
+      { on: () => () => undefined },
+    )
+    const onOpenArtifacts = vi.fn()
+    const { rerender } = setup({ sessionId: 's1', onOpenArtifacts })
+    expect(await screen.findByText('1 个产出 · 0 个附件')).toBeTruthy()
+    const artifactCalls = () =>
+      handler.mock.calls.filter((call) => call[0] === 'artifact.list').length
+    expect(artifactCalls()).toBe(1)
+
+    const withMoreMessages: SessionView = {
+      ...view,
+      messages: [
+        ...view.messages,
+        {
+          role: 'user',
+          messageId: 'm2',
+          runId: 'r1',
+          turnId: 't2',
+          seq: view.messages.length + 1,
+          ts: 2,
+          content: [{ type: 'text', text: 'another prompt' }],
+          mentions: [],
+          skills: [],
+          agents: [],
+        },
+      ],
+    }
+    rerender({ homeView: withMoreMessages, sessionId: 's1', onOpenArtifacts })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(artifactCalls()).toBe(1)
   })
 
   it('falls back to view counts when artifact listing fails and skips without a session', async () => {

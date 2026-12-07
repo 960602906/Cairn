@@ -38,6 +38,9 @@ import type {
 import { createWorkspaceSlice } from './session-store/workspace-slice.js'
 
 export { inspectionKey, readRecentAgents }
+/** 合并密集的 `activity.changed` 推送，避免主线程与 IPC 被活动角标刷新占满。 */
+export const ACTIVITY_REFRESH_COALESCE_MS = 500
+
 export type {
   CredentialStatus,
   GoalActionOutcome,
@@ -100,6 +103,7 @@ export function createSessionStore(api: MainApi): SessionStore {
       clearError: () => set({ error: undefined }),
 
       dispose() {
+        clearTimeout(activityRefreshTimer)
         offEvents()
         offApprovals()
         offQuestions()
@@ -152,8 +156,16 @@ export function createSessionStore(api: MainApi): SessionStore {
       void workspaceSlice.loaders.loadQuestions(sessionId)
     }
   })
+  let activityRefreshTimer: ReturnType<typeof setTimeout> | undefined
+  const scheduleActivityRefresh = () => {
+    clearTimeout(activityRefreshTimer)
+    activityRefreshTimer = setTimeout(() => {
+      activityRefreshTimer = undefined
+      void store.getState().refreshActivity()
+    }, ACTIVITY_REFRESH_COALESCE_MS)
+  }
   const offActivity = api.on('activity.changed', () => {
-    void store.getState().refreshActivity()
+    scheduleActivityRefresh()
   })
   const offAutoFix = api.on('autofix.changed', () => {
     void store.getState().refreshAutofix()
