@@ -343,6 +343,8 @@ function ActivityGroupItem({
   onOpenFile,
   onOpenStructuredDetail,
   onOpenRun,
+  compactDelegation,
+  activeDelegationRunId,
   liveReasoning,
   thinkingPlaceholder = false,
 }: {
@@ -378,6 +380,8 @@ function ActivityGroupItem({
   readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
   readonly onOpenStructuredDetail?: ((payload: StructuredPayload) => void) | undefined
   readonly onOpenRun?: ((runId: string) => void) | undefined
+  readonly compactDelegation?: boolean | undefined
+  readonly activeDelegationRunId?: string | undefined
 }) {
   const { t, i18n } = useTranslation('session')
   const agents = useSessionStore((s) => s.agents) ?? EMPTY_AGENTS
@@ -407,6 +411,8 @@ function ActivityGroupItem({
         resolvePaths={resolvePaths}
         onOpenFile={onOpenFile}
         onOpenRun={onOpenRun}
+        compactDelegation={compactDelegation}
+        activeDelegationRunId={activeDelegationRunId}
       />
       <AssistantTurnTail
         view={view}
@@ -530,6 +536,7 @@ export function MessageStream({
   onOpenGoal,
   onOpenStructuredDetail,
   autoFixSidebar,
+  delegationSidebarRunId,
   scopedRunId,
 }: {
   readonly view: SessionView | undefined
@@ -539,6 +546,8 @@ export function MessageStream({
   readonly onOpenGoal?: (() => void) | undefined
   /** 点主对话里的 `delegate` 行时，在右侧打开对应子运行。 */
   readonly onOpenRun?: ((runId: string) => void) | undefined
+  /** 右侧子 Agent 面板当前查看的运行；用于高亮卡片上的展开按钮。 */
+  readonly delegationSidebarRunId?: string | undefined
   /** 只渲染这一条子运行的消息（右侧子 Agent 面板）。 */
   readonly scopedRunId?: string | undefined
   readonly sessionId?: string | undefined
@@ -555,6 +564,7 @@ export function MessageStream({
   const openGoal = useStableCallback(onOpenGoal)
   const openStructuredDetail = useStableCallback(onOpenStructuredDetail)
   const openRun = useStableCallback(onOpenRun)
+  const compactDelegation = scopedRunId === undefined
   const projects = useSessionStore((s) => s.projects)
   const pathsExist = useSessionStore((s) => s.pathsExist)
   const approvals = useSessionStore((s) => {
@@ -966,6 +976,8 @@ export function MessageStream({
                 onOpenFile={openFile}
                 onOpenStructuredDetail={openStructuredDetail}
                 onOpenRun={openRun}
+                compactDelegation={compactDelegation}
+                activeDelegationRunId={delegationSidebarRunId}
               />
               {scopedRunId === undefined &&
                 lastOfTurn &&
@@ -1069,6 +1081,8 @@ export function MessageStream({
                   resolvePaths={resolvePaths}
                   onOpenFile={openFile}
                   onOpenRun={openRun}
+                  compactDelegation={compactDelegation}
+                  activeDelegationRunId={delegationSidebarRunId}
                 />
               </li>
             )

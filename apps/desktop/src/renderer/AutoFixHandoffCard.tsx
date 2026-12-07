@@ -17,17 +17,6 @@ import { autoFixTone, watchTitle, type AutoFixDisplayStatus } from './auto-fix-b
 import { useSessionStore } from './store-context.js'
 import { cn, IconButton } from './ui/index.js'
 
-function HandoffSpinner({ size }: { readonly size: number }) {
-  return (
-    <LoaderCircle
-      aria-hidden
-      style={{ width: size, height: size, animationDuration: '1.4s' }}
-      strokeWidth={2.4}
-      className="shrink-0 animate-spin"
-    />
-  )
-}
-
 const HANDOFF_DETAIL_KEYS: Readonly<Record<AutoFixDisplayStatus, string>> = {
   watching: 'autofix.handoff.detail.watching',
   queued: 'autofix.handoff.detail.running',
@@ -79,39 +68,53 @@ export function AutoFixHandoffCard({
         : t(`autofix.job.status.${status}`, { ns: 'settings' })
 
   return (
-    <article className="mt-3 overflow-hidden rounded-card border-[0.5px] border-hair bg-raise shadow-hair2">
-      <header className="flex h-10 items-center gap-2 border-b-[0.5px] border-hair px-3">
-        <Wrench aria-hidden className="size-3.5 text-faint" />
-        <span className="text-note font-medium text-fg2">{t('autofix.handoff.title')}</span>
-        <span
-          className={cn(
-            'flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px]',
-            autoFixTone(status),
-          )}
+    <article
+      data-testid="compact-autofix-handoff-card"
+      className="my-2 w-fit max-w-[420px] overflow-hidden rounded-card border-[0.5px] border-hair bg-raise shadow-hair2"
+    >
+      <div className="flex items-start gap-2 px-3 py-2.5">
+        <button
+          type="button"
+          aria-label={t('autofix.handoff.open', { target: title })}
+          onClick={open}
+          className="flex min-w-0 flex-1 flex-col gap-1 text-left outline-none focus-visible:ring-1 focus-visible:ring-accent"
         >
-          {showSpinner ? <HandoffSpinner size={11} /> : null}
-          {statusLabel}
-        </span>
-        <span className="ml-auto flex shrink-0 items-center">
-          <IconButton
-            label={t('autofix.handoff.openSide')}
-            size="icon-sm"
-            className={cn(sidebarActive && 'bg-sunk text-fg')}
-            onClick={open}
-          >
-            <Maximize2 />
-          </IconButton>
-        </span>
-      </header>
-      <button
-        type="button"
-        aria-label={t('autofix.handoff.open', { target: title })}
-        onClick={open}
-        className="block w-full px-4 py-3 text-left transition-colors hover:bg-sunk"
-      >
-        <h3 className="truncate text-heading text-fg">{title}</h3>
-        <p className="mt-1.5 truncate text-ui text-fg2">{detail}</p>
-      </button>
+          <span className="flex min-w-0 items-center gap-2">
+            <span
+              aria-hidden
+              className="flex size-[18px] shrink-0 items-center justify-center rounded-[5px] bg-sunk2 text-muted"
+            >
+              <Wrench className="size-3" strokeWidth={2.2} />
+            </span>
+            <span className="min-w-0 truncate text-ui font-medium text-fg">{title}</span>
+            <span
+              className={cn(
+                'flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px]',
+                autoFixTone(status),
+              )}
+            >
+              {showSpinner ? (
+                <LoaderCircle
+                  aria-hidden
+                  className="size-3 shrink-0 animate-spin"
+                  strokeWidth={2.4}
+                  style={{ animationDuration: '1.4s' }}
+                />
+              ) : null}
+              {statusLabel}
+            </span>
+          </span>
+          <span className="line-clamp-3 text-note text-muted">{detail}</span>
+        </button>
+        <IconButton
+          label={t('autofix.handoff.openSide')}
+          size="icon-sm"
+          className={cn('shrink-0', sidebarActive && 'bg-sunk text-fg')}
+          onClick={open}
+        >
+          <Maximize2 aria-hidden className="size-3.5" />
+        </IconButton>
+      </div>
     </article>
   )
 }

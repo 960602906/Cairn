@@ -2,9 +2,10 @@
  * 主对话里 `delegate` 工具行的展示与导航：Agent 身份、显示名与子运行 id。
  */
 import { BUILTIN_EXPLORER, BUILTIN_REVIEWER, BUILTIN_TESTER, DELEGATE_TOOL_NAME } from '@cairn/core'
-import type { DelegationView, SessionView } from '@cairn/core'
+import type { DelegationView, SessionView, ToolCallView } from '@cairn/core'
 import type { AgentSummary } from '@cairn/protocol'
 import { resolveAgentName } from './agents/model.js'
+import type { DelegationStatus } from './DelegationCard.js'
 
 const BUILTIN_APPEARANCE: Readonly<
   Record<string, { readonly icon: string; readonly color: string }>
@@ -103,3 +104,43 @@ export function delegationForRun(
 }
 
 export const isDelegateTool = (name: string): boolean => name === DELEGATE_TOOL_NAME
+
+const DELEGATE_RESULT_STATUSES = new Set<DelegationStatus>([
+  'completed',
+  'failed',
+  'aborted',
+  'needs_input',
+  'limit_reached',
+])
+
+function statusFromDelegateOutput(output: string | undefined): DelegationStatus | undefined {
+  if (output === undefined || output === '') return undefined
+  try {
+    const parsed = JSON.parse(output) as Record<string, unknown>
+    const status = parsed['status']
+    return typeof status === 'string' && DELEGATE_RESULT_STATUSES.has(status as DelegationStatus)
+      ? (status as DelegationStatus)
+      : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** 紧凑委派卡的状态：委派视图优先，其次工具结果 JSON，最后看工具步骤状态。 */
+export function delegationStatusForToolCall(
+  view: SessionView,
+  childRunId: string | undefined,
+  tool: ToolCallView | undefined,
+): DelegationStatus {
+  if (childRunId !== undefined) {
+    const delegation = delegationForRun(view.delegations, childRunId)
+    if (delegation?.completed !== undefined) return delegation.completed.status
+  }
+  const fromOutput = statusFromDelegateOutput(
+    tool?.output?.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n'),
+  )
+  if (fromOutput !== undefined) return fromOutput
+  if (tool?.status === 'failed') return 'failed'
+  if (tool?.status === 'cancelled') return 'aborted'
+  return 'running'
+}
