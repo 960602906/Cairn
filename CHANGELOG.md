@@ -5,6 +5,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 自动修复：应用启动时回收已停用或已失去监视记录的工作区，并在删除监视时兜底清理目录，避免 worktree 长期累积占用磁盘。
+  Auto-fix now reclaims worktrees of disabled or orphaned watches on startup and force-removes the directory when a watch is deleted, preventing worktrees from accumulating on disk.
+
 ## [0.1.15] - 2026-12-06
 
 ### Added
