@@ -162,4 +162,28 @@ describe('FindBar', () => {
     expect(remove).toHaveBeenCalledWith('cairn-find')
     expect(remove).toHaveBeenCalledWith('cairn-find-active')
   })
+
+  it('stops at a collapsed group without a trigger', async () => {
+    const user = userEvent.setup()
+    function Collapsed() {
+      const root = useRef<HTMLDivElement>(null)
+      return (
+        <>
+          <div ref={root}>
+            <div data-collapsible-content="" data-state="closed">
+              隐藏的 cairn
+            </div>
+          </div>
+          <FindBar open root={root} revision={0} focusToken={0} onClose={() => {}} />
+        </>
+      )
+    }
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <Collapsed />
+      </I18nextProvider>,
+    )
+    await user.type(screen.getByLabelText('在对话中查找'), 'cairn')
+    await waitFor(() => expect(screen.getByText('1/1')).toBeTruthy())
+  })
 })

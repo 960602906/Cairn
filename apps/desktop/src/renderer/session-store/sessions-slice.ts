@@ -402,7 +402,7 @@ export function createSessionsSlice(
           sessionId,
           condition,
           ...(prompt !== undefined && prompt.trim() !== '' ? { prompt: prompt.trim() } : {}),
-          ...(content === undefined || content.length === 0 ? {} : { content: [...content] }),
+          ...(content === undefined ? {} : { content: [...content] }),
         }),
       )
       if (!outcome.ok) setAwaiting(sessionId, false)

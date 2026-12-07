@@ -108,7 +108,7 @@ export function FindBar({
       // 收起的 CollapsibleTrigger 不带 aria-controls（Radix 只在展开时设置），
       // 按根节点下的按钮 + aria-expanded 找触发器。
       const trigger = closed.parentElement?.querySelector<HTMLElement>('button[aria-expanded]')
-      if (trigger === undefined || trigger === null) break
+      if (trigger == null) break
       trigger.click()
       expanded = true
       node = closed.parentElement

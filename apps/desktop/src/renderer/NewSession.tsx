@@ -541,10 +541,7 @@ export function NewSession({
         const content =
           attachments.length === 0
             ? undefined
-            : [
-                ...(draft.trim() === '' ? [] : [{ type: 'text' as const, text: draft.trim() }]),
-                ...attachments.map(attachmentPart),
-              ]
+            : [{ type: 'text' as const, text: draft.trim() }, ...attachments.map(attachmentPart)]
         await (content === undefined
           ? setGoal(sessionId, intent.condition, draft)
           : setGoal(sessionId, intent.condition, draft, content))

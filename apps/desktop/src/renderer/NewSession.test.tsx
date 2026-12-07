@@ -562,7 +562,6 @@ describe('NewSession composer parity', () => {
           webkitGetAsEntry: () => ({ isDirectory: true, isFile: false }),
         },
       ],
-      files: [],
       getData: () => '',
       dropEffect: 'none',
     }
@@ -685,6 +684,92 @@ describe('NewSession 附件（ADR-0052）', () => {
       },
     })
     expect(await screen.findByText('笔记.md')).toBeTruthy()
+  })
+
+  it('拖入工作区外的文件自动转成附件', async () => {
+    const { request } = setup(
+      {},
+      { sessionId: 's1' },
+      {},
+      {
+        'attachment.save': () => ({
+          blobRef: 'b9',
+          kind: 'image',
+          name: 'screenshot.png',
+          mimeType: 'image/png',
+          size: 10,
+        }),
+      },
+    )
+    const input = (await screen.findByPlaceholderText('有什么可以帮你？')) as HTMLTextAreaElement
+    const file = new File([new Uint8Array([1, 2, 3])], 'screenshot.png', {
+      type: 'image/png',
+    }) as File & { path: string }
+    file.path = '/Users/me/Desktop/screenshot.png'
+    fireEvent.drop(input, {
+      dataTransfer: { types: ['Files'], files: [file], getData: () => '' },
+    })
+    expect(await screen.findByAltText('screenshot.png')).toBeTruthy()
+    expect(input.value).not.toContain('@')
+    expect(request).toHaveBeenCalledWith(
+      'attachment.save',
+      expect.objectContaining({ name: 'screenshot.png', mimeType: 'image/png' }),
+    )
+  })
+
+  it('粘贴工作区外的目录只提示，不插引用也不存附件', async () => {
+    const { request } = setup()
+    const input = (await screen.findByPlaceholderText('有什么可以帮你？')) as HTMLTextAreaElement
+    const dir = { path: '/Users/me/Desktop/', type: '' } as unknown as File
+    fireEvent.paste(input, {
+      clipboardData: { files: [dir], items: [], getData: () => '' },
+    })
+    expect(await screen.findByText(/只能引用当前工作空间里的文件/)).toBeTruthy()
+    expect(request).not.toHaveBeenCalledWith('attachment.save', expect.anything(), undefined)
+    expect(input.value).toBe('')
+  })
+
+  it('inserts pasted file paths from items when clipboard files are missing', async () => {
+    setup()
+    const user = userEvent.setup()
+    const input = (await screen.findByPlaceholderText('有什么可以帮你？')) as HTMLTextAreaElement
+    await user.type(input, '看 ')
+    const fromPath = { path: '/work/b.ts', type: 'text/plain' } as unknown as File
+    fireEvent.paste(input, {
+      clipboardData: {
+        items: [{ kind: 'file', getAsFile: () => fromPath, webkitGetAsEntry: () => null }],
+        getData: () => '',
+      },
+    })
+    await waitFor(() => expect(input.value).toContain('b.ts'))
+  })
+
+  it('adds attachments from the paperclip picker', async () => {
+    const { request } = setup(
+      {},
+      { sessionId: 's1' },
+      {},
+      {
+        'attachment.save': () => ({
+          blobRef: 'b4',
+          kind: 'file',
+          name: 'a.md',
+          mimeType: 'text/markdown',
+          size: 3,
+        }),
+      },
+    )
+    await screen.findByPlaceholderText('有什么可以帮你？')
+    fireEvent.click(screen.getByRole('button', { name: '添加附件' }))
+    const picker = document.querySelector('input[type="file"]') as HTMLInputElement
+    fireEvent.change(picker, {
+      target: { files: [new File([new Uint8Array([1, 2, 3])], 'a.md', { type: 'text/markdown' })] },
+    })
+    expect(await screen.findByText('a.md')).toBeTruthy()
+    expect(request).toHaveBeenCalledWith(
+      'attachment.save',
+      expect.objectContaining({ name: 'a.md' }),
+    )
   })
 })
 
@@ -1142,6 +1227,45 @@ describe('NewSession controls', () => {
       }),
     )
     expect(request).toHaveBeenCalledWith('session.create', expect.anything())
+  })
+
+  it('starts a goal with attachments as content on the new-session page', async () => {
+    const { request } = setup(
+      {},
+      { sessionId: 's1' },
+      {},
+      {
+        'attachment.save': () => ({
+          blobRef: 'b1',
+          kind: 'image',
+          name: '截图.png',
+          mimeType: 'image/png',
+          size: 8,
+        }),
+      },
+    )
+    const user = userEvent.setup()
+    const input = (await screen.findByPlaceholderText('有什么可以帮你？')) as HTMLTextAreaElement
+    fireEvent.paste(input, {
+      clipboardData: {
+        files: [new File([new Uint8Array([137, 80, 78, 71])], '截图.png', { type: 'image/png' })],
+        items: [],
+        getData: () => '',
+      },
+    })
+    await screen.findByAltText('截图.png')
+    await user.type(input, '/goal 测试全部通过{Enter}')
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith('goal.set', {
+        sessionId: 's1',
+        condition: '测试全部通过',
+        prompt: '测试全部通过',
+        content: [
+          { type: 'text', text: '测试全部通过' },
+          { type: 'image', blobRef: 'b1', mimeType: 'image/png' },
+        ],
+      }),
+    )
   })
 
   it('toggles goal mode with bare /goal without creating a session', async () => {

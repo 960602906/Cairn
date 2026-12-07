@@ -814,6 +814,12 @@ describe('AgentEditor edge paths', () => {
     expect(tags.value).toBe('插件, 测试')
     fireEvent.blur(tags)
     expect(tags.value).toBe('插件, 测试')
+    // Enter 提交；输入法组合中的 Enter 和其它按键不提交。
+    fireEvent.keyDown(tags, { key: 'a' })
+    fireEvent.keyDown(tags, { key: 'Enter', isComposing: true })
+    expect(tags.value).toBe('插件, 测试')
+    fireEvent.keyDown(tags, { key: 'Enter' })
+    expect(tags.value).toBe('插件, 测试')
     fireEvent.change(tags, { target: { value: '  ' } })
     fireEvent.blur(tags)
     expect(tags.value).toBe('')

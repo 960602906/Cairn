@@ -234,6 +234,20 @@ describe('partitionExternalFiles', () => {
       ),
     ).toEqual({ references: [], attachments: [], skipped: 1 })
   })
+
+  it('ignores files without a path and keeps the first duplicate path', () => {
+    const first = file('/work/a.md')
+    const duplicate = file('/work/a.md')
+    expect(
+      partitionExternalFiles(
+        [{ path: '/work/a.md', kind: 'file' }],
+        [first, duplicate, {} as File],
+        '/work',
+        'darwin',
+        fromFile,
+      ),
+    ).toEqual({ references: [{ path: 'a.md', kind: 'file' }], attachments: [], skipped: 0 })
+  })
 })
 
 describe('relativeMentionPath', () => {

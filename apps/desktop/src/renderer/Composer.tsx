@@ -456,10 +456,7 @@ export function Composer({
     const content =
       pendingAttachments.length === 0
         ? undefined
-        : [
-            ...(draft.trim() === '' ? [] : [{ type: 'text' as const, text: draft.trim() }]),
-            ...pendingAttachments.map(attachmentPart),
-          ]
+        : [{ type: 'text' as const, text: draft.trim() }, ...pendingAttachments.map(attachmentPart)]
     const outcome =
       content === undefined
         ? await setGoal(sessionId, intent.condition, draft)
@@ -569,7 +566,7 @@ export function Composer({
         recordHistory(`/goal ${action.prompt}`)
         setSending(true)
         onPromptSent?.()
-        const sent = await sendGoalPrompt(action.prompt, [])
+        const sent = await sendGoalPrompt(action.prompt, pendingAttachments)
         setSending(false)
         if (sent) {
           setPlanMode(false)
