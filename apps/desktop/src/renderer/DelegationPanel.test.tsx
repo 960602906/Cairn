@@ -89,10 +89,14 @@ function setup({
     issues: ['测试失败'],
   }),
   extraDelegations = [] as DelegationView[],
+  noView = false,
+  noSelectedRun = false,
 }: {
   readonly selectedRunId?: string
   readonly delegationCompleted?: DelegationView['completed']
   readonly extraDelegations?: DelegationView[]
+  readonly noView?: boolean
+  readonly noSelectedRun?: boolean
 } = {}) {
   const onOpenPanel = vi.fn()
   const store = createStore<Record<string, unknown>>(() => ({
@@ -119,8 +123,8 @@ function setup({
       },
     ],
   })) as unknown as SessionStore
-  const sessionView = makeView(delegationCompleted)
-  if (extraDelegations.length > 0) {
+  const sessionView = noView ? undefined : makeView(delegationCompleted)
+  if (sessionView !== undefined && extraDelegations.length > 0) {
     ;(sessionView as { delegations: readonly DelegationView[] }).delegations = [
       ...sessionView.delegations,
       ...extraDelegations,
@@ -136,7 +140,7 @@ function setup({
           active
           selectedPlanId={undefined}
           selectedChangeSetId={undefined}
-          selectedRunId={selectedRunId}
+          selectedRunId={noSelectedRun ? undefined : selectedRunId}
           onOpenPanel={onOpenPanel}
         />
       </SessionStoreProvider>
@@ -220,6 +224,23 @@ describe('DelegationPanel', () => {
     expect(buttons[0]!.getAttribute('aria-pressed')).toBe('true')
     await userEvent.click(buttons[1]!)
     expect(onOpenPanel).toHaveBeenCalledWith('delegation', { runId: 'c2' })
+  })
+
+  it('uses the localized default name for a builtin.coder child run', () => {
+    const view = makeView(completed())
+    const first = view.delegations[0]!
+    setup({
+      extraDelegations: [
+        { ...first, childRunId: 'c2', agent: { id: 'builtin.coder', version: 1 }, createdAt: 2 },
+      ],
+    })
+    const group = screen.getByRole('group', { name: '切换子 Agent' })
+    expect(within(group).getAllByRole('button')[1]!.textContent).toBe('编程助手')
+  })
+
+  it('renders the empty state while the session view is still loading', () => {
+    setup({ noView: true, noSelectedRun: true })
+    expect(screen.getByText('还没有选择子 Agent。')).toBeTruthy()
   })
 
   it('shows the agent header and child-run chat instead of a run tree', async () => {

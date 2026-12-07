@@ -263,6 +263,24 @@ describe('createMemoryService：确认与忽略（M7-03）', () => {
     expect(published).toEqual([])
   })
 
+  it('管理界面没有会话时忽略遗留提议也不发事件', () => {
+    const { service, storage, published } = setup()
+    storage.memories.propose({ memoryId: 'g3', scope: 'global', content: '全局偏好' })
+    published.length = 0
+    expect(service.respond({ memoryId: 'g3', action: 'reject' })).toEqual({})
+    expect(storage.memories.get('g3')).toBeUndefined()
+    expect(published).toEqual([])
+  })
+
+  it('忽略没有来源运行的旧提议时用会话 id 记事件', () => {
+    const { service, storage, published } = setup()
+    storage.memories.propose({ memoryId: 'g4', scope: 'global', content: '全局偏好' })
+    published.length = 0
+    expect(service.respond({ sessionId: 's1', memoryId: 'g4', action: 'reject' })).toEqual({})
+    expect(storage.memories.get('g4')).toBeUndefined()
+    expect(published[0]).toMatchObject({ runId: 's1', type: 'memory.rejected' })
+  })
+
   it('忽略后删除条目并发布 memory.rejected', () => {
     const { service, storage, published } = propose()
     expect(service.respond({ sessionId: 's1', memoryId: 'mem-1', action: 'reject' })).toEqual({})
