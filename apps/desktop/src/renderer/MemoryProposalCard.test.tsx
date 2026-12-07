@@ -13,20 +13,30 @@ import { SessionStoreProvider } from './store-context.js'
 
 const i18n = createI18n('zh-CN')
 
-const proposalView = (ids: readonly string[], createdAt = 10) => {
+type ProposalSeed =
+  | string
+  | {
+      readonly memoryId: string
+      readonly content?: string
+      readonly scope?: 'session' | 'project' | 'global'
+      readonly createdAt?: number
+    }
+
+const proposalView = (entries: readonly ProposalSeed[], createdAt = 10) => {
   let view = createSessionView('s1')
-  for (const [index, memoryId] of ids.entries()) {
+  for (const [index, entry] of entries.entries()) {
+    const seed = typeof entry === 'string' ? { memoryId: entry } : entry
     view = reduceSession(view, {
       v: 1,
       sessionId: 's1',
       runId: 'r1',
       seq: index + 1,
-      ts: createdAt,
+      ts: seed.createdAt ?? createdAt + index,
       type: 'memory.proposed',
       payload: {
-        memoryId,
-        scope: 'project',
-        content: '提交信息用中文',
+        memoryId: seed.memoryId,
+        scope: seed.scope ?? 'project',
+        content: seed.content ?? '提交信息用中文',
         sourceAgentId: 'builtin.coder',
       },
     })
@@ -146,14 +156,53 @@ describe('MemoryProposalList（M7-03）', () => {
     await waitFor(() => expect(resolveMemory).toHaveBeenCalledWith('m1', 'reject'))
   })
 
-  it('多条提议逐条处理', async () => {
+  it('多条提议共用一个确认卡片，逐条记住或忽略', async () => {
     const resolveMemory = vi.fn(async () => true)
     wrap(
       <MemoryProposalList />,
-      makeStore(proposalView(['m1', 'm2']).memoryProposals, resolveMemory),
+      makeStore(
+        proposalView([
+          { memoryId: 'm1', content: '优先修 worktree 泄漏' },
+          { memoryId: 'm2', content: '修好后补 CHANGELOG' },
+        ]).memoryProposals,
+        resolveMemory,
+      ),
     )
-    expect(screen.getAllByText('提交信息用中文')).toHaveLength(2)
+    expect(screen.getAllByRole('article', { name: '把这条记下来？' })).toHaveLength(1)
+    expect(screen.getByText('优先修 worktree 泄漏')).toBeTruthy()
+    expect(screen.getByText('修好后补 CHANGELOG')).toBeTruthy()
     expect(screen.getAllByRole('button', { name: '记住' })).toHaveLength(2)
+    await userEvent.click(screen.getAllByRole('button', { name: '记住' })[0]!)
+    await waitFor(() => expect(resolveMemory).toHaveBeenCalledWith('m1', 'accept'))
+  })
+
+  it('正文近重复时只展示一条提议', () => {
+    wrap(
+      <MemoryProposalList />,
+      makeStore(
+        proposalView([
+          { memoryId: 'm1', content: '用 pnpm', createdAt: 10 },
+          { memoryId: 'm2', content: '用  pnpm', createdAt: 20 },
+        ]).memoryProposals,
+      ),
+    )
+    expect(screen.getAllByRole('article', { name: '把这条记下来？' })).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: '记住' })).toHaveLength(1)
+  })
+
+  it('范围不一致时在条目上分别显示范围', () => {
+    wrap(
+      <MemoryProposalList />,
+      makeStore(
+        proposalView([
+          { memoryId: 'm1', content: '本会话偏好', scope: 'session' },
+          { memoryId: 'm2', content: '项目约定', scope: 'project' },
+        ]).memoryProposals,
+      ),
+    )
+    expect(screen.getByText('本会话')).toBeTruthy()
+    expect(screen.getByText('本项目')).toBeTruthy()
+    expect(screen.getByText('把这些记下来？')).toBeTruthy()
   })
 
   it('用户继续聊天后收成细条，仍可确认', async () => {

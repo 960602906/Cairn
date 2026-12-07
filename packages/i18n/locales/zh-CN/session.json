@@ -1058,6 +1058,8 @@
   "changeset.cancel": "取消",
   "memory.region": "待确认的记忆",
   "memory.title": "把这条记下来？",
+  "memory.title.multiple": "把这些记下来？",
+  "memory.summary.multiple": "{{count}} 条待确认",
   "memory.scope.session": "本会话",
   "memory.scope.project": "本项目",
   "memory.scope.global": "所有项目",
