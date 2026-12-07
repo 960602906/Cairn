@@ -347,6 +347,11 @@ export const Settings = z.object({
   allowSensitiveMemory: z.boolean().optional(),
   /** 是否在 Git 提交图中联网加载 Gravatar 头像（ADR-0060）；默认关闭（省略），只用本地首字母头像。 */
   gitGravatars: z.boolean().optional(),
+  /**
+   * 是否启用 GPU 硬件加速；默认开启（省略），只有显式 `false` 才关闭。
+   * 启动时读取，改动需要重启应用；CI 与无头环境始终关闭。
+   */
+  hardwareAcceleration: z.boolean().optional(),
 })
 export type Settings = z.infer<typeof Settings>
 
@@ -399,6 +404,8 @@ export const SettingsPatch = z.object({
   allowSensitiveMemory: z.boolean().optional(),
   /** 是否在 Git 提交图中联网加载 Gravatar 头像（ADR-0060）；默认关闭（省略），只用本地首字母头像。 */
   gitGravatars: z.boolean().optional(),
+  /** false 关闭硬件加速（写入 false）；true 恢复默认（保存时省略）。 */
+  hardwareAcceleration: z.boolean().optional(),
 })
 export type SettingsPatch = z.infer<typeof SettingsPatch>
 

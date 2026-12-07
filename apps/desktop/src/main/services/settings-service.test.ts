@@ -737,6 +737,19 @@ describe('model settings', () => {
     expect(settings.get()).not.toHaveProperty('gitGravatars')
   })
 
+  it('stores hardware acceleration only when explicitly disabled', () => {
+    const { settings } = setup()
+    expect(settings.get()).not.toHaveProperty('hardwareAcceleration')
+    expect(settings.update({ hardwareAcceleration: false })).toMatchObject({
+      hardwareAcceleration: false,
+    })
+    expect(read()).toEqual({ hardwareAcceleration: false })
+    expect(settings.update({ hardwareAcceleration: true })).not.toHaveProperty(
+      'hardwareAcceleration',
+    )
+    expect(read()).toEqual({})
+  })
+
   it('stores update preferences, check time and skipped/installed versions (M5-06)', () => {
     const { settings } = setup()
     expect(settings.get()).not.toHaveProperty('updateAutoCheck')

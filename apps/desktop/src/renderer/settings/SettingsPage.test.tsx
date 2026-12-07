@@ -356,6 +356,17 @@ describe('SettingsPage', () => {
     expect(updates).toContainEqual({ sessionBrief: true })
   })
 
+  it('turns hardware acceleration off and back on', async () => {
+    const { updates } = setup()
+    await openSettings()
+    const toggle = await screen.findByRole('switch', { name: '硬件加速' })
+    expect(toggle.getAttribute('aria-checked')).toBe('true')
+    await userEvent.click(toggle)
+    expect(updates).toContainEqual({ hardwareAcceleration: false })
+    await userEvent.click(toggle)
+    expect(updates).toContainEqual({ hardwareAcceleration: true })
+  })
+
   it('selects, shows and clears an independent goal judge model', async () => {
     const model = {
       contextWindow: 128_000,
