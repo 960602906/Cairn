@@ -110,6 +110,41 @@ describe('command service', () => {
     expect(() => service.stop({ commandId: 'missing' })).toThrow('Unknown command')
   })
 
+  it('notifies listeners on start, stop, and exit, not on each output chunk', async () => {
+    let options!: RunCommandOptions
+    let finish!: (value: RunCommandResult) => void
+    const { publish, service } = setup({
+      execute: (_shell, _command, opts) => {
+        options = opts
+        return new Promise((resolve) => {
+          finish = resolve
+        })
+      },
+    })
+    const listener = vi.fn()
+    service.subscribe(listener)
+
+    await start(service)
+    expect(listener.mock.calls).toEqual([['cmd1']])
+    listener.mockClear()
+
+    for (let i = 0; i < 40; i++) {
+      options.onStdout?.(`line ${i}\n`)
+      options.onStderr?.(`err ${i}\n`)
+    }
+    expect(listener).not.toHaveBeenCalled()
+    expect(
+      publish.mock.calls.filter(([events]) => events[0]?.type === 'command.output.delta'),
+    ).toHaveLength(80)
+
+    service.stop({ commandId: 'cmd1' })
+    expect(listener.mock.calls).toEqual([['cmd1']])
+
+    finish(result({ aborted: true, exitCode: null }))
+    await vi.waitFor(() => expect(listener).toHaveBeenCalledTimes(2))
+    expect(listener.mock.calls).toEqual([['cmd1'], ['cmd1']])
+  })
+
   it('stops a running command and waits for its process tree', async () => {
     let options!: RunCommandOptions
     const { storage, service } = setup({
