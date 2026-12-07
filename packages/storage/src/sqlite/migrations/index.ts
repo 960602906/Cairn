@@ -30,6 +30,7 @@ import { scheduledTasks } from './0028-scheduled-tasks.js'
 import { eventsSessionTypeIndex } from './0029-events-session-type-index.js'
 import { memoryCompletion } from './0030-memory-completion.js'
 import { memorySearch } from './0031-memory-search.js'
+import { autoFixUserState } from './0032-auto-fix-user-state.js'
 
 /** 应用的全部迁移，按编号排列。新增迁移时追加到末尾。 */
 export const MIGRATIONS: readonly Migration[] = [
@@ -64,4 +65,5 @@ export const MIGRATIONS: readonly Migration[] = [
   eventsSessionTypeIndex,
   memoryCompletion,
   memorySearch,
+  autoFixUserState,
 ]

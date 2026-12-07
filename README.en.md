@@ -20,8 +20,9 @@
 
 Cairn is a **coding assistant that runs on your computer**. You choose a local project folder and
 describe what you want in plain language. It reads your code, edits files, runs terminal commands,
-and shows each step in the app. Before it writes files or runs commands, it asks for your approval.
-You can review every change and roll back when you need to.
+and shows each step in the app. Full access is the default, so file edits and commands are not
+confirmed one by one; you can tighten permissions to Ask, Auto, or Read only in Settings or the
+composer at any time. You can review every change and roll back when you need to.
 
 > **Status**: 0.1.x beta, MIT licensed. The product is evolving quickly; see the
 > [changelog](CHANGELOG.md) for release notes.
@@ -30,8 +31,9 @@ You can review every change and roll back when you need to.
 
 - **Stay local**: No cloud account required. Sessions, projects, and change history stay on your
   machine; model API keys are stored only on this computer.
-- **Approve first**: Sensitive actions such as writing files or running commands need your
-  approval by default. You can tune permission rules per project.
+- **Set the guardrails**: Full access is the default, so file edits and commands are not
+  confirmed one by one. Switch to Ask, Auto, or Read only in Settings or the composer, and tune
+  stricter or looser rules per project.
 - **Review and undo**: See diffs per file and per hunk, accept only what you want, revert a file or
   hunk, or return to an earlier checkpoint.
 - **Bring your own model**: Use DeepSeek, OpenAI, Claude, Gemini, and other common providers with
@@ -73,7 +75,8 @@ you configure.
 2. Install and open Cairn.
 3. Select or add a local project folder.
 4. Add a model provider and API key in Settings, then choose a model.
-5. Describe your task in chat and approve or review changes as prompts appear.
+5. Describe your task in chat, then review changes, revert, or return to an earlier checkpoint at
+   any time.
 
 **macOS**: The beta is ad-hoc signed. On first launch, macOS may say the developer cannot be
 verified. Open **System Settings → Privacy & Security** and choose to open anyway, or right-click the

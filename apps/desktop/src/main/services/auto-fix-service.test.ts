@@ -119,6 +119,27 @@ function setup(
   return service
 }
 
+/** 用同一份存储与注入重建服务：模拟应用重启（暂停、移除等用户状态应来自存储）。 */
+function restartService(): AutoFixService {
+  const git = { binary: 'git', run: gitRun } as unknown as GitRunner
+  const github = {
+    pullRequest: pulls,
+    checkLog: logs,
+    reviewComments: comments,
+  } as unknown as Pick<GithubService, 'pullRequest' | 'checkLog' | 'reviewComments'>
+  const sessions = { prompt, abort } as unknown as Pick<SessionManager, 'prompt' | 'abort'>
+  return createAutoFixService({
+    storage,
+    events,
+    github,
+    sessions,
+    git,
+    worktreesRoot: root,
+    now: () => clock,
+    onError: (error) => errors.push(error),
+  })
+}
+
 function addWatch(
   service: AutoFixService,
   input?: Partial<Parameters<AutoFixService['addWatch']>[0]>,
@@ -566,6 +587,45 @@ describe('auto-fix service', () => {
     service.setPaused({ paused: false })
     await service.poll()
     expect(storage.autoFix.jobs.list()).toHaveLength(1)
+  })
+
+  it('remembers the paused flag across service restarts', async () => {
+    const service = seedWatch(setup())
+    service.setPaused({ paused: true })
+    expect(storage.autoFix.paused()).toBe(true)
+
+    const restarted = restartService()
+    expect(restarted.status().paused).toBe(true)
+    await restarted.poll()
+    expect(storage.autoFix.jobs.list()).toEqual([])
+
+    restarted.setPaused({ paused: false })
+    expect(storage.autoFix.paused()).toBe(false)
+    await restarted.poll()
+    expect(storage.autoFix.jobs.list()).toHaveLength(1)
+  })
+
+  it('persists user removals and stops every watch of a removed project', async () => {
+    const service = seedWatch(setup())
+    storage.autoFix.watches.create({
+      watchId: 'w2',
+      repo: 'o/other',
+      prNumber: 13,
+      projectPath: join(tmpdir(), 'cairn-auto-fix-other'),
+      triggers: ['conflict'],
+      maxAttempts: 3,
+    })
+
+    await service.removeProjectWatches({ projectPath })
+
+    expect(storage.autoFix.watches.list().map((watch) => watch.watchId)).toEqual(['w2'])
+    expect(storage.autoFix.dismissals.has('pull:o/r#12')).toBe(true)
+    expect(storage.autoFix.dismissals.has('pull:o/other#13')).toBe(false)
+
+    // 重启后仍然记得：自动发现不会把用户的移除再补回来。
+    const restarted = restartService()
+    expect(restarted.status().watches.map((watch) => watch.watchId)).toEqual(['w2'])
+    expect(storage.autoFix.dismissals.has('pull:o/r#12')).toBe(true)
   })
 
   it('cancels active repairs when paused and gives the attempt back', () => {

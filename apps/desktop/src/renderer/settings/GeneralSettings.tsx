@@ -343,6 +343,7 @@ export function GeneralSettings() {
   const sessionBrief = useSessionStore((s) => s.settings?.sessionBrief !== false)
   const agentAutoMemory = useSessionStore((s) => s.settings?.agentAutoMemory === true)
   const gitGravatars = useSessionStore((s) => s.settings?.gitGravatars === true)
+  const hardwareAcceleration = useSessionStore((s) => s.settings?.hardwareAcceleration !== false)
   const updateSettings = useSessionStore((s) => s.updateSettings)
   const loadSettings = useSessionStore((s) => s.loadSettings)
   const loaded = useSessionStore((s) => s.settings !== undefined)
@@ -406,6 +407,16 @@ export function GeneralSettings() {
             checked={sessionBrief}
             aria-label={t('general.sessionBrief.label')}
             onCheckedChange={(checked) => void updateSettings({ sessionBrief: checked })}
+          />
+        </ToggleRow>
+        <ToggleRow
+          title={t('general.hardwareAcceleration.label')}
+          hint={t('general.hardwareAcceleration.hint')}
+        >
+          <Switch
+            checked={hardwareAcceleration}
+            aria-label={t('general.hardwareAcceleration.label')}
+            onCheckedChange={(checked) => void updateSettings({ hardwareAcceleration: checked })}
           />
         </ToggleRow>
         <ToggleRow

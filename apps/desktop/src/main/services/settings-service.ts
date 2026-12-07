@@ -209,6 +209,10 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
     return parsed.success ? parsed.data : undefined
   }
 
+  /** “硬件加速”只有显式 false 才关闭；默认开启。 */
+  const storedHardwareAcceleration = (): boolean | undefined =>
+    stored['hardwareAcceleration'] === false ? false : undefined
+
   const current = (): Settings => {
     const providers = storage.providers.list()
     const defaultModel = storedDefaultModel(providers)
@@ -224,6 +228,7 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
     const updateLastCheckedAt = storedUpdateLastCheckedAt()
     const updateSkippedVersion = storedUpdateSkippedVersion()
     const updateInstalledVersion = storedUpdateInstalledVersion()
+    const hardwareAcceleration = storedHardwareAcceleration()
     return {
       locale: resolveLocale(stored['locale'], systemLocales()),
       providers,
@@ -249,6 +254,7 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       ...(stored['generateFromChat'] === false ? { generateFromChat: false } : {}),
       ...(stored['allowSensitiveMemory'] === true ? { allowSensitiveMemory: true } : {}),
       ...(stored['gitGravatars'] === true ? { gitGravatars: true } : {}),
+      ...(hardwareAcceleration === false ? { hardwareAcceleration: false } : {}),
       onboardingSeen: stored['onboardingSeen'] === true,
     }
   }
@@ -334,6 +340,10 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       if (patch.gitGravatars !== undefined) {
         // 关是默认值，不写入文件
         next['gitGravatars'] = patch.gitGravatars ? true : undefined
+      }
+      if (patch.hardwareAcceleration !== undefined) {
+        // 开是默认值，不写入文件
+        next['hardwareAcceleration'] = patch.hardwareAcceleration ? undefined : false
       }
       if (patch.onboardingSeen !== undefined) {
         // 没看过是默认值，不写入文件

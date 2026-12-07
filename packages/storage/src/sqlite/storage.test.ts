@@ -65,6 +65,7 @@ describe('openSqliteStorage', () => {
         '0029_events-session-type-index',
         '0030_memory-completion',
         '0031_memory-search',
+        '0032_auto-fix-user-state',
       ],
     })
     storage.close()
@@ -81,7 +82,9 @@ describe('openSqliteStorage', () => {
       'agent_teams',
       'agent_versions',
       'agents',
+      'auto_fix_dismissals',
       'auto_fix_jobs',
+      'auto_fix_state',
       'background_commands',
       'change_set_files',
       'change_sets',
@@ -146,6 +149,8 @@ describe('openSqliteStorage', () => {
       scheduledFor: 999,
       status: 'running',
     })
+    first.autoFix.setPaused(true)
+    first.autoFix.dismissals.add('pull:o/r#1')
     first.close()
 
     const second = openSqliteStorage({ file })
@@ -170,6 +175,9 @@ describe('openSqliteStorage', () => {
     expect(second.scheduledTasks.runs.list('st1')).toMatchObject([
       { runId: 'sr1', taskId: 'st1', scheduledFor: 999, status: 'running' },
     ])
+    expect(second.autoFix.paused()).toBe(true)
+    expect(second.autoFix.dismissals.list()).toEqual([{ key: 'pull:o/r#1', dismissedAt: 10 }])
+    expect(second.autoFix.dismissals.has('pull:o/r#1')).toBe(true)
     second.close()
   })
 
@@ -273,6 +281,7 @@ describe('openSqliteStorage', () => {
       '0029_events-session-type-index',
       '0030_memory-completion',
       '0031_memory-search',
+      '0032_auto-fix-user-state',
     ])
     expect(storage.projects.get('p1')?.enableProjectSkills).toBe(true)
     storage.close()

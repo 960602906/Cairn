@@ -82,7 +82,7 @@ import type { SettingsSection } from './settings/SettingsPage.js'
 import { TopBar } from './layout/TopBar.js'
 import { useSessionStore } from './store-context.js'
 import { WorkspaceGitBar } from './WorkspaceGitBar.js'
-import { cn } from './ui/index.js'
+import { Button, cn } from './ui/index.js'
 
 /** 文本框最高（px），超过后滚动。 */
 const MAX_TEXTAREA_HEIGHT = 200
@@ -177,6 +177,7 @@ export function NewSession({
   const openProject = useSessionStore((s) => s.openProject)
   const providers = useSessionStore((s) => s.settings?.providers) ?? []
   const defaultModel = useSessionStore((s) => s.settings?.defaultModel)
+  const settingsLoaded = useSessionStore((s) => s.settings !== undefined)
   const hasModel = enabledModelChoices(providers).length > 0
   /**
    * 进入页面时恢复上次的状态：显式指定的工作空间优先，其次是上次用过的，最后是项目列表里
@@ -706,6 +707,20 @@ export function NewSession({
             <p role="status" className="mt-4 px-1 text-center text-note text-muted">
               {t(dropNotice)}
             </p>
+          )}
+          {settingsLoaded && !hasModel && (
+            <div
+              role="status"
+              className="mx-auto mt-4 flex max-w-[560px] flex-col items-center gap-2 rounded-card border border-hair2 bg-raise px-4 py-3 text-center"
+            >
+              <p className="text-note font-medium text-fg">{t('new.noModel.title')}</p>
+              <p className="text-note leading-normal text-muted">{t('new.noModel.hint')}</p>
+              {onOpenSettings !== undefined && (
+                <Button size="sm" variant="primary" onClick={() => onOpenSettings('providers')}>
+                  {t('new.noModel.configure')}
+                </Button>
+              )}
+            </div>
           )}
           <div className="relative mt-6">
             <span

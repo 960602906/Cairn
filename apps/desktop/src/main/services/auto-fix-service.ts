@@ -135,6 +135,8 @@ export interface AutoFixCommands {
 }
 
 export interface AutoFixService extends AutoFixCommands {
+  /** 项目从列表移除：删除它的全部监视（按“用户移除”记录，避免后台自动发现加回来）。 */
+  removeProjectWatches(input: { projectPath: string }): Promise<AutoFixStatus>
   /** 会话对应的自动修复上下文；不是自动修复会话时为 undefined（宿主据此注册 Git 工具）。 */
   contextFor(sessionId: string): AutoFixSessionContext | undefined
   /** 在监视工作区提交（M8-03）。校验会话、监视与工作区，使用受控身份，不接受 amend。 */
@@ -420,6 +422,12 @@ function pathPresent(target: string): boolean {
 /** 监视工作区目录：只用随机的 watch id，避免路径逃逸。 */
 const worktreeOf = (root: string, watchId: string): string => join(root, `pr-${watchId}`)
 
+/** 用户移除 PR 监视后的持久化键；后台自动发现据此跳过。 */
+const pullDismissalKey = (repo: string, prNumber: number): string => `pull:${repo}#${prNumber}`
+/** 用户移除分支监视后的持久化键。 */
+const branchDismissalKey = (projectPath: string, branch: string): string =>
+  `branch:${projectPath}\0${branch}`
+
 function errorDetail(error: unknown): string {
   // 远端地址里可能带用户名与密码；错误说明会显示在界面上，先把它们遮掉。
   const text = (error instanceof Error ? error.message : String(error)).replace(
@@ -466,12 +474,11 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
   const listeners = new Set<() => void>()
   /** 正在修复的会话对应的任务；只在本进程内有效，重启后由 `interruptActive` 收尾。 */
   const jobsBySession = new Map<string, string>()
-  /** 用户主动停止监视的 PR，避免后台自动发现又立刻加回来。 */
-  const dismissedPrs = new Set<string>()
   /** `(projectPath, branch)` 上次自动探测 PR 的时间。 */
   const discoveryCheckedAt = new Map<string, number>()
   let rateLimitedUntil = 0
-  let paused = false
+  /** 用户暂停全部监视；持久化在存储里，重启后保持。 */
+  let paused = storage.autoFix.paused()
   let polling: Promise<void> | undefined
   let stopped = false
   let timer: ReturnType<typeof setInterval> | undefined
@@ -1184,6 +1191,12 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
     await startRepair(watch, pull, repair)
   }
 
+  /** 用户移除过的监视：持久化在存储里，重启后也不会被自动发现加回来。 */
+  const dismissedPull = (repo: string, prNumber: number): boolean =>
+    storage.autoFix.dismissals.has(pullDismissalKey(repo, prNumber))
+  const dismissedBranch = (projectPath: string, branch: string): boolean =>
+    storage.autoFix.dismissals.has(branchDismissalKey(projectPath, branch))
+
   /**
    * 按项目当前分支自动探测：优先可选平台 PR/MR（有凭据时），
    * 否则退回纯 Git 底座探测（只要分支已推送到 `origin` 就可自动修冲突）。
@@ -1218,7 +1231,7 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
           })
           if (pull !== undefined) {
             if (pull.draft) return false
-            if (dismissedPrs.has(`${parsed.repo}#${pull.number}`)) return false
+            if (dismissedPull(parsed.repo, pull.number)) return false
             if (storage.autoFix.watches.findByPullRequest(parsed.repo, pull.number) !== undefined) {
               return false
             }
@@ -1263,7 +1276,7 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
 
       if (!tryPureGit) return false
       if (branch === baseBranch) return false
-      if (dismissedPrs.has(`git:${projectPath}\0${branch}`)) return false
+      if (dismissedBranch(projectPath, branch)) return false
       if (storage.autoFix.watches.findByBranch?.(projectPath, branch) !== undefined) return false
       if (storage.autoFix.watches.list().length >= AUTO_FIX_MAX_WATCHES) return false
       const lsRemote = await git.run(
@@ -1431,8 +1444,6 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
     if (storage.autoFix.watches.list().length >= AUTO_FIX_MAX_WATCHES) {
       throw new RpcError(AutoFixErrorCode.TooMany, { max: AUTO_FIX_MAX_WATCHES })
     }
-    if (input.prNumber !== undefined) dismissedPrs.delete(`${input.repo}#${input.prNumber}`)
-    if (input.branch !== undefined) dismissedPrs.delete(`git:${input.projectPath}\0${input.branch}`)
     const watch = storage.autoFix.watches.create({
       watchId: createId(),
       repo: input.repo,
@@ -1446,9 +1457,30 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
       triggers: input.triggers ?? ['ci', 'conflict'],
       maxAttempts: input.maxAttempts ?? AUTO_FIX_DEFAULT_ATTEMPTS,
     })
+    // 用户重新加回同一个 PR / 分支：清掉之前的“主动移除”记录。
+    if (input.prNumber !== undefined) {
+      storage.autoFix.dismissals.remove(pullDismissalKey(input.repo, input.prNumber))
+    }
+    if (input.branch !== undefined) {
+      storage.autoFix.dismissals.remove(branchDismissalKey(input.projectPath, input.branch))
+    }
     emit()
     void poll()
     return watch
+  }
+
+  /** 删除一条监视：记录“用户主动移除”，清理工作区。不存在时报 `storage.not_found`。 */
+  const removeWatchById = async (watchId: string): Promise<void> => {
+    const watch = storage.autoFix.watches.get(watchId)
+    if (watch === undefined) throw new RpcError('storage.not_found', { watchId })
+    if (watch.prNumber !== undefined) {
+      storage.autoFix.dismissals.add(pullDismissalKey(watch.repo, watch.prNumber))
+    }
+    if (watch.branch !== undefined) {
+      storage.autoFix.dismissals.add(branchDismissalKey(watch.projectPath, watch.branch))
+    }
+    storage.autoFix.watches.remove(watchId)
+    await removeWorktree(watch)
   }
 
   return {
@@ -1801,18 +1833,25 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
     },
 
     async removeWatch({ watchId }) {
-      const watch = storage.autoFix.watches.get(watchId)
-      if (watch === undefined) throw new RpcError('storage.not_found', { watchId })
-      if (watch.prNumber !== undefined) dismissedPrs.add(`${watch.repo}#${watch.prNumber}`)
-      if (watch.branch !== undefined) dismissedPrs.add(`git:${watch.projectPath}\0${watch.branch}`)
-      storage.autoFix.watches.remove(watchId)
-      await removeWorktree(watch)
+      await removeWatchById(watchId)
       emit()
+      return snapshot()
+    },
+
+    async removeProjectWatches({ projectPath }) {
+      const watches = storage.autoFix.watches
+        .list()
+        .filter((watch) => watch.projectPath === projectPath)
+      for (const watch of watches) {
+        await removeWatchById(watch.watchId)
+      }
+      if (watches.length > 0) emit()
       return snapshot()
     },
 
     setPaused({ paused: next }) {
       paused = next
+      storage.autoFix.setPaused(next)
       if (next) cancelActiveJobs()
       emit()
       if (!next) void poll()

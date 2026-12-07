@@ -948,11 +948,17 @@ const projects = createProjectService({
   storage,
   defaultProjectPath: paths.defaultProject,
   onError: reportError,
-  // 项目从列表移除后不再可见：暂停其目标并停止运行中的会话，避免后台继续续轮（ADR-0047）。
+  // 项目从列表移除后不再可见：暂停其目标并停止运行中的会话，避免后台继续续轮（ADR-0047）；
+  // 同时停掉该项目的自动修复监视，否则移除后仍会在后台修 PR。
   onProjectRemoved: (projectId) => {
     sessions.stopProjectSessions(projectId)
     const project = storage.projects.get(projectId)
-    if (project?.path) scheduleRef.service?.disableTasksForProject(project.path)
+    if (project?.path) {
+      scheduleRef.service?.disableTasksForProject(project.path)
+      void autoFixRef.service
+        ?.removeProjectWatches({ projectPath: project.path })
+        .catch(reportError)
+    }
   },
   pickDirectory: async () => {
     const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
