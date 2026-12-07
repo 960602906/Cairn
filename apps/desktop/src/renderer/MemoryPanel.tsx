@@ -86,6 +86,7 @@ export function MemoryPanel({
               <MemoryEntryCard
                 key={entry.memoryId}
                 entry={entry}
+                editable
                 sessionId={sessionId}
                 onChanged={() => void load()}
               />

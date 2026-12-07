@@ -298,6 +298,17 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
         )
       })
 
+      it('updates the session kind for scheduled-to-normal conversion', () => {
+        seed()
+        expect(storage.sessions.setKind('s1', 'scheduled')).toMatchObject({ kind: 'scheduled' })
+        expect(storage.sessions.get('s1')?.kind).toBe('scheduled')
+        expect(storage.sessions.setKind('s1', 'normal').kind).toBe('normal')
+        expectStorageError(
+          () => storage.sessions.setKind('nope', 'normal'),
+          StorageErrorCode.NotFound,
+        )
+      })
+
       it('rejects unknown projects and duplicate ids', () => {
         seed()
         expectStorageError(

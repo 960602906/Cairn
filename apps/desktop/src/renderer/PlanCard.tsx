@@ -27,26 +27,48 @@ import { useSessionStore } from './store-context.js'
 import { Button, cn, FloatCard, IconButton } from './ui/index.js'
 
 /** 下载与复制使用的完整计划文本。 */
-export function planDocument(plan: PlanView): string {
+export interface PlanDocumentLabels {
+  readonly files: string
+  readonly steps: string
+  readonly risks: string
+  readonly verification: string
+  readonly none: string
+}
+
+const DEFAULT_PLAN_LABELS: PlanDocumentLabels = {
+  files: 'Files',
+  steps: 'Steps',
+  risks: 'Risks',
+  verification: 'Verification',
+  none: 'None',
+}
+
+export function planDocument(
+  plan: PlanView,
+  labels: PlanDocumentLabels = DEFAULT_PLAN_LABELS,
+): string {
   // 执行时的修订会清掉旧 Markdown；复制/下载必须反映当前步骤。
   if (plan.content.markdown.trim() !== '') return plan.content.markdown.trim()
   const { goal, files, risks, verification } = plan.content
   return [
     `# ${goal}`,
-    '## Files',
-    ...(files.length === 0 ? ['None'] : files.map((file) => `- ${file}`)),
-    '## Steps',
+    `## ${labels.files}`,
+    ...(files.length === 0 ? [labels.none] : files.map((file) => `- ${file}`)),
+    `## ${labels.steps}`,
     ...plan.steps.map((step, index) => `${index + 1}. ${step.title}`),
-    '## Risks',
-    risks.trim() || 'None',
-    '## Verification',
-    verification.trim() || 'None',
+    `## ${labels.risks}`,
+    risks.trim() || labels.none,
+    `## ${labels.verification}`,
+    verification.trim() || labels.none,
   ].join('\n\n')
 }
 
 /** 摘要只保留标题和几行正文，避免计划占满整个对话区。 */
-export function planPreview(plan: PlanView): string {
-  const markdown = planDocument(plan)
+export function planPreview(
+  plan: PlanView,
+  labels: PlanDocumentLabels = DEFAULT_PLAN_LABELS,
+): string {
+  const markdown = planDocument(plan, labels)
   const lines = markdown.split('\n')
   if (lines[0]?.replace(/^#+\s*/, '').trim() === plan.content.goal.trim()) lines.shift()
   return lines.join('\n').trim()
@@ -191,9 +213,16 @@ export function PlanSummaryCard({
           : plan.feedback
             ? t('plan.short.replanned')
             : t('plan.short.rejected')
+  const labels: PlanDocumentLabels = {
+    files: t('plan.files'),
+    steps: t('plan.steps'),
+    risks: t('plan.risks'),
+    verification: t('plan.verification'),
+    none: t('plan.none'),
+  }
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(planDocument(plan))
+      await navigator.clipboard.writeText(planDocument(plan, labels))
       setCopied(true)
     } catch {
       setCopied(false)
@@ -201,7 +230,7 @@ export function PlanSummaryCard({
   }
   const download = () => {
     const url = URL.createObjectURL(
-      new Blob([planDocument(plan)], { type: 'text/markdown;charset=utf-8' }),
+      new Blob([planDocument(plan, labels)], { type: 'text/markdown;charset=utf-8' }),
     )
     const link = document.createElement('a')
     link.href = url
@@ -257,7 +286,7 @@ export function PlanSummaryCard({
       >
         <h3 className="text-heading text-fg">{plan.content.goal}</h3>
         <p className="mt-1.5 line-clamp-3 whitespace-pre-line text-ui text-fg2">
-          {planPreview(plan)}
+          {planPreview(plan, labels)}
         </p>
       </button>
     </article>

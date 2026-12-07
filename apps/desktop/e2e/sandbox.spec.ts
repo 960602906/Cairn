@@ -70,6 +70,11 @@ test('设置页：沙箱档位、网络、不可用行为与能力状态', async
   const { window } = await launch({ env: { CAIRN_RUNTIME: 'fake' } })
   await window.getByRole('button', { name: /^设置/ }).click()
   await expect(window.getByRole('heading', { name: '通用与外观' })).toBeVisible()
+  // 命令沙箱在“权限与审批”分类下（设置分类已重组）。
+  await window
+    .getByRole('navigation', { name: '设置分类' })
+    .getByRole('button', { name: '权限与审批' })
+    .click()
   await expect(window.getByRole('heading', { name: '命令沙箱' })).toBeVisible()
 
   const capability = window.getByTestId('sandbox-capability')

@@ -173,6 +173,7 @@ describe('translateError', () => {
       'settings.invalid_goal_judge_model',
       'session.unknown_model',
       'session.not_archived',
+      'session.not_scheduled',
       'credentials.unavailable',
       'credentials.invalid_ref',
       'credentials.invalid_value',

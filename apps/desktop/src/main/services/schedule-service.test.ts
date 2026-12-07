@@ -357,6 +357,11 @@ describe('createScheduleService', () => {
     const stored = h.storage.scheduledTasks.get(task.taskId)!
     expect(stored.enabled).toBe(false)
     expect(stored.nextRunAt).toBeUndefined()
+    // 不补跑，但要留下“已跳过”的运行记录，方便用户知道任务错过了一次。
+    expect(stored.lastStatus).toBe('skipped')
+    expect(h.storage.scheduledTasks.runs.list(task.taskId)).toMatchObject([
+      { status: 'skipped', detail: 'expired', scheduledFor: at('2026-12-01T09:00:00Z') },
+    ])
   })
 
   it('启动时不补跑错过的 Cron 触发', () => {

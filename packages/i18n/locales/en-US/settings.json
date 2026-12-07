@@ -584,8 +584,6 @@
   "licenses.unavailable": "This build does not include the third-party notices file.",
   "licenses.truncated": "The notices are long; only the beginning is shown here. The full text is in THIRD_PARTY_NOTICES.txt in the install directory.",
   "licenses.close": "Close",
-  "general.agentAutoMemory.label": "Let agents save memory automatically",
-  "general.agentAutoMemory.hint": "Applies only to agents configured for automatic memory. When off, their notes still wait for your confirmation. Off by default.",
   "section.memory.title": "Memory",
   "section.memory.description": "Project conventions and preferences the agent keeps across sessions. Search, edit or delete them by scope; only active entries are added to conversations.",
   "section.memory.hint": "Memory is gathered by the agent as it works; AGENTS.md is project documentation you maintain, and the two are managed separately.",
@@ -594,6 +592,8 @@
   "section.memory.generateFromChat.hint": "After each turn, propose preferences, conventions and decisions for your confirmation. When off, remember still works explicitly.",
   "section.memory.allowSensitiveMemory.label": "Allow sensitive personal attributes",
   "section.memory.allowSensitiveMemory.hint": "Let automatic extraction keep emails, phone numbers and ID numbers. Off by default; secrets and credentials are never stored.",
+  "section.memory.agentAutoMemory.label": "Let agents save memory automatically",
+  "section.memory.agentAutoMemory.hint": "Applies only to agents configured for automatic memory. When off, their notes still wait for your confirmation. Off by default.",
   "section.memory.cancel": "Cancel",
   "section.memory.save": "Save",
   "section.memory.scope": "Scope",
@@ -719,10 +719,5 @@
   "scheduled.status.aborted": "Aborted",
   "scheduled.status.skipped": "Skipped",
   "scheduled.status.error": "Error",
-  "scheduled.status.disabled": "Disabled",
-  "section.plugins.title": "Plugins",
-  "section.plugins.description": "Plugins are not available yet. Agents, model providers, and themes are built in.",
-  "page.keywords.plugins": "plugin extension",
-  "plugins.title": "Plugins are not available yet",
-  "plugins.description": "Agents, model providers, and themes are built in for now. This is where extensions will live once plugins are redesigned."
+  "scheduled.status.disabled": "Disabled"
 }

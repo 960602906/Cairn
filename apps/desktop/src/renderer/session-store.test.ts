@@ -2661,6 +2661,47 @@ describe('memory proposals (M7-03)', () => {
     await store.getState().selectSession('s1')
     expect(await store.getState().resolveMemory('m1', 'accept')).toBe(false)
   })
+
+  it('responds for an explicit session, the active one, or a legacy entry without a session', async () => {
+    const { api, calls } = fakeApi({
+      'session.subscribe': subscribe,
+      'approval.pending': () => ({ approvals: [] }),
+      'question.pending': () => ({ questions: [] }),
+      'memory.respond': () => ({}),
+    })
+    const store = createSessionStore(api)
+
+    expect(await store.getState().respondMemory('m1', 'accept', 's9')).toBe(true)
+    expect(calls).toContainEqual([
+      'memory.respond',
+      { sessionId: 's9', memoryId: 'm1', action: 'accept' },
+    ])
+
+    await store.getState().selectSession('s1')
+    expect(await store.getState().respondMemory('m2', 'reject')).toBe(true)
+    expect(calls).toContainEqual([
+      'memory.respond',
+      { sessionId: 's1', memoryId: 'm2', action: 'reject' },
+    ])
+
+    // 管理界面处理遗留提议：没有显式会话，也没有选中会话时不带 sessionId。
+    const legacy = createSessionStore(api)
+    expect(await legacy.getState().respondMemory('m3', 'accept')).toBe(true)
+    expect(calls).toContainEqual(['memory.respond', { memoryId: 'm3', action: 'accept' }])
+  })
+
+  it('reports a failed management response without throwing', async () => {
+    const { api } = fakeApi({
+      'session.subscribe': subscribe,
+      'approval.pending': () => ({ approvals: [] }),
+      'question.pending': () => ({ questions: [] }),
+      'memory.respond': () => {
+        throw new RpcError('memory.not_found')
+      },
+    })
+    const store = createSessionStore(api)
+    expect(await store.getState().respondMemory('m1', 'accept')).toBe(false)
+  })
 })
 
 describe('memory management (M7-04)', () => {

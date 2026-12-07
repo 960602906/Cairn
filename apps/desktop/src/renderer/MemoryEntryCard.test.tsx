@@ -33,11 +33,15 @@ const makeStore = (
   updateMemory = vi.fn(async () => true),
   deleteMemory = vi.fn(async () => true),
   pinMemory = vi.fn(async () => true),
+  respondMemory = vi.fn(async () => true),
+  agents: unknown[] | undefined = undefined,
 ) =>
   createStore<Record<string, unknown>>(() => ({
     updateMemory,
     deleteMemory,
     pinMemory,
+    respondMemory,
+    ...(agents === undefined ? {} : { agents }),
   })) as unknown as SessionStore
 
 const wrap = (ui: ReactNode, store = makeStore()) =>
@@ -54,12 +58,80 @@ describe('MemoryEntryCard（M7-04）', () => {
     wrap(<MemoryEntryCard entry={entry} />)
     expect(screen.getByText('提交信息用中文')).toBeTruthy()
     expect(screen.getByText('已生效')).toBeTruthy()
-    expect(screen.getByText(/builtin\.coder/)).toBeTruthy()
+    expect(screen.getByText(/编程助手/)).toBeTruthy()
+    expect(screen.queryByText(/builtin\.coder/)).toBeNull()
   })
 
   it('待确认的条目显示对应状态', () => {
     wrap(<MemoryEntryCard entry={{ ...entry, status: 'proposed' }} />)
     expect(screen.getByText('待确认')).toBeTruthy()
+  })
+
+  it('待确认的条目可以在管理界面接受或拒绝', async () => {
+    const respondMemory = vi.fn(async () => true)
+    const onChanged = vi.fn()
+    const user = userEvent.setup()
+    wrap(
+      <MemoryEntryCard entry={{ ...entry, status: 'proposed' }} onChanged={onChanged} />,
+      makeStore(undefined, undefined, undefined, respondMemory),
+    )
+    await user.click(screen.getByRole('button', { name: '记住' }))
+    expect(respondMemory).toHaveBeenCalledWith('m1', 'accept', undefined)
+    expect(onChanged).toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: '忽略' }))
+    expect(respondMemory).toHaveBeenCalledWith('m1', 'reject', undefined)
+  })
+
+  it('响应失败时保留条目并提示重试', async () => {
+    const respondMemory = vi.fn(async () => false)
+    const onChanged = vi.fn()
+    const user = userEvent.setup()
+    wrap(
+      <MemoryEntryCard entry={{ ...entry, status: 'proposed' }} onChanged={onChanged} />,
+      makeStore(undefined, undefined, undefined, respondMemory),
+    )
+    await user.click(screen.getByRole('button', { name: '记住' }))
+    expect(await screen.findByText('没能更新这条记忆，请重试。')).toBeTruthy()
+    expect(onChanged).not.toHaveBeenCalled()
+  })
+
+  it('显示自定义 Agent 来源的本地化名称', () => {
+    const agents = [
+      {
+        agentId: 'custom.helper',
+        name: { 'zh-CN': '自定义助手', 'en-US': 'Helper' },
+        description: {},
+        version: 1,
+        status: 'published',
+        source: 'user',
+        archived: false,
+        hasDraft: false,
+        modelMode: 'inherit',
+        icon: 'bot',
+        color: 'agent-blue',
+        updatedAt: 1,
+      },
+    ]
+    wrap(
+      <MemoryEntryCard entry={{ ...entry, sourceAgentId: 'custom.helper' }} />,
+      makeStore(undefined, undefined, undefined, undefined, agents),
+    )
+    expect(screen.getByText(/自定义助手/)).toBeTruthy()
+    expect(screen.queryByText(/custom\.helper/)).toBeNull()
+  })
+
+  it('没有 Agent 来源时按来源类型显示', () => {
+    const cases: [MemoryEntry['source'], string][] = [
+      ['user', '用户'],
+      ['extract', '自动提取'],
+      ['compaction_extract', '自动提取'],
+      ['remember', '来源未知'],
+    ]
+    for (const [source, label] of cases) {
+      const view = wrap(<MemoryEntryCard entry={{ ...entry, sourceAgentId: undefined, source }} />)
+      expect(screen.getByText(label)).toBeTruthy()
+      view.unmount()
+    }
   })
 
   it('长内容默认折叠，可展开与收起', async () => {

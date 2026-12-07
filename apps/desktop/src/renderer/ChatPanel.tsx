@@ -52,7 +52,7 @@ import {
 import { TopBar } from './layout/TopBar.js'
 import { WorkspaceGitBar } from './WorkspaceGitBar.js'
 import { ChangeCounts } from './DiffCard.js'
-import { IconButton } from './ui/index.js'
+import { Button, IconButton } from './ui/index.js'
 
 /** 工作台从浮层切到常驻列的宽度；1280/1366 下仍保持浮层，避免把正文挤到 600px 以下。 */
 const PANEL_DOCK_QUERY = '(min-width: 1440px)'
@@ -92,6 +92,7 @@ export function ChatPanel({
     s.activeSessionId === undefined ? undefined : s.views[s.activeSessionId],
   )
   const summary = useSessionStore((s) => s.sessions.find((x) => x.sessionId === s.activeSessionId))
+  const convertScheduledSession = useSessionStore((s) => s.convertScheduledSession)
   const projects = useSessionStore((s) => s.projects)
   const awaiting = useSessionStore(
     (s) => s.activeSessionId !== undefined && s.awaitingTurn[s.activeSessionId] === true,
@@ -638,6 +639,20 @@ export function ChatPanel({
                   onOpen={() => openPanel('goal')}
                   returnFocus={() => window.dispatchEvent(new Event(COMPOSER_FOCUS_EVENT))}
                 />
+              )}
+              {summary?.kind === 'scheduled' && (
+                <div className="mx-auto mb-2 flex max-w-[880px] items-start gap-3 rounded-card border border-hair2 bg-raise px-4 py-3 text-note">
+                  <p className="min-w-0 flex-1 leading-normal text-muted">
+                    {t('scheduledSession.notice')}
+                  </p>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    onClick={() => void convertScheduledSession(sessionId)}
+                  >
+                    {t('scheduledSession.convert')}
+                  </Button>
+                </div>
               )}
               <div className="relative">
                 {showJump && (

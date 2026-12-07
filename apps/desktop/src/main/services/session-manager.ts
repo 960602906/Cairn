@@ -102,6 +102,8 @@ export const SessionErrorCode = {
   TeamUnavailable: 'team.unavailable',
   /** 只有已归档的会话能彻底删除。 */
   NotArchived: 'session.not_archived',
+  /** 只有定时任务生成的会话能转为普通会话。 */
+  NotScheduled: 'session.not_scheduled',
   /** 会话已有未结束的目标（ADR-0047）。 */
   GoalExists: 'goal.exists',
   /** 没有可暂停 / 恢复 / 清除的目标。 */
@@ -1599,6 +1601,18 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       requireSession(sessionId)
       storage.sessions.unarchive(sessionId)
       events.publish([{ ...header(sessionId, sessionId), type: 'session.unarchived', payload: {} }])
+      return {}
+    },
+
+    convertScheduled({ sessionId }) {
+      const record = requireSession(sessionId)
+      if (record.kind !== 'scheduled') {
+        throw new RpcError(SessionErrorCode.NotScheduled, { sessionId })
+      }
+      if (sessionBusy(sessionId) || options.isLocked?.(sessionId)) {
+        throw new RpcError(SessionErrorCode.Busy, { sessionId })
+      }
+      storage.sessions.setKind(sessionId, 'normal')
       return {}
     },
 

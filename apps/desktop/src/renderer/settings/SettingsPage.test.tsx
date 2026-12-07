@@ -119,6 +119,13 @@ const openSettings = async () => {
   return screen.findByRole('heading', { name: '通用与外观' })
 }
 
+const openPermissions = async () => {
+  await openSettings()
+  const nav = screen.getByRole('navigation', { name: '设置分类' })
+  await userEvent.click(within(nav).getByRole('button', { name: '权限与审批' }))
+  return screen.findByRole('heading', { name: '权限与审批' })
+}
+
 describe('SettingsPage', () => {
   it('shows the first-run welcome and records it when configuring models', async () => {
     const { updates } = setup({ onboardingSeen: false })
@@ -180,20 +187,17 @@ describe('SettingsPage', () => {
       '记忆',
     ])
     expect(titles(groups[2]!)).toEqual(['权限与审批'])
-    expect(titles(groups[3]!)).toEqual(['插件', '关于 Cairn'])
+    expect(titles(groups[3]!)).toEqual(['关于 Cairn'])
     // 自动修复没有设置分类：由会话按需开启。
     expect(within(nav).queryByRole('button', { name: '自动修复' })).toBeNull()
   })
 
-  it('opens the built-in teams section and the plugin placeholder', async () => {
+  it('opens the built-in teams section', async () => {
     setup()
     await openSettings()
     const nav = screen.getByRole('navigation', { name: '设置分类' })
     await userEvent.click(within(nav).getByRole('button', { name: /^团队模板/ }))
     expect(await screen.findByRole('heading', { name: '团队模板' })).toBeDefined()
-    await userEvent.click(within(nav).getByRole('button', { name: /^插件/ }))
-    expect(await screen.findByRole('heading', { name: '插件' })).toBeDefined()
-    expect(screen.getByText('插件功能暂未开放')).toBeDefined()
   })
 
   it('opens the archived, scheduled, memory and about sections', async () => {
@@ -428,7 +432,7 @@ describe('SettingsPage', () => {
       sandboxNetwork: 'none',
       sandboxUnavailable: 'deny',
     })
-    await openSettings()
+    await openPermissions()
 
     const profile = await screen.findByRole('radiogroup', { name: '默认档位' })
     await userEvent.click(within(profile).getByRole('radio', { name: '只读' }))
@@ -447,7 +451,7 @@ describe('SettingsPage', () => {
 
   it('shows the probed sandbox capability without claiming network isolation', async () => {
     setup()
-    await openSettings()
+    await openPermissions()
     const panel = await screen.findByTestId('sandbox-capability')
     expect(panel.getAttribute('data-sandbox-available')).toBe('true')
     expect(within(panel).getByText(/可用 · 受限令牌/)).toBeTruthy()
@@ -457,7 +461,7 @@ describe('SettingsPage', () => {
 
   it('reports a failed capability probe with guidance on settings', async () => {
     setup({}, undefined, 'error')
-    await openSettings()
+    await openPermissions()
     const panel = await screen.findByTestId('sandbox-capability')
     expect(within(panel).getByText(/无法读取沙箱能力/)).toBeTruthy()
     expect(within(panel).getByText(/不包含项目内容、用户名或凭据/)).toBeTruthy()
@@ -473,7 +477,7 @@ describe('SettingsPage', () => {
         reason: 'sandbox.platform_unsupported',
       },
     })
-    await openSettings()
+    await openPermissions()
     const panel = await screen.findByTestId('sandbox-capability')
     expect(panel.getAttribute('data-sandbox-available')).toBe('false')
     expect(within(panel).getByText('不可用 · 当前平台不支持')).toBeTruthy()
@@ -492,7 +496,7 @@ describe('SettingsPage', () => {
         reason: 'sandbox.platform_unsupported',
       },
     })
-    await openSettings()
+    await openPermissions()
     const panel = await screen.findByTestId('sandbox-capability')
     expect(panel.getAttribute('data-sandbox-available')).toBe('false')
     expect(within(panel).getByText('不可用 · 当前平台不支持')).toBeTruthy()
@@ -521,7 +525,7 @@ describe('SettingsPage', () => {
         },
       },
     })
-    await openSettings()
+    await openPermissions()
     const panel = await screen.findByTestId('sandbox-capability')
     expect(panel.getAttribute('data-sandbox-available')).toBe('false')
     expect(
@@ -535,7 +539,7 @@ describe('SettingsPage', () => {
 
   it('explains when the preferred mechanism fell back', async () => {
     setup({}, undefined, { ...SANDBOX_STATUS, mechanism: 'appcontainer' })
-    await openSettings()
+    await openPermissions()
     const panel = await screen.findByTestId('sandbox-capability')
     expect(within(panel).getByText(/所选机制 AppContainer 不可用，已回退到 受限令牌/)).toBeTruthy()
   })
@@ -560,7 +564,7 @@ describe('SettingsPage', () => {
         },
       },
     })
-    await openSettings()
+    await openPermissions()
     const panel = await screen.findByTestId('sandbox-capability')
     expect(panel.getAttribute('data-sandbox-available')).toBe('true')
     expect(within(panel).getByText(/可用 · Seatbelt/)).toBeTruthy()
@@ -568,6 +572,20 @@ describe('SettingsPage', () => {
     expect(within(panel).getByText('Seatbelt（sandbox-exec）')).toBeTruthy()
     expect(within(panel).queryByText('AppContainer')).toBeNull()
     expect(screen.getByText(/由 macOS Seatbelt 执行/)).toBeTruthy()
+  })
+
+  it('keeps command sandbox under security and auto-memory under memory', async () => {
+    setup({ agentAutoMemory: true })
+    await openPermissions()
+    expect(await screen.findByText('命令沙箱')).toBeTruthy()
+
+    const nav = screen.getByRole('navigation', { name: '设置分类' })
+    await userEvent.click(within(nav).getByRole('button', { name: /^记忆/ }))
+    expect(await screen.findByRole('switch', { name: '允许 Agent 自动记忆' })).toBeTruthy()
+
+    await userEvent.click(within(nav).getByRole('button', { name: /^通用与外观/ }))
+    expect(screen.queryByRole('switch', { name: '允许 Agent 自动记忆' })).toBeNull()
+    expect(screen.queryByText('命令沙箱')).toBeNull()
   })
 
   it('keeps the category list visible in a narrow window', async () => {

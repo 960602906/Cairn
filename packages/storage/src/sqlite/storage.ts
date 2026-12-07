@@ -803,6 +803,9 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
       `UPDATE sessions SET thinking_level = @thinkingLevel, updated_at = @at
        WHERE session_id = @sessionId`,
     ),
+    setSessionKind: db.prepare(
+      'UPDATE sessions SET kind = @kind, updated_at = @at WHERE session_id = @sessionId',
+    ),
     updateSession: db.prepare(
       `UPDATE sessions SET
          title = coalesce(@title, title),
@@ -1816,6 +1819,11 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
       },
       setThinkingLevel(sessionId, thinkingLevel) {
         const { changes } = q.setSessionThinkingLevel.run({ sessionId, thinkingLevel, at: now() })
+        if (changes === 0) throw new StorageError(StorageErrorCode.NotFound, { sessionId })
+        return toSession(q.sessionById.get(sessionId)!)
+      },
+      setKind(sessionId, kind) {
+        const { changes } = q.setSessionKind.run({ sessionId, kind, at: now() })
         if (changes === 0) throw new StorageError(StorageErrorCode.NotFound, { sessionId })
         return toSession(q.sessionById.get(sessionId)!)
       },

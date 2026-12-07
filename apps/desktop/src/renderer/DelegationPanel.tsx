@@ -8,16 +8,19 @@
  * 子运行的审批不在这里：按约定留在对话区审批卡（ApprovalList），避免同时出现两个审批面。
  */
 import { FileDiff, GitBranch } from 'lucide-react'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { DelegationView } from '@cairn/core'
 import { AgentAvatar } from './agents/AgentAvatar.js'
+import { resolveAgentName } from './agents/model.js'
 import { delegateAgentAppearance } from './delegate-tool-ui.js'
 import { DelegationStatusBadge, useDelegationName } from './DelegationCard.js'
 import { formatCompactTokens as compactTokens } from './format.js'
 import { MessageStream } from './MessageStream.js'
 import type { SessionPanelContext } from './SessionPanels.js'
+import { useStickToBottom } from './stick-to-bottom.js'
 import { useSessionStore } from './store-context.js'
-import { PanelEmpty, Spinner } from './ui/index.js'
+import { PanelEmpty, Spinner, cn } from './ui/index.js'
 
 /**
  * `/delegation` 或侧栏打开时选中哪条子运行：显式 id 优先；否则保留仍有效的当前选中；
@@ -98,10 +101,16 @@ export function DelegationPanel({
   sessionId,
   view,
   selectedRunId,
+  onOpenFile,
   onOpenPanel,
 }: SessionPanelContext) {
-  const { t } = useTranslation('session')
-  const delegation = view?.delegations.find((item) => item.childRunId === selectedRunId)
+  const { t, i18n } = useTranslation('session')
+  const agents = useSessionStore((state) => state.agents) ?? []
+  const scroller = useRef<HTMLDivElement>(null)
+  const content = useRef<HTMLDivElement>(null)
+  const delegations = view?.delegations ?? []
+  const delegation = delegations.find((item) => item.childRunId === selectedRunId)
+  useStickToBottom(scroller, content, delegation?.childRunId ?? selectedRunId ?? '')
 
   if (delegation === undefined) {
     return (
@@ -120,20 +129,58 @@ export function DelegationPanel({
   }
   return (
     <section aria-label={t('sidePanel.delegation')} className="flex h-full min-h-0 flex-col">
+      {delegations.length > 1 && (
+        <div
+          role="group"
+          aria-label={t('sidePanel.delegationRuns')}
+          className="flex shrink-0 gap-1 overflow-x-auto border-b-[0.5px] border-hair px-2 py-1.5"
+        >
+          {delegations.map((item) => {
+            const label = resolveAgentName(
+              agents,
+              item.agent.id,
+              i18n.language,
+              item.agent.id === 'builtin.coder' ? t('composer.agent.default') : item.agent.id,
+            )
+            const current = item.childRunId === delegation.childRunId
+            return (
+              <button
+                key={item.childRunId}
+                type="button"
+                aria-pressed={current}
+                title={label}
+                onClick={() => onOpenPanel('delegation', { runId: item.childRunId })}
+                className={cn(
+                  'max-w-[10rem] shrink-0 truncate rounded-item px-2 py-1 text-note transition-colors',
+                  current ? 'bg-raise font-medium text-fg shadow-1' : 'text-fg2 hover:bg-hover',
+                )}
+              >
+                {label}
+              </button>
+            )
+          })}
+        </div>
+      )}
       <DelegationHeader
         delegation={delegation}
         onOpenChanges={(changeSetId) => onOpenPanel('diff', { changeSetId })}
       />
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pt-2 pb-6">
-        <MessageStream
-          sessionId={sessionId}
-          view={view}
-          scopedRunId={delegation.childRunId}
-          onOpenPlan={(planId) => onOpenPanel('plan', { planId })}
-          onOpenChanges={(changeSetId) =>
-            onOpenPanel('diff', changeSetId === undefined ? {} : { changeSetId })
-          }
-        />
+      <div
+        ref={scroller}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pt-2 pb-6"
+      >
+        <div ref={content}>
+          <MessageStream
+            sessionId={sessionId}
+            view={view}
+            scopedRunId={delegation.childRunId}
+            onOpenPlan={(planId) => onOpenPanel('plan', { planId })}
+            onOpenFile={onOpenFile}
+            onOpenChanges={(changeSetId) =>
+              onOpenPanel('diff', changeSetId === undefined ? {} : { changeSetId })
+            }
+          />
+        </div>
       </div>
     </section>
   )
