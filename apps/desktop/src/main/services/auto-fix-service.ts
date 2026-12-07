@@ -100,6 +100,11 @@ export interface AutoFixServiceOptions {
   ) => Promise<{ readonly code: number; readonly output: string }>
   /** 任务通过或放弃时通知用户（M8-03）；失败不应影响任务本身。 */
   readonly onJobFinished?: (job: AutoFixJob, watch: PullRequestWatchRecord) => void
+  /**
+   * 会话是否仍在运行。监视进入终态时要回收工作区，但修复会话可能还在用它；
+   * 省略时只按任务状态判断。
+   */
+  readonly isSessionBusy?: (sessionId: string) => boolean
   /** 轮询间隔，默认 60 秒。 */
   readonly intervalMs?: number
   /** 全局并发修复上限，默认 2。 */
@@ -508,6 +513,8 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
   const jobsBySession = new Map<string, string>()
   /** `(projectPath, branch)` 上次自动探测 PR 的时间。 */
   const discoveryCheckedAt = new Map<string, number>()
+  /** 进入终态但工作区仍被任务/会话占用的监视；由轮询在空闲后回收。 */
+  const pendingWorktreeCleanup = new Set<string>()
   let rateLimitedUntil = 0
   /** 用户暂停全部监视；持久化在存储里，重启后保持。 */
   let paused = storage.autoFix.paused()
@@ -1035,6 +1042,7 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
     } else {
       emit()
     }
+    retireWatchWorktree(watch)
   }
 
   /** 纯 Git 评估：不依赖托管平台 API，直接按远端分支、本地验证命令与基准冲突触发修复。 */
@@ -1186,6 +1194,7 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
       })
       emit()
       notifyFinished(pushed[0]!.jobId, 'passed')
+      retireWatchWorktree(watch)
       return
     }
     if (repair === undefined || repair.signature === watch.lastSignature) {
@@ -1255,6 +1264,7 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
       }
       storage.autoFix.watches.update(watch.watchId, { enabled: false, lastEvaluatedAt: now() })
       emit()
+      retireWatchWorktree(watch)
       return
     }
     // 评审意见（M8-04）：第一次评估只建立基线，之后 id 更大的才算新意见。
@@ -1441,6 +1451,15 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
           reportError(error)
         }
       }
+      // 终态监视的工作区：任务或会话刚空闲下来的，在下一轮里补收。
+      for (const watchId of [...pendingWorktreeCleanup]) {
+        const watch = storage.autoFix.watches.get(watchId)
+        if (watch === undefined || watch.enabled) {
+          pendingWorktreeCleanup.delete(watchId)
+          continue
+        }
+        retireWatchWorktree(watch)
+      }
     })()
     const tracked = task.finally(() => {
       if (polling === tracked) polling = undefined
@@ -1500,9 +1519,34 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
     await removeWorktreeAt(worktreeOf(options.worktreesRoot, watch.watchId), watch.projectPath)
   }
 
+  /** 终态监视中仍在用工作区的任务或会话（排队/运行中的任务、还活着的修复会话）。 */
+  const worktreeInUse = (watchId: string): boolean => {
+    if (storage.autoFix.jobs.activeForWatch(watchId) !== undefined) return true
+    const busy = options.isSessionBusy
+    if (busy === undefined) return false
+    return storage.autoFix.jobs
+      .list({ watchId })
+      .some((job) => job.sessionId !== undefined && busy(job.sessionId))
+  }
+
+  /**
+   * 监视进入终态（合并后检查通过、PR 关闭、尝试用尽）后回收它的工作区，
+   * 不再等到下次启动才清理 `autofix-worktrees/pr-<id>`。
+   * 还有任务或会话在用目录时记下来，由轮询在它们空闲后重试；
+   * 应用异常退出留下的目录仍由启动时的 `cleanupStaleWorktrees` 兜底。
+   */
+  const retireWatchWorktree = (watch: PullRequestWatchRecord): void => {
+    if (worktreeInUse(watch.watchId)) {
+      pendingWorktreeCleanup.add(watch.watchId)
+      return
+    }
+    pendingWorktreeCleanup.delete(watch.watchId)
+    void removeWorktree(watch)
+  }
+
   /**
    * 启动时回收不再需要的监视工作区：只保留仍启用的监视。
-   * PR 关闭、尝试用尽或应用异常退出都会留下目录，不清理会按监视数量持续累积。
+   * 异常退出、用户关闭监视等情况下仍会留下目录，不清理会按监视数量持续累积。
    */
   const cleanupStaleWorktrees = async () => {
     const projects = new Set<string>()

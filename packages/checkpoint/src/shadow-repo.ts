@@ -66,6 +66,7 @@ export interface ShadowRepoOptions {
   /** 继承的环境变量，默认 `process.env`（其中的 `GIT_*` 会被去掉）。 */
   readonly env?: Readonly<Record<string, string | undefined>>
   readonly maxFileBytes?: number
+  /** 追加的排除规则（gitignore 语法）；与默认项合并，不覆盖。 */
   readonly extraExcludes?: readonly string[]
   /**
    * 检查点所在的引用，默认 `refs/cairn/checkpoints`。同一项目的多个会话共用一个影子仓库（对象与索引），
@@ -136,7 +137,12 @@ export async function openShadowRepo(options: ShadowRepoOptions): Promise<Shadow
   }
   const lockTimeoutMs = options.lockTimeoutMs ?? DEFAULT_LOCK_TIMEOUT_MS
   const maxFileBytes = options.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES
-  const extraExcludes = options.extraExcludes ?? DEFAULT_EXTRA_EXCLUDES
+  // 自定义排除项与默认项合并：调用方传 `extraExcludes` 是为了追加，不能因此丢掉
+  // `node_modules/` 等默认项（隔离工作区把这些目录以链接形式放进来，最需要排除）。
+  const extraExcludes =
+    options.extraExcludes === undefined
+      ? DEFAULT_EXTRA_EXCLUDES
+      : [...new Set([...DEFAULT_EXTRA_EXCLUDES, ...options.extraExcludes])]
   const git =
     options.git ??
     createGitRunner({
