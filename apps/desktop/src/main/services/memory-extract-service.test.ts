@@ -474,6 +474,22 @@ describe('createMemoryExtractService（M10-02）', () => {
     await new Promise((resolve) => setTimeout(resolve, 10))
     expect(stopped.requestsCount()).toBe(0)
   })
+
+  it('生成期间排队的每一轮都会被依次处理', async () => {
+    let release!: () => void
+    const pause = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const h = setup({ pause })
+    publish(h.events, [opened(), runCreated(), ...turn('t1')])
+    await vi.waitFor(() => expect(h.requestsCount()).toBe(1))
+    publish(h.events, turn('t2', '第二轮事实：不要动 API'))
+    publish(h.events, turn('t3', '第三轮事实：先跑单测'))
+    release()
+    await vi.waitFor(() => expect(h.requestsCount()).toBe(3))
+    expect(h.requests[2]?.content).toContain('第三轮事实：先跑单测')
+    h.service.stop()
+  })
 })
 
 describe('memoryExtractTurnInput（M10-02）', () => {

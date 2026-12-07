@@ -182,6 +182,37 @@ describe('openSqliteStorage', () => {
     second.close()
   })
 
+  it('reads corrupt trigger rows as CI-only and tolerates a missing remote host', () => {
+    const first = openSqliteStorage({ file, now: () => 1 })
+    first.projects.create({ projectId: 'p1', name: 'Demo', path: '/work/demo' })
+    const created = first.autoFix.watches.create({
+      watchId: 'w1',
+      repo: 'o/r',
+      prNumber: 12,
+      projectPath: '/work/demo',
+      remoteHost: 'github.com',
+      triggers: ['ci', 'conflict'],
+      maxAttempts: 3,
+    })
+    expect(created.triggers).toEqual(['ci', 'conflict'])
+    first.close()
+
+    // 模拟旧版本写入的触发项与远端：无法解析的 triggers 按仅 CI 处理，remote_host 可为空。
+    const db = new Database(file)
+    db.prepare("UPDATE pull_request_watches SET triggers = 'not-json' WHERE watch_id = 'w1'").run()
+    db.prepare(
+      "UPDATE pull_request_watches SET remote_host = NULL, forge = NULL WHERE watch_id = 'w1'",
+    ).run()
+    db.close()
+
+    const second = openSqliteStorage({ file })
+    const watch = second.autoFix.watches.get('w1')
+    expect(watch).toMatchObject({ watchId: 'w1', triggers: ['ci'] })
+    expect(watch?.remoteHost).toBeUndefined()
+    expect(watch?.forge).toBeUndefined()
+    second.close()
+  })
+
   it('skips corrupted event rows on read and reports diagnostics (P2-11)', () => {
     const first = openSqliteStorage({ file, now: () => 1 })
     first.projects.create({ projectId: 'p1', name: 'Demo', path: '/work/demo' })

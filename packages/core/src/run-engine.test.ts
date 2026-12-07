@@ -1086,6 +1086,28 @@ describe('RunEngine：模型请求重试', () => {
     expect(view.runs.r1?.turn).toMatchObject({ status: 'completed', retry: undefined })
   })
 
+  it('优先采用失败参数里的 Retry-After 作为退避', async () => {
+    const limited = {
+      kind: 'fail',
+      error: { code: 'model.rate_limited', params: { retryAfterMs: 500 } },
+      retryable: true,
+    } as const
+    const { engine, events } = await start(
+      fake({ turns: [{ steps: [limited, { kind: 'reply', text: '好' }] }] }),
+      { retry: { maxRetries: 2, baseDelayMs: 10, maxDelayMs: 1_000 } },
+    )
+    await engine.prompt({ messageId: 'u1', content: text('?') })
+    expect(retries(events)).toEqual([
+      {
+        attempt: 1,
+        maxRetries: 2,
+        delayMs: 500,
+        error: { code: 'model.rate_limited', params: { retryAfterMs: 500 } },
+      },
+    ])
+    expect(events.at(-1)?.type).toBe('turn.completed')
+  })
+
   it('一直失败：重试耗尽后 turn.failed(retryable)', async () => {
     const { engine, events } = await start(fake({ turns: [{ steps: [rateLimited] }] }), {
       retry: { ...policy, maxRetries: 2 },

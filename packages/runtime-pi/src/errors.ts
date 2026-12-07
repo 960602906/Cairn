@@ -61,9 +61,9 @@ const INVALID_KEY = /\bAPI_KEY_INVALID\b/
 const DETAIL_MAX_CHARS = 500
 
 /** 上游请求错误说明：脱敏、压成一行并截断，避免把密钥或整段响应写进事件。 */
-function detailOf(text: string): string | undefined {
-  const clean = redact(text).replace(/\s+/g, ' ').trim()
-  return clean === '' ? undefined : clean.slice(0, DETAIL_MAX_CHARS)
+function detailOf(text: string): string {
+  // 调用方只在文本里已经解析出状态码时才取说明，此时脱敏后一定还有内容。
+  return redact(text).replace(/\s+/g, ' ').trim().slice(0, DETAIL_MAX_CHARS)
 }
 
 /**
@@ -81,7 +81,7 @@ export function toFailure(
   const piRetryable = isRetryableAssistantError(message)
   const base = status !== undefined ? { status } : undefined
   const failure = (code: string, retryable: boolean, extra?: ErrorInfo['params']): PiFailure => {
-    const params = extra === undefined ? base : { ...(base ?? {}), ...extra }
+    const params = extra === undefined ? base : { ...base, ...extra }
     return { error: params ? { code, params } : { code }, retryable }
   }
   if (isContextOverflow(message, contextWindow)) return failure(PiErrorCode.ContextOverflow, false)
@@ -95,8 +95,7 @@ export function toFailure(
     )
   if (status !== undefined && status >= 500) return failure(PiErrorCode.ServerError, true)
   if (status !== undefined) {
-    const detail = detailOf(text)
-    return failure(PiErrorCode.BadRequest, piRetryable, detail ? { detail } : undefined)
+    return failure(PiErrorCode.BadRequest, piRetryable, { detail: detailOf(text) })
   }
   if (piRetryable) return failure(PiErrorCode.NetworkError, true)
   return failure(PiErrorCode.Unknown, false)

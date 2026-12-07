@@ -409,6 +409,21 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
         expect(storage.sessions.searchText('登录', { limit: 1 })).toHaveLength(1)
       })
 
+      it('stops scanning sessions once the search limit is reached', () => {
+        seed()
+        storage.sessions.create({
+          sessionId: 's2',
+          projectId: 'p1',
+          workspacePath: '/work/demo',
+          title: '第二个会话',
+        })
+        storage.events.append([
+          userEvent('s1', 1, '请帮我修复登录问题'),
+          userEvent('s2', 1, '登录还有问题'),
+        ])
+        expect(storage.sessions.searchText('登录', { limit: 1 })).toHaveLength(1)
+      })
+
       it('excludes archived sessions from search unless asked, and forgets deleted ones', () => {
         seed()
         storage.events.append([userEvent('s1', 1, '需要记住的关键词')])
@@ -793,6 +808,8 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
         expect(storage.events.readTurn('s1', 6).map((event) => event.seq)).toEqual([3, 4, 5, 6])
         expect(storage.events.readTurn('s1', 2).map((event) => event.seq)).toEqual([1, 2])
         expect(storage.events.readTurn('s1', 0)).toEqual([])
+        // 没有事件的会话同样返回空，不抛错。
+        expect(storage.events.readTurn('missing', 2)).toEqual([])
       })
 
       it('keeps sessions independent', () => {
@@ -1303,6 +1320,7 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
         // 少于 3 个字符的查询走 LIKE，中文短词与英文缩写都可用。
         expect(ids('UI')).toEqual(['g2'])
         expect(ids('中文', { limit: 1 })).toHaveLength(1)
+        expect(ids('中文', { limit: 0 })).toEqual([])
         expect(ids('   ')).toEqual([])
         expect(storage.memories.search({ query: '中文' }).map((entry) => entry.memoryId)).toEqual([
           'g1',
@@ -2801,6 +2819,18 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
         expect(done).toMatchObject({ status: 'completed', finishedAt: 200 })
         expect(storage.scheduledTasks.runs.countRunning()).toBe(0)
         expect(storage.scheduledTasks.runs.list('t1').map((item) => item.runId)).toEqual(['r1'])
+
+        // 没有 sessionId 的运行，且只改状态：保留原有的说明与开始时间，不补 finishedAt。
+        storage.scheduledTasks.runs.create({
+          runId: 'r2',
+          taskId: 't1',
+          scheduledFor: 1_000,
+          status: 'running',
+        })
+        const patched = storage.scheduledTasks.runs.update('r2', { status: 'failed' })
+        expect(patched).toMatchObject({ runId: 'r2', status: 'failed', startedAt: 100 })
+        expect(patched.sessionId).toBeUndefined()
+        expect(patched.finishedAt).toBeUndefined()
       })
 
       it('removes runs with the task and interrupts running runs', () => {

@@ -499,6 +499,32 @@ describe('mcp-service', () => {
     expect(onError).toHaveBeenCalled()
   })
 
+  it('reconnectDisconnected 在解析凭据失败时记录错误并继续', async () => {
+    const storage = createMemoryStorage({ now: () => 1 })
+    storage.mcpServers.create({
+      serverId: 'bad',
+      name: 'Bad',
+      kind: 'stdio',
+      command: 'node',
+      env: [{ name: 'KEY', credentialRef: 'ref' }],
+    })
+    const onError = vi.fn()
+    const service = createMcpService({
+      storage,
+      onError,
+      credentials: {
+        set: async () => undefined,
+        delete: async () => true,
+        resolve: async () => Promise.reject(new Error('cannot decrypt')),
+        has: () => true,
+      },
+    })
+    await service.reconnectDisconnected()
+    await service.settled()
+    expect(onError).toHaveBeenCalled()
+    await service.close()
+  })
+
   it('环境变量名清洗后冲突时生成不同的凭据引用', async () => {
     const { service, secrets } = setup()
     const detail = await service.add({
