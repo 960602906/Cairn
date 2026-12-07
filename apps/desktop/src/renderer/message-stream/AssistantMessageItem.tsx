@@ -35,6 +35,8 @@ import {
   streamingStructuredSummary,
   type StructuredPayload,
 } from '../StructuredReviewResult.js'
+import { CompactDelegationCard } from '../CompactDelegationCard.js'
+import { isDelegateTool, resolveDelegateOpenRunId } from '../delegate-tool-ui.js'
 import {
   ACTIVITY_TRIGGER_CLASS,
   ActivityGroupHeaderContent,
@@ -219,6 +221,26 @@ interface TurnActivityGroupProps {
     ((paths: readonly string[]) => Promise<ReadonlyMap<string, string>>) | undefined
   readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
   readonly onOpenRun?: ((runId: string) => void) | undefined
+  /** 主对话流用紧凑委派卡代替 `delegate` 工具行；子 Agent 面板仍显示完整工具时间线。 */
+  readonly compactDelegation?: boolean | undefined
+  readonly activeDelegationRunId?: string | undefined
+}
+
+function stepHasFoldedActivity(step: TurnActivityStep): boolean {
+  return (
+    (step.toolCalls?.length ?? 0) > 0 ||
+    (step.text?.trim() ?? '') !== '' ||
+    (step.reasoning?.trim() ?? '') !== ''
+  )
+}
+
+function stripDelegateToolCalls(steps: readonly TurnActivityStep[]): readonly TurnActivityStep[] {
+  return steps
+    .map((step) => ({
+      ...step,
+      toolCalls: step.toolCalls?.filter((call) => !isDelegateTool(call.name)),
+    }))
+    .filter(stepHasFoldedActivity)
 }
 
 /** 活动组：同一轮里连续的思考与工具调用，默认折叠。 */
@@ -232,10 +254,23 @@ export const TurnActivityGroup = memo(function TurnActivityGroup({
   resolvePaths,
   onOpenFile,
   onOpenRun,
+  compactDelegation = false,
+  activeDelegationRunId,
 }: TurnActivityGroupProps) {
   const { t } = useTranslation('session')
   const agents = useSessionStore((s) => s.agents) ?? []
-  const calls = useMemo(() => steps.flatMap((step) => step.toolCalls ?? []), [steps])
+  const delegateCalls = useMemo(
+    () =>
+      compactDelegation
+        ? steps.flatMap((step) => step.toolCalls?.filter((call) => isDelegateTool(call.name)) ?? [])
+        : [],
+    [compactDelegation, steps],
+  )
+  const foldedSteps = useMemo(
+    () => (compactDelegation ? stripDelegateToolCalls(steps) : steps),
+    [compactDelegation, steps],
+  )
+  const calls = useMemo(() => foldedSteps.flatMap((step) => step.toolCalls ?? []), [foldedSteps])
 
   const headline = useMemo<ActivityHeadline>(
     () => latestActivityHeadline({ calls, tools: view.tools, isRunning, t }),
@@ -243,10 +278,14 @@ export const TurnActivityGroup = memo(function TurnActivityGroup({
   )
 
   const [open, setOpen] = useState(false)
+  const showFoldedActivity =
+    foldedSteps.some(stepHasFoldedActivity) ||
+    (liveReasoning !== undefined && liveReasoning.trim() !== '') ||
+    thinkingPlaceholder
 
   const body = (
     <>
-      {steps.map((step) => (
+      {foldedSteps.map((step) => (
         <Fragment key={step.key}>
           {step.reasoning !== undefined && step.reasoning.trim() !== '' && (
             <Reasoning text={step.reasoning} />
@@ -288,18 +327,44 @@ export const TurnActivityGroup = memo(function TurnActivityGroup({
   )
 
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="my-2 max-w-full">
-      <CollapsibleTrigger data-activity-group className={ACTIVITY_TRIGGER_CLASS}>
-        <ActivityGroupHeaderContent
-          headline={headline}
-          open={open}
-          shimmer={headline.tone === 'running'}
-        />
-      </CollapsibleTrigger>
-      <CollapsibleContent forceMount aria-hidden={!open}>
-        <div className="flex flex-col pt-0.5 pb-1">{body}</div>
-      </CollapsibleContent>
-    </Collapsible>
+    <>
+      {delegateCalls.map((call) => {
+        const tool = view.tools[call.id]
+        const output = tool?.output
+          ?.flatMap((part) => (part.type === 'text' ? [part.text] : []))
+          .join('\n')
+        const childRunId = resolveDelegateOpenRunId(view, call.input, output)
+        return (
+          <CompactDelegationCard
+            key={call.id}
+            view={view}
+            toolCall={call}
+            tool={tool}
+            agents={agents}
+            sidebarActive={
+              childRunId !== undefined &&
+              activeDelegationRunId !== undefined &&
+              childRunId === activeDelegationRunId
+            }
+            onOpenRun={onOpenRun}
+          />
+        )
+      })}
+      {showFoldedActivity ? (
+        <Collapsible open={open} onOpenChange={setOpen} className="my-2 max-w-full">
+          <CollapsibleTrigger data-activity-group className={ACTIVITY_TRIGGER_CLASS}>
+            <ActivityGroupHeaderContent
+              headline={headline}
+              open={open}
+              shimmer={headline.tone === 'running'}
+            />
+          </CollapsibleTrigger>
+          <CollapsibleContent forceMount aria-hidden={!open}>
+            <div className="flex flex-col pt-0.5 pb-1">{body}</div>
+          </CollapsibleContent>
+        </Collapsible>
+      ) : null}
+    </>
   )
 }, propsEqualExceptLive)
 

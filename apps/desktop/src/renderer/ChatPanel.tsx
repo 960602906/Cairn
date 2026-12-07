@@ -592,6 +592,9 @@ export function ChatPanel({
                     : undefined
                 }
                 onOpenRun={(runId) => openPanel('delegation', { runId })}
+                delegationSidebarRunId={
+                  panel === 'delegation' && panelOpen ? selectedRunId : undefined
+                }
                 onOpenGoal={() => openPanel('goal')}
                 onOpenFile={openFile}
                 onOpenStructuredDetail={openStructuredDetail}

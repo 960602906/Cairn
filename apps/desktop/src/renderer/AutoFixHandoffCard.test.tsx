@@ -46,7 +46,8 @@ describe('AutoFixHandoffCard', () => {
         />
       </I18nextProvider>,
     )
-    expect(screen.getByText('自动修复')).toBeTruthy()
+    expect(screen.getByTestId('compact-autofix-handoff-card')).toBeTruthy()
+    expect(screen.queryByText('自动修复')).toBeNull()
     expect(screen.getByText('监视中')).toBeTruthy()
     expect(screen.getByText('960602906/Cairn#409')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /960602906\/Cairn#409/ }))
@@ -191,7 +192,8 @@ describe('AutoFixHandoffCard', () => {
           />
         </I18nextProvider>,
       )
-      expect(screen.getByText('自动修复')).toBeTruthy()
+      expect(screen.getByTestId('compact-autofix-handoff-card')).toBeTruthy()
+      expect(screen.queryByText('自动修复')).toBeNull()
       unmount()
     }
   })

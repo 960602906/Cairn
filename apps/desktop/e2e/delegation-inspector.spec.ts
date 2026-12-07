@@ -158,11 +158,10 @@ test('并行子运行的委派卡片与子 Agent 对话', async ({ launch, userD
     await expect(
       window.getByRole('list', { name: '消息' }).getByText('父运行完成').first(),
     ).toBeVisible({ timeout: 30_000 })
-    // 子 Agent 的助手消息不出现主对话：工具行会显示 Agent 名（“只读检查员 · 检查…”，
-    // 精确匹配排除它们），作者署名与消息正文才不会。
-    await expect(
-      window.getByRole('list', { name: '消息' }).getByText('只读检查员', { exact: true }),
-    ).toHaveCount(0)
+    // 子 Agent 的助手消息与工具时间线不进主对话，只留两张紧凑委派卡。
+    const messages = window.getByRole('list', { name: '消息' })
+    await expect(messages.getByTestId('compact-delegation-card')).toHaveCount(2)
+    await expect(messages.getByText('只读检查员', { exact: true })).toHaveCount(2)
     await expect(runStatus(window)).toHaveText('空闲', { timeout: 30_000 })
     await expect(window.getByRole('article', { name: /委派任务/ })).toHaveCount(0)
 

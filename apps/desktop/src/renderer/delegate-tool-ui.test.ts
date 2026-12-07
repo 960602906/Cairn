@@ -6,6 +6,7 @@ import {
   delegateAgentDisplayName,
   delegateAgentId,
   delegateTaskLine,
+  delegationStatusForToolCall,
   matchDelegationRunId,
   resolveDelegateOpenRunId,
 } from './delegate-tool-ui.js'
@@ -99,6 +100,61 @@ describe('delegate-tool-ui', () => {
       ],
     } as unknown as SessionView
     expect(matchDelegationRunId(view, { agent: 'builtin.explorer' })).toBe('c2')
+  })
+
+  it('derives compact card status from delegation completion first', () => {
+    const view = {
+      delegations: [
+        {
+          childRunId: 'c1',
+          parentRunId: 'r1',
+          agent: { id: 'builtin.explorer', version: 1 },
+          task: 'read tree',
+          workspace: 'shared',
+          workspacePath: undefined,
+          budget: undefined,
+          turnId: undefined,
+          createdAt: 1,
+          completed: { status: 'completed' },
+        },
+      ],
+    } as unknown as SessionView
+    expect(
+      delegationStatusForToolCall(view, 'c1', {
+        toolCallId: 'tc',
+        runId: 'r1',
+        turnId: undefined,
+        name: 'delegate',
+        status: 'running',
+        input: {},
+        requestedAt: 0,
+        output: undefined,
+        display: undefined,
+        sandbox: undefined,
+        truncated: false,
+        error: undefined,
+        cancelReason: undefined,
+        durationMs: undefined,
+      }),
+    ).toBe('completed')
+    expect(
+      delegationStatusForToolCall(view, 'c-missing', {
+        toolCallId: 'tc2',
+        runId: 'r1',
+        turnId: undefined,
+        name: 'delegate',
+        status: 'failed',
+        input: {},
+        requestedAt: 0,
+        output: undefined,
+        display: undefined,
+        sandbox: undefined,
+        truncated: false,
+        error: undefined,
+        cancelReason: undefined,
+        durationMs: undefined,
+      }),
+    ).toBe('failed')
   })
 
   it('resolves display names through the agent catalog', () => {
