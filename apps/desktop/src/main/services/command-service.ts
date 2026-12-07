@@ -150,6 +150,11 @@ export function createCommandService(options: CommandServiceOptions) {
       options.storage.commands.create(command)
       const abort = new AbortController()
       const output = new OutputChunkBuffer(MAX_OUTPUT)
+      /**
+       * 输出块只写入缓冲并发布增量事件（界面按帧合并）。不要对每个块调用 `changed`：
+       * 那会让界面再请求 `command.list`，输出一旦展开还要整段重读，一条刷屏命令就能把
+       * 主进程和渲染进程拖死。开始、停止和结束仍立即通知；展开的输出由界面按秒刷新。
+       */
       const write = (stream: 'stdout' | 'stderr') => (text: string) => {
         output.push(stream, text)
         try {
@@ -157,7 +162,6 @@ export function createCommandService(options: CommandServiceOptions) {
         } catch (error) {
           options.onError?.(error)
         }
-        changed(command.commandId)
       }
       const done = (options.execute ?? runCommand)(shell, input.command, {
         cwd: input.cwd,
