@@ -163,7 +163,9 @@ function setup({
   locale = 'zh-CN' as Locale,
   handlers = {} as Record<string, (params: never) => unknown>,
 } = {}) {
-  const listeners = new Set<Listener>()
+  // 按通道分组：会话事件只应送达 `session.events`，否则会被 `activity.changed` 等监听器
+  // 误当成自己的推送，进而安排延迟刷新，让“最后一次请求”在慢机器上变成 activity.list。
+  const listeners = new Map<string, Set<Listener>>()
   const request = vi.fn(async (method: string, params: unknown) => {
     const handler = handlers[method]
     if (handler) return handler(params as never)
@@ -174,15 +176,17 @@ function setup({
   const api = {
     ready: () => Promise.resolve(),
     request,
-    on: (_name: string, listener: Listener) => {
-      listeners.add(listener)
-      return () => listeners.delete(listener)
+    on: (name: string, listener: Listener) => {
+      const channel = listeners.get(name) ?? new Set<Listener>()
+      channel.add(listener)
+      listeners.set(name, channel)
+      return () => channel.delete(listener)
     },
   } as unknown as MainApi
   const store = createSessionStore(api)
   render(<App i18n={createI18n(locale)} store={store} />)
   const emit = (...events: EventEnvelope[]) =>
-    act(() => listeners.forEach((l) => l({ sessionId: 's1', events })))
+    act(() => listeners.get('session.events')?.forEach((l) => l({ sessionId: 's1', events })))
   const open = async () => {
     const [item] = await screen.findAllByRole('listitem')
     await userEvent.click(within(item!).getAllByRole('button')[0]!)

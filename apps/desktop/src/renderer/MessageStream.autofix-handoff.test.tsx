@@ -275,4 +275,26 @@ describe('MessageStream auto-fix handoff card', () => {
     expect(button).toBeTruthy()
     fireEvent.click(button)
   })
+
+  it('hides message edit and regenerate actions in read-only mode', () => {
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreProvider store={storeWithAutofix()}>
+          <MessageStream view={makeView()} />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    expect(screen.getByRole('button', { name: '编辑消息' })).toBeTruthy()
+    cleanup()
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreProvider store={storeWithAutofix()}>
+          <MessageStream view={makeView()} readOnly />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    expect(screen.queryByRole('button', { name: '编辑消息' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '重新生成' })).toBeNull()
+  })
 })

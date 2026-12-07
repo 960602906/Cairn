@@ -1,6 +1,25 @@
+import type { TFunction } from '@cairn/i18n'
 import type { AutoFixJob, PullRequestWatch } from '@cairn/protocol'
 
-export type AutoFixDisplayStatus = AutoFixJob['status'] | 'watching' | 'watch_stopped'
+export type AutoFixDisplayStatus =
+  AutoFixJob['status'] | 'watching' | 'watch_stopped' | 'watch_paused'
+
+/** 宿主写入的作业详情是固定字符串；已知值在界面上按当前语言显示。 */
+const DETAIL_KEYS: Readonly<Record<string, string>> = {
+  paused: 'autofix.detail.paused',
+  监视已停止: 'autofix.detail.watchStopped',
+  监视已关闭: 'autofix.detail.watchDisabled',
+  'Pull request closed': 'autofix.detail.prClosed',
+  修复完成但未推送提交: 'autofix.detail.nothingPushed',
+  修复运行没有完成: 'autofix.detail.turnFailed',
+  修复会话异常退出: 'autofix.detail.crashed',
+  '远端已包含等价修复，无需推送': 'autofix.detail.alreadyFixed',
+}
+
+export function autoFixDetailText(detail: string, t: TFunction): string {
+  const key = DETAIL_KEYS[detail]
+  return key === undefined ? detail : t(key)
+}
 
 export const autoFixJobRunning = (status: AutoFixJob['status']) =>
   status === 'queued' || status === 'running' || status === 'pushed'
@@ -19,7 +38,7 @@ export interface AutoFixWatchGroup {
 
 export function autoFixTone(status: AutoFixDisplayStatus): string {
   if (status === 'watch_stopped') return 'bg-sunk text-fg2'
-  if (status === 'watching') return 'bg-sunk2 text-muted'
+  if (status === 'watching' || status === 'watch_paused') return 'bg-sunk2 text-muted'
   if (status === 'passed') return 'bg-ok-soft text-ok'
   if (status === 'gave_up' || status === 'failed') return 'bg-danger-soft text-danger'
   if (status === 'cancelled') return 'bg-sunk text-fg2'
@@ -40,7 +59,10 @@ function buildAutoFixWatchGroups(
 ): AutoFixWatchGroup[] {
   const groups: AutoFixWatchGroup[] = []
   for (const [watchId, list] of byWatch) {
-    const sorted = [...list].sort((a, b) => b.attempt - a.attempt || b.updatedAt - a.updatedAt)
+    // 新任务总是 created 在后；attempt 会在重新监视时重置，不能再用 attempt 判断新旧。
+    const sorted = [...list].sort(
+      (a, b) => b.createdAt - a.createdAt || b.updatedAt - a.updatedAt || b.attempt - a.attempt,
+    )
     const latest = sorted[0]!
     const running = sorted.some((job) => autoFixJobRunning(job.status))
     const endedAt = running ? undefined : latest.updatedAt
@@ -126,8 +148,10 @@ export function pickLatestJobForWatch(
     if (job.watchId !== watchId) continue
     if (
       latest === undefined ||
-      job.attempt > latest.attempt ||
-      (job.attempt === latest.attempt && job.updatedAt > latest.updatedAt)
+      job.createdAt > latest.createdAt ||
+      (job.createdAt === latest.createdAt &&
+        (job.updatedAt > latest.updatedAt ||
+          (job.updatedAt === latest.updatedAt && job.attempt > latest.attempt)))
     ) {
       latest = job
     }

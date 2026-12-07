@@ -174,6 +174,7 @@ function Message({
   onOpenFile,
   onOpenStructuredDetail,
   canEdit,
+  readOnly,
   turnNumber,
   turnCount,
   toolsFollow = false,
@@ -182,6 +183,7 @@ function Message({
   readonly view: SessionView
   readonly toolsFollow?: boolean
   readonly canEdit: boolean
+  readonly readOnly: boolean
   readonly turnNumber: number | undefined
   readonly turnCount: number
   readonly footer: TurnFooter | undefined
@@ -307,6 +309,7 @@ function Message({
         onOpenChanges={onOpenChanges}
         onOpenFile={onOpenFile}
         onOpenStructuredDetail={onOpenStructuredDetail}
+        readOnly={readOnly}
       />
     </li>
   )
@@ -349,6 +352,7 @@ function ActivityGroupItem({
   activeDelegationRunId,
   liveReasoning,
   thinkingPlaceholder = false,
+  readOnly,
 }: {
   readonly steps: readonly TurnActivityStep[]
   readonly view: SessionView
@@ -384,6 +388,7 @@ function ActivityGroupItem({
   readonly onOpenRun?: ((runId: string) => void) | undefined
   readonly compactDelegation?: boolean | undefined
   readonly activeDelegationRunId?: string | undefined
+  readonly readOnly: boolean
 }) {
   const { t, i18n } = useTranslation('session')
   const agents = useSessionStore((s) => s.agents) ?? EMPTY_AGENTS
@@ -441,6 +446,7 @@ function ActivityGroupItem({
         onOpenChanges={onOpenChanges}
         onOpenFile={onOpenFile}
         onOpenStructuredDetail={onOpenStructuredDetail}
+        readOnly={readOnly}
       />
     </li>
   )
@@ -449,13 +455,19 @@ function ActivityGroupItem({
 /** 活动组与轮次尾注：流式正文增量（只改 `view.live`）不触发重渲染。 */
 const MemoActivityGroupItem = memo(ActivityGroupItem, propsEqualExceptLive)
 
-function EmptyStream() {
+function EmptyStream({
+  title,
+  hint,
+}: {
+  readonly title?: string | undefined
+  readonly hint?: string | undefined
+}) {
   const { t } = useTranslation('session')
   return (
     <div className="flex flex-col items-center gap-2.5 px-6 pt-16 pb-8 text-center">
       <CairnMark size={44} className="text-faint" />
-      <p className="text-ui font-medium text-fg2">{t('chat.empty.title')}</p>
-      <p className="max-w-[340px] text-note text-muted">{t('chat.empty.hint')}</p>
+      <p className="text-ui font-medium text-fg2">{title ?? t('chat.empty.title')}</p>
+      <p className="max-w-[340px] text-note text-muted">{hint ?? t('chat.empty.hint')}</p>
     </div>
   )
 }
@@ -544,6 +556,9 @@ export function MessageStream({
   autoFixSidebar,
   delegationSidebarRunId,
   scopedRunId,
+  readOnly = false,
+  emptyTitle,
+  emptyHint,
 }: {
   readonly view: SessionView | undefined
   readonly onOpenPlan?: ((planId: string) => void) | undefined
@@ -561,6 +576,11 @@ export function MessageStream({
   readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
   readonly onOpenStructuredDetail?: ((payload: StructuredPayload) => void) | undefined
   readonly autoFixSidebar?: AutoFixSidebarSelection | undefined
+  /** 只读查看（自动修复侧栏）：隐藏编辑、删除、重新生成、撤销与继续。 */
+  readonly readOnly?: boolean | undefined
+  /** 空会话时的标题与说明；不传时使用主对话的空状态文案。 */
+  readonly emptyTitle?: string | undefined
+  readonly emptyHint?: string | undefined
 }) {
   const { t, i18n } = useTranslation('session')
   const openPlan = useStableCallback(onOpenPlan) ?? noopPlan
@@ -641,7 +661,8 @@ export function MessageStream({
       : undefined
   const sendPrompt = useSessionStore((s) => s.sendPrompt)
   const agents = useSessionStore((s) => s.agents) ?? EMPTY_AGENTS
-  const canContinue = view !== undefined && rootRun(view)?.turn?.limitReached !== undefined
+  const canContinue =
+    !readOnly && view !== undefined && rootRun(view)?.turn?.limitReached !== undefined
   const hasLive = live.length > 0
   const footers = useMemo(
     () => (view ? turnFootersFor(messages, viewRuns ?? NO_RUNS, hasLive) : NO_FOOTERS),
@@ -811,7 +832,7 @@ export function MessageStream({
   if (!view) {
     return (
       <>
-        <EmptyStream />
+        <EmptyStream title={emptyTitle} hint={emptyHint} />
         <ol aria-label={t('chat.messages')} className="flex flex-col gap-7" />
       </>
     )
@@ -847,7 +868,9 @@ export function MessageStream({
 
   return (
     <>
-      {messages.length === 0 && live.length === 0 && runningKey === undefined && <EmptyStream />}
+      {messages.length === 0 && live.length === 0 && runningKey === undefined && (
+        <EmptyStream title={emptyTitle} hint={emptyHint} />
+      )}
       <ol aria-label={t('chat.messages')} className="flex flex-col gap-7">
         {groupedItems.map((item) => {
           if (item.kind === 'message') {
@@ -900,7 +923,10 @@ export function MessageStream({
                   resolvePaths={resolvePaths}
                   onOpenFile={openFile}
                   onOpenStructuredDetail={openStructuredDetail}
-                  canEdit={message.role === 'user' && turnStarts.has(message.messageId)}
+                  canEdit={
+                    !readOnly && message.role === 'user' && turnStarts.has(message.messageId)
+                  }
+                  readOnly={readOnly}
                   turnNumber={message.turnId === undefined ? undefined : turns.get(message.turnId)}
                   turnCount={turns.size}
                   toolsFollow={toolsFollow}
@@ -1003,6 +1029,7 @@ export function MessageStream({
                 onOpenRun={openRun}
                 compactDelegation={compactDelegation}
                 activeDelegationRunId={delegationSidebarRunId}
+                readOnly={readOnly}
               />
               {scopedRunId === undefined &&
                 lastOfTurn &&

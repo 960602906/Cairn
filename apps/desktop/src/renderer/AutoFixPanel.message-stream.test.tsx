@@ -103,6 +103,6 @@ describe('AutoFixPanel message stream navigation', () => {
       changeSetSessionId: 's-fix',
     })
     await userEvent.click(screen.getByRole('button', { name: 'mock-changes-clear' }))
-    expect(onOpenPanel).toHaveBeenCalledWith('diff', {})
+    expect(onOpenPanel).toHaveBeenCalledWith('diff', { changeSetSessionId: 's-fix' })
   })
 })

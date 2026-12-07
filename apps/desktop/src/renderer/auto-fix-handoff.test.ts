@@ -115,6 +115,7 @@ describe('auto-fix handoff helpers', () => {
     )
     expect(autoFixHandoffDisplayStatus(undefined, undefined)).toBe('watch_stopped')
     expect(autoFixHandoffDisplayStatus(watchRecord(), undefined)).toBe('watching')
+    expect(autoFixHandoffDisplayStatus(watchRecord(), undefined, true)).toBe('watch_paused')
   })
 
   it('derives display status and open targets', () => {
@@ -478,6 +479,35 @@ describe('auto-fix handoff helpers', () => {
       sessionId: undefined,
       repo: '960602906/Cairn',
       prNumber: 421,
+    })
+  })
+
+  it('does not borrow another watch’s job when the selected watch has none yet', () => {
+    const jobs: AutoFixStatus['jobs'] = [
+      {
+        jobId: 'j-424',
+        watchId: 'w-424',
+        sessionId: 's-424',
+        trigger: 'ci',
+        signature: 'sig',
+        status: 'running',
+        attempt: 2,
+        createdAt: 1,
+        updatedAt: 2,
+      },
+    ]
+    expect(
+      resolveAutoFixPanelSelection(jobs, {
+        autoFixWatchId: 'w-425',
+        autoFixRepo: 'o/r',
+        autoFixPrNumber: 425,
+      }),
+    ).toEqual({
+      watchId: 'w-425',
+      jobId: undefined,
+      sessionId: undefined,
+      repo: 'o/r',
+      prNumber: 425,
     })
   })
 })

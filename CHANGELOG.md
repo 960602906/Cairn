@@ -25,6 +25,16 @@
 
 ### Fixed
 
+- 聊天区的自动修复交接卡与右侧面板共用同一套状态推导：暂停、停止和最近一次修复结果保持一致，卡片也会同时标出「监视已停止 / 已暂停」。
+  Auto-fix handoff cards in the conversation and the side panel now share the same status derivation: pause, stop, and the latest repair result stay consistent, and cards also mark "Stopped" or "Paused".
+- 自动修复侧栏的头部现在统一展示状态、尝试次数与触发原因，并标出全局暂停或监视已停止；长详情会截断并按界面语言显示。
+  The auto-fix side panel header now shows the status, attempt count, and trigger consistently, marks global pause or a stopped watch, and localizes and truncates long details.
+- 排队、失败、取消或已放弃的修复任务即使还没有会话，也会显示状态与原因，不再落到「未选择自动修复」；重新开启监视后会优先显示新一轮任务。
+  Queued, failed, cancelled, or given-up repairs now show their status and reason even without a session instead of "No auto-fix selected", and re-enabling a watch shows the new cycle rather than the old attempt.
+- 自动修复面板改为只读查看，隐藏编辑、删除、重新生成、撤销和「继续」；「本轮改动」与改动集入口现在打开修复会话自己的改动，并使用修复专用的加载与空会话文案。
+  The auto-fix panel is now read-only, hiding edit, delete, regenerate, undo, and Continue; turn changes and change-set links open the repair session's own changes, and loading or empty repair sessions use auto-fix-specific copy.
+- 自动修复侧栏打开尚无修复任务的新监视时，不再借用其他 PR 的最新任务：标题与对话内容始终对应同一个 PR，新监视会停在「监视中」。
+  The auto-fix side panel no longer borrows another pull request's latest job when a new watch has no repair yet: the title and conversation always belong to the same PR, and a fresh watch stays in the watching state.
 - 拖入或粘贴工作区外的文件（如桌面截图）时自动转为会话附件，不再提示「只能引用当前工作空间里的文件」。
   Files dropped or pasted from outside the workspace (such as desktop screenshots) now become session attachments instead of being rejected.
 - `/plan <任务>`、`/skill <参数>`、`/goal` 会带上已挂载的附件；目标模式的第一轮通过新增的可选 `content` 传递附件。

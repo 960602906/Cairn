@@ -299,9 +299,11 @@ type AutoFixPanelTarget = {
 
 function AutoFixIdleWatchRow({
   watch,
+  paused,
   onOpenAutoFix,
 }: {
   readonly watch: PullRequestWatchWithNumber
+  readonly paused: boolean
   readonly onOpenAutoFix: (target: AutoFixPanelTarget) => void
 }) {
   const { t } = useTranslation('session')
@@ -326,7 +328,7 @@ function AutoFixIdleWatchRow({
         <span className="min-w-0 flex-1">
           <span className="block truncate text-note font-medium text-fg2">{title}</span>
           <span className="mt-0.5 block truncate text-note text-muted">
-            {t('autofix.handoff.status.watching')}
+            {paused ? t('autofix.handoff.status.paused') : t('autofix.handoff.status.watching')}
           </span>
         </span>
         <ChevronRight aria-hidden className="mt-1 size-3.5 shrink-0 text-faint" />
@@ -504,6 +506,7 @@ export function BackgroundTasksPanel({ sessionId, view, onOpenPanel }: SessionPa
   )
   const refreshCommands = useSessionStore((state) => state.refreshCommands)
   const refreshAutofix = useSessionStore((state) => state.refreshAutofix)
+  const paused = useSessionStore((state) => state.autofix?.paused === true)
   const now = useNow(running.length > 0 || autoFixRunning.length > 0 || autoFixIdle.length > 0)
   const openAutoFix = (target: AutoFixPanelTarget) =>
     onOpenPanel('autofix', {
@@ -534,7 +537,7 @@ export function BackgroundTasksPanel({ sessionId, view, onOpenPanel }: SessionPa
         <Group title={t('background.running')} count={totalRunning}>
           {autoFixIdle.map((watch) => (
             <li key={`autofix-idle:${watch.watchId}`}>
-              <AutoFixIdleWatchRow watch={watch} onOpenAutoFix={openAutoFix} />
+              <AutoFixIdleWatchRow watch={watch} paused={paused} onOpenAutoFix={openAutoFix} />
             </li>
           ))}
           {autoFixRunning.map((group) => (
