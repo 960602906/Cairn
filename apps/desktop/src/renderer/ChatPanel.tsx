@@ -15,6 +15,7 @@ import { openGoal, progressTaskList, proposedPlan, rootRun, sessionStatus } from
 import { isAgentDraftRef } from '@cairn/protocol'
 import { ApprovalList } from './ApprovalCard.js'
 import { MemoryProposalList } from './MemoryProposalCard.js'
+import { memoryProposalsForComposer } from '@cairn/core'
 import { QuestionList } from './QuestionCard.js'
 import { TurnRail } from './Checkpoints.js'
 import { Composer } from './Composer.js'
@@ -98,7 +99,8 @@ export function ChatPanel({
   const pendingQuestions = useSessionStore((s) =>
     s.activeSessionId === undefined ? 0 : (s.questions[s.activeSessionId]?.length ?? 0),
   )
-  const pendingMemories = view?.memoryProposals.length ?? 0
+  const pendingMemories =
+    view === undefined ? 0 : memoryProposalsForComposer(view.memoryProposals).length
   const pendingPlan = useSessionStore((s) => {
     const view = s.activeSessionId === undefined ? undefined : s.views[s.activeSessionId]
     return view === undefined ? undefined : proposedPlan(view)

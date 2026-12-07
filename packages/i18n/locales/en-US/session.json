@@ -1058,6 +1058,8 @@
   "changeset.cancel": "Cancel",
   "memory.region": "Memory to confirm",
   "memory.title": "Remember this?",
+  "memory.title.multiple": "Remember these?",
+  "memory.summary.multiple": "{{count}} to confirm",
   "memory.scope.session": "This session",
   "memory.scope.project": "This project",
   "memory.scope.global": "All projects",
