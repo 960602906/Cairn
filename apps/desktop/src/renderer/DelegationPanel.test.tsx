@@ -25,7 +25,7 @@ const completed = (
   ...patch,
 })
 
-function makeView(completedValue: DelegationView['completed']): SessionView {
+function makeView(completedValue: DelegationView['completed'], task = '检查登录流程'): SessionView {
   return {
     ...createSessionView('s1'),
     runs: {
@@ -69,7 +69,7 @@ function makeView(completedValue: DelegationView['completed']): SessionView {
         childRunId: 'c1',
         parentRunId: 'r1',
         agent: { id: 'builtin.reviewer', version: 1 },
-        task: '检查登录流程',
+        task,
         workspace: 'isolated',
         workspacePath: '/w/child',
         budget: limits,
@@ -91,12 +91,14 @@ function setup({
   extraDelegations = [] as DelegationView[],
   noView = false,
   noSelectedRun = false,
+  task = '检查登录流程',
 }: {
   readonly selectedRunId?: string
   readonly delegationCompleted?: DelegationView['completed']
   readonly extraDelegations?: DelegationView[]
   readonly noView?: boolean
   readonly noSelectedRun?: boolean
+  readonly task?: string
 } = {}) {
   const onOpenPanel = vi.fn()
   const store = createStore<Record<string, unknown>>(() => ({
@@ -123,7 +125,7 @@ function setup({
       },
     ],
   })) as unknown as SessionStore
-  const sessionView = noView ? undefined : makeView(delegationCompleted)
+  const sessionView = noView ? undefined : makeView(delegationCompleted, task)
   if (sessionView !== undefined && extraDelegations.length > 0) {
     ;(sessionView as { delegations: readonly DelegationView[] }).delegations = [
       ...sessionView.delegations,
@@ -342,5 +344,32 @@ describe('DelegationPanel', () => {
     const region = screen.getByRole('region', { name: '子 Agent' })
     expect(within(region).queryByText('计划')).toBeNull()
     expect(within(region).queryByText('M10-01 记忆补全第一阶段')).toBeNull()
+  })
+
+  it('长任务默认折叠，可展开和收起', async () => {
+    setup({ task: '这是一段很长的子任务说明，'.repeat(30) })
+    const region = screen.getByRole('region', { name: '子 Agent' })
+    const content = [...region.querySelectorAll<HTMLElement>('[data-collapsible-content]')].find(
+      (node) => node.getAttribute('data-collapsed') === 'true',
+    )
+    expect(content).toBeDefined()
+    expect(content?.className).toContain('line-clamp-[8]')
+
+    const expand = within(region).getByRole('button', { name: '展开' })
+    expect(expand.getAttribute('aria-expanded')).toBe('false')
+    await userEvent.click(expand)
+    expect(content?.getAttribute('data-collapsed')).toBe('false')
+    expect(content?.className ?? '').not.toContain('line-clamp-[8]')
+    const collapse = within(region).getByRole('button', { name: '收起' })
+    expect(collapse.getAttribute('aria-expanded')).toBe('true')
+
+    await userEvent.click(collapse)
+    expect(content?.getAttribute('data-collapsed')).toBe('true')
+  })
+
+  it('短任务不显示展开按钮', () => {
+    setup({})
+    const region = screen.getByRole('region', { name: '子 Agent' })
+    expect(within(region).queryByRole('button', { name: '展开' })).toBeNull()
   })
 })

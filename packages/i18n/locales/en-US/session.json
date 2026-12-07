@@ -200,6 +200,8 @@
   "message.edit.save": "Save and resend",
   "message.edit.cancel": "Cancel",
   "message.regenerate": "Regenerate",
+  "message.expand": "Show more",
+  "message.collapse": "Show less",
   "message.copyUser": "Copy",
   "message.deleteTurn": "Delete this turn",
   "message.deleteTurn.title": "Delete this turn?",

@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next'
 import type { DelegationView } from '@cairn/core'
 import { AgentAvatar } from './agents/AgentAvatar.js'
 import { resolveAgentName } from './agents/model.js'
+import { CollapsibleText } from './collapsible-text.js'
 import { delegateAgentAppearance } from './delegate-tool-ui.js'
 import { DelegationStatusBadge, useDelegationName } from './DelegationCard.js'
 import { formatCompactTokens as compactTokens } from './format.js'
@@ -75,7 +76,11 @@ function DelegationHeader({
           </span>
         )}
       </p>
-      <p className="text-note text-fg2">{delegation.task}</p>
+      <CollapsibleText
+        text={delegation.task}
+        className="text-note text-fg2"
+        contentClassName="whitespace-pre-wrap break-words"
+      />
       {delegation.completed?.issues && delegation.completed.issues.length > 0 && (
         <ul className="flex flex-col gap-1 text-note text-warn">
           {delegation.completed.issues.map((issue) => (

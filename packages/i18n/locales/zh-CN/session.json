@@ -200,6 +200,8 @@
   "message.edit.save": "保存并重发",
   "message.edit.cancel": "取消",
   "message.regenerate": "重新生成",
+  "message.expand": "展开",
+  "message.collapse": "收起",
   "message.copyUser": "复制",
   "message.deleteTurn": "删除本轮",
   "message.deleteTurn.title": "删除这一轮？",

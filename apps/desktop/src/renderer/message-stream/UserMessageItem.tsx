@@ -11,6 +11,7 @@ import type {
   ResolvedMention,
 } from '@cairn/protocol'
 import { useCanRestore } from '../Checkpoints.js'
+import { CollapsibleText } from '../collapsible-text.js'
 import {
   attachmentPreview,
   formatAttachmentSize,
@@ -26,6 +27,18 @@ import { useCopyFeedback } from '../use-copy.js'
 import { textOf } from './model.js'
 
 const COMMAND_NAMES = COMPOSER_COMMANDS.map((command) => command.name)
+
+/**
+ * 折叠判断用的文本：正文之外，每个文件附件与图片各占一行，
+ * 避免“文字很短但附件很多”的气泡漏判。
+ */
+function collapseText(parts: readonly ContentPart[]): string {
+  return parts
+    .map((part) =>
+      part.type === 'text' ? part.text : part.type === 'file' ? part.name : '[image]',
+    )
+    .join('\n')
+}
 
 const mentionKey = (path: string, lines?: MentionLines) =>
   `${path}:${lines === undefined ? '' : `${lines.start}-${lines.end}`}`
@@ -509,13 +522,15 @@ export function UserMessage({
             data-message-id={message.messageId}
             className="rounded-[10px] bg-sunk2 px-3.5 py-2.5 text-fg shadow-1"
           >
-            <UserContent
-              parts={message.content}
-              mentions={message.mentions ?? []}
-              skills={message.skills ?? []}
-              agents={message.agents ?? []}
-              onOpenFile={onOpenFile}
-            />
+            <CollapsibleText text={collapseText(message.content)}>
+              <UserContent
+                parts={message.content}
+                mentions={message.mentions ?? []}
+                skills={message.skills ?? []}
+                agents={message.agents ?? []}
+                onOpenFile={onOpenFile}
+              />
+            </CollapsibleText>
           </div>
           {canEdit && (
             <UserMessageActions
