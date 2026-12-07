@@ -159,7 +159,7 @@ export function SessionHome({
       alive = false
       off()
     }
-  }, [onOpenArtifacts, sessionId, fallbackCounts.artifacts, fallbackCounts.attachments])
+  }, [onOpenArtifacts, sessionId])
 
   const counts = artifactCounts ?? fallbackCounts
 

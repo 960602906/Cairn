@@ -7,7 +7,7 @@ import {
 } from '@cairn/protocol'
 import type { MainApi } from './api.js'
 import { readComposerDraft, sessionDraftKey, writeComposerDraft } from './composer-drafts.js'
-import { createSessionStore, inspectionKey } from './session-store.js'
+import { ACTIVITY_REFRESH_COALESCE_MS, createSessionStore, inspectionKey } from './session-store.js'
 
 type Handler = (params: never) => unknown
 
@@ -2799,6 +2799,51 @@ describe('首屏请求合并（single-flight）', () => {
     expect(methods).toHaveLength(2)
     expect(methods).toContainEqual(['skill.list', { projectId: 'p1' }])
     expect(methods).toContainEqual(['skill.list', { projectId: 'p2' }])
+  })
+
+  it('drops a pending activity refresh when the store is disposed', async () => {
+    vi.useFakeTimers()
+    try {
+      const { api, calls, emitChannel } = fakeApi({
+        'activity.list': () => ({
+          approvals: [],
+          running: [],
+          completed: [],
+          counts: { approvals: 0, running: 0 },
+        }),
+      })
+      const store = createSessionStore(api)
+      emitChannel('activity.changed', {})
+      store.getState().dispose()
+      await vi.advanceTimersByTimeAsync(ACTIVITY_REFRESH_COALESCE_MS)
+      expect(calls.filter(([method]) => method === 'activity.list')).toHaveLength(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('debounces activity.changed before refreshing', async () => {
+    vi.useFakeTimers()
+    try {
+      const { api, calls, emitChannel } = fakeApi({
+        'activity.list': () => ({
+          approvals: [],
+          running: [],
+          completed: [],
+          counts: { approvals: 0, running: 0 },
+        }),
+      })
+      createSessionStore(api)
+      for (let i = 0; i < 5; i++) emitChannel('activity.changed', {})
+      expect(calls.filter(([method]) => method === 'activity.list')).toHaveLength(0)
+      await vi.advanceTimersByTimeAsync(499)
+      expect(calls.filter(([method]) => method === 'activity.list')).toHaveLength(0)
+      await vi.advanceTimersByTimeAsync(1)
+      await vi.runOnlyPendingTimersAsync()
+      expect(calls.filter(([method]) => method === 'activity.list')).toHaveLength(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('activity.list 并发时合并，并在完成后补一次刷新', async () => {

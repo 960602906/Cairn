@@ -1,7 +1,11 @@
 import type { HostApprovalRequest, UnsequencedEvent } from '@cairn/protocol'
 import { createMemoryStorage } from '@cairn/storage'
 import { describe, expect, it, vi } from 'vitest'
-import { createActivityService, type ActivityChange } from './activity-service.js'
+import {
+  ACTIVITY_RUN_COALESCE_MS,
+  createActivityService,
+  type ActivityChange,
+} from './activity-service.js'
 import { createApprovalService } from './approval-service.js'
 import { createSessionEventService } from './event-service.js'
 
@@ -475,6 +479,40 @@ describe('createActivityService', () => {
     expect(changes).toHaveLength(before)
   })
 
+  it('debounces run notifications toward the latest session', async () => {
+    vi.useFakeTimers()
+    try {
+      const { events, changes, activity } = setup()
+      events.publish([created('s1', 1), created('s2', 2)])
+      events.publish([event('s1', 'run.state.changed', { to: 'thinking' }, { ts: 3 })])
+      events.publish([event('s2', 'run.state.changed', { to: 'thinking' }, { ts: 4 })])
+      await vi.advanceTimersByTimeAsync(ACTIVITY_RUN_COALESCE_MS)
+      expect(changes.at(-1)).toMatchObject({ reason: 'runs', sessionId: 's2' })
+      activity.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('coalesces run notifications with the default scheduler', async () => {
+    vi.useFakeTimers()
+    try {
+      const { events, changes, activity } = setup()
+      events.publish([created('s1', 1)])
+      for (let i = 0; i < 3; i++) {
+        events.publish([
+          event('s1', 'run.state.changed', { to: 'tooling' }, { ts: 2 + i, runId: 'r1' }),
+        ])
+      }
+      expect(changes.filter((change) => change.reason === 'runs')).toHaveLength(0)
+      await vi.advanceTimersByTimeAsync(ACTIVITY_RUN_COALESCE_MS)
+      expect(changes.filter((change) => change.reason === 'runs')).toHaveLength(1)
+      activity.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('notifies subscribers about new approvals, resolutions and completions', async () => {
     const { events, approvals, activity, changes } = setup()
     const pending = approvals.request('s1', 'r1', approval('a1'))
@@ -493,6 +531,46 @@ describe('createActivityService', () => {
     ])
     const completed = changes.find((change) => change.reason === 'completed')
     expect(completed?.completed[0]).toMatchObject({ sessionId: 's2', turnId: 't1' })
+  })
+
+  it('ignores terminal events for sessions that disappeared from storage', () => {
+    const storage = createMemoryStorage()
+    storage.projects.create({ projectId: 'p1', name: 'demo', path: '/work' })
+    storage.sessions.create({
+      sessionId: 'gone',
+      projectId: 'p1',
+      workspacePath: '/work',
+      title: 'gone',
+    })
+    const events = createSessionEventService({ storage })
+    const approvals = createApprovalService({
+      permissions: { addRule: (_sessionId, rule) => rule },
+    })
+    const changes: ActivityChange[] = []
+    const activity = createActivityService({ storage, events, approvals })
+    activity.subscribe((change) => changes.push(change))
+    events.publish([created('gone', 1), user('gone', 'bye', 't1', 2)])
+    const get = vi.spyOn(storage.sessions, 'get').mockReturnValueOnce(undefined)
+    events.publish([event('gone', 'turn.completed', { durationMs: 1 }, { turnId: 't1', ts: 3 })])
+    get.mockRestore()
+    expect(changes.filter((change) => change.reason === 'completed')).toHaveLength(0)
+    activity.close()
+  })
+
+  it('cancels pending run notifications on close', async () => {
+    vi.useFakeTimers()
+    try {
+      const { events, changes, activity } = setup()
+      events.publish([
+        created('s1', 1),
+        event('s1', 'run.state.changed', { to: 'thinking' }, { ts: 2 }),
+      ])
+      activity.close()
+      await vi.advanceTimersByTimeAsync(ACTIVITY_RUN_COALESCE_MS)
+      expect(changes.filter((change) => change.reason === 'runs')).toHaveLength(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('stops subscriptions after close', async () => {
@@ -631,6 +709,81 @@ describe('createActivityService 投影缓存', () => {
     storage.sessions.rename('s1', '重构 YAML')
     expect(activity.list().completed[0]?.sessionTitle).toBe('重构 YAML')
     expect(reads).toEqual(['s1', 's1'])
+  })
+
+  it('合并密集的运行状态通知，完成类事件仍立即推送', async () => {
+    vi.useFakeTimers()
+    try {
+      const now = 1_000
+      const storage = createMemoryStorage({ now: () => now })
+      storage.projects.create({ projectId: 'p1', name: 'demo', path: '/work' })
+      storage.sessions.create({
+        sessionId: 's1',
+        projectId: 'p1',
+        workspacePath: '/work',
+        title: '运行中',
+      })
+      const events = createSessionEventService({ storage })
+      const approvals = createApprovalService({
+        permissions: { addRule: (_sessionId, rule) => rule },
+        now: () => now,
+      })
+      const changes: ActivityChange[] = []
+      const activity = createActivityService({
+        storage,
+        events,
+        approvals,
+        now: () => now,
+      })
+      activity.subscribe((change) => changes.push(change))
+
+      events.publish([created('s1', 1)])
+      for (let i = 0; i < 8; i++) {
+        events.publish([
+          event('s1', 'run.state.changed', { from: 'thinking', to: 'tooling' }, { ts: 10 + i }),
+        ])
+      }
+      expect(changes).toEqual([])
+      await vi.advanceTimersByTimeAsync(ACTIVITY_RUN_COALESCE_MS)
+      expect(changes).toHaveLength(1)
+      expect(changes[0]).toMatchObject({ reason: 'runs', sessionId: 's1' })
+      changes.length = 0
+
+      events.publish([
+        user('s1', '收尾', 't1', 30),
+        event('s1', 'turn.completed', { durationMs: 1 }, { turnId: 't1', ts: 31 }),
+      ])
+      expect(changes).toHaveLength(1)
+      expect(changes[0]?.reason).toBe('completed')
+      expect(changes.some((change) => change.reason === 'runs')).toBe(false)
+
+      activity.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('prunes scan cache entries for sessions removed from storage', () => {
+    const { activity, events, storage, reads } = cachedSetup({ lastSeq: true })
+    storage.sessions.create({
+      sessionId: 's2',
+      projectId: 'p1',
+      workspacePath: '/work',
+      title: '修复登录',
+    })
+    events.publish([
+      created('s1', 10),
+      user('s1', 'one', 't1', 11),
+      event('s1', 'turn.completed', { durationMs: 1 }, { turnId: 't1', ts: 12 }),
+      created('s2', 20),
+    ])
+    activity.list()
+    expect(reads.sort()).toEqual(['s1', 's2'])
+    reads.length = 0
+    storage.sessions.remove('s2')
+    events.publish([user('s1', 'two', 't2', 30)])
+    activity.list()
+    expect(reads).toEqual(['s1'])
   })
 
   it('没有 lastSeq 时每次都重放（测试替身或旧调用方）', () => {

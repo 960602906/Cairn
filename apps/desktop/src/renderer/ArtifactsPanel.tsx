@@ -112,8 +112,6 @@ export function ArtifactsPanel({
   const [saveValue, setSaveValue] = useState('')
 
   const hasProject = view?.info?.projectId !== undefined
-  const artifactCountHint = view?.artifacts?.length ?? 0
-  const messageCountHint = view?.messages.length ?? 0
 
   const formatError = useCallback(
     (err: unknown) =>
@@ -135,7 +133,7 @@ export function ArtifactsPanel({
     setLoading(true)
     setError(undefined)
     try {
-      const result = await api.request('artifact.list', { sessionId })
+      const result = await api.request('artifact.list', { sessionId, watch: active })
       setArtifacts(result.artifacts)
       setAttachments(result.attachments)
     } catch (err) {
@@ -146,9 +144,17 @@ export function ArtifactsPanel({
   }, [formatError, sessionId])
 
   useEffect(() => {
-    if (!active) return
+    if (!active || !sessionId) return
+    const api = getMainApi()
+    if (!api) {
+      setLoading(false)
+      return undefined
+    }
     void refresh()
-  }, [active, refresh, artifactCountHint, messageCountHint])
+    return () => {
+      void api.request('artifact.list', { sessionId, watch: false }).catch(() => undefined)
+    }
+  }, [active, refresh, sessionId])
 
   useEffect(() => {
     const api = getMainApi()

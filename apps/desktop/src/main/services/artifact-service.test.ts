@@ -631,6 +631,58 @@ describe('artifact service', () => {
     service.dispose()
   })
 
+  it('does not watch directories for a list-only read', async () => {
+    const ctx = setup()
+    const changed: string[] = []
+    const unsub = ctx.service.subscribe((id) => changed.push(id))
+    await ctx.service.list({ sessionId: 's1' })
+    const silentDir = ctx.service.sessionDir('s1')
+    mkdirSync(silentDir, { recursive: true })
+    writeFileSync(path.join(silentDir, 'silent.txt'), '1')
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(changed).toEqual([])
+    unsub()
+    ctx.service.dispose()
+  })
+
+  it('ignores duplicate watch requests for the same session', async () => {
+    const ctx = setup()
+    ctx.service.exportPlanSnapshot('s1', {
+      goal: 'G',
+      files: [],
+      steps: [],
+      verification: '',
+      risks: '',
+      markdown: '',
+    })
+    await ctx.service.list({ sessionId: 's1', watch: true })
+    await ctx.service.list({ sessionId: 's1', watch: true })
+    ctx.service.dispose()
+  })
+
+  it('drops debounced filesystem events when watch is disabled', async () => {
+    const ctx = setup()
+    const changed: string[] = []
+    const unsub = ctx.service.subscribe((id) => changed.push(id))
+    ctx.service.exportPlanSnapshot('s1', {
+      goal: 'G',
+      files: [],
+      steps: [],
+      verification: '',
+      risks: '',
+      markdown: '',
+    })
+    changed.length = 0
+    await ctx.service.list({ sessionId: 's1', watch: true })
+    writeFileSync(path.join(ctx.service.sessionDir('s1'), 'pending.txt'), '1')
+    await ctx.service.list({ sessionId: 's1', watch: false })
+    changed.length = 0
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    expect(changed).toEqual([])
+    unsub()
+    ctx.service.dispose()
+  })
+
   it('notifies subscribers when the artifacts directory changes', async () => {
     const ctx = setup()
     const changed: string[] = []
@@ -655,8 +707,7 @@ describe('artifact service', () => {
     // macOS 的递归 watch 基于 FSEvents，监听开始投递事件是异步的，紧跟建立监听后的
     // 写入可能收不到事件；因此轮询写入，直到观察到通知。间隔需大于防抖窗口，
     // 否则持续写入会不断重置防抖定时器。
-    await ctx.service.list({ sessionId: 's1' })
-    await ctx.service.list({ sessionId: 's1' })
+    await ctx.service.list({ sessionId: 's1', watch: true })
     const dir = ctx.service.sessionDir('s1')
     let probe = 0
     await vi.waitFor(
