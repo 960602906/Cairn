@@ -870,6 +870,8 @@ export interface PullRequestWatchRecord {
   /** 已经处理过的最新评审意见 id；省略表示还没建立基线（只处理之后的新意见，M8-04）。 */
   readonly lastCommentId?: number
   readonly lastEvaluatedAt?: number
+  /** PR 已合并后：继续在基准分支上监视该 merge commit 的 CI。 */
+  readonly postMergeSha?: string
   readonly createdAt: number
 }
 
@@ -910,6 +912,8 @@ export interface UpdateWatchInput {
   /** 已处理过的最新评审意见 id（M8-04）。 */
   readonly lastCommentId?: number
   readonly lastEvaluatedAt?: number
+  /** 设置监视为“合并后回检”模式；`null` 清除。 */
+  readonly postMergeSha?: string | null
 }
 
 export interface AutoFixJobRecord {

@@ -34,6 +34,18 @@ function layout(el: HTMLElement, size: { scrollHeight: number; clientHeight: num
 }
 
 describe('wheelConsumedByNestedScroller', () => {
+  it('returns false when the wheel target is outside the boundary', () => {
+    const boundary = document.createElement('div')
+    const outside = document.createElement('div')
+    document.body.append(boundary, outside)
+    const event = new Event('wheel', { bubbles: true }) as WheelEvent
+    Object.defineProperty(event, 'deltaY', { value: -10 })
+    Object.defineProperty(event, 'target', { value: outside })
+    expect(wheelConsumedByNestedScroller(event, boundary)).toBe(false)
+    boundary.remove()
+    outside.remove()
+  })
+
   it('returns true when an inner overflow list can still scroll on the wheel axis', () => {
     const boundary = document.createElement('div')
     const inner = document.createElement('ol')
@@ -45,6 +57,17 @@ describe('wheelConsumedByNestedScroller', () => {
     inner.append(label)
     boundary.append(inner)
     document.body.append(boundary)
+
+    const scrollOnly = document.createElement('div')
+    scrollOnly.style.overflowY = 'scroll'
+    Object.defineProperty(scrollOnly, 'scrollHeight', { configurable: true, value: 320 })
+    Object.defineProperty(scrollOnly, 'clientHeight', { configurable: true, value: 100 })
+    scrollOnly.scrollTop = 50
+    boundary.append(scrollOnly)
+    const onScrollOnly = new Event('wheel', { bubbles: true }) as WheelEvent
+    Object.defineProperty(onScrollOnly, 'deltaY', { value: -10 })
+    Object.defineProperty(onScrollOnly, 'target', { value: scrollOnly })
+    expect(wheelConsumedByNestedScroller(onScrollOnly, boundary)).toBe(true)
 
     const up = new Event('wheel', { bubbles: true }) as WheelEvent
     Object.defineProperty(up, 'deltaY', { value: -30 })
@@ -154,6 +177,79 @@ describe('useStickToBottom', () => {
       if (original) Object.defineProperty(proto, 'scrollHeight', original)
       else delete (proto as { scrollHeight?: number }).scrollHeight
     }
+  })
+
+  it('uses immediate scroll for small growth increments while pinned', () => {
+    const callbacks: (() => void)[] = []
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(cb: () => void) {
+          callbacks.push(cb)
+        }
+        observe() {}
+        disconnect() {}
+      },
+    )
+    const size = { scrollHeight: 500, clientHeight: 300 }
+    const proto = HTMLElement.prototype
+    const original = Object.getOwnPropertyDescriptor(proto, 'scrollHeight')
+    Object.defineProperty(proto, 'scrollHeight', {
+      configurable: true,
+      get: () => size.scrollHeight,
+    })
+    try {
+      const { getByTestId } = render(<Harness id="small-growth" />)
+      const el = getByTestId('scroller')
+      layout(el, size)
+      el.scrollTop = 200
+      act(() => {
+        size.scrollHeight = 515
+        callbacks.at(-1)!()
+      })
+      expect(el.scrollTop).toBe(515)
+    } finally {
+      if (original) Object.defineProperty(proto, 'scrollHeight', original)
+      else delete (proto as { scrollHeight?: number }).scrollHeight
+    }
+  })
+
+  it('re-pins when content shrinks to fit after the user scrolled away', () => {
+    const callbacks: (() => void)[] = []
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(cb: () => void) {
+          callbacks.push(cb)
+        }
+        observe() {}
+        disconnect() {}
+      },
+    )
+    let pinned: boolean | undefined
+    const Capture = () => {
+      const scroller = useRef<HTMLDivElement>(null)
+      const content = useRef<HTMLDivElement>(null)
+      const { isPinned } = useStickToBottom(scroller, content, 'shrink')
+      pinned = isPinned
+      return (
+        <div data-testid="scroller" ref={scroller} style={{ overflow: 'auto', height: 300 }}>
+          <div ref={content} />
+        </div>
+      )
+    }
+    const size = { scrollHeight: 800, clientHeight: 300 }
+    const { getByTestId } = render(<Capture />)
+    const el = getByTestId('scroller')
+    layout(el, size)
+    el.scrollTop = 400
+    act(() => el.dispatchEvent(new Event('scroll')))
+    expect(pinned).toBe(false)
+    act(() => {
+      size.scrollHeight = 200
+      callbacks.at(-1)!()
+    })
+    expect(pinned).toBe(true)
   })
 
   it('stays pinned when wheel scrolls up inside a nested scrollable list', () => {

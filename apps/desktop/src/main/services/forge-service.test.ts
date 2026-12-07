@@ -17,6 +17,9 @@ const makeStub = (tag: string, includeOptional = true): GithubService => ({
   })),
   checkLog: vi.fn(async () => ({ text: tag, truncated: false })),
   reviewComments: vi.fn(async () => [{ id: 1, author: tag, body: 'comment' }]),
+  commitCheckRuns: vi.fn(async () => []),
+  mergePullRequest: vi.fn(async () => ({ sha: 'abc1234' })),
+  enablePullRequestAutoMerge: vi.fn(async () => undefined),
   ...(includeOptional
     ? {
         allComments: vi.fn(async () => [
@@ -70,6 +73,15 @@ describe('forge service router', () => {
     await expect(forge.allComments!({ repo: 'o/r', number: 1 })).resolves.toEqual([
       { id: 1, author: 'gh', body: 'all', source: 'issue' },
     ])
+    await expect(
+      forge.commitCheckRuns({ repo: 'o/r', sha: 'deadbeef', host: 'gitlab.com' }),
+    ).resolves.toEqual([])
+    await expect(forge.mergePullRequest({ repo: 'o/r', number: 1 })).resolves.toEqual({
+      sha: 'abc1234',
+    })
+    await expect(
+      forge.enablePullRequestAutoMerge({ repo: 'o/r', number: 1, host: 'github.corp.com' }),
+    ).resolves.toBeUndefined()
 
     await expect(
       forge.pullRequest({ repo: 'o/r', number: 1, host: 'git.private.local' }),

@@ -55,6 +55,8 @@ export const GithubPullRequest = z.object({
   title: z.string().max(500),
   url: z.string().max(4096),
   state: z.enum(['open', 'closed']),
+  /** 已合并关闭时为 true；未合并关闭（例如放弃）为 false。 */
+  merged: z.boolean().optional(),
   draft: z.boolean(),
   headRef: z.string().min(1).max(255),
   headSha: z.string().min(7).max(64),
@@ -156,6 +158,8 @@ export const PullRequestWatch = z.object({
   /** 已经处理过的最新评审意见 id；省略表示还没建立基线（只看之后的新意见）。 */
   lastCommentId: z.number().int().nonnegative().optional(),
   lastEvaluatedAt: Timestamp.optional(),
+  /** 合并后继续监视的结果提交（例如 main 上的 merge commit）。 */
+  postMergeSha: z.string().min(7).max(64).optional(),
   createdAt: Timestamp,
 })
 export type PullRequestWatch = z.infer<typeof PullRequestWatch>
@@ -201,6 +205,14 @@ export const AutoFixSessionContext = z.object({
 export type AutoFixSessionContext = z.infer<typeof AutoFixSessionContext>
 
 /** 推送/提交被守卫拒绝或失败时的错误码；工具把说明交给模型，界面按当前语言翻译。 */
+export const AutoFixMergeErrorCode = {
+  NotEligible: 'autofix.merge_not_eligible',
+  MergeFailed: 'autofix.merge_failed',
+  AutoMergeFailed: 'autofix.auto_merge_failed',
+} as const
+export type AutoFixMergeErrorCode =
+  (typeof AutoFixMergeErrorCode)[keyof typeof AutoFixMergeErrorCode]
+
 export const AutoFixGitErrorCode = {
   /** 不是自动修复会话，或会话已没有对应的监视。 */
   NotAutoFix: 'autofix.not_auto_fix',

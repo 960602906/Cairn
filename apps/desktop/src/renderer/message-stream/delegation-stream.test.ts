@@ -63,6 +63,7 @@ describe('delegation stream invariants', () => {
   it('treats main-session chrome as off in a delegation stream', () => {
     expect(isDelegationStream(undefined)).toBe(false)
     expect(isDelegationStream('r-child')).toBe(true)
+    expect(isDelegationStream('')).toBe(true)
     expect(showMainSessionStreamChrome(undefined)).toBe(true)
     expect(showMainSessionStreamChrome('r-child')).toBe(false)
   })
@@ -87,12 +88,15 @@ describe('delegation stream invariants', () => {
     } satisfies AutoFixStatus
     expect(streamAutoFixHandoffs(view, autofix, undefined)).toHaveLength(1)
     expect(streamAutoFixHandoffs(view, autofix, 'r-child')).toEqual([])
+    expect(streamAutoFixHandoffs(view, autofix, '')).toEqual([])
   })
 
   it('returns no handoffs without a session view', () => {
     expect(
       streamAutoFixHandoffs(undefined, { paused: false, watches: [], jobs: [] }, undefined),
     ).toEqual([])
+    expect(showMainSessionStreamChrome(undefined)).toBe(true)
+    expect(liveMessagesForStream([], 'r-child')).toEqual([])
   })
 
   it('scopes live messages and approvals to the child run', () => {
@@ -136,5 +140,6 @@ describe('delegation stream invariants', () => {
     ]).toEqual(['tc-child'])
     expect(approvalsAwaitingForStream([], view, 'r-child').size).toBe(0)
     expect(approvalsAwaitingForStream(undefined, view, 'r-child').size).toBe(0)
+    expect([...approvalsAwaitingForStream([{ toolCallId: 'nope' }], view, 'r-child')]).toEqual([])
   })
 })

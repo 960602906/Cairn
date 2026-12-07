@@ -2415,6 +2415,25 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
         expect(cleared.lastSignature).toBeUndefined()
         expect(cleared.enabled).toBe(false)
         expect(storage.autoFix.watches.update('w1', { enabled: true }).triggers).toEqual(['ci'])
+
+        const trackingMerge = storage.autoFix.watches.update('w1', {
+          postMergeSha: 'merge11111111111111111111111111111111',
+        })
+        expect(trackingMerge.postMergeSha).toBe('merge11111111111111111111111111111111')
+        const clearedMerge = storage.autoFix.watches.update('w1', { postMergeSha: null })
+        expect(clearedMerge.postMergeSha).toBeUndefined()
+
+        const withVerify = storage.autoFix.watches.update('w1', {
+          verifyCommand: 'pnpm test',
+          postMergeSha: 'merge22222222222222222222222222222222',
+        })
+        expect(withVerify.verifyCommand).toBe('pnpm test')
+        expect(storage.autoFix.watches.update('w1', { enabled: false }).postMergeSha).toBe(
+          'merge22222222222222222222222222222222',
+        )
+        expect(storage.autoFix.watches.update('w1', { verifyCommand: null }).verifyCommand).toBe(
+          undefined,
+        )
       })
 
       it('rejects duplicate watches and missing records', () => {

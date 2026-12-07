@@ -652,6 +652,8 @@ function setup(
         attempts: 0,
         createdAt: 1,
       })),
+      mergePullRequest: vi.fn(async () => AUTO_FIX_STATUS),
+      enableAutoMerge: vi.fn(async () => AUTO_FIX_STATUS),
       subscribe: vi.fn((listener: () => void) => {
         autoFixListeners.add(listener)
         return () => autoFixListeners.delete(listener)
@@ -2012,6 +2014,12 @@ describe('createRendererGateway: commands and lifecycle', () => {
       AUTO_FIX_STATUS,
     )
     await expect(client.request('autofix.pause', { paused: true })).resolves.toEqual(
+      AUTO_FIX_STATUS,
+    )
+    await expect(client.request('autofix.merge', { watchId: 'w1' })).resolves.toEqual(
+      AUTO_FIX_STATUS,
+    )
+    await expect(client.request('autofix.enableAutoMerge', { watchId: 'w1' })).resolves.toEqual(
       AUTO_FIX_STATUS,
     )
 

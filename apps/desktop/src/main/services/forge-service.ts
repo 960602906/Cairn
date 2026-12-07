@@ -34,6 +34,15 @@ export function createForgeService(options: ForgeRouterOptions): GithubService {
     async pullRequest(input) {
       return (await pick(input.host)).pullRequest(input)
     },
+    async commitCheckRuns(input) {
+      return (await pick(input.host)).commitCheckRuns(input)
+    },
+    async mergePullRequest(input) {
+      return (await pick(input.host)).mergePullRequest(input)
+    },
+    async enablePullRequestAutoMerge(input) {
+      return (await pick(input.host)).enablePullRequestAutoMerge(input)
+    },
     async checkLog(input) {
       return (await pick(input.host)).checkLog(input)
     },

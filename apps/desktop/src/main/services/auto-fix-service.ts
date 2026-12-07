@@ -22,8 +22,13 @@ import {
   AUTO_FIX_DEFAULT_ATTEMPTS,
   AUTO_FIX_MAX_WATCHES,
   AutoFixGitErrorCode,
+  AutoFixMergeErrorCode,
   GITHUB_REPO_PATTERN,
   GithubErrorCode,
+  pullRequestHeadChecksPass,
+  pullRequestHeadUpToDateWithBase,
+  pullRequestMergeEligible,
+  pullRequestPushVerified,
   RpcError,
   type AutoFixForge,
   type AutoFixJob,
@@ -72,7 +77,15 @@ export interface AutoFixServiceOptions {
   readonly events: Pick<SessionEventService, 'publish' | 'subscribe'> &
     Partial<Pick<SessionEventService, 'readAfter'>>
   /** 可选代码托管平台客户端（GitHub / GitLab 等）；仅用于读云端 PR/MR 与 CI/评审意见。 */
-  readonly github: Pick<GithubService, 'pullRequest' | 'checkLog' | 'reviewComments'> &
+  readonly github: Pick<
+    GithubService,
+    | 'pullRequest'
+    | 'checkLog'
+    | 'reviewComments'
+    | 'commitCheckRuns'
+    | 'mergePullRequest'
+    | 'enablePullRequestAutoMerge'
+  > &
     Partial<Pick<GithubService, 'allComments' | 'openPullRequestByBranch'>>
   readonly sessions: Pick<SessionManager, 'prompt' | 'abort'>
   readonly git: GitRunner
@@ -118,6 +131,10 @@ export interface AutoFixCommands {
   }): AutoFixStatus
   removeWatch(input: { watchId: string }): Promise<AutoFixStatus>
   setPaused(input: { paused: boolean }): AutoFixStatus
+  /** 合并 PR；仅在 head 已包含 base 且 head 上的检查全部通过时执行。 */
+  mergePullRequest(input: { watchId: string }): Promise<AutoFixStatus>
+  /** 启用 GitHub 自动合并；门槛与 `mergePullRequest` 相同。 */
+  enableAutoMerge(input: { watchId: string }): Promise<AutoFixStatus>
   /**
    * 由普通会话开启自动修复监视：支持平台 PR（`repo + prNumber`）或纯 Git 分支（`branch` + 可选 `verifyCommand`）。
    */
@@ -450,17 +467,32 @@ function pushEnv(token: string, host = 'github.com'): Record<string, string> {
   }
 }
 
-/** 检查是否全部结束且没有失败；没有检查项时只要求没有合并冲突（冲突修复用）。 */
-function checksGreen(pull: GithubPullRequest): boolean {
-  if (pull.checks.some((check) => check.status !== 'completed')) return false
-  if (
-    pull.checks.some(
-      (check) => check.conclusion !== undefined && FAILED_CONCLUSIONS.has(check.conclusion),
-    )
-  ) {
-    return false
+async function assertPullRequestMergeEligible(
+  git: GitRunner,
+  projectPath: string,
+  pull: GithubPullRequest,
+): Promise<void> {
+  if (!pullRequestMergeEligible(pull)) {
+    throw new RpcError(AutoFixMergeErrorCode.NotEligible, {
+      reason:
+        'Pull request is not up to date with its base or checks on the current head are not all successful.',
+    })
   }
-  return pull.mergeableState !== 'dirty'
+  const baseSha = pull.baseSha
+  if (baseSha === undefined || baseSha === '') {
+    throw new RpcError(AutoFixMergeErrorCode.NotEligible, {
+      reason: 'Pull request base commit is unknown.',
+    })
+  }
+  const ancestor = await git.run(
+    ['-C', projectPath, 'merge-base', '--is-ancestor', baseSha, pull.headSha],
+    { allowFail: true },
+  )
+  if (ancestor.code !== 0) {
+    throw new RpcError(AutoFixMergeErrorCode.NotEligible, {
+      reason: 'Pull request head does not contain the current base commit.',
+    })
+  }
 }
 
 export function createAutoFixService(options: AutoFixServiceOptions): AutoFixService {
@@ -1115,8 +1147,77 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
     await startRepair(watch, virtualPull, repair, verifyLog)
   }
 
+  const evaluatePostMerge = async (watch: PullRequestWatchRecord, pull: GithubPullRequest) => {
+    const mergeSha = watch.postMergeSha
+    if (mergeSha === undefined) return
+    if (storage.autoFix.jobs.activeForWatch(watch.watchId) !== undefined) return
+    let checks
+    try {
+      checks = await github.commitCheckRuns({
+        repo: watch.repo,
+        sha: mergeSha,
+        ...(watch.remoteHost === undefined ? {} : { host: watch.remoteHost }),
+      })
+    } catch (error) {
+      handleRateLimitError(error)
+      reportError(error)
+      return
+    }
+    const headPull: GithubPullRequest = {
+      ...pull,
+      headSha: mergeSha,
+      headRef: pull.baseRef,
+      checks,
+      state: 'open',
+      draft: false,
+      mergeableState: undefined,
+      baseSha: undefined,
+    }
+    const repair = repairTrigger(headPull, watch.triggers, [])
+    const pushed = storage.autoFix.jobs
+      .list({ watchId: watch.watchId })
+      .filter((job) => job.status === 'pushed')
+    if (pushed.length > 0 && repair === undefined && pullRequestHeadChecksPass(headPull)) {
+      for (const job of pushed) storage.autoFix.jobs.update(job.jobId, { status: 'passed' })
+      storage.autoFix.watches.update(watch.watchId, {
+        enabled: false,
+        postMergeSha: null,
+        lastEvaluatedAt: now(),
+      })
+      emit()
+      notifyFinished(pushed[0]!.jobId, 'passed')
+      return
+    }
+    if (repair === undefined || repair.signature === watch.lastSignature) {
+      storage.autoFix.watches.update(watch.watchId, { lastEvaluatedAt: now() })
+      return
+    }
+    if (watch.attempts >= watch.maxAttempts) {
+      applyGaveUp(watch, repair)
+      return
+    }
+    if (paused || stopped || activeJobCount() >= maxConcurrent) return
+    await startRepair(watch, headPull, repair)
+  }
+
   const evaluate = async (watch: PullRequestWatchRecord) => {
     if (storage.autoFix.jobs.activeForWatch(watch.watchId) !== undefined) return
+    if (watch.postMergeSha !== undefined && watch.prNumber !== undefined) {
+      let pull: GithubPullRequest
+      try {
+        pull = await github.pullRequest({
+          repo: watch.repo,
+          number: watch.prNumber,
+          ...(watch.remoteHost === undefined ? {} : { host: watch.remoteHost }),
+        })
+      } catch (error) {
+        handleRateLimitError(error)
+        reportError(error)
+        return
+      }
+      await evaluatePostMerge(watch, pull)
+      return
+    }
     if (watch.prNumber === undefined || watch.forge === 'git') {
       await evaluatePureGit(watch)
       return
@@ -1134,7 +1235,20 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
       return
     }
     if (pull.state === 'closed') {
-      if (checksGreen(pull)) {
+      const merged = pull.merged === true && pull.mergeCommitSha !== undefined
+      if (merged && watch.triggers.includes('ci')) {
+        const mergeSha = pull.mergeCommitSha!
+        storage.autoFix.watches.update(watch.watchId, {
+          postMergeSha: mergeSha,
+          lastEvaluatedAt: now(),
+          enabled: true,
+        })
+        emit()
+        await evaluatePostMerge({ ...watch, postMergeSha: mergeSha }, pull)
+        return
+      }
+      const closedGreen = pullRequestHeadChecksPass(pull) && pullRequestHeadUpToDateWithBase(pull)
+      if (closedGreen) {
         settleOutstandingJobs(watch.watchId, 'passed')
       } else {
         settleOutstandingJobs(watch.watchId, 'failed', 'Pull request closed')
@@ -1170,7 +1284,7 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
     const pushed = storage.autoFix.jobs
       .list({ watchId: watch.watchId })
       .filter((job) => job.status === 'pushed')
-    if (pushed.length > 0 && repair === undefined && checksGreen(pull)) {
+    if (pushed.length > 0 && repair === undefined && pullRequestPushVerified(pull)) {
       // 之前几次推送也都已经通过（新的推送建立在它们之上），一并收尾，状态列表里不留过期的“已推送”。
       for (const job of pushed) storage.autoFix.jobs.update(job.jobId, { status: 'passed' })
       storage.autoFix.watches.update(watch.watchId, { lastEvaluatedAt: now() })
@@ -1855,6 +1969,59 @@ export function createAutoFixService(options: AutoFixServiceOptions): AutoFixSer
       if (next) cancelActiveJobs()
       emit()
       if (!next) void poll()
+      return snapshot()
+    },
+
+    async mergePullRequest({ watchId }) {
+      const watch = storage.autoFix.watches.get(watchId)
+      if (watch === undefined || watch.prNumber === undefined) {
+        throw new RpcError(AutoFixMergeErrorCode.NotEligible, {
+          reason: 'Watch is not for an open pull request.',
+        })
+      }
+      const pull = await github.pullRequest({
+        repo: watch.repo,
+        number: watch.prNumber,
+        ...(watch.remoteHost === undefined ? {} : { host: watch.remoteHost }),
+      })
+      await assertPullRequestMergeEligible(git, watch.projectPath, pull)
+      try {
+        await github.mergePullRequest({
+          repo: watch.repo,
+          number: watch.prNumber,
+          ...(watch.remoteHost === undefined ? {} : { host: watch.remoteHost }),
+        })
+      } catch (error) {
+        throw new RpcError(AutoFixMergeErrorCode.MergeFailed, { reason: errorDetail(error) })
+      }
+      emit()
+      void poll()
+      return snapshot()
+    },
+
+    async enableAutoMerge({ watchId }) {
+      const watch = storage.autoFix.watches.get(watchId)
+      if (watch === undefined || watch.prNumber === undefined) {
+        throw new RpcError(AutoFixMergeErrorCode.NotEligible, {
+          reason: 'Watch is not for an open pull request.',
+        })
+      }
+      const pull = await github.pullRequest({
+        repo: watch.repo,
+        number: watch.prNumber,
+        ...(watch.remoteHost === undefined ? {} : { host: watch.remoteHost }),
+      })
+      await assertPullRequestMergeEligible(git, watch.projectPath, pull)
+      try {
+        await github.enablePullRequestAutoMerge({
+          repo: watch.repo,
+          number: watch.prNumber,
+          ...(watch.remoteHost === undefined ? {} : { host: watch.remoteHost }),
+        })
+      } catch (error) {
+        throw new RpcError(AutoFixMergeErrorCode.AutoMergeFailed, { reason: errorDetail(error) })
+      }
+      emit()
       return snapshot()
     },
 

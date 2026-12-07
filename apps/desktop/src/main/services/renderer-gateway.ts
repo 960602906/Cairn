@@ -742,6 +742,8 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       endpoint.handle('autofix.watch.add', (params) => autofix.addWatch(params))
       endpoint.handle('autofix.watch.update', (params) => autofix.updateWatch(params))
       endpoint.handle('autofix.watch.remove', (params) => autofix.removeWatch(params))
+      endpoint.handle('autofix.merge', (params) => autofix.mergePullRequest(params))
+      endpoint.handle('autofix.enableAutoMerge', (params) => autofix.enableAutoMerge(params))
       endpoint.handle('autofix.pause', (params) => autofix.setPaused(params))
 
       endpoint.handle('schedule.list', () => ({ tasks: schedule.list() }))

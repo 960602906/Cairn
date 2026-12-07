@@ -329,5 +329,21 @@ export function createGitlabService(options: GitlabServiceOptions): GithubServic
       const response = await call(base, `/projects/${projectId}/jobs/${checkRunId}/trace`, token)
       return clipForgeLog(await response.text())
     },
+
+    async commitCheckRuns() {
+      return []
+    },
+
+    async mergePullRequest() {
+      throw new RpcError(GithubErrorCode.InvalidResponse, {
+        reason: 'GitLab merge is not supported through this API yet.',
+      })
+    },
+
+    async enablePullRequestAutoMerge() {
+      throw new RpcError(GithubErrorCode.InvalidResponse, {
+        reason: 'GitLab auto-merge is not supported through this API yet.',
+      })
+    },
   }
 }

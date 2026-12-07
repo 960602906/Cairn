@@ -46,6 +46,8 @@ const PULL: GithubPullRequest = {
   headSha: 'abcdef1234567890',
   headRepo: 'o/r',
   baseRef: 'main',
+  baseSha: '0000000000000000000000000000000000000001',
+  mergeableState: 'clean',
   checks: [
     { id: 1, name: 'test', status: 'completed', conclusion: 'failure' },
     { id: 2, name: 'lint', status: 'completed', conclusion: 'success' },
@@ -66,6 +68,9 @@ let prompt: ReturnType<typeof vi.fn>
 let abort: ReturnType<typeof vi.fn>
 let gitRun: ReturnType<typeof vi.fn>
 let pulls: ReturnType<typeof vi.fn>
+let commitChecks: ReturnType<typeof vi.fn>
+let mergePr: ReturnType<typeof vi.fn>
+let enableAuto: ReturnType<typeof vi.fn>
 let logs: ReturnType<typeof vi.fn>
 let comments: ReturnType<typeof vi.fn>
 let errors: unknown[]
@@ -73,6 +78,17 @@ let clock: number
 
 function gitResult(code = 0, stderr = ''): GitResult {
   return { code, stdout: Buffer.from(''), stderr }
+}
+
+type InjectedAutoFixGithub = Parameters<typeof createAutoFixService>[0]['github']
+
+function autoFixGithubStub(partial: object): InjectedAutoFixGithub {
+  return {
+    commitCheckRuns: vi.fn(async () => []),
+    mergePullRequest: vi.fn(async () => ({ sha: 'merge11111111111111111111111111111111' })),
+    enablePullRequestAutoMerge: vi.fn(async () => undefined),
+    ...partial,
+  } as unknown as InjectedAutoFixGithub
 }
 
 function setup(
@@ -90,15 +106,29 @@ function setup(
   abort = vi.fn(async () => undefined)
   gitRun = vi.fn(async () => gitResult())
   pulls = vi.fn(async () => overrides.pull ?? PULL)
+  commitChecks = vi.fn(async () => [])
+  mergePr = vi.fn(async () => ({ sha: 'merge11111111111111111111111111111111' }))
+  enableAuto = vi.fn(async () => undefined)
   logs = vi.fn(async () => ({ text: 'TypeError: boom', truncated: false }))
   comments = vi.fn(async () => overrides.comments ?? [])
   errors = []
   const git = { binary: 'git', run: gitRun } as unknown as GitRunner
   const github = {
     pullRequest: pulls,
+    commitCheckRuns: commitChecks,
+    mergePullRequest: mergePr,
+    enablePullRequestAutoMerge: enableAuto,
     checkLog: logs,
     reviewComments: comments,
-  } as unknown as Pick<GithubService, 'pullRequest' | 'checkLog' | 'reviewComments'>
+  } as unknown as Pick<
+    GithubService,
+    | 'pullRequest'
+    | 'commitCheckRuns'
+    | 'mergePullRequest'
+    | 'enablePullRequestAutoMerge'
+    | 'checkLog'
+    | 'reviewComments'
+  >
   const sessions = { prompt, abort } as unknown as Pick<SessionManager, 'prompt' | 'abort'>
   const service = createAutoFixService({
     storage,
@@ -124,9 +154,20 @@ function restartService(): AutoFixService {
   const git = { binary: 'git', run: gitRun } as unknown as GitRunner
   const github = {
     pullRequest: pulls,
+    commitCheckRuns: commitChecks,
+    mergePullRequest: mergePr,
+    enablePullRequestAutoMerge: enableAuto,
     checkLog: logs,
     reviewComments: comments,
-  } as unknown as Pick<GithubService, 'pullRequest' | 'checkLog' | 'reviewComments'>
+  } as unknown as Pick<
+    GithubService,
+    | 'pullRequest'
+    | 'commitCheckRuns'
+    | 'mergePullRequest'
+    | 'enablePullRequestAutoMerge'
+    | 'checkLog'
+    | 'reviewComments'
+  >
   const sessions = { prompt, abort } as unknown as Pick<SessionManager, 'prompt' | 'abort'>
   return createAutoFixService({
     storage,
@@ -1011,11 +1052,11 @@ describe('auto-fix service', () => {
     pulls = vi.fn(async () => {
       throw new RpcError('github.network')
     })
-    const github = {
+    const github = autoFixGithubStub({
       pullRequest: pulls,
       checkLog: vi.fn(),
       reviewComments: vi.fn(async () => []),
-    } as unknown as Pick<GithubService, 'pullRequest' | 'checkLog' | 'reviewComments'>
+    })
     const sessions = { prompt: vi.fn(), abort: vi.fn() } as unknown as Pick<
       SessionManager,
       'prompt' | 'abort'
@@ -1053,11 +1094,11 @@ describe('auto-fix service', () => {
         binary: 'git',
         run: vi.fn(async () => gitResult()),
       } as unknown as GitRunner
-      const github = {
+      const github = autoFixGithubStub({
         pullRequest: pulls,
         checkLog: logs,
         reviewComments: vi.fn(async () => []),
-      } as unknown as Pick<GithubService, 'pullRequest' | 'checkLog' | 'reviewComments'>
+      })
       const sessions = { prompt, abort: vi.fn() } as unknown as Pick<
         SessionManager,
         'prompt' | 'abort'
@@ -1403,11 +1444,11 @@ describe('auto-fix git tools (M8-03)', () => {
     const failing = createAutoFixService({
       storage,
       events,
-      github: {
+      github: autoFixGithubStub({
         pullRequest: pulls,
         checkLog: logs,
         reviewComments: vi.fn(async () => []),
-      } as unknown as Pick<GithubService, 'pullRequest' | 'checkLog' | 'reviewComments'>,
+      }),
       sessions: { prompt, abort: vi.fn() } as unknown as Pick<SessionManager, 'prompt' | 'abort'>,
       git: { binary: 'git', run: gitRun } as unknown as GitRunner,
       worktreesRoot: root,
@@ -1578,6 +1619,435 @@ describe('auto-fix outstanding job settlement', () => {
       expect.objectContaining({ jobId: 'j-pushed-2', status: 'gave_up' }),
       expect.objectContaining({ watchId: 'w1' }),
     )
+  })
+
+  it('keeps watching after merge when main CI on the merge commit fails', async () => {
+    const mergeSha = 'cccccccccccccccccccccccccccccccccccccccc'
+    const service = setup({
+      pull: {
+        ...GREEN,
+        state: 'closed',
+        merged: true,
+        mergeCommitSha: mergeSha,
+      },
+    })
+    seedWatch(service)
+    commitChecks.mockResolvedValueOnce([
+      { id: 9, name: 'linux', status: 'completed', conclusion: 'failure' },
+    ])
+    await service.poll()
+    const watch = storage.autoFix.watches.get('w1')!
+    expect(watch.enabled).toBe(true)
+    expect(watch.postMergeSha).toBe(mergeSha)
+    expect(prompt).toHaveBeenCalled()
+  })
+
+  it('rejects merge when the watch id is unknown', async () => {
+    const service = setup()
+    await expect(service.mergePullRequest({ watchId: 'missing' })).rejects.toMatchObject({
+      code: 'autofix.merge_not_eligible',
+    })
+    await expect(service.enableAutoMerge({ watchId: 'missing' })).rejects.toMatchObject({
+      code: 'autofix.merge_not_eligible',
+    })
+  })
+
+  it('resumes post-merge monitoring after a service restart', async () => {
+    const mergeSha = '1212121212121212121212121212121212121212'
+    const service = setup({
+      pull: { ...GREEN, state: 'closed', merged: true, mergeCommitSha: mergeSha },
+    })
+    seedWatch(service)
+    storage.autoFix.watches.update('w1', { postMergeSha: mergeSha })
+    commitChecks.mockResolvedValue([
+      { id: 1, name: 'ci', status: 'completed', conclusion: 'failure' },
+    ])
+    const restarted = restartService()
+    await restarted.poll()
+    expect(commitChecks).toHaveBeenCalledWith(
+      expect.objectContaining({ sha: mergeSha, repo: 'o/r' }),
+    )
+  })
+
+  it('does not start post-merge repair after the poller stops', async () => {
+    const mergeSha = 'bcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbc'
+    const service = setup({
+      pull: { ...GREEN, state: 'closed', merged: true, mergeCommitSha: mergeSha },
+    })
+    seedWatch(service)
+    storage.autoFix.watches.update('w1', { postMergeSha: mergeSha })
+    commitChecks.mockResolvedValue([
+      { id: 1, name: 'cov', status: 'completed', conclusion: 'failure' },
+    ])
+    service.start()
+    service.stop()
+    await service.poll()
+    expect(prompt).not.toHaveBeenCalled()
+  })
+
+  it('defers post-merge repair until a concurrent slot is free', async () => {
+    const mergeSha = 'abababababababababababababababababababab'
+    setup({
+      pull: { ...GREEN, state: 'closed', merged: true, mergeCommitSha: mergeSha },
+    })
+    const service = createAutoFixService({
+      storage,
+      events,
+      github: autoFixGithubStub({
+        pullRequest: pulls,
+        checkLog: logs,
+        reviewComments: comments,
+        commitCheckRuns: commitChecks,
+      }),
+      sessions: { prompt, abort } as unknown as Pick<SessionManager, 'prompt' | 'abort'>,
+      git: { binary: 'git', run: gitRun } as unknown as GitRunner,
+      worktreesRoot: root,
+      maxConcurrent: 1,
+      now: () => clock,
+      onError: (error) => errors.push(error),
+    })
+    seedWatch(service)
+    storage.autoFix.watches.update('w1', { postMergeSha: mergeSha })
+    storage.autoFix.watches.create({
+      watchId: 'w2',
+      repo: 'o/r2',
+      prNumber: 99,
+      projectPath,
+      triggers: ['ci'],
+      maxAttempts: 3,
+    })
+    storage.autoFix.jobs.create({
+      jobId: 'j-block',
+      watchId: 'w2',
+      trigger: 'ci',
+      signature: 'block',
+      status: 'running',
+      attempt: 1,
+    })
+    commitChecks.mockResolvedValue([
+      { id: 1, name: 'cov', status: 'completed', conclusion: 'failure' },
+    ])
+    await service.poll()
+    expect(storage.autoFix.jobs.list({ watchId: 'w1' })).toHaveLength(0)
+    expect(prompt).not.toHaveBeenCalled()
+  })
+
+  it('updates lastEvaluatedAt when the merge commit has no check runs yet', async () => {
+    const mergeSha = '3333333333333333333333333333333333333333'
+    const service = setup({
+      pull: { ...GREEN, state: 'closed', merged: true, mergeCommitSha: mergeSha },
+    })
+    seedWatch(service)
+    storage.autoFix.watches.update('w1', { postMergeSha: mergeSha })
+    commitChecks.mockResolvedValue([])
+    clock = 9_000
+    await service.poll()
+    expect(storage.autoFix.watches.get('w1')!.lastEvaluatedAt).toBe(9_000)
+    expect(prompt).not.toHaveBeenCalled()
+  })
+
+  it('records lastEvaluatedAt while post-merge checks stay green with no open repair', async () => {
+    const mergeSha = '8888888888888888888888888888888888888888'
+    const service = setup({
+      pull: { ...GREEN, state: 'closed', merged: true, mergeCommitSha: mergeSha },
+    })
+    seedWatch(service)
+    storage.autoFix.watches.update('w1', { postMergeSha: mergeSha, enabled: true })
+    commitChecks.mockResolvedValue([
+      { id: 1, name: 'ci', status: 'completed', conclusion: 'success' },
+    ])
+    clock = 5_000
+    await service.poll()
+    expect(storage.autoFix.watches.get('w1')!.lastEvaluatedAt).toBe(5_000)
+    expect(storage.autoFix.watches.get('w1')!.enabled).toBe(true)
+  })
+
+  it('does not start post-merge repair while auto-fix is paused', async () => {
+    const mergeSha = '7777777777777777777777777777777777777777'
+    const service = setup({
+      pull: { ...GREEN, state: 'closed', merged: true, mergeCommitSha: mergeSha },
+    })
+    seedWatch(service)
+    storage.autoFix.watches.update('w1', { postMergeSha: mergeSha })
+    commitChecks.mockResolvedValue([
+      { id: 1, name: 'ci', status: 'completed', conclusion: 'failure' },
+    ])
+    service.setPaused({ paused: true })
+    await service.poll()
+    expect(storage.autoFix.jobs.list({ watchId: 'w1' })).toEqual([])
+    expect(prompt).not.toHaveBeenCalled()
+  })
+
+  it('rejects merge and auto-merge for draft pull requests', async () => {
+    const service = seedWatch(setup({ pull: { ...GREEN, draft: true } }))
+    await expect(service.mergePullRequest({ watchId: 'w1' })).rejects.toMatchObject({
+      code: 'autofix.merge_not_eligible',
+    })
+    await expect(service.enableAutoMerge({ watchId: 'w1' })).rejects.toMatchObject({
+      code: 'autofix.merge_not_eligible',
+    })
+  })
+
+  it('rejects merge for watches that are not tied to a pull request', async () => {
+    const service = setup()
+    service.addWatch({ repo: 'local/r', branch: 'feat/x', projectPath, triggers: ['ci'] })
+    const watchId = storage.autoFix.watches.list().find((w) => w.branch === 'feat/x')!.watchId
+    await expect(service.mergePullRequest({ watchId })).rejects.toMatchObject({
+      code: 'autofix.merge_not_eligible',
+    })
+  })
+
+  it('rejects merge when checks on the head are stale or empty', async () => {
+    const service = seedWatch(
+      setup({
+        pull: { ...GREEN, baseSha: undefined, checks: [], mergeableState: 'clean' },
+      }),
+    )
+    await expect(service.mergePullRequest({ watchId: 'w1' })).rejects.toMatchObject({
+      code: 'autofix.merge_not_eligible',
+    })
+    expect(mergePr).not.toHaveBeenCalled()
+  })
+
+  it('merges only when head is up to date and checks on the head are green', async () => {
+    const service = seedWatch(setup({ pull: GREEN }))
+    gitRun.mockImplementation(async (args: string[]) => {
+      if (args.includes('merge-base') && args.includes('--is-ancestor')) return gitResult()
+      return gitResult()
+    })
+    await service.mergePullRequest({ watchId: 'w1' })
+    expect(mergePr).toHaveBeenCalledWith(expect.objectContaining({ repo: 'o/r', number: 12 }))
+  })
+
+  it('rejects merge when the local repo does not contain the base commit on the head', async () => {
+    const service = seedWatch(setup({ pull: GREEN }))
+    gitRun.mockImplementation(async (args: string[]) => {
+      if (args.includes('merge-base') && args.includes('--is-ancestor'))
+        return gitResult(1, 'stale')
+      return gitResult()
+    })
+    await expect(service.mergePullRequest({ watchId: 'w1' })).rejects.toMatchObject({
+      code: 'autofix.merge_not_eligible',
+    })
+    expect(mergePr).not.toHaveBeenCalled()
+  })
+
+  it('enables auto-merge when the merge gate passes', async () => {
+    const service = seedWatch(setup({ pull: GREEN }))
+    storage.autoFix.watches.update('w1', { remoteHost: 'github.enterprise.com' })
+    gitRun.mockImplementation(async (args: string[]) => {
+      if (args.includes('merge-base') && args.includes('--is-ancestor')) return gitResult()
+      return gitResult()
+    })
+    await service.enableAutoMerge({ watchId: 'w1' })
+    expect(enableAuto).toHaveBeenCalledWith(
+      expect.objectContaining({ repo: 'o/r', number: 12, host: 'github.enterprise.com' }),
+    )
+    await service.mergePullRequest({ watchId: 'w1' })
+    expect(mergePr).toHaveBeenCalledWith(expect.objectContaining({ host: 'github.enterprise.com' }))
+  })
+
+  it('maps auto-merge API failures to autofix.auto_merge_failed', async () => {
+    const service = seedWatch(setup({ pull: GREEN }))
+    gitRun.mockImplementation(async (args: string[]) => {
+      if (args.includes('merge-base') && args.includes('--is-ancestor')) return gitResult()
+      return gitResult()
+    })
+    enableAuto.mockRejectedValueOnce(new Error('policy blocked'))
+    await expect(service.enableAutoMerge({ watchId: 'w1' })).rejects.toMatchObject({
+      code: 'autofix.auto_merge_failed',
+    })
+  })
+
+  it('maps merge API failures to autofix.merge_failed', async () => {
+    const service = seedWatch(setup({ pull: GREEN }))
+    gitRun.mockImplementation(async (args: string[]) => {
+      if (args.includes('merge-base') && args.includes('--is-ancestor')) return gitResult()
+      return gitResult()
+    })
+    mergePr.mockRejectedValueOnce(new Error('merge blocked'))
+    await expect(service.mergePullRequest({ watchId: 'w1' })).rejects.toMatchObject({
+      code: 'autofix.merge_failed',
+    })
+  })
+
+  it('fails pushed jobs when a pull request closes without merging', async () => {
+    const onJobFinished = vi.fn()
+    const service = setup({
+      pull: { ...PULL, state: 'closed', merged: false, checks: [], baseSha: undefined },
+      onJobFinished,
+    })
+    seedWatch(service)
+    storage.autoFix.jobs.create({
+      jobId: 'j-pushed',
+      watchId: 'w1',
+      trigger: 'ci',
+      signature: 'sig',
+      status: 'pushed',
+      attempt: 1,
+    })
+    await service.poll()
+    expect(storage.autoFix.watches.get('w1')!.enabled).toBe(false)
+    expect(storage.autoFix.jobs.get('j-pushed')!.status).toBe('failed')
+  })
+
+  it('disables a merged pull request watch when CI is not being tracked', async () => {
+    const service = setup({
+      pull: {
+        ...GREEN,
+        state: 'closed',
+        merged: true,
+        mergeCommitSha: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+      },
+    })
+    seedWatch(service, { triggers: ['comment'] })
+    await service.poll()
+    expect(storage.autoFix.watches.get('w1')!.enabled).toBe(false)
+    expect(storage.autoFix.watches.get('w1')!.postMergeSha).toBeUndefined()
+  })
+
+  it('reports errors when post-merge evaluation cannot load the pull request', async () => {
+    const mergeSha = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+    const service = setup({
+      pull: { ...GREEN, state: 'closed', merged: true, mergeCommitSha: mergeSha },
+    })
+    seedWatch(service)
+    storage.autoFix.watches.update('w1', { postMergeSha: mergeSha })
+    pulls.mockRejectedValueOnce(new RpcError(GithubErrorCode.Network))
+    await service.poll()
+    expect(errors.length).toBeGreaterThan(0)
+    expect(storage.autoFix.watches.get('w1')!.enabled).toBe(true)
+  })
+
+  it('stops post-merge monitoring when the same failure signature was already handled', async () => {
+    const mergeSha = '6666666666666666666666666666666666666666'
+    const service = setup({
+      pull: { ...GREEN, state: 'closed', merged: true, mergeCommitSha: mergeSha },
+    })
+    seedWatch(service)
+    const failureSig = `${mergeSha}:linux`.slice(0, 900)
+    storage.autoFix.watches.update('w1', {
+      postMergeSha: mergeSha,
+      lastSignature: failureSig,
+    })
+    commitChecks.mockResolvedValue([
+      { id: 1, name: 'linux', status: 'completed', conclusion: 'failure' },
+    ])
+    await service.poll()
+    expect(prompt).not.toHaveBeenCalled()
+    expect(storage.autoFix.watches.get('w1')!.lastEvaluatedAt).toBeDefined()
+  })
+
+  it('gives up post-merge repair when attempts are exhausted', async () => {
+    const mergeSha = '9999999999999999999999999999999999999999'
+    const service = setup({
+      pull: { ...GREEN, state: 'closed', merged: true, mergeCommitSha: mergeSha },
+    })
+    seedWatch(service, { attempts: 3, maxAttempts: 3 })
+    storage.autoFix.watches.update('w1', { postMergeSha: mergeSha })
+    commitChecks.mockResolvedValue([
+      { id: 1, name: 'linux', status: 'completed', conclusion: 'failure' },
+    ])
+    await service.poll()
+    expect(storage.autoFix.watches.get('w1')!.enabled).toBe(false)
+  })
+
+  it('skips post-merge evaluation while a repair job is still running', async () => {
+    const mergeSha = 'ffffffffffffffffffffffffffffffffffffffff'
+    const service = setup({
+      pull: { ...GREEN, state: 'closed', merged: true, mergeCommitSha: mergeSha },
+    })
+    seedWatch(service)
+    storage.autoFix.watches.update('w1', { postMergeSha: mergeSha })
+    storage.autoFix.jobs.create({
+      jobId: 'j-running',
+      watchId: 'w1',
+      trigger: 'ci',
+      signature: 'sig',
+      status: 'running',
+      attempt: 1,
+    })
+    await service.poll()
+    expect(commitChecks).not.toHaveBeenCalled()
+  })
+
+  it('backs off post-merge checks when the forge is rate limited', async () => {
+    const mergeSha = '5555555555555555555555555555555555555555'
+    const service = setup({
+      pull: { ...GREEN, state: 'closed', merged: true, mergeCommitSha: mergeSha },
+    })
+    seedWatch(service)
+    storage.autoFix.watches.update('w1', { postMergeSha: mergeSha })
+    commitChecks.mockRejectedValueOnce(
+      new RpcError(GithubErrorCode.RateLimited, { resetAt: clock + 120_000 }),
+    )
+    const callsBefore = commitChecks.mock.calls.length
+    await service.poll()
+    await service.poll()
+    expect(commitChecks.mock.calls.length).toBe(callsBefore + 1)
+  })
+
+  it('does not pass pushed jobs when the pull request head is behind its base', async () => {
+    const service = setup({ pull: { ...GREEN, mergeableState: 'behind' } })
+    seedWatch(service)
+    storage.autoFix.jobs.create({
+      jobId: 'j-pushed',
+      watchId: 'w1',
+      trigger: 'ci',
+      signature: 'sig',
+      status: 'pushed',
+      attempt: 1,
+    })
+    await service.poll()
+    expect(storage.autoFix.jobs.get('j-pushed')!.status).toBe('pushed')
+    expect(pulls).toHaveBeenCalled()
+  })
+
+  it('keeps post-merge watch when merge-commit checks cannot be loaded', async () => {
+    const mergeSha = 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'
+    const service = setup({
+      pull: {
+        ...GREEN,
+        state: 'closed',
+        merged: true,
+        mergeCommitSha: mergeSha,
+      },
+    })
+    seedWatch(service)
+    storage.autoFix.watches.update('w1', { postMergeSha: mergeSha })
+    commitChecks.mockRejectedValueOnce(new RpcError(GithubErrorCode.Network))
+    await service.poll()
+    expect(storage.autoFix.watches.get('w1')!.enabled).toBe(true)
+    expect(errors.length).toBeGreaterThan(0)
+  })
+
+  it('finishes post-merge monitoring when checks on the merge commit pass', async () => {
+    const mergeSha = 'dddddddddddddddddddddddddddddddddddddddd'
+    const service = setup({
+      pull: {
+        ...GREEN,
+        state: 'closed',
+        merged: true,
+        mergeCommitSha: mergeSha,
+      },
+    })
+    seedWatch(service)
+    storage.autoFix.jobs.create({
+      jobId: 'j-pushed',
+      watchId: 'w1',
+      trigger: 'ci',
+      signature: 'sig',
+      status: 'pushed',
+      attempt: 1,
+    })
+    storage.autoFix.watches.update('w1', { postMergeSha: mergeSha, enabled: true })
+    commitChecks.mockResolvedValue([
+      { id: 1, name: 'coverage', status: 'completed', conclusion: 'success' },
+    ])
+    await service.poll()
+    expect(storage.autoFix.watches.get('w1')!.enabled).toBe(false)
+    expect(storage.autoFix.watches.get('w1')!.postMergeSha).toBeUndefined()
+    expect(storage.autoFix.jobs.get('j-pushed')!.status).toBe('passed')
   })
 
   it('marks pushed jobs passed when the pull request was closed with green checks', async () => {
@@ -1799,11 +2269,11 @@ describe('background auto-fix enhancements', () => {
 
   it('caps concurrent repairs and backs off on rate limits', async () => {
     setup()
-    const github = {
+    const github = autoFixGithubStub({
       pullRequest: pulls,
       checkLog: logs,
       reviewComments: comments,
-    } as unknown as Pick<GithubService, 'pullRequest' | 'checkLog' | 'reviewComments'>
+    })
     const service = createAutoFixService({
       storage,
       events,
@@ -1853,14 +2323,12 @@ describe('background auto-fix enhancements', () => {
     const service = createAutoFixService({
       storage,
       events,
-      github: {
+      github: autoFixGithubStub({
         pullRequest: pulls,
         checkLog: logs,
         reviewComments: comments,
         openPullRequestByBranch,
-      } as unknown as AutoFixService['checkLog'] extends never
-        ? never
-        : Parameters<typeof createAutoFixService>[0]['github'],
+      }),
       sessions: { prompt, abort } as unknown as Pick<SessionManager, 'prompt' | 'abort'>,
       git: { binary: 'git', run: gitRun } as unknown as GitRunner,
       worktreesRoot: root,
@@ -1887,12 +2355,12 @@ describe('background auto-fix enhancements', () => {
     const service = createAutoFixService({
       storage,
       events,
-      github: {
+      github: autoFixGithubStub({
         pullRequest: pulls,
         checkLog: logs,
         reviewComments: comments,
         allComments,
-      } as unknown as Parameters<typeof createAutoFixService>[0]['github'],
+      }),
       sessions: { prompt, abort } as unknown as Pick<SessionManager, 'prompt' | 'abort'>,
       git: { binary: 'git', run: gitRun } as unknown as GitRunner,
       worktreesRoot: root,
@@ -1993,12 +2461,12 @@ describe('background auto-fix enhancements', () => {
     const service = createAutoFixService({
       storage,
       events,
-      github: {
+      github: autoFixGithubStub({
         pullRequest: pulls,
         checkLog: logs,
         reviewComments: comments,
         openPullRequestByBranch,
-      } as unknown as Parameters<typeof createAutoFixService>[0]['github'],
+      }),
       sessions: { prompt, abort } as unknown as Pick<SessionManager, 'prompt' | 'abort'>,
       git: { binary: 'git', run: gitRun } as unknown as GitRunner,
       worktreesRoot: root,
@@ -2078,12 +2546,12 @@ describe('background auto-fix enhancements', () => {
     const svc = createAutoFixService({
       storage,
       events,
-      github: {
+      github: autoFixGithubStub({
         pullRequest: pulls,
         checkLog: logs,
         reviewComments: comments,
         openPullRequestByBranch,
-      } as unknown as GithubService,
+      }),
       sessions: { prompt, abort } as unknown as Pick<SessionManager, 'prompt' | 'abort'>,
       git: { binary: 'git', run: gitRun } as unknown as GitRunner,
       worktreesRoot: root,
@@ -2244,12 +2712,12 @@ describe('background auto-fix enhancements', () => {
     const svc = createAutoFixService({
       storage,
       events,
-      github: {
+      github: autoFixGithubStub({
         pullRequest: pulls,
         checkLog: logs,
         reviewComments: comments,
         openPullRequestByBranch,
-      } as unknown as GithubService,
+      }),
       sessions: { prompt, abort } as unknown as Pick<SessionManager, 'prompt' | 'abort'>,
       git: { binary: 'git', run: gitRun } as unknown as GitRunner,
       worktreesRoot: root,
@@ -2432,11 +2900,11 @@ describe('background auto-fix enhancements', () => {
     const svc = createAutoFixService({
       storage,
       events,
-      github: {
+      github: autoFixGithubStub({
         pullRequest: pulls,
         checkLog: logs,
         reviewComments: comments,
-      } as unknown as GithubService,
+      }),
       sessions: { prompt, abort } as unknown as Pick<SessionManager, 'prompt' | 'abort'>,
       git: { binary: 'git', run: gitRun } as unknown as GitRunner,
       worktreesRoot: root,
@@ -2563,12 +3031,12 @@ describe('background auto-fix enhancements', () => {
       const realSvc = createAutoFixService({
         storage,
         events,
-        github: {
+        github: autoFixGithubStub({
           pullRequest: pulls,
           checkLog: logs,
           reviewComments: comments,
           openPullRequestByBranch: openPr,
-        } as unknown as GithubService,
+        }),
         sessions: { prompt, abort } as unknown as Pick<SessionManager, 'prompt' | 'abort'>,
         git: { binary: 'git', run: gitRun } as unknown as GitRunner,
         worktreesRoot: bareDir,
@@ -2694,14 +3162,14 @@ describe('background auto-fix enhancements', () => {
       const defaultRunnerSvc = createAutoFixService({
         storage: edgeStorage,
         events: createSessionEventService({ storage: edgeStorage }),
-        github: {
+        github: autoFixGithubStub({
           pullRequest: async () => {
             throw new RpcError('github.not_connected')
           },
           checkLog: async () => ({ text: '', truncated: false }),
           reviewComments: async () => [],
           openPullRequestByBranch: async () => undefined,
-        },
+        }),
         sessions: {
           prompt: vi.fn(() => ({ messageId: 'm-edge' })),
           abort: vi.fn(async () => undefined),
@@ -2900,7 +3368,7 @@ describe('background auto-fix enhancements', () => {
     const mockSvc = createAutoFixService({
       storage: mockStorage,
       events: createSessionEventService({ storage: mockStorage }),
-      github: {
+      github: autoFixGithubStub({
         pullRequest: async () => ({
           repo: 'grp/app',
           number: 99,
@@ -2919,7 +3387,7 @@ describe('background auto-fix enhancements', () => {
         openPullRequestByBranch: async () => {
           throw finderError
         },
-      },
+      }),
       sessions: {
         prompt: vi.fn(() => ({ messageId: 'm-m' })),
         abort: vi.fn(async () => undefined),
@@ -3070,11 +3538,11 @@ describe('background auto-fix enhancements', () => {
       const pauseSvc = createAutoFixService({
         storage: pauseStorage,
         events: createSessionEventService({ storage: pauseStorage }),
-        github: {
+        github: autoFixGithubStub({
           pullRequest: async () => PULL,
           checkLog: async () => ({ text: '', truncated: false }),
           reviewComments: async () => [],
-        },
+        }),
         sessions: {
           prompt: vi.fn(() => ({ messageId: 'm-p' })),
           abort: vi.fn(async () => {
@@ -3122,7 +3590,7 @@ describe('background auto-fix enhancements', () => {
       const crashSvc = createAutoFixService({
         storage: crashStorage,
         events: crashEvents,
-        github: {
+        github: autoFixGithubStub({
           pullRequest: async () => ({
             ...PULL,
             checks: failChecks
@@ -3133,7 +3601,7 @@ describe('background auto-fix enhancements', () => {
           reviewComments: async () => {
             throw new RpcError('github.network')
           },
-        },
+        }),
         sessions: {
           prompt: vi.fn(() => ({ messageId: 'm-crash' })),
           abort: vi.fn(async () => undefined),
