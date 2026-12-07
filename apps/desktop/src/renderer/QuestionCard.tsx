@@ -240,7 +240,10 @@ export function QuestionCard({
         <label className="mt-1 block">
           <span className="sr-only">
             {multiple
-              ? `${t('question.custom')}，${t('question.customOptional')}`
+              ? t('question.customAria', {
+                  custom: t('question.custom'),
+                  optional: t('question.customOptional'),
+                })
               : t('question.custom')}
           </span>
           <input

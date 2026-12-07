@@ -1813,6 +1813,19 @@ describe('scheduled sessions (ADR-0053)', () => {
     )
   })
 
+  it('converts a scheduled session into a normal one so it can be prompted', () => {
+    const { manager } = setup(fakeSupervisor().supervisor)
+    storage.projects.create({ projectId: 'p1', name: 'Demo', path: '/work' })
+    const { sessionId } = manager.createWithKind({ projectPath: '/work', kind: 'scheduled' })
+
+    expect(manager.convertScheduled({ sessionId })).toEqual({})
+    expect(storage.sessions.get(sessionId)?.kind).toBe('normal')
+    expect(() => manager.prompt({ sessionId, content: text('继续') })).not.toThrow()
+    expect(() => manager.convertScheduled({ sessionId })).toThrow(
+      expect.objectContaining({ code: 'session.not_scheduled' }),
+    )
+  })
+
   it('rejects kinds other than scheduled from the internal entry', () => {
     const { manager } = setup(fakeSupervisor().supervisor)
     storage.projects.create({ projectId: 'p1', name: 'Demo', path: '/work' })

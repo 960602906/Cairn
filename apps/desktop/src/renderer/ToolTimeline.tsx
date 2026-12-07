@@ -157,12 +157,29 @@ function formatInput(input: unknown): string {
 /**
  * `delegate` 的结果是结构化 JSON：把 summary 等字段展开成可读文本，避免界面上看到字面 `\n`。
  */
-export function formatDelegateOutput(output: string): string | undefined {
+export interface DelegateOutputLabels {
+  readonly status: string
+  readonly tokens: string
+  readonly steps: string
+  readonly openChat: string
+}
+
+const DEFAULT_DELEGATE_LABELS: DelegateOutputLabels = {
+  status: 'status',
+  tokens: 'tokens',
+  steps: 'steps',
+  openChat: 'Open the sub-agent chat on the right for the full conversation.',
+}
+
+export function formatDelegateOutput(
+  output: string,
+  labels: DelegateOutputLabels = DEFAULT_DELEGATE_LABELS,
+): string | undefined {
   try {
     const parsed = JSON.parse(output) as Record<string, unknown>
     if (typeof parsed !== 'object' || parsed === null) return undefined
     const lines: string[] = []
-    if (typeof parsed['status'] === 'string') lines.push(`status: ${parsed['status']}`)
+    if (typeof parsed['status'] === 'string') lines.push(`${labels.status}: ${parsed['status']}`)
     if (typeof parsed['question'] === 'string' && parsed['question'] !== '') {
       lines.push('', parsed['question'])
     }
@@ -172,8 +189,8 @@ export function formatDelegateOutput(output: string): string | undefined {
       const tokens = typeof record['tokens'] === 'number' ? record['tokens'] : undefined
       const steps = typeof record['steps'] === 'number' ? record['steps'] : undefined
       const parts = [
-        tokens === undefined ? undefined : `tokens ${tokens}`,
-        steps === undefined ? undefined : `steps ${steps}`,
+        tokens === undefined ? undefined : `${labels.tokens} ${tokens}`,
+        steps === undefined ? undefined : `${labels.steps} ${steps}`,
       ].filter((part): part is string => part !== undefined)
       if (parts.length > 0) lines.push('', parts.join(' · '))
     }
@@ -181,7 +198,7 @@ export function formatDelegateOutput(output: string): string | undefined {
       (typeof parsed['summary'] !== 'string' || parsed['summary'] === '') &&
       typeof parsed['childRunId'] === 'string'
     ) {
-      lines.push('Open the sub-agent chat on the right for the full conversation.')
+      lines.push(labels.openChat)
     }
     return lines.join('\n').trim() === '' ? undefined : lines.join('\n').trim()
   } catch {
@@ -665,7 +682,12 @@ export function ToolStep({
       ? (formatAskUserAnswers(output) ??
         (isAskUserCancelled(output) ? t('question.cancelled') : output))
       : name === DELEGATE_TOOL_NAME
-        ? (formatDelegateOutput(output) ?? output)
+        ? (formatDelegateOutput(output, {
+            status: t('tool.delegate.status'),
+            tokens: t('tool.delegate.tokens'),
+            steps: t('tool.delegate.steps'),
+            openChat: t('tool.delegate.openChat'),
+          }) ?? output)
         : output
   const terminal = name === 'run_command' ? terminalData(args, tool, live) : undefined
   const file =

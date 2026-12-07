@@ -54,7 +54,8 @@ export interface RememberParams {
 }
 
 export interface RespondMemoryParams {
-  readonly sessionId: string
+  /** 提议所在的会话；管理界面处理遗留提议时可以省略。 */
+  readonly sessionId?: string | undefined
   readonly memoryId: string
   readonly action: 'accept' | 'reject'
 }
@@ -515,32 +516,37 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
         throw new RpcError(MemoryErrorCode.AlreadyHandled, { memoryId })
       }
       // 事件属于提议它的那一轮；旧条目没有来源运行时退回会话 id（与检查点事件的做法一致）。
-      const runId = entry.sourceRunId ?? sessionId
+      // 管理界面处理项目 / 全局的遗留提议时没有会话可发事件，只更新存储。
+      const eventSessionId = sessionId ?? entry.sessionId
       if (action === 'accept') {
         options.storage.memories.confirm(memoryId)
-        options.events.publish([
-          {
-            v: 1,
-            sessionId,
-            runId,
-            ts: now(),
-            type: 'memory.accepted',
-            payload: { memoryId, scope: entry.scope, content: entry.content, origin: 'propose' },
-          },
-        ])
+        if (eventSessionId !== undefined) {
+          options.events.publish([
+            {
+              v: 1,
+              sessionId: eventSessionId,
+              runId: entry.sourceRunId ?? eventSessionId,
+              ts: now(),
+              type: 'memory.accepted',
+              payload: { memoryId, scope: entry.scope, content: entry.content, origin: 'propose' },
+            },
+          ])
+        }
         return {}
       }
       options.storage.memories.delete(memoryId)
-      options.events.publish([
-        {
-          v: 1,
-          sessionId,
-          runId,
-          ts: now(),
-          type: 'memory.rejected',
-          payload: { memoryId },
-        },
-      ])
+      if (eventSessionId !== undefined) {
+        options.events.publish([
+          {
+            v: 1,
+            sessionId: eventSessionId,
+            runId: entry.sourceRunId ?? eventSessionId,
+            ts: now(),
+            type: 'memory.rejected',
+            payload: { memoryId },
+          },
+        ])
+      }
       return {}
     },
   }

@@ -90,6 +90,7 @@
   "settings.invalid_goal_judge_model": "目标判定模型不在已配置的模型中",
   "session.unknown_model": "所选模型没有配置",
   "session.not_archived": "只有已归档的会话能彻底删除",
+  "session.not_scheduled": "只有定时任务生成的会话能转为普通会话",
   "path.empty": "路径为空",
   "path.invalid_character": "路径中含有不允许的字符",
   "path.malformed": "路径格式不正确",

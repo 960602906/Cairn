@@ -291,6 +291,7 @@ function setup(
     searchText: vi.fn(() => ({ hits: [{ sessionId: 's1', snippet: '…你好…' }] })),
     archive: vi.fn(() => ({})),
     unarchive: vi.fn(() => ({})),
+    convertScheduled: vi.fn(() => ({})),
     delete: vi.fn(() => ({})),
     setModel: vi.fn(() => ({})),
     setThinkingLevel: vi.fn(() => ({})),

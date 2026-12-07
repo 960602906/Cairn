@@ -254,6 +254,15 @@ describe('createMemoryService：确认与忽略（M7-03）', () => {
     expect(storage.memories.get('g1')?.status).toBe('active')
   })
 
+  it('管理界面没有会话时仍能确认遗留提议，只是不发事件', () => {
+    const { service, storage, published } = setup()
+    storage.memories.propose({ memoryId: 'g2', scope: 'global', content: '全局偏好' })
+    published.length = 0
+    expect(service.respond({ memoryId: 'g2', action: 'accept' })).toEqual({})
+    expect(storage.memories.get('g2')?.status).toBe('active')
+    expect(published).toEqual([])
+  })
+
   it('忽略后删除条目并发布 memory.rejected', () => {
     const { service, storage, published } = propose()
     expect(service.respond({ sessionId: 's1', memoryId: 'mem-1', action: 'reject' })).toEqual({})

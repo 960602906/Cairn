@@ -3,7 +3,7 @@
  * 不改变主聊天选中的会话；通过 store.watchSession 订阅修复会话的事件投影。
  */
 import { FileDiff, Wrench } from 'lucide-react'
-import { useContext, useEffect, useMemo } from 'react'
+import { useContext, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AutoFixJob, PullRequestWatch } from '@cairn/protocol'
 import {
@@ -14,6 +14,7 @@ import {
 import { autoFixTone, pickAutoFixJob, watchTitle } from './auto-fix-background.js'
 import { MessageStream } from './MessageStream.js'
 import type { SessionPanelContext } from './SessionPanels.js'
+import { useStickToBottom } from './stick-to-bottom.js'
 import { SessionStoreContext, useSessionStore } from './store-context.js'
 import { cn, PanelEmpty, Spinner } from './ui/index.js'
 
@@ -161,12 +162,20 @@ export function AutoFixPanel({
   selectedAutoFixRepo,
   selectedAutoFixPrNumber,
   view,
+  onOpenFile,
   onOpenPanel,
 }: SessionPanelContext) {
   const { t } = useTranslation('session')
   const autofix = useSessionStore((state) => state.autofix)
   const store = useContext(SessionStoreContext)
+  const scroller = useRef<HTMLDivElement>(null)
+  const content = useRef<HTMLDivElement>(null)
   const autoFixSessionId = selectedAutoFixSessionId
+  useStickToBottom(
+    scroller,
+    content,
+    autoFixSessionId ?? selectedAutoFixJobId ?? selectedAutoFixWatchId ?? '',
+  )
   const panelView = useSessionStore((state) =>
     autoFixSessionId === undefined ? undefined : state.views[autoFixSessionId],
   )
@@ -255,18 +264,24 @@ export function AutoFixPanel({
           })
         }
       />
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pt-2 pb-6">
-        <MessageStream
-          sessionId={autoFixSessionId}
-          view={panelView}
-          onOpenPlan={(planId) => onOpenPanel('plan', { planId })}
-          onOpenChanges={(id) =>
-            onOpenPanel(
-              'diff',
-              id === undefined ? {} : { changeSetId: id, changeSetSessionId: autoFixSessionId },
-            )
-          }
-        />
+      <div
+        ref={scroller}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pt-2 pb-6"
+      >
+        <div ref={content}>
+          <MessageStream
+            sessionId={autoFixSessionId}
+            view={panelView}
+            onOpenPlan={(planId) => onOpenPanel('plan', { planId })}
+            onOpenFile={onOpenFile}
+            onOpenChanges={(id) =>
+              onOpenPanel(
+                'diff',
+                id === undefined ? {} : { changeSetId: id, changeSetSessionId: autoFixSessionId },
+              )
+            }
+          />
+        </div>
       </div>
     </section>
   )

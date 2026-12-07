@@ -17,6 +17,7 @@ import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { projectDisplayName } from '../project-name.js'
 import { useSessionStore } from '../store-context.js'
+import { SandboxSettings } from './SandboxSettings.js'
 import { Button, cn, IconButton, SegmentedControl, Spinner } from '../ui/index.js'
 import { Field, inputClass, selectClass as baseSelectClass, SettingsCard } from './Field.js'
 import { useSettingsData } from './settings-data-cache.js'
@@ -365,6 +366,7 @@ export function PermissionsSettings() {
           </div>
         )}
       </div>
+      <SandboxSettings />
     </>
   )
 }

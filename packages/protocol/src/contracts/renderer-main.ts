@@ -1054,6 +1054,14 @@ export const MainForRenderer = defineSide({
       result: z.object({ json: z.string().max(262_144) }),
     },
     /**
+     * 把定时任务生成的只读会话转为普通会话（ADR-0053）：之后可以继续追问与切换模型。
+     * 会话正在运行或不属于 `scheduled` 时报错。
+     */
+    'session.convertScheduled': {
+      params: z.object({ sessionId: Id }),
+      result: z.object({}),
+    },
+    /**
      * 删除（归档）会话（M2-02），写入 `session.archived`：不再出现在列表中，事件与改动记录保留。
      * 会话正在运行时报 `run.busy`。
      */
@@ -1260,7 +1268,8 @@ export const MainForRenderer = defineSide({
      */
     'memory.respond': {
       params: z.object({
-        sessionId: Id,
+        /** 提议所在的会话；管理界面处理遗留提议时可以省略。 */
+        sessionId: Id.optional(),
         memoryId: Id,
         action: z.enum(['accept', 'reject']),
       }),

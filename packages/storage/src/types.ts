@@ -204,6 +204,8 @@ export interface SessionStore {
   setModel(sessionId: string, model: ModelRef): SessionRecord
   /** 设定会话的思考强度，下一轮生效。不存在时报 `storage.not_found`。 */
   setThinkingLevel(sessionId: string, thinkingLevel: ReasoningEffort): SessionRecord
+  /** 设定会话类型（定时任务会话转为普通会话）。不存在时报 `storage.not_found`。 */
+  setKind(sessionId: string, kind: SessionKind): SessionRecord
   /** 更新 `updatedAt`（有新事件时由主进程调用）。 */
   touch(sessionId: string): SessionRecord
 }

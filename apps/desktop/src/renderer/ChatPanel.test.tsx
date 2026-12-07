@@ -23,11 +23,16 @@ afterEach(() => {
 
 type Listener = (data: { sessionId: string; events: EventEnvelope[] }) => void
 
-const summary = (title: string, status: SessionSummary['status'] = 'idle'): SessionSummary => ({
+const summary = (
+  title: string,
+  status: SessionSummary['status'] = 'idle',
+  kind: SessionSummary['kind'] = 'normal',
+): SessionSummary => ({
   sessionId: 's1',
   title,
   projectPath: '/work',
   status,
+  kind,
   createdAt: 1,
   updatedAt: 1,
 })
@@ -154,6 +159,7 @@ function setup({
   history = [] as EventEnvelope[],
   title = '修复登录',
   status = 'idle' as SessionSummary['status'],
+  kind = 'normal' as SessionSummary['kind'],
   locale = 'zh-CN' as Locale,
   handlers = {} as Record<string, (params: never) => unknown>,
 } = {}) {
@@ -161,7 +167,7 @@ function setup({
   const request = vi.fn(async (method: string, params: unknown) => {
     const handler = handlers[method]
     if (handler) return handler(params as never)
-    if (method === 'session.list') return { sessions: [summary(title, status)] }
+    if (method === 'session.list') return { sessions: [summary(title, status, kind)] }
     if (method === 'session.subscribe') return { events: history, lastSeq: history.length }
     return {}
   })
@@ -220,6 +226,14 @@ describe('ChatPanel', () => {
       </I18nextProvider>,
     )
     expect(container.firstElementChild).toBeNull()
+  })
+
+  it('offers to convert a scheduled session into a normal one', async () => {
+    const { request, open } = setup({ kind: 'scheduled' })
+    await open()
+    expect(await screen.findByText(/定时任务生成的会话/)).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: '转为普通会话' }))
+    expect(request).toHaveBeenCalledWith('session.convertScheduled', { sessionId: 's1' })
   })
 
   it('opens the change set review from an entry request (M4-10)', async () => {

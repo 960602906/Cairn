@@ -33,11 +33,13 @@ const makeStore = (
   updateMemory = vi.fn(async () => true),
   deleteMemory = vi.fn(async () => true),
   pinMemory = vi.fn(async () => true),
+  respondMemory = vi.fn(async () => true),
 ) =>
   createStore<Record<string, unknown>>(() => ({
     updateMemory,
     deleteMemory,
     pinMemory,
+    respondMemory,
   })) as unknown as SessionStore
 
 const wrap = (ui: ReactNode, store = makeStore()) =>
@@ -54,12 +56,28 @@ describe('MemoryEntryCard（M7-04）', () => {
     wrap(<MemoryEntryCard entry={entry} />)
     expect(screen.getByText('提交信息用中文')).toBeTruthy()
     expect(screen.getByText('已生效')).toBeTruthy()
-    expect(screen.getByText(/builtin\.coder/)).toBeTruthy()
+    expect(screen.getByText(/编程助手/)).toBeTruthy()
+    expect(screen.queryByText(/builtin\.coder/)).toBeNull()
   })
 
   it('待确认的条目显示对应状态', () => {
     wrap(<MemoryEntryCard entry={{ ...entry, status: 'proposed' }} />)
     expect(screen.getByText('待确认')).toBeTruthy()
+  })
+
+  it('待确认的条目可以在管理界面接受或拒绝', async () => {
+    const respondMemory = vi.fn(async () => true)
+    const onChanged = vi.fn()
+    const user = userEvent.setup()
+    wrap(
+      <MemoryEntryCard entry={{ ...entry, status: 'proposed' }} onChanged={onChanged} />,
+      makeStore(undefined, undefined, undefined, respondMemory),
+    )
+    await user.click(screen.getByRole('button', { name: '记住' }))
+    expect(respondMemory).toHaveBeenCalledWith('m1', 'accept', undefined)
+    expect(onChanged).toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: '忽略' }))
+    expect(respondMemory).toHaveBeenCalledWith('m1', 'reject', undefined)
   })
 
   it('长内容默认折叠，可展开与收起', async () => {

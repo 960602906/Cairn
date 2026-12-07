@@ -9,6 +9,7 @@ import { FileText, Pencil, Pin, PinOff, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { MemoryEntry } from '@cairn/protocol'
+import { resolveAgentName } from './agents/model.js'
 import { MemoryImportance, MemorySpine } from './memory-visuals.js'
 import { useSessionStore } from './store-context.js'
 import { Button, ConfirmDialog, cn } from './ui/index.js'
@@ -33,6 +34,8 @@ export function MemoryEntryCard({
   const updateMemory = useSessionStore((s) => s.updateMemory)
   const deleteMemory = useSessionStore((s) => s.deleteMemory)
   const pinMemory = useSessionStore((s) => s.pinMemory)
+  const respondMemory = useSessionStore((s) => s.respondMemory)
+  const agents = useSessionStore((s) => s.agents) ?? []
   const [expanded, setExpanded] = useState(false)
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(entry.content)
@@ -47,13 +50,18 @@ export function MemoryEntryCard({
     month: 'short',
     day: 'numeric',
   })
-  const origin =
-    entry.sourceAgentId ??
-    (entry.source === 'user'
+  const origin = entry.sourceAgentId
+    ? resolveAgentName(
+        agents,
+        entry.sourceAgentId,
+        i18n.language,
+        entry.sourceAgentId === 'builtin.coder' ? t('composer.agent.default') : entry.sourceAgentId,
+      )
+    : entry.source === 'user'
       ? t('memory.manage.sourceUser')
       : entry.source === 'extract' || entry.source === 'compaction_extract'
         ? t('memory.manage.sourceExtract')
-        : t('memory.manage.sourceUnknownName'))
+        : t('memory.manage.sourceUnknownName')
   const proposed = entry.status === 'proposed'
 
   const save = async () => {
@@ -81,6 +89,15 @@ export function MemoryEntryCard({
       setMessage(t('memory.manage.deleted'))
       onChanged?.()
     }
+  }
+
+  const respond = async (action: 'accept' | 'reject') => {
+    setBusy(true)
+    setMessage(undefined)
+    const ok = await respondMemory(entry.memoryId, action, entry.sessionId)
+    setBusy(false)
+    if (ok) onChanged?.()
+    else setMessage(t('memory.manage.respondFailed'))
   }
 
   const togglePin = async () => {
@@ -245,6 +262,22 @@ export function MemoryEntryCard({
             )}
           </footer>
         </>
+      )}
+
+      {proposed && (
+        <div className="mt-2 flex items-center gap-2">
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={busy}
+            onClick={() => void respond('accept')}
+          >
+            {t('memory.accept')}
+          </Button>
+          <Button size="sm" disabled={busy} onClick={() => void respond('reject')}>
+            {t('memory.reject')}
+          </Button>
+        </div>
       )}
 
       {entry.scope === 'project' && entry.status === 'active' && (

@@ -93,7 +93,9 @@ function GoalEvaluations({ goal }: { readonly goal: GoalView }) {
                   </span>
                   {showModel && (
                     <span className="text-[11px] text-muted">
-                      {t('goal.panel.model')}：{modelLabel(evaluation.model, providers)}
+                      {t('goal.panel.modelValue', {
+                        model: modelLabel(evaluation.model, providers),
+                      })}
                     </span>
                   )}
                 </div>
@@ -102,7 +104,7 @@ function GoalEvaluations({ goal }: { readonly goal: GoalView }) {
                 </p>
                 {evaluation.evidence.length > 0 && (
                   <div className="mt-1.5">
-                    <span className="text-[11px] text-muted">{t('goal.panel.evidence')}：</span>
+                    <span className="text-[11px] text-muted">{t('goal.panel.evidenceLabel')}</span>
                     <ul className="mt-1 flex flex-wrap gap-1">
                       {evaluation.evidence.map((item, evidenceIndex) => (
                         <li

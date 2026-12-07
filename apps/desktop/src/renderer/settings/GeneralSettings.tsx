@@ -25,7 +25,6 @@ import { Button, cn, SegmentedControl, Switch } from '../ui/index.js'
 import { Field, inputClass, selectClass, SettingsGroup, ToggleRow } from './Field.js'
 import { formatTokens } from './providers-model.js'
 import { useSettingsData } from './settings-data-cache.js'
-import { SandboxSettings } from './SandboxSettings.js'
 import { SettingsHeader } from './SettingsPage.js'
 import { ThemeSection } from './ThemeSection.js'
 
@@ -341,7 +340,6 @@ export function GeneralSettings() {
   const { t, i18n } = useTranslation('settings')
   const { t: tc } = useTranslation()
   const sessionBrief = useSessionStore((s) => s.settings?.sessionBrief !== false)
-  const agentAutoMemory = useSessionStore((s) => s.settings?.agentAutoMemory === true)
   const gitGravatars = useSessionStore((s) => s.settings?.gitGravatars === true)
   const hardwareAcceleration = useSessionStore((s) => s.settings?.hardwareAcceleration !== false)
   const updateSettings = useSessionStore((s) => s.updateSettings)
@@ -419,21 +417,10 @@ export function GeneralSettings() {
             onCheckedChange={(checked) => void updateSettings({ hardwareAcceleration: checked })}
           />
         </ToggleRow>
-        <ToggleRow
-          title={t('general.agentAutoMemory.label')}
-          hint={t('general.agentAutoMemory.hint')}
-        >
-          <Switch
-            checked={agentAutoMemory}
-            aria-label={t('general.agentAutoMemory.label')}
-            onCheckedChange={(checked) => void updateSettings({ agentAutoMemory: checked })}
-          />
-        </ToggleRow>
         <JudgeModelField />
         <GoalTokenBudgetField />
         <InstructionsField />
       </SettingsGroup>
-      <SandboxSettings />
     </>
   )
 }

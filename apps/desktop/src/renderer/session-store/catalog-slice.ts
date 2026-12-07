@@ -3,6 +3,7 @@ import type { SessionActions, SliceContext } from './types.js'
 
 export type CatalogActionKeys =
   | 'resolveMemory'
+  | 'respondMemory'
   | 'listMemories'
   | 'updateMemory'
   | 'createMemory'
@@ -65,6 +66,18 @@ export function createCatalogSlice({
       const sessionId = get().activeSessionId
       if (sessionId === undefined) return false
       const result = await run(() => api.request('memory.respond', { sessionId, memoryId, action }))
+      return result !== undefined
+    },
+
+    async respondMemory(memoryId, action, sessionId) {
+      const target = sessionId ?? get().activeSessionId
+      const result = await run(() =>
+        api.request('memory.respond', {
+          ...(target === undefined ? {} : { sessionId: target }),
+          memoryId,
+          action,
+        }),
+      )
       return result !== undefined
     },
 

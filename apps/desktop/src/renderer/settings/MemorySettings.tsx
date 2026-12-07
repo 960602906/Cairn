@@ -29,6 +29,7 @@ export function MemorySettings() {
   const updateSettings = useSessionStore((s) => s.updateSettings)
   const generateFromChat = settings?.generateFromChat !== false
   const allowSensitiveMemory = settings?.allowSensitiveMemory === true
+  const agentAutoMemory = settings?.agentAutoMemory === true
   const { value: entries, failed, reload: load } = useSettingsData('settings:memory', listMemories)
   const [query, setQuery] = useState('')
   const [creating, setCreating] = useState(false)
@@ -85,6 +86,16 @@ export function MemorySettings() {
             checked={generateFromChat}
             aria-label={t('section.memory.generateFromChat.label')}
             onCheckedChange={(checked) => void updateSettings({ generateFromChat: checked })}
+          />
+        </ToggleRow>
+        <ToggleRow
+          title={t('section.memory.agentAutoMemory.label')}
+          hint={t('section.memory.agentAutoMemory.hint')}
+        >
+          <Switch
+            checked={agentAutoMemory}
+            aria-label={t('section.memory.agentAutoMemory.label')}
+            onCheckedChange={(checked) => void updateSettings({ agentAutoMemory: checked })}
           />
         </ToggleRow>
         <ToggleRow

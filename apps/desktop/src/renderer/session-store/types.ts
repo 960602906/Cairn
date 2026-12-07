@@ -188,6 +188,8 @@ export interface SessionActions {
   archiveSession(sessionId: string): Promise<boolean>
   /** 取消归档（M2-02）：会话重新出现在默认列表里；成功后刷新列表。 */
   unarchiveSession(sessionId: string): Promise<boolean>
+  /** 定时任务会话转为普通会话，之后可以继续追问；成功后刷新列表。 */
+  convertScheduledSession(sessionId: string): Promise<boolean>
   /** 彻底删除已归档的会话（不可恢复）；成功后刷新列表。 */
   deleteSession(sessionId: string): Promise<boolean>
   /** 是否在侧栏列出已归档的会话；切换后重新读取列表。 */
@@ -291,6 +293,11 @@ export interface SessionActions {
    * 结果由事件投影到 `view.memoryProposals`，卡片随之消失。
    */
   resolveMemory(memoryId: string, action: 'accept' | 'reject'): Promise<boolean>
+  /**
+   * 管理界面（设置页 / 记忆面板）确认或忽略一条提议的记忆；`sessionId` 用于让提议会话的卡片一起消失，
+   * 项目 / 全局的遗留条目可以省略。
+   */
+  respondMemory(memoryId: string, action: 'accept' | 'reject', sessionId?: string): Promise<boolean>
   /** 管理界面：列出记忆（M7-04），可按范围与状态筛选；失败时返回 undefined。 */
   listMemories(params?: {
     scope?: MemoryScope

@@ -427,6 +427,7 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
       unarchive: (sessionId) => updateSession(sessionId, { archived: false }),
       setModel: (sessionId, model) => updateSession(sessionId, { model: { ...model } }),
       setThinkingLevel: (sessionId, thinkingLevel) => updateSession(sessionId, { thinkingLevel }),
+      setKind: (sessionId, kind) => updateSession(sessionId, { kind }),
       touch: (sessionId) => updateSession(sessionId, {}),
     },
 

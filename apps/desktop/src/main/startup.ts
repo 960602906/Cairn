@@ -48,6 +48,7 @@ import { readAppInfo } from './build-info.js'
 import { resolveBuiltinSkillsDir } from './builtin-skills.js'
 import { shouldConfirmClose } from './close-guard.js'
 import { configureElectronRuntime } from './electron-runtime.js'
+import { mainT } from './main-i18n.js'
 import { createQuitGuard } from './quit-guard.js'
 import { createWindowStateService, restoreWindowState } from './services/window-state.js'
 import { nextZoomLevel, zoomActionFor } from './window-zoom.js'
@@ -1002,20 +1003,19 @@ const autoFix = createAutoFixService({
     }
     if (!Notification.isSupported()) return
     try {
-      const english = settings.get().locale === 'en-US'
+      const locale = settings.get().locale
       const target =
         watch.prNumber !== undefined
           ? `${watch.repo}#${watch.prNumber}`
           : `${watch.repo}:${watch.branch ?? ''}`
-      const title = english ? 'Cairn auto-fix' : 'Cairn 自动修复'
+      const title = mainT(locale, 'notification.autoFix.title')
       const body =
         job.status === 'passed'
-          ? english
-            ? `${target} · Checks passed`
-            : `${target} · 检查已通过`
-          : english
-            ? `${target} · Gave up after ${job.attempt} attempts`
-            : `${target} · 已尝试 ${job.attempt} 次，停止自动修复`
+          ? mainT(locale, 'notification.autoFix.passed', { target })
+          : mainT(locale, 'notification.autoFix.gaveUp', {
+              target,
+              attempts: job.attempt,
+            })
       new Notification({ title, body }).show()
     } catch (error) {
       reportError(error)
@@ -1049,19 +1049,11 @@ const schedule = createScheduleService({
       return
     }
     if (!Notification.isSupported()) return
-    const english = settings.get().locale === 'en-US'
-    const label: Record<typeof run.status, string> = {
-      running: english ? 'running' : '运行中',
-      completed: english ? 'completed' : '已完成',
-      failed: english ? 'failed' : '失败',
-      aborted: english ? 'aborted' : '已中止',
-      skipped: english ? 'skipped' : '已跳过',
-      error: english ? 'error' : '出错',
-    }
+    const locale = settings.get().locale
     try {
       const notification = new Notification({
-        title: english ? 'Cairn scheduled task' : 'Cairn 定时任务',
-        body: `${task.title} · ${label[run.status]}`,
+        title: mainT(locale, 'notification.schedule.title'),
+        body: `${task.title} · ${mainT(locale, `notification.schedule.${run.status}`)}`,
       })
       const sessionId = run.sessionId
       if (sessionId !== undefined) {
@@ -1204,7 +1196,8 @@ const activityNotifier = createActivityNotifier({
   enabled: () => settings.get().activityNotifications !== false,
   shouldNotify: (sessionId) => storage.sessions.get(sessionId)?.kind !== 'scheduled',
   format: ({ kind, title, agentId }) => {
-    const english = settings.get().locale === 'en-US'
+    const locale = settings.get().locale
+    const english = locale === 'en-US'
     let agentName = agentId
     try {
       const definition = agents.get({ agentId }).published
@@ -1217,12 +1210,8 @@ const activityNotifier = createActivityNotifier({
       title: title || agentName,
       body:
         kind === 'approval'
-          ? english
-            ? `${agentName} · Approval needed`
-            : `${agentName} · 需要审批`
-          : english
-            ? `${agentName} · Run completed`
-            : `${agentName} · 运行已完成`,
+          ? mainT(locale, 'notification.activity.approval', { agent: agentName })
+          : mainT(locale, 'notification.activity.completed', { agent: agentName }),
     }
   },
   notify: ({ title, body, sessionId }) => {
@@ -1390,18 +1379,14 @@ function createWindow(): BrowserWindow | undefined {
     event.preventDefault()
     if (closePromptOpen) return
     closePromptOpen = true
-    const english = settings.get().locale === 'en-US'
+    const locale = settings.get().locale
     void dialog
       .showMessageBox(window, {
         type: 'warning',
         title: app.getName(),
-        message: english
-          ? `${running} chat${running === 1 ? ' is' : 's are'} still running.`
-          : `还有 ${running} 个会话正在运行。`,
-        detail: english
-          ? 'Closing now stops the current replies. The conversation is kept and can be continued next time.'
-          : '现在关闭会中断正在进行的回复；对话内容会保留，下次可以继续。',
-        buttons: [english ? 'Cancel' : '取消', english ? 'Close anyway' : '仍然关闭'],
+        message: mainT(locale, 'close.running', { running }),
+        detail: mainT(locale, 'close.detail'),
+        buttons: [mainT(locale, 'close.cancel'), mainT(locale, 'close.confirm')],
         defaultId: 0,
         cancelId: 0,
         noLink: true,

@@ -16,6 +16,8 @@
 
 - README 与出厂默认策略对齐：说明默认使用「完全访问」、写文件与执行命令不再逐条询问，并告知如何收紧为询问、自动或只读。
   README now matches the factory defaults: full access is the default and file edits or commands are not confirmed one by one, with pointers for switching to Ask, Auto, or Read only.
+- 设置页信息架构收敛：Agent 自动记忆开关移到「记忆」页，命令沙箱移到「权限与审批」页；移除已下线的「插件」空占位分类。
+  Settings information architecture: the automatic agent-memory switch now lives under Memory, the command sandbox under Permissions, and the empty Plugins placeholder category is gone.
 
 ### Fixed
 
@@ -27,6 +29,18 @@
   On macOS and Linux, Cairn now merges the login shell `PATH` during early startup when launched from Finder, the Dock, or a desktop launcher, fixing missing `node`, `pnpm`, `npx`, `uvx`, `python`, and similar commands installed via Homebrew, nvm, fnm, mise, cargo, or pyenv.
 - 自动修复：应用启动时回收已停用或已失去监视记录的工作区，并在删除监视时兜底清理目录，避免 worktree 长期累积占用磁盘。
   Auto-fix now reclaims worktrees of disabled or orphaned watches on startup and force-removes the directory when a watch is deleted, preventing worktrees from accumulating on disk.
+- 记忆面板可以就地编辑正文；待确认的记忆在设置页和侧栏都能直接「记住」或「忽略」，不再只能去对话里处理。
+  The memory panel now supports inline editing, and proposed memories can be accepted or ignored from Settings and the side panel instead of only in the conversation.
+- 记忆来源显示本地化的 Agent 名称（例如「编程助手」），不再出现 `builtin.coder`。
+  Memory origins now show localized agent names (for example "Coder") instead of raw IDs such as `builtin.coder`.
+- 子 Agent 面板可以在多个子运行之间切换；子 Agent 与自动修复面板跟随新输出贴底滚动，消息里的文件链接也能在侧栏打开。
+  The sub-agent panel can switch between delegated runs; sub-agent and auto-fix panels stick to the bottom as output arrives, and file links in messages open in the side panel.
+- 定时任务生成的会话新增「转为普通会话」入口，转换后可以继续追问；应用关闭期间错过的一次性任务会留下「已跳过」记录，不再悄无声息地停用。
+  Sessions created by scheduled tasks now offer "Convert to normal session" so you can keep chatting; one-time tasks missed while the app was closed leave a "Skipped" run record instead of silently disappearing.
+- 计划文档、子 Agent 结果、目标判定信息与提问卡的无障碍文案改为按界面语言生成；主进程的通知与关闭确认也走同一套文案。
+  Plan documents, sub-agent results, goal judgments, and question-card accessibility labels are now generated in the UI language; main-process notifications and the close confirmation use the same translations.
+- 首次欢迎与隐私说明不再写死 `%APPDATA%` 或使用 beta 法务草案：列出 Windows / macOS / Linux 的数据目录，并与默认「完全访问」策略保持一致。
+  The welcome and privacy notice no longer hardcode `%APPDATA%` or read like a beta legal draft: they list the data folder on Windows, macOS, and Linux and match the default Full access policy.
 
 ## [0.1.15] - 2026-12-06
 

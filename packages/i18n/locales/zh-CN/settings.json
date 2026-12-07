@@ -584,8 +584,6 @@
   "licenses.unavailable": "这次构建没有包含第三方许可声明文件。",
   "licenses.truncated": "声明很长，这里只显示开头部分。完整内容在安装目录的 THIRD_PARTY_NOTICES.txt。",
   "licenses.close": "关闭",
-  "general.agentAutoMemory.label": "允许 Agent 自动记忆",
-  "general.agentAutoMemory.hint": "只对配置为自动写入的 Agent 生效。关闭时它们提议的记忆也要你确认；默认关闭。",
   "section.memory.title": "记忆",
   "section.memory.description": "Agent 跨会话记住的项目约定与偏好。可按范围搜索、编辑或删除；只有已生效的条目会注入对话。",
   "section.memory.hint": "记忆是 Agent 在运行中积累的；项目说明 AGENTS.md 由你维护，两者分开管理。",
@@ -594,6 +592,8 @@
   "section.memory.generateFromChat.hint": "每轮结束后自动提取偏好、约定与决定，默认先提议给你确认。关闭后仍可显式使用 remember。",
   "section.memory.allowSensitiveMemory.label": "允许敏感个人属性",
   "section.memory.allowSensitiveMemory.hint": "允许自动提取保留邮箱、电话、证件号等个人信息；默认关闭。密钥与凭据始终不会写入。",
+  "section.memory.agentAutoMemory.label": "允许 Agent 自动记忆",
+  "section.memory.agentAutoMemory.hint": "只对配置为自动写入的 Agent 生效。关闭时它们提议的记忆也要你确认；默认关闭。",
   "section.memory.cancel": "取消",
   "section.memory.save": "保存",
   "section.memory.scope": "范围",
@@ -719,10 +719,5 @@
   "scheduled.status.aborted": "已中止",
   "scheduled.status.skipped": "已跳过",
   "scheduled.status.error": "错误",
-  "scheduled.status.disabled": "已停用",
-  "section.plugins.title": "插件",
-  "section.plugins.description": "插件功能暂未开放。Agent、模型供应商与主题目前都由 Cairn 内置。",
-  "page.keywords.plugins": "插件 扩展 plugin extension",
-  "plugins.title": "插件功能暂未开放",
-  "plugins.description": "当前版本的 Agent、模型供应商与主题都由应用内置。等插件能力重新设计后，可以从这里接入扩展。"
+  "scheduled.status.disabled": "已停用"
 }

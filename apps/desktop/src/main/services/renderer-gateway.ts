@@ -80,6 +80,8 @@ export interface SessionCommands {
   readonly searchText: Handler<'session.searchText'>
   readonly archive: Handler<'session.archive'>
   readonly unarchive: Handler<'session.unarchive'>
+  /** 定时任务会话转为普通会话（ADR-0053）。 */
+  readonly convertScheduled: Handler<'session.convertScheduled'>
   /** 彻底删除已归档的会话（不可恢复）。 */
   readonly delete: Handler<'session.delete'>
   readonly setModel: Handler<'session.setModel'>
