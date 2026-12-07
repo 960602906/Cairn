@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+## [0.1.16] - 2026-12-07
+
 ### Added
 
 - 输入框新增「添加附件」按钮：可以直接选择图片或文件，和拖入、粘贴一样挂到当前消息上。
@@ -15,6 +17,8 @@
   The new-session page now explains when no model is available and links straight to model provider settings instead of silently disabling the composer.
 - 对话里的长用户消息默认折叠为 8 行，可展开或收起；右侧子 Agent 面板里的长任务说明使用同一套折叠。
   Long user messages in the conversation now fold to 8 lines by default with a Show more / Show less toggle, and long task descriptions in the sub-agent panel use the same behavior.
+- 对话中的委派与自动修复转交改为统一的紧凑型卡片（头像、状态、任务摘要、打开侧栏），子 Agent 的思考与工具步骤只出现在右侧「委派」面板。
+  Delegation and auto-fix handoffs in the chat now use a unified compact card (avatar, status, task summary, open sidebar); sub-agent thinking and tool steps stay in the Delegation side panel only.
 
 ### Changed
 
@@ -61,12 +65,22 @@
   On macOS and Linux, Cairn now merges the login shell `PATH` during early startup when launched from Finder, the Dock, or a desktop launcher, fixing missing `node`, `pnpm`, `npx`, `uvx`, `python`, and similar commands installed via Homebrew, nvm, fnm, mise, cargo, or pyenv.
 - 自动修复：应用启动时回收已停用或已失去监视记录的工作区，并在删除监视时兜底清理目录，避免 worktree 长期累积占用磁盘。
   Auto-fix now reclaims worktrees of disabled or orphaned watches on startup and force-removes the directory when a watch is deleted, preventing worktrees from accumulating on disk.
+- 自动修复合并 PR 或启用 GitHub 自动合并前，要求 head 的 exact SHA 全部检查通过且分支不落后基线；PR 合并后若 CI 在合并提交上失败仍会触发修复。
+  Auto-fix merge and GitHub auto-merge run only when exact-head checks are green and the branch is up to date; after merge, CI failures on the merge commit still start repairs.
+- 仅开两个会话时，活动与产物轮询不再把主进程与界面推到假死：活动通知合并防抖，产物目录监听只在产物面板显式请求时启用。
+  With only two sessions open, coalesced activity notifications and scoped artifact watches prevent activity and artifact polling from freezing the desktop.
+- 后台命令 stdout/stderr 分块不再每次触发全量列表刷新，输出面板仍通过增量事件与定时刷新更新，避免高频率输出把界面卡住。
+  Background command output chunks no longer trigger a full command list refresh on every stdout/stderr piece; the panel still updates via delta events and periodic refresh so chatty output cannot freeze the UI.
 - 记忆面板可以就地编辑正文；待确认的记忆在设置页和侧栏都能直接「记住」或「忽略」，不再只能去对话里处理。
   The memory panel now supports inline editing, and proposed memories can be accepted or ignored from Settings and the side panel instead of only in the conversation.
+- 多条待确认记忆合并为输入框上方的一张确认卡，每条仍可单独「记住」或「忽略」，不再叠多张相同外壳的卡片。
+  Multiple pending memory proposals now appear in one grouped confirmation card above the composer, each with its own Remember or Dismiss action, instead of stacking identical shells.
 - 记忆来源显示本地化的 Agent 名称（例如「编程助手」），不再出现 `builtin.coder`。
   Memory origins now show localized agent names (for example "Coder") instead of raw IDs such as `builtin.coder`.
-- 子 Agent 面板可以在多个子运行之间切换；子 Agent 与自动修复面板跟随新输出贴底滚动，消息里的文件链接也能在侧栏打开。
-  The sub-agent panel can switch between delegated runs; sub-agent and auto-fix panels stick to the bottom as output arrives, and file links in messages open in the side panel.
+- 子 Agent 侧栏标题改为「委派」/ Delegation；面板只展示当前子运行的消息流，不再混入主会话的转交、审批或分隔线；可在多个子运行之间切换，内嵌列表可独立滚动，滚轮不再误带动整个聊天区。
+  The sub-agent sidebar is titled 委派 / Delegation, scopes the stream to the selected child run without root-session handoffs or dividers, switches between delegated runs, scrolls nested lists independently, and no longer scrolls the whole chat on wheel.
+- 子 Agent 与自动修复面板跟随新输出贴底滚动，消息里的文件链接也能在侧栏打开。
+  Sub-agent and auto-fix panels stick to the bottom as output arrives, and file links in messages open in the side panel.
 - 定时任务生成的会话新增「转为普通会话」入口，转换后可以继续追问；应用关闭期间错过的一次性任务会留下「已跳过」记录，不再悄无声息地停用。
   Sessions created by scheduled tasks now offer "Convert to normal session" so you can keep chatting; one-time tasks missed while the app was closed leave a "Skipped" run record instead of silently disappearing.
 - 计划文档、子 Agent 结果、目标判定信息与提问卡的无障碍文案改为按界面语言生成；主进程的通知与关闭确认也走同一套文案。
@@ -1092,7 +1106,8 @@ Beta 版本。Windows x64、macOS arm64/x64 与 Linux x64 的发布产物需通�
 - 单实例锁在打开数据库之前获取，避免两个实例同时写入。
 - 诊断包导出前统一脱敏用户目录、API Key 与令牌。
 
-[Unreleased]: https://github.com/960602906/Cairn/compare/v0.1.15...HEAD
+[Unreleased]: https://github.com/960602906/Cairn/compare/v0.1.16...HEAD
+[0.1.16]: https://github.com/960602906/Cairn/releases/tag/v0.1.16
 [0.1.15]: https://github.com/960602906/Cairn/releases/tag/v0.1.15
 [0.1.14]: https://github.com/960602906/Cairn/releases/tag/v0.1.14
 [0.1.13]: https://github.com/960602906/Cairn/releases/tag/v0.1.13
