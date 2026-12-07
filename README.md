@@ -3,107 +3,69 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/home-dark.png">
-    <img src="docs/images/home-light.png" alt="Cairn 桌面应用首页" width="100%">
+    <img src="docs/images/chat-light.png" alt="Cairn 对话界面" width="100%">
   </picture>
 </p>
 
 <p align="center">
-  本地优先的编程桌面 Agent<br>
-  自研 Agent 平台 + 可插拔 Agent 引擎
-</p>
-
-<p align="center">
-  A local-first desktop coding agent: <strong>our own agent platform + a pluggable agent engine</strong> (pi preferred).
+  本地优先的桌面编程助手<br>
+  选项目、说任务，一步步看清它如何读代码、改文件、跑命令
 </p>
 
 <p align="center">
   中文 · <a href="README.en.md">English</a>
 </p>
 
-## 这是什么 / What it is
+## Cairn 是什么
 
-Cairn 是一个**本地优先**的编程桌面 Agent。选择本地项目目录，用自然语言描述任务，Agent 会自主读代码、改代码、执行命令。整个过程、工具调用和文件改动都在界面中可见；敏感操作需要审批，所有改动都可以回退。
+Cairn 是一款运行在电脑上的**编程助手**。你指定一个本地项目文件夹，用自然语言描述想做的事，它会阅读代码、修改文件、执行终端命令，并把每一步展示在界面上。涉及写入文件或运行命令时，会先征得你的同意；所有改动都可以逐条审阅，也可以撤回到之前的版本。
 
-技术上，Cairn = **自研 Agent 平台** + **可插拔 Agent 引擎**：
+> **状态**：当前为 0.1.x 测试版，MIT 开源。功能仍在快速迭代，详见[更新日志](CHANGELOG.md)。
 
-- **平台层（自研）**：运行编排、上下文、工具注册表与工具流水线、权限与审批、检查点、事件日志、存储、凭据、界面和多 Agent 协作。
-- **引擎层（可替换）**：只负责 Agent 循环（调用模型 → 解析工具调用 → 回填结果）与模型通信，经 `AgentRuntime` 接口接入；首选 pi。工具执行仍由平台完成，更换引擎不影响权限、审计和存储。
+## 你能用它做什么
 
-> **状态**：0.1.x beta，MIT 许可证。项目在积极开发中；细节见 [更新日志](CHANGELOG.md)。
+- **数据留在本机**：不需要注册云端账号；会话、项目与改动记录保存在电脑上，模型 API Key 也只存在本机。
+- **先批准再动手**：写文件、执行命令等敏感操作默认需要你点批准；也可以为某个项目设置更宽松或更严格的规则。
+- **改动看得清、撤得掉**：按文件和代码块查看 diff，可以只接受一部分，或整个文件、整块改动一键撤销，还能回到更早的检查点。
+- **自选模型**：支持 DeepSeek、OpenAI、Claude、Gemini 等常见供应商，按你的账号与偏好配置即可。
+- **多人协作模式**：让多个 Agent 分工处理复杂任务，各自在独立对话里工作，你再汇总结果。
+- **记住项目习惯**：助手可以跨会话记住你确认的约定与偏好（按「本会话 / 本项目 / 全部项目」区分），写入前会请你确认，也可随时编辑或删除。
+- **盯着 PR 修 CI**：监视指定 Pull Request 的 CI、合并冲突与新评审意见，自动开修复会话，在独立副本里改代码并推回分支（不会替你合并或强制推送）。
+- **定时无人值守**：在应用内按时间表自动发起只读或可审批的任务，适合周期性检查或提醒类工作。
 
-## 主要特点 / Highlights
+## 界面一览
 
-- **本地优先**：会话、项目、文件改动和检查点存于本地 SQLite；API Key 保存在本机应用数据（优先系统 safeStorage，否则本机文件），不需要云端账号。
-- **可控**：工具调用实时可见；写文件和执行命令默认需要审批；支持项目级权限规则与沙箱执行。
-- **可审阅**：按文件和代码块展示 diff，可接受、撤销单个文件或单块改动，也可回到任意检查点。
-- **多模型**：支持 Anthropic、OpenAI、Gemini 三种协议格式，可配置自定义 `baseUrl`；DeepSeek 等兼容服务走 OpenAI 格式。
-- **可扩展**：内置工具、Skills、MCP 服务、自定义 Agent、委派与隔离工作区进入同一套工具注册表。
-- **记得住**：Agent 能跨会话记住项目约定与偏好，条目按本会话 / 本项目 / 所有项目严格隔离，默认由你确认后才写入，可随时编辑或删除。
-- **可观测**：活动中心、后台命令、运行检查器与上下文用量，便于理解 Agent 在做什么、花了多少上下文。
-- **能自愈**：监视 PR 的 CI、合并冲突与新评审意见，自动开修复会话，在独立 worktree 里改代码、验证并推送到 PR 分支；不合并、不强制推送，次数用尽后停止并通知。
-- **可定时**：按 Cron 或一次性时间在应用内自动发起无人值守会话，也可在对话中经审批创建和管理任务；默认只读，应用关闭期间不补跑。
-- **顺手**：输入框里以 `/` 唤起 20 多条内置指令，用 `/help` 查看全部指令与快捷键，切换 Agent、权限模式、查看上下文与运行状态都不用离开对话。
-
-## 界面 / Screenshots
-
-| 对话与工具时间线 | 改动审阅 |
+| 对话（浅色） | 审阅改动 |
 | --- | --- |
-| <img src="docs/images/chat-light.png" alt="对话与工具时间线" width="100%"> | <img src="docs/images/changes-light.png" alt="按文件查看改动与 diff" width="100%"> |
-| **内置指令** | **指令与快捷键** |
-| <img src="docs/images/commands-light.png" alt="输入框里的内置 / 指令面板" width="100%"> | <img src="docs/images/help-light.png" alt="用 /help 查看全部指令与快捷键" width="100%"> |
-| **模型供应商** | **深色主题** |
-| <img src="docs/images/settings-providers-light.png" alt="单栏的供应商与模型列表" width="100%"> | <img src="docs/images/chat-dark.png" alt="深色主题下的对话" width="100%"> |
+| <img src="docs/images/chat-light.png" alt="对话与工具调用时间线" width="100%"> | <img src="docs/images/changes-light.png" alt="按文件查看 diff 并接受或撤销" width="100%"> |
+| 模型回复、工具调用与时间线同屏展示，全程可追踪。 | 每个文件的改动以 diff 呈现，可按块或按文件处理。 |
 
-> 对话截图由 DeepSeek 模型实际生成，仅用于展示界面；实际内容取决于你配置的模型。
+| 对话（深色） | 选择协作团队 |
+| --- | --- |
+| <img src="docs/images/chat-dark.png" alt="深色主题下的对话" width="100%"> | <img src="docs/images/team-picker.png" alt="选择 Agent 团队与分工" width="100%"> |
+| 支持浅色与深色界面，跟随系统或手动切换。 | 为复杂任务配置多 Agent 团队与角色。 |
 
-## 架构 / Architecture
+| 团队协作进行中 |
+| --- |
+| <img src="docs/images/team-chat.png" alt="团队模式下各 Agent 的对话" width="100%"> |
+| 各成员在独立线程中推进，你在主对话里统筹与下达指示。 |
 
-```mermaid
-flowchart LR
-  UI["渲染进程<br/>React · 对话 · 工作台 · 设置"] --> Main["主进程<br/>窗口 · IPC · 会话调度<br/>SQLite 唯一写入方 · 凭据 · 更新"]
-  Main --> Host["Agent 宿主<br/>每个运行中会话一个 utilityProcess"]
-  Host --> Engine["AgentRuntime<br/>首选 pi 适配器"]
-  Host --> Cap["工具流水线<br/>Tools · Skills · MCP · Shell"]
-  Host --> Guard["权限与审批<br/>检查点 · 上下文"]
-  Engine --> LLM["Anthropic · OpenAI · Gemini"]
-```
+对话类截图来自真实模型运行，仅作界面示意；实际内容与回复取决于你配置的模型。
 
-三条关键边界：
+## 开始使用
 
-- **界面 ↔ 主进程**：界面没有 Node 能力，只能调用预加载脚本暴露的类型化 API。
-- **主进程 ↔ Agent 宿主**：每个会话一个独立进程，崩溃或卡死不影响窗口和其他会话。
-- **业务代码 ↔ 引擎**：只有 `packages/runtime-pi` 允许引用 pi，其他代码通过 `AgentRuntime` 接口使用。
+1. 在 [GitHub Releases](https://github.com/960602906/Cairn/releases) 下载适合你系统的安装包（Windows、macOS 或 Linux）。
+2. 安装并打开 Cairn。
+3. 选择或添加一个本地项目文件夹。
+4. 在设置中添加模型供应商与 API Key，选好要用的模型。
+5. 在对话里描述任务，按提示批准或审阅即可。
 
-详细设计见[架构设计](docs/architecture.md)与[架构决策记录（ADR）](docs/adr/README.md)。
+**macOS 用户**：测试版采用 ad-hoc 签名，首次打开时系统可能提示「无法验证开发者」。可在「系统设置 → 隐私与安全性」中选择仍要打开，或右键应用选择「打开」。
 
-## 快速开始 / Quick start
+## 许可与说明
 
-需要 Node 24.11+（与 Electron 45 内置的 Node 主版本一致）与 pnpm 10（可通过 `corepack enable` 启用）。
+- [更新日志](CHANGELOG.md)
+- [隐私说明](PRIVACY.md)
+- [MIT 许可证](LICENSE)
 
-```bash
-pnpm install
-pnpm typecheck
-pnpm test
-pnpm dev     # 启动桌面应用（开发模式，数据放在独立的 Cairn-dev 目录）
-pnpm build   # 构建桌面应用
-pnpm smoke   # 用构建产物做启动冒烟测试
-pnpm e2e     # 用构建产物跑端到端测试（Playwright；Linux 无显示器时用 xvfb-run -a pnpm e2e）
-```
-
-打包与各平台安装说明见[发布手册](docs/dev/release.md)、[安装文档](docs/dev/install.md)与[故障排查](docs/dev/troubleshooting.md)。
-
-## 文档 / Docs
-
-- [架构设计 / Architecture](docs/architecture.md)
-- [架构决策记录 / ADRs](docs/adr/README.md)
-- [安装、升级与卸载 / Install, upgrade and uninstall](docs/dev/install.md)
-- [凭据存储 / Credential storage](docs/dev/credentials.md)
-- [故障排查 / Troubleshooting](docs/dev/troubleshooting.md)
-- [更新日志 / Changelog](CHANGELOG.md)
-- [隐私说明 / Privacy notice](PRIVACY.md)
-- [参与贡献 / Contributing](CONTRIBUTING.md)
-- [行为准则 / Code of conduct](CODE_OF_CONDUCT.md)
-- [安全策略 / Security policy](SECURITY.md)
-- [MIT 许可证 / MIT license](LICENSE)
-
-作者 / Author：960602906
+想参与开发或提交代码，请参阅 [CONTRIBUTING.md](CONTRIBUTING.md)。

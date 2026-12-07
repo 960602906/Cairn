@@ -3,13 +3,13 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/home-dark.png">
-    <img src="docs/images/home-light.png" alt="Cairn desktop app home" width="100%">
+    <img src="docs/images/chat-light.png" alt="Cairn chat UI" width="100%">
   </picture>
 </p>
 
 <p align="center">
-  A local-first desktop coding agent<br>
-  <strong>Our own agent platform + a pluggable agent engine</strong> (pi preferred)
+  A local-first desktop coding assistant<br>
+  Pick a project, describe a task, and follow every read, edit, and command step by step
 </p>
 
 <p align="center">
@@ -18,119 +18,71 @@
 
 ## What it is
 
-Cairn is a **local-first** desktop coding agent. Pick a local project folder, describe a task in
-natural language, and the agent reads code, edits files and runs commands on its own. Every step,
-tool call and file change is visible in the UI; sensitive actions require approval, and every
-change can be rolled back.
+Cairn is a **coding assistant that runs on your computer**. You choose a local project folder and
+describe what you want in plain language. It reads your code, edits files, runs terminal commands,
+and shows each step in the app. Before it writes files or runs commands, it asks for your approval.
+You can review every change and roll back when you need to.
 
-Architecturally, Cairn = **our own agent platform** + **a pluggable agent engine**:
+> **Status**: 0.1.x beta, MIT licensed. The product is evolving quickly; see the
+> [changelog](CHANGELOG.md) for release notes.
 
-- **Platform (ours)**: run orchestration, context, the tool registry and tool pipeline, permissions
-  and approvals, checkpoints, the event log, storage, credentials, UI, and multi-agent
-  collaboration.
-- **Engine (replaceable)**: only the agent loop (call the model → parse tool calls → feed results
-  back) and model communication, plugged in through the `AgentRuntime` interface; pi is the
-  preferred engine. Tool execution stays in the platform, so swapping engines does not affect
-  permissions, auditing or storage.
+## What you can do
 
-> **Status**: 0.1.x beta, MIT licensed. Active development; see the [changelog](CHANGELOG.md).
-
-## Highlights
-
-- **Local first**: sessions, projects, file changes and checkpoints live in local SQLite. API keys
-  are stored in local app data (OS safeStorage when available, otherwise a local file); no cloud account needed.
-- **Controlled**: tool calls are shown live; writing files and running commands require approval by
-  default; project-level permission rules and sandboxed execution are supported.
-- **Reviewable**: diffs per file and per hunk; accept or revert a single file or hunk, or return to
-  any checkpoint.
-- **Multi-model**: Anthropic, OpenAI and Gemini protocol formats, with custom `baseUrl`; services
-  like DeepSeek work through the OpenAI-compatible format.
-- **Extensible**: built-in tools, skills, MCP servers, custom agents, delegation and isolated
-  workspaces all go through one tool registry.
-- **Remembering**: agents can remember project conventions and preferences across sessions. Items
-  are strictly scoped to this session / this project / all projects, written only after you confirm
-  by default, and can be edited or deleted at any time.
-- **Observable**: activity center, background commands, run inspector and context usage so you can
-  see what the agent is doing and how much context it uses.
-- **Self-healing**: watch a PR for failing CI, merge conflicts and new review comments; Cairn opens
-  a fix session, edits and verifies the code in an isolated worktree, then pushes to the PR branch.
-  It never merges or force-pushes, and stops with a notification once attempts run out.
-- **Scheduled**: run unattended sessions on a 5-field cron or one-time schedule from Settings or via
-  approval-gated chat tools; tasks default to read-only and never catch up while the app is closed.
-- **Handy**: type `/` in the composer for 20+ built-in commands, and `/help` for the full command
-  and shortcut list; switch agents, change the permission mode or check context and run status
-  without leaving the chat.
+- **Stay local**: No cloud account required. Sessions, projects, and change history stay on your
+  machine; model API keys are stored only on this computer.
+- **Approve first**: Sensitive actions such as writing files or running commands need your
+  approval by default. You can tune permission rules per project.
+- **Review and undo**: See diffs per file and per hunk, accept only what you want, revert a file or
+  hunk, or return to an earlier checkpoint.
+- **Bring your own model**: Use DeepSeek, OpenAI, Claude, Gemini, and other common providers with
+  your own keys and preferences.
+- **Work in teams**: Split complex work across multiple agents, each with its own thread, while you
+  steer from the main chat.
+- **Remember conventions**: The assistant can retain project habits and preferences you confirm
+  (scoped to this session, this project, or all projects), with edit and delete any time.
+- **Watch a PR**: Monitor a pull request for failing CI, merge conflicts, and new review comments;
+  Cairn can open fix sessions, work in an isolated copy, and push updates to the branch—it will not
+  merge or force-push for you.
+- **Run on a schedule**: Start unattended sessions on a timetable from the app, for recurring
+  checks or similar work, with approvals where needed.
 
 ## Screenshots
 
-| Chat and tool timeline | Change review |
+| Chat (light) | Review changes |
 | --- | --- |
-| <img src="docs/images/chat-light.png" alt="Chat and tool timeline" width="100%"> | <img src="docs/images/changes-light.png" alt="Per-file change review and diff" width="100%"> |
-| **Built-in commands** | **Commands and shortcuts** |
-| <img src="docs/images/commands-light.png" alt="Built-in / command panel in the composer" width="100%"> | <img src="docs/images/help-light.png" alt="All commands and shortcuts from /help" width="100%"> |
-| **Model providers** | **Dark theme** |
-| <img src="docs/images/settings-providers-light.png" alt="Single-column provider and model list" width="100%"> | <img src="docs/images/chat-dark.png" alt="Chat in dark theme" width="100%"> |
+| <img src="docs/images/chat-light.png" alt="Chat and tool timeline" width="100%"> | <img src="docs/images/changes-light.png" alt="Per-file diff with accept or revert" width="100%"> |
+| Replies, tool calls, and the timeline in one view. | Every file change as a diff you can handle per hunk or per file. |
 
-> The chat screenshots come from a real DeepSeek model run, for illustration only; actual content
-> depends on the model you configure.
+| Chat (dark) | Choose a team |
+| --- | --- |
+| <img src="docs/images/chat-dark.png" alt="Chat in dark theme" width="100%"> | <img src="docs/images/team-picker.png" alt="Pick agents and roles for a team" width="100%"> |
+| Light and dark themes, following the system or your choice. | Configure multi-agent teams for larger tasks. |
 
-## Architecture
+| Team collaboration |
+| --- |
+| <img src="docs/images/team-chat.png" alt="Team mode with separate agent threads" width="100%"> |
+| Members work in their own threads while you coordinate in the main conversation. |
 
-```mermaid
-flowchart LR
-  UI["Renderer<br/>React · chat · workspace · settings"] --> Main["Main process<br/>windows · IPC · session scheduling<br/>sole SQLite writer · credentials · updates"]
-  Main --> Host["Agent host<br/>one utilityProcess per running session"]
-  Host --> Engine["AgentRuntime<br/>pi adapter preferred"]
-  Host --> Cap["Tool pipeline<br/>tools · skills · MCP · shell"]
-  Host --> Guard["Permissions & approvals<br/>checkpoints · context"]
-  Engine --> LLM["Anthropic · OpenAI · Gemini"]
-```
+Chat screenshots come from a real model run and illustrate the UI only; content depends on the model
+you configure.
 
-Three key boundaries:
+## Get started
 
-- **UI ↔ main process**: the UI has no Node access; it can only call the typed API exposed by the
-  preload script.
-- **Main process ↔ agent host**: one process per session, so a crash or hang does not affect the
-  window or other sessions.
-- **Business code ↔ engine**: only `packages/runtime-pi` may reference pi; everything else uses the
-  `AgentRuntime` interface.
+1. Download an installer for your platform (Windows, macOS, or Linux) from
+   [GitHub Releases](https://github.com/960602906/Cairn/releases).
+2. Install and open Cairn.
+3. Select or add a local project folder.
+4. Add a model provider and API key in Settings, then choose a model.
+5. Describe your task in chat and approve or review changes as prompts appear.
 
-See [architecture](docs/architecture.md) and the [ADRs](docs/adr/README.md) for details.
+**macOS**: The beta is ad-hoc signed. On first launch, macOS may say the developer cannot be
+verified. Open **System Settings → Privacy & Security** and choose to open anyway, or right-click the
+app and choose **Open**.
 
-## Quick start
+## License and notices
 
-Requires **Node 24.11+** (matching the Node major inside Electron 45) and **pnpm 10**
-(`corepack enable`).
-
-```bash
-pnpm install
-pnpm typecheck
-pnpm test
-pnpm dev     # run the app in development mode (data goes to a separate Cairn-dev folder)
-pnpm build   # build the desktop app
-pnpm smoke   # startup smoke test against the build output
-pnpm e2e     # end-to-end tests against the build output (Playwright; on headless Linux use xvfb-run -a pnpm e2e)
-```
-
-See [release](docs/dev/release.md), [install](docs/dev/install.md) and
-[troubleshooting](docs/dev/troubleshooting.md) for packaging and day-to-day usage.
-
-## Docs
-
-- [Architecture / 架构设计](docs/architecture.md)
-- [Architecture decision records / 架构决策记录](docs/adr/README.md)
-- [Install, upgrade and uninstall](docs/dev/install.md)
-- [Credential storage](docs/dev/credentials.md)
-- [Troubleshooting](docs/dev/troubleshooting.md)
 - [Changelog](CHANGELOG.md)
 - [Privacy notice](PRIVACY.md)
-- [Contributing](CONTRIBUTING.md)
-- [Code of conduct](CODE_OF_CONDUCT.md)
-- [Security policy](SECURITY.md)
 - [MIT license](LICENSE)
 
-## License
-
-MIT — see [LICENSE](LICENSE).
-
-Author: 960602906
+To contribute code or report issues, see [CONTRIBUTING.md](CONTRIBUTING.md).
