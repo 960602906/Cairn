@@ -196,11 +196,14 @@ describe('availableCommands', () => {
 })
 
 describe('sessionOnlyCommand', () => {
-  it('recognizes /delegation before a session exists', () => {
+  it('recognizes session-only commands before a session exists', () => {
     expect(sessionOnlyCommand('/delegation')).toBe('delegation')
+    expect(sessionOnlyCommand('/help')).toBe('help')
+    expect(sessionOnlyCommand('/settings')).toBe('settings')
+    expect(sessionOnlyCommand('/model deepseek')).toBe('model')
   })
 
-  it('leaves /goal, /plan, other commands and plain text alone', () => {
+  it('leaves /goal, /plan, /agent and unknown text alone', () => {
     expect(sessionOnlyCommand('/goal')).toBeUndefined()
     expect(sessionOnlyCommand('/goal 测试全部通过')).toBeUndefined()
     expect(sessionOnlyCommand('/plan 做点事')).toBeUndefined()

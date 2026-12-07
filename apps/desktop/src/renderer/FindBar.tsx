@@ -58,13 +58,17 @@ export function FindBar({
     setActive(0)
   }, [open])
 
-  // 查询或对话内容变化：重算命中，尽量保持当前序号。
+  // 查询或对话内容变化：重算命中，尽量保持当前序号。流式输出每个 token 都会改 revision，
+  // 这里做一次短暂防抖，避免每个 token 都同步遍历整棵消息 DOM。
   useEffect(() => {
     if (!open) return
     const element = root.current
-    const found = element === null ? NO_MATCHES : findTextRanges(element, query)
-    setMatches(found.length === 0 ? NO_MATCHES : found)
-    setActive((current) => (found.length === 0 ? 0 : Math.min(current, found.length - 1)))
+    const timer = window.setTimeout(() => {
+      const found = element === null ? NO_MATCHES : findTextRanges(element, query)
+      setMatches(found.length === 0 ? NO_MATCHES : found)
+      setActive((current) => (found.length === 0 ? 0 : Math.min(current, found.length - 1)))
+    }, 100)
+    return () => window.clearTimeout(timer)
   }, [open, query, revision, root])
 
   // 高亮：全部命中一种颜色，当前命中另一种；关闭或卸载时移除。
@@ -89,12 +93,38 @@ export function FindBar({
     input.current?.select()
   }, [open, focusToken])
 
-  // 当前结果滚到视野中央；用可选调用兼容不实现 scrollIntoView 的测试环境。
+  // 当前结果滚到视野中央；落在收起的活动组里时先展开，否则 h-0 的内容滚不出来。
   useEffect(() => {
     if (!open) return
     const range = matches[active]
     if (range === undefined) return
-    matchElement(range)?.scrollIntoView?.({ block: 'center' })
+    const element = matchElement(range)
+    if (element === undefined) return
+    let expanded = false
+    let node: Element | null = element
+    while (node !== null) {
+      const closed: Element | null = node.closest('[data-collapsible-content][data-state="closed"]')
+      if (!(closed instanceof HTMLElement)) break
+      // 收起的 CollapsibleTrigger 不带 aria-controls（Radix 只在展开时设置），
+      // 按根节点下的按钮 + aria-expanded 找触发器。
+      const trigger = closed.parentElement?.querySelector<HTMLElement>('button[aria-expanded]')
+      if (trigger == null) break
+      trigger.click()
+      expanded = true
+      node = closed.parentElement
+    }
+    const scroll = () => {
+      if (typeof element.scrollIntoView === 'function') {
+        element.scrollIntoView({ block: 'center' })
+      }
+    }
+    if (!expanded) {
+      scroll()
+      return
+    }
+    // 等 React 更新 data-state 并完成布局后再滚动。
+    const frame = requestAnimationFrame(() => requestAnimationFrame(scroll))
+    return () => cancelAnimationFrame(frame)
   }, [open, matches, active])
 
   if (!open) return null

@@ -2,7 +2,7 @@
  * 输入框（M2-04，视觉规范 §6）：悬浮在纸面底部的卡片。
  * 权限模式菜单、上下文用量与草稿历史管理拆在 `./composer/`。
  */
-import { ArrowUp, Square } from 'lucide-react'
+import { ArrowUp, Paperclip, Square } from 'lucide-react'
 import {
   useEffect,
   useLayoutEffect,
@@ -27,6 +27,7 @@ import {
 } from './Checkpoints.js'
 import { CommandHelpDialog } from './CommandHelp.js'
 import {
+  attachmentPart,
   droppedAttachmentFiles,
   MAX_PROMPT_ATTACHMENTS,
   pastedAttachmentFiles,
@@ -59,8 +60,8 @@ import {
   FILE_DRAG_TYPE,
   draggedFile,
   externalDroppedFiles,
+  partitionExternalFiles,
   pastedFilePaths,
-  relativeMentionPath,
   type ExternalFile,
 } from './file-drag.js'
 import { formatCompactTokens } from './format.js'
@@ -72,7 +73,7 @@ import { rememberRecentModel } from './recent-models.js'
 import type { SessionPanel } from './SessionPanels.js'
 import type { SettingsSection } from './settings/SettingsPage.js'
 import { useSessionStore } from './store-context.js'
-import { cn } from './ui/index.js'
+import { Button, cn } from './ui/index.js'
 
 export { ModeMenu }
 export { ModelPicker }
@@ -188,6 +189,7 @@ export function Composer({
   const [commandNotice, setCommandNotice] = useState<CommandNotice | null>(null)
   const textarea = useRef<HTMLTextAreaElement>(null)
   const root = useRef<HTMLDivElement>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
   const noticeId = useRef(0)
   const active = status === 'running' || status === 'waiting_approval' || status === 'waiting_input'
   const stopping = run?.state === 'aborting'
@@ -352,34 +354,42 @@ export function Composer({
     })
   }
 
-  const insertExternalFiles = (files: readonly ExternalFile[]) => {
-    const rootDir = projectPath
-    if (rootDir === undefined || rootDir === '') {
-      showNotice('input.needWorkspace', 'muted')
-      return
-    }
-    const platform = window.cairn?.windowControls?.platform
-    const references: { path: string; kind: 'file' | 'dir' }[] = []
-    for (const file of files) {
-      const relative = relativeMentionPath(rootDir, file.path, platform)
-      if (relative === undefined) continue
-      references.push({ path: relative, kind: file.kind })
-    }
-    if (references.length === 0) {
-      showNotice('input.outsideWorkspace', 'muted')
-      return
-    }
-    if (references.length < files.length) showNotice('input.someOutsideWorkspace', 'muted')
+  const insertMentions = (files: readonly { path: string; kind: 'file' | 'dir' }[]) => {
     const element = textarea.current
     const start = element?.selectionStart ?? text.length
     const end = element?.selectionEnd ?? start
-    const inserted = references.map((file) => mentionText(file.path, file.kind)).join('')
+    const inserted = files.map((file) => mentionText(file.path, file.kind)).join('')
     setText(text.slice(0, start) + inserted + text.slice(end))
     requestAnimationFrame(() => {
       const caret = start + inserted.length
       element?.focus()
       element?.setSelectionRange(caret, caret)
     })
+  }
+
+  /**
+   * 外部拖入 / 粘贴：工作空间内的文件插入 `@` 引用；工作空间外的文件自动转成附件。
+   * 只有既不能引用也不能当附件的情况（例如工作区外的目录）才提示。
+   */
+  const insertExternalFiles = (
+    files: readonly ExternalFile[],
+    fileObjects: readonly File[] = [],
+  ) => {
+    const rootDir = projectPath
+    if (rootDir === undefined || rootDir === '') {
+      showNotice('input.needWorkspace', 'muted')
+      return
+    }
+    const partition = partitionExternalFiles(
+      files,
+      fileObjects,
+      rootDir,
+      window.cairn?.windowControls?.platform,
+      window.cairn?.filePaths?.fromFile,
+    )
+    if (partition.references.length > 0) insertMentions(partition.references)
+    if (partition.attachments.length > 0) void addAttachments(partition.attachments)
+    if (partition.skipped > 0) showNotice('input.outsideWorkspace', 'muted')
   }
 
   const addAttachments = async (files: readonly File[]) => {
@@ -442,7 +452,15 @@ export function Composer({
       })
       return false
     }
-    const outcome = await setGoal(sessionId, intent.condition, draft)
+    // 只有带附件时才构造 content；纯文本仍走 prompt，保持旧协议载荷不变。
+    const content =
+      pendingAttachments.length === 0
+        ? undefined
+        : [{ type: 'text' as const, text: draft.trim() }, ...pendingAttachments.map(attachmentPart)]
+    const outcome =
+      content === undefined
+        ? await setGoal(sessionId, intent.condition, draft)
+        : await setGoal(sessionId, intent.condition, draft, content)
     if (outcome.ok) {
       showNotice('composer.command.goal.started', 'ok', 'goal')
       return true
@@ -496,6 +514,7 @@ export function Composer({
       return
     }
     const draft = text
+    const pendingAttachments = draftState.current.attachments
     const restore = () => setText((current) => (current === '' ? draft : current))
     setDismissedDraft(null)
     setText('')
@@ -506,6 +525,7 @@ export function Composer({
       const sent = await sendPrompt(args, planMode ? 'plan' : 'normal', {
         ...referencesOf(args),
         skills: [command.name],
+        attachments: pendingAttachments,
       })
       setSending(false)
       if (sent) {
@@ -525,7 +545,10 @@ export function Composer({
           recordHistory(`/plan ${args}`)
           setSending(true)
           onPromptSent?.()
-          const sent = await sendPrompt(args, 'plan', referencesOf(args))
+          const sent = await sendPrompt(args, 'plan', {
+            ...referencesOf(args),
+            attachments: pendingAttachments,
+          })
           setSending(false)
           if (sent) {
             setPlanMode(false)
@@ -543,7 +566,7 @@ export function Composer({
         recordHistory(`/goal ${action.prompt}`)
         setSending(true)
         onPromptSent?.()
-        const sent = await sendGoalPrompt(action.prompt, [])
+        const sent = await sendGoalPrompt(action.prompt, pendingAttachments)
         setSending(false)
         if (sent) {
           setPlanMode(false)
@@ -918,7 +941,7 @@ export function Composer({
             event.preventDefault()
             const paths = externalDroppedFiles(event, window.cairn?.filePaths?.fromFile)
             if (paths.length > 0) {
-              insertExternalFiles(paths)
+              insertExternalFiles(paths, Array.from(event.dataTransfer.files ?? []))
               return
             }
             void addAttachments(droppedAttachmentFiles(event, window.cairn?.filePaths?.fromFile))
@@ -927,7 +950,7 @@ export function Composer({
             const files = pastedFilePaths(event, window.cairn?.filePaths?.fromFile)
             if (files.length > 0) {
               event.preventDefault()
-              insertExternalFiles(files)
+              insertExternalFiles(files, Array.from(event.clipboardData.files ?? []))
               return
             }
             const dropped = pastedAttachmentFiles(event, window.cairn?.filePaths?.fromFile)
@@ -1040,6 +1063,29 @@ export function Composer({
               </p>
             )}
             <div className="ml-auto flex min-w-0 items-center gap-1">
+              <input
+                ref={fileInput}
+                type="file"
+                multiple
+                className="hidden"
+                tabIndex={-1}
+                aria-hidden
+                onChange={(event) => {
+                  const files = Array.from(event.target.files ?? [])
+                  event.target.value = ''
+                  void addAttachments(files)
+                }}
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={t('input.attachment.add')}
+                title={t('input.attachment.add')}
+                onClick={() => fileInput.current?.click()}
+              >
+                <Paperclip />
+              </Button>
               <ModelPicker
                 providers={providers}
                 model={model}

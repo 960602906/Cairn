@@ -402,7 +402,7 @@ export function createSessionsSlice(
       return sent !== undefined
     },
 
-    async setGoal(sessionId, condition, prompt) {
+    async setGoal(sessionId, condition, prompt, content) {
       // 主进程会立即开始第一轮；先标记等待，turn.started 到达时由事件清除。
       setAwaiting(sessionId, true)
       const outcome = await runGoal(() =>
@@ -410,6 +410,7 @@ export function createSessionsSlice(
           sessionId,
           condition,
           ...(prompt !== undefined && prompt.trim() !== '' ? { prompt: prompt.trim() } : {}),
+          ...(content === undefined ? {} : { content: [...content] }),
         }),
       )
       if (!outcome.ok) setAwaiting(sessionId, false)

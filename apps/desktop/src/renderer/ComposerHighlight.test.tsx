@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import { createRef } from 'react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ComposerHighlight } from './ComposerHighlight.js'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
 
 function setup(text: string, clientWidth = 0) {
   const textarea = createRef<HTMLTextAreaElement>()
@@ -64,5 +67,19 @@ describe('ComposerHighlight', () => {
       <ComposerHighlight text="草稿" commands={[]} textarea={createRef<HTMLTextAreaElement>()} />,
     )
     expect(container.textContent).toBe('草稿')
+  })
+
+  it('tracks textarea width changes with ResizeObserver', () => {
+    const observe = vi.fn()
+    const disconnect = vi.fn()
+    class FakeResizeObserver {
+      observe = observe
+      disconnect = disconnect
+    }
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver)
+    const { unmount } = setup('草稿', 120)
+    expect(observe).toHaveBeenCalled()
+    unmount()
+    expect(disconnect).toHaveBeenCalled()
   })
 })

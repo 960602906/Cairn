@@ -390,6 +390,12 @@ describe('ApprovalList', () => {
       await userEvent.clear(input)
       await userEvent.keyboard('{Control>}1{/Control}')
       expect(request).not.toHaveBeenCalledWith('approval.resolve', expect.anything())
+      // 空的输入框里敲下的第一个字符也不能触发审批（⌘F 搜索框、刚清空的消息框）。
+      await userEvent.click(input)
+      await userEvent.keyboard('2')
+      await userEvent.keyboard('{Escape}')
+      expect(request).not.toHaveBeenCalledWith('approval.resolve', expect.anything())
+      ;(input as HTMLInputElement).blur()
       const dialog = document.createElement('div')
       dialog.setAttribute('role', 'dialog')
       document.body.append(dialog)

@@ -6,7 +6,7 @@
  * 输入体验与会话内的输入框一致（对齐两者的输入体验）：同样支持 `/plan`、`/goal` 与 `/技能名`、
  * 指令面板、高亮层、拖入文件引用；区别只是会话还不存在，所以只有 `/plan`、`/goal` 和技能出现在面板里。
  */
-import { ArrowUp } from 'lucide-react'
+import { ArrowUp, Paperclip } from 'lucide-react'
 import {
   useCallback,
   useEffect,
@@ -46,6 +46,7 @@ import {
 } from './composer-drafts.js'
 import { ComposerAttachments } from './ComposerAttachments.js'
 import {
+  attachmentPart,
   droppedAttachmentFiles,
   MAX_PROMPT_ATTACHMENTS,
   pastedAttachmentFiles,
@@ -70,8 +71,8 @@ import {
   FILE_DRAG_TYPE,
   draggedFile,
   externalDroppedFiles,
+  partitionExternalFiles,
   pastedFilePaths,
-  relativeMentionPath,
   type ExternalFile,
 } from './file-drag.js'
 import { onIdle } from './idle.js'
@@ -225,14 +226,15 @@ export function NewSession({
   const [commandIndex, setCommandIndex] = useState(0)
   const [dismissedDraft, setDismissedDraft] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
-  /** 输入了只有会话内才能用的 `/delegation`：提示先创建会话，不发送。 */
-  const [sessionOnlyNotice, setSessionOnlyNotice] = useState<'delegation' | false>(false)
+  /** 输入了只有会话内才能用的 `/指令`：提示先创建会话，不发送。 */
+  const [sessionOnlyNotice, setSessionOnlyNotice] = useState<string | false>(false)
   /** `/agent` 打开选择器。 */
   const [agentPickerOpen, setAgentPickerOpen] = useState(false)
   /** 拖入 / 粘贴文件的提示（工作空间外、未选工作空间等）。 */
   const [dropNotice, setDropNotice] = useState<string | null>(null)
   const textarea = useRef<HTMLTextAreaElement>(null)
   const box = useRef<HTMLDivElement>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
   const projectId = projects.find((project) => project.path === projectPath.trim())?.projectId
   /** 新会话的 `@Agent` 跟随所选团队主控 / Agent 的委派名单（M4-02）。 */
   const [delegateIds, setDelegateIds] = useState<readonly string[]>()
@@ -436,40 +438,42 @@ export function NewSession({
     })
   }
 
-  /** 把外部拖入 / 粘贴的绝对路径转成相对引用，插到光标处。 */
-  const insertExternalFiles = (files: readonly ExternalFile[]) => {
+  /** 把工作空间内的条目插入成 `@` 引用；工作空间外的文件自动转成附件。 */
+  const insertExternalFiles = (
+    files: readonly ExternalFile[],
+    fileObjects: readonly File[] = [],
+  ) => {
     const root = projectPath.trim()
     if (root === '') {
       setDropNotice('input.needWorkspace')
       return
     }
-    const platform = window.cairn?.windowControls?.platform
-    const references: { path: string; kind: 'file' | 'dir' }[] = []
-    for (const file of files) {
-      const relative = relativeMentionPath(root, file.path, platform)
-      if (relative === undefined) continue
-      references.push({ path: relative, kind: file.kind })
+    const partition = partitionExternalFiles(
+      files,
+      fileObjects,
+      root,
+      window.cairn?.windowControls?.platform,
+      window.cairn?.filePaths?.fromFile,
+    )
+    if (partition.references.length > 0) {
+      const element = textarea.current
+      let current = text
+      let start = element?.selectionStart ?? current.length
+      let end = element?.selectionEnd ?? start
+      for (const file of partition.references) {
+        const next = insertMention(current, start, end, file.path, file.kind)
+        current = next.text
+        start = next.caret
+        end = next.caret
+      }
+      setText(current)
+      requestAnimationFrame(() => {
+        element?.focus()
+        element?.setSelectionRange(start, start)
+      })
     }
-    if (references.length === 0) {
-      setDropNotice('input.outsideWorkspace')
-      return
-    }
-    if (references.length < files.length) setDropNotice('input.someOutsideWorkspace')
-    const element = textarea.current
-    let current = text
-    let start = element?.selectionStart ?? current.length
-    let end = element?.selectionEnd ?? start
-    for (const file of references) {
-      const next = insertMention(current, start, end, file.path, file.kind)
-      current = next.text
-      start = next.caret
-      end = next.caret
-    }
-    setText(current)
-    requestAnimationFrame(() => {
-      element?.focus()
-      element?.setSelectionRange(start, start)
-    })
+    if (partition.attachments.length > 0) void addAttachments(partition.attachments)
+    if (partition.skipped > 0) setDropNotice('input.outsideWorkspace')
   }
 
   /** 粘贴 / 拖入的附件：先保存到主进程，再挂到输入框上方；失败时提示。 */
@@ -533,7 +537,14 @@ export function NewSession({
     if (parsed.goal && !parsed.plan) {
       const intent = resolveGoalModeIntent(draft)
       if (intent.kind === 'start') {
-        await setGoal(sessionId, intent.condition, draft)
+        // 只有带附件时才构造 content；纯文本仍走 prompt，保持旧协议载荷不变。
+        const content =
+          attachments.length === 0
+            ? undefined
+            : [{ type: 'text' as const, text: draft.trim() }, ...attachments.map(attachmentPart)]
+        await (content === undefined
+          ? setGoal(sessionId, intent.condition, draft)
+          : setGoal(sessionId, intent.condition, draft, content))
       } else {
         await sendPrompt(draft, 'normal', refs)
       }
@@ -700,7 +711,9 @@ export function NewSession({
           </h2>
           {sessionOnlyNotice && (
             <p role="status" className="mt-4 px-1 text-center text-note text-muted">
-              {t('composer.command.delegation.needsSession')}
+              {t(`composer.command.${sessionOnlyNotice}.needsSession`, {
+                defaultValue: t('composer.command.needsSession', { command: sessionOnlyNotice }),
+              })}
             </p>
           )}
           {dropNotice && (
@@ -772,7 +785,7 @@ export function NewSession({
                   event.preventDefault()
                   const paths = externalDroppedFiles(event, window.cairn?.filePaths?.fromFile)
                   if (paths.length > 0) {
-                    insertExternalFiles(paths)
+                    insertExternalFiles(paths, Array.from(event.dataTransfer.files ?? []))
                     return
                   }
                   // 没有磁盘路径的文件（浏览器拖来的图片、文档）作为附件保存。
@@ -784,7 +797,7 @@ export function NewSession({
                   const files = pastedFilePaths(event, window.cairn?.filePaths?.fromFile)
                   if (files.length > 0) {
                     event.preventDefault()
-                    insertExternalFiles(files)
+                    insertExternalFiles(files, Array.from(event.clipboardData.files ?? []))
                     return
                   }
                   const attached = pastedAttachmentFiles(event, window.cairn?.filePaths?.fromFile)
@@ -896,6 +909,29 @@ export function NewSession({
                     returnFocus={() => textarea.current?.focus()}
                   />
                   <div className="ml-auto flex min-w-0 items-center gap-1">
+                    <input
+                      ref={fileInput}
+                      type="file"
+                      multiple
+                      className="hidden"
+                      tabIndex={-1}
+                      aria-hidden
+                      onChange={(event) => {
+                        const files = Array.from(event.target.files ?? [])
+                        event.target.value = ''
+                        void addAttachments(files)
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={t('input.attachment.add')}
+                      title={t('input.attachment.add')}
+                      onClick={() => fileInput.current?.click()}
+                    >
+                      <Paperclip />
+                    </Button>
                     <ModelPicker
                       providers={providers}
                       model={model}

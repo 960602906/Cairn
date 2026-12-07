@@ -667,6 +667,33 @@ describe('Composer /goal', () => {
       await waitFor(() => expect(input().value).toContain('a.txt'))
     })
 
+    it('把工作区外的文件自动转成附件', async () => {
+      const api = mainApi({
+        blobRef: 'b9',
+        kind: 'image',
+        name: 'screenshot.png',
+        mimeType: 'image/png',
+        size: 10,
+      })
+      vi.stubGlobal('cairn', api)
+      renderComposer()
+      const file = new File([new Uint8Array([1, 2, 3])], 'screenshot.png', {
+        type: 'image/png',
+      }) as File & { path: string }
+      file.path = '/Users/me/Desktop/screenshot.png'
+      fireEvent.paste(input(), {
+        clipboardData: { files: [file], items: [], getData: () => '' },
+      })
+      expect(await screen.findByAltText('screenshot.png')).toBeTruthy()
+      expect(api.request).toHaveBeenCalledWith(
+        'attachment.save',
+        expect.objectContaining({ name: 'screenshot.png', mimeType: 'image/png' }),
+        undefined,
+      )
+      expect(input().value).not.toContain('@')
+      expect(screen.queryByText(/只能引用当前工作空间里的文件/)).toBeNull()
+    })
+
     it('拖入没有路径的文件同样保存成附件', async () => {
       vi.stubGlobal(
         'cairn',
@@ -687,6 +714,76 @@ describe('Composer /goal', () => {
         },
       })
       expect(await screen.findByText('笔记.md')).toBeTruthy()
+    })
+
+    it('starts a goal with the pending attachments as content', async () => {
+      vi.stubGlobal(
+        'cairn',
+        mainApi({
+          blobRef: 'b1',
+          kind: 'image',
+          name: '截图.png',
+          mimeType: 'image/png',
+          size: 8,
+        }),
+      )
+      const user = userEvent.setup()
+      const { setGoal } = renderComposer()
+      fireEvent.paste(input(), {
+        clipboardData: {
+          files: [new File([new Uint8Array([137, 80, 78, 71])], '截图.png', { type: 'image/png' })],
+          items: [],
+          getData: () => '',
+        },
+      })
+      await screen.findByAltText('截图.png')
+      await user.type(input(), '/goal 测试全部通过{Enter}')
+      await waitFor(() =>
+        expect(setGoal).toHaveBeenCalledWith('s1', '测试全部通过', '测试全部通过', [
+          { type: 'text', text: '测试全部通过' },
+          { type: 'image', blobRef: 'b1', mimeType: 'image/png' },
+        ]),
+      )
+    })
+
+    it('drops external files listed only in items', async () => {
+      const api = mainApi({})
+      vi.stubGlobal('cairn', api)
+      renderComposer()
+      const fromPath = { path: '/w/a.txt', type: 'text/plain' } as unknown as File
+      fireEvent.drop(input(), {
+        dataTransfer: {
+          types: ['Files'],
+          items: [{ kind: 'file', getAsFile: () => fromPath, webkitGetAsEntry: () => null }],
+          getData: () => '',
+        },
+      })
+      await waitFor(() => expect(input().value).toContain('a.txt'))
+    })
+
+    it('adds attachments from the paperclip picker', async () => {
+      const api = mainApi({
+        blobRef: 'b4',
+        kind: 'file',
+        name: 'a.md',
+        mimeType: 'text/markdown',
+        size: 3,
+      })
+      vi.stubGlobal('cairn', api)
+      renderComposer()
+      fireEvent.click(screen.getByRole('button', { name: '添加附件' }))
+      const picker = document.querySelector('input[type="file"]') as HTMLInputElement
+      fireEvent.change(picker, {
+        target: {
+          files: [new File([new Uint8Array([1, 2, 3])], 'a.md', { type: 'text/markdown' })],
+        },
+      })
+      expect(await screen.findByText('a.md')).toBeTruthy()
+      expect(api.request).toHaveBeenCalledWith(
+        'attachment.save',
+        expect.objectContaining({ name: 'a.md' }),
+        undefined,
+      )
     })
   })
 })

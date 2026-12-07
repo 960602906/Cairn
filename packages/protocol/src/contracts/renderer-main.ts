@@ -906,12 +906,14 @@ export const MainForRenderer = defineSide({
      * 设置里的「目标 token 预算」，未设置时不设 token 预算。
      * `prompt` 是第一轮用户消息正文；省略时用 `condition`（兼容旧的 `/goal <条件>` 调用）。
      * 目标模式入口应把用户原文放进 `prompt`，把提取 / 规范化后的完成条件放进 `condition`。
+     * `content` 给出时优先作为第一轮内容（可带附件）；省略时用 `prompt` / `condition` 的纯文本。
      */
     'goal.set': {
       params: z.object({
         sessionId: Id,
         condition: z.string().trim().min(1).max(GOAL_CONDITION_MAX),
         prompt: z.string().trim().min(1).optional(),
+        content: PromptContent.optional(),
         maxTurns: z.number().int().min(1).max(GOAL_MAX_TURNS_LIMIT).optional(),
         maxDurationMs: DurationMs.min(60_000).max(GOAL_MAX_DURATION_MS_LIMIT).optional(),
         maxTokens: z.number().int().min(1).max(GOAL_MAX_TOKENS_LIMIT).optional(),

@@ -8,6 +8,7 @@ import {
   fileDragProps,
   filePathFor,
   fileUrisToPaths,
+  partitionExternalFiles,
   pastedFilePaths,
   relativeMentionPath,
 } from './file-drag.js'
@@ -194,6 +195,58 @@ describe('fileUrisToPaths', () => {
     expect(fileUrisToPaths('file:///work/%E0%A4%A.md')).toEqual([
       { path: '/work/%E0%A4%A.md', kind: 'file' },
     ])
+  })
+})
+
+describe('partitionExternalFiles', () => {
+  const fromFile = (f: File) => (f as unknown as { path: string }).path
+
+  it('keeps workspace entries as references and turns outside files into attachments', () => {
+    const inside = file('/work/docs/a.md')
+    const screenshot = file('/Users/me/Desktop/screenshot.png')
+    expect(
+      partitionExternalFiles(
+        [
+          { path: '/work/docs/a.md', kind: 'file' },
+          { path: '/Users/me/Desktop/screenshot.png', kind: 'file' },
+          { path: '/Users/me/Desktop', kind: 'dir' },
+        ],
+        [inside, screenshot],
+        '/work',
+        'darwin',
+        fromFile,
+      ),
+    ).toEqual({
+      references: [{ path: 'docs/a.md', kind: 'file' }],
+      attachments: [screenshot],
+      skipped: 1,
+    })
+  })
+
+  it('does not attach an outside path when the File object is missing', () => {
+    expect(
+      partitionExternalFiles(
+        [{ path: '/Users/me/Desktop/screenshot.png', kind: 'file' }],
+        [],
+        '/work',
+        'darwin',
+        fromFile,
+      ),
+    ).toEqual({ references: [], attachments: [], skipped: 1 })
+  })
+
+  it('ignores files without a path and keeps the first duplicate path', () => {
+    const first = file('/work/a.md')
+    const duplicate = file('/work/a.md')
+    expect(
+      partitionExternalFiles(
+        [{ path: '/work/a.md', kind: 'file' }],
+        [first, duplicate, {} as File],
+        '/work',
+        'darwin',
+        fromFile,
+      ),
+    ).toEqual({ references: [{ path: 'a.md', kind: 'file' }], attachments: [], skipped: 0 })
   })
 })
 

@@ -26,6 +26,7 @@ import type {
   ChangeSetInfo,
   ChangeSetSummary,
   CheckpointRestorePlan,
+  ContentPart,
   ErrorInfo,
   ExternalTerminalInfo,
   FileChangeSummary,
@@ -242,7 +243,12 @@ export interface SessionActions {
    * 新建目标并立即开始第一轮（ADR-0047）；失败时返回错误码。
    * `prompt` 是第一轮用户消息；省略时用 `condition`。
    */
-  setGoal(sessionId: string, condition: string, prompt?: string): Promise<GoalActionOutcome>
+  setGoal(
+    sessionId: string,
+    condition: string,
+    prompt?: string,
+    content?: readonly ContentPart[],
+  ): Promise<GoalActionOutcome>
   /** 暂停目标的自动续轮；不中止正在跑的一轮。 */
   pauseGoal(sessionId: string): Promise<GoalActionOutcome>
   /** 恢复暂停的目标；预算耗尽时只触发最终判定，不开始新轮。 */

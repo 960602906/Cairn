@@ -235,6 +235,34 @@ export function BasicSection({
   readonly onToggleOtherLanguage: () => void
 }) {
   const { t } = useTranslation('agents')
+  const joinedTags = (fields.tags ?? []).join(', ')
+  const [tagDraft, setTagDraft] = useState(joinedTags)
+  const [tagBase, setTagBase] = useState(joinedTags)
+  // 外部更新（切换 Agent、导入）时同步；有未提交的编辑时不覆盖。
+  if (tagBase !== joinedTags) {
+    setTagBase(joinedTags)
+    if (tagDraft === tagBase) setTagDraft(joinedTags)
+  }
+  const parseTags = (text: string) =>
+    text
+      .split(',')
+      .map((tag) => tag.trim())
+      .filter((tag) => tag !== '')
+  const applyTags = (text: string) => {
+    const tags = parseTags(text)
+    const current = fields.tags ?? []
+    const changed =
+      tags.length !== current.length || tags.some((tag, index) => tag !== current[index])
+    if (changed) {
+      onChange(updateAgentField(fields, 'tags', tags.length > 0 ? tags : undefined))
+    }
+  }
+  const commitTags = () => {
+    const normalized = parseTags(tagDraft).join(', ')
+    applyTags(tagDraft)
+    setTagDraft(normalized)
+    setTagBase(normalized)
+  }
   const errorsAtBasic = [
     ...issuesAt(validation, 'name', 'errors'),
     ...issuesAt(validation, 'description', 'errors'),
@@ -440,13 +468,17 @@ export function BasicSection({
         <span className="mb-1 block text-[13px] text-fg2">{t('basic.tags')}</span>
         <input
           className={inputClass}
-          value={(fields.tags ?? []).join(', ')}
+          value={tagDraft}
           onChange={(e) => {
-            const tags = e.target.value
-              .split(',')
-              .map((tag) => tag.trim())
-              .filter((tag) => tag !== '')
-            onChange(updateAgentField(fields, 'tags', tags.length > 0 ? tags : undefined))
+            setTagDraft(e.target.value)
+            applyTags(e.target.value)
+          }}
+          onBlur={commitTags}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+            event.preventDefault()
+            commitTags()
+            ;(event.target as HTMLInputElement).blur()
           }}
         />
         <span className="mt-1 block text-note text-muted">{t('basic.tagsHint')}</span>
@@ -521,12 +553,16 @@ export function ModelSection({
         className={selectClass}
         value={model ? `${model.providerId}/${model.modelId}` : ''}
         onChange={(e) => {
-          if (e.target.value === '') {
+          const value = e.target.value
+          if (value === '') {
             onSelect(undefined)
             return
           }
-          const [providerId, modelId] = e.target.value.split('/')
-          if (providerId && modelId) onSelect({ providerId, modelId })
+          // 模型 ID 可以带 `/`（如 `deepseek-ai/DeepSeek-V3`）：按选项原值反查，不能 split('/')。
+          const match = models.find(
+            (item) => `${item.ref.providerId}/${item.ref.modelId}` === value,
+          )
+          if (match !== undefined) onSelect(match.ref)
         }}
       >
         <option value="">{t('model.none')}</option>

@@ -93,6 +93,42 @@ describe('QuestionCard', () => {
     expect(resolveQuestion).toHaveBeenCalledWith('call-1', { cancelled: true })
   })
 
+  it('cancels the question on Escape before the composer can abort the run', async () => {
+    const resolveQuestion = vi.fn(async () => true)
+    wrap(<QuestionCard question={single} active />, makeStore(resolveQuestion))
+    const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    window.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+    expect(resolveQuestion).toHaveBeenCalledWith('call-1', { cancelled: true })
+  })
+
+  it('leaves Escape to modifiers and open dialogs', () => {
+    const resolveQuestion = vi.fn(async () => true)
+    wrap(<QuestionCard question={single} active />, makeStore(resolveQuestion))
+    const withCtrl = new KeyboardEvent('keydown', {
+      key: 'Escape',
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    })
+    window.dispatchEvent(withCtrl)
+    expect(withCtrl.defaultPrevented).toBe(false)
+
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'dialog')
+    document.body.append(dialog)
+    const withDialog = new KeyboardEvent('keydown', {
+      key: 'Escape',
+      bubbles: true,
+      cancelable: true,
+    })
+    window.dispatchEvent(withDialog)
+    expect(withDialog.defaultPrevented).toBe(false)
+    dialog.remove()
+
+    expect(resolveQuestion).not.toHaveBeenCalled()
+  })
+
   it('picks an option with the number keys and ignores keys while typing', async () => {
     const resolveQuestion = vi.fn(async () => true)
     wrap(<QuestionCard question={single} active />, makeStore(resolveQuestion))
