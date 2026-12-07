@@ -1017,6 +1017,26 @@ describe('NewSession controls', () => {
     expect(send.disabled).toBe(true)
   })
 
+  it('offers a model-provider shortcut instead of failing silently', async () => {
+    const { request } = setup({
+      providers: [
+        {
+          ...providers[0],
+          models: providers[0]!.models.map((model) => ({ ...model, enabled: false })),
+        },
+      ],
+    })
+    const user = userEvent.setup()
+    const input = await screen.findByPlaceholderText('有什么可以帮你？')
+    expect(await screen.findByText('还不能开始对话：没有可用的模型')).toBeTruthy()
+
+    await user.type(input, '做点事{Enter}')
+    expect(request).not.toHaveBeenCalledWith('session.create', expect.anything())
+
+    await user.click(screen.getByRole('button', { name: '去配置模型供应商' }))
+    expect(await screen.findByRole('heading', { name: '模型供应商' })).toBeTruthy()
+  })
+
   it('sends with Enter but leaves Shift+Enter to the textarea', async () => {
     const { request } = setup()
     const user = userEvent.setup()

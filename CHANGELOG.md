@@ -5,8 +5,26 @@
 
 ## [Unreleased]
 
+### Added
+
+- 通用设置新增「硬件加速」开关：生产包默认启用 GPU 渲染，滚动与动画更流畅；CI 与无头环境自动关闭，更改后重启生效。
+  General settings now include a hardware acceleration switch. Production builds render with the GPU by default for smoother scrolling and animation; CI and headless environments disable it automatically, and changes apply after restart.
+- 新对话页在没有可用模型时显示提示与「去配置模型供应商」入口，不再静默禁用输入。
+  The new-session page now explains when no model is available and links straight to model provider settings instead of silently disabling the composer.
+
+### Changed
+
+- README 与出厂默认策略对齐：说明默认使用「完全访问」、写文件与执行命令不再逐条询问，并告知如何收紧为询问、自动或只读。
+  README now matches the factory defaults: full access is the default and file edits or commands are not confirmed one by one, with pointers for switching to Ask, Auto, or Read only.
+
 ### Fixed
 
+- 自动修复的暂停状态与用户移除的监视改为持久化：重启应用后保持暂停，删掉的 PR / 分支监视也不会被后台自动发现加回来。
+  Auto-fix pause state and dismissed watches are now persisted: a restart keeps the service paused and does not re-add PR or branch watches the user removed.
+- 移除项目时一并停止该项目的全部自动修复监视并清理工作区，不再在后台继续修复它的 PR。
+  Removing a project now stops all of its auto-fix watches and cleans up their worktrees instead of continuing to repair its pull requests in the background.
+- macOS / Linux 从 Finder、Dock 或桌面启动器打开时，启动早期合并登录 Shell 的 `PATH`，修复 Homebrew、nvm、fnm、mise、cargo、pyenv 下 `node`、`pnpm`、`npx`、`uvx`、`python` 等命令找不到的问题。
+  On macOS and Linux, Cairn now merges the login shell `PATH` during early startup when launched from Finder, the Dock, or a desktop launcher, fixing missing `node`, `pnpm`, `npx`, `uvx`, `python`, and similar commands installed via Homebrew, nvm, fnm, mise, cargo, or pyenv.
 - 自动修复：应用启动时回收已停用或已失去监视记录的工作区，并在删除监视时兜底清理目录，避免 worktree 长期累积占用磁盘。
   Auto-fix now reclaims worktrees of disabled or orphaned watches on startup and force-removes the directory when a watch is deleted, preventing worktrees from accumulating on disk.
 
