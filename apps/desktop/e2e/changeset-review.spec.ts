@@ -164,7 +164,7 @@ test('在隔离工作区写入后按文件接受，并撤销合并检查点', as
     const composer = window.getByLabel('输入消息')
     await composer.fill('/delegation')
     await composer.press('Enter')
-    const detail = sessionPanel(window).getByRole('region', { name: '子 Agent' })
+    const detail = sessionPanel(window).getByRole('region', { name: '委派' })
     await expect(detail).toBeVisible({ timeout: 15_000 })
     await detail.getByRole('button', { name: '打开改动集审阅' }).click()
     const review = sessionPanel(window).getByRole('region', { name: '改动集审阅' })

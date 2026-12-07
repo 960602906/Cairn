@@ -33,7 +33,7 @@ describe('pickAutoFixSessionId', () => {
       ),
     ).toBe('s-fix')
     expect(pickAutoFixSessionId(undefined)).toBeUndefined()
-    expect(pickAutoFixSessionId([], { sessionId: 's-explicit' })).toBe('s-explicit')
+    expect(pickAutoFixSessionId([], { sessionId: 's-explicit' })).toBeUndefined()
   })
 })
 
@@ -247,6 +247,70 @@ describe('AutoFixPanel', () => {
     expect(screen.getByText(/正在监视该 PR/)).toBeTruthy()
   })
 
+  it('shows waiting instead of a stale failed job from another watch', () => {
+    const store = createSessionStore({
+      request: vi.fn(async () => undefined),
+      on: () => () => {},
+      ready: async () => {},
+    } as unknown as MainApi)
+    store.setState({
+      autofix: {
+        paused: false,
+        watches: [
+          {
+            watchId: 'w-421',
+            repo: '960602906/Cairn',
+            prNumber: 421,
+            projectPath: '/w',
+            triggers: ['ci'],
+            maxAttempts: 3,
+            enabled: true,
+            attempts: 0,
+            createdAt: 1,
+          },
+        ],
+        jobs: [
+          {
+            jobId: 'j390',
+            watchId: 'w-390',
+            sessionId: 's-390',
+            trigger: 'ci',
+            signature: 'sig',
+            status: 'failed',
+            attempt: 1,
+            detail: 'PR #390',
+            createdAt: 1,
+            updatedAt: 2,
+          },
+        ],
+      },
+    })
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider store={store}>
+          <AutoFixPanel
+            sessionId="host"
+            view={createSessionView('host')}
+            status="idle"
+            active
+            selectedAutoFixWatchId="w-421"
+            selectedAutoFixRepo="960602906/Cairn"
+            selectedAutoFixPrNumber={421}
+            selectedAutoFixSessionId="s-390"
+            selectedAutoFixJobId="j390"
+            selectedPlanId={undefined}
+            selectedChangeSetId={undefined}
+            selectedRunId={undefined}
+            onOpenPanel={vi.fn()}
+          />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    expect(screen.getByText('监视中')).toBeTruthy()
+    expect(screen.queryByText('失败')).toBeNull()
+    expect(screen.queryByText(/PR #390/)).toBeNull()
+  })
+
   it('shows waiting when opened by repo and pr without a job', () => {
     const store = createSessionStore({
       request: vi.fn(async () => undefined),
@@ -397,6 +461,7 @@ describe('AutoFixPanel', () => {
       </I18nextProvider>,
     )
     expect(screen.getByText('未选择自动修复')).toBeTruthy()
+    cleanup()
 
     const base = createSessionView('s-fix')
     store.setState({

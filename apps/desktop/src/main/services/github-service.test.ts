@@ -871,4 +871,125 @@ describe('github service background enhancements', () => {
       code: 'github.rate_limited',
     })
   })
+
+  it('loads commit check-runs by sha, merges a pull request, and enables auto-merge', async () => {
+    const calls: Array<{ url: string; init: RequestInit | undefined }> = []
+    const service = createGithubService({
+      resolveToken: tokenResolver('token'),
+      fetchImpl: async (input, init) => {
+        const url = String(input)
+        calls.push({ url, init })
+        if (url.endsWith('/pulls/12')) {
+          return json({
+            title: 'Fix',
+            html_url: 'https://github.com/o/r/pull/12',
+            state: 'open',
+            draft: false,
+            head: { ref: 'fix', sha: 'headsha1', repo: { full_name: 'o/r' } },
+            base: { ref: 'main', sha: 'basesha1' },
+            node_id: 'PR_node_1',
+            mergeable_state: 'clean',
+          })
+        }
+        if (url.includes('/commits/mergesha/check-runs')) {
+          return json({
+            check_runs: [{ id: 9, name: 'ci', status: 'completed', conclusion: 'success' }],
+          })
+        }
+        if (url.endsWith('/pulls/12/merge')) {
+          return json({ sha: 'mergedsha1' })
+        }
+        if (url.endsWith('/graphql')) {
+          return json({ data: { enablePullRequestAutoMerge: { clientMutationId: '1' } } })
+        }
+        return json({ check_runs: [] })
+      },
+    })
+
+    await expect(service.commitCheckRuns({ repo: 'o/r', sha: 'mergesha' })).resolves.toEqual([
+      expect.objectContaining({ id: 9, conclusion: 'success' }),
+    ])
+    await expect(service.mergePullRequest({ repo: 'o/r', number: 12 })).resolves.toEqual({
+      sha: 'mergedsha1',
+    })
+    await expect(
+      service.enablePullRequestAutoMerge({ repo: 'o/r', number: 12 }),
+    ).resolves.toBeUndefined()
+
+    const mergeCall = calls.find((c) => c.url.endsWith('/pulls/12/merge'))
+    expect(mergeCall?.init?.method).toBe('PUT')
+    expect(JSON.parse(String(mergeCall?.init?.body))).toEqual({ merge_method: 'squash' })
+
+    await expect(
+      createGithubService({
+        resolveToken: tokenResolver('token'),
+        fetchImpl: async (input) =>
+          String(input).endsWith('/pulls/12/merge') ? json({ sha: 'mergedsha2' }) : json({}),
+      }).mergePullRequest({ repo: 'o/r', number: 12, mergeMethod: 'merge' }),
+    ).resolves.toEqual({ sha: 'mergedsha2' })
+
+    const graphCalls: RequestInit[] = []
+    const autoMergeSvc = createGithubService({
+      resolveToken: tokenResolver('token'),
+      fetchImpl: async (input, init) => {
+        const url = String(input)
+        if (url.endsWith('/pulls/13')) {
+          return json({
+            title: 'Fix',
+            html_url: 'https://github.com/o/r/pull/13',
+            state: 'open',
+            draft: false,
+            head: { ref: 'fix', sha: 'headsha1', repo: { full_name: 'o/r' } },
+            base: { ref: 'main' },
+            node_id: 'PR_node_13',
+          })
+        }
+        if (url.endsWith('/graphql')) {
+          if (init !== undefined) graphCalls.push(init)
+          return json({ data: {} })
+        }
+        return json({ check_runs: [] })
+      },
+    })
+    await autoMergeSvc.enablePullRequestAutoMerge({
+      repo: 'o/r',
+      number: 13,
+      mergeMethod: 'REBASE',
+    })
+    expect(JSON.parse(String(graphCalls[0]?.body))).toMatchObject({
+      variables: { id: 'PR_node_13', method: 'REBASE' },
+    })
+
+    const graphCall = calls.find((c) => c.url.endsWith('/graphql'))
+    expect(JSON.parse(String(graphCall?.init?.body))).toMatchObject({
+      variables: { id: 'PR_node_1', method: 'SQUASH' },
+    })
+  })
+
+  it('rejects merge and auto-merge when the API response is incomplete', async () => {
+    const service = createGithubService({
+      resolveToken: tokenResolver('token'),
+      fetchImpl: async (input) => {
+        const url = String(input)
+        if (url.endsWith('/pulls/12/merge')) return json({})
+        if (url.endsWith('/pulls/99')) {
+          return json({
+            title: 'Fix',
+            html_url: 'https://github.com/o/r/pull/99',
+            state: 'open',
+            draft: false,
+            head: { ref: 'fix', sha: 'headsha1', repo: { full_name: 'o/r' } },
+            base: { ref: 'main' },
+          })
+        }
+        return json({ check_runs: [] })
+      },
+    })
+    await expect(service.mergePullRequest({ repo: 'o/r', number: 12 })).rejects.toMatchObject({
+      code: 'github.invalid_response',
+    })
+    await expect(
+      service.enablePullRequestAutoMerge({ repo: 'o/r', number: 99 }),
+    ).rejects.toMatchObject({ code: 'github.invalid_response' })
+  })
 })

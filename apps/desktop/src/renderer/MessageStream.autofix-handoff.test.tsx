@@ -95,6 +95,47 @@ const storeWithAutofix = () => {
 afterEach(cleanup)
 
 describe('MessageStream auto-fix handoff card', () => {
+  it('omits the activity group when watch_pull_request is the only folded tool', () => {
+    const view = {
+      ...makeView(),
+      messages: [
+        {
+          messageId: 'u1',
+          role: 'user',
+          runId: 'r1',
+          turnId: 't1',
+          seq: 1,
+          ts: 1,
+          content: [{ type: 'text', text: '修下 PR' }],
+        },
+        {
+          messageId: 'a1',
+          role: 'assistant',
+          runId: 'r1',
+          turnId: 't1',
+          seq: 2,
+          ts: 2,
+          content: [],
+          toolCalls: [
+            { id: 'tc-watch', name: WATCH_PULL_REQUEST_TOOL_NAME, input: watchTool.input },
+          ],
+          incomplete: false,
+          reasoning: undefined,
+          model: { providerId: 'p', modelId: 'm' },
+        },
+      ],
+    } as SessionView
+    const { container } = render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreProvider store={storeWithAutofix()}>
+          <MessageStream view={view} />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    expect(screen.getByTestId('compact-autofix-handoff-card')).toBeTruthy()
+    expect(container.querySelector('[data-activity-group]')).toBeNull()
+  })
+
   it('shows the handoff card and opens the sidebar callback', () => {
     const onOpenAutoFix = vi.fn()
     render(
@@ -115,6 +156,107 @@ describe('MessageStream auto-fix handoff card', () => {
       jobId: undefined,
       sessionId: undefined,
     })
+  })
+
+  it('shows the handoff card before any activity group and hides watch_pull_request in the fold', () => {
+    const view = {
+      ...makeView(),
+      messages: [
+        {
+          messageId: 'u1',
+          role: 'user',
+          runId: 'r1',
+          turnId: 't1',
+          seq: 1,
+          ts: 1,
+          content: [{ type: 'text', text: '修下 PR' }],
+        },
+        {
+          messageId: 'a1',
+          role: 'assistant',
+          runId: 'r1',
+          turnId: 't1',
+          seq: 2,
+          ts: 2,
+          content: [{ type: 'text', text: '我先查一下' }],
+          toolCalls: [
+            { id: 'tc-read', name: 'read_file', input: { path: 'a.ts' } },
+            { id: 'tc-watch', name: WATCH_PULL_REQUEST_TOOL_NAME, input: watchTool.input },
+          ],
+          incomplete: false,
+          reasoning: undefined,
+          model: { providerId: 'p', modelId: 'm' },
+        },
+      ],
+      tools: {
+        'tc-watch': watchTool,
+        'tc-read': {
+          ...watchTool,
+          toolCallId: 'tc-read',
+          name: 'read_file',
+          input: { path: 'a.ts' },
+        },
+      },
+    } as SessionView
+    const { container } = render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreProvider store={storeWithAutofix()}>
+          <MessageStream view={view} />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    const handoff = screen.getByTestId('compact-autofix-handoff-card')
+    const activity = container.querySelector('[data-activity-group]')
+    expect(activity).toBeTruthy()
+    expect(
+      handoff.compareDocumentPosition(activity!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(screen.queryByText(/watch_pull_request/i)).toBeNull()
+  })
+
+  it('reflects a failed repair attempt on the in-chat handoff card', () => {
+    const store = storeWithAutofix()
+    store.setState({
+      autofix: {
+        paused: false,
+        watches: [
+          {
+            watchId: 'w1',
+            repo: '960602906/Cairn',
+            prNumber: 409,
+            projectPath: '/w/cairn',
+            triggers: ['ci'],
+            maxAttempts: 3,
+            enabled: true,
+            attempts: 1,
+            createdAt: 1,
+          },
+        ],
+        jobs: [
+          {
+            jobId: 'j1',
+            watchId: 'w1',
+            sessionId: 's-fix',
+            trigger: 'ci',
+            signature: 'sig',
+            status: 'failed',
+            attempt: 1,
+            detail: 'push rejected',
+            createdAt: 1,
+            updatedAt: 2,
+          },
+        ],
+      },
+    })
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreProvider store={store}>
+          <MessageStream view={makeView()} />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    expect(screen.getByText('失败')).toBeTruthy()
+    expect(screen.getByText('push rejected')).toBeTruthy()
   })
 
   it('renders unanchored handoffs when turn messages were compacted and tolerates omitted onOpenAutoFix', () => {

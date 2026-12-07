@@ -48,6 +48,19 @@ export interface GithubOpenPullSummary {
 
 export interface GithubService {
   pullRequest(input: { repo: string; number: number; host?: string }): Promise<GithubPullRequest>
+  commitCheckRuns(input: { repo: string; sha: string; host?: string }): Promise<GithubCheckRun[]>
+  mergePullRequest(input: {
+    repo: string
+    number: number
+    host?: string
+    mergeMethod?: 'merge' | 'squash' | 'rebase'
+  }): Promise<{ sha: string }>
+  enablePullRequestAutoMerge(input: {
+    repo: string
+    number: number
+    host?: string
+    mergeMethod?: 'MERGE' | 'SQUASH' | 'REBASE'
+  }): Promise<void>
   checkLog(input: { repo: string; checkRunId: number; host?: string }): Promise<GithubCheckLog>
   /** PR/MR 的行内评审意见，按 id 升序（M8-04）；最多最近 100 条。 */
   reviewComments(input: {
@@ -337,8 +350,12 @@ interface PullResponse {
     readonly sha?: unknown
     readonly repo?: { readonly full_name?: unknown } | null
   }
-  readonly base?: { readonly ref?: unknown }
+  readonly base?: { readonly ref?: unknown; readonly sha?: unknown }
   readonly mergeable_state?: unknown
+  readonly merge_commit_sha?: unknown
+  readonly merged?: unknown
+  readonly merged_at?: unknown
+  readonly node_id?: unknown
 }
 
 interface CheckRunResponse {
@@ -420,6 +437,18 @@ function toCheckRun(raw: CheckRunResponse): GithubCheckRun | undefined {
   }
 }
 
+function parseCheckRuns(listed: CheckListResponse): GithubCheckRun[] {
+  const checks: GithubCheckRun[] = []
+  if (Array.isArray(listed.check_runs)) {
+    for (const item of listed.check_runs) {
+      const parsed = toCheckRun(item as CheckRunResponse)
+      if (parsed !== undefined) checks.push(parsed)
+    }
+  }
+  checks.sort((a, b) => a.name.localeCompare(b.name))
+  return checks
+}
+
 /** 日志文本只保留末尾，失败原因通常在最后。 */
 export function clipForgeLog(textValue: string): { text: string; truncated: boolean } {
   const chars = [...textValue]
@@ -481,15 +510,18 @@ export function createGithubService(options: GithubServiceOptions): GithubServic
     path: string,
     token: string,
     extraHeaders?: Record<string, string>,
+    init?: Omit<RequestInit, 'headers'>,
   ): Promise<Response> {
     let response: Response
     try {
       response = await fetchImpl(`${base}${path}`, {
+        ...init,
         headers: {
           accept: 'application/vnd.github+json',
           authorization: `Bearer ${token}`,
           'x-github-api-version': '2022-11-28',
           'user-agent': 'Cairn',
+          ...(init?.body === undefined ? {} : { 'content-type': 'application/json' }),
           ...extraHeaders,
         },
       })
@@ -563,6 +595,10 @@ export function createGithubService(options: GithubServiceOptions): GithubServic
           ? headRepoName
           : undefined
       const baseRef = text(pull.base?.ref, 255)
+      const baseSha = text(pull.base?.sha, 64)
+      const mergeCommitSha = text(pull.merge_commit_sha, 64)
+      const nodeId = text(pull.node_id, 120)
+      const merged = pull.merged === true || pull.merged_at !== undefined
       if (
         title === undefined ||
         url === undefined ||
@@ -572,19 +608,12 @@ export function createGithubService(options: GithubServiceOptions): GithubServic
       ) {
         throw new RpcError(GithubErrorCode.InvalidResponse)
       }
-      const checks: GithubCheckRun[] = []
       const listed = await callJson<CheckListResponse>(
         base,
         `/repos/${repo}/commits/${headSha}/check-runs?per_page=100`,
         token,
       )
-      if (Array.isArray(listed.check_runs)) {
-        for (const item of listed.check_runs) {
-          const parsed = toCheckRun(item as CheckRunResponse)
-          if (parsed !== undefined) checks.push(parsed)
-        }
-      }
-      checks.sort((a, b) => a.name.localeCompare(b.name))
+      const checks = parseCheckRuns(listed)
       const mergeableState = text(pull.mergeable_state, 40)
       return {
         repo,
@@ -592,14 +621,63 @@ export function createGithubService(options: GithubServiceOptions): GithubServic
         title,
         url,
         state: pull.state === 'closed' ? 'closed' : 'open',
+        ...(pull.state === 'closed' ? { merged } : {}),
         draft: pull.draft === true,
         headRef,
         headSha,
         ...(headRepo === undefined ? {} : { headRepo }),
         baseRef,
+        ...(baseSha === undefined ? {} : { baseSha }),
+        ...(mergeCommitSha === undefined ? {} : { mergeCommitSha }),
+        ...(nodeId === undefined ? {} : { nodeId }),
         ...(mergeableState === undefined ? {} : { mergeableState }),
         checks,
       }
+    },
+
+    async commitCheckRuns({ repo, sha, host }) {
+      const base = baseFor(host)
+      const token = await tokenOrThrow(host)
+      const listed = await callJson<CheckListResponse>(
+        base,
+        `/repos/${repo}/commits/${sha}/check-runs?per_page=100`,
+        token,
+      )
+      return parseCheckRuns(listed)
+    },
+
+    async mergePullRequest({ repo, number, host, mergeMethod = 'squash' }) {
+      const base = baseFor(host)
+      const token = await tokenOrThrow(host)
+      const response = await call(base, `/repos/${repo}/pulls/${number}/merge`, token, undefined, {
+        method: 'PUT',
+        body: JSON.stringify({ merge_method: mergeMethod }),
+      })
+      const body = (await json<{ sha?: unknown }>(response)) as { sha?: unknown }
+      const sha = text(body.sha, 64)
+      if (sha === undefined) throw new RpcError(GithubErrorCode.InvalidResponse)
+      return { sha }
+    },
+
+    async enablePullRequestAutoMerge({ repo, number, host, mergeMethod = 'SQUASH' }) {
+      const pull = await this.pullRequest({
+        repo,
+        number,
+        ...(host === undefined ? {} : { host }),
+      })
+      const nodeId = pull.nodeId
+      if (nodeId === undefined) throw new RpcError(GithubErrorCode.InvalidResponse)
+      const base = baseFor(host)
+      const token = await tokenOrThrow(host)
+      const response = await call(base, '/graphql', token, undefined, {
+        method: 'POST',
+        body: JSON.stringify({
+          query:
+            'mutation($id:ID!,$method:PullRequestMergeMethod!){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:$method}){clientMutationId}}',
+          variables: { id: nodeId, method: mergeMethod },
+        }),
+      })
+      await json(response)
     },
 
     async reviewComments({ repo, number, host }) {

@@ -437,5 +437,47 @@ describe('auto-fix handoff helpers', () => {
       repo: undefined,
       prNumber: undefined,
     })
+    expect(
+      resolveAutoFixPanelSelection(jobs, {
+        autoFixWatchId: 'w1',
+        autoFixJobId: 'j-stale',
+        autoFixSessionId: 's-stale',
+      }),
+    ).toEqual({
+      watchId: 'w1',
+      jobId: 'j1',
+      sessionId: 's-fix-1',
+      repo: undefined,
+      prNumber: undefined,
+    })
+    expect(
+      resolveAutoFixPanelSelection(
+        [
+          {
+            jobId: 'j-old',
+            watchId: 'w-old',
+            sessionId: 's-old',
+            trigger: 'ci',
+            signature: 'sig-old',
+            status: 'failed',
+            attempt: 1,
+            createdAt: 1,
+            updatedAt: 2,
+            detail: 'PR #390',
+          },
+        ],
+        {
+          autoFixWatchId: 'w-new',
+          autoFixRepo: '960602906/Cairn',
+          autoFixPrNumber: 421,
+        },
+      ),
+    ).toEqual({
+      watchId: 'w-new',
+      jobId: undefined,
+      sessionId: undefined,
+      repo: '960602906/Cairn',
+      prNumber: 421,
+    })
   })
 })

@@ -835,7 +835,7 @@ describe('SessionSidePanel', () => {
     const panel = screen.getByRole('dialog', { name: '会话信息' })
     await user.click(within(panel).getByRole('button', { name: '打开其他面板' }))
     expect(await screen.findByRole('menuitem', { name: '文件' })).toBeTruthy()
-    expect(screen.queryByRole('menuitem', { name: '子 Agent' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: '委派' })).toBeNull()
   })
 
   it('registers the structured result panel without offering it in the add menu', async () => {
@@ -928,7 +928,7 @@ describe('SessionSidePanel', () => {
       />,
     )
     const panel = screen.getByRole('dialog', { name: '会话信息' })
-    expect(within(panel).getByRole('region', { name: '子 Agent' }).textContent).toContain(
+    expect(within(panel).getByRole('region', { name: '委派' }).textContent).toContain(
       '补全登录测试',
     )
   })

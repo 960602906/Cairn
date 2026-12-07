@@ -143,11 +143,16 @@ export function pickAutoFixJob(
     readonly watchId?: string | undefined
   },
 ): AutoFixJob | undefined {
-  if (preferred?.watchId !== undefined) {
-    const match = pickLatestJobForWatch(jobs, preferred.watchId)
-    if (match) return match
-  }
   if (jobs.length === 0) return undefined
+  if (preferred?.watchId !== undefined) {
+    const fromWatch = pickLatestJobForWatch(jobs, preferred.watchId)
+    if (fromWatch) return fromWatch
+    if (preferred.jobId !== undefined) {
+      const explicit = jobs.find((job) => job.jobId === preferred.jobId)
+      if (explicit?.watchId === preferred.watchId) return explicit
+    }
+    return undefined
+  }
   if (preferred?.jobId !== undefined) {
     const match = jobs.find((job) => job.jobId === preferred.jobId)
     if (match) return match
@@ -156,5 +161,6 @@ export function pickAutoFixJob(
     const match = jobs.find((job) => job.sessionId === preferred.sessionId)
     if (match) return match
   }
+  if (preferred?.watchId !== undefined) return undefined
   return jobs[0]
 }

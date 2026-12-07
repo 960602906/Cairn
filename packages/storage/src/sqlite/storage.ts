@@ -585,6 +585,7 @@ interface WatchRow {
   last_signature: string | null
   last_comment_id: number | null
   last_evaluated_at: number | null
+  post_merge_sha: string | null
   created_at: number
 }
 
@@ -635,6 +636,7 @@ const toWatch = (row: WatchRow): PullRequestWatchRecord => ({
   ...(row.last_signature === null ? {} : { lastSignature: row.last_signature }),
   ...(row.last_comment_id === null ? {} : { lastCommentId: row.last_comment_id }),
   ...(row.last_evaluated_at === null ? {} : { lastEvaluatedAt: row.last_evaluated_at }),
+  ...(row.post_merge_sha === null ? {} : { postMergeSha: row.post_merge_sha }),
   createdAt: row.created_at,
 })
 
@@ -2368,6 +2370,7 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
           if (!watchById(watchId)) throw new StorageError(StorageErrorCode.NotFound, { watchId })
           const signatureChanged = patch.lastSignature !== undefined
           const verifyCommandChanged = patch.verifyCommand !== undefined
+          const postMergeShaChanged = patch.postMergeSha !== undefined
           db.prepare(
             `UPDATE pull_request_watches SET
                pr_number = coalesce(@prNumber, pr_number),
@@ -2384,7 +2387,9 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
                last_signature = CASE WHEN @signatureChanged = 1 THEN @lastSignature
                  ELSE last_signature END,
                last_comment_id = coalesce(@lastCommentId, last_comment_id),
-               last_evaluated_at = coalesce(@lastEvaluatedAt, last_evaluated_at)
+               last_evaluated_at = coalesce(@lastEvaluatedAt, last_evaluated_at),
+               post_merge_sha = CASE WHEN @postMergeShaChanged = 1 THEN @postMergeSha
+                 ELSE post_merge_sha END
              WHERE watch_id = @watchId`,
           ).run({
             watchId,
@@ -2403,6 +2408,8 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
             lastSignature: patch.lastSignature ?? null,
             lastCommentId: patch.lastCommentId ?? null,
             lastEvaluatedAt: patch.lastEvaluatedAt ?? null,
+            postMergeShaChanged: postMergeShaChanged ? 1 : 0,
+            postMergeSha: patch.postMergeSha ?? null,
           })
           return watchById(watchId)!
         },

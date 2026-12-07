@@ -55,6 +55,8 @@ export const GithubPullRequest = z.object({
   title: z.string().max(500),
   url: z.string().max(4096),
   state: z.enum(['open', 'closed']),
+  /** 已合并关闭时为 true；未合并关闭（例如放弃）为 false。 */
+  merged: z.boolean().optional(),
   draft: z.boolean(),
   headRef: z.string().min(1).max(255),
   headSha: z.string().min(7).max(64),
@@ -64,6 +66,12 @@ export const GithubPullRequest = z.object({
    */
   headRepo: WatchRepo.optional(),
   baseRef: z.string().min(1).max(255),
+  /** 基准分支当前提交；开启合并检查时用于判断 head 是否落后于 base。 */
+  baseSha: z.string().min(7).max(64).optional(),
+  /** PR 合并后的 squash/rebase/merge 提交；仅 `state === 'closed'` 且已合并时有意义。 */
+  mergeCommitSha: z.string().min(7).max(64).optional(),
+  /** GraphQL `node_id`；启用 GitHub 自动合并队列时使用。 */
+  nodeId: z.string().min(1).max(120).optional(),
   /** `clean` / `dirty` / `unknown` 等；仓库未启用合并检查时省略。 */
   mergeableState: z.string().max(40).optional(),
   checks: z.array(GithubCheckRun).max(500),
@@ -150,6 +158,8 @@ export const PullRequestWatch = z.object({
   /** 已经处理过的最新评审意见 id；省略表示还没建立基线（只看之后的新意见）。 */
   lastCommentId: z.number().int().nonnegative().optional(),
   lastEvaluatedAt: Timestamp.optional(),
+  /** 合并后继续监视的结果提交（例如 main 上的 merge commit）。 */
+  postMergeSha: z.string().min(7).max(64).optional(),
   createdAt: Timestamp,
 })
 export type PullRequestWatch = z.infer<typeof PullRequestWatch>
@@ -195,6 +205,14 @@ export const AutoFixSessionContext = z.object({
 export type AutoFixSessionContext = z.infer<typeof AutoFixSessionContext>
 
 /** 推送/提交被守卫拒绝或失败时的错误码；工具把说明交给模型，界面按当前语言翻译。 */
+export const AutoFixMergeErrorCode = {
+  NotEligible: 'autofix.merge_not_eligible',
+  MergeFailed: 'autofix.merge_failed',
+  AutoMergeFailed: 'autofix.auto_merge_failed',
+} as const
+export type AutoFixMergeErrorCode =
+  (typeof AutoFixMergeErrorCode)[keyof typeof AutoFixMergeErrorCode]
+
 export const AutoFixGitErrorCode = {
   /** 不是自动修复会话，或会话已没有对应的监视。 */
   NotAutoFix: 'autofix.not_auto_fix',

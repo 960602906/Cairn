@@ -66,6 +66,7 @@ describe('openSqliteStorage', () => {
         '0030_memory-completion',
         '0031_memory-search',
         '0032_auto-fix-user-state',
+        '0033_auto-fix-post-merge',
       ],
     })
     storage.close()
@@ -282,6 +283,7 @@ describe('openSqliteStorage', () => {
       '0030_memory-completion',
       '0031_memory-search',
       '0032_auto-fix-user-state',
+      '0033_auto-fix-post-merge',
     ])
     expect(storage.projects.get('p1')?.enableProjectSkills).toBe(true)
     storage.close()

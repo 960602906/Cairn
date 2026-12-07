@@ -10,6 +10,36 @@ const THRESHOLD = 48
 /** 一帧内长高超过这个像素就缓动过去（大约两行）：更小的增长是流式输出，直接贴底。 */
 const SMOOTH_GROWTH = 40
 
+function overflowScrollableY(style: CSSStyleDeclaration): boolean {
+  const oy = style.overflowY
+  return oy === 'auto' || oy === 'scroll' || oy === 'overlay'
+}
+
+/**
+ * 嵌套滚动区（计划任务列表、折叠思考、长 diff 等）里的滚轮会冒泡到对话列；
+ * 只要内层还能在该方向滚动，就不应解除主列贴底。
+ */
+export function wheelConsumedByNestedScroller(
+  event: Pick<WheelEvent, 'target' | 'deltaY'>,
+  boundary: HTMLElement,
+): boolean {
+  let node: Node | null = event.target as Node | null
+  while (node && node !== boundary) {
+    if (node instanceof HTMLElement) {
+      const style = getComputedStyle(node)
+      if (overflowScrollableY(style)) {
+        const maxScroll = node.scrollHeight - node.clientHeight
+        if (maxScroll > 1) {
+          if (event.deltaY < 0 && node.scrollTop > 0) return true
+          if (event.deltaY > 0 && node.scrollTop < maxScroll - 1) return true
+        }
+      }
+    }
+    node = node.parentNode
+  }
+  return false
+}
+
 export interface StickToBottomResult {
   readonly isPinned: boolean
   readonly scrollToBottom: (smooth?: boolean) => void
@@ -98,6 +128,7 @@ export function useStickToBottom(
 
     const onWheel = (event: WheelEvent) => {
       if (event.deltaY >= 0 || !pinned.current) return
+      if (wheelConsumedByNestedScroller(event, el)) return
       // 内容不足一屏时滚轮并不会真的滚动，不应因此解除贴底（否则会冒出一个无处可去的“回到底部”按钮）。
       if (el.scrollHeight - el.clientHeight <= THRESHOLD) return
       // 向上滚动时立即解除贴底，防止流式输出频繁重绘与用户抢滚轮

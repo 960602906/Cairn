@@ -1745,6 +1745,14 @@ export const MainForRenderer = defineSide({
       params: z.object({ paused: z.boolean() }),
       result: AutoFixStatus,
     },
+    'autofix.merge': {
+      params: z.object({ watchId: z.string().min(1).max(64) }),
+      result: AutoFixStatus,
+    },
+    'autofix.enableAutoMerge': {
+      params: z.object({ watchId: z.string().min(1).max(64) }),
+      result: AutoFixStatus,
+    },
     /**
      * 定时任务（ADR-0053）：任务列表、创建、编辑、删除、启停、立即运行与计划预览。
      * 任务或运行状态变化时主进程推送 `schedule.changed`，界面重新读取 `schedule.list`。

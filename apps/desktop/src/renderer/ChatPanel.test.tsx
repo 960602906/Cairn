@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { I18nextProvider } from 'react-i18next'
-import { createSessionView } from '@cairn/core'
+import { createSessionView, reduceSessionEvents } from '@cairn/core'
 import { createI18n, type Locale } from '@cairn/i18n'
 import { RpcError, type EventEnvelope, type SessionSummary } from '@cairn/protocol'
 import type { MainApi } from './api.js'
@@ -662,8 +662,8 @@ describe('ChatPanel', () => {
       }),
     )
     await userEvent.type(screen.getByLabelText('输入消息'), '/delegation{Enter}')
-    expect(screen.getByRole('tab', { name: '子 Agent' }).getAttribute('aria-selected')).toBe('true')
-    expect(screen.getByRole('region', { name: '子 Agent' })).toBeTruthy()
+    expect(screen.getByRole('tab', { name: '委派' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('region', { name: '委派' })).toBeTruthy()
   })
 
   const notesChange = {
@@ -1099,6 +1099,45 @@ describe('ChatPanel', () => {
     expect(button.className).toMatch(/-translate-x-1\/2/)
     expect(button.parentElement?.contains(input())).toBe(true)
     await userEvent.click(button)
+    expect(screen.queryByRole('button', { name: '回到底部' })).toBeNull()
+  })
+
+  it('keeps scroll-to-bottom hidden while wheel-scrolling inside the in-chat task list', () => {
+    const items = Array.from({ length: 10 }, (_, index) => {
+      const status = index < 7 ? 'done' : index === 7 ? 'in_progress' : 'pending'
+      return { itemId: `i${index}`, title: `任务 ${index + 1}`, status }
+    })
+    const view = reduceSessionEvents(createSessionView('s1'), [
+      ev(1, 'tasklist.created', {
+        listId: 'tl1',
+        title: '交互与可访问性修复批次',
+        source: 'ad_hoc',
+        items,
+      }),
+    ])
+    renderActiveChat(() => ({}), view)
+    const scroller = screen
+      .getByRole('list', { name: '消息' })
+      .closest('.overflow-y-auto') as HTMLElement
+    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1200 })
+    Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: 300 })
+    scroller.scrollTop = 900
+    act(() => {
+      scroller.dispatchEvent(new Event('scroll'))
+    })
+
+    const list = within(screen.getByRole('region', { name: '任务进度' })).getByRole('list')
+    list.style.overflowY = 'auto'
+    Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 480 })
+    Object.defineProperty(list, 'clientHeight', { configurable: true, value: 220 })
+    list.scrollTop = 120
+
+    const wheelEvent = new Event('wheel', { bubbles: true }) as WheelEvent
+    Object.defineProperty(wheelEvent, 'deltaY', { value: -40 })
+    Object.defineProperty(wheelEvent, 'target', { value: list })
+    act(() => {
+      scroller.dispatchEvent(wheelEvent)
+    })
     expect(screen.queryByRole('button', { name: '回到底部' })).toBeNull()
   })
 
@@ -3391,9 +3430,9 @@ describe('Composer (M2-04)', () => {
       }),
     )
     await userEvent.type(input(), '/delegation{Enter}')
-    expect(await screen.findByRole('tab', { name: /子 Agent/, selected: true })).toBeTruthy()
+    expect(await screen.findByRole('tab', { name: /委派/, selected: true })).toBeTruthy()
     // 有委派时自动选中最近一条，而不是空白「还没有选择子 Agent」。
-    const panel = screen.getByRole('region', { name: '子 Agent' })
+    const panel = screen.getByRole('region', { name: '委派' })
     expect(panel.textContent).toContain('探索目录树')
     expect(panel.textContent).not.toContain('还没有选择子 Agent')
   })

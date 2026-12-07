@@ -169,7 +169,7 @@ test('并行子运行的委派卡片与子 Agent 对话', async ({ launch, userD
     const composer = window.getByLabel('输入消息')
     await composer.fill('/delegation')
     await composer.press('Enter')
-    const detail = sessionPanel(window).getByRole('region', { name: '子 Agent' })
+    const detail = sessionPanel(window).getByRole('region', { name: '委派' })
     await expect(detail).toBeVisible({ timeout: 15_000 })
     await expect(detail.getByRole('list', { name: '消息' })).toBeVisible({ timeout: 15_000 })
     await expect(detail.getByText('只读检查员').first()).toBeVisible()

@@ -208,11 +208,42 @@ describe('pickAutoFixJob', () => {
       job({ jobId: 'j2', attempt: 2, status: 'pushed' }),
     ]
     expect(pickAutoFixJob(jobs, { watchId: 'w1' })?.jobId).toBe('j2')
-    expect(pickAutoFixJob(jobs, { watchId: 'missing', jobId: 'j1' })?.jobId).toBe('j1')
+    expect(pickAutoFixJob(jobs, { jobId: 'j1' })?.jobId).toBe('j1')
+    expect(pickAutoFixJob(jobs, { watchId: 'missing', jobId: 'j1' })).toBeUndefined()
     expect(pickAutoFixJob(jobs, { jobId: 'j1' })?.jobId).toBe('j1')
     expect(pickAutoFixJob(jobs, { jobId: 'missing', sessionId: 's-fix-2' })?.jobId).toBe('j2')
     expect(pickAutoFixJob(jobs, { jobId: 'missing', sessionId: 'missing' })?.jobId).toBe('j1')
     expect(pickAutoFixJob([], { jobId: 'j1' })).toBeUndefined()
     expect(pickAutoFixJob(jobs)).toBe(jobs[0])
+  })
+
+  it('accepts an explicit job when it belongs to the selected watch', () => {
+    const jobs = [
+      job({ jobId: 'j1', watchId: 'w1', sessionId: 's1', attempt: 1, status: 'running' }),
+    ]
+    expect(pickAutoFixJob(jobs, { watchId: 'w1', jobId: 'j1' })?.jobId).toBe('j1')
+  })
+
+  it('does not reuse another watch job when the selected watch has no attempts', () => {
+    const jobs = [
+      job({
+        jobId: 'j-old',
+        watchId: 'w-old',
+        sessionId: 's-old',
+        status: 'failed',
+        attempt: 1,
+      }),
+      job({ jobId: 'j2', watchId: 'w1', sessionId: 's-fix-2', attempt: 2, status: 'pushed' }),
+    ]
+    expect(
+      pickAutoFixJob(jobs, { watchId: 'w-new', sessionId: 's-old', jobId: 'j-missing' }),
+    ).toBeUndefined()
+    expect(pickAutoFixJob(jobs, { watchId: 'w-new' })).toBeUndefined()
+    expect(pickAutoFixJob(jobs, { watchId: 'w-new', jobId: 'j-old' })).toBeUndefined()
+  })
+
+  it('returns undefined when the watch list is empty', () => {
+    expect(pickAutoFixJob([], { watchId: 'w1' })).toBeUndefined()
+    expect(pickAutoFixJob([], { jobId: 'j1' })).toBeUndefined()
   })
 })

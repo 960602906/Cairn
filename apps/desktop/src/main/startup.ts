@@ -1162,6 +1162,8 @@ const gateway = createRendererGateway({
     removeWatch: (params) => autoFix.removeWatch(params),
     setPaused: (params) => autoFix.setPaused(params),
     watchFromSession: (sessionId, params) => autoFix.watchFromSession(sessionId, params),
+    mergePullRequest: (params) => autoFix.mergePullRequest(params),
+    enableAutoMerge: (params) => autoFix.enableAutoMerge(params),
     subscribe: (listener) => autoFix.subscribe(listener),
   },
   schedule: {

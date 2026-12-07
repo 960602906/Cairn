@@ -1278,18 +1278,26 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
           const s = live()
           const current = s.watches.get(watchId)
           if (!current) throw new StorageError(StorageErrorCode.NotFound, { watchId })
-          const { lastSignature, verifyCommand, triggers, ...rest } = patch
-          const { lastSignature: _previous, verifyCommand: _previousCmd, ...base } = current
+          const { lastSignature, verifyCommand, postMergeSha, triggers, ...rest } = patch
+          const {
+            lastSignature: _previous,
+            verifyCommand: _previousCmd,
+            postMergeSha: _previousPost,
+            ...base
+          } = current
           const keptCmd =
             verifyCommand === null ? undefined : (verifyCommand ?? current.verifyCommand)
           const keptSig =
             lastSignature === null ? undefined : (lastSignature ?? current.lastSignature)
+          const keptPostMerge =
+            postMergeSha === null ? undefined : (postMergeSha ?? current.postMergeSha)
           const next: PullRequestWatchRecord = {
             ...base,
             ...rest,
             ...(triggers === undefined ? {} : { triggers: [...triggers] }),
             ...(keptCmd === undefined ? {} : { verifyCommand: keptCmd }),
             ...(keptSig === undefined ? {} : { lastSignature: keptSig }),
+            ...(keptPostMerge === undefined ? {} : { postMergeSha: keptPostMerge }),
           }
           s.watches.set(watchId, next)
           return copy(next)

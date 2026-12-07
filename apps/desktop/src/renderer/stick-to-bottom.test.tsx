@@ -2,7 +2,7 @@
 import { act, cleanup, render } from '@testing-library/react'
 import { useRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { useStickToBottom } from './stick-to-bottom.js'
+import { useStickToBottom, wheelConsumedByNestedScroller } from './stick-to-bottom.js'
 
 afterEach(() => {
   cleanup()
@@ -32,6 +32,88 @@ function layout(el: HTMLElement, size: { scrollHeight: number; clientHeight: num
   Object.defineProperty(el, 'scrollHeight', { configurable: true, get: () => size.scrollHeight })
   Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => size.clientHeight })
 }
+
+describe('wheelConsumedByNestedScroller', () => {
+  it('returns false when the wheel target is outside the boundary', () => {
+    const boundary = document.createElement('div')
+    const outside = document.createElement('div')
+    document.body.append(boundary, outside)
+    const event = new Event('wheel', { bubbles: true }) as WheelEvent
+    Object.defineProperty(event, 'deltaY', { value: -10 })
+    Object.defineProperty(event, 'target', { value: outside })
+    expect(wheelConsumedByNestedScroller(event, boundary)).toBe(false)
+    boundary.remove()
+    outside.remove()
+  })
+
+  it('returns true when an inner overflow list can still scroll on the wheel axis', () => {
+    const boundary = document.createElement('div')
+    const inner = document.createElement('ol')
+    inner.style.overflowY = 'auto'
+    Object.defineProperty(inner, 'scrollHeight', { configurable: true, value: 400 })
+    Object.defineProperty(inner, 'clientHeight', { configurable: true, value: 120 })
+    inner.scrollTop = 80
+    const label = document.createTextNode('item')
+    inner.append(label)
+    boundary.append(inner)
+    document.body.append(boundary)
+
+    const scrollOnly = document.createElement('div')
+    scrollOnly.style.overflowY = 'scroll'
+    Object.defineProperty(scrollOnly, 'scrollHeight', { configurable: true, value: 320 })
+    Object.defineProperty(scrollOnly, 'clientHeight', { configurable: true, value: 100 })
+    scrollOnly.scrollTop = 50
+    boundary.append(scrollOnly)
+    const onScrollOnly = new Event('wheel', { bubbles: true }) as WheelEvent
+    Object.defineProperty(onScrollOnly, 'deltaY', { value: -10 })
+    Object.defineProperty(onScrollOnly, 'target', { value: scrollOnly })
+    expect(wheelConsumedByNestedScroller(onScrollOnly, boundary)).toBe(true)
+
+    const up = new Event('wheel', { bubbles: true }) as WheelEvent
+    Object.defineProperty(up, 'deltaY', { value: -30 })
+    Object.defineProperty(up, 'target', { value: inner })
+    expect(wheelConsumedByNestedScroller(up, boundary)).toBe(true)
+
+    const onLabel = new Event('wheel', { bubbles: true }) as WheelEvent
+    Object.defineProperty(onLabel, 'deltaY', { value: -30 })
+    Object.defineProperty(onLabel, 'target', { value: label })
+    expect(wheelConsumedByNestedScroller(onLabel, boundary)).toBe(true)
+
+    inner.scrollTop = 0
+    expect(wheelConsumedByNestedScroller(up, boundary)).toBe(false)
+
+    const flat = document.createElement('div')
+    flat.style.overflowY = 'scroll'
+    Object.defineProperty(flat, 'scrollHeight', { configurable: true, value: 100 })
+    Object.defineProperty(flat, 'clientHeight', { configurable: true, value: 100 })
+    boundary.append(flat)
+    const onFlat = new Event('wheel', { bubbles: true }) as WheelEvent
+    Object.defineProperty(onFlat, 'deltaY', { value: -10 })
+    Object.defineProperty(onFlat, 'target', { value: flat })
+    expect(wheelConsumedByNestedScroller(onFlat, boundary)).toBe(false)
+
+    const down = new Event('wheel', { bubbles: true }) as WheelEvent
+    Object.defineProperty(down, 'deltaY', { value: 30 })
+    Object.defineProperty(down, 'target', { value: inner })
+    expect(wheelConsumedByNestedScroller(down, boundary)).toBe(true)
+
+    inner.scrollTop = 280
+    expect(wheelConsumedByNestedScroller(down, boundary)).toBe(false)
+
+    const overlay = document.createElement('div')
+    overlay.style.overflowY = 'overlay'
+    Object.defineProperty(overlay, 'scrollHeight', { configurable: true, value: 300 })
+    Object.defineProperty(overlay, 'clientHeight', { configurable: true, value: 100 })
+    overlay.scrollTop = 50
+    boundary.append(overlay)
+    const onOverlay = new Event('wheel', { bubbles: true }) as WheelEvent
+    Object.defineProperty(onOverlay, 'deltaY', { value: -10 })
+    Object.defineProperty(onOverlay, 'target', { value: overlay })
+    expect(wheelConsumedByNestedScroller(onOverlay, boundary)).toBe(true)
+
+    boundary.remove()
+  })
+})
 
 describe('useStickToBottom', () => {
   it('follows growing content while at the bottom, not after scrolling up', async () => {
@@ -64,8 +146,14 @@ describe('useStickToBottom', () => {
       grow(1000)
       // 一次长了一大块：缓动过去，而不是瞬移
       expect(el.scrollTop).toBe(0)
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 32))
+      })
+      // 缓动途中用户把滚动条往回拖，应立刻停止跟随。
+      el.scrollTop = 0
+      el.dispatchEvent(new Event('scroll'))
       await settle()
-      expect(el.scrollTop).toBe(1000)
+      expect(el.scrollTop).toBeLessThan(1000)
 
       // 往上翻看：内容再变高也不动
       el.scrollTop = 200
@@ -88,6 +176,152 @@ describe('useStickToBottom', () => {
     } finally {
       if (original) Object.defineProperty(proto, 'scrollHeight', original)
       else delete (proto as { scrollHeight?: number }).scrollHeight
+    }
+  })
+
+  it('uses immediate scroll for small growth increments while pinned', () => {
+    const callbacks: (() => void)[] = []
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(cb: () => void) {
+          callbacks.push(cb)
+        }
+        observe() {}
+        disconnect() {}
+      },
+    )
+    const size = { scrollHeight: 500, clientHeight: 300 }
+    const proto = HTMLElement.prototype
+    const original = Object.getOwnPropertyDescriptor(proto, 'scrollHeight')
+    Object.defineProperty(proto, 'scrollHeight', {
+      configurable: true,
+      get: () => size.scrollHeight,
+    })
+    try {
+      const { getByTestId } = render(<Harness id="small-growth" />)
+      const el = getByTestId('scroller')
+      layout(el, size)
+      el.scrollTop = 200
+      act(() => {
+        size.scrollHeight = 515
+        callbacks.at(-1)!()
+      })
+      expect(el.scrollTop).toBe(515)
+    } finally {
+      if (original) Object.defineProperty(proto, 'scrollHeight', original)
+      else delete (proto as { scrollHeight?: number }).scrollHeight
+    }
+  })
+
+  it('re-pins when content shrinks to fit after the user scrolled away', () => {
+    const callbacks: (() => void)[] = []
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(cb: () => void) {
+          callbacks.push(cb)
+        }
+        observe() {}
+        disconnect() {}
+      },
+    )
+    let pinned: boolean | undefined
+    const Capture = () => {
+      const scroller = useRef<HTMLDivElement>(null)
+      const content = useRef<HTMLDivElement>(null)
+      const { isPinned } = useStickToBottom(scroller, content, 'shrink')
+      pinned = isPinned
+      return (
+        <div data-testid="scroller" ref={scroller} style={{ overflow: 'auto', height: 300 }}>
+          <div ref={content} />
+        </div>
+      )
+    }
+    const size = { scrollHeight: 800, clientHeight: 300 }
+    const { getByTestId } = render(<Capture />)
+    const el = getByTestId('scroller')
+    layout(el, size)
+    el.scrollTop = 400
+    act(() => el.dispatchEvent(new Event('scroll')))
+    expect(pinned).toBe(false)
+    act(() => {
+      size.scrollHeight = 200
+      callbacks.at(-1)!()
+    })
+    expect(pinned).toBe(true)
+  })
+
+  it('stays pinned when wheel scrolls up inside a nested scrollable list', () => {
+    const callbacks: (() => void)[] = []
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(cb: () => void) {
+          callbacks.push(cb)
+        }
+        observe() {}
+        disconnect() {}
+      },
+    )
+    let pinned: boolean | undefined
+    const Capture = () => {
+      const scroller = useRef<HTMLDivElement>(null)
+      const content = useRef<HTMLDivElement>(null)
+      const list = useRef<HTMLOListElement>(null)
+      pinned = useStickToBottom(scroller, content, 'a').isPinned
+      return (
+        <div data-testid="scroller" ref={scroller}>
+          <div ref={content}>
+            <ol data-testid="list" ref={list} style={{ overflowY: 'auto', maxHeight: 128 }}>
+              <li>one</li>
+              <li>two</li>
+            </ol>
+          </div>
+        </div>
+      )
+    }
+    const size = { scrollHeight: 1000, clientHeight: 300 }
+    const proto = HTMLElement.prototype
+    const original = Object.getOwnPropertyDescriptor(proto, 'scrollHeight')
+    Object.defineProperty(proto, 'scrollHeight', {
+      configurable: true,
+      get() {
+        return (this as HTMLElement).dataset.nested === '1' ? 400 : size.scrollHeight
+      },
+    })
+    Object.defineProperty(proto, 'clientHeight', {
+      configurable: true,
+      get() {
+        return (this as HTMLElement).dataset.nested === '1' ? 120 : size.clientHeight
+      },
+    })
+    try {
+      const { getByTestId } = render(<Capture />)
+      const el = getByTestId('scroller')
+      const list = getByTestId('list')
+      list.dataset.nested = '1'
+      layout(el, size)
+      el.scrollTop = 700
+      list.scrollTop = 160
+
+      const wheelEvent = new Event('wheel', { bubbles: true }) as WheelEvent
+      Object.defineProperty(wheelEvent, 'deltaY', { value: -50 })
+      Object.defineProperty(wheelEvent, 'target', { value: list })
+      act(() => {
+        el.dispatchEvent(wheelEvent)
+      })
+      expect(pinned).toBe(true)
+
+      list.scrollTop = 0
+      act(() => {
+        el.dispatchEvent(wheelEvent)
+      })
+      expect(pinned).toBe(false)
+    } finally {
+      if (original) Object.defineProperty(proto, 'scrollHeight', original)
+      else delete (proto as { scrollHeight?: number }).scrollHeight
+      delete (proto as { clientHeight?: number }).clientHeight
     }
   })
 

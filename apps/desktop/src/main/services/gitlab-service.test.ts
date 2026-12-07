@@ -323,5 +323,12 @@ describe('gitlab service', () => {
     await expect(more.pullRequest({ repo: 'a/b', number: 500 })).rejects.toMatchObject({
       code: 'github.network',
     })
+    await expect(more.commitCheckRuns({ repo: 'a/b', sha: 'abc11' })).resolves.toEqual([])
+    await expect(more.mergePullRequest({ repo: 'a/b', number: 9 })).rejects.toMatchObject({
+      code: 'github.invalid_response',
+    })
+    await expect(more.enablePullRequestAutoMerge({ repo: 'a/b', number: 9 })).rejects.toMatchObject(
+      { code: 'github.invalid_response' },
+    )
   })
 })

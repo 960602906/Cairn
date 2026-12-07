@@ -141,6 +141,63 @@ describe('MessageStream compact delegation', () => {
     expect(screen.queryByRole('button', { name: '思考过程' })).toBeNull()
   })
 
+  it('renders the compact card before the activity group when other tools are folded', () => {
+    const view = {
+      ...createSessionView('s1'),
+      runs: { r1: { runId: 'r1', agent: agent('builtin.coder', 1) } },
+      messages: [
+        user('u1', 'r1', 't1', 1),
+        assistant('a1', 'r1', 't1', 2, {
+          toolCalls: [
+            {
+              id: 'tc-read',
+              name: 'read_file',
+              input: { path: 'README.md' },
+            },
+            {
+              id: 'tc1',
+              name: 'delegate',
+              input: { agent: 'builtin.explorer', task: '梳理项目架构与主要模块' },
+            },
+          ],
+        }),
+      ],
+      tools: {
+        'tc-read': {
+          toolCallId: 'tc-read',
+          name: 'read_file',
+          status: 'completed',
+          input: { path: 'README.md' },
+        },
+        tc1: {
+          toolCallId: 'tc1',
+          name: 'delegate',
+          status: 'running',
+          input: { agent: 'builtin.explorer', task: '梳理项目架构与主要模块' },
+        },
+      },
+      delegations: [
+        {
+          childRunId: 'child1',
+          parentRunId: 'r1',
+          agent: agent('builtin.explorer', 1),
+          task: '梳理项目架构与主要模块',
+          workspace: 'shared',
+          workspacePath: undefined,
+          budget: undefined,
+          turnId: 't1',
+          createdAt: 1,
+          completed: undefined,
+        },
+      ],
+    } as unknown as SessionView
+    const { container } = renderStream(view)
+    const card = screen.getByTestId('compact-delegation-card')
+    const activity = container.querySelector('[data-activity-group]')
+    expect(activity).toBeTruthy()
+    expect(card.compareDocumentPosition(activity!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('opens the child run via onOpenRun when the compact card is clicked', async () => {
     const onOpenRun = vi.fn()
     const view = {
