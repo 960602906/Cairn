@@ -30,6 +30,7 @@ import {
   type AgentTeamVersionRecord,
   type AgentVersionRecord,
   type AddRunSnapshotInput,
+  type AutoFixDismissalRecord,
   type AutoFixJobRecord,
   type CreateAutoFixJobInput,
   type CreateWatchInput,
@@ -98,6 +99,10 @@ interface State {
   commandOutputs: Map<string, BackgroundCommandOutput>
   watches: Map<string, PullRequestWatchRecord>
   autoFixJobs: Map<string, AutoFixJobRecord>
+  /** 用户暂停自动修复（持久化：重启后仍然暂停）。 */
+  autoFixPaused: boolean
+  /** 用户主动停止的监视；键为自动修复服务生成的 dismissal key。 */
+  autoFixDismissals: Map<string, AutoFixDismissalRecord>
   scheduledTasks: Map<string, ScheduledTaskRecord>
   scheduledTaskRuns: Map<string, ScheduledTaskRunRecord>
 }
@@ -128,6 +133,8 @@ function cloneState(state: State): State {
     commandOutputs: new Map(state.commandOutputs),
     watches: new Map(state.watches),
     autoFixJobs: new Map(state.autoFixJobs),
+    autoFixPaused: state.autoFixPaused,
+    autoFixDismissals: new Map(state.autoFixDismissals),
     scheduledTasks: new Map(state.scheduledTasks),
     scheduledTaskRuns: new Map(state.scheduledTaskRuns),
   }
@@ -192,6 +199,8 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
     commandOutputs: new Map(),
     watches: new Map(),
     autoFixJobs: new Map(),
+    autoFixPaused: false,
+    autoFixDismissals: new Map(),
     scheduledTasks: new Map(),
     scheduledTaskRuns: new Map(),
   }
@@ -1196,6 +1205,23 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
     },
 
     autoFix: {
+      paused: () => live().autoFixPaused,
+      setPaused(paused) {
+        live().autoFixPaused = paused
+      },
+      dismissals: {
+        list: () =>
+          [...live().autoFixDismissals.values()]
+            .sort((a, b) => a.dismissedAt - b.dismissedAt || a.key.localeCompare(b.key))
+            .map(copy),
+        has: (key) => live().autoFixDismissals.has(key),
+        add(key) {
+          live().autoFixDismissals.set(key, { key, dismissedAt: now() })
+        },
+        remove(key) {
+          live().autoFixDismissals.delete(key)
+        },
+      },
       watches: {
         list: () =>
           [...live().watches.values()]

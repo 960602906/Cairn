@@ -871,6 +871,12 @@ export interface PullRequestWatchRecord {
   readonly createdAt: number
 }
 
+/** 用户主动停止的监视：后台自动发现按这个键跳过。 */
+export interface AutoFixDismissalRecord {
+  readonly key: string
+  readonly dismissedAt: number
+}
+
 export interface CreateWatchInput {
   readonly watchId: string
   readonly repo: string
@@ -936,6 +942,20 @@ export interface UpdateAutoFixJobInput {
 }
 
 export interface AutoFixStore {
+  /** 用户是否暂停了全部监视；持久化，重启后保持。 */
+  paused(): boolean
+  setPaused(paused: boolean): void
+  /**
+   * 用户主动停止的监视（PR 或分支）：后台自动发现不能把它们再加回来。
+   * 键由自动修复服务生成，例如 `pull:owner/name#12`、`branch:/path\0feature/x`。
+   */
+  readonly dismissals: {
+    list(): AutoFixDismissalRecord[]
+    has(key: string): boolean
+    /** 重复添加时刷新时间。 */
+    add(key: string): void
+    remove(key: string): void
+  }
   readonly watches: {
     /** 按创建顺序。 */
     list(): PullRequestWatchRecord[]

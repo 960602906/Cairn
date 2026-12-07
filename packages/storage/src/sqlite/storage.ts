@@ -39,6 +39,7 @@ import {
   type AgentTeamVersionRecord,
   type AgentVersionRecord,
   type AutoFixJobRecord,
+  type AutoFixDismissalRecord,
   type AutoFixTrigger,
   type CreateAutoFixJobInput,
   type CreateWatchInput,
@@ -2274,6 +2275,41 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
     },
 
     autoFix: {
+      paused: () => {
+        const row = db
+          .prepare<[], { paused: number }>('SELECT paused FROM auto_fix_state WHERE id = 1')
+          .get()
+        return row?.paused === 1
+      },
+      setPaused(paused) {
+        db.prepare(
+          `INSERT INTO auto_fix_state (id, paused) VALUES (1, ?)
+           ON CONFLICT(id) DO UPDATE SET paused = excluded.paused`,
+        ).run(paused ? 1 : 0)
+      },
+      dismissals: {
+        list: () =>
+          db
+            .prepare<[], { key: string; dismissed_at: number }>(
+              'SELECT key, dismissed_at FROM auto_fix_dismissals ORDER BY dismissed_at, key',
+            )
+            .all()
+            .map((row): AutoFixDismissalRecord => ({
+              key: row.key,
+              dismissedAt: row.dismissed_at,
+            })),
+        has: (key) =>
+          db.prepare('SELECT 1 FROM auto_fix_dismissals WHERE key = ?').get(key) !== undefined,
+        add(key) {
+          db.prepare(
+            `INSERT INTO auto_fix_dismissals (key, dismissed_at) VALUES (?, ?)
+             ON CONFLICT(key) DO UPDATE SET dismissed_at = excluded.dismissed_at`,
+          ).run(key, now())
+        },
+        remove(key) {
+          db.prepare('DELETE FROM auto_fix_dismissals WHERE key = ?').run(key)
+        },
+      },
       watches: {
         list: () =>
           db

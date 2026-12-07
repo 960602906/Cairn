@@ -2339,6 +2339,31 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
         ...extra,
       })
 
+      it('persists the paused flag and dismissed watches', () => {
+        expect(storage.autoFix.paused()).toBe(false)
+        storage.autoFix.setPaused(true)
+        expect(storage.autoFix.paused()).toBe(true)
+        storage.autoFix.setPaused(false)
+        expect(storage.autoFix.paused()).toBe(false)
+
+        expect(storage.autoFix.dismissals.list()).toEqual([])
+        storage.autoFix.dismissals.add('pull:o/r#12')
+        clock = 200
+        storage.autoFix.dismissals.add('branch:/work/demo\0feat')
+        expect(storage.autoFix.dismissals.has('pull:o/r#12')).toBe(true)
+        expect(storage.autoFix.dismissals.has('branch:/work/demo\0feat')).toBe(true)
+        expect(storage.autoFix.dismissals.has('pull:o/r#13')).toBe(false)
+        expect(storage.autoFix.dismissals.list()).toEqual([
+          { key: 'pull:o/r#12', dismissedAt: 100 },
+          { key: 'branch:/work/demo\0feat', dismissedAt: 200 },
+        ])
+
+        storage.autoFix.dismissals.add('pull:o/r#12')
+        expect(storage.autoFix.dismissals.list()).toHaveLength(2)
+        storage.autoFix.dismissals.remove('pull:o/r#12')
+        expect(storage.autoFix.dismissals.has('pull:o/r#12')).toBe(false)
+      })
+
       it('creates a watch with defaults and applies partial updates', () => {
         const created = storage.autoFix.watches.create(watch('w1'))
         expect(created).toMatchObject({
