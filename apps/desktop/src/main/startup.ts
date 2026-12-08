@@ -137,6 +137,7 @@ import { createAppInfoCommands } from './services/app-info-service.js'
 import { readLicenseNotices } from './services/licenses-service.js'
 import { createGitLocator, gitRuntimeInfo } from './services/git-locator.js'
 import { isTracing, mark } from './startup-trace.js'
+import { installRuntimeProbe, logRuntimeSnapshot } from './runtime-metrics.js'
 import { HOST_LOGS_DIR_ENV, hostEnvironment } from '../shared/host-trace.js'
 import { nodeLogFileSystem } from '../shared/log-file-system.js'
 import { checkBundledSearch } from './smoke-search.js'
@@ -1403,6 +1404,8 @@ async function smokeCredentials(): Promise<CredentialCheck> {
 }
 
 mark('services_ready')
+// trace 模式下允许 `kill -USR2 <pid>` 按需采样；不开 trace 时不注册任何监听。
+if (isTracing()) installRuntimeProbe()
 
 void app.whenReady().then(() => {
   mark('when_ready')
@@ -1417,10 +1420,12 @@ void app.whenReady().then(() => {
   mark('window_created')
   window.webContents.once('did-finish-load', () => {
     mark('did_finish_load')
+    if (isTracing()) logRuntimeSnapshot('renderer_loaded')
     void markRendererReady(window)
   })
   window.once('ready-to-show', () => {
     mark('window_shown')
+    if (isTracing()) logRuntimeSnapshot('window_shown')
     // 清扫只和首屏抢磁盘，不参与首屏；窗口显示后再做。
     setTimeout(() => void workspaces.sweep().catch(reportError), 0)
   })
