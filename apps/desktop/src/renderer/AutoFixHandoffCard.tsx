@@ -57,7 +57,11 @@ export function AutoFixHandoffCard({
   const statusView = autoFixStatusView(watch, latestJob, autofix?.paused === true)
   const status = statusView.status
   const title =
-    watch !== undefined ? watchTitle(watch, handoff.key) : `${handoff.repo}#${handoff.prNumber}`
+    watch !== undefined
+      ? watchTitle(watch, handoff.key)
+      : Number.isFinite(handoff.prNumber)
+        ? `${handoff.repo}#${handoff.prNumber}`
+        : handoff.repo
   const showSpinner =
     status === 'watching' || status === 'queued' || status === 'running' || status === 'pushed'
   const open = () => onOpen(autoFixHandoffOpenTarget(handoff, autofix, projectPath))

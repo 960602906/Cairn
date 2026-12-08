@@ -162,6 +162,36 @@ describe('runTeamPipeline（M7-08）', () => {
       summary: 'All pipeline stages completed.',
     })
   })
+
+  it('并行阶段先完成者立即触发 onStage，无需等待同波次较慢阶段', async () => {
+    const events: string[] = []
+    let releaseSlow!: () => void
+    const slowGate = new Promise<void>((resolve) => {
+      releaseSlow = resolve
+    })
+    const pending = runTeamPipeline({
+      stages: [stage('fast'), stage('slow')],
+      maxParallel: 2,
+      runStage: async ({ stage: current }) => {
+        if (current.stage === 'slow') await slowGate
+        return {
+          stage: current.stage,
+          runId: `run-${current.stage}`,
+          status: 'completed',
+          summary: `${current.stage} done`,
+        }
+      },
+      onStage: (outcome) => {
+        events.push(outcome.stage)
+      },
+    })
+    await vi.waitFor(() => {
+      expect(events).toEqual(['fast'])
+    })
+    releaseSlow()
+    await pending
+    expect(events).toEqual(['fast', 'slow'])
+  })
 })
 
 describe('run_pipeline 输入与校验（M7-08）', () => {

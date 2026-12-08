@@ -253,8 +253,20 @@ export function applyTeamToAgentDefinition(
     Object.entries(team.delegation ?? {}).filter(([, value]) => value !== undefined),
   )
   const policy = resolveDelegationPolicy({ ...definition.delegation, ...overrides })
+  // 未显式覆写 allowedAgents 时，把团队成员与编排角色自动纳入可委派名单，避免自定义成员运行时被拒。
+  const allowedAgents =
+    team.delegation?.allowedAgents !== undefined
+      ? policy.allowedAgents
+      : [
+          ...new Set([
+            ...policy.allowedAgents,
+            ...team.members,
+            ...(team.reviewLoop ? [team.reviewLoop.maker, team.reviewLoop.checker] : []),
+            ...(team.pipeline ? team.pipeline.map((stage) => stage.agent) : []),
+          ]),
+        ].filter((id) => id !== team.coordinator)
   // 团队会话要求主控可委派；模板的 `delegation` 仍是部分覆盖，省略字段沿用主控策略。
-  const delegation = { ...policy, enabled: true }
+  const delegation = { ...policy, allowedAgents, enabled: true }
   const brief = teamBrief(team)
   const instructions = definition.instructions.trim()
   return {

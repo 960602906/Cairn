@@ -515,24 +515,37 @@ export function Composer({
     }
     const draft = text
     const pendingAttachments = draftState.current.attachments
-    const restore = () => setText((current) => (current === '' ? draft : current))
+    const restore = () => {
+      setText((current) => (current === '' ? draft : current))
+      setAttachments((current) => (current.length === 0 ? pendingAttachments : current))
+    }
     setDismissedDraft(null)
     setText('')
-    if (command.kind === 'skill') {
-      if (args !== '') recordHistory(`/${command.name} ${args}`)
+    const sendCommandPrompt = async (
+      historyEntry: string,
+      deliver: () => Promise<boolean>,
+    ): Promise<void> => {
+      if (historyEntry !== '') recordHistory(historyEntry)
+      setAttachments([])
       setSending(true)
       onPromptSent?.()
-      const sent = await sendPrompt(args, planMode ? 'plan' : 'normal', {
-        ...referencesOf(args),
-        skills: [command.name],
-        attachments: pendingAttachments,
-      })
+      const sent = await deliver()
       setSending(false)
       if (sent) {
         setPlanMode(false)
         setGoalMode(false)
+      } else {
+        restore()
       }
-      if (!sent) restore()
+    }
+    if (command.kind === 'skill') {
+      await sendCommandPrompt(args === '' ? '' : `/${command.name} ${args}`, () =>
+        sendPrompt(args, planMode ? 'plan' : 'normal', {
+          ...referencesOf(args),
+          skills: [command.name],
+          attachments: pendingAttachments,
+        }),
+      )
       textarea.current?.focus()
       return
     }
@@ -542,19 +555,12 @@ export function Composer({
         if (args === '') {
           setPlanMode((on) => !on)
         } else {
-          recordHistory(`/plan ${args}`)
-          setSending(true)
-          onPromptSent?.()
-          const sent = await sendPrompt(args, 'plan', {
-            ...referencesOf(args),
-            attachments: pendingAttachments,
-          })
-          setSending(false)
-          if (sent) {
-            setPlanMode(false)
-            setGoalMode(false)
-          }
-          if (!sent) restore()
+          await sendCommandPrompt(`/plan ${args}`, () =>
+            sendPrompt(args, 'plan', {
+              ...referencesOf(args),
+              attachments: pendingAttachments,
+            }),
+          )
         }
         break
       case 'goal': {
@@ -563,16 +569,9 @@ export function Composer({
           setGoalMode((on) => !on)
           break
         }
-        recordHistory(`/goal ${action.prompt}`)
-        setSending(true)
-        onPromptSent?.()
-        const sent = await sendGoalPrompt(action.prompt, pendingAttachments)
-        setSending(false)
-        if (sent) {
-          setPlanMode(false)
-          setGoalMode(false)
-        }
-        if (!sent) restore()
+        await sendCommandPrompt(`/goal ${action.prompt}`, () =>
+          sendGoalPrompt(action.prompt, pendingAttachments),
+        )
         break
       }
       case 'model': {

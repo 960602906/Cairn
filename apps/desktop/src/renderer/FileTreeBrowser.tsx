@@ -160,10 +160,15 @@ export function FileTreeBrowser({
     if (!expanded.has(entry.path)) void load(entry.path)
   }
 
-  const refresh = () => {
+  const refreshDirs = async (dirs: ReadonlySet<string>) => {
     setChildren({})
-    void load('', true)
-    for (const dir of expanded) if (dir !== '') void load(dir, true)
+    const loads = [load('', true)]
+    for (const dir of dirs) if (dir !== '') loads.push(load(dir, true))
+    await Promise.all(loads)
+  }
+
+  const refresh = () => {
+    void refreshDirs(expanded)
   }
 
   const runAction = async (action: () => Promise<unknown>) => {
@@ -204,8 +209,22 @@ export function FileTreeBrowser({
         to,
       })
       onFileRenamed?.(renameTarget.path, to)
+      let nextExpanded = expanded
+      if (renameTarget.kind === 'dir') {
+        const prefix = `${renameTarget.path}/`
+        nextExpanded = new Set(
+          [...expanded].map((dir) =>
+            dir === renameTarget.path
+              ? to
+              : dir.startsWith(prefix)
+                ? `${to}/${dir.slice(prefix.length)}`
+                : dir,
+          ),
+        )
+        setExpanded(nextExpanded)
+      }
       setRenameTarget(null)
-      await refresh()
+      await refreshDirs(nextExpanded)
       setSelected(to)
     })
   }
@@ -218,8 +237,13 @@ export function FileTreeBrowser({
         path: deleteTarget.path,
       })
       onFileDeleted?.(deleteTarget.path)
+      const prefix = `${deleteTarget.path}/`
+      const nextExpanded = new Set(
+        [...expanded].filter((dir) => dir !== deleteTarget.path && !dir.startsWith(prefix)),
+      )
+      setExpanded(nextExpanded)
       setDeleteTarget(null)
-      await refresh()
+      await refreshDirs(nextExpanded)
     })
   }
 

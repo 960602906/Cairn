@@ -374,6 +374,15 @@ describe('团队模板的定义合并（M7-09）', () => {
     expect(merged.delegation).toEqual({ ...BUILTIN_CODER.delegation, enabled: true })
   })
 
+  it('未显式指定 allowedAgents 时把团队成员与编排角色合并进可委派名单', () => {
+    const merged = applyTeamToAgentDefinition(BUILTIN_CODER, {
+      ...delegateTeam,
+      members: [BUILTIN_EXPLORER.id, 'user.custom-specialist'],
+    })
+    expect(merged.delegation?.allowedAgents).toContain('user.custom-specialist')
+    expect(merged.delegation?.allowedAgents).not.toContain(BUILTIN_CODER.id)
+  })
+
   it('非主控 Agent 不合并团队说明，避免成员去调编排工具', () => {
     const merged = applyTeamToAgentDefinition(BUILTIN_EXPLORER, {
       ...delegateTeam,
