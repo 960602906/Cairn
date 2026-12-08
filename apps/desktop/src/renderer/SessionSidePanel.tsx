@@ -480,9 +480,10 @@ export function SessionSidePanel({
               onOpenArtifacts={() => openFromHome('artifacts')}
               onOpenGit={() => openFromHome('git')}
               onOpenBackground={() => openFromHome('background')}
+              onOpenTerminal={() => openFromHome('terminal')}
             />
           )}
-          {panel !== 'home' && !isFileTab(panel) && panel !== 'files' && (
+          {panel !== 'home' && !isFileTab(panel) && panel !== 'files' && panel !== 'terminal' && (
             <SessionPanelContent
               panel={panel}
               sessionId={sessionId}
@@ -544,6 +545,25 @@ export function SessionSidePanel({
                 selectedChangeSetSessionId={selectedChangeSetSessionId}
                 structuredPayload={structuredPayload}
                 onOpenPanel={onOpenPanel}
+                {...(onSelectChangeSet === undefined ? {} : { onSelectChangeSet })}
+              />
+            </div>
+          )}
+          {tabs.includes('terminal') && (
+            <div hidden={panel !== 'terminal'} className="h-full min-h-0">
+              <SessionPanelContent
+                panel="terminal"
+                sessionId={sessionId}
+                view={view}
+                status={status}
+                active={open && panel === 'terminal'}
+                selectedPlanId={selectedPlanId}
+                selectedChangeSetId={selectedChangeSetId}
+                selectedRunId={selectedRunId}
+                selectedChangeSetSessionId={selectedChangeSetSessionId}
+                structuredPayload={structuredPayload}
+                onOpenPanel={onOpenPanel}
+                onClosePanel={() => closeTab('terminal')}
                 {...(onSelectChangeSet === undefined ? {} : { onSelectChangeSet })}
               />
             </div>

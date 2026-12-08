@@ -345,6 +345,7 @@ describe('ChatPanel', () => {
       '产物',
       'Git',
       '后台',
+      '终端',
       '记忆',
     ])
     expect(screen.queryByRole('menuitem', { name: '改动' })).toBeNull()
@@ -368,6 +369,13 @@ describe('ChatPanel', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '关闭文件树' }))
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(tabNames()).toEqual(['首页'])
+
+    // 从「+」菜单打开终端再关闭，覆盖终端标签关闭分支
+    await userEvent.click(screen.getByRole('button', { name: '打开其他面板' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: '终端' }))
+    expect(tabNames()).toEqual(['首页', '终端'])
+    await userEvent.click(screen.getByRole('button', { name: '关闭终端' }))
     expect(tabNames()).toEqual(['首页'])
     expect(screen.getByRole('tab', { name: '首页' }).getAttribute('aria-selected')).toBe('true')
     expect(within(panel).getByText('工作台')).toBeTruthy()

@@ -3,7 +3,14 @@
  *
  * 上下文用量已移到输入框的圆环弹层，检查器和运行统计卡片不再占用右栏。
  */
-import { Activity, ChevronRight, FileStack, FolderTree, GitBranch } from 'lucide-react'
+import {
+  Activity,
+  ChevronRight,
+  FileStack,
+  FolderTree,
+  GitBranch,
+  SquareTerminal,
+} from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SessionView } from '@cairn/core'
@@ -77,6 +84,7 @@ export function SessionHome({
   onOpenArtifacts,
   onOpenGit,
   onOpenBackground,
+  onOpenTerminal,
 }: {
   readonly view: SessionView | undefined
   readonly sessionId?: string
@@ -84,6 +92,7 @@ export function SessionHome({
   readonly onOpenArtifacts?: () => void
   readonly onOpenGit?: () => void
   readonly onOpenBackground?: () => void
+  readonly onOpenTerminal?: () => void
 }) {
   const { t } = useTranslation('session')
   const { t: tc } = useTranslation()
@@ -327,6 +336,14 @@ export function SessionHome({
                 title={t('sidePanel.git')}
                 onClick={onOpenGit}
                 subtitle={gitSubtitle}
+              />
+            )}
+            {onOpenTerminal !== undefined && (
+              <ToolRow
+                icon={<SquareTerminal />}
+                title={t('sidePanel.terminal')}
+                onClick={onOpenTerminal}
+                subtitle={<span className="text-faint">{t('sidePanel.home.terminalHint')}</span>}
               />
             )}
           </div>

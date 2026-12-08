@@ -1,6 +1,14 @@
 import type { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { FuseState, FuseV1Options } from '@electron/fuses'
@@ -108,6 +116,7 @@ async function fixture(options: FixtureOptions = {}): Promise<Fixture> {
       path.join(unpacked, 'node_modules/@koromix/koffi-win32-x64/win32_x64/koffi.node'),
       'koffi',
     )
+    write(path.join(unpacked, 'node_modules/node-pty/prebuilds/win32-x64/pty.node'), 'pty')
   }
   for (const [relative, content] of Object.entries(options.extraUnpacked ?? {})) {
     write(path.join(unpacked, relative), content)
@@ -170,6 +179,10 @@ async function macFixture(): Promise<MacFixture> {
     path.join(unpacked, 'node_modules/@koromix/koffi-darwin-arm64/darwin_arm64/koffi.node'),
     'koffi',
   )
+  write(path.join(unpacked, 'node_modules/node-pty/prebuilds/darwin-arm64/pty.node'), 'pty')
+  const macHelper = path.join(unpacked, 'node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper')
+  write(macHelper, 'helper')
+  chmodSync(macHelper, 0o755)
   write(path.join(root, 'desktop/package.json'), JSON.stringify({ version: '0.1.0' }))
   const runner = vi.fn((command: string) => ({
     status: 0,
@@ -200,6 +213,19 @@ async function linuxFixture(): Promise<Fixture> {
   )
   // Linux 沙箱包装器（ADR-0054）：打包产物必须包含可运行的 helper
   write(path.join(directory, 'resources/app.asar.unpacked/out/bin/cairn-linux-sandbox'), 'ELF')
+  write(
+    path.join(
+      directory,
+      'resources/app.asar.unpacked/node_modules/node-pty/build/Release/pty.node',
+    ),
+    'pty',
+  )
+  const linuxHelper = path.join(
+    directory,
+    'resources/app.asar.unpacked/node_modules/node-pty/build/Release/spawn-helper',
+  )
+  write(linuxHelper, 'helper')
+  chmodSync(linuxHelper, 0o755)
   return {
     ...app,
     directory,
@@ -646,10 +672,53 @@ describe('verifyPackage', () => {
       expect.arrayContaining([
         'asarUnpack is missing ripgrep',
         'asarUnpack is missing better-sqlite3 native module',
+        'asarUnpack is missing node-pty native module',
         'asarUnpack is missing koffi native module',
         'asarUnpack is missing node_modules/koffi/src/koffi/index.js',
       ]),
     )
+  })
+
+  it.skipIf(process.platform === 'win32')(
+    'rejects non-executable node-pty spawn-helper on macOS',
+    async () => {
+      const app = await macFixture()
+      const helper = path.join(
+        app.outputDir,
+        'mac-arm64/Cairn.app/Contents/Resources/app.asar.unpacked/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper',
+      )
+      chmodSync(helper, 0o644)
+      const problems = await verifyPackage({
+        desktopRoot: app.desktopRoot,
+        outputDir: app.outputDir,
+        target: 'mac',
+        platform: 'darwin',
+        arch: 'arm64',
+        runner: app.runner,
+        readFuses: async () => [],
+      })
+      expect(problems).toContain(`node-pty spawn-helper is not executable: ${helper}`)
+    },
+  )
+
+  it('reports missing node-pty spawn-helper on macOS', async () => {
+    const app = await macFixture()
+    rmSync(
+      path.join(
+        app.outputDir,
+        'mac-arm64/Cairn.app/Contents/Resources/app.asar.unpacked/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper',
+      ),
+    )
+    const problems = await verifyPackage({
+      desktopRoot: app.desktopRoot,
+      outputDir: app.outputDir,
+      target: 'mac',
+      platform: 'darwin',
+      arch: 'arm64',
+      runner: app.runner,
+      readFuses: async () => [],
+    })
+    expect(problems).toContain('asarUnpack is missing node-pty spawn-helper')
   })
 
   it('reports ripgrep and native module execution failures', async () => {
@@ -854,7 +923,7 @@ describe('verifyPackage', () => {
       const hash = createHash('sha256').update(readFileSync(file)).digest('hex')
       write(`${file}.sha256`, `${hash}  ${path.basename(file)}\n`)
     }
-    const verify = () =>
+    const verify = (minimumInstallerBytes = 0) =>
       verifyPackage({
         desktopRoot: app.desktopRoot,
         outputDir: app.outputDir,
@@ -863,7 +932,7 @@ describe('verifyPackage', () => {
         runner: successfulRunner(),
         readFuses: async () => [],
         target: 'linux',
-        minimumInstallerBytes: 0,
+        minimumInstallerBytes,
       })
     await expect(verify()).resolves.toEqual([])
 
@@ -873,6 +942,35 @@ describe('verifyPackage', () => {
     )
     rmSync(`${files[0]}.sha256`)
     await expect(verify()).resolves.toContain(`missing Linux AppImage checksum: ${files[0]}.sha256`)
+    await expect(verify(10_000)).resolves.toContain(
+      'Linux AppImage is unexpectedly small: Cairn-0.1.0-x64.AppImage',
+    )
+  })
+
+  it('reports a bundled Linux sandbox helper that cannot probe', async () => {
+    const app = await linuxFixture()
+    const base = successfulRunner()
+    const runner = vi.fn((command: string, args: string[], options: unknown) =>
+      /cairn-linux-sandbox$/.test(command)
+        ? {
+            status: 1,
+            signal: null,
+            output: [],
+            pid: 1,
+            stdout: '',
+            stderr: 'landlock probe failed',
+          }
+        : base(command, args, options as never),
+    ) as unknown as typeof spawnSync
+    const problems = await verifyPackage({
+      desktopRoot: app.desktopRoot,
+      outputDir: app.outputDir,
+      platform: 'linux',
+      arch: 'x64',
+      runner,
+      readFuses: async () => [],
+    })
+    expect(problems).toContain('bundled Linux sandbox helper cannot probe: landlock probe failed')
   })
 
   it('reports missing Linux artifacts', async () => {
@@ -929,6 +1027,44 @@ describe('verifyPackage', () => {
     )
   })
 
+  it('verifies macOS DMG and ZIP checksums and minimum size', async () => {
+    const app = await macFixture()
+    const files = ['arm64', 'x64'].flatMap((arch) =>
+      ['dmg', 'zip'].map((ext) => path.join(app.outputDir, `Cairn-0.1.0-${arch}.${ext}`)),
+    )
+    for (const file of files) {
+      write(file, path.basename(file))
+      const hash = createHash('sha256').update(readFileSync(file)).digest('hex')
+      write(`${file}.sha256`, `${hash}  ${path.basename(file)}\n`)
+    }
+    const verify = (minimumInstallerBytes = 0) =>
+      verifyPackage({
+        desktopRoot: app.desktopRoot,
+        outputDir: app.outputDir,
+        platform: 'darwin',
+        arch: 'arm64',
+        runner: app.runner,
+        readFuses: async () => [],
+        target: 'mac',
+        minimumInstallerBytes,
+      })
+    await expect(verify()).resolves.toEqual([])
+
+    const armDmg = files[0]!
+    const armZip = files[1]!
+    rmSync(`${armDmg}.sha256`)
+    await expect(verify()).resolves.toContain(`missing macOS dmg checksum: ${armDmg}.sha256`)
+
+    write(`${armZip}.sha256`, `deadbeef  ${path.basename(armZip)}\n`)
+    await expect(verify()).resolves.toContain(
+      `macOS zip checksum does not match: ${path.basename(armZip)}`,
+    )
+
+    await expect(verify(10_000)).resolves.toContain(
+      `macOS DMG is unexpectedly small: ${path.basename(armDmg)}`,
+    )
+  })
+
   it('accepts a staged manifest without devDependencies', async () => {
     const app = await fixture({
       asarFiles: {
@@ -974,6 +1110,14 @@ describe('main', () => {
         process.argv = previous
       }
       expect(print).toHaveBeenCalledWith('verify: AppImage and deb passed')
+
+      process.argv = ['node', 'verify-package.mjs', '--mac']
+      try {
+        await expect(main({ verify: async () => [] })).resolves.toBe(0)
+      } finally {
+        process.argv = previous
+      }
+      expect(print).toHaveBeenCalledWith('verify: DMG and ZIP passed')
     } finally {
       print.mockRestore()
       error.mockRestore()
