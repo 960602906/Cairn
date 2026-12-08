@@ -137,8 +137,6 @@ describe('translateError', () => {
       'fs.invalid_path',
       'fs.project_not_found',
       'terminal.not_found',
-      'terminal.invalid_command',
-      'terminal.launch_failed',
       'artifact.unavailable',
       'artifact.session_not_found',
       'artifact.project_not_found',

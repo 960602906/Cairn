@@ -26,8 +26,10 @@ import {
   RpcError,
   type SkillCatalogEntry,
   type ContentPart,
+  TerminalErrorCode,
 } from '@cairn/protocol'
 import type { z } from 'zod'
+import { randomUUID } from 'node:crypto'
 import type { CredentialCommands } from './credential-store.js'
 import type { SessionEventService } from './event-service.js'
 import type { ScheduleService } from './schedule-service.js'
@@ -43,6 +45,7 @@ import type { HubCommands } from './hub-service.js'
 import type { AgentCommands } from './agent-service.js'
 import type { TeamCommands } from './team-service.js'
 import type { AppInfoCommands } from './app-info-service.js'
+import type { TerminalService, TerminalServiceEvent } from './terminal-service.js'
 import { expandPromptAgents, expandPromptSkills } from './prompt-context.js'
 
 type Requests = (typeof MainForRenderer)['requests']
@@ -210,8 +213,6 @@ export interface SettingsCommands {
   ) => z.input<Requests['settings.update']['result']>
   /** 可选的 shell（M2-09）。 */
   readonly shell: Handler<'settings.shell'>
-  /** 可选的外部终端（ADR-0058）。 */
-  readonly terminal: Handler<'settings.terminal'>
 }
 
 export const DEFAULT_FRAME_MS = 33
@@ -291,6 +292,8 @@ export interface RendererGatewayOptions {
   readonly activity: ActivityCommands
   /** 后台命令（M4-14）：列表、输出与停止。 */
   readonly backgroundCommands: CommandCommands
+  /** 内嵌终端（ADR-0063）：用户自有 PTY。省略时终端接口显示不可用。 */
+  readonly terminals?: TerminalService | undefined
   /** MCP 状态变化的订阅（M3-09）。 */
   readonly mcpStatus: (listener: (event: z.output<typeof McpStatusEvent>) => void) => () => void
   /** 增量事件的推送间隔，默认 33 ms（约 30 次/秒）。 */
@@ -369,6 +372,11 @@ interface Subscription {
 
 type Timer = ReturnType<typeof setTimeout>
 
+/** 终端服务未接入时统一报不可用，避免界面把空结果当成可用终端。 */
+function terminalUnavailable(): never {
+  throw new RpcError(TerminalErrorCode.unavailable, { reason: 'service_disabled' })
+}
+
 export function createRendererGateway(options: RendererGatewayOptions): RendererGateway {
   const { appInfo, events, commands, projects, files, settings, credentials, providers } = options
   const { changes, checkpoints, approvals, questions, memories, permissions, skills, mcp } = options
@@ -377,6 +385,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
   const { sandbox } = options
   const { update, schedule } = options
   const backgroundCommands = options.backgroundCommands
+  const terminals = options.terminals
   const frameMs = options.frameMs ?? DEFAULT_FRAME_MS
   const connections = new Set<{
     deliver: (sessionId: string, events: readonly EventEnvelope[]) => void
@@ -384,6 +393,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
     questionsChanged: (sessionId: string) => void
     activityChanged: () => void
     commandChanged: (commandId: string) => void
+    terminalEvent: (event: TerminalServiceEvent) => void
     openActivitySession: (sessionId: string) => void
     mcpStatus: (event: z.output<typeof McpStatusEvent>) => void
     updateStatus: (status: UpdateStatus) => void
@@ -410,6 +420,10 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
   const unsubscribeCommands = backgroundCommands.subscribe((commandId) => {
     for (const connection of connections) connection.commandChanged(commandId)
   })
+  const unsubscribeTerminals =
+    terminals?.subscribe((event) => {
+      for (const connection of connections) connection.terminalEvent(event)
+    }) ?? (() => undefined)
   const unsubscribeUpdate = update.subscribe((status) => {
     for (const connection of connections) connection.updateStatus(status)
   })
@@ -430,6 +444,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       })
       const subs = new Map<string, Subscription>()
       const timers = new Set<Timer>()
+      const ownerId = randomUUID()
       let frame: Timer | undefined
       let closed = false
 
@@ -491,7 +506,6 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       endpoint.handle('fs.rename', (params) => files.rename(params))
       endpoint.handle('fs.delete', (params) => files.delete(params))
       endpoint.handle('fs.reveal', (params) => files.reveal(params))
-      endpoint.handle('fs.openTerminal', (params) => files.openTerminal(params))
       endpoint.handle('fs.search', async (params) =>
         mentions ? mentions.search(params) : { entries: [], truncated: false },
       )
@@ -645,7 +659,6 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       endpoint.handle('settings.get', () => settings.get())
       endpoint.handle('settings.update', (patch) => settings.update(patch))
       endpoint.handle('settings.shell', (params) => settings.shell(params))
-      endpoint.handle('settings.terminal', (params) => settings.terminal(params))
       endpoint.handle('credentials.set', (params) => credentials.set(params))
       endpoint.handle('credentials.delete', (params) => credentials.delete(params))
       endpoint.handle('credentials.status', (params) => credentials.status(params))
@@ -682,6 +695,29 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       endpoint.handle('command.list', (params) => backgroundCommands.list(params))
       endpoint.handle('command.output', (params) => backgroundCommands.output(params))
       endpoint.handle('command.stop', (params) => backgroundCommands.stop(params))
+      endpoint.handle('terminal.info', async () =>
+        terminals === undefined
+          ? { available: false, reason: 'service_disabled' as const }
+          : terminals.info(),
+      )
+      endpoint.handle('terminal.open', (params) =>
+        terminals === undefined ? terminalUnavailable() : terminals.open(ownerId, params),
+      )
+      endpoint.handle('terminal.write', (params) => {
+        if (terminals === undefined) return terminalUnavailable()
+        terminals.write(ownerId, params)
+        return {}
+      })
+      endpoint.handle('terminal.resize', (params) => {
+        if (terminals === undefined) return terminalUnavailable()
+        terminals.resize(ownerId, params)
+        return {}
+      })
+      endpoint.handle('terminal.close', (params) => {
+        if (terminals === undefined) return terminalUnavailable()
+        terminals.close(ownerId, params)
+        return {}
+      })
       endpoint.handle('skill.list', (params) => skills.list(params))
       endpoint.handle('skill.get', (params) => skills.get(params))
       endpoint.handle('skill.pickSource', (params) => skills.pickSource(params))
@@ -795,6 +831,18 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
           if (closed) return
           endpoint.emit('command.changed', { commandId })
         },
+        terminalEvent(event: TerminalServiceEvent) {
+          if (closed || event.ownerId !== ownerId) return
+          if (event.type === 'data') {
+            endpoint.emit('terminal.data', { terminalId: event.terminalId, data: event.data })
+          } else {
+            endpoint.emit('terminal.exit', {
+              terminalId: event.terminalId,
+              exitCode: event.exitCode,
+              ...(event.signal === undefined ? {} : { signal: event.signal }),
+            })
+          }
+        },
         openActivitySession(sessionId: string) {
           if (closed) return
           endpoint.emit('activity.open', { sessionId })
@@ -818,6 +866,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
         close() {
           if (closed) return
           closed = true
+          terminals?.disposeOwner(ownerId)
           for (const timer of timers) clearTimeout(timer)
           timers.clear()
           subs.clear()
@@ -845,6 +894,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       unsubscribeActivity()
       unsubscribeMcp()
       unsubscribeCommands()
+      unsubscribeTerminals()
       unsubscribeUpdate()
       unsubscribeSchedule()
       unsubscribeArtifacts()

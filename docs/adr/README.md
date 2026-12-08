@@ -65,8 +65,9 @@
 | [0055](0055-macos-command-sandbox.md) | macOS 命令沙箱：Seatbelt | 已接受（实施） |
 | [0056](0056-team-template-plugins.md) | 团队模板插件 | 已恢复为内置（2026-12-05：引用内置 Agent，不再依赖插件） |
 | [0057](0057-agent-template-plugins.md) | Agent 模板插件 | 已移除（2026-12-05：插件功能整体移除；内置 Agent 替代） |
-| [0058](0058-open-in-external-terminal.md) | 在外部终端中打开 | 已接受（实施） |
+| [0058](0058-open-in-external-terminal.md) | 在外部终端中打开 | 已取代（→ 0063；实现已移除） |
 | [0059](0059-session-artifacts.md) | 会话产物（Artifacts）目录与右侧「产物」面板 | 已接受（实施） |
 | [0060](0060-git-commit-graph-panel.md) | 右侧工作台只读 Git 提交图面板 | 已接受（实施） |
 | [0061](0061-team-agent-plugin-boundary.md) | 团队模板与 Agent 插件的职责边界 | 已废弃（2026-12-05：团队模板改为内置，插件移除） |
 | [0062](0062-memory-retrieval-and-extraction.md) | 记忆检索、自动提取与生命周期 | 已接受（待实施） |
+| [0063](0063-embedded-terminal.md) | 内嵌终端：右侧工作台的 PTY 终端 | 已接受（主进程实施；外部终端已移除；界面待做） |

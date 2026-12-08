@@ -7,6 +7,8 @@
 
 ### Removed
 
+- 移除「在外部终端中打开」：删除右侧工作台、文件树与工作空间菜单入口，以及设置页的外部终端选择与自定义命令；终端能力将由 ADR-0063 的内嵌终端替代。
+  Removed "Open in external terminal": the workbench, file tree and workspace menu entries are gone, along with the external terminal picker and custom command in Settings. The embedded terminal from ADR-0063 will replace it.
 - 自动修复功能整体移除：不再监视 PR/分支、不再自动创建修复会话或 worktree，也不再提供 `git_commit` / `git_push` 等自动推送能力；主进程移除 GitHub/GitLab 服务、活动中心与后台任务里的自动修复入口、相关协议与存储接口，并新增迁移删除 `pull_request_watches`、`auto_fix_jobs`、`auto_fix_state` 与 `auto_fix_dismissals`。历史 auto-fix 会话保留为不可见记录。
   Auto-fix has been removed: Cairn no longer watches pull requests or branches, creates repair sessions or worktrees, or exposes `git_commit` / `git_push` auto-push tools. The main process drops the GitHub/GitLab services, auto-fix entries in Activity and Background, related protocol/storage APIs, and adds a migration that drops `pull_request_watches`, `auto_fix_jobs`, `auto_fix_state`, and `auto_fix_dismissals`. Historical auto-fix sessions remain as hidden records.
 

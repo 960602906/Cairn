@@ -52,7 +52,6 @@ function setup(
   const openProject = vi.fn(async () => options.openedProject)
   const selectSession = vi.fn(async () => undefined)
   const setShowArchivedSessions = vi.fn(async () => undefined)
-  const openTerminal = vi.fn(async () => true)
   const store = createStore<Record<string, unknown>>(() => ({
     projects,
     sessions: options.sessions ?? [],
@@ -63,7 +62,6 @@ function setup(
     removeProject,
     openProject,
     selectSession,
-    openTerminal,
     ...(options.withRefresh === false ? {} : { refreshProjects }),
   })) as unknown as SessionStore
   const rendered = render(
@@ -86,7 +84,6 @@ function setup(
     refreshProjects,
     openProject,
     selectSession,
-    openTerminal,
   }
 }
 
@@ -196,7 +193,7 @@ describe('WorkspaceList', () => {
       request,
       on: () => () => undefined,
     }
-    const { updateProject, openTerminal } = setup([project({ isPinned: true, archivedAt: 3 })], {
+    const { updateProject } = setup([project({ isPinned: true, archivedAt: 3 })], {
       showArchivedSessions: true,
     })
     expect(screen.getByLabelText('取消置顶')).toBeTruthy()
@@ -213,10 +210,6 @@ describe('WorkspaceList', () => {
     await userEvent.click(screen.getByRole('button', { name: '工作空间操作' }))
     await userEvent.click(screen.getByRole('menuitem', { name: '在资源管理器浏览' }))
     expect(request).toHaveBeenCalledWith('fs.reveal', { projectId: 'p1' }, undefined)
-
-    await userEvent.click(screen.getByRole('button', { name: '工作空间操作' }))
-    await userEvent.click(screen.getByRole('menuitem', { name: '在终端中打开' }))
-    expect(openTerminal).toHaveBeenCalledWith('p1')
   })
 
   it('hides archived workspaces until the archive toggle is on', async () => {

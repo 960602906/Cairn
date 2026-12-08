@@ -46,6 +46,7 @@ import {
   type SettingsCommands,
 } from './renderer-gateway.js'
 import type { TeamCommands } from './team-service.js'
+import type { TerminalService, TerminalServiceEvent } from './terminal-service.js'
 
 /** 一对内存通道（异步投递，结构化克隆）；记录界面一侧收到的原始消息。 */
 function channelPair() {
@@ -127,6 +128,7 @@ let update: UpdateCommands
 let inspect: InspectCommands
 let activity: ActivityCommands
 let backgroundCommands: CommandCommands
+let terminals: TerminalService | undefined
 let mentions: MentionCommands | undefined
 let attachments: AttachmentService | undefined
 let artifacts:
@@ -135,6 +137,7 @@ let artifacts:
 let gitLog: GitLogCommands | undefined
 let resolveGitAvatar: ((hash: string) => Promise<{ dataUrl?: string }>) | undefined
 const artifactListeners = new Set<(sessionId: string) => void>()
+const terminalListeners = new Set<(event: TerminalServiceEvent) => void>()
 const approvalListeners = new Set<(sessionId: string) => void>()
 const questionListeners = new Set<(sessionId: string) => void>()
 const activityListeners = new Set<() => void>()
@@ -193,12 +196,14 @@ function setup(
     withArtifacts = true,
     withGitLog = true,
     withGitAvatar = true,
+    withTerminals = true,
   }: {
     withMentions?: boolean
     withAttachments?: boolean
     withArtifacts?: boolean
     withGitLog?: boolean
     withGitAvatar?: boolean
+    withTerminals?: boolean
   } = {},
 ) {
   mentions = withMentions
@@ -324,14 +329,6 @@ function setup(
     get: vi.fn(() => ({ locale: 'zh-CN' as const, providers: [] })),
     update: vi.fn((patch) => ({ locale: patch.locale ?? ('zh-CN' as const), providers: [] })),
     shell: vi.fn(async () => ({ detected: 'bash', options: ['auto' as const] })),
-    terminal: vi.fn(async () => ({
-      detected: 'Terminal',
-      options: [
-        { id: 'auto' as const, label: 'auto', available: true },
-        { id: 'terminal' as const, label: 'Terminal', available: true },
-        { id: 'custom' as const, label: 'custom', available: true },
-      ],
-    })),
   }
   credentials = {
     set: vi.fn(async () => ({})),
@@ -594,6 +591,30 @@ function setup(
       return () => commandListeners.delete(listener)
     }),
   }
+  terminalListeners.clear()
+  terminals = withTerminals
+    ? {
+        info: vi.fn(async () => ({ available: true, shell: '/bin/zsh' })),
+        open: vi.fn(async (_ownerId, params) => ({
+          terminalId: 'term-1',
+          shell: '/bin/zsh',
+          cwd: `/work/${params.sessionId}`,
+          reattached: false,
+          snapshot: '',
+        })),
+        write: vi.fn(),
+        resize: vi.fn(),
+        close: vi.fn(),
+        disposeSession: vi.fn(),
+        disposeProject: vi.fn(),
+        disposeOwner: vi.fn(),
+        subscribe: vi.fn((listener: (event: TerminalServiceEvent) => void) => {
+          terminalListeners.add(listener)
+          return () => terminalListeners.delete(listener)
+        }),
+        shutdown: vi.fn(async () => undefined),
+      }
+    : undefined
   gateway = createRendererGateway({
     appInfo: {
       info: () => APP_INFO,
@@ -610,7 +631,6 @@ function setup(
       rename: vi.fn(async () => ({ path: '' })),
       delete: vi.fn(async () => ({})),
       reveal: vi.fn(async () => ({})),
-      openTerminal: vi.fn(async () => ({})),
     },
     settings,
     credentials,
@@ -642,6 +662,7 @@ function setup(
     inspect,
     activity,
     backgroundCommands,
+    terminals,
     mentions,
     attachments,
     artifacts,
@@ -988,6 +1009,21 @@ describe('createRendererGateway: artifacts (ADR-0059)', () => {
     artifactListeners.forEach((listener) => listener('s2'))
     await vi.advanceTimersByTimeAsync(0)
     expect(changes).toHaveLength(1)
+  })
+
+  it('pushes question.changed only for subscribed sessions', async () => {
+    const { client } = setup()
+    const changes: unknown[] = []
+    client.on('question.changed', (payload) => changes.push(payload))
+
+    questionListeners.forEach((listener) => listener('s1'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(changes).toEqual([])
+
+    await client.request('session.subscribe', { sessionId: 's1', afterSeq: 0 })
+    questionListeners.forEach((listener) => listener('s1'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(changes).toEqual([{ sessionId: 's1' }])
   })
 })
 
@@ -1693,6 +1729,84 @@ describe('createRendererGateway: commands and lifecycle', () => {
     expect(changed).toEqual(['cmd1'])
   })
 
+  it('serves terminal requests with one owner per connection and forwards only its events', async () => {
+    const { client, connection } = setup()
+    await expect(client.request('terminal.info', {})).resolves.toEqual({
+      available: true,
+      shell: '/bin/zsh',
+    })
+    const opened = await client.request('terminal.open', {
+      sessionId: 's1',
+      cols: 80,
+      rows: 24,
+    })
+    expect(opened).toMatchObject({
+      terminalId: 'term-1',
+      shell: '/bin/zsh',
+      cwd: '/work/s1',
+      reattached: false,
+    })
+    const ownerId = vi.mocked(terminals!.open).mock.calls[0]![0]
+    expect(ownerId).toHaveLength(36)
+
+    await client.request('terminal.write', { terminalId: 'term-1', data: 'ls\r' })
+    await client.request('terminal.resize', { terminalId: 'term-1', cols: 120, rows: 40 })
+    await client.request('terminal.close', { terminalId: 'term-1' })
+    expect(terminals!.write).toHaveBeenCalledWith(ownerId, { terminalId: 'term-1', data: 'ls\r' })
+    expect(terminals!.resize).toHaveBeenCalledWith(ownerId, {
+      terminalId: 'term-1',
+      cols: 120,
+      rows: 40,
+    })
+    expect(terminals!.close).toHaveBeenCalledWith(ownerId, { terminalId: 'term-1' })
+
+    const data: unknown[] = []
+    const exits: unknown[] = []
+    client.on('terminal.data', (event) => data.push(event))
+    client.on('terminal.exit', (event) => exits.push(event))
+    terminalListeners.forEach((listener) =>
+      listener({ type: 'data', ownerId: 'other', terminalId: 'term-1', data: 'nope' }),
+    )
+    terminalListeners.forEach((listener) =>
+      listener({ type: 'data', ownerId, terminalId: 'term-1', data: 'hi' }),
+    )
+    terminalListeners.forEach((listener) =>
+      listener({ type: 'exit', ownerId, terminalId: 'term-1', exitCode: 0 }),
+    )
+    terminalListeners.forEach((listener) =>
+      listener({ type: 'exit', ownerId, terminalId: 'term-1', exitCode: 1, signal: 9 }),
+    )
+    await vi.advanceTimersByTimeAsync(0)
+    expect(data).toEqual([{ terminalId: 'term-1', data: 'hi' }])
+    expect(exits).toEqual([
+      { terminalId: 'term-1', exitCode: 0 },
+      { terminalId: 'term-1', exitCode: 1, signal: 9 },
+    ])
+
+    connection.close()
+    expect(terminals!.disposeOwner).toHaveBeenCalledWith(ownerId)
+  })
+
+  it('reports terminal as unavailable when no terminal service is wired', async () => {
+    const { client } = setup({}, { withTerminals: false })
+    await expect(client.request('terminal.info', {})).resolves.toEqual({
+      available: false,
+      reason: 'service_disabled',
+    })
+    await expect(
+      client.request('terminal.open', { sessionId: 's1', cols: 80, rows: 24 }),
+    ).rejects.toMatchObject({ code: 'terminal.unavailable' })
+    await expect(
+      client.request('terminal.write', { terminalId: 'term-1', data: 'x' }),
+    ).rejects.toMatchObject({ code: 'terminal.unavailable' })
+    await expect(
+      client.request('terminal.resize', { terminalId: 'term-1', cols: 80, rows: 24 }),
+    ).rejects.toMatchObject({ code: 'terminal.unavailable' })
+    await expect(client.request('terminal.close', { terminalId: 'term-1' })).rejects.toMatchObject({
+      code: 'terminal.unavailable',
+    })
+  })
+
   it('delegates project requests to the project service', async () => {
     const { client } = setup()
     await expect(client.request('project.list', {})).resolves.toEqual({ projects: [PROJECT] })
@@ -1787,17 +1901,6 @@ describe('createRendererGateway: commands and lifecycle', () => {
       detected: 'bash',
       options: ['auto'],
     })
-    await expect(client.request('settings.terminal', {})).resolves.toEqual({
-      detected: 'Terminal',
-      options: [
-        { id: 'auto', label: 'auto', available: true },
-        { id: 'terminal', label: 'Terminal', available: true },
-        { id: 'custom', label: 'custom', available: true },
-      ],
-    })
-    await expect(
-      client.request('fs.openTerminal', { projectId: 'p1', path: 'src' }),
-    ).resolves.toEqual({})
   })
 
   it('delegates sandbox.status to the sandbox service (M5-05)', async () => {
@@ -1987,7 +2090,6 @@ describe('createRendererGateway: commands and lifecycle', () => {
         rename: async () => ({ path: '' }),
         delete: async () => ({}),
         reveal: async () => ({}),
-        openTerminal: async () => ({}),
       },
       settings,
       credentials,

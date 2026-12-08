@@ -1,6 +1,6 @@
 /**
  * 顶栏里的工作空间与 Git 分支：新对话首页显示两个下拉，可以切换分支、
- * 新建分支、拉取；拉取反馈留在分支菜单内；外部终端切换分支后窗口重新获得焦点时刷新。
+ * 新建分支、拉取；拉取反馈留在分支菜单内；切换分支后窗口重新获得焦点时刷新。
  */
 import { execFileSync } from 'node:child_process'
 import { expect, test } from './app.js'

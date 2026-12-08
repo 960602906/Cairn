@@ -3,15 +3,7 @@
  *
  * 上下文用量已移到输入框的圆环弹层，检查器和运行统计卡片不再占用右栏。
  */
-import {
-  Activity,
-  ArrowUpRight,
-  ChevronRight,
-  FileStack,
-  FolderTree,
-  GitBranch,
-  Terminal,
-} from 'lucide-react'
+import { Activity, ChevronRight, FileStack, FolderTree, GitBranch } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SessionView } from '@cairn/core'
@@ -96,9 +88,6 @@ export function SessionHome({
   const { t } = useTranslation('session')
   const { t: tc } = useTranslation()
   const projects = useSessionStore((state) => state.projects ?? EMPTY_PROJECTS)
-  const storeOpenTerminal = useSessionStore(
-    (state) => (state as { openTerminal?: (projectId: string) => Promise<boolean> }).openTerminal,
-  )
   const [entries, setEntries] = useState<readonly FileTreeEntry[]>([])
   const [treeTruncated, setTreeTruncated] = useState(false)
   const [treeLoading, setTreeLoading] = useState(false)
@@ -224,15 +213,6 @@ export function SessionHome({
     }
   }, [project])
 
-  const openTerminal = () => {
-    if (!project) return
-    if (typeof storeOpenTerminal === 'function') {
-      void storeOpenTerminal(project.projectId)
-    } else {
-      void getMainApi()?.request('fs.openTerminal', { projectId: project.projectId })
-    }
-  }
-
   const gitSubtitle =
     gitBranch === undefined ? (
       <span className="text-faint">{t('sidePanel.home.gitHint')}</span>
@@ -322,26 +302,6 @@ export function SessionHome({
         <section>
           <SectionLabel>{t('sidePanel.home.sectionTools')}</SectionLabel>
           <div className="flex flex-col gap-0.5">
-            <ToolRow
-              icon={<Terminal />}
-              title={t('sidePanel.home.terminal')}
-              ariaLabel={t('sidePanel.home.terminalOpen')}
-              disabled={project === undefined}
-              trailing={
-                <ArrowUpRight
-                  aria-hidden
-                  className="size-3.5 shrink-0 text-faint transition-transform group-enabled:group-hover:translate-x-0.5 group-enabled:group-hover:-translate-y-0.5"
-                />
-              }
-              onClick={openTerminal}
-              subtitle={
-                project === undefined ? (
-                  <span className="text-faint">{t('sidePanel.home.terminalDisabled')}</span>
-                ) : (
-                  <span className="truncate text-muted">{t('sidePanel.home.terminalHint')}</span>
-                )
-              }
-            />
             {onOpenArtifacts !== undefined && (
               <ToolRow
                 icon={<FileStack />}

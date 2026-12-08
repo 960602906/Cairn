@@ -96,10 +96,15 @@ import {
   RemoteModel,
 } from '../providers.js'
 import {
-  EXTERNAL_TERMINAL_COMMAND_MAX_LENGTH,
-  ExternalTerminalInfo,
-  ExternalTerminalPreset,
-} from '../terminal.js'
+  TerminalCloseInput,
+  TerminalDataEvent,
+  TerminalExitEvent,
+  TerminalInfo,
+  TerminalOpenInput,
+  TerminalOpenResult,
+  TerminalResizeInput,
+  TerminalWriteInput,
+} from '../embedded-terminal.js'
 import { defineSide } from '../rpc.js'
 import { HostApprovalRequest, ShellPreference } from './host-main.js'
 import { UpdateStatus, UpdateVersion } from '../update.js'
@@ -299,10 +304,6 @@ export const Settings = z.object({
   instructions: z.string().min(1).max(INSTRUCTIONS_MAX_LENGTH).optional(),
   theme: Theme.optional(),
   shell: ShellPreference.optional(),
-  /** 点击「在终端中打开」时使用的外部终端预设（ADR-0058）；省略按 `auto`。 */
-  externalTerminal: ExternalTerminalPreset.optional(),
-  /** `externalTerminal` 为 `custom` 时的命令模板；支持 `{dir}` 占位符。 */
-  externalTerminalCommand: z.string().min(1).max(EXTERNAL_TERMINAL_COMMAND_MAX_LENGTH).optional(),
   sessionBrief: z.boolean().optional(),
   activityNotifications: z.boolean().optional(),
   /**
@@ -371,13 +372,6 @@ export const SettingsPatch = z.object({
   instructions: z.string().max(INSTRUCTIONS_MAX_LENGTH).nullable().optional(),
   theme: Theme.optional(),
   shell: ShellPreference.optional(),
-  externalTerminal: ExternalTerminalPreset.optional(),
-  /** 空字符串或 null 清除自定义终端命令。 */
-  externalTerminalCommand: z
-    .string()
-    .max(EXTERNAL_TERMINAL_COMMAND_MAX_LENGTH)
-    .nullable()
-    .optional(),
   /** false 关闭自动更新；true 重新打开（保存时省略，与没设置一样）。 */
   sessionBrief: z.boolean().optional(),
   /** false 关闭活动中心通知；true 重新打开（保存时省略，与没设置一样）。 */
@@ -736,14 +730,6 @@ export const MainForRenderer = defineSide({
     },
     /** 在系统文件管理器中定位项目或某个条目。 */
     'fs.reveal': {
-      params: z.object({
-        projectId: Id,
-        path: z.string().max(4096).optional(),
-      }),
-      result: z.object({}),
-    },
-    /** 在偏好的外部终端中打开项目根目录或指定路径所在目录（ADR-0058）。 */
-    'fs.openTerminal': {
       params: z.object({
         projectId: Id,
         path: z.string().max(4096).optional(),
@@ -1134,11 +1120,6 @@ export const MainForRenderer = defineSide({
         detected: z.string().min(1),
         options: z.array(ShellPreference).min(1),
       }),
-    },
-    /** 当前平台可选的外部终端列表及 `auto` 探测结果（ADR-0058）。 */
-    'settings.terminal': {
-      params: z.object({}),
-      result: ExternalTerminalInfo,
     },
     /**
      * 凭据（ADR-0010，M1-03）：界面只能写入、删除与查询是否已配置，没有读出明文的接口。
@@ -1700,6 +1681,31 @@ export const MainForRenderer = defineSide({
       result: BackgroundCommand,
     },
     /**
+     * 内嵌终端（ADR-0063）：用户自有 PTY。`terminal.info` 返回 PTY 是否可用与将要启动的
+     * Shell；`open` 按窗口与会话复用已有终端并回放最近输出；`write` / `resize` / `close`
+     * 只允许创建它的窗口操作。终端不写会话事件，也不进入模型上下文。
+     */
+    'terminal.info': {
+      params: z.object({}),
+      result: TerminalInfo,
+    },
+    'terminal.open': {
+      params: TerminalOpenInput,
+      result: TerminalOpenResult,
+    },
+    'terminal.write': {
+      params: TerminalWriteInput,
+      result: z.object({}),
+    },
+    'terminal.resize': {
+      params: TerminalResizeInput,
+      result: z.object({}),
+    },
+    'terminal.close': {
+      params: TerminalCloseInput,
+      result: z.object({}),
+    },
+    /**
      * 定时任务（ADR-0053）：任务列表、创建、编辑、删除、启停、立即运行与计划预览。
      * 任务或运行状态变化时主进程推送 `schedule.changed`，界面重新读取 `schedule.list`。
      */
@@ -1754,6 +1760,10 @@ export const MainForRenderer = defineSide({
     /** 点击系统通知后打开对应会话（M4-06）；界面负责切到会话页。 */
     'activity.open': z.object({ sessionId: Id }),
     'command.changed': z.object({ commandId: Id }),
+    /** 内嵌终端输出（ADR-0063）；只推送给创建该终端的窗口，不落库。 */
+    'terminal.data': TerminalDataEvent,
+    /** 内嵌终端退出（ADR-0063）；只推送给创建该终端的窗口。 */
+    'terminal.exit': TerminalExitEvent,
     /** 定时任务或运行状态有变化（ADR-0053）；界面重新读取 `schedule.list`。 */
     'schedule.changed': z.object({}),
     /** 会话产物目录发生变化（`fs.watch` 或操作后，ADR-0059）；界面重新读取 `artifact.list`。 */

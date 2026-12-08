@@ -44,6 +44,12 @@ describe('mergeLoginPath', () => {
   it('keeps the inherited PATH when the probe is empty', () => {
     expect(mergeLoginPath('/usr/bin:/bin', '')).toBe('/usr/bin:/bin')
   })
+
+  it('handles a missing login or inherited PATH', () => {
+    expect(mergeLoginPath(undefined, '/usr/bin:/bin')).toBe('/usr/bin:/bin')
+    expect(mergeLoginPath('/opt/bin', undefined)).toBe('/opt/bin')
+    expect(mergeLoginPath(undefined, undefined)).toBe('')
+  })
 })
 
 describe('ensureLoginShellPath', () => {

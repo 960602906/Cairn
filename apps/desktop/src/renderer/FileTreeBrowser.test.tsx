@@ -249,10 +249,6 @@ describe('FileTreeBrowser', () => {
     await userEvent.click(screen.getByRole('menuitem', { name: '在资源管理器显示' }))
     expect(request).toHaveBeenCalledWith('fs.reveal', { projectId: 'p1', path: 'src' })
 
-    await userEvent.click(within(srcRow).getByRole('button', { name: '文件操作' }))
-    await userEvent.click(screen.getByRole('menuitem', { name: '在终端中打开' }))
-    expect(request).toHaveBeenCalledWith('fs.openTerminal', { projectId: 'p1', path: 'src' })
-
     await userEvent.click(screen.getByText('src'))
     await userEvent.click(screen.getByRole('button', { name: '新建文件夹' }))
     await userEvent.type(screen.getByLabelText('名称'), 'nested')

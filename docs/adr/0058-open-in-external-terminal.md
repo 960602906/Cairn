@@ -1,12 +1,10 @@
 # ADR-0058 在外部终端中打开
 
-- 状态：已接受（实施）
+- 状态：已取代（→ [ADR-0063](0063-embedded-terminal.md)；2026-12-08 移除外部终端入口与设置）
 - 日期：2026-12-02
 - 相关决策：ADR-0012（命令执行 Shell 选择）、ADR-0034（命令沙箱边界）
-- 实现：`packages/protocol/src/terminal.ts`、`apps/desktop/src/main/services/terminal-launcher.ts`、
-  `apps/desktop/src/main/services/file-service.ts`、`apps/desktop/src/main/services/settings-service.ts`、
-  `apps/desktop/src/renderer/settings/GeneralSettings.tsx`、`apps/desktop/src/renderer/SessionHome.tsx`、
-  `apps/desktop/src/renderer/WorkspaceList.tsx`、`apps/desktop/src/renderer/FileTreeBrowser.tsx`
+- 实现：已于 2026-12-08 随 ADR-0063 移除（原文件 `packages/protocol/src/terminal.ts`、
+  `apps/desktop/src/main/services/terminal-launcher.ts` 等）。以下为实现时的记录。
 
 ## 背景
 
