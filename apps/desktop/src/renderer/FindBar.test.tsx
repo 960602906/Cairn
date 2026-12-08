@@ -186,4 +186,14 @@ describe('FindBar', () => {
     await user.type(screen.getByLabelText('在对话中查找'), 'cairn')
     await waitFor(() => expect(screen.getByText('1/1')).toBeTruthy())
   })
+
+  it('clears results immediately when query is emptied', async () => {
+    const user = userEvent.setup()
+    renderBar({ open: true })
+    const input = screen.getByLabelText('在对话中查找')
+    await user.type(input, '没有')
+    expect(screen.getByText('无结果')).toBeTruthy()
+    await user.clear(input)
+    expect(screen.queryByText('无结果')).toBeNull()
+  })
 })
