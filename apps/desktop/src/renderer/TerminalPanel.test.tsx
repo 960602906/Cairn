@@ -530,6 +530,50 @@ describe('TerminalPanel', () => {
     view3.unmount()
     rejectWrite(new Error('late write err'))
     await new Promise((resolve) => setTimeout(resolve, 10))
+
+    // active=false 时触发 ResizeObserver 忽略 fit；退出后再输入忽略 write；未到期卸载清理防抖计时器
+    const { request: req4, emit: emit4 } = installMockApi({})
+    const i18n = createI18n('zh-CN')
+    const view4 = render(
+      <I18nextProvider i18n={i18n}>
+        <TerminalPanel
+          sessionId="sess-4"
+          view={undefined}
+          status="idle"
+          active={false}
+          selectedPlanId={undefined}
+          selectedChangeSetId={undefined}
+          selectedRunId={undefined}
+          onOpenPanel={vi.fn()}
+        />
+      </I18nextProvider>,
+    )
+    await screen.findByText('zsh')
+    for (const cb of mockTerminalState.resizeCallbacks) cb()
+    const term4 = mockTerminalState.instances.at(-1)!
+    emit4('terminal.exit', { terminalId: 'term-1', exitCode: 0 })
+    term4.emitData('after-exit')
+    expect(req4).not.toHaveBeenCalledWith('terminal.write', expect.anything())
+
+    view4.rerender(
+      <I18nextProvider i18n={i18n}>
+        <TerminalPanel
+          sessionId="sess-4"
+          view={undefined}
+          status="idle"
+          active
+          selectedPlanId={undefined}
+          selectedChangeSetId={undefined}
+          selectedRunId={undefined}
+          onOpenPanel={vi.fn()}
+        />
+      </I18nextProvider>,
+    )
+    const c4 = screen.getByLabelText('交互式终端')
+    Object.defineProperty(c4, 'clientWidth', { configurable: true, value: 400 })
+    Object.defineProperty(c4, 'clientHeight', { configurable: true, value: 300 })
+    for (const cb of mockTerminalState.resizeCallbacks) cb()
+    view4.unmount()
   })
 
   it('handles open failure, resize debounce, active switch, and write/resize failure', async () => {
