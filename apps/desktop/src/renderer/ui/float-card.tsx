@@ -19,7 +19,7 @@ export type FloatCardVariant = keyof typeof floatCardVariants
 
 /** 卡片右上角的小标记（可多选、记忆范围）。 */
 export const floatChipClass =
-  'shrink-0 rounded-full bg-sunk px-1.5 text-[11.5px] leading-5 text-muted'
+  'shrink-0 rounded-full bg-sunk px-1.5 text-caption leading-5 text-muted'
 
 type Tag = 'article' | 'section'
 

@@ -19,7 +19,7 @@ function SwatchBar({ theme }: { readonly theme: ThemeChoice }) {
   return (
     <span
       aria-hidden
-      className="inline-flex h-5 w-14 shrink-0 overflow-hidden rounded-[6px] shadow-hair2"
+      className="inline-flex h-5 w-14 shrink-0 overflow-hidden rounded-sm shadow-hair2"
     >
       {previewPalettes(theme).map((palette) => (
         <span key={palette} data-theme={palette} className="flex h-full flex-1">
@@ -61,7 +61,7 @@ export function ThemeSection() {
             onClick={() => void updateSettings({ theme: value })}
             className={cn(
               'flex items-center justify-between gap-2.5 rounded-card bg-paper px-3 py-2.5 text-left shadow-hair transition-colors hover:bg-hover',
-              active && 'bg-accent-soft shadow-[0_0_0_1.5px_var(--accent)] hover:bg-accent-soft',
+              active && 'bg-accent-soft shadow-focus hover:bg-accent-soft',
             )}
           >
             <span className="min-w-0 flex-1">

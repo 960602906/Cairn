@@ -37,11 +37,11 @@ export function Field({
   return (
     <div className="grid grid-cols-[148px_minmax(0,1fr)] items-start gap-x-6 gap-y-2 max-[640px]:grid-cols-1">
       {labelFor ? (
-        <label htmlFor={labelFor} className="pt-1 text-[13px] text-fg2 max-[640px]:pt-0">
+        <label htmlFor={labelFor} className="pt-1 text-ui text-fg2 max-[640px]:pt-0">
           {label}
         </label>
       ) : (
-        <span className="pt-1 text-[13px] text-fg2 max-[640px]:pt-0">{label}</span>
+        <span className="pt-1 text-ui text-fg2 max-[640px]:pt-0">{label}</span>
       )}
       <div className="min-w-0">{children}</div>
       {hint && <p className="-mt-0.5 text-note text-muted min-[641px]:col-start-2">{hint}</p>}
@@ -51,7 +51,7 @@ export function Field({
 
 /** 单行输入框（视觉规范 §8）：纸面底，0.5px 描边，聚焦时强调色。 */
 export const inputClass =
-  'block h-9 w-full min-w-0 rounded-[9px] bg-paper px-2.5 text-[13.5px] text-fg shadow-[inset_0_0_0_0.5px_var(--hair2)] outline-none placeholder:text-faint focus:shadow-[inset_0_0_0_1px_var(--accent),0_0_0_3px_var(--accent-soft)] disabled:opacity-60 aria-[invalid=true]:shadow-[inset_0_0_0_1px_var(--danger)]'
+  'block h-9 w-full min-w-0 rounded-item bg-paper px-2.5 text-ui text-fg shadow-field outline-none placeholder:text-faint focus:shadow-field-focus disabled:opacity-60 aria-[invalid=true]:shadow-field-invalid'
 
 /**
  * 下拉框（视觉规范 §8）：外观与输入框一致，箭头由 `.select-chevron` 统一绘制。
@@ -81,13 +81,13 @@ export function SettingsGroup({
         {icon && (
           <span
             aria-hidden
-            className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-[8px] bg-sunk text-fg2 shadow-hair [&_svg]:size-4"
+            className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-item bg-sunk text-fg2 shadow-hair [&_svg]:size-4"
           >
             {icon}
           </span>
         )}
         <div className="min-w-0 flex-1">
-          <h3 className="text-[14px] font-semibold tracking-[-0.005em] text-fg">{title}</h3>
+          <h3 className="text-ui font-semibold tracking-[-0.005em] text-fg">{title}</h3>
           {description && (
             <p className="mt-0.5 text-note leading-relaxed text-muted">{description}</p>
           )}
@@ -136,7 +136,7 @@ export function SettingsEmpty({
     <SettingsCard className="items-center gap-3 px-6 py-10 text-center">
       <span
         aria-hidden
-        className="grid size-11 place-items-center rounded-[13px] bg-sunk text-muted shadow-hair [&_svg]:size-5"
+        className="grid size-11 place-items-center rounded-dialog bg-sunk text-muted shadow-hair [&_svg]:size-5"
       >
         {icon}
       </span>

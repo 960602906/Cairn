@@ -58,7 +58,7 @@ export function CompactDelegationCard({
   return (
     <article
       data-testid="compact-delegation-card"
-      className="my-2 w-fit max-w-[420px] overflow-hidden rounded-card border-[0.5px] border-hair bg-raise shadow-hair2"
+      className="my-2 w-fit max-w-[420px] overflow-hidden rounded-card border-hairline border-hair bg-raise shadow-hair2"
     >
       <div className="flex items-start gap-2 px-3 py-2.5">
         <button
@@ -73,7 +73,7 @@ export function CompactDelegationCard({
               icon={appearance.icon}
               color={appearance.color}
               size={18}
-              className="shrink-0 rounded-[5px]"
+              className="shrink-0 rounded-xs"
             />
             <span className="min-w-0 truncate text-ui font-medium text-fg">{name}</span>
             <span className="flex shrink-0 items-center gap-1">

@@ -20,7 +20,7 @@ export const buttonVariants = cva(
       size: {
         sm: 'h-7 px-2.5',
         md: 'h-8 px-3',
-        lg: 'h-10 px-4 text-[14px]',
+        lg: 'h-10 px-4 text-ui',
         icon: 'size-8',
         'icon-sm': 'size-7 [&_svg]:size-3.5',
       },

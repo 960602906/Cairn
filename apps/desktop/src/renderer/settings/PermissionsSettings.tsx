@@ -59,8 +59,8 @@ function ModeCards() {
           aria-checked={option === mode}
           onClick={() => option !== mode && void updateSettings({ permissionMode: option })}
           className={cn(
-            'flex flex-col gap-0.5 rounded-[10px] bg-paper px-3 py-2.5 text-left shadow-[inset_0_0_0_0.5px_var(--hair2)] transition-colors',
-            option === mode && 'bg-accent-soft shadow-[inset_0_0_0_1.5px_var(--accent)]',
+            'flex flex-col gap-0.5 rounded-card bg-paper px-3 py-2.5 text-left shadow-field transition-colors',
+            option === mode && 'bg-accent-soft shadow-field-selected',
           )}
         >
           <span
@@ -74,7 +74,7 @@ function ModeCards() {
           </span>
           <span
             className={
-              option === 'full-access' ? 'text-[11.5px] text-danger/80' : 'text-[11.5px] text-muted'
+              option === 'full-access' ? 'text-caption text-danger/80' : 'text-caption text-muted'
             }
           >
             {t(`permissions.mode.${option}.hint`)}
@@ -133,19 +133,19 @@ function RuleItem({
               : t('permissions.scope.global'),
         })
   return (
-    <li className="grid grid-cols-[62px_minmax(0,1fr)_auto] items-center gap-3 px-3.5 py-2.5 text-ui [&+li]:shadow-[0_-0.5px_0_var(--hair)]">
+    <li className="grid grid-cols-[62px_minmax(0,1fr)_auto] items-center gap-3 px-3.5 py-2.5 text-ui [&+li]:shadow-hair-top">
       <span
         className={cn(
-          'rounded-[5px] py-px text-center text-[11.5px] font-medium',
+          'rounded-xs py-px text-center text-caption font-medium',
           EFFECT_TONES[rule.effect],
         )}
       >
         {t(`permissions.effect.${rule.effect}`)}
       </span>
-      <code className="truncate font-mono text-[12.5px] text-fg" title={label}>
+      <code className="truncate font-mono text-note text-fg" title={label}>
         {label}
       </code>
-      <span className="flex items-center gap-1 text-[11.5px] whitespace-nowrap text-muted">
+      <span className="flex items-center gap-1 text-caption whitespace-nowrap text-muted">
         {source}
         {row.removable ? (
           <IconButton
@@ -196,7 +196,7 @@ function RuleForm({
 
   return (
     <SettingsCard aria-label={t('permissions.form.title')}>
-      <h3 className="text-[15px] font-semibold text-fg">{t('permissions.form.title')}</h3>
+      <h3 className="text-heading text-fg">{t('permissions.form.title')}</h3>
       <Field label={t('permissions.form.effect')}>
         <SegmentedControl
           label={t('permissions.form.effect')}
@@ -230,7 +230,7 @@ function RuleForm({
       >
         <input
           id={patternId}
-          className={cn(inputClass, 'font-mono text-[13px]')}
+          className={cn(inputClass, 'font-mono text-ui')}
           value={draft.pattern}
           placeholder={t(`permissions.form.${target}Placeholder`)}
           aria-invalid={problem ? true : undefined}
@@ -258,7 +258,7 @@ function RuleForm({
           ))}
         </select>
       </Field>
-      <div className="flex justify-end gap-2 pt-3.5 shadow-[0_-0.5px_0_var(--hair)]">
+      <div className="flex justify-end gap-2 pt-3.5 shadow-hair-top">
         <Button onClick={onCancel}>{tc('action.cancel')}</Button>
         <Button variant="primary" disabled={busy || problem !== undefined} onClick={submit}>
           {t('permissions.form.add')}
@@ -309,7 +309,7 @@ export function PermissionsSettings() {
       <ModeCards />
       <div className="flex items-end gap-3">
         <div className="min-w-0 flex-1">
-          <h3 className="text-[12px] font-medium text-muted">{t('permissions.rules.title')}</h3>
+          <h3 className="text-note font-medium text-muted">{t('permissions.rules.title')}</h3>
           <p className="text-note text-faint">{t('permissions.rules.order')}</p>
         </div>
         {!adding && (
@@ -352,7 +352,7 @@ export function PermissionsSettings() {
           </ul>
         )}
       </section>
-      <div className="flex items-start gap-2.5 rounded-[12px] bg-sunk px-3.5 py-3 text-[12.5px] text-fg2 [&_svg]:mt-0.5 [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:text-muted">
+      <div className="flex items-start gap-2.5 rounded-paper bg-sunk px-3.5 py-3 text-note text-fg2 [&_svg]:mt-0.5 [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:text-muted">
         <ShieldCheck />
         {mode === 'full-access' ? (
           <div className="flex flex-col gap-1">

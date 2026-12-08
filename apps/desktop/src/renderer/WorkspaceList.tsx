@@ -139,7 +139,7 @@ function WorkspaceRow({
     <li className="group relative">
       <div
         className={cn(
-          'flex h-[33px] items-center rounded-[7px] pr-7 pl-1 text-note text-fg2',
+          'flex h-[33px] items-center rounded-item pr-7 pl-1 text-note text-fg2',
           archived ? 'opacity-65' : 'hover:bg-hover',
           selected && !archived && 'bg-accent-soft text-fg hover:bg-accent-soft',
         )}
@@ -154,7 +154,7 @@ function WorkspaceRow({
             onSelectWorkspace?.(project)
             setCollapsed((value) => !value)
           }}
-          className="flex min-w-0 flex-1 items-center gap-2 rounded-[6px] px-1.5 py-1 text-left outline-none focus-visible:ring-1 focus-visible:ring-accent"
+          className="flex min-w-0 flex-1 items-center gap-2 rounded-sm px-1.5 py-1 text-left outline-none focus-visible:ring-1 focus-visible:ring-accent"
         >
           <ChevronRight
             aria-hidden
@@ -169,7 +169,7 @@ function WorkspaceRow({
             <Pin aria-label={t('workspace.unpin')} className="size-3 shrink-0 text-accent" />
           )}
           {archived && (
-            <span className="shrink-0 text-[11px] text-faint">{t('workspace.archived')}</span>
+            <span className="shrink-0 text-micro text-faint">{t('workspace.archived')}</span>
           )}
         </button>
       </div>
@@ -193,7 +193,7 @@ function WorkspaceRow({
                 pendingToggle.current = true
                 setShowAll(true)
               }}
-              className="flex h-6 w-full items-center rounded-[6px] px-2 text-left text-[11px] text-faint outline-none transition-colors hover:bg-hover hover:text-fg2 focus-visible:ring-1 focus-visible:ring-accent"
+              className="flex h-6 w-full items-center rounded-sm px-2 text-left text-micro text-faint outline-none transition-colors hover:bg-hover hover:text-fg2 focus-visible:ring-1 focus-visible:ring-accent"
             >
               {t('list.showMore', { count: remaining })}
             </button>
@@ -206,7 +206,7 @@ function WorkspaceRow({
                 pendingToggle.current = true
                 setShowAll(false)
               }}
-              className="flex h-6 w-full items-center rounded-[6px] px-2 text-left text-[11px] text-faint outline-none transition-colors hover:bg-hover hover:text-fg2 focus-visible:ring-1 focus-visible:ring-accent"
+              className="flex h-6 w-full items-center rounded-sm px-2 text-left text-micro text-faint outline-none transition-colors hover:bg-hover hover:text-fg2 focus-visible:ring-1 focus-visible:ring-accent"
             >
               {t('list.showLess')}
             </button>
@@ -218,7 +218,7 @@ function WorkspaceRow({
           <button
             type="button"
             aria-label={t('workspace.newConversation')}
-            className="inline-flex size-6 items-center justify-center rounded-[6px] text-muted opacity-60 transition-opacity group-hover:opacity-100 hover:bg-hover hover:text-fg focus-visible:opacity-100 [&_svg]:size-3.5"
+            className="inline-flex size-6 items-center justify-center rounded-sm text-muted opacity-60 transition-opacity group-hover:opacity-100 hover:bg-hover hover:text-fg focus-visible:opacity-100 [&_svg]:size-3.5"
             onClick={() => onNewConversation(project)}
           >
             <SquarePen />
@@ -229,7 +229,7 @@ function WorkspaceRow({
             <button
               type="button"
               aria-label={t('workspace.actions')}
-              className="inline-flex size-6 items-center justify-center rounded-[6px] text-muted opacity-60 transition-opacity group-hover:opacity-100 hover:bg-hover hover:text-fg focus-visible:opacity-100 data-[state=open]:opacity-100 [&_svg]:size-3.5"
+              className="inline-flex size-6 items-center justify-center rounded-sm text-muted opacity-60 transition-opacity group-hover:opacity-100 hover:bg-hover hover:text-fg focus-visible:opacity-100 data-[state=open]:opacity-100 [&_svg]:size-3.5"
             >
               <MoreHorizontal />
             </button>
@@ -290,7 +290,7 @@ function WorkspaceRow({
                   // 输入法组字时的 Enter 属于候选词确认，不提交表单。
                   if (event.key === 'Enter' && event.nativeEvent.isComposing) event.preventDefault()
                 }}
-                className="h-9 w-full rounded-item bg-raise px-3 text-ui text-fg shadow-hair2 outline-none placeholder:text-faint focus:shadow-[0_0_0_1.5px_var(--accent)]"
+                className="h-9 w-full rounded-item bg-raise px-3 text-ui text-fg shadow-hair2 outline-none placeholder:text-faint focus:shadow-focus"
               />
             </label>
             {renameFailed && (
@@ -393,14 +393,14 @@ export function WorkspaceList({
           aria-expanded={!collapsed}
           aria-label={t(collapsed ? 'workspace.expand' : 'workspace.collapse')}
           onClick={() => setCollapsed((value) => !value)}
-          className="flex min-w-0 items-center gap-1 rounded-[6px] px-1 py-0.5 text-[11.5px] font-semibold tracking-[0.02em] text-muted outline-none hover:bg-hover hover:text-fg2 focus-visible:ring-1 focus-visible:ring-accent"
+          className="flex min-w-0 items-center gap-1 rounded-sm px-1 py-0.5 text-caption font-semibold tracking-[0.02em] text-muted outline-none hover:bg-hover hover:text-fg2 focus-visible:ring-1 focus-visible:ring-accent"
         >
           <ChevronDown
             aria-hidden
             className={cn('size-3 shrink-0 transition-transform', collapsed && '-rotate-90')}
           />
           <span className="truncate">{t('workspace.section')}</span>
-          <span className="tabular text-[10.5px] font-normal text-faint">{ordered.length}</span>
+          <span className="tabular text-micro font-normal text-faint">{ordered.length}</span>
         </button>
         <span className="ml-auto flex items-center gap-0.5">
           <button
@@ -410,7 +410,7 @@ export function WorkspaceList({
             aria-pressed={showArchivedSessions}
             onClick={() => void setShowArchivedSessions(!showArchivedSessions)}
             className={cn(
-              'inline-flex size-6 shrink-0 items-center justify-center rounded-[6px] hover:bg-hover hover:text-fg [&_svg]:size-3.5',
+              'inline-flex size-6 shrink-0 items-center justify-center rounded-sm hover:bg-hover hover:text-fg [&_svg]:size-3.5',
               showArchivedSessions ? 'bg-press text-fg' : 'text-faint',
             )}
           >
@@ -421,7 +421,7 @@ export function WorkspaceList({
             aria-label={t('workspace.create')}
             title={t('workspace.create')}
             onClick={() => setCreating(true)}
-            className="inline-flex size-6 shrink-0 items-center justify-center rounded-[6px] text-faint hover:bg-hover hover:text-fg [&_svg]:size-3.5"
+            className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-faint hover:bg-hover hover:text-fg [&_svg]:size-3.5"
           >
             <Plus />
           </button>

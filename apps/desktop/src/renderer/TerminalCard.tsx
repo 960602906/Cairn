@@ -124,7 +124,7 @@ function Badge({
   aborted,
 }: Pick<TerminalCardProps, 'running' | 'exitCode' | 'signal' | 'timedOut' | 'aborted'>) {
   const { t } = useTranslation('session')
-  const base = 'inline-flex h-5 shrink-0 items-center gap-1 rounded-[5px] px-1.5 text-[11.5px]'
+  const base = 'inline-flex h-5 shrink-0 items-center gap-1 rounded-xs px-1.5 text-caption'
   if (running) {
     return (
       <span className={cn(base, 'text-term-dim')}>
@@ -217,7 +217,7 @@ export function TerminalCard({
         className,
       )}
     >
-      <figcaption className="flex h-[38px] items-center gap-2 border-b-[0.5px] border-term-line pr-1.5 pl-3.5 font-mono text-[12.5px]">
+      <figcaption className="flex h-[38px] items-center gap-2 border-b-hairline border-term-line pr-1.5 pl-3.5 font-mono text-note">
         <span aria-hidden className="shrink-0 text-term-acc select-none">
           $
         </span>
@@ -265,7 +265,7 @@ export function TerminalCard({
         )}
       </div>
       {(sandbox || tests || footer) && (
-        <div className="flex h-8 items-center gap-3 border-t-[0.5px] border-term-line px-3.5 text-note text-term-dim">
+        <div className="flex h-8 items-center gap-3 border-t-hairline border-term-line px-3.5 text-note text-term-dim">
           {sandbox && (
             <SandboxBadge
               execution={sandbox}
@@ -289,7 +289,7 @@ export function TerminalCard({
             </span>
           )}
           {footer && (
-            <span className="ml-auto min-w-0 truncate font-mono text-[11.5px]" title={cwd}>
+            <span className="ml-auto min-w-0 truncate font-mono text-caption" title={cwd}>
               {shell}
               {shell && cwd && ' · '}
               {cwd && (

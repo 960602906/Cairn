@@ -130,7 +130,7 @@ export function FileDiff({
         confirmDisabled={busy || !canRevert}
         onConfirm={revert}
       >
-        <code className="mt-3 block truncate rounded-item bg-sunk px-2.5 py-1.5 font-mono text-[12.5px] text-fg2">
+        <code className="mt-3 block truncate rounded-item bg-sunk px-2.5 py-1.5 font-mono text-note text-fg2">
           {entry.path}
         </code>
       </ConfirmDialog>
@@ -324,12 +324,12 @@ export function SessionChangesPanel({
     <section aria-label={t('changes.session')} className="flex h-full min-h-0 flex-col">
       <header className="flex h-8 shrink-0 items-center gap-2 px-4 text-note">
         <h3 className="font-medium text-muted">{t('changes.session')}</h3>
-        <span className="text-[11.5px] text-faint">{t('changes.files', { count: sum.files })}</span>
+        <span className="text-caption text-faint">{t('changes.files', { count: sum.files })}</span>
         <span className="ml-auto shrink-0">
           <ChangeCounts added={sum.added} removed={sum.removed} />
         </span>
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto border-t-[0.5px] border-hair pb-2">
+      <div className="min-h-0 flex-1 overflow-y-auto border-t-hairline border-hair pb-2">
         <FileChangeList
           sessionId={sessionId}
           entries={entries}

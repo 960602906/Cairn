@@ -18,7 +18,7 @@ export function Checkbox({
       ref={ref}
       type="checkbox"
       className={cn(
-        'size-3.5 shrink-0 cursor-pointer accent-[var(--accent)] outline-none focus-visible:shadow-[0_0_0_3px_var(--accent-soft)] disabled:cursor-default disabled:opacity-45',
+        'size-3.5 shrink-0 cursor-pointer accent-accent outline-none focus-visible:shadow-focus-soft disabled:cursor-default disabled:opacity-45',
         className,
       )}
       {...props}

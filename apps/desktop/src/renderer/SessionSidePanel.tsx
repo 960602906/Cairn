@@ -313,10 +313,10 @@ export function SessionSidePanel({
       className={cn(
         'flex shrink-0 flex-col bg-paper',
         bottom
-          ? 'relative h-full min-h-0 w-full overflow-hidden border-t-[0.5px] border-hair'
+          ? 'relative h-full min-h-0 w-full overflow-hidden border-t-hairline border-hair'
           : cn(
               docked
-                ? 'relative z-auto border-l-[0.5px] border-hair'
+                ? 'relative z-auto border-l-hairline border-hair'
                 : 'absolute inset-y-0 right-0 z-20 max-w-full shadow-3',
               !dragging &&
                 'transition-[width,transform,opacity] duration-200 ease-out motion-reduce:transition-none',
@@ -422,7 +422,7 @@ export function SessionSidePanel({
                       tabIndex={selected ? 0 : -1}
                       onClick={() => closeTab(id)}
                       className={cn(
-                        'mr-1 grid size-4 shrink-0 place-items-center rounded-[4px] text-faint outline-none transition-opacity hover:bg-press hover:text-fg focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-accent',
+                        'mr-1 grid size-4 shrink-0 place-items-center rounded-xs text-faint outline-none transition-opacity hover:bg-press hover:text-fg focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-accent',
                         selected ? 'opacity-100' : 'opacity-0 group-hover/tab:opacity-100',
                       )}
                     >

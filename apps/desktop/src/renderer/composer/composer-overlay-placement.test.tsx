@@ -43,7 +43,7 @@ function CenteredComposerShell({ children }: { readonly children: ReactNode }) {
     <div data-testid="clip-shell" className="flex h-[520px] flex-col overflow-hidden">
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-5 py-8">
         <div className="w-full max-w-[880px]">
-          <div className="relative mt-6 rounded-[16px] border border-hair bg-raise p-2">
+          <div className="relative mt-6 rounded-lg border border-hair bg-raise p-2">
             <div className="flex items-center gap-1">{children}</div>
           </div>
         </div>

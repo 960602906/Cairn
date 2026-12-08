@@ -57,7 +57,7 @@ export function CollapsibleText({
           type="button"
           aria-expanded={expanded}
           onClick={() => setExpanded((value) => !value)}
-          className="mt-1.5 inline-flex items-center gap-0.5 rounded-[4px] text-note text-accent outline-none hover:underline focus-visible:ring-1 focus-visible:ring-accent"
+          className="mt-1.5 inline-flex items-center gap-0.5 rounded-xs text-note text-accent outline-none hover:underline focus-visible:ring-1 focus-visible:ring-accent"
         >
           {expanded ? t('message.collapse') : t('message.expand')}
           <ChevronDown

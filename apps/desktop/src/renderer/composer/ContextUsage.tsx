@@ -137,12 +137,12 @@ export function ContextUsage({
               {snapshot.memory.items !== undefined ? (
                 <ul aria-label={t('composer.context.memoryTitle')} className="flex flex-col gap-1">
                   {snapshot.memory.items.map((item) => (
-                    <li key={item.memoryId} className="flex items-center gap-2 text-[11px]">
+                    <li key={item.memoryId} className="flex items-center gap-2 text-micro">
                       <MemorySpine scope={item.scope} className="h-3 w-[2px]" />
                       <span className="min-w-0 flex-1 truncate text-fg2" title={item.content}>
                         {item.content}
                       </span>
-                      <span className="mono shrink-0 text-[9.5px] text-faint">{item.memoryId}</span>
+                      <span className="mono shrink-0 text-glyph text-faint">{item.memoryId}</span>
                     </li>
                   ))}
                 </ul>
@@ -151,7 +151,7 @@ export function ContextUsage({
                   {snapshot.memory.ids.map((memoryId) => (
                     <li
                       key={memoryId}
-                      className="rounded-[5px] bg-sunk px-1.5 py-0.5 font-mono text-[11px] text-fg2"
+                      className="rounded-xs bg-sunk px-1.5 py-0.5 font-mono text-micro text-fg2"
                     >
                       {memoryId}
                     </li>

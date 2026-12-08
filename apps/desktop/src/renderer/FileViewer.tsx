@@ -56,7 +56,7 @@ function IconAction({
       aria-pressed={pressed}
       onClick={onClick}
       className={cn(
-        'inline-flex size-6 shrink-0 items-center justify-center rounded-[6px] text-muted outline-none transition-colors hover:bg-hover hover:text-fg focus-visible:ring-1 focus-visible:ring-accent [&_svg]:size-3.5',
+        'inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-muted outline-none transition-colors hover:bg-hover hover:text-fg focus-visible:ring-1 focus-visible:ring-accent [&_svg]:size-3.5',
         pressed && 'text-accent',
       )}
     >
@@ -194,9 +194,9 @@ export function FileViewer({
       }
       className="flex h-full min-h-0 flex-col"
     >
-      <div className="flex h-[38px] shrink-0 items-center gap-2 border-b-[0.5px] border-hair bg-code-head pr-1.5 pl-3 text-note">
+      <div className="flex h-[38px] shrink-0 items-center gap-2 border-b-hairline border-hair bg-code-head pr-1.5 pl-3 text-note">
         <FileTypeIcon name={name} />
-        <span className="min-w-0 truncate font-mono text-[12px]" title={path}>
+        <span className="min-w-0 truncate font-mono text-note" title={path}>
           {dir && <span className="text-muted">{dir}</span>}
           <span className="font-semibold text-fg">{name}</span>
         </span>
@@ -255,7 +255,7 @@ export function FileViewer({
                 type="button"
                 onClick={() => onOpenChangeSet?.(changeSet.changeSetId)}
                 disabled={onOpenChangeSet === undefined}
-                className="ml-auto shrink-0 rounded-[5px] px-1.5 py-0.5 text-[11px] text-accent outline-none hover:bg-accent-soft focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-50"
+                className="ml-auto shrink-0 rounded-xs px-1.5 py-0.5 text-micro text-accent outline-none hover:bg-accent-soft focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-50"
               >
                 {t('fileViewer.openChangeSet')}
               </button>
@@ -307,7 +307,7 @@ export function FileViewer({
           <img
             src={content.url}
             alt={name}
-            className="max-h-full max-w-full rounded-[4px] object-contain shadow-hair2"
+            className="max-h-full max-w-full rounded-xs object-contain shadow-hair2"
           />
         </div>
       )}

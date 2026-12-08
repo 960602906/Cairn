@@ -238,7 +238,7 @@ function RunningRow({
           <span className="text-note text-muted">
             {displayAgent(running.agent, agents, t, i18n.language)}
           </span>
-          <span className="rounded-[5px] bg-accent-soft px-1.5 py-0.5 text-[11px] text-accent">
+          <span className="rounded-xs bg-accent-soft px-1.5 py-0.5 text-micro text-accent">
             {t(`inspector.state.${running.state}`)}
           </span>
         </div>
@@ -285,7 +285,7 @@ function CompletedRow({
           </span>
           <span
             className={cn(
-              'rounded-[5px] px-1.5 py-0.5 text-[11px]',
+              'rounded-xs px-1.5 py-0.5 text-micro',
               completed.status === 'completed'
                 ? 'bg-ok-soft text-ok'
                 : completed.status === 'failed' || completed.status === 'aborted'
@@ -351,10 +351,10 @@ function CommandRow({ command }: { readonly command: BackgroundCommand }) {
         <Terminal aria-hidden className="mt-0.5 size-4 shrink-0 text-accent" />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-            <code className="min-w-0 break-all text-ui text-fg">{command.command}</code>
+            <code className="min-w-0 break-all text-code text-fg">{command.command}</code>
             <span
               className={cn(
-                'rounded-[5px] px-1.5 py-0.5 text-[11px]',
+                'rounded-xs px-1.5 py-0.5 text-micro',
                 running ? 'bg-accent-soft text-accent' : 'bg-sunk text-fg2',
               )}
             >
@@ -391,7 +391,7 @@ function CommandRow({ command }: { readonly command: BackgroundCommand }) {
         )}
       </div>
       {expanded && (
-        <pre className="max-h-64 overflow-auto rounded-item bg-sunk p-2 font-mono text-[11px] text-fg2">
+        <pre className="max-h-64 overflow-auto rounded-item bg-sunk p-2 font-mono text-term text-fg2">
           {output === undefined
             ? t('activity.outputLoading')
             : output.chunks.length === 0

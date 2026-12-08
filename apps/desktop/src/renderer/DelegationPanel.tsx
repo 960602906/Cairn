@@ -60,7 +60,7 @@ function DelegationHeader({
   const tokens = usage ? usage.inputTokens + usage.outputTokens : 0
   const changeSetId = delegation.completed?.changeSetId
   return (
-    <div className="flex flex-col gap-2 border-b-[0.5px] border-hair px-3 py-3">
+    <div className="flex flex-col gap-2 border-b-hairline border-hair px-3 py-3">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <AgentAvatar icon={appearance.icon} color={appearance.color} size={22} />
         <h3 className="min-w-0 flex-1 truncate text-ui font-medium text-fg">{name}</h3>
@@ -138,7 +138,7 @@ export function DelegationPanel({
         <div
           role="group"
           aria-label={t('sidePanel.delegationRuns')}
-          className="flex shrink-0 gap-1 overflow-x-auto border-b-[0.5px] border-hair px-2 py-1.5"
+          className="flex shrink-0 gap-1 overflow-x-auto border-b-hairline border-hair px-2 py-1.5"
         >
           {delegations.map((item) => {
             const label = resolveAgentName(

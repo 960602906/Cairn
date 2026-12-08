@@ -61,7 +61,7 @@ export function LanguageIcon({ language }: { readonly language: LanguageInfo | u
   return (
     <span
       aria-hidden
-      className="flex size-4 shrink-0 items-center justify-center rounded-[4px] font-mono text-[7.5px] leading-none font-semibold tracking-tight"
+      className="flex size-4 shrink-0 items-center justify-center rounded-xs font-mono text-glyph leading-none font-semibold tracking-tight"
       style={{
         color: `var(${language?.tone ?? '--muted'})`,
         background: `color-mix(in srgb, var(${language?.tone ?? '--muted'}) 14%, transparent)`,
@@ -113,20 +113,20 @@ export function CodeCard({
       <figcaption className="flex h-[38px] items-center gap-2 bg-code-head pr-1.5 pl-3 text-note">
         {path ? <FileTypeIcon name={path} /> : <LanguageIcon language={language} />}
         {path ? (
-          <span className="min-w-0 truncate font-mono text-[12px]" title={path}>
+          <span className="min-w-0 truncate font-mono text-note" title={path}>
             <span className="text-muted">{dir}</span>
             <span className="font-semibold text-fg">{name}</span>
           </span>
         ) : (
-          <span className="min-w-0 truncate font-mono text-[12px] text-muted">{title}</span>
+          <span className="min-w-0 truncate font-mono text-note text-muted">{title}</span>
         )}
         {isNew && (
-          <span className="shrink-0 rounded-[4px] bg-ok-soft px-1.5 py-px text-[11px] text-ok">
+          <span className="shrink-0 rounded-xs bg-ok-soft px-1.5 py-px text-micro text-ok">
             {t('code.new')}
           </span>
         )}
         {(added !== undefined || removed !== undefined) && (
-          <span className="tabular shrink-0 font-mono text-[12px]">
+          <span className="tabular shrink-0 font-mono text-note">
             {added !== undefined && <span className="text-add-fg">+{added}</span>}{' '}
             {removed !== undefined && <span className="text-del-fg">−{removed}</span>}
           </span>
@@ -137,7 +137,7 @@ export function CodeCard({
             aria-pressed={wrap}
             onClick={() => setWrap((v) => !v)}
             className={cn(
-              'inline-flex h-6 items-center gap-1 rounded-[6px] px-1.5 transition-colors hover:bg-hover hover:text-fg [&_svg]:size-3.5',
+              'inline-flex h-6 items-center gap-1 rounded-sm px-1.5 transition-colors hover:bg-hover hover:text-fg [&_svg]:size-3.5',
               wrap && 'text-accent',
             )}
           >
@@ -161,7 +161,7 @@ export function CodeCard({
                 key={i}
                 data-line={n}
                 data-highlighted={marked || undefined}
-                className={cn('flex', marked && 'bg-line-hl shadow-[inset_2px_0_0_var(--accent)]')}
+                className={cn('flex', marked && 'bg-line-hl shadow-mark')}
               >
                 <span
                   aria-hidden

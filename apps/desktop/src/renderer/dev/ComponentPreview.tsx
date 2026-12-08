@@ -185,7 +185,7 @@ export function ComponentPreview({
                 <Section title="文字">
                   <p className="text-body text-fg">
                     对话正文 15px / 1.78。行内代码{' '}
-                    <code className="rounded-[5px] bg-sunk px-1.5 py-0.5 font-mono text-[13px]">
+                    <code className="rounded-xs bg-sunk px-1.5 py-0.5 font-mono text-code">
                       src/sum.mjs
                     </code>
                     ，箭头不连字：<code className="font-mono">{'() => a !== b'}</code>。
@@ -313,7 +313,7 @@ export function ComponentPreview({
 
                 <Section title="卡片与对话框">
                   <div className="mb-4 rounded-approval bg-raise p-4 shadow-2">
-                    <div className="text-[14px] font-semibold">要运行这条命令吗？</div>
+                    <div className="text-ui font-semibold">要运行这条命令吗？</div>
                     <pre className="mt-2 rounded-item bg-sunk px-3 py-2 font-mono text-code">
                       node --test
                     </pre>

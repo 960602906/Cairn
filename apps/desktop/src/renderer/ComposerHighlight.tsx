@@ -10,9 +10,9 @@ import { tokenize, type ComposerTokenType } from './composer-tokens.js'
 import { cn } from './ui/index.js'
 
 const TOKEN_CLASS: Readonly<Record<Exclude<ComposerTokenType, 'text'>, string>> = {
-  command: 'rounded-[4px] bg-accent-soft',
-  mention: 'rounded-[4px] bg-accent-soft text-accent',
-  code: 'rounded-[4px] bg-sunk2',
+  command: 'rounded-xs bg-accent-soft',
+  mention: 'rounded-xs bg-accent-soft text-accent',
+  code: 'rounded-xs bg-sunk2',
   url: 'underline decoration-hair2 underline-offset-[3px]',
 }
 

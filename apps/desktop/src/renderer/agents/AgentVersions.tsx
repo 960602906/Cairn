@@ -132,7 +132,7 @@ export function AgentVersions({
                 {t('version', { version: version.version })}
               </span>
               {version.version === versions.at(-1)?.version && (
-                <span className="rounded-full bg-ok-soft px-2 py-0.5 text-[11px] text-ok">
+                <span className="rounded-full bg-ok-soft px-2 py-0.5 text-micro text-ok">
                   {t('versions.current')}
                 </span>
               )}
@@ -171,7 +171,7 @@ export function AgentVersions({
           {t('versions.from')}
           <select
             aria-label={t('versions.from')}
-            className="select-chevron h-8 rounded-item bg-raise px-2 text-[12.5px] text-fg shadow-hair2"
+            className="select-chevron h-8 rounded-item bg-raise px-2 text-note text-fg shadow-hair2"
             value={String(from)}
             onChange={(e) => setFrom(e.target.value === 'draft' ? 'draft' : Number(e.target.value))}
           >
@@ -187,7 +187,7 @@ export function AgentVersions({
           {t('versions.to')}
           <select
             aria-label={t('versions.to')}
-            className="select-chevron h-8 rounded-item bg-raise px-2 text-[12.5px] text-fg shadow-hair2"
+            className="select-chevron h-8 rounded-item bg-raise px-2 text-note text-fg shadow-hair2"
             value={String(to)}
             onChange={(e) => setTo(e.target.value === 'draft' ? 'draft' : Number(e.target.value))}
           >
@@ -207,7 +207,7 @@ export function AgentVersions({
       {diff && diff.fields.length > 0 && (
         <div>
           <h4 className="mb-2 text-note font-medium text-fg2">{t('versions.fields')}</h4>
-          <table className="w-full table-fixed border-collapse text-[12.5px]">
+          <table className="w-full table-fixed border-collapse text-note">
             <thead>
               <tr className="text-left text-note text-muted">
                 <th className="w-1/4 py-1.5 font-normal"> </th>
@@ -217,7 +217,7 @@ export function AgentVersions({
             </thead>
             <tbody>
               {diff.fields.map((field) => (
-                <tr key={field.path} className="border-t-[0.5px] border-hair align-top">
+                <tr key={field.path} className="border-t-hairline border-hair align-top">
                   <td className="py-1.5 pr-2 text-fg2">
                     {t(`field.${field.path}`, { defaultValue: field.path })}
                   </td>
@@ -232,7 +232,7 @@ export function AgentVersions({
       {diff && diff.instructions.from !== diff.instructions.to && (
         <div>
           <h4 className="mb-2 text-note font-medium text-fg2">{t('versions.instructions')}</h4>
-          <pre className="overflow-x-auto rounded-card bg-code-bg p-3 font-mono text-[12px] leading-[20px] shadow-hair2">
+          <pre className="overflow-x-auto rounded-card bg-code-bg p-3 font-mono text-code shadow-hair2">
             {rows.map((row, index) => (
               <div
                 key={index}

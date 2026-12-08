@@ -111,7 +111,7 @@ function CapabilityPanel({ status }: { readonly status: SandboxStatus | 'loading
       )}
       <p className="text-note text-fg2">{t('general.sandbox.status.network', { network })}</p>
       {capability.supported ? (
-        <div className="flex flex-col gap-1.5 border-t-[0.5px] border-hair pt-2.5">
+        <div className="flex flex-col gap-1.5 border-t-hairline border-hair pt-2.5">
           <span className="text-note font-medium text-fg2">
             {t('general.sandbox.status.checks')}
           </span>
@@ -136,7 +136,7 @@ function CapabilityPanel({ status }: { readonly status: SandboxStatus | 'loading
         </div>
       ) : (
         // 平台尚未实现命令沙箱（M6-05）：不展示 Windows 专属的四项检查，说明实际行为
-        <p className="border-t-[0.5px] border-hair pt-2.5 text-note text-warn">
+        <p className="border-t-hairline border-hair pt-2.5 text-note text-warn">
           {t('general.sandbox.status.unsupportedPlatform')}
         </p>
       )}

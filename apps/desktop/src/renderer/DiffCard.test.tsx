@@ -267,10 +267,10 @@ describe('LineContent', () => {
     const spans = [...container.querySelectorAll('span')]
     expect(spans.map((s) => [s.textContent, s.className])).toEqual([
       ['a', ''],
-      ['bc', 'rounded-[2px] mark'],
-      ['d', 'rounded-[2px] mark'],
+      ['bc', 'rounded-micro mark'],
+      ['d', 'rounded-micro mark'],
       ['e', ''],
-      ['f', 'rounded-[2px] mark'],
+      ['f', 'rounded-micro mark'],
     ])
     expect(spans[3]!.getAttribute('style')).toContain('font-style: italic')
     expect(spans[3]!.getAttribute('style')).toContain('font-weight: 600')

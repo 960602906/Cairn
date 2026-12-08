@@ -63,21 +63,21 @@ export function UpdateRestartDialog({
         {blocked && (
           <p
             role="status"
-            className="mt-4 flex items-start gap-2 rounded-[9px] bg-warn-soft px-3 py-2.5 text-note leading-relaxed text-fg2"
+            className="mt-4 flex items-start gap-2 rounded-item bg-warn-soft px-3 py-2.5 text-note leading-relaxed text-fg2"
           >
             <CircleAlert aria-hidden className="mt-px size-4 shrink-0 text-warn" />
             <span>{t('update.restart.busy')}</span>
           </p>
         )}
         {unsigned && (
-          <p className="mt-3 rounded-[9px] bg-sunk px-3 py-2.5 text-note leading-relaxed text-muted">
+          <p className="mt-3 rounded-item bg-sunk px-3 py-2.5 text-note leading-relaxed text-muted">
             {t('update.restart.unsigned')}
           </p>
         )}
         {failure && (
           <p
             role="alert"
-            className="mt-3 rounded-[9px] bg-danger-soft px-3 py-2.5 text-note leading-relaxed text-danger"
+            className="mt-3 rounded-item bg-danger-soft px-3 py-2.5 text-note leading-relaxed text-danger"
           >
             {translateError(i18n, failure)}
           </p>

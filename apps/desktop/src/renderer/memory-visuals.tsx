@@ -53,7 +53,7 @@ export function MemoryImportance({ value }: { readonly value: number }) {
           key={index}
           aria-hidden
           className={cn(
-            'block h-[7px] w-[3px] rounded-[1px]',
+            'block h-[7px] w-[3px] rounded-full',
             index < filled ? 'bg-accent opacity-80' : 'bg-hair2',
           )}
         />

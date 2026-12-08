@@ -176,7 +176,7 @@ export function FindBar({
       />
       <span
         aria-live="polite"
-        className="tabular min-w-[42px] shrink-0 text-right text-[11.5px] text-muted"
+        className="tabular min-w-[42px] shrink-0 text-right text-caption text-muted"
       >
         {status}
       </span>

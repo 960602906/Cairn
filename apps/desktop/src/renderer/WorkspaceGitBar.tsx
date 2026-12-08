@@ -53,10 +53,10 @@ const chevronClass =
   'shrink-0 text-faint opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 group-data-[state=open]:opacity-100'
 
 const gitActionClass =
-  'flex size-7 cursor-default items-center justify-center rounded-[7px] px-0 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent disabled:pointer-events-none disabled:opacity-45 [&_svg]:size-4 [&_svg]:stroke-[1.75]'
+  'flex size-7 cursor-default items-center justify-center rounded-item px-0 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent disabled:pointer-events-none disabled:opacity-45 [&_svg]:size-4 '
 
 const fieldClass =
-  'h-9 w-full rounded-item bg-raise px-3 text-ui text-fg shadow-hair2 outline-none placeholder:text-faint focus:shadow-[0_0_0_1.5px_var(--accent)] disabled:opacity-60'
+  'h-9 w-full rounded-item bg-raise px-3 text-ui text-fg shadow-hair2 outline-none placeholder:text-faint focus:shadow-focus disabled:opacity-60'
 
 export interface WorkspaceGitBarProps {
   readonly projectPath: string | undefined
@@ -445,7 +445,7 @@ export function WorkspaceGitBar({
                 }}
                 className={gitActionClass}
               >
-                <GitBranchPlus className="shrink-0 stroke-[1.75]" />
+                <GitBranchPlus className="shrink-0" />
               </DropdownMenuItem>
               <DropdownMenuItem
                 aria-label={t('composer.workspace.pull')}
@@ -463,7 +463,7 @@ export function WorkspaceGitBar({
                 {pullButtonState === 'busy' ? (
                   <Spinner className="text-accent" />
                 ) : pullButtonState === 'ok' ? (
-                  <Check className="shrink-0 stroke-[1.75]" aria-hidden />
+                  <Check className="shrink-0" aria-hidden />
                 ) : (
                   <CloudDownload className="shrink-0" aria-hidden />
                 )}
@@ -484,7 +484,7 @@ export function WorkspaceGitBar({
                 {pushButtonState === 'busy' ? (
                   <Spinner className="text-accent" />
                 ) : pushButtonState === 'ok' ? (
-                  <Check className="shrink-0 stroke-[1.75]" aria-hidden />
+                  <Check className="shrink-0" aria-hidden />
                 ) : (
                   <CloudUpload className="shrink-0" aria-hidden />
                 )}
@@ -495,7 +495,7 @@ export function WorkspaceGitBar({
                 role="alert"
                 className="mx-1 mb-1 flex items-start gap-1.5 rounded-item bg-danger-soft px-2 py-1.5 text-note text-danger"
               >
-                <AlertCircle aria-hidden className="mt-0.5 size-3.5 shrink-0 stroke-[1.75]" />
+                <AlertCircle aria-hidden className="mt-0.5 size-3.5 shrink-0" />
                 <span className="min-w-0 flex-1 text-pretty">{menuError}</span>
               </div>
             )}

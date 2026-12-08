@@ -195,7 +195,7 @@ function Summary({
   const removed = changeSet.files.reduce((sum, file) => sum + file.removed, 0)
   const baselineAt = changeSet.baseCreatedAt ?? changeSet.createdAt
   return (
-    <div className="border-b-[0.5px] border-hair px-3 py-3">
+    <div className="border-b-hairline border-hair px-3 py-3">
       <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 text-note">
         <dt className="text-muted">{t('changeset.source')}</dt>
         <dd className="min-w-0 truncate text-fg2">{name}</dd>
@@ -282,12 +282,12 @@ export function ChangeSetReview({
 
   return (
     <section aria-label={t('changeset.label')} className="flex h-full min-h-0 flex-col">
-      <header className="flex h-10 shrink-0 items-center gap-2 border-b-[0.5px] border-hair px-3 text-note">
+      <header className="flex h-10 shrink-0 items-center gap-2 border-b-hairline border-hair px-3 text-note">
         {onBack && (
           <button
             type="button"
             onClick={onBack}
-            className="shrink-0 rounded-[5px] px-1.5 py-0.5 text-[11px] text-accent outline-none hover:bg-accent-soft focus-visible:ring-1 focus-visible:ring-accent"
+            className="shrink-0 rounded-xs px-1.5 py-0.5 text-micro text-accent outline-none hover:bg-accent-soft focus-visible:ring-1 focus-visible:ring-accent"
           >
             {t('changeset.back')}
           </button>
@@ -311,7 +311,7 @@ export function ChangeSetReview({
           <>
             <Summary changeSet={detail} delegation={delegation} />
             {pending && (
-              <div className="flex flex-wrap items-center gap-1.5 border-b-[0.5px] border-hair px-3 py-2">
+              <div className="flex flex-wrap items-center gap-1.5 border-b-hairline border-hair px-3 py-2">
                 <Button
                   size="sm"
                   variant="primary"

@@ -163,10 +163,7 @@ function ServerCard({
     <li>
       <SettingsCard
         aria-label={server.name}
-        className={cn(
-          'cursor-pointer gap-2 px-4 py-3',
-          selected && 'shadow-[0_0_0_1.5px_var(--accent)]',
-        )}
+        className={cn('cursor-pointer gap-2 px-4 py-3', selected && 'shadow-focus')}
         onClick={() => (selectionMode ? onSelect?.(!selected) : onOpen(server.serverId))}
       >
         <div className="flex min-w-0 items-center gap-3">
@@ -181,17 +178,17 @@ function ServerCard({
           )}
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center gap-1.5">
-              <p className="truncate text-[14px] font-medium text-fg">{server.name}</p>
-              <span className="shrink-0 rounded-full bg-sunk px-2 py-0.5 text-[11px] text-muted">
+              <p className="truncate text-ui font-medium text-fg">{server.name}</p>
+              <span className="shrink-0 rounded-full bg-sunk px-2 py-0.5 text-micro text-muted">
                 {t(`mcp.kind.${server.kind}`)}
               </span>
               <span
-                className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] ${statusClass(server.status)}`}
+                className={`shrink-0 rounded-full px-2 py-0.5 text-micro ${statusClass(server.status)}`}
               >
                 {t(`mcp.status.${server.status}`)}
               </span>
             </div>
-            <div className="mt-0.5 flex min-w-0 items-center gap-2 text-[12px]">
+            <div className="mt-0.5 flex min-w-0 items-center gap-2 text-note">
               <span className="shrink-0 tabular text-faint">
                 {t('mcp.summary', { count: server.toolCount })}
               </span>
@@ -237,14 +234,12 @@ function ToolRow({
 }) {
   const { t } = useTranslation('settings')
   return (
-    <li className="flex flex-col gap-3 rounded-card bg-raise px-4 py-3 shadow-[0_0_0_0.5px_var(--hair2)]">
+    <li className="flex flex-col gap-3 rounded-card bg-raise px-4 py-3 shadow-hair2">
       <div className="min-w-0">
-        <code className="block truncate font-mono text-[12.5px] text-fg [font-variant-ligatures:none]">
+        <code className="block truncate font-mono text-note text-fg [font-variant-ligatures:none]">
           {tool.name}
         </code>
-        {tool.description !== '' && (
-          <p className="mt-1 text-[12.5px] text-muted">{tool.description}</p>
-        )}
+        {tool.description !== '' && <p className="mt-1 text-note text-muted">{tool.description}</p>}
       </div>
       <div className="flex flex-wrap gap-3">
         <label className="flex items-center gap-2 whitespace-nowrap text-note text-muted">
@@ -722,7 +717,7 @@ export function McpSettings() {
 
               <div className="flex flex-col gap-2">
                 <div className="flex items-center justify-between gap-3">
-                  <p className="text-[13px] text-fg2">{t('mcp.field.env')}</p>
+                  <p className="text-ui text-fg2">{t('mcp.field.env')}</p>
                   <Button variant="ghost" size="sm" onClick={addEnv}>
                     <Plus />
                     {t('mcp.field.env.add')}
@@ -834,7 +829,7 @@ export function McpSettings() {
               </Button>
             </div>
 
-            <h3 className="mt-5 mb-2 text-[13px] font-medium text-fg">{t('mcp.tools')}</h3>
+            <h3 className="mt-5 mb-2 text-ui font-medium text-fg">{t('mcp.tools')}</h3>
             {detail.tools.length === 0 ? (
               <p className="text-note text-muted">{t('mcp.tools.empty')}</p>
             ) : (
@@ -852,7 +847,7 @@ export function McpSettings() {
               </ul>
             )}
 
-            <h3 className="mt-5 mb-2 text-[13px] font-medium text-fg">{t('mcp.logs')}</h3>
+            <h3 className="mt-5 mb-2 text-ui font-medium text-fg">{t('mcp.logs')}</h3>
             {logs.length === 0 ? (
               <p className="text-note text-muted">{t('mcp.logs.empty')}</p>
             ) : (
@@ -861,7 +856,7 @@ export function McpSettings() {
                 className="max-h-48 overflow-y-auto rounded-card bg-paper px-3 py-2 shadow-hair2"
               >
                 {logs.map((entry, index) => (
-                  <li key={`${entry.ts}-${index}`} className="flex gap-2 py-0.5 text-[12px]">
+                  <li key={`${entry.ts}-${index}`} className="flex gap-2 py-0.5 text-note">
                     <span className="shrink-0 tabular text-faint">
                       {new Date(entry.ts).toLocaleTimeString(i18n.language)}
                     </span>

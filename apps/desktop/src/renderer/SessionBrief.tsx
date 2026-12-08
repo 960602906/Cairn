@@ -74,10 +74,10 @@ export function SessionBriefPanel({ sessionId }: { readonly sessionId: string })
           </PanelEmpty>
         )}
       </div>
-      <footer className="flex shrink-0 items-center justify-end gap-2 border-t-[0.5px] border-hair px-3 py-2">
+      <footer className="flex shrink-0 items-center justify-end gap-2 border-t-hairline border-hair px-3 py-2">
         {editing ? (
           <>
-            <span className="mr-auto text-[11px] text-faint">
+            <span className="mr-auto text-micro text-faint">
               {t('brief.shortcut', { save: isMacPlatform() ? '⌘Enter' : 'Ctrl+Enter' })}
             </span>
             <Button variant="ghost" onClick={cancel}>
@@ -89,7 +89,7 @@ export function SessionBriefPanel({ sessionId }: { readonly sessionId: string })
           </>
         ) : (
           <>
-            <span className="mr-auto min-w-0 truncate text-[11px] text-faint">
+            <span className="mr-auto min-w-0 truncate text-micro text-faint">
               {t('brief.footerHint')}
             </span>
             <Button

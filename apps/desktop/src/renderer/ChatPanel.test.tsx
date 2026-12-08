@@ -1238,7 +1238,7 @@ describe('ChatPanel', () => {
 
     // 任务进度在 840px 消息列，不应出现在 composer 外壳里。
     expect(composerShell?.querySelector('[data-chat-task-progress]')).toBeNull()
-    expect(composerShell?.querySelector('[class*="rounded-[14px]"]')).toBeTruthy()
+    expect(composerShell?.querySelector('[class*="rounded-dialog"]')).toBeTruthy()
   })
 
   it('resets the panel preference when crossing the 1440px dock breakpoint', async () => {

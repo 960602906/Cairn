@@ -76,7 +76,7 @@ export function RemoteIcon({
 }
 
 const tileClass =
-  'inline-grid shrink-0 place-items-center overflow-hidden rounded-[9px] bg-paper text-fg shadow-[inset_0_0_0_0.5px_var(--hair2)]'
+  'inline-grid shrink-0 place-items-center overflow-hidden rounded-item bg-paper text-fg shadow-field'
 
 /** 插件与目录项的图标：没有图标时用拼图符号。 */
 export function Logo({
@@ -162,7 +162,7 @@ export function Labeled({
   readonly className?: string
   readonly children: ReactNode
 }) {
-  const text = <span className="text-[12.5px] font-medium text-fg2">{label}</span>
+  const text = <span className="text-note font-medium text-fg2">{label}</span>
   const head = labelFor ? (
     <label htmlFor={labelFor} className="contents">
       {text}

@@ -96,7 +96,7 @@ function DelegateApprovalBody({
         <summary className="cursor-pointer text-note text-muted hover:text-fg2">
           {detailsLabel}
         </summary>
-        <pre className="mt-1.5 max-h-40 overflow-auto rounded-item bg-code-bg px-2.5 py-2 font-mono text-[12px] whitespace-pre-wrap break-all text-fg2">
+        <pre className="mt-1.5 max-h-40 overflow-auto rounded-item bg-code-bg px-2.5 py-2 font-mono text-code whitespace-pre-wrap break-all text-fg2">
           {formatInput(input)}
         </pre>
       </details>
@@ -159,9 +159,7 @@ function ScheduleApprovalBody({
         {typeof record?.projectPath === 'string' && record.projectPath !== '' && (
           <div>
             <dt className="text-note text-muted">{t('approval.schedule.field.project')}</dt>
-            <dd className="mt-0.5 break-all font-mono text-[13px] text-fg2">
-              {record.projectPath}
-            </dd>
+            <dd className="mt-0.5 break-all font-mono text-code text-fg2">{record.projectPath}</dd>
           </div>
         )}
         {toolName === 'schedule_set_enabled' && typeof record?.enabled === 'boolean' && (
@@ -178,7 +176,7 @@ function ScheduleApprovalBody({
           (toolName === 'schedule_remove' || toolName === 'schedule_set_enabled') && (
             <div>
               <dt className="text-note text-muted">{t('approval.schedule.field.taskId')}</dt>
-              <dd className="mt-0.5 font-mono text-[13px] text-fg2">{record.taskId}</dd>
+              <dd className="mt-0.5 font-mono text-code text-fg2">{record.taskId}</dd>
             </div>
           )}
         {permissionMode !== undefined && (
@@ -245,7 +243,7 @@ function Option({
       >
         <span
           aria-hidden
-          className="flex size-5 shrink-0 items-center justify-center rounded-[6px] bg-sunk2 font-mono text-[11.5px] text-fg2"
+          className="flex size-5 shrink-0 items-center justify-center rounded-sm bg-sunk2 font-mono text-caption text-fg2"
         >
           {index}
         </span>
@@ -360,7 +358,7 @@ export function ApprovalCard({
         </div>
       )}
       {preview?.command !== undefined ? (
-        <pre className="mb-2 max-h-40 overflow-auto rounded-item bg-sunk px-3 py-2 font-mono text-[13px] whitespace-pre-wrap break-all text-fg">
+        <pre className="mb-2 max-h-40 overflow-auto rounded-item bg-sunk px-3 py-2 font-mono text-code whitespace-pre-wrap break-all text-fg">
           <span aria-hidden className="text-faint select-none">
             ${' '}
           </span>
@@ -369,12 +367,12 @@ export function ApprovalCard({
       ) : preview?.diff !== undefined ? (
         <figure className="mb-2">
           <figcaption className="sr-only">{t('approval.diff')}</figcaption>
-          <pre className="max-h-56 overflow-auto rounded-item bg-sunk px-3 py-2 font-mono text-[12.5px] whitespace-pre text-fg2">
+          <pre className="max-h-56 overflow-auto rounded-item bg-sunk px-3 py-2 font-mono text-code whitespace-pre text-fg2">
             {preview.diff}
           </pre>
         </figure>
       ) : paths.length > 0 ? (
-        <ul className="mb-2 flex flex-col gap-1 rounded-item bg-sunk px-3 py-2 font-mono text-[13px] text-fg">
+        <ul className="mb-2 flex flex-col gap-1 rounded-item bg-sunk px-3 py-2 font-mono text-code text-fg">
           {paths.map((path) => (
             <li key={path} className="break-all">
               {path}
@@ -391,7 +389,7 @@ export function ApprovalCard({
       ) : (
         <figure className="mb-2">
           <figcaption className="sr-only">{t('approval.input')}</figcaption>
-          <pre className="max-h-40 overflow-auto rounded-item bg-sunk px-3 py-2 font-mono text-[12.5px] whitespace-pre-wrap break-all text-fg2">
+          <pre className="max-h-40 overflow-auto rounded-item bg-sunk px-3 py-2 font-mono text-code whitespace-pre-wrap break-all text-fg2">
             {formatInput(approval.input)}
           </pre>
         </figure>

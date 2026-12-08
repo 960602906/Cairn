@@ -299,7 +299,7 @@ export function AgentPicker({
           className="flex h-7 max-w-[190px] items-center gap-1.5 rounded-item px-2 text-note text-fg2 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-45 [&_svg]:size-3.5"
         >
           {team !== undefined ? (
-            <span className="flex size-[18px] shrink-0 items-center justify-center rounded-[6px] bg-accent-soft text-accent">
+            <span className="flex size-[18px] shrink-0 items-center justify-center rounded-sm bg-accent-soft text-accent">
               <UsersRound aria-hidden className="size-3" />
             </span>
           ) : (
@@ -307,7 +307,7 @@ export function AgentPicker({
               icon={current?.icon}
               color={current?.color}
               size={18}
-              className="rounded-[6px]"
+              className="rounded-sm"
             />
           )}
           <span className="truncate">{label}</span>
@@ -350,7 +350,7 @@ export function AgentPicker({
             aria-expanded={true}
             aria-controls={listId}
             aria-activedescendant={selected === undefined ? undefined : `${listId}-${selected.key}`}
-            className="min-w-0 flex-1 bg-transparent text-[12.5px] text-fg outline-none placeholder:text-faint"
+            className="min-w-0 flex-1 bg-transparent text-note text-fg outline-none placeholder:text-faint"
           />
           <Kbd aria-hidden>{agentPickerShortcut()}</Kbd>
         </label>
@@ -366,12 +366,12 @@ export function AgentPicker({
               role="option"
               aria-selected={true}
               aria-disabled={true}
-              className="flex cursor-default select-none items-center gap-2 rounded-[7px] px-2 py-1.5 opacity-60"
+              className="flex cursor-default select-none items-center gap-2 rounded-item px-2 py-1.5 opacity-60"
             >
               <AgentAvatar icon={current.icon} color={current.color} size={20} />
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[13px] text-fg">{label}</span>
-                <span className="block text-[11px] text-faint">{t('composer.agent.archived')}</span>
+                <span className="block truncate text-ui text-fg">{label}</span>
+                <span className="block text-micro text-faint">{t('composer.agent.archived')}</span>
               </span>
               <Check aria-hidden className="size-3.5 shrink-0 text-fg" />
             </li>
@@ -381,14 +381,14 @@ export function AgentPicker({
               role="option"
               aria-selected={true}
               aria-disabled={true}
-              className="flex cursor-default select-none items-center gap-2 rounded-[7px] px-2 py-1.5 opacity-60"
+              className="flex cursor-default select-none items-center gap-2 rounded-item px-2 py-1.5 opacity-60"
             >
-              <span className="flex size-5 shrink-0 items-center justify-center rounded-[6px] bg-accent-soft text-accent">
+              <span className="flex size-5 shrink-0 items-center justify-center rounded-sm bg-accent-soft text-accent">
                 <UsersRound aria-hidden className="size-3" />
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[13px] text-fg">{label}</span>
-                <span className="block text-[11px] text-faint">
+                <span className="block truncate text-ui text-fg">{label}</span>
+                <span className="block text-micro text-faint">
                   {t('composer.team.unavailable')}
                 </span>
               </span>
@@ -396,7 +396,7 @@ export function AgentPicker({
             </li>
           )}
           {agentOptions.length > 0 && (
-            <li role="presentation" className="px-2 pb-0.5 pt-1 text-[11px] font-medium text-faint">
+            <li role="presentation" className="px-2 pb-0.5 pt-1 text-micro font-medium text-faint">
               {t('composer.agent.section')}
             </li>
           )}
@@ -432,27 +432,27 @@ export function AgentPicker({
                     choose(option)
                   }}
                   className={cn(
-                    'flex cursor-default select-none items-center gap-2 rounded-[7px] px-2 py-1.5',
+                    'flex cursor-default select-none items-center gap-2 rounded-item px-2 py-1.5',
                     activeRow,
                   )}
                 >
                   <AgentAvatar icon={option.icon} color={option.color} size={20} />
                   <span className="min-w-0 flex-1">
                     <span className="flex min-w-0 items-center gap-1.5">
-                      <span className="truncate text-[13px] text-fg">
+                      <span className="truncate text-ui text-fg">
                         {agentName(option, i18n.language)}
                       </span>
                       {builtin && (
-                        <span className="shrink-0 rounded-[4px] bg-sunk px-1 py-px text-[10px] font-medium text-muted">
+                        <span className="shrink-0 rounded-xs bg-sunk px-1 py-px text-micro font-medium text-muted">
                           {t('composer.agent.builtin')}
                         </span>
                       )}
                     </span>
-                    <span className="block truncate text-[11px] text-faint" title={subtitle}>
+                    <span className="block truncate text-micro text-faint" title={subtitle}>
                       {subtitle}
                     </span>
                     {canDelegate && (
-                      <span className="mt-0.5 block truncate text-[10.5px] text-faint">
+                      <span className="mt-0.5 block truncate text-micro text-faint">
                         {t('composer.agent.canDelegate')}
                       </span>
                     )}
@@ -469,7 +469,7 @@ export function AgentPicker({
                 {index === agentOptions.length && teamOptions.length > 0 && (
                   <li
                     role="presentation"
-                    className="mt-1 border-t border-hair px-2 pb-0.5 pt-1.5 text-[11px] font-medium text-faint"
+                    className="mt-1 border-t border-hair px-2 pb-0.5 pt-1.5 text-micro font-medium text-faint"
                   >
                     {t('composer.team.section')}
                   </li>
@@ -486,18 +486,18 @@ export function AgentPicker({
                     chooseTeam(option)
                   }}
                   className={cn(
-                    'flex cursor-default select-none items-center gap-2 rounded-[7px] px-2 py-1.5',
+                    'flex cursor-default select-none items-center gap-2 rounded-item px-2 py-1.5',
                     activeRow,
                   )}
                 >
-                  <span className="flex size-5 shrink-0 items-center justify-center rounded-[6px] bg-accent-soft text-accent">
+                  <span className="flex size-5 shrink-0 items-center justify-center rounded-sm bg-accent-soft text-accent">
                     <UsersRound aria-hidden className="size-3" />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px] text-fg">
+                    <span className="block truncate text-ui text-fg">
                       {localized(option.name, i18n.language, option.teamId)}
                     </span>
-                    <span className="block truncate text-[11px] text-faint">
+                    <span className="block truncate text-micro text-faint">
                       {t('composer.team.meta', {
                         pattern: tt(`pattern.${option.pattern}`),
                         count: option.memberCount,
@@ -532,7 +532,7 @@ export function AgentPicker({
                   event.preventDefault()
                   close(true)
                 }}
-                className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-[7px] px-2 text-left text-[13px] text-fg2 outline-none hover:bg-hover focus-visible:bg-hover"
+                className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-item px-2 text-left text-ui text-fg2 outline-none hover:bg-hover focus-visible:bg-hover"
               >
                 <Settings2 aria-hidden className="size-4 shrink-0 text-muted" />
                 <span className="truncate">{t('composer.agent.manage')}</span>
@@ -550,7 +550,7 @@ export function AgentPicker({
                   event.preventDefault()
                   close(true)
                 }}
-                className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-[7px] px-2 text-left text-[13px] text-fg2 outline-none hover:bg-hover focus-visible:bg-hover"
+                className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-item px-2 text-left text-ui text-fg2 outline-none hover:bg-hover focus-visible:bg-hover"
               >
                 <UsersRound aria-hidden className="size-4 shrink-0 text-muted" />
                 <span className="truncate">{t('composer.team.manage')}</span>

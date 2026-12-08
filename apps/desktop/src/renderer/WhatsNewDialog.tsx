@@ -59,7 +59,7 @@ export function WhatsNewDialog() {
       <DialogContent icon={<Sparkles />} className="w-[min(600px,calc(100vw-32px))]">
         <DialogTitle>{t('whatsNew.title', { version: appInfo.version })}</DialogTitle>
         <DialogDescription>{t('whatsNew.description')}</DialogDescription>
-        <div className="mt-4 max-h-[55vh] overflow-y-auto rounded-[10px] bg-sunk/60 px-4 py-3 text-[13.5px] leading-relaxed">
+        <div className="mt-4 max-h-[55vh] overflow-y-auto rounded-card bg-sunk/60 px-4 py-3 text-ui leading-relaxed">
           {notes ? <Markdown text={notes} /> : <p className="text-fg2">{t('whatsNew.empty')}</p>}
         </div>
         <div className="mt-6 flex justify-end">

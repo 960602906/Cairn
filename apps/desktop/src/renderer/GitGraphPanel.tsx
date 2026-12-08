@@ -166,7 +166,7 @@ function AuthorAvatar({
     <span
       aria-hidden
       style={{ backgroundColor: laneColorVar(colorIdx) }}
-      className="inline-grid size-4 shrink-0 place-items-center rounded-full text-[9px] font-semibold leading-none text-[color:var(--ink-fg)]"
+      className="inline-grid size-4 shrink-0 place-items-center rounded-full text-glyph font-semibold leading-none text-ink-fg"
     >
       {authorInitials(name)}
     </span>
@@ -329,9 +329,9 @@ function RefBadgePill({ badge }: { readonly badge: GitRefBadge }) {
   return (
     <span
       className={cn(
-        'inline-flex max-w-[140px] shrink-0 items-center gap-1 truncate rounded-[5px] border px-1.5 py-0.5 font-mono text-[10.5px] leading-none',
+        'inline-flex max-w-[140px] shrink-0 items-center gap-1 truncate rounded-xs border px-1.5 py-0.5 font-mono text-micro leading-none',
         badge.current
-          ? 'border-[color:var(--git-lane-0)] bg-ok-soft font-semibold text-ok'
+          ? 'border-git-lane-0 bg-ok-soft font-semibold text-ok'
           : badge.kind === 'tag'
             ? 'border-hair2 bg-warn-soft text-warn'
             : badge.kind === 'remote'
@@ -522,7 +522,7 @@ export function GitGraphPanel({
 
     return (
       <div className="flex h-full min-h-0 flex-col">
-        <div className="flex shrink-0 items-center gap-1.5 border-b-[0.5px] border-hair px-3 py-1.5">
+        <div className="flex shrink-0 items-center gap-1.5 border-b-hairline border-hair px-3 py-1.5">
           <IconButton
             label={t('gitGraph.backToGraph')}
             title={t('gitGraph.backToGraph')}
@@ -536,7 +536,7 @@ export function GitGraphPanel({
           >
             <ArrowLeft />
           </IconButton>
-          <span className="min-w-0 flex-1 truncate font-mono text-[12px] font-medium text-fg">
+          <span className="min-w-0 flex-1 truncate font-mono text-note font-medium text-fg">
             {isWorking
               ? t('gitGraph.workingChanges')
               : (selectedCommit?.shortSha ?? selectedSha.slice(0, 8))}
@@ -602,7 +602,7 @@ export function GitGraphPanel({
           ) : (
             <div className="flex flex-col gap-2 pb-4">
               {!isWorking && detail?.message && (
-                <div className="border-b-[0.5px] border-hair px-4 py-3">
+                <div className="border-b-hairline border-hair px-4 py-3">
                   <p className="whitespace-pre-wrap break-words text-ui text-fg">
                     {detail.message}
                   </p>
@@ -642,7 +642,7 @@ export function GitGraphPanel({
                           )}
                           <FileTypeIcon name={file.path.split('/').at(-1) ?? file.path} />
                           <span
-                            className="min-w-0 flex-1 truncate font-mono text-[12px] text-fg"
+                            className="min-w-0 flex-1 truncate font-mono text-note text-fg"
                             title={file.path}
                           >
                             {file.path}
@@ -684,13 +684,13 @@ export function GitGraphPanel({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 items-center gap-1.5 border-b-[0.5px] border-hair px-2.5 py-1.5">
+      <div className="flex shrink-0 items-center gap-1.5 border-b-hairline border-hair px-2.5 py-1.5">
         <span className="relative shrink-0">
           <select
             aria-label={t('gitGraph.allBranches')}
             value={branchFilter}
             onChange={(event) => setBranchFilter(event.target.value)}
-            className="h-7 max-w-[136px] appearance-none truncate rounded-[6px] bg-sunk pr-6 pl-2.5 text-note text-fg outline-none focus:shadow-[0_0_0_1.5px_var(--accent)]"
+            className="h-7 max-w-[136px] appearance-none truncate rounded-sm bg-sunk pr-6 pl-2.5 text-note text-fg outline-none focus:shadow-focus"
           >
             <option value="">{t('gitGraph.allBranches')}</option>
             {(logData?.branches ?? []).map((b) => (
@@ -716,7 +716,7 @@ export function GitGraphPanel({
             placeholder={t('gitGraph.searchPlaceholder')}
             value={searchDraft}
             onChange={(event) => setSearchDraft(event.target.value)}
-            className="h-7 w-full min-w-0 rounded-[6px] bg-sunk pr-2 pl-7 text-note text-fg outline-none placeholder:text-faint focus:shadow-[0_0_0_1.5px_var(--accent)]"
+            className="h-7 w-full min-w-0 rounded-sm bg-sunk pr-2 pl-7 text-note text-fg outline-none placeholder:text-faint focus:shadow-focus"
           />
         </span>
 
@@ -773,7 +773,7 @@ export function GitGraphPanel({
                   <span className="truncate text-ui font-medium italic text-fg">
                     {t('gitGraph.workingChanges')}
                   </span>
-                  <span className="ml-auto shrink-0 rounded-[5px] bg-sunk px-1.5 py-0.5 text-[10.5px] text-muted tabular-nums">
+                  <span className="ml-auto shrink-0 rounded-xs bg-sunk px-1.5 py-0.5 text-micro text-muted tabular-nums">
                     {t('gitGraph.workingStats', {
                       staged: logData.working.staged,
                       unstaged: logData.working.unstaged,
@@ -810,12 +810,12 @@ export function GitGraphPanel({
                         <RefBadgePill key={`${badge.kind}-${badge.name}`} badge={badge} />
                       ))}
                       {commit.refs.length > 2 && (
-                        <span className="shrink-0 rounded-[4px] bg-sunk px-1 font-mono text-[10px] text-muted">
+                        <span className="shrink-0 rounded-xs bg-sunk px-1 font-mono text-micro text-muted">
                           +{commit.refs.length - 2}
                         </span>
                       )}
                       <span
-                        className="min-w-0 flex-1 truncate text-[12.5px] text-fg"
+                        className="min-w-0 flex-1 truncate text-note text-fg"
                         title={`${commit.shortSha} · ${commit.subject}`}
                       >
                         {commit.subject}
@@ -829,7 +829,7 @@ export function GitGraphPanel({
                           title: commit.session.title || commit.session.sessionId.slice(0, 8),
                         })}
                         onClick={() => void selectSession?.(commit.session!.sessionId)}
-                        className="inline-flex shrink-0 items-center gap-1 rounded-[5px] bg-accent-soft px-1.5 py-0.5 text-[10px] font-medium text-accent outline-none hover:opacity-90 focus-visible:ring-1 focus-visible:ring-accent"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-xs bg-accent-soft px-1.5 py-0.5 text-micro font-medium text-accent outline-none hover:opacity-90 focus-visible:ring-1 focus-visible:ring-accent"
                       >
                         <Bot aria-hidden className="size-2.5" />
                         <span>{t('gitGraph.sessionBadge')}</span>
@@ -856,7 +856,7 @@ export function GitGraphPanel({
                           type="button"
                           aria-label={t('gitGraph.actions')}
                           onClick={(event) => event.stopPropagation()}
-                          className="inline-flex size-5 shrink-0 items-center justify-center rounded-[5px] text-muted opacity-0 transition-opacity group-hover:opacity-100 hover:bg-raise hover:text-fg focus-visible:opacity-100 data-[state=open]:opacity-100 [&_svg]:size-3.5"
+                          className="inline-flex size-5 shrink-0 items-center justify-center rounded-xs text-muted opacity-0 transition-opacity group-hover:opacity-100 hover:bg-raise hover:text-fg focus-visible:opacity-100 data-[state=open]:opacity-100 [&_svg]:size-3.5"
                         >
                           <MoreHorizontal />
                         </button>

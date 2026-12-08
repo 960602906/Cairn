@@ -103,10 +103,8 @@ function ProviderCard({
         size={34}
       />
       <button type="button" onClick={onEdit} className="min-w-0 flex-1 text-left">
-        <span className="block truncate text-[14px] font-medium text-fg">
-          {provider.displayName}
-        </span>
-        <span className="mt-0.5 block truncate font-mono text-[11.5px] text-muted">
+        <span className="block truncate text-ui font-medium text-fg">{provider.displayName}</span>
+        <span className="mt-0.5 block truncate font-mono text-caption text-muted">
           {provider.baseUrl || t('providers.card.noUrl')}
           <span className="font-sans">
             {' · '}
@@ -291,7 +289,7 @@ export function ProvidersSettings() {
 
       <section aria-label={t('providers.section.added')} className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-[13px] font-medium text-fg">{t('providers.section.added')}</h2>
+          <h2 className="text-ui font-medium text-fg">{t('providers.section.added')}</h2>
           <span className="flex-1" />
           <Button
             variant="secondary"

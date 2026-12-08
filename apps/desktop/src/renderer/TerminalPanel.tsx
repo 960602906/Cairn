@@ -396,7 +396,7 @@ export function TerminalPanel({ sessionId, active, onClosePanel }: SessionPanelC
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-paper">
-      <div className="flex shrink-0 items-center gap-2 border-b-[0.5px] border-hair px-3 py-1.5">
+      <div className="flex shrink-0 items-center gap-2 border-b-hairline border-hair px-3 py-1.5">
         <div className="flex min-w-0 flex-1 items-center gap-1.5 text-note">
           <SquareTerminal aria-hidden className="size-3.5 shrink-0 text-muted" />
           {shellLabel !== undefined && (
@@ -407,7 +407,7 @@ export function TerminalPanel({ sessionId, active, onClosePanel }: SessionPanelC
               {cwdLabel}
             </span>
           )}
-          <span className="shrink-0 rounded-full bg-sunk px-2 py-0.5 text-[11px] text-muted">
+          <span className="shrink-0 rounded-full bg-sunk px-2 py-0.5 text-micro text-muted">
             {t('terminal.unsandboxedBadge')}
           </span>
         </div>
@@ -464,7 +464,7 @@ export function TerminalPanel({ sessionId, active, onClosePanel }: SessionPanelC
           {exited !== undefined && (
             <div
               role="status"
-              className="flex shrink-0 items-center justify-between gap-2 border-t-[0.5px] border-term-line bg-term-bg px-3 py-1.5 text-note text-term-dim"
+              className="flex shrink-0 items-center justify-between gap-2 border-t-hairline border-term-line bg-term-bg px-3 py-1.5 text-note text-term-dim"
             >
               <span>
                 {exited.signal !== undefined && exited.signal !== 0

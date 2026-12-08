@@ -204,7 +204,7 @@ export function QuestionCard({
           <MessageCircleQuestion aria-hidden className="mt-0.5 size-3.5 shrink-0 text-accent" />
           <p className="min-w-0 flex-1 text-ui leading-5 font-medium text-fg">{current.question}</p>
           {(multiple || total > 1) && (
-            <span className="flex shrink-0 items-center gap-1.5 text-[11.5px] leading-5 text-muted">
+            <span className="flex shrink-0 items-center gap-1.5 text-caption leading-5 text-muted">
               {multiple && <span className={floatChipClass}>{t('question.multiple')}</span>}
               {total > 1 && <span>{t('question.number', { index: index + 1, total })}</span>}
             </span>
@@ -230,7 +230,7 @@ export function QuestionCard({
                   <span
                     aria-hidden
                     className={cn(
-                      'mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-[5px] font-mono text-[10.5px] leading-none',
+                      'mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-xs font-mono text-micro leading-none',
                       picked ? 'bg-accent text-ink-fg' : 'bg-sunk2 text-fg2',
                     )}
                   >
@@ -239,7 +239,7 @@ export function QuestionCard({
                   <span className="min-w-0 flex-1">
                     <span>{option.label}</span>
                     {option.recommended === true && (
-                      <span className="ml-1.5 inline-block rounded-full bg-sunk px-1.5 align-baseline text-[11px] leading-4 text-muted">
+                      <span className="ml-1.5 inline-block rounded-full bg-sunk px-1.5 align-baseline text-micro leading-4 text-muted">
                         {t('question.recommended')}
                       </span>
                     )}

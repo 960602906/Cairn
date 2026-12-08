@@ -4,7 +4,7 @@ import type { ComponentPropsWithRef } from 'react'
 import { cn } from './cn.js'
 
 const defaultInputClass =
-  'block h-9 w-full min-w-0 rounded-[9px] bg-paper pr-2.5 pl-8 text-[13.5px] text-fg shadow-[inset_0_0_0_0.5px_var(--hair2)] outline-none placeholder:text-faint focus:shadow-[inset_0_0_0_1px_var(--accent),0_0_0_3px_var(--accent-soft)] disabled:opacity-60'
+  'block h-9 w-full min-w-0 rounded-item bg-paper pr-2.5 pl-8 text-ui text-fg shadow-field outline-none placeholder:text-faint focus:shadow-field-focus disabled:opacity-60'
 
 export interface SearchInputProps extends Omit<
   ComponentPropsWithRef<'input'>,

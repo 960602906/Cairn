@@ -124,7 +124,7 @@ export function McpMarketDialog({
                     <div className="flex items-start gap-2">
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-ui font-medium text-fg">{card.title}</p>
-                        <p className="truncate font-mono text-[11px] text-faint">{card.name}</p>
+                        <p className="truncate font-mono text-micro text-faint">{card.name}</p>
                       </div>
                       <Badge shape="pill" size="xs">
                         {card.transport === 'http' ? 'HTTP' : 'stdio'}

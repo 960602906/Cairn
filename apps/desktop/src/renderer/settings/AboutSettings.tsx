@@ -56,7 +56,7 @@ export function AboutSettings() {
         description={t('about.product.lead')}
       >
         <p
-          className="font-mono text-[12.5px] leading-none [font-variant-ligatures:none] text-fg2"
+          className="font-mono text-note leading-none [font-variant-ligatures:none] text-fg2"
           aria-live="polite"
         >
           {versionLabel}

@@ -766,7 +766,7 @@ describe('SessionSidePanel', () => {
     )
     const panel = screen.getByRole('complementary', { name: '会话信息' })
     expect(panel.className).toContain('w-full')
-    expect(panel.className).toContain('border-t-[0.5px]')
+    expect(panel.className).toContain('border-t-hairline')
     expect(within(panel).getByRole('region', { name: '本会话的改动' })).toBeTruthy()
   })
 

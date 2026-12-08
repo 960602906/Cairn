@@ -123,7 +123,7 @@ function RenameInput({
     <input
       ref={ref}
       aria-label={t('item.renameLabel')}
-      className="h-8 w-full rounded-item bg-raise px-2.5 text-ui text-fg shadow-[0_0_0_1.5px_var(--accent)] outline-none"
+      className="h-8 w-full rounded-item bg-raise px-2.5 text-ui text-fg shadow-focus outline-none"
       value={value}
       onChange={(e) => setValue(e.target.value)}
       onKeyDown={keyDown}
@@ -222,7 +222,7 @@ export function SessionItem({
         aria-current={active ? 'true' : undefined}
         onClick={onSelect}
         className={cn(
-          'relative flex h-[33px] w-full items-center gap-2 rounded-[7px] pr-7 pl-2.5 text-left text-note text-fg2 outline-none transition-colors hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent',
+          'relative flex h-[33px] w-full items-center gap-2 rounded-item pr-7 pl-2.5 text-left text-note text-fg2 outline-none transition-colors hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent',
           archived && 'opacity-65',
           active && 'bg-accent-soft font-medium text-fg hover:bg-accent-soft',
         )}
@@ -256,12 +256,12 @@ export function SessionItem({
           </span>
         )}
         {notice !== undefined ? (
-          <span aria-live="polite" className="shrink-0 text-[11px] text-ok">
+          <span aria-live="polite" className="shrink-0 text-micro text-ok">
             {t(notice === 'copied' ? 'item.copied' : 'item.exported')}
           </span>
         ) : (
           time !== '' && (
-            <span className="shrink-0 text-[11px] text-faint transition-opacity group-hover:opacity-0">
+            <span className="shrink-0 text-micro text-faint transition-opacity group-hover:opacity-0">
               {time}
             </span>
           )
@@ -275,7 +275,7 @@ export function SessionItem({
           <button
             type="button"
             aria-label={t('item.actions')}
-            className="absolute top-[5px] right-1 inline-flex size-6 items-center justify-center rounded-[6px] text-muted opacity-0 transition-opacity group-hover:opacity-100 hover:bg-hover hover:text-fg outline-none focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-accent data-[state=open]:opacity-100 [&_svg]:size-3.5"
+            className="absolute top-[5px] right-1 inline-flex size-6 items-center justify-center rounded-sm text-muted opacity-0 transition-opacity group-hover:opacity-100 hover:bg-hover hover:text-fg outline-none focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-accent data-[state=open]:opacity-100 [&_svg]:size-3.5"
           >
             <MoreHorizontal />
           </button>
@@ -444,7 +444,7 @@ export function SessionList({ onSelect }: { readonly onSelect?: () => void }) {
                     return next
                   })
                 }
-                className="flex w-full items-center gap-1.5 rounded-[6px] px-2 py-1 text-left text-[10.5px] font-medium tracking-[0.03em] text-muted transition-colors hover:bg-hover hover:text-fg2"
+                className="flex w-full items-center gap-1.5 rounded-sm px-2 py-1 text-left text-micro font-medium tracking-[0.03em] text-muted transition-colors hover:bg-hover hover:text-fg2"
               >
                 <FolderTypeIcon name={lastSegment(group.projectPath)} expanded={!isCollapsed} />
                 <span className="truncate">{group.name}</span>
@@ -480,7 +480,7 @@ export function SessionList({ onSelect }: { readonly onSelect?: () => void }) {
                     }}
                     type="button"
                     onClick={() => toggleShowAll(group.projectPath, true)}
-                    className="mt-0.5 flex h-6 w-full items-center rounded-[6px] px-2 text-left text-[10.5px] text-faint transition-colors hover:bg-hover hover:text-fg2"
+                    className="mt-0.5 flex h-6 w-full items-center rounded-sm px-2 text-left text-micro text-faint transition-colors hover:bg-hover hover:text-fg2"
                   >
                     {t('list.showMore', { count: remaining })}
                   </button>
@@ -495,7 +495,7 @@ export function SessionList({ onSelect }: { readonly onSelect?: () => void }) {
                       }}
                       type="button"
                       onClick={() => toggleShowAll(group.projectPath, false)}
-                      className="mt-0.5 flex h-6 w-full items-center rounded-[6px] px-2 text-left text-[10.5px] text-faint transition-colors hover:bg-hover hover:text-fg2"
+                      className="mt-0.5 flex h-6 w-full items-center rounded-sm px-2 text-left text-micro text-faint transition-colors hover:bg-hover hover:text-fg2"
                     >
                       {t('list.showLess')}
                     </button>

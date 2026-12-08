@@ -131,7 +131,7 @@ function QuietChip({ children, title }: { readonly children: ReactNode; readonly
   return (
     <span
       title={title}
-      className="inline-flex h-[16px] shrink-0 items-center gap-0.5 rounded-[4px] bg-paper px-1 text-[10px] font-medium tabular-nums whitespace-nowrap text-muted shadow-[inset_0_0_0_0.5px_var(--hair2)] [&_svg]:size-2.5"
+      className="inline-flex h-[16px] shrink-0 items-center gap-0.5 rounded-xs bg-paper px-1 text-micro font-medium tabular-nums whitespace-nowrap text-muted shadow-field [&_svg]:size-2.5"
     >
       {children}
     </span>
@@ -390,11 +390,11 @@ export function ModelPicker({
         }}
       >
         <div className={cn('px-2 pt-2', showSearch ? 'border-b border-hair pb-1.5' : 'pb-1')}>
-          <p className="px-1.5 pb-1 text-[11px] font-medium text-faint">
+          <p className="px-1.5 pb-1 text-micro font-medium text-faint">
             {t('composer.model.title')}
           </p>
           {showSearch && (
-            <label className="flex h-8 items-center gap-2 rounded-[8px] bg-sunk px-2">
+            <label className="flex h-8 items-center gap-2 rounded-item bg-sunk px-2">
               <Search aria-hidden className="size-3.5 shrink-0 text-faint" />
               <input
                 ref={searchRef}
@@ -408,7 +408,7 @@ export function ModelPicker({
                 aria-expanded={true}
                 aria-controls={listId}
                 aria-activedescendant={activeDescendant}
-                className="min-w-0 flex-1 bg-transparent text-[12.5px] text-fg outline-none placeholder:text-faint"
+                className="min-w-0 flex-1 bg-transparent text-note text-fg outline-none placeholder:text-faint"
               />
             </label>
           )}
@@ -429,7 +429,7 @@ export function ModelPicker({
           }}
         >
           {options.length === 0 ? (
-            <p className="px-2 py-3 text-center text-[12.5px] text-muted">
+            <p className="px-2 py-3 text-center text-note text-muted">
               {t('composer.model.empty')}
             </p>
           ) : virtualize ? (
@@ -482,10 +482,10 @@ export function ModelPicker({
               />
             ) : (
               <>
-                <p className="px-3 pb-1 text-[11px] font-medium text-faint">
+                <p className="px-3 pb-1 text-micro font-medium text-faint">
                   {t('composer.thinkingLevel.title')}
                 </p>
-                <p className="px-3 py-1.5 text-[12.5px] text-muted">
+                <p className="px-3 py-1.5 text-note text-muted">
                   {t('composer.thinkingLevel.unsupported')}
                 </p>
               </>
@@ -519,7 +519,7 @@ function ProviderHeaderIcon({
     <RemoteIcon
       source={source}
       fallback={fallback}
-      className="size-3.5 rounded-[2px] object-contain"
+      className="size-3.5 rounded-micro object-contain"
     />
   )
 }
@@ -548,7 +548,7 @@ function PickerRow({
     return (
       <div
         role="presentation"
-        className="flex h-[26px] items-center gap-1.5 px-1.5 text-[11px] font-medium text-faint"
+        className="flex h-[26px] items-center gap-1.5 px-1.5 text-micro font-medium text-faint"
         style={{ height: HEADER_H } satisfies CSSProperties}
       >
         {row.protocol !== undefined && (
@@ -581,12 +581,12 @@ function PickerRow({
         onChoose(choice)
       }}
       className={cn(
-        'flex h-8 cursor-default select-none items-center gap-2 rounded-[7px] px-2',
+        'flex h-8 cursor-default select-none items-center gap-2 rounded-item px-2',
         isActive && 'bg-hover',
       )}
       style={{ height: ROW_H }}
     >
-      <span className="min-w-0 flex-1 truncate text-[13px] text-fg">{choice.name}</span>
+      <span className="min-w-0 flex-1 truncate text-ui text-fg">{choice.name}</span>
       <ModelMetaChips choice={choice} />
       {selected && <Check aria-hidden className="size-3.5 shrink-0 text-fg" />}
     </div>
