@@ -4,7 +4,6 @@ import { I18nextProvider } from 'react-i18next'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createSessionView, type PlanView, type SessionView } from '@cairn/core'
 import { createI18n } from '@cairn/i18n'
-import { WATCH_PULL_REQUEST_TOOL_NAME } from './auto-fix-handoff.js'
 import { MessageStream } from './MessageStream.js'
 import { DelegationPanel } from './DelegationPanel.js'
 import { createStore } from 'zustand/vanilla'
@@ -39,8 +38,8 @@ function pollutedView(): SessionView {
     toolCallId: 'tc-watch',
     runId: 'r-root',
     turnId: 't-root',
-    name: WATCH_PULL_REQUEST_TOOL_NAME,
-    input: { repo: '960602906/Cairn', prNumber: 421 },
+    name: 'read_file',
+    input: { path: 'src/parent.ts' },
     status: 'completed' as const,
     requestedAt: 1,
     output: [{ type: 'text' as const, text: 'ok' }],
@@ -90,7 +89,7 @@ function pollutedView(): SessionView {
         seq: 1,
         ts: 1,
         content: [{ type: 'text', text: '已开启监视' }],
-        toolCalls: [{ id: 'tc-watch', name: WATCH_PULL_REQUEST_TOOL_NAME, input: watchTool.input }],
+        toolCalls: [{ id: 'tc-watch', name: 'read_file', input: watchTool.input }],
         model,
       },
       {
@@ -161,23 +160,6 @@ function makeStore(view: SessionView) {
       ],
     },
     changeSets: {},
-    autofix: {
-      paused: false,
-      watches: [
-        {
-          watchId: 'w1',
-          repo: '960602906/Cairn',
-          prNumber: 421,
-          projectPath: '/w/cairn',
-          triggers: ['ci'],
-          maxAttempts: 3,
-          enabled: true,
-          attempts: 0,
-          createdAt: 1,
-        },
-      ],
-      jobs: [],
-    },
     agents: [
       {
         agentId: 'builtin.explorer',
@@ -215,25 +197,10 @@ describe('MessageStream delegation invariants', () => {
     const list = screen.getByRole('list', { name: '消息' })
     expect(within(list).getByText('子 Agent 结论')).toBeTruthy()
     expect(within(list).getByText('检查信息架构')).toBeTruthy()
-    expect(screen.queryByTestId('compact-autofix-handoff-card')).toBeNull()
     expect(screen.queryByText('主会话计划不应出现在子 Agent')).toBeNull()
     expect(screen.queryByText('主会话压缩摘要')).toBeNull()
     expect(screen.queryByRole('region', { name: '本轮变更' })).toBeNull()
     expect(screen.queryByText('960602906/Cairn#421')).toBeNull()
-  })
-
-  it('still shows parent-session attachments on the main stream', () => {
-    const view = pollutedView()
-    const store = makeStore(view)
-    render(
-      <I18nextProvider i18n={i18n}>
-        <SessionStoreProvider store={store}>
-          <MessageStream view={view} onOpenPlan={vi.fn()} onOpenAutoFix={vi.fn()} />
-        </SessionStoreProvider>
-      </I18nextProvider>,
-    )
-    expect(screen.getByTestId('compact-autofix-handoff-card')).toBeTruthy()
-    expect(screen.getByText('主会话计划不应出现在子 Agent')).toBeTruthy()
   })
 })
 
@@ -259,7 +226,6 @@ describe('DelegationPanel', () => {
     )
     const region = screen.getByRole('region', { name: '委派' })
     expect(within(region).getByText('子 Agent 结论')).toBeTruthy()
-    expect(within(region).queryByTestId('compact-autofix-handoff-card')).toBeNull()
     expect(within(region).queryByText('主会话计划不应出现在子 Agent')).toBeNull()
     expect(within(region).queryByText('960602906/Cairn#421')).toBeNull()
   })

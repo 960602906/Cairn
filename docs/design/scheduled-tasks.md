@@ -181,7 +181,7 @@ trigger(task, scheduledFor)
 - 启动宿主时，`resolvePermissionRules(sessionId, agent)`：
   - `kind === 'scheduled'` 时，从 `ScheduleService.permissionPresetFor(sessionId)` 取任务模式；
   - 用 `applyPreset(rulesForSession(sessionId), mode)` 替换预设，保留用户规则；
-  - `auto` 与自动修复一致；`full-access` 放行所有工具。
+  - `auto` 与通用全自动预设一致；`full-access` 放行所有工具。
 - `resolvePermissionMode` 改为按会话解析（或新增 `resolvePermissionModeFor(sessionId)`），
   让 `full-access` 只在对应定时会话里跳过强制拦截，不影响全局。
 - 无人值守审批门仍立即 `deny`；任务没有放行的调用失败并把原因交给模型。

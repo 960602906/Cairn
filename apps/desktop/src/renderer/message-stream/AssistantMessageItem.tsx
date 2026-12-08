@@ -19,12 +19,6 @@ import { AgentAvatar } from '../agents/AgentAvatar.js'
 import { RestoreMarks, UndoTurnButton } from '../Checkpoints.js'
 import { TurnChanges } from '../FileChanges.js'
 import { Markdown } from '../Markdown.js'
-import { AutoFixHandoffTurnCards, type AutoFixSidebarSelection } from '../AutoFixHandoffCard.js'
-import {
-  WATCH_PULL_REQUEST_TOOL_NAME,
-  type AutoFixHandoffTarget,
-  type SessionAutoFixHandoff,
-} from '../auto-fix-handoff.js'
 import { PipelineCard } from '../PipelineCard.js'
 import { PlanSummaryCard } from '../PlanCard.js'
 import { ReviewLoopCard } from '../ReviewLoopCard.js'
@@ -59,7 +53,6 @@ import {
 } from '../ui/index.js'
 import { useCopyFeedback } from '../use-copy.js'
 import {
-  NONE,
   propsEqualExceptLive,
   resolveAgentDisplay,
   type TurnActivityStep,
@@ -229,10 +222,6 @@ interface TurnActivityGroupProps {
   /** 主对话流用紧凑委派卡代替 `delegate` 工具行；子 Agent 面板仍显示完整工具时间线。 */
   readonly compactDelegation?: boolean | undefined
   readonly activeDelegationRunId?: string | undefined
-  readonly autoFixHandoffs?: readonly SessionAutoFixHandoff[]
-  readonly projectPath?: string | undefined
-  readonly autoFixSidebar?: AutoFixSidebarSelection | undefined
-  readonly onOpenAutoFix?: (target: AutoFixHandoffTarget) => void
 }
 
 function stepHasFoldedActivity(step: TurnActivityStep): boolean {
@@ -251,9 +240,7 @@ function stripHandoffToolCalls(
   return steps
     .map((step) => ({
       ...step,
-      toolCalls: step.toolCalls?.filter(
-        (call) => !isDelegateTool(call.name) && call.name !== WATCH_PULL_REQUEST_TOOL_NAME,
-      ),
+      toolCalls: step.toolCalls?.filter((call) => !isDelegateTool(call.name)),
     }))
     .filter(stepHasFoldedActivity)
 }
@@ -271,10 +258,6 @@ export const TurnActivityGroup = memo(function TurnActivityGroup({
   onOpenRun,
   compactDelegation = false,
   activeDelegationRunId,
-  autoFixHandoffs = NONE,
-  projectPath,
-  autoFixSidebar,
-  onOpenAutoFix,
 }: TurnActivityGroupProps) {
   const { t } = useTranslation('session')
   const agents = useSessionStore((s) => s.agents) ?? []
@@ -347,14 +330,6 @@ export const TurnActivityGroup = memo(function TurnActivityGroup({
 
   return (
     <>
-      {autoFixHandoffs.length > 0 && onOpenAutoFix !== undefined && (
-        <AutoFixHandoffTurnCards
-          handoffs={autoFixHandoffs}
-          projectPath={projectPath}
-          sidebarSelection={autoFixSidebar}
-          onOpen={onOpenAutoFix}
-        />
-      )}
       {delegateCalls.map((call) => {
         const tool = view.tools[call.id]
         const output = tool?.output
@@ -406,14 +381,10 @@ export function AssistantTurnTail({
   plans,
   reviewLoops,
   pipelines,
-  autoFixHandoffs,
-  projectPath,
-  autoFixSidebar,
   restores,
   turnNumber,
   turnCount,
   onOpenPlan,
-  onOpenAutoFix,
   onOpenChanges,
   onOpenFile,
   onOpenStructuredDetail,
@@ -428,14 +399,10 @@ export function AssistantTurnTail({
   readonly plans: readonly PlanView[]
   readonly reviewLoops: readonly ReviewLoopView[]
   readonly pipelines: readonly PipelineView[]
-  readonly autoFixHandoffs: readonly SessionAutoFixHandoff[]
-  readonly projectPath: string | undefined
-  readonly autoFixSidebar: AutoFixSidebarSelection | undefined
   readonly restores: readonly RestoreView[] | undefined
   readonly turnNumber: number | undefined
   readonly turnCount: number
   readonly onOpenPlan: (planId: string) => void
-  readonly onOpenAutoFix: (target: AutoFixHandoffTarget) => void
   readonly onOpenChanges?: ((changeSetId?: string) => void) | undefined
   readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
   readonly onOpenStructuredDetail?: ((payload: StructuredPayload) => void) | undefined
@@ -491,12 +458,6 @@ export function AssistantTurnTail({
           onOpenDetail={onOpenStructuredDetail}
         />
       ))}
-      <AutoFixHandoffTurnCards
-        handoffs={autoFixHandoffs}
-        projectPath={projectPath}
-        sidebarSelection={autoFixSidebar}
-        onOpen={onOpenAutoFix}
-      />
       {restores && <RestoreMarks view={view} restores={restores} />}
     </>
   )

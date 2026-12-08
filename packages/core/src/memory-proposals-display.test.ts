@@ -28,7 +28,7 @@ describe('dedupeMemoryProposals', () => {
 
   it('preserves distinct proposals in order', () => {
     const input = [
-      proposal('m1', '优先修 autofix worktree 泄漏', 10),
+      proposal('m1', '优先修 worktree 泄漏', 10),
       proposal('m2', '修好后补 CHANGELOG 说明', 20),
     ]
     expect(dedupeMemoryProposals(input)).toEqual(input)

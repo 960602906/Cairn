@@ -42,9 +42,6 @@ composer at any time. You can review every change and roll back when you need to
   steer from the main chat.
 - **Remember conventions**: The assistant can retain project habits and preferences you confirm
   (scoped to this session, this project, or all projects), with edit and delete any time.
-- **Watch a PR**: Monitor a pull request for failing CI, merge conflicts, and new review comments;
-  Cairn can open fix sessions, work in an isolated copy, and push updates to the branch—it will not
-  merge or force-push for you.
 - **Run on a schedule**: Start unattended sessions on a timetable from the app, for recurring
   checks or similar work, with approvals where needed.
 

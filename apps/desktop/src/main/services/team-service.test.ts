@@ -389,33 +389,6 @@ describe('团队模板命令（M7-09）', () => {
     expect(service.applySessionTeam('s1', coordinator)).toBe(coordinator)
   })
 
-  it('自动修复会话不并入团队说明', () => {
-    const { storage, events, service } = setup()
-    storage.projects.create({ projectId: 'p1', name: 'Team', path: projectPath })
-    storage.sessions.create({
-      sessionId: 's1',
-      projectId: 'p1',
-      workspacePath: projectPath,
-      title: '',
-      kind: 'auto-fix',
-    })
-    const created = service.saveDraft({ definition: draft() })
-    service.publish({ teamId: created.teamId })
-    events.publish([
-      {
-        v: 1,
-        sessionId: 's1',
-        runId: 's1',
-        ts: 1,
-        type: 'session.team.changed',
-        payload: {
-          team: { teamId: created.teamId, name: draft().name, version: 1, pattern: 'review-loop' },
-        },
-      },
-    ])
-    expect(service.applySessionTeam('s1', coordinator)).toBe(coordinator)
-  })
-
   it('resolveTeam 只返回已发布、未归档且主控可用的模板', () => {
     const { agents, definitions, service } = setup()
     const created = service.saveDraft({ definition: draft() })

@@ -758,12 +758,11 @@ describe('subscription', () => {
     expect(store.getState().views['s1']?.messages.map((m) => m.seq)).toEqual([2, 3])
   })
 
-  it('reloads approvals for the subscribed session and refreshes autofix on pushes', async () => {
+  it('reloads approvals for the subscribed session', async () => {
     const { api, calls, emitChannel } = fakeApi({
       'session.list': () => ({ sessions: [summary('s1')] }),
       'session.subscribe': () => ({ events: [created('s1')], lastSeq: 1 }),
       'approval.pending': () => ({ approvals: [] }),
-      'autofix.status': () => ({ running: false }),
     })
     const store = createSessionStore(api)
     await store.getState().refreshSessions()
@@ -779,56 +778,6 @@ describe('subscription', () => {
     emitChannel('approval.changed', { sessionId: 'other' })
     await Promise.resolve()
     expect(calls.filter(([m]) => m === 'approval.pending').length).toBe(beforeApproval + 1)
-
-    const beforeAutofix = calls.filter(([m]) => m === 'autofix.status').length
-    emitChannel('autofix.changed', {})
-    await vi.waitFor(() =>
-      expect(calls.filter(([m]) => m === 'autofix.status').length).toBe(beforeAutofix + 1),
-    )
-  })
-
-  it('pauses and updates auto-fix watches via RPC', async () => {
-    const { api, calls } = fakeApi({
-      'autofix.pause': (p) => ({ running: true, paused: (p as { paused: boolean }).paused }),
-      'autofix.watch.update': (p) => ({
-        running: true,
-        watches: [{ id: (p as { watchId: string }).watchId, enabled: true }],
-      }),
-    })
-    const store = createSessionStore(api)
-    const pausedStatus = await store.getState().setAutoFixPaused(true)
-    expect(pausedStatus).toEqual({ running: true, paused: true })
-    expect(store.getState().autofix).toEqual({ running: true, paused: true })
-    expect(calls).toContainEqual(['autofix.pause', { paused: true }])
-
-    const updatedStatus = await store.getState().updateAutoFixWatch({
-      watchId: 'w-1',
-      enabled: true,
-      maxAttempts: 5,
-    })
-    expect(updatedStatus).toEqual({
-      running: true,
-      watches: [{ id: 'w-1', enabled: true }],
-    })
-    expect(calls).toContainEqual([
-      'autofix.watch.update',
-      { watchId: 'w-1', enabled: true, maxAttempts: 5 },
-    ])
-
-    const failing = createSessionStore(
-      fakeApi({
-        'autofix.pause': () => {
-          throw new Error('pause failed')
-        },
-        'autofix.watch.update': () => {
-          throw new Error('update failed')
-        },
-      }).api,
-    )
-    await expect(failing.getState().setAutoFixPaused(false)).resolves.toBeUndefined()
-    await expect(
-      failing.getState().updateAutoFixWatch({ watchId: 'w-1', enabled: false }),
-    ).resolves.toBeUndefined()
   })
 
   it('unsubscribes when switching and resumes from lastSeq when switching back', async () => {

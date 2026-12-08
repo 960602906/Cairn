@@ -15,7 +15,6 @@ describe('resolveAppPaths', () => {
       artifacts: join(root, 'artifacts'),
       checkpoints: join(root, 'checkpoints'),
       worktrees: join(root, 'worktrees'),
-      autoFixWorktrees: join(root, 'autofix-worktrees'),
       settings: join(root, 'settings.json'),
       windowState: join(root, 'window-state.json'),
       defaultProject: join(root, 'default-project'),

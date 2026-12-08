@@ -28,10 +28,6 @@ import {
   HostForMain,
   type AgentDefinition,
   type AskUserRequest,
-  type AutoFixSessionContext,
-  type AutoFixTrigger,
-  type GithubReviewComment,
-  type PullRequestWatch,
   type AskUserResponse,
   type FileChangeInput,
   type HostApprovalRequest,
@@ -396,53 +392,6 @@ export interface HostSupervisorOptions {
     maxOutputTokens?: number,
   ) => Promise<{ text: string; isError: boolean }>
   /**
-   * 自动修复会话的宿主上下文（M8-03）：只有 `kind === 'auto-fix'` 的会话才返回，宿主据此注册
-   * `git_commit` / `git_push`。省略或返回 undefined 表示普通会话。
-   */
-  readonly resolveAutoFix?: (
-    sessionId: string,
-  ) => AutoFixSessionContext | undefined | Promise<AutoFixSessionContext | undefined>
-  /** 在自动修复的监视工作区提交（M8-03）。省略时宿主的 `host.git.commit` 报 `run.unsupported`。 */
-  readonly commitGit?: (
-    sessionId: string,
-    input: { readonly message: string },
-  ) => Promise<{ sha: string }>
-  /** 推送到 PR 的 head 分支（M8-03）。省略时宿主的 `host.git.push` 报 `run.unsupported`。 */
-  readonly pushGit?: (sessionId: string) => Promise<{ sha: string; branch: string }>
-  /**
-   * 普通会话为刚创建的 PR 开启自动修复监视。省略时宿主的 `host.autofix.watch` 报 `run.unsupported`。
-   */
-  readonly watchPullRequest?: (
-    sessionId: string,
-    input: {
-      readonly repo?: string | undefined
-      readonly prNumber?: number | undefined
-      readonly branch?: string | undefined
-      readonly baseBranch?: string | undefined
-      readonly verifyCommand?: string | undefined
-      readonly triggers?: readonly AutoFixTrigger[] | undefined
-    },
-  ) => Promise<PullRequestWatch>
-  /** 读取当前自动修复 PR 某个检查项的完整或分段日志。 */
-  readonly checkAutoFixLog?: (
-    sessionId: string,
-    input: {
-      readonly checkRunId?: number | undefined
-      readonly checkName?: string | undefined
-      readonly offsetChars?: number | undefined
-      readonly maxChars?: number | undefined
-    },
-  ) => Promise<{
-    checkRunId: number
-    checkName: string
-    totalChars: number
-    offsetChars: number
-    text: string
-    truncated: boolean
-  }>
-  /** 读取当前自动修复 PR 的全部评论。 */
-  readonly readAutoFixComments?: (sessionId: string) => Promise<{ comments: GithubReviewComment[] }>
-  /**
    * 交互式聊天里管理定时任务（ADR-0053）。省略时相关 `host.schedule.*` 报 `run.unsupported`。
    */
   readonly scheduleChat?: {
@@ -703,27 +652,6 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
         })
       })
 
-      endpoint.handle('host.git.commit', async ({ message }) => {
-        if (!options.commitGit) throw new RpcError('run.unsupported')
-        return options.commitGit(sessionId, { message })
-      })
-      endpoint.handle('host.git.push', async () => {
-        if (!options.pushGit) throw new RpcError('run.unsupported')
-        return options.pushGit(sessionId)
-      })
-      endpoint.handle('host.autofix.watch', async (input) => {
-        if (!options.watchPullRequest) throw new RpcError('run.unsupported')
-        return options.watchPullRequest(sessionId, input)
-      })
-      endpoint.handle('host.autofix.checkLog', async (input) => {
-        if (!options.checkAutoFixLog) throw new RpcError('run.unsupported')
-        return options.checkAutoFixLog(sessionId, input)
-      })
-      endpoint.handle('host.autofix.comments', async () => {
-        if (!options.readAutoFixComments) throw new RpcError('run.unsupported')
-        return options.readAutoFixComments(sessionId)
-      })
-
       const scheduleChat = options.scheduleChat
       endpoint.handle('host.schedule.list', () => {
         if (!scheduleChat) throw new RpcError('run.unsupported')
@@ -846,13 +774,11 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
         const mcpTools = options.resolveMcpTools?.(sessionId, init.agent)
         const agentDefinition = options.resolveAgentDefinition?.(init.agent, sessionId)
         const credential = await options.resolveCredential?.(init.model)
-        const autoFix = await options.resolveAutoFix?.(sessionId)
         const artifactsDir = options.resolveArtifactsDir?.(sessionId)
         await endpoint.request(
           'host.init',
           {
             ...init,
-            ...(autoFix ? { autoFix } : {}),
             ...(artifactsDir ? { artifactsDir } : {}),
             ...(agentDefinition ? { agentDefinition } : {}),
             ...(credential ? { credential: { apiKey: credential.apiKey } } : {}),

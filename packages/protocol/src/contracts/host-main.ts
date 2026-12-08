@@ -35,13 +35,6 @@ import { defineSide } from '../rpc.js'
 import { SkillCatalogEntry } from '../skills.js'
 import { McpToolExposure } from '../mcp.js'
 import {
-  AutoFixSessionContext,
-  AutoFixTrigger,
-  GithubReviewComment,
-  PullRequestWatch,
-  WatchRepo,
-} from '../github.js'
-import {
   SchedulePreview,
   SchedulePreviewInput,
   ScheduledTask,
@@ -216,11 +209,6 @@ export const HostForMain = defineSide({
          * 由主进程的连接管理器执行。
          */
         mcpTools: z.array(McpToolExposure).optional(),
-        /**
-         * 自动修复会话（M8-03）：只有 `kind === 'auto-fix'` 的会话才有。宿主据此注册
-         * `git_commit` / `git_push`，其他会话看不到这两个工具。
-         */
-        autoFix: AutoFixSessionContext.optional(),
         /** 本会话的独立产物目录绝对路径（ADR-0059）；提供后支持 `@artifacts/…` 读写与 `CAIRN_ARTIFACTS_DIR`。 */
         artifactsDir: z.string().min(1).optional(),
       }),
@@ -556,72 +544,6 @@ export const MainForHost = defineSide({
     'host.snapshot': {
       params: RunSnapshotInput,
       result: z.object({}),
-    },
-    /**
-     * 在自动修复的监视工作区里提交（M8-03）。会话由连接确定；主进程校验会话种类、工作区与监视，
-     * 使用受控身份提交，不接受 amend。没有改动时以 `autofix.commit_failed` 拒绝。
-     */
-    'host.git.commit': {
-      params: z.object({ message: z.string().min(1).max(2000) }),
-      result: z.object({ sha: z.string().min(7).max(64) }),
-    },
-    /**
-     * 把自动修复的提交推送到 PR 的 head 分支（M8-03）。主进程按最新的 PR 快照决定目标分支，
-     * 拒绝强制推送、非 PR 分支与分叉历史；令牌只注入这次 Git 子进程的环境，不经过宿主。
-     */
-    'host.git.push': {
-      params: z.object({}),
-      result: z.object({ sha: z.string().min(7).max(64), branch: z.string().min(1).max(255) }),
-    },
-    /**
-     * 为 PR 或纯 Git 分支开启自动修复监视。会话由连接确定：主进程用会话的项目目录作为
-     * 监视的本地仓库；传 `(repo, prNumber)` 时优先接入托管平台 PR，传 `branch` 时可直接以纯 Git 运行。
-     */
-    'host.autofix.watch': {
-      params: z
-        .object({
-          repo: WatchRepo.optional(),
-          prNumber: z.number().int().positive().max(1_000_000).optional(),
-          branch: z.string().min(1).max(255).optional(),
-          baseBranch: z.string().min(1).max(255).optional(),
-          verifyCommand: z.string().min(1).max(1000).optional(),
-          triggers: z.array(AutoFixTrigger).min(1).max(3).optional(),
-        })
-        .refine(
-          (value) =>
-            (value.prNumber !== undefined && value.repo !== undefined) ||
-            value.branch !== undefined,
-          { message: 'Either (repo, prNumber) or branch is required.' },
-        ),
-      result: PullRequestWatch,
-    },
-    /**
-     * 读取当前自动修复 PR 某个检查项的完整/分段日志（只读，无需审批）。
-     */
-    'host.autofix.checkLog': {
-      params: z.object({
-        checkRunId: z.number().int().nonnegative().optional(),
-        checkName: z.string().min(1).max(300).optional(),
-        offsetChars: z.number().int().nonnegative().optional(),
-        maxChars: z.number().int().min(100).max(50_000).optional(),
-      }),
-      result: z.object({
-        checkRunId: z.number().int().nonnegative(),
-        checkName: z.string().min(1),
-        totalChars: z.number().int().nonnegative(),
-        offsetChars: z.number().int().nonnegative(),
-        text: z.string(),
-        truncated: z.boolean(),
-      }),
-    },
-    /**
-     * 读取当前自动修复 PR 的全部评审意见与对话评论（只读，无需审批）。
-     */
-    'host.autofix.comments': {
-      params: z.object({}),
-      result: z.object({
-        comments: z.array(GithubReviewComment),
-      }),
     },
     /**
      * 聊天里列出定时任务（ADR-0053）。仅允许普通交互会话；主进程复用调度服务。

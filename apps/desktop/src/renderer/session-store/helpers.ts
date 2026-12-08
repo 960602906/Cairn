@@ -130,7 +130,6 @@ export function createInitialSessionState(): SessionState {
     recentAgents: readRecentAgents(),
     inspections: {},
     activity: undefined,
-    autofix: undefined,
     schedule: [],
     scheduleLoaded: false,
     activityLoading: false,

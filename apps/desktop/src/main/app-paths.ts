@@ -24,8 +24,6 @@ export interface AppPaths {
   readonly checkpoints: string
   /** 隔离工作区（M4-08）：`<root>/worktrees/<sessionId>/<runId>`。 */
   readonly worktrees: string
-  /** 后台自动修复工作区：独立于 `worktrees`，避免被隔离工作区启动清扫误删。 */
-  readonly autoFixWorktrees: string
   readonly settings: string
   /** 窗口大小、位置、最大化与缩放级别（桌面手感）；与用户设置分开。 */
   readonly windowState: string
@@ -60,7 +58,6 @@ export function resolveAppPaths({ appData, dev, env = {} }: ResolveAppPathsOptio
     artifacts: join(root, 'artifacts'),
     checkpoints: join(root, 'checkpoints'),
     worktrees: join(root, 'worktrees'),
-    autoFixWorktrees: join(root, 'autofix-worktrees'),
     settings: join(root, 'settings.json'),
     windowState: join(root, 'window-state.json'),
     defaultProject: join(root, DEFAULT_PROJECT_DIRNAME),

@@ -3,7 +3,7 @@
  * 事实，过滤后走与 `remember` 相同的 propose / auto 闸门。
  *
  * - 默认开启（设置 `generateFromChat` 不是 `false`）；关闭后仍可显式 `remember`。
- * - 只处理根运行、`interactive` 模式的 `turn.completed`；auto-fix / 定时等后台会话由 `shouldSkip` 跳过。
+ * - 只处理根运行、`interactive` 模式的 `turn.completed`；定时任务等后台会话由 `shouldSkip` 跳过。
  * - 每轮最多 3 条；密钥一律丢弃，敏感个人属性默认丢弃（`allowSensitiveMemory` 关闭）。
  * - 用量记为 `usage.reported`（`auxiliary`），失败只交给 `onError`，不产生界面错误。
  */
@@ -46,7 +46,7 @@ export interface MemoryExtractServiceOptions {
   readonly definition: (agent: RunAgentRef) => AgentDefinition | undefined
   /** 测试用：替换一次性补全（默认按需加载 `runtime-pi` 的 `complete`）。 */
   readonly complete?: CompleteFn
-  /** 跳过不需要提取的后台会话（如 `auto-fix`、`scheduled`）。 */
+  /** 跳过不需要提取的后台会话（如 `scheduled`）。 */
   readonly shouldSkip?: (sessionId: string) => boolean
   /** 本进程已知的真实密钥原文，用于额外过滤。 */
   readonly secrets?: () => readonly string[]

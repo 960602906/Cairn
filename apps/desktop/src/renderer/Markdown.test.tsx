@@ -30,14 +30,14 @@ describe('Markdown 路径解析', () => {
     const resolvePaths = vi.fn(
       async () =>
         new Map([
-          ['AutofixSettings.tsx', 'apps/desktop/src/renderer/AutofixSettings.tsx'],
+          ['SettingsPanel.tsx', 'apps/desktop/src/renderer/SettingsPanel.tsx'],
           ['renderer-gateway.ts', 'apps/desktop/src/main/services/renderer-gateway.ts'],
         ]),
     )
     const onOpenFile = vi.fn()
     const { getByRole, queryByRole } = render(
       <Markdown
-        text={'改了 AutofixSettings.tsx 和 renderer-gateway.ts:604，还有 missing.ts'}
+        text={'改了 SettingsPanel.tsx 和 renderer-gateway.ts:604，还有 missing.ts'}
         resolvePaths={resolvePaths}
         onOpenFile={onOpenFile}
       />,
@@ -45,14 +45,14 @@ describe('Markdown 路径解析', () => {
 
     await waitFor(() =>
       expect(resolvePaths).toHaveBeenCalledWith([
-        'AutofixSettings.tsx',
+        'SettingsPanel.tsx',
         'renderer-gateway.ts',
         'missing.ts',
       ]),
     )
-    fireEvent.click(getByRole('button', { name: 'AutofixSettings.tsx' }))
+    fireEvent.click(getByRole('button', { name: 'SettingsPanel.tsx' }))
     expect(onOpenFile).toHaveBeenCalledWith(
-      'apps/desktop/src/renderer/AutofixSettings.tsx',
+      'apps/desktop/src/renderer/SettingsPanel.tsx',
       undefined,
     )
     fireEvent.click(getByRole('button', { name: 'renderer-gateway.ts:604' }))

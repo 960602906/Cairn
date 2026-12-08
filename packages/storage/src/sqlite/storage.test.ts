@@ -67,6 +67,7 @@ describe('openSqliteStorage', () => {
         '0031_memory-search',
         '0032_auto-fix-user-state',
         '0033_auto-fix-post-merge',
+        '0034_remove-auto-fix',
       ],
     })
     storage.close()
@@ -83,9 +84,6 @@ describe('openSqliteStorage', () => {
       'agent_teams',
       'agent_versions',
       'agents',
-      'auto_fix_dismissals',
-      'auto_fix_jobs',
-      'auto_fix_state',
       'background_commands',
       'change_set_files',
       'change_sets',
@@ -103,7 +101,6 @@ describe('openSqliteStorage', () => {
       'permission_rules',
       'projects',
       'provider_configs',
-      'pull_request_watches',
       'run_snapshots',
       'scheduled_task_runs',
       'scheduled_tasks',
@@ -150,8 +147,6 @@ describe('openSqliteStorage', () => {
       scheduledFor: 999,
       status: 'running',
     })
-    first.autoFix.setPaused(true)
-    first.autoFix.dismissals.add('pull:o/r#1')
     first.close()
 
     const second = openSqliteStorage({ file })
@@ -176,40 +171,6 @@ describe('openSqliteStorage', () => {
     expect(second.scheduledTasks.runs.list('st1')).toMatchObject([
       { runId: 'sr1', taskId: 'st1', scheduledFor: 999, status: 'running' },
     ])
-    expect(second.autoFix.paused()).toBe(true)
-    expect(second.autoFix.dismissals.list()).toEqual([{ key: 'pull:o/r#1', dismissedAt: 10 }])
-    expect(second.autoFix.dismissals.has('pull:o/r#1')).toBe(true)
-    second.close()
-  })
-
-  it('reads corrupt trigger rows as CI-only and tolerates a missing remote host', () => {
-    const first = openSqliteStorage({ file, now: () => 1 })
-    first.projects.create({ projectId: 'p1', name: 'Demo', path: '/work/demo' })
-    const created = first.autoFix.watches.create({
-      watchId: 'w1',
-      repo: 'o/r',
-      prNumber: 12,
-      projectPath: '/work/demo',
-      remoteHost: 'github.com',
-      triggers: ['ci', 'conflict'],
-      maxAttempts: 3,
-    })
-    expect(created.triggers).toEqual(['ci', 'conflict'])
-    first.close()
-
-    // 模拟旧版本写入的触发项与远端：无法解析的 triggers 按仅 CI 处理，remote_host 可为空。
-    const db = new Database(file)
-    db.prepare("UPDATE pull_request_watches SET triggers = 'not-json' WHERE watch_id = 'w1'").run()
-    db.prepare(
-      "UPDATE pull_request_watches SET remote_host = NULL, forge = NULL WHERE watch_id = 'w1'",
-    ).run()
-    db.close()
-
-    const second = openSqliteStorage({ file })
-    const watch = second.autoFix.watches.get('w1')
-    expect(watch).toMatchObject({ watchId: 'w1', triggers: ['ci'] })
-    expect(watch?.remoteHost).toBeUndefined()
-    expect(watch?.forge).toBeUndefined()
     second.close()
   })
 
@@ -315,6 +276,7 @@ describe('openSqliteStorage', () => {
       '0031_memory-search',
       '0032_auto-fix-user-state',
       '0033_auto-fix-post-merge',
+      '0034_remove-auto-fix',
     ])
     expect(storage.projects.get('p1')?.enableProjectSkills).toBe(true)
     storage.close()

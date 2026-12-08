@@ -40,6 +40,7 @@ it('exports the public API', () => {
     'memory-search',
     'auto-fix-user-state',
     'auto-fix-post-merge',
+    'remove-auto-fix',
   ])
   expect(storage.StorageErrorCode.SeqConflict).toBe('storage.seq_conflict')
   const error = new storage.StorageError(storage.StorageErrorCode.NotFound)
