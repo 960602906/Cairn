@@ -130,7 +130,7 @@ import { createSettingsService } from './services/settings-service.js'
 import { createSandboxService } from './services/sandbox-service.js'
 import { createUpdateService } from './services/update-service.js'
 import { createShellInfo } from './services/shell-info.js'
-import { createTerminalLauncher } from './services/terminal-launcher.js'
+import { createTerminalService } from './services/terminal-service.js'
 import { createProviderService } from './services/provider-service.js'
 import { createIconService } from './services/icon-service.js'
 import { createAppInfoCommands } from './services/app-info-service.js'
@@ -381,6 +381,16 @@ const commandService = createCommandService({
   },
   onError: reportError,
   sandbox: () => sandbox.forCommands(),
+})
+/** 内嵌终端（ADR-0063）：用户自有 PTY，不经过沙箱，退出时结束全部终端。 */
+const terminalService = createTerminalService({
+  getSession: (sessionId) => {
+    const session = storage.sessions.get(sessionId)
+    return session === undefined
+      ? undefined
+      : { workspacePath: session.workspacePath, projectId: session.projectId }
+  },
+  onError: reportError,
 })
 /** 权限规则（M1-10c）：权限模式的预设与保存的规则，启动宿主时经 `host.init` 下发。 */
 const permissions = createPermissionService({ storage, mode: () => settings.permissionMode() })
@@ -744,6 +754,7 @@ const sessions = createSessionManager({
   onSessionDeleted: (sessionId) => {
     goals?.forget(sessionId)
     artifacts.removeSessionArtifacts(sessionId)
+    terminalService.disposeSession(sessionId)
   },
   exportPlanSnapshot: (sessionId, content) => artifacts.exportPlanSnapshot(sessionId, content),
   summarize: (sessionId, transcript) => compaction.summarize(sessionId, transcript),
@@ -844,6 +855,7 @@ const projects = createProjectService({
   // 项目从列表移除后不再可见：暂停其目标并停止运行中的会话，避免后台继续续轮（ADR-0047）。
   onProjectRemoved: (projectId) => {
     sessions.stopProjectSessions(projectId)
+    terminalService.disposeProject(projectId)
     const project = storage.projects.get(projectId)
     if (project?.path) {
       scheduleRef.service?.disableTasksForProject(project.path)
@@ -870,14 +882,9 @@ const gitLog = createGitLogService({
   storage,
   events,
 })
-const terminalLauncher = createTerminalLauncher({
-  getPreference: () => settings.externalTerminal(),
-  getCustomCommand: () => settings.externalTerminalCommand(),
-})
 const files = createFileService({
   storage,
   revealPath: (target) => shell.showItemInFolder(target),
-  openTerminalPath: (directory) => terminalLauncher.open(directory),
   listFiles: ripgrepFileLister(ripgrepPath),
 })
 /** 定时任务通知点击后打开生成的会话；网关创建后再填入（ADR-0053）。 */
@@ -957,7 +964,6 @@ const gateway = createRendererGateway({
       return next
     },
     shell: createShellInfo(),
-    terminal: () => terminalLauncher.detectOptions(),
   },
   credentials: createCredentialCommands(credentials),
   providers: {
@@ -988,6 +994,7 @@ const gateway = createRendererGateway({
   memories,
   activity,
   backgroundCommands: commandService,
+  terminals: terminalService,
   skills,
   mcp,
   agents,
@@ -1308,7 +1315,10 @@ app.on('before-quit', (event) => {
   updates.stop()
   void mcp.close()
   const timeout = new Promise<void>((resolve) => setTimeout(resolve, SHUTDOWN_TIMEOUT_MS))
-  void Promise.race([Promise.all([sessions.shutdown(), commandService.shutdown()]), timeout])
+  void Promise.race([
+    Promise.all([sessions.shutdown(), commandService.shutdown(), terminalService.shutdown()]),
+    timeout,
+  ])
     .catch(reportError)
     .finally(() => {
       storage.close()

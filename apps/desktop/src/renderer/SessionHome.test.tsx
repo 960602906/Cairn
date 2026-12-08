@@ -181,9 +181,6 @@ describe('SessionHome', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '打开文件树' }))
     expect(callbacks.onOpenFiles).toHaveBeenCalledOnce()
-
-    await userEvent.click(screen.getByRole('button', { name: '在终端中打开' }))
-    expect(request).toHaveBeenCalledWith('fs.openTerminal', { projectId: 'p1' }, undefined)
   })
 
   it('marks a truncated file preview instead of hiding the rest silently', async () => {
@@ -242,17 +239,6 @@ describe('SessionHome', () => {
     expect(await screen.findByRole('button', { name: '打开文件树' })).toBeTruthy()
     expect(screen.queryByText('无法读取文件树。')).toBeNull()
     expect(screen.queryByText('正在读取目录…')).toBeNull()
-  })
-
-  it('opens the terminal through the store action when it exists', async () => {
-    const request = installBridge(() => ({ entries: [], truncated: false }))
-    const openTerminal = vi.fn(async () => true)
-    setup({ extraState: { openTerminal } })
-
-    await userEvent.click(await screen.findByRole('button', { name: '在终端中打开' }))
-    expect(openTerminal).toHaveBeenCalledWith('p1')
-    // 有 store action 时不再直连 IPC。
-    expect(request).not.toHaveBeenCalledWith('fs.openTerminal', expect.anything(), undefined)
   })
 
   it('counts how many running background tasks are not shown', async () => {

@@ -7,3 +7,4 @@ packages:
 # "Error: Electron uninstall").
 onlyBuiltDependencies:
   - electron
+  - node-pty

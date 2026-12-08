@@ -10,6 +10,7 @@
     "pnpm": ">=10"
   },
   "scripts": {
+    "postinstall": "node apps/desktop/scripts/fix-node-pty-permissions.mjs",
     "dev": "pnpm --filter @cairn/desktop dev",
     "build": "pnpm --filter @cairn/desktop build",
     "smoke": "pnpm --filter @cairn/desktop smoke",

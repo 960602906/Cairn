@@ -26,7 +26,6 @@ import type {
   CheckpointRestorePlan,
   ContentPart,
   ErrorInfo,
-  ExternalTerminalInfo,
   FileChangeSummary,
   FileContent,
   FileSearchEntry,
@@ -541,10 +540,6 @@ export interface SessionActions {
   deletePermissionRule(ruleId: string): Promise<boolean>
   /** 可选的 shell 与自动选择的结果（M2-09）；失败时返回 undefined。 */
   shellOptions(): Promise<{ detected: string; options: ShellPreference[] } | undefined>
-  /** 可选的外部终端与自动探测结果（ADR-0058）；失败时返回 undefined。 */
-  terminalOptions(): Promise<ExternalTerminalInfo | undefined>
-  /** 在偏好的外部终端中打开项目根目录或指定路径所在目录（ADR-0058）。 */
-  openTerminal(projectId: string, path?: string): Promise<boolean>
   /** 预览恢复到检查点将改动的文件；失败时返回 undefined。 */
   previewRestore(
     sessionId: string,

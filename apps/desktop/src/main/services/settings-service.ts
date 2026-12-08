@@ -27,7 +27,6 @@ import { readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { hostModelConfig } from '@cairn/core'
 import { resolveLocale } from '@cairn/i18n'
 import {
-  ExternalTerminalPreset,
   ModelRef,
   PermissionMode,
   RpcError,
@@ -89,10 +88,6 @@ export interface SettingsService {
   instructions(): string | undefined
   /** 命令执行使用的 shell（M2-09）；没有设置时为 undefined（按 `auto`）。 */
   shell(): ShellPreference | undefined
-  /** 外部终端预设（ADR-0058）；没有设置时为 undefined（按 `auto`）。 */
-  externalTerminal(): ExternalTerminalPreset | undefined
-  /** 自定义外部终端命令模板（ADR-0058）；没有设置时为 undefined。 */
-  externalTerminalCommand(): string | undefined
 }
 
 /** 没有设置权限模式时使用的模式。 */
@@ -171,18 +166,6 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
     return parsed.success ? parsed.data : undefined
   }
 
-  const storedExternalTerminal = (): ExternalTerminalPreset | undefined => {
-    const parsed = ExternalTerminalPreset.safeParse(stored['externalTerminal'])
-    return parsed.success ? parsed.data : undefined
-  }
-
-  const storedExternalTerminalCommand = (): string | undefined => {
-    const parsed = Settings.shape.externalTerminalCommand.safeParse(
-      stored['externalTerminalCommand'],
-    )
-    return parsed.success ? parsed.data : undefined
-  }
-
   const storedSandbox = (): {
     sandboxProfile: SandboxDefaultProfile | undefined
     sandboxNetwork: SandboxNetwork | undefined
@@ -222,8 +205,6 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
     const instructions = storedInstructions()
     const theme = storedTheme()
     const shell = storedShell()
-    const externalTerminal = storedExternalTerminal()
-    const externalTerminalCommand = storedExternalTerminalCommand()
     const { sandboxProfile, sandboxNetwork, sandboxUnavailable } = storedSandbox()
     const updateLastCheckedAt = storedUpdateLastCheckedAt()
     const updateSkippedVersion = storedUpdateSkippedVersion()
@@ -239,8 +220,6 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       ...(instructions ? { instructions } : {}),
       ...(theme ? { theme } : {}),
       ...(shell ? { shell } : {}),
-      ...(externalTerminal ? { externalTerminal } : {}),
-      ...(externalTerminalCommand ? { externalTerminalCommand } : {}),
       ...(sandboxProfile ? { sandboxProfile } : {}),
       ...(sandboxNetwork ? { sandboxNetwork } : {}),
       ...(sandboxUnavailable ? { sandboxUnavailable } : {}),
@@ -279,6 +258,9 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       requireModel(patch.goalJudgeModel, SettingsErrorCode.InvalidGoalJudgeModel)
 
       const next: Record<string, unknown> = { ...stored }
+      // ADR-0058 的外部终端已移除；旧设置文件里的字段在下次写入时清理。
+      delete next['externalTerminal']
+      delete next['externalTerminalCommand']
       if (patch.locale !== undefined) next['locale'] = patch.locale
       if (patch.defaultModel !== undefined) next['defaultModel'] = patch.defaultModel ?? undefined
       if (patch.goalJudgeModel !== undefined) {
@@ -290,15 +272,6 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       if (patch.permissionMode !== undefined) next['permissionMode'] = patch.permissionMode
       if (patch.theme !== undefined) next['theme'] = patch.theme
       if (patch.shell !== undefined) next['shell'] = patch.shell
-      if (patch.externalTerminal !== undefined) {
-        next['externalTerminal'] =
-          patch.externalTerminal === 'auto' ? undefined : patch.externalTerminal
-      }
-      if (patch.externalTerminalCommand !== undefined) {
-        next['externalTerminalCommand'] = patch.externalTerminalCommand?.trim()
-          ? patch.externalTerminalCommand
-          : undefined
-      }
       if (patch.sandboxProfile !== undefined) next['sandboxProfile'] = patch.sandboxProfile
       if (patch.sandboxNetwork !== undefined) next['sandboxNetwork'] = patch.sandboxNetwork
       if (patch.sandboxUnavailable !== undefined) {
@@ -390,7 +363,5 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
     permissionMode: () => storedMode() ?? DEFAULT_PERMISSION_MODE,
     instructions: storedInstructions,
     shell: storedShell,
-    externalTerminal: storedExternalTerminal,
-    externalTerminalCommand: storedExternalTerminalCommand,
   }
 }
