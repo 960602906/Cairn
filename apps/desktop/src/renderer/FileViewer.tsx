@@ -267,6 +267,7 @@ export function FileViewer({
             </p>
           )}
           <DiffCard
+            key={source.file.path}
             className="my-0"
             path={source.file.path}
             kind={changeSetFileKind(source.file.kind)}

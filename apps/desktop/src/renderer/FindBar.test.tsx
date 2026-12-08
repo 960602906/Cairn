@@ -186,4 +186,25 @@ describe('FindBar', () => {
     await user.type(screen.getByLabelText('在对话中查找'), 'cairn')
     await waitFor(() => expect(screen.getByText('1/1')).toBeTruthy())
   })
+
+  it('clears results immediately when query is emptied or root is null', async () => {
+    const user = userEvent.setup()
+    renderBar({ open: true })
+    const input = screen.getByLabelText('在对话中查找')
+    await user.type(input, '没有')
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    expect(screen.getByText('无结果')).toBeTruthy()
+    await user.clear(input)
+    expect(screen.queryByText('无结果')).toBeNull()
+
+    const nullRoot = { current: null }
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <FindBar open root={nullRoot} revision={0} focusToken={0} onClose={() => {}} />
+      </I18nextProvider>,
+    )
+    const inputs = screen.getAllByLabelText('在对话中查找')
+    await user.type(inputs[1]!, 'cairn')
+    expect(screen.queryByText('1/1')).toBeNull()
+  })
 })
