@@ -353,6 +353,7 @@ describe('installChildEnv', () => {
         AZURE_CLIENT_SECRET: 'secret',
         APPLE_APP_SPECIFIC_PASSWORD: 'secret',
         GH_TOKEN: 'secret',
+        UNDEFINED_VALUE: undefined,
       }),
     ).toEqual({
       PATH: '/usr/bin',
@@ -468,6 +469,21 @@ describe('installProductionDependencies', () => {
     expect(() =>
       installProductionDependencies({ stageDir: directory, runner: signaled, platform: 'linux' }),
     ).toThrow('npm ci in the staging directory failed with SIGTERM')
+  })
+
+  it('reports the signal when the lock-only install is killed', () => {
+    const directory = temporaryDirectory()
+    const runner = vi.fn<typeof spawnSync>(() => ({
+      status: null,
+      signal: 'SIGKILL',
+      output: [],
+      pid: 1,
+      stdout: null,
+      stderr: null,
+    }))
+    expect(() =>
+      installProductionDependencies({ stageDir: directory, runner, platform: 'linux' }),
+    ).toThrow('npm install --package-lock-only in the staging directory failed with SIGKILL')
   })
 })
 
@@ -609,6 +625,7 @@ describe('pruneStagedDependencies', () => {
     write(path.join(ptyPrebuilds, 'darwin-arm64/spawn-helper'))
     write(path.join(ptyPrebuilds, 'darwin-x64/pty.node'))
     write(path.join(ptyPrebuilds, 'win32-x64/pty.node'))
+    write(path.join(ptyPrebuilds, 'README.md'), 'keep me')
 
     const result = pruneStagedDependencies({
       stageDir: directory,
@@ -619,6 +636,7 @@ describe('pruneStagedDependencies', () => {
     expect(existsSync(path.join(ptyPrebuilds, 'win32-x64'))).toBe(false)
     expect(existsSync(path.join(ptyPrebuilds, 'darwin-arm64/spawn-helper'))).toBe(true)
     expect(existsSync(path.join(ptyPrebuilds, 'darwin-x64/pty.node'))).toBe(true)
+    expect(existsSync(path.join(ptyPrebuilds, 'README.md'))).toBe(true)
 
     const linuxDir = temporaryDirectory()
     const linuxReleaseHelper = path.join(

@@ -923,7 +923,7 @@ describe('verifyPackage', () => {
       const hash = createHash('sha256').update(readFileSync(file)).digest('hex')
       write(`${file}.sha256`, `${hash}  ${path.basename(file)}\n`)
     }
-    const verify = () =>
+    const verify = (minimumInstallerBytes = 0) =>
       verifyPackage({
         desktopRoot: app.desktopRoot,
         outputDir: app.outputDir,
@@ -932,7 +932,7 @@ describe('verifyPackage', () => {
         runner: successfulRunner(),
         readFuses: async () => [],
         target: 'linux',
-        minimumInstallerBytes: 0,
+        minimumInstallerBytes,
       })
     await expect(verify()).resolves.toEqual([])
 
@@ -942,6 +942,35 @@ describe('verifyPackage', () => {
     )
     rmSync(`${files[0]}.sha256`)
     await expect(verify()).resolves.toContain(`missing Linux AppImage checksum: ${files[0]}.sha256`)
+    await expect(verify(10_000)).resolves.toContain(
+      'Linux AppImage is unexpectedly small: Cairn-0.1.0-x64.AppImage',
+    )
+  })
+
+  it('reports a bundled Linux sandbox helper that cannot probe', async () => {
+    const app = await linuxFixture()
+    const base = successfulRunner()
+    const runner = vi.fn((command: string, args: string[], options: unknown) =>
+      /cairn-linux-sandbox$/.test(command)
+        ? {
+            status: 1,
+            signal: null,
+            output: [],
+            pid: 1,
+            stdout: '',
+            stderr: 'landlock probe failed',
+          }
+        : base(command, args, options as never),
+    ) as unknown as typeof spawnSync
+    const problems = await verifyPackage({
+      desktopRoot: app.desktopRoot,
+      outputDir: app.outputDir,
+      platform: 'linux',
+      arch: 'x64',
+      runner,
+      readFuses: async () => [],
+    })
+    expect(problems).toContain('bundled Linux sandbox helper cannot probe: landlock probe failed')
   })
 
   it('reports missing Linux artifacts', async () => {
@@ -998,6 +1027,44 @@ describe('verifyPackage', () => {
     )
   })
 
+  it('verifies macOS DMG and ZIP checksums and minimum size', async () => {
+    const app = await macFixture()
+    const files = ['arm64', 'x64'].flatMap((arch) =>
+      ['dmg', 'zip'].map((ext) => path.join(app.outputDir, `Cairn-0.1.0-${arch}.${ext}`)),
+    )
+    for (const file of files) {
+      write(file, path.basename(file))
+      const hash = createHash('sha256').update(readFileSync(file)).digest('hex')
+      write(`${file}.sha256`, `${hash}  ${path.basename(file)}\n`)
+    }
+    const verify = (minimumInstallerBytes = 0) =>
+      verifyPackage({
+        desktopRoot: app.desktopRoot,
+        outputDir: app.outputDir,
+        platform: 'darwin',
+        arch: 'arm64',
+        runner: app.runner,
+        readFuses: async () => [],
+        target: 'mac',
+        minimumInstallerBytes,
+      })
+    await expect(verify()).resolves.toEqual([])
+
+    const armDmg = files[0]!
+    const armZip = files[1]!
+    rmSync(`${armDmg}.sha256`)
+    await expect(verify()).resolves.toContain(`missing macOS dmg checksum: ${armDmg}.sha256`)
+
+    write(`${armZip}.sha256`, `deadbeef  ${path.basename(armZip)}\n`)
+    await expect(verify()).resolves.toContain(
+      `macOS zip checksum does not match: ${path.basename(armZip)}`,
+    )
+
+    await expect(verify(10_000)).resolves.toContain(
+      `macOS DMG is unexpectedly small: ${path.basename(armDmg)}`,
+    )
+  })
+
   it('accepts a staged manifest without devDependencies', async () => {
     const app = await fixture({
       asarFiles: {
@@ -1043,6 +1110,14 @@ describe('main', () => {
         process.argv = previous
       }
       expect(print).toHaveBeenCalledWith('verify: AppImage and deb passed')
+
+      process.argv = ['node', 'verify-package.mjs', '--mac']
+      try {
+        await expect(main({ verify: async () => [] })).resolves.toBe(0)
+      } finally {
+        process.argv = previous
+      }
+      expect(print).toHaveBeenCalledWith('verify: DMG and ZIP passed')
     } finally {
       print.mockRestore()
       error.mockRestore()

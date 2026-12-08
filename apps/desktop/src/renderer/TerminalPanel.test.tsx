@@ -331,6 +331,11 @@ describe('TerminalPanel', () => {
     expect(handler(new KeyboardEvent('keydown', { key: 'v', metaKey: true }))).toBe(false)
     expect(handler(new KeyboardEvent('keydown', { key: 'c', ctrlKey: true }))).toBe(true)
 
+    // 剪贴板不可用时复制不报错
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
+    expect(handler(new KeyboardEvent('keydown', { key: 'c', metaKey: true }))).toBe(false)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+
     cleanup()
     Object.defineProperty(navigator, 'userAgent', {
       configurable: true,
@@ -411,6 +416,17 @@ describe('TerminalPanel', () => {
     emit('terminal.exit', { terminalId: 'term-1', exitCode: 130, signal: 0 })
     const status = await screen.findByRole('status')
     expect(status.textContent).toContain('130')
+
+    // 退出后终端 ID 已清空，尺寸变化不再发送 resize
+    const container = screen.getByLabelText('交互式终端')
+    Object.defineProperty(container, 'clientWidth', { configurable: true, value: 640 })
+    Object.defineProperty(container, 'clientHeight', { configurable: true, value: 360 })
+    for (const cb of mockTerminalState.resizeCallbacks) cb()
+    await new Promise((resolve) => setTimeout(resolve, 140))
+    expect(request).not.toHaveBeenCalledWith('terminal.resize', expect.anything())
+    // 恢复零尺寸，避免重启后的激活 effect 再次发送 resize
+    Object.defineProperty(container, 'clientWidth', { configurable: true, value: 0 })
+    Object.defineProperty(container, 'clientHeight', { configurable: true, value: 0 })
 
     await user.click(screen.getAllByRole('button', { name: '重启终端' })[0]!)
     await waitFor(() => {
@@ -773,5 +789,46 @@ describe('TerminalPanel', () => {
     expect(alert.textContent).toContain('写入终端失败')
     expect(request).toHaveBeenCalledWith('terminal.close', { terminalId: 'term-1' })
     closeSessionTerminal('sess-1')
+  })
+
+  it('ignores close failures and a missing preload API when ending a terminal', async () => {
+    installMockApi({})
+    renderPanel()
+    await screen.findByText('zsh')
+    const cairn = (
+      window as unknown as {
+        cairn: { request: (method: string, params: unknown) => Promise<unknown> }
+      }
+    ).cairn
+    const original = cairn.request
+    cairn.request = vi.fn(async (method: string, params: unknown) => {
+      if (method === 'terminal.close') throw new Error('close failed')
+      return original(method, params)
+    })
+    await userEvent.click(screen.getByRole('button', { name: '结束终端' }))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    cleanup()
+    installMockApi({})
+    renderPanel()
+    await screen.findByText('zsh')
+    delete (window as unknown as { cairn?: unknown }).cairn
+    expect(() => closeSessionTerminal('sess-1')).not.toThrow()
+  })
+
+  it('ignores a terminal open rejection after unmount', async () => {
+    let rejectOpen: (err: unknown) => void = () => undefined
+    installMockApi({
+      open: () =>
+        new Promise((_, reject) => {
+          rejectOpen = reject
+        }),
+    })
+    const view = renderPanel()
+    await waitFor(() => expect(mockTerminalState.instances).toHaveLength(1))
+    view.unmount()
+    rejectOpen(new Error('late open failure'))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 })
