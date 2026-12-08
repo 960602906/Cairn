@@ -28,7 +28,7 @@ export function MemoryEntryCard({
   /** 允许编辑正文；会话信息面板里只允许删除。 */
   readonly editable?: boolean
   /** 设置页展示多项目记忆时附带项目名。 */
-  readonly projectName?: string
+  readonly projectName?: string | undefined
   /** 删除时附带会话 id，让该会话里的提议卡片一起消失。 */
   readonly sessionId?: string
   readonly onChanged?: (() => void) | undefined
