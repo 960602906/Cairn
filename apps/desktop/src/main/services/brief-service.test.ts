@@ -26,7 +26,10 @@ function setup(options?: {
   readonly failResult?: boolean
   readonly throwError?: boolean
   readonly pause?: Promise<void>
+  readonly pauseResolve?: Promise<void>
   readonly shouldSkip?: (sessionId: string) => boolean
+  readonly omitNow?: boolean
+  readonly disableAfterRequest?: boolean
 }) {
   const storage = createMemoryStorage()
   storage.projects.create({ projectId: 'p1', name: 'demo', path: '/work' })
@@ -40,12 +43,14 @@ function setup(options?: {
   const events = createSessionEventService({ storage })
   const requests: { model: ModelRef; content: string; system?: string }[] = []
   let text = '目标：修复登录'
+  let autoBrief = options?.sessionBrief !== false
   const complete: CompleteFn = async (request) => {
     requests.push({
       model: request.model.ref,
       content: request.messages.map((message) => message.content).join('\n'),
       ...(request.systemPrompt ? { system: request.systemPrompt } : {}),
     })
+    if (options?.disableAfterRequest) autoBrief = false
     if (options?.pause) await options.pause
     if (options?.throwError) throw new Error('boom')
     if (options?.failResult) {
@@ -54,21 +59,31 @@ function setup(options?: {
     return { ok: true, text, usage: { inputTokens: 3, outputTokens: 2 } }
   }
   const onError = vi.fn()
+  let markResolveStarted: () => void = () => {}
+  const resolveStarted = new Promise<void>((resolve) => {
+    markResolveStarted = resolve
+  })
   const service = createBriefService({
     events,
     settings: {
       get: () => ({
         locale: 'zh-CN',
         providers: [],
-        ...(options?.sessionBrief === false ? { sessionBrief: false } : {}),
+        ...(autoBrief ? {} : { sessionBrief: false }),
       }),
       hostModelConfig: (model) =>
         options?.configured && !options.configured(model) ? undefined : configOf(model),
-      credentialRef: () => undefined,
+      credentialRef: () => (options?.pauseResolve ? 'ref' : undefined),
     },
-    credentials: { resolve: async () => undefined },
+    credentials: {
+      resolve: async () => {
+        markResolveStarted()
+        if (options?.pauseResolve) await options.pauseResolve
+        return undefined
+      },
+    },
     complete,
-    now: () => 50,
+    ...(options?.omitNow ? {} : { now: () => 50 }),
     onError,
     ...(options?.shouldSkip ? { shouldSkip: options.shouldSkip } : {}),
   })
@@ -77,6 +92,7 @@ function setup(options?: {
     requests,
     onError,
     service,
+    resolveStarted,
     setText(next: string) {
       text = next
     },
@@ -87,7 +103,7 @@ function publish(events: ReturnType<typeof setup>['events'], batch: readonly Uns
   events.publish(batch)
 }
 
-const opened = (): UnsequencedEvent => ({
+const opened = (model: ModelRef | null = sessionModel): UnsequencedEvent => ({
   v: 1,
   sessionId: 's1',
   runId: 's1',
@@ -98,7 +114,7 @@ const opened = (): UnsequencedEvent => ({
     projectPath: '/work',
     workspacePath: '/work',
     title: '修复',
-    model: sessionModel,
+    ...(model ? { model } : {}),
   },
 })
 
@@ -158,6 +174,32 @@ describe('createBriefService', () => {
       ).toHaveLength(2),
     )
     expect(briefs(events)).toHaveLength(1)
+    service.stop()
+  })
+
+  it('reads only the recent turn instead of replaying the full history', async () => {
+    const { events, requests, service } = setup()
+    const readAfter = vi.spyOn(events, 'readAfter')
+    const readTurn = vi.spyOn(events, 'readTurn')
+    publish(events, [opened(), ...turn('t1')])
+    await vi.waitFor(() => expect(requests).toHaveLength(1))
+    expect(readAfter).not.toHaveBeenCalled()
+    expect(readTurn).toHaveBeenCalled()
+    service.stop()
+  })
+
+  it('processes a turn that completes while the previous brief call is still running', async () => {
+    let release!: () => void
+    const pause = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const { events, requests, service } = setup({ pause })
+    publish(events, [opened(), ...turn('t1')])
+    await vi.waitFor(() => expect(requests).toHaveLength(1))
+    publish(events, turn('t2', '第二轮目标：不要动 API', '好'))
+    release()
+    await vi.waitFor(() => expect(requests).toHaveLength(2))
+    expect(requests[1]?.content).toContain('第二轮目标：不要动 API')
     service.stop()
   })
 
@@ -263,5 +305,75 @@ describe('createBriefService', () => {
     await Promise.resolve()
     await Promise.resolve()
     expect(briefs(events)).toHaveLength(0)
+  })
+
+  it('processes every turn queued while a completion is running', async () => {
+    let release!: () => void
+    const pause = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const { events, requests, service } = setup({ pause })
+    publish(events, [opened(), ...turn('t1', '目标一')])
+    await vi.waitFor(() => expect(requests).toHaveLength(1))
+    publish(events, turn('t2', '目标二'))
+    publish(events, turn('t3', '目标三'))
+    release()
+    await vi.waitFor(() => expect(requests).toHaveLength(3))
+    expect(requests[2]?.content).toContain('目标三')
+    service.stop()
+  })
+
+  it('does not call the model when stopped while resolving it', async () => {
+    let release!: () => void
+    const pauseResolve = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const { events, requests, service, resolveStarted } = setup({ pauseResolve })
+    publish(events, [opened(), ...turn('t1')])
+    await resolveStarted
+    service.stop()
+    release()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(requests).toHaveLength(0)
+  })
+
+  it('records usage but skips the brief when automatic updates turn off mid-call', async () => {
+    const { events, service } = setup({ disableAfterRequest: true })
+    publish(events, [opened(), ...turn('t1')])
+    await vi.waitFor(() =>
+      expect(events.readAfter('s1', 0).some((event) => event.type === 'usage.reported')).toBe(true),
+    )
+    expect(briefs(events)).toHaveLength(0)
+    service.stop()
+  })
+
+  it('does not report an error raised by a completion that finishes after stop', async () => {
+    let release!: () => void
+    const pause = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const { events, requests, onError, service } = setup({ pause, throwError: true })
+    publish(events, [opened(), ...turn('t1')])
+    await vi.waitFor(() => expect(requests).toHaveLength(1))
+    service.stop()
+    release()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(onError).not.toHaveBeenCalled()
+  })
+
+  it('uses Date.now when no clock is injected', async () => {
+    const { events, service } = setup({ omitNow: true })
+    publish(events, [opened(), ...turn('t1')])
+    await vi.waitFor(() => expect(briefs(events)).toHaveLength(1))
+    expect(briefs(events)[0]?.ts).toBeGreaterThan(50)
+    service.stop()
+  })
+
+  it('skips when the session has no model', async () => {
+    const { events, requests, service } = setup()
+    publish(events, [opened(null), ...turn('t1')])
+    await Promise.resolve()
+    expect(requests).toHaveLength(0)
+    service.stop()
   })
 })

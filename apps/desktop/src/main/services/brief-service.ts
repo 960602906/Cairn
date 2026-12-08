@@ -6,7 +6,13 @@
  * 用量记为 `usage.reported`（`auxiliary`），计入会话 token 统计，不计入上下文圆环。
  */
 import type { CredentialProvider } from '@cairn/core'
-import type { HostModelConfig, ModelRef, Settings, UnsequencedEvent } from '@cairn/protocol'
+import type {
+  HostModelConfig,
+  ModelRef,
+  PersistedEvent,
+  Settings,
+  UnsequencedEvent,
+} from '@cairn/protocol'
 import { defaultComplete, resolveAuxiliaryModel, type CompleteFn } from './auxiliary-model.js'
 import {
   BRIEF_SYSTEM_PROMPT,
@@ -17,7 +23,7 @@ import {
   sameBrief,
   type SessionBriefSnapshot,
 } from './brief.js'
-import type { SessionEventService } from './event-service.js'
+import { mergeBySeq, persistedBatch, type SessionEventService } from './event-service.js'
 
 export type { CompleteFn } from './auxiliary-model.js'
 
@@ -31,8 +37,7 @@ export interface BriefSettings {
 }
 
 export interface BriefServiceOptions {
-  readonly events: Pick<SessionEventService, 'subscribe' | 'publish' | 'readAfter'> &
-    Partial<Pick<SessionEventService, 'readTypes'>>
+  readonly events: Pick<SessionEventService, 'subscribe' | 'publish' | 'readTypes' | 'readTurn'>
   readonly settings: BriefSettings
   readonly credentials: Pick<CredentialProvider, 'resolve'>
   /** 测试用：替换一次性补全（默认按需加载 `runtime-pi` 的 `complete`）。 */
@@ -51,7 +56,10 @@ export interface BriefService {
 export function createBriefService(options: BriefServiceOptions): BriefService {
   const now = options.now ?? Date.now
   const complete = options.complete ?? defaultComplete
-  const pending = new Set<string>()
+  /** 生成中完成的轮次按顺序排队，不会丢失。 */
+  type Job = { readonly completed: PersistedEvent; readonly batch: readonly PersistedEvent[] }
+  const pending = new Map<string, Job[]>()
+  const running = new Set<string>()
   const abort = new AbortController()
   let stopped = false
 
@@ -61,14 +69,26 @@ export function createBriefService(options: BriefServiceOptions): BriefService {
 
   const auto = () => options.settings.get().sessionBrief !== false
 
-  async function generate(sessionId: string): Promise<void> {
-    if (stopped || pending.has(sessionId) || !auto() || options.shouldSkip?.(sessionId)) return
-    const recorded = options.events.readAfter(sessionId, 0)
-    const input = briefUpdateInput(recorded)
+  async function generate(
+    sessionId: string,
+    completed: PersistedEvent,
+    batch: readonly PersistedEvent[],
+  ): Promise<void> {
+    if (stopped || !auto() || options.shouldSkip?.(sessionId)) return
+    // 会话级少量事件（当前要点、模型）+ 最近一轮正文，不再重放整场会话。
+    const context = mergeBySeq(
+      options.events.readTypes(sessionId, [
+        'session.created',
+        'session.model.changed',
+        'session.brief.updated',
+      ]),
+      options.events.readTurn(sessionId, completed.seq),
+      batch,
+    ).filter((event) => event.parentRunId === undefined)
+    const input = briefUpdateInput(context)
     if (!input) return
     const model = input.model
     if (!model) return
-    pending.add(sessionId)
     try {
       const resolved = await resolveAuxiliaryModel(options.settings, options.credentials, model)
       if (stopped) return
@@ -98,10 +118,7 @@ export function createBriefService(options: BriefServiceOptions): BriefService {
         },
       ]
       if (auto()) {
-        const briefEvents = options.events.readTypes
-          ? options.events.readTypes(sessionId, ['session.brief.updated'])
-          : options.events.readAfter(sessionId, 0)
-        const latest = latestBrief(briefEvents)
+        const latest = latestBrief(options.events.readTypes(sessionId, ['session.brief.updated']))
         const base: SessionBriefSnapshot | undefined =
           latest?.editedBy === 'user' ? latest : (latest ?? input.brief)
         const merged = mergeBrief(base, result.text)
@@ -119,19 +136,58 @@ export function createBriefService(options: BriefServiceOptions): BriefService {
       if (!stopped) options.events.publish(out)
     } catch (error) {
       fail(error)
-    } finally {
-      pending.delete(sessionId)
     }
   }
 
-  const unsubscribe = options.events.subscribe((sessionId, batch) => {
-    if (stopped || !batch.some((event) => event.type === 'turn.completed')) return
-    void generate(sessionId)
+  async function drain(sessionId: string): Promise<void> {
+    try {
+      while (!stopped) {
+        const list = pending.get(sessionId)
+        if (!list) return
+        const job = list.shift()
+        if (!job) {
+          pending.delete(sessionId)
+          return
+        }
+        if (list.length === 0) pending.delete(sessionId)
+        try {
+          await generate(sessionId, job.completed, job.batch)
+        } catch (error) {
+          fail(error)
+        }
+      }
+    } finally {
+      running.delete(sessionId)
+    }
+  }
+
+  function schedule(
+    sessionId: string,
+    completed: PersistedEvent,
+    batch: readonly PersistedEvent[],
+  ): void {
+    if (stopped) return
+    const list = pending.get(sessionId)
+    if (list) list.push({ completed, batch })
+    else pending.set(sessionId, [{ completed, batch }])
+    if (running.has(sessionId)) return
+    running.add(sessionId)
+    void drain(sessionId)
+  }
+
+  const unsubscribe = options.events.subscribe((sessionId, rawBatch) => {
+    const batch = persistedBatch(rawBatch)
+    const completed = batch.find(
+      (event) => event.type === 'turn.completed' && event.parentRunId === undefined,
+    )
+    if (!completed) return
+    schedule(sessionId, completed, batch)
   })
 
   return {
     stop() {
       stopped = true
+      pending.clear()
       abort.abort()
       unsubscribe()
     },

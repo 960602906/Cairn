@@ -20,6 +20,21 @@ import { StorageError, StorageErrorCode, type Storage } from '@cairn/storage'
 /** 收到某个会话新分配 seq 的事件（按 seq 升序）。 */
 export type SessionEventsListener = (sessionId: string, events: readonly EventEnvelope[]) => void
 
+/**
+ * 合并多组已持久化事件，按 seq 去重并排序。订阅回调的 batch 与增量读取的范围可能重叠
+ * （整轮发布时尤其明显），后台服务用它在内存里还原这一轮，而不重放整场会话。
+ */
+export function mergeBySeq(...groups: readonly (readonly PersistedEvent[])[]): PersistedEvent[] {
+  const bySeq = new Map<number, PersistedEvent>()
+  for (const group of groups) for (const event of group) bySeq.set(event.seq, event)
+  return [...bySeq.values()].sort((a, b) => a.seq - b.seq)
+}
+
+/** 从订阅 batch 中取出会落库的事件（增量事件不参与后台摘要）。 */
+export function persistedBatch(batch: readonly EventEnvelope[]): PersistedEvent[] {
+  return batch.filter(isPersistedEvent)
+}
+
 export interface SessionEventService {
   /**
    * 分配 seq 并发布一组事件（可以跨会话，各会话内保持原有顺序）。返回分配了 seq 的事件。
@@ -30,6 +45,8 @@ export interface SessionEventService {
   readAfter(sessionId: string, afterSeq: number, limit?: number): PersistedEvent[]
   /** 已持久化的指定类型事件，按 seq 升序（P1-4，轻量读取）。 */
   readTypes(sessionId: string, types: readonly string[], limit?: number): PersistedEvent[]
+  /** 读取以 `completedSeq` 结束的一轮（从上一次根轮次结束之后）。 */
+  readTurn(sessionId: string, completedSeq: number): PersistedEvent[]
   /** 最近分配的 seq（含增量事件）；会话没有事件时为数据库中的 `maxSeq`，即 0。 */
   lastSeq(sessionId: string): number
   /** 订阅发布的事件，返回取消订阅的函数。订阅者在事务提交后同步调用。 */
@@ -109,6 +126,7 @@ export function createSessionEventService(
 
     readAfter: (sessionId, afterSeq, limit) => storage.events.readAfter(sessionId, afterSeq, limit),
     readTypes: (sessionId, types, limit) => storage.events.readTypes(sessionId, types, limit),
+    readTurn: (sessionId, completedSeq) => storage.events.readTurn(sessionId, completedSeq),
 
     lastSeq: (sessionId) => counters.get(sessionId) ?? storage.events.maxSeq(sessionId),
 

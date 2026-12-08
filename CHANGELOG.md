@@ -39,6 +39,22 @@
 
 ### Fixed
 
+- 迁移校验改用稳定的 v2 哈希（只摘要编号与名字），不再把打包器缩进/压缩后的 `up.toString()` 算进摘要；v1 的 64 位十六进制记录会被接受并保留原值，避免升级构建工具后老库被 `storage.migration_mismatch` 锁住，也不会阻断降级。
+  Migration verification now uses a stable v2 hash over the migration id and name instead of the bundled `up.toString()` source text. Legacy v1 64-character hashes are accepted and left untouched, so upgrading the bundler can no longer lock existing databases with `storage.migration_mismatch` and downgrades remain readable.
+- 上下文溢出现在会自动强制执行一次压缩并从失败处重试；重试不占用普通限流重试次数，仍失败才结束本轮。
+  Context overflow now triggers one forced compaction and retries from the failed point instead of ending the turn immediately; the retry does not consume the normal rate-limit retry budget.
+- 模型 429 会优先采用响应头中的 `Retry-After`（仍受最大退避限制）；400/404/422 会在事件与界面保留脱敏、截断后的上游说明，不再只剩通用错误码。
+  Model 429 responses now honor `Retry-After` (capped by the maximum backoff), and 400/404/422 failures keep a redacted, truncated upstream detail in events and the UI instead of only a generic error code.
+- MCP 工具调用不再被宿主 30 秒的默认 RPC 超时提前掐断：宿主等待上限提高到 65 秒；调用失败时会保留 `mcp.timeout` / `mcp.call_failed` 的具体原因，并在传输层失败时标记断开、自动重连。
+  MCP tool calls are no longer cut off by the host's 30-second default RPC timeout: the host now waits up to 65 seconds, preserves the `mcp.timeout` / `mcp.call_failed` reason, and marks the connection disconnected for automatic reconnect after transport failures.
+- 系统休眠唤醒后会主动重连断开或报错的 MCP 服务，不再保持失效的 `connected` 状态直到下一次调用失败。
+  After system resume, disconnected or failed MCP servers are reconnected proactively instead of keeping a stale `connected` state until the next failed call.
+- 自建 GitLab 的 API 路由与推送令牌改用同一套 host 判定，不再按 `gitlab` 子串猜令牌，避免 `GH_TOKEN` / `GITHUB_TOKEN` 被错误用于 GitLab 推送。
+  Custom GitLab hosts now use the same host routing for API calls and push tokens; push credentials are no longer guessed from a `gitlab` substring, preventing `GH_TOKEN` / `GITHUB_TOKEN` from being sent to GitLab.
+- 运行检查器的快照、运行树与权限规则接入已知凭据原文脱敏，和日志、活动中心使用同一份 `knownSecrets`。
+  Inspector snapshots, run trees, and permission rules now redact known credential values with the same `knownSecrets` list used by logs and the activity center.
+- 自动标题、会话要点与记忆提取改为只读取当前轮和少量会话级事件，不再每轮重放整场会话；重复图片在宿主恢复时按 `blobRef` 只读取、编码一次，新建运行时也不再传历史图片。
+  Auto titles, session briefs, and memory extraction now read only the current turn plus a small set of session-level events instead of replaying the whole session each turn. Repeated images are read and encoded once per `blobRef` on host resume, and fresh runs no longer send historical images.
 - 聊天区的自动修复交接卡与右侧面板共用同一套状态推导：暂停、停止和最近一次修复结果保持一致，卡片也会同时标出「监视已停止 / 已暂停」。
   Auto-fix handoff cards in the conversation and the side panel now share the same status derivation: pause, stop, and the latest repair result stay consistent, and cards also mark "Stopped" or "Paused".
 - 自动修复侧栏的头部现在统一展示状态、尝试次数与触发原因，并标出全局暂停或监视已停止；长详情会截断并按界面语言显示。

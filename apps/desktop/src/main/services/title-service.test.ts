@@ -23,6 +23,8 @@ const configOf = (model: ModelRef): HostModelConfig => ({
 function setup(options?: {
   readonly configured?: (model: ModelRef) => boolean
   readonly apiKey?: string
+  readonly omitNow?: boolean
+  readonly emptyCompletedTurns?: boolean
 }) {
   const storage = createMemoryStorage()
   storage.projects.create({ projectId: 'p1', name: 'demo', path: '/work' })
@@ -34,6 +36,9 @@ function setup(options?: {
     model: sessionModel,
   })
   const events = createSessionEventService({ storage })
+  const readTypes: typeof events.readTypes = (sessionId, types) =>
+    types.length === 1 && types[0] === 'turn.completed' ? [] : events.readTypes(sessionId, types)
+  const eventPort = options?.emptyCompletedTurns ? { ...events, readTypes } : events
   const requests: { model: ModelRef; apiKey?: string; content: string; system?: string }[] = []
   let complete: CompleteFn = async (request) => {
     requests.push({
@@ -46,7 +51,7 @@ function setup(options?: {
   }
   const onError = vi.fn()
   const service = createTitleService({
-    events,
+    events: eventPort,
     storage,
     settings: {
       get: () => ({
@@ -61,7 +66,7 @@ function setup(options?: {
       resolve: async () => (options?.apiKey ? { apiKey: options.apiKey } : undefined),
     },
     complete: (request) => complete(request),
-    now: () => 50,
+    ...(options?.omitNow ? {} : { now: () => 50 }),
     onError,
   })
   return {
@@ -166,6 +171,17 @@ describe('createTitleService', () => {
     await Promise.resolve()
     expect(requests).toHaveLength(1)
     expect(storage.sessions.get('s1')?.title).toBe('整理日志')
+    service.stop()
+  })
+
+  it('reads only the recent turn instead of replaying the full history', async () => {
+    const { events, storage, service } = setup()
+    const readAfter = vi.spyOn(events, 'readAfter')
+    const readTurn = vi.spyOn(events, 'readTurn')
+    publish(events, [opened(), ...turn('t1')])
+    await vi.waitFor(() => expect(storage.sessions.get('s1')?.title).toBe('整理日志'))
+    expect(readAfter).not.toHaveBeenCalled()
+    expect(readTurn).toHaveBeenCalled()
     service.stop()
   })
 
@@ -374,5 +390,44 @@ describe('createTitleService', () => {
     expect(
       afterStop.events.readAfter('s1', 0).some((event) => event.type === 'usage.reported'),
     ).toBe(false)
+  })
+
+  it('processes turns queued while the first completion runs', async () => {
+    const { events, storage, service, setComplete } = setup()
+    let release!: () => void
+    const pause = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let started!: () => void
+    const running = new Promise<void>((resolve) => {
+      started = resolve
+    })
+    setComplete(async () => {
+      started()
+      await pause
+      return { ok: true, text: '整理日志', usage: { inputTokens: 1, outputTokens: 1 } }
+    })
+    publish(events, [opened(), ...turn('t1')])
+    await running
+    publish(events, turn('t2', '第二轮', '继续'))
+    publish(events, turn('t3', '第三轮', '继续'))
+    release()
+    await vi.waitFor(() => expect(storage.sessions.get('s1')?.title).toBe('整理日志'))
+    service.stop()
+  })
+
+  it('falls back to the completed event when the recent read is empty', async () => {
+    const { events, storage, service } = setup({ emptyCompletedTurns: true })
+    publish(events, [opened(), ...turn('t1')])
+    await vi.waitFor(() => expect(storage.sessions.get('s1')?.title).toBe('整理日志'))
+    service.stop()
+  })
+
+  it('uses Date.now when no clock is injected', async () => {
+    const { events, storage, service } = setup({ omitNow: true })
+    publish(events, [opened(), ...turn('t1')])
+    await vi.waitFor(() => expect(storage.sessions.get('s1')?.title).toBe('整理日志'))
+    expect(titles(events)[0]?.ts).toBeGreaterThan(50)
+    service.stop()
   })
 })

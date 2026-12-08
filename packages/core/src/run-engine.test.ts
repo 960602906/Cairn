@@ -1002,6 +1002,51 @@ describe('RunEngine：模型请求重试', () => {
     expect([1, 2, 3].map((n) => retryDelay(DEFAULT_RETRY_POLICY, n))).toEqual([1000, 2000, 4000])
   })
 
+  it('优先采用 Retry-After，仍受 maxDelayMs 限制', () => {
+    expect(retryDelay(policy, 1, 5)).toBe(5)
+    expect(retryDelay(policy, 1, 5_000)).toBe(25)
+    expect(retryDelay(policy, 1, 0)).toBe(10)
+  })
+
+  it('上下文溢出后强制压缩一次并重试', async () => {
+    const summarize = vi.fn(async () => 'SUM')
+    const history = [
+      { role: 'user' as const, content: text('old-a'), ts: 1, turnId: 't0' },
+      { role: 'assistant' as const, content: text('a'), model: ref, ts: 2 },
+      { role: 'user' as const, content: text('old-b'), ts: 3, turnId: 't1' },
+      { role: 'assistant' as const, content: text('b'), model: ref, ts: 4 },
+      { role: 'user' as const, content: text('old-c'), ts: 5, turnId: 't2' },
+      { role: 'assistant' as const, content: text('c'), model: ref, ts: 6 },
+    ]
+    const { engine, events } = await start(
+      fake({
+        turns: [
+          {
+            steps: [
+              {
+                kind: 'fail',
+                error: { code: 'model.context_overflow' },
+                retryable: false,
+              },
+              { kind: 'reply', text: '好了' },
+            ],
+          },
+        ],
+      }),
+      { restore: { state: 'idle', history }, summarize },
+    )
+    await engine.prompt({ messageId: 'u1', content: text('继续') })
+    expect(engine.state).toBe('completed')
+    expect(summarize).toHaveBeenCalledOnce()
+    expect(events.find((event) => event.type === 'context.compacted')).toMatchObject({
+      type: 'context.compacted',
+      payload: { summary: 'SUM' },
+    })
+    // 溢出重试不占用普通重试次数，也不发 model.retry（不是限流/网络重试）。
+    expect(retries(events)).toEqual([])
+    expect(events.at(-1)?.type).toBe('turn.completed')
+  })
+
   it('可重试的失败：model.retry 后从失败处继续，本轮正常完成', async () => {
     const { engine, events } = await start(
       fake({
@@ -1039,6 +1084,28 @@ describe('RunEngine：模型请求重试', () => {
     expect(isPersistedEvent({ ...retry, seq: 1 } as EventEnvelope)).toBe(true)
     const view = reduceSessionEvents(createSessionView('s1'), sequenced('?', events))
     expect(view.runs.r1?.turn).toMatchObject({ status: 'completed', retry: undefined })
+  })
+
+  it('优先采用失败参数里的 Retry-After 作为退避', async () => {
+    const limited = {
+      kind: 'fail',
+      error: { code: 'model.rate_limited', params: { retryAfterMs: 500 } },
+      retryable: true,
+    } as const
+    const { engine, events } = await start(
+      fake({ turns: [{ steps: [limited, { kind: 'reply', text: '好' }] }] }),
+      { retry: { maxRetries: 2, baseDelayMs: 10, maxDelayMs: 1_000 } },
+    )
+    await engine.prompt({ messageId: 'u1', content: text('?') })
+    expect(retries(events)).toEqual([
+      {
+        attempt: 1,
+        maxRetries: 2,
+        delayMs: 500,
+        error: { code: 'model.rate_limited', params: { retryAfterMs: 500 } },
+      },
+    ])
+    expect(events.at(-1)?.type).toBe('turn.completed')
   })
 
   it('一直失败：重试耗尽后 turn.failed(retryable)', async () => {

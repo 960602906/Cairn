@@ -5,8 +5,10 @@
  * （各家 SDK 的格式不同，HTTP 状态通常出现在文本开头，如 `401 ...`、`429: {...}`；Gemini 只有响应体，
  * 状态在 `error.code` 中，Key 无效时返回 400 并带 `API_KEY_INVALID`，见 S8 观察 5 与 M1-02a）。
  * 这里按状态码与 pi 自己的分类函数归类；是否可重试以 pi 的判断为准，并把 429、5xx 视为可重试。
- * 原始文本不放进 `ErrorInfo`（可能含提供方返回的内容），需要时由 M1-14 写入日志。
+ * 400/404/422 等请求错误会保留一段脱敏、截断后的上游说明（`params.detail`），否则界面只能显示
+ * 通用文案；其他错误仍不把原始文本放进 `ErrorInfo`。
  */
+import { redact } from '@cairn/core'
 import type { ErrorInfo } from '@cairn/protocol'
 import {
   isContextOverflow,
@@ -56,21 +58,45 @@ export function httpStatusOf(text: string): number | undefined {
 /** Gemini 对无效的 Key 返回 400，原因在 `details[].reason` 中。 */
 const INVALID_KEY = /\bAPI_KEY_INVALID\b/
 
-export function toFailure(message: AssistantMessage, contextWindow?: number): PiFailure {
+const DETAIL_MAX_CHARS = 500
+
+/** 上游请求错误说明：脱敏、压成一行并截断，避免把密钥或整段响应写进事件。 */
+function detailOf(text: string): string {
+  // 调用方只在文本里已经解析出状态码时才取说明，此时脱敏后一定还有内容。
+  return redact(text).replace(/\s+/g, ' ').trim().slice(0, DETAIL_MAX_CHARS)
+}
+
+/**
+ * 把 pi 的失败消息转成错误码与参数。
+ *
+ * `retryAfterMs` 来自模型响应头（`Retry-After`），用于 429 的退避；没有响应头时省略。
+ */
+export function toFailure(
+  message: AssistantMessage,
+  contextWindow?: number,
+  retryAfterMs?: number,
+): PiFailure {
   const text = message.errorMessage ?? ''
   const status = httpStatusOf(text)
   const piRetryable = isRetryableAssistantError(message)
-  const params = status !== undefined ? { status } : undefined
-  const failure = (code: string, retryable: boolean): PiFailure => ({
-    error: params ? { code, params } : { code },
-    retryable,
-  })
+  const base = status !== undefined ? { status } : undefined
+  const failure = (code: string, retryable: boolean, extra?: ErrorInfo['params']): PiFailure => {
+    const params = extra === undefined ? base : { ...base, ...extra }
+    return { error: params ? { code, params } : { code }, retryable }
+  }
   if (isContextOverflow(message, contextWindow)) return failure(PiErrorCode.ContextOverflow, false)
   if (status === 401 || status === 403 || INVALID_KEY.test(text))
     return failure(PiErrorCode.AuthFailed, false)
-  if (status === 429) return failure(PiErrorCode.RateLimited, true)
+  if (status === 429)
+    return failure(
+      PiErrorCode.RateLimited,
+      true,
+      retryAfterMs !== undefined ? { retryAfterMs } : undefined,
+    )
   if (status !== undefined && status >= 500) return failure(PiErrorCode.ServerError, true)
-  if (status !== undefined) return failure(PiErrorCode.BadRequest, piRetryable)
+  if (status !== undefined) {
+    return failure(PiErrorCode.BadRequest, piRetryable, { detail: detailOf(text) })
+  }
   if (piRetryable) return failure(PiErrorCode.NetworkError, true)
   return failure(PiErrorCode.Unknown, false)
 }

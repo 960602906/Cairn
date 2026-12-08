@@ -856,6 +856,17 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
     readAfter: db.prepare<[string, number, number], EventRow>(
       'SELECT * FROM events WHERE session_id = ? AND seq > ? ORDER BY seq LIMIT ?',
     ),
+    readTurn: db.prepare<[string, number, string, number], EventRow>(
+      `SELECT * FROM events
+       WHERE session_id = ? AND seq <= ?
+         AND seq > COALESCE((
+           SELECT MAX(seq) FROM events
+           WHERE session_id = ? AND seq < ?
+             AND parent_run_id IS NULL
+             AND type IN ('turn.completed', 'turn.failed', 'turn.aborted')
+         ), 0)
+       ORDER BY seq`,
+    ),
     changeById: db.prepare<[string], FileChangeRow>(
       'SELECT * FROM file_changes WHERE change_id = ?',
     ),
@@ -1852,6 +1863,8 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
         const max = limit === undefined ? -1 : limit
         return toPersistedEvents(readTypesStatement(types.length).all(sessionId, ...types, max))
       },
+      readTurn: (sessionId, completedSeq) =>
+        toPersistedEvents(q.readTurn.all(sessionId, completedSeq, sessionId, completedSeq)),
       maxSeq,
     },
 

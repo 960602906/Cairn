@@ -191,7 +191,7 @@ describe('migrateDatabase', () => {
 })
 
 describe('migration checksums (P2-8)', () => {
-  it('records the name and content hash of every applied migration', () => {
+  it('records a stable v2 hash of every applied migration', () => {
     migrateDatabase({ file, migrations: [m1, m2] })
     const rows = query<{ version: number; name: string; hash: string }>(
       'SELECT version, name, hash FROM schema_migrations ORDER BY version',
@@ -199,18 +199,50 @@ describe('migration checksums (P2-8)', () => {
     expect(rows).toHaveLength(2)
     expect(rows[0]).toMatchObject({ version: 1, name: 'notes' })
     expect(rows[1]).toMatchObject({ version: 2, name: 'tags' })
-    expect(rows[0]!.hash).toMatch(/^[0-9a-f]{64}$/)
+    expect(rows[0]!.hash).toMatch(/^v2:[0-9a-f]{64}$/)
     expect(rows[0]!.hash).not.toBe(rows[1]!.hash)
   })
 
-  it('refuses to open when a published migration was rewritten', () => {
+  it('opens when the compiled body changes but the id and name stay the same', () => {
     migrateDatabase({ file, migrations: [m1, m2] })
-    // 同名迁移的 SQL 被改写：老库是在旧内容下建的，会静默分叉
+    // 迁移的 SQL 文本/函数源文本不属于 v2 摘要：打包器或格式化改变输出时不能锁库。
     const rewritten: Migration = {
       ...m1,
       up: (db) => db.exec('CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT, extra INTEGER)'),
     }
-    const error = catchError(() => migrateDatabase({ file, migrations: [rewritten, m2] }))
+    expect(() => migrateDatabase({ file, migrations: [rewritten, m2] })).not.toThrow()
+  })
+
+  it('accepts a v1 up.toString() hash without overwriting it', () => {
+    migrateDatabase({ file, migrations: [m1] })
+    const db = new Database(file)
+    // 模拟 v1 记录：64 位十六进制、由旧构建的 up.toString() 算出。
+    db.prepare('UPDATE schema_migrations SET hash = ? WHERE version = 1').run('a'.repeat(64))
+    db.close()
+
+    expect(() => migrateDatabase({ file, migrations: [m1] })).not.toThrow()
+    // 保留旧值，降级回旧版本时仍能通过旧版校验。
+    const [row] = query<{ hash: string }>('SELECT hash FROM schema_migrations WHERE version = 1')
+    expect(row!.hash).toBe('a'.repeat(64))
+  })
+
+  it('rejects an empty or malformed legacy hash instead of silently accepting it', () => {
+    migrateDatabase({ file, migrations: [m1] })
+    const db = new Database(file)
+    db.prepare('UPDATE schema_migrations SET hash = ? WHERE version = 1').run('broken')
+    db.close()
+    const error = catchError(() => migrateDatabase({ file, migrations: [m1] }))
+    expect(error.code).toBe(StorageErrorCode.MigrationMismatch)
+  })
+
+  it('refuses to open when a v2 hash does not match', () => {
+    migrateDatabase({ file, migrations: [m1, m2] })
+    const db = new Database(file)
+    db.prepare('UPDATE schema_migrations SET hash = ? WHERE version = 1').run(
+      `v2:${'0'.repeat(64)}`,
+    )
+    db.close()
+    const error = catchError(() => migrateDatabase({ file, migrations: [m1, m2] }))
     expect(error.code).toBe(StorageErrorCode.MigrationMismatch)
     expect(error.params).toEqual({ version: 1, name: 'notes' })
   })

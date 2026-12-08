@@ -430,6 +430,11 @@ export interface EventStore {
    * 供列表状态、团队绑定等只需要少数事件类型的轻量场景使用，避免重放全部历史（P1-4）。
    */
   readTypes(sessionId: string, types: readonly string[], limit?: number): PersistedEvent[]
+  /**
+   * 读取以 `completedSeq` 结束的一轮：从上一个根轮次终止事件（completed/failed/aborted）之后
+   * 到该 seq，含这一轮的用户消息、工具调用与子运行事件。供后台服务增量处理最近一轮（M3-01/M3-04/M10-02）。
+   */
+  readTurn(sessionId: string, completedSeq: number): PersistedEvent[]
   /** 会话没有事件时为 0。 */
   maxSeq(sessionId: string): number
 }

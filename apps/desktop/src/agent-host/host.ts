@@ -151,6 +151,12 @@ export const AgentHostErrorCode = {
  */
 export const DEFAULT_MAX_RUNS = 8
 
+/**
+ * 宿主等待 MCP 工具调用的上限（MCP 客户端默认 60 秒）。必须大于客户端超时，
+ * 否则宿主会在 30 秒的 RPC 默认超时处先失败，主进程的调用继续跑完却没人接收。
+ */
+const MCP_HOST_CALL_TIMEOUT_MS = 65_000
+
 /** `host.init` 带来的凭据（M1-03b）。 */
 export interface HostCredential {
   readonly apiKey: string
@@ -629,12 +635,27 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
           // 守卫判定（P0-3）。提取是保守的，宁可多一次询问，不能漏掉真实目标。
           normalize: normalizeMcpTool(tool.inputSchema),
           async execute(input, ctx) {
-            const result = await endpoint.request('host.mcp.call', {
-              serverId: tool.serverId,
-              toolName: tool.originalName,
-              input: input as Record<string, unknown>,
-              maxOutputTokens: ctx.maxOutputTokens,
-            })
+            const result = await endpoint
+              .request(
+                'host.mcp.call',
+                {
+                  serverId: tool.serverId,
+                  toolName: tool.originalName,
+                  input: input as Record<string, unknown>,
+                  maxOutputTokens: ctx.maxOutputTokens,
+                },
+                { timeoutMs: MCP_HOST_CALL_TIMEOUT_MS },
+              )
+              .catch((error: unknown) => {
+                if (!(error instanceof RpcError)) throw error
+                // 把主进程保留的具体原因（mcp.call_failed / mcp.timeout 等）交给模型与界面。
+                const detail = error.params?.['detail']
+                throw new ToolError(
+                  error.code,
+                  typeof detail === 'string' && detail !== '' ? detail : error.code,
+                  error.params ?? {},
+                )
+              })
             if (result.isError) {
               throw new ToolError(ToolErrorCode.ExecutionFailed, result.text)
             }

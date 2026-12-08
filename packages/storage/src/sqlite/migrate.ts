@@ -58,21 +58,37 @@ export function migrationId(migration: Migration): string {
 }
 
 /**
- * 迁移的内容哈希（P2-8）：编号、名字与 `up` 函数源文本一起摘要。
- * 已发布的迁移一旦被改写，哈希就变，启动时校验会拒绝打开——新库与老库不再静默分叉。
+ * 迁移哈希的格式版本。v1 曾把 `up.toString()` 一起摘要，结果依赖打包器/格式化的输出文本；
+ * v2 只摘要编号与名字，保证跨构建、跨平台稳定。
+ */
+const MIGRATION_HASH_VERSION = 'v2:'
+
+/**
+ * 迁移的稳定标识哈希（P2-8）：只对编号与名字摘要。
+ *
+ * 不能再对 `up.toString()` 求哈希：`@cairn/storage` 会被打进主进程产物，Rollup/esbuild 的
+ * 缩进、压缩策略或 TypeScript 版本变化都会改变函数源文本，让老库在启动时被
+ * `storage.migration_mismatch` 拒绝打开。编号与名字仍能发现迁移被改名、删除或错位；
+ * 迁移体内容改写不再自动发现——这是为避免构建产物锁库而接受的取舍。
  */
 export function migrationHash(migration: Migration): string {
-  return createHash('sha256')
+  return `${MIGRATION_HASH_VERSION}${createHash('sha256')
     .update(migrationId(migration))
-    .update('\n')
-    .update(migration.up.toString())
-    .digest('hex')
+    .digest('hex')}`
+}
+
+/** 是否为 v1 的旧哈希（64 位十六进制，摘要了 `up.toString()`）。 */
+function isLegacyMigrationHash(hash: string): boolean {
+  return /^[0-9a-f]{64}$/.test(hash)
 }
 
 /**
- * 校验已应用的迁移与应用当前的定义一致（P2-8）：名字或内容哈希对不上就拒绝打开。
- * 没有 `schema_migrations` 表（这一版之前迁移的老库）或某版本没有记录时跳过——无法校验
- * 就不假装能校验；从这一版起应用的迁移全部有记录。
+ * 校验已应用的迁移与应用当前的定义一致（P2-8）：名字或 v2 哈希对不上就拒绝打开。
+ *
+ * v1 记录（64 位十六进制）无法用当前构建重新计算，直接接受但**不覆盖**：保留原值，
+ * 降级回旧版本时仍能通过旧版校验；新应用的迁移写 v2。空值、损坏值或未知格式不会被
+ * 当作旧哈希静默接受。没有 `schema_migrations` 表或某版本没有记录时跳过——无法校验
+ * 就不假装能校验。
  */
 export function verifyAppliedMigrations(
   db: Database.Database,
@@ -88,12 +104,17 @@ export function verifyAppliedMigrations(
     .all() as { version: number; name: string; hash: string }[]
   for (const row of rows) {
     const migration = expected.get(row.version)
-    if (!migration || migration.name !== row.name || migrationHash(migration) !== row.hash) {
+    if (!migration || migration.name !== row.name) {
       throw new StorageError(StorageErrorCode.MigrationMismatch, {
         version: row.version,
         name: migration?.name ?? row.name,
       })
     }
+    if (row.hash === migrationHash(migration) || isLegacyMigrationHash(row.hash)) continue
+    throw new StorageError(StorageErrorCode.MigrationMismatch, {
+      version: row.version,
+      name: migration.name,
+    })
   }
 }
 

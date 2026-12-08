@@ -1577,6 +1577,44 @@ describe('agent host', () => {
     expect(completed[0]?.payload).toMatchObject({ output: text('echo:hi') })
   })
 
+  it('passes MCP RPC failure details to the model and event', async () => {
+    const script: FakeScript = {
+      turns: [
+        {
+          steps: [
+            { kind: 'tool' as const, name: 'mcp_fixture_echo', input: { text: 'hi' } },
+            { kind: 'reply' as const, text: 'done' },
+          ],
+        },
+      ],
+    }
+    const h = setup(script)
+    h.main.handle('host.mcp.call', () => {
+      throw new RpcError('mcp.call_failed', { detail: 'server exploded' })
+    })
+    h.main.handle('host.approval.request', () => ({ decision: 'allow_once' as const }))
+    await h.main.request('host.init', {
+      ...init,
+      mcpTools: [
+        {
+          name: 'mcp_fixture_echo',
+          description: 'Echo',
+          inputSchema: { type: 'object', properties: { text: { type: 'string' } } },
+          serverId: 'fixture',
+          originalName: 'echo',
+          category: 'network',
+        },
+      ],
+    })
+    await h.main.request('host.prompt', { messageId: 'm1', content: text('go') })
+    await h.waitFor('turn.completed')
+    expect(h.events.find((event) => event.type === 'tool.failed')).toMatchObject({
+      payload: {
+        error: { code: 'mcp.call_failed', params: { detail: 'server exploded' } },
+      },
+    })
+  })
+
   it('denies MCP tools in plan mode unless declared read without a command target (P0-3)', async () => {
     const mcp = (name: string, category: 'read' | 'write') => ({
       name,

@@ -8,6 +8,7 @@
  * - 每个服务保留最近 200 行日志，日志按凭据值脱敏（管理器负责）。
  */
 import { randomUUID } from 'node:crypto'
+import { redact } from '@cairn/core'
 import {
   McpManager,
   McpError,
@@ -81,6 +82,8 @@ export interface McpCommands {
 export interface McpService extends McpCommands {
   /** 连接所有已启用的服务（应用启动时调用一次）。 */
   initialize(): Promise<void>
+  /** 系统唤醒后重连断开或报错的服务（已连接/连接中的跳过）。 */
+  reconnectDisconnected(): Promise<void>
   /** 这一轮交给宿主的工具定义。 */
   exposures(): McpToolExposure[]
   /** 用户在设置页为单个工具选的效果，转成按工具名匹配的规则（与其他规则一起取最严格的）。 */
@@ -94,6 +97,12 @@ export interface McpService extends McpCommands {
     maxOutputTokens?: number,
   ): Promise<{ text: string; isError: boolean }>
   close(): Promise<void>
+}
+
+/** 错误原因写进 RPC 参数前脱敏并截断，避免把服务端返回的密钥带进事件或界面。 */
+const errorDetail = (message: string): string | undefined => {
+  const clean = redact(message).replace(/\s+/g, ' ').trim()
+  return clean === '' ? undefined : clean.slice(0, 500)
 }
 
 const envRef = (serverId: string, name: string, used: Set<string>): string => {
@@ -342,6 +351,21 @@ export function createMcpService(options: McpServiceOptions): McpService {
       }
     },
 
+    async reconnectDisconnected() {
+      for (const record of storage.mcpServers.list()) {
+        if (!record.enabled) continue
+        const status = manager.get(record.serverId)?.status
+        if (status === 'connected' || status === 'connecting') continue
+        try {
+          manager.remove(record.serverId)
+          const spec = await specOf(record)
+          track(manager.add(spec))
+        } catch (error) {
+          options.onError?.(error)
+        }
+      }
+    },
+
     list: () => ({ servers: storage.mcpServers.list().map(summaryOf) }),
     get: ({ serverId }) => detailOf(requireRecord(serverId)),
 
@@ -469,15 +493,19 @@ export function createMcpService(options: McpServiceOptions): McpService {
             : `${result.text.slice(0, Math.floor(maxChars * 0.6))}\n\n[Output truncated]\n\n${result.text.slice(-Math.floor(maxChars * 0.3))}`
         return { text, isError: result.isError }
       } catch (error) {
+        const detail = errorDetail(error instanceof Error ? error.message : String(error))
+        const params = detail === undefined ? undefined : { detail }
         if (error instanceof McpError) {
-          throw new RpcError(
+          const code =
             error.code === McpErrorCode.NotConnected
               ? McpServiceErrorCode.NotConnected
-              : McpServiceErrorCode.CallFailed,
-          )
+              : error.code === McpErrorCode.Timeout
+                ? McpErrorCode.Timeout
+                : McpServiceErrorCode.CallFailed
+          throw new RpcError(code, params)
         }
         options.onError?.(error)
-        throw new RpcError(McpServiceErrorCode.CallFailed)
+        throw new RpcError(McpServiceErrorCode.CallFailed, params)
       }
     },
 

@@ -87,4 +87,22 @@ describe('forge service router', () => {
       forge.pullRequest({ repo: 'o/r', number: 1, host: 'git.private.local' }),
     ).rejects.toMatchObject({ code: 'github.not_connected' })
   })
+
+  it('uses the same host routing for push tokens', async () => {
+    const github = makeStub('gh')
+    const gitlab = makeStub('gl', false)
+    const forge = createForgeService({
+      github,
+      gitlab,
+      hasGithubToken: async (host) => (host === 'ghe.internal' ? 'gh-tok' : undefined),
+      hasGitlabToken: async (host) => (host === 'gl.internal' ? 'gl-tok' : undefined),
+    })
+
+    await expect(forge.resolveToken('gl.internal')).resolves.toBe('gl-tok')
+    await expect(forge.resolveToken('ghe.internal')).resolves.toBe('gh-tok')
+    await expect(forge.resolveToken('gitlab.com')).resolves.toBeUndefined()
+    await expect(forge.resolveToken('git.private.local')).rejects.toMatchObject({
+      code: 'github.not_connected',
+    })
+  })
 })

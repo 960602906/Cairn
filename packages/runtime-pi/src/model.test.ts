@@ -1,6 +1,6 @@
 import type { ResolvedModel } from '@cairn/core'
 import { describe, expect, it } from 'vitest'
-import { API_BY_KIND, bindModel, toPiModel } from './model.js'
+import { API_BY_KIND, bindModel, parseRetryAfter, toPiModel } from './model.js'
 
 const resolved = (over: Partial<ResolvedModel> = {}): ResolvedModel => ({
   ref: { providerId: 'p', modelId: 'm' },
@@ -63,6 +63,16 @@ describe('toPiModel', () => {
     )
     expect(model).not.toHaveProperty('compat')
   })
+
+  it('openai 格式的 compat 覆盖目录里的兼容参数', () => {
+    const model = toPiModel(
+      resolved({
+        ref: { providerId: 'my-proxy', modelId: 'deepseek-flash' },
+        compat: { maxTokensField: 'max_tokens' },
+      }),
+    )
+    expect(model.compat).toMatchObject({ thinkingFormat: 'deepseek', maxTokensField: 'max_tokens' })
+  })
 })
 
 describe('bindModel', () => {
@@ -76,5 +86,19 @@ describe('bindModel', () => {
       id: 'm',
     })
     expect(typeof binding.streamFn).toBe('function')
+    expect(binding.retryAfterMs()).toBeUndefined()
+  })
+})
+
+describe('parseRetryAfter', () => {
+  it('接受秒数与 HTTP 日期，忽略无效值', () => {
+    expect(parseRetryAfter({ 'retry-after': '5' })).toBe(5_000)
+    expect(parseRetryAfter({ 'Retry-After': '0' })).toBe(0)
+    expect(parseRetryAfter({ 'retry-after': 'not-a-date' })).toBeUndefined()
+    expect(parseRetryAfter({ 'retry-after': '   ' })).toBeUndefined()
+    expect(parseRetryAfter({ 'retry-after': '-3' })).toBeUndefined()
+    expect(parseRetryAfter({})).toBeUndefined()
+    const future = new Date(Date.now() + 60_000).toUTCString()
+    expect(parseRetryAfter({ 'retry-after': future })).toBeGreaterThan(55_000)
   })
 })

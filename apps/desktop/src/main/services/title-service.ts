@@ -6,10 +6,16 @@
  * （`auxiliary`），计入会话 token 统计，不计入上下文圆环。
  */
 import type { CredentialProvider } from '@cairn/core'
-import type { HostModelConfig, ModelRef, Settings, UnsequencedEvent } from '@cairn/protocol'
+import type {
+  HostModelConfig,
+  ModelRef,
+  PersistedEvent,
+  Settings,
+  UnsequencedEvent,
+} from '@cairn/protocol'
 import type { Storage } from '@cairn/storage'
 import { defaultComplete, resolveAuxiliaryModel, type CompleteFn } from './auxiliary-model.js'
-import type { SessionEventService } from './event-service.js'
+import { mergeBySeq, persistedBatch, type SessionEventService } from './event-service.js'
 import {
   autoTitleBlocked,
   autoTitleInput,
@@ -30,7 +36,7 @@ export interface TitleSettings {
 }
 
 export interface TitleServiceOptions {
-  readonly events: Pick<SessionEventService, 'subscribe' | 'publish' | 'readAfter'>
+  readonly events: Pick<SessionEventService, 'subscribe' | 'publish' | 'readTypes' | 'readTurn'>
   readonly storage: { readonly sessions: Pick<Storage['sessions'], 'rename'> }
   readonly settings: TitleSettings
   readonly credentials: Pick<CredentialProvider, 'resolve'>
@@ -48,7 +54,10 @@ export interface TitleService {
 export function createTitleService(options: TitleServiceOptions): TitleService {
   const now = options.now ?? Date.now
   const complete = options.complete ?? defaultComplete
-  const pending = new Set<string>()
+  /** 生成中完成的轮次按顺序排队，不会丢失。 */
+  type Job = { readonly completed: PersistedEvent; readonly batch: readonly PersistedEvent[] }
+  const pending = new Map<string, Job[]>()
+  const running = new Set<string>()
   const abort = new AbortController()
   let stopped = false
 
@@ -56,13 +65,36 @@ export function createTitleService(options: TitleServiceOptions): TitleService {
     if (!stopped) options.onError?.(error)
   }
 
-  async function generate(sessionId: string): Promise<void> {
-    if (stopped || pending.has(sessionId)) return
-    const input = autoTitleInput(options.events.readAfter(sessionId, 0))
+  async function generate(
+    sessionId: string,
+    completed: PersistedEvent,
+    batch: readonly PersistedEvent[],
+  ): Promise<void> {
+    if (stopped) return
+    // 只取标题所需的小集合：会话级事件、每轮的终止事件，以及最近一轮的正文。
+    // 第 2 轮以后 autoTitleInput 会因 completed.length !== 1 直接返回，不再需要整场历史。
+    const completedTurns = options.events
+      .readTypes(sessionId, ['turn.completed'])
+      .filter((event) => event.parentRunId === undefined)
+    const lastCompleted = completedTurns.at(-1) ?? completed
+    const context = mergeBySeq(
+      options.events.readTypes(sessionId, [
+        'session.created',
+        'session.renamed',
+        'session.model.changed',
+        'turn.started',
+        'turn.failed',
+        'turn.aborted',
+        'conversation.rewound',
+      ]),
+      completedTurns,
+      options.events.readTurn(sessionId, lastCompleted.seq),
+      batch,
+    ).filter((event) => event.parentRunId === undefined)
+    const input = autoTitleInput(context)
     if (!input) return
     const model = input.model
     if (!model) return
-    pending.add(sessionId)
     try {
       const resolved = await resolveAuxiliaryModel(options.settings, options.credentials, model)
       if (stopped) return
@@ -89,7 +121,12 @@ export function createTitleService(options: TitleServiceOptions): TitleService {
       }
       const header = { v: 1 as const, sessionId, runId: input.runId, ts: now() }
       const out: UnsequencedEvent[] = []
-      if (!autoTitleBlocked(options.events.readAfter(sessionId, 0))) {
+      // 模型运行期间用户可能改名；只重读会话级事件判断是否仍可自动命名。
+      if (
+        !autoTitleBlocked(
+          options.events.readTypes(sessionId, ['session.created', 'session.renamed']),
+        )
+      ) {
         const title = normalizeTitle(result.text)
         if (title) {
           options.storage.sessions.rename(sessionId, title)
@@ -109,19 +146,58 @@ export function createTitleService(options: TitleServiceOptions): TitleService {
       if (!stopped) options.events.publish(out)
     } catch (error) {
       fail(error)
-    } finally {
-      pending.delete(sessionId)
     }
   }
 
-  const unsubscribe = options.events.subscribe((sessionId, batch) => {
-    if (stopped || !batch.some((event) => event.type === 'turn.completed')) return
-    void generate(sessionId)
+  async function drain(sessionId: string): Promise<void> {
+    try {
+      while (!stopped) {
+        const list = pending.get(sessionId)
+        if (!list) return
+        const job = list.shift()
+        if (!job) {
+          pending.delete(sessionId)
+          return
+        }
+        if (list.length === 0) pending.delete(sessionId)
+        try {
+          await generate(sessionId, job.completed, job.batch)
+        } catch (error) {
+          fail(error)
+        }
+      }
+    } finally {
+      running.delete(sessionId)
+    }
+  }
+
+  function schedule(
+    sessionId: string,
+    completed: PersistedEvent,
+    batch: readonly PersistedEvent[],
+  ): void {
+    if (stopped) return
+    const list = pending.get(sessionId)
+    if (list) list.push({ completed, batch })
+    else pending.set(sessionId, [{ completed, batch }])
+    if (running.has(sessionId)) return
+    running.add(sessionId)
+    void drain(sessionId)
+  }
+
+  const unsubscribe = options.events.subscribe((sessionId, rawBatch) => {
+    const batch = persistedBatch(rawBatch)
+    const completed = batch.find(
+      (event) => event.type === 'turn.completed' && event.parentRunId === undefined,
+    )
+    if (!completed) return
+    schedule(sessionId, completed, batch)
   })
 
   return {
     stop() {
       stopped = true
+      pending.clear()
       abort.abort()
       unsubscribe()
     },

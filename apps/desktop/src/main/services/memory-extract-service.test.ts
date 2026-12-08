@@ -207,6 +207,42 @@ const waitRemember = (remember: ReturnType<typeof setup>['remember']) =>
   vi.waitFor(() => expect(remember).toHaveBeenCalled())
 
 describe('createMemoryExtractService（M10-02）', () => {
+  it('只读取最近一轮，不重放整场会话', async () => {
+    const { events, requestsCount, service } = setup()
+    const readAfter = vi.spyOn(events, 'readAfter')
+    const readTurn = vi.spyOn(events, 'readTurn')
+    publish(events, [opened(), runCreated(), ...turn()])
+    await vi.waitFor(() => expect(requestsCount()).toBe(1))
+    expect(readAfter).not.toHaveBeenCalled()
+    expect(readTurn).toHaveBeenCalled()
+    service.stop()
+  })
+
+  it('同一个 run 的第二轮仍然提取（run.created 早于上一轮结束）', async () => {
+    const { events, requests, requestsCount, service } = setup()
+    publish(events, [opened(), runCreated(), ...turn('t1')])
+    await vi.waitFor(() => expect(requestsCount()).toBe(1))
+    publish(events, turn('t2', '第二轮事实：发布前跑 e2e'))
+    await vi.waitFor(() => expect(requestsCount()).toBe(2))
+    expect(requests[1]?.content).toContain('第二轮事实：发布前跑 e2e')
+    service.stop()
+  })
+
+  it('生成期间完成的轮次不会丢失，当前轮结束后继续处理最新一轮', async () => {
+    let release!: () => void
+    const pause = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const { events, requests, requestsCount, service } = setup({ pause })
+    publish(events, [opened(), runCreated(), ...turn('t1')])
+    await vi.waitFor(() => expect(requestsCount()).toBe(1))
+    publish(events, turn('t2', '第二轮事实：不要动 API'))
+    release()
+    await vi.waitFor(() => expect(requestsCount()).toBe(2))
+    expect(requests[1]?.content).toContain('第二轮事实：不要动 API')
+    service.stop()
+  })
+
   it('根轮次结束后提取并提议，记录 extract 来源与用量', async () => {
     const { events, requests, remember, service } = setup()
     publish(events, [opened(), runCreated(), ...turn()])
@@ -437,6 +473,22 @@ describe('createMemoryExtractService（M10-02）', () => {
     publish(stopped.events, [opened(), runCreated(), ...turn()])
     await new Promise((resolve) => setTimeout(resolve, 10))
     expect(stopped.requestsCount()).toBe(0)
+  })
+
+  it('生成期间排队的每一轮都会被依次处理', async () => {
+    let release!: () => void
+    const pause = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const h = setup({ pause })
+    publish(h.events, [opened(), runCreated(), ...turn('t1')])
+    await vi.waitFor(() => expect(h.requestsCount()).toBe(1))
+    publish(h.events, turn('t2', '第二轮事实：不要动 API'))
+    publish(h.events, turn('t3', '第三轮事实：先跑单测'))
+    release()
+    await vi.waitFor(() => expect(h.requestsCount()).toBe(3))
+    expect(h.requests[2]?.content).toContain('第三轮事实：先跑单测')
+    h.service.stop()
   })
 })
 

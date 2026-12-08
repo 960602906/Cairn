@@ -69,6 +69,31 @@ describe('complete', () => {
     expect(mock.requests[0]!.headers.authorization).toBe('Bearer sk-test')
   })
 
+  it('uses the Retry-After response header for the next wait', async () => {
+    mock = await startMockOpenAI([
+      {
+        kind: 'error',
+        status: 429,
+        body: { error: { message: 'slow down' } },
+        headers: { 'retry-after': '2' },
+      },
+      { kind: 'stream', chunks: [sse.text('标题'), sse.finish('stop')] },
+    ])
+    const delays: number[] = []
+    const result = await complete({
+      model: resolved(mock.baseUrl),
+      messages: [{ role: 'user', content: 'hi' }],
+      maxOutputTokens: 16,
+      retry: { maxRetries: 3, baseDelayMs: 10, maxDelayMs: 60_000 },
+      sleep: async (ms) => {
+        delays.push(ms)
+        return true
+      },
+    })
+    expect(result).toMatchObject({ ok: true, text: '标题' })
+    expect(delays).toEqual([2_000])
+  })
+
   it('retries a 429 and then returns the text', async () => {
     mock = await startMockOpenAI([
       { kind: 'error', status: 429, body: { error: { message: 'slow down' } } },

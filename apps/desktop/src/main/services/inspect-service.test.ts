@@ -57,7 +57,7 @@ function event(
   } as EventEnvelope
 }
 
-function setup() {
+function setup(options?: { secrets?: () => readonly string[] }) {
   const storage = createMemoryStorage({ now: () => 100 })
   storage.projects.create({ projectId: 'p1', name: 'demo', path: projectPath })
   storage.sessions.create({
@@ -82,6 +82,7 @@ function setup() {
     homeDir: home,
     now: () => 777,
     createId: () => `snap-${++id}`,
+    ...(options?.secrets ? { secrets: options.secrets } : {}),
   })
   return { storage, events, inspect }
 }
@@ -119,6 +120,15 @@ describe('createInspectService', () => {
     expect(JSON.stringify(recorded)).not.toContain('sk-abcdefghijklmnop')
     expect(JSON.stringify(recorded).length).toBeLessThanOrEqual(RUN_SNAPSHOT_MAX_CHARS)
     expect(storage.runSnapshots.list('r1')).toHaveLength(1)
+  })
+
+  it('redacts known credential values from snapshots', () => {
+    const { inspect } = setup({ secrets: () => ['known-secret-value-123'] })
+    const input = snapshot()
+    input.systemPrompt = [{ title: 'Base', text: 'token=known-secret-value-123', tokens: 1 }]
+    const recorded = inspect.record('s1', input)
+    expect(JSON.stringify(recorded)).not.toContain('known-secret-value-123')
+    expect(JSON.stringify(recorded)).toContain('[REDACTED]')
   })
 
   it('keeps optional turn and step references and supports default dependencies', () => {
@@ -171,6 +181,18 @@ describe('createInspectService', () => {
         expect.objectContaining({ id: 'session' }),
       ],
     })
+  })
+
+  it('redacts known secrets from the run tree and permission rules on read', () => {
+    const { inspect, storage } = setup({ secrets: () => ['known-secret-value-123'] })
+    storage.permissionRules.add({
+      rule: rule('secret-rule', 'global', {
+        match: { command: ['known-secret-value-123'] },
+      }),
+    })
+    const result = inspect.inspect({ sessionId: 's1' })
+    expect(JSON.stringify(result)).not.toContain('known-secret-value-123')
+    expect(result.settings.permissionRules[0]?.match.command).toEqual(['[REDACTED]'])
   })
 
   it('filters a requested run and reports missing sessions or runs', () => {

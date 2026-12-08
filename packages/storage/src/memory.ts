@@ -489,6 +489,21 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
         const found = list.filter((e) => types.includes(e.type))
         return (limit === undefined ? found : found.slice(0, Math.max(0, limit))).map(copy)
       },
+      readTurn(sessionId, completedSeq) {
+        const list = live().events.get(sessionId) ?? []
+        const boundary =
+          list
+            .filter(
+              (event) =>
+                event.seq < completedSeq &&
+                event.parentRunId === undefined &&
+                (event.type === 'turn.completed' ||
+                  event.type === 'turn.failed' ||
+                  event.type === 'turn.aborted'),
+            )
+            .at(-1)?.seq ?? 0
+        return list.filter((event) => event.seq > boundary && event.seq <= completedSeq).map(copy)
+      },
       maxSeq(sessionId) {
         return live().events.get(sessionId)?.at(-1)?.seq ?? 0
       },
