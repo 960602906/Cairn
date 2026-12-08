@@ -24,7 +24,7 @@ import {
 
 const dirs: string[] = []
 const VERSION = '0.1.1'
-const INSTALLER = `Cairn-${VERSION}-x64-setup.exe`
+const INSTALLER = `Cairn-${VERSION}-windows-x64-setup.exe`
 
 function temporaryDirectory(): string {
   const dir = mkdtempSync(path.join(tmpdir(), 'cairn-release-'))
@@ -147,18 +147,18 @@ function addPlatformArtifacts(
   const names =
     platform === 'mac'
       ? ['arm64', 'x64'].flatMap((arch) => [
-          `Cairn-${VERSION}-${arch}.dmg`,
-          `Cairn-${VERSION}-${arch}.zip`,
+          `Cairn-${VERSION}-mac-${arch}.dmg`,
+          `Cairn-${VERSION}-mac-${arch}.zip`,
         ])
-      : [`Cairn-${VERSION}-x64.AppImage`, `Cairn-${VERSION}-x64.deb`]
+      : [`Cairn-${VERSION}-linux-x64.AppImage`, `Cairn-${VERSION}-linux-x64.deb`]
   for (const name of names) writeFileSync(path.join(target.dist, name), `${name}-bytes`)
   const updatable =
     platform === 'mac'
-      ? ['arm64', 'x64'].map((arch) => `Cairn-${VERSION}-${arch}.zip`)
-      : [`Cairn-${VERSION}-x64.AppImage`]
+      ? ['arm64', 'x64'].map((arch) => `Cairn-${VERSION}-mac-${arch}.zip`)
+      : [`Cairn-${VERSION}-linux-x64.AppImage`]
   if (platform === 'mac') {
     for (const arch of ['arm64', 'x64']) {
-      writeFileSync(path.join(target.dist, `Cairn-${VERSION}-${arch}.zip.blockmap`), 'blockmap')
+      writeFileSync(path.join(target.dist, `Cairn-${VERSION}-mac-${arch}.zip.blockmap`), 'blockmap')
     }
   }
   // electron-builder 26 把同平台全部产物写进元数据（mac 含 dmg、Linux 含 deb），
@@ -499,8 +499,8 @@ describe('release artifact assembly', () => {
       env: mac.env,
     })
     expect(result.metadata).toBe('beta-mac.yml')
-    expect(result.files).toContain(`Cairn-${VERSION}-arm64.dmg`)
-    expect(result.files).toContain(`Cairn-${VERSION}-x64.zip.blockmap`)
+    expect(result.files).toContain(`Cairn-${VERSION}-mac-arm64.dmg`)
+    expect(result.files).toContain(`Cairn-${VERSION}-mac-x64.zip.blockmap`)
     expect(result.platformNotes['platform']).toBe('mac')
     expect(result.platformNotes['signing']).toEqual({ mode: 'adhoc', notarized: false })
     const notes = readFileSync(path.join(mac.dist, 'release/release-notes.md'), 'utf8')
@@ -508,7 +508,7 @@ describe('release artifact assembly', () => {
     expect(notes).toContain('ad-hoc 签名（未公证）')
     expect(notes).toContain('Gatekeeper')
     expect(notes).toContain('beta-mac.yml')
-    expect(notes).toContain(`Cairn-${VERSION}-arm64.dmg`)
+    expect(notes).toContain(`Cairn-${VERSION}-mac-arm64.dmg`)
   })
 
   it('allows unsigned stable Linux releases and documents their integrity model', () => {
@@ -577,7 +577,7 @@ describe('release artifact assembly', () => {
   it('fails when a platform artifact or its metadata is missing', () => {
     const mac = fixture({ channel: 'beta' })
     addPlatformArtifacts(mac, 'mac')
-    rmSync(path.join(mac.dist, `Cairn-${VERSION}-x64.dmg`))
+    rmSync(path.join(mac.dist, `Cairn-${VERSION}-mac-x64.dmg`))
     expect(() =>
       releaseArtifacts({
         desktopRoot: mac.desktop,

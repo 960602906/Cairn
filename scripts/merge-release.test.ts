@@ -53,10 +53,10 @@ function platformFixture(
     platform === 'windows' ? 'beta.yml' : platform === 'mac' ? 'beta-mac.yml' : 'beta-linux.yml'
   const artifact =
     platform === 'windows'
-      ? `Cairn-${VERSION}-x64-setup.exe`
+      ? `Cairn-${VERSION}-windows-x64-setup.exe`
       : platform === 'mac'
-        ? `Cairn-${VERSION}-arm64.dmg`
-        : `Cairn-${VERSION}-x64.AppImage`
+        ? `Cairn-${VERSION}-mac-arm64.dmg`
+        : `Cairn-${VERSION}-linux-x64.AppImage`
   const notes = {
     schemaVersion: 1,
     platform,
@@ -184,9 +184,9 @@ describe('mergeReleases', () => {
     expect(result.platforms).toHaveLength(3)
     expect(result.files).toEqual(
       expect.arrayContaining([
-        `Cairn-${VERSION}-x64-setup.exe`,
-        `Cairn-${VERSION}-arm64.dmg`,
-        `Cairn-${VERSION}-x64.AppImage`,
+        `Cairn-${VERSION}-windows-x64-setup.exe`,
+        `Cairn-${VERSION}-mac-arm64.dmg`,
+        `Cairn-${VERSION}-linux-x64.AppImage`,
         'beta.yml',
         'beta-mac.yml',
         'beta-linux.yml',
@@ -258,7 +258,11 @@ describe('CLI', () => {
     const root = temporaryDirectory()
     const windows = platformFixture('windows')
     mkdirSync(path.join(root, 'windows'))
-    for (const name of ['platform-notes.json', `Cairn-${VERSION}-x64-setup.exe`, 'beta.yml']) {
+    for (const name of [
+      'platform-notes.json',
+      `Cairn-${VERSION}-windows-x64-setup.exe`,
+      'beta.yml',
+    ]) {
       writeFileSync(
         path.join(root, 'windows', name),
         readFileSync(path.join(windows.directory, name)),
@@ -297,7 +301,7 @@ describe('CLI', () => {
     mkdirSync(path.join(root, 'windows'))
     for (const name of [
       'platform-notes.json',
-      `Cairn-${VERSION}-x64-setup.exe`,
+      `Cairn-${VERSION}-windows-x64-setup.exe`,
       'beta.yml',
       'THIRD_PARTY_NOTICES.txt',
       'dependencies.json',

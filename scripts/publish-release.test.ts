@@ -17,7 +17,7 @@ const dirs: string[] = []
 function releaseDirectory(): string {
   const dir = mkdtempSync(path.join(tmpdir(), 'cairn-publish-'))
   dirs.push(dir)
-  writeFileSync(path.join(dir, 'Cairn-0.1.1-x64-setup.exe'), 'installer')
+  writeFileSync(path.join(dir, 'Cairn-0.1.1-windows-x64-setup.exe'), 'installer')
   writeFileSync(path.join(dir, 'beta.yml'), 'metadata')
   writeFileSync(path.join(dir, 'release-notes.md'), '# notes')
   return dir

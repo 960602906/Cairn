@@ -67,9 +67,9 @@ export const RELEASE_PLATFORMS = ['windows', 'mac', 'linux']
 const PLATFORM_SPECS = {
   windows: {
     label: 'Windows x64',
-    artifacts: (version) => [`Cairn-${version}-x64-setup.exe`],
-    updatable: (version) => [`Cairn-${version}-x64-setup.exe`],
-    blockmaps: (version) => [`Cairn-${version}-x64-setup.exe.blockmap`],
+    artifacts: (version) => [`Cairn-${version}-windows-x64-setup.exe`],
+    updatable: (version) => [`Cairn-${version}-windows-x64-setup.exe`],
+    blockmaps: (version) => [`Cairn-${version}-windows-x64-setup.exe.blockmap`],
     builderMetadata: 'latest.yml',
     metadataName: (channel) => (channel === 'stable' ? 'latest.yml' : 'beta.yml'),
     support: [
@@ -90,11 +90,12 @@ const PLATFORM_SPECS = {
     label: 'macOS（arm64 + x64）',
     artifacts: (version) =>
       ['arm64', 'x64'].flatMap((arch) => [
-        `Cairn-${version}-${arch}.dmg`,
-        `Cairn-${version}-${arch}.zip`,
+        `Cairn-${version}-mac-${arch}.dmg`,
+        `Cairn-${version}-mac-${arch}.zip`,
       ]),
-    updatable: (version) => ['arm64', 'x64'].map((arch) => `Cairn-${version}-${arch}.zip`),
-    blockmaps: (version) => ['arm64', 'x64'].map((arch) => `Cairn-${version}-${arch}.zip.blockmap`),
+    updatable: (version) => ['arm64', 'x64'].map((arch) => `Cairn-${version}-mac-${arch}.zip`),
+    blockmaps: (version) =>
+      ['arm64', 'x64'].map((arch) => `Cairn-${version}-mac-${arch}.zip.blockmap`),
     builderMetadata: 'latest-mac.yml',
     metadataName: (channel) => (channel === 'stable' ? 'latest-mac.yml' : 'beta-mac.yml'),
     support: [
@@ -114,8 +115,11 @@ const PLATFORM_SPECS = {
   },
   linux: {
     label: 'Linux x64',
-    artifacts: (version) => [`Cairn-${version}-x64.AppImage`, `Cairn-${version}-x64.deb`],
-    updatable: (version) => [`Cairn-${version}-x64.AppImage`],
+    artifacts: (version) => [
+      `Cairn-${version}-linux-x64.AppImage`,
+      `Cairn-${version}-linux-x64.deb`,
+    ],
+    updatable: (version) => [`Cairn-${version}-linux-x64.AppImage`],
     blockmaps: () => [],
     builderMetadata: 'latest-linux.yml',
     metadataName: (channel) => (channel === 'stable' ? 'latest-linux.yml' : 'beta-linux.yml'),
@@ -124,8 +128,8 @@ const PLATFORM_SPECS = {
       'AppImage（免安装、可自动更新）与 deb（系统安装、由包管理器升级）',
     ],
     install: [
-      'AppImage：`chmod +x Cairn-<version>-x64.AppImage && ./Cairn-<version>-x64.AppImage`。',
-      'deb：`sudo apt install ./Cairn-<version>-x64.deb`；卸载使用 `sudo apt remove cairn`。',
+      'AppImage：`chmod +x Cairn-<version>-linux-x64.AppImage && ./Cairn-<version>-linux-x64.AppImage`。',
+      'deb：`sudo apt install ./Cairn-<version>-linux-x64.deb`；卸载使用 `sudo apt remove cairn`。',
     ],
     knownIssues: [
       'Linux 没有统一代码签名；完整性由 SHA-256 校验和与 HTTPS 更新源保证。',

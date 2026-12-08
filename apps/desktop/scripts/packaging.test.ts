@@ -901,12 +901,12 @@ describe('electron-builder invocation', () => {
 describe('writeChecksum', () => {
   it('writes the SHA-256 and file name next to the artifact', () => {
     const directory = temporaryDirectory()
-    const file = path.join(directory, 'Cairn-0.1.0-x64-setup.exe')
+    const file = path.join(directory, 'Cairn-0.1.0-windows-x64-setup.exe')
     write(file, 'installer bytes')
     const checksum = writeChecksum(file)
     const expected = createHash('sha256').update('installer bytes').digest('hex')
     expect(checksum).toBe(`${file}.sha256`)
-    expect(readFileSync(checksum, 'utf8')).toBe(`${expected}  Cairn-0.1.0-x64-setup.exe\n`)
+    expect(readFileSync(checksum, 'utf8')).toBe(`${expected}  Cairn-0.1.0-windows-x64-setup.exe\n`)
   })
 })
 
@@ -1019,7 +1019,7 @@ describe('main', () => {
   it('writes a checksum for a successful NSIS build', async () => {
     const paths = packagingFixture()
     const build = vi.fn(({ outputDir }) => {
-      write(path.join(outputDir, 'Cairn-0.1.0-x64-setup.exe'), 'installer')
+      write(path.join(outputDir, 'Cairn-0.1.0-windows-x64-setup.exe'), 'installer')
     })
     const code = await main({
       argv: ['--nsis'],
@@ -1031,7 +1031,9 @@ describe('main', () => {
       log: vi.fn(),
     })
     expect(code).toBe(0)
-    expect(existsSync(path.join(paths.outputDir, 'Cairn-0.1.0-x64-setup.exe.sha256'))).toBe(true)
+    expect(existsSync(path.join(paths.outputDir, 'Cairn-0.1.0-windows-x64-setup.exe.sha256'))).toBe(
+      true,
+    )
   })
 
   it('fails when the NSIS installer is missing or verification finds problems', async () => {
@@ -1079,7 +1081,7 @@ describe('main', () => {
       build: vi.fn(({ outputDir }) => {
         for (const arch of ['arm64', 'x64']) {
           for (const ext of ['dmg', 'zip']) {
-            write(path.join(outputDir, `Cairn-0.1.0-${arch}.${ext}`), `${arch} ${ext}`)
+            write(path.join(outputDir, `Cairn-0.1.0-mac-${arch}.${ext}`), `${arch} ${ext}`)
           }
         }
       }),
@@ -1094,8 +1096,12 @@ describe('main', () => {
       platform: 'darwin',
     })
     for (const arch of ['arm64', 'x64']) {
-      expect(existsSync(path.join(paths.outputDir, `Cairn-0.1.0-${arch}.dmg.sha256`))).toBe(true)
-      expect(existsSync(path.join(paths.outputDir, `Cairn-0.1.0-${arch}.zip.sha256`))).toBe(true)
+      expect(existsSync(path.join(paths.outputDir, `Cairn-0.1.0-mac-${arch}.dmg.sha256`))).toBe(
+        true,
+      )
+      expect(existsSync(path.join(paths.outputDir, `Cairn-0.1.0-mac-${arch}.zip.sha256`))).toBe(
+        true,
+      )
     }
   })
 
@@ -1111,8 +1117,8 @@ describe('main', () => {
       platform: 'linux',
       install: vi.fn(),
       build: vi.fn(({ outputDir }) => {
-        write(path.join(outputDir, 'Cairn-0.1.0-x64.AppImage'), 'appimage')
-        write(path.join(outputDir, 'Cairn-0.1.0-x64.deb'), 'deb')
+        write(path.join(outputDir, 'Cairn-0.1.0-linux-x64.AppImage'), 'appimage')
+        write(path.join(outputDir, 'Cairn-0.1.0-linux-x64.deb'), 'deb')
       }),
       verify,
       log: vi.fn(),
@@ -1124,8 +1130,10 @@ describe('main', () => {
       target: 'linux',
       platform: 'linux',
     })
-    expect(existsSync(path.join(paths.outputDir, 'Cairn-0.1.0-x64.AppImage.sha256'))).toBe(true)
-    expect(existsSync(path.join(paths.outputDir, 'Cairn-0.1.0-x64.deb.sha256'))).toBe(true)
+    expect(existsSync(path.join(paths.outputDir, 'Cairn-0.1.0-linux-x64.AppImage.sha256'))).toBe(
+      true,
+    )
+    expect(existsSync(path.join(paths.outputDir, 'Cairn-0.1.0-linux-x64.deb.sha256'))).toBe(true)
   })
 
   it('lists every Linux artifact when the builder produces nothing', async () => {
@@ -1144,7 +1152,7 @@ describe('main', () => {
         log: vi.fn(),
       }),
     ).rejects.toThrow(
-      'Linux artifacts were not created: Cairn-0.1.0-x64.AppImage, Cairn-0.1.0-x64.deb',
+      'Linux artifacts were not created: Cairn-0.1.0-linux-x64.AppImage, Cairn-0.1.0-linux-x64.deb',
     )
   })
 
@@ -1164,7 +1172,7 @@ describe('main', () => {
         log: vi.fn(),
       }),
     ).rejects.toThrow(
-      'macOS artifacts were not created: Cairn-0.1.0-arm64.dmg, Cairn-0.1.0-arm64.zip, Cairn-0.1.0-x64.dmg, Cairn-0.1.0-x64.zip',
+      'macOS artifacts were not created: Cairn-0.1.0-mac-arm64.dmg, Cairn-0.1.0-mac-arm64.zip, Cairn-0.1.0-mac-x64.dmg, Cairn-0.1.0-mac-x64.zip',
     )
     expect(verify).not.toHaveBeenCalled()
   })
@@ -1180,11 +1188,11 @@ describe('main', () => {
         platform: 'darwin',
         install: vi.fn(),
         build: vi.fn(({ outputDir }) => {
-          write(path.join(outputDir, 'Cairn-0.1.0-arm64.dmg'), 'dmg')
+          write(path.join(outputDir, 'Cairn-0.1.0-mac-arm64.dmg'), 'dmg')
         }),
         verify: vi.fn(async () => []),
         log: vi.fn(),
       }),
-    ).rejects.toThrow('macOS artifacts were not created: Cairn-0.1.0-arm64.zip')
+    ).rejects.toThrow('macOS artifacts were not created: Cairn-0.1.0-mac-arm64.zip')
   })
 })

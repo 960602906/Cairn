@@ -65,7 +65,7 @@ describe('installation paths and arguments', () => {
     write(path.join(root, 'package.json'), JSON.stringify({ version: '0.1.0' }))
     expect(readVersion({ desktopRoot: root })).toBe('0.1.0')
     expect(installerPath({ desktopRoot: root })).toBe(
-      path.join(root, 'dist', 'Cairn-0.1.0-x64-setup.exe'),
+      path.join(root, 'dist', 'Cairn-0.1.0-windows-x64-setup.exe'),
     )
   })
 
@@ -281,7 +281,7 @@ describe('smokeInstalled', () => {
     write(path.join(root, 'package.json'), JSON.stringify({ version: '0.1.0' }))
     const missing = path.join(root, 'missing.exe')
     await expect(smokeInstalled({ platform: 'win32', desktopRoot: root })).resolves.toEqual([
-      `NSIS installer was not found: ${path.join(root, 'dist', 'Cairn-0.1.0-x64-setup.exe')}`,
+      `NSIS installer was not found: ${path.join(root, 'dist', 'Cairn-0.1.0-windows-x64-setup.exe')}`,
     ])
     await expect(smokeInstalled({ platform: 'win32', installer: missing })).resolves.toEqual([
       `NSIS installer was not found: ${missing}`,
@@ -382,7 +382,7 @@ describe('smokeInstalled workflow', () => {
   function fixture(): { root: string; installer: string } {
     const root = temporaryDirectory()
     write(path.join(root, 'package.json'), JSON.stringify({ version: '0.1.0' }))
-    const installer = path.join(root, 'dist', 'Cairn-0.1.0-x64-setup.exe')
+    const installer = path.join(root, 'dist', 'Cairn-0.1.0-windows-x64-setup.exe')
     write(installer, 'setup')
     return { root, installer }
   }
@@ -408,7 +408,7 @@ describe('smokeInstalled workflow', () => {
     expect(log).toHaveBeenCalledWith(expect.stringContaining('CAIRN_SMOKE_RESULT'))
     expect(log).toHaveBeenCalledWith('installed: uninstalling')
     expect(installerPath({ desktopRoot: root, outputDir: path.join(root, 'other') })).toBe(
-      path.join(root, 'other', 'Cairn-0.1.0-x64-setup.exe'),
+      path.join(root, 'other', 'Cairn-0.1.0-windows-x64-setup.exe'),
     )
   })
 
