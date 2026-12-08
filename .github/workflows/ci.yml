@@ -182,6 +182,9 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
+          # 这个 job 不安装依赖，pnpm store 不存在。setup-node v5 默认按 packageManager
+          # 自动缓存，lockfile 变化导致 cache miss 时保存缓存会因路径不存在而失败。
+          package-manager-cache: false
 
       # base.sha 来自触发事件，可能落后于本次 checkout 的合并引用：合并引用会随基线分支
       # 前进而更新，于是基线分支上的提交会落进 base.sha..HEAD 而被误判成 PR 提交

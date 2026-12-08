@@ -129,6 +129,7 @@ class OutputRing {
     this.size += data.length
     while (this.size > TERMINAL_SNAPSHOT_MAX) {
       const first = this.parts[0]
+      /* v8 ignore next -- size 超过上限时 parts 必然非空；这里只是类型收窄 */
       if (first === undefined) break
       const overflow = this.size - TERMINAL_SNAPSHOT_MAX
       if (first.length <= overflow) {
@@ -398,6 +399,7 @@ export function createTerminalService(options: TerminalServiceOptions): Terminal
     }
     if (!capability.available || capability.shell === undefined) {
       throw new RpcError(TerminalErrorCode.unavailable, {
+        /* v8 ignore next -- info() 不可用时必然给出 reason，两者成对出现 */
         reason: capability.reason ?? 'pty_load_failed',
       })
     }

@@ -114,6 +114,40 @@ describe('resolveTerminalShell', () => {
       }),
     ).toBe('C:\\Windows\\System32\\cmd.exe')
   })
+
+  it('Windows 处理尾分隔符、ProgramFiles/SystemRoot 目录与缺失的 Shell', () => {
+    expect(
+      resolveTerminalShell({
+        platform: 'win32',
+        env: { PATH: 'C:\\Tools\\' },
+        exists: (path) => path === 'C:\\Tools\\pwsh.exe',
+      }),
+    ).toBe('C:\\Tools\\pwsh.exe')
+    expect(
+      resolveTerminalShell({
+        platform: 'win32',
+        env: { PATH: '', ProgramFiles: 'C:\\Program Files' },
+        exists: (path) => path === 'C:\\Program Files\\PowerShell\\7\\pwsh.exe',
+      }),
+    ).toBe('C:\\Program Files\\PowerShell\\7\\pwsh.exe')
+    expect(
+      resolveTerminalShell({
+        platform: 'win32',
+        env: { SystemRoot: 'C:\\Windows' },
+        exists: (path) => path === 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+      }),
+    ).toBe('C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe')
+    expect(
+      resolveTerminalShell({ platform: 'win32', env: {}, exists: () => false }),
+    ).toBeUndefined()
+    expect(
+      resolveTerminalShell({
+        platform: 'win32',
+        env: { ComSpec: 'C:\\cmd.exe' },
+        exists: () => false,
+      }),
+    ).toBeUndefined()
+  })
 })
 
 describe('sanitizeTerminalEnvironment', () => {
@@ -126,6 +160,7 @@ describe('sanitizeTerminalEnvironment', () => {
       ELECTRON_RUN_AS_NODE: '1',
       NODE_OPTIONS: '--x',
       TERM: 'dumb',
+      OPTIONAL: undefined,
     })
     expect(env).toEqual({
       PATH: '/bin',
@@ -223,6 +258,83 @@ describe('createTerminalService：信息与打开', () => {
       code: 'terminal.capacity',
     })
   })
+
+  it('PTY 或 Shell 不可用时拒绝打开并给出原因', async () => {
+    const noShell = setup({ exists: () => false })
+    await expect(noShell.service.open('owner-a', openInput)).rejects.toMatchObject({
+      code: 'terminal.unavailable',
+      params: { reason: 'shell_not_found' },
+    })
+    const broken = setup({ load: async () => Promise.reject(new Error('missing')) })
+    await expect(broken.service.open('owner-a', openInput)).rejects.toMatchObject({
+      code: 'terminal.unavailable',
+      params: { reason: 'pty_load_failed' },
+    })
+  })
+
+  it('能力探测期间窗口关闭时不启动 Shell', async () => {
+    let release!: () => void
+    let loaded!: () => void
+    const loading = new Promise<void>((resolve) => {
+      loaded = resolve
+    })
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const { service, spawn } = setup({
+      load: async () => {
+        loaded()
+        await gate
+        return undefined
+      },
+    })
+    const opening = service.open('owner-a', openInput)
+    await loading
+    service.disposeOwner('owner-a')
+    release()
+    await expect(opening).rejects.toMatchObject({
+      code: 'terminal.unavailable',
+      params: { reason: 'owner_closed' },
+    })
+    expect(spawn).not.toHaveBeenCalled()
+  })
+})
+
+describe('createTerminalService：默认依赖', () => {
+  it('省略可选项时回退到进程默认值', async () => {
+    const none = createTerminalService({ getSession: () => undefined })
+    // spawn 已注入、load 省略：直接使用 spawn，不动态加载 node-pty。
+    const withSpawn = createTerminalService({
+      getSession: () => undefined,
+      spawn: async () => fakePty().pty,
+    })
+    await none.info()
+    await withSpawn.info()
+    expect(none).toBeDefined()
+    expect(withSpawn).toBeDefined()
+  })
+
+  it('spawn 省略时通过 load 加载 node-pty 兼容模块', async () => {
+    const fake = fakePty()
+    const spawn = vi.fn(() => fake.pty)
+    const service = createTerminalService({
+      getSession: (sessionId) => ({ workspacePath: `/work/${sessionId}` }),
+      load: async () => ({ spawn }),
+      platform: 'darwin',
+      env: { SHELL: '/bin/zsh' },
+      exists: (path) => path === '/bin/zsh',
+      isDirectory: (path) => path.startsWith('/work/'),
+      id: () => 't1',
+    })
+    await expect(service.open('owner-a', openInput)).resolves.toMatchObject({ terminalId: 't1' })
+    expect(spawn).toHaveBeenCalledWith('/bin/zsh', [], {
+      name: 'xterm-256color',
+      cols: 100,
+      rows: 30,
+      cwd: '/work/s1',
+      env: expect.objectContaining({ SHELL: '/bin/zsh', TERM: 'xterm-256color' }),
+    })
+  })
 })
 
 describe('createTerminalService：输入、尺寸与所有权', () => {
@@ -253,6 +365,22 @@ describe('createTerminalService：输入、尺寸与所有权', () => {
     expect(() => service.close('owner-b', { terminalId })).toThrow(
       expect.objectContaining({ code: 'terminal.forbidden' }),
     )
+  })
+
+  it('拒绝超过上限的写入与尺寸', async () => {
+    const { service, ptys } = setup()
+    const { terminalId } = await service.open('owner-a', openInput)
+    expect(() =>
+      service.write('owner-a', { terminalId, data: 'x'.repeat(TERMINAL_WRITE_MAX + 1) }),
+    ).toThrow(expect.objectContaining({ code: 'terminal.invalid_size' }))
+    expect(() => service.resize('owner-a', { terminalId, cols: 1, rows: 24 })).toThrow(
+      expect.objectContaining({ code: 'terminal.invalid_size' }),
+    )
+    expect(() => service.resize('owner-a', { terminalId, cols: 80, rows: 501 })).toThrow(
+      expect.objectContaining({ code: 'terminal.invalid_size' }),
+    )
+    expect(ptys[0]!.pty.write).not.toHaveBeenCalled()
+    expect(ptys[0]!.pty.resize).not.toHaveBeenCalled()
   })
 
   it('窗口在 PTY 启动过程中关闭时不留下终端', async () => {
@@ -330,6 +458,81 @@ describe('createTerminalService：输出与生命周期', () => {
     expect(terminalId).toBe('t1')
   })
 
+  it('忽略空输出', async () => {
+    const { service, ptys } = setup()
+    const events: string[] = []
+    service.subscribe((event) => {
+      if (event.type === 'data') events.push(event.data)
+    })
+    await service.open('owner-a', openInput)
+    ptys[0]!.data('')
+    await vi.advanceTimersByTimeAsync(16)
+    expect(events).toEqual([])
+  })
+
+  it('回放窗口删除被完全挤出的旧数据块', async () => {
+    const { service, ptys } = setup()
+    await service.open('owner-a', openInput)
+    ptys[0]!.data('a'.repeat(100))
+    ptys[0]!.data('b'.repeat(TERMINAL_SNAPSHOT_MAX))
+    await vi.advanceTimersByTimeAsync(16)
+    const second = await service.open('owner-a', openInput)
+    expect(second.snapshot).toBe('b'.repeat(TERMINAL_SNAPSHOT_MAX))
+  })
+
+  it('重连时丢弃尚未推送的队列，避免重复输出', async () => {
+    const { service, ptys } = setup()
+    const events: string[] = []
+    service.subscribe((event) => {
+      if (event.type === 'data') events.push(event.data)
+    })
+    const first = await service.open('owner-a', openInput)
+    ptys[0]!.data('pending')
+    const second = await service.open('owner-a', openInput)
+    expect(second).toMatchObject({
+      terminalId: first.terminalId,
+      reattached: true,
+      snapshot: 'pending',
+    })
+    await vi.advanceTimersByTimeAsync(16)
+    expect(events).toEqual([])
+  })
+
+  it('重连时恢复因高水位暂停的 PTY', async () => {
+    const { service, ptys } = setup()
+    await service.open('owner-a', openInput)
+    ptys[0]!.data('x'.repeat(1024 * 1024 + 1))
+    expect(ptys[0]!.pty.pause).toHaveBeenCalled()
+    const second = await service.open('owner-a', openInput)
+    expect(second.reattached).toBe(true)
+    expect(ptys[0]!.pty.resume).toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(16)
+  })
+
+  it('关闭时丢弃未发送输出，之后到达的输出也被忽略', async () => {
+    const { service, ptys } = setup()
+    const events: string[] = []
+    service.subscribe((event) => events.push(event.type))
+    const { terminalId } = await service.open('owner-a', openInput)
+    ptys[0]!.data('pending')
+    service.close('owner-a', { terminalId })
+    ptys[0]!.data('late')
+    await vi.advanceTimersByTimeAsync(16)
+    expect(events).toEqual([])
+  })
+
+  it('关闭导致的同步退出不广播退出事件；重复退出被忽略', async () => {
+    const { service, ptys } = setup()
+    const events: string[] = []
+    service.subscribe((event) => events.push(event.type))
+    const { terminalId } = await service.open('owner-a', openInput)
+    const fake = ptys[0]!
+    fake.pty.kill = vi.fn(() => fake.exit(0))
+    service.close('owner-a', { terminalId })
+    fake.exit(1)
+    expect(events).toEqual([])
+  })
+
   it('输出超过高水位时暂停 PTY，回落后恢复', async () => {
     const { service, ptys } = setup()
     const { terminalId } = await service.open('owner-a', openInput)
@@ -359,6 +562,23 @@ describe('createTerminalService：输出与生命周期', () => {
     expect(() => service.write('owner-a', { terminalId, data: 'x' })).toThrow(
       expect.objectContaining({ code: 'terminal.not_found' }),
     )
+  })
+
+  it('正常退出不带信号，重复退出被忽略', async () => {
+    const { service, ptys } = setup()
+    const exits: Array<{ exitCode: number; signal?: number }> = []
+    service.subscribe((event) => {
+      if (event.type === 'exit') {
+        exits.push({
+          exitCode: event.exitCode,
+          ...(event.signal === undefined ? {} : { signal: event.signal }),
+        })
+      }
+    })
+    await service.open('owner-a', openInput)
+    ptys[0]!.exit(0)
+    ptys[0]!.exit(1)
+    expect(exits).toEqual([{ exitCode: 0 }])
   })
 
   it('回放窗口只保留最近 256 KiB', async () => {

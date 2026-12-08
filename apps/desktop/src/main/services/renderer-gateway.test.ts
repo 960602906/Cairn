@@ -1010,6 +1010,21 @@ describe('createRendererGateway: artifacts (ADR-0059)', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(changes).toHaveLength(1)
   })
+
+  it('pushes question.changed only for subscribed sessions', async () => {
+    const { client } = setup()
+    const changes: unknown[] = []
+    client.on('question.changed', (payload) => changes.push(payload))
+
+    questionListeners.forEach((listener) => listener('s1'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(changes).toEqual([])
+
+    await client.request('session.subscribe', { sessionId: 's1', afterSeq: 0 })
+    questionListeners.forEach((listener) => listener('s1'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(changes).toEqual([{ sessionId: 's1' }])
+  })
 })
 
 describe('createRendererGateway: git log (ADR-0060)', () => {
@@ -1758,9 +1773,15 @@ describe('createRendererGateway: commands and lifecycle', () => {
     terminalListeners.forEach((listener) =>
       listener({ type: 'exit', ownerId, terminalId: 'term-1', exitCode: 0 }),
     )
+    terminalListeners.forEach((listener) =>
+      listener({ type: 'exit', ownerId, terminalId: 'term-1', exitCode: 1, signal: 9 }),
+    )
     await vi.advanceTimersByTimeAsync(0)
     expect(data).toEqual([{ terminalId: 'term-1', data: 'hi' }])
-    expect(exits).toEqual([{ terminalId: 'term-1', exitCode: 0 }])
+    expect(exits).toEqual([
+      { terminalId: 'term-1', exitCode: 0 },
+      { terminalId: 'term-1', exitCode: 1, signal: 9 },
+    ])
 
     connection.close()
     expect(terminals!.disposeOwner).toHaveBeenCalledWith(ownerId)
