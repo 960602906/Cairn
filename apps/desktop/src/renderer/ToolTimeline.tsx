@@ -26,8 +26,6 @@ import {
   FilePlusCorner,
   FileText,
   FolderOpen,
-  GitCommitHorizontal,
-  GitPullRequest,
   Lightbulb,
   ListChecks,
   ListRestart,
@@ -39,7 +37,6 @@ import {
   Repeat,
   Search,
   SquareTerminal,
-  Upload,
   Workflow,
   Wrench,
   X,
@@ -372,9 +369,6 @@ const TOOL_ICONS: Readonly<Record<string, LucideIcon>> = {
   review_loop: Repeat,
   run_pipeline: Workflow,
   remember: BookmarkPlus,
-  git_commit: GitCommitHorizontal,
-  git_push: Upload,
-  watch_pull_request: GitPullRequest,
 }
 
 export function toolIconFor(name: string): LucideIcon {
