@@ -61,14 +61,14 @@ export function FindBar({
   // 查询或对话内容变化：重算命中，尽量保持当前序号。流式输出每个 token 都会改 revision，
   // 这里做一次短暂防抖，避免每个 token 都同步遍历整棵消息 DOM。
   useEffect(() => {
-    if (!open || query === '') {
+    const element = root.current
+    if (!open || query === '' || element === null) {
       setMatches(NO_MATCHES)
       setActive(0)
       return
     }
-    const element = root.current
     const timer = window.setTimeout(() => {
-      const found = element === null ? NO_MATCHES : findTextRanges(element, query)
+      const found = findTextRanges(element, query)
       setMatches(found.length === 0 ? NO_MATCHES : found)
       setActive((current) => (found.length === 0 ? 0 : Math.min(current, found.length - 1)))
     }, 100)

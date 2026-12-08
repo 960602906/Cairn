@@ -613,7 +613,7 @@ export function ProviderEditor({
     let target = testTargetOf(draft.models, defaultModelId)
     if (target === undefined && autoFetch && keyReady && valid && template) {
       const next = await fetchModels(config(), typedSecret)
-      if (next && !next.ok) {
+      if (next?.ok === false) {
         setFetchFailure(next.error)
         setManual(true)
         return
