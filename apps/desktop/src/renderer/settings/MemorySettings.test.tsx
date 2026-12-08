@@ -56,6 +56,117 @@ const entries: readonly MemoryEntry[] = [
   },
 ]
 
+const projects = [
+  { projectId: 'p1', name: 'Cairn', path: '/work/cairn', createdAt: 1 },
+  { projectId: 'p2', name: 'Other', path: '/work/other', createdAt: 2 },
+]
+
+/** 覆盖排序、预算与筛选分支：钉选、高重要度、多项目、待确认、未知项目。 */
+const richEntries: readonly MemoryEntry[] = [
+  {
+    memoryId: 'sPinned',
+    scope: 'session',
+    sessionId: 's1',
+    content: '会话钉选约定',
+    status: 'active',
+    importance: 0.5,
+    pinned: true,
+    useCount: 2,
+    source: 'user',
+    createdAt: 10,
+    updatedAt: 10,
+  },
+  {
+    memoryId: 'pHigh',
+    scope: 'project',
+    projectId: 'p1',
+    content: '项目重要约定',
+    status: 'active',
+    importance: 0.9,
+    pinned: false,
+    useCount: 1,
+    source: 'user',
+    createdAt: 20,
+    updatedAt: 20,
+  },
+  {
+    memoryId: 'pNormal',
+    scope: 'project',
+    projectId: 'p1',
+    content: '项目普通约定',
+    status: 'active',
+    importance: 0.5,
+    pinned: false,
+    useCount: 3,
+    source: 'user',
+    createdAt: 30,
+    updatedAt: 30,
+  },
+  {
+    memoryId: 'gActive',
+    scope: 'global',
+    content: '全局约定',
+    status: 'active',
+    importance: 0.5,
+    pinned: false,
+    useCount: 0,
+    source: 'user',
+    createdAt: 40,
+    updatedAt: 40,
+  },
+  {
+    memoryId: 'gProposed',
+    scope: 'global',
+    content: '待确认约定',
+    status: 'proposed',
+    importance: 0.5,
+    pinned: false,
+    useCount: 0,
+    source: 'remember',
+    createdAt: 50,
+    updatedAt: 50,
+  },
+  {
+    memoryId: 'pOther',
+    scope: 'project',
+    projectId: 'p2',
+    content: '另一个项目约定',
+    status: 'active',
+    importance: 0.5,
+    pinned: false,
+    useCount: 0,
+    source: 'user',
+    createdAt: 60,
+    updatedAt: 60,
+  },
+  {
+    memoryId: 'pUnknown',
+    scope: 'project',
+    projectId: 'p3',
+    content: '未知项目约定',
+    status: 'active',
+    importance: 0.5,
+    pinned: false,
+    useCount: 0,
+    source: 'user',
+    createdAt: 70,
+    updatedAt: 70,
+  },
+  {
+    memoryId: 'pLatePinned',
+    scope: 'project',
+    projectId: 'p2',
+    content: '稍后钉选约定',
+    status: 'active',
+    importance: 0.5,
+    pinned: true,
+    useCount: 4,
+    source: 'user',
+    createdAt: 80,
+    updatedAt: 80,
+  },
+]
+
 const makeStore = (
   listMemories: () => Promise<MemoryEntry[] | undefined> = vi.fn(async () => [...entries]),
   createMemory = vi.fn(async () => entries[0]),
@@ -63,13 +174,14 @@ const makeStore = (
   settings: Settings = { locale: 'zh-CN', providers: [] },
   updateSettings = vi.fn(async () => true),
   respondMemory = vi.fn(async () => true),
+  pinMemory = vi.fn(async () => true),
 ) =>
   createStore<Record<string, unknown>>(() => ({
     listMemories,
     createMemory,
     updateMemory: vi.fn(async () => true),
     deleteMemory: vi.fn(async () => true),
-    pinMemory: vi.fn(async () => true),
+    pinMemory,
     respondMemory,
     projects,
     settings,
@@ -253,5 +365,208 @@ describe('MemorySettings（M7-04）', () => {
     // 一键全部通过
     await userEvent.click(screen.getByRole('button', { name: '全部通过' }))
     await waitFor(() => expect(respondMemory).toHaveBeenCalledWith('p1m', 'accept', undefined))
+  })
+
+  it('概览指标统计生效、钉选、待确认与覆盖项目，并估算注入预算', async () => {
+    wrap(
+      <MemorySettings />,
+      makeStore(
+        vi.fn(async () => [...richEntries]),
+        undefined,
+        projects,
+      ),
+    )
+    await screen.findByText('项目重要约定')
+    expect(screen.getByRole('button', { name: /^7\s*已生效$/ }).textContent).toContain('7')
+    expect(screen.getByRole('button', { name: /^2\s*已钉选$/ }).textContent).toContain('2')
+    expect(screen.getByRole('button', { name: /^1\s*待确认$/ }).textContent).toContain('1')
+    expect(screen.getByRole('button', { name: /^3\s*覆盖项目$/ }).textContent).toContain('3')
+    expect(screen.getByText(/Core 0\.1 KB · Recall 余量 5\.9 KB \/ 6 KB/)).toBeTruthy()
+    expect(screen.getByText('用过 2 次')).toBeTruthy()
+    expect(screen.getByText('未知项目约定')).toBeTruthy()
+  })
+
+  it('点击概览指标快速筛选，再次点击取消钉选筛选', async () => {
+    wrap(
+      <MemorySettings />,
+      makeStore(
+        vi.fn(async () => [...richEntries]),
+        undefined,
+        projects,
+      ),
+    )
+    await screen.findByText('项目重要约定')
+
+    await userEvent.click(screen.getByRole('button', { name: /^2\s*已钉选$/ }))
+    expect(screen.getByText('会话钉选约定')).toBeTruthy()
+    expect(screen.queryByText('项目重要约定')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: /^2\s*已钉选$/ }))
+    expect(await screen.findByText('项目重要约定')).toBeTruthy()
+
+    await userEvent.click(screen.getByRole('button', { name: /^7\s*已生效$/ }))
+    expect(screen.queryByText('待确认约定')).toBeNull()
+
+    await userEvent.click(screen.getByRole('button', { name: /^1\s*待确认$/ }))
+    expect(screen.getByText('待确认约定')).toBeTruthy()
+    expect(screen.queryByText('项目重要约定')).toBeNull()
+
+    await userEvent.click(screen.getByRole('button', { name: /^3\s*覆盖项目$/ }))
+    expect(screen.getByRole('combobox', { name: '按项目筛选' })).toBeTruthy()
+    expect(screen.queryByText('全局约定')).toBeNull()
+  })
+
+  it('按范围与具体项目筛选，并支持查看全部项目', async () => {
+    wrap(
+      <MemorySettings />,
+      makeStore(
+        vi.fn(async () => [...richEntries]),
+        undefined,
+        projects,
+      ),
+    )
+    await screen.findByText('项目重要约定')
+
+    await userEvent.click(screen.getByRole('radio', { name: '本会话' }))
+    expect(screen.getByText('会话钉选约定')).toBeTruthy()
+    expect(screen.queryByText('项目重要约定')).toBeNull()
+
+    await userEvent.click(screen.getByRole('radio', { name: '所有项目' }))
+    expect(screen.getByText('全局约定')).toBeTruthy()
+    expect(screen.queryByText('项目重要约定')).toBeNull()
+
+    await userEvent.click(screen.getByRole('radio', { name: '本项目' }))
+    const projectFilter = screen.getByRole('combobox', { name: '按项目筛选' })
+    await userEvent.selectOptions(projectFilter, 'p2')
+    expect(screen.getByText('另一个项目约定')).toBeTruthy()
+    expect(screen.queryByText('项目重要约定')).toBeNull()
+    await userEvent.selectOptions(projectFilter, 'all')
+    expect(screen.getByText('项目重要约定')).toBeTruthy()
+    expect(screen.getByText('未知项目约定')).toBeTruthy()
+  })
+
+  it('支持按最近更新与命中次数排序', async () => {
+    wrap(
+      <MemorySettings />,
+      makeStore(
+        vi.fn(async () => [...richEntries]),
+        undefined,
+        projects,
+      ),
+    )
+    await screen.findByText('项目重要约定')
+    const sort = screen.getByRole('combobox', { name: '排序方式' })
+    await userEvent.selectOptions(sort, 'updated')
+    expect(screen.getByText('项目普通约定')).toBeTruthy()
+    await userEvent.selectOptions(sort, 'used')
+    expect(screen.getByText('项目普通约定')).toBeTruthy()
+    await userEvent.selectOptions(sort, 'priority')
+    expect(screen.getByText('待确认约定')).toBeTruthy()
+  })
+
+  it('状态芯片可筛选并可再次点击取消', async () => {
+    wrap(
+      <MemorySettings />,
+      makeStore(
+        vi.fn(async () => [...richEntries]),
+        undefined,
+        projects,
+      ),
+    )
+    await screen.findByText('项目重要约定')
+
+    await userEvent.click(screen.getByRole('button', { name: '仅看已钉选' }))
+    expect(screen.getByText('会话钉选约定')).toBeTruthy()
+    expect(screen.queryByText('项目重要约定')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: '仅看已钉选' }))
+    expect(await screen.findByText('项目重要约定')).toBeTruthy()
+
+    await userEvent.click(screen.getByRole('button', { name: '仅看已生效' }))
+    expect(screen.queryByText('待确认约定')).toBeNull()
+  })
+
+  it('从策略摘要进入策略页，并可切换自动记忆开关', async () => {
+    const updateSettings = vi.fn(async () => true)
+    wrap(
+      <MemorySettings />,
+      makeStore(
+        vi.fn(async () => [...richEntries]),
+        undefined,
+        projects,
+        { locale: 'zh-CN', providers: [] },
+        updateSettings,
+      ),
+    )
+    await screen.findByText('项目重要约定')
+    await userEvent.click(screen.getByRole('button', { name: /自动提取：/ }))
+    const autoMemory = await screen.findByRole('switch', { name: '允许 Agent 自动记忆' })
+    expect(autoMemory.getAttribute('aria-checked')).toBe('false')
+    await userEvent.click(autoMemory)
+    expect(updateSettings).toHaveBeenCalledWith({ agentAutoMemory: true })
+  })
+
+  it('策略摘要显示自动落库与允许敏感属性', async () => {
+    wrap(
+      <MemorySettings />,
+      makeStore(
+        vi.fn(async () => [...richEntries]),
+        undefined,
+        projects,
+        {
+          locale: 'zh-CN',
+          providers: [],
+          agentAutoMemory: true,
+          allowSensitiveMemory: true,
+        },
+      ),
+    )
+    await screen.findByText('项目重要约定')
+    const summary = screen.getByRole('button', { name: /自动提取：/ })
+    expect(summary.textContent).toContain('自动落库')
+    expect(summary.textContent).toContain('允许')
+  })
+
+  it('新建记忆时可设置重要度并立即钉选', async () => {
+    const createMemory = vi.fn(async () => richEntries[0])
+    const pinMemory = vi.fn(async () => true)
+    wrap(
+      <MemorySettings />,
+      makeStore(
+        vi.fn(async () => [...richEntries]),
+        createMemory,
+        projects,
+        undefined,
+        undefined,
+        undefined,
+        pinMemory,
+      ),
+    )
+    await screen.findByText('项目重要约定')
+    await userEvent.click(screen.getByRole('button', { name: '新建记忆' }))
+    await userEvent.type(screen.getByRole('textbox', { name: '内容' }), '核心约定')
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: '重要度' }), '1')
+    await userEvent.click(screen.getByRole('checkbox', { name: /立即钉选/ }))
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() =>
+      expect(createMemory).toHaveBeenCalledWith({
+        scope: 'global',
+        content: '核心约定',
+        importance: 1,
+      }),
+    )
+    await waitFor(() => expect(pinMemory).toHaveBeenCalledWith('sPinned', true))
+  })
+
+  it('卡片钉选后重新读取列表，编辑可取消', async () => {
+    const listMemories = vi.fn(async () => [...richEntries])
+    wrap(<MemorySettings />, makeStore(listMemories, undefined, projects))
+    await screen.findByText('会话钉选约定')
+
+    await userEvent.click(screen.getAllByRole('button', { name: '钉选' })[0]!)
+    await waitFor(() => expect(listMemories).toHaveBeenCalledTimes(2))
+
+    await userEvent.click(screen.getAllByRole('button', { name: '编辑' })[0]!)
+    expect(screen.getByRole('textbox', { name: '编辑' })).toBeTruthy()
+    await userEvent.click(screen.getAllByRole('button', { name: '取消' })[0]!)
+    expect(screen.queryByRole('textbox', { name: '编辑' })).toBeNull()
   })
 })
