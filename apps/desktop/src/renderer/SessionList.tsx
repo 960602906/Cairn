@@ -204,7 +204,10 @@ export function SessionItem({
           onSave={(next, returnFocus) => {
             restoreRowFocus.current = returnFocus
             setRenaming(false)
-            if (next.trim() !== session.title) void renameSession(session.sessionId, next)
+            const trimmed = next.trim()
+            if (trimmed !== '' && trimmed !== session.title) {
+              void renameSession(session.sessionId, trimmed)
+            }
           }}
         />
       </li>

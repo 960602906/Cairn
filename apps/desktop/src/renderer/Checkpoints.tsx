@@ -400,7 +400,7 @@ export function TurnRail({ view }: { readonly view: SessionView | undefined }) {
   const changed = (turnId: string) => (changes ? turnEntries(changes, turnId).length : 0)
   return (
     <nav aria-label={t('rail.label')} className="absolute top-1/2 left-2 z-10 -translate-y-1/2">
-      <ol className="flex max-h-[60vh] flex-col py-1">
+      <ol className="flex max-h-[60vh] flex-col overflow-y-auto py-1">
         {turns.map((item) => {
           const files = changed(item.turnId)
           const shown = open === item.turnId

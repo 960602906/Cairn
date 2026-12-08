@@ -35,6 +35,7 @@ import { WindowControls } from './layout/WindowControls.js'
 import { readNewSessionProject, writeNewSessionProject } from './composer-drafts.js'
 import { NewSession } from './NewSession.js'
 import type { SessionStore } from './session-store.js'
+import { isSidebarSession } from './session-sidebar.js'
 import type { SettingsSection } from './settings/SettingsPage.js'
 import { SessionStoreProvider, useSessionStore } from './store-context.js'
 import { ThemeSync } from './ThemeSync.js'
@@ -216,7 +217,11 @@ function Workspace() {
         return
       }
       if (!isPreviousSessionKey(event) && !isNextSessionKey(event)) return
-      const target = adjacentSessionId(sessions, activeSessionId, isNextSessionKey(event) ? 1 : -1)
+      const target = adjacentSessionId(
+        sessions.filter(isSidebarSession),
+        activeSessionId,
+        isNextSessionKey(event) ? 1 : -1,
+      )
       if (target === undefined) return
       event.preventDefault()
       openSessionById(target)

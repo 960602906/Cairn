@@ -613,6 +613,11 @@ export function ProviderEditor({
     let target = testTargetOf(draft.models, defaultModelId)
     if (target === undefined && autoFetch && keyReady && valid && template) {
       const next = await fetchModels(config(), typedSecret)
+      if (next && !next.ok) {
+        setFetchFailure(next.error)
+        setManual(true)
+        return
+      }
       if (next?.ok && next.models.length > 0) {
         const ids = next.models.map((model) => model.id)
         const suggested = suggestedModelIds(template, ids)
