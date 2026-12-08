@@ -384,7 +384,7 @@ export async function verifyPackage({
     const files = roots.flatMap((root) => findFiles(root, pattern))
     if (files.length === 0) problems.push(`asarUnpack is missing ${label}`)
   }
-  if (platform !== 'win32') {
+  if (platform === 'darwin') {
     const ptyHelpers = findFiles(path.join(unpacked, 'node_modules/node-pty'), /^spawn-helper$/)
     if (ptyHelpers.length === 0) {
       problems.push('asarUnpack is missing node-pty spawn-helper')

@@ -630,6 +630,35 @@ describe('TerminalPanel', () => {
       </I18nextProvider>,
     )
     await screen.findByText('zsh')
+    // active=true 且容器宽高为 0 时安全跳过 fit
+    view5.rerender(
+      <I18nextProvider i18n={i18n}>
+        <TerminalPanel
+          sessionId="sess-5"
+          view={undefined}
+          status="idle"
+          active
+          selectedPlanId={undefined}
+          selectedChangeSetId={undefined}
+          selectedRunId={undefined}
+          onOpenPanel={vi.fn()}
+        />
+      </I18nextProvider>,
+    )
+    view5.rerender(
+      <I18nextProvider i18n={i18n}>
+        <TerminalPanel
+          sessionId="sess-5"
+          view={undefined}
+          status="idle"
+          active={false}
+          selectedPlanId={undefined}
+          selectedChangeSetId={undefined}
+          selectedRunId={undefined}
+          onOpenPanel={vi.fn()}
+        />
+      </I18nextProvider>,
+    )
     const c5 = screen.getByLabelText('交互式终端')
     Object.defineProperty(c5, 'clientWidth', { configurable: true, value: 500 })
     Object.defineProperty(c5, 'clientHeight', { configurable: true, value: 300 })
