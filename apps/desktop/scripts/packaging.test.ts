@@ -619,6 +619,15 @@ describe('pruneStagedDependencies', () => {
     expect(existsSync(path.join(ptyPrebuilds, 'win32-x64'))).toBe(false)
     expect(existsSync(path.join(ptyPrebuilds, 'darwin-arm64/spawn-helper'))).toBe(true)
     expect(existsSync(path.join(ptyPrebuilds, 'darwin-x64/pty.node'))).toBe(true)
+
+    const linuxDir = temporaryDirectory()
+    const linuxReleaseHelper = path.join(
+      linuxDir,
+      'node_modules/node-pty/build/Release/spawn-helper',
+    )
+    write(linuxReleaseHelper)
+    pruneStagedDependencies({ stageDir: linuxDir, platform: 'linux', arch: 'x64' })
+    expect(existsSync(linuxReleaseHelper)).toBe(true)
   })
 
   it('is a no-op when optional native directories do not exist', () => {

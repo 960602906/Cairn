@@ -525,10 +525,11 @@ describe('TerminalPanel', () => {
     })
     await screen.findByText('zsh')
     const term3 = mockTerminalState.instances.at(-1)!
+    term3.cols = Number.NaN
     term3.emitData('test')
     view3.unmount()
     rejectWrite(new Error('late write err'))
-    await Promise.resolve()
+    await new Promise((resolve) => setTimeout(resolve, 10))
   })
 
   it('handles open failure, resize debounce, active switch, and write/resize failure', async () => {

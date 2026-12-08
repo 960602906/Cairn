@@ -701,6 +701,26 @@ describe('verifyPackage', () => {
     },
   )
 
+  it('reports missing node-pty spawn-helper on macOS', async () => {
+    const app = await macFixture()
+    rmSync(
+      path.join(
+        app.outputDir,
+        'mac-arm64/Cairn.app/Contents/Resources/app.asar.unpacked/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper',
+      ),
+    )
+    const problems = await verifyPackage({
+      desktopRoot: app.desktopRoot,
+      outputDir: app.outputDir,
+      target: 'mac',
+      platform: 'darwin',
+      arch: 'arm64',
+      runner: app.runner,
+      readFuses: async () => [],
+    })
+    expect(problems).toContain('asarUnpack is missing node-pty spawn-helper')
+  })
+
   it('reports ripgrep and native module execution failures', async () => {
     const app = await fixture()
     const runner = vi.fn((command: string) => {

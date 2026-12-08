@@ -149,6 +149,27 @@ export function TerminalPanel({ sessionId, active, onClosePanel }: SessionPanelC
     let lastCols = 0
     let lastRows = 0
 
+    const failTerminal = (message: string) => {
+      if (disposed) return
+      closeSessionTerminal(sessionId)
+      terminalIdRef.current = undefined
+      setState((prev) => ({
+        kind: 'error',
+        message,
+        ...(prev.kind === 'ready' ? { shell: prev.shell, cwd: prev.cwd } : {}),
+      }))
+    }
+
+    const safeFit = (fitAddon: FitAddon) => {
+      if (container.clientWidth <= 0 || container.clientHeight <= 0) return false
+      try {
+        fitAddon.fit()
+        return true
+      } catch {
+        return false
+      }
+    }
+
     const sendResize = (cols: number, rows: number) => {
       const id = terminalIdRef.current
       if (id === undefined || disposed) return
@@ -159,30 +180,16 @@ export function TerminalPanel({ sessionId, active, onClosePanel }: SessionPanelC
       lastRows = nextRows
       void api
         .request('terminal.resize', { terminalId: id, cols: nextCols, rows: nextRows })
-        .catch(() => {
-          if (disposed) return
-          closeSessionTerminal(sessionId)
-          terminalIdRef.current = undefined
-          setState((prev) => ({
-            kind: 'error',
-            message: t('terminal.error.resizeFailed'),
-            ...(prev.kind === 'ready' ? { shell: prev.shell, cwd: prev.cwd } : {}),
-          }))
-        })
+        .catch(() => failTerminal(t('terminal.error.resizeFailed')))
     }
 
     const scheduleFit = () => {
       if (disposed || !activeRef.current || !fitRef.current || !termRef.current) return
-      if (container.clientWidth <= 0 || container.clientHeight <= 0) return
       if (resizeTimer !== undefined) clearTimeout(resizeTimer)
       resizeTimer = setTimeout(() => {
         if (disposed || !activeRef.current || !fitRef.current || !termRef.current) return
-        if (container.clientWidth <= 0 || container.clientHeight <= 0) return
-        try {
-          fitRef.current.fit()
+        if (safeFit(fitRef.current)) {
           sendResize(termRef.current.cols, termRef.current.rows)
-        } catch {
-          // 忽略隐藏或卸载瞬间的 fit 异常
         }
       }, RESIZE_DEBOUNCE_MS)
     }
@@ -219,8 +226,7 @@ export function TerminalPanel({ sessionId, active, onClosePanel }: SessionPanelC
       fitRef.current = fitAddon
       instance.loadAddon(fitAddon)
 
-      const isMac =
-        typeof navigator !== 'undefined' && navigator.userAgent.toLowerCase().includes('mac')
+      const isMac = navigator.userAgent.toLowerCase().includes('mac')
       instance.attachCustomKeyEventHandler((event) => {
         if (event.type !== 'keydown') return true
         const key = event.key.toLowerCase()
@@ -243,13 +249,7 @@ export function TerminalPanel({ sessionId, active, onClosePanel }: SessionPanelC
       })
 
       instance.open(container)
-      if (container.clientWidth > 0 && container.clientHeight > 0) {
-        try {
-          fitAddon.fit()
-        } catch {
-          // 初始尺寸由默认行列兜底
-        }
-      }
+      safeFit(fitAddon)
 
       const initialCols = clampDimension(instance.cols, DEFAULT_COLS)
       const initialRows = clampDimension(instance.rows, DEFAULT_ROWS)
@@ -262,6 +262,13 @@ export function TerminalPanel({ sessionId, active, onClosePanel }: SessionPanelC
         | { readonly kind: 'exit'; readonly event: TerminalExitEvent }
       > = []
       let openedId: string | undefined
+
+      const handleExit = (ev: TerminalExitEvent) => {
+        if (ev.terminalId !== openedId) return
+        activeTerminals.delete(sessionId)
+        terminalIdRef.current = undefined
+        setExited(ev)
+      }
 
       offData = api.on('terminal.data', (ev) => {
         if (disposed) return
@@ -280,11 +287,7 @@ export function TerminalPanel({ sessionId, active, onClosePanel }: SessionPanelC
           pendingEvents.push({ kind: 'exit', event: ev })
           return
         }
-        if (ev.terminalId === openedId) {
-          activeTerminals.delete(sessionId)
-          terminalIdRef.current = undefined
-          setExited(ev)
-        }
+        handleExit(ev)
       })
 
       try {
@@ -305,10 +308,8 @@ export function TerminalPanel({ sessionId, active, onClosePanel }: SessionPanelC
         for (const item of pendingEvents) {
           if (item.kind === 'data') {
             instance.write(item.data)
-          } else if (item.event.terminalId === openedId) {
-            activeTerminals.delete(sessionId)
-            terminalIdRef.current = undefined
-            setExited(item.event)
+          } else {
+            handleExit(item.event)
           }
         }
         pendingEvents.length = 0
@@ -316,16 +317,9 @@ export function TerminalPanel({ sessionId, active, onClosePanel }: SessionPanelC
         instance.onData((data) => {
           const id = terminalIdRef.current
           if (id === undefined || disposed) return
-          void api.request('terminal.write', { terminalId: id, data }).catch(() => {
-            if (disposed) return
-            closeSessionTerminal(sessionId)
-            terminalIdRef.current = undefined
-            setState((prev) => ({
-              kind: 'error',
-              message: t('terminal.error.writeFailed'),
-              ...(prev.kind === 'ready' ? { shell: prev.shell, cwd: prev.cwd } : {}),
-            }))
-          })
+          void api
+            .request('terminal.write', { terminalId: id, data })
+            .catch(() => failTerminal(t('terminal.error.writeFailed')))
         })
 
         setState({ kind: 'ready', shell: result.shell, cwd: result.cwd })
