@@ -18,8 +18,6 @@ import type {
   AppLicenses,
   ApprovalDecision,
   AskUserResolution,
-  AutoFixStatus,
-  AutoFixTrigger,
   BackgroundCommand,
   BackgroundCommandOutput,
   ChangeSetConflictResolution,
@@ -153,8 +151,6 @@ export interface SessionState {
   readonly activityLoading: boolean
   /** 活动中心最近一次读取失败。 */
   readonly activityError: ErrorInfo | undefined
-  /** 自动修复监视（M8-02）：全局暂停、监视列表与最近的任务；读取之前为 undefined。 */
-  readonly autofix: AutoFixStatus | undefined
   /** 定时任务（ADR-0053）；读取之前为空数组。 */
   readonly schedule: readonly ScheduledTask[]
   readonly scheduleLoaded: boolean
@@ -201,7 +197,7 @@ export interface SessionActions {
   setSessionThinkingLevel(sessionId: string, thinkingLevel: ReasoningEffort): Promise<boolean>
   /** 选中会话并订阅其事件；传 undefined 取消选中。 */
   selectSession(sessionId: string | undefined): Promise<void>
-  /** 旁观另一个会话的事件流（侧栏自动修复），不改变当前主聊天选中。 */
+  /** 旁观另一个会话的事件流，不改变当前主聊天选中。 */
   watchSession(sessionId: string): Promise<void>
   /** 减少旁观引用；归零且非主聊天时退订。 */
   unwatchSession(sessionId: string): Promise<void>
@@ -524,19 +520,6 @@ export interface SessionActions {
   ): Promise<ProviderTestResult | undefined>
   /** 拉取供应商的模型列表（M2-10）；请求本身失败时返回 undefined。 */
   fetchModels(provider: ProviderConfig, secret?: string): Promise<ProviderModelsResult | undefined>
-  /** 自动修复监视与任务快照（M8-02）；变化时主进程推送 `autofix.changed`。 */
-  refreshAutofix(): Promise<void>
-  /** 暂停或恢复全部后台自动修复监视。 */
-  setAutoFixPaused(paused: boolean): Promise<AutoFixStatus | undefined>
-  /** 更新单条监视（例如失败/放弃后重新启用重试）。 */
-  updateAutoFixWatch(params: {
-    watchId: string
-    enabled?: boolean
-    triggers?: AutoFixTrigger[]
-    maxAttempts?: number
-  }): Promise<AutoFixStatus | undefined>
-  /** 停止监视并清理它的工作区与任务记录（M8-02）；开启由会话里的 Agent 完成。 */
-  removeAutoFixWatch(watchId: string): Promise<AutoFixStatus | undefined>
   /** 定时任务（ADR-0053）；变化时主进程推送 `schedule.changed`。 */
   refreshSchedule(): Promise<void>
   createSchedule(input: ScheduledTaskCreate): Promise<Outcome<ScheduledTask>>

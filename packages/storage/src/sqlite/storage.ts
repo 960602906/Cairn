@@ -7,7 +7,6 @@ import {
   isLiveEventType,
   parseEvent,
   MEMORY_IMPORTANCE_DEFAULT,
-  type AutoFixForge,
   type ChangeSetFileKind,
   type ChangeSetFileStatus,
   type ChangeSetStatus,
@@ -38,22 +37,14 @@ import {
   type AgentTeamRecord,
   type AgentTeamVersionRecord,
   type AgentVersionRecord,
-  type AutoFixJobRecord,
-  type AutoFixDismissalRecord,
-  type AutoFixTrigger,
-  type CreateAutoFixJobInput,
-  type CreateWatchInput,
   type CreateScheduledTaskInput,
   type CreateScheduledTaskRunInput,
-  type PullRequestWatchRecord,
   type ScheduledTaskRecord,
   type ScheduledTaskRunRecord,
   type ScheduledTaskSpec,
   type ScheduledTaskStatus,
   type UpdateScheduledTaskInput,
   type UpdateScheduledTaskRunInput,
-  type UpdateAutoFixJobInput,
-  type UpdateWatchInput,
   type ChangeSetFileRecord,
   type ChangeSetRecord,
   type CreateChangeSetInput,
@@ -564,91 +555,6 @@ const toMcpServer = (row: McpServerRow): McpServerRecord => ({
   ...(row.credential_ref === null ? {} : { credentialRef: row.credential_ref }),
   env: JSON.parse(row.env) as McpEnvRef[],
   enabled: row.enabled === 1,
-  createdAt: row.created_at,
-  updatedAt: row.updated_at,
-})
-
-interface WatchRow {
-  watch_id: string
-  repo: string
-  pr_number: number | null
-  branch: string | null
-  base_branch: string | null
-  verify_command: string | null
-  forge: AutoFixForge | null
-  remote_host: string | null
-  project_path: string
-  triggers: string
-  max_attempts: number
-  enabled: number
-  attempts: number
-  last_signature: string | null
-  last_comment_id: number | null
-  last_evaluated_at: number | null
-  post_merge_sha: string | null
-  created_at: number
-}
-
-interface AutoFixJobRow {
-  job_id: string
-  watch_id: string
-  session_id: string | null
-  trigger: AutoFixTrigger
-  signature: string
-  status: AutoFixJobRecord['status']
-  attempt: number
-  detail: string | null
-  created_at: number
-  updated_at: number
-}
-
-/** 触发项是 JSON 数组；无法解析时按仅 CI 处理，避免整条监视失效。 */
-const parseTriggers = (value: string): AutoFixTrigger[] => {
-  try {
-    const parsed: unknown = JSON.parse(value)
-    if (Array.isArray(parsed)) {
-      const triggers = parsed.filter(
-        (item): item is AutoFixTrigger =>
-          item === 'ci' || item === 'conflict' || item === 'comment',
-      )
-      if (triggers.length > 0) return triggers
-    }
-  } catch {
-    // 落到默认值
-  }
-  return ['ci']
-}
-
-const toWatch = (row: WatchRow): PullRequestWatchRecord => ({
-  watchId: row.watch_id,
-  repo: row.repo,
-  ...(row.pr_number === null ? {} : { prNumber: row.pr_number }),
-  ...(row.branch === null ? {} : { branch: row.branch }),
-  ...(row.base_branch === null ? {} : { baseBranch: row.base_branch }),
-  ...(row.verify_command === null ? {} : { verifyCommand: row.verify_command }),
-  ...(row.forge === null ? {} : { forge: row.forge }),
-  ...(row.remote_host === null ? {} : { remoteHost: row.remote_host }),
-  projectPath: row.project_path,
-  triggers: parseTriggers(row.triggers),
-  maxAttempts: row.max_attempts,
-  enabled: row.enabled === 1,
-  attempts: row.attempts,
-  ...(row.last_signature === null ? {} : { lastSignature: row.last_signature }),
-  ...(row.last_comment_id === null ? {} : { lastCommentId: row.last_comment_id }),
-  ...(row.last_evaluated_at === null ? {} : { lastEvaluatedAt: row.last_evaluated_at }),
-  ...(row.post_merge_sha === null ? {} : { postMergeSha: row.post_merge_sha }),
-  createdAt: row.created_at,
-})
-
-const toAutoFixJob = (row: AutoFixJobRow): AutoFixJobRecord => ({
-  jobId: row.job_id,
-  watchId: row.watch_id,
-  ...(row.session_id === null ? {} : { sessionId: row.session_id }),
-  trigger: row.trigger,
-  signature: row.signature,
-  status: row.status,
-  attempt: row.attempt,
-  ...(row.detail === null ? {} : { detail: row.detail }),
   createdAt: row.created_at,
   updatedAt: row.updated_at,
 })
@@ -1550,44 +1456,6 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
     for (const memoryId of memoryIds) q.setMemoryUsage.run(at, memoryId)
   })
 
-  const watchById = (watchId: string): PullRequestWatchRecord | undefined => {
-    const row = db
-      .prepare<[string], WatchRow>('SELECT * FROM pull_request_watches WHERE watch_id = ?')
-      .get(watchId)
-    return row && toWatch(row)
-  }
-
-  const watchByPullRequest = (
-    repo: string,
-    prNumber: number,
-  ): PullRequestWatchRecord | undefined => {
-    const row = db
-      .prepare<[string, number], WatchRow>(
-        'SELECT * FROM pull_request_watches WHERE repo = ? AND pr_number = ?',
-      )
-      .get(repo, prNumber)
-    return row && toWatch(row)
-  }
-
-  const watchByBranch = (
-    projectPath: string,
-    branch: string,
-  ): PullRequestWatchRecord | undefined => {
-    const row = db
-      .prepare<[string, string], WatchRow>(
-        'SELECT * FROM pull_request_watches WHERE project_path = ? AND branch = ?',
-      )
-      .get(projectPath, branch)
-    return row && toWatch(row)
-  }
-
-  const autoFixJobById = (jobId: string): AutoFixJobRecord | undefined => {
-    const row = db
-      .prepare<[string], AutoFixJobRow>('SELECT * FROM auto_fix_jobs WHERE job_id = ?')
-      .get(jobId)
-    return row && toAutoFixJob(row)
-  }
-
   const scheduledTaskById = (taskId: string): ScheduledTaskRecord | undefined => {
     const row = db
       .prepare<[string], ScheduledTaskRow>('SELECT * FROM scheduled_tasks WHERE task_id = ?')
@@ -2294,225 +2162,6 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
           )
           .get(commandId)
         return row?.output ? (JSON.parse(row.output) as BackgroundCommandOutput) : undefined
-      },
-    },
-
-    autoFix: {
-      paused: () => {
-        const row = db
-          .prepare<[], { paused: number }>('SELECT paused FROM auto_fix_state WHERE id = 1')
-          .get()
-        return row?.paused === 1
-      },
-      setPaused(paused) {
-        db.prepare(
-          `INSERT INTO auto_fix_state (id, paused) VALUES (1, ?)
-           ON CONFLICT(id) DO UPDATE SET paused = excluded.paused`,
-        ).run(paused ? 1 : 0)
-      },
-      dismissals: {
-        list: () =>
-          db
-            .prepare<[], { key: string; dismissed_at: number }>(
-              'SELECT key, dismissed_at FROM auto_fix_dismissals ORDER BY dismissed_at, key',
-            )
-            .all()
-            .map((row): AutoFixDismissalRecord => ({
-              key: row.key,
-              dismissedAt: row.dismissed_at,
-            })),
-        has: (key) =>
-          db.prepare('SELECT 1 FROM auto_fix_dismissals WHERE key = ?').get(key) !== undefined,
-        add(key) {
-          db.prepare(
-            `INSERT INTO auto_fix_dismissals (key, dismissed_at) VALUES (?, ?)
-             ON CONFLICT(key) DO UPDATE SET dismissed_at = excluded.dismissed_at`,
-          ).run(key, now())
-        },
-        remove(key) {
-          db.prepare('DELETE FROM auto_fix_dismissals WHERE key = ?').run(key)
-        },
-      },
-      watches: {
-        list: () =>
-          db
-            .prepare<[], WatchRow>(
-              'SELECT * FROM pull_request_watches ORDER BY created_at, watch_id',
-            )
-            .all()
-            .map(toWatch),
-        get: watchById,
-        findByPullRequest: watchByPullRequest,
-        findByBranch: watchByBranch,
-        create(input: CreateWatchInput) {
-          if (
-            watchById(input.watchId) ||
-            (input.prNumber !== undefined && watchByPullRequest(input.repo, input.prNumber)) ||
-            (input.branch !== undefined && watchByBranch(input.projectPath, input.branch))
-          ) {
-            throw new StorageError(StorageErrorCode.Conflict, {
-              watchId: input.watchId,
-              repo: input.repo,
-              ...(input.prNumber === undefined ? {} : { prNumber: input.prNumber }),
-              ...(input.branch === undefined ? {} : { branch: input.branch }),
-            })
-          }
-          db.prepare(
-            `INSERT INTO pull_request_watches
-               (watch_id, repo, pr_number, branch, base_branch, verify_command, forge, remote_host,
-                project_path, triggers, max_attempts, enabled, attempts, created_at)
-             VALUES (@watchId, @repo, @prNumber, @branch, @baseBranch, @verifyCommand, @forge,
-                @remoteHost, @projectPath, @triggers, @maxAttempts, 1, 0, @at)`,
-          ).run({
-            watchId: input.watchId,
-            repo: input.repo,
-            prNumber: input.prNumber ?? null,
-            branch: input.branch ?? null,
-            baseBranch: input.baseBranch ?? null,
-            verifyCommand: input.verifyCommand ?? null,
-            forge: input.forge ?? null,
-            remoteHost: input.remoteHost ?? null,
-            projectPath: input.projectPath,
-            triggers: JSON.stringify(input.triggers),
-            maxAttempts: input.maxAttempts,
-            at: now(),
-          })
-          return watchById(input.watchId)!
-        },
-        update(watchId, patch: UpdateWatchInput) {
-          if (!watchById(watchId)) throw new StorageError(StorageErrorCode.NotFound, { watchId })
-          const signatureChanged = patch.lastSignature !== undefined
-          const verifyCommandChanged = patch.verifyCommand !== undefined
-          const postMergeShaChanged = patch.postMergeSha !== undefined
-          db.prepare(
-            `UPDATE pull_request_watches SET
-               pr_number = coalesce(@prNumber, pr_number),
-               branch = coalesce(@branch, branch),
-               base_branch = coalesce(@baseBranch, base_branch),
-               verify_command = CASE WHEN @verifyCommandChanged = 1 THEN @verifyCommand
-                 ELSE verify_command END,
-               forge = coalesce(@forge, forge),
-               remote_host = coalesce(@remoteHost, remote_host),
-               enabled = coalesce(@enabled, enabled),
-               triggers = coalesce(@triggers, triggers),
-               max_attempts = coalesce(@maxAttempts, max_attempts),
-               attempts = coalesce(@attempts, attempts),
-               last_signature = CASE WHEN @signatureChanged = 1 THEN @lastSignature
-                 ELSE last_signature END,
-               last_comment_id = coalesce(@lastCommentId, last_comment_id),
-               last_evaluated_at = coalesce(@lastEvaluatedAt, last_evaluated_at),
-               post_merge_sha = CASE WHEN @postMergeShaChanged = 1 THEN @postMergeSha
-                 ELSE post_merge_sha END
-             WHERE watch_id = @watchId`,
-          ).run({
-            watchId,
-            prNumber: patch.prNumber ?? null,
-            branch: patch.branch ?? null,
-            baseBranch: patch.baseBranch ?? null,
-            verifyCommandChanged: verifyCommandChanged ? 1 : 0,
-            verifyCommand: patch.verifyCommand ?? null,
-            forge: patch.forge ?? null,
-            remoteHost: patch.remoteHost ?? null,
-            enabled: patch.enabled === undefined ? null : patch.enabled ? 1 : 0,
-            triggers: patch.triggers === undefined ? null : JSON.stringify(patch.triggers),
-            maxAttempts: patch.maxAttempts ?? null,
-            attempts: patch.attempts ?? null,
-            signatureChanged: signatureChanged ? 1 : 0,
-            lastSignature: patch.lastSignature ?? null,
-            lastCommentId: patch.lastCommentId ?? null,
-            lastEvaluatedAt: patch.lastEvaluatedAt ?? null,
-            postMergeShaChanged: postMergeShaChanged ? 1 : 0,
-            postMergeSha: patch.postMergeSha ?? null,
-          })
-          return watchById(watchId)!
-        },
-        remove(watchId) {
-          if (!watchById(watchId)) throw new StorageError(StorageErrorCode.NotFound, { watchId })
-          db.transaction(() => {
-            db.prepare('DELETE FROM auto_fix_jobs WHERE watch_id = ?').run(watchId)
-            db.prepare('DELETE FROM pull_request_watches WHERE watch_id = ?').run(watchId)
-          })()
-        },
-      },
-
-      jobs: {
-        create(input: CreateAutoFixJobInput) {
-          if (
-            !db.prepare('SELECT 1 FROM pull_request_watches WHERE watch_id = ?').get(input.watchId)
-          ) {
-            throw new StorageError(StorageErrorCode.NotFound, { watchId: input.watchId })
-          }
-          if (db.prepare('SELECT 1 FROM auto_fix_jobs WHERE job_id = ?').get(input.jobId)) {
-            throw new StorageError(StorageErrorCode.Conflict, { jobId: input.jobId })
-          }
-          db.prepare(
-            `INSERT INTO auto_fix_jobs
-               (job_id, watch_id, session_id, trigger, signature, status, attempt,
-                created_at, updated_at)
-             VALUES (@jobId, @watchId, @sessionId, @trigger, @signature, @status, @attempt, @at, @at)`,
-          ).run({ ...input, sessionId: input.sessionId ?? null, at: now() })
-          return autoFixJobById(input.jobId)!
-        },
-        update(jobId, patch: UpdateAutoFixJobInput) {
-          if (!autoFixJobById(jobId)) throw new StorageError(StorageErrorCode.NotFound, { jobId })
-          const detailChanged = patch.detail !== undefined
-          db.prepare(
-            `UPDATE auto_fix_jobs SET
-               status = coalesce(@status, status),
-               session_id = coalesce(@sessionId, session_id),
-               detail = CASE WHEN @detailChanged = 1 THEN @detail ELSE detail END,
-               updated_at = @at
-             WHERE job_id = @jobId`,
-          ).run({
-            jobId,
-            status: patch.status ?? null,
-            sessionId: patch.sessionId ?? null,
-            detailChanged: detailChanged ? 1 : 0,
-            detail: patch.detail ?? null,
-            at: now(),
-          })
-          return autoFixJobById(jobId)!
-        },
-        get: autoFixJobById,
-        getBySession(sessionId) {
-          const row = db
-            .prepare<[string], AutoFixJobRow>(
-              'SELECT * FROM auto_fix_jobs WHERE session_id = ? ORDER BY created_at DESC LIMIT 1',
-            )
-            .get(sessionId)
-          return row && toAutoFixJob(row)
-        },
-        list(options = {}) {
-          return db
-            .prepare<{ watchId: string | null; limit: number }, AutoFixJobRow>(
-              `SELECT * FROM auto_fix_jobs
-               WHERE (@watchId IS NULL OR watch_id = @watchId)
-               ORDER BY created_at DESC, job_id DESC
-               LIMIT @limit`,
-            )
-            .all({ watchId: options.watchId ?? null, limit: options.limit ?? 100 })
-            .map(toAutoFixJob)
-        },
-        activeForWatch(watchId) {
-          const row = db
-            .prepare<[string], AutoFixJobRow>(
-              `SELECT * FROM auto_fix_jobs
-               WHERE watch_id = ? AND status IN ('queued', 'running')
-               ORDER BY created_at DESC LIMIT 1`,
-            )
-            .get(watchId)
-          return row && toAutoFixJob(row)
-        },
-        interruptActive() {
-          const result = db
-            .prepare(
-              `UPDATE auto_fix_jobs SET status = 'failed', detail = 'interrupted',
-                 updated_at = ?
-               WHERE status IN ('queued', 'running')`,
-            )
-            .run(now())
-          return result.changes
-        },
       },
     },
 

@@ -4,14 +4,9 @@ import userEvent from '@testing-library/user-event'
 import { I18nextProvider } from 'react-i18next'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from '@cairn/i18n'
-import type {
-  ActivityListResult,
-  AgentSummary,
-  AutoFixStatus,
-  BackgroundCommand,
-} from '@cairn/protocol'
+import type { ActivityListResult, AgentSummary, BackgroundCommand } from '@cairn/protocol'
 import { createStore } from 'zustand/vanilla'
-import { ActivityContent, ActivityView } from './ActivityView.js'
+import { ActivityView } from './ActivityView.js'
 import type { SessionStore } from './session-store.js'
 import { SessionStoreProvider } from './store-context.js'
 
@@ -99,20 +94,14 @@ function setup(
     commands?: readonly BackgroundCommand[]
     commandOutputs?: Record<string, unknown>
     stopCommand?: () => Promise<boolean>
-    autofix?: AutoFixStatus
   } = {},
 ) {
   const refreshActivity = vi.fn(async () => {})
   const refreshCommands = vi.fn(async () => {})
-  const refreshAutofix = vi.fn(async () => {})
-  const removeAutoFixWatch = vi.fn(async () => undefined)
-  const setAutoFixPaused = vi.fn(async () => undefined)
-  const updateAutoFixWatch = vi.fn(async () => undefined)
   const loadCommandOutput = vi.fn(async () => undefined)
   const stopCommand = vi.fn(overrides.stopCommand ?? (async () => true))
   const resolveActivity = vi.fn(overrides.resolveActivity ?? (async () => true))
   const onOpenSession = vi.fn()
-  const onOpenAutoFix = vi.fn()
   const store = createStore<Record<string, unknown>>(() => ({
     activity: 'activity' in overrides ? overrides.activity : snapshot,
     activityLoading: overrides.loading ?? false,
@@ -125,31 +114,21 @@ function setup(
     commands: overrides.commands ?? [],
     commandOutputs: overrides.commandOutputs ?? {},
     resolveActivity,
-    autofix: overrides.autofix,
-    refreshAutofix,
-    removeAutoFixWatch,
-    setAutoFixPaused,
-    updateAutoFixWatch,
   })) as unknown as SessionStore
   render(
     <I18nextProvider i18n={i18n}>
       <SessionStoreProvider store={store}>
-        <ActivityView onOpenSession={onOpenSession} onOpenAutoFix={onOpenAutoFix} />
+        <ActivityView onOpenSession={onOpenSession} />
       </SessionStoreProvider>
     </I18nextProvider>,
   )
   return {
     refreshActivity,
     refreshCommands,
-    refreshAutofix,
-    removeAutoFixWatch,
-    setAutoFixPaused,
-    updateAutoFixWatch,
     loadCommandOutput,
     stopCommand,
     resolveActivity,
     onOpenSession,
-    onOpenAutoFix,
   }
 }
 
@@ -167,208 +146,6 @@ describe('ActivityView', () => {
     expect(screen.getByText('npm install lodash')).toBeTruthy()
     expect(screen.getByText('npm test')).toBeTruthy()
     expect(screen.getByText('重构完成')).toBeTruthy()
-  })
-
-  it('groups multiple attempts for one watch into a single activity card', async () => {
-    const user = userEvent.setup()
-    const { onOpenAutoFix } = setup({
-      autofix: {
-        paused: false,
-        watches: [
-          {
-            watchId: 'w378',
-            repo: '960602906/Cairn',
-            prNumber: 378,
-            projectPath: '/work/cairn',
-            triggers: ['ci'],
-            maxAttempts: 3,
-            enabled: true,
-            attempts: 2,
-            createdAt: 1_700_000_000_000,
-          },
-        ],
-        jobs: [
-          {
-            jobId: 'j2',
-            watchId: 'w378',
-            sessionId: 's2',
-            trigger: 'ci',
-            signature: 'sig2',
-            status: 'failed',
-            detail: 'fetch 之后仍然找不到目标提交',
-            attempt: 2,
-            createdAt: 1_700_000_001_000,
-            updatedAt: 1_700_000_005_000,
-          },
-          {
-            jobId: 'j1',
-            watchId: 'w378',
-            sessionId: 's1',
-            trigger: 'ci',
-            signature: 'sig1',
-            status: 'failed',
-            detail: '监视已停止',
-            attempt: 1,
-            createdAt: 1_700_000_000_000,
-            updatedAt: 1_700_000_004_000,
-          },
-        ],
-      },
-    })
-
-    const cards = screen.getAllByRole('article', { name: '自动修复：960602906/Cairn#378' })
-    expect(cards).toHaveLength(1)
-    const card = cards[0]!
-    expect(within(card).getByText('失败 · 最新第 2/3 次')).toBeTruthy()
-    expect(within(card).getByText(/第 2\/3 次 · 失败/)).toBeTruthy()
-    expect(within(card).getByText(/第 1\/3 次 · 失败/)).toBeTruthy()
-    expect(within(card).getByText('fetch 之后仍然找不到目标提交')).toBeTruthy()
-
-    const firstAttempt = within(card)
-      .getByText(/第 1\/3 次 · 失败/)
-      .closest('li')!
-    await user.click(within(firstAttempt).getByRole('button', { name: '查看' }))
-    expect(onOpenAutoFix).toHaveBeenCalledWith({
-      sessionId: 's1',
-      jobId: 'j1',
-      projectPath: '/work/cairn',
-    })
-  })
-
-  it('lists auto-fix jobs and opens the auto-fix side panel target', async () => {
-    const user = userEvent.setup()
-    const { onOpenAutoFix } = setup({
-      autofix: {
-        paused: false,
-        watches: [
-          {
-            watchId: 'w1',
-            repo: 'o/r',
-            prNumber: 12,
-            projectPath: '/work/demo',
-            triggers: ['ci', 'comment'],
-            maxAttempts: 3,
-            enabled: true,
-            attempts: 1,
-            createdAt: 1_700_000_000_000,
-          },
-        ],
-        jobs: [
-          {
-            jobId: 'j1',
-            watchId: 'w1',
-            sessionId: 's1',
-            trigger: 'ci',
-            signature: 'abcdef:test',
-            status: 'pushed',
-            attempt: 1,
-            createdAt: 1_700_000_000_000,
-            updatedAt: 1_700_000_004_000,
-          },
-        ],
-      },
-    })
-
-    expect(screen.getByRole('region', { name: '自动修复' })).toBeTruthy()
-    const item = screen.getByRole('article', { name: '自动修复：o/r#12' })
-    expect(within(item).getByText('已推送')).toBeTruthy()
-    expect(within(item).getByText('触发：CI 失败 · 第 1/3 次')).toBeTruthy()
-    await user.click(within(item).getByRole('button', { name: '查看' }))
-    expect(onOpenAutoFix).toHaveBeenCalledWith({
-      sessionId: 's1',
-      jobId: 'j1',
-      projectPath: '/work/demo',
-    })
-  })
-
-  it('stops watching a pull request from the activity row', async () => {
-    const user = userEvent.setup()
-    const { removeAutoFixWatch } = setup({
-      autofix: {
-        paused: false,
-        watches: [
-          {
-            watchId: 'w1',
-            repo: 'o/r',
-            prNumber: 12,
-            projectPath: '/work/demo',
-            triggers: ['ci'],
-            maxAttempts: 3,
-            enabled: true,
-            attempts: 0,
-            createdAt: 1_700_000_000_000,
-          },
-        ],
-        jobs: [],
-      },
-    })
-    const item = screen.getByRole('article', { name: '自动修复：o/r#12' })
-    expect(screen.getByRole('heading', { name: /自动修复/ }).textContent).toContain('1')
-    await user.click(within(item).getByRole('button', { name: '停止监视' }))
-    expect(removeAutoFixWatch).toHaveBeenCalledWith('w1')
-  })
-
-  it('marks the auto-fix section while watching is paused', () => {
-    setup({
-      autofix: {
-        paused: true,
-        watches: [
-          {
-            watchId: 'w1',
-            repo: 'o/r',
-            prNumber: 12,
-            projectPath: '/work/demo',
-            triggers: ['ci'],
-            maxAttempts: 3,
-            enabled: true,
-            attempts: 0,
-            createdAt: 1_700_000_000_000,
-          },
-        ],
-        jobs: [],
-      },
-    })
-    expect(screen.getByText('监视已暂停')).toBeTruthy()
-    expect(screen.getByText('监视中还没有需要修复的任务。')).toBeTruthy()
-  })
-
-  it('pauses/resumes all watches and retries a gave-up watch', async () => {
-    const user = userEvent.setup()
-    const { setAutoFixPaused, updateAutoFixWatch } = setup({
-      autofix: {
-        paused: false,
-        watches: [
-          {
-            watchId: 'w1',
-            repo: 'o/r',
-            prNumber: 12,
-            projectPath: '/work/demo',
-            triggers: ['ci'],
-            maxAttempts: 3,
-            enabled: false,
-            attempts: 3,
-            createdAt: 1_700_000_000_000,
-          },
-        ],
-        jobs: [
-          {
-            jobId: 'j1',
-            watchId: 'w1',
-            sessionId: 's1',
-            trigger: 'ci',
-            signature: 'sig',
-            status: 'gave_up',
-            attempt: 3,
-            createdAt: 1_700_000_000_000,
-            updatedAt: 1_700_000_004_000,
-          },
-        ],
-      },
-    })
-    await user.click(screen.getByRole('button', { name: '全部暂停' }))
-    expect(setAutoFixPaused).toHaveBeenCalledWith(true)
-    await user.click(screen.getByRole('button', { name: '重试' }))
-    expect(updateAutoFixWatch).toHaveBeenCalledWith({ watchId: 'w1', enabled: true })
   })
 
   it('opens the change set from a completed turn (M4-10)', async () => {
@@ -628,206 +405,5 @@ describe('ActivityView', () => {
     expect(resolveActivity).toHaveBeenCalledTimes(1)
     release?.(true)
     await waitFor(() => expect(resolveActivity).toHaveBeenCalledTimes(1))
-  })
-
-  it('pauses, resumes, retries, and stops auto-fix watches in compact mode', async () => {
-    const user = userEvent.setup()
-    const { setAutoFixPaused, updateAutoFixWatch, removeAutoFixWatch } = setup({
-      autofix: {
-        paused: true,
-        watches: [
-          {
-            watchId: 'w1',
-            repo: 'o/r',
-            prNumber: 12,
-            projectPath: '/work/demo',
-            triggers: ['ci'],
-            maxAttempts: 3,
-            enabled: false,
-            attempts: 3,
-            createdAt: 1_700_000_000_000,
-          },
-          {
-            watchId: 'w-idle',
-            repo: 'o/r',
-            prNumber: 99,
-            projectPath: '/work/demo',
-            triggers: ['ci'],
-            maxAttempts: 3,
-            enabled: true,
-            attempts: 0,
-            createdAt: 1_700_000_000_000,
-          },
-        ],
-        jobs: [
-          {
-            jobId: 'j1',
-            watchId: 'w1',
-            sessionId: 's1',
-            trigger: 'ci',
-            signature: 'sig',
-            status: 'gave_up',
-            detail: 'max attempts',
-            attempt: 3,
-            createdAt: 1_700_000_000_000,
-            updatedAt: 1_700_000_004_000,
-          },
-          {
-            jobId: 'j2',
-            watchId: 'w-missing',
-            sessionId: 's2',
-            trigger: 'ci',
-            signature: 'sig2',
-            status: 'queued',
-            attempt: 1,
-            createdAt: 1_700_000_000_000,
-            updatedAt: 1_700_000_004_000,
-          },
-        ],
-      },
-    })
-
-    await user.click(screen.getByRole('button', { name: '恢复监视' }))
-    expect(setAutoFixPaused).toHaveBeenCalledWith(false)
-
-    const item = screen.getByRole('article', { name: '自动修复：o/r#12' })
-    await user.click(within(item).getByRole('button', { name: '重试' }))
-    expect(updateAutoFixWatch).toHaveBeenCalledWith({ watchId: 'w1', enabled: true })
-
-    await user.click(within(item).getByRole('button', { name: '停止监视' }))
-    expect(removeAutoFixWatch).toHaveBeenCalledWith('w1')
-  })
-
-  it('renders pure-git branch watches without a PR number', () => {
-    setup({
-      autofix: {
-        paused: false,
-        watches: [
-          {
-            watchId: 'w-git',
-            repo: 'private-app',
-            branch: 'feat/offline',
-            forge: 'git',
-            projectPath: '/work/private',
-            triggers: ['conflict'],
-            maxAttempts: 3,
-            enabled: true,
-            attempts: 1,
-            createdAt: 1_700_000_000_000,
-          },
-          {
-            watchId: 'w-git-idle',
-            repo: 'private-app',
-            branch: 'feat/idle',
-            forge: 'git',
-            projectPath: '/work/private',
-            triggers: ['conflict'],
-            maxAttempts: 3,
-            enabled: true,
-            attempts: 0,
-            createdAt: 1_700_000_000_000,
-          },
-        ],
-        jobs: [
-          {
-            jobId: 'j-git',
-            watchId: 'w-git',
-            sessionId: 's-git',
-            trigger: 'conflict',
-            signature: 'sig',
-            status: 'running',
-            attempt: 1,
-            createdAt: 1_700_000_000_000,
-            updatedAt: 1_700_000_004_000,
-          },
-        ],
-      },
-    })
-    expect(screen.getByRole('article', { name: '自动修复：private-app:feat/offline' })).toBeTruthy()
-    expect(screen.getByRole('article', { name: '自动修复：private-app:feat/idle' })).toBeTruthy()
-  })
-
-  it('renders compact mode and guards repeated clicks while auto-fix mutations are pending', async () => {
-    const user = userEvent.setup()
-    let releasePause!: () => void
-    let releaseRemove!: () => void
-    const pendingPause = vi.fn(
-      () =>
-        new Promise<void>((res) => {
-          releasePause = res
-        }),
-    )
-    const pendingRemove = vi.fn(
-      () =>
-        new Promise<void>((res) => {
-          releaseRemove = res
-        }),
-    )
-    const store = createStore<Record<string, unknown>>(() => ({
-      activity: snapshot,
-      activityLoading: false,
-      activityError: undefined,
-      agents: [],
-      refreshActivity: vi.fn(async () => {}),
-      refreshCommands: vi.fn(async () => {}),
-      loadCommandOutput: vi.fn(async () => undefined),
-      stopCommand: vi.fn(async () => true),
-      commands: [],
-      commandOutputs: {},
-      resolveActivity: vi.fn(async () => true),
-      autofix: {
-        paused: false,
-        watches: [
-          {
-            watchId: 'w-c',
-            repo: 'o/r',
-            prNumber: 12,
-            forge: 'github',
-            projectPath: '/work/demo',
-            triggers: ['ci'],
-            maxAttempts: 3,
-            enabled: false,
-            attempts: 3,
-            createdAt: 1_700_000_000_000,
-          },
-        ],
-        jobs: [
-          {
-            jobId: 'j-c',
-            watchId: 'w-c',
-            sessionId: 's-c',
-            trigger: 'ci',
-            signature: 'sig',
-            status: 'failed',
-            attempt: 3,
-            createdAt: 1_700_000_000_000,
-            updatedAt: 1_700_000_001_000,
-          },
-        ],
-      },
-      refreshAutofix: vi.fn(async () => {}),
-      removeAutoFixWatch: pendingRemove,
-      setAutoFixPaused: pendingPause,
-      updateAutoFixWatch: pendingRemove,
-    })) as unknown as SessionStore
-    render(
-      <I18nextProvider i18n={i18n}>
-        <SessionStoreProvider store={store}>
-          <ActivityContent compact onOpenSession={vi.fn()} />
-        </SessionStoreProvider>
-      </I18nextProvider>,
-    )
-
-    const pauseBtn = screen.getByRole('button', {
-      name: i18n.t('session:activity.pauseAutoFix'),
-    })
-    await user.click(pauseBtn)
-    expect(pendingPause).toHaveBeenCalledTimes(1)
-    releasePause()
-
-    const retryBtn = screen.getByRole('button', { name: '重试' })
-    await user.click(retryBtn)
-    expect(pendingRemove).toHaveBeenCalledTimes(1)
-    releaseRemove()
   })
 })

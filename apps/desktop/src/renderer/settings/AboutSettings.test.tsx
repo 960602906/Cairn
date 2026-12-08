@@ -58,7 +58,6 @@ describe('AboutSettings', () => {
     await waitFor(() => expect(screen.getByText('版本 0.1.0')).toBeDefined())
     expect(request).toHaveBeenCalledWith('app.info', {})
     expect(screen.getByText(/本地优先的编程桌面 Agent/)).toBeDefined()
-    expect(screen.getByText(/PR 自动修复/)).toBeDefined()
     expect(screen.getByText(/Copyright/)).toBeDefined()
     expect(screen.queryByText('构建信息')).toBeNull()
     expect(screen.queryByText('Beta 测试版')).toBeNull()

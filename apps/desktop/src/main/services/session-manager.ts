@@ -108,7 +108,7 @@ export const SessionErrorCode = {
   GoalExists: 'goal.exists',
   /** 没有可暂停 / 恢复 / 清除的目标。 */
   GoalNotFound: 'goal.not_found',
-  /** 试运行、自动修复或已归档的会话不能使用目标。 */
+  /** 试运行、历史自动修复或已归档的会话不能使用目标。 */
   GoalUnavailable: 'goal.not_available',
   /** 存在待审计划；先批准或取消计划，再设置 / 恢复目标。 */
   GoalPlanPending: 'goal.plan_pending',
@@ -315,11 +315,11 @@ interface Slot {
 const interruptible = (run: RunView) => isActiveRunState(run.state) || run.state === 'aborting'
 
 /**
- * 自动修复与定时任务会话总是无人值守（ADR-0018、ADR-0053）：运行在主进程里自动开始，
+ * 定时任务会话总是无人值守（ADR-0053）：运行在主进程里自动开始，
  * 没有人在场回答提问或即时审批。
  */
 const runModeOf = (record: Pick<SessionRecord, 'kind'>, fallback: RunMode): RunMode =>
-  record.kind === 'auto-fix' || record.kind === 'scheduled' ? 'unattended' : fallback
+  record.kind === 'scheduled' ? 'unattended' : fallback
 
 export function createSessionManager(options: SessionManagerOptions): SessionManager {
   const { storage, events, supervisor } = options
@@ -1086,7 +1086,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   }
 
   /**
-   * 目标只对普通会话开放（ADR-0047）：自动修复等非普通会话没有 `/goal` 入口；
+   * 目标只对普通会话开放（ADR-0047）：历史自动修复等非普通会话没有 `/goal` 入口；
    * 已归档的会话要先取消归档。
    */
   function requireGoalCapable(sessionId: string): SessionRecord {

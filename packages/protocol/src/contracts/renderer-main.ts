@@ -103,7 +103,6 @@ import {
 import { defineSide } from '../rpc.js'
 import { HostApprovalRequest, ShellPreference } from './host-main.js'
 import { UpdateStatus, UpdateVersion } from '../update.js'
-import { AutoFixStatus, AutoFixTrigger, WatchRepo } from '../github.js'
 import {
   GIT_LOG_PAGE_SIZE_MAX,
   GitCommitDetail,
@@ -1701,59 +1700,6 @@ export const MainForRenderer = defineSide({
       result: BackgroundCommand,
     },
     /**
-     * 自动修复监视（M8-02）：全局暂停、监视列表与最近的修复任务。
-     * 监视变化时主进程推送 `autofix.changed`，界面重新读取这一项。
-     */
-    'autofix.status': {
-      params: z.object({}),
-      result: AutoFixStatus,
-    },
-    'autofix.watch.add': {
-      params: z
-        .object({
-          repo: WatchRepo.optional(),
-          prNumber: z.number().int().positive().max(1_000_000).optional(),
-          branch: z.string().min(1).max(255).optional(),
-          baseBranch: z.string().min(1).max(255).optional(),
-          verifyCommand: z.string().min(1).max(1000).optional(),
-          projectPath: z.string().min(1).max(4096),
-          triggers: z.array(AutoFixTrigger).min(1).max(3).optional(),
-          maxAttempts: z.number().int().min(1).max(10).optional(),
-        })
-        .refine(
-          (value) =>
-            (value.prNumber !== undefined && value.repo !== undefined) ||
-            value.branch !== undefined,
-          { message: 'Either (repo, prNumber) or branch is required.' },
-        ),
-      result: AutoFixStatus,
-    },
-    'autofix.watch.update': {
-      params: z.object({
-        watchId: z.string().min(1).max(64),
-        enabled: z.boolean().optional(),
-        triggers: z.array(AutoFixTrigger).min(1).max(3).optional(),
-        maxAttempts: z.number().int().min(1).max(10).optional(),
-      }),
-      result: AutoFixStatus,
-    },
-    'autofix.watch.remove': {
-      params: z.object({ watchId: z.string().min(1).max(64) }),
-      result: AutoFixStatus,
-    },
-    'autofix.pause': {
-      params: z.object({ paused: z.boolean() }),
-      result: AutoFixStatus,
-    },
-    'autofix.merge': {
-      params: z.object({ watchId: z.string().min(1).max(64) }),
-      result: AutoFixStatus,
-    },
-    'autofix.enableAutoMerge': {
-      params: z.object({ watchId: z.string().min(1).max(64) }),
-      result: AutoFixStatus,
-    },
-    /**
      * 定时任务（ADR-0053）：任务列表、创建、编辑、删除、启停、立即运行与计划预览。
      * 任务或运行状态变化时主进程推送 `schedule.changed`，界面重新读取 `schedule.list`。
      */
@@ -1808,8 +1754,6 @@ export const MainForRenderer = defineSide({
     /** 点击系统通知后打开对应会话（M4-06）；界面负责切到会话页。 */
     'activity.open': z.object({ sessionId: Id }),
     'command.changed': z.object({ commandId: Id }),
-    /** 自动修复的监视或任务有变化（M8-02）；界面重新读取 `autofix.status`。 */
-    'autofix.changed': z.object({}),
     /** 定时任务或运行状态有变化（ADR-0053）；界面重新读取 `schedule.list`。 */
     'schedule.changed': z.object({}),
     /** 会话产物目录发生变化（`fs.watch` 或操作后，ADR-0059）；界面重新读取 `artifact.list`。 */

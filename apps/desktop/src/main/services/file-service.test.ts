@@ -320,15 +320,15 @@ describe('file service', () => {
   it('resolves bare file names and partial paths through the project file list', async () => {
     const listFiles = vi.fn(async () => [
       'apps/desktop/src/renderer/Icon.tsx',
-      'apps/desktop/src/main/services/auto-fix-service.ts',
-      'packages/tools/src/auto-fix-service.ts',
-      'deep/packages/tools/src/auto-fix-service.ts',
+      'apps/desktop/src/main/services/Widget.tsx',
+      'packages/tools/src/Widget.tsx',
+      'deep/packages/tools/src/Widget.tsx',
     ])
     const { service } = setup({ listFiles })
     const paths = [
       'Icon.tsx',
-      'auto-fix-service.ts',
-      'main/services/auto-fix-service.ts',
+      'Widget.tsx',
+      'main/services/Widget.tsx',
       'missing.ts',
       'C:/outside.ts',
     ]
@@ -337,8 +337,8 @@ describe('file service', () => {
       resolved: {
         'Icon.tsx': 'apps/desktop/src/renderer/Icon.tsx',
         // 同名的取层级最浅的那个。
-        'auto-fix-service.ts': 'packages/tools/src/auto-fix-service.ts',
-        'main/services/auto-fix-service.ts': 'apps/desktop/src/main/services/auto-fix-service.ts',
+        'Widget.tsx': 'packages/tools/src/Widget.tsx',
+        'main/services/Widget.tsx': 'apps/desktop/src/main/services/Widget.tsx',
       },
     })
     // 一次请求只列一遍文件。

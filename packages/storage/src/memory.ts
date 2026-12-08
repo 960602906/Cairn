@@ -30,19 +30,12 @@ import {
   type AgentTeamVersionRecord,
   type AgentVersionRecord,
   type AddRunSnapshotInput,
-  type AutoFixDismissalRecord,
-  type AutoFixJobRecord,
-  type CreateAutoFixJobInput,
-  type CreateWatchInput,
   type CreateScheduledTaskInput,
   type CreateScheduledTaskRunInput,
-  type PullRequestWatchRecord,
   type ScheduledTaskRecord,
   type ScheduledTaskRunRecord,
   type UpdateScheduledTaskInput,
   type UpdateScheduledTaskRunInput,
-  type UpdateAutoFixJobInput,
-  type UpdateWatchInput,
   type ChangeSetFileRecord,
   type ChangeSetRecord,
   type CreateChangeSetInput,
@@ -97,12 +90,6 @@ interface State {
   changeSetFiles: Map<string, Map<string, ChangeSetFileRecord>>
   commands: Map<string, BackgroundCommand>
   commandOutputs: Map<string, BackgroundCommandOutput>
-  watches: Map<string, PullRequestWatchRecord>
-  autoFixJobs: Map<string, AutoFixJobRecord>
-  /** 用户暂停自动修复（持久化：重启后仍然暂停）。 */
-  autoFixPaused: boolean
-  /** 用户主动停止的监视；键为自动修复服务生成的 dismissal key。 */
-  autoFixDismissals: Map<string, AutoFixDismissalRecord>
   scheduledTasks: Map<string, ScheduledTaskRecord>
   scheduledTaskRuns: Map<string, ScheduledTaskRunRecord>
 }
@@ -131,10 +118,6 @@ function cloneState(state: State): State {
     changeSetFiles: new Map([...state.changeSetFiles].map(([id, files]) => [id, new Map(files)])),
     commands: new Map(state.commands),
     commandOutputs: new Map(state.commandOutputs),
-    watches: new Map(state.watches),
-    autoFixJobs: new Map(state.autoFixJobs),
-    autoFixPaused: state.autoFixPaused,
-    autoFixDismissals: new Map(state.autoFixDismissals),
     scheduledTasks: new Map(state.scheduledTasks),
     scheduledTaskRuns: new Map(state.scheduledTaskRuns),
   }
@@ -197,10 +180,6 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
     changeSetFiles: new Map(),
     commands: new Map(),
     commandOutputs: new Map(),
-    watches: new Map(),
-    autoFixJobs: new Map(),
-    autoFixPaused: false,
-    autoFixDismissals: new Map(),
     scheduledTasks: new Map(),
     scheduledTaskRuns: new Map(),
   }
@@ -1217,185 +1196,6 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
       output(commandId) {
         const result = live().commandOutputs.get(commandId)
         return result && copy(result)
-      },
-    },
-
-    autoFix: {
-      paused: () => live().autoFixPaused,
-      setPaused(paused) {
-        live().autoFixPaused = paused
-      },
-      dismissals: {
-        list: () =>
-          [...live().autoFixDismissals.values()]
-            .sort((a, b) => a.dismissedAt - b.dismissedAt || a.key.localeCompare(b.key))
-            .map(copy),
-        has: (key) => live().autoFixDismissals.has(key),
-        add(key) {
-          live().autoFixDismissals.set(key, { key, dismissedAt: now() })
-        },
-        remove(key) {
-          live().autoFixDismissals.delete(key)
-        },
-      },
-      watches: {
-        list: () =>
-          [...live().watches.values()]
-            .sort((a, b) => a.createdAt - b.createdAt || a.watchId.localeCompare(b.watchId))
-            .map(copy),
-        get(watchId) {
-          const record = live().watches.get(watchId)
-          return record && copy(record)
-        },
-        findByPullRequest(repo, prNumber) {
-          const record = [...live().watches.values()].find(
-            (item) => item.repo === repo && item.prNumber === prNumber,
-          )
-          return record && copy(record)
-        },
-        findByBranch(projectPath, branch) {
-          const record = [...live().watches.values()].find(
-            (item) => item.projectPath === projectPath && item.branch === branch,
-          )
-          return record && copy(record)
-        },
-        create(input: CreateWatchInput) {
-          const s = live()
-          const duplicate = [...s.watches.values()].some(
-            (item) =>
-              item.watchId === input.watchId ||
-              (input.prNumber !== undefined &&
-                item.repo === input.repo &&
-                item.prNumber === input.prNumber) ||
-              (input.branch !== undefined &&
-                item.projectPath === input.projectPath &&
-                item.branch === input.branch),
-          )
-          if (duplicate) {
-            throw new StorageError(StorageErrorCode.Conflict, {
-              watchId: input.watchId,
-              repo: input.repo,
-              ...(input.prNumber === undefined ? {} : { prNumber: input.prNumber }),
-              ...(input.branch === undefined ? {} : { branch: input.branch }),
-            })
-          }
-          const record: PullRequestWatchRecord = {
-            ...input,
-            triggers: [...input.triggers],
-            enabled: true,
-            attempts: 0,
-            createdAt: now(),
-          }
-          s.watches.set(record.watchId, record)
-          return copy(record)
-        },
-        update(watchId, patch: UpdateWatchInput) {
-          const s = live()
-          const current = s.watches.get(watchId)
-          if (!current) throw new StorageError(StorageErrorCode.NotFound, { watchId })
-          const { lastSignature, verifyCommand, postMergeSha, triggers, ...rest } = patch
-          const {
-            lastSignature: _previous,
-            verifyCommand: _previousCmd,
-            postMergeSha: _previousPost,
-            ...base
-          } = current
-          const keptCmd =
-            verifyCommand === null ? undefined : (verifyCommand ?? current.verifyCommand)
-          const keptSig =
-            lastSignature === null ? undefined : (lastSignature ?? current.lastSignature)
-          const keptPostMerge =
-            postMergeSha === null ? undefined : (postMergeSha ?? current.postMergeSha)
-          const next: PullRequestWatchRecord = {
-            ...base,
-            ...rest,
-            ...(triggers === undefined ? {} : { triggers: [...triggers] }),
-            ...(keptCmd === undefined ? {} : { verifyCommand: keptCmd }),
-            ...(keptSig === undefined ? {} : { lastSignature: keptSig }),
-            ...(keptPostMerge === undefined ? {} : { postMergeSha: keptPostMerge }),
-          }
-          s.watches.set(watchId, next)
-          return copy(next)
-        },
-        remove(watchId) {
-          const s = live()
-          if (!s.watches.has(watchId)) {
-            throw new StorageError(StorageErrorCode.NotFound, { watchId })
-          }
-          s.watches.delete(watchId)
-          for (const [jobId, job] of s.autoFixJobs) {
-            if (job.watchId === watchId) s.autoFixJobs.delete(jobId)
-          }
-        },
-      },
-      jobs: {
-        create(input: CreateAutoFixJobInput) {
-          const s = live()
-          if (!s.watches.has(input.watchId)) {
-            throw new StorageError(StorageErrorCode.NotFound, { watchId: input.watchId })
-          }
-          if (s.autoFixJobs.has(input.jobId)) {
-            throw new StorageError(StorageErrorCode.Conflict, { jobId: input.jobId })
-          }
-          const at = now()
-          const record: AutoFixJobRecord = { ...input, createdAt: at, updatedAt: at }
-          s.autoFixJobs.set(record.jobId, record)
-          return copy(record)
-        },
-        update(jobId, patch: UpdateAutoFixJobInput) {
-          const s = live()
-          const current = s.autoFixJobs.get(jobId)
-          if (!current) throw new StorageError(StorageErrorCode.NotFound, { jobId })
-          const { detail, ...rest } = patch
-          const { detail: _previous, ...base } = current
-          const next: AutoFixJobRecord = {
-            ...base,
-            ...rest,
-            ...(typeof detail === 'string' ? { detail } : {}),
-            updatedAt: now(),
-          }
-          s.autoFixJobs.set(jobId, next)
-          return copy(next)
-        },
-        get(jobId) {
-          const record = live().autoFixJobs.get(jobId)
-          return record && copy(record)
-        },
-        getBySession(sessionId) {
-          const record = [...live().autoFixJobs.values()]
-            .filter((job) => job.sessionId === sessionId)
-            .sort((a, b) => b.createdAt - a.createdAt)[0]
-          return record && copy(record)
-        },
-        list(options = {}) {
-          return [...live().autoFixJobs.values()]
-            .filter((job) => options.watchId === undefined || job.watchId === options.watchId)
-            .sort((a, b) => b.createdAt - a.createdAt || b.jobId.localeCompare(a.jobId))
-            .slice(0, options.limit ?? 100)
-            .map(copy)
-        },
-        activeForWatch(watchId) {
-          const record = [...live().autoFixJobs.values()]
-            .filter((job) => job.watchId === watchId)
-            .sort((a, b) => b.createdAt - a.createdAt)
-            .find((job) => job.status === 'queued' || job.status === 'running')
-          return record && copy(record)
-        },
-        interruptActive() {
-          const s = live()
-          let count = 0
-          for (const [jobId, job] of s.autoFixJobs) {
-            if (job.status !== 'queued' && job.status !== 'running') continue
-            s.autoFixJobs.set(jobId, {
-              ...job,
-              status: 'failed',
-              detail: 'interrupted',
-              updatedAt: now(),
-            })
-            count++
-          }
-          return count
-        },
       },
     },
 

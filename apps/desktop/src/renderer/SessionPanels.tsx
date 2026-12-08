@@ -14,7 +14,6 @@ import { BackgroundTasksPanel } from './BackgroundTasksPanel.js'
 import { ArtifactsPanel } from './ArtifactsPanel.js'
 import { GitGraphPanel } from './GitGraphPanel.js'
 import { ChangeSetReview, ChangeSetStatusBadge } from './ChangeSetReview.js'
-import { AutoFixPanel } from './AutoFixPanel.js'
 import { DelegationPanel } from './DelegationPanel.js'
 import { GoalPanel } from './GoalPanel.js'
 import { MemoryPanel } from './MemoryPanel.js'
@@ -38,7 +37,6 @@ export type SessionPanel =
   | 'plan'
   | 'goal'
   | 'delegation'
-  | 'autofix'
   | 'memory'
   | 'result'
 /** 文件预览标签的标识：`file:` + 相对项目根的路径。 */
@@ -52,14 +50,7 @@ export interface SessionPanelTarget {
   readonly planId?: string
   readonly changeSetId?: string
   readonly runId?: string
-  /** 自动修复侧栏当前查看的修复会话与任务。 */
-  readonly autoFixSessionId?: string | undefined
-  readonly autoFixJobId?: string | undefined
-  /** 仅监视、尚无修复任务时用于打开等待态面板。 */
-  readonly autoFixWatchId?: string | undefined
-  readonly autoFixRepo?: string | undefined
-  readonly autoFixPrNumber?: number | undefined
-  /** 改动集所属会话（自动修复会话的改动集不在主聊天会话下）。 */
+  /** 改动集所属会话（历史后台会话的改动集不在主聊天会话下）。 */
   readonly changeSetSessionId?: string
   /** 对话列「在侧栏查看」打开的结构化结果。 */
   readonly structuredPayload?: StructuredPayload
@@ -86,11 +77,6 @@ export interface SessionPanelContext {
   readonly selectedChangeSetId: string | undefined
   /** 子 Agent 详情面板当前查看的子运行。 */
   readonly selectedRunId: string | undefined
-  readonly selectedAutoFixSessionId?: string | undefined
-  readonly selectedAutoFixJobId?: string | undefined
-  readonly selectedAutoFixWatchId?: string | undefined
-  readonly selectedAutoFixRepo?: string | undefined
-  readonly selectedAutoFixPrNumber?: number | undefined
   readonly selectedChangeSetSessionId?: string | undefined
   /** 结构化结果详情（审查 / 探索等）。 */
   readonly structuredPayload?: StructuredPayload | undefined
@@ -382,13 +368,6 @@ export const SESSION_PANEL_DEFINITIONS: readonly SessionPanelDefinition[] = [
     label: 'sidePanel.delegation',
     addable: false,
     content: DelegationPanel,
-  },
-  {
-    id: 'autofix',
-    shortLabel: 'sidePanel.autofixShort',
-    label: 'sidePanel.autofix',
-    addable: false,
-    content: AutoFixPanel,
   },
   {
     id: 'result',

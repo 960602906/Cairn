@@ -108,7 +108,6 @@ export function createSessionStore(api: MainApi): SessionStore {
         offApprovals()
         offQuestions()
         offActivity()
-        offAutoFix()
         offSchedule()
         offUpdate()
         offCommands()
@@ -166,9 +165,6 @@ export function createSessionStore(api: MainApi): SessionStore {
   }
   const offActivity = api.on('activity.changed', () => {
     scheduleActivityRefresh()
-  })
-  const offAutoFix = api.on('autofix.changed', () => {
-    void store.getState().refreshAutofix()
   })
   const offSchedule = api.on('schedule.changed', () => {
     void store.getState().refreshSchedule()

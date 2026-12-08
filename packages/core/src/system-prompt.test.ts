@@ -66,19 +66,6 @@ describe('buildSystemPrompt', () => {
     expect(buildSystemPrompt({ tools: true, environment })).not.toContain('# Asking the user')
   })
 
-  it('tells the model to watch non-draft pull requests in the background', () => {
-    const prompt = buildSystemPrompt({ tools: true, pullRequestWatch: true, environment })
-    expect(prompt).toContain('# Pull requests')
-    expect(prompt).toContain('watch_pull_request')
-    expect(prompt).toContain('do not ask first')
-    expect(prompt).toContain('your first action in this session must be watch_pull_request')
-    expect(prompt).toContain('Then stop')
-    expect(prompt).toContain('no gh pr checks')
-    expect(prompt).toContain('already watched')
-    expect(prompt.indexOf('# Pull requests')).toBeLessThan(prompt.indexOf('# Safety'))
-    expect(buildSystemPrompt({ tools: true, environment })).not.toContain('# Pull requests')
-  })
-
   it('documents the session artifacts directory only when it is enabled (ADR-0059)', () => {
     const prompt = buildSystemPrompt({ tools: true, artifacts: true, environment })
     expect(prompt).toContain('# Session artifacts (@artifacts)')

@@ -5,10 +5,10 @@
 
 ## [Unreleased]
 
-### Changed
+### Removed
 
-- 自动修复监视在合并后检查通过、PR 关闭或重试次数用尽时立即回收 `autofix-worktrees/pr-<id>` 工作区，不再等到下次启动才清理；修复会话仍在运行时延后到它空闲后再删。
-  Auto-fix watches now reclaim the `autofix-worktrees/pr-<id>` workspace as soon as the PR passes post-merge checks, is closed, or runs out of attempts instead of waiting for the next launch; cleanup is deferred while the repair session is still running.
+- 自动修复功能整体移除：不再监视 PR/分支、不再自动创建修复会话或 worktree，也不再提供 `git_commit` / `git_push` 等自动推送能力；主进程移除 GitHub/GitLab 服务、活动中心与后台任务里的自动修复入口、相关协议与存储接口，并新增迁移删除 `pull_request_watches`、`auto_fix_jobs`、`auto_fix_state` 与 `auto_fix_dismissals`。历史 auto-fix 会话保留为不可见记录。
+  Auto-fix has been removed: Cairn no longer watches pull requests or branches, creates repair sessions or worktrees, or exposes `git_commit` / `git_push` auto-push tools. The main process drops the GitHub/GitLab services, auto-fix entries in Activity and Background, related protocol/storage APIs, and adds a migration that drops `pull_request_watches`, `auto_fix_jobs`, `auto_fix_state`, and `auto_fix_dismissals`. Historical auto-fix sessions remain as hidden records.
 
 ### Fixed
 

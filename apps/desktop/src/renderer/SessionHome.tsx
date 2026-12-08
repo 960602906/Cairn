@@ -243,10 +243,8 @@ export function SessionHome({
       </span>
     )
 
-  // 自动修复任务也算后台工作（运行中 + 空闲监视 + 已完成）。
-  const backgroundRunning =
-    background.running.length + background.autoFixRunning.length + background.autoFixIdle.length
-  const backgroundFinished = background.finished.length + background.autoFixFinished.length
+  const backgroundRunning = background.running.length
+  const backgroundFinished = background.finished.length
   const backgroundSummary =
     backgroundRunning + backgroundFinished === 0 ? (
       <span className="text-faint">{t('background.empty')}</span>

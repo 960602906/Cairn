@@ -131,12 +131,6 @@ import { createHostApprovalGate } from './approval-gate.js'
 import { createHostQuestionGate } from './question-gate.js'
 import { createHostCheckpoints, type OpenShadowRepo } from './checkpoints.js'
 import { createHostChangeRecorder } from './change-recorder.js'
-import { GIT_COMMIT_TOOL, GIT_PUSH_TOOL, registerAutoFixGitTools } from './git-tools.js'
-import {
-  WATCH_PULL_REQUEST_TOOL,
-  registerAutoFixReadTools,
-  registerPullRequestWatchTool,
-} from './autofix-tools.js'
 import { registerScheduleToolsFromEndpoint } from './schedule-host.js'
 
 export const AgentHostErrorCode = {
@@ -364,11 +358,8 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
     turnQueries.shift()
   }
   /**
-   * 这个宿主是不是自动修复会话（M8-03）：只有 `host.init.autoFix` 存在时为 true。
-   * `git_commit` / `git_push` 只在这里注册，权限守卫再拒绝一次，避免别的会话误用。
+   * 正在执行的已批准计划。下一次 `host.prompt` 会换掉或清掉。
    */
-  let autoFixSession = false
-  /** 正在执行的已批准计划。下一次 `host.prompt` 会换掉或清掉。 */
   let activePlan: ActivePlan | undefined
   /** 当前目标（ADR-0047），只用于逐轮系统提示词；引导不改变它。 */
   let activeGoal: ActiveGoal | undefined
@@ -431,16 +422,6 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       ...DEFAULT_PERMISSION_GUARDS,
       delegationApprovalGuard,
       (request) => rootPathGuard(request),
-      // 自动修复的 Git 工具只在自动修复会话存在；即使将来被错误注册，也不允许在别处执行。
-      (request) =>
-        !autoFixSession &&
-        (request.definition.name === GIT_COMMIT_TOOL || request.definition.name === GIT_PUSH_TOOL)
-          ? {
-              effect: 'deny',
-              reasonCode: PermissionReasonCode.DeniedByRule,
-              reason: 'Git write tools are only available in auto-fix sessions.',
-            }
-          : undefined,
     ]),
   ]
   const permissions = createPermissionEngine({
@@ -521,7 +502,6 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
     initializing = true
     if (init.permissionMode) permissionMode = init.permissionMode
     if (init.permissionRules) permissionRules = init.permissionRules
-    autoFixSession = init.autoFix !== undefined
     /**
      * 计划模式与只读 Agent 强制只读沙箱（M5-04）：权限预设已经拒绝写入类调用，这里是第二层，
      * 不能靠用户把预设改成“自动”而放宽。
@@ -674,23 +654,6 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
           toolSelected(agentDefinition?.tools, definition),
       )
     registerMcpToolsInto(registry, init.mcpTools ?? [])
-    // 自动修复专用（M8-03）：只有主进程明确声明这是自动修复会话时才注册。执行仍由主进程校验。
-    if (hasBuiltinTools && init.autoFix) {
-      registerAutoFixGitTools(registry, {
-        commit: (input) => endpoint.request('host.git.commit', input),
-        push: () => endpoint.request('host.git.push', {}),
-      })
-      registerAutoFixReadTools(registry, {
-        checkLog: (input) => endpoint.request('host.autofix.checkLog', input),
-        comments: () => endpoint.request('host.autofix.comments', {}),
-      })
-    }
-    // 普通会话的自动修复入口：用户同意后，为刚创建的 PR 开启监视。修复会话自身不再开监视。
-    if (hasBuiltinTools && !init.autoFix) {
-      registerPullRequestWatchTool(registry, {
-        watch: (input) => endpoint.request('host.autofix.watch', input),
-      })
-    }
     /** 本轮启用的技能。`prepareTurn` 每轮替换，`load_skill` 按名称读取。 */
     const skillCatalog: SkillCatalogEntry[] = []
     /** 技能目录只读。与 `skillCatalog` 一起每轮更新。 */
@@ -1829,14 +1792,11 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
     const hasToolPipeline = promptHasTools || rememberEnabled || recallEnabled
     // 系统提示词（M1-13b）：基础提示词、用户的自定义说明与环境信息。项目说明每轮再补（M3-02）。
     const askUserDefinition = registry.get(ASK_USER_TOOL)
-    const watchDefinition = registry.get(WATCH_PULL_REQUEST_TOOL)
     const promptBase = {
       tools: promptHasTools,
       artifacts: init.artifactsDir !== undefined,
       userQuestions:
         askUserDefinition !== undefined && toolSelected(agentDefinition?.tools, askUserDefinition),
-      pullRequestWatch:
-        watchDefinition !== undefined && toolSelected(agentDefinition?.tools, watchDefinition),
       environment: {
         os: operatingSystemName(options.platform ?? process.platform),
         ...(promptHasTools && toolEnvironment.shell ? { shell: toolEnvironment.shell } : {}),
@@ -1950,8 +1910,6 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
           systemPrompt: buildSystemPrompt({
             ...promptBase,
             tools: promptBase.tools || mode === 'plan' || executing !== undefined,
-            // 计划轮只读，也不会注册监视工具；说明一起收起来。
-            pullRequestWatch: promptBase.pullRequestWatch && mode === 'normal',
             environment: { ...promptBase.environment, date: localDate(now()) },
             ...(text ? { projectInstructions: text } : {}),
             ...(memory ? { memory } : {}),

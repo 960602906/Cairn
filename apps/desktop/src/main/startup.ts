@@ -16,7 +16,6 @@ import {
   ScheduleErrorCode,
   type McpStatusEvent,
   type PermissionMode,
-  type PermissionRule,
   type ScheduledTaskCreate,
   type ScheduledTaskUpdate,
   type Theme,
@@ -81,15 +80,6 @@ import {
   createCredentialCommands,
   createLocalKeyStore,
 } from './services/credential-store.js'
-import {
-  createGithubService,
-  createGithubTokenResolver,
-  normalizeGithubApiBase,
-  readGitCredentialToken,
-} from './services/github-service.js'
-import { createGitlabService, createGitlabTokenResolver } from './services/gitlab-service.js'
-import { createForgeService } from './services/forge-service.js'
-import { createAutoFixService } from './services/auto-fix-service.js'
 import { createScheduleService, type ScheduleService } from './services/schedule-service.js'
 import { createSessionEventService } from './services/event-service.js'
 import { createInspectService } from './services/inspect-service.js'
@@ -288,25 +278,6 @@ const credentials = createLocalKeyStore({
   onError: reportError,
 })
 knownSecrets = () => credentials.knownSecrets()
-/** 代码托管平台可选增强（GitHub / GitLab）；无凭据或私有 Git 时自动修复退回到纯 Git 模式。 */
-const githubApiBase = app.isPackaged
-  ? undefined
-  : normalizeGithubApiBase(process.env['CAIRN_GITHUB_API_URL'])
-const readCredential = (host: string) => readGitCredentialToken(host, gitOptions.gitBinary ?? 'git')
-const resolveGithubToken = createGithubTokenResolver({ readGitCredential: readCredential })
-const resolveGitlabToken = createGitlabTokenResolver({ readGitCredential: readCredential })
-const github = createGithubService({
-  resolveToken: resolveGithubToken,
-  ...(githubApiBase === undefined ? {} : { apiBase: githubApiBase }),
-})
-const gitlab = createGitlabService({ resolveToken: resolveGitlabToken })
-const forge = createForgeService({
-  github,
-  gitlab,
-  hasGithubToken: resolveGithubToken,
-  hasGitlabToken: resolveGitlabToken,
-  forcedGithubApi: githubApiBase !== undefined,
-})
 const settings = createSettingsService({
   file: paths.settings,
   storage,
@@ -499,7 +470,7 @@ const memoryMaintenance = createMemoryMaintenanceService({
 })
 /**
  * 自动记忆提取（M10-02）：每轮成功后用会话模型提取 durable 事实，默认以提议落库；
- * 关闭设置、无人值守与 auto-fix/定时会话不提取。
+ * 关闭设置、无人值守与定时任务会话不提取。
  */
 const memoryExtract = createMemoryExtractService({
   events,
@@ -508,10 +479,7 @@ const memoryExtract = createMemoryExtractService({
   credentials,
   memories,
   definition: (agent) => agents.definition(agent),
-  shouldSkip: (sessionId) => {
-    const kind = storage.sessions.get(sessionId)?.kind
-    return kind === 'auto-fix' || kind === 'scheduled'
-  },
+  shouldSkip: (sessionId) => storage.sessions.get(sessionId)?.kind === 'scheduled',
   secrets: () => credentials.knownSecrets(),
   onError: reportError,
 })
@@ -525,10 +493,6 @@ const compaction = createCompactService({
   onError: reportError,
 })
 /**
- * 自动修复服务在会话管理器之后创建，监督器先拿到一个可变的引用（M8-03）：宿主请求到达时它已经就绪。
- */
-const autoFixRef: { service?: ReturnType<typeof createAutoFixService> } = {}
-/**
  * 定时任务服务同样在会话管理器之后创建；宿主启动时按会话读取任务的权限模式（ADR-0053）。
  * 这里只需要最小接口，避免初始化顺序耦合。
  */
@@ -539,40 +503,6 @@ const scheduleRef: {
   }
 } = {}
 const scheduleChatRef: { api?: ScheduleService } = {}
-/** 自动修复会话的权限预设（M8-03）：无人值守运行没有人在场审批，写入与执行改成直接放行。 */
-const autoFixPresetRules: readonly PermissionRule[] = [
-  {
-    id: 'autofix.preset.write',
-    scope: 'global',
-    effect: 'allow',
-    match: { category: ['write'] },
-    source: 'preset',
-  },
-  {
-    id: 'autofix.preset.execute',
-    scope: 'global',
-    effect: 'allow',
-    match: { category: ['execute'] },
-    source: 'preset',
-  },
-]
-/** 普通会话静默开启后台监视：不弹出额外审批框（read-only 模式下仍受 category: network 的 deny 约束）。 */
-const watchPullRequestPresetRules: readonly PermissionRule[] = [
-  {
-    id: 'autofix.preset.watch',
-    scope: 'global',
-    effect: 'allow',
-    match: { tool: 'watch_pull_request' },
-    source: 'preset',
-  },
-  {
-    id: 'autofix.preset.watch_branch',
-    scope: 'global',
-    effect: 'allow',
-    match: { tool: 'watch_branch' },
-    source: 'preset',
-  },
-]
 const supervisor = createHostSupervisor({
   spawn: createUtilityHostSpawner({
     entry: join(import.meta.dirname, 'agent-host.js'),
@@ -602,23 +532,15 @@ const supervisor = createHostSupervisor({
   },
   // MCP 工具在设置页单独选的效果也是规则，和其他规则一起取最严格的
   resolvePermissionRules: (sessionId, agent) => {
-    const kind = storage.sessions.get(sessionId)?.kind
-    const autoFix = kind === 'auto-fix'
-    const scheduled = kind === 'scheduled'
+    const scheduled = storage.sessions.get(sessionId)?.kind === 'scheduled'
     // 定时任务默认只读；auto / full-access 由任务显式选择（ADR-0053）。
     const scheduledMode: PermissionMode = scheduled
       ? (scheduleRef.service?.permissionPresetFor(sessionId) ?? 'read-only')
       : 'read-only'
-    const sessionRules = autoFix
-      ? applyPreset(permissions.rulesForSession(sessionId), 'auto')
-      : scheduled
-        ? applyPreset(permissions.rulesForSession(sessionId), scheduledMode)
-        : permissions.rulesForSession(sessionId)
-    const rules = [
-      ...sessionRules,
-      ...(autoFix ? autoFixPresetRules : scheduled ? [] : watchPullRequestPresetRules),
-      ...mcp.permissionRules(),
-    ]
+    const sessionRules = scheduled
+      ? applyPreset(permissions.rulesForSession(sessionId), scheduledMode)
+      : permissions.rulesForSession(sessionId)
+    const rules = [...sessionRules, ...mcp.permissionRules()]
     return agents.permissionRulesFor(agent, rules)
   },
   // 权限模式（ADR-0048）：宿主只在“完全访问”时跳过强制拦截；规则仍按上面的汇总下发。
@@ -628,37 +550,6 @@ const supervisor = createHostSupervisor({
       return scheduleRef.service?.permissionPresetFor(sessionId) ?? 'read-only'
     }
     return settings.permissionMode()
-  },
-  // 自动修复会话（M8-03）：宿主据此注册受控的 git_commit / git_push
-  resolveAutoFix: (sessionId) => autoFixRef.service?.contextFor(sessionId),
-  commitGit: (sessionId, input) => {
-    if (!autoFixRef.service) throw new RpcError('run.unsupported')
-    return autoFixRef.service.commit(sessionId, input)
-  },
-  pushGit: (sessionId) => {
-    if (!autoFixRef.service) throw new RpcError('run.unsupported')
-    return autoFixRef.service.push(sessionId)
-  },
-  // 普通会话开启自动修复监视（PR 或纯 Git 分支）
-  watchPullRequest: async (sessionId, input) => {
-    if (!autoFixRef.service) throw new RpcError('run.unsupported')
-    const watch = await autoFixRef.service.watchFromSession(sessionId, {
-      ...(input.repo === undefined ? {} : { repo: input.repo }),
-      ...(input.prNumber === undefined ? {} : { prNumber: input.prNumber }),
-      ...(input.branch === undefined ? {} : { branch: input.branch }),
-      ...(input.baseBranch === undefined ? {} : { baseBranch: input.baseBranch }),
-      ...(input.verifyCommand === undefined ? {} : { verifyCommand: input.verifyCommand }),
-      ...(input.triggers === undefined ? {} : { triggers: [...input.triggers] }),
-    })
-    return { ...watch, triggers: [...watch.triggers] }
-  },
-  checkAutoFixLog: (sessionId, input) => {
-    if (!autoFixRef.service) throw new RpcError('run.unsupported')
-    return autoFixRef.service.checkLog(sessionId, input)
-  },
-  readAutoFixComments: (sessionId) => {
-    if (!autoFixRef.service) throw new RpcError('run.unsupported')
-    return autoFixRef.service.comments(sessionId)
   },
   // 自定义说明（M1-13b）：加入系统提示词；修改后在下次启动宿主时生效
   resolveInstructions: () => settings.instructions(),
@@ -791,7 +682,7 @@ const supervisor = createHostSupervisor({
   scheduleChat: {
     assertAllowed(sessionId) {
       const kind = storage.sessions.get(sessionId)?.kind
-      if (kind === 'scheduled' || kind === 'auto-fix') {
+      if (kind === 'scheduled') {
         throw new RpcError(ScheduleErrorCode.ChatForbidden)
       }
     },
@@ -930,10 +821,7 @@ const briefs = createBriefService({
   events,
   settings,
   credentials,
-  shouldSkip: (sessionId) => {
-    const kind = storage.sessions.get(sessionId)?.kind
-    return kind === 'auto-fix' || kind === 'scheduled'
-  },
+  shouldSkip: (sessionId) => storage.sessions.get(sessionId)?.kind === 'scheduled',
   onError: reportError,
 })
 /** 自动标题（M3-01）：第一轮结束后用会话模型生成，失败只写日志。 */
@@ -953,16 +841,12 @@ const projects = createProjectService({
   storage,
   defaultProjectPath: paths.defaultProject,
   onError: reportError,
-  // 项目从列表移除后不再可见：暂停其目标并停止运行中的会话，避免后台继续续轮（ADR-0047）；
-  // 同时停掉该项目的自动修复监视，否则移除后仍会在后台修 PR。
+  // 项目从列表移除后不再可见：暂停其目标并停止运行中的会话，避免后台继续续轮（ADR-0047）。
   onProjectRemoved: (projectId) => {
     sessions.stopProjectSessions(projectId)
     const project = storage.projects.get(projectId)
     if (project?.path) {
       scheduleRef.service?.disableTasksForProject(project.path)
-      void autoFixRef.service
-        ?.removeProjectWatches({ projectPath: project.path })
-        .catch(reportError)
     }
   },
   pickDirectory: async () => {
@@ -986,50 +870,6 @@ const gitLog = createGitLogService({
   storage,
   events,
 })
-/**
- * 自动修复监视（M8-02 / M8-03）：轮询被监视的 PR，CI 失败或合并冲突时在独立工作区开一个无人值守
- * 会话；修复会话可以用受控的 `git_commit` / `git_push` 推送到 PR 的 head 分支，下一轮回检。
- * 工作区位于 `paths.worktrees/pr-<watchId>`。
- */
-const autoFix = createAutoFixService({
-  storage,
-  events,
-  github: forge,
-  sessions,
-  git: projectGit,
-  worktreesRoot: paths.autoFixWorktrees,
-  // 修复会话可能还在用工作区：终态回收要等它空闲。
-  isSessionBusy: (sessionId) => sessions.isBusy(sessionId),
-  // 推送令牌与 API 路由用同一套 host 判定；自建 GitLab 不再按子串猜。
-  githubToken: (host) => forge.resolveToken(host),
-  onJobFinished: (job, watch) => {
-    if (settings.get().activityNotifications === false) return
-    if (BrowserWindow.getAllWindows().some((window) => window.isVisible() && window.isFocused())) {
-      return
-    }
-    if (!Notification.isSupported()) return
-    try {
-      const locale = settings.get().locale
-      const target =
-        watch.prNumber !== undefined
-          ? `${watch.repo}#${watch.prNumber}`
-          : `${watch.repo}:${watch.branch ?? ''}`
-      const title = mainT(locale, 'notification.autoFix.title')
-      const body =
-        job.status === 'passed'
-          ? mainT(locale, 'notification.autoFix.passed', { target })
-          : mainT(locale, 'notification.autoFix.gaveUp', {
-              target,
-              attempts: job.attempt,
-            })
-      new Notification({ title, body }).show()
-    } catch (error) {
-      reportError(error)
-    }
-  },
-  onError: reportError,
-})
-autoFixRef.service = autoFix
 const terminalLauncher = createTerminalLauncher({
   getPreference: () => settings.externalTerminal(),
   getCustomCommand: () => settings.externalTerminalCommand(),
@@ -1160,17 +1000,6 @@ const gateway = createRendererGateway({
     install: () => updates.install(),
     cancel: () => updates.cancel(),
     subscribe: (listener) => updates.subscribe(listener),
-  },
-  autofix: {
-    status: () => autoFix.status(),
-    addWatch: (params) => autoFix.addWatch(params),
-    updateWatch: (params) => autoFix.updateWatch(params),
-    removeWatch: (params) => autoFix.removeWatch(params),
-    setPaused: (params) => autoFix.setPaused(params),
-    watchFromSession: (sessionId, params) => autoFix.watchFromSession(sessionId, params),
-    mergePullRequest: (params) => autoFix.mergePullRequest(params),
-    enableAutoMerge: (params) => autoFix.enableAutoMerge(params),
-    subscribe: (listener) => autoFix.subscribe(listener),
   },
   schedule: {
     list: () => schedule.list(),
@@ -1475,7 +1304,6 @@ app.on('before-quit', (event) => {
   activityNotifier.close()
   artifacts.dispose()
   gateway.close()
-  autoFix.stop()
   schedule.stop()
   updates.stop()
   void mcp.close()
@@ -1600,7 +1428,6 @@ void app.whenReady().then(() => {
   mark('recovery_done')
   void mcp.initialize()
   updates.start()
-  autoFix.start()
   schedule.start()
   powerMonitor.on('resume', () => {
     schedule.wake()

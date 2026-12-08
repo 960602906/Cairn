@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { I18nextProvider } from 'react-i18next'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { DelegationView, SessionView } from '@cairn/core'
 import { createI18n } from '@cairn/i18n'
-import type { AutoFixStatus, BackgroundCommand, BackgroundCommandOutput } from '@cairn/protocol'
+import type { BackgroundCommand, BackgroundCommandOutput } from '@cairn/protocol'
 import type { AgentSummary } from '@cairn/protocol'
 import type { MainApi } from './api.js'
 import { createSessionStore } from './session-store.js'
@@ -47,36 +47,6 @@ const delegation: DelegationView = {
   completed: undefined,
 }
 
-const autofix: AutoFixStatus = {
-  paused: false,
-  watches: [
-    {
-      watchId: 'w1',
-      repo: 'owner/repo',
-      prNumber: 7,
-      projectPath: 'C:\\work\\demo',
-      triggers: ['ci'],
-      maxAttempts: 3,
-      enabled: true,
-      attempts: 1,
-      createdAt: 1_000,
-    },
-  ],
-  jobs: [
-    {
-      jobId: 'j1',
-      watchId: 'w1',
-      sessionId: 's1',
-      trigger: 'ci',
-      signature: 'sig',
-      status: 'running',
-      attempt: 1,
-      createdAt: 1_000,
-      updatedAt: 2_000,
-    },
-  ],
-}
-
 const output: BackgroundCommandOutput = {
   command: runningCommand,
   chunks: [{ stream: 'stdout', text: 'bg-tick\n' }],
@@ -86,14 +56,12 @@ const output: BackgroundCommandOutput = {
 function setup({
   view,
   commands = [],
-  autoFix,
   outputs = {},
   agents,
   request = vi.fn(async () => undefined),
 }: {
   view?: SessionView
   commands?: readonly BackgroundCommand[]
-  autoFix?: AutoFixStatus
   outputs?: Record<string, BackgroundCommandOutput>
   agents?: readonly AgentSummary[]
   request?: ReturnType<typeof vi.fn>
@@ -107,7 +75,6 @@ function setup({
     commands,
     commandOutputs: outputs,
     ...(agents === undefined ? {} : { agents }),
-    ...(autoFix === undefined ? {} : { autofix: autoFix }),
   })
   const onOpenPanel = vi.fn()
   render(
@@ -189,173 +156,6 @@ describe('BackgroundTasksPanel', () => {
     expect(running.textContent).not.toContain('编程助手')
   })
 
-  it('shows auto-fix jobs with trigger attempt', () => {
-    setup({ autoFix: autofix })
-    const running = screen.getByRole('region', { name: '进行中' })
-    expect(running.textContent).toContain('owner/repo#7')
-    expect(running.textContent).toContain('第 1/3 次')
-  })
-
-  it('opens the auto-fix side panel instead of switching sessions', async () => {
-    const { onOpenPanel } = setup({
-      view: {
-        info: { projectPath: 'C:\\work\\demo' },
-        delegations: [],
-      } as unknown as SessionView,
-      autoFix: {
-        ...autofix,
-        jobs: [
-          {
-            ...autofix.jobs[0]!,
-            sessionId: 's-autofix',
-          },
-        ],
-      },
-    })
-    await userEvent.click(screen.getByRole('button', { name: /owner\/repo#7/ }))
-    expect(onOpenPanel).toHaveBeenCalledWith(
-      'autofix',
-      expect.objectContaining({
-        autoFixSessionId: 's-autofix',
-        autoFixJobId: 'j1',
-        autoFixWatchId: 'w1',
-        autoFixRepo: 'owner/repo',
-        autoFixPrNumber: 7,
-      }),
-    )
-  })
-
-  it('groups attempts under one PR row', () => {
-    setup({
-      view: {
-        info: { projectPath: 'C:\\work\\demo' },
-        delegations: [],
-      } as unknown as SessionView,
-      autoFix: {
-        ...autofix,
-        jobs: [
-          { ...autofix.jobs[0]!, jobId: 'j2', attempt: 2, status: 'pushed', sessionId: 's2' },
-          { ...autofix.jobs[0]!, jobId: 'j1', attempt: 1, status: 'passed', sessionId: 's1' },
-        ],
-      },
-    })
-    const running = screen.getByRole('region', { name: '进行中' })
-    expect(running.textContent).toContain('最新第 2/3 次')
-    expect(screen.getAllByRole('button', { name: /第 1\/3 次/ }).length).toBeGreaterThan(0)
-  })
-
-  it('opens the watch when the latest attempt has no session yet', async () => {
-    const { onOpenPanel } = setup({
-      view: { info: { projectPath: 'C:\\work\\demo' }, delegations: [] } as unknown as SessionView,
-      autoFix: {
-        paused: false,
-        watches: [autofix.watches[0]!],
-        jobs: [{ ...autofix.jobs[0]!, sessionId: undefined, status: 'queued' }],
-      },
-    })
-    const row = screen.getByRole('article', { name: '自动修复：owner/repo#7' })
-    await userEvent.click(within(row).getAllByRole('button')[0]!)
-    expect(onOpenPanel).toHaveBeenCalledWith(
-      'autofix',
-      expect.objectContaining({
-        autoFixWatchId: 'w1',
-        autoFixRepo: 'owner/repo',
-        autoFixPrNumber: 7,
-      }),
-    )
-  })
-
-  it('uses branch fallback labels and guards rows without a session id', async () => {
-    const user = userEvent.setup()
-    const { onOpenPanel } = setup({
-      view: { info: { projectPath: 'C:\\work\\priv' }, delegations: [] } as unknown as SessionView,
-      autoFix: {
-        paused: false,
-        watches: [
-          {
-            watchId: 'w-git',
-            repo: 'private-repo',
-            branch: 'feat/ssh',
-            forge: 'git',
-            projectPath: 'C:\\work\\priv',
-            triggers: ['conflict'],
-            maxAttempts: 2,
-            enabled: true,
-            attempts: 2,
-            createdAt: 1,
-          },
-        ],
-        jobs: [
-          {
-            jobId: 'j2',
-            watchId: 'w-git',
-            sessionId: 's2',
-            trigger: 'conflict',
-            signature: 'sig',
-            status: 'pushed',
-            attempt: 2,
-            createdAt: 2,
-            updatedAt: 3,
-          },
-          {
-            jobId: 'j1',
-            watchId: 'w-git',
-            sessionId: undefined,
-            trigger: 'conflict',
-            signature: 'sig',
-            status: 'failed',
-            attempt: 1,
-            createdAt: 1,
-            updatedAt: 2,
-          },
-        ],
-      },
-    })
-    const row = screen.getByRole('article', { name: '自动修复：private-repo:feat/ssh' })
-    expect(row).toBeTruthy()
-    const nested = within(row).getByRole('button', { name: /第 1\/2 次/ })
-    expect(nested.hasAttribute('disabled')).toBe(true)
-    // 禁用按钮不会触发用户点击，但程序化事件仍会进入处理函数；守卫必须拦住。
-    fireEvent.click(nested)
-    expect(onOpenPanel).not.toHaveBeenCalled()
-    await user.click(within(row).getAllByRole('button')[0]!)
-    expect(onOpenPanel).toHaveBeenCalledWith(
-      'autofix',
-      expect.objectContaining({
-        autoFixSessionId: 's2',
-        autoFixJobId: 'j2',
-        autoFixWatchId: 'w-git',
-        autoFixRepo: 'private-repo',
-      }),
-    )
-    await user.click(within(row).getByRole('button', { name: /第 2\/2 次 · 已推送/ }))
-    expect(onOpenPanel).toHaveBeenLastCalledWith(
-      'autofix',
-      expect.objectContaining({
-        autoFixSessionId: 's2',
-        autoFixJobId: 'j2',
-      }),
-    )
-  })
-
-  it('collapses nested attempts from the chevron', async () => {
-    const user = userEvent.setup()
-    setup({
-      view: { info: { projectPath: 'C:\\work\\demo' }, delegations: [] } as unknown as SessionView,
-      autoFix: {
-        ...autofix,
-        jobs: [
-          { ...autofix.jobs[0]!, jobId: 'j2', attempt: 2, status: 'pushed', sessionId: 's2' },
-          { ...autofix.jobs[0]!, jobId: 'j1', attempt: 1, status: 'passed', sessionId: 's1' },
-        ],
-      },
-    })
-    await user.click(screen.getByRole('button', { name: '收起各次尝试' }))
-    expect(screen.queryByRole('button', { name: /第 1\/3 次/ })).toBeNull()
-    await user.click(screen.getByRole('button', { name: '展开各次尝试' }))
-    expect(screen.getByRole('button', { name: /第 1\/3 次/ })).toBeTruthy()
-  })
-
   it('expands command output and stops a running command', async () => {
     const request = vi.fn(async (method: string) =>
       method === 'command.output' ? output : undefined,
@@ -365,31 +165,6 @@ describe('BackgroundTasksPanel', () => {
     expect(screen.getByText('bg-tick')).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: '停止' }))
     await waitFor(() => expect(request).toHaveBeenCalledWith('command.stop', { commandId: 'c1' }))
-  })
-
-  it('falls back to the watch id when the PR snapshot is gone', () => {
-    setup({
-      autoFix: {
-        paused: false,
-        watches: [],
-        jobs: [
-          {
-            jobId: 'j2',
-            watchId: 'gone',
-            sessionId: 's1',
-            trigger: 'comment',
-            signature: 'sig',
-            status: 'failed',
-            attempt: 2,
-            createdAt: 1_000,
-            updatedAt: 5_000,
-          },
-        ],
-      },
-    })
-    const finished = screen.getByRole('region', { name: '已完成' })
-    expect(finished.textContent).toContain('gone')
-    expect(finished.textContent).toContain('失败')
   })
 
   it('formats hours and opens completed delegations', async () => {
@@ -475,213 +250,13 @@ describe('BackgroundTasksPanel', () => {
         info: { projectPath: 'C:\\work\\demo' },
         delegations: [],
       } as unknown as SessionView,
-      autoFix: {
-        paused: false,
-        watches: [
-          autofix.watches[0]!,
-          {
-            watchId: 'w-other',
-            repo: 'other/repo',
-            prNumber: 9,
-            projectPath: 'C:\\work\\other',
-            triggers: ['ci'],
-            maxAttempts: 3,
-            enabled: true,
-            attempts: 1,
-            createdAt: 1_000,
-          },
-        ],
-        jobs: [
-          {
-            jobId: 'j-other',
-            watchId: 'w-other',
-            sessionId: 's-other',
-            trigger: 'ci',
-            signature: 'sig',
-            status: 'running',
-            attempt: 1,
-            createdAt: 1_000,
-            updatedAt: 2_000,
-          },
-        ],
-      },
     })
     expect(screen.queryByText('other/repo#9')).toBeNull()
     expect(screen.getByRole('region', { name: '进行中' })).toBeTruthy()
     expect(screen.getByRole('region', { name: '已完成' })).toBeTruthy()
   })
 
-  it('displays pure-git branch watches without a PR number', () => {
-    setup({
-      autoFix: {
-        paused: false,
-        watches: [
-          {
-            watchId: 'w-git',
-            repo: 'private-repo',
-            branch: 'feat/ssh',
-            forge: 'git',
-            projectPath: 'C:\\work\\priv',
-            triggers: ['conflict'],
-            maxAttempts: 3,
-            enabled: true,
-            attempts: 1,
-            createdAt: 1_000,
-          },
-        ],
-        jobs: [
-          {
-            jobId: 'j-git',
-            watchId: 'w-git',
-            sessionId: 's1',
-            trigger: 'conflict',
-            signature: 'sig',
-            status: 'running',
-            attempt: 1,
-            createdAt: 1_000,
-            updatedAt: 2_000,
-          },
-        ],
-      },
-    })
-    expect(screen.getByText('private-repo:feat/ssh')).toBeTruthy()
-  })
-
-  it('opens branch auto-fix watches without session or pr number', async () => {
-    const user = userEvent.setup()
-    const { onOpenPanel } = setup({
-      view: {
-        info: { projectPath: 'C:\\work\\priv' },
-        delegations: [],
-      } as unknown as SessionView,
-      autoFix: {
-        paused: false,
-        watches: [
-          {
-            watchId: 'w-git',
-            repo: 'private-repo',
-            branch: 'feat/ssh',
-            forge: 'git',
-            projectPath: 'C:\\work\\priv',
-            triggers: ['conflict'],
-            maxAttempts: 3,
-            enabled: true,
-            attempts: 0,
-            createdAt: 1_000,
-          },
-        ],
-        jobs: [
-          {
-            jobId: 'j-git',
-            watchId: 'w-git',
-            trigger: 'conflict',
-            signature: 'sig',
-            status: 'queued',
-            attempt: 1,
-            createdAt: 1_000,
-            updatedAt: 2_000,
-          },
-        ],
-      },
-    })
-    await user.click(screen.getByText('private-repo:feat/ssh'))
-    expect(onOpenPanel).toHaveBeenCalledWith('autofix', {
-      autoFixWatchId: 'w-git',
-      autoFixRepo: 'private-repo',
-    })
-  })
-
   it('handles backgroundTaskTitle fallbacks, stderr styling, and multi-item sorting', async () => {
-    expect(
-      backgroundTaskTitle({
-        key: 'k1',
-        kind: 'autofix',
-        running: false,
-        startedAt: 1,
-        endedAt: undefined,
-        durationMs: undefined,
-        delegation: undefined,
-        command: undefined,
-        watch: {
-          watchId: 'w',
-          repo: 'org/app',
-          forge: 'git',
-          projectPath: '/repo',
-          triggers: ['conflict'],
-          maxAttempts: 3,
-          enabled: true,
-          attempts: 0,
-          createdAt: 1,
-        },
-        job: {
-          jobId: 'j',
-          watchId: 'w',
-          trigger: 'conflict',
-          signature: 's',
-          status: 'passed',
-          attempt: 1,
-          createdAt: 1,
-          updatedAt: 2,
-        },
-      }),
-    ).toBe('org/app:')
-    // PR 号存在时用 `repo#number`；监视快照没了就退回任务记录的 watchId。
-    expect(
-      backgroundTaskTitle({
-        key: 'k3',
-        kind: 'autofix',
-        running: false,
-        startedAt: 1,
-        endedAt: 2,
-        durationMs: undefined,
-        delegation: undefined,
-        command: undefined,
-        watch: {
-          watchId: 'w',
-          repo: 'org/app',
-          prNumber: 7,
-          projectPath: '/repo',
-          triggers: ['ci'],
-          maxAttempts: 3,
-          enabled: true,
-          attempts: 1,
-          createdAt: 1,
-        },
-        job: {
-          jobId: 'j',
-          watchId: 'w',
-          trigger: 'ci',
-          signature: 's',
-          status: 'passed',
-          attempt: 1,
-          createdAt: 1,
-          updatedAt: 2,
-        },
-      }),
-    ).toBe('org/app#7')
-    expect(
-      backgroundTaskTitle({
-        key: 'k4',
-        kind: 'autofix',
-        running: false,
-        startedAt: 1,
-        endedAt: 2,
-        durationMs: undefined,
-        delegation: undefined,
-        command: undefined,
-        watch: undefined,
-        job: {
-          jobId: 'j',
-          watchId: 'gone',
-          trigger: 'ci',
-          signature: 's',
-          status: 'failed',
-          attempt: 1,
-          createdAt: 1,
-          updatedAt: 2,
-        },
-      }),
-    ).toBe('gone')
     expect(
       backgroundTaskTitle({
         key: 'k2',
@@ -692,8 +267,6 @@ describe('BackgroundTasksPanel', () => {
         durationMs: undefined,
         delegation: undefined,
         command: undefined,
-        watch: undefined,
-        job: undefined,
       }),
     ).toBe('')
 
@@ -720,34 +293,5 @@ describe('BackgroundTasksPanel', () => {
     })
     await userEvent.click(screen.getAllByRole('button', { name: '查看输出' })[0]!)
     expect(screen.getByText('err-line').className).toContain('text-danger')
-  })
-
-  it('handles auto-fix group rows whose watch was removed', async () => {
-    const { onOpenPanel } = setup({
-      view: { info: { projectPath: undefined }, delegations: [] } as unknown as SessionView,
-      autoFix: {
-        paused: false,
-        watches: [],
-        jobs: [
-          {
-            jobId: 'j-with-session',
-            watchId: 'w-orphan',
-            sessionId: 's1',
-            trigger: 'ci',
-            signature: 'sig',
-            status: 'running',
-            attempt: 1,
-            createdAt: 1,
-            updatedAt: 2,
-          },
-        ],
-      },
-    })
-    const row = screen.getByRole('article', { name: '自动修复：w-orphan' })
-    await userEvent.click(within(row).getAllByRole('button')[0]!)
-    expect(onOpenPanel).toHaveBeenCalledWith('autofix', {
-      autoFixSessionId: 's1',
-      autoFixJobId: 'j-with-session',
-    })
   })
 })

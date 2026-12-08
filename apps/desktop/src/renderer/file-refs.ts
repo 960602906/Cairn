@@ -1,5 +1,5 @@
 /**
- * 助手正文里的文件引用：`AutofixSettings.tsx`、`src/renderer/app.tsx:12`、`logo.png`。
+ * 助手正文里的文件引用：`SettingsPanel.tsx`、`src/renderer/app.tsx:12`、`logo.png`。
  *
  * 只负责“看起来像文件”的识别（纯函数，不动文字）；是否真的存在由主进程确认
  * （`fs.exists`，裸文件名按项目文件列表解析），确认后才在界面里变成可点的路径。

@@ -42,7 +42,7 @@ export interface BriefServiceOptions {
   readonly credentials: Pick<CredentialProvider, 'resolve'>
   /** 测试用：替换一次性补全（默认按需加载 `runtime-pi` 的 `complete`）。 */
   readonly complete?: CompleteFn
-  /** 跳过不需要生成要点的后台会话（如 `auto-fix`）。 */
+  /** 跳过不需要生成要点的后台会话（如定时任务）。 */
   readonly shouldSkip?: (sessionId: string) => boolean
   readonly now?: () => number
   readonly onError?: (error: unknown) => void

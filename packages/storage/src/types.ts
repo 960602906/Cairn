@@ -6,7 +6,6 @@
  */
 import type {
   AgentDefinitionRef,
-  AutoFixForge,
   ChangeSetFileKind,
   ChangeSetFileStatus,
   ChangeSetStatus,
@@ -127,7 +126,7 @@ export interface SessionRecord {
   readonly archived: boolean
   /** 置顶：在列表里排到同组最前（桌面手感）。 */
   readonly pinned: boolean
-  /** 普通会话、遗留试运行、自动修复或定时任务会话。 */
+  /** 普通会话、遗留试运行、历史自动修复或定时任务会话。 */
   readonly kind: SessionKind
   /** 遗留试运行引用的 Agent；普通会话没有。 */
   readonly trialAgentId?: string
@@ -164,7 +163,7 @@ export interface ListSessionsOptions {
   readonly includeArchived?: boolean
   /** 默认排除遗留试运行会话；仅兼容读取旧数据时显式包含。 */
   readonly includeTrial?: boolean
-  /** 默认排除后台自动修复会话；只在内部恢复与项目清理时显式包含。 */
+  /** 默认排除历史自动修复会话；仅兼容读取旧数据时显式包含。 */
   readonly includeAutoFix?: boolean
 }
 
@@ -836,166 +835,6 @@ export interface ChangeSetStore {
   setFileStatus(changeSetId: string, path: string, status: ChangeSetFileStatus): ChangeSetFileRecord
 }
 
-// ---------- 自动修复监视（M8-02） ----------
-
-export type AutoFixTrigger = 'ci' | 'conflict' | 'comment'
-
-export type AutoFixJobStatus =
-  | 'queued'
-  | 'running'
-  /** 已推送到 PR 的 head 分支，等待新一轮检查。 */
-  | 'pushed'
-  /** 推送后的检查通过。 */
-  | 'passed'
-  | 'failed'
-  | 'gave_up'
-  | 'cancelled'
-
-export interface PullRequestWatchRecord {
-  readonly watchId: string
-  /** `owner/name`、GitLab 分组路径或仓库名。 */
-  readonly repo: string
-  readonly prNumber?: number
-  /** 纯 Git 分支监视的目标分支名（或 PR 监视缓存的 head 分支）。 */
-  readonly branch?: string
-  /** 合并冲突检测的基准分支（默认 `main` 或 `origin/HEAD`）。 */
-  readonly baseBranch?: string
-  /** 纯 Git 模式下的本地验证命令。 */
-  readonly verifyCommand?: string
-  readonly forge?: AutoFixForge
-  readonly remoteHost?: string
-  /** 本地仓库路径；监视工作区从这里取提交。 */
-  readonly projectPath: string
-  readonly triggers: readonly AutoFixTrigger[]
-  readonly maxAttempts: number
-  readonly enabled: boolean
-  /** 已经开始的修复次数。 */
-  readonly attempts: number
-  readonly lastSignature?: string
-  /** 已经处理过的最新评审意见 id；省略表示还没建立基线（只处理之后的新意见，M8-04）。 */
-  readonly lastCommentId?: number
-  readonly lastEvaluatedAt?: number
-  /** PR 已合并后：继续在基准分支上监视该 merge commit 的 CI。 */
-  readonly postMergeSha?: string
-  readonly createdAt: number
-}
-
-/** 用户主动停止的监视：后台自动发现按这个键跳过。 */
-export interface AutoFixDismissalRecord {
-  readonly key: string
-  readonly dismissedAt: number
-}
-
-export interface CreateWatchInput {
-  readonly watchId: string
-  readonly repo: string
-  readonly prNumber?: number
-  readonly branch?: string
-  readonly baseBranch?: string
-  readonly verifyCommand?: string
-  readonly forge?: AutoFixForge
-  readonly remoteHost?: string
-  readonly projectPath: string
-  readonly triggers: readonly AutoFixTrigger[]
-  readonly maxAttempts: number
-}
-
-export interface UpdateWatchInput {
-  readonly prNumber?: number
-  readonly branch?: string
-  readonly baseBranch?: string
-  /** `null` 清除本地验证命令。 */
-  readonly verifyCommand?: string | null
-  readonly forge?: AutoFixForge
-  readonly remoteHost?: string
-  readonly enabled?: boolean
-  readonly triggers?: readonly AutoFixTrigger[]
-  readonly maxAttempts?: number
-  readonly attempts?: number
-  /** `null` 清除记录（例如手动重新评估）。 */
-  readonly lastSignature?: string | null
-  /** 已处理过的最新评审意见 id（M8-04）。 */
-  readonly lastCommentId?: number
-  readonly lastEvaluatedAt?: number
-  /** 设置监视为“合并后回检”模式；`null` 清除。 */
-  readonly postMergeSha?: string | null
-}
-
-export interface AutoFixJobRecord {
-  readonly jobId: string
-  readonly watchId: string
-  readonly sessionId?: string
-  readonly trigger: AutoFixTrigger
-  readonly signature: string
-  readonly status: AutoFixJobStatus
-  /** 第几次修复，从 1 开始。 */
-  readonly attempt: number
-  readonly detail?: string
-  readonly createdAt: number
-  readonly updatedAt: number
-}
-
-export interface CreateAutoFixJobInput {
-  readonly jobId: string
-  readonly watchId: string
-  readonly trigger: AutoFixTrigger
-  readonly signature: string
-  readonly status: AutoFixJobStatus
-  readonly attempt: number
-  readonly sessionId?: string
-}
-
-export interface UpdateAutoFixJobInput {
-  readonly status?: AutoFixJobStatus
-  readonly sessionId?: string
-  /** `null` 清除说明。 */
-  readonly detail?: string | null
-}
-
-export interface AutoFixStore {
-  /** 用户是否暂停了全部监视；持久化，重启后保持。 */
-  paused(): boolean
-  setPaused(paused: boolean): void
-  /**
-   * 用户主动停止的监视（PR 或分支）：后台自动发现不能把它们再加回来。
-   * 键由自动修复服务生成，例如 `pull:owner/name#12`、`branch:/path\0feature/x`。
-   */
-  readonly dismissals: {
-    list(): AutoFixDismissalRecord[]
-    has(key: string): boolean
-    /** 重复添加时刷新时间。 */
-    add(key: string): void
-    remove(key: string): void
-  }
-  readonly watches: {
-    /** 按创建顺序。 */
-    list(): PullRequestWatchRecord[]
-    get(watchId: string): PullRequestWatchRecord | undefined
-    findByPullRequest(repo: string, prNumber: number): PullRequestWatchRecord | undefined
-    findByBranch(projectPath: string, branch: string): PullRequestWatchRecord | undefined
-    /** id、`(repo, prNumber)` 或 `(projectPath, branch)` 重复时报 `storage.conflict`。 */
-    create(input: CreateWatchInput): PullRequestWatchRecord
-    /** 不存在时报 `storage.not_found`。 */
-    update(watchId: string, patch: UpdateWatchInput): PullRequestWatchRecord
-    /** 同时删除该监视的任务记录；不存在时报 `storage.not_found`。 */
-    remove(watchId: string): void
-  }
-  readonly jobs: {
-    create(input: CreateAutoFixJobInput): AutoFixJobRecord
-    /** 不存在时报 `storage.not_found`。 */
-    update(jobId: string, patch: UpdateAutoFixJobInput): AutoFixJobRecord
-    get(jobId: string): AutoFixJobRecord | undefined
-    /** 会话对应的任务（自动修复会话一个会话只有一个任务）。 */
-    getBySession(sessionId: string): AutoFixJobRecord | undefined
-    /** 新的在前；`watchId` 省略时返回全部。 */
-    list(options?: { readonly watchId?: string; readonly limit?: number }): AutoFixJobRecord[]
-    /** 该监视排队或运行中的任务（每个监视最多一个）。 */
-    activeForWatch(watchId: string): AutoFixJobRecord | undefined
-    /** 应用启动时把上次遗留的排队/运行中任务标记为失败，返回处理的数量。 */
-    interruptActive(): number
-  }
-}
-
 // ---------- 定时任务（ADR-0053） ----------
 
 export type ScheduledTaskStatus =
@@ -1147,8 +986,6 @@ export interface Storage {
   readonly runSnapshots: RunSnapshotStore
   readonly changeSets: ChangeSetStore
   readonly commands: BackgroundCommandStore
-  /** 自动修复监视与任务（M8-02）。 */
-  readonly autoFix: AutoFixStore
   /** 定时任务与运行记录（ADR-0053）。 */
   readonly scheduledTasks: ScheduledTaskStore
   /** 在一个事务中执行 `fn`；抛错时其中的所有写入回滚，错误原样抛出。可以嵌套。 */

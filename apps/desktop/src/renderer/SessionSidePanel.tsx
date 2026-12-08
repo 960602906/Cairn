@@ -64,11 +64,6 @@ export function SessionSidePanel({
   selectedPlanId,
   selectedChangeSetId,
   selectedRunId,
-  selectedAutoFixSessionId,
-  selectedAutoFixJobId,
-  selectedAutoFixWatchId,
-  selectedAutoFixRepo,
-  selectedAutoFixPrNumber,
   selectedChangeSetSessionId,
   structuredPayload,
   onSelectChangeSet,
@@ -97,11 +92,6 @@ export function SessionSidePanel({
   readonly selectedChangeSetId?: string | undefined
   /** 子 Agent 详情面板当前查看的子运行。 */
   readonly selectedRunId?: string | undefined
-  readonly selectedAutoFixSessionId?: string | undefined
-  readonly selectedAutoFixJobId?: string | undefined
-  readonly selectedAutoFixWatchId?: string | undefined
-  readonly selectedAutoFixRepo?: string | undefined
-  readonly selectedAutoFixPrNumber?: number | undefined
   readonly selectedChangeSetSessionId?: string | undefined
   /** 对话列打开的结构化结果详情。 */
   readonly structuredPayload?: StructuredPayload | undefined
@@ -508,11 +498,6 @@ export function SessionSidePanel({
               selectedPlanId={selectedPlanId}
               selectedChangeSetId={selectedChangeSetId}
               selectedRunId={selectedRunId}
-              selectedAutoFixSessionId={selectedAutoFixSessionId}
-              selectedAutoFixJobId={selectedAutoFixJobId}
-              selectedAutoFixWatchId={selectedAutoFixWatchId}
-              selectedAutoFixRepo={selectedAutoFixRepo}
-              selectedAutoFixPrNumber={selectedAutoFixPrNumber}
               selectedChangeSetSessionId={selectedChangeSetSessionId}
               structuredPayload={structuredPayload}
               onOpenPanel={onOpenPanel}
@@ -556,11 +541,6 @@ export function SessionSidePanel({
                 selectedPlanId={selectedPlanId}
                 selectedChangeSetId={selectedChangeSetId}
                 selectedRunId={selectedRunId}
-                selectedAutoFixSessionId={selectedAutoFixSessionId}
-                selectedAutoFixJobId={selectedAutoFixJobId}
-                selectedAutoFixWatchId={selectedAutoFixWatchId}
-                selectedAutoFixRepo={selectedAutoFixRepo}
-                selectedAutoFixPrNumber={selectedAutoFixPrNumber}
                 selectedChangeSetSessionId={selectedChangeSetSessionId}
                 structuredPayload={structuredPayload}
                 onOpenPanel={onOpenPanel}

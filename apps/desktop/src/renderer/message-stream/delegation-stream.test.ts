@@ -1,13 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { createSessionView, type LiveMessageView, type SessionView } from '@cairn/core'
-import type { AutoFixStatus } from '@cairn/protocol'
-import { WATCH_PULL_REQUEST_TOOL_NAME } from '../auto-fix-handoff.js'
 import {
   approvalsAwaitingForStream,
   isDelegationStream,
   liveMessagesForStream,
   showMainSessionStreamChrome,
-  streamAutoFixHandoffs,
 } from './delegation-stream.js'
 
 describe('delegation stream invariants', () => {
@@ -15,7 +12,7 @@ describe('delegation stream invariants', () => {
     toolCallId: 'tc-watch',
     runId: 'r-root',
     turnId: 't-root',
-    name: WATCH_PULL_REQUEST_TOOL_NAME,
+    name: 'read_file',
     input: { repo: 'o/r', prNumber: 421 },
     status: 'completed' as const,
     requestedAt: 1,
@@ -45,7 +42,7 @@ describe('delegation stream invariants', () => {
         seq: 1,
         ts: 1,
         content: [{ type: 'text' as const, text: 'watching' }],
-        toolCalls: [{ id: 'tc-watch', name: WATCH_PULL_REQUEST_TOOL_NAME, input: watchTool.input }],
+        toolCalls: [{ id: 'tc-watch', name: 'read_file', input: watchTool.input }],
         model: { providerId: 'p', modelId: 'm' },
       },
       {
@@ -66,37 +63,6 @@ describe('delegation stream invariants', () => {
     expect(isDelegationStream('')).toBe(true)
     expect(showMainSessionStreamChrome(undefined)).toBe(true)
     expect(showMainSessionStreamChrome('r-child')).toBe(false)
-  })
-
-  it('drops auto-fix handoffs from the delegation panel', () => {
-    const autofix = {
-      paused: false,
-      watches: [
-        {
-          watchId: 'w1',
-          repo: 'o/r',
-          prNumber: 421,
-          projectPath: '/w',
-          triggers: ['ci'],
-          maxAttempts: 3,
-          enabled: true,
-          attempts: 0,
-          createdAt: 1,
-        },
-      ],
-      jobs: [],
-    } satisfies AutoFixStatus
-    expect(streamAutoFixHandoffs(view, autofix, undefined)).toHaveLength(1)
-    expect(streamAutoFixHandoffs(view, autofix, 'r-child')).toEqual([])
-    expect(streamAutoFixHandoffs(view, autofix, '')).toEqual([])
-  })
-
-  it('returns no handoffs without a session view', () => {
-    expect(
-      streamAutoFixHandoffs(undefined, { paused: false, watches: [], jobs: [] }, undefined),
-    ).toEqual([])
-    expect(showMainSessionStreamChrome(undefined)).toBe(true)
-    expect(liveMessagesForStream([], 'r-child')).toEqual([])
   })
 
   it('scopes live messages and approvals to the child run', () => {

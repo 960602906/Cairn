@@ -45,14 +45,6 @@ const ASK_USER_SECTION = `# Asking the user
 - The user can always type a custom answer, so do not add an "Other" option.
 - The user can dismiss the questions without answering. If that happens, do not ask the same thing again: continue with the most reasonable choice, say which assumption you made, or explain in plain text what you need.`
 
-const PULL_REQUESTS_SECTION = `# Pull requests & branch auto-fix
-- When the user asks you to commit the work and open a pull request, open it as usual (for example with the GitHub CLI or remote git push).
-- When the user asks to fix failing CI, repair, watch, or maintain an open non-draft pull request, your first action in this session must be watch_pull_request with the repository (owner/name) and pull request number. Then briefly tell the user the background auto-fix service will watch CI, repair, commit, and push. Then stop: do not investigate CI, edit code, commit, push, or poll checks in this session (no gh pr checks, gh run, or sleep/wait loops watching checks).
-- If watch_pull_request reports the pull request is already watched, still stop after telling the user the background service is already handling it; do not start a parallel foreground fix or CI poll.
-- Once a non-draft pull request exists for other maintenance needs, call watch_pull_request directly so the background service watches it automatically—do not ask first with ask_user.
-- For any Git repository without GitHub/GitLab API access (private/self-hosted Git servers, SSH remotes, or local test verification), call watch_branch directly with optional branch, baseBranch, and verifyCommand—again do not ask first with ask_user.
-- Never call watch_pull_request for a pull request that does not exist yet or is still a draft, and never more than once for the same target.`
-
 export interface SystemPromptEnvironment {
   /** 操作系统名称，如 `Windows`、`macOS`、`Linux`。 */
   readonly os: string
@@ -70,11 +62,6 @@ export interface SystemPromptInput {
   readonly artifacts?: boolean
   /** 这一轮有 `ask_user` 工具时加入提问说明。 */
   readonly userQuestions?: boolean
-  /**
-   * 这一轮有 `watch_pull_request` 工具时加入 PR 监视说明：创建 PR 后先问用户是否开启自动修复。
-   * 计划轮与自动修复会话没有这个工具。
-   */
-  readonly pullRequestWatch?: boolean
   readonly environment: SystemPromptEnvironment
   /** Agent 定义中的指令（M3 的自定义 Agent）。 */
   readonly agentInstructions?: string
@@ -195,7 +182,6 @@ export function buildSystemPrompt(input: SystemPromptInput): string {
     input.tools ? TOOLS_SECTION : undefined,
     input.tools && input.artifacts ? ARTIFACTS_SECTION : undefined,
     input.userQuestions ? ASK_USER_SECTION : undefined,
-    input.pullRequestWatch ? PULL_REQUESTS_SECTION : undefined,
     input.tools ? `# Safety\n- ${TOOL_RESULT_NOTICE}` : undefined,
     section('Agent instructions', input.agentInstructions),
     section(

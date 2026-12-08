@@ -2,22 +2,9 @@
  * 子 Agent（委派）面板的消息流契约：只展示该 child run 自己的对话，不泄漏主会话的卡片与状态。
  */
 import type { LiveMessageView, SessionView } from '@cairn/core'
-import type { AutoFixStatus } from '@cairn/protocol'
-import { sessionAutoFixHandoffs, type SessionAutoFixHandoff } from '../auto-fix-handoff.js'
-import { NONE } from './model.js'
 
 export function isDelegationStream(scopedRunId: string | undefined): scopedRunId is string {
   return scopedRunId !== undefined
-}
-
-/** 主会话的自动修复交接卡不能出现在子 Agent 面板。 */
-export function streamAutoFixHandoffs(
-  view: SessionView | undefined,
-  autofix: AutoFixStatus | undefined,
-  scopedRunId: string | undefined,
-): readonly SessionAutoFixHandoff[] {
-  if (isDelegationStream(scopedRunId) || view === undefined) return NONE
-  return sessionAutoFixHandoffs(view, autofix)
 }
 
 /** 主会话的待审批只高亮子运行自己的工具调用。 */

@@ -35,10 +35,6 @@ export type WorkspaceActionKeys =
   | 'openProject'
   | 'updateProject'
   | 'removeProject'
-  | 'refreshAutofix'
-  | 'setAutoFixPaused'
-  | 'updateAutoFixWatch'
-  | 'removeAutoFixWatch'
   | 'refreshActivity'
   | 'refreshCommands'
   | 'loadCommandOutput'
@@ -341,29 +337,6 @@ export function createWorkspaceSlice({ api, set, get, run }: SliceContext): {
         }
         return undefined
       }
-    },
-
-    async refreshAutofix() {
-      const result = await run(() => api.request('autofix.status', {}))
-      if (result) set({ autofix: result })
-    },
-
-    async setAutoFixPaused(paused) {
-      const result = await run(() => api.request('autofix.pause', { paused }))
-      if (result) set({ autofix: result })
-      return result
-    },
-
-    async updateAutoFixWatch(params) {
-      const result = await run(() => api.request('autofix.watch.update', params))
-      if (result) set({ autofix: result })
-      return result
-    },
-
-    async removeAutoFixWatch(watchId) {
-      const result = await run(() => api.request('autofix.watch.remove', { watchId }))
-      if (result) set({ autofix: result })
-      return result
     },
 
     async refreshActivity(options) {
