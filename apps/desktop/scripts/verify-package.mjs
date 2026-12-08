@@ -472,7 +472,7 @@ export async function verifyPackage({
   if (target === 'mac') {
     for (const artifactArch of ['arm64', 'x64']) {
       for (const ext of ['dmg', 'zip']) {
-        const file = path.join(outputDir, `Cairn-${version}-${artifactArch}.${ext}`)
+        const file = path.join(outputDir, `Cairn-${version}-mac-${artifactArch}.${ext}`)
         const checksum = `${file}.sha256`
         if (!existsSync(file)) {
           problems.push(`missing macOS ${ext}: ${file}`)
@@ -491,7 +491,7 @@ export async function verifyPackage({
   }
   if (target === 'linux') {
     for (const ext of ['AppImage', 'deb']) {
-      const file = path.join(outputDir, `Cairn-${version}-x64.${ext}`)
+      const file = path.join(outputDir, `Cairn-${version}-linux-x64.${ext}`)
       const checksum = `${file}.sha256`
       if (!existsSync(file)) {
         problems.push(`missing Linux ${ext}: ${file}`)
@@ -508,7 +508,10 @@ export async function verifyPackage({
     }
   }
   if (target === 'nsis') {
-    const installer = path.join(outputDir, `Cairn-${String(manifest.version)}-x64-setup.exe`)
+    const installer = path.join(
+      outputDir,
+      `Cairn-${String(manifest.version)}-windows-x64-setup.exe`,
+    )
     for (const { file, label } of [
       { file: installer, label: 'NSIS installer' },
       { file: `${installer}.blockmap`, label: 'NSIS blockmap' },

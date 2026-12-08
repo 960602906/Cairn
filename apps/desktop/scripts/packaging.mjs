@@ -552,7 +552,7 @@ export function writeChecksum(file) {
  */
 export function macArtifacts(files, version) {
   const required = ['arm64', 'x64'].flatMap((arch) =>
-    ['dmg', 'zip'].map((ext) => `Cairn-${version}-${arch}.${ext}`),
+    ['dmg', 'zip'].map((ext) => `Cairn-${version}-mac-${arch}.${ext}`),
   )
   const present = required.filter((name) => files.includes(name))
   return { missing: required.filter((name) => !present.includes(name)), present }
@@ -565,7 +565,7 @@ export function macArtifacts(files, version) {
  * @returns {{ missing: string[]; present: string[] }}
  */
 export function linuxArtifacts(files, version) {
-  const required = ['AppImage', 'deb'].map((ext) => `Cairn-${version}-x64.${ext}`)
+  const required = ['AppImage', 'deb'].map((ext) => `Cairn-${version}-linux-x64.${ext}`)
   const present = required.filter((name) => files.includes(name))
   return { missing: required.filter((name) => !present.includes(name)), present }
 }
@@ -627,7 +627,7 @@ export async function main({
   build({ target, desktopRoot, stageDir, outputDir, platform })
   const version = String(staged.manifest['version'])
   if (target === 'nsis') {
-    const installer = path.join(outputDir, `Cairn-${version}-x64-setup.exe`)
+    const installer = path.join(outputDir, `Cairn-${version}-windows-x64-setup.exe`)
     if (!existsSync(installer)) throw new Error(`NSIS installer was not created: ${installer}`)
     writeChecksum(installer)
   }

@@ -803,7 +803,7 @@ describe('verifyPackage', () => {
 
   it('validates NSIS artifacts and their checksum', async () => {
     const app = await fixture()
-    const installer = path.join(app.outputDir, 'Cairn-0.1.0-x64-setup.exe')
+    const installer = path.join(app.outputDir, 'Cairn-0.1.0-windows-x64-setup.exe')
     write(installer, 'installer')
     write(`${installer}.blockmap`, 'blockmap')
     write(`${installer}.sha256`, 'bad  installer\n')
@@ -820,7 +820,7 @@ describe('verifyPackage', () => {
     expect(invalid).toContain('NSIS checksum does not match the installer')
 
     const hash = createHash('sha256').update('installer').digest('hex')
-    write(`${installer}.sha256`, `${hash}  Cairn-0.1.0-x64-setup.exe\n`)
+    write(`${installer}.sha256`, `${hash}  Cairn-0.1.0-windows-x64-setup.exe\n`)
     const tooSmall = await verifyPackage({
       desktopRoot: app.desktopRoot,
       outputDir: app.outputDir,
@@ -916,7 +916,7 @@ describe('verifyPackage', () => {
   it('verifies Linux AppImage and deb checksums', async () => {
     const app = await linuxFixture()
     const files = ['AppImage', 'deb'].map((ext) =>
-      path.join(app.outputDir, `Cairn-0.1.0-x64.${ext}`),
+      path.join(app.outputDir, `Cairn-0.1.0-linux-x64.${ext}`),
     )
     for (const file of files) {
       write(file, path.basename(file))
@@ -936,14 +936,14 @@ describe('verifyPackage', () => {
       })
     await expect(verify()).resolves.toEqual([])
 
-    write(`${files[1]}.sha256`, 'deadbeef  Cairn-0.1.0-x64.deb\n')
+    write(`${files[1]}.sha256`, 'deadbeef  Cairn-0.1.0-linux-x64.deb\n')
     await expect(verify()).resolves.toContain(
-      'Linux deb checksum does not match: Cairn-0.1.0-x64.deb',
+      'Linux deb checksum does not match: Cairn-0.1.0-linux-x64.deb',
     )
     rmSync(`${files[0]}.sha256`)
     await expect(verify()).resolves.toContain(`missing Linux AppImage checksum: ${files[0]}.sha256`)
     await expect(verify(10_000)).resolves.toContain(
-      'Linux AppImage is unexpectedly small: Cairn-0.1.0-x64.AppImage',
+      'Linux AppImage is unexpectedly small: Cairn-0.1.0-linux-x64.AppImage',
     )
   })
 
@@ -987,8 +987,8 @@ describe('verifyPackage', () => {
     })
     expect(problems).toEqual(
       expect.arrayContaining([
-        `missing Linux AppImage: ${path.join(app.outputDir, 'Cairn-0.1.0-x64.AppImage')}`,
-        `missing Linux deb: ${path.join(app.outputDir, 'Cairn-0.1.0-x64.deb')}`,
+        `missing Linux AppImage: ${path.join(app.outputDir, 'Cairn-0.1.0-linux-x64.AppImage')}`,
+        `missing Linux deb: ${path.join(app.outputDir, 'Cairn-0.1.0-linux-x64.deb')}`,
       ]),
     )
   })
@@ -1021,8 +1021,8 @@ describe('verifyPackage', () => {
     })
     expect(problems).toEqual(
       expect.arrayContaining([
-        `missing macOS dmg: ${path.join(app.outputDir, 'Cairn-0.1.0-arm64.dmg')}`,
-        `missing macOS zip: ${path.join(app.outputDir, 'Cairn-0.1.0-arm64.zip')}`,
+        `missing macOS dmg: ${path.join(app.outputDir, 'Cairn-0.1.0-mac-arm64.dmg')}`,
+        `missing macOS zip: ${path.join(app.outputDir, 'Cairn-0.1.0-mac-arm64.zip')}`,
       ]),
     )
   })
@@ -1030,7 +1030,7 @@ describe('verifyPackage', () => {
   it('verifies macOS DMG and ZIP checksums and minimum size', async () => {
     const app = await macFixture()
     const files = ['arm64', 'x64'].flatMap((arch) =>
-      ['dmg', 'zip'].map((ext) => path.join(app.outputDir, `Cairn-0.1.0-${arch}.${ext}`)),
+      ['dmg', 'zip'].map((ext) => path.join(app.outputDir, `Cairn-0.1.0-mac-${arch}.${ext}`)),
     )
     for (const file of files) {
       write(file, path.basename(file))

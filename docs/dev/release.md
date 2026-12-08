@@ -18,8 +18,8 @@
 
 | 文件 | Windows | macOS | Linux |
 |---|---|---|---|
-| 安装包 | `Cairn-<version>-x64-setup.exe` | `Cairn-<version>-{arm64,x64}.dmg` | `Cairn-<version>-x64.deb` |
-| 更新载体 | 同一安装包 | `Cairn-<version>-{arm64,x64}.zip` | `Cairn-<version>-x64.AppImage` |
+| 安装包 | `Cairn-<version>-windows-x64-setup.exe` | `Cairn-<version>-mac-{arm64,x64}.dmg` | `Cairn-<version>-linux-x64.deb` |
+| 更新载体 | 同一安装包 | `Cairn-<version>-mac-{arm64,x64}.zip` | `Cairn-<version>-linux-x64.AppImage` |
 | blockmap | `.exe.blockmap` | `.zip.blockmap` | 无 |
 | 更新元数据 | `latest.yml` / `beta.yml` | `latest-mac.yml` / `beta-mac.yml` | `latest-linux.yml` / `beta-linux.yml` |
 
@@ -249,7 +249,7 @@ pnpm package:mac
 pnpm package:verify -- --mac
 ```
 
-产物位于 `apps/desktop/dist/`：`Cairn-<version>-{arm64,x64}.{dmg,zip}` 与各自的
+产物位于 `apps/desktop/dist/`：`Cairn-<version>-mac-{arm64,x64}.{dmg,zip}` 与各自的
 `.sha256`。默认 `CAIRN_MAC_SIGN_MODE=adhoc`：electron-builder 用 `identity: "-"`
 重新签名 `.app`，让 bundle 签名封存打包后写入的 Resources。**这一步不能省略**：
 只把 `identity` 设为 `null` 会保留 Electron 自带的 linker 签名，`codesign --verify`
@@ -322,8 +322,8 @@ pnpm package:linux
 pnpm package:verify -- --linux
 ```
 
-产物位于 `apps/desktop/dist/`：`Cairn-<version>-x64.AppImage` 与
-`Cairn-<version>-x64.deb`，以及各自的 `.sha256`。`verify-package` 会检查
+产物位于 `apps/desktop/dist/`：`Cairn-<version>-linux-x64.AppImage` 与
+`Cairn-<version>-linux-x64.deb`，以及各自的 `.sha256`。`verify-package` 会检查
 `linux-unpacked/cairn`、asar、skills、`out/bin/rg`、`linux-x64.node` 与两个安装包。
 deb 使用 electron-builder 的默认运行库依赖（含 `libsecret-1-0`、`libnss3`、`libxss1`）。
 
@@ -399,7 +399,7 @@ macOS runner 上，冒烟前会创建一个空的临时钥匙串并设为搜索�
 同一个 macOS job 产出 arm64 与 x64。staging 保留
 `better-sqlite3/prebuilds/darwin-{arm64,x64}.node`，避免 x64 应用加载 arm64 原生模块；
 koffi 只用于 Windows Job Object，macOS/Linux 不会加载。`mac.artifactName` 固定为
-`Cairn-${version}-${arch}.${ext}`，ZIP 不再带 `-mac` 后缀。
+`Cairn-${version}-mac-${arch}.${ext}`，ZIP 不再带 electron-builder 默认的 `-mac` 后缀。
 
 ### 12.5 未验证
 

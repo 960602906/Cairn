@@ -68,13 +68,13 @@ nsis:
   createStartMenuShortcut: true
   deleteAppDataOnUninstall: false
   runAfterFinish: true
-  artifactName: Cairn-${version}-${arch}-setup.${ext}
+  artifactName: Cairn-${version}-windows-${arch}-setup.${ext}
 
 mac:
   icon: build/icons/icon.icns
   category: public.app-category.developer-tools
   # DMG 与 ZIP 都使用同一命名规则；ZIP 的默认名会带 `-mac` 后缀，与发布脚本和更新元数据不一致。
-  artifactName: Cairn-${version}-${arch}.${ext}
+  artifactName: Cairn-${version}-mac-${arch}.${ext}
   # 分架构构建：Apple Silicon 与 Intel 各自一个 DMG / ZIP（更新用）。
   target:
     - target: dmg
@@ -98,7 +98,7 @@ mac:
   notarize: false
 
 dmg:
-  artifactName: Cairn-${version}-${arch}.${ext}
+  artifactName: Cairn-${version}-mac-${arch}.${ext}
   title: ${productName} ${version}
   window:
     width: 540
@@ -127,14 +127,14 @@ linux:
         - x64
   # Linux 目标的 `${arch}` 会被展开成发行版惯用名（AppImage 为 x86_64、deb 为 amd64），
   # 与发布脚本、校验和与更新元数据约定的 `x64` 不一致；因此各目标显式写死命名。
-  artifactName: Cairn-${version}-x64.${ext}
+  artifactName: Cairn-${version}-linux-x64.${ext}
   maintainer: Cairn contributors <960602906@qq.com>
 
 appImage:
-  artifactName: Cairn-${version}-x64.${ext}
+  artifactName: Cairn-${version}-linux-x64.${ext}
 
 deb:
-  artifactName: Cairn-${version}-x64.${ext}
+  artifactName: Cairn-${version}-linux-x64.${ext}
   # electron-builder 的默认依赖已含 libsecret-1-0（凭据存储）、libnss3 等运行库；
   # 这里显式声明，避免以后默认值变化时静默丢依赖。
   depends:

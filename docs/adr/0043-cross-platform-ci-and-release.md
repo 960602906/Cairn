@@ -48,8 +48,10 @@ DMG/ZIP 与 Linux AppImage/deb 的打包脚本，但还没有：
 - **macOS 双架构保留两份 better-sqlite3 预编译。** 同一个 macOS job 产出 arm64 与 x64
   应用；staging 只保留 `darwin-arm64.node` 与 `darwin-x64.node`，避免 x64 应用加载 arm64
   原生模块。koffi 只用于 Windows Job Object，macOS/Linux 不会加载它。
-- **产物命名固定。** `mac.artifactName` 显式设为 `Cairn-${version}-${arch}.${ext}`，
-  避免 electron-builder 给 ZIP 默认加 `-mac` 后缀而与校验脚本、更新元数据不一致。
+- **产物命名固定并带操作系统。** `nsis` / `mac` / `linux` 的 `artifactName` 分别为
+  `Cairn-${version}-windows-${arch}-setup.${ext}`、`Cairn-${version}-mac-${arch}.${ext}`、
+  `Cairn-${version}-linux-x64.${ext}`：避免 electron-builder 给 ZIP 默认加 `-mac` 后缀，
+  也让三平台产物在同一个发布页里凭文件名即可区分系统。
 
 ## 备选方案
 
@@ -93,3 +95,12 @@ DMG/ZIP 与 Linux AppImage/deb 的打包脚本，但还没有：
 真实标签发布、macOS Developer ID 签名/公证、Windows 签名降级路径、三平台更新下载与
 `latest*.yml` 在客户端生效，都需要配置 secrets、证书与更新源后在真实 runner/真机上执行。
 本 ADR 只记录流水线结构与单元测试证据；没有这些外部条件时，相关结论保持“未验证”。
+
+## 修订：产物文件名带上操作系统（2026-12-08）
+
+- 发布资产统一改为 `Cairn-<version>-windows-x64-setup.exe`、
+  `Cairn-<version>-mac-{arm64,x64}.{dmg,zip}`、`Cairn-<version>-linux-x64.{AppImage,deb}`。
+  此前 Windows 与 Linux 的文件名只有架构、没有系统，三平台资产放在同一个 GitHub Release
+  时难以辨认；ADR-0041 与 ADR-0042 中的产物文件名以本节为准。
+- electron-builder、`packaging.mjs`、`verify-package.mjs`、`smoke-installed.mjs` 与
+  `release-artifacts.mjs` 的命名同步更新；更新元数据仍按平台命名，内容自动指向新文件名。

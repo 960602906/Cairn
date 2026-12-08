@@ -16,12 +16,12 @@
 
 ## 2. 下载与校验
 
-1. 只从发布者公布的下载页或更新源获取 `Cairn-<version>-x64-setup.exe`。
+1. 只从发布者公布的下载页或更新源获取 `Cairn-<version>-windows-x64-setup.exe`。
 2. 下载 `SHA256SUMS` 或对应的 `.sha256` 文件。
 3. 在 PowerShell 中校验：
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\Cairn-0.1.0-x64-setup.exe
+Get-FileHash -Algorithm SHA256 .\Cairn-0.1.0-windows-x64-setup.exe
 Get-Content .\SHA256SUMS
 ```
 
@@ -91,7 +91,7 @@ Get-Content .\SHA256SUMS
 NSIS 支持按用户静默安装与卸载：
 
 ```powershell
-.\Cairn-0.1.0-x64-setup.exe /S /D=C:\Temp\Cairn
+.\Cairn-0.1.0-windows-x64-setup.exe /S /D=C:\Temp\Cairn
 & 'C:\Temp\Cairn\Uninstall Cairn.exe' /S /currentuser
 ```
 
@@ -105,10 +105,10 @@ NSIS 支持按用户静默安装与卸载：
 
 - 支持 macOS 13 Ventura 或更新版本，arm64（Apple Silicon）与 x64（Intel）分别发布；
   不要混用架构。
-- 下载 `Cairn-<version>-<arch>.dmg` 与对应的 `.sha256`，在终端校验：
+- 下载 `Cairn-<version>-mac-<arch>.dmg` 与对应的 `.sha256`，在终端校验：
 
 ```bash
-shasum -a 256 -c Cairn-0.1.0-arm64.dmg.sha256
+shasum -a 256 -c Cairn-0.1.0-mac-arm64.dmg.sha256
 ```
 
 - 打开 DMG，把 Cairn 拖入“应用程序”。beta 使用 ad-hoc 签名（未公证），首次启动时
@@ -117,7 +117,7 @@ shasum -a 256 -c Cairn-0.1.0-arm64.dmg.sha256
   如果提示“已损坏”，说明包签名异常而不是正常的未公证提示，先校验 SHA-256 并重新下载。
 - 用户数据位于 `~/Library/Application Support/Cairn`（开发版为 `Cairn-dev`），目录结构与
   Windows 相同；代理与模型配置、会话、检查点和凭据都在这里。
-- 更新使用同架构的 `Cairn-<version>-<arch>.zip`，由应用内更新流程下载并校验；DMG 只用于
+- 更新使用同架构的 `Cairn-<version>-mac-<arch>.zip`，由应用内更新流程下载并校验；DMG 只用于
   首次安装。
 - 卸载：退出 Cairn，把应用从“应用程序”移到废纸篓；用户数据不会自动删除。需要彻底清理时，
   在确认已备份项目与会话后手动删除 `~/Library/Application Support/Cairn`。
@@ -129,23 +129,23 @@ shasum -a 256 -c Cairn-0.1.0-arm64.dmg.sha256
 > 版本；自动更新通道与发布流水线属于 M6-07。
 
 - 支持 x64 Linux，以 Ubuntu LTS 为基线；其他发行版 best-effort，arm64 与 32 位不在本轮。
-- 下载 `Cairn-<version>-x64.AppImage` 或 `Cairn-<version>-x64.deb` 及对应的 `.sha256`，
+- 下载 `Cairn-<version>-linux-x64.AppImage` 或 `Cairn-<version>-linux-x64.deb` 及对应的 `.sha256`，
   校验后再运行：
 
 ```bash
-sha256sum -c Cairn-0.1.0-x64.AppImage.sha256
-sha256sum -c Cairn-0.1.0-x64.deb.sha256
+sha256sum -c Cairn-0.1.0-linux-x64.AppImage.sha256
+sha256sum -c Cairn-0.1.0-linux-x64.deb.sha256
 ```
 
 - **AppImage（免安装）**：
 
 ```bash
-chmod +x Cairn-0.1.0-x64.AppImage
-./Cairn-0.1.0-x64.AppImage
+chmod +x Cairn-0.1.0-linux-x64.AppImage
+./Cairn-0.1.0-linux-x64.AppImage
 ```
 
   如果系统禁用了非特权用户命名空间，AppImage 可能无法启动 Chromium 沙箱。此时可临时用
-  `./Cairn-0.1.0-x64.AppImage --no-sandbox` 排障；这只会关闭 Chromium 渲染进程沙箱，不影响
+  `./Cairn-0.1.0-linux-x64.AppImage --no-sandbox` 排障；这只会关闭 Chromium 渲染进程沙箱，不影响
   Cairn 的命令沙箱（随包 `cairn-linux-sandbox`，基于 Landlock + seccomp，内核 5.19+，ADR-0054；
   旧内核不可用时失败关闭并标注“未沙箱化”）。优先修复系统的用户命名空间配置，而不是长期关闭
   Chromium 沙箱。
@@ -153,7 +153,7 @@ chmod +x Cairn-0.1.0-x64.AppImage
 - **deb（系统安装）**：
 
 ```bash
-sudo apt install ./Cairn-0.1.0-x64.deb
+sudo apt install ./Cairn-0.1.0-linux-x64.deb
 ```
 
   安装后可从应用菜单或命令行 `cairn` 启动。卸载使用 `sudo apt remove cairn`，卸载会保留

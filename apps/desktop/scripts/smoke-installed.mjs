@@ -57,7 +57,7 @@ export function installerPath({
 } = {}) {
   return path.join(
     outputDir ?? path.join(desktopRoot, 'dist'),
-    `${PRODUCT_NAME}-${version}-x64-setup.exe`,
+    `${PRODUCT_NAME}-${version}-windows-x64-setup.exe`,
   )
 }
 

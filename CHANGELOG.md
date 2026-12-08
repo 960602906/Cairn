@@ -5,10 +5,19 @@
 
 ## [Unreleased]
 
+## [0.1.17] - 2026-12-08
+
 ### Added
 
 - 右侧工作台新增内嵌 PTY 终端（ADR-0063）：可在工作台首页或「+」菜单打开交互式 Shell，支持真实 TTY 颜色、自适应尺寸、切换标签保持运行、切换会话重连回放，并持续标注「用户终端 · 未沙箱化」。
   Added an embedded PTY terminal in the right workbench (ADR-0063): open an interactive shell from the workbench home or the `+` menu with full TTY colors, auto-fit resizing, background persistence across tab/session switches, and a persistent "User terminal · Unsandboxed" badge.
+
+### Changed
+
+- 发布产物文件名带上操作系统：Windows 为 `Cairn-<version>-windows-x64-setup.exe`，macOS 为 `Cairn-<version>-mac-{arm64,x64}.{dmg,zip}`，Linux 为 `Cairn-<version>-linux-x64.{AppImage,deb}`，同一发布页里的三平台安装包可直接区分。
+  Release artifact file names now include the operating system: `Cairn-<version>-windows-x64-setup.exe` on Windows, `Cairn-<version>-mac-{arm64,x64}.{dmg,zip}` on macOS, and `Cairn-<version>-linux-x64.{AppImage,deb}` on Linux, so the three platforms are distinguishable on one release page.
+- 设置页「记忆」重新规划：顶部展示已生效、已钉选、待确认与覆盖项目指标及 6 KB 注入预算；记忆库与提取策略分为两个视图，并支持按范围、项目、状态与关键词筛选，以及按注入优先级、最近更新或命中次数排序。
+  The Memory settings page is redesigned: the overview shows active, pinned, proposed, and covered-project metrics plus the 6 KB injection budget; the memory library and extraction policy are split into two views, with filtering by scope, project, status, and keyword and sorting by injection priority, recency, or hit count.
 
 ### Removed
 
