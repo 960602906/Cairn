@@ -151,11 +151,11 @@ export function macSignatureTargets({ distDir, version }) {
     })
     targets.push({
       label: `${arch} DMG`,
-      required: path.join(distDir, `Cairn-${version}-${arch}.dmg`),
+      required: path.join(distDir, `Cairn-${version}-mac-${arch}.dmg`),
     })
     targets.push({
       label: `${arch} ZIP`,
-      required: path.join(distDir, `Cairn-${version}-${arch}.zip`),
+      required: path.join(distDir, `Cairn-${version}-mac-${arch}.zip`),
     })
   }
   return targets

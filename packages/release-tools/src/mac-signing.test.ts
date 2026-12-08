@@ -182,11 +182,11 @@ describe('macSignatureTargets', () => {
     ])
     expect(targets.map((target) => target.required)).toEqual([
       path.join('/dist/mac-arm64/Cairn.app'),
-      path.join('/dist/Cairn-0.1.0-arm64.dmg'),
-      path.join('/dist/Cairn-0.1.0-arm64.zip'),
+      path.join('/dist/Cairn-0.1.0-mac-arm64.dmg'),
+      path.join('/dist/Cairn-0.1.0-mac-arm64.zip'),
       path.join('/dist/mac/Cairn.app'),
-      path.join('/dist/Cairn-0.1.0-x64.dmg'),
-      path.join('/dist/Cairn-0.1.0-x64.zip'),
+      path.join('/dist/Cairn-0.1.0-mac-x64.dmg'),
+      path.join('/dist/Cairn-0.1.0-mac-x64.zip'),
     ])
   })
 })
@@ -197,7 +197,7 @@ describe('verifyMacSignature', () => {
     required: '/dist/mac-arm64/Cairn.app',
     app: '/dist/mac-arm64/Cairn.app',
   }
-  const dmg = { label: 'arm64 DMG', required: '/dist/Cairn-0.1.0-arm64.dmg' }
+  const dmg = { label: 'arm64 DMG', required: '/dist/Cairn-0.1.0-mac-arm64.dmg' }
 
   it('only runs on macOS', () => {
     expect(
@@ -215,7 +215,7 @@ describe('verifyMacSignature', () => {
         platform: 'darwin',
         exists: () => false,
       }),
-    ).toEqual(['missing signed artifact: /dist/Cairn-0.1.0-arm64.dmg'])
+    ).toEqual(['missing signed artifact: /dist/Cairn-0.1.0-mac-arm64.dmg'])
     expect(runner).not.toHaveBeenCalled()
   })
 
@@ -346,7 +346,7 @@ describe('verifyMacSignature', () => {
     const zipRunner = runnerFor({ xcrun: { status: 65, output: 'no ticket' } })
     expect(
       verifyMacSignature({
-        target: { label: 'arm64 ZIP', required: '/dist/Cairn-0.1.0-arm64.zip' },
+        target: { label: 'arm64 ZIP', required: '/dist/Cairn-0.1.0-mac-arm64.zip' },
         notarized: true,
         runner: zipRunner,
         platform: 'darwin',

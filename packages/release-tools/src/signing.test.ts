@@ -365,7 +365,7 @@ describe('release signature targets', () => {
     const dist = path.join(root, 'dist')
     const installed = path.join(root, 'installed')
     for (const file of [
-      path.join(dist, 'Cairn-0.1.1-x64-setup.exe'),
+      path.join(dist, 'Cairn-0.1.1-windows-x64-setup.exe'),
       path.join(dist, 'win-unpacked/Cairn.exe'),
       path.join(installed, 'Cairn.exe'),
       path.join(installed, 'Uninstall Cairn.exe'),
@@ -436,7 +436,7 @@ describe('CLI', () => {
     const dist = temporaryDirectory()
     mkdirSync(path.join(dist, 'win-unpacked'), { recursive: true })
     for (const file of [
-      path.join(dist, 'Cairn-0.1.1-x64-setup.exe'),
+      path.join(dist, 'Cairn-0.1.1-windows-x64-setup.exe'),
       path.join(dist, 'win-unpacked/Cairn.exe'),
     ]) {
       writeFileSync(file, 'binary')

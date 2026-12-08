@@ -447,16 +447,32 @@ describe('TerminalPanel', () => {
     resolveInfo({ available: true, shell: '/bin/zsh' })
     await Promise.resolve()
 
-    // container 宽高为 0 时不触发 fit；fit 抛错时安全忽略
     const { request } = installMockApi({})
     const view2 = renderPanel()
-    await screen.findByText('zsh')
-    for (const cb of mockTerminalState.resizeCallbacks) cb()
     const container = screen.getByLabelText('交互式终端')
+    // 先设置尺寸，让 ready 后的激活 effect 在所有平台都确定地发送一次基准 resize
     Object.defineProperty(container, 'clientWidth', { configurable: true, value: 640 })
     Object.defineProperty(container, 'clientHeight', { configurable: true, value: 360 })
+    await screen.findByText('zsh')
+    await waitFor(() => {
+      expect(request).toHaveBeenCalledWith('terminal.resize', {
+        terminalId: 'term-1',
+        cols: 80,
+        rows: 24,
+      })
+    })
+    request.mockClear()
+
+    // container 宽高为 0 时不触发 fit，也不发送 resize
+    Object.defineProperty(container, 'clientWidth', { configurable: true, value: 0 })
+    Object.defineProperty(container, 'clientHeight', { configurable: true, value: 0 })
+    for (const cb of mockTerminalState.resizeCallbacks) cb()
+    await new Promise((resolve) => setTimeout(resolve, 140))
+    expect(request).not.toHaveBeenCalledWith('terminal.resize', expect.anything())
 
     // 相同尺寸再次触发不会重复发送 resize
+    Object.defineProperty(container, 'clientWidth', { configurable: true, value: 640 })
+    Object.defineProperty(container, 'clientHeight', { configurable: true, value: 360 })
     const term = mockTerminalState.instances.at(-1)!
     term.cols = 80
     term.rows = 24
