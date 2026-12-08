@@ -62,6 +62,7 @@ const makeStore = (
   projects: readonly { projectId: string; name: string; path: string; createdAt: number }[] = [],
   settings: Settings = { locale: 'zh-CN', providers: [] },
   updateSettings = vi.fn(async () => true),
+  respondMemory = vi.fn(async () => true),
 ) =>
   createStore<Record<string, unknown>>(() => ({
     listMemories,
@@ -69,6 +70,7 @@ const makeStore = (
     updateMemory: vi.fn(async () => true),
     deleteMemory: vi.fn(async () => true),
     pinMemory: vi.fn(async () => true),
+    respondMemory,
     projects,
     settings,
     updateSettings,
@@ -91,7 +93,7 @@ describe('MemorySettings（M7-04）', () => {
     expect(screen.getByRole('region', { name: '本项目' })).toBeTruthy()
     expect(screen.getByRole('region', { name: '所有项目' })).toBeTruthy()
     expect(screen.getByText('本会话先跑单测')).toBeTruthy()
-    expect(screen.getByText('待确认')).toBeTruthy()
+    expect(screen.getAllByText('待确认').length).toBeGreaterThan(0)
   })
 
   it('搜索只留下匹配的条目', async () => {
@@ -193,6 +195,8 @@ describe('MemorySettings（M7-04）', () => {
   it('可以开关从对话生成与敏感个人属性（M10-02）', async () => {
     const updateSettings = vi.fn(async () => true)
     wrap(<MemorySettings />, makeStore(undefined, undefined, [], undefined, updateSettings))
+    await screen.findByText('提交信息用中文')
+    await userEvent.click(screen.getByRole('radio', { name: '提取与策略' }))
     const generate = await screen.findByRole('switch', { name: '从对话生成记忆' })
     expect(generate.getAttribute('aria-checked')).toBe('true')
     await userEvent.click(generate)
@@ -214,11 +218,40 @@ describe('MemorySettings（M7-04）', () => {
         allowSensitiveMemory: true,
       }),
     )
+    await screen.findByText('提交信息用中文')
+    await userEvent.click(screen.getByRole('radio', { name: '提取与策略' }))
     expect(
       (await screen.findByRole('switch', { name: '从对话生成记忆' })).getAttribute('aria-checked'),
     ).toBe('false')
     expect(
       screen.getByRole('switch', { name: '允许敏感个人属性' }).getAttribute('aria-checked'),
     ).toBe('true')
+  })
+
+  it('支持按范围、状态筛选，以及一键通过待确认记忆', async () => {
+    const respondMemory = vi.fn(async () => true)
+    wrap(
+      <MemorySettings />,
+      makeStore(
+        undefined,
+        undefined,
+        [{ projectId: 'p1', name: 'Cairn', path: '/work/cairn', createdAt: 1 }],
+        undefined,
+        undefined,
+        respondMemory,
+      ),
+    )
+    await screen.findByText('提交信息用中文')
+    // 项目徽章正常显示（除下拉选项外，卡片内也有项目名）
+    expect(screen.getAllByText('Cairn').length).toBeGreaterThan(1)
+
+    // 点击“只看待确认”筛选
+    await userEvent.click(screen.getByRole('button', { name: '只看待确认' }))
+    expect(screen.queryByText('回复用英文')).toBeNull()
+    expect(screen.getByText('提交信息用中文')).toBeTruthy()
+
+    // 一键全部通过
+    await userEvent.click(screen.getByRole('button', { name: '全部通过' }))
+    await waitFor(() => expect(respondMemory).toHaveBeenCalledWith('p1m', 'accept', undefined))
   })
 })

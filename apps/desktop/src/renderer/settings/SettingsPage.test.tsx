@@ -552,6 +552,7 @@ describe('SettingsPage', () => {
 
     const nav = screen.getByRole('navigation', { name: '设置分类' })
     await userEvent.click(within(nav).getByRole('button', { name: /^记忆/ }))
+    await userEvent.click(await screen.findByRole('radio', { name: '提取与策略' }))
     expect(await screen.findByRole('switch', { name: '允许 Agent 自动记忆' })).toBeTruthy()
 
     await userEvent.click(within(nav).getByRole('button', { name: /^通用与外观/ }))
