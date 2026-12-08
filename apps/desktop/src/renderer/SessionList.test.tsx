@@ -266,6 +266,11 @@ describe('SessionList', () => {
 
     input = await rename()
     await userEvent.clear(input)
+    await userEvent.type(input, '   {Enter}')
+    expect(request.mock.calls.some(([m]) => m === 'session.rename')).toBe(false)
+
+    input = await rename()
+    await userEvent.clear(input)
     await userEvent.type(input, '新标题{Enter}')
     await waitFor(() =>
       expect(request).toHaveBeenCalledWith('session.rename', { sessionId: 's1', title: '新标题' }),
