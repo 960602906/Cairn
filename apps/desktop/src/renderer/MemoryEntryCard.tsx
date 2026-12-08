@@ -20,12 +20,15 @@ const COLLAPSED_LINES = 4
 export function MemoryEntryCard({
   entry,
   editable = false,
+  projectName,
   sessionId,
   onChanged,
 }: {
   readonly entry: MemoryEntry
   /** 允许编辑正文；会话信息面板里只允许删除。 */
   readonly editable?: boolean
+  /** 设置页展示多项目记忆时附带项目名。 */
+  readonly projectName?: string | undefined
   /** 删除时附带会话 id，让该会话里的提议卡片一起消失。 */
   readonly sessionId?: string
   readonly onChanged?: (() => void) | undefined
@@ -138,11 +141,16 @@ export function MemoryEntryCard({
       }
     >
       <MemorySpine scope={entry.scope} className="absolute top-3.5 bottom-3.5 left-0" />
-      <header className="flex min-h-5 items-center gap-2">
+      <header className="flex min-h-5 flex-wrap items-center gap-2">
         <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] text-muted">
           <MemorySpine scope={entry.scope} className="h-3 w-[2px]" />
           {t(`memory.scope.${entry.scope}`)}
         </span>
+        {projectName && (
+          <span className="inline-flex shrink-0 items-center rounded-[5px] bg-sunk px-1.5 py-0.5 text-[11px] text-fg2 shadow-hair">
+            {projectName}
+          </span>
+        )}
         {entry.pinned && (
           <span className="inline-flex shrink-0 items-center gap-1 rounded-[5px] bg-accent-soft px-1.5 py-0.5 text-[10px] text-accent">
             <Pin aria-hidden className="size-2.5" />
