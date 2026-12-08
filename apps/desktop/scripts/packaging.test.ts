@@ -602,6 +602,25 @@ describe('pruneStagedDependencies', () => {
     expect(readdirSync(prebuilds).sort()).toEqual(['darwin-arm64.node', 'darwin-x64.node'])
   })
 
+  it('prunes unrelated node-pty prebuilds and ensures spawn-helper is executable on Unix', () => {
+    const directory = temporaryDirectory()
+    const ptyPrebuilds = path.join(directory, 'node_modules/node-pty/prebuilds')
+    write(path.join(ptyPrebuilds, 'darwin-arm64/pty.node'))
+    write(path.join(ptyPrebuilds, 'darwin-arm64/spawn-helper'))
+    write(path.join(ptyPrebuilds, 'darwin-x64/pty.node'))
+    write(path.join(ptyPrebuilds, 'win32-x64/pty.node'))
+
+    const result = pruneStagedDependencies({
+      stageDir: directory,
+      platform: 'darwin',
+      arch: 'arm64',
+    })
+    expect(result.removed).toContain('node-pty/prebuilds/win32-x64')
+    expect(existsSync(path.join(ptyPrebuilds, 'win32-x64'))).toBe(false)
+    expect(existsSync(path.join(ptyPrebuilds, 'darwin-arm64/spawn-helper'))).toBe(true)
+    expect(existsSync(path.join(ptyPrebuilds, 'darwin-x64/pty.node'))).toBe(true)
+  })
+
   it('is a no-op when optional native directories do not exist', () => {
     const directory = temporaryDirectory()
     expect(

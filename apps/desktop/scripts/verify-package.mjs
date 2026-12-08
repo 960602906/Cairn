@@ -367,6 +367,7 @@ export async function verifyPackage({
       label: 'better-sqlite3 native module',
       pattern: new RegExp(`^${sqlitePrebuild.replaceAll('.', '\\.')}$`, 'i'),
     },
+    { label: 'node-pty native module', pattern: /^pty\.node$/i },
     { label: 'koffi native module', pattern: /\.node$/i },
   ]) {
     const roots =
@@ -374,12 +375,26 @@ export async function verifyPackage({
         ? [path.join(unpacked, 'out/bin')]
         : label === 'better-sqlite3 native module'
           ? [path.join(unpacked, 'node_modules/better-sqlite3')]
-          : [
-              path.join(unpacked, 'node_modules/@koromix'),
-              path.join(unpacked, 'node_modules/koffi'),
-            ]
+          : label === 'node-pty native module'
+            ? [path.join(unpacked, 'node_modules/node-pty')]
+            : [
+                path.join(unpacked, 'node_modules/@koromix'),
+                path.join(unpacked, 'node_modules/koffi'),
+              ]
     const files = roots.flatMap((root) => findFiles(root, pattern))
     if (files.length === 0) problems.push(`asarUnpack is missing ${label}`)
+  }
+  if (platform !== 'win32') {
+    const ptyHelpers = findFiles(path.join(unpacked, 'node_modules/node-pty'), /^spawn-helper$/)
+    if (ptyHelpers.length === 0) {
+      problems.push('asarUnpack is missing node-pty spawn-helper')
+    } else {
+      for (const helper of ptyHelpers) {
+        if ((statSync(helper).mode & 0o111) === 0) {
+          problems.push(`node-pty spawn-helper is not executable: ${helper}`)
+        }
+      }
+    }
   }
   for (const required of [
     'node_modules/koffi/index.js',

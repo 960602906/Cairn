@@ -24,6 +24,7 @@ import { PlanDetails, planInProgress } from './PlanCard.js'
 import { SessionBriefPanel } from './SessionBrief.js'
 import { StructuredResultPanel } from './StructuredResultPanel.js'
 import type { StructuredPayload } from './StructuredReviewResult.js'
+import { TerminalPanel } from './TerminalPanel.js'
 import { useSessionStore } from './store-context.js'
 import { PanelEmpty, SegmentedControl } from './ui/index.js'
 
@@ -32,6 +33,7 @@ export type SessionPanel =
   | 'artifacts'
   | 'git'
   | 'background'
+  | 'terminal'
   | 'diff'
   | 'brief'
   | 'plan'
@@ -83,6 +85,8 @@ export interface SessionPanelContext {
   readonly onSelectChangeSet?: ((changeSetId: string | undefined) => void) | undefined
   /** 打开某个面板；可附带要选中的计划、改动集或子运行。 */
   readonly onOpenPanel: (panel: SessionPanel, target?: SessionPanelTarget) => void
+  /** 从面板内部请求关闭自身标签（如终端的「结束终端」按钮）。 */
+  readonly onClosePanel?: ((panel: SessionPanel) => void) | undefined
   /** 当前侧栏宽度（像素），供 Git 提交图等高密度面板做窄宽自适应。 */
   readonly panelWidth?: number | undefined
   /** 当前是否处于临时拉宽状态。 */
@@ -333,6 +337,13 @@ export const SESSION_PANEL_DEFINITIONS: readonly SessionPanelDefinition[] = [
     label: 'sidePanel.background',
     addable: true,
     content: BackgroundTasksPanel,
+  },
+  {
+    id: 'terminal',
+    shortLabel: 'sidePanel.terminalShort',
+    label: 'sidePanel.terminal',
+    addable: true,
+    content: TerminalPanel,
   },
   {
     id: 'diff',

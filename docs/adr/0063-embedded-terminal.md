@@ -1,6 +1,6 @@
 # ADR-0063 内嵌终端：右侧工作台的 PTY 终端
 
-- 状态：已接受（协议与主进程已实施；外部终端已移除；渲染面板、打包与 Windows/Linux 验证待完成）
+- 状态：已接受（协议、主进程、渲染面板、打包校验与 macOS 验证已完成；Windows/Linux CI 验证待完成）
 - 日期：2026-12-08
 - 相关文档：[内嵌终端预研结果](../plan/embedded-terminal-spike.md)
 - 相关决策：[ADR-0058](0058-open-in-external-terminal.md)（外部终端；已被本 ADR 取代并移除）、

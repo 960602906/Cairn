@@ -37,6 +37,7 @@ import {
   type SessionTab,
 } from './SessionSidePanel.js'
 import type { StructuredPayload } from './StructuredReviewResult.js'
+import { closeSessionTerminal } from './TerminalPanel.js'
 import type { SettingsSection } from './settings/SettingsPage.js'
 import { useStickToBottom } from './stick-to-bottom.js'
 import { useSessionStore } from './store-context.js'
@@ -362,6 +363,9 @@ export function ChatPanel({
   ])
 
   const closeTab = (id: SessionTab) => {
+    if (id === 'terminal' && sessionId !== undefined) {
+      closeSessionTerminal(sessionId)
+    }
     const remaining = tabs.filter((item) => item !== id)
     if (remaining.length === 0) {
       // 关掉最后一个标签回到首页，工作台本身保持打开。

@@ -15,6 +15,7 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
+  chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -424,6 +425,27 @@ export function pruneStagedDependencies({
   if (existsSync(sqliteDeps)) {
     rmSync(sqliteDeps, { recursive: true, force: true })
     removed.push('better-sqlite3/deps')
+  }
+  const ptyPrebuilds = path.join(stageDir, 'node_modules/node-pty/prebuilds')
+  const ptyKeep =
+    platform === 'darwin' ? ['darwin-arm64', 'darwin-x64'] : [`${platform}-${arch}`]
+  if (existsSync(ptyPrebuilds)) {
+    for (const entry of readdirSync(ptyPrebuilds, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue
+      if (ptyKeep.includes(entry.name)) {
+        if (platform !== 'win32') {
+          const helper = path.join(ptyPrebuilds, entry.name, 'spawn-helper')
+          if (existsSync(helper)) chmodSync(helper, 0o755)
+        }
+        continue
+      }
+      rmSync(path.join(ptyPrebuilds, entry.name), { recursive: true, force: true })
+      removed.push(`node-pty/prebuilds/${entry.name}`)
+    }
+  }
+  if (platform !== 'win32') {
+    const releaseHelper = path.join(stageDir, 'node_modules/node-pty/build/Release/spawn-helper')
+    if (existsSync(releaseHelper)) chmodSync(releaseHelper, 0o755)
   }
   return { removed, kept: keep }
 }

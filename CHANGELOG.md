@@ -5,6 +5,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- 右侧工作台新增内嵌 PTY 终端（ADR-0063）：可在工作台首页或「+」菜单打开交互式 Shell，支持真实 TTY 颜色、自适应尺寸、切换标签保持运行、切换会话重连回放，并持续标注「用户终端 · 未沙箱化」。
+  Added an embedded PTY terminal in the right workbench (ADR-0063): open an interactive shell from the workbench home or the `+` menu with full TTY colors, auto-fit resizing, background persistence across tab/session switches, and a persistent "User terminal · Unsandboxed" badge.
+
 ### Removed
 
 - 移除「在外部终端中打开」：删除右侧工作台、文件树与工作空间菜单入口，以及设置页的外部终端选择与自定义命令；终端能力将由 ADR-0063 的内嵌终端替代。

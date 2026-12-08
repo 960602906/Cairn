@@ -1,6 +1,14 @@
 import type { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { FuseState, FuseV1Options } from '@electron/fuses'
@@ -108,6 +116,7 @@ async function fixture(options: FixtureOptions = {}): Promise<Fixture> {
       path.join(unpacked, 'node_modules/@koromix/koffi-win32-x64/win32_x64/koffi.node'),
       'koffi',
     )
+    write(path.join(unpacked, 'node_modules/node-pty/prebuilds/win32-x64/pty.node'), 'pty')
   }
   for (const [relative, content] of Object.entries(options.extraUnpacked ?? {})) {
     write(path.join(unpacked, relative), content)
@@ -170,6 +179,10 @@ async function macFixture(): Promise<MacFixture> {
     path.join(unpacked, 'node_modules/@koromix/koffi-darwin-arm64/darwin_arm64/koffi.node'),
     'koffi',
   )
+  write(path.join(unpacked, 'node_modules/node-pty/prebuilds/darwin-arm64/pty.node'), 'pty')
+  const macHelper = path.join(unpacked, 'node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper')
+  write(macHelper, 'helper')
+  chmodSync(macHelper, 0o755)
   write(path.join(root, 'desktop/package.json'), JSON.stringify({ version: '0.1.0' }))
   const runner = vi.fn((command: string) => ({
     status: 0,
@@ -200,6 +213,16 @@ async function linuxFixture(): Promise<Fixture> {
   )
   // Linux 沙箱包装器（ADR-0054）：打包产物必须包含可运行的 helper
   write(path.join(directory, 'resources/app.asar.unpacked/out/bin/cairn-linux-sandbox'), 'ELF')
+  write(
+    path.join(directory, 'resources/app.asar.unpacked/node_modules/node-pty/build/Release/pty.node'),
+    'pty',
+  )
+  const linuxHelper = path.join(
+    directory,
+    'resources/app.asar.unpacked/node_modules/node-pty/build/Release/spawn-helper',
+  )
+  write(linuxHelper, 'helper')
+  chmodSync(linuxHelper, 0o755)
   return {
     ...app,
     directory,
@@ -646,10 +669,30 @@ describe('verifyPackage', () => {
       expect.arrayContaining([
         'asarUnpack is missing ripgrep',
         'asarUnpack is missing better-sqlite3 native module',
+        'asarUnpack is missing node-pty native module',
         'asarUnpack is missing koffi native module',
         'asarUnpack is missing node_modules/koffi/src/koffi/index.js',
       ]),
     )
+  })
+
+  it('rejects non-executable node-pty spawn-helper on macOS', async () => {
+    const app = await macFixture()
+    const helper = path.join(
+      app.outputDir,
+      'mac-arm64/Cairn.app/Contents/Resources/app.asar.unpacked/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper',
+    )
+    chmodSync(helper, 0o644)
+    const problems = await verifyPackage({
+      desktopRoot: app.desktopRoot,
+      outputDir: app.outputDir,
+      target: 'mac',
+      platform: 'darwin',
+      arch: 'arm64',
+      runner: app.runner,
+      readFuses: async () => [],
+    })
+    expect(problems).toContain(`node-pty spawn-helper is not executable: ${helper}`)
   })
 
   it('reports ripgrep and native module execution failures', async () => {
