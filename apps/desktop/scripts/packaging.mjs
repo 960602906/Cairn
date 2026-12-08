@@ -427,8 +427,7 @@ export function pruneStagedDependencies({
     removed.push('better-sqlite3/deps')
   }
   const ptyPrebuilds = path.join(stageDir, 'node_modules/node-pty/prebuilds')
-  const ptyKeep =
-    platform === 'darwin' ? ['darwin-arm64', 'darwin-x64'] : [`${platform}-${arch}`]
+  const ptyKeep = platform === 'darwin' ? ['darwin-arm64', 'darwin-x64'] : [`${platform}-${arch}`]
   if (existsSync(ptyPrebuilds)) {
     for (const entry of readdirSync(ptyPrebuilds, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue

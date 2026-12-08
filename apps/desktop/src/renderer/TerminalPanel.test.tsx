@@ -110,7 +110,10 @@ function installMockApi(handlers: {
     } catch (err) {
       return {
         ok: false,
-        error: { code: 'internal_error', params: { message: err instanceof Error ? err.message : String(err) } },
+        error: {
+          code: 'internal_error',
+          params: { message: err instanceof Error ? err.message : String(err) },
+        },
       }
     }
   })
@@ -137,11 +140,7 @@ function installMockApi(handlers: {
   return { request, emit }
 }
 
-function renderPanel(props?: {
-  sessionId?: string
-  active?: boolean
-  onClosePanel?: () => void
-}) {
+function renderPanel(props?: { sessionId?: string; active?: boolean; onClosePanel?: () => void }) {
   const i18n = createI18n('zh-CN')
   return render(
     <I18nextProvider i18n={i18n}>

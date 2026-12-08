@@ -1,0 +1,911 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Cairn · 设置页「记忆」重设计方案</title>
+<style>
+/* ============ 设计令牌：与 apps/desktop/src/renderer/styles/tokens.css 保持一致 ============ */
+:root,
+[data-theme='light'] {
+  color-scheme: light;
+  --chrome: #f1f2f4;
+  --paper: #ffffff;
+  --raise: #ffffff;
+  --sunk: #f5f5f7;
+  --sunk2: #efeff2;
+  --hover: rgba(20, 22, 30, 0.045);
+  --press: rgba(20, 22, 30, 0.08);
+  --scrim: rgba(0, 0, 0, 0.45);
+  --hair: rgba(20, 22, 30, 0.08);
+  --hair2: rgba(20, 22, 30, 0.14);
+  --fg: #17181c;
+  --fg2: #45474f;
+  --muted: #696c76;
+  --faint: #7a7d87;
+  --ink: #17181c;
+  --ink-fg: #fafafa;
+  --accent: #2f62e8;
+  --accent-soft: rgba(47, 98, 232, 0.09);
+  --ok: #167a4f;
+  --ok-soft: rgba(22, 122, 79, 0.09);
+  --warn: #9a5b00;
+  --warn-soft: rgba(154, 91, 0, 0.1);
+  --danger: #c23832;
+  --danger-soft: rgba(194, 56, 50, 0.09);
+  --danger-fg: #ffffff;
+  --switch-thumb: #ffffff;
+  --sh-1: 0 0 0 0.5px rgba(20, 22, 30, 0.08), 0 1px 2px rgba(20, 22, 30, 0.05);
+  --sh-2: 0 0 0 0.5px rgba(20, 22, 30, 0.07), 0 2px 4px rgba(20, 22, 30, 0.04), 0 12px 32px -8px rgba(20, 22, 30, 0.12);
+  --sh-3: 0 0 0 0.5px rgba(20, 22, 30, 0.08), 0 8px 16px rgba(20, 22, 30, 0.06), 0 32px 80px -12px rgba(20, 22, 30, 0.28);
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+  --chrome: #0a0c10;
+  --paper: #0f1217;
+  --raise: #151a21;
+  --sunk: #171c23;
+  --sunk2: #1e242d;
+  --hover: rgba(255, 255, 255, 0.05);
+  --press: rgba(255, 255, 255, 0.095);
+  --scrim: rgba(0, 0, 0, 0.55);
+  --hair: rgba(255, 255, 255, 0.07);
+  --hair2: rgba(255, 255, 255, 0.14);
+  --fg: #edf0f6;
+  --fg2: #c5cbd7;
+  --muted: #98a2b1;
+  --faint: #8f99a8;
+  --ink: #8b93ff;
+  --ink-fg: #0a0f1e;
+  --accent: #8b93ff;
+  --accent-soft: rgba(139, 147, 255, 0.14);
+  --ok: #5ee2a0;
+  --ok-soft: rgba(94, 226, 160, 0.12);
+  --warn: #f0a36b;
+  --warn-soft: rgba(240, 163, 107, 0.14);
+  --danger: #ff8095;
+  --danger-soft: rgba(255, 128, 149, 0.14);
+  --danger-fg: #ffffff;
+  --switch-thumb: #ffffff;
+  --sh-1: 0 0 0 0.5px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3);
+  --sh-2: 0 0 0 0.5px rgba(255, 255, 255, 0.08), 0 2px 4px rgba(0, 0, 0, 0.2), 0 12px 32px -8px rgba(0, 0, 0, 0.5);
+  --sh-3: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 8px 16px rgba(0, 0, 0, 0.3), 0 32px 80px -12px rgba(0, 0, 0, 0.7);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--chrome);
+  color: var(--fg);
+  font-family: -apple-system, 'PingFang SC', 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', system-ui, sans-serif;
+  font-size: 13.5px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+.mono { font-family: 'JetBrains Mono', 'Cascadia Code', Consolas, Menlo, monospace; font-variant-ligatures: none; }
+.tabular { font-variant-numeric: tabular-nums; }
+button, input, select, textarea { font: inherit; color: inherit; }
+
+/* ============ 演示控制条 ============ */
+.demo-bar {
+  position: fixed; right: 16px; bottom: 16px; z-index: 60;
+  display: flex; align-items: center; gap: 6px; padding: 6px 8px;
+  border-radius: 10px; background: var(--raise); box-shadow: var(--sh-2);
+}
+.demo-label { font-size: 11.5px; color: var(--muted); padding: 0 6px; }
+.tbtn {
+  height: 28px; padding: 0 10px; border-radius: 7px; border: 0;
+  background: transparent; color: var(--fg2); font-size: 12px; cursor: pointer;
+  transition: background 150ms cubic-bezier(.2,.8,.2,1), color 150ms;
+}
+.tbtn:hover { background: var(--hover); color: var(--fg); }
+.tbtn.active { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+
+/* ============ 窗口双栏框架 ============ */
+.shell { display: flex; height: 100vh; overflow: hidden; }
+.sidebar {
+  width: 252px; shrink: 0; background: var(--chrome);
+  display: flex; flex-direction: column; padding: 14px 8px 12px;
+}
+.mac-row { height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 10px 8px; }
+.traffic { display: flex; gap: 8px; margin-right: 12px; }
+.traffic i { width: 12px; height: 12px; border-radius: 50%; display: block; background: var(--hair2); }
+.back-btn {
+  height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 10px;
+  border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; width: 100%;
+}
+.back-btn:hover { background: var(--hover); color: var(--fg); }
+.kbd {
+  margin-left: auto; font-size: 11px; padding: 1px 6px; border-radius: 5px;
+  background: var(--sunk); box-shadow: inset 0 0 0 0.5px var(--hair2); color: var(--muted);
+}
+.nav-group-title { padding: 14px 10px 6px; font-size: 11.5px; font-weight: 500; color: var(--muted); }
+.nav-item {
+  height: 34px; display: flex; align-items: center; gap: 10px; padding: 0 10px;
+  border-radius: 8px; color: var(--fg2); cursor: pointer; border: 0; background: transparent; width: 100%; text-align: left;
+}
+.nav-item:hover { background: var(--hover); }
+.nav-item.active { background: var(--raise); color: var(--fg); font-weight: 500; box-shadow: var(--sh-1); }
+.nav-item.active svg { color: var(--accent); }
+.nav-count { margin-left: auto; font-size: 11.5px; color: var(--faint); }
+.sidebar-foot { margin-top: auto; padding: 8px 10px 0; font-size: 11.5px; color: var(--muted); }
+
+/* ============ 右侧纸面 ============ */
+.main {
+  flex: 1; min-width: 0; background: var(--paper); overflow-y: auto;
+  box-shadow: -0.5px 0 0 var(--hair);
+}
+.container { max-width: 920px; margin: 0 auto; padding: 36px 32px 88px; display: flex; flex-direction: column; gap: 22px; }
+
+/* 页面标题 */
+.page-header { display: flex; align-items: flex-start; gap: 16px; }
+.header-icon {
+  width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; flex-shrink: 0;
+  background: var(--accent-soft); color: var(--accent); box-shadow: 0 0 0 0.5px var(--hair);
+}
+.page-header h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.3; }
+.page-header p { margin: 4px 0 0; font-size: 13.5px; color: var(--muted); max-width: 62ch; line-height: 1.55; }
+.header-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+
+/* 按钮 */
+.btn {
+  height: 32px; padding: 0 12px; border-radius: 8px; border: 0; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 500;
+  background: var(--paper); color: var(--fg2); box-shadow: var(--sh-1);
+  transition: background 150ms, color 150ms, opacity 150ms;
+}
+.btn:hover { background: var(--hover); color: var(--fg); }
+.btn-primary { background: var(--ink); color: var(--ink-fg); box-shadow: none; }
+.btn-primary:hover { opacity: 0.9; background: var(--ink); color: var(--ink-fg); }
+.btn-ghost { background: transparent; box-shadow: none; color: var(--muted); padding: 0 8px; height: 28px; }
+.btn-ghost:hover { background: var(--hover); color: var(--fg); }
+.btn-danger { background: var(--danger); color: var(--danger-fg); box-shadow: none; }
+.btn-icon { width: 28px; height: 28px; padding: 0; justify-content: center; border-radius: 7px; }
+
+/* ============ 概览与注入预算条 ============ */
+.overview-card {
+  border-radius: 12px; background: var(--raise); box-shadow: var(--sh-1);
+  padding: 16px 20px; display: grid; grid-template-columns: 1.25fr 1fr; gap: 20px; align-items: center;
+}
+@media (max-width: 780px) { .overview-card { grid-template-columns: 1fr; gap: 14px; } }
+
+.metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.metric {
+  padding: 8px 10px; border-radius: 9px; background: var(--sunk);
+  cursor: pointer; border: 0; text-align: left; transition: background 150ms;
+}
+.metric:hover { background: var(--sunk2); }
+.metric-val { font-size: 18px; font-weight: 600; line-height: 1.2; color: var(--fg); display: flex; align-items: center; gap: 6px; }
+.metric-lbl { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+.dot-warn { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); display: inline-block; }
+
+.budget-box { display: flex; flex-direction: column; gap: 7px; padding-left: 20px; border-left: 0.5px solid var(--hair); }
+@media (max-width: 780px) { .budget-box { padding-left: 0; border-left: 0; padding-top: 12px; border-top: 0.5px solid var(--hair); } }
+.budget-head { display: flex; align-items: baseline; justify-content: space-between; font-size: 12px; }
+.budget-title { font-weight: 500; color: var(--fg2); }
+.budget-num { color: var(--muted); font-size: 11.5px; }
+.budget-track {
+  height: 7px; border-radius: 99px; background: var(--sunk2); overflow: hidden; display: flex; gap: 2px;
+}
+.budget-core { background: var(--accent); border-radius: 99px; transition: width 250ms; }
+.budget-recall { background: var(--ok); opacity: 0.72; border-radius: 99px; transition: width 250ms; }
+.budget-legend { display: flex; align-items: center; gap: 14px; font-size: 11px; color: var(--muted); }
+.legend-dot { width: 7px; height: 7px; border-radius: 2px; display: inline-block; margin-right: 5px; vertical-align: 0px; }
+
+/* ============ 顶层分段切换：记忆库 | 提取与策略 ============ */
+.tabs-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.segmented {
+  display: inline-flex; padding: 3px; border-radius: 10px; background: var(--sunk2);
+  box-shadow: inset 0 0 0 0.5px var(--hair);
+}
+.seg-btn {
+  height: 28px; padding: 0 12px; border-radius: 7px; border: 0; background: transparent;
+  color: var(--muted); font-size: 12.5px; font-weight: 500; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px; transition: background 150ms, color 150ms, box-shadow 150ms;
+}
+.seg-btn:hover { color: var(--fg); }
+.seg-btn.active { background: var(--raise); color: var(--fg); box-shadow: var(--sh-1); }
+.seg-pill {
+  font-size: 11px; padding: 0 6px; border-radius: 99px; background: var(--sunk); color: var(--muted);
+}
+.seg-btn.active .seg-pill { background: var(--accent-soft); color: var(--accent); }
+.seg-pill.warn { background: var(--warn-soft); color: var(--warn); }
+
+.policy-summary-pill {
+  display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted);
+  padding: 5px 10px; border-radius: 8px; background: var(--sunk); cursor: pointer; border: 0;
+}
+.policy-summary-pill:hover { background: var(--sunk2); color: var(--fg2); }
+
+/* ============ 待确认提议横幅 ============ */
+.proposal-banner {
+  border-radius: 12px; padding: 12px 16px; background: var(--warn-soft);
+  box-shadow: inset 0 0 0 0.5px rgba(154, 91, 0, 0.22);
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+}
+.proposal-banner-text { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--fg); }
+.proposal-banner-text small { color: var(--muted); font-size: 12px; display: block; }
+.proposal-banner-actions { display: flex; align-items: center; gap: 8px; }
+
+/* ============ 筛选与搜索工具栏 ============ */
+.toolbar { display: flex; flex-direction: column; gap: 10px; }
+.toolbar-main { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.search-wrap { position: relative; flex: 1; min-width: 220px; }
+.search-wrap svg { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--faint); pointer-events: none; }
+.input, .select {
+  height: 34px; width: 100%; border-radius: 9px; border: 0; background: var(--paper);
+  padding: 0 10px; font-size: 13px; color: var(--fg);
+  box-shadow: inset 0 0 0 0.5px var(--hair2); outline: none;
+}
+.search-wrap .input { padding-left: 32px; }
+.input:focus, .select:focus, .textarea:focus {
+  box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-soft);
+}
+.select { width: auto; min-width: 128px; padding-right: 28px; cursor: pointer; }
+
+.filter-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.chip {
+  height: 27px; padding: 0 10px; border-radius: 99px; border: 0; cursor: pointer;
+  background: var(--sunk); color: var(--fg2); font-size: 12px;
+  display: inline-flex; align-items: center; gap: 5px; transition: background 150ms, color 150ms;
+}
+.chip:hover { background: var(--sunk2); }
+.chip.active { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+
+/* ============ 记忆卡片（延续 M10 边注视觉语言） ============ */
+.group-section { display: flex; flex-direction: column; gap: 10px; }
+.group-head {
+  display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; color: var(--fg2);
+  padding-top: 4px;
+}
+.group-head .count { margin-left: auto; font-weight: 400; font-size: 11.5px; color: var(--muted); }
+
+.spine { width: 3px; border-radius: 99px; display: block; flex-shrink: 0; }
+.spine-session { background: var(--accent); }
+.spine-project { background: repeating-linear-gradient(to bottom, var(--accent) 0 5px, transparent 5px 10px); }
+.spine-global { background: radial-gradient(circle at 50% 2px, var(--accent) 1.3px, transparent 1.6px) 50% 0 / 3px 7px repeat-y; }
+
+.mem-card {
+  position: relative; border-radius: 12px; background: var(--raise);
+  padding: 14px 16px 14px 24px; box-shadow: var(--sh-1);
+  transition: box-shadow 150ms, background 150ms;
+}
+.mem-card.pinned {
+  background: linear-gradient(90deg, var(--accent-soft), transparent 28%), var(--raise);
+}
+.mem-card.proposed {
+  border: 1px dashed var(--hair2); box-shadow: none;
+}
+.mem-card .card-spine { position: absolute; top: 14px; bottom: 14px; left: 0; }
+.mem-head { display: flex; align-items: center; gap: 8px; min-height: 22px; flex-wrap: wrap; }
+.scope-tag { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); }
+.proj-pill {
+  font-size: 11px; padding: 1px 7px; border-radius: 5px; background: var(--sunk);
+  color: var(--fg2); box-shadow: inset 0 0 0 0.5px var(--hair);
+}
+.pin-badge {
+  display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px;
+  padding: 1px 6px; border-radius: 5px; background: var(--accent-soft); color: var(--accent);
+}
+.status-tag { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--muted); }
+.status-tag.proposed { color: var(--warn); }
+.status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+.status-tag.proposed .status-dot { background: var(--warn); }
+
+.card-actions {
+  margin-left: auto; display: flex; align-items: center; gap: 2px;
+  opacity: 0.48; transition: opacity 150ms;
+}
+.mem-card:hover .card-actions, .mem-card:focus-within .card-actions { opacity: 1; }
+
+.mem-body { margin: 8px 0 0; font-size: 14px; line-height: 1.72; color: var(--fg); white-space: pre-wrap; }
+.mem-foot {
+  margin-top: 10px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  font-size: 11px; color: var(--faint);
+}
+.foot-dot { width: 2px; height: 2px; border-radius: 50%; background: var(--faint); opacity: 0.65; }
+.importance { display: inline-flex; align-items: center; gap: 2px; }
+.importance i { width: 3px; height: 7px; border-radius: 1px; background: var(--hair2); display: block; }
+.importance i.on { background: var(--accent); opacity: 0.85; }
+
+.proposal-actions { margin-top: 10px; display: flex; align-items: center; gap: 8px; }
+.agents-md-btn {
+  margin-top: 8px; display: inline-flex; align-items: center; gap: 5px;
+  border: 0; background: transparent; padding: 0; font-size: 11.5px; color: var(--muted); cursor: pointer;
+}
+.agents-md-btn:hover { color: var(--accent); }
+
+/* ============ 策略设置视图 ============ */
+.settings-card {
+  border-radius: 12px; background: var(--raise); box-shadow: var(--sh-1);
+  padding: 20px; display: flex; flex-direction: column; gap: 16px;
+}
+.group-title-row { display: flex; align-items: flex-start; gap: 12px; }
+.group-icon {
+  width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center;
+  background: var(--sunk); color: var(--fg2); box-shadow: 0 0 0 0.5px var(--hair); flex-shrink: 0;
+}
+.group-title-row h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.group-title-row p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+.toggle-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; padding-top: 12px; border-top: 0.5px solid var(--hair); }
+.toggle-row:first-of-type { border-top: 0; padding-top: 0; }
+.toggle-row h4 { margin: 0; font-size: 13.5px; font-weight: 500; color: var(--fg); display: flex; align-items: center; gap: 8px; }
+.toggle-row p { margin: 3px 0 0; font-size: 12px; color: var(--muted); line-height: 1.55; }
+.tag-warn { font-size: 10.5px; padding: 1px 6px; border-radius: 5px; background: var(--warn-soft); color: var(--warn); font-weight: 500; }
+.tag-safe { font-size: 10.5px; padding: 1px 6px; border-radius: 5px; background: var(--ok-soft); color: var(--ok); font-weight: 500; }
+
+.switch {
+  width: 36px; height: 20px; border-radius: 99px; border: 0; padding: 2px; cursor: pointer;
+  background: var(--hair2); position: relative; flex-shrink: 0; transition: background 150ms;
+}
+.switch[aria-checked="true"] { background: var(--accent); }
+.switch::after {
+  content: ''; width: 16px; height: 16px; border-radius: 50%; background: var(--switch-thumb);
+  display: block; transition: transform 150ms cubic-bezier(.2,.8,.2,1); box-shadow: 0 1px 2px rgba(0,0,0,0.2);
+}
+.switch[aria-checked="true"]::after { transform: translateX(16px); }
+
+.info-box {
+  border-radius: 12px; background: var(--sunk); padding: 16px 18px;
+  display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; color: var(--fg2);
+}
+.info-box strong { color: var(--fg); }
+
+/* ============ 对话框（新建记忆） ============ */
+.modal-backdrop {
+  position: fixed; inset: 0; z-index: 80; background: var(--scrim);
+  backdrop-filter: blur(4px); display: none; place-items: center; padding: 20px;
+}
+.modal-backdrop.open { display: grid; }
+.modal {
+  width: 100%; max-width: 520px; border-radius: 18px; background: var(--raise);
+  box-shadow: var(--sh-3); padding: 22px; display: flex; flex-direction: column; gap: 16px;
+}
+.modal h3 { margin: 0; font-size: 17px; font-weight: 600; }
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.field-label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--fg2); }
+.textarea {
+  width: 100%; min-height: 96px; resize: vertical; border-radius: 9px; border: 0;
+  background: var(--paper); padding: 10px 12px; font-size: 13.5px; line-height: 1.6;
+  box-shadow: inset 0 0 0 0.5px var(--hair2); outline: none;
+}
+.modal-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+
+.empty-card {
+  border-radius: 12px; background: var(--raise); box-shadow: var(--sh-1);
+  padding: 40px 20px; text-align: center; color: var(--muted); font-size: 13px;
+}
+.toast {
+  position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 90;
+  padding: 8px 14px; border-radius: 9px; background: var(--ink); color: var(--ink-fg);
+  font-size: 12.5px; box-shadow: var(--sh-2); display: none;
+}
+.toast.show { display: block; }
+</style>
+</head>
+<body>
+
+<div class="shell">
+  <!-- 左侧设置导航（与现有 SettingsPage 保持一致） -->
+  <aside class="sidebar">
+    <div class="mac-row">
+      <div class="traffic"><i></i><i></i><i></i></div>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a9 9 0 1 0 9 9"/><circle cx="17" cy="7" r="2.2" fill="currentColor" stroke="none"/></svg>
+    </div>
+    <button class="back-btn">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m15 18-6-6 6-6"/></svg>
+      <span>返回对话</span>
+      <span class="kbd">Esc</span>
+    </button>
+
+    <div class="nav-group-title">常规</div>
+    <button class="nav-item">通用与外观</button>
+    <button class="nav-item">已归档的对话</button>
+
+    <div class="nav-group-title">模型与能力</div>
+    <button class="nav-item">Agent</button>
+    <button class="nav-item">团队模板</button>
+    <button class="nav-item">定时任务</button>
+    <button class="nav-item">模型供应商 <span class="nav-count tabular">3</span></button>
+    <button class="nav-item">技能</button>
+    <button class="nav-item">MCP 服务</button>
+    <button class="nav-item active">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/><path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"/></svg>
+      <span>记忆</span>
+      <span class="nav-count tabular" id="nav-mem-count">8</span>
+    </button>
+
+    <div class="nav-group-title">安全</div>
+    <button class="nav-item">权限与审批</button>
+    <div class="sidebar-foot">所有设置保存在本机</div>
+  </aside>
+
+  <!-- 右侧纸面 -->
+  <main class="main">
+    <div class="container">
+      <!-- 1. 页面标题 -->
+      <header class="page-header">
+        <div class="header-icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/><path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"/></svg>
+        </div>
+        <div>
+          <h1>记忆</h1>
+          <p>Agent 跨会话记住的项目约定、偏好与已做决定；只有已生效的条目会注入后续对话。</p>
+        </div>
+        <div class="header-actions">
+          <button class="btn btn-primary" onclick="openCreateModal()">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+            新建记忆
+          </button>
+        </div>
+      </header>
+
+      <!-- 2. 概览与注入预算条 -->
+      <section class="overview-card" aria-label="记忆概览">
+        <div class="metrics">
+          <button class="metric" onclick="quickFilter('active')">
+            <div class="metric-val tabular" id="m-active">6</div>
+            <div class="metric-lbl">已生效</div>
+          </button>
+          <button class="metric" onclick="quickFilter('pinned')">
+            <div class="metric-val tabular" id="m-pinned">2</div>
+            <div class="metric-lbl">已钉选</div>
+          </button>
+          <button class="metric" onclick="quickFilter('proposed')">
+            <div class="metric-val tabular" id="m-proposed"><span class="dot-warn"></span>2</div>
+            <div class="metric-lbl">待确认</div>
+          </button>
+          <button class="metric" onclick="quickFilter('project')">
+            <div class="metric-val tabular">2</div>
+            <div class="metric-lbl">覆盖项目</div>
+          </button>
+        </div>
+        <div class="budget-box">
+          <div class="budget-head">
+            <span class="budget-title">每轮注入预算</span>
+            <span class="budget-num tabular" id="budget-text">Core 1.1 KB · Recall 余量 4.9 KB / 6 KB</span>
+          </div>
+          <div class="budget-track" aria-hidden="true">
+            <div class="budget-core" id="budget-core" style="width: 18%"></div>
+            <div class="budget-recall" style="width: 45%"></div>
+          </div>
+          <div class="budget-legend">
+            <span><i class="legend-dot" style="background:var(--accent)"></i>核心记忆（钉选 + 高重要度）</span>
+            <span><i class="legend-dot" style="background:var(--ok);opacity:.72"></i>按需召回区</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. 顶层分段切换：记忆库 | 提取与策略 -->
+      <div class="tabs-row">
+        <div class="segmented" role="tablist">
+          <button class="seg-btn active" id="tab-library" onclick="switchTab('library')">
+            记忆库 <span class="seg-pill tabular" id="pill-total">8</span>
+          </button>
+          <button class="seg-btn" id="tab-policy" onclick="switchTab('policy')">
+            提取与策略
+          </button>
+        </div>
+        <button class="policy-summary-pill" id="policy-pill" onclick="switchTab('policy')">
+          <span id="policy-summary-text">自动提取：开 · 写入：需确认 · 敏感属性：已过滤</span>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m9 18 6-6-6-6"/></svg>
+        </button>
+      </div>
+
+      <!-- ============ 视图 A：记忆库 ============ -->
+      <div id="view-library" style="display:flex;flex-direction:column;gap:16px;">
+        <!-- 待确认提议横幅（有 proposed 时显示） -->
+        <div class="proposal-banner" id="proposal-banner">
+          <div class="proposal-banner-text">
+            <span class="dot-warn" style="width:8px;height:8px;"></span>
+            <div>
+              <strong id="proposal-banner-title">有 2 条新提取的记忆待确认</strong>
+              <small>确认后才会注入后续对话；忽略将直接丢弃。</small>
+            </div>
+          </div>
+          <div class="proposal-banner-actions">
+            <button class="btn" onclick="quickFilter('proposed')">只看待确认</button>
+            <button class="btn btn-primary" onclick="acceptAllProposals()">全部通过</button>
+          </div>
+        </div>
+
+        <!-- 筛选与搜索栏 -->
+        <div class="toolbar">
+          <div class="toolbar-main">
+            <div class="segmented" aria-label="按范围筛选">
+              <button class="seg-btn active" data-scope="all" onclick="setScope('all', this)">全部</button>
+              <button class="seg-btn" data-scope="global" onclick="setScope('global', this)">所有项目</button>
+              <button class="seg-btn" data-scope="project" onclick="setScope('project', this)">本项目</button>
+              <button class="seg-btn" data-scope="session" onclick="setScope('session', this)">本会话</button>
+            </div>
+            <select class="select" id="project-filter" onchange="render()" aria-label="按项目筛选">
+              <option value="all">全部项目</option>
+              <option value="cairn">项目：Cairn</option>
+              <option value="docs">项目：docs-site</option>
+            </select>
+            <select class="select" id="sort-by" onchange="render()" aria-label="排序方式">
+              <option value="priority">按注入优先级</option>
+              <option value="updated">按最近更新</option>
+              <option value="used">按命中次数</option>
+            </select>
+          </div>
+          <div class="toolbar-main">
+            <div class="search-wrap">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <input class="input" id="search-input" placeholder="搜索记忆内容、项目或来源 Agent…" oninput="render()" />
+            </div>
+            <div class="filter-chips">
+              <button class="chip" id="chip-pinned" onclick="toggleChip('pinned')">仅看已钉选</button>
+              <button class="chip" id="chip-proposed" onclick="toggleChip('proposed')">仅看待确认</button>
+              <button class="chip" id="chip-active" onclick="toggleChip('active')">仅看已生效</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 记忆列表容器 -->
+        <div id="memory-list" style="display:flex;flex-direction:column;gap:18px;"></div>
+      </div>
+
+      <!-- ============ 视图 B：提取与策略 ============ -->
+      <div id="view-policy" style="display:none;flex-direction:column;gap:16px;">
+        <section class="settings-card">
+          <div class="group-title-row">
+            <div class="group-icon">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+            </div>
+            <div>
+              <h3>自动提取与写入闸门</h3>
+              <p>控制 Agent 如何从对话中总结记忆，以及是否需要你确认后才能生效。</p>
+            </div>
+          </div>
+
+          <div class="toggle-row">
+            <div>
+              <h4>从对话生成记忆 <span class="tag-safe">推荐开启</span></h4>
+              <p>每轮成功结束后自动提取偏好、约定与已做决定，并合并近重复条目。关闭后仍可显式使用 <span class="mono">remember</span> 工具。</p>
+            </div>
+            <button class="switch" role="switch" aria-checked="true" id="sw-extract" onclick="toggleSwitch(this)"></button>
+          </div>
+
+          <div class="toggle-row">
+            <div>
+              <h4>允许 Agent 自动记忆 <span class="tag-warn">跳过确认</span></h4>
+              <p>仅对写入策略为 <span class="mono">auto</span> 的 Agent（或定时 / 无人值守任务）生效。关闭时，所有提议的记忆都需要你点击确认后才生效。</p>
+            </div>
+            <button class="switch" role="switch" aria-checked="false" id="sw-auto" onclick="toggleSwitch(this)"></button>
+          </div>
+        </section>
+
+        <section class="settings-card">
+          <div class="group-title-row">
+            <div class="group-icon">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/></svg>
+            </div>
+            <div>
+              <h3>隐私与安全过滤</h3>
+              <p>所有自动提取与手动写入的记忆在落库前都会经过本地过滤。</p>
+            </div>
+          </div>
+
+          <div class="toggle-row">
+            <div>
+              <h4>允许敏感个人属性</h4>
+              <p>允许自动提取保留邮箱、电话、地址等个人属性；默认关闭。API 密钥、令牌与密码凭据<strong>始终拦截</strong>，不受此开关影响。</p>
+            </div>
+            <button class="switch" role="switch" aria-checked="false" id="sw-sensitive" onclick="toggleSwitch(this)"></button>
+          </div>
+        </section>
+
+        <section class="info-box">
+          <strong>记忆与项目说明 AGENTS.md 的分工</strong>
+          <span>• <strong>记忆</strong>：由 Agent 在日常协作中动态积累，按「本会话 / 本项目 / 所有项目」严格隔离，单轮总注入上限约 6 KB，支持钉选与检索召回。</span>
+          <span>• <strong>AGENTS.md</strong>：由你和团队在仓库根目录显式维护，上限 32 KB。对已生效的项目记忆点击「建议写入 AGENTS.md」时，只会复制为 Markdown 列表项供你粘贴，不会自动修改仓库文件。</span>
+        </section>
+      </div>
+
+    </div>
+  </main>
+</div>
+
+<!-- 新建记忆弹窗 -->
+<div class="modal-backdrop" id="create-modal" onclick="if(event.target===this) closeCreateModal()">
+  <div class="modal" role="dialog" aria-labelledby="modal-title">
+    <h3 id="modal-title">新建记忆</h3>
+    <div class="form-grid">
+      <label class="field-label">
+        <span>作用范围</span>
+        <select class="select" id="new-scope" style="width:100%" onchange="document.getElementById('new-project-wrap').style.display = this.value==='project' ? 'flex' : 'none'">
+          <option value="global">所有项目（全局）</option>
+          <option value="project">指定项目</option>
+        </select>
+      </label>
+      <label class="field-label" id="new-project-wrap" style="display:none">
+        <span>所属项目</span>
+        <select class="select" id="new-project" style="width:100%">
+          <option value="cairn">Cairn</option>
+          <option value="docs">docs-site</option>
+        </select>
+      </label>
+    </div>
+    <label class="field-label">
+      <span>记忆内容</span>
+      <textarea class="textarea" id="new-content" placeholder="例如：本仓库所有 IPC 变更必须在 packages/protocol 同步更新 schema 与版本号。"></textarea>
+    </label>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+      <label style="display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--fg2);cursor:pointer;">
+        <input type="checkbox" id="new-pin" /> 立即钉选（始终优先注入）
+      </label>
+      <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--fg2);">
+        重要度
+        <select class="select" id="new-importance" style="height:28px;min-width:96px">
+          <option value="0.5">普通 (3/5)</option>
+          <option value="0.8">重要 (4/5)</option>
+          <option value="1.0">核心 (5/5)</option>
+        </select>
+      </label>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" onclick="closeCreateModal()">取消</button>
+      <button class="btn btn-primary" onclick="saveNewMemory()">保存并生效</button>
+    </div>
+  </div>
+</div>
+
+<!-- 悬浮主题切换 -->
+<div class="demo-bar">
+  <span class="demo-label">设计稿预览</span>
+  <button class="tbtn active" id="btn-light" onclick="setTheme('light', this)">浅色</button>
+  <button class="tbtn" id="btn-dark" onclick="setTheme('dark', this)">深色</button>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const MEMORIES = [
+  { id: 'm1', scope: 'project', project: 'cairn', projectName: 'Cairn', status: 'proposed', pinned: false, importance: 0.8, useCount: 0, source: '回合后提取', agent: 'Coder', updated: '刚刚', content: '设置页组件必须使用 packages/i18n 的翻译键与 tokens.css 令牌，禁止出现硬编码颜色或未翻译的界面文案。' },
+  { id: 'm2', scope: 'global', status: 'proposed', pinned: false, importance: 0.6, useCount: 0, source: '回合后提取', agent: 'Coder', updated: '12 分钟前', content: '回复代码评审意见时优先给出可直接定位的文件路径与行号范围，避免泛泛而谈。' },
+  { id: 'm3', scope: 'global', status: 'active', pinned: true, importance: 1.0, useCount: 24, source: '手动创建', agent: '', updated: '昨天', content: '回答统一使用简体中文，技术专有名词与代码标识符保留英文原文。' },
+  { id: 'm4', scope: 'project', project: 'cairn', projectName: 'Cairn', status: 'active', pinned: true, importance: 0.9, useCount: 19, source: 'remember', agent: 'Coder', updated: '3 天前', content: '运行单测使用 pnpm --filter @cairn/desktop test，禁止跳过 lint 或 typecheck。' },
+  { id: 'm5', scope: 'project', project: 'cairn', projectName: 'Cairn', status: 'active', pinned: false, importance: 0.7, useCount: 11, source: '回合后提取', agent: 'Coder', updated: '4 天前', content: 'UI 描边统一采用 0.5px 的 --hair / --hair2（box-shadow），不使用 1px 实线边框与渐变色块。' },
+  { id: 'm6', scope: 'project', project: 'docs', projectName: 'docs-site', status: 'active', pinned: false, importance: 0.6, useCount: 5, source: 'remember', agent: 'Writer', updated: '1 周前', content: '文档站示例统一使用 pnpm 命令，代码片段需附带文件标题。' },
+  { id: 'm7', scope: 'session', status: 'active', pinned: false, importance: 0.5, useCount: 3, source: 'remember', agent: 'Coder', updated: '今天 14:20', content: '当前重构聚焦「设置页 → 记忆」，暂不修改 MemoryPanel 侧栏组件接口。' },
+  { id: 'm8', scope: 'global', status: 'active', pinned: false, importance: 0.4, useCount: 2, source: '回合后提取', agent: 'Coder', updated: '2 周前', content: '偏好使用 early return 保持函数浅层嵌套。' },
+];
+
+let state = { tab: 'library', scope: 'all', chip: null };
+
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+function setTheme(theme, btn) {
+  document.documentElement.setAttribute('data-theme', theme);
+  document.querySelectorAll('.demo-bar .tbtn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+}
+
+function switchTab(tab) {
+  state.tab = tab;
+  document.getElementById('view-library').style.display = tab === 'library' ? 'flex' : 'none';
+  document.getElementById('view-policy').style.display = tab === 'policy' ? 'flex' : 'none';
+  document.getElementById('tab-library').classList.toggle('active', tab === 'library');
+  document.getElementById('tab-policy').classList.toggle('active', tab === 'policy');
+  document.getElementById('policy-pill').style.display = tab === 'library' ? 'inline-flex' : 'none';
+}
+
+function setScope(scope, btn) {
+  state.scope = scope;
+  document.querySelectorAll('[data-scope]').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('project-filter').style.display = (scope === 'all' || scope === 'project') ? 'block' : 'none';
+  render();
+}
+
+function toggleChip(name) {
+  state.chip = state.chip === name ? null : name;
+  ['pinned', 'proposed', 'active'].forEach(c => {
+    document.getElementById('chip-' + c).classList.toggle('active', state.chip === c);
+  });
+  render();
+}
+
+function quickFilter(type) {
+  switchTab('library');
+  if (type === 'project') {
+    setScope('project', document.querySelector('[data-scope="project"]'));
+    state.chip = null;
+  } else {
+    setScope('all', document.querySelector('[data-scope="all"]'));
+    state.chip = type;
+  }
+  ['pinned', 'proposed', 'active'].forEach(c => {
+    document.getElementById('chip-' + c).classList.toggle('active', state.chip === c);
+  });
+  render();
+}
+
+function togglePin(id) {
+  const item = MEMORIES.find(m => m.id === id);
+  if (!item) return;
+  item.pinned = !item.pinned;
+  showToast(item.pinned ? '已钉选，将始终优先注入' : '已取消钉选');
+  render();
+}
+
+function respondProposal(id, accept) {
+  const idx = MEMORIES.findIndex(m => m.id === id);
+  if (idx === -1) return;
+  if (accept) {
+    MEMORIES[idx].status = 'active';
+    showToast('已确认，下一轮对话生效');
+  } else {
+    MEMORIES.splice(idx, 1);
+    showToast('已忽略该提议');
+  }
+  render();
+}
+
+function acceptAllProposals() {
+  let count = 0;
+  MEMORIES.forEach(m => { if (m.status === 'proposed') { m.status = 'active'; count++; } });
+  showToast(`已全部通过 ${count} 条记忆`);
+  render();
+}
+
+function deleteMemory(id) {
+  const idx = MEMORIES.findIndex(m => m.id === id);
+  if (idx !== -1) { MEMORIES.splice(idx, 1); showToast('已删除记忆'); render(); }
+}
+
+function toggleSwitch(btn) {
+  const next = btn.getAttribute('aria-checked') !== 'true';
+  btn.setAttribute('aria-checked', String(next));
+  const ext = document.getElementById('sw-extract').getAttribute('aria-checked') === 'true' ? '开' : '关';
+  const auto = document.getElementById('sw-auto').getAttribute('aria-checked') === 'true' ? '自动落库' : '需确认';
+  const sens = document.getElementById('sw-sensitive').getAttribute('aria-checked') === 'true' ? '允许敏感' : '已过滤';
+  document.getElementById('policy-summary-text').textContent = `自动提取：${ext} · 写入：${auto} · 敏感属性：${sens}`;
+}
+
+function openCreateModal() { document.getElementById('create-modal').classList.add('open'); }
+function closeCreateModal() { document.getElementById('create-modal').classList.remove('open'); }
+function saveNewMemory() {
+  const text = document.getElementById('new-content').value.trim();
+  if (!text) return;
+  const scope = document.getElementById('new-scope').value;
+  const proj = document.getElementById('new-project').value;
+  MEMORIES.unshift({
+    id: 'm' + Date.now(),
+    scope,
+    project: scope === 'project' ? proj : undefined,
+    projectName: scope === 'project' ? (proj === 'cairn' ? 'Cairn' : 'docs-site') : undefined,
+    status: 'active',
+    pinned: document.getElementById('new-pin').checked,
+    importance: parseFloat(document.getElementById('new-importance').value),
+    useCount: 0,
+    source: '手动创建',
+    agent: '',
+    updated: '刚刚',
+    content: text
+  });
+  document.getElementById('new-content').value = '';
+  document.getElementById('new-pin').checked = false;
+  closeCreateModal();
+  showToast('已创建，下一轮对话生效');
+  render();
+}
+
+function render() {
+  const activeCount = MEMORIES.filter(m => m.status === 'active').length;
+  const pinnedCount = MEMORIES.filter(m => m.pinned).length;
+  const proposedCount = MEMORIES.filter(m => m.status === 'proposed').length;
+  document.getElementById('m-active').textContent = activeCount;
+  document.getElementById('m-pinned').textContent = pinnedCount;
+  document.getElementById('m-proposed').innerHTML = proposedCount > 0 ? `<span class="dot-warn"></span>${proposedCount}` : '0';
+  document.getElementById('pill-total').textContent = MEMORIES.length;
+  document.getElementById('nav-mem-count').textContent = MEMORIES.length;
+
+  const banner = document.getElementById('proposal-banner');
+  banner.style.display = proposedCount > 0 ? 'flex' : 'none';
+  document.getElementById('proposal-banner-title').textContent = `有 ${proposedCount} 条新提取的记忆待确认`;
+
+  const coreKb = (0.35 + pinnedCount * 0.38).toFixed(1);
+  const pct = Math.min(55, Math.round((parseFloat(coreKb) / 6) * 100));
+  document.getElementById('budget-core').style.width = pct + '%';
+  document.getElementById('budget-text').textContent = `Core ${coreKb} KB · Recall 余量 ${(6 - parseFloat(coreKb)).toFixed(1)} KB / 6 KB`;
+
+  const q = document.getElementById('search-input').value.trim().toLowerCase();
+  const projFilter = document.getElementById('project-filter').value;
+  const sortBy = document.getElementById('sort-by').value;
+
+  let list = MEMORIES.filter(m => {
+    if (state.scope !== 'all' && m.scope !== state.scope) return false;
+    if (m.scope === 'project' && projFilter !== 'all' && m.project !== projFilter) return false;
+    if (state.chip === 'pinned' && !m.pinned) return false;
+    if (state.chip === 'proposed' && m.status !== 'proposed') return false;
+    if (state.chip === 'active' && m.status !== 'active') return false;
+    if (q && !`${m.content} ${m.projectName ?? ''} ${m.agent} ${m.source}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  list.sort((a, b) => {
+    if (sortBy === 'used') return b.useCount - a.useCount;
+    if (sortBy === 'updated') return 0;
+    if (a.status !== b.status) return a.status === 'proposed' ? -1 : 1;
+    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+    return b.importance - a.importance;
+  });
+
+  const container = document.getElementById('memory-list');
+  if (list.length === 0) {
+    container.innerHTML = `<div class="empty-card">没有匹配的记忆条目，可以调整筛选条件或新建一条记忆。</div>`;
+    return;
+  }
+
+  const scopeLabel = { session: '本会话', project: '本项目', global: '所有项目' };
+  const scopes = ['session', 'project', 'global'];
+  let html = '';
+
+  // 若开启“仅看待确认”，直接平铺展示；否则按范围分组
+  const groups = state.chip === 'proposed'
+    ? [{ title: '待确认提议', scope: null, items: list }]
+    : scopes.map(s => ({ title: scopeLabel[s], scope: s, items: list.filter(i => i.scope === s) })).filter(g => g.items.length > 0);
+
+  for (const g of groups) {
+    html += `<section class="group-section">`;
+    html += `<div class="group-head">${g.scope ? `<span class="spine spine-${g.scope}" style="height:14px;width:2px"></span>` : ''}<span>${g.title}</span><span class="count tabular">${g.items.length}</span></div>`;
+    for (const m of g.items) {
+      const bars = Array.from({ length: 5 }, (_, i) => `<i class="${i < Math.round(m.importance * 5) ? 'on' : ''}"></i>`).join('');
+      const origin = m.agent ? `${m.agent} · ${m.source}` : m.source;
+      html += `
+      <article class="mem-card ${m.pinned ? 'pinned' : ''} ${m.status === 'proposed' ? 'proposed' : ''}">
+        <span class="spine spine-${m.scope} card-spine"></span>
+        <div class="mem-head">
+          <span class="scope-tag"><span class="spine spine-${m.scope}" style="height:12px;width:2px"></span>${scopeLabel[m.scope]}</span>
+          ${m.projectName ? `<span class="proj-pill">${m.projectName}</span>` : ''}
+          ${m.pinned ? `<span class="pin-badge">已钉选</span>` : ''}
+          <span class="status-tag ${m.status === 'proposed' ? 'proposed' : ''}"><i class="status-dot"></i>${m.status === 'proposed' ? '待确认' : '已生效'}</span>
+          <div class="card-actions">
+            <button class="btn btn-ghost btn-icon" title="${m.pinned ? '取消钉选' : '钉选'}" onclick="togglePin('${m.id}')">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
+            </button>
+            <button class="btn btn-ghost btn-icon" title="编辑" onclick="showToast('点击进入就地编辑（支持正文与重要度）')">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
+            </button>
+            <button class="btn btn-ghost btn-icon" title="删除" onclick="deleteMemory('${m.id}')">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+            </button>
+          </div>
+        </div>
+        <p class="mem-body">${m.content}</p>
+        <div class="mem-foot tabular">
+          <span>${origin}</span>
+          <i class="foot-dot"></i>
+          <span>${m.updated}</span>
+          ${m.useCount > 0 ? `<i class="foot-dot"></i><span>已注入 ${m.useCount} 次</span>` : ''}
+          ${m.status === 'active' ? `<i class="foot-dot"></i><span class="importance" title="重要度">${bars}</span>` : ''}
+        </div>
+        ${m.status === 'proposed' ? `
+          <div class="proposal-actions">
+            <button class="btn btn-primary" style="height:28px;font-size:12px" onclick="respondProposal('${m.id}', true)">确认写入</button>
+            <button class="btn" style="height:28px;font-size:12px" onclick="respondProposal('${m.id}', false)">忽略</button>
+          </div>` : ''}
+        ${m.scope === 'project' && m.status === 'active' ? `
+          <button class="agents-md-btn" onclick="showToast('已复制为 Markdown 列表项，可粘贴到 AGENTS.md')">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>
+            建议写入 AGENTS.md
+          </button>` : ''}
+      </article>`;
+    }
+    html += `</section>`;
+  }
+  container.innerHTML = html;
+}
+
+render();
+</script>
+</body>
+</html>

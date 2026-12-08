@@ -47,7 +47,8 @@ function readTermTheme(element: HTMLElement): ITheme {
   const rootStyle = getComputedStyle(document.documentElement)
   const entries: Array<[string, string]> = []
   const add = (key: string, tokenName: string) => {
-    const value = style.getPropertyValue(tokenName).trim() || rootStyle.getPropertyValue(tokenName).trim()
+    const value =
+      style.getPropertyValue(tokenName).trim() || rootStyle.getPropertyValue(tokenName).trim()
     if (value !== '') entries.push([key, value])
   }
   add('background', '--term-bg')
@@ -91,7 +92,12 @@ type TerminalState =
   | { readonly kind: 'loading' }
   | { readonly kind: 'unavailable'; readonly reason: TerminalInfoReason | undefined }
   | { readonly kind: 'ready'; readonly shell: string; readonly cwd: string }
-  | { readonly kind: 'error'; readonly message: string; readonly shell?: string; readonly cwd?: string }
+  | {
+      readonly kind: 'error'
+      readonly message: string
+      readonly shell?: string
+      readonly cwd?: string
+    }
 
 export function TerminalPanel({ sessionId, active, onClosePanel }: SessionPanelContext) {
   const { t } = useTranslation('session')
@@ -151,16 +157,18 @@ export function TerminalPanel({ sessionId, active, onClosePanel }: SessionPanelC
       if (nextCols === lastCols && nextRows === lastRows) return
       lastCols = nextCols
       lastRows = nextRows
-      void api.request('terminal.resize', { terminalId: id, cols: nextCols, rows: nextRows }).catch(() => {
-        if (disposed) return
-        closeSessionTerminal(sessionId)
-        terminalIdRef.current = undefined
-        setState((prev) => ({
-          kind: 'error',
-          message: t('terminal.error.resizeFailed'),
-          ...(prev.kind === 'ready' ? { shell: prev.shell, cwd: prev.cwd } : {}),
-        }))
-      })
+      void api
+        .request('terminal.resize', { terminalId: id, cols: nextCols, rows: nextRows })
+        .catch(() => {
+          if (disposed) return
+          closeSessionTerminal(sessionId)
+          terminalIdRef.current = undefined
+          setState((prev) => ({
+            kind: 'error',
+            message: t('terminal.error.resizeFailed'),
+            ...(prev.kind === 'ready' ? { shell: prev.shell, cwd: prev.cwd } : {}),
+          }))
+        })
     }
 
     const scheduleFit = () => {
@@ -249,7 +257,10 @@ export function TerminalPanel({ sessionId, active, onClosePanel }: SessionPanelC
       lastRows = initialRows
 
       // 先订阅事件再 open，避免错过首批输出或快速退出事件
-      const pendingEvents: Array<{ readonly kind: 'data'; readonly data: string } | { readonly kind: 'exit'; readonly event: TerminalExitEvent }> = []
+      const pendingEvents: Array<
+        | { readonly kind: 'data'; readonly data: string }
+        | { readonly kind: 'exit'; readonly event: TerminalExitEvent }
+      > = []
       let openedId: string | undefined
 
       offData = api.on('terminal.data', (ev) => {

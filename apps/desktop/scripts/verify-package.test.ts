@@ -214,7 +214,10 @@ async function linuxFixture(): Promise<Fixture> {
   // Linux 沙箱包装器（ADR-0054）：打包产物必须包含可运行的 helper
   write(path.join(directory, 'resources/app.asar.unpacked/out/bin/cairn-linux-sandbox'), 'ELF')
   write(
-    path.join(directory, 'resources/app.asar.unpacked/node_modules/node-pty/build/Release/pty.node'),
+    path.join(
+      directory,
+      'resources/app.asar.unpacked/node_modules/node-pty/build/Release/pty.node',
+    ),
     'pty',
   )
   const linuxHelper = path.join(
