@@ -271,7 +271,6 @@ export function TerminalPanel({ sessionId, active, onClosePanel }: SessionPanelC
       }
 
       offData = api.on('terminal.data', (ev) => {
-        if (disposed) return
         if (openedId === undefined) {
           pendingEvents.push({ kind: 'data', data: ev.data })
           return
@@ -282,7 +281,6 @@ export function TerminalPanel({ sessionId, active, onClosePanel }: SessionPanelC
       })
 
       offExit = api.on('terminal.exit', (ev) => {
-        if (disposed) return
         if (openedId === undefined) {
           pendingEvents.push({ kind: 'exit', event: ev })
           return

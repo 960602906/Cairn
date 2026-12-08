@@ -573,7 +573,82 @@ describe('TerminalPanel', () => {
     Object.defineProperty(c4, 'clientWidth', { configurable: true, value: 400 })
     Object.defineProperty(c4, 'clientHeight', { configurable: true, value: 300 })
     for (const cb of mockTerminalState.resizeCallbacks) cb()
+    // 防抖到期前切回 active=false，覆盖定时器内 activeRef 分支
+    view4.rerender(
+      <I18nextProvider i18n={i18n}>
+        <TerminalPanel
+          sessionId="sess-4"
+          view={undefined}
+          status="idle"
+          active={false}
+          selectedPlanId={undefined}
+          selectedChangeSetId={undefined}
+          selectedRunId={undefined}
+          onOpenPanel={vi.fn()}
+        />
+      </I18nextProvider>,
+    )
+    await new Promise((resolve) => setTimeout(resolve, 140))
+
+    // 切回 active=true 且 fit 抛错 / resize 拒绝时安全忽略
+    mockTerminalState.fitThrows = true
+    view4.rerender(
+      <I18nextProvider i18n={i18n}>
+        <TerminalPanel
+          sessionId="sess-4"
+          view={undefined}
+          status="idle"
+          active
+          selectedPlanId={undefined}
+          selectedChangeSetId={undefined}
+          selectedRunId={undefined}
+          onOpenPanel={vi.fn()}
+        />
+      </I18nextProvider>,
+    )
     view4.unmount()
+
+    // active=true 切入时 resize 拒绝被静默处理
+    mockTerminalState.fitThrows = false
+    installMockApi({
+      resize: async () => {
+        throw new Error('active resize fail')
+      },
+    })
+    const view5 = render(
+      <I18nextProvider i18n={i18n}>
+        <TerminalPanel
+          sessionId="sess-5"
+          view={undefined}
+          status="idle"
+          active={false}
+          selectedPlanId={undefined}
+          selectedChangeSetId={undefined}
+          selectedRunId={undefined}
+          onOpenPanel={vi.fn()}
+        />
+      </I18nextProvider>,
+    )
+    await screen.findByText('zsh')
+    const c5 = screen.getByLabelText('交互式终端')
+    Object.defineProperty(c5, 'clientWidth', { configurable: true, value: 500 })
+    Object.defineProperty(c5, 'clientHeight', { configurable: true, value: 300 })
+    view5.rerender(
+      <I18nextProvider i18n={i18n}>
+        <TerminalPanel
+          sessionId="sess-5"
+          view={undefined}
+          status="idle"
+          active
+          selectedPlanId={undefined}
+          selectedChangeSetId={undefined}
+          selectedRunId={undefined}
+          onOpenPanel={vi.fn()}
+        />
+      </I18nextProvider>,
+    )
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    view5.unmount()
   })
 
   it('handles open failure, resize debounce, active switch, and write/resize failure', async () => {
