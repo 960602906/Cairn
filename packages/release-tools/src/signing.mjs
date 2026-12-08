@@ -353,7 +353,7 @@ export function signatureTargets({ distDir, version, installedDir }) {
   const targets = [
     {
       label: 'NSIS installer',
-      required: path.join(distDir, `${PRODUCT_NAME}-${version}-x64-setup.exe`),
+      required: path.join(distDir, `${PRODUCT_NAME}-${version}-windows-x64-setup.exe`),
     },
     { label: 'application', required: path.join(distDir, 'win-unpacked', `${PRODUCT_NAME}.exe`) },
   ]
