@@ -482,6 +482,28 @@ describe('openShadowRepo: sessions sharing a project', () => {
       .split('\n')
     expect(listed).toEqual(['a.txt'])
   })
+
+  it('merges custom excludes with the defaults instead of replacing them', async () => {
+    write('a.txt', 'a')
+    // 隔离子运行的工作区：依赖目录以链接/目录形式出现，另有自己的元数据目录。
+    write('node_modules/dep/index.js', 'dep')
+    write('.venv/lib/site-packages/x.py', 'x')
+    write('.cairn-run/state.json', '{}')
+    const repo = await openShadowRepo(options({ extraExcludes: ['.cairn-run/'] }))
+    const { commit } = await repo.checkpoint('1')
+    const listed = execFileSync('git', [
+      '--git-dir',
+      gitDir,
+      'ls-tree',
+      '-r',
+      '--name-only',
+      commit,
+    ])
+      .toString()
+      .trim()
+      .split('\n')
+    expect(listed).toEqual(['a.txt'])
+  })
 })
 
 describe('openShadowRepo: defensive paths', () => {

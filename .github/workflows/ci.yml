@@ -39,6 +39,23 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
+      # 镜像与缓存偶发失败时，electron 的 postinstall 会留下不完整的安装（没有 dist 与
+      # path.txt），要等到 `pnpm smoke` 里 `require('electron')` 才报
+      # "Electron failed to install correctly"，前面十几分钟全白跑。
+      # 这里按 electron 自己的 install.js 重试（已安装时立即退出），缺失就在最早处失败。
+      - name: Ensure Electron binary
+        shell: bash
+        run: |
+          cd apps/desktop
+          for attempt in 1 2 3; do
+            if node node_modules/electron/install.js; then
+              break
+            fi
+            echo "electron install failed (attempt $attempt); retrying in 15s"
+            sleep 15
+          done
+          node -e "const { existsSync } = require('node:fs'); const binary = require('electron'); if (!existsSync(binary)) { console.error('electron binary missing: ' + binary); process.exit(1) } console.log('electron binary: ' + binary)"
+
       - name: Check app version (single source)
         run: pnpm check:version
 

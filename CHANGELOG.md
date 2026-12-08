@@ -5,6 +5,16 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 自动修复监视在合并后检查通过、PR 关闭或重试次数用尽时立即回收 `autofix-worktrees/pr-<id>` 工作区，不再等到下次启动才清理；修复会话仍在运行时延后到它空闲后再删。
+  Auto-fix watches now reclaim the `autofix-worktrees/pr-<id>` workspace as soon as the PR passes post-merge checks, is closed, or runs out of attempts instead of waiting for the next launch; cleanup is deferred while the repair session is still running.
+
+### Fixed
+
+- 隔离子运行的检查点重新排除 `node_modules/`、`.venv/` 与 `__pycache__/`：自定义排除项现在与默认项合并，不再整组替换默认值，链接进工作区的依赖目录不会再被写进检查点。
+  Checkpoints for isolated sub-agent runs exclude `node_modules/`, `.venv/`, and `__pycache__/` again: custom excludes now merge with the defaults instead of replacing them, so dependency directories linked into the workspace no longer end up in checkpoints.
+
 ## [0.1.16] - 2026-12-07
 
 ### Added

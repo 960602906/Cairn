@@ -998,6 +998,8 @@ const autoFix = createAutoFixService({
   sessions,
   git: projectGit,
   worktreesRoot: paths.autoFixWorktrees,
+  // 修复会话可能还在用工作区：终态回收要等它空闲。
+  isSessionBusy: (sessionId) => sessions.isBusy(sessionId),
   // 推送令牌与 API 路由用同一套 host 判定；自建 GitLab 不再按子串猜。
   githubToken: (host) => forge.resolveToken(host),
   onJobFinished: (job, watch) => {

@@ -1270,6 +1270,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
                             ...(init.git.env ? { gitEnv: init.git.env } : {}),
                           }
                         : {}),
+                      // 追加项与默认排除（node_modules/ 等）合并，不覆盖。
                       extraExcludes: ['.git'],
                       onError,
                     })
