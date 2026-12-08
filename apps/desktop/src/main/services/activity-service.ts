@@ -347,8 +347,10 @@ export function createActivityService(options: ActivityServiceOptions): Activity
     const completed: ActivityCompleted[] = []
     let runs = false
     let terminal = false
+    let crashed = false
     for (const event of batch) {
       if (runAffecting.has(event.type)) runs = true
+      if (event.type === 'session.crashed') crashed = true
       if (terminalEvents.has(event.type)) terminal = true
     }
     if (terminal) {
@@ -368,6 +370,16 @@ export function createActivityService(options: ActivityServiceOptions): Activity
         sessionId,
         approvals: [],
         completed,
+      })
+      return
+    }
+    if (crashed) {
+      cancelPendingRunChange()
+      emit({
+        reason: 'runs',
+        sessionId,
+        approvals: [],
+        completed: [],
       })
       return
     }

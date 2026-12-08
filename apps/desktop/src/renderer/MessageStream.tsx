@@ -173,6 +173,7 @@ function Message({
   resolvePaths,
   onOpenFile,
   onOpenStructuredDetail,
+  onOpenRun,
   canEdit,
   readOnly,
   turnNumber,
@@ -205,6 +206,7 @@ function Message({
     ((paths: readonly string[]) => Promise<ReadonlyMap<string, string>>) | undefined
   readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
   readonly onOpenStructuredDetail?: ((payload: StructuredPayload) => void) | undefined
+  readonly onOpenRun?: ((runId: string) => void) | undefined
 }) {
   const { t, i18n } = useTranslation('session')
   const agents = useSessionStore((s) => s.agents) ?? EMPTY_AGENTS
@@ -256,13 +258,19 @@ function Message({
           />
         ))}
         {reviewLoops.map((loop) => (
-          <ReviewLoopCard key={loop.reviewId} loop={loop} onOpenDetail={onOpenStructuredDetail} />
+          <ReviewLoopCard
+            key={loop.reviewId}
+            loop={loop}
+            onOpenDetail={onOpenStructuredDetail}
+            onOpenRun={onOpenRun}
+          />
         ))}
         {pipelines.map((pipeline) => (
           <PipelineCard
             key={pipeline.pipelineId}
             pipeline={pipeline}
             onOpenDetail={onOpenStructuredDetail}
+            onOpenRun={onOpenRun}
           />
         ))}
         <AutoFixHandoffTurnCards
@@ -309,6 +317,7 @@ function Message({
         onOpenChanges={onOpenChanges}
         onOpenFile={onOpenFile}
         onOpenStructuredDetail={onOpenStructuredDetail}
+        onOpenRun={onOpenRun}
         readOnly={readOnly}
       />
     </li>
@@ -446,6 +455,7 @@ function ActivityGroupItem({
         onOpenChanges={onOpenChanges}
         onOpenFile={onOpenFile}
         onOpenStructuredDetail={onOpenStructuredDetail}
+        onOpenRun={onOpenRun}
         readOnly={readOnly}
       />
     </li>
@@ -1057,14 +1067,18 @@ export function MessageStream({
           .filter((loop) => !anchoredLoops.has(loop.reviewId))
           .map((loop) => (
             <li key={loop.reviewId} className="list-none">
-              <ReviewLoopCard loop={loop} onOpenDetail={openStructuredDetail} />
+              <ReviewLoopCard loop={loop} onOpenDetail={openStructuredDetail} onOpenRun={openRun} />
             </li>
           ))}
         {viewPipelines
           .filter((pipeline) => !anchoredPipelines.has(pipeline.pipelineId))
           .map((pipeline) => (
             <li key={pipeline.pipelineId} className="list-none">
-              <PipelineCard pipeline={pipeline} onOpenDetail={openStructuredDetail} />
+              <PipelineCard
+                pipeline={pipeline}
+                onOpenDetail={openStructuredDetail}
+                onOpenRun={openRun}
+              />
             </li>
           ))}
         {showSessionChrome &&

@@ -1146,6 +1146,8 @@
   "review.running": "Running",
   "review.rounds": "{{count}} rounds",
   "review.round": "Round {{round}}",
+  "review.openMaker": "Maker run",
+  "review.openChecker": "Checker run",
   "review.verdict.pass": "Passed",
   "review.verdict.revise": "Needs changes",
   "review.result.label": "Review result",

@@ -1146,6 +1146,8 @@
   "review.running": "进行中",
   "review.rounds": "{{count}} 轮",
   "review.round": "第 {{round}} 轮",
+  "review.openMaker": "执行者过程",
+  "review.openChecker": "审查者过程",
   "review.verdict.pass": "通过",
   "review.verdict.revise": "需要修改",
   "review.result.label": "审查结果",

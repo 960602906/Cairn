@@ -20,6 +20,7 @@ function statusClass(status: string | undefined, enabled: boolean): string {
   if (!enabled) return 'text-muted'
   if (status === 'running') return 'text-accent'
   if (status === 'skipped') return 'text-warn'
+  if (status === 'failed' || status === 'error' || status === 'aborted') return 'text-danger'
   return 'text-muted'
 }
 
@@ -37,6 +38,7 @@ export function ScheduledTasksSettings() {
   const [deleting, setDeleting] = useState<ScheduledTask | undefined>()
   const [busy, setBusy] = useState<string | undefined>()
   const [actionError, setActionError] = useState<string | undefined>()
+  const [actionNotice, setActionNotice] = useState<string | undefined>()
 
   useEffect(() => {
     void refreshSchedule()
@@ -74,13 +76,19 @@ export function ScheduledTasksSettings() {
   const runNow = async (task: ScheduledTask) => {
     setBusy(task.taskId)
     setActionError(undefined)
+    setActionNotice(undefined)
     const result = await runScheduleNow(task.taskId)
     setBusy(undefined)
-    if (!result.ok) setActionError(translateScheduleError(t, result.error.code))
+    if (!result.ok) {
+      setActionError(translateScheduleError(t, result.error.code))
+    } else if (result.result.sessionId === undefined) {
+      setActionNotice(t('scheduled.runSkipped'))
+    }
   }
 
   const toggle = async (task: ScheduledTask, enabled: boolean) => {
     setActionError(undefined)
+    setActionNotice(undefined)
     const result = await setScheduleEnabled(task.taskId, enabled)
     if (!result.ok) setActionError(translateScheduleError(t, result.error.code))
   }
@@ -103,6 +111,11 @@ export function ScheduledTasksSettings() {
       {actionError !== undefined && (
         <p role="alert" className="text-note text-danger">
           {t('scheduled.actionFailed', { reason: actionError })}
+        </p>
+      )}
+      {actionNotice !== undefined && (
+        <p role="status" className="text-note text-warn">
+          {actionNotice}
         </p>
       )}
 
@@ -154,6 +167,19 @@ export function ScheduledTasksSettings() {
                     <span className="mr-1 inline-block size-1.5 rounded-full bg-current align-middle" />
                   )}
                   {statusLabel(task)}
+                  {task.recentRuns?.[0]?.detail !== undefined &&
+                    task.recentRuns[0].detail !== '' &&
+                    (task.lastStatus === 'failed' ||
+                      task.lastStatus === 'error' ||
+                      task.lastStatus === 'aborted' ||
+                      task.lastStatus === 'skipped') && (
+                      <span
+                        className="mt-0.5 block truncate text-note text-muted"
+                        title={task.recentRuns[0].detail}
+                      >
+                        {task.recentRuns[0].detail}
+                      </span>
+                    )}
                 </p>
                 <Switch
                   checked={task.enabled}
@@ -164,7 +190,7 @@ export function ScheduledTasksSettings() {
                   <Button
                     size="sm"
                     variant="ghost"
-                    disabled={busy === task.taskId || !task.enabled}
+                    disabled={busy === task.taskId || task.lastStatus === 'running'}
                     onClick={() => void runNow(task)}
                   >
                     {t('scheduled.runNow')}

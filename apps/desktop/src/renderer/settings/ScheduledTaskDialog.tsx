@@ -109,7 +109,7 @@ export function ScheduledTaskDialog({
       : '09:00',
   )
   const [enabled, setEnabled] = useState(task?.enabled ?? true)
-  const [confirmed, setConfirmed] = useState(false)
+  const [confirmed, setConfirmed] = useState(task?.permissionMode === 'full-access')
   const [preview, setPreview] = useState<readonly number[] | undefined>()
   const [previewError, setPreviewError] = useState<string | undefined>()
   const [saving, setSaving] = useState(false)
@@ -148,7 +148,7 @@ export function ScheduledTaskDialog({
         : '09:00',
     )
     setEnabled(task?.enabled ?? true)
-    setConfirmed(false)
+    setConfirmed(task?.permissionMode === 'full-access')
     setError(undefined)
     setAgentRef(task?.agent)
     setModelRef(task?.model)

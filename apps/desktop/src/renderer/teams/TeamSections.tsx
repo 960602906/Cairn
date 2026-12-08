@@ -300,7 +300,7 @@ export function TeamPatternSection({
   }
 
   const addStage = () => {
-    const agent = fields.coordinator !== '' ? fields.coordinator : (fields.members[0] ?? '')
+    const agent = fields.members[0] ?? (fields.coordinator !== '' ? fields.coordinator : '')
     if (agent === '') return
     onChange({ pipeline: appendStage(stages, agent) })
   }
