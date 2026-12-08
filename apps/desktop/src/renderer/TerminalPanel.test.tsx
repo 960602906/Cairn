@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { I18nextProvider } from 'react-i18next'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from '@cairn/i18n'
-import type { MainApi } from './api.js'
 import { closeSessionTerminal, TerminalPanel } from './TerminalPanel.js'
 
 const mockTerminalState = vi.hoisted(() => ({
@@ -21,10 +20,12 @@ const mockTerminalState = vi.hoisted(() => ({
     hasSelection: ReturnType<typeof vi.fn>
     getSelection: ReturnType<typeof vi.fn>
     attachCustomKeyEventHandler: ReturnType<typeof vi.fn>
+    keyHandler: ((ev: KeyboardEvent) => boolean) | undefined
     onData: ReturnType<typeof vi.fn>
     emitData: (data: string) => void
   }>,
   fitCalls: 0,
+  resizeCallbacks: [] as Array<() => void>,
 }))
 
 vi.mock('@xterm/xterm', () => {
@@ -32,6 +33,7 @@ vi.mock('@xterm/xterm', () => {
     cols = 80
     rows = 24
     options: Record<string, unknown>
+    keyHandler: ((ev: KeyboardEvent) => boolean) | undefined
     private dataListener: ((data: string) => void) | undefined
     open = vi.fn()
     loadAddon = vi.fn()
@@ -41,7 +43,9 @@ vi.mock('@xterm/xterm', () => {
     dispose = vi.fn()
     hasSelection = vi.fn(() => false)
     getSelection = vi.fn(() => '')
-    attachCustomKeyEventHandler = vi.fn()
+    attachCustomKeyEventHandler = vi.fn((cb: (ev: KeyboardEvent) => boolean) => {
+      this.keyHandler = cb
+    })
     onData = vi.fn((cb: (data: string) => void) => {
       this.dataListener = cb
       return { dispose: vi.fn() }
@@ -162,25 +166,61 @@ function renderPanel(props?: { sessionId?: string; active?: boolean; onClosePane
 beforeEach(() => {
   mockTerminalState.instances = []
   mockTerminalState.fitCalls = 0
+  mockTerminalState.resizeCallbacks = []
+  vi.stubGlobal(
+    'ResizeObserver',
+    class MockResizeObserver {
+      constructor(cb: () => void) {
+        mockTerminalState.resizeCallbacks.push(cb)
+      }
+      observe = vi.fn()
+      disconnect = vi.fn()
+    },
+  )
 })
 
 afterEach(() => {
   cleanup()
-  delete (window as unknown as { cairn?: MainApi }).cairn
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+  delete (window as unknown as { cairn?: unknown }).cairn
 })
 
 describe('TerminalPanel', () => {
-  it('shows unavailable reason when PTY cannot load', async () => {
-    installMockApi({
-      info: async () => ({ available: false, reason: 'pty_load_failed' }),
-    })
+  it('shows unavailable reasons when API is missing or PTY cannot load', async () => {
+    // 无 preload API 时显示 service_disabled
     renderPanel()
     expect(await screen.findByText('内嵌终端不可用')).toBeTruthy()
-    expect(screen.getByText(/无法加载本地 PTY 原生模块/)).toBeTruthy()
+    expect(screen.getByText(/当前会话未启用终端服务/)).toBeTruthy()
+    cleanup()
+
+    for (const [reason, expected] of [
+      ['pty_load_failed', /无法加载本地 PTY 原生模块/],
+      ['shell_not_found', /未找到可用的登录 Shell/],
+      ['service_disabled', /当前会话未启用终端服务/],
+      [undefined, /无法启动内嵌终端/],
+    ] as const) {
+      installMockApi({
+        info: async () => ({ available: false, reason }),
+      })
+      renderPanel()
+      expect(await screen.findByText('内嵌终端不可用')).toBeTruthy()
+      expect(screen.getByText(expected)).toBeTruthy()
+      cleanup()
+    }
     expect(mockTerminalState.instances).toHaveLength(0)
   })
 
   it('opens PTY, replays snapshot, streams data, and shows unsandboxed badge', async () => {
+    let termBg = '#111213'
+    vi.spyOn(window, 'getComputedStyle').mockImplementation(
+      () =>
+        ({
+          getPropertyValue: (name: string) =>
+            name === '--term-bg' ? termBg : name === '--term-fg' ? '#e5e6e7' : '',
+        }) as unknown as CSSStyleDeclaration,
+    )
     const { request, emit } = installMockApi({
       open: async () => ({
         terminalId: 'term-1',
@@ -202,10 +242,20 @@ describe('TerminalPanel', () => {
     })
 
     const term = mockTerminalState.instances[0]!
+    expect((term.options.theme as Record<string, unknown>).background).toBe('#111213')
     expect(term.write).toHaveBeenCalledWith('previous output\r\n')
 
+    // 主题变更触发 MutationObserver 更新主题
+    termBg = '#222324'
+    document.documentElement.setAttribute('data-theme', 'light')
+    await waitFor(() => {
+      expect((term.options.theme as Record<string, unknown>).background).toBe('#222324')
+    })
+
     emit('terminal.data', { terminalId: 'term-1', data: 'hello world' })
+    emit('terminal.data', { terminalId: 'other', data: 'ignored' })
     expect(term.write).toHaveBeenCalledWith('hello world')
+    expect(term.write).not.toHaveBeenCalledWith('ignored')
 
     term.emitData('ls\r')
     await waitFor(() => {
@@ -213,6 +263,99 @@ describe('TerminalPanel', () => {
         terminalId: 'term-1',
         data: 'ls\r',
       })
+    })
+  })
+
+  it('buffers events arriving before terminal.open resolves and handles signal exit', async () => {
+    let resolveOpen!: (value: unknown) => void
+    const { emit } = installMockApi({
+      open: () =>
+        new Promise((resolve) => {
+          resolveOpen = resolve
+        }),
+    })
+    renderPanel()
+
+    await waitFor(() => {
+      expect(mockTerminalState.instances).toHaveLength(1)
+    })
+    emit('terminal.data', { terminalId: 'term-1', data: 'early chunk' })
+    emit('terminal.exit', { terminalId: 'term-1', exitCode: 1, signal: 9 })
+
+    resolveOpen({
+      terminalId: 'term-1',
+      shell: '/bin/zsh',
+      cwd: '/workspace/demo',
+      reattached: false,
+      snapshot: '',
+    })
+
+    const term = mockTerminalState.instances[0]!
+    await waitFor(() => {
+      expect(term.write).toHaveBeenCalledWith('early chunk')
+    })
+    const status = await screen.findByRole('status')
+    expect(status.textContent).toContain('9')
+  })
+
+  it('handles keyboard shortcuts on macOS and non-macOS', async () => {
+    const writeText = vi.fn(async () => undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    })
+    const origUA = navigator.userAgent
+    Object.defineProperty(navigator, 'userAgent', {
+      configurable: true,
+      value: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
+    })
+
+    installMockApi({})
+    renderPanel()
+    await screen.findByText('zsh')
+    const term = mockTerminalState.instances[0]!
+    const handler = term.keyHandler!
+
+    expect(handler(new KeyboardEvent('keyup', { key: 'c', metaKey: true }))).toBe(true)
+    // 无选区时 Cmd+C 不写入剪贴板
+    term.hasSelection.mockReturnValue(false)
+    expect(handler(new KeyboardEvent('keydown', { key: 'c', metaKey: true }))).toBe(false)
+    expect(writeText).not.toHaveBeenCalled()
+    term.hasSelection.mockReturnValue(true)
+    term.getSelection.mockReturnValue('copied-mac')
+    expect(handler(new KeyboardEvent('keydown', { key: 'c', metaKey: true }))).toBe(false)
+    expect(writeText).toHaveBeenCalledWith('copied-mac')
+    expect(handler(new KeyboardEvent('keydown', { key: 'v', metaKey: true }))).toBe(false)
+    expect(handler(new KeyboardEvent('keydown', { key: 'c', ctrlKey: true }))).toBe(true)
+
+    cleanup()
+    Object.defineProperty(navigator, 'userAgent', {
+      configurable: true,
+      value: 'Mozilla/5.0 (X11; Linux x86_64)',
+    })
+    installMockApi({})
+    renderPanel()
+    await screen.findByText('zsh')
+    const linuxTerm = mockTerminalState.instances[1]!
+    const linuxHandler = linuxTerm.keyHandler!
+    linuxTerm.hasSelection.mockReturnValue(false)
+    expect(
+      linuxHandler(new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, shiftKey: true })),
+    ).toBe(false)
+    linuxTerm.hasSelection.mockReturnValue(true)
+    linuxTerm.getSelection.mockReturnValue('copied-linux')
+    expect(
+      linuxHandler(new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, shiftKey: true })),
+    ).toBe(false)
+    expect(writeText).toHaveBeenCalledWith('copied-linux')
+    expect(
+      linuxHandler(new KeyboardEvent('keydown', { key: 'v', ctrlKey: true, shiftKey: true })),
+    ).toBe(false)
+    expect(linuxHandler(new KeyboardEvent('keydown', { key: 'c', ctrlKey: true }))).toBe(true)
+
+    Object.defineProperty(navigator, 'userAgent', {
+      configurable: true,
+      value: origUA,
     })
   })
 
@@ -226,12 +369,16 @@ describe('TerminalPanel', () => {
     view.unmount()
     expect(request).not.toHaveBeenCalledWith('terminal.close', expect.anything())
 
-    // 重新挂载并通过关闭按钮显式结束终端
     renderPanel({ onClosePanel })
     await screen.findByText('zsh')
     await user.click(screen.getByRole('button', { name: '结束终端' }))
     expect(request).toHaveBeenCalledWith('terminal.close', { terminalId: 'term-1' })
     expect(onClosePanel).toHaveBeenCalledTimes(1)
+
+    // 幂等清理与无 API 时不报错
+    closeSessionTerminal('sess-1')
+    delete (window as unknown as { cairn?: unknown }).cairn
+    closeSessionTerminal('sess-unknown')
   })
 
   it('supports clear, restart, and announces exit code via status region', async () => {
@@ -256,14 +403,128 @@ describe('TerminalPanel', () => {
     await user.click(screen.getByRole('button', { name: '清屏' }))
     expect(firstTerm.clear).toHaveBeenCalledTimes(1)
 
-    emit('terminal.exit', { terminalId: 'term-1', exitCode: 130 })
+    emit('terminal.exit', { terminalId: 'other-term', exitCode: 1 })
+    expect(screen.queryByRole('status')).toBeNull()
+    emit('terminal.exit', { terminalId: 'term-1', exitCode: 130, signal: 0 })
     const status = await screen.findByRole('status')
     expect(status.textContent).toContain('130')
 
     await user.click(screen.getAllByRole('button', { name: '重启终端' })[0]!)
     await waitFor(() => {
-      expect(request).toHaveBeenCalledTimes(4) // info, open, info, open
+      expect(request).toHaveBeenCalledTimes(4)
     })
+  })
+
+  it('ignores events and async completions after unmount, and handles fit errors and zero-size containers', async () => {
+    let resolveInfo!: (value: unknown) => void
+    installMockApi({
+      info: () =>
+        new Promise((resolve) => {
+          resolveInfo = resolve
+        }),
+    })
+    const view1 = renderPanel()
+    view1.unmount()
+    resolveInfo({ available: true, shell: '/bin/zsh' })
+    await Promise.resolve()
+
+    // container 宽高为 0 时不触发 fit；fit 抛错时安全忽略
+    const { request } = installMockApi({})
+    const view2 = renderPanel()
+    await screen.findByText('zsh')
+    for (const cb of mockTerminalState.resizeCallbacks) cb()
+    const container = screen.getByLabelText('交互式终端')
+    Object.defineProperty(container, 'clientWidth', { configurable: true, value: 640 })
+    Object.defineProperty(container, 'clientHeight', { configurable: true, value: 360 })
+
+    // 相同尺寸再次触发不会重复发送 resize
+    const term = mockTerminalState.instances.at(-1)!
+    term.cols = 80
+    term.rows = 24
+    for (const cb of mockTerminalState.resizeCallbacks) cb()
+    await new Promise((resolve) => setTimeout(resolve, 140))
+    expect(request).not.toHaveBeenCalledWith('terminal.resize', expect.anything())
+
+    // 无 onClosePanel 回调时点击关闭也不报错
+    await userEvent.click(screen.getByRole('button', { name: '结束终端' }))
+    view2.unmount()
+  })
+
+  it('handles open failure, resize debounce, active switch, and write/resize failure', async () => {
+    installMockApi({
+      open: async () => {
+        throw new Error('spawn failed')
+      },
+    })
+    renderPanel()
+    const openAlert = await screen.findByRole('alert')
+    expect(openAlert.textContent).toContain('打开终端失败')
+    cleanup()
+
+    let failResize = false
+    const { request } = installMockApi({
+      resize: async () => {
+        if (failResize) throw new Error('resize failed')
+        return { ok: true }
+      },
+    })
+    const i18n = createI18n('zh-CN')
+    const view = render(
+      <I18nextProvider i18n={i18n}>
+        <TerminalPanel
+          sessionId="sess-resize"
+          view={undefined}
+          status="idle"
+          active={false}
+          selectedPlanId={undefined}
+          selectedChangeSetId={undefined}
+          selectedRunId={undefined}
+          onOpenPanel={vi.fn()}
+        />
+      </I18nextProvider>,
+    )
+    await screen.findByText('zsh')
+    const container = screen.getByLabelText('交互式终端')
+    Object.defineProperty(container, 'clientWidth', { configurable: true, value: 640 })
+    Object.defineProperty(container, 'clientHeight', { configurable: true, value: 360 })
+
+    // 切为 active 时自动 fit 并发送 resize
+    const term = mockTerminalState.instances.at(-1)!
+    term.cols = 100
+    term.rows = 30
+    view.rerender(
+      <I18nextProvider i18n={i18n}>
+        <TerminalPanel
+          sessionId="sess-resize"
+          view={undefined}
+          status="idle"
+          active
+          selectedPlanId={undefined}
+          selectedChangeSetId={undefined}
+          selectedRunId={undefined}
+          onOpenPanel={vi.fn()}
+        />
+      </I18nextProvider>,
+    )
+    await waitFor(() => {
+      expect(request).toHaveBeenCalledWith('terminal.resize', {
+        terminalId: 'term-1',
+        cols: 100,
+        rows: 30,
+      })
+    })
+
+    // 连续触发 ResizeObserver 测试防抖清理，并触发 resize 失败处理
+    failResize = true
+    term.cols = 999
+    term.rows = 0
+    for (const cb of mockTerminalState.resizeCallbacks) {
+      cb()
+      cb()
+    }
+    const resizeAlert = await screen.findByRole('alert')
+    expect(resizeAlert.textContent).toContain('调整终端尺寸失败')
+    expect(screen.getByText('zsh')).toBeTruthy()
   })
 
   it('reports write failure without auto-restarting', async () => {
