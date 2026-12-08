@@ -423,4 +423,36 @@ describe('ScheduledTasksSettings（ADR-0053）', () => {
       )
     })
   })
+
+  it('失败状态显示红色与最近失败详情，手动运行被跳过时给出提示', async () => {
+    const store = makeStore({
+      schedule: [
+        {
+          ...task,
+          taskId: 't-fail',
+          lastStatus: 'failed',
+          recentRuns: [
+            {
+              taskId: 't-fail',
+              runKey: 'rk1',
+              status: 'failed',
+              detail: '执行超时',
+              startedAt: 1,
+              finishedAt: 2,
+            },
+          ],
+        },
+      ],
+      runScheduleNow: vi.fn(async () => ({ ok: true as const, result: {} })),
+    })
+    wrap(<ScheduledTasksSettings />, store)
+    const status = await screen.findByText('失败')
+    expect(status.className).toContain('text-danger')
+    expect(screen.getByText('执行超时')).toBeTruthy()
+
+    await userEvent.click(screen.getByRole('button', { name: '运行一次' }))
+    expect((await screen.findByRole('status')).textContent).toContain(
+      '已有运行中的任务，本次手动触发已跳过或延后。',
+    )
+  })
 })

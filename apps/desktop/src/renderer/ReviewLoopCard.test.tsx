@@ -343,4 +343,30 @@ describe('ReviewLoopCard（M7-07）', () => {
     expect(card.textContent).toContain('仍缺边界用例')
     expect(card.textContent?.split('仍缺边界用例')).toHaveLength(2)
   })
+
+  it('点击执行者或审查者按钮调用 onOpenRun', () => {
+    const onOpenRun = vi.fn()
+    render(
+      <I18nextProvider i18n={i18n}>
+        <ReviewLoopCard
+          onOpenRun={onOpenRun}
+          loop={loop({
+            rounds: [
+              {
+                round: 1,
+                makerRunId: 'm1',
+                checkerRunId: 'c1',
+                verdict: 'pass',
+              },
+            ],
+            status: 'passed',
+          })}
+        />
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '执行者过程' }))
+    fireEvent.click(screen.getByRole('button', { name: '审查者过程' }))
+    expect(onOpenRun).toHaveBeenNthCalledWith(1, 'm1')
+    expect(onOpenRun).toHaveBeenNthCalledWith(2, 'c1')
+  })
 })

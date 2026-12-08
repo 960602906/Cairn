@@ -707,5 +707,6 @@
   "scheduled.status.aborted": "Aborted",
   "scheduled.status.skipped": "Skipped",
   "scheduled.status.error": "Error",
-  "scheduled.status.disabled": "Disabled"
+  "scheduled.status.disabled": "Disabled",
+  "scheduled.runSkipped": "Manual run was skipped or deferred because another run is active."
 }

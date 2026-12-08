@@ -69,9 +69,11 @@ function RoundBody({
 export function ReviewLoopCard({
   loop,
   onOpenDetail,
+  onOpenRun,
 }: {
   readonly loop: ReviewLoopView
   readonly onOpenDetail?: ((payload: StructuredPayload) => void) | undefined
+  readonly onOpenRun?: ((runId: string) => void) | undefined
 }) {
   const { t } = useTranslation('session')
   const lastRoundFeedback = loop.rounds.at(-1)?.feedback
@@ -106,6 +108,29 @@ export function ReviewLoopCard({
                 <Badge tone={round.verdict === 'pass' ? 'ok' : 'warn'}>
                   {t(`review.verdict.${round.verdict}`)}
                 </Badge>
+                {onOpenRun !== undefined &&
+                  (round.makerRunId !== '' || round.checkerRunId !== '') && (
+                    <span className="ml-auto flex items-center gap-2 text-note text-faint">
+                      {round.makerRunId !== '' && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenRun(round.makerRunId)}
+                          className="hover:text-fg focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                        >
+                          {t('review.openMaker')}
+                        </button>
+                      )}
+                      {round.checkerRunId !== '' && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenRun(round.checkerRunId)}
+                          className="hover:text-fg focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                        >
+                          {t('review.openChecker')}
+                        </button>
+                      )}
+                    </span>
+                  )}
               </div>
               {round.feedback !== undefined && (
                 <RoundBody text={round.feedback} onOpenDetail={onOpenDetail} />

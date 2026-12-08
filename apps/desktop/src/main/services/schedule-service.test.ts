@@ -1096,4 +1096,31 @@ describe('createScheduleService', () => {
     h.fireLatest()
     expect(h.sessions.promptScheduled).toHaveBeenCalledTimes(2)
   })
+
+  it('已停用的一次性任务即使时间已过也允许创建与编辑', () => {
+    const h = harness()
+    const pastAt = at('2026-11-01T09:00:00Z')
+    const created = h.service.create({
+      title: '历史一次性',
+      projectPath: '/work/demo',
+      prompt: '检查',
+      permissionMode: 'read-only',
+      spec: { kind: 'once', at: pastAt },
+      enabled: false,
+    })
+    expect(created.enabled).toBe(false)
+    expect(created.nextRunAt).toBeUndefined()
+
+    const updated = h.service.update({
+      taskId: created.taskId,
+      title: '改名后',
+      projectPath: '/work/demo',
+      prompt: '检查',
+      permissionMode: 'read-only',
+      spec: { kind: 'once', at: pastAt },
+      enabled: false,
+    })
+    expect(updated.title).toBe('改名后')
+    expect(updated.nextRunAt).toBeUndefined()
+  })
 })

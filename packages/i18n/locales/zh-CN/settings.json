@@ -707,5 +707,6 @@
   "scheduled.status.aborted": "已中止",
   "scheduled.status.skipped": "已跳过",
   "scheduled.status.error": "错误",
-  "scheduled.status.disabled": "已停用"
+  "scheduled.status.disabled": "已停用",
+  "scheduled.runSkipped": "已有运行中的任务，本次手动触发已跳过或延后。"
 }

@@ -513,6 +513,19 @@ describe('createActivityService', () => {
     }
   })
 
+  it('emits runs immediately on session.crashed without waiting for debounce', () => {
+    vi.useFakeTimers()
+    try {
+      const { events, changes, activity } = setup()
+      events.publish([created('s1', 1)])
+      events.publish([event('s1', 'session.crashed', { code: 'agent.crashed' }, { ts: 2 })])
+      expect(changes.at(-1)).toMatchObject({ reason: 'runs', sessionId: 's1' })
+      activity.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('notifies subscribers about new approvals, resolutions and completions', async () => {
     const { events, approvals, activity, changes } = setup()
     const pending = approvals.request('s1', 'r1', approval('a1'))

@@ -2,7 +2,7 @@
  * 流水线进度卡片（M7-08）：按依赖执行的固定阶段，显示每个阶段的状态、跳过项与结局。
  * 阶段摘要保持简洁：JSON 信封只展示可读 summary；完整 output 经侧栏查看。
  */
-import { Check, CircleSlash, Clock, ListChecks, X } from 'lucide-react'
+import { Check, CircleSlash, Clock, ListChecks, Maximize2, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { PipelineStageView, PipelineView } from '@cairn/core'
 import { Markdown } from './Markdown.js'
@@ -13,7 +13,7 @@ import {
   sameReadableCardText,
   type StructuredPayload,
 } from './StructuredReviewResult.js'
-import { Badge, type BadgeTone, cn } from './ui/index.js'
+import { Badge, IconButton, type BadgeTone, cn } from './ui/index.js'
 
 const statusTone = (status: PipelineView['status'] | undefined): BadgeTone => {
   if (status === 'completed') return 'ok'
@@ -55,9 +55,11 @@ function StageSummary({
 export function PipelineCard({
   pipeline,
   onOpenDetail,
+  onOpenRun,
 }: {
   readonly pipeline: PipelineView
   readonly onOpenDetail?: ((payload: StructuredPayload) => void) | undefined
+  readonly onOpenRun?: ((runId: string) => void) | undefined
 }) {
   const { t } = useTranslation('session')
   const total = pipeline.stages.length + pipeline.skipped.length
@@ -92,6 +94,16 @@ export function PipelineCard({
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                   <span className="shrink-0 font-medium text-fg2">{stage.stage}</span>
                   <span className="shrink-0 text-faint">{t(`pipeline.stage.${stage.status}`)}</span>
+                  {onOpenRun !== undefined && stage.agentRunId !== '' && (
+                    <IconButton
+                      label={t('delegation.openDetail')}
+                      size="icon-sm"
+                      className="ml-auto shrink-0"
+                      onClick={() => onOpenRun(stage.agentRunId)}
+                    >
+                      <Maximize2 aria-hidden className="size-3" />
+                    </IconButton>
+                  )}
                 </div>
                 {stage.summary !== undefined && stage.summary !== '' && (
                   <div className="mt-1">

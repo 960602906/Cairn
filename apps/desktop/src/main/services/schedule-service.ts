@@ -552,7 +552,10 @@ export function createScheduleService(options: ScheduleServiceOptions): Schedule
         throw new RpcError(ScheduleErrorCode.TooMany, { max: maxTasks })
       }
       requireProject(input.projectPath)
-      const nextRunAt = validateAndNext(input.spec, now())
+      const nextRunAt =
+        !input.enabled && input.spec.kind === 'once'
+          ? undefined
+          : validateAndNext(input.spec, now())
       const taskId = createId()
       const created = storage.scheduledTasks.create({
         taskId,
@@ -564,7 +567,7 @@ export function createScheduleService(options: ScheduleServiceOptions): Schedule
         permissionMode: input.permissionMode,
         spec: input.spec,
         enabled: input.enabled,
-        ...(input.enabled ? { nextRunAt } : {}),
+        ...(input.enabled && nextRunAt !== undefined ? { nextRunAt } : {}),
       })
       notifyChange()
       arm()
@@ -575,7 +578,8 @@ export function createScheduleService(options: ScheduleServiceOptions): Schedule
       if (closed) throw new RpcError(ScheduleErrorCode.Closed)
       requireTask(input.taskId)
       requireProject(input.projectPath)
-      const nextRunAt = validateAndNext(input.spec, now())
+      const nextRunAt =
+        !input.enabled && input.spec.kind === 'once' ? null : validateAndNext(input.spec, now())
       const updated = storage.scheduledTasks.update(input.taskId, {
         title: input.title,
         projectPath: input.projectPath,

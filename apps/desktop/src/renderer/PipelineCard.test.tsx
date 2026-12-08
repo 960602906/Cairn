@@ -221,4 +221,20 @@ describe('PipelineCard（M7-08）', () => {
     fireEvent.click(screen.getByTestId('structured-detail-trigger'))
     expect(onOpenDetail).toHaveBeenCalledOnce()
   })
+
+  it('点击阶段详情按钮调用 onOpenRun', () => {
+    const onOpenRun = vi.fn()
+    render(
+      <I18nextProvider i18n={i18n}>
+        <PipelineCard
+          onOpenRun={onOpenRun}
+          pipeline={pipeline({
+            stages: [{ stage: 'explore', agentRunId: 'run-explore', status: 'completed' }],
+          })}
+        />
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '打开子 Agent 详情' }))
+    expect(onOpenRun).toHaveBeenCalledWith('run-explore')
+  })
 })

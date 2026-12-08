@@ -388,6 +388,7 @@ export function AssistantTurnTail({
   onOpenChanges,
   onOpenFile,
   onOpenStructuredDetail,
+  onOpenRun,
   readOnly,
 }: {
   readonly view: SessionView
@@ -406,6 +407,7 @@ export function AssistantTurnTail({
   readonly onOpenChanges?: ((changeSetId?: string) => void) | undefined
   readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
   readonly onOpenStructuredDetail?: ((payload: StructuredPayload) => void) | undefined
+  readonly onOpenRun?: ((runId: string) => void) | undefined
   readonly readOnly: boolean
 }) {
   const { t } = useTranslation('session')
@@ -449,13 +451,19 @@ export function AssistantTurnTail({
         />
       ))}
       {reviewLoops.map((loop) => (
-        <ReviewLoopCard key={loop.reviewId} loop={loop} onOpenDetail={onOpenStructuredDetail} />
+        <ReviewLoopCard
+          key={loop.reviewId}
+          loop={loop}
+          onOpenDetail={onOpenStructuredDetail}
+          onOpenRun={onOpenRun}
+        />
       ))}
       {pipelines.map((pipeline) => (
         <PipelineCard
           key={pipeline.pipelineId}
           pipeline={pipeline}
           onOpenDetail={onOpenStructuredDetail}
+          onOpenRun={onOpenRun}
         />
       ))}
       {restores && <RestoreMarks view={view} restores={restores} />}
