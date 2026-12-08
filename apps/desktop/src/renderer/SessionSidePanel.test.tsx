@@ -1016,4 +1016,17 @@ describe('SessionSidePanel', () => {
     expect(panel.getAttribute('aria-hidden')).toBe('true')
     expect(panel.hasAttribute('inert')).toBe(true)
   })
+
+  it('opens terminal from home, keeps it mounted across tab switches, and closes via panel button', async () => {
+    const user = userEvent.setup()
+    wrap(<Harness initialPanel="home" initialTabs={[]} />)
+    const panel = screen.getByRole('dialog', { name: '会话信息' })
+    await user.click(within(panel).getByRole('button', { name: '打开终端' }))
+    expect(within(panel).getByRole('tab', { name: '终端' }).getAttribute('aria-selected')).toBe(
+      'true',
+    )
+    expect(within(panel).getByText('用户终端 · 未沙箱化')).toBeTruthy()
+    await user.click(within(panel).getByRole('button', { name: '结束终端' }))
+    expect(within(panel).queryByRole('tab', { name: '终端' })).toBeNull()
+  })
 })

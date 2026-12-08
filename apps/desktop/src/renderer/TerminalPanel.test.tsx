@@ -25,6 +25,7 @@ const mockTerminalState = vi.hoisted(() => ({
     emitData: (data: string) => void
   }>,
   fitCalls: 0,
+  fitThrows: false,
   resizeCallbacks: [] as Array<() => void>,
 }))
 
@@ -66,6 +67,7 @@ vi.mock('@xterm/addon-fit', () => {
   class MockFitAddon {
     fit = vi.fn(() => {
       mockTerminalState.fitCalls += 1
+      if (mockTerminalState.fitThrows) throw new Error('fit failed')
     })
   }
   return { FitAddon: MockFitAddon }
@@ -166,6 +168,7 @@ function renderPanel(props?: { sessionId?: string; active?: boolean; onClosePane
 beforeEach(() => {
   mockTerminalState.instances = []
   mockTerminalState.fitCalls = 0
+  mockTerminalState.fitThrows = false
   mockTerminalState.resizeCallbacks = []
   vi.stubGlobal(
     'ResizeObserver',
@@ -445,9 +448,87 @@ describe('TerminalPanel', () => {
     await new Promise((resolve) => setTimeout(resolve, 140))
     expect(request).not.toHaveBeenCalledWith('terminal.resize', expect.anything())
 
+    // fit 抛错时安全忽略
+    mockTerminalState.fitThrows = true
+    for (const cb of mockTerminalState.resizeCallbacks) cb()
+    await new Promise((resolve) => setTimeout(resolve, 140))
+
     // 无 onClosePanel 回调时点击关闭也不报错
     await userEvent.click(screen.getByRole('button', { name: '结束终端' }))
     view2.unmount()
+  })
+
+  it('covers fit errors, disposed guards, and missing ResizeObserver', async () => {
+    vi.stubGlobal('ResizeObserver', undefined)
+    let rejectWrite!: (err: unknown) => void
+    const { emit } = installMockApi({
+      open: async () => {
+        throw 'string-error'
+      },
+    })
+    const viewErr = renderPanel()
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('打开终端失败')
+    viewErr.unmount()
+
+    // 恢复 ResizeObserver 并测试 fit 抛错与 unmount 竞态
+    vi.stubGlobal(
+      'ResizeObserver',
+      class MockResizeObserver {
+        constructor(cb: () => void) {
+          mockTerminalState.resizeCallbacks.push(cb)
+        }
+        observe = vi.fn()
+        disconnect = vi.fn()
+      },
+    )
+    let resolveOpen!: (value: unknown) => void
+    installMockApi({
+      open: () =>
+        new Promise((resolve) => {
+          resolveOpen = resolve
+        }),
+    })
+    const viewRace = renderPanel()
+    await waitFor(() => expect(mockTerminalState.instances).toHaveLength(2))
+    viewRace.unmount()
+    resolveOpen({
+      terminalId: 'term-race',
+      shell: '/bin/zsh',
+      cwd: '/workspace/demo',
+      reattached: false,
+      snapshot: '',
+    })
+    await Promise.resolve()
+
+    // 正常打开后测试 pending exit (other id) 与 fit 抛错 & write/resize catch when disposed
+    let resolveOpen2!: (value: unknown) => void
+    installMockApi({
+      open: () =>
+        new Promise((resolve) => {
+          resolveOpen2 = resolve
+        }),
+      write: () =>
+        new Promise((_, reject) => {
+          rejectWrite = reject
+        }),
+    })
+    const view3 = renderPanel()
+    await waitFor(() => expect(mockTerminalState.instances).toHaveLength(3))
+    emit('terminal.exit', { terminalId: 'other-term', exitCode: 1 })
+    resolveOpen2({
+      terminalId: 'term-3',
+      shell: '/bin/zsh',
+      cwd: '/workspace/demo',
+      reattached: false,
+      snapshot: '',
+    })
+    await screen.findByText('zsh')
+    const term3 = mockTerminalState.instances.at(-1)!
+    term3.emitData('test')
+    view3.unmount()
+    rejectWrite(new Error('late write err'))
+    await Promise.resolve()
   })
 
   it('handles open failure, resize debounce, active switch, and write/resize failure', async () => {
