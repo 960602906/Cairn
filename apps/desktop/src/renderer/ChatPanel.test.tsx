@@ -345,6 +345,7 @@ describe('ChatPanel', () => {
       '产物',
       'Git',
       '后台',
+      '终端',
       '记忆',
     ])
     expect(screen.queryByRole('menuitem', { name: '改动' })).toBeNull()

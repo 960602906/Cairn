@@ -679,24 +679,27 @@ describe('verifyPackage', () => {
     )
   })
 
-  it('rejects non-executable node-pty spawn-helper on macOS', async () => {
-    const app = await macFixture()
-    const helper = path.join(
-      app.outputDir,
-      'mac-arm64/Cairn.app/Contents/Resources/app.asar.unpacked/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper',
-    )
-    chmodSync(helper, 0o644)
-    const problems = await verifyPackage({
-      desktopRoot: app.desktopRoot,
-      outputDir: app.outputDir,
-      target: 'mac',
-      platform: 'darwin',
-      arch: 'arm64',
-      runner: app.runner,
-      readFuses: async () => [],
-    })
-    expect(problems).toContain(`node-pty spawn-helper is not executable: ${helper}`)
-  })
+  it.skipIf(process.platform === 'win32')(
+    'rejects non-executable node-pty spawn-helper on macOS',
+    async () => {
+      const app = await macFixture()
+      const helper = path.join(
+        app.outputDir,
+        'mac-arm64/Cairn.app/Contents/Resources/app.asar.unpacked/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper',
+      )
+      chmodSync(helper, 0o644)
+      const problems = await verifyPackage({
+        desktopRoot: app.desktopRoot,
+        outputDir: app.outputDir,
+        target: 'mac',
+        platform: 'darwin',
+        arch: 'arm64',
+        runner: app.runner,
+        readFuses: async () => [],
+      })
+      expect(problems).toContain(`node-pty spawn-helper is not executable: ${helper}`)
+    },
+  )
 
   it('reports ripgrep and native module execution failures', async () => {
     const app = await fixture()

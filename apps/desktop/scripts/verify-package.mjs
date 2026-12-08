@@ -388,7 +388,7 @@ export async function verifyPackage({
     const ptyHelpers = findFiles(path.join(unpacked, 'node_modules/node-pty'), /^spawn-helper$/)
     if (ptyHelpers.length === 0) {
       problems.push('asarUnpack is missing node-pty spawn-helper')
-    } else {
+    } else if (process.platform !== 'win32') {
       for (const helper of ptyHelpers) {
         if ((statSync(helper).mode & 0o111) === 0) {
           problems.push(`node-pty spawn-helper is not executable: ${helper}`)
