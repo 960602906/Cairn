@@ -567,6 +567,7 @@ export function ChatPanel({
               className="mx-auto flex w-full max-w-[840px] flex-col gap-4 pt-6 text-body pl-5 pr-5 min-[1200px]:pl-8 min-[1200px]:pr-8"
             >
               <MessageStream
+                key={view?.sessionId ?? 'empty'}
                 view={view}
                 onOpenChanges={(changeSetId) =>
                   openPanel('diff', changeSetId === undefined ? {} : { changeSetId })

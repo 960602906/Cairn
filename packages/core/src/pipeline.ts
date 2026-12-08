@@ -97,20 +97,21 @@ export async function runTeamPipeline(deps: RunPipelineDeps): Promise<PipelineRe
     )
     const batch = ready.slice(0, maxParallel)
     const results = await Promise.all(
-      batch.map((stage) =>
-        deps.runStage({
+      batch.map(async (stage) => {
+        const result = await deps.runStage({
           stage,
           // 依赖图已由 `teamPipelineOrder` 校验过，依赖一定在上一波完成。
           upstream: (stage.dependsOn ?? []).map((dependency) => completed.get(dependency)!),
-        }),
-      ),
+        })
+        deps.onStage?.(result)
+        return result
+      }),
     )
     for (const [index, result] of results.entries()) {
       const stage = batch[index]!
       pending.delete(stage.stage)
       outcomes.push(result)
       completed.set(stage.stage, result)
-      deps.onStage?.(result)
       const failed = failureStatus(result.status)
       if (failed !== undefined && status === 'completed') status = failed
     }

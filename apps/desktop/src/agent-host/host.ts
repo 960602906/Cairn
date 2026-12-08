@@ -1166,8 +1166,11 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       const targets = await loadDelegateTargets(policy.allowedAgents)
       const spec = delegateToolSpec(targets)
       if (!spec) return
-      const loopSpec = reviewLoopToolSpec(targets)
-      const pipelineSpec = runPipelineToolSpec(targets)
+      const readOnlyTargets = targets.filter(
+        (item) => !('permissions' in item) || item.permissions === 'read-only',
+      )
+      const loopSpec = reviewLoopToolSpec(readOnlyTargets)
+      const pipelineSpec = runPipelineToolSpec(readOnlyTargets)
       let session: DelegationSession | undefined
       const delegationSession = (parent: AgentRunHandle): DelegationSession =>
         (session ??= new DelegationSession({ policy, parent, chain }))
@@ -1387,7 +1390,22 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
             throw new ToolError(ToolErrorCode.ExecutionFailed, 'Delegation is not ready yet.')
           }
           const result = await runDelegatedChild(parent, delegationSession(parent), parsed.data)
-          return { content: [{ type: 'text', text: JSON.stringify(result) }] }
+          const content: { type: 'text'; text: string }[] = [
+            { type: 'text', text: JSON.stringify(result) },
+          ]
+          if (
+            policy.mergeReview === 'parent-then-user' &&
+            result.changes !== undefined &&
+            result.changes.files.length > 0
+          ) {
+            content.push({
+              type: 'text',
+              text:
+                'Merge review policy is parent-then-user: inspect the changed files and ' +
+                'summarize your review for the user before they apply or reject the change set.',
+            })
+          }
+          return { content }
         },
       })
 
