@@ -254,8 +254,10 @@ export type RenderItem =
       readonly kind: 'message'
       readonly message: MessageView
       readonly index: number
-      /** 这条助手消息的工具调用在紧跟着的活动组里（本条只显示思考与正文）。 */
+      /** 这条助手消息的工具调用在紧跟着的活动组里（本条只显示正文）。 */
       readonly toolsFollow?: boolean
+      /** 本轮最终正文之前的思考：显示在正文上方，不再单独成一个尾部活动组。 */
+      readonly leadingReasoning?: string | undefined
     }
   | {
       readonly kind: 'activity_group'
@@ -407,18 +409,19 @@ export function groupMessages(messages: readonly MessageView[]): RenderItem[] {
 
     if (showProse) {
       close()
+      // 最终正文之前只有思考时，把思考放回正文上方（时间顺序），不生成尾部活动组；
+      // 工具调用发生在正文之后，仍由紧跟的活动组承载（含这条消息的思考）。
+      const leadingReasoning = hasReasoning && !hasTools ? reasoning : undefined
       items.push({
         kind: 'message',
         message,
         index,
-        ...((hasTools || hasReasoning) && { toolsFollow: true }),
+        ...(leadingReasoning === undefined ? {} : { leadingReasoning }),
+        ...(hasTools ? { toolsFollow: true } : {}),
       })
-      if (hasTools || hasReasoning) {
+      if (hasTools) {
         group = {
-          key:
-            hasTools || hasReasoning
-              ? `${message.messageId}:${hasTools ? 'tools' : 'fold'}`
-              : message.messageId,
+          key: `${message.messageId}:tools`,
           turnId: message.turnId,
           runId: message.runId,
           messages: [message],
@@ -427,7 +430,7 @@ export function groupMessages(messages: readonly MessageView[]): RenderItem[] {
             {
               key: message.messageId,
               ...(hasReasoning ? { reasoning } : {}),
-              ...(hasTools ? { toolCalls: message.toolCalls } : {}),
+              toolCalls: message.toolCalls,
             },
           ],
           afterProse: true,

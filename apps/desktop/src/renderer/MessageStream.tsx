@@ -172,10 +172,13 @@ function Message({
   turnNumber,
   turnCount,
   toolsFollow = false,
+  leadingReasoning,
 }: {
   readonly message: MessageView
   readonly view: SessionView
   readonly toolsFollow?: boolean
+  /** 最终正文之前的思考：渲染为正文上方的折叠活动组。 */
+  readonly leadingReasoning?: string | undefined
   readonly canEdit: boolean
   readonly readOnly: boolean
   readonly turnNumber: number | undefined
@@ -208,6 +211,13 @@ function Message({
     t,
   )
   const showAgentBadge = !continued && agentDisplayName !== undefined
+  const leadingSteps = useMemo<readonly TurnActivityStep[]>(
+    () =>
+      leadingReasoning === undefined || leadingReasoning.trim() === ''
+        ? NONE
+        : [{ key: message.messageId, reasoning: leadingReasoning }],
+    [leadingReasoning, message.messageId],
+  )
 
   if (message.role === 'user') {
     return (
@@ -272,6 +282,17 @@ function Message({
       <strong className="sr-only">{t('message.assistant')}</strong>
       {showAgentBadge && agentDisplayName !== undefined && (
         <AgentBadgeHeader summary={agentSummary} displayName={agentDisplayName} />
+      )}
+      {leadingSteps.length > 0 && (
+        <TurnActivityGroup
+          steps={leadingSteps}
+          view={view}
+          isRunning={false}
+          awaiting={EMPTY_STRING_SET}
+          resolvePaths={resolvePaths}
+          onOpenFile={onOpenFile}
+          onOpenRun={onOpenRun}
+        />
       )}
       <AssistantContent
         parts={message.content}
@@ -874,6 +895,7 @@ export function MessageStream({
                   turnNumber={message.turnId === undefined ? undefined : turns.get(message.turnId)}
                   turnCount={turns.size}
                   toolsFollow={toolsFollow}
+                  leadingReasoning={item.leadingReasoning}
                 />
                 {scopedRunId === undefined &&
                   lastOfTurn &&

@@ -644,7 +644,8 @@ describe('MessageStream 渲染', () => {
         </SessionStoreProvider>
       </I18nextProvider>,
     )
-    const trigger = screen.getByRole('button', { name: '思考过程' })
+    // 第一条是最终正文上方的持久化思考组；末尾另外还有一个进行中的思考组
+    const trigger = screen.getAllByRole('button', { name: '思考过程' })[0]!
     expect(screen.getAllByText('想一想')[0]!.closest('[aria-hidden="true"]')).toBeTruthy()
     expect(trigger.getAttribute('aria-expanded')).toBe('false')
     await userEvent.click(trigger)
@@ -2420,6 +2421,28 @@ describe('MessageStream 多步骤归组的细节', () => {
     ])
     renderStream(stream)
     expect(screen.getByRole('button', { name: /debug/ })).toBeTruthy()
+  })
+
+  it('把最终正文的思考放在正文上方，轮次操作仍在正文下方', () => {
+    renderStream(
+      view([
+        ...START,
+        ev(5, 'message.assistant.completed', {
+          messageId: 'a1',
+          content: text('最终答案'),
+          reasoning: { type: 'text', text: '想一想' },
+          model,
+        }),
+        ev(6, 'turn.completed', { durationMs: 10 }),
+      ]),
+    )
+    const reasoning = screen.getByRole('button', { name: '思考过程' })
+    const answer = screen.getByText('最终答案')
+    expect(
+      reasoning.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    const actions = screen.getByRole('button', { name: '复制本轮回复' })
+    expect(answer.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('从第一条消息开始的归组与单独的思考步骤', () => {
