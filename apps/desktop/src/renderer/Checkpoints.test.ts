@@ -124,4 +124,28 @@ describe('checkpoint helpers', () => {
     keepRailItemVisible(list, item)
     expect(list.scrollTop).toBe(52)
   })
+
+  it('measures a rail tick relative to the list when the list is not the offset parent', () => {
+    const list = document.createElement('ol')
+    const item = document.createElement('li')
+    Object.defineProperties(list, {
+      clientHeight: { value: 100, configurable: true },
+      scrollTop: { value: 0, writable: true, configurable: true },
+      offsetTop: { value: 30, configurable: true },
+    })
+    Object.defineProperties(item, {
+      offsetTop: { value: 140, configurable: true },
+      offsetHeight: { value: 12, configurable: true },
+    })
+
+    // 共同 offsetParent 下：内容坐标 140 - 30 = 110，底部 122，滚到 22 可见
+    keepRailItemVisible(list, item)
+    expect(list.scrollTop).toBe(22)
+
+    // 列表自身成为 offsetParent：offsetTop 已是列表坐标，不再减去列表偏移
+    Object.defineProperty(item, 'offsetParent', { value: list, configurable: true })
+    list.scrollTop = 0
+    keepRailItemVisible(list, item)
+    expect(list.scrollTop).toBe(52)
+  })
 })
