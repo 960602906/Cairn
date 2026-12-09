@@ -5,19 +5,34 @@
  * 版本随应用。工具选择同时用于宿主过滤（`toolSelected`）与生效配置预览。
  */
 import type {
+  AgentCreationInput,
   AgentDefinition,
   AgentContextPolicy,
   AgentDraftFields,
   AgentMemoryPolicy,
   AgentSkillSelection,
   AgentToolSelection,
+  AgentUpdateInput,
   AgentValidationIssue,
   AgentValidationResult,
   ModelRef,
   SkillCatalogEntry,
   ToolCategory,
 } from '@cairn/protocol'
-import { AGENT_INSTRUCTIONS_MAX_CHARS } from '@cairn/protocol'
+import {
+  AGENT_INSTRUCTIONS_MAX_CHARS,
+  DELEGATION_DEFAULT_CHILD_BUDGET_SHARE,
+  DELEGATION_DEFAULT_MAX_CHILDREN_PER_TURN,
+  DELEGATION_DEFAULT_MAX_DEPTH,
+  DELEGATION_DEFAULT_MAX_PARALLEL,
+} from '@cairn/protocol'
+
+/** Agent 管理工具给模型看的名称。 */
+export const LIST_AGENTS_TOOL = 'list_agents'
+export const GET_AGENT_TOOL = 'get_agent'
+export const CREATE_AGENT_TOOL = 'create_agent'
+export const UPDATE_AGENT_TOOL = 'update_agent'
+export const DELETE_AGENT_TOOL = 'delete_agent'
 
 /** Agent id 以 `builtin.` 开头时视为内置，插件捆绑导入时跳过。 */
 export const isBuiltinAgentId = (agentId: string): boolean => agentId.startsWith('builtin.')
@@ -51,6 +66,31 @@ export const BUILTIN_TOOL_CATALOG: readonly BuiltinToolInfo[] = [
     name: 'update_plan_step',
     description: 'Update a step of the approved plan.',
     category: 'read',
+  },
+  {
+    name: LIST_AGENTS_TOOL,
+    description: 'List Cairn agents with ids, names, sources, and versions.',
+    category: 'read',
+  },
+  {
+    name: GET_AGENT_TOOL,
+    description: 'Read one Cairn agent definition and its validation state.',
+    category: 'read',
+  },
+  {
+    name: CREATE_AGENT_TOOL,
+    description: 'Create and publish a new custom Cairn agent.',
+    category: 'write',
+  },
+  {
+    name: UPDATE_AGENT_TOOL,
+    description: 'Update and republish a custom Cairn agent.',
+    category: 'write',
+  },
+  {
+    name: DELETE_AGENT_TOOL,
+    description: 'Delete an unused custom Cairn agent.',
+    category: 'write',
   },
 ]
 
@@ -342,6 +382,160 @@ export function selectSkills(
       ...skill,
       pinned: skill.pinned || selection?.pinned?.includes(skill.name) === true,
     }))
+}
+
+/** 把 `create_agent` 的输入补成完整草稿；默认值取最保守的一档。 */
+export function draftFieldsFromCreation(input: AgentCreationInput): AgentDraftFields {
+  const delegation =
+    input.delegationAgentIds !== undefined && input.delegationAgentIds.length > 0
+      ? {
+          enabled: true,
+          allowedAgents: [...input.delegationAgentIds],
+          maxDepth: DELEGATION_DEFAULT_MAX_DEPTH,
+          maxChildrenPerTurn: DELEGATION_DEFAULT_MAX_CHILDREN_PER_TURN,
+          maxParallel: DELEGATION_DEFAULT_MAX_PARALLEL,
+          childBudgetShare: DELEGATION_DEFAULT_CHILD_BUDGET_SHARE,
+          defaultWorkspace: 'auto' as const,
+          mergeReview: 'user' as const,
+        }
+      : undefined
+  return {
+    name: { ...input.name },
+    description: { ...input.description },
+    instructions: input.instructions,
+    model: input.model ? { mode: 'fixed', primary: { ...input.model } } : { mode: 'inherit' },
+    tools: input.tools
+      ? {
+          allow: [...input.tools.allow],
+          ...(input.tools.deny ? { deny: [...input.tools.deny] } : {}),
+        }
+      : { allow: ['read'] },
+    skills: input.skills
+      ? {
+          allow: [...input.skills.allow],
+          ...(input.skills.deny ? { deny: [...input.skills.deny] } : {}),
+          ...(input.skills.pinned ? { pinned: [...input.skills.pinned] } : {}),
+        }
+      : { allow: ['*'] },
+    permissions: input.permissions ?? 'read-only',
+    limits: input.limits ? { ...input.limits } : {},
+    context: input.context
+      ? { ...input.context }
+      : { includeProjectInstructions: true, compaction: 'auto' },
+    memory: input.memory
+      ? { scopes: [...input.memory.scopes], write: input.memory.write }
+      : { scopes: ['project'], write: 'propose' },
+    ...(input.icon !== undefined ? { icon: input.icon } : {}),
+    ...(input.color !== undefined ? { color: input.color } : {}),
+    ...(input.pathPolicy
+      ? {
+          pathPolicy: {
+            ...(input.pathPolicy.write ? { write: [...input.pathPolicy.write] } : {}),
+          },
+        }
+      : {}),
+    ...(input.tags !== undefined ? { tags: [...input.tags] } : {}),
+    ...(delegation ? { delegation } : {}),
+  }
+}
+
+/**
+ * 把 `update_agent` 的补丁合并到当前定义。只改给出的字段；`null` 表示清空或改为跟随会话。
+ * 名称/描述按语言合并，避免只改一种语言时把另一种语言丢掉。
+ */
+export function applyAgentUpdate(
+  base: AgentDraftFields,
+  patch: AgentUpdateInput,
+): AgentDraftFields {
+  const next: AgentDraftFields = {
+    ...base,
+    name: { ...base.name },
+    description: { ...base.description },
+    tools: {
+      allow: [...base.tools.allow],
+      ...(base.tools.deny ? { deny: [...base.tools.deny] } : {}),
+    },
+    skills: {
+      allow: [...base.skills.allow],
+      ...(base.skills.deny ? { deny: [...base.skills.deny] } : {}),
+      ...(base.skills.pinned ? { pinned: [...base.skills.pinned] } : {}),
+    },
+    limits: { ...base.limits },
+    context: { ...base.context },
+    memory: { scopes: [...base.memory.scopes], write: base.memory.write },
+    ...(base.icon !== undefined ? { icon: base.icon } : {}),
+    ...(base.color !== undefined ? { color: base.color } : {}),
+    ...(base.pathPolicy
+      ? {
+          pathPolicy: {
+            ...(base.pathPolicy.write ? { write: [...base.pathPolicy.write] } : {}),
+          },
+        }
+      : {}),
+    ...(base.tags !== undefined ? { tags: [...base.tags] } : {}),
+    ...(base.delegation
+      ? { delegation: { ...base.delegation, allowedAgents: [...base.delegation.allowedAgents] } }
+      : {}),
+  }
+
+  if (patch.name) next.name = { ...next.name, ...patch.name }
+  if (patch.description) next.description = { ...next.description, ...patch.description }
+  if (patch.instructions !== undefined) next.instructions = patch.instructions
+  if (patch.permissions !== undefined) next.permissions = patch.permissions
+  if (patch.tools) {
+    next.tools = {
+      allow: [...patch.tools.allow],
+      ...(patch.tools.deny ? { deny: [...patch.tools.deny] } : {}),
+    }
+  }
+  if (patch.skills) {
+    next.skills = {
+      allow: [...patch.skills.allow],
+      ...(patch.skills.deny ? { deny: [...patch.skills.deny] } : {}),
+      ...(patch.skills.pinned ? { pinned: [...patch.skills.pinned] } : {}),
+    }
+  }
+  if (patch.limits !== undefined) next.limits = { ...patch.limits }
+  if (patch.context !== undefined) next.context = { ...patch.context }
+  if (patch.memory !== undefined) {
+    next.memory = { scopes: [...patch.memory.scopes], write: patch.memory.write }
+  }
+
+  if (patch.icon === null) delete next.icon
+  else if (patch.icon !== undefined) next.icon = patch.icon
+  if (patch.color === null) delete next.color
+  else if (patch.color !== undefined) next.color = patch.color
+  if (patch.tags === null) delete next.tags
+  else if (patch.tags !== undefined) next.tags = [...patch.tags]
+  if (patch.pathPolicy === null) delete next.pathPolicy
+  else if (patch.pathPolicy !== undefined) {
+    next.pathPolicy = {
+      ...(patch.pathPolicy.write ? { write: [...patch.pathPolicy.write] } : {}),
+    }
+  }
+
+  if (patch.model === null) next.model = { mode: 'inherit' }
+  else if (patch.model !== undefined) {
+    next.model = { mode: 'fixed', primary: { ...patch.model } }
+  }
+
+  if (patch.delegationAgentIds === null || patch.delegationAgentIds?.length === 0) {
+    delete next.delegation
+  } else if (patch.delegationAgentIds !== undefined) {
+    next.delegation = {
+      ...(next.delegation ?? {
+        maxDepth: DELEGATION_DEFAULT_MAX_DEPTH,
+        maxChildrenPerTurn: DELEGATION_DEFAULT_MAX_CHILDREN_PER_TURN,
+        maxParallel: DELEGATION_DEFAULT_MAX_PARALLEL,
+        childBudgetShare: DELEGATION_DEFAULT_CHILD_BUDGET_SHARE,
+        defaultWorkspace: 'auto' as const,
+        mergeReview: 'user' as const,
+      }),
+      enabled: true,
+      allowedAgents: [...patch.delegationAgentIds],
+    }
+  }
+  return next
 }
 
 /** 校验所需的工具、MCP、Skills 与模型清单。 */

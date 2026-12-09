@@ -46,12 +46,17 @@ import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   ASK_USER_TOOL,
+  CREATE_AGENT_TOOL,
   CREATE_TASK_LIST_TOOL,
   DELEGATE_TOOL_NAME,
+  DELETE_AGENT_TOOL,
+  GET_AGENT_TOOL,
+  LIST_AGENTS_TOOL,
   PROPOSE_PLAN_TOOL,
   REMEMBER_TOOL,
   REVISE_PLAN_STEPS_TOOL,
   REVISE_TASK_ITEMS_TOOL,
+  UPDATE_AGENT_TOOL,
   UPDATE_PLAN_STEP_TOOL,
   UPDATE_TASK_ITEM_TOOL,
   type LiveToolOutputView,
@@ -141,6 +146,19 @@ const ACTIONS: ReadonlySet<string> = new Set([
   'ask_user',
   REMEMBER_TOOL,
   DELEGATE_TOOL_NAME,
+  LIST_AGENTS_TOOL,
+  GET_AGENT_TOOL,
+  CREATE_AGENT_TOOL,
+  UPDATE_AGENT_TOOL,
+  DELETE_AGENT_TOOL,
+])
+
+const AGENT_ADMIN_TOOLS: ReadonlySet<string> = new Set([
+  LIST_AGENTS_TOOL,
+  GET_AGENT_TOOL,
+  CREATE_AGENT_TOOL,
+  UPDATE_AGENT_TOOL,
+  DELETE_AGENT_TOOL,
 ])
 
 function formatInput(input: unknown): string {
@@ -369,6 +387,11 @@ const TOOL_ICONS: Readonly<Record<string, LucideIcon>> = {
   review_loop: Repeat,
   run_pipeline: Workflow,
   remember: BookmarkPlus,
+  [LIST_AGENTS_TOOL]: Bot,
+  [GET_AGENT_TOOL]: Bot,
+  [CREATE_AGENT_TOOL]: Bot,
+  [UPDATE_AGENT_TOOL]: Bot,
+  [DELETE_AGENT_TOOL]: Bot,
 }
 
 export function toolIconFor(name: string): LucideIcon {
@@ -513,6 +536,27 @@ export function describeToolCall(
       label !== ''
         ? truncate(label.replace(/\s+/g, ' ').trim(), INPUT_SUMMARY_CHARS)
         : summarizeInput(args)
+  } else if (AGENT_ADMIN_TOOLS.has(name)) {
+    action = t(`tool.action.${name}`)
+    const agentId = typeof argsRecord['agentId'] === 'string' ? argsRecord['agentId'] : ''
+    const nameValue = argsRecord['name']
+    const localizedName =
+      typeof nameValue === 'object' && nameValue !== null && !Array.isArray(nameValue)
+        ? (nameValue as Record<string, unknown>)
+        : undefined
+    const createdName =
+      localizedName !== undefined
+        ? [localizedName['zh-CN'], localizedName['en-US']].find(
+            (value): value is string => typeof value === 'string' && value !== '',
+          )
+        : undefined
+    const label = agentId !== '' ? agentId : (createdName ?? '')
+    object =
+      label !== ''
+        ? truncate(label.replace(/\s+/g, ' ').trim(), INPUT_SUMMARY_CHARS)
+        : name === LIST_AGENTS_TOOL
+          ? ''
+          : summarizeInput(args)
   } else {
     action = name === 'load_skill' ? '' : ACTIONS.has(name) ? t(`tool.action.${name}`) : name
     object = summarizeInput(args)
@@ -521,7 +565,11 @@ export function describeToolCall(
     action,
     object,
     plain:
-      name === 'load_skill' || planTool || name === REMEMBER_TOOL || name === DELEGATE_TOOL_NAME,
+      name === 'load_skill' ||
+      planTool ||
+      name === REMEMBER_TOOL ||
+      name === DELEGATE_TOOL_NAME ||
+      AGENT_ADMIN_TOOLS.has(name),
   }
 }
 

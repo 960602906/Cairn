@@ -12,7 +12,7 @@
   "filter.archived": "Archived",
   "search.placeholder": "Search name or description",
   "list.emptyTitle": "No custom agents yet",
-  "list.emptyDescription": "Use New agent at the top right to copy the built-in coder, then adjust it to your needs.",
+  "list.emptyDescription": "Use New agent at the top right to copy the built-in coder, or ask the AI in chat to create, edit, and manage agents.",
   "list.noMatch": "No matching agents",
   "list.open": "Open {{name}}",
   "status.published": "Published",

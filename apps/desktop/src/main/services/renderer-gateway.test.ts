@@ -1083,6 +1083,15 @@ describe('createRendererGateway: schedule (ADR-0053)', () => {
     updatedAt: 1,
   }
 
+  it('pushes agents.changed to every renderer', async () => {
+    const { client } = setup()
+    const changes: unknown[] = []
+    client.on('agents.changed', (payload) => changes.push(payload))
+    gateway.agentsChanged()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(changes).toEqual([{}])
+  })
+
   it('forwards schedule requests and pushes schedule.changed', async () => {
     const { client } = setup()
     const changes: unknown[] = []

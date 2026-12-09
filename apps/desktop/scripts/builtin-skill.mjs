@@ -6,4 +6,9 @@
 export const BUILTIN_SMOKE_SKILL = 'grill-me'
 
 /** 内置技能目录名（须与 `apps/desktop/resources/skills/*` 一致，按字母序）。 */
-export const BUILTIN_SKILLS = ['add-mcp', BUILTIN_SMOKE_SKILL, 'skill-authoring'].sort()
+export const BUILTIN_SKILLS = [
+  'add-mcp',
+  'agent-management',
+  BUILTIN_SMOKE_SKILL,
+  'skill-authoring',
+].sort()

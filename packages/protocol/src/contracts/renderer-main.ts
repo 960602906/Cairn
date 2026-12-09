@@ -1757,6 +1757,8 @@ export const MainForRenderer = defineSide({
     'update.status': UpdateStatus,
     /** 活动中心快照有变化（M4-06）；界面重新读取 `activity.list`。 */
     'activity.changed': z.object({}),
+    /** Agent 定义有变化（AI 通过工具新增 / 编辑 / 删除后）；界面重新读取 `agent.list`。 */
+    'agents.changed': z.object({}),
     /** 点击系统通知后打开对应会话（M4-06）；界面负责切到会话页。 */
     'activity.open': z.object({ sessionId: Id }),
     'command.changed': z.object({ commandId: Id }),

@@ -314,6 +314,8 @@ export interface RendererGateway {
   connect(channel: RpcChannel): RendererConnection
   /** 点击系统通知后让所有窗口打开对应会话（M4-06）。 */
   openActivitySession(sessionId: string): void
+  /** Agent 定义有变化：让所有窗口重新读取 Agent 列表。 */
+  agentsChanged(): void
   /** 关闭所有连接并停止接收事件。 */
   close(): void
 }
@@ -398,6 +400,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
     mcpStatus: (event: z.output<typeof McpStatusEvent>) => void
     updateStatus: (status: UpdateStatus) => void
     scheduleChanged: () => void
+    agentsChanged: () => void
     artifactChanged: (sessionId: string) => void
     close: () => void
   }>()
@@ -859,6 +862,10 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
           if (closed) return
           endpoint.emit('schedule.changed', {})
         },
+        agentsChanged() {
+          if (closed) return
+          endpoint.emit('agents.changed', {})
+        },
         artifactChanged(sessionId: string) {
           if (closed || !subs.has(sessionId)) return
           endpoint.emit('artifact.changed', { sessionId })
@@ -885,6 +892,10 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
 
     openActivitySession(sessionId) {
       for (const connection of connections) connection.openActivitySession(sessionId)
+    },
+
+    agentsChanged() {
+      for (const connection of connections) connection.agentsChanged()
     },
 
     close() {

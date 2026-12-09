@@ -12,7 +12,7 @@
   "filter.archived": "已归档",
   "search.placeholder": "搜索名称或描述",
   "list.emptyTitle": "还没有自定义 Agent",
-  "list.emptyDescription": "点右上角「新建 Agent」复制内置编程助手，再按自己的需要改。",
+  "list.emptyDescription": "点右上角「新建 Agent」复制内置编程助手，或直接在对话里让 AI 创建、编辑和管理 Agent。",
   "list.noMatch": "没有匹配的 Agent",
   "list.open": "打开 {{name}}",
   "status.published": "已发布",

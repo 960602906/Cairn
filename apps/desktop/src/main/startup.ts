@@ -513,6 +513,8 @@ const scheduleRef: {
   }
 } = {}
 const scheduleChatRef: { api?: ScheduleService } = {}
+/** 宿主里的 Agent 管理工具完成后通知界面刷新；网关在宿主之后创建。 */
+const agentsChangedRef: { notify?: () => void } = {}
 const supervisor = createHostSupervisor({
   spawn: createUtilityHostSpawner({
     entry: join(import.meta.dirname, 'agent-host.js'),
@@ -585,6 +587,26 @@ const supervisor = createHostSupervisor({
   recordChange: (sessionId, runId, input) => changes.record(sessionId, runId, input),
   recordSnapshot: (sessionId, snapshot) => {
     inspect.record(sessionId, snapshot)
+  },
+  // Agent 管理（AI 工具）：create/update/delete 成功后通知界面刷新 Agent 列表。
+  agentAdmin: {
+    list: (input) => agents.list(input),
+    get: (input) => agents.get(input),
+    create: (input) => {
+      const detail = agents.createFromInput(input)
+      agentsChangedRef.notify?.()
+      return detail
+    },
+    update: (input) => {
+      const detail = agents.updateFromInput(input)
+      agentsChangedRef.notify?.()
+      return detail
+    },
+    delete: (input) => {
+      const result = agents.delete(input)
+      agentsChangedRef.notify?.()
+      return result
+    },
   },
   // 项目说明（M3-02）：每轮按项目开关读一次 AGENTS.md。关了就不读。
   loadAgentsMd: (sessionId) => {
@@ -1032,6 +1054,7 @@ const gateway = createRendererGateway({
   onProtocolError: (error) => reportError(error),
 })
 scheduleNotifierRef.openSession = (sessionId) => gateway.openActivitySession(sessionId)
+agentsChangedRef.notify = () => gateway.agentsChanged()
 /** 活动中心系统通知（M4-06）：只在所有窗口都不在前台时发送，按会话合并。 */
 const activityNotifier = createActivityNotifier({
   activity,

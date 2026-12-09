@@ -10,6 +10,7 @@ import {
   Download,
   MoreHorizontal,
   Save,
+  Trash2,
   Upload,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -95,6 +96,7 @@ export function AgentEditor({
   const [confirmLeave, setConfirmLeave] = useState(false)
   const [confirmPublish, setConfirmPublish] = useState(false)
   const [confirmArchive, setConfirmArchive] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const [busy, setBusy] = useState(false)
   const [showOtherLanguage, setShowOtherLanguage] = useState(false)
   const currentLanguage = i18n.language.startsWith('zh') ? 'zh-CN' : 'en-US'
@@ -262,6 +264,18 @@ export function AgentEditor({
     onChanged()
   }
 
+  const remove = async () => {
+    const id = currentId ?? detail?.agentId
+    if (!id) return
+    setConfirmDelete(false)
+    setBusy(true)
+    const deleted = await store.getState().deleteAgent(id)
+    setBusy(false)
+    if (!deleted) return
+    onChanged()
+    onBack()
+  }
+
   if (!fields) {
     return (
       <div className="mx-auto flex max-w-[860px] flex-col gap-4 px-8 pt-8">
@@ -308,6 +322,15 @@ export function AgentEditor({
             <DropdownMenuItem disabled={busy} onSelect={() => setConfirmArchive(true)}>
               <Archive />
               {t('editor.archive')}
+            </DropdownMenuItem>
+          </>
+        )}
+        {detail !== undefined && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem tone="danger" disabled={busy} onSelect={() => setConfirmDelete(true)}>
+              <Trash2 />
+              {t('editor.delete')}
             </DropdownMenuItem>
           </>
         )}
@@ -539,6 +562,20 @@ export function AgentEditor({
         confirmLabel={t('archive.confirm')}
         confirmDisabled={busy}
         onConfirm={archive}
+      >
+        {dirty && <p className="mt-3 text-note text-warn">{t('archive.dirty')}</p>}
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={confirmDelete}
+        onOpenChange={setConfirmDelete}
+        tone="danger"
+        title={t('delete.title')}
+        description={t('delete.description')}
+        cancelLabel={t('editor.leave.cancel')}
+        confirmLabel={t('delete.confirm')}
+        confirmDisabled={busy}
+        onConfirm={remove}
       >
         {dirty && <p className="mt-3 text-note text-warn">{t('archive.dirty')}</p>}
       </ConfirmDialog>

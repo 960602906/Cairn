@@ -76,6 +76,26 @@ describe('describeToolCall', () => {
     expect(describeToolCall('remember', { scope: 'project' }, t).object).toBe('{"scope":"project"}')
     expect(describeToolCall('remember', null, t).object).toBe('null')
   })
+
+  it('shows agent management tools with the target name or id', () => {
+    expect(
+      describeToolCall('create_agent', { name: { 'zh-CN': '审查员', 'en-US': 'Reviewer' } }, t),
+    ).toEqual({ action: 'tool.action.create_agent', object: '审查员', plain: true })
+    expect(describeToolCall('update_agent', { agentId: 'user.reviewer' }, t)).toEqual({
+      action: 'tool.action.update_agent',
+      object: 'user.reviewer',
+      plain: true,
+    })
+    expect(describeToolCall('delete_agent', { agentId: 'user.reviewer' }, t)).toMatchObject({
+      action: 'tool.action.delete_agent',
+      object: 'user.reviewer',
+    })
+    expect(describeToolCall('list_agents', {}, t)).toEqual({
+      action: 'tool.action.list_agents',
+      object: '',
+      plain: true,
+    })
+  })
 })
 
 describe('summarizeActivity', () => {

@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- 对话里可以直接管理 Agent：编程助手新增 `list_agents`、`get_agent`、`create_agent`、`update_agent`、`delete_agent` 五个工具，AI 可以查看列表与完整定义、创建后立即发布、按补丁编辑并发布新版本、删除未被运行引用过的自定义 Agent；新增内置技能 `agent-management` 说明流程与安全默认值。内置 Agent 仍然只读，AI 只能查看，不能编辑或删除。
+  Agents can now be managed from chat: the coder gets `list_agents`, `get_agent`, `create_agent`, `update_agent`, and `delete_agent` tools, so the AI can list and inspect definitions, create and publish immediately, apply edits as a new version, and delete unused custom agents. A new built-in `agent-management` skill documents the workflow and safe defaults. Built-in agents remain read-only: the AI can view them but cannot edit or delete them.
+- Agent 编辑器「更多操作」新增删除：自定义 / 导入的 Agent 二次确认后可以彻底删除，成功返回列表；内置 Agent 不显示删除入口，已被运行引用过的 Agent 会保留并提示改用归档。
+  The agent editor's More actions menu can now permanently delete custom or imported agents after confirmation and return to the list. Built-in agents have no delete entry, and agents referenced by a run are kept with a prompt to archive instead.
+
 ## [0.1.17] - 2026-12-08
 
 ### Added

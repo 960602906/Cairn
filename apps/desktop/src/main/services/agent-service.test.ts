@@ -470,6 +470,89 @@ describe('agent-service deletion and versions', () => {
   })
 })
 
+describe('agent-service AI management', () => {
+  it('creates and publishes a custom agent with conservative defaults', () => {
+    const { service } = setup()
+    const detail = service.createFromInput({
+      name: { 'zh-CN': '审查员' },
+      description: { 'zh-CN': '只读审查' },
+      instructions: 'Review the change.',
+    })
+    expect(detail.source).toBe('user')
+    expect(detail.draft).toBeUndefined()
+    expect(detail.published).toMatchObject({
+      version: 1,
+      permissions: 'read-only',
+      tools: { allow: ['read'] },
+      skills: { allow: ['*'] },
+      model: { mode: 'inherit' },
+      context: { includeProjectInstructions: true, compaction: 'auto' },
+      memory: { scopes: ['project'], write: 'propose' },
+    })
+    expect(service.list({}).agents.map((agent) => agent.agentId)).toContain(detail.agentId)
+  })
+
+  it('rejects invalid creation without leaving a draft', () => {
+    const { service, storage } = setup()
+    expect(() =>
+      service.createFromInput({
+        name: { 'zh-CN': '审查员' },
+        description: { 'zh-CN': '只读审查' },
+        instructions: 'Review.',
+        tools: { allow: ['missing_tool'] },
+      }),
+    ).toThrow('agent.invalid')
+    expect(storage.agents.list()).toHaveLength(0)
+  })
+
+  it('updates an existing agent and publishes a new version', () => {
+    const { service } = setup()
+    const created = service.saveDraft({ definition: draft() })
+    service.publish({ agentId: created.agentId })
+    const updated = service.updateFromInput({
+      agentId: created.agentId,
+      expectedVersion: 1,
+      name: { 'en-US': 'Senior reviewer' },
+      instructions: 'Review carefully.',
+      permissions: 'read-only',
+    })
+    expect(updated.published).toMatchObject({
+      version: 2,
+      instructions: 'Review carefully.',
+      permissions: 'read-only',
+      name: { 'zh-CN': '评审员', 'en-US': 'Senior reviewer' },
+    })
+    expect(updated.draft).toBeUndefined()
+  })
+
+  it('does not publish a new version when nothing changed', () => {
+    const { service } = setup()
+    const created = service.saveDraft({ definition: draft() })
+    service.publish({ agentId: created.agentId })
+    const updated = service.updateFromInput({
+      agentId: created.agentId,
+      instructions: 'Review the diff.',
+    })
+    expect(updated.published?.version).toBe(1)
+  })
+
+  it('rejects version conflicts and built-in updates', () => {
+    const { service } = setup()
+    const created = service.saveDraft({ definition: draft() })
+    service.publish({ agentId: created.agentId })
+    expect(() =>
+      service.updateFromInput({
+        agentId: created.agentId,
+        expectedVersion: 99,
+        instructions: 'Review again.',
+      }),
+    ).toThrow('agent.version_conflict')
+    expect(() =>
+      service.updateFromInput({ agentId: BUILTIN_CODER_ID, instructions: 'Changed.' }),
+    ).toThrow('agent.readonly')
+  })
+})
+
 describe('agent-service diff, export and import', () => {
   it('diffs the draft against a published version', () => {
     const { service } = setup()

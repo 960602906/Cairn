@@ -109,6 +109,7 @@ export function createSessionStore(api: MainApi): SessionStore {
         offQuestions()
         offActivity()
         offSchedule()
+        offAgents()
         offUpdate()
         offCommands()
         sessionsSlice.subscription.clear()
@@ -168,6 +169,9 @@ export function createSessionStore(api: MainApi): SessionStore {
   })
   const offSchedule = api.on('schedule.changed', () => {
     void store.getState().refreshSchedule()
+  })
+  const offAgents = api.on('agents.changed', () => {
+    void store.getState().refreshAgents({ includeArchived: true })
   })
   const offUpdate = api.on('update.status', (status) => {
     store.setState({ updateStatus: status })

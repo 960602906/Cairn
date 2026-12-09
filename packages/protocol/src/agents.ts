@@ -148,6 +148,63 @@ export type AgentDraft = z.infer<typeof AgentDraft>
 export const AgentDraftInput = z.object({ id: Id.optional(), ...draftFields }).strict()
 export type AgentDraftInput = z.infer<typeof AgentDraftInput>
 
+/**
+ * `create_agent` 工具创建 Agent 的输入（Agent 管理工具）：只收模型需要的常用字段，未给出的字段由主进程
+ * 补保守默认值。权限预设不允许 `full-access`，避免 AI 创建出超出全局模式的 Agent。
+ */
+export const AgentCreationInput = z
+  .object({
+    name: LocalizedText,
+    description: LocalizedText,
+    instructions: z.string().min(1).max(AGENT_INSTRUCTIONS_MAX_CHARS),
+    icon: z.string().max(64).optional(),
+    color: z.string().max(64).optional(),
+    /** 工具选择；省略时只给 `read`。 */
+    tools: AgentToolSelection.optional(),
+    /** Skills 选择；省略时允许所有已启用的 Skill。 */
+    skills: AgentSkillSelection.optional(),
+    permissions: z.enum(['read-only', 'ask', 'auto']).optional(),
+    /** 固定模型；省略时跟随会话。 */
+    model: ModelRef.optional(),
+    /** 可委派的已发布 Agent id；省略或空数组表示不启用委派。 */
+    delegationAgentIds: z.array(Id).max(20).optional(),
+    pathPolicy: AgentPathPolicy.optional(),
+    limits: RunLimits.optional(),
+    context: AgentContextPolicy.optional(),
+    memory: AgentMemoryPolicy.optional(),
+    tags: z.array(z.string().min(1).max(40)).max(20).optional(),
+  })
+  .strict()
+export type AgentCreationInput = z.infer<typeof AgentCreationInput>
+
+/**
+ * `update_agent` 工具的局部补丁（Agent 管理工具）：只改给出的字段。`icon` / `color` / `model` / `tags` /
+ * `pathPolicy` / `delegationAgentIds` 传 `null` 表示清空或改为跟随会话。
+ */
+export const AgentUpdateInput = z
+  .object({
+    agentId: Id,
+    /** 编辑前通过 `get_agent` 读到的已发布版本；不一致时报 `agent.version_conflict`。 */
+    expectedVersion: z.number().int().nonnegative().optional(),
+    name: LocalizedText.optional(),
+    description: LocalizedText.optional(),
+    instructions: z.string().min(1).max(AGENT_INSTRUCTIONS_MAX_CHARS).optional(),
+    icon: z.string().max(64).nullable().optional(),
+    color: z.string().max(64).nullable().optional(),
+    tools: AgentToolSelection.optional(),
+    skills: AgentSkillSelection.optional(),
+    permissions: z.enum(['read-only', 'ask', 'auto']).optional(),
+    model: ModelRef.nullable().optional(),
+    delegationAgentIds: z.array(Id).max(20).nullable().optional(),
+    pathPolicy: AgentPathPolicy.nullable().optional(),
+    limits: RunLimits.optional(),
+    context: AgentContextPolicy.optional(),
+    memory: AgentMemoryPolicy.optional(),
+    tags: z.array(z.string().min(1).max(40)).max(20).nullable().optional(),
+  })
+  .strict()
+export type AgentUpdateInput = z.infer<typeof AgentUpdateInput>
+
 /** 已发布的某个版本。 */
 export const AgentDefinition = z
   .object({

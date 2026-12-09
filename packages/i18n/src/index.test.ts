@@ -274,6 +274,7 @@ describe('translateError', () => {
       'agent.readonly',
       'agent.invalid',
       'agent.in_use',
+      'agent.version_conflict',
       'agent.no_draft',
       'team.not_found',
       'team.no_draft',
