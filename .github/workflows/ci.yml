@@ -65,6 +65,10 @@ jobs:
       - name: Lint
         run: pnpm lint
 
+      # M11-06：非测试、非生成的源文件不超过 800 行；豁免清单只能缩小
+      - name: Check file size
+        run: pnpm check:file-size
+
       - name: Format
         run: pnpm format:check
 

@@ -37,6 +37,7 @@
     "check:dco": "node scripts/check-dco.mjs",
     "check:i18n": "node scripts/check-i18n.js",
     "check:v8-ignore": "node scripts/check-v8-ignore.mjs",
+    "check:file-size": "node scripts/check-file-size.mjs",
     "check:version": "node scripts/sync-version.mjs --check",
     "release:check-tag": "node scripts/check-release-tag.mjs",
     "release:artifacts": "node scripts/release-artifacts.mjs",
