@@ -272,10 +272,14 @@
     stroke-width: 1.5;
   }
 
-  /* 细滚动条：不滚动时不抢视觉，悬停时略微加深。 */
-  * {
-    scrollbar-width: thin;
-    scrollbar-color: var(--hair2) transparent;
+  /* 细滚动条：不滚动时不抢视觉，悬停时略微加深。
+   * Chromium 121+ 一旦设置 scrollbar-width / scrollbar-color 就会忽略 ::-webkit-scrollbar
+   * 并回退到带上下箭头的系统原生细滚动条，因此标准属性仅作为非 WebKit 引擎回退。 */
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--hair2) transparent;
+    }
   }
 
   *::-webkit-scrollbar {
@@ -283,7 +287,8 @@
     height: 10px;
   }
 
-  *::-webkit-scrollbar-track {
+  *::-webkit-scrollbar-track,
+  *::-webkit-scrollbar-corner {
     background: transparent;
   }
 
@@ -313,6 +318,13 @@
 
 @utility tabular {
   font-variant-numeric: tabular-nums;
+}
+
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 /* 0.5px 发丝描边（§5）：组件里写 border-hairline / border-t-hairline，

@@ -429,8 +429,6 @@
   "item.unpin": "取消置顶",
   "item.pinned": "已置顶",
   "item.scheduled": "定时任务",
-  "scheduledSession.notice": "这是定时任务生成的会话，只能查看。转为普通会话后可以继续追问。",
-  "scheduledSession.convert": "转为普通会话",
   "item.copyTranscript": "复制对话",
   "item.exportTranscript": "导出为 Markdown…",
   "item.copied": "已复制",

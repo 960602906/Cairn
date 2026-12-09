@@ -489,7 +489,9 @@ const memoryExtract = createMemoryExtractService({
   credentials,
   memories,
   definition: (agent) => agents.definition(agent),
-  shouldSkip: (sessionId) => storage.sessions.get(sessionId)?.kind === 'scheduled',
+  shouldSkip: (sessionId) =>
+    storage.sessions.get(sessionId)?.kind === 'scheduled' ||
+    scheduleRef.service?.isTaskSession(sessionId) === true,
   secrets: () => credentials.knownSecrets(),
   onError: reportError,
 })
@@ -509,6 +511,7 @@ const compaction = createCompactService({
 const scheduleRef: {
   service?: {
     permissionPresetFor(sessionId: string): PermissionMode | undefined
+    isTaskSession(sessionId: string): boolean
     disableTasksForProject(projectPath: string): void
   }
 } = {}
@@ -544,23 +547,25 @@ const supervisor = createHostSupervisor({
   },
   // MCP 工具在设置页单独选的效果也是规则，和其他规则一起取最严格的
   resolvePermissionRules: (sessionId, agent) => {
-    const scheduled = storage.sessions.get(sessionId)?.kind === 'scheduled'
-    // 定时任务默认只读；auto / full-access 由任务显式选择（ADR-0053）。
-    const scheduledMode: PermissionMode = scheduled
-      ? (scheduleRef.service?.permissionPresetFor(sessionId) ?? 'read-only')
-      : 'read-only'
-    const sessionRules = scheduled
-      ? applyPreset(permissions.rulesForSession(sessionId), scheduledMode)
-      : permissions.rulesForSession(sessionId)
+    // 定时任务运行期间按任务保存的权限模式应用预设；旧版 scheduled 会话没有映射时只读。
+    // 新会话是普通会话，轮次结束后映射释放，用户追问时回到全局规则。
+    const preset = scheduleRef.service?.permissionPresetFor(sessionId)
+    const legacyScheduled = storage.sessions.get(sessionId)?.kind === 'scheduled'
+    const scheduledMode: PermissionMode | undefined =
+      preset ?? (legacyScheduled ? 'read-only' : undefined)
+    const sessionRules =
+      scheduledMode === undefined
+        ? permissions.rulesForSession(sessionId)
+        : applyPreset(permissions.rulesForSession(sessionId), scheduledMode)
     const rules = [...sessionRules, ...mcp.permissionRules()]
     return agents.permissionRulesFor(agent, rules)
   },
   // 权限模式（ADR-0048）：宿主只在“完全访问”时跳过强制拦截；规则仍按上面的汇总下发。
-  // 定时任务按会话使用自己保存的模式，不改变全局设置（ADR-0053）。
+  // 定时任务运行期间使用任务保存的模式，不改变全局设置（ADR-0053）。
   resolvePermissionMode: (sessionId) => {
-    if (storage.sessions.get(sessionId)?.kind === 'scheduled') {
-      return scheduleRef.service?.permissionPresetFor(sessionId) ?? 'read-only'
-    }
+    const preset = scheduleRef.service?.permissionPresetFor(sessionId)
+    if (preset !== undefined) return preset
+    if (storage.sessions.get(sessionId)?.kind === 'scheduled') return 'read-only'
     return settings.permissionMode()
   },
   // 自定义说明（M1-13b）：加入系统提示词；修改后在下次启动宿主时生效
@@ -854,7 +859,9 @@ const briefs = createBriefService({
   events,
   settings,
   credentials,
-  shouldSkip: (sessionId) => storage.sessions.get(sessionId)?.kind === 'scheduled',
+  shouldSkip: (sessionId) =>
+    storage.sessions.get(sessionId)?.kind === 'scheduled' ||
+    scheduleRef.service?.isTaskSession(sessionId) === true,
   onError: reportError,
 })
 /** 自动标题（M3-01）：第一轮结束后用会话模型生成，失败只写日志。 */
@@ -1061,7 +1068,11 @@ const activityNotifier = createActivityNotifier({
   isForeground: () =>
     BrowserWindow.getAllWindows().some((window) => window.isVisible() && window.isFocused()),
   enabled: () => settings.get().activityNotifications !== false,
-  shouldNotify: (sessionId) => storage.sessions.get(sessionId)?.kind !== 'scheduled',
+  shouldNotify: (sessionId, kind) => {
+    if (storage.sessions.get(sessionId)?.kind === 'scheduled') return false
+    // 定时任务的完成通知由 schedule 专用通道发送；用户接管后的审批仍按普通会话提醒。
+    return kind !== 'completed' || scheduleRef.service?.isTaskSession(sessionId) !== true
+  },
   format: ({ kind, title, agentId }) => {
     const locale = settings.get().locale
     const english = locale === 'en-US'

@@ -429,8 +429,6 @@
   "item.unpin": "Unpin",
   "item.pinned": "Pinned",
   "item.scheduled": "Scheduled task",
-  "scheduledSession.notice": "This session was created by a scheduled task and is read-only. Convert it to a normal session to keep chatting.",
-  "scheduledSession.convert": "Convert to normal session",
   "item.copyTranscript": "Copy conversation",
   "item.exportTranscript": "Export as Markdown…",
   "item.copied": "Copied",

@@ -52,7 +52,7 @@ import {
 import { TopBar } from './layout/TopBar.js'
 import { WorkspaceGitBar } from './WorkspaceGitBar.js'
 import { ChangeCounts } from './DiffCard.js'
-import { Button, IconButton } from './ui/index.js'
+import { IconButton } from './ui/index.js'
 
 /** 工作台从浮层切到常驻列的宽度；1280/1366 下仍保持浮层，避免把正文挤到 600px 以下。 */
 const PANEL_DOCK_QUERY = '(min-width: 1440px)'
@@ -87,7 +87,6 @@ export function ChatPanel({
     s.activeSessionId === undefined ? undefined : s.views[s.activeSessionId],
   )
   const summary = useSessionStore((s) => s.sessions.find((x) => x.sessionId === s.activeSessionId))
-  const convertScheduledSession = useSessionStore((s) => s.convertScheduledSession)
   const projects = useSessionStore((s) => s.projects)
   const awaiting = useSessionStore(
     (s) => s.activeSessionId !== undefined && s.awaitingTurn[s.activeSessionId] === true,
@@ -528,44 +527,46 @@ export function ChatPanel({
             focusToken={findToken}
             onClose={closeFind}
           />
-          {/* 滚动位置由 useStickToBottom 自己维护：关掉浏览器的滚动锚定，否则新内容插入会打断平滑滚动 */}
-          <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]">
-            <div
-              ref={content}
-              style={{ paddingBottom: composerPad }}
-              className="mx-auto flex w-full max-w-[840px] flex-col gap-4 pt-6 text-body pl-5 pr-5 min-[1200px]:pl-8 min-[1200px]:pr-8"
-            >
-              <MessageStream
-                key={view?.sessionId ?? 'empty'}
-                view={view}
-                onOpenChanges={(changeSetId) =>
-                  openPanel('diff', changeSetId === undefined ? {} : { changeSetId })
-                }
-                onOpenPlan={(planId) => openPanel('plan', { planId })}
-                onOpenRun={(runId) => openPanel('delegation', { runId })}
-                delegationSidebarRunId={
-                  panel === 'delegation' && panelOpen ? selectedRunId : undefined
-                }
-                onOpenGoal={() => openPanel('goal')}
-                onOpenFile={openFile}
-                onOpenStructuredDetail={openStructuredDetail}
-              />
-              <ApprovalList />
-              {progressList && (
-                <TaskProgress
-                  key={progressList.listId}
-                  list={progressList}
-                  running={status === 'running'}
-                  {...(progressPlan
-                    ? {
-                        onOpen: () => openPanel('plan', { planId: progressPlan.planId }),
-                      }
-                    : { labelKey: 'taskList.progress.label' as const })}
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            {/* 滚动位置由 useStickToBottom 自己维护：关掉浏览器的滚动锚定，否则新内容插入会打断平滑滚动 */}
+            <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]">
+              <div
+                ref={content}
+                style={{ paddingBottom: composerPad }}
+                className="mx-auto flex w-full max-w-[840px] flex-col gap-4 pt-6 text-body pl-5 pr-5 min-[1200px]:pl-8 min-[1200px]:pr-8"
+              >
+                <MessageStream
+                  key={view?.sessionId ?? 'empty'}
+                  view={view}
+                  onOpenChanges={(changeSetId) =>
+                    openPanel('diff', changeSetId === undefined ? {} : { changeSetId })
+                  }
+                  onOpenPlan={(planId) => openPanel('plan', { planId })}
+                  onOpenRun={(runId) => openPanel('delegation', { runId })}
+                  delegationSidebarRunId={
+                    panel === 'delegation' && panelOpen ? selectedRunId : undefined
+                  }
+                  onOpenGoal={() => openPanel('goal')}
+                  onOpenFile={openFile}
+                  onOpenStructuredDetail={openStructuredDetail}
                 />
-              )}
+                <ApprovalList />
+                {progressList && (
+                  <TaskProgress
+                    key={progressList.listId}
+                    list={progressList}
+                    running={status === 'running'}
+                    {...(progressPlan
+                      ? {
+                          onOpen: () => openPanel('plan', { planId: progressPlan.planId }),
+                        }
+                      : { labelKey: 'taskList.progress.label' as const })}
+                  />
+                )}
+              </div>
             </div>
+            <TurnRail view={view} scroller={scroller} />
           </div>
-          <TurnRail view={view} />
           <div className="w-full shrink-0">
             <div className="relative mx-auto w-full max-w-[880px] px-5 pb-4 min-[1200px]:px-8">
               {/* 提问 / 计划 / 记忆浮在输入框上方，不占消息流；周围留空处不拦截点击。
@@ -589,20 +590,6 @@ export function ChatPanel({
                   onOpen={() => openPanel('goal')}
                   returnFocus={() => window.dispatchEvent(new Event(COMPOSER_FOCUS_EVENT))}
                 />
-              )}
-              {summary?.kind === 'scheduled' && (
-                <div className="mx-auto mb-2 flex max-w-[880px] items-start gap-3 rounded-card border border-hair2 bg-raise px-4 py-3 text-note">
-                  <p className="min-w-0 flex-1 leading-normal text-muted">
-                    {t('scheduledSession.notice')}
-                  </p>
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    onClick={() => void convertScheduledSession(sessionId)}
-                  >
-                    {t('scheduledSession.convert')}
-                  </Button>
-                </div>
               )}
               <div className="relative">
                 {showJump && (

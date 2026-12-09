@@ -232,14 +232,6 @@ describe('ChatPanel', () => {
     expect(container.firstElementChild).toBeNull()
   })
 
-  it('offers to convert a scheduled session into a normal one', async () => {
-    const { request, open } = setup({ kind: 'scheduled' })
-    await open()
-    expect(await screen.findByText(/定时任务生成的会话/)).toBeTruthy()
-    await userEvent.click(screen.getByRole('button', { name: '转为普通会话' }))
-    expect(request).toHaveBeenCalledWith('session.convertScheduled', { sessionId: 's1' })
-  })
-
   it('opens the change set review from an entry request (M4-10)', async () => {
     const request = vi.fn(async () => ({}))
     const api = {
@@ -2617,14 +2609,28 @@ describe('tool calls and undo turn', () => {
     const scrolled = vi.fn()
     const target = document.querySelector<HTMLElement>('[data-turn="t1"]')!
     target.scrollIntoView = scrolled
+    // 消息列之外（例如委派面板）也可能有同名的 [data-turn]，跳转必须限定在当前滚动容器内
+    const decoy = document.createElement('div')
+    decoy.dataset['turn'] = 't1'
+    const decoyScrolled = vi.fn()
+    decoy.scrollIntoView = decoyScrolled
+    document.body.prepend(decoy)
     await userEvent.click(first)
     expect(scrolled).toHaveBeenCalled()
+    expect(decoyScrolled).not.toHaveBeenCalled()
+    decoy.remove()
 
     await userEvent.hover(first)
     const preview = within(rail).getByRole('group', { name: '第 1 轮' })
+    const list = rail.querySelector('ol')!
+    // 预览浮层必须挂在滚动列表 <ol> 之外，避免撑出横向/纵向滚动条或被裁剪。
+    expect(list.contains(preview)).toBe(false)
+    expect(list.className).toContain('scrollbar-none')
+    expect(preview.textContent).toContain('1 / 2')
     expect(preview.textContent).toContain('改动了 1 个文件')
     expect(preview.textContent).toContain('跑测试')
     expect(preview.textContent).toContain('完成')
+    fireEvent.scroll(list)
     await userEvent.click(within(preview).getByRole('button', { name: '回到这一轮之前' }))
     expect(await dialog('撤销第 1 轮及之后的改动？')).toBeTruthy()
     expect(request).toHaveBeenCalledWith('checkpoint.preview', {
@@ -2633,6 +2639,35 @@ describe('tool calls and undo turn', () => {
     })
     await userEvent.keyboard('{Escape}')
     await userEvent.unhover(first)
+    expect(within(rail).queryByRole('group')).toBeNull()
+
+    // 键盘方向键 / Home / End 切换轮次焦点，Escape 收起预览卡片，失焦自动关闭
+    const second = within(rail).getByRole('button', { name: '跳到第 2 轮：再改一次' })
+    act(() => first.focus())
+    expect(within(rail).getByRole('group', { name: '第 1 轮' })).toBeTruthy()
+    await userEvent.keyboard('{ArrowDown}')
+    expect(document.activeElement).toBe(second)
+    expect(within(rail).getByRole('group', { name: '第 2 轮' })).toBeTruthy()
+    await userEvent.keyboard('{ArrowUp}')
+    expect(document.activeElement).toBe(first)
+    await userEvent.keyboard('{End}')
+    expect(document.activeElement).toBe(second)
+    await userEvent.keyboard('{Home}')
+    expect(document.activeElement).toBe(first)
+    await userEvent.keyboard('{Escape}')
+    expect(within(rail).queryByRole('group')).toBeNull()
+    await userEvent.keyboard('{Escape}')
+    fireEvent.scroll(list)
+    act(() => second.focus())
+    expect(within(rail).getByRole('group', { name: '第 2 轮' })).toBeTruthy()
+    // 键盘焦点打开的预览不因鼠标移出而关闭；焦点离开导航条后才收起
+    await userEvent.hover(second)
+    await userEvent.unhover(second)
+    expect(within(rail).getByRole('group', { name: '第 2 轮' })).toBeTruthy()
+    // 滚轮浏览导航条时先收起预览，避免卡片停在旧的刻度上
+    fireEvent.wheel(list)
+    expect(within(rail).queryByRole('group')).toBeNull()
+    act(() => screen.getByLabelText('输入消息').focus())
     expect(within(rail).queryByRole('group')).toBeNull()
   })
 

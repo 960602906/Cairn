@@ -75,7 +75,7 @@ import {
   isAgentDraftRef,
   taskListIdForPlan,
 } from '@cairn/protocol'
-import type { SessionKind, SessionRecord, Storage } from '@cairn/storage'
+import type { SessionRecord, Storage } from '@cairn/storage'
 import { latestBrief } from './brief.js'
 import type { SessionEventService } from './event-service.js'
 import type { HostHandle, HostInit, HostSupervisor } from './host-supervisor.js'
@@ -207,14 +207,7 @@ type Sync<F> = F extends (params: infer P) => infer R
 /** 创建、列表与输入是同步的（数据库接口同步，宿主在后台启动）。 */
 export interface SessionManager extends SessionCommands {
   readonly create: Sync<SessionCommands['create']>
-  /** 内部入口（ADR-0053）：按指定种类创建会话；渲染层的 `session.create` 仍只建普通会话。 */
-  createWithKind(input: {
-    readonly projectPath: string
-    readonly title?: string | undefined
-    readonly model?: ModelRef | undefined
-    readonly kind: SessionKind
-  }): { sessionId: string }
-  /** 内部入口（ADR-0053）：在定时任务会话上发起一条无人值守 Prompt。 */
+  /** 内部入口（ADR-0053）：以无人值守方式发起定时任务的首轮 Prompt。 */
   promptScheduled(
     sessionId: string,
     text: string,
@@ -300,6 +293,8 @@ interface Slot {
   handle: HostHandle | undefined
   /** 宿主启动时使用的模型。 */
   readonly model: ModelRef
+  /** 宿主启动时使用的运行模式；用户接管定时任务会话时需要重启为交互模式。 */
+  readonly mode: RunMode
   /** 已发送输入、尚未收到 `turn.started`。 */
   awaitingTurn: boolean
   /** 启动期间用户停止了排队的输入。 */
@@ -315,8 +310,8 @@ interface Slot {
 const interruptible = (run: RunView) => isActiveRunState(run.state) || run.state === 'aborting'
 
 /**
- * 定时任务会话总是无人值守（ADR-0053）：运行在主进程里自动开始，
- * 没有人在场回答提问或即时审批。
+ * 旧版 `scheduled` 会话（已由迁移转为普通会话）仍按无人值守处理，避免历史数据被意外
+ * 以交互模式恢复；新会话一律是普通会话，定时任务的首轮通过显式标志使用无人值守。
  */
 const runModeOf = (record: Pick<SessionRecord, 'kind'>, fallback: RunMode): RunMode =>
   record.kind === 'scheduled' ? 'unattended' : fallback
@@ -728,6 +723,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     const slot: Slot = {
       handle: undefined,
       model: pending.run.model,
+      mode: pending.run.mode,
       awaitingTurn: false,
       cancelled: false,
       idleTimer: undefined,
@@ -902,8 +898,10 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     params: PromptParams,
     flags?: {
       readonly rewind?: 'edit' | 'regenerate'
-      /** 仅内部入口使用：允许在 `scheduled` 会话上发起无人值守 Prompt。 */
+      /** 仅内部入口使用：允许在旧版 `scheduled` 会话上发起 Prompt。 */
       readonly allowScheduled?: boolean
+      /** 仅内部入口使用：这一轮按无人值守方式运行（定时任务首轮）。 */
+      readonly unattended?: boolean
       /** 仅内部入口使用：这一轮使用的 Agent（定时任务保存的 Agent）。 */
       readonly agent?: RunAgentRef
       /** 计划批准后的执行轮：内容给模型，界面不显示用户气泡。 */
@@ -916,6 +914,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       readonly goalId: string
       readonly rewind?: 'edit' | 'regenerate'
       readonly allowScheduled?: boolean
+      readonly unattended?: boolean
       readonly agent?: RunAgentRef
       readonly planKickoff?: boolean
     },
@@ -926,6 +925,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       readonly rewind?: 'edit' | 'regenerate'
       readonly goalId?: string
       readonly allowScheduled?: boolean
+      readonly unattended?: boolean
       readonly agent?: RunAgentRef
       readonly planKickoff?: boolean
     } = {},
@@ -935,7 +935,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     const typed = persistableContent(raw)
     if (closed) throw new RpcError(SessionErrorCode.Closed)
     const record = requireSession(sessionId)
-    // 试运行与定时任务会话没有交互式输入入口：定时任务由主进程内部入口触发（ADR-0053）。
+    // 旧的定时任务会话与试运行会话没有交互式输入入口：定时任务由主进程内部入口触发。
     if (record.kind === 'trial' || (record.kind === 'scheduled' && flags.allowScheduled !== true)) {
       throw new RpcError('run.unsupported', { sessionId, kind: record.kind })
     }
@@ -959,15 +959,26 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     const root = rootRun(view)
     const agent: RunAgentRef = flags.agent ?? root?.agent ?? options.runDefaults.agent
     const next = runConfig(agent, record.model)
+    // 定时任务首轮显式无人值守；用户之后在同一会话里追问时回到交互模式。
+    const desiredMode: RunMode =
+      flags.unattended === true ? 'unattended' : runModeOf(record, options.runDefaults.mode)
     // 会话换了模型：停掉空闲的宿主，用新模型重新启动（等旧宿主退出后由调度启动）。
     // 引导注入当前轮时不换模型，下一轮才换。
     const modelChanged =
       !activeTurn && running && next.model !== undefined && !sameModel(next.model, slot!.model)
+    // 定时任务轮结束后宿主仍以无人值守模式空闲；用户接管时重启成交互模式。
+    // 宿主模式固定在进程生命周期内，只刷新权限不足以改变审批门与提问工具。
+    const modeChanged = !activeTurn && running && slot!.mode !== desiredMode
     // 回退后旧宿主的历史已失效，同样停掉；新宿主启动时从事件日志重建。
-    const restart = modelChanged || flags.rewind !== undefined
+    const restart = modelChanged || modeChanged || flags.rewind !== undefined
     if (restart) void slot?.handle?.stop()
     const hostReady = running && !restart
-    const resume = root !== undefined && root.state !== 'disposed' && acceptsInput(root.state)
+    // 运行模式不同的旧运行（例如定时任务轮）不复用，用户接管时开一条交互运行。
+    const resume =
+      root !== undefined &&
+      root.state !== 'disposed' &&
+      acceptsInput(root.state) &&
+      root.mode === desiredMode
     // 引导沿用当前运行的 runId；其余情况按能否直接继续决定。
     const runId = activeTurn ? root!.runId : resume ? root.runId : createId()
     const history = hostReady ? [] : rebuildHistory(events.readAfter(sessionId, 0), { runId })
@@ -1074,7 +1085,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
           : {
               agent,
               model: next.model ?? record.model ?? options.runDefaults.model,
-              mode: runModeOf(record, options.runDefaults.mode),
+              mode: desiredMode,
               limits: next.limits,
             },
         resume: resume ? { state: root.state } : undefined,
@@ -1440,17 +1451,14 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   }
 
   /**
-   * 建会话的唯一实现（ADR-0053）：公开入口固定建普通会话，定时任务用内部入口建
-   * `scheduled` 会话。路径信任与模型校验对两者一致。
+   * 建会话的唯一实现：定时任务也建普通会话，用户可以直接继续追问；无人值守只作用于
+   * 首轮 Prompt（`promptScheduled`），不再通过会话种类区分。路径信任与模型校验一致。
    */
-  function createSession(
-    input: {
-      readonly projectPath: string
-      readonly title?: string | undefined
-      readonly model?: ModelRef | undefined
-    },
-    kind: SessionKind,
-  ): { sessionId: string } {
+  function createSession(input: {
+    readonly projectPath: string
+    readonly title?: string | undefined
+    readonly model?: ModelRef | undefined
+  }): { sessionId: string } {
     const { projectPath, title, model: requested } = input
     if (closed) throw new RpcError(SessionErrorCode.Closed)
     if (!isAbsolute(projectPath))
@@ -1476,7 +1484,6 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       projectId: project.projectId,
       workspacePath: project.path,
       title: title ?? '',
-      kind,
       ...(model ? { model } : {}),
     })
     events.publish([
@@ -1497,35 +1504,21 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
 
   const manager: SessionManager = {
     create({ projectPath, title, model }) {
-      return createSession(
-        {
-          projectPath,
-          ...(title === undefined ? {} : { title }),
-          ...(model === undefined ? {} : { model }),
-        },
-        'normal',
-      )
-    },
-
-    createWithKind({ projectPath, title, model, kind }) {
-      // 渲染层不能指定种类；内部只允许定时任务会话。
-      if (kind !== 'scheduled') {
-        throw new RpcError(SessionErrorCode.InvalidParams, { kind })
-      }
-      return createSession(
-        {
-          projectPath,
-          ...(title === undefined ? {} : { title }),
-          ...(model === undefined ? {} : { model }),
-        },
-        kind,
-      )
+      return createSession({
+        projectPath,
+        ...(title === undefined ? {} : { title }),
+        ...(model === undefined ? {} : { model }),
+      })
     },
 
     promptScheduled(sessionId, text, agent) {
       const result: { messageId: string } | undefined = runPrompt(
         { sessionId, content: [{ type: 'text', text }] },
-        { allowScheduled: true, ...(agent === undefined ? {} : { agent }) },
+        {
+          allowScheduled: true,
+          unattended: true,
+          ...(agent === undefined ? {} : { agent }),
+        },
       )
       if (result === undefined) throw new RpcError(SessionErrorCode.Busy, { sessionId })
       return result
