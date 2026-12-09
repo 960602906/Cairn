@@ -1,0 +1,31 @@
+{
+  "generatedAt": "2026-12-09",
+  "machine": "本地：macOS 26.5.2 (25F84), Apple M1, 8 GB RAM, Node 24.22.3；CI：GitHub Actions 三平台",
+  "note": "M11-01 基线。darwin / linux / win32 均取 GitHub Actions 实测中位数；缺失平台退回 default。",
+  "tests": {
+    "session-view.reduce-long-session": {
+      "default": { "medianMs": 11348.3, "p95Ms": 11975.9 },
+      "darwin": { "medianMs": 11348.3, "p95Ms": 11975.9 },
+      "linux": { "medianMs": 7129.0, "p95Ms": 7797.2 },
+      "win32": { "medianMs": 8677.3, "p95Ms": 8964.9 }
+    },
+    "session-list.large": {
+      "default": { "medianMs": 341.4, "p95Ms": 684.7 },
+      "darwin": { "medianMs": 341.4, "p95Ms": 684.7 },
+      "linux": { "medianMs": 121.2, "p95Ms": 143.6 },
+      "win32": { "medianMs": 215.4, "p95Ms": 257.8 }
+    },
+    "storage.events.read-all-long-session": {
+      "default": { "medianMs": 324.4, "p95Ms": 709.3 },
+      "darwin": { "medianMs": 324.4, "p95Ms": 709.3 },
+      "linux": { "medianMs": 203.4, "p95Ms": 278.7 },
+      "win32": { "medianMs": 235.3, "p95Ms": 352.8 }
+    },
+    "storage.events.read-tail-long-session": {
+      "default": { "medianMs": 2.5, "p95Ms": 7.8 },
+      "darwin": { "medianMs": 2.5, "p95Ms": 7.8 },
+      "linux": { "medianMs": 2.5, "p95Ms": 3.8 },
+      "win32": { "medianMs": 3.1, "p95Ms": 3.9 }
+    }
+  }
+}

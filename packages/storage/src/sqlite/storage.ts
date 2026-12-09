@@ -1189,6 +1189,9 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
 
   const append = db.transaction((events: readonly PersistedEvent[]) => {
     const lastSeq = new Map<string, number>()
+    // 全文索引按会话合并到本次 append 结束再写一次（M11-01）。逐条 upsert 会让 FTS 触发器
+    // 每次都重新索引整个会话的正文，长会话回填 / 夹具导入退化成 O(n²)。
+    const pendingSearch = new Map<string, string[]>()
     for (const event of events) {
       if (isLiveEventType(event.type)) {
         throw new StorageError(StorageErrorCode.InvalidEvent, { type: event.type, seq: event.seq })
@@ -1221,8 +1224,15 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
         payload: JSON.stringify(event.payload),
       })
       const text = searchableText(event)
-      if (text !== undefined) q.upsertSearchText.run({ sessionId: event.sessionId, text })
+      if (text !== undefined) {
+        const texts = pendingSearch.get(event.sessionId)
+        if (texts === undefined) pendingSearch.set(event.sessionId, [text])
+        else texts.push(text)
+      }
       lastSeq.set(event.sessionId, event.seq)
+    }
+    for (const [sessionId, texts] of pendingSearch) {
+      q.upsertSearchText.run({ sessionId, text: texts.join('\n') })
     }
   })
 

@@ -40,11 +40,13 @@ describe('createRendererChannel', () => {
   it('delivers messages from its own window and rejects the rest', () => {
     const { ipcMain, emit } = fakeIpcMain()
     const onRejected = vi.fn()
+    const onRequest = vi.fn()
     const channel = createRendererChannel({
       ipcMain,
       contents: { id: 7, send: vi.fn(), isDestroyed: () => false },
       policy,
       onRejected,
+      onRequest,
     })
     const received: unknown[] = []
     channel.onMessage((m) => received.push(m))
@@ -58,6 +60,8 @@ describe('createRendererChannel', () => {
       ['untrusted_url', 'https://evil.example/'],
       ['subframe', appUrl],
     ])
+    // 计数只包含通过发送方校验的请求（M11-01）。
+    expect(onRequest).toHaveBeenCalledTimes(1)
   })
 
   it('works without a rejection handler and removes its listener', () => {
