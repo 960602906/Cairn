@@ -82,12 +82,41 @@ API Key 保存在本机应用数据目录（优先系统加密，否则本机文
   原文件；重新启动后语言、主题与模型设置会回到默认值。
 - 不要直接编辑 `credentials.json`；删除它会导致已保存的 Key 与令牌不可用。
 
-## 9. 卸载后仍有数据
+## 9. 内存或线程数看起来偏高
+
+活动监视器里 Cairn 主进程启动后显示 45 个左右的线程、几百个 port，是 Electron 的常见基线，
+不是泄漏。线程数一行只统计主进程：同版本空 Electron 窗口约 35-39 个线程，Cairn 的常驻服务
+（存储、MCP、计划任务、渲染网关）会再加 8-12 个。port 数是 macOS 的 Mach port，不是文件句柄；
+主进程实际打开的文件通常只有一百多个。
+
+需要确认时，开启启动 trace 后采样：
+
+```sh
+CAIRN_STARTUP_TRACE=1 pnpm --filter @cairn/desktop start
+# 另开终端，按需采样（macOS/Linux）
+kill -USR2 <主进程 PID>
+```
+
+输出形如 `[runtime] window_shown threads=47 fds=150 rss=153.8MB total=401.8MB | ...`，包含主进程
+线程数、打开的文件数与各 Electron 进程的内存。Windows 没有 `SIGUSR2`，只能看启动时的输出。
+参考区间（Electron 45，macOS）：
+
+| 状态 | 主进程线程数 |
+| --- | --- |
+| 同版本空 Electron 窗口 | 35-39 |
+| Cairn 刚启动 | 45-49 |
+| 空转 1-2 分钟后 | 45-46 |
+| 打开终端、多个会话后 | 50-53 |
+
+线程数会随首次使用某条代码路径短暂上升，但重复开关终端、连接/移除 MCP 不会持续累积，空闲后
+会回落。只有持续单调增长、空闲也不回落，或明显超过上述区间时才需要附采样记录反馈。
+
+## 10. 卸载后仍有数据
 
 这是预期行为。卸载保留 `%APPDATA%\Cairn`，以便重装后恢复项目、会话与设置。需要彻底清理
 时，退出应用后手动删除该目录；删除前先备份需要保留的内容。
 
-## 10. 提交问题
+## 11. 提交问题
 
 在 GitHub Issues 中附上（经脱敏后）：
 
@@ -106,3 +135,8 @@ model failures, verify Base URL, key and connection test. Update failures usuall
 network/proxy, hash/signature mismatch, low disk space or a running task. Sandbox denials
 are expected outside the workspace; sandboxing is not a virtual machine. Uninstall keeps
 `%APPDATA%\Cairn` by design; remove it manually after backing up anything you need.
+
+Around 45 threads and a few hundred Mach ports for the main process at startup is normal Electron
+overhead, not a leak. Set `CAIRN_STARTUP_TRACE=1`, then send `SIGUSR2` to the main process to log
+threads, open files and per-process memory. Report only sustained growth that does not settle when
+idle.
