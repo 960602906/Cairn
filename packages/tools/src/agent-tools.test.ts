@@ -1,4 +1,4 @@
-import { createToolRegistry } from '@cairn/core'
+import { createToolRegistry, ToolError, ToolErrorCode } from '@cairn/core'
 import type { AgentDetail, AgentSummary } from '@cairn/protocol'
 import { RpcError } from '@cairn/protocol'
 import { describe, expect, it, vi } from 'vitest'
@@ -164,6 +164,186 @@ describe('agent tools', () => {
     ).rejects.toMatchObject({
       code: 'agent.readonly',
       message: expect.stringContaining('Built-in agents are read-only'),
+    })
+  })
+
+  it('maps every rpc error code, string details, and passthrough errors', async () => {
+    const mapped: Array<[string, string]> = [
+      ['agent.version_conflict', 'Call get_agent again'],
+      ['agent.invalid', 'The agent definition is invalid'],
+      ['agent.not_found', 'Call list_agents'],
+      ['agent.unknown', 'Agent operation failed (agent.unknown)'],
+    ]
+    for (const [code, hint] of mapped) {
+      const admin = bridge({
+        get: vi.fn(async () => {
+          throw new RpcError(code)
+        }),
+      })
+      const get = createAgentTools(admin)[1]!
+      await expect(get.execute({ agentId: 'user.reviewer' }, {} as never)).rejects.toMatchObject({
+        code,
+        message: expect.stringContaining(hint),
+      })
+    }
+
+    const withDetail = bridge({
+      get: vi.fn(async () => {
+        throw new RpcError('agent.invalid', { detail: 'name is required' })
+      }),
+    })
+    const detailed = createAgentTools(withDetail)[1]!
+    await expect(
+      detailed.execute({ agentId: 'user.reviewer' }, {} as never),
+    ).rejects.toMatchObject({
+      code: 'agent.invalid',
+      message: expect.stringContaining('Detail: name is required'),
+    })
+
+    const passthrough = bridge({
+      get: vi.fn(async () => {
+        throw new ToolError(ToolErrorCode.ExecutionFailed, 'bridge exploded')
+      }),
+    })
+    const toolError = createAgentTools(passthrough)[1]!
+    await expect(toolError.execute({ agentId: 'user.reviewer' }, {} as never)).rejects.toMatchObject({
+      code: ToolErrorCode.ExecutionFailed,
+      message: 'bridge exploded',
+    })
+
+    const plainError = bridge({
+      get: vi.fn(() => Promise.reject(new Error('kaboom'))),
+    })
+    const wrapped = createAgentTools(plainError)[1]!
+    await expect(wrapped.execute({ agentId: 'user.reviewer' }, {} as never)).rejects.toMatchObject({
+      code: ToolErrorCode.ExecutionFailed,
+      message: 'kaboom',
+    })
+
+    const nonError = bridge({
+      get: vi.fn(() => Promise.reject('plain rejection')),
+    })
+    const fallback = createAgentTools(nonError)[1]!
+    await expect(fallback.execute({ agentId: 'user.reviewer' }, {} as never)).rejects.toMatchObject({
+      code: ToolErrorCode.ExecutionFailed,
+      message: 'Agent operation failed.',
+    })
+  })
+
+  it('covers empty lists, name fallbacks, draft-only details, and minimal patches', async () => {
+    const emptyList = createAgentTools(bridge({ list: vi.fn(async () => ({ agents: [] })) }))[0]!
+    expect(await emptyList.execute({}, {} as never)).toMatchObject({
+      content: [{ type: 'text', text: 'No agents matched.' }],
+    })
+
+    const sparseSummary: AgentSummary = {
+      agentId: 'user.sparse',
+      name: { 'en-US': 'English only' },
+      description: {},
+      source: 'user',
+      archived: true,
+      status: 'draft',
+      version: 0,
+      hasDraft: true,
+      modelMode: 'inherit',
+      updatedAt: 0,
+    }
+    const listSparse = createAgentTools(
+      bridge({ list: vi.fn(async () => ({ agents: [sparseSummary] })) }),
+    )[0]!
+    const listed = await listSparse.execute({}, {} as never)
+    expect(listed.content[0]).toMatchObject({
+      type: 'text',
+      text: expect.stringContaining('user.sparse | English only | user | draft archived |'),
+    })
+
+    const draftOnly: AgentDetail = {
+      agentId: 'user.draft',
+      source: 'user',
+      archived: false,
+      draft: {
+        id: 'user.draft',
+        ...fields,
+        name: {},
+        icon: 'sparkles',
+        color: 'accent',
+        pathPolicy: { write: ['src/**'] },
+        delegation: {} as never,
+        tags: ['review'],
+      },
+      validation: { ok: true, errors: [], warnings: [] },
+    }
+    const getDraft = createAgentTools(bridge({ get: vi.fn(async () => draftOnly) }))[1]!
+    const draftResult = await getDraft.execute({ agentId: 'user.draft' }, {} as never)
+    const draftText = draftResult.content[0]!
+    const draftParsed = JSON.parse(draftText.type === 'text' ? draftText.text : '{}')
+    expect(draftParsed).toMatchObject({
+      agentId: 'user.draft',
+      version: 0,
+      hasDraft: true,
+      definition: {
+        icon: 'sparkles',
+        color: 'accent',
+        pathPolicy: { write: ['src/**'] },
+        tags: ['review'],
+      },
+    })
+
+    const bare: AgentDetail = {
+      agentId: 'user.bare',
+      source: 'user',
+      archived: false,
+      validation: { ok: false, errors: [], warnings: [] },
+    }
+    const getBare = createAgentTools(bridge({ get: vi.fn(async () => bare) }))[1]!
+    const bareResult = await getBare.execute({ agentId: 'user.bare' }, {} as never)
+    const bareText = bareResult.content[0]!
+    const bareParsed = JSON.parse(bareText.type === 'text' ? bareText.text : '{}')
+    expect(bareParsed).toMatchObject({ version: 0, hasDraft: false })
+    expect(bareParsed.definition).toBeUndefined()
+
+    const create = createAgentTools(bridge())[2]!
+    expect(
+      await create.describeForApproval?.(
+        {
+          name: { 'zh-CN': '写入者' },
+          description: { 'zh-CN': '可以写' },
+          instructions: 'Write.',
+          permissions: 'ask',
+          tools: { allow: ['write', 'execute'] },
+        },
+        {} as never,
+      ),
+    ).toEqual({
+      summary: 'Create and publish agent "写入者" (permissions: ask; tools: write, execute).',
+    })
+
+    const bareCreate = createAgentTools(bridge({ create: vi.fn(async () => bare) }))[2]!
+    const createdBare = await bareCreate.execute(
+      { name: { 'zh-CN': 'x' }, description: { 'zh-CN': 'y' }, instructions: 'z' },
+      {} as never,
+    )
+    expect(createdBare.content[0]).toMatchObject({
+      type: 'text',
+      text: expect.stringContaining('Created and published agent "user.bare" (user.bare, v0)'),
+    })
+
+    const update = createAgentTools(bridge())[3]!
+    expect(await update.describeForApproval?.({ agentId: 'user.reviewer' }, {} as never)).toEqual({
+      summary: 'Update and republish agent user.reviewer (fields: no fields).',
+    })
+    expect(
+      await update.describeForApproval?.(
+        { agentId: 'user.reviewer', instructions: undefined },
+        {} as never,
+      ),
+    ).toEqual({
+      summary: 'Update and republish agent user.reviewer (fields: no fields).',
+    })
+    const updatedBare = await update.execute({ agentId: 'user.reviewer' }, {} as never)
+    expect(updatedBare.content[0]).toMatchObject({
+      type: 'text',
+      text: expect.stringContaining('Changed fields: no fields'),
     })
   })
 })

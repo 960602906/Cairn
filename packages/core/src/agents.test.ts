@@ -571,4 +571,106 @@ describe('agent tool inputs', () => {
       mergeReview: 'parent-then-user',
     })
   })
+
+  it('leaves untouched fields alone when the patch only names the agent', () => {
+    const base = toolBaseFields()
+    const updated = applyAgentUpdate(base, { agentId: 'user.reviewer' })
+    expect(updated).toEqual(base)
+  })
+
+  it('copies deny and pinned selections and a write-less path policy from the base', () => {
+    const base: AgentDraftFields = {
+      ...toolBaseFields(),
+      tools: { allow: ['read'], deny: ['run_command'] },
+      skills: { allow: ['tdd'], deny: ['legacy'], pinned: ['tdd'] },
+      pathPolicy: {},
+    }
+    const updated = applyAgentUpdate(base, { agentId: 'user.reviewer' })
+    expect(updated.tools).toEqual({ allow: ['read'], deny: ['run_command'] })
+    expect(updated.skills).toEqual({ allow: ['tdd'], deny: ['legacy'], pinned: ['tdd'] })
+    expect(updated.pathPolicy).toEqual({})
+  })
+
+  it('applies every optional patch field and resets the model to inherit', () => {
+    const base = toolBaseFields()
+    const updated = applyAgentUpdate(base, {
+      agentId: 'user.reviewer',
+      description: { 'en-US': 'Updated' },
+      tools: { allow: ['read', 'write'], deny: ['run_command'] },
+      skills: { allow: ['tdd'], deny: ['legacy'], pinned: ['tdd'] },
+      limits: { maxStepsPerTurn: 5 },
+      context: { includeProjectInstructions: false, compaction: 'off' },
+      memory: { scopes: ['global'], write: 'never' },
+      icon: 'sparkles',
+      color: 'agent-blue',
+      tags: ['updated'],
+      pathPolicy: { write: ['src/**'] },
+      model: null,
+      delegationAgentIds: ['builtin.explorer'],
+    })
+    expect(updated.description).toEqual({ 'zh-CN': '只读审查', 'en-US': 'Updated' })
+    expect(updated.tools).toEqual({ allow: ['read', 'write'], deny: ['run_command'] })
+    expect(updated.skills).toEqual({ allow: ['tdd'], deny: ['legacy'], pinned: ['tdd'] })
+    expect(updated.limits).toEqual({ maxStepsPerTurn: 5 })
+    expect(updated.context).toEqual({ includeProjectInstructions: false, compaction: 'off' })
+    expect(updated.memory).toEqual({ scopes: ['global'], write: 'never' })
+    expect(updated.icon).toBe('sparkles')
+    expect(updated.color).toBe('agent-blue')
+    expect(updated.tags).toEqual(['updated'])
+    expect(updated.pathPolicy).toEqual({ write: ['src/**'] })
+    expect(updated.model).toEqual({ mode: 'inherit' })
+    expect(updated.delegation).toMatchObject({
+      enabled: true,
+      allowedAgents: ['builtin.explorer'],
+      maxDepth: 1,
+      maxChildrenPerTurn: 6,
+      maxParallel: 3,
+      childBudgetShare: 0.5,
+    })
+  })
+
+  it('clears delegation with an empty target list and accepts a write-less path policy', () => {
+    const base: AgentDraftFields = {
+      ...toolBaseFields(),
+      delegation: {
+        enabled: true,
+        allowedAgents: ['builtin.explorer'],
+        maxDepth: 1,
+        maxChildrenPerTurn: 6,
+        maxParallel: 3,
+        childBudgetShare: 0.5,
+        defaultWorkspace: 'auto',
+        mergeReview: 'user',
+      },
+    }
+    const updated = applyAgentUpdate(base, {
+      agentId: 'user.reviewer',
+      delegationAgentIds: [],
+      pathPolicy: {},
+    })
+    expect(updated.delegation).toBeUndefined()
+    expect(updated.pathPolicy).toEqual({})
+  })
+
+  it('handles empty delegation targets and optional creation fields without deny lists', () => {
+    const fields = draftFieldsFromCreation({
+      name: { 'en-US': 'A' },
+      description: { 'en-US': 'B' },
+      instructions: 'x',
+      tools: { allow: ['read'] },
+      skills: { allow: ['tdd'], deny: ['legacy'] },
+      delegationAgentIds: [],
+      icon: 'sparkles',
+      color: 'agent-blue',
+      pathPolicy: {},
+      tags: ['t'],
+    })
+    expect(fields.delegation).toBeUndefined()
+    expect(fields.tools).toEqual({ allow: ['read'] })
+    expect(fields.skills).toEqual({ allow: ['tdd'], deny: ['legacy'] })
+    expect(fields.icon).toBe('sparkles')
+    expect(fields.color).toBe('agent-blue')
+    expect(fields.pathPolicy).toEqual({})
+    expect(fields.tags).toEqual(['t'])
+  })
 })
