@@ -25,12 +25,6 @@
       "plan": "2026-12 (M11-06)"
     },
     {
-      "path": "packages/protocol/src/contracts/renderer-main.ts",
-      "lines": 1784,
-      "reason": "按命名空间拆 IPC 契约，由 index 合并",
-      "plan": "2026-12 (M11-06)"
-    },
-    {
       "path": "apps/desktop/src/main/startup.ts",
       "lines": 1505,
       "reason": "拆路径与存储初始化、服务装配、IPC 注册、窗口创建",
