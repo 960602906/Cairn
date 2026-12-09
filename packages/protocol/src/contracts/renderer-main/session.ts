@@ -1,0 +1,260 @@
+import { z } from 'zod'
+import {
+  AgentDefinitionRef,
+  Id,
+  ModelRef,
+  PromptAgent,
+  PromptMention,
+  PromptSkill,
+  Timestamp,
+} from '../../common.js'
+import { EventEnvelopeSchema } from '../../events.js'
+import {
+  MAX_PROMPT_AGENTS,
+  MAX_PROMPT_MENTIONS,
+  MAX_PROMPT_SKILLS,
+  SESSION_TITLE_MAX_LENGTH,
+} from '../../limits.js'
+import { PromptMode } from '../../plan.js'
+import { ReasoningEffort } from '../../providers.js'
+import { SessionTeamBinding } from '../../teams.js'
+import { PromptContent } from './prompt.js'
+
+/** 会话在列表中显示的状态（由运行状态汇总得出）。 */
+export const SessionStatus = z.enum([
+  'idle',
+  'running',
+  'waiting_approval',
+  'waiting_input',
+  'failed',
+  'interrupted',
+  'crashed',
+  'archived',
+])
+export type SessionStatus = z.infer<typeof SessionStatus>
+
+export const SessionSummary = z.object({
+  sessionId: Id,
+  title: z.string(),
+  projectPath: z.string(),
+  status: SessionStatus,
+  createdAt: Timestamp,
+  updatedAt: Timestamp,
+  /** 会话使用的模型（M1-04a）；之前创建的会话没有，使用默认模型。 */
+  model: ModelRef.optional(),
+  /** 是否置顶（桌面手感）；省略表示未置顶。 */
+  pinned: z.boolean().optional(),
+  /** 当前绑定的团队模板（M7-09）；省略表示普通 Agent 会话。 */
+  team: SessionTeamBinding.optional(),
+  /** 会话种类；`scheduled` 表示定时任务发起的会话（ADR-0053）。 */
+  kind: z.enum(['normal', 'trial', 'auto-fix', 'scheduled']).optional(),
+})
+export type SessionSummary = z.infer<typeof SessionSummary>
+
+/** seq 从 1 开始；afterSeq 为 0 表示从头读取。 */
+const Seq = z.number().int().nonnegative()
+
+export const sessionCreateRequests = {
+  'session.create': {
+    /** `model` 省略时使用设置中的默认模型；给出时必须是已配置的模型。 */
+    params: z.object({
+      projectPath: z.string().min(1),
+      title: z.string().optional(),
+      model: ModelRef.optional(),
+    }),
+    result: z.object({ sessionId: Id }),
+  },
+}
+
+export const sessionRequests = {
+  'session.list': {
+    params: z.object({ includeArchived: z.boolean().optional() }),
+    result: z.object({ sessions: z.array(SessionSummary) }),
+  },
+  /**
+   * 发送用户输入。`mode: 'plan'`（M3-05）时这一轮只读并提出计划；省略为正常执行。
+   * `content` 是文字与粘贴的图片（`attachment.save` 保存后的 blob 引用）。
+   * `mentions` 是输入框里的 `@` 引用（ADR-0037），主进程读取后作为上下文附在这一轮输入之后。
+   * `skills` 是 `/技能名` 指定的技能，`agents` 是 `@Agent名` 要求委派的 Agent，同样由主进程
+   * 校验后展开成只给模型看的上下文；展开成功的那些随 `message.user` 落库，供界面显示标记。
+   */
+  'session.prompt': {
+    params: z.object({
+      sessionId: Id,
+      content: PromptContent,
+      mode: PromptMode.optional(),
+      mentions: z.array(PromptMention).max(MAX_PROMPT_MENTIONS).optional(),
+      skills: z.array(PromptSkill).max(MAX_PROMPT_SKILLS).optional(),
+      agents: z.array(PromptAgent).max(MAX_PROMPT_AGENTS).optional(),
+    }),
+    result: z.object({ messageId: Id }),
+  },
+  /**
+   * 编辑一条用户消息并重发（ADR-0046）：从这条消息开始回退对话（它之后的轮次一并丢弃），
+   * 再用新的内容开始一轮。工作区文件不自动撤销。只能在该轮的会话空闲时调用。
+   * `mentions` / `skills` / `agents` 与 `session.prompt` 相同，由主进程展开后附给模型。
+   */
+  'session.editMessage': {
+    params: z.object({
+      sessionId: Id,
+      messageId: Id,
+      content: PromptContent,
+      mentions: z.array(PromptMention).max(MAX_PROMPT_MENTIONS).optional(),
+      skills: z.array(PromptSkill).max(MAX_PROMPT_SKILLS).optional(),
+      agents: z.array(PromptAgent).max(MAX_PROMPT_AGENTS).optional(),
+    }),
+    result: z.object({ messageId: Id }),
+  },
+  /**
+   * 重新生成：回退到这一轮开始之前，再用用户原来的输入重新开始一轮（ADR-0046）。
+   * `messageId` 是这一轮的任意一条消息（通常是最后一条助手回复）；之后的轮次一并丢弃。
+   * 工作区文件不自动撤销，模型看到的历史与上次相同（含 `@` 引用展开的内容）。
+   */
+  'session.regenerate': {
+    params: z.object({ sessionId: Id, messageId: Id }),
+    result: z.object({ messageId: Id }),
+  },
+  /**
+   * 删除这一轮对话：从这一轮的第一条用户消息开始回退，移除该轮的用户消息与助手回复，
+   * 不自动恢复工作区文件，也不重新开始一轮（与编辑重发、重新生成不同）。
+   */
+  'session.deleteTurn': {
+    params: z.object({ sessionId: Id, messageId: Id }),
+    result: z.object({}),
+  },
+}
+
+export const sessionMiscRequests = {
+  /** 立刻压缩这个会话的上下文（M3-03）。不是一轮对话，不写用户消息。 */
+  'session.compact': {
+    params: z.object({ sessionId: Id }),
+    result: z.object({ compacted: z.boolean() }),
+  },
+  /**
+   * 用户编辑会话要点（M3-04），写入 `session.brief.updated`（`editedBy: user`）。
+   * 与当前要点相同时不写事件。空字符串清空。不是一轮对话。
+   */
+  'session.brief.update': {
+    params: z.object({ sessionId: Id, content: z.string().max(16_000) }),
+    result: z.object({}),
+  },
+  'session.abort': {
+    params: z.object({ sessionId: Id }),
+    result: z.object({}),
+  },
+  /** 重命名会话（M2-02），写入 `session.renamed`。标题去掉首尾空白，可以为空（显示为“未命名会话”）。 */
+  'session.rename': {
+    params: z.object({ sessionId: Id, title: z.string().max(SESSION_TITLE_MAX_LENGTH) }),
+    result: z.object({}),
+  },
+  /** 置顶 / 取消置顶会话（桌面手感）：只影响列表顺序，不改 `updatedAt`，也不写对话事件。 */
+  'session.setPinned': {
+    params: z.object({ sessionId: Id, pinned: z.boolean() }),
+    result: z.object({}),
+  },
+  /** 在消息正文里搜索（⌘K 的全文模式）：每个会话最多一条，带命中附近的片段。 */
+  'session.searchText': {
+    params: z.object({
+      query: z.string().trim().min(1).max(200),
+      includeArchived: z.boolean().optional(),
+    }),
+    result: z.object({
+      hits: z.array(z.object({ sessionId: Id, snippet: z.string() })),
+    }),
+  },
+  /** 会话导出为 Markdown（桌面手感）：返回正文，界面复制到剪贴板。 */
+  'session.transcript': {
+    params: z.object({ sessionId: Id }),
+    result: z.object({ markdown: z.string() }),
+  },
+  /** 会话导出为 Markdown 文件：主进程弹保存对话框并写入；`cancelled` 表示用户取消。 */
+  'session.exportTranscript': {
+    params: z.object({ sessionId: Id }),
+    result: z.object({ cancelled: z.boolean(), path: z.string().optional() }),
+  },
+  /**
+   * 更换会话的模型（M2-04），写入 `session.model.changed`，从下一轮起生效（正在进行的一轮不受影响）。
+   * 模型必须已配置，否则报 `session.unknown_model`。
+   */
+  'session.setModel': {
+    params: z.object({ sessionId: Id, model: ModelRef }),
+    result: z.object({}),
+  },
+  /**
+   * 在会话中切换 Agent（M3-11）：新建一个运行（`run.created` 带新的 Agent 引用），之前的对话作为
+   * 历史。运行中不能切换。草稿状态的 Agent 不能选用。
+   */
+  'session.setAgent': {
+    params: z.object({ sessionId: Id, agent: AgentDefinitionRef }),
+    result: z.object({}),
+  },
+  /**
+   * 给会话绑定团队模板（M7-09）：写入 `session.team.changed`，以模板主控为根，
+   * 之后每一轮并入模板的委派覆盖与协作说明。传 `null` 改回普通 Agent。
+   * 运行中不能切换；草稿、未发布或已归档的模板不能选用。
+   */
+  'session.setTeam': {
+    params: z.object({ sessionId: Id, teamId: Id.nullable() }),
+    result: z.object({}),
+  },
+}
+
+export const sessionLifecycleRequests = {
+  /**
+   * 把定时任务生成的只读会话转为普通会话（ADR-0053）：之后可以继续追问与切换模型。
+   * 会话正在运行或不属于 `scheduled` 时报错。
+   */
+  'session.convertScheduled': {
+    params: z.object({ sessionId: Id }),
+    result: z.object({}),
+  },
+  /**
+   * 删除（归档）会话（M2-02），写入 `session.archived`：不再出现在列表中，事件与改动记录保留。
+   * 会话正在运行时报 `run.busy`。
+   */
+  'session.archive': {
+    params: z.object({ sessionId: Id }),
+    result: z.object({}),
+  },
+  /**
+   * 取消归档（M2-02 的补充）：写入 `session.unarchived`，会话重新出现在默认列表里。
+   * 归档会话本来就不在运行，不需要再判运行状态。
+   */
+  'session.unarchive': {
+    params: z.object({ sessionId: Id }),
+    result: z.object({}),
+  },
+  /**
+   * 设定本会话的思考强度：写入 `session.thinkingLevel.changed`，下一轮生效。
+   * 模型不支持推理时忽略这个设置。
+   */
+  'session.setThinkingLevel': {
+    params: z.object({ sessionId: Id, thinkingLevel: ReasoningEffort }),
+    result: z.object({}),
+  },
+  /**
+   * 彻底删除会话：连同事件一起删掉，不可恢复。只对已归档的会话用；
+   * 运行中的会话报 `run.busy`，未归档的会话报 `session.not_archived`。
+   */
+  'session.delete': {
+    params: z.object({ sessionId: Id }),
+    result: z.object({}),
+  },
+  /**
+   * 订阅会话事件：先返回 afterSeq 之后的持久化事件（补发），
+   * 之后的事件通过 session.events 推送，二者之间无重复、无遗漏（架构 §7.3）。
+   */
+  'session.subscribe': {
+    params: z.object({ sessionId: Id, afterSeq: Seq }),
+    result: z.object({ events: z.array(EventEnvelopeSchema), lastSeq: Seq }),
+  },
+  'session.unsubscribe': {
+    params: z.object({ sessionId: Id }),
+    result: z.object({}),
+  },
+}
+
+export const sessionEvents = {
+  /** 实时事件推送；增量事件在主进程合并后按帧率批量推送（架构 §22）。 */
+  'session.events': z.object({ sessionId: Id, events: z.array(EventEnvelopeSchema) }),
+}
