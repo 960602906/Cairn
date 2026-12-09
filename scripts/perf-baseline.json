@@ -1,19 +1,31 @@
 {
   "generatedAt": "2026-12-09",
-  "machine": "macOS 26.5.2 (25F84), Apple M1, 8 GB RAM, Node 24.22.3",
-  "note": "M11-01 首次基线（macOS）。CI 的 Linux / Windows 条目在对应平台首次实测后补充；缺失时退回 default。",
+  "machine": "本地：macOS 26.5.2 (25F84), Apple M1, 8 GB RAM, Node 24.22.3；CI：GitHub Actions 三平台",
+  "note": "M11-01 基线。darwin / linux 取 CI 实测；win32 在首次 Windows 实测前用 darwin × 2 作为临时门槛，实测后收紧。缺失平台退回 default。",
   "tests": {
     "session-view.reduce-long-session": {
-      "default": { "medianMs": 5788.7, "p95Ms": 6106.6 }
+      "default": { "medianMs": 8147.7, "p95Ms": 10384.1 },
+      "darwin": { "medianMs": 8147.7, "p95Ms": 10384.1 },
+      "linux": { "medianMs": 7129.0, "p95Ms": 7797.2 },
+      "win32": { "medianMs": 16295.4, "p95Ms": 20768.2 }
     },
     "session-list.large": {
-      "default": { "medianMs": 133.1, "p95Ms": 608.9 }
+      "default": { "medianMs": 170.7, "p95Ms": 351.2 },
+      "darwin": { "medianMs": 170.7, "p95Ms": 351.2 },
+      "linux": { "medianMs": 121.2, "p95Ms": 143.6 },
+      "win32": { "medianMs": 341.4, "p95Ms": 702.4 }
     },
     "storage.events.read-all-long-session": {
-      "default": { "medianMs": 155.5, "p95Ms": 205.0 }
+      "default": { "medianMs": 324.4, "p95Ms": 709.3 },
+      "darwin": { "medianMs": 324.4, "p95Ms": 709.3 },
+      "linux": { "medianMs": 203.4, "p95Ms": 278.7 },
+      "win32": { "medianMs": 648.8, "p95Ms": 1418.6 }
     },
     "storage.events.read-tail-long-session": {
-      "default": { "medianMs": 1.9, "p95Ms": 3.9 }
+      "default": { "medianMs": 2.5, "p95Ms": 7.8 },
+      "darwin": { "medianMs": 2.5, "p95Ms": 7.8 },
+      "linux": { "medianMs": 2.5, "p95Ms": 3.8 },
+      "win32": { "medianMs": 5.0, "p95Ms": 15.6 }
     }
   }
 }

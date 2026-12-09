@@ -20,6 +20,7 @@ export const MIN_LIMIT_MS = 10
  * @typedef {{ medianMs: number, p95Ms?: number }} BaselineEntry
  * @typedef {{ default?: BaselineEntry } & Partial<Record<NodeJS.Platform, BaselineEntry>>} BaselineByPlatform
  * @typedef {{ tests: Record<string, BaselineByPlatform> }} PerfBaseline
+ * @typedef {{ log(message: string): void, warn(message: string): void, error(message: string): void }} Output
  */
 
 /**
@@ -67,49 +68,60 @@ export function readSamples(dir) {
   return samples
 }
 
-function main() {
-  const root = process.cwd()
+/**
+ * 运行门禁并返回退出码（0 通过，1 失败）。抽成函数便于单元测试。
+ * @param {{ root: string, platform?: NodeJS.Platform, env?: NodeJS.ProcessEnv, output?: Output }} options
+ */
+export function runCheck(options) {
+  const { root, platform = process.platform, env = process.env, output = console } = options
   const baselineFile = path.join(root, 'scripts', 'perf-baseline.json')
   if (!existsSync(baselineFile)) {
-    console.warn('perf baseline: scripts/perf-baseline.json 不存在，跳过门禁')
-    return
+    output.warn('perf baseline: scripts/perf-baseline.json 不存在，跳过门禁')
+    return 0
   }
   /** @type {PerfBaseline} */
   const baseline = JSON.parse(readFileSync(baselineFile, 'utf8'))
   const samples = readSamples(path.join(root, 'test-results', 'perf'))
   if (samples.length === 0) {
-    console.warn('perf baseline: 没有 test-results/perf/*.json（需要 CAIRN_PERF=1），跳过门禁')
-    return
+    output.warn('perf baseline: 没有 test-results/perf/*.json（需要 CAIRN_PERF=1），跳过门禁')
+    return 0
   }
 
   const { compared, failures, missingBaseline, missingSamples } = evaluateBaseline(
     samples,
     baseline,
-    process.platform,
+    platform,
   )
   for (const item of compared) {
-    console.log(
-      `perf baseline (${process.platform}): ${item.name} ${item.medianMs.toFixed(1)} ms ` +
+    output.log(
+      `perf baseline (${platform}): ${item.name} ${item.medianMs.toFixed(1)} ms ` +
         `<= ${item.limitMs.toFixed(1)} ms（基线 × ${BASELINE_SCALE}）`,
     )
   }
-  for (const name of missingBaseline) console.log(`perf baseline: ${name} 没有基线记录，只上报`)
-  for (const name of missingSamples)
-    console.warn(`perf baseline: 缺少 ${name} 的结果（测试被跳过？）`)
+  for (const name of missingBaseline) output.log(`perf baseline: ${name} 没有基线记录，只上报`)
+  for (const name of missingSamples) {
+    output.warn(`perf baseline: 缺少 ${name} 的结果（测试被跳过？）`)
+  }
 
-  if (failures.length > 0) {
-    for (const failure of failures) {
-      console.error(
-        `perf baseline 超出：${failure.name} ${failure.medianMs.toFixed(1)} ms > ` +
-          `${failure.limitMs.toFixed(1)} ms（基线 × ${BASELINE_SCALE}）`,
-      )
-    }
-    process.exitCode = 1
+  let code = 0
+  for (const failure of failures) {
+    output.error(
+      `perf baseline 超出：${failure.name} ${failure.medianMs.toFixed(1)} ms > ` +
+        `${failure.limitMs.toFixed(1)} ms（基线 × ${BASELINE_SCALE}）`,
+    )
+    code = 1
   }
-  if (process.env['CAIRN_PERF'] === '1' && missingSamples.length > 0) {
-    console.error('perf baseline: 有测试没有产出结果，门禁无法覆盖')
-    process.exitCode = 1
+  if (env['CAIRN_PERF'] === '1' && missingSamples.length > 0) {
+    output.error('perf baseline: 有测试没有产出结果，门禁无法覆盖')
+    code = 1
   }
+  return code
+}
+
+/* v8 ignore start -- CLI 入口只在命令行运行；单元测试直接覆盖 runCheck */
+function main() {
+  process.exitCode = runCheck({ root: process.cwd() })
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) main()
+/* v8 ignore stop */

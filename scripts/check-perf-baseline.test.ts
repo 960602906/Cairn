@@ -7,6 +7,7 @@ import {
   MIN_LIMIT_MS,
   evaluateBaseline,
   readSamples,
+  runCheck,
 } from './check-perf-baseline.mjs'
 
 const baseline = {
@@ -27,6 +28,95 @@ describe('readSamples', () => {
       expect(readSamples(path.join(dir, 'missing'))).toEqual([])
     } finally {
       rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+function scratch(): string {
+  return mkdtempSync(path.join(tmpdir(), 'perf-baseline-'))
+}
+
+function writeBaseline(root: string, value: unknown): void {
+  mkdirSync(path.join(root, 'scripts'), { recursive: true })
+  writeFileSync(path.join(root, 'scripts', 'perf-baseline.json'), JSON.stringify(value))
+}
+
+function writeSample(root: string, value: unknown): void {
+  const dir = path.join(root, 'test-results', 'perf')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(path.join(dir, 'sample.json'), JSON.stringify(value))
+}
+
+function collector() {
+  const logs: string[] = []
+  const warns: string[] = []
+  const errors: string[] = []
+  return {
+    output: {
+      log: (message: string) => logs.push(message),
+      warn: (message: string) => warns.push(message),
+      error: (message: string) => errors.push(message),
+    },
+    logs,
+    warns,
+    errors,
+  }
+}
+
+describe('runCheck', () => {
+  it('skips without a baseline or without samples', () => {
+    const root = scratch()
+    try {
+      const missingBaseline = collector()
+      expect(runCheck({ root, env: {}, output: missingBaseline.output })).toBe(0)
+      expect(missingBaseline.warns[0]).toContain('perf-baseline.json 不存在')
+
+      writeBaseline(root, { tests: {} })
+      const missingSamples = collector()
+      expect(runCheck({ root, env: {}, output: missingSamples.output })).toBe(0)
+      expect(missingSamples.warns[0]).toContain('没有 test-results/perf')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('returns 0 within the limit and 1 above it', () => {
+    const root = scratch()
+    try {
+      writeBaseline(root, { tests: { 'perf.a': { default: { medianMs: 100 } } } })
+      writeSample(root, { name: 'perf.a', medianMs: 120 })
+      const pass = collector()
+      expect(runCheck({ root, platform: 'darwin', env: {}, output: pass.output })).toBe(0)
+      expect(pass.logs[0]).toContain('perf.a')
+
+      writeSample(root, { name: 'perf.a', medianMs: 151 })
+      const fail = collector()
+      expect(runCheck({ root, platform: 'darwin', env: {}, output: fail.output })).toBe(1)
+      expect(fail.errors[0]).toContain('perf baseline 超出')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('fails on missing results only when CAIRN_PERF=1', () => {
+    const root = scratch()
+    try {
+      writeBaseline(root, {
+        tests: {
+          'perf.a': { default: { medianMs: 100 } },
+          'perf.b': { default: { medianMs: 100 } },
+        },
+      })
+      writeSample(root, { name: 'perf.a', medianMs: 100 })
+      const lenient = collector()
+      expect(runCheck({ root, platform: 'darwin', env: {}, output: lenient.output })).toBe(0)
+      expect(lenient.warns[0]).toContain('缺少 perf.b')
+      const strict = collector()
+      expect(
+        runCheck({ root, platform: 'darwin', env: { CAIRN_PERF: '1' }, output: strict.output }),
+      ).toBe(1)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
     }
   })
 })
