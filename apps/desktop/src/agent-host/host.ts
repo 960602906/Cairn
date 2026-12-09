@@ -98,7 +98,6 @@ import {
   RpcError,
   type ActiveGoal,
   type ActivePlan,
-  type ActiveTaskList,
   type AgentDefinition,
   type DelegateChanges,
   DELEGATE_SUMMARY_MAX_CHARS,
@@ -121,8 +120,6 @@ import {
   type ShellPreference,
   type SkillCatalogEntry,
   TASK_BRIEF_CONTEXT_MAX_CHARS,
-  type TaskItem,
-  type TaskItemUpdateStatus,
   sandboxExecution,
 } from '@cairn/protocol'
 import { SKILL_PIN_MAX_CHARS } from '@cairn/skills'
@@ -137,6 +134,7 @@ import { createHostQuestionGate } from './question-gate.js'
 import { createHostCheckpoints, type OpenShadowRepo } from './checkpoints.js'
 import { createHostChangeRecorder } from './change-recorder.js'
 import { registerScheduleToolsFromEndpoint } from './schedule-host.js'
+import { createTaskListProgress } from './task-list-progress.js'
 
 export const AgentHostErrorCode = {
   /** 尚未收到 `host.init`，或重复初始化。 */
@@ -368,8 +366,11 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
   let activePlan: ActivePlan | undefined
   /** 当前目标（ADR-0047），只用于逐轮系统提示词；引导不改变它。 */
   let activeGoal: ActiveGoal | undefined
-  /** 本会话未关闭的待办列表（ADR-0038）。下一次 `host.prompt` 用主进程的投影覆盖。 */
-  let taskLists: ActiveTaskList[] = []
+  /** 本会话未关闭的待办列表（ADR-0038）：内存镜像 + 自动进度。下一次 `host.prompt` 用主进程的投影覆盖。 */
+  const taskLists = createTaskListProgress({
+    run: () => run,
+    activePlan: () => activePlan,
+  })
   /**
    * 共享写入锁（M4-08）：同一会话同一时刻只允许一个写入类子运行修改父工作区。宿主按会话创建，
    * 因此内存中的队列就够用；隔离工作区不受这个锁限制，可以并行。
@@ -447,59 +448,6 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
   const requireRun = () => {
     if (!run) throw new RpcError(AgentHostErrorCode.NotInitialized)
     return run
-  }
-
-  /**
-   * 工具成功后同步内存镜像（ADR-0038），使同一轮里的后续调用按最新列表校验。
-   * 跨轮的正确性由主进程每次 `host.prompt` 发来的投影快照保证。
-   */
-  const createTaskList = (list: ActiveTaskList): void => {
-    if (!taskLists.some((entry) => entry.listId === list.listId)) taskLists = [...taskLists, list]
-  }
-  const reviseTaskItems = (listId: string, items: readonly TaskItem[]): void => {
-    taskLists = taskLists.map((list) => {
-      if (list.listId !== listId) return list
-      const previous = new Map(list.items.map((item) => [item.itemId, item]))
-      return {
-        ...list,
-        items: items.map((item) => {
-          const prior = previous.get(item.itemId)
-          return {
-            itemId: item.itemId,
-            title: item.title,
-            status: prior?.status ?? 'pending',
-            ...(prior?.note ? { note: prior.note } : {}),
-          }
-        }),
-      }
-    })
-  }
-  const updateTaskItem = (
-    listId: string,
-    itemId: string,
-    status: TaskItemUpdateStatus,
-    note: string | undefined,
-  ): void => {
-    taskLists = taskLists.map((list) =>
-      list.listId === listId
-        ? {
-            ...list,
-            items: list.items.map((item) => {
-              if (item.itemId === itemId) {
-                return {
-                  ...item,
-                  status,
-                  ...(note ? { note } : item.note ? { note: item.note } : {}),
-                }
-              }
-              if (status === 'in_progress' && item.status === 'in_progress') {
-                return { ...item, status: 'pending' as const }
-              }
-              return item
-            }),
-          }
-        : list,
-    )
   }
 
   endpoint.handle('host.init', async (init) => {
@@ -1761,10 +1709,10 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
     registerPlanTools(registry, { createId: options.createId })
     registerTaskListTools(registry, {
       createId: options.createId,
-      lists: () => taskLists,
-      createList: createTaskList,
-      reviseItems: reviseTaskItems,
-      updateItem: updateTaskItem,
+      lists: taskLists.all,
+      createList: taskLists.create,
+      reviseItems: taskLists.revise,
+      updateItem: taskLists.update,
       activePlan: () => activePlan,
       // 旧会话没有关联列表时，兼容别名回退到 `plan.steps.revised`；这里同步内存中的计划快照。
       revisePlan: (steps) => {
@@ -1919,10 +1867,11 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
         const mode = planTurn ? 'plan' : 'normal'
         const executing = mode === 'normal' ? activePlan : undefined
         /** 计划关联的执行列表；旧会话没有时回退到计划步骤。 */
+        const lists = taskLists.all()
         const planList =
           executing === undefined
             ? undefined
-            : taskLists.find((list) => list.source === 'plan' && list.planId === executing.planId)
+            : lists.find((list) => list.source === 'plan' && list.planId === executing.planId)
         return {
           systemPrompt: buildSystemPrompt({
             ...promptBase,
@@ -1946,7 +1895,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
                     },
                   }
                 : {}),
-            ...(mode === 'normal' && taskLists.length > 0 ? { taskLists } : {}),
+            ...(mode === 'normal' && lists.length > 0 ? { taskLists: lists } : {}),
             ...(mode === 'normal' && activeGoal
               ? {
                   goal: {
@@ -2009,7 +1958,10 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
         }
       },
     })
-    supervisor.onEvent((event) => endpoint.emit('host.event', { event }))
+    supervisor.onEvent((event) => {
+      if (event.runId === run?.runId) taskLists.handleEvent(event)
+      endpoint.emit('host.event', { event })
+    })
     run = await supervisor.createRun({
       sessionId: init.sessionId,
       runId: init.runId,
@@ -2029,7 +1981,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
     if (input.send === 'steer') {
       // 正常执行的引导同步计划与列表快照；只读计划轮不能借引导切换成执行模式。
       if (!planTurn && input.plan) activePlan = input.plan
-      if (!planTurn && input.taskLists) taskLists = [...input.taskLists]
+      if (!planTurn && input.taskLists) taskLists.replace(input.taskLists)
       // P1-10：引导被进行中的轮次消费时不影响记账；当前没有轮次时退化为排队的新一轮，
       // 按同一 FIFO 记账，避免引擎队列与模式队列错位。
       requireRun()
@@ -2055,7 +2007,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
     // 目标只随新的一轮更新；计划轮与暂停的目标由主进程不传，宿主自然清空。
     activeGoal = isPlan ? undefined : input.goal
     // 计划轮是只读调查，不携带待办列表（工具也不可见）。
-    taskLists = isPlan ? [] : [...(input.taskLists ?? [])]
+    taskLists.replace(isPlan ? [] : [...(input.taskLists ?? [])])
     // 一轮结束才 resolve；结果以事件回传，这里不等待。计划模式的只读拦截维持到这一轮结束。
     turnQueries.push(promptQuery(input.content))
     requireRun()
