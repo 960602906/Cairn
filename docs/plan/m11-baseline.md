@@ -53,9 +53,10 @@ CAIRN_PERF=1 CAIRN_IDLE_IPC_SECONDS=60 pnpm exec playwright test -c e2e/playwrig
   读尾部 1.9 ms；中位数波动主要来自 macOS 后台负载与首次 JIT，门禁使用 1.5 倍宽门槛。
 - 大库冷启动的主进程打点：`storage_open` 83 ms、`git_located` 278 ms、`window_created` 946 ms、
   `recovery_done` 3601 ms、`renderer_ready` 3315 ms——主要增量在恢复阶段（500 个会话的启动恢复）。
-- PR #455 的 CI 首次运行：Ubuntu 归约 7129.0 ms、列表 121.2 ms、读全部 203.4 ms、读尾 2.5 ms；
-  macOS 归约 8147.7 ms、列表 170.7 ms、读全部 324.4 ms、读尾 2.5 ms。CI 的 macOS 磁盘读取明显
-  慢于本地，门禁因此按平台记录基线；Windows 首次实测后补 `win32` 条目（此前用 darwin × 2 兜底）。
+- PR #455 的 CI 实测：Ubuntu 归约 7129.0 ms、列表 121.2 ms、读全部 203.4 ms、读尾 2.5 ms；
+  macOS 归约 8147.7 ms、列表 170.7 ms、读全部 324.4 ms、读尾 2.5 ms；Windows 归约 8677.3 ms、
+  列表 215.4 ms、读全部 235.3 ms、读尾 3.1 ms。CI 的 macOS 磁盘读取明显慢于本地，门禁因此
+  按平台记录基线。
 
 ## 3. 测量中发现的问题
 
@@ -74,8 +75,8 @@ CAIRN_PERF=1 CAIRN_IDLE_IPC_SECONDS=60 pnpm exec playwright test -c e2e/playwrig
 
 ## 4. 门禁
 
-`scripts/perf-baseline.json` 按平台记录基线（`darwin` / `linux` 已由 CI 实测，`win32` 在首次
-Windows 实测前用 darwin × 2 兜底）；缺失时退回 `default`。
+`scripts/perf-baseline.json` 按平台记录基线（`darwin` / `linux` / `win32` 均为 CI 实测）；
+缺失时退回 `default`。
 `pnpm test:perf` 末尾执行 `scripts/check-perf-baseline.mjs`：
 
 - 任一指标中位数 > `max(基线 × 1.5, 10 ms)` → 失败。
