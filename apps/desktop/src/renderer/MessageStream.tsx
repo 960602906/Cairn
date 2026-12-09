@@ -4,16 +4,7 @@
  * 纯归组逻辑、用户消息、助手消息/活动组与目标卡片分别拆在 `./message-stream/`；
  * 这里保留总装编排，并向外部及测试保持原有导出接口不变。
  */
-import {
-  Fragment,
-  memo,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react'
+import { Fragment, memo, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   goalUsage,
@@ -34,6 +25,7 @@ import {
 import { translateError, type I18nInstance, type TFunction } from '@cairn/i18n'
 import { isAgentDraftRef, type AgentSummary, type ErrorInfo } from '@cairn/protocol'
 import { RestoreMarks, restoresByMessage } from './Checkpoints.js'
+import { useTicker } from './hooks/use-ticker.js'
 import { PipelineCard } from './PipelineCard.js'
 import {
   approvalsAwaitingForStream,
@@ -476,16 +468,7 @@ function RetryNotice({
   readonly i18n: I18nInstance
 }): ReactNode {
   const deadline = retry.at + retry.delayMs
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    setNow(Date.now())
-    if (deadline <= Date.now()) return undefined
-    const timer = setInterval(() => {
-      setNow(Date.now())
-      if (Date.now() >= deadline) clearInterval(timer)
-    }, 250)
-    return () => clearInterval(timer)
-  }, [deadline])
+  const now = useTicker(250, { enabled: Date.now() < deadline, resetKey: deadline })
   const seconds = Math.max(0, Math.ceil((deadline - now) / 1000))
   return t('turn.retrying', {
     reason: translateError(i18n, retry.error),

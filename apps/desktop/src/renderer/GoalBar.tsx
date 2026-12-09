@@ -8,12 +8,13 @@
  * 失焦保存但不再抢回焦点（焦点是用户自己移走的）。
  */
 import { Pause, Pencil, Play, Target, Trash2, TriangleAlert } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isAwaitingGoalEvaluation, openGoal, type GoalView, type SessionView } from '@cairn/core'
 import { GOAL_CONDITION_MAX, type SessionStatus } from '@cairn/protocol'
 import { goalErrorNoticeKey } from './composer-commands.js'
 import { formatGoalDuration } from './goal-display.js'
+import { useTicker } from './hooks/use-ticker.js'
 import { useSessionStore } from './store-context.js'
 import {
   Button,
@@ -67,33 +68,8 @@ export function goalBarPhase(
  * 窗口隐藏时停表，重新可见时立即按新的 `now` 计算，不累加。
  */
 export function useGoalElapsed(goal: GoalView | undefined): number {
-  const [now, setNow] = useState(() => Date.now())
   const active = goal?.status === 'active' && goal.activeSince !== undefined
-  useEffect(() => {
-    if (!active) return
-    let timer: number | undefined
-    const tick = () => setNow(Date.now())
-    const stop = () => {
-      if (timer !== undefined) window.clearInterval(timer)
-      timer = undefined
-      tick()
-    }
-    const start = () => {
-      tick()
-      if (timer === undefined) timer = window.setInterval(tick, 1_000)
-    }
-    const onVisibility = () => {
-      if (document.hidden) stop()
-      else start()
-    }
-    if (document.hidden) stop()
-    else start()
-    document.addEventListener('visibilitychange', onVisibility)
-    return () => {
-      if (timer !== undefined) window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', onVisibility)
-    }
-  }, [active, goal?.activeSince])
+  const now = useTicker(1_000, { enabled: active, resetKey: goal?.activeSince })
   if (goal === undefined) return 0
   const elapsed = active && goal.activeSince !== undefined ? Math.max(0, now - goal.activeSince) : 0
   return goal.activeMs + elapsed
