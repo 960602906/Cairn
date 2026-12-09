@@ -127,7 +127,7 @@ function KeyField({
   if (status?.configured && secret === undefined) {
     return (
       <Labeled label={t('providers.field.key')} action={action}>
-        <div className={cn(inputClass, 'flex items-center gap-2 pr-1 font-mono text-[13px]')}>
+        <div className={cn(inputClass, 'flex items-center gap-2 pr-1 font-mono text-ui')}>
           <span className="flex-1 truncate">
             {status.last4 ? t('providers.key.masked', { last4: status.last4 }) : '••••••••'}
           </span>
@@ -167,7 +167,7 @@ function KeyField({
             optional ? t('providers.key.optionalPlaceholder') : t('providers.key.placeholder')
           }
           onChange={(e) => onSecret(e.target.value)}
-          className={cn(inputClass, 'font-mono text-[13px]')}
+          className={cn(inputClass, 'font-mono text-ui')}
         />
         {status?.configured && (
           <Button variant="ghost" size="sm" onClick={() => onSecret(undefined)}>
@@ -239,13 +239,10 @@ function TestBar({
     <div
       role="status"
       className={cn(
-        'flex items-center gap-2.5 text-[13px] text-fg2',
+        'flex items-center gap-2.5 text-ui text-fg2',
         idle
           ? 'px-0 py-0'
-          : cn(
-              'rounded-[9px] px-2.5 py-2',
-              failures.length === 0 ? 'bg-ok-soft' : 'bg-danger-soft',
-            ),
+          : cn('rounded-item px-2.5 py-2', failures.length === 0 ? 'bg-ok-soft' : 'bg-danger-soft'),
       )}
     >
       {testing ? (
@@ -323,14 +320,14 @@ function ManualModel({
         value={id}
         spellCheck={false}
         onChange={(e) => setId(e.target.value)}
-        className={cn(inputClass, 'h-8 flex-1 font-mono text-[12.5px]')}
+        className={cn(inputClass, 'h-8 flex-1 font-mono text-note')}
       />
       <input
         aria-label={t('providers.manual.context')}
         inputMode="numeric"
         value={context}
         onChange={(e) => setContext(e.target.value.replace(/[^\d]/g, ''))}
-        className={cn(inputClass, 'h-8 w-24 font-mono text-[12.5px]')}
+        className={cn(inputClass, 'h-8 w-24 font-mono text-note')}
       />
       <Button
         size="sm"
@@ -365,7 +362,7 @@ function CompatOptions({
       <Labeled label={t('providers.compat.thinkingFormat')}>
         <select
           aria-label={t('providers.compat.thinkingFormat')}
-          className={cn(selectClass, 'h-8 text-[13px]')}
+          className={cn(selectClass, 'h-8 text-ui')}
           value={compat?.thinkingFormat ?? ''}
           onChange={(e) =>
             set('thinkingFormat', (e.target.value || undefined) as ThinkingFormat | undefined)
@@ -382,7 +379,7 @@ function CompatOptions({
       <Labeled label={t('providers.compat.maxTokensField')}>
         <select
           aria-label={t('providers.compat.maxTokensField')}
-          className={cn(selectClass, 'h-8 text-[13px]')}
+          className={cn(selectClass, 'h-8 text-ui')}
           value={compat?.maxTokensField ?? ''}
           onChange={(e) =>
             set('maxTokensField', (e.target.value || undefined) as ModelCompat['maxTokensField'])
@@ -876,7 +873,7 @@ export function ProviderEditor({
       >
         <input
           id={urlId}
-          className={cn(inputClass, 'font-mono text-[13px]')}
+          className={cn(inputClass, 'font-mono text-ui')}
           value={draft.baseUrl}
           spellCheck={false}
           placeholder={t('providers.baseUrl.placeholder')}
@@ -916,7 +913,7 @@ export function ProviderEditor({
             size={36}
           />
           <div className="min-w-0 flex-1">
-            <DialogTitle className="truncate text-[16px]">
+            <DialogTitle className="truncate">
               {saved ? t('providers.editProvider') : t('providers.new')}
             </DialogTitle>
             <p className="mt-0.5 text-note text-muted">
@@ -936,8 +933,8 @@ export function ProviderEditor({
 
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
           <section aria-label={t('providers.section.connection')} className="flex flex-col gap-2.5">
-            <h3 className="text-[13px] font-medium text-fg">{t('providers.section.connection')}</h3>
-            <div className="flex flex-col gap-3.5 rounded-[12px] bg-paper px-4 py-3.5 shadow-[inset_0_0_0_0.5px_var(--hair2)]">
+            <h3 className="text-ui font-medium text-fg">{t('providers.section.connection')}</h3>
+            <div className="flex flex-col gap-3.5 rounded-paper bg-paper px-4 py-3.5 shadow-field">
               <div className="flex flex-col gap-3">
                 {!keyOnly && (
                   <Labeled label={t('providers.field.kind')}>
@@ -1072,7 +1069,7 @@ export function ProviderEditor({
           <section aria-label={t('providers.field.models')} className="mt-6 flex flex-col">
             <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2">
               <div className="min-w-0">
-                <h3 className="text-[13px] font-medium text-fg">{t('providers.section.models')}</h3>
+                <h3 className="text-ui font-medium text-fg">{t('providers.section.models')}</h3>
                 <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-note text-muted tabular">
                   <span>
                     {search.trim() !== ''
@@ -1108,7 +1105,7 @@ export function ProviderEditor({
                 placeholder={t('providers.model.search')}
                 autoComplete="off"
                 spellCheck={false}
-                inputClassName={cn(inputClass, 'h-8 text-[12.5px]')}
+                inputClassName={cn(inputClass, 'h-8 text-note')}
               />
               {rows.length > 0 && (
                 <div
@@ -1128,7 +1125,7 @@ export function ProviderEditor({
                         className={cn(
                           'h-8 rounded-item px-2.5 text-note tabular transition-colors',
                           selected
-                            ? 'bg-paper font-medium text-fg shadow-[inset_0_0_0_0.5px_var(--hair2)]'
+                            ? 'bg-paper font-medium text-fg shadow-field'
                             : 'text-muted hover:bg-hover hover:text-fg',
                         )}
                       >
@@ -1155,14 +1152,14 @@ export function ProviderEditor({
             {fetchFailure !== undefined && (
               <p
                 role="alert"
-                className="mt-2 rounded-[9px] bg-danger-soft px-3 py-1.5 text-note text-danger"
+                className="mt-2 rounded-item bg-danger-soft px-3 py-1.5 text-note text-danger"
               >
                 {t('providers.fetch.failed', { reason: errorText(fetchFailure) })}
               </p>
             )}
 
             {rows.length === 0 ? (
-              <p className="mt-3 flex items-center justify-center gap-2 rounded-[12px] bg-sunk/70 px-4 py-10 text-center text-note text-muted">
+              <p className="mt-3 flex items-center justify-center gap-2 rounded-paper bg-sunk/70 px-4 py-10 text-center text-note text-muted">
                 {fetching ? (
                   <>
                     <Spinner />
@@ -1179,7 +1176,7 @@ export function ProviderEditor({
                 )}
               </p>
             ) : filteredRows.length === 0 ? (
-              <p className="mt-3 rounded-[12px] bg-sunk/70 px-4 py-10 text-center text-note text-muted">
+              <p className="mt-3 rounded-paper bg-sunk/70 px-4 py-10 text-center text-note text-muted">
                 {t('providers.model.noMatch')}
               </p>
             ) : (
@@ -1229,7 +1226,7 @@ export function ProviderEditor({
               type="button"
               aria-expanded={advanced}
               onClick={() => setAdvanced((v) => !v)}
-              className="flex items-center gap-2 text-[13px] text-muted hover:text-fg [&_svg]:size-3.5"
+              className="flex items-center gap-2 text-ui text-muted hover:text-fg [&_svg]:size-3.5"
             >
               <ChevronRight className={cn('transition-transform', advanced && 'rotate-90')} />
               {t('providers.advanced.title')}

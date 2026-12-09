@@ -87,7 +87,7 @@ export function GplSourceDialog({
           <div className="mt-4 rounded-card bg-sunk/70 px-3.5 py-3">
             <span className="block text-note font-medium text-fg">{t('gpl.source')}</span>
             <span className="mt-1 flex items-start gap-2">
-              <code className="min-w-0 flex-1 font-mono text-[11.5px] leading-relaxed [font-variant-ligatures:none] break-all text-fg2">
+              <code className="min-w-0 flex-1 font-mono text-caption leading-relaxed [font-variant-ligatures:none] break-all text-fg2">
                 {GPL_SOURCE_URL}
               </code>
               <CopyButton text={GPL_SOURCE_URL} className="text-fg2 hover:bg-hover" />

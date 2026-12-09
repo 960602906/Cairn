@@ -188,7 +188,7 @@ export function SectionNav({
         />
       </button>
       {advancedVisible && (
-        <div className="flex flex-col gap-0.5 border-l-[0.5px] border-hair pl-2">
+        <div className="flex flex-col gap-0.5 border-l-hairline border-hair pl-2">
           {ADVANCED_SECTIONS.map(sectionButton)}
         </div>
       )}
@@ -278,7 +278,7 @@ export function BasicSection({
   return (
     <section className="flex flex-col gap-4">
       <label className="block">
-        <span className="mb-1 block text-[13px] text-fg2">
+        <span className="mb-1 block text-ui text-fg2">
           {currentLanguage === 'zh-CN' ? t('basic.nameZh') : t('basic.nameEn')}
         </span>
         <input
@@ -297,7 +297,7 @@ export function BasicSection({
         />
       </label>
       <label className="block">
-        <span className="mb-1 block text-[13px] text-fg2">
+        <span className="mb-1 block text-ui text-fg2">
           {currentLanguage === 'zh-CN' ? t('basic.descriptionZh') : t('basic.descriptionEn')}
         </span>
         <input
@@ -330,7 +330,7 @@ export function BasicSection({
         {showOtherLanguage && (
           <div id="agent-other-language" className="grid w-full gap-3 sm:grid-cols-2">
             <label className="block">
-              <span className="mb-1 block text-[13px] text-fg2">
+              <span className="mb-1 block text-ui text-fg2">
                 {otherLanguage === 'zh-CN' ? t('basic.nameZh') : t('basic.nameEn')}
               </span>
               <input
@@ -349,7 +349,7 @@ export function BasicSection({
               />
             </label>
             <label className="block">
-              <span className="mb-1 block text-[13px] text-fg2">
+              <span className="mb-1 block text-ui text-fg2">
                 {otherLanguage === 'zh-CN' ? t('basic.descriptionZh') : t('basic.descriptionEn')}
               </span>
               <input
@@ -373,7 +373,7 @@ export function BasicSection({
       <p className="text-note text-muted">{t('basic.languageHint')}</p>
       <Issues list={errorsAtBasic} tone="error" />
       <div>
-        <span className="mb-1.5 block text-[13px] text-fg2">{t('basic.icon')}</span>
+        <span className="mb-1.5 block text-ui text-fg2">{t('basic.icon')}</span>
         <div
           role="radiogroup"
           aria-label={t('basic.icon')}
@@ -385,9 +385,8 @@ export function BasicSection({
               <label
                 key={name}
                 className={cn(
-                  'flex size-8 cursor-pointer items-center justify-center rounded-item bg-raise text-fg2 shadow-hair2 transition-[background-color,color,box-shadow] hover:bg-hover focus-within:shadow-[0_0_0_2px_var(--accent)]',
-                  fields.icon === name &&
-                    'bg-accent-soft text-accent shadow-[0_0_0_1.5px_var(--accent)]',
+                  'flex size-8 cursor-pointer items-center justify-center rounded-item bg-raise text-fg2 shadow-hair2 transition-[background-color,color,box-shadow] hover:bg-hover focus-within:shadow-focus-strong',
+                  fields.icon === name && 'bg-accent-soft text-accent shadow-focus',
                 )}
               >
                 <input
@@ -404,7 +403,7 @@ export function BasicSection({
           })}
           <label
             className={cn(
-              'flex size-8 cursor-pointer items-center justify-center rounded-item text-faint transition-[background-color,color,box-shadow] hover:bg-hover hover:text-fg2 focus-within:shadow-[0_0_0_2px_var(--accent)]',
+              'flex size-8 cursor-pointer items-center justify-center rounded-item text-faint transition-[background-color,color,box-shadow] hover:bg-hover hover:text-fg2 focus-within:shadow-focus-strong',
               fields.icon === undefined && 'bg-sunk text-fg2',
             )}
           >
@@ -421,7 +420,7 @@ export function BasicSection({
         </div>
       </div>
       <div>
-        <span className="mb-1.5 block text-[13px] text-fg2">{t('basic.color')}</span>
+        <span className="mb-1.5 block text-ui text-fg2">{t('basic.color')}</span>
         <div
           role="radiogroup"
           aria-label={t('basic.color')}
@@ -431,8 +430,8 @@ export function BasicSection({
             <label
               key={name}
               className={cn(
-                'flex size-7 cursor-pointer items-center justify-center rounded-full transition-shadow hover:shadow-[0_0_0_2px_var(--hair2)] focus-within:shadow-[0_0_0_2px_var(--accent)]',
-                fields.color === name && 'shadow-[0_0_0_2px_var(--accent)]',
+                'flex size-7 cursor-pointer items-center justify-center rounded-full transition-shadow hover:shadow-focus-hair focus-within:shadow-focus-strong',
+                fields.color === name && 'shadow-focus-strong',
               )}
             >
               <input
@@ -448,7 +447,7 @@ export function BasicSection({
           ))}
           <label
             className={cn(
-              'flex size-7 cursor-pointer items-center justify-center rounded-full text-faint transition-[background-color,color,box-shadow] hover:bg-hover hover:text-fg2 focus-within:shadow-[0_0_0_2px_var(--accent)]',
+              'flex size-7 cursor-pointer items-center justify-center rounded-full text-faint transition-[background-color,color,box-shadow] hover:bg-hover hover:text-fg2 focus-within:shadow-focus-strong',
               fields.color === undefined && 'bg-sunk text-fg2',
             )}
           >
@@ -465,7 +464,7 @@ export function BasicSection({
         </div>
       </div>
       <label className="block">
-        <span className="mb-1 block text-[13px] text-fg2">{t('basic.tags')}</span>
+        <span className="mb-1 block text-ui text-fg2">{t('basic.tags')}</span>
         <input
           className={inputClass}
           value={tagDraft}
@@ -504,10 +503,10 @@ export function InstructionsSection({
   return (
     <section className="flex flex-col gap-2">
       <label className="block">
-        <span className="mb-1 block text-[13px] text-fg2">{t('instructions.label')}</span>
+        <span className="mb-1 block text-ui text-fg2">{t('instructions.label')}</span>
         <textarea
           aria-label={t('instructions.label')}
-          className={`${inputClass} h-auto min-h-[320px] resize-y py-2.5 font-mono text-[12.5px] leading-relaxed`}
+          className={`${inputClass} h-auto min-h-[320px] resize-y py-2.5 font-mono text-note leading-relaxed`}
           value={fields.instructions}
           onChange={(e) => onChange(updateAgentField(fields, 'instructions', e.target.value))}
         />
@@ -547,7 +546,7 @@ export function ModelSection({
     onSelect: (ref: { providerId: string; modelId: string } | undefined) => void,
   ) => (
     <label className="block">
-      <span className="mb-1 block text-[13px] text-fg2">{label}</span>
+      <span className="mb-1 block text-ui text-fg2">{label}</span>
       <select
         aria-label={label}
         className={selectClass}
@@ -581,7 +580,7 @@ export function ModelSection({
   return (
     <section className="flex flex-col gap-4">
       <div>
-        <span className="mb-1 block text-[13px] text-fg2">{t('model.mode')}</span>
+        <span className="mb-1 block text-ui text-fg2">{t('model.mode')}</span>
         <SegmentedControl
           label={t('model.mode')}
           value={fields.model.mode}
@@ -614,7 +613,7 @@ export function ModelSection({
       <p className="text-note text-muted">{t('model.auxiliaryHint')}</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block">
-          <span className="mb-1 block text-[13px] text-fg2">{t('model.temperature')}</span>
+          <span className="mb-1 block text-ui text-fg2">{t('model.temperature')}</span>
           <input
             type="number"
             step="0.1"
@@ -636,7 +635,7 @@ export function ModelSection({
           />
         </label>
         <label className="block">
-          <span className="mb-1 block text-[13px] text-fg2">{t('model.maxOutput')}</span>
+          <span className="mb-1 block text-ui text-fg2">{t('model.maxOutput')}</span>
           <input
             type="number"
             min="1"
@@ -675,7 +674,7 @@ export function PermissionsSection({
       {MODES.map((mode) => (
         <label
           key={mode}
-          className={`flex cursor-pointer items-start gap-3 rounded-card px-3.5 py-3 shadow-[0_0_0_0.5px_var(--hair2)] ${
+          className={`flex cursor-pointer items-start gap-3 rounded-card px-3.5 py-3 shadow-hair2 ${
             fields.permissions === mode ? 'bg-accent-soft' : 'bg-raise'
           }`}
         >
@@ -718,7 +717,7 @@ export function LimitsSection({
         ] as const
       ).map(([key, label, scale]) => (
         <label key={key} className="block">
-          <span className="mb-1 block text-[13px] text-fg2">{t(label)}</span>
+          <span className="mb-1 block text-ui text-fg2">{t(label)}</span>
           <input
             type="number"
             min="1"
@@ -750,7 +749,7 @@ export function ContextSection({
   return (
     <section className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-4">
-        <span className="text-[13px] text-fg2">{t('context.agentsMd')}</span>
+        <span className="text-ui text-fg2">{t('context.agentsMd')}</span>
         <Switch
           aria-label={t('context.agentsMd')}
           checked={fields.context.includeProjectInstructions}
@@ -765,7 +764,7 @@ export function ContextSection({
         />
       </div>
       <div>
-        <span className="mb-1 block text-[13px] text-fg2">{t('context.compaction')}</span>
+        <span className="mb-1 block text-ui text-fg2">{t('context.compaction')}</span>
         <SegmentedControl
           label={t('context.compaction')}
           value={fields.context.compaction}
@@ -779,7 +778,7 @@ export function ContextSection({
         />
       </div>
       <label className="block">
-        <span className="mb-1 block text-[13px] text-fg2">{t('context.reserve')}</span>
+        <span className="mb-1 block text-ui text-fg2">{t('context.reserve')}</span>
         <input
           type="number"
           min="1"
@@ -858,7 +857,7 @@ export function CapabilitiesSection({
     <section className="flex flex-col gap-6">
       <div>
         <div className="mb-2 flex items-center justify-between">
-          <span className="text-[13px] font-medium text-fg">{t('capabilities.tools')}</span>
+          <span className="text-ui font-medium text-fg">{t('capabilities.tools')}</span>
           <label className="flex items-center gap-2 text-note text-fg2">
             {t('capabilities.allTools')}
             <Switch
@@ -903,7 +902,7 @@ export function CapabilitiesSection({
 
       <div>
         <div className="mb-2 flex items-center justify-between">
-          <span className="text-[13px] font-medium text-fg">{t('capabilities.skills')}</span>
+          <span className="text-ui font-medium text-fg">{t('capabilities.skills')}</span>
           <label className="flex items-center gap-2 text-note text-fg2">
             {t('capabilities.allSkills')}
             <Switch
@@ -939,7 +938,7 @@ export function CapabilitiesSection({
                     )
                   }
                 />
-                <code className="font-mono text-[12.5px]">{skill.name}</code>
+                <code className="font-mono text-note">{skill.name}</code>
               </label>
             ))}
           </div>
@@ -948,7 +947,7 @@ export function CapabilitiesSection({
       </div>
 
       <div>
-        <span className="mb-2 block text-[13px] font-medium text-fg">{t('capabilities.mcp')}</span>
+        <span className="mb-2 block text-ui font-medium text-fg">{t('capabilities.mcp')}</span>
         {servers.length === 0 ? (
           <p className="text-note text-muted">{t('capabilities.noMcp')}</p>
         ) : (
@@ -1029,7 +1028,7 @@ export function DelegationSection({
       {policy.enabled && (
         <>
           <div>
-            <span className="mb-1 block text-[13px] font-medium text-fg">
+            <span className="mb-1 block text-ui font-medium text-fg">
               {t('delegation.allowed')}
             </span>
             {candidates.length === 0 ? (
@@ -1057,7 +1056,7 @@ export function DelegationSection({
 
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block">
-              <span className="mb-1 block text-[13px] text-fg2">{t('delegation.maxDepth')}</span>
+              <span className="mb-1 block text-ui text-fg2">{t('delegation.maxDepth')}</span>
               <input
                 type="number"
                 min="0"
@@ -1072,7 +1071,7 @@ export function DelegationSection({
               />
             </label>
             <label className="block">
-              <span className="mb-1 block text-[13px] text-fg2">{t('delegation.maxChildren')}</span>
+              <span className="mb-1 block text-ui text-fg2">{t('delegation.maxChildren')}</span>
               <input
                 type="number"
                 min="1"
@@ -1092,7 +1091,7 @@ export function DelegationSection({
               />
             </label>
             <label className="block">
-              <span className="mb-1 block text-[13px] text-fg2">{t('delegation.maxParallel')}</span>
+              <span className="mb-1 block text-ui text-fg2">{t('delegation.maxParallel')}</span>
               <input
                 type="number"
                 min="1"
@@ -1112,7 +1111,7 @@ export function DelegationSection({
               />
             </label>
             <label className="block">
-              <span className="mb-1 block text-[13px] text-fg2">{t('delegation.budgetShare')}</span>
+              <span className="mb-1 block text-ui text-fg2">{t('delegation.budgetShare')}</span>
               <input
                 type="number"
                 min="0"
@@ -1129,7 +1128,7 @@ export function DelegationSection({
               />
             </label>
             <label className="block">
-              <span className="mb-1 block text-[13px] text-fg2">{t('delegation.workspace')}</span>
+              <span className="mb-1 block text-ui text-fg2">{t('delegation.workspace')}</span>
               <select
                 aria-label={t('delegation.workspace')}
                 className={selectClass}
@@ -1148,7 +1147,7 @@ export function DelegationSection({
               </select>
             </label>
             <label className="block">
-              <span className="mb-1 block text-[13px] text-fg2">{t('delegation.mergeReview')}</span>
+              <span className="mb-1 block text-ui text-fg2">{t('delegation.mergeReview')}</span>
               <select
                 aria-label={t('delegation.mergeReview')}
                 className={selectClass}

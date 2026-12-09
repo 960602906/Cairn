@@ -125,10 +125,16 @@ const components: Components = {
   h1: (props) => <h3 className="mt-5 mb-2 text-heading text-fg first:mt-0" {...strip(props)} />,
   h2: (props) => <h3 className="mt-5 mb-2 text-heading text-fg first:mt-0" {...strip(props)} />,
   h3: (props) => (
-    <h4 className="mt-4 mb-1.5 text-[15px] font-semibold text-fg first:mt-0" {...strip(props)} />
+    <h4
+      className="mt-4 mb-1.5 text-body leading-snug font-semibold text-fg first:mt-0"
+      {...strip(props)}
+    />
   ),
   h4: (props) => (
-    <h4 className="mt-4 mb-1.5 text-[15px] font-semibold text-fg first:mt-0" {...strip(props)} />
+    <h4
+      className="mt-4 mb-1.5 text-body leading-snug font-semibold text-fg first:mt-0"
+      {...strip(props)}
+    />
   ),
   h5: (props) => <h5 className="mt-3 mb-1 font-semibold text-fg first:mt-0" {...strip(props)} />,
   h6: (props) => <h6 className="mt-3 mb-1 font-semibold text-fg2 first:mt-0" {...strip(props)} />,
@@ -139,7 +145,7 @@ const components: Components = {
   blockquote: (props) => (
     <blockquote className="my-3 border-l-2 border-hair2 pl-3.5 text-fg2" {...strip(props)} />
   ),
-  hr: () => <hr className="my-5 border-0 border-t-[0.5px] border-hair2" />,
+  hr: () => <hr className="my-5 border-0 border-t-hairline border-hair2" />,
   a: ({ node: _node, ...props }) => (
     <a
       className="text-accent underline decoration-accent/30 underline-offset-2 hover:decoration-accent"
@@ -150,17 +156,17 @@ const components: Components = {
   ),
   table: (props) => (
     <div className="my-3 overflow-x-auto rounded-card shadow-hair2">
-      <table className="w-full border-collapse text-[14px]" {...strip(props)} />
+      <table className="w-full border-collapse text-ui" {...strip(props)} />
     </div>
   ),
   th: (props) => (
     <th
-      className="border-b-[0.5px] border-hair2 bg-sunk px-3 py-2 text-left font-semibold text-fg"
+      className="border-b-hairline border-hair2 bg-sunk px-3 py-2 text-left font-semibold text-fg"
       {...strip(props)}
     />
   ),
   td: (props) => (
-    <td className="border-b-[0.5px] border-hair px-3 py-2 align-top" {...strip(props)} />
+    <td className="border-b-hairline border-hair px-3 py-2 align-top" {...strip(props)} />
   ),
   pre: (props) => {
     const streaming = useContext(StreamingContext)
@@ -187,7 +193,7 @@ const components: Components = {
   },
   code: (props) => (
     <code
-      className="inline rounded-[5px] bg-sunk2 px-[5px] py-px font-mono text-[0.87em] text-fg [overflow-wrap:anywhere] whitespace-break-spaces"
+      className="inline rounded-xs bg-sunk2 px-[5px] py-px font-mono text-[0.87em] text-fg [overflow-wrap:anywhere] whitespace-break-spaces"
       {...strip(props)}
     />
   ),
@@ -240,7 +246,7 @@ function FileRefLink({
       type="button"
       title={raw}
       onClick={() => onOpenFile(target, line)}
-      className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-[2px] text-accent underline decoration-accent/30 underline-offset-2 outline-none hover:decoration-accent focus-visible:ring-1 focus-visible:ring-accent"
+      className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-micro text-accent underline decoration-accent/30 underline-offset-2 outline-none hover:decoration-accent focus-visible:ring-1 focus-visible:ring-accent"
     >
       <FileTypeIcon name={target} className="size-3" />
       <span className="truncate">{raw}</span>
@@ -320,14 +326,14 @@ const MarkdownBody = memo(function MarkdownBody({
         const target = parsed === undefined ? undefined : resolved.get(parsed.path)
         if (parsed !== undefined && target !== undefined) {
           return (
-            <code className="rounded-[5px] bg-sunk px-[5px] py-[1px] font-mono text-[0.87em]">
+            <code className="rounded-xs bg-sunk px-[5px] py-[1px] font-mono text-[0.87em]">
               <FileRefLink raw={raw} target={target} line={parsed.line} onOpenFile={onOpenFile} />
             </code>
           )
         }
         return (
           <code
-            className="rounded-[5px] bg-sunk px-[5px] py-[1px] font-mono text-[0.87em] text-fg"
+            className="rounded-xs bg-sunk px-[5px] py-[1px] font-mono text-[0.87em] text-fg"
             {...strip(props)}
           />
         )

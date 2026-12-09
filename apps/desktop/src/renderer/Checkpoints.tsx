@@ -310,7 +310,7 @@ export function RestoreDialog({
             {sorted.map((file) => (
               <li key={file.path} className="flex items-center gap-3 px-3 py-1 text-ui">
                 <FileTypeIcon name={file.path} />
-                <code className="min-w-0 flex-1 truncate font-mono text-[12.5px] text-fg">
+                <code className="min-w-0 flex-1 truncate font-mono text-note text-fg">
                   {file.path}
                 </code>
                 <span
@@ -419,7 +419,7 @@ export function TurnRail({ view }: { readonly view: SessionView | undefined }) {
                 type="button"
                 aria-label={t('rail.jump', { turn: item.turn, text: item.user })}
                 onClick={() => scrollToTurn(item.turnId)}
-                className="group/rail flex h-[9px] w-7 items-center rounded-[3px] px-1.5 outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                className="group/rail flex h-[9px] w-7 items-center rounded-xs px-1.5 outline-none focus-visible:ring-1 focus-visible:ring-accent"
               >
                 <span
                   aria-hidden
@@ -444,7 +444,7 @@ export function TurnRail({ view }: { readonly view: SessionView | undefined }) {
                     <div className="mt-1 line-clamp-2 text-note text-muted">{item.reply}</div>
                   )}
                   {item.checkpoint && (
-                    <div className="mt-2.5 flex items-center gap-2 border-t-[0.5px] border-hair pt-2.5">
+                    <div className="mt-2.5 flex items-center gap-2 border-t-hairline border-hair pt-2.5">
                       <span className="min-w-0 flex-1 truncate text-note text-faint">
                         {t('rail.checkpoint', {
                           time: formatTime(item.checkpoint.createdAt, i18n.language),

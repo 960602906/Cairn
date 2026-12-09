@@ -167,7 +167,7 @@ export function ModeMenu({
           aria-label={t('composer.mode.clearPlan')}
           title={t('composer.mode.clearPlan')}
           onClick={onTogglePlan}
-          className="inline-flex h-7 items-center gap-1 rounded-item bg-accent-soft px-1.5 text-[11px] text-accent outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
+          className="inline-flex h-7 items-center gap-1 rounded-item bg-accent-soft px-1.5 text-micro text-accent outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
         >
           <span>{t('composer.mode.plan')}</span>
           <X aria-hidden className="size-3" />
@@ -180,7 +180,7 @@ export function ModeMenu({
           aria-label={t('composer.mode.clearGoal')}
           title={t('composer.mode.clearGoal')}
           onClick={onToggleGoal}
-          className="inline-flex h-7 items-center gap-1 rounded-item bg-accent-soft px-1.5 text-[11px] text-accent outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
+          className="inline-flex h-7 items-center gap-1 rounded-item bg-accent-soft px-1.5 text-micro text-accent outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
         >
           <span>{t('composer.mode.goal')}</span>
           <X aria-hidden className="size-3" />

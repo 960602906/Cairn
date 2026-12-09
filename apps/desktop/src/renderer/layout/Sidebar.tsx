@@ -83,7 +83,7 @@ function ActivityIconButton({
       {badge > 0 && (
         <span
           aria-hidden
-          className="pointer-events-none absolute -top-1 -right-1 min-w-[15px] rounded-full bg-accent px-1 text-center text-[9px] leading-[15px] font-semibold text-ink-fg"
+          className="pointer-events-none absolute -top-1 -right-1 min-w-[15px] rounded-full bg-accent px-1 text-center text-glyph leading-[1.67] font-semibold text-ink-fg"
         >
           {badge > 99 ? '99+' : badge}
         </span>
@@ -165,7 +165,7 @@ export function Sidebar({
             className={cn('shrink-0', mac ? 'text-fg' : 'text-accent')}
           />
           {!mac && (
-            <span className="text-[14px] font-semibold tracking-[-0.01em] text-fg">
+            <span className="text-ui font-semibold tracking-[-0.01em] text-fg">
               {tc('app.name')}
             </span>
           )}

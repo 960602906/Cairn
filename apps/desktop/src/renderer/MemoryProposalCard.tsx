@@ -72,14 +72,12 @@ function MemoryProposalItem({
         <MemorySpine scope={proposal.scope} className="mt-1 h-full min-h-[1.25rem] w-[2px]" />
         <div className="min-w-0 flex-1">
           {showScopeChip && (
-            <span className="mb-1 inline-flex items-center gap-1.5 text-[11px] text-warn">
+            <span className="mb-1 inline-flex items-center gap-1.5 text-micro text-warn">
               <i aria-hidden className="size-1.5 rounded-full bg-warn" />
               {t(`memory.scope.${proposal.scope}`)}
             </span>
           )}
-          <p className="whitespace-pre-wrap text-[14px] leading-[1.72] text-fg">
-            {proposal.content}
-          </p>
+          <p className="whitespace-pre-wrap text-body text-fg">{proposal.content}</p>
         </div>
       </div>
       <div className="flex shrink-0 justify-end gap-1.5 sm:flex-col sm:justify-start">
@@ -192,7 +190,7 @@ function MemoryProposalCard({
           {t(proposals.length > 1 ? 'memory.title.multiple' : 'memory.title')}
         </h3>
         {scope !== undefined && (
-          <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] text-warn">
+          <span className="inline-flex shrink-0 items-center gap-1.5 text-micro text-warn">
             <i aria-hidden className="size-1.5 rounded-full bg-warn" />
             {t(`memory.scope.${scope}`)}
           </span>
@@ -219,7 +217,7 @@ function MemoryProposalCard({
           />
         ))}
       </div>
-      <p className="mt-1 text-[11px] leading-relaxed text-muted">{t('memory.hint')}</p>
+      <p className="mt-1 text-micro leading-relaxed text-muted">{t('memory.hint')}</p>
     </FloatCard>
   )
 }

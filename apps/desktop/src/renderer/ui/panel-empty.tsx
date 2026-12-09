@@ -24,7 +24,7 @@ export function PanelEmpty({
       {icon && (
         <span
           aria-hidden
-          className="mb-1 grid size-9 place-items-center rounded-[10px] bg-sunk text-faint [&_svg]:size-4"
+          className="mb-1 grid size-9 place-items-center rounded-card bg-sunk text-faint [&_svg]:size-4"
         >
           {icon}
         </span>

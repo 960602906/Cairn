@@ -87,17 +87,44 @@
   --color-term-err: var(--term-err);
   --color-term-c1: var(--term-c1);
 
-  /* 阴影（§3）与 0.5px 发丝描边（§5：用 box-shadow 实现，不用 1px 实线框） */
+  /* Git 泳道色：泳道用内联样式按索引取 var(--git-lane-N)，标签边框用这里的类 */
+  --color-git-lane-0: var(--git-lane-0);
+  --color-git-lane-1: var(--git-lane-1);
+  --color-git-lane-2: var(--git-lane-2);
+  --color-git-lane-3: var(--git-lane-3);
+  --color-git-lane-4: var(--git-lane-4);
+  --color-git-lane-5: var(--git-lane-5);
+  --color-git-lane-6: var(--git-lane-6);
+  --color-git-lane-7: var(--git-lane-7);
+
+  /* 阴影（§3）与 0.5px 发丝描边（§5：用 box-shadow 实现，不用 1px 实线框）。
+   * 状态类阴影成对收在这里：焦点环、字段描边、选中态、上/下分隔线。 */
   --shadow-1: var(--sh-1);
   --shadow-2: var(--sh-2);
   --shadow-3: var(--sh-3);
   --shadow-raise: var(--sh-raise);
   --shadow-hair: 0 0 0 0.5px var(--hair);
   --shadow-hair2: 0 0 0 0.5px var(--hair2);
+  --shadow-hair-top: 0 -0.5px 0 var(--hair);
+  --shadow-hair-bottom: 0 0.5px 0 var(--hair);
   --shadow-kbd:
     inset 0 0.5px 0 0 var(--top-glint), 0 0 0 0.5px var(--hair2), 0 1px 0 0 var(--kbd-edge);
+  --shadow-focus: 0 0 0 1.5px var(--accent);
+  --shadow-focus-strong: 0 0 0 2px var(--accent);
+  --shadow-focus-soft: 0 0 0 3px var(--accent-soft);
+  --shadow-focus-hair: 0 0 0 2px var(--hair2);
+  --shadow-field: inset 0 0 0 0.5px var(--hair2);
+  --shadow-field-selected: inset 0 0 0 1.5px var(--accent);
+  --shadow-field-focus: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-soft);
+  --shadow-field-focus-soft: inset 0 0 0 0.5px var(--hair2), 0 0 0 3px var(--accent-soft);
+  --shadow-field-invalid: inset 0 0 0 1px var(--danger);
+  --shadow-mark: inset 2px 0 0 var(--accent);
 
-  /* 圆角（§5）：叠层方案更克制，按钮 8、卡片 10、纸面与输入框 12 */
+  /* 圆角（§5）：2→16 的克制阶梯；语义别名沿用叠层方案：
+   * 按钮 8、卡片 10、纸面与输入框 12、对话框 14、大面板 16。 */
+  --radius-micro: 2px;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
   --radius-item: 8px;
   --radius-card: 10px;
   --radius-approval: 12px;
@@ -105,6 +132,7 @@
   --radius-input: 12px;
   --radius-paper: 12px;
   --radius-sheet: 12px;
+  --radius-lg: 16px;
 
   /* 字体（§4） */
   --font-sans:
@@ -112,7 +140,10 @@
     system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, Menlo, monospace;
 
-  /* 字号（§4）：text-body 对话正文、text-ui 侧栏与按钮、text-code 代码、text-term 终端、text-note 说明 */
+  /* 字号（§4）：从展示标题到图标字形的一整套刻度。
+   * 组件里只写 text-page / text-ui / text-note 等令牌，不写 text-[13px] 这样的绝对字号。 */
+  --text-display: 26px;
+  --text-display--font-weight: 600;
   --text-page: 22px;
   --text-page--font-weight: 600;
   --text-dialog: 17px;
@@ -127,6 +158,9 @@
   --text-term: 12.5px;
   --text-term--line-height: 21px;
   --text-note: 12.5px;
+  --text-caption: 11.5px;
+  --text-micro: 11px;
+  --text-glyph: 9px;
 
   /* 动效（§5） */
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -279,6 +313,41 @@
 
 @utility tabular {
   font-variant-numeric: tabular-nums;
+}
+
+/* 0.5px 发丝描边（§5）：组件里写 border-hairline / border-t-hairline，
+ * 不写 border-[0.5px]。颜色仍用 border-hair / border-hair2。 */
+@utility border-hairline {
+  border-width: 0.5px;
+}
+
+@utility border-t-hairline {
+  border-top-width: 0.5px;
+}
+
+@utility border-b-hairline {
+  border-bottom-width: 0.5px;
+}
+
+@utility border-l-hairline {
+  border-left-width: 0.5px;
+}
+
+@utility border-r-hairline {
+  border-right-width: 0.5px;
+}
+
+/* 转圈指示器与滑块圆点：1.5px 环，与图标线宽一致（§9）。 */
+@utility border-spinner {
+  border-width: 1.5px;
+}
+
+@utility ring-control {
+  --tw-ring-shadow: var(--tw-ring-inset,) 0 0 0 calc(1.5px + var(--tw-ring-offset-width))
+    var(--tw-ring-color, currentcolor);
+  box-shadow:
+    var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow),
+    var(--tw-ring-shadow), var(--tw-shadow);
 }
 
 /* 无边框窗口的拖拽区（M2-02）：侧栏顶部与纸面顶栏可以拖动窗口，其中的按钮不行 */

@@ -115,8 +115,8 @@ export function ThinkingIntensitySlider({
   return (
     <div className="px-1.5 pb-0.5">
       <div className="flex items-center justify-between gap-2 px-0.5 pb-1">
-        <span className="text-[11px] font-medium text-faint">{titleLabel}</span>
-        <span className={cn('text-[11px] font-medium', tokens.text)}>{valueLabel}</span>
+        <span className="text-micro font-medium text-faint">{titleLabel}</span>
+        <span className={cn('text-micro font-medium', tokens.text)}>{valueLabel}</span>
       </div>
       <div
         role="slider"
@@ -143,7 +143,7 @@ export function ThinkingIntensitySlider({
         <div
           aria-hidden
           className={cn(
-            'pointer-events-none absolute top-1/2 size-[18px] rounded-full bg-switch-thumb ring-[1.5px]',
+            'pointer-events-none absolute top-1/2 size-[18px] rounded-full bg-switch-thumb ring-control',
             tokens.ring,
           )}
           style={{

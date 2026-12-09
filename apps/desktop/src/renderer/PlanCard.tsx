@@ -241,13 +241,13 @@ export function PlanSummaryCard({
     URL.revokeObjectURL(url)
   }
   return (
-    <article className="mt-3 overflow-hidden rounded-card border-[0.5px] border-hair bg-raise shadow-hair2">
-      <header className="flex h-10 items-center gap-2 border-b-[0.5px] border-hair px-3">
+    <article className="mt-3 overflow-hidden rounded-card border-hairline border-hair bg-raise shadow-hair2">
+      <header className="flex h-10 items-center gap-2 border-b-hairline border-hair px-3">
         <Lightbulb aria-hidden className="size-3.5 text-faint" />
         <span className="text-note font-medium text-fg2">{t('plan.title')}</span>
         <span
           className={cn(
-            'flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px]',
+            'flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-micro',
             executing
               ? 'bg-accent-soft text-accent'
               : plan.status === 'approved'
@@ -383,7 +383,7 @@ export function TaskProgress({
             type="button"
             title={t('plan.openSide')}
             onClick={onOpen}
-            className="min-w-0 flex-1 truncate rounded-[5px] text-left text-note font-medium text-fg outline-none hover:underline focus-visible:ring-1 focus-visible:ring-accent"
+            className="min-w-0 flex-1 truncate rounded-xs text-left text-note font-medium text-fg outline-none hover:underline focus-visible:ring-1 focus-visible:ring-accent"
           >
             {title}
           </button>
@@ -391,12 +391,12 @@ export function TaskProgress({
           <span className="min-w-0 flex-1 truncate text-note font-medium text-fg">{title}</span>
         )}
         {running ? (
-          <span className="flex shrink-0 items-center gap-1 text-[11px] text-accent">
+          <span className="flex shrink-0 items-center gap-1 text-micro text-accent">
             <Spinner size={12} />
             {t('plan.progress.running')}
           </span>
         ) : allDone ? (
-          <span className="flex shrink-0 items-center gap-1 text-[11px] text-ok">
+          <span className="flex shrink-0 items-center gap-1 text-micro text-ok">
             <CircleCheck aria-hidden className="size-3 shrink-0" />
             {t('plan.step.done')}
           </span>
@@ -414,7 +414,7 @@ export function TaskProgress({
         </IconButton>
       </div>
       {expanded && (
-        <ol className="flex max-h-[220px] flex-col gap-1.5 overflow-y-auto overscroll-contain border-t-[0.5px] border-hair px-3 py-2.5">
+        <ol className="flex max-h-[220px] flex-col gap-1.5 overflow-y-auto overscroll-contain border-t-hairline border-hair px-3 py-2.5">
           {list.items.map((item) => (
             <li key={item.itemId} className="flex items-center gap-2.5 text-ui">
               <StepIcon status={item.status} running={running} />
@@ -426,7 +426,7 @@ export function TaskProgress({
               >
                 {item.title}
               </span>
-              <span className="shrink-0 text-[11.5px] text-muted">
+              <span className="shrink-0 text-caption text-muted">
                 {t(
                   isStepPaused(item.status, running)
                     ? 'plan.step.paused'
@@ -482,7 +482,7 @@ export function PlanDetails({
   readonly running?: boolean
 }) {
   const { t } = useTranslation('session')
-  const label = 'text-[11.5px] font-medium tracking-[0.02em] text-faint'
+  const label = 'text-caption font-medium tracking-[0.02em] text-faint'
   const rows =
     steps ??
     plan.steps.map((step) => ({
@@ -496,7 +496,7 @@ export function PlanDetails({
       <div className="flex items-start justify-between gap-2">
         <h3 className="text-heading leading-snug text-fg">{plan.content.goal}</h3>
         {running && (
-          <span className="mt-1 flex shrink-0 items-center gap-1 rounded-full bg-accent-soft px-2 py-0.5 text-[11px] text-accent">
+          <span className="mt-1 flex shrink-0 items-center gap-1 rounded-full bg-accent-soft px-2 py-0.5 text-micro text-accent">
             <Spinner size={10} />
             {t('plan.progress.running')}
           </span>
@@ -521,7 +521,7 @@ export function PlanDetails({
                     </p>
                   )}
                 </div>
-                <span className="mt-px shrink-0 text-[11.5px] text-muted">
+                <span className="mt-px shrink-0 text-caption text-muted">
                   {t(
                     isStepPaused(step.status, running)
                       ? 'plan.step.paused'
@@ -538,7 +538,7 @@ export function PlanDetails({
         {plan.content.files.length === 0 ? (
           <p className="mt-1.5 text-ui text-fg2">{t('plan.none')}</p>
         ) : (
-          <ul className="mt-1.5 flex flex-col gap-1 font-mono text-[12px] text-fg2">
+          <ul className="mt-1.5 flex flex-col gap-1 font-mono text-note text-fg2">
             {plan.content.files.map((file) => (
               <li key={file} className="break-all">
                 {file}

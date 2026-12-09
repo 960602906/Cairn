@@ -62,7 +62,7 @@ export function LicensesDialog({
           {ready?.available && <CopyButton text={ready.text} className="text-fg2 hover:bg-hover" />}
         </div>
         <DialogDescription>{t('licenses.description')}</DialogDescription>
-        <div className="mt-4 min-h-0 flex-1 overflow-y-auto rounded-[9px] bg-sunk/60 p-3">
+        <div className="mt-4 min-h-0 flex-1 overflow-y-auto rounded-item bg-sunk/60 p-3">
           {state.kind === 'loading' && (
             <p className="flex items-center gap-2 text-ui text-muted">
               <Spinner aria-hidden />
@@ -76,7 +76,7 @@ export function LicensesDialog({
             <p className="text-ui leading-relaxed text-fg2">{t('licenses.unavailable')}</p>
           )}
           {ready?.available && (
-            <pre className="font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap [font-variant-ligatures:none] break-words text-fg2">
+            <pre className="font-mono text-caption leading-relaxed whitespace-pre-wrap [font-variant-ligatures:none] break-words text-fg2">
               {ready.text}
             </pre>
           )}

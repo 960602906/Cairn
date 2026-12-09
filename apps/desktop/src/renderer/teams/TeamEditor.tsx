@@ -316,7 +316,7 @@ export function TeamEditor({
 
   return (
     <div className="flex w-full flex-col gap-5">
-      <header className="flex flex-wrap items-center gap-2 border-b-[0.5px] border-hair pb-3">
+      <header className="flex flex-wrap items-center gap-2 border-b-hairline border-hair pb-3">
         <Button variant="ghost" size="sm" className="shrink-0" onClick={back}>
           <ArrowLeft />
           {t('editor.back')}
@@ -324,7 +324,7 @@ export function TeamEditor({
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <span
             aria-hidden
-            className="grid size-7 shrink-0 place-items-center rounded-[9px] bg-accent-soft text-accent shadow-hair [&_svg]:size-4"
+            className="grid size-7 shrink-0 place-items-center rounded-item bg-accent-soft text-accent shadow-hair [&_svg]:size-4"
           >
             <UsersRound />
           </span>

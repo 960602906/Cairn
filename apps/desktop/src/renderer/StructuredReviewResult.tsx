@@ -343,7 +343,7 @@ function FindingList({
             {finding.severity !== undefined && (
               <span
                 className={cn(
-                  'shrink-0 rounded-[5px] px-1.5 py-0.5 text-[11px]',
+                  'shrink-0 rounded-xs px-1.5 py-0.5 text-micro',
                   SEVERITY_CLASS[finding.severity],
                 )}
               >
@@ -351,7 +351,7 @@ function FindingList({
               </span>
             )}
             {(finding.file !== undefined || finding.line !== undefined) && (
-              <span className="font-mono text-[12px] text-muted">
+              <span className="font-mono text-note text-muted">
                 {[finding.file, finding.line === undefined ? undefined : `:${finding.line}`]
                   .filter((part): part is string => part !== undefined)
                   .join('')}
@@ -371,7 +371,7 @@ function DetailTrigger({ onOpen }: { readonly onOpen: () => void }) {
     <button
       type="button"
       onClick={onOpen}
-      className="mt-2 inline-flex items-center gap-1.5 rounded-[6px] px-1.5 py-1 text-[12px] text-muted transition-colors hover:bg-hover hover:text-fg2 focus-visible:ring-1 focus-visible:ring-accent"
+      className="mt-2 inline-flex items-center gap-1.5 rounded-sm px-1.5 py-1 text-note text-muted transition-colors hover:bg-hover hover:text-fg2 focus-visible:ring-1 focus-visible:ring-accent"
       data-testid="structured-detail-trigger"
     >
       <PanelRight aria-hidden className="size-3.5" />
@@ -572,7 +572,7 @@ function OutputNode({
             key={key}
             className={cn('rounded-item px-2.5 py-2', depth === 0 ? 'bg-sunk' : 'bg-sunk2')}
           >
-            <dt className="text-[11px] font-medium text-muted">
+            <dt className="text-micro font-medium text-muted">
               {localizeOutputKey(translate, key)}
             </dt>
             <dd className="mt-1 min-w-0">
@@ -584,7 +584,7 @@ function OutputNode({
     )
   }
   return (
-    <pre className="overflow-x-auto rounded-item bg-sunk px-2.5 py-2 text-[12px] text-fg2 whitespace-pre-wrap break-words">
+    <pre className="overflow-x-auto rounded-item bg-sunk px-2.5 py-2 font-mono text-code text-fg2 whitespace-pre-wrap break-words">
       {typeof value === 'bigint'
         ? value.toString()
         : (JSON.stringify(value, null, 2) ?? String(value))}
@@ -619,7 +619,7 @@ export function StructuredReviewResult({
         {review.verdict !== undefined && (
           <span
             className={cn(
-              'shrink-0 rounded-[5px] px-1.5 py-0.5 text-[11px]',
+              'shrink-0 rounded-xs px-1.5 py-0.5 text-micro',
               review.verdict === 'pass' ? 'bg-ok-soft text-ok' : 'bg-warn-soft text-warn',
             )}
           >
@@ -630,7 +630,7 @@ export function StructuredReviewResult({
           <p className="min-w-0 flex-1 text-ui text-fg2">{review.summary}</p>
         )}
         {compact && review.findings.length > 0 && (
-          <span className="shrink-0 text-[11px] text-muted">
+          <span className="shrink-0 text-micro text-muted">
             {t('review.findings.count', { count: review.findings.length })}
           </span>
         )}
@@ -641,7 +641,7 @@ export function StructuredReviewResult({
       />
       {!compact && review.verifiedAccurate !== undefined && review.verifiedAccurate.length > 0 && (
         <div className="mt-3">
-          <p className="text-[11px] font-medium text-muted">{t('review.verifiedAccurate')}</p>
+          <p className="text-micro font-medium text-muted">{t('review.verifiedAccurate')}</p>
           <ul className="mt-1.5 flex flex-col gap-1 text-note text-fg2">
             {review.verifiedAccurate.map((item, index) => (
               <li key={`${item}:${index}`} className="rounded-item bg-sunk px-2.5 py-1.5">

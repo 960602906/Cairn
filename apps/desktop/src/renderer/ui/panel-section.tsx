@@ -19,7 +19,7 @@ export function PanelSectionTitle({
     <div className={cn('flex min-w-0 items-baseline gap-2', className)}>
       <h3 className="min-w-0 flex-1 truncate text-note font-medium text-muted">{title}</h3>
       {count !== undefined && (
-        <span className="tabular shrink-0 text-[11.5px] text-faint">{count}</span>
+        <span className="tabular shrink-0 text-caption text-faint">{count}</span>
       )}
       {action}
     </div>

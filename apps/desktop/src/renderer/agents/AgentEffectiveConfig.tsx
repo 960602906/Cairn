@@ -57,7 +57,7 @@ export function AgentEffectiveConfig({
     <section className="flex flex-col gap-6">
       <header className="flex items-center gap-2">
         <h3 className="text-heading text-fg">{t('effective.title')}</h3>
-        <span className="rounded-full bg-sunk px-2 py-0.5 text-[11.5px] text-muted">
+        <span className="rounded-full bg-sunk px-2 py-0.5 text-caption text-muted">
           {config.source === 'draft'
             ? t('effective.source.draft')
             : t('effective.source.published', { version: config.version })}
@@ -100,7 +100,7 @@ export function AgentEffectiveConfig({
 
       <div>
         <h4 className="mb-2 text-note font-medium text-fg2">{t('effective.prompt')}</h4>
-        <pre className="max-h-[320px] overflow-auto rounded-card bg-code-bg p-3 font-mono text-[12px] leading-[20px] whitespace-pre-wrap text-fg2 shadow-hair2">
+        <pre className="max-h-[320px] overflow-auto rounded-card bg-code-bg p-3 font-mono text-code whitespace-pre-wrap text-fg2 shadow-hair2">
           {config.systemPrompt}
         </pre>
       </div>
@@ -112,7 +112,7 @@ export function AgentEffectiveConfig({
         ) : (
           <ul className="flex flex-col gap-1">
             {config.tools.map((tool) => (
-              <li key={tool.name} className="text-[12.5px] text-fg2">
+              <li key={tool.name} className="text-note text-fg2">
                 <code className="font-mono">{tool.name}</code>
                 <span className="ml-2 text-note text-faint">{tool.category}</span>
               </li>
@@ -128,7 +128,7 @@ export function AgentEffectiveConfig({
         ) : (
           <ul className="flex flex-col gap-1">
             {config.skills.map((skill) => (
-              <li key={skill.name} className="text-[12.5px] text-fg2">
+              <li key={skill.name} className="text-note text-fg2">
                 <code className="font-mono">{skill.name}</code>
                 <span className="tabular ml-2 text-note text-faint">
                   {skill.tokens.index + skill.tokens.pinned}
@@ -143,7 +143,7 @@ export function AgentEffectiveConfig({
         <h4 className="mb-2 text-note font-medium text-fg2">{t('effective.permissions')}</h4>
         <ul className="flex flex-col gap-1">
           {config.permissionRules.map((rule, index) => (
-            <li key={index} className="text-[12.5px] text-fg2">
+            <li key={index} className="text-note text-fg2">
               <span
                 className={
                   rule.effect === 'allow'

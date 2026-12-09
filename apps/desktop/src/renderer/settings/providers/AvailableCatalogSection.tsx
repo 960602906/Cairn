@@ -16,7 +16,7 @@ import {
 import { Logo, type EditorLaunch } from './shared.js'
 
 const pickRowClass =
-  'flex w-full items-center gap-2.5 rounded-[10px] bg-sunk px-2.5 py-2.5 text-left transition-colors hover:bg-hover'
+  'flex w-full items-center gap-2.5 rounded-card bg-sunk px-2.5 py-2.5 text-left transition-colors hover:bg-hover'
 
 function ServiceTile({
   template,
@@ -41,10 +41,8 @@ function ServiceTile({
           size={28}
         />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[13.5px] font-medium text-fg">
-            {template.displayName}
-          </span>
-          <span className="block truncate font-mono text-[11.5px] text-muted" title={host}>
+          <span className="block truncate text-ui font-medium text-fg">{template.displayName}</span>
+          <span className="block truncate font-mono text-caption text-muted" title={host}>
             {host}
           </span>
         </span>
@@ -89,7 +87,7 @@ export function AvailableCatalogSection({
   return (
     <section aria-label={t('providers.section.available')} className="mt-8 flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-[13px] font-medium text-fg">{t('providers.section.available')}</h2>
+        <h2 className="text-ui font-medium text-fg">{t('providers.section.available')}</h2>
         {showFilters && (
           <div
             role="tablist"
@@ -128,14 +126,14 @@ export function AvailableCatalogSection({
           placeholder={t('providers.add.search')}
           autoComplete="off"
           spellCheck={false}
-          inputClassName={cn(inputClass, 'h-8 text-[12.5px]')}
+          inputClassName={cn(inputClass, 'h-8 text-note')}
         />
       </div>
       <div role="group" aria-label={t('providers.add.serviceList')} className="flex flex-col gap-4">
         {groups.map((group) => (
           <div key={group.category} className="flex flex-col gap-1.5">
             {activeCategory === 'all' && (
-              <h3 className="px-0.5 text-[11.5px] font-medium text-muted">
+              <h3 className="px-0.5 text-caption font-medium text-muted">
                 {t(`providers.category.${group.category}`)}
               </h3>
             )}

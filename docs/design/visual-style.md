@@ -1,6 +1,6 @@
 # 视觉规范
 
-> 状态：已确认（v1.0，2026-11-06）
+> 状态：已确认（v1.1，2026-12-08）
 > 决策：[ADR-0024 界面采用“对话风”视觉风格](../adr/0024-conversation-first-visual-style.md)
 > 适用：M2 起的全部界面（对话页、设置页、Agent 管理、活动中心）
 
@@ -79,7 +79,9 @@
 
 ## 3. 设计令牌
 
-令牌写成 CSS 变量，深色（板岩）值放在 `:root` 与 `[data-theme="dark"]`（也是回退），浅色值放在 `[data-theme="light"]`。Prism 主题沿用对应基础配色的新增令牌，只在 `prism-*` 块覆盖核心颜色。组件只能引用令牌，不能写死颜色。
+令牌写成 CSS 变量，深色（板岩）值放在 `:root` 与 `[data-theme="dark"]`（也是回退），浅色值放在 `[data-theme="light"]`。Prism 主题沿用对应基础配色的新增令牌，只在 `prism-*` 块覆盖核心颜色。令牌通过 `styles/index.css` 映射成 Tailwind 主题类（`bg-paper`、`text-ui`、`rounded-card`、`shadow-focus`、`border-hairline` 等），组件只能引用令牌。
+
+**不写绝对单位**：字号的档位、圆角、阴影、描边 / 环的宽度、行高都必须用上文的令牌，不在组件里写 `text-[13px]`、`rounded-[5px]`、`shadow-[…]`、`border-[0.5px]`、`leading-[18px]` 这样的绝对像素值；相对单位（`text-[0.87em]`、比例行高）可以使用。宽高、`max-w`、定位偏移等一次性布局尺寸允许按组件需要写任意值（例如 `w-[252px]`、`max-w-[880px]`），但要优先尝试 Tailwind 的 4px 间距刻度。ESLint 会拦截字号、圆角、阴影、描边 / 环 / 行高的绝对写法。
 
 ### 基础
 
@@ -172,22 +174,42 @@
 - 等宽字体：`"JetBrains Mono"`（随应用打包），回退 `"Cascadia Code", Consolas, Menlo, monospace`。所有代码、路径、命令关闭连字（`font-variant-ligatures: none`），`=>` 不能显示成箭头。
 - 数字列和计数用等宽数字（`font-variant-numeric: tabular-nums`）。
 
-| 用途 | 字号 / 行高 | 字重 |
-|---|---|---|
-| 设置页标题 | 22px | 600 |
-| 对话框标题 | 17px | 600 |
-| 回复中的小标题 | 16px | 600 |
-| 对话正文（用户和助手） | 15px / 1.78 | 400 |
-| 侧栏、按钮、工具步骤 | 13.5px | 400，选中 500 |
-| 代码、diff | 13px / 22px | 400 |
-| 终端输出 | 12.5px / 21px | 400 |
-| 说明、时间、计数 | 11.5–12.5px | 400 |
+| 用途 | 令牌 | 字号 / 行高 | 字重 |
+|---|---|---|---|
+| 欢迎页展示标题 | `text-display` | 26px | 600 |
+| 设置页 / 页面标题 | `text-page` | 22px | 600 |
+| 对话框标题 | `text-dialog` | 17px | 600 |
+| 回复中的小标题、卡片标题 | `text-heading` | 16px | 600 |
+| 对话正文（用户和助手） | `text-body` | 15px / 1.75 | 400 |
+| 侧栏、按钮、工具步骤 | `text-ui` | 13.5px | 400，选中 500 |
+| 代码、diff、命令块 | `text-code` | 13px / 22px | 400 |
+| 终端输出 | `text-term` | 12.5px / 21px | 400 |
+| 说明、路径、时间、计数 | `text-note` | 12.5px | 400 |
+| 次级说明 | `text-caption` | 11.5px | 400 |
+| 徽标、分组小标题 | `text-micro` | 11px | 400 |
+| 图标内的字母标记 | `text-glyph` | 9px | 600 |
+
+组件里只写 `text-ui`、`text-note` 这样的令牌，不写 `text-[13px]`；确实需要行高时用相对值（`leading-snug`、`leading-[1.44]`）或令牌自带的行高。
 
 ## 5. 形状、间距与动效
 
-- 圆角：小按钮和侧栏项 7–8px，卡片 12px，审批卡片 14px，对话框 18px，输入框 20px，用户消息气泡 20px，应用图标 22.5%。
-- 描边：一律用 0.5px 的 `--hair` / `--hair2`（用 `box-shadow: 0 0 0 .5px` 实现），不用 1px 实线框。
-- 阴影：只有浮起的东西才有阴影；普通内容块只用描边。
+- 圆角用一套 2→16 的克制阶梯，组件只引用令牌，不写 `rounded-[5px]`：
+
+  | 令牌 | 值 | 用途 |
+  |---|---|---|
+  | `rounded-micro` | 2px | 微标记、diff 词高亮 |
+  | `rounded-xs` | 4px | 行内代码、小标签 |
+  | `rounded-sm` | 6px | 菜单行、小按钮 |
+  | `rounded-item` | 8px | 按钮、侧栏项 |
+  | `rounded-card` | 10px | 卡片 |
+  | `rounded-approval` | 12px | 审批卡片 |
+  | `rounded-input` / `rounded-paper` / `rounded-sheet` | 12px | 输入框、纸面 |
+  | `rounded-dialog` | 14px | 对话框 |
+  | `rounded-lg` | 16px | 大面板 |
+  | `rounded-full` | 胶囊 | 头像、状态点 |
+
+- 描边：一律用 0.5px 的 `--hair` / `--hair2` 颜色加 `border-hairline` / `border-t-hairline` / `border-b-hairline`，不用 1px 实线框，也不写 `border-[0.5px]`。
+- 阴影：只有浮起的东西才有阴影；普通内容块只用描边。焦点环、字段描边、选中态、分隔线用语义令牌，不写 `shadow-[…]`：`shadow-focus`（1.5px 强调色环）、`shadow-focus-strong`（2px）、`shadow-focus-soft`（3px 淡环）、`shadow-field`（字段 0.5px 内描边）、`shadow-field-focus`、`shadow-field-selected`、`shadow-field-invalid`、`shadow-hair-top` / `shadow-hair-bottom`、`shadow-mark`（重点行左侧标记）。
 - 间距：以 4px 为单位；对话流中块与块之间 14px，轮与轮之间 28px。
 - 动效：悬停和切换 150ms，曲线 `cubic-bezier(.2,.8,.2,1)`；运行中用小转圈和流光文字；尊重 `prefers-reduced-motion`，关闭所有循环动画。
 
@@ -270,3 +292,4 @@
 - 右侧详情栏默认展开但可以收起；窄窗口改为按需浮层。
 - 不为会话详情新增整页页面、独立弹窗或第二套侧边导航；详情统一进右侧工作台（见 2.1），也不在右侧主动摆出会话内容的入口。
 - 不用渐变色块、彩色大按钮和表情符号做装饰。
+- 字号、圆角、阴影、描边宽度不用绝对像素写死；一律用 §4、§5 的令牌（ESLint 会拦截）。

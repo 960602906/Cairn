@@ -138,9 +138,9 @@ export function ArtifactViewer({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 items-center gap-2 border-b-[0.5px] border-hair px-3 py-1.5">
+      <div className="flex shrink-0 items-center gap-2 border-b-hairline border-hair px-3 py-1.5">
         <FileTypeIcon name={lastSegment(path)} />
-        <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-fg" title={path}>
+        <span className="min-w-0 flex-1 truncate font-mono text-note text-fg" title={path}>
           {path}
         </span>
         {content !== undefined && (
@@ -190,7 +190,7 @@ export function ArtifactViewer({
       {notice !== undefined && (
         <p
           role="status"
-          className="border-b-[0.5px] border-hair bg-sunk px-3 py-1.5 text-note text-fg2"
+          className="border-b-hairline border-hair bg-sunk px-3 py-1.5 text-note text-fg2"
         >
           {notice}
         </p>
@@ -222,7 +222,7 @@ export function ArtifactViewer({
         {content?.kind === 'text' && (
           <div className="flex flex-col">
             {html && (
-              <div className="flex items-center justify-between gap-2 border-b-[0.5px] border-hair bg-sunk px-3 py-2 text-note text-muted">
+              <div className="flex items-center justify-between gap-2 border-b-hairline border-hair bg-sunk px-3 py-2 text-note text-muted">
                 <span>{t('artifacts.htmlBanner')}</span>
                 <Button size="sm" variant="ghost" onClick={openExternal}>
                   <ExternalLink />
@@ -231,7 +231,7 @@ export function ArtifactViewer({
               </div>
             )}
             {content.truncated && (
-              <p className="border-b-[0.5px] border-hair bg-sunk px-3 py-1.5 text-note text-muted">
+              <p className="border-b-hairline border-hair bg-sunk px-3 py-1.5 text-note text-muted">
                 {t('artifacts.truncated')}
               </p>
             )}
@@ -276,7 +276,7 @@ export function ArtifactViewer({
           <input
             autoFocus
             aria-label={t('artifacts.saveTargetLabel')}
-            className="mt-4 h-9 w-full rounded-item bg-sunk px-3 font-mono text-ui text-fg outline-none focus:shadow-[0_0_0_1.5px_var(--accent)]"
+            className="mt-4 h-9 w-full rounded-item bg-sunk px-3 font-mono text-ui text-fg outline-none focus:shadow-focus"
             value={targetPath}
             onChange={(event) => setTargetPath(event.target.value)}
             onKeyDown={(event) => {

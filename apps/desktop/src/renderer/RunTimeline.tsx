@@ -56,14 +56,14 @@ function RunNodeView({
               name,
             })}
             onClick={() => setExpanded((value) => !value)}
-            className="flex min-w-0 flex-1 items-center gap-1.5 rounded-[5px] px-0.5 py-0.5 text-left outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
+            className="flex min-w-0 flex-1 items-center gap-1.5 rounded-xs px-0.5 py-0.5 text-left outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
           >
             <ChevronRight
               aria-hidden
               className={cn('size-3.5 shrink-0 text-faint', expanded && 'rotate-90')}
             />
             <span className="min-w-0 flex-1 truncate text-note font-medium text-fg2">{name}</span>
-            <span className="shrink-0 text-[11px] text-muted">
+            <span className="shrink-0 text-micro text-muted">
               {isAgentDraftRef(node.agent)
                 ? t('inspector.draftShort')
                 : t('inspector.versionShort', { version: node.agent.version })}
@@ -84,7 +84,7 @@ function RunNodeView({
             <button
               type="button"
               onClick={() => onSelectRun(node.runId)}
-              className="shrink-0 rounded-[5px] px-1.5 py-0.5 text-[11px] text-accent outline-none hover:bg-accent-soft focus-visible:ring-1 focus-visible:ring-accent"
+              className="shrink-0 rounded-xs px-1.5 py-0.5 text-micro text-accent outline-none hover:bg-accent-soft focus-visible:ring-1 focus-visible:ring-accent"
             >
               {t('inspector.timeline.openRun')}
             </button>
@@ -93,7 +93,7 @@ function RunNodeView({
             <button
               type="button"
               onClick={() => onOpenChanges(changeSetId)}
-              className="shrink-0 rounded-[5px] px-1.5 py-0.5 text-[11px] text-accent outline-none hover:bg-accent-soft focus-visible:ring-1 focus-visible:ring-accent"
+              className="shrink-0 rounded-xs px-1.5 py-0.5 text-micro text-accent outline-none hover:bg-accent-soft focus-visible:ring-1 focus-visible:ring-accent"
             >
               {t('inspector.timeline.openChanges')}
             </button>
@@ -103,7 +103,7 @@ function RunNodeView({
           <p className="mt-1 line-clamp-2 pl-[22px] text-note text-muted">{delegation.task}</p>
         )}
         {expanded && (
-          <div className="mt-1 ml-[9px] flex flex-col gap-0.5 border-l-[0.5px] border-hair2 pl-2">
+          <div className="mt-1 ml-[9px] flex flex-col gap-0.5 border-l-hairline border-hair2 pl-2">
             {node.turns.length === 0 ? (
               <p className="text-note text-faint">{t('inspector.timeline.noTurns')}</p>
             ) : (
@@ -116,7 +116,7 @@ function RunNodeView({
                         type="button"
                         aria-expanded={open}
                         onClick={() => setOpenTurn(open ? undefined : turn.turnId)}
-                        className="flex min-w-0 flex-1 items-center gap-1.5 rounded-[5px] px-0.5 py-0.5 text-left outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
+                        className="flex min-w-0 flex-1 items-center gap-1.5 rounded-xs px-0.5 py-0.5 text-left outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
                       >
                         <ChevronRight
                           aria-hidden
@@ -125,10 +125,10 @@ function RunNodeView({
                         <span className="min-w-0 flex-1 truncate text-note text-fg2">
                           {t('inspector.timeline.turn', { number: index + 1 })}
                         </span>
-                        <span className="shrink-0 text-[11px] text-muted">
+                        <span className="shrink-0 text-micro text-muted">
                           {t(`inspector.turn.${turn.status}`)}
                         </span>
-                        <span className="tabular shrink-0 text-[11px] text-muted">
+                        <span className="tabular shrink-0 text-micro text-muted">
                           {compactTokens(turn.usage.inputTokens + turn.usage.outputTokens)}
                         </span>
                       </button>
@@ -150,22 +150,22 @@ function RunNodeView({
                           turn.steps.map((step, stepIndex) => (
                             <div
                               key={step.stepId}
-                              className="rounded-[5px] border-l-2 border-hair2 pl-2 text-note"
+                              className="rounded-xs border-l-2 border-hair2 pl-2 text-note"
                             >
                               <div className="flex items-center gap-2">
                                 <span className="min-w-0 flex-1 truncate text-fg2">
                                   {t('inspector.timeline.step', { number: stepIndex + 1 })}
                                 </span>
-                                <span className="shrink-0 text-[11px] text-muted">
+                                <span className="shrink-0 text-micro text-muted">
                                   {step.finishReason === undefined
                                     ? t('inspector.timeline.running')
                                     : t(`inspector.finish.${step.finishReason}`)}
                                 </span>
-                                <span className="tabular shrink-0 text-[11px] text-muted">
+                                <span className="tabular shrink-0 text-micro text-muted">
                                   {compactTokens(step.usage.inputTokens + step.usage.outputTokens)}
                                 </span>
                               </div>
-                              <p className="truncate text-[11px] text-faint">
+                              <p className="truncate text-micro text-faint">
                                 {modelLabel(step.model, providers)}
                               </p>
                               {step.toolCalls.length > 0 && (
@@ -173,7 +173,7 @@ function RunNodeView({
                                   {step.toolCalls.map((tool) => (
                                     <li
                                       key={tool.toolCallId}
-                                      className="flex items-center gap-2 text-[11px]"
+                                      className="flex items-center gap-2 text-micro"
                                     >
                                       <span className="min-w-0 flex-1 truncate font-mono text-fg2">
                                         {tool.name}

@@ -171,7 +171,7 @@ export function SettingsNav({
             )}
             <div className="drag flex h-9 shrink-0 items-center gap-2 px-2.5 pb-1">
               <CairnMark size={22} className="text-fg" />
-              <span className="text-[14px] font-semibold tracking-[-0.01em] text-fg">
+              <span className="text-ui font-semibold tracking-[-0.01em] text-fg">
                 {tc('app.name')}
               </span>
             </div>
@@ -193,7 +193,7 @@ export function SettingsNav({
             onValueChange={setQuery}
             label={t('page.search')}
             placeholder={t('page.search')}
-            inputClassName="h-8 rounded-item bg-sunk/60 text-[12.5px] shadow-hair transition-colors hover:bg-sunk focus:bg-paper focus:shadow-[inset_0_0_0_0.5px_var(--hair2),0_0_0_3px_var(--accent-soft)]"
+            inputClassName="h-8 rounded-item bg-sunk/60 text-note shadow-hair transition-colors hover:bg-sunk focus:bg-paper focus:shadow-field-focus-soft"
           />
         </div>
         <nav aria-label={t('page.nav')} className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
@@ -202,11 +202,11 @@ export function SettingsNav({
               key={group}
               role="group"
               aria-labelledby={`settings-group-${group}`}
-              className={group === 'app' ? 'mt-2 border-t-[0.5px] border-hair pt-0.5' : undefined}
+              className={group === 'app' ? 'mt-2 border-t-hairline border-hair pt-0.5' : undefined}
             >
               <div
                 id={`settings-group-${group}`}
-                className="px-2.5 pt-3.5 pb-1.5 text-[11.5px] font-medium text-muted"
+                className="px-2.5 pt-3.5 pb-1.5 text-caption font-medium text-muted"
               >
                 {t(`group.${group}`)}
               </div>
@@ -225,7 +225,7 @@ export function SettingsNav({
                     {icon}
                     <span className="flex-1">{t(`section.${id}.title`)}</span>
                     {id === 'providers' && providerCount > 0 && (
-                      <span className="tabular text-[11.5px] font-normal text-faint">
+                      <span className="tabular text-caption font-normal text-faint">
                         {providerCount}
                       </span>
                     )}
@@ -240,7 +240,7 @@ export function SettingsNav({
             </p>
           )}
         </nav>
-        <p className="px-4.5 pb-3 text-[11.5px] text-muted">{t('page.local')}</p>
+        <p className="px-4.5 pb-3 text-caption text-muted">{t('page.local')}</p>
       </div>
     </aside>
   )
@@ -320,7 +320,7 @@ export function SettingsHeader({
       {icon && (
         <span
           aria-hidden
-          className="mt-0.5 grid size-10 shrink-0 place-items-center rounded-[12px] bg-accent-soft text-accent shadow-hair [&_svg]:size-5"
+          className="mt-0.5 grid size-10 shrink-0 place-items-center rounded-paper bg-accent-soft text-accent shadow-hair [&_svg]:size-5"
         >
           {icon}
         </span>

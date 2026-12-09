@@ -57,7 +57,7 @@ function ShellField() {
           onChange={(shell) => void updateSettings({ shell })}
         />
       ) : (
-        <p className="pt-1 font-mono text-[13px] [font-variant-ligatures:none] text-fg">
+        <p className="pt-1 font-mono text-ui [font-variant-ligatures:none] text-fg">
           {t('general.shell.auto', { shell: detected })}
         </p>
       )}
@@ -189,7 +189,7 @@ function InstructionsField() {
         rows={5}
         placeholder={t('general.instructions.placeholder')}
         onChange={(e) => setDraft(e.target.value)}
-        className={cn(inputClass, 'h-auto min-h-28 resize-y py-2 text-[13px] leading-relaxed')}
+        className={cn(inputClass, 'h-auto min-h-28 resize-y py-2 text-ui leading-relaxed')}
       />
       <div className="mt-2 flex items-center gap-2">
         <span className="tabular text-note text-faint">

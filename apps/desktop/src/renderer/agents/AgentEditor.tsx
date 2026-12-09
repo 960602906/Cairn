@@ -340,7 +340,7 @@ export function AgentEditor({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex items-center gap-2 border-b-[0.5px] border-hair px-8 py-3">
+      <header className="flex items-center gap-2 border-b-hairline border-hair px-8 py-3">
         <Button variant="ghost" size="sm" className="shrink-0" onClick={back}>
           <ArrowLeft />
           {t('action.back')}

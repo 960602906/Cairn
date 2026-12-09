@@ -153,6 +153,47 @@ export default tseslint.config(
           message:
             'Hard-coded named color. Use a semantic design token instead of white/black (ADR-0024).',
         },
+        {
+          selector: 'Literal[value=/\\btext-\\[[0-9.]+(?:px|rem)\\]/]',
+          message:
+            'Absolute font size. Use a type token (text-ui / text-note / text-caption / text-micro / text-glyph) instead (visual-style §4).',
+        },
+        {
+          selector: 'TemplateElement[value.raw=/\\btext-\\[[0-9.]+(?:px|rem)\\]/]',
+          message:
+            'Absolute font size. Use a type token (text-ui / text-note / text-caption / text-micro / text-glyph) instead (visual-style §4).',
+        },
+        {
+          selector: 'Literal[value=/\\brounded-\\[[0-9.]+px\\]/]',
+          message:
+            'Absolute radius. Use a radius token (rounded-micro / rounded-xs / rounded-sm / rounded-item / rounded-card / rounded-dialog) instead (visual-style §5).',
+        },
+        {
+          selector: 'TemplateElement[value.raw=/\\brounded-\\[[0-9.]+px\\]/]',
+          message:
+            'Absolute radius. Use a radius token (rounded-micro / rounded-xs / rounded-sm / rounded-item / rounded-card / rounded-dialog) instead (visual-style §5).',
+        },
+        {
+          selector: 'Literal[value=/\\bshadow-\\[/]',
+          message:
+            'Arbitrary shadow. Use a shadow token (shadow-focus / shadow-field / shadow-hair / shadow-hair-top …) instead (visual-style §3–§5).',
+        },
+        {
+          selector: 'TemplateElement[value.raw=/\\bshadow-\\[/]',
+          message:
+            'Arbitrary shadow. Use a shadow token (shadow-focus / shadow-field / shadow-hair / shadow-hair-top …) instead (visual-style §3–§5).',
+        },
+        {
+          selector: 'Literal[value=/\\b(?:border(?:-[trblxy])?|ring|leading)-\\[[0-9.]+px\\]/]',
+          message:
+            'Absolute border/ring/leading. Use border-hairline, border-t-hairline, ring-control, or a type token instead (visual-style §5).',
+        },
+        {
+          selector:
+            'TemplateElement[value.raw=/\\b(?:border(?:-[trblxy])?|ring|leading)-\\[[0-9.]+px\\]/]',
+          message:
+            'Absolute border/ring/leading. Use border-hairline, border-t-hairline, ring-control, or a type token instead (visual-style §5).',
+        },
       ],
     },
   },

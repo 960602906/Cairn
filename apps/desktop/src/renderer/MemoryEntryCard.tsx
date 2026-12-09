@@ -142,24 +142,24 @@ export function MemoryEntryCard({
     >
       <MemorySpine scope={entry.scope} className="absolute top-3.5 bottom-3.5 left-0" />
       <header className="flex min-h-5 flex-wrap items-center gap-2">
-        <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] text-muted">
+        <span className="inline-flex shrink-0 items-center gap-1.5 text-micro text-muted">
           <MemorySpine scope={entry.scope} className="h-3 w-[2px]" />
           {t(`memory.scope.${entry.scope}`)}
         </span>
         {projectName && (
-          <span className="inline-flex shrink-0 items-center rounded-[5px] bg-sunk px-1.5 py-0.5 text-[11px] text-fg2 shadow-hair">
+          <span className="inline-flex shrink-0 items-center rounded-xs bg-sunk px-1.5 py-0.5 text-micro text-fg2 shadow-hair">
             {projectName}
           </span>
         )}
         {entry.pinned && (
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-[5px] bg-accent-soft px-1.5 py-0.5 text-[10px] text-accent">
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-xs bg-accent-soft px-1.5 py-0.5 text-micro text-accent">
             <Pin aria-hidden className="size-2.5" />
             {t('memory.manage.pinned')}
           </span>
         )}
         <span
           className={cn(
-            'inline-flex shrink-0 items-center gap-1.5 text-[11px] text-muted',
+            'inline-flex shrink-0 items-center gap-1.5 text-micro text-muted',
             proposed && 'text-warn',
           )}
         >
@@ -232,12 +232,7 @@ export function MemoryEntryCard({
         </div>
       ) : (
         <>
-          <p
-            className={cn(
-              'mt-2 whitespace-pre-wrap text-[14px] leading-[1.72] text-fg',
-              hidden && 'line-clamp-4',
-            )}
-          >
+          <p className={cn('mt-2 whitespace-pre-wrap text-body text-fg', hidden && 'line-clamp-4')}>
             {entry.content}
           </p>
           {collapsible && (
@@ -250,7 +245,7 @@ export function MemoryEntryCard({
               {expanded ? t('memory.manage.collapse') : t('memory.manage.expand')}
             </button>
           )}
-          <footer className="mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10.5px] text-faint">
+          <footer className="mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-micro text-faint">
             <span className="max-w-[16rem] truncate" title={origin}>
               {origin}
             </span>
@@ -291,7 +286,7 @@ export function MemoryEntryCard({
       {entry.scope === 'project' && entry.status === 'active' && (
         <button
           type="button"
-          className="mt-2 inline-flex items-center gap-1 text-[11px] text-muted hover:text-accent"
+          className="mt-2 inline-flex items-center gap-1 text-micro text-muted hover:text-accent"
           onClick={() => void suggestAgentsMd()}
         >
           <FileText aria-hidden className="size-3" />

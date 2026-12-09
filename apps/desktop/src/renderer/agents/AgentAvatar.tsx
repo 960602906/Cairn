@@ -52,7 +52,7 @@ export function AgentAvatar({
       aria-hidden
       style={{ width: size, height: size }}
       className={cn(
-        'inline-flex shrink-0 items-center justify-center rounded-[10px]',
+        'inline-flex shrink-0 items-center justify-center rounded-card',
         colorClass,
         className,
       )}

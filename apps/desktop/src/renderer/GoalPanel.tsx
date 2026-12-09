@@ -64,7 +64,7 @@ function GoalEvaluations({ goal }: { readonly goal: GoalView }) {
   const { t } = useTranslation('session')
   const providers = useSessionStore((s) => s.settings?.providers) ?? []
   return (
-    <section aria-label={t('goal.panel.evaluations')} className="border-t-[0.5px] border-hair p-3">
+    <section aria-label={t('goal.panel.evaluations')} className="border-t-hairline border-hair p-3">
       <PanelSectionTitle title={t('goal.panel.evaluations')} count={goal.evaluations.length} />
       {goal.evaluations.length === 0 ? (
         <p className="mt-2 text-note text-muted">{t('goal.panel.noEvaluations')}</p>
@@ -85,14 +85,14 @@ function GoalEvaluations({ goal }: { readonly goal: GoalView }) {
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span
                     className={cn(
-                      'rounded-[5px] px-1.5 py-0.5 text-[11px]',
+                      'rounded-xs px-1.5 py-0.5 text-micro',
                       VERDICT_CLASS[evaluation.verdict],
                     )}
                   >
                     {t(`goal.verdict.${evaluation.verdict}`)}
                   </span>
                   {showModel && (
-                    <span className="text-[11px] text-muted">
+                    <span className="text-micro text-muted">
                       {t('goal.panel.modelValue', {
                         model: modelLabel(evaluation.model, providers),
                       })}
@@ -104,13 +104,13 @@ function GoalEvaluations({ goal }: { readonly goal: GoalView }) {
                 </p>
                 {evaluation.evidence.length > 0 && (
                   <div className="mt-1.5">
-                    <span className="text-[11px] text-muted">{t('goal.panel.evidenceLabel')}</span>
+                    <span className="text-micro text-muted">{t('goal.panel.evidenceLabel')}</span>
                     <ul className="mt-1 flex flex-wrap gap-1">
                       {evaluation.evidence.map((item, evidenceIndex) => (
                         <li
                           key={`${item.kind}-${item.ref}-${evidenceIndex}`}
                           title={item.note}
-                          className="max-w-full truncate rounded-[5px] bg-raise px-1.5 py-0.5 font-mono text-[11px] text-fg2"
+                          className="max-w-full truncate rounded-xs bg-raise px-1.5 py-0.5 font-mono text-micro text-fg2"
                         >
                           {t(`goal.evidence.kind.${item.kind}`)} · {item.ref}
                           {item.note !== undefined && (
@@ -156,7 +156,7 @@ function goalTokenText(
 function GoalMeta({ children }: { readonly children: ReactNode }) {
   const items = Children.toArray(children)
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11.5px] text-muted">
+    <div className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-caption text-muted">
       {items.map((item, index) => (
         <span key={index} className="inline-flex items-center gap-x-1.5">
           {item}
@@ -187,9 +187,9 @@ function EndedGoalSummary({
   return (
     <div>
       <section aria-label={t('goal.panel.label')} className="p-3">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px]">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-caption">
           <span className="text-muted">{t('goal.panel.condition')}</span>
-          <span className={cn('rounded-[5px] px-1.5 py-0.5', STATUS_CLASS.ended)}>
+          <span className={cn('rounded-xs px-1.5 py-0.5', STATUS_CLASS.ended)}>
             {t('goal.status.ended')}
           </span>
           {reason !== undefined && <span className="text-muted">{reason}</span>}
@@ -205,8 +205,8 @@ function EndedGoalSummary({
         {detail !== undefined && (
           <p className="mt-1.5 whitespace-pre-wrap break-words text-note text-muted">{detail}</p>
         )}
-        <p className="mt-2 text-[11.5px] text-faint">{t('goal.panel.evidenceDisclaimer')}</p>
-        <p className="mt-1 text-[11.5px] text-faint">{t('goal.panel.newHint')}</p>
+        <p className="mt-2 text-caption text-faint">{t('goal.panel.evidenceDisclaimer')}</p>
+        <p className="mt-1 text-caption text-faint">{t('goal.panel.newHint')}</p>
       </section>
       <GoalEvaluations goal={goal} />
     </div>
@@ -236,11 +236,11 @@ function GoalHistoryItem({ goal, usage }: { readonly goal: GoalView; readonly us
             <span className="min-w-0 flex-1 truncate text-note text-fg2" title={goal.condition}>
               {goal.condition}
             </span>
-            <span className="shrink-0 rounded-[5px] bg-raise px-1.5 py-0.5 text-[11px] text-muted">
+            <span className="shrink-0 rounded-xs bg-raise px-1.5 py-0.5 text-micro text-muted">
               {t(`goal.end.${goal.endReason ?? 'user'}`)}
             </span>
           </span>
-          <span className="mt-0.5 block text-[11px] text-muted">
+          <span className="mt-0.5 block text-micro text-muted">
             {t('goal.panel.endedSummary', {
               turns: ended?.turns ?? goal.turnIds.length,
               duration: formatGoalDuration(ended?.durationMs ?? goal.activeMs),
@@ -254,7 +254,7 @@ function GoalHistoryItem({ goal, usage }: { readonly goal: GoalView; readonly us
           {detail !== undefined && (
             <p className="whitespace-pre-wrap break-words text-note text-muted">{detail}</p>
           )}
-          <p className="mt-1.5 text-[11px] text-faint">{t('goal.panel.evidenceDisclaimer')}</p>
+          <p className="mt-1.5 text-micro text-faint">{t('goal.panel.evidenceDisclaimer')}</p>
         </div>
       )}
       {open && <GoalEvaluations goal={goal} />}
@@ -271,7 +271,7 @@ function GoalHistory({
 }) {
   const { t } = useTranslation('session')
   return (
-    <section aria-label={t('goal.panel.history')} className="border-t-[0.5px] border-hair p-3">
+    <section aria-label={t('goal.panel.history')} className="border-t-hairline border-hair p-3">
       <PanelSectionTitle title={t('goal.panel.history')} count={goals.length} />
       <ul className="mt-2 flex flex-col gap-1.5">
         {goals.map((goal) => (
@@ -363,9 +363,9 @@ function OpenGoal({
   return (
     <div>
       <section aria-label={t('goal.panel.label')} className="p-3">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px]">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-caption">
           <span className="text-muted">{t('goal.panel.condition')}</span>
-          <span className={cn('rounded-[5px] px-1.5 py-0.5', STATUS_CLASS[goal.status])}>
+          <span className={cn('rounded-xs px-1.5 py-0.5', STATUS_CLASS[goal.status])}>
             {t(`goal.status.${goal.status}`)}
           </span>
           {reason !== undefined && <span className="text-muted">{reason}</span>}
@@ -388,7 +388,7 @@ function OpenGoal({
                 cancelEdit()
               }
             }}
-            className="mt-1.5 w-full rounded-[5px] border border-hair bg-sunk px-2 py-1.5 text-ui text-fg outline-none focus-visible:ring-1 focus-visible:ring-accent"
+            className="mt-1.5 w-full rounded-xs border border-hair bg-sunk px-2 py-1.5 text-ui text-fg outline-none focus-visible:ring-1 focus-visible:ring-accent"
           />
         ) : (
           <p className="mt-1.5 whitespace-pre-wrap break-words text-ui text-fg">{goal.condition}</p>
@@ -462,8 +462,8 @@ function OpenGoal({
             {t(error)}
           </p>
         )}
-        <p className="mt-2 text-[11.5px] text-faint">{t('goal.panel.evidenceDisclaimer')}</p>
-        <p className="mt-1 text-[11.5px] text-faint">{t('goal.panel.clearHint')}</p>
+        <p className="mt-2 text-caption text-faint">{t('goal.panel.evidenceDisclaimer')}</p>
+        <p className="mt-1 text-caption text-faint">{t('goal.panel.clearHint')}</p>
       </section>
       <GoalEvaluations goal={goal} />
       <Dialog open={confirmClear} onOpenChange={setConfirmClear}>

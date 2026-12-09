@@ -93,7 +93,7 @@ export function TeamBasicSection({
     >
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="block">
-          <span className="mb-1 block text-[13px] text-fg2">{t('editor.basic.nameZh')}</span>
+          <span className="mb-1 block text-ui text-fg2">{t('editor.basic.nameZh')}</span>
           <input
             className={inputClass}
             maxLength={200}
@@ -102,7 +102,7 @@ export function TeamBasicSection({
           />
         </label>
         <label className="block">
-          <span className="mb-1 block text-[13px] text-fg2">{t('editor.basic.nameEn')}</span>
+          <span className="mb-1 block text-ui text-fg2">{t('editor.basic.nameEn')}</span>
           <input
             className={inputClass}
             maxLength={200}
@@ -111,7 +111,7 @@ export function TeamBasicSection({
           />
         </label>
         <label className="block sm:col-span-2">
-          <span className="mb-1 block text-[13px] text-fg2">{t('editor.basic.descriptionZh')}</span>
+          <span className="mb-1 block text-ui text-fg2">{t('editor.basic.descriptionZh')}</span>
           <textarea
             className={`${inputClass} min-h-20 resize-none py-2`}
             maxLength={200}
@@ -120,7 +120,7 @@ export function TeamBasicSection({
           />
         </label>
         <label className="block sm:col-span-2">
-          <span className="mb-1 block text-[13px] text-fg2">{t('editor.basic.descriptionEn')}</span>
+          <span className="mb-1 block text-ui text-fg2">{t('editor.basic.descriptionEn')}</span>
           <textarea
             className={`${inputClass} min-h-20 resize-none py-2`}
             maxLength={200}
@@ -177,7 +177,7 @@ export function TeamMembersSection({
       description={t('editor.members.description')}
     >
       <label className="block">
-        <span className="mb-1 block text-[13px] text-fg2">{t('editor.members.coordinator')}</span>
+        <span className="mb-1 block text-ui text-fg2">{t('editor.members.coordinator')}</span>
         <select
           aria-label={t('editor.members.coordinator')}
           className={selectClass}
@@ -209,7 +209,7 @@ export function TeamMembersSection({
 
       <div>
         <div className="mb-1 flex items-center justify-between gap-2">
-          <span className="text-[13px] text-fg2">{t('editor.members.members')}</span>
+          <span className="text-ui text-fg2">{t('editor.members.members')}</span>
           <span className="tabular text-note text-faint">
             {t('editor.members.count', { count: fields.members.length })}
           </span>
@@ -323,7 +323,7 @@ export function TeamPatternSection({
         <div className="flex flex-col gap-3">
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block">
-              <span className="mb-1 block text-[13px] text-fg2">{t('editor.pattern.maker')}</span>
+              <span className="mb-1 block text-ui text-fg2">{t('editor.pattern.maker')}</span>
               <select
                 aria-label={t('editor.pattern.maker')}
                 className={selectClass}
@@ -345,7 +345,7 @@ export function TeamPatternSection({
               </select>
             </label>
             <label className="block">
-              <span className="mb-1 block text-[13px] text-fg2">{t('editor.pattern.checker')}</span>
+              <span className="mb-1 block text-ui text-fg2">{t('editor.pattern.checker')}</span>
               <select
                 aria-label={t('editor.pattern.checker')}
                 className={selectClass}
@@ -368,7 +368,7 @@ export function TeamPatternSection({
             </label>
           </div>
           <label className="block max-w-[220px]">
-            <span className="mb-1 block text-[13px] text-fg2">{t('editor.pattern.maxRounds')}</span>
+            <span className="mb-1 block text-ui text-fg2">{t('editor.pattern.maxRounds')}</span>
             <input
               type="number"
               min="1"
@@ -416,7 +416,7 @@ export function TeamPatternSection({
                     </div>
                     <div className="grid gap-3 sm:grid-cols-2">
                       <label className="block">
-                        <span className="mb-1 block text-[13px] text-fg2">
+                        <span className="mb-1 block text-ui text-fg2">
                           {t('editor.pattern.stageAgent')}
                         </span>
                         <select
@@ -436,7 +436,7 @@ export function TeamPatternSection({
                         </select>
                       </label>
                       <div>
-                        <span className="mb-1 block text-[13px] text-fg2">
+                        <span className="mb-1 block text-ui text-fg2">
                           {t('editor.pattern.dependsOn')}
                         </span>
                         {stageDependencyOptions(stages, stage.stage).length === 0 ? (

@@ -14,7 +14,7 @@ export function Spinner({
     <span
       {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}
       className={cn(
-        'inline-block size-3.5 shrink-0 animate-spin rounded-full border-[1.5px] border-current border-r-transparent text-accent',
+        'inline-block size-3.5 shrink-0 animate-spin rounded-full border-spinner border-current border-r-transparent text-accent',
         className,
       )}
     />

@@ -16,16 +16,16 @@ export const badgeVariants = cva(
         ok: 'bg-ok-soft text-ok',
         warn: 'bg-warn-soft text-warn',
         danger: 'bg-danger-soft text-danger',
-        paper: 'bg-paper text-muted shadow-[inset_0_0_0_0.5px_var(--hair2)]',
+        paper: 'bg-paper text-muted shadow-field',
       },
       shape: {
-        tag: 'rounded-[5px]',
+        tag: 'rounded-xs',
         pill: 'rounded-full',
       },
       size: {
-        xs: 'h-[17px] px-1.5 text-[10.5px] font-medium',
-        sm: 'px-1.5 py-0.5 text-[11px]',
-        md: 'px-2 py-0.5 text-[11.5px]',
+        xs: 'h-[17px] px-1.5 text-micro font-medium',
+        sm: 'px-1.5 py-0.5 text-micro',
+        md: 'px-2 py-0.5 text-caption',
       },
     },
     defaultVariants: {

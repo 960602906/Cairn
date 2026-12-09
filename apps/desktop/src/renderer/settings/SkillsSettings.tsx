@@ -98,16 +98,16 @@ function FileList({
           <li
             key={file.path}
             data-script-file={file.script ? '' : undefined}
-            className="flex min-w-0 items-center gap-2 text-[12.5px] text-fg2"
+            className="flex min-w-0 items-center gap-2 text-note text-fg2"
           >
             <FileTypeIcon name={file.path} />
             <span className="truncate font-mono [font-variant-ligatures:none]">{file.path}</span>
             {file.script && (
-              <span className="shrink-0 rounded-full bg-sunk2 px-1.5 py-0.5 text-[11px] text-fg2">
+              <span className="shrink-0 rounded-full bg-sunk2 px-1.5 py-0.5 text-micro text-fg2">
                 {t('skills.files.script')}
               </span>
             )}
-            <span className="ml-auto shrink-0 tabular text-[11.5px] text-faint">
+            <span className="ml-auto shrink-0 tabular text-caption text-faint">
               {formatBytes(file.bytes)}
             </span>
           </li>
@@ -160,7 +160,7 @@ function SkillCard({
         tabIndex={0}
         className={cn(
           'cursor-pointer gap-2 px-4 py-3 outline-none focus-visible:ring-1 focus-visible:ring-accent',
-          selected && 'shadow-[0_0_0_1.5px_var(--accent)]',
+          selected && 'shadow-focus',
         )}
         onClick={(event) =>
           selectionMode ? onSelect?.(!selected) : onOpen(skill, event.currentTarget)
@@ -185,29 +185,29 @@ function SkillCard({
           )}
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center gap-1.5">
-              <p className="truncate text-[14px] font-medium text-fg">{skill.name}</p>
+              <p className="truncate text-ui font-medium text-fg">{skill.name}</p>
               {skill.shadowed && (
                 <Badge
                   title={t('skills.shadowed.hint')}
                   tone="danger"
                   shape="pill"
                   size="md"
-                  className="text-[11px]"
+                  className="text-micro"
                 >
                   {t('skills.shadowed')}
                 </Badge>
               )}
               {skill.hasScripts && (
-                <Badge tone="sunk2" shape="pill" size="md" className="text-[11px] text-fg2">
+                <Badge tone="sunk2" shape="pill" size="md" className="text-micro text-fg2">
                   {t('skills.hasScripts')}
                 </Badge>
               )}
             </div>
             <div className="mt-0.5 flex min-w-0 items-center gap-2">
-              <p className="truncate text-[12.5px] text-muted" title={skill.description}>
+              <p className="truncate text-note text-muted" title={skill.description}>
                 {skill.description}
               </p>
-              <span className="shrink-0 tabular text-[11.5px] text-faint">
+              <span className="shrink-0 tabular text-caption text-faint">
                 {t('skills.tokens', { tokens })}
               </span>
             </div>
@@ -612,7 +612,7 @@ export function SkillsSettings({
       <div
         role="tablist"
         aria-label={t('section.skills.title')}
-        className="flex items-center gap-1 border-b-[0.5px] border-hair pb-2"
+        className="flex items-center gap-1 border-b-hairline border-hair pb-2"
       >
         {(
           [
@@ -686,13 +686,13 @@ export function SkillsSettings({
                     <div className="flex items-start gap-3">
                       <span
                         aria-hidden
-                        className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-[9px] bg-sunk text-fg2"
+                        className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-item bg-sunk text-fg2"
                       >
                         <SkillGlyph className="size-4" />
                       </span>
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-ui font-medium text-fg">{card.displayName}</p>
-                        <p className="truncate text-[11.5px] text-faint">
+                        <p className="truncate text-caption text-faint">
                           {card.ownerHandle ? `@${card.ownerHandle}` : 'ClawHub'}
                           {card.version ? ` · v${card.version}` : ''}
                         </p>
@@ -702,7 +702,7 @@ export function SkillsSettings({
                       {card.summary || t('skills.market.noSummary')}
                     </p>
                     <div className="mt-auto flex items-center gap-2">
-                      <span className="tabular text-[11.5px] text-faint">
+                      <span className="tabular text-caption text-faint">
                         {t('skills.market.downloads', { count: card.downloads })}
                       </span>
                       <span className="flex-1" />
@@ -797,7 +797,7 @@ export function SkillsSettings({
                 {t('skills.batch.uninstall')}
               </Button>
               {selectedSkills.length > selectedRemovable.length && (
-                <p className="w-full text-[11.5px] text-muted">
+                <p className="w-full text-caption text-muted">
                   {t('skills.batch.removableHint', {
                     removable: selectedRemovable.length,
                     total: selectedSkills.length,
@@ -830,10 +830,10 @@ export function SkillsSettings({
                 >
                   <h3
                     id={`skills-group-${group.key}`}
-                    className="flex items-center gap-2 text-[12.5px] font-medium text-muted"
+                    className="flex items-center gap-2 text-note font-medium text-muted"
                   >
                     <span>{group.label}</span>
-                    <span className="tabular text-[11.5px] font-normal text-faint">
+                    <span className="tabular text-caption font-normal text-faint">
                       {group.skills.length}
                     </span>
                   </h3>
@@ -964,7 +964,7 @@ export function SkillsSettings({
 
             <div
               data-skill-body
-              className="mt-3 min-h-0 flex-1 overflow-y-auto rounded-card bg-paper px-4 py-3 text-[13.5px] text-fg2 shadow-hair2"
+              className="mt-3 min-h-0 flex-1 overflow-y-auto rounded-card bg-paper px-4 py-3 text-ui text-fg2 shadow-hair2"
             >
               {detail.data ? (
                 <Markdown text={detail.data.body} />
@@ -974,7 +974,7 @@ export function SkillsSettings({
             </div>
             {detail.data && (
               <Collapsible open={filesOpen} onOpenChange={setFilesOpen} className="mt-3 shrink-0">
-                <CollapsibleTrigger className="flex w-full cursor-pointer items-center gap-1.5 rounded-item py-1 text-left text-[13px] font-medium text-fg outline-none hover:text-fg2 focus-visible:ring-1 focus-visible:ring-accent">
+                <CollapsibleTrigger className="flex w-full cursor-pointer items-center gap-1.5 rounded-item py-1 text-left text-ui font-medium text-fg outline-none hover:text-fg2 focus-visible:ring-1 focus-visible:ring-accent">
                   <ChevronRight
                     aria-hidden
                     className={cn(
@@ -983,7 +983,7 @@ export function SkillsSettings({
                     )}
                   />
                   {t('skills.files')}
-                  <span className="tabular text-[12px] font-normal text-faint">
+                  <span className="tabular text-note font-normal text-faint">
                     {detail.data.files.length}
                   </span>
                 </CollapsibleTrigger>
@@ -1018,8 +1018,8 @@ export function SkillsSettings({
                 path: preview.source.path,
               })}
             </DialogDescription>
-            <p className="mt-2 text-[13.5px] text-fg2">{preview.skill.description}</p>
-            <div className="mt-4 max-h-56 overflow-y-auto rounded-card bg-paper px-4 py-3 text-[13.5px] text-fg2 shadow-hair2">
+            <p className="mt-2 text-ui text-fg2">{preview.skill.description}</p>
+            <div className="mt-4 max-h-56 overflow-y-auto rounded-card bg-paper px-4 py-3 text-ui text-fg2 shadow-hair2">
               <Markdown text={preview.skill.body} />
             </div>
             <p className="mt-3 text-note text-muted">

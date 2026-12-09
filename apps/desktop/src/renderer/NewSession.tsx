@@ -706,7 +706,7 @@ export function NewSession({
       </TopBar>
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-5 py-8 min-[1200px]:px-8">
         <div className="w-full max-w-[880px]">
-          <h2 className="text-center text-[26px] leading-[1.2] font-semibold tracking-[-0.02em] text-fg">
+          <h2 className="text-center text-display leading-[1.2] font-semibold tracking-[-0.02em] text-fg">
             {t(`new.greeting.${period}`)}
           </h2>
           {sessionOnlyNotice && (
@@ -806,14 +806,14 @@ export function NewSession({
                   void addAttachments(attached)
                 }}
                 className={cn(
-                  'relative rounded-[16px] border border-hair2 bg-raise px-4 pt-3.5 pb-2.5 shadow-2 transition-colors focus-within:border-accent/60',
+                  'relative rounded-lg border border-hair2 bg-raise px-4 pt-3.5 pb-2.5 shadow-2 transition-colors focus-within:border-accent/60',
                   dragging && 'border-accent ring-2 ring-accent/20',
                 )}
               >
                 {dragging && (
                   <div
                     aria-hidden
-                    className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-[16px] border-2 border-dashed border-accent bg-accent/5 text-note text-accent"
+                    className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-lg border-2 border-dashed border-accent bg-accent/5 text-note text-accent"
                   >
                     {t('input.dropFiles')}
                   </div>
@@ -956,7 +956,7 @@ export function NewSession({
                         model === undefined
                       }
                       onClick={submit}
-                      className="flex size-8 shrink-0 items-center justify-center rounded-[10px] bg-ink text-ink-fg outline-none transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-25"
+                      className="flex size-8 shrink-0 items-center justify-center rounded-card bg-ink text-ink-fg outline-none transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-25"
                     >
                       <ArrowUp className="size-4" />
                     </button>

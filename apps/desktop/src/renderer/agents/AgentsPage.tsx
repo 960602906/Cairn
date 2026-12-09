@@ -68,7 +68,7 @@ function AgentRow({
         <AgentAvatar icon={agent.icon} color={agent.color} size={34} className="mt-0.5" />
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-2">
-            <span className="truncate text-[14.5px] font-medium text-fg">{name}</span>
+            <span className="truncate text-ui font-medium text-fg">{name}</span>
             {agent.source !== 'builtin' && agent.version > 0 && (
               <Badge shape="pill" size="md" className="tabular">
                 {t('version', { version: agent.version })}
@@ -79,7 +79,7 @@ function AgentRow({
             </Badge>
             <DraftStatusBadge status={status} label={t(`status.${status}`)} />
           </span>
-          <span className="mt-1 block line-clamp-2 text-[13px] leading-relaxed text-muted">
+          <span className="mt-1 block line-clamp-2 text-ui leading-relaxed text-muted">
             {description}
           </span>
           <span className="mt-1 block text-note text-faint">
@@ -127,7 +127,7 @@ export function AgentsPage({
           onValueChange={setQuery}
           label={t('search.placeholder')}
           placeholder={t('search.placeholder')}
-          inputClassName="h-8 rounded-item bg-raise pr-2.5 text-[13px] shadow-hair2 focus:shadow-[0_0_0_1.5px_var(--accent)]"
+          inputClassName="h-8 rounded-item bg-raise pr-2.5 text-ui shadow-hair2 focus:shadow-focus"
         />
         <SegmentedControl
           label={t('filter.label')}

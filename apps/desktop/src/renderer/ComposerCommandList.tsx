@@ -53,7 +53,7 @@ export function ComposerCommandList({
           return (
             <Fragment key={command.id}>
               {groupStart && (
-                <p className="px-2 pt-2 pb-1 text-[11px] text-faint">
+                <p className="px-2 pt-2 pb-1 text-micro text-faint">
                   {t(
                     command.kind === 'skill'
                       ? 'composer.command.group.skills'
@@ -72,7 +72,7 @@ export function ComposerCommandList({
                 }}
                 onMouseEnter={() => onHover(index)}
                 className={cn(
-                  'flex cursor-default select-none items-center gap-2 rounded-[7px] px-2 py-1.5',
+                  'flex cursor-default select-none items-center gap-2 rounded-item px-2 py-1.5',
                   selected && 'bg-hover',
                 )}
               >
@@ -105,7 +105,7 @@ export function ComposerCommandList({
           )
         })
       )}
-      <p className="mt-1 border-t border-hair px-2 pt-1.5 text-[11px] text-faint">
+      <p className="mt-1 border-t border-hair px-2 pt-1.5 text-micro text-faint">
         {t('composer.command.hint')}
       </p>
     </div>

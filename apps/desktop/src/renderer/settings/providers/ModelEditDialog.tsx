@@ -51,7 +51,7 @@ function NumberField({
             commit()
           }
         }}
-        className={cn(inputClass, 'font-mono text-[12.5px]')}
+        className={cn(inputClass, 'font-mono text-note')}
       />
     </Labeled>
   )
@@ -68,7 +68,7 @@ function CapabilityRow({
 }) {
   return (
     <div className="flex items-center justify-between gap-3 py-1.5">
-      <span className="text-[12.5px] text-fg2">{label}</span>
+      <span className="text-note text-fg2">{label}</span>
       <Switch checked={checked} aria-label={label} onCheckedChange={onChange} />
     </div>
   )
@@ -97,7 +97,7 @@ export function ModelCard({
   return (
     <li
       className={cn(
-        'flex h-[38px] min-w-0 items-center gap-2 rounded-[10px] bg-paper py-0 pr-1.5 pl-3 shadow-[inset_0_0_0_0.5px_var(--hair2)]',
+        'flex h-[38px] min-w-0 items-center gap-2 rounded-card bg-paper py-0 pr-1.5 pl-3 shadow-field',
         !configured && 'opacity-90',
       )}
     >
@@ -116,7 +116,7 @@ export function ModelCard({
       <span
         title={row.id}
         className={cn(
-          'min-w-0 shrink truncate text-[13px] font-medium tracking-[-0.005em]',
+          'min-w-0 shrink truncate text-ui font-medium tracking-[-0.005em]',
           muted ? 'text-muted' : 'text-fg',
         )}
       >
@@ -130,12 +130,12 @@ export function ModelCard({
           </Badge>
         )}
         {row.profile?.supportsTools === false && (
-          <span className="whitespace-nowrap text-[11px] text-muted">
+          <span className="whitespace-nowrap text-micro text-muted">
             {t('providers.model.noTools')}
           </span>
         )}
         {row.contextWindow !== undefined && (
-          <span className="whitespace-nowrap text-[11px] tabular text-muted">
+          <span className="whitespace-nowrap text-micro tabular text-muted">
             {formatTokens(row.contextWindow)}
           </span>
         )}
@@ -208,9 +208,7 @@ export function ModelEditDialog({
       >
         <header className="flex shrink-0 items-start gap-3 border-b border-hair px-5 pt-5 pb-3.5">
           <div className="min-w-0 flex-1">
-            <DialogTitle className="truncate text-[16px]">
-              {t('providers.model.editTitle')}
-            </DialogTitle>
+            <DialogTitle className="truncate">{t('providers.model.editTitle')}</DialogTitle>
             <DialogDescription className="mt-0.5 truncate font-mono text-note text-muted [font-variant-ligatures:none]">
               {model.id}
             </DialogDescription>
@@ -245,7 +243,7 @@ export function ModelEditDialog({
             />
           </div>
 
-          <div className="rounded-[10px] bg-paper px-3 py-1 shadow-[inset_0_0_0_0.5px_var(--hair2)]">
+          <div className="rounded-card bg-paper px-3 py-1 shadow-field">
             <CapabilityRow
               label={t('providers.model.tools')}
               checked={draft.supportsTools}

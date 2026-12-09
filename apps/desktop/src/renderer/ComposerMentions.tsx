@@ -235,7 +235,7 @@ export function useMentionMenu({
                 }}
                 onMouseEnter={() => setIndex(position)}
                 className={cn(
-                  'flex cursor-default select-none items-center gap-2 rounded-[7px] px-2 py-1.5',
+                  'flex cursor-default select-none items-center gap-2 rounded-item px-2 py-1.5',
                   position === active && 'bg-hover',
                 )}
               >
@@ -264,7 +264,7 @@ export function useMentionMenu({
               }}
               onMouseEnter={() => setIndex(position)}
               className={cn(
-                'flex cursor-default select-none items-center gap-2 rounded-[7px] px-2 py-1.5',
+                'flex cursor-default select-none items-center gap-2 rounded-item px-2 py-1.5',
                 position === active && 'bg-hover',
               )}
             >
@@ -287,7 +287,7 @@ export function useMentionMenu({
           )
         })
       )}
-      <p className="mt-1 border-t border-hair px-2 pt-1.5 text-[11px] text-faint">
+      <p className="mt-1 border-t border-hair px-2 pt-1.5 text-micro text-faint">
         {current?.truncated === true ? t('composer.mention.truncated') : t('composer.mention.hint')}
       </p>
     </div>

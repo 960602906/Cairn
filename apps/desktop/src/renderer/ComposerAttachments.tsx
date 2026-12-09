@@ -27,7 +27,7 @@ function ImageThumb({ attachment }: { readonly attachment: PendingAttachment }) 
 
   if (src === undefined) {
     return (
-      <span className="flex size-16 items-center justify-center rounded-[8px] border border-hair bg-sunk2 text-note text-faint">
+      <span className="flex size-16 items-center justify-center rounded-item border border-hair bg-sunk2 text-note text-faint">
         {t('message.image')}
       </span>
     )
@@ -37,7 +37,7 @@ function ImageThumb({ attachment }: { readonly attachment: PendingAttachment }) 
       src={src}
       alt={attachment.name}
       title={attachment.name}
-      className="size-16 rounded-[8px] border border-hair object-cover"
+      className="size-16 rounded-item border border-hair object-cover"
     />
   )
 }
@@ -46,7 +46,7 @@ function FileChip({ attachment }: { readonly attachment: PendingAttachment }) {
   return (
     <span
       title={attachment.name}
-      className="flex h-9 max-w-56 items-center gap-1.5 rounded-[8px] border border-hair bg-sunk2 px-2 text-note text-fg2"
+      className="flex h-9 max-w-56 items-center gap-1.5 rounded-item border border-hair bg-sunk2 px-2 text-note text-fg2"
     >
       <FileText aria-hidden className="size-4 shrink-0 text-muted" />
       <span className="min-w-0 truncate">{attachment.name}</span>

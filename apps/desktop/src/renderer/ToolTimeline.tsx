@@ -779,7 +779,7 @@ export function ToolStep({
       <section aria-label={t('message.toolCall', { name })} data-status={status}>
         <div
           className={cn(
-            'group/step relative -mx-[7px] grid h-7 w-full grid-cols-[18px_auto_minmax(0,1fr)_auto_14px] items-center gap-x-[7px] rounded-[7px] px-[7px] text-left text-ui text-fg2 hover:bg-hover hover:text-fg',
+            'group/step relative -mx-[7px] grid h-7 w-full grid-cols-[18px_auto_minmax(0,1fr)_auto_14px] items-center gap-x-[7px] rounded-item px-[7px] text-left text-ui text-fg2 hover:bg-hover hover:text-fg',
             openDelegation !== undefined && 'cursor-pointer',
           )}
         >
@@ -799,7 +799,7 @@ export function ToolStep({
               }
               setOpen(!open)
             }}
-            className="absolute inset-0 cursor-pointer rounded-[7px] outline-none focus-visible:ring-1 focus-visible:ring-accent"
+            className="absolute inset-0 cursor-pointer rounded-item outline-none focus-visible:ring-1 focus-visible:ring-accent"
           />
           <span className="pointer-events-none flex items-center">
             {delegateAppearance !== undefined ? (
@@ -807,7 +807,7 @@ export function ToolStep({
                 icon={delegateAppearance.icon}
                 color={delegateAppearance.color}
                 size={14}
-                className="rounded-[4px]"
+                className="rounded-xs"
               />
             ) : (
               <ToolKindIcon name={name} status={status} exitCode={exitCode} />
@@ -823,7 +823,7 @@ export function ToolStep({
                 type="button"
                 title={t('tool.openFile', { path: filePath })}
                 onClick={() => onOpenFile(filePath)}
-                className="pointer-events-auto relative z-10 flex w-fit min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-[4px] bg-sunk px-1 text-left font-mono text-[12px] text-fg2 outline-none hover:bg-press hover:text-fg focus-visible:ring-1 focus-visible:ring-accent"
+                className="pointer-events-auto relative z-10 flex w-fit min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-xs bg-sunk px-1 text-left font-mono text-note text-fg2 outline-none hover:bg-press hover:text-fg focus-visible:ring-1 focus-visible:ring-accent"
               >
                 <FileTypeIcon name={filePath} className="size-3" />
                 <span className="min-w-0 truncate">
@@ -833,8 +833,8 @@ export function ToolStep({
             ) : (
               <code
                 className={cn(
-                  'pointer-events-none w-fit min-w-0 max-w-full truncate text-[12px] text-fg2',
-                  plain ? 'font-sans' : 'rounded-[4px] bg-sunk px-1 font-mono',
+                  'pointer-events-none w-fit min-w-0 max-w-full truncate text-note text-fg2',
+                  plain ? 'font-sans' : 'rounded-xs bg-sunk px-1 font-mono',
                 )}
               >
                 {running ? <Shimmer>{object}</Shimmer> : object}
@@ -865,7 +865,7 @@ export function ToolStep({
           </div>
         )}
         {tail && (
-          <div className="mt-1 ml-[25px] rounded-item bg-sunk px-3 py-2 font-mono text-[12px] text-fg2">
+          <div className="mt-1 ml-[25px] rounded-item bg-sunk px-3 py-2 font-mono text-note text-fg2">
             {tail.omitted > 0 && (
               <div className="text-faint">{t('tool.earlierLines', { count: tail.omitted })}</div>
             )}
@@ -889,7 +889,7 @@ export function ToolStep({
               maxHeight={CODE_MAX_HEIGHT}
             />
             {file.notes.map((note, i) => (
-              <div key={i} className="font-mono text-[11.5px] text-muted">
+              <div key={i} className="font-mono text-caption text-muted">
                 {note}
               </div>
             ))}
@@ -899,14 +899,14 @@ export function ToolStep({
           <div className="mt-1 mb-2 ml-[25px] flex flex-col gap-2 text-note">
             <div>
               <div className="mb-1 text-muted">{t('tool.input')}</div>
-              <pre className="max-h-48 overflow-auto rounded-item bg-sunk px-3 py-2 font-mono text-[12px] whitespace-pre-wrap break-all text-fg2">
+              <pre className="max-h-48 overflow-auto rounded-item bg-sunk px-3 py-2 font-mono text-code whitespace-pre-wrap break-all text-fg2">
                 {formatInput(args)}
               </pre>
             </div>
             {output.trim() !== '' && (
               <div>
                 <div className="mb-1 text-muted">{t('tool.output')}</div>
-                <pre className="max-h-72 overflow-auto rounded-item bg-sunk px-3 py-2 font-mono text-[12px] whitespace-pre-wrap break-all text-fg2">
+                <pre className="max-h-72 overflow-auto rounded-item bg-sunk px-3 py-2 font-mono text-code whitespace-pre-wrap break-all text-fg2">
                   {shownOutput.replace(/\n+$/, '')}
                 </pre>
               </div>
@@ -943,7 +943,7 @@ export interface ActivityHeadline {
 
 /** 组头（整行、无边框、悬停变底色）：与步骤行共用 18px 图标列与 7px 间距。 */
 export const ACTIVITY_TRIGGER_CLASS =
-  '-mx-[7px] flex h-[30px] w-full cursor-pointer select-none items-center gap-x-[7px] rounded-[7px] px-[7px] text-left text-ui text-fg2 outline-none hover:bg-hover hover:text-fg focus-visible:ring-1 focus-visible:ring-accent'
+  '-mx-[7px] flex h-[30px] w-full cursor-pointer select-none items-center gap-x-[7px] rounded-item px-[7px] text-left text-ui text-fg2 outline-none hover:bg-hover hover:text-fg focus-visible:ring-1 focus-visible:ring-accent'
 
 export function ActivityGroupHeaderContent({
   headline,
@@ -969,8 +969,8 @@ export function ActivityGroupHeaderContent({
     headline.object === undefined || headline.object === '' ? null : (
       <code
         className={cn(
-          'min-w-0 truncate text-[12px] text-fg2',
-          headline.plain ? 'font-sans' : 'rounded-[4px] bg-sunk px-1 font-mono',
+          'min-w-0 truncate text-note text-fg2',
+          headline.plain ? 'font-sans' : 'rounded-xs bg-sunk px-1 font-mono',
         )}
       >
         {shimmer ? <Shimmer>{headline.object}</Shimmer> : headline.object}
@@ -996,7 +996,7 @@ export function ActivityGroupHeaderContent({
           <ToolStatusIcon status={status} size={15} />
         )}
       </span>
-      <span className="flex min-w-0 flex-1 items-center gap-x-[7px] text-[13px] font-medium">
+      <span className="flex min-w-0 flex-1 items-center gap-x-[7px] text-ui font-medium">
         {headline.objectFirst ? (
           <>
             {object} {label}

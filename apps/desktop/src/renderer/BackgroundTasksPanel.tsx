@@ -225,7 +225,7 @@ function CommandTaskRow({ task, now }: { readonly task: BackgroundTask; readonly
         )}
       </div>
       {expanded && (
-        <pre className="mx-2 mb-1 max-h-56 overflow-auto rounded-item bg-sunk p-2 font-mono text-[11px] text-fg2">
+        <pre className="mx-2 mb-1 max-h-56 overflow-auto rounded-item bg-sunk p-2 font-mono text-term text-fg2">
           {output === undefined
             ? t('activity.outputLoading')
             : output.chunks.length === 0

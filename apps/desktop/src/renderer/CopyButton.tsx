@@ -21,7 +21,7 @@ export function CopyButton({
       type="button"
       onClick={() => void copy(text)}
       className={cn(
-        'inline-flex h-6 shrink-0 items-center gap-1 rounded-[6px] px-1.5 text-note transition-colors [&_svg]:size-3.5',
+        'inline-flex h-6 shrink-0 items-center gap-1 rounded-sm px-1.5 text-note transition-colors [&_svg]:size-3.5',
         className,
       )}
     >

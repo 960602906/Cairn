@@ -75,7 +75,7 @@ export function RatioBlocks({
   readonly removed: number
 }) {
   const { add, del, empty } = ratioBlocks(added, removed)
-  const block = 'size-[7px] rounded-[1.5px]'
+  const block = 'size-[7px] rounded-micro'
   return (
     <span aria-hidden className="flex shrink-0 gap-[2px]">
       {Array.from({ length: add }, (_, i) => (
@@ -104,7 +104,7 @@ export function ChangeCounts({
   const addedClass = zeroFaint && added === 0 ? 'text-faint' : 'text-add-fg'
   const removedClass = zeroFaint && removed === 0 ? 'text-faint' : 'text-del-fg'
   return (
-    <span className="tabular shrink-0 font-mono text-[12px]">
+    <span className="tabular shrink-0 font-mono text-note">
       <span className={addedClass}>+{added}</span> <span className={removedClass}>−{removed}</span>
     </span>
   )
@@ -116,7 +116,7 @@ export function KindBadge({ kind }: { readonly kind: FileChangeKind }) {
   return (
     <span
       className={cn(
-        'shrink-0 rounded-[4px] px-1.5 py-px text-[11px]',
+        'shrink-0 rounded-xs px-1.5 py-px text-micro',
         kind === 'create' ? 'bg-ok-soft text-ok' : 'bg-danger-soft text-danger',
       )}
     >
@@ -173,7 +173,7 @@ export function LineContent({
     <span
       key={i}
       style={tokenStyle(part.token)}
-      className={part.marked ? cn('rounded-[2px]', wordClass) : undefined}
+      className={part.marked ? cn('rounded-micro', wordClass) : undefined}
     >
       {part.text}
     </span>
@@ -360,7 +360,7 @@ function DiffBody({
                     type="button"
                     disabled={revertHunkDisabled}
                     onClick={() => onRevertHunk(hunk.index)}
-                    className="absolute top-0 right-1 inline-flex h-full items-center gap-1 rounded-[6px] px-1.5 text-note text-muted opacity-0 transition-opacity group-hover/hunk:opacity-100 focus-visible:opacity-100 hover:bg-hover hover:text-danger disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-3.5"
+                    className="absolute top-0 right-1 inline-flex h-full items-center gap-1 rounded-sm px-1.5 text-note text-muted opacity-0 transition-opacity group-hover/hunk:opacity-100 focus-visible:opacity-100 hover:bg-hover hover:text-danger disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-3.5"
                   >
                     <Undo2 aria-hidden />
                     {t('diff.revertHunk')}
@@ -472,7 +472,7 @@ export function DiffCard({
             <span
               role="group"
               aria-label={t('diff.view')}
-              className="flex rounded-[7px] bg-sunk2 p-0.5"
+              className="flex rounded-item bg-sunk2 p-0.5"
             >
               {(['unified', 'split'] as const).map((v) => (
                 <button
@@ -481,7 +481,7 @@ export function DiffCard({
                   aria-pressed={view === v}
                   onClick={() => setView(v)}
                   className={cn(
-                    'h-5 rounded-[5px] px-2 text-[11.5px] transition-colors',
+                    'h-5 rounded-xs px-2 text-caption transition-colors',
                     view === v ? 'bg-raise text-fg shadow-1' : 'hover:text-fg',
                   )}
                 >
@@ -495,7 +495,7 @@ export function DiffCard({
               type="button"
               disabled={revertDisabled}
               onClick={onRevert}
-              className="inline-flex h-6 items-center gap-1 rounded-[6px] px-1.5 transition-colors hover:bg-hover hover:text-danger disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-3.5"
+              className="inline-flex h-6 items-center gap-1 rounded-sm px-1.5 transition-colors hover:bg-hover hover:text-danger disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-3.5"
             >
               <Undo2 aria-hidden />
               {t('diff.revert')}

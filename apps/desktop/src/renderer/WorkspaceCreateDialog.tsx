@@ -22,7 +22,7 @@ import {
 } from './ui/index.js'
 
 const field =
-  'h-9 w-full rounded-item bg-raise px-3 text-ui text-fg shadow-hair2 outline-none placeholder:text-faint focus:shadow-[0_0_0_1.5px_var(--accent)] disabled:opacity-60'
+  'h-9 w-full rounded-item bg-raise px-3 text-ui text-fg shadow-hair2 outline-none placeholder:text-faint focus:shadow-focus disabled:opacity-60'
 const labelText = 'mb-1.5 block text-note font-medium text-fg2'
 
 function workspaceNameFromRemoteUrl(remoteUrl: string): string {
@@ -157,7 +157,7 @@ export function WorkspaceCreateDialog({
           <button
             type="button"
             aria-label={tc('action.close')}
-            className="absolute top-4 right-4 inline-flex size-7 items-center justify-center rounded-[7px] text-muted hover:bg-hover hover:text-fg [&_svg]:size-4"
+            className="absolute top-4 right-4 inline-flex size-7 items-center justify-center rounded-item text-muted hover:bg-hover hover:text-fg [&_svg]:size-4"
           >
             <X />
           </button>
@@ -236,7 +236,7 @@ export function WorkspaceCreateDialog({
                 <span className={labelText}>{t('workspace.create.cloneParent')}</span>
                 <span className="flex gap-2">
                   <input
-                    className={`${field} font-mono text-[12.5px]`}
+                    className={`${field} font-mono text-note`}
                     value={parent}
                     readOnly
                     placeholder={t('workspace.create.cloneParentPlaceholder')}

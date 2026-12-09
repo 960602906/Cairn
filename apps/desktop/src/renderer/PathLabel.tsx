@@ -15,10 +15,7 @@ export function PathLabel({
 }) {
   const { dir, name } = splitPath(path)
   return (
-    <span
-      className={cn('flex min-w-0 items-baseline font-mono text-[12px]', className)}
-      title={path}
-    >
+    <span className={cn('flex min-w-0 items-baseline font-mono text-note', className)} title={path}>
       {dir !== '' && <span className="truncate text-muted">{dir}</span>}
       <span className={cn('shrink-0 font-semibold text-fg', nameClassName)}>{name}</span>
     </span>

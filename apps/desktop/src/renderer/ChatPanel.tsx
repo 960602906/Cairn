@@ -459,7 +459,7 @@ export function ChatPanel({
           <span
             title={t('chat.agentsMd.loaded', { lines: view.agentsMd.lines })}
             aria-label={t('chat.agentsMd.loaded', { lines: view.agentsMd.lines })}
-            className="shrink-0 rounded-[5px] bg-sunk px-1.5 py-0.5 text-[11.5px] text-muted"
+            className="shrink-0 rounded-xs bg-sunk px-1.5 py-0.5 text-caption text-muted"
           >
             {t('chat.agentsMd.mark')}
           </span>

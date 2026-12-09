@@ -62,7 +62,7 @@ function FileMention({
     </>
   )
   const className =
-    'inline-flex max-w-full items-center gap-1 rounded-[4px] bg-accent-soft px-1 text-accent align-baseline'
+    'inline-flex max-w-full items-center gap-1 rounded-xs bg-accent-soft px-1 text-accent align-baseline'
   return onOpenFile === undefined ? (
     <span data-token="mention" className={className}>
       {content}
@@ -102,7 +102,7 @@ const MessageImage = memo(function MessageImage({
     <img
       src={src}
       alt={t('message.image')}
-      className="mt-1 max-h-64 max-w-full rounded-[8px] border border-hair"
+      className="mt-1 max-h-64 max-w-full rounded-item border border-hair"
     />
   )
 })
@@ -114,7 +114,7 @@ const MessageFile = memo(function MessageFile({
   readonly part: Extract<ContentPart, { type: 'file' }>
 }) {
   return (
-    <span className="mr-1 inline-flex max-w-full items-center gap-1.5 rounded-[6px] border border-hair bg-raise px-2 py-1 align-baseline text-note text-fg2">
+    <span className="mr-1 inline-flex max-w-full items-center gap-1.5 rounded-sm border border-hair bg-raise px-2 py-1 align-baseline text-note text-fg2">
       <FileText aria-hidden className="size-3.5 shrink-0 text-muted" />
       <span className="min-w-0 truncate">{part.name}</span>
       <span className="shrink-0 text-faint">{formatAttachmentSize(part.size)}</span>
@@ -152,7 +152,7 @@ const UserContent = memo(function UserContent({
           <span
             key={token.start}
             data-token="command"
-            className="rounded-[4px] bg-accent-soft px-0.5 font-mono"
+            className="rounded-xs bg-accent-soft px-0.5 font-mono"
           >
             {token.text}
           </span>
@@ -160,7 +160,7 @@ const UserContent = memo(function UserContent({
       }
       if (token.type === 'code') {
         return (
-          <code key={token.start} className="rounded-[4px] bg-sunk px-0.5 font-mono">
+          <code key={token.start} className="rounded-xs bg-sunk px-0.5 font-mono">
             {token.text}
           </code>
         )
@@ -185,7 +185,7 @@ const UserContent = memo(function UserContent({
           <span
             key={token.start}
             data-token="agent"
-            className="inline-flex max-w-full items-center gap-1 rounded-[4px] bg-accent-soft px-1 text-accent align-baseline"
+            className="inline-flex max-w-full items-center gap-1 rounded-xs bg-accent-soft px-1 text-accent align-baseline"
           >
             <Bot aria-hidden className="size-3.5" />
             {token.text}
@@ -213,7 +213,7 @@ const UserContent = memo(function UserContent({
               <span
                 key={skill.name}
                 data-token="skill"
-                className="mr-1 inline-flex items-center rounded-[4px] bg-accent-soft px-1 font-mono text-note text-accent"
+                className="mr-1 inline-flex items-center rounded-xs bg-accent-soft px-1 font-mono text-note text-accent"
               >
                 /{skill.name}
               </span>
@@ -335,7 +335,7 @@ function UserMessageActions({
     return (
       <div
         data-testid="user-message-delete-confirm"
-        className="mt-1 w-full rounded-[10px] bg-sunk2 px-3.5 py-2.5 shadow-1"
+        className="mt-1 w-full rounded-card bg-sunk2 px-3.5 py-2.5 shadow-1"
       >
         <div className="flex items-center justify-between gap-2">
           <span className="text-ui text-fg">{t('message.deleteTurn.title')}</span>
@@ -358,7 +358,7 @@ function UserMessageActions({
             </Button>
           </div>
         </div>
-        <p className="mt-1.5 text-[12.5px] leading-relaxed text-muted">
+        <p className="mt-1.5 text-note leading-relaxed text-muted">
           {t('message.deleteTurn.description')}
         </p>
       </div>
@@ -482,7 +482,7 @@ export function UserMessage({
   return (
     <>
       {editing ? (
-        <div className="w-full max-w-[78%] rounded-[10px] bg-sunk2 px-3.5 py-2.5 shadow-1">
+        <div className="w-full max-w-[78%] rounded-card bg-sunk2 px-3.5 py-2.5 shadow-1">
           <textarea
             aria-label={t('message.edit')}
             autoFocus
@@ -520,7 +520,7 @@ export function UserMessage({
         >
           <div
             data-message-id={message.messageId}
-            className="rounded-[10px] bg-sunk2 px-3.5 py-2.5 text-fg shadow-1"
+            className="rounded-card bg-sunk2 px-3.5 py-2.5 text-fg shadow-1"
           >
             <CollapsibleText text={collapseText(message.content)}>
               <UserContent

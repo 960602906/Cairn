@@ -85,7 +85,7 @@ function Highlighted({ text, query }: { readonly text: string; readonly query: s
     <>
       {highlightParts(text, query).map((part, index) =>
         part.match ? (
-          <mark key={index} className="rounded-[3px] bg-accent-soft font-medium text-fg">
+          <mark key={index} className="rounded-xs bg-accent-soft font-medium text-fg">
             {part.text}
           </mark>
         ) : (
@@ -196,7 +196,7 @@ export function SessionSearch({
         className="top-[18%] w-[min(560px,calc(100vw-32px))] translate-y-0 overflow-hidden p-0"
       >
         <DialogTitle className="sr-only">{t('search.title')}</DialogTitle>
-        <div className="flex h-12 items-center gap-2.5 px-4 shadow-[0_0.5px_0_var(--hair)] [&_svg]:size-4 [&_svg]:text-muted">
+        <div className="flex h-12 items-center gap-2.5 px-4 shadow-hair-bottom [&_svg]:size-4 [&_svg]:text-muted">
           <Search />
           <input
             autoFocus
@@ -206,7 +206,7 @@ export function SessionSearch({
             aria-controls={listId}
             aria-autocomplete="list"
             aria-activedescendant={results[active] ? optionId(active) : undefined}
-            className="h-full flex-1 bg-transparent text-[14px] text-fg outline-none placeholder:text-faint"
+            className="h-full flex-1 bg-transparent text-ui text-fg outline-none placeholder:text-faint"
             placeholder={t('search.placeholder')}
             maxLength={SEARCH_QUERY_MAX}
             value={query}
@@ -273,9 +273,7 @@ export function SessionSearch({
             ))}
           </ul>
         )}
-        <p className="px-4 py-2 text-[11.5px] text-faint shadow-[0_-0.5px_0_var(--hair)]">
-          {t('search.hint')}
-        </p>
+        <p className="px-4 py-2 text-caption text-faint shadow-hair-top">{t('search.hint')}</p>
       </DialogContent>
     </Dialog>
   )

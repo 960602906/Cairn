@@ -28,7 +28,7 @@ const EMPTY_PROJECTS: readonly ProjectSummary[] = []
 
 function SectionLabel({ children }: { readonly children: ReactNode }) {
   return (
-    <p className="px-2 pb-1.5 text-[11px] font-medium tracking-[0.04em] text-faint uppercase">
+    <p className="px-2 pb-1.5 text-micro font-medium tracking-[0.04em] text-faint uppercase">
       {children}
     </p>
   )
@@ -60,7 +60,7 @@ function ToolRow({
       onClick={onClick}
       className="group flex w-full items-center gap-2.5 rounded-item px-2 py-2 text-left outline-none transition-colors enabled:hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent disabled:cursor-default disabled:opacity-70"
     >
-      <span className="grid size-7 shrink-0 place-items-center rounded-[8px] bg-sunk text-muted [&_svg]:size-3.5">
+      <span className="grid size-7 shrink-0 place-items-center rounded-item bg-sunk text-muted [&_svg]:size-3.5">
         {icon}
       </span>
       <span className="min-w-0 flex-1">
@@ -260,7 +260,7 @@ export function SessionHome({
       <div className="flex flex-col gap-4 px-2 pb-4">
         <section>
           <SectionLabel>{t('sidePanel.home.sectionProject')}</SectionLabel>
-          <div className="rounded-card bg-sunk px-3 py-2.5 shadow-[inset_0_0_0_0.5px_var(--hair2)]">
+          <div className="rounded-card bg-sunk px-3 py-2.5 shadow-field">
             <div className="mb-2 flex items-center gap-2">
               <span className="grid size-6 shrink-0 place-items-center text-muted [&_svg]:size-3.5">
                 <FolderTree aria-hidden />
@@ -357,11 +357,11 @@ export function SessionHome({
               aria-label={t('sidePanel.openSection', { name: t('sidePanel.background') })}
               onClick={onOpenBackground}
               className={cn(
-                'group flex w-full flex-col gap-2 rounded-card bg-sunk px-3 py-2.5 text-left shadow-[inset_0_0_0_0.5px_var(--hair2)] outline-none transition-colors hover:bg-sunk2 focus-visible:ring-1 focus-visible:ring-accent',
+                'group flex w-full flex-col gap-2 rounded-card bg-sunk px-3 py-2.5 text-left shadow-field outline-none transition-colors hover:bg-sunk2 focus-visible:ring-1 focus-visible:ring-accent',
               )}
             >
               <span className="flex items-center gap-2">
-                <span className="grid size-6 shrink-0 place-items-center rounded-[7px] bg-paper text-muted [&_svg]:size-3.5">
+                <span className="grid size-6 shrink-0 place-items-center rounded-item bg-paper text-muted [&_svg]:size-3.5">
                   <Activity aria-hidden />
                 </span>
                 <span className="min-w-0 flex-1 truncate text-ui font-medium text-fg">

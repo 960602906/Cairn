@@ -24,7 +24,7 @@ export function GoalContinuationRow({
   const goal = message.goalId === undefined ? undefined : view.goals[message.goalId]
   const reason = goal?.evaluations.filter((item) => item.seq < message.seq).at(-1)?.reason
   return (
-    <div className="w-full self-stretch rounded-card border-[0.5px] border-hair bg-sunk px-3 py-2">
+    <div className="w-full self-stretch rounded-card border-hairline border-hair bg-sunk px-3 py-2">
       <div className="flex min-w-0 items-center gap-2">
         <CairnMark size={16} className="shrink-0 text-accent" />
         <span className="shrink-0 text-note font-medium text-fg2">
@@ -38,7 +38,7 @@ export function GoalContinuationRow({
           aria-expanded={open}
           aria-label={t(open ? 'goal.continuation.collapse' : 'goal.continuation.expand')}
           onClick={() => setOpen((value) => !value)}
-          className="grid size-6 shrink-0 place-items-center rounded-[5px] text-muted outline-none hover:bg-hover hover:text-fg2 focus-visible:ring-1 focus-visible:ring-accent"
+          className="grid size-6 shrink-0 place-items-center rounded-xs text-muted outline-none hover:bg-hover hover:text-fg2 focus-visible:ring-1 focus-visible:ring-accent"
         >
           <ChevronRight
             aria-hidden
@@ -86,7 +86,7 @@ export function GoalEndedCard({
       aria-label={t('goal.endedCard.label')}
       data-goal={goal.goalId}
       className={cn(
-        'flex flex-col gap-1.5 rounded-card border-[0.5px] px-3.5 py-3',
+        'flex flex-col gap-1.5 rounded-card border-hairline px-3.5 py-3',
         met
           ? 'border-ok/40 bg-ok-soft'
           : warn
@@ -106,7 +106,7 @@ export function GoalEndedCard({
         <span className="min-w-0 flex-1 truncate text-note font-medium text-fg">
           {t(`goal.end.${goal.endReason ?? 'user'}`)}
         </span>
-        <span className="shrink-0 text-[11px] text-muted">
+        <span className="shrink-0 text-micro text-muted">
           {t('goal.panel.endedSummary', {
             turns: ended?.turns ?? goal.turnIds.length,
             duration: formatGoalDuration(ended?.durationMs ?? goal.activeMs),

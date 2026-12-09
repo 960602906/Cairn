@@ -248,14 +248,14 @@ export function GoalBar({
               }
               void saveEdit(false)
             }}
-            className="min-w-0 flex-1 rounded-[5px] border border-hair bg-sunk px-1.5 py-0.5 text-note text-fg outline-none focus-visible:ring-1 focus-visible:ring-accent"
+            className="min-w-0 flex-1 rounded-xs border border-hair bg-sunk px-1.5 py-0.5 text-note text-fg outline-none focus-visible:ring-1 focus-visible:ring-accent"
           />
         ) : (
           <button
             type="button"
             title={goal.condition}
             onClick={onOpen}
-            className="min-w-0 flex-1 truncate rounded-[5px] text-left text-note font-medium text-fg outline-none hover:underline focus-visible:ring-1 focus-visible:ring-accent"
+            className="min-w-0 flex-1 truncate rounded-xs text-left text-note font-medium text-fg outline-none hover:underline focus-visible:ring-1 focus-visible:ring-accent"
           >
             {goal.condition}
           </button>
@@ -312,7 +312,7 @@ export function GoalBar({
         </IconButton>
       </div>
       {error !== undefined && (
-        <p role="status" className="border-t-[0.5px] border-hair px-3 py-1.5 text-note text-muted">
+        <p role="status" className="border-t-hairline border-hair px-3 py-1.5 text-note text-muted">
           {t(error)}
         </p>
       )}

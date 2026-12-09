@@ -22,7 +22,7 @@ export function Tooltip({
         <TooltipPrimitive.Content
           side={side}
           sideOffset={6}
-          className="z-50 rounded-[6px] bg-ink px-2 py-1 text-[12px] text-ink-fg shadow-2"
+          className="z-50 rounded-sm bg-ink px-2 py-1 text-note text-ink-fg shadow-2"
         >
           {content}
         </TooltipPrimitive.Content>

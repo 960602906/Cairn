@@ -74,7 +74,7 @@ function AttachmentThumbnail({
 
   if (!dataUrl) {
     return (
-      <span className="grid size-6 shrink-0 place-items-center rounded-[4px] bg-sunk text-muted [&_svg]:size-3.5">
+      <span className="grid size-6 shrink-0 place-items-center rounded-xs bg-sunk text-muted [&_svg]:size-3.5">
         <ImageIcon />
       </span>
     )
@@ -84,7 +84,7 @@ function AttachmentThumbnail({
       src={dataUrl}
       alt=""
       aria-hidden
-      className="size-6 shrink-0 rounded-[4px] border border-hair object-cover"
+      className="size-6 shrink-0 rounded-xs border border-hair object-cover"
     />
   )
 }
@@ -295,7 +295,7 @@ export function ArtifactsPanel({
                 type="button"
                 aria-label={t('artifacts.actions')}
                 onClick={(event) => event.stopPropagation()}
-                className="inline-flex size-6 shrink-0 items-center justify-center rounded-[5px] text-muted opacity-0 transition-opacity group-hover:opacity-100 hover:bg-raise hover:text-fg focus-visible:opacity-100 data-[state=open]:opacity-100 [&_svg]:size-3.5"
+                className="inline-flex size-6 shrink-0 items-center justify-center rounded-xs text-muted opacity-0 transition-opacity group-hover:opacity-100 hover:bg-raise hover:text-fg focus-visible:opacity-100 data-[state=open]:opacity-100 [&_svg]:size-3.5"
               >
                 <MoreHorizontal />
               </button>
@@ -355,7 +355,7 @@ export function ArtifactsPanel({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b-[0.5px] border-hair px-4 py-2">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b-hairline border-hair px-4 py-2">
         <h3 className="truncate text-ui font-semibold text-fg">{t('sidePanel.artifacts')}</h3>
         <IconButton
           label={t('artifacts.openFolder')}
@@ -370,7 +370,7 @@ export function ArtifactsPanel({
       {notice !== undefined && (
         <p
           role="status"
-          className="border-b-[0.5px] border-hair bg-sunk px-4 py-1.5 text-note text-fg2"
+          className="border-b-hairline border-hair bg-sunk px-4 py-1.5 text-note text-fg2"
         >
           {notice}
         </p>
@@ -402,7 +402,7 @@ export function ArtifactsPanel({
                   {groupedArtifacts.rootItems.length > 0 && (
                     <div className="flex flex-col gap-0.5">
                       {groupedArtifacts.subruns.length > 0 && (
-                        <span className="px-2 pt-1 text-[11px] font-medium text-faint">
+                        <span className="px-2 pt-1 text-micro font-medium text-faint">
                           {t('artifacts.group.root')}
                         </span>
                       )}
@@ -411,7 +411,7 @@ export function ArtifactsPanel({
                   )}
                   {groupedArtifacts.subruns.map(([runId, items]) => (
                     <div key={runId} className="flex flex-col gap-0.5">
-                      <span className="px-2 pt-1 text-[11px] font-medium text-faint">
+                      <span className="px-2 pt-1 text-micro font-medium text-faint">
                         {t('artifacts.group.subrun', {
                           label: delegationLabels.get(runId) ?? runId.slice(0, 8),
                         })}
@@ -445,7 +445,7 @@ export function ArtifactsPanel({
                         {att.kind === 'image' ? (
                           <AttachmentThumbnail blobRef={att.blobRef} mimeType={att.mimeType} />
                         ) : (
-                          <span className="grid size-6 shrink-0 place-items-center rounded-[4px] bg-sunk text-muted [&_svg]:size-3.5">
+                          <span className="grid size-6 shrink-0 place-items-center rounded-xs bg-sunk text-muted [&_svg]:size-3.5">
                             <Paperclip />
                           </span>
                         )}
@@ -473,7 +473,7 @@ export function ArtifactsPanel({
           <input
             autoFocus
             aria-label={t('artifacts.renameLabel')}
-            className="mt-4 h-9 w-full rounded-item bg-sunk px-3 font-mono text-ui text-fg outline-none focus:shadow-[0_0_0_1.5px_var(--accent)]"
+            className="mt-4 h-9 w-full rounded-item bg-sunk px-3 font-mono text-ui text-fg outline-none focus:shadow-focus"
             value={renameValue}
             onChange={(event) => setRenameValue(event.target.value)}
             onKeyDown={(event) => {
@@ -515,7 +515,7 @@ export function ArtifactsPanel({
           <input
             autoFocus
             aria-label={t('artifacts.saveTargetLabel')}
-            className="mt-4 h-9 w-full rounded-item bg-sunk px-3 font-mono text-ui text-fg outline-none focus:shadow-[0_0_0_1.5px_var(--accent)]"
+            className="mt-4 h-9 w-full rounded-item bg-sunk px-3 font-mono text-ui text-fg outline-none focus:shadow-focus"
             value={saveValue}
             onChange={(event) => setSaveValue(event.target.value)}
             onKeyDown={(event) => {

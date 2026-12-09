@@ -151,7 +151,7 @@ export function TeamVersions({
                   {t('version', { version: version.version })}
                 </span>
                 {latest && (
-                  <span className="rounded-full bg-ok-soft px-2 py-0.5 text-[11px] text-ok">
+                  <span className="rounded-full bg-ok-soft px-2 py-0.5 text-micro text-ok">
                     {t('versions.current')}
                   </span>
                 )}
@@ -193,7 +193,7 @@ export function TeamVersions({
           {rows.length === 0 ? (
             <p className="text-note text-muted">{t('versions.noDiff')}</p>
           ) : (
-            <table className="w-full table-fixed border-collapse text-[12.5px]">
+            <table className="w-full table-fixed border-collapse text-note">
               <thead>
                 <tr className="text-left text-note text-muted">
                   <th className="w-1/4 py-1.5 font-normal"> </th>
@@ -203,7 +203,7 @@ export function TeamVersions({
               </thead>
               <tbody>
                 {rows.map((row) => (
-                  <tr key={row.path} className="border-t-[0.5px] border-hair align-top">
+                  <tr key={row.path} className="border-t-hairline border-hair align-top">
                     <td className="py-1.5 pr-2 text-fg2">{t(`versions.field.${row.path}`)}</td>
                     <td className="py-1.5 pr-2 break-words text-danger">
                       {show(row.path, row.from)}

@@ -958,14 +958,14 @@ export function Composer({
             void addAttachments(dropped)
           }}
           className={cn(
-            'relative rounded-[14px] border border-hair2 bg-raise px-3.5 pt-3 pb-2.5 shadow-2 transition-colors focus-within:border-accent/60',
+            'relative rounded-dialog border border-hair2 bg-raise px-3.5 pt-3 pb-2.5 shadow-2 transition-colors focus-within:border-accent/60',
             dragging && 'border-accent ring-2 ring-accent/20',
           )}
         >
           {dragging && (
             <div
               aria-hidden
-              className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-[14px] border-2 border-dashed border-accent bg-accent/5 text-note text-accent"
+              className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-dialog border-2 border-dashed border-accent bg-accent/5 text-note text-accent"
             >
               {t('input.dropFiles')}
             </div>
@@ -1112,7 +1112,7 @@ export function Composer({
                   title={tc('action.stop')}
                   disabled={stopping || aborting}
                   onClick={() => void stop()}
-                  className="flex size-8 shrink-0 items-center justify-center rounded-[10px] bg-ink text-ink-fg outline-none transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-45"
+                  className="flex size-8 shrink-0 items-center justify-center rounded-card bg-ink text-ink-fg outline-none transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-45"
                 >
                   <Square className="size-3 fill-current" />
                 </button>
@@ -1122,7 +1122,7 @@ export function Composer({
                   aria-label={t('input.send')}
                   title={t('input.send')}
                   disabled={!canSend}
-                  className="flex size-8 shrink-0 items-center justify-center rounded-[10px] bg-ink text-ink-fg outline-none transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-25"
+                  className="flex size-8 shrink-0 items-center justify-center rounded-card bg-ink text-ink-fg outline-none transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-25"
                 >
                   <ArrowUp className="size-4" />
                 </button>

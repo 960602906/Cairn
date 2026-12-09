@@ -309,7 +309,7 @@ export function ScheduledTaskDialog({
 
         <div className="flex max-h-[min(70vh,640px)] flex-col gap-5 overflow-y-auto px-5 py-4">
           <section className="flex flex-col gap-3">
-            <p className="text-[11px] font-medium uppercase tracking-wide text-muted">
+            <p className="text-micro font-medium uppercase tracking-wide text-muted">
               {t('scheduled.form.section.task')}
             </p>
             <div className="grid grid-cols-2 gap-3 max-[480px]:grid-cols-1">
@@ -360,7 +360,7 @@ export function ScheduledTaskDialog({
           </section>
 
           <section className="flex flex-col gap-3 border-t border-hair pt-4">
-            <p className="text-[11px] font-medium uppercase tracking-wide text-muted">
+            <p className="text-micro font-medium uppercase tracking-wide text-muted">
               {t('scheduled.form.section.schedule')}
             </p>
             <SegmentedControl
@@ -484,7 +484,7 @@ export function ScheduledTaskDialog({
           </section>
 
           <section className="flex flex-col gap-3 border-t border-hair pt-4">
-            <p className="text-[11px] font-medium uppercase tracking-wide text-muted">
+            <p className="text-micro font-medium uppercase tracking-wide text-muted">
               {t('scheduled.form.section.permission')}
             </p>
             <SegmentedControl
@@ -501,7 +501,7 @@ export function ScheduledTaskDialog({
                   mode === 'read-only' ? (
                     <span className="inline-flex items-center gap-1">
                       {t('scheduled.form.permission.readOnlyShort')}
-                      <span className="rounded px-1 text-[10px] text-muted">
+                      <span className="rounded px-1 text-micro text-muted">
                         {t('scheduled.form.permission.recommended')}
                       </span>
                     </span>

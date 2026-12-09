@@ -248,10 +248,10 @@ export function MemorySettings() {
             onClick={() => quickFilter('project')}
           />
         </div>
-        <div className="flex flex-col gap-2 border-t-[0.5px] border-hair pt-3 md:border-t-0 md:border-l-[0.5px] md:pt-0 md:pl-5">
+        <div className="flex flex-col gap-2 border-t-hairline border-hair pt-3 md:border-t-0 md:border-l-hairline md:pt-0 md:pl-5">
           <div className="flex items-baseline justify-between gap-2 text-note">
             <span className="font-medium text-fg2">{t('section.memory.budget.title')}</span>
-            <span className="tabular text-[11.5px] text-muted">
+            <span className="tabular text-caption text-muted">
               {t('section.memory.budget.summary', {
                 core: stats.coreKb,
                 recall: stats.recallKb,
@@ -268,13 +268,13 @@ export function MemorySettings() {
               style={{ width: `${stats.recallPct}%` }}
             />
           </div>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-micro text-muted">
             <span className="inline-flex items-center gap-1.5">
-              <i aria-hidden className="size-1.5 rounded-[2px] bg-accent" />
+              <i aria-hidden className="size-1.5 rounded-micro bg-accent" />
               {t('section.memory.budget.core')}
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <i aria-hidden className="size-1.5 rounded-[2px] bg-ok opacity-75" />
+              <i aria-hidden className="size-1.5 rounded-micro bg-ok opacity-75" />
               {t('section.memory.budget.recall')}
             </span>
           </div>
@@ -294,7 +294,7 @@ export function MemorySettings() {
                 <span className="inline-flex items-center gap-1.5">
                   <span>{t('section.memory.tab.library')}</span>
                   {entries !== undefined && (
-                    <span className="tabular rounded-full bg-sunk px-1.5 text-[11px] text-muted">
+                    <span className="tabular rounded-full bg-sunk px-1.5 text-micro text-muted">
                       {all.length}
                     </span>
                   )}
@@ -368,7 +368,7 @@ export function MemorySettings() {
               {(scopeFilter === 'all' || scopeFilter === 'project') && projects.length > 0 && (
                 <select
                   aria-label={t('section.memory.filter.projectLabel')}
-                  className={cn(selectClass, 'h-8 w-auto min-w-[132px] text-[12.5px]')}
+                  className={cn(selectClass, 'h-8 w-auto min-w-[132px] text-note')}
                   value={projectFilter}
                   onChange={(event) => setProjectFilter(event.target.value)}
                 >
@@ -382,7 +382,7 @@ export function MemorySettings() {
               )}
               <select
                 aria-label={t('section.memory.sort.label')}
-                className={cn(selectClass, 'ml-auto h-8 w-auto min-w-[132px] text-[12.5px]')}
+                className={cn(selectClass, 'ml-auto h-8 w-auto min-w-[132px] text-note')}
                 value={sortMode}
                 onChange={(event) => setSortMode(event.target.value as SortMode)}
               >
@@ -410,7 +410,7 @@ export function MemorySettings() {
                     aria-pressed={statusChip === chip}
                     onClick={() => setStatusChip((prev) => (prev === chip ? null : chip))}
                     className={cn(
-                      'h-7 rounded-full px-2.5 text-[12px] transition-colors',
+                      'h-7 rounded-full px-2.5 text-note transition-colors',
                       statusChip === chip
                         ? 'bg-accent-soft font-medium text-accent'
                         : 'bg-sunk text-fg2 hover:bg-sunk2',
@@ -577,13 +577,13 @@ function MetricButton({
     <button
       type="button"
       onClick={onClick}
-      className="flex flex-col items-start rounded-[9px] bg-sunk px-2.5 py-2 text-left transition-colors hover:bg-sunk2"
+      className="flex flex-col items-start rounded-item bg-sunk px-2.5 py-2 text-left transition-colors hover:bg-sunk2"
     >
-      <span className="tabular flex items-center gap-1.5 text-[18px] font-semibold leading-tight text-fg">
+      <span className="tabular flex items-center gap-1.5 text-dialog font-semibold leading-tight text-fg">
         {warnDot && <i aria-hidden className="size-[7px] rounded-full bg-warn" />}
         {value}
       </span>
-      <span className="mt-0.5 text-[11.5px] text-muted">{label}</span>
+      <span className="mt-0.5 text-caption text-muted">{label}</span>
     </button>
   )
 }
@@ -708,7 +708,7 @@ function CreateMemoryDialog({
               <span>{t('section.memory.create.importance')}</span>
               <select
                 aria-label={t('section.memory.create.importance')}
-                className={cn(selectClass, 'h-7 w-auto min-w-[104px] text-[12px]')}
+                className={cn(selectClass, 'h-7 w-auto min-w-[104px] text-note')}
                 value={String(importance)}
                 onChange={(event) => setImportance(Number(event.target.value))}
               >

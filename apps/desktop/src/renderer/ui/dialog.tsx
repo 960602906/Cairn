@@ -49,7 +49,7 @@ export function DialogContent({
         {icon && (
           <div
             className={cn(
-              'mb-4 inline-flex size-9 items-center justify-center rounded-[10px] [&_svg]:size-[18px]',
+              'mb-4 inline-flex size-9 items-center justify-center rounded-card [&_svg]:size-[18px]',
               tone === 'danger' ? 'bg-danger-soft text-danger' : 'bg-sunk text-fg2',
             )}
           >
@@ -96,7 +96,7 @@ export function DialogDescription({
 }: ComponentProps<typeof DialogPrimitive.Description>) {
   return (
     <DialogPrimitive.Description
-      className={cn('mt-2 text-[14px] leading-relaxed text-fg2', className)}
+      className={cn('mt-2 text-ui leading-relaxed text-fg2', className)}
       {...props}
     />
   )

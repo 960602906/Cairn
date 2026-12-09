@@ -64,7 +64,7 @@ function ToolbarButton({
       aria-label={label}
       title={label}
       onClick={onClick}
-      className="inline-flex size-7 shrink-0 items-center justify-center rounded-[6px] text-muted outline-none hover:bg-hover hover:text-fg focus-visible:ring-1 focus-visible:ring-accent [&_svg]:size-3.5"
+      className="inline-flex size-7 shrink-0 items-center justify-center rounded-sm text-muted outline-none hover:bg-hover hover:text-fg focus-visible:ring-1 focus-visible:ring-accent [&_svg]:size-3.5"
     >
       {children}
     </button>
@@ -280,7 +280,7 @@ export function FileTreeBrowser({
           <div
             {...fileDragProps(entry.path, entry.kind)}
             className={cn(
-              'group flex h-[28px] cursor-default items-center gap-1 rounded-[6px] pr-1 text-note',
+              'group flex h-[28px] cursor-default items-center gap-1 rounded-sm pr-1 text-note',
               selected === entry.path ? 'bg-accent-soft text-fg' : 'text-fg2 hover:bg-hover',
               entry.hidden && 'opacity-65',
             )}
@@ -327,7 +327,7 @@ export function FileTreeBrowser({
                   type="button"
                   aria-label={t('fileTree.actions')}
                   onClick={(event) => event.stopPropagation()}
-                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-[5px] text-muted opacity-0 transition-opacity group-hover:opacity-100 hover:bg-raise hover:text-fg focus-visible:opacity-100 data-[state=open]:opacity-100 [&_svg]:size-3.5"
+                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-xs text-muted opacity-0 transition-opacity group-hover:opacity-100 hover:bg-raise hover:text-fg focus-visible:opacity-100 data-[state=open]:opacity-100 [&_svg]:size-3.5"
                 >
                   <MoreHorizontal />
                 </button>
@@ -372,7 +372,7 @@ export function FileTreeBrowser({
   return (
     <div className="flex h-full min-h-0 flex-col">
       {compact ? (
-        <div className="flex shrink-0 items-center gap-1 border-b-[0.5px] border-hair px-2 py-1.5">
+        <div className="flex shrink-0 items-center gap-1 border-b-hairline border-hair px-2 py-1.5">
           <span className="relative min-w-16 flex-1">
             <Search
               aria-hidden
@@ -383,7 +383,7 @@ export function FileTreeBrowser({
               placeholder={t('fileTree.searchPanelPlaceholder')}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              className="h-7 w-full min-w-0 rounded-[6px] bg-sunk pr-2 pl-7 text-note text-fg outline-none placeholder:text-faint focus:shadow-[0_0_0_1.5px_var(--accent)]"
+              className="h-7 w-full min-w-0 rounded-sm bg-sunk pr-2 pl-7 text-note text-fg outline-none placeholder:text-faint focus:shadow-focus"
             />
           </span>
           <ToolbarButton
@@ -409,13 +409,13 @@ export function FileTreeBrowser({
           </ToolbarButton>
         </div>
       ) : (
-        <div className="flex shrink-0 items-center gap-2 border-b-[0.5px] border-hair px-3 py-2">
+        <div className="flex shrink-0 items-center gap-2 border-b-hairline border-hair px-3 py-2">
           <input
             aria-label={t('fileTree.search')}
             placeholder={t('fileTree.searchPlaceholder')}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            className="h-7 min-w-0 flex-1 rounded-[6px] bg-sunk px-2 text-note text-fg outline-none placeholder:text-faint focus:shadow-[0_0_0_1.5px_var(--accent)]"
+            className="h-7 min-w-0 flex-1 rounded-sm bg-sunk px-2 text-note text-fg outline-none placeholder:text-faint focus:shadow-focus"
           />
           <Button
             size="sm"
@@ -450,7 +450,7 @@ export function FileTreeBrowser({
       {error && (
         <p
           role="alert"
-          className="shrink-0 border-b-[0.5px] border-hair px-4 py-2 text-note text-danger"
+          className="shrink-0 border-b-hairline border-hair px-4 py-2 text-note text-danger"
         >
           {error}
         </p>
@@ -475,7 +475,7 @@ export function FileTreeBrowser({
       </div>
 
       {!compact && (
-        <footer className="flex shrink-0 items-center gap-2 border-t-[0.5px] border-hair px-4 py-2 text-[11px] text-faint">
+        <footer className="flex shrink-0 items-center gap-2 border-t-hairline border-hair px-4 py-2 text-micro text-faint">
           <span className="truncate" title={project?.path}>
             {project?.path ?? t('fileTree.noProject')}
           </span>
@@ -494,7 +494,7 @@ export function FileTreeBrowser({
           <input
             autoFocus
             aria-label={t('fileTree.name')}
-            className="mt-4 h-9 w-full rounded-item bg-sunk px-3 text-ui text-fg outline-none focus:shadow-[0_0_0_1.5px_var(--accent)]"
+            className="mt-4 h-9 w-full rounded-item bg-sunk px-3 text-ui text-fg outline-none focus:shadow-focus"
             value={draft?.value ?? ''}
             onChange={(event) =>
               setDraft((current) => (current ? { ...current, value: event.target.value } : current))
@@ -522,7 +522,7 @@ export function FileTreeBrowser({
           <input
             autoFocus
             aria-label={t('fileTree.name')}
-            className="mt-4 h-9 w-full rounded-item bg-sunk px-3 text-ui text-fg outline-none focus:shadow-[0_0_0_1.5px_var(--accent)]"
+            className="mt-4 h-9 w-full rounded-item bg-sunk px-3 text-ui text-fg outline-none focus:shadow-focus"
             value={renameValue}
             onChange={(event) => setRenameValue(event.target.value)}
             onKeyDown={(event) => {
