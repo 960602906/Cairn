@@ -4,14 +4,14 @@
   "note": "M11-01 基线。darwin / linux / win32 均取 GitHub Actions 实测中位数；缺失平台退回 default。",
   "tests": {
     "session-view.reduce-long-session": {
-      "default": { "medianMs": 8147.7, "p95Ms": 10384.1 },
-      "darwin": { "medianMs": 8147.7, "p95Ms": 10384.1 },
+      "default": { "medianMs": 11348.3, "p95Ms": 11975.9 },
+      "darwin": { "medianMs": 11348.3, "p95Ms": 11975.9 },
       "linux": { "medianMs": 7129.0, "p95Ms": 7797.2 },
       "win32": { "medianMs": 8677.3, "p95Ms": 8964.9 }
     },
     "session-list.large": {
-      "default": { "medianMs": 170.7, "p95Ms": 351.2 },
-      "darwin": { "medianMs": 170.7, "p95Ms": 351.2 },
+      "default": { "medianMs": 341.4, "p95Ms": 684.7 },
+      "darwin": { "medianMs": 341.4, "p95Ms": 684.7 },
       "linux": { "medianMs": 121.2, "p95Ms": 143.6 },
       "win32": { "medianMs": 215.4, "p95Ms": 257.8 }
     },

@@ -54,9 +54,10 @@ CAIRN_PERF=1 CAIRN_IDLE_IPC_SECONDS=60 pnpm exec playwright test -c e2e/playwrig
 - 大库冷启动的主进程打点：`storage_open` 83 ms、`git_located` 278 ms、`window_created` 946 ms、
   `recovery_done` 3601 ms、`renderer_ready` 3315 ms——主要增量在恢复阶段（500 个会话的启动恢复）。
 - PR #455 的 CI 实测：Ubuntu 归约 7129.0 ms、列表 121.2 ms、读全部 203.4 ms、读尾 2.5 ms；
-  macOS 归约 8147.7 ms、列表 170.7 ms、读全部 324.4 ms、读尾 2.5 ms；Windows 归约 8677.3 ms、
-  列表 215.4 ms、读全部 235.3 ms、读尾 3.1 ms。CI 的 macOS 磁盘读取明显慢于本地，门禁因此
-  按平台记录基线。
+  Windows 归约 8677.3 ms、列表 215.4 ms、读全部 235.3 ms、读尾 3.1 ms。
+- macOS CI 波动最大：两次运行归约 8147.7 / 11348.3 ms、列表 170.7 / 341.4 ms。基线取较慢的
+  一次（归约 11348.3 ms、列表 341.4 ms），避免共享 runner 的磁盘/负载波动造成误报；
+  Linux / Windows 首次实测与这里一致，后续连续误报再统一收紧。
 
 ## 3. 测量中发现的问题
 
