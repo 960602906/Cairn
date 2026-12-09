@@ -13,8 +13,8 @@ import {
  */
 describe('MainForRenderer 契约（renderer-main 拆分后）', () => {
   it('保留全部请求与事件', () => {
-    expect(Object.keys(MainForRenderer.requests)).toHaveLength(165)
-    expect(Object.keys(MainForRenderer.events)).toHaveLength(13)
+    expect(Object.keys(MainForRenderer.requests)).toHaveLength(167)
+    expect(Object.keys(MainForRenderer.events)).toHaveLength(14)
 
     for (const name of [
       'app.info',
@@ -46,6 +46,8 @@ describe('MainForRenderer 契约（renderer-main 拆分后）', () => {
       'mcp.list',
       'agent.list',
       'command.list',
+      'command.subscribeOutput',
+      'command.unsubscribeOutput',
       'terminal.info',
       'schedule.list',
     ] as const) {
@@ -64,6 +66,7 @@ describe('MainForRenderer 契约（renderer-main 拆分后）', () => {
       'agents.changed',
       'activity.open',
       'command.changed',
+      'command.output',
       'terminal.data',
       'terminal.exit',
       'schedule.changed',

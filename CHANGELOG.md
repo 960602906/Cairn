@@ -5,6 +5,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 后台命令输出改为实时推送：展开面板时立即显示并按 100 ms / 8 KB 合并增量，不再每秒轮询；收起或窗口隐藏时停止接收。窗口隐藏期间渲染层的耗时、相对时间与重试倒计时也会暂停，恢复可见后立即刷新。
+  Background command output is now pushed in real time: expanding the panel shows output immediately and merges increments at 100 ms / 8 KB instead of polling every second; collapsing the panel or hiding the window stops the stream. Timer-driven labels (elapsed time, relative times, retry countdowns) also pause while the window is hidden and refresh immediately when it becomes visible.
+
 ## [0.1.18] - 2026-12-09
 
 ### Added

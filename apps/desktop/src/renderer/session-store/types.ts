@@ -22,6 +22,7 @@ import type {
   BackgroundCommandOutput,
   ChangeSetConflictResolution,
   ChangeSetInfo,
+  CommandOutputPush,
   ChangeSetSummary,
   CheckpointRestorePlan,
   ContentPart,
@@ -470,6 +471,12 @@ export interface SessionActions {
   refreshCommands(): Promise<void>
   /** 读取一个后台命令的开头与结尾输出。 */
   loadCommandOutput(commandId: string): Promise<BackgroundCommandOutput | undefined>
+  /** 订阅后台命令输出（M11-03）：展开时调用，多个组件共享同一订阅。 */
+  subscribeCommandOutput(commandId: string): Promise<void>
+  /** 取消订阅；最后一个订阅者退订时才通知主进程。 */
+  unsubscribeCommandOutput(commandId: string): void
+  /** 追加一条 `command.output` 推送；offset 不连续时重新读取快照。 */
+  applyCommandOutput(event: CommandOutputPush): void
   /** 停止一个后台命令；成功后刷新列表与输出。 */
   stopCommand(commandId: string): Promise<boolean>
   /** 在活动中心就地决定一个审批；成功后刷新快照。 */

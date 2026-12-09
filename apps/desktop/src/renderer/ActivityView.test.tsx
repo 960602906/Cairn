@@ -98,7 +98,11 @@ function setup(
 ) {
   const refreshActivity = vi.fn(async () => {})
   const refreshCommands = vi.fn(async () => {})
-  const loadCommandOutput = vi.fn(async () => undefined)
+  const loadCommandOutput = vi.fn(async (_commandId: string) => undefined)
+  const subscribeCommandOutput = vi.fn(async (commandId: string) => {
+    await loadCommandOutput(commandId)
+  })
+  const unsubscribeCommandOutput = vi.fn()
   const stopCommand = vi.fn(overrides.stopCommand ?? (async () => true))
   const resolveActivity = vi.fn(overrides.resolveActivity ?? (async () => true))
   const onOpenSession = vi.fn()
@@ -110,6 +114,8 @@ function setup(
     refreshActivity,
     refreshCommands,
     loadCommandOutput,
+    subscribeCommandOutput,
+    unsubscribeCommandOutput,
     stopCommand,
     commands: overrides.commands ?? [],
     commandOutputs: overrides.commandOutputs ?? {},
@@ -126,6 +132,7 @@ function setup(
     refreshActivity,
     refreshCommands,
     loadCommandOutput,
+    subscribeCommandOutput,
     stopCommand,
     resolveActivity,
     onOpenSession,

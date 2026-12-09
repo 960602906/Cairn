@@ -1,6 +1,6 @@
 /**
- * 后台命令输出：展开时读取一次，运行中每秒刷新。
- * 活动中心与会话侧栏的后台任务面板共用。
+ * 后台命令输出：展开时订阅 `command.output` 推送，收起或卸载时退订。
+ * 活动中心与会话侧栏的后台任务面板共用；多个展开处共享同一个订阅。
  */
 import { useEffect } from 'react'
 import type { BackgroundCommandOutput } from '@cairn/protocol'
@@ -9,19 +9,17 @@ import { useSessionStore } from './store-context.js'
 export function useCommandOutput(
   commandId: string,
   expanded: boolean,
-  running: boolean,
+  _running: boolean,
 ): BackgroundCommandOutput | undefined {
   const output = useSessionStore((state) => state.commandOutputs[commandId])
-  const loadCommandOutput = useSessionStore((state) => state.loadCommandOutput)
+  const subscribeCommandOutput = useSessionStore((state) => state.subscribeCommandOutput)
+  const unsubscribeCommandOutput = useSessionStore((state) => state.unsubscribeCommandOutput)
 
   useEffect(() => {
     if (!expanded) return
-    void loadCommandOutput(commandId)
-    if (!running) return
-    // eslint-disable-next-line no-restricted-syntax -- M11-03 PR2 改为 command.output 推送后删除
-    const timer = setInterval(() => void loadCommandOutput(commandId), 1_000)
-    return () => clearInterval(timer)
-  }, [commandId, expanded, loadCommandOutput, running])
+    void subscribeCommandOutput(commandId)
+    return () => unsubscribeCommandOutput(commandId)
+  }, [commandId, expanded, subscribeCommandOutput, unsubscribeCommandOutput])
 
   return output
 }

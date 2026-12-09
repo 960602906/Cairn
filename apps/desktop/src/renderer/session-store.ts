@@ -112,6 +112,7 @@ export function createSessionStore(api: MainApi): SessionStore {
         offAgents()
         offUpdate()
         offCommands()
+        offCommandOutput()
         sessionsSlice.subscription.clear()
         workspaceSlice.clearTracking()
       },
@@ -176,11 +177,11 @@ export function createSessionStore(api: MainApi): SessionStore {
   const offUpdate = api.on('update.status', (status) => {
     store.setState({ updateStatus: status })
   })
-  const offCommands = api.on('command.changed', ({ commandId }) => {
+  const offCommands = api.on('command.changed', () => {
     void store.getState().refreshCommands()
-    if (store.getState().commandOutputs[commandId] !== undefined) {
-      void store.getState().loadCommandOutput(commandId)
-    }
+  })
+  const offCommandOutput = api.on('command.output', (event) => {
+    store.getState().applyCommandOutput(event)
   })
 
   return store

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { BackgroundCommand, BackgroundCommandOutput } from '../../commands.js'
+import { BackgroundCommand, BackgroundCommandOutput, CommandOutputPush } from '../../commands.js'
 import { Id } from '../../common.js'
 import {
   TerminalCloseInput,
@@ -31,6 +31,24 @@ export const runtimeRequests = {
   'command.stop': {
     params: z.object({ commandId: Id }),
     result: BackgroundCommand,
+  },
+  /**
+   * 订阅后台命令输出（M11-03）：展开面板时订阅，收起时退订。返回值是当前快照与末尾 offset，
+   * 之后通过 `command.output` 推送连续增量；缺口时重新调用 `command.output` 取快照。
+   */
+  'command.subscribeOutput': {
+    params: z.object({
+      commandId: Id,
+      offset: z.number().int().nonnegative().optional(),
+    }),
+    result: z.object({
+      output: BackgroundCommandOutput,
+      offset: z.number().int().nonnegative(),
+    }),
+  },
+  'command.unsubscribeOutput': {
+    params: z.object({ commandId: Id }),
+    result: z.object({}),
   },
   /**
    * 内嵌终端（ADR-0063）：用户自有 PTY。`terminal.info` 返回 PTY 是否可用与将要启动的
@@ -93,6 +111,8 @@ export const runtimeRequests = {
 
 export const runtimeEvents = {
   'command.changed': z.object({ commandId: Id }),
+  /** 后台命令输出增量（M11-03）：只推送给订阅了该命令的窗口，`done` 表示已结束。 */
+  'command.output': CommandOutputPush,
   /** 内嵌终端输出（ADR-0063）；只推送给创建该终端的窗口，不落库。 */
   'terminal.data': TerminalDataEvent,
   /** 内嵌终端退出（ADR-0063）；只推送给创建该终端的窗口。 */

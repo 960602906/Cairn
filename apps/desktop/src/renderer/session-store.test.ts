@@ -2441,7 +2441,7 @@ describe('activity center', () => {
     expect(store.getState().activityError?.code).toBe('activity.failed')
   })
 
-  it('loads background commands, their output and refreshes on pushes', async () => {
+  it('subscribes to command output, appends pushes and unsubscribes', async () => {
     const command = {
       commandId: 'cmd1',
       sessionId: 's1',
@@ -2459,21 +2459,49 @@ describe('activity center', () => {
     const { api, calls, emitChannel } = fakeApi({
       'command.list': () => ({ commands: [command] }),
       'command.output': () => output,
-      'command.stop': () => ({ ...command, status: 'stopping' }),
+      'command.subscribeOutput': () => ({ output, offset: 6 }),
+      'command.unsubscribeOutput': () => ({}),
     })
     const store = createSessionStore(api)
     await store.getState().refreshCommands()
     expect(store.getState().commands).toEqual([command])
     expect(store.getState().commandsLoading).toBe(false)
-    await expect(store.getState().loadCommandOutput('cmd1')).resolves.toEqual(output)
-    expect(store.getState().commandOutputs.cmd1).toEqual(output)
-    await expect(store.getState().stopCommand('cmd1')).resolves.toBe(true)
-    expect(calls.filter(([method]) => method === 'command.list')).toHaveLength(2)
 
+    await store.getState().subscribeCommandOutput('cmd1')
+    expect(store.getState().commandOutputs.cmd1).toEqual(output)
+
+    emitChannel('command.output', {
+      commandId: 'cmd1',
+      offset: 6,
+      chunks: [{ stream: 'stdout', text: 'more\n' }],
+      done: false,
+    })
+    await vi.waitFor(() =>
+      expect(store.getState().commandOutputs.cmd1?.chunks).toEqual([
+        { stream: 'stdout', text: 'ready\nmore\n' },
+      ]),
+    )
+
+    // 缺口：offset 跳变时重新读取快照。
+    emitChannel('command.output', {
+      commandId: 'cmd1',
+      offset: 100,
+      chunks: [{ stream: 'stdout', text: 'gap\n' }],
+      done: false,
+    })
+    await vi.waitFor(() =>
+      expect(calls.filter(([method]) => method === 'command.output')).toHaveLength(1),
+    )
+
+    // 生命周期通知只刷新列表，不再整段重读输出。
     emitChannel('command.changed', { commandId: 'cmd1' })
     await vi.waitFor(() =>
-      expect(calls.filter(([method]) => method === 'command.output')).toHaveLength(3),
+      expect(calls.filter(([method]) => method === 'command.list')).toHaveLength(2),
     )
+    expect(calls.filter(([method]) => method === 'command.output')).toHaveLength(1)
+
+    store.getState().unsubscribeCommandOutput('cmd1')
+    expect(calls.some(([method]) => method === 'command.unsubscribeOutput')).toBe(true)
   })
 })
 

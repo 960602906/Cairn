@@ -2,7 +2,12 @@ import { mkdtempSync, rmSync, existsSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
-import type { BackgroundCommandOutput, EventEnvelope, UnsequencedEvent } from '@cairn/protocol'
+import type {
+  BackgroundCommandOutput,
+  CommandOutputPush,
+  EventEnvelope,
+  UnsequencedEvent,
+} from '@cairn/protocol'
 import { createMemoryStorage } from '@cairn/storage'
 import {
   unsandboxedExecution,
@@ -143,6 +148,47 @@ describe('command service', () => {
     finish(result({ aborted: true, exitCode: null }))
     await vi.waitFor(() => expect(listener).toHaveBeenCalledTimes(2))
     expect(listener.mock.calls).toEqual([['cmd1'], ['cmd1']])
+  })
+
+  it('pushes batched output with contiguous offsets and a done marker', async () => {
+    let options!: RunCommandOptions
+    let finish!: (value: RunCommandResult) => void
+    const { service } = setup({
+      execute: (_shell, _command, opts) => {
+        options = opts
+        return new Promise((resolve) => {
+          finish = resolve
+        })
+      },
+    })
+    const events: CommandOutputPush[] = []
+    const unsubscribe = service.subscribeOutput((event) => events.push(event))
+    await start(service)
+
+    options.onStdout?.('a')
+    options.onStderr?.('b')
+    options.onStdout?.('c')
+    finish(result())
+    await vi.waitFor(() => expect(events.at(-1)?.done).toBe(true))
+
+    expect(events[0]?.offset).toBe(0)
+    expect(events.map((event) => event.chunks.map((chunk) => chunk.text).join('')).join('')).toBe(
+      'abc',
+    )
+    let offset = 0
+    for (const event of events) {
+      expect(event.offset).toBe(offset)
+      offset += event.chunks.reduce((total, chunk) => total + chunk.text.length, 0)
+    }
+    expect(offset).toBe(3)
+
+    unsubscribe()
+    await start(service)
+    const count = events.length
+    options.onStdout?.('ignored')
+    finish(result())
+    await vi.waitFor(() => expect(service.list().commands).toHaveLength(2))
+    expect(events).toHaveLength(count)
   })
 
   it('stops a running command and waits for its process tree', async () => {
