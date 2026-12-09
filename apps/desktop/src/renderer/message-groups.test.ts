@@ -43,11 +43,11 @@ const stepLabel = (step: TurnActivityStep) => {
   return step.key
 }
 
-/** 条目的简写：`m:id`（`+tools` 表示工具在后面的组里）或 `g:key[步骤]`（`^` 表示接在正文后面）。 */
+/** 条目的简写：`m:id`（`~思考` 表示正文上方的思考，`+tools` 表示工具在后面的组里）或 `g:key[步骤]`（`^` 表示接在正文后面）。 */
 const describe_ = (items: readonly RenderItem[]) =>
   items.map((item) =>
     item.kind === 'message'
-      ? `m:${item.message.messageId}${item.toolsFollow ? '+tools' : ''}`
+      ? `m:${item.message.messageId}${item.leadingReasoning === undefined ? '' : `~${item.leadingReasoning}`}${item.toolsFollow ? '+tools' : ''}`
       : `g:${item.key}[${item.steps.map(stepLabel).join(',')}]${item.afterProse ? '^' : ''}`,
   )
 
@@ -80,12 +80,21 @@ describe('groupMessages', () => {
     expect(describe_(items)).toEqual(['m:u1', 'm:a1+tools', 'g:a1:tools[a1]^'])
   })
 
-  it('final prose with reasoning on the same message defers the turn tail to the following group', () => {
+  it('final prose with reasoning on the same message keeps the reasoning above the prose', () => {
     const items = groupMessages([
       user('u1'),
       assistant('a1', { text: '改好了', reasoning: '想一想' }),
     ])
-    expect(describe_(items)).toEqual(['m:u1', 'm:a1+tools', 'g:a1:fold[a1~想一想]^'])
+    expect(describe_(items)).toEqual(['m:u1', 'm:a1~想一想'])
+    expect(items[1]).toMatchObject({ leadingReasoning: '想一想' })
+  })
+
+  it('final prose with tools keeps the reasoning and tools in the following group', () => {
+    const items = groupMessages([
+      user('u1'),
+      assistant('a1', { text: '先检查', reasoning: '想一想', tools: ['read_file'] }),
+    ])
+    expect(describe_(items)).toEqual(['m:u1', 'm:a1+tools', 'g:a1:tools[a1~想一想]^'])
   })
 
   it('mid-turn explanations stay inside a single activity group', () => {
