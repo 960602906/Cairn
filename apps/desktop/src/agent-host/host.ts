@@ -70,6 +70,10 @@ import {
   registerTaskListTools,
   registerUpdateMemoryTool,
   REMEMBER_TOOL,
+  FORGET_TOOL,
+  UPDATE_MEMORY_TOOL,
+  RECALL_TOOL,
+  PROPOSE_PLAN_TOOL,
   ASK_USER_TOOL,
   sandboxGuard,
   taskListToolVisible,
@@ -304,6 +308,8 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
   const shutdown = new AbortController()
   let supervisor: RunSupervisor | undefined
   let run: AgentRunHandle | undefined
+  /** 工具调用 id → 工具名：`tool.started` 不带名字，自动进度据此判断是否是工作类工具。 */
+  const requestedToolNames = new Map<string, string>()
   let initializing = false
   let permissionRules: readonly PermissionRule[] = presetRules('ask')
   /**
@@ -492,7 +498,11 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
                   ...(note ? { note } : item.note ? { note: item.note } : {}),
                 }
               }
-              if (status === 'in_progress' && item.status === 'in_progress') {
+              // 一张列表最多一项进行中：开始新项或完成另一项时，旧的进行中项退回未开始。
+              if (
+                (status === 'in_progress' || status === 'done' || status === 'skipped') &&
+                item.status === 'in_progress'
+              ) {
                 return { ...item, status: 'pending' as const }
               }
               return item
@@ -500,6 +510,55 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
           }
         : list,
     )
+  }
+
+  /** 不触发自动进度的工具：列表/计划维护、提问与记忆，不算工作开始。 */
+  const NON_WORK_TOOLS: ReadonlySet<string> = new Set([
+    ASK_USER_TOOL,
+    REMEMBER_TOOL,
+    FORGET_TOOL,
+    UPDATE_MEMORY_TOOL,
+    RECALL_TOOL,
+    PROPOSE_PLAN_TOOL,
+  ])
+
+  const hasUnfinishedItems = (list: ActiveTaskList): boolean =>
+    list.items.some((item) => item.status === 'pending' || item.status === 'in_progress')
+
+  /** 与 `progressTaskList` 一致：执行中的计划列表优先，否则最近一份仍有未完成项的临时列表。 */
+  const autoProgressList = (): ActiveTaskList | undefined => {
+    const plan = activePlan
+    if (plan) {
+      const list = taskLists.find(
+        (entry) => entry.source === 'plan' && entry.planId === plan.planId,
+      )
+      if (list && hasUnfinishedItems(list)) return list
+    }
+    for (let index = taskLists.length - 1; index >= 0; index -= 1) {
+      const list = taskLists[index]!
+      if (list.source === 'ad_hoc' && hasUnfinishedItems(list)) return list
+    }
+    return undefined
+  }
+
+  /**
+   * 模型开始一个工作类工具时，把列表里的第一个未开始项标为进行中并发出真实事件（ADR-0038）。
+   * 弱模型常把进度攒到最后才报 done；这里按「第一项未完成项就是当前项」推进，状态会持久化，
+   * 不是只改界面。列表里已有进行中的项时不重复标记。
+   */
+  const autoStartTaskItem = (toolName: string): void => {
+    const activeRun = run
+    if (!activeRun || isTaskListTool(toolName) || NON_WORK_TOOLS.has(toolName)) return
+    const list = autoProgressList()
+    if (!list || list.items.some((item) => item.status === 'in_progress')) return
+    const next = list.items.find((item) => item.status === 'pending')
+    if (!next) return
+    updateTaskItem(list.listId, next.itemId, 'in_progress', undefined)
+    activeRun.emitEvent('tasklist.item.updated', {
+      listId: list.listId,
+      itemId: next.itemId,
+      status: 'in_progress',
+    })
   }
 
   endpoint.handle('host.init', async (init) => {
@@ -2009,7 +2068,33 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
         }
       },
     })
-    supervisor.onEvent((event) => endpoint.emit('host.event', { event }))
+    supervisor.onEvent((event) => {
+      if (event.runId === run?.runId) {
+        switch (event.type) {
+          case 'tool.requested':
+            requestedToolNames.set(event.payload.toolCallId, event.payload.name)
+            break
+          case 'tool.started': {
+            const name = requestedToolNames.get(event.payload.toolCallId)
+            requestedToolNames.delete(event.payload.toolCallId)
+            if (name !== undefined) autoStartTaskItem(name)
+            break
+          }
+          case 'tool.completed':
+          case 'tool.failed':
+          case 'tool.cancelled':
+            requestedToolNames.delete(event.payload.toolCallId)
+            break
+          case 'turn.completed':
+          case 'turn.aborted':
+            requestedToolNames.clear()
+            break
+          default:
+            break
+        }
+      }
+      endpoint.emit('host.event', { event })
+    })
     run = await supervisor.createRun({
       sessionId: init.sessionId,
       runId: init.runId,

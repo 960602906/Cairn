@@ -2475,6 +2475,126 @@ describe('agent host', () => {
     expect(h.events.some((event) => event.type === 'tool.failed')).toBe(false)
   })
 
+  it('marks the first pending item in progress when work starts, and persists the event', async () => {
+    const taskLists = [
+      {
+        listId: 'tl1',
+        title: 'Checklist',
+        source: 'ad_hoc' as const,
+        items: [
+          { itemId: 'x', title: 'Do it', status: 'pending' as const },
+          { itemId: 'y', title: 'Then', status: 'pending' as const },
+        ],
+      },
+    ]
+    const script: FakeScript = {
+      turns: [
+        {
+          steps: [
+            { kind: 'tool', name: 'echo', input: {} },
+            { kind: 'tool', name: 'echo', input: {} },
+            { kind: 'reply', text: 'done' },
+          ],
+        },
+      ],
+    }
+    const h = setup(script, { registerTools: (registry) => registry.register(echoTool) })
+    await h.main.request('host.init', { ...init, permissionRules: presetRules('auto') })
+    await h.main.request('host.prompt', { messageId: 'm1', content: text('go'), taskLists })
+    await h.waitFor('turn.completed')
+
+    const updates = h.events.filter((event) => event.type === 'tasklist.item.updated')
+    // 第一次工作类工具开始前补一条进行中；第二次不重复标记。
+    expect(updates.map((event) => event.payload)).toEqual([
+      { listId: 'tl1', itemId: 'x', status: 'in_progress' },
+    ])
+    expect(h.events.indexOf(updates[0]!)).toBeLessThan(
+      h.events.findIndex((event) => event.type === 'tool.started'),
+    )
+  })
+
+  it('advances to the next pending item when work continues after a done update', async () => {
+    const taskLists = [
+      {
+        listId: 'tl1',
+        title: 'Checklist',
+        source: 'ad_hoc' as const,
+        items: [
+          { itemId: 'x', title: 'Do it', status: 'pending' as const },
+          { itemId: 'y', title: 'Then', status: 'pending' as const },
+        ],
+      },
+    ]
+    const script: FakeScript = {
+      turns: [
+        {
+          steps: [
+            {
+              kind: 'tool',
+              name: 'update_task_item',
+              input: { listId: 'tl1', itemId: 'x', status: 'done' },
+            },
+            { kind: 'tool', name: 'echo', input: {} },
+            { kind: 'reply', text: 'done' },
+          ],
+        },
+      ],
+    }
+    const h = setup(script, { registerTools: (registry) => registry.register(echoTool) })
+    await h.main.request('host.init', { ...init, permissionRules: presetRules('auto') })
+    await h.main.request('host.prompt', { messageId: 'm1', content: text('go'), taskLists })
+    await h.waitFor('turn.completed')
+
+    const updates = h.events.filter((event) => event.type === 'tasklist.item.updated')
+    expect(updates.map((event) => event.payload)).toEqual([
+      { listId: 'tl1', itemId: 'x', status: 'done' },
+      { listId: 'tl1', itemId: 'y', status: 'in_progress' },
+    ])
+  })
+
+  it('auto progress prefers the active plan list over a newer ad-hoc list', async () => {
+    const plan = {
+      planId: 'plan-1',
+      goal: 'Ship it',
+      steps: [{ id: 'one', title: 'First step' }],
+    }
+    const taskLists = [
+      {
+        listId: 'plan-plan-1',
+        title: 'Ship it',
+        source: 'plan' as const,
+        planId: 'plan-1',
+        items: [{ itemId: 'one', title: 'First step', status: 'pending' as const }],
+      },
+      {
+        listId: 'tl2',
+        title: 'Later',
+        source: 'ad_hoc' as const,
+        items: [{ itemId: 'x', title: 'Do it', status: 'pending' as const }],
+      },
+    ]
+    const script: FakeScript = {
+      turns: [
+        {
+          steps: [
+            { kind: 'tool', name: 'echo', input: {} },
+            { kind: 'reply', text: 'done' },
+          ],
+        },
+      ],
+    }
+    const h = setup(script, { registerTools: (registry) => registry.register(echoTool) })
+    await h.main.request('host.init', { ...init, permissionRules: presetRules('auto') })
+    await h.main.request('host.prompt', { messageId: 'm1', content: text('go'), plan, taskLists })
+    await h.waitFor('turn.completed')
+
+    expect(
+      h.events
+        .filter((event) => event.type === 'tasklist.item.updated')
+        .map((event) => event.payload),
+    ).toEqual([{ listId: 'plan-plan-1', itemId: 'one', status: 'in_progress' }])
+  })
+
   it('keeps the in-memory list mirror consistent within a turn', async () => {
     const taskLists = [
       {
