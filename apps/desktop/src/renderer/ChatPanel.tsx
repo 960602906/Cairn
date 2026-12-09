@@ -528,44 +528,46 @@ export function ChatPanel({
             focusToken={findToken}
             onClose={closeFind}
           />
-          {/* 滚动位置由 useStickToBottom 自己维护：关掉浏览器的滚动锚定，否则新内容插入会打断平滑滚动 */}
-          <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]">
-            <div
-              ref={content}
-              style={{ paddingBottom: composerPad }}
-              className="mx-auto flex w-full max-w-[840px] flex-col gap-4 pt-6 text-body pl-5 pr-5 min-[1200px]:pl-8 min-[1200px]:pr-8"
-            >
-              <MessageStream
-                key={view?.sessionId ?? 'empty'}
-                view={view}
-                onOpenChanges={(changeSetId) =>
-                  openPanel('diff', changeSetId === undefined ? {} : { changeSetId })
-                }
-                onOpenPlan={(planId) => openPanel('plan', { planId })}
-                onOpenRun={(runId) => openPanel('delegation', { runId })}
-                delegationSidebarRunId={
-                  panel === 'delegation' && panelOpen ? selectedRunId : undefined
-                }
-                onOpenGoal={() => openPanel('goal')}
-                onOpenFile={openFile}
-                onOpenStructuredDetail={openStructuredDetail}
-              />
-              <ApprovalList />
-              {progressList && (
-                <TaskProgress
-                  key={progressList.listId}
-                  list={progressList}
-                  running={status === 'running'}
-                  {...(progressPlan
-                    ? {
-                        onOpen: () => openPanel('plan', { planId: progressPlan.planId }),
-                      }
-                    : { labelKey: 'taskList.progress.label' as const })}
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            {/* 滚动位置由 useStickToBottom 自己维护：关掉浏览器的滚动锚定，否则新内容插入会打断平滑滚动 */}
+            <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]">
+              <div
+                ref={content}
+                style={{ paddingBottom: composerPad }}
+                className="mx-auto flex w-full max-w-[840px] flex-col gap-4 pt-6 text-body pl-5 pr-5 min-[1200px]:pl-8 min-[1200px]:pr-8"
+              >
+                <MessageStream
+                  key={view?.sessionId ?? 'empty'}
+                  view={view}
+                  onOpenChanges={(changeSetId) =>
+                    openPanel('diff', changeSetId === undefined ? {} : { changeSetId })
+                  }
+                  onOpenPlan={(planId) => openPanel('plan', { planId })}
+                  onOpenRun={(runId) => openPanel('delegation', { runId })}
+                  delegationSidebarRunId={
+                    panel === 'delegation' && panelOpen ? selectedRunId : undefined
+                  }
+                  onOpenGoal={() => openPanel('goal')}
+                  onOpenFile={openFile}
+                  onOpenStructuredDetail={openStructuredDetail}
                 />
-              )}
+                <ApprovalList />
+                {progressList && (
+                  <TaskProgress
+                    key={progressList.listId}
+                    list={progressList}
+                    running={status === 'running'}
+                    {...(progressPlan
+                      ? {
+                          onOpen: () => openPanel('plan', { planId: progressPlan.planId }),
+                        }
+                      : { labelKey: 'taskList.progress.label' as const })}
+                  />
+                )}
+              </div>
             </div>
+            <TurnRail view={view} scroller={scroller} />
           </div>
-          <TurnRail view={view} />
           <div className="w-full shrink-0">
             <div className="relative mx-auto w-full max-w-[880px] px-5 pb-4 min-[1200px]:px-8">
               {/* 提问 / 计划 / 记忆浮在输入框上方，不占消息流；周围留空处不拦截点击。

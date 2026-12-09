@@ -2635,9 +2635,15 @@ describe('tool calls and undo turn', () => {
 
     await userEvent.hover(first)
     const preview = within(rail).getByRole('group', { name: '第 1 轮' })
+    const list = rail.querySelector('ol')!
+    // 预览浮层必须挂在滚动列表 <ol> 之外，避免撑出横向/纵向滚动条或被裁剪。
+    expect(list.contains(preview)).toBe(false)
+    expect(list.className).toContain('scrollbar-none')
+    expect(preview.textContent).toContain('1 / 2')
     expect(preview.textContent).toContain('改动了 1 个文件')
     expect(preview.textContent).toContain('跑测试')
     expect(preview.textContent).toContain('完成')
+    fireEvent.scroll(list)
     await userEvent.click(within(preview).getByRole('button', { name: '回到这一轮之前' }))
     expect(await dialog('撤销第 1 轮及之后的改动？')).toBeTruthy()
     expect(request).toHaveBeenCalledWith('checkpoint.preview', {
@@ -2646,6 +2652,28 @@ describe('tool calls and undo turn', () => {
     })
     await userEvent.keyboard('{Escape}')
     await userEvent.unhover(first)
+    expect(within(rail).queryByRole('group')).toBeNull()
+
+    // 键盘方向键 / Home / End 切换轮次焦点，Escape 收起预览卡片，失焦自动关闭
+    const second = within(rail).getByRole('button', { name: '跳到第 2 轮：再改一次' })
+    act(() => first.focus())
+    expect(within(rail).getByRole('group', { name: '第 1 轮' })).toBeTruthy()
+    await userEvent.keyboard('{ArrowDown}')
+    expect(document.activeElement).toBe(second)
+    expect(within(rail).getByRole('group', { name: '第 2 轮' })).toBeTruthy()
+    await userEvent.keyboard('{ArrowUp}')
+    expect(document.activeElement).toBe(first)
+    await userEvent.keyboard('{End}')
+    expect(document.activeElement).toBe(second)
+    await userEvent.keyboard('{Home}')
+    expect(document.activeElement).toBe(first)
+    await userEvent.keyboard('{Escape}')
+    expect(within(rail).queryByRole('group')).toBeNull()
+    await userEvent.keyboard('{Escape}')
+    fireEvent.scroll(list)
+    act(() => second.focus())
+    expect(within(rail).getByRole('group', { name: '第 2 轮' })).toBeTruthy()
+    act(() => screen.getByLabelText('输入消息').focus())
     expect(within(rail).queryByRole('group')).toBeNull()
   })
 

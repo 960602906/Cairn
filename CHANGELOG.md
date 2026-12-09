@@ -18,6 +18,8 @@
 
 ### Fixed
 
+- 修复左侧对话导航条（`TurnRail`）悬停时出现横向与纵向滚动条、预览卡片被滚动容器裁剪的问题：将预览浮层移出 `<ol>` 并支持视口边界防裁切与无缝悬停热区，新增当前阅读轮次滚动跟随高亮与 `↑` / `↓` / `Home` / `End` / `Esc` 键盘导航，同时修复 Chromium 下 `scrollbar-width` 覆盖自定义胶囊滚动条的问题。
+  Fixed the conversation `TurnRail` showing horizontal and vertical scrollbars and clipping its hover preview card: moved the preview popover outside `<ol>` with viewport clamping and a seamless hover bridge, added live scroll-spy highlighting for the active turn plus `↑`/`↓`/`Home`/`End`/`Esc` keyboard navigation, and kept `scrollbar-width` from overriding custom WebKit pill scrollbars in Chromium.
 - 修复 Windows 与 Linux 下内嵌终端 `Ctrl+Shift+V` 无法粘贴剪贴板文本的问题。
   Fixed `Ctrl+Shift+V` paste in the embedded terminal on Windows and Linux.
 - 清理渲染层遗留的 1px 描边为 0.5px `border-hairline`，补齐 Prism 冷/暖主题的行高亮与暖调 diff hunk 令牌，并为设置页记忆概览指标卡增加选中态反馈。
