@@ -26,7 +26,12 @@
 import {
   createEndpoint,
   HostForMain,
+  type AgentCreationInput,
   type AgentDefinition,
+  type AgentDetail,
+  type AgentSource,
+  type AgentSummary,
+  type AgentUpdateInput,
   type AskUserRequest,
   type AskUserResponse,
   type FileChangeInput,
@@ -228,6 +233,22 @@ export interface HostSupervisorOptions {
   readonly cancelQuestion?: (sessionId: string, questionId: string) => void
   /** 宿主上报一次模型调用前的上下文快照（M4-04）。 */
   readonly recordSnapshot?: (sessionId: string, snapshot: RunSnapshotInput) => void
+  /**
+   * Agent 管理（`list_agents` / `get_agent` / `create_agent` / `update_agent` / `delete_agent`）。
+   * 内置只读、运行引用检查与校验由实现方负责；省略时报 `run.unsupported`。
+   */
+  readonly agentAdmin?: {
+    list(input: {
+      readonly includeArchived?: boolean | undefined
+      readonly source?: AgentSource | undefined
+      readonly status?: 'draft' | 'published' | undefined
+      readonly query?: string | undefined
+    }): { readonly agents: AgentSummary[] }
+    get(input: { readonly agentId: string; readonly version?: number | undefined }): AgentDetail
+    create(input: AgentCreationInput): AgentDetail
+    update(input: AgentUpdateInput): AgentDetail
+    delete(input: { readonly agentId: string }): Record<string, never>
+  }
   /** 握手与 `host.init` 的总时限，默认 10 秒。 */
   readonly startTimeoutMs?: number
   /** 心跳间隔，默认 5 秒。 */
@@ -641,6 +662,16 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
         if (!options.createChangeSet) throw new RpcError('run.unsupported')
         return options.createChangeSet(sessionId, input)
       })
+
+      const agentAdmin = () => {
+        if (!options.agentAdmin) throw new RpcError('run.unsupported')
+        return options.agentAdmin
+      }
+      endpoint.handle('host.agent.list', (input) => agentAdmin().list(input))
+      endpoint.handle('host.agent.get', (input) => agentAdmin().get(input))
+      endpoint.handle('host.agent.create', (input) => agentAdmin().create(input))
+      endpoint.handle('host.agent.update', (input) => agentAdmin().update(input))
+      endpoint.handle('host.agent.delete', (input) => agentAdmin().delete(input))
 
       endpoint.handle('host.command.start', async (input) => {
         if (!options.startCommand) throw new RpcError('run.unsupported')

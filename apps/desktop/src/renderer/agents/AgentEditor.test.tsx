@@ -319,6 +319,48 @@ describe('AgentEditor sections and actions', () => {
     expect(screen.getByDisplayValue('改了')).toBeDefined()
   })
 
+  it('deletes a custom agent after confirmation and returns to the list', async () => {
+    const onBack = vi.fn()
+    const onChanged = vi.fn()
+    const deleted: string[] = []
+    const store = makeStore({
+      'agent.get': () => mockDetail,
+      'agent.delete': (params) => {
+        deleted.push((params as { agentId: string }).agentId)
+        return {}
+      },
+    })
+    renderEditor(store, { onBack, onChanged })
+    await screen.findByText('测试助手')
+
+    await chooseMoreAction('删除')
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('彻底删除这个 Agent？')).toBeDefined()
+    fireEvent.click(within(dialog).getByRole('button', { name: '删除 Agent' }))
+
+    await waitFor(() => expect(deleted).toEqual(['user.custom']))
+    expect(onChanged).toHaveBeenCalled()
+    expect(onBack).toHaveBeenCalled()
+  })
+
+  it('keeps the editor open when deleting is rejected', async () => {
+    const onBack = vi.fn()
+    const store = makeStore({
+      'agent.get': () => mockDetail,
+      'agent.delete': () => undefined,
+    })
+    renderEditor(store, { onBack })
+    await screen.findByText('测试助手')
+
+    await chooseMoreAction('删除')
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: '删除 Agent' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(onBack).not.toHaveBeenCalled()
+    expect(screen.getByText('测试助手')).toBeDefined()
+  })
+
   it('shows builtin as read-only and duplicates it', async () => {
     const builtin: AgentDetail = {
       ...mockDetail,

@@ -126,7 +126,12 @@ import {
   sandboxExecution,
 } from '@cairn/protocol'
 import { SKILL_PIN_MAX_CHARS } from '@cairn/skills'
-import { createLoadSkillTool, createPathResolver, createStartCommandTool } from '@cairn/tools'
+import {
+  createAgentTools,
+  createLoadSkillTool,
+  createPathResolver,
+  createStartCommandTool,
+} from '@cairn/tools'
 import { createHostApprovalGate } from './approval-gate.js'
 import { createHostQuestionGate } from './question-gate.js'
 import { createHostCheckpoints, type OpenShadowRepo } from './checkpoints.js'
@@ -684,6 +689,18 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
           })),
         ),
       )
+      // Agent 管理工具：只给交互式根运行。委派子运行与无人值守运行不暴露写入口。
+      if (init.mode === 'interactive') {
+        for (const tool of createAgentTools({
+          list: (input) => endpoint.request('host.agent.list', input),
+          get: (input) => endpoint.request('host.agent.get', input),
+          create: (input) => endpoint.request('host.agent.create', input),
+          update: (input) => endpoint.request('host.agent.update', input),
+          delete: (input) => endpoint.request('host.agent.delete', input),
+        })) {
+          registry.register(tool)
+        }
+      }
     }
 
     /** 转交主进程写入记忆（M7-03）：拒绝原因（策略或范围变化）转成工具失败交给模型。 */

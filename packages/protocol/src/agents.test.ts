@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
   AGENT_INSTRUCTIONS_MAX_CHARS,
+  AgentCreationInput,
   AgentDefinition,
   AgentDiffEndpoint,
   AgentDraftFields,
   AgentDraftInput,
+  AgentUpdateInput,
 } from './agents.js'
 
 const fields = {
@@ -101,6 +103,60 @@ describe('AgentDraftInput', () => {
   it('allows an optional id', () => {
     expect(AgentDraftInput.safeParse(fields).success).toBe(true)
     expect(AgentDraftInput.safeParse({ ...fields, id: 'user.x' }).success).toBe(true)
+  })
+})
+
+describe('AgentCreationInput', () => {
+  it('requires only the core fields and defaults the rest in the service', () => {
+    expect(
+      AgentCreationInput.safeParse({
+        name: { 'zh-CN': '审查员' },
+        description: { 'zh-CN': '只读审查' },
+        instructions: 'Review.',
+      }).success,
+    ).toBe(true)
+  })
+
+  it('rejects full-access and over-limit instructions', () => {
+    expect(
+      AgentCreationInput.safeParse({
+        name: { 'zh-CN': '审查员' },
+        description: { 'zh-CN': '只读审查' },
+        instructions: 'Review.',
+        permissions: 'full-access',
+      }).success,
+    ).toBe(false)
+    expect(
+      AgentCreationInput.safeParse({
+        name: { 'zh-CN': '审查员' },
+        description: { 'zh-CN': '只读审查' },
+        instructions: 'x'.repeat(AGENT_INSTRUCTIONS_MAX_CHARS + 1),
+      }).success,
+    ).toBe(false)
+  })
+})
+
+describe('AgentUpdateInput', () => {
+  it('accepts a partial patch and null to clear optional fields', () => {
+    expect(AgentUpdateInput.safeParse({ agentId: 'user.x', instructions: 'Review.' }).success).toBe(
+      true,
+    )
+    expect(
+      AgentUpdateInput.safeParse({
+        agentId: 'user.x',
+        model: null,
+        tags: null,
+        pathPolicy: null,
+        delegationAgentIds: null,
+      }).success,
+    ).toBe(true)
+  })
+
+  it('requires an agent id and rejects full-access', () => {
+    expect(AgentUpdateInput.safeParse({ instructions: 'Review.' }).success).toBe(false)
+    expect(
+      AgentUpdateInput.safeParse({ agentId: 'user.x', permissions: 'full-access' }).success,
+    ).toBe(false)
   })
 })
 

@@ -13,8 +13,10 @@ import {
   BUILTIN_REVIEWER,
   BUILTIN_REVIEWER_ID,
   BUILTIN_TESTER,
+  applyAgentUpdate,
   builtinAgent,
   canonicalAgentId,
+  draftFieldsFromCreation,
   selectSkills,
   skillSelected,
   toolSelected,
@@ -105,7 +107,7 @@ describe('skillSelected and selectSkills', () => {
   })
 })
 
-const baseFields = (): AgentDraftFields => ({
+const baseAgentFields = (): AgentDraftFields => ({
   name: { 'zh-CN': '评审员', 'en-US': 'Reviewer' },
   description: { 'zh-CN': '只读代码评审', 'en-US': 'Read-only review' },
   instructions: 'Review the diff.',
@@ -129,14 +131,14 @@ const context = (overrides: Partial<AgentValidationContext> = {}): AgentValidati
 
 describe('validateAgentDefinition', () => {
   it('accepts a valid definition', () => {
-    const result = validateAgentDefinition(baseFields(), context())
+    const result = validateAgentDefinition(baseAgentFields(), context())
     expect(result).toEqual({ ok: true, errors: [], warnings: [] })
   })
 
   it('requires a name and a description in at least one language', () => {
     const result = validateAgentDefinition(
       {
-        ...baseFields(),
+        ...baseAgentFields(),
         name: {},
         description: { 'zh-CN': '   ' },
       },
@@ -151,7 +153,7 @@ describe('validateAgentDefinition', () => {
 
   it('rejects instructions over the character limit', () => {
     const result = validateAgentDefinition(
-      { ...baseFields(), instructions: 'x'.repeat(AGENT_INSTRUCTIONS_MAX_CHARS + 1) },
+      { ...baseAgentFields(), instructions: 'x'.repeat(AGENT_INSTRUCTIONS_MAX_CHARS + 1) },
       context(),
     )
     expect(result.errors).toContainEqual({ path: 'instructions', code: 'instructions_too_long' })
@@ -160,7 +162,7 @@ describe('validateAgentDefinition', () => {
   it('rejects unknown tools and skills in allow lists', () => {
     const result = validateAgentDefinition(
       {
-        ...baseFields(),
+        ...baseAgentFields(),
         tools: { allow: ['read', 'nope_tool'] },
         skills: { allow: ['review', 'nope_skill'] },
       },
@@ -180,7 +182,7 @@ describe('validateAgentDefinition', () => {
 
   it('accepts a known mcp selector and a known mcp tool', () => {
     const result = validateAgentDefinition(
-      { ...baseFields(), tools: { allow: ['mcp:demo', 'mcp_demo_echo'] } },
+      { ...baseAgentFields(), tools: { allow: ['mcp:demo', 'mcp_demo_echo'] } },
       context(),
     )
     expect(result.ok).toBe(true)
@@ -188,13 +190,16 @@ describe('validateAgentDefinition', () => {
 
   it('requires a primary model when fixed and rejects unknown ones', () => {
     const missing = validateAgentDefinition(
-      { ...baseFields(), model: { mode: 'fixed' } },
+      { ...baseAgentFields(), model: { mode: 'fixed' } },
       context(),
     )
     expect(missing.errors).toContainEqual({ path: 'model.primary', code: 'model_required' })
 
     const unknown = validateAgentDefinition(
-      { ...baseFields(), model: { mode: 'fixed', primary: { providerId: 'other', modelId: 'x' } } },
+      {
+        ...baseAgentFields(),
+        model: { mode: 'fixed', primary: { providerId: 'other', modelId: 'x' } },
+      },
       context(),
     )
     expect(unknown.errors).toContainEqual({ path: 'model.primary', code: 'unknown_model' })
@@ -203,7 +208,7 @@ describe('validateAgentDefinition', () => {
   it('accepts a fixed primary model that exists', () => {
     const result = validateAgentDefinition(
       {
-        ...baseFields(),
+        ...baseAgentFields(),
         model: { mode: 'fixed', primary: { providerId: 'openai', modelId: 'gpt' } },
       },
       context(),
@@ -214,7 +219,7 @@ describe('validateAgentDefinition', () => {
   it('only warns about unknown deny selectors, fallbacks, auxiliary models and memory writes', () => {
     const result = validateAgentDefinition(
       {
-        ...baseFields(),
+        ...baseAgentFields(),
         tools: { allow: ['read'], deny: ['nope_tool'] },
         skills: { allow: ['*'], pinned: ['nope_skill'] },
         model: {
@@ -239,7 +244,7 @@ describe('validateAgentDefinition', () => {
   it('accepts known deny selectors and known fallback models without warnings', () => {
     const result = validateAgentDefinition(
       {
-        ...baseFields(),
+        ...baseAgentFields(),
         tools: { allow: ['read'], deny: ['write_file', 'mcp:demo'] },
         skills: { allow: ['*'], pinned: ['review'] },
         model: {
@@ -256,7 +261,7 @@ describe('validateAgentDefinition', () => {
   it('requires at least one published target when delegation is enabled', () => {
     const required = validateAgentDefinition(
       {
-        ...baseFields(),
+        ...baseAgentFields(),
         delegation: {
           enabled: true,
           allowedAgents: [],
@@ -277,7 +282,7 @@ describe('validateAgentDefinition', () => {
 
     const unpublished = validateAgentDefinition(
       {
-        ...baseFields(),
+        ...baseAgentFields(),
         delegation: {
           enabled: true,
           allowedAgents: ['user.draft-only'],
@@ -299,7 +304,7 @@ describe('validateAgentDefinition', () => {
 
     const withoutPublishedContext = validateAgentDefinition(
       {
-        ...baseFields(),
+        ...baseAgentFields(),
         delegation: {
           enabled: true,
           allowedAgents: ['user.unknown'],
@@ -423,5 +428,249 @@ describe('builtin agents (M4-11)', () => {
     expect(BUILTIN_TESTER.pathPolicy?.write).toEqual(
       expect.arrayContaining(['**/*.{test,spec}.*', '**/tests/**', '**/e2e/**']),
     )
+  })
+})
+
+const toolBaseFields = (): AgentDraftFields => ({
+  name: { 'zh-CN': '审查员' },
+  description: { 'zh-CN': '只读审查' },
+  instructions: 'Review the change.',
+  model: { mode: 'inherit' },
+  tools: { allow: ['read_file'] },
+  skills: { allow: [] },
+  permissions: 'read-only',
+  limits: {},
+  context: { includeProjectInstructions: true, compaction: 'auto' },
+  memory: { scopes: ['session'], write: 'never' },
+})
+
+describe('agent tool inputs', () => {
+  it('fills creation defaults with the conservative preset', () => {
+    const fields = draftFieldsFromCreation({
+      name: { 'zh-CN': '审查员' },
+      description: { 'zh-CN': '只读审查' },
+      instructions: 'Review the change.',
+    })
+    expect(fields.permissions).toBe('read-only')
+    expect(fields.tools).toEqual({ allow: ['read'] })
+    expect(fields.skills).toEqual({ allow: ['*'] })
+    expect(fields.model).toEqual({ mode: 'inherit' })
+    expect(fields.limits).toEqual({})
+    expect(fields.context).toEqual({ includeProjectInstructions: true, compaction: 'auto' })
+    expect(fields.memory).toEqual({ scopes: ['project'], write: 'propose' })
+    expect(fields.delegation).toBeUndefined()
+  })
+
+  it('keeps explicit creation fields and adds conservative delegation limits', () => {
+    const fields = draftFieldsFromCreation({
+      name: { 'en-US': 'Reviewer' },
+      description: { 'en-US': 'Read-only review' },
+      instructions: 'Review.',
+      tools: { allow: ['read', 'write'], deny: ['run_command'] },
+      skills: { allow: ['tdd'], pinned: ['tdd'] },
+      permissions: 'ask',
+      model: { providerId: 'p', modelId: 'm' },
+      delegationAgentIds: ['builtin.explorer'],
+      pathPolicy: { write: ['tests/**'] },
+      limits: { maxStepsPerTurn: 12 },
+      context: { includeProjectInstructions: false, compaction: 'off' },
+      memory: { scopes: ['project'], write: 'auto' },
+      tags: ['review'],
+    })
+    expect(fields.tools).toEqual({ allow: ['read', 'write'], deny: ['run_command'] })
+    expect(fields.skills).toEqual({ allow: ['tdd'], pinned: ['tdd'] })
+    expect(fields.permissions).toBe('ask')
+    expect(fields.model).toEqual({ mode: 'fixed', primary: { providerId: 'p', modelId: 'm' } })
+    expect(fields.delegation).toMatchObject({
+      enabled: true,
+      allowedAgents: ['builtin.explorer'],
+      maxDepth: 1,
+      maxChildrenPerTurn: 6,
+      maxParallel: 3,
+      childBudgetShare: 0.5,
+      defaultWorkspace: 'auto',
+      mergeReview: 'user',
+    })
+    expect(fields.pathPolicy).toEqual({ write: ['tests/**'] })
+    expect(fields.limits).toEqual({ maxStepsPerTurn: 12 })
+    expect(fields.context).toEqual({ includeProjectInstructions: false, compaction: 'off' })
+    expect(fields.memory).toEqual({ scopes: ['project'], write: 'auto' })
+    expect(fields.tags).toEqual(['review'])
+  })
+
+  it('merges update patches and clears optional fields with null', () => {
+    const base: AgentDraftFields = {
+      ...toolBaseFields(),
+      icon: 'shield',
+      color: 'agent-blue',
+      tags: ['review'],
+      pathPolicy: { write: ['tests/**'] },
+      delegation: {
+        enabled: true,
+        allowedAgents: ['builtin.explorer'],
+        maxDepth: 1,
+        maxChildrenPerTurn: 6,
+        maxParallel: 3,
+        childBudgetShare: 0.5,
+        defaultWorkspace: 'auto',
+        mergeReview: 'user',
+      },
+    }
+    const updated = applyAgentUpdate(base, {
+      agentId: 'user.reviewer',
+      name: { 'en-US': 'Reviewer' },
+      instructions: 'Review carefully.',
+      permissions: 'ask',
+      tools: { allow: ['read', 'write'] },
+      icon: null,
+      color: null,
+      tags: null,
+      pathPolicy: null,
+      delegationAgentIds: null,
+      model: { providerId: 'p', modelId: 'm' },
+    })
+    expect(updated.name).toEqual({ 'zh-CN': '审查员', 'en-US': 'Reviewer' })
+    expect(updated.description).toEqual(base.description)
+    expect(updated.instructions).toBe('Review carefully.')
+    expect(updated.permissions).toBe('ask')
+    expect(updated.tools).toEqual({ allow: ['read', 'write'] })
+    expect(updated.icon).toBeUndefined()
+    expect(updated.color).toBeUndefined()
+    expect(updated.tags).toBeUndefined()
+    expect(updated.pathPolicy).toBeUndefined()
+    expect(updated.delegation).toBeUndefined()
+    expect(updated.model).toEqual({ mode: 'fixed', primary: { providerId: 'p', modelId: 'm' } })
+  })
+
+  it('keeps the rest of an existing delegation policy when only targets change', () => {
+    const base: AgentDraftFields = {
+      ...toolBaseFields(),
+      delegation: {
+        enabled: true,
+        allowedAgents: ['builtin.explorer'],
+        maxDepth: 2,
+        maxChildrenPerTurn: 4,
+        maxParallel: 2,
+        childBudgetShare: 0.3,
+        defaultWorkspace: 'isolated',
+        mergeReview: 'parent-then-user',
+      },
+    }
+    const updated = applyAgentUpdate(base, {
+      agentId: 'user.reviewer',
+      delegationAgentIds: ['builtin.reviewer'],
+    })
+    expect(updated.delegation).toMatchObject({
+      enabled: true,
+      allowedAgents: ['builtin.reviewer'],
+      maxDepth: 2,
+      maxChildrenPerTurn: 4,
+      maxParallel: 2,
+      childBudgetShare: 0.3,
+      defaultWorkspace: 'isolated',
+      mergeReview: 'parent-then-user',
+    })
+  })
+
+  it('leaves untouched fields alone when the patch only names the agent', () => {
+    const base = toolBaseFields()
+    const updated = applyAgentUpdate(base, { agentId: 'user.reviewer' })
+    expect(updated).toEqual(base)
+  })
+
+  it('copies deny and pinned selections and a write-less path policy from the base', () => {
+    const base: AgentDraftFields = {
+      ...toolBaseFields(),
+      tools: { allow: ['read'], deny: ['run_command'] },
+      skills: { allow: ['tdd'], deny: ['legacy'], pinned: ['tdd'] },
+      pathPolicy: {},
+    }
+    const updated = applyAgentUpdate(base, { agentId: 'user.reviewer' })
+    expect(updated.tools).toEqual({ allow: ['read'], deny: ['run_command'] })
+    expect(updated.skills).toEqual({ allow: ['tdd'], deny: ['legacy'], pinned: ['tdd'] })
+    expect(updated.pathPolicy).toEqual({})
+  })
+
+  it('applies every optional patch field and resets the model to inherit', () => {
+    const base = toolBaseFields()
+    const updated = applyAgentUpdate(base, {
+      agentId: 'user.reviewer',
+      description: { 'en-US': 'Updated' },
+      tools: { allow: ['read', 'write'], deny: ['run_command'] },
+      skills: { allow: ['tdd'], deny: ['legacy'], pinned: ['tdd'] },
+      limits: { maxStepsPerTurn: 5 },
+      context: { includeProjectInstructions: false, compaction: 'off' },
+      memory: { scopes: ['global'], write: 'never' },
+      icon: 'sparkles',
+      color: 'agent-blue',
+      tags: ['updated'],
+      pathPolicy: { write: ['src/**'] },
+      model: null,
+      delegationAgentIds: ['builtin.explorer'],
+    })
+    expect(updated.description).toEqual({ 'zh-CN': '只读审查', 'en-US': 'Updated' })
+    expect(updated.tools).toEqual({ allow: ['read', 'write'], deny: ['run_command'] })
+    expect(updated.skills).toEqual({ allow: ['tdd'], deny: ['legacy'], pinned: ['tdd'] })
+    expect(updated.limits).toEqual({ maxStepsPerTurn: 5 })
+    expect(updated.context).toEqual({ includeProjectInstructions: false, compaction: 'off' })
+    expect(updated.memory).toEqual({ scopes: ['global'], write: 'never' })
+    expect(updated.icon).toBe('sparkles')
+    expect(updated.color).toBe('agent-blue')
+    expect(updated.tags).toEqual(['updated'])
+    expect(updated.pathPolicy).toEqual({ write: ['src/**'] })
+    expect(updated.model).toEqual({ mode: 'inherit' })
+    expect(updated.delegation).toMatchObject({
+      enabled: true,
+      allowedAgents: ['builtin.explorer'],
+      maxDepth: 1,
+      maxChildrenPerTurn: 6,
+      maxParallel: 3,
+      childBudgetShare: 0.5,
+    })
+  })
+
+  it('clears delegation with an empty target list and accepts a write-less path policy', () => {
+    const base: AgentDraftFields = {
+      ...toolBaseFields(),
+      delegation: {
+        enabled: true,
+        allowedAgents: ['builtin.explorer'],
+        maxDepth: 1,
+        maxChildrenPerTurn: 6,
+        maxParallel: 3,
+        childBudgetShare: 0.5,
+        defaultWorkspace: 'auto',
+        mergeReview: 'user',
+      },
+    }
+    const updated = applyAgentUpdate(base, {
+      agentId: 'user.reviewer',
+      delegationAgentIds: [],
+      pathPolicy: {},
+    })
+    expect(updated.delegation).toBeUndefined()
+    expect(updated.pathPolicy).toEqual({})
+  })
+
+  it('handles empty delegation targets and optional creation fields without deny lists', () => {
+    const fields = draftFieldsFromCreation({
+      name: { 'en-US': 'A' },
+      description: { 'en-US': 'B' },
+      instructions: 'x',
+      tools: { allow: ['read'] },
+      skills: { allow: ['tdd'], deny: ['legacy'] },
+      delegationAgentIds: [],
+      icon: 'sparkles',
+      color: 'agent-blue',
+      pathPolicy: {},
+      tags: ['t'],
+    })
+    expect(fields.delegation).toBeUndefined()
+    expect(fields.tools).toEqual({ allow: ['read'] })
+    expect(fields.skills).toEqual({ allow: ['tdd'], deny: ['legacy'] })
+    expect(fields.icon).toBe('sparkles')
+    expect(fields.color).toBe('agent-blue')
+    expect(fields.pathPolicy).toEqual({})
+    expect(fields.tags).toEqual(['t'])
   })
 })

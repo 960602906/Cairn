@@ -11,6 +11,7 @@ import {
   type RpcChannel,
   type UnsequencedEvent,
 } from '@cairn/protocol'
+import { BUILTIN_CODER, BUILTIN_CODER_ID } from '@cairn/core'
 import { createMemoryStorage } from '@cairn/storage'
 import { createSessionEventService, type SessionEventService } from './event-service.js'
 import type { HostProcess } from './host-process.js'
@@ -892,6 +893,59 @@ describe('startHost', () => {
     await expect(
       unsupported.endpoint?.request('host.memory.update', updateParams),
     ).rejects.toMatchObject({ code: 'run.unsupported' })
+  })
+
+  it('forwards agent management requests to the agent service', async () => {
+    const host = fakeHost()
+    const detail = {
+      agentId: BUILTIN_CODER_ID,
+      source: 'builtin' as const,
+      archived: false,
+      published: BUILTIN_CODER,
+      validation: { ok: true, errors: [], warnings: [] },
+    }
+    const agentAdmin = {
+      list: vi.fn(() => ({ agents: [] })),
+      get: vi.fn(() => detail),
+      create: vi.fn(() => detail),
+      update: vi.fn(() => detail),
+      delete: vi.fn(() => ({})),
+    }
+    const { supervisor } = setup(host, { agentAdmin })
+    await supervisor.startHost(init)
+
+    await expect(host.endpoint?.request('host.agent.list', { source: 'user' })).resolves.toEqual({
+      agents: [],
+    })
+    expect(agentAdmin.list).toHaveBeenCalledWith({ source: 'user' })
+
+    await expect(
+      host.endpoint?.request('host.agent.get', { agentId: BUILTIN_CODER_ID }),
+    ).resolves.toEqual(detail)
+    expect(agentAdmin.get).toHaveBeenCalledWith({ agentId: BUILTIN_CODER_ID })
+
+    const createdInput = {
+      name: { 'zh-CN': '审查员' },
+      description: { 'zh-CN': '只读审查' },
+      instructions: 'Review.',
+    }
+    await expect(host.endpoint?.request('host.agent.create', createdInput)).resolves.toEqual(detail)
+    expect(agentAdmin.create).toHaveBeenCalledWith(createdInput)
+
+    const updateInput = { agentId: BUILTIN_CODER_ID, instructions: 'Review twice.' }
+    await expect(host.endpoint?.request('host.agent.update', updateInput)).resolves.toEqual(detail)
+    expect(agentAdmin.update).toHaveBeenCalledWith(updateInput)
+
+    await expect(
+      host.endpoint?.request('host.agent.delete', { agentId: BUILTIN_CODER_ID }),
+    ).resolves.toEqual({})
+    expect(agentAdmin.delete).toHaveBeenCalledWith({ agentId: BUILTIN_CODER_ID })
+
+    const unsupported = fakeHost()
+    await setup(unsupported).supervisor.startHost(init)
+    await expect(unsupported.endpoint?.request('host.agent.list', {})).rejects.toMatchObject({
+      code: 'run.unsupported',
+    })
   })
 
   it('forwards host.memory.recall (M10-03)', async () => {

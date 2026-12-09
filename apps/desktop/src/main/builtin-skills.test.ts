@@ -54,5 +54,10 @@ describe('built-in skills resources', () => {
     const mcp = parseSkillMarkdown(readFileSync(path.join(skillsDir, 'add-mcp', 'SKILL.md')))
     expect(mcp.description).toContain('MCP server')
     expect(mcp.body).toContain('# Add MCP')
+    const agents = parseSkillMarkdown(
+      readFileSync(path.join(skillsDir, 'agent-management', 'SKILL.md')),
+    )
+    expect(agents.description).toContain('Create, inspect, edit, or delete')
+    expect(agents.body).toContain('# Agent management')
   })
 })

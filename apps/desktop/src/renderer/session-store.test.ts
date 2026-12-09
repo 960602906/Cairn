@@ -215,6 +215,19 @@ describe('agent actions in session store', () => {
     expect(readRecentAgents({ getItem: () => null } as Pick<Storage, 'getItem'>)).toEqual([])
     expect(readRecentAgents({ getItem: () => '123' } as Pick<Storage, 'getItem'>)).toEqual([])
   })
+
+  it('refreshes agents when agents.changed arrives', async () => {
+    const { api, calls, emitChannel } = fakeApi({
+      'agent.list': () => ({ agents: [] }),
+    })
+    const store = createSessionStore(api)
+    await store.getState().refreshAgents({ includeArchived: true })
+    const before = calls.filter(([method]) => method === 'agent.list').length
+    emitChannel('agents.changed', {})
+    await vi.waitFor(() =>
+      expect(calls.filter(([method]) => method === 'agent.list')).toHaveLength(before + 1),
+    )
+  })
 })
 
 describe('goal actions in session store', () => {

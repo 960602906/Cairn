@@ -23,13 +23,17 @@ import {
   canonicalAgentId,
   isSupersededOfficialAgentId,
   withCoderDelegation,
+  applyAgentUpdate,
+  draftFieldsFromCreation,
   type AgentValidationContext,
 } from '@cairn/core'
 import {
+  AgentCreationInput,
   AgentDefinition,
   AgentDraft,
   AgentDraftFields,
   AgentDraftInput,
+  AgentUpdateInput,
   isAgentDraftRef,
   RpcError,
   type AgentDefinitionRef,
@@ -60,6 +64,7 @@ export const AgentServiceErrorCode = {
   Invalid: 'agent.invalid',
   InUse: 'agent.in_use',
   NoDraft: 'agent.no_draft',
+  VersionConflict: 'agent.version_conflict',
 } as const
 
 export interface AgentServiceOptions {
@@ -100,6 +105,10 @@ export interface AgentCommands {
 }
 
 export interface AgentService extends AgentCommands {
+  /** 模型通过 `create_agent` 创建并立即发布；校验失败时不留下草稿。 */
+  createFromInput(input: AgentCreationInput): AgentDetail
+  /** 模型通过 `update_agent` 合并补丁并发布新版本；内置 Agent 拒绝，版本冲突时抛错。 */
+  updateFromInput(input: AgentUpdateInput): AgentDetail
   /** 本机是否已有该 Agent（含内置）。 */
   agentExists(agentId: string): boolean
   /** 运行引用：已发布版本按 `id@version`，草稿按当前内容哈希。 */
@@ -475,6 +484,47 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
     throw new RpcError(AgentServiceErrorCode.NotFound, { agentId })
   }
 
+  /** 校验失败时抛 `agent.invalid`，附带模型能读懂的字段路径。 */
+  function throwInvalid(validation: AgentValidationResult): never {
+    const first = validation.errors[0]!
+    throw new RpcError(AgentServiceErrorCode.Invalid, {
+      path: first.path,
+      code: first.code,
+      detail: `${first.path || 'definition'}: ${first.code}`,
+    })
+  }
+
+  /** 把当前草稿发布成下一个版本；调用方负责确认存在草稿。 */
+  function publishAgent(agentId: string): AgentDetail {
+    if (builtinAgent(agentId)) {
+      throw new RpcError(AgentServiceErrorCode.Readonly)
+    }
+    const record = recordOf(agentId)
+    const draft = draftOf(agentId)
+    if (!draft) throw new RpcError(AgentServiceErrorCode.NoDraft, { agentId })
+    const validation = validate(draft)
+    if (!validation.ok) throwInvalid(validation)
+    const { id: _id, ...fields } = draft
+    const version = (storage.agents.versions(agentId).at(-1)?.version ?? 0) + 1
+    const at = now()
+    storage.agents.addVersion({
+      agentId,
+      version,
+      definition: {
+        id: agentId,
+        version,
+        source: record.source,
+        status: 'published',
+        ...fields,
+        createdAt: record.createdAt,
+        updatedAt: at,
+        schemaVersion: 1,
+      },
+    })
+    storage.agents.clearDraft(agentId)
+    return detailOf(agentId)
+  }
+
   return {
     agentExists(agentId: string) {
       return builtinAgent(agentId) !== undefined || storage.agents.get(agentId) !== undefined
@@ -515,6 +565,73 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
       return detailOf(agentId, version)
     },
 
+    createFromInput(input) {
+      const parsed = AgentCreationInput.safeParse(input)
+      if (!parsed.success) {
+        const first = parsed.error.issues[0]!
+        throw new RpcError(AgentServiceErrorCode.Invalid, {
+          path: first.path.join('.') || 'definition',
+          code: 'schema',
+          detail: `${first.path.join('.') || 'definition'}: schema`,
+        })
+      }
+      const fields = draftFieldsFromCreation(parsed.data)
+      const validation = validate(fields)
+      if (!validation.ok) throwInvalid(validation)
+      const agentId = saveFields(fields, 'user', undefined)
+      try {
+        return publishAgent(agentId)
+      } catch (error) {
+        // 校验已经通过；发布仍失败时不留半成品草稿。
+        try {
+          storage.agents.remove(agentId)
+        } catch {
+          // 删除草稿失败不覆盖原始错误。
+        }
+        throw error
+      }
+    },
+
+    updateFromInput(input) {
+      const parsed = AgentUpdateInput.safeParse(input)
+      if (!parsed.success) {
+        const first = parsed.error.issues[0]!
+        throw new RpcError(AgentServiceErrorCode.Invalid, {
+          path: first.path.join('.') || 'definition',
+          code: 'schema',
+          detail: `${first.path.join('.') || 'definition'}: schema`,
+        })
+      }
+      const { agentId, expectedVersion } = parsed.data
+      if (builtinAgent(agentId)) {
+        throw new RpcError(AgentServiceErrorCode.Readonly)
+      }
+      const record = recordOf(agentId)
+      const published = publishedOf(agentId)
+      const currentVersion = published?.version ?? 0
+      if (expectedVersion !== undefined && expectedVersion !== currentVersion) {
+        throw new RpcError(AgentServiceErrorCode.VersionConflict, {
+          agentId,
+          expected: expectedVersion,
+          current: currentVersion,
+        })
+      }
+      const base = draftOf(agentId) ?? published
+      if (!base) throw new RpcError(AgentServiceErrorCode.NotFound, { agentId })
+      const baseFields = pickAgentDraftFields(base)
+      const fields = applyAgentUpdate(baseFields, parsed.data)
+      const validation = validate(fields)
+      if (!validation.ok) throwInvalid(validation)
+      if (
+        agentDraftHash(pickAgentDraftFields(fields)) ===
+        agentDraftHash(pickAgentDraftFields(baseFields))
+      ) {
+        return detailOf(agentId)
+      }
+      saveFields(fields, record.source, agentId)
+      return publishAgent(agentId)
+    },
+
     saveDraft({ definition }) {
       const parsed = AgentDraftInput.safeParse(definition)
       if (!parsed.success) {
@@ -530,39 +647,7 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
     },
 
     publish({ agentId }) {
-      if (builtinAgent(agentId)) {
-        throw new RpcError(AgentServiceErrorCode.Readonly)
-      }
-      const record = recordOf(agentId)!
-      const draft = draftOf(agentId)
-      if (!draft) throw new RpcError(AgentServiceErrorCode.NoDraft, { agentId })
-      const validation = validate(draft)
-      if (!validation.ok) {
-        const first = validation.errors[0]!
-        throw new RpcError(AgentServiceErrorCode.Invalid, {
-          path: first.path,
-          code: first.code,
-        })
-      }
-      const { id: _id, ...fields } = draft
-      const version = (storage.agents.versions(agentId).at(-1)?.version ?? 0) + 1
-      const at = now()
-      storage.agents.addVersion({
-        agentId,
-        version,
-        definition: {
-          id: agentId,
-          version,
-          source: record.source,
-          status: 'published',
-          ...fields,
-          createdAt: record.createdAt,
-          updatedAt: at,
-          schemaVersion: 1,
-        },
-      })
-      storage.agents.clearDraft(agentId)
-      return detailOf(agentId)
+      return publishAgent(agentId)
     },
 
     duplicate({ agentId, name }) {

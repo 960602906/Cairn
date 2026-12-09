@@ -819,6 +819,46 @@ describe('agent host', () => {
     expect(registerTools).toHaveBeenLastCalledWith(expect.anything(), init.workspacePath, 'auto')
   })
 
+  it('registers agent management tools only for interactive runs', async () => {
+    const echo: ToolDefinition<object> = {
+      name: 'echo',
+      description: 'Echo',
+      category: 'read',
+      source: { kind: 'builtin' },
+      trust: 'builtin',
+      inputSchema: { type: 'object', properties: {} },
+      execute: () => Promise.resolve({ content: text('') }),
+    }
+    let interactiveRegistry: ToolRegistry | undefined
+    const registerInteractive = (registry: ToolRegistry) => {
+      interactiveRegistry = registry
+      registry.register(echo)
+      return {}
+    }
+    const interactive = setup({ turns: [] }, { registerTools: registerInteractive })
+    await interactive.main.request('host.init', init)
+    expect(interactiveRegistry?.list().map((tool) => tool.name)).toEqual(
+      expect.arrayContaining([
+        'list_agents',
+        'get_agent',
+        'create_agent',
+        'update_agent',
+        'delete_agent',
+      ]),
+    )
+
+    let unattendedRegistry: ToolRegistry | undefined
+    const registerUnattended = (registry: ToolRegistry) => {
+      unattendedRegistry = registry
+      registry.register(echo)
+      return {}
+    }
+    const unattended = setup({ turns: [] }, { registerTools: registerUnattended })
+    await unattended.main.request('host.init', { ...init, mode: 'unattended' })
+    expect(unattendedRegistry?.list().map((tool) => tool.name)).not.toContain('create_agent')
+    expect(unattendedRegistry?.list().map((tool) => tool.name)).not.toContain('delete_agent')
+  })
+
   it('passes the model config from host.init to the runtime factory', async () => {
     const modelConfig = {
       kind: 'anthropic' as const,
