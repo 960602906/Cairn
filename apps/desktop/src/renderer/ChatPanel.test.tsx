@@ -2622,8 +2622,16 @@ describe('tool calls and undo turn', () => {
     const scrolled = vi.fn()
     const target = document.querySelector<HTMLElement>('[data-turn="t1"]')!
     target.scrollIntoView = scrolled
+    // 消息列之外（例如委派面板）也可能有同名的 [data-turn]，跳转必须限定在当前滚动容器内
+    const decoy = document.createElement('div')
+    decoy.dataset['turn'] = 't1'
+    const decoyScrolled = vi.fn()
+    decoy.scrollIntoView = decoyScrolled
+    document.body.prepend(decoy)
     await userEvent.click(first)
     expect(scrolled).toHaveBeenCalled()
+    expect(decoyScrolled).not.toHaveBeenCalled()
+    decoy.remove()
 
     await userEvent.hover(first)
     const preview = within(rail).getByRole('group', { name: '第 1 轮' })
@@ -2665,6 +2673,13 @@ describe('tool calls and undo turn', () => {
     fireEvent.scroll(list)
     act(() => second.focus())
     expect(within(rail).getByRole('group', { name: '第 2 轮' })).toBeTruthy()
+    // 键盘焦点打开的预览不因鼠标移出而关闭；焦点离开导航条后才收起
+    await userEvent.hover(second)
+    await userEvent.unhover(second)
+    expect(within(rail).getByRole('group', { name: '第 2 轮' })).toBeTruthy()
+    // 滚轮浏览导航条时先收起预览，避免卡片停在旧的刻度上
+    fireEvent.wheel(list)
+    expect(within(rail).queryByRole('group')).toBeNull()
     act(() => screen.getByLabelText('输入消息').focus())
     expect(within(rail).queryByRole('group')).toBeNull()
   })

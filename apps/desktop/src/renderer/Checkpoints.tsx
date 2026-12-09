@@ -384,9 +384,10 @@ export function railTurns(view: SessionView): RailTurn[] {
   })
 }
 
-/** 跳到某一轮的用户消息（消息流中带 `data-turn` 的列表项）。 */
-function scrollToTurn(turnId: string) {
-  const target = [...document.querySelectorAll<HTMLElement>('[data-turn]')].find(
+/** 跳到某一轮的用户消息（消息流中带 `data-turn` 的列表项）；优先限定在对话滚动容器内。 */
+function scrollToTurn(turnId: string, container?: HTMLElement | null) {
+  const root: ParentNode = container ?? document
+  const target = [...root.querySelectorAll<HTMLElement>('[data-turn]')].find(
     (el) => el.dataset['turn'] === turnId,
   )
   target?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
@@ -408,15 +409,11 @@ export function activeRailTurnId(
   const scrollerTop = container.getBoundingClientRect().top
   const threshold = Math.max(96, container.clientHeight * 0.35)
   let active: string | undefined
+  // [data-turn] 按消息顺序排列，纵向位置单调递增：越过阈值的条目之后都不再需要读取。
   for (const el of container.querySelectorAll<HTMLElement>('[data-turn]')) {
+    if (el.getBoundingClientRect().top - scrollerTop > threshold) break
     const id = el.dataset['turn']
-    if (
-      id !== undefined &&
-      allowed.has(id) &&
-      el.getBoundingClientRect().top - scrollerTop <= threshold
-    ) {
-      active = id
-    }
+    if (id !== undefined && allowed.has(id)) active = id
   }
   return active ?? turnIds[0]
 }
@@ -436,10 +433,28 @@ export function clampPreviewTop(
   return clamped - navTop
 }
 
+/**
+ * 条目在列表滚动内容中的纵向位置（含列表内边距）。
+ * 列表自身成为 offsetParent 时 `offsetTop` 已经是列表坐标；否则两者相对同一祖先，减去列表的偏移。
+ */
+function itemContentTop(list: HTMLElement, item: HTMLElement): number {
+  return item.offsetParent === list ? item.offsetTop : item.offsetTop - list.offsetTop
+}
+
+/** 焦点是否来自键盘：鼠标点击产生的焦点不应让预览在指针移出后继续保留。 */
+function isKeyboardFocus(el: Element | null): boolean {
+  if (el === null) return false
+  try {
+    return el.matches(':focus-visible')
+  } catch {
+    return false
+  }
+}
+
 /** 在导航条内部滚动到当前轮次刻度，不触发外层容器的 scrollIntoView。 */
 export function keepRailItemVisible(list: HTMLElement, item: HTMLElement): void {
   if (list.clientHeight <= 0) return
-  const top = item.offsetTop
+  const top = itemContentTop(list, item)
   const bottom = top + item.offsetHeight
   if (top < list.scrollTop) list.scrollTop = top
   else if (bottom > list.scrollTop + list.clientHeight) {
@@ -470,17 +485,36 @@ export function TurnRail({
   const navRef = useRef<HTMLElement>(null)
   const listRef = useRef<HTMLOListElement>(null)
   const cardRef = useRef<HTMLDivElement>(null)
+  /** 最近一次交互是否是键盘；键盘打开的预览不随鼠标移出关闭。 */
+  const keyboardInteraction = useRef(false)
+  /** 已经跟随过的当前轮次；只在当前轮次变化时滚动导航条，避免用户手动滚动后被弹回。 */
+  const followedTurn = useRef<string | undefined>(undefined)
 
   const turns = useMemo(() => (view ? railTurns(view) : []), [view])
-  const turnIds = useMemo(() => turns.map((item) => item.turnId), [turns])
+  // 轮次 id 的内容不变时保持引用稳定：流式输出会让 view 每批事件都换新对象，
+  // 否则滚动监听会被反复拆除重装，还会在每个事件批次同步扫描一次全部轮次。
+  const turnKey = useMemo(() => turns.map((item) => item.turnId).join('\u0000'), [turns])
+  const turnIds = useMemo(() => (turnKey === '' ? [] : turnKey.split('\u0000')), [turnKey])
 
   useEffect(() => {
     const el = scroller?.current
     if (!el || turnIds.length < 2) return
     const sync = () => setCurrentTurnId(activeRailTurnId(el, turnIds))
     sync()
-    el.addEventListener('scroll', sync, { passive: true })
-    return () => el.removeEventListener('scroll', sync)
+    // 滚动事件按帧合并，避免每个滚动事件都扫描一遍消息列表。
+    let frame = 0
+    const onScroll = () => {
+      if (frame !== 0) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        sync()
+      })
+    }
+    el.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      el.removeEventListener('scroll', onScroll)
+      if (frame !== 0) cancelAnimationFrame(frame)
+    }
   }, [scroller, turnIds])
 
   const activeTurn =
@@ -488,15 +522,17 @@ export function TurnRail({
 
   useEffect(() => {
     const list = listRef.current
-    const activeIndex = activeTurn === undefined ? -1 : turnIds.indexOf(activeTurn)
-    if (open !== undefined || !list || activeIndex < 0) return
+    if (open !== undefined || activeTurn === undefined || !list) return
+    const activeIndex = turnIds.indexOf(activeTurn)
+    if (activeIndex < 0 || followedTurn.current === activeTurn) return
+    followedTurn.current = activeTurn
     keepRailItemVisible(list, list.children[activeIndex] as HTMLElement)
   }, [activeTurn, open, turnIds])
 
   const measureCenter = (index: number) => {
     const list = listRef.current!
     const item = list.children[index] as HTMLElement
-    return item.offsetTop - list.scrollTop + item.offsetHeight / 2
+    return list.offsetTop + itemContentTop(list, item) - list.scrollTop + item.offsetHeight / 2
   }
 
   const openTurn = (turnId: string, index: number) => {
@@ -507,9 +543,23 @@ export function TurnRail({
   }
 
   useLayoutEffect(() => {
-    if (open === undefined || !navRef.current || !cardRef.current) return
-    const navTop = navRef.current.getBoundingClientRect().top
-    setPreviewTop(clampPreviewTop(rawTop, cardRef.current.offsetHeight, navTop, window.innerHeight))
+    const nav = navRef.current
+    const card = cardRef.current
+    if (open === undefined || !nav || !card) return
+    const place = () =>
+      setPreviewTop(
+        clampPreviewTop(rawTop, card.offsetHeight, nav.getBoundingClientRect().top, innerHeight),
+      )
+    place()
+    // 卡片内容（改动文件数、检查点）或窗口尺寸变化后重新夹取，避免超出视口。
+    const observer =
+      typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => place())
+    observer?.observe(card)
+    window.addEventListener('resize', place)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', place)
+    }
   }, [open, rawTop])
 
   if (!view || turns.length < 2) return null
@@ -527,6 +577,7 @@ export function TurnRail({
   }
 
   const handleKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    keyboardInteraction.current = true
     if (e.key === 'ArrowDown') {
       e.preventDefault()
       focusIndex(index + 1)
@@ -550,14 +601,30 @@ export function TurnRail({
     <nav
       ref={navRef}
       aria-label={t('rail.label')}
-      className="group/rail-nav absolute top-1/2 left-1.5 z-10 -translate-y-1/2"
-      onMouseLeave={() => setOpen(undefined)}
+      className="group/rail-nav absolute top-1/2 left-0 z-10 -translate-y-1/2"
+      onPointerDown={() => {
+        keyboardInteraction.current = false
+      }}
+      onMouseLeave={() => {
+        const focused = document.activeElement
+        // 键盘焦点打开的预览在指针移出后继续保留，直到焦点离开导航条。
+        if (
+          !navRef.current?.contains(focused) ||
+          !(keyboardInteraction.current || isKeyboardFocus(focused))
+        ) {
+          setOpen(undefined)
+        }
+      }}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(undefined)
       }}
     >
       <ol
         ref={listRef}
+        onWheel={() => {
+          // 滚轮浏览导航条时指针下的刻度会变，旧预览已对不上，先收起。
+          if (open !== undefined) setOpen(undefined)
+        }}
         onScroll={() => {
           if (openIndex >= 0) setRawTop(measureCenter(openIndex))
         }}
@@ -578,9 +645,9 @@ export function TurnRail({
                 onKeyDown={(e) => handleKeyDown(e, index)}
                 onClick={() => {
                   setCurrentTurnId(item.turnId)
-                  scrollToTurn(item.turnId)
+                  scrollToTurn(item.turnId, scroller?.current)
                 }}
-                className="group/rail flex h-3 w-7 items-center rounded-full px-1.5 outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                className="group/rail flex h-3 w-7 items-center rounded-full px-1.5 outline-none focus-visible:ring-1 focus-visible:ring-accent focus-visible:ring-inset"
               >
                 <span
                   aria-hidden
