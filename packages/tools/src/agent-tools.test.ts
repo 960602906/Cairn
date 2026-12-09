@@ -193,12 +193,12 @@ describe('agent tools', () => {
       }),
     })
     const detailed = createAgentTools(withDetail)[1]!
-    await expect(
-      detailed.execute({ agentId: 'user.reviewer' }, {} as never),
-    ).rejects.toMatchObject({
-      code: 'agent.invalid',
-      message: expect.stringContaining('Detail: name is required'),
-    })
+    await expect(detailed.execute({ agentId: 'user.reviewer' }, {} as never)).rejects.toMatchObject(
+      {
+        code: 'agent.invalid',
+        message: expect.stringContaining('Detail: name is required'),
+      },
+    )
 
     const passthrough = bridge({
       get: vi.fn(async () => {
@@ -206,7 +206,9 @@ describe('agent tools', () => {
       }),
     })
     const toolError = createAgentTools(passthrough)[1]!
-    await expect(toolError.execute({ agentId: 'user.reviewer' }, {} as never)).rejects.toMatchObject({
+    await expect(
+      toolError.execute({ agentId: 'user.reviewer' }, {} as never),
+    ).rejects.toMatchObject({
       code: ToolErrorCode.ExecutionFailed,
       message: 'bridge exploded',
     })
@@ -224,10 +226,12 @@ describe('agent tools', () => {
       get: vi.fn(() => Promise.reject('plain rejection')),
     })
     const fallback = createAgentTools(nonError)[1]!
-    await expect(fallback.execute({ agentId: 'user.reviewer' }, {} as never)).rejects.toMatchObject({
-      code: ToolErrorCode.ExecutionFailed,
-      message: 'Agent operation failed.',
-    })
+    await expect(fallback.execute({ agentId: 'user.reviewer' }, {} as never)).rejects.toMatchObject(
+      {
+        code: ToolErrorCode.ExecutionFailed,
+        message: 'Agent operation failed.',
+      },
+    )
   })
 
   it('covers empty lists, name fallbacks, draft-only details, and minimal patches', async () => {
