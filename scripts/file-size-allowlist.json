@@ -7,12 +7,6 @@
       "plan": "2026-12 (M11-06)"
     },
     {
-      "path": "packages/core/src/session-view.ts",
-      "lines": 2216,
-      "reason": "类型定义与按事件域的归约拆到 session-view/ 子目录",
-      "plan": "2026-12 (M11-06)"
-    },
-    {
       "path": "apps/desktop/src/main/services/session-manager.ts",
       "lines": 2145,
       "reason": "拆出订阅与推送、投影缓存、会话导出、CRUD、标题生成",
