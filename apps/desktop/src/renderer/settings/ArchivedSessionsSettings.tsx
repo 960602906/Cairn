@@ -85,7 +85,7 @@ export function ArchivedSessionsSettings() {
                 <li
                   key={session.sessionId}
                   className={`flex min-w-0 items-center gap-3 px-5 py-3 ${
-                    index === 0 ? '' : 'border-t border-hair'
+                    index === 0 ? '' : 'border-t-hairline border-hair'
                   }`}
                 >
                   <div className="min-w-0 flex-1">

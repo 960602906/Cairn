@@ -162,7 +162,7 @@ export function MemorySettings() {
   const quickFilter = (target: 'active' | 'pinned' | 'proposed' | 'project') => {
     setTab('library')
     if (target === 'project') {
-      setScopeFilter('project')
+      setScopeFilter((prev) => (prev === 'project' ? 'all' : 'project'))
       setStatusChip(null)
     } else {
       setScopeFilter('all')
@@ -229,22 +229,26 @@ export function MemorySettings() {
           <MetricButton
             value={stats.activeCount}
             label={t('section.memory.overview.active')}
+            active={tab === 'library' && scopeFilter === 'all' && statusChip === 'active'}
             onClick={() => quickFilter('active')}
           />
           <MetricButton
             value={stats.pinnedCount}
             label={t('section.memory.overview.pinned')}
+            active={tab === 'library' && scopeFilter === 'all' && statusChip === 'pinned'}
             onClick={() => quickFilter('pinned')}
           />
           <MetricButton
             value={stats.proposedCount}
             label={t('section.memory.overview.proposed')}
             warnDot={stats.proposedCount > 0}
+            active={tab === 'library' && scopeFilter === 'all' && statusChip === 'proposed'}
             onClick={() => quickFilter('proposed')}
           />
           <MetricButton
             value={stats.projectCount}
             label={t('section.memory.overview.projects')}
+            active={tab === 'library' && scopeFilter === 'project' && statusChip === null}
             onClick={() => quickFilter('project')}
           />
         </div>
@@ -566,18 +570,24 @@ function MetricButton({
   value,
   label,
   warnDot = false,
+  active = false,
   onClick,
 }: {
   readonly value: number
   readonly label: string
   readonly warnDot?: boolean
+  readonly active?: boolean
   readonly onClick: () => void
 }) {
   return (
     <button
       type="button"
+      aria-pressed={active}
       onClick={onClick}
-      className="flex flex-col items-start rounded-item bg-sunk px-2.5 py-2 text-left transition-colors hover:bg-sunk2"
+      className={cn(
+        'flex flex-col items-start rounded-item px-2.5 py-2 text-left transition-colors',
+        active ? 'bg-accent-soft shadow-field-selected' : 'bg-sunk hover:bg-sunk2',
+      )}
     >
       <span className="tabular flex items-center gap-1.5 text-dialog font-semibold leading-tight text-fg">
         {warnDot && <i aria-hidden className="size-[7px] rounded-full bg-warn" />}

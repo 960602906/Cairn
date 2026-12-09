@@ -287,7 +287,7 @@ export function useMentionMenu({
           )
         })
       )}
-      <p className="mt-1 border-t border-hair px-2 pt-1.5 text-micro text-faint">
+      <p className="mt-1 border-t-hairline border-hair px-2 pt-1.5 text-micro text-faint">
         {current?.truncated === true ? t('composer.mention.truncated') : t('composer.mention.hint')}
       </p>
     </div>

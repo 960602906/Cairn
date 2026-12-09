@@ -182,7 +182,7 @@ function MemoryProposalCard({
     <FloatCard
       as="article"
       aria-label={t('memory.title')}
-      className="border border-dashed border-hair2"
+      className="border-hairline border-dashed border-hair2"
     >
       <header className="flex items-center gap-2">
         <MemorySpine scope={proposals[0]!.scope} className="h-3.5 w-[2px]" />

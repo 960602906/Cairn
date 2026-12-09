@@ -318,7 +318,7 @@ export function AgentPicker({
         align="start"
         side="top"
         sideOffset={8}
-        className="flex w-80 max-h-[var(--radix-popper-available-height)] flex-col overflow-hidden rounded-card border border-hair bg-raise p-1.5 text-ui shadow-2"
+        className="flex w-80 max-h-[var(--radix-popper-available-height)] flex-col overflow-hidden rounded-card border-hairline border-hair bg-raise p-1.5 text-ui shadow-2"
         onOpenAutoFocus={(event) => {
           event.preventDefault()
           search.current?.focus()
@@ -469,7 +469,7 @@ export function AgentPicker({
                 {index === agentOptions.length && teamOptions.length > 0 && (
                   <li
                     role="presentation"
-                    className="mt-1 border-t border-hair px-2 pb-0.5 pt-1.5 text-micro font-medium text-faint"
+                    className="mt-1 border-t-hairline border-hair px-2 pb-0.5 pt-1.5 text-micro font-medium text-faint"
                   >
                     {t('composer.team.section')}
                   </li>
@@ -519,7 +519,7 @@ export function AgentPicker({
           </p>
         )}
         {(onManage !== undefined || onManageTeams !== undefined) && (
-          <div className="mt-1 flex shrink-0 gap-1 border-t border-hair pt-1">
+          <div className="mt-1 flex shrink-0 gap-1 border-t-hairline border-hair pt-1">
             {onManage !== undefined && (
               <button
                 type="button"

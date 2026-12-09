@@ -898,7 +898,7 @@ export function ProviderEditor({
           }
         }}
       >
-        <header className="flex shrink-0 items-start gap-3 border-b border-hair px-6 pt-5 pb-4">
+        <header className="flex shrink-0 items-start gap-3 border-b-hairline border-hair px-6 pt-5 pb-4">
           <Logo
             name={draft.displayName || '?'}
             kind={draft.kind}
@@ -1051,7 +1051,7 @@ export function ProviderEditor({
                 />
               </div>
               {(keyReady || !keyOnly) && (
-                <div className="border-t border-hair pt-3">
+                <div className="border-t-hairline border-hair pt-3">
                   <TestBar
                     outcomes={result}
                     testing={testing}
@@ -1221,7 +1221,7 @@ export function ProviderEditor({
             </div>
           </section>
 
-          <div className="mt-6 border-t border-hair pt-4">
+          <div className="mt-6 border-t-hairline border-hair pt-4">
             <button
               type="button"
               aria-expanded={advanced}
@@ -1268,7 +1268,7 @@ export function ProviderEditor({
           </div>
         </div>
 
-        <footer className="flex shrink-0 items-center justify-end gap-2 border-t border-hair px-6 py-3">
+        <footer className="flex shrink-0 items-center justify-end gap-2 border-t-hairline border-hair px-6 py-3">
           {saveError !== undefined && (
             <p role="alert" className="mr-auto min-w-0 text-note text-danger">
               {t(`providers.saveError.${saveError}`)}

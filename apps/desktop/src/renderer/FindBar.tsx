@@ -148,7 +148,7 @@ export function FindBar({
   return (
     <div
       role="search"
-      className="absolute top-2.5 right-3 z-20 flex h-9 items-center gap-1 rounded-item border border-hair bg-raise px-2 shadow-2"
+      className="absolute top-2.5 right-3 z-20 flex h-9 items-center gap-1 rounded-item border-hairline border-hair bg-raise px-2 shadow-2"
     >
       <Search aria-hidden className="ml-0.5 size-3.5 shrink-0 text-muted" />
       <input

@@ -287,7 +287,7 @@ export function ScheduledTaskDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-[560px] gap-0 p-0">
-        <div className="flex items-start justify-between gap-4 border-b border-hair px-5 py-4">
+        <div className="flex items-start justify-between gap-4 border-b-hairline border-hair px-5 py-4">
           <div className="min-w-0">
             <DialogTitle className="text-ui font-semibold text-fg">
               {task === undefined
@@ -359,7 +359,7 @@ export function ScheduledTaskDialog({
             </div>
           </section>
 
-          <section className="flex flex-col gap-3 border-t border-hair pt-4">
+          <section className="flex flex-col gap-3 border-t-hairline border-hair pt-4">
             <p className="text-micro font-medium uppercase tracking-wide text-muted">
               {t('scheduled.form.section.schedule')}
             </p>
@@ -483,7 +483,7 @@ export function ScheduledTaskDialog({
             <p className="text-note text-muted">{t('scheduled.form.timezoneHint')}</p>
           </section>
 
-          <section className="flex flex-col gap-3 border-t border-hair pt-4">
+          <section className="flex flex-col gap-3 border-t-hairline border-hair pt-4">
             <p className="text-micro font-medium uppercase tracking-wide text-muted">
               {t('scheduled.form.section.permission')}
             </p>
@@ -514,7 +514,7 @@ export function ScheduledTaskDialog({
             />
             <p className="text-note text-muted">{permissionHint}</p>
             {permissionMode === 'full-access' && (
-              <div className="border-t border-hair pt-3">
+              <div className="border-t-hairline border-hair pt-3">
                 <label className="flex items-start gap-2 text-note text-danger">
                   <Checkbox
                     className="mt-0.5"
@@ -605,7 +605,7 @@ export function ScheduledTaskDialog({
           )}
         </div>
 
-        <DialogFooter className="border-t border-hair px-5 py-3">
+        <DialogFooter className="border-t-hairline border-hair px-5 py-3">
           <Button variant="secondary" onClick={() => onOpenChange(false)} disabled={saving}>
             {t('scheduled.form.cancel')}
           </Button>

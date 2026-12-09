@@ -102,7 +102,7 @@ const MessageImage = memo(function MessageImage({
     <img
       src={src}
       alt={t('message.image')}
-      className="mt-1 max-h-64 max-w-full rounded-item border border-hair"
+      className="mt-1 max-h-64 max-w-full rounded-item border-hairline border-hair"
     />
   )
 })
@@ -114,7 +114,7 @@ const MessageFile = memo(function MessageFile({
   readonly part: Extract<ContentPart, { type: 'file' }>
 }) {
   return (
-    <span className="mr-1 inline-flex max-w-full items-center gap-1.5 rounded-sm border border-hair bg-raise px-2 py-1 align-baseline text-note text-fg2">
+    <span className="mr-1 inline-flex max-w-full items-center gap-1.5 rounded-sm border-hairline border-hair bg-raise px-2 py-1 align-baseline text-note text-fg2">
       <FileText aria-hidden className="size-3.5 shrink-0 text-muted" />
       <span className="min-w-0 truncate">{part.name}</span>
       <span className="shrink-0 text-faint">{formatAttachmentSize(part.size)}</span>

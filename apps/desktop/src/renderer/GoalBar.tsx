@@ -248,7 +248,7 @@ export function GoalBar({
               }
               void saveEdit(false)
             }}
-            className="min-w-0 flex-1 rounded-xs border border-hair bg-sunk px-1.5 py-0.5 text-note text-fg outline-none focus-visible:ring-1 focus-visible:ring-accent"
+            className="min-w-0 flex-1 rounded-xs border-hairline border-hair bg-sunk px-1.5 py-0.5 text-note text-fg outline-none focus-visible:ring-1 focus-visible:ring-accent"
           />
         ) : (
           <button

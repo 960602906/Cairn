@@ -84,7 +84,7 @@ function AttachmentThumbnail({
       src={dataUrl}
       alt=""
       aria-hidden
-      className="size-6 shrink-0 rounded-xs border border-hair object-cover"
+      className="size-6 shrink-0 rounded-xs border-hairline border-hair object-cover"
     />
   )
 }

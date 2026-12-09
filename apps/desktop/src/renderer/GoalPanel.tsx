@@ -388,7 +388,7 @@ function OpenGoal({
                 cancelEdit()
               }
             }}
-            className="mt-1.5 w-full rounded-xs border border-hair bg-sunk px-2 py-1.5 text-ui text-fg outline-none focus-visible:ring-1 focus-visible:ring-accent"
+            className="mt-1.5 w-full rounded-xs border-hairline border-hair bg-sunk px-2 py-1.5 text-ui text-fg outline-none focus-visible:ring-1 focus-visible:ring-accent"
           />
         ) : (
           <p className="mt-1.5 whitespace-pre-wrap break-words text-ui text-fg">{goal.condition}</p>

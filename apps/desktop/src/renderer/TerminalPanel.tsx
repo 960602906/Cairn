@@ -5,9 +5,18 @@
  * 终端以当前用户身份运行，不经过命令沙箱，也不写入会话事件或模型上下文。
  */
 import type { FitAddon } from '@xterm/addon-fit'
-import type { ITheme, Terminal } from '@xterm/xterm'
-import { RotateCcw, SquareTerminal, Trash2, X } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import type { ILink, ITheme, Terminal } from '@xterm/xterm'
+import {
+  ArrowDown,
+  ArrowUp,
+  MessageSquarePlus,
+  RotateCcw,
+  Search,
+  SquareTerminal,
+  Trash2,
+  X,
+} from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   TERMINAL_DIMENSION_MAX,
@@ -16,6 +25,8 @@ import {
   type TerminalInfoReason,
 } from '@cairn/protocol'
 import { getMainApi } from './api.js'
+import { fileRefsInText } from './file-refs.js'
+import { COMPOSER_INSERT_EVENT } from './layout/shortcuts.js'
 import { lastSegment } from './paths.js'
 import type { SessionPanelContext } from './SessionPanels.js'
 import { IconButton, PanelEmpty } from './ui/index.js'
@@ -24,6 +35,7 @@ const RESIZE_DEBOUNCE_MS = 100
 const DEFAULT_COLS = 80
 const DEFAULT_ROWS = 24
 const SCROLLBACK_LINES = 5000
+const MAX_SEARCH_MATCHES = 1000
 
 /** 记录每个会话当前已打开的终端 ID；仅在显式关闭标签或结束终端时关闭 PTY。 */
 const activeTerminals = new Map<string, string>()
@@ -35,6 +47,50 @@ export function closeSessionTerminal(sessionId: string): void {
   const api = getMainApi()
   if (!api) return
   void api.request('terminal.close', { terminalId }).catch(() => undefined)
+}
+
+/** 将终端选区格式化为插入对话输入框的围栏代码块；空白选区返回 undefined。 */
+export function formatTerminalSelectionSnippet(raw: string): string | undefined {
+  const normalized = raw.replace(/\r\n?/g, '\n').trimEnd()
+  if (normalized.trim() === '') return undefined
+  let maxBackticks = 0
+  for (const match of normalized.matchAll(/`+/g)) {
+    if (match[0].length > maxBackticks) maxBackticks = match[0].length
+  }
+  const fence = '`'.repeat(Math.max(3, maxBackticks + 1))
+  return `${fence}\n${normalized}\n${fence}\n`
+}
+
+export interface TerminalSearchMatch {
+  readonly row: number
+  readonly col: number
+  readonly length: number
+}
+
+/** 在 xterm 活动缓冲区中按大小写不敏感查找全部非重叠命中。 */
+export function findTerminalBufferMatches(
+  term: Pick<Terminal, 'buffer'> | null,
+  query: string,
+): readonly TerminalSearchMatch[] {
+  const needle = query.toLocaleLowerCase()
+  if (!term || needle === '') return []
+  const activeBuffer = term.buffer?.active
+  if (!activeBuffer) return []
+  const matches: TerminalSearchMatch[] = []
+  for (let row = 0; row < activeBuffer.length; row += 1) {
+    const line = activeBuffer.getLine(row)?.translateToString(false) ?? ''
+    if (line === '') continue
+    const lower = line.toLocaleLowerCase()
+    let cursor = 0
+    while (cursor <= lower.length - needle.length) {
+      const idx = lower.indexOf(needle, cursor)
+      if (idx === -1) break
+      matches.push({ row, col: idx, length: query.length })
+      if (matches.length >= MAX_SEARCH_MATCHES) return matches
+      cursor = idx + needle.length
+    }
+  }
+  return matches
 }
 
 function clampDimension(value: number, fallback: number): number {
@@ -99,21 +155,71 @@ type TerminalState =
       readonly cwd?: string
     }
 
-export function TerminalPanel({ sessionId, active, onClosePanel }: SessionPanelContext) {
+export function TerminalPanel({
+  sessionId,
+  view,
+  active,
+  onOpenFile,
+  onClosePanel,
+}: SessionPanelContext) {
   const { t } = useTranslation('session')
   const containerRef = useRef<HTMLDivElement>(null)
+  const searchInputRef = useRef<HTMLInputElement>(null)
   const termRef = useRef<Terminal | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
   const terminalIdRef = useRef<string | undefined>(undefined)
   const activeRef = useRef(active)
   activeRef.current = active
+  const onOpenFileRef = useRef(onOpenFile)
+  onOpenFileRef.current = onOpenFile
+  const projectId = view?.info?.projectId
+  const projectIdRef = useRef(projectId)
+  projectIdRef.current = projectId
 
   const [state, setState] = useState<TerminalState>({ kind: 'loading' })
   const [exited, setExited] = useState<TerminalExitEvent | undefined>(undefined)
   const [generation, setGeneration] = useState(0)
+  const [hasSelection, setHasSelection] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchFocusToken, setSearchFocusToken] = useState(0)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [activeMatchIndex, setActiveMatchIndex] = useState(0)
+  const [bufferRevision, setBufferRevision] = useState(0)
+
+  const focusTerminalMatch = useCallback((match: TerminalSearchMatch | undefined) => {
+    const instance = termRef.current
+    if (!instance) return
+    if (!match) {
+      instance.clearSelection()
+      return
+    }
+    instance.select(match.col, match.row, match.length)
+    const offset = Math.max(0, match.row - Math.floor(instance.rows / 2))
+    instance.scrollToLine(offset)
+  }, [])
+
+  const openSearch = useCallback(() => {
+    setSearchOpen(true)
+    setSearchFocusToken((prev) => prev + 1)
+  }, [])
+
+  const closeSearch = useCallback(() => {
+    setSearchOpen(false)
+    setSearchQuery('')
+    setActiveMatchIndex(0)
+    termRef.current?.clearSelection()
+    termRef.current?.focus()
+  }, [])
+
+  const handleSendToChat = useCallback(() => {
+    const snippet = formatTerminalSelectionSnippet(termRef.current?.getSelection() ?? '')
+    if (!snippet) return
+    window.dispatchEvent(new CustomEvent(COMPOSER_INSERT_EVENT, { detail: { text: snippet } }))
+  }, [])
 
   const handleClear = useCallback(() => {
     termRef.current?.clear()
+    setBufferRevision((prev) => prev + 1)
     termRef.current?.focus()
   }, [])
 
@@ -121,6 +227,7 @@ export function TerminalPanel({ sessionId, active, onClosePanel }: SessionPanelC
     closeSessionTerminal(sessionId)
     terminalIdRef.current = undefined
     setExited(undefined)
+    setHasSelection(false)
     setState({ kind: 'loading' })
     setGeneration((prev) => prev + 1)
   }, [sessionId])
@@ -130,6 +237,42 @@ export function TerminalPanel({ sessionId, active, onClosePanel }: SessionPanelC
     terminalIdRef.current = undefined
     onClosePanel?.('terminal')
   }, [onClosePanel, sessionId])
+
+  useEffect(() => {
+    if (!searchOpen) return
+    searchInputRef.current?.focus()
+    searchInputRef.current?.select()
+  }, [searchOpen, searchFocusToken])
+
+  const searchMatches = useMemo(() => {
+    if (!searchOpen || searchQuery.trim() === '') return []
+    void bufferRevision
+    return findTerminalBufferMatches(termRef.current, searchQuery)
+  }, [bufferRevision, searchOpen, searchQuery])
+
+  useEffect(() => {
+    setActiveMatchIndex((current) =>
+      searchMatches.length === 0 ? 0 : Math.min(current, searchMatches.length - 1),
+    )
+  }, [searchMatches.length])
+
+  const handleSearchQueryChange = (value: string) => {
+    setSearchQuery(value)
+    setActiveMatchIndex(0)
+    if (value.trim() === '') {
+      termRef.current?.clearSelection()
+      return
+    }
+    const nextMatches = findTerminalBufferMatches(termRef.current, value)
+    focusTerminalMatch(nextMatches[0])
+  }
+
+  const stepSearchMatch = (delta: 1 | -1) => {
+    if (searchMatches.length === 0) return
+    const nextIndex = (activeMatchIndex + delta + searchMatches.length) % searchMatches.length
+    setActiveMatchIndex(nextIndex)
+    focusTerminalMatch(searchMatches[nextIndex])
+  }
 
   useEffect(() => {
     const api = getMainApi()
@@ -145,9 +288,12 @@ export function TerminalPanel({ sessionId, active, onClosePanel }: SessionPanelC
     let themeObserver: MutationObserver | undefined
     let offData: (() => void) | undefined
     let offExit: (() => void) | undefined
+    let offSelection: { dispose(): void } | undefined
+    let offLinks: { dispose(): void } | undefined
     let term: Terminal | undefined
     let lastCols = 0
     let lastRows = 0
+    const resolvedPathCache = new Map<string, string | null>()
 
     const failTerminal = (message: string) => {
       if (disposed) return
@@ -197,6 +343,7 @@ export function TerminalPanel({ sessionId, active, onClosePanel }: SessionPanelC
     const start = async () => {
       setState({ kind: 'loading' })
       setExited(undefined)
+      setHasSelection(false)
 
       const info = await api.request('terminal.info', {})
       if (disposed) return
@@ -230,6 +377,14 @@ export function TerminalPanel({ sessionId, active, onClosePanel }: SessionPanelC
       instance.attachCustomKeyEventHandler((event) => {
         if (event.type !== 'keydown') return true
         const key = event.key.toLowerCase()
+        const isFind = isMac
+          ? event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && key === 'f'
+          : event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && key === 'f'
+        if (isFind) {
+          event.preventDefault()
+          openSearch()
+          return false
+        }
         const isCopy = isMac
           ? event.metaKey && !event.ctrlKey && !event.altKey && key === 'c'
           : event.ctrlKey && event.shiftKey && !event.metaKey && !event.altKey && key === 'c'
@@ -243,9 +398,79 @@ export function TerminalPanel({ sessionId, active, onClosePanel }: SessionPanelC
           ? event.metaKey && !event.ctrlKey && !event.altKey && key === 'v'
           : event.ctrlKey && event.shiftKey && !event.metaKey && !event.altKey && key === 'v'
         if (isPaste) {
+          if (!isMac) {
+            // Chromium 原生只对 Ctrl+V 派发 paste 事件；Windows/Linux 的 Ctrl+Shift+V 需显式读取剪贴板写入。
+            event.preventDefault()
+            void navigator.clipboard
+              ?.readText?.()
+              .then((clip) => {
+                if (!disposed && clip !== '') instance.paste(clip)
+              })
+              .catch(() => undefined)
+          }
           return false
         }
         return true
+      })
+
+      offSelection = instance.onSelectionChange(() => {
+        if (!disposed) setHasSelection(instance.hasSelection())
+      })
+
+      offLinks = instance.registerLinkProvider({
+        provideLinks(bufferLineNumber, callback) {
+          const currentProjectId = projectIdRef.current
+          if (disposed || !currentProjectId || !onOpenFileRef.current) {
+            callback(undefined)
+            return
+          }
+          const lineText =
+            instance.buffer.active.getLine(bufferLineNumber - 1)?.translateToString(false) ?? ''
+          const refs = fileRefsInText(lineText)
+          if (refs.length === 0) {
+            callback(undefined)
+            return
+          }
+          const uncached = [
+            ...new Set(
+              refs.map((item) => item.ref.path).filter((path) => !resolvedPathCache.has(path)),
+            ),
+          ]
+          const finish = () => {
+            if (disposed) return
+            const links: ILink[] = []
+            for (const { ref, start, end } of refs) {
+              const resolvedPath = resolvedPathCache.get(ref.path)
+              if (!resolvedPath) continue
+              links.push({
+                range: {
+                  start: { x: start + 1, y: bufferLineNumber },
+                  end: { x: end, y: bufferLineNumber },
+                },
+                text: lineText.slice(start, end),
+                activate: () => {
+                  onOpenFileRef.current?.(resolvedPath, ref.line)
+                },
+              })
+            }
+            callback(links.length > 0 ? links : undefined)
+          }
+          if (uncached.length === 0) {
+            finish()
+            return
+          }
+          void api
+            .request('fs.exists', { projectId: currentProjectId, paths: uncached })
+            .then((res) => {
+              for (const candidate of uncached) {
+                resolvedPathCache.set(candidate, res.resolved[candidate] ?? null)
+              }
+              finish()
+            })
+            .catch(() => {
+              if (!disposed) callback(undefined)
+            })
+        },
       })
 
       instance.open(container)
@@ -263,6 +488,12 @@ export function TerminalPanel({ sessionId, active, onClosePanel }: SessionPanelC
       > = []
       let openedId: string | undefined
 
+      const writeChunk = (chunk: string) => {
+        instance.write(chunk, () => {
+          if (!disposed) setBufferRevision((prev) => prev + 1)
+        })
+      }
+
       const handleExit = (ev: TerminalExitEvent) => {
         if (ev.terminalId !== openedId) return
         activeTerminals.delete(sessionId)
@@ -276,7 +507,7 @@ export function TerminalPanel({ sessionId, active, onClosePanel }: SessionPanelC
           return
         }
         if (ev.terminalId === openedId) {
-          instance.write(ev.data)
+          writeChunk(ev.data)
         }
       })
 
@@ -301,11 +532,11 @@ export function TerminalPanel({ sessionId, active, onClosePanel }: SessionPanelC
         activeTerminals.set(sessionId, result.terminalId)
 
         if (result.snapshot !== '') {
-          instance.write(result.snapshot)
+          writeChunk(result.snapshot)
         }
         for (const item of pendingEvents) {
           if (item.kind === 'data') {
-            instance.write(item.data)
+            writeChunk(item.data)
           } else {
             handleExit(item.event)
           }
@@ -354,12 +585,14 @@ export function TerminalPanel({ sessionId, active, onClosePanel }: SessionPanelC
       themeObserver?.disconnect()
       offData?.()
       offExit?.()
+      offSelection?.dispose()
+      offLinks?.dispose()
       term?.dispose()
       termRef.current = null
       fitRef.current = null
       terminalIdRef.current = undefined
     }
-  }, [generation, sessionId, t])
+  }, [generation, openSearch, sessionId, t])
 
   // 切回终端标签或展开侧栏时重新适配尺寸并聚焦
   useEffect(() => {
@@ -393,6 +626,13 @@ export function TerminalPanel({ sessionId, active, onClosePanel }: SessionPanelC
     state.kind === 'ready' || (state.kind === 'error' && state.cwd !== undefined)
       ? state.cwd
       : undefined
+  const trimmedQuery = searchQuery.trim()
+  const searchStatus =
+    trimmedQuery === ''
+      ? ''
+      : searchMatches.length === 0
+        ? t('find.noResults')
+        : t('find.count', { current: activeMatchIndex + 1, total: searchMatches.length })
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-paper">
@@ -412,6 +652,23 @@ export function TerminalPanel({ sessionId, active, onClosePanel }: SessionPanelC
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
+          <IconButton
+            label={t('terminal.sendToChat')}
+            size="icon-sm"
+            disabled={state.kind !== 'ready' || !hasSelection}
+            onClick={handleSendToChat}
+          >
+            <MessageSquarePlus />
+          </IconButton>
+          <IconButton
+            label={t('terminal.search')}
+            size="icon-sm"
+            aria-pressed={searchOpen}
+            disabled={state.kind !== 'ready'}
+            onClick={() => (searchOpen ? closeSearch() : openSearch())}
+          >
+            <Search />
+          </IconButton>
           <IconButton
             label={t('terminal.clear')}
             size="icon-sm"
@@ -453,6 +710,60 @@ export function TerminalPanel({ sessionId, active, onClosePanel }: SessionPanelC
         </div>
       ) : (
         <div className="relative flex min-h-0 flex-1 flex-col bg-term-bg">
+          {searchOpen && state.kind === 'ready' && (
+            <div
+              role="search"
+              className="absolute top-2 right-2 z-20 flex h-8 max-w-[calc(100%-16px)] items-center gap-1 rounded-item border-hairline border-hair2 bg-raise px-2 shadow-2"
+            >
+              <Search aria-hidden className="ml-0.5 size-3.5 shrink-0 text-muted" />
+              <input
+                ref={searchInputRef}
+                aria-label={t('terminal.searchPlaceholder')}
+                placeholder={t('terminal.searchPlaceholder')}
+                className="h-full w-36 min-w-0 bg-transparent text-note text-fg outline-none placeholder:text-faint"
+                value={searchQuery}
+                onChange={(event) => handleSearchQueryChange(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing) return
+                  if (event.key === 'Escape') {
+                    event.preventDefault()
+                    closeSearch()
+                    return
+                  }
+                  if (event.key !== 'Enter') return
+                  event.preventDefault()
+                  stepSearchMatch(event.shiftKey ? -1 : 1)
+                }}
+              />
+              <span
+                aria-live="polite"
+                className="tabular min-w-[38px] shrink-0 text-right text-caption text-muted"
+              >
+                {searchStatus}
+              </span>
+              <IconButton
+                label={t('find.previous')}
+                size="icon-sm"
+                disabled={searchMatches.length === 0}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => stepSearchMatch(-1)}
+              >
+                <ArrowUp />
+              </IconButton>
+              <IconButton
+                label={t('find.next')}
+                size="icon-sm"
+                disabled={searchMatches.length === 0}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => stepSearchMatch(1)}
+              >
+                <ArrowDown />
+              </IconButton>
+              <IconButton label={t('find.close')} size="icon-sm" onClick={closeSearch}>
+                <X />
+              </IconButton>
+            </div>
+          )}
           {state.kind === 'loading' && (
             <div className="px-3 py-2 text-note text-term-dim">{t('terminal.connecting')}</div>
           )}

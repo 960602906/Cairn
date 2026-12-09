@@ -313,7 +313,11 @@ export function Composer({
       const snippet = (event as CustomEvent<{ readonly text?: string }>).detail?.text
       if (!snippet) return
       setText((prev) => {
-        const sep = prev === '' || /\s$/.test(prev) ? '' : ' '
+        if (prev === '') return snippet
+        if (snippet.startsWith('```')) {
+          return prev.endsWith('\n') ? `${prev}${snippet}` : `${prev}\n${snippet}`
+        }
+        const sep = /\s$/.test(prev) ? '' : ' '
         return `${prev}${sep}${snippet}`
       })
       textarea.current?.focus()
@@ -958,7 +962,7 @@ export function Composer({
             void addAttachments(dropped)
           }}
           className={cn(
-            'relative rounded-dialog border border-hair2 bg-raise px-3.5 pt-3 pb-2.5 shadow-2 transition-colors focus-within:border-accent/60',
+            'relative rounded-dialog border-hairline border-hair2 bg-raise px-3.5 pt-3 pb-2.5 shadow-2 transition-colors focus-within:border-accent/60',
             dragging && 'border-accent ring-2 ring-accent/20',
           )}
         >

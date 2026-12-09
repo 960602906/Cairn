@@ -1235,5 +1235,13 @@
   "terminal.reason.unknown": "无法启动内嵌终端。",
   "terminal.error.openFailed": "打开终端失败：{{message}}",
   "terminal.error.writeFailed": "写入终端失败，会话已断开。",
-  "terminal.error.resizeFailed": "调整终端尺寸失败，会话已断开。"
+  "terminal.error.resizeFailed": "调整终端尺寸失败，会话已断开。",
+  "terminal.sendToChat": "发送选区到对话",
+  "terminal.search": "搜索终端输出",
+  "terminal.searchPlaceholder": "搜索终端…",
+  "memory.manage.create": "新建记忆",
+  "memory.manage.createPlaceholder": "记录本会话约定、项目规范或全局偏好…",
+  "memory.manage.createPin": "创建后钉选",
+  "memory.manage.acceptAll": "全部记住（{{count}}）",
+  "memory.manage.createFailed": "未能创建记忆，请重试。"
 }

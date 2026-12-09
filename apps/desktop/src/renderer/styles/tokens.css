@@ -281,6 +281,7 @@
   --code-bg: #f2f5fa;
   --code-head: #e8eef7;
   --gutter-bg: #eef2f8;
+  --line-hl: rgba(37, 99, 235, 0.06);
 }
 
 [data-theme='prism-crystal-dark'] {
@@ -344,6 +345,9 @@
   --code-bg: #f6f2eb;
   --code-head: #ede8df;
   --gutter-bg: #f2ede4;
+  --line-hl: rgba(180, 98, 10, 0.065);
+  --hunk-bg: #f5ede0;
+  --hunk-fg: #8c5319;
 }
 
 [data-theme='prism-warm-dark'] {
@@ -375,4 +379,7 @@
   --code-bg: #11100f;
   --code-head: #191715;
   --gutter-bg: #131210;
+  --line-hl: rgba(235, 164, 82, 0.08);
+  --hunk-bg: rgba(235, 164, 82, 0.1);
+  --hunk-fg: #f0be7a;
 }
