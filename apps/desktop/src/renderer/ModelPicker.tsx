@@ -374,7 +374,7 @@ export function ModelPicker({
         align={align}
         side="top"
         sideOffset={6}
-        className="flex w-[320px] flex-col gap-0 overflow-hidden rounded-card border border-hair bg-raise p-0 shadow-2"
+        className="flex w-[320px] flex-col gap-0 overflow-hidden rounded-card border-hairline border-hair bg-raise p-0 shadow-2"
         onOpenAutoFocus={(event) => {
           event.preventDefault()
           if (showSearch) searchRef.current?.focus()
@@ -389,7 +389,9 @@ export function ModelPicker({
           returnFocus()
         }}
       >
-        <div className={cn('px-2 pt-2', showSearch ? 'border-b border-hair pb-1.5' : 'pb-1')}>
+        <div
+          className={cn('px-2 pt-2', showSearch ? 'border-b-hairline border-hair pb-1.5' : 'pb-1')}
+        >
           <p className="px-1.5 pb-1 text-micro font-medium text-faint">
             {t('composer.model.title')}
           </p>
@@ -471,7 +473,7 @@ export function ModelPicker({
         </div>
 
         {showThinking && (
-          <div className="border-t border-hair px-0 py-1.5">
+          <div className="border-t-hairline border-hair px-0 py-1.5">
             {current.supportsReasoning === true ? (
               <ThinkingIntensitySlider
                 value={level}

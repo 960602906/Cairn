@@ -129,7 +129,7 @@ export function MemoryEntryCard({
       aria-label={entry.content}
       className={cn(
         'group relative rounded-card bg-raise py-3.5 pr-3.5 pl-6 shadow-raise transition-shadow',
-        proposed && 'border border-dashed border-hair2 shadow-none',
+        proposed && 'border-hairline border-dashed border-hair2 shadow-none',
       )}
       style={
         entry.pinned

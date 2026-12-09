@@ -137,7 +137,7 @@ export const Reasoning = memo(function Reasoning({ text }: { readonly text: stri
         />
       </CollapsibleTrigger>
       <CollapsibleContent forceMount aria-hidden={!open} className={cn(!open && 'hidden')}>
-        <div className="mt-1 mb-1.5 ml-[25px] rounded-item border border-hair bg-sunk px-3 py-2 text-ui leading-relaxed whitespace-pre-wrap text-fg2">
+        <div className="mt-1 mb-1.5 ml-[25px] rounded-item border-hairline border-hair bg-sunk px-3 py-2 text-ui leading-relaxed whitespace-pre-wrap text-fg2">
           {body}
         </div>
       </CollapsibleContent>
@@ -293,7 +293,7 @@ export const TurnActivityGroup = memo(function TurnActivityGroup({
             <Reasoning text={step.reasoning} />
           )}
           {step.text !== undefined && step.text.trim() !== '' && (
-            <div className="mb-1.5 ml-[25px] max-w-full rounded-item border border-hair bg-sunk px-3 py-2 text-ui leading-relaxed text-fg2">
+            <div className="mb-1.5 ml-[25px] max-w-full rounded-item border-hairline border-hair bg-sunk px-3 py-2 text-ui leading-relaxed text-fg2">
               <Markdown text={step.text} resolvePaths={resolvePaths} onOpenFile={onOpenFile} />
             </div>
           )}

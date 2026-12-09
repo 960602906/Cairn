@@ -1964,11 +1964,24 @@ describe('ChatPanel', () => {
       window.dispatchEvent(new CustomEvent(COMPOSER_INSERT_EVENT, { detail: { text: 'more' } }))
     })
     expect(input().value).toBe('note more')
+    // 围栏代码块（如从内嵌终端发送选区）在已有非换行文本后另起一行插入
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent(COMPOSER_INSERT_EVENT, { detail: { text: '```\nerr\n```\n' } }),
+      )
+    })
+    expect(input().value).toBe('note more\n```\nerr\n```\n')
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent(COMPOSER_INSERT_EVENT, { detail: { text: '```\nerr2\n```\n' } }),
+      )
+    })
+    expect(input().value).toBe('note more\n```\nerr\n```\n```\nerr2\n```\n')
     // 没有 text 的事件被忽略
     act(() => {
       window.dispatchEvent(new CustomEvent(COMPOSER_INSERT_EVENT, { detail: {} }))
     })
-    expect(input().value).toBe('note more')
+    expect(input().value).toBe('note more\n```\nerr\n```\n```\nerr2\n```\n')
   })
 
   it('inserts a file dropped from the operating system as a workspace-relative mention', async () => {

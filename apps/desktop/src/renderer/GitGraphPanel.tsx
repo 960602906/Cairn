@@ -157,7 +157,7 @@ function AuthorAvatar({
         alt=""
         aria-hidden
         onError={() => setAvatarUrl(undefined)}
-        className="size-4 shrink-0 rounded-full border border-hair object-cover"
+        className="size-4 shrink-0 rounded-full border-hairline border-hair object-cover"
       />
     )
   }
@@ -329,7 +329,7 @@ function RefBadgePill({ badge }: { readonly badge: GitRefBadge }) {
   return (
     <span
       className={cn(
-        'inline-flex max-w-[140px] shrink-0 items-center gap-1 truncate rounded-xs border px-1.5 py-0.5 font-mono text-micro leading-none',
+        'inline-flex max-w-[140px] shrink-0 items-center gap-1 truncate rounded-xs border-hairline px-1.5 py-0.5 font-mono text-micro leading-none',
         badge.current
           ? 'border-git-lane-0 bg-ok-soft font-semibold text-ok'
           : badge.kind === 'tag'

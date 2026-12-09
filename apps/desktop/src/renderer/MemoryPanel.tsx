@@ -1,32 +1,58 @@
 /**
- * 会话信息面板里的“记忆”标签（M7-04）：展示当前会话、当前项目与全局的记忆，支持就地删除。
+ * 会话信息面板里的“记忆”标签（M7-04，M10 补全）：展示当前会话、当前项目与全局的记忆。
  *
- * 数据来自 `memory.list`，删除后重新读取。Agent 下一轮才读取记忆，所以改动在之后的对话里生效；
- * 会话范围的删除会记进本会话事件，聊天里对应的提议卡片一起消失。
+ * - 支持按优先级排序（待确认 → 已钉选 → 重要度 → 命中次数 → 更新时间）；
+ * - 跟随会话记忆事件、轮次结束与标签重新激活自动静默刷新；
+ * - 支持在侧栏直接新建本会话 / 本项目 / 全局记忆（可选立即钉选）与一键全部确认提议。
  */
-import { Brain } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { Brain, Check, Plus } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SessionView } from '@cairn/core'
-import type { MemoryEntry, MemoryScope } from '@cairn/protocol'
+import type { MemoryEntry, MemoryScope, SessionStatus } from '@cairn/protocol'
 import { MemoryEntryCard } from './MemoryEntryCard.js'
 import { useSessionStore } from './store-context.js'
-import { Button, PanelEmpty, PanelSectionTitle } from './ui/index.js'
+import { Button, Checkbox, PanelEmpty, PanelSectionTitle, SegmentedControl } from './ui/index.js'
 
 const SCOPE_ORDER: readonly MemoryScope[] = ['session', 'project', 'global']
+
+/** 按注入与处理优先级排序：待确认置顶，其次已钉选、高重要度、常用与最近更新。 */
+export function sortPanelMemories(list: readonly MemoryEntry[]): MemoryEntry[] {
+  return [...list].sort((a, b) => {
+    if (a.status !== b.status) return a.status === 'proposed' ? -1 : 1
+    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1
+    if (a.importance !== b.importance) return b.importance - a.importance
+    return b.useCount - a.useCount || b.updatedAt - a.updatedAt
+  })
+}
 
 export function MemoryPanel({
   sessionId,
   view,
+  status,
+  active = true,
 }: {
   readonly sessionId: string
   readonly view: SessionView | undefined
+  readonly status?: SessionStatus | undefined
+  readonly active?: boolean | undefined
 }) {
   const { t } = useTranslation('session')
   const listMemories = useSessionStore((s) => s.listMemories)
+  const createMemory = useSessionStore((s) => s.createMemory)
+  const pinMemory = useSessionStore((s) => s.pinMemory)
+  const respondMemory = useSessionStore((s) => s.respondMemory)
   const projectId = view?.info?.projectId
+
   const [entries, setEntries] = useState<readonly MemoryEntry[]>()
   const [failed, setFailed] = useState(false)
+  const [creating, setCreating] = useState(false)
+  const [createScope, setCreateScope] = useState<MemoryScope>('session')
+  const [createContent, setCreateContent] = useState('')
+  const [pinAfterCreate, setPinAfterCreate] = useState(false)
+  const [createBusy, setCreateBusy] = useState(false)
+  const [createError, setCreateError] = useState<string>()
+  const [acceptAllBusy, setAcceptAllBusy] = useState(false)
 
   const load = useCallback(async () => {
     const result = await listMemories()
@@ -48,8 +74,93 @@ export function MemoryPanel({
   useEffect(() => {
     setEntries(undefined)
     setFailed(false)
+    setCreating(false)
+    setCreateScope('session')
+    setCreateError(undefined)
     void load()
   }, [load])
+
+  // 会话内新增/处理记忆提议、轮次从运行切回空闲（后台提取落库）或重新切回记忆标签时静默刷新。
+  const proposalSignature = useMemo(
+    () => (view?.memoryProposals ?? []).map((item) => item.memoryId).join('|'),
+    [view?.memoryProposals],
+  )
+  const prevProposalSignature = useRef(proposalSignature)
+  const prevStatus = useRef(status)
+  const prevActive = useRef(active)
+
+  useEffect(() => {
+    const proposalChanged = prevProposalSignature.current !== proposalSignature
+    const turnFinished = prevStatus.current === 'running' && status !== 'running'
+    const tabActivated = !prevActive.current && active
+    prevProposalSignature.current = proposalSignature
+    prevStatus.current = status
+    prevActive.current = active
+    if ((proposalChanged || turnFinished || tabActivated) && active) {
+      void load()
+    }
+  }, [active, load, proposalSignature, status])
+
+  const sortedEntries = useMemo(() => sortPanelMemories(entries ?? []), [entries])
+  const proposedEntries = useMemo(
+    () => sortedEntries.filter((entry) => entry.status === 'proposed'),
+    [sortedEntries],
+  )
+
+  const scopeOptions = useMemo(() => {
+    const scopes: MemoryScope[] =
+      projectId !== undefined ? ['session', 'project', 'global'] : ['session', 'global']
+    return scopes.map((scope) => ({
+      value: scope,
+      label: t(`memory.scope.${scope}`),
+    }))
+  }, [projectId, t])
+
+  const openCreator = () => {
+    setCreateScope('session')
+    setCreateError(undefined)
+    setCreating(true)
+  }
+
+  const cancelCreator = () => {
+    setCreating(false)
+    setCreateContent('')
+    setPinAfterCreate(false)
+    setCreateError(undefined)
+  }
+
+  const submitCreate = async () => {
+    const content = createContent.trim()
+    setCreateBusy(true)
+    setCreateError(undefined)
+    const saved = await createMemory({
+      scope: createScope,
+      content,
+      ...(createScope === 'session' ? { sessionId } : {}),
+      ...(createScope === 'project' && projectId !== undefined ? { projectId } : {}),
+    })
+    if (saved && pinAfterCreate) {
+      await pinMemory(saved.memoryId, true)
+    }
+    setCreateBusy(false)
+    if (!saved) {
+      setCreateError(t('memory.manage.createFailed'))
+      return
+    }
+    cancelCreator()
+    await load()
+  }
+
+  const handleAcceptAll = async () => {
+    setAcceptAllBusy(true)
+    const results = await Promise.all(
+      proposedEntries.map((entry) => respondMemory(entry.memoryId, 'accept', entry.sessionId)),
+    )
+    setAcceptAllBusy(false)
+    if (results.some(Boolean)) {
+      await load()
+    }
+  }
 
   if (failed) {
     return (
@@ -62,43 +173,120 @@ export function MemoryPanel({
     )
   }
 
-  if (entries !== undefined && entries.length === 0) {
+  const renderCreator = () => (
+    <div className="flex flex-col gap-2.5 rounded-card bg-raise p-3 shadow-raise">
+      <SegmentedControl
+        value={createScope}
+        label={t('memory.manage.create')}
+        options={scopeOptions}
+        onChange={setCreateScope}
+      />
+      <textarea
+        aria-label={t('memory.manage.create')}
+        placeholder={t('memory.manage.createPlaceholder')}
+        value={createContent}
+        onChange={(event) => setCreateContent(event.target.value)}
+        className="min-h-20 w-full resize-y rounded-item bg-sunk px-2.5 py-2 text-ui text-fg shadow-field outline-none placeholder:text-faint focus:shadow-field-focus"
+      />
+      {createError !== undefined && (
+        <p role="alert" className="text-note text-danger">
+          {createError}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <label className="inline-flex cursor-pointer items-center gap-1.5 text-note text-fg2">
+          <Checkbox
+            checked={pinAfterCreate}
+            onChange={(event) => setPinAfterCreate(event.target.checked)}
+          />
+          <span>{t('memory.manage.createPin')}</span>
+        </label>
+        <div className="flex items-center gap-1.5">
+          <Button size="sm" variant="ghost" disabled={createBusy} onClick={cancelCreator}>
+            {t('memory.manage.cancel')}
+          </Button>
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={createBusy || createContent.trim() === ''}
+            onClick={() => void submitCreate()}
+          >
+            {t('memory.manage.save')}
+          </Button>
+        </div>
+      </div>
+    </div>
+  )
+
+  if (entries !== undefined && entries.length === 0 && !creating) {
     return (
-      <PanelEmpty icon={<Brain />} hint={t('memory.manage.emptyHint')}>
-        {t('memory.manage.empty')}
-      </PanelEmpty>
+      <div className="flex h-full flex-col">
+        <div className="flex shrink-0 items-center justify-end border-b-hairline border-hair px-3 py-1.5">
+          <Button size="sm" variant="ghost" onClick={openCreator}>
+            <Plus aria-hidden className="size-3.5" />
+            {t('memory.manage.create')}
+          </Button>
+        </div>
+        <PanelEmpty icon={<Brain />} hint={t('memory.manage.emptyHint')}>
+          {t('memory.manage.empty')}
+        </PanelEmpty>
+      </div>
     )
   }
 
   return (
-    <div className="flex flex-col gap-4 px-4 py-4">
-      {SCOPE_ORDER.map((scope) => {
-        const group = (entries ?? []).filter((entry) => entry.scope === scope)
-        if (group.length === 0) return null
-        return (
-          <section
-            key={scope}
-            aria-label={t(`memory.scope.${scope}`)}
-            className="flex flex-col gap-2"
-          >
-            <PanelSectionTitle title={t(`memory.scope.${scope}`)} count={group.length} />
-            {group.map((entry) => (
-              <MemoryEntryCard
-                key={entry.memoryId}
-                entry={entry}
-                editable
-                sessionId={sessionId}
-                onChanged={() => void load()}
-              />
-            ))}
-          </section>
-        )
-      })}
-      {entries === undefined && (
-        <p role="status" className="px-1 text-ui text-muted">
-          {t('memory.manage.loading')}
-        </p>
-      )}
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b-hairline border-hair px-3 py-1.5">
+        <div className="flex items-center gap-1.5">
+          {proposedEntries.length > 0 && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={acceptAllBusy}
+              onClick={() => void handleAcceptAll()}
+            >
+              <Check aria-hidden className="size-3.5 text-ok" />
+              {t('memory.manage.acceptAll', { count: proposedEntries.length })}
+            </Button>
+          )}
+        </div>
+        {!creating && (
+          <Button size="sm" variant="ghost" onClick={openCreator}>
+            <Plus aria-hidden className="size-3.5" />
+            {t('memory.manage.create')}
+          </Button>
+        )}
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
+        {creating && renderCreator()}
+        {SCOPE_ORDER.map((scope) => {
+          const group = sortedEntries.filter((entry) => entry.scope === scope)
+          if (group.length === 0) return null
+          return (
+            <section
+              key={scope}
+              aria-label={t(`memory.scope.${scope}`)}
+              className="flex flex-col gap-2"
+            >
+              <PanelSectionTitle title={t(`memory.scope.${scope}`)} count={group.length} />
+              {group.map((entry) => (
+                <MemoryEntryCard
+                  key={entry.memoryId}
+                  entry={entry}
+                  editable
+                  sessionId={sessionId}
+                  onChanged={() => void load()}
+                />
+              ))}
+            </section>
+          )
+        })}
+        {entries === undefined && (
+          <p role="status" className="px-1 text-ui text-muted">
+            {t('memory.manage.loading')}
+          </p>
+        )}
+      </div>
     </div>
   )
 }

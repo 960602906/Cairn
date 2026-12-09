@@ -591,7 +591,7 @@ export function ChatPanel({
                 />
               )}
               {summary?.kind === 'scheduled' && (
-                <div className="mx-auto mb-2 flex max-w-[880px] items-start gap-3 rounded-card border border-hair2 bg-raise px-4 py-3 text-note">
+                <div className="mx-auto mb-2 flex max-w-[880px] items-start gap-3 rounded-card border-hairline border-hair2 bg-raise px-4 py-3 text-note">
                   <p className="min-w-0 flex-1 leading-normal text-muted">
                     {t('scheduledSession.notice')}
                   </p>
@@ -611,7 +611,7 @@ export function ChatPanel({
                     aria-label={t('chat.scrollToBottom')}
                     title={t('chat.scrollToBottom')}
                     onClick={() => scrollToBottom(true)}
-                    className="absolute bottom-full left-1/2 z-20 mb-3 flex size-8 -translate-x-1/2 items-center justify-center rounded-full border border-hair2 bg-raise text-fg shadow-2 transition-all hover:bg-hover hover:scale-105 active:scale-95 focus-visible:ring-1 focus-visible:ring-accent"
+                    className="absolute bottom-full left-1/2 z-20 mb-3 flex size-8 -translate-x-1/2 items-center justify-center rounded-full border-hairline border-hair2 bg-raise text-fg shadow-2 transition-all hover:bg-hover hover:scale-105 active:scale-95 focus-visible:ring-1 focus-visible:ring-accent"
                   >
                     <ArrowDown className="size-4 text-muted" />
                     {status === 'running' && (

@@ -206,7 +206,7 @@ export function ModelEditDialog({
         layer="nested"
         className="flex w-[min(440px,calc(100vw-32px))] flex-col gap-0 overflow-hidden p-0"
       >
-        <header className="flex shrink-0 items-start gap-3 border-b border-hair px-5 pt-5 pb-3.5">
+        <header className="flex shrink-0 items-start gap-3 border-b-hairline border-hair px-5 pt-5 pb-3.5">
           <div className="min-w-0 flex-1">
             <DialogTitle className="truncate">{t('providers.model.editTitle')}</DialogTitle>
             <DialogDescription className="mt-0.5 truncate font-mono text-note text-muted [font-variant-ligatures:none]">
@@ -289,7 +289,7 @@ export function ModelEditDialog({
           )}
         </div>
 
-        <footer className="flex shrink-0 items-center justify-end gap-2 border-t border-hair px-5 py-3">
+        <footer className="flex shrink-0 items-center justify-end gap-2 border-t-hairline border-hair px-5 py-3">
           <Button onClick={requestClose}>{tc('action.cancel')}</Button>
           <Button variant="primary" disabled={!canSave} onClick={save}>
             {t('providers.save')}

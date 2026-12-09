@@ -1235,5 +1235,13 @@
   "terminal.reason.unknown": "Unable to start embedded terminal.",
   "terminal.error.openFailed": "Failed to open terminal: {{message}}",
   "terminal.error.writeFailed": "Failed to write to terminal. Session closed.",
-  "terminal.error.resizeFailed": "Failed to resize terminal. Session closed."
+  "terminal.error.resizeFailed": "Failed to resize terminal. Session closed.",
+  "terminal.sendToChat": "Send selection to chat",
+  "terminal.search": "Search terminal output",
+  "terminal.searchPlaceholder": "Find in terminal…",
+  "memory.manage.create": "New memory",
+  "memory.manage.createPlaceholder": "Note a session rule, project convention, or global preference…",
+  "memory.manage.createPin": "Pin immediately",
+  "memory.manage.acceptAll": "Remember all ({{count}})",
+  "memory.manage.createFailed": "Couldn't create memory; try again."
 }

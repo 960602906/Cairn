@@ -139,7 +139,7 @@ export function ScheduledTasksSettings() {
       )}
 
       {loaded && schedule.length > 0 && (
-        <div className="overflow-hidden rounded-card border border-hair bg-raise shadow-raise">
+        <div className="overflow-hidden rounded-card border-hairline border-hair bg-raise shadow-raise">
           {schedule.map((task, index) => {
             const scheduleText =
               task.spec.kind === 'once'
@@ -151,7 +151,7 @@ export function ScheduledTasksSettings() {
                 className={cn(
                   'grid items-center gap-x-4 gap-y-2 px-4 py-3 text-note max-[900px]:grid-cols-1',
                   'grid-cols-[minmax(0,1.4fr)_minmax(0,0.9fr)_minmax(0,0.7fr)_auto_auto]',
-                  index > 0 && 'border-t border-hair',
+                  index > 0 && 'border-t-hairline border-hair',
                   !task.enabled && 'opacity-60',
                 )}
               >

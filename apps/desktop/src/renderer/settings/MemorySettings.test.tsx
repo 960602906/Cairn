@@ -482,6 +482,14 @@ describe('MemorySettings（M7-04）', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '仅看已生效' }))
     expect(screen.queryByText('待确认约定')).toBeNull()
+
+    // 顶部项目指标卡片可点击筛选，再次点击恢复全部并同步 aria-pressed
+    const projMetric = screen.getByRole('button', { name: /覆盖项目/ })
+    expect(projMetric.getAttribute('aria-pressed')).toBe('false')
+    await userEvent.click(projMetric)
+    expect(projMetric.getAttribute('aria-pressed')).toBe('true')
+    await userEvent.click(projMetric)
+    expect(projMetric.getAttribute('aria-pressed')).toBe('false')
   })
 
   it('从策略摘要进入策略页，并可切换自动记忆开关', async () => {

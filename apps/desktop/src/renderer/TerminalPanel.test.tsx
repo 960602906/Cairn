@@ -4,21 +4,58 @@ import userEvent from '@testing-library/user-event'
 import { I18nextProvider } from 'react-i18next'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from '@cairn/i18n'
-import { closeSessionTerminal, TerminalPanel } from './TerminalPanel.js'
+import {
+  closeSessionTerminal,
+  findTerminalBufferMatches,
+  formatTerminalSelectionSnippet,
+  TerminalPanel,
+} from './TerminalPanel.js'
+import { COMPOSER_INSERT_EVENT } from './layout/shortcuts.js'
+import { createSessionView } from '@cairn/core'
 
 const mockTerminalState = vi.hoisted(() => ({
   instances: [] as Array<{
     cols: number
     rows: number
     options: Record<string, unknown>
+    buffer: {
+      active: {
+        length: number
+        getLine: (y: number) => { translateToString: () => string } | undefined
+      }
+    }
+    lines: string[]
     open: ReturnType<typeof vi.fn>
     loadAddon: ReturnType<typeof vi.fn>
     write: ReturnType<typeof vi.fn>
+    paste: ReturnType<typeof vi.fn>
     clear: ReturnType<typeof vi.fn>
     focus: ReturnType<typeof vi.fn>
     dispose: ReturnType<typeof vi.fn>
     hasSelection: ReturnType<typeof vi.fn>
     getSelection: ReturnType<typeof vi.fn>
+    select: ReturnType<typeof vi.fn>
+    clearSelection: ReturnType<typeof vi.fn>
+    scrollToLine: ReturnType<typeof vi.fn>
+    onSelectionChange: ReturnType<typeof vi.fn>
+    emitSelectionChange: () => void
+    registerLinkProvider: ReturnType<typeof vi.fn>
+    linkProvider:
+      | {
+          provideLinks: (
+            bufferLineNumber: number,
+            callback: (
+              links:
+                | Array<{
+                    range: { start: { x: number; y: number }; end: { x: number; y: number } }
+                    text: string
+                    activate: (ev: MouseEvent, text: string) => void
+                  }>
+                | undefined,
+            ) => void,
+          ) => void
+        }
+      | undefined
     attachCustomKeyEventHandler: ReturnType<typeof vi.fn>
     keyHandler: ((ev: KeyboardEvent) => boolean) | undefined
     onData: ReturnType<typeof vi.fn>
@@ -34,16 +71,47 @@ vi.mock('@xterm/xterm', () => {
     cols = 80
     rows = 24
     options: Record<string, unknown>
+    lines: string[] = []
+    buffer = {
+      active: {
+        get length() {
+          return self.lines.length
+        },
+        getLine: (y: number) =>
+          self.lines[y] === undefined ? undefined : { translateToString: () => self.lines[y]! },
+      },
+    }
     keyHandler: ((ev: KeyboardEvent) => boolean) | undefined
+    linkProvider: (typeof mockTerminalState.instances)[number]['linkProvider']
     private dataListener: ((data: string) => void) | undefined
+    private selectionListener: (() => void) | undefined
     open = vi.fn()
     loadAddon = vi.fn()
-    write = vi.fn()
+    write = vi.fn((chunk: string, cb?: () => void) => {
+      cb?.()
+    })
+    paste = vi.fn()
     clear = vi.fn()
     focus = vi.fn()
     dispose = vi.fn()
     hasSelection = vi.fn(() => false)
     getSelection = vi.fn(() => '')
+    select = vi.fn()
+    clearSelection = vi.fn()
+    scrollToLine = vi.fn()
+    onSelectionChange = vi.fn((cb: () => void) => {
+      this.selectionListener = cb
+      return { dispose: vi.fn() }
+    })
+    emitSelectionChange = () => {
+      this.selectionListener?.()
+    }
+    registerLinkProvider = vi.fn(
+      (provider: (typeof mockTerminalState.instances)[number]['linkProvider']) => {
+        this.linkProvider = provider
+        return { dispose: vi.fn() }
+      },
+    )
     attachCustomKeyEventHandler = vi.fn((cb: (ev: KeyboardEvent) => boolean) => {
       this.keyHandler = cb
     })
@@ -56,10 +124,25 @@ vi.mock('@xterm/xterm', () => {
     }
 
     constructor(options: Record<string, unknown> = {}) {
+      // eslint-disable-next-line @typescript-eslint/no-this-alias
+      self = this
       this.options = options
+      this.buffer = {
+        active: {
+          get length() {
+            return (options.__self as MockTerminal).lines.length
+          },
+          getLine: (y: number) => {
+            const line = (options.__self as MockTerminal).lines[y]
+            return line === undefined ? undefined : { translateToString: () => line }
+          },
+        },
+      }
+      options.__self = this
       mockTerminalState.instances.push(this)
     }
   }
+  let self: MockTerminal
   return { Terminal: MockTerminal }
 })
 
@@ -81,6 +164,7 @@ function installMockApi(handlers: {
   write?: (params: unknown) => Promise<unknown>
   resize?: (params: unknown) => Promise<unknown>
   close?: (params: unknown) => Promise<unknown>
+  fsExists?: (params: unknown) => Promise<unknown>
 }) {
   const listeners = new Map<string, Set<(payload: unknown) => void>>()
   const request = vi.fn(async (method: string, params: unknown) => {
@@ -106,6 +190,9 @@ function installMockApi(handlers: {
     }
     if (method === 'terminal.close') {
       return handlers.close ? handlers.close(params) : { ok: true }
+    }
+    if (method === 'fs.exists') {
+      return handlers.fsExists ? handlers.fsExists(params) : { resolved: {} }
     }
     return undefined
   })
@@ -146,19 +233,42 @@ function installMockApi(handlers: {
   return { request, emit }
 }
 
-function renderPanel(props?: { sessionId?: string; active?: boolean; onClosePanel?: () => void }) {
+function renderPanel(props?: {
+  sessionId?: string
+  projectId?: string
+  active?: boolean
+  onOpenFile?: (path: string, line?: number) => void
+  onClosePanel?: () => void
+}) {
   const i18n = createI18n('zh-CN')
+  const view =
+    props?.projectId === undefined
+      ? undefined
+      : {
+          ...createSessionView(props.sessionId ?? 'sess-1'),
+          info: {
+            projectId: props.projectId,
+            projectPath: '/workspace/demo',
+            workspacePath: '/workspace/demo',
+            title: 'Demo',
+            model: undefined,
+            thinkingLevel: undefined,
+            team: undefined,
+            createdAt: 0,
+          },
+        }
   return render(
     <I18nextProvider i18n={i18n}>
       <TerminalPanel
         sessionId={props?.sessionId ?? 'sess-1'}
-        view={undefined}
+        view={view}
         status="idle"
         active={props?.active ?? true}
         selectedPlanId={undefined}
         selectedChangeSetId={undefined}
         selectedRunId={undefined}
         onOpenPanel={vi.fn()}
+        onOpenFile={props?.onOpenFile}
         onClosePanel={props?.onClosePanel}
       />
     </I18nextProvider>,
@@ -246,7 +356,7 @@ describe('TerminalPanel', () => {
 
     const term = mockTerminalState.instances[0]!
     expect((term.options.theme as Record<string, unknown>).background).toBe('#111213')
-    expect(term.write).toHaveBeenCalledWith('previous output\r\n')
+    expect(term.write).toHaveBeenCalledWith('previous output\r\n', expect.any(Function))
 
     // 主题变更触发 MutationObserver 更新主题
     termBg = '#222324'
@@ -257,8 +367,8 @@ describe('TerminalPanel', () => {
 
     emit('terminal.data', { terminalId: 'term-1', data: 'hello world' })
     emit('terminal.data', { terminalId: 'other', data: 'ignored' })
-    expect(term.write).toHaveBeenCalledWith('hello world')
-    expect(term.write).not.toHaveBeenCalledWith('ignored')
+    expect(term.write).toHaveBeenCalledWith('hello world', expect.any(Function))
+    expect(term.write).not.toHaveBeenCalledWith('ignored', expect.any(Function))
 
     term.emitData('ls\r')
     await waitFor(() => {
@@ -295,7 +405,7 @@ describe('TerminalPanel', () => {
 
     const term = mockTerminalState.instances[0]!
     await waitFor(() => {
-      expect(term.write).toHaveBeenCalledWith('early chunk')
+      expect(term.write).toHaveBeenCalledWith('early chunk', expect.any(Function))
     })
     const status = await screen.findByRole('status')
     expect(status.textContent).toContain('9')
@@ -359,6 +469,32 @@ describe('TerminalPanel', () => {
     expect(
       linuxHandler(new KeyboardEvent('keydown', { key: 'v', ctrlKey: true, shiftKey: true })),
     ).toBe(false)
+    // 配置 readText 后 Ctrl+Shift+V 主动读取并调用 instance.paste
+    const readText = vi.fn(async () => 'pasted-linux')
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText, readText },
+    })
+    const pasteEv = new KeyboardEvent('keydown', {
+      key: 'v',
+      ctrlKey: true,
+      shiftKey: true,
+      cancelable: true,
+    })
+    expect(linuxHandler(pasteEv)).toBe(false)
+    expect(pasteEv.defaultPrevented).toBe(true)
+    await waitFor(() => expect(linuxTerm.paste).toHaveBeenCalledWith('pasted-linux'))
+
+    // 空剪贴板或读取拒绝时不调用 paste、不抛错
+    linuxTerm.paste.mockClear()
+    readText.mockResolvedValueOnce('')
+    linuxHandler(new KeyboardEvent('keydown', { key: 'v', ctrlKey: true, shiftKey: true }))
+    await Promise.resolve()
+    expect(linuxTerm.paste).not.toHaveBeenCalled()
+    readText.mockRejectedValueOnce(new Error('denied'))
+    linuxHandler(new KeyboardEvent('keydown', { key: 'v', ctrlKey: true, shiftKey: true }))
+    await Promise.resolve()
+
     expect(linuxHandler(new KeyboardEvent('keydown', { key: 'c', ctrlKey: true }))).toBe(true)
 
     Object.defineProperty(navigator, 'userAgent', {
@@ -846,5 +982,211 @@ describe('TerminalPanel', () => {
     rejectOpen(new Error('late open failure'))
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('formats terminal selection snippets and sends active selection to chat composer', async () => {
+    expect(formatTerminalSelectionSnippet('   \r\n  ')).toBeUndefined()
+    expect(formatTerminalSelectionSnippet('Error: fail\r\n  at a.ts:1\r\n')).toBe(
+      '```\nError: fail\n  at a.ts:1\n```\n',
+    )
+    expect(formatTerminalSelectionSnippet('has ``` fence')).toBe('````\nhas ``` fence\n````\n')
+
+    const user = userEvent.setup()
+    installMockApi({})
+    renderPanel()
+    await screen.findByText('zsh')
+    const term = mockTerminalState.instances[0]!
+
+    const sendBtn = screen.getByRole('button', { name: '发送选区到对话' })
+    expect((sendBtn as HTMLButtonElement).disabled).toBe(true)
+
+    const inserted: string[] = []
+    const onInsert = (ev: Event) => {
+      const text = (ev as CustomEvent<{ text?: string }>).detail?.text
+      if (text) inserted.push(text)
+    }
+    window.addEventListener(COMPOSER_INSERT_EVENT, onInsert)
+
+    term.hasSelection.mockReturnValue(true)
+    term.getSelection.mockReturnValue('FAIL src/app.test.ts\r\n')
+    term.emitSelectionChange()
+    await waitFor(() => expect((sendBtn as HTMLButtonElement).disabled).toBe(false))
+
+    await user.click(sendBtn)
+    expect(inserted).toEqual(['```\nFAIL src/app.test.ts\n```\n'])
+
+    // 选区变为空白字符时不派发事件
+    term.getSelection.mockReturnValue('   ')
+    await user.click(sendBtn)
+    expect(inserted).toHaveLength(1)
+
+    window.removeEventListener(COMPOSER_INSERT_EVENT, onInsert)
+  })
+
+  it('supports in-terminal search via shortcut and toolbar, stepping matches and closing', async () => {
+    expect(findTerminalBufferMatches(null, 'err')).toEqual([])
+    expect(
+      findTerminalBufferMatches(
+        { buffer: {} } as unknown as Parameters<typeof findTerminalBufferMatches>[0],
+        'err',
+      ),
+    ).toEqual([])
+    const hugeLines = Array.from({ length: 600 }, () => 'err err')
+    const capped = findTerminalBufferMatches(
+      {
+        buffer: {
+          active: {
+            length: hugeLines.length,
+            getLine: (y: number) => ({ translateToString: () => hugeLines[y] ?? '' }),
+          },
+        },
+      } as unknown as Parameters<typeof findTerminalBufferMatches>[0],
+      'err',
+    )
+    expect(capped).toHaveLength(1000)
+
+    const user = userEvent.setup()
+    const origUA = navigator.userAgent
+    Object.defineProperty(navigator, 'userAgent', {
+      configurable: true,
+      value: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
+    })
+    installMockApi({})
+    renderPanel()
+    await screen.findByText('zsh')
+    const term = mockTerminalState.instances[0]!
+    term.lines = ['build started', '', 'Error: broken in foo.ts and ERROR again', 'done']
+
+    // ⌘F 打开终端搜索栏并阻止冒泡到会话查找
+    const cmdF = new KeyboardEvent('keydown', { key: 'f', metaKey: true, cancelable: true })
+    expect(term.keyHandler!(cmdF)).toBe(false)
+    expect(cmdF.defaultPrevented).toBe(true)
+
+    const searchInput = await screen.findByRole('textbox', { name: '搜索终端…' })
+    await user.type(searchInput, 'error')
+    expect(screen.getByText('1/2')).toBeTruthy()
+    expect(term.select).toHaveBeenLastCalledWith(0, 2, 5)
+    expect(term.scrollToLine).toHaveBeenCalledWith(0)
+
+    // Enter 下一个、Shift+Enter 上一个，按钮也可前后切换
+    await user.keyboard('{Enter}')
+    expect(screen.getByText('2/2')).toBeTruthy()
+    expect(term.select).toHaveBeenLastCalledWith(28, 2, 5)
+
+    await user.keyboard('{Shift>}{Enter}{/Shift}')
+    expect(screen.getByText('1/2')).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: '下一处' }))
+    expect(screen.getByText('2/2')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: '上一处' }))
+    expect(screen.getByText('1/2')).toBeTruthy()
+
+    // IME 组字期间按键不触发跳转或关闭
+    const composingEnter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
+    Object.defineProperty(composingEnter, 'isComposing', { value: true })
+    searchInput.dispatchEvent(composingEnter)
+    expect(screen.getByText('1/2')).toBeTruthy()
+    const otherKey = new KeyboardEvent('keydown', { key: 'a', bubbles: true })
+    searchInput.dispatchEvent(otherKey)
+
+    // 无匹配与清空查询（无匹配时按 Enter 不报错）
+    await user.clear(searchInput)
+    expect(term.clearSelection).toHaveBeenCalled()
+    await user.type(searchInput, 'nonexistent')
+    expect(screen.getByText('无结果')).toBeTruthy()
+    await user.keyboard('{Enter}')
+
+    // Escape 关闭搜索栏并恢复焦点
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('textbox', { name: '搜索终端…' })).toBeNull()
+    expect(term.focus).toHaveBeenCalled()
+
+    // 工具栏按钮开关搜索栏，且 Linux/Windows 下 Ctrl+F 打开搜索栏
+    await user.click(screen.getByRole('button', { name: '搜索终端输出' }))
+    expect(await screen.findByRole('textbox', { name: '搜索终端…' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: '搜索终端输出' }))
+    expect(screen.queryByRole('textbox', { name: '搜索终端…' })).toBeNull()
+
+    cleanup()
+    Object.defineProperty(navigator, 'userAgent', {
+      configurable: true,
+      value: 'Mozilla/5.0 (X11; Linux x86_64)',
+    })
+    installMockApi({})
+    renderPanel()
+    await screen.findByText('zsh')
+    const linuxTerm = mockTerminalState.instances.at(-1)!
+    const ctrlF = new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, cancelable: true })
+    expect(linuxTerm.keyHandler!(ctrlF)).toBe(false)
+    expect(await screen.findByRole('textbox', { name: '搜索终端…' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: '关闭查找' }))
+    expect(screen.queryByRole('textbox', { name: '搜索终端…' })).toBeNull()
+
+    Object.defineProperty(navigator, 'userAgent', { configurable: true, value: origUA })
+  })
+
+  it('provides clickable workspace file links in terminal output with caching and error resilience', async () => {
+    // 无 projectId 或 onOpenFile 时直接回调 undefined
+    installMockApi({})
+    renderPanel()
+    await screen.findByText('zsh')
+    const plainTerm = mockTerminalState.instances[0]!
+    const noCtxCb = vi.fn()
+    plainTerm.linkProvider!.provideLinks(1, noCtxCb)
+    expect(noCtxCb).toHaveBeenCalledWith(undefined)
+    cleanup()
+
+    let failExists = false
+    const onOpenFile = vi.fn()
+    const { request } = installMockApi({
+      fsExists: async (params) => {
+        if (failExists) throw new Error('fs failed')
+        const paths = (params as { paths: string[] }).paths
+        const resolved: Record<string, string> = {}
+        if (paths.includes('src/foo.ts')) resolved['src/foo.ts'] = 'src/foo.ts'
+        return { resolved }
+      },
+    })
+    const rendered = renderPanel({ projectId: 'proj-1', onOpenFile })
+    await screen.findByText('zsh')
+    const term = mockTerminalState.instances.at(-1)!
+    term.lines = ['plain log line', '  at src/foo.ts:42 and ghost.ts:10']
+
+    // 无文件引用的行同步返回 undefined
+    const emptyCb = vi.fn()
+    term.linkProvider!.provideLinks(1, emptyCb)
+    expect(emptyCb).toHaveBeenCalledWith(undefined)
+
+    // 有文件引用的行通过 fs.exists 解析并激活打开预览标签
+    const linkCb = vi.fn()
+    term.linkProvider!.provideLinks(2, linkCb)
+    await waitFor(() => expect(linkCb).toHaveBeenCalledTimes(1))
+    const links = linkCb.mock.calls[0]![0]
+    expect(links).toHaveLength(1)
+    expect(links[0].text).toBe('src/foo.ts:42')
+    links[0].activate(new MouseEvent('click'), 'src/foo.ts:42')
+    expect(onOpenFile).toHaveBeenCalledWith('src/foo.ts', 42)
+
+    // 再次扫描同一路径命中缓存，不再请求 fs.exists
+    const existsCallsBefore = request.mock.calls.filter((c) => c[0] === 'fs.exists').length
+    const cachedCb = vi.fn()
+    term.linkProvider!.provideLinks(2, cachedCb)
+    expect(cachedCb).toHaveBeenCalledTimes(1)
+    expect(request.mock.calls.filter((c) => c[0] === 'fs.exists').length).toBe(existsCallsBefore)
+
+    // 只有不存在的文件时返回 undefined
+    term.lines.push('only missing.ts:3')
+    const missingCb = vi.fn()
+    term.linkProvider!.provideLinks(3, missingCb)
+    await waitFor(() => expect(missingCb).toHaveBeenCalledWith(undefined))
+
+    // fs.exists 失败时安全回调 undefined
+    failExists = true
+    term.lines.push('check broken.ts:9')
+    const errCb = vi.fn()
+    term.linkProvider!.provideLinks(4, errCb)
+    await waitFor(() => expect(errCb).toHaveBeenCalledWith(undefined))
+
+    rendered.unmount()
   })
 })

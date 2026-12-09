@@ -214,7 +214,7 @@ export function ArtifactViewer({
             <img
               src={content.dataUrl}
               alt={lastSegment(path)}
-              className="max-h-full max-w-full rounded-item border border-hair bg-sunk object-contain"
+              className="max-h-full max-w-full rounded-item border-hairline border-hair bg-sunk object-contain"
             />
           </div>
         )}

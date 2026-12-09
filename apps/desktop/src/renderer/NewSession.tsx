@@ -724,7 +724,7 @@ export function NewSession({
           {settingsLoaded && !hasModel && (
             <div
               role="status"
-              className="mx-auto mt-4 flex max-w-[560px] flex-col items-center gap-2 rounded-card border border-hair2 bg-raise px-4 py-3 text-center"
+              className="mx-auto mt-4 flex max-w-[560px] flex-col items-center gap-2 rounded-card border-hairline border-hair2 bg-raise px-4 py-3 text-center"
             >
               <p className="text-note font-medium text-fg">{t('new.noModel.title')}</p>
               <p className="text-note leading-normal text-muted">{t('new.noModel.hint')}</p>
@@ -806,7 +806,7 @@ export function NewSession({
                   void addAttachments(attached)
                 }}
                 className={cn(
-                  'relative rounded-lg border border-hair2 bg-raise px-4 pt-3.5 pb-2.5 shadow-2 transition-colors focus-within:border-accent/60',
+                  'relative rounded-lg border-hairline border-hair2 bg-raise px-4 pt-3.5 pb-2.5 shadow-2 transition-colors focus-within:border-accent/60',
                   dragging && 'border-accent ring-2 ring-accent/20',
                 )}
               >

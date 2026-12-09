@@ -105,7 +105,7 @@ export function ComposerCommandList({
           )
         })
       )}
-      <p className="mt-1 border-t border-hair px-2 pt-1.5 text-micro text-faint">
+      <p className="mt-1 border-t-hairline border-hair px-2 pt-1.5 text-micro text-faint">
         {t('composer.command.hint')}
       </p>
     </div>

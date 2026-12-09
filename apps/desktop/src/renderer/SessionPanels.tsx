@@ -69,8 +69,8 @@ export interface SessionPanelContext {
   readonly status: SessionStatus
   /** 当前标签是否可见；文件树在后台隐藏时不再重新加载。 */
   readonly active: boolean
-  /** 单击文件时打开预览标签。 */
-  readonly onOpenFile?: ((path: string) => void) | undefined
+  /** 单击文件或终端路径链接时打开预览标签，可选定位到行号。 */
+  readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
   /** 文件树重命名后同步已打开的文件标签。 */
   readonly onFileRenamed?: ((from: string, to: string) => void) | undefined
   /** 文件树删除后关闭受影响的文件标签。 */

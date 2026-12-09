@@ -11,6 +11,17 @@
   Agents can now be managed from chat: the coder gets `list_agents`, `get_agent`, `create_agent`, `update_agent`, and `delete_agent` tools, so the AI can list and inspect definitions, create and publish immediately, apply edits as a new version, and delete unused custom agents. A new built-in `agent-management` skill documents the workflow and safe defaults. Built-in agents remain read-only: the AI can view them but cannot edit or delete them.
 - Agent 编辑器「更多操作」新增删除：自定义 / 导入的 Agent 二次确认后可以彻底删除，成功返回列表；内置 Agent 不显示删除入口，已被运行引用过的 Agent 会保留并提示改用归档。
   The agent editor's More actions menu can now permanently delete custom or imported agents after confirmation and return to the list. Built-in agents have no delete entry, and agents referenced by a run are kept with a prompt to archive instead.
+- 内嵌终端增强：支持终端内搜索（`⌘F` / `Ctrl+F`）、选中输出一键作为代码块发送到当前对话输入框，以及点击工作区相对文件路径（含 `:行号`）直接在右侧打开文件预览标签。
+  Embedded terminal enhancements: in-terminal search (`⌘F` / `Ctrl+F`), one-click "Send selection to chat" as a fenced code block, and clickable workspace file paths (with `:line`) that open directly in a preview tab.
+- 会话侧栏「记忆」面板补齐：按待确认 / 已钉选 / 重要度优先级排序，支持一键全部确认提议、在侧栏就地新建本会话 / 本项目 / 全局记忆（可选立即钉选），并在轮次结束或提议变化时自动静默刷新。
+  The session Memory side panel now sorts by pending proposals, pins, and importance, supports one-click "Remember all", inline creation of session/project/global memories (with optional pinning), and silent auto-refresh after turns and proposal updates.
+
+### Fixed
+
+- 修复 Windows 与 Linux 下内嵌终端 `Ctrl+Shift+V` 无法粘贴剪贴板文本的问题。
+  Fixed `Ctrl+Shift+V` paste in the embedded terminal on Windows and Linux.
+- 清理渲染层遗留的 1px 描边为 0.5px `border-hairline`，补齐 Prism 冷/暖主题的行高亮与暖调 diff hunk 令牌，并为设置页记忆概览指标卡增加选中态反馈。
+  Unified remaining 1px borders across the renderer to 0.5px `border-hairline`, aligned Prism cool/warm theme line-highlight and diff-hunk tokens, and added active-filter feedback to Memory overview metric cards.
 
 ## [0.1.17] - 2026-12-08
 

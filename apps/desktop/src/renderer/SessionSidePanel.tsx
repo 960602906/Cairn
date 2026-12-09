@@ -100,8 +100,8 @@ export function SessionSidePanel({
   readonly onOpenPanel: (panel: SessionPanel, target?: SessionPanelTarget) => void
   /** 点击已打开的标签；保留当前选中项，不重置概览状态。 */
   readonly onActivateTab: (tab: SessionTab) => void
-  /** 文件树里单击文件：追加或激活一个文件标签。 */
-  readonly onOpenFile?: ((path: string) => void) | undefined
+  /** 文件树或终端输出里点击文件路径：追加或激活一个文件标签，可选定位行号。 */
+  readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
   /** 文件树重命名后同步已打开的文件标签。 */
   readonly onFileRenamed?: ((from: string, to: string) => void) | undefined
   /** 文件树删除后关闭受影响的文件标签。 */
