@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 /**
- * 后台命令输出的读取与刷新：收起时不读，展开时读一次，运行中每秒刷新，卸载后停止。
+ * 后台命令输出的订阅：收起时不订阅，展开时订阅一次，卸载时退订；
+ * 输出由 `command.output` 推送写入 store，hook 只负责渲染。
  */
 import { act, cleanup, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
@@ -26,53 +27,58 @@ const output: BackgroundCommandOutput = {
 }
 
 function setup(state: { readonly output?: BackgroundCommandOutput } = {}) {
-  const loadCommandOutput = vi.fn(async () => undefined)
-  const store = createStore<Record<string, unknown>>(() => ({
+  const subscribeCommandOutput = vi.fn(async () => undefined)
+  const unsubscribeCommandOutput = vi.fn()
+  const store = createStore<Record<string, unknown>>((set) => ({
     commandOutputs: state.output === undefined ? {} : { cmd1: state.output },
-    loadCommandOutput,
+    subscribeCommandOutput,
+    unsubscribeCommandOutput,
+    setOutput: (next: BackgroundCommandOutput) => set({ commandOutputs: { cmd1: next } }),
   })) as unknown as SessionStore
   const wrapper = ({ children }: { readonly children: ReactNode }) => (
     <SessionStoreProvider store={store}>{children}</SessionStoreProvider>
   )
-  return { loadCommandOutput, wrapper }
+  return { subscribeCommandOutput, unsubscribeCommandOutput, store, wrapper }
 }
 
 afterEach(() => {
   cleanup()
-  vi.useRealTimers()
 })
 
 describe('useCommandOutput', () => {
-  it('reads nothing while the output is collapsed', () => {
-    const { loadCommandOutput, wrapper } = setup()
+  it('does not subscribe while collapsed', () => {
+    const { subscribeCommandOutput, wrapper } = setup()
     const { result } = renderHook(() => useCommandOutput('cmd1', false, true), { wrapper })
 
     expect(result.current).toBeUndefined()
-    expect(loadCommandOutput).not.toHaveBeenCalled()
+    expect(subscribeCommandOutput).not.toHaveBeenCalled()
   })
 
-  it('reads once for a finished command and does not poll', async () => {
-    vi.useFakeTimers()
-    const { loadCommandOutput, wrapper } = setup({ output })
-    const { result } = renderHook(() => useCommandOutput('cmd1', true, false), { wrapper })
+  it('subscribes once while expanded and unsubscribes on unmount', () => {
+    const { subscribeCommandOutput, unsubscribeCommandOutput, wrapper } = setup({ output })
+    const { result, unmount } = renderHook(() => useCommandOutput('cmd1', true, true), {
+      wrapper,
+    })
 
     expect(result.current).toEqual(output)
-    expect(loadCommandOutput).toHaveBeenCalledTimes(1)
-    await act(() => vi.advanceTimersByTimeAsync(3_000))
-    expect(loadCommandOutput).toHaveBeenCalledTimes(1)
+    expect(subscribeCommandOutput).toHaveBeenCalledTimes(1)
+    unmount()
+    expect(unsubscribeCommandOutput).toHaveBeenCalledWith('cmd1')
   })
 
-  it('polls every second while running and stops after unmount', async () => {
-    vi.useFakeTimers()
-    const { loadCommandOutput, wrapper } = setup({ output })
-    const { unmount } = renderHook(() => useCommandOutput('cmd1', true, true), { wrapper })
-    expect(loadCommandOutput).toHaveBeenCalledTimes(1)
+  it('renders pushed chunks from the store', () => {
+    const { store, wrapper } = setup({ output })
+    const { result } = renderHook(() => useCommandOutput('cmd1', true, true), { wrapper })
 
-    await act(() => vi.advanceTimersByTimeAsync(3_000))
-    expect(loadCommandOutput).toHaveBeenCalledTimes(4)
-
-    unmount()
-    await act(() => vi.advanceTimersByTimeAsync(3_000))
-    expect(loadCommandOutput).toHaveBeenCalledTimes(4)
+    act(() => {
+      const withChunk = {
+        ...output,
+        chunks: [{ stream: 'stdout' as const, text: 'hello\n' }],
+      }
+      ;(
+        store.getState() as unknown as { setOutput(next: BackgroundCommandOutput): void }
+      ).setOutput(withChunk)
+    })
+    expect(result.current?.chunks).toEqual([{ stream: 'stdout', text: 'hello\n' }])
   })
 })

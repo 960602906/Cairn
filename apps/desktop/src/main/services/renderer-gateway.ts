@@ -26,10 +26,13 @@ import {
   RpcError,
   type SkillCatalogEntry,
   type ContentPart,
+  type BackgroundCommandOutput,
+  type CommandOutputPush,
   TerminalErrorCode,
 } from '@cairn/protocol'
 import type { z } from 'zod'
 import { randomUUID } from 'node:crypto'
+import { coalesceDeltas } from './renderer-gateway-deltas.js'
 import type { CredentialCommands } from './credential-store.js'
 import type { SessionEventService } from './event-service.js'
 import type { ScheduleService } from './schedule-service.js'
@@ -173,6 +176,8 @@ export interface CommandCommands {
   readonly output: Handler<'command.output'>
   readonly stop: Handler<'command.stop'>
   readonly subscribe: (listener: (commandId: string) => void) => () => void
+  /** 输出推送（M11-03）：可选，便于只关心生命周期通知的测试替身。 */
+  readonly subscribeOutput?: (listener: (event: CommandOutputPush) => void) => () => void
 }
 
 /** 由供应商服务实现的连接测试与模型列表（M2-10）。 */
@@ -320,50 +325,6 @@ export interface RendererGateway {
   close(): void
 }
 
-/** 合并相邻、属于同一消息（或同一工具输出流）的增量事件，seq 与时间取最后一条。 */
-export function coalesceDeltas(events: readonly EventEnvelope[]): EventEnvelope[] {
-  const out: EventEnvelope[] = []
-  for (const event of events) {
-    const prev = out.at(-1)
-    if (prev && canMerge(prev, event)) {
-      out[out.length - 1] = {
-        ...event,
-        payload: { ...event.payload, text: prev.payload.text + (event as TextDelta).payload.text },
-      } as EventEnvelope
-    } else {
-      out.push(event)
-    }
-  }
-  return out
-}
-
-type TextDelta = EventEnvelope<
-  | 'message.assistant.delta'
-  | 'message.reasoning.delta'
-  | 'tool.output.delta'
-  | 'command.output.delta'
->
-
-function canMerge(prev: EventEnvelope, next: EventEnvelope): prev is TextDelta {
-  if (prev.type !== next.type || prev.runId !== next.runId) return false
-  if (prev.type === 'message.assistant.delta' || prev.type === 'message.reasoning.delta') {
-    return prev.payload.messageId === (next as typeof prev).payload.messageId
-  }
-  if (prev.type === 'tool.output.delta') {
-    const n = next as typeof prev
-    return (
-      prev.payload.toolCallId === n.payload.toolCallId && prev.payload.stream === n.payload.stream
-    )
-  }
-  if (prev.type === 'command.output.delta') {
-    const n = next as typeof prev
-    return (
-      prev.payload.commandId === n.payload.commandId && prev.payload.stream === n.payload.stream
-    )
-  }
-  return false
-}
-
 interface Subscription {
   /** 已发给界面（或已排队）的最大 seq。 */
   cursor: number
@@ -389,12 +350,16 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
   const backgroundCommands = options.backgroundCommands
   const terminals = options.terminals
   const frameMs = options.frameMs ?? DEFAULT_FRAME_MS
+  const commandOutputOffset = (output: BackgroundCommandOutput): number =>
+    output.chunks.reduce((total, chunk) => total + chunk.text.length, 0) + output.omittedChars
   const connections = new Set<{
     deliver: (sessionId: string, events: readonly EventEnvelope[]) => void
     approvalsChanged: (sessionId: string) => void
     questionsChanged: (sessionId: string) => void
     activityChanged: () => void
     commandChanged: (commandId: string) => void
+    commandOutput: (event: CommandOutputPush) => void
+    readonly commandOutputSubs: Set<string>
     terminalEvent: (event: TerminalServiceEvent) => void
     openActivitySession: (sessionId: string) => void
     mcpStatus: (event: z.output<typeof McpStatusEvent>) => void
@@ -423,6 +388,12 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
   const unsubscribeCommands = backgroundCommands.subscribe((commandId) => {
     for (const connection of connections) connection.commandChanged(commandId)
   })
+  const unsubscribeCommandOutput =
+    backgroundCommands.subscribeOutput?.((event) => {
+      for (const connection of connections) {
+        if (connection.commandOutputSubs.has(event.commandId)) connection.commandOutput(event)
+      }
+    }) ?? (() => undefined)
   const unsubscribeTerminals =
     terminals?.subscribe((event) => {
       for (const connection of connections) connection.terminalEvent(event)
@@ -699,6 +670,15 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       endpoint.handle('command.list', (params) => backgroundCommands.list(params))
       endpoint.handle('command.output', (params) => backgroundCommands.output(params))
       endpoint.handle('command.stop', (params) => backgroundCommands.stop(params))
+      endpoint.handle('command.subscribeOutput', async ({ commandId }) => {
+        connection.commandOutputSubs.add(commandId)
+        const output = await backgroundCommands.output({ commandId })
+        return { output, offset: commandOutputOffset(output) }
+      })
+      endpoint.handle('command.unsubscribeOutput', ({ commandId }) => {
+        connection.commandOutputSubs.delete(commandId)
+        return {}
+      })
       endpoint.handle('terminal.info', async () =>
         terminals === undefined
           ? { available: false, reason: 'service_disabled' as const }
@@ -835,6 +815,11 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
           if (closed) return
           endpoint.emit('command.changed', { commandId })
         },
+        commandOutputSubs: new Set<string>(),
+        commandOutput(event: CommandOutputPush) {
+          if (closed) return
+          endpoint.emit('command.output', event)
+        },
         terminalEvent(event: TerminalServiceEvent) {
           if (closed || event.ownerId !== ownerId) return
           if (event.type === 'data') {
@@ -878,6 +863,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
           for (const timer of timers) clearTimeout(timer)
           timers.clear()
           subs.clear()
+          connection.commandOutputSubs.clear()
           endpoint.close()
           connections.delete(connection)
         },
@@ -906,6 +892,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       unsubscribeActivity()
       unsubscribeMcp()
       unsubscribeCommands()
+      unsubscribeCommandOutput()
       unsubscribeTerminals()
       unsubscribeUpdate()
       unsubscribeSchedule()

@@ -1,5 +1,11 @@
 import { randomUUID } from 'node:crypto'
-import type { BackgroundCommand, BackgroundCommandOutput, UnsequencedEvent } from '@cairn/protocol'
+import type {
+  BackgroundCommand,
+  BackgroundCommandOutput,
+  CommandOutputChunk,
+  CommandOutputPush,
+  UnsequencedEvent,
+} from '@cairn/protocol'
 import {
   runCommand,
   selectShell,
@@ -16,6 +22,22 @@ import type { SessionEventService } from './event-service.js'
 const MAX_RUNNING = 8
 const MAX_OUTPUT = 100_000
 const DEFAULT_TIMEOUT_SECONDS = 3_600
+/** 输出推送的合并窗口与大小阈值（M11-03）：避免一条刷屏命令每来一个 chunk 就推一次。 */
+const OUTPUT_FLUSH_MS = 100
+const OUTPUT_FLUSH_CHARS = 8 * 1024
+
+interface ActiveCommand {
+  readonly abort: AbortController
+  done: Promise<void>
+  readonly output: OutputChunkBuffer
+  /** 已写入的绝对字符数，作为下一批推送的 offset。 */
+  written: number
+  /** 尚未推送的输出块。 */
+  pending: CommandOutputChunk[]
+  /** 当前 pending 第一块的绝对 offset。 */
+  pendingOffset: number
+  flushTimer: ReturnType<typeof setTimeout> | undefined
+}
 
 export interface CommandServiceOptions {
   readonly storage: Storage
@@ -40,11 +62,9 @@ export interface CommandSandbox {
 }
 
 export function createCommandService(options: CommandServiceOptions) {
-  const active = new Map<
-    string,
-    { abort: AbortController; done: Promise<void>; output: OutputChunkBuffer }
-  >()
+  const active = new Map<string, ActiveCommand>()
   const listeners = new Set<(commandId: string) => void>()
+  const outputListeners = new Set<(event: CommandOutputPush) => void>()
   const now = options.now ?? Date.now
   let closing = false
   for (const command of options.storage.commands.list()) {
@@ -72,6 +92,45 @@ export function createCommandService(options: CommandServiceOptions) {
       } as UnsequencedEvent,
     ])
   }
+  const emitOutput = (event: CommandOutputPush): void => {
+    for (const listener of outputListeners) {
+      try {
+        listener(event)
+      } catch (error) {
+        options.onError?.(error)
+      }
+    }
+  }
+  const flushOutput = (commandId: string, entry: ActiveCommand, done: boolean): void => {
+    if (entry.flushTimer !== undefined) {
+      clearTimeout(entry.flushTimer)
+      entry.flushTimer = undefined
+    }
+    if (entry.pending.length === 0 && !done) return
+    const chunks = entry.pending
+    const offset = chunks.length === 0 ? entry.written : entry.pendingOffset
+    entry.pending = []
+    emitOutput({ commandId, offset, chunks, done })
+  }
+  const queueOutput = (
+    commandId: string,
+    entry: ActiveCommand,
+    stream: 'stdout' | 'stderr',
+    text: string,
+  ): void => {
+    if (text.length === 0) return
+    if (entry.pending.length === 0) entry.pendingOffset = entry.written
+    entry.pending.push({ stream, text })
+    entry.written += text.length
+    let pendingChars = 0
+    for (const chunk of entry.pending) pendingChars += chunk.text.length
+    if (pendingChars >= OUTPUT_FLUSH_CHARS) {
+      flushOutput(commandId, entry, false)
+      return
+    }
+    entry.flushTimer ??= setTimeout(() => flushOutput(commandId, entry, false), OUTPUT_FLUSH_MS)
+  }
+
   const stop = ({ commandId }: { commandId: string }): BackgroundCommand => {
     const running = active.get(commandId)
     const command = options.storage.commands.get(commandId)
@@ -98,6 +157,10 @@ export function createCommandService(options: CommandServiceOptions) {
     subscribe(listener: (commandId: string) => void) {
       listeners.add(listener)
       return () => listeners.delete(listener)
+    },
+    subscribeOutput(listener: (event: CommandOutputPush) => void) {
+      outputListeners.add(listener)
+      return () => outputListeners.delete(listener)
     },
     async start(input: {
       sessionId: string
@@ -150,6 +213,15 @@ export function createCommandService(options: CommandServiceOptions) {
       options.storage.commands.create(command)
       const abort = new AbortController()
       const output = new OutputChunkBuffer(MAX_OUTPUT)
+      const entry: ActiveCommand = {
+        abort,
+        output,
+        done: Promise.resolve(),
+        written: 0,
+        pending: [],
+        pendingOffset: 0,
+        flushTimer: undefined,
+      }
       /**
        * 输出块只写入缓冲并发布增量事件（界面按帧合并）。不要对每个块调用 `changed`：
        * 那会让界面再请求 `command.list`，输出一旦展开还要整段重读，一条刷屏命令就能把
@@ -157,6 +229,7 @@ export function createCommandService(options: CommandServiceOptions) {
        */
       const write = (stream: 'stdout' | 'stderr') => (text: string) => {
         output.push(stream, text)
+        queueOutput(command.commandId, entry, stream, text)
         try {
           publish(command, 'command.output.delta', { commandId: command.commandId, stream, text })
         } catch (error) {
@@ -191,6 +264,7 @@ export function createCommandService(options: CommandServiceOptions) {
               ? { commandId: command.commandId }
               : { commandId: command.commandId, status, exitCode: result.exitCode },
           )
+          flushOutput(command.commandId, entry, true)
         })
         .catch((error: unknown) => {
           const finished = options.storage.commands.finish(command.commandId, 'failed', null, now())
@@ -203,13 +277,15 @@ export function createCommandService(options: CommandServiceOptions) {
             status: 'failed',
             exitCode: null,
           })
+          flushOutput(command.commandId, entry, true)
           options.onError?.(error)
         })
         .finally(() => {
           active.delete(command.commandId)
           changed(command.commandId)
         })
-      active.set(command.commandId, { abort, done, output })
+      entry.done = done
+      active.set(command.commandId, entry)
       try {
         publish(command, 'command.started', {
           commandId: command.commandId,

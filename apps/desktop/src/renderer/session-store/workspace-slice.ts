@@ -1,4 +1,10 @@
-import type { ChangeSetInfo, ProjectSummary } from '@cairn/protocol'
+import type {
+  BackgroundCommandOutput,
+  ChangeSetInfo,
+  CommandOutputChunk,
+  CommandOutputPush,
+  ProjectSummary,
+} from '@cairn/protocol'
 import { inspectionKey, questionResolution, toError, withoutKey } from './helpers.js'
 import type { SessionActions, SliceContext } from './types.js'
 
@@ -38,6 +44,9 @@ export type WorkspaceActionKeys =
   | 'refreshActivity'
   | 'refreshCommands'
   | 'loadCommandOutput'
+  | 'subscribeCommandOutput'
+  | 'unsubscribeCommandOutput'
+  | 'applyCommandOutput'
   | 'stopCommand'
   | 'resolveActivity'
   | 'onActivityOpen'
@@ -66,6 +75,32 @@ export function createWorkspaceSlice({ api, set, get, run }: SliceContext): {
   let activityRefreshQueued = false
   /** 检查器请求序号：切换标签后较早的响应不应覆盖新结果。 */
   const inspectionRequests = new Map<string, number>()
+  /** 命令输出订阅引用计数：多个展开处共享一次 IPC 订阅。 */
+  const commandOutputRefs = new Map<string, number>()
+  /** 命令输出已接收到的绝对字符 offset，用于判断推送是否连续。 */
+  const commandOutputOffsets = new Map<string, number>()
+  const COMMAND_OUTPUT_LIMIT = 100_000
+
+  const outputChars = (output: BackgroundCommandOutput): number =>
+    output.chunks.reduce((total, chunk) => total + chunk.text.length, 0) + output.omittedChars
+
+  const appendCommandChunks = (
+    current: BackgroundCommandOutput,
+    chunks: readonly CommandOutputChunk[],
+  ): BackgroundCommandOutput | undefined => {
+    const added = chunks.reduce((total, chunk) => total + chunk.text.length, 0)
+    if (outputChars(current) + added > COMMAND_OUTPUT_LIMIT) return undefined
+    const merged = [...current.chunks]
+    for (const chunk of chunks) {
+      const last = merged.at(-1)
+      if (last?.stream === chunk.stream) {
+        merged[merged.length - 1] = { stream: last.stream, text: last.text + chunk.text }
+      } else {
+        merged.push({ ...chunk })
+      }
+    }
+    return { ...current, chunks: merged }
+  }
 
   /** 重新读取会话的未决审批；失败时保留之前的结果，较早的请求晚返回时丢弃（P1-12）。 */
   const loadApprovals = async (sessionId: string) => {
@@ -377,11 +412,64 @@ export function createWorkspaceSlice({ api, set, get, run }: SliceContext): {
     async loadCommandOutput(commandId) {
       const result = await run(() => api.request('command.output', { commandId }))
       if (result) {
+        commandOutputOffsets.set(commandId, outputChars(result))
         set((state) => ({
           commandOutputs: { ...state.commandOutputs, [commandId]: result },
         }))
       }
       return result
+    },
+
+    async subscribeCommandOutput(commandId) {
+      const refs = commandOutputRefs.get(commandId) ?? 0
+      commandOutputRefs.set(commandId, refs + 1)
+      if (refs > 0) return
+      const result = await run(() => api.request('command.subscribeOutput', { commandId }))
+      if (result?.output !== undefined) {
+        commandOutputOffsets.set(commandId, result.offset)
+        set((state) => ({
+          commandOutputs: { ...state.commandOutputs, [commandId]: result.output },
+        }))
+        return
+      }
+      // 旧版主进程没有订阅接口时退回快照。
+      await get().loadCommandOutput(commandId)
+    },
+
+    unsubscribeCommandOutput(commandId) {
+      const refs = commandOutputRefs.get(commandId) ?? 0
+      if (refs > 1) {
+        commandOutputRefs.set(commandId, refs - 1)
+        return
+      }
+      commandOutputRefs.delete(commandId)
+      void run(() => api.request('command.unsubscribeOutput', { commandId }))
+    },
+
+    applyCommandOutput(event: CommandOutputPush) {
+      const current = get().commandOutputs[event.commandId]
+      const expected = commandOutputOffsets.get(event.commandId)
+      if (current === undefined || expected === undefined) {
+        void get().loadCommandOutput(event.commandId)
+        return
+      }
+      if (event.offset < expected) return
+      if (event.offset > expected) {
+        void get().loadCommandOutput(event.commandId)
+        return
+      }
+      const next = appendCommandChunks(current, event.chunks)
+      if (next === undefined) {
+        // 超过渲染层保留上限：回到主进程的头尾快照。
+        void get().loadCommandOutput(event.commandId)
+        return
+      }
+      const received = event.chunks.reduce((total, chunk) => total + chunk.text.length, 0)
+      commandOutputOffsets.set(event.commandId, expected + received)
+      set((state) => ({
+        commandOutputs: { ...state.commandOutputs, [event.commandId]: next },
+      }))
+      if (event.done) void get().refreshCommands()
     },
 
     async stopCommand(commandId) {

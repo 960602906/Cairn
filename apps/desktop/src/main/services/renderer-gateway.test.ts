@@ -5,6 +5,7 @@ import {
   MainForRenderer,
   RendererForMain,
   RpcError,
+  type CommandOutputPush,
   type EventEnvelope,
   type RunInspectResult,
   type RpcChannel,
@@ -15,6 +16,7 @@ import {
 } from '@cairn/protocol'
 import { createMemoryStorage } from '@cairn/storage'
 import type { CredentialCommands } from './credential-store.js'
+import { coalesceDeltas } from './renderer-gateway-deltas.js'
 import type { ArtifactCommands } from './artifact-service.js'
 import type { GitLogCommands } from './git-log-service.js'
 import type { AttachmentService } from './attachment-service.js'
@@ -25,7 +27,6 @@ import type { McpCommands } from './mcp-service.js'
 import type { MentionCommands } from './mention-service.js'
 import type { AgentCommands } from './agent-service.js'
 import {
-  coalesceDeltas,
   createRendererGateway,
   type ActivityCommands,
   type ApprovalCommands,
@@ -142,6 +143,7 @@ const approvalListeners = new Set<(sessionId: string) => void>()
 const questionListeners = new Set<(sessionId: string) => void>()
 const activityListeners = new Set<() => void>()
 const commandListeners = new Set<(commandId: string) => void>()
+const commandOutputListeners = new Set<(event: CommandOutputPush) => void>()
 const updateListeners = new Set<(status: UpdateStatus) => void>()
 const scheduleListeners = new Set<() => void>()
 
@@ -417,6 +419,7 @@ function setup(
   approvalListeners.clear()
   questionListeners.clear()
   commandListeners.clear()
+  commandOutputListeners.clear()
   const agentDetail = {
     agentId: 'user.x',
     source: 'user' as const,
@@ -589,6 +592,10 @@ function setup(
     subscribe: vi.fn((listener: (commandId: string) => void) => {
       commandListeners.add(listener)
       return () => commandListeners.delete(listener)
+    }),
+    subscribeOutput: vi.fn((listener: (event: CommandOutputPush) => void) => {
+      commandOutputListeners.add(listener)
+      return () => commandOutputListeners.delete(listener)
     }),
   }
   terminalListeners.clear()
@@ -1740,6 +1747,26 @@ describe('createRendererGateway: commands and lifecycle', () => {
     commandListeners.forEach((listener) => listener('cmd1'))
     await vi.advanceTimersByTimeAsync(0)
     expect(changed).toEqual(['cmd1'])
+
+    const chunks: CommandOutputPush[] = []
+    client.on('command.output', (event) => chunks.push(event))
+    await expect(
+      client.request('command.subscribeOutput', { commandId: 'cmd1' }),
+    ).resolves.toMatchObject({ offset: 5, output: { chunks: [{ text: 'ready' }] } })
+    const push = {
+      commandId: 'cmd1',
+      offset: 5,
+      chunks: [{ stream: 'stdout' as const, text: ' more' }],
+      done: true,
+    }
+    commandOutputListeners.forEach((listener) => listener(push))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(chunks).toEqual([push])
+
+    await client.request('command.unsubscribeOutput', { commandId: 'cmd1' })
+    commandOutputListeners.forEach((listener) => listener({ ...push, offset: 11 }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(chunks).toEqual([push])
   })
 
   it('serves terminal requests with one owner per connection and forwards only its events', async () => {
