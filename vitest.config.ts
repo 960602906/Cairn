@@ -31,6 +31,8 @@ export default defineConfig({
       exclude: [
         '**/*.test.{ts,tsx}',
         '**/*.d.ts',
+        // 合成数据夹具（M11-01）：只在 perf / e2e 中按需生成，不计入生产代码覆盖率。
+        'packages/core/src/testing/**',
         // Electron 进程入口只做启动引导，由冒烟测试（apps/desktop/scripts/smoke.js）覆盖
         'apps/desktop/src/main/index.ts',
         'apps/desktop/src/main/startup.ts',

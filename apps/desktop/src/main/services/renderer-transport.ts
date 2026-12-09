@@ -55,10 +55,12 @@ export interface RendererChannelOptions {
   readonly contents: RendererContentsLike
   readonly policy: NavigationPolicy
   readonly onRejected?: (reason: IpcRejectReason, url: string | undefined) => void
+  /** 统计通过校验的渲染→主请求（M11-01 的空闲 IPC 度量）；生产不传。 */
+  readonly onRequest?: () => void
 }
 
 export function createRendererChannel(options: RendererChannelOptions): RpcChannel {
-  const { ipcMain, contents, policy, onRejected } = options
+  const { ipcMain, contents, policy, onRejected, onRequest } = options
   return {
     post(message) {
       if (!contents.isDestroyed()) contents.send(RPC_CHANNEL, message)
@@ -71,6 +73,7 @@ export function createRendererChannel(options: RendererChannelOptions): RpcChann
           onRejected?.(rejected, event.senderFrame?.url)
           return
         }
+        onRequest?.()
         listener(message)
       }
       ipcMain.on(RPC_CHANNEL, handler)

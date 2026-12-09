@@ -1,0 +1,19 @@
+{
+  "generatedAt": "2026-12-09",
+  "machine": "macOS 26.5.2 (25F84), Apple M1, 8 GB RAM, Node 24.22.3",
+  "note": "M11-01 首次基线（macOS）。CI 的 Linux / Windows 条目在对应平台首次实测后补充；缺失时退回 default。",
+  "tests": {
+    "session-view.reduce-long-session": {
+      "default": { "medianMs": 5788.7, "p95Ms": 6106.6 }
+    },
+    "session-list.large": {
+      "default": { "medianMs": 133.1, "p95Ms": 608.9 }
+    },
+    "storage.events.read-all-long-session": {
+      "default": { "medianMs": 155.5, "p95Ms": 205.0 }
+    },
+    "storage.events.read-tail-long-session": {
+      "default": { "medianMs": 1.9, "p95Ms": 3.9 }
+    }
+  }
+}

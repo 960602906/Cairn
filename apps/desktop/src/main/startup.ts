@@ -1194,6 +1194,15 @@ function openActivitySessionWhenReady(open: () => void): void {
   }
 }
 
+/**
+ * 空闲 IPC 度量（M11-01）：只在 `CAIRN_E2E_IPC_COUNT=1` 时累计渲染→主请求数，
+ * e2e 通过 `app.evaluate` 读取；生产环境不安装计数器。
+ */
+function recordRendererRequest(): void {
+  const state = globalThis as { __cairnIpcRequests?: number }
+  state.__cairnIpcRequests = (state.__cairnIpcRequests ?? 0) + 1
+}
+
 function createWindow(): BrowserWindow | undefined {
   if (!quitGuard.canCreateWindow()) return undefined
   const theme = resolveChromeTheme(settings.get().theme, nativeTheme.shouldUseDarkColors)
@@ -1282,12 +1291,18 @@ function createWindow(): BrowserWindow | undefined {
       })
   })
 
+  const countIpcRequests = process.env['CAIRN_E2E_IPC_COUNT'] === '1'
+  if (countIpcRequests) {
+    const state = globalThis as { __cairnIpcRequests?: number }
+    state.__cairnIpcRequests ??= 0
+  }
   const connection = gateway.connect(
     createRendererChannel({
       ipcMain,
       contents: window.webContents,
       policy: navigationPolicy,
       onRejected: (reason, url) => reportError(new Error(`IPC rejected (${reason}): ${url}`)),
+      ...(countIpcRequests ? { onRequest: recordRendererRequest } : {}),
     }),
   )
   window.once('closed', () => connection.close())

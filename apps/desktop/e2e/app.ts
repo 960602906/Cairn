@@ -15,6 +15,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { _electron, test as base, type ElectronApplication, type Page } from '@playwright/test'
+import type { SynthPreset } from './fixtures/synth-db.js'
 
 export const APP_DIR = path.resolve(import.meta.dirname, '..')
 export const MAIN_ENTRY = path.join(APP_DIR, 'out/main/index.js')
@@ -35,6 +36,8 @@ export interface LaunchOptions {
   readonly env?: Readonly<Record<string, string>>
   /** 追加的 Electron/Chromium 启动参数（例如本地自签名更新源）。 */
   readonly args?: readonly string[]
+  /** 启动前写入合成数据库夹具（M11-01）；数据库已存在时不重复生成。 */
+  readonly fixture?: SynthPreset
 }
 
 export interface RunningApp {
@@ -99,6 +102,16 @@ export async function launchApp(
         ...(options.theme === undefined ? {} : { theme: options.theme }),
       })}\n`,
     )
+  }
+  if (options.fixture !== undefined) {
+    const database = path.join(userData, 'data', 'cairn.db')
+    if (!existsSync(database)) {
+      const { generateSynthDatabase } = await import('./fixtures/synth-db.js')
+      generateSynthDatabase(database, options.fixture, {
+        projectRoot: path.join(userData, 'synth-projects'),
+        createWorkspaceDirs: true,
+      })
+    }
   }
   const env: Record<string, string> = {}
   for (const [key, value] of Object.entries(process.env)) {
