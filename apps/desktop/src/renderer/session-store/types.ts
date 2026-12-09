@@ -184,8 +184,6 @@ export interface SessionActions {
   archiveSession(sessionId: string): Promise<boolean>
   /** 取消归档（M2-02）：会话重新出现在默认列表里；成功后刷新列表。 */
   unarchiveSession(sessionId: string): Promise<boolean>
-  /** 定时任务会话转为普通会话，之后可以继续追问；成功后刷新列表。 */
-  convertScheduledSession(sessionId: string): Promise<boolean>
   /** 彻底删除已归档的会话（不可恢复）；成功后刷新列表。 */
   deleteSession(sessionId: string): Promise<boolean>
   /** 是否在侧栏列出已归档的会话；切换后重新读取列表。 */
