@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+## [0.1.18] - 2026-12-09
+
 ### Added
 
 - 对话里可以直接管理 Agent：编程助手新增 `list_agents`、`get_agent`、`create_agent`、`update_agent`、`delete_agent` 五个工具，AI 可以查看列表与完整定义、创建后立即发布、按补丁编辑并发布新版本、删除未被运行引用过的自定义 Agent；新增内置技能 `agent-management` 说明流程与安全默认值。内置 Agent 仍然只读，AI 只能查看，不能编辑或删除。
@@ -1178,7 +1180,9 @@ Beta 版本。Windows x64、macOS arm64/x64 与 Linux x64 的发布产物需通�
 - 单实例锁在打开数据库之前获取，避免两个实例同时写入。
 - 诊断包导出前统一脱敏用户目录、API Key 与令牌。
 
-[Unreleased]: https://github.com/960602906/Cairn/compare/v0.1.16...HEAD
+[Unreleased]: https://github.com/960602906/Cairn/compare/v0.1.18...HEAD
+[0.1.18]: https://github.com/960602906/Cairn/releases/tag/v0.1.18
+[0.1.17]: https://github.com/960602906/Cairn/releases/tag/v0.1.17
 [0.1.16]: https://github.com/960602906/Cairn/releases/tag/v0.1.16
 [0.1.15]: https://github.com/960602906/Cairn/releases/tag/v0.1.15
 [0.1.14]: https://github.com/960602906/Cairn/releases/tag/v0.1.14
