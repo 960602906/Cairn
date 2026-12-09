@@ -33,7 +33,7 @@ function setup(
   options: {
     foreground?: boolean
     enabled?: boolean
-    shouldNotify?: (sessionId: string) => boolean
+    shouldNotify?: (sessionId: string, kind: 'approval' | 'completed') => boolean
   } = {},
 ) {
   let listener: ((change: ActivityChange) => void) | undefined
@@ -74,11 +74,21 @@ function setup(
 
 describe('createActivityNotifier', () => {
   it('skips sessions handled by a dedicated notifier', () => {
-    const { emit, notify } = setup({ shouldNotify: (sessionId) => sessionId !== 'scheduled' })
+    const seen: [string, string][] = []
+    const { emit, notify } = setup({
+      shouldNotify: (sessionId, kind) => {
+        seen.push([sessionId, kind])
+        return sessionId !== 'scheduled'
+      },
+    })
     emit({ reason: 'completed', approvals: [], completed: [completed('scheduled', '定时')] })
     expect(notify).not.toHaveBeenCalled()
     emit({ reason: 'completed', approvals: [], completed: [completed('normal', '普通')] })
     expect(notify).toHaveBeenCalledTimes(1)
+    expect(seen).toEqual([
+      ['scheduled', 'completed'],
+      ['normal', 'completed'],
+    ])
   })
 
   it('notifies new approvals and completions with only title and agent text', () => {

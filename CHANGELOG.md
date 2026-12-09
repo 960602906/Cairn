@@ -25,6 +25,16 @@
 - 清理渲染层遗留的 1px 描边为 0.5px `border-hairline`，补齐 Prism 冷/暖主题的行高亮与暖调 diff hunk 令牌，并为设置页记忆概览指标卡增加选中态反馈。
   Unified remaining 1px borders across the renderer to 0.5px `border-hairline`, aligned Prism cool/warm theme line-highlight and diff-hunk tokens, and added active-filter feedback to Memory overview metric cards.
 
+### Changed
+
+- 定时任务会话改为普通会话：到点新建的会话与手动新建的会话一致，任务首轮仍以无人值守、任务权限运行，结束后可以直接继续追问；用户接管时主进程会重启为交互模式并使用全局权限。历史 `scheduled` 会话由迁移 `0035` 转为普通会话。
+  Scheduled-task sessions are now normal conversations: the first run still starts unattended with the task's permission mode, but once finished the user can keep chatting in the same session; the main process restarts the host in interactive mode with global permissions on takeover. Migration `0035` converts historical scheduled sessions.
+
+### Removed
+
+- 移除定时任务会话的「只读」提示与「转为普通会话」按钮：不再需要手动转换。
+  Removed the read-only notice and "Convert to normal session" action from scheduled-task sessions.
+
 ## [0.1.17] - 2026-12-08
 
 ### Added

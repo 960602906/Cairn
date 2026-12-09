@@ -11,7 +11,7 @@ import {
 } from './schedule-service.js'
 import type { SessionManager } from './session-manager.js'
 
-type SessionsDeps = Pick<SessionManager, 'createWithKind' | 'promptScheduled' | 'isBusy'>
+type SessionsDeps = Pick<SessionManager, 'create' | 'promptScheduled' | 'isBusy'>
 
 /** 按依赖签名声明 mock，避免 `vi.fn()` 退化成 `Mock<Procedure | Constructable>` 而不可赋值。 */
 type MockSessions = { readonly [K in keyof SessionsDeps]: Mock<SessionsDeps[K]> }
@@ -61,7 +61,7 @@ function harness(
   let sessionCounter = 0
   let idCounter = 0
   const sessions: MockSessions = {
-    createWithKind: vi.fn(() => ({ sessionId: `s${++sessionCounter}` })),
+    create: vi.fn(() => ({ sessionId: `s${++sessionCounter}` })),
     promptScheduled: vi.fn(() => ({ messageId: 'm1' })),
     isBusy: vi.fn(() => false),
   }
@@ -195,15 +195,15 @@ describe('createScheduleService', () => {
     expect(h.sessions.promptScheduled).toHaveBeenCalledTimes(2)
   })
 
-  it('到点新建 scheduled 会话、发送 Prompt 并更新状态', () => {
+  it('到点新建普通会话、发送 Prompt 并更新状态', () => {
     const h = harness()
     const task = h.service.create(cronTask())
     h.service.start()
     h.now.value = at('2026-12-01T09:00:00Z')
     h.fireLatest()
 
-    expect(h.sessions.createWithKind).toHaveBeenCalledWith(
-      expect.objectContaining({ projectPath: '/work/demo', kind: 'scheduled' }),
+    expect(h.sessions.create).toHaveBeenCalledWith(
+      expect.objectContaining({ projectPath: '/work/demo', title: '每日整理' }),
     )
     expect(h.sessions.promptScheduled).toHaveBeenCalledWith('s1', '整理昨天的提交', undefined)
     const stored = h.storage.scheduledTasks.get(task.taskId)!
@@ -219,6 +219,7 @@ describe('createScheduleService', () => {
       scheduledFor: at('2026-12-01T09:00:00Z'),
     })
     expect(h.service.permissionPresetFor('s1')).toBe('read-only')
+    expect(h.service.isTaskSession('s1')).toBe(true)
   })
 
   it('轮次结束后把运行记录置为完成并释放权限映射', () => {
@@ -233,6 +234,8 @@ describe('createScheduleService', () => {
     })
     expect(h.storage.scheduledTasks.get(task.taskId)?.lastStatus).toBe('completed')
     expect(h.service.permissionPresetFor('s1')).toBeUndefined()
+    // 用户之后仍可以继续追问这个会话，任务会话标记在进程内保留。
+    expect(h.service.isTaskSession('s1')).toBe(true)
     expect(h.finished).toHaveBeenCalledWith(
       expect.objectContaining({ status: 'completed' }),
       expect.objectContaining({ taskId: task.taskId }),
@@ -554,7 +557,7 @@ describe('createScheduleService', () => {
     h.service.start()
     h.now.value = at('2026-12-01T09:00:00Z')
     h.fireLatest()
-    expect(h.sessions.createWithKind).toHaveBeenCalledWith(
+    expect(h.sessions.create).toHaveBeenCalledWith(
       expect.objectContaining({ model: { providerId: 'p1', modelId: 'm1' } }),
     )
   })
@@ -687,7 +690,7 @@ describe('createScheduleService', () => {
 
   it('创建会话失败时记录错误且不发送 Prompt', () => {
     const h = harness()
-    h.sessions.createWithKind.mockImplementationOnce(() => {
+    h.sessions.create.mockImplementationOnce(() => {
       throw new Error('no-slot')
     })
     const task = h.service.create(cronTask())
@@ -852,7 +855,7 @@ describe('createScheduleService', () => {
 
   it('记录触发失败失败时转交 onError', () => {
     const h = harness()
-    h.sessions.createWithKind.mockImplementationOnce(() => {
+    h.sessions.create.mockImplementationOnce(() => {
       throw new Error('no-slot')
     })
     vi.spyOn(h.storage.scheduledTasks.runs, 'create').mockImplementationOnce(() => {
@@ -989,7 +992,7 @@ describe('createScheduleService', () => {
       const service = createScheduleService({
         storage,
         sessions: {
-          createWithKind: vi.fn(() => ({ sessionId: 's1' })),
+          create: vi.fn(() => ({ sessionId: 's1' })),
           promptScheduled: vi.fn(() => ({ messageId: 'm1' })),
           isBusy: vi.fn(() => false),
         },

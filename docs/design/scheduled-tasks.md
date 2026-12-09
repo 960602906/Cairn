@@ -8,7 +8,8 @@
 ## 1. 目标与边界
 
 用户可以在 Cairn 里配置定时任务：选择项目、写一段 Prompt、指定 Cron 或一次性时间。到点后
-主进程自动新建一个 `scheduled` 会话，把 Prompt 发给 Agent，以无人值守方式运行。
+主进程自动新建一个普通会话，把 Prompt 发给 Agent，以无人值守方式运行；运行结束后用户
+可以直接在这个会话里继续追问，与手动新建的会话没有区别。
 
 边界：
 
@@ -28,7 +29,7 @@
 | 存储 | `packages/storage/src/sqlite/migrations/0028-scheduled-tasks.ts` | 两张表与索引 |
 | 存储 | `packages/storage/src/sqlite/storage.ts` | SQLite 实现 |
 | 主进程 | `apps/desktop/src/main/services/schedule-service.ts` | 定时器、触发、重叠、运行状态、runNow/preview |
-| 主进程 | `apps/desktop/src/main/services/session-manager.ts` | `scheduled` 种类、内部创建与无人值守 |
+| 主进程 | `apps/desktop/src/main/services/session-manager.ts` | 普通会话创建、首轮无人值守、用户接管时切换宿主模式 |
 | 主进程 | `apps/desktop/src/main/startup.ts` | 组装、启停、按会话权限 |
 | 主进程 | `apps/desktop/src/main/services/renderer-gateway.ts` | IPC 处理与推送 |
 | 界面 | `apps/desktop/src/renderer/settings/ScheduledTasksSettings.tsx` | 列表与管理 |
@@ -107,7 +108,7 @@ minute hour day-of-month month day-of-week
 ```ts
 interface ScheduleServiceOptions {
   storage: Pick<Storage, 'scheduledTasks' | 'sessions' | 'projects'>
-  sessions: Pick<SessionManager, 'createWithKind' | 'createScheduledPrompt' | 'isBusy' | 'activeSessions'>
+  sessions: Pick<SessionManager, 'create' | 'promptScheduled' | 'isBusy'>
   events: Pick<SessionEventService, 'subscribe'>
   now?: () => number
   setTimer?: (fn: () => void, ms: number) => unknown
@@ -140,10 +141,10 @@ trigger(task, scheduledFor)
   if task 已删除/停用 -> return
   if 同一任务仍有运行中的会话 -> 记录 skipped，重算 next，return
   if 全局运行中的定时任务 >= maxConcurrent -> 记录 skipped/延迟？(默认跳过)，return
-  session = sessions.createWithKind({ projectPath, title, kind: 'scheduled' })
+  session = sessions.create({ projectPath, title })
   run = storage.scheduledTasks.createRun({ taskId, scheduledFor, sessionId })
   try:
-    sessions.createScheduledPrompt(session.sessionId, task.prompt)  // 内部入口，unattended
+    sessions.promptScheduled(session.sessionId, task.prompt)  // 首轮强制 unattended
     更新 task: last_run_at, last_status='running', last_session_id, run_count+1
   catch error:
     记录 run 失败，更新 last_status='error'
@@ -166,24 +167,27 @@ trigger(task, scheduledFor)
 
 ## 6. 会话与权限
 
-### 6.1 `scheduled` 会话
+### 6.1 任务会话
 
-- `SessionKind` 增加 `'scheduled'`；`runModeOf` 返回 `unattended`。
-- 新增内部入口 `createWithKind`，公开 `session.create` 不接受 `kind`。
-- 新增内部入口 `createScheduledPrompt`（或给 `runPrompt` 增加仅内部可用的标志）：
-  公开 `session.prompt` 对 `kind === 'scheduled'` 返回 `run.unsupported`，避免把交互式审批
-  混进无人值守会话。
-- 目标、编辑重发、再生成、团队/Agent 切换等沿用 `kind !== 'normal'` 的既有拒绝。
-- 会话列表与活动中心按普通会话展示，带 `scheduled` 标记。
+- 定时任务通过公开的 `sessions.create` 创建**普通会话**；不增加新的会话种类。
+- `promptScheduled` 是内部入口：给 `runPrompt` 传 `unattended: true`，首轮以无人值守方式运行；
+  公开 `session.prompt` 不受限制，用户在运行结束后可以直接继续追问。
+- 宿主进程的运行模式固定在启动参数里。任务轮结束后宿主仍空闲存活时，用户第一次追问会
+  停掉旧的无人值守宿主、以 `interactive` 启动新宿主，并开一条新的交互运行。
+- `ScheduleService` 在进程内记住任务创建的会话（`isTaskSession`），用于跳过重复的系统通知
+  与后台摘要；任务轮结束后释放任务权限映射，用户追问时回到全局权限。
+- 历史 `kind='scheduled'` 会话由迁移 `0035` 统一转为 `normal`；旧记录仍保留只读拒绝逻辑，
+  避免降级写回的数据被意外以交互模式恢复。
 
 ### 6.2 权限
 
 - 启动宿主时，`resolvePermissionRules(sessionId, agent)`：
-  - `kind === 'scheduled'` 时，从 `ScheduleService.permissionPresetFor(sessionId)` 取任务模式；
+  - 从 `ScheduleService.permissionPresetFor(sessionId)` 取当前任务运行的权限模式；
   - 用 `applyPreset(rulesForSession(sessionId), mode)` 替换预设，保留用户规则；
   - `auto` 与通用全自动预设一致；`full-access` 放行所有工具。
-- `resolvePermissionMode` 改为按会话解析（或新增 `resolvePermissionModeFor(sessionId)`），
-  让 `full-access` 只在对应定时会话里跳过强制拦截，不影响全局。
+  - 任务轮结束、映射释放后，用户追问的宿主按全局规则与全局权限模式启动。
+- `resolvePermissionMode` 按会话解析：当前任务运行使用任务保存的模式，旧版 `scheduled`
+  会话无映射时只读，其余会话使用全局设置；`full-access` 只影响对应运行，不改变全局。
 - 无人值守审批门仍立即 `deny`；任务没有放行的调用失败并把原因交给模型。
 - 默认 `read-only`；`auto`/`full-access` 在界面显式选择并二次确认。
 
@@ -221,10 +225,10 @@ trigger(task, scheduledFor)
 | Cron | 字段解析、列表/范围/步进、日与周 OR、月份/周名、非法表达式、永不触发、闰年、DST 缺口/重叠（固定 `TZ`） |
 | 存储 | `store-contract.ts`：创建/读取/更新/删除、启用过滤、运行记录、级联删除 |
 | 服务 | 假时钟/假定时器：启动重算、到点触发、重叠跳过、全局上限、一次性停用、runNow、错误隔离、完成状态、权限映射 |
-| 会话 | `scheduled` 种类的无人值守、内部创建、公开入口拒绝交互操作 |
+| 会话 | 普通会话创建、首轮无人值守、任务权限映射、用户追问时重启为交互宿主 |
 | 协议 | `schedule.*` schema 校验、长度上限、非法路径 |
 | 界面 | 列表、创建/编辑、Cron 预览、启停、删除、错误提示 |
-| 端到端 | 一次性任务约 2 秒后触发；断言会话创建、Prompt 发送、状态与自动停用；关闭应用不触发 |
+| 端到端 | 一次性任务约 2 秒后触发；断言普通会话创建、Prompt 发送、状态与自动停用；用户可继续追问；关闭应用不触发 |
 
 ## 9. 风险与后续
 

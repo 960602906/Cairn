@@ -25,7 +25,6 @@ export type SessionsActionKeys =
   | 'searchMessages'
   | 'archiveSession'
   | 'unarchiveSession'
-  | 'convertScheduledSession'
   | 'deleteSession'
   | 'setShowArchivedSessions'
   | 'setSessionModel'
@@ -200,13 +199,6 @@ export function createSessionsSlice(
 
     async unarchiveSession(sessionId) {
       const done = await run(() => api.request('session.unarchive', { sessionId }))
-      if (done === undefined) return false
-      await get().refreshSessions()
-      return true
-    },
-
-    async convertScheduledSession(sessionId) {
-      const done = await run(() => api.request('session.convertScheduled', { sessionId }))
       if (done === undefined) return false
       await get().refreshSessions()
       return true

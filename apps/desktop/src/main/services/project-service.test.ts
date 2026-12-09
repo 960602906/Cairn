@@ -294,7 +294,7 @@ describe('project service', () => {
     const schedule = createScheduleService({
       storage,
       sessions: {
-        createWithKind: vi.fn(() => ({ sessionId: 's1' })),
+        create: vi.fn(() => ({ sessionId: 's1' })),
         promptScheduled: vi.fn(() => ({ messageId: 'm1' })),
         isBusy: vi.fn(() => false),
       },

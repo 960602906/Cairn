@@ -1784,53 +1784,62 @@ describe('legacy trial sessions', () => {
   })
 })
 
-describe('scheduled sessions (ADR-0053)', () => {
-  it('creates via the internal entry, runs unattended, and rejects public prompts', () => {
+describe('scheduled task sessions (ADR-0053)', () => {
+  it('creates a normal session, runs the task prompt unattended, and lets the user take over', async () => {
     const { supervisor, hosts } = fakeSupervisor()
     const { manager } = setup(supervisor)
     storage.projects.create({ projectId: 'p1', name: 'Demo', path: '/work' })
 
-    const { sessionId } = manager.createWithKind({
-      projectPath: '/work',
-      title: '定时整理',
-      kind: 'scheduled',
-    })
-    expect(storage.sessions.get(sessionId)?.kind).toBe('scheduled')
+    const { sessionId } = manager.create({ projectPath: '/work', title: '定时整理' })
+    expect(storage.sessions.get(sessionId)?.kind).toBe('normal')
     expect(manager.list({}).sessions).toEqual([
-      expect.objectContaining({ sessionId, kind: 'scheduled' }),
+      expect.objectContaining({ sessionId, kind: 'normal' }),
     ])
-
-    expect(() => manager.prompt({ sessionId, content: text('x') })).toThrow(
-      expect.objectContaining({ code: 'run.unsupported' }),
-    )
-    expect(hosts).toEqual([])
 
     const result = manager.promptScheduled(sessionId, '整理昨天的提交')
     expect(result.messageId).toBeTruthy()
+    await flush()
     expect(hosts).toHaveLength(1)
-    expect(supervisor.startHost).toHaveBeenCalledWith(
-      expect.objectContaining({ mode: 'unattended' }),
+    expect(hosts[0]!.init.mode).toBe('unattended')
+
+    const runId = published.find((event) => event.type === 'message.user')!.runId
+    hostEmits(
+      sessionId,
+      runId,
+      ['run.created', { ...defaults, mode: 'unattended' }],
+      ['turn.started', {}, { turnId: 't1' }],
+      ['run.state.changed', { from: 'idle', to: 'thinking' }],
     )
-  })
+    finishTurn(sessionId, runId, 't1')
+    await flush()
 
-  it('converts a scheduled session into a normal one so it can be prompted', () => {
-    const { manager } = setup(fakeSupervisor().supervisor)
-    storage.projects.create({ projectId: 'p1', name: 'Demo', path: '/work' })
-    const { sessionId } = manager.createWithKind({ projectPath: '/work', kind: 'scheduled' })
-
-    expect(manager.convertScheduled({ sessionId })).toEqual({})
-    expect(storage.sessions.get(sessionId)?.kind).toBe('normal')
+    // 用户在同一个会话里追问：开一条交互运行，并把空闲的无人值守宿主换掉。
     expect(() => manager.prompt({ sessionId, content: text('继续') })).not.toThrow()
-    expect(() => manager.convertScheduled({ sessionId })).toThrow(
-      expect.objectContaining({ code: 'session.not_scheduled' }),
-    )
+    await flush()
+    expect(hosts).toHaveLength(2)
+    expect(hosts[0]!.stop).toHaveBeenCalled()
+    expect(hosts[1]!.init.mode).toBe('interactive')
   })
 
-  it('rejects kinds other than scheduled from the internal entry', () => {
+  it('keeps legacy scheduled sessions read-only and convertible', () => {
     const { manager } = setup(fakeSupervisor().supervisor)
     storage.projects.create({ projectId: 'p1', name: 'Demo', path: '/work' })
-    expect(() => manager.createWithKind({ projectPath: '/work', kind: 'normal' })).toThrow(
-      expect.objectContaining({ code: 'rpc.invalid_params' }),
+    storage.sessions.create({
+      sessionId: 'legacy',
+      projectId: 'p1',
+      workspacePath: '/work',
+      title: '旧定时任务',
+      kind: 'scheduled',
+    })
+
+    expect(() => manager.prompt({ sessionId: 'legacy', content: text('x') })).toThrow(
+      expect.objectContaining({ code: 'run.unsupported' }),
+    )
+    expect(manager.convertScheduled({ sessionId: 'legacy' })).toEqual({})
+    expect(storage.sessions.get('legacy')?.kind).toBe('normal')
+    expect(() => manager.prompt({ sessionId: 'legacy', content: text('继续') })).not.toThrow()
+    expect(() => manager.convertScheduled({ sessionId: 'legacy' })).toThrow(
+      expect.objectContaining({ code: 'session.not_scheduled' }),
     )
   })
 })

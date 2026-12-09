@@ -232,14 +232,6 @@ describe('ChatPanel', () => {
     expect(container.firstElementChild).toBeNull()
   })
 
-  it('offers to convert a scheduled session into a normal one', async () => {
-    const { request, open } = setup({ kind: 'scheduled' })
-    await open()
-    expect(await screen.findByText(/定时任务生成的会话/)).toBeTruthy()
-    await userEvent.click(screen.getByRole('button', { name: '转为普通会话' }))
-    expect(request).toHaveBeenCalledWith('session.convertScheduled', { sessionId: 's1' })
-  })
-
   it('opens the change set review from an entry request (M4-10)', async () => {
     const request = vi.fn(async () => ({}))
     const api = {

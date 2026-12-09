@@ -653,6 +653,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       endpoint.handle('session.searchText', (params) => commands.searchText(params))
       endpoint.handle('session.archive', (params) => commands.archive(params))
       endpoint.handle('session.unarchive', (params) => commands.unarchive(params))
+      endpoint.handle('session.convertScheduled', (params) => commands.convertScheduled(params))
       endpoint.handle('session.delete', (params) => commands.delete(params))
       endpoint.handle('session.setModel', (params) => commands.setModel(params))
       endpoint.handle('session.setThinkingLevel', (params) => commands.setThinkingLevel(params))

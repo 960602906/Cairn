@@ -68,6 +68,7 @@ describe('openSqliteStorage', () => {
         '0032_auto-fix-user-state',
         '0033_auto-fix-post-merge',
         '0034_remove-auto-fix',
+        '0035_scheduled-sessions-normal',
       ],
     })
     storage.close()
@@ -239,6 +240,24 @@ describe('openSqliteStorage', () => {
     second.close()
   })
 
+  it('turns legacy scheduled sessions into normal ones so users can keep chatting', () => {
+    migrateDatabase({ file, migrations: MIGRATIONS.slice(0, 34) })
+    const db = new Database(file)
+    db.prepare(
+      `INSERT INTO projects (project_id, name, path, created_at, read_agents_md, enable_project_skills)
+       VALUES ('p1', 'Old', '/work/old', 1, 1, 1)`,
+    ).run()
+    db.prepare(
+      `INSERT INTO sessions (session_id, project_id, project_path, workspace_path, title, kind, created_at, updated_at)
+       VALUES ('s1', 'p1', '/work/old', '/work/old', '定时任务', 'scheduled', 1, 1)`,
+    ).run()
+    db.close()
+
+    const storage = openSqliteStorage({ file })
+    expect(storage.sessions.get('s1')?.kind).toBe('normal')
+    storage.close()
+  })
+
   it('turns project skills on for projects created before they became the default', () => {
     migrateDatabase({ file, migrations: MIGRATIONS.slice(0, 7) })
     const db = new Database(file)
@@ -277,6 +296,7 @@ describe('openSqliteStorage', () => {
       '0032_auto-fix-user-state',
       '0033_auto-fix-post-merge',
       '0034_remove-auto-fix',
+      '0035_scheduled-sessions-normal',
     ])
     expect(storage.projects.get('p1')?.enableProjectSkills).toBe(true)
     storage.close()

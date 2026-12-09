@@ -3,8 +3,8 @@
  *
  * - 只为最早到期的启用任务设置一个定时器；每次触发、创建、编辑、启停与启动后都从当前
  *   时间重算 `next_run_at`，避免休眠、时钟回拨与重启造成漂移或重复。
- * - 到点后新建 `scheduled` 会话并发送任务的预设 Prompt；同一任务重叠时跳过，全局并发
- *   有上限。
+ * - 到点后新建普通会话（与手动新建的会话一样可以继续追问），以无人值守方式发送任务的
+ *   预设 Prompt；同一任务重叠时跳过，全局并发有上限。
  * - 一次性任务触发后自动停用；应用关闭期间不补跑。
  * - 不依赖 Electron：存储、会话、事件、时钟与定时器全部注入，便于单测。
  */
@@ -50,7 +50,7 @@ export type ScheduleTimerHandle = unknown
 
 export interface ScheduleServiceOptions {
   readonly storage: Pick<Storage, 'scheduledTasks' | 'projects'>
-  readonly sessions: Pick<SessionManager, 'createWithKind' | 'promptScheduled' | 'isBusy'>
+  readonly sessions: Pick<SessionManager, 'create' | 'promptScheduled' | 'isBusy'>
   readonly events: Pick<SessionEventService, 'subscribe'>
   readonly now?: () => number
   readonly setTimer?: (fn: () => void, ms: number) => ScheduleTimerHandle
@@ -84,8 +84,10 @@ export interface ScheduleService {
   preview(spec: ScheduleSpec): SchedulePreview
   /** 订阅任务或运行状态变化；返回取消订阅的函数。 */
   subscribe(listener: () => void): () => void
-  /** 该会话对应的任务的权限模式；供启动宿主时按会话应用预设。 */
+  /** 该会话对应的任务仍在运行时的权限模式；供启动宿主时按会话应用预设。 */
   permissionPresetFor(sessionId: string): PermissionMode | undefined
+  /** 该会话是否由定时任务创建（进程内记忆）：用于跳过重复通知与后台摘要。 */
+  isTaskSession(sessionId: string): boolean
   /** 项目从列表移除后停用其定时任务，避免反复触发失败。 */
   disableTasksForProject(projectPath: string): void
   /** 系统从休眠恢复后重新检查已到期的任务。 */
@@ -138,8 +140,10 @@ export function createScheduleService(options: ScheduleServiceOptions): Schedule
 
   /** 触发创建的会话 → 任务；用于把轮次结束映射回运行记录。 */
   const sessionTask = new Map<string, string>()
-  /** 触发创建的会话 → 任务的权限模式；启动宿主时按会话读取。 */
+  /** 触发创建的会话 → 任务的权限模式；启动宿主时按会话读取，轮次结束后释放。 */
   const sessionPermission = new Map<string, PermissionMode>()
+  /** 定时任务创建的会话（进程内记忆）；用户之后继续追问也仍算任务会话。 */
+  const taskSessions = new Set<string>()
   /** 任务或运行状态变化的订阅者（界面推送）。 */
   const changeListeners = new Set<() => void>()
 
@@ -302,11 +306,10 @@ export function createScheduleService(options: ScheduleServiceOptions): Schedule
       }
       let sessionId: string
       try {
-        sessionId = sessions.createWithKind({
+        sessionId = sessions.create({
           projectPath: task.projectPath,
           title: task.title,
           ...(task.model === undefined ? {} : { model: task.model }),
-          kind: 'scheduled',
         }).sessionId
       } catch (error) {
         recordTriggerError(task, scheduledFor, error)
@@ -314,6 +317,7 @@ export function createScheduleService(options: ScheduleServiceOptions): Schedule
       }
       sessionPermission.set(sessionId, task.permissionMode)
       sessionTask.set(sessionId, task.taskId)
+      taskSessions.add(sessionId)
       const run = storage.scheduledTasks.runs.create({
         runId: createId(),
         taskId: task.taskId,
@@ -540,6 +544,7 @@ export function createScheduleService(options: ScheduleServiceOptions): Schedule
       unsubscribe = undefined
       sessionTask.clear()
       sessionPermission.clear()
+      taskSessions.clear()
     },
 
     list() {
@@ -645,6 +650,10 @@ export function createScheduleService(options: ScheduleServiceOptions): Schedule
 
     permissionPresetFor(sessionId) {
       return sessionPermission.get(sessionId)
+    },
+
+    isTaskSession(sessionId) {
+      return taskSessions.has(sessionId)
     },
 
     disableTasksForProject,

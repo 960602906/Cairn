@@ -4,10 +4,7 @@ import type { ScheduledTask, SessionSummary } from '@cairn/protocol'
 import { startMockModel } from '../scripts/mock-model.js'
 
 test.describe('定时任务（ADR-0053）', () => {
-  test('一次性任务到点新建 scheduled 会话、发送 Prompt 并自动停用', async ({
-    launch,
-    userData,
-  }) => {
+  test('一次性任务到点新建普通会话、发送 Prompt 并自动停用', async ({ launch, userData }) => {
     test.setTimeout(120_000)
     const mock = await startMockModel({ reply: '定时任务完成' })
     try {
@@ -68,10 +65,15 @@ test.describe('定时任务（ADR-0053）', () => {
 
       const sessions = (await rpc<{ sessions: SessionSummary[] }>(window, 'session.list', {}))
         .sessions
-      const scheduled = sessions.find(
-        (session) => session.kind === 'scheduled' && session.title === '定时整理',
-      )
-      expect(scheduled).toBeTruthy()
+      const scheduled = sessions.find((session) => session.title === '定时整理')
+      expect(scheduled).toMatchObject({ kind: 'normal' })
+
+      // 定时任务会话是普通会话：用户可以直接继续追问。
+      const continued = await rpc<{ messageId: string }>(window, 'session.prompt', {
+        sessionId: scheduled!.sessionId,
+        content: [{ type: 'text', text: '继续整理' }],
+      })
+      expect(continued.messageId).toBeTruthy()
 
       const prompts = chatRequests(mock.requests)
       expect(
@@ -112,9 +114,7 @@ test.describe('定时任务（ADR-0053）', () => {
 
     const sessions = (await rpc<{ sessions: SessionSummary[] }>(second.window, 'session.list', {}))
       .sessions
-    expect(
-      sessions.some((session) => session.kind === 'scheduled' && session.title === '关闭期间'),
-    ).toBe(false)
+    expect(sessions.some((session) => session.title === '关闭期间')).toBe(false)
     await second.close()
   })
 
