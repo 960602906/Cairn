@@ -18,6 +18,7 @@ export function useCommandOutput(
     if (!expanded) return
     void loadCommandOutput(commandId)
     if (!running) return
+    // eslint-disable-next-line no-restricted-syntax -- M11-03 PR2 改为 command.output 推送后删除
     const timer = setInterval(() => void loadCommandOutput(commandId), 1_000)
     return () => clearInterval(timer)
   }, [commandId, expanded, loadCommandOutput, running])

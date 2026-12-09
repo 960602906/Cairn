@@ -12,6 +12,7 @@ import { parseAnsi, type DelegationView, type SessionView } from '@cairn/core'
 import type { BackgroundCommand } from '@cairn/protocol'
 import type { TFunction } from '@cairn/i18n'
 import { agentName } from './agents/model.js'
+import { useTicker } from './hooks/use-ticker.js'
 import { lastSegment } from './paths.js'
 import type { SessionPanelContext } from './SessionPanels.js'
 import { useSessionStore } from './store-context.js'
@@ -92,18 +93,6 @@ export function useBackgroundTasks(
       finished: items.filter((item) => !item.running).sort(byEnd),
     }
   }, [commands, sessionId, view])
-}
-
-/** 运行中的任务每秒刷新一次耗时；没有运行中的任务时不建定时器。 */
-function useNow(active: boolean): number {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    if (!active) return
-    setNow(Date.now())
-    const timer = setInterval(() => setNow(Date.now()), 1_000)
-    return () => clearInterval(timer)
-  }, [active])
-  return now
 }
 
 function formatElapsed(ms: number, t: TFunction): string {
@@ -295,11 +284,17 @@ function Group({
   )
 }
 
-export function BackgroundTasksPanel({ sessionId, view, onOpenPanel }: SessionPanelContext) {
+export function BackgroundTasksPanel({
+  sessionId,
+  view,
+  active,
+  onOpenPanel,
+}: SessionPanelContext) {
   const { t } = useTranslation('session')
   const { running, finished } = useBackgroundTasks(view, sessionId)
   const refreshCommands = useSessionStore((state) => state.refreshCommands)
-  const now = useNow(running.length > 0)
+  // 面板不可见或没有运行中的任务时不走表。
+  const now = useTicker(1_000, { enabled: active && running.length > 0 })
 
   useEffect(() => {
     void refreshCommands()

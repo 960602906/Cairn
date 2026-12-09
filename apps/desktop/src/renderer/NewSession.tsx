@@ -18,6 +18,7 @@ import {
   type ReactNode,
 } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useTicker } from './hooks/use-ticker.js'
 import { BUILTIN_CODER_ID, resolveGoalModeIntent } from '@cairn/core'
 import {
   SESSION_TITLE_MAX_LENGTH,
@@ -113,16 +114,8 @@ export function recentSessionsForProject(
 }
 
 function useGreetingPeriod(): GreetingPeriod {
-  const [period, setPeriod] = useState<GreetingPeriod>(() => greetingPeriod(new Date().getHours()))
-
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setPeriod(greetingPeriod(new Date().getHours()))
-    }, 60_000)
-    return () => window.clearInterval(timer)
-  }, [])
-
-  return period
+  const now = useTicker(60_000)
+  return greetingPeriod(new Date(now).getHours())
 }
 
 /**

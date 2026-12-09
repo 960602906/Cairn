@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useTicker } from './hooks/use-ticker.js'
 import type {
   ActivityApproval,
   ActivityCompleted,
@@ -66,12 +67,7 @@ const NowContext = createContext(0)
 
 /** 整页共用一个每分钟更新的“现在”，避免每一行各起一个计时器。 */
 function useMinuteNow(): number {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 60_000)
-    return () => clearInterval(timer)
-  }, [])
-  return now
+  return useTicker(60_000)
 }
 
 type TimeKind = 'requested' | 'updated' | 'completed' | 'started'

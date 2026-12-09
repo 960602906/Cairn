@@ -127,10 +127,25 @@ export default tseslint.config(
   {
     // 颜色一律走设计令牌（视觉规范 §3，ADR-0024）；品牌色集中登记，单独豁免
     files: ['apps/desktop/src/renderer/**/*.{ts,tsx}'],
-    ignores: ['**/*.test.{ts,tsx}', 'apps/desktop/src/renderer/settings/provider-brand.ts'],
+    ignores: [
+      '**/*.test.{ts,tsx}',
+      'apps/desktop/src/renderer/settings/provider-brand.ts',
+      'apps/desktop/src/renderer/hooks/use-ticker.ts',
+    ],
     rules: {
       'no-restricted-syntax': [
         'error',
+        {
+          selector: "CallExpression[callee.name='setInterval']",
+          message:
+            'Do not use setInterval directly in the renderer. Use useTicker from hooks/use-ticker.ts (M11-03).',
+        },
+        {
+          selector:
+            "CallExpression[callee.object.name='window'][callee.property.name='setInterval']",
+          message:
+            'Do not use setInterval directly in the renderer. Use useTicker from hooks/use-ticker.ts (M11-03).',
+        },
         {
           selector: 'Literal[value=/#[0-9a-fA-F]{3,8}|rgba?\\(|hsla?\\(/]',
           message:
