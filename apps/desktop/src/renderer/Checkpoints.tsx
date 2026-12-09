@@ -13,7 +13,15 @@
  * 会话正在运行或等待审批时不能恢复（按钮不可用）。预览或恢复失败时错误由错误横幅显示。
  */
 import { RotateCcw, TriangleAlert, Undo2 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type RefObject,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 import { sessionStatus, type CheckpointView, type RestoreView, type SessionView } from '@cairn/core'
 import type { CheckpointFileChange, ContentPart, SessionStatus } from '@cairn/protocol'
@@ -384,97 +392,272 @@ function scrollToTurn(turnId: string) {
   target?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
 }
 
+/** 根据对话滚动容器当前的视口位置，计算正在阅读的轮次。 */
+export function activeRailTurnId(
+  container: HTMLElement,
+  turnIds: readonly string[],
+): string | undefined {
+  if (turnIds.length === 0) return undefined
+  if (
+    container.scrollHeight > container.clientHeight &&
+    container.scrollTop + container.clientHeight >= container.scrollHeight - 8
+  ) {
+    return turnIds.at(-1)
+  }
+  const allowed = new Set(turnIds)
+  const scrollerTop = container.getBoundingClientRect().top
+  const threshold = Math.max(96, container.clientHeight * 0.35)
+  let active: string | undefined
+  for (const el of container.querySelectorAll<HTMLElement>('[data-turn]')) {
+    const id = el.dataset['turn']
+    if (
+      id !== undefined &&
+      allowed.has(id) &&
+      el.getBoundingClientRect().top - scrollerTop <= threshold
+    ) {
+      active = id
+    }
+  }
+  return active ?? turnIds[0]
+}
+
+/** 将预览浮层的垂直中心限制在窗口可视范围内，避免首尾轮次的卡片超出顶栏或窗口底边。 */
+export function clampPreviewTop(
+  rawCenterY: number,
+  cardHeight: number,
+  navTop: number,
+  viewportHeight: number,
+): number {
+  if (cardHeight <= 0 || viewportHeight <= 0) return rawCenterY
+  const margin = 12
+  const minCenter = margin + cardHeight / 2
+  const maxCenter = Math.max(minCenter, viewportHeight - margin - cardHeight / 2)
+  const clamped = Math.min(maxCenter, Math.max(minCenter, navTop + rawCenterY))
+  return clamped - navTop
+}
+
+/** 在导航条内部滚动到当前轮次刻度，不触发外层容器的 scrollIntoView。 */
+export function keepRailItemVisible(list: HTMLElement, item: HTMLElement): void {
+  if (list.clientHeight <= 0) return
+  const top = item.offsetTop
+  const bottom = top + item.offsetHeight
+  if (top < list.scrollTop) list.scrollTop = top
+  else if (bottom > list.scrollTop + list.clientHeight) {
+    list.scrollTop = bottom - list.clientHeight
+  }
+}
+
 /**
- * 左侧的对话导航条（M2-08）：每一轮一条短横线，点击跳到这一轮；悬停或聚焦时显示这一轮的预览（用户消息、
- * 回复的开头、改动的文件数与检查点），可以从这里“回到这一轮之前”（打开撤销确认框）。改动过文件的轮次横线
- * 颜色更深。少于两轮时不显示。
+ * 左侧的对话导航条（M2-08）：每一轮一条短横线，随对话滚动标出当前所在轮次，点击跳到对应轮次；
+ * 悬停或聚焦时在滚动容器外侧弹出预览卡片（轮次进度、改动文件数、用户消息与回复开头、检查点），
+ * 可直接“回到这一轮之前”（打开撤销确认框）。少于两轮时不显示。
  */
-export function TurnRail({ view }: { readonly view: SessionView | undefined }) {
+export function TurnRail({
+  view,
+  scroller,
+}: {
+  readonly view: SessionView | undefined
+  readonly scroller?: RefObject<HTMLElement | null>
+}) {
   const { t, i18n } = useTranslation('session')
   const canRestore = useCanRestore(view)
   const changes = useSessionStore((s) => (view ? s.changes[view.sessionId] : undefined))
   const [open, setOpen] = useState<string>()
+  const [currentTurnId, setCurrentTurnId] = useState<string>()
+  const [rawTop, setRawTop] = useState(0)
+  const [previewTop, setPreviewTop] = useState(0)
   const [target, setTarget] = useState<RestoreTarget>()
+  const navRef = useRef<HTMLElement>(null)
+  const listRef = useRef<HTMLOListElement>(null)
+  const cardRef = useRef<HTMLDivElement>(null)
+
   const turns = useMemo(() => (view ? railTurns(view) : []), [view])
+  const turnIds = useMemo(() => turns.map((item) => item.turnId), [turns])
+
+  useEffect(() => {
+    const el = scroller?.current
+    if (!el || turnIds.length < 2) return
+    const sync = () => setCurrentTurnId(activeRailTurnId(el, turnIds))
+    sync()
+    el.addEventListener('scroll', sync, { passive: true })
+    return () => el.removeEventListener('scroll', sync)
+  }, [scroller, turnIds])
+
+  const activeTurn =
+    currentTurnId !== undefined && turnIds.includes(currentTurnId) ? currentTurnId : turnIds.at(-1)
+
+  useEffect(() => {
+    const list = listRef.current
+    const activeIndex = activeTurn === undefined ? -1 : turnIds.indexOf(activeTurn)
+    if (open !== undefined || !list || activeIndex < 0) return
+    keepRailItemVisible(list, list.children[activeIndex] as HTMLElement)
+  }, [activeTurn, open, turnIds])
+
+  const measureCenter = (index: number) => {
+    const list = listRef.current!
+    const item = list.children[index] as HTMLElement
+    return item.offsetTop - list.scrollTop + item.offsetHeight / 2
+  }
+
+  const openTurn = (turnId: string, index: number) => {
+    const center = measureCenter(index)
+    setOpen(turnId)
+    setRawTop(center)
+    setPreviewTop(center)
+  }
+
+  useLayoutEffect(() => {
+    if (open === undefined || !navRef.current || !cardRef.current) return
+    const navTop = navRef.current.getBoundingClientRect().top
+    setPreviewTop(clampPreviewTop(rawTop, cardRef.current.offsetHeight, navTop, window.innerHeight))
+  }, [open, rawTop])
+
   if (!view || turns.length < 2) return null
   const changed = (turnId: string) => (changes ? turnEntries(changes, turnId).length : 0)
+  const openIndex = turns.findIndex((item) => item.turnId === open)
+  const openItem = openIndex >= 0 ? turns[openIndex] : undefined
+  const openFiles = openItem ? changed(openItem.turnId) : 0
+
+  const focusIndex = (nextIndex: number) => {
+    const clamped = Math.max(0, Math.min(turns.length - 1, nextIndex))
+    const list = listRef.current!
+    const item = list.children[clamped] as HTMLElement
+    keepRailItemVisible(list, item)
+    item.querySelector('button')!.focus()
+  }
+
+  const handleKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      focusIndex(index + 1)
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      focusIndex(index - 1)
+    } else if (e.key === 'Home') {
+      e.preventDefault()
+      focusIndex(0)
+    } else if (e.key === 'End') {
+      e.preventDefault()
+      focusIndex(turns.length - 1)
+    } else if (e.key === 'Escape' && open !== undefined) {
+      e.preventDefault()
+      e.stopPropagation()
+      setOpen(undefined)
+    }
+  }
+
   return (
-    <nav aria-label={t('rail.label')} className="absolute top-1/2 left-2 z-10 -translate-y-1/2">
-      <ol className="flex max-h-[60vh] flex-col overflow-y-auto py-1">
-        {turns.map((item) => {
+    <nav
+      ref={navRef}
+      aria-label={t('rail.label')}
+      className="group/rail-nav absolute top-1/2 left-1.5 z-10 -translate-y-1/2"
+      onMouseLeave={() => setOpen(undefined)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(undefined)
+      }}
+    >
+      <ol
+        ref={listRef}
+        onScroll={() => {
+          if (openIndex >= 0) setRawTop(measureCenter(openIndex))
+        }}
+        className="scrollbar-none flex max-h-[56vh] flex-col overflow-x-hidden overflow-y-auto rounded-full py-1.5 transition-colors group-focus-within/rail-nav:bg-sunk/80 group-hover/rail-nav:bg-sunk/80"
+      >
+        {turns.map((item, index) => {
           const files = changed(item.turnId)
           const shown = open === item.turnId
+          const isCurrent = activeTurn === item.turnId
           return (
-            <li
-              key={item.turnId}
-              className="relative"
-              onMouseEnter={() => setOpen(item.turnId)}
-              onMouseLeave={() => setOpen(undefined)}
-              onFocus={() => setOpen(item.turnId)}
-              onBlur={(e) => {
-                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(undefined)
-              }}
-            >
+            <li key={item.turnId} data-rail-turn={item.turnId}>
               <button
                 type="button"
                 aria-label={t('rail.jump', { turn: item.turn, text: item.user })}
-                onClick={() => scrollToTurn(item.turnId)}
-                className="group/rail flex h-[9px] w-7 items-center rounded-xs px-1.5 outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                aria-current={isCurrent ? 'location' : undefined}
+                onMouseEnter={() => openTurn(item.turnId, index)}
+                onFocus={() => openTurn(item.turnId, index)}
+                onKeyDown={(e) => handleKeyDown(e, index)}
+                onClick={() => {
+                  setCurrentTurnId(item.turnId)
+                  scrollToTurn(item.turnId)
+                }}
+                className="group/rail flex h-3 w-7 items-center rounded-full px-1.5 outline-none focus-visible:ring-1 focus-visible:ring-accent"
               >
                 <span
                   aria-hidden
                   className={cn(
                     'h-[2px] rounded-full transition-all',
-                    shown ? 'w-4 bg-fg2' : files > 0 ? 'w-3 bg-muted' : 'w-3 bg-hair2',
+                    shown
+                      ? 'w-4 bg-accent'
+                      : isCurrent
+                        ? 'w-3.5 bg-fg'
+                        : files > 0
+                          ? 'w-3 bg-muted group-hover/rail:w-3.5 group-hover/rail:bg-fg2'
+                          : 'w-2 bg-hair2 group-hover/rail:w-3 group-hover/rail:bg-muted',
                   )}
                 />
               </button>
-              {shown && (
-                <div
-                  role="group"
-                  aria-label={t('rail.turn', { turn: item.turn })}
-                  className="absolute top-1/2 left-full z-20 ml-1 w-72 -translate-y-1/2 rounded-card bg-raise p-3 text-ui shadow-2"
-                >
-                  <div className="mb-1 text-note text-muted">
-                    {t('rail.turn', { turn: item.turn })}
-                    {files > 0 && ` · ${t('rail.changed', { count: files })}`}
-                  </div>
-                  <div className="line-clamp-2 text-fg">{item.user}</div>
-                  {item.reply !== '' && (
-                    <div className="mt-1 line-clamp-2 text-note text-muted">{item.reply}</div>
-                  )}
-                  {item.checkpoint && (
-                    <div className="mt-2.5 flex items-center gap-2 border-t-hairline border-hair pt-2.5">
-                      <span className="min-w-0 flex-1 truncate text-note text-faint">
-                        {t('rail.checkpoint', {
-                          time: formatTime(item.checkpoint.createdAt, i18n.language),
-                        })}
-                      </span>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={!canRestore}
-                        onClick={() => {
-                          const checkpointId = item.checkpoint!.checkpointId
-                          setOpen(undefined)
-                          setTarget({
-                            checkpointId,
-                            turn: item.turn,
-                            later: item.turn < turns.length,
-                          })
-                        }}
-                      >
-                        <Undo2 className="size-3.5" />
-                        {t('rail.restore')}
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              )}
             </li>
           )
         })}
       </ol>
+      {openItem && (
+        <div style={{ top: previewTop }} className="absolute left-full z-20 -translate-y-1/2 pl-2">
+          <div
+            ref={cardRef}
+            role="group"
+            aria-label={t('rail.turn', { turn: openItem.turn })}
+            className="w-72 rounded-card bg-raise p-3 text-ui shadow-2"
+          >
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <div className="flex items-baseline gap-1.5">
+                <span className="tabular text-caption font-medium text-fg2">
+                  {t('rail.turn', { turn: openItem.turn })}
+                </span>
+                <span className="tabular text-micro text-faint">
+                  {openItem.turn} / {turns.length}
+                </span>
+              </div>
+              {openFiles > 0 && (
+                <span className="tabular shrink-0 rounded-xs bg-sunk px-1.5 py-0.5 text-micro text-muted">
+                  {t('rail.changed', { count: openFiles })}
+                </span>
+              )}
+            </div>
+            <div className="line-clamp-2 leading-snug text-fg">{openItem.user}</div>
+            {openItem.reply !== '' && (
+              <div className="mt-1 line-clamp-2 text-note leading-snug text-muted">
+                {openItem.reply}
+              </div>
+            )}
+            {openItem.checkpoint && (
+              <div className="mt-2.5 flex items-center gap-2 border-t-hairline border-hair pt-2">
+                <span className="tabular min-w-0 flex-1 truncate text-caption text-faint">
+                  {t('rail.checkpoint', {
+                    time: formatTime(openItem.checkpoint.createdAt, i18n.language),
+                  })}
+                </span>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={!canRestore}
+                  onClick={() => {
+                    const checkpointId = openItem.checkpoint!.checkpointId
+                    setOpen(undefined)
+                    setTarget({
+                      checkpointId,
+                      turn: openItem.turn,
+                      later: openItem.turn < turns.length,
+                    })
+                  }}
+                >
+                  <Undo2 className="size-3.5" />
+                  {t('rail.restore')}
+                </Button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
       <RestoreDialog
         sessionId={view.sessionId}
         target={target}
