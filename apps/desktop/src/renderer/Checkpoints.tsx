@@ -655,7 +655,7 @@ export function TurnRail({
     <nav
       ref={navRef}
       aria-label={t('rail.label')}
-      className="group/rail-nav absolute inset-y-0 left-0 z-10 flex w-7 items-center justify-center"
+      className="absolute inset-y-0 left-0 z-10 flex w-7 items-center justify-center"
       onMouseLeave={() => {
         if (keyboardPinned) return
         const focused = document.activeElement
@@ -675,7 +675,7 @@ export function TurnRail({
         ref={trackRef}
         role="presentation"
         style={{ height: trackHeight }}
-        className="pointer-events-auto relative w-7 overflow-hidden rounded-full py-0 transition-colors group-focus-within/rail-nav:bg-sunk/80 group-hover/rail-nav:bg-sunk/80"
+        className="pointer-events-auto relative w-7 overflow-hidden rounded-full py-0"
         onWheel={(e) => {
           if (e.deltaY === 0 && e.deltaX === 0) return
           setKeyboardPinned(false)

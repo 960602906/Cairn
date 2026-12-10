@@ -71,6 +71,10 @@ describe('TurnRail', () => {
     const view = sessionWithTurns(40)
     const { shell } = renderRail(view)
     const rail = screen.getByRole('navigation', { name: '对话导航' })
+    const track = shell.querySelector('[role="presentation"]') as HTMLElement
+    expect(track.className).not.toMatch(/bg-sunk/)
+    fireEvent.mouseEnter(track)
+    expect(track.className).not.toMatch(/bg-sunk/)
     const tick = shell.querySelector<HTMLElement>('[data-rail-turn="t20"]')!
     expect(tick.style.height).not.toBe('')
     const pitch = Number.parseFloat(tick.style.height)
