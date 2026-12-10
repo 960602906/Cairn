@@ -1,8 +1,8 @@
 /**
  * 设置页“技能”（M3-08，capabilities 组）：列出内置、本机 `.agents`、已安装和已开启项目的技能。
  *
- * - 列表按来源分组（内置 / 本机 / 已安装 / 每个项目）；卡片只显示名称、描述与 token，操作只有启用开关和
- *   卸载（用户安装的技能），点卡片打开右侧抽屉看详情。
+ * - 列表按来源分组（内置 / 本机 / 已安装 / 每个项目），合在一个面板里；行只显示名称、描述与 token 列，操作只有
+ *   启用开关和卸载（用户安装的技能），点行打开右侧抽屉看详情。
  *   不再提供“始终加载”：需要时用 `/技能名` 只为这一轮注入正文。旧版留下的始终加载在下一次切换启用时清掉。
  * - 详情是右侧抽屉：顶部固定名称、来源、启用与卸载，正文在自己的区域滚动，附带文件默认收起。
  * - 安装时先用系统对话框选择文件夹或 zip（`skill.pickSource`），主进程只读取并返回预览，确认后才写盘。
@@ -118,7 +118,7 @@ function FileList({
   )
 }
 
-function SkillCard({
+function SkillRow({
   skill,
   selectionMode = false,
   selected = false,
@@ -132,7 +132,7 @@ function SkillCard({
   readonly selected?: boolean
   readonly onSelect?: (selected: boolean) => void
   readonly onChanged: () => Promise<void>
-  /** 点卡片打开详情；`element` 用来在抽屉关闭后把焦点还回来。 */
+  /** 点行打开详情；`element` 用来在抽屉关闭后把焦点还回来。 */
   readonly onOpen: (skill: SkillSummary, element: HTMLElement) => void
   readonly onUninstall: (skill: SkillSummary) => void
 }) {
@@ -154,13 +154,13 @@ function SkillCard({
     })
   }
   return (
-    <li>
-      <SettingsCard
+    <li className="border-t-hairline border-hair">
+      <div
         aria-label={skill.name}
         tabIndex={0}
         className={cn(
-          'cursor-pointer gap-2 px-4 py-3 outline-none focus-visible:ring-1 focus-visible:ring-accent',
-          selected && 'shadow-focus',
+          'flex min-w-0 cursor-pointer items-center gap-3 px-4 py-3 outline-none focus-visible:ring-1 focus-visible:ring-accent focus-visible:ring-inset',
+          selected && 'bg-accent-soft',
         )}
         onClick={(event) =>
           selectionMode ? onSelect?.(!selected) : onOpen(skill, event.currentTarget)
@@ -173,46 +173,44 @@ function SkillCard({
           else onOpen(skill, event.currentTarget)
         }}
       >
-        <div className="flex min-w-0 items-center gap-3">
-          {selectionMode && (
-            <span className="flex" onClick={(event) => event.stopPropagation()}>
-              <Checkbox
-                checked={selected}
-                aria-label={t('skills.selectAria', { name: skill.name })}
-                onChange={(event) => onSelect?.(event.currentTarget.checked)}
-              />
-            </span>
-          )}
-          <div className="min-w-0 flex-1">
-            <div className="flex min-w-0 items-center gap-1.5">
-              <p className="truncate text-ui font-medium text-fg">{skill.name}</p>
-              {skill.shadowed && (
-                <Badge
-                  title={t('skills.shadowed.hint')}
-                  tone="danger"
-                  shape="pill"
-                  size="md"
-                  className="text-micro"
-                >
-                  {t('skills.shadowed')}
-                </Badge>
-              )}
-              {skill.hasScripts && (
-                <Badge tone="sunk2" shape="pill" size="md" className="text-micro text-fg2">
-                  {t('skills.hasScripts')}
-                </Badge>
-              )}
-            </div>
-            <div className="mt-0.5 flex min-w-0 items-center gap-2">
-              <p className="truncate text-note text-muted" title={skill.description}>
-                {skill.description}
-              </p>
-              <span className="shrink-0 tabular text-caption text-faint">
-                {t('skills.tokens', { tokens })}
-              </span>
-            </div>
+        {selectionMode && (
+          <span className="flex shrink-0" onClick={(event) => event.stopPropagation()}>
+            <Checkbox
+              checked={selected}
+              aria-label={t('skills.selectAria', { name: skill.name })}
+              onChange={(event) => onSelect?.(event.currentTarget.checked)}
+            />
+          </span>
+        )}
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <p className="truncate text-ui font-medium text-fg">{skill.name}</p>
+            {skill.shadowed && (
+              <Badge
+                title={t('skills.shadowed.hint')}
+                tone="danger"
+                shape="pill"
+                size="md"
+                className="text-micro"
+              >
+                {t('skills.shadowed')}
+              </Badge>
+            )}
+            {skill.hasScripts && (
+              <Badge tone="sunk2" shape="pill" size="md" className="text-micro text-fg2">
+                {t('skills.hasScripts')}
+              </Badge>
+            )}
           </div>
-          {!selectionMode && (
+          <p className="mt-0.5 truncate text-note text-muted" title={skill.description}>
+            {skill.description}
+          </p>
+        </div>
+        {!selectionMode && (
+          <>
+            <span className="w-[5.75rem] shrink-0 text-right tabular text-caption text-faint">
+              {t('skills.tokens', { tokens })}
+            </span>
             <div
               className="flex shrink-0 items-center gap-1.5"
               onClick={(event) => event.stopPropagation()}
@@ -234,9 +232,9 @@ function SkillCard({
                 </IconButton>
               )}
             </div>
-          )}
-        </div>
-      </SettingsCard>
+          </>
+        )}
+      </div>
     </li>
   )
 }
@@ -612,7 +610,7 @@ export function SkillsSettings({
       <div
         role="tablist"
         aria-label={t('section.skills.title')}
-        className="flex items-center gap-1 border-b-hairline border-hair pb-2"
+        className="flex items-center gap-6 border-b-hairline border-hair"
       >
         {(
           [
@@ -627,10 +625,10 @@ export function SkillsSettings({
             aria-selected={view === value}
             onClick={() => setView(value)}
             className={cn(
-              'h-8 rounded-item px-3 text-ui transition-colors',
+              'relative -mb-px px-0 pt-1 pb-2.5 text-ui transition-colors outline-none focus-visible:ring-1 focus-visible:ring-accent',
               view === value
-                ? 'bg-raise font-medium text-fg shadow-1'
-                : 'text-muted hover:bg-hover hover:text-fg',
+                ? 'font-medium text-fg after:absolute after:bottom-0 after:left-1/2 after:h-0.5 after:w-5 after:-translate-x-1/2 after:rounded-full after:bg-fg'
+                : 'text-muted hover:text-fg',
             )}
           >
             {label}
@@ -821,25 +819,25 @@ export function SkillsSettings({
               <p className="text-note text-muted">{t('skills.searchEmpty')}</p>
             </SettingsCard>
           ) : (
-            <div className="flex flex-col gap-6">
-              {groups.map((group) => (
-                <section
-                  key={group.key}
-                  aria-labelledby={`skills-group-${group.key}`}
-                  className="flex flex-col gap-2.5"
-                >
+            <SettingsCard
+              aria-label={t('skills.installedList')}
+              className="gap-0 overflow-hidden p-0"
+            >
+              {groups.map((group, groupIndex) => (
+                <section key={group.key} aria-labelledby={`skills-group-${group.key}`}>
                   <h3
                     id={`skills-group-${group.key}`}
-                    className="flex items-center gap-2 text-note font-medium text-muted"
+                    className={cn(
+                      'flex items-center gap-1.5 bg-sunk px-4 py-1.5 text-note font-normal text-muted',
+                      groupIndex > 0 && 'border-t-hairline border-hair',
+                    )}
                   >
                     <span>{group.label}</span>
-                    <span className="tabular text-caption font-normal text-faint">
-                      {group.skills.length}
-                    </span>
+                    <span className="tabular text-caption text-faint">{group.skills.length}</span>
                   </h3>
-                  <ul className="flex flex-col gap-3">
+                  <ul className="flex flex-col">
                     {group.skills.map((skill) => (
-                      <SkillCard
+                      <SkillRow
                         key={keyOf(skill)}
                         skill={skill}
                         selectionMode={batchMode}
@@ -859,7 +857,7 @@ export function SkillsSettings({
                   </ul>
                 </section>
               ))}
-            </div>
+            </SettingsCard>
           )}
         </>
       )}
