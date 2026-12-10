@@ -71,3 +71,4 @@
 | [0061](0061-team-agent-plugin-boundary.md) | 团队模板与 Agent 插件的职责边界 | 已废弃（2026-12-05：团队模板改为内置，插件移除） |
 | [0062](0062-memory-retrieval-and-extraction.md) | 记忆检索、自动提取与生命周期 | 已接受（待实施） |
 | [0063](0063-embedded-terminal.md) | 内嵌终端：右侧工作台的 PTY 终端 | 已接受（主进程实施；外部终端已移除；界面待做） |
+| [0064](0064-session-view-snapshots.md) | 会话投影快照：打开长会话时从缓存继续归约 | 已接受（实施） |

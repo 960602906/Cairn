@@ -4,6 +4,8 @@
  * 接口是同步的：只有主进程写入数据库，所选引擎 better-sqlite3 是同步 API（S4，M0-08），
  * 同步接口让 `transaction` 与 `EventStore.append` 的原子性简单可靠。
  */
+import type { RunSnapshotStore } from './run-snapshot-types.js'
+import type { SessionViewSnapshotStore } from './session-view-snapshot-types.js'
 import type {
   AgentDefinitionRef,
   ChangeSetFileKind,
@@ -715,39 +717,19 @@ export interface AgentTeamStore {
 
 // ---------- 运行快照（M4-04） ----------
 
-/**
- * 一次模型调用前的上下文快照。`data` 是已解析的 `RunSnapshot` JSON；写入方负责脱敏与截断。
- * 每个运行最多保留最近 20 份。
- */
-export interface RunSnapshotRecord {
-  readonly snapshotId: string
-  readonly sessionId: string
-  readonly runId: string
-  readonly parentRunId?: string
-  readonly turnId?: string
-  readonly stepId?: string
-  readonly createdAt: number
-  readonly tokens: number
-  readonly data: unknown
-}
+export type {
+  AddRunSnapshotInput,
+  RunSnapshotRecord,
+  RunSnapshotStore,
+} from './run-snapshot-types.js'
 
-export interface AddRunSnapshotInput {
-  readonly snapshotId: string
-  readonly sessionId: string
-  readonly runId: string
-  readonly parentRunId?: string
-  readonly turnId?: string
-  readonly stepId?: string
-  readonly tokens: number
-  readonly data: unknown
-}
+// ---------- 会话投影快照（ADR-0064） ----------
 
-export interface RunSnapshotStore {
-  /** 会话不存在时报 `storage.not_found`，id 重复时报 `storage.conflict`。 */
-  add(input: AddRunSnapshotInput): RunSnapshotRecord
-  /** 按时间从旧到新；`limit` 默认 20。 */
-  list(runId: string, limit?: number): RunSnapshotRecord[]
-}
+export type {
+  SaveSessionViewSnapshotInput,
+  SessionViewSnapshotRecord,
+  SessionViewSnapshotStore,
+} from './session-view-snapshot-types.js'
 
 // ---------- 改动集（M4-09） ----------
 
@@ -984,6 +966,8 @@ export interface Storage {
   readonly agents: AgentStore
   readonly teams: AgentTeamStore
   readonly runSnapshots: RunSnapshotStore
+  /** 会话投影快照（ADR-0064）。 */
+  readonly sessionViewSnapshots: SessionViewSnapshotStore
   readonly changeSets: ChangeSetStore
   readonly commands: BackgroundCommandStore
   /** 定时任务与运行记录（ADR-0053）。 */

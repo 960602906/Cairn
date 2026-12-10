@@ -54,6 +54,17 @@ export type SessionSummary = z.infer<typeof SessionSummary>
 /** seq 从 1 开始；afterSeq 为 0 表示从头读取。 */
 const Seq = z.number().int().nonnegative()
 
+/**
+ * 会话投影快照（ADR-0064）：`view` 是 `@cairn/core` 的 `SessionView` 序列化结果，
+ * 由核心包校验；协议层只透传，避免 protocol 依赖 core。
+ */
+export const SessionViewSnapshot = z.object({
+  seq: Seq,
+  version: z.number().int().positive(),
+  view: z.unknown(),
+})
+export type SessionViewSnapshot = z.infer<typeof SessionViewSnapshot>
+
 export const sessionCreateRequests = {
   'session.create': {
     /** `model` 省略时使用设置中的默认模型；给出时必须是已配置的模型。 */
@@ -246,7 +257,12 @@ export const sessionLifecycleRequests = {
    */
   'session.subscribe': {
     params: z.object({ sessionId: Id, afterSeq: Seq }),
-    result: z.object({ events: z.array(EventEnvelopeSchema), lastSeq: Seq }),
+    result: z.object({
+      events: z.array(EventEnvelopeSchema),
+      lastSeq: Seq,
+      /** 有可用快照时先返回投影，`events` 只包含快照之后的事件。 */
+      snapshot: SessionViewSnapshot.optional(),
+    }),
   },
   'session.unsubscribe': {
     params: z.object({ sessionId: Id }),

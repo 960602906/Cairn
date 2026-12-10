@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createSessionView, reduceSessionEvents } from '@cairn/core'
+import {
+  createSessionView,
+  encodeSessionView,
+  reduceSessionEvents,
+  SESSION_VIEW_VERSION,
+} from '@cairn/core'
 import {
   createEndpoint,
   MainForRenderer,
@@ -628,6 +633,7 @@ function setup(
       licenses: () => ({ available: false, text: '', truncated: false }),
     },
     events: { ...service, ...eventsOverride },
+    viewSnapshots: storage.sessionViewSnapshots,
     commands,
     projects,
     files: {
@@ -677,7 +683,7 @@ function setup(
     resolveGitAvatar,
     mcpStatus: () => () => undefined,
   })
-  return connectRenderer()
+  return { ...connectRenderer(), storage }
 }
 
 function connectRenderer() {
@@ -883,6 +889,64 @@ describe('createRendererGateway: subscribe', () => {
     expect(seqs(resumed.events)).toEqual([2])
     const empty = await client.request('session.subscribe', { sessionId: 's1', afterSeq: 7 })
     expect(empty).toEqual({ events: [], lastSeq: 7 })
+  })
+
+  it('returns a snapshot and only the events after it', async () => {
+    const { client, storage } = setup()
+    service.publish([user('s1', 'u1'), user('s1', 'u2')])
+    const view = reduceSessionEvents(createSessionView('s1'), service.readAfter('s1', 0))
+    storage.sessionViewSnapshots.save({
+      sessionId: 's1',
+      seq: view.lastSeq,
+      version: SESSION_VIEW_VERSION,
+      payload: encodeSessionView(view),
+    })
+    service.publish([user('s1', 'u3')])
+
+    const result = await client.request('session.subscribe', { sessionId: 's1', afterSeq: 0 })
+    expect(result.snapshot).toEqual({
+      seq: 2,
+      version: SESSION_VIEW_VERSION,
+      view,
+    })
+    expect(seqs(result.events)).toEqual([3])
+    expect(result.lastSeq).toBe(3)
+
+    const resumed = await client.request('session.subscribe', { sessionId: 's1', afterSeq: 2 })
+    expect(resumed.snapshot).toEqual({ seq: 2, version: SESSION_VIEW_VERSION, view })
+    expect(seqs(resumed.events)).toEqual([3])
+  })
+
+  it('ignores snapshots older than afterSeq and deletes corrupted ones', async () => {
+    const { client, storage } = setup()
+    service.publish([user('s1', 'u1'), user('s1', 'u2')])
+    const view = reduceSessionEvents(createSessionView('s1'), service.readAfter('s1', 0))
+    storage.sessionViewSnapshots.save({
+      sessionId: 's1',
+      seq: view.lastSeq,
+      version: SESSION_VIEW_VERSION,
+      payload: encodeSessionView(view),
+    })
+
+    const newer = await client.request('session.subscribe', { sessionId: 's1', afterSeq: 2 })
+    expect(newer.snapshot).toEqual({ seq: 2, version: SESSION_VIEW_VERSION, view })
+    expect(newer.events).toEqual([])
+
+    const beyond = await client.request('session.subscribe', { sessionId: 's1', afterSeq: 3 })
+    expect(beyond.snapshot).toBeUndefined()
+    expect(beyond.events).toEqual([])
+    expect(beyond.lastSeq).toBe(3)
+
+    storage.sessionViewSnapshots.save({
+      sessionId: 's1',
+      seq: 2,
+      version: SESSION_VIEW_VERSION,
+      payload: '{broken',
+    })
+    const fallback = await client.request('session.subscribe', { sessionId: 's1', afterSeq: 0 })
+    expect(fallback.snapshot).toBeUndefined()
+    expect(seqs(fallback.events)).toEqual([1, 2])
+    expect(storage.sessionViewSnapshots.get('s1')).toBeUndefined()
   })
 
   it('holds events published before the response until the response is sent', async () => {

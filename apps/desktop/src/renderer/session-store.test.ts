@@ -1,3 +1,4 @@
+import { createSessionView, encodeSessionView, reduceSessionEvents } from '@cairn/core'
 import { describe, expect, it, vi } from 'vitest'
 import {
   RpcError,
@@ -769,6 +770,23 @@ describe('subscription', () => {
     const store = createSessionStore(api)
     await store.getState().selectSession('s1')
     expect(store.getState().views['s1']?.messages.map((m) => m.seq)).toEqual([2, 3])
+  })
+
+  it('uses a subscription snapshot as the base view', async () => {
+    const baseEvents = [created('s1'), user('s1', 2, 'hi')]
+    const snapshotView = reduceSessionEvents(createSessionView('s1'), baseEvents)
+    const { api } = fakeApi({
+      'session.subscribe': () => ({
+        events: [user('s1', 3, 'next')],
+        lastSeq: 3,
+        snapshot: { seq: 2, version: 1, view: JSON.parse(encodeSessionView(snapshotView)) },
+      }),
+    })
+    const store = createSessionStore(api)
+    await store.getState().selectSession('s1')
+    const view = store.getState().views['s1']!
+    expect(view.messages.map((message) => message.seq)).toEqual([2, 3])
+    expect(view.messages[0]?.content).toEqual([{ type: 'text', text: 'hi' }])
   })
 
   it('reloads approvals for the subscribed session', async () => {

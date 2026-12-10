@@ -83,6 +83,9 @@ export function createSessionsStore({ db, now }: SqliteContext): Pick<Storage, '
     deleteSessionPermissionRules: db.prepare('DELETE FROM permission_rules WHERE session_id = ?'),
     deleteSessionRuns: db.prepare('DELETE FROM agent_runs WHERE session_id = ?'),
     deleteSessionSnapshots: db.prepare('DELETE FROM run_snapshots WHERE session_id = ?'),
+    deleteSessionViewSnapshots: db.prepare(
+      'DELETE FROM session_view_snapshots WHERE session_id = ?',
+    ),
     deleteSessionChangeSets: db.prepare('DELETE FROM change_sets WHERE session_id = ?'),
     deleteSession: db.prepare('DELETE FROM sessions WHERE session_id = ?'),
     deleteSearchText: db.prepare('DELETE FROM session_search_text WHERE session_id = ?'),
@@ -204,6 +207,7 @@ export function createSessionsStore({ db, now }: SqliteContext): Pick<Storage, '
           q.deleteSessionPermissionRules.run(sessionId)
           q.deleteSessionRuns.run(sessionId)
           q.deleteSessionSnapshots.run(sessionId)
+          q.deleteSessionViewSnapshots.run(sessionId)
           q.deleteSessionChangeSets.run(sessionId)
           q.deleteSession.run(sessionId)
         })()

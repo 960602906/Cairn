@@ -20,9 +20,8 @@ import {
   type ScheduledTaskUpdate,
   type Theme,
 } from '@cairn/protocol'
-import { createJobObject, loadKernel32 } from '@cairn/shell'
+import { createJobObject, defaultLinuxSandboxPath, loadKernel32 } from '@cairn/shell'
 import { bundledRipgrepPath } from '@cairn/tools'
-import { defaultLinuxSandboxPath } from '@cairn/shell'
 import { MIGRATIONS, openSqliteStorage } from '@cairn/storage'
 import {
   app,
@@ -960,6 +959,7 @@ const gateway = createRendererGateway({
     () => readLicenseNotices(join(import.meta.dirname, '..', 'THIRD_PARTY_NOTICES.txt')),
   ),
   events,
+  viewSnapshots: storage.sessionViewSnapshots,
   commands: sessions,
   projects,
   gitLog,
