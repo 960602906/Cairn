@@ -514,6 +514,7 @@ OpenRouter、SiliconFlow、Vercel AI Gateway、Ollama、LM Studio，预填地址
 | `agent_definitions` | `(id, version)` 主键、来源、结构化定义（JSON）、时间 |
 | `agent_runs` | 运行 id、会话 id、Agent 定义 id 与版本、父运行 id、状态、限额 |
 | `run_snapshots` | 运行 id、轮次 id、规范化消息历史快照（用于加速恢复） |
+| `session_view_snapshots` | 会话 id、`seq`、归约器版本与 `SessionView` JSON（ADR-0064；每个会话最新一份，可随时丢弃） |
 | `events` | `(session_id, seq)` 主键、`run_id`（带索引）、类型、版本、时间、payload（JSON） |
 | `file_changes` | 改动 id、会话、轮次、路径、变更类型、前后 blob 哈希 |
 | `hunks` | 改动 id、块序号、起止行、状态（pending / accepted / reverted） |
@@ -547,7 +548,7 @@ OpenRouter、SiliconFlow、Vercel AI Gateway、Ollama、LM Studio，预填地址
 | `session.create` / `session.list` / `session.rename` / `session.archive` | 请求 | 会话管理 |
 | `session.prompt` | 请求 | 发送用户输入 |
 | `session.abort` | 请求 | 停止当前轮次 |
-| `session.subscribe` | 请求 | 携带 `afterSeq` 订阅事件，返回补发数据 |
+| `session.subscribe` | 请求 | 携带 `afterSeq` 订阅事件，返回补发数据；可选返回 `snapshot`（ADR-0064），此时 `events` 只含快照之后的事件 |
 | `session.events` | 事件流 | 事件推送 |
 | `approval.resolve` | 请求 | 回复审批 |
 | `changes.list` / `changes.revert` | 请求 | 查看和撤销改动 |
@@ -645,6 +646,7 @@ interface CredentialProvider {
 
 - 结构化日志（JSON 行），按进程区分，按大小轮转；统一脱敏函数处理密钥、令牌和用户主目录路径。
 - 活动中心、运行检查器与上下文用量帮助理解 Agent 行为；日志写在应用数据目录的 `logs/` 下。
+- **诊断包（M11-08）**：设置 → 关于与 macOS 帮助菜单可导出本地 zip，包含版本/构建、沙箱能力、设置摘要、MCP 状态、最近 2 MB 日志、一次运行时采样与存储统计；白名单式组装，统一脱敏，不含会话与记忆正文、API Key 或完整 MCP 命令参数，也**不上传**。
 - 记忆正文属于用户数据，默认仅在应用内可见，删除会话或项目时按存储策略级联删除（M7-05）。
 - 默认不上传任何遥测数据；如后续需要，必须显式征得用户同意（opt-in）。
 
@@ -668,10 +670,13 @@ agent 循环设置最大步数和单轮最长时间，防止无限循环。
 ## 22. 性能
 
 - 流式文本增量在主进程合并后按帧率（约 30 次/秒）推送界面，避免频繁渲染。
-- 消息列表虚拟滚动；长工具输出折叠显示。
-- 大文件 diff 采用懒加载，超大文件只显示摘要。
+- **消息列表虚拟滚动（M11-02）**：按轮次虚拟化，只渲染视口附近的轮次；`TurnRail` 与 `FindBar` 改为基于会话数据定位，可跳到未渲染轮次。DOM 节点数与会话长度基本无关。
+- **会话投影快照（ADR-0064）**：根轮结束后防抖缓存 `SessionView`（新增 ≥ 200 条事件才重写）；打开会话时先返回快照，再补发快照之后的事件。快照版本/结构不匹配、损坏或编辑/重新生成/删除本轮时自动失效并回退全量归约；事件日志仍是唯一事实来源。
+- **无轮询**：后台命令输出由主进程按 100 ms / 8 KB 合并推送；渲染层计时器共享 `useTicker`，窗口隐藏时暂停；空闲时没有固定间隔 IPC。
+- 长工具输出折叠显示；大文件 diff 懒加载，超大文件只显示摘要。
 - 宿主进程按需启动、空闲回收，控制内存占用。
 - 启动时只加载会话列表，会话内容在打开时再读取。
+- 性能门禁：`pnpm test:perf` 对启动、会话列表、事件读取、投影归约与并发运行记录基线（`scripts/perf-baseline.json`，基线 × 1.5）；长会话 e2e 与同步夹具见 `apps/desktop/e2e/` 与 `docs/plan/m11-baseline.md`。
 
 ---
 
@@ -777,6 +782,7 @@ Cairn/
 | **M8 自动修复**（已移除） | 2026-12-08 起功能整体移除：不再监视 PR、不再创建修复会话、不再提供自动推送 | 仅保留历史会话记录与 CHANGELOG |
 | **M9 定时任务与跨平台沙箱** | 应用内 Cron / 一次性调度、对话内 `schedule_*` 工具、无人值守会话与管理界面；macOS Seatbelt 与 Linux Landlock + seccomp 命令沙箱 | 到点自动发起会话、关闭期间不补跑；三平台命令沙箱语义与失败关闭对齐 |
 | **M10 记忆补全** | 可纠正/钉选、自动提取（默认提议）、混合检索与核心+按需注入；ADR-0019 三层范围不变 | 中文检索离线可用；评价与投毒门禁通过（[设计](design/memory-completion.md)） |
+| **M11 收敛与稳定** | 性能基线与门禁、长会话虚拟滚动与投影快照、轮询改推送、编码能力评测、大文件拆分、功能盘点、诊断包、0.2.0 发布准备 | 长会话三项指标达标；`test:perf` 门禁生效；评测基线可重复；非测试源文件 ≤ 800 行（豁免≤3）；诊断包可脱敏导出；发布 0.2.0 |
 
 各阶段的任务分解见 [`docs/plan/`](plan/)：[M0 基础](plan/m0.md)、[M1 最小可用](plan/m1.md)、[M2 可审阅](plan/m2.md)、[M3 日常可用](plan/m3.md)、[M4 多 Agent 协作](plan/m4.md)、[M5 发布](plan/m5.md)、[M6 跨平台与开源](plan/m6.md)、[M7 记忆与协作](plan/m7.md)、[M8 自动修复](plan/m8.md)、[M9 定时任务与跨平台沙箱](plan/m9.md)（[定时任务设计](design/scheduled-tasks.md)）、[M10 记忆补全](plan/m10.md)（[记忆补全设计](design/memory-completion.md)）。
 
@@ -806,6 +812,11 @@ Cairn/
 
 > M10 状态（2026-12-06）：记忆补全的 M10-01（可纠正、钉选、排序注入）、M10-02（回合后自动提取、默认提议、秘密/敏感过滤）、M10-03（FTS5 trigram 中文检索、core/recall 分层注入、`recall` 工具）与 M10-04（空闲巩固与衰减、eval 门禁、检查器溯源）已实施，见 [ADR-0062](adr/0062-memory-retrieval-and-extraction.md) 与
 > [M10 计划](plan/m10.md)。三层范围仍由 ADR-0019 约束。
+
+> M11 状态（2026-12-10）：M11-01 性能基线与门禁、M11-02 虚拟滚动与投影快照（ADR-0064）、
+> M11-03 轮询治理、M11-04 评测框架、M11-05 编码链路改进、M11-07 功能盘点与 M11-08 诊断包已实施；
+> M11-06 仍在拆分剩余大文件，M11-09 发布准备待 M11-06 收尾后执行。计划与验收门槛见
+> [M11 计划](plan/m11.md) 与 [性能基线](plan/m11-baseline.md)。
 
 ---
 

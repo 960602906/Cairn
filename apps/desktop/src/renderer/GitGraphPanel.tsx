@@ -23,7 +23,7 @@ import {
   RefreshCw,
   Search,
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { translateError } from '@cairn/i18n'
 import {
@@ -54,7 +54,6 @@ import type { SessionPanelContext } from './SessionPanels.js'
 import { useSessionStore } from './store-context.js'
 import {
   Button,
-  cn,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,

@@ -6,7 +6,7 @@
  * - 校验需要工具、MCP、Skills 与模型清单，由调用方注入（这里不读文件、不连 MCP）。
  * - 运行相关：主进程从这里取指令、最终工具 / Skills、权限预设与固定模型，写入 `host.init`。
  */
-import { createHash, randomBytes } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import {
   BUILTIN_AGENTS,
@@ -15,7 +15,6 @@ import {
   buildSystemPrompt,
   estimateTokens,
   operatingSystemName,
-  presetRules,
   selectSkills,
   skillSelected,
   toolSelected,
@@ -38,26 +37,15 @@ import {
   RpcError,
   type AgentDefinitionRef,
   type AgentDetail,
-  type AgentDiff,
   type AgentDiffEndpoint,
-  type AgentEffectiveConfig,
   type AgentSource,
   type AgentSummary,
-  type AgentVersionSummary,
   type AgentValidationResult,
   type LocalizedText,
-  type McpToolExposure,
-  type ModelRef,
-  type PermissionMode,
-  type PermissionRule,
   type RunAgentRef,
-  type SkillCatalogEntry,
-  type SkillSummary,
 } from '@cairn/protocol'
-import type { Storage } from '@cairn/storage'
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
-import type { SessionEventService } from './event-service.js'
-import type { AgentCommands, AgentService, AgentServiceOptions } from './agent-service-types.js'
+import type { AgentService, AgentServiceOptions } from './agent-service-types.js'
 export type { AgentCommands, AgentService, AgentServiceOptions } from './agent-service-types.js'
 import {
   agentDraftHash,

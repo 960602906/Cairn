@@ -53,7 +53,6 @@ import {
   GET_AGENT_TOOL,
   LIST_AGENTS_TOOL,
   PROPOSE_PLAN_TOOL,
-  REMEMBER_TOOL,
   REVISE_PLAN_STEPS_TOOL,
   REVISE_TASK_ITEMS_TOOL,
   UPDATE_AGENT_TOOL,
@@ -62,8 +61,8 @@ import {
   type LiveToolOutputView,
   type ToolCallView,
 } from '@cairn/core'
-import { translateError, type TFunction } from '@cairn/i18n'
-import type { ContentPart, ToolCall } from '@cairn/protocol'
+import { translateError } from '@cairn/i18n'
+
 import { AgentAvatar } from './agents/AgentAvatar.js'
 import { CodeCard } from './CodeCard.js'
 import { ChangeCounts } from './DiffCard.js'
@@ -88,7 +87,6 @@ import {
   diffLineCounts,
   filePathForTool,
   formatInput,
-  INPUT_SUMMARY_CHARS,
   outputText,
   previewLines,
   summarizeInput,

@@ -1,3 +1,3 @@
-export function parseArgs(argv) {
+export function parseArgs(_argv) {
   throw new Error('not implemented')
 }

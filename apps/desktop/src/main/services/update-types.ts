@@ -1,7 +1,6 @@
 /** 自动更新服务的类型（M11-06 从 update-service.ts 拆出）。 */
 import type {
   SettingsPatch,
-  UpdateBackupInfo,
   UpdateChannel,
   UpdateDiagnostics,
   UpdateDisabledReason,

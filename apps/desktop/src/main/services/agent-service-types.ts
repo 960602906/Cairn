@@ -3,7 +3,6 @@ import type { Storage } from '@cairn/storage'
 import type {
   AgentCreationInput,
   AgentDefinition,
-  AgentDefinitionRef,
   AgentDetail,
   AgentDiff,
   AgentDiffEndpoint,

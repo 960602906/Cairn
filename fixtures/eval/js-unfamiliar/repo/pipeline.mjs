@@ -9,7 +9,13 @@ export async function run(stages, input) {
   for (const item of stages) {
     let attempt = 0
     for (;;) {
-      try { value = await item.fn(value); break } catch (error) { attempt += 1; if (attempt > RETRIES) throw error }
+      try {
+        value = await item.fn(value)
+        break
+      } catch (error) {
+        attempt += 1
+        if (attempt > RETRIES) throw error
+      }
     }
   }
   return value

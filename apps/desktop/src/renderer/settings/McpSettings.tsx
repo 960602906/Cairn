@@ -5,14 +5,13 @@
  * - 保存后立即连接，返回的详情带着当前工具列表；连接状态变化由 `mcp.status` 推动刷新。
  * - 工具默认 `network` / `ask`，用户可以按工具修改类别与默认效果。
  */
-import { ChevronRight, Cloud, ListChecks, Plus, TriangleAlert, Trash2 } from 'lucide-react'
+import { Cloud, ListChecks, Plus, TriangleAlert, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type {
   McpAuthKind,
   McpLogEntry,
   McpServerDetail,
-  McpServerInput,
   McpServerKind,
   McpServerSummary,
   McpToolSummary,
@@ -23,7 +22,6 @@ import { useSessionStore } from '../store-context.js'
 import {
   Button,
   Checkbox,
-  cn,
   Dialog,
   DialogClose,
   DialogContent,
@@ -42,8 +40,6 @@ import { McpMarketDialog } from './McpMarketDialog.js'
 import { useSettingsData } from './settings-data-cache.js'
 import {
   AUTH_KINDS,
-  CATEGORIES,
-  EFFECTS,
   emptyForm,
   formOf,
   inputOf,

@@ -10,20 +10,13 @@ import type { FileChangeStore } from './file-change-types.js'
 import type { ScheduledTaskStore } from './scheduled-task-types.js'
 import type { PermissionRuleStore, ProviderStore } from './provider-permission-types.js'
 import type {
-  AgentDefinitionRef,
   ChangeSetFileKind,
   ChangeSetFileStatus,
   ChangeSetStatus,
-  FileChangeKind,
-  FileChangeStatus,
-  FileHunk,
   MemoryScope,
   MemorySource,
   ModelRef,
-  PermissionMode,
-  PermissionRule,
   PersistedEvent,
-  ProviderConfig,
   ReasoningEffort,
   SkillSource,
 } from '@cairn/protocol'

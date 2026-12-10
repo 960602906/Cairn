@@ -1,3 +1,3 @@
-export function uniqueBy(items, key) {
+export function uniqueBy(_items, _key) {
   throw new Error('not implemented')
 }

@@ -53,7 +53,7 @@ import type { AppInfoCommands } from './app-info-service.js'
 import type { DiagnosticsCommands } from './diagnostics-service.js'
 import type { TerminalService, TerminalServiceEvent } from './terminal-service.js'
 import { expandPromptAgents, expandPromptSkills } from './prompt-context.js'
-import type { Handler, Requests, SessionCommands } from './renderer-gateway-session-commands.js'
+import type { Requests, SessionCommands } from './renderer-gateway-session-commands.js'
 
 export type { SessionCommands } from './renderer-gateway-session-commands.js'
 

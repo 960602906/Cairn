@@ -391,6 +391,4 @@ export interface HostSupervisor {
   startHost(init: HostInit): Promise<HostHandle>
 }
 
-type Timer = ReturnType<typeof setTimeout>
-
 /** 主进程知道 seq，宿主不知道。压缩事件的被替换范围在落库前补上。 */

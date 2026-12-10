@@ -13,17 +13,8 @@
  * - **可测试**：更新器、签名验证、磁盘空间、时钟与活动状态都可注入；单元测试不依赖 Electron。
  * - **不降级**：`allowDowngrade=false`，并在状态机里再比较一次版本，旧版本不会被当作可用更新。
  */
-import { rmSync, statfsSync } from 'node:fs'
-import type {
-  UpdateBackupInfo,
-  UpdateChannel,
-  UpdateDiagnostics,
-  UpdateDisabledReason,
-  UpdateError,
-  UpdateProgress,
-  UpdateStatus,
-  SettingsPatch,
-} from '@cairn/protocol'
+import { rmSync } from 'node:fs'
+import type { UpdateBackupInfo, UpdateStatus } from '@cairn/protocol'
 import { createAuthenticodeVerifier, type SignatureVerifier } from './update-signature.js'
 import {
   classifyUpdateError,
@@ -33,7 +24,6 @@ import {
   defaultSchedule,
   errorMessage,
   normalizeSource,
-  parseVersion,
   releasePageUrl,
   supportsUpdateCheck,
 } from './update-helpers.js'
@@ -41,35 +31,24 @@ import type {
   Configuration,
   InternalState,
   UpdateBusyState,
-  UpdateCheckOutcome,
   UpdateInfoLike,
   UpdateProgressInfo,
   UpdateService,
   UpdateServiceOptions,
-  UpdateSettings,
-  UpdateSource,
   UpdaterAdapter,
 } from './update-types.js'
 
 export { classifyUpdateError, compareVersions, parseVersion } from './update-helpers.js'
 export type {
   UpdateBusyState,
-  UpdateCheckOutcome,
   UpdateInfoLike,
   UpdateProgressInfo,
   UpdateService,
   UpdateServiceOptions,
-  UpdateSettings,
-  UpdateSource,
   UpdaterAdapter,
 } from './update-types.js'
 
-import {
-  backupBeforeUpdate,
-  listUpdateBackups,
-  type UpdateBackupOptions,
-  type UpdateBackupResult,
-} from './update-backup.js'
+import { backupBeforeUpdate, listUpdateBackups, type UpdateBackupResult } from './update-backup.js'
 
 /** 首次自动检查延迟（ADR-0036）。 */
 export const AUTO_CHECK_INITIAL_MS = 30_000

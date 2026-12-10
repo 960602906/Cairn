@@ -1,7 +1,7 @@
 /** 自动更新的纯函数（M11-06 从 update-service.ts 拆出）：版本比较、源解析与错误分类。 */
 import { statfsSync } from 'node:fs'
 import type { UpdateDisabledReason, UpdateError } from '@cairn/protocol'
-import type { UpdateInfoLike, UpdateProgressInfo, UpdateSource } from './update-types.js'
+import type { UpdateSource } from './update-types.js'
 
 const VERSION_PATTERN = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/
 

@@ -42,6 +42,7 @@ it('exports the public API', () => {
     'auto-fix-post-merge',
     'remove-auto-fix',
     'scheduled-sessions-normal',
+    'session-view-snapshots',
   ])
   expect(storage.StorageErrorCode.SeqConflict).toBe('storage.seq_conflict')
   const error = new storage.StorageError(storage.StorageErrorCode.NotFound)

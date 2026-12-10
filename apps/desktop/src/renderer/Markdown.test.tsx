@@ -92,9 +92,7 @@ describe('Markdown 路径解析', () => {
   })
 
   it('resolves cached paths synchronously on remount without repeating IPC', async () => {
-    const resolvePaths = vi.fn(
-      async () => new Map([['src/a.ts', 'src/a.ts']]),
-    )
+    const resolvePaths = vi.fn(async () => new Map([['src/a.ts', 'src/a.ts']]))
     const onOpenFile = vi.fn()
     const first = render(
       <Markdown

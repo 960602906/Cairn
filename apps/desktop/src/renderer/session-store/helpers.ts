@@ -1,9 +1,4 @@
-import {
-  createSessionView,
-  reduceSession,
-  sessionStatus,
-  type SessionView,
-} from '@cairn/core'
+import { createSessionView, reduceSession, sessionStatus, type SessionView } from '@cairn/core'
 import {
   RpcError,
   type AskUserResolution,

@@ -26,48 +26,19 @@
 import {
   createEndpoint,
   HostForMain,
-  type AgentCreationInput,
-  type AgentDefinition,
-  type AgentDetail,
-  type AgentSource,
-  type AgentSummary,
-  type AgentUpdateInput,
-  type AskUserRequest,
-  type AskUserResponse,
-  type FileChangeInput,
-  type HostApprovalRequest,
-  type HostApprovalResponse,
   MainForHost,
   RpcError,
   type ErrorInfo,
-  type HostModelConfig,
-  type BackgroundCommand,
-  type IsolatedWorkspaceInfo,
-  type MemoryScope,
-  type ModelRef,
-  type PermissionRule,
-  type PermissionMode,
-  type RunAgentRef,
-  type RunSnapshotInput,
-  type SandboxCapability,
-  type SandboxPolicy,
-  type SandboxUnavailableBehavior,
-  type ShellPreference,
-  type SkillCatalogEntry,
-  type McpToolExposure,
   type RequestOptions,
   type RpcEndpoint,
   type UnsequencedEvent,
-  type ScheduleSpec,
-  type ScheduledTask,
   type ScheduledTaskCreate,
   type ScheduledTaskUpdate,
 } from '@cairn/protocol'
-import { coveredSeqRange, type ResolvedCredential } from '@cairn/core'
-import type { z } from 'zod'
-import type { SessionEventService } from './event-service.js'
-import type { HostProcess, SpawnHost } from './host-process.js'
-import type {
+import { coveredSeqRange } from '@cairn/core'
+import type { HostProcess } from './host-process.js'
+
+export type {
   HostCheckpointLocation,
   HostDelegateTargetInfo,
   HostDelegationTarget,
@@ -80,16 +51,8 @@ import type {
   HostSupervisor,
   HostSupervisorOptions,
 } from './host-supervisor-types.js'
-
-export type {
-  HostCheckpointLocation,
-  HostDelegateTargetInfo,
-  HostDelegationTarget,
+import type {
   HostExit,
-  HostGit,
-  HostHandle,
-  HostInit,
-  HostSandboxInit,
   HostState,
   HostSupervisor,
   HostSupervisorOptions,
