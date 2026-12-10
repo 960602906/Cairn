@@ -329,6 +329,31 @@ describe('PiRuntime：并行工具调用（Runtime §6.2）', () => {
     const body = mock!.requests[0]!.body['tools'] as unknown[]
     expect(body).toHaveLength(2)
   })
+
+  it('一批中混有串行与多个并行工具：串行工具做屏障，相邻并行工具并发执行', async () => {
+    const t = tracking()
+    const h = await setup(
+      [
+        batch(['s1', 'refund'], ['p1', 'get_order'], ['p2', 'get_order'], ['s2', 'refund']),
+        ANSWER_TURN,
+      ],
+      {
+        tools: [READ, REFUND],
+        hooks: { executeTool: t.executeTool },
+      },
+    )
+    await h.session.prompt(user('先退款，再并发查两个订单，最后再退款'))
+    expect(t.log.slice(0, 4)).toEqual(['start s1', 'end s1', 'start p1', 'start p2'])
+    expect(t.log.slice(4, 6).sort()).toEqual(['end p1', 'end p2'])
+    expect(t.log.slice(6)).toEqual(['start s2', 'end s2'])
+    const history = h.session.exportHistory()
+    expect(history.filter((m) => m.role === 'tool').map((m) => m.toolCallId)).toEqual([
+      's1',
+      'p1',
+      'p2',
+      's2',
+    ])
+  })
 })
 
 describe('PiRuntime：失败', () => {
