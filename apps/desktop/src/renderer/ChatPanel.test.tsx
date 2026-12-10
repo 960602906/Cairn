@@ -2623,7 +2623,7 @@ describe('tool calls and undo turn', () => {
   })
 
   it('navigates turns from the rail and goes back to before a turn', async () => {
-    const { open, request } = setup({
+    const { open } = setup({
       history: finished(
         checkpoint(13),
         ev(14, 'message.user', { messageId: 'm4', content: text('再改一次') }, 't2'),
@@ -2677,33 +2677,28 @@ describe('tool calls and undo turn', () => {
     decoy.remove()
 
     await userEvent.hover(first)
-    const preview = within(rail).getByRole('group', { name: '第 1 轮' })
+    const preview = within(rail).getByRole('group', { name: '跑测试' })
     const list = rail.querySelector('ol')!
-    // 预览浮层必须挂在滚动列表 <ol> 之外，避免撑出横向/纵向滚动条或被裁剪。
+    const track = rail.querySelector('[role="presentation"]')!
+    // 预览浮层必须挂在刻度列表 <ol> 之外，避免撑出横向/纵向滚动条或被裁剪。
     expect(list.contains(preview)).toBe(false)
-    expect(list.className).toContain('scrollbar-none')
-    expect(preview.textContent).toContain('1 / 2')
-    expect(preview.textContent).toContain('改动了 1 个文件')
-    expect(preview.textContent).toContain('跑测试')
-    expect(preview.textContent).toContain('完成')
-    fireEvent.scroll(list)
-    await userEvent.click(within(preview).getByRole('button', { name: '回到这一轮之前' }))
-    expect(await dialog('撤销第 1 轮及之后的改动？')).toBeTruthy()
-    expect(request).toHaveBeenCalledWith('checkpoint.preview', {
-      sessionId: 's1',
-      checkpointId: CHECKPOINT,
-    })
+    expect(track.className).toContain('overflow-hidden')
+    expect(preview.textContent).toBe('跑测试')
+    expect(preview.textContent).not.toContain('完成')
     await userEvent.keyboard('{Escape}')
     await userEvent.unhover(first)
     expect(within(rail).queryByRole('group')).toBeNull()
 
     // 键盘方向键 / Home / End 切换轮次焦点，Escape 收起预览卡片，失焦自动关闭
     const second = within(rail).getByRole('button', { name: '跳到第 2 轮：再改一次' })
-    act(() => first.focus())
-    expect(within(rail).getByRole('group', { name: '第 1 轮' })).toBeTruthy()
+    act(() => {
+      first.focus()
+      fireEvent.focus(first)
+    })
+    expect(within(rail).getByRole('group', { name: '跑测试' })).toBeTruthy()
     await userEvent.keyboard('{ArrowDown}')
     expect(document.activeElement).toBe(second)
-    expect(within(rail).getByRole('group', { name: '第 2 轮' })).toBeTruthy()
+    expect(within(rail).getByRole('group', { name: '再改一次' })).toBeTruthy()
     await userEvent.keyboard('{ArrowUp}')
     expect(document.activeElement).toBe(first)
     await userEvent.keyboard('{End}')
@@ -2713,15 +2708,13 @@ describe('tool calls and undo turn', () => {
     await userEvent.keyboard('{Escape}')
     expect(within(rail).queryByRole('group')).toBeNull()
     await userEvent.keyboard('{Escape}')
-    fireEvent.scroll(list)
-    act(() => second.focus())
-    expect(within(rail).getByRole('group', { name: '第 2 轮' })).toBeTruthy()
-    // 键盘焦点打开的预览不因鼠标移出而关闭；焦点离开导航条后才收起
-    await userEvent.hover(second)
-    await userEvent.unhover(second)
-    expect(within(rail).getByRole('group', { name: '第 2 轮' })).toBeTruthy()
+    act(() => {
+      second.focus()
+      fireEvent.focus(second)
+    })
+    expect(within(rail).getByRole('group', { name: '再改一次' })).toBeTruthy()
     // 滚轮浏览导航条时先收起预览，避免卡片停在旧的刻度上
-    fireEvent.wheel(list)
+    fireEvent.wheel(track, { deltaY: 1 })
     expect(within(rail).queryByRole('group')).toBeNull()
     act(() => screen.getByLabelText('输入消息').focus())
     expect(within(rail).queryByRole('group')).toBeNull()

@@ -30,6 +30,15 @@ import { turnEntries } from './file-changes.js'
 import type { TurnScrollHandle } from './message-stream/virtualization.js'
 import { useSessionStore } from './store-context.js'
 import {
+  fisheyeIntensity,
+  fisheyeRadiusPx,
+  railContentHeight,
+  railIndexAtY,
+  railPitch,
+  railTickCenterY,
+  railTickMetrics,
+} from './turn-rail-layout.js'
+import {
   Button,
   cn,
   Dialog,
@@ -478,19 +487,20 @@ export function TurnRail({
   /** 长会话虚拟滚动时由消息流注册；能把未渲染的轮次滚进视口。 */
   readonly turnScroll?: RefObject<TurnScrollHandle | null> | undefined
 }) {
-  const { t, i18n } = useTranslation('session')
-  const canRestore = useCanRestore(view)
+  const { t } = useTranslation('session')
   const changes = useSessionStore((s) => (view ? s.changes[view.sessionId] : undefined))
   const [open, setOpen] = useState<string>()
   const [currentTurnId, setCurrentTurnId] = useState<string>()
   const [rawTop, setRawTop] = useState(0)
   const [previewTop, setPreviewTop] = useState(0)
-  const [target, setTarget] = useState<RestoreTarget>()
   const navRef = useRef<HTMLElement>(null)
-  const listRef = useRef<HTMLOListElement>(null)
+  const trackRef = useRef<HTMLDivElement>(null)
   const cardRef = useRef<HTMLDivElement>(null)
-  /** 最近一次交互是否是键盘；键盘打开的预览不随鼠标移出关闭。 */
-  const keyboardInteraction = useRef(false)
+  const [trackHeight, setTrackHeight] = useState(320)
+  const [pointerY, setPointerY] = useState<number | undefined>(undefined)
+  const railHovered = useRef(false)
+  /** 键盘打开的预览不随鼠标移出关闭，直到滚轮/失焦等明确结束。 */
+  const [keyboardPinned, setKeyboardPinned] = useState(false)
   /** 已经跟随过的当前轮次；只在当前轮次变化时滚动导航条，避免用户手动滚动后被弹回。 */
   const followedTurn = useRef<string | undefined>(undefined)
 
@@ -499,6 +509,31 @@ export function TurnRail({
   // 否则滚动监听会被反复拆除重装，还会在每个事件批次同步扫描一次全部轮次。
   const turnKey = useMemo(() => turns.map((item) => item.turnId).join('\u0000'), [turns])
   const turnIds = useMemo(() => (turnKey === '' ? [] : turnKey.split('\u0000')), [turnKey])
+
+  const pitch = useMemo(() => railPitch(turns.length, trackHeight), [turns.length, trackHeight])
+  const contentHeight = useMemo(() => railContentHeight(turns.length, pitch), [turns.length, pitch])
+  const fisheyeRadius = useMemo(() => fisheyeRadiusPx(pitch, turns.length), [pitch, turns.length])
+
+  useEffect(() => {
+    const nav = navRef.current
+    const parent = nav?.parentElement
+    if (!parent) return
+    const measure = () => {
+      const parentHeight = parent.clientHeight
+      if (parentHeight <= 0) return
+      const capped = Math.min(parentHeight * 0.92, innerHeight * 0.56)
+      setTrackHeight(Math.max(160, Math.floor(capped)))
+    }
+    measure()
+    const observer =
+      typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => measure())
+    observer?.observe(parent)
+    window.addEventListener('resize', measure)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [])
 
   useEffect(() => {
     const el = scroller?.current
@@ -525,18 +560,16 @@ export function TurnRail({
     currentTurnId !== undefined && turnIds.includes(currentTurnId) ? currentTurnId : turnIds.at(-1)
 
   useEffect(() => {
-    const list = listRef.current
-    if (open !== undefined || activeTurn === undefined || !list) return
-    const activeIndex = turnIds.indexOf(activeTurn)
-    if (activeIndex < 0 || followedTurn.current === activeTurn) return
+    if (open !== undefined || activeTurn === undefined) return
+    if (followedTurn.current === activeTurn) return
     followedTurn.current = activeTurn
-    keepRailItemVisible(list, list.children[activeIndex] as HTMLElement)
-  }, [activeTurn, open, turnIds])
+  }, [activeTurn, open])
 
   const measureCenter = (index: number) => {
-    const list = listRef.current!
-    const item = list.children[index] as HTMLElement
-    return list.offsetTop + itemContentTop(list, item) - list.scrollTop + item.offsetHeight / 2
+    const track = trackRef.current
+    const trackTop = track?.offsetTop ?? 0
+    const inset = turns.length > 0 ? (trackHeight - contentHeight) / 2 : 0
+    return trackTop + inset + railTickCenterY(index, pitch)
   }
 
   const openTurn = (turnId: string, index: number) => {
@@ -566,22 +599,37 @@ export function TurnRail({
     }
   }, [open, rawTop])
 
+  useLayoutEffect(() => {
+    if (open === undefined) return
+    const index = turns.findIndex((item) => item.turnId === open)
+    if (index < 0) return
+    setRawTop(measureCenter(index))
+  }, [open, pitch, trackHeight, contentHeight, turns])
+
   if (!view || turns.length < 2) return null
   const changed = (turnId: string) => (changes ? turnEntries(changes, turnId).length : 0)
   const openIndex = turns.findIndex((item) => item.turnId === open)
   const openItem = openIndex >= 0 ? turns[openIndex] : undefined
-  const openFiles = openItem ? changed(openItem.turnId) : 0
 
   const focusIndex = (nextIndex: number) => {
     const clamped = Math.max(0, Math.min(turns.length - 1, nextIndex))
-    const list = listRef.current!
-    const item = list.children[clamped] as HTMLElement
-    keepRailItemVisible(list, item)
-    item.querySelector('button')!.focus()
+    const track = trackRef.current
+    track?.querySelectorAll('button')[clamped]?.focus()
+  }
+
+  const syncPointerHover = (clientY: number) => {
+    const track = trackRef.current
+    if (!track || turns.length < 2) return
+    const rect = track.getBoundingClientRect()
+    const inset = (trackHeight - contentHeight) / 2
+    const y = clientY - rect.top - inset
+    const index = railIndexAtY(y, turns.length, pitch)
+    openTurn(turns[index]!.turnId, index)
+    setPointerY(Math.max(0, Math.min(contentHeight, y)))
   }
 
   const handleKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    keyboardInteraction.current = true
+    setKeyboardPinned(true)
     if (e.key === 'ArrowDown') {
       e.preventDefault()
       focusIndex(index + 1)
@@ -601,142 +649,139 @@ export function TurnRail({
     }
   }
 
+  const trackInset = turns.length > 0 ? (trackHeight - contentHeight) / 2 : 0
+
   return (
     <nav
       ref={navRef}
       aria-label={t('rail.label')}
-      className="group/rail-nav absolute top-1/2 left-0 z-10 -translate-y-1/2"
-      onPointerDown={() => {
-        keyboardInteraction.current = false
-      }}
+      className="absolute inset-y-0 left-0 z-10 flex w-7 items-center justify-center overflow-visible"
       onMouseLeave={() => {
+        if (keyboardPinned) return
         const focused = document.activeElement
-        // 键盘焦点打开的预览在指针移出后继续保留，直到焦点离开导航条。
-        if (
-          !navRef.current?.contains(focused) ||
-          !(keyboardInteraction.current || isKeyboardFocus(focused))
-        ) {
+        if (!navRef.current?.contains(focused) || !isKeyboardFocus(focused)) {
           setOpen(undefined)
         }
       }}
       onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(undefined)
+        const next = e.relatedTarget as Node | null
+        if (e.currentTarget.contains(next)) return
+        if (next === null && keyboardPinned) return
+        setKeyboardPinned(false)
+        setOpen(undefined)
       }}
     >
-      <ol
-        ref={listRef}
-        onWheel={() => {
-          // 滚轮浏览导航条时指针下的刻度会变，旧预览已对不上，先收起。
+      <div
+        ref={trackRef}
+        role="presentation"
+        style={{ height: trackHeight }}
+        className="pointer-events-auto relative w-7 overflow-hidden rounded-full py-0"
+        onWheel={(e) => {
+          if (e.deltaY === 0 && e.deltaX === 0) return
+          setKeyboardPinned(false)
           if (open !== undefined) setOpen(undefined)
         }}
-        onScroll={() => {
-          if (openIndex >= 0) setRawTop(measureCenter(openIndex))
+        onPointerEnter={() => {
+          railHovered.current = true
         }}
-        className="scrollbar-none flex max-h-[56vh] flex-col overflow-x-hidden overflow-y-auto rounded-full py-1.5 transition-colors group-focus-within/rail-nav:bg-sunk/80 group-hover/rail-nav:bg-sunk/80"
+        onPointerMove={(e) => {
+          if (e.pointerType === 'mouse' || e.pointerType === 'pen') syncPointerHover(e.clientY)
+        }}
+        onPointerLeave={() => {
+          railHovered.current = false
+          setPointerY(undefined)
+        }}
       >
-        {turns.map((item, index) => {
-          const files = changed(item.turnId)
-          const shown = open === item.turnId
-          const isCurrent = activeTurn === item.turnId
-          return (
-            <li key={item.turnId} data-rail-turn={item.turnId}>
-              <button
-                type="button"
-                aria-label={t('rail.jump', { turn: item.turn, text: item.user })}
-                aria-current={isCurrent ? 'location' : undefined}
-                onMouseEnter={() => openTurn(item.turnId, index)}
-                onFocus={() => openTurn(item.turnId, index)}
-                onKeyDown={(e) => handleKeyDown(e, index)}
-                onClick={() => {
-                  setCurrentTurnId(item.turnId)
-                  const handle = turnScroll?.current
-                  if (handle !== undefined && handle !== null) handle.scrollToTurn(item.turnId)
-                  else scrollToTurn(item.turnId, scroller?.current)
+        <ol className="relative m-0 h-full list-none p-0" style={{ height: trackHeight }}>
+          {turns.map((item, index) => {
+            const files = changed(item.turnId)
+            const shown = open === item.turnId
+            const isCurrent = activeTurn === item.turnId
+            const centerY = trackInset + railTickCenterY(index, pitch)
+            const intensity =
+              pointerY === undefined
+                ? 0
+                : fisheyeIntensity(Math.abs(centerY - trackInset - pointerY), fisheyeRadius)
+            const { widthPx, bright } = railTickMetrics(intensity, {
+              shown,
+              isCurrent,
+              hasFiles: files > 0,
+            })
+            return (
+              <li
+                key={item.turnId}
+                data-rail-turn={item.turnId}
+                className="absolute right-0 left-0 m-0 flex items-center px-1.5"
+                style={{
+                  top: trackInset + index * pitch,
+                  height: pitch,
                 }}
-                className="group/rail flex h-3 w-7 items-center rounded-full px-1.5 outline-none focus-visible:ring-1 focus-visible:ring-accent focus-visible:ring-inset"
               >
-                <span
-                  aria-hidden
-                  className={cn(
-                    'h-[2px] rounded-full transition-all',
-                    shown
-                      ? 'w-4 bg-accent'
-                      : isCurrent
-                        ? 'w-3.5 bg-fg'
-                        : files > 0
-                          ? 'w-3 bg-muted group-hover/rail:w-3.5 group-hover/rail:bg-fg2'
-                          : 'w-2 bg-hair2 group-hover/rail:w-3 group-hover/rail:bg-muted',
-                  )}
-                />
-              </button>
-            </li>
-          )
-        })}
-      </ol>
+                <button
+                  type="button"
+                  aria-label={t('rail.jump', { turn: item.turn, text: item.user })}
+                  aria-current={isCurrent ? 'location' : undefined}
+                  onMouseEnter={() => {
+                    openTurn(item.turnId, index)
+                    const center = trackInset + railTickCenterY(index, pitch)
+                    setPointerY(center - trackInset)
+                  }}
+                  onFocus={() => {
+                    setKeyboardPinned(true)
+                    openTurn(item.turnId, index)
+                  }}
+                  onKeyDown={(e) => handleKeyDown(e, index)}
+                  onClick={() => {
+                    setCurrentTurnId(item.turnId)
+                    const handle = turnScroll?.current
+                    if (handle !== undefined && handle !== null) handle.scrollToTurn(item.turnId)
+                    else scrollToTurn(item.turnId, scroller?.current)
+                  }}
+                  className="flex h-full w-full min-w-0 items-center rounded-full outline-none focus-visible:ring-1 focus-visible:ring-accent focus-visible:ring-inset"
+                >
+                  <span
+                    aria-hidden
+                    className={cn(
+                      'h-[2px] max-w-full rounded-full transition-[width,background-color] duration-75 ease-out',
+                      shown
+                        ? 'bg-accent'
+                        : bright
+                          ? isCurrent
+                            ? 'bg-fg'
+                            : files > 0
+                              ? 'bg-fg2'
+                              : 'bg-muted'
+                          : files > 0
+                            ? 'bg-muted'
+                            : 'bg-hair2',
+                    )}
+                    style={{ width: widthPx }}
+                  />
+                </button>
+              </li>
+            )
+          })}
+        </ol>
+      </div>
       {openItem && (
-        <div style={{ top: previewTop }} className="absolute left-full z-20 -translate-y-1/2 pl-2">
+        <div
+          style={{ top: previewTop }}
+          className="pointer-events-none absolute left-full z-20 w-72 -translate-y-1/2 pl-2"
+        >
           <div
             ref={cardRef}
             role="group"
-            aria-label={t('rail.turn', { turn: openItem.turn })}
-            className="w-72 rounded-card bg-raise p-3 text-ui shadow-2"
+            aria-label={
+              openItem.user !== '' ? openItem.user : t('rail.turn', { turn: openItem.turn })
+            }
+            className="pointer-events-auto w-72 shrink-0 rounded-card bg-raise px-3 py-2.5 text-ui shadow-2"
           >
-            <div className="mb-1.5 flex items-center justify-between gap-2">
-              <div className="flex items-baseline gap-1.5">
-                <span className="tabular text-caption font-medium text-fg2">
-                  {t('rail.turn', { turn: openItem.turn })}
-                </span>
-                <span className="tabular text-micro text-faint">
-                  {openItem.turn} / {turns.length}
-                </span>
-              </div>
-              {openFiles > 0 && (
-                <span className="tabular shrink-0 rounded-xs bg-sunk px-1.5 py-0.5 text-micro text-muted">
-                  {t('rail.changed', { count: openFiles })}
-                </span>
-              )}
+            <div className="line-clamp-3 leading-snug text-fg">
+              {openItem.user !== '' ? openItem.user : t('rail.turn', { turn: openItem.turn })}
             </div>
-            <div className="line-clamp-2 leading-snug text-fg">{openItem.user}</div>
-            {openItem.reply !== '' && (
-              <div className="mt-1 line-clamp-2 text-note leading-snug text-muted">
-                {openItem.reply}
-              </div>
-            )}
-            {openItem.checkpoint && (
-              <div className="mt-2.5 flex items-center gap-2 border-t-hairline border-hair pt-2">
-                <span className="tabular min-w-0 flex-1 truncate text-caption text-faint">
-                  {t('rail.checkpoint', {
-                    time: formatTime(openItem.checkpoint.createdAt, i18n.language),
-                  })}
-                </span>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={!canRestore}
-                  onClick={() => {
-                    const checkpointId = openItem.checkpoint!.checkpointId
-                    setOpen(undefined)
-                    setTarget({
-                      checkpointId,
-                      turn: openItem.turn,
-                      later: openItem.turn < turns.length,
-                    })
-                  }}
-                >
-                  <Undo2 className="size-3.5" />
-                  {t('rail.restore')}
-                </Button>
-              </div>
-            )}
           </div>
         </div>
       )}
-      <RestoreDialog
-        sessionId={view.sessionId}
-        target={target}
-        checkpoint={view.checkpoints.find((c) => c.checkpointId === target?.checkpointId)}
-        onClose={() => setTarget(undefined)}
-      />
     </nav>
   )
 }
