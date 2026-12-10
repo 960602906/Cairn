@@ -30,7 +30,6 @@ import {
   compactConversation,
   coveredSeqRange,
   buildGoalContinuation,
-  canTransition,
   createSessionView,
   goalUsage as goalUsageOf,
   isActiveRunState,
@@ -41,7 +40,6 @@ import {
   resolveDelegationPolicy,
   rootRun,
   sessionHeadStatus,
-  taskListPauseInProgressUpdates,
   transcriptFileName,
   transcriptMarkdown,
   userTurnContent,
@@ -63,13 +61,11 @@ import {
   type CanonicalMessage,
   type ContentPart,
   type ModelRef,
-  type PersistedEvent,
   type PlanDocument,
   type PromptMode,
   type RunAgentRef,
   type RunLimits,
   type RunMode,
-  type RunState,
   type SessionTeamBinding,
   type TokenUsage,
   type UnsequencedEvent,
@@ -79,6 +75,8 @@ import {
 import type { SessionRecord, Storage } from '@cairn/storage'
 import { latestBrief } from './brief.js'
 import type { SessionEventService } from './event-service.js'
+import { readSessionListHead, readSessionRunStates } from './session-manager-list-head.js'
+import { publishPendingTaskItemsAfterRootInterrupt } from './session-manager-task-list-pause.js'
 import type { HostHandle, HostInit, HostSupervisor } from './host-supervisor.js'
 import type { SessionCommands } from './renderer-gateway.js'
 import { isPickedPath } from './trusted-paths.js'
@@ -407,7 +405,12 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   /** 恢复只做一次：窗口创建后调用，重复调用不应再次重放全部历史。 */
   let recovered = false
 
-  let publishingTaskListPause = false
+  const publishingTaskListPause = {
+    current: false,
+    setCurrent(value: boolean) {
+      publishingTaskListPause.current = value
+    },
+  }
   const unsubscribe = events.subscribe((sessionId, batch) => {
     const view = views.get(sessionId)
     if (view) views.set(sessionId, reduceSessionEvents(view, batch))
@@ -415,30 +418,14 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     if (!slot) return
     if (batch.some((e) => e.type === 'turn.started')) slot.awaitingTurn = false
     updateIdle(sessionId, slot)
-    if (publishingTaskListPause) return
-    const interrupted = batch.find(
-      (event) =>
-        event.sessionId === sessionId &&
-        event.parentRunId === undefined &&
-        (event.type === 'turn.aborted' || event.type === 'turn.failed'),
+    publishPendingTaskItemsAfterRootInterrupt(
+      events,
+      (id) => views.get(id),
+      header,
+      publishingTaskListPause,
+      sessionId,
+      batch,
     )
-    if (interrupted === undefined) return
-    const current = views.get(sessionId)
-    if (!current) return
-    const pauses = taskListPauseInProgressUpdates(current)
-    if (pauses.length === 0) return
-    const extras: UnsequencedEvent[] = pauses.map(({ listId, itemId }) => ({
-      ...header(sessionId, interrupted.runId),
-      ...(interrupted.turnId === undefined ? {} : { turnId: interrupted.turnId }),
-      type: 'tasklist.item.updated',
-      payload: { listId, itemId, status: 'pending' as const },
-    }))
-    publishingTaskListPause = true
-    try {
-      events.publish(extras)
-    } finally {
-      publishingTaskListPause = false
-    }
   })
 
   function getView(sessionId: string): SessionView {
@@ -469,88 +456,6 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     runId,
     ts: now(),
   })
-
-  /** 从一组事件中提取各运行的状态（供列表头与启动恢复共用）。 */
-  function extractRunStates(
-    list: readonly PersistedEvent[],
-  ): { readonly parentRunId?: string; readonly state: RunState }[] {
-    const runs = new Map<string, { readonly parentRunId?: string; state: RunState }>()
-    const order: string[] = []
-    for (const event of list) {
-      switch (event.type) {
-        case 'run.created':
-          runs.set(event.runId, {
-            ...(event.parentRunId === undefined ? {} : { parentRunId: event.parentRunId }),
-            state: 'idle',
-          })
-          order.push(event.runId)
-          break
-        case 'run.state.changed': {
-          const run = runs.get(event.runId)
-          if (run && canTransition(run.state, event.payload.to)) run.state = event.payload.to
-          break
-        }
-        case 'run.disposed':
-          if (runs.has(event.runId) && runs.get(event.runId)!.state !== 'disposed') {
-            runs.get(event.runId)!.state = 'disposed'
-          }
-          break
-      }
-    }
-    return order.map((id) => runs.get(id)!)
-  }
-
-  /**
-   * 定向读取各运行当前的状态（run 事件，P1-4）：启动恢复用的轻量读取，
-   * 不需要重放完整事件流。
-   */
-  function readRunStates(
-    sessionId: string,
-  ): { readonly parentRunId?: string; readonly state: RunState }[] {
-    return extractRunStates(
-      events.readTypes(sessionId, ['run.created', 'run.state.changed', 'run.disposed']),
-    )
-  }
-
-  interface ListHead {
-    readonly archived: boolean
-    readonly crash: boolean
-    readonly rootState: RunState | undefined
-    readonly team: SessionTeamBinding | undefined
-  }
-
-  const LIST_HEAD_TYPES = [
-    'session.crashed',
-    'session.team.changed',
-    'turn.started',
-    'run.created',
-    'run.state.changed',
-    'run.disposed',
-  ] as const
-
-  function readListHead(sessionId: string, archived: boolean): ListHead {
-    let crash = false
-    let team: SessionTeamBinding | undefined
-    const headEvents = events.readTypes(sessionId, LIST_HEAD_TYPES)
-    for (const event of headEvents) {
-      switch (event.type) {
-        case 'session.crashed':
-          crash = true
-          break
-        case 'turn.started':
-          // 与事件归约一致：新一轮开始后清除崩溃标记。
-          crash = false
-          break
-        case 'session.team.changed':
-          team = event.payload.team
-          break
-      }
-    }
-    const rootState = extractRunStates(headEvents).findLast(
-      (run) => run.parentRunId === undefined,
-    )?.state
-    return { archived, crash, rootState, team }
-  }
 
   /** 把会话中仍处于运行中的运行标记为中断，返回标记的运行数。 */
   function markInterrupted(sessionId: string, reason: string): number {
@@ -1556,7 +1461,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       const sessions = storage.sessions
         .list(includeArchived ? { includeArchived } : {})
         .map((s) => {
-          const head = readListHead(s.sessionId, s.archived)
+          const head = readSessionListHead(events, s.sessionId, s.archived)
           const status =
             waiting.has(s.sessionId) || (slots.has(s.sessionId) && !slots.get(s.sessionId)?.handle)
               ? ('running' as const)
@@ -2097,7 +2002,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         try {
           // P1-4：先用定向读取判断有没有未完成的运行；大多数会话（空闲/已结束/无运行）
           // 不需要重放完整历史。归档会话也要检查：崩溃后归档的会话仍可能有未完成运行。
-          const unfinished = readRunStates(session.sessionId).some(
+          const unfinished = readSessionRunStates(events, session.sessionId).some(
             (run) => isActiveRunState(run.state) || run.state === 'aborting',
           )
           if (unfinished) count += markInterrupted(session.sessionId, 'app_restart')
