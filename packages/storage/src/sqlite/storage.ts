@@ -4,12 +4,9 @@
  * 打开时先执行迁移（`migrateDatabase`），再以 WAL 模式打开连接。只有主进程使用。
  */
 import {
-  isLiveEventType,
   MEMORY_IMPORTANCE_DEFAULT,
   type BackgroundCommand,
   type BackgroundCommandOutput,
-  type ContentPart,
-  type PersistedEvent,
 } from '@cairn/protocol'
 import Database from 'better-sqlite3'
 import {
@@ -44,15 +41,15 @@ import {
   rankMemorySearchResults,
 } from '../memory-entries.js'
 import { checkPermissionRuleOwner } from '../permission-rules.js'
-import { contentText, normalizeQuery, searchableText, searchSnippet } from '../search.js'
+import { normalizeQuery, searchSnippet } from '../search.js'
 import { migrateDatabase, type MigrateResult, type Migration } from './migrate.js'
 import { MIGRATIONS } from './migrations/index.js'
 import { createAgentsStores } from './repositories/agents.js'
 import { createChangesStores } from './repositories/changes.js'
 import { createSqliteContext } from './repositories/context.js'
+import { createEventsStore } from './repositories/events.js'
 import { createSettingsStores } from './repositories/settings.js'
 import {
-  toEvent,
   toMemoryEntry,
   toPermissionRule,
   toProject,
@@ -60,7 +57,6 @@ import {
   toScheduledTaskRun,
   toScheduledTask,
   toSession,
-  type EventRow,
   type MemoryEntryRow,
   type PermissionRuleRow,
   type ProjectRow,
@@ -191,27 +187,6 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
     deleteSessionSnapshots: db.prepare('DELETE FROM run_snapshots WHERE session_id = ?'),
     deleteSessionChangeSets: db.prepare('DELETE FROM change_sets WHERE session_id = ?'),
     deleteSession: db.prepare('DELETE FROM sessions WHERE session_id = ?'),
-    maxSeq: db.prepare<[string], { seq: number | null }>(
-      'SELECT max(seq) AS seq FROM events WHERE session_id = ?',
-    ),
-    insertEvent: db.prepare(
-      `INSERT INTO events (session_id, seq, run_id, parent_run_id, turn_id, step_id, type, v, ts, payload)
-       VALUES (@sessionId, @seq, @runId, @parentRunId, @turnId, @stepId, @type, @v, @ts, @payload)`,
-    ),
-    readAfter: db.prepare<[string, number, number], EventRow>(
-      'SELECT * FROM events WHERE session_id = ? AND seq > ? ORDER BY seq LIMIT ?',
-    ),
-    readTurn: db.prepare<[string, number, string, number], EventRow>(
-      `SELECT * FROM events
-       WHERE session_id = ? AND seq <= ?
-         AND seq > COALESCE((
-           SELECT MAX(seq) FROM events
-           WHERE session_id = ? AND seq < ?
-             AND parent_run_id IS NULL
-             AND type IN ('turn.completed', 'turn.failed', 'turn.aborted')
-         ), 0)
-       ORDER BY seq`,
-    ),
     ruleById: db.prepare<[string], PermissionRuleRow>(
       'SELECT * FROM permission_rules WHERE rule_id = ?',
     ),
@@ -288,23 +263,7 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
          ORDER BY created_at DESC, rowid DESC LIMIT 20
        )`,
     ),
-    insertSearchText: db.prepare(
-      'INSERT INTO session_search_text (session_id, text) VALUES (@sessionId, @text)',
-    ),
-    upsertSearchText: db.prepare(
-      `INSERT INTO session_search_text (session_id, text) VALUES (@sessionId, @text)
-       ON CONFLICT (session_id) DO UPDATE SET
-         text = session_search_text.text || char(10) || excluded.text`,
-    ),
     deleteSearchText: db.prepare('DELETE FROM session_search_text WHERE session_id = ?'),
-    countSearchText: db.prepare<[], { count: number }>(
-      'SELECT COUNT(*) AS count FROM session_search_text',
-    ),
-    searchableEvents: db.prepare<[], { session_id: string; payload: string }>(
-      `SELECT session_id, payload FROM events
-       WHERE type IN ('message.user', 'message.assistant.completed')
-       ORDER BY session_id, seq`,
-    ),
     searchTextFts: db.prepare<{ query: string; includeArchived: number; limit: number }, SearchRow>(
       `SELECT search.session_id AS session_id, search.text AS text
        FROM session_search_fts
@@ -318,10 +277,12 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
     ),
   }
 
-  const context = createSqliteContext(db, now)
+  const context = createSqliteContext(db, now, options.onInvalidEvent)
   const settings = createSettingsStores(context)
   const agentStores = createAgentsStores(context)
   const changeStores = createChangesStores(context)
+  const eventStore = createEventsStore(context)
+  eventStore.backfillSearch()
 
   const updateSession = (
     sessionId: string,
@@ -332,37 +293,6 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
     if (changes === 0) throw new StorageError(StorageErrorCode.NotFound, { sessionId })
     return toSession(q.sessionById.get(sessionId)!)
   }
-
-  const maxSeq = (sessionId: string): number => q.maxSeq.get(sessionId)?.seq ?? 0
-
-  /** 旧数据库首次打开时回填搜索正文；之后由 `append` 增量维护。 */
-  const backfillSearch = (): void => {
-    if ((q.countSearchText.get()?.count ?? 0) > 0) return
-    const rows = q.searchableEvents.all()
-    if (rows.length === 0) return
-    const bySession = new Map<string, string[]>()
-    for (const row of rows) {
-      let content: unknown
-      try {
-        content = (JSON.parse(row.payload) as { content?: unknown }).content
-      } catch {
-        continue
-      }
-      if (!Array.isArray(content)) continue
-      const text = contentText(content as readonly ContentPart[])
-      if (text === undefined) continue
-      const list = bySession.get(row.session_id) ?? []
-      list.push(text)
-      bySession.set(row.session_id, list)
-    }
-    if (bySession.size === 0) return
-    db.transaction(() => {
-      for (const [sessionId, texts] of bySession) {
-        q.insertSearchText.run({ sessionId, text: texts.join('\n') })
-      }
-    })()
-  }
-  backfillSearch()
 
   const addRunSnapshot = db.transaction((input: AddRunSnapshotInput): RunSnapshotRecord => {
     if (!q.sessionById.get(input.sessionId)) {
@@ -384,55 +314,6 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
     })
     q.pruneRunSnapshots.run({ runId: input.runId })
     return toRunSnapshot(q.runSnapshotById.get(input.snapshotId)!)
-  })
-
-  const append = db.transaction((events: readonly PersistedEvent[]) => {
-    const lastSeq = new Map<string, number>()
-    // 全文索引按会话合并到本次 append 结束再写一次（M11-01）。逐条 upsert 会让 FTS 触发器
-    // 每次都重新索引整个会话的正文，长会话回填 / 夹具导入退化成 O(n²)。
-    const pendingSearch = new Map<string, string[]>()
-    for (const event of events) {
-      if (isLiveEventType(event.type)) {
-        throw new StorageError(StorageErrorCode.InvalidEvent, { type: event.type, seq: event.seq })
-      }
-      let last = lastSeq.get(event.sessionId)
-      if (last === undefined) {
-        if (!q.sessionById.get(event.sessionId)) {
-          throw new StorageError(StorageErrorCode.InvalidEvent, { sessionId: event.sessionId })
-        }
-        last = maxSeq(event.sessionId)
-      }
-      // 严格递增，允许空缺（增量事件占用的 seq 不落库）
-      if (event.seq <= last) {
-        throw new StorageError(StorageErrorCode.SeqConflict, {
-          sessionId: event.sessionId,
-          after: last,
-          actual: event.seq,
-        })
-      }
-      q.insertEvent.run({
-        sessionId: event.sessionId,
-        seq: event.seq,
-        runId: event.runId,
-        parentRunId: event.parentRunId ?? null,
-        turnId: event.turnId ?? null,
-        stepId: event.stepId ?? null,
-        type: event.type,
-        v: event.v,
-        ts: event.ts,
-        payload: JSON.stringify(event.payload),
-      })
-      const text = searchableText(event)
-      if (text !== undefined) {
-        const texts = pendingSearch.get(event.sessionId)
-        if (texts === undefined) pendingSearch.set(event.sessionId, [text])
-        else texts.push(text)
-      }
-      lastSeq.set(event.sessionId, event.seq)
-    }
-    for (const [sessionId, texts] of pendingSearch) {
-      q.upsertSearchText.run({ sessionId, text: texts.join('\n') })
-    }
   })
 
   const addRule = db.transaction((input: AddPermissionRuleInput): PermissionRuleRecord => {
@@ -642,32 +523,6 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
     }
   }
 
-  const readTypesStatements = new Map<
-    number,
-    Database.Statement<[string, ...(string | number)[]], EventRow>
-  >()
-
-  const readTypesStatement = (count: number) => {
-    let stmt = readTypesStatements.get(count)
-    if (!stmt) {
-      const placeholders = Array.from({ length: count }, () => '?').join(', ')
-      stmt = db.prepare<[string, ...(string | number)[]], EventRow>(
-        `SELECT * FROM events INDEXED BY events_by_session_type
-         WHERE session_id = ? AND type IN (${placeholders}) ORDER BY seq LIMIT ?`,
-      )
-      readTypesStatements.set(count, stmt)
-    }
-    return stmt
-  }
-
-  const toPersistedEvents = (rows: readonly EventRow[]): PersistedEvent[] =>
-    rows.flatMap((row) => {
-      const event = toEvent(row, (problem) =>
-        options.onInvalidEvent?.(row.session_id, row.seq, problem),
-      )
-      return event ? [event] : []
-    })
-
   return {
     migration,
 
@@ -851,21 +706,7 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
 
     providers: settings.providers,
 
-    events: {
-      append: (events) => append(events),
-      readAfter(sessionId, afterSeq, limit) {
-        const max = limit === undefined ? -1 : Math.max(0, limit)
-        return toPersistedEvents(q.readAfter.all(sessionId, afterSeq, max))
-      },
-      readTypes(sessionId, types, limit) {
-        if (types.length === 0 || (limit !== undefined && limit <= 0)) return []
-        const max = limit === undefined ? -1 : limit
-        return toPersistedEvents(readTypesStatement(types.length).all(sessionId, ...types, max))
-      },
-      readTurn: (sessionId, completedSeq) =>
-        toPersistedEvents(q.readTurn.all(sessionId, completedSeq, sessionId, completedSeq)),
-      maxSeq,
-    },
+    events: eventStore.events,
 
     changes: changeStores.changes,
 

@@ -11,9 +11,15 @@ export interface SqliteContext {
   readonly now: () => number
   /** 会话是否存在（跨仓储的只读检查）。 */
   sessionExists(sessionId: string): boolean
+  /** 读回的事件没通过 schema 校验时的诊断回调（P2-11）。 */
+  readonly onInvalidEvent?: ((sessionId: string, seq: number, problem: string) => void) | undefined
 }
 
-export function createSqliteContext(db: Database.Database, now: () => number): SqliteContext {
+export function createSqliteContext(
+  db: Database.Database,
+  now: () => number,
+  onInvalidEvent?: (sessionId: string, seq: number, problem: string) => void,
+): SqliteContext {
   const session = db.prepare<[string], { one: number }>(
     'SELECT 1 AS one FROM sessions WHERE session_id = ?',
   )
@@ -21,5 +27,6 @@ export function createSqliteContext(db: Database.Database, now: () => number): S
     db,
     now,
     sessionExists: (sessionId) => session.get(sessionId) !== undefined,
+    onInvalidEvent,
   }
 }
