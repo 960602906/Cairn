@@ -69,6 +69,7 @@ describe('openSqliteStorage', () => {
         '0033_auto-fix-post-merge',
         '0034_remove-auto-fix',
         '0035_scheduled-sessions-normal',
+        '0036_session-view-snapshots',
       ],
     })
     storage.close()
@@ -113,6 +114,7 @@ describe('openSqliteStorage', () => {
       'session_search_fts_docsize',
       'session_search_fts_idx',
       'session_search_text',
+      'session_view_snapshots',
       'sessions',
       'skill_prefs',
     ])
@@ -349,6 +351,7 @@ describe('openSqliteStorage', () => {
       '0033_auto-fix-post-merge',
       '0034_remove-auto-fix',
       '0035_scheduled-sessions-normal',
+      '0036_session-view-snapshots',
     ])
     expect(storage.projects.get('p1')?.enableProjectSkills).toBe(true)
     storage.close()

@@ -2164,6 +2164,77 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
       })
     })
 
+    describe('sessionViewSnapshots', () => {
+      it('stores one snapshot per session and returns copies', () => {
+        seed()
+        const saved = storage.sessionViewSnapshots.save({
+          sessionId: 's1',
+          seq: 12,
+          version: 1,
+          payload: '{"lastSeq":12}',
+        })
+        expect(saved).toEqual({
+          sessionId: 's1',
+          seq: 12,
+          version: 1,
+          payload: '{"lastSeq":12}',
+          createdAt: 100,
+        })
+        const got = storage.sessionViewSnapshots.get('s1')!
+        ;(got as { payload: string }).payload = 'changed'
+        expect(storage.sessionViewSnapshots.get('s1')!.payload).toBe('{"lastSeq":12}')
+      })
+
+      it('overwrites the previous snapshot for the same session', () => {
+        seed()
+        storage.sessionViewSnapshots.save({ sessionId: 's1', seq: 5, version: 1, payload: 'a' })
+        clock = 200
+        storage.sessionViewSnapshots.save({ sessionId: 's1', seq: 9, version: 1, payload: 'b' })
+        expect(storage.sessionViewSnapshots.get('s1')).toMatchObject({
+          seq: 9,
+          payload: 'b',
+          createdAt: 200,
+        })
+      })
+
+      it('deletes snapshots and rejects unknown sessions', () => {
+        seed()
+        storage.sessionViewSnapshots.save({ sessionId: 's1', seq: 1, version: 1, payload: 'a' })
+        storage.sessionViewSnapshots.delete('s1')
+        expect(storage.sessionViewSnapshots.get('s1')).toBeUndefined()
+        expect(() => storage.sessionViewSnapshots.delete('s1')).not.toThrow()
+        expectStorageError(
+          () =>
+            storage.sessionViewSnapshots.save({
+              sessionId: 'missing',
+              seq: 1,
+              version: 1,
+              payload: 'a',
+            }),
+          StorageErrorCode.NotFound,
+        )
+      })
+
+      it('is removed with the session and rolls back with transactions', () => {
+        seed()
+        storage.sessionViewSnapshots.save({ sessionId: 's1', seq: 1, version: 1, payload: 'a' })
+        expect(() =>
+          storage.transaction(() => {
+            storage.sessionViewSnapshots.save({
+              sessionId: 's1',
+              seq: 2,
+              version: 1,
+              payload: 'b',
+            })
+            throw new Error('boom')
+          }),
+        ).toThrow('boom')
+        expect(storage.sessionViewSnapshots.get('s1')!.seq).toBe(1)
+        storage.sessions.remove('s1')
+        expect(storage.sessionViewSnapshots.get('s1')).toBeUndefined()
+      })
+    })
+
     describe('changeSets', () => {
       const changeSet = (changeSetId: string, extra: object = {}) => ({
         changeSetId,

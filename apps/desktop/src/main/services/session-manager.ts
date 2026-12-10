@@ -77,6 +77,7 @@ import { latestBrief } from './brief.js'
 import type { SessionEventService } from './event-service.js'
 import { readSessionListHead, readSessionRunStates } from './session-manager-list-head.js'
 import { publishPendingTaskItemsAfterRootInterrupt } from './session-manager-task-list-pause.js'
+import { createSessionViewSnapshotCache } from './session-view-snapshot-cache.js'
 import type { HostHandle, HostInit, HostSupervisor } from './host-supervisor.js'
 import type { SessionCommands } from './renderer-gateway.js'
 import { isPickedPath } from './trusted-paths.js'
@@ -123,7 +124,7 @@ export interface SessionTeamResolution {
 }
 
 export interface SessionManagerOptions {
-  readonly storage: Pick<Storage, 'projects' | 'sessions'>
+  readonly storage: Pick<Storage, 'projects' | 'sessions' | 'sessionViewSnapshots'>
   readonly events: Pick<SessionEventService, 'publish' | 'readAfter' | 'readTypes' | 'subscribe'>
   readonly supervisor: HostSupervisor
   /** 新运行的配置；会话记录了模型时，用会话的模型。 */
@@ -405,6 +406,16 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   /** 恢复只做一次：窗口创建后调用，重复调用不应再次重放全部历史。 */
   let recovered = false
 
+  /**
+   * 投影快照（ADR-0064）：根轮结束后防抖生成，只在会话空闲且新增 ≥ 200 条持久化事件时写入。
+   */
+  const viewSnapshots = createSessionViewSnapshotCache({
+    storage,
+    views,
+    isBusy: (sessionId) => sessionBusy(sessionId) || waiting.has(sessionId),
+    onError: options.onError,
+  })
+
   const publishingTaskListPause = {
     current: false,
     setCurrent(value: boolean) {
@@ -414,6 +425,13 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   const unsubscribe = events.subscribe((sessionId, batch) => {
     const view = views.get(sessionId)
     if (view) views.set(sessionId, reduceSessionEvents(view, batch))
+    if (batch.some((e) => e.type === 'conversation.rewound')) viewSnapshots.invalidate(sessionId)
+    const completed = batch.find((e) => e.type === 'turn.completed')
+    if (completed !== undefined) {
+      const current = views.get(sessionId)
+      const run = current?.runs[completed.runId]
+      if (run === undefined || run.parentRunId === undefined) viewSnapshots.schedule(sessionId)
+    }
     const slot = slots.get(sessionId)
     if (!slot) return
     if (batch.some((e) => e.type === 'turn.started')) slot.awaitingTurn = false
@@ -431,7 +449,11 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   function getView(sessionId: string): SessionView {
     let view = views.get(sessionId)
     if (!view) {
-      view = reduceSessionEvents(createSessionView(sessionId), events.readAfter(sessionId, 0))
+      const snapshot = viewSnapshots.load(sessionId)
+      view = reduceSessionEvents(
+        snapshot ?? createSessionView(sessionId),
+        events.readAfter(sessionId, snapshot?.lastSeq ?? 0),
+      )
       views.set(sessionId, view)
       // Map 按插入序迭代：优先淘汰最久未访问且没有活动运行/排队输入的视图。
       // 活动会话的视图不能淘汰：实时增量事件不落库，重建视图会丢掉它们。
@@ -1581,6 +1603,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       }
       if (!record.archived) throw new RpcError(SessionErrorCode.NotArchived, { sessionId })
       storage.sessions.remove(sessionId)
+      viewSnapshots.invalidate(sessionId)
       // P1-4：删除后释放内存缓存，避免长时间使用后单调增长。
       views.delete(sessionId)
       waiting.delete(sessionId)
@@ -2041,6 +2064,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     async shutdown() {
       closed = true
       waiting.clear()
+      viewSnapshots.shutdown()
       unsubscribe()
       const all = [...slots.values()]
       for (const slot of all) {

@@ -30,9 +30,11 @@ import {
   type CommandOutputPush,
   TerminalErrorCode,
 } from '@cairn/protocol'
+import type { SessionViewSnapshotStore } from '@cairn/storage'
 import type { z } from 'zod'
 import { randomUUID } from 'node:crypto'
 import { coalesceDeltas } from './renderer-gateway-deltas.js'
+import { buildSessionSubscriptionPayload } from './renderer-gateway-snapshot.js'
 import type { CredentialCommands } from './credential-store.js'
 import type { SessionEventService } from './event-service.js'
 import type { ScheduleService } from './schedule-service.js'
@@ -226,6 +228,8 @@ export interface RendererGatewayOptions {
   /** 应用版本与构建信息（M5-01）。 */
   readonly appInfo: AppInfoCommands
   readonly events: Pick<SessionEventService, 'readAfter' | 'subscribe'>
+  /** 会话投影快照（ADR-0064）：省略时退化为从 afterSeq 全量补发。 */
+  readonly viewSnapshots?: Pick<SessionViewSnapshotStore, 'get' | 'delete'> | undefined
   readonly commands: SessionCommands
   /** 项目（M1-16a）：列表与用系统对话框打开。 */
   readonly projects: ProjectCommands
@@ -761,9 +765,13 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
 
       endpoint.handle('session.subscribe', ({ sessionId, afterSeq }) => {
         // 读取与登记在同一个同步步骤中完成，期间不会有新事件发布
-        const backfill = events.readAfter(sessionId, afterSeq)
-        const cursor = backfill.at(-1)?.seq ?? afterSeq
-        const sub: Subscription = { cursor, acked: false, queue: [] }
+        const payload = buildSessionSubscriptionPayload(
+          options.viewSnapshots,
+          events,
+          sessionId,
+          afterSeq,
+        )
+        const sub: Subscription = { cursor: payload.lastSeq, acked: false, queue: [] }
         subs.set(sessionId, sub)
         // 响应在本轮微任务中发出；之后再放行缓存的实时事件
         later(() => {
@@ -771,7 +779,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
           sub.acked = true
           flush()
         }, 0)
-        return { events: backfill, lastSeq: cursor }
+        return payload
       })
 
       endpoint.handle('session.unsubscribe', ({ sessionId }) => {

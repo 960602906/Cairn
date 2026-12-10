@@ -8,6 +8,7 @@ import type { SessionView } from './session-view/types.js'
 
 export * from './session-view/live.js'
 export * from './session-view/selectors.js'
+export * from './session-view/snapshot.js'
 export * from './session-view/types.js'
 
 export function createSessionView(sessionId: string): SessionView {

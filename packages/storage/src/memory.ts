@@ -20,6 +20,7 @@ import {
   memoryVisibleTo,
 } from './memory-entries.js'
 import { checkPermissionRuleOwner, SCOPE_ORDER } from './permission-rules.js'
+import { createMemorySnapshotStores } from './memory-snapshots.js'
 import { matchesQuery, normalizeQuery, searchableText, searchSnippet } from './search.js'
 import {
   StorageError,
@@ -29,7 +30,6 @@ import {
   type AgentTeamRecord,
   type AgentTeamVersionRecord,
   type AgentVersionRecord,
-  type AddRunSnapshotInput,
   type CreateScheduledTaskInput,
   type CreateScheduledTaskRunInput,
   type ScheduledTaskRecord,
@@ -51,10 +51,11 @@ import {
   type McpToolPref,
   type PermissionRuleRecord,
   type ProjectRecord,
+  type RunSnapshotRecord,
   type SessionSearchHit,
   type SessionSearchOptions,
-  type RunSnapshotRecord,
   type SessionRecord,
+  type SessionViewSnapshotRecord,
   type SkillPref,
   type Storage,
   type StorageOptions,
@@ -84,6 +85,8 @@ interface State {
   teamVersions: Map<string, AgentTeamVersionRecord[]>
   /** 按 snapshotId；列表按创建顺序与插入顺序。 */
   runSnapshots: Map<string, RunSnapshotRecord>
+  /** 键为 sessionId；每个会话只保留最新一份。 */
+  sessionViewSnapshots: Map<string, SessionViewSnapshotRecord>
   /** 按 changeSetId；列表按创建顺序与插入顺序。 */
   changeSets: Map<string, ChangeSetRecord>
   /** 按 changeSetId → 路径 → 文件记录。 */
@@ -114,6 +117,7 @@ function cloneState(state: State): State {
     teams: new Map(state.teams),
     teamVersions: new Map([...state.teamVersions].map(([id, list]) => [id, [...list]])),
     runSnapshots: new Map(state.runSnapshots),
+    sessionViewSnapshots: new Map(state.sessionViewSnapshots),
     changeSets: new Map(state.changeSets),
     changeSetFiles: new Map([...state.changeSetFiles].map(([id, files]) => [id, new Map(files)])),
     commands: new Map(state.commands),
@@ -176,6 +180,7 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
     teams: new Map(),
     teamVersions: new Map(),
     runSnapshots: new Map(),
+    sessionViewSnapshots: new Map(),
     changeSets: new Map(),
     changeSetFiles: new Map(),
     commands: new Map(),
@@ -388,6 +393,7 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
         for (const [snapshotId, snapshot] of s.runSnapshots) {
           if (snapshot.sessionId === sessionId) s.runSnapshots.delete(snapshotId)
         }
+        s.sessionViewSnapshots.delete(sessionId)
         for (const [changeSetId, changeSet] of s.changeSets) {
           if (changeSet.sessionId === sessionId) {
             s.changeSets.delete(changeSetId)
@@ -1039,31 +1045,7 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
       },
     },
 
-    runSnapshots: {
-      add(input: AddRunSnapshotInput) {
-        const s = live()
-        requireSession(input.sessionId)
-        if (s.runSnapshots.has(input.snapshotId)) {
-          throw new StorageError(StorageErrorCode.Conflict, { snapshotId: input.snapshotId })
-        }
-        const record: RunSnapshotRecord = { ...copy(input), createdAt: now() }
-        s.runSnapshots.set(record.snapshotId, record)
-        const forRun = [...s.runSnapshots.values()]
-          .filter((item) => item.runId === input.runId)
-          .sort((a, b) => a.createdAt - b.createdAt)
-        for (const old of forRun.slice(0, Math.max(0, forRun.length - 20))) {
-          s.runSnapshots.delete(old.snapshotId)
-        }
-        return copy(record)
-      },
-      list(runId, limit = 20) {
-        return [...live().runSnapshots.values()]
-          .filter((item) => item.runId === runId)
-          .sort((a, b) => a.createdAt - b.createdAt)
-          .slice(0, limit)
-          .map(copy)
-      },
-    },
+    ...createMemorySnapshotStores({ live, requireSession, now, copy }),
 
     changeSets: {
       create(input: CreateChangeSetInput) {
