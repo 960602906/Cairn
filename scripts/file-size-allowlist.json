@@ -2,7 +2,7 @@
   "files": [
     {
       "path": "packages/storage/src/sqlite/storage.ts",
-      "lines": 1498,
+      "lines": 1257,
       "reason": "按表拆成仓储模块，SqliteStorage 变成组合门面",
       "plan": "2026-12 (M11-06)"
     },
