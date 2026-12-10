@@ -43,6 +43,8 @@ async function configure(window: Page, baseUrl: string) {
 }
 
 test('普通轮次创建待办列表并显示进度卡', async ({ launch, userData }) => {
+  test.setTimeout(60_000)
+  const prompt = '先列一个待办再开始'
   const mock = await startMockModel({
     reply: '已创建待办列表',
     title: '待办',
@@ -55,20 +57,24 @@ test('普通轮次创建待办列表并显示进度卡', async ({ launch, userDa
         },
       },
     ],
+    // 工具调用结束后延迟最终回复，留出窗口断言运行中的进度卡（ADR-0038 / 实况列表）。
+    delayByPrompt: { [prompt]: 12_000 },
   })
   try {
     const { window } = await launch()
     await configure(window, mock.baseUrl)
     await createSession(window, projectDir(userData), '待办')
-    await sendPrompt(window, '先列一个待办再开始')
+    await sendPrompt(window, prompt)
     const card = window.getByRole('region', { name: '任务进度' })
     await expect(card).toBeVisible({ timeout: 20_000 })
     await expect(card).toContainText('修测试')
     await expect(card).toContainText('0 / 2')
     await expect(card).toContainText('读失败用例')
+    await expect(card).toContainText('执行中')
+    await expect(runStatus(window)).toHaveText('运行中')
     // 临时列表没有可打开的计划详情。
     await expect(card.getByRole('button', { name: '修测试' })).toHaveCount(0)
-    await expect(runStatus(window)).toHaveText('空闲', { timeout: 20_000 })
+    await expect(runStatus(window)).toHaveText('空闲', { timeout: 25_000 })
     await expect(card).not.toBeVisible()
     // 正常结束后工具步骤汇总收起，展开后仍能看到这次调用。
     await expandToolGroup(window)
