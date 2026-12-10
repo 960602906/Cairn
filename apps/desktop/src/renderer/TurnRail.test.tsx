@@ -136,6 +136,43 @@ describe('TurnRail', () => {
     shell.remove()
   })
 
+  it('closes hover preview on mouse leave and supports keyboard hops', () => {
+    const view = sessionWithTurns(3)
+    const { shell } = renderRail(view)
+    const rail = screen.getByRole('navigation', { name: '对话导航' })
+    const nav = rail
+    const first = within(rail).getByRole('button', { name: '跳到第 1 轮：用户1' })
+    const second = within(rail).getByRole('button', { name: '跳到第 2 轮：用户2' })
+    fireEvent.mouseEnter(first)
+    expect(within(rail).getByRole('group', { name: '用户1' })).toBeTruthy()
+    fireEvent.mouseLeave(nav)
+    expect(within(rail).queryByRole('group')).toBeNull()
+
+    fireEvent.focus(first)
+    fireEvent.keyDown(first, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(second)
+    expect(within(rail).getByRole('group', { name: '用户2' })).toBeTruthy()
+    fireEvent.keyDown(second, { key: 'Escape' })
+    expect(within(rail).queryByRole('group')).toBeNull()
+
+    shell.remove()
+  })
+
+  it('ignores non-mouse pointer moves for fisheye sync', () => {
+    const view = sessionWithTurns(6)
+    const { shell } = renderRail(view)
+    const track = shell.querySelector('[role="presentation"]') as HTMLElement
+    const rail = screen.getByRole('navigation', { name: '对话导航' })
+    const before = within(rail).queryByRole('group')
+    const rect = track.getBoundingClientRect()
+    fireEvent.pointerMove(track, {
+      clientY: rect.top + rect.height * 0.25,
+      pointerType: 'touch',
+    })
+    expect(within(rail).queryByRole('group')).toBe(before)
+    shell.remove()
+  })
+
   it('scrolls to a turn via virtual scroll handle when provided', () => {
     const view = sessionWithTurns(2)
     const scrollToTurn = vi.fn()

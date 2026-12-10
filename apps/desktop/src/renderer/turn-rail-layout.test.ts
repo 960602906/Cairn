@@ -66,6 +66,24 @@ describe('turn rail layout', () => {
     expect(fisheyeRadiusPx(3, 80)).toBe(28)
   })
 
+  it('covers empty layouts and fisheye radius bounds', () => {
+    expect(railContentHeight(0, 8)).toBe(0)
+    expect(railIndexAtY(12, 8, 0)).toBe(0)
+    expect(fisheyeRadiusPx(10, 40)).toBe(48)
+    expect(fisheyeRadiusPx(20, 10)).toBe(64)
+    expect(fisheyeRadiusPx(2, 10)).toBe(28)
+    expect(railTickMetrics(0.34, { shown: false, isCurrent: false, hasFiles: false }).bright).toBe(
+      false,
+    )
+    expect(railTickMetrics(0.36, { shown: false, isCurrent: false, hasFiles: false }).bright).toBe(
+      true,
+    )
+    expect(
+      railTickMetrics(0, { shown: true, isCurrent: true, hasFiles: true }).widthPx,
+    ).toBeGreaterThanOrEqual(16)
+    expect(railTickMetrics(1, { shown: false, isCurrent: true, hasFiles: true }).widthPx).toBe(22)
+  })
+
   it('fits fifty turns inside a typical viewport track', () => {
     const track = 520
     const turns = 50

@@ -7,6 +7,7 @@ import {
   clampPreviewTop,
   formatTime,
   keepRailItemVisible,
+  railTurns,
   restoresByMessage,
   turnCheckpoints,
   turnNumbers,
@@ -36,6 +37,13 @@ describe('checkpoint helpers', () => {
       ['t2', 2],
     ])
     expect([...turnCheckpoints(view)].map(([turn, c]) => [turn, c.seq])).toEqual([['t1', 3]])
+  })
+
+  it('builds rail turns from user and assistant snippets', () => {
+    const rails = railTurns(view)
+    expect(rails).toHaveLength(2)
+    expect(rails.map((r) => r.turn)).toEqual([1, 2])
+    expect(rails.every((r) => r.user === '')).toBe(true)
   })
 
   it('places a restore after the last message before it; earlier ones are dropped', () => {
