@@ -30,7 +30,8 @@ test('从文件夹安装技能，在抽屉里查看详情后卸载', async ({ la
   const nav = window.getByRole('navigation', { name: '设置分类' })
   await nav.getByRole('button', { name: '技能' }).click()
   await expect(window.getByRole('heading', { name: '技能' })).toBeVisible()
-  const builtin = window.getByRole('region', { name: /内置/ })
+  const installedPanel = window.getByRole('region', { name: '已安装技能' })
+  const builtin = installedPanel.getByRole('region', { name: /内置/ })
   await expect(builtin).toContainText(BUILTIN_SMOKE_SKILL)
 
   // 预览：读到了名称、描述、正文和附带文件，但还没有写盘
@@ -46,14 +47,14 @@ test('从文件夹安装技能，在抽屉里查看详情后卸载', async ({ la
 
   await preview.getByRole('button', { name: '安装' }).click()
   await expect(preview).toBeHidden()
-  const installed = window.getByRole('region', { name: /已安装/ })
-  await expect(installed).toContainText('reviewer')
+  const userSkills = installedPanel.getByRole('region', { name: /^已安装 \d/ })
+  await expect(userSkills).toContainText('reviewer')
   expect(existsSync(path.join(userData, 'skills', 'reviewer', 'SKILL.md'))).toBe(true)
 
-  const card = window.getByRole('region', { name: 'reviewer' })
-  await expect(card).toContainText(/约 \d+ tokens/)
+  const row = window.getByLabel('reviewer', { exact: true })
+  await expect(row).toContainText(/约 \d+ tokens/)
   // 只剩启用开关，没有“始终加载”。
-  await expect(card.getByRole('switch')).toHaveCount(1)
+  await expect(row.getByRole('switch')).toHaveCount(1)
 
   const artifacts = E2E_ARTIFACTS
   mkdirSync(artifacts, { recursive: true })
@@ -71,8 +72,8 @@ test('从文件夹安装技能，在抽屉里查看详情后卸载', async ({ la
   await setTheme('dark')
   await window.screenshot({ path: path.join(artifacts, 'skills-settings-dark.png') })
 
-  // 点卡片打开右侧抽屉；正文和脚本提示在抽屉里，附带文件默认收起。
-  await card.click()
+  // 点列表行打开右侧抽屉；正文和脚本提示在抽屉里，附带文件默认收起。
+  await row.click()
   const detail = window.getByRole('dialog')
   await expect(detail).toContainText(BODY)
   await expect(detail).toContainText('取决于当前的权限设置')
@@ -84,12 +85,12 @@ test('从文件夹安装技能，在抽屉里查看详情后卸载', async ({ la
   await detail.getByRole('button', { name: '关闭' }).click()
   await expect(detail).toBeHidden()
 
-  await card.getByRole('button', { name: '卸载 reviewer' }).click()
+  await row.getByRole('button', { name: '卸载 reviewer' }).click()
   const confirm = window.getByRole('dialog')
   await expect(confirm.getByRole('heading', { name: '卸载“reviewer”？' })).toBeVisible()
   await confirm.getByRole('button', { name: '卸载技能' }).click()
   await expect(confirm).toBeHidden()
-  // 最后一个已安装技能卸载后整组隐藏，所以断言卡片消失而不是组里没有文字。
-  await expect(window.getByRole('region', { name: 'reviewer' })).toHaveCount(0)
+  // 最后一个已安装技能卸载后整组隐藏，所以断言行消失而不是组里没有文字。
+  await expect(window.getByLabel('reviewer', { exact: true })).toHaveCount(0)
   expect(existsSync(path.join(userData, 'skills', 'reviewer'))).toBe(false)
 })
