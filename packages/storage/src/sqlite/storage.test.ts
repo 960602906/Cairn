@@ -240,6 +240,58 @@ describe('openSqliteStorage', () => {
     second.close()
   })
 
+  it('skips unparseable payloads while backfilling the search index', () => {
+    const first = openSqliteStorage({ file, now: () => 1 })
+    first.projects.create({ projectId: 'p1', name: 'Demo', path: '/work/demo' })
+    first.sessions.create({
+      sessionId: 's1',
+      projectId: 'p1',
+      workspacePath: '/work/demo',
+      title: '会话',
+    })
+    first.events.append([
+      userEvent('s1', 1, '可以回填'),
+      userEvent('s1', 2, '坏行'),
+      userEvent('s1', 3, '第二段'),
+      userEvent('s1', 4, '第三段'),
+    ])
+    first.close()
+
+    // 模拟升级前的数据库：没有搜索正文，其中一条 payload 不是 JSON，一条不是数组，一条没有文字。
+    const db = new Database(file)
+    db.exec('DELETE FROM session_search_text')
+    db.prepare("UPDATE events SET payload = '{broken' WHERE session_id = 's1' AND seq = 2").run()
+    db.prepare("UPDATE events SET payload = '{}' WHERE session_id = 's1' AND seq = 4").run()
+    db.prepare(
+      `UPDATE events SET payload = '{"content":[{"type":"image","blobRef":"b1","mimeType":"image/png"}]}'
+       WHERE session_id = 's1' AND seq = 3`,
+    ).run()
+    db.close()
+
+    const second = openSqliteStorage({ file })
+    expect(second.sessions.searchText('可以回填')).toEqual([
+      { sessionId: 's1', snippet: '可以回填' },
+    ])
+    second.close()
+  })
+
+  it('skips backfilling when there is nothing to index', () => {
+    const first = openSqliteStorage({ file, now: () => 1 })
+    first.projects.create({ projectId: 'p1', name: 'Demo', path: '/work/demo' })
+    first.sessions.create({
+      sessionId: 's1',
+      projectId: 'p1',
+      workspacePath: '/work/demo',
+      title: '会话',
+    })
+    first.close()
+
+    // 没有可搜索的事件：打开时不写搜索正文，也不报错。
+    const second = openSqliteStorage({ file })
+    expect(second.sessions.searchText('任何')).toEqual([])
+    second.close()
+  })
+
   it('turns legacy scheduled sessions into normal ones so users can keep chatting', () => {
     migrateDatabase({ file, migrations: MIGRATIONS.slice(0, 34) })
     const db = new Database(file)
