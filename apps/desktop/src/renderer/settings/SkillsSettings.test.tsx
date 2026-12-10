@@ -219,9 +219,14 @@ async function openSkills() {
   return screen.findByRole('heading', { name: '技能' })
 }
 
+const installedPanel = () => screen.getByRole('region', { name: '已安装技能' })
+const findInstalledPanel = () => screen.findByRole('region', { name: '已安装技能' })
 /** 按来源分组后，组的区域名是「标签 + 数量」（例如「已安装 1」）。 */
-const groupFor = (label: RegExp) => screen.getByRole('region', { name: label })
-const findGroup = (label: RegExp) => screen.findByRole('region', { name: label })
+const groupFor = (label: RegExp) => within(installedPanel()).getByRole('region', { name: label })
+const findGroup = async (label: RegExp) => {
+  const panel = await findInstalledPanel()
+  return within(panel).findByRole('region', { name: label })
+}
 const cardOf = (name: string) => screen.getByLabelText(name)
 const cardIn = (label: RegExp, name: string) => within(groupFor(label)).getByLabelText(name)
 
@@ -231,6 +236,54 @@ async function openCard(name: string) {
 }
 
 describe('SkillsSettings', () => {
+  it('shows the shortened section description', async () => {
+    setup()
+    await openSkills()
+    expect(
+      screen.getByText(
+        '启用的技能会出现在每轮索引里。在输入框输入 /技能名，可以为这一轮加载正文。',
+      ),
+    ).toBeTruthy()
+  })
+
+  it('uses underline tabs for 已安装 and 市场', async () => {
+    setup()
+    await openSkills()
+    const installed = screen.getByRole('tab', { name: '已安装' })
+    expect(installed.className).toContain('font-medium')
+    expect(installed.className).not.toContain('bg-raise')
+    expect(installed.className).toContain('after:bg-fg')
+  })
+
+  it('renders installed skills in one grouped panel with a token column', async () => {
+    setup({
+      skills: [
+        skill({
+          name: 'built',
+          description: 'Built-in.',
+          source: 'builtin',
+          tokens: { index: 560, pinned: 900 },
+        }),
+        skill({ name: 'demo', description: 'Demo skill.', tokens: { index: 12, pinned: 48 } }),
+      ],
+    })
+    await openSkills()
+    const panel = await findInstalledPanel()
+    await findGroup(/^内置/)
+    expect(
+      within(screen.getByRole('main')).getAllByRole('region', { name: '已安装技能' }),
+    ).toHaveLength(1)
+    expect(panel).toBeTruthy()
+
+    const demoRow = cardOf('demo')
+    const builtRow = cardOf('built')
+    const demoTokens = within(demoRow).getByText('约 12 tokens')
+    const builtTokens = within(builtRow).getByText('约 560 tokens')
+    expect(demoTokens.className).toMatch(/text-right/)
+    expect(builtTokens.className).toMatch(/text-right/)
+    expect(within(demoRow).getByText('Demo skill.').textContent).not.toContain('tokens')
+  })
+
   it('browses the market and installs a skill', async () => {
     const { request } = setup()
     await openSkills()
@@ -286,8 +339,9 @@ describe('SkillsSettings', () => {
     const search = screen.getByRole('searchbox', { name: '搜索技能' })
 
     await userEvent.type(search, 'demo')
-    await waitFor(() => expect(screen.queryByRole('region', { name: /^内置/ })).toBeNull())
-    expect(screen.getByRole('region', { name: /^已安装/ })).toBeTruthy()
+    const panel = installedPanel()
+    await waitFor(() => expect(within(panel).queryByRole('region', { name: /^内置/ })).toBeNull())
+    expect(within(panel).getByRole('region', { name: /^已安装/ })).toBeTruthy()
     expect(screen.getByLabelText('demo')).toBeTruthy()
     expect(screen.queryByLabelText('example')).toBeNull()
 
@@ -729,7 +783,7 @@ describe('SkillsSettings', () => {
     await findGroup(/^已安装/)
     await waitFor(() => expect(screen.getByLabelText('orphan')).toBeTruthy())
     expect(within(cardOf('shadowed')).getByText('被覆盖')).toBeTruthy()
-    expect(screen.getByRole('region', { name: /^p9/ })).toBeTruthy()
+    expect(within(installedPanel()).getByRole('region', { name: /^p9/ })).toBeTruthy()
     expect(within(cardOf('shadowed')).getByText('含脚本')).toBeTruthy()
 
     await userEvent.click(within(cardOf('orphan')).getByRole('switch', { name: '启用 orphan' }))
