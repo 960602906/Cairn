@@ -859,10 +859,10 @@ describe('ChatPanel', () => {
       verification: '',
       markdown: '',
     }
-    const { open, emit } = setup({ history: HISTORY })
+    const { open, emit } = setup({ history: RUNNING })
     await open()
     expect(screen.queryByRole('region', { name: '计划进度' })).toBeNull()
-    const base = HISTORY.length
+    const base = RUNNING.length
     emit(
       ev(base + 1, 'plan.proposed', { planId: 'pl1', content: planContent }),
       ev(base + 2, 'plan.approved', { planId: 'pl1' }),
@@ -908,9 +908,9 @@ describe('ChatPanel', () => {
   })
 
   it('shows an ad-hoc task list in the chat column, not above the composer (ADR-0038)', async () => {
-    const { open, emit } = setup({ history: HISTORY })
+    const { open, emit } = setup({ history: RUNNING })
     await open()
-    const base = HISTORY.length
+    const base = RUNNING.length
     emit(
       ev(base + 1, 'tasklist.created', {
         listId: 'tl1',
@@ -937,6 +937,42 @@ describe('ChatPanel', () => {
 
     emit(ev(base + 3, 'tasklist.item.updated', { listId: 'tl1', itemId: 'b', status: 'done' }))
     await waitFor(() => expect(screen.queryByRole('region', { name: '任务进度' })).toBeNull())
+  })
+
+  it('hides the live task list when a run stops and brings it back on the next run', async () => {
+    const { open, emit, store } = setup({ history: RUNNING })
+    await open()
+    const base = RUNNING.length
+    emit(
+      ev(base + 1, 'tasklist.created', {
+        listId: 'tl1',
+        title: '修测试',
+        source: 'ad_hoc',
+        items: [
+          { itemId: 'a', title: '读用例' },
+          { itemId: 'b', title: '改代码' },
+        ],
+      }),
+      ev(base + 2, 'tasklist.item.updated', { listId: 'tl1', itemId: 'a', status: 'done' }),
+      ev(base + 3, 'tasklist.item.updated', { listId: 'tl1', itemId: 'b', status: 'in_progress' }),
+    )
+    const card = await screen.findByRole('region', { name: '任务进度' })
+    expect(within(card).getByText('执行中')).toBeTruthy()
+
+    emit(
+      ev(base + 4, 'turn.aborted', { reason: 'user' }, 't2'),
+      state(base + 5, 'thinking', 'interrupted'),
+      ev(base + 6, 'tasklist.item.updated', { listId: 'tl1', itemId: 'b', status: 'pending' }),
+    )
+    await waitFor(() => expect(screen.queryByRole('region', { name: '任务进度' })).toBeNull())
+
+    act(() => {
+      store.setState({ awaitingTurn: { s1: true } })
+    })
+    const again = await screen.findByRole('region', { name: '任务进度' })
+    expect(within(again).getByText('1 / 2')).toBeTruthy()
+    expect(within(again).getByText('执行中')).toBeTruthy()
+    expect(within(again).queryByText('进行中')).toBeNull()
   })
 
   it('relives and relocates the task list to the message tail after a mid-run user message', async () => {
@@ -1115,8 +1151,9 @@ describe('ChatPanel', () => {
       const status = index < 7 ? 'done' : index === 7 ? 'in_progress' : 'pending'
       return { itemId: `i${index}`, title: `任务 ${index + 1}`, status }
     })
-    const view = reduceSessionEvents(createSessionView('s1'), [
-      ev(1, 'tasklist.created', {
+    let view = reduceSessionEvents(createSessionView('s1'), RUNNING)
+    view = reduceSessionEvents(view, [
+      ev(RUNNING.length + 1, 'tasklist.created', {
         listId: 'tl1',
         title: '交互与可访问性修复批次',
         source: 'ad_hoc',

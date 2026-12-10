@@ -1297,6 +1297,46 @@ describe('task lists in prompts (ADR-0038)', () => {
     expect(host.inputs.at(-1)).not.toHaveProperty('taskLists')
   })
 
+  it('resets in_progress task items when a root turn aborts', async () => {
+    const { supervisor, hosts } = fakeSupervisor()
+    const { manager } = setup(supervisor, { idleTimeoutMs: 60_000 })
+    const { sessionId } = manager.create({ projectPath: '/work' })
+    manager.prompt({ sessionId, content: text('hi') })
+    await flush()
+    const host = hosts[0]!
+    startTurn(sessionId, host.runId, 't1')
+    hostEmits(sessionId, host.runId, [
+      'tasklist.created',
+      {
+        listId: 'tl1',
+        title: '清单',
+        source: 'ad_hoc',
+        items: [
+          { itemId: 'a', title: '一' },
+          { itemId: 'b', title: '二' },
+        ],
+      },
+    ])
+    hostEmits(sessionId, host.runId, [
+      'tasklist.item.updated',
+      { listId: 'tl1', itemId: 'a', status: 'done' },
+    ])
+    hostEmits(sessionId, host.runId, [
+      'tasklist.item.updated',
+      { listId: 'tl1', itemId: 'b', status: 'in_progress' },
+    ])
+    hostEmits(sessionId, host.runId, ['turn.aborted', { reason: 'user' }, { turnId: 't1' }])
+    await flush()
+    expect(
+      published.filter(
+        (event) =>
+          event.type === 'tasklist.item.updated' &&
+          (event.payload as { listId: string; itemId: string; status: string }).status ===
+            'pending',
+      ),
+    ).toMatchObject([{ payload: { listId: 'tl1', itemId: 'b', status: 'pending' } }])
+  })
+
   it('closes superseded plan lists and reuses an existing one on approval', async () => {
     const { supervisor, hosts } = fakeSupervisor()
     const { manager } = setup(supervisor, { idleTimeoutMs: 60_000 })

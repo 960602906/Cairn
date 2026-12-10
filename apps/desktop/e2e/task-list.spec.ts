@@ -69,6 +69,7 @@ test('普通轮次创建待办列表并显示进度卡', async ({ launch, userDa
     // 临时列表没有可打开的计划详情。
     await expect(card.getByRole('button', { name: '修测试' })).toHaveCount(0)
     await expect(runStatus(window)).toHaveText('空闲', { timeout: 20_000 })
+    await expect(card).not.toBeVisible()
     // 正常结束后工具步骤汇总收起，展开后仍能看到这次调用。
     await expandToolGroup(window)
     await expect(window.getByRole('region', { name: '调用工具：create_task_list' })).toBeVisible()

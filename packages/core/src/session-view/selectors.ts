@@ -127,6 +127,54 @@ export function progressTaskList(view: SessionView): TaskListView | undefined {
   return undefined
 }
 
+/**
+ * 聊天列用于驱动进度卡与列表显隐的会话状态（与 `ChatPanel` 一致）：
+ * 等待 `turn.started` 期间视为运行中；有提问时视为等待输入。
+ */
+export function chatSessionStatus(input: {
+  readonly awaitingTurn?: boolean
+  readonly viewStatus?: SessionStatus
+  readonly summaryStatus?: SessionStatus
+  readonly pendingQuestions?: number
+}): SessionStatus {
+  const viewStatus = input.viewStatus
+  if (input.awaitingTurn) {
+    if ((input.pendingQuestions ?? 0) > 0) return 'waiting_input'
+    if (viewStatus === 'waiting_approval') return 'waiting_approval'
+    return 'running'
+  }
+  return viewStatus ?? input.summaryStatus ?? 'idle'
+}
+
+const LIVE_TASK_LIST_STATUSES = new Set<SessionStatus>([
+  'running',
+  'waiting_approval',
+  'waiting_input',
+])
+
+/**
+ * 仅在 Agent 轮次实际执行期间显示的进度列表；会话空闲、中断或失败后不留下过期的「执行中」卡片。
+ */
+export function liveProgressTaskList(
+  view: SessionView,
+  options: {
+    readonly awaitingTurn?: boolean
+    readonly summaryStatus?: SessionStatus
+    readonly pendingQuestions?: number
+  } = {},
+): TaskListView | undefined {
+  const status = chatSessionStatus({
+    ...(options.awaitingTurn ? { awaitingTurn: true } : {}),
+    viewStatus: sessionStatus(view),
+    ...(options.summaryStatus !== undefined ? { summaryStatus: options.summaryStatus } : {}),
+    ...(options.pendingQuestions !== undefined
+      ? { pendingQuestions: options.pendingQuestions }
+      : {}),
+  })
+  if (!LIVE_TASK_LIST_STATUSES.has(status)) return undefined
+  return progressTaskList(view)
+}
+
 export function isAwaitingGoalEvaluation(view: SessionView): boolean {
   const goal = openGoal(view)
   if (!goal || goal.status !== 'active') return false

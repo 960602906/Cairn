@@ -17,7 +17,6 @@ import {
   TASK_ITEM_NOTE_MAX,
   TASK_ITEM_TITLE_MAX,
   TASK_LIST_TITLE_MAX,
-  TaskItemUpdateStatus as TaskItemUpdateStatusSchema,
 } from '@cairn/protocol'
 import { REVISE_PLAN_STEPS_TOOL, UPDATE_PLAN_STEP_TOOL, PlanErrorCode } from './plan.js'
 import { ToolError, ToolErrorCode, type ToolDefinition, type ToolRegistry } from './tools.js'
@@ -154,6 +153,10 @@ const REVISE_SCHEMA = {
   additionalProperties: false,
 } as const
 
+/** 模型可调用的条目状态；`pending` 仅由系统在轮次中断时写入。 */
+const AGENT_TASK_ITEM_STATUSES = ['in_progress', 'done', 'skipped'] as const
+const AgentTaskItemUpdateStatusSchema = z.enum(AGENT_TASK_ITEM_STATUSES)
+
 const UPDATE_SCHEMA = {
   type: 'object',
   properties: {
@@ -176,7 +179,7 @@ const UPDATE_SCHEMA = {
 // 旧别名的参数与 ADR-0028 一致；修订仍以 PLAN_STEP_MAX 为上限。
 const PlanAliasUpdateSchema = z.object({
   stepId: z.string().min(1),
-  status: TaskItemUpdateStatusSchema,
+  status: AgentTaskItemUpdateStatusSchema,
   note: z.string().max(TASK_ITEM_NOTE_MAX).optional(),
 })
 
@@ -399,7 +402,7 @@ function updateTaskItemTool(deps: TaskListToolDeps): ToolDefinition {
         .object({
           listId: z.string().min(1),
           itemId: z.string().regex(TASK_ITEM_ID_PATTERN),
-          status: TaskItemUpdateStatusSchema,
+          status: AgentTaskItemUpdateStatusSchema,
           note: z.string().max(TASK_ITEM_NOTE_MAX).optional(),
         })
         .safeParse(input)

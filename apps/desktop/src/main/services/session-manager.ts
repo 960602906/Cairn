@@ -41,6 +41,7 @@ import {
   resolveDelegationPolicy,
   rootRun,
   sessionHeadStatus,
+  taskListPauseInProgressUpdates,
   transcriptFileName,
   transcriptMarkdown,
   userTurnContent,
@@ -406,6 +407,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   /** 恢复只做一次：窗口创建后调用，重复调用不应再次重放全部历史。 */
   let recovered = false
 
+  let publishingTaskListPause = false
   const unsubscribe = events.subscribe((sessionId, batch) => {
     const view = views.get(sessionId)
     if (view) views.set(sessionId, reduceSessionEvents(view, batch))
@@ -413,6 +415,30 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     if (!slot) return
     if (batch.some((e) => e.type === 'turn.started')) slot.awaitingTurn = false
     updateIdle(sessionId, slot)
+    if (publishingTaskListPause) return
+    const interrupted = batch.find(
+      (event) =>
+        event.sessionId === sessionId &&
+        event.parentRunId === undefined &&
+        (event.type === 'turn.aborted' || event.type === 'turn.failed'),
+    )
+    if (interrupted === undefined) return
+    const current = views.get(sessionId)
+    if (!current) return
+    const pauses = taskListPauseInProgressUpdates(current)
+    if (pauses.length === 0) return
+    const extras: UnsequencedEvent[] = pauses.map(({ listId, itemId }) => ({
+      ...header(sessionId, interrupted.runId),
+      ...(interrupted.turnId === undefined ? {} : { turnId: interrupted.turnId }),
+      type: 'tasklist.item.updated',
+      payload: { listId, itemId, status: 'pending' as const },
+    }))
+    publishingTaskListPause = true
+    try {
+      events.publish(extras)
+    } finally {
+      publishingTaskListPause = false
+    }
   })
 
   function getView(sessionId: string): SessionView {
