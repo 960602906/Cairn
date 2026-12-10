@@ -2061,6 +2061,21 @@ describe('createRendererGateway: commands and lifecycle', () => {
     })
   })
 
+  it('delegates diagnostics export and menu requests (M11-08)', async () => {
+    const { client, connection } = setup()
+    await expect(client.request('app.exportDiagnostics', { includeLogs: false })).resolves.toEqual({
+      cancelled: true,
+    })
+    await expect(client.request('app.revealDiagnostics', {})).resolves.toEqual({})
+    const requested: number[] = []
+    client.on('app.exportDiagnosticsRequested', () => requested.push(1))
+    gateway.requestDiagnosticsExport()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(requested).toHaveLength(1)
+    connection.close()
+    expect(() => gateway.requestDiagnosticsExport()).not.toThrow()
+  })
+
   it('delegates provider requests to the provider service (M2-10)', async () => {
     const { client } = setup()
     const provider = {

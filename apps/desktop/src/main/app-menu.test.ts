@@ -20,6 +20,14 @@ describe('macApplicationMenu', () => {
     ])
   })
 
+  it('has default no-op callback and label', () => {
+    const help = macApplicationMenu().at(3) as {
+      submenu: { label: string; click: () => void }[]
+    }
+    expect(help.submenu[0]!.label).toBe('Export Diagnostics…')
+    expect(() => help.submenu[0]!.click()).not.toThrow()
+  })
+
   it('invokes the diagnostics callback from the help item', () => {
     const onExport = vi.fn()
     const help = macApplicationMenu(onExport, 'Export').at(3) as {

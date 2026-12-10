@@ -86,6 +86,7 @@ function defaultReadTail(file: string, maxBytes: number): string {
     let read = 0
     while (read < length) {
       const count = readSync(fd, buffer, read, length - read, offset + read)
+      /* v8 ignore next -- 文件在 fstat 与 read 之间缩短时才会返回 0；正常路径不会触发 */
       if (count === 0) break
       read += count
     }

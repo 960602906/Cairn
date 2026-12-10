@@ -36,9 +36,15 @@ export default defineConfig({
         // Electron 进程入口只做启动引导，由冒烟测试（apps/desktop/scripts/smoke.js）覆盖
         'apps/desktop/src/main/index.ts',
         'apps/desktop/src/main/startup.ts',
+        // 诊断包的 Electron 装配（保存对话框、下载目录、打开文件夹）；纯逻辑在 diagnostics-service.ts
+        'apps/desktop/src/main/app-diagnostics.ts',
+        // 窗口主题与自绘按钮的 Electron 装配；纯映射在 window-chrome.ts
+        'apps/desktop/src/main/window-chrome-main.ts',
         'apps/desktop/src/preload/index.ts',
         'apps/desktop/src/agent-host/index.ts',
         'apps/desktop/src/renderer/main.tsx',
+        // 评测入口只负责把参数交给 vitest；任务加载/汇总/比较在 apps/desktop/scripts/eval/ 有单测
+        'scripts/eval-agent.mjs',
       ],
       reporter: ['text-summary', 'text', 'html'],
       // 覆盖率门槛：四项均不低于 95%。

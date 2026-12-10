@@ -1,4 +1,7 @@
 import { strFromU8, unzipSync } from 'fflate'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type { AppInfo, McpServerSummary, SandboxStatus, Settings } from '@cairn/protocol'
 import { createDiagnosticsService, databaseSize, readLogTail } from './diagnostics-service.js'
@@ -80,9 +83,17 @@ const MCP: McpServerSummary = {
 const SECRET = 'sk-abcdefghijklmnopqrstuvwxyz0123456789'
 const HOME = '/home/alice'
 
-function setup(overrides: Partial<Parameters<typeof createDiagnosticsService>[0]> = {}) {
+function setup(
+  overrides: Omit<Partial<Parameters<typeof createDiagnosticsService>[0]>, 'now'> & {
+    readonly now?: (() => number) | undefined
+  } = {},
+) {
   const written: { path: string; data: Uint8Array }[] = []
   const showSaveDialog = vi.fn(async (name: string) => `/tmp/${name}`)
+  const { now, ...rest } = overrides
+  const clock = Object.hasOwn(overrides, 'now')
+    ? now
+    : () => new Date('2026-12-10T12:00:00Z').getTime()
   const service = createDiagnosticsService({
     getAppInfo: () => APP_INFO,
     getSettings: () => SETTINGS,
@@ -111,8 +122,8 @@ function setup(overrides: Partial<Parameters<typeof createDiagnosticsService>[0]
     showSaveDialog,
     writeFile: (path, data) => written.push({ path, data }),
     revealPath: vi.fn(),
-    now: () => new Date('2026-12-10T12:00:00Z').getTime(),
-    ...overrides,
+    ...(clock === undefined ? {} : { now: clock }),
+    ...rest,
   })
   return { service, written, showSaveDialog }
 }
@@ -167,12 +178,35 @@ describe('createDiagnosticsService', () => {
   })
 
   it('can include logs and redacts them again', async () => {
-    const { service, written } = setup()
+    const logsDir = mkdtempSync(join(tmpdir(), 'cairn-diagnostics-logs-'))
+    writeFileSync(join(logsDir, 'main.log'), `${SECRET}\nline two\n`)
+    writeFileSync(join(logsDir, 'host.log'), `host ${HOME}\n`)
+    const { service, written } = setup({ logsDir })
     const result = await service.exportDiagnostics({ includeLogs: true })
     expect(result.cancelled).toBe(false)
-    // /logs 不存在时静默跳过，仍然生成其余条目。
     const files = unzip(written[0]!.data)
-    expect(files['app.json']).toBeDefined()
+    expect(files['logs/main.log']).toBeDefined()
+    expect(files['logs/host.log']).toBeDefined()
+    expect(files['logs/main.log']).not.toContain(SECRET)
+    expect(files['logs/host.log']).not.toContain(HOME)
+  })
+
+  it('omits git info when unavailable and skips missing logs', async () => {
+    const { service, written } = setup({
+      getAppInfo: () => ({ ...APP_INFO, git: undefined }),
+      logsDir: '/definitely-missing-logs',
+    })
+    await service.exportDiagnostics({ includeLogs: true })
+    const files = unzip(written[0]!.data)
+    expect(JSON.parse(files['app.json']!)).not.toHaveProperty('git')
+    expect(files['logs/main.log']).toBeUndefined()
+  })
+
+  it('falls back to the real clock when no clock is injected', async () => {
+    const { service, written } = setup({ now: undefined })
+    const result = await service.exportDiagnostics({ includeLogs: false })
+    expect(result.cancelled).toBe(false)
+    expect(written).toHaveLength(1)
   })
 
   it('returns cancelled without writing when the dialog is dismissed', async () => {
@@ -202,10 +236,28 @@ describe('readLogTail', () => {
       }),
     ).toBeUndefined()
   })
+
+  it('reads the real tail of a file', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cairn-tail-'))
+    const file = join(dir, 'main.log')
+    writeFileSync(file, 'first\nsecond\nthird\n')
+    expect(readLogTail(file, 7)).toBe('third\n')
+    writeFileSync(file, 'no-newline')
+    expect(readLogTail(file, 100)).toBe('no-newline')
+    writeFileSync(file, '')
+    expect(readLogTail(file, 100)).toBe('')
+  })
 })
 
 describe('databaseSize', () => {
   it('returns undefined for missing files', () => {
     expect(databaseSize('/definitely/missing/db')).toBeUndefined()
+  })
+
+  it('returns the file size', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cairn-db-size-'))
+    const file = join(dir, 'cairn.db')
+    writeFileSync(file, '12345')
+    expect(databaseSize(file)).toBe(5)
   })
 })
