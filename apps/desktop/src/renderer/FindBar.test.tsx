@@ -334,6 +334,45 @@ describe('FindBar', () => {
     expect(screen.getByText('1/1')).toBeTruthy()
   })
 
+  it('cancels pending reveal retries when the bar closes', async () => {
+    const onRevealTurn = vi.fn()
+    function Missing() {
+      const root = useRef<HTMLDivElement>(null)
+      return (
+        <>
+          <div ref={root}>
+            <div data-stream-turn="t1">没有命中</div>
+          </div>
+          <FindBar
+            open
+            root={root}
+            revision={0}
+            focusToken={0}
+            turns={[{ turnId: 't2', text: 'cairn', lower: 'cairn' }]}
+            onRevealTurn={onRevealTurn}
+            onClose={() => {}}
+          />
+        </>
+      )
+    }
+    const user = userEvent.setup()
+    const { rerender } = render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <Missing />
+      </I18nextProvider>,
+    )
+    await user.type(screen.getByLabelText('在对话中查找'), 'cairn')
+    await waitFor(() => expect(onRevealTurn).toHaveBeenCalled())
+    const calls = onRevealTurn.mock.calls.length
+    rerender(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <div />
+      </I18nextProvider>,
+    )
+    await new Promise((resolve) => setTimeout(resolve, 120))
+    expect(onRevealTurn.mock.calls.length).toBe(calls)
+  })
+
   it('expands a collapsed group in data mode before scrolling to the match', async () => {
     Element.prototype.scrollIntoView = vi.fn()
     function Collapsed() {
