@@ -304,38 +304,75 @@ class PiSession implements RuntimeSession {
       label: spec.name,
       description: spec.description,
       parameters: spec.inputSchema,
-      executionMode: spec.parallel ? 'parallel' : 'sequential',
+      // pi 只要批里有一个 sequential 工具就把整批改成串行，`run_command` 之类会拖住同批的 `delegate`。
+      // 所以统一交给 pi 并行调度，顺序语义由 `#enterToolSlot` 的屏障保证。
+      executionMode: 'parallel',
       execute: async (toolCallId, params, signal): Promise<AgentToolResult> => {
-        this.#toolCalls.delete(toolCallId)
-        const call = { id: toolCallId, name: spec.name, input: params }
-        const gate = await hooks.beforeToolCall(call)
-        /* v8 ignore start -- pi 每次执行工具都会传入本次运行的 signal，会话信号只是兜底 */
-        const result: RuntimeToolResult =
-          gate.action === 'deny'
-            ? { status: 'denied', content: [{ type: 'text', text: gate.reason }] }
-            : await hooks.executeTool(call, (signal ?? sessionSignal) as AbortSignalLike)
-        /* v8 ignore stop */
-        const [message] = toPiMessages(
-          [
-            {
-              role: 'tool',
-              toolCallId,
-              content: [...result.content],
-              status: result.status,
-              ts: 0,
-            },
-          ],
-          this.#binding.identity,
-        )
-        const { content, details } = message as Extract<PiMessage, { role: 'toolResult' }>
-        return {
-          content,
-          details,
-          isError: result.status !== 'ok',
-          // pi 在这一批工具都带 terminate 时结束循环，不再请求模型。结果先记下，本轮按完成结束。
-          ...(result.stopLoop ? { terminate: true } : {}),
+        // 必须在第一个 await 之前同步占位：pi 并行模式按调用顺序依次启动 execute。
+        const leave = await this.#enterToolSlot(spec.parallel === true)
+        try {
+          return await this.#runTool(spec, toolCallId, params, signal, hooks, sessionSignal)
+        } finally {
+          leave()
         }
       },
+    }
+  }
+
+  /** 工具调用屏障：串行工具等前面所有调用结束；并行工具只等前面最近的串行工具结束。 */
+  #lastSerial: Promise<void> = Promise.resolve()
+  readonly #inFlight = new Set<Promise<void>>()
+
+  #enterToolSlot(parallel: boolean): Promise<() => void> {
+    let done!: () => void
+    const mine = new Promise<void>((resolve) => (done = resolve))
+    const wait = parallel
+      ? this.#lastSerial
+      : Promise.all([...this.#inFlight]).then(() => undefined)
+    if (!parallel) this.#lastSerial = mine
+    this.#inFlight.add(mine)
+    return wait.then(() => () => {
+      this.#inFlight.delete(mine)
+      done()
+    })
+  }
+
+  async #runTool(
+    spec: RuntimeToolSpec,
+    toolCallId: string,
+    params: unknown,
+    signal: AbortSignal | undefined,
+    hooks: RuntimeHooks,
+    sessionSignal: AbortSignalLike,
+  ): Promise<AgentToolResult> {
+    this.#toolCalls.delete(toolCallId)
+    const call = { id: toolCallId, name: spec.name, input: params }
+    const gate = await hooks.beforeToolCall(call)
+    /* v8 ignore start -- pi 每次执行工具都会传入本次运行的 signal，会话信号只是兜底 */
+    const result: RuntimeToolResult =
+      gate.action === 'deny'
+        ? { status: 'denied', content: [{ type: 'text', text: gate.reason }] }
+        : await hooks.executeTool(call, (signal ?? sessionSignal) as AbortSignalLike)
+    /* v8 ignore stop */
+    const [message] = toPiMessages(
+      [
+        {
+          role: 'tool',
+          toolCallId,
+          content: [...result.content],
+          status: result.status,
+          ts: 0,
+        },
+      ],
+      this.#binding.identity,
+    )
+    const { content, details } = message as Extract<PiMessage, { role: 'toolResult' }>
+    return {
+      content,
+      details,
+      isError: result.status !== 'ok',
+      // pi 在这一批工具都带 terminate 时结束循环，不再请求模型。结果先记下，本轮按完成结束。
+      ...(result.stopLoop ? { terminate: true } : {}),
     }
   }
 
