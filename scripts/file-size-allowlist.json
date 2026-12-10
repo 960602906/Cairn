@@ -55,18 +55,6 @@
       "plan": "2026-12 (M11-06)"
     },
     {
-      "path": "apps/desktop/src/renderer/ToolTimeline.tsx",
-      "lines": 1070,
-      "reason": "提取工具卡片与输出展示子组件",
-      "plan": "2026-12 (M11-06)"
-    },
-    {
-      "path": "apps/desktop/src/main/services/update-service.ts",
-      "lines": 1052,
-      "reason": "拆更新检查、下载与安装流程",
-      "plan": "2026-12 (M11-06)"
-    },
-    {
       "path": "apps/desktop/src/renderer/NewSession.tsx",
       "lines": 1011,
       "reason": "提取新对话页的子组件与项目选择 hook",
