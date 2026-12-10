@@ -71,12 +71,14 @@ export function Message({
   turnCount,
   toolsFollow = false,
   leadingReasoning,
+  mountCollapsed = false,
 }: {
   readonly message: MessageView
   readonly view: SessionView
   readonly toolsFollow?: boolean
   /** 最终正文之前的思考：渲染为正文上方的折叠活动组。 */
   readonly leadingReasoning?: string | undefined
+  readonly mountCollapsed?: boolean | undefined
   readonly canEdit: boolean
   readonly readOnly: boolean
   readonly turnNumber: number | undefined
@@ -195,6 +197,7 @@ export function Message({
           resolvePaths={resolvePaths}
           onOpenFile={onOpenFile}
           onOpenRun={onOpenRun}
+          mountCollapsed={mountCollapsed}
         />
       )}
       <AssistantContent
@@ -261,6 +264,7 @@ export function ActivityGroupItem({
   liveReasoning,
   thinkingPlaceholder = false,
   readOnly,
+  mountCollapsed = false,
 }: {
   readonly steps: readonly TurnActivityStep[]
   readonly view: SessionView
@@ -272,6 +276,7 @@ export function ActivityGroupItem({
   readonly awaiting: ReadonlySet<string>
   readonly liveReasoning?: string | undefined
   readonly thinkingPlaceholder?: boolean
+  readonly mountCollapsed?: boolean | undefined
   readonly footer: TurnFooter | undefined
   readonly plans: readonly PlanView[]
   readonly reviewLoops: readonly ReviewLoopView[]
@@ -327,6 +332,7 @@ export function ActivityGroupItem({
         onOpenRun={onOpenRun}
         compactDelegation={compactDelegation}
         activeDelegationRunId={activeDelegationRunId}
+        mountCollapsed={mountCollapsed}
       />
       <AssistantTurnTail
         view={view}

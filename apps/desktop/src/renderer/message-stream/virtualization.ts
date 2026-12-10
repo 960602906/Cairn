@@ -36,6 +36,27 @@ export function shouldVirtualizeMessages(messages: readonly MessageView[]): bool
   return messages.length > VIRTUALIZE_MIN_MESSAGES
 }
 
+/**
+ * 按归组后的实际渲染条目数决定是否启用虚拟滚动：
+ * Agent 编码会话一轮常有上百条工具消息被折叠进单个活动组，折叠态不再挂载内部 DOM，
+ * 几十轮会话只有几十个轻量条目，保持原生文档流即可交由浏览器合成线程满帧滚动；
+ * 真正上百轮、超过阈值的超长会话再启用条目级虚拟滚动。
+ */
+export function shouldVirtualizeItems(items: readonly RenderItem[]): boolean {
+  return items.length > VIRTUALIZE_MIN_MESSAGES
+}
+
+/** 单元里是否包含默认折叠的活动组或前置思考（未强制挂载时 DOM 里不含其隐藏文本）。 */
+export function unitHasCollapsedActivity(unit: StreamItemsUnit): boolean {
+  return unit.items.some(
+    (item) =>
+      item.kind === 'activity_group' ||
+      (item.kind === 'message' &&
+        item.leadingReasoning !== undefined &&
+        item.leadingReasoning.trim() !== ''),
+  )
+}
+
 function itemKey(item: RenderItem): string {
   return item.kind === 'message' ? `message:${item.message.messageId}` : `group:${item.key}`
 }

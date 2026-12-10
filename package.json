@@ -27,6 +27,7 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:perf": "vitest run --no-file-parallelism packages/checkpoint/src/shadow-repo.perf.test.ts apps/desktop/src/main/services/session-concurrency.perf.test.ts packages/core/src/session-view.perf.test.ts apps/desktop/src/main/services/session-list.perf.test.ts packages/storage/src/sqlite/events.perf.test.ts && node scripts/check-perf-baseline.mjs",
+    "eval:agent": "node scripts/eval-agent.mjs",
     "spike:m4": "vitest run --config spikes/m4/vitest.config.mts",
     "test:watch": "vitest",
     "contract:record": "vitest run packages/runtime-pi/src/contract-record.test.ts",

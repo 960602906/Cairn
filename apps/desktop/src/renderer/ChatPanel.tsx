@@ -574,6 +574,7 @@ export function ChatPanel({
                   view={view}
                   scroller={scroller}
                   turnScrollRef={turnScroll}
+                  findOpen={findOpen}
                   onOpenChanges={(changeSetId) =>
                     openPanel('diff', changeSetId === undefined ? {} : { changeSetId })
                   }

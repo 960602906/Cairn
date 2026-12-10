@@ -1,0 +1,13 @@
+{
+  "id": "js-feature-cli",
+  "title": "实现命令行参数解析",
+  "language": "javascript",
+  "category": "feature",
+  "timeoutSec": 180,
+  "maxTurns": 30,
+  "prompt": "在 `args.mjs` 实现 `parseArgs(argv)`：支持 `--name value` 与 `--flag`，返回对象；`--flag` 的值为 true。未知参数忽略。",
+  "promptEn": "Implement `parseArgs(argv)` in `args.mjs`: support `--name value` and `--flag` (true), return an object, and ignore unknown positions.",
+  "check": {
+    "command": "node --test args.test.mjs"
+  }
+}

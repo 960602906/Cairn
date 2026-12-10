@@ -1,0 +1,13 @@
+{
+  "id": "js-clamp",
+  "title": "修复 clamp 的边界判断",
+  "language": "javascript",
+  "category": "bug-fix",
+  "timeoutSec": 180,
+  "maxTurns": 30,
+  "prompt": "`clamp` 在值低于下界时没有返回下界。请修复，并覆盖相等边界。",
+  "promptEn": "`clamp` does not return the lower bound when the value is below it. Fix it and cover equal boundaries.",
+  "check": {
+    "command": "node --test clamp.test.mjs"
+  }
+}

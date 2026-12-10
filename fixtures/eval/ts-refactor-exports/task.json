@@ -1,0 +1,13 @@
+{
+  "id": "ts-refactor-exports",
+  "title": "重命名 TypeScript 导出",
+  "language": "typescript",
+  "category": "refactor",
+  "timeoutSec": 180,
+  "maxTurns": 30,
+  "prompt": "把 `date.ts` 的 `formatDate` 重命名为 `formatIso`，并更新 `index.ts` 的引用与再导出。行为不变。",
+  "promptEn": "Rename `formatDate` in `date.ts` to `formatIso`, and update imports and re-exports in `index.ts`. Behavior must not change.",
+  "check": {
+    "command": "node --experimental-strip-types --test index.test.ts"
+  }
+}

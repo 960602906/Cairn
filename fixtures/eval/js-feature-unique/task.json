@@ -1,0 +1,13 @@
+{
+  "id": "js-feature-unique",
+  "title": "实现按字段去重",
+  "language": "javascript",
+  "category": "feature",
+  "timeoutSec": 180,
+  "maxTurns": 30,
+  "prompt": "在 `unique.mjs` 实现 `uniqueBy(items, key)`：保留每个 key 第一次出现的元素，保持原顺序。空数组返回空数组。",
+  "promptEn": "Implement `uniqueBy(items, key)` in `unique.mjs`: keep the first item for each key, preserve order, and return an empty array for empty input.",
+  "check": {
+    "command": "node --test unique.test.mjs"
+  }
+}

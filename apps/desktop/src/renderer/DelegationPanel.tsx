@@ -178,6 +178,7 @@ export function DelegationPanel({
           <MessageStream
             sessionId={sessionId}
             view={view}
+            scroller={scroller}
             scopedRunId={delegation.childRunId}
             onOpenPlan={(planId) => onOpenPanel('plan', { planId })}
             onOpenFile={onOpenFile}

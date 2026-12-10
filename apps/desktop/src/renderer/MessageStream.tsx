@@ -71,10 +71,12 @@ import {
   findTurnStartElement,
   groupItemsByTurn,
   mergeIndexes,
+  shouldVirtualizeItems,
   shouldVirtualizeMessages,
   splitItems,
   turnIndex,
   turnUnitIndexes,
+  unitHasCollapsedActivity,
   type StreamUnit,
   type TurnScrollHandle,
 } from './message-stream/virtualization.js'
@@ -124,6 +126,7 @@ export function MessageStream({
   emptyHint,
   scroller,
   turnScrollRef,
+  findOpen = false,
 }: {
   readonly view: SessionView | undefined
   readonly onOpenPlan?: ((planId: string) => void) | undefined
@@ -148,6 +151,8 @@ export function MessageStream({
   readonly scroller?: RefObject<HTMLElement | null> | undefined
   /** 注册轮次定位句柄（TurnRail / FindBar 跳到未渲染轮次）。 */
   readonly turnScrollRef?: RefObject<TurnScrollHandle | null> | undefined
+  /** 会话内查找条打开时：短会话挂载折叠体供 DOM 搜索，长会话按命中轮次按需挂载。 */
+  readonly findOpen?: boolean | undefined
 }) {
   const { t, i18n } = useTranslation('session')
   const openPlan = useStableCallback(onOpenPlan) ?? noopPlan
@@ -344,9 +349,9 @@ export function MessageStream({
     return (paths: readonly string[]) => pathsExist(projectId, paths)
   }, [pathsExist, projectId])
 
-  // 整列渲染按轮次分组；虚拟滚动以条目为单位（长轮次动辄上百条，整轮挂载会卡顿）。
+  // 整列渲染按轮次分组；超长会话按归组后的实际条目数启用条目级虚拟滚动。
   // 末尾固定放一个实时/卡片单元。
-  const virtualized = scroller !== undefined && shouldVirtualizeMessages(rootMessages)
+  const virtualized = scroller !== undefined && shouldVirtualizeItems(groupedItems)
   const itemUnits = useMemo(
     () => (virtualized ? splitItems(groupedItems) : groupItemsByTurn(groupedItems)),
     [groupedItems, virtualized],
@@ -356,8 +361,12 @@ export function MessageStream({
     [itemUnits],
   )
   const unitsByTurn = useMemo(() => turnUnitIndexes(units), [units])
-  /** 查找命中的轮次需要整轮渲染，才能在 DOM 里按序号取到对应的高亮位置。 */
+  /** 查找命中的轮次需要整轮渲染并挂载折叠活动组，才能在 DOM 里按序号取到对应的高亮位置。 */
   const [forcedTurn, setForcedTurn] = useState<string>()
+  const dataIndexedFind = viewMessages !== undefined && shouldVirtualizeMessages(viewMessages)
+  const defaultMountCollapsed = scroller === undefined || (findOpen && !dataIndexedFind)
+  const mountCollapsedFor = (turnId: string | undefined): boolean =>
+    defaultMountCollapsed || (turnId !== undefined && forcedTurn === turnId)
   const forcedIndexes =
     forcedTurn === undefined ? NO_INDEXES : (unitsByTurn.get(forcedTurn) ?? NO_INDEXES)
   const rangeExtractor = useCallback(
@@ -404,11 +413,12 @@ export function MessageStream({
       scrollToTurn,
       revealTurn(turnId) {
         const state = navigation.current
-        if (state.virtualized) setForcedTurn(turnId)
-        if (
-          !state.virtualized ||
-          findTurnStartElement(state.scroller?.current, turnId) === undefined
-        ) {
+        setForcedTurn(turnId)
+        const container = state.scroller?.current
+        const target = state.virtualized
+          ? findTurnStartElement(container, turnId)
+          : findTurnElement(container, turnId)
+        if (target === undefined) {
           scrollToTurn(turnId, 'auto')
         }
       },
@@ -511,6 +521,7 @@ export function MessageStream({
             turnCount={turns.size}
             toolsFollow={toolsFollow}
             leadingReasoning={item.leadingReasoning}
+            mountCollapsed={mountCollapsedFor(message.turnId)}
           />
           {scopedRunId === undefined &&
             lastOfTurn &&
@@ -601,6 +612,7 @@ export function MessageStream({
           compactDelegation={compactDelegation}
           activeDelegationRunId={delegationSidebarRunId}
           readOnly={readOnly}
+          mountCollapsed={mountCollapsedFor(lastMsg.turnId)}
         />
         {scopedRunId === undefined &&
           lastOfTurn &&
@@ -668,6 +680,7 @@ export function MessageStream({
       onOpenRun={openRun}
       compactDelegation={compactDelegation}
       delegationSidebarRunId={delegationSidebarRunId}
+      mountCollapsed={defaultMountCollapsed}
       onOpenPlan={openPlan}
       onOpenStructuredDetail={openStructuredDetail}
       enteringIds={enteringIds}
@@ -695,9 +708,14 @@ export function MessageStream({
             return rows.map((row) => {
               const unit = units[row.index]!
               const turnId = unit.kind === 'items' ? unit.turnId : undefined
+              const unmountedCollapsed =
+                unit.kind === 'items' &&
+                !mountCollapsedFor(turnId) &&
+                unitHasCollapsedActivity(unit)
               const partial =
-                turnId !== undefined &&
-                (unitsByTurn.get(turnId) ?? NO_INDEXES).some((index) => !rendered.has(index))
+                unmountedCollapsed ||
+                (turnId !== undefined &&
+                  (unitsByTurn.get(turnId) ?? NO_INDEXES).some((index) => !rendered.has(index)))
               return (
                 <li
                   key={row.key}
@@ -727,19 +745,24 @@ export function MessageStream({
         </ol>
       ) : (
         <ol aria-label={t('chat.messages')} className="flex flex-col gap-7">
-          {itemUnits.map((unit, index) => (
-            <li
-              key={unit.key}
-              {...(unit.turnId !== undefined
-                ? { 'data-stream-turn': unit.turnId, 'data-turn': unit.turnId }
-                : {})}
-              aria-setsize={plainCount}
-              aria-posinset={index + 1}
-              className="scroll-mt-4"
-            >
-              <div className="flex flex-col gap-7">{renderUnit(unit)}</div>
-            </li>
-          ))}
+          {itemUnits.map((unit, index) => {
+            const partial = !mountCollapsedFor(unit.turnId) && unitHasCollapsedActivity(unit)
+            return (
+              <li
+                key={unit.key}
+                {...(unit.turnId !== undefined
+                  ? { 'data-stream-turn': unit.turnId, 'data-turn': unit.turnId }
+                  : {})}
+                {...(unit.turnStart ? { 'data-turn-start': '' } : {})}
+                {...(partial ? { 'data-turn-partial': '' } : {})}
+                aria-setsize={plainCount}
+                aria-posinset={index + 1}
+                className="scroll-mt-4"
+              >
+                <div className="flex flex-col gap-7">{renderUnit(unit)}</div>
+              </li>
+            )
+          })}
           {hasTail && (
             <li
               key="__tail__"

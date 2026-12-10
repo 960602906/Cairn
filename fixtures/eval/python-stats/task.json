@@ -1,0 +1,13 @@
+{
+  "id": "python-stats",
+  "title": "修复 Python 平均值",
+  "language": "python",
+  "category": "bug-fix",
+  "timeoutSec": 180,
+  "maxTurns": 30,
+  "prompt": "`stats.py` 的 `mean` 在空列表时应返回 0，但当前会除零；同时它把长度写成了 `len(values) - 1`。请修复并保持函数名不变。",
+  "promptEn": "`stats.py` divides by zero on an empty list and uses `len(values) - 1`. Fix `mean` without renaming it.",
+  "check": {
+    "command": "python3 -m unittest discover -p \"test_*.py\""
+  }
+}

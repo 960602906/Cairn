@@ -226,8 +226,26 @@ export interface MarkdownProps {
 }
 
 const EMPTY_RESOLVED: ReadonlyMap<string, string> = new Map()
+const NO_MISSING: readonly string[] = []
 const REMARK_PLUGINS = [remarkGfm]
 const REMARK_PLUGINS_WITH_FILES = [remarkGfm, remarkFileRefs]
+
+type ResolvePathsFn = NonNullable<MarkdownProps['resolvePaths']>
+const RESOLVED_CACHE_MAX = 2000
+/**
+ * 按 `resolvePaths` 实例缓存文件存在性（命中记真实路径，不存在记 null）。
+ * 虚拟滚动卸载后重新挂载、或同一会话多条消息引用相同路径时，首帧同步命中，不发重复 IPC 也不触发二次重排。
+ */
+const resolvedPathCaches = new WeakMap<ResolvePathsFn, Map<string, string | null>>()
+
+function getPathCache(resolvePaths: ResolvePathsFn): Map<string, string | null> {
+  let cache = resolvedPathCaches.get(resolvePaths)
+  if (cache === undefined) {
+    cache = new Map()
+    resolvedPathCaches.set(resolvePaths, cache)
+  }
+  return cache
+}
 
 /** 正文与行内代码里确认过存在的文件引用，点击在右侧打开。 */
 function FileRefLink({
@@ -262,20 +280,52 @@ const MarkdownBody = memo(function MarkdownBody({
   streaming = false,
   codeWrap = false,
 }: MarkdownProps) {
-  const [resolved, setResolved] = useState<ReadonlyMap<string, string>>(EMPTY_RESOLVED)
+  const [cacheVersion, setCacheVersion] = useState(0)
   const candidates = useMemo(() => fileRefCandidates(text), [text])
-  const candidatesKey = useMemo(() => candidates.join('\0'), [candidates])
+  const { resolved, missing } = useMemo(() => {
+    if (resolvePaths === undefined || onOpenFile === undefined || candidates.length === 0) {
+      return { resolved: EMPTY_RESOLVED, missing: NO_MISSING }
+    }
+    const cache = getPathCache(resolvePaths)
+    let hits: Map<string, string> | undefined
+    let uncached: string[] | undefined
+    for (const candidate of candidates) {
+      if (!cache.has(candidate)) {
+        uncached ??= []
+        uncached.push(candidate)
+        continue
+      }
+      const target = cache.get(candidate)
+      if (target !== null && target !== undefined) {
+        hits ??= new Map()
+        hits.set(candidate, target)
+      }
+    }
+    return { resolved: hits ?? EMPTY_RESOLVED, missing: uncached ?? NO_MISSING }
+  }, [candidates, resolvePaths, onOpenFile, cacheVersion])
+  const missingKey = useMemo(() => missing.join('\0'), [missing])
 
   useEffect(() => {
-    // 没有点击处理时不必问主进程，引用保持普通文字。
-    if (resolvePaths === undefined || onOpenFile === undefined || candidates.length === 0) {
-      setResolved(EMPTY_RESOLVED)
+    // 没有点击处理或全部候选已命中缓存时不必问主进程。
+    if (resolvePaths === undefined || onOpenFile === undefined || missing.length === 0) {
       return
     }
     let alive = true
+    const cache = getPathCache(resolvePaths)
+    const pending = missing
     const check = () => {
-      void resolvePaths(candidates).then((paths) => {
-        if (alive) setResolved(paths)
+      void resolvePaths(pending).then((paths) => {
+        let foundHit = false
+        for (const candidate of pending) {
+          const target = paths.get(candidate)
+          if (target !== undefined) foundHit = true
+          cache.set(candidate, target ?? null)
+          if (cache.size > RESOLVED_CACHE_MAX) {
+            const oldest = cache.keys().next().value
+            if (oldest !== undefined) cache.delete(oldest)
+          }
+        }
+        if (alive && foundHit) setCacheVersion((version) => version + 1)
       })
     }
     if (debounceMs > 0) {
@@ -289,7 +339,7 @@ const MarkdownBody = memo(function MarkdownBody({
     return () => {
       alive = false
     }
-  }, [candidatesKey, onOpenFile, resolvePaths, debounceMs])
+  }, [missingKey, onOpenFile, resolvePaths, debounceMs])
 
   const activeComponents = useMemo<Components>(() => {
     if (resolvePaths === undefined || onOpenFile === undefined) return components
