@@ -57,6 +57,18 @@ import {
 import type { Storage } from '@cairn/storage'
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 import type { SessionEventService } from './event-service.js'
+import type { AgentCommands, AgentService, AgentServiceOptions } from './agent-service-types.js'
+export type { AgentCommands, AgentService, AgentServiceOptions } from './agent-service-types.js'
+import {
+  agentDraftHash,
+  agentPresetRules,
+  DRAFT_HASH_FIELDS,
+  generatedId,
+  option,
+  pickAgentDraftFields,
+} from './agent-service-draft.js'
+
+export { agentDraftHash, agentPresetRules, pickAgentDraftFields } from './agent-service-draft.js'
 
 export const AgentServiceErrorCode = {
   NotFound: 'agent.not_found',
@@ -66,129 +78,6 @@ export const AgentServiceErrorCode = {
   NoDraft: 'agent.no_draft',
   VersionConflict: 'agent.version_conflict',
 } as const
-
-export interface AgentServiceOptions {
-  readonly storage: Pick<Storage, 'agents' | 'sessions' | 'mcpServers'>
-  readonly events: Pick<SessionEventService, 'readAfter'>
-  /** 已安装 / 内置（含项目内）技能的摘要；校验与生效配置用。 */
-  readonly skills: {
-    list(input: { projectId?: string }): { skills: SkillSummary[] }
-    catalog(sessionId: string): SkillCatalogEntry[]
-  }
-  /** 当前可用的 MCP 工具。 */
-  readonly mcp: { exposures(): McpToolExposure[] }
-  readonly models: { has(model: ModelRef): boolean }
-  readonly now?: () => number
-  readonly createId?: () => string
-}
-
-/** 界面可调用的 Agent 命令（M3-11）。 */
-export interface AgentCommands {
-  list(input: {
-    includeArchived?: boolean | undefined
-    source?: AgentSource | undefined
-    status?: 'draft' | 'published' | undefined
-    query?: string | undefined
-  }): { agents: AgentSummary[] }
-  get(input: { agentId: string; version?: number | undefined }): AgentDetail
-  saveDraft(input: { definition: AgentDraftInput }): AgentDetail
-  publish(input: { agentId: string }): AgentDetail
-  duplicate(input: { agentId: string; name?: LocalizedText | undefined }): AgentDetail
-  archive(input: { agentId: string }): AgentDetail
-  unarchive(input: { agentId: string }): AgentDetail
-  delete(input: { agentId: string }): Record<string, never>
-  versions(input: { agentId: string }): { versions: AgentVersionSummary[] }
-  diff(input: { agentId: string; from: AgentDiffEndpoint; to: AgentDiffEndpoint }): AgentDiff
-  export(input: { agentId: string; version?: number | undefined }): { markdown: string }
-  import(input: { markdown: string }): AgentDetail
-  effectiveConfig(input: { agentId: string; sessionId?: string | undefined }): AgentEffectiveConfig
-}
-
-export interface AgentService extends AgentCommands {
-  /** 模型通过 `create_agent` 创建并立即发布；校验失败时不留下草稿。 */
-  createFromInput(input: AgentCreationInput): AgentDetail
-  /** 模型通过 `update_agent` 合并补丁并发布新版本；内置 Agent 拒绝，版本冲突时抛错。 */
-  updateFromInput(input: AgentUpdateInput): AgentDetail
-  /** 本机是否已有该 Agent（含内置）。 */
-  agentExists(agentId: string): boolean
-  /** 运行引用：已发布版本按 `id@version`，草稿按当前内容哈希。 */
-  definition(ref: RunAgentRef): AgentDefinition | undefined
-  /** 按 Agent 的选择过滤这一轮的技能。 */
-  skillsFor(ref: RunAgentRef, sessionId: string): SkillCatalogEntry[]
-  /** 按 Agent 的选择过滤这一轮的 MCP 工具。 */
-  mcpToolsFor(ref: RunAgentRef): McpToolExposure[]
-  /** Agent 的权限预设叠加应用已有的规则（引擎取最严格的）。 */
-  permissionRulesFor(ref: RunAgentRef, rules: readonly PermissionRule[]): PermissionRule[]
-}
-
-const option = (value: string | undefined): string | undefined => {
-  const text = value?.trim()
-  return text ? text : undefined
-}
-
-const generatedId = (name: LocalizedText, prefix: 'user' | 'imported', random: () => string) => {
-  const slug = (name['en-US'] ?? name['zh-CN'] ?? 'agent')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 40)
-  return `${prefix}.${slug || 'agent'}-${random()}`
-}
-
-const canonicalJson = (value: unknown): unknown => {
-  if (Array.isArray(value)) return value.map(canonicalJson)
-  if (value !== null && typeof value === 'object') {
-    return Object.fromEntries(
-      Object.entries(value as Record<string, unknown>)
-        .filter(([, item]) => item !== undefined)
-        .sort(([left], [right]) => left.localeCompare(right))
-        .map(([key, item]) => [key, canonicalJson(item)]),
-    )
-  }
-  return value
-}
-
-export const agentDraftHash = (fields: AgentDraftFields): string =>
-  createHash('sha256')
-    .update(JSON.stringify(canonicalJson(fields)))
-    .digest('hex')
-
-const DRAFT_HASH_FIELDS = [
-  'name',
-  'description',
-  'icon',
-  'color',
-  'model',
-  'tools',
-  'skills',
-  'permissions',
-  'pathPolicy',
-  'delegation',
-  'limits',
-  'context',
-  'memory',
-  'tags',
-  'inputSchema',
-  'outputSchema',
-] as const
-
-/** 草稿内容哈希只包含可编辑字段（与 `agentDraftHash` 一致）。 */
-export const pickAgentDraftFields = (source: AgentDraftFields): AgentDraftFields => {
-  const picked: Record<string, unknown> = { instructions: source.instructions }
-  for (const key of DRAFT_HASH_FIELDS) {
-    const value = source[key]
-    if (value !== undefined) picked[key] = value
-  }
-  return picked as AgentDraftFields
-}
-
-/**
- * Agent 的权限预设只能收紧，不能放宽设置里的全局权限模式：只保留“拒绝”这类规则。
- * 否则一个“自动”的 Agent（包括从文件导入的）会在全局为“询问”时直接放行写入、执行和 MCP 调用。
- */
-export function agentPresetRules(mode: PermissionMode): PermissionRule[] {
-  return presetRules(mode).filter((rule) => rule.effect !== 'allow')
-}
 
 export function createAgentService(options: AgentServiceOptions): AgentService {
   const { storage, events } = options

@@ -6,6 +6,9 @@
  */
 import type { RunSnapshotStore } from './run-snapshot-types.js'
 import type { SessionViewSnapshotStore } from './session-view-snapshot-types.js'
+import type { FileChangeStore } from './file-change-types.js'
+import type { ScheduledTaskStore } from './scheduled-task-types.js'
+import type { PermissionRuleStore, ProviderStore } from './provider-permission-types.js'
 import type {
   AgentDefinitionRef,
   ChangeSetFileKind,
@@ -211,57 +214,15 @@ export interface SessionStore {
   touch(sessionId: string): SessionRecord
 }
 
-// ---------- 模型提供方 ----------
+// ---------- 模型提供方与权限规则 ----------
 
-/** 模型提供方配置（M1-04a）。格式由调用方用 `ProviderConfig` schema 校验，存储不再校验。 */
-export interface ProviderStore {
-  /** 按保存时的顺序。 */
-  list(): ProviderConfig[]
-  get(providerId: string): ProviderConfig | undefined
-  /** 用给出的列表整体替换（顺序即列表顺序）。 */
-  replaceAll(configs: readonly ProviderConfig[]): void
-}
-
-// ---------- 权限规则 ----------
-
-/**
- * 保存的权限规则（M1-10c，架构 §10.1）。项目范围的规则属于一个项目，会话范围的规则属于一个会话，
- * 全局规则没有归属。预设规则不保存，由权限模式生成。规则格式由调用方用 `PermissionRule` schema 校验。
- */
-export interface PermissionRuleRecord {
-  readonly rule: PermissionRule
-  readonly projectId?: string
-  readonly sessionId?: string
-  readonly createdAt: number
-}
-
-export interface AddPermissionRuleInput {
-  readonly rule: PermissionRule
-  /** 项目范围的规则必须给出，其他范围不能给出。 */
-  readonly projectId?: string
-  /** 会话范围的规则必须给出，其他范围不能给出。 */
-  readonly sessionId?: string
-}
-
-export interface ListPermissionRulesOptions {
-  /** 同时列出这个项目的规则。 */
-  readonly projectId?: string
-  /** 同时列出这个会话的规则。 */
-  readonly sessionId?: string
-}
-
-export interface PermissionRuleStore {
-  /**
-   * 范围与归属不符、或来源为预设时报 `storage.invalid_record`；项目或会话不存在时报
-   * `storage.not_found`；id 重复时报 `storage.conflict`。
-   */
-  add(input: AddPermissionRuleInput): PermissionRuleRecord
-  get(ruleId: string): PermissionRuleRecord | undefined
-  /** 全局规则，加上给出的项目、会话的规则；按全局、项目、会话排列，同一范围内按添加顺序。 */
-  list(options?: ListPermissionRulesOptions): PermissionRuleRecord[]
-  /** 不存在时报 `storage.not_found`。 */
-  delete(ruleId: string): void
-}
+export type {
+  AddPermissionRuleInput,
+  ListPermissionRulesOptions,
+  PermissionRuleRecord,
+  PermissionRuleStore,
+  ProviderStore,
+} from './provider-permission-types.js'
 
 // ---------- 记忆（M7-01，ADR-0019） ----------
 
@@ -444,69 +405,12 @@ export interface EventStore {
 
 // ---------- 文件改动 ----------
 
-/**
- * 改动中的一个 diff 块（架构 §14.2 `hunks`）。
- * 按块撤销（M3-06）后，块可以单独处于 `reverted`；所属改动要等每一块都撤销才变为 `reverted`。
- */
-export interface HunkRecord extends FileHunk {
-  readonly status: FileChangeStatus
-}
-
-/**
- * 文件改动记录（M1-08b，架构 §14.2 `file_changes`）。前后内容在 blob 存储中，这里只保存哈希：
- * `create` 没有 `beforeHash`，`delete` 没有 `afterHash`。
- */
-export interface FileChangeRecord {
-  readonly changeId: string
-  readonly sessionId: string
-  readonly runId?: string
-  readonly turnId?: string
-  readonly toolCallId?: string
-  /** 相对工作区根目录的路径，`/` 分隔。 */
-  readonly path: string
-  readonly kind: FileChangeKind
-  readonly beforeHash?: string
-  readonly afterHash?: string
-  /** 撤销产生的改动：被撤销的改动 id。 */
-  readonly revertOf?: string
-  readonly status: FileChangeStatus
-  readonly added: number
-  readonly removed: number
-  readonly hunks: readonly HunkRecord[]
-  readonly createdAt: number
-}
-
-export interface CreateFileChangeInput {
-  readonly changeId: string
-  readonly sessionId: string
-  readonly runId?: string
-  readonly turnId?: string
-  readonly toolCallId?: string
-  readonly path: string
-  readonly kind: FileChangeKind
-  readonly beforeHash?: string
-  readonly afterHash?: string
-  readonly revertOf?: string
-  readonly added: number
-  readonly removed: number
-  readonly hunks: readonly FileHunk[]
-}
-
-export interface FileChangeStore {
-  /** 状态为 `pending`。会话不存在时报 `storage.not_found`，id 重复时报 `storage.conflict`。 */
-  create(input: CreateFileChangeInput): FileChangeRecord
-  get(changeId: string): FileChangeRecord | undefined
-  /** 会话的全部改动，按记录的先后顺序。 */
-  list(sessionId: string): FileChangeRecord[]
-  /** 改动及其全部块的状态。不存在时报 `storage.not_found`。 */
-  setStatus(changeId: string, status: FileChangeStatus): FileChangeRecord
-  /**
-   * 只改一块的状态（M3-06）。每一块都变为 `reverted` 时，改动状态也变为 `reverted`；
-   * 从已撤销的改动里把一块改回非 `reverted` 时，改动状态回到 `pending`。
-   * 改动或块不存在时报 `storage.not_found`。
-   */
-  setHunkStatus(changeId: string, hunkIndex: number, status: FileChangeStatus): FileChangeRecord
-}
+export type {
+  CreateFileChangeInput,
+  FileChangeRecord,
+  FileChangeStore,
+  HunkRecord,
+} from './file-change-types.js'
 
 // ---------- 技能开关 ----------
 
@@ -821,122 +725,17 @@ export interface ChangeSetStore {
 
 // ---------- 定时任务（ADR-0053） ----------
 
-export type ScheduledTaskStatus =
-  'running' | 'completed' | 'failed' | 'aborted' | 'skipped' | 'error'
-
-/** 计划：Cron 表达式或一次性绝对时间（epoch 毫秒）。 */
-export type ScheduledTaskSpec =
-  | { readonly kind: 'cron'; readonly expression: string }
-  | { readonly kind: 'once'; readonly at: number }
-
-export interface ScheduledTaskRecord {
-  readonly taskId: string
-  readonly title: string
-  readonly projectPath: string
-  readonly prompt: string
-  readonly agent?: AgentDefinitionRef
-  readonly model?: ModelRef
-  readonly permissionMode: PermissionMode
-  readonly spec: ScheduledTaskSpec
-  readonly enabled: boolean
-  /** 下次触发时间；停用时省略。 */
-  readonly nextRunAt?: number
-  readonly lastRunAt?: number
-  readonly lastStatus?: ScheduledTaskStatus
-  readonly lastSessionId?: string
-  readonly runCount: number
-  readonly createdAt: number
-  readonly updatedAt: number
-}
-
-export interface CreateScheduledTaskInput {
-  readonly taskId: string
-  readonly title: string
-  readonly projectPath: string
-  readonly prompt: string
-  readonly agent?: AgentDefinitionRef
-  readonly model?: ModelRef
-  readonly permissionMode: PermissionMode
-  readonly spec: ScheduledTaskSpec
-  readonly enabled: boolean
-  readonly nextRunAt?: number
-}
-
-export interface UpdateScheduledTaskInput {
-  readonly title?: string
-  readonly projectPath?: string
-  readonly prompt?: string
-  /** `null` 清除。 */
-  readonly agent?: AgentDefinitionRef | null
-  readonly model?: ModelRef | null
-  readonly permissionMode?: PermissionMode
-  readonly spec?: ScheduledTaskSpec
-  readonly enabled?: boolean
-  /** `null` 清除下次运行时间。 */
-  readonly nextRunAt?: number | null
-  readonly lastRunAt?: number
-  readonly lastStatus?: ScheduledTaskStatus
-  readonly lastSessionId?: string
-  readonly runCount?: number
-}
-
-export interface ScheduledTaskRunRecord {
-  readonly runId: string
-  readonly taskId: string
-  /** 本次对应的计划时间；手动运行等于触发时间。 */
-  readonly scheduledFor: number
-  readonly sessionId?: string
-  readonly status: ScheduledTaskStatus
-  readonly detail?: string
-  readonly startedAt: number
-  readonly finishedAt?: number
-}
-
-export interface CreateScheduledTaskRunInput {
-  readonly runId: string
-  readonly taskId: string
-  readonly scheduledFor: number
-  readonly sessionId?: string
-  readonly status: ScheduledTaskStatus
-  readonly detail?: string
-  readonly finishedAt?: number
-}
-
-export interface UpdateScheduledTaskRunInput {
-  readonly status?: ScheduledTaskStatus
-  readonly sessionId?: string
-  /** `null` 清除说明。 */
-  readonly detail?: string | null
-  readonly finishedAt?: number
-}
-
-export interface ScheduledTaskStore {
-  /** 按创建时间倒序。 */
-  list(): ScheduledTaskRecord[]
-  get(taskId: string): ScheduledTaskRecord | undefined
-  /** 启用且设置了下次运行时间的任务中最早的一个；调度器据此设置定时器。 */
-  nextDue(): ScheduledTaskRecord | undefined
-  /** id 重复时报 `storage.conflict`。 */
-  create(input: CreateScheduledTaskInput): ScheduledTaskRecord
-  /** 不存在时报 `storage.not_found`。 */
-  update(taskId: string, patch: UpdateScheduledTaskInput): ScheduledTaskRecord
-  /** 同时删除运行记录；不存在时报 `storage.not_found`。 */
-  remove(taskId: string): void
-  readonly runs: {
-    create(input: CreateScheduledTaskRunInput): ScheduledTaskRunRecord
-    /** 不存在时报 `storage.not_found`。 */
-    update(runId: string, patch: UpdateScheduledTaskRunInput): ScheduledTaskRunRecord
-    get(runId: string): ScheduledTaskRunRecord | undefined
-    /** 新的在前。 */
-    list(taskId: string, limit?: number): ScheduledTaskRunRecord[]
-    /** 该任务仍在运行的最新记录。 */
-    activeForTask(taskId: string): ScheduledTaskRunRecord | undefined
-    /** 全部运行中的记录数（用于全局并发上限）。 */
-    countRunning(): number
-    /** 应用启动时把上次遗留的运行中记录标记为失败，返回处理数量。 */
-    interruptRunning(): number
-  }
-}
+export type {
+  CreateScheduledTaskInput,
+  CreateScheduledTaskRunInput,
+  ScheduledTaskRecord,
+  ScheduledTaskRunRecord,
+  ScheduledTaskSpec,
+  ScheduledTaskStatus,
+  ScheduledTaskStore,
+  UpdateScheduledTaskInput,
+  UpdateScheduledTaskRunInput,
+} from './scheduled-task-types.js'
 
 // ---------- 汇总 ----------
 

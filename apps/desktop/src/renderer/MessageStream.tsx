@@ -69,6 +69,7 @@ import {
 import {
   findTurnElement,
   findTurnStartElement,
+  estimateUnitHeight,
   groupItemsByTurn,
   mergeIndexes,
   shouldVirtualizeItems,
@@ -77,6 +78,7 @@ import {
   turnIndex,
   turnUnitIndexes,
   unitHasCollapsedActivity,
+  UNIT_OVERSCAN,
   type StreamUnit,
   type TurnScrollHandle,
 } from './message-stream/virtualization.js'
@@ -95,19 +97,6 @@ const NO_RESTORES: ReadonlyMap<string, readonly RestoreView[]> = new Map()
 const NO_RUNS: SessionView['runs'] = {}
 const EMPTY_AGENTS: readonly AgentSummary[] = []
 const NO_INDEXES: readonly number[] = []
-/**
- * 未测量单元的估算高度；真实高度由 measureElement 在渲染后回填。
- * 估得越接近，向上滚动时测量引起的滚动校正就越小。
- */
-function estimateUnitHeight(unit: StreamUnit | undefined): number {
-  if (unit === undefined || unit.kind === 'tail') return 120
-  const item = unit.items[0]
-  if (unit.items.length > 1 || item === undefined) return 240
-  if (item.kind === 'activity_group') return 72
-  return item.message.role === 'user' ? 96 : 160
-}
-/** 视口外多渲染几个条目，快速滚动时不会空白。 */
-const UNIT_OVERSCAN = 6
 
 export function MessageStream({
   view,
@@ -179,7 +168,6 @@ export function MessageStream({
     viewRunOrder,
     messages,
     groupedItems,
-    rootMessages,
     turns,
     turnStarts,
     live,

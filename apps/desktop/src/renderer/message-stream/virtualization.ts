@@ -166,6 +166,21 @@ export function findTurnStartElement(
   return undefined
 }
 
+/** 视口外多渲染几个条目，快速滚动时不会空白。 */
+export const UNIT_OVERSCAN = 6
+
+/**
+ * 未测量单元的估算高度；真实高度由 measureElement 在渲染后回填。
+ * 估得越接近，向上滚动时测量引起的滚动校正就越小。
+ */
+export function estimateUnitHeight(unit: StreamUnit | undefined): number {
+  if (unit === undefined || unit.kind === 'tail') return 120
+  const item = unit.items[0]
+  if (unit.items.length > 1 || item === undefined) return 240
+  if (item.kind === 'activity_group') return 72
+  return item.message.role === 'user' ? 96 : 160
+}
+
 /** 由 MessageStream 注册给 TurnRail / FindBar 的轮次定位句柄。 */
 export interface TurnScrollHandle {
   scrollToTurn(turnId: string, behavior?: ScrollBehavior): void

@@ -57,118 +57,43 @@ import type { Handler, Requests, SessionCommands } from './renderer-gateway-sess
 
 export type { SessionCommands } from './renderer-gateway-session-commands.js'
 
-/** 由改动服务实现的改动命令（M1-08b）。 */
-export interface ChangeCommands {
-  readonly list: Handler<'changes.list'>
-  readonly revert: Handler<'changes.revert'>
-  readonly revertHunk: Handler<'changes.revertHunk'>
-  readonly content: Handler<'changes.content'>
-}
-
-/** 由检查点服务实现的检查点命令（M1-12c）。 */
-export interface CheckpointCommands {
-  readonly list: Handler<'checkpoint.list'>
-  readonly preview: Handler<'checkpoint.preview'>
-  readonly restore: Handler<'checkpoint.restore'>
-}
-
-/** 由改动集服务实现的审阅与合并命令（M4-09）。 */
-export interface ChangeSetCommands {
-  readonly list: Handler<'changeset.list'>
-  readonly get: Handler<'changeset.get'>
-  readonly apply: Handler<'changeset.apply'>
-  readonly reject: Handler<'changeset.reject'>
-  readonly resolveConflict: Handler<'changeset.resolveConflict'>
-}
-
-/** 由审批服务实现的审批命令（M1-11b）。 */
-export interface ApprovalCommands {
-  readonly pending: Handler<'approval.pending'>
-  readonly resolve: Handler<'approval.resolve'>
-  /** 未决审批有变化时调用（推送 `approval.changed`）；返回取消函数。 */
-  readonly subscribe: (listener: (sessionId: string) => void) => () => void
-}
-
-/** 由提问服务实现的提问命令（`ask_user`）。 */
-export interface QuestionCommands {
-  readonly pending: Handler<'question.pending'>
-  readonly resolve: Handler<'question.resolve'>
-  /** 未决提问有变化时调用（推送 `question.changed`）；返回取消函数。 */
-  readonly subscribe: (listener: (sessionId: string) => void) => () => void
-}
-
-/** 记忆（M7-03 / M7-04，M10-01 扩展）：确认或忽略提议，管理条目、创建与钉选。 */
-export interface MemoryCommands {
-  readonly respond: Handler<'memory.respond'>
-  readonly list: Handler<'memory.list'>
-  readonly update: Handler<'memory.update'>
-  readonly create: Handler<'memory.create'>
-  readonly pin: Handler<'memory.pin'>
-  readonly remove: Handler<'memory.delete'>
-}
-
-/** 运行检查器（M4-04）。 */
-export interface InspectCommands {
-  readonly inspect: Handler<'run.inspect'>
-}
-
-/** 活动中心（M4-06）：跨会话快照与就地审批。 */
-export interface ActivityCommands {
-  readonly list: Handler<'activity.list'>
-  readonly resolve: Handler<'activity.resolve'>
-  readonly subscribe: (listener: () => void) => () => void
-}
-
-export interface CommandCommands {
-  readonly list: Handler<'command.list'>
-  readonly output: Handler<'command.output'>
-  readonly stop: Handler<'command.stop'>
-  readonly subscribe: (listener: (commandId: string) => void) => () => void
-  /** 输出推送（M11-03）：可选，便于只关心生命周期通知的测试替身。 */
-  readonly subscribeOutput?: (listener: (event: CommandOutputPush) => void) => () => void
-}
-
-/** 由供应商服务实现的连接测试与模型列表（M2-10）。 */
-export interface ProviderCommands {
-  readonly test: Handler<'provider.test'>
-  readonly models: Handler<'provider.models'>
-  /** 供应商图标（ADR-0050）。 */
-  readonly resolveIcon: Handler<'providerIcon.resolve'>
-}
-
-/** 由权限服务实现的规则管理（M2-11）。增删之后由调用方通知运行中的宿主。 */
-export interface PermissionCommands {
-  readonly list: Handler<'permissions.list'>
-  readonly add: Handler<'permissions.add'>
-  readonly delete: Handler<'permissions.delete'>
-}
-
-/** 命令沙箱状态（M5-05）：设置页显示当前配置与能力探测。 */
-export interface SandboxCommands {
-  readonly status: Handler<'sandbox.status'>
-}
-
-/** 自动更新（M5-06）：状态、检查、下载、安装、取消与状态推送。 */
-export interface UpdateCommands {
-  readonly status: Handler<'update.status'>
-  readonly check: Handler<'update.check'>
-  readonly download: Handler<'update.download'>
-  readonly install: Handler<'update.install'>
-  readonly cancel: Handler<'update.cancel'>
-  readonly subscribe: (listener: (status: UpdateStatus) => void) => () => void
-}
-
-/** 由设置服务实现的设置命令。 */
-export interface SettingsCommands {
-  readonly get: () => z.input<Requests['settings.get']['result']>
-  readonly update: (
-    patch: z.output<Requests['settings.update']['params']>,
-  ) => z.input<Requests['settings.update']['result']>
-  /** 可选的 shell（M2-09）。 */
-  readonly shell: Handler<'settings.shell'>
-}
-
-export const DEFAULT_FRAME_MS = 33
+import type {
+  ActivityCommands,
+  ApprovalCommands,
+  ChangeCommands,
+  ChangeSetCommands,
+  CheckpointCommands,
+  CommandCommands,
+  InspectCommands,
+  MemoryCommands,
+  PermissionCommands,
+  ProviderCommands,
+  QuestionCommands,
+  SandboxCommands,
+  SettingsCommands,
+  UpdateCommands,
+  Subscription,
+  Timer,
+} from './renderer-gateway-commands.js'
+import { DEFAULT_FRAME_MS } from './renderer-gateway-commands.js'
+export type {
+  ActivityCommands,
+  ApprovalCommands,
+  ChangeCommands,
+  ChangeSetCommands,
+  CheckpointCommands,
+  CommandCommands,
+  InspectCommands,
+  MemoryCommands,
+  PermissionCommands,
+  ProviderCommands,
+  QuestionCommands,
+  SandboxCommands,
+  SettingsCommands,
+  UpdateCommands,
+  Subscription,
+  Timer,
+} from './renderer-gateway-commands.js'
 
 export interface RendererGatewayOptions {
   /** 应用版本与构建信息（M5-01）。 */
@@ -280,16 +205,6 @@ export interface RendererGateway {
   /** 应用菜单触发诊断包导出（M11-08）。 */
   requestDiagnosticsExport(): void
 }
-
-interface Subscription {
-  /** 已发给界面（或已排队）的最大 seq。 */
-  cursor: number
-  /** 订阅响应发出前不推送。 */
-  acked: boolean
-  queue: EventEnvelope[]
-}
-
-type Timer = ReturnType<typeof setTimeout>
 
 /** 终端服务未接入时统一报不可用，避免界面把空结果当成可用终端。 */
 function terminalUnavailable(): never {
