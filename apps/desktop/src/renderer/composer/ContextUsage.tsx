@@ -1,10 +1,14 @@
 /** 上下文圆环与用量明细：点击后按需读取最近一次模型调用前的分类估算。 */
-import { RotateCw } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { ChevronRight, RotateCw } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { translateError } from '@cairn/i18n'
 import type { ModelRef } from '@cairn/protocol'
-import { contextBreakdown, latestSnapshot } from '../context-breakdown.js'
+import {
+  contextBreakdown,
+  formatContextSharePercent,
+  latestSnapshot,
+} from '../context-breakdown.js'
 import { formatCompactTokens } from '../format.js'
 import { MemorySpine } from '../memory-visuals.js'
 import { inspectionKey } from '../session-store.js'
@@ -51,10 +55,15 @@ export function ContextUsage({
   const notFound = inspection?.error?.code === 'run.not_found'
   const error = inspection?.error === undefined || notFound ? undefined : inspection.error
   const interactedOutside = useRef(false)
+  const [memoryExpanded, setMemoryExpanded] = useState(false)
 
   useEffect(() => {
     if (open) void inspectRun(sessionId)
   }, [open, inspectRun, sessionId])
+
+  useEffect(() => {
+    if (!open) setMemoryExpanded(false)
+  }, [open])
 
   return (
     <Popover
@@ -92,6 +101,7 @@ export function ContextUsage({
         </PopoverTrigger>
       </Tooltip>
       <PopoverContent
+        className="w-[21.25rem]"
         aria-label={t('composer.context.breakdown')}
         onInteractOutside={() => {
           interactedOutside.current = true
@@ -107,66 +117,61 @@ export function ContextUsage({
           <section className="rounded-item bg-sunk px-2.5 py-2">
             <div className="flex items-baseline justify-between gap-2">
               <span className="text-note text-muted">{t('composer.context.current')}</span>
-              <span className="tabular text-ui font-medium text-fg">
-                {tokens === undefined
-                  ? t('composer.context.noUsage')
-                  : window === undefined
-                    ? t('composer.context.tokensUnknown', { used: formatCompactTokens(used) })
-                    : t('composer.context.tokens', {
-                        used: formatCompactTokens(used),
-                        total: formatCompactTokens(window),
-                      })}
-              </span>
+              {tokens !== undefined && window !== undefined ? (
+                <span className="tabular text-note font-medium text-accent">{percent}%</span>
+              ) : null}
             </div>
-            {window === undefined && (
+            <div className="mt-1 flex flex-wrap items-baseline gap-x-1 gap-y-0.5">
+              {tokens === undefined ? (
+                <span className="tabular text-heading font-medium text-fg">
+                  {t('composer.context.noUsage')}
+                </span>
+              ) : window === undefined ? (
+                <>
+                  <span className="tabular text-heading font-medium text-fg">
+                    {formatCompactTokens(used)}
+                  </span>
+                  <span className="text-note text-muted">{t('composer.context.tokensSuffix')}</span>
+                </>
+              ) : (
+                <>
+                  <span className="tabular text-heading font-medium text-fg">
+                    {formatCompactTokens(used)}
+                  </span>
+                  <span className="text-note text-muted">
+                    / {formatCompactTokens(window)} {t('composer.context.tokensSuffix')}
+                  </span>
+                </>
+              )}
+            </div>
+            {tokens !== undefined && window !== undefined ? (
+              <div aria-hidden className="mt-2 h-1 overflow-hidden rounded-full bg-sunk2">
+                <span
+                  className="block h-full rounded-full bg-accent"
+                  style={{ width: `${ratio * 100}%` }}
+                />
+              </div>
+            ) : null}
+            {window === undefined && tokens !== undefined ? (
               <p className="mt-1 text-note text-faint">{t('composer.context.unknownWindow')}</p>
-            )}
+            ) : null}
           </section>
 
-          {snapshot?.memory !== undefined && (
-            <section className="flex flex-col gap-1.5">
-              <h4 className="text-note font-medium text-fg2">
-                {t('composer.context.memoryTitle')}
-              </h4>
-              <p className="text-note text-faint">
-                {t('composer.context.memorySummary', { entries: snapshot.memory.entries })}
-                {snapshot.memory.dropped > 0
-                  ? ` ${t('composer.context.memoryDropped', { dropped: snapshot.memory.dropped })}`
-                  : ''}
-              </p>
-              {snapshot.memory.items !== undefined ? (
-                <ul aria-label={t('composer.context.memoryTitle')} className="flex flex-col gap-1">
-                  {snapshot.memory.items.map((item) => (
-                    <li key={item.memoryId} className="flex items-center gap-2 text-micro">
-                      <MemorySpine scope={item.scope} className="h-3 w-[2px]" />
-                      <span className="min-w-0 flex-1 truncate text-fg2" title={item.content}>
-                        {item.content}
-                      </span>
-                      <span className="mono shrink-0 text-glyph text-faint">{item.memoryId}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : snapshot.memory.ids.length > 0 ? (
-                <ul aria-label={t('composer.context.memoryTitle')} className="flex flex-wrap gap-1">
-                  {snapshot.memory.ids.map((memoryId) => (
-                    <li
-                      key={memoryId}
-                      className="rounded-xs bg-sunk px-1.5 py-0.5 font-mono text-micro text-fg2"
-                    >
-                      {memoryId}
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-            </section>
-          )}
-
           <section className="flex flex-col gap-2">
-            <div className="flex flex-col gap-0.5">
-              <h4 className="text-note font-medium text-fg2">
-                {t('composer.context.estimateTitle')}
-              </h4>
-              <p className="text-note text-faint">{t('composer.context.estimateHint')}</p>
+            <div className="flex items-baseline justify-between gap-2">
+              <div className="min-w-0 flex flex-col gap-0.5">
+                <h4 className="text-note font-medium text-fg2">
+                  {t('composer.context.estimateTitle')}
+                </h4>
+                <p className="text-note text-faint">{t('composer.context.estimateHint')}</p>
+              </div>
+              {breakdown.total > 0 ? (
+                <span className="shrink-0 text-note text-faint">
+                  {t('composer.context.estimateTotal', {
+                    total: formatCompactTokens(breakdown.total),
+                  })}
+                </span>
+              ) : null}
             </div>
             {inspection?.loading && inspection.result === undefined ? (
               <p role="status" className="text-note text-muted">
@@ -187,39 +192,73 @@ export function ContextUsage({
             ) : breakdown.total === 0 ? (
               <p className="text-note text-faint">{t('composer.context.empty')}</p>
             ) : (
-              <>
-                <div
-                  role="img"
-                  aria-label={t('inspector.context.bar', {
-                    total: breakdown.total.toLocaleString(i18n.language),
-                  })}
-                  className="flex h-2 overflow-hidden rounded-full bg-sunk2"
+              <ul aria-label={t('inspector.context.breakdown')} className="flex flex-col gap-1">
+                {breakdown.parts.map((part) => (
+                  <li key={part.key} className="flex items-center gap-2 text-note">
+                    <span aria-hidden className={cn('size-2 shrink-0 rounded-full', part.tone)} />
+                    <span className="min-w-0 flex-1 text-fg2">
+                      {t(`inspector.context.${part.key}`)}
+                    </span>
+                    <span className="shrink-0 tabular text-muted">
+                      {formatCompactTokens(part.tokens)}
+                    </span>
+                    <span className="w-8 shrink-0 text-right tabular text-muted">
+                      {formatContextSharePercent(part.tokens, breakdown.total)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          {snapshot?.memory !== undefined && (
+            <section className="flex flex-col gap-1.5 border-t border-hairline pt-3">
+              <button
+                type="button"
+                aria-expanded={memoryExpanded}
+                aria-controls="context-usage-memory-list"
+                onClick={() => setMemoryExpanded((value) => !value)}
+                className="flex w-full items-center gap-2 rounded-item bg-sunk px-2.5 py-2 text-left outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
+              >
+                <span className="min-w-0 flex-1 text-note font-medium text-fg">
+                  {t('composer.context.memoryTitle')}
+                </span>
+                <span className="shrink-0 text-note text-muted">
+                  {snapshot.memory.dropped > 0
+                    ? t('composer.context.memoryCollapsed', {
+                        entries: snapshot.memory.entries,
+                        dropped: snapshot.memory.dropped,
+                      })
+                    : t('composer.context.memoryCount', { entries: snapshot.memory.entries })}
+                </span>
+                <ChevronRight
+                  aria-hidden
+                  className={cn(
+                    'size-3.5 shrink-0 text-faint transition-transform',
+                    memoryExpanded && 'rotate-90',
+                  )}
+                />
+              </button>
+              {memoryExpanded &&
+              snapshot.memory.items !== undefined &&
+              snapshot.memory.items.length > 0 ? (
+                <ul
+                  id="context-usage-memory-list"
+                  aria-label={t('composer.context.memoryTitle')}
+                  className="max-h-[3.75rem] overflow-y-auto pr-0.5"
                 >
-                  {breakdown.parts.map((part) => (
-                    <span
-                      key={part.key}
-                      className={part.tone}
-                      style={{ width: `${(part.tokens / breakdown.total) * 100}%` }}
-                    />
-                  ))}
-                </div>
-                <ul aria-label={t('inspector.context.breakdown')} className="flex flex-col gap-1">
-                  {breakdown.parts.map((part) => (
-                    <li key={part.key} className="flex items-center gap-2 text-note">
-                      <span aria-hidden className={cn('size-2 shrink-0 rounded-full', part.tone)} />
-                      <span className="min-w-0 flex-1 text-fg2">
-                        {t(`inspector.context.${part.key}`)}
-                      </span>
-                      <span className="tabular text-muted">
-                        {formatCompactTokens(part.tokens)} ·{' '}
-                        {Math.round((part.tokens / breakdown.total) * 100)}%
+                  {snapshot.memory.items.map((item) => (
+                    <li key={item.memoryId} className="flex items-center gap-2 py-0.5 text-micro">
+                      <MemorySpine scope={item.scope} className="h-3.5 w-[2px]" />
+                      <span className="min-w-0 flex-1 truncate text-fg2" title={item.content}>
+                        {item.content}
                       </span>
                     </li>
                   ))}
                 </ul>
-              </>
-            )}
-          </section>
+              ) : null}
+            </section>
+          )}
         </div>
       </PopoverContent>
     </Popover>

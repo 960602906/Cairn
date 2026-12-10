@@ -3021,8 +3021,9 @@ describe('Composer (M2-04)', () => {
       }),
     )
     expect(await screen.findByRole('list', { name: '上下文 token 明细' })).toBeTruthy()
-    expect(screen.getByText('最近报告的占用')).toBeTruthy()
-    expect(screen.getByText('25.0K / 100K tokens')).toBeTruthy()
+    expect(screen.getByText('模型报告的占用')).toBeTruthy()
+    expect(screen.getByText('25.0K')).toBeTruthy()
+    expect(screen.getByText(/\/ 100K tokens/)).toBeTruthy()
     expect(screen.getByText('系统提示词')).toBeTruthy()
     expect(screen.getByText('技能')).toBeTruthy()
     expect(screen.getByText('工具定义')).toBeTruthy()
@@ -3427,7 +3428,7 @@ describe('Composer (M2-04)', () => {
     })
     await open()
     await userEvent.type(input(), '/context{Enter}')
-    expect(await screen.findByText('最近报告的占用')).toBeTruthy()
+    expect(await screen.findByText('模型报告的占用')).toBeTruthy()
     expect(request).toHaveBeenCalledWith('run.inspect', { sessionId: 's1' })
   })
 

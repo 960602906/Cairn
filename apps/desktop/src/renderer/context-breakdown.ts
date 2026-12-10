@@ -69,8 +69,17 @@ export function contextBreakdown(snapshot: RunSnapshot | undefined): ContextBrea
   const parts = (Object.keys(TONES) as ContextPartKey[])
     .map((key) => ({ key, tokens: values[key], tone: TONES[key] }))
     .filter((part) => part.tokens > 0)
+    .sort((left, right) => right.tokens - left.tokens)
   return {
     parts,
     total: parts.reduce((sum, part) => sum + part.tokens, 0),
   }
+}
+
+/** 分类占比：大于 0 且小于 1% 时显示 &lt;1%，避免四舍五入成 0%。 */
+export function formatContextSharePercent(tokens: number, total: number): string {
+  if (total <= 0 || tokens <= 0) return '0%'
+  const percent = (tokens / total) * 100
+  if (percent > 0 && percent < 1) return '<1%'
+  return `${Math.round(percent)}%`
 }
