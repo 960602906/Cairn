@@ -5,6 +5,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- 设置 → 关于新增「导出诊断信息…」：一键生成本地脱敏 zip（应用与构建版本、沙箱能力、设置摘要、MCP 状态、最近 2 MB 日志、运行时采样与存储统计），可附到 GitHub issue；诊断包不包含会话内容、记忆正文、API Key 或完整 MCP 命令参数，也不会自动上传。应用菜单「帮助」在 macOS 提供同名入口。
+  Settings → About now has "Export diagnostics…": one click creates a redacted local zip with app/build versions, sandbox capability checks, a settings summary, MCP status, the last 2 MB of logs, a runtime sample and storage counts, ready to attach to a GitHub issue. The bundle contains no conversation content, memory text, API keys or full MCP command arguments, and is never uploaded automatically. On macOS the Help menu offers the same entry.
+
 ### Changed
 
 - 长会话打开改为投影快照：主进程在轮次结束后缓存会话视图，重新打开或重启恢复时从最近的快照继续归约，只补发快照之后的事件；事件日志仍是唯一事实来源，快照版本不匹配、损坏或编辑/重新生成/删除本轮后会自动丢弃并回退全量归约。

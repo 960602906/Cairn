@@ -12,6 +12,9 @@ export type SettingsActionKeys =
   | 'skipUpdateVersion'
   | 'restoreSkippedUpdate'
   | 'licenses'
+  | 'exportDiagnostics'
+  | 'revealDiagnostics'
+  | 'onDiagnosticsExportRequested'
   | 'updateSettings'
   | 'saveCredential'
   | 'deleteCredential'
@@ -105,6 +108,15 @@ export function createSettingsSlice({
     },
 
     licenses: () => run(() => api.request('app.licenses', {})),
+
+    exportDiagnostics: (input) =>
+      run(() => api.request('app.exportDiagnostics', input, { timeoutMs: 0 })),
+
+    async revealDiagnostics() {
+      return (await run(() => api.request('app.revealDiagnostics', {}))) !== undefined
+    },
+
+    onDiagnosticsExportRequested: (listener) => api.on('app.exportDiagnosticsRequested', listener),
 
     async updateSettings(patch) {
       const result = await run(() => api.request('settings.update', patch))

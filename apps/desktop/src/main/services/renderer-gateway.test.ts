@@ -632,6 +632,10 @@ function setup(
       info: () => APP_INFO,
       licenses: () => ({ available: false, text: '', truncated: false }),
     },
+    diagnostics: {
+      exportDiagnostics: vi.fn(async () => ({ cancelled: true })),
+      revealDiagnostics: vi.fn(async () => ({})),
+    },
     events: { ...service, ...eventsOverride },
     viewSnapshots: storage.sessionViewSnapshots,
     commands,
@@ -2182,6 +2186,10 @@ describe('createRendererGateway: commands and lifecycle', () => {
       appInfo: {
         info: () => APP_INFO,
         licenses: () => ({ available: false, text: '', truncated: false }),
+      },
+      diagnostics: {
+        exportDiagnostics: async () => ({ cancelled: true }),
+        revealDiagnostics: async () => ({}),
       },
       events: service,
       commands,

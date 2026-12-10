@@ -4,16 +4,23 @@
  * 纯归组逻辑、用户消息、助手消息/活动组与目标卡片分别拆在 `./message-stream/`；
  * 这里保留总装编排，并向外部及测试保持原有导出接口不变。
  */
-import { Fragment, useLayoutEffect, useMemo, useRef, type ReactNode, type RefObject } from 'react'
-import { useVirtualizer } from '@tanstack/react-virtual'
+import {
+  Fragment,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react'
+import { defaultRangeExtractor, useVirtualizer, type Range } from '@tanstack/react-virtual'
 import { useTranslation } from 'react-i18next'
 import {
   goalUsage,
   plansForMessageStream,
   rootRun,
   type GoalView,
-  type LiveMessageView,
-  type MessageView,
   type RestoreView,
   type SessionView,
   type TeamChangeView,
@@ -22,7 +29,6 @@ import { isAgentDraftRef, type AgentSummary } from '@cairn/protocol'
 import { restoresByMessage } from './Checkpoints.js'
 import {
   approvalsAwaitingForStream,
-  liveMessagesForStream,
   showMainSessionStreamChrome,
 } from './message-stream/delegation-stream.js'
 import { RunningIndicator } from './RunningIndicator.js'
@@ -33,24 +39,21 @@ import { Button } from './ui/index.js'
 import { localized } from './agents/model.js'
 import { AgentSwitchDivider, TeamSwitchDivider } from './message-stream/AssistantMessageItem.js'
 import { GoalEndedCard } from './message-stream/GoalCards.js'
-import { useEnteringIds, useStableCallback } from './message-stream/hooks.js'
+import { useStableCallback } from './message-stream/hooks.js'
 import { StreamTail } from './message-stream/StreamTail.js'
+import { useStreamData } from './message-stream/use-stream-data.js'
 import {
   afterLast,
   byTurn,
   continues,
   groupHasActiveTools,
-  groupMessages,
   isLastOfRunTurn,
   isRootStreamLive,
-  isStreamMessage,
   liveAssistantParts,
   markBetween,
   NO_FOOTERS,
-  NO_MESSAGES,
   NONE,
   noopPlan,
-  normalizeAssistantThinkTags,
   resolveAgentDisplay,
   scopeItemsByRun,
   turnFootersFor,
@@ -65,9 +68,13 @@ import {
 } from './message-stream/StreamItem.js'
 import {
   findTurnElement,
+  findTurnStartElement,
   groupItemsByTurn,
+  mergeIndexes,
   shouldVirtualizeMessages,
+  splitItems,
   turnIndex,
+  turnUnitIndexes,
   type StreamUnit,
   type TurnScrollHandle,
 } from './message-stream/virtualization.js'
@@ -83,13 +90,22 @@ export {
 } from './message-stream/model.js'
 
 const NO_RESTORES: ReadonlyMap<string, readonly RestoreView[]> = new Map()
-const NO_LIVE: readonly LiveMessageView[] = []
 const NO_RUNS: SessionView['runs'] = {}
 const EMPTY_AGENTS: readonly AgentSummary[] = []
-/** 未测量轮次的估算高度；真实高度由 measureElement 在渲染后回填。 */
-const ESTIMATED_TURN_HEIGHT = 240
-/** 视口外多渲染几轮，快速滚动时不会空白；长轮次内容很大，不能取太大。 */
-const TURN_OVERSCAN = 3
+const NO_INDEXES: readonly number[] = []
+/**
+ * 未测量单元的估算高度；真实高度由 measureElement 在渲染后回填。
+ * 估得越接近，向上滚动时测量引起的滚动校正就越小。
+ */
+function estimateUnitHeight(unit: StreamUnit | undefined): number {
+  if (unit === undefined || unit.kind === 'tail') return 120
+  const item = unit.items[0]
+  if (unit.items.length > 1 || item === undefined) return 240
+  if (item.kind === 'activity_group') return 72
+  return item.message.role === 'user' ? 96 : 160
+}
+/** 视口外多渲染几个条目，快速滚动时不会空白。 */
+const UNIT_OVERSCAN = 6
 
 export function MessageStream({
   view,
@@ -152,54 +168,18 @@ export function MessageStream({
     () => approvalsAwaitingForStream(approvals, view, scopedRunId),
     [approvals, view, scopedRunId],
   )
-  const viewMessages = view?.messages
-  const viewRuns = view?.runs
-  const viewRunOrder = view?.runOrder
-  const messages = useMemo<readonly MessageView[]>(
-    () =>
-      viewMessages
-        ?.filter((message) => isStreamMessage(message, viewRuns, scopedRunId))
-        .map(normalizeAssistantThinkTags) ?? NO_MESSAGES,
-    [viewMessages, viewRuns, scopedRunId],
-  )
-  const groupedItems = useMemo(() => groupMessages(messages), [messages])
-  const rootMessages = useMemo(
-    () =>
-      scopedRunId === undefined
-        ? messages.filter((message) => {
-            const run = viewRuns?.[message.runId]
-            return run === undefined || run.parentRunId === undefined
-          })
-        : messages,
-    [messages, viewRuns, scopedRunId],
-  )
-  const turns = useMemo(() => {
-    const numbers = new Map<string, number>()
-    for (const message of rootMessages) {
-      if (message.turnId !== undefined && !numbers.has(message.turnId)) {
-        numbers.set(message.turnId, numbers.size + 1)
-      }
-    }
-    return numbers
-  }, [rootMessages])
-  const turnStarts = useMemo(() => {
-    const seen = new Set<string>()
-    const starts = new Set<string>()
-    for (const message of rootMessages) {
-      if (message.role !== 'user' || message.turnId === undefined) continue
-      if (seen.has(message.turnId)) continue
-      seen.add(message.turnId)
-      starts.add(message.messageId)
-    }
-    return starts
-  }, [rootMessages])
-  const viewLive = view?.live
-  const live = useMemo(() => {
-    if (viewLive === undefined || Object.keys(viewLive).length === 0) return NO_LIVE
-    const sorted = Object.values(viewLive).sort((a, b) => a.startedAt - b.startedAt)
-    return liveMessagesForStream(sorted, scopedRunId)
-  }, [viewLive, scopedRunId])
-  const enteringIds = useEnteringIds(messages, live)
+  const {
+    viewMessages,
+    viewRuns,
+    viewRunOrder,
+    messages,
+    groupedItems,
+    rootMessages,
+    turns,
+    turnStarts,
+    live,
+    enteringIds,
+  } = useStreamData(view, scopedRunId)
   const awaiting = useSessionStore(
     (s) => view !== undefined && s.awaitingTurn[view.sessionId] === true,
   )
@@ -364,48 +344,79 @@ export function MessageStream({
     return (paths: readonly string[]) => pathsExist(projectId, paths)
   }, [pathsExist, projectId])
 
-  // 以轮次为单位虚拟化：条目按 turnId 连续分组，末尾固定放一个实时/卡片单元。
-  const itemUnits = useMemo(() => groupItemsByTurn(groupedItems), [groupedItems])
+  // 整列渲染按轮次分组；虚拟滚动以条目为单位（长轮次动辄上百条，整轮挂载会卡顿）。
+  // 末尾固定放一个实时/卡片单元。
+  const virtualized = scroller !== undefined && shouldVirtualizeMessages(rootMessages)
+  const itemUnits = useMemo(
+    () => (virtualized ? splitItems(groupedItems) : groupItemsByTurn(groupedItems)),
+    [groupedItems, virtualized],
+  )
   const units = useMemo<readonly StreamUnit[]>(
     () => [...itemUnits, { kind: 'tail', key: '__tail__', turnId: undefined }],
     [itemUnits],
   )
-  const virtualized = scroller !== undefined && shouldVirtualizeMessages(rootMessages)
+  const unitsByTurn = useMemo(() => turnUnitIndexes(units), [units])
+  /** 查找命中的轮次需要整轮渲染，才能在 DOM 里按序号取到对应的高亮位置。 */
+  const [forcedTurn, setForcedTurn] = useState<string>()
+  const forcedIndexes =
+    forcedTurn === undefined ? NO_INDEXES : (unitsByTurn.get(forcedTurn) ?? NO_INDEXES)
+  const rangeExtractor = useCallback(
+    (range: Range) => mergeIndexes(defaultRangeExtractor(range), forcedIndexes),
+    [forcedIndexes],
+  )
   const virtualizer = useVirtualizer({
     count: units.length,
     getScrollElement: () => scroller?.current ?? null,
-    estimateSize: () => ESTIMATED_TURN_HEIGHT,
+    estimateSize: (index) => estimateUnitHeight(units[index]),
     getItemKey: (index) => units[index]!.key,
-    overscan: TURN_OVERSCAN,
+    overscan: UNIT_OVERSCAN,
+    rangeExtractor,
     gap: 28,
     enabled: virtualized,
   })
   const indexByTurn = useMemo(() => turnIndex(units), [units])
   const navigation = useRef({ units, indexByTurn, virtualized, virtualizer, scroller })
   navigation.current = { units, indexByTurn, virtualized, virtualizer, scroller }
-  const turnScroll = useMemo<TurnScrollHandle>(
-    () => ({
-      scrollToTurn(turnId, behavior = 'smooth') {
+  const turnScroll = useMemo<TurnScrollHandle>(() => {
+    const scrollToTurn = (turnId: string, behavior: ScrollBehavior = 'smooth') => {
+      const state = navigation.current
+      const container = state.scroller?.current
+      // 虚拟滚动时同一轮拆成多个单元：只有该轮第一个单元才是落点。
+      const target = state.virtualized
+        ? findTurnStartElement(container, turnId)
+        : findTurnElement(container, turnId)
+      if (target !== undefined) {
+        target.scrollIntoView?.({ behavior, block: 'start' })
+        return
+      }
+      if (!state.virtualized) return
+      const index = state.indexByTurn.get(turnId)
+      if (index === undefined) return
+      // 未渲染单元只有估算高度：先跳到估算位置，等目标渲染后再按真实位置校正。
+      state.virtualizer.scrollToIndex(index, { align: 'start', behavior: 'auto' })
+      const correct = () => {
+        const element = findTurnStartElement(state.scroller?.current, turnId)
+        element?.scrollIntoView?.({ behavior: 'auto', block: 'start' })
+      }
+      requestAnimationFrame(() => requestAnimationFrame(correct))
+    }
+    return {
+      scrollToTurn,
+      revealTurn(turnId) {
         const state = navigation.current
-        const target = findTurnElement(state.scroller?.current, turnId)
-        if (target !== undefined) {
-          target.scrollIntoView?.({ behavior, block: 'start' })
-          return
+        if (state.virtualized) setForcedTurn(turnId)
+        if (
+          !state.virtualized ||
+          findTurnStartElement(state.scroller?.current, turnId) === undefined
+        ) {
+          scrollToTurn(turnId, 'auto')
         }
-        if (!state.virtualized) return
-        const index = state.indexByTurn.get(turnId)
-        if (index === undefined) return
-        // 未渲染轮次只有估算高度：先跳到估算位置，等目标渲染后再按真实位置校正。
-        state.virtualizer.scrollToIndex(index, { align: 'start', behavior: 'auto' })
-        const correct = () => {
-          const element = findTurnElement(state.scroller?.current, turnId)
-          element?.scrollIntoView?.({ behavior: 'auto', block: 'start' })
-        }
-        requestAnimationFrame(() => requestAnimationFrame(correct))
       },
-    }),
-    [],
-  )
+      releaseTurn() {
+        setForcedTurn(undefined)
+      },
+    }
+  }, [])
   useLayoutEffect(() => {
     if (turnScrollRef === undefined) return
     turnScrollRef.current = turnScroll
@@ -678,31 +689,41 @@ export function MessageStream({
           aria-label={t('chat.messages')}
           style={{ height: virtualizer.getTotalSize(), position: 'relative' }}
         >
-          {virtualizer.getVirtualItems().map((row) => {
-            const unit = units[row.index]!
-            return (
-              <li
-                key={row.key}
-                ref={virtualizer.measureElement}
-                data-index={row.index}
-                {...(unit.kind === 'items' && unit.turnId !== undefined
-                  ? { 'data-stream-turn': unit.turnId, 'data-turn': unit.turnId }
-                  : {})}
-                aria-setsize={units.length}
-                aria-posinset={row.index + 1}
-                className="scroll-mt-4"
-                style={{
-                  position: 'absolute',
-                  top: 0,
-                  left: 0,
-                  width: '100%',
-                  transform: `translateY(${row.start}px)`,
-                }}
-              >
-                <div className="flex flex-col gap-7">{renderUnit(unit)}</div>
-              </li>
-            )
-          })}
+          {(() => {
+            const rows = virtualizer.getVirtualItems()
+            const rendered = new Set(rows.map((row) => row.index))
+            return rows.map((row) => {
+              const unit = units[row.index]!
+              const turnId = unit.kind === 'items' ? unit.turnId : undefined
+              const partial =
+                turnId !== undefined &&
+                (unitsByTurn.get(turnId) ?? NO_INDEXES).some((index) => !rendered.has(index))
+              return (
+                <li
+                  key={row.key}
+                  ref={virtualizer.measureElement}
+                  data-index={row.index}
+                  {...(turnId !== undefined
+                    ? { 'data-stream-turn': turnId, 'data-turn': turnId }
+                    : {})}
+                  {...(unit.kind === 'items' && unit.turnStart ? { 'data-turn-start': '' } : {})}
+                  {...(partial ? { 'data-turn-partial': '' } : {})}
+                  aria-setsize={units.length}
+                  aria-posinset={row.index + 1}
+                  className="scroll-mt-4"
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    width: '100%',
+                    transform: `translateY(${row.start}px)`,
+                  }}
+                >
+                  <div className="flex flex-col gap-7">{renderUnit(unit)}</div>
+                </li>
+              )
+            })
+          })()}
         </ol>
       ) : (
         <ol aria-label={t('chat.messages')} className="flex flex-col gap-7">

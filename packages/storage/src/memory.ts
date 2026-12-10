@@ -492,6 +492,11 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
       maxSeq(sessionId) {
         return live().events.get(sessionId)?.at(-1)?.seq ?? 0
       },
+      count() {
+        let total = 0
+        for (const list of live().events.values()) total += list.length
+        return total
+      },
     },
 
     changes: {
@@ -1358,6 +1363,10 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
     },
 
     transaction,
+
+    schemaMigrations() {
+      return []
+    },
 
     backup() {
       throw new Error('memory storage does not support backup')

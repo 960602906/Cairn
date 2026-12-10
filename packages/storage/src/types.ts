@@ -438,6 +438,8 @@ export interface EventStore {
   readTurn(sessionId: string, completedSeq: number): PersistedEvent[]
   /** 会话没有事件时为 0。 */
   maxSeq(sessionId: string): number
+  /** 数据库中的事件总数（诊断包用）。 */
+  count(): number
 }
 
 // ---------- 文件改动 ----------
@@ -972,6 +974,8 @@ export interface Storage {
   readonly commands: BackgroundCommandStore
   /** 定时任务与运行记录（ADR-0053）。 */
   readonly scheduledTasks: ScheduledTaskStore
+  /** 已应用的迁移列表（诊断包用）；内存实现为空。 */
+  schemaMigrations(): readonly { readonly version: number; readonly name: string }[]
   /** 在一个事务中执行 `fn`；抛错时其中的所有写入回滚，错误原样抛出。可以嵌套。 */
   transaction<T>(fn: () => T): T
   /**

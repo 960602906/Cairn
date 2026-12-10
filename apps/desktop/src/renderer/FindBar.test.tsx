@@ -289,6 +289,53 @@ describe('FindBar', () => {
     await waitFor(() => expect(set).toHaveBeenCalledWith('cairn-find-active', expect.anything()))
   })
 
+  it('requests the whole turn when only part of it is rendered', async () => {
+    const set = vi.fn()
+    vi.stubGlobal('Highlight', class {})
+    vi.stubGlobal('CSS', { highlights: { set, delete: vi.fn() } })
+    Element.prototype.scrollIntoView = vi.fn()
+    const onRevealTurn = vi.fn()
+
+    function PartialHarness() {
+      const root = useRef<HTMLDivElement>(null)
+      const [whole, setWhole] = useState(false)
+      const reveal = useCallback((turnId: string) => {
+        onRevealTurn(turnId)
+        setWhole(true)
+      }, [])
+      return (
+        <>
+          <div ref={root}>
+            {whole && <div data-stream-turn="t1">first cairn</div>}
+            <div data-stream-turn="t1" {...(whole ? {} : { 'data-turn-partial': '' })}>
+              second cairn
+            </div>
+          </div>
+          <FindBar
+            open
+            root={root}
+            revision={0}
+            focusToken={0}
+            turns={[{ turnId: 't1', text: 'first cairn second cairn', lower: undefined }]}
+            onRevealTurn={reveal}
+            onClose={() => {}}
+          />
+        </>
+      )
+    }
+
+    const user = userEvent.setup()
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <PartialHarness />
+      </I18nextProvider>,
+    )
+    await user.type(screen.getByLabelText('在对话中查找'), 'cairn')
+    await waitFor(() => expect(onRevealTurn).toHaveBeenCalledWith('t1'))
+    await waitFor(() => expect(screen.getByText('1/2')).toBeTruthy())
+    await waitFor(() => expect(set).toHaveBeenCalledWith('cairn-find-active', expect.anything()))
+  })
+
   it('keeps the data count when the rendered text does not contain the match', async () => {
     function Mismatch() {
       const root = useRef<HTMLDivElement>(null)

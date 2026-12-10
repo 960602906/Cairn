@@ -1,8 +1,11 @@
 /**
- * 消息列表虚拟滚动（M11-02）：以「轮次」为单位切分渲染条目，并提供轮次定位工具。
+ * 消息列表虚拟滚动（M11-02）：切分渲染单元，并提供轮次定位工具。
  *
- * 虚拟化的边界只依赖纯数据：`groupMessages` 产出的条目按 `turnId` 连续分组；没有 `turnId`
- * 的历史消息各自成组。DOM 侧用 `data-stream-turn` 标记每组，供查找与无障碍逻辑复用。
+ * 整列渲染按「轮次」分组（`groupItemsByTurn`）；虚拟滚动则以「条目」为单位（`splitItems`）：
+ * 真实 Agent 会话一轮里常有上百条消息与工具活动，按轮次虚拟化时单元动辄上万像素，
+ * 滚到新一轮就要同步挂载整轮内容、并按估算高度大幅校正滚动位置，滚动会一卡一卡。
+ * DOM 侧用 `data-stream-turn` 标记每个单元所属轮次，`data-turn-start` 标记该轮第一个单元，
+ * `data-turn-partial` 表示该轮只渲染了一部分（查找需要先请求整轮渲染）。
  */
 import type { MessageView } from '@cairn/core'
 import type { RenderItem } from './model.js'
@@ -16,6 +19,8 @@ export interface StreamItemsUnit {
   readonly key: string
   readonly turnId: string | undefined
   readonly items: readonly RenderItem[]
+  /** 是否是该轮第一次出现的单元（轮次定位的落点）。 */
+  readonly turnStart: boolean
 }
 
 /** 列表末尾的实时消息与未锚定卡片（计划、审查、流水线等）。 */
@@ -38,6 +43,7 @@ function itemKey(item: RenderItem): string {
 /** 按轮次切分（保持原顺序）。同一轮非连续出现时也会拆成多个单元，避免打乱顺序。 */
 export function groupItemsByTurn(items: readonly RenderItem[]): StreamItemsUnit[] {
   const units: StreamItemsUnit[] = []
+  const seen = new Set<string>()
   for (const item of items) {
     const turnId = item.kind === 'message' ? item.message.turnId : item.turnId
     let group = units.at(-1)
@@ -47,12 +53,53 @@ export function groupItemsByTurn(items: readonly RenderItem[]): StreamItemsUnit[
         key: `${turnId === undefined ? itemKey(item) : turnId}:${units.length}`,
         turnId,
         items: [],
+        turnStart: turnId !== undefined && !seen.has(turnId),
       }
+      if (turnId !== undefined) seen.add(turnId)
       units.push(group)
     }
     ;(group.items as RenderItem[]).push(item)
   }
   return units
+}
+
+/** 虚拟滚动用：每个条目（消息或活动组）单独成为一个单元，保持原顺序。 */
+export function splitItems(items: readonly RenderItem[]): StreamItemsUnit[] {
+  const seen = new Set<string>()
+  return items.map((item) => {
+    const turnId = item.kind === 'message' ? item.message.turnId : item.turnId
+    const turnStart = turnId !== undefined && !seen.has(turnId)
+    if (turnId !== undefined) seen.add(turnId)
+    return { kind: 'items', key: itemKey(item), turnId, items: [item], turnStart }
+  })
+}
+
+/** `turnId → 该轮全部单元下标（升序）`；用于判断某轮是否完整渲染、以及强制渲染整轮。 */
+export function turnUnitIndexes(
+  units: readonly StreamUnit[],
+): ReadonlyMap<string, readonly number[]> {
+  const map = new Map<string, number[]>()
+  units.forEach((unit, index) => {
+    if (unit.turnId === undefined) return
+    const list = map.get(unit.turnId)
+    if (list === undefined) map.set(unit.turnId, [index])
+    else list.push(index)
+  })
+  return map
+}
+
+/** 把强制渲染的下标并入虚拟列表的可见范围（两者都升序，结果升序去重）。 */
+export function mergeIndexes(base: readonly number[], extra: readonly number[]): number[] {
+  if (extra.length === 0) return [...base]
+  const merged: number[] = []
+  let i = 0
+  let j = 0
+  while (i < base.length || j < extra.length) {
+    const next =
+      j >= extra.length || (i < base.length && base[i]! <= extra[j]!) ? base[i++]! : extra[j++]!
+    if (merged.at(-1) !== next) merged.push(next)
+  }
+  return merged
 }
 
 /** `turnId → 第一次出现的单元下标`；用于 TurnRail 跳转到未渲染轮次。 */
@@ -70,8 +117,29 @@ export function findTurnElement(
   container: ParentNode | null | undefined,
   turnId: string,
 ): HTMLElement | undefined {
-  if (!container) return undefined
+  return findTurnElements(container, turnId)[0]
+}
+
+/** 某一轮当前已渲染的全部单元元素（文档顺序）。 */
+export function findTurnElements(
+  container: ParentNode | null | undefined,
+  turnId: string,
+): HTMLElement[] {
+  if (!container) return []
+  const found: HTMLElement[] = []
   for (const element of container.querySelectorAll<HTMLElement>('[data-stream-turn]')) {
+    if (element.dataset['streamTurn'] === turnId) found.push(element)
+  }
+  return found
+}
+
+/** 某一轮的第一个单元（虚拟滚动时带 `data-turn-start`）；未渲染时返回 undefined。 */
+export function findTurnStartElement(
+  container: ParentNode | null | undefined,
+  turnId: string,
+): HTMLElement | undefined {
+  if (!container) return undefined
+  for (const element of container.querySelectorAll<HTMLElement>('[data-turn-start]')) {
     if (element.dataset['streamTurn'] === turnId) return element
   }
   return undefined
@@ -80,4 +148,8 @@ export function findTurnElement(
 /** 由 MessageStream 注册给 TurnRail / FindBar 的轮次定位句柄。 */
 export interface TurnScrollHandle {
   scrollToTurn(turnId: string, behavior?: ScrollBehavior): void
+  /** 查找用：要求整轮渲染（虚拟滚动时），必要时先滚到该轮。 */
+  revealTurn?(turnId: string): void
+  /** 查找结束：取消整轮强制渲染。 */
+  releaseTurn?(): void
 }

@@ -50,66 +50,12 @@ import type { HubCommands } from './hub-service.js'
 import type { AgentCommands } from './agent-service.js'
 import type { TeamCommands } from './team-service.js'
 import type { AppInfoCommands } from './app-info-service.js'
+import type { DiagnosticsCommands } from './diagnostics-service.js'
 import type { TerminalService, TerminalServiceEvent } from './terminal-service.js'
 import { expandPromptAgents, expandPromptSkills } from './prompt-context.js'
+import type { Handler, Requests, SessionCommands } from './renderer-gateway-session-commands.js'
 
-type Requests = (typeof MainForRenderer)['requests']
-type Handler<M extends keyof Requests> = (
-  params: z.output<Requests[M]['params']>,
-) => z.input<Requests[M]['result']> | Promise<z.input<Requests[M]['result']>>
-
-/** 由会话管理器实现的会话命令。 */
-export interface SessionCommands {
-  readonly create: Handler<'session.create'>
-  readonly list: Handler<'session.list'>
-  /** 引用已在网关里展开（ADR-0037）：`mentions` 是能读到的那些，`context` 只给模型看。 */
-  readonly prompt: (
-    params: Omit<z.output<Requests['session.prompt']['params']>, 'mentions'> & {
-      mentions?: ResolvedMention[] | undefined
-      context?: string | undefined
-    },
-  ) => z.input<Requests['session.prompt']['result']>
-  /** 编辑重发：引用已在网关里展开，与 `prompt` 相同。 */
-  readonly editMessage: (
-    params: Omit<z.output<Requests['session.editMessage']['params']>, 'mentions'> & {
-      mentions?: ResolvedMention[] | undefined
-      context?: string | undefined
-    },
-  ) => z.input<Requests['session.editMessage']['result']>
-  readonly regenerate: Handler<'session.regenerate'>
-  readonly deleteTurn: Handler<'session.deleteTurn'>
-  readonly abort: Handler<'session.abort'>
-  readonly rename: Handler<'session.rename'>
-  readonly setPinned: Handler<'session.setPinned'>
-  readonly transcript: Handler<'session.transcript'>
-  readonly exportTranscript: Handler<'session.exportTranscript'>
-  /** ⌘K 的全文模式：在消息正文里搜索。 */
-  readonly searchText: Handler<'session.searchText'>
-  readonly archive: Handler<'session.archive'>
-  readonly unarchive: Handler<'session.unarchive'>
-  /** 定时任务会话转为普通会话（ADR-0053）。 */
-  readonly convertScheduled: Handler<'session.convertScheduled'>
-  /** 彻底删除已归档的会话（不可恢复）。 */
-  readonly delete: Handler<'session.delete'>
-  readonly setModel: Handler<'session.setModel'>
-  readonly setThinkingLevel: Handler<'session.setThinkingLevel'>
-  readonly setAgent: Handler<'session.setAgent'>
-  /** 在会话里选用团队模板，或传 null 改回普通 Agent（M7-09）。 */
-  readonly setTeam: Handler<'session.setTeam'>
-  /** 当前 Agent 允许委派的目标（M4-02）：`@Agent` 候选与发送时展开共用。 */
-  readonly delegationTargets: Handler<'agent.delegationTargets'>
-  readonly compact: Handler<'session.compact'>
-  readonly updateBrief: Handler<'session.brief.update'>
-  readonly approvePlan: Handler<'plan.approve'>
-  readonly replan: Handler<'plan.replan'>
-  readonly abandonPlan: Handler<'plan.abandon'>
-  /** 目标模式（ADR-0047）。 */
-  readonly setGoal: Handler<'goal.set'>
-  readonly pauseGoal: Handler<'goal.pause'>
-  readonly resumeGoal: Handler<'goal.resume'>
-  readonly clearGoal: Handler<'goal.clear'>
-  readonly updateGoalCondition: Handler<'goal.updateCondition'>
-}
+export type { SessionCommands } from './renderer-gateway-session-commands.js'
 
 /** 由改动服务实现的改动命令（M1-08b）。 */
 export interface ChangeCommands {
@@ -227,6 +173,8 @@ export const DEFAULT_FRAME_MS = 33
 export interface RendererGatewayOptions {
   /** 应用版本与构建信息（M5-01）。 */
   readonly appInfo: AppInfoCommands
+  /** 诊断包导出（M11-08）。 */
+  readonly diagnostics: DiagnosticsCommands
   readonly events: Pick<SessionEventService, 'readAfter' | 'subscribe'>
   /** 会话投影快照（ADR-0064）：省略时退化为从 afterSeq 全量补发。 */
   readonly viewSnapshots?: Pick<SessionViewSnapshotStore, 'get' | 'delete'> | undefined
@@ -317,6 +265,8 @@ export interface RendererConnection {
   subscriptions(): string[]
   /** 窗口关闭时调用：取消全部订阅并关闭端点。 */
   close(): void
+  /** 应用菜单触发诊断包导出：让窗口打开关于页弹窗（M11-08）。 */
+  requestDiagnosticsExport(): void
 }
 
 export interface RendererGateway {
@@ -327,6 +277,8 @@ export interface RendererGateway {
   agentsChanged(): void
   /** 关闭所有连接并停止接收事件。 */
   close(): void
+  /** 应用菜单触发诊断包导出（M11-08）。 */
+  requestDiagnosticsExport(): void
 }
 
 interface Subscription {
@@ -345,7 +297,17 @@ function terminalUnavailable(): never {
 }
 
 export function createRendererGateway(options: RendererGatewayOptions): RendererGateway {
-  const { appInfo, events, commands, projects, files, settings, credentials, providers } = options
+  const {
+    appInfo,
+    diagnostics,
+    events,
+    commands,
+    projects,
+    files,
+    settings,
+    credentials,
+    providers,
+  } = options
   const { changes, checkpoints, approvals, questions, memories, permissions, skills, mcp } = options
   const { hub, mentions, attachments } = options
   const { agents, teams, activity, changeSets } = options
@@ -371,6 +333,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
     scheduleChanged: () => void
     agentsChanged: () => void
     artifactChanged: (sessionId: string) => void
+    requestDiagnosticsExport: () => void
     close: () => void
   }>()
 
@@ -455,6 +418,8 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
 
       endpoint.handle('app.info', () => appInfo.info())
       endpoint.handle('app.licenses', () => appInfo.licenses())
+      endpoint.handle('app.exportDiagnostics', (params) => diagnostics.exportDiagnostics(params))
+      endpoint.handle('app.revealDiagnostics', () => diagnostics.revealDiagnostics())
       endpoint.handle('session.create', (params) => commands.create(params))
       endpoint.handle('session.list', (params) => commands.list(params))
       endpoint.handle('project.list', () => projects.list())
@@ -864,6 +829,10 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
           if (closed || !subs.has(sessionId)) return
           endpoint.emit('artifact.changed', { sessionId })
         },
+        requestDiagnosticsExport() {
+          if (closed) return
+          endpoint.emit('app.exportDiagnosticsRequested', {})
+        },
         close() {
           if (closed) return
           closed = true
@@ -882,6 +851,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
         ready: endpoint.ready,
         subscriptions: () => [...subs.keys()],
         close: connection.close,
+        requestDiagnosticsExport: connection.requestDiagnosticsExport,
       }
     },
 
@@ -891,6 +861,10 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
 
     agentsChanged() {
       for (const connection of connections) connection.agentsChanged()
+    },
+
+    requestDiagnosticsExport() {
+      for (const connection of connections) connection.requestDiagnosticsExport()
     },
 
     close() {

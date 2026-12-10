@@ -104,6 +104,13 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
 
     scheduledTasks: operationStores.scheduledTasks,
 
+    schemaMigrations: () =>
+      db
+        .prepare<[], { version: number; name: string }>(
+          'SELECT version, name FROM schema_migrations ORDER BY version',
+        )
+        .all(),
+
     transaction: <T>(fn: () => T): T => db.transaction(fn)(),
 
     backup(file) {

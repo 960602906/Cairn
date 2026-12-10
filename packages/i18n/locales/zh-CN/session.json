@@ -1177,7 +1177,6 @@
   "review.field.what_checks_out": "已核实无误",
   "review.field.whatChecksOut": "已核实无误",
   "review.field.problem": "问题",
-  "review.field.impact": "影响",
   "review.field.fix": "修复",
   "review.field.notes": "备注",
   "review.field.snippets": "片段",
@@ -1247,5 +1246,6 @@
   "memory.manage.createPlaceholder": "记录本会话约定、项目规范或全局偏好…",
   "memory.manage.createPin": "创建后钉选",
   "memory.manage.acceptAll": "全部记住（{{count}}）",
-  "memory.manage.createFailed": "未能创建记忆，请重试。"
+  "memory.manage.createFailed": "未能创建记忆，请重试。",
+  "menu.exportDiagnostics": "导出诊断信息…"
 }
