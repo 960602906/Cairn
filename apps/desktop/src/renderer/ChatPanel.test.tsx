@@ -197,9 +197,13 @@ function setup({
   return { request, store, emit, open }
 }
 
-/** 消息流中的消息（列表的直接子项；工具时间线等嵌套列表不算）。 */
+/** 消息流中的消息（列表里的条目；工具时间线等嵌套列表不算）。 */
 const messages = () =>
-  [...screen.getByRole('list', { name: '消息' }).children].map((li) => li.textContent)
+  [
+    ...screen
+      .getByRole('list', { name: '消息' })
+      .querySelectorAll<HTMLElement>('[data-stream-item]'),
+  ].map((item) => item.textContent)
 const input = () => screen.getByLabelText('输入消息') as HTMLTextAreaElement
 /** 运行中发送按钮换成停止按钮，此时为 null。 */
 const sendButton = () => screen.queryByRole('button', { name: '发送' }) as HTMLButtonElement
@@ -1491,9 +1495,11 @@ describe('ChatPanel', () => {
       ev(13, 'message.assistant.delta', { messageId: 'm4', text: '好的' }, 't2'),
       ev(14, 'message.assistant.delta', { messageId: 'm4', text: '，' }, 't2'),
     )
-    const live = screen.getAllByRole('listitem').at(-1)!
-    expect(live.getAttribute('aria-busy')).toBe('true')
-    expect(live.textContent).toBe('助手a好的，')
+    const live = screen
+      .getByRole('list', { name: '消息' })
+      .querySelector('[data-stream-item][aria-busy="true"]')
+    expect(live).not.toBeNull()
+    expect(live!.textContent).toBe('助手a好的，')
 
     emit(state(15, 'thinking', 'tooling'))
 

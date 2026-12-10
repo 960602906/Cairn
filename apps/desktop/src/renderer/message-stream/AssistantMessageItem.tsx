@@ -624,9 +624,10 @@ export function LiveMessage({
   const liveText = parsedLive ? parsedLive.text : live.text
   if (liveText === '') return null
   return (
-    <li
+    <div
       aria-busy="true"
       className={cn(continued ? '-mt-3.5 text-fg' : 'text-fg', entering && 'animate-message-in')}
+      data-stream-item=""
     >
       <strong className="sr-only">{t('message.assistant')}</strong>
       {showAgentBadge && agentDisplayName !== undefined && (
@@ -646,6 +647,6 @@ export function LiveMessage({
           <span aria-hidden className="stream-caret" />
         </div>
       )}
-    </li>
+    </div>
   )
 }

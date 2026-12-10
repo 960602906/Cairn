@@ -29,7 +29,8 @@ const SECOND = '请只回复这个数字：2。不要使用任何工具。'
 const THIRD = '请只回复这个数字：3。不要使用任何工具。'
 const EDITED = '请只回复这个数字：4。不要使用任何工具。'
 
-const items = (window: Page) => window.getByRole('list', { name: '消息' }).locator(':scope > li')
+const items = (window: Page) =>
+  window.getByRole('list', { name: '消息' }).locator('[data-stream-item]')
 
 const modelEnv = {
   CAIRN_RUNTIME: 'pi',

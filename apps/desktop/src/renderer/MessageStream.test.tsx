@@ -920,7 +920,7 @@ describe('MessageStream 渲染', () => {
       </I18nextProvider>,
     )
 
-    const newlyAdded = container.querySelector('[data-turn="t2"]')
+    const newlyAdded = container.querySelector('[data-message-id="u2"]')
     expect(newlyAdded?.className).toContain('animate-message-in')
   })
 })

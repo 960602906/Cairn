@@ -55,12 +55,6 @@
       "plan": "2026-12 (M11-06)"
     },
     {
-      "path": "apps/desktop/src/renderer/MessageStream.tsx",
-      "lines": 1139,
-      "reason": "与 M11-02 PR 1（虚拟滚动）一起拆分",
-      "plan": "2026-12 (M11-06)"
-    },
-    {
       "path": "apps/desktop/src/renderer/settings/SkillsSettings.tsx",
       "lines": 1075,
       "reason": "提取技能列表、安装与详情子组件",

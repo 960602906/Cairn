@@ -89,6 +89,19 @@ export function useStickToBottom(
     let following = false
     let frame = 0
     let lastHeight = el.scrollHeight
+    // 虚拟列表在条目变高时会主动补偿 scrollTop；这属于布局调整，不是用户上滚。
+    let adjusting = false
+    let adjustingFrame = 0
+    const markAdjusting = () => {
+      adjusting = true
+      if (adjustingFrame !== 0) cancelAnimationFrame(adjustingFrame)
+      adjustingFrame = requestAnimationFrame(() => {
+        adjustingFrame = requestAnimationFrame(() => {
+          adjusting = false
+          adjustingFrame = 0
+        })
+      })
+    }
     const step = () => {
       // 能滚到的最远处是内容高度减去可视高度；直接拿 scrollHeight 算差值会一步冲过头
       const target = el.scrollHeight - el.clientHeight
@@ -120,6 +133,8 @@ export function useStickToBottom(
       if (following && top < lastTop) stopFollowing()
       lastTop = top
       if (following) return
+      // 条目高度变化引起的滚动补偿：保持原来的贴底状态，等布局稳定后再判断。
+      if (adjusting && pinned.current) return
       const atBottom = el.scrollHeight - top - el.clientHeight <= THRESHOLD
       if (pinned.current !== atBottom) {
         updatePinned(atBottom)
@@ -149,6 +164,7 @@ export function useStickToBottom(
     const observer = new ResizeObserver(() => {
       const growth = el.scrollHeight - lastHeight
       lastHeight = el.scrollHeight
+      markAdjusting()
       if (pinned.current) {
         // 一次长了一大块，或者正在缓动（这一串增长还没追完）：缓动过去；
         // 流式输出每帧只涨几个像素，仍然即时贴底。
@@ -164,6 +180,7 @@ export function useStickToBottom(
 
     return () => {
       stopFollowing()
+      if (adjustingFrame !== 0) cancelAnimationFrame(adjustingFrame)
       el.removeEventListener('scroll', onScroll)
       el.removeEventListener('wheel', onWheel)
       observer.disconnect()

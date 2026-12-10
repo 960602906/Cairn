@@ -27,6 +27,7 @@ import { sessionStatus, type CheckpointView, type RestoreView, type SessionView 
 import type { CheckpointFileChange, ContentPart, SessionStatus } from '@cairn/protocol'
 import { FileTypeIcon } from './file-icons.js'
 import { turnEntries } from './file-changes.js'
+import type { TurnScrollHandle } from './message-stream/virtualization.js'
 import { useSessionStore } from './store-context.js'
 import {
   Button,
@@ -470,9 +471,12 @@ export function keepRailItemVisible(list: HTMLElement, item: HTMLElement): void 
 export function TurnRail({
   view,
   scroller,
+  turnScroll,
 }: {
   readonly view: SessionView | undefined
   readonly scroller?: RefObject<HTMLElement | null>
+  /** 长会话虚拟滚动时由消息流注册；能把未渲染的轮次滚进视口。 */
+  readonly turnScroll?: RefObject<TurnScrollHandle | null> | undefined
 }) {
   const { t, i18n } = useTranslation('session')
   const canRestore = useCanRestore(view)
@@ -645,7 +649,9 @@ export function TurnRail({
                 onKeyDown={(e) => handleKeyDown(e, index)}
                 onClick={() => {
                   setCurrentTurnId(item.turnId)
-                  scrollToTurn(item.turnId, scroller?.current)
+                  const handle = turnScroll?.current
+                  if (handle !== undefined && handle !== null) handle.scrollToTurn(item.turnId)
+                  else scrollToTurn(item.turnId, scroller?.current)
                 }}
                 className="group/rail flex h-3 w-7 items-center rounded-full px-1.5 outline-none focus-visible:ring-1 focus-visible:ring-accent focus-visible:ring-inset"
               >

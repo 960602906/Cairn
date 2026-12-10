@@ -7,6 +7,8 @@
 
 ### Changed
 
+- 长对话改为按轮次虚拟滚动：只渲染视口附近的轮次，2000 轮会话的消息列表节点数从约 51.7 万降到千级，滚动不再出现长任务；流式输出仍会自动跟随到底，上滚后出现「回到底部」。左侧对话导航与 `⌘F` / `Ctrl+F` 查找改为基于会话数据定位，可直接跳到未渲染的轮次并高亮，展开/收起活动组后高度会重新测量。虚拟滚动阈值以上的会话才启用，短会话保持整列渲染。
+  Long conversations now virtualize by turn: only turns near the viewport are rendered, cutting the 2,000-turn message list from roughly 517k DOM nodes to the low thousands and eliminating long tasks while scrolling. Streaming still follows to the bottom, and scrolling up shows "back to bottom". The conversation rail and `⌘F` / `Ctrl+F` find now locate turns from session data, so they can jump to and highlight unrendered turns; expanding or collapsing activity groups re-measures their height. Virtualization starts above a turn-count threshold, while short conversations keep the original full rendering.
 - 后台命令输出改为实时推送：展开面板时立即显示并按 100 ms / 8 KB 合并增量，不再每秒轮询；收起或窗口隐藏时停止接收。窗口隐藏期间渲染层的耗时、相对时间与重试倒计时也会暂停，恢复可见后立即刷新。
   Background command output is now pushed in real time: expanding the panel shows output immediately and merges increments at 100 ms / 8 KB instead of polling every second; collapsing the panel or hiding the window stops the stream. Timer-driven labels (elapsed time, relative times, retry countdowns) also pause while the window is hidden and refresh immediately when it becomes visible.
 
