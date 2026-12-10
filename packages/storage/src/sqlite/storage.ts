@@ -8,13 +8,9 @@ import Database from 'better-sqlite3'
 import {
   StorageError,
   StorageErrorCode,
-  type AddPermissionRuleInput,
-  type AddRunSnapshotInput,
   type MemoryEntryRecord,
   type CreateMemoryInput,
   type ProposeMemoryInput,
-  type PermissionRuleRecord,
-  type RunSnapshotRecord,
   type SearchMemoryOptions,
   type Storage,
   type StorageOptions,
@@ -26,7 +22,6 @@ import {
   memoryQueryTerms,
   rankMemorySearchResults,
 } from '../memory-entries.js'
-import { checkPermissionRuleOwner } from '../permission-rules.js'
 import { migrateDatabase, type MigrateResult, type Migration } from './migrate.js'
 import { MIGRATIONS } from './migrations/index.js'
 import { createAgentsStores } from './repositories/agents.js'
@@ -34,17 +29,15 @@ import { createChangesStores } from './repositories/changes.js'
 import { createSqliteContext } from './repositories/context.js'
 import { createEventsStore } from './repositories/events.js'
 import { createOperationsStores } from './repositories/operations.js'
+import { createPermissionRulesStore } from './repositories/permission-rules.js'
+import { createProjectsStore } from './repositories/projects.js'
+import { createRunSnapshotsStore } from './repositories/run-snapshots.js'
 import { createSessionsStore } from './repositories/sessions.js'
 import { createSettingsStores } from './repositories/settings.js'
 import {
   toMemoryEntry,
-  toPermissionRule,
-  toProject,
-  toRunSnapshot,
   type MemoryEntryRow,
-  type PermissionRuleRow,
   type ProjectRow,
-  type RunSnapshotRow,
   type SessionRow,
 } from './repositories/row-mappers.js'
 
@@ -81,47 +74,7 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
 
   const q = {
     projectById: db.prepare<[string], ProjectRow>('SELECT * FROM projects WHERE project_id = ?'),
-    projectByPath: db.prepare<[string], ProjectRow>('SELECT * FROM projects WHERE path = ?'),
-    projects: db.prepare<[], ProjectRow>(
-      'SELECT * FROM projects WHERE removed_at IS NULL ORDER BY created_at DESC, project_id',
-    ),
-    insertProject: db.prepare(
-      `INSERT INTO projects
-         (project_id, name, path, created_at, read_agents_md, enable_project_skills)
-       VALUES (@projectId, @name, @path, @createdAt, 1, 1)`,
-    ),
-    updateProject: db.prepare(
-      `UPDATE projects SET
-         name = coalesce(@name, name),
-         read_agents_md = coalesce(@readAgentsMd, read_agents_md),
-         enable_project_skills = coalesce(@enableSkills, enable_project_skills),
-         pinned_at = CASE WHEN @pinChanged = 1 THEN @pinnedAt ELSE pinned_at END,
-         archived_at = CASE WHEN @archiveChanged = 1 THEN @archivedAt ELSE archived_at END
-       WHERE project_id = @projectId AND removed_at IS NULL`,
-    ),
-    removeProject: db.prepare(
-      'UPDATE projects SET removed_at = @at WHERE project_id = @projectId AND removed_at IS NULL',
-    ),
-    restoreProject: db.prepare(
-      'UPDATE projects SET removed_at = NULL WHERE project_id = @projectId',
-    ),
     sessionById: db.prepare<[string], SessionRow>('SELECT * FROM sessions WHERE session_id = ?'),
-    ruleById: db.prepare<[string], PermissionRuleRow>(
-      'SELECT * FROM permission_rules WHERE rule_id = ?',
-    ),
-    rules: db.prepare<{ projectId: string | null; sessionId: string | null }, PermissionRuleRow>(
-      `SELECT * FROM permission_rules
-       WHERE scope = 'global'
-          OR (scope = 'project' AND project_id = @projectId)
-          OR (scope = 'session' AND session_id = @sessionId)
-       ORDER BY CASE scope WHEN 'global' THEN 0 WHEN 'project' THEN 1 ELSE 2 END, rowid`,
-    ),
-    insertRule: db.prepare(
-      `INSERT INTO permission_rules
-         (rule_id, scope, project_id, session_id, effect, match, source, created_at)
-       VALUES (@ruleId, @scope, @projectId, @sessionId, @effect, @match, @source, @at)`,
-    ),
-    deleteRule: db.prepare('DELETE FROM permission_rules WHERE rule_id = ?'),
     memoryById: db.prepare<[string], MemoryEntryRow>(
       'SELECT * FROM memory_entries WHERE memory_id = ?',
     ),
@@ -165,23 +118,6 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
       'UPDATE memory_entries SET superseded_by = ? WHERE memory_id = ?',
     ),
     deleteMemory: db.prepare('DELETE FROM memory_entries WHERE memory_id = ?'),
-    runSnapshotById: db.prepare<[string], RunSnapshotRow>(
-      'SELECT * FROM run_snapshots WHERE snapshot_id = ?',
-    ),
-    insertRunSnapshot: db.prepare(
-      `INSERT INTO run_snapshots
-         (snapshot_id, session_id, run_id, parent_run_id, turn_id, step_id, created_at, tokens, data)
-       VALUES (@snapshotId, @sessionId, @runId, @parentRunId, @turnId, @stepId, @at, @tokens, @data)`,
-    ),
-    runSnapshotsByRun: db.prepare<[string, number], RunSnapshotRow>(
-      'SELECT * FROM run_snapshots WHERE run_id = ? ORDER BY created_at, rowid LIMIT ?',
-    ),
-    pruneRunSnapshots: db.prepare(
-      `DELETE FROM run_snapshots WHERE run_id = @runId AND snapshot_id NOT IN (
-         SELECT snapshot_id FROM run_snapshots WHERE run_id = @runId
-         ORDER BY created_at DESC, rowid DESC LIMIT 20
-       )`,
-    ),
   }
 
   const context = createSqliteContext(db, now, options.onInvalidEvent)
@@ -192,53 +128,9 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
   eventStore.backfillSearch()
   const sessionStore = createSessionsStore(context)
   const operationStores = createOperationsStores(context)
-
-  const addRunSnapshot = db.transaction((input: AddRunSnapshotInput): RunSnapshotRecord => {
-    if (!q.sessionById.get(input.sessionId)) {
-      throw new StorageError(StorageErrorCode.NotFound, { sessionId: input.sessionId })
-    }
-    if (q.runSnapshotById.get(input.snapshotId)) {
-      throw new StorageError(StorageErrorCode.Conflict, { snapshotId: input.snapshotId })
-    }
-    q.insertRunSnapshot.run({
-      snapshotId: input.snapshotId,
-      sessionId: input.sessionId,
-      runId: input.runId,
-      parentRunId: input.parentRunId ?? null,
-      turnId: input.turnId ?? null,
-      stepId: input.stepId ?? null,
-      at: now(),
-      tokens: input.tokens,
-      data: JSON.stringify(input.data),
-    })
-    q.pruneRunSnapshots.run({ runId: input.runId })
-    return toRunSnapshot(q.runSnapshotById.get(input.snapshotId)!)
-  })
-
-  const addRule = db.transaction((input: AddPermissionRuleInput): PermissionRuleRecord => {
-    checkPermissionRuleOwner(input)
-    const { rule } = input
-    if (input.projectId !== undefined && !q.projectById.get(input.projectId)) {
-      throw new StorageError(StorageErrorCode.NotFound, { projectId: input.projectId })
-    }
-    if (input.sessionId !== undefined && !q.sessionById.get(input.sessionId)) {
-      throw new StorageError(StorageErrorCode.NotFound, { sessionId: input.sessionId })
-    }
-    if (q.ruleById.get(rule.id)) {
-      throw new StorageError(StorageErrorCode.Conflict, { ruleId: rule.id })
-    }
-    q.insertRule.run({
-      ruleId: rule.id,
-      scope: rule.scope,
-      projectId: input.projectId ?? null,
-      sessionId: input.sessionId ?? null,
-      effect: rule.effect,
-      match: JSON.stringify(rule.match),
-      source: rule.source,
-      at: now(),
-    })
-    return toPermissionRule(q.ruleById.get(rule.id)!)
-  })
+  const projectStore = createProjectsStore(context)
+  const permissionRuleStore = createPermissionRulesStore(context)
+  const runSnapshotStore = createRunSnapshotsStore(context)
 
   const proposeMemory = db.transaction((input: ProposeMemoryInput): MemoryEntryRecord => {
     checkMemoryOwner(input)
@@ -377,55 +269,7 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
   return {
     migration,
 
-    projects: {
-      create(input) {
-        if (q.projectById.get(input.projectId)) {
-          throw new StorageError(StorageErrorCode.Conflict, { projectId: input.projectId })
-        }
-        if (q.projectByPath.get(input.path)) {
-          throw new StorageError(StorageErrorCode.Conflict, { path: input.path })
-        }
-        q.insertProject.run({ ...input, createdAt: now() })
-        return toProject(q.projectById.get(input.projectId)!)
-      },
-      get(projectId) {
-        const row = q.projectById.get(projectId)
-        return row && toProject(row)
-      },
-      getByPath(path) {
-        const row = q.projectByPath.get(path)
-        return row && toProject(row)
-      },
-      list: () => q.projects.all().map(toProject),
-      update(projectId, patch) {
-        const at = now()
-        const info = q.updateProject.run({
-          projectId,
-          name: patch.name ?? null,
-          readAgentsMd: patch.readAgentsMd === undefined ? null : patch.readAgentsMd ? 1 : 0,
-          enableSkills:
-            patch.enableProjectSkills === undefined ? null : patch.enableProjectSkills ? 1 : 0,
-          pinChanged: patch.pinned === undefined ? 0 : 1,
-          pinnedAt: patch.pinned ? at : null,
-          archiveChanged: patch.archived === undefined ? 0 : 1,
-          archivedAt: patch.archived ? at : null,
-        })
-        if (info.changes === 0) throw new StorageError(StorageErrorCode.NotFound, { projectId })
-        return toProject(q.projectById.get(projectId)!)
-      },
-      remove(projectId) {
-        const info = q.removeProject.run({ projectId, at: now() })
-        if (info.changes === 0) throw new StorageError(StorageErrorCode.NotFound, { projectId })
-        return toProject(q.projectById.get(projectId)!)
-      },
-      restore(projectId) {
-        if (!q.projectById.get(projectId)) {
-          throw new StorageError(StorageErrorCode.NotFound, { projectId })
-        }
-        q.restoreProject.run({ projectId })
-        return toProject(q.projectById.get(projectId)!)
-      },
-    },
+    projects: projectStore.projects,
 
     sessions: sessionStore.sessions,
 
@@ -445,24 +289,7 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
 
     teams: agentStores.teams,
 
-    permissionRules: {
-      add: (input) => addRule(input),
-      get(ruleId) {
-        const row = q.ruleById.get(ruleId)
-        return row && toPermissionRule(row)
-      },
-      list: (listOptions = {}) =>
-        q.rules
-          .all({
-            projectId: listOptions.projectId ?? null,
-            sessionId: listOptions.sessionId ?? null,
-          })
-          .map(toPermissionRule),
-      delete(ruleId) {
-        const { changes } = q.deleteRule.run(ruleId)
-        if (changes === 0) throw new StorageError(StorageErrorCode.NotFound, { ruleId })
-      },
-    },
+    permissionRules: permissionRuleStore.permissionRules,
 
     memories: {
       propose: (input) => proposeMemory(input),
@@ -536,10 +363,7 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
       },
     },
 
-    runSnapshots: {
-      add: (input) => addRunSnapshot(input),
-      list: (runId, limit = 20) => q.runSnapshotsByRun.all(runId, limit).map(toRunSnapshot),
-    },
+    runSnapshots: runSnapshotStore.runSnapshots,
 
     changeSets: changeStores.changeSets,
 
