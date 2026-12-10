@@ -11,6 +11,8 @@ import {
   planProgressSteps,
   plansForMessageStream,
   progressTaskList,
+  liveProgressTaskList,
+  chatSessionStatus,
   proposedPlan,
   resolvePlanPanelPlan,
   reduceSession,
@@ -1819,6 +1821,76 @@ describe('reduceSession：待办列表（ADR-0038）', () => {
     ])
     expect(progressTaskList(done)).toBeUndefined()
     expect(activeTaskLists(done)).toHaveLength(1)
+  })
+
+  it('liveProgressTaskList hides unfinished lists while the session is idle', () => {
+    const ev = stream()
+    const view = reduceAll([
+      ev('tasklist.created', {
+        listId: 'tl1',
+        title: '甲',
+        source: 'ad_hoc',
+        items: [
+          { itemId: 'a', title: '一' },
+          { itemId: 'b', title: '二' },
+        ],
+      }),
+      ev('tasklist.item.updated', { listId: 'tl1', itemId: 'a', status: 'done' }),
+      ev('tasklist.item.updated', { listId: 'tl1', itemId: 'b', status: 'in_progress' }),
+    ])
+    expect(progressTaskList(view)?.listId).toBe('tl1')
+    expect(liveProgressTaskList(view)).toBeUndefined()
+  })
+
+  it('liveProgressTaskList follows an active root run and awaitingTurn', () => {
+    const ev = stream()
+    const view = reduceAll([
+      ev('run.created', {
+        agent: { id: 'a', version: 1 },
+        model: { providerId: 'p', modelId: 'm' },
+        mode: 'interactive',
+        limits: {},
+      }),
+      ev('turn.started', {}),
+      ev('run.state.changed', { from: 'idle', to: 'thinking' }),
+      ev('tasklist.created', {
+        listId: 'tl1',
+        title: '甲',
+        source: 'ad_hoc',
+        items: [{ itemId: 'a', title: '一' }],
+      }),
+    ])
+    expect(liveProgressTaskList(view)).toMatchObject({ listId: 'tl1' })
+    expect(
+      liveProgressTaskList(view, {
+        awaitingTurn: true,
+      }),
+    ).toMatchObject({ listId: 'tl1' })
+    const idle = reduceSession(view, ev('run.state.changed', { from: 'thinking', to: 'completed' }))
+    expect(liveProgressTaskList(idle)).toBeUndefined()
+    expect(
+      liveProgressTaskList(idle, {
+        awaitingTurn: true,
+      }),
+    ).toMatchObject({ listId: 'tl1' })
+  })
+
+  it('chatSessionStatus mirrors chat panel running gates', () => {
+    expect(
+      chatSessionStatus({
+        awaitingTurn: true,
+        viewStatus: 'idle',
+        pendingQuestions: 1,
+      }),
+    ).toBe('waiting_input')
+    expect(
+      chatSessionStatus({
+        awaitingTurn: true,
+        viewStatus: 'waiting_approval',
+      }),
+    ).toBe('waiting_approval')
+    expect(chatSessionStatus({ awaitingTurn: true, viewStatus: 'idle' })).toBe('running')
+    expect(chatSessionStatus({ viewStatus: 'interrupted' })).toBe('interrupted')
   })
 
   it('切到新的 in_progress 项时把同一列表或旧计划里遗留的 in_progress 收回 pending', () => {

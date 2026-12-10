@@ -11,7 +11,14 @@
 import { ArrowDown, FileDiff, PanelRight, Search } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { openGoal, progressTaskList, proposedPlan, rootRun, sessionStatus } from '@cairn/core'
+import {
+  chatSessionStatus,
+  liveProgressTaskList,
+  openGoal,
+  proposedPlan,
+  rootRun,
+  sessionStatus,
+} from '@cairn/core'
 import { isAgentDraftRef } from '@cairn/protocol'
 import { ApprovalList } from './ApprovalCard.js'
 import { MemoryProposalList } from './MemoryProposalCard.js'
@@ -408,17 +415,21 @@ export function ChatPanel({
 
   const title = view?.info?.title ?? summary?.title ?? ''
   const viewStatus = view ? sessionStatus(view) : undefined
-  const status = awaiting
-    ? pendingQuestions > 0
-      ? 'waiting_input'
-      : viewStatus === 'waiting_approval'
-        ? 'waiting_approval'
-        : 'running'
-    : (viewStatus ?? summary?.status ?? 'idle')
+  const status = chatSessionStatus({
+    ...(awaiting ? { awaitingTurn: true } : {}),
+    ...(viewStatus !== undefined ? { viewStatus } : {}),
+    ...(summary?.status !== undefined ? { summaryStatus: summary.status } : {}),
+    ...(pendingQuestions > 0 ? { pendingQuestions } : {}),
+  })
   const path = view?.info?.projectPath ?? summary?.projectPath
   const project = projectNameForPath(path, projects, tc('project.defaultName'))
   const model = view?.info?.model ?? run?.model ?? summary?.model ?? defaultModel
-  const progressList = view ? progressTaskList(view) : undefined
+  const progressList = view
+    ? liveProgressTaskList(view, {
+        ...(awaiting ? { awaitingTurn: true } : {}),
+        ...(pendingQuestions > 0 ? { pendingQuestions } : {}),
+      })
+    : undefined
   const progressPlan =
     view && progressList?.planId
       ? view.plans.find((plan) => plan.planId === progressList.planId)

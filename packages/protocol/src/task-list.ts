@@ -29,7 +29,7 @@ export const TaskItemStatus = PlanStepStatus
 export type TaskItemStatus = z.infer<typeof TaskItemStatus>
 
 /** 工具与列表修订只能报这三种状态。 */
-export const TaskItemUpdateStatus = z.enum(['in_progress', 'done', 'skipped'])
+export const TaskItemUpdateStatus = z.enum(['pending', 'in_progress', 'done', 'skipped'])
 export type TaskItemUpdateStatus = z.infer<typeof TaskItemUpdateStatus>
 
 /** 事件里的结构项：只有稳定 id 与标题，状态与说明由后续事件推进。 */
