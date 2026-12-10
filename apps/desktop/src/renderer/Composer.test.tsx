@@ -500,10 +500,12 @@ describe('Composer /goal', () => {
     renderComposer(undefined, {}, undefined, 'idle', inspection)
     await user.type(input(), '/context{Enter}')
     expect(await screen.findByText('本轮注入的记忆')).toBeTruthy()
+    expect(screen.getByText('1 条 · 2 条被裁剪')).toBeTruthy()
+    expect(screen.queryByText('提交信息用中文')).toBeNull()
+    expect(screen.queryByText('mem-1')).toBeNull()
+    await user.click(screen.getByRole('button', { name: /^本轮注入的记忆/ }))
     expect(screen.getByText('提交信息用中文')).toBeTruthy()
-    expect(screen.getByText('mem-1')).toBeTruthy()
-    expect(screen.getByText(/1 条进入上下文/)).toBeTruthy()
-    expect(screen.getByText(/2 条因记忆预算被裁剪/)).toBeTruthy()
+    expect(screen.queryByText('mem-1')).toBeNull()
   })
 
   it('returns focus to the input after closing the context popover', async () => {

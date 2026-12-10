@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { RunSnapshot } from '@cairn/protocol'
-import { contextBreakdown, latestSnapshot } from './context-breakdown.js'
+import { contextBreakdown, formatContextSharePercent, latestSnapshot } from './context-breakdown.js'
 
 const snapshot = (patch: Partial<RunSnapshot> = {}): RunSnapshot => ({
   snapshotId: 'snap1',
@@ -33,6 +33,20 @@ describe('contextBreakdown', () => {
     expect(result.total).toBe(120)
   })
 
+  it('按估算 token 从大到小排序分类', () => {
+    const result = contextBreakdown(
+      snapshot({
+        history: { messages: 2, tokens: 100, preview: [] },
+        tools: [{ name: 'a', description: 'a', tokens: 40 }],
+        systemPrompt: [
+          { title: 'Base prompt', text: 'base', tokens: 10 },
+          { title: 'Skills', text: 'skills', tokens: 30 },
+        ],
+      }),
+    )
+    expect(result.parts.map((part) => part.key)).toEqual(['history', 'tools', 'skills', 'system'])
+  })
+
   it('把记忆段单独列出（M7-02）', () => {
     const result = contextBreakdown(
       snapshot({
@@ -62,7 +76,10 @@ describe('contextBreakdown', () => {
     const result = contextBreakdown(
       snapshot({ compaction: { summary: '之前的目标', coversTurns: ['t0', 't1'] } }),
     )
-    expect(result.parts.at(-1)).toMatchObject({ key: 'compaction', tokens: 5 })
+    expect(result.parts.find((part) => part.key === 'compaction')).toMatchObject({
+      key: 'compaction',
+      tokens: 5,
+    })
     expect(result.total).toBe(125)
   })
 
@@ -86,6 +103,23 @@ describe('contextBreakdown', () => {
     )
     expect(result.parts[0]).toMatchObject({ key: 'system', tokens: 40 })
     expect(result.parts.some((part) => part.key === 'skills')).toBe(false)
+  })
+})
+
+describe('formatContextSharePercent', () => {
+  it('小于 1% 但大于 0 时显示 <1%', () => {
+    expect(formatContextSharePercent(6, 1000)).toBe('<1%')
+    expect(formatContextSharePercent(9, 1000)).toBe('<1%')
+  })
+
+  it('为 0 或总量为 0 时显示 0%', () => {
+    expect(formatContextSharePercent(0, 100)).toBe('0%')
+    expect(formatContextSharePercent(4, 0)).toBe('0%')
+  })
+
+  it('大于等于 1% 时四舍五入为整数百分比', () => {
+    expect(formatContextSharePercent(12, 1000)).toBe('1%')
+    expect(formatContextSharePercent(245_000, 251_000)).toBe('98%')
   })
 })
 

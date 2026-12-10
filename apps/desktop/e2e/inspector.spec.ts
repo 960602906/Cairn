@@ -71,8 +71,8 @@ test('点击输入框圆环查看上下文用量与分类占比', async ({ launc
 
     const popover = window.getByRole('dialog', { name: '上下文用量' })
     await expect(popover).toBeVisible()
-    await expect(popover.getByText('最近报告的占用')).toBeVisible()
-    await expect(popover.getByText('最近调用前的估算')).toBeVisible()
+    await expect(popover.getByText('模型报告的占用')).toBeVisible()
+    await expect(popover.getByText('构成估算')).toBeVisible()
     await expect(popover.getByRole('list', { name: '上下文 token 明细' })).toBeVisible()
     await expect(popover.getByText('系统提示词')).toBeVisible()
     await expect(popover.getByText('工具定义')).toBeVisible()
