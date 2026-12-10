@@ -16,7 +16,7 @@ import type { EventEnvelope } from '@cairn/protocol'
 import { createStore } from 'zustand/vanilla'
 import type { SessionStore } from './session-store.js'
 import { SessionStoreProvider } from './store-context.js'
-import { formatGoalDuration, goalBarPhase, GoalBar, useGoalElapsed } from './GoalBar.js'
+import { goalBarPhase, GoalBar, useGoalElapsed } from './GoalBar.js'
 
 const i18n = createI18n('zh-CN')
 
@@ -134,19 +134,6 @@ function wrap(
 
 type SessionStatusLike = 'idle' | 'running' | 'waiting_approval' | 'waiting_input'
 
-describe('formatGoalDuration', () => {
-  it('formats below an hour as m:ss and above as Nh MMm so 1m and 1h differ', () => {
-    expect(formatGoalDuration(0)).toBe('0:00')
-    expect(formatGoalDuration(5_000)).toBe('0:05')
-    expect(formatGoalDuration(60_000)).toBe('1:00')
-    expect(formatGoalDuration(754_000)).toBe('12:34')
-    expect(formatGoalDuration(3_600_000)).toBe('1h 00m')
-    expect(formatGoalDuration(3_661_000)).toBe('1h 01m')
-    expect(formatGoalDuration(7_200_000)).toBe('2h 00m')
-    expect(formatGoalDuration(-5)).toBe('0:00')
-  })
-})
-
 describe('goalBarPhase', () => {
   it('distinguishes running, waiting, judging, continuing, active and paused', () => {
     expect(goalBarPhase(runningView(), runningView().goals.g1!, 'running')).toBe('running')
@@ -259,7 +246,7 @@ describe('GoalBar', () => {
 
   it('freezes the elapsed time when the goal is paused', () => {
     wrap(pausedView())
-    expect(screen.getByLabelText('已运行 0:00')).toBeTruthy()
+    expect(screen.getByLabelText('已运行 0 分')).toBeTruthy()
   })
 
   it('shows judging and continuing states', () => {

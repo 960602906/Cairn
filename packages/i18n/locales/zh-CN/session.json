@@ -667,6 +667,8 @@
   "goal.bar.paused": "已暂停",
   "goal.bar.pausedRunning": "本轮结束后暂停",
   "goal.bar.elapsed": "已运行 {{duration}}",
+  "goal.bar.duration.minutes": "{{minutes}} 分",
+  "goal.bar.duration.hours": "{{hours}} 小时 {{minutes}} 分",
   "goal.bar.pause": "暂停目标",
   "goal.bar.resume": "继续目标",
   "goal.bar.edit": "改条件",

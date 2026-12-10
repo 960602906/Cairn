@@ -13,7 +13,7 @@ import { useTranslation } from 'react-i18next'
 import { isAwaitingGoalEvaluation, openGoal, type GoalView, type SessionView } from '@cairn/core'
 import { GOAL_CONDITION_MAX, type SessionStatus } from '@cairn/protocol'
 import { goalErrorNoticeKey } from './composer-commands.js'
-import { formatGoalDuration } from './goal-display.js'
+import { formatGoalBarElapsed } from './goal-display.js'
 import { useTicker } from './hooks/use-ticker.js'
 import { useSessionStore } from './store-context.js'
 import {
@@ -29,7 +29,7 @@ import {
   IconButton,
 } from './ui/index.js'
 
-export { formatGoalDuration } from './goal-display.js'
+export { formatGoalBarElapsed } from './goal-display.js'
 
 /** 恢复目标要求会话空闲：运行、等待审批或等待回答时按钮禁用。 */
 export function goalSessionBusy(status: SessionStatus): boolean {
@@ -107,7 +107,7 @@ export function GoalBar({
   if (phase === undefined) return null
   const busy = goalSessionBusy(status)
   const paused = goal.status === 'paused'
-  const duration = formatGoalDuration(elapsed)
+  const duration = formatGoalBarElapsed(elapsed, t)
   const elapsedLabel = t('goal.bar.elapsed', { duration })
   const reason = t(`goal.pause.${goal.pauseReason ?? 'user'}`)
   const statusText =
