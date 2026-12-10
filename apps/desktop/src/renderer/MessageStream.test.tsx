@@ -1329,6 +1329,61 @@ describe('MessageStream Agent 标记', () => {
     expect(screen.getByText('已切换到 自定义助手 草稿')).toBeDefined()
   })
 
+  it('renders a switch divider for a historical draft run', () => {
+    const draft = {
+      ...multiRun,
+      runs: {
+        ...multiRun.runs,
+        r2: { runId: 'r2', agent: { id: 'user.custom', draftHash: 'hash' } },
+      },
+    } as unknown as SessionView
+    renderStream(draft, [
+      {
+        agentId: 'user.custom',
+        name: { 'zh-CN': '自定义助手' },
+        description: {},
+        version: 1,
+        status: 'draft',
+        source: 'user',
+        archived: false,
+        hasDraft: true,
+        modelMode: 'inherit',
+        updatedAt: 1,
+      },
+    ])
+    expect(screen.getByText('已切换到 自定义助手 草稿')).toBeDefined()
+  })
+
+  it('renders an activity group for legacy messages without turn ids', () => {
+    const legacy = {
+      ...base,
+      runs: { r1: { runId: 'r1', agent: agent('builtin.coder', 1) } },
+      runOrder: ['r1'],
+      messages: [
+        assistant('a1', 'r1', undefined as unknown as string, 1, {
+          toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
+        }),
+      ],
+      tools: {
+        tc1: {
+          toolCallId: 'tc1',
+          runId: 'r1',
+          turnId: undefined,
+          name: 'read_file',
+          input: { path: 'a.ts' },
+          status: 'completed',
+          requestedAt: 1,
+          output: [{ type: 'text', text: 'ok' }],
+          display: undefined,
+          sandbox: undefined,
+          truncated: false,
+        },
+      },
+    } as unknown as SessionView
+    renderStream(legacy)
+    expect(screen.getByRole('button', { name: /读取 a\.ts/ })).toBeDefined()
+  })
+
   it('ignores a live switch for an unknown or first run', () => {
     const unknown = {
       ...multiRun,

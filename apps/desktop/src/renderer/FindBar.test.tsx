@@ -96,6 +96,29 @@ describe('FindBar', () => {
     expect(screen.getByText('无结果')).toBeTruthy()
   })
 
+  it('shows no results for a data index without matches', async () => {
+    const root = { current: null }
+    const user = userEvent.setup()
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <FindBar
+          open
+          root={root}
+          revision={0}
+          focusToken={0}
+          turns={[{ turnId: 't1', text: 'cairn', lower: 'cairn' }]}
+          onRevealTurn={() => {}}
+          onClose={() => {}}
+        />
+      </I18nextProvider>,
+    )
+    await user.type(screen.getByLabelText('在对话中查找'), 'missing')
+    await waitFor(() => expect(screen.getByText('无结果')).toBeTruthy())
+    expect((screen.getByRole('button', { name: '下一处' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    )
+  })
+
   it('keeps the data count when the search root is not mounted yet', async () => {
     const root = { current: null }
     const user = userEvent.setup()
