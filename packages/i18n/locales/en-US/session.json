@@ -667,6 +667,8 @@
   "goal.bar.paused": "Paused",
   "goal.bar.pausedRunning": "Pausing after this turn",
   "goal.bar.elapsed": "Running for {{duration}}",
+  "goal.bar.duration.minutes": "{{minutes}} min",
+  "goal.bar.duration.hours": "{{hours}}h {{minutes}}m",
   "goal.bar.pause": "Pause goal",
   "goal.bar.resume": "Resume goal",
   "goal.bar.edit": "Edit condition",
