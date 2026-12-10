@@ -84,6 +84,7 @@ describe('TurnRail', () => {
     const jump = within(rail).getByRole('button', { name: '跳到第 20 轮：用户20' })
     fireEvent.mouseEnter(jump)
     const preview = within(rail).getByRole('group', { name: '用户20' })
+    expect(preview.className).toMatch(/\bw-72\b/)
     expect(preview.textContent).toBe('用户20')
     expect(preview.textContent).not.toContain('回复20')
 

@@ -655,7 +655,7 @@ export function TurnRail({
     <nav
       ref={navRef}
       aria-label={t('rail.label')}
-      className="absolute inset-y-0 left-0 z-10 flex w-7 items-center justify-center"
+      className="absolute inset-y-0 left-0 z-10 flex w-7 items-center justify-center overflow-visible"
       onMouseLeave={() => {
         if (keyboardPinned) return
         const focused = document.activeElement
@@ -764,14 +764,17 @@ export function TurnRail({
         </ol>
       </div>
       {openItem && (
-        <div style={{ top: previewTop }} className="absolute left-full z-20 -translate-y-1/2 pl-2">
+        <div
+          style={{ top: previewTop }}
+          className="pointer-events-none absolute left-full z-20 w-72 -translate-y-1/2 pl-2"
+        >
           <div
             ref={cardRef}
             role="group"
             aria-label={
               openItem.user !== '' ? openItem.user : t('rail.turn', { turn: openItem.turn })
             }
-            className="max-w-72 rounded-card bg-raise px-3 py-2.5 text-ui shadow-2"
+            className="pointer-events-auto w-72 shrink-0 rounded-card bg-raise px-3 py-2.5 text-ui shadow-2"
           >
             <div className="line-clamp-3 leading-snug text-fg">
               {openItem.user !== '' ? openItem.user : t('rail.turn', { turn: openItem.turn })}
