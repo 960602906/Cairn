@@ -749,7 +749,7 @@ Cairn/
 │   ├── mcp/                   # MCP 客户端与工具适配
 │   ├── shell/                 # Shell 适配器
 │   ├── checkpoint/            # 检查点
-│   ├── storage/               # 存储接口、SQLite 实现、迁移
+│   ├── storage/               # 存储接口；sqlite/storage.ts 是组合门面，各表仓储在 sqlite/repositories/
 │   ├── i18n/                  # 文案资源
 │   └── ui/                    # 界面组件与设计令牌
 ├── docs/

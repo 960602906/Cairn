@@ -1,12 +1,6 @@
 {
   "files": [
     {
-      "path": "packages/storage/src/sqlite/storage.ts",
-      "lines": 883,
-      "reason": "按表拆成仓储模块，SqliteStorage 变成组合门面",
-      "plan": "2026-12 (M11-06)"
-    },
-    {
       "path": "apps/desktop/src/main/services/session-manager.ts",
       "lines": 2145,
       "reason": "拆出订阅与推送、投影缓存、会话导出、CRUD、标题生成",
