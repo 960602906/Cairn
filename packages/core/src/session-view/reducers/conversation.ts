@@ -23,6 +23,36 @@ import type {
   ToolCallView,
 } from '../types.js'
 
+/**
+ * 运行中止、中断、失败或释放后，它自己作为子运行的委派、以及它发起的子委派都不会再收到
+ * `run.child.completed`（宿主崩溃、用户停止、关闭会话）。把仍未收尾的委派就地收尾，
+ * 避免界面永远显示“运行中”。
+ */
+function finishOpenDelegations(
+  view: SessionView,
+  runId: string,
+  status: NonNullable<DelegationView['completed']>['status'],
+): SessionView | undefined {
+  let touched = false
+  const delegations = view.delegations.map((item) => {
+    if (item.completed !== undefined || (item.childRunId !== runId && item.parentRunId !== runId)) {
+      return item
+    }
+    touched = true
+    return {
+      ...item,
+      completed: {
+        status,
+        summary: undefined,
+        usage: undefined,
+        changeSetId: undefined,
+        issues: undefined,
+      },
+    }
+  })
+  return touched ? { ...view, delegations } : undefined
+}
+
 export function reduceConversation(
   view: SessionView,
   event: PersistedEvent,
@@ -115,16 +145,21 @@ export function reduceConversation(
         runOrder: [...view.runOrder, run.runId],
       }
     }
-    case 'run.state.changed':
-      return updateRun(view, event.runId, (run) =>
+    case 'run.state.changed': {
+      const next = updateRun(view, event.runId, (run) =>
         canTransition(run.state, event.payload.to)
           ? { ...run, state: event.payload.to }
           : undefined,
       )
-    case 'run.disposed':
-      return updateRun(view, event.runId, (run) =>
+      if (event.payload.to !== 'interrupted') return next
+      return finishOpenDelegations(next ?? view, event.runId, 'aborted') ?? next
+    }
+    case 'run.disposed': {
+      const next = updateRun(view, event.runId, (run) =>
         run.state === 'disposed' ? undefined : { ...run, state: 'disposed' },
       )
+      return finishOpenDelegations(next ?? view, event.runId, 'aborted') ?? next
+    }
 
     case 'run.delegated': {
       if (view.delegations.some((item) => item.childRunId === event.payload.childRunId)) {
@@ -185,14 +220,24 @@ export function reduceConversation(
     }
     case 'turn.completed':
       return endTurn(view, event, { status: 'completed', durationMs: event.payload.durationMs })
-    case 'turn.aborted':
-      return endTurn(view, event, { status: 'aborted', abortReason: event.payload.reason })
-    case 'turn.failed':
-      return endTurn(view, event, {
+    case 'turn.aborted': {
+      const ended = endTurn(view, event, {
+        status: 'aborted',
+        abortReason: event.payload.reason,
+      })
+      return finishOpenDelegations(ended ?? view, event.runId, 'aborted') ?? ended
+    }
+    case 'turn.failed': {
+      const ended = endTurn(view, event, {
         status: 'failed',
         error: event.payload.error,
         retryable: event.payload.retryable,
       })
+      // 限额触发的失败会先写 turn.limit_reached，委派结果按限额回报。
+      const status =
+        view.runs[event.runId]?.turn?.limitReached !== undefined ? 'limit_reached' : 'failed'
+      return finishOpenDelegations(ended ?? view, event.runId, status) ?? ended
+    }
     case 'turn.limit_reached':
       return updateTurn(view, event, (turn) =>
         turn.status === 'running' ? { ...turn, limitReached: { ...event.payload } } : undefined,

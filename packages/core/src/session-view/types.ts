@@ -198,7 +198,11 @@ export interface RunView {
   readonly usage: TokenUsage
 }
 
-/** 父运行发起的一次委派（`run.delegated`，M4-02）；完成状态来自 `run.child.completed`。 */
+/**
+ * 父运行发起的一次委派（`run.delegated`，M4-02）；完成状态来自 `run.child.completed`。
+ * 子运行没有发出该事件就中止、中断、失败或被释放时（宿主崩溃、用户停止、关闭会话），
+ * 归约会按对应结局补齐 `completed`。
+ */
 export interface DelegationView {
   readonly childRunId: string
   readonly parentRunId: string

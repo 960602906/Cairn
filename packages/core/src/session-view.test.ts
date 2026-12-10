@@ -631,6 +631,136 @@ describe('reduceSession：运行', () => {
     expect(next.lastSeq).toBe(view.lastSeq + 1)
   })
 
+  it('子运行中止后没有完成事件时，委派补记为 aborted', () => {
+    const { view, ev } = midTurn()
+    const delegated = reduceSession(
+      view,
+      ev('run.delegated', {
+        childRunId: 'child',
+        agent: { id: 'builtin.reviewer', version: 2 },
+        task: '检查登录流程',
+      }),
+    )
+    const aborted = reduceSession(
+      delegated,
+      ev(
+        'turn.aborted',
+        { reason: 'shutdown' },
+        { runId: 'child', parentRunId: RUN, turnId: 'ct' },
+      ),
+    )
+    expect(aborted.delegations[0]?.completed).toEqual({
+      status: 'aborted',
+      summary: undefined,
+      usage: undefined,
+      changeSetId: undefined,
+      issues: undefined,
+    })
+  })
+
+  it('子运行被中断或释放时也补记委派为 aborted', () => {
+    const { view, ev } = midTurn()
+    const delegated = reduceSession(
+      view,
+      ev('run.delegated', {
+        childRunId: 'child',
+        agent: { id: 'builtin.reviewer', version: 2 },
+        task: '检查登录流程',
+      }),
+    )
+    const interrupted = reduceSession(
+      delegated,
+      ev(
+        'run.state.changed',
+        { from: 'thinking', to: 'interrupted', reason: 'host_lost' },
+        { runId: 'child', parentRunId: RUN, turnId: 'ct' },
+      ),
+    )
+    expect(interrupted.delegations[0]?.completed?.status).toBe('aborted')
+
+    const disposed = reduceSession(
+      delegated,
+      ev('run.disposed', { reason: 'shutdown' }, { runId: 'child', parentRunId: RUN }),
+    )
+    expect(disposed.delegations[0]?.completed?.status).toBe('aborted')
+  })
+
+  it('子运行失败后没有完成事件时，委派按失败或限额收尾', () => {
+    const { view, ev } = midTurn()
+    const delegated = reduceSessionEvents(view, [
+      ev('run.delegated', {
+        childRunId: 'child',
+        agent: { id: 'builtin.reviewer', version: 2 },
+        task: '检查登录流程',
+      }),
+      ev(
+        'run.created',
+        { agent: { id: 'builtin.reviewer', version: 2 }, model, mode: 'interactive', limits },
+        { runId: 'child', parentRunId: RUN },
+      ),
+      ev('turn.started', {}, { runId: 'child', parentRunId: RUN, turnId: 'ct' }),
+      ev(
+        'run.state.changed',
+        { from: 'idle', to: 'thinking' },
+        { runId: 'child', parentRunId: RUN, turnId: 'ct' },
+      ),
+    ])
+    const failed = reduceSession(
+      delegated,
+      ev(
+        'turn.failed',
+        { error: { code: 'model.error' }, retryable: false },
+        { runId: 'child', parentRunId: RUN, turnId: 'ct' },
+      ),
+    )
+    expect(failed.delegations[0]?.completed?.status).toBe('failed')
+
+    const limited = reduceSessionEvents(delegated, [
+      ev(
+        'turn.limit_reached',
+        { limit: 'maxStepsPerTurn', value: 50 },
+        { runId: 'child', parentRunId: RUN, turnId: 'ct' },
+      ),
+      ev(
+        'turn.failed',
+        { error: { code: 'run.limit_reached' }, retryable: true },
+        { runId: 'child', parentRunId: RUN, turnId: 'ct' },
+      ),
+    ])
+    expect(limited.delegations[0]?.completed?.status).toBe('limit_reached')
+  })
+
+  it('父运行中止时一并补记委派，迟到的完成事件仍以真实结果为准', () => {
+    const { view, ev } = midTurn()
+    const delegated = reduceSession(
+      view,
+      ev('run.delegated', {
+        childRunId: 'child',
+        agent: { id: 'builtin.reviewer', version: 2 },
+        task: '检查登录流程',
+      }),
+    )
+    const parentAborted = reduceSession(
+      delegated,
+      ev('turn.aborted', { reason: 'user' }, { turnId: 't1' }),
+    )
+    expect(parentAborted.delegations[0]?.completed?.status).toBe('aborted')
+
+    const completed = reduceSession(
+      parentAborted,
+      ev('run.child.completed', { childRunId: 'child', status: 'completed' }),
+    )
+    const childAborted = reduceSession(
+      completed,
+      ev(
+        'turn.aborted',
+        { reason: 'shutdown' },
+        { runId: 'child', parentRunId: RUN, turnId: 'ct' },
+      ),
+    )
+    expect(childAborted.delegations[0]?.completed?.status).toBe('completed')
+  })
+
   it.each([
     [['thinking'], 'running'],
     [['thinking', 'tooling'], 'running'],
