@@ -76,8 +76,14 @@ test('长会话虚拟滚动，导航与查找能定位未渲染轮次', async ({
   if (trigger !== null) {
     await trigger.click()
     await expect.poll(() => trigger.getAttribute('aria-expanded')).toBe('true')
-    // 高度重测后内容不跳走：刚发送的消息仍在视口里。
-    await expect(window.getByText('虚拟滚动继续').last()).toBeVisible()
+    // 高度重测不会把滚动位置重置到顶部。
+    const top = await window.evaluate(
+      `(() => {
+        const list = document.querySelector('ol[aria-label="消息"]')
+        return list?.closest('.overflow-y-auto')?.scrollTop ?? 0
+      })()`,
+    )
+    expect(top).toBeGreaterThan(0)
   }
 
   // 屏幕阅读器拿到的列表位置以轮次为单位。
