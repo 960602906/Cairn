@@ -94,7 +94,7 @@ export function turnFileCounts(
   if (changes === undefined || changes.length === 0) return counts
   const byTurn = new Map<string, FileChangeSummary[]>()
   for (const change of changes) {
-    if (!isEffective(change)) continue
+    if (!isEffective(change) || change.turnId === undefined) continue
     const list = byTurn.get(change.turnId)
     if (list !== undefined) list.push(change)
     else byTurn.set(change.turnId, [change])

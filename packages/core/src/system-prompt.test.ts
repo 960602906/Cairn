@@ -29,6 +29,7 @@ describe('buildSystemPrompt', () => {
       - Reply in the language the user writes in. Keep code, commands, file paths and identifiers unchanged.
       - If a request is ambiguous or depends on information you cannot find yourself, ask a short clarifying question before making changes. Do not guess at requirements.
       - Read the relevant code before changing it. Keep changes focused on what was asked, and say what you changed.
+      - After changing code, run the relevant tests or checks. If they fail, read the failure and keep fixing before reporting completion.
       - Report failures honestly with the actual error. Do not claim something works unless you have checked it.
 
       # Tools
@@ -99,6 +100,7 @@ describe('buildSystemPrompt', () => {
       - Reply in the language the user writes in. Keep code, commands, file paths and identifiers unchanged.
       - If a request is ambiguous or depends on information you cannot find yourself, ask a short clarifying question before making changes. Do not guess at requirements.
       - Read the relevant code before changing it. Keep changes focused on what was asked, and say what you changed.
+      - After changing code, run the relevant tests or checks. If they fail, read the failure and keep fixing before reporting completion.
       - Report failures honestly with the actual error. Do not claim something works unless you have checked it.
 
       # Tools

@@ -8,10 +8,12 @@ import {
   findTurnStartElement,
   groupItemsByTurn,
   mergeIndexes,
+  shouldVirtualizeItems,
   shouldVirtualizeMessages,
   splitItems,
   turnIndex,
   turnUnitIndexes,
+  unitHasCollapsedActivity,
   VIRTUALIZE_MIN_MESSAGES,
 } from './virtualization.js'
 
@@ -76,6 +78,11 @@ describe('消息流虚拟化分组', () => {
     expect(shouldVirtualizeMessages([...messages, { messageId: 'extra' } as MessageView])).toBe(
       true,
     )
+    const items = Array.from({ length: VIRTUALIZE_MIN_MESSAGES }, (_, index) =>
+      item(`i${index}`, `t${index}`),
+    )
+    expect(shouldVirtualizeItems(items)).toBe(false)
+    expect(shouldVirtualizeItems([...items, item('extra', 'tx')])).toBe(true)
   })
 
   it('findTurnElement 按 data-stream-turn 定位已渲染轮次', () => {
@@ -124,5 +131,8 @@ describe('消息流虚拟化分组', () => {
     expect(findTurnStartElement(root, 't2')?.textContent).toBe('b')
     expect(findTurnStartElement(root, 't1')).toBeUndefined()
     expect(findTurnElements(null, 't1')).toEqual([])
+    const [withActivity, plain] = splitItems([activity('a1', 't1'), item('u1', 't1')])
+    expect(unitHasCollapsedActivity(withActivity!)).toBe(true)
+    expect(unitHasCollapsedActivity(plain!)).toBe(false)
   })
 })
