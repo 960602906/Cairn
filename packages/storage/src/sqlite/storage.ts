@@ -20,16 +20,12 @@ import {
   type ScheduledTaskRunRecord,
   type UpdateScheduledTaskInput,
   type UpdateScheduledTaskRunInput,
-  type ListSessionsOptions,
   type MemoryEntryRecord,
   type CreateMemoryInput,
   type ProposeMemoryInput,
   type PermissionRuleRecord,
   type RunSnapshotRecord,
   type SearchMemoryOptions,
-  type SessionRecord,
-  type SessionSearchHit,
-  type SessionSearchOptions,
   type Storage,
   type StorageOptions,
 } from '../types.js'
@@ -41,13 +37,13 @@ import {
   rankMemorySearchResults,
 } from '../memory-entries.js'
 import { checkPermissionRuleOwner } from '../permission-rules.js'
-import { normalizeQuery, searchSnippet } from '../search.js'
 import { migrateDatabase, type MigrateResult, type Migration } from './migrate.js'
 import { MIGRATIONS } from './migrations/index.js'
 import { createAgentsStores } from './repositories/agents.js'
 import { createChangesStores } from './repositories/changes.js'
 import { createSqliteContext } from './repositories/context.js'
 import { createEventsStore } from './repositories/events.js'
+import { createSessionsStore } from './repositories/sessions.js'
 import { createSettingsStores } from './repositories/settings.js'
 import {
   toMemoryEntry,
@@ -56,14 +52,12 @@ import {
   toRunSnapshot,
   toScheduledTaskRun,
   toScheduledTask,
-  toSession,
   type MemoryEntryRow,
   type PermissionRuleRow,
   type ProjectRow,
   type RunSnapshotRow,
   type ScheduledTaskRow,
   type ScheduledTaskRunRow,
-  type SearchRow,
   type SessionRow,
 } from './repositories/row-mappers.js'
 
@@ -125,68 +119,6 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
       'UPDATE projects SET removed_at = NULL WHERE project_id = @projectId',
     ),
     sessionById: db.prepare<[string], SessionRow>('SELECT * FROM sessions WHERE session_id = ?'),
-    sessions: db.prepare<
-      {
-        projectId: string | null
-        includeArchived: number
-        includeTrial: number
-        includeAutoFix: number
-      },
-      SessionRow
-    >(
-      `SELECT * FROM sessions
-       WHERE (@includeArchived = 1 OR archived = 0)
-         AND (@includeTrial = 1 OR kind <> 'trial')
-         AND (@includeAutoFix = 1 OR kind <> 'auto-fix')
-         AND (@projectId IS NULL OR project_id = @projectId)
-       ORDER BY pinned DESC, updated_at DESC, session_id`,
-    ),
-    insertSession: db.prepare(
-      `INSERT INTO sessions
-         (session_id, project_id, project_path, workspace_path, title, archived,
-          kind, trial_agent_id, trial_draft_hash, trial_team_id, trial_team_draft_hash,
-          model_provider_id, model_id, created_at, updated_at)
-       VALUES (@sessionId, @projectId, @projectPath, @workspacePath, @title, 0,
-          @kind, @trialAgentId, @trialDraftHash, @trialTeamId, @trialTeamDraftHash,
-          @modelProviderId, @modelId, @at, @at)`,
-    ),
-    setSessionModel: db.prepare(
-      `UPDATE sessions SET model_provider_id = @providerId, model_id = @modelId, updated_at = @at
-       WHERE session_id = @sessionId`,
-    ),
-    setSessionThinkingLevel: db.prepare(
-      `UPDATE sessions SET thinking_level = @thinkingLevel, updated_at = @at
-       WHERE session_id = @sessionId`,
-    ),
-    setSessionKind: db.prepare(
-      'UPDATE sessions SET kind = @kind, updated_at = @at WHERE session_id = @sessionId',
-    ),
-    updateSession: db.prepare(
-      `UPDATE sessions SET
-         title = coalesce(@title, title),
-         archived = max(archived, @archived),
-         updated_at = @at
-       WHERE session_id = @sessionId`,
-    ),
-    // 取消归档要能把 archived 归零，updateSession 的 max(archived, @archived) 做不到
-    unarchiveSession: db.prepare(
-      'UPDATE sessions SET archived = 0, updated_at = @at WHERE session_id = @sessionId',
-    ),
-    // 置顶不碰 updated_at：列表先按置顶、再按最近使用排，置顶本身不算“刚用过”。
-    setSessionPinned: db.prepare(
-      'UPDATE sessions SET pinned = @pinned WHERE session_id = @sessionId',
-    ),
-    deleteSessionEvents: db.prepare('DELETE FROM events WHERE session_id = ?'),
-    deleteSessionFileChanges: db.prepare('DELETE FROM file_changes WHERE session_id = ?'),
-    // hunks.change_id 没有 ON DELETE CASCADE：必须先删 hunk，再删改动记录（M1-08b）。
-    deleteSessionHunks: db.prepare(
-      'DELETE FROM hunks WHERE change_id IN (SELECT change_id FROM file_changes WHERE session_id = ?)',
-    ),
-    deleteSessionPermissionRules: db.prepare('DELETE FROM permission_rules WHERE session_id = ?'),
-    deleteSessionRuns: db.prepare('DELETE FROM agent_runs WHERE session_id = ?'),
-    deleteSessionSnapshots: db.prepare('DELETE FROM run_snapshots WHERE session_id = ?'),
-    deleteSessionChangeSets: db.prepare('DELETE FROM change_sets WHERE session_id = ?'),
-    deleteSession: db.prepare('DELETE FROM sessions WHERE session_id = ?'),
     ruleById: db.prepare<[string], PermissionRuleRow>(
       'SELECT * FROM permission_rules WHERE rule_id = ?',
     ),
@@ -263,18 +195,6 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
          ORDER BY created_at DESC, rowid DESC LIMIT 20
        )`,
     ),
-    deleteSearchText: db.prepare('DELETE FROM session_search_text WHERE session_id = ?'),
-    searchTextFts: db.prepare<{ query: string; includeArchived: number; limit: number }, SearchRow>(
-      `SELECT search.session_id AS session_id, search.text AS text
-       FROM session_search_fts
-       JOIN session_search_text AS search ON search.rowid = session_search_fts.rowid
-       JOIN sessions AS s ON s.session_id = search.session_id
-       WHERE session_search_fts MATCH @query
-         AND (@includeArchived = 1 OR s.archived = 0)
-         AND s.kind = 'normal'
-       ORDER BY s.pinned DESC, s.updated_at DESC
-       LIMIT @limit`,
-    ),
   }
 
   const context = createSqliteContext(db, now, options.onInvalidEvent)
@@ -283,16 +203,7 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
   const changeStores = createChangesStores(context)
   const eventStore = createEventsStore(context)
   eventStore.backfillSearch()
-
-  const updateSession = (
-    sessionId: string,
-    title: string | null,
-    archived: 0 | 1,
-  ): SessionRecord => {
-    const { changes } = q.updateSession.run({ sessionId, title, archived, at: now() })
-    if (changes === 0) throw new StorageError(StorageErrorCode.NotFound, { sessionId })
-    return toSession(q.sessionById.get(sessionId)!)
-  }
+  const sessionStore = createSessionsStore(context)
 
   const addRunSnapshot = db.transaction((input: AddRunSnapshotInput): RunSnapshotRecord => {
     if (!q.sessionById.get(input.sessionId)) {
@@ -576,133 +487,7 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
       },
     },
 
-    sessions: {
-      create(input) {
-        const project = q.projectById.get(input.projectId)
-        if (!project)
-          throw new StorageError(StorageErrorCode.NotFound, { projectId: input.projectId })
-        if (q.sessionById.get(input.sessionId)) {
-          throw new StorageError(StorageErrorCode.Conflict, { sessionId: input.sessionId })
-        }
-        const {
-          model,
-          kind,
-          trialAgentId,
-          trialDraftHash,
-          trialTeamId,
-          trialTeamDraftHash,
-          ...rest
-        } = input
-        q.insertSession.run({
-          ...rest,
-          projectPath: project.path,
-          kind: kind ?? 'normal',
-          trialAgentId: trialAgentId ?? null,
-          trialDraftHash: trialDraftHash ?? null,
-          trialTeamId: trialTeamId ?? null,
-          trialTeamDraftHash: trialTeamDraftHash ?? null,
-          modelProviderId: model?.providerId ?? null,
-          modelId: model?.modelId ?? null,
-          at: now(),
-        })
-        return toSession(q.sessionById.get(input.sessionId)!)
-      },
-      get(sessionId) {
-        const row = q.sessionById.get(sessionId)
-        return row && toSession(row)
-      },
-      list(listOptions: ListSessionsOptions = {}) {
-        return q.sessions
-          .all({
-            projectId: listOptions.projectId ?? null,
-            includeArchived: listOptions.includeArchived ? 1 : 0,
-            includeTrial: listOptions.includeTrial ? 1 : 0,
-            includeAutoFix: listOptions.includeAutoFix ? 1 : 0,
-          })
-          .map(toSession)
-      },
-      searchText(query: string, searchOptions: SessionSearchOptions = {}) {
-        const normalized = normalizeQuery(query)
-        if (normalized === undefined) return []
-        const limit = Math.max(0, searchOptions.limit ?? 100)
-        if (limit === 0) return []
-        const includeArchived = searchOptions.includeArchived ? 1 : 0
-        const terms = normalized.toLowerCase().split(' ')
-        let rows: SearchRow[]
-        // trigram 分词只支持 ≥3 个字符的子串；更短的词（常见的中文两字词）退回 LIKE。
-        if (terms.every((term) => term.length >= 3)) {
-          const match = terms.map((term) => `"${term.replaceAll('"', '""')}"`).join(' AND ')
-          rows = q.searchTextFts.all({ query: match, includeArchived, limit })
-        } else {
-          const conditions = terms.map(
-            (_term, index) => `instr(lower(search.text), @term${index}) > 0`,
-          )
-          const statement = db.prepare(
-            `SELECT search.session_id AS session_id, search.text AS text
-             FROM session_search_text AS search
-             JOIN sessions AS s ON s.session_id = search.session_id
-             WHERE (@includeArchived = 1 OR s.archived = 0)
-               AND s.kind = 'normal'
-               AND ${conditions.join(' AND ')}
-             ORDER BY s.pinned DESC, s.updated_at DESC
-             LIMIT @limit`,
-          )
-          const params: Record<string, string | number> = { includeArchived, limit }
-          terms.forEach((term, index) => {
-            params[`term${index}`] = term
-          })
-          rows = statement.all(params) as SearchRow[]
-        }
-        return rows.map((row): SessionSearchHit => ({
-          sessionId: row.session_id,
-          snippet: searchSnippet(row.text, normalized),
-        }))
-      },
-      remove(sessionId) {
-        if (!q.sessionById.get(sessionId)) {
-          throw new StorageError(StorageErrorCode.NotFound, { sessionId })
-        }
-        db.transaction(() => {
-          q.deleteSearchText.run(sessionId)
-          q.deleteSessionEvents.run(sessionId)
-          q.deleteSessionHunks.run(sessionId)
-          q.deleteSessionFileChanges.run(sessionId)
-          q.deleteSessionPermissionRules.run(sessionId)
-          q.deleteSessionRuns.run(sessionId)
-          q.deleteSessionSnapshots.run(sessionId)
-          q.deleteSessionChangeSets.run(sessionId)
-          q.deleteSession.run(sessionId)
-        })()
-      },
-      rename: (sessionId, title) => updateSession(sessionId, title, 0),
-      setPinned(sessionId, pinned) {
-        const { changes } = q.setSessionPinned.run({ sessionId, pinned: pinned ? 1 : 0 })
-        if (changes === 0) throw new StorageError(StorageErrorCode.NotFound, { sessionId })
-        return toSession(q.sessionById.get(sessionId)!)
-      },
-      archive: (sessionId) => updateSession(sessionId, null, 1),
-      unarchive(sessionId) {
-        const { changes } = q.unarchiveSession.run({ sessionId, at: now() })
-        if (changes === 0) throw new StorageError(StorageErrorCode.NotFound, { sessionId })
-        return toSession(q.sessionById.get(sessionId)!)
-      },
-      setModel(sessionId, model) {
-        const { changes } = q.setSessionModel.run({ sessionId, ...model, at: now() })
-        if (changes === 0) throw new StorageError(StorageErrorCode.NotFound, { sessionId })
-        return toSession(q.sessionById.get(sessionId)!)
-      },
-      setThinkingLevel(sessionId, thinkingLevel) {
-        const { changes } = q.setSessionThinkingLevel.run({ sessionId, thinkingLevel, at: now() })
-        if (changes === 0) throw new StorageError(StorageErrorCode.NotFound, { sessionId })
-        return toSession(q.sessionById.get(sessionId)!)
-      },
-      setKind(sessionId, kind) {
-        const { changes } = q.setSessionKind.run({ sessionId, kind, at: now() })
-        if (changes === 0) throw new StorageError(StorageErrorCode.NotFound, { sessionId })
-        return toSession(q.sessionById.get(sessionId)!)
-      },
-      touch: (sessionId) => updateSession(sessionId, null, 0),
-    },
+    sessions: sessionStore.sessions,
 
     providers: settings.providers,
 
