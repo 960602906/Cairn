@@ -9,7 +9,7 @@
  */
 import type { EventPayload, PersistedEvent } from '@cairn/protocol'
 
-export type SynthPreset = 'small' | 'large' | 'long-session'
+export type SynthPreset = 'small' | 'large' | 'long-session' | 'virtual-scroll'
 
 export interface SynthOptions {
   /** 会话数；省略时取预设值。 */
@@ -53,6 +53,8 @@ const PRESETS: Record<
   // 500 × 26 轮 × 约 15 个事件 ≈ 20 万个事件。
   large: { sessions: 500, turnsPerSession: 26, toolCallsPerTurn: 2 },
   'long-session': { sessions: 1, turnsPerSession: 2000, toolCallsPerTurn: 2 },
+  // 虚拟滚动 e2e：足够长以触发虚拟化（> 200 条消息），又能快速写库与打开。
+  'virtual-scroll': { sessions: 1, turnsPerSession: 160, toolCallsPerTurn: 1 },
 }
 
 const MODEL = { providerId: 'deepseek', modelId: 'deepseek-v4.1-flash' } as const

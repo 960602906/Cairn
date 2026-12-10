@@ -69,11 +69,14 @@ test('打开并滚动 2000 轮会话', async ({ launch, userData }, testInfo) =>
     scroller.scrollTop = 0
     await new Promise((resolve) => setTimeout(resolve, 500))
     observer.disconnect()
+    const listNodes = list ? list.querySelectorAll('*').length : 0
     return {
       longTasks: durations,
       maxLongTaskMs: Math.max(0, ...durations),
       totalLongTaskMs: durations.reduce((sum, value) => sum + value, 0),
-      domNodes: document.querySelectorAll('*').length
+      domNodes: document.querySelectorAll('*').length,
+      listNodes,
+      chromeNodes: document.querySelectorAll('*').length - listNodes
     }
   })()`)) as {
     error?: string

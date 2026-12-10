@@ -40,6 +40,21 @@ describe('findTextRanges', () => {
   it('returns no match when the text is absent', () => {
     const root = setup('<p>只有这些文字</p>')
     expect(findTextRanges(root, '没有')).toEqual([])
+    expect(findTextRanges(setup('<div></div>'), 'anything')).toEqual([])
+  })
+
+  it('skips non-content tags such as script, style, noscript and textarea', () => {
+    const root = setup(
+      '<script>secret</script><style>secret</style><noscript>secret</noscript><textarea>secret</textarea><p>shown</p>',
+    )
+    expect(findTextRanges(root, 'secret')).toEqual([])
+    expect(findTextRanges(root, 'shown').map((range) => range.toString())).toEqual(['shown'])
+  })
+
+  it('falls back to case-sensitive matching when lowercasing changes length', () => {
+    const root = setup('<p>İstanbul</p>')
+    expect(findTextRanges(root, 'İstanbul').map((range) => range.toString())).toEqual(['İstanbul'])
+    expect(findTextRanges(root, 'istanbul')).toEqual([])
   })
 })
 
@@ -48,5 +63,12 @@ describe('matchElement', () => {
     const root = setup('<p>before <strong>needle</strong> after</p>')
     const [range] = findTextRanges(root, 'needle')
     expect(matchElement(range!)).toBe(root.querySelector('strong'))
+  })
+
+  it('returns the element itself when the range starts on a node', () => {
+    const root = setup('<p>needle</p>')
+    const range = document.createRange()
+    range.selectNodeContents(root.querySelector('p')!)
+    expect(matchElement(range)).toBe(root.querySelector('p'))
   })
 })

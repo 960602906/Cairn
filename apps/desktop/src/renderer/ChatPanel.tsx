@@ -9,7 +9,7 @@
  * 会话切换、订阅恢复、审批与检查器行为沿用原有 store 投影（M0-15c、M1-11b、M2-04、M2-07、M2-08）。
  */
 import { ArrowDown, FileDiff, PanelRight, Search } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { openGoal, progressTaskList, proposedPlan, rootRun, sessionStatus } from '@cairn/core'
 import { isAgentDraftRef } from '@cairn/protocol'
@@ -23,6 +23,8 @@ import { pickDelegationRunId } from './DelegationPanel.js'
 import { totals, turnEntries, type FileDiffMode } from './file-changes.js'
 import { FindBar } from './FindBar.js'
 import { MessageStream } from './MessageStream.js'
+import { buildFindTurns } from './message-stream/find-index.js'
+import { shouldVirtualizeMessages, type TurnScrollHandle } from './message-stream/virtualization.js'
 import { GoalBar } from './GoalBar.js'
 import { PlanActions, TaskProgress } from './PlanCard.js'
 import { projectNameForPath } from './project-name.js'
@@ -127,6 +129,8 @@ export function ChatPanel({
   const [findToken, setFindToken] = useState(0)
   const scroller = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
+  /** 消息流注册的轮次定位句柄；长会话虚拟滚动时也能跳到未渲染轮次。 */
+  const turnScroll = useRef<TurnScrollHandle | null>(null)
   /**
    * 输入框本身在滚动区下方、占流布局；只需给消息列留一点呼吸空隙，
    * 再叠上绝对定位的提问/计划/记忆浮层高度，避免末行被浮层挡住。
@@ -385,6 +389,20 @@ export function ChatPanel({
     window.dispatchEvent(new Event(COMPOSER_FOCUS_EVENT))
   }
 
+  // 长会话的查找先查数据索引，命中后滚到对应轮次再由 FindBar 在 DOM 里高亮。
+  const viewMessages = view?.messages
+  const viewRuns = view?.runs
+  const viewTools = view?.tools
+  const findVirtualized = viewMessages !== undefined && shouldVirtualizeMessages(viewMessages)
+  const findTurns = useMemo(
+    () =>
+      findVirtualized && findOpen ? buildFindTurns(viewMessages, viewRuns, viewTools) : undefined,
+    [findOpen, findVirtualized, viewMessages, viewRuns, viewTools],
+  )
+  const revealTurn = useCallback((turnId: string) => {
+    turnScroll.current?.scrollToTurn(turnId, 'auto')
+  }, [])
+
   // 没有选中的会话时由 App 显示新对话页，这里不再渲染占位内容。
   if (sessionId === undefined) return null
 
@@ -526,6 +544,8 @@ export function ChatPanel({
             revision={view}
             focusToken={findToken}
             onClose={closeFind}
+            turns={findTurns}
+            onRevealTurn={revealTurn}
           />
           <div className="relative flex min-h-0 flex-1 flex-col">
             {/* 滚动位置由 useStickToBottom 自己维护：关掉浏览器的滚动锚定，否则新内容插入会打断平滑滚动 */}
@@ -538,6 +558,8 @@ export function ChatPanel({
                 <MessageStream
                   key={view?.sessionId ?? 'empty'}
                   view={view}
+                  scroller={scroller}
+                  turnScrollRef={turnScroll}
                   onOpenChanges={(changeSetId) =>
                     openPanel('diff', changeSetId === undefined ? {} : { changeSetId })
                   }
@@ -565,7 +587,7 @@ export function ChatPanel({
                 )}
               </div>
             </div>
-            <TurnRail view={view} scroller={scroller} />
+            <TurnRail view={view} scroller={scroller} turnScroll={turnScroll} />
           </div>
           <div className="w-full shrink-0">
             <div className="relative mx-auto w-full max-w-[880px] px-5 pb-4 min-[1200px]:px-8">

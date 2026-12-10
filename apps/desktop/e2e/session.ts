@@ -183,8 +183,8 @@ export async function configureProvider(
 }
 
 const messageItems = (window: Page) =>
-  // 只取直接子项：工具时间线等嵌套列表不算消息
-  window.getByRole('list', { name: '消息' }).locator(':scope > li')
+  // 只取消息流自己的条目：工具时间线等嵌套列表不算消息。
+  window.getByRole('list', { name: '消息' }).locator('[data-stream-item]')
 
 /** 进行中（正在流式输出）的消息。 */
 export const liveMessage = (window: Page) =>
@@ -302,7 +302,7 @@ export async function recordLiveText(window: Page): Promise<() => Promise<string
     const seen = []
     globalThis.__cairnLiveText = seen
     new MutationObserver(() => {
-      for (const item of document.querySelectorAll('li[aria-busy="true"]')) {
+      for (const item of document.querySelectorAll('[data-stream-item][aria-busy="true"]')) {
         const text = item.querySelector('p')?.textContent ?? ''
         if (text !== '' && seen.at(-1) !== text) seen.push(text)
       }
