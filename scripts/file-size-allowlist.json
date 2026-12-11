@@ -29,12 +29,6 @@
       "lines": 1179,
       "reason": "按运行阶段（准备/模型调用/工具/收尾）拆分",
       "plan": "2026-12 (M11-06)"
-    },
-    {
-      "path": "apps/desktop/src/renderer/Composer.tsx",
-      "lines": 1150,
-      "reason": "提取输入框子组件与输入状态 hook",
-      "plan": "2026-12 (M11-06)"
     }
   ]
 }
