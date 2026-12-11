@@ -225,6 +225,8 @@ describe('MessageStream 虚拟滚动', () => {
     // 关闭查找后恢复卸载；用户手动点开组头时按需挂载该组。
     act(() => navigation.current?.releaseTurn?.())
     expect(queryByText('隐藏步骤说明-5-0')).toBeNull()
+    // 不存在的轮次：整列渲染时找不到元素就直接放弃，不抛错。
+    act(() => navigation.current?.revealTurn?.('missing'))
     const triggers = getAllByRole('button').filter((el) => el.hasAttribute('data-activity-group'))
     act(() => triggers[2]!.click())
     expect(queryByText('隐藏步骤说明-2-0')).toBeTruthy()

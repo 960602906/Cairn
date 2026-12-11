@@ -1,6 +1,6 @@
 /** 评测任务加载（M11-04）：读取 `fixtures/eval/<task-id>/task.json`。 */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import type { EvalTask } from './types.js'
 
 export const DEFAULT_TASKS_DIR = resolve(import.meta.dirname, '../../../../fixtures/eval')
@@ -38,7 +38,7 @@ export function loadTask(dir: string): EvalTask {
   const file = join(dir, 'task.json')
   const data = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>
   const id = typeof data.id === 'string' ? data.id : ''
-  if (id === '' || id !== dir.split('/').at(-1)) {
+  if (id === '' || id !== basename(dir)) {
     throw new Error(`${file}: id must match the directory name`)
   }
   const repoDir = join(dir, 'repo')

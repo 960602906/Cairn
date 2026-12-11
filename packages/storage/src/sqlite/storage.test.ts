@@ -215,6 +215,23 @@ describe('openSqliteStorage', () => {
     third.close()
   })
 
+  it('counts all persisted events across sessions', () => {
+    const storage = openSqliteStorage({ file, now: () => 1 })
+    expect(storage.events.count()).toBe(0)
+    storage.projects.create({ projectId: 'p1', name: 'Demo', path: '/work/demo' })
+    for (const sessionId of ['s1', 's2']) {
+      storage.sessions.create({
+        sessionId,
+        projectId: 'p1',
+        workspacePath: '/work/demo',
+        title: sessionId,
+      })
+    }
+    storage.events.append([userEvent('s1', 1), userEvent('s1', 2), userEvent('s2', 1)])
+    expect(storage.events.count()).toBe(3)
+    storage.close()
+  })
+
   it('backfills the message search index for databases written before it existed', () => {
     const first = openSqliteStorage({ file, now: () => 1 })
     first.projects.create({ projectId: 'p1', name: 'Demo', path: '/work/demo' })
