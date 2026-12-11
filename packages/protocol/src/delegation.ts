@@ -39,11 +39,23 @@ export type DelegationWorkspace = z.infer<typeof DelegationWorkspace>
 export const DelegationMergeReview = z.enum(['user', 'parent-then-user'])
 export type DelegationMergeReview = z.infer<typeof DelegationMergeReview>
 
+/** 0.2.0 以前写入 `provider_configs` / Agent 草稿的委派字段；读取时剥离，不当作未知字段拒绝。 */
+const DELEGATION_POLICY_LEGACY_KEYS = ['childBudgetShare'] as const
+
+const stripLegacyDelegationPolicyFields = (value: unknown): unknown => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return value
+  const record = value as Record<string, unknown>
+  if (!DELEGATION_POLICY_LEGACY_KEYS.some((key) => key in record)) return value
+  const next = { ...record }
+  for (const key of DELEGATION_POLICY_LEGACY_KEYS) delete next[key]
+  return next
+}
+
 /**
  * Agent 的委派策略（设计 §10.1）。省略时视为未启用；数值在运行时由
  * `resolveDelegationPolicy` 钳到全局硬上限。
  */
-export const DelegationPolicy = z
+const delegationPolicyShape = z
   .object({
     enabled: z.boolean(),
     /** 可以委派的 Agent 定义 id。 */
@@ -55,7 +67,18 @@ export const DelegationPolicy = z
     mergeReview: DelegationMergeReview,
   })
   .strict()
-export type DelegationPolicy = z.infer<typeof DelegationPolicy>
+
+export const DelegationPolicy = z.preprocess(
+  stripLegacyDelegationPolicyFields,
+  delegationPolicyShape,
+)
+export type DelegationPolicy = z.infer<typeof delegationPolicyShape>
+
+/** 团队模板对委派策略的部分覆盖；与 {@link DelegationPolicy} 一样剥离旧版字段。 */
+export const DelegationPolicyPartial = z.preprocess(
+  stripLegacyDelegationPolicyFields,
+  delegationPolicyShape.partial(),
+)
 
 /** 任务书（设计 §6.1）：父运行交给子运行的全部上下文。 */
 export const TaskBrief = z

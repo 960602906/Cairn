@@ -443,6 +443,21 @@ describe('团队模板命令（M7-09）', () => {
     expect(service.definitionForTeam('missing')).toBeUndefined()
   })
 
+  it('lists teams whose stored draft still has pre-0.2.0 childBudgetShare', () => {
+    const { storage, service } = setup()
+    const fields = draft({
+      delegation: {
+        maxChildrenPerTurn: 3,
+        childBudgetShare: 0.5,
+      } as never,
+    })
+    storage.teams.create({
+      teamId: 'user.legacy-delegation',
+      draft: { id: 'user.legacy-delegation', ...fields } as never,
+    })
+    expect(service.list({}).teams.map((team) => team.teamId)).toContain('user.legacy-delegation')
+  })
+
   it('列出时跳过空记录，并可以包含已归档模板', () => {
     const { storage, service } = setup()
     storage.teams.create({ teamId: 'empty' })
