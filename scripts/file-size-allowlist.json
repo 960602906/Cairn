@@ -19,12 +19,6 @@
       "plan": "2026-12 (M11-06)"
     },
     {
-      "path": "packages/storage/src/memory.ts",
-      "lines": 1388,
-      "reason": "按记忆条目、检索与导入导出拆分",
-      "plan": "2026-12 (M11-06)"
-    },
-    {
       "path": "packages/core/src/run-engine.ts",
       "lines": 1179,
       "reason": "按运行阶段（准备/模型调用/工具/收尾）拆分",
