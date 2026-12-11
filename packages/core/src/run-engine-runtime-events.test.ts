@@ -4,13 +4,19 @@ import {
   activeMs,
   endTurn,
   exceededLimit,
+  countToolResult,
   onRuntimeEvent,
   savePartial,
   shouldRetry,
+  shouldRetryOverflow,
   type RunEngineRuntimeContext,
 } from './run-engine-runtime-events.js'
 import { REPETITION_LOOP_CODE } from './repetition-loop.js'
-import { type RunEngineOptions, type TurnContext } from './run-engine-support.js'
+import {
+  CONTEXT_OVERFLOW_CODE,
+  type RunEngineOptions,
+  type TurnContext,
+} from './run-engine-support.js'
 
 function ctx(overrides: Partial<RunEngineRuntimeContext> = {}): RunEngineRuntimeContext {
   const limits: RunLimits = { maxStepsPerTurn: 2, maxTurnDurationMs: 1000 }
@@ -98,6 +104,43 @@ describe('run-engine-runtime-events', () => {
       expect.objectContaining({ durationMs: 1000 }),
     )
     expect(transition).toHaveBeenCalledWith('completed')
+  })
+
+  it('shouldRetry allows ordinary retryable failures', () => {
+    expect(
+      shouldRetry(ctx(), turn(), {
+        type: 'loop.ended',
+        outcome: 'failed',
+        retryable: true,
+        error: { code: 'network.timeout' },
+      }),
+    ).toBe(true)
+  })
+
+  it('shouldRetryOverflow triggers once for context overflow', () => {
+    const t = turn({ overflowRetries: 0 })
+    expect(
+      shouldRetryOverflow(ctx(), t, {
+        type: 'loop.ended',
+        outcome: 'failed',
+        error: { code: CONTEXT_OVERFLOW_CODE },
+      }),
+    ).toBe(true)
+    expect(
+      shouldRetryOverflow(ctx(), turn({ overflowRetries: 1 }), {
+        type: 'loop.ended',
+        outcome: 'failed',
+        error: { code: CONTEXT_OVERFLOW_CODE },
+      }),
+    ).toBe(false)
+  })
+
+  it('countToolResult resets or increments tool error streak', () => {
+    const t = turn({ toolErrors: 2 })
+    countToolResult(t, 'ok')
+    expect(t.toolErrors).toBe(0)
+    countToolResult(t, 'error')
+    expect(t.toolErrors).toBe(1)
   })
 
   it('shouldRetry rejects repetition-loop failures', () => {

@@ -4,6 +4,7 @@ import {
   isRepetitionLoopInText,
   sanitizeRepetitionLoopContent,
   sanitizeRepetitionLoopText,
+  textFromContentParts,
 } from './repetition-loop.js'
 
 describe('isRepetitionLoopErrorMessage', () => {
@@ -45,6 +46,18 @@ describe('sanitizeRepetitionLoopText', () => {
     const loop = 'Run the two fixed tests.'.repeat(40)
     expect(sanitizeRepetitionLoopText(loop)).toBe('')
     expect(sanitizeRepetitionLoopText('一次正常的回复')).toBe('一次正常的回复')
+  })
+})
+
+describe('textFromContentParts', () => {
+  it('concatenates text parts only', () => {
+    expect(
+      textFromContentParts([
+        { type: 'text', text: 'hello ' },
+        { type: 'image', blobRef: 'blob-1', mimeType: 'image/png' },
+        { type: 'text', text: 'world' },
+      ]),
+    ).toBe('hello world')
   })
 })
 
