@@ -222,4 +222,26 @@ describe('isStreamMessage', () => {
     expect(streamFilter(view.messages[0]!, view.runs, 'child')).toBe(true)
     expect(streamFilter(view.messages[2]!, view.runs, 'child')).toBe(false)
   })
+
+  it('hides child-run messages from the root stream when only delegations list the child', () => {
+    const runs = {
+      root: { runId: 'root', parentRunId: undefined },
+    }
+    const delegations = [{ childRunId: 'child', parentRunId: 'root' }]
+    expect(
+      streamFilter(
+        {
+          messageId: 'a',
+          role: 'assistant',
+          runId: 'child',
+          seq: 1,
+          content: [{ type: 'text', text: 'leak' }],
+          toolCalls: [],
+        } as never,
+        runs as never,
+        undefined,
+        delegations as never,
+      ),
+    ).toBe(false)
+  })
 })

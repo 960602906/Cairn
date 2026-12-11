@@ -5,7 +5,7 @@
  */
 import { useMemo } from 'react'
 import type { LiveMessageView, MessageView, SessionView } from '@cairn/core'
-import { liveMessagesForStream } from './delegation-stream.js'
+import { isRootStreamRun, liveMessagesForStream } from './delegation-stream.js'
 import { useEnteringIds } from './hooks.js'
 import {
   groupMessages,
@@ -20,23 +20,21 @@ export function useStreamData(view: SessionView | undefined, scopedRunId: string
   const viewMessages = view?.messages
   const viewRuns = view?.runs
   const viewRunOrder = view?.runOrder
+  const viewDelegations = view?.delegations
   const messages = useMemo<readonly MessageView[]>(
     () =>
       viewMessages
-        ?.filter((message) => isStreamMessage(message, viewRuns, scopedRunId))
+        ?.filter((message) => isStreamMessage(message, viewRuns, scopedRunId, viewDelegations))
         .map(normalizeAssistantThinkTags) ?? NO_MESSAGES,
-    [viewMessages, viewRuns, scopedRunId],
+    [viewMessages, viewRuns, scopedRunId, viewDelegations],
   )
   const groupedItems = useMemo(() => groupMessages(messages), [messages])
   const rootMessages = useMemo(
     () =>
       scopedRunId === undefined
-        ? messages.filter((message) => {
-            const run = viewRuns?.[message.runId]
-            return run === undefined || run.parentRunId === undefined
-          })
+        ? messages.filter((message) => isRootStreamRun(message.runId, viewRuns, viewDelegations))
         : messages,
-    [messages, viewRuns, scopedRunId],
+    [messages, viewRuns, viewDelegations, scopedRunId],
   )
   const turns = useMemo(() => {
     const numbers = new Map<string, number>()
@@ -62,8 +60,8 @@ export function useStreamData(view: SessionView | undefined, scopedRunId: string
   const live = useMemo(() => {
     if (viewLive === undefined || Object.keys(viewLive).length === 0) return NO_LIVE
     const sorted = Object.values(viewLive).sort((a, b) => a.startedAt - b.startedAt)
-    return liveMessagesForStream(sorted, scopedRunId)
-  }, [viewLive, scopedRunId])
+    return liveMessagesForStream(sorted, scopedRunId, viewRuns, viewDelegations)
+  }, [viewLive, scopedRunId, viewRuns, viewDelegations])
   const enteringIds = useEnteringIds(messages, live)
   return {
     viewMessages,

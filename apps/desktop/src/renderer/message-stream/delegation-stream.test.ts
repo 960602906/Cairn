@@ -3,6 +3,7 @@ import { createSessionView, type LiveMessageView, type SessionView } from '@cair
 import {
   approvalsAwaitingForStream,
   isDelegationStream,
+  isRootStreamRun,
   liveMessagesForStream,
   showMainSessionStreamChrome,
 } from './delegation-stream.js'
@@ -86,10 +87,25 @@ describe('delegation stream invariants', () => {
         reasoning: '',
       },
     ]
-    expect(liveMessagesForStream(live, undefined)).toBe(live)
+    expect(liveMessagesForStream(live, undefined, view.runs)).toEqual([live[0]])
     expect(liveMessagesForStream(live, 'r-child').map((item) => item.messageId)).toEqual([
       'l-child',
     ])
+    expect(
+      liveMessagesForStream(live, undefined, undefined, [
+        {
+          childRunId: 'r-child',
+          parentRunId: 'r-root',
+          agent: { id: 'a', version: 1 },
+          task: 't',
+          workspace: 'shared',
+          workspacePath: undefined,
+          turnId: 't-root',
+          createdAt: 1,
+          completed: undefined,
+        },
+      ]),
+    ).toEqual([live[0]])
     expect([...approvalsAwaitingForStream([{ toolCallId: 'tc-watch' }], view, 'r-child')]).toEqual(
       [],
     )
@@ -107,5 +123,12 @@ describe('delegation stream invariants', () => {
     expect(approvalsAwaitingForStream([], view, 'r-child').size).toBe(0)
     expect(approvalsAwaitingForStream(undefined, view, 'r-child').size).toBe(0)
     expect([...approvalsAwaitingForStream([{ toolCallId: 'nope' }], view, 'r-child')]).toEqual([])
+  })
+
+  it('treats a run as delegated when only delegations list it', () => {
+    expect(isRootStreamRun('orphan-child', {}, [{ childRunId: 'orphan-child' } as never])).toBe(
+      false,
+    )
+    expect(isRootStreamRun('orphan-child', {}, undefined)).toBe(true)
   })
 })
