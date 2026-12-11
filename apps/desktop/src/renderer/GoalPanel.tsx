@@ -134,21 +134,8 @@ const NO_USAGE: TokenUsage = { inputTokens: 0, outputTokens: 0 }
 
 const usageTotal = (usage: TokenUsage): number => usage.inputTokens + usage.outputTokens
 
-/**
- * 目标用量的展示文案：设了预算就显示「已用 / 上限」，否则只在用量大于 0 时显示已用量，
- * 避免给没有用量记录的目标凭空加一项。
- */
-function goalTokenText(
-  used: number,
-  maxTokens: number | undefined,
-  t: TFunction,
-): string | undefined {
-  if (maxTokens !== undefined) {
-    return t('goal.panel.tokensBudget', {
-      used: formatTokens(used),
-      max: formatTokens(maxTokens),
-    })
-  }
+/** 目标用量的展示文案：用量大于 0 时显示已用量，避免给没有用量记录的目标凭空加一项。 */
+function goalTokenText(used: number, t: TFunction): string | undefined {
   return used > 0 ? t('goal.panel.tokens', { tokens: formatTokens(used) }) : undefined
 }
 
@@ -183,7 +170,7 @@ function EndedGoalSummary({
   const ended = goal.lifecycle.find((item) => item.kind === 'ended')
   const detail = goalDetailText(goal.endDetail, t)
   const reason = reasonText(goal, t)
-  const tokenText = goalTokenText(ended?.tokens ?? usageTotal(usage), goal.limits.maxTokens, t)
+  const tokenText = goalTokenText(ended?.tokens ?? usageTotal(usage), t)
   return (
     <div>
       <section aria-label={t('goal.panel.label')} className="p-3">
@@ -218,7 +205,7 @@ function GoalHistoryItem({ goal, usage }: { readonly goal: GoalView; readonly us
   const [open, setOpen] = useState(false)
   const ended = goal.lifecycle.find((item) => item.kind === 'ended')
   const detail = goalDetailText(goal.endDetail, t)
-  const tokenText = goalTokenText(ended?.tokens ?? usageTotal(usage), goal.limits.maxTokens, t)
+  const tokenText = goalTokenText(ended?.tokens ?? usageTotal(usage), t)
   return (
     <li className="rounded-item bg-sunk">
       <button
@@ -310,7 +297,7 @@ function OpenGoal({
   const [draft, setDraft] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
   const elapsed = useGoalElapsed(goal)
-  const tokenText = goalTokenText(usageTotal(usage), goal.limits.maxTokens, t)
+  const tokenText = goalTokenText(usageTotal(usage), t)
   const busy = goalSessionBusy(status)
   const paused = goal.status === 'paused'
   const reason = reasonText(goal, t)
@@ -394,8 +381,8 @@ function OpenGoal({
           <p className="mt-1.5 whitespace-pre-wrap break-words text-ui text-fg">{goal.condition}</p>
         )}
         <GoalMeta>
-          {`${t('goal.panel.budget')} ${t('goal.panel.turns', { used: goal.turnIds.length, max: goal.limits.maxTurns })}`}
-          {`${t('goal.panel.duration')} ${formatGoalDuration(elapsed)} / ${formatGoalDuration(goal.limits.maxDurationMs)}`}
+          {t('goal.panel.turnsUsed', { used: goal.turnIds.length })}
+          {`${t('goal.panel.duration')} ${formatGoalDuration(elapsed)}`}
           {tokenText}
         </GoalMeta>
         {detail !== undefined && (

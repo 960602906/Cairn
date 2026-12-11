@@ -122,7 +122,6 @@ export function defaultDelegationPolicy(): DelegationPolicy {
     maxDepth: 1,
     maxChildrenPerTurn: 6,
     maxParallel: 3,
-    childBudgetShare: 0.5,
     defaultWorkspace: 'auto',
     mergeReview: 'user',
   }

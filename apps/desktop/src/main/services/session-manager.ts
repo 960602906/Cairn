@@ -50,8 +50,6 @@ import {
   type TranscriptLocale,
 } from '@cairn/core'
 import {
-  GOAL_MAX_DURATION_MS_DEFAULT,
-  GOAL_MAX_TURNS_DEFAULT,
   RpcError,
   type ActiveGoal,
   type ActivePlan,
@@ -167,16 +165,6 @@ export interface SessionManagerOptions {
   readonly summarize?: (sessionId: string, transcript: string) => Promise<string | undefined>
   /** 这个会话的压缩预算。省略时用一个很大的窗口，手动压缩仍会总结更早的轮次。 */
   readonly contextBudget?: (sessionId: string) => CompactionBudget
-  /**
-   * 恢复一个预算已耗尽的目标时做最终判定（ADR-0047）。由 `GoalService` 提供；
-   * 省略时直接结束为 `budget`，不会留下 active 但没有轮次的目标。
-   */
-  readonly finishGoalBudget?: (sessionId: string) => void | Promise<void>
-  /**
-   * 新建目标的默认预算（ADR-0047）：目前只有 token 上限来自设置。省略时只使用轮次与时长的
-   * 内置默认值。`goal.set` 显式给出的预算优先。
-   */
-  readonly goalDefaults?: () => { readonly maxTokens?: number }
   /** 会话被彻底删除：目标服务据此清空内存里的判定状态。 */
   readonly onSessionDeleted?: (sessionId: string) => void
   readonly createId?: () => string
@@ -608,7 +596,6 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     return {
       goalId: goal.goalId,
       condition: goal.condition,
-      limits: goal.limits,
       turn: goal.turnIds.length + 1,
     }
   }
@@ -1072,19 +1059,6 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     return usage.inputTokens + usage.outputTokens
   }
 
-  /** 已用完的预算项；都够用时返回 undefined。轮次优先于时长，时长优先于 token。 */
-  const budgetDetail = (
-    view: SessionView,
-    goal: GoalView,
-  ): 'turns' | 'duration' | 'tokens' | undefined => {
-    if (goal.turnIds.length >= goal.limits.maxTurns) return 'turns'
-    if (elapsedMs(goal) >= goal.limits.maxDurationMs) return 'duration'
-    if (goal.limits.maxTokens !== undefined && goalTokens(view, goal) >= goal.limits.maxTokens) {
-      return 'tokens'
-    }
-    return undefined
-  }
-
   /** 暂停仍活动的目标；已暂停 / 已结束的不重复写（幂等）。 */
   function pauseActiveGoal(
     sessionId: string,
@@ -1173,18 +1147,12 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         throw new RpcError(SessionErrorCode.GoalPlanPending, { sessionId })
       }
       const goalId = createId()
-      const maxTokens = params.maxTokens ?? options.goalDefaults?.().maxTokens
-      const limits = {
-        maxTurns: params.maxTurns ?? GOAL_MAX_TURNS_DEFAULT,
-        maxDurationMs: params.maxDurationMs ?? GOAL_MAX_DURATION_MS_DEFAULT,
-        ...(maxTokens !== undefined ? { maxTokens } : {}),
-      }
       // 检查与开始第一轮之间不放 await：goal.created 一定先于 turn.started 落库。
       events.publish([
         {
           ...header(sessionId, sessionId),
           type: 'goal.created',
-          payload: { goalId, condition, limits },
+          payload: { goalId, condition },
         },
       ])
       try {
@@ -1238,24 +1206,11 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
           payload: { goalId: goal.goalId },
         },
       ])
-      // 预算已耗尽：先写 resumed，再在锁外做最终判定（不启动新轮）。
-      const detail = budgetDetail(view, goal)
-      if (detail !== undefined) {
-        return {
-          kind: 'budget' as const,
-          goalId: goal.goalId,
-          detail,
-          turns: goal.turnIds.length,
-          durationMs: elapsedMs(goal),
-          tokens: goalTokens(view, goal),
-        }
-      }
       const started = promptGoal(sessionId, {
         goalId: goal.goalId,
         text: buildGoalContinuation({
           condition: goal.condition,
           turn: goal.turnIds.length + 1,
-          maxTurns: goal.limits.maxTurns,
           resumed: true,
         }),
       })
@@ -1265,28 +1220,6 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       }
       return { kind: 'started' as const, messageId: started.messageId }
     })
-    if (outcome.kind === 'budget') {
-      const finish = options.finishGoalBudget
-      if (finish !== undefined) {
-        void Promise.resolve(finish(sessionId)).catch(onError)
-      } else {
-        events.publish([
-          {
-            ...header(sessionId, sessionId),
-            type: 'goal.ended',
-            payload: {
-              goalId: outcome.goalId,
-              reason: 'budget',
-              detail: outcome.detail,
-              turns: outcome.turns,
-              durationMs: outcome.durationMs,
-              tokens: outcome.tokens,
-            },
-          },
-        ])
-      }
-      return {}
-    }
     return outcome.kind === 'started' ? { messageId: outcome.messageId } : {}
   }
 

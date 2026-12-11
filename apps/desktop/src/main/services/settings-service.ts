@@ -134,11 +134,6 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
     return parsed.success && modelIn(providers, parsed.data) ? parsed.data : undefined
   }
 
-  const storedGoalTokenBudget = (): number | undefined => {
-    const parsed = Settings.shape.goalTokenBudget.safeParse(stored['goalTokenBudget'])
-    return parsed.success ? parsed.data : undefined
-  }
-
   const storedMode = (): PermissionMode | undefined => {
     const parsed = PermissionMode.safeParse(stored['permissionMode'])
     return parsed.success ? parsed.data : undefined
@@ -200,7 +195,6 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
     const providers = storage.providers.list()
     const defaultModel = storedDefaultModel(providers)
     const goalJudgeModel = storedGoalJudgeModel(providers)
-    const goalTokenBudget = storedGoalTokenBudget()
     const permissionMode = storedMode()
     const instructions = storedInstructions()
     const theme = storedTheme()
@@ -215,7 +209,6 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       providers,
       ...(defaultModel ? { defaultModel } : {}),
       ...(goalJudgeModel ? { goalJudgeModel } : {}),
-      ...(goalTokenBudget !== undefined ? { goalTokenBudget } : {}),
       ...(permissionMode ? { permissionMode } : {}),
       ...(instructions ? { instructions } : {}),
       ...(theme ? { theme } : {}),
@@ -261,13 +254,12 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       // ADR-0058 的外部终端已移除；旧设置文件里的字段在下次写入时清理。
       delete next['externalTerminal']
       delete next['externalTerminalCommand']
+      // 目标预算已移除；旧设置文件里的字段在下次写入时清理。
+      delete next['goalTokenBudget']
       if (patch.locale !== undefined) next['locale'] = patch.locale
       if (patch.defaultModel !== undefined) next['defaultModel'] = patch.defaultModel ?? undefined
       if (patch.goalJudgeModel !== undefined) {
         next['goalJudgeModel'] = patch.goalJudgeModel ?? undefined
-      }
-      if (patch.goalTokenBudget !== undefined) {
-        next['goalTokenBudget'] = patch.goalTokenBudget ?? undefined
       }
       if (patch.permissionMode !== undefined) next['permissionMode'] = patch.permissionMode
       if (patch.theme !== undefined) next['theme'] = patch.theme

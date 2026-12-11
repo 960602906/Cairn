@@ -774,12 +774,7 @@ const sessions = createSessionManager({
   resolveTeam: (teamId) => teams.resolveTeam(teamId),
   resolveTeamAgent: (teamId) => teams.definitionForTeam(teamId),
   models: { defaultModel: () => settings.get().defaultModel, has: settings.hasModel },
-  goalDefaults: () => {
-    const maxTokens = settings.get().goalTokenBudget
-    return maxTokens !== undefined ? { maxTokens } : {}
-  },
   isLocked: (sessionId) => changes.isReverting(sessionId) || checkpoints.isRestoring(sessionId),
-  finishGoalBudget: (sessionId) => goals?.finishBudget(sessionId),
   onSessionDeleted: (sessionId) => {
     goals?.forget(sessionId)
     artifacts.removeSessionArtifacts(sessionId)

@@ -1,7 +1,6 @@
 import type { RunLimits } from '@cairn/protocol'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  computeChildLimits,
   FakeRuntime,
   RunEngineErrorCode,
   RunSupervisorErrorCode,
@@ -1003,71 +1002,5 @@ describe('RunSupervisor：按运行创建上下文（M4-01）', () => {
     const run = await supervisor.createRun(init)
     expect(run.runId).toBe('r-empty')
     expect(events[0]).toMatchObject({ type: 'run.created', payload: { limits: {} } })
-  })
-})
-
-describe('computeChildLimits', () => {
-  it('取子 Agent、任务书与父剩余预算 × share 的最小值', () => {
-    expect(
-      computeChildLimits({
-        childAgentLimits: { maxStepsPerTurn: 5, maxTokensPerTurn: 5000 },
-        taskLimits: { maxStepsPerTurn: 3, maxTurnDurationMs: 10_000 },
-        parentRemainingLimits: {
-          maxStepsPerTurn: 10,
-          maxTokensPerTurn: 10_000,
-          maxTurnDurationMs: 60_000,
-        },
-        childBudgetShare: 0.5,
-      }),
-    ).toEqual({
-      maxStepsPerTurn: 3,
-      maxTokensPerTurn: 5000,
-      maxTurnDurationMs: 10_000,
-    })
-  })
-
-  it('share 默认 1，越界钳到 [0, 1]', () => {
-    expect(
-      computeChildLimits({ parentRemainingLimits: { maxStepsPerTurn: 4 }, childBudgetShare: 2 }),
-    ).toEqual({ maxStepsPerTurn: 4 })
-    expect(
-      computeChildLimits({ parentRemainingLimits: { maxStepsPerTurn: 4 }, childBudgetShare: -1 }),
-    ).toEqual({ maxStepsPerTurn: 1 })
-    expect(computeChildLimits({ parentRemainingLimits: { maxStepsPerTurn: 4 } })).toEqual({
-      maxStepsPerTurn: 4,
-    })
-  })
-
-  it('空输入返回空限额', () => {
-    expect(computeChildLimits({})).toEqual({})
-  })
-
-  it('连续工具失败优先取子 Agent，其次任务书', () => {
-    expect(
-      computeChildLimits({
-        childAgentLimits: { maxConsecutiveToolErrors: 2 },
-        taskLimits: { maxConsecutiveToolErrors: 9 },
-      }),
-    ).toEqual({ maxConsecutiveToolErrors: 2 })
-    expect(computeChildLimits({ taskLimits: { maxConsecutiveToolErrors: 9 } })).toEqual({
-      maxConsecutiveToolErrors: 9,
-    })
-  })
-
-  it('费用上限取三者最小值', () => {
-    expect(
-      computeChildLimits({
-        childAgentLimits: { maxCostPerTurn: 2 },
-        taskLimits: { maxCostPerTurn: 5 },
-        parentRemainingLimits: { maxCostPerTurn: 8 },
-        childBudgetShare: 0.5,
-      }),
-    ).toEqual({ maxCostPerTurn: 2 })
-  })
-
-  it('步数与 token 最低不低于 1', () => {
-    expect(
-      computeChildLimits({ parentRemainingLimits: { maxStepsPerTurn: 0, maxTokensPerTurn: 0 } }),
-    ).toEqual({ maxStepsPerTurn: 1, maxTokensPerTurn: 1 })
   })
 })

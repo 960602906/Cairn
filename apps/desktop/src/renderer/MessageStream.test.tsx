@@ -751,7 +751,6 @@ describe('MessageStream 渲染', () => {
           task: '定位 divide',
           workspace: 'shared',
           workspacePath: '/w',
-          budget: undefined,
           turnId: 't1',
           createdAt: 1,
           completed: {
@@ -822,7 +821,6 @@ describe('MessageStream 渲染', () => {
           task: '补测试',
           workspace: 'isolated',
           workspacePath: '/w',
-          budget: undefined,
           turnId: 't1',
           createdAt: 1,
           completed: undefined,
@@ -1479,7 +1477,6 @@ describe('MessageStream Agent 标记', () => {
           task: '定位 M10-02 接线点',
           workspace: 'shared',
           workspacePath: '/w',
-          budget: undefined,
           turnId: 't1',
           createdAt: 1,
           completed: undefined,
@@ -2222,7 +2219,6 @@ describe('MessageStream 多步骤归组的细节', () => {
           task: '补测试',
           workspace: 'isolated',
           workspacePath: '/w',
-          budget: undefined,
           turnId: 't1',
           createdAt: 1,
           completed: undefined,
@@ -3198,9 +3194,8 @@ describe('编辑重发与重新生成（ADR-0046）', () => {
 })
 
 describe('目标续轮与结束卡（ADR-0047）', () => {
-  const goalLimits = { maxTurns: 20, maxDurationMs: 3_600_000 }
   const goalModel = { providerId: 'fake', modelId: 'judge' }
-  const goalBase = (goalBudget: typeof goalLimits & { maxTokens?: number } = goalLimits) => [
+  const goalBase = () => [
     ev(1, 'session.created', {
       projectId: 'p1',
       projectPath: '/w',
@@ -3208,7 +3203,7 @@ describe('目标续轮与结束卡（ADR-0047）', () => {
       title: 'x',
     }),
     ev(2, 'run.created', { agent: { id: 'a', version: 1 }, model, mode: 'interactive', limits }),
-    ev(3, 'goal.created', { goalId: 'g1', condition: '测试全部通过', limits: goalBudget }),
+    ev(3, 'goal.created', { goalId: 'g1', condition: '测试全部通过' }),
     ev(4, 'message.user', { messageId: 'u1', content: text('测试全部通过') }),
   ]
 
@@ -3376,7 +3371,7 @@ describe('目标续轮与结束卡（ADR-0047）', () => {
 
   it('结果卡优先用结束事件记下的 token，回退后不回退数字', () => {
     const stream = reduceSessionEvents(createSessionView('s1'), [
-      ...goalBase({ maxTurns: 20, maxDurationMs: 3_600_000, maxTokens: 32_000 }),
+      ...goalBase(),
       ev(5, 'turn.started', {}),
       ev(6, 'turn.completed', { durationMs: 10 }),
       // 没有 usage.reported（相当于轮次用量因回退被清掉），结束事件仍记着结束时的 16k。
@@ -3390,12 +3385,12 @@ describe('目标续轮与结束卡（ADR-0047）', () => {
       }),
     ])
     renderGoal(stream)
-    expect(screen.getByText('已用 16k / 32k tokens')).toBeTruthy()
+    expect(screen.getByText('已用 16k tokens')).toBeTruthy()
   })
 
-  it('在结果卡里显示 token 预算的已用量与上限', () => {
+  it('在结果卡里显示 token 用量与旧版预算结束说明', () => {
     const stream = reduceSessionEvents(createSessionView('s1'), [
-      ...goalBase({ maxTurns: 20, maxDurationMs: 3_600_000, maxTokens: 32_000 }),
+      ...goalBase(),
       ev(5, 'turn.started', {}),
       ev(6, 'usage.reported', { model, usage: { inputTokens: 12_000, outputTokens: 3_000 } }),
       ev(7, 'usage.reported', {
@@ -3413,7 +3408,7 @@ describe('目标续轮与结束卡（ADR-0047）', () => {
       }),
     ])
     renderGoal(stream)
-    expect(screen.getByText('已用 16k / 32k tokens')).toBeTruthy()
+    expect(screen.getByText('已用 16k tokens')).toBeTruthy()
     expect(screen.getByText('已用完 token 预算。')).toBeTruthy()
   })
 

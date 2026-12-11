@@ -121,7 +121,6 @@ function pollutedView(): SessionView {
         task: '检查信息架构',
         workspace: 'shared',
         workspacePath: '/w',
-        budget: { maxStepsPerTurn: 10 },
         turnId: 't-root',
         createdAt: 2,
         completed: {

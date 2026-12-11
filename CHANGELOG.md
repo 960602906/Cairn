@@ -12,6 +12,8 @@
 
 ### Changed
 
+- 目标与委派不再设预算：目标没有轮次、活动时长或 token 上限，目标轮也不设步数、token、时长或成本限额；委派不再接受任务书预算，子运行也不应用自身 Agent 的运行限额。移除设置里的「目标 token 预算」、Agent 委派策略的「子任务预算比例」与相关事件字段；旧事件仍可回放。
+  Goals and delegations are no longer budgeted: goals have no turn, active-time or token cap, and goal turns ignore step, token, duration and cost limits; delegation no longer accepts task-brief budgets, and child runs ignore their agent's run limits. Removed the goal token budget setting, the child budget share in agent delegation policy, and the related event fields; existing events still replay.
 - 长会话打开改为投影快照：主进程在轮次结束后缓存会话视图，重新打开或重启恢复时从最近的快照继续归约，只补发快照之后的事件；事件日志仍是唯一事实来源，快照版本不匹配、损坏或编辑/重新生成/删除本轮后会自动丢弃并回退全量归约。
   Long sessions now open from projection snapshots: after a turn finishes, the main process caches the session view and later opens or restarts resume from the latest snapshot, reducing only the events after it. The event log remains the source of truth; mismatched versions, corrupted snapshots, and edited/regenerated/deleted turns automatically discard the cache and fall back to a full reduction.
 - 长对话改为按轮次虚拟滚动：只渲染视口附近的轮次，2000 轮会话的消息列表节点数从约 51.7 万降到千级，滚动不再出现长任务；流式输出仍会自动跟随到底，上滚后出现「回到底部」。左侧对话导航与 `⌘F` / `Ctrl+F` 查找改为基于会话数据定位，可直接跳到未渲染的轮次并高亮，展开/收起活动组后高度会重新测量。虚拟滚动阈值以上的会话才启用，短会话保持整列渲染。

@@ -115,13 +115,12 @@ export function reduceWorkflow(view: SessionView, event: PersistedEvent): Sessio
       )
 
     case 'goal.created': {
-      const { goalId, condition, limits } = event.payload
+      const { goalId, condition } = event.payload
       if (view.goals[goalId] !== undefined || openGoal(view) !== undefined) return undefined
       const goal: GoalView = {
         goalId,
         condition,
         conditionUpdates: [{ seq: event.seq, condition }],
-        limits,
         status: 'active',
         seq: event.seq,
         createdAt: event.ts,

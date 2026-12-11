@@ -4,7 +4,7 @@
  * 这里只定义数据形状与上限；校验与执行在 `@cairn/core` 的 `delegation`。
  */
 import { z } from 'zod'
-import { Id, RunLimits } from './common.js'
+import { Id } from './common.js'
 
 /** 全局委派深度硬上限（设计 §10.3）：任何策略都不能超过它。 */
 export const DELEGATION_MAX_DEPTH = 3
@@ -17,7 +17,6 @@ export const DELEGATION_MAX_PARALLEL = 8
 export const DELEGATION_DEFAULT_MAX_DEPTH = 1
 export const DELEGATION_DEFAULT_MAX_CHILDREN_PER_TURN = 6
 export const DELEGATION_DEFAULT_MAX_PARALLEL = 3
-export const DELEGATION_DEFAULT_CHILD_BUDGET_SHARE = 0.5
 
 /** 任务书各字段的长度上限，避免把父运行上下文挤进子运行。 */
 export const DELEGATE_TASK_MAX_CHARS = 1_000
@@ -52,7 +51,6 @@ export const DelegationPolicy = z
     maxDepth: z.number().int().min(0).max(DELEGATION_MAX_DEPTH),
     maxChildrenPerTurn: z.number().int().min(1).max(DELEGATION_MAX_CHILDREN_PER_TURN),
     maxParallel: z.number().int().min(1).max(DELEGATION_MAX_PARALLEL),
-    childBudgetShare: z.number().min(0).max(1),
     defaultWorkspace: DelegationWorkspace,
     mergeReview: DelegationMergeReview,
   })
@@ -75,8 +73,6 @@ export const TaskBrief = z
     deliverable: z.string().min(1).max(TASK_BRIEF_DELIVERABLE_MAX_CHARS),
     /** 目标 Agent 定义了 `outputSchema` 时由调用方自动带入。 */
     outputSchema: z.record(z.string(), z.unknown()).optional(),
-    /** 父运行希望的预算；不能超过可分配额度，运行时取最小值。 */
-    budget: RunLimits.partial().optional(),
   })
   .strict()
 export type TaskBrief = z.infer<typeof TaskBrief>

@@ -121,7 +121,6 @@ test('并行子运行的委派卡片与子 Agent 对话', async ({ launch, userD
         maxDepth: 1,
         maxChildrenPerTurn: 2,
         maxParallel: 2,
-        childBudgetShare: 0.5,
         defaultWorkspace: 'shared',
         mergeReview: 'user',
       },

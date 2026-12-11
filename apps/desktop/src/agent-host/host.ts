@@ -113,6 +113,7 @@ import {
   type PermissionRule,
   type RpcChannel,
   type RpcEndpoint,
+  type RunLimits,
   type SandboxCapability,
   type SandboxExecution,
   type SandboxPolicy,
@@ -366,6 +367,17 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
   let activePlan: ActivePlan | undefined
   /** 当前目标（ADR-0047），只用于逐轮系统提示词；引导不改变它。 */
   let activeGoal: ActiveGoal | undefined
+  /** 宿主初始化时的运行限额；目标期间清空，目标结束 / 计划轮时恢复。 */
+  let baseLimits: RunLimits | undefined
+  let goalLimitsApplied = false
+  /** 目标与委派都不设运行限额：清空所有字段，而不是只在默认值上放宽。 */
+  const UNLIMITED_RUN_LIMITS: Partial<RunLimits> = {
+    maxStepsPerTurn: undefined,
+    maxTokensPerTurn: undefined,
+    maxTurnDurationMs: undefined,
+    maxCostPerTurn: undefined,
+    maxConsecutiveToolErrors: undefined,
+  }
   /** 本会话未关闭的待办列表（ADR-0038）：内存镜像 + 自动进度。下一次 `host.prompt` 用主进程的投影覆盖。 */
   const taskLists = createTaskListProgress({
     run: () => run,
@@ -450,9 +462,25 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
     return run
   }
 
+  /** 目标轮不设步数 / token / 时长 / 成本 / 连续工具错误上限；恢复时用宿主初始限额。 */
+  const applyGoalLimits = (): void => {
+    if (activeGoal !== undefined) {
+      if (!goalLimitsApplied) {
+        requireRun().updateLimits(UNLIMITED_RUN_LIMITS)
+        goalLimitsApplied = true
+      }
+      return
+    }
+    if (goalLimitsApplied) {
+      if (baseLimits !== undefined) requireRun().updateLimits(baseLimits)
+      goalLimitsApplied = false
+    }
+  }
+
   endpoint.handle('host.init', async (init) => {
     if (initializing || run) throw new RpcError(AgentHostErrorCode.AlreadyInitialized)
     initializing = true
+    baseLimits = init.limits
     if (init.permissionMode) permissionMode = init.permissionMode
     if (init.permissionRules) permissionRules = init.permissionRules
     /**
@@ -1039,7 +1067,8 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       return {
         runtime: child.runtime,
         model: child.model,
-        limits: definition.limits,
+        // 委派不设运行限额：子运行沿用任务本身，不再继承自身 Agent 的步数 / token / 时长 / 成本上限。
+        limits: {},
         systemPrompt,
         prepareTurn: async () => {
           const [memory, agentsMd] = await Promise.all([
@@ -1129,12 +1158,9 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
         input: DelegateInput,
         resolvedTarget?: DelegatedTarget,
       ) {
-        const remaining = parent.remainingLimits
         // P1-8：在第一次 await 之前同步占位——名额的检查与占用一步完成，同一模型步里并行执行的
         // 多个委派（delegate 并行调用、流水线的并发波）不再都以「计数为 0」通过校验。
-        const validation = owner.reserve(input, {
-          ...(remaining ? { parentRemaining: remaining } : {}),
-        })
+        const validation = owner.reserve(input)
         if (!validation.ok) {
           const problem = validation.issues.find((entry) => entry.severity === 'error')
           if (problem) {
@@ -1245,7 +1271,6 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
             input,
             childRunId,
             workspace: workspaceMode,
-            parentRemaining: remaining ?? {},
             systemPrompt: context.systemPrompt ?? '',
             onChildCreated: (created) => (childHandleRef.current = created),
             ...(isolatedRunId !== undefined
@@ -1901,7 +1926,6 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
                   goal: {
                     condition: activeGoal.condition,
                     turn: activeGoal.turn,
-                    maxTurns: activeGoal.limits.maxTurns,
                   },
                 }
               : {}),
@@ -2006,6 +2030,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
     activePlan = isPlan ? undefined : input.plan
     // 目标只随新的一轮更新；计划轮与暂停的目标由主进程不传，宿主自然清空。
     activeGoal = isPlan ? undefined : input.goal
+    applyGoalLimits()
     // 计划轮是只读调查，不携带待办列表（工具也不可见）。
     taskLists.replace(isPlan ? [] : [...(input.taskLists ?? [])])
     // 一轮结束才 resolve；结果以事件回传，这里不等待。计划模式的只读拦截维持到这一轮结束。

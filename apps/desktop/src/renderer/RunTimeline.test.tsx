@@ -150,7 +150,6 @@ describe('RunTimeline', () => {
           task: '检查登录流程',
           workspace: 'isolated',
           workspacePath: undefined,
-          budget: undefined,
           turnId: 't1',
           createdAt: 1,
           completed: {

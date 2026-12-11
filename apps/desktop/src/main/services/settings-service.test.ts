@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { GOAL_MAX_TOKENS_LIMIT, RpcError } from '@cairn/protocol'
+import { RpcError } from '@cairn/protocol'
 import { createMemoryStorage } from '@cairn/storage'
 import { createSettingsService } from './settings-service.js'
 
@@ -569,26 +569,6 @@ describe('model settings', () => {
       writeFileSync(file, JSON.stringify({ goalJudgeModel }))
       const reopened = createSettingsService({ storage, file, systemLocales: () => ['zh-CN'] })
       expect(reopened.get()).not.toHaveProperty('goalJudgeModel')
-    }
-  })
-
-  it('saves the goal token budget and ignores invalid stored values', () => {
-    const { storage, settings } = setup()
-    expect(settings.get()).not.toHaveProperty('goalTokenBudget')
-    expect(settings.update({ goalTokenBudget: 2_000_000 })).toMatchObject({
-      goalTokenBudget: 2_000_000,
-    })
-    expect(read()).toEqual({ goalTokenBudget: 2_000_000 })
-    const reopened = createSettingsService({ storage, file, systemLocales: () => ['zh-CN'] })
-    expect(reopened.get().goalTokenBudget).toBe(2_000_000)
-
-    expect(reopened.update({ goalTokenBudget: null })).not.toHaveProperty('goalTokenBudget')
-    expect(read()).toEqual({})
-
-    for (const goalTokenBudget of ['2M', 0, -1, 1.5, GOAL_MAX_TOKENS_LIMIT + 1]) {
-      writeFileSync(file, JSON.stringify({ goalTokenBudget }))
-      const invalid = createSettingsService({ storage, file, systemLocales: () => ['zh-CN'] })
-      expect(invalid.get()).not.toHaveProperty('goalTokenBudget')
     }
   })
 

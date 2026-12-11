@@ -1,6 +1,5 @@
 import { z } from 'zod'
 import { ErrorInfo, Id, ModelRef, Timestamp } from '../../common.js'
-import { GOAL_MAX_TOKENS_LIMIT } from '../../goal.js'
 import { INSTRUCTIONS_MAX_LENGTH } from '../../limits.js'
 import { PermissionMode, PermissionRule } from '../../permissions.js'
 import {
@@ -48,7 +47,6 @@ export type Theme = z.infer<typeof Theme>
  * - `providers`：模型提供方配置（M1-04a），不含 Key；
  * - `defaultModel`：新会话默认使用的模型，指向 `providers` 中的某个模型；没有设置时不出现。
  * - `goalJudgeModel`：目标模式判定使用的模型（ADR-0047）；没有设置时不出现，跟随会话模型。
- * - `goalTokenBudget`：新建目标的累计 token 上限（ADR-0047）；没有设置时不出现，不设 token 预算。
  * - `permissionMode`：权限模式（M1-10c，架构 §10.3），即使用哪组预设规则；没有设置时不出现，按“完全访问”。
  * - `instructions`：用户的自定义说明（M1-13b，架构 §13），加入每个会话的系统提示词；没有设置时不出现。
  * - `theme`：界面主题（M2-01）；没有设置时不出现，按“跟随系统”。
@@ -72,11 +70,6 @@ export const Settings = z.object({
    * 设置后执行轮与续轮仍使用会话模型，只有判定补全换模型。
    */
   goalJudgeModel: ModelRef.optional(),
-  /**
-   * 新建目标的累计 token 上限（输入 + 输出，含判定补全与委派子运行）。没有设置时不出现，不设
-   * token 预算；改动只影响之后新建的目标，已有目标保留创建时的预算。
-   */
-  goalTokenBudget: z.number().int().min(1).max(GOAL_MAX_TOKENS_LIMIT).optional(),
   permissionMode: PermissionMode.optional(),
   instructions: z.string().min(1).max(INSTRUCTIONS_MAX_LENGTH).optional(),
   theme: Theme.optional(),
@@ -142,8 +135,6 @@ export const SettingsPatch = z.object({
   defaultModel: ModelRef.nullable().optional(),
   /** null 清除，回到跟随会话模型。 */
   goalJudgeModel: ModelRef.nullable().optional(),
-  /** null 清除，新建目标不再受 token 预算约束。 */
-  goalTokenBudget: z.number().int().min(1).max(GOAL_MAX_TOKENS_LIMIT).nullable().optional(),
   permissionMode: PermissionMode.optional(),
   /** 空字符串或 null 清除自定义说明。 */
   instructions: z.string().max(INSTRUCTIONS_MAX_LENGTH).nullable().optional(),

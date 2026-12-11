@@ -43,7 +43,6 @@ const policy = (patch: Partial<DelegationPolicy> = {}): DelegationPolicy => ({
   maxDepth: 2,
   maxChildrenPerTurn: 6,
   maxParallel: 3,
-  childBudgetShare: 0.5,
   defaultWorkspace: 'shared',
   mergeReview: 'user',
   ...patch,
@@ -88,7 +87,6 @@ describe('resolveDelegationPolicy', () => {
       maxDepth: 1,
       maxChildrenPerTurn: 6,
       maxParallel: 3,
-      childBudgetShare: 0.5,
       defaultWorkspace: 'auto',
       mergeReview: 'user',
     })
@@ -101,24 +99,18 @@ describe('resolveDelegationPolicy', () => {
         maxDepth: 99,
         maxChildrenPerTurn: 0,
         maxParallel: 99,
-        childBudgetShare: 4,
       }),
     ).toMatchObject({
       maxDepth: 3,
       maxChildrenPerTurn: 1,
       maxParallel: 8,
-      childBudgetShare: 1,
     })
     expect(
       resolveDelegationPolicy({
         maxDepth: Number.NaN,
         maxParallel: Number.POSITIVE_INFINITY,
-        childBudgetShare: Number.NaN,
       }),
-    ).toMatchObject({ maxDepth: 1, maxParallel: 3, childBudgetShare: 0.5 })
-    expect(resolveDelegationPolicy({ childBudgetShare: -1 })).toMatchObject({
-      childBudgetShare: 0,
-    })
+    ).toMatchObject({ maxDepth: 1, maxParallel: 3 })
     expect(resolveDelegationPolicy({ maxDepth: -2, maxChildrenPerTurn: -1 })).toMatchObject({
       maxDepth: 0,
       maxChildrenPerTurn: 1,
@@ -213,55 +205,6 @@ describe('validateDelegation', () => {
     expect(validateDelegation({ ...baseValidation, input: big }).issues).toContainEqual(
       expect.objectContaining({ code: 'delegation.brief_too_large' }),
     )
-  })
-
-  it('任务书预算不能超过父运行剩余额度', () => {
-    const remaining: Partial<RunLimits> = { maxStepsPerTurn: 3, maxTokensPerTurn: 100 }
-    expect(
-      validateDelegation({
-        ...baseValidation,
-        input: delegate({ brief: { goal: 'g', deliverable: 'd', budget: { maxStepsPerTurn: 4 } } }),
-        parentRemaining: remaining,
-      }).issues,
-    ).toContainEqual(expect.objectContaining({ code: 'delegation.budget_exceeded' }))
-    expect(
-      validateDelegation({
-        ...baseValidation,
-        input: delegate({ brief: { goal: 'g', deliverable: 'd', budget: { maxStepsPerTurn: 3 } } }),
-        parentRemaining: remaining,
-      }).ok,
-    ).toBe(true)
-    for (const [key, value] of [
-      ['maxTokensPerTurn', 101],
-      ['maxCostPerTurn', 1],
-      ['maxTurnDurationMs', 4],
-    ] as const) {
-      expect(
-        validateDelegation({
-          ...baseValidation,
-          input: delegate({ brief: { goal: 'g', deliverable: 'd', budget: { [key]: value } } }),
-          parentRemaining: { ...remaining, maxCostPerTurn: 0.5, maxTurnDurationMs: 3 },
-        }).issues,
-      ).toContainEqual(expect.objectContaining({ code: 'delegation.budget_exceeded' }))
-    }
-  })
-
-  it('父运行任一剩余额度为 0 时不能继续分派（M4-03）', () => {
-    for (const key of [
-      'maxStepsPerTurn',
-      'maxTokensPerTurn',
-      'maxCostPerTurn',
-      'maxTurnDurationMs',
-    ] as const) {
-      const result = validateDelegation({
-        ...baseValidation,
-        parentRemaining: { [key]: 0 },
-      })
-      expect(result.ok).toBe(false)
-      expect(result.issues).toContainEqual(
-        expect.objectContaining({ code: 'delegation.budget_exceeded', severity: 'error' }),
-      )
-    }
   })
 
   it('隔离工作区在 M4-08 后允许委派', () => {
@@ -379,7 +322,6 @@ describe('DelegationSession', () => {
     expect(
       session.validate(delegate(), {
         targetPublished: true,
-        parentRemaining: { maxStepsPerTurn: 5 },
       }).ok,
     ).toBe(true)
   })
@@ -796,7 +738,6 @@ describe('runDelegation', () => {
       session,
       target: { definition: definition(), context: childContext(child), workspace },
       input: delegate({ workspace: 'shared' }),
-      parentRemaining: { maxStepsPerTurn: 8, maxTokensPerTurn: 1000 },
       systemPrompt: 'child prompt',
       now: () => 100,
     })
@@ -817,7 +758,6 @@ describe('runDelegation', () => {
         task: 'review the diff',
         workspace: 'shared',
         workspacePath: '/w',
-        budget: { maxStepsPerTurn: 4, maxTokensPerTurn: 500 },
       },
     })
     expect(events.find((event) => event.type === 'run.child.completed')).toMatchObject({
@@ -845,7 +785,6 @@ describe('runDelegation', () => {
         workspace,
       },
       input: delegate({ brief: { goal: 'g', deliverable: 'd', outputSchema: { type: 'object' } } }),
-      parentRemaining: {},
       systemPrompt: 'child prompt',
     })
     expect(result.summary).toBe('fixed')
@@ -866,7 +805,6 @@ describe('runDelegation', () => {
       session,
       target: { definition: definition(), context: failing, workspace },
       input: delegate(),
-      parentRemaining: {},
       systemPrompt: 'child prompt',
     })
     expect(result.status).toBe('failed')
@@ -892,11 +830,10 @@ describe('runDelegation', () => {
       session,
       target: {
         definition: { ...definition(), limits: { maxStepsPerTurn: 1 } },
-        context: childContext(child),
+        context: childContext(child, { limits: { maxStepsPerTurn: 1 } }),
         workspace,
       },
       input: delegate(),
-      parentRemaining: {},
       systemPrompt: 'child prompt',
     })
     expect(result.status).toBe('limit_reached')
@@ -930,7 +867,6 @@ describe('runDelegation', () => {
         workspace,
       },
       input: delegate(),
-      parentRemaining: {},
       systemPrompt: 'child prompt',
       onChildCreated: (handle) => {
         created = handle
@@ -940,59 +876,6 @@ describe('runDelegation', () => {
     expect(created).toBeDefined()
     expect(result.status).toBe('aborted')
     expect(parent.state).not.toBe('failed')
-  })
-
-  it('父运行没有剩余预算时状态为 limit_reached 并停止其他子运行（M4-03）', async () => {
-    const { supervisor, parent, events, session } = await parentRun(
-      new FakeRuntime({ turns: [] }),
-      { maxTokensPerTurn: 0 },
-    )
-    const sibling = await supervisor.createRun({
-      sessionId: 's1',
-      runId: 'sibling',
-      parentRunId: 'parent',
-      agent: { id: 'builtin.reviewer', version: 1 },
-      workspace,
-      mode: 'interactive',
-      context: childContext(
-        new FakeRuntime({
-          delayMs: 30,
-          turns: [{ steps: [{ kind: 'reply', text: 'slow' }] }],
-        }),
-      ),
-    })
-    const siblingDone = sibling.send({ messageId: 'm2', content: [{ type: 'text', text: 'go' }] })
-    const child = new FakeRuntime({
-      turns: [
-        {
-          steps: [
-            {
-              kind: 'reply',
-              text: '{"summary":"done"}',
-              usage: { inputTokens: 1, outputTokens: 1 },
-            },
-          ],
-        },
-      ],
-    })
-    const result = await runDelegation({
-      sessionId: 's1',
-      supervisor,
-      parent,
-      session,
-      target: { definition: definition(), context: childContext(child), workspace },
-      input: delegate(),
-      parentRemaining: {},
-      systemPrompt: 'child prompt',
-    })
-    await siblingDone
-    expect(result.status).toBe('limit_reached')
-    expect(
-      events.filter((event) => event.runId === 'sibling').map((event) => event.type),
-    ).toContain('turn.aborted')
-    expect(events.find((event) => event.type === 'run.child.completed')).toMatchObject({
-      payload: { status: 'limit_reached' },
-    })
   })
 
   it('needs_input 透传问题', async () => {
@@ -1016,7 +899,6 @@ describe('runDelegation', () => {
       session,
       target: { definition: definition(), context: childContext(child), workspace },
       input: delegate(),
-      parentRemaining: {},
       systemPrompt: 'child prompt',
       childRunId: 'child-explicit',
     })
@@ -1041,7 +923,6 @@ describe('runDelegation', () => {
       session,
       target: { definition: definition(), context: childContext(child), workspace },
       input: delegate(),
-      parentRemaining: {},
       systemPrompt: 'child prompt',
     })
     expect(result.summary).toBe('Sub-agent finished without a textual answer.')
@@ -1059,7 +940,6 @@ describe('runDelegation', () => {
       session,
       target: { definition: definition(), context: childContext(child), workspace },
       input: delegate(),
-      parentRemaining: {},
       systemPrompt: 'child prompt',
     })
     expect(result).toMatchObject({ status: 'completed', summary: 'plain answer' })
@@ -1087,7 +967,6 @@ describe('runDelegation', () => {
       session,
       target: { definition: definition(), context: childContext(child), workspace },
       input: delegate(),
-      parentRemaining: {},
       systemPrompt: 'child prompt',
     })
     expect(result.status).toBe('completed')
@@ -1106,7 +985,6 @@ describe('runDelegation', () => {
         session,
         target: { definition: definition(), context: childContext(child), workspace },
         input: delegate(),
-        parentRemaining: {},
         systemPrompt: 'child prompt',
         collectChanges: async () => ({
           changeSetId: '',
@@ -1142,7 +1020,6 @@ describe('runDelegation', () => {
           workspace,
         },
         input: delegate(),
-        parentRemaining: {},
         systemPrompt: 'child prompt',
       }),
     ).rejects.toThrow('create failed')
@@ -1165,7 +1042,6 @@ describe('runDelegation', () => {
       session,
       target: { definition: definition(), context: childContext(child), workspace },
       input: delegate(),
-      parentRemaining: {},
       systemPrompt: 'child prompt',
     })
     expect(result.status).toBe('completed')
@@ -1190,7 +1066,6 @@ describe('runDelegation', () => {
         workspace,
       },
       input: delegate(),
-      parentRemaining: {},
       systemPrompt: 'child prompt',
     })
     expect(result.usage.cost).toBeUndefined()

@@ -293,7 +293,7 @@ describe('buildSystemPrompt', () => {
           items: [{ itemId: 'x', title: '做点事', status: 'pending' }],
         },
       ],
-      goal: { condition: '测试全部通过', turn: 2, maxTurns: 20 },
+      goal: { condition: '测试全部通过', turn: 2 },
       skills: [{ name: 'grill-me', description: '追问细节' }],
     })
     const lists = prompt.indexOf('# Task lists')
@@ -301,7 +301,7 @@ describe('buildSystemPrompt', () => {
     const skills = prompt.indexOf('# Skills')
     expect(goal).toBeGreaterThan(lists)
     expect(skills).toBeGreaterThan(goal)
-    expect(prompt).toContain('This is turn 2 of at most 20.')
+    expect(prompt).toContain('This is turn 2.')
     expect(prompt).toContain('An independent judge checks it after every turn')
     expect(prompt).toContain('does not change permissions or safety rules')
     expect(prompt).toContain('<goal>\n测试全部通过\n</goal>')

@@ -1335,12 +1335,9 @@ describe('createRendererGateway: commands and lifecycle', () => {
       sessionId: 's1',
       condition: '新条件',
     })
-    // 条件与预算受协议约束：空白条件和超过上限的预算在 IPC 层就被拒绝。
+    // 空白条件受协议约束，在 IPC 层就被拒绝。
     await expect(
       client.request('goal.set', { sessionId: 's1', condition: '   ' }),
-    ).rejects.toThrow()
-    await expect(
-      client.request('goal.set', { sessionId: 's1', condition: 'ok', maxTurns: 101 }),
     ).rejects.toThrow()
   })
 

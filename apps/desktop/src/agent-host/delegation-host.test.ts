@@ -100,7 +100,6 @@ const delegation = {
   maxDepth: 1,
   maxChildrenPerTurn: 2,
   maxParallel: 1,
-  childBudgetShare: 0.5,
   defaultWorkspace: 'shared' as const,
   mergeReview: 'user' as const,
 }
@@ -412,9 +411,12 @@ describe('host delegation (M4-02)', () => {
         workspacePath: '/work',
       },
     })
-    expect(
-      h.events.find((event) => event.type === 'run.created' && event.runId !== 'r1'),
-    ).toMatchObject({ parentRunId: 'r1' })
+    const childCreated = h.events.find(
+      (event) => event.type === 'run.created' && event.runId !== 'r1',
+    )
+    expect(childCreated).toMatchObject({ parentRunId: 'r1' })
+    // 委派子运行不继承自身 Agent 的运行限额。
+    expect((childCreated?.payload as { limits?: unknown } | undefined)?.limits).toEqual({})
     expect(toolCompletedText(h.events)).toContain('looks good')
     expect(h.createdRuntimes).toEqual(['fake-1', 'reviewer'])
     // 工具说明列出了可委派目标

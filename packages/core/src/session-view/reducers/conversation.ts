@@ -172,7 +172,6 @@ export function reduceConversation(
         task: event.payload.task,
         workspace: event.payload.workspace,
         workspacePath: event.payload.workspacePath,
-        budget: event.payload.budget,
         turnId: event.turnId,
         createdAt: event.ts,
         completed: undefined,

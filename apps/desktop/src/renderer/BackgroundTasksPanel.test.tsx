@@ -41,7 +41,6 @@ const delegation: DelegationView = {
   task: '检查登录流程',
   workspace: 'shared',
   workspacePath: undefined,
-  budget: undefined,
   turnId: undefined,
   createdAt: 1_000,
   completed: undefined,

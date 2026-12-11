@@ -466,23 +466,6 @@ export function DelegationSection({
               />
             </label>
             <label className="block">
-              <span className="mb-1 block text-ui text-fg2">{t('delegation.budgetShare')}</span>
-              <input
-                type="number"
-                min="0"
-                max="100"
-                className={inputClass}
-                value={Math.round(policy.childBudgetShare * 100)}
-                onChange={(e) =>
-                  change({
-                    childBudgetShare:
-                      number(e.target.value, Math.round(policy.childBudgetShare * 100), 0, 100) /
-                      100,
-                  })
-                }
-              />
-            </label>
-            <label className="block">
               <span className="mb-1 block text-ui text-fg2">{t('delegation.workspace')}</span>
               <select
                 aria-label={t('delegation.workspace')}

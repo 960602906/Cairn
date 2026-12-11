@@ -177,7 +177,7 @@ test('目标模式：重启后目标暂停', async ({ launch, userData }) => {
   )
 })
 
-test('目标模式：预算耗尽后结束', async ({ launch, userData }) => {
+test('目标模式：没有预算，判定未达成后继续自动续轮', async ({ launch, userData }) => {
   test.setTimeout(120_000)
   const mock = await startMockModel({
     reply: '还在做。',
@@ -189,44 +189,16 @@ test('目标模式：预算耗尽后结束', async ({ launch, userData }) => {
     const { window } = await launch()
     await configure(window, mock.baseUrl)
     const sessionId = await createSession(window, projectDir(userData), '目标')
-    // v1 界面只用默认预算，这里直接用 IPC 设 maxTurns=1 触发预算耗尽。
-    await rpc(window, 'goal.set', { sessionId, condition: '测试全部通过', maxTurns: 1 })
-
-    const card = endedCard(window)
-    await expect(card).toBeVisible({ timeout: 30_000 })
-    await expect(card).toContainText('预算耗尽')
-  } finally {
-    await mock.close()
-  }
-})
-
-test('目标模式：token 预算耗尽后结束', async ({ launch, userData }) => {
-  test.setTimeout(120_000)
-  const mock = await startMockModel({
-    reply: '还在做。',
-    replyByPrompt: {
-      '# Goal evaluation': '{"verdict":"not_met","reason":"还没做完"}',
-    },
-  })
-  try {
-    const { window } = await launch()
-    await configure(window, mock.baseUrl)
-    const sessionId = await createSession(window, projectDir(userData), '目标')
-    // 设置给新目标的 token 上限很小；一轮执行加判定的用量就会超过它。
-    await rpc(window, 'settings.update', { goalTokenBudget: 1 })
     await rpc(window, 'goal.set', { sessionId, condition: '测试全部通过' })
 
-    const card = endedCard(window)
-    await expect(card).toBeVisible({ timeout: 30_000 })
-    await expect(card).toContainText('预算耗尽')
-    await expect(card).toContainText('已用完 token 预算')
+    // 没有轮次、时长或 token 预算：判定未达成后应继续自动续轮，而不是结束。
+    await expect(window.getByText(/The goal is not yet met/).first()).toBeVisible({
+      timeout: 30_000,
+    })
+    await expect(endedCard(window)).toHaveCount(0)
 
-    // 结束卡本身已经显示用量；打开面板确认面板里也有同一行（窄窗口下是模态 dialog）。
-    await expect(card.getByText(/已用 \d+ \/ 1 tokens/)).toBeVisible()
-    await card.getByRole('button', { name: '查看目标' }).click()
-    await expect(
-      window.getByRole('dialog', { name: '会话信息' }).getByText(/已用 \d+ \/ 1 tokens/),
-    ).toBeVisible()
+    await rpc(window, 'goal.clear', { sessionId })
+    await expect(endedCard(window)).toHaveCount(0)
   } finally {
     await mock.close()
   }

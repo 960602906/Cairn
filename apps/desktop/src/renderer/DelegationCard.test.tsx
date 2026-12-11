@@ -141,7 +141,6 @@ function view(): SessionView {
         task: '检查登录流程',
         workspace: 'shared',
         workspacePath: undefined,
-        budget: limits,
         turnId: 't1',
         createdAt: 1,
         completed: undefined,

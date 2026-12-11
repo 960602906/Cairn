@@ -53,7 +53,6 @@ function baseView(childRunId = 'child-1'): SessionView {
         task: '梳理项目架构与主要模块',
         workspace: 'shared',
         workspacePath: undefined,
-        budget: undefined,
         turnId: 't1',
         createdAt: 1,
         completed: undefined,

@@ -19,7 +19,6 @@ const policy = {
   maxDepth: 1,
   maxChildrenPerTurn: 6,
   maxParallel: 3,
-  childBudgetShare: 0.5,
   defaultWorkspace: 'shared' as const,
   mergeReview: 'user' as const,
 }
@@ -57,7 +56,6 @@ describe('TaskBrief', () => {
         constraints: ['no writes'],
         deliverable: 'd',
         outputSchema: { type: 'object' },
-        budget: { maxStepsPerTurn: 3 },
       }).success,
     ).toBe(true)
     expect(TaskBrief.safeParse({ goal: '', deliverable: 'd' }).success).toBe(false)

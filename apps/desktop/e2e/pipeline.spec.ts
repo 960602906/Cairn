@@ -114,7 +114,6 @@ test('阶段失败后跳过依赖它的阶段，已完成结果保留', async ({
         maxDepth: 1,
         maxChildrenPerTurn: 6,
         maxParallel: 2,
-        childBudgetShare: 0.5,
         defaultWorkspace: 'shared',
         mergeReview: 'user',
       },

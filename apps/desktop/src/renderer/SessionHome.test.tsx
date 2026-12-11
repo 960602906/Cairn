@@ -252,7 +252,6 @@ describe('SessionHome', () => {
         task: `任务 ${index}`,
         workspace: undefined,
         workspacePath: undefined,
-        budget: undefined,
         turnId: undefined,
         createdAt: index,
         completed: undefined,

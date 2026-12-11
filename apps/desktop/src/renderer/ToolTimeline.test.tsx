@@ -695,7 +695,6 @@ describe('ToolStep：计划工具', () => {
                     task: 'Read the tree',
                     workspace: 'shared',
                     workspacePath: undefined,
-                    budget: undefined,
                     turnId: undefined,
                     createdAt: 1,
                     completed: undefined,

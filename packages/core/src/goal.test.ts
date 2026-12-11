@@ -11,7 +11,6 @@ import { createSessionView, reduceSessionEvents, type GoalView } from './session
 const SID = 's1'
 const RUN = 'r1'
 const model = { providerId: 'fake', modelId: 'fake-1' }
-const limits = { maxTurns: 20, maxDurationMs: 7_200_000 }
 const text = (t: string) => [{ type: 'text' as const, text: t }]
 
 interface Header {
@@ -54,7 +53,7 @@ function reducedGoal(events: readonly EventEnvelope[]): GoalView {
 /** 一个最小的目标：创建 → 用户消息 → 一轮开始。 */
 function goalStart(ev: ReturnType<typeof stream>) {
   return [
-    ev('goal.created', { goalId: 'g1', condition: '测试全部通过', limits }),
+    ev('goal.created', { goalId: 'g1', condition: '测试全部通过' }),
     ev('message.user', { messageId: 'm1', content: text('修好测试') }),
     ev('turn.started', {}, { turnId: 't1' }),
   ]
@@ -107,7 +106,7 @@ describe('buildGoalEvidence', () => {
     })
     expect(evidence.text.startsWith(GOAL_EVIDENCE_FIRST_LINE)).toBe(true)
     expect(evidence.text).toContain('测试全部通过')
-    expect(evidence.text).toContain('This is turn 1 of 20')
+    expect(evidence.text).toContain('This is turn 1.')
     expect(evidence.text).toContain('user message m1')
     expect(evidence.text).toContain('tool tc1 run_command')
     expect(evidence.text).toContain('exit 0')
@@ -123,7 +122,7 @@ describe('buildGoalEvidence', () => {
   it('marks an uninterrupted goal continuation as continued', () => {
     const ev = stream()
     const events = [
-      ev('goal.created', { goalId: 'g1', condition: '测试全部通过', limits }),
+      ev('goal.created', { goalId: 'g1', condition: '测试全部通过' }),
       ev('message.user', { messageId: 'm0', content: text('修好测试') }),
       ev('turn.started', {}, { turnId: 't1' }),
       ev('turn.completed', { durationMs: 10 }, { turnId: 't1' }),
@@ -145,7 +144,7 @@ describe('buildGoalEvidence', () => {
   it('counts a user steer as participation and a failed turn as no progress', () => {
     const ev = stream()
     const events = [
-      ev('goal.created', { goalId: 'g1', condition: '测试全部通过', limits }),
+      ev('goal.created', { goalId: 'g1', condition: '测试全部通过' }),
       ev('message.user', { messageId: 'm0', content: text('修好测试') }),
       ev('turn.started', {}, { turnId: 't1' }),
       ev('turn.completed', { durationMs: 10 }, { turnId: 't1' }),
@@ -293,7 +292,7 @@ describe('buildGoalEvidence', () => {
   it('truncates old items first while keeping the current turn', () => {
     const ev = stream()
     const events: EventEnvelope[] = [
-      ev('goal.created', { goalId: 'g1', condition: '测试全部通过', limits }),
+      ev('goal.created', { goalId: 'g1', condition: '测试全部通过' }),
       ev('message.user', { messageId: 'm0', content: text('修好测试') }),
       ev('turn.started', {}, { turnId: 't1' }),
     ]
@@ -471,7 +470,7 @@ describe('buildGoalEvidence', () => {
   it('labels failed, aborted and limit-reached turns', () => {
     const ev = stream()
     const events = [
-      ev('goal.created', { goalId: 'g1', condition: '测试全部通过', limits }),
+      ev('goal.created', { goalId: 'g1', condition: '测试全部通过' }),
       ev('message.user', { messageId: 'm0', content: text('修好测试') }),
       ev('turn.started', {}, { turnId: 't1' }),
       ev('turn.failed', { error: { code: 'provider.error' }, retryable: false }, { turnId: 't1' }),
@@ -501,14 +500,14 @@ describe('buildGoalEvidence', () => {
     expect(build('t3').text).toContain('turn limit reached: maxStepsPerTurn')
     expect(build('t4').text).toContain('turn completed')
     expect(build('t4').continued).toBe(true)
-    expect(build('t5').text).toContain('This is turn 5 of 20')
+    expect(build('t5').text).toContain('This is turn 5.')
     expect(build('t5').continued).toBe(false)
   })
 
   it('includes earlier verdicts and drops the verdict of the judged turn', () => {
     const ev = stream()
     const events = [
-      ev('goal.created', { goalId: 'g1', condition: '测试全部通过', limits }),
+      ev('goal.created', { goalId: 'g1', condition: '测试全部通过' }),
       ev('message.user', { messageId: 'm0', content: text('修好测试') }),
       ev('turn.started', {}, { turnId: 't1' }),
       ev('turn.completed', { durationMs: 10 }, { turnId: 't1' }),
@@ -536,7 +535,7 @@ describe('buildGoalEvidence', () => {
       turnId: 't2',
       now: 9_000,
     })
-    expect(second.text).toContain('This is turn 2 of 20')
+    expect(second.text).toContain('This is turn 2.')
     expect(second.text).toContain('previous verdict judge:1 not_met: 还缺测试')
     expect(second.refs.map((ref) => ref.ref)).toContain('judge:1')
   })
@@ -629,7 +628,7 @@ describe('buildGoalEvidence', () => {
   it('drops child turn events and an orphan child summary', () => {
     const ev = stream()
     const events = [
-      ev('goal.created', { goalId: 'g1', condition: '测试全部通过', limits }),
+      ev('goal.created', { goalId: 'g1', condition: '测试全部通过' }),
       // 不属于任何根轮次的子运行摘要：无 parentRunId，但 seq 落在轮次区间之外。
       ev('run.child.completed', { childRunId: 'orphan', status: 'completed' }),
       ev('message.user', { messageId: 'm1', content: text('修好测试') }),
@@ -696,7 +695,7 @@ describe('buildGoalEvidence', () => {
       turnId: 'missing',
       now: 9_000,
     })
-    expect(evidence.text).toContain('This is turn ? of 20')
+    expect(evidence.text).toContain('This is turn ?.')
     expect(evidence.text).toContain('file src/a.ts modify')
     expect(evidence.refs.map((ref) => ref.ref)).toContain('file:src/a.ts')
   })
@@ -777,7 +776,6 @@ describe('buildGoalContinuation', () => {
       condition: '测试全部通过',
       reason: '还没有运行测试',
       turn: 2,
-      maxTurns: 20,
     })
     expect(message).toContain('The goal is not yet met.')
     expect(message).toContain('Goal (abbreviated): 测试全部通过')
@@ -789,7 +787,6 @@ describe('buildGoalContinuation', () => {
     const message = buildGoalContinuation({
       condition: 'x'.repeat(1_000),
       turn: 2,
-      maxTurns: 20,
       resumed: true,
     })
     expect(message).toContain('The goal was paused before it could be evaluated.')
@@ -802,7 +799,6 @@ describe('buildGoalContinuation', () => {
       condition: '测试通过',
       reason: '上一轮还没有跑测试',
       turn: 3,
-      maxTurns: 20,
       resumed: true,
     })
     expect(message).toContain('The goal was paused. Continue working toward it.')
@@ -814,7 +810,6 @@ describe('buildGoalContinuation', () => {
       condition: '测试通过',
       reason: 'y'.repeat(1_200),
       turn: 2,
-      maxTurns: 20,
     })
     expect(message).toContain('[truncated]')
     expect(message).not.toContain('y'.repeat(985))

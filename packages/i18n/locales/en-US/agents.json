@@ -67,7 +67,6 @@
   "delegation.maxDepth": "Maximum depth",
   "delegation.maxChildren": "Maximum children per turn",
   "delegation.maxParallel": "Maximum parallel children",
-  "delegation.budgetShare": "Child budget share",
   "delegation.workspace": "Default workspace",
   "delegation.workspace.auto": "Decided by target agent",
   "delegation.workspace.shared": "Shared workspace",
