@@ -86,3 +86,40 @@ CAIRN_PERF=1 CAIRN_IDLE_IPC_SECONDS=60 pnpm exec playwright test -c e2e/playwrig
 
 e2e 度量（启动、长会话、空闲 IPC）当前只写入测试附件与日志，不拦截；M11-02 完成后再把
 §2 的目标设为拦截。
+
+## 5. M11-02 实施后复测（2026-12-11）
+
+代码版本：`b7a2ac01` 之后（虚拟滚动与投影快照已合入）。机器：Linux cloud agent VM，Node 24.22.3。
+
+### 5.1 `pnpm test:perf`（`CAIRN_PERF=1`）
+
+| 指标 | 本次中位数 (linux) | M11-01 对照 (linux) | 目标 | 结论 |
+|---|---:|---:|---:|---|
+| `session-view.reduce-long-session` | **7809.0 ms** | 7129.0 ms | ≤ 200 ms（有快照） | 未达标；Vitest 仍做全量归约，快照未参与本测试 |
+| `session.list`（500 会话） | **90.2 ms** | 121.2 ms | ≤ 100 ms | 达标 |
+| 读长会话全部事件 | **208.3 ms** | 203.4 ms | — | 与基线接近 |
+| 读长会话尾部 | **2.7 ms** | 2.5 ms | — | 达标 |
+
+命令：`CAIRN_PERF=1 pnpm test:perf`（输出见 `test-results/perf/*.json`）。
+
+### 5.2 `long-session-perf.spec.ts`（`CAIRN_PERF=1`）
+
+在 `apps/desktop` 目录先 `pnpm build`（Linux 需 `packages/shell/native/linux-sandbox/build.sh`），
+再执行：
+
+```bash
+cd apps/desktop
+CAIRN_PERF=1 pnpm exec playwright test -c e2e/playwright.config.ts long-session-perf.spec.ts
+```
+
+Playwright 附件 JSON（单次运行）：
+
+| 字段 | 实测 | 目标 | 结论 |
+|---|---:|---:|---|
+| `firstScreenMs` | **31055** | ≤ 800 ms | 未达标 |
+| `readyMs` | 6436 | — | — |
+| `renderedTurns` | **7** | — | 虚拟滚动生效（不再渲染 2000 轮） |
+| `domNodes` | **6811** | ≤ 5000 | 略超目标（由原 517127 大幅下降） |
+| `maxLongTaskMs` / `totalLongTaskMs` | **0** / **0** | 单个 ≤ 100 ms，总计 ≤ 1 s | 本次滚动采样未捕获 long task（与 M11-01 的 14 个 long task 不同）；需在 macOS 或更长滚动路径上再验证 |
+
+**小结**：渲染侧 DOM 与虚拟滚动已明显改善；打开首屏仍受主进程读事件 + 归约 + 首屏投影影响，§3 的「打开 ≤ 800 ms」与「主进程 ≤ 200 ms」尚未在 e2e / 单测中同时达标。

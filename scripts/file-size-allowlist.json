@@ -17,12 +17,6 @@
       "lines": 1505,
       "reason": "拆路径与存储初始化、服务装配、IPC 注册、窗口创建",
       "plan": "2026-12 (M11-06)"
-    },
-    {
-      "path": "packages/core/src/run-engine.ts",
-      "lines": 1179,
-      "reason": "按运行阶段（准备/模型调用/工具/收尾）拆分",
-      "plan": "2026-12 (M11-06)"
     }
   ]
 }

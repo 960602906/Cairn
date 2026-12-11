@@ -48,39 +48,44 @@ import type {
   TokenUsage,
   UnsequencedEvent,
 } from '@cairn/protocol'
-import {
-  isSessionBrief,
-  placeSessionBrief,
-  sessionBriefMessage,
-  SESSION_BRIEF_PREFIX,
-} from './brief.js'
-import {
-  SUMMARY_PREFIX,
-  compactionEventPayload,
-  compactConversation,
-  estimateOverhead,
-} from './compaction.js'
+import { isSessionBrief } from './brief.js'
+import { compactionEventPayload, compactConversation } from './compaction.js'
 import { acceptsInput, canTransition, isActiveRunState } from './run-state.js'
 import { TOOL_RESULT_NOTICE } from './system-prompt.js'
-import { extractThinkContent } from './think-tags.js'
-import type { ToolCallObserver, ToolOutcome } from './tool-pipeline.js'
 import { billedTokens, estimateCost } from './usage.js'
 import type {
   AbortSignalLike,
-  RuntimeEvent,
   RuntimeSession,
   RuntimeToolCall,
   RuntimeToolResult,
   RuntimeToolSpec,
 } from './runtime.js'
 import {
-  CONTEXT_OVERFLOW_CODE,
+  beforeModelCall,
+  modelCallBudget,
+  prepareHistoryWithBrief,
+  remember,
+  type RunEngineModelPrepContext,
+} from './run-engine-model-prep.js'
+import {
+  activeMs,
+  endTurn,
+  exceededLimit,
+  onRuntimeEvent,
+  type RunEngineRuntimeContext,
+} from './run-engine-runtime-events.js'
+import {
+  beforeToolCall,
+  createAwaitingApproval,
+  executeToolCall,
+  toolCallRejected,
+  type ToolingApprovalState,
+} from './run-engine-tooling.js'
+import {
   DEFAULT_RETRY_POLICY,
-  noTools,
   retryDelay,
   RunEngineError,
   RunEngineErrorCode,
-  toOutcome,
   type RunEngineOptions,
   type TurnContext,
   timers,
@@ -121,6 +126,8 @@ export class RunEngine {
   #turnDone: Promise<void> | undefined
   #limits: RunLimits
   #lastCompaction: EventPayload<'context.compacted'> | undefined
+  readonly #toolingApproval: ToolingApprovalState = { approvalsPending: 0 }
+  readonly #awaitingApproval: (waiting: boolean) => void
 
   private constructor(options: RunEngineOptions) {
     this.#o = options
@@ -129,7 +136,6 @@ export class RunEngine {
     this.#now = options.now ?? (() => Date.now())
     let counter = 0
     this.#createId = options.createId ?? (() => `${options.runId}-${++counter}`)
-    // 恢复时若记录的是运行中状态（上次未正常结束），按中断处理（Runtime §13.2）。
     const restored = options.restore?.state ?? 'idle'
     this.#state = isActiveRunState(restored) || restored === 'aborting' ? 'interrupted' : restored
     const base = options.systemPrompt ?? ''
@@ -149,9 +155,9 @@ export class RunEngine {
         }
       } else if (message.role === 'user' && message.turnId) this.#userTurnIds.push(message.turnId)
     }
+    this.#awaitingApproval = createAwaitingApproval(this.#runtimeCtx(), this.#toolingApproval)
   }
 
-  /** 创建运行时会话；新运行发出 `run.created`。 */
   static async create(options: RunEngineOptions): Promise<RunEngine> {
     const engine = new RunEngine(options)
     await engine.#init()
@@ -177,7 +183,7 @@ export class RunEngine {
         toolCallRejected: (call, error) => this.#toolCallRejected(call, error),
       },
     })
-    this.#session.onEvent((event) => this.#onRuntimeEvent(event))
+    this.#session.onEvent((event) => onRuntimeEvent(this.#runtimeCtx(), event))
     if (!o.restore) {
       this.#emit('run.created', {
         agent: o.agent,
@@ -188,10 +194,6 @@ export class RunEngine {
     }
   }
 
-  /**
-   * 运行一轮：以用户消息开始，到完成、中止、失败或达到限额结束后 resolve。
-   * `messageId` 是主进程已落库的 `message.user` 的 id。
-   */
   async prompt(input: { messageId: string; content: readonly ContentPart[] }): Promise<void> {
     if (this.#state === 'disposed') throw new RunEngineError(RunEngineErrorCode.Disposed)
     if (!acceptsInput(this.#state) || this.#turn) throw new RunEngineError(RunEngineErrorCode.Busy)
@@ -236,8 +238,7 @@ export class RunEngine {
       try {
         await this.#turnCheckpoint()
         if (turn.abortReason) {
-          // 创建检查点期间被停止：不再调用模型
-          this.#endTurn(turn, { type: 'loop.ended', outcome: 'aborted' })
+          endTurn(this.#runtimeCtx(), turn, { type: 'loop.ended', outcome: 'aborted' })
         } else {
           this.#userTurnIds.push(turn.turnId)
           await session.prompt({
@@ -251,15 +252,18 @@ export class RunEngine {
       } catch {
         // 运行时或工具钩子抛出异常：在下面按内部错误结束本轮
       }
-      // 运行时异常或没有发出 loop.ended：以内部错误结束本轮，不让运行停在运行中状态
-      this.#endTurn(turn, { type: 'loop.ended', outcome: 'failed' }, RunEngineErrorCode.Internal)
+      endTurn(
+        this.#runtimeCtx(),
+        turn,
+        { type: 'loop.ended', outcome: 'failed' },
+        RunEngineErrorCode.Internal,
+      )
       this.#turn = undefined
     }
     this.#turnDone = run()
     await this.#turnDone
   }
 
-  /** 运行时以可重试的失败结束循环后：退避等待，再从失败处继续，直到不再需要重试。 */
   async #retryLoop(turn: TurnContext): Promise<void> {
     const session = this.#session!
     const policy = this.#o.retry ?? DEFAULT_RETRY_POLICY
@@ -268,13 +272,11 @@ export class RunEngine {
       turn.retryPending = undefined
       if (turn.abortReason) break
       if (turn.overflowPending) {
-        // 上下文溢出：不占用普通重试次数，先强制压缩一次，再从失败处继续。
         turn.overflowPending = false
         this.#forceCompact = true
         try {
           await session.retry!()
         } finally {
-          // 重试在模型调用前就抛错时，不要把这个标记泄漏到下一轮。
           this.#forceCompact = false
         }
         continue
@@ -296,13 +298,11 @@ export class RunEngine {
       if (turn.abortReason || this.#o.signal.aborted) break
       await session.retry!()
     }
-    // 循环结束前被停止（等待中或刚失败时）：本轮以中止结束
     if (!turn.ended && (turn.abortReason || this.#o.signal.aborted)) {
-      this.#endTurn(turn, { type: 'loop.ended', outcome: 'aborted' })
+      endTurn(this.#runtimeCtx(), turn, { type: 'loop.ended', outcome: 'aborted' })
     }
   }
 
-  /** 等待 `ms` 毫秒；停止或会话级中止时提前结束。 */
   #backoff(turn: TurnContext, ms: number): Promise<void> {
     const signal = this.#o.signal
     if (signal.aborted) return Promise.resolve()
@@ -317,34 +317,6 @@ export class RunEngine {
       signal.addEventListener('abort', wake)
       turn.wake = wake
     })
-  }
-
-  /** 这次失败是否重试：可重试、运行时支持、未停止、未达到限额、次数未用完。 */
-  #shouldRetry(turn: TurnContext, event: Extract<RuntimeEvent, { type: 'loop.ended' }>): boolean {
-    const policy = this.#o.retry ?? DEFAULT_RETRY_POLICY
-    return (
-      event.outcome === 'failed' &&
-      event.retryable === true &&
-      this.#session?.retry !== undefined &&
-      !turn.abortReason &&
-      !turn.limitHit &&
-      turn.retries < policy.maxRetries
-    )
-  }
-
-  /** 上下文溢出是否自动压缩重试：每轮一次，不要求运行时把错误标为可重试。 */
-  #shouldRetryOverflow(
-    turn: TurnContext,
-    event: Extract<RuntimeEvent, { type: 'loop.ended' }>,
-  ): boolean {
-    return (
-      event.outcome === 'failed' &&
-      event.error?.code === CONTEXT_OVERFLOW_CODE &&
-      turn.overflowRetries === 0 &&
-      this.#session?.retry !== undefined &&
-      !turn.abortReason &&
-      !turn.limitHit
-    )
   }
 
   async #turnCheckpoint(): Promise<void> {
@@ -369,35 +341,32 @@ export class RunEngine {
     return this.#limits
   }
 
-  /** 调整限额（Runtime §10.3"继续"），从下一次检查起生效。 */
   updateLimits(limits: Partial<RunLimits>): void {
-    this.#limits = { ...this.#limits, ...limits } as RunLimits
+    this.#limits = { ...this.#limits, ...limits }
   }
 
-  /**
-   * 以这个运行的信封发出一条事件（M4-02）：委派事件归在父运行名下，`runId` / `parentRunId` /
-   * `turnId` 与父运行的其他事件一致。载荷由调用方保证符合协议。
-   */
   emitEvent<T extends EventType>(type: T, payload: EventPayload<T>): void {
     this.#emit(type, payload)
   }
 
-  /** 当前轮次的剩余限额；空闲时返回完整限额。 */
   get remainingLimits(): Partial<RunLimits> {
     const limits = this.#limits
     const turn = this.#turn
     if (!turn) return { ...limits }
-    const activeMs = this.#activeMs(turn)
+    const active = activeMs(this.#runtimeCtx(), turn)
     return {
       maxStepsPerTurn:
         limits.maxStepsPerTurn !== undefined
           ? Math.max(0, limits.maxStepsPerTurn - turn.steps)
           : undefined,
+      maxConsecutiveToolErrors:
+        limits.maxConsecutiveToolErrors !== undefined
+          ? Math.max(0, limits.maxConsecutiveToolErrors - turn.toolErrors)
+          : undefined,
       maxTurnDurationMs:
         limits.maxTurnDurationMs !== undefined
-          ? Math.max(0, limits.maxTurnDurationMs - activeMs)
+          ? Math.max(0, limits.maxTurnDurationMs - active)
           : undefined,
-      maxConsecutiveToolErrors: limits.maxConsecutiveToolErrors,
       maxTokensPerTurn:
         limits.maxTokensPerTurn !== undefined
           ? Math.max(0, limits.maxTokensPerTurn - turn.tokens)
@@ -411,7 +380,6 @@ export class RunEngine {
 
   #childrenPending = 0
 
-  /** 并行的多个子运行委派可能同时等待：第一个开始时进入、最后一个结束时离开 awaiting_children。 */
   awaitingChildren(waiting: boolean): void {
     this.#childrenPending += waiting ? 1 : -1
     if (this.#childrenPending < 0) this.#childrenPending = 0
@@ -422,24 +390,18 @@ export class RunEngine {
     }
   }
 
-  /** 子运行消耗计入父运行本轮消耗（ADR-0030）。超出限额时发出事件并中止父运行。 */
   recordChildUsage(usage: TokenUsage, pricing = this.#o.model.profile.pricing): void {
     const turn = this.#turn
     if (!turn || turn.ended) return
     turn.tokens += billedTokens(usage)
     if (pricing) turn.cost += estimateCost(usage, pricing)
-    const limit = this.#exceededLimit(turn)
+    const limit = exceededLimit(this.#runtimeCtx(), turn)
     if (limit) {
       turn.limitHit = limit
-      // 与 `#onRuntimeEvent` 的限额中止一致：不设置 abortReason，让 `#endTurn` 走限额分支
       void this.#session!.abort('limit')
     }
   }
 
-  /**
-   * 引导（Runtime §9）：运行中把消息交给运行时，在下一次调用模型前生效；
-   * 返回 false 表示当前没有进行中的轮次，调用方应改为 `prompt`。
-   */
   async steer(input: { messageId: string; content: readonly ContentPart[] }): Promise<boolean> {
     const turn = this.#turn
     if (!turn || turn.ended) return false
@@ -453,10 +415,6 @@ export class RunEngine {
     return true
   }
 
-  /**
-   * 立刻压缩（输入 `/compact`）。轮次还在跑时记下来，下一次调用模型前再压。
-   * 返回是否做了压缩或已经排上。
-   */
   async compact(): Promise<boolean> {
     if (this.#state === 'disposed') return false
     const turn = this.#turn
@@ -465,26 +423,25 @@ export class RunEngine {
       return true
     }
     const session = this.#session
-    /* v8 ignore next -- 构造成功时已绑定会话，释放后仍保留；这里只是类型收窄 */
     if (!session) return false
     try {
       const history = session.exportHistory()
-      const prepared = await this.#withBrief(history)
+      const prepared = await prepareHistoryWithBrief(this.#modelPrepCtx(), history)
       const outcome = await compactConversation({
         messages: prepared,
-        budget: this.#budget(),
+        budget: modelCallBudget(this.#modelPrepCtx()),
         force: true,
         ...(this.#o.summarize ? { summarize: this.#o.summarize } : {}),
         now: this.#now(),
       })
       if (outcome.kind === 'none') {
         if (prepared !== history) {
-          this.#remember(prepared)
+          remember(this.#modelPrepCtx(), prepared)
           session.replaceMessages?.(prepared)
         }
         return false
       }
-      this.#remember(outcome.messages)
+      remember(this.#modelPrepCtx(), outcome.messages)
       session.replaceMessages?.(outcome.messages)
       const compaction = compactionEventPayload(outcome)
       this.#lastCompaction = compaction
@@ -495,18 +452,15 @@ export class RunEngine {
     }
   }
 
-  /** 中止当前轮次；空闲时无效果。 */
   async abort(reason: 'user' | 'shutdown' = 'user'): Promise<void> {
     const turn = this.#turn
     if (!turn || !isActiveRunState(this.#state)) return
     turn.abortReason = reason
     this.#transition('aborting')
-    // 正在退避等待重试：结束等待，本轮以中止结束
     turn.wake?.()
     await this.#session!.abort(reason)
   }
 
-  /** 结束运行：中止进行中的轮次，进入 `disposed`，发出 `run.disposed`。 */
   async dispose(reason?: string): Promise<void> {
     if (this.#state === 'disposed') return
     await this.abort('shutdown')
@@ -516,448 +470,79 @@ export class RunEngine {
     await this.#session!.dispose()
   }
 
-  // ---------- 运行时事件 → 协议事件 ----------
-
-  #onRuntimeEvent(event: RuntimeEvent): void {
-    const turn = this.#turn
-    // 轮次结束（loop.ended）之后的事件一律忽略
-    if (!turn || turn.ended) return
-    switch (event.type) {
-      case 'step.started': {
-        if (turn.limitHit) return
-        const limit = this.#exceededLimit(turn)
-        if (limit) {
-          turn.limitHit = limit
-          void this.#session!.abort('limit')
-          return
-        }
-        turn.steps += 1
-        turn.step = {
-          stepId: this.#createId(),
-          startedAt: this.#now(),
-          model: event.model,
-          text: '',
-          reasoning: '',
-          completed: false,
-        }
-        turn.messageId = undefined
-        if (this.#state === 'tooling') this.#transition('thinking')
-        this.#emit('step.started', { model: event.model })
-        return
-      }
-      case 'text.delta':
-      case 'reasoning.delta': {
-        if (!turn.step) return
-        turn.messageId ??= this.#createId()
-        if (event.type === 'text.delta') turn.step.text += event.text
-        else turn.step.reasoning += event.text
-        const type =
-          event.type === 'text.delta' ? 'message.assistant.delta' : 'message.reasoning.delta'
-        this.#emit(type, { messageId: turn.messageId, text: event.text })
-        return
-      }
-      case 'message.completed': {
-        if (!turn.step) return
-        const { content, reasoning, toolCalls, model } = event.message
-        turn.step.completed = true
-        turn.messageId ??= this.#createId()
-        this.#emit('message.assistant.completed', {
-          messageId: turn.messageId,
-          content,
-          ...(reasoning ? { reasoning } : {}),
-          ...(toolCalls ? { toolCalls } : {}),
-          model,
-        })
-        return
-      }
-      case 'step.completed': {
-        const step = turn.step
-        if (!step) return
-        this.#savePartial(turn)
-        this.#emit('step.completed', {
-          model: step.model,
-          finishReason: event.finishReason,
-          durationMs: Math.max(0, this.#now() - step.startedAt),
-          ...(event.usage ? { usage: event.usage } : {}),
-        })
-        if (event.usage) {
-          this.#emit('usage.reported', { model: step.model, usage: event.usage })
-          turn.tokens += billedTokens(event.usage)
-          const pricing = this.#o.model.profile.pricing
-          if (pricing) turn.cost += estimateCost(event.usage, pricing)
-        }
-        turn.step = undefined
-        turn.messageId = undefined
-        return
-      }
-      case 'loop.ended': {
-        // 溢出优先：即使运行时把它标成可重试，也先压缩一次，而不是先耗尽普通重试。
-        const overflow = this.#shouldRetryOverflow(turn, event)
-        const retryable = !overflow && this.#shouldRetry(turn, event)
-        if (retryable || overflow) {
-          // 本轮不结束；`prompt` 返回后由 `#retryLoop` 重试
-          this.#savePartial(turn)
-          turn.step = undefined
-          if (overflow) {
-            turn.overflowRetries += 1
-            turn.overflowPending = true
-          }
-          turn.retryPending = event
-          return
-        }
-        this.#endTurn(turn, event)
-        return
-      }
-    }
-  }
-
-  /** 调用模型前检查限额，返回第一个超出的限额。 */
-  #exceededLimit(turn: TurnContext): keyof RunLimits | undefined {
-    const limits = this.#limits
-    if (limits.maxStepsPerTurn !== undefined && turn.steps >= limits.maxStepsPerTurn) {
-      return 'maxStepsPerTurn'
-    }
-    if (
-      limits.maxConsecutiveToolErrors !== undefined &&
-      turn.toolErrors >= limits.maxConsecutiveToolErrors
-    ) {
-      return 'maxConsecutiveToolErrors'
-    }
-    if (
-      limits.maxTurnDurationMs !== undefined &&
-      this.#activeMs(turn) >= limits.maxTurnDurationMs
-    ) {
-      return 'maxTurnDurationMs'
-    }
-    if (limits.maxTokensPerTurn !== undefined && turn.tokens >= limits.maxTokensPerTurn) {
-      return 'maxTokensPerTurn'
-    }
-    if (
-      limits.maxCostPerTurn !== undefined &&
-      this.#o.model.profile.pricing &&
-      turn.cost >= limits.maxCostPerTurn
-    ) {
-      return 'maxCostPerTurn'
-    }
-    return undefined
-  }
-
-  /** 本轮已进行的时间，不含等待审批。 */
-  #activeMs(turn: TurnContext): number {
-    const now = this.#now()
-    const waiting = turn.approvalSince === undefined ? 0 : now - turn.approvalSince
-    return Math.max(0, now - turn.startedAt - turn.approvalMs - waiting)
-  }
-
-  /** 工具调用的结果计入连续失败。 */
-  #countToolResult(status: RuntimeToolResult['status']): void {
-    const turn = this.#turn
-    if (!turn) return
-    if (status === 'ok') turn.toolErrors = 0
-    else if (status === 'error') turn.toolErrors += 1
-  }
-
-  #endTurn(
-    turn: TurnContext,
-    event: Extract<RuntimeEvent, { type: 'loop.ended' }>,
-    fallbackCode: string = RunEngineErrorCode.ModelUnknown,
-  ): void {
-    if (turn.ended) return
-    turn.ended = true
-    this.#savePartial(turn)
-    turn.step = undefined
-    const durationMs = Math.max(0, this.#now() - turn.startedAt)
-    // 用户停止优先于同时发生的限额与错误
-    if (turn.abortReason || (event.outcome === 'aborted' && !turn.limitHit)) {
-      // 运行时自行中止（例如会话级信号）时，也经过 aborting
-      if (this.#state !== 'aborting') this.#transition('aborting')
-      this.#transition('idle')
-      this.#emit('turn.aborted', { reason: turn.abortReason ?? 'shutdown' })
-      return
-    }
-    if (turn.limitHit) {
-      const limit = turn.limitHit
-      /* v8 ignore next -- limitHit 只来自 #exceededLimit，命中的限额一定有值 */
-      this.#emit('turn.limit_reached', { limit, value: this.#limits[limit] ?? 0 })
-      this.#fail({ code: RunEngineErrorCode.LimitReached, params: { limit } }, true)
-      return
-    }
-    if (event.outcome === 'failed') {
-      this.#fail(event.error ?? { code: fallbackCode }, event.retryable ?? false)
-      return
-    }
-    // 运行时在工具之后直接结束循环时，先回到 thinking 再完成
-    if (this.#state === 'tooling') this.#transition('thinking')
-    this.#transition('completed')
-    this.#emit('turn.completed', { durationMs })
-  }
-
-  /** 当前步骤没有完整消息但已收到增量时，保存为不完整的助手消息。 */
-  #savePartial(turn: TurnContext): void {
-    const step = turn.step
-    if (!step || step.completed || turn.messageId === undefined) return
-    step.completed = true
-    const parsed = extractThinkContent(step.text)
-    const reasoningText = [step.reasoning, parsed.reasoning]
-      .filter((s) => s.trim() !== '')
-      .join('\n\n')
-    const content = parsed.text === '' ? [] : [{ type: 'text' as const, text: parsed.text }]
-    this.#emit('message.assistant.completed', {
-      messageId: turn.messageId,
-      content,
-      ...(reasoningText === ''
-        ? {}
-        : { reasoning: { text: reasoningText, providerId: step.model.providerId } }),
-      model: step.model,
-      incomplete: true,
-    })
-  }
-
-  #fail(error: ErrorInfo, retryable: boolean): void {
-    this.#transition('failed')
-    this.#emit('turn.failed', { error, retryable })
-  }
-
-  // ---------- 工具钩子 ----------
-
   async #beforeToolCall(call: RuntimeToolCall) {
-    if (this.#state === 'thinking') this.#transition('tooling')
-    this.#emit('tool.requested', { toolCallId: call.id, name: call.name, input: call.input })
-    return { action: 'allow' } as const
+    return beforeToolCall(this.#runtimeCtx(), call)
   }
 
   async #executeTool(call: RuntimeToolCall, signal: AbortSignalLike): Promise<RuntimeToolResult> {
-    // 耗时从真正开始执行起算（tool.started），不含等待用户审批的空闲时间。
-    let startedAt: number | undefined
-    const pipeline = this.#o.toolPipeline
-    let started = false
-    const start = (sandbox?: Parameters<ToolCallObserver['started']>[0]) => {
-      if (started) return
-      started = true
-      startedAt = this.#now()
-      this.#emit('tool.started', { toolCallId: call.id, ...(sandbox ? { sandbox } : {}) })
-    }
-    let outcome: ToolOutcome
-    if (pipeline) {
-      const observer: ToolCallObserver = {
-        started: start,
-        output: (text, stream) =>
-          this.#emit('tool.output.delta', { toolCallId: call.id, stream, text }),
-        awaitingApproval: (waiting) => this.#awaitingApproval(waiting),
-        ...(this.#turn ? { turnId: this.#turn.turnId } : {}),
-        emit: (type, payload) => this.#emit(type, payload),
-      }
-      outcome = await pipeline.run(call, signal, observer)
-    } else {
-      start()
-      outcome = toOutcome(
-        await (this.#o.executeTool ?? noTools)(call, signal),
-        !!this.#o.executeTool,
-      )
-    }
-    const toolCallId = call.id
-    switch (outcome.status) {
-      case 'ok':
-        this.#emit('tool.completed', {
-          toolCallId,
-          output: [...outcome.content],
-          ...(outcome.truncated ? { truncated: true } : {}),
-          durationMs: Math.max(0, this.#now() - (startedAt ?? this.#now())),
-          ...(outcome.display ? { display: outcome.display } : {}),
-          ...(outcome.loadedSkill ? { skill: outcome.loadedSkill } : {}),
-        })
-        if (outcome.effects) {
-          for (const effect of outcome.effects) this.#emit(effect.type, effect.payload)
-        }
-        break
-      case 'cancelled':
-        this.#emit('tool.cancelled', {
-          toolCallId,
-          reason: this.#turn?.abortReason === 'shutdown' ? 'shutdown' : 'user',
-        })
-        break
-      default:
-        this.#emit('tool.failed', { toolCallId, error: outcome.error })
-    }
-    this.#countToolResult(outcome.status)
-    return {
-      status: outcome.status,
-      content: outcome.content,
-      ...(outcome.status === 'ok' && outcome.stopLoop ? { stopLoop: true } : {}),
-    }
+    return executeToolCall(
+      this.#runtimeCtx(),
+      this.#toolingApproval,
+      call,
+      signal,
+      this.#awaitingApproval,
+    )
   }
 
   #toolCallRejected(call: RuntimeToolCall, error: ErrorInfo): void {
     const turn = this.#turn
-    if (!turn || turn.ended) return
-    if (this.#state === 'thinking') this.#transition('tooling')
-    this.#emit('tool.requested', { toolCallId: call.id, name: call.name, input: call.input })
-    this.#emit('tool.failed', { toolCallId: call.id, error })
-    this.#countToolResult('error')
-  }
-
-  /** 并行的多个调用可能同时等待审批：第一个开始时进入、最后一个结束时离开 `awaiting_approval`。 */
-  #approvalsPending = 0
-
-  #awaitingApproval(waiting: boolean): void {
-    this.#approvalsPending += waiting ? 1 : -1
-    const turn = this.#turn
-    if (turn && waiting && this.#approvalsPending === 1) turn.approvalSince = this.#now()
-    if (turn && !waiting && this.#approvalsPending === 0 && turn.approvalSince !== undefined) {
-      turn.approvalMs += this.#now() - turn.approvalSince
-      turn.approvalSince = undefined
-    }
-    if (waiting && this.#approvalsPending === 1 && this.#state === 'tooling') {
-      this.#transition('awaiting_approval')
-    } else if (!waiting && this.#approvalsPending === 0 && this.#state === 'awaiting_approval') {
-      this.#transition('tooling')
-    }
-  }
-
-  // ---------- 内部 ----------
-
-  #budget() {
-    return {
-      contextWindow: this.#o.model.profile.contextWindow,
-      maxOutputTokens: this.#o.model.profile.maxOutputTokens,
-      overheadTokens: estimateOverhead(this.#systemPrompt, this.#o.tools ?? []),
-    }
-  }
-
-  /** 把轮次 id 补回运行时历史里的用户消息。没有改动时返回原数组。 */
-  #attachTurns(messages: readonly CanonicalMessage[]): readonly CanonicalMessage[] {
-    let userIndex = 0
-    let changed = false
-    const next = messages.map((message) => {
-      if (message.role === 'summary') {
-        if (!isSessionBrief(message)) this.#summary = message
-        return message
-      }
-      if (message.role !== 'user') return message
-      const body = message.content.find((part) => part.type === 'text')?.text ?? ''
-      if (
-        message.content.length === 1 &&
-        message.content[0]?.type === 'text' &&
-        body.startsWith(SESSION_BRIEF_PREFIX)
-      ) {
-        changed = true
-        return sessionBriefMessage(body.slice(SESSION_BRIEF_PREFIX.length), message.ts)
-      }
-      if (
-        this.#summary &&
-        message.content.length === 1 &&
-        message.content[0]?.type === 'text' &&
-        body.startsWith(SUMMARY_PREFIX)
-      ) {
-        changed = true
-        return this.#summary
-      }
-      const turnId = message.turnId ?? this.#userTurnIds[userIndex]
-      userIndex += 1
-      if (!turnId || message.turnId === turnId) return message
-      changed = true
-      return { ...message, turnId }
-    })
-    return changed ? next : messages
-  }
-
-  #remember(messages: readonly CanonicalMessage[]): void {
-    this.#userTurnIds = []
-    this.#summary = undefined
-    this.#lastCompaction = undefined
-    for (const message of messages) {
-      if (message.role === 'summary') {
-        if (!isSessionBrief(message)) {
-          this.#summary = message
-          this.#lastCompaction = {
-            summary: message.content,
-            coversTurns: [message.coversTurns[0], message.coversTurns[1]],
-          }
-        }
-      } else if (message.role === 'user' && message.turnId) this.#userTurnIds.push(message.turnId)
-    }
+    if (!turn) return
+    toolCallRejected(this.#runtimeCtx(), turn, call, error)
   }
 
   async #beforeModelCall(ctx: {
     readonly systemPrompt: string
     readonly messages: readonly CanonicalMessage[]
   }): Promise<{ readonly systemPrompt: string; readonly messages: readonly CanonicalMessage[] }> {
-    try {
-      const attached = this.#attachTurns(ctx.messages)
-      const messages = await this.#withBrief(attached)
-      const outcome = await compactConversation({
-        messages,
-        budget: this.#budget(),
-        force: this.#forceCompact,
-        ...(this.#o.summarize ? { summarize: this.#o.summarize } : {}),
-        now: this.#now(),
-      })
-      this.#forceCompact = false
-      if (outcome.kind === 'none') {
-        const result =
-          messages === ctx.messages ? ctx : { systemPrompt: ctx.systemPrompt, messages }
-        this.#notifyModelCall(result)
-        return result
-      }
-      this.#remember(outcome.messages)
-      const compaction = compactionEventPayload(outcome)
-      this.#lastCompaction = compaction
-      this.#emit('context.compacted', compaction)
-      const result = { systemPrompt: ctx.systemPrompt, messages: outcome.messages }
-      this.#notifyModelCall(result)
-      return result
-    } catch {
-      this.#forceCompact = false
-      this.#notifyModelCall(ctx)
-      return ctx
-    }
-  }
-
-  #notifyModelCall(ctx: {
-    readonly systemPrompt: string
-    readonly messages: readonly CanonicalMessage[]
-  }): void {
-    const callback = this.#o.onModelCall
-    if (!callback) return
     const turn = this.#turn
-    const step = turn?.step
-    const report = (error: unknown) => this.#o.onModelCallError?.(error)
-    try {
-      const outcome = callback({
-        runId: this.#o.runId,
-        ...(this.#o.parentRunId ? { parentRunId: this.#o.parentRunId } : {}),
-        /* v8 ignore next -- 模型调用只发生在轮次内，turn 一定有值 */
-        ...(turn ? { turnId: turn.turnId } : {}),
-        ...(step ? { stepId: step.stepId } : {}),
-        agent: this.#o.agent,
-        model: this.#o.model,
-        systemPrompt: ctx.systemPrompt,
-        messages: ctx.messages,
-        tools: this.#tools,
-        ...(this.#lastCompaction ? { compaction: this.#lastCompaction } : {}),
-      })
-      if (outcome instanceof Promise) void outcome.catch(report)
-    } catch (error) {
-      report(error)
+    return beforeModelCall(this.#modelPrepCtx(), ctx, turn?.turnId, turn?.step?.stepId)
+  }
+
+  #runtimeCtx(): RunEngineRuntimeContext {
+    return {
+      options: this.#o,
+      limits: this.#limits,
+      state: () => this.#state,
+      turn: () => this.#turn,
+      session: () => this.#session,
+      now: () => this.#now(),
+      createId: () => this.#createId(),
+      emit: (type, payload) => this.#emit(type, payload),
+      transition: (to) => this.#transition(to),
+      abortSession: () => {
+        void this.#session!.abort('limit')
+      },
     }
   }
 
-  /** 按主进程给出的最新要点整理历史。不知道要点时原样返回。 */
-  async #withBrief(messages: readonly CanonicalMessage[]): Promise<readonly CanonicalMessage[]> {
-    const load = this.#o.sessionBrief
-    if (!load) return messages
-    try {
-      const brief = await load()
-      if (brief === undefined) return messages
-      return placeSessionBrief(messages, brief, this.#now())
-    } catch {
-      return messages
+  #modelPrepCtx(): RunEngineModelPrepContext {
+    return {
+      options: this.#o,
+      systemPrompt: () => this.#systemPrompt,
+      tools: () => this.#tools,
+      now: () => this.#now(),
+      emit: (type, payload) => this.#emit(type, payload),
+      forceCompact: () => this.#forceCompact,
+      setForceCompact: (value) => {
+        this.#forceCompact = value
+      },
+      lastCompaction: () => this.#lastCompaction,
+      setLastCompaction: (value) => {
+        this.#lastCompaction = value
+      },
+      userTurnIds: () => this.#userTurnIds,
+      summary: () => this.#summary,
+      setSummary: (value) => {
+        this.#summary = value
+      },
+      setUserTurnIds: (ids) => {
+        this.#userTurnIds = ids
+      },
     }
   }
 
   #transition(to: RunState): void {
     const from = this.#state
-    /* v8 ignore next 3 -- 防御性检查：以上流程只发起合法转换（见测试中的状态序列断言） */
     if (!canTransition(from, to)) {
       throw new Error(`RunEngine 内部错误：非法状态转换 ${from} → ${to}`)
     }
