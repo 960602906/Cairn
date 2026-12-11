@@ -121,6 +121,7 @@ describe('translateError', () => {
       'model.context_overflow',
       'model.bad_request',
       'model.network_error',
+      'model.repetition_loop',
       'provider.invalid_response',
       'storage.not_found',
       'storage.conflict',

@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest'
+import {
+  isRepetitionLoopErrorMessage,
+  isRepetitionLoopInText,
+  sanitizeRepetitionLoopContent,
+  sanitizeRepetitionLoopText,
+} from './repetition-loop.js'
+
+describe('isRepetitionLoopErrorMessage', () => {
+  it('识别代理停止循环时的说明', () => {
+    expect(
+      isRepetitionLoopErrorMessage(
+        '502 WorkBuddy: 这条回复已停止：模型的正文陷入了循环，最近 8192 个字符一直不间断地重复相同内容',
+      ),
+    ).toBe(true)
+    expect(isRepetitionLoopErrorMessage('repetition loop detected in model output')).toBe(true)
+  })
+
+  it('普通 502 不误判', () => {
+    expect(isRepetitionLoopErrorMessage('502 Bad Gateway')).toBe(false)
+  })
+})
+
+describe('isRepetitionLoopInText', () => {
+  it('识别同一句反复出现', () => {
+    const sentence = 'Run lint again.'
+    expect(isRepetitionLoopInText(sentence.repeat(30))).toBe(true)
+    expect(isRepetitionLoopInText(`${sentence.repeat(3)}\n正常结尾`)).toBe(false)
+    expect(isRepetitionLoopInText('short')).toBe(false)
+  })
+})
+
+describe('sanitizeRepetitionLoopText', () => {
+  it('循环时清空，否则保留', () => {
+    const loop = 'Run the two fixed tests.'.repeat(40)
+    expect(sanitizeRepetitionLoopText(loop)).toBe('')
+    expect(sanitizeRepetitionLoopText('一次正常的回复')).toBe('一次正常的回复')
+  })
+})
+
+describe('sanitizeRepetitionLoopContent', () => {
+  it('去掉循环文本块，保留其他类型', () => {
+    const loop = [{ type: 'text' as const, text: 'A.'.repeat(500) }]
+    expect(sanitizeRepetitionLoopContent(loop)).toEqual([])
+    expect(
+      sanitizeRepetitionLoopContent([
+        { type: 'text', text: '说明' },
+        { type: 'image', blobRef: 'blob-1', mimeType: 'image/png' },
+      ]),
+    ).toEqual([
+      { type: 'text', text: '说明' },
+      { type: 'image', blobRef: 'blob-1', mimeType: 'image/png' },
+    ])
+  })
+})
