@@ -29,6 +29,7 @@
     },
     "session-view.open-long-session-with-snapshot": {
       "default": { "medianMs": 24.0, "p95Ms": 30.0 },
+      "darwin": { "medianMs": 54.1, "p95Ms": 57.2 },
       "linux": { "medianMs": 23.8, "p95Ms": 29.4 }
     }
   }

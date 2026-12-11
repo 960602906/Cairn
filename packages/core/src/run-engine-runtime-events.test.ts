@@ -150,6 +150,40 @@ describe('run-engine-runtime-events', () => {
     )
   })
 
+  it('onRuntimeEvent strips loop text when tool calls are present', () => {
+    const emit = vi.fn()
+    const loopText = 'Run lint again.'.repeat(30)
+    const t = turn({
+      step: {
+        stepId: 'st',
+        startedAt: 1000,
+        model: { providerId: 'p', modelId: 'm' },
+        text: '',
+        reasoning: '',
+        completed: false,
+      },
+    })
+    const toolCalls = [{ id: 'tc1', name: 'read_file', input: { path: 'a.txt' } }]
+    const c = ctx({ emit, turn: () => t })
+    onRuntimeEvent(c, {
+      type: 'message.completed',
+      message: {
+        role: 'assistant',
+        content: [{ type: 'text', text: loopText }],
+        toolCalls,
+        ts: 1,
+        model: { providerId: 'p', modelId: 'm' },
+      },
+    })
+    expect(t.repetitionLoop).toBe(false)
+    expect(emit).toHaveBeenCalledWith('message.assistant.completed', {
+      messageId: 'id-1',
+      content: [],
+      toolCalls,
+      model: { providerId: 'p', modelId: 'm' },
+    })
+  })
+
   it('onRuntimeEvent drops completed assistant text that repeats without tool calls', () => {
     const emit = vi.fn()
     const loopText = 'Run lint again.'.repeat(30)
