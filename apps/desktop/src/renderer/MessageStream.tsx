@@ -215,7 +215,7 @@ export function MessageStream({
     if (!showSessionChrome || !view || view.runOrder.length <= 1 || live.length === 0) {
       return undefined
     }
-    const firstLive = live.find((entry) => isRootStreamLive(entry, view.runs))
+    const firstLive = live.find((entry) => isRootStreamLive(entry, view.runs, view.delegations))
     if (firstLive === undefined) return undefined
     const runIdx = view.runOrder.indexOf(firstLive.runId)
     if (runIdx > 0 && !messages.some((m) => m.runId === firstLive.runId)) {
@@ -435,7 +435,7 @@ export function MessageStream({
   const tail = groupedItems.at(-1)
   const tailIsLive =
     runningKey !== undefined && tail?.kind === 'activity_group' && tail.turnId === rootTurnId
-  const rootLive = live.filter((entry) => isRootStreamLive(entry, view.runs))
+  const rootLive = live.filter((entry) => isRootStreamLive(entry, view.runs, view.delegations))
   const primaryLive = rootLive[0]
   const liveParts = primaryLive === undefined ? undefined : liveAssistantParts(primaryLive)
   const tailMatchesLive =

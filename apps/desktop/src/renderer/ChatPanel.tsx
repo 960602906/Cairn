@@ -401,11 +401,14 @@ export function ChatPanel({
   const viewMessages = view?.messages
   const viewRuns = view?.runs
   const viewTools = view?.tools
+  const viewDelegations = view?.delegations
   const findVirtualized = viewMessages !== undefined && shouldVirtualizeMessages(viewMessages)
   const findTurns = useMemo(
     () =>
-      findVirtualized && findOpen ? buildFindTurns(viewMessages, viewRuns, viewTools) : undefined,
-    [findOpen, findVirtualized, viewMessages, viewRuns, viewTools],
+      findVirtualized && findOpen
+        ? buildFindTurns(viewMessages, viewRuns, viewTools, viewDelegations)
+        : undefined,
+    [findOpen, findVirtualized, viewMessages, viewRuns, viewTools, viewDelegations],
   )
   const revealTurn = useCallback((turnId: string) => {
     const handle = turnScroll.current

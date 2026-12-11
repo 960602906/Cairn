@@ -1498,6 +1498,142 @@ describe('MessageStream Agent 标记', () => {
     expect(screen.getByText(/代码探索员/)).toBeTruthy()
     expect(screen.queryByText(/已切换到/)).toBeNull()
   })
+
+  it('does not stream a delegated child assistant reply into the root message list', () => {
+    const streamingChild = {
+      ...base,
+      runs: {
+        r1: {
+          runId: 'r1',
+          agent: agent('builtin.coder', 1),
+          turn: { turnId: 't1', status: 'running' },
+        },
+        child1: {
+          runId: 'child1',
+          parentRunId: 'r1',
+          agent: agent('builtin.explorer', 1),
+        },
+      },
+      runOrder: ['r1', 'child1'],
+      messages: [
+        user('u1', 'r1', 't1', 1),
+        assistant('a1', 'r1', 't1', 2, {
+          toolCalls: [
+            {
+              id: 'tc1',
+              name: 'delegate',
+              input: { agent: 'builtin.explorer', task: '扫描模块边界' },
+            },
+          ],
+        }),
+      ],
+      tools: {
+        tc1: {
+          toolCallId: 'tc1',
+          name: 'delegate',
+          status: 'running',
+          input: { agent: 'builtin.explorer', task: '扫描模块边界' },
+        },
+      },
+      delegations: [
+        {
+          childRunId: 'child1',
+          parentRunId: 'r1',
+          agent: agent('builtin.explorer', 1),
+          task: '扫描模块边界',
+          workspace: 'shared',
+          workspacePath: undefined,
+          turnId: 't1',
+          createdAt: 1,
+          completed: undefined,
+        },
+      ],
+      live: {
+        lc1: {
+          messageId: 'lc1',
+          runId: 'child1',
+          turnId: 'ct1',
+          text: '子 Agent 长报告不应出现在主对话',
+          reasoning: '',
+          lastDeltaSeq: 11,
+          startedAt: 6,
+        },
+      },
+    } as unknown as SessionView
+    renderStream(streamingChild, [
+      {
+        agentId: 'builtin.explorer',
+        name: { 'zh-CN': '代码探索员', 'en-US': 'Explorer' },
+        description: {},
+        version: 1,
+        status: 'published',
+        source: 'builtin',
+        archived: false,
+        hasDraft: false,
+        modelMode: 'inherit',
+        updatedAt: 1,
+      },
+    ])
+    expect(screen.getByTestId('compact-delegation-card')).toBeTruthy()
+    expect(screen.queryByText('子 Agent 长报告不应出现在主对话')).toBeNull()
+  })
+
+  it('hides persisted child assistant messages when delegations list the child before runs catch up', () => {
+    const view = {
+      ...createSessionView('s1'),
+      runs: {
+        r1: { runId: 'r1', agent: agent('builtin.coder', 1) },
+      },
+      messages: [
+        user('u1', 'r1', 't1', 1),
+        assistant('a1', 'r1', 't1', 2, {
+          toolCalls: [
+            { id: 'tc1', name: 'delegate', input: { agent: 'builtin.explorer', task: '探索' } },
+          ],
+        }),
+        assistant('child-msg', 'child1', 'ct1', 3, {
+          content: [{ type: 'text', text: 'Need inspect preload bridge API' }],
+        }),
+      ],
+      tools: {
+        tc1: {
+          toolCallId: 'tc1',
+          name: 'delegate',
+          status: 'running',
+          input: { agent: 'builtin.explorer', task: '探索' },
+        },
+      },
+      delegations: [
+        {
+          childRunId: 'child1',
+          parentRunId: 'r1',
+          agent: agent('builtin.explorer', 1),
+          task: '探索',
+          workspace: 'shared',
+          workspacePath: undefined,
+          turnId: 't1',
+          createdAt: 1,
+          completed: undefined,
+        },
+      ],
+    } as unknown as SessionView
+    renderStream(view, [
+      {
+        agentId: 'builtin.explorer',
+        name: { 'zh-CN': '代码探索员', 'en-US': 'Explorer' },
+        description: {},
+        version: 1,
+        status: 'published',
+        source: 'builtin',
+        archived: false,
+        hasDraft: false,
+        modelMode: 'inherit',
+        updatedAt: 1,
+      },
+    ])
+    expect(screen.queryByText('Need inspect preload bridge API')).toBeNull()
+    expect(screen.getByTestId('compact-delegation-card')).toBeTruthy()
+  })
 })
 
 describe('MessageStream 状态呈现', () => {

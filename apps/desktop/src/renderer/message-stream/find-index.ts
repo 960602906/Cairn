@@ -49,13 +49,14 @@ export function buildFindTurns(
   messages: readonly MessageView[] | undefined,
   runs: SessionView['runs'] | undefined,
   tools: SessionView['tools'] | undefined,
+  delegations?: SessionView['delegations'],
 ): readonly FindTurn[] {
   if (messages === undefined) return []
   const byTurn = new Map<string, string[]>()
   const order: string[] = []
   for (const message of messages) {
     if (message.turnId === undefined) continue
-    if (!isStreamMessage(message, runs)) continue
+    if (!isStreamMessage(message, runs, undefined, delegations)) continue
     let list = byTurn.get(message.turnId)
     if (list === undefined) {
       list = []

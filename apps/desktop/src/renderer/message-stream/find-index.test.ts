@@ -58,6 +58,17 @@ describe('会话查找数据索引', () => {
     expect(turns[0]!.text).not.toContain('子任务')
   })
 
+  it('ignores delegated children listed only in delegations when runs are not populated yet', () => {
+    const turns = buildFindTurns(
+      [user('u1', 't1', '主会话'), assistant('child', 'ct1', '子输出', {}, 'child1')],
+      {},
+      {},
+      [{ childRunId: 'child1', parentRunId: 'r1' } as never],
+    )
+    expect(turns.map((turn) => turn.turnId)).toEqual(['t1'])
+    expect(turns[0]!.text).not.toContain('子输出')
+  })
+
   it('统计每轮内的命中序号，不区分大小写', () => {
     const turns = buildFindTurns(
       [user('u1', 't1', 'cairn Cairn'), assistant('a1', 't2', 'CAIRN')],

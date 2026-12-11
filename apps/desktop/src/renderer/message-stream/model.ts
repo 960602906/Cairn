@@ -12,6 +12,7 @@ import {
 import type { TFunction } from '@cairn/i18n'
 import type { AgentSummary, ContentPart, ToolCall } from '@cairn/protocol'
 import { resolveAgentName } from '../agents/model.js'
+import { isRootStreamRun } from './delegation-stream.js'
 
 export const noopPlan = () => undefined
 
@@ -74,10 +75,10 @@ export function isStreamMessage(
   message: MessageView,
   runs: SessionView['runs'] | undefined,
   scopedRunId?: string,
+  delegations?: SessionView['delegations'],
 ): boolean {
-  const run = runs?.[message.runId]
   if (scopedRunId !== undefined) return message.runId === scopedRunId
-  return run === undefined || run.parentRunId === undefined
+  return isRootStreamRun(message.runId, runs, delegations)
 }
 
 /** 解析运行对应的 Agent 头像与本地化名称；目录没有时退回内置编码 Agent 或 id。 */
@@ -219,7 +220,7 @@ export function turnFootersFor(
  */
 export function turnFooters(view: SessionView): ReadonlyMap<string, TurnFooter> {
   const messages = view.messages
-    .filter((message) => isStreamMessage(message, view.runs))
+    .filter((message) => isStreamMessage(message, view.runs, undefined, view.delegations))
     .map(normalizeAssistantThinkTags)
   return turnFootersFor(messages, view.runs, Object.keys(view.live).length > 0)
 }
@@ -495,7 +496,7 @@ export function liveAssistantParts(live: LiveMessageView): {
 export function isRootStreamLive(
   live: LiveMessageView,
   runs: SessionView['runs'] | undefined,
+  delegations?: SessionView['delegations'],
 ): boolean {
-  const run = runs?.[live.runId]
-  return run === undefined || run.parentRunId === undefined
+  return isRootStreamRun(live.runId, runs, delegations)
 }
