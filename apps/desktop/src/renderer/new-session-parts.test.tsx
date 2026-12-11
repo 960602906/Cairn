@@ -26,7 +26,7 @@ const agent = {
   version: 1,
   status: 'published',
   archived: false,
-} as AgentSummary
+} as unknown as AgentSummary
 
 const provider = {
   id: 'p1',
@@ -73,7 +73,6 @@ describe('new session greeting', () => {
 
 describe('new session toolbar', () => {
   it('selects an agent and a model', async () => {
-    const user = userEvent.setup()
     const onSelectAgent = vi.fn()
     const onSelectModel = vi.fn()
     const textarea = { current: document.createElement('textarea') }
