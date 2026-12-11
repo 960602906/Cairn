@@ -45,6 +45,9 @@ export default defineConfig({
         'apps/desktop/src/renderer/main.tsx',
         // 评测入口只负责把参数交给 vitest；任务加载/汇总/比较在 apps/desktop/scripts/eval/ 有单测
         'scripts/eval-agent.mjs',
+        // 签名 CLI 仅 re-export `@cairn/release-tools`；逻辑与单测在 release-tools，Windows 上覆盖率不计入这些引导文件
+        'scripts/mac-signing.mjs',
+        'scripts/windows-signing.mjs',
       ],
       reporter: ['text-summary', 'text', 'html'],
       // 覆盖率门槛：四项均不低于 95%。
