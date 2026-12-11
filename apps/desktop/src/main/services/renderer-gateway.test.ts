@@ -919,6 +919,20 @@ describe('createRendererGateway: subscribe', () => {
     expect(seqs(resumed.events)).toEqual([3])
   })
 
+  it('does not decode a snapshot when the client is already at its seq', async () => {
+    const { client, storage } = setup()
+    service.publish([user('s1', 'u1'), user('s1', 'u2')])
+    storage.sessionViewSnapshots.save({
+      sessionId: 's1',
+      seq: 2,
+      version: SESSION_VIEW_VERSION,
+      payload: '{broken',
+    })
+    const result = await client.request('session.subscribe', { sessionId: 's1', afterSeq: 2 })
+    expect(result.snapshot).toEqual({ seq: 2, version: SESSION_VIEW_VERSION })
+    expect(storage.sessionViewSnapshots.get('s1')).toBeDefined()
+  })
+
   it('ignores snapshots older than afterSeq and deletes corrupted ones', async () => {
     const { client, storage } = setup()
     service.publish([user('s1', 'u1'), user('s1', 'u2')])

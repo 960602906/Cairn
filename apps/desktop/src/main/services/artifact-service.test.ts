@@ -12,6 +12,12 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ARTIFACT_MAX_FILE_BYTES } from '@cairn/protocol'
+import {
+  createSessionView,
+  encodeSessionView,
+  reduceSessionEvents,
+  SESSION_VIEW_VERSION,
+} from '@cairn/core'
 import { createMemoryStorage } from '@cairn/storage'
 import { ArtifactErrorCode, createArtifactService } from './artifact-service.js'
 import { createBlobStore } from './blob-store.js'
@@ -82,6 +88,7 @@ function setup() {
     artifactsRoot: root,
     storage,
     events,
+    viewSnapshots: storage.sessionViewSnapshots,
     blobs,
     revealPath: (p) => revealed.push(p),
     openExternalPath: (p) => {
@@ -736,5 +743,45 @@ describe('artifact service', () => {
     expect(changed).toEqual([])
     unsub()
     ctx.service.dispose()
+  })
+})
+
+describe('artifact list with projection snapshot (M11-02)', () => {
+  it('reduces only the tail after the snapshot and keeps the same result', async () => {
+    const ctx = setup()
+    const view = reduceSessionEvents(createSessionView('s1'), ctx.events.readAfter('s1', 0))
+    ctx.storage.sessionViewSnapshots.save({
+      sessionId: 's1',
+      seq: view.lastSeq,
+      version: SESSION_VIEW_VERSION,
+      payload: encodeSessionView(view),
+    })
+    ctx.events.publish([
+      {
+        v: 1,
+        sessionId: 's1',
+        runId: 'r-root',
+        ts: 20,
+        type: 'message.user',
+        payload: {
+          messageId: 'm-after-snapshot',
+          content: [
+            {
+              type: 'file',
+              blobRef: 'a'.repeat(64),
+              name: 'after-snapshot.txt',
+              mimeType: 'text/plain',
+              size: 12,
+            },
+          ],
+        },
+      },
+    ])
+    const readAfter = vi.spyOn(ctx.events, 'readAfter')
+
+    const result = await ctx.service.list({ sessionId: 's1', watch: false })
+
+    expect(readAfter).toHaveBeenCalledWith('s1', view.lastSeq)
+    expect(result.attachments.map((item) => item.name)).toEqual(['after-snapshot.txt'])
   })
 })

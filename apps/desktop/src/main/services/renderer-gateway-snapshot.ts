@@ -17,6 +17,10 @@ export function resolveSessionViewSnapshot(
 ): { readonly seq: number; readonly version: number; readonly payload: string } | undefined {
   const record = store?.get(sessionId)
   if (record === undefined || record.seq < afterSeq) return undefined
+  // 客户端已追到该 seq：只回元数据。无需解压/校验 payload（快照只是缓存，事件日志才是事实来源）。
+  if (afterSeq >= record.seq) {
+    return { seq: record.seq, version: record.version, payload: '' }
+  }
   const view = decodeSessionViewSnapshot({
     sessionId,
     seq: record.seq,

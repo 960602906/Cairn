@@ -10,7 +10,12 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, rmSync, watch, writeFileSync, type Dirent, type FSWatcher } from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
-import { createSessionView, reduceSessionEvents, rootRun } from '@cairn/core'
+import {
+  createSessionView,
+  decodeSessionViewSnapshot,
+  reduceSessionEvents,
+  rootRun,
+} from '@cairn/core'
 import {
   ARTIFACT_MAX_FILE_BYTES,
   inferArtifactMimeType,
@@ -21,7 +26,7 @@ import {
   type PlanDocument,
   type SessionAttachmentEntry,
 } from '@cairn/protocol'
-import type { Storage } from '@cairn/storage'
+import type { SessionViewSnapshotStore, Storage } from '@cairn/storage'
 import type { BlobStore } from './blob-store.js'
 import type { SessionEventService } from './event-service.js'
 
@@ -83,6 +88,8 @@ export interface ArtifactServiceOptions {
   readonly artifactsRoot: string
   readonly storage: Pick<Storage, 'sessions' | 'projects'>
   readonly events: Pick<SessionEventService, 'readAfter'>
+  /** M11-02：复用投影快照，避免每次列产物都全量归约长会话。 */
+  readonly viewSnapshots?: Pick<SessionViewSnapshotStore, 'get'> | undefined
   readonly blobs?: BlobStore | undefined
   readonly revealPath?: ((absolutePath: string) => void) | undefined
   readonly openExternalPath?: ((absolutePath: string) => Promise<void> | void) | undefined
@@ -169,6 +176,24 @@ export function createArtifactService(options: ArtifactServiceOptions): Artifact
     const record = storage.sessions.get(sessionId)
     if (!record) throw new RpcError(ArtifactErrorCode.SessionNotFound, { sessionId })
     return record
+  }
+
+  /** 优先从投影快照继续归约；快照损坏/缺失时回退全量，结果与 `reduceSessionEvents` 一致。 */
+  const readView = (sessionId: string) => {
+    const record = options.viewSnapshots?.get(sessionId)
+    const snapshot =
+      record === undefined
+        ? undefined
+        : decodeSessionViewSnapshot({
+            sessionId,
+            seq: record.seq,
+            version: record.version,
+            payload: record.payload,
+          })
+    return reduceSessionEvents(
+      snapshot ?? createSessionView(sessionId),
+      events.readAfter(sessionId, snapshot?.lastSeq ?? 0),
+    )
   }
 
   const stopWatching = (sessionId: string) => {
@@ -340,7 +365,7 @@ export function createArtifactService(options: ArtifactServiceOptions): Artifact
 
     async list({ sessionId, watch }) {
       requireSession(sessionId)
-      const view = reduceSessionEvents(createSessionView(sessionId), events.readAfter(sessionId, 0))
+      const view = readView(sessionId)
       const rootRunId = rootRun(view)?.runId
       const recordedByPath = new Map(
         (view.artifacts ?? []).map((item) => [item.path, item] as const),
@@ -562,7 +587,7 @@ export function createArtifactService(options: ArtifactServiceOptions): Artifact
         allowRoot: false,
         mustExist: true,
       })
-      const view = reduceSessionEvents(createSessionView(sessionId), events.readAfter(sessionId, 0))
+      const view = readView(sessionId)
       const projectId = view.info?.projectId
       const project = projectId ? storage.projects.get(projectId) : undefined
       if (!project || project.removedAt !== undefined) {

@@ -2,7 +2,7 @@
  * 长会话性能度量（M11-01）：1 个会话、2000 轮、约 3 万个事件。
  *
  * 只在 `CAIRN_PERF=1` 下运行。测首屏打开时间、DOM 节点数、从底部滚到顶部的 long task，
- * 结果写入 JSON 附件；M11-02 完成前只上报，不按 §3 门槛拦截。
+ * 结果写入 JSON 附件；M11-02 完成后按 §3 门槛拦截。
  */
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
@@ -103,6 +103,13 @@ test('打开并滚动 2000 轮会话', async ({ launch, userData }, testInfo) =>
   expect(readyMs).toBeGreaterThan(0)
   expect(firstScreenMs).toBeGreaterThan(0)
   expect(metrics.error).toBeUndefined()
+  // M11-02 §3 验收门槛：长会话首屏、整页 DOM、滚动 long task。
+  expect(firstScreenMs).toBeLessThanOrEqual(800)
+  expect(warmFirstScreenMs).toBeLessThanOrEqual(800)
+  expect(metrics.domNodes!).toBeLessThanOrEqual(5000)
+  expect(metrics.messageDomNodes!).toBeLessThanOrEqual(5000)
+  expect(metrics.maxLongTaskMs!).toBeLessThanOrEqual(100)
+  expect(metrics.totalLongTaskMs!).toBeLessThanOrEqual(1000)
   const payload = {
     readyMs,
     firstScreenMs,

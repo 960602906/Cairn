@@ -6,7 +6,7 @@ import { createI18n } from '@cairn/i18n'
 import { createSessionView, reduceSessionEvents } from '@cairn/core'
 import type { EventEnvelope } from '@cairn/protocol'
 import { createStore } from 'zustand/vanilla'
-import { TurnRail, railTurns } from './Checkpoints.js'
+import { MAX_RAIL_TICKS, TurnRail, railTurns } from './Checkpoints.js'
 import type { SessionStore } from './session-store.js'
 import { SessionStoreProvider } from './store-context.js'
 
@@ -199,6 +199,16 @@ describe('TurnRail', () => {
     const rail = screen.getByRole('navigation', { name: '对话导航' })
     fireEvent.click(within(rail).getByRole('button', { name: '跳到第 2 轮：用户2' }))
     expect(scrollToTurn).toHaveBeenCalledWith('t2')
+    shell.remove()
+  })
+
+  it('bounds rail DOM for very long sessions while keeping endpoints', () => {
+    const view = sessionWithTurns(600)
+    const { shell } = renderRail(view)
+    const ticks = shell.querySelectorAll('[data-rail-turn]')
+    expect(ticks.length).toBeLessThanOrEqual(MAX_RAIL_TICKS)
+    expect(shell.querySelector('[data-rail-turn="t1"]')).toBeTruthy()
+    expect(shell.querySelector('[data-rail-turn="t600"]')).toBeTruthy()
     shell.remove()
   })
 })
