@@ -28,6 +28,16 @@ describe('isRepetitionLoopInText', () => {
     expect(isRepetitionLoopInText(`${sentence.repeat(3)}\n正常结尾`)).toBe(false)
     expect(isRepetitionLoopInText('short')).toBe(false)
   })
+
+  it('不把长串单字符流式负载当作循环（M4-13 并发 perf 夹具）', () => {
+    expect(isRepetitionLoopInText('x'.repeat(3000))).toBe(false)
+    expect(isRepetitionLoopInText('a'.repeat(8192))).toBe(false)
+  })
+
+  it('仍识别短语的周期重复', () => {
+    expect(isRepetitionLoopInText('Run the two fixed tests.'.repeat(40))).toBe(true)
+    expect(isRepetitionLoopInText('A.'.repeat(500))).toBe(true)
+  })
 })
 
 describe('sanitizeRepetitionLoopText', () => {

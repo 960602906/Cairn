@@ -17,6 +17,14 @@ const MIN_LOOP_CHARS = 400
 const MIN_UNIT_CHARS = 3
 const MIN_SUFFIX_REPEATS = 8
 
+/** 排除单字符涂抹或同一字符填满的“单元”（如 perf 夹具里的 `x`.repeat(3000)）。 */
+function isTrivialRepeatingUnit(unit: string): boolean {
+  const compact = unit.replace(/\s+/g, '')
+  if (compact.length < MIN_UNIT_CHARS) return true
+  const first = compact[0]
+  return [...compact].every((char) => char === first)
+}
+
 export function isRepetitionLoopErrorMessage(text: string): boolean {
   return LOOP_ERROR_MARKERS.test(text)
 }
@@ -28,7 +36,7 @@ export function isRepetitionLoopInText(text: string): boolean {
   const maxUnit = Math.min(240, Math.floor(trimmed.length / MIN_SUFFIX_REPEATS))
   for (let unitLen = MIN_UNIT_CHARS; unitLen <= maxUnit; unitLen++) {
     const unit = trimmed.slice(-unitLen)
-    if (unit.trim().length < MIN_UNIT_CHARS) continue
+    if (unit.trim().length < MIN_UNIT_CHARS || isTrivialRepeatingUnit(unit)) continue
     let repeats = 0
     let pos = trimmed.length
     while (pos >= unitLen) {
