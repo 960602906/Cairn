@@ -11,7 +11,9 @@ describe('logSessionSubscribePerf', () => {
       { events: [], lastSeq: 3, snapshot: { seq: 3, version: 1, payload: 'x' } },
       performance.now() - 5,
     )
-    expect(spy).toHaveBeenCalledWith(expect.stringContaining('[cairn-perf] session.subscribe session-1'))
+    expect(spy).toHaveBeenCalledWith(
+      expect.stringContaining('[cairn-perf] session.subscribe session-1'),
+    )
     expect(spy).toHaveBeenCalledWith(expect.stringContaining('snapshotBytes=1'))
   })
 
