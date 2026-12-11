@@ -5,6 +5,7 @@
  * 读取、登记订阅由调用方在同一个同步步骤中完成，这里只负责组装补发结果。
  */
 import { decodeSessionViewSnapshot } from '@cairn/core'
+import { logSessionSubscribePerf } from './renderer-gateway-perf.js'
 import { packSnapshotPayloadForIpc } from './snapshot-payload-ipc.js'
 import type { SessionViewSnapshotStore } from '@cairn/storage'
 import type { SessionEventService } from './event-service.js'
@@ -51,12 +52,15 @@ export function buildSessionSubscriptionPayload(
   sessionId: string,
   afterSeq: number,
 ) {
+  const perfT0 = process.env.CAIRN_PERF === '1' ? performance.now() : 0
   const snapshot = resolveSessionViewSnapshot(store, sessionId, afterSeq)
   const backfill = events.readAfter(sessionId, snapshot?.seq ?? afterSeq)
   const lastSeq = backfill.at(-1)?.seq ?? snapshot?.seq ?? afterSeq
-  return {
+  const payload = {
     events: backfill,
     lastSeq,
     ...(snapshot === undefined ? {} : { snapshot: packSnapshotForSubscribe(snapshot, afterSeq) }),
   }
+  if (perfT0) logSessionSubscribePerf(sessionId, payload, perfT0)
+  return payload
 }

@@ -645,22 +645,12 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
 
       endpoint.handle('session.subscribe', ({ sessionId, afterSeq }) => {
         // 读取与登记在同一个同步步骤中完成，期间不会有新事件发布
-        const subscribeStarted = process.env['CAIRN_PERF'] === '1' ? performance.now() : undefined
         const payload = buildSessionSubscriptionPayload(
           options.viewSnapshots,
           events,
           sessionId,
           afterSeq,
         )
-        if (subscribeStarted !== undefined) {
-          const snapshotBytes =
-            payload.snapshot !== undefined && 'payload' in payload.snapshot
-              ? (payload.snapshot.payload?.length ?? 0)
-              : 0
-          console.log(
-            `[cairn-perf] session.subscribe ${sessionId}: events=${payload.events.length} snapshotBytes=${snapshotBytes} mainMs=${(performance.now() - subscribeStarted).toFixed(1)}`,
-          )
-        }
         const sub: Subscription = { cursor: payload.lastSeq, acked: false, queue: [] }
         subs.set(sessionId, sub)
         // 响应在本轮微任务中发出；之后再放行缓存的实时事件
