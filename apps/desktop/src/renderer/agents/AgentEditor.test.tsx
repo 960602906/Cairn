@@ -1136,7 +1136,6 @@ describe('AgentEditor edge paths', () => {
     fireEvent.change(screen.getByLabelText('最大委派深度'), { target: { value: '2' } })
     fireEvent.change(screen.getByLabelText('每轮最多子任务'), { target: { value: '4' } })
     fireEvent.change(screen.getByLabelText('最多并行子任务'), { target: { value: '2' } })
-    fireEvent.change(screen.getByLabelText('子任务预算比例'), { target: { value: '40' } })
     fireEvent.change(screen.getByLabelText('默认工作区'), { target: { value: 'isolated' } })
     fireEvent.change(screen.getByLabelText('合并审阅'), {
       target: { value: 'parent-then-user' },
@@ -1150,7 +1149,6 @@ describe('AgentEditor edge paths', () => {
         maxDepth: 2,
         maxChildrenPerTurn: 4,
         maxParallel: 2,
-        childBudgetShare: 0.4,
         defaultWorkspace: 'isolated',
         mergeReview: 'parent-then-user',
       }),

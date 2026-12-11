@@ -30,7 +30,6 @@ const sessionView: SessionView = {
       task: '调研架构',
       workspace: 'shared',
       workspacePath: '/work/demo',
-      budget: undefined,
       turnId: 't1',
       createdAt: 2,
       completed: undefined,

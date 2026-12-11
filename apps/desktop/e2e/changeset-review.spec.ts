@@ -83,7 +83,6 @@ test('在隔离工作区写入后按文件接受，并撤销合并检查点', as
         maxDepth: 1,
         maxChildrenPerTurn: 1,
         maxParallel: 1,
-        childBudgetShare: 0.5,
         defaultWorkspace: 'isolated',
         mergeReview: 'user',
       },

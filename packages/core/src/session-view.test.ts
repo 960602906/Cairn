@@ -568,7 +568,6 @@ describe('reduceSession：运行', () => {
           agent: { id: 'builtin.reviewer', version: 2 },
           task: '检查登录流程',
           workspace: 'shared',
-          budget: { maxStepsPerTurn: 8 },
         },
         { turnId: 't1' },
       ),
@@ -581,7 +580,6 @@ describe('reduceSession：运行', () => {
         task: '检查登录流程',
         workspace: 'shared',
         workspacePath: undefined,
-        budget: { maxStepsPerTurn: 8 },
         turnId: 't1',
         createdAt: delegated.delegations[0]?.createdAt,
         completed: undefined,
@@ -2379,8 +2377,6 @@ describe('conversation.rewound', () => {
 })
 
 describe('reduceSession：目标（ADR-0047）', () => {
-  const goalLimits = { maxTurns: 20, maxDurationMs: 7_200_000 }
-
   /** 目标 + 一轮完成：目标活动，轮次 t1 已结束，等待判定。 */
   function begin() {
     const ev = stream()
@@ -2391,7 +2387,7 @@ describe('reduceSession：目标（ADR-0047）', () => {
         mode: 'interactive',
         limits,
       }),
-      ev('goal.created', { goalId: 'g1', condition: '测试通过', limits: goalLimits }),
+      ev('goal.created', { goalId: 'g1', condition: '测试通过' }),
       ev('message.user', { messageId: 'u1', content: text('做到测试通过') }, { turnId: 't1' }),
       ev('turn.started', {}, { turnId: 't1' }),
       ev('run.state.changed', { from: 'idle', to: 'thinking' }, { turnId: 't1' }),
@@ -2476,7 +2472,6 @@ describe('reduceSession：目标（ADR-0047）', () => {
     expect(openGoal(view)).toMatchObject({
       goalId: 'g1',
       condition: '测试通过',
-      limits: goalLimits,
       status: 'active',
       seq: 2,
       createdAt: 20,
@@ -2501,7 +2496,7 @@ describe('reduceSession：目标（ADR-0047）', () => {
         mode: 'interactive',
         limits,
       }),
-      ev('goal.created', { goalId: 'g1', condition: '测试通过', limits: goalLimits }),
+      ev('goal.created', { goalId: 'g1', condition: '测试通过' }),
       ev('message.user', { messageId: 'u1', content: text('开始') }, { turnId: 't1' }),
       ev('turn.started', {}, { turnId: 't1' }),
       ev('run.state.changed', { from: 'idle', to: 'thinking' }, { turnId: 't1' }),
@@ -2534,7 +2529,7 @@ describe('reduceSession：目标（ADR-0047）', () => {
         mode: 'interactive',
         limits,
       }),
-      ev('goal.created', { goalId: 'g1', condition: '测试通过', limits: goalLimits }),
+      ev('goal.created', { goalId: 'g1', condition: '测试通过' }),
       ev('message.user', {
         messageId: 'm-goal',
         content: text('继续'),
@@ -2666,7 +2661,7 @@ describe('reduceSession：目标（ADR-0047）', () => {
     const { ev, events } = begin()
     const view = reduceAll([
       ...events,
-      ev('goal.created', { goalId: 'g2', condition: '另一个', limits: goalLimits }),
+      ev('goal.created', { goalId: 'g2', condition: '另一个' }),
       ev('goal.paused', { goalId: 'g1', reason: 'user' }),
       ev('goal.paused', { goalId: 'g1', reason: 'restart' }),
       ev('goal.ended', { goalId: 'g1', reason: 'user', turns: 1, durationMs: 100 }),
@@ -2686,9 +2681,7 @@ describe('reduceSession：目标（ADR-0047）', () => {
     const ev = stream()
     const events: EventEnvelope[] = []
     for (let index = 1; index <= 21; index += 1) {
-      events.push(
-        ev('goal.created', { goalId: `g${index}`, condition: `条件${index}`, limits: goalLimits }),
-      )
+      events.push(ev('goal.created', { goalId: `g${index}`, condition: `条件${index}` }))
       if (index < 21) {
         events.push(
           ev('goal.ended', { goalId: `g${index}`, reason: 'user', turns: 1, durationMs: 1 }),
@@ -2714,7 +2707,7 @@ describe('reduceSession：目标（ADR-0047）', () => {
           mode: 'interactive',
           limits,
         }),
-        ev('goal.created', { goalId: 'g1', condition: '测试通过', limits: goalLimits }),
+        ev('goal.created', { goalId: 'g1', condition: '测试通过' }),
         ev('message.user', { messageId: 'u1', content: text('开始') }, { turnId: 't1' }),
         ev('turn.started', {}, { turnId: 't1' }),
         ev('turn.completed', { durationMs: 10 }, { turnId: 't1' }),
@@ -2758,7 +2751,7 @@ describe('reduceSession：目标（ADR-0047）', () => {
           mode: 'interactive',
           limits,
         }),
-        ev('goal.created', { goalId: 'g1', condition: '测试通过', limits: goalLimits }),
+        ev('goal.created', { goalId: 'g1', condition: '测试通过' }),
         ev('goal.paused', { goalId: 'g1', reason: 'user' }),
         ev('goal.resumed', { goalId: 'g1' }),
         ev('goal.paused', { goalId: 'g1', reason: 'interrupted' }),
@@ -2813,7 +2806,7 @@ describe('reduceSession：目标（ADR-0047）', () => {
           mode: 'interactive',
           limits,
         }),
-        ev('goal.created', { goalId: 'g1', condition: '测试通过', limits: goalLimits }),
+        ev('goal.created', { goalId: 'g1', condition: '测试通过' }),
         ev('message.user', { messageId: 'u1', content: text('开始') }, { turnId: 't1' }),
         ev('turn.started', {}, { turnId: 't1' }),
         ev('turn.completed', { durationMs: 10 }, { turnId: 't1' }),
@@ -2851,7 +2844,7 @@ describe('reduceSession：目标（ADR-0047）', () => {
           mode: 'interactive',
           limits,
         }),
-        ev('goal.created', { goalId: 'g1', condition: '测试通过', limits: goalLimits }),
+        ev('goal.created', { goalId: 'g1', condition: '测试通过' }),
         ev('goal.paused', { goalId: 'g1', reason: 'user' }),
         ev('message.user', { messageId: 'u1', content: text('开始') }, { turnId: 't1' }),
       ])

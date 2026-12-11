@@ -17,7 +17,6 @@ afterEach(cleanup)
 
 const model = { providerId: 'fake', modelId: 'judge' }
 const runLimits = { maxStepsPerTurn: 50, maxTurnDurationMs: 1_800_000, maxConsecutiveToolErrors: 5 }
-const goalLimits = { maxTurns: 20, maxDurationMs: 3_600_000 }
 const text = (t: string) => [{ type: 'text' as const, text: t }]
 
 const ev = (seq: number, type: string, payload: object, turnId = 't1'): EventEnvelope =>
@@ -36,7 +35,7 @@ const BASE = [
     mode: 'interactive',
     limits: runLimits,
   }),
-  ev(3, 'goal.created', { goalId: 'g1', condition: '测试全部通过', limits: goalLimits }),
+  ev(3, 'goal.created', { goalId: 'g1', condition: '测试全部通过' }),
   ev(4, 'message.user', { messageId: 'u1', content: text('测试全部通过') }),
 ]
 
@@ -65,11 +64,11 @@ const repeatedEvaluations = () =>
     ev(6, 'goal.evaluated', { goalId: 'g1', verdict: 'met', reason: '完成', model }, 't2'),
   ])
 
-const goalWithUsage = (limits: typeof goalLimits & { maxTokens?: number } = goalLimits) =>
+const goalWithUsage = () =>
   reduceSessionEvents(createSessionView('s1'), [
     BASE[0]!,
     BASE[1]!,
-    ev(3, 'goal.created', { goalId: 'g1', condition: '测试全部通过', limits }),
+    ev(3, 'goal.created', { goalId: 'g1', condition: '测试全部通过' }),
     BASE[3]!,
     ev(5, 'turn.started', {}),
     ev(6, 'usage.reported', { model, usage: { inputTokens: 12_000, outputTokens: 3_000 } }),
@@ -88,7 +87,6 @@ const endedGoalWithBudget = () =>
     ev(3, 'goal.created', {
       goalId: 'g1',
       condition: '测试全部通过',
-      limits: { ...goalLimits, maxTokens: 32_000 },
     }),
     BASE[3]!,
     ev(5, 'turn.started', {}),
@@ -136,7 +134,6 @@ const twoEndedGoals = () =>
     ev(9, 'goal.created', {
       goalId: 'g2',
       condition: '第二个目标',
-      limits: goalLimits,
     }),
     ev(10, 'message.user', { messageId: 'u2', content: text('第二个目标') }),
     ev(11, 'turn.started', {}, 't2'),
@@ -152,7 +149,6 @@ const endedWithPersistedTokens = () =>
     ev(3, 'goal.created', {
       goalId: 'g1',
       condition: '测试全部通过',
-      limits: { ...goalLimits, maxTokens: 32_000 },
     }),
     BASE[3]!,
     ev(5, 'turn.started', {}),
@@ -169,7 +165,7 @@ const endedWithPersistedTokens = () =>
 
 const persistedTokensInHistory = () =>
   reduceSessionEvents(endedWithPersistedTokens(), [
-    ev(8, 'goal.created', { goalId: 'g2', condition: '第二个目标', limits: goalLimits }),
+    ev(8, 'goal.created', { goalId: 'g2', condition: '第二个目标' }),
     ev(9, 'message.user', { messageId: 'u2', content: text('第二个目标') }),
     ev(10, 'turn.started', {}, 't2'),
     ev(11, 'turn.completed', { durationMs: 10 }, 't2'),
@@ -179,7 +175,7 @@ const persistedTokensInHistory = () =>
 /** 较早的目标带 token 预算与用量，最近的结束目标没有，历史行应只给较早那条补上用量。 */
 const endedWithUsageInHistory = () =>
   reduceSessionEvents(endedGoalWithBudget(), [
-    ev(10, 'goal.created', { goalId: 'g2', condition: '第二个目标', limits: goalLimits }),
+    ev(10, 'goal.created', { goalId: 'g2', condition: '第二个目标' }),
     ev(11, 'message.user', { messageId: 'u2', content: text('第二个目标') }),
     ev(12, 'turn.started', {}, 't2'),
     ev(13, 'turn.completed', { durationMs: 10 }, 't2'),
@@ -273,12 +269,12 @@ describe('GoalPanel', () => {
     expect(screen.getByText('还没有目标。')).toBeTruthy()
   })
 
-  it('shows condition, status, budget and the judgment timeline', () => {
+  it('shows condition, status, turn count and the judgment timeline', () => {
     wrap(activeGoal())
     const region = screen.getByRole('region', { name: '判定记录' })
     expect(screen.getAllByText('测试全部通过').length).toBeGreaterThan(0)
     expect(screen.getByText('进行中')).toBeTruthy()
-    expect(screen.getByText(/1 \/ 20 轮/)).toBeTruthy()
+    expect(screen.getByText(/1 轮/)).toBeTruthy()
     expect(within(region).getByText('已达成')).toBeTruthy()
     // 判定模型显示供应商与模型的名称，不露原始 id。
     expect(within(region).getByText(/评测供应商 · 判定模型/)).toBeTruthy()
@@ -292,14 +288,9 @@ describe('GoalPanel', () => {
     expect(screen.getByText('已用 16k tokens')).toBeTruthy()
   })
 
-  it('shows the token budget alongside the used tokens', () => {
-    wrap(goalWithUsage({ ...goalLimits, maxTokens: 32_000 }))
-    expect(screen.getByText('已用 16k / 32k tokens')).toBeTruthy()
-  })
-
-  it('shows the token budget and its detail on an ended goal', () => {
+  it('shows the recorded tokens and legacy budget detail on an ended goal', () => {
     wrap(endedGoalWithBudget())
-    expect(screen.getByText('已用 16k / 32k tokens')).toBeTruthy()
+    expect(screen.getByText('已用 16k tokens')).toBeTruthy()
     expect(screen.getByText('已用完 token 预算。')).toBeTruthy()
   })
 
@@ -435,19 +426,19 @@ describe('GoalPanel', () => {
   it('shows token usage on past goal rows that have it', () => {
     wrap(endedWithUsageInHistory())
     const history = screen.getByRole('region', { name: '历史目标' })
-    expect(within(history).getByText(/1 轮 · 活动 0:09 · 已用 16k \/ 32k tokens/)).toBeTruthy()
+    expect(within(history).getByText(/1 轮 · 活动 0:09 · 已用 16k tokens/)).toBeTruthy()
   })
 
   it('prefers the token count recorded at end over the current usage', () => {
     wrap(endedWithPersistedTokens())
     // 没有 usage.reported 时实时计算是 0，摘要仍应显示结束事件里的 16k。
-    expect(screen.getByText('已用 16k / 32k tokens')).toBeTruthy()
+    expect(screen.getByText('已用 16k tokens')).toBeTruthy()
   })
 
   it('keeps the recorded token count on past goal rows after their usage is gone', () => {
     wrap(persistedTokensInHistory())
     const history = screen.getByRole('region', { name: '历史目标' })
-    expect(within(history).getByText(/已用 16k \/ 32k tokens/)).toBeTruthy()
+    expect(within(history).getByText(/已用 16k tokens/)).toBeTruthy()
   })
 
   it('expands a past goal to read its judgments', async () => {
@@ -472,7 +463,6 @@ describe('GoalPanel', () => {
       ev(9, 'goal.created', {
         goalId: 'g2',
         condition: '下一个目标',
-        limits: goalLimits,
       }),
       ev(10, 'message.user', { messageId: 'u2', content: text('下一个目标') }),
       ev(11, 'goal.paused', {

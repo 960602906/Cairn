@@ -268,7 +268,6 @@ describe('validateAgentDefinition', () => {
           maxDepth: 1,
           maxChildrenPerTurn: 2,
           maxParallel: 2,
-          childBudgetShare: 0.5,
           defaultWorkspace: 'shared',
           mergeReview: 'user',
         },
@@ -289,7 +288,6 @@ describe('validateAgentDefinition', () => {
           maxDepth: 1,
           maxChildrenPerTurn: 2,
           maxParallel: 2,
-          childBudgetShare: 0.5,
           defaultWorkspace: 'shared',
           mergeReview: 'user',
         },
@@ -311,7 +309,6 @@ describe('validateAgentDefinition', () => {
           maxDepth: 1,
           maxChildrenPerTurn: 2,
           maxParallel: 2,
-          childBudgetShare: 0.5,
           defaultWorkspace: 'shared',
           mergeReview: 'user',
         },
@@ -385,7 +382,6 @@ describe('builtin agents (M4-11)', () => {
       maxDepth: 1,
       maxChildrenPerTurn: 6,
       maxParallel: 3,
-      childBudgetShare: 0.5,
       defaultWorkspace: 'auto',
       mergeReview: 'user',
     })
@@ -487,7 +483,6 @@ describe('agent tool inputs', () => {
       maxDepth: 1,
       maxChildrenPerTurn: 6,
       maxParallel: 3,
-      childBudgetShare: 0.5,
       defaultWorkspace: 'auto',
       mergeReview: 'user',
     })
@@ -511,7 +506,6 @@ describe('agent tool inputs', () => {
         maxDepth: 1,
         maxChildrenPerTurn: 6,
         maxParallel: 3,
-        childBudgetShare: 0.5,
         defaultWorkspace: 'auto',
         mergeReview: 'user',
       },
@@ -551,7 +545,6 @@ describe('agent tool inputs', () => {
         maxDepth: 2,
         maxChildrenPerTurn: 4,
         maxParallel: 2,
-        childBudgetShare: 0.3,
         defaultWorkspace: 'isolated',
         mergeReview: 'parent-then-user',
       },
@@ -566,7 +559,6 @@ describe('agent tool inputs', () => {
       maxDepth: 2,
       maxChildrenPerTurn: 4,
       maxParallel: 2,
-      childBudgetShare: 0.3,
       defaultWorkspace: 'isolated',
       mergeReview: 'parent-then-user',
     })
@@ -625,7 +617,6 @@ describe('agent tool inputs', () => {
       maxDepth: 1,
       maxChildrenPerTurn: 6,
       maxParallel: 3,
-      childBudgetShare: 0.5,
     })
   })
 
@@ -638,7 +629,6 @@ describe('agent tool inputs', () => {
         maxDepth: 1,
         maxChildrenPerTurn: 6,
         maxParallel: 3,
-        childBudgetShare: 0.5,
         defaultWorkspace: 'auto',
         mergeReview: 'user',
       },

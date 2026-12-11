@@ -1,10 +1,5 @@
 /** 委派记账（M11-06 从 delegation.ts 拆出）：每轮子运行数、并发数与重复任务。 */
-import type {
-  DelegateInput,
-  DelegationPolicy,
-  DelegationValidation,
-  RunLimits,
-} from '@cairn/protocol'
+import type { DelegateInput, DelegationPolicy, DelegationValidation } from '@cairn/protocol'
 import type { AgentRunHandle } from './run-supervisor.js'
 import type { DelegationChain } from './delegation.js'
 import { validateDelegation } from './delegation.js'
@@ -48,12 +43,11 @@ export class DelegationSession {
     return this.#childrenThisTurn
   }
 
-  /** 校验一次委派；`parentRemaining` 用于预算检查。 */
+  /** 校验一次委派。 */
   validate(
     input: DelegateInput,
     options: {
       readonly targetPublished?: boolean
-      readonly parentRemaining?: Partial<RunLimits>
     } = {},
   ): DelegationValidation {
     return validateDelegation({
@@ -66,7 +60,6 @@ export class DelegationSession {
       ...(options.targetPublished !== undefined
         ? { targetPublished: options.targetPublished }
         : {}),
-      ...(options.parentRemaining ? { parentRemaining: options.parentRemaining } : {}),
     })
   }
 
@@ -84,7 +77,6 @@ export class DelegationSession {
     input: DelegateInput,
     options: {
       readonly targetPublished?: boolean
-      readonly parentRemaining?: Partial<RunLimits>
     } = {},
   ): DelegationValidation {
     const result = this.validate(input, options)

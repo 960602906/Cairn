@@ -16,7 +16,6 @@ import {
   GOAL_REASON_MAX,
   GoalEndReason,
   GoalEvidence,
-  GoalLimits,
   GoalPauseReason,
   GoalVerdict,
 } from './goal.js'
@@ -167,8 +166,6 @@ const payloadSchemas = {
     task: z.string(),
     workspace: z.enum(['shared', 'isolated', 'auto']).optional(),
     workspacePath: z.string().optional(),
-    /** 这次子运行可用的限额（M4-03）；界面据此显示并行分派的预计最大消耗。 */
-    budget: RunLimits.optional(),
   }),
   'run.child.completed': z.object({
     childRunId: Id,
@@ -473,13 +470,12 @@ const payloadSchemas = {
   }),
 
   // ---------- 目标模式（ADR-0047） ----------
-  /** 新建目标。`limits` 是解析后的实际预算，以后改默认值不影响已有目标。 */
+  /** 新建目标。目标不设轮次、时长或 token 预算。 */
   'goal.created': z.object({
     goalId: Id,
     condition: z.string().trim().min(1).max(GOAL_CONDITION_MAX),
-    limits: GoalLimits,
   }),
-  /** 暂停自动续轮，保留目标与预算。重复暂停由投影忽略。 */
+  /** 暂停自动续轮，保留目标。重复暂停由投影忽略。 */
   'goal.paused': z.object({
     goalId: Id,
     reason: GoalPauseReason,

@@ -109,7 +109,6 @@ describe('agents/model', () => {
       expect(draft.delegation?.maxDepth).toBe(1)
       expect(draft.delegation?.maxChildrenPerTurn).toBe(6)
       expect(draft.delegation?.maxParallel).toBe(3)
-      expect(draft.delegation?.childBudgetShare).toBe(0.5)
     })
   })
 
@@ -139,7 +138,6 @@ describe('agents/model', () => {
           maxDepth: 1,
           maxChildrenPerTurn: 2,
           maxParallel: 2,
-          childBudgetShare: 0.5,
           defaultWorkspace: 'shared',
           mergeReview: 'user',
         },
@@ -168,7 +166,6 @@ describe('agents/model', () => {
           maxDepth: 1,
           maxChildrenPerTurn: 2,
           maxParallel: 2,
-          childBudgetShare: 0.5,
           defaultWorkspace: 'shared',
           mergeReview: 'user',
         },

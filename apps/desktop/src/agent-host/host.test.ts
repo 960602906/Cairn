@@ -152,7 +152,6 @@ describe('agent host', () => {
     const goal = {
       goalId: 'g1',
       condition: '测试全部通过',
-      limits: { maxTurns: 20, maxDurationMs: 7_200_000 },
       turn: 1,
     }
     await h.main.request('host.prompt', { messageId: 'm1', content: text('go'), goal })
@@ -176,10 +175,72 @@ describe('agent host', () => {
     )
     await vi.waitFor(() => expect(prompts).toHaveLength(3))
     expect(prompts[0]).toContain('# Goal')
-    expect(prompts[0]).toContain('This is turn 1 of at most 20.')
+    expect(prompts[0]).toContain('This is turn 1.')
     expect(prompts[0]).toContain('测试全部通过')
     expect(prompts[1]).not.toContain('# Goal')
     expect(prompts[2]).not.toContain('# Goal')
+  })
+
+  it('goal turns ignore run limits and normal turns restore them', async () => {
+    const h = setup(
+      {
+        turns: [
+          {
+            steps: [
+              { kind: 'tool', name: 'echo', input: {} },
+              { kind: 'tool', name: 'echo', input: {} },
+              { kind: 'tool', name: 'echo', input: {} },
+              { kind: 'reply', text: 'done' },
+            ],
+          },
+          {
+            steps: [
+              { kind: 'tool', name: 'echo', input: {} },
+              { kind: 'tool', name: 'echo', input: {} },
+              { kind: 'tool', name: 'echo', input: {} },
+              { kind: 'reply', text: 'done' },
+            ],
+          },
+          {
+            steps: [
+              { kind: 'tool', name: 'echo', input: {} },
+              { kind: 'tool', name: 'echo', input: {} },
+              { kind: 'tool', name: 'echo', input: {} },
+              { kind: 'reply', text: 'done' },
+            ],
+          },
+        ],
+      },
+      { registerTools: (registry) => registry.register(echoTool) },
+    )
+    await h.main.request('host.init', {
+      ...init,
+      limits: { maxStepsPerTurn: 2 },
+      permissionRules: presetRules('auto'),
+    })
+    await h.main.request('host.prompt', {
+      messageId: 'm1',
+      content: text('go'),
+      goal: { goalId: 'g1', condition: '测试全部通过', turn: 1 },
+    })
+    await h.waitFor('turn.completed')
+    expect(h.events.some((event) => event.type === 'turn.limit_reached')).toBe(false)
+
+    // 目标仍在进行时再来一轮：限额已经清空，不应重复应用。
+    await h.main.request('host.prompt', {
+      messageId: 'm2',
+      content: text('next goal turn'),
+      goal: { goalId: 'g1', condition: '测试全部通过', turn: 2 },
+    })
+    await vi.waitFor(
+      () => expect(h.events.filter((event) => event.type === 'turn.completed')).toHaveLength(2),
+      { timeout: 4_000 },
+    )
+
+    // 目标结束后恢复宿主初始限额：下一轮正常对话在 2 步后触顶。
+    await h.main.request('host.prompt', { messageId: 'm3', content: text('next') })
+    await h.waitFor('turn.limit_reached')
+    expect(h.events.filter((event) => event.type === 'turn.completed')).toHaveLength(2)
   })
 
   it('does not fail a turn when snapshot reporting fails', async () => {

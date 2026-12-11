@@ -140,7 +140,6 @@ const GOAL_HISTORY: EventEnvelope[] = [
   ev(3, 'goal.created', {
     goalId: 'g1',
     condition: '测试全部通过',
-    limits: { maxTurns: 20, maxDurationMs: 3_600_000 },
   }),
   userMessage(4, 'm1', '测试全部通过'),
   ev(5, 'turn.started', {}),
@@ -659,7 +658,6 @@ describe('ChatPanel', () => {
                 task: '补测试',
                 workspace: 'shared',
                 workspacePath: undefined,
-                budget: undefined,
                 turnId: undefined,
                 createdAt: 1,
                 completed: undefined,
@@ -3510,7 +3508,6 @@ describe('Composer (M2-04)', () => {
                 task: '探索目录树',
                 workspace: 'shared',
                 workspacePath: undefined,
-                budget: undefined,
                 turnId: undefined,
                 createdAt: 1,
                 completed: {
@@ -3927,7 +3924,7 @@ describe('delegation stream', () => {
     await user.click(screen.getByRole('button', { name: '测试全部通过' }))
     const panel = await screen.findByRole('dialog', { name: '会话信息' })
     expect(within(panel).getByText('测试全部通过')).toBeTruthy()
-    expect(within(panel).getByText(/1 \/ 20 轮/)).toBeTruthy()
+    expect(within(panel).getByText(/1 轮/)).toBeTruthy()
     expect(within(panel).getByText('还差测试')).toBeTruthy()
     expect(within(panel).getByText(/判定只依据应用内的对话/)).toBeTruthy()
   })

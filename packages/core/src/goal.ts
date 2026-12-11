@@ -34,14 +34,7 @@ export const GOAL_JUDGE_REASON_SUGGESTED_MAX = 600
 export interface GoalEvidenceInput {
   readonly goal: Pick<
     GoalView,
-    | 'goalId'
-    | 'condition'
-    | 'limits'
-    | 'seq'
-    | 'createdAt'
-    | 'turnIds'
-    | 'lifecycle'
-    | 'evaluations'
+    'goalId' | 'condition' | 'seq' | 'createdAt' | 'turnIds' | 'lifecycle' | 'evaluations'
   >
   /** 从 `goal.created` 起（含）的持久事件。 */
   readonly events: readonly PersistedEvent[]
@@ -570,7 +563,7 @@ export function buildGoalEvidence(input: GoalEvidenceInput): GoalEvidenceResult 
     goal.condition,
     '</goal-condition>',
     '',
-    `Limits: at most ${goal.limits.maxTurns} turns and ${Math.round(goal.limits.maxDurationMs / 60_000)} minutes of active time. This is turn ${turnNumber(goal.turnIds, turnId)} of ${goal.limits.maxTurns}.`,
+    `This is turn ${turnNumber(goal.turnIds, turnId)}.`,
     `Current turn started by: ${continued ? 'an automatic goal continuation' : 'the user'}.`,
     `Verifiable progress since the previous verdict: ${progress ? 'yes' : 'no'}.`,
     evaluation ? `This turn already has a verdict: ${evaluation.verdict}.` : '',
@@ -707,7 +700,6 @@ export function buildGoalContinuation(input: {
   readonly condition: string
   readonly reason?: string
   readonly turn: number
-  readonly maxTurns: number
   readonly resumed?: boolean
 }): string {
   const opening = input.resumed

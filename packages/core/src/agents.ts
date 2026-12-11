@@ -21,7 +21,6 @@ import type {
 } from '@cairn/protocol'
 import {
   AGENT_INSTRUCTIONS_MAX_CHARS,
-  DELEGATION_DEFAULT_CHILD_BUDGET_SHARE,
   DELEGATION_DEFAULT_MAX_CHILDREN_PER_TURN,
   DELEGATION_DEFAULT_MAX_DEPTH,
   DELEGATION_DEFAULT_MAX_PARALLEL,
@@ -130,7 +129,6 @@ export const BUILTIN_CODER: AgentDefinition = {
     maxDepth: 1,
     maxChildrenPerTurn: 6,
     maxParallel: 3,
-    childBudgetShare: 0.5,
     defaultWorkspace: 'auto',
     mergeReview: 'user',
   },
@@ -394,7 +392,6 @@ export function draftFieldsFromCreation(input: AgentCreationInput): AgentDraftFi
           maxDepth: DELEGATION_DEFAULT_MAX_DEPTH,
           maxChildrenPerTurn: DELEGATION_DEFAULT_MAX_CHILDREN_PER_TURN,
           maxParallel: DELEGATION_DEFAULT_MAX_PARALLEL,
-          childBudgetShare: DELEGATION_DEFAULT_CHILD_BUDGET_SHARE,
           defaultWorkspace: 'auto' as const,
           mergeReview: 'user' as const,
         }
@@ -527,7 +524,6 @@ export function applyAgentUpdate(
         maxDepth: DELEGATION_DEFAULT_MAX_DEPTH,
         maxChildrenPerTurn: DELEGATION_DEFAULT_MAX_CHILDREN_PER_TURN,
         maxParallel: DELEGATION_DEFAULT_MAX_PARALLEL,
-        childBudgetShare: DELEGATION_DEFAULT_CHILD_BUDGET_SHARE,
         defaultWorkspace: 'auto' as const,
         mergeReview: 'user' as const,
       }),

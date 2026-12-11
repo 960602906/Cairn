@@ -1,9 +1,10 @@
 /**
  * 真实模型验收（手动运行，不进 CI）：目标模式用真实的 DeepSeek 判定补全跑一次
- * 「执行轮 → 独立判定 → token 预算耗尽」的完整链路。
+ * 「执行轮 → 独立判定 → 自动续轮」的完整链路。
  *
- * 主模型的执行轮仍走本机 mock（固定 5 + 4 token），这样预算与用例结果可重复；
- * `goalJudgeModel` 指向真实 DeepSeek，验证判定提示词、JSON 解析、判定用量与预算结束。
+ * 主模型的执行轮仍走本机 mock（固定 5 + 4 token），这样用例结果可重复；
+ * `goalJudgeModel` 指向真实 DeepSeek，验证判定提示词、JSON 解析与判定用量。
+ * 目标没有轮次 / 时长 / token 预算，判定未达成后继续续轮；用例在第一次续轮后暂停目标。
  *
  * 运行前先 `pnpm build`，再 `pnpm --filter @cairn/desktop e2e:real-model`。
  * Key 从 `DEEPSEEK_API_KEY` 或 `~/.cairn-test.env`（0600，仓库外）读取；没有 Key 时跳过。
@@ -47,7 +48,7 @@ const deepseekCapabilities = {
   supportsReasoning: true,
 }
 
-test('目标模式：真实判定在 token 预算耗尽后结束', async ({ launch, userData }) => {
+test('目标模式：真实判定写入用量并继续续轮', async ({ launch, userData }) => {
   test.skip(API_KEY === undefined, 'DEEPSEEK_API_KEY 未配置（~/.cairn-test.env）')
   test.setTimeout(240_000)
   const key = API_KEY!
@@ -93,8 +94,6 @@ test('目标模式：真实判定在 token 预算耗尽后结束', async ({ laun
           ],
           defaultModel: { providerId: 'mock', modelId: 'mock-model' },
           goalJudgeModel: { providerId: 'deepseek', modelId: 'deepseek-flash' },
-          // 执行轮 9 token + 真实判定的用量必然超过 10，第一轮后按 token 预算结束。
-          goalTokenBudget: 10,
           permissionMode: 'full-access',
         })
         if (!updated.ok) throw new Error(`settings.update: ${JSON.stringify(updated.error)}`)
@@ -114,31 +113,27 @@ test('目标模式：真实判定在 token 预算耗尽后结束', async ({ laun
       prompt: '在工作区创建 app.txt 并写一行 hello',
     })
 
-    const card = window.getByRole('region', { name: '目标结果' })
-    await expect(card).toBeVisible({ timeout: 180_000 })
-    await expect(card).toContainText('预算耗尽')
-    await expect(card).toContainText('已用完 token 预算')
-
-    // 结束卡本身已经显示用量；打开面板确认面板里也有同一行（窄窗口下是模态 dialog）。
-    await expect(card.getByText(/已用 .* \/ 10 tokens/)).toBeVisible()
-    await card.getByRole('button', { name: '查看目标' }).click()
-    await expect(
-      window.getByRole('dialog', { name: '会话信息' }).getByText(/已用 .* \/ 10 tokens/),
-    ).toBeVisible()
+    // 真实判定为 not_met 后，没有预算的目标应继续自动续轮。
+    await expect(window.getByText('目标继续').first()).toBeVisible({
+      timeout: 180_000,
+    })
+    await rpc(window, 'goal.pause', { sessionId })
 
     // 关闭应用后再读数据库，避免和主进程的写连接冲突。
     await running.close()
 
     const events = readEvents(userData)
     const created = ofType(events, 'goal.created').at(-1)
-    expect(created?.payload['limits']).toMatchObject({ maxTokens: 10 })
+    expect(created?.payload).not.toHaveProperty('limits')
 
     const evaluated = ofType(events, 'goal.evaluated').at(-1)
     expect(evaluated?.payload['verdict']).toBe('not_met')
     expect(String(evaluated?.payload['reason']).length).toBeGreaterThan(0)
 
-    const ended = ofType(events, 'goal.ended').at(-1)
-    expect(ended?.payload).toMatchObject({ reason: 'budget', detail: 'tokens' })
+    // 没有预算就不会因预算结束。
+    expect(ofType(events, 'goal.ended').some((event) => event.payload['reason'] === 'budget')).toBe(
+      false,
+    )
 
     const judgeUsage = ofType(events, 'usage.reported').find(
       (event) =>

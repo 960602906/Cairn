@@ -24,7 +24,6 @@ import type {
   DelegationPolicy,
   DelegationValidation,
   PermissionMode,
-  RunLimits,
   RunState,
   TaskBrief,
   TokenUsage,
@@ -32,7 +31,6 @@ import type {
 import {
   DELEGATE_QUESTION_MAX_CHARS,
   DELEGATE_SUMMARY_MAX_CHARS,
-  DELEGATION_DEFAULT_CHILD_BUDGET_SHARE,
   DELEGATION_DEFAULT_MAX_CHILDREN_PER_TURN,
   DELEGATION_DEFAULT_MAX_DEPTH,
   DELEGATION_DEFAULT_MAX_PARALLEL,
@@ -44,7 +42,6 @@ import {
 } from '@cairn/protocol'
 import { z } from 'zod'
 import type { AgentRunHandle, RunContext, WorkspaceInfo } from './run-supervisor.js'
-import { computeChildLimits } from './run-supervisor.js'
 import type { RunSupervisor } from './run-supervisor.js'
 import type { RuntimeToolSpec } from './runtime.js'
 import {
@@ -66,7 +63,6 @@ export const DelegationErrorCode = {
   ChildrenPerTurnExceeded: 'delegation.children_per_turn_exceeded',
   ParallelExceeded: 'delegation.parallel_exceeded',
   BriefTooLarge: 'delegation.brief_too_large',
-  BudgetExceeded: 'delegation.budget_exceeded',
   ResultInvalid: 'delegation.result_invalid',
 } as const
 
@@ -80,16 +76,6 @@ const clampInt = (
   fallback: number,
 ): number => {
   const n = typeof value === 'number' && Number.isFinite(value) ? Math.trunc(value) : fallback
-  return Math.min(max, Math.max(min, n))
-}
-
-const clampNumber = (
-  value: number | undefined,
-  min: number,
-  max: number,
-  fallback: number,
-): number => {
-  const n = typeof value === 'number' && Number.isFinite(value) ? value : fallback
   return Math.min(max, Math.max(min, n))
 }
 
@@ -112,12 +98,6 @@ export function resolveDelegationPolicy(
       1,
       DELEGATION_MAX_PARALLEL,
       DELEGATION_DEFAULT_MAX_PARALLEL,
-    ),
-    childBudgetShare: clampNumber(
-      policy?.childBudgetShare,
-      0,
-      1,
-      DELEGATION_DEFAULT_CHILD_BUDGET_SHARE,
     ),
     defaultWorkspace: policy?.defaultWorkspace ?? 'auto',
     mergeReview: policy?.mergeReview ?? 'user',
@@ -147,8 +127,6 @@ export interface ValidateDelegationInput {
   readonly duplicateCount: number
   /** 目标 Agent 是否已发布；省略时不做这项检查。 */
   readonly targetPublished?: boolean
-  /** 父运行本轮的剩余限额；给出时检查任务书预算是否超发。 */
-  readonly parentRemaining?: Partial<RunLimits>
 }
 
 const issue = (
@@ -226,32 +204,6 @@ export function validateDelegation(input: ValidateDelegationInput): DelegationVa
       }),
     )
   }
-  const budget = delegate.brief.budget
-  const remaining = input.parentRemaining
-  if (budget && remaining) {
-    const exceeded = (key: keyof RunLimits): boolean => {
-      const requested = budget[key]
-      const available = remaining[key]
-      return typeof requested === 'number' && typeof available === 'number' && requested > available
-    }
-    if (
-      exceeded('maxStepsPerTurn') ||
-      exceeded('maxTokensPerTurn') ||
-      exceeded('maxCostPerTurn') ||
-      exceeded('maxTurnDurationMs')
-    ) {
-      issues.push(issue(DelegationErrorCode.BudgetExceeded))
-    }
-  } else if (
-    remaining &&
-    (remaining.maxStepsPerTurn === 0 ||
-      remaining.maxTokensPerTurn === 0 ||
-      remaining.maxCostPerTurn === 0 ||
-      remaining.maxTurnDurationMs === 0)
-  ) {
-    // 父运行已经没有可用预算：即使任务书没有写预算，也不能再分派。
-    issues.push(issue(DelegationErrorCode.BudgetExceeded))
-  }
 
   const ok = !issues.some((entry) => entry.severity === 'error')
   return { ok, issues }
@@ -305,16 +257,6 @@ export function delegateInputSchema(): Readonly<Record<string, unknown>> {
       files: { type: 'array', items: { type: 'string' }, description: 'Files to inspect first.' },
       constraints: { type: 'array', items: { type: 'string' } },
       deliverable: { type: 'string', description: 'What the result should contain.' },
-      budget: {
-        type: 'object',
-        properties: {
-          maxStepsPerTurn: { type: 'integer', minimum: 1 },
-          maxTurnDurationMs: { type: 'integer', minimum: 1 },
-          maxTokensPerTurn: { type: 'integer', minimum: 1 },
-          maxCostPerTurn: { type: 'number', minimum: 0 },
-          maxConsecutiveToolErrors: { type: 'integer', minimum: 1 },
-        },
-      },
     },
     required: ['goal', 'deliverable'],
   }
@@ -386,8 +328,6 @@ export interface RunDelegationInput {
   readonly childRunId?: string
   /** 实际使用的工作区方式（宿主在创建失败时回退到共享）；省略时按策略与目标权限解析。 */
   readonly workspace?: 'shared' | 'isolated'
-  /** 父运行本轮的剩余限额，用于计算子运行预算。 */
-  readonly parentRemaining: Partial<RunLimits>
   /** 子运行本轮的系统提示词（带结果格式说明）。 */
   readonly systemPrompt: string
   /** 子运行创建后回调（宿主用它给嵌套委派绑定运行句柄）。 */
@@ -599,35 +539,18 @@ function childStatus(
   return parsed?.status ?? 'completed'
 }
 
-/** 父运行的任一剩余限额已经归零（M4-03）：不再分派，正在运行的子运行一起停止。 */
-function limitsExhausted(remaining: Partial<RunLimits> | undefined): boolean {
-  if (!remaining) return false
-  return (
-    remaining.maxStepsPerTurn === 0 ||
-    remaining.maxTokensPerTurn === 0 ||
-    remaining.maxCostPerTurn === 0 ||
-    remaining.maxTurnDurationMs === 0
-  )
-}
-
 /**
  * 执行一次委派（设计 §5、§6、§12）：
  * 创建子运行 → 进入 `awaiting_children` → 发送任务书 → 等待 → 解析结构化结果 → 回填父运行。
  * 不把子运行的对话历史交给父运行。
  */
 export async function runDelegation(input: RunDelegationInput): Promise<DelegateResult> {
-  const { supervisor, parent, session, target, input: delegate, parentRemaining } = input
+  const { supervisor, parent, session, target, input: delegate } = input
   const now = input.now ?? Date.now
   const agentRef: AgentDefinitionRef = {
     id: target.definition.id,
     version: target.definition.version,
   }
-  const limits = computeChildLimits({
-    childAgentLimits: target.definition.limits,
-    taskLimits: delegate.brief.budget,
-    parentRemainingLimits: parentRemaining,
-    childBudgetShare: session.policy.childBudgetShare,
-  })
 
   const child = await supervisor
     .createRun({
@@ -637,7 +560,6 @@ export async function runDelegation(input: RunDelegationInput): Promise<Delegate
       workspace: target.workspace,
       parentRunId: parent.runId,
       mode: 'interactive',
-      limitsOverride: limits,
       context: { ...target.context, systemPrompt: input.systemPrompt },
     })
     .catch((error: unknown) => {
@@ -658,7 +580,6 @@ export async function runDelegation(input: RunDelegationInput): Promise<Delegate
       input.workspace ??
       resolveDelegationWorkspace(session.policy, delegate, target.definition.permissions),
     workspacePath: child.workspace.path,
-    budget: limits,
   })
 
   const collected: { type: string; payload: unknown; ts: number }[] = []
@@ -706,17 +627,7 @@ export async function runDelegation(input: RunDelegationInput): Promise<Delegate
         : {}),
     }
     parent.recordChildUsage(summary.usage)
-    const parentAtLimit = limitsExhausted(parent.remainingLimits)
-    const status = parentAtLimit ? 'limit_reached' : childStatus(child.state, collected, parsed)
-    if (parentAtLimit) {
-      // 父运行没有预算了：同一父运行下的其他子运行也停止（M4-03）。
-      await Promise.all(
-        supervisor
-          .listChildren(parent.runId)
-          .filter((sibling) => sibling.runId !== child.runId)
-          .map((sibling) => sibling.abort('user')),
-      )
-    }
+    const status = childStatus(child.state, collected, parsed)
     // 改动集先算出来，`changeset.created` 才能早于 `run.child.completed`。
     const changes = await input.collectChanges?.(child.runId)
     parent.emitEvent('run.child.completed', {

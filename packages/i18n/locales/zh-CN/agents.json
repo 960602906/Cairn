@@ -67,7 +67,6 @@
   "delegation.maxDepth": "最大委派深度",
   "delegation.maxChildren": "每轮最多子任务",
   "delegation.maxParallel": "最多并行子任务",
-  "delegation.budgetShare": "子任务预算比例",
   "delegation.workspace": "默认工作区",
   "delegation.workspace.auto": "按目标 Agent 决定",
   "delegation.workspace.shared": "共享工作区",

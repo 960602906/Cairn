@@ -7,7 +7,6 @@ import type {
   EventPayload,
   GoalEndReason,
   GoalEvidence,
-  GoalLimits,
   GoalPauseReason,
   GoalVerdict,
   MemoryScope,
@@ -210,7 +209,6 @@ export interface DelegationView {
   readonly task: string
   readonly workspace: 'shared' | 'isolated' | 'auto' | undefined
   readonly workspacePath: string | undefined
-  readonly budget: RunLimits | undefined
   readonly turnId: string | undefined
   readonly createdAt: number
   readonly completed:
@@ -379,7 +377,6 @@ export interface GoalView {
    * 条件变更轨迹（含创建时的初始条件）。不进 lifecycle，以免进行中的判定因改条件被作废。
    */
   readonly conditionUpdates: readonly GoalConditionUpdateView[]
-  readonly limits: GoalLimits
   readonly status: GoalStatus
   /** `goal.created` 的 seq。 */
   readonly seq: number

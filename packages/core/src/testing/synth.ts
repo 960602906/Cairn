@@ -376,7 +376,6 @@ function buildSession(config: SessionConfig, next: () => number): SynthSession {
     push('goal.created', {
       goalId,
       condition: '长会话打开时间达到门槛，且相关测试全部通过。',
-      limits: { maxTurns: 20, maxDurationMs: 7_200_000 },
     })
   }
 
@@ -448,7 +447,6 @@ function buildSession(config: SessionConfig, next: () => number): SynthSession {
         agent: { id: 'coder', version: 1 },
         task: '在隔离工作区里补测试并运行。',
         workspace: 'isolated',
-        budget: { maxStepsPerTurn: 20 },
       })
       push('run.child.completed', {
         childRunId,

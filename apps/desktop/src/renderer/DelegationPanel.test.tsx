@@ -72,7 +72,6 @@ function makeView(completedValue: DelegationView['completed'], task = '检查登
         task,
         workspace: 'isolated',
         workspacePath: '/w/child',
-        budget: limits,
         turnId: 't1',
         createdAt: 1,
         completed: completedValue,
@@ -160,7 +159,6 @@ describe('pickDelegationRunId', () => {
     task: 't',
     workspace: 'shared' as const,
     workspacePath: undefined,
-    budget: undefined,
     turnId: undefined,
     completed: undefined,
   }

@@ -71,16 +71,7 @@ export function GoalEndedCard({
   const ended = goal.lifecycle.find((item) => item.kind === 'ended')
   const detail = goalDetailText(goal.endDetail, t)
   const used = ended?.tokens ?? usage.inputTokens + usage.outputTokens
-  const tokenBudget = goal.limits.maxTokens
-  const tokenText =
-    tokenBudget !== undefined
-      ? t('goal.panel.tokensBudget', {
-          used: formatTokens(used),
-          max: formatTokens(tokenBudget),
-        })
-      : used > 0
-        ? t('goal.panel.tokens', { tokens: formatTokens(used) })
-        : undefined
+  const tokenText = used > 0 ? t('goal.panel.tokens', { tokens: formatTokens(used) }) : undefined
   return (
     <section
       aria-label={t('goal.endedCard.label')}

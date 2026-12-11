@@ -66,7 +66,6 @@ const delegation: DelegationView = {
   task: '补全登录测试',
   workspace: 'isolated',
   workspacePath: '/tmp/ws',
-  budget: undefined,
   turnId: 't1',
   createdAt: 1,
   completed: {

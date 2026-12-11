@@ -9,7 +9,6 @@ import type {
   EventEnvelope,
   EventPayload,
   EventType,
-  GoalLimits,
   HostModelConfig,
   ModelRef,
   UnsequencedEvent,
@@ -23,7 +22,6 @@ import { createSessionEventService } from './event-service.js'
 const SESSION = 's1'
 const RUN = 'r1'
 const model = { providerId: 'local', modelId: 'main' }
-const goalLimits = { maxTurns: 20, maxDurationMs: 7_200_000 }
 const text = (value: string) => [{ type: 'text' as const, text: value }]
 
 const configOf = (ref: ModelRef): HostModelConfig => ({
@@ -47,7 +45,6 @@ interface Header {
 
 function setup(
   options: {
-    readonly maxTurns?: number
     readonly canContinue?: boolean
     readonly complete?: CompleteFn
     readonly judgeMissing?: boolean
@@ -176,12 +173,8 @@ function setup(
   const goal = (): GoalView | undefined =>
     view.latestGoalId === undefined ? undefined : view.goals[view.latestGoalId]
 
-  const createGoal = (
-    limits: GoalLimits = {
-      maxTurns: options.maxTurns ?? goalLimits.maxTurns,
-      maxDurationMs: goalLimits.maxDurationMs,
-    },
-  ) => emit('goal.created', { goalId: 'g1', condition: '测试全部通过', limits }, { runId: SESSION })
+  const createGoal = () =>
+    emit('goal.created', { goalId: 'g1', condition: '测试全部通过' }, { runId: SESSION })
 
   const userTurn = (turnId: string, messageId: string) => {
     emit('message.user', { messageId, content: text('修好测试') })
@@ -330,7 +323,7 @@ describe('createGoalService', () => {
     expect(h.prompts).toHaveLength(1)
   })
 
-  it('ends as impossible and as budget without continuing', async () => {
+  it('ends as impossible without continuing', async () => {
     const impossible = setup({
       complete: verdictReply({ verdict: 'impossible', reason: '条件互相矛盾' }),
     })
@@ -341,18 +334,6 @@ describe('createGoalService', () => {
     await vi.waitFor(() => expect(impossible.goal()?.status).toBe('ended'))
     expect(impossible.goal()).toMatchObject({ endReason: 'impossible' })
     expect(impossible.prompts).toHaveLength(0)
-
-    const budget = setup({
-      maxTurns: 1,
-      complete: verdictReply({ verdict: 'not_met', reason: '还不够' }),
-    })
-    await budget.goals.start()
-    budget.createGoal()
-    budget.userTurn('t1', 'm1')
-    budget.finish('t1')
-    await vi.waitFor(() => expect(budget.goal()?.status).toBe('ended'))
-    expect(budget.goal()).toMatchObject({ endReason: 'budget', endDetail: 'turns' })
-    expect(budget.prompts).toHaveLength(0)
   })
 
   it('pauses on invalid output after one retry', async () => {
@@ -389,103 +370,6 @@ describe('createGoalService', () => {
     expect(h.goal()).toMatchObject({ pauseReason: 'judge_error', pauseDetail: 'timeout' })
     expect(h.prompts).toHaveLength(0)
     h.goals.stop()
-  })
-
-  it('ends as budget when the active duration is exhausted', async () => {
-    const h = setup({
-      complete: verdictReply({ verdict: 'not_met', reason: '继续' }),
-    })
-    await h.goals.start()
-    h.createGoal({ maxTurns: 20, maxDurationMs: 60_000 })
-    h.userTurn('t1', 'm1')
-    h.advance(60_000)
-    h.finish('t1')
-    await vi.waitFor(() => expect(h.goal()?.status).toBe('ended'))
-    expect(h.goal()).toMatchObject({ endReason: 'budget', endDetail: 'duration' })
-    expect(h.prompts).toHaveLength(0)
-  })
-
-  it('ends as budget when the goal token budget is exhausted', async () => {
-    const h = setup({
-      complete: verdictReply({ verdict: 'not_met', reason: '继续' }),
-    })
-    await h.goals.start()
-    h.createGoal({ maxTurns: 20, maxDurationMs: 7_200_000, maxTokens: 100 })
-    h.userTurn('t1', 'm1')
-    h.turnUsage('t1', 80, 30)
-    h.finish('t1')
-    await vi.waitFor(() => expect(h.goal()?.status).toBe('ended'))
-    expect(h.goal()).toMatchObject({ endReason: 'budget', endDetail: 'tokens' })
-    expect(h.prompts).toHaveLength(0)
-  })
-
-  it('counts judgment usage toward the goal token budget', async () => {
-    const h = setup({
-      complete: verdictReply({ verdict: 'not_met', reason: '继续' }),
-    })
-    await h.goals.start()
-    // 本轮 3 + 判定 8 = 11，只有把判定用量算进去才会超过 10。
-    h.createGoal({ maxTurns: 20, maxDurationMs: 7_200_000, maxTokens: 10 })
-    h.userTurn('t1', 'm1')
-    h.turnUsage('t1', 2, 1)
-    h.finish('t1')
-    await vi.waitFor(() => expect(h.goal()?.status).toBe('ended'))
-    expect(h.goal()).toMatchObject({ endReason: 'budget', endDetail: 'tokens' })
-    expect(h.prompts).toHaveLength(0)
-  })
-
-  it('counts delegated child-run usage toward the goal token budget', async () => {
-    const h = setup({
-      complete: verdictReply({ verdict: 'not_met', reason: '继续' }),
-    })
-    await h.goals.start()
-    // 本轮 70 + 判定 8 + 委派 50 = 128；不计入委派时只有 78，不会耗尽 100。
-    h.createGoal({ maxTurns: 20, maxDurationMs: 7_200_000, maxTokens: 100 })
-    h.userTurn('t1', 'm1')
-    h.turnUsage('t1', 50, 20)
-    h.emit(
-      'run.delegated',
-      { childRunId: 'c1', agent: { id: 'a', version: 1 }, task: '子任务' },
-      { turnId: 't1' },
-    )
-    h.emit(
-      'run.child.completed',
-      {
-        childRunId: 'c1',
-        status: 'completed',
-        usage: { inputTokens: 40, outputTokens: 10 },
-      },
-      { turnId: 't1' },
-    )
-    h.finish('t1')
-    await vi.waitFor(() => expect(h.goal()?.status).toBe('ended'))
-    expect(h.goal()).toMatchObject({ endReason: 'budget', endDetail: 'tokens' })
-    expect(h.prompts).toHaveLength(0)
-    // 结束事件记下结束时的累计用量（含委派子运行），回退后界面仍能显示真实花费。
-    const ended = h.events.readAfter(SESSION, 0).findLast((event) => event.type === 'goal.ended')
-    expect(ended?.payload).toMatchObject({ tokens: 128 })
-  })
-
-  it('lets a met verdict win over an exhausted token budget', async () => {
-    const h = setup({
-      complete: verdictReply({
-        verdict: 'met',
-        reason: '测试通过',
-        evidence: [{ kind: 'tool', ref: 'tool:tc1' }],
-      }),
-    })
-    await h.goals.start()
-    h.createGoal({ maxTurns: 20, maxDurationMs: 7_200_000, maxTokens: 50 })
-    h.userTurn('t1', 'm1')
-    h.emit(
-      'tool.requested',
-      { toolCallId: 'tc1', name: 'run_command', input: {} },
-      { turnId: 't1' },
-    )
-    h.turnUsage('t1', 100, 20)
-    h.finish('t1')
-    await vi.waitFor(() => expect(h.goal()?.status).toBe('ended'))
-    expect(h.goal()).toMatchObject({ endReason: 'met' })
   })
 
   it('pauses when the judge model call fails or the model is not configured', async () => {
@@ -737,25 +621,6 @@ describe('createGoalService', () => {
     h.goals.stop()
   })
 
-  it('runs a final judgment on resume when the budget is exhausted', async () => {
-    const h = setup({
-      maxTurns: 1,
-      complete: verdictReply({ verdict: 'not_met', reason: '还不够' }),
-    })
-    await h.goals.start()
-    h.createGoal()
-    h.userTurn('t1', 'm1')
-    h.emit('goal.paused', { goalId: 'g1', reason: 'user' }, { runId: SESSION })
-    h.finish('t1')
-    await flush()
-    expect(h.goal()).toMatchObject({ status: 'paused', turnIds: ['t1'] })
-    h.emit('goal.resumed', { goalId: 'g1' }, { runId: SESSION })
-    await h.goals.finishBudget(SESSION)
-    await vi.waitFor(() => expect(h.goal()?.status).toBe('ended'))
-    expect(h.goal()).toMatchObject({ endReason: 'budget', endDetail: 'turns' })
-    expect(h.prompts).toHaveLength(0)
-  })
-
   it('pauses on a user abort and ignores other terminations', async () => {
     const h = setup()
     await h.goals.start()
@@ -806,11 +671,7 @@ describe('createGoalService', () => {
       { goalId: 'g1', reason: 'user', turns: 1, durationMs: 0 },
       { runId: SESSION },
     )
-    h.emit(
-      'goal.created',
-      { goalId: 'g2', condition: '新目标', limits: goalLimits },
-      { runId: SESSION },
-    )
+    h.emit('goal.created', { goalId: 'g2', condition: '新目标' }, { runId: SESSION })
     resolveJudge({
       ok: true,
       text: judge({ verdict: 'not_met', reason: '还缺测试' }),
@@ -906,94 +767,6 @@ describe('createGoalService', () => {
     expect(h.requests).toHaveLength(0)
   })
 
-  it('ends as budget without re-judging an already judged turn', async () => {
-    let calls = 0
-    const h = setup({
-      complete: async () => {
-        calls += 1
-        return {
-          ok: true,
-          text: judge({ verdict: 'not_met', reason: '继续' }),
-          usage: { inputTokens: 1, outputTokens: 1 },
-        }
-      },
-    })
-    await h.goals.start()
-    h.createGoal({ maxTurns: 20, maxDurationMs: 60_000 })
-    h.userTurn('t1', 'm1')
-    h.finish('t1')
-    await vi.waitFor(() => expect(h.prompts).toHaveLength(1))
-    h.emit('goal.paused', { goalId: 'g1', reason: 'user' }, { runId: SESSION })
-    h.advance(60_000)
-    h.emit('goal.resumed', { goalId: 'g1' }, { runId: SESSION })
-    h.advance(60_000)
-    await h.goals.finishBudget(SESSION)
-    await vi.waitFor(() => expect(h.goal()?.status).toBe('ended'))
-    expect(h.goal()).toMatchObject({ endReason: 'budget', endDetail: 'duration' })
-    expect(calls).toBe(1)
-    expect(h.prompts).toHaveLength(1)
-  })
-
-  it('ends as budget after a final judgment when the token budget is exhausted', async () => {
-    let calls = 0
-    const h = setup({
-      complete: async () => {
-        calls += 1
-        return {
-          ok: true,
-          text: judge({ verdict: 'not_met', reason: '继续' }),
-          usage: { inputTokens: 1, outputTokens: 1 },
-        }
-      },
-    })
-    await h.goals.start()
-    h.createGoal({ maxTurns: 20, maxDurationMs: 60_000, maxTokens: 100 })
-    h.userTurn('t1', 'm1')
-    h.turnUsage('t1', 80, 30)
-    // 暂停期间结束的轮次不参与正常判定；resume 后的最终判定才检查预算。
-    h.emit('goal.paused', { goalId: 'g1', reason: 'user' }, { runId: SESSION })
-    h.finish('t1')
-    h.emit('goal.resumed', { goalId: 'g1' }, { runId: SESSION })
-    await h.goals.finishBudget(SESSION)
-    await vi.waitFor(() => expect(h.goal()?.status).toBe('ended'))
-    expect(h.goal()).toMatchObject({ endReason: 'budget', endDetail: 'tokens' })
-    expect(calls).toBe(1)
-    expect(h.prompts).toHaveLength(0)
-  })
-
-  it('ends as budget when the last turn never completed', async () => {
-    const h = setup()
-    await h.goals.start()
-    h.createGoal({ maxTurns: 20, maxDurationMs: 60_000 })
-    h.userTurn('t1', 'm1')
-    h.emit('turn.failed', { error: { code: 'provider.error' }, retryable: false }, { turnId: 't1' })
-    await vi.waitFor(() => expect(h.goal()?.status).toBe('paused'))
-    h.advance(60_000)
-    h.emit('goal.resumed', { goalId: 'g1' }, { runId: SESSION })
-    h.advance(60_000)
-    await h.goals.finishBudget(SESSION)
-    await vi.waitFor(() => expect(h.goal()?.status).toBe('ended'))
-    expect(h.goal()).toMatchObject({ endReason: 'budget', endDetail: 'duration', turnIds: ['t1'] })
-    expect(h.requests).toHaveLength(0)
-  })
-
-  it('finishBudget waits for an exhausted, active goal and stops cleanly', async () => {
-    const h = setup()
-    await h.goals.start()
-    await h.goals.start()
-    h.createGoal({ maxTurns: 20, maxDurationMs: 60_000 })
-    h.userTurn('t1', 'm1')
-    await h.goals.finishBudget(SESSION)
-    h.emit('goal.paused', { goalId: 'g1', reason: 'user' }, { runId: SESSION })
-    h.advance(60_000)
-    await h.goals.finishBudget(SESSION)
-    expect(h.events.readAfter(SESSION, 0).some((event) => event.type === 'goal.ended')).toBe(false)
-    h.goals.stop()
-    h.advance(60_000)
-    await h.goals.finishBudget(SESSION)
-    expect(h.events.readAfter(SESSION, 0).some((event) => event.type === 'goal.ended')).toBe(false)
-  })
-
   it('judges the newer turn when another completes during the judge call', async () => {
     const pending: ((value: {
       ok: true
@@ -1072,33 +845,14 @@ describe('createGoalService', () => {
     expect(h.events.readAfter(SESSION, 0).some((event) => event.type === 'goal.paused')).toBe(false)
   })
 
-  it('does not start a second final judgment while one is running', async () => {
-    const pending: ((value: {
-      ok: true
-      text: string
-      usage: { inputTokens: number; outputTokens: number }
-    }) => void)[] = []
-    const h = setup({
-      complete: () =>
-        new Promise((resolve) => {
-          pending.push(resolve)
-        }),
-    })
+  it('ignores a duplicate start and resets on goal resumed', async () => {
+    const h = setup()
     await h.goals.start()
-    h.createGoal({ maxTurns: 20, maxDurationMs: 60_000 })
-    h.userTurn('t1', 'm1')
-    h.finish('t1')
-    await vi.waitFor(() => expect(pending).toHaveLength(1))
-    h.advance(60_000)
-    await h.goals.finishBudget(SESSION)
-    expect(pending).toHaveLength(1)
-    pending[0]!({
-      ok: true,
-      text: judge({ verdict: 'not_met', reason: '继续' }),
-      usage: { inputTokens: 1, outputTokens: 1 },
-    })
-    await vi.waitFor(() => expect(h.goal()?.status).toBe('ended'))
-    expect(h.goal()).toMatchObject({ endReason: 'budget', endDetail: 'duration' })
-    expect(h.prompts).toHaveLength(0)
+    await h.goals.start()
+    h.createGoal()
+    h.emit('goal.resumed', { goalId: 'g1' }, { runId: SESSION })
+    await flush()
+    expect(h.goal()).toMatchObject({ status: 'active' })
+    h.goals.stop()
   })
 })

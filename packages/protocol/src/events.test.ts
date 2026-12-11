@@ -2,7 +2,6 @@ import { describe, expect, expectTypeOf, it } from 'vitest'
 import {
   EVENT_SCHEMA_VERSION,
   EVENT_TYPES,
-  GOAL_MAX_TURNS_LIMIT,
   LIVE_EVENT_TYPES,
   isLiveEventType,
   isPersistedEvent,
@@ -182,7 +181,6 @@ const validPayloads: { [K in EventType]: EventPayload<K> } = {
   'goal.created': {
     goalId: 'g1',
     condition: '测试通过',
-    limits: { maxTurns: 20, maxDurationMs: 7_200_000 },
   },
   'goal.paused': { goalId: 'g1', reason: 'user' },
   'goal.resumed': { goalId: 'g1' },
@@ -292,21 +290,16 @@ describe('parseEvent', () => {
     expect(result.ok && result.value.payload).toMatchObject({ origin: 'plan' })
   })
 
-  it('目标预算拒绝超过上限', () => {
+  it('解析 goal.created 时忽略旧版预算字段', () => {
     const schema = payloadSchemaOf('goal.created')
-    const base = { goalId: 'g1', condition: '测试通过' }
     expect(
       schema.safeParse({
-        ...base,
-        limits: { maxTurns: GOAL_MAX_TURNS_LIMIT, maxDurationMs: 7_200_000 },
+        goalId: 'g1',
+        condition: '测试通过',
+        limits: { maxTurns: 20, maxDurationMs: 7_200_000 },
       }).success,
     ).toBe(true)
-    expect(
-      schema.safeParse({
-        ...base,
-        limits: { maxTurns: GOAL_MAX_TURNS_LIMIT + 1, maxDurationMs: 7_200_000 },
-      }).success,
-    ).toBe(false)
+    expect(schema.safeParse({ goalId: 'g1' }).success).toBe(false)
   })
 
   it('保留可选的信封字段', () => {

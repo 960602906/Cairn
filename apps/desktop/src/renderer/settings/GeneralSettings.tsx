@@ -4,7 +4,6 @@
  * - 主题与语言选择后立即生效并保存（语言先切换界面，再保存；保存失败时界面保持新语言，错误由 store 显示）。
  * - 默认 Shell：显示自动选择会用哪个 shell（主进程探测）；Windows 上可以改为 cmd。
  * - 目标判定模型：目标模式每轮结束后的独立判定使用哪个模型；默认跟随会话模型。
- * - 目标 token 预算：新建目标的累计 token 上限；不限制时只受轮次与活动时长约束。
  * - 全局指令（`Settings.instructions`）：加入每个会话的系统提示词；改动后点“保存”，可以还原。
  */
 import { useEffect, useId, useState } from 'react'
@@ -16,7 +15,6 @@ import { INSTRUCTIONS_MAX_LENGTH, type ModelRef, type ShellPreference } from '@c
 import { useSessionStore } from '../store-context.js'
 import { Button, cn, SegmentedControl, Switch } from '../ui/index.js'
 import { Field, inputClass, selectClass, SettingsGroup, ToggleRow } from './Field.js'
-import { formatTokens } from './providers-model.js'
 import { useSettingsData } from './settings-data-cache.js'
 import { SettingsHeader } from './SettingsPage.js'
 import { ThemeSection } from './ThemeSection.js'
@@ -107,46 +105,6 @@ function JudgeModelField() {
             </optgroup>
           )
         })}
-      </select>
-    </Field>
-  )
-}
-
-const GOAL_TOKEN_BUDGETS: readonly number[] = [
-  100_000, 500_000, 1_000_000, 2_000_000, 5_000_000, 10_000_000,
-]
-
-function GoalTokenBudgetField() {
-  const { t } = useTranslation('settings')
-  const id = useId()
-  const saved = useSessionStore((s) => s.settings?.goalTokenBudget)
-  const updateSettings = useSessionStore((s) => s.updateSettings)
-  // 通过 IPC 写入的任意预算也要能显示出来，不静默退回“不限制”。
-  const values = [...GOAL_TOKEN_BUDGETS]
-  if (saved !== undefined && !values.includes(saved)) values.push(saved)
-  values.sort((a, b) => a - b)
-
-  return (
-    <Field
-      label={t('general.goalTokenBudget.label')}
-      labelFor={id}
-      hint={t('general.goalTokenBudget.hint')}
-    >
-      <select
-        id={id}
-        className={selectClass}
-        value={saved === undefined ? '' : String(saved)}
-        onChange={(event) => {
-          const chosen = event.target.value
-          void updateSettings({ goalTokenBudget: chosen === '' ? null : Number(chosen) })
-        }}
-      >
-        <option value="">{t('general.goalTokenBudget.none')}</option>
-        {values.map((value) => (
-          <option key={value} value={value}>
-            {formatTokens(value)}
-          </option>
-        ))}
       </select>
     </Field>
   )
@@ -295,7 +253,6 @@ export function GeneralSettings() {
           />
         </ToggleRow>
         <JudgeModelField />
-        <GoalTokenBudgetField />
         <InstructionsField />
       </SettingsGroup>
     </>

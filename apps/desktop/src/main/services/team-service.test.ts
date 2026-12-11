@@ -37,7 +37,6 @@ const coordinator: AgentDefinition = {
     maxDepth: 1,
     maxChildrenPerTurn: 6,
     maxParallel: 2,
-    childBudgetShare: 0.5,
     defaultWorkspace: 'shared',
     mergeReview: 'user',
   },

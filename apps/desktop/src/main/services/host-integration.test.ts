@@ -99,7 +99,6 @@ const delegatingDefinition: AgentDefinition = {
     maxDepth: 1,
     maxChildrenPerTurn: 2,
     maxParallel: 2,
-    childBudgetShare: 0.5,
     defaultWorkspace: 'shared',
     mergeReview: 'user',
   },
