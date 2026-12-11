@@ -6,7 +6,6 @@
  * 输入体验与会话内的输入框一致（对齐两者的输入体验）：同样支持 `/plan`、`/goal` 与 `/技能名`、
  * 指令面板、高亮层、拖入文件引用；区别只是会话还不存在，所以只有 `/plan`、`/goal` 和技能出现在面板里。
  */
-import { ArrowUp, Paperclip } from 'lucide-react'
 import {
   useCallback,
   useEffect,
@@ -14,22 +13,13 @@ import {
   useMemo,
   useRef,
   useState,
-  type KeyboardEvent,
   type ReactNode,
 } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useTicker } from './hooks/use-ticker.js'
 import { BUILTIN_CODER_ID, resolveGoalModeIntent } from '@cairn/core'
-import {
-  SESSION_TITLE_MAX_LENGTH,
-  type ModelRef,
-  type SessionSummary,
-  type SkillSummary,
-} from '@cairn/protocol'
-import { ModeMenu } from './Composer.js'
-import { ModelPicker } from './ModelPicker.js'
+import { type ModelRef, type SkillSummary } from '@cairn/protocol'
 import { enabledModelChoices, resolveDefaultModel, sameModel } from './model-labels.js'
-import { AgentPicker, availableAgents, availableTeams } from './agents/AgentPicker.js'
+import { availableAgents, availableTeams } from './agents/AgentPicker.js'
 import { COMMAND_LIST_ID, commandOptionId, ComposerCommandList } from './ComposerCommandList.js'
 import {
   clearComposerDraft,
@@ -41,16 +31,18 @@ import {
   readNewSessionTeam,
   writeComposerDraft,
   writeNewSessionAgent,
-  writeNewSessionModel,
   writeNewSessionProject,
   writeNewSessionTeam,
 } from './composer-drafts.js'
+import {
+  NewSessionGreeting,
+  NewSessionSuggestions,
+  NewSessionToolbar,
+} from './new-session-parts.js'
 import { ComposerAttachments } from './ComposerAttachments.js'
 import {
   attachmentPart,
-  droppedAttachmentFiles,
   MAX_PROMPT_ATTACHMENTS,
-  pastedAttachmentFiles,
   saveAttachment,
   type PendingAttachment,
 } from './composer-attachments.js'
@@ -68,14 +60,7 @@ import {
   type ParsedPrompt,
 } from './composer-shared.js'
 import { extractAgents } from './composer-tokens.js'
-import {
-  FILE_DRAG_TYPE,
-  draggedFile,
-  externalDroppedFiles,
-  partitionExternalFiles,
-  pastedFilePaths,
-  type ExternalFile,
-} from './file-drag.js'
+import { partitionExternalFiles, type ExternalFile } from './file-drag.js'
 import { onIdle } from './idle.js'
 import { MENTION_LIST_ID, useMentionMenu } from './ComposerMentions.js'
 import { mark, markReady } from './startup-trace.js'
@@ -84,50 +69,16 @@ import type { SettingsSection } from './settings/SettingsPage.js'
 import { TopBar } from './layout/TopBar.js'
 import { useSessionStore } from './store-context.js'
 import { WorkspaceGitBar } from './WorkspaceGitBar.js'
-import { Button, cn } from './ui/index.js'
+import { cn } from './ui/index.js'
+import { newSessionDropHandlers, newSessionKeyDown } from './new-session-hooks.js'
+import {
+  MAX_TEXTAREA_HEIGHT,
+  recentSessionsForProject,
+  titleFromPrompt,
+  useGreetingPeriod,
+} from './new-session-model.js'
 
-/** 文本框最高（px），超过后滚动。 */
-const MAX_TEXTAREA_HEIGHT = 200
-
-type GreetingPeriod = 'morning' | 'noon' | 'afternoon' | 'evening' | 'night'
-
-export function greetingPeriod(hour: number): GreetingPeriod {
-  if (hour >= 5 && hour < 12) return 'morning'
-  if (hour >= 12 && hour < 14) return 'noon'
-  if (hour >= 14 && hour < 18) return 'afternoon'
-  if (hour >= 18 && hour < 23) return 'evening'
-  return 'night'
-}
-
-/** 新对话页「继续」行：当前工作空间里最近更新的会话（不含正在新建的）。 */
-export function recentSessionsForProject(
-  sessions: readonly SessionSummary[],
-  projectPath: string,
-  limit = 2,
-): readonly SessionSummary[] {
-  const path = projectPath.trim()
-  if (path === '') return []
-  return [...sessions]
-    .filter((session) => session.projectPath === path)
-    .sort((a, b) => b.updatedAt - a.updatedAt)
-    .slice(0, limit)
-}
-
-function useGreetingPeriod(): GreetingPeriod {
-  const now = useTicker(60_000)
-  return greetingPeriod(new Date(now).getHours())
-}
-
-/**
- * 用首行输入生成会话标题，避免侧栏里全是“未命名会话”。
- * 存完整标题（协议上限），由顶栏 / 侧栏 CSS `truncate` 负责溢出时显示省略号；
- * 不再在存储时硬截到几十个字却不带 “…”，宽屏下看起来像被裁断。
- */
-export function titleFromPrompt(text: string, max = SESSION_TITLE_MAX_LENGTH): string {
-  const firstLine = text.trim().split(/\r?\n/, 1)[0] ?? ''
-  const chars = [...firstLine]
-  return (chars.length > max ? chars.slice(0, max).join('') : firstLine).trim()
-}
+export { greetingPeriod, recentSessionsForProject, titleFromPrompt } from './new-session-model.js'
 
 export function NewSession({
   initialProjectPath,
@@ -154,7 +105,6 @@ export function NewSession({
   readonly onContinueSession?: ((sessionId: string) => void) | undefined
 }) {
   const { t, i18n } = useTranslation('session')
-  const { t: tc } = useTranslation('common')
   const createSession = useSessionStore((s) => s.createSession)
   const setSessionModel = useSessionStore((s) => s.setSessionModel)
   const setSessionAgent = useSessionStore((s) => s.setSessionAgent)
@@ -643,47 +593,26 @@ export function NewSession({
     void send()
   }
 
-  const keyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    // 输入法组字时的按键（Enter、方向键等）属于候选词操作，不执行命令、也不发送。
-    if (event.nativeEvent.isComposing) return
-    if (mention.onKeyDown(event)) return
-    if (commandPanelOpen) {
-      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-        if (filteredCommands.length === 0) return
-        event.preventDefault()
-        setCommandIndex((current) => {
-          const base = Math.min(current, filteredCommands.length - 1)
-          const next = event.key === 'ArrowDown' ? base + 1 : base - 1
-          return (next + filteredCommands.length) % filteredCommands.length
-        })
-        return
-      }
-      if (event.key === 'Tab' && !event.shiftKey) {
-        const command = filteredCommands[activeCommandIndex]
-        if (command === undefined) return
-        event.preventDefault()
-        setText(command.args === 'none' ? `/${command.name}` : `/${command.name} `)
-        return
-      }
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        setDismissedDraft(text)
-        return
-      }
-      if (event.key === 'Enter' && !event.shiftKey) {
-        const command = filteredCommands[activeCommandIndex]
-        if (command !== undefined) {
-          event.preventDefault()
-          runCommand(command)
-          return
-        }
-        // 没有匹配时按普通消息发送。
-      }
-    }
-    if (event.key !== 'Enter' || event.shiftKey) return
-    event.preventDefault()
-    void send()
-  }
+  const keyDown = newSessionKeyDown({
+    mention,
+    commandPanelOpen,
+    filteredCommands,
+    activeCommandIndex,
+    setCommandIndex,
+    setText,
+    text,
+    setDismissedDraft,
+    runCommand,
+    send: () => void send(),
+  })
+
+  const dropHandlers = newSessionDropHandlers({
+    busy,
+    setDragging,
+    insertReference,
+    insertExternalFiles,
+    addAttachments,
+  })
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -699,35 +628,14 @@ export function NewSession({
       </TopBar>
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-5 py-8 min-[1200px]:px-8">
         <div className="w-full max-w-[880px]">
-          <h2 className="text-center text-display leading-[1.2] font-semibold tracking-[-0.02em] text-fg">
-            {t(`new.greeting.${period}`)}
-          </h2>
-          {sessionOnlyNotice && (
-            <p role="status" className="mt-4 px-1 text-center text-note text-muted">
-              {t(`composer.command.${sessionOnlyNotice}.needsSession`, {
-                defaultValue: t('composer.command.needsSession', { command: sessionOnlyNotice }),
-              })}
-            </p>
-          )}
-          {dropNotice && (
-            <p role="status" className="mt-4 px-1 text-center text-note text-muted">
-              {t(dropNotice)}
-            </p>
-          )}
-          {settingsLoaded && !hasModel && (
-            <div
-              role="status"
-              className="mx-auto mt-4 flex max-w-[560px] flex-col items-center gap-2 rounded-card border-hairline border-hair2 bg-raise px-4 py-3 text-center"
-            >
-              <p className="text-note font-medium text-fg">{t('new.noModel.title')}</p>
-              <p className="text-note leading-normal text-muted">{t('new.noModel.hint')}</p>
-              {onOpenSettings !== undefined && (
-                <Button size="sm" variant="primary" onClick={() => onOpenSettings('providers')}>
-                  {t('new.noModel.configure')}
-                </Button>
-              )}
-            </div>
-          )}
+          <NewSessionGreeting
+            period={period}
+            sessionOnlyNotice={sessionOnlyNotice}
+            dropNotice={dropNotice}
+            settingsLoaded={settingsLoaded}
+            hasModel={hasModel}
+            onOpenSettings={onOpenSettings}
+          />
           <div className="relative mt-6">
             <span
               aria-hidden
@@ -748,56 +656,8 @@ export function NewSession({
                 />
               )}
               <div
-                onDragOver={(event) => {
-                  if (
-                    busy ||
-                    (!event.dataTransfer.types.includes(FILE_DRAG_TYPE) &&
-                      !event.dataTransfer.types.includes('Files'))
-                  ) {
-                    return
-                  }
-                  event.preventDefault()
-                  event.dataTransfer.dropEffect = 'copy'
-                  setDragging(true)
-                }}
-                onDragLeave={(event) => {
-                  if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
-                  setDragging(false)
-                }}
-                onDrop={(event) => {
-                  setDragging(false)
-                  if (busy) return
-                  const internal = draggedFile(event)
-                  if (internal !== undefined) {
-                    event.preventDefault()
-                    insertReference(internal.path, internal.kind)
-                    return
-                  }
-                  // 其它拖入（如选中的文字）保持浏览器默认行为。
-                  if (!event.dataTransfer.types.includes('Files')) return
-                  event.preventDefault()
-                  const paths = externalDroppedFiles(event, window.cairn?.filePaths?.fromFile)
-                  if (paths.length > 0) {
-                    insertExternalFiles(paths, Array.from(event.dataTransfer.files ?? []))
-                    return
-                  }
-                  // 没有磁盘路径的文件（浏览器拖来的图片、文档）作为附件保存。
-                  void addAttachments(
-                    droppedAttachmentFiles(event, window.cairn?.filePaths?.fromFile),
-                  )
-                }}
-                onPaste={(event) => {
-                  const files = pastedFilePaths(event, window.cairn?.filePaths?.fromFile)
-                  if (files.length > 0) {
-                    event.preventDefault()
-                    insertExternalFiles(files, Array.from(event.clipboardData.files ?? []))
-                    return
-                  }
-                  const attached = pastedAttachmentFiles(event, window.cairn?.filePaths?.fromFile)
-                  if (attached.length === 0) return
-                  event.preventDefault()
-                  void addAttachments(attached)
-                }}
+                {...dropHandlers}
+
                 className={cn(
                   'relative rounded-lg border-hairline border-hair2 bg-raise px-4 pt-3.5 pb-2.5 shadow-2 transition-colors focus-within:border-accent/60',
                   dragging && 'border-accent ring-2 ring-accent/20',
@@ -866,137 +726,64 @@ export function NewSession({
                     className="px-1 text-body text-fg break-words"
                   />
                 </div>
-                <div className="mt-2 flex flex-wrap items-center gap-1">
-                  <AgentPicker
-                    agent={
-                      selectedAgent === undefined
-                        ? undefined
-                        : { id: selectedAgent.agentId, version: selectedAgent.version }
-                    }
-                    team={selectedTeam}
-                    open={agentPickerOpen}
-                    onOpenChange={setAgentPickerOpen}
-                    returnFocus={() => textarea.current?.focus()}
-                    onSelect={(next) => {
-                      setSelectedAgentId(next.agentId)
-                      setSelectedTeamId(undefined)
-                      writeNewSessionAgent(projectPath.trim(), next.agentId)
-                    }}
-                    onSelectTeam={(next) => {
-                      setSelectedTeamId(next.teamId)
-                      setSelectedAgentId(undefined)
-                      writeNewSessionTeam(projectPath.trim(), next.teamId)
-                    }}
-                    onManage={
-                      onOpenSettings === undefined ? undefined : () => onOpenSettings('agents')
-                    }
-                    onManageTeams={
-                      onOpenSettings === undefined ? undefined : () => onOpenSettings('teams')
-                    }
-                  />
-                  <ModeMenu
-                    planMode={planMode}
-                    goalMode={goalMode}
-                    onTogglePlan={() => setPlanMode((on) => !on)}
-                    onToggleGoal={() => setGoalMode((on) => !on)}
-                    returnFocus={() => textarea.current?.focus()}
-                  />
-                  <div className="ml-auto flex min-w-0 items-center gap-1">
-                    <input
-                      ref={fileInput}
-                      type="file"
-                      multiple
-                      className="hidden"
-                      tabIndex={-1}
-                      aria-hidden
-                      onChange={(event) => {
-                        const files = Array.from(event.target.files ?? [])
-                        event.target.value = ''
-                        void addAttachments(files)
-                      }}
-                    />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={t('input.attachment.add')}
-                      title={t('input.attachment.add')}
-                      onClick={() => fileInput.current?.click()}
-                    >
-                      <Paperclip />
-                    </Button>
-                    <ModelPicker
-                      providers={providers}
-                      model={model}
-                      fixed={fixedModel !== undefined}
-                      disabled={fixedModel !== undefined || !hasModel}
-                      open={modelMenuOpen}
-                      onOpenChange={setModelMenuOpen}
-                      returnFocus={() => textarea.current?.focus()}
-                      onSelect={(next) => {
-                        setSelectedModel(next)
-                        writeNewSessionModel(projectPath.trim(), next)
-                      }}
-                    />
-                    <button
-                      type="button"
-                      aria-label={t('input.send')}
-                      title={t('input.send')}
-                      disabled={
-                        busy ||
-                        projectPath.trim() === '' ||
-                        (text.trim() === '' && attachments.length === 0) ||
-                        model === undefined
-                      }
-                      onClick={submit}
-                      className="flex size-8 shrink-0 items-center justify-center rounded-card bg-ink text-ink-fg outline-none transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-25"
-                    >
-                      <ArrowUp className="size-4" />
-                    </button>
-                  </div>
-                </div>
+                <NewSessionToolbar
+                  selectedAgent={selectedAgent}
+                  selectedTeam={selectedTeam}
+                  agentPickerOpen={agentPickerOpen}
+                  onAgentPickerOpenChange={setAgentPickerOpen}
+                  textarea={textarea}
+                  onSelectAgent={(next) => {
+                    setSelectedAgentId(next.agentId)
+                    setSelectedTeamId(undefined)
+                    writeNewSessionAgent(projectPath.trim(), next.agentId)
+                  }}
+                  onSelectTeam={(next) => {
+                    setSelectedTeamId(next.teamId)
+                    setSelectedAgentId(undefined)
+                    writeNewSessionTeam(projectPath.trim(), next.teamId)
+                  }}
+                  onManageAgents={
+                    onOpenSettings === undefined ? undefined : () => onOpenSettings('agents')
+                  }
+                  onManageTeams={
+                    onOpenSettings === undefined ? undefined : () => onOpenSettings('teams')
+                  }
+                  planMode={planMode}
+                  goalMode={goalMode}
+                  onTogglePlan={() => setPlanMode((on) => !on)}
+                  onToggleGoal={() => setGoalMode((on) => !on)}
+                  fileInput={fileInput}
+                  onAddAttachments={addAttachments}
+                  providers={providers}
+                  model={model}
+                  fixedModel={fixedModel}
+                  hasModel={hasModel}
+                  modelMenuOpen={modelMenuOpen}
+                  onModelMenuOpenChange={setModelMenuOpen}
+                  onSelectModel={setSelectedModel}
+                  projectPath={projectPath}
+                  busy={busy}
+                  text={text}
+                  attachments={attachments}
+                  onSubmit={submit}
+                />
               </div>
             </div>
           </div>
-          {/* 建议提示词：点一下填进输入框，用户可以改写或补充后再发送。 */}
-          <div className="mt-4 flex flex-wrap justify-center gap-2">
-            {suggestions.map((suggestion) => (
-              <button
-                key={suggestion}
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  setText(suggestion)
-                  requestAnimationFrame(() => {
-                    const element = textarea.current
-                    element?.focus()
-                    element?.setSelectionRange(suggestion.length, suggestion.length)
-                  })
-                }}
-                className="rounded-full bg-raise px-3.5 py-1.5 text-note text-muted shadow-hair outline-none transition-colors hover:bg-sunk2 hover:text-fg2 focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-40"
-              >
-                {suggestion}
-              </button>
-            ))}
-          </div>
-          {recentSessions.length > 0 && onContinueSession !== undefined && (
-            <p className="mt-8 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-center text-note text-faint">
-              <span>{tc('action.continue')}</span>
-              {recentSessions.map((session, index) => (
-                <span key={session.sessionId} className="inline-flex items-center gap-2">
-                  {index > 0 && <span aria-hidden>·</span>}
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => onContinueSession(session.sessionId)}
-                    className="max-w-[min(100vw-4rem,240px)] truncate text-fg2 outline-none transition-colors hover:text-fg focus-visible:underline disabled:opacity-40"
-                  >
-                    {session.title.trim() === '' ? t('title.untitled') : session.title}
-                  </button>
-                </span>
-              ))}
-            </p>
-          )}
+          <NewSessionSuggestions
+            suggestions={suggestions}
+            busy={busy}
+            onPick={(suggestion) => {
+              setText(suggestion)
+              requestAnimationFrame(() => {
+                const element = textarea.current
+                element?.focus()
+                element?.setSelectionRange(suggestion.length, suggestion.length)
+              })
+            }}
+            recentSessions={recentSessions}
+            onContinueSession={onContinueSession}
+          />
         </div>
       </div>
     </div>
