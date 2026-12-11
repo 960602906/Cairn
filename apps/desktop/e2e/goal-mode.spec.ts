@@ -192,7 +192,7 @@ test('目标模式：没有预算，判定未达成后继续自动续轮', async
     await rpc(window, 'goal.set', { sessionId, condition: '测试全部通过' })
 
     // 没有轮次、时长或 token 预算：判定未达成后应继续自动续轮，而不是结束。
-    await expect(window.getByText(/The goal is not yet met/).first()).toBeVisible({
+    await expect(window.getByText('目标继续').first()).toBeVisible({
       timeout: 30_000,
     })
     await expect(endedCard(window)).toHaveCount(0)

@@ -114,7 +114,7 @@ test('目标模式：真实判定写入用量并继续续轮', async ({ launch, 
     })
 
     // 真实判定为 not_met 后，没有预算的目标应继续自动续轮。
-    await expect(window.getByText(/The goal is not yet met/).first()).toBeVisible({
+    await expect(window.getByText('目标继续').first()).toBeVisible({
       timeout: 180_000,
     })
     await rpc(window, 'goal.pause', { sessionId })
