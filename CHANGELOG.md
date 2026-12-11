@@ -3,6 +3,13 @@
 本文件记录 Cairn 的用户可见变化，格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### Fixed
+
+- 修复 2000 轮长会话打开约需 22 秒的问题：产物列表不再每次全量归约事件，订阅对已追平的客户端只回快照元数据，对话导航条长会话只挂载少量刻度；首屏、订阅耗时与整页 DOM 节点均达到 M11-02 门槛。
+  Fixed 2,000-turn sessions taking ~22 s to open: artifact listing no longer fully reduces the event log on every call, subscribe returns only snapshot metadata when the client is already current, and the turn rail mounts a bounded number of ticks; first-screen time, subscribe latency and total DOM nodes now meet the M11-02 targets.
+
 ## [0.2.0] - 2026-12-11
 
 ### Added

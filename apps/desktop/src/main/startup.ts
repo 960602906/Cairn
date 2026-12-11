@@ -315,6 +315,7 @@ const artifacts = createArtifactService({
   artifactsRoot: paths.artifacts,
   storage,
   events,
+  viewSnapshots: storage.sessionViewSnapshots,
   blobs,
   revealPath: (target) => shell.showItemInFolder(target),
   openExternalPath: async (target) => {
