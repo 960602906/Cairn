@@ -506,6 +506,16 @@ export interface SessionActions {
   restoreSkippedUpdate(): Promise<boolean>
   /** 随包的第三方许可声明（M5-07）；读取失败时返回 undefined。 */
   licenses(): Promise<AppLicenses | undefined>
+  /** 导出脱敏诊断包（M11-08）；用户取消时返回 `{ cancelled: true }`。 */
+  exportDiagnostics(input: {
+    includeLogs?: boolean
+  }): Promise<
+    { cancelled: boolean; path?: string | undefined; bytes?: number | undefined } | undefined
+  >
+  /** 打开最近一次诊断包所在文件夹（M11-08）。 */
+  revealDiagnostics(): Promise<boolean>
+  /** 应用菜单「帮助 → 导出诊断信息…」触发（M11-08）。 */
+  onDiagnosticsExportRequested(listener: () => void): () => void
   /** 保存设置，返回保存后的全部设置；失败时返回 undefined。 */
   updateSettings(patch: SettingsPatch): Promise<Settings | undefined>
   /** 保存 Key；成功时返回 true。 */

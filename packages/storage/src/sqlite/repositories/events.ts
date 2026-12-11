@@ -26,6 +26,7 @@ export function createEventsStore({
     maxSeq: db.prepare<[string], { seq: number | null }>(
       'SELECT max(seq) AS seq FROM events WHERE session_id = ?',
     ),
+    countEvents: db.prepare<[], { count: number }>('SELECT COUNT(*) AS count FROM events'),
     insertEvent: db.prepare(
       `INSERT INTO events (session_id, seq, run_id, parent_run_id, turn_id, step_id, type, v, ts, payload)
        VALUES (@sessionId, @seq, @runId, @parentRunId, @turnId, @stepId, @type, @v, @ts, @payload)`,
@@ -181,6 +182,7 @@ export function createEventsStore({
       readTurn: (sessionId, completedSeq) =>
         toPersistedEvents(q.readTurn.all(sessionId, completedSeq, sessionId, completedSeq)),
       maxSeq,
+      count: () => q.countEvents.get()?.count ?? 0,
     },
   }
 }

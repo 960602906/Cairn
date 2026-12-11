@@ -4,6 +4,8 @@ import {
   activeExecutionPlan,
   activeTaskLists,
   createSessionView,
+  decodeSessionViewSnapshot,
+  encodeSessionView,
   goalUsage,
   isAwaitingGoalEvaluation,
   MAX_LIVE_TOOL_OUTPUT_CHARS,
@@ -2974,5 +2976,110 @@ describe('artifact.written（ADR-0059）', () => {
         toolCallId: 'tc2',
       },
     ])
+  })
+})
+
+describe('session view snapshots (ADR-0064)', () => {
+  it('round-trips the full view for every prefix of a real session', () => {
+    const events = happyPath()
+    const full = reduceAll(events)
+    for (let cut = 0; cut <= events.length; cut += 1) {
+      const prefix = reduceAll(events.slice(0, cut))
+      const payload = encodeSessionView(prefix)
+      const decoded = decodeSessionViewSnapshot({
+        sessionId: SID,
+        seq: prefix.lastSeq,
+        version: 1,
+        payload,
+      })
+      expect(decoded).toEqual(prefix)
+      expect(reduceSessionEvents(decoded!, events.slice(cut))).toEqual(full)
+    }
+  })
+
+  it('rejects version, session, seq and payload mismatches', () => {
+    const view = reduceAll(happyPath())
+    const payload = encodeSessionView(view)
+    const valid = { sessionId: SID, seq: view.lastSeq, version: 1, payload }
+    expect(decodeSessionViewSnapshot(valid)).toEqual(view)
+    expect(decodeSessionViewSnapshot({ ...valid, version: 2 })).toBeUndefined()
+    expect(decodeSessionViewSnapshot({ ...valid, sessionId: 'other' })).toBeUndefined()
+    expect(decodeSessionViewSnapshot({ ...valid, seq: view.lastSeq - 1 })).toBeUndefined()
+    expect(decodeSessionViewSnapshot({ ...valid, payload: '{' })).toBeUndefined()
+    expect(decodeSessionViewSnapshot({ ...valid, payload: '{}' })).toBeUndefined()
+  })
+
+  it('matches full reduction for 50 randomized sessions', () => {
+    const random = (() => {
+      let state = 42
+      return () => {
+        state = (state * 1_664_525 + 1_013_904_223) >>> 0
+        return state / 2 ** 32
+      }
+    })()
+
+    for (let session = 0; session < 50; session += 1) {
+      const ev = stream()
+      const events: EventEnvelope[] = [
+        ev('session.created', {
+          projectId: 'p1',
+          projectPath: '/code/demo',
+          workspacePath: '/code/demo',
+          title: `会话 ${session}`,
+        }),
+        ev('run.created', {
+          agent: { id: 'builtin.coder', version: 1 },
+          model,
+          mode: 'interactive',
+          limits,
+        }),
+      ]
+      const turns = 1 + Math.floor(random() * 5)
+      for (let turn = 0; turn < turns; turn += 1) {
+        const turnId = `t${turn}`
+        const stepId = `st${turn}`
+        const question = `问题 ${turn}`
+        events.push(
+          ev('message.user', { messageId: `u${turn}`, content: text(question) }, { turnId }),
+          ev('turn.started', {}, { turnId }),
+          ev('run.state.changed', { from: 'idle', to: 'thinking' }, { turnId }),
+          ev('step.started', { model }, { turnId, stepId }),
+          ev(
+            'message.assistant.delta',
+            { messageId: `a${turn}`, text: question.slice(0, 1) },
+            { turnId, stepId },
+          ),
+          ev(
+            'message.assistant.completed',
+            { messageId: `a${turn}`, content: text(`回答 ${turn}`), model },
+            { turnId, stepId },
+          ),
+          ev(
+            'step.completed',
+            {
+              model,
+              finishReason: 'stop',
+              durationMs: 5,
+              usage: { inputTokens: 2, outputTokens: 1 },
+            },
+            { turnId, stepId },
+          ),
+          ev('usage.reported', { model, usage: { inputTokens: 5, outputTokens: 2 } }, { turnId }),
+          ev('run.state.changed', { from: 'thinking', to: 'completed' }, { turnId }),
+          ev('turn.completed', { durationMs: 9 }, { turnId }),
+        )
+      }
+      const full = reduceAll(events)
+      const cut = Math.floor(random() * (events.length + 1))
+      const prefix = reduceAll(events.slice(0, cut))
+      const decoded = decodeSessionViewSnapshot({
+        sessionId: SID,
+        seq: prefix.lastSeq,
+        version: 1,
+        payload: encodeSessionView(prefix),
+      })
+      expect(decoded).toEqual(prefix)
+      expect(reduceSessionEvents(decoded!, events.slice(cut))).toEqual(full)
+    }
   })
 })

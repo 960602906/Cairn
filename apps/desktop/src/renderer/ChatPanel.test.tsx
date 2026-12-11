@@ -1568,7 +1568,7 @@ describe('ChatPanel', () => {
       '助手a你好！',
       '你再说一次',
       '助手a好的，\n你好！[图片]',
-      '助手读取 {}思考想想想想读取 {}等待执行',
+      '助手读取 {}',
     ])
     expect(screen.queryByRole('listitem', { busy: true })).toBeNull()
     expect(stopButton()).toBeNull()

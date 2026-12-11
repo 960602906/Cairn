@@ -393,6 +393,7 @@ export function ChatPanel({
   /** 关闭查找条后输入框消失，把焦点交还输入框，Esc / 关闭后可以接着打字。 */
   const closeFind = () => {
     setFindOpen(false)
+    turnScroll.current?.releaseTurn?.()
     window.dispatchEvent(new Event(COMPOSER_FOCUS_EVENT))
   }
 
@@ -407,7 +408,9 @@ export function ChatPanel({
     [findOpen, findVirtualized, viewMessages, viewRuns, viewTools],
   )
   const revealTurn = useCallback((turnId: string) => {
-    turnScroll.current?.scrollToTurn(turnId, 'auto')
+    const handle = turnScroll.current
+    if (handle?.revealTurn !== undefined) handle.revealTurn(turnId)
+    else handle?.scrollToTurn(turnId, 'auto')
   }, [])
 
   // 没有选中的会话时由 App 显示新对话页，这里不再渲染占位内容。
@@ -571,6 +574,7 @@ export function ChatPanel({
                   view={view}
                   scroller={scroller}
                   turnScrollRef={turnScroll}
+                  findOpen={findOpen}
                   onOpenChanges={(changeSetId) =>
                     openPanel('diff', changeSetId === undefined ? {} : { changeSetId })
                   }

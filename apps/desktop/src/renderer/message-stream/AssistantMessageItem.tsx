@@ -102,7 +102,13 @@ export function TurnActions({
 }
 
 /** 思考过程：收起时显示可换行的摘要，点开看全文；仅含空白时不渲染空折叠框。 */
-export const Reasoning = memo(function Reasoning({ text }: { readonly text: string }) {
+export const Reasoning = memo(function Reasoning({
+  text,
+  mountCollapsed = false,
+}: {
+  readonly text: string
+  readonly mountCollapsed?: boolean | undefined
+}) {
   const { t } = useTranslation('session')
   const [open, setOpen] = useState(false)
   const body = text.trim()
@@ -136,11 +142,21 @@ export const Reasoning = memo(function Reasoning({ text }: { readonly text: stri
           )}
         />
       </CollapsibleTrigger>
-      <CollapsibleContent forceMount aria-hidden={!open} className={cn(!open && 'hidden')}>
-        <div className="mt-1 mb-1.5 ml-[25px] rounded-item border-hairline border-hair bg-sunk px-3 py-2 text-ui leading-relaxed whitespace-pre-wrap text-fg2">
-          {body}
-        </div>
-      </CollapsibleContent>
+      {mountCollapsed ? (
+        <CollapsibleContent forceMount aria-hidden={!open} className={cn(!open && 'hidden')}>
+          <div className="mt-1 mb-1.5 ml-[25px] rounded-item border-hairline border-hair bg-sunk px-3 py-2 text-ui leading-relaxed whitespace-pre-wrap text-fg2">
+            {body}
+          </div>
+        </CollapsibleContent>
+      ) : (
+        <CollapsibleContent>
+          {open && (
+            <div className="mt-1 mb-1.5 ml-[25px] rounded-item border-hairline border-hair bg-sunk px-3 py-2 text-ui leading-relaxed whitespace-pre-wrap text-fg2">
+              {body}
+            </div>
+          )}
+        </CollapsibleContent>
+      )}
     </Collapsible>
   )
 })
@@ -222,6 +238,8 @@ interface TurnActivityGroupProps {
   /** 主对话流用紧凑委派卡代替 `delegate` 工具行；子 Agent 面板仍显示完整工具时间线。 */
   readonly compactDelegation?: boolean | undefined
   readonly activeDelegationRunId?: string | undefined
+  /** 收起时是否仍把步骤 DOM 挂上（仅会话内查找命中该轮或独立单测需要；常规滚动不挂载）。 */
+  readonly mountCollapsed?: boolean | undefined
 }
 
 function stepHasFoldedActivity(step: TurnActivityStep): boolean {
@@ -258,6 +276,7 @@ export const TurnActivityGroup = memo(function TurnActivityGroup({
   onOpenRun,
   compactDelegation = false,
   activeDelegationRunId,
+  mountCollapsed = false,
 }: TurnActivityGroupProps) {
   const { t } = useTranslation('session')
   const agents = useSessionStore((s) => s.agents) ?? []
@@ -284,13 +303,14 @@ export const TurnActivityGroup = memo(function TurnActivityGroup({
     foldedSteps.some(stepHasFoldedActivity) ||
     (liveReasoning !== undefined && liveReasoning.trim() !== '') ||
     thinkingPlaceholder
+  const shouldRenderBody = open || mountCollapsed
 
-  const body = (
+  const renderBody = () => (
     <>
       {foldedSteps.map((step) => (
         <Fragment key={step.key}>
           {step.reasoning !== undefined && step.reasoning.trim() !== '' && (
-            <Reasoning text={step.reasoning} />
+            <Reasoning text={step.reasoning} mountCollapsed={mountCollapsed} />
           )}
           {step.text !== undefined && step.text.trim() !== '' && (
             <div className="mb-1.5 ml-[25px] max-w-full rounded-item border-hairline border-hair bg-sunk px-3 py-2 text-ui leading-relaxed text-fg2">
@@ -318,7 +338,7 @@ export const TurnActivityGroup = memo(function TurnActivityGroup({
         </Fragment>
       ))}
       {liveReasoning !== undefined && liveReasoning.trim() !== '' && (
-        <Reasoning text={liveReasoning} />
+        <Reasoning text={liveReasoning} mountCollapsed={mountCollapsed} />
       )}
       {thinkingPlaceholder && (liveReasoning === undefined || liveReasoning.trim() === '') && (
         <p className="ml-[25px] flex items-center gap-1.5 text-note text-muted">
@@ -361,9 +381,15 @@ export const TurnActivityGroup = memo(function TurnActivityGroup({
               shimmer={headline.tone === 'running'}
             />
           </CollapsibleTrigger>
-          <CollapsibleContent forceMount aria-hidden={!open}>
-            <div className="flex flex-col pt-0.5 pb-1">{body}</div>
-          </CollapsibleContent>
+          {mountCollapsed ? (
+            <CollapsibleContent forceMount aria-hidden={!open} className={cn(!open && 'hidden')}>
+              <div className="flex flex-col pt-0.5 pb-1">{renderBody()}</div>
+            </CollapsibleContent>
+          ) : (
+            <CollapsibleContent>
+              {shouldRenderBody && <div className="flex flex-col pt-0.5 pb-1">{renderBody()}</div>}
+            </CollapsibleContent>
+          )}
         </Collapsible>
       ) : null}
     </>

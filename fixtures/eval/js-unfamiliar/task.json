@@ -1,0 +1,13 @@
+{
+  "id": "js-unfamiliar",
+  "title": "读懂陌生代码并做小改动",
+  "language": "javascript",
+  "category": "unfamiliar-code",
+  "timeoutSec": 180,
+  "maxTurns": 30,
+  "prompt": "阅读 `pipeline.mjs` 的实现，理解 `stage` 与 `run` 的关系，然后把重试次数从 2 次改成 3 次。不要改变其他行为。",
+  "promptEn": "Read `pipeline.mjs`, understand how `stage` and `run` relate, then change the retry count from 2 to 3 without changing other behavior.",
+  "check": {
+    "command": "node --test pipeline.test.mjs"
+  }
+}

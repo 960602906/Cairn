@@ -1177,7 +1177,6 @@
   "review.field.what_checks_out": "What checks out",
   "review.field.whatChecksOut": "What checks out",
   "review.field.problem": "Problem",
-  "review.field.impact": "Impact",
   "review.field.fix": "Fix",
   "review.field.notes": "Notes",
   "review.field.snippets": "Snippets",
@@ -1247,5 +1246,6 @@
   "memory.manage.createPlaceholder": "Note a session rule, project convention, or global preference…",
   "memory.manage.createPin": "Pin immediately",
   "memory.manage.acceptAll": "Remember all ({{count}})",
-  "memory.manage.createFailed": "Couldn't create memory; try again."
+  "memory.manage.createFailed": "Couldn't create memory; try again.",
+  "menu.exportDiagnostics": "Export Diagnostics…"
 }

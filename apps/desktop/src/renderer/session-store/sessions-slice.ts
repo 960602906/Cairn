@@ -1,4 +1,4 @@
-import { sessionStatus } from '@cairn/core'
+import { decodeSessionViewSnapshot, sessionStatus } from '@cairn/core'
 import { MAX_PROMPT_AGENTS, type ContentPart, type EventEnvelope } from '@cairn/protocol'
 import { attachmentPart } from '../composer-attachments.js'
 import { clearComposerDraft, sessionDraftKey } from '../composer-drafts.js'
@@ -99,7 +99,18 @@ export function createSessionsSlice(
     if (!result) return false
     if (generation !== undefined && generation !== subscribeGeneration) return false
     subscribedSessions.add(sessionId)
-    set((state) => reduceInto(state, sessionId, [...result.events, ...(buffered ?? [])]))
+    const snapshotView =
+      result.snapshot === undefined
+        ? undefined
+        : decodeSessionViewSnapshot({
+            sessionId,
+            seq: result.snapshot.seq,
+            version: result.snapshot.version,
+            payload: JSON.stringify(result.snapshot.view),
+          })
+    set((state) =>
+      reduceInto(state, sessionId, [...result.events, ...(buffered ?? [])], snapshotView),
+    )
     return true
   }
 

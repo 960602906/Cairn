@@ -69,6 +69,7 @@ describe('openSqliteStorage', () => {
         '0033_auto-fix-post-merge',
         '0034_remove-auto-fix',
         '0035_scheduled-sessions-normal',
+        '0036_session-view-snapshots',
       ],
     })
     storage.close()
@@ -113,6 +114,7 @@ describe('openSqliteStorage', () => {
       'session_search_fts_docsize',
       'session_search_fts_idx',
       'session_search_text',
+      'session_view_snapshots',
       'sessions',
       'skill_prefs',
     ])
@@ -211,6 +213,23 @@ describe('openSqliteStorage', () => {
     expect(third.events.readAfter('s1', 0)).toEqual([])
     expect(third.events.readTypes('s1', ['message.user'])).toEqual([])
     third.close()
+  })
+
+  it('counts all persisted events across sessions', () => {
+    const storage = openSqliteStorage({ file, now: () => 1 })
+    expect(storage.events.count()).toBe(0)
+    storage.projects.create({ projectId: 'p1', name: 'Demo', path: '/work/demo' })
+    for (const sessionId of ['s1', 's2']) {
+      storage.sessions.create({
+        sessionId,
+        projectId: 'p1',
+        workspacePath: '/work/demo',
+        title: sessionId,
+      })
+    }
+    storage.events.append([userEvent('s1', 1), userEvent('s1', 2), userEvent('s2', 1)])
+    expect(storage.events.count()).toBe(3)
+    storage.close()
   })
 
   it('backfills the message search index for databases written before it existed', () => {
@@ -349,6 +368,7 @@ describe('openSqliteStorage', () => {
       '0033_auto-fix-post-merge',
       '0034_remove-auto-fix',
       '0035_scheduled-sessions-normal',
+      '0036_session-view-snapshots',
     ])
     expect(storage.projects.get('p1')?.enableProjectSkills).toBe(true)
     storage.close()

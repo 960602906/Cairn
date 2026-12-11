@@ -68,6 +68,7 @@ describe('MessageStream 虚拟滚动', () => {
       activeSessionId: undefined,
       awaitingTurn: {},
       approvals: {},
+      changes: {},
       settings: { providers: [] },
       agents: [],
       sendPrompt: vi.fn(),
@@ -119,5 +120,115 @@ describe('MessageStream 虚拟滚动', () => {
     // 不存在的轮次也不抛错。
     act(() => getByRole('button', { name: 'missing' }).click())
     expect(getByTestId('called').textContent).toBe('missing')
+  })
+
+  it('带滚动容器时不挂载收起活动组的内部步骤，查找定位或点击展开时再按需挂载', () => {
+    const events: EventEnvelope[] = [
+      ev(
+        1,
+        'session.created',
+        { projectId: 'p1', projectPath: '/w', workspacePath: '/w', title: 'x' },
+        't0',
+      ),
+      ev(
+        2,
+        'run.created',
+        { agent: { id: 'a', version: 1 }, model, mode: 'interactive', limits },
+        't0',
+      ),
+    ]
+    let seq = 3
+    // 10 轮 × (1 用户 + 22 工具步骤 + 1 结论) = 240 条根消息，归组后只有 30 个条目。
+    for (let turn = 0; turn < 10; turn++) {
+      const turnId = `t${turn}`
+      events.push(
+        ev(seq++, 'message.user', { messageId: `u${turn}`, content: text(`问题 ${turn}`) }, turnId),
+      )
+      for (let step = 0; step < 22; step++) {
+        const callId = `tc-${turn}-${step}`
+        events.push(
+          ev(
+            seq++,
+            'message.assistant.completed',
+            {
+              messageId: `m-${turn}-${step}`,
+              content: text(`隐藏步骤说明-${turn}-${step}`),
+              model,
+              toolCalls: [{ id: callId, name: 'read_file', input: { path: `f-${step}.ts` } }],
+            },
+            turnId,
+          ),
+        )
+        events.push(
+          ev(
+            seq++,
+            'tool.completed',
+            { toolCallId: callId, output: text('ok'), truncated: false, durationMs: 5 },
+            turnId,
+          ),
+        )
+      }
+      events.push(
+        ev(
+          seq++,
+          'message.assistant.completed',
+          { messageId: `final-${turn}`, content: text(`结论 ${turn}`), model },
+          turnId,
+        ),
+      )
+    }
+    const stream = reduceSessionEvents(createSessionView('s1'), events)
+    const store = createStore<Record<string, unknown>>(() => ({
+      activeSessionId: undefined,
+      awaitingTurn: {},
+      approvals: {},
+      changes: {},
+      settings: { providers: [] },
+      agents: [],
+      sendPrompt: vi.fn(),
+    })) as unknown as SessionStore
+
+    const navigation = { current: null as TurnScrollHandle | null }
+    function Harness() {
+      const scroller = useRef<HTMLDivElement>(null)
+      return (
+        <div ref={scroller} style={{ height: 600, overflowY: 'auto' }}>
+          <MessageStream view={stream} scroller={scroller} turnScrollRef={navigation} />
+        </div>
+      )
+    }
+
+    const { container, queryByText, getAllByRole } = render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider store={store}>
+          <Harness />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+
+    // 外露结论在原生文档流里直接可见，而收起活动组的 220 个内部步骤不挂入 DOM。
+    expect(queryByText('结论 5')).toBeTruthy()
+    expect(queryByText('隐藏步骤说明-5-0')).toBeNull()
+    expect(queryByText('隐藏步骤说明-2-0')).toBeNull()
+    expect(
+      container.querySelector('[data-stream-turn="t5"]')?.hasAttribute('data-turn-partial'),
+    ).toBe(true)
+
+    // 查找命中第 5 轮时只按需挂载第 5 轮的折叠体，其他轮仍保持未挂载。
+    act(() => navigation.current?.revealTurn?.('t5'))
+    expect(queryByText('隐藏步骤说明-5-0')).toBeTruthy()
+    expect(queryByText('隐藏步骤说明-2-0')).toBeNull()
+    expect(
+      container.querySelector('[data-stream-turn="t5"]')?.hasAttribute('data-turn-partial'),
+    ).toBe(false)
+
+    // 关闭查找后恢复卸载；用户手动点开组头时按需挂载该组。
+    act(() => navigation.current?.releaseTurn?.())
+    expect(queryByText('隐藏步骤说明-5-0')).toBeNull()
+    // 不存在的轮次：整列渲染时找不到元素就直接放弃，不抛错。
+    act(() => navigation.current?.revealTurn?.('missing'))
+    const triggers = getAllByRole('button').filter((el) => el.hasAttribute('data-activity-group'))
+    act(() => triggers[2]!.click())
+    expect(queryByText('隐藏步骤说明-2-0')).toBeTruthy()
   })
 })

@@ -90,4 +90,30 @@ describe('Markdown 路径解析', () => {
       await pending
     })
   })
+
+  it('resolves cached paths synchronously on remount without repeating IPC', async () => {
+    const resolvePaths = vi.fn(async () => new Map([['src/a.ts', 'src/a.ts']]))
+    const onOpenFile = vi.fn()
+    const first = render(
+      <Markdown
+        text={'见 `src/a.ts` 与 `src/missing.ts`'}
+        resolvePaths={resolvePaths}
+        onOpenFile={onOpenFile}
+      />,
+    )
+    await waitFor(() => expect(first.getByRole('button', { name: 'src/a.ts' })).toBeTruthy())
+    expect(resolvePaths).toHaveBeenCalledTimes(1)
+    first.unmount()
+
+    const second = render(
+      <Markdown
+        text={'再次见 `src/a.ts` 与 `src/missing.ts`'}
+        resolvePaths={resolvePaths}
+        onOpenFile={onOpenFile}
+      />,
+    )
+    // 首帧同步从缓存命中，无需等待异步微任务，也不再调用 resolvePaths。
+    expect(second.getByRole('button', { name: 'src/a.ts' })).toBeTruthy()
+    expect(resolvePaths).toHaveBeenCalledTimes(1)
+  })
 })

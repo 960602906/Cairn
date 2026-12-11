@@ -18,11 +18,9 @@ import {
   type PermissionMode,
   type ScheduledTaskCreate,
   type ScheduledTaskUpdate,
-  type Theme,
 } from '@cairn/protocol'
-import { createJobObject, loadKernel32 } from '@cairn/shell'
+import { createJobObject, defaultLinuxSandboxPath, loadKernel32 } from '@cairn/shell'
 import { bundledRipgrepPath } from '@cairn/tools'
-import { defaultLinuxSandboxPath } from '@cairn/shell'
 import { MIGRATIONS, openSqliteStorage } from '@cairn/storage'
 import {
   app,
@@ -51,12 +49,13 @@ import { mainT } from './main-i18n.js'
 import { createQuitGuard } from './quit-guard.js'
 import { createWindowStateService, restoreWindowState } from './services/window-state.js'
 import { nextZoomLevel, zoomActionFor } from './window-zoom.js'
+import { resolveChromeTheme, windowChromeOptions } from './window-chrome.js'
 import {
-  followsSystemTheme,
-  isDarkChromeTheme,
-  resolveChromeTheme,
-  windowChromeOptions,
-} from './window-chrome.js'
+  applyWindowChrome,
+  followThemeSetting,
+  nativeThemeSource,
+  registerWindowControls,
+} from './window-chrome-main.js'
 import { WINDOW_CONTROLS_CHANNEL } from '../shared/window-controls.js'
 import {
   hardenWebContents,
@@ -138,6 +137,8 @@ import { readLicenseNotices } from './services/licenses-service.js'
 import { createGitLocator, gitRuntimeInfo } from './services/git-locator.js'
 import { isTracing, mark } from './startup-trace.js'
 import { installRuntimeProbe, logRuntimeSnapshot } from './runtime-metrics.js'
+import { createAppDiagnostics } from './app-diagnostics.js'
+import { databaseSize } from './services/diagnostics-service.js'
 import { HOST_LOGS_DIR_ENV, hostEnvironment } from '../shared/host-trace.js'
 import { nodeLogFileSystem } from '../shared/log-file-system.js'
 import { checkBundledSearch } from './smoke-search.js'
@@ -953,6 +954,31 @@ const schedule = createScheduleService({
 scheduleRef.service = schedule
 scheduleChatRef.api = schedule
 
+const diagnostics = createAppDiagnostics({
+  appInfo,
+  getSettings: () => settings.get(),
+  getSandboxStatus: () => sandbox.diagnostics(),
+  listMcpServers: () => mcp.list({}),
+  storageStats: () => {
+    const databaseBytes = databaseSize(paths.database)
+    return {
+      sessionCount: storage.sessions.list({
+        includeArchived: true,
+        includeTrial: true,
+        includeAutoFix: true,
+      }).length,
+      eventCount: storage.events.count(),
+      ...(databaseBytes === undefined ? {} : { databaseBytes }),
+      schemaVersion: storage.migration.to,
+      migrations: storage.schemaMigrations(),
+    }
+  },
+  logsDir: paths.logs,
+  knownSecrets: () => knownSecrets(),
+  hardwareAcceleration:
+    app.isHardwareAccelerationEnabled() && settings.get().hardwareAcceleration !== false,
+})
+
 const gateway = createRendererGateway({
   appInfo: createAppInfoCommands(
     () => appInfo,
@@ -960,6 +986,8 @@ const gateway = createRendererGateway({
     () => readLicenseNotices(join(import.meta.dirname, '..', 'THIRD_PARTY_NOTICES.txt')),
   ),
   events,
+  viewSnapshots: storage.sessionViewSnapshots,
+  diagnostics,
   commands: sessions,
   projects,
   gitLog,
@@ -982,7 +1010,7 @@ const gateway = createRendererGateway({
       if (patch.permissionMode !== undefined) sessions.refreshPermissions()
       if (patch.theme !== undefined) {
         nativeTheme.themeSource = nativeThemeSource(patch.theme)
-        applyWindowChrome()
+        applyWindowChrome(() => settings.get().theme)
       }
       if (
         patch.updateAutoCheck !== undefined ||
@@ -1117,48 +1145,6 @@ app.on('web-contents-created', (_event, contents) => {
 })
 
 /** 系统主题跟随设置（M2-02）：界面的 prefers-color-scheme 与系统按钮的颜色都随之变化。 */
-/** 以 `--ozone-platform=headless` 运行（冒烟测试）。 */
-/** 把主题设置映射成 Electron 的 system / light / dark（标题栏与滚动条跟随明暗）。 */
-function nativeThemeSource(theme: Theme): 'system' | 'light' | 'dark' {
-  if (followsSystemTheme(theme)) return 'system'
-  return isDarkChromeTheme(resolveChromeTheme(theme, true)) ? 'dark' : 'light'
-}
-
-function followThemeSetting(): void {
-  nativeTheme.themeSource = nativeThemeSource(settings.get().theme ?? 'system')
-  nativeTheme.on('updated', applyWindowChrome)
-}
-
-/** 窗口底色跟随实际主题；页面加载前也不闪旧颜色。 */
-function applyWindowChrome(): void {
-  const theme = resolveChromeTheme(settings.get().theme, nativeTheme.shouldUseDarkColors)
-  for (const window of BrowserWindow.getAllWindows()) {
-    window.setBackgroundColor(windowChromeOptions(process.platform, theme).backgroundColor)
-  }
-}
-
-/** Windows / Linux 自绘按钮的主进程动作：只接受无参数的最小化、最大化与关闭。 */
-function registerWindowControls(): void {
-  const fromEvent = (event: Electron.IpcMainInvokeEvent): BrowserWindow | undefined =>
-    BrowserWindow.fromWebContents(event.sender) ?? undefined
-  ipcMain.handle(WINDOW_CONTROLS_CHANNEL.minimize, (event) => {
-    fromEvent(event)?.minimize()
-  })
-  ipcMain.handle(WINDOW_CONTROLS_CHANNEL.toggleMaximize, (event) => {
-    const window = fromEvent(event)
-    if (!window) return false
-    if (window.isMaximized()) window.unmaximize()
-    else window.maximize()
-    return window.isMaximized()
-  })
-  ipcMain.handle(WINDOW_CONTROLS_CHANNEL.close, (event) => {
-    fromEvent(event)?.close()
-  })
-  ipcMain.handle(
-    WINDOW_CONTROLS_CHANNEL.isMaximized,
-    (event) => fromEvent(event)?.isMaximized() ?? false,
-  )
-}
 
 /** 第二实例启动时聚焦已有窗口（M5-01）；还没有窗口时什么也不做。 */
 export function focusPrimaryWindow(): void {
@@ -1460,9 +1446,16 @@ void app.whenReady().then(() => {
   mark('when_ready')
   restrictPermissions(session.defaultSession)
   if (shouldInstallApplicationMenu()) {
-    Menu.setApplicationMenu(Menu.buildFromTemplate(macApplicationMenu()))
+    Menu.setApplicationMenu(
+      Menu.buildFromTemplate(
+        macApplicationMenu(
+          () => gateway.requestDiagnosticsExport(),
+          mainT(settings.get().locale, 'menu.exportDiagnostics'),
+        ),
+      ),
+    )
   }
-  followThemeSetting()
+  followThemeSetting(() => settings.get().theme)
   registerWindowControls()
   const window = createWindow()
   if (!window) return

@@ -1,0 +1,13 @@
+{
+  "id": "js-edit-exact",
+  "title": "只修改第二个相似片段",
+  "language": "javascript",
+  "category": "edit-matching",
+  "timeoutSec": 180,
+  "maxTurns": 30,
+  "prompt": "`routes.mjs` 里有两个几乎相同的 handler。只把第二个（`/health`）的状态码改成 204，保持第一个 `ok` 为 200。",
+  "promptEn": "`routes.mjs` has two nearly identical handlers. Change only the second (`/health`) to status 204 and keep the first (`ok`) at 200.",
+  "check": {
+    "command": "node --test routes.test.mjs"
+  }
+}

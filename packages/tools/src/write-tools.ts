@@ -279,7 +279,11 @@ export async function planEdit(input: EditFileInput, ctx: ToolContext): Promise<
     const hint =
       loose === undefined
         ? 'Read the file again and copy the exact text, including indentation.'
-        : `A similar text with different indentation or trailing whitespace starts at line ${loose}. Read the file again and copy the exact text.`
+        : `A similar text with different indentation or trailing whitespace starts at line ${loose}. The actual text there is:\n${text
+            .split('\n')
+            .slice(loose - 1, loose - 1 + Math.max(1, oldText.split('\n').length))
+            .join('\n')
+            .slice(0, 2_000)}\nRead the file again and copy the exact text.`
     throw new ToolError(
       EditFileErrorCode.NoMatch,
       `oldText was not found in ${path.relative}. ${hint}${mixed ? ' The file has mixed line endings, so oldText must match them exactly.' : ''}`,

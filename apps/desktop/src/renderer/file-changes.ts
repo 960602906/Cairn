@@ -86,6 +86,26 @@ export function fileEntries(
 export const turnEntries = (changes: readonly FileChangeSummary[], turnId: string) =>
   fileEntries(changes, (c) => c.turnId === turnId)
 
+/** 单遍按轮次汇总有效改动的文件数，供对话导航条滚动切换当前轮次时直接查表。 */
+export function turnFileCounts(
+  changes: readonly FileChangeSummary[] | undefined,
+): ReadonlyMap<string, number> {
+  const counts = new Map<string, number>()
+  if (changes === undefined || changes.length === 0) return counts
+  const byTurn = new Map<string, FileChangeSummary[]>()
+  for (const change of changes) {
+    if (!isEffective(change) || change.turnId === undefined) continue
+    const list = byTurn.get(change.turnId)
+    if (list !== undefined) list.push(change)
+    else byTurn.set(change.turnId, [change])
+  }
+  for (const [turnId, list] of byTurn) {
+    const count = fileEntries(list).length
+    if (count > 0) counts.set(turnId, count)
+  }
+  return counts
+}
+
 export function totals(entries: readonly FileEntry[]) {
   return {
     files: entries.length,

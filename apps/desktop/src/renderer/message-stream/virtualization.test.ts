@@ -4,9 +4,16 @@ import type { MessageView } from '@cairn/core'
 import type { RenderItem } from './model.js'
 import {
   findTurnElement,
+  findTurnElements,
+  findTurnStartElement,
   groupItemsByTurn,
+  mergeIndexes,
+  shouldVirtualizeItems,
   shouldVirtualizeMessages,
+  splitItems,
   turnIndex,
+  turnUnitIndexes,
+  unitHasCollapsedActivity,
   VIRTUALIZE_MIN_MESSAGES,
 } from './virtualization.js'
 
@@ -71,6 +78,11 @@ describe('消息流虚拟化分组', () => {
     expect(shouldVirtualizeMessages([...messages, { messageId: 'extra' } as MessageView])).toBe(
       true,
     )
+    const items = Array.from({ length: VIRTUALIZE_MIN_MESSAGES }, (_, index) =>
+      item(`i${index}`, `t${index}`),
+    )
+    expect(shouldVirtualizeItems(items)).toBe(false)
+    expect(shouldVirtualizeItems([...items, item('extra', 'tx')])).toBe(true)
   })
 
   it('findTurnElement 按 data-stream-turn 定位已渲染轮次', () => {
@@ -80,5 +92,47 @@ describe('消息流虚拟化分组', () => {
     expect(findTurnElement(root, 't2')?.textContent).toBe('二')
     expect(findTurnElement(root, 't3')).toBeUndefined()
     expect(findTurnElement(null, 't1')).toBeUndefined()
+  })
+
+  it('虚拟滚动按条目拆分，标出每轮第一个单元', () => {
+    const units = splitItems([
+      item('u1', 't1'),
+      activity('a1', 't1'),
+      item('m1', 't1'),
+      item('u2', 't2'),
+      item('x', undefined),
+    ])
+    expect(units.map((unit) => unit.items.length)).toEqual([1, 1, 1, 1, 1])
+    expect(units.map((unit) => unit.turnStart)).toEqual([true, false, false, true, false])
+    expect(new Set(units.map((unit) => unit.key)).size).toBe(5)
+    expect([...turnUnitIndexes(units)]).toEqual([
+      ['t1', [0, 1, 2]],
+      ['t2', [3]],
+    ])
+    expect(
+      groupItemsByTurn([item('u1', 't1'), item('u2', 't2'), item('a1', 't1')]).map(
+        (unit) => unit.turnStart,
+      ),
+    ).toEqual([true, true, false])
+  })
+
+  it('mergeIndexes 把强制渲染下标并入可见范围', () => {
+    expect(mergeIndexes([3, 4, 5], [])).toEqual([3, 4, 5])
+    expect(mergeIndexes([3, 4, 5], [1, 4, 9])).toEqual([1, 3, 4, 5, 9])
+  })
+
+  it('按轮次取全部单元与轮次起点', () => {
+    const root = document.createElement('div')
+    root.innerHTML =
+      '<div data-stream-turn="t1">a</div>' +
+      '<div data-stream-turn="t2" data-turn-start>b</div>' +
+      '<div data-stream-turn="t2">c</div>'
+    expect(findTurnElements(root, 't2').map((el) => el.textContent)).toEqual(['b', 'c'])
+    expect(findTurnStartElement(root, 't2')?.textContent).toBe('b')
+    expect(findTurnStartElement(root, 't1')).toBeUndefined()
+    expect(findTurnElements(null, 't1')).toEqual([])
+    const [withActivity, plain] = splitItems([activity('a1', 't1'), item('u1', 't1')])
+    expect(unitHasCollapsedActivity(withActivity!)).toBe(true)
+    expect(unitHasCollapsedActivity(plain!)).toBe(false)
   })
 })

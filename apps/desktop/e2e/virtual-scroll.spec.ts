@@ -41,7 +41,7 @@ test('长会话虚拟滚动，导航与查找能定位未渲染轮次', async ({
   // 从导航条跳到最后一轮（此时通常未渲染）。
   const rail = window.getByRole('navigation', { name: '对话导航' })
   await rail.getByRole('button', { name: /跳到第 160 轮/ }).click()
-  await expect(window.locator(`[data-stream-turn="${LAST_TURN}"]`)).toBeVisible({
+  await expect(window.locator(`[data-turn-start][data-stream-turn="${LAST_TURN}"]`)).toBeVisible({
     timeout: 30_000,
   })
 
@@ -50,7 +50,7 @@ test('长会话虚拟滚动，导航与查找能定位未渲染轮次', async ({
   const find = window.getByRole('textbox', { name: '在对话中查找' })
   await find.fill('第 157 轮处理结果')
   await expect(window.getByText('1/1')).toBeVisible({ timeout: 30_000 })
-  await expect(window.locator('[data-stream-turn="synth-turn-1-157"]')).toBeVisible({
+  await expect(window.locator('[data-stream-turn="synth-turn-1-157"]').first()).toBeVisible({
     timeout: 30_000,
   })
   await expect(

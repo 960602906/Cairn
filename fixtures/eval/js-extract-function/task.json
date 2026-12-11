@@ -1,0 +1,13 @@
+{
+  "id": "js-extract-function",
+  "title": "提取函数并保持行为",
+  "language": "javascript",
+  "category": "refactor",
+  "timeoutSec": 180,
+  "maxTurns": 30,
+  "prompt": "把 `report.mjs` 里重复的格式化逻辑提取成导出的 `formatLine(status, name)`（返回 `[STATUS] name`），并在 `reportOk` / `reportFail` 中调用它。输出必须完全一致。",
+  "promptEn": "Extract the repeated formatting logic in `report.mjs` into an exported `formatLine(status, name)` returning `[STATUS] name`, and call it from `reportOk` / `reportFail`. Output must stay identical.",
+  "check": {
+    "command": "node --test report.test.mjs"
+  }
+}

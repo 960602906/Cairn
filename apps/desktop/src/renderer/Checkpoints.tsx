@@ -26,7 +26,7 @@ import { useTranslation } from 'react-i18next'
 import { sessionStatus, type CheckpointView, type RestoreView, type SessionView } from '@cairn/core'
 import type { CheckpointFileChange, ContentPart, SessionStatus } from '@cairn/protocol'
 import { FileTypeIcon } from './file-icons.js'
-import { turnEntries } from './file-changes.js'
+import { turnFileCounts } from './file-changes.js'
 import type { TurnScrollHandle } from './message-stream/virtualization.js'
 import { useSessionStore } from './store-context.js'
 import {
@@ -505,6 +505,7 @@ export function TurnRail({
   const followedTurn = useRef<string | undefined>(undefined)
 
   const turns = useMemo(() => (view ? railTurns(view) : []), [view])
+  const changedByTurn = useMemo(() => turnFileCounts(changes), [changes])
   // 轮次 id 的内容不变时保持引用稳定：流式输出会让 view 每批事件都换新对象，
   // 否则滚动监听会被反复拆除重装，还会在每个事件批次同步扫描一次全部轮次。
   const turnKey = useMemo(() => turns.map((item) => item.turnId).join('\u0000'), [turns])
@@ -607,7 +608,7 @@ export function TurnRail({
   }, [open, pitch, trackHeight, contentHeight, turns])
 
   if (!view || turns.length < 2) return null
-  const changed = (turnId: string) => (changes ? turnEntries(changes, turnId).length : 0)
+  const changed = (turnId: string) => changedByTurn.get(turnId) ?? 0
   const openIndex = turns.findIndex((item) => item.turnId === open)
   const openItem = openIndex >= 0 ? turns[openIndex] : undefined
 

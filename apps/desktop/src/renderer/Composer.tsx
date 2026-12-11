@@ -2,40 +2,20 @@
  * 输入框（M2-04，视觉规范 §6）：悬浮在纸面底部的卡片。
  * 权限模式菜单、上下文用量与草稿历史管理拆在 `./composer/`。
  */
-import { ArrowUp, Paperclip, Square } from 'lucide-react'
-import {
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type FormEvent,
-  type KeyboardEvent,
-} from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { openGoal, resolveGoalModeIntent, type RunView, type SessionView } from '@cairn/core'
-import { GOAL_CONDITION_MAX } from '@cairn/protocol'
+import type { RunView } from '@cairn/core'
 import type { AgentDefinitionRef, ModelRef, SessionStatus, SkillSummary } from '@cairn/protocol'
-import { AgentPicker, availableAgents } from './agents/AgentPicker.js'
+import { availableAgents } from './agents/AgentPicker.js'
 import { agentName } from './agents/model.js'
-import {
-  RestoreDialog,
-  turnCheckpoints,
-  turnNumbers,
-  useCanRestore,
-  type RestoreTarget,
-} from './Checkpoints.js'
+import { RestoreDialog, useCanRestore, type RestoreTarget } from './Checkpoints.js'
 import { CommandHelpDialog } from './CommandHelp.js'
 import {
-  attachmentPart,
-  droppedAttachmentFiles,
   MAX_PROMPT_ATTACHMENTS,
-  pastedAttachmentFiles,
   saveAttachment,
   type PendingAttachment,
 } from './composer-attachments.js'
 import {
-  goalErrorNoticeKey,
   matchCommandArg,
   parseComposerCommand,
   parseGoalCommand,
@@ -49,31 +29,26 @@ import {
   type AvailableComposerCommand,
 } from './composer-shared.js'
 import { extractAgents, mentionText } from './composer-tokens.js'
-import { ComposerAttachments } from './ComposerAttachments.js'
-import { COMMAND_LIST_ID, commandOptionId, ComposerCommandList } from './ComposerCommandList.js'
-import { ComposerHighlight } from './ComposerHighlight.js'
-import { MENTION_LIST_ID, useMentionMenu } from './ComposerMentions.js'
-import { ContextUsage } from './composer/ContextUsage.js'
+import { sendGoalPrompt as runSendGoalPrompt } from './composer-actions.js'
+import { composerKeyDown, useComposerEffects, useComposerNotice } from './composer-hooks.js'
+import { ComposerForm, type ComposerFormProps } from './composer-form.js'
+import { lastTurnTarget, MAX_TEXTAREA_HEIGHT, type CommandNotice } from './composer-model.js'
+
+export { lastTurnTarget } from './composer-model.js'
+import { ComposerCommandList } from './ComposerCommandList.js'
+import { useMentionMenu } from './ComposerMentions.js'
 import { DEFAULT_PERMISSION_MODE, ModeMenu, PERMISSION_MODES } from './composer/ModeMenu.js'
 import { useComposerDraft } from './composer/useComposerDraft.js'
-import {
-  FILE_DRAG_TYPE,
-  draggedFile,
-  externalDroppedFiles,
-  partitionExternalFiles,
-  pastedFilePaths,
-  type ExternalFile,
-} from './file-drag.js'
+import { partitionExternalFiles, type ExternalFile } from './file-drag.js'
 import { formatCompactTokens } from './format.js'
 import { onIdle } from './idle.js'
-import { COMPOSER_FOCUS_EVENT, COMPOSER_INSERT_EVENT, isPlanModeKey } from './layout/shortcuts.js'
+import { COMPOSER_FOCUS_EVENT, COMPOSER_INSERT_EVENT } from './layout/shortcuts.js'
 import { enabledModelChoices, modelLabels } from './model-labels.js'
 import { ModelPicker } from './ModelPicker.js'
 import { rememberRecentModel } from './recent-models.js'
 import type { SessionPanel } from './SessionPanels.js'
 import type { SettingsSection } from './settings/SettingsPage.js'
 import { useSessionStore } from './store-context.js'
-import { Button, cn } from './ui/index.js'
 
 export { ModeMenu }
 export { ModelPicker }
@@ -93,31 +68,7 @@ export interface ComposerProps {
   readonly onPromptSent?: (() => void) | undefined
 }
 
-type CommandNotice = {
-  readonly id: number
-  readonly key: string
-  readonly tone: 'ok' | 'muted'
-  readonly command?: string
-  readonly params?: Readonly<Record<string, string>>
-}
-
 type AvailableCommand = AvailableComposerCommand
-
-const MAX_TEXTAREA_HEIGHT = 200
-
-/** `/undo` 的目标：最后一轮及其检查点；没有可撤销的轮次时为 undefined。 */
-export function lastTurnTarget(view: SessionView | undefined): RestoreTarget | undefined {
-  if (view === undefined) return undefined
-  const turns = turnNumbers(view)
-  let last: { turnId: string; turn: number } | undefined
-  for (const [turnId, turn] of turns)
-    if (last === undefined || turn > last.turn) last = { turnId, turn }
-  if (last === undefined) return undefined
-  const checkpoint = turnCheckpoints(view).get(last.turnId)
-  return checkpoint === undefined
-    ? undefined
-    : { checkpointId: checkpoint.checkpointId, turn: last.turn, later: false }
-}
 
 export function Composer({
   sessionId,
@@ -134,7 +85,6 @@ export function Composer({
   onPromptSent,
 }: ComposerProps) {
   const { t, i18n } = useTranslation('session')
-  const { t: tc } = useTranslation()
   const { t: ts } = useTranslation('settings')
   const sendPrompt = useSessionStore((s) => s.sendPrompt)
   const setSessionModel = useSessionStore((s) => s.setSessionModel)
@@ -190,7 +140,6 @@ export function Composer({
   const textarea = useRef<HTMLTextAreaElement>(null)
   const root = useRef<HTMLDivElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
-  const noticeId = useRef(0)
   const active = status === 'running' || status === 'waiting_approval' || status === 'waiting_input'
   const stopping = run?.state === 'aborting'
   const fixedModel = agent !== undefined && run?.agent.id === agent.id && fixedAgentModel
@@ -284,21 +233,7 @@ export function Composer({
   const filteredCommands = commandPanelOpen ? panel.filtered : []
   const activeCommandIndex = panel.activeIndex
 
-  const showNotice = (
-    key: string,
-    tone: CommandNotice['tone'],
-    command?: string,
-    params?: Readonly<Record<string, string>>,
-  ) => {
-    noticeId.current += 1
-    setCommandNotice({
-      id: noticeId.current,
-      key,
-      tone,
-      ...(command ? { command } : {}),
-      ...(params ? { params } : {}),
-    })
-  }
+  const showNotice = useComposerNotice(setCommandNotice)
 
   useLayoutEffect(() => {
     const el = textarea.current
@@ -430,48 +365,20 @@ export function Composer({
     textarea.current?.focus()
   }
 
-  const sendGoalPrompt = async (
+  const sendGoalPrompt = (
     draft: string,
     pendingAttachments: readonly PendingAttachment[],
-  ): Promise<boolean> => {
-    const current = view === undefined ? undefined : openGoal(view)
-    if (current !== undefined) {
-      return await sendPrompt(draft, 'normal', {
-        ...referencesOf(draft),
-        attachments: pendingAttachments,
-      })
-    }
-    const intent = resolveGoalModeIntent(draft)
-    if (intent.kind === 'skip') {
-      const sent = await sendPrompt(draft, 'normal', {
-        ...referencesOf(draft),
-        attachments: pendingAttachments,
-      })
-      if (sent) showNotice('composer.goal.skipped', 'muted', 'goal')
-      return sent
-    }
-    if (intent.condition.length > GOAL_CONDITION_MAX) {
-      showNotice('composer.command.goal.tooLong', 'muted', 'goal', {
-        max: String(GOAL_CONDITION_MAX),
-      })
-      return false
-    }
-    // 只有带附件时才构造 content；纯文本仍走 prompt，保持旧协议载荷不变。
-    const content =
-      pendingAttachments.length === 0
-        ? undefined
-        : [{ type: 'text' as const, text: draft.trim() }, ...pendingAttachments.map(attachmentPart)]
-    const outcome =
-      content === undefined
-        ? await setGoal(sessionId, intent.condition, draft)
-        : await setGoal(sessionId, intent.condition, draft, content)
-    if (outcome.ok) {
-      showNotice('composer.command.goal.started', 'ok', 'goal')
-      return true
-    }
-    showNotice(goalErrorNoticeKey(outcome.code), 'muted', 'goal')
-    return false
-  }
+  ): Promise<boolean> =>
+    runSendGoalPrompt({
+      view,
+      draft,
+      pendingAttachments,
+      sessionId,
+      showNotice,
+      referencesOf,
+      sendPrompt,
+      setGoal,
+    })
 
   const send = async () => {
     if (!canSend) return
@@ -743,36 +650,6 @@ export function Composer({
   }
 
   const canStop = (status === 'running' || status === 'waiting_input') && !stopping && !aborting
-  const stopRef = useRef(stop)
-  stopRef.current = stop
-  useEffect(() => {
-    if (!canStop) return
-    const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return
-      if (document.querySelector('[role="dialog"]:not([aria-hidden="true"]), [role="menu"]')) return
-      event.preventDefault()
-      void stopRef.current()
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [canStop])
-
-  useEffect(() => {
-    const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (!isPlanModeKey(event) || event.defaultPrevented) return
-      if (
-        document.querySelector(
-          '[role="dialog"]:not([aria-hidden="true"]), [role="menu"], ' +
-            `[role="listbox"]:not(#${COMMAND_LIST_ID}):not(#${MENTION_LIST_ID})`,
-        )
-      )
-        return
-      event.preventDefault()
-      setPlanMode((on) => !on)
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -784,118 +661,89 @@ export function Composer({
     void send()
   }
 
-  useEffect(() => {
-    setCommandIndex(0)
-    if (panel.query === null) setDismissedDraft(null)
-  }, [panel.query])
+  useComposerEffects({
+    canStop,
+    stop,
+    setPlanMode,
+    panelQuery: panel.query,
+    setCommandIndex,
+    setDismissedDraft,
+    commandPanelOpen,
+    root,
+    text,
+    commandNotice,
+    setCommandNotice,
+  })
 
-  useEffect(() => {
-    if (!commandPanelOpen) return
-    const onPointerDown = (event: globalThis.PointerEvent) => {
-      if (!(event.target instanceof Node)) return
-      if (root.current?.contains(event.target) === true) return
-      setDismissedDraft(text)
-    }
-    document.addEventListener('pointerdown', onPointerDown)
-    return () => document.removeEventListener('pointerdown', onPointerDown)
-  }, [commandPanelOpen, text])
+  const keyDown = composerKeyDown({
+    mention,
+    commandPanelOpen,
+    filteredCommands,
+    activeCommandIndex,
+    setCommandIndex,
+    setText,
+    setDismissedDraft,
+    runCommand,
+    send,
+    textarea,
+    text,
+    promptHistory,
+    historyIndex,
+    draftBeforeHistory,
+  })
 
-  useEffect(() => {
-    if (commandNotice === null) return
-    const timer = setTimeout(() => setCommandNotice(null), 3_500)
-    return () => clearTimeout(timer)
-  }, [commandNotice])
-
-  const keyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.nativeEvent.isComposing) return
-    if (mention.onKeyDown(event)) return
-    if (commandPanelOpen) {
-      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-        if (filteredCommands.length === 0) return
-        event.preventDefault()
-        setCommandIndex((current) => {
-          const base = Math.min(current, filteredCommands.length - 1)
-          const next = event.key === 'ArrowDown' ? base + 1 : base - 1
-          return (next + filteredCommands.length) % filteredCommands.length
-        })
-        return
-      }
-      if (event.key === 'Tab' && !event.shiftKey) {
-        const command = filteredCommands[activeCommandIndex]
-        if (command === undefined) return
-        event.preventDefault()
-        setText(command.args === 'none' ? `/${command.name}` : `/${command.name} `)
-        return
-      }
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        setDismissedDraft(text)
-        return
-      }
-      if (event.key === 'Enter' && !event.shiftKey) {
-        const command = filteredCommands[activeCommandIndex]
-        if (command !== undefined) {
-          event.preventDefault()
-          void runCommand(command)
-          return
-        }
-      }
-    }
-    if (!mention.open && !commandPanelOpen) {
-      if (
-        event.key === 'ArrowUp' &&
-        !event.shiftKey &&
-        !event.altKey &&
-        !event.metaKey &&
-        !event.ctrlKey
-      ) {
-        const isAtStart =
-          textarea.current?.selectionStart === 0 && textarea.current?.selectionEnd === 0
-        if (isAtStart && promptHistory.current.length > 0) {
-          if (historyIndex.current === -1) {
-            draftBeforeHistory.current = text
-          }
-          const nextIndex = Math.min(historyIndex.current + 1, promptHistory.current.length - 1)
-          const item = promptHistory.current[nextIndex]
-          if (item !== undefined) {
-            event.preventDefault()
-            historyIndex.current = nextIndex
-            setText(item)
-            requestAnimationFrame(() => {
-              textarea.current?.setSelectionRange(item.length, item.length)
-            })
-            return
-          }
-        }
-      }
-      if (
-        event.key === 'ArrowDown' &&
-        !event.shiftKey &&
-        !event.altKey &&
-        !event.metaKey &&
-        !event.ctrlKey &&
-        historyIndex.current >= 0
-      ) {
-        event.preventDefault()
-        const nextIndex = historyIndex.current - 1
-        historyIndex.current = nextIndex
-        if (nextIndex < 0) {
-          setText(draftBeforeHistory.current)
-        } else {
-          const item = promptHistory.current[nextIndex]
-          if (item !== undefined) {
-            setText(item)
-            requestAnimationFrame(() => {
-              textarea.current?.setSelectionRange(item.length, item.length)
-            })
-          }
-        }
-        return
-      }
-    }
-    if (event.key !== 'Enter' || event.shiftKey) return
-    event.preventDefault()
-    void send()
+  const formProps: ComposerFormProps = {
+    mention,
+    commandPanelOpen,
+    filteredCommands,
+    activeCommandIndex,
+    submit,
+    textarea,
+    sending,
+    setDragging,
+    dragging,
+    insertReference,
+    insertExternalFiles,
+    addAttachments,
+    attachments,
+    setAttachments,
+    text,
+    setText,
+    setCommandNotice,
+    historyIndex,
+    ensureSkills,
+    keyDown,
+    commandNames,
+    sessionId,
+    agent,
+    view,
+    active,
+    agentPickerOpen,
+    setAgentPickerOpen,
+    onOpenSettings,
+    planMode,
+    goalMode,
+    setPlanMode,
+    setGoalMode,
+    modeMenuOpen,
+    setModeMenuOpen,
+    commandNotice,
+    fileInput,
+    providers,
+    model,
+    fixedModel,
+    modelMenuDisabled,
+    modelMenuOpen,
+    setModelMenuOpen,
+    setSessionModel,
+    setSessionThinkingLevel,
+    contextTokens,
+    contextOpen,
+    setContextOpen,
+    stopping,
+    aborting,
+    stop: () => void stop(),
+    canSend,
   }
 
   return (
@@ -910,230 +758,7 @@ export function Composer({
             onHover={setCommandIndex}
           />
         )}
-        <form
-          onSubmit={submit}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) textarea.current?.focus()
-          }}
-          onDragOver={(event) => {
-            if (
-              sending ||
-              (!event.dataTransfer.types.includes(FILE_DRAG_TYPE) &&
-                !event.dataTransfer.types.includes('Files'))
-            ) {
-              return
-            }
-            event.preventDefault()
-            event.dataTransfer.dropEffect = 'copy'
-            setDragging(true)
-          }}
-          onDragLeave={(event) => {
-            if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
-            setDragging(false)
-          }}
-          onDrop={(event) => {
-            setDragging(false)
-            if (sending) return
-            const internal = draggedFile(event)
-            if (internal !== undefined) {
-              event.preventDefault()
-              insertReference(internal.path, internal.kind)
-              return
-            }
-            if (!event.dataTransfer.types.includes('Files')) return
-            event.preventDefault()
-            const paths = externalDroppedFiles(event, window.cairn?.filePaths?.fromFile)
-            if (paths.length > 0) {
-              insertExternalFiles(paths, Array.from(event.dataTransfer.files ?? []))
-              return
-            }
-            void addAttachments(droppedAttachmentFiles(event, window.cairn?.filePaths?.fromFile))
-          }}
-          onPaste={(event) => {
-            const files = pastedFilePaths(event, window.cairn?.filePaths?.fromFile)
-            if (files.length > 0) {
-              event.preventDefault()
-              insertExternalFiles(files, Array.from(event.clipboardData.files ?? []))
-              return
-            }
-            const dropped = pastedAttachmentFiles(event, window.cairn?.filePaths?.fromFile)
-            if (dropped.length === 0) return
-            event.preventDefault()
-            void addAttachments(dropped)
-          }}
-          className={cn(
-            'relative rounded-dialog border-hairline border-hair2 bg-raise px-3.5 pt-3 pb-2.5 shadow-2 transition-colors focus-within:border-accent/60',
-            dragging && 'border-accent ring-2 ring-accent/20',
-          )}
-        >
-          {dragging && (
-            <div
-              aria-hidden
-              className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-dialog border-2 border-dashed border-accent bg-accent/5 text-note text-accent"
-            >
-              {t('input.dropFiles')}
-            </div>
-          )}
-          <ComposerAttachments
-            attachments={attachments}
-            onRemove={(blobRef) =>
-              setAttachments((current) =>
-                current.filter((attachment) => attachment.blobRef !== blobRef),
-              )
-            }
-          />
-          <div className="relative">
-            <textarea
-              ref={textarea}
-              rows={1}
-              spellCheck={false}
-              autoCapitalize="off"
-              autoCorrect="off"
-              aria-label={t('input.label')}
-              aria-expanded={commandPanelOpen || mention.open}
-              aria-controls={
-                mention.open ? MENTION_LIST_ID : commandPanelOpen ? COMMAND_LIST_ID : undefined
-              }
-              aria-activedescendant={
-                mention.open
-                  ? mention.activeId
-                  : commandPanelOpen && activeCommandIndex >= 0
-                    ? commandOptionId(filteredCommands[activeCommandIndex]!)
-                    : undefined
-              }
-              placeholder={
-                planMode
-                  ? t('composer.plan.placeholder')
-                  : goalMode
-                    ? t('composer.goal.placeholder')
-                    : t('input.placeholder')
-              }
-              value={text}
-              onChange={(e) => {
-                const next = e.target.value
-                setText(next)
-                setCommandNotice(null)
-                if (historyIndex.current !== -1) historyIndex.current = -1
-                if (next.trimStart().startsWith('/')) ensureSkills()
-              }}
-              onKeyDown={keyDown}
-              onSelect={mention.onCaret}
-              className="relative block max-h-[200px] min-h-6 w-full resize-none break-words bg-transparent px-1 text-body text-transparent caret-fg outline-none placeholder:text-faint"
-            />
-            <ComposerHighlight
-              text={text}
-              commands={commandNames}
-              textarea={textarea}
-              className="px-1 text-body text-fg break-words"
-            />
-          </div>
-          <div className="mt-2 flex flex-wrap items-center gap-1">
-            <AgentPicker
-              sessionId={sessionId}
-              agent={agent}
-              team={view?.info?.team}
-              disabled={active}
-              open={agentPickerOpen}
-              onOpenChange={setAgentPickerOpen}
-              returnFocus={() => textarea.current?.focus()}
-              onManage={onOpenSettings === undefined ? undefined : () => onOpenSettings('agents')}
-              onManageTeams={
-                onOpenSettings === undefined ? undefined : () => onOpenSettings('teams')
-              }
-            />
-            <ModeMenu
-              planMode={planMode}
-              goalMode={goalMode}
-              onTogglePlan={() => setPlanMode((on) => !on)}
-              onToggleGoal={() => setGoalMode((on) => !on)}
-              open={modeMenuOpen}
-              onOpenChange={setModeMenuOpen}
-              returnFocus={() => textarea.current?.focus()}
-            />
-            {commandNotice && (
-              <p
-                role="status"
-                title={t(commandNotice.key, commandNotice.params ?? {})}
-                className={cn(
-                  'min-w-0 flex-1 truncate text-note',
-                  commandNotice.tone === 'ok' ? 'text-ok' : 'text-muted',
-                )}
-              >
-                {commandNotice.command && (
-                  <span className="mr-1 font-mono text-fg2">/{commandNotice.command}</span>
-                )}
-                {t(commandNotice.key, commandNotice.params ?? {})}
-              </p>
-            )}
-            <div className="ml-auto flex min-w-0 items-center gap-1">
-              <input
-                ref={fileInput}
-                type="file"
-                multiple
-                className="hidden"
-                tabIndex={-1}
-                aria-hidden
-                onChange={(event) => {
-                  const files = Array.from(event.target.files ?? [])
-                  event.target.value = ''
-                  void addAttachments(files)
-                }}
-              />
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={t('input.attachment.add')}
-                title={t('input.attachment.add')}
-                onClick={() => fileInput.current?.click()}
-              >
-                <Paperclip />
-              </Button>
-              <ModelPicker
-                providers={providers}
-                model={model}
-                fixed={fixedModel}
-                disabled={modelMenuDisabled}
-                open={modelMenuOpen}
-                onOpenChange={setModelMenuOpen}
-                returnFocus={() => textarea.current?.focus()}
-                onSelect={(next) => void setSessionModel(sessionId, next)}
-                thinkingLevel={view?.info?.thinkingLevel}
-                onSelectThinkingLevel={(level) => void setSessionThinkingLevel(sessionId, level)}
-              />
-              <ContextUsage
-                sessionId={sessionId}
-                model={model}
-                tokens={contextTokens}
-                open={contextOpen}
-                onOpenChange={setContextOpen}
-                returnFocus={() => textarea.current?.focus()}
-              />
-              {active ? (
-                <button
-                  type="button"
-                  aria-label={tc('action.stop')}
-                  title={tc('action.stop')}
-                  disabled={stopping || aborting}
-                  onClick={() => void stop()}
-                  className="flex size-8 shrink-0 items-center justify-center rounded-card bg-ink text-ink-fg outline-none transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-45"
-                >
-                  <Square className="size-3 fill-current" />
-                </button>
-              ) : (
-                <button
-                  type="submit"
-                  aria-label={t('input.send')}
-                  title={t('input.send')}
-                  disabled={!canSend}
-                  className="flex size-8 shrink-0 items-center justify-center rounded-card bg-ink text-ink-fg outline-none transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-25"
-                >
-                  <ArrowUp className="size-4" />
-                </button>
-              )}
-            </div>
-          </div>
-        </form>
+        <ComposerForm {...formProps} />
       </div>
       <RestoreDialog
         sessionId={sessionId}

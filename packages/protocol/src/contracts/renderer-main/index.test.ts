@@ -13,11 +13,13 @@ import {
  */
 describe('MainForRenderer 契约（renderer-main 拆分后）', () => {
   it('保留全部请求与事件', () => {
-    expect(Object.keys(MainForRenderer.requests)).toHaveLength(167)
-    expect(Object.keys(MainForRenderer.events)).toHaveLength(14)
+    expect(Object.keys(MainForRenderer.requests)).toHaveLength(169)
+    expect(Object.keys(MainForRenderer.events)).toHaveLength(15)
 
     for (const name of [
       'app.info',
+      'app.exportDiagnostics',
+      'app.revealDiagnostics',
       'sandbox.status',
       'update.status',
       'session.create',
@@ -71,6 +73,7 @@ describe('MainForRenderer 契约（renderer-main 拆分后）', () => {
       'terminal.exit',
       'schedule.changed',
       'artifact.changed',
+      'app.exportDiagnosticsRequested',
     ] as const) {
       expect(MainForRenderer.events[name], name).toBeDefined()
     }

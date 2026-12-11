@@ -6,11 +6,12 @@
  */
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Info, ScrollText, ShieldCheck, Sparkles } from 'lucide-react'
+import { FileArchive, Info, ScrollText, ShieldCheck, Sparkles } from 'lucide-react'
 import { useSessionStore } from '../store-context.js'
 import { GplSourceDialog, PrivacyDialog } from '../onboarding/LegalDialogs.js'
 import { WelcomeDialog } from '../onboarding/WelcomeDialog.js'
 import { Button } from '../ui/index.js'
+import { DiagnosticsExportDialog } from './DiagnosticsExportDialog.js'
 import { Field, SettingsGroup } from './Field.js'
 import { LicensesDialog } from './LicensesDialog.js'
 import { SettingsHeader } from './SettingsPage.js'
@@ -30,14 +31,21 @@ export function AboutSettings() {
   const { t } = useTranslation('settings')
   const info = useSessionStore((s) => s.appInfo)
   const loadAppInfo = useSessionStore((s) => s.loadAppInfo)
+  const onDiagnosticsExportRequested = useSessionStore((s) => s.onDiagnosticsExportRequested)
   const [licensesOpen, setLicensesOpen] = useState(false)
   const [welcomeOpen, setWelcomeOpen] = useState(false)
   const [privacyOpen, setPrivacyOpen] = useState(false)
   const [gplOpen, setGplOpen] = useState(false)
+  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false)
 
   useEffect(() => {
     if (!info) void loadAppInfo()
   }, [info, loadAppInfo])
+
+  useEffect(
+    () => onDiagnosticsExportRequested(() => setDiagnosticsOpen(true)),
+    [onDiagnosticsExportRequested],
+  )
 
   const versionLabel = info
     ? t('about.product.version', { version: info.version })
@@ -99,9 +107,16 @@ export function AboutSettings() {
       </SettingsGroup>
       <SettingsGroup title={t('about.localData.title')}>
         <p className="text-ui leading-relaxed text-fg2">{t('about.localData.description')}</p>
+        <Field label={t('about.diagnostics.label')} hint={t('about.diagnostics.hint')}>
+          <Button size="sm" variant="secondary" onClick={() => setDiagnosticsOpen(true)}>
+            <FileArchive aria-hidden />
+            {t('about.diagnostics.open')}
+          </Button>
+        </Field>
         {info && <p className="text-note text-muted">{info.copyright}</p>}
       </SettingsGroup>
       <LicensesDialog open={licensesOpen} onOpenChange={setLicensesOpen} />
+      <DiagnosticsExportDialog open={diagnosticsOpen} onOpenChange={setDiagnosticsOpen} />
       <WelcomeDialog open={welcomeOpen} onOpenChange={setWelcomeOpen} review />
       <PrivacyDialog open={privacyOpen} onOpenChange={setPrivacyOpen} />
       <GplSourceDialog open={gplOpen} onOpenChange={setGplOpen} />

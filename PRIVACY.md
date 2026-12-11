@@ -94,7 +94,23 @@ locally and follow the same deletion rules as other application data.
 安装更新前会备份数据库、设置与凭据元数据；备份
 保存在本机，并适用与其他应用数据相同的删除规则。
 
-## 8. Changes and contact / 变更与联系
+## 8. Diagnostics bundle / 诊断包
+
+Settings → About → “Export diagnostics…” creates a zip locally. It contains app and build
+versions, sandbox capability checks, a redacted settings summary (providers keep only id,
+kind and model names), MCP server names/transports/status without commands or environment
+variables, the last 2 MB of main and host logs, one runtime sample, and storage counts. It
+does not include conversation content, memory text, API keys, project files or file paths
+with your user name; home directories are replaced with `~` and known secrets are redacted.
+The bundle is never uploaded by Cairn. You decide whether to attach it to a GitHub issue.
+
+设置 → 关于 →「导出诊断信息…」会在本机生成 zip，包含应用与构建版本、沙箱能力检查、
+脱敏后的设置摘要（供应商只保留 id、类型与模型名）、MCP 服务器名称 / 传输方式 / 状态
+（不含命令与环境变量）、最近 2 MB 主进程与宿主日志、一次运行时采样与存储统计。不包含
+会话内容、记忆正文、API Key、项目文件或带用户名的文件路径；主目录替换为 `~`，已知
+密钥会脱敏。Cairn 不会上传诊断包，是否附到 GitHub issue 完全由你决定。
+
+## 9. Changes and contact / 变更与联系
 
 This notice is an engineering draft for the beta and must be reviewed by the project owner
 and legal counsel before a stable release. Material changes will ship with a new version.

@@ -1,0 +1,75 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { I18nextProvider } from 'react-i18next'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createI18n } from '@cairn/i18n'
+import type { McpServerSummary } from '@cairn/protocol'
+import { ServerCard, ToolRow } from './mcp-settings-parts.js'
+
+afterEach(cleanup)
+
+const server: McpServerSummary = {
+  serverId: 's1',
+  name: 'files',
+  kind: 'stdio',
+  enabled: true,
+  status: 'connected',
+  toolCount: 2,
+  updatedAt: 1,
+}
+
+const renderWithI18n = (node: React.ReactNode) =>
+  render(<I18nextProvider i18n={createI18n('en-US')}>{node}</I18nextProvider>)
+
+describe('mcp settings cards', () => {
+  it('selects in selection mode and opens otherwise', async () => {
+    const user = userEvent.setup()
+    const onSelect = vi.fn()
+    const onOpen = vi.fn()
+    const onToggle = vi.fn()
+    const { rerender } = renderWithI18n(
+      <ServerCard
+        server={server}
+        selectionMode
+        selected={false}
+        onSelect={onSelect}
+        onOpen={onOpen}
+        onToggle={onToggle}
+      />,
+    )
+    await user.click(screen.getByRole('checkbox', { name: /files/ }))
+    expect(onSelect).toHaveBeenCalledWith(true)
+
+    rerender(
+      <I18nextProvider i18n={createI18n('en-US')}>
+        <ServerCard server={server} onOpen={onOpen} onToggle={onToggle} />
+      </I18nextProvider>,
+    )
+    await user.click(screen.getByText('files'))
+    expect(onOpen).toHaveBeenCalledWith('s1')
+    await user.click(screen.getByRole('switch', { name: /files/ }))
+    expect(onToggle).toHaveBeenCalledWith(server, false)
+  })
+
+  it('renders tool rows and reports category/effect changes', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    renderWithI18n(
+      <ToolRow
+        tool={{
+          name: 'search',
+          description: 'Search things',
+          category: 'read',
+          effect: 'ask',
+        }}
+        onChange={onChange}
+      />,
+    )
+    const [category, effect] = screen.getAllByRole('combobox')
+    await user.selectOptions(category!, 'write')
+    expect(onChange).toHaveBeenCalledWith({ category: 'write' })
+    await user.selectOptions(effect!, 'allow')
+    expect(onChange).toHaveBeenCalledWith({ effect: 'allow' })
+  })
+})

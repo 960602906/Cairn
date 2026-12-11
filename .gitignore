@@ -24,3 +24,5 @@ tmpe*/
 .DS_Store
 Thumbs.db
 .workbuddy/
+# 评测输出（M11-04）
+eval-results/

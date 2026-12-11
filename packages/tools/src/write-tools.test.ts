@@ -294,11 +294,19 @@ describe('edit_file', () => {
     })
     expect(
       await failure(edit({ path: 'src/index.ts', oldText: "  console.log('hi')  ", newText: 'x' })),
-    ).toEqual({
+    ).toMatchObject({
       code: 'tool.edit_file.no_match',
-      message:
-        'oldText was not found in src/index.ts. A similar text with different indentation or trailing whitespace starts at line 3. Read the file again and copy the exact text.',
+      message: expect.stringContaining(
+        'A similar text with different indentation or trailing whitespace starts at line 3. The actual text there is:',
+      ),
     })
+    expect(
+      (
+        await failure(
+          edit({ path: 'src/index.ts', oldText: "  console.log('hi')  ", newText: 'x' }),
+        )
+      ).message,
+    ).toContain("console.log('hi')")
     await fs.writeFile(
       path.join(fx.root, 'dup.txt'),
       Array.from({ length: 12 }, () => 'same').join('\n'),

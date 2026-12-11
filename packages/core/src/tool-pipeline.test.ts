@@ -1194,3 +1194,38 @@ describe('ToolPipeline：改动记录（M1-08b）', () => {
     expect([...h.log, ...failing.log].some((l) => l.startsWith('file.changed'))).toBe(false)
   })
 })
+
+describe('ToolPipeline：失败与重复调用的提示（M11-05）', () => {
+  const failingEdit = () =>
+    tool({
+      name: 'edit_file',
+      execute: async () => {
+        throw new ToolError('tool.edit_file.no_match', 'oldText was not found')
+      },
+    })
+
+  it('suggests re-reading or write_file after consecutive edit failures', async () => {
+    const h = setup([failingEdit()])
+    const pipeline = createToolPipeline(h.options)
+    const first = await pipeline.run(call({ path: 'a.ts' }, 'edit_file'), signal(), h.observer)
+    const second = await pipeline.run(call({ path: 'a.ts' }, 'edit_file'), signal(), h.observer)
+    expect(
+      first.content.map((part) => (part.type === 'text' ? part.text : '')).join(''),
+    ).not.toContain('failed several times')
+    expect(
+      second.content.map((part) => (part.type === 'text' ? part.text : '')).join(''),
+    ).toContain('edit_file has failed several times')
+  })
+
+  it('warns when the exact same call repeats three times', async () => {
+    const h = setup()
+    const pipeline = createToolPipeline(h.options)
+    for (let index = 0; index < 2; index += 1) {
+      await pipeline.run(call({ path: 'a.ts' }), signal(), h.observer)
+    }
+    const third = await pipeline.run(call({ path: 'a.ts' }), signal(), h.observer)
+    expect(third.content.map((part) => (part.type === 'text' ? part.text : '')).join('')).toContain(
+      'already run three times',
+    )
+  })
+})

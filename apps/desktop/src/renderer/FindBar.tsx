@@ -11,7 +11,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { findTextRanges, matchElement } from './find-text.js'
 import { findHits, type FindHit, type FindTurn } from './message-stream/find-index.js'
-import { findTurnElement } from './message-stream/virtualization.js'
+import { findTurnElements } from './message-stream/virtualization.js'
 import { IconButton } from './ui/index.js'
 
 const ALL_HIGHLIGHT = 'cairn-find'
@@ -180,14 +180,15 @@ export function FindBar({
       if (cancelled) return
       const element = root.current
       if (element === null) return
-      const turn = findTurnElement(element, hit.turnId)
-      if (turn === undefined) {
+      const turn = findTurnElements(element, hit.turnId)
+      // 虚拟滚动时一轮拆成多个单元：只渲染了一部分时序号对不上，同样先请求整轮渲染。
+      if (turn.length === 0 || turn.some((unit) => unit.hasAttribute('data-turn-partial'))) {
         // 虚拟列表还没渲染这一轮：滚过去，下一轮重试。
         onRevealTurn?.(hit.turnId)
         if (attempts++ < 20) timer = window.setTimeout(attempt, 30)
         return
       }
-      const found = findTextRanges(turn, query)
+      const found = turn.flatMap((unit) => findTextRanges(unit, query))
       if (found.length === 0) {
         // 数据索引与渲染文本可能因 Markdown/折叠差异对不上：保持计数，但不高亮。
         setMatches(NO_MATCHES)

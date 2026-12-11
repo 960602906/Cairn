@@ -56,6 +56,7 @@ export interface StreamTailProps {
   readonly onOpenRun?: ((runId: string) => void) | undefined
   readonly compactDelegation: boolean
   readonly delegationSidebarRunId: string | undefined
+  readonly mountCollapsed?: boolean | undefined
   readonly onOpenPlan: (planId: string) => void
   readonly onOpenStructuredDetail?: ((payload: StructuredPayload) => void) | undefined
   readonly enteringIds: ReadonlySet<string>
@@ -87,6 +88,7 @@ export function StreamTail({
   onOpenRun,
   compactDelegation,
   delegationSidebarRunId,
+  mountCollapsed = false,
   onOpenPlan,
   onOpenStructuredDetail,
   enteringIds,
@@ -182,6 +184,7 @@ export function StreamTail({
                 onOpenRun={onOpenRun}
                 compactDelegation={compactDelegation}
                 activeDelegationRunId={delegationSidebarRunId}
+                mountCollapsed={mountCollapsed}
               />
             </div>
           )

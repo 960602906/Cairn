@@ -76,6 +76,19 @@ body:
       required: false
 
   - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics bundle / 诊断信息
+      description: |
+        Attach the zip from Settings → About → “Export diagnostics…”. It is generated locally,
+        redacted, and does not contain conversation content, memory text or API keys.
+        请附上设置 → 关于 →「导出诊断信息…」生成的 zip。它只在本机生成并已脱敏，不含会话内容、
+        记忆正文或 API Key。日志项也可以在弹窗中取消。
+      placeholder: cairn-diagnostics-0.2.0-2026-12-10.zip
+    validations:
+      required: false
+
+  - type: textarea
     id: screenshots
     attributes:
       label: Screenshots or logs / 截图或日志

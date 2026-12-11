@@ -3,6 +3,14 @@ import { AppInfo, AppLicenses } from '../../app-info.js'
 import { SandboxStatus } from '../../sandbox.js'
 import { UpdateStatus } from '../../update.js'
 
+export const DiagnosticsExportResult = z.object({
+  cancelled: z.boolean(),
+  /** 保存成功时的完整路径；`cancelled` 时不出现。 */
+  path: z.string().optional(),
+  bytes: z.number().int().nonnegative().optional(),
+})
+export type DiagnosticsExportResult = z.infer<typeof DiagnosticsExportResult>
+
 export const appRequests = {
   /** 应用版本、通道与构建信息（M5-01）。 */
   'app.info': {
@@ -50,9 +58,24 @@ export const appRequests = {
     params: z.object({}),
     result: UpdateStatus,
   },
+  /**
+   * 导出诊断包（M11-08）：主进程组装脱敏后的 zip 并弹出保存对话框。
+   * 长耗时操作，渲染层调用时传 `timeoutMs: 0`。
+   */
+  'app.exportDiagnostics': {
+    params: z.object({ includeLogs: z.boolean().optional() }),
+    result: DiagnosticsExportResult,
+  },
+  /** 打开最近一次诊断包所在文件夹。 */
+  'app.revealDiagnostics': {
+    params: z.object({}),
+    result: z.object({}),
+  },
 }
 
 export const appEvents = {
   /** 自动更新状态变化（M5-06）；界面据此刷新更新设置与提示。 */
   'update.status': UpdateStatus,
+  /** 从应用菜单「帮助 → 导出诊断信息…」触发关于页弹窗（M11-08）。 */
+  'app.exportDiagnosticsRequested': z.object({}),
 }

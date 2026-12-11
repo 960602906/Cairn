@@ -13,24 +13,42 @@
  * - **可测试**：更新器、签名验证、磁盘空间、时钟与活动状态都可注入；单元测试不依赖 Electron。
  * - **不降级**：`allowDowngrade=false`，并在状态机里再比较一次版本，旧版本不会被当作可用更新。
  */
-import { rmSync, statfsSync } from 'node:fs'
-import type {
-  UpdateBackupInfo,
-  UpdateChannel,
-  UpdateDiagnostics,
-  UpdateDisabledReason,
-  UpdateError,
-  UpdateProgress,
-  UpdateStatus,
-  SettingsPatch,
-} from '@cairn/protocol'
+import { rmSync } from 'node:fs'
+import type { UpdateBackupInfo, UpdateStatus } from '@cairn/protocol'
 import { createAuthenticodeVerifier, type SignatureVerifier } from './update-signature.js'
 import {
-  backupBeforeUpdate,
-  listUpdateBackups,
-  type UpdateBackupOptions,
-  type UpdateBackupResult,
-} from './update-backup.js'
+  classifyUpdateError,
+  compareVersions,
+  defaultCancelSchedule,
+  defaultFreeBytes,
+  defaultSchedule,
+  errorMessage,
+  normalizeSource,
+  releasePageUrl,
+  supportsUpdateCheck,
+} from './update-helpers.js'
+import type {
+  Configuration,
+  InternalState,
+  UpdateBusyState,
+  UpdateInfoLike,
+  UpdateProgressInfo,
+  UpdateService,
+  UpdateServiceOptions,
+  UpdaterAdapter,
+} from './update-types.js'
+
+export { classifyUpdateError, compareVersions, parseVersion } from './update-helpers.js'
+export type {
+  UpdateBusyState,
+  UpdateInfoLike,
+  UpdateProgressInfo,
+  UpdateService,
+  UpdateServiceOptions,
+  UpdaterAdapter,
+} from './update-types.js'
+
+import { backupBeforeUpdate, listUpdateBackups, type UpdateBackupResult } from './update-backup.js'
 
 /** 首次自动检查延迟（ADR-0036）。 */
 export const AUTO_CHECK_INITIAL_MS = 30_000
@@ -38,339 +56,6 @@ export const AUTO_CHECK_INITIAL_MS = 30_000
 export const AUTO_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
 /** 下载前的磁盘余量。 */
 export const DEFAULT_DISK_MARGIN_BYTES = 64 * 1024 * 1024
-
-export interface UpdateInfoLike {
-  readonly version: string
-  readonly releaseDate?: string | undefined
-  readonly stagingPercentage?: number | undefined
-  readonly files?: readonly { readonly size?: number | undefined }[] | undefined
-}
-
-export interface UpdateCheckOutcome {
-  readonly isUpdateAvailable: boolean
-  readonly info: UpdateInfoLike
-}
-
-export interface UpdateProgressInfo {
-  readonly percent?: number
-  readonly transferred?: number
-  readonly total?: number
-  readonly bytesPerSecond?: number
-}
-
-/**
- * 更新源（ADR-0036）。
- *
- * - `generic`：公开只读 HTTPS 目录，直接读取 `latest.yml` / `beta.yml`；
- * - `github`：公开仓库的 GitHub Releases。`electron-updater` 的 GitHub provider 只读公开的
- *   Atom feed 与 `releases/download/<tag>/`，不需要 API 令牌，因此仍然满足“客户端无凭据”。
- */
-export type UpdateSource =
-  | { readonly kind: 'generic'; readonly url: string }
-  | {
-      readonly kind: 'github'
-      readonly owner: string
-      readonly repo: string
-      /** 归一化后的公开地址，用于状态与诊断。 */
-      readonly url: string
-    }
-
-/** 对 electron-updater 的最小适配层；测试注入假实现。 */
-export interface UpdaterAdapter {
-  configure(input: {
-    readonly source: UpdateSource
-    readonly channel: UpdateChannel
-    readonly allowDevelopment: boolean
-  }): void | Promise<void>
-  check(): Promise<UpdateCheckOutcome | null>
-  download(): Promise<readonly string[]>
-  cancel(): void
-  quitAndInstall(): void
-  onProgress(listener: (progress: UpdateProgressInfo) => void): void
-}
-
-export interface UpdateBusyState {
-  /** 已启动宿主或正在运行的会话。 */
-  readonly runningSessions: number
-  readonly pendingApprovals: number
-  readonly restoringCheckpoints: number
-}
-
-export interface UpdateSettings {
-  get(): {
-    readonly updateAutoCheck?: boolean | undefined
-    readonly updateLastCheckedAt?: number | undefined
-    readonly updateSkippedVersion?: string | undefined
-  }
-  update(patch: SettingsPatch): unknown
-}
-
-export interface UpdateServiceOptions {
-  readonly currentVersion: string
-  /** 构建通道；设置中没有选择通道时使用。 */
-  readonly buildChannel: UpdateChannel
-  readonly packaged: boolean
-  readonly platform?: NodeJS.Platform
-  readonly env?: NodeJS.ProcessEnv
-  readonly settings: UpdateSettings
-  /**
-   * 公开只读更新源；来自 `CAIRN_UPDATE_URL`。可以是 HTTPS 静态目录，也可以是
-   * `https://github.com/<owner>/<repo>`（公开仓库的 GitHub Releases）。
-   */
-  readonly sourceUrl?: string | undefined
-  /** 发布者完整 DN；来自 `CAIRN_UPDATE_PUBLISHER`。 */
-  readonly publisherName?: string | undefined
-  /** 测试或本地打包验证用；正式构建不允许在开发模式启用。 */
-  readonly allowDevelopment?: boolean
-  readonly backup: Omit<UpdateBackupOptions, 'now'>
-  /** 下载目录所在卷；用于安装前磁盘检查。 */
-  readonly dataDir: string
-  readonly freeBytes?: (directory: string) => number | undefined
-  readonly diskMarginBytes?: number
-  readonly isBusy?: () => UpdateBusyState
-  readonly verifier?: SignatureVerifier
-  readonly createUpdater?: (input: {
-    readonly verifier: SignatureVerifier
-  }) => Promise<UpdaterAdapter>
-  readonly now?: () => number
-  readonly schedule?: (fn: () => void, ms: number) => unknown
-  readonly cancelSchedule?: (handle: unknown) => void
-  readonly onStatus?: (status: UpdateStatus) => void
-  readonly onError?: (error: unknown) => void
-  readonly logger?: (message: string) => void
-}
-
-export interface UpdateService {
-  status(): UpdateStatus
-  check(params?: { readonly force?: boolean | undefined }): Promise<UpdateStatus>
-  download(): Promise<UpdateStatus>
-  install(): Promise<UpdateStatus>
-  cancel(): Promise<UpdateStatus>
-  /** 设置变化后重新读取自动检查开关并刷新状态。 */
-  applySettings(): UpdateStatus
-  subscribe(listener: (status: UpdateStatus) => void): () => void
-  start(): void
-  stop(): void
-  diagnostics(): UpdateDiagnostics
-}
-
-interface Configuration {
-  readonly enabled: boolean
-  readonly disabledReason?: UpdateDisabledReason
-  readonly source?: UpdateSource
-  readonly channel: UpdateChannel
-  readonly publisherName?: string
-  readonly autoCheck: boolean
-  /** 只有 Windows 支持原地下载、校验并重启安装；macOS / Linux 只检查版本。 */
-  readonly installable: boolean
-  /** 手动下载页；启用更新时提供。 */
-  readonly releaseUrl?: string
-}
-
-interface InternalState {
-  phase: UpdateStatus['phase']
-  availableVersion?: string | undefined
-  releaseDate?: number | undefined
-  progress?: UpdateProgress | undefined
-  error?: UpdateError | undefined
-  backupPath?: string | undefined
-  signatureVerified: boolean
-  stagingPercentage?: number | undefined
-  lastCheckedAt?: number | undefined
-}
-
-const VERSION_PATTERN = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/
-
-/** 解析版本；只接受 `x.y.z[-prerelease][+build]`。 */
-export function parseVersion(
-  version: string,
-): readonly [number, number, number, readonly string[]] | undefined {
-  const match = VERSION_PATTERN.exec(version.trim())
-  if (!match) return undefined
-  return [Number(match[1]), Number(match[2]), Number(match[3]), match[4] ? match[4].split('.') : []]
-}
-
-function compareIdentifier(a: string, b: string): number {
-  const numericA = /^\d+$/.test(a)
-  const numericB = /^\d+$/.test(b)
-  if (numericA && numericB) {
-    const value = Number(a) - Number(b)
-    return value === 0 ? 0 : value < 0 ? -1 : 1
-  }
-  if (numericA) return -1
-  if (numericB) return 1
-  return a === b ? 0 : a < b ? -1 : 1
-}
-
-/** 语义化版本比较；无法解析时返回 undefined。 */
-export function compareVersions(a: string, b: string): number | undefined {
-  const left = parseVersion(a)
-  const right = parseVersion(b)
-  if (!left || !right) return undefined
-  for (let index = 0; index < 3; index += 1) {
-    if (left[index] !== right[index]) return left[index]! < right[index]! ? -1 : 1
-  }
-  const leftPre = left[3]
-  const rightPre = right[3]
-  if (leftPre.length === 0 && rightPre.length === 0) return 0
-  if (leftPre.length === 0) return 1
-  if (rightPre.length === 0) return -1
-  const length = Math.max(leftPre.length, rightPre.length)
-  for (let index = 0; index < length; index += 1) {
-    const leftPart = leftPre[index]
-    const rightPart = rightPre[index]
-    if (leftPart === undefined) return -1
-    if (rightPart === undefined) return 1
-    const compared = compareIdentifier(leftPart, rightPart)
-    if (compared !== 0) return compared
-  }
-  return 0
-}
-
-/** `github.com/<owner>/<repo>`：仓库地址本身，不含 releases 子路径或 `.git`。 */
-const GITHUB_REPO_PATTERN = /^\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/?$/
-
-function githubSource(parsed: URL): UpdateSource | undefined {
-  if (parsed.hostname.toLowerCase() !== 'github.com') return undefined
-  const match = GITHUB_REPO_PATTERN.exec(parsed.pathname)
-  const owner = match?.[1]
-  const repo = match?.[2]
-  if (owner === undefined || repo === undefined) return undefined
-  return { kind: 'github', owner, repo, url: `https://github.com/${owner}/${repo}/` }
-}
-
-/**
- * 归一化更新源。
- *
- * 只接受 HTTPS、无凭据、无查询串与片段；`https://github.com/<owner>/<repo>` 识别为 GitHub
- * Releases，其余按 generic 静态目录处理（补尾部斜杠）。识别失败的 GitHub 子路径（例如
- * `.../releases/latest/download/`）退回 generic，便于过渡期继续使用固定“最新发布”目录。
- */
-function normalizeSource(
-  value: string | undefined,
-):
-  | { readonly ok: true; readonly source: UpdateSource }
-  | { readonly ok: false; readonly reason: UpdateDisabledReason } {
-  const trimmed = value?.trim() ?? ''
-  if (trimmed === '') return { ok: false, reason: 'update.source_missing' }
-  let parsed: URL
-  try {
-    parsed = new URL(trimmed)
-  } catch {
-    return { ok: false, reason: 'update.source_insecure' }
-  }
-  if (parsed.protocol !== 'https:') return { ok: false, reason: 'update.source_insecure' }
-  if (parsed.username !== '' || parsed.password !== '') {
-    return { ok: false, reason: 'update.source_insecure' }
-  }
-  // 公开静态源不需要查询串或片段；带这些内容通常意味着令牌，不允许进入客户端。
-  if (parsed.search !== '' || parsed.hash !== '') {
-    return { ok: false, reason: 'update.source_insecure' }
-  }
-  const github = githubSource(parsed)
-  if (github !== undefined) return { ok: true, source: github }
-  if (!parsed.pathname.endsWith('/')) parsed.pathname = `${parsed.pathname}/`
-  return { ok: true, source: { kind: 'generic', url: parsed.toString() } }
-}
-
-function errorMessage(error: unknown): string {
-  if (error instanceof Error) return error.message.slice(0, 4000)
-  return String(error).slice(0, 4000)
-}
-
-function errorCode(error: unknown): string {
-  if (typeof error === 'object' && error !== null) {
-    const code = (error as { code?: unknown }).code
-    if (typeof code === 'string') return code
-  }
-  return ''
-}
-
-function isNetworkError(code: string, message: string): boolean {
-  const markers = [
-    'ENOTFOUND',
-    'EAI_AGAIN',
-    'ECONNREFUSED',
-    'ECONNRESET',
-    'ETIMEDOUT',
-    'EPROTO',
-    'ERR_PROXY_CONNECTION_FAILED',
-    'ERR_TUNNEL_CONNECTION_FAILED',
-    'ERR_NAME_NOT_RESOLVED',
-    'ERR_INTERNET_DISCONNECTED',
-    'ERR_CONNECTION_',
-    'ERR_CERT_',
-  ]
-  return (
-    markers.some((item) => code.startsWith(item) || message.includes(item)) ||
-    /proxy|offline|network|timed out/i.test(message)
-  )
-}
-
-/** 把 electron-updater 的错误映射成稳定错误码；界面不解析英文错误文本。 */
-export function classifyUpdateError(error: unknown, fallback: string): UpdateError {
-  const code = errorCode(error)
-  const message = errorMessage(error)
-  const statusCode =
-    typeof error === 'object' && error !== null
-      ? (error as { statusCode?: unknown }).statusCode
-      : undefined
-  if (code === 'ERR_UPDATER_INVALID_SIGNATURE') {
-    return { code: 'update.signature_invalid', message, retryable: true }
-  }
-  if (/sha512|checksum|size mismatch|invalid checksum/i.test(`${code} ${message}`)) {
-    return { code: 'update.verification_failed', message, retryable: true }
-  }
-  if (code === 'ENOSPC' || /no space left|insufficient disk/i.test(message)) {
-    return { code: 'update.insufficient_space', message, retryable: true }
-  }
-  if (
-    code === 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND' ||
-    statusCode === 404 ||
-    /\b404\b/.test(message)
-  ) {
-    return { code: 'update.not_found', message, retryable: true }
-  }
-  if (code === 'ERR_UPDATER_INVALID_VERSION') {
-    return { code: 'update.version_invalid', message, retryable: false }
-  }
-  if (/cancel/i.test(`${code} ${message}`)) {
-    return { code: 'update.cancelled', message, retryable: true }
-  }
-  if (isNetworkError(code, message)) {
-    return { code: 'update.network', message, retryable: true }
-  }
-  return { code: fallback, message, retryable: true }
-}
-
-function defaultFreeBytes(directory: string): number | undefined {
-  try {
-    const stats = statfsSync(directory)
-    return stats.bavail * stats.bsize
-  } catch {
-    return undefined
-  }
-}
-
-function defaultSchedule(fn: () => void, ms: number): unknown {
-  const timer = setTimeout(fn, ms)
-  timer.unref?.()
-  return timer
-}
-
-function defaultCancelSchedule(handle: unknown): void {
-  clearTimeout(handle as ReturnType<typeof setTimeout>)
-}
-
-/** 手动更新入口：GitHub 仓库打开 Releases 列表，静态源直接使用目录地址。 */
-function releasePageUrl(source: UpdateSource): string {
-  return source.kind === 'github' ? `${source.url}releases` : source.url
-}
-
-/** 支持检查更新的平台；只有 Windows 能继续下载并原地安装。 */
-function supportsUpdateCheck(platform: NodeJS.Platform): boolean {
-  return platform === 'win32' || platform === 'darwin' || platform === 'linux'
-}
 
 /** `electron-updater` 的 CJS 导出形状；ESM 与默认导出两种加载方式都要兼容。 */
 interface ElectronUpdaterLike {

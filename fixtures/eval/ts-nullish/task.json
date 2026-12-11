@@ -1,0 +1,13 @@
+{
+  "id": "ts-nullish",
+  "title": "修复 TypeScript 的空值回退",
+  "language": "typescript",
+  "category": "bug-fix",
+  "timeoutSec": 180,
+  "maxTurns": 30,
+  "prompt": "`config.ts` 把空字符串也当成了有效值，导致默认端口不生效。请只在 `undefined` / `null` 时回退到 8080，并保持类型。",
+  "promptEn": "`config.ts` treats an empty string as a valid port, so the default never applies. Fall back to 8080 only for `undefined` / `null` and keep the types.",
+  "check": {
+    "command": "node --experimental-strip-types --test config.test.ts"
+  }
+}

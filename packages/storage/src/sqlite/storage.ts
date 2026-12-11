@@ -19,6 +19,7 @@ import { createPermissionRulesStore } from './repositories/permission-rules.js'
 import { createProjectsStore } from './repositories/projects.js'
 import { createRunSnapshotsStore } from './repositories/run-snapshots.js'
 import { createSessionsStore } from './repositories/sessions.js'
+import { createSessionViewSnapshotsStore } from './repositories/session-view-snapshots.js'
 import { createSettingsStores } from './repositories/settings.js'
 
 export interface SqliteStorageOptions extends StorageOptions {
@@ -63,6 +64,7 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
   const projectStore = createProjectsStore(context)
   const permissionRuleStore = createPermissionRulesStore(context)
   const runSnapshotStore = createRunSnapshotsStore(context)
+  const sessionViewSnapshotStore = createSessionViewSnapshotsStore(context)
   const memoryStore = createMemoriesStore(context)
 
   return {
@@ -94,11 +96,20 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
 
     runSnapshots: runSnapshotStore.runSnapshots,
 
+    sessionViewSnapshots: sessionViewSnapshotStore.sessionViewSnapshots,
+
     changeSets: changeStores.changeSets,
 
     commands: operationStores.commands,
 
     scheduledTasks: operationStores.scheduledTasks,
+
+    schemaMigrations: () =>
+      db
+        .prepare<[], { version: number; name: string }>(
+          'SELECT version, name FROM schema_migrations ORDER BY version',
+        )
+        .all(),
 
     transaction: <T>(fn: () => T): T => db.transaction(fn)(),
 

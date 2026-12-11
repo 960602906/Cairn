@@ -86,8 +86,9 @@ export function reduceInto(
   state: SessionState,
   sessionId: string,
   events: readonly EventEnvelope[],
+  snapshotView?: SessionView,
 ): Pick<SessionState, 'views' | 'sessions' | 'awaitingTurn'> {
-  let view = state.views[sessionId] ?? createSessionView(sessionId)
+  let view = snapshotView ?? state.views[sessionId] ?? createSessionView(sessionId)
   for (const event of events) view = reduceSession(view, event)
   const awaitingTurn = events.some((e) => TURN_SETTLED.has(e.type))
     ? withoutKey(state.awaitingTurn, sessionId)

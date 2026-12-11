@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { FileChangeSummary } from '@cairn/protocol'
-import { fileEntries, totals, turnEntries } from './file-changes.js'
+import { fileEntries, totals, turnEntries, turnFileCounts } from './file-changes.js'
 
 let n = 0
 const change = (over: Partial<FileChangeSummary>): FileChangeSummary => ({
@@ -100,5 +100,19 @@ describe('fileEntries', () => {
         { index: 1, status: 'pending' },
       ],
     })
+  })
+
+  it('turnFileCounts 按轮次单遍统计有效改动文件数', () => {
+    expect(turnFileCounts(undefined).size).toBe(0)
+    const counts = turnFileCounts([
+      change({ path: 'a.ts', turnId: 't1' }),
+      change({ path: 'a.ts', turnId: 't1' }),
+      change({ path: 'b.ts', turnId: 't1' }),
+      change({ path: 'temp.ts', kind: 'create', turnId: 't2' }),
+      change({ path: 'temp.ts', kind: 'delete', turnId: 't2' }),
+      change({ path: 'c.ts', status: 'reverted', turnId: 't3' }),
+      change({ path: 'no-turn.ts' }),
+    ])
+    expect([...counts]).toEqual([['t1', 2]])
   })
 })

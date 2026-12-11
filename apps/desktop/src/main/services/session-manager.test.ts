@@ -2693,3 +2693,80 @@ describe('goal mode (ADR-0047)', () => {
     ).rejects.toMatchObject({ code: 'goal.not_found' })
   })
 })
+
+describe('session view snapshots (ADR-0064)', () => {
+  const buildLongSession = (manager: ReturnType<typeof setup>['manager']) => {
+    const { sessionId } = manager.create({ projectPath: '/work/demo', title: 'Long' })
+    for (let index = 0; index < 120; index += 1) {
+      hostEmits(sessionId, sessionId, [
+        'message.user',
+        { messageId: `u${index}`, content: text(`问题 ${index}`) },
+      ])
+    }
+    // 建立内存投影，后续事件才会触发快照生成
+    manager.updateBrief({ sessionId, content: 'brief' })
+    for (let index = 120; index < 240; index += 1) {
+      hostEmits(sessionId, sessionId, [
+        'message.user',
+        { messageId: `u${index}`, content: text(`问题 ${index}`) },
+      ])
+    }
+    startTurn(sessionId, 'run-1', 't1')
+    finishTurn(sessionId, 'run-1', 't1')
+    return sessionId
+  }
+
+  it('writes a snapshot after the root turn finishes and enough events accumulated', async () => {
+    const { manager } = setup(fakeSupervisor().supervisor)
+    const sessionId = buildLongSession(manager)
+    await vi.advanceTimersByTimeAsync(999)
+    expect(storage.sessionViewSnapshots.get(sessionId)).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(1)
+    const record = storage.sessionViewSnapshots.get(sessionId)!
+    expect(record.version).toBe(1)
+    expect(record.seq).toBe(storage.events.maxSeq(sessionId))
+    await manager.shutdown()
+  })
+
+  it('does not write a snapshot before 200 new events', async () => {
+    const { manager } = setup(fakeSupervisor().supervisor)
+    const { sessionId } = manager.create({ projectPath: '/work/demo', title: 'Short' })
+    manager.updateBrief({ sessionId, content: 'brief' })
+    startTurn(sessionId, 'run-1', 't1')
+    finishTurn(sessionId, 'run-1', 't1')
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(storage.sessionViewSnapshots.get(sessionId)).toBeUndefined()
+    await manager.shutdown()
+  })
+
+  it('deletes the snapshot on rewind and rebuilds from the snapshot after restart', async () => {
+    const { manager } = setup(fakeSupervisor().supervisor)
+    const sessionId = buildLongSession(manager)
+    await vi.advanceTimersByTimeAsync(1_000)
+    const record = storage.sessionViewSnapshots.get(sessionId)!
+    const snapshotSeq = record.seq
+    await manager.shutdown()
+
+    // 新管理器从快照继续归约，而不是从 0 重放
+    const restarted = createSessionManager({
+      storage,
+      events: service,
+      supervisor: fakeSupervisor().supervisor,
+      runDefaults: defaults,
+      createId: () => `restart${Math.random()}`,
+      now: () => clock,
+    })
+    const read = vi.spyOn(service, 'readAfter')
+    restarted.updateBrief({ sessionId, content: 'again' })
+    expect(read).toHaveBeenCalledWith(sessionId, snapshotSeq)
+    expect(storage.sessionViewSnapshots.get(sessionId)).toMatchObject({ seq: snapshotSeq })
+
+    hostEmits(sessionId, 'run-1', [
+      'conversation.rewound',
+      { fromSeq: 1, reason: 'edit' },
+      { turnId: 't1' },
+    ])
+    expect(storage.sessionViewSnapshots.get(sessionId)).toBeUndefined()
+    await restarted.shutdown()
+  })
+})

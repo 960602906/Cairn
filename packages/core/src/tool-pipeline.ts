@@ -401,7 +401,45 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
       'denied',
     )
 
+  /** 同一工具与参数的连续重复次数；用于提示模型不要原地打转。 */
+  const repeat = { key: '', count: 0 }
+  /** 连续 edit_file 失败次数；成功一次即清零。 */
+  let editFailures = 0
+
+  /** 执行一次工具调用；返回结果前附加「重复调用 / 连续编辑失败」的提示。 */
   async function run(
+    call: RuntimeToolCall,
+    signal: AbortSignalLike,
+    observer: ToolCallObserver,
+  ): Promise<ToolOutcome> {
+    const outcome = await runOnce(call, signal, observer)
+    const key = `${call.name}\u0000${JSON.stringify(call.input)}`
+    if (key === repeat.key) repeat.count += 1
+    else {
+      repeat.key = key
+      repeat.count = 1
+    }
+    if (call.name === 'edit_file') editFailures = outcome.status === 'ok' ? 0 : editFailures + 1
+
+    const hints: string[] = []
+    if (editFailures >= 2) {
+      hints.push(
+        'edit_file has failed several times in a row. Read the file again to get the exact current text, or use write_file with the full intended content.',
+      )
+    }
+    if (repeat.count >= 3) {
+      hints.push(
+        'This exact tool call has already run three times with the same arguments. Change the approach instead of repeating it.',
+      )
+    }
+    if (hints.length === 0) return outcome
+    return {
+      ...outcome,
+      content: [...outcome.content, { type: 'text' as const, text: `\n\n${hints.join(' ')}` }],
+    }
+  }
+
+  async function runOnce(
     call: RuntimeToolCall,
     signal: AbortSignalLike,
     observer: ToolCallObserver,
