@@ -22,7 +22,13 @@ function ctx(overrides: Partial<RunEngineRuntimeContext> = {}): RunEngineRuntime
         ref: { providerId: 'p', modelId: 'm' },
         providerKind: 'openai',
         baseUrl: 'http://localhost',
-        profile: { contextWindow: 8192, maxOutputTokens: 1024, supportsTools: true },
+        profile: {
+          contextWindow: 8192,
+          maxOutputTokens: 1024,
+          supportsTools: true,
+          supportsParallelToolCalls: true,
+          supportsReasoning: true,
+        },
       },
       signal: new AbortController().signal,
       emit: vi.fn(),
@@ -71,7 +77,9 @@ describe('run-engine-runtime-events', () => {
 
   it('activeMs subtracts completed approval time', () => {
     const c = ctx({ now: () => 2000 })
-    expect(activeMs(c, turn({ startedAt: 1000, approvalMs: 500, approvalSince: undefined }))).toBe(500)
+    expect(activeMs(c, turn({ startedAt: 1000, approvalMs: 500, approvalSince: undefined }))).toBe(
+      500,
+    )
   })
 
   it('endTurn emits turn.completed on success', () => {

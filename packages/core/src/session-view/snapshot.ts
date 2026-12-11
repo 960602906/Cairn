@@ -77,3 +77,14 @@ export function decodeSessionViewSnapshot(
   }
   return isSessionViewShape(parsed, input.sessionId, input.seq) ? parsed : undefined
 }
+
+/**
+ * 采用 IPC 已结构克隆的 `view` 对象，避免在渲染层对整棵投影再做 JSON 往返。
+ */
+export function adoptSessionViewSnapshot(
+  sessionId: string,
+  snapshot: { readonly seq: number; readonly version: number; readonly view: unknown },
+): SessionView | undefined {
+  if (snapshot.version !== SESSION_VIEW_VERSION) return undefined
+  return isSessionViewShape(snapshot.view, sessionId, snapshot.seq) ? snapshot.view : undefined
+}

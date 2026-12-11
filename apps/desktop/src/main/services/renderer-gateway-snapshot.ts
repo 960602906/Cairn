@@ -4,7 +4,8 @@
  * 只有快照不早于客户端已有的 `afterSeq` 时才可用；损坏或版本不匹配时删除并回退全量补发。
  * 读取、登记订阅由调用方在同一个同步步骤中完成，这里只负责组装补发结果。
  */
-import { decodeSessionViewSnapshot, SESSION_VIEW_VERSION, type SessionView } from '@cairn/core'
+import { decodeSessionViewSnapshot } from '@cairn/core'
+import { packSnapshotPayloadForIpc } from './snapshot-payload-ipc.js'
 import type { SessionViewSnapshotStore } from '@cairn/storage'
 import type { SessionEventService } from './event-service.js'
 
@@ -12,7 +13,7 @@ export function resolveSessionViewSnapshot(
   store: Pick<SessionViewSnapshotStore, 'get' | 'delete'> | undefined,
   sessionId: string,
   afterSeq: number,
-): SessionView | undefined {
+): { readonly seq: number; readonly version: number; readonly payload: string } | undefined {
   const record = store?.get(sessionId)
   if (record === undefined || record.seq < afterSeq) return undefined
   const view = decodeSessionViewSnapshot({
@@ -21,8 +22,26 @@ export function resolveSessionViewSnapshot(
     version: record.version,
     payload: record.payload,
   })
-  if (view === undefined) store?.delete(sessionId)
-  return view
+  if (view === undefined) {
+    store?.delete(sessionId)
+    return undefined
+  }
+  return { seq: record.seq, version: record.version, payload: record.payload }
+}
+
+/** 客户端已追到快照 seq 时不再通过 IPC 发送整份 payload。 */
+export function packSnapshotForSubscribe(
+  snapshot: { readonly seq: number; readonly version: number; readonly payload: string },
+  afterSeq: number,
+) {
+  if (afterSeq >= snapshot.seq) {
+    return { seq: snapshot.seq, version: snapshot.version }
+  }
+  return {
+    seq: snapshot.seq,
+    version: snapshot.version,
+    ...packSnapshotPayloadForIpc(snapshot.payload),
+  }
 }
 
 /** 组装 `session.subscribe` 的补发结果；快照命中时只返回它之后的事件。 */
@@ -33,19 +52,11 @@ export function buildSessionSubscriptionPayload(
   afterSeq: number,
 ) {
   const snapshot = resolveSessionViewSnapshot(store, sessionId, afterSeq)
-  const backfill = events.readAfter(sessionId, snapshot?.lastSeq ?? afterSeq)
-  const lastSeq = backfill.at(-1)?.seq ?? snapshot?.lastSeq ?? afterSeq
+  const backfill = events.readAfter(sessionId, snapshot?.seq ?? afterSeq)
+  const lastSeq = backfill.at(-1)?.seq ?? snapshot?.seq ?? afterSeq
   return {
     events: backfill,
     lastSeq,
-    ...(snapshot === undefined
-      ? {}
-      : {
-          snapshot: {
-            seq: snapshot.lastSeq,
-            version: SESSION_VIEW_VERSION,
-            view: snapshot,
-          },
-        }),
+    ...(snapshot === undefined ? {} : { snapshot: packSnapshotForSubscribe(snapshot, afterSeq) }),
   }
 }

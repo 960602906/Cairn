@@ -1,4 +1,5 @@
-import { decodeSessionViewSnapshot, sessionStatus } from '@cairn/core'
+import { sessionStatus } from '@cairn/core'
+import { sessionViewFromSubscribeSnapshot } from './snapshot-from-subscribe.js'
 import { MAX_PROMPT_AGENTS, type ContentPart, type EventEnvelope } from '@cairn/protocol'
 import { attachmentPart } from '../composer-attachments.js'
 import { clearComposerDraft, sessionDraftKey } from '../composer-drafts.js'
@@ -30,6 +31,7 @@ export type SessionsActionKeys =
   | 'setSessionModel'
   | 'setSessionThinkingLevel'
   | 'selectSession'
+  | 'prefetchSessionView'
   | 'watchSession'
   | 'unwatchSession'
   | 'compactSession'
@@ -76,6 +78,8 @@ export function createSessionsSlice(
   const watchRefs = new Map<string, number>()
   /** P2-1：订阅代次。每次 `selectSession` 递增，迟到的旧订阅/退订响应按代次作废。 */
   let subscribeGeneration = 0
+  /** 已试过预取投影的会话，避免列表刷新时重复做重 IPC。 */
+  const prefetchedViews = new Set<string>()
 
   const shouldKeepSubscribed = (sessionId: string, nextActive: string | undefined) =>
     sessionId === nextActive || (watchRefs.get(sessionId) ?? 0) > 0
@@ -99,15 +103,16 @@ export function createSessionsSlice(
     if (!result) return false
     if (generation !== undefined && generation !== subscribeGeneration) return false
     subscribedSessions.add(sessionId)
+    const existingView = get().views[sessionId]
     const snapshotView =
       result.snapshot === undefined
         ? undefined
-        : decodeSessionViewSnapshot({
-            sessionId,
-            seq: result.snapshot.seq,
-            version: result.snapshot.version,
-            payload: JSON.stringify(result.snapshot.view),
-          })
+        : result.snapshot.payload === undefined &&
+            result.snapshot.view === undefined &&
+            existingView !== undefined &&
+            existingView.lastSeq === result.snapshot.seq
+          ? existingView
+          : sessionViewFromSubscribeSnapshot(sessionId, result.snapshot)
     set((state) =>
       reduceInto(state, sessionId, [...result.events, ...(buffered ?? [])], snapshotView),
     )
@@ -262,6 +267,26 @@ export function createSessionsSlice(
       return done !== undefined
     },
 
+    async prefetchSessionView(sessionId) {
+      if (prefetchedViews.has(sessionId)) return
+      const existing = get().views[sessionId]
+      if (existing !== undefined && existing.lastSeq > 0) {
+        prefetchedViews.add(sessionId)
+        return
+      }
+      if (subscribedSessions.has(sessionId) || get().activeSessionId === sessionId) return
+      prefetchedViews.add(sessionId)
+      const result = await run(() => api.request('session.subscribe', { sessionId, afterSeq: 0 }))
+      if (result === undefined) return
+      const snapshotView =
+        result.snapshot === undefined
+          ? undefined
+          : sessionViewFromSubscribeSnapshot(sessionId, result.snapshot)
+      if (snapshotView === undefined) return
+      set((state) => reduceInto(state, sessionId, result.events, snapshotView))
+      await run(() => api.request('session.unsubscribe', { sessionId }))
+    },
+
     async selectSession(sessionId) {
       const previous = get().activeSessionId
       // P2-1：只选不订阅（上次订阅失败）时允许再选一次重试，别被「已选中」早退挡住。
@@ -269,6 +294,9 @@ export function createSessionsSlice(
       // P2-1：订阅代次。等待退订 / 订阅 IPC 期间再次切换时，旧调用的迟到响应按代次作废。
       const generation = ++subscribeGeneration
       set({ activeSessionId: sessionId })
+      // 让顶栏与会话列先画出选中态，再跑退订/订阅的大 IPC。
+      await Promise.resolve()
+      if (generation !== subscribeGeneration) return
       // 先给新会话挂上缓冲，再退订旧会话：切换窗口里两个会话的事件都不丢。
       if (sessionId !== undefined) pending.set(sessionId, [])
       if (previous !== undefined && !shouldKeepSubscribed(previous, sessionId)) {

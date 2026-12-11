@@ -8,6 +8,7 @@ import { mkdirSync } from 'node:fs'
 import path from 'node:path'
 import {
   buildSynthDataset,
+  seedSessionViewSnapshots,
   writeSynthDataset,
   type SynthOptions,
   type SynthPreset,
@@ -21,6 +22,11 @@ export interface SynthDatabaseOptions extends SynthOptions {
   readonly projectRoot?: string
   /** 是否创建项目目录（e2e 打开会话时需要工作区存在）。 */
   readonly createWorkspaceDirs?: boolean
+  /**
+   * 写库后为每个会话生成投影快照。默认：`long-session` / `virtual-scroll` 为 true，
+   * 其余预设为 false（`large` 写 500 份全量快照过慢）。
+   */
+  readonly seedSnapshots?: boolean
 }
 
 export interface SynthSessionInfo {
@@ -50,9 +56,12 @@ export function generateSynthDatabase(
   if (options.createWorkspaceDirs) {
     for (const session of dataset.sessions) mkdirSync(session.projectPath, { recursive: true })
   }
+  const seedSnapshots =
+    options.seedSnapshots ?? (preset === 'long-session' || preset === 'virtual-scroll')
   const storage = openSqliteStorage({ file })
   try {
     writeSynthDataset(storage, dataset)
+    if (seedSnapshots) seedSessionViewSnapshots(storage.sessionViewSnapshots, dataset)
   } finally {
     storage.close()
   }

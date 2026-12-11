@@ -908,16 +908,14 @@ describe('createRendererGateway: subscribe', () => {
     service.publish([user('s1', 'u3')])
 
     const result = await client.request('session.subscribe', { sessionId: 's1', afterSeq: 0 })
-    expect(result.snapshot).toEqual({
-      seq: 2,
-      version: SESSION_VIEW_VERSION,
-      view,
-    })
+    expect(result.snapshot?.seq).toBe(2)
+    expect(result.snapshot?.version).toBe(SESSION_VIEW_VERSION)
+    expect(typeof result.snapshot?.payload).toBe('string')
     expect(seqs(result.events)).toEqual([3])
     expect(result.lastSeq).toBe(3)
 
     const resumed = await client.request('session.subscribe', { sessionId: 's1', afterSeq: 2 })
-    expect(resumed.snapshot).toEqual({ seq: 2, version: SESSION_VIEW_VERSION, view })
+    expect(resumed.snapshot).toEqual({ seq: 2, version: SESSION_VIEW_VERSION })
     expect(seqs(resumed.events)).toEqual([3])
   })
 
@@ -933,7 +931,7 @@ describe('createRendererGateway: subscribe', () => {
     })
 
     const newer = await client.request('session.subscribe', { sessionId: 's1', afterSeq: 2 })
-    expect(newer.snapshot).toEqual({ seq: 2, version: SESSION_VIEW_VERSION, view })
+    expect(newer.snapshot).toEqual({ seq: 2, version: SESSION_VIEW_VERSION })
     expect(newer.events).toEqual([])
 
     const beyond = await client.request('session.subscribe', { sessionId: 's1', afterSeq: 3 })
