@@ -23,6 +23,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ProjectSummary, SessionStatus, SessionSummary } from '@cairn/protocol'
 import { localized } from './agents/model.js'
+import { onIdle } from './idle.js'
 import { FolderTypeIcon } from './file-icons.js'
 import { lastSegment } from './paths.js'
 import { statusPresentation, TONE_DOT } from './status-presentation.js'
@@ -384,6 +385,7 @@ export function SessionList({ onSelect }: { readonly onSelect?: () => void }) {
   const activeSessionId = useSessionStore((s) => s.activeSessionId)
   const refreshSessions = useSessionStore((s) => s.refreshSessions)
   const selectSession = useSessionStore((s) => s.selectSession)
+  const prefetchSessionView = useSessionStore((s) => s.prefetchSessionView)
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set())
   const [showAll, setShowAll] = useState<ReadonlySet<string>>(() => new Set())
   const toggleRefs = useRef(new Map<string, HTMLButtonElement>())
@@ -409,6 +411,16 @@ export function SessionList({ onSelect }: { readonly onSelect?: () => void }) {
   useEffect(() => {
     void refreshSessions()
   }, [refreshSessions])
+
+  useEffect(() => {
+    if (sessions.length === 0) return
+    return onIdle(() => {
+      for (const session of sessions) {
+        if (session.sessionId === activeSessionId) continue
+        void prefetchSessionView(session.sessionId)
+      }
+    }, 500)
+  }, [sessions, activeSessionId, prefetchSessionView])
 
   if (sessions.length === 0) {
     return null

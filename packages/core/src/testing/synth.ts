@@ -28,6 +28,11 @@ export interface SynthOptions {
   readonly projectRoot?: string
   /** 只用于展示与断言的标题前缀；默认 `Synthetic session`。 */
   readonly titlePrefix?: string
+  /**
+   * 是否生成超长 Markdown / 工具输出（放大投影快照体积）。
+   * 默认 false；`long-session` 夹具仍以 2000 轮计，但不默认灌大段正文，便于 M11 打开路径度量。
+   */
+  readonly longContent?: boolean
 }
 
 export interface SynthSession {
@@ -319,7 +324,7 @@ function buildSession(config: SessionConfig, next: () => number): SynthSession {
   const sessionId = `synth-session-${index + 1}`
   const projectId = `synth-project-${index + 1}`
   const projectPath = `${projectRoot.replace(/\/+$/, '')}/project-${index + 1}`
-  const title = longSession ? `Long session · ${turns} turns` : `${titlePrefix} ${index + 1}`
+  const title = turns >= 1000 ? `Long session · ${turns} turns` : `${titlePrefix} ${index + 1}`
   const runId = `synth-run-${index + 1}-root`
   const { push, events } = createEmitter(sessionId, runId, BASE_TS + index * 60_000, next)
 
@@ -569,7 +574,7 @@ export function buildSynthDataset(
 ): SynthDataset {
   const base = PRESETS[preset]
   const next = makeRandom(options.seed ?? 42)
-  const longSession = preset === 'long-session'
+  const longSession = options.longContent === true
   const sessions: SynthSession[] = []
   for (let index = 0; index < (options.sessions ?? base.sessions); index++) {
     sessions.push(
@@ -652,3 +657,9 @@ export function perfSample(name: string, runs: readonly number[]): PerfSample {
   const p95Index = Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1)
   return { name, medianMs, p95Ms: sorted[p95Index]!, runs: [...runs] }
 }
+
+export {
+  assertStoredSnapshotValid,
+  seedSessionViewSnapshots,
+  type SessionViewSnapshotRecord,
+} from './snapshot-seed.js'

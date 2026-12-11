@@ -2952,3 +2952,60 @@ describe('provider icon actions (ADR-0050)', () => {
     expect(store.getState().error).toBeUndefined()
   })
 })
+
+describe('prefetchSessionView', () => {
+  const loaderStubs = {
+    'approval.pending': () => ({ approvals: [] }),
+    'question.pending': () => ({ questions: [] }),
+    'changes.list': () => ({ changes: [] }),
+    'changeset.list': () => ({ changeSets: [] }),
+  }
+
+  it('reuses cached view when subscribe returns metadata-only snapshot', async () => {
+    const view = reduceSessionEvents(createSessionView('s1'), [created('s1')])
+    let secondSubscribe = false
+    const { api } = fakeApi({
+      ...loaderStubs,
+      'session.subscribe': ({ afterSeq }: { afterSeq: number }) => {
+        if (afterSeq === 0) {
+          return {
+            events: [],
+            lastSeq: view.lastSeq,
+            snapshot: { seq: view.lastSeq, version: 1, payload: encodeSessionView(view) },
+          }
+        }
+        secondSubscribe = true
+        return { events: [], lastSeq: view.lastSeq, snapshot: { seq: view.lastSeq, version: 1 } }
+      },
+      'session.unsubscribe': () => ({}),
+    })
+    const store = createSessionStore(api)
+    await store.getState().selectSession('s1')
+    await store.getState().selectSession(undefined)
+    await store.getState().selectSession('s1')
+    expect(secondSubscribe).toBe(true)
+    expect(store.getState().views['s1']?.lastSeq).toBe(view.lastSeq)
+  })
+
+  it('prefetches once and keeps the projection in the store', async () => {
+    const view = reduceSessionEvents(createSessionView('s1'), [created('s1')])
+    let subscribeCalls = 0
+    const { api } = fakeApi({
+      ...loaderStubs,
+      'session.subscribe': () => {
+        subscribeCalls += 1
+        return {
+          events: [],
+          lastSeq: view.lastSeq,
+          snapshot: { seq: view.lastSeq, version: 1, payload: encodeSessionView(view) },
+        }
+      },
+      'session.unsubscribe': () => ({}),
+    })
+    const store = createSessionStore(api)
+    await store.getState().prefetchSessionView('s1')
+    await store.getState().prefetchSessionView('s1')
+    expect(subscribeCalls).toBe(1)
+    expect(store.getState().views['s1']?.lastSeq).toBe(view.lastSeq)
+  })
+})

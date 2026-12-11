@@ -195,6 +195,8 @@ export interface SessionActions {
   setSessionThinkingLevel(sessionId: string, thinkingLevel: ReasoningEffort): Promise<boolean>
   /** 选中会话并订阅其事件；传 undefined 取消选中。 */
   selectSession(sessionId: string | undefined): Promise<void>
+  /** 闲时预取会话投影到 store，不订阅实时事件（打开时跳过全量快照 IPC）。 */
+  prefetchSessionView(sessionId: string): Promise<void>
   /** 旁观另一个会话的事件流，不改变当前主聊天选中。 */
   watchSession(sessionId: string): Promise<void>
   /** 减少旁观引用；归零且非主聊天时退订。 */

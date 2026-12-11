@@ -55,13 +55,20 @@ export type SessionSummary = z.infer<typeof SessionSummary>
 const Seq = z.number().int().nonnegative()
 
 /**
- * 会话投影快照（ADR-0064）：`view` 是 `@cairn/core` 的 `SessionView` 序列化结果，
- * 由核心包校验；协议层只透传，避免 protocol 依赖 core。
+ * 会话投影快照（ADR-0064）。
+ *
+ * - `payload`：优先使用，与存储中 `session_view_snapshots.payload` 一致，避免 IPC 结构克隆大树。
+ * - `view`：保留给单测与旧路径；由 `@cairn/core` 在渲染层校验。
  */
+export const SessionViewPayloadEncoding = z.enum(['gzip-base64'])
+export type SessionViewPayloadEncoding = z.infer<typeof SessionViewPayloadEncoding>
+
 export const SessionViewSnapshot = z.object({
   seq: Seq,
   version: z.number().int().positive(),
-  view: z.unknown(),
+  view: z.unknown().optional(),
+  payload: z.string().min(1).optional(),
+  payloadEncoding: SessionViewPayloadEncoding.optional(),
 })
 export type SessionViewSnapshot = z.infer<typeof SessionViewSnapshot>
 

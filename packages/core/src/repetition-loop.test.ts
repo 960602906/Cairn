@@ -4,6 +4,7 @@ import {
   isRepetitionLoopInText,
   sanitizeRepetitionLoopContent,
   sanitizeRepetitionLoopText,
+  textFromContentParts,
 } from './repetition-loop.js'
 
 describe('isRepetitionLoopErrorMessage', () => {
@@ -48,6 +49,18 @@ describe('sanitizeRepetitionLoopText', () => {
   })
 })
 
+describe('textFromContentParts', () => {
+  it('concatenates text parts only', () => {
+    expect(
+      textFromContentParts([
+        { type: 'text', text: 'hello ' },
+        { type: 'image', blobRef: 'blob-1', mimeType: 'image/png' },
+        { type: 'text', text: 'world' },
+      ]),
+    ).toBe('hello world')
+  })
+})
+
 describe('sanitizeRepetitionLoopContent', () => {
   it('去掉循环文本块，保留其他类型', () => {
     const loop = [{ type: 'text' as const, text: 'A.'.repeat(500) }]
@@ -61,5 +74,11 @@ describe('sanitizeRepetitionLoopContent', () => {
       { type: 'text', text: '说明' },
       { type: 'image', blobRef: 'blob-1', mimeType: 'image/png' },
     ])
+    expect(
+      sanitizeRepetitionLoopContent([
+        { type: 'text', text: 'intro' },
+        { type: 'text', text: 'A.'.repeat(500) },
+      ]),
+    ).toEqual([{ type: 'text', text: 'intro' }])
   })
 })

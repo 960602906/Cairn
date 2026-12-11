@@ -90,14 +90,17 @@ export const PREVIEW_CHANGES = [
   change('c3', 'docs/old.md', 'delete', 0, 1),
 ]
 
-export function createPreviewStore() {
-  const api = {
+export function createPreviewMainApi(): MainApi {
+  return {
     ready: () => Promise.resolve(),
-    request: async (method: string, params: { changeId?: string }) =>
+    request: async (method: string, params: { sessionId: string; changeId?: string }) =>
       method === 'changes.content' ? contents[params.changeId ?? ''] : {},
     on: () => () => {},
   } as unknown as MainApi
-  const store = createSessionStore(api)
+}
+
+export function createPreviewStore() {
+  const store = createSessionStore(createPreviewMainApi())
   store.setState({ changes: { [PREVIEW_SESSION]: PREVIEW_CHANGES } })
   return store
 }
