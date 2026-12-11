@@ -20,11 +20,29 @@
   Long conversations now virtualize by turn: only turns near the viewport are rendered, cutting the 2,000-turn message list from roughly 517k DOM nodes to the low thousands and eliminating long tasks while scrolling. Streaming still follows to the bottom, and scrolling up shows "back to bottom". The conversation rail and `⌘F` / `Ctrl+F` find now locate turns from session data, so they can jump to and highlight unrendered turns; expanding or collapsing activity groups re-measures their height. Virtualization starts above a turn-count threshold, while short conversations keep the original full rendering.
 - 后台命令输出改为实时推送：展开面板时立即显示并按 100 ms / 8 KB 合并增量，不再每秒轮询；收起或窗口隐藏时停止接收。窗口隐藏期间渲染层的耗时、相对时间与重试倒计时也会暂停，恢复可见后立即刷新。
   Background command output is now pushed in real time: expanding the panel shows output immediately and merges increments at 100 ms / 8 KB instead of polling every second; collapsing the panel or hiding the window stops the stream. Timer-driven labels (elapsed time, relative times, retry countdowns) also pause while the window is hidden and refresh immediately when it becomes visible.
+- 左侧对话导航条改为 Codex 式紧凑刻度：垂直间距随轮次数自动压缩以留在视口内，悬停刻度列有水平鱼眼放大，预览只显示该轮用户消息；轨道在悬停与聚焦时保持透明，不再铺底色块。
+  The conversation turn rail is now a Codex-style compact track: vertical pitch scales with turn count to stay in the viewport, the gutter gets horizontal fisheye magnification on hover, and previews show only each turn's user message; the track stays transparent on hover and focus instead of showing a sunk background.
+- 输入框上下文用量浮层重新排版：顶部突出模型上报的上下文与容量条，调用前各组成部分改为估算明细且不再叠双层进度条；已注入记忆默认收起为简短可滚动列表（不显示 UUID），各块占比排序并统一格式化极小占比。
+  The composer context-usage popover is redesigned with a model-reported hero and capacity bar on top, pre-call composition as estimate rows without a stacked bar, injected memory collapsed by default in a short scrollable list (no UUIDs), sorted share breakdown, and consistent formatting for tiny percentages.
+- 设置 → 技能（已安装）改为分组面板：下划线标签切换来源分组，独立 token 列与缩短的分区说明。
+  Settings → Skills (installed) uses a grouped panel with underline tabs for source groups, a dedicated token column, and shorter section copy.
+- 最终回复只有思考、没有工具调用时，思考过程按时间顺序显示在正文上方，不再折进正文后的活动组；正文后仍有工具调用时保持正文在上、活动组在下；轮次操作、本轮变更与计划卡仍在正文之后。
+  When the final reply has reasoning but no tool calls, reasoning now renders in chronological order above the body instead of in a trailing activity group; when tool calls still follow the body, the body stays on top with the activity group beneath. Turn actions, turn diffs, and plan cards remain after the body.
 
 ### Fixed
 
 - 修复待办进度卡在模型只批量上报 `done`、没有 `in_progress` 时看起来从「未开始」直接跳到「已完成」的问题：宿主在开始执行工作类工具时，若当前列表没有进行中项，自动把第一个未开始项标为进行中并发出真实的 `tasklist.item.updated` 事件（持久化、可回放），后续继续工作时自动推进到下一项；同一张列表最多一项进行中。
   Fixed task progress jumping straight from "not started" to "done" when the model batches `done` updates without reporting `in_progress`: when a work tool starts and the current list has no in-progress item, the host now marks the first pending item in progress with a real `tasklist.item.updated` event (persisted and replayable), and advances to the next item when work continues. Each list keeps at most one item in progress.
+- 修复宿主崩溃、停止运行或子运行被中断后，委派卡片与后台任务仍永久显示「运行中」的问题：会话投影在运行中止、中断、失败或释放时，为仍未收尾的委派补齐对应结局；迟到的完成事件仍以真实结果为准。
+  Fixed delegation cards and background tasks staying on "running" forever after the host crashes, a run is stopped, or a child run is interrupted: session projection now settles still-open delegations with the matching outcome on abort, interrupt, failure, or release; a late completion event still wins when it arrives.
+- 修复会话已空闲、中断或中止后，对话里待办进度卡仍显示执行中的问题：进度卡与当前 Agent 运行绑定，轮次结束或运行停止后自动隐藏；根轮中止或失败时，进行中的待办项会回退为未开始。
+  Fixed the in-chat task progress card still showing as active after the session is idle, interrupted, or aborted: the card binds to the active agent run and hides when the turn or run ends; in-progress items roll back to pending when the root turn aborts or fails.
+- 输入框上方目标条的已运行时长改为只显示小时与分钟，不再使用带秒数的 `m:ss` 格式；目标面板与结果卡仍保持原有时长格式。
+  The goal bar above the composer now shows elapsed time as hours and minutes only instead of `m:ss` with seconds; the goal panel and result cards keep the previous duration format.
+- 修复模型陷入重复输出循环时仍把重复正文写入会话、或当作可重试 502 的问题：检测到代理上报或本地明显的重复循环后停止本轮，不持久化未完成的循环垃圾文本；若循环片段里夹杂工具调用会先做清理，界面显示通用的模型错误提示。
+  Fixed model repetition loops still persisting repeated text or being treated as retryable 502s: once a proxy-reported or locally obvious loop is detected, the turn stops without saving incomplete loop dumps; looping text mixed with tool calls is sanitized, and the UI shows a generic model error message.
+- 修复同一批工具调用里混有必须串行与可并行工具时，可并行工具被整批拖成串行的问题：串行工具仍作屏障，相邻的可并行工具恢复并发执行。
+  Fixed parallel tools in one batch being forced to run one-by-one whenever any tool had to be sequential: sequential tools still act as barriers, and adjacent parallel tools run concurrently again.
 
 ## [0.1.18] - 2026-12-09
 
@@ -1201,7 +1219,8 @@ Beta 版本。Windows x64、macOS arm64/x64 与 Linux x64 的发布产物需通�
 - 单实例锁在打开数据库之前获取，避免两个实例同时写入。
 - 诊断包导出前统一脱敏用户目录、API Key 与令牌。
 
-[Unreleased]: https://github.com/960602906/Cairn/compare/v0.1.18...HEAD
+[Unreleased]: https://github.com/960602906/Cairn/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/960602906/Cairn/releases/tag/v0.2.0
 [0.1.18]: https://github.com/960602906/Cairn/releases/tag/v0.1.18
 [0.1.17]: https://github.com/960602906/Cairn/releases/tag/v0.1.17
 [0.1.16]: https://github.com/960602906/Cairn/releases/tag/v0.1.16
