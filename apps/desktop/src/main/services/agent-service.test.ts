@@ -156,6 +156,31 @@ describe('agent-service drafts and versions', () => {
     })
   })
 
+  it('lists agents whose stored draft still has pre-0.2.0 childBudgetShare', () => {
+    const { service, storage } = setup()
+    const definition = draft()
+    storage.agents.create({
+      agentId: 'user.legacy-delegation',
+      source: 'user',
+      draft: {
+        id: 'user.legacy-delegation',
+        ...definition,
+        delegation: {
+          enabled: true,
+          allowedAgents: [BUILTIN_EXPLORER_ID],
+          maxDepth: 1,
+          maxChildrenPerTurn: 2,
+          maxParallel: 1,
+          childBudgetShare: 0.5,
+          defaultWorkspace: 'shared',
+          mergeReview: 'user',
+        },
+      } as never,
+    })
+    const agents = service.list({}).agents
+    expect(agents.map((agent) => agent.agentId)).toContain('user.legacy-delegation')
+  })
+
   it('summarizes the model mode for the list (M3-12)', () => {
     const { service } = setup()
     // 内置编程助手跟随会话：没有固定模型。
