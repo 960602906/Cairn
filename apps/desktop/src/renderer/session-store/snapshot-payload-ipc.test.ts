@@ -1,3 +1,4 @@
+import type { SessionViewPayloadEncoding } from '@cairn/protocol'
 import { gzipSync, strToU8 } from 'fflate'
 import { describe, expect, it } from 'vitest'
 import { decodeSnapshotPayloadFromIpc } from './snapshot-payload-ipc.js'
@@ -12,5 +13,12 @@ describe('decodeSnapshotPayloadFromIpc', () => {
     const compressed = gzipSync(strToU8(raw))
     const encoded = btoa(String.fromCharCode(...compressed))
     expect(decodeSnapshotPayloadFromIpc(encoded, 'gzip-base64')).toBe(raw)
+  })
+
+  it('returns the payload unchanged for unrecognized encodings', () => {
+    const payload = '{"lastSeq":3}'
+    expect(decodeSnapshotPayloadFromIpc(payload, 'legacy' as SessionViewPayloadEncoding)).toBe(
+      payload,
+    )
   })
 })

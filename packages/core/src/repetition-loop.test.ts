@@ -74,5 +74,11 @@ describe('sanitizeRepetitionLoopContent', () => {
       { type: 'text', text: '说明' },
       { type: 'image', blobRef: 'blob-1', mimeType: 'image/png' },
     ])
+    expect(
+      sanitizeRepetitionLoopContent([
+        { type: 'text', text: 'intro' },
+        { type: 'text', text: 'A.'.repeat(500) },
+      ]),
+    ).toEqual([{ type: 'text', text: 'intro' }])
   })
 })

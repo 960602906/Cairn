@@ -254,6 +254,86 @@ describe('run-engine-runtime-events', () => {
     expect(emit).not.toHaveBeenCalledWith('message.assistant.completed', expect.anything())
   })
 
+  it('onRuntimeEvent emits reasoning deltas and enforces step limits', () => {
+    const emit = vi.fn()
+    const abortSession = vi.fn()
+    const transition = vi.fn()
+    const t = turn({
+      steps: 2,
+      step: {
+        stepId: 'st',
+        startedAt: 1000,
+        model: { providerId: 'p', modelId: 'm' },
+        text: '',
+        reasoning: '',
+        completed: false,
+      },
+    })
+    const limits: RunLimits = { maxStepsPerTurn: 2 }
+    const c = ctx({
+      emit,
+      turn: () => t,
+      abortSession,
+      transition,
+      limits,
+      options: { ...ctx().options, limits },
+    })
+    onRuntimeEvent(c, {
+      type: 'step.started',
+      model: { providerId: 'p', modelId: 'm' },
+    })
+    expect(t.limitHit).toBe('maxStepsPerTurn')
+    expect(abortSession).toHaveBeenCalledWith('limit')
+
+    const active = turn({
+      step: {
+        stepId: 'st2',
+        startedAt: 1000,
+        model: { providerId: 'p', modelId: 'm' },
+        text: '',
+        reasoning: '',
+        completed: false,
+      },
+    })
+    const c2 = ctx({ emit, turn: () => active, limits: { maxStepsPerTurn: 5 } })
+    onRuntimeEvent(c2, {
+      type: 'reasoning.delta',
+      text: 'think',
+    })
+    expect(emit).toHaveBeenCalledWith('message.reasoning.delta', {
+      messageId: 'id-1',
+      text: 'think',
+    })
+  })
+
+  it('onRuntimeEvent moves from tooling back to thinking when a step starts', () => {
+    const transition = vi.fn()
+    const t = turn({ steps: 0 })
+    const c = ctx({
+      turn: () => t,
+      state: () => 'tooling',
+      transition,
+      limits: { maxStepsPerTurn: 5 },
+    })
+    onRuntimeEvent(c, { type: 'step.started', model: { providerId: 'p', modelId: 'm' } })
+    expect(transition).toHaveBeenCalledWith('thinking')
+  })
+
+  it('onRuntimeEvent schedules overflow retries on context overflow', () => {
+    const emit = vi.fn()
+    const t = turn()
+    const c = ctx({ emit, turn: () => t })
+    onRuntimeEvent(c, {
+      type: 'loop.ended',
+      outcome: 'failed',
+      error: { code: CONTEXT_OVERFLOW_CODE },
+    })
+    expect(t.overflowPending).toBe(true)
+    expect(t.overflowRetries).toBe(1)
+    expect(t.retryPending?.type).toBe('loop.ended')
+    expect(emit).not.toHaveBeenCalledWith('turn.failed', expect.anything())
+  })
+
   it('savePartial does not persist partial text that repeats', () => {
     const emit = vi.fn()
     const loopText = 'Run lint again.'.repeat(30)

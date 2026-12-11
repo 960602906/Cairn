@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   createPreviewMainApi,
   createPreviewStore,
@@ -37,5 +37,17 @@ describe('preview store', () => {
       changeId: 'c3',
     })
     expect(c3).toMatchObject({ before: { kind: 'text' } })
+  })
+
+  it('exposes ready, on, and omits change id when loading content', async () => {
+    const api = createPreviewMainApi()
+    await expect(api.ready()).resolves.toBeUndefined()
+    await expect(
+      api.request('changes.content', { sessionId: PREVIEW_SESSION } as never),
+    ).resolves.toEqual(undefined)
+    const listener = vi.fn()
+    const off = api.on('session.events', listener)
+    expect(off).toEqual(expect.any(Function))
+    off()
   })
 })
