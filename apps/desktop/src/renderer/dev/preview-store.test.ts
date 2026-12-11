@@ -25,5 +25,17 @@ describe('preview store', () => {
     await expect(api.request('approval.pending', { sessionId: PREVIEW_SESSION })).resolves.toEqual(
       {},
     )
+
+    const c2 = await api.request('changes.content', {
+      sessionId: PREVIEW_SESSION,
+      changeId: 'c2',
+    })
+    expect(c2).toMatchObject({ after: { kind: 'text' } })
+
+    const c3 = await api.request('changes.content', {
+      sessionId: PREVIEW_SESSION,
+      changeId: 'c3',
+    })
+    expect(c3).toMatchObject({ before: { kind: 'text' } })
   })
 })

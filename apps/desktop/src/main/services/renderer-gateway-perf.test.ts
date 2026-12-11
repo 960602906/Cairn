@@ -17,6 +17,20 @@ describe('logSessionSubscribePerf', () => {
     expect(spy).toHaveBeenCalledWith(expect.stringContaining('snapshotBytes=1'))
   })
 
+  it('counts gzip snapshot payload length', () => {
+    const spy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    logSessionSubscribePerf(
+      's3',
+      {
+        events: [],
+        lastSeq: 2,
+        snapshot: { seq: 2, version: 1, payload: 'abcd', payloadEncoding: 'gzip-base64' },
+      },
+      1,
+    )
+    expect(spy).toHaveBeenCalledWith(expect.stringContaining('snapshotBytes=4'))
+  })
+
   it('handles metadata-only snapshots', () => {
     const spy = vi.spyOn(console, 'log').mockImplementation(() => {})
     logSessionSubscribePerf('s2', { events: [], lastSeq: 1, snapshot: { seq: 1, version: 1 } }, 0)
