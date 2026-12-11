@@ -1,5 +1,5 @@
 /** 供应商编辑弹窗：接入配置、连接测试、模型列表管理与高级兼容参数。 */
-import { ChevronRight, Plus, RefreshCw, TriangleAlert, X } from 'lucide-react'
+import { TriangleAlert, X } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -18,17 +18,14 @@ import {
 import { useSessionStore } from '../../store-context.js'
 import {
   Button,
-  cn,
   ConfirmDialog,
   Dialog,
   DialogContent,
   DialogTitle,
   IconButton,
-  SearchInput,
   SegmentedControl,
   Spinner,
 } from '../../ui/index.js'
-import { inputClass, selectClass } from '../Field.js'
 import {
   baseUrlForKind,
   configOf,
@@ -51,13 +48,17 @@ import {
   type ModelRow,
   type ProviderDraft,
 } from '../providers-model.js'
-import { CompatOptions, KINDS, KeyField, ManualModel, TestBar } from './ProviderEditorParts.js'
-import { ModelCard, ModelEditDialog } from './ModelEditDialog.js'
+import { KINDS, KeyField, TestBar } from './ProviderEditorParts.js'
+import {
+  ProviderAdvancedSection,
+  ProviderIdentityFields,
+  ProviderModelSection,
+} from './ProviderEditorSections.js'
+import { ModelEditDialog } from './ModelEditDialog.js'
 import {
   DeleteProviderButton,
   Labeled,
   Logo,
-  useErrorText,
   type KeyStatus,
   type TestOutcome,
   type TestSummary,
@@ -90,7 +91,6 @@ export function ProviderEditor({
 }) {
   const { t } = useTranslation('settings')
   const { t: tc } = useTranslation()
-  const errorText = useErrorText()
   const settings = useSessionStore((s) => s.settings)
   const updateSettings = useSessionStore((s) => s.updateSettings)
   const saveCredential = useSessionStore((s) => s.saveCredential)
@@ -496,38 +496,13 @@ export function ProviderEditor({
   const defaultModelName = defaultModel?.displayName ?? defaultModel?.id ?? defaultModelId
 
   const identityFields = (
-    <div className="grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-      <Labeled label={t('providers.field.name')} labelFor={nameId}>
-        <input
-          id={nameId}
-          className={inputClass}
-          value={draft.displayName}
-          aria-invalid={problems.displayName ? true : undefined}
-          onChange={(e) => update({ displayName: e.target.value })}
-        />
-      </Labeled>
-      <Labeled
-        label={t('providers.field.baseUrl')}
-        labelFor={urlId}
-        hint={
-          problems.baseUrl && draft.baseUrl.trim() !== '' ? (
-            <span className="text-danger">{t('providers.baseUrl.invalid')}</span>
-          ) : (
-            t(`providers.baseUrl.hint.${draft.kind}`)
-          )
-        }
-      >
-        <input
-          id={urlId}
-          className={cn(inputClass, 'font-mono text-ui')}
-          value={draft.baseUrl}
-          spellCheck={false}
-          placeholder={t('providers.baseUrl.placeholder')}
-          aria-invalid={problems.baseUrl && draft.baseUrl.trim() !== '' ? true : undefined}
-          onChange={(e) => update({ baseUrl: e.target.value, catalog: undefined })}
-        />
-      </Labeled>
-    </div>
+    <ProviderIdentityFields
+      nameId={nameId}
+      urlId={urlId}
+      draft={draft}
+      problems={problems}
+      onChange={update}
+    />
   )
 
   return (
@@ -712,206 +687,46 @@ export function ProviderEditor({
             </div>
           </section>
 
-          <section aria-label={t('providers.field.models')} className="mt-6 flex flex-col">
-            <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2">
-              <div className="min-w-0">
-                <h3 className="text-ui font-medium text-fg">{t('providers.section.models')}</h3>
-                <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-note text-muted tabular">
-                  <span>
-                    {search.trim() !== ''
-                      ? t('providers.model.matched', { count: filteredRows.length })
-                      : t('providers.model.enabledCount', {
-                          enabled: enabledCount,
-                          total: rows.length,
-                        })}
-                  </span>
-                  {defaultModelName !== undefined && (
-                    <span>{t('providers.card.defaultModel', { model: defaultModelName })}</span>
-                  )}
-                </p>
-              </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-8"
-                disabled={!valid || fetching}
-                onClick={() => void fetchList()}
-              >
-                {fetching ? <Spinner /> : <RefreshCw />}
-                {t('providers.fetch.button')}
-              </Button>
-            </div>
+          <ProviderModelSection
+            fetching={fetching}
+            autoFetch={autoFetch}
+            fetchFailure={fetchFailure}
+            template={template}
+            rows={rows}
+            filteredRows={filteredRows}
+            search={search}
+            onSearchChange={setSearch}
+            enabledCount={enabledCount}
+            defaultModelName={defaultModelName}
+            valid={valid}
+            onFetch={() => void fetchList()}
+            canEnableFiltered={canEnableFiltered}
+            canDisableFiltered={canDisableFiltered}
+            onEnableFiltered={enableFiltered}
+            onDisableFiltered={disableFiltered}
+            modelFilter={modelFilter}
+            onModelFilterChange={setModelFilter}
+            onToggleRow={toggleRow}
+            onSetDefault={(row) => setRowAsDefault(row)}
+            onEditRow={(row) => openEdit(row)}
+            defaultModelId={defaultModelId}
+            manual={manual}
+            onManualChange={setManual}
+            onAddModels={addModels}
+          />
 
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <SearchInput
-                className="min-w-[12rem] flex-1"
-                value={search}
-                onValueChange={setSearch}
-                label={t('providers.model.search')}
-                placeholder={t('providers.model.search')}
-                autoComplete="off"
-                spellCheck={false}
-                inputClassName={cn(inputClass, 'h-8 text-note')}
-              />
-              {rows.length > 0 && (
-                <div
-                  role="tablist"
-                  aria-label={t('providers.model.filter')}
-                  className="flex items-center gap-1"
-                >
-                  {(['all', 'enabled'] as const).map((mode) => {
-                    const selected = modelFilter === mode
-                    return (
-                      <button
-                        key={mode}
-                        type="button"
-                        role="tab"
-                        aria-selected={selected}
-                        onClick={() => setModelFilter(mode)}
-                        className={cn(
-                          'h-8 rounded-item px-2.5 text-note tabular transition-colors',
-                          selected
-                            ? 'bg-paper font-medium text-fg shadow-field'
-                            : 'text-muted hover:bg-hover hover:text-fg',
-                        )}
-                      >
-                        {mode === 'all'
-                          ? t('providers.model.filterAll', { count: rows.length })
-                          : t('providers.model.filterEnabled', { count: enabledCount })}
-                      </button>
-                    )
-                  })}
-                </div>
-              )}
-              {filteredRows.length > 1 && canEnableFiltered && (
-                <Button variant="ghost" size="sm" className="h-8" onClick={enableFiltered}>
-                  {t('providers.model.enableAll')}
-                </Button>
-              )}
-              {filteredRows.length > 1 && canDisableFiltered && (
-                <Button variant="ghost" size="sm" className="h-8" onClick={disableFiltered}>
-                  {t('providers.model.disableAll')}
-                </Button>
-              )}
-            </div>
-
-            {fetchFailure !== undefined && (
-              <p
-                role="alert"
-                className="mt-2 rounded-item bg-danger-soft px-3 py-1.5 text-note text-danger"
-              >
-                {t('providers.fetch.failed', { reason: errorText(fetchFailure) })}
-              </p>
-            )}
-
-            {rows.length === 0 ? (
-              <p className="mt-3 flex items-center justify-center gap-2 rounded-paper bg-sunk/70 px-4 py-10 text-center text-note text-muted">
-                {fetching ? (
-                  <>
-                    <Spinner />
-                    {t('providers.model.loading')}
-                  </>
-                ) : autoFetch && fetchFailure === undefined ? (
-                  template?.requiresKey === false ? (
-                    t('providers.model.emptyLocal')
-                  ) : (
-                    t('providers.model.emptyAuto')
-                  )
-                ) : (
-                  t('providers.model.empty')
-                )}
-              </p>
-            ) : filteredRows.length === 0 ? (
-              <p className="mt-3 rounded-paper bg-sunk/70 px-4 py-10 text-center text-note text-muted">
-                {t('providers.model.noMatch')}
-              </p>
-            ) : (
-              <ul className="mt-3 grid max-h-[min(48vh,420px)] grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2">
-                {filteredRows.map((row) => {
-                  const configured = row.profile !== undefined
-                  const enabled = configured && row.profile?.enabled !== false
-                  const isDefault = row.id === defaultModelId
-                  return (
-                    <ModelCard
-                      key={row.id}
-                      row={row}
-                      enabled={enabled}
-                      isDefault={isDefault}
-                      onToggle={(next) => toggleRow(row, next)}
-                      onSetDefault={() => setRowAsDefault(row)}
-                      onEdit={() => openEdit(row)}
-                    />
-                  )
-                })}
-              </ul>
-            )}
-
-            <div className="mt-2.5">
-              {manual ? (
-                <ManualModel
-                  defaultContext={
-                    (template?.modelDefaults ?? { contextWindow: 128_000 }).contextWindow
-                  }
-                  onAdd={(m) => addModels([m])}
-                />
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setManual(true)}
-                  className="inline-flex items-center gap-1 text-note text-muted transition-colors hover:text-fg"
-                >
-                  <Plus className="size-3" />
-                  {t('providers.manual.button')}
-                </button>
-              )}
-            </div>
-          </section>
-
-          <div className="mt-6 border-t-hairline border-hair pt-4">
-            <button
-              type="button"
-              aria-expanded={advanced}
-              onClick={() => setAdvanced((v) => !v)}
-              className="flex items-center gap-2 text-ui text-muted hover:text-fg [&_svg]:size-3.5"
-            >
-              <ChevronRight className={cn('transition-transform', advanced && 'rotate-90')} />
-              {t('providers.advanced.title')}
-            </button>
-            {advanced && (
-              <div className="mt-3 flex flex-col gap-3">
-                {keyOnly && !showRelayFields && identityFields}
-                {draft.kind === 'openai' ? (
-                  <div className="flex flex-col gap-3">
-                    <Labeled
-                      label={t('providers.compat.preset')}
-                      hint={t('providers.compat.presetHint')}
-                      className="max-w-72"
-                    >
-                      <select
-                        aria-label={t('providers.compat.preset')}
-                        className={selectClass}
-                        value={template ? template.id : ''}
-                        onChange={(e) => applyCompatPreset(e.target.value || undefined)}
-                      >
-                        <option value="">{t('providers.compat.auto')}</option>
-                        {templates.map((tpl) => (
-                          <option key={tpl.id} value={tpl.id}>
-                            {tpl.displayName}
-                          </option>
-                        ))}
-                      </select>
-                    </Labeled>
-                    <CompatOptions
-                      compat={draft.compat}
-                      onChange={(compat) => update({ compat })}
-                    />
-                  </div>
-                ) : (
-                  !keyOnly && <p className="text-note text-muted">{t('providers.advanced.none')}</p>
-                )}
-              </div>
-            )}
-          </div>
+          <ProviderAdvancedSection
+            advanced={advanced}
+            onAdvancedChange={setAdvanced}
+            keyOnly={keyOnly}
+            showRelayFields={showRelayFields}
+            identityFields={identityFields}
+            draft={draft}
+            templates={templates}
+            template={template}
+            onApplyCompatPreset={applyCompatPreset}
+            onCompatChange={(compat) => update({ compat })}
+          />
         </div>
 
         <footer className="flex shrink-0 items-center justify-end gap-2 border-t-hairline border-hair px-6 py-3">

@@ -25,12 +25,6 @@
       "plan": "2026-12 (M11-06)"
     },
     {
-      "path": "apps/desktop/src/renderer/settings/providers/ProviderEditor.tsx",
-      "lines": 1326,
-      "reason": "提取供应商表单子组件与表单 hook",
-      "plan": "2026-12 (M11-06)"
-    },
-    {
       "path": "packages/core/src/run-engine.ts",
       "lines": 1179,
       "reason": "按运行阶段（准备/模型调用/工具/收尾）拆分",
