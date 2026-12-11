@@ -14,6 +14,6 @@ describe('packSnapshotForSubscribe', () => {
       0,
     )
     expect(packed.seq).toBe(1)
-    expect(packed.payloadEncoding).toBe('gzip-base64')
+    expect('payloadEncoding' in packed && packed.payloadEncoding).toBe('gzip-base64')
   })
 })
