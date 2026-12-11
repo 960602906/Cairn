@@ -45,6 +45,19 @@ describe('httpStatusOf', () => {
 })
 
 describe('toFailure', () => {
+  it('代理报告正文循环时不可重试', () => {
+    expect(
+      toFailure(
+        failed(
+          '502 gateway: WorkBuddy: 这条回复已停止：模型的正文陷入了循环，最近 8192 个字符一直不间断地重复相同内容',
+        ),
+      ),
+    ).toEqual({
+      error: { code: PiErrorCode.RepetitionLoop, params: { status: 502 } },
+      retryable: false,
+    })
+  })
+
   it('按状态码归类', () => {
     expect(toFailure(failed('403 forbidden'))).toEqual({
       error: { code: PiErrorCode.AuthFailed, params: { status: 403 } },

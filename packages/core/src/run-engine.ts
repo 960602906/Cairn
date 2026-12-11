@@ -86,6 +86,12 @@ import {
   timers,
   type TurnPreparation,
 } from './run-engine-support.js'
+import {
+  isRepetitionLoopInText,
+  REPETITION_LOOP_CODE,
+  sanitizeRepetitionLoopContent,
+  textFromContentParts,
+} from './repetition-loop.js'
 
 export {
   DEFAULT_RETRY_POLICY,
@@ -214,6 +220,7 @@ export class RunEngine {
       overflowRetries: 0,
       overflowPending: false,
       retryPending: undefined,
+      repetitionLoop: false,
       wake: undefined,
     }
     this.#turn = turn
@@ -325,6 +332,8 @@ export class RunEngine {
     return (
       event.outcome === 'failed' &&
       event.retryable === true &&
+      event.error?.code !== REPETITION_LOOP_CODE &&
+      !turn.repetitionLoop &&
       this.#session?.retry !== undefined &&
       !turn.abortReason &&
       !turn.limitHit &&
@@ -558,7 +567,18 @@ export class RunEngine {
       }
       case 'message.completed': {
         if (!turn.step) return
-        const { content, reasoning, toolCalls, model } = event.message
+        const { reasoning, toolCalls, model } = event.message
+        let content = [...event.message.content]
+        const body = textFromContentParts(content)
+        if (isRepetitionLoopInText(body)) {
+          if (toolCalls && toolCalls.length > 0) {
+            content = sanitizeRepetitionLoopContent(content)
+          } else {
+            turn.repetitionLoop = true
+            turn.step.completed = true
+            return
+          }
+        }
         turn.step.completed = true
         turn.messageId ??= this.#createId()
         this.#emit('message.assistant.completed', {
@@ -591,6 +611,7 @@ export class RunEngine {
         return
       }
       case 'loop.ended': {
+        if (event.error?.code === REPETITION_LOOP_CODE) turn.repetitionLoop = true
         // 溢出优先：即使运行时把它标成可重试，也先压缩一次，而不是先耗尽普通重试。
         const overflow = this.#shouldRetryOverflow(turn, event)
         const retryable = !overflow && this.#shouldRetry(turn, event)
@@ -664,9 +685,13 @@ export class RunEngine {
   ): void {
     if (turn.ended) return
     turn.ended = true
-    this.#savePartial(turn)
+    if (!turn.repetitionLoop) this.#savePartial(turn)
     turn.step = undefined
     const durationMs = Math.max(0, this.#now() - turn.startedAt)
+    if (turn.repetitionLoop) {
+      this.#fail(event.error ?? { code: REPETITION_LOOP_CODE }, false)
+      return
+    }
     // 用户停止优先于同时发生的限额与错误
     if (turn.abortReason || (event.outcome === 'aborted' && !turn.limitHit)) {
       // 运行时自行中止（例如会话级信号）时，也经过 aborting
@@ -695,9 +720,13 @@ export class RunEngine {
   /** 当前步骤没有完整消息但已收到增量时，保存为不完整的助手消息。 */
   #savePartial(turn: TurnContext): void {
     const step = turn.step
-    if (!step || step.completed || turn.messageId === undefined) return
-    step.completed = true
+    if (!step || step.completed || turn.messageId === undefined || turn.repetitionLoop) return
     const parsed = extractThinkContent(step.text)
+    if (isRepetitionLoopInText(parsed.text)) {
+      step.completed = true
+      return
+    }
+    step.completed = true
     const reasoningText = [step.reasoning, parsed.reasoning]
       .filter((s) => s.trim() !== '')
       .join('\n\n')

@@ -80,6 +80,30 @@ describe('模型请求重试（pi + mock 端点）', () => {
     expect(r.events.filter((e) => e.type === 'message.assistant.completed')).toHaveLength(1)
   })
 
+  it('代理报告正文循环：不重试', async () => {
+    const loopMessage =
+      '502 WorkBuddy: 这条回复已停止：模型的正文陷入了循环，最近 8192 个字符一直不间断地重复相同内容'
+    const r = await run([
+      {
+        kind: 'error',
+        status: 502,
+        body: { error: { message: loopMessage } },
+      },
+      ANSWER,
+    ])
+    expect(r.retries).toEqual([])
+    expect(r.requests).toBe(1)
+    expect(r.engine.state).toBe('failed')
+    expect(r.events.at(-1)).toMatchObject({
+      type: 'turn.failed',
+      payload: {
+        error: { code: PiErrorCode.RepetitionLoop, params: { status: 502 } },
+        retryable: false,
+      },
+    })
+    expect(r.events.filter((e) => e.type === 'message.assistant.completed')).toHaveLength(0)
+  })
+
   it('一直 500：重试 3 次后 turn.failed(retryable)', async () => {
     const r = await run([failure(500), failure(500), failure(500), failure(500)])
     expect(r.retries.map((x) => [x.attempt, x.delayMs])).toEqual([
