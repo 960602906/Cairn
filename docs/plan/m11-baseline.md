@@ -4,8 +4,8 @@
 
 机器与环境：
 
-- **Linux cloud agent VM**（Playwright headless Electron、`CAIRN_PERF=1`）
-- Node 24.22.3，分支 `cursor/m11-finish-3d6b`（PR #481）
+- **Linux cloud agent VM**（Playwright headless Electron、`CAIRN_PERF=1`），数据来自 PR #481 分支 `cursor/m11-finish-3d6b`，Node 24.22.3。
+- **macOS（2026-12-11 复测，见 §5）**：本机 `main` @ `6c8794d7`（0.2.0 已发布），Playwright Electron、`CAIRN_PERF=1`，Node 24。
 
 ## 1. §3 长会话目标对照（2000 轮夹具）
 
@@ -46,7 +46,40 @@ CAIRN_PERF=1 pnpm test:perf
 cd apps/desktop && pnpm build && CAIRN_PERF=1 pnpm exec playwright test -c e2e/playwright.config.ts long-session-perf.spec.ts
 ```
 
-## 4. 仍未在本环境完成
+## 4. 原 PR 环境未完成（2026-12-11 状态）
 
-- **M11-04 / M11-05 真实模型 eval**：无 `DEEPSEEK_API_KEY` / `CAIRN_EVAL_API_KEY`，未跑、未造假。
-- **macOS 签名 / M11-07 产品决定 / 0.2.0 发布**：按所有者计划，本 PR 不执行。
+- **M11-04 / M11-05 真实模型 eval**：已在有 Key 环境补跑，见 `m11-eval-baseline.md` §3（49/54，90.7%）。
+- **M11-07 产品决定**：所有者已于 2026-12-11 按盘点报告建议逐条批准；执行项另开任务。
+- **0.2.0 发布**：已打 tag `v0.2.0` 并发布 GitHub Release（含三平台产物）。
+- **macOS 签名**：按决策继续使用 ad-hoc（未公证），见 `m11-06-m11-09-status.md` §4.3。
+
+## 5. 2026-12-11 macOS 复测（0.2.0 已发布后）
+
+复测命令（均在 `main` @ `6c8794d7`、Node 24、macOS 本机执行）：
+
+```bash
+cd apps/desktop && CAIRN_PERF=1 pnpm exec playwright test -c e2e/playwright.config.ts long-session-perf.spec.ts
+cd apps/desktop && CAIRN_PERF=1 CAIRN_IDLE_IPC_SECONDS=60 pnpm exec playwright test -c e2e/playwright.config.ts idle-ipc.spec.ts
+CAIRN_PERF=1 pnpm test:perf
+```
+
+§3 长会话对照（2000 轮夹具）：
+
+| 指标 | §3 目标 | macOS 实测 | 结论 |
+|---|---:|---:|---|
+| 打开到首条 `data-turn`（冷 / 热） | ≤ 800 ms | **22 420 ms / 22 012 ms** | 未达标；与 Linux 的 ~30 s 同量级，**不是仅 Linux VM 现象** |
+| `session.subscribe` 主进程（快照命中、0 条补发） | ≤ 200 ms | **302.0 / 324.7 ms**（snapshotBytes 1 300 884） | 未达标 |
+| 整文档 DOM 节点 | ≤ 5000 | **6799**（chrome 6324 + 消息列 475） | 未达标 |
+| 消息列 DOM 节点 | ≤ 5000 | **475** | 达标 |
+| 滚动 long task | 单个 ≤100 ms、合计 ≤1 s | 本次采样 **0 / 0**（`longTasks: []`） | 达标（采样未捕获长任务） |
+
+其它指标：
+
+| 指标 | §3 目标 | macOS 实测 | 结论 |
+|---|---:|---:|---|
+| 空闲 60 秒 IPC 调用 | 0 次 | **0**（before 13 / after 13） | 达标 |
+| `session-view.open-long-session-with-snapshot` | ≤ 200 ms | 中位数 **20.4 ms** | 达标 |
+| `session.list`（500 会话） | ≤ 100 ms | 中位数 **281.7 ms** | 未达标；`test:perf` 门禁仍为基线 ×1.5（macOS 通过） |
+| 空闲 10 分钟渲染内存增长 | ≤ 20 MB | 未测 | 未验证，不写成达标 |
+
+结论：**M11-02 的 §3 长会话首屏、整页 DOM、订阅主进程耗时仍未达标**；主进程快照归约（20.4 ms）与消息列虚拟化（475 节点）达标，瓶颈在快照 RPC 往返与渲染层挂载。`test:perf` 门禁仍按基线 ×1.5，未收紧到 §3 目标。

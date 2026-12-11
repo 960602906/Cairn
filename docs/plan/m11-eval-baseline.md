@@ -6,8 +6,10 @@
 ## 1. 已完成（任务集与运行器）
 
 - `fixtures/eval/`：18 个任务，覆盖单文件 bug 修复、多文件重构、按描述新增功能、陌生代码小改动、
-  跑测试修失败、`edit_file` 精确匹配、2000 行大文件定点修改；语言为 JavaScript 13 个、
-  TypeScript 3 个、Python 3 个（分类有重叠）。
+  跑测试修失败、`edit_file` 精确匹配、2000 行大文件定点修改；语言为 JavaScript **12** 个、
+  TypeScript 3 个、Python 3 个（合计 18；分类有重叠）。
+- 与计划的偏差（2026-12-11 收尾记录，列入 M12 后续）：`edit-matching`、`large-file`、`test-driven`、
+  `unfamiliar-code` 四类各只有 1 个任务，未达到计划「每类至少 2 个」；不在已发布的 0.2.0 上补做。
 - `apps/desktop/scripts/eval/`：任务加载、无界面宿主执行、隐藏测试、并发、结果汇总与比较。
 - `pnpm eval:agent`：`scripts/eval-agent.mjs` → vitest → `main.ts`；真实模型默认
   DeepSeek V4.1 Flash（`deepseek-flash`），Key 读 `DEEPSEEK_API_KEY` / `CAIRN_EVAL_API_KEY`。
