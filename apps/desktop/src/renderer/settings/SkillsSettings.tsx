@@ -9,32 +9,10 @@
  * - 项目内技能只为开启了“启用项目内技能”的项目读取，合并到列表里；内置与已安装的技能只读一次。
  * - 脚本不会自动运行：预览与详情都会标出；是否审批取决于权限设置（默认每次询问）。
  */
-import {
-  ChevronRight,
-  ChevronDown,
-  Cloud,
-  Download,
-  ExternalLink,
-  FileCode2,
-  ListChecks,
-  Plus,
-  Search,
-  Trash2,
-  TriangleAlert,
-  X,
-} from 'lucide-react'
+import { ChevronDown, FileCode2, ListChecks, Plus, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type {
-  HubSkillCard,
-  SkillDetail,
-  SkillFileInfo,
-  SkillInstallSource,
-  SkillSummary,
-} from '@cairn/protocol'
-import { CopyButton } from '../CopyButton.js'
-import { FileTypeIcon } from '../file-icons.js'
-import { Markdown } from '../Markdown.js'
+import type { HubSkillCard, SkillDetail, SkillInstallSource, SkillSummary } from '@cairn/protocol'
 import { projectDisplayName } from '../project-name.js'
 import { useSessionStore } from '../store-context.js'
 import {
@@ -42,29 +20,19 @@ import {
   Button,
   Checkbox,
   cn,
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-  ConfirmDialog,
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogTitle,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-  DrawerContent,
   IconButton,
-  SearchInput,
   Spinner,
   Switch,
 } from '../ui/index.js'
-import { inputClass, SettingsCard, SettingsEmpty } from './Field.js'
+import { SettingsCard, SettingsEmpty } from './Field.js'
 import { ListFilter } from './ListFilter.js'
 import { SettingsHeader } from './SettingsPage.js'
+import { SkillsDialogs } from './SkillsDialogs.js'
+import { SkillsMarketView } from './SkillsMarketView.js'
 import { SkillGlyph } from './SettingIcons.js'
 import { peekSettingsData, setSettingsData, useSettingsData } from './settings-data-cache.js'
 
@@ -75,48 +43,6 @@ const HUB_SKILLS_KEY = 'settings:hub:skills'
 type PickKind = SkillInstallSource['kind']
 
 const keyOf = (skill: SkillSummary) => `${skill.source}:${skill.projectId ?? ''}:${skill.name}`
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
-
-function FileList({
-  files,
-  truncated,
-}: {
-  readonly files: readonly SkillFileInfo[]
-  readonly truncated?: true | undefined
-}) {
-  const { t } = useTranslation('settings')
-  if (files.length === 0) return <p className="text-note text-muted">{t('skills.files.empty')}</p>
-  return (
-    <>
-      <ul className="flex flex-col gap-1">
-        {files.map((file) => (
-          <li
-            key={file.path}
-            data-script-file={file.script ? '' : undefined}
-            className="flex min-w-0 items-center gap-2 text-note text-fg2"
-          >
-            <FileTypeIcon name={file.path} />
-            <span className="truncate font-mono [font-variant-ligatures:none]">{file.path}</span>
-            {file.script && (
-              <span className="shrink-0 rounded-full bg-sunk2 px-1.5 py-0.5 text-micro text-fg2">
-                {t('skills.files.script')}
-              </span>
-            )}
-            <span className="ml-auto shrink-0 tabular text-caption text-faint">
-              {formatBytes(file.bytes)}
-            </span>
-          </li>
-        ))}
-      </ul>
-      {truncated && <p className="mt-1 text-note text-muted">{t('skills.files.truncated')}</p>}
-    </>
-  )
-}
 
 function SkillRow({
   skill,
@@ -637,101 +563,16 @@ export function SkillsSettings({
       </div>
 
       {view === 'market' && (
-        <div className="flex flex-col gap-3">
-          <form
-            className="flex items-center gap-2"
-            onSubmit={(event) => {
-              event.preventDefault()
-              void searchMarket()
-            }}
-          >
-            <SearchInput
-              value={hubQuery}
-              onValueChange={setHubQuery}
-              label={t('skills.market.search')}
-              placeholder={t('skills.market.searchPlaceholder')}
-              inputClassName={inputClass}
-            />
-            <Button type="submit" disabled={hubLoading}>
-              {hubLoading ? <Spinner /> : <Search />}
-              {t('skills.market.searchAction')}
-            </Button>
-          </form>
-          <div className="flex items-center gap-2 text-note text-muted">
-            <Cloud className="size-3.5" />
-            <span>{t('skills.market.hint')}</span>
-          </div>
-          {hubFailed && (
-            <SettingsCard className="items-start">
-              <p role="alert" className="text-ui text-danger">
-                {t('skills.market.failed')}
-              </p>
-            </SettingsCard>
-          )}
-          {hubItems !== undefined && hubItems.length === 0 && !hubLoading && (
-            <SettingsCard className="items-start">
-              <p className="text-ui text-muted">{t('skills.market.empty')}</p>
-            </SettingsCard>
-          )}
-          {hubItems !== undefined && hubItems.length > 0 && (
-            <ul
-              aria-label={t('skills.market.list')}
-              className="grid grid-cols-1 gap-2 min-[1120px]:grid-cols-2"
-            >
-              {hubItems.map((card) => (
-                <li key={card.slug}>
-                  <SettingsCard className="h-full gap-3">
-                    <div className="flex items-start gap-3">
-                      <span
-                        aria-hidden
-                        className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-item bg-sunk text-fg2"
-                      >
-                        <SkillGlyph className="size-4" />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-ui font-medium text-fg">{card.displayName}</p>
-                        <p className="truncate text-caption text-faint">
-                          {card.ownerHandle ? `@${card.ownerHandle}` : 'ClawHub'}
-                          {card.version ? ` · v${card.version}` : ''}
-                        </p>
-                      </div>
-                    </div>
-                    <p className="line-clamp-2 min-h-9 text-note leading-relaxed text-muted">
-                      {card.summary || t('skills.market.noSummary')}
-                    </p>
-                    <div className="mt-auto flex items-center gap-2">
-                      <span className="tabular text-caption text-faint">
-                        {t('skills.market.downloads', { count: card.downloads })}
-                      </span>
-                      <span className="flex-1" />
-                      {card.webUrl && (
-                        <a
-                          href={card.webUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex size-8 items-center justify-center rounded-item text-muted transition-colors hover:bg-hover hover:text-fg"
-                          aria-label={t('skills.market.open', { name: card.displayName })}
-                        >
-                          <ExternalLink className="size-3.5" />
-                        </a>
-                      )}
-                      <Button
-                        size="sm"
-                        disabled={!card.downloadUrl || installingSlug !== undefined}
-                        onClick={() => void installFromMarket(card)}
-                      >
-                        {installingSlug === card.slug ? <Spinner /> : <Download />}
-                        {installingSlug === card.slug
-                          ? t('skills.market.installing')
-                          : t('skills.market.install')}
-                      </Button>
-                    </div>
-                  </SettingsCard>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+        <SkillsMarketView
+          hubQuery={hubQuery}
+          onHubQueryChange={setHubQuery}
+          onSearch={() => void searchMarket()}
+          loading={hubLoading}
+          failed={hubFailed}
+          items={hubItems}
+          installingSlug={installingSlug}
+          onInstall={(card) => void installFromMarket(card)}
+        />
       )}
 
       {view === 'installed' && (
@@ -862,211 +703,32 @@ export function SkillsSettings({
         </>
       )}
 
-      <Dialog
-        open={detail !== undefined}
-        modal={false}
-        onOpenChange={(open) => {
-          if (!open) closeDetail()
+      <SkillsDialogs
+        detail={detail}
+        onCloseDetail={closeDetail}
+        restoreFocus={restoreFocus}
+        detailTrigger={detailTrigger}
+        sourceLabel={sourceLabel}
+        onToggleDetail={(enabled) => void toggleDetail(enabled)}
+        onUninstall={(skill) => {
+          setUninstalling([skill])
+          closeDetail(false)
         }}
-      >
-        {detail && (
-          // 右侧抽屉：标题行固定，正文在自己的区域滚动；不锁滚动、不加遮罩，左侧列表仍可点击。
-          <DrawerContent
-            aria-label={t('skills.drawerAria', { name: detail.skill.name })}
-            onPointerDownOutside={(event) => event.preventDefault()}
-            onFocusOutside={(event) => event.preventDefault()}
-            onInteractOutside={(event) => event.preventDefault()}
-            onCloseAutoFocus={(event) => {
-              event.preventDefault()
-              if (!restoreFocus.current) return
-              const target = detailTrigger.current
-              if (target !== undefined && target.isConnected) target.focus()
-            }}
-          >
-            <div className="flex shrink-0 items-start gap-3">
-              <div className="min-w-0 flex-1">
-                <DialogTitle className="truncate">{detail.skill.name}</DialogTitle>
-                <DialogDescription>
-                  {t('skills.detail.description', {
-                    source: sourceLabel(detail.skill),
-                    sha: detail.skill.sha256.slice(0, 8),
-                  })}
-                </DialogDescription>
-              </div>
-              <div className="flex shrink-0 items-center gap-1.5 pt-1">
-                <Switch
-                  checked={detail.skill.enabled}
-                  aria-label={t('skills.enabledAria', { name: detail.skill.name })}
-                  title={t('skills.enabled')}
-                  onCheckedChange={(enabled) => void toggleDetail(enabled)}
-                />
-                {detail.skill.source === 'user' && (
-                  <IconButton
-                    label={t('skills.uninstallAria', { name: detail.skill.name })}
-                    size="icon-sm"
-                    className="hover:bg-danger-soft hover:text-danger"
-                    onClick={() => {
-                      setUninstalling([detail.skill])
-                      closeDetail(false)
-                    }}
-                  >
-                    <Trash2 />
-                  </IconButton>
-                )}
-                <DialogClose asChild>
-                  <IconButton label={tc('action.close')} size="icon-sm">
-                    <X />
-                  </IconButton>
-                </DialogClose>
-              </div>
-            </div>
-
-            {scriptFiles.length > 0 && (
-              <div className="mt-4 flex shrink-0 items-start gap-2 rounded-card bg-warn-soft px-3 py-2 text-warn">
-                <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-                <div className="min-w-0 flex-1">
-                  <button
-                    type="button"
-                    onClick={expandScripts}
-                    className="block w-full cursor-pointer text-left text-note leading-relaxed outline-none hover:opacity-90 focus-visible:ring-1 focus-visible:ring-warn"
-                  >
-                    {t(
-                      scriptFiles.length === 1
-                        ? 'skills.scripts.hintOne'
-                        : 'skills.scripts.hintOther',
-                      { n: scriptFiles.length },
-                    )}
-                  </button>
-                  {onOpenPermissions !== undefined && (
-                    <button
-                      type="button"
-                      onClick={onOpenPermissions}
-                      className="mt-1 cursor-pointer text-note font-medium underline underline-offset-2 outline-none focus-visible:ring-1 focus-visible:ring-warn"
-                    >
-                      {t('skills.scripts.permissions')}
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
-
-            <div className="mt-4 flex shrink-0 items-start gap-1.5" data-skill-usage>
-              <p className="min-w-0 flex-1 text-note leading-relaxed text-fg2">{usage}</p>
-              {detailSkill !== undefined && detailSkill.enabled && !detailSkill.shadowed && (
-                <CopyButton
-                  text={`/${detailSkill.name} `}
-                  className="ml-0.5 text-muted hover:bg-hover hover:text-fg"
-                />
-              )}
-            </div>
-
-            <div
-              data-skill-body
-              className="mt-3 min-h-0 flex-1 overflow-y-auto rounded-card bg-paper px-4 py-3 text-ui text-fg2 shadow-hair2"
-            >
-              {detail.data ? (
-                <Markdown text={detail.data.body} />
-              ) : (
-                <p className="text-note text-muted">{t('skills.detail.loading')}</p>
-              )}
-            </div>
-            {detail.data && (
-              <Collapsible open={filesOpen} onOpenChange={setFilesOpen} className="mt-3 shrink-0">
-                <CollapsibleTrigger className="flex w-full cursor-pointer items-center gap-1.5 rounded-item py-1 text-left text-ui font-medium text-fg outline-none hover:text-fg2 focus-visible:ring-1 focus-visible:ring-accent">
-                  <ChevronRight
-                    aria-hidden
-                    className={cn(
-                      'size-3.5 shrink-0 text-faint transition-transform',
-                      filesOpen && 'rotate-90',
-                    )}
-                  />
-                  {t('skills.files')}
-                  <span className="tabular text-note font-normal text-faint">
-                    {detail.data.files.length}
-                  </span>
-                </CollapsibleTrigger>
-                <CollapsibleContent>
-                  <div ref={filesRef} className="mt-1.5 max-h-40 overflow-y-auto pr-1">
-                    <FileList files={detail.data.files} truncated={detail.skill.filesTruncated} />
-                  </div>
-                </CollapsibleContent>
-              </Collapsible>
-            )}
-          </DrawerContent>
-        )}
-      </Dialog>
-
-      <Dialog
-        open={preview !== undefined}
-        onOpenChange={(open) => {
-          if (!open) setPreview(undefined)
-        }}
-      >
-        {preview && (
-          <DialogContent className="w-[min(560px,calc(100vw-32px))]">
-            <DialogTitle>
-              {t('skills.install.preview.title', { name: preview.skill.name })}
-            </DialogTitle>
-            <DialogDescription>
-              {t('skills.install.preview.description', {
-                kind:
-                  preview.source.kind === 'directory'
-                    ? t('skills.install.directory')
-                    : t('skills.install.zip'),
-                path: preview.source.path,
-              })}
-            </DialogDescription>
-            <p className="mt-2 text-ui text-fg2">{preview.skill.description}</p>
-            <div className="mt-4 max-h-56 overflow-y-auto rounded-card bg-paper px-4 py-3 text-ui text-fg2 shadow-hair2">
-              <Markdown text={preview.skill.body} />
-            </div>
-            <p className="mt-3 text-note text-muted">
-              {t('skills.install.preview.files', {
-                files: preview.skill.files.length,
-              })}
-            </p>
-            <FileList files={preview.skill.files} truncated={preview.skill.filesTruncated} />
-            {preview.skill.hasScripts && (
-              <p className="mt-3 text-note text-muted">{t('skills.install.preview.scripts')}</p>
-            )}
-            <DialogFooter>
-              <DialogClose asChild>
-                <Button size="lg">{tc('action.cancel')}</Button>
-              </DialogClose>
-              <Button
-                size="lg"
-                variant="primary"
-                disabled={installing}
-                onClick={() => void confirmInstall()}
-              >
-                {t('skills.install.preview.confirm')}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        )}
-      </Dialog>
-
-      <ConfirmDialog
-        open={uninstalling.length > 0}
-        onOpenChange={(open) => {
-          if (!open) setUninstalling([])
-        }}
-        tone="danger"
-        icon={<TriangleAlert />}
-        title={
-          uninstalling.length === 1 && uninstalling[0]
-            ? t('skills.uninstall.title', { name: uninstalling[0].name })
-            : t('skills.batch.uninstallTitle', { count: uninstalling.length })
-        }
-        description={
-          uninstalling.length === 1
-            ? t('skills.uninstall.description')
-            : t('skills.batch.uninstallDescription')
-        }
-        cancelLabel={tc('action.cancel')}
-        confirmLabel={t('skills.uninstall.confirm')}
-        buttonSize="lg"
-        onConfirm={confirmUninstall}
+        scriptFiles={scriptFiles}
+        onExpandScripts={expandScripts}
+        onOpenPermissions={onOpenPermissions}
+        usage={usage}
+        detailSkill={detailSkill}
+        filesOpen={filesOpen}
+        onFilesOpenChange={setFilesOpen}
+        filesRef={filesRef}
+        preview={preview}
+        onClosePreview={() => setPreview(undefined)}
+        installing={installing}
+        onConfirmInstall={() => void confirmInstall()}
+        uninstalling={uninstalling}
+        onUninstallingChange={setUninstalling}
+        onConfirmUninstall={() => void confirmUninstall()}
       />
     </>
   )

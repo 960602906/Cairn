@@ -37,21 +37,9 @@
       "plan": "2026-12 (M11-06)"
     },
     {
-      "path": "apps/desktop/src/renderer/agents/AgentSections.tsx",
-      "lines": 1172,
-      "reason": "提取 Agent 编辑分区子组件",
-      "plan": "2026-12 (M11-06)"
-    },
-    {
       "path": "apps/desktop/src/renderer/Composer.tsx",
       "lines": 1150,
       "reason": "提取输入框子组件与输入状态 hook",
-      "plan": "2026-12 (M11-06)"
-    },
-    {
-      "path": "apps/desktop/src/renderer/settings/SkillsSettings.tsx",
-      "lines": 1075,
-      "reason": "提取技能列表、安装与详情子组件",
       "plan": "2026-12 (M11-06)"
     },
     {
