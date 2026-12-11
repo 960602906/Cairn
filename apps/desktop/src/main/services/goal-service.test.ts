@@ -844,4 +844,15 @@ describe('createGoalService', () => {
     expect(h.goal()).toBeUndefined()
     expect(h.events.readAfter(SESSION, 0).some((event) => event.type === 'goal.paused')).toBe(false)
   })
+
+  it('ignores a duplicate start and resets on goal resumed', async () => {
+    const h = setup()
+    await h.goals.start()
+    await h.goals.start()
+    h.createGoal()
+    h.emit('goal.resumed', { goalId: 'g1' }, { runId: SESSION })
+    await flush()
+    expect(h.goal()).toMatchObject({ status: 'active' })
+    h.goals.stop()
+  })
 })

@@ -189,18 +189,16 @@ export function createGoalService(options: GoalServiceOptions): GoalService {
     sessionId: string,
     goal: GoalView,
     reason: 'met' | 'impossible',
-    turnId: string | undefined,
-    detail?: string,
+    turnId: string,
   ): UnsequencedEvent => {
     const ts = now()
     return {
       ...header(sessionId, ts),
-      ...(turnId !== undefined ? { turnId } : {}),
+      turnId,
       type: 'goal.ended',
       payload: {
         goalId: goal.goalId,
         reason,
-        ...(detail !== undefined ? { detail } : {}),
         turns: goal.turnIds.length,
         durationMs: elapsedMs(goal, ts),
         tokens: goalTokens(sessionId),

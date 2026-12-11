@@ -368,7 +368,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
   /** 当前目标（ADR-0047），只用于逐轮系统提示词；引导不改变它。 */
   let activeGoal: ActiveGoal | undefined
   /** 宿主初始化时的运行限额；目标期间清空，目标结束 / 计划轮时恢复。 */
-  let baseLimits: RunLimits | undefined
+  let baseLimits: RunLimits = {}
   let goalLimitsApplied = false
   /** 目标与委派都不设运行限额：清空所有字段，而不是只在默认值上放宽。 */
   const UNLIMITED_RUN_LIMITS: Partial<RunLimits> = {
@@ -472,7 +472,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       return
     }
     if (goalLimitsApplied) {
-      if (baseLimits !== undefined) requireRun().updateLimits(baseLimits)
+      requireRun().updateLimits(baseLimits)
       goalLimitsApplied = false
     }
   }

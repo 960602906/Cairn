@@ -201,6 +201,14 @@ describe('agent host', () => {
               { kind: 'reply', text: 'done' },
             ],
           },
+          {
+            steps: [
+              { kind: 'tool', name: 'echo', input: {} },
+              { kind: 'tool', name: 'echo', input: {} },
+              { kind: 'tool', name: 'echo', input: {} },
+              { kind: 'reply', text: 'done' },
+            ],
+          },
         ],
       },
       { registerTools: (registry) => registry.register(echoTool) },
@@ -218,10 +226,21 @@ describe('agent host', () => {
     await h.waitFor('turn.completed')
     expect(h.events.some((event) => event.type === 'turn.limit_reached')).toBe(false)
 
+    // 目标仍在进行时再来一轮：限额已经清空，不应重复应用。
+    await h.main.request('host.prompt', {
+      messageId: 'm2',
+      content: text('next goal turn'),
+      goal: { goalId: 'g1', condition: '测试全部通过', turn: 2 },
+    })
+    await vi.waitFor(
+      () => expect(h.events.filter((event) => event.type === 'turn.completed')).toHaveLength(2),
+      { timeout: 4_000 },
+    )
+
     // 目标结束后恢复宿主初始限额：下一轮正常对话在 2 步后触顶。
-    await h.main.request('host.prompt', { messageId: 'm2', content: text('next') })
+    await h.main.request('host.prompt', { messageId: 'm3', content: text('next') })
     await h.waitFor('turn.limit_reached')
-    expect(h.events.filter((event) => event.type === 'turn.completed')).toHaveLength(1)
+    expect(h.events.filter((event) => event.type === 'turn.completed')).toHaveLength(2)
   })
 
   it('does not fail a turn when snapshot reporting fails', async () => {
