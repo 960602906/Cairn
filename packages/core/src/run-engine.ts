@@ -91,7 +91,6 @@ import {
   timers,
   type TurnPreparation,
 } from './run-engine-support.js'
-
 export {
   DEFAULT_RETRY_POLICY,
   retryDelay,
@@ -216,6 +215,7 @@ export class RunEngine {
       overflowRetries: 0,
       overflowPending: false,
       retryPending: undefined,
+      repetitionLoop: false,
       wake: undefined,
     }
     this.#turn = turn

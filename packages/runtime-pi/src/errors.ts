@@ -8,7 +8,7 @@
  * 400/404/422 等请求错误会保留一段脱敏、截断后的上游说明（`params.detail`），否则界面只能显示
  * 通用文案；其他错误仍不把原始文本放进 `ErrorInfo`。
  */
-import { redact } from '@cairn/core'
+import { isRepetitionLoopErrorMessage, REPETITION_LOOP_CODE, redact } from '@cairn/core'
 import type { ErrorInfo } from '@cairn/protocol'
 import {
   isContextOverflow,
@@ -29,6 +29,8 @@ export const PiErrorCode = {
   /** 没有 HTTP 状态的临时失败：连接失败、超时、流中断等。 */
   NetworkError: 'model.network_error',
   Unknown: 'model.unknown_error',
+  /** 正文重复循环（代理停止或本地检测），不可重试。 */
+  RepetitionLoop: REPETITION_LOOP_CODE,
 } as const
 
 export interface PiFailure {
@@ -85,6 +87,7 @@ export function toFailure(
     return { error: params ? { code, params } : { code }, retryable }
   }
   if (isContextOverflow(message, contextWindow)) return failure(PiErrorCode.ContextOverflow, false)
+  if (isRepetitionLoopErrorMessage(text)) return failure(PiErrorCode.RepetitionLoop, false)
   if (status === 401 || status === 403 || INVALID_KEY.test(text))
     return failure(PiErrorCode.AuthFailed, false)
   if (status === 429)

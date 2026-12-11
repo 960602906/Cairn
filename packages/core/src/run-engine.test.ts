@@ -1302,6 +1302,79 @@ describe('RunEngine：模型请求重试', () => {
   })
 })
 
+describe('RunEngine：正文重复循环', () => {
+  const loopBody = 'Run lint again.'.repeat(30)
+
+  it('循环错误不重试、不落库部分回复', async () => {
+    const { engine, events } = await start(
+      fake({
+        turns: [
+          {
+            steps: [
+              {
+                kind: 'fail',
+                error: { code: 'model.repetition_loop', params: { status: 502 } },
+                retryable: true,
+              },
+            ],
+          },
+        ],
+      }),
+      { retry: { maxRetries: 3, baseDelayMs: 10, maxDelayMs: 25 } },
+    )
+    await engine.prompt({ messageId: 'u1', content: text('?') })
+    expect(events.flatMap((e) => (e.type === 'model.retry' ? [e] : []))).toEqual([])
+    expect(events.at(-1)).toMatchObject({
+      type: 'turn.failed',
+      payload: {
+        error: { code: 'model.repetition_loop' },
+        retryable: false,
+      },
+    })
+    expect(events.filter((e) => e.type === 'message.assistant.completed')).toEqual([])
+  })
+
+  it('完成的助手正文循环时失败且不把重复句写入会话', async () => {
+    const { engine, events } = await start(
+      fake({ turns: [{ steps: [{ kind: 'reply', text: loopBody }] }] }),
+    )
+    await engine.prompt({ messageId: 'u1', content: text('?') })
+    expect(events.filter((e) => e.type === 'message.assistant.completed')).toEqual([])
+    expect(events.at(-1)).toMatchObject({
+      type: 'turn.failed',
+      payload: { error: { code: 'model.repetition_loop' }, retryable: false },
+    })
+    const view = reduceSessionEvents(createSessionView('s1'), sequenced('?', events))
+    expect(view.messages).toHaveLength(1)
+    expect(view.messages[0]?.role).toBe('user')
+  })
+
+  it('有工具调用时去掉循环正文，仍落库工具', async () => {
+    const { engine, events } = await start(
+      fake({
+        turns: [
+          {
+            steps: [
+              {
+                kind: 'tools',
+                text: loopBody,
+                calls: [{ name: 'read_file', input: { path: 'a.txt' } }],
+              },
+              { kind: 'reply', text: '好' },
+            ],
+          },
+        ],
+      }),
+      { executeTool: async () => ({ status: 'ok', content: text('file') }) },
+    )
+    await engine.prompt({ messageId: 'u1', content: text('?') })
+    const completed = events.filter((e) => e.type === 'message.assistant.completed')
+    expect(completed[0]?.payload.content).toEqual([])
+    expect(completed[0]?.payload.toolCalls?.length).toBe(1)
+    expect(events.at(-1)?.type).toBe('turn.completed')
+  })
+})
+
 describe('RunEngine：生命周期', () => {
   it('运行中不能再次输入；释放后不能输入', async () => {
     vi.useFakeTimers()

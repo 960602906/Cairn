@@ -212,6 +212,8 @@ export interface TurnContext {
   step: StepContext | undefined
   /** 当前步骤的助手消息 id（增量与完成事件共用）。 */
   messageId: string | undefined
+  /** 已判定为正文重复循环，不再保存部分回复，并以不可重试失败结束。 */
+  repetitionLoop: boolean
   abortReason: 'user' | 'shutdown' | undefined
   /** 触发的限额。 */
   limitHit: keyof RunLimits | undefined

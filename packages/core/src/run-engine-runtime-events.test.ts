@@ -4,8 +4,12 @@ import {
   activeMs,
   endTurn,
   exceededLimit,
+  onRuntimeEvent,
+  savePartial,
+  shouldRetry,
   type RunEngineRuntimeContext,
 } from './run-engine-runtime-events.js'
+import { REPETITION_LOOP_CODE } from './repetition-loop.js'
 import { type RunEngineOptions, type TurnContext } from './run-engine-support.js'
 
 function ctx(overrides: Partial<RunEngineRuntimeContext> = {}): RunEngineRuntimeContext {
@@ -36,7 +40,7 @@ function ctx(overrides: Partial<RunEngineRuntimeContext> = {}): RunEngineRuntime
     limits,
     state: () => 'thinking',
     turn: () => undefined,
-    session: () => undefined,
+    session: () => ({ retry: async () => {} }) as never,
     now: () => 2000,
     createId: () => 'id-1',
     emit: vi.fn(),
@@ -65,6 +69,7 @@ function turn(partial: Partial<TurnContext> = {}): TurnContext {
     overflowRetries: 0,
     overflowPending: false,
     retryPending: undefined,
+    repetitionLoop: false,
     wake: undefined,
     ...partial,
   }
@@ -93,5 +98,101 @@ describe('run-engine-runtime-events', () => {
       expect.objectContaining({ durationMs: 1000 }),
     )
     expect(transition).toHaveBeenCalledWith('completed')
+  })
+
+  it('shouldRetry rejects repetition-loop failures', () => {
+    const t = turn()
+    expect(
+      shouldRetry(ctx(), t, {
+        type: 'loop.ended',
+        outcome: 'failed',
+        retryable: true,
+        error: { code: REPETITION_LOOP_CODE },
+      }),
+    ).toBe(false)
+    t.repetitionLoop = true
+    expect(
+      shouldRetry(ctx(), t, {
+        type: 'loop.ended',
+        outcome: 'failed',
+        retryable: true,
+        error: { code: 'network' },
+      }),
+    ).toBe(false)
+  })
+
+  it('endTurn fails non-retryable when repetitionLoop is set', () => {
+    const emit = vi.fn()
+    const transition = vi.fn()
+    const t = turn({ repetitionLoop: true })
+    endTurn(ctx({ emit, transition }), t, { type: 'loop.ended', outcome: 'failed' })
+    expect(emit).toHaveBeenCalledWith('turn.failed', {
+      error: { code: REPETITION_LOOP_CODE },
+      retryable: false,
+    })
+    expect(transition).toHaveBeenCalledWith('failed')
+  })
+
+  it('onRuntimeEvent marks loop.ended repetition errors and skips retry', () => {
+    const emit = vi.fn()
+    const t = turn({ retries: 0 })
+    const c = ctx({ emit, turn: () => t })
+    onRuntimeEvent(c, {
+      type: 'loop.ended',
+      outcome: 'failed',
+      retryable: true,
+      error: { code: REPETITION_LOOP_CODE },
+    })
+    expect(t.repetitionLoop).toBe(true)
+    expect(emit).toHaveBeenCalledWith(
+      'turn.failed',
+      expect.objectContaining({ retryable: false, error: { code: REPETITION_LOOP_CODE } }),
+    )
+  })
+
+  it('onRuntimeEvent drops completed assistant text that repeats without tool calls', () => {
+    const emit = vi.fn()
+    const loopText = 'Run lint again.'.repeat(30)
+    const t = turn({
+      step: {
+        stepId: 'st',
+        startedAt: 1000,
+        model: { providerId: 'p', modelId: 'm' },
+        text: '',
+        reasoning: '',
+        completed: false,
+      },
+    })
+    const c = ctx({ emit, turn: () => t })
+    onRuntimeEvent(c, {
+      type: 'message.completed',
+      message: {
+        role: 'assistant',
+        content: [{ type: 'text', text: loopText }],
+        ts: 1,
+        model: { providerId: 'p', modelId: 'm' },
+      },
+    })
+    expect(t.repetitionLoop).toBe(true)
+    expect(emit).not.toHaveBeenCalledWith('message.assistant.completed', expect.anything())
+  })
+
+  it('savePartial does not persist partial text that repeats', () => {
+    const emit = vi.fn()
+    const loopText = 'Run lint again.'.repeat(30)
+    const t = turn({
+      messageId: 'msg-1',
+      step: {
+        stepId: 'st',
+        startedAt: 1000,
+        model: { providerId: 'p', modelId: 'm' },
+        text: loopText,
+        reasoning: '',
+        completed: false,
+      },
+    })
+    savePartial(ctx({ emit }), t)
+    expect(emit).not.toHaveBeenCalled()
+    expect(t.step?.completed).toBe(true)
   })
 })

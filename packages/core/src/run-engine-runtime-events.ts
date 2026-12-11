@@ -4,6 +4,12 @@ import { extractThinkContent } from './think-tags.js'
 import { billedTokens, estimateCost } from './usage.js'
 import type { RuntimeEvent, RuntimeSession, RuntimeToolResult } from './runtime.js'
 import {
+  isRepetitionLoopInText,
+  REPETITION_LOOP_CODE,
+  sanitizeRepetitionLoopContent,
+  textFromContentParts,
+} from './repetition-loop.js'
+import {
   CONTEXT_OVERFLOW_CODE,
   DEFAULT_RETRY_POLICY,
   RunEngineErrorCode,
@@ -35,6 +41,8 @@ export function shouldRetry(
   return (
     event.outcome === 'failed' &&
     event.retryable === true &&
+    event.error?.code !== REPETITION_LOOP_CODE &&
+    !turn.repetitionLoop &&
     ctx.session()?.retry !== undefined &&
     !turn.abortReason &&
     !turn.limitHit &&
@@ -100,9 +108,13 @@ export function countToolResult(turn: TurnContext, status: RuntimeToolResult['st
 
 export function savePartial(ctx: RunEngineRuntimeContext, turn: TurnContext): void {
   const step = turn.step
-  if (!step || step.completed || turn.messageId === undefined) return
-  step.completed = true
+  if (!step || step.completed || turn.messageId === undefined || turn.repetitionLoop) return
   const parsed = extractThinkContent(step.text)
+  if (isRepetitionLoopInText(parsed.text)) {
+    step.completed = true
+    return
+  }
+  step.completed = true
   const reasoningText = [step.reasoning, parsed.reasoning]
     .filter((s) => s.trim() !== '')
     .join('\n\n')
@@ -131,9 +143,13 @@ export function endTurn(
 ): void {
   if (turn.ended) return
   turn.ended = true
-  savePartial(ctx, turn)
+  if (!turn.repetitionLoop) savePartial(ctx, turn)
   turn.step = undefined
   const durationMs = Math.max(0, ctx.now() - turn.startedAt)
+  if (turn.repetitionLoop) {
+    failTurn(ctx, event.error ?? { code: REPETITION_LOOP_CODE }, false)
+    return
+  }
   if (turn.abortReason || (event.outcome === 'aborted' && !turn.limitHit)) {
     if (ctx.state() !== 'aborting') ctx.transition('aborting')
     ctx.transition('idle')
@@ -194,7 +210,18 @@ export function onRuntimeEvent(ctx: RunEngineRuntimeContext, event: RuntimeEvent
     }
     case 'message.completed': {
       if (!turn.step) return
-      const { content, reasoning, toolCalls, model } = event.message
+      const { reasoning, toolCalls, model } = event.message
+      let content = [...event.message.content]
+      const body = textFromContentParts(content)
+      if (isRepetitionLoopInText(body)) {
+        if (toolCalls && toolCalls.length > 0) {
+          content = sanitizeRepetitionLoopContent(content)
+        } else {
+          turn.repetitionLoop = true
+          turn.step.completed = true
+          return
+        }
+      }
       turn.step.completed = true
       turn.messageId ??= ctx.createId()
       ctx.emit('message.assistant.completed', {
@@ -227,6 +254,7 @@ export function onRuntimeEvent(ctx: RunEngineRuntimeContext, event: RuntimeEvent
       return
     }
     case 'loop.ended': {
+      if (event.error?.code === REPETITION_LOOP_CODE) turn.repetitionLoop = true
       const overflow = shouldRetryOverflow(ctx, turn, event)
       const retryable = !overflow && shouldRetry(ctx, turn, event)
       if (retryable || overflow) {
