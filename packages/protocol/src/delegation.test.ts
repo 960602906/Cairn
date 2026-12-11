@@ -28,6 +28,12 @@ describe('DelegationPolicy', () => {
     expect(DelegationPolicy.safeParse(policy).success).toBe(true)
   })
 
+  it('读取时忽略已移除的 childBudgetShare', () => {
+    const parsed = DelegationPolicy.safeParse({ ...policy, childBudgetShare: 0.5 })
+    expect(parsed.success).toBe(true)
+    expect(parsed.success && parsed.data).toEqual(policy)
+  })
+
   it('拒绝超过全局硬上限与未知字段', () => {
     expect(
       DelegationPolicy.safeParse({ ...policy, maxDepth: DELEGATION_MAX_DEPTH + 1 }).success,

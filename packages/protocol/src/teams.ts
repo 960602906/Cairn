@@ -8,7 +8,7 @@
 import { z } from 'zod'
 import { LocalizedText } from './agents.js'
 import { Id } from './common.js'
-import { DelegationPolicy } from './delegation.js'
+import { DelegationPolicyPartial } from './delegation.js'
 
 /** 协作模式。`delegate` 由主控自由分派；`review-loop` 与 `pipeline` 由运行时固定编排。 */
 export const TeamPattern = z.enum(['delegate', 'review-loop', 'pipeline'])
@@ -57,7 +57,7 @@ const draftFields = {
   pipeline: z.array(TeamPipelineStage).max(TEAM_MAX_PIPELINE_STAGES).optional(),
   reviewLoop: TeamReviewLoop.optional(),
   /** 模板对委派策略的覆盖；省略的字段沿用主控 Agent 的设置。 */
-  delegation: DelegationPolicy.partial().optional(),
+  delegation: DelegationPolicyPartial.optional(),
 } as const
 
 /** 草稿字段（不含 id 与时间戳）。 */
