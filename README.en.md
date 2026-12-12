@@ -24,7 +24,7 @@ and shows each step in the app. Full access is the default, so file edits and co
 confirmed one by one; you can tighten permissions to Ask, Auto, or Read only in Settings or the
 composer at any time. You can review every change and roll back when you need to.
 
-> **Status**: 0.1.x beta, MIT licensed. The product is evolving quickly; see the
+> **Status**: 0.2.x beta, MIT licensed. The product is evolving quickly; see the
 > [changelog](CHANGELOG.md) for release notes.
 
 ## What you can do

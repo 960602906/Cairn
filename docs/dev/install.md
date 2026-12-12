@@ -168,7 +168,7 @@ sudo apt install ./Cairn-0.1.0-linux-x64.deb
 
 ## English summary
 
-Cairn 0.1.x beta targets Windows x64 and installs per user without administrator rights.
+Cairn 0.2.x beta targets Windows x64 and installs per user without administrator rights.
 macOS DMG/ZIP builds are ad-hoc signed but not notarized (ADR-0049); verify the SHA-256,
 drag the app to Applications, and expect Gatekeeper to ask for approval on first launch. Linux x64 builds are shipped as AppImage and deb from M6-03; verify the
 SHA-256, install with `apt` or run the AppImage, and note that `--no-sandbox` only disables

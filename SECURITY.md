@@ -2,9 +2,9 @@
 
 ## 支持范围 / Supported versions
 
-Cairn 目前是 0.1.x beta。安全修复只进入最新发布的次版本；更早的版本请先升级。
+Cairn 目前是 0.2.x beta。安全修复只进入最新发布的次版本；更早的版本请先升级。
 
-Cairn is currently 0.1.x beta. Security fixes land in the latest minor release only; please
+Cairn is currently 0.2.x beta. Security fixes land in the latest minor release only; please
 upgrade before reporting an issue against an older build.
 
 ## 报告漏洞 / Reporting a vulnerability
