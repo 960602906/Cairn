@@ -21,6 +21,7 @@ import {
   type RunSnapshotInput,
   type RpcChannel,
   type SkillCatalogEntry,
+  type TeamPattern,
   type UnsequencedEvent,
 } from '@cairn/protocol'
 import { createAgentHost, type AgentHostOptions, type HostSandboxConfig } from './host.js'
@@ -171,6 +172,8 @@ interface SetupOptions {
   readonly noChangeSetHandler?: boolean
   /** `host.init.sandbox`（M5-04）。 */
   readonly sandbox?: HostSandboxConfig
+  /** `host.init.teamPattern`（M11-07）：只有对应团队模板才注册审查循环 / 流水线。 */
+  readonly teamPattern?: TeamPattern
 }
 
 function setup(options: SetupOptions = {}) {
@@ -356,6 +359,7 @@ function setup(options: SetupOptions = {}) {
         ...(options.permissionRules ? { permissionRules: [...options.permissionRules] } : {}),
         ...(options.checkpoints ? { checkpoints: options.checkpoints } : {}),
         ...(options.sandbox ? { sandbox: options.sandbox } : {}),
+        ...(options.teamPattern ? { teamPattern: options.teamPattern } : {}),
       }),
     waitFor: async (type: string, count = 1) => {
       await vi.waitFor(() =>
@@ -1791,6 +1795,11 @@ describe('host delegation permissions (M4-03)', () => {
   })
 })
 
+/** 审查循环 / 流水线只在对应团队模板中注册（M11-07）。 */
+const setupReviewLoop = (options: SetupOptions = {}) =>
+  setup({ ...options, teamPattern: 'review-loop' })
+const setupPipeline = (options: SetupOptions = {}) => setup({ ...options, teamPattern: 'pipeline' })
+
 describe('host review loop (M7-07)', () => {
   const loopDelegation = {
     ...delegation,
@@ -1833,8 +1842,25 @@ describe('host review loop (M7-07)', () => {
       )
       .map((event) => event.payload)
 
-  it('maker 草案通过审查后结束，只开一轮两个子运行', async () => {
+  it('没有团队模板时不注册审查循环与流水线', async () => {
     const h = setup({
+      definition: parentDefinition({ delegation: loopDelegation }),
+      targets: loopTargets,
+      parentScript: {
+        turns: [{ steps: [reviewStep(), { kind: 'reply', text: 'done' }] }],
+      },
+      childScript: completed('草案'),
+      grandchildScript: completed('没问题', { verdict: 'pass' }),
+    })
+    await h.initHost()
+    const names = h.runtimeTools['fake-1']?.map((tool) => tool.name) ?? []
+    expect(names).toContain('delegate')
+    expect(names).not.toContain('review_loop')
+    expect(names).not.toContain('run_pipeline')
+  })
+
+  it('maker 草案通过审查后结束，只开一轮两个子运行', async () => {
+    const h = setupReviewLoop({
       definition: parentDefinition({ delegation: loopDelegation }),
       targets: loopTargets,
       parentScript: {
@@ -1868,7 +1894,7 @@ describe('host review loop (M7-07)', () => {
   })
 
   it('checker 一直要求修改时轮次用尽，意见带回给 maker', async () => {
-    const h = setup({
+    const h = setupReviewLoop({
       definition: parentDefinition({ delegation: loopDelegation }),
       targets: loopTargets,
       parentScript: {
@@ -1896,7 +1922,7 @@ describe('host review loop (M7-07)', () => {
   })
 
   it('maker 第一轮就失败时没有轮次事件，完成事件仍记下结局', async () => {
-    const h = setup({
+    const h = setupReviewLoop({
       definition: parentDefinition({ delegation: loopDelegation }),
       targets: loopTargets,
       parentScript: {
@@ -1926,7 +1952,7 @@ describe('host review loop (M7-07)', () => {
   })
 
   it('循环被硬错误打断时留下失败的结局', async () => {
-    const h = setup({
+    const h = setupReviewLoop({
       definition: parentDefinition({ delegation: loopDelegation }),
       targets: loopTargets,
       parentScript: {
@@ -1955,7 +1981,7 @@ describe('host review loop (M7-07)', () => {
   })
 
   it('maker 与 checker 不能是同一个 Agent', async () => {
-    const h = setup({
+    const h = setupReviewLoop({
       definition: parentDefinition({ delegation: loopDelegation }),
       targets: loopTargets,
       parentScript: {
@@ -1971,7 +1997,7 @@ describe('host review loop (M7-07)', () => {
 
   it('写入类 Agent 不能参与审查循环（沿用只读边界）', async () => {
     const writer = agent(coder.id, { permissions: 'ask' })
-    const h = setup({
+    const h = setupReviewLoop({
       definition: parentDefinition({ delegation: loopDelegation }),
       targets: [
         { id: reviewer.id, definition: reviewer },
@@ -1989,7 +2015,7 @@ describe('host review loop (M7-07)', () => {
   })
 
   it('maker 或 checker 不在 allowedAgents 时拒绝且不解析目标', async () => {
-    const h = setup({
+    const h = setupReviewLoop({
       definition: parentDefinition({
         delegation: { ...loopDelegation, allowedAgents: [reviewer.id] },
       }),
@@ -2006,7 +2032,7 @@ describe('host review loop (M7-07)', () => {
   })
 
   it('轮次上限按本轮剩余子运行名额收缩', async () => {
-    const h = setup({
+    const h = setupReviewLoop({
       definition: parentDefinition({
         delegation: { ...loopDelegation, maxChildrenPerTurn: 3 },
       }),
@@ -2025,7 +2051,7 @@ describe('host review loop (M7-07)', () => {
   })
 
   it('本轮子运行名额不够两轮时不发起审查循环', async () => {
-    const h = setup({
+    const h = setupReviewLoop({
       definition: parentDefinition({
         delegation: { ...loopDelegation, maxChildrenPerTurn: 1 },
       }),
@@ -2091,7 +2117,7 @@ describe('host pipeline (M7-08)', () => {
       .map((event) => event.payload)
 
   it('按依赖执行阶段，失败后跳过后续阶段并保留已完成结果', async () => {
-    const h = setup({
+    const h = setupPipeline({
       definition: parentDefinition({ delegation: pipelineDelegation }),
       targets: pipelineTargets,
       parentScript: {
@@ -2125,7 +2151,7 @@ describe('host pipeline (M7-08)', () => {
   })
 
   it('无依赖的阶段按并发上限执行并全部完成', async () => {
-    const h = setup({
+    const h = setupPipeline({
       definition: parentDefinition({ delegation: pipelineDelegation }),
       targets: pipelineTargets,
       parentScript: {
@@ -2154,7 +2180,7 @@ describe('host pipeline (M7-08)', () => {
   })
 
   it('阶段 Agent 不在 allowedAgents 时拒绝执行', async () => {
-    const h = setup({
+    const h = setupPipeline({
       definition: parentDefinition({
         delegation: { ...pipelineDelegation, allowedAgents: [reviewer.id] },
       }),
@@ -2178,7 +2204,7 @@ describe('host pipeline (M7-08)', () => {
   })
 
   it('阶段被硬错误打断时留下失败的结局', async () => {
-    const h = setup({
+    const h = setupPipeline({
       definition: parentDefinition({ delegation: pipelineDelegation }),
       targets: pipelineTargets,
       parentScript: {
@@ -2212,7 +2238,7 @@ describe('host pipeline (M7-08)', () => {
   })
 
   it('阶段没有给出摘要时用子运行的回复兜底', async () => {
-    const h = setup({
+    const h = setupPipeline({
       definition: parentDefinition({ delegation: pipelineDelegation }),
       targets: pipelineTargets,
       parentScript: {
@@ -2236,7 +2262,7 @@ describe('host pipeline (M7-08)', () => {
   })
 
   it('阶段列表成环时拒绝执行', async () => {
-    const h = setup({
+    const h = setupPipeline({
       definition: parentDefinition({ delegation: pipelineDelegation }),
       targets: pipelineTargets,
       parentScript: {
@@ -2262,7 +2288,7 @@ describe('host pipeline (M7-08)', () => {
 
   it('写入类 Agent 不能参与流水线', async () => {
     const writer = agent(coder.id, { permissions: 'ask' })
-    const h = setup({
+    const h = setupPipeline({
       definition: parentDefinition({ delegation: pipelineDelegation }),
       targets: [
         { id: reviewer.id, definition: reviewer },
@@ -2286,7 +2312,7 @@ describe('host pipeline (M7-08)', () => {
   })
 
   it('阶段数超过本轮剩余子运行名额时拒绝执行', async () => {
-    const h = setup({
+    const h = setupPipeline({
       definition: parentDefinition({
         delegation: { ...pipelineDelegation, maxChildrenPerTurn: 1 },
       }),

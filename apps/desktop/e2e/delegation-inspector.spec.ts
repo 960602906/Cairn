@@ -175,7 +175,8 @@ test('并行子运行的委派卡片与子 Agent 对话', async ({ launch, userD
     await expect(detail.getByRole('list', { name: '运行树' })).toHaveCount(0)
 
     await sessionPanel(window).getByRole('button', { name: '打开其他面板' }).click()
-    await window.getByRole('menuitem', { name: '后台' }).click()
+    await window.getByRole('menuitem', { name: '运行' }).click()
+    await sessionPanel(window).getByRole('radio', { name: '后台' }).click()
     const finished = sessionPanel(window).getByRole('region', { name: '已完成' })
     await expect(finished).toContainText('检查登录流程')
     await expect(finished).toContainText('检查权限规则')

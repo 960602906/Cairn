@@ -10,7 +10,6 @@ import { useEffect, useRef, useState, type ComponentType } from 'react'
 import { useTranslation } from 'react-i18next'
 import { planProgressSteps, resolvePlanPanelPlan, type SessionView } from '@cairn/core'
 import type { ChangeSetSummary, ProjectSummary, SessionStatus } from '@cairn/protocol'
-import { BackgroundTasksPanel } from './BackgroundTasksPanel.js'
 import { ArtifactsPanel } from './ArtifactsPanel.js'
 import { GitGraphPanel } from './GitGraphPanel.js'
 import { ChangeSetReview, ChangeSetStatusBadge } from './ChangeSetReview.js'
@@ -18,13 +17,14 @@ import { DelegationPanel } from './DelegationPanel.js'
 import { GoalPanel } from './GoalPanel.js'
 import { MemoryPanel } from './MemoryPanel.js'
 import { ChangeCounts } from './DiffCard.js'
+import { RunPanel } from './RunPanel.js'
 import { SessionChangesPanel } from './FileChanges.js'
 import { FileTreeBrowser } from './FileTreeBrowser.js'
 import { PlanDetails, planInProgress } from './PlanCard.js'
+import { ProgressPanel } from './ProgressCard.js'
 import { SessionBriefPanel } from './SessionBrief.js'
 import { StructuredResultPanel } from './StructuredResultPanel.js'
 import type { StructuredPayload } from './StructuredReviewResult.js'
-import { TerminalPanel } from './TerminalPanel.js'
 import { useSessionStore } from './store-context.js'
 import { PanelEmpty, SegmentedControl } from './ui/index.js'
 
@@ -32,8 +32,7 @@ export type SessionPanel =
   | 'files'
   | 'artifacts'
   | 'git'
-  | 'background'
-  | 'terminal'
+  | 'run'
   | 'diff'
   | 'brief'
   | 'plan'
@@ -41,6 +40,10 @@ export type SessionPanel =
   | 'delegation'
   | 'memory'
   | 'result'
+
+/** 「运行」标签里的两个分组：用户终端与受管后台命令。 */
+export type RunSection = 'terminal' | 'background'
+
 /** 文件预览标签的标识：`file:` + 相对项目根的路径。 */
 export type FileTabId = `file:${string}`
 /** 标签栏里的一项：固定面板或一个文件。 */
@@ -290,7 +293,7 @@ function PlanPanel({ view, selectedPlanId, status }: SessionPanelContext) {
     plan.status === 'approved' &&
     planInProgress(plan, steps ?? plan.steps)
   return (
-    <div className="h-full overflow-y-auto">
+    <ProgressPanel label={t('sidePanel.plan')}>
       {plan ? (
         <PlanDetails
           key={plan.planId}
@@ -301,7 +304,7 @@ function PlanPanel({ view, selectedPlanId, status }: SessionPanelContext) {
       ) : (
         <PanelEmpty icon={<ListTodo />}>{t('sidePanel.emptyPlan')}</PanelEmpty>
       )}
-    </div>
+    </ProgressPanel>
   )
 }
 
@@ -332,18 +335,11 @@ export const SESSION_PANEL_DEFINITIONS: readonly SessionPanelDefinition[] = [
     content: GitGraphPanel,
   },
   {
-    id: 'background',
-    shortLabel: 'sidePanel.backgroundShort',
-    label: 'sidePanel.background',
+    id: 'run',
+    shortLabel: 'sidePanel.runShort',
+    label: 'sidePanel.run',
     addable: true,
-    content: BackgroundTasksPanel,
-  },
-  {
-    id: 'terminal',
-    shortLabel: 'sidePanel.terminalShort',
-    label: 'sidePanel.terminal',
-    addable: true,
-    content: TerminalPanel,
+    content: RunPanel,
   },
   {
     id: 'diff',

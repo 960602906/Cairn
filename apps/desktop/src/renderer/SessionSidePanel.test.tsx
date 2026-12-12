@@ -208,6 +208,7 @@ const wrap = (
     changeSetDetails: details,
     changeSetLoading: {},
     changeSetErrors: {},
+    refreshCommands: vi.fn(async () => undefined),
     loadChangeSet: vi.fn(async () => changeSetDetail),
     applyChangeSet: vi.fn(async () => changeSetDetail),
     rejectChangeSet: vi.fn(async () => changeSetDetail),
@@ -1016,16 +1017,23 @@ describe('SessionSidePanel', () => {
     expect(panel.hasAttribute('inert')).toBe(true)
   })
 
-  it('opens terminal from home, keeps it mounted across tab switches, and closes via panel button', async () => {
+  it('opens run from home, keeps the terminal mounted, and closes via the terminal button', async () => {
     const user = userEvent.setup()
     wrap(<Harness initialPanel="home" initialTabs={[]} />)
     const panel = screen.getByRole('dialog', { name: '会话信息' })
-    await user.click(within(panel).getByRole('button', { name: '打开终端' }))
-    expect(within(panel).getByRole('tab', { name: '终端' }).getAttribute('aria-selected')).toBe(
+    await user.click(within(panel).getByRole('button', { name: '打开运行' }))
+    expect(within(panel).getByRole('tab', { name: '运行' }).getAttribute('aria-selected')).toBe(
       'true',
     )
     expect(within(panel).getByText('用户终端 · 未沙箱化')).toBeTruthy()
+    // 同一个运行标签里的两个分组：终端与后台，切换后终端仍挂载。
+    await user.click(within(panel).getByRole('radio', { name: '后台' }))
+    expect(within(panel).getByRole('radio', { name: '后台' }).getAttribute('aria-checked')).toBe(
+      'true',
+    )
+    await user.click(within(panel).getByRole('radio', { name: '终端' }))
+    expect(within(panel).getByText('用户终端 · 未沙箱化')).toBeTruthy()
     await user.click(within(panel).getByRole('button', { name: '结束终端' }))
-    expect(within(panel).queryByRole('tab', { name: '终端' })).toBeNull()
+    expect(within(panel).queryByRole('tab', { name: '运行' })).toBeNull()
   })
 })

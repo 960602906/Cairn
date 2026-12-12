@@ -235,7 +235,7 @@ export function TerminalPanel({
   const handleClose = useCallback(() => {
     closeSessionTerminal(sessionId)
     terminalIdRef.current = undefined
-    onClosePanel?.('terminal')
+    onClosePanel?.('run')
   }, [onClosePanel, sessionId])
 
   useEffect(() => {

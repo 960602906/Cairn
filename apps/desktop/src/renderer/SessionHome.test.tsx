@@ -92,7 +92,7 @@ function setup({
   homeView = view,
   projects = [project],
   onOpenFiles = vi.fn(),
-  onOpenBackground,
+  onOpenRun,
   onOpenArtifacts,
   sessionId,
   extraState = {},
@@ -100,7 +100,7 @@ function setup({
   homeView?: SessionView
   projects?: readonly ProjectSummary[]
   onOpenFiles?: () => void
-  onOpenBackground?: () => void
+  onOpenRun?: () => void
   onOpenArtifacts?: () => void
   sessionId?: string
   extraState?: Record<string, unknown>
@@ -117,7 +117,7 @@ function setup({
           {...(sessionId !== undefined ? { sessionId } : {})}
           onOpenFiles={onOpenFiles}
           {...(onOpenArtifacts !== undefined ? { onOpenArtifacts } : {})}
-          {...(onOpenBackground !== undefined ? { onOpenBackground } : {})}
+          {...(onOpenRun !== undefined ? { onOpenRun } : {})}
         />
       </SessionStoreProvider>
     </I18nextProvider>,
@@ -137,8 +137,8 @@ function setup({
             {...((next.onOpenArtifacts ?? onOpenArtifacts) !== undefined
               ? { onOpenArtifacts: next.onOpenArtifacts ?? onOpenArtifacts }
               : {})}
-            {...((next.onOpenBackground ?? onOpenBackground) !== undefined
-              ? { onOpenBackground: next.onOpenBackground ?? onOpenBackground }
+            {...((next.onOpenRun ?? onOpenRun) !== undefined
+              ? { onOpenRun: next.onOpenRun ?? onOpenRun }
               : {})}
           />
         </SessionStoreProvider>
@@ -241,7 +241,7 @@ describe('SessionHome', () => {
     expect(screen.queryByText('正在读取目录…')).toBeNull()
   })
 
-  it('counts how many running background tasks are not shown', async () => {
+  it('summarizes background tasks on the merged run entry', async () => {
     installBridge(() => ({ entries: [], truncated: false }))
     const busyView: SessionView = {
       ...view,
@@ -257,9 +257,9 @@ describe('SessionHome', () => {
         completed: undefined,
       })),
     }
-    setup({ homeView: busyView, onOpenBackground: vi.fn() })
+    setup({ homeView: busyView, onOpenRun: vi.fn() })
 
-    expect(await screen.findByText('还有 1 个')).toBeTruthy()
+    expect(await screen.findByText('3 个进行中 · 0 个已完成')).toBeTruthy()
   })
 
   it('ignores tree results that arrive after unmount', async () => {

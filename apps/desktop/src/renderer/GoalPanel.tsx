@@ -22,6 +22,7 @@ import { goalErrorNoticeKey } from './composer-commands.js'
 import { formatGoalDuration, goalDetailText } from './goal-display.js'
 import { goalSessionBusy, useGoalElapsed } from './GoalBar.js'
 import { modelLabel } from './model-labels.js'
+import { ProgressPanel } from './ProgressCard.js'
 import type { SessionPanelContext } from './SessionPanels.js'
 import { formatTokens } from './settings/providers-model.js'
 import { useSessionStore } from './store-context.js'
@@ -491,7 +492,7 @@ export function GoalPanel({ sessionId, view, status }: SessionPanelContext) {
   history.reverse()
   if (goal !== undefined) {
     return (
-      <div className="h-full overflow-y-auto">
+      <ProgressPanel label={t('sidePanel.goal')}>
         <OpenGoal
           sessionId={sessionId}
           status={status}
@@ -499,7 +500,7 @@ export function GoalPanel({ sessionId, view, status }: SessionPanelContext) {
           usage={view === undefined ? NO_USAGE : goalUsage(view, goal)}
         />
         {history.length > 0 && <GoalHistory goals={history} view={view} />}
-      </div>
+      </ProgressPanel>
     )
   }
   if (history.length === 0) {
@@ -513,12 +514,12 @@ export function GoalPanel({ sessionId, view, status }: SessionPanelContext) {
   const latestEnded = history[0] as GoalView
   const olderHistory = history.slice(1)
   return (
-    <div className="h-full overflow-y-auto">
+    <ProgressPanel label={t('sidePanel.goal')}>
       <EndedGoalSummary
         goal={latestEnded}
         usage={view === undefined ? NO_USAGE : goalUsage(view, latestEnded)}
       />
       {olderHistory.length > 0 && <GoalHistory goals={olderHistory} view={view} />}
-    </div>
+    </ProgressPanel>
   )
 }
