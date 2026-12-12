@@ -814,7 +814,7 @@ Cairn/
 > [M10 计划](plan/m10.md)。三层范围仍由 ADR-0019 约束。
 
 > M11 状态（2026-12-12）：0.2.0 已发布（`v0.2.0` tag + GitHub Release，三平台产物）；M11-01～M11-08 主体已合入，M11-02 §3 长会话指标已达标（见基线 §6），M11-07 所有者决定已逐条批准并执行（统一进度展示层、合并「运行」标签、按团队模板注册审查循环 / 流水线、清理孤儿组件与文档残留），M11-06 豁免清单已降至 3 条
->（`session-manager`、`host`、`startup`），`check:file-size` 验收满足计划门槛。仍未完成：大库升级冒烟，打包验收单独复跑；`session-list.large` 门禁已收紧到 100 ms（见基线 §7）。见
+>（`session-manager`、`host`、`startup`），`check:file-size` 验收满足计划门槛。仍未完成：大库升级冒烟，打包验收单独复跑；`session-list.large` 门禁已在 macOS / Linux 收紧到 100 ms，Windows 暂为 210 ms（实测 195.7 ms，后续优化，见基线 §7）。见
 > [M11 计划](plan/m11.md)、[性能基线](plan/m11-baseline.md) §6/§7、[收尾状态](plan/m11-06-m11-09-status.md)。
 
 ---

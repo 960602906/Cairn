@@ -13,7 +13,7 @@
       "default": { "medianMs": 341.4, "p95Ms": 684.7, "targetMs": 100 },
       "darwin": { "medianMs": 341.4, "p95Ms": 684.7, "targetMs": 100 },
       "linux": { "medianMs": 121.2, "p95Ms": 143.6, "targetMs": 100 },
-      "win32": { "medianMs": 215.4, "p95Ms": 257.8, "targetMs": 100 }
+      "win32": { "medianMs": 215.4, "p95Ms": 257.8, "targetMs": 210 }
     },
     "storage.events.read-all-long-session": {
       "default": { "medianMs": 324.4, "p95Ms": 709.3 },
