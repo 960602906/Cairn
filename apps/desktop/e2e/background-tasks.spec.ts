@@ -95,9 +95,10 @@ test('后台任务面板显示运行中的命令、耗时与输出', async ({ la
     await window.getByRole('button', { name: '会话信息' }).click()
     const panel = sessionPanel(window)
     await panel.getByRole('button', { name: '打开其他面板' }).click()
-    await window.getByRole('menuitem', { name: '后台' }).click()
-    const tab = panel.getByRole('tab', { name: '后台任务' })
+    await window.getByRole('menuitem', { name: '运行' }).click()
+    const tab = panel.getByRole('tab', { name: '运行' })
     await expect(tab).toHaveAttribute('aria-selected', 'true')
+    await panel.getByRole('radio', { name: '后台' }).click()
 
     const task = panel.getByRole('article', { name: /后台任务：/ })
     await expect(task).toBeVisible()
@@ -117,8 +118,8 @@ test('后台任务面板显示运行中的命令、耗时与输出', async ({ la
     await window.screenshot({ path: path.join(ARTIFACTS, 'background-tasks-finished-light.png') })
 
     // 关掉标签回到首页，后台任务概览仍在。
-    await panel.getByRole('button', { name: '关闭后台任务' }).click()
-    await expect(panel.getByRole('button', { name: '打开后台任务' })).toBeVisible()
+    await panel.getByRole('button', { name: '关闭运行' }).click()
+    await expect(panel.getByRole('button', { name: '打开运行' })).toBeVisible()
     await window.screenshot({ path: path.join(ARTIFACTS, 'background-tasks-home-light.png') })
 
     await setTheme(window, '深色', 'dark')
@@ -126,7 +127,8 @@ test('后台任务面板显示运行中的命令、耗时与输出', async ({ la
     await window.getByRole('button', { name: '会话信息' }).click()
     const darkPanel = sessionPanel(window)
     await darkPanel.getByRole('button', { name: '打开其他面板' }).click()
-    await window.getByRole('menuitem', { name: '后台' }).click()
+    await window.getByRole('menuitem', { name: '运行' }).click()
+    await darkPanel.getByRole('radio', { name: '后台' }).click()
     await expect(darkPanel.getByRole('region', { name: '已完成' })).toContainText('已停止')
     await window.mouse.move(900, 400)
     await window.screenshot({ path: path.join(ARTIFACTS, 'background-tasks-finished-dark.png') })

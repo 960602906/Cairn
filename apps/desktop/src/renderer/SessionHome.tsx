@@ -3,25 +3,17 @@
  *
  * 上下文用量已移到输入框的圆环弹层，检查器和运行统计卡片不再占用右栏。
  */
-import {
-  Activity,
-  ChevronRight,
-  FileStack,
-  FolderTree,
-  GitBranch,
-  SquareTerminal,
-} from 'lucide-react'
+import { ChevronRight, FileStack, FolderTree, GitBranch, SquareTerminal } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SessionView } from '@cairn/core'
 import type { FileTreeEntry, ProjectSummary } from '@cairn/protocol'
 import { getMainApi } from './api.js'
-import { backgroundTaskTitle, useBackgroundTasks } from './BackgroundTasksPanel.js'
+import { useBackgroundTasks } from './BackgroundTasksPanel.js'
 import { FileTypeIcon, FolderTypeIcon } from './file-icons.js'
 import { lastSegment } from './paths.js'
 import { projectDisplayName } from './project-name.js'
 import { useSessionStore } from './store-context.js'
-import { cn } from './ui/index.js'
 
 const TREE_PREVIEW_LIMIT = 6
 const EMPTY_PROJECTS: readonly ProjectSummary[] = []
@@ -83,16 +75,14 @@ export function SessionHome({
   onOpenFiles,
   onOpenArtifacts,
   onOpenGit,
-  onOpenBackground,
-  onOpenTerminal,
+  onOpenRun,
 }: {
   readonly view: SessionView | undefined
   readonly sessionId?: string
   readonly onOpenFiles: () => void
   readonly onOpenArtifacts?: () => void
   readonly onOpenGit?: () => void
-  readonly onOpenBackground?: () => void
-  readonly onOpenTerminal?: () => void
+  readonly onOpenRun?: () => void
 }) {
   const { t } = useTranslation('session')
   const { t: tc } = useTranslation()
@@ -338,58 +328,22 @@ export function SessionHome({
                 subtitle={gitSubtitle}
               />
             )}
-            {onOpenTerminal !== undefined && (
+            {onOpenRun !== undefined && (
               <ToolRow
                 icon={<SquareTerminal />}
-                title={t('sidePanel.terminal')}
-                onClick={onOpenTerminal}
-                subtitle={<span className="text-faint">{t('sidePanel.home.terminalHint')}</span>}
+                title={t('sidePanel.run')}
+                onClick={onOpenRun}
+                subtitle={
+                  backgroundRunning + backgroundFinished === 0 ? (
+                    <span className="text-faint">{t('sidePanel.home.runHint')}</span>
+                  ) : (
+                    backgroundSummary
+                  )
+                }
               />
             )}
           </div>
         </section>
-
-        {onOpenBackground !== undefined && (
-          <section>
-            <SectionLabel>{t('sidePanel.home.sectionBackground')}</SectionLabel>
-            <button
-              type="button"
-              aria-label={t('sidePanel.openSection', { name: t('sidePanel.background') })}
-              onClick={onOpenBackground}
-              className={cn(
-                'group flex w-full flex-col gap-2 rounded-card bg-sunk px-3 py-2.5 text-left shadow-field outline-none transition-colors hover:bg-sunk2 focus-visible:ring-1 focus-visible:ring-accent',
-              )}
-            >
-              <span className="flex items-center gap-2">
-                <span className="grid size-6 shrink-0 place-items-center rounded-item bg-paper text-muted [&_svg]:size-3.5">
-                  <Activity aria-hidden />
-                </span>
-                <span className="min-w-0 flex-1 truncate text-ui font-medium text-fg">
-                  {t('sidePanel.background')}
-                </span>
-                <ChevronRight
-                  aria-hidden
-                  className="size-3.5 shrink-0 text-faint transition-transform group-hover:translate-x-0.5"
-                />
-              </span>
-              {backgroundSummary}
-              {background.running.slice(0, 2).map((task) => (
-                <span
-                  key={task.key}
-                  className="flex min-w-0 items-center gap-1.5 text-note text-fg2"
-                >
-                  <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-accent" />
-                  <span className="min-w-0 truncate">{backgroundTaskTitle(task)}</span>
-                </span>
-              ))}
-              {background.running.length > 2 && (
-                <span className="text-note text-faint">
-                  {t('sidePanel.home.moreRunning', { count: background.running.length - 2 })}
-                </span>
-              )}
-            </button>
-          </section>
-        )}
       </div>
     </div>
   )

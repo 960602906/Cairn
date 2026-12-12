@@ -50,6 +50,7 @@ export {
   isFileTab,
   SESSION_PANELS,
   type FileTabId,
+  type RunSection,
   type SessionPanel,
   type SessionPanelTarget,
   type SessionPanelView,
@@ -479,11 +480,10 @@ export function SessionSidePanel({
               onOpenFiles={() => openFromHome('files')}
               onOpenArtifacts={() => openFromHome('artifacts')}
               onOpenGit={() => openFromHome('git')}
-              onOpenBackground={() => openFromHome('background')}
-              onOpenTerminal={() => openFromHome('terminal')}
+              onOpenRun={() => openFromHome('run')}
             />
           )}
-          {panel !== 'home' && !isFileTab(panel) && panel !== 'files' && panel !== 'terminal' && (
+          {panel !== 'home' && !isFileTab(panel) && panel !== 'files' && panel !== 'run' && (
             <SessionPanelContent
               panel={panel}
               sessionId={sessionId}
@@ -549,21 +549,21 @@ export function SessionSidePanel({
               />
             </div>
           )}
-          {tabs.includes('terminal') && (
-            <div hidden={panel !== 'terminal'} className="h-full min-h-0">
+          {tabs.includes('run') && (
+            <div hidden={panel !== 'run'} className="h-full min-h-0">
               <SessionPanelContent
-                panel="terminal"
+                panel="run"
                 sessionId={sessionId}
                 view={view}
                 status={status}
-                active={open && panel === 'terminal'}
+                active={open && panel === 'run'}
                 selectedPlanId={selectedPlanId}
                 selectedChangeSetId={selectedChangeSetId}
                 selectedRunId={selectedRunId}
                 selectedChangeSetSessionId={selectedChangeSetSessionId}
                 structuredPayload={structuredPayload}
                 onOpenPanel={onOpenPanel}
-                onClosePanel={() => closeTab('terminal')}
+                onClosePanel={() => closeTab('run')}
                 {...(onSelectChangeSet === undefined ? {} : { onSelectChangeSet })}
               />
             </div>

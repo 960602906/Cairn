@@ -677,12 +677,15 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       pump()
     }
     // 历史里的图片只有 blob 引用：启动宿主前填入内容（ADR-0052）；没有图片时保持同步启动。
+    const teamPattern = getView(sessionId).info?.team?.pattern
     const boot = (history: readonly CanonicalMessage[]) =>
       supervisor.startHost({
         sessionId,
         runId: pending.runId,
         workspacePath: pending.workspacePath,
         ...pending.run,
+        // 团队模板决定编排工具：普通会话只有 delegate，审查循环 / 流水线随模板注册（M11-07）。
+        ...(teamPattern !== undefined ? { teamPattern } : {}),
         history: [...history],
         ...(pending.resume ? { resume: pending.resume } : {}),
       })

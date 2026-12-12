@@ -32,6 +32,7 @@ import { ActivePlan, PromptMode } from '../plan.js'
 import { AskUserRequest, AskUserResponse } from '../questions.js'
 import { ActiveTaskList } from '../task-list.js'
 import { PermissionMode, PermissionRule, ToolCategory, ToolTrust } from '../permissions.js'
+import { TeamPattern } from '../teams.js'
 import {
   SandboxCapability,
   SandboxExecution,
@@ -152,6 +153,11 @@ export const HostForMain = defineSide({
         model: ModelRef,
         mode: RunMode,
         limits: RunLimits,
+        /**
+         * 这个运行绑定的团队模板协作模式（M11-07）。省略表示普通会话：只有 `delegate`，
+         * `review_loop` 与 `run_pipeline` 只随对应的团队模板注册。
+         */
+        teamPattern: TeamPattern.optional(),
         history: z.array(CanonicalMessage),
         /**
          * 恢复已有的运行（不再发出 run.created）：运行当前记录的状态。运行中状态按中断处理

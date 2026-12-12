@@ -373,7 +373,7 @@ export function ChatPanel({
   ])
 
   const closeTab = (id: SessionTab) => {
-    if (id === 'terminal' && sessionId !== undefined) {
+    if (id === 'run' && sessionId !== undefined) {
       closeSessionTerminal(sessionId)
     }
     const remaining = tabs.filter((item) => item !== id)

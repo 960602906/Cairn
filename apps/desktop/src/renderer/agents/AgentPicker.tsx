@@ -113,7 +113,6 @@ export function AgentPicker({
   readonly returnFocus?: (() => void) | undefined
 }) {
   const { t, i18n } = useTranslation('session')
-  const { t: tt } = useTranslation('teams')
   const agents = useSessionStore((s) => s.agents) ?? []
   const teams = useSessionStore((s) => s.teams) ?? []
   const teamsLoaded = useSessionStore((s) => s.teams !== undefined)
@@ -499,7 +498,6 @@ export function AgentPicker({
                     </span>
                     <span className="block truncate text-micro text-faint">
                       {t('composer.team.meta', {
-                        pattern: tt(`pattern.${option.pattern}`),
                         count: option.memberCount,
                         coordinator: coordinator
                           ? agentName(coordinator, i18n.language)

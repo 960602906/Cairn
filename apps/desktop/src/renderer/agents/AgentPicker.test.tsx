@@ -510,7 +510,7 @@ describe('AgentPicker', () => {
     expect(rows[0]!.getAttribute('aria-selected')).toBe('false')
     const teamRow = rows.find((row) => row.textContent?.includes('日常协作'))
     expect(teamRow).toBeTruthy()
-    expect(teamRow!.textContent).toContain('自由委派 · 2 名成员')
+    expect(teamRow!.textContent).toContain('2 名成员')
     expect(teamRow!.textContent).toContain('主控 编程助手')
     expect(teamRow!.getAttribute('aria-selected')).toBe('true')
     expect(within(box).getByText('团队模板')).toBeTruthy()

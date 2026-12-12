@@ -7,24 +7,21 @@
 import {
   Check,
   ChevronRight,
-  Circle,
   CircleCheck,
-  CirclePause,
-  CircleSlash,
   Copy,
-  ChevronDown,
-  ListTodo,
   Download,
   Lightbulb,
-  LoaderCircle,
   Maximize2,
 } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { sessionStatus, type PlanView, type TaskItemView, type TaskListView } from '@cairn/core'
+import { sessionStatus, type PlanView, type TaskItemView } from '@cairn/core'
 import { PLAN_FEEDBACK_MAX } from '@cairn/protocol'
+import { StepRow, Spinner, TaskProgress, type StepStatus } from './ProgressCard.js'
 import { useSessionStore } from './store-context.js'
 import { Button, cn, FloatCard, IconButton } from './ui/index.js'
+
+export { TaskProgress } from './ProgressCard.js'
 
 /** 下载与复制使用的完整计划文本。 */
 export interface PlanDocumentLabels {
@@ -72,18 +69,6 @@ export function planPreview(
   const lines = markdown.split('\n')
   if (lines[0]?.replace(/^#+\s*/, '').trim() === plan.content.goal.trim()) lines.shift()
   return lines.join('\n').trim()
-}
-
-/** 执行中的转圈（计划状态、进度卡的“执行中”标记）。 */
-function Spinner({ size }: { readonly size: number }) {
-  return (
-    <LoaderCircle
-      aria-hidden
-      style={{ width: size, height: size, animationDuration: '1.4s' }}
-      strokeWidth={2.4}
-      className="shrink-0 animate-spin"
-    />
-  )
 }
 
 /**
@@ -293,152 +278,12 @@ export function PlanSummaryCard({
   )
 }
 
-type StepStatus = PlanView['steps'][number]['status']
-
-function isStepPaused(status: StepStatus, running: boolean | undefined): boolean {
-  return status === 'in_progress' && running === false
-}
-
-/** 步骤与待办条目的图标：未开始空心圆、进行中转圈（停止时显示暂停）、完成绿色对勾圆、跳过划线圆。 */
-function StepIcon({
-  status,
-  running,
-}: {
-  readonly status: StepStatus
-  readonly running?: boolean | undefined
-}) {
-  if (isStepPaused(status, running)) {
-    return <CirclePause aria-hidden className="size-3.5 shrink-0 text-muted" />
-  }
-  switch (status) {
-    case 'in_progress':
-      return (
-        <LoaderCircle
-          aria-hidden
-          strokeWidth={2.4}
-          style={{ animationDuration: '1.4s' }}
-          className="size-3.5 shrink-0 animate-spin text-accent"
-        />
-      )
-    case 'done':
-      return <CircleCheck aria-hidden className="size-3.5 shrink-0 text-ok" />
-    case 'skipped':
-      return <CircleSlash aria-hidden className="size-3.5 shrink-0 text-faint" />
-    default:
-      return <Circle aria-hidden className="size-3.5 shrink-0 text-faint" />
-  }
-}
-
 /** 计划还有没做完的步骤；可传入关联待办列表里的进度（ADR-0038）。 */
 export function planInProgress(
   plan: PlanView,
   steps: readonly { readonly status: StepStatus }[] = plan.steps,
 ): boolean {
   return steps.some((step) => step.status === 'pending' || step.status === 'in_progress')
-}
-
-/** 进度卡只需要标题与条目；计划视图与待办列表都能直接传入。 */
-type ProgressList = Pick<TaskListView, 'title' | 'items'>
-
-/**
- * 待办列表进度卡（ADR-0038）：在 840px 消息列末尾展示，计划关联列表与普通轮次的临时列表共用。
- * 默认展开完整列表；标题行可选手动收起。只有计划来源的列表提供 `onOpen`（打开完整计划）。
- */
-export function TaskProgress({
-  list,
-  running,
-  onOpen,
-  labelKey = 'plan.progress.label',
-}: {
-  readonly list: ProgressList
-  /** 会话正在运行（Agent 正在执行）。 */
-  readonly running?: boolean
-  /** 打开计划侧栏；临时列表没有可打开的详情。 */
-  readonly onOpen?: () => void
-  readonly labelKey?: 'plan.progress.label' | 'taskList.progress.label'
-}) {
-  const { t } = useTranslation('session')
-  const [expanded, setExpanded] = useState(true)
-  const finished = list.items.filter(
-    (item) => item.status === 'done' || item.status === 'skipped',
-  ).length
-  const allDone = finished === list.items.length && list.items.length > 0
-  const current =
-    list.items.find((item) => item.status === 'in_progress') ??
-    list.items.find((item) => item.status === 'pending')
-  const title = expanded || !current ? list.title : current.title
-  return (
-    <section
-      data-chat-task-progress=""
-      aria-label={t(labelKey)}
-      className="w-full overflow-hidden rounded-card bg-sunk shadow-hair"
-    >
-      <div className="flex h-9 items-center gap-2 pr-1.5 pl-3">
-        <ListTodo
-          aria-hidden
-          className={cn('size-3.5 shrink-0', running ? 'text-accent' : 'text-muted')}
-        />
-        {onOpen ? (
-          <button
-            type="button"
-            title={t('plan.openSide')}
-            onClick={onOpen}
-            className="min-w-0 flex-1 truncate rounded-xs text-left text-note font-medium text-fg outline-none hover:underline focus-visible:ring-1 focus-visible:ring-accent"
-          >
-            {title}
-          </button>
-        ) : (
-          <span className="min-w-0 flex-1 truncate text-note font-medium text-fg">{title}</span>
-        )}
-        {running ? (
-          <span className="flex shrink-0 items-center gap-1 text-micro text-accent">
-            <Spinner size={12} />
-            {t('plan.progress.running')}
-          </span>
-        ) : allDone ? (
-          <span className="flex shrink-0 items-center gap-1 text-micro text-ok">
-            <CircleCheck aria-hidden className="size-3 shrink-0" />
-            {t('plan.step.done')}
-          </span>
-        ) : null}
-        <span className="tabular shrink-0 text-note text-muted">
-          {t('plan.progress.count', { done: finished, total: list.items.length })}
-        </span>
-        <IconButton
-          label={t(expanded ? 'plan.progress.collapse' : 'plan.progress.expand')}
-          size="icon-sm"
-          aria-expanded={expanded}
-          onClick={() => setExpanded((value) => !value)}
-        >
-          <ChevronDown className={cn('transition-transform', !expanded && 'rotate-180')} />
-        </IconButton>
-      </div>
-      {expanded && (
-        <ol className="flex max-h-[220px] flex-col gap-1.5 overflow-y-auto overscroll-contain border-t-hairline border-hair px-3 py-2.5">
-          {list.items.map((item) => (
-            <li key={item.itemId} className="flex items-center gap-2.5 text-ui">
-              <StepIcon status={item.status} running={running} />
-              <span
-                className={cn(
-                  'min-w-0 flex-1 truncate',
-                  item.status === 'done' || item.status === 'skipped' ? 'text-muted' : 'text-fg',
-                )}
-              >
-                {item.title}
-              </span>
-              <span className="shrink-0 text-caption text-muted">
-                {t(
-                  isStepPaused(item.status, running)
-                    ? 'plan.step.paused'
-                    : `plan.step.${item.status}`,
-                )}
-              </span>
-            </li>
-          ))}
-        </ol>
-      )}
-    </section>
-  )
 }
 
 /** 计划进度：沿用计划标题与步骤，内部与通用进度卡一致。 */
@@ -505,32 +350,15 @@ export function PlanDetails({
       <section>
         <h4 className={label}>{t('plan.steps')}</h4>
         <ol className="mt-2 flex flex-col gap-2.5">
-          {rows.map((step) => {
-            return (
-              <li key={step.itemId} className="flex items-start gap-2.5 text-ui">
-                <span className="mt-[3px] flex">
-                  <StepIcon status={step.status} running={running} />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className={cn(step.status === 'done' ? 'text-fg2' : 'text-fg')}>
-                    {step.title}
-                  </p>
-                  {step.note && (
-                    <p className="mt-1 text-note text-muted">
-                      {t('plan.note', { note: step.note })}
-                    </p>
-                  )}
-                </div>
-                <span className="mt-px shrink-0 text-caption text-muted">
-                  {t(
-                    isStepPaused(step.status, running)
-                      ? 'plan.step.paused'
-                      : `plan.step.${step.status}`,
-                  )}
-                </span>
-              </li>
-            )
-          })}
+          {rows.map((step) => (
+            <StepRow
+              key={step.itemId}
+              status={step.status}
+              title={step.title}
+              {...(step.note !== undefined ? { note: step.note } : {})}
+              {...(running !== undefined ? { running } : {})}
+            />
+          ))}
         </ol>
       </section>
       <section>

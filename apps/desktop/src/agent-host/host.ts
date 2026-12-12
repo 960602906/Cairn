@@ -121,6 +121,7 @@ import {
   type ShellPreference,
   type SkillCatalogEntry,
   TASK_BRIEF_CONTEXT_MAX_CHARS,
+  type TeamPattern,
   sandboxExecution,
 } from '@cairn/protocol'
 import { SKILL_PIN_MAX_CHARS } from '@cairn/skills'
@@ -1115,6 +1116,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       parentCheckpoints: ToolCheckpoints,
       parentWorkspacePath: string,
       parentGitDir?: string,
+      teamPattern?: TeamPattern,
     ): Promise<void> {
       const maxDepth = Math.min(chain.maxDepth ?? policy.maxDepth, policy.maxDepth)
       if (!policy.enabled || policy.allowedAgents.length === 0 || chain.depth + 1 > maxDepth) {
@@ -1126,8 +1128,11 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       const readOnlyTargets = targets.filter(
         (item) => !('permissions' in item) || item.permissions === 'read-only',
       )
-      const loopSpec = reviewLoopToolSpec(readOnlyTargets)
-      const pipelineSpec = runPipelineToolSpec(readOnlyTargets)
+      // 审查循环与流水线只在对应团队模板里暴露（M11-07）；普通会话只有 delegate。
+      const loopSpec =
+        teamPattern === 'review-loop' ? reviewLoopToolSpec(readOnlyTargets) : undefined
+      const pipelineSpec =
+        teamPattern === 'pipeline' ? runPipelineToolSpec(readOnlyTargets) : undefined
       let session: DelegationSession | undefined
       const delegationSession = (parent: AgentRunHandle): DelegationSession =>
         (session ??= new DelegationSession({ policy, parent, chain }))
@@ -1362,191 +1367,200 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
         },
       })
 
-      if (!loopSpec) return
-      target.register({
-        name: loopSpec.name,
-        description: loopSpec.description,
-        inputSchema: loopSpec.inputSchema as JsonSchema,
-        category: 'delegate',
-        source: { kind: 'builtin' },
-        trust: 'builtin',
-        // 每轮串行执行，父运行在等子运行时不会再并发发起下一轮。
-        parallel: false,
-        async execute(raw) {
-          const parsed = ReviewLoopInput.safeParse(raw)
-          if (!parsed.success) throw invalidInput('review_loop', parsed.error)
-          const input = parsed.data
-          const parent = handleRef.current
-          if (!parent) {
-            throw new ToolError(ToolErrorCode.ExecutionFailed, 'Delegation is not ready yet.')
-          }
-          if (input.maker === input.checker) {
-            throw new ToolError(
-              'review.same_agent',
-              'The maker and checker must be different agents.',
-            )
-          }
-          for (const agentId of [input.maker, input.checker]) {
-            if (!policy.allowedAgents.includes(agentId)) {
-              throw new ToolError(DelegationErrorCode.AgentNotAllowed, agentId, { agent: agentId })
+      if (loopSpec) {
+        target.register({
+          name: loopSpec.name,
+          description: loopSpec.description,
+          inputSchema: loopSpec.inputSchema as JsonSchema,
+          category: 'delegate',
+          source: { kind: 'builtin' },
+          trust: 'builtin',
+          // 每轮串行执行，父运行在等子运行时不会再并发发起下一轮。
+          parallel: false,
+          async execute(raw) {
+            const parsed = ReviewLoopInput.safeParse(raw)
+            if (!parsed.success) throw invalidInput('review_loop', parsed.error)
+            const input = parsed.data
+            const parent = handleRef.current
+            if (!parent) {
+              throw new ToolError(ToolErrorCode.ExecutionFailed, 'Delegation is not ready yet.')
             }
-          }
-          const makerTarget = await resolveDelegationTarget(input.maker)
-          const checkerTarget = await resolveDelegationTarget(input.checker)
-          for (const [role, resolved] of [
-            ['maker', makerTarget],
-            ['checker', checkerTarget],
-          ] as const) {
-            if (resolved.definition.permissions !== 'read-only') {
+            if (input.maker === input.checker) {
               throw new ToolError(
-                'review.read_only_required',
-                `The ${role} agent must be read-only: ${resolved.definition.id}`,
-                { agent: resolved.definition.id, role },
+                'review.same_agent',
+                'The maker and checker must be different agents.',
               )
             }
-          }
-
-          const owner = delegationSession(parent)
-          // 每轮两个子运行；按本轮剩余名额收缩轮次，避免中途被每轮上限截断。
-          const roundsLeft = Math.floor((policy.maxChildrenPerTurn - owner.childrenThisTurn) / 2)
-          if (roundsLeft < 1) {
-            throw new ToolError(
-              DelegationErrorCode.ChildrenPerTurnExceeded,
-              DelegationErrorCode.ChildrenPerTurnExceeded,
-              {
-                children: owner.childrenThisTurn,
-                maxChildrenPerTurn: policy.maxChildrenPerTurn,
-              },
-            )
-          }
-          const maxRounds = Math.min(input.maxRounds ?? REVIEW_LOOP_DEFAULT_MAX_ROUNDS, roundsLeft)
-
-          const contextWith = (...parts: (string | undefined)[]): string | undefined => {
-            const text = parts.filter((part): part is string => !!part).join('\n\n')
-            return text === '' ? undefined : text.slice(0, TASK_BRIEF_CONTEXT_MAX_CHARS)
-          }
-          const reviewId = options.createId()
-          let emittedRounds = 0
-          const result = await (async () => {
-            try {
-              return await runReviewLoop({
-                maxRounds,
-                runMaker: async ({ round, feedback }) => {
-                  const briefContext = contextWith(
-                    input.context,
-                    feedback === undefined
-                      ? undefined
-                      : `Reviewer feedback from the previous round:\n${feedback}`,
-                  )
-                  const child = await runDelegatedChild(
-                    parent,
-                    owner,
-                    {
-                      agent: input.maker,
-                      task: `Round ${round} draft: ${input.goal}`.slice(0, DELEGATE_TASK_MAX_CHARS),
-                      brief: {
-                        goal: input.goal,
-                        deliverable:
-                          input.deliverable ?? 'A complete result that satisfies the goal.',
-                        ...(briefContext === undefined ? {} : { context: briefContext }),
-                        ...(input.files === undefined ? {} : { files: [...input.files] }),
-                      },
-                    },
-                    makerTarget,
-                  )
-                  return {
-                    status: child.status,
-                    summary: child.summary,
-                    runId: child.childRunId,
-                  }
-                },
-                runChecker: async ({ round, makerSummary }) => {
-                  const briefContext = contextWith(
-                    input.context,
-                    `Maker result for round ${round}:\n${makerSummary}`,
-                  )
-                  const child = await runDelegatedChild(
-                    parent,
-                    owner,
-                    {
-                      agent: input.checker,
-                      task: `Round ${round} review: ${input.goal}`.slice(
-                        0,
-                        DELEGATE_TASK_MAX_CHARS,
-                      ),
-                      brief: {
-                        goal: `Review whether the maker result satisfies this goal:\n${input.goal}`,
-                        deliverable: 'Return the verdict object described in the system prompt.',
-                        outputSchema: { ...REVIEW_VERDICT_SCHEMA },
-                        ...(briefContext === undefined ? {} : { context: briefContext }),
-                        ...(input.files === undefined ? {} : { files: [...input.files] }),
-                      },
-                    },
-                    checkerTarget,
-                  )
-                  const output = child.output as
-                    { readonly verdict?: unknown; readonly feedback?: unknown } | undefined
-                  const feedback =
-                    typeof output?.feedback === 'string'
-                      ? output.feedback.slice(0, DELEGATE_SUMMARY_MAX_CHARS)
-                      : undefined
-                  return {
-                    status: child.status,
-                    summary: child.summary,
-                    runId: child.childRunId,
-                    verdict: output?.verdict === 'pass' ? ('pass' as const) : ('revise' as const),
-                    ...(feedback === undefined ? {} : { feedback }),
-                  }
-                },
-                onRound: (roundResult) => {
-                  emittedRounds += 1
-                  parent.emitEvent('team.review.round', {
-                    reviewId,
-                    round: roundResult.round,
-                    makerRunId: roundResult.makerRunId,
-                    checkerRunId: roundResult.checkerRunId,
-                    verdict: roundResult.verdict,
-                    ...(roundResult.feedback === undefined
-                      ? {}
-                      : { feedback: roundResult.feedback }),
-                  })
-                },
-              })
-            } catch (error) {
-              // 循环被硬错误打断（校验、预算、主进程失败）：留下可展示的结局再抛给模型。
-              parent.emitEvent('team.review.completed', {
-                reviewId,
-                status: 'failed',
-                rounds: emittedRounds,
-                summary:
-                  error instanceof Error ? error.message.slice(0, 4_000) : 'Review loop failed.',
-              })
-              throw error
+            for (const agentId of [input.maker, input.checker]) {
+              if (!policy.allowedAgents.includes(agentId)) {
+                throw new ToolError(DelegationErrorCode.AgentNotAllowed, agentId, {
+                  agent: agentId,
+                })
+              }
             }
-          })()
+            const makerTarget = await resolveDelegationTarget(input.maker)
+            const checkerTarget = await resolveDelegationTarget(input.checker)
+            for (const [role, resolved] of [
+              ['maker', makerTarget],
+              ['checker', checkerTarget],
+            ] as const) {
+              if (resolved.definition.permissions !== 'read-only') {
+                throw new ToolError(
+                  'review.read_only_required',
+                  `The ${role} agent must be read-only: ${resolved.definition.id}`,
+                  { agent: resolved.definition.id, role },
+                )
+              }
+            }
 
-          parent.emitEvent('team.review.completed', {
-            reviewId,
-            status: result.outcome,
-            rounds: result.rounds.length,
-            ...(result.summary === ''
-              ? {}
-              : { summary: result.summary.slice(0, DELEGATE_SUMMARY_MAX_CHARS) }),
-          })
-          return {
-            content: [
-              {
-                type: 'text',
-                text: JSON.stringify({
-                  status: result.outcome,
-                  rounds: result.rounds.length,
-                  summary: result.summary,
-                }),
-              },
-            ],
-          }
-        },
-      })
+            const owner = delegationSession(parent)
+            // 每轮两个子运行；按本轮剩余名额收缩轮次，避免中途被每轮上限截断。
+            const roundsLeft = Math.floor((policy.maxChildrenPerTurn - owner.childrenThisTurn) / 2)
+            if (roundsLeft < 1) {
+              throw new ToolError(
+                DelegationErrorCode.ChildrenPerTurnExceeded,
+                DelegationErrorCode.ChildrenPerTurnExceeded,
+                {
+                  children: owner.childrenThisTurn,
+                  maxChildrenPerTurn: policy.maxChildrenPerTurn,
+                },
+              )
+            }
+            const maxRounds = Math.min(
+              input.maxRounds ?? REVIEW_LOOP_DEFAULT_MAX_ROUNDS,
+              roundsLeft,
+            )
+
+            const contextWith = (...parts: (string | undefined)[]): string | undefined => {
+              const text = parts.filter((part): part is string => !!part).join('\n\n')
+              return text === '' ? undefined : text.slice(0, TASK_BRIEF_CONTEXT_MAX_CHARS)
+            }
+            const reviewId = options.createId()
+            let emittedRounds = 0
+            const result = await (async () => {
+              try {
+                return await runReviewLoop({
+                  maxRounds,
+                  runMaker: async ({ round, feedback }) => {
+                    const briefContext = contextWith(
+                      input.context,
+                      feedback === undefined
+                        ? undefined
+                        : `Reviewer feedback from the previous round:\n${feedback}`,
+                    )
+                    const child = await runDelegatedChild(
+                      parent,
+                      owner,
+                      {
+                        agent: input.maker,
+                        task: `Round ${round} draft: ${input.goal}`.slice(
+                          0,
+                          DELEGATE_TASK_MAX_CHARS,
+                        ),
+                        brief: {
+                          goal: input.goal,
+                          deliverable:
+                            input.deliverable ?? 'A complete result that satisfies the goal.',
+                          ...(briefContext === undefined ? {} : { context: briefContext }),
+                          ...(input.files === undefined ? {} : { files: [...input.files] }),
+                        },
+                      },
+                      makerTarget,
+                    )
+                    return {
+                      status: child.status,
+                      summary: child.summary,
+                      runId: child.childRunId,
+                    }
+                  },
+                  runChecker: async ({ round, makerSummary }) => {
+                    const briefContext = contextWith(
+                      input.context,
+                      `Maker result for round ${round}:\n${makerSummary}`,
+                    )
+                    const child = await runDelegatedChild(
+                      parent,
+                      owner,
+                      {
+                        agent: input.checker,
+                        task: `Round ${round} review: ${input.goal}`.slice(
+                          0,
+                          DELEGATE_TASK_MAX_CHARS,
+                        ),
+                        brief: {
+                          goal: `Review whether the maker result satisfies this goal:\n${input.goal}`,
+                          deliverable: 'Return the verdict object described in the system prompt.',
+                          outputSchema: { ...REVIEW_VERDICT_SCHEMA },
+                          ...(briefContext === undefined ? {} : { context: briefContext }),
+                          ...(input.files === undefined ? {} : { files: [...input.files] }),
+                        },
+                      },
+                      checkerTarget,
+                    )
+                    const output = child.output as
+                      { readonly verdict?: unknown; readonly feedback?: unknown } | undefined
+                    const feedback =
+                      typeof output?.feedback === 'string'
+                        ? output.feedback.slice(0, DELEGATE_SUMMARY_MAX_CHARS)
+                        : undefined
+                    return {
+                      status: child.status,
+                      summary: child.summary,
+                      runId: child.childRunId,
+                      verdict: output?.verdict === 'pass' ? ('pass' as const) : ('revise' as const),
+                      ...(feedback === undefined ? {} : { feedback }),
+                    }
+                  },
+                  onRound: (roundResult) => {
+                    emittedRounds += 1
+                    parent.emitEvent('team.review.round', {
+                      reviewId,
+                      round: roundResult.round,
+                      makerRunId: roundResult.makerRunId,
+                      checkerRunId: roundResult.checkerRunId,
+                      verdict: roundResult.verdict,
+                      ...(roundResult.feedback === undefined
+                        ? {}
+                        : { feedback: roundResult.feedback }),
+                    })
+                  },
+                })
+              } catch (error) {
+                // 循环被硬错误打断（校验、预算、主进程失败）：留下可展示的结局再抛给模型。
+                parent.emitEvent('team.review.completed', {
+                  reviewId,
+                  status: 'failed',
+                  rounds: emittedRounds,
+                  summary:
+                    error instanceof Error ? error.message.slice(0, 4_000) : 'Review loop failed.',
+                })
+                throw error
+              }
+            })()
+
+            parent.emitEvent('team.review.completed', {
+              reviewId,
+              status: result.outcome,
+              rounds: result.rounds.length,
+              ...(result.summary === ''
+                ? {}
+                : { summary: result.summary.slice(0, DELEGATE_SUMMARY_MAX_CHARS) }),
+            })
+            return {
+              content: [
+                {
+                  type: 'text',
+                  text: JSON.stringify({
+                    status: result.outcome,
+                    rounds: result.rounds.length,
+                    summary: result.summary,
+                  }),
+                },
+              ],
+            }
+          },
+        })
+      }
 
       if (!pipelineSpec) return
       target.register({
@@ -1722,6 +1736,8 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       init.runId,
       checkpoints,
       init.workspacePath,
+      undefined,
+      init.teamPattern,
     )
 
     /** 真正交给模型的内置 / MCP 工具（计划工具在 `prepareTurn` 里按模式加回）。 */

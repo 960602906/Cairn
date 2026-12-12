@@ -5,6 +5,15 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 右侧工作台的「终端」与「后台」合并为一个「运行」标签：标签内用分段控件切换用户终端与受管后台命令，终端在切换后保持挂载；工作台首页的入口同步合并。
+  The Terminal and Background tabs in the workspace panel are now a single Run tab with a segmented control for the user terminal and managed background commands; the terminal stays mounted when switching, and the workspace home entry is merged.
+- 审查循环与流水线工具只在对应团队模板的会话里提供：普通会话只注册通用 `delegate`，团队选择器不再显示协作模式标记；两者仍保留为独立能力，不统一为阶段图。
+  Review-loop and pipeline tools are now offered only in sessions using the matching team template: ordinary sessions register only the generic `delegate`, and the team picker no longer shows the collaboration-pattern label. Both remain separate capabilities and are not collapsed into a stage graph.
+- 计划、任务列表与目标共用同一套步骤行与右侧进度面板外壳（机制不合并）；移除无引用的运行时间线组件，并清理 ADR-0022 的文档残留。
+  Plans, task lists and goals now share the same step rows and right-side progress-panel shell (the mechanisms stay separate); the unused run-timeline component was removed and the remaining ADR-0022 documentation was cleaned up.
+
 ### Fixed
 
 - 修复 2000 轮长会话打开约需 22 秒的问题：产物列表不再每次全量归约事件，订阅对已追平的客户端只回快照元数据，对话导航条长会话只挂载少量刻度；首屏、订阅耗时与整页 DOM 节点均达到 M11-02 门槛。
