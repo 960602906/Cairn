@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-12
+
 ### Changed
 
 - 右侧工作台的「终端」与「后台」合并为一个「运行」标签：标签内用分段控件切换用户终端与受管后台命令，终端在切换后保持挂载；工作台首页的入口同步合并。
@@ -16,6 +18,10 @@
 
 ### Fixed
 
+- 修复从 0.2.0 之前升级后，本地 Agent 或团队模板仍保存已移除的委派预算字段时，首页启动报错 `rpc.internal`、无法加载列表的问题：读取时先剥离旧字段再校验。
+  Fixed `rpc.internal` on home-screen startup after upgrading from before 0.2.0 when locally stored agent or team rows still contained the removed delegation budget field: legacy fields are stripped before strict validation so lists load again.
+- 修复委派子运行的助手输出偶发混入主会话对话流的问题：在 `run.created` 进入投影前即按子运行过滤，流式增量也不再出现在主会话底部。
+  Fixed delegated child assistant output occasionally rendering in the parent conversation stream: child runs are filtered even before `run.created` lands in the projection, and live deltas no longer appear in the parent session tail.
 - 修复 2000 轮长会话打开约需 22 秒的问题：产物列表不再每次全量归约事件，订阅对已追平的客户端只回快照元数据，对话导航条长会话只挂载少量刻度；首屏、订阅耗时与整页 DOM 节点均达到 M11-02 门槛。
   Fixed 2,000-turn sessions taking ~22 s to open: artifact listing no longer fully reduces the event log on every call, subscribe returns only snapshot metadata when the client is already current, and the turn rail mounts a bounded number of ticks; first-screen time, subscribe latency and total DOM nodes now meet the M11-02 targets.
 - 会话列表不再为每个会话单独查询并解析事件正文：改为一次批量读取列表头，并用 SQL `json_extract` 只取状态/团队等轻量字段；500 会话夹具上列表耗时从约 90～281 ms 降到约 56 ms。
@@ -1237,7 +1243,8 @@ Beta 版本。Windows x64、macOS arm64/x64 与 Linux x64 的发布产物需通�
 - 单实例锁在打开数据库之前获取，避免两个实例同时写入。
 - 诊断包导出前统一脱敏用户目录、API Key 与令牌。
 
-[Unreleased]: https://github.com/960602906/Cairn/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/960602906/Cairn/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/960602906/Cairn/releases/tag/v0.2.1
 [0.2.0]: https://github.com/960602906/Cairn/releases/tag/v0.2.0
 [0.1.18]: https://github.com/960602906/Cairn/releases/tag/v0.1.18
 [0.1.17]: https://github.com/960602906/Cairn/releases/tag/v0.1.17
