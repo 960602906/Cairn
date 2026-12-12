@@ -814,7 +814,7 @@ Cairn/
 > [M10 计划](plan/m10.md)。三层范围仍由 ADR-0019 约束。
 
 > M11 状态（2026-12-12）：0.2.0 已发布（`v0.2.0` tag + GitHub Release，三平台产物）；M11-01～M11-08 主体已合入，M11-02 §3 长会话指标已达标（见基线 §6），M11-07 所有者决定已逐条批准并执行（统一进度展示层、合并「运行」标签、按团队模板注册审查循环 / 流水线、清理孤儿组件与文档残留），M11-06 豁免清单已降至 3 条
->（`session-manager`、`host`、`startup`），`check:file-size` 验收满足计划门槛。M11-09 收尾：大库 0.1.x → 0.2.0 升级冒烟已完成（`storage-upgrade-smoke.test.ts`）；打包验收中 `smoke:installed` 仅 Windows、已由 0.2.0 release workflow 覆盖，`smoke:packaged` 三平台 CI，`e2e:packaged` 已纳入三平台 CI；`session-list.large` 门禁已在 Linux 收紧到 100 ms，macOS / Windows 暂按 200 / 210 ms（CI 实测 149.2 / 195.7 ms，后续优化，见基线 §7）。见
+>（`session-manager`、`host`、`startup`），`check:file-size` 验收满足计划门槛。**M11-09 已完成，M11-01～M11-09 全部收尾**：大库 0.1.x → 0.2.0 升级冒烟已完成（`storage-upgrade-smoke.test.ts`）；`smoke:installed` 仅 Windows、已由 0.2.0 release workflow 覆盖，`smoke:packaged` 与 `e2e:packaged` 三平台 CI；`session-list.large` 门禁已在 Linux 收紧到 100 ms，macOS / Windows 暂按 200 / 210 ms（CI 实测 149.2 / 195.7 ms，后续优化，见基线 §7）。macOS Developer ID 签名/公证按所有者无证书决策继续 ad-hoc。见
 > [M11 计划](plan/m11.md)、[性能基线](plan/m11-baseline.md) §6/§7、[收尾状态](plan/m11-06-m11-09-status.md)。
 
 ---
