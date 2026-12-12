@@ -73,7 +73,7 @@ import {
 import type { SessionRecord, Storage } from '@cairn/storage'
 import { latestBrief } from './brief.js'
 import type { SessionEventService } from './event-service.js'
-import { readSessionListHead, readSessionRunStates } from './session-manager-list-head.js'
+import { readSessionListHeads, readSessionRunStates } from './session-manager-list-head.js'
 import { publishPendingTaskItemsAfterRootInterrupt } from './session-manager-task-list-pause.js'
 import { createSessionViewSnapshotCache } from './session-view-snapshot-cache.js'
 import type { HostHandle, HostInit, HostSupervisor } from './host-supervisor.js'
@@ -1416,27 +1416,33 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     list({ includeArchived }) {
       // P1-4：列表用轻量头部（标题/时间来自会话记录，状态来自定向事件读取），
       // 不构建完整 `SessionView`，避免启动与首屏重放全部历史。
-      const sessions = storage.sessions
-        .list(includeArchived ? { includeArchived } : {})
-        .map((s) => {
-          const head = readSessionListHead(events, s.sessionId, s.archived)
-          const status =
-            waiting.has(s.sessionId) || (slots.has(s.sessionId) && !slots.get(s.sessionId)?.handle)
-              ? ('running' as const)
-              : sessionHeadStatus(head)
-          return {
-            sessionId: s.sessionId,
-            title: s.title,
-            projectPath: s.projectPath,
-            status,
-            kind: s.kind,
-            createdAt: s.createdAt,
-            updatedAt: s.updatedAt,
-            ...(s.model ? { model: s.model } : {}),
-            ...(s.pinned ? { pinned: true } : {}),
-            ...(head.team ? { team: head.team } : {}),
-          }
-        })
+      const records = storage.sessions.list(includeArchived ? { includeArchived } : {})
+      const heads = readSessionListHeads(
+        events,
+        records.map((session) => ({
+          sessionId: session.sessionId,
+          archived: session.archived,
+        })),
+      )
+      const sessions = records.map((s) => {
+        const head = heads.get(s.sessionId)!
+        const status =
+          waiting.has(s.sessionId) || (slots.has(s.sessionId) && !slots.get(s.sessionId)?.handle)
+            ? ('running' as const)
+            : sessionHeadStatus(head)
+        return {
+          sessionId: s.sessionId,
+          title: s.title,
+          projectPath: s.projectPath,
+          status,
+          kind: s.kind,
+          createdAt: s.createdAt,
+          updatedAt: s.updatedAt,
+          ...(s.model ? { model: s.model } : {}),
+          ...(s.pinned ? { pinned: true } : {}),
+          ...(head.team ? { team: head.team } : {}),
+        }
+      })
       return { sessions }
     },
 

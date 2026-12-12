@@ -504,19 +504,22 @@ describe('create and list', () => {
     expect(manager.list({}).sessions).toMatchObject([{ sessionId }])
   })
 
-  it('list 用定向事件读取，不重放完整事件流（P1-4）', () => {
+  it('list 用批量轻量读取，不重放完整事件流（P1-4/M11-09）', () => {
     const { manager } = setup(fakeSupervisor().supervisor)
     const { sessionId } = manager.create({ projectPath: '/work', title: 'Demo' })
     startTurn(sessionId, 'r1', 't1')
     hostEmits(sessionId, 'r1', ['run.state.changed', { from: 'thinking', to: 'aborting' }])
     const readAfter = vi.spyOn(storage.events, 'readAfter')
     const readTypes = vi.spyOn(storage.events, 'readTypes')
+    const readHeads = vi.spyOn(storage.events, 'readSessionListHeads')
     const { sessions } = manager.list({})
     expect(sessions).toMatchObject([{ sessionId, status: 'running' }])
     expect(readAfter).not.toHaveBeenCalled()
-    expect(readTypes).toHaveBeenCalledTimes(1)
+    expect(readTypes).not.toHaveBeenCalled()
+    expect(readHeads).toHaveBeenCalledTimes(1)
     readAfter.mockRestore()
     readTypes.mockRestore()
+    readHeads.mockRestore()
   })
 })
 

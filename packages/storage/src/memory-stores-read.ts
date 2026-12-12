@@ -1,6 +1,6 @@
 /** 内存存储：项目/会话之外的只读与事件仓储（M11-06 从 memory.ts 拆出）。 */
 import { isLiveEventType, type FileChangeStatus } from '@cairn/protocol'
-import type { FileChangeRecord, McpServerRecord } from './types.js'
+import type { FileChangeRecord, McpServerRecord, SessionListHeadEvent } from './types.js'
 import { mcpToolKey, prefKey, type MemoryDeps } from './memory-state.js'
 import { StorageError, StorageErrorCode, type Storage } from './types.js'
 
@@ -64,6 +64,38 @@ export function createEventsStore(deps: MemoryDeps): Storage['events'] {
       const list = deps.live().events.get(sessionId) ?? []
       const found = list.filter((e) => types.includes(e.type))
       return (limit === undefined ? found : found.slice(0, Math.max(0, limit))).map(deps.copy)
+    },
+    readTypesForSessions(sessionIds, types) {
+      const ids = new Set(sessionIds)
+      return [...deps.live().events.values()]
+        .flat()
+        .filter((event) => ids.has(event.sessionId) && types.includes(event.type))
+        .sort((a, b) => a.sessionId.localeCompare(b.sessionId, 'en') || a.seq - b.seq)
+        .map(deps.copy)
+    },
+    readSessionListHeads(sessionIds, types) {
+      const ids = new Set(sessionIds)
+      return [...deps.live().events.values()]
+        .flat()
+        .filter((event) => ids.has(event.sessionId) && types.includes(event.type))
+        .sort((a, b) => a.sessionId.localeCompare(b.sessionId, 'en') || a.seq - b.seq)
+        .map((event) => {
+          const payload = event.payload as {
+            team?: SessionListHeadEvent['team']
+            to?: SessionListHeadEvent['to']
+          }
+          const team = payload.team ?? undefined
+          const to = payload.to ?? undefined
+          return {
+            sessionId: event.sessionId,
+            seq: event.seq,
+            type: event.type,
+            runId: event.runId,
+            ...(event.parentRunId === undefined ? {} : { parentRunId: event.parentRunId }),
+            ...(team === undefined ? {} : { team }),
+            ...(to === undefined ? {} : { to }),
+          }
+        })
     },
     readTurn(sessionId, completedSeq) {
       const list = deps.live().events.get(sessionId) ?? []

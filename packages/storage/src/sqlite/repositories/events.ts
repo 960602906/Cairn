@@ -4,8 +4,19 @@
  * 从 `storage.ts` 原样搬出；`append` 的事务与按会话合并 FTS 正文的写法（M11-01）不变。
  */
 import type Database from 'better-sqlite3'
-import { isLiveEventType, type ContentPart, type PersistedEvent } from '@cairn/protocol'
-import { StorageError, StorageErrorCode, type Storage } from '../../types.js'
+import {
+  isLiveEventType,
+  type ContentPart,
+  type PersistedEvent,
+  type RunState,
+  type SessionTeamBinding,
+} from '@cairn/protocol'
+import {
+  StorageError,
+  StorageErrorCode,
+  type SessionListHeadEvent,
+  type Storage,
+} from '../../types.js'
 import { contentText, searchableText } from '../../search.js'
 import type { SqliteContext } from './context.js'
 import { toEvent, type EventRow } from './row-mappers.js'
@@ -14,6 +25,21 @@ export interface EventsStoreResult {
   readonly events: Storage['events']
   /** 旧数据库首次打开时回填搜索正文；之后由 `append` 增量维护。返回门面之前调用一次。 */
   readonly backfillSearch: () => void
+}
+
+interface HeadRow {
+  session_id: string
+  seq: number
+  type: string
+  run_id: string
+  parent_run_id: string | null
+  team: string | null
+  to_state: string | null
+}
+
+function parseHeadTeam(value: string): SessionTeamBinding | undefined {
+  const parsed: unknown = JSON.parse(value)
+  return typeof parsed === 'object' && parsed !== null ? (parsed as SessionTeamBinding) : undefined
 }
 
 /** 事件读写（公开签名见 `Storage`）。 */
@@ -160,6 +186,54 @@ export function createEventsStore({
     return stmt
   }
 
+  const readTypesForSessionsStatements = new Map<
+    string,
+    Database.Statement<[...(string | number)[]], EventRow>
+  >()
+
+  const readTypesForSessionsStatement = (sessionCount: number, typeCount: number) => {
+    const key = `${sessionCount}:${typeCount}`
+    let stmt = readTypesForSessionsStatements.get(key)
+    if (!stmt) {
+      const placeholders = (count: number) => Array.from({ length: count }, () => '?').join(', ')
+      stmt = db.prepare<[...(string | number)[]], EventRow>(
+        `SELECT * FROM events INDEXED BY events_by_session_type
+         WHERE session_id IN (${placeholders(sessionCount)})
+           AND type IN (${placeholders(typeCount)})
+         ORDER BY session_id, seq`,
+      )
+      readTypesForSessionsStatements.set(key, stmt)
+    }
+    return stmt
+  }
+
+  const readSessionListHeadsStatements = new Map<
+    string,
+    Database.Statement<[...(string | number)[]], HeadRow>
+  >()
+
+  const readSessionListHeadsStatement = (sessionCount: number, typeCount: number) => {
+    const key = `${sessionCount}:${typeCount}`
+    let stmt = readSessionListHeadsStatements.get(key)
+    if (!stmt) {
+      const placeholders = (count: number) => Array.from({ length: count }, () => '?').join(', ')
+      // 旧库可能有半写入/迁移遗漏的坏 payload；旧逐会话路径会跳过该事件，
+      // 这里用 json_valid 保持同样行为，避免一条坏记录让整个列表抛错。
+      stmt = db.prepare<[...(string | number)[]], HeadRow>(
+        `SELECT session_id, seq, type, run_id, parent_run_id,
+                json_extract(payload, '$.team') AS team,
+                json_extract(payload, '$.to') AS to_state
+         FROM events INDEXED BY events_by_session_type
+         WHERE session_id IN (${placeholders(sessionCount)})
+           AND type IN (${placeholders(typeCount)})
+           AND json_valid(payload) = 1
+         ORDER BY session_id, seq`,
+      )
+      readSessionListHeadsStatements.set(key, stmt)
+    }
+    return stmt
+  }
+
   const toPersistedEvents = (rows: readonly EventRow[]): PersistedEvent[] =>
     rows.flatMap((row) => {
       const event = toEvent(row, (problem) => onInvalidEvent?.(row.session_id, row.seq, problem))
@@ -178,6 +252,48 @@ export function createEventsStore({
         if (types.length === 0 || (limit !== undefined && limit <= 0)) return []
         const max = limit === undefined ? -1 : limit
         return toPersistedEvents(readTypesStatement(types.length).all(sessionId, ...types, max))
+      },
+      readTypesForSessions(sessionIds, types) {
+        if (sessionIds.length === 0 || types.length === 0) return []
+        const result: PersistedEvent[] = []
+        // SQLite 默认变量上限约 999；分批避免会话数增长后超限。
+        const CHUNK = 400
+        for (let offset = 0; offset < sessionIds.length; offset += CHUNK) {
+          const chunk = sessionIds.slice(offset, offset + CHUNK)
+          const rows = readTypesForSessionsStatement(chunk.length, types.length).all(
+            ...chunk,
+            ...types,
+          )
+          result.push(...toPersistedEvents(rows))
+        }
+        return result
+      },
+      readSessionListHeads(sessionIds, types) {
+        if (sessionIds.length === 0 || types.length === 0) return []
+        const result: SessionListHeadEvent[] = []
+        const CHUNK = 400
+        for (let offset = 0; offset < sessionIds.length; offset += CHUNK) {
+          const chunk = sessionIds.slice(offset, offset + CHUNK)
+          const rows = readSessionListHeadsStatement(chunk.length, types.length).all(
+            ...chunk,
+            ...types,
+          )
+          result.push(
+            ...rows.map((row) => {
+              const team = row.team === null ? undefined : parseHeadTeam(row.team)
+              return {
+                sessionId: row.session_id,
+                seq: row.seq,
+                type: row.type,
+                runId: row.run_id,
+                ...(row.parent_run_id === null ? {} : { parentRunId: row.parent_run_id }),
+                ...(team === undefined ? {} : { team }),
+                ...(row.to_state === null ? {} : { to: row.to_state as RunState }),
+              }
+            }),
+          )
+        }
+        return result
       },
       readTurn: (sessionId, completedSeq) =>
         toPersistedEvents(q.readTurn.all(sessionId, completedSeq, sessionId, completedSeq)),

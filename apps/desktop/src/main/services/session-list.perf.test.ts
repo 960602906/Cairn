@@ -56,6 +56,9 @@ describe.runIf(process.env['CAIRN_PERF'] === '1')('session list performance', ()
         },
       })
 
+      // 预热：首次 list 会准备语句并填充 SQLite 缓存，不计入样本。
+      expect(manager.list({}).sessions.length).toBe(500)
+
       const runs: number[] = []
       for (let run = 0; run < RUNS; run++) {
         const startedAt = performance.now()
