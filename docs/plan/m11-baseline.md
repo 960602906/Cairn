@@ -104,4 +104,6 @@ CAIRN_PERF=1 pnpm test:perf
 
 同一轮 `CAIRN_PERF=1 pnpm test:perf` 复跑：`session.list` 中位数 **90.3 ms**（此前 §5 记录 281.7 ms，机器波动），§3 ≤ 100 ms 达标；其余 4 项基线 ×1.5 门禁均通过。
 
-结论：**M11-02 的 §3 长会话指标全部达标**；`test:perf` 门禁仍按基线 ×1.5（见 M11-01），未在本轮收紧到 §3 全部指标。
+空闲内存：新增 `apps/desktop/e2e/idle-memory.spec.ts`，用 `app.getAppMetrics()` 采样渲染进程（Electron 里为 `Tab`）working set。本机 `CAIRN_IDLE_MEMORY_SECONDS=580`（约 9.7 分钟，工具超时限制）实测 125.8 MB → 42.9 MB，增长 **-82.9 MB**（GC 回收），§3 ≤ 20 MB 达标。
+
+结论：**M11-02 的 §3 长会话指标全部达标**；`test:perf` 门禁仍按基线 ×1.5（见 M11-01），未在本轮收紧到 §3 全部指标。原因：三平台基线里的 `session-list.large` 分别为 darwin 341.4 / linux 121.2 / win32 215.4 ms，均高于 §3 的 100 ms，直接改成硬门槛会让 CI 因平台差异失败；后续需先做跨平台的列表查询优化。
