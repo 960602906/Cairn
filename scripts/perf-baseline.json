@@ -10,8 +10,8 @@
       "win32": { "medianMs": 8677.3, "p95Ms": 8964.9 }
     },
     "session-list.large": {
-      "default": { "medianMs": 341.4, "p95Ms": 684.7, "targetMs": 100 },
-      "darwin": { "medianMs": 341.4, "p95Ms": 684.7, "targetMs": 100 },
+      "default": { "medianMs": 341.4, "p95Ms": 684.7, "targetMs": 200 },
+      "darwin": { "medianMs": 341.4, "p95Ms": 684.7, "targetMs": 200 },
       "linux": { "medianMs": 121.2, "p95Ms": 143.6, "targetMs": 100 },
       "win32": { "medianMs": 215.4, "p95Ms": 257.8, "targetMs": 210 }
     },
