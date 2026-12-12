@@ -5,7 +5,14 @@
 import type { Page } from '@playwright/test'
 import { startMockModel } from '../scripts/mock-model.js'
 import { expect, test } from './app.js'
-import { createSession, projectDir, runStatus, sendPrompt, setAgentOnSession } from './session.js'
+import {
+  createSession,
+  createTeam,
+  projectDir,
+  runStatus,
+  sendPrompt,
+  setTeamOnSession,
+} from './session.js'
 
 async function request<T>(window: Page, method: string, params: object): Promise<T> {
   const reply = (await window.evaluate(
@@ -142,7 +149,27 @@ test('maker 通过 checker 审查后显示审查循环卡片', async ({ launch, 
     await configureModel(window, mock.baseUrl)
     const project = projectDir(userData)
     await createSession(window, project, '审查会话')
-    await setAgentOnSession(window, '审查会话', { id: lead.agentId, version: lead.version })
+    const team = await createTeam(window, {
+      name: { 'zh-CN': '审查小组', 'en-US': 'Review team' },
+      description: {
+        'zh-CN': 'maker 起草、checker 审查',
+        'en-US': 'Maker drafts, checker reviews',
+      },
+      coordinator: lead.agentId,
+      members: [maker.agentId, checker.agentId],
+      pattern: 'review-loop',
+      reviewLoop: { maker: maker.agentId, checker: checker.agentId, maxRounds: 2 },
+      delegation: {
+        enabled: true,
+        allowedAgents: [maker.agentId, checker.agentId],
+        maxDepth: 1,
+        maxChildrenPerTurn: 6,
+        maxParallel: 2,
+        defaultWorkspace: 'shared',
+        mergeReview: 'user',
+      },
+    })
+    await setTeamOnSession(window, '审查会话', team.teamId)
 
     await sendPrompt(window, '做一次审查')
     const loop = window.getByRole('region', { name: '审查循环' })

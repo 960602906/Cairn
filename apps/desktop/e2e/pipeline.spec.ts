@@ -5,7 +5,14 @@
 import type { Page } from '@playwright/test'
 import { startMockModel } from '../scripts/mock-model.js'
 import { expect, test } from './app.js'
-import { createSession, projectDir, runStatus, sendPrompt, setAgentOnSession } from './session.js'
+import {
+  createSession,
+  createTeam,
+  projectDir,
+  runStatus,
+  sendPrompt,
+  setTeamOnSession,
+} from './session.js'
 
 async function request<T>(window: Page, method: string, params: object): Promise<T> {
   const reply = (await window.evaluate(
@@ -145,7 +152,28 @@ test('阶段失败后跳过依赖它的阶段，已完成结果保留', async ({
     await configureModel(window, mock.baseUrl)
     const project = projectDir(userData)
     await createSession(window, project, '流水线会话')
-    await setAgentOnSession(window, '流水线会话', { id: lead.agentId, version: lead.version })
+    const team = await createTeam(window, {
+      name: { 'zh-CN': '流水线小组', 'en-US': 'Pipeline team' },
+      description: { 'zh-CN': '固定阶段依次执行', 'en-US': 'Runs fixed stages in order' },
+      coordinator: lead.agentId,
+      members: [builder.agentId, checker.agentId],
+      pattern: 'pipeline',
+      pipeline: [
+        { stage: 'build', agent: builder.agentId },
+        { stage: 'check', agent: checker.agentId, dependsOn: ['build'] },
+        { stage: 'docs', agent: builder.agentId, dependsOn: ['check'] },
+      ],
+      delegation: {
+        enabled: true,
+        allowedAgents: [builder.agentId, checker.agentId],
+        maxDepth: 1,
+        maxChildrenPerTurn: 6,
+        maxParallel: 2,
+        defaultWorkspace: 'shared',
+        mergeReview: 'user',
+      },
+    })
+    await setTeamOnSession(window, '流水线会话', team.teamId)
 
     await sendPrompt(window, '跑一条流水线')
     const pipeline = window.getByRole('region', { name: '流水线', exact: true })

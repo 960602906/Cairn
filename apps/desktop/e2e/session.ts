@@ -260,6 +260,57 @@ export async function setAgentOnSession(
   return result.sessionId
 }
 
+/**
+ * 创建并发布一个团队模板（M11-07 起审查循环 / 流水线只在对应模板的会话里注册）。
+ * 只需要已发布版本，因此直接走 RPC，不必绕开团队编辑器。
+ */
+export async function createTeam(
+  window: Page,
+  definition: Record<string, unknown>,
+): Promise<{ readonly teamId: string; readonly version: number }> {
+  const saved = await rpc<{ teamId: string }>(window, 'team.saveDraft', { definition })
+  const published = await rpc<{ published?: { version: number } }>(window, 'team.publish', {
+    teamId: saved.teamId,
+  })
+  return { teamId: saved.teamId, version: published.published?.version ?? 0 }
+}
+
+/** 给已有会话绑定团队模板（`session.setTeam`）；主控 Agent 由模板决定。 */
+export async function setTeamOnSession(
+  window: Page,
+  title: string,
+  teamId: string,
+): Promise<string> {
+  const result = await window.evaluate(
+    async ([sessionTitle, id]) => {
+      const cairn = (
+        globalThis as unknown as {
+          cairn: {
+            request(
+              method: string,
+              params: object,
+            ): Promise<{ ok: boolean; result?: unknown; error?: unknown }>
+          }
+        }
+      ).cairn
+      const listed = await cairn.request('session.list', {})
+      if (!listed.ok) return { error: listed.error }
+      const sessions = (listed.result as { sessions: { sessionId: string; title: string }[] })
+        .sessions
+      const session = sessions.find((item) => item.title === sessionTitle)
+      if (!session) return { error: 'session not found' }
+      const applied = await cairn.request('session.setTeam', {
+        sessionId: session.sessionId,
+        teamId: id,
+      })
+      return applied.ok ? { sessionId: session.sessionId } : { error: applied.error }
+    },
+    [title, teamId] as const,
+  )
+  if ('error' in result) throw new Error(`session.setTeam: ${JSON.stringify(result.error)}`)
+  return result.sessionId
+}
+
 /** 用 Enter 发送一条输入。 */
 export async function sendPrompt(window: Page, text: string) {
   const input = window.getByLabel('输入消息')
