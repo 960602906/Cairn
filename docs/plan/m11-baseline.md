@@ -102,8 +102,15 @@ CAIRN_PERF=1 pnpm test:perf
 | 消息列 DOM 节点 | ≤ 5000 | **475** | 达标 |
 | 滚动 long task | 单个 ≤100 ms、合计 ≤1 s | **0 / 0** | 达标 |
 
-同一轮 `CAIRN_PERF=1 pnpm test:perf` 复跑：`session.list` 中位数 **90.3 ms**（此前 §5 记录 281.7 ms，机器波动），§3 ≤ 100 ms 达标；其余 4 项基线 ×1.5 门禁均通过。
+同一轮 `CAIRN_PERF=1 pnpm test:perf` 复跑：`session.list` 中位数 **90.3 ms**（此前 §5 记录 281.7 ms，机器波动），§3 ≤ 100 ms 达标；其余 4 项基线 ×1.5 门禁均通过。批量读取优化后的最新数据见 §7。
 
 空闲内存：新增 `apps/desktop/e2e/idle-memory.spec.ts`，用 `app.getAppMetrics()` 采样渲染进程（Electron 里为 `Tab`）working set。本机 `CAIRN_IDLE_MEMORY_SECONDS=580`（约 9.7 分钟，工具超时限制）实测 125.8 MB → 42.9 MB，增长 **-82.9 MB**（GC 回收），§3 ≤ 20 MB 达标。
 
-结论：**M11-02 的 §3 长会话指标全部达标**；`test:perf` 门禁仍按基线 ×1.5（见 M11-01），未在本轮收紧到 §3 全部指标。原因：三平台基线里的 `session-list.large` 分别为 darwin 341.4 / linux 121.2 / win32 215.4 ms，均高于 §3 的 100 ms，直接改成硬门槛会让 CI 因平台差异失败；后续需先做跨平台的列表查询优化。
+结论：**M11-02 的 §3 长会话指标全部达标**；`test:perf` 门禁此前按基线 ×1.5（见 M11-01）。`session.list` 的批量读取与目标门禁见 §7。
+
+## 7. 2026-12-12 session.list 批量读取与门禁收紧
+
+- 根因：`session.list` 对 500 个会话逐个 `readTypes`，且每条查询都 `JSON.parse` 完整 payload；即使改成批量查询，解析 13,500 条事件仍要约 600 ms。
+- 修复：新增 `readSessionListHeads` 轻量查询，用 SQL `json_extract` 只取 `team` / `to`，不解析完整 payload；一次查询所有会话并分批规避 SQLite 变量上限。内存存储同步实现；列表头 helper 优先批量，缺失时回退逐会话。
+- macOS 实测：`session-list.large` 中位数 **约 56 ms**（此前 90.3 / 281.7 ms），≤ §3 100 ms。
+- 门禁：`scripts/perf-baseline.json` 的 `session-list.large` 增加 `targetMs: 100`；`check-perf-baseline` 取 `min(基线 × 1.5, targetMs)`。CI 三平台按 100 ms 目标验证，合并前需通过。

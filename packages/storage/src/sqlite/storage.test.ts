@@ -404,6 +404,12 @@ describe('openSqliteStorage', () => {
       workspacePath: '/work/demo',
       title: 'T',
     })
+    storage.sessions.create({
+      sessionId: 's2',
+      projectId: 'p1',
+      workspacePath: '/work/demo',
+      title: 'T2',
+    })
     storage.events.append([
       userEvent('s1', 1),
       {
@@ -416,9 +422,40 @@ describe('openSqliteStorage', () => {
         payload: { error: { code: 'unknown' } },
       },
       userEvent('s1', 3),
+      {
+        v: 1,
+        sessionId: 's2',
+        runId: 'r2',
+        ts: 11,
+        seq: 1,
+        type: 'session.crashed',
+        payload: { error: { code: 'unknown' } },
+      },
+      {
+        v: 1,
+        sessionId: 's2',
+        runId: 'r2',
+        ts: 12,
+        seq: 2,
+        type: 'session.team.changed',
+        payload: { team: { teamId: 'team-1' } },
+      } as never,
     ])
     expect(storage.events.readTypes('s1', ['session.crashed']).map((e) => e.seq)).toEqual([2])
     expect(storage.events.readTypes('s1', ['message.user'], 1).map((e) => e.seq)).toEqual([1])
+    expect(
+      storage.events.readTypesForSessions!(['s1', 's2'], ['session.crashed']).map(
+        (event) => `${event.sessionId}:${event.seq}`,
+      ),
+    ).toEqual(['s1:2', 's2:1'])
+    expect(
+      storage.events.readSessionListHeads!(['s1', 's2'], ['session.crashed']).map(
+        (event) => `${event.sessionId}:${event.seq}`,
+      ),
+    ).toEqual(['s1:2', 's2:1'])
+    expect(
+      storage.events.readSessionListHeads!(['s2'], ['session.team.changed'])[0]?.team,
+    ).toMatchObject({ teamId: 'team-1' })
     storage.close()
 
     const db = new Database(file, { readonly: true })
@@ -429,6 +466,41 @@ describe('openSqliteStorage', () => {
       .all('s1', 'session.crashed', 'turn.started', -1) as { detail: string }[]
     expect(plan.some((row) => row.detail.includes('events_by_session_type'))).toBe(true)
     db.close()
+  })
+
+  it('skips malformed payloads in session list head batch reads', () => {
+    const storage = openSqliteStorage({ file, now: () => 5 })
+    storage.projects.create({ projectId: 'p1', name: 'Demo', path: '/work/demo' })
+    storage.sessions.create({
+      sessionId: 's1',
+      projectId: 'p1',
+      workspacePath: '/work/demo',
+      title: 'T',
+    })
+    storage.events.append([
+      {
+        v: 1,
+        sessionId: 's1',
+        runId: 'r1',
+        ts: 10,
+        seq: 1,
+        type: 'session.crashed',
+        payload: { error: { code: 'unknown' } },
+      },
+    ])
+    storage.close()
+
+    const db = new Database(file)
+    db.prepare("UPDATE events SET payload = '{bad' WHERE session_id = 's1'").run()
+    db.close()
+
+    const reopened = openSqliteStorage({ file })
+    try {
+      expect(() => reopened.events.readSessionListHeads!(['s1'], ['session.crashed'])).not.toThrow()
+      expect(reopened.events.readSessionListHeads!(['s1'], ['session.crashed'])).toEqual([])
+    } finally {
+      reopened.close()
+    }
   })
 
   it('refuses to be used after close', () => {

@@ -18,6 +18,8 @@
 
 - 修复 2000 轮长会话打开约需 22 秒的问题：产物列表不再每次全量归约事件，订阅对已追平的客户端只回快照元数据，对话导航条长会话只挂载少量刻度；首屏、订阅耗时与整页 DOM 节点均达到 M11-02 门槛。
   Fixed 2,000-turn sessions taking ~22 s to open: artifact listing no longer fully reduces the event log on every call, subscribe returns only snapshot metadata when the client is already current, and the turn rail mounts a bounded number of ticks; first-screen time, subscribe latency and total DOM nodes now meet the M11-02 targets.
+- 会话列表不再为每个会话单独查询并解析事件正文：改为一次批量读取列表头，并用 SQL `json_extract` 只取状态/团队等轻量字段；500 会话夹具上列表耗时从约 90～281 ms 降到约 56 ms。
+  The session list no longer queries and parses event payloads once per session: it now reads list headers in a single batch and uses SQL `json_extract` for the few status/team fields; on the 500-session fixture listing drops from ~90–281 ms to ~56 ms.
 
 ## [0.2.0] - 2026-12-11
 

@@ -156,6 +156,21 @@ describe('evaluateBaseline', () => {
     expect(result.failures).toEqual([])
   })
 
+  it('applies targetMs when it is stricter than baseline × scale', () => {
+    const result = evaluateBaseline(
+      [{ name: 'perf.a', medianMs: 120 }],
+      { tests: { 'perf.a': { default: { medianMs: 100, targetMs: 110 } } } },
+      'darwin',
+    )
+    expect(result.compared[0]).toEqual({
+      name: 'perf.a',
+      medianMs: 120,
+      limitMs: 110,
+      targetMs: 110,
+    })
+    expect(result.failures.map((failure) => failure.name)).toEqual(['perf.a'])
+  })
+
   it('falls back to default and reports missing baselines and missing samples', () => {
     const result = evaluateBaseline(
       [

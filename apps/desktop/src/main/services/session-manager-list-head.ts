@@ -25,7 +25,7 @@ const RUN_STATE_EVENT_TYPES = ['run.created', 'run.state.changed', 'run.disposed
 
 /** 从一组事件中提取各运行的状态（供列表头与启动恢复共用）。 */
 export function extractRunStates(
-  list: readonly PersistedEvent[],
+  list: readonly Pick<PersistedEvent, 'type' | 'runId' | 'parentRunId' | 'payload'>[],
 ): { readonly parentRunId?: string; readonly state: RunState }[] {
   const runs = new Map<string, { readonly parentRunId?: string; state: RunState }>()
   const order: string[] = []
@@ -40,7 +40,8 @@ export function extractRunStates(
         break
       case 'run.state.changed': {
         const run = runs.get(event.runId)
-        if (run && canTransition(run.state, event.payload.to)) run.state = event.payload.to
+        const to = (event.payload as { to: RunState }).to
+        if (run && canTransition(run.state, to)) run.state = to
         break
       }
       case 'run.disposed':
@@ -60,14 +61,14 @@ export function readSessionRunStates(
   return extractRunStates(events.readTypes(sessionId, [...RUN_STATE_EVENT_TYPES]))
 }
 
-export function readSessionListHead(
-  events: Pick<SessionEventService, 'readTypes'>,
-  sessionId: string,
+type HeadEvent = Pick<PersistedEvent, 'type' | 'runId' | 'parentRunId' | 'payload'>
+
+function sessionListHeadFromEvents(
+  headEvents: readonly HeadEvent[],
   archived: boolean,
 ): SessionListHead {
   let crash = false
   let team: SessionTeamBinding | undefined
-  const headEvents = events.readTypes(sessionId, [...SESSION_LIST_HEAD_EVENT_TYPES])
   for (const event of headEvents) {
     switch (event.type) {
       case 'session.crashed':
@@ -77,7 +78,7 @@ export function readSessionListHead(
         crash = false
         break
       case 'session.team.changed':
-        team = event.payload.team
+        team = (event.payload as { team?: SessionTeamBinding }).team
         break
     }
   }
@@ -85,4 +86,67 @@ export function readSessionListHead(
     (run) => run.parentRunId === undefined,
   )?.state
   return { archived, crash, rootState, team }
+}
+
+export function readSessionListHead(
+  events: Pick<SessionEventService, 'readTypes'>,
+  sessionId: string,
+  archived: boolean,
+): SessionListHead {
+  return sessionListHeadFromEvents(
+    events.readTypes(sessionId, [...SESSION_LIST_HEAD_EVENT_TYPES]),
+    archived,
+  )
+}
+
+/** 批量读取列表头：一次查询所有会话的轻量事件，消除 500 会话的 N+1 查询（M11-09）。 */
+export function readSessionListHeads(
+  events: Pick<SessionEventService, 'readTypes' | 'readTypesForSessions' | 'readSessionListHeads'>,
+  sessions: readonly { readonly sessionId: string; readonly archived: boolean }[],
+): ReadonlyMap<string, SessionListHead> {
+  const bySession = new Map<string, HeadEvent[]>()
+  const types = [...SESSION_LIST_HEAD_EVENT_TYPES]
+  const sessionIds = sessions.map((session) => session.sessionId)
+  const add = (sessionId: string, event: HeadEvent) => {
+    const list = bySession.get(sessionId)
+    if (list === undefined) bySession.set(sessionId, [event])
+    else list.push(event)
+  }
+  let batched = false
+  if (events.readSessionListHeads !== undefined) {
+    try {
+      for (const row of events.readSessionListHeads(sessionIds, types)) {
+        add(row.sessionId, {
+          type: row.type,
+          runId: row.runId,
+          ...(row.parentRunId === undefined ? {} : { parentRunId: row.parentRunId }),
+          payload: {
+            ...(row.team === undefined ? {} : { team: row.team }),
+            ...(row.to === undefined ? {} : { to: row.to }),
+          },
+        } as HeadEvent)
+      }
+      batched = true
+    } catch {
+      // 批量查询失败（例如旧库意外损坏）时退回逐会话读取，不能让整个列表打不开。
+      bySession.clear()
+    }
+  }
+  if (!batched) {
+    if (events.readTypesForSessions !== undefined) {
+      for (const event of events.readTypesForSessions(sessionIds, types)) {
+        add(event.sessionId, event)
+      }
+    } else {
+      for (const session of sessions) {
+        bySession.set(session.sessionId, events.readTypes(session.sessionId, types))
+      }
+    }
+  }
+  return new Map(
+    sessions.map((session) => [
+      session.sessionId,
+      sessionListHeadFromEvents(bySession.get(session.sessionId) ?? [], session.archived),
+    ]),
+  )
 }

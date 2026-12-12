@@ -15,7 +15,12 @@ import {
   type PersistedEvent,
   type UnsequencedEvent,
 } from '@cairn/protocol'
-import { StorageError, StorageErrorCode, type Storage } from '@cairn/storage'
+import {
+  type SessionListHeadEvent,
+  StorageError,
+  StorageErrorCode,
+  type Storage,
+} from '@cairn/storage'
 
 /** 收到某个会话新分配 seq 的事件（按 seq 升序）。 */
 export type SessionEventsListener = (sessionId: string, events: readonly EventEnvelope[]) => void
@@ -45,6 +50,13 @@ export interface SessionEventService {
   readAfter(sessionId: string, afterSeq: number, limit?: number): PersistedEvent[]
   /** 已持久化的指定类型事件，按 seq 升序（P1-4，轻量读取）。 */
   readTypes(sessionId: string, types: readonly string[], limit?: number): PersistedEvent[]
+  /** 批量读取多个会话的轻量事件；不支持时调用方回退逐会话读取。 */
+  readTypesForSessions?(sessionIds: readonly string[], types: readonly string[]): PersistedEvent[]
+  /** 批量读取列表头字段；不支持时回退逐会话读取。 */
+  readSessionListHeads?(
+    sessionIds: readonly string[],
+    types: readonly string[],
+  ): SessionListHeadEvent[]
   /** 读取以 `completedSeq` 结束的一轮（从上一次根轮次结束之后）。 */
   readTurn(sessionId: string, completedSeq: number): PersistedEvent[]
   /** 最近分配的 seq（含增量事件）；会话没有事件时为数据库中的 `maxSeq`，即 0。 */
@@ -126,6 +138,18 @@ export function createSessionEventService(
 
     readAfter: (sessionId, afterSeq, limit) => storage.events.readAfter(sessionId, afterSeq, limit),
     readTypes: (sessionId, types, limit) => storage.events.readTypes(sessionId, types, limit),
+    ...(storage.events.readTypesForSessions === undefined
+      ? {}
+      : {
+          readTypesForSessions: (sessionIds: readonly string[], types: readonly string[]) =>
+            storage.events.readTypesForSessions!(sessionIds, types),
+        }),
+    ...(storage.events.readSessionListHeads === undefined
+      ? {}
+      : {
+          readSessionListHeads: (sessionIds: readonly string[], types: readonly string[]) =>
+            storage.events.readSessionListHeads!(sessionIds, types),
+        }),
     readTurn: (sessionId, completedSeq) => storage.events.readTurn(sessionId, completedSeq),
 
     lastSeq: (sessionId) => counters.get(sessionId) ?? storage.events.maxSeq(sessionId),

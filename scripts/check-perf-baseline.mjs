@@ -17,7 +17,7 @@ export const MIN_LIMIT_MS = 10
 
 /**
  * @typedef {{ name: string, medianMs: number, p95Ms?: number, runs?: number[] }} PerfSample
- * @typedef {{ medianMs: number, p95Ms?: number }} BaselineEntry
+ * @typedef {{ medianMs: number, p95Ms?: number, targetMs?: number }} BaselineEntry
  * @typedef {{ default?: BaselineEntry } & Partial<Record<NodeJS.Platform, BaselineEntry>>} BaselineByPlatform
  * @typedef {{ tests: Record<string, BaselineByPlatform> }} PerfBaseline
  * @typedef {{ log(message: string): void, warn(message: string): void, error(message: string): void }} Output
@@ -29,9 +29,9 @@ export const MIN_LIMIT_MS = 10
  * @param {NodeJS.Platform} platform
  */
 export function evaluateBaseline(samples, baseline, platform) {
-  /** @type {{ name: string, medianMs: number, limitMs: number }[]} */
+  /** @type {{ name: string, medianMs: number, limitMs: number, targetMs?: number }[]} */
   const compared = []
-  /** @type {{ name: string, medianMs: number, limitMs: number }[]} */
+  /** @type {{ name: string, medianMs: number, limitMs: number, targetMs?: number }[]} */
   const failures = []
   /** @type {string[]} */
   const missingBaseline = []
@@ -43,10 +43,24 @@ export function evaluateBaseline(samples, baseline, platform) {
       missingBaseline.push(sample.name)
       continue
     }
-    const limitMs = Math.max(entry.medianMs * BASELINE_SCALE, MIN_LIMIT_MS)
-    compared.push({ name: sample.name, medianMs: sample.medianMs, limitMs })
+    const targetMs = entry.targetMs
+    const limitMs = Math.max(
+      Math.min(entry.medianMs * BASELINE_SCALE, targetMs ?? Number.POSITIVE_INFINITY),
+      MIN_LIMIT_MS,
+    )
+    compared.push({
+      name: sample.name,
+      medianMs: sample.medianMs,
+      limitMs,
+      ...(targetMs === undefined ? {} : { targetMs }),
+    })
     if (sample.medianMs > limitMs) {
-      failures.push({ name: sample.name, medianMs: sample.medianMs, limitMs })
+      failures.push({
+        name: sample.name,
+        medianMs: sample.medianMs,
+        limitMs,
+        ...(targetMs === undefined ? {} : { targetMs }),
+      })
     }
   }
 
@@ -93,9 +107,13 @@ export function runCheck(options) {
     platform,
   )
   for (const item of compared) {
+    const rule =
+      item.targetMs === undefined
+        ? `基线 × ${BASELINE_SCALE}`
+        : `目标 ${item.targetMs} ms（基线 × ${BASELINE_SCALE} 内）`
     output.log(
       `perf baseline (${platform}): ${item.name} ${item.medianMs.toFixed(1)} ms ` +
-        `<= ${item.limitMs.toFixed(1)} ms（基线 × ${BASELINE_SCALE}）`,
+        `<= ${item.limitMs.toFixed(1)} ms（${rule}）`,
     )
   }
   for (const name of missingBaseline) output.log(`perf baseline: ${name} 没有基线记录，只上报`)
@@ -105,9 +123,13 @@ export function runCheck(options) {
 
   let code = 0
   for (const failure of failures) {
+    const rule =
+      failure.targetMs === undefined
+        ? `基线 × ${BASELINE_SCALE}`
+        : `目标 ${failure.targetMs} ms（基线 × ${BASELINE_SCALE} 内）`
     output.error(
       `perf baseline 超出：${failure.name} ${failure.medianMs.toFixed(1)} ms > ` +
-        `${failure.limitMs.toFixed(1)} ms（基线 × ${BASELINE_SCALE}）`,
+        `${failure.limitMs.toFixed(1)} ms（${rule}）`,
     )
     code = 1
   }

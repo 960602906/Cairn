@@ -18,11 +18,15 @@ import type {
   ModelRef,
   PersistedEvent,
   ReasoningEffort,
+  RunState,
+  SessionTeamBinding,
   SkillSource,
 } from '@cairn/protocol'
-import type { McpAuthKind, McpServerKind, PermissionEffect, ToolCategory } from '@cairn/protocol'
 import type { AgentSource } from '@cairn/protocol'
 import type { BackgroundCommand, BackgroundCommandOutput } from '@cairn/protocol'
+import type { McpServerStore, McpToolPrefStore } from './mcp-types.js'
+
+export * from './mcp-types.js'
 
 export const StorageErrorCode = {
   /** 记录不存在。 */
@@ -371,6 +375,17 @@ export interface MemoryStore {
 
 // ---------- 事件 ----------
 
+/** 会话列表头需要的轻量事件字段；用 SQL json_extract 读取，避免解析完整 payload。 */
+export interface SessionListHeadEvent {
+  readonly sessionId: string
+  readonly seq: number
+  readonly type: string
+  readonly runId: string
+  readonly parentRunId?: string
+  readonly team?: SessionTeamBinding
+  readonly to?: RunState
+}
+
 export interface EventStore {
   /**
    * 在一个事务中追加事件，全部成功或全部不写入。
@@ -385,6 +400,16 @@ export interface EventStore {
    * 供列表状态、团队绑定等只需要少数事件类型的轻量场景使用，避免重放全部历史（P1-4）。
    */
   readTypes(sessionId: string, types: readonly string[], limit?: number): PersistedEvent[]
+  /**
+   * 批量版 `readTypes`：一次查询多个会话的指定类型事件，返回按 session_id、seq 升序的结果。
+   * 可选实现；列表等批量场景用它消除 N+1 查询，不支持时调用方回退逐会话读取。
+   */
+  readTypesForSessions?(sessionIds: readonly string[], types: readonly string[]): PersistedEvent[]
+  /** 批量读取会话列表头需要的事件字段（不解析完整 payload）。 */
+  readSessionListHeads?(
+    sessionIds: readonly string[],
+    types: readonly string[],
+  ): SessionListHeadEvent[]
   /**
    * 读取以 `completedSeq` 结束的一轮：从上一个根轮次终止事件（completed/failed/aborted）之后
    * 到该 seq，含这一轮的用户消息、工具调用与子运行事件。供后台服务增量处理最近一轮（M3-01/M3-04/M10-02）。
@@ -425,87 +450,6 @@ export interface SkillPrefStore {
   set(pref: SkillPref): SkillPref
   /** 没有记录时什么也不做。 */
   delete(scope: string, source: SkillSource, name: string): void
-}
-
-// ---------- MCP 服务 ----------
-
-/** 环境变量的凭据引用（M3-09）。值只在凭据服务中。 */
-export interface McpEnvRef {
-  readonly name: string
-  readonly credentialRef: string
-}
-
-/** 一条 MCP 服务配置。环境变量值与令牌只保存引用。 */
-export interface McpServerRecord {
-  readonly serverId: string
-  readonly name: string
-  readonly kind: McpServerKind
-  readonly command?: string | undefined
-  readonly args: readonly string[]
-  readonly cwd?: string | undefined
-  readonly url?: string | undefined
-  readonly auth: McpAuthKind
-  readonly headerName?: string | undefined
-  /** 认证令牌的凭据引用（`bearer` / `header`）。 */
-  readonly credentialRef?: string | undefined
-  readonly env: readonly McpEnvRef[]
-  readonly enabled: boolean
-  readonly createdAt: number
-  readonly updatedAt: number
-}
-
-export interface CreateMcpServerInput {
-  readonly serverId: string
-  readonly name: string
-  readonly kind: McpServerKind
-  readonly command?: string
-  readonly args?: readonly string[]
-  readonly cwd?: string
-  readonly url?: string
-  readonly auth?: McpAuthKind
-  readonly headerName?: string
-  readonly credentialRef?: string
-  readonly env?: readonly McpEnvRef[]
-  readonly enabled?: boolean
-}
-
-export interface UpdateMcpServerInput {
-  readonly name?: string
-  readonly kind?: McpServerKind
-  readonly command?: string | null
-  readonly args?: readonly string[]
-  readonly cwd?: string | null
-  readonly url?: string | null
-  readonly auth?: McpAuthKind
-  readonly headerName?: string | null
-  readonly credentialRef?: string | null
-  readonly env?: readonly McpEnvRef[]
-  readonly enabled?: boolean
-}
-
-export interface McpServerStore {
-  list(): McpServerRecord[]
-  get(serverId: string): McpServerRecord | undefined
-  /** id 重复时报 `storage.conflict`。 */
-  create(input: CreateMcpServerInput): McpServerRecord
-  /** 不存在时报 `storage.not_found`。 */
-  update(serverId: string, patch: UpdateMcpServerInput): McpServerRecord
-  remove(serverId: string): void
-}
-
-/** 一个 MCP 工具的类别与默认效果（M3-09）。没有记录时按 `network` / `ask`。 */
-export interface McpToolPref {
-  readonly serverId: string
-  readonly name: string
-  readonly category: ToolCategory
-  readonly effect: PermissionEffect
-}
-
-export interface McpToolPrefStore {
-  get(serverId: string, name: string): McpToolPref | undefined
-  list(serverId: string): McpToolPref[]
-  set(pref: McpToolPref): McpToolPref
-  deleteForServer(serverId: string): void
 }
 
 // ---------- Agent 定义（M3-11） ----------
