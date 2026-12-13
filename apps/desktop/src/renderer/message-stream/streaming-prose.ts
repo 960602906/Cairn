@@ -6,13 +6,12 @@ import {
   type MessageView,
   type SessionView,
 } from '@cairn/core'
-import { agentExposesModelTools, modelMayInvokeTools } from './agent-tool-exposure.js'
-import { shouldShowProseOutside } from './model.js'
+import { agentExposesModelTools } from './agent-tool-exposure.js'
+import { textOf, shouldShowProseOutside } from './model.js'
 import { looksLikeStructuredJson } from '../StructuredReviewResult.js'
 import {
-  userTurnHasExplicitInvokeToolCue,
+  userTurnSignalsOngoingToolChain,
   userTurnStreamsBodyByUserConstraint,
-  userTextReferencesWorkspace,
 } from './user-turn-signals.js'
 
 const assistantsInTurnRun = (
@@ -70,9 +69,9 @@ function turnHadToolRequestBeforeLive(view: SessionView, live: LiveMessageView):
  * 流式助手正文应进思考区还是主正文。与 {@link shouldShowProseOutside} 一致，并在轮次进行中
  * 把会随后续工具/助手步骤收拢的中途 prose 提前归入思考区（不依赖文案语言）。
  *
- * RunEngine 在 `message.assistant.completed` 之后才发出 `tool.requested`。同一步首条 content prose
- * 在 Agent 暴露工具且模型能发起工具调用时无法与「整轮不调工具的最终回复」区分，默认归入思考区；
- * 模型不能发起工具调用时（见 {@link modelMayInvokeTools}）按最终回复留在主正文流式输出。
+ * RunEngine 在 `message.assistant.completed` 之后才发出 `tool.requested`。带有 @ / 路径等结构线索
+ * 的用户轮在工具可用时首条 content prose 归入思考区；寒暄、原样复述或明确「勿用工具」约束，以及
+ * 不含这些线索的普通文字请求，流式进正文。
  */
 export function classifyStreamingAssistantProse(
   messages: readonly MessageView[],
@@ -88,7 +87,6 @@ export function classifyStreamingAssistantProse(
   const run = view.runs[runId]
   const turnRunning = run?.turn?.status === 'running' && run.turn.turnId === turnId
   const agentTools = agentExposesModelTools(view, runId)
-  const mayInvoke = modelMayInvokeTools(view, runId)
 
   const hypothetical: AssistantMessageView = {
     role: 'assistant',
@@ -117,19 +115,32 @@ export function classifyStreamingAssistantProse(
   )
 
   if (priorAssistants.length > 0) {
-    if (turnHasCompletedToolRound(view, turnId, runId)) {
-      return 'answer'
+    if (
+      turnHasCompletedToolRound(view, turnId, runId) &&
+      !turnHasOpenToolWork(view, turnId, runId)
+    ) {
+      const lastPrior = priorAssistants[priorAssistants.length - 1]!
+      const priorProse = textOf(lastPrior.content).trim()
+      const priorTools = lastPrior.toolCalls.length > 0
+      if (priorTools && priorProse !== '') {
+        if (userTurnStreamsBodyByUserConstraint(messages, turnId)) return 'answer'
+        return 'thinking'
+      }
+      if (
+        priorTools &&
+        priorProse === '' &&
+        !userTurnSignalsOngoingToolChain(messages, turnId, run)
+      ) {
+        return 'answer'
+      }
     }
     return 'thinking'
   }
 
   if (userTurnStreamsBodyByUserConstraint(messages, turnId)) return 'answer'
-  if (!mayInvoke) return 'answer'
-  if (userTurnHasExplicitInvokeToolCue(messages, turnId, run)) return 'thinking'
-  if (userTextReferencesWorkspace(messages, turnId)) return 'thinking'
+  if (userTurnSignalsOngoingToolChain(messages, turnId, run)) return 'thinking'
   if (turnHadToolRequestBeforeLive(view, live)) return 'thinking'
   if (turnHasToolRequestOnTurn(view, turnId, runId)) return 'thinking'
-  if (agentTools && mayInvoke) return 'thinking'
   return 'answer'
 }
 

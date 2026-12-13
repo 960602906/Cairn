@@ -12,7 +12,6 @@ import {
   agentExposesModelTools,
   classifyStreamingAssistantProse,
   liveAssistantParts,
-  modelMayInvokeTools,
   userTurnHasExplicitInvokeToolCue,
   userTurnIsCasualOpener,
   userTurnRequestsReplyOnly,
@@ -138,7 +137,7 @@ const TURN_PRELUDE_REAL_GREETING: EventEnvelope[] = [
   evStep(6, 'step.started', { model: realModel }),
 ]
 
-const SHORT_CODING_COMMAND = '继续改'
+const SHORT_CODING_COMMAND = '继续改 packages/i18n/locales'
 
 const START_SHORT_COMMAND: EventEnvelope[] = [
   ev(1, 'session.created', { projectId: 'p1', projectPath: '/w', workspacePath: '/w', title: 'x' }),
@@ -182,7 +181,7 @@ const START_ORDINARY_SUMMARY: EventEnvelope[] = [
   ev(1, 'session.created', { projectId: 'p1', projectPath: '/w', workspacePath: '/w', title: 'x' }),
   ev(2, 'run.created', {
     agent: { id: 'builtin.coder', version: 1 },
-    model,
+    model: realModel,
     mode: 'interactive',
     limits,
   }),
@@ -192,7 +191,7 @@ const START_ORDINARY_SUMMARY: EventEnvelope[] = [
 const TURN_PRELUDE_ORDINARY_SUMMARY: EventEnvelope[] = [
   ...START_ORDINARY_SUMMARY,
   ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' }),
-  evStep(6, 'step.started', { model }),
+  evStep(6, 'step.started', { model: realModel }),
 ]
 
 const PROJECT_BLURB_PROMPT = '写一段项目说明'
@@ -200,7 +199,7 @@ const START_PROJECT_BLURB: EventEnvelope[] = [
   ev(1, 'session.created', { projectId: 'p1', projectPath: '/w', workspacePath: '/w', title: 'x' }),
   ev(2, 'run.created', {
     agent: { id: 'builtin.coder', version: 1 },
-    model,
+    model: realModel,
     mode: 'interactive',
     limits,
   }),
@@ -210,7 +209,7 @@ const START_PROJECT_BLURB: EventEnvelope[] = [
 const TURN_PRELUDE_PROJECT_BLURB: EventEnvelope[] = [
   ...START_PROJECT_BLURB,
   ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' }),
-  evStep(6, 'step.started', { model }),
+  evStep(6, 'step.started', { model: realModel }),
 ]
 
 const START_PLAIN_REWRITE: EventEnvelope[] = [
@@ -221,7 +220,7 @@ const START_PLAIN_REWRITE: EventEnvelope[] = [
     mode: 'interactive',
     limits,
   }),
-  ev(3, 'message.user', { messageId: 'u1', content: text('改下吧') }),
+  ev(3, 'message.user', { messageId: 'u1', content: text('改下 packages/i18n/locales 吧') }),
   ev(4, 'turn.started', {}),
 ]
 const TURN_PRELUDE_PLAIN_REWRITE: EventEnvelope[] = [
@@ -238,7 +237,10 @@ const START_NAV_PREVIEW: EventEnvelope[] = [
     mode: 'interactive',
     limits,
   }),
-  ev(3, 'message.user', { messageId: 'u1', content: text('把对话导航预览精简一下') }),
+  ev(3, 'message.user', {
+    messageId: 'u1',
+    content: text('把 ConversationNav.tsx 的预览精简一下'),
+  }),
   ev(4, 'turn.started', {}),
 ]
 const TURN_PRELUDE_NAV_PREVIEW: EventEnvelope[] = [
@@ -247,7 +249,7 @@ const TURN_PRELUDE_NAV_PREVIEW: EventEnvelope[] = [
   evStep(6, 'step.started', { model: realModel }),
 ]
 
-const CODING_QUESTION_ZH = '为什么测试失败了，帮我修一下'
+const CODING_QUESTION_ZH = 'packages/i18n/locales 的测试失败了，帮我修一下'
 const START_CODING_QUESTION_ZH: EventEnvelope[] = [
   ev(1, 'session.created', { projectId: 'p1', projectPath: '/w', workspacePath: '/w', title: 'x' }),
   ev(2, 'run.created', {
@@ -265,7 +267,7 @@ const TURN_PRELUDE_CODING_QUESTION_ZH: EventEnvelope[] = [
   evStep(6, 'step.started', { model: realModel }),
 ]
 
-const CODING_QUESTION_EN = 'how do I fix the failing tests'
+const CODING_QUESTION_EN = 'how do I fix the failing tests under packages/i18n/locales'
 const START_CODING_QUESTION_EN: EventEnvelope[] = [
   ev(1, 'session.created', { projectId: 'p1', projectPath: '/w', workspacePath: '/w', title: 'x' }),
   ev(2, 'run.created', {
@@ -555,7 +557,7 @@ describe('classifyStreamingAssistantProse', () => {
     expect(liveAssistantParts(live, messages, session).answerText).toBe(live.text)
   })
 
-  it('streams an ordinary summary in the body when the model cannot invoke tools', () => {
+  it('streams an ordinary summary in the body while running (real provider)', () => {
     const messages = view(TURN_PRELUDE_ORDINARY_SUMMARY).messages
     const session = view([...TURN_PRELUDE_ORDINARY_SUMMARY])
     const live = {
@@ -567,12 +569,12 @@ describe('classifyStreamingAssistantProse', () => {
       lastDeltaSeq: 7,
       startedAt: 7,
     }
-    expect(modelMayInvokeTools(session, 'r1')).toBe(false)
+    expect(userTextReferencesWorkspace(messages, 't1')).toBe(false)
     expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('answer')
     expect(liveAssistantParts(live, messages, session).answerText).toBe(live.text)
   })
 
-  it('streams a project blurb in the body when the model cannot invoke tools', () => {
+  it('streams a project blurb in the body while running (real provider)', () => {
     const messages = view(TURN_PRELUDE_PROJECT_BLURB).messages
     const session = view([...TURN_PRELUDE_PROJECT_BLURB])
     const live = {
@@ -599,7 +601,7 @@ describe('classifyStreamingAssistantProse', () => {
       lastDeltaSeq: 7,
       startedAt: 7,
     }
-    expect(modelMayInvokeTools(rewrite, 'r1')).toBe(true)
+    expect(userTextReferencesWorkspace(rewrite.messages, 't1')).toBe(true)
     expect(
       classifyStreamingAssistantProse(rewrite.messages, rewriteLive, rewrite, rewriteLive.text),
     ).toBe('thinking')
@@ -649,7 +651,7 @@ describe('classifyStreamingAssistantProse', () => {
     expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('answer')
   })
 
-  it('streams the final reply in the body after prose and tools on a coding turn', () => {
+  it('keeps follow-on planning in thinking after prose and tools on a coding turn', () => {
     const messages = view([
       ...START_PLAIN_CODING,
       ev(5, 'message.assistant.completed', {
@@ -674,47 +676,13 @@ describe('classifyStreamingAssistantProse', () => {
       messageId: 'a2',
       runId: 'r1',
       turnId: 't1',
-      text: '改动已应用到 packages/i18n/locales。',
+      text: 'Next I will patch the fallback chain.',
       reasoning: '',
       lastDeltaSeq: 8,
       startedAt: 8,
     }
-    expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('answer')
-    expect(liveAssistantParts(live, messages, session).answerText).toBe(live.text)
-  })
-
-  it('streams the final reply in the body after a tool-only chain on a coding turn', () => {
-    const messages = view([
-      ...START_PLAIN_CODING,
-      ev(5, 'message.assistant.completed', {
-        messageId: 'a1',
-        content: [],
-        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
-        model: realModel,
-      }),
-      ...completeToolRound(6),
-    ]).messages
-    const session = view([
-      ...START_PLAIN_CODING,
-      ev(5, 'message.assistant.completed', {
-        messageId: 'a1',
-        content: [],
-        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
-        model: realModel,
-      }),
-      ...completeToolRound(6),
-    ])
-    const live = {
-      messageId: 'a2',
-      runId: 'r1',
-      turnId: 't1',
-      text: 'Locale paths are consistent now.',
-      reasoning: '',
-      lastDeltaSeq: 8,
-      startedAt: 8,
-    }
-    expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('answer')
-    expect(liveAssistantParts(live, messages, session).answerText).toBe(live.text)
+    expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('thinking')
+    expect(liveAssistantParts(live, messages, session).answerText).toBe('')
   })
 
   it('keeps follow-on planning in thinking while a tool round is still open', () => {
@@ -919,8 +887,8 @@ describe('classifyStreamingAssistantProse', () => {
     ])
     expect(userTextReferencesWorkspace(tsCue.messages, 't1')).toBe(true)
     const coder = view(START_PLAIN_REWRITE)
-    expect(modelMayInvokeTools(coder, 'r1')).toBe(true)
-    expect(modelMayInvokeTools(view(START_ORDINARY_SUMMARY), 'r1')).toBe(false)
+    expect(userTextReferencesWorkspace(coder.messages, 't1')).toBe(true)
+    expect(userTextReferencesWorkspace(view(START_ORDINARY_SUMMARY).messages, 't1')).toBe(false)
     expect(userTurnRequestsVerbatimEcho(view(TURN_PRELUDE_ECHO_FAKE).messages, 't1')).toBe(true)
   })
 

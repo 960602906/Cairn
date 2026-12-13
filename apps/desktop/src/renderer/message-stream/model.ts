@@ -9,7 +9,7 @@ import {
   type MessageView,
   type SessionView,
 } from '@cairn/core'
-export { agentExposesModelTools, modelMayInvokeTools } from './agent-tool-exposure.js'
+export { agentExposesModelTools } from './agent-tool-exposure.js'
 import type { TFunction } from '@cairn/i18n'
 import type { AgentSummary, ContentPart, ToolCall } from '@cairn/protocol'
 import { resolveAgentName } from '../agents/model.js'

@@ -77,6 +77,18 @@ export function userTurnIsCasualOpener(
 }
 
 /** 用户轮次上的 @、技能、委派等显式工具线索（不含 Agent 目录是否暴露工具）。 */
+/** @、路径等工作区线索，表示本轮可能继续走工具链（不读问句形态或助手语言）。 */
+export function userTurnSignalsOngoingToolChain(
+  messages: readonly MessageView[],
+  turnId: string | undefined,
+  run: SessionView['runs'][string] | undefined,
+): boolean {
+  return (
+    userTurnHasExplicitInvokeToolCue(messages, turnId, run) ||
+    userTextReferencesWorkspace(messages, turnId)
+  )
+}
+
 export function userTurnHasExplicitInvokeToolCue(
   messages: readonly MessageView[],
   turnId: string | undefined,
