@@ -551,7 +551,14 @@ export function classifyStreamingAssistantProse(
   }
 
   if (turnHasCompletedToolRound(view, turnId, runId)) return 'answer'
-  return 'thinking'
+
+  // 尚未 step.started 时 content 增量可能早于引擎事件（单元测试与 turn.started 窗口）：
+  // 先归入思考区，避免工具型 Agent 在首轮工具调用前把计划闪进正文。
+  const stepCount = run?.turn?.stepCount ?? 0
+  if (stepCount === 0) return 'thinking'
+
+  // 本步已开始且同轮尚无其它助手步（如 FakeRuntime 回声回复）：正文就是最终答案，应进主区流式展示。
+  return 'answer'
 }
 
 /** 流式助手消息拆成外露正文与应收进活动组的思考内容。 */
