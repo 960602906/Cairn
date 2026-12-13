@@ -12,8 +12,12 @@ import {
   agentExposesModelTools,
   classifyStreamingAssistantProse,
   liveAssistantParts,
-  userTurnLikelyTextOnlyReply,
+  modelMayInvokeTools,
+  userTurnHasExplicitInvokeToolCue,
+  userTurnIsCasualOpener,
+  userTurnRequestsReplyOnly,
   userTurnSuggestsToolWork,
+  userTextReferencesWorkspace,
 } from './message-stream/model.js'
 import * as agentToolExposure from './message-stream/agent-tool-exposure.js'
 import { MessageStream } from './MessageStream.js'
@@ -117,6 +121,59 @@ const TURN_PRELUDE_BUILTIN_CODER: EventEnvelope[] = [
   ev(4, 'turn.started', {}),
   ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' }),
   evStep(6, 'step.started', { model }),
+]
+
+const TURN_PRELUDE_REAL_GREETING: EventEnvelope[] = [
+  ev(1, 'session.created', { projectId: 'p1', projectPath: '/w', workspacePath: '/w', title: 'x' }),
+  ev(2, 'run.created', {
+    agent: { id: 'builtin.coder', version: 1 },
+    model: realModel,
+    mode: 'interactive',
+    limits,
+  }),
+  ev(3, 'message.user', { messageId: 'u1', content: text('你好') }),
+  ev(4, 'turn.started', {}),
+  ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' }),
+  evStep(6, 'step.started', { model: realModel }),
+]
+
+const SHORT_CODING_COMMAND = '继续改'
+
+const START_SHORT_COMMAND: EventEnvelope[] = [
+  ev(1, 'session.created', { projectId: 'p1', projectPath: '/w', workspacePath: '/w', title: 'x' }),
+  ev(2, 'run.created', {
+    agent: { id: 'builtin.coder', version: 1 },
+    model: realModel,
+    mode: 'interactive',
+    limits,
+  }),
+  ev(3, 'message.user', { messageId: 'u1', content: text(SHORT_CODING_COMMAND) }),
+  ev(4, 'turn.started', {}),
+]
+
+const TURN_PRELUDE_SHORT_COMMAND: EventEnvelope[] = [
+  ...START_SHORT_COMMAND,
+  ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' }),
+  evStep(6, 'step.started', { model: realModel }),
+]
+
+const LONG_REPLY_ONLY_PROMPT =
+  '请只回答一句话，总结 Cairn 桌面端的消息流如何区分思考区与正文，不要调用任何工具。'
+const START_LONG_REPLY_ONLY: EventEnvelope[] = [
+  ev(1, 'session.created', { projectId: 'p1', projectPath: '/w', workspacePath: '/w', title: 'x' }),
+  ev(2, 'run.created', {
+    agent: { id: 'builtin.coder', version: 1 },
+    model: realModel,
+    mode: 'interactive',
+    limits,
+  }),
+  ev(3, 'message.user', { messageId: 'u1', content: text(LONG_REPLY_ONLY_PROMPT) }),
+  ev(4, 'turn.started', {}),
+]
+const TURN_PRELUDE_LONG_REPLY_ONLY: EventEnvelope[] = [
+  ...START_LONG_REPLY_ONLY,
+  ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' }),
+  evStep(6, 'step.started', { model: realModel }),
 ]
 
 const emptyStore = () =>
@@ -328,10 +385,76 @@ describe('classifyStreamingAssistantProse', () => {
       startedAt: 7,
     }
     expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('thinking')
-    expect(userTurnLikelyTextOnlyReply(messages, 't1', session, 'r1')).toBe(false)
+    expect(modelMayInvokeTools(session, 'r1')).toBe(true)
+    expect(userTurnHasExplicitInvokeToolCue(messages, 't1', session.runs.r1)).toBe(false)
   })
 
-  it('keeps planning in thinking after a tool-only step when more tools follow', () => {
+  it('keeps a short plain command planning in thinking after step.started (real provider)', () => {
+    const messages = view(TURN_PRELUDE_SHORT_COMMAND).messages
+    const session = view([...TURN_PRELUDE_SHORT_COMMAND])
+    const live = {
+      messageId: 'm1',
+      runId: 'r1',
+      turnId: 't1',
+      text: '我先确认上一版改动，再接着修。',
+      reasoning: '',
+      lastDeltaSeq: 7,
+      startedAt: 7,
+    }
+    expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('thinking')
+    expect(liveAssistantParts(live, messages, session).answerText).toBe('')
+  })
+
+  it('streams a text-only final reply in the body while running (real provider, no tools on turn)', () => {
+    const messages = view(TURN_PRELUDE_LONG_REPLY_ONLY).messages
+    const session = view([...TURN_PRELUDE_LONG_REPLY_ONLY])
+    const live = {
+      messageId: 'm1',
+      runId: 'r1',
+      turnId: 't1',
+      text: '思考区展示中途 prose，最终结论文流式出现在正文。',
+      reasoning: '',
+      lastDeltaSeq: 7,
+      startedAt: 7,
+    }
+    expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('answer')
+    expect(liveAssistantParts(live, messages, session).answerText).toBe(live.text)
+  })
+
+  it('streams a post-tool-only final reply in the body while the turn runs', () => {
+    const messages = view([
+      ...START_PLAIN_CODING,
+      ev(5, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: [],
+        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
+        model: realModel,
+      }),
+      ...completeToolRound(6),
+    ]).messages
+    const session = view([
+      ...START_PLAIN_CODING,
+      ev(5, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: [],
+        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
+        model: realModel,
+      }),
+      ...completeToolRound(6),
+    ])
+    const live = {
+      messageId: 'a2',
+      runId: 'r1',
+      turnId: 't1',
+      text: '改动已应用到 packages/i18n/locales。',
+      reasoning: '',
+      lastDeltaSeq: 8,
+      startedAt: 8,
+    }
+    expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('answer')
+  })
+
+  it('treats follow-on planning after a tool-only step as answer while tools are idle (indistinguishable)', () => {
     const messages = view([
       ...START_PLAIN_CODING,
       ev(5, 'message.assistant.completed', {
@@ -362,10 +485,10 @@ describe('classifyStreamingAssistantProse', () => {
       lastDeltaSeq: 9,
       startedAt: 9,
     }
-    expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('thinking')
+    expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('answer')
   })
 
-  it('streams a text-only final reply in the body for conversational turns without tool-work cues', () => {
+  it('streams echo-style replies in the body when the model cannot invoke tools', () => {
     const messages = view(TURN_PRELUDE_BUILTIN_CODER).messages
     const session = view([...TURN_PRELUDE_BUILTIN_CODER])
     const live = {
@@ -380,7 +503,7 @@ describe('classifyStreamingAssistantProse', () => {
     expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('answer')
   })
 
-  it('streams a greeting in the body on the first assistant stream even when the agent exposes tools', () => {
+  it('streams a greeting in the body when the model cannot invoke tools (fake provider profile)', () => {
     const messages = view(TURN_PRELUDE_BUILTIN_CODER).messages
     const session = view([...TURN_PRELUDE_BUILTIN_CODER])
     const live = {
@@ -392,7 +515,25 @@ describe('classifyStreamingAssistantProse', () => {
       lastDeltaSeq: 7,
       startedAt: 7,
     }
+    expect(modelMayInvokeTools(session, 'r1')).toBe(false)
     expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('answer')
+  })
+
+  it('streams a greeting in the body with a real provider on the first assistant stream', () => {
+    const messages = view(TURN_PRELUDE_REAL_GREETING).messages
+    const session = view([...TURN_PRELUDE_REAL_GREETING])
+    const live = {
+      messageId: 'm1',
+      runId: 'r1',
+      turnId: 't1',
+      text: '你好！有什么可以帮你的？',
+      reasoning: '',
+      lastDeltaSeq: 7,
+      startedAt: 7,
+    }
+    expect(modelMayInvokeTools(session, 'r1')).toBe(true)
+    expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('answer')
+    expect(liveAssistantParts(live, messages, session).answerText).toBe(live.text)
   })
 
   it('detects builtin agent tool exposure from the session run', () => {
@@ -415,11 +556,12 @@ describe('classifyStreamingAssistantProse', () => {
 
   it('treats tool-capable agents as able to use tools on plain typed turns', () => {
     const plain = view(START_PLAIN_CODING)
+    expect(userTurnHasExplicitInvokeToolCue(plain.messages, 't1', plain.runs.r1)).toBe(false)
     expect(userTurnSuggestsToolWork(plain.messages, 't1', plain.runs.r1)).toBe(true)
-    expect(userTurnLikelyTextOnlyReply(plain.messages, 't1', plain, 'r1')).toBe(false)
+    expect(modelMayInvokeTools(plain, 'r1')).toBe(true)
     const mention = view(START_TOOL_CONTEXT)
+    expect(userTurnHasExplicitInvokeToolCue(mention.messages, 't1', mention.runs.r1)).toBe(true)
     expect(userTurnSuggestsToolWork(mention.messages, 't1', mention.runs.r1)).toBe(true)
-    expect(userTurnLikelyTextOnlyReply(view(START).messages, 't1', view(START), 'r1')).toBe(true)
   })
 
   it('treats unattended runs as likely to use tools', () => {
@@ -430,6 +572,95 @@ describe('classifyStreamingAssistantProse', () => {
 
   it('assumes tool work when the user message for the turn is missing', () => {
     expect(userTurnSuggestsToolWork([], 't1', view(START).runs.r1)).toBe(true)
+  })
+
+  it('detects reply-only and workspace cues on the user turn', () => {
+    const long = view(START_LONG_REPLY_ONLY)
+    expect(userTurnRequestsReplyOnly(long.messages, 't1')).toBe(true)
+    expect(userTurnIsCasualOpener(long.messages, 't1')).toBe(false)
+    expect(userTextReferencesWorkspace(long.messages, 't1')).toBe(false)
+    const plain = view(START_PLAIN_CODING)
+    expect(userTextReferencesWorkspace(plain.messages, 't1')).toBe(true)
+    const greeting = view(TURN_PRELUDE_REAL_GREETING)
+    expect(userTurnIsCasualOpener(greeting.messages, 't1')).toBe(true)
+    expect(userTurnRequestsReplyOnly(greeting.messages, 't1')).toBe(false)
+    const englishReplyOnly = view([
+      ev(1, 'session.created', { projectId: 'p1', projectPath: '/w', workspacePath: '/w', title: 'x' }),
+      ev(2, 'run.created', {
+        agent: { id: 'builtin.coder', version: 1 },
+        model: realModel,
+        mode: 'interactive',
+        limits,
+      }),
+      ev(3, 'message.user', {
+        messageId: 'u1',
+        content: text('Answer in one sentence; do not use tools.'),
+      }),
+      ev(4, 'turn.started', {}),
+    ])
+    expect(userTurnRequestsReplyOnly(englishReplyOnly.messages, 't1')).toBe(true)
+    const tsCue = view([
+      ev(1, 'session.created', { projectId: 'p1', projectPath: '/w', workspacePath: '/w', title: 'x' }),
+      ev(2, 'run.created', {
+        agent: { id: 'builtin.coder', version: 1 },
+        model: realModel,
+        mode: 'interactive',
+        limits,
+      }),
+      ev(3, 'message.user', { messageId: 'u1', content: text('fix auth.ts') }),
+      ev(4, 'turn.started', {}),
+    ])
+    expect(userTextReferencesWorkspace(tsCue.messages, 't1')).toBe(true)
+  })
+
+  it('treats a missing run model ref as tool-capable when the agent exposes tools', () => {
+    const session = view(TURN_PRELUDE_PLAIN_CODING)
+    const withoutModel = {
+      ...session,
+      runs: { ...session.runs, r1: { ...session.runs.r1!, model: undefined } },
+    } as unknown as SessionView
+    expect(modelMayInvokeTools(withoutModel, 'r1')).toBe(true)
+  })
+
+  it('reports when the fake provider profile cannot invoke tools', () => {
+    expect(modelMayInvokeTools(view(TURN_PRELUDE_BUILTIN_CODER), 'r1')).toBe(false)
+    expect(modelMayInvokeTools(view(TURN_PRELUDE_REAL_GREETING), 'r1')).toBe(true)
+  })
+
+  it('routes first-stream prose to thinking when a tool was already requested on the turn', () => {
+    const session = reduceSessionEvents(view(TURN_PRELUDE_PLAIN_CODING), [
+      ev(8, 'tool.requested', { toolCallId: 'tc1', name: 'read_file', input: { path: 'a.ts' } }),
+    ])
+    const live = {
+      messageId: 'm1',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'Reading the file.',
+      reasoning: '',
+      lastDeltaSeq: 9,
+      startedAt: 20,
+    }
+    expect(classifyStreamingAssistantProse(session.messages, live, session, live.text)).toBe(
+      'thinking',
+    )
+  })
+
+  it('streams a reply-only assistant message in the body after tools when no prior prose step exists', () => {
+    const session = reduceSessionEvents(view(TURN_PRELUDE_PLAIN_CODING), [
+      ...completeToolRound(8),
+    ])
+    const live = {
+      messageId: 'm2',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'Follow-up after tools.',
+      reasoning: '',
+      lastDeltaSeq: 10,
+      startedAt: 20,
+    }
+    expect(
+      classifyStreamingAssistantProse(session.messages, live, session, live.text),
+    ).toBe('answer')
   })
 })
 
@@ -838,7 +1069,35 @@ describe('MessageStream thinking display', () => {
     expect(thinkingBody === null || thinkingBody.closest('.hidden') !== null).toBe(true)
   })
 
-  it('streams a conversational reply in the body after step.started', () => {
+  it('streams a real-provider greeting in the body after step.started', () => {
+    const stream = view([...TURN_PRELUDE_REAL_GREETING])
+    const live = reduceSessionEvents(stream, [
+      evStep(7, 'message.assistant.delta', {
+        messageId: 'm1',
+        text: '你好！有什么可以帮你的？',
+      }),
+    ])
+    renderStream(live)
+    expect(document.querySelector('[data-stream-item][aria-busy="true"]')).toBeTruthy()
+    expect(screen.getByText('你好！有什么可以帮你的？')).toBeTruthy()
+    expect(screen.queryByText(/有什么可以帮你/, { selector: '[data-thinking-body]' })).toBeNull()
+  })
+
+  it('shows short plain-command planning in the thinking region after step.started', () => {
+    const stream = view([...TURN_PRELUDE_SHORT_COMMAND])
+    const live = reduceSessionEvents(stream, [
+      evStep(7, 'message.assistant.delta', {
+        messageId: 'm1',
+        text: '我先确认上一版改动，再接着修。',
+      }),
+    ])
+    renderStream(live)
+    expect(screen.getByRole('button', { name: /思考/ }).getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByText(/我先确认上一版改动/)).toBeTruthy()
+    expect(document.querySelector('[data-stream-item][aria-busy="true"]')).toBeNull()
+  })
+
+  it('streams echo-style conversational reply in the body after step.started (fake model profile)', () => {
     const stream = view([...TURN_PRELUDE_BUILTIN_CODER])
     const live = reduceSessionEvents(stream, [
       evStep(7, 'message.assistant.delta', {

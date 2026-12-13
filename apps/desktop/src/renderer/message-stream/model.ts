@@ -10,9 +10,13 @@ import {
   type SessionView,
   type UserMessageView,
 } from '@cairn/core'
-import { agentExposesModelTools, agentExposesModelToolsForRun } from './agent-tool-exposure.js'
+import {
+  agentExposesModelTools,
+  agentExposesModelToolsForRun,
+  modelMayInvokeTools,
+} from './agent-tool-exposure.js'
 
-export { agentExposesModelTools } from './agent-tool-exposure.js'
+export { agentExposesModelTools, modelMayInvokeTools } from './agent-tool-exposure.js'
 import type { TFunction } from '@cairn/i18n'
 import type { AgentSummary, ContentPart, ToolCall } from '@cairn/protocol'
 import { resolveAgentName } from '../agents/model.js'
@@ -519,23 +523,20 @@ function turnHasOpenToolWork(
   )
 }
 
-/** 短招呼或 FakeRuntime 回声轮：模型往往只做正文回复、不调工具（结构信号，不读助手语言）。 */
-const MINIMAL_CHAT_USER_CHARS = 12
-
-export function userTurnLikelyTextOnlyReply(
-  messages: readonly MessageView[],
-  turnId: string | undefined,
+function turnHasToolRequestOnTurn(
   view: SessionView,
+  turnId: string | undefined,
   runId: string,
 ): boolean {
-  const run = view.runs[runId]
-  if (run?.model.providerId === 'fake') return true
-  if (!agentExposesModelTools(view, runId)) return true
-  const user = latestUserMessageInTurn(messages, turnId)
-  if (user === undefined) return false
-  if (user.origin === 'goal' || user.origin === 'plan') return false
-  if (user.mentions.length > 0 || user.skills.length > 0 || user.agents.length > 0) return false
-  return textOf(user.content).trim().length <= MINIMAL_CHAT_USER_CHARS
+  return Object.values(view.tools).some((tool) => tool.runId === runId && tool.turnId === turnId)
+}
+
+/** 本轮在本条进行中消息开始之前是否已有工具请求（结构上表示已进入工具链）。 */
+function turnHadToolRequestBeforeLive(view: SessionView, live: LiveMessageView): boolean {
+  return Object.values(view.tools).some(
+    (tool) =>
+      tool.runId === live.runId && tool.turnId === live.turnId && tool.requestedAt < live.startedAt,
+  )
 }
 
 function latestUserMessageInTurn(
@@ -551,11 +552,47 @@ function latestUserMessageInTurn(
   return found
 }
 
-/**
- * 本轮是否可能进入工具链（结构信号）。除 @ / 技能 / 委派外，向模型暴露了工具的 Agent 在
- * 普通键入的编码请求里仍可能调用工具，不能只因缺少引用就当作纯对话。
- */
-export function userTurnSuggestsToolWork(
+/** 用户明确要求本轮不要用工具、只做文字回复（读用户消息里的约束，不是猜助手语言）。 */
+export function userTurnRequestsReplyOnly(
+  messages: readonly MessageView[],
+  turnId: string | undefined,
+): boolean {
+  const user = latestUserMessageInTurn(messages, turnId)
+  if (user === undefined) return false
+  const raw = textOf(user.content)
+  return (
+    /不要调用|不要[^\n]{0,8}工具|do not use tools|without using tools|reply only/i.test(raw) ||
+    /只回答|只需回答|only answer|answer in (?:one )?sentence/i.test(raw)
+  )
+}
+
+/** 用户消息里出现工作区路径 / 文件后缀，通常表示编码类请求而非闲聊招呼。 */
+export function userTextReferencesWorkspace(
+  messages: readonly MessageView[],
+  turnId: string | undefined,
+): boolean {
+  const user = latestUserMessageInTurn(messages, turnId)
+  if (user === undefined) return false
+  const raw = textOf(user.content)
+  if (/(?:^|\s)(?:[\w.@~-]+\/)+[\w.@~-]+/.test(raw)) return true
+  return /\.(tsx?|jsx?|json|md|ya?ml|css|toml)\b/i.test(raw)
+}
+
+/** 常见的开场寒暄（读用户输入形态，不是分类助手回复语言）。 */
+export function userTurnIsCasualOpener(
+  messages: readonly MessageView[],
+  turnId: string | undefined,
+): boolean {
+  const user = latestUserMessageInTurn(messages, turnId)
+  if (user === undefined) return false
+  const raw = textOf(user.content).trim()
+  return /^(你好|您好|嗨|哈喽|hi|hello|hey|morning|afternoon|evening|下午好|晚上好|早)[!！。?.~\s]*$/iu.test(
+    raw,
+  )
+}
+
+/** 用户轮次上的 @、技能、委派等显式工具线索（不含 Agent 目录是否暴露工具）。 */
+export function userTurnHasExplicitInvokeToolCue(
   messages: readonly MessageView[],
   turnId: string | undefined,
   run: SessionView['runs'][string] | undefined,
@@ -565,6 +602,19 @@ export function userTurnSuggestsToolWork(
   if (user === undefined) return true
   if (user.origin === 'goal' || user.origin === 'plan') return true
   if (user.mentions.length > 0 || user.skills.length > 0 || user.agents.length > 0) return true
+  return false
+}
+
+/**
+ * 本轮是否可能进入工具链（结构信号）。除 @ / 技能 / 委派外，向模型暴露了工具的 Agent 在
+ * 普通键入的编码请求里仍可能调用工具，不能只因缺少引用就当作纯对话。
+ */
+export function userTurnSuggestsToolWork(
+  messages: readonly MessageView[],
+  turnId: string | undefined,
+  run: SessionView['runs'][string] | undefined,
+): boolean {
+  if (userTurnHasExplicitInvokeToolCue(messages, turnId, run)) return true
   if (agentExposesModelToolsForRun(run)) return true
   return false
 }
@@ -573,8 +623,10 @@ export function userTurnSuggestsToolWork(
  * 流式助手正文应进思考区还是主正文。与 {@link shouldShowProseOutside} 一致，并在轮次进行中
  * 把会随后续工具/助手步骤收拢的中途 prose 提前归入思考区（不依赖文案语言）。
  *
- * 同一步首条 content prose：在 Agent 暴露工具时，无法与「整轮不调工具的最终回复」区分，
- * 默认归入思考区；短招呼与 FakeRuntime 回声轮除外（见 {@link userTurnLikelyTextOnlyReply}）。
+ * RunEngine 在 `message.assistant.completed` 之后才发出 `tool.requested`。因此同一步首条仅靠
+ * content 通道流下来的正文，在工具可用时无法与「整轮不调工具的最终回复」在流式阶段区分：
+ * 我们优先把这类正文放进思考区以免计划闪现在主正文；模型确实无法调工具时（见
+ * {@link modelMayInvokeTools}）仍按最终回复留在主正文流式输出。
  */
 export function classifyStreamingAssistantProse(
   messages: readonly MessageView[],
@@ -589,6 +641,7 @@ export function classifyStreamingAssistantProse(
   const runId = live.runId
   const run = view.runs[runId]
   const turnRunning = run?.turn?.status === 'running' && run.turn.turnId === turnId
+  const toolsAvailable = modelMayInvokeTools(view, runId)
 
   const hypothetical: AssistantMessageView = {
     role: 'assistant',
@@ -613,20 +666,8 @@ export function classifyStreamingAssistantProse(
     (message) => message.messageId !== live.messageId,
   )
   if (priorAssistants.length > 0) {
-    const lastPrior = priorAssistants[priorAssistants.length - 1]!
-    const priorProse = textOf(lastPrior.content).trim()
-    const priorTools = lastPrior.toolCalls.length > 0
-    if (priorTools && priorProse === '') {
-      if (!turnRunning) return 'answer'
-      if (!agentExposesModelTools(view, runId)) return 'answer'
-      // 工具独占上一步后：下一步 content 可能是更多计划（再接工具）或最终结论，流式上不可区分。
-      return 'thinking'
-    }
     if (
-      turnRunning &&
-      agentExposesModelTools(view, runId) &&
-      priorTools &&
-      priorProse !== '' &&
+      toolsAvailable &&
       turnHasCompletedToolRound(view, turnId, runId) &&
       !turnHasOpenToolWork(view, turnId, runId)
     ) {
@@ -636,10 +677,16 @@ export function classifyStreamingAssistantProse(
   }
 
   if (turnHasCompletedToolRound(view, turnId, runId)) return 'answer'
-  if (!agentExposesModelTools(view, runId)) return 'answer'
-  if (userTurnLikelyTextOnlyReply(messages, turnId, view, runId)) return 'answer'
+  if (!toolsAvailable) return 'answer'
+  if (turnHadToolRequestBeforeLive(view, live)) return 'thinking'
+  if (turnHasToolRequestOnTurn(view, turnId, runId)) return 'thinking'
+  if (userTurnHasExplicitInvokeToolCue(messages, turnId, run)) return 'thinking'
+  if (userTurnRequestsReplyOnly(messages, turnId)) return 'answer'
+  if (userTurnIsCasualOpener(messages, turnId)) return 'answer'
+  if (userTextReferencesWorkspace(messages, turnId)) return 'thinking'
+  if (agentExposesModelTools(view, runId)) return 'thinking'
 
-  return 'thinking'
+  return 'answer'
 }
 
 /** 流式助手消息拆成外露正文与应收进活动组的思考内容。 */
