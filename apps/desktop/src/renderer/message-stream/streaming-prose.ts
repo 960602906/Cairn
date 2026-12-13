@@ -10,8 +10,7 @@ import { agentExposesModelTools } from './agent-tool-exposure.js'
 import { textOf, shouldShowProseOutside } from './model.js'
 import { looksLikeStructuredJson } from '../StructuredReviewResult.js'
 import {
-  userTurnInvitesStreamingBodyProse,
-  userTurnSignalsOngoingToolChain,
+  userTurnMayLeadToToolSteps,
   userTurnStreamsBodyByUserConstraint,
 } from './user-turn-signals.js'
 
@@ -66,13 +65,98 @@ function turnHadToolRequestBeforeLive(view: SessionView, live: LiveMessageView):
   )
 }
 
+function completedToolRoundBeforeLive(
+  view: SessionView,
+  messages: readonly MessageView[],
+  live: LiveMessageView,
+): { readonly completed: boolean; readonly lastPrior: AssistantMessageView | undefined } {
+  const turnId = live.turnId
+  const runId = live.runId
+  const priorAssistants = assistantsInTurnRun(messages, turnId, runId).filter(
+    (message) => message.messageId !== live.messageId,
+  )
+  const lastPrior = priorAssistants.at(-1)
+  const completed =
+    priorAssistants.length > 0 &&
+    turnHasCompletedToolRound(view, turnId, runId) &&
+    !turnHasOpenToolWork(view, turnId, runId)
+  return { completed, lastPrior }
+}
+
+/** 工具回合已收拢后，当前轮是否已进入下一步（结构信号：step.started 在 tool 完成之后）。 */
+function liveOnStepAfterCompletedToolRound(view: SessionView, live: LiveMessageView): boolean {
+  const turn = view.runs[live.runId]?.turn
+  if (turn?.status !== 'running' || turn.turnId !== live.turnId) return false
+  if (!turnHasCompletedToolRound(view, live.turnId, live.runId)) return false
+  if (turnHasOpenToolWork(view, live.turnId, live.runId)) return false
+  const step = turn.step
+  if (step?.status !== 'running') return false
+  const toolBoundary = Math.max(
+    0,
+    ...Object.values(view.tools)
+      .filter(
+        (tool) =>
+          tool.runId === live.runId &&
+          tool.turnId === live.turnId &&
+          (tool.status === 'completed' || tool.status === 'failed' || tool.status === 'cancelled'),
+      )
+      .map((tool) => tool.requestedAt),
+  )
+  if (toolBoundary === 0) return false
+  return turn.stepCount >= 2 && step.startedAt > toolBoundary
+}
+
+function liveOnSummaryStepAfterTools(view: SessionView, live: LiveMessageView): boolean {
+  if (liveOnStepAfterCompletedToolRound(view, live)) return true
+  const turn = view.runs[live.runId]?.turn
+  return (
+    turn?.status === 'running' &&
+    turn.turnId === live.turnId &&
+    (turn.stepCount ?? 0) >= 2 &&
+    turnHasCompletedToolRound(view, live.turnId, live.runId) &&
+    !turnHasOpenToolWork(view, live.turnId, live.runId)
+  )
+}
+
+/**
+ * 流式阶段是否应把 content prose 走正文通道（可与 classify 的 thinking 并存：首条纯对话、
+ * 工具链结束后的最终结论等在 classify 仍保守为 thinking 时先落正文）。
+ */
+export function liveStreamingShowsAnswerChannel(
+  messages: readonly MessageView[],
+  live: LiveMessageView,
+  view: SessionView,
+): boolean {
+  const turnId = live.turnId
+  const run = view.runs[live.runId]
+
+  if (userTurnStreamsBodyByUserConstraint(messages, turnId)) return true
+  if (!agentExposesModelTools(view, live.runId)) return true
+
+  const priorAssistants = assistantsInTurnRun(messages, turnId, live.runId).filter(
+    (message) => message.messageId !== live.messageId,
+  )
+  if (priorAssistants.length === 0) {
+    return !userTurnMayLeadToToolSteps(messages, turnId, run, messages, live.runId)
+  }
+
+  const { completed, lastPrior } = completedToolRoundBeforeLive(view, messages, live)
+  if (!completed || lastPrior === undefined || lastPrior.toolCalls.length === 0) return false
+
+  const priorProse = textOf(lastPrior.content).trim()
+  if (priorProse === '') {
+    if (!userTurnMayLeadToToolSteps(messages, turnId, run, messages, live.runId)) return true
+    if (liveOnSummaryStepAfterTools(view, live)) return true
+    return false
+  }
+  if (liveOnSummaryStepAfterTools(view, live)) return true
+  if (!userTurnMayLeadToToolSteps(messages, turnId, run, messages, live.runId)) return true
+  return false
+}
+
 /**
  * 流式助手正文应进思考区还是主正文。与 {@link shouldShowProseOutside} 一致，并在轮次进行中
  * 把会随后续工具/助手步骤收拢的中途 prose 提前归入思考区（不依赖文案语言）。
- *
- * RunEngine 在 `message.assistant.completed` 之后才发出 `tool.requested`。带有 @ / 路径等结构线索
- * 的用户轮在工具可用时的 content prose 归入思考区；寒暄、原样复述、明确勿用工具约束，以及不含
- * 这些线索、仅要说明类回复的普通输入，流式进正文。
  */
 export function classifyStreamingAssistantProse(
   messages: readonly MessageView[],
@@ -115,30 +199,31 @@ export function classifyStreamingAssistantProse(
   )
 
   if (priorAssistants.length > 0) {
-    const lastPrior = priorAssistants[priorAssistants.length - 1]!
-    const priorProse = textOf(lastPrior.content).trim()
-    const priorTools = lastPrior.toolCalls.length > 0
-    const completedToolRound =
-      turnHasCompletedToolRound(view, turnId, runId) && !turnHasOpenToolWork(view, turnId, runId)
-
-    if (completedToolRound && priorTools && priorProse !== '') {
-      if (userTurnStreamsBodyByUserConstraint(messages, turnId)) return 'answer'
-      return 'answer'
-    }
-    if (completedToolRound && priorTools && priorProse === '') {
-      if (!agentTools) return 'answer'
-      if (!userTurnSignalsOngoingToolChain(messages, turnId, run)) return 'answer'
-      return 'thinking'
+    const { completed, lastPrior } = completedToolRoundBeforeLive(view, messages, live)
+    if (completed && lastPrior !== undefined) {
+      const priorProse = textOf(lastPrior.content).trim()
+      const priorTools = lastPrior.toolCalls.length > 0
+      if (priorTools && priorProse !== '') {
+        if (userTurnStreamsBodyByUserConstraint(messages, turnId)) return 'answer'
+        if (liveOnSummaryStepAfterTools(view, live)) return 'answer'
+        if (priorAssistants.length >= 2) return 'answer'
+        return 'thinking'
+      }
+      if (priorTools && priorProse === '') {
+        if (userTurnStreamsBodyByUserConstraint(messages, turnId)) return 'answer'
+        if (!userTurnMayLeadToToolSteps(messages, turnId, run, messages, runId)) return 'answer'
+        if (liveOnSummaryStepAfterTools(view, live)) return 'answer'
+        return 'thinking'
+      }
     }
     return 'thinking'
   }
 
   if (userTurnStreamsBodyByUserConstraint(messages, turnId)) return 'answer'
-  if (userTurnInvitesStreamingBodyProse(messages, turnId)) return 'answer'
   if (!agentTools) return 'answer'
-  if (userTurnSignalsOngoingToolChain(messages, turnId, run)) return 'thinking'
   if (turnHadToolRequestBeforeLive(view, live)) return 'thinking'
   if (turnHasToolRequestOnTurn(view, turnId, runId)) return 'thinking'
+  if (userTurnMayLeadToToolSteps(messages, turnId, run, messages, runId)) return 'thinking'
   return 'thinking'
 }
 
@@ -190,7 +275,8 @@ export function liveAssistantParts(
     !parallelAnswerChannel
   ) {
     const role = classifyStreamingAssistantProse(messages, live, view, answerText)
-    if (role === 'thinking') {
+    const showInBody = role === 'answer' || liveStreamingShowsAnswerChannel(messages, live, view)
+    if (!showInBody) {
       reasoningParts.push(answerText)
       answerText = ''
     }

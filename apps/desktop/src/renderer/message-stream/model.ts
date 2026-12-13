@@ -482,7 +482,8 @@ export function groupHasActiveTools(
 export {
   userTurnHasCodingWorkCue,
   userTurnHasExplicitInvokeToolCue,
-  userTurnInvitesStreamingBodyProse,
+  runHadAssistantToolCallsBeforeTurn,
+  userTurnMayLeadToToolSteps,
   userTurnIsCasualOpener,
   userTurnRequestsReplyOnly,
   userTurnRequestsVerbatimEcho,
@@ -490,7 +491,11 @@ export {
   userTurnSuggestsToolWork,
   userTextReferencesWorkspace,
 } from './user-turn-signals.js'
-export { classifyStreamingAssistantProse, liveAssistantParts } from './streaming-prose.js'
+export {
+  classifyStreamingAssistantProse,
+  liveAssistantParts,
+  liveStreamingShowsAnswerChannel,
+} from './streaming-prose.js'
 
 /** 委派子运行的实时消息不并进主会话的活动组。 */
 export function isRootStreamLive(

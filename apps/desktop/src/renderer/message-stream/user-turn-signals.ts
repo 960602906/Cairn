@@ -102,18 +102,34 @@ export function userTurnSignalsOngoingToolChain(
   )
 }
 
-/**
- * 用户要的是可在正文流式展示的说明/介绍类文字，而不是接在 @ 或路径线索后的工具链首步。
- * 仅读用户消息形态（开头短语），不读编码动词、失败词或助手语言。
- */
-export function userTurnInvitesStreamingBodyProse(
+/** 同 run 上、当前轮之前的助手步是否出现过工具调用（续问/接活结构信号）。 */
+export function runHadAssistantToolCallsBeforeTurn(
   messages: readonly MessageView[],
   turnId: string | undefined,
+  runId: string,
 ): boolean {
-  const user = latestUserMessageInTurn(messages, turnId)
-  if (user === undefined) return false
-  const raw = textOf(user.content).trim()
-  return /^(?:给我讲讲|总结一下|写一段|介绍一下|介绍(?:一下)?)/u.test(raw)
+  return messages.some((message) => {
+    if (message.role !== 'assistant' || message.runId !== runId) return false
+    if (message.toolCalls.length === 0) return false
+    if (turnId === undefined) return true
+    return message.turnId !== turnId
+  })
+}
+
+/**
+ * 首条 content prose 是否应归入思考区：本轮用户侧是否有 @ / 路径 / 显式委派等会启动工具链的结构线索，
+ * 或同 run 更早的轮次已经调用过工具（续接编码）。不含 Agent 是否暴露工具，也不读用户自然语言措辞。
+ */
+export function userTurnMayLeadToToolSteps(
+  messages: readonly MessageView[],
+  turnId: string | undefined,
+  run: SessionView['runs'][string] | undefined,
+  allMessages: readonly MessageView[],
+  runId: string,
+): boolean {
+  if (userTurnSignalsOngoingToolChain(messages, turnId, run)) return true
+  if (runHadAssistantToolCallsBeforeTurn(allMessages, turnId, runId)) return true
+  return false
 }
 
 /**
