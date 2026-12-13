@@ -94,8 +94,11 @@ export function dropOutdatedProgressEntries<
   if (completing.length === 0) return [...entries]
 
   return entries.filter((entry) => {
+    // 更正叙述常同时写「全线完成」与「没有待办」；按完成保留，且不得被自己的完成标记丢掉。
+    if (looksCompleteProgress(entry.content)) return true
     if (!looksUnfinishedProgress(entry.content)) return true
     const dominated = completing.some((keeper) => {
+      if (keeper.memoryId === entry.memoryId) return false
       if (!sharesProgressTopic(keeper.content, entry.content)) return false
       return (keeper.updatedAt ?? 0) >= (entry.updatedAt ?? 0)
     })

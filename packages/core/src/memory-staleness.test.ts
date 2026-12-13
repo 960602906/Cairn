@@ -166,6 +166,42 @@ describe('memory progress staleness', () => {
     expect(filtered.map((e) => e.memoryId)).toEqual(['done'])
   })
 
+  it('keeps proposed completion corrections that also mention 待办 (no self-domination)', () => {
+    const correction = {
+      memoryId: 'corr-1',
+      content:
+        'M11 已全线完成，实际没有「M11-06 虚拟滚动与 storage.ts 拆分」这一待办，message-list 与 storage.ts 均已结束。',
+      updatedAt: 100,
+    }
+    const correctionAlt = {
+      memoryId: 'corr-2',
+      content: 'M11 已全线完成，message-list 虚拟滚动和 storage.ts 拆分均已结束，没有待办。',
+      updatedAt: 101,
+    }
+    const hamster = {
+      memoryId: 'm-hamster',
+      content: '虚拟仓鼠「月桂叶饼干」日常吃种子混合粮，少喂新鲜蔬菜。',
+      updatedAt: 5,
+    }
+    const filtered = dropOutdatedProgressEntries([correction, correctionAlt, hamster])
+    expect(filtered.map((e) => e.memoryId)).toEqual(
+      expect.arrayContaining(['corr-1', 'corr-2', 'm-hamster']),
+    )
+    expect(filtered.some((e) => e.content.includes('M11 已全线完成'))).toBe(true)
+  })
+
+  it('still drops stale next-step notes when a separate completion note dominates them', () => {
+    const stale = progressNotes[1]!
+    const completion = {
+      memoryId: 'done',
+      content: 'M11 已全线完成，storage.ts 与虚拟滚动均已完成。',
+      updatedAt: 50,
+    }
+    expect(dropOutdatedProgressEntries([stale, completion]).map((e) => e.memoryId)).toEqual([
+      'done',
+    ])
+  })
+
   it('after one correction, injection must not surface leftover next-step notes as core context', () => {
     const previous = progressNotes[1]!.content
     const staleIds = new Set(

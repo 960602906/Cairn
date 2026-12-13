@@ -76,14 +76,14 @@ test('真实模型：过时进度更正后问候不得注入旧下一步；中�
   test.setTimeout(360_000)
   const { window, close } = await launch({ env: modelEnv })
   const project = projectDir(userData)
-  await createSession(window, project, '记忆进度真实验收')
+  const sessionId = await createSession(window, project, '记忆进度真实验收')
 
   const db = new Database(databaseFile(userData), { readonly: true })
-  const projectId = db.prepare('SELECT project_id FROM projects LIMIT 1').get() as {
-    project_id: string
-  }
+  const sessionProject = db
+    .prepare('SELECT project_id FROM sessions WHERE session_id = ?')
+    .get(sessionId) as { project_id: string }
   db.close()
-  seedProgressMemories(userData, projectId.project_id)
+  seedProgressMemories(userData, sessionProject.project_id)
 
   await sendAndWait(window, 'hi')
   const before = latestMemorySection(userData)
