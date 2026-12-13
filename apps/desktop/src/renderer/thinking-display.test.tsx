@@ -585,7 +585,12 @@ describe('classifyStreamingAssistantProse', () => {
     expect(userTurnIsCasualOpener(greeting.messages, 't1')).toBe(true)
     expect(userTurnRequestsReplyOnly(greeting.messages, 't1')).toBe(false)
     const englishReplyOnly = view([
-      ev(1, 'session.created', { projectId: 'p1', projectPath: '/w', workspacePath: '/w', title: 'x' }),
+      ev(1, 'session.created', {
+        projectId: 'p1',
+        projectPath: '/w',
+        workspacePath: '/w',
+        title: 'x',
+      }),
       ev(2, 'run.created', {
         agent: { id: 'builtin.coder', version: 1 },
         model: realModel,
@@ -600,7 +605,12 @@ describe('classifyStreamingAssistantProse', () => {
     ])
     expect(userTurnRequestsReplyOnly(englishReplyOnly.messages, 't1')).toBe(true)
     const tsCue = view([
-      ev(1, 'session.created', { projectId: 'p1', projectPath: '/w', workspacePath: '/w', title: 'x' }),
+      ev(1, 'session.created', {
+        projectId: 'p1',
+        projectPath: '/w',
+        workspacePath: '/w',
+        title: 'x',
+      }),
       ev(2, 'run.created', {
         agent: { id: 'builtin.coder', version: 1 },
         model: realModel,
@@ -646,9 +656,7 @@ describe('classifyStreamingAssistantProse', () => {
   })
 
   it('streams a reply-only assistant message in the body after tools when no prior prose step exists', () => {
-    const session = reduceSessionEvents(view(TURN_PRELUDE_PLAIN_CODING), [
-      ...completeToolRound(8),
-    ])
+    const session = reduceSessionEvents(view(TURN_PRELUDE_PLAIN_CODING), [...completeToolRound(8)])
     const live = {
       messageId: 'm2',
       runId: 'r1',
@@ -658,9 +666,9 @@ describe('classifyStreamingAssistantProse', () => {
       lastDeltaSeq: 10,
       startedAt: 20,
     }
-    expect(
-      classifyStreamingAssistantProse(session.messages, live, session, live.text),
-    ).toBe('answer')
+    expect(classifyStreamingAssistantProse(session.messages, live, session, live.text)).toBe(
+      'answer',
+    )
   })
 })
 
