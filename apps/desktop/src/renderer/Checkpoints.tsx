@@ -362,22 +362,26 @@ export interface RailTurn {
   readonly checkpoint: CheckpointView | undefined
 }
 
-/** 导航条的每一轮：用户消息、回复的开头与这一轮开始时的检查点。 */
+/** 导航条的每一轮：只保留有用消息的轮次（续跑、定时任务等没有用户消息的轮次不上导航条）。 */
 export function railTurns(view: SessionView): RailTurn[] {
   const turns = turnNumbers(view)
   const checkpoints = turnCheckpoints(view)
-  return [...turns].map(([turnId, turn]) => {
+  const rail: RailTurn[] = []
+  for (const [turnId, turn] of turns) {
     const messages = view.messages.filter((m) => m.turnId === turnId)
     const user = messages.find((m) => m.role === 'user')
+    // 没有用户消息的轮次没有可确认的“这一轮说了什么”，不出刻度。
+    if (user === undefined) continue
     const reply = messages.find((m) => m.role === 'assistant' && textOf(m.content) !== '')
-    return {
+    rail.push({
       turnId,
       turn,
-      user: user ? textOf(user.content) : '',
+      user: textOf(user.content),
       reply: reply ? textOf(reply.content) : '',
       checkpoint: checkpoints.get(turnId),
-    }
-  })
+    })
+  }
+  return rail
 }
 
 export {
