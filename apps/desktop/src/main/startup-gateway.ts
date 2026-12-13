@@ -1,0 +1,171 @@
+/**
+ * 渲染进程 IPC 网关装配（从 `startup.ts` 拆出）。
+ */
+/* eslint-disable @typescript-eslint/no-explicit-any -- 启动接线的依赖种类多，类型在 startup.ts 处已确定 */
+import { join } from 'node:path'
+import { nativeTheme } from 'electron'
+import { createRendererGateway } from './services/renderer-gateway.js'
+import { createAppInfoCommands } from './services/app-info-service.js'
+import { readLicenseNotices } from './services/licenses-service.js'
+import { createMentionService, ripgrepFileLister } from './services/mention-service.js'
+import { createCredentialCommands } from './services/credential-store.js'
+import { createShellInfo } from './services/shell-info.js'
+import { applyWindowChrome, nativeThemeSource } from './window-chrome-main.js'
+
+export interface StartupGatewayDeps {
+  readonly [key: string]: any
+}
+
+export function createStartupGateway(deps: StartupGatewayDeps) {
+  const {
+    activity,
+    agents,
+    appInfo,
+    approvals,
+    artifacts,
+    attachments,
+    changeSets,
+    changes,
+    checkpoints,
+    commandService,
+    credentials,
+    diagnostics,
+    events,
+    files,
+    gitLog,
+    hub,
+    inspect,
+    mcp,
+    mcpStatusListeners,
+    memories,
+    permissions,
+    projects,
+    providerIcons,
+    providerService,
+    questions,
+    reportError,
+    ripgrepPath,
+    sandbox,
+    schedule,
+    sessions,
+    settings,
+    skills,
+    storage,
+    teams,
+    terminalService,
+    updates,
+  } = deps
+
+  const gateway = createRendererGateway({
+    appInfo: createAppInfoCommands(
+      () => appInfo,
+      // 构建脚本把第三方声明写到 out/ 根目录，与 out/main 同级；在 asar 内也能直接读取。
+      () => readLicenseNotices(join(import.meta.dirname, '..', 'THIRD_PARTY_NOTICES.txt')),
+    ),
+    events,
+    viewSnapshots: storage.sessionViewSnapshots,
+    diagnostics,
+    commands: sessions,
+    projects,
+    gitLog,
+    // 联网头像只在用户显式开启 gitGravatars 后请求；主进程下载后以 data: 交给界面（CSP 不放宽远程图片）。
+    resolveGitAvatar: async (hash) => {
+      if (settings.get().gitGravatars !== true) return {}
+      return providerIcons.resolve({
+        icon: `https://www.gravatar.com/avatar/${hash}?s=40&d=404`,
+      })
+    },
+    files,
+    mentions: createMentionService({ storage, listFiles: ripgrepFileLister(ripgrepPath) }),
+    attachments,
+    artifacts,
+    settings: {
+      get: () => settings.get(),
+      // 切换权限模式后，运行中的宿主改用新的预设
+      update: (patch) => {
+        const next = settings.update(patch)
+        if (patch.permissionMode !== undefined) sessions.refreshPermissions()
+        if (patch.theme !== undefined) {
+          nativeTheme.themeSource = nativeThemeSource(patch.theme)
+          applyWindowChrome(() => settings.get().theme)
+        }
+        if (
+          patch.updateAutoCheck !== undefined ||
+          patch.updateSkippedVersion !== undefined ||
+          patch.updateInstalledVersion !== undefined
+        ) {
+          updates.applySettings()
+        }
+        return next
+      },
+      shell: createShellInfo(),
+    },
+    credentials: createCredentialCommands(credentials),
+    providers: {
+      test: (params) => providerService.test(params),
+      models: (params) => providerService.models(params),
+      resolveIcon: (params) => providerIcons.resolve(params),
+    },
+    // 权限规则（M2-11）：增删之后运行中的宿主立即改用新规则
+    permissions: {
+      list: () => ({ rules: permissions.listRules() }),
+      add: ({ rule, projectId }) => {
+        const entry = permissions.addUserRule(rule, projectId)
+        sessions.refreshPermissions()
+        return entry
+      },
+      delete: ({ ruleId }) => {
+        permissions.deleteRule(ruleId)
+        sessions.refreshPermissions()
+        return {}
+      },
+    },
+    changes,
+    checkpoints,
+    hub,
+    changeSets,
+    approvals,
+    questions,
+    memories,
+    activity,
+    backgroundCommands: commandService,
+    terminals: terminalService,
+    skills,
+    mcp,
+    agents,
+    teams,
+    sandbox: { status: () => sandbox.diagnostics() },
+    update: {
+      status: () => updates.status(),
+      check: (params) => updates.check({ force: params.force === true }),
+      download: () => updates.download(),
+      install: () => updates.install(),
+      cancel: () => updates.cancel(),
+      subscribe: (listener) => updates.subscribe(listener),
+    },
+    schedule: {
+      list: () => schedule.list(),
+      create: (params) => schedule.create(params),
+      update: (params) => schedule.update(params),
+      remove: (taskId) => schedule.remove(taskId),
+      setEnabled: (taskId, enabled) => schedule.setEnabled(taskId, enabled),
+      runNow: (taskId) => schedule.runNow(taskId),
+      preview: (spec) => schedule.preview(spec),
+      subscribe: (listener) => schedule.subscribe(listener),
+    },
+    inspect: {
+      inspect: (params) =>
+        inspect.inspect({
+          sessionId: params.sessionId,
+          ...(params.runId ? { runId: params.runId } : {}),
+        }),
+    },
+    mcpStatus: (listener) => {
+      mcpStatusListeners.add(listener)
+      return () => mcpStatusListeners.delete(listener)
+    },
+    onProtocolError: (error) => reportError(error),
+  })
+
+  return gateway
+}

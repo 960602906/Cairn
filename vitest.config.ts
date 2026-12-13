@@ -36,6 +36,15 @@ export default defineConfig({
         // Electron 进程入口只做启动引导，由冒烟测试（apps/desktop/scripts/smoke.js）覆盖
         'apps/desktop/src/main/index.ts',
         'apps/desktop/src/main/startup.ts',
+        // 启动接线模块同样只做装配，由冒烟测试覆盖；纯逻辑在各自 services/ 模块里有单测
+        'apps/desktop/src/main/startup-gateway.ts',
+        'apps/desktop/src/main/startup-lifecycle.ts',
+        'apps/desktop/src/main/startup-logging.ts',
+        'apps/desktop/src/main/startup-notifications.ts',
+        'apps/desktop/src/main/startup-paths.ts',
+        'apps/desktop/src/main/startup-smoke.ts',
+        'apps/desktop/src/main/startup-supervisor.ts',
+        'apps/desktop/src/main/startup-window.ts',
         // 诊断包的 Electron 装配（保存对话框、下载目录、打开文件夹）；纯逻辑在 diagnostics-service.ts
         'apps/desktop/src/main/app-diagnostics.ts',
         // 窗口主题与自绘按钮的 Electron 装配；纯映射在 window-chrome.ts
