@@ -72,10 +72,27 @@ describe('loadSessionMemory', () => {
     expect(loadSessionMemory(storage, 's1', [])).toBeUndefined()
   })
 
-  it('不读取待确认的条目', () => {
+  it('不读取待确认的新建条目', () => {
     const { storage, add } = setup()
     add('pending', 'session', '还没确认', undefined, false)
     expect(loadSessionMemory(storage, 's1', ['session'])).toBeUndefined()
+  })
+
+  it('读取待确认的 correct 提议正文', () => {
+    const { storage, add } = setup()
+    add('old', 'project', '下一步：拆分 storage.ts')
+    storage.memories.propose({
+      memoryId: 'corr',
+      scope: 'project',
+      projectId: 'p1',
+      content: 'M11 已全线完成',
+      correctsMemoryId: 'old',
+      proposalKind: 'correct',
+    })
+    storage.memories.supersede('old', 'corr')
+    const loaded = loadSessionMemory(storage, 's1', ['project'])
+    expect(loaded?.text).toContain('M11 已全线完成')
+    expect(loaded?.text).not.toContain('拆分 storage.ts')
   })
 
   it('项目 B 的记忆不会出现在项目 A 的会话里', () => {

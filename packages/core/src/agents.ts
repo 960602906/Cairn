@@ -142,7 +142,7 @@ const readonlyContext: AgentContextPolicy = {
   includeProjectInstructions: true,
   compaction: 'auto',
 }
-const readonlyMemory: AgentMemoryPolicy = { scopes: ['session'], write: 'never' }
+const readonlyMemory: AgentMemoryPolicy = { scopes: ['session', 'project'], write: 'never' }
 
 /** 只读代码探索员：查文件、列目录与搜索，不写、不执行、不联网。 */
 export const BUILTIN_EXPLORER: AgentDefinition = {
@@ -421,7 +421,7 @@ export function draftFieldsFromCreation(input: AgentCreationInput): AgentDraftFi
       : { includeProjectInstructions: true, compaction: 'auto' },
     memory: input.memory
       ? { scopes: [...input.memory.scopes], write: input.memory.write }
-      : { scopes: ['project'], write: 'propose' },
+      : { scopes: ['session', 'project'], write: 'propose' },
     ...(input.icon !== undefined ? { icon: input.icon } : {}),
     ...(input.color !== undefined ? { color: input.color } : {}),
     ...(input.pathPolicy

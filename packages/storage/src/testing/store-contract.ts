@@ -1457,6 +1457,27 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
         expect(storage.memories.get('nope')).toBeUndefined()
       })
 
+      it('stores forget/correct proposal metadata and rejection tombstones', () => {
+        seed()
+        storage.memories.create({ memoryId: 'active', scope: 'global', content: 'old' })
+        expect(
+          storage.memories.propose({
+            memoryId: 'forget-prop',
+            scope: 'global',
+            content: 'old',
+            correctsMemoryId: 'active',
+            proposalKind: 'forget',
+          }),
+        ).toMatchObject({
+          proposalKind: 'forget',
+          correctsMemoryId: 'active',
+        })
+        const key = { scope: 'global' as const, contentHash: 'dup-hash' }
+        expect(storage.memories.isRejected(key)).toBe(false)
+        storage.memories.recordRejection(key, 101)
+        expect(storage.memories.isRejected(key)).toBe(true)
+      })
+
       it('rejects inconsistent owners, empty content, unknown owners and duplicate ids', () => {
         seed()
         const invalid: ProposeMemoryInput[] = [
@@ -1610,6 +1631,10 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
         expect(storage.memories.get('old')?.supersededBy).toBe('new')
         // 再次取代保持原来的指向。
         expect(storage.memories.supersede('old', 'u1').supersededBy).toBe('new')
+
+        storage.memories.clearSupersessionBy('new')
+        expect(storage.memories.get('old')?.supersededBy).toBeUndefined()
+        expect(storage.memories.list().map((entry) => entry.memoryId)).toContain('old')
 
         expectStorageError(
           () => storage.memories.supersede('nope', 'new'),

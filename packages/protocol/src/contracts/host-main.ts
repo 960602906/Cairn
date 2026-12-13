@@ -404,6 +404,7 @@ export const MainForHost = defineSide({
       result: z.object({
         memoryId: Id,
         supersededBy: Id,
+        status: z.enum(['proposed', 'active']).optional(),
       }),
     },
     /**

@@ -4,10 +4,12 @@
  * 从这里拆出，避免 `host.ts` 继续膨胀；运行时只注入端点与错误回调。
  */
 import {
+  FORGET_TOOL,
   normalizeMcpTool,
   planToolVisible,
   REMEMBER_TOOL,
   taskListToolVisible,
+  UPDATE_MEMORY_TOOL,
   ToolError,
   ToolErrorCode,
   toolSelected,
@@ -92,6 +94,8 @@ export function visibleToolSpecs(
       taskListToolVisible(definition.name, mode, executing) &&
       // 计划轮不写记忆：这一轮只读并提出计划。
       (definition.name !== REMEMBER_TOOL || mode === 'normal') &&
+      (definition.name !== FORGET_TOOL || mode === 'normal') &&
+      (definition.name !== UPDATE_MEMORY_TOOL || mode === 'normal') &&
       toolSelected(agentDefinition?.tools, definition),
   )
 }

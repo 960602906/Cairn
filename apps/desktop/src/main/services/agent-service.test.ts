@@ -509,7 +509,7 @@ describe('agent-service AI management', () => {
       skills: { allow: ['*'] },
       model: { mode: 'inherit' },
       context: { includeProjectInstructions: true, compaction: 'auto' },
-      memory: { scopes: ['project'], write: 'propose' },
+      memory: { scopes: ['session', 'project'], write: 'propose' },
     })
     expect(service.list({}).agents.map((agent) => agent.agentId)).toContain(detail.agentId)
   })

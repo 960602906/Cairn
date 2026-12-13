@@ -2,7 +2,7 @@
  * 记忆读取（M7-02，ADR-0019）：按 Agent 声明的范围，取当前会话可读的 `active` 条目。
  *
  * 查询层就带会话与项目：会话记忆只属于这个会话，项目记忆只属于这个会话所在的项目，全局记忆谁都能读，
- * 其他项目或其他会话的条目根本查不到。`proposed` 要等用户确认，不进入模型请求。
+ * 其他项目或其他会话的条目根本查不到。普通 `proposed` 创建不进入模型请求；`correct` 提议会立即取代陈旧条目且正文可注入。
  */
 import { buildMemoryContext, MEMORY_CORE_MAX_BYTES } from '@cairn/core'
 import type { MemoryScope } from '@cairn/protocol'
@@ -39,9 +39,12 @@ export function loadSessionMemory(
   if (scopes.length === 0) return undefined
   const session = storage.sessions.get(sessionId)
   if (!session) return undefined
-  const entries = storage.memories
-    .list({ sessionId, projectId: session.projectId, status: 'active' })
-    .filter((entry) => scopes.includes(entry.scope))
+  const entries = [
+    ...storage.memories.list({ sessionId, projectId: session.projectId, status: 'active' }),
+    ...storage.memories
+      .list({ sessionId, projectId: session.projectId, status: 'proposed' })
+      .filter((entry) => entry.proposalKind === 'correct'),
+  ].filter((entry) => scopes.includes(entry.scope))
   const recall =
     query === undefined || query.trim() === ''
       ? undefined

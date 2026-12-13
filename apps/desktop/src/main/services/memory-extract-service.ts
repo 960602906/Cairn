@@ -23,6 +23,12 @@ import { memoryExtractTurnInput } from './memory-extract.js'
 import { mergeBySeq, persistedBatch, type SessionEventService } from './event-service.js'
 import type { MemoryService } from './memory-service.js'
 
+function extractTurnIsPlan(batch: readonly PersistedEvent[]): boolean {
+  return batch.some(
+    (event) => event.type === 'tool.requested' && event.payload.name === 'propose_plan',
+  )
+}
+
 /** 提取结果是几条短句。留出余量给思考型模型的推理。 */
 const EXTRACT_MAX_OUTPUT_TOKENS = 1024
 
@@ -93,7 +99,7 @@ export function createMemoryExtractService(
       ),
     )
     // 子运行、无人值守与计划轮不提取；根轮次结束后才有用户可确认的提议。
-    if (!input || input.mode !== 'interactive') return
+    if (!input || input.mode !== 'interactive' || extractTurnIsPlan(batch)) return
     const session = options.storage.sessions.get(sessionId)
     if (!session) return
     const policy = options.definition(input.agent)?.memory
@@ -113,7 +119,11 @@ export function createMemoryExtractService(
       const existing = options.storage.memories
         .list({ sessionId, projectId: session.projectId })
         .filter((entry) => policy.scopes.includes(entry.scope))
-        .map((entry) => ({ scope: entry.scope, content: entry.content }))
+        .map((entry) => ({
+          scope: entry.scope,
+          content: entry.content,
+          memoryId: entry.memoryId,
+        }))
       const result = await complete({
         model: resolved,
         systemPrompt: memoryExtractSystemPrompt(allowSensitive()),
@@ -162,6 +172,9 @@ export function createMemoryExtractService(
             content: candidate.content,
             mode: input.mode,
             source: 'extract',
+            ...(candidate.correctsMemoryId === undefined
+              ? {}
+              : { correctsMemoryId: candidate.correctsMemoryId, proposalKind: 'correct' as const }),
           })
         } catch (error) {
           // 单条被策略拒绝（例如 Agent 定义在轮次后变化）不影响其余条目。

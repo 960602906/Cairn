@@ -38,6 +38,8 @@ export interface MemoryState {
   rules: Map<string, PermissionRuleRecord>
   /** 按提议顺序。 */
   memories: Map<string, MemoryEntryRecord>
+  /** 用户拒绝过的提议正文指纹。 */
+  memoryRejections: Set<string>
   /** 键为 scope、source、name。 */
   skillPrefs: Map<string, SkillPref>
   mcpServers: Map<string, McpServerRecord>
@@ -72,6 +74,7 @@ export function cloneMemoryState(state: MemoryState): MemoryState {
     changes: new Map(state.changes),
     rules: new Map(state.rules),
     memories: new Map(state.memories),
+    memoryRejections: new Set(state.memoryRejections),
     skillPrefs: new Map(state.skillPrefs),
     mcpServers: new Map(state.mcpServers),
     mcpToolPrefs: new Map(state.mcpToolPrefs),

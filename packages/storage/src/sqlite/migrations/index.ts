@@ -35,6 +35,7 @@ import { autoFixPostMerge } from './0033-auto-fix-post-merge.js'
 import { removeAutoFix } from './0034-remove-auto-fix.js'
 import { scheduledSessionsNormal } from './0035-scheduled-sessions-normal.js'
 import { sessionViewSnapshots } from './0036-session-view-snapshots.js'
+import { memoryProposals } from './0037-memory-proposals.js'
 
 /** 应用的全部迁移，按编号排列。新增迁移时追加到末尾。 */
 export const MIGRATIONS: readonly Migration[] = [
@@ -74,4 +75,5 @@ export const MIGRATIONS: readonly Migration[] = [
   removeAutoFix,
   scheduledSessionsNormal,
   sessionViewSnapshots,
+  memoryProposals,
 ]
