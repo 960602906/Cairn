@@ -84,7 +84,11 @@ describe('TurnRail', () => {
     const jump = within(rail).getByRole('button', { name: '跳到第 20 轮：用户20' })
     fireEvent.mouseEnter(jump)
     const preview = within(rail).getByRole('group', { name: '用户20' })
-    expect(preview.className).toMatch(/\bw-72\b/)
+    // 卡片只放用户消息，宽度按内容自适应：只设上下限，不再固定为 18rem。
+    expect(preview.className).toMatch(/\bw-max\b/)
+    expect(preview.className).toMatch(/\bmax-w-72\b/)
+    expect(preview.className).toContain('pointer-events-none')
+    expect(preview.className.split(/\s+/)).not.toContain('w-72')
     expect(preview.textContent).toBe('用户20')
     expect(preview.textContent).not.toContain('回复20')
 
@@ -127,7 +131,41 @@ describe('TurnRail', () => {
     shell.remove()
   })
 
-  it('labels preview with turn number when user text is empty', () => {
+  it('keeps only turns with a user message on the rail', () => {
+    const model = { providerId: 'p', modelId: 'm' }
+    const view = reduceSessionEvents(createSessionView('s1'), [
+      ev(1, 'message.user', { messageId: 'u1', content: text('用户1') }, 't1'),
+      ev(
+        2,
+        'message.assistant.completed',
+        { messageId: 'a1', content: text('回复1'), model },
+        't1',
+      ),
+      // 续跑/定时任务产生的轮次没有用户消息，不上导航条。
+      ev(
+        3,
+        'message.assistant.completed',
+        { messageId: 'a2', content: text('续跑回复'), model },
+        't2',
+      ),
+      ev(4, 'message.user', { messageId: 'u3', content: text('用户3') }, 't3'),
+      ev(
+        5,
+        'message.assistant.completed',
+        { messageId: 'a3', content: text('回复3'), model },
+        't3',
+      ),
+    ])
+    expect(railTurns(view).map((t) => t.turnId)).toEqual(['t1', 't3'])
+    const { shell } = renderRail(view)
+    expect(shell.querySelector('[data-rail-turn="t2"]')).toBeNull()
+    const rail = screen.getByRole('navigation', { name: '对话导航' })
+    expect(within(rail).getByRole('button', { name: '跳到第 1 轮：用户1' })).toBeTruthy()
+    expect(within(rail).getByRole('button', { name: '跳到第 3 轮：用户3' })).toBeTruthy()
+    shell.remove()
+  })
+
+  it('does not show a preview for turns without user text', () => {
     const view = reduceSessionEvents(createSessionView('s1'), [
       ev(1, 'message.user', { messageId: 'u1', content: [] }, 't1'),
       ev(2, 'message.user', { messageId: 'u2', content: text('有字') }, 't2'),
@@ -135,9 +173,12 @@ describe('TurnRail', () => {
     expect(railTurns(view).map((t) => t.user)).toEqual(['', '有字'])
     const { shell } = renderRail(view)
     const rail = screen.getByRole('navigation', { name: '对话导航' })
-    const empty = within(rail).getByRole('button', { name: /跳到第 1 轮/ })
-    fireEvent.focus(empty)
-    expect(within(rail).getByRole('group', { name: '第 1 轮' }).textContent).toBe('第 1 轮')
+    fireEvent.focus(within(rail).getByRole('button', { name: /跳到第 1 轮/ }))
+    // 没有可显示的文字就不出卡片，不留占位或轮次号。
+    expect(within(rail).queryByRole('group')).toBeNull()
+
+    fireEvent.focus(within(rail).getByRole('button', { name: '跳到第 2 轮：有字' }))
+    expect(within(rail).getByRole('group', { name: '有字' }).textContent).toBe('有字')
     shell.remove()
   })
 
@@ -160,6 +201,38 @@ describe('TurnRail', () => {
     fireEvent.keyDown(second, { key: 'Escape' })
     expect(within(rail).queryByRole('group')).toBeNull()
 
+    shell.remove()
+  })
+
+  it('closes preview after a mouse click focuses a tick and the pointer leaves', () => {
+    const view = sessionWithTurns(3)
+    const { shell } = renderRail(view)
+    const rail = screen.getByRole('navigation', { name: '对话导航' })
+    const first = within(rail).getByRole('button', { name: '跳到第 1 轮：用户1' })
+    // 鼠标点击会聚焦按钮，但焦点来自指针，预览不应被当成键盘预览固定住。
+    fireEvent.pointerDown(first)
+    fireEvent.focus(first)
+    fireEvent.click(first)
+    expect(within(rail).getByRole('group', { name: '用户1' })).toBeTruthy()
+    fireEvent.mouseLeave(rail)
+    expect(within(rail).queryByRole('group')).toBeNull()
+    shell.remove()
+  })
+
+  it('closes preview when the pointer leaves the tick track vertically', () => {
+    const view = sessionWithTurns(6)
+    const { shell } = renderRail(view)
+    const rail = screen.getByRole('navigation', { name: '对话导航' })
+    const track = shell.querySelector('[role="presentation"]') as HTMLElement
+    const rect = track.getBoundingClientRect()
+    fireEvent.pointerMove(track, {
+      clientY: rect.top + rect.height * 0.25,
+      pointerType: 'mouse',
+    })
+    expect(within(rail).queryByRole('group')).not.toBeNull()
+    // 指针纵向移出刻度轨道（仍可能停在导航列里）时收起预览。
+    fireEvent.pointerLeave(track)
+    expect(within(rail).queryByRole('group')).toBeNull()
     shell.remove()
   })
 

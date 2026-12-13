@@ -137,7 +137,8 @@ export function TurnRail({
   const [pointerY, setPointerY] = useState<number | undefined>(undefined)
   /** 键盘定位到的轮次下标；长会话只挂载它附近的刻度。 */
   const [keyboardIndex, setKeyboardIndex] = useState<number>()
-  const railHovered = useRef(false)
+  /** 最近一次交互按下是否来自指针：鼠标点击产生的焦点不应把预览固定住。 */
+  const pointerFocus = useRef(false)
   /** 键盘打开的预览不随鼠标移出关闭，直到滚轮/失焦等明确结束。 */
   const [keyboardPinned, setKeyboardPinned] = useState(false)
   /** 已经跟随过的当前轮次；只在当前轮次变化时滚动导航条，避免用户手动滚动后被弹回。 */
@@ -304,6 +305,7 @@ export function TurnRail({
   }
 
   const handleKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    pointerFocus.current = false
     setKeyboardPinned(true)
     if (e.key === 'ArrowDown') {
       e.preventDefault()
@@ -331,17 +333,18 @@ export function TurnRail({
       ref={navRef}
       aria-label={t('rail.label')}
       className="absolute inset-y-0 left-0 z-10 flex w-7 items-center justify-center overflow-visible"
+      onPointerDown={() => {
+        // 指针操作接管：此前由键盘固定的预览不应再粘住。
+        pointerFocus.current = true
+        setKeyboardPinned(false)
+      }}
       onMouseLeave={() => {
         if (keyboardPinned) return
-        const focused = document.activeElement
-        if (!navRef.current?.contains(focused) || !isKeyboardFocus(focused)) {
-          setOpen(undefined)
-        }
+        setOpen(undefined)
       }}
       onBlur={(e) => {
         const next = e.relatedTarget as Node | null
         if (e.currentTarget.contains(next)) return
-        if (next === null && keyboardPinned) return
         setKeyboardPinned(false)
         setOpen(undefined)
       }}
@@ -356,15 +359,17 @@ export function TurnRail({
           setKeyboardPinned(false)
           if (open !== undefined) setOpen(undefined)
         }}
-        onPointerEnter={() => {
-          railHovered.current = true
-        }}
         onPointerMove={(e) => {
-          if (e.pointerType === 'mouse' || e.pointerType === 'pen') syncPointerHover(e.clientY)
+          if (e.pointerType !== 'mouse' && e.pointerType !== 'pen') return
+          // 鼠标接管后，预览跟随悬停；离开刻度区就应该收起。
+          setKeyboardPinned(false)
+          syncPointerHover(e.clientY)
         }}
         onPointerLeave={() => {
-          railHovered.current = false
           setPointerY(undefined)
+          if (keyboardPinned) return
+          // 卡片是纯 tooltip，不接收指针：离开刻度轨道就收起。
+          setOpen(undefined)
         }}
         onClick={(e) => {
           if ((e.target as HTMLElement).closest('button')) return
@@ -408,12 +413,21 @@ export function TurnRail({
                     const center = trackInset + railTickCenterY(index, pitch)
                     setPointerY(center - trackInset)
                   }}
-                  onFocus={() => {
-                    setKeyboardPinned(true)
+                  onFocus={(e) => {
+                    // 只有键盘聚焦才固定预览；鼠标点击产生的焦点仍应随指针移出关闭。
+                    if (!pointerFocus.current && isKeyboardFocus(e.currentTarget)) {
+                      setKeyboardPinned(true)
+                    }
                     openTurn(item.turnId, index)
                   }}
                   onKeyDown={(e) => handleKeyDown(e, index)}
-                  onClick={() => jumpToIndex(index)}
+                  onClick={(e) => {
+                    if (e.detail > 0) {
+                      pointerFocus.current = false
+                      setKeyboardPinned(false)
+                    }
+                    jumpToIndex(index)
+                  }}
                   className="flex h-full w-full min-w-0 items-center rounded-full outline-none focus-visible:ring-1 focus-visible:ring-accent focus-visible:ring-inset"
                 >
                   <span
@@ -440,21 +454,24 @@ export function TurnRail({
           })}
         </ol>
       </div>
-      {openItem && (
+      {openItem && openItem.user !== '' && (
         <div
           style={{ top: previewTop }}
-          className="pointer-events-none absolute left-full z-20 w-72 -translate-y-1/2 pl-2"
+          className="pointer-events-none absolute left-full z-20 w-max -translate-y-1/2 pl-2"
         >
           <div
             ref={cardRef}
             role="group"
-            aria-label={
-              openItem.user !== '' ? openItem.user : t('rail.turn', { turn: openItem.turn })
-            }
-            className="pointer-events-auto w-72 shrink-0 rounded-card bg-raise px-3 py-2.5 text-ui shadow-2"
+            aria-label={openItem.user}
+            className="pointer-events-none relative w-max min-w-18 max-w-72 rounded-card bg-raise px-2.5 py-1.5 text-ui shadow-2"
           >
-            <div className="line-clamp-3 leading-snug text-fg">
-              {openItem.user !== '' ? openItem.user : t('rail.turn', { turn: openItem.turn })}
+            {/* 指向刻度的连接角，让卡片看起来贴在这条轮次上，而不是凭空浮着。 */}
+            <span
+              aria-hidden
+              className="absolute top-1/2 -left-1 size-2 -translate-y-1/2 rotate-45 rounded-micro bg-raise"
+            />
+            <div className="line-clamp-3 break-words leading-snug text-pretty text-fg">
+              {openItem.user}
             </div>
           </div>
         </div>
