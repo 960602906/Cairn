@@ -1053,7 +1053,11 @@ describe('classifyStreamingAssistantProse', () => {
       userTurnHasCodingWorkCue(view(START_ORDINARY_SUMMARY).messages, 't1', view(START).runs.r1),
     ).toBe(false)
     expect(
-      userTurnHasCodingWorkCue(view(TURN_PRELUDE_CODING_QUESTION_EN).messages, 't1', view(START).runs.r1),
+      userTurnHasCodingWorkCue(
+        view(TURN_PRELUDE_CODING_QUESTION_EN).messages,
+        't1',
+        view(START).runs.r1,
+      ),
     ).toBe(true)
     expect(userTurnRequestsVerbatimEcho(view(TURN_PRELUDE_ECHO_FAKE).messages, 't1')).toBe(true)
   })
