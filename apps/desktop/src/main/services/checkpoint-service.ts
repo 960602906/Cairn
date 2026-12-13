@@ -245,7 +245,13 @@ export function createCheckpointService(options: CheckpointServiceOptions): Chec
             runId: sessionId,
             ts: now(),
             type: 'checkpoint.created',
-            payload: { checkpointId: result.commit, reason: 'before_merge' },
+            payload: {
+              checkpointId: result.commit,
+              reason: 'before_merge',
+              ...(result.skippedLarge.length > 0 ? { skippedLarge: [...result.skippedLarge] } : {}),
+              ...(result.nestedRepos.length > 0 ? { nestedRepos: [...result.nestedRepos] } : {}),
+              ...(result.warnings !== '' ? { warnings: result.warnings } : {}),
+            },
           },
         ])
         return { checkpointId: result.commit }

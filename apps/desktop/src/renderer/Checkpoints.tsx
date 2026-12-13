@@ -286,6 +286,12 @@ export function RestoreDialog({
             <code className="font-mono">{checkpoint!.skippedLarge.join(', ')}</code>
           </div>
         )}
+        {(checkpoint?.nestedRepos.length ?? 0) > 0 && (
+          <div className="mt-2 rounded-item bg-sunk px-3 py-2 text-note text-fg2">
+            {t('undo.nestedRepos', { count: checkpoint!.nestedRepos.length })}{' '}
+            <code className="font-mono">{checkpoint!.nestedRepos.join(', ')}</code>
+          </div>
+        )}
         {checkpoint?.warnings !== undefined && checkpoint.warnings !== '' && (
           <div className="mt-2 rounded-item bg-sunk px-3 py-2 text-note text-fg2">
             {t('undo.warnings')} <code className="font-mono">{checkpoint.warnings}</code>

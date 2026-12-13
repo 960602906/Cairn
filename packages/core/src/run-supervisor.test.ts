@@ -894,7 +894,9 @@ describe('RunSupervisor：按运行创建上下文（M4-01）', () => {
         tools: [echoTool],
         executeTool: async () => ({ status: 'ok', content: text('ok') }),
         toolPipeline: pipeline,
-        checkpoints: { create: async () => ({ id: 'cp1', skippedLarge: [], warnings: '' }) },
+        checkpoints: {
+          create: async () => ({ id: 'cp1', skippedLarge: [], nestedRepos: [], warnings: '' }),
+        },
         onCheckpointError: () => {},
         retry: { maxRetries: 0, baseDelayMs: 0, maxDelayMs: 0 },
       }),
@@ -914,7 +916,9 @@ describe('RunSupervisor：按运行创建上下文（M4-01）', () => {
       summarize: async () => undefined,
       sessionBrief: async () => undefined,
       toolPipeline: pipeline,
-      checkpoints: { create: async () => ({ id: 'cp1', skippedLarge: [], warnings: '' }) },
+      checkpoints: {
+        create: async () => ({ id: 'cp1', skippedLarge: [], nestedRepos: [], warnings: '' }),
+      },
       onCheckpointError: () => {},
     })
     const run = await supervisor.createRun(init)

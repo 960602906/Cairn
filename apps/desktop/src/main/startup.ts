@@ -5,87 +5,52 @@
  *
  * 单实例锁与 AppUserModelID 必须在此之前完成：第二实例不能打开数据库，也不能创建窗口。
  */
-import { mkdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { createGitRunner, isolatedGitEnv, openShadowRepo } from '@cairn/checkpoint'
-import { applyPreset, BUILTIN_CODER_ID, createLogger, redact, type Logger } from '@cairn/core'
-import {
-  RpcError,
-  ScheduleErrorCode,
-  type McpStatusEvent,
-  type PermissionMode,
-  type ScheduledTaskCreate,
-  type ScheduledTaskUpdate,
-} from '@cairn/protocol'
-import { createJobObject, defaultLinuxSandboxPath, loadKernel32 } from '@cairn/shell'
-import { bundledRipgrepPath } from '@cairn/tools'
-import { MIGRATIONS, openSqliteStorage } from '@cairn/storage'
+import { type McpStatusEvent, type PermissionMode } from '@cairn/protocol'
+import { MIGRATIONS } from '@cairn/storage'
 import {
   app,
   BrowserWindow,
   dialog,
-  ipcMain,
   Menu,
-  MessageChannelMain,
-  nativeTheme,
   Notification,
   powerMonitor,
   safeStorage,
-  screen,
   session,
   shell,
-  utilityProcess,
 } from 'electron'
-import { BUILTIN_SMOKE_SKILL } from '../../scripts/builtin-skill.mjs'
 import { macApplicationMenu, shouldInstallApplicationMenu } from './app-menu.js'
-import { requiredDirectories, resolveAppPaths } from './app-paths.js'
 import { readAppInfo } from './build-info.js'
 import { resolveBuiltinSkillsDir } from './builtin-skills.js'
-import { shouldConfirmClose } from './close-guard.js'
 import { configureElectronRuntime } from './electron-runtime.js'
 import { mainT } from './main-i18n.js'
 import { createQuitGuard } from './quit-guard.js'
-import { createWindowStateService, restoreWindowState } from './services/window-state.js'
-import { nextZoomLevel, zoomActionFor } from './window-zoom.js'
-import { resolveChromeTheme, windowChromeOptions } from './window-chrome.js'
-import {
-  applyWindowChrome,
-  followThemeSetting,
-  nativeThemeSource,
-  registerWindowControls,
-} from './window-chrome-main.js'
-import { WINDOW_CONTROLS_CHANNEL } from '../shared/window-controls.js'
-import {
-  hardenWebContents,
-  restrictPermissions,
-  secureWebPreferences,
-  type NavigationPolicy,
-  type WebContentsLike,
-} from './security.js'
+import { createStartupWindow } from './startup-window.js'
+import { createStartupGateway } from './startup-gateway.js'
+import { createStartupPaths } from './startup-paths.js'
+import { createStartupLogging } from './startup-logging.js'
+import { completeStartup } from './startup-lifecycle.js'
+import { createStartupNotifications } from './startup-notifications.js'
+import { createStartupSmoke } from './startup-smoke.js'
+import { createStartupSupervisor } from './startup-supervisor.js'
+import { createWindowStateService } from './services/window-state.js'
+import { followThemeSetting, registerWindowControls } from './window-chrome-main.js'
+import { hardenWebContents, restrictPermissions, type WebContentsLike } from './security.js'
 import { createBlobStore } from './services/blob-store.js'
 import { createAttachmentService } from './services/attachment-service.js'
 import { createArtifactService } from './services/artifact-service.js'
-import { createActivityNotifier } from './services/activity-notifier.js'
 import { createActivityService } from './services/activity-service.js'
 import { createChangeService } from './services/change-service.js'
 import { createChangeSetService } from './services/change-set-service.js'
 import { createCommandService } from './services/command-service.js'
 import { createCheckpointService } from './services/checkpoint-service.js'
 import { checkpointLocation } from './services/checkpoint-location.js'
-import {
-  CredentialErrorCode,
-  createCredentialCommands,
-  createLocalKeyStore,
-} from './services/credential-store.js'
+import { createLocalKeyStore } from './services/credential-store.js'
 import { createScheduleService, type ScheduleService } from './services/schedule-service.js'
 import { createSessionEventService } from './services/event-service.js'
 import { createInspectService } from './services/inspect-service.js'
-import { createUtilityHostSpawner } from './services/host-process.js'
-import { createHostSupervisor } from './services/host-supervisor.js'
-import { loadProjectAgentsMd } from './services/agents-md.js'
-import { loadSessionMemory } from './services/session-memory.js'
 import { createMemoryService } from './services/memory-service.js'
 import { createMemoryMaintenanceService } from './services/memory-maintenance-service.js'
 import { createMemoryExtractService } from './services/memory-extract-service.js'
@@ -104,22 +69,14 @@ import {
 } from './services/git-info.js'
 import { createGitLogService } from './services/git-log-service.js'
 import { createFileService } from './services/file-service.js'
-import { createMentionService, ripgrepFileLister } from './services/mention-service.js'
-import { createRendererGateway } from './services/renderer-gateway.js'
-import { createRendererChannel } from './services/renderer-transport.js'
+import { ripgrepFileLister } from './services/mention-service.js'
 import { createApprovalService } from './services/approval-service.js'
 import { createQuestionService } from './services/question-service.js'
 import { createPermissionService } from './services/permission-service.js'
-import { createSessionManager, type RunDefaults } from './services/session-manager.js'
+import { createSessionManager } from './services/session-manager.js'
 import { createTeamService } from './services/team-service.js'
-import { applySessionThinkingLevel } from './session-model-config.js'
-import {
-  recordPickedPath,
-  recordTrustedRoot,
-  trustedRootsFromEnv,
-} from './services/trusted-paths.js'
+import {} from './services/trusted-paths.js'
 import { createWorkspaceService } from './services/workspace-service.js'
-import { latestBrief } from './services/brief.js'
 import { createBriefService } from './services/brief-service.js'
 import { createCompactService } from './services/compact-service.js'
 import { createTitleService } from './services/title-service.js'
@@ -128,129 +85,37 @@ import { createSafeStorageCipher } from './services/safe-storage-cipher.js'
 import { createSettingsService } from './services/settings-service.js'
 import { createSandboxService } from './services/sandbox-service.js'
 import { createUpdateService } from './services/update-service.js'
-import { createShellInfo } from './services/shell-info.js'
 import { createTerminalService } from './services/terminal-service.js'
 import { createProviderService } from './services/provider-service.js'
 import { createIconService } from './services/icon-service.js'
-import { createAppInfoCommands } from './services/app-info-service.js'
-import { readLicenseNotices } from './services/licenses-service.js'
-import { createGitLocator, gitRuntimeInfo } from './services/git-locator.js'
+import { gitRuntimeInfo } from './services/git-locator.js'
 import { isTracing, mark } from './startup-trace.js'
-import { installRuntimeProbe, logRuntimeSnapshot } from './runtime-metrics.js'
+import { logRuntimeSnapshot } from './runtime-metrics.js'
 import { createAppDiagnostics } from './app-diagnostics.js'
 import { databaseSize } from './services/diagnostics-service.js'
-import { HOST_LOGS_DIR_ENV, hostEnvironment } from '../shared/host-trace.js'
-import { nodeLogFileSystem } from '../shared/log-file-system.js'
-import { checkBundledSearch } from './smoke-search.js'
-import {
-  isSmokeRun,
-  RENDERER_PROBE_SCRIPT,
-  runSmokeChecks,
-  type CredentialCheck,
-  type RendererProbe,
-} from './smoke.js'
+import {} from './smoke.js'
 
 configureElectronRuntime(process.env, app.commandLine)
 mark('electron_runtime_ready')
 
-const paths = resolveAppPaths({
-  appData: app.getPath('appData'),
-  dev: !app.isPackaged,
-  env: process.env,
-})
-// 端到端测试的启动器把本次运行的数据目录声明为可信根，用例的工作区都建在它下面（P1-2）。
-for (const root of trustedRootsFromEnv(process.env)) recordTrustedRoot(root)
-mark('paths_resolved')
-for (const dir of requiredDirectories(paths)) mkdirSync(dir, { recursive: true })
-mark('paths_ready')
-
-/**
- * 检查点使用的 Git（M5-03）：本机优先，其次随包 MinGit。整个进程只探测一次，
- * 检查点、改动集、隔离工作区与宿主共用同一结果。
- */
-// 探测会 spawn 一次 `<git> --version`：先发起，等数据库打开之后再取结果，两段耗时重叠。
-const locatingGit = createGitLocator({
-  bundledDir: app.isPackaged
-    ? join(process.resourcesPath, 'git')
-    : join(import.meta.dirname, '../../resources/git'),
-  env: process.env,
-}).locate()
-// 打开数据库是同步的：先开库，再取 Git 探测结果，让子进程探测与建库/迁移重叠。
-// P2-11：读回的事件坏行记录诊断。日志服务在下面才接上，先用晚绑定的引用，之后转进文件日志。
-let invalidEventReport: (problem: string) => void = (problem) => console.error('[cairn]', problem)
-const storage = openSqliteStorage({
-  file: paths.database,
-  onInvalidEvent: (sessionId, seq, problem) =>
-    invalidEventReport(`invalid persisted event skipped (${sessionId}#${seq}): ${problem}`),
-})
-mark('storage_open')
-const gitLocation = await locatingGit
-mark('git_located')
-/** 交给 `openShadowRepo` 与工作区服务的 Git 参数；不可用时为空（回退到 PATH 中的 `git`）。 */
-const gitOptions: { gitBinary?: string; gitEnv?: Readonly<Record<string, string>> } =
-  gitLocation.available
-    ? {
-        gitBinary: gitLocation.binary,
-        ...(gitLocation.env ? { gitEnv: gitLocation.env } : {}),
-      }
-    : {}
-
-/** 克隆仓库沿用用户的 Git 环境（凭据助手、SSH），只去掉继承的 `GIT_*` 并禁止交互提示。 */
-function cloneGitEnvironment(): Record<string, string> {
-  const env: Record<string, string> = {}
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined && !/^GIT_/i.test(key)) env[key] = value
-  }
-  return {
-    ...env,
-    ...gitOptions.gitEnv,
-    GIT_TERMINAL_PROMPT: '0',
-    LC_ALL: 'C',
-  }
-}
-
-const rendererFile = join(import.meta.dirname, '../renderer/index.html')
-/** 随应用打包的 ripgrep：构建时复制到 `out/bin/`（electron.vite.config.ts）。 */
-const ripgrepPath = bundledRipgrepPath(join(import.meta.dirname, '../bin'))
-/** 随应用打包的 Linux 沙箱包装器（ADR-0054）：与 ripgrep 同目录，asar 内自动解包。 */
-const linuxSandboxPath = defaultLinuxSandboxPath(join(import.meta.dirname, '../bin'))
-const devServerUrl = app.isPackaged ? undefined : process.env['ELECTRON_RENDERER_URL']
-const navigationPolicy: NavigationPolicy = {
-  rendererUrl: pathToFileURL(rendererFile).href,
+const startupPaths = await createStartupPaths()
+const {
+  paths,
+  storage,
+  gitLocation,
+  gitOptions,
+  cloneGitEnvironment,
+  rendererFile,
+  ripgrepPath,
+  linuxSandboxPath,
   devServerUrl,
-}
+  navigationPolicy,
+  setInvalidEventReport,
+} = startupPaths
+const { runDefaults: RUN_DEFAULTS, shutdownTimeoutMs: SHUTDOWN_TIMEOUT_MS } = startupPaths
 
-/** M0 使用 FakeRuntime；模型与 Agent 配置在 M1 接入设置。 */
-const RUN_DEFAULTS: RunDefaults = {
-  agent: { id: BUILTIN_CODER_ID, version: 1 },
-  model: { providerId: 'fake', modelId: 'fake' },
-  mode: 'interactive',
-  // 默认不限步数、时长与工具失败次数，长任务可以跑一整晚（2026-11-07）；自定义 Agent 可以自己设限额
-  limits: {},
-}
-/** 退出时等待宿主结束的上限。 */
-const SHUTDOWN_TIMEOUT_MS = 5_000
-
-/** 已保存或解析过的 Key（凭据存储创建后接上），错误输出前按原文脱敏。 */
-let knownSecrets: () => readonly string[] = () => []
-/**
- * 主进程文件日志（P2-7）：诊断包读的 `logs/main.log` 由它产生。错误经 `reportError` 写入，
- * 与标准错误同步输出；写入失败只回标准错误，日志不能让业务失败。
- */
-const mainLog: Logger = createLogger({
-  processName: 'main',
-  dir: paths.logs,
-  fs: nodeLogFileSystem,
-  redact: (value) => redact(value, { homeDirs: [homedir()], secrets: knownSecrets() }),
-  onWriteError: (error) => console.error('[cairn] log write failed:', error),
-})
-const reportError = (error: unknown) => {
-  const redacted = redact(error, { homeDirs: [homedir()], secrets: knownSecrets() })
-  console.error('[cairn]', redacted)
-  mainLog.error('error', { error })
-}
-// P2-11：坏事件行的诊断与其余错误一起进主进程日志
-invalidEventReport = (problem) => reportError(new Error(problem))
+const startupLogging = createStartupLogging(paths, setInvalidEventReport)
+const { knownSecrets, setKnownSecrets, reportError } = startupLogging
 
 /** 窗口大小 / 位置 / 最大化 / 缩放级别（桌面手感）：跨启动恢复。 */
 const windowState = createWindowStateService({ file: paths.windowState, onError: reportError })
@@ -279,7 +144,7 @@ const credentials = createLocalKeyStore({
   cipher: createSafeStorageCipher(safeStorage),
   onError: reportError,
 })
-knownSecrets = () => credentials.knownSecrets()
+setKnownSecrets(() => credentials.knownSecrets())
 const settings = createSettingsService({
   file: paths.settings,
   storage,
@@ -521,245 +386,36 @@ const scheduleRef: {
 const scheduleChatRef: { api?: ScheduleService } = {}
 /** 宿主里的 Agent 管理工具完成后通知界面刷新；网关在宿主之后创建。 */
 const agentsChangedRef: { notify?: () => void } = {}
-const supervisor = createHostSupervisor({
-  spawn: createUtilityHostSpawner({
-    entry: join(import.meta.dirname, 'agent-host.js'),
-    fork: (modulePath, args, options) => utilityProcess.fork(modulePath, args, options),
-    createMessageChannel: () => new MessageChannelMain(),
-    env: {
-      ...hostEnvironment(process.env, app.isPackaged),
-      // P2-7：宿主写 `logs/host.log` 的目录
-      [HOST_LOGS_DIR_ENV]: paths.logs,
-    },
-  }),
+const supervisor = createStartupSupervisor({
+  agents,
+  agentsChangedRef,
+  approvals,
+  artifacts,
+  changeSets,
+  changes,
+  checkpoints,
+  commandService,
+  compaction,
+  credentials,
   events,
-  // 凭据引用由提供方配置给出；没有引用时不传凭据。引用存在但未保存 Key 时明确报错，
-  // 避免宿主用占位 Key 请求后被误报成“模型服务拒绝了 Key”（ADR-0051）。
-  resolveCredential: async (model) => {
-    const ref = settings.credentialRef(model)
-    if (ref === undefined) return undefined
-    const resolved = await credentials.resolve(ref)
-    if (resolved === undefined) throw new RpcError(CredentialErrorCode.Missing)
-    return resolved
-  },
-  resolveModelConfig: (model, sessionId) => {
-    const config = settings.hostModelConfig(model)
-    if (!config) return undefined
-    const sessionThinkingLevel = storage.sessions.get(sessionId)?.thinkingLevel
-    return applySessionThinkingLevel(config, sessionThinkingLevel)
-  },
-  // MCP 工具在设置页单独选的效果也是规则，和其他规则一起取最严格的
-  resolvePermissionRules: (sessionId, agent) => {
-    // 定时任务运行期间按任务保存的权限模式应用预设；旧版 scheduled 会话没有映射时只读。
-    // 新会话是普通会话，轮次结束后映射释放，用户追问时回到全局规则。
-    const preset = scheduleRef.service?.permissionPresetFor(sessionId)
-    const legacyScheduled = storage.sessions.get(sessionId)?.kind === 'scheduled'
-    const scheduledMode: PermissionMode | undefined =
-      preset ?? (legacyScheduled ? 'read-only' : undefined)
-    const sessionRules =
-      scheduledMode === undefined
-        ? permissions.rulesForSession(sessionId)
-        : applyPreset(permissions.rulesForSession(sessionId), scheduledMode)
-    const rules = [...sessionRules, ...mcp.permissionRules()]
-    return agents.permissionRulesFor(agent, rules)
-  },
-  // 权限模式（ADR-0048）：宿主只在“完全访问”时跳过强制拦截；规则仍按上面的汇总下发。
-  // 定时任务运行期间使用任务保存的模式，不改变全局设置（ADR-0053）。
-  resolvePermissionMode: (sessionId) => {
-    const preset = scheduleRef.service?.permissionPresetFor(sessionId)
-    if (preset !== undefined) return preset
-    if (storage.sessions.get(sessionId)?.kind === 'scheduled') return 'read-only'
-    return settings.permissionMode()
-  },
-  // 自定义说明（M1-13b）：加入系统提示词；修改后在下次启动宿主时生效
-  resolveInstructions: () => settings.instructions(),
-  // 默认 Shell（M2-09）：同样在下次启动宿主时生效
-  resolveShell: () => settings.shell(),
-  // 命令沙箱（M5-04）：宿主用同一个策略与能力探测结果注册命令工具
-  resolveSandbox: () => sandbox.hostInit(),
-  // 检查点（M1-12b）：每个项目一个影子仓库，会话各用自己的引用
-  resolveCheckpoints: (sessionId) => checkpointLocation(paths.checkpoints, storage, sessionId),
-  resolveArtifactsDir: (sessionId) => artifacts.sessionDir(sessionId),
-  // 检查点使用的 Git（M5-03）：宿主按同一个定位结果打开影子仓库
-  resolveGit: () =>
-    gitLocation.available
-      ? {
-          binary: gitLocation.binary,
-          ...(gitLocation.env ? { env: gitLocation.env } : {}),
-        }
-      : undefined,
-  requestApproval: (sessionId, runId, request) => approvals.request(sessionId, runId, request),
-  cancelApproval: (sessionId, approvalId) => approvals.cancel(sessionId, approvalId),
-  requestQuestion: (sessionId, request) => questions.request(sessionId, request),
-  cancelQuestion: (sessionId, questionId) => questions.cancel(sessionId, questionId),
-  recordChange: (sessionId, runId, input) => changes.record(sessionId, runId, input),
-  recordSnapshot: (sessionId, snapshot) => {
-    inspect.record(sessionId, snapshot)
-  },
-  // Agent 管理（AI 工具）：create/update/delete 成功后通知界面刷新 Agent 列表。
-  agentAdmin: {
-    list: (input) => agents.list(input),
-    get: (input) => agents.get(input),
-    create: (input) => {
-      const detail = agents.createFromInput(input)
-      agentsChangedRef.notify?.()
-      return detail
-    },
-    update: (input) => {
-      const detail = agents.updateFromInput(input)
-      agentsChangedRef.notify?.()
-      return detail
-    },
-    delete: (input) => {
-      const result = agents.delete(input)
-      agentsChangedRef.notify?.()
-      return result
-    },
-  },
-  // 项目说明（M3-02）：每轮按项目开关读一次 AGENTS.md。关了就不读。
-  loadAgentsMd: (sessionId) => {
-    const session = storage.sessions.get(sessionId)
-    const project = session && storage.projects.get(session.projectId)
-    if (!project) return undefined
-    try {
-      return loadProjectAgentsMd(project)
-    } catch (error) {
-      reportError(error)
-      return undefined
-    }
-  },
-  // 记忆（M7-02）：只取该 Agent 声明的范围里已确认的条目；查询层就带项目与会话，跨项目读不到。
-  loadMemory: (sessionId, agent, query) =>
-    loadSessionMemory(storage, sessionId, agents.definition(agent)?.memory.scopes ?? [], query),
-  // 记忆写入（M7-03）：范围与写入方式由 Agent 定义把关，`auto` 还受设置开关限制。
-  rememberMemory: (sessionId, params) => memories.remember({ sessionId, ...params }),
-  // 遗忘与更正（M10-01）：同样按最新 Agent 定义校验范围与归属，旧条目标记被取代。
-  forgetMemory: (sessionId, params) => memories.forget({ sessionId, ...params }),
-  correctMemory: (sessionId, params) => memories.correct({ sessionId, ...params }),
-  recallMemory: (sessionId, params) => memories.recall({ sessionId, ...params }),
-  summarize: (sessionId, transcript) => compaction.summarize(sessionId, transcript),
-  sessionBrief: (sessionId) =>
-    latestBrief(events.readTypes(sessionId, ['session.brief.updated']))?.content,
-  loadSkills: (sessionId, agent) => agents.skillsFor(agent, sessionId),
-  resolveMcpTools: (_sessionId, agent) => agents.mcpToolsFor(agent),
-  // 团队模板（M7-09）：普通会话并入选中的模板（最新已发布版本）。
-  resolveAgentDefinition: (agent, sessionId) => {
-    const definition = agents.definition(agent)
-    return definition && sessionId !== undefined
-      ? teams.applySessionTeam(sessionId, definition)
-      : definition
-  },
-  // 委派目标（M4-02）：已发布定义、模型、凭据、工具与工作区方式。凭据只经私有接口传回宿主内存。
-  resolveDelegation: async (sessionId, agentId) => {
-    const definition = agents.get({ agentId }).published
-    if (!definition) return undefined
-    const session = storage.sessions.get(sessionId)
-    const sessionModel = session?.model ?? settings.get().defaultModel
-    const model =
-      (definition.model.mode === 'fixed' ? definition.model.primary : undefined) ?? sessionModel
-    if (!model) return undefined
-    const ref = { id: definition.id, version: definition.version }
-    const credentialRef = settings.credentialRef(model)
-    let credential: { readonly apiKey: string } | undefined
-    if (credentialRef !== undefined) {
-      credential = await credentials.resolve(credentialRef)
-      if (credential === undefined) throw new RpcError(CredentialErrorCode.Missing)
-    }
-    const modelConfig = settings.hostModelConfig(model)
-    return {
-      definition,
-      model,
-      ...(credential ? { credential: { apiKey: credential.apiKey } } : {}),
-      ...(modelConfig ? { modelConfig } : {}),
-      permissionRules: agents.permissionRulesFor(ref, permissions.rulesForSession(sessionId)),
-      skills: agents.skillsFor(ref, sessionId),
-      mcpTools: agents.mcpToolsFor(ref),
-      // 写入类目标可以在隔离工作区中运行（M4-08）；宿主按委派策略决定是否真的隔离。
-      workspace: definition.permissions === 'read-only' ? 'shared' : 'isolated',
-    }
-  },
-  resolveDelegateTargets: (_sessionId, agentIds) =>
-    agentIds.flatMap((id) => {
-      const published = agents.get({ agentId: id }).published
-      if (!published) return []
-      const name = published.name['zh-CN'] ?? published.name['en-US'] ?? id
-      const description = published.description['zh-CN'] ?? published.description['en-US'] ?? ''
-      return [{ id, name, description, permissions: published.permissions }]
-    }),
-  createIsolatedWorkspace: async (input) => {
-    const location =
-      input.gitDir !== undefined
-        ? { gitDir: input.gitDir }
-        : checkpointLocation(paths.checkpoints, storage, input.sessionId)
-    if (!location) throw new Error('no checkpoint location for the session')
-    const workspace = await workspaces.createIsolated({
-      projectPath: input.projectPath,
-      gitDir: location.gitDir,
-      baseCommit: input.baseCommit,
-      sessionId: input.sessionId,
-      runId: input.runId,
-    })
-    return {
-      path: workspace.path,
-      mode: workspace.mode,
-      sharedDirs: [...workspace.sharedDirs],
-      checkpoint: workspace.checkpoint,
-    }
-  },
-  cleanupWorkspace: async (runId) => {
-    await commandService.stopRun(runId)
-    return workspaces.cleanup(runId)
-  },
-  startCommand: (sessionId, input) => commandService.start({ sessionId, ...input }),
-  createChangeSet: (sessionId, input) =>
-    changeSets.create({
-      sessionId,
-      runId: input.runId,
-      ...(input.parentRunId === undefined ? {} : { parentRunId: input.parentRunId }),
-    }),
-  callMcpTool: (_sessionId, serverId, toolName, input, maxOutputTokens) =>
-    mcp.call(serverId, toolName, input, maxOutputTokens),
-  scheduleChat: {
-    assertAllowed(sessionId) {
-      const kind = storage.sessions.get(sessionId)?.kind
-      if (kind === 'scheduled') {
-        throw new RpcError(ScheduleErrorCode.ChatForbidden)
-      }
-    },
-    list: () => scheduleChatRef.api?.list() ?? [],
-    preview: (spec) => {
-      const preview = scheduleChatRef.api?.preview(spec)
-      return preview ? { runs: [...preview.runs] } : { runs: [] }
-    },
-    create: (input) => {
-      const api = scheduleChatRef.api
-      if (!api) throw new RpcError(ScheduleErrorCode.Closed)
-      if (input.permissionMode === 'full-access' && input.confirmFullAccess !== true) {
-        throw new RpcError(ScheduleErrorCode.FullAccessConfirmRequired)
-      }
-      const { confirmFullAccess: _confirm, ...rest } = input
-      return api.create(rest as ScheduledTaskCreate)
-    },
-    update: (input) => {
-      const api = scheduleChatRef.api
-      if (!api) throw new RpcError(ScheduleErrorCode.Closed)
-      if (input.permissionMode === 'full-access' && input.confirmFullAccess !== true) {
-        throw new RpcError(ScheduleErrorCode.FullAccessConfirmRequired)
-      }
-      const { confirmFullAccess: _confirm, ...rest } = input
-      return api.update(rest as ScheduledTaskUpdate)
-    },
-    remove: (taskId) => {
-      scheduleChatRef.api?.remove(taskId)
-    },
-    setEnabled: (taskId, enabled) => {
-      const api = scheduleChatRef.api
-      if (!api) throw new RpcError(ScheduleErrorCode.Closed)
-      return api.setEnabled(taskId, enabled)
-    },
-  },
-  onError: reportError,
+  gitLocation,
+  inspect,
+  mcp,
+  memories,
+  paths,
+  permissions,
+  questions,
+  reportError,
+  sandbox,
+  scheduleChatRef,
+  scheduleRef,
+  getTeams: () => teams,
+  settings,
+  skills,
+  storage,
+  workspaces,
 })
+
 const sessions = createSessionManager({
   storage,
   events,
@@ -975,163 +631,47 @@ const diagnostics = createAppDiagnostics({
     app.isHardwareAccelerationEnabled() && settings.get().hardwareAcceleration !== false,
 })
 
-const gateway = createRendererGateway({
-  appInfo: createAppInfoCommands(
-    () => appInfo,
-    // 构建脚本把第三方声明写到 out/ 根目录，与 out/main 同级；在 asar 内也能直接读取。
-    () => readLicenseNotices(join(import.meta.dirname, '..', 'THIRD_PARTY_NOTICES.txt')),
-  ),
-  events,
-  viewSnapshots: storage.sessionViewSnapshots,
-  diagnostics,
-  commands: sessions,
-  projects,
-  gitLog,
-  // 联网头像只在用户显式开启 gitGravatars 后请求；主进程下载后以 data: 交给界面（CSP 不放宽远程图片）。
-  resolveGitAvatar: async (hash) => {
-    if (settings.get().gitGravatars !== true) return {}
-    return providerIcons.resolve({
-      icon: `https://www.gravatar.com/avatar/${hash}?s=40&d=404`,
-    })
-  },
-  files,
-  mentions: createMentionService({ storage, listFiles: ripgrepFileLister(ripgrepPath) }),
-  attachments,
+const gateway = createStartupGateway({
+  activity,
+  agents,
+  appInfo,
+  approvals,
   artifacts,
-  settings: {
-    get: () => settings.get(),
-    // 切换权限模式后，运行中的宿主改用新的预设
-    update: (patch) => {
-      const next = settings.update(patch)
-      if (patch.permissionMode !== undefined) sessions.refreshPermissions()
-      if (patch.theme !== undefined) {
-        nativeTheme.themeSource = nativeThemeSource(patch.theme)
-        applyWindowChrome(() => settings.get().theme)
-      }
-      if (
-        patch.updateAutoCheck !== undefined ||
-        patch.updateSkippedVersion !== undefined ||
-        patch.updateInstalledVersion !== undefined
-      ) {
-        updates.applySettings()
-      }
-      return next
-    },
-    shell: createShellInfo(),
-  },
-  credentials: createCredentialCommands(credentials),
-  providers: {
-    test: (params) => providerService.test(params),
-    models: (params) => providerService.models(params),
-    resolveIcon: (params) => providerIcons.resolve(params),
-  },
-  // 权限规则（M2-11）：增删之后运行中的宿主立即改用新规则
-  permissions: {
-    list: () => ({ rules: permissions.listRules() }),
-    add: ({ rule, projectId }) => {
-      const entry = permissions.addUserRule(rule, projectId)
-      sessions.refreshPermissions()
-      return entry
-    },
-    delete: ({ ruleId }) => {
-      permissions.deleteRule(ruleId)
-      sessions.refreshPermissions()
-      return {}
-    },
-  },
+  attachments,
+  changeSets,
   changes,
   checkpoints,
+  commandService,
+  credentials,
+  diagnostics,
+  events,
+  files,
+  gitLog,
   hub,
-  changeSets,
-  approvals,
-  questions,
-  memories,
-  activity,
-  backgroundCommands: commandService,
-  terminals: terminalService,
-  skills,
+  inspect,
   mcp,
-  agents,
+  mcpStatusListeners,
+  memories,
+  permissions,
+  projects,
+  providerIcons,
+  providerService,
+  questions,
+  reportError,
+  ripgrepPath,
+  sandbox,
+  schedule,
+  sessions,
+  settings,
+  skills,
+  storage,
   teams,
-  sandbox: { status: () => sandbox.diagnostics() },
-  update: {
-    status: () => updates.status(),
-    check: (params) => updates.check({ force: params.force === true }),
-    download: () => updates.download(),
-    install: () => updates.install(),
-    cancel: () => updates.cancel(),
-    subscribe: (listener) => updates.subscribe(listener),
-  },
-  schedule: {
-    list: () => schedule.list(),
-    create: (params) => schedule.create(params),
-    update: (params) => schedule.update(params),
-    remove: (taskId) => schedule.remove(taskId),
-    setEnabled: (taskId, enabled) => schedule.setEnabled(taskId, enabled),
-    runNow: (taskId) => schedule.runNow(taskId),
-    preview: (spec) => schedule.preview(spec),
-    subscribe: (listener) => schedule.subscribe(listener),
-  },
-  inspect: {
-    inspect: (params) =>
-      inspect.inspect({
-        sessionId: params.sessionId,
-        ...(params.runId ? { runId: params.runId } : {}),
-      }),
-  },
-  mcpStatus: (listener) => {
-    mcpStatusListeners.add(listener)
-    return () => mcpStatusListeners.delete(listener)
-  },
-  onProtocolError: (error) => reportError(error),
-})
-scheduleNotifierRef.openSession = (sessionId) => gateway.openActivitySession(sessionId)
-agentsChangedRef.notify = () => gateway.agentsChanged()
-/** 活动中心系统通知（M4-06）：只在所有窗口都不在前台时发送，按会话合并。 */
-const activityNotifier = createActivityNotifier({
-  activity,
-  isForeground: () =>
-    BrowserWindow.getAllWindows().some((window) => window.isVisible() && window.isFocused()),
-  enabled: () => settings.get().activityNotifications !== false,
-  shouldNotify: (sessionId, kind) => {
-    if (storage.sessions.get(sessionId)?.kind === 'scheduled') return false
-    // 定时任务的完成通知由 schedule 专用通道发送；用户接管后的审批仍按普通会话提醒。
-    return kind !== 'completed' || scheduleRef.service?.isTaskSession(sessionId) !== true
-  },
-  format: ({ kind, title, agentId }) => {
-    const locale = settings.get().locale
-    const english = locale === 'en-US'
-    let agentName = agentId
-    try {
-      const definition = agents.get({ agentId }).published
-      agentName =
-        definition?.name[english ? 'en-US' : 'zh-CN'] ?? definition?.name['en-US'] ?? agentId
-    } catch {
-      // 定义已删除时仍用 id，通知本身不应失败。
-    }
-    return {
-      title: title || agentName,
-      body:
-        kind === 'approval'
-          ? mainT(locale, 'notification.activity.approval', { agent: agentName })
-          : mainT(locale, 'notification.activity.completed', { agent: agentName }),
-    }
-  },
-  notify: ({ title, body, sessionId }) => {
-    if (!Notification.isSupported()) return
-    try {
-      const notification = new Notification({ title, body })
-      notification.on('click', () => {
-        openActivitySessionWhenReady(() => gateway.openActivitySession(sessionId))
-      })
-      notification.show()
-    } catch (error) {
-      reportError(error)
-    }
-  },
-  onError: reportError,
+  terminalService,
+  updates,
 })
 
+scheduleNotifierRef.openSession = (sessionId) => gateway.openActivitySession(sessionId)
+agentsChangedRef.notify = () => gateway.agentsChanged()
 // 对所有 WebContents（含将来的子窗口、DevTools 之外的页面）拦截导航、新窗口与 <webview>
 app.on('web-contents-created', (_event, contents) => {
   hardenWebContents(contents as unknown as WebContentsLike, {
@@ -1142,193 +682,37 @@ app.on('web-contents-created', (_event, contents) => {
 
 /** 系统主题跟随设置（M2-02）：界面的 prefers-color-scheme 与系统按钮的颜色都随之变化。 */
 
-/** 第二实例启动时聚焦已有窗口（M5-01）；还没有窗口时什么也不做。 */
-export function focusPrimaryWindow(): void {
-  const window = BrowserWindow.getAllWindows()[0]
-  if (!window) return
-  if (window.isMinimized()) window.restore()
-  window.show()
-  window.focus()
-}
-
-/** 通知点击时聚焦已有窗口；macOS 关闭全部窗口后仍可能无窗体，需新建。 */
-function focusOrCreateWindow(): BrowserWindow | undefined {
-  let window = BrowserWindow.getAllWindows()[0]
-  if (window === undefined) window = createWindow()
-  if (window === undefined) return undefined
-  if (window.isMinimized()) window.restore()
-  window.show()
-  window.focus()
-  return window
-}
-
-/**
- * 聚焦或新建窗口后再打开会话。新建窗口时渲染进程尚未连接网关，需等
- * `did-finish-load` 再发 `activity.open`，否则点击通知无效果。
- */
-function openActivitySessionWhenReady(open: () => void): void {
-  const window = focusOrCreateWindow()
-  if (window === undefined) return
-  if (window.webContents.isLoading()) {
-    window.webContents.once('did-finish-load', open)
-  } else {
-    open()
-  }
-}
-
-/**
- * 空闲 IPC 度量（M11-01）：只在 `CAIRN_E2E_IPC_COUNT=1` 时累计渲染→主请求数，
- * e2e 通过 `app.evaluate` 读取；生产环境不安装计数器。
- */
-function recordRendererRequest(): void {
-  const state = globalThis as { __cairnIpcRequests?: number }
-  state.__cairnIpcRequests = (state.__cairnIpcRequests ?? 0) + 1
-}
-
-function createWindow(): BrowserWindow | undefined {
-  if (!quitGuard.canCreateWindow()) return undefined
-  const theme = resolveChromeTheme(settings.get().theme, nativeTheme.shouldUseDarkColors)
-  const restored = restoreWindowState(
-    windowState.get(),
-    screen.getAllDisplays().map((display) => display.workArea),
-  )
-  const window = new BrowserWindow({
-    width: restored.width,
-    height: restored.height,
-    ...(restored.x !== undefined && restored.y !== undefined
-      ? { x: restored.x, y: restored.y }
-      : {}),
-    show: false,
-    ...windowChromeOptions(process.platform, theme),
-    webPreferences: secureWebPreferences(join(import.meta.dirname, '../preload/index.cjs')),
-  })
-  window.webContents.setZoomLevel(restored.zoomLevel)
-  if (restored.maximized) window.maximize()
-
-  const rememberWindowState = () => {
-    if (window.isDestroyed()) return
-    const bounds = window.getNormalBounds()
-    windowState.update({
-      width: bounds.width,
-      height: bounds.height,
-      x: bounds.x,
-      y: bounds.y,
-      maximized: window.isMaximized(),
-      zoomLevel: window.webContents.getZoomLevel(),
-    })
-  }
-  window.on('resize', rememberWindowState)
-  window.on('move', rememberWindowState)
-  window.on('close', () => {
-    rememberWindowState()
-    windowState.flush()
-  })
-
-  // 缩放：⌘+ / ⌘- / ⌘0（Windows/Linux 用 Ctrl），随窗口状态一起记住。
-  window.webContents.on('before-input-event', (event, input) => {
-    const action = zoomActionFor(input, process.platform)
-    if (action === undefined) return
-    event.preventDefault()
-    window.webContents.setZoomLevel(nextZoomLevel(window.webContents.getZoomLevel(), action))
-    rememberWindowState()
-  })
-
-  // Windows / Linux 上关闭窗口等于退出：有运行中的会话时先确认，避免误关中断回复。
-  let closeConfirmed = false
-  let closePromptOpen = false
-  window.on('close', (event) => {
-    if (closeConfirmed) return
-    let running: number
-    try {
-      running = activity.list().counts.running
-    } catch (error) {
-      reportError(error)
-      return
-    }
-    if (!shouldConfirmClose(process.platform, running)) return
-    event.preventDefault()
-    if (closePromptOpen) return
-    closePromptOpen = true
-    const locale = settings.get().locale
-    void dialog
-      .showMessageBox(window, {
-        type: 'warning',
-        title: app.getName(),
-        message: mainT(locale, 'close.running', { running }),
-        detail: mainT(locale, 'close.detail'),
-        buttons: [mainT(locale, 'close.cancel'), mainT(locale, 'close.confirm')],
-        defaultId: 0,
-        cancelId: 0,
-        noLink: true,
-      })
-      .then(({ response }) => {
-        closePromptOpen = false
-        if (response !== 1 || window.isDestroyed()) return
-        closeConfirmed = true
-        window.close()
-      })
-      .catch((error) => {
-        closePromptOpen = false
-        reportError(error)
-      })
-  })
-
-  const countIpcRequests = process.env['CAIRN_E2E_IPC_COUNT'] === '1'
-  if (countIpcRequests) {
-    const state = globalThis as { __cairnIpcRequests?: number }
-    state.__cairnIpcRequests ??= 0
-  }
-  const connection = gateway.connect(
-    createRendererChannel({
-      ipcMain,
-      contents: window.webContents,
-      policy: navigationPolicy,
-      onRejected: (reason, url) => reportError(new Error(`IPC rejected (${reason}): ${url}`)),
-      ...(countIpcRequests ? { onRequest: recordRendererRequest } : {}),
-    }),
-  )
-  window.once('closed', () => connection.close())
-  window.on('maximize', () => {
-    rememberWindowState()
-    window.webContents.send(WINDOW_CONTROLS_CHANNEL.maximizedChanged, true)
-  })
-  window.on('unmaximize', () => {
-    rememberWindowState()
-    window.webContents.send(WINDOW_CONTROLS_CHANNEL.maximizedChanged, false)
-  })
-  window.once('ready-to-show', () => window.show())
-  if (devServerUrl) void window.loadURL(devServerUrl)
-  else void window.loadFile(rendererFile)
-  return window
-}
-
-/**
- * 开发期计时：等界面写出 `data-cairn-ready`（新对话页可输入），记下真正可交互的时间。
- * 只在开启启动计时时轮询，生产构建完全不执行。
- */
-async function markRendererReady(window: BrowserWindow): Promise<void> {
-  if (!isTracing()) return
-  const deadline = Date.now() + 10_000
-  while (Date.now() < deadline && !window.isDestroyed()) {
-    const ready = (await window.webContents
-      .executeJavaScript("document.documentElement.dataset.cairnReady ?? ''")
-      .catch(() => '')) as string
-    if (ready !== '') {
-      mark(`renderer_ready=${ready}ms`)
-      return
-    }
-    await new Promise((resolve) => setTimeout(resolve, 20))
-  }
-}
-
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit()
-})
-
 // 退出前停止所有宿主（各自收到 host.shutdown），再关闭数据库
 let servicesClosed = false
 /** 一旦开始退出就不再建窗口，见 `quit-guard.ts`。 */
 const quitGuard = createQuitGuard()
+
+const startupWindow = createStartupWindow({
+  quitGuard,
+  settings,
+  windowState,
+  activity,
+  gateway,
+  reportError,
+  navigationPolicy,
+  rendererFile,
+  devServerUrl,
+})
+const { focusPrimaryWindow, createWindow, markRendererReady, openActivitySessionWhenReady } =
+  startupWindow
+export { focusPrimaryWindow }
+
+const activityNotifier = createStartupNotifications({
+  activity,
+  agents,
+  gateway,
+  openActivitySessionWhenReady,
+  reportError,
+  scheduleRef,
+  settings,
+  storage,
+})
+
 app.on('before-quit', (event) => {
   quitGuard.begin()
   if (servicesClosed) return
@@ -1359,84 +743,14 @@ app.on('before-quit', (event) => {
 })
 
 /** 冒烟检查（`CAIRN_SMOKE=1`）的 Electron 部分，流程见 `smoke.ts`。 */
-function startSmoke(window: BrowserWindow): void {
-  const { webContents } = window
-  void runSmokeChecks({
-    waitForLoad: () =>
-      webContents.isLoading()
-        ? new Promise((resolve) => webContents.once('did-finish-load', () => resolve()))
-        : Promise.resolve(),
-    probeRenderer: async () =>
-      (await webContents.executeJavaScript(RENDERER_PROBE_SCRIPT)) as RendererProbe,
-    runTurn: () =>
-      new Promise((resolve, reject) => {
-        // 冒烟的工作区由主进程自己选定（不是渲染层传入），登记为可信路径（P1-2）。
-        const projectPath = app.getPath('userData')
-        recordPickedPath(projectPath)
-        const { sessionId } = sessions.create({ projectPath })
-        const off = events.subscribe((id, batch) => {
-          if (id !== sessionId) return
-          for (const event of batch) {
-            if (event.type === 'turn.completed') {
-              off()
-              resolve()
-            } else if (event.type === 'turn.failed' || event.type === 'session.crashed') {
-              off()
-              reject(new Error(`${event.type}: ${JSON.stringify(event.payload)}`))
-            }
-          }
-        })
-        sessions.prompt({ sessionId, content: [{ type: 'text', text: 'smoke' }] })
-      }),
-    checkCredentials: smokeCredentials,
-    // ADR-0051：各平台均可保存；无系统加密时走本机文件回退
-    credentialsRequired: true,
-    checkSearch: () =>
-      checkBundledSearch(ripgrepPath, join(app.getPath('userData'), 'smoke-workspace')),
-    checkNative: smokeNativeProcessTree,
-    checkSkills: async () => {
-      const names = skills
-        .list({})
-        .skills.filter((skill) => skill.source === 'builtin')
-        .map((skill) => skill.name)
-      if (!names.includes(BUILTIN_SMOKE_SKILL)) {
-        throw new Error(`built-in skill ${BUILTIN_SMOKE_SKILL} not found`)
-      }
-      return names
-    },
-    expectedText: 'Cairn',
-    userData: app.getPath('userData'),
-    report: (line) => process.stdout.write(`${line}\n`),
-    exit: (code) => app.exit(code),
-  })
-}
-
-/** 验证 koffi 原生模块与 Job Object 在打包后仍可加载（M5-02）。 */
-async function smokeNativeProcessTree(): Promise<string> {
-  if (process.platform !== 'win32') return 'unsupported'
-  const { kernel32, layout } = await loadKernel32()
-  const job = createJobObject(kernel32, layout)
-  if (!job) throw new Error('koffi loaded but the Job Object could not be created')
-  job.close()
-  return 'job-object'
-}
-
-/** 保存、解析并删除一个测试 Key（冒烟检查；ADR-0051 含系统加密与本机文件回退）。 */
-async function smokeCredentials(): Promise<CredentialCheck> {
-  const ref = 'smoke-test'
-  const secret = `smoke-secret-${process.pid}`
-  await credentials.set(ref, secret)
-  const resolved = await credentials.resolve(ref)
-  const onDisk = readFileSync(paths.credentials, 'utf8')
-  await credentials.delete(ref)
-  if (resolved?.apiKey !== secret) throw new Error('credential store returned a different key')
-  if (onDisk.includes(secret)) throw new Error('credential store wrote the key in plain text')
-  return 'stored'
-}
-
-mark('services_ready')
-// trace 模式下允许 `kill -USR2 <pid>` 按需采样；不开 trace 时不注册任何监听。
-if (isTracing()) installRuntimeProbe()
+const { startSmoke } = createStartupSmoke({
+  credentials,
+  events,
+  paths,
+  ripgrepPath,
+  sessions,
+  skills,
+})
 
 void app.whenReady().then(() => {
   mark('when_ready')
@@ -1467,28 +781,18 @@ void app.whenReady().then(() => {
     // 清扫只和首屏抢磁盘，不参与首屏；窗口显示后再做。
     setTimeout(() => void workspaces.sweep().catch(reportError), 0)
   })
-  /**
-   * 恢复上次未结束的运行。放在窗口创建之后：`loadURL` 已异步启动渲染进程，重放与首屏加载
-   * 在不同进程并行；本调用仍在同一 tick 完成，早于任何 IPC 处理，因此会话列表不会短暂显示 running。
-   */
-  try {
-    sessions.recoverInterrupted()
-  } catch (error) {
-    reportError(error)
-  }
-  // 恢复之后再订阅并扫描：启动扫描把仍 active 的目标暂停为 restart，不自动续跑。
-  void goals?.start().catch(reportError)
-  mark('recovery_done')
-  void mcp.initialize()
-  updates.start()
-  schedule.start()
-  powerMonitor.on('resume', () => {
-    schedule.wake()
-    // 休眠可能让远程 MCP 的 HTTP 会话失效；已连接状态不会自动发现，主动补连一次。
-    void mcp.reconnectDisconnected().catch(reportError)
-  })
-  if (isSmokeRun(process.env)) startSmoke(window)
-  app.on('activate', () => {
-    if (quitGuard.shouldCreateOnActivate(BrowserWindow.getAllWindows().length)) createWindow()
+  completeStartup({
+    createWindow,
+    goals,
+    mcp,
+    powerMonitor,
+    quitGuard,
+    reportError,
+    schedule,
+    sessions,
+    startSmoke,
+    updates,
+    window,
+    workspaces,
   })
 })

@@ -86,11 +86,12 @@ export function createHostCheckpoints(options: HostCheckpointsOptions): HostChec
     async create(reason) {
       const repo = await open()
       if (!repo) return undefined
-      // P1-6：除了检查点 id，还把没有纳入检查点的文件与警告带给调用方（事件与工具结果）。
+      // P1-6：除了检查点 id，还把没有纳入检查点的文件、嵌套仓库与警告带给调用方（事件与工具结果）。
       const result = await repo.checkpoint(MESSAGES[reason])
       return {
         id: result.commit,
         skippedLarge: result.skippedLarge,
+        nestedRepos: result.nestedRepos,
         warnings: result.warnings,
       }
     },

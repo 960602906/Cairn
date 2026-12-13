@@ -35,11 +35,13 @@ describe('createHostCheckpoints', () => {
     await expect(checkpoints.create('turn_start')).resolves.toEqual({
       id: 'cp2',
       skippedLarge: [],
+      nestedRepos: [],
       warnings: '',
     })
     await expect(checkpoints.create('before_command')).resolves.toEqual({
       id: 'cp3',
       skippedLarge: [],
+      nestedRepos: [],
       warnings: '',
     })
     expect(r.messages).toEqual(['initial', 'turn start', 'before command'])
@@ -52,6 +54,7 @@ describe('createHostCheckpoints', () => {
     await expect(checkpoints.create('turn_start')).resolves.toEqual({
       id: 'cp1',
       skippedLarge: [],
+      nestedRepos: [],
       warnings: '',
     })
     expect(r.messages).toEqual(['turn start'])
@@ -68,25 +71,27 @@ describe('createHostCheckpoints', () => {
     await expect(checkpoints.create('delegation')).resolves.toEqual({
       id: 'cp1',
       skippedLarge: [],
+      nestedRepos: [],
       warnings: '',
     })
     expect(open).toHaveBeenCalledWith({ ...location, extraExcludes: ['.git'] })
     expect(r.messages).toEqual(['before delegation'])
   })
 
-  it('forwards skipped files and warnings from the shadow repo (P1-6)', async () => {
+  it('forwards skipped files, nested repos and warnings from the shadow repo (P1-6)', async () => {
     const r = repo('cp0')
     r.repo.checkpoint.mockResolvedValue({
       commit: 'cp1',
       created: true,
       skippedLarge: ['big.bin'],
-      nestedRepos: [],
+      nestedRepos: ['vendor/lib'],
       warnings: 'warning: could not read cache.tar.gz',
     } as never)
     const checkpoints = createHostCheckpoints({ ...location, open: async () => r.repo })
     await expect(checkpoints.create('turn_start')).resolves.toEqual({
       id: 'cp1',
       skippedLarge: ['big.bin'],
+      nestedRepos: ['vendor/lib'],
       warnings: 'warning: could not read cache.tar.gz',
     })
   })
@@ -124,6 +129,7 @@ describe('createHostCheckpoints', () => {
     await expect(checkpoints.create('before_command')).resolves.toEqual({
       id: 'cp1',
       skippedLarge: [],
+      nestedRepos: [],
       warnings: '',
     })
     expect(open).toHaveBeenCalledTimes(2)

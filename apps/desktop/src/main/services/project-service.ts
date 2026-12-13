@@ -223,6 +223,12 @@ export function createProjectService(options: ProjectServiceOptions): ProjectCom
       if (!options.cloneRepository) {
         throw new RpcError(ProjectServiceErrorCode.CloneUnavailable)
       }
+      // P1-2：父目录同样来自渲染层，必须在克隆前确认是对话框选过的路径（或已登记项目），
+      // 不能让渲染层借 `project.clone` 往任意绝对目录写入并登记项目。
+      if (!isAbsolute(input.parentPath)) {
+        throw new RpcError(ProjectServiceErrorCode.InvalidPath, { path: input.parentPath })
+      }
+      requireTrustedPath(input.parentPath)
       const name = input.name?.trim() || workspaceNameFromRemoteUrl(input.remoteUrl)
       const path = await options.cloneRepository({
         remoteUrl: input.remoteUrl,
