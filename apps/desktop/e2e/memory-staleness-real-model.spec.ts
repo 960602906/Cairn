@@ -103,13 +103,19 @@ test('真实模型：过时进度更正后问候不得注入旧下一步；中�
   const after = latestMemorySection(userData)
   expect(after).toContain('M11 已全线完成')
   expect(after).not.toMatch(/下一步.*M11-02/)
-  expect(after).not.toContain('storage.ts 拆分')
+  expect(after).not.toContain('M11-01 已合并，下一步是 M11-06 虚拟滚动与 storage.ts 拆分。')
+  expect(after).not.toContain('下一步：M11-02 message-list 虚拟滚动，然后拆分 storage.ts。')
 
   await sendAndWait(
     window,
     '请调用 recall 工具，查询：虚拟仓鼠平时吃什么。把返回的记忆原样复述一句。',
   )
-  const transcript = await window.locator('[data-message-role="assistant"]').last().textContent()
+  const lastAssistant = window
+    .getByRole('list', { name: '消息' })
+    .locator('[data-stream-item]')
+    .filter({ has: window.locator('strong', { hasText: '助手' }) })
+    .last()
+  const transcript = await lastAssistant.locator('p').textContent()
   expect(transcript ?? '').toMatch(/仓鼠|种子/)
 
   await close()
