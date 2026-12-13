@@ -7,6 +7,8 @@
 
 ### Fixed
 
+- 对话导航条的悬浮预览现在只显示用户消息，宽度随内容自适应；点击刻度后移出、或指针离开刻度轨道时会正常收起，不再粘住。没有用户消息的续跑、定时任务轮次不再生成刻度。
+  The conversation rail preview now shows only the user message with a content-sized width; it closes after clicking a tick or leaving the track instead of sticking, and turns without a user message (continuations, scheduled tasks) no longer get ticks.
 - 修复 `project.clone` 可被渲染层用来向任意绝对目录克隆并登记项目的问题：父目录必须是主进程目录对话框确认过的路径或已登记项目。
   Fixed `project.clone` allowing the renderer to clone into and register an arbitrary absolute directory: the parent path must now come from a main-process directory dialog or a registered project.
 - 检查点现在会在事件、工具结果与撤销确认框中说明没有纳入的嵌套 Git 仓库（此前只提示过大的文件），避免误以为恢复覆盖了这些目录。
