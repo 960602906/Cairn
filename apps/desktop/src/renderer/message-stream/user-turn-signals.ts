@@ -77,18 +77,6 @@ export function userTurnIsCasualOpener(
 }
 
 /** 用户轮次上的 @、技能、委派等显式工具线索（不含 Agent 目录是否暴露工具）。 */
-/** @、路径等工作区线索，表示本轮可能继续走工具链（不读问句形态或助手语言）。 */
-export function userTurnSignalsOngoingToolChain(
-  messages: readonly MessageView[],
-  turnId: string | undefined,
-  run: SessionView['runs'][string] | undefined,
-): boolean {
-  return (
-    userTurnHasExplicitInvokeToolCue(messages, turnId, run) ||
-    userTextReferencesWorkspace(messages, turnId)
-  )
-}
-
 export function userTurnHasExplicitInvokeToolCue(
   messages: readonly MessageView[],
   turnId: string | undefined,
@@ -100,6 +88,30 @@ export function userTurnHasExplicitInvokeToolCue(
   if (user.origin === 'goal' || user.origin === 'plan') return true
   if (user.mentions.length > 0 || user.skills.length > 0 || user.agents.length > 0) return true
   return false
+}
+
+/**
+ * 用户轮是否带有会继续走工具链的结构线索（@、路径、接下去的编码/验证用语等）。
+ * 不读问号或「如何/为什么」等问句形态，也不读助手语言。
+ */
+export function userTurnHasCodingWorkCue(
+  messages: readonly MessageView[],
+  turnId: string | undefined,
+  run: SessionView['runs'][string] | undefined,
+): boolean {
+  if (userTurnHasExplicitInvokeToolCue(messages, turnId, run)) return true
+  if (userTextReferencesWorkspace(messages, turnId)) return true
+  const user = latestUserMessageInTurn(messages, turnId)
+  if (user === undefined) return false
+  const raw = textOf(user.content)
+  if (
+    /继续|接着|再改|改下|精简|修一下|帮我修|fix(?:ing)?|debug|failing|报错|lint|build|\bci\b/i.test(
+      raw,
+    )
+  ) {
+    return true
+  }
+  return /\b(tests?|spec|测试|失败|error|bug)\b/i.test(raw)
 }
 
 /**

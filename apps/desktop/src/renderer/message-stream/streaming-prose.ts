@@ -10,7 +10,7 @@ import { agentExposesModelTools } from './agent-tool-exposure.js'
 import { textOf, shouldShowProseOutside } from './model.js'
 import { looksLikeStructuredJson } from '../StructuredReviewResult.js'
 import {
-  userTurnSignalsOngoingToolChain,
+  userTurnHasCodingWorkCue,
   userTurnStreamsBodyByUserConstraint,
 } from './user-turn-signals.js'
 
@@ -69,9 +69,9 @@ function turnHadToolRequestBeforeLive(view: SessionView, live: LiveMessageView):
  * 流式助手正文应进思考区还是主正文。与 {@link shouldShowProseOutside} 一致，并在轮次进行中
  * 把会随后续工具/助手步骤收拢的中途 prose 提前归入思考区（不依赖文案语言）。
  *
- * RunEngine 在 `message.assistant.completed` 之后才发出 `tool.requested`。带有 @ / 路径等结构线索
- * 的用户轮在工具可用时首条 content prose 归入思考区；寒暄、原样复述或明确「勿用工具」约束，以及
- * 不含这些线索的普通文字请求，流式进正文。
+ * RunEngine 在 `message.assistant.completed` 之后才发出 `tool.requested`。带有编码/工具结构线索
+ * 的用户轮在工具可用时的 content prose 归入思考区；寒暄、原样复述、明确勿用工具约束，以及不含
+ * 这些线索的普通文字请求，流式进正文。
  */
 export function classifyStreamingAssistantProse(
   messages: readonly MessageView[],
@@ -115,6 +115,7 @@ export function classifyStreamingAssistantProse(
   )
 
   if (priorAssistants.length > 0) {
+    if (turnHasOpenToolWork(view, turnId, runId)) return 'thinking'
     if (
       turnHasCompletedToolRound(view, turnId, runId) &&
       !turnHasOpenToolWork(view, turnId, runId)
@@ -124,13 +125,10 @@ export function classifyStreamingAssistantProse(
       const priorTools = lastPrior.toolCalls.length > 0
       if (priorTools && priorProse !== '') {
         if (userTurnStreamsBodyByUserConstraint(messages, turnId)) return 'answer'
+        if (priorAssistants.length >= 2) return 'answer'
         return 'thinking'
       }
-      if (
-        priorTools &&
-        priorProse === '' &&
-        !userTurnSignalsOngoingToolChain(messages, turnId, run)
-      ) {
+      if (priorTools && priorProse === '') {
         return 'answer'
       }
     }
@@ -138,7 +136,7 @@ export function classifyStreamingAssistantProse(
   }
 
   if (userTurnStreamsBodyByUserConstraint(messages, turnId)) return 'answer'
-  if (userTurnSignalsOngoingToolChain(messages, turnId, run)) return 'thinking'
+  if (userTurnHasCodingWorkCue(messages, turnId, run)) return 'thinking'
   if (turnHadToolRequestBeforeLive(view, live)) return 'thinking'
   if (turnHasToolRequestOnTurn(view, turnId, runId)) return 'thinking'
   return 'answer'

@@ -480,6 +480,7 @@ export function groupHasActiveTools(
 }
 
 export {
+  userTurnHasCodingWorkCue,
   userTurnHasExplicitInvokeToolCue,
   userTurnIsCasualOpener,
   userTurnRequestsReplyOnly,
