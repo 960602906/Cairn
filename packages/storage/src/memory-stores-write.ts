@@ -5,7 +5,8 @@ import {
   checkMemoryImportance,
   checkMemoryOwner,
   MEMORY_SCOPE_ORDER,
-  memoryQueryTerms,
+  memoryQueryClauses,
+  memoryRejectionStorageKey,
   rankMemorySearchResults,
   memoryVisibleTo,
 } from './memory-entries.js'
@@ -59,6 +60,12 @@ function memoryRecord(
     pinned: false,
     useCount: 0,
     source: input.source ?? 'remember',
+    ...('correctsMemoryId' in input && input.correctsMemoryId !== undefined
+      ? { correctsMemoryId: input.correctsMemoryId }
+      : {}),
+    ...('proposalKind' in input && input.proposalKind !== undefined
+      ? { proposalKind: input.proposalKind }
+      : {}),
     createdAt: at,
     updatedAt: at,
   }
@@ -353,8 +360,8 @@ export function createMemoriesStore(deps: MemoryDeps): Storage['memories'] {
         .map(deps.copy)
     },
     search(searchOptions) {
-      const terms = memoryQueryTerms(searchOptions.query)
-      if (terms.length === 0) return []
+      const clauses = memoryQueryClauses(searchOptions.query)
+      if (clauses.length === 0) return []
       if (searchOptions.scopes !== undefined && searchOptions.scopes.length === 0) return []
       const scopes = searchOptions.scopes
       const limit = Math.min(50, Math.max(0, searchOptions.limit ?? 5))
@@ -363,7 +370,7 @@ export function createMemoriesStore(deps: MemoryDeps): Storage['memories'] {
         .filter((entry) => entry.status === 'active' && entry.supersededBy === undefined)
         .filter((entry) => memoryVisibleTo(entry, searchOptions.sessionId, searchOptions.projectId))
         .filter((entry) => scopes === undefined || scopes.includes(entry.scope))
-      return rankMemorySearchResults(candidates, terms, limit).map(deps.copy)
+      return rankMemorySearchResults(candidates, clauses, limit).map(deps.copy)
     },
     touchUsage(memoryIds, at) {
       const s = deps.live()
@@ -423,6 +430,14 @@ export function createMemoriesStore(deps: MemoryDeps): Storage['memories'] {
       const next: MemoryEntryRecord = { ...record, supersededBy }
       s.memories.set(memoryId, next)
       return deps.copy(next)
+    },
+    recordRejection(key, at) {
+      const s = deps.live()
+      s.memoryRejections.add(memoryRejectionStorageKey({ ...key, contentHash: key.contentHash }))
+      void at
+    },
+    isRejected(key) {
+      return deps.live().memoryRejections.has(memoryRejectionStorageKey(key))
     },
     delete(memoryId) {
       const s = deps.live()

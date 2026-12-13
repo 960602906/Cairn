@@ -4,6 +4,7 @@ import {
   MEMORY_EXTRACT_SYSTEM_PROMPT,
   containsSensitivePersonalData,
   isNearDuplicate,
+  memoryContentFingerprint,
   memoryExtractRequest,
   memoryExtractSystemPrompt,
   parseMemoryExtract,
@@ -140,6 +141,19 @@ describe('自动提取：解析与过滤（M10-02）', () => {
     }
   })
 
+  it('近重复且带 memoryId 时提议更正，完全相同指纹则跳过', () => {
+    expect(
+      parseMemoryExtract(content([{ scope: 'project', content: '提交信息用中文，统一格式' }]), {
+        existing: [{ scope: 'project', content: '提交信息用中文', memoryId: 'm1' }],
+      }),
+    ).toEqual([{ scope: 'project', content: '提交信息用中文，统一格式', correctsMemoryId: 'm1' }])
+    expect(
+      parseMemoryExtract(content([{ scope: 'project', content: '提交信息用中文' }]), {
+        existing: [{ scope: 'project', content: '提交信息用中文。', memoryId: 'm1' }],
+      }),
+    ).toEqual([])
+  })
+
   it('跳过与已有记忆或同批重复的内容', () => {
     const items = content([
       { scope: 'project', content: '提交信息用中文' },
@@ -167,6 +181,10 @@ describe('自动提取：解析与过滤（M10-02）', () => {
 })
 
 describe('自动提取：辅助判断（M10-02）', () => {
+  it('指纹忽略大小写与标点差异', () => {
+    expect(memoryContentFingerprint('Hello, World!')).toBe(memoryContentFingerprint('hello world'))
+  })
+
   it('近重复判断覆盖相同、包含与模糊匹配', () => {
     expect(isNearDuplicate('提交信息用中文', '提交信息用中文')).toBe(true)
     expect(isNearDuplicate('提交信息用中文', '提交信息用中文，不要英文')).toBe(true)

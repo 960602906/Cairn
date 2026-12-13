@@ -20,6 +20,10 @@ export type MemoryStatus = z.infer<typeof MemoryStatus>
 export const MemorySource = z.enum(['remember', 'extract', 'user', 'compaction_extract'])
 export type MemorySource = z.infer<typeof MemorySource>
 
+/** 提议条目要执行的动作：默认创建；`correct` / `forget` 在用户确认后取代或删除 `correctsMemoryId`。 */
+export const MemoryProposalKind = z.enum(['create', 'correct', 'forget'])
+export type MemoryProposalKind = z.infer<typeof MemoryProposalKind>
+
 /** 重要性的取值范围：0（最低）～1（最高）。新条目默认 0.5。 */
 export const MEMORY_IMPORTANCE_MIN = 0
 export const MEMORY_IMPORTANCE_MAX = 1
@@ -46,6 +50,9 @@ export const MemoryEntry = z.object({
   useCount: z.number().int().nonnegative(),
   lastUsedAt: Timestamp.optional(),
   supersededBy: Id.optional(),
+  /** 更正或遗忘提议指向的目标条目 id。 */
+  correctsMemoryId: Id.optional(),
+  proposalKind: MemoryProposalKind.optional(),
   source: MemorySource,
   createdAt: Timestamp,
   updatedAt: Timestamp,

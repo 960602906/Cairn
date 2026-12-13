@@ -1,6 +1,11 @@
 /** 两个存储实现共用的记忆条目检查（M7-01，ADR-0019）。 */
 import type { MemoryScope } from '@cairn/protocol'
-import { StorageError, StorageErrorCode, type ProposeMemoryInput } from './types.js'
+import {
+  StorageError,
+  StorageErrorCode,
+  type MemoryRejectionKey,
+  type ProposeMemoryInput,
+} from './types.js'
 
 /**
  * 范围与归属必须一一对应：会话记忆属于一个会话，项目记忆属于一个项目，全局记忆不属于任何一方。
@@ -34,6 +39,10 @@ export function checkMemoryImportance(importance: number): void {
 }
 
 /** 列表顺序：会话、项目、全局（M7-02 的上下文组装按这个顺序追加）。 */
+export function memoryRejectionStorageKey(key: MemoryRejectionKey): string {
+  return `${key.scope}\u0000${key.sessionId ?? ''}\u0000${key.projectId ?? ''}\u0000${key.contentHash}`
+}
+
 export const MEMORY_SCOPE_ORDER: Readonly<Record<MemoryScope, number>> = {
   session: 0,
   project: 1,
@@ -53,41 +62,145 @@ export function memoryVisibleTo(
   return sessionId !== undefined && entry.sessionId === sessionId
 }
 
-/** 把查询拆成小写词项；空白查询没有词项。 */
-export function memoryQueryTerms(query: string): string[] {
+const SEARCH_STOP_WORDS = new Set([
+  'a',
+  'an',
+  'the',
+  'do',
+  'how',
+  'i',
+  'is',
+  'it',
+  'to',
+  'we',
+  'or',
+  'of',
+  'in',
+  'on',
+  'at',
+  'by',
+  'for',
+  'what',
+  'when',
+  'where',
+  'why',
+  'which',
+])
+
+function expandClause(clause: string): string[] {
+  const trimmed = clause.trim().toLowerCase()
+  if (trimmed === '') return []
+  const segments =
+    trimmed.split(/(?<=[\u4e00-\u9fff])(?=[a-z0-9])|(?<=[a-z0-9])(?=[\u4e00-\u9fff])/u).length > 0
+      ? trimmed.split(/(?<=[\u4e00-\u9fff])(?=[a-z0-9])|(?<=[a-z0-9])(?=[\u4e00-\u9fff])/u)
+      : [trimmed]
+  const terms = new Set<string>()
+  for (const segment of segments) {
+    if (/^[\u4e00-\u9fff]{4,}$/u.test(segment)) {
+      terms.add(segment)
+      for (let size = 2; size <= Math.min(3, segment.length); size += 1) {
+        for (let index = 0; index <= segment.length - size; index += 1) {
+          terms.add(segment.slice(index, index + size))
+        }
+      }
+      continue
+    }
+    if (/^[\u4e00-\u9fff]+$/u.test(segment)) {
+      terms.add(segment)
+      continue
+    }
+    if (segment.length >= 2 && !SEARCH_STOP_WORDS.has(segment)) terms.add(segment)
+  }
+  return [...terms]
+}
+
+/**
+ * 把查询拆成若干子句（按空白）；每个子句内部扩展中文片段。
+ * 匹配时要求**每个**子句至少命中一个扩展词项（子句之间 AND）。
+ */
+export function memoryQueryClauses(query: string): readonly (readonly string[])[] {
   return query
     .toLowerCase()
     .split(/\s+/)
-    .filter((term) => term !== '')
+    .map((clause) => expandClause(clause))
+    .filter((clause) => clause.length > 0)
 }
 
-/** 至少一个词项在正文中出现才计分；命中词项越多、出现次数越多分数越高。 */
+/** @deprecated 使用 {@link memoryQueryClauses}；扁平词项仅供旧测试对照。 */
+export function memoryQueryTerms(query: string): string[] {
+  return memoryQueryClauses(query).flat()
+}
+
+function clauseMatches(haystack: string, clause: readonly string[]): boolean {
+  return clause.some((term) => haystack.includes(term))
+}
+
+/** 较长中文子句：整句命中，或至少两个 ≥3 字词项，或一个 ≥4 字词项；短子句仍允许任意词项命中。 */
+function cjkClauseMatches(haystack: string, clause: readonly string[]): boolean {
+  if (clause.length === 0) return false
+  const longestLen = Math.max(...clause.map((term) => term.length))
+  if (longestLen >= 4) {
+    const longest = [...clause].sort((a, b) => b.length - a.length)[0]!
+    if (haystack.includes(longest)) return true
+    const significant = clause.filter((term) => term.length >= 3 && haystack.includes(term))
+    if (significant.length >= 2) return true
+    return false
+  }
+  return clauseMatches(haystack, clause)
+}
+
+function clauseIsCjk(clause: readonly string[]): boolean {
+  return clause.some((term) => /[\u4e00-\u9fff]/u.test(term))
+}
+
+/**
+ * 中英混排：中文子句或英文子句任一命中即可（便于「仓鼠 hamster」召回只有中文的正文）；
+ * 多中文子句同样 OR；纯英文则要求每个子句都命中，避免短词拉进无关结果。
+ */
+function contentMatchesClauses(haystack: string, clauses: readonly (readonly string[])[]): boolean {
+  if (clauses.length === 0) return false
+  const cjkClauses = clauses.filter((clause) => clauseIsCjk(clause))
+  const latinClauses = clauses.filter((clause) => !clauseIsCjk(clause))
+  if (cjkClauses.length > 0 && latinClauses.length > 0) {
+    return (
+      cjkClauses.some((clause) => cjkClauseMatches(haystack, clause)) ||
+      latinClauses.every((clause) => clauseMatches(haystack, clause))
+    )
+  }
+  if (cjkClauses.length > 0) {
+    return cjkClauses.some((clause) => cjkClauseMatches(haystack, clause))
+  }
+  return latinClauses.every((clause) => clauseMatches(haystack, clause))
+}
+
+/** 每个子句都至少命中一个词项才计分；命中越多分数越高。 */
 export function memorySearchRelevance(
   content: string,
-  terms: readonly string[],
+  clauses: readonly (readonly string[])[],
 ): number | undefined {
-  if (terms.length === 0) return undefined
+  if (clauses.length === 0) return undefined
   const haystack = content.toLowerCase()
-  let matchedTerms = 0
+  if (!contentMatchesClauses(haystack, clauses)) return undefined
   let matchedCjkTerms = 0
   let occurrences = 0
-  for (const term of terms) {
-    if (!haystack.includes(term)) continue
-    matchedTerms += 1
-    if (/[\u4e00-\u9fff]/u.test(term)) matchedCjkTerms += 1
-    let index = haystack.indexOf(term)
-    while (index !== -1) {
-      occurrences += 1
-      index = haystack.indexOf(term, index + term.length)
+  for (const clause of clauses) {
+    for (const term of clause) {
+      if (!haystack.includes(term)) continue
+      if (/[\u4e00-\u9fff]/u.test(term)) matchedCjkTerms += 1
+      let index = haystack.indexOf(term)
+      while (index !== -1) {
+        occurrences += 1
+        index = haystack.indexOf(term, index + term.length)
+      }
     }
   }
-  if (matchedTerms === 0) return undefined
-  return matchedTerms * 10_000 + matchedCjkTerms * 1_000 + occurrences
+  return clauses.length * 10_000 + matchedCjkTerms * 1_000 + occurrences
 }
 
 /** @deprecated 使用 {@link memorySearchRelevance}；保留名称供旧调用点。 */
 export function memoryMatchCount(content: string, terms: readonly string[]): number | undefined {
-  return memorySearchRelevance(content, terms)
+  const clauses = terms.map((term) => [term])
+  return memorySearchRelevance(content, clauses)
 }
 
 type MemorySearchRankable = Readonly<{
@@ -102,11 +215,11 @@ type MemorySearchRankable = Readonly<{
 /** 按相关度与 M10-03 元数据排序，截断到 `limit`。 */
 export function rankMemorySearchResults<T extends MemorySearchRankable>(
   entries: readonly T[],
-  terms: readonly string[],
+  clauses: readonly (readonly string[])[],
   limit: number,
 ): T[] {
   return entries
-    .map((entry) => ({ entry, score: memorySearchRelevance(entry.content, terms) }))
+    .map((entry) => ({ entry, score: memorySearchRelevance(entry.content, clauses) }))
     .filter((item): item is { entry: T; score: number } => item.score !== undefined)
     .sort(
       (a, b) =>

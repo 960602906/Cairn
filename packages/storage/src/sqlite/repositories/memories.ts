@@ -10,6 +10,7 @@ import {
   type CreateMemoryInput,
   type MemoryEntryRecord,
   type ProposeMemoryInput,
+  type MemoryRejectionKey,
   type SearchMemoryOptions,
   type Storage,
 } from '../../types.js'
@@ -17,7 +18,7 @@ import {
   checkMemoryContent,
   checkMemoryImportance,
   checkMemoryOwner,
-  memoryQueryTerms,
+  memoryQueryClauses,
   rankMemorySearchResults,
 } from '../../memory-entries.js'
 import type { SqliteContext } from './context.js'
@@ -55,9 +56,24 @@ export function createMemoriesStore({
     insertMemory: db.prepare(
       `INSERT INTO memory_entries
          (memory_id, scope, session_id, project_id, content, status, source, importance,
-          source_run_id, source_agent_id, created_at, updated_at)
+          source_run_id, source_agent_id, corrects_memory_id, proposal_kind, created_at, updated_at)
        VALUES (@memoryId, @scope, @sessionId, @projectId, @content, @status, @source, @importance,
-          @sourceRunId, @sourceAgentId, @at, @at)`,
+          @sourceRunId, @sourceAgentId, @correctsMemoryId, @proposalKind, @at, @at)`,
+    ),
+    insertRejection: db.prepare(
+      `INSERT OR IGNORE INTO memory_rejection_tombstones
+         (scope, session_id, project_id, content_hash, rejected_at)
+       VALUES (@scope, @sessionId, @projectId, @contentHash, @at)`,
+    ),
+    hasRejection: db.prepare<
+      { scope: string; sessionId: string | null; projectId: string | null; contentHash: string },
+      { ok: number }
+    >(
+      `SELECT 1 AS ok FROM memory_rejection_tombstones
+       WHERE scope = @scope
+         AND session_id IS @sessionId
+         AND project_id IS @projectId
+         AND content_hash = @contentHash`,
     ),
     setMemoryStatus: db.prepare(
       'UPDATE memory_entries SET status = ?, updated_at = ? WHERE memory_id = ?',
@@ -100,6 +116,8 @@ export function createMemoriesStore({
       importance,
       sourceRunId: input.sourceRunId ?? null,
       sourceAgentId: input.sourceAgentId ?? null,
+      correctsMemoryId: input.correctsMemoryId ?? null,
+      proposalKind: input.proposalKind ?? null,
       at: now(),
     })
     return toMemoryEntry(q.memoryById.get(input.memoryId)!)
@@ -129,10 +147,30 @@ export function createMemoriesStore({
       importance,
       sourceRunId: null,
       sourceAgentId: null,
+      correctsMemoryId: null,
+      proposalKind: null,
       at: now(),
     })
     return toMemoryEntry(q.memoryById.get(input.memoryId)!)
   })
+
+  const recordRejection = (key: MemoryRejectionKey, at: number): void => {
+    q.insertRejection.run({
+      scope: key.scope,
+      sessionId: key.sessionId ?? null,
+      projectId: key.projectId ?? null,
+      contentHash: key.contentHash,
+      at,
+    })
+  }
+
+  const isRejected = (key: MemoryRejectionKey): boolean =>
+    q.hasRejection.get({
+      scope: key.scope,
+      sessionId: key.sessionId ?? null,
+      projectId: key.projectId ?? null,
+      contentHash: key.contentHash,
+    }) !== undefined
 
   /** SQLite LIKE 的字面量转义。 */
   const escapeLike = (value: string): string =>
@@ -143,8 +181,9 @@ export function createMemoriesStore({
    * 任一词项命中即可进入候选，再按命中词项数与出现次数排序；范围隔离与 `list` 相同。
    */
   const searchMemories = (searchOptions: SearchMemoryOptions): MemoryEntryRecord[] => {
-    const terms = memoryQueryTerms(searchOptions.query)
-    if (terms.length === 0) return []
+    const clauses = memoryQueryClauses(searchOptions.query)
+    if (clauses.length === 0) return []
+    const flatTerms = [...new Set(clauses.flat())]
     if (searchOptions.scopes !== undefined && searchOptions.scopes.length === 0) return []
     const limit = Math.min(50, Math.max(0, searchOptions.limit ?? 5))
     if (limit === 0) return []
@@ -171,12 +210,15 @@ export function createMemoriesStore({
       })
     }
 
-    const ftsEligible = terms.every((term) => term.length >= 3 && /[\p{L}\p{N}]/u.test(term))
+    const ftsEligible =
+      flatTerms.length > 0 &&
+      flatTerms.every((term) => term.length >= 3 && /[\p{L}\p{N}]/u.test(term))
+    const ftsTerms = ftsEligible ? flatTerms : []
     const bm25Order = `bm25(memory_search_fts), m.pinned DESC, m.importance DESC, m.use_count DESC,
       m.last_used_at DESC, m.updated_at DESC`
     let rows: MemoryEntryRow[]
     if (ftsEligible) {
-      params['match'] = terms.map((term) => `"${term.replaceAll('"', '""')}"`).join(' OR ')
+      params['match'] = ftsTerms.map((term) => `"${term.replaceAll('"', '""')}"`).join(' OR ')
       rows = db
         .prepare<Record<string, unknown>, MemoryEntryRow>(
           `SELECT m.* FROM memory_entries m
@@ -187,8 +229,10 @@ export function createMemoriesStore({
         )
         .all(params)
     } else {
-      const likeClauses = terms.map((_term, index) => `m.content LIKE @like${index} ESCAPE '\\'`)
-      terms.forEach((term, index) => {
+      const likeClauses = flatTerms.map(
+        (_term, index) => `m.content LIKE @like${index} ESCAPE '\\'`,
+      )
+      flatTerms.forEach((term, index) => {
         params[`like${index}`] = `%${escapeLike(term)}%`
       })
       const order = `m.pinned DESC, m.importance DESC, m.use_count DESC,
@@ -203,7 +247,7 @@ export function createMemoriesStore({
         .all(params)
     }
 
-    return rankMemorySearchResults(rows.map(toMemoryEntry), terms, limit)
+    return rankMemorySearchResults(rows.map(toMemoryEntry), clauses, limit)
   }
 
   const touchMemoryUsage = db.transaction((memoryIds: readonly string[], at: number) => {
@@ -274,6 +318,12 @@ export function createMemoriesStore({
         if (row.superseded_by !== null) return toMemoryEntry(row)
         q.setMemorySuperseded.run(supersededBy, memoryId)
         return toMemoryEntry(q.memoryById.get(memoryId)!)
+      },
+      recordRejection(key, at) {
+        recordRejection(key, at)
+      },
+      isRejected(key) {
+        return isRejected(key)
       },
       delete(memoryId) {
         const row = q.memoryById.get(memoryId)

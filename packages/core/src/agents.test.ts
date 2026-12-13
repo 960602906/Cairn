@@ -405,6 +405,7 @@ describe('builtin agents (M4-11)', () => {
       expect(agent.permissions).toBe('read-only')
       expect(agent.tools.allow).toEqual(['read_file', 'list_dir', 'search'])
       expect(agent.tools.deny).toBeUndefined()
+      expect(agent.memory).toEqual({ scopes: ['session', 'project'], write: 'never' })
     }
     expect(BUILTIN_REVIEWER.outputSchema).toMatchObject({
       required: ['issues'],
@@ -453,7 +454,7 @@ describe('agent tool inputs', () => {
     expect(fields.model).toEqual({ mode: 'inherit' })
     expect(fields.limits).toEqual({})
     expect(fields.context).toEqual({ includeProjectInstructions: true, compaction: 'auto' })
-    expect(fields.memory).toEqual({ scopes: ['project'], write: 'propose' })
+    expect(fields.memory).toEqual({ scopes: ['session', 'project'], write: 'propose' })
     expect(fields.delegation).toBeUndefined()
   })
 

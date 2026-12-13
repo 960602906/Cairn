@@ -194,6 +194,26 @@ describe('forget / update_memory 工具（M10-01）', () => {
     expect(text).toContain('Forgot memory mem-1')
   })
 
+  it('propose 模式下说明遗忘与更正是待用户确认', async () => {
+    const proposedForget = harness({
+      forget: vi.fn(async () => ({ memoryId: 'proposal-forget' })),
+    })
+    expect(await proposedForget.run(FORGET_TOOL, { memoryId: 'mem-1' })).toContain(
+      'Proposed forgetting memory mem-1',
+    )
+
+    const proposedUpdate = harness({
+      update: vi.fn(async () => ({
+        memoryId: 'proposal-correct',
+        supersededBy: 'mem-1',
+        status: 'proposed' as const,
+      })),
+    })
+    expect(
+      await proposedUpdate.run(UPDATE_MEMORY_TOOL, { memoryId: 'mem-1', content: '新' }),
+    ).toContain('Proposed a correction')
+  })
+
   it('按 id 更正并说明旧条被取代', async () => {
     const h = harness()
     const text = await h.run(UPDATE_MEMORY_TOOL, { memoryId: 'mem-1', content: '  用 npm  ' })

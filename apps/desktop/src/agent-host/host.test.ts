@@ -492,6 +492,8 @@ describe('agent host', () => {
     await h.main.request('host.prompt', { messageId: 'm1', content: text('hi') })
     await h.waitFor('turn.completed')
     expect(toolNames[0]).toContain('remember')
+    expect(toolNames[0]).toContain('forget')
+    expect(toolNames[0]).toContain('update_memory')
     expect(toolNames[0]).toContain('recall')
 
     await h.main.request('host.prompt', { messageId: 'm2', content: text('plan'), mode: 'plan' })
@@ -499,6 +501,8 @@ describe('agent host', () => {
       expect(h.events.filter((e) => e.type === 'turn.completed')).toHaveLength(2),
     )
     expect(toolNames[1]).not.toContain('remember')
+    expect(toolNames[1]).not.toContain('forget')
+    expect(toolNames[1]).not.toContain('update_memory')
     // 回忆是只读工具，计划轮仍可用（M10-03）。
     expect(toolNames[1]).toContain('recall')
 

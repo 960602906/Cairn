@@ -15,6 +15,7 @@ import type {
   ChangeSetStatus,
   MemoryScope,
   MemorySource,
+  MemoryProposalKind,
   ModelRef,
   PersistedEvent,
   ReasoningEffort,
@@ -252,6 +253,8 @@ export interface MemoryEntryRecord {
   readonly lastUsedAt?: number
   /** 取代这条记忆的新条目 id；有值时不再查询与注入。 */
   readonly supersededBy?: string
+  readonly correctsMemoryId?: string
+  readonly proposalKind?: MemoryProposalKind
   /** 来源：`remember` / `extract` / `user` / `compaction_extract`（M10-01）。 */
   readonly source: MemorySource
   readonly createdAt: number
@@ -273,6 +276,15 @@ export interface ProposeMemoryInput {
   readonly importance?: number
   /** 省略时为 `remember`。 */
   readonly source?: MemorySource
+  readonly correctsMemoryId?: string
+  readonly proposalKind?: MemoryProposalKind
+}
+
+export interface MemoryRejectionKey {
+  readonly scope: MemoryScope
+  readonly sessionId?: string
+  readonly projectId?: string
+  readonly contentHash: string
 }
 
 /** 用户直接创建（M10-01）：直接生效（`active`），来源默认 `user`。 */
@@ -371,6 +383,9 @@ export interface MemoryStore {
   supersede(memoryId: string, supersededBy: string): MemoryEntryRecord
   /** 硬删除并返回被删除的条目。不存在时报 `storage.not_found`。 */
   delete(memoryId: string): MemoryEntryRecord
+  /** 用户拒绝提议后记录正文指纹，避免自动提取再次提议相同内容。 */
+  recordRejection(key: MemoryRejectionKey, at: number): void
+  isRejected(key: MemoryRejectionKey): boolean
 }
 
 // ---------- 事件 ----------
