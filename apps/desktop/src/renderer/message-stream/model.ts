@@ -10,13 +10,9 @@ import {
   type SessionView,
   type UserMessageView,
 } from '@cairn/core'
-import {
-  agentExposesModelTools,
-  agentExposesModelToolsForRun,
-  modelMayInvokeTools,
-} from './agent-tool-exposure.js'
+import { agentExposesModelTools, agentExposesModelToolsForRun } from './agent-tool-exposure.js'
 
-export { agentExposesModelTools, modelMayInvokeTools } from './agent-tool-exposure.js'
+export { agentExposesModelTools } from './agent-tool-exposure.js'
 import type { TFunction } from '@cairn/i18n'
 import type { AgentSummary, ContentPart, ToolCall } from '@cairn/protocol'
 import { resolveAgentName } from '../agents/model.js'
@@ -566,6 +562,30 @@ export function userTurnRequestsReplyOnly(
   )
 }
 
+/** 用户要求原样复述（FakeRuntime 端到端回声场景）；读用户指令形态，不是分类助手语言。 */
+export function userTurnRequestsVerbatimEcho(
+  messages: readonly MessageView[],
+  turnId: string | undefined,
+): boolean {
+  const user = latestUserMessageInTurn(messages, turnId)
+  if (user === undefined) return false
+  const raw = textOf(user.content)
+  return /请原样回复|原样回复这句话|repeat (?:it )?verbatim|echo back/i.test(raw)
+}
+
+/** 用户消息读起来像在索要说明或回答（读用户输入形态，不是分类助手语言）。 */
+export function userTurnReadsLikeQuestion(
+  messages: readonly MessageView[],
+  turnId: string | undefined,
+): boolean {
+  const user = latestUserMessageInTurn(messages, turnId)
+  if (user === undefined) return false
+  const raw = textOf(user.content).trim()
+  if (/[?？]\s*$/.test(raw)) return true
+  if (/^(what|how|why|when|where|who|which|can|could|does|do|is|are)\b/i.test(raw)) return true
+  return /(什么是|是什么|如何|怎么|为什么|为何|是否|能不能|可以吗|介绍一下|解释)/u.test(raw)
+}
+
 /** 用户消息里出现工作区路径 / 文件后缀，通常表示编码类请求而非闲聊招呼。 */
 export function userTextReferencesWorkspace(
   messages: readonly MessageView[],
@@ -624,9 +644,9 @@ export function userTurnSuggestsToolWork(
  * 把会随后续工具/助手步骤收拢的中途 prose 提前归入思考区（不依赖文案语言）。
  *
  * RunEngine 在 `message.assistant.completed` 之后才发出 `tool.requested`。因此同一步首条仅靠
- * content 通道流下来的正文，在工具可用时无法与「整轮不调工具的最终回复」在流式阶段区分：
- * 我们优先把这类正文放进思考区以免计划闪现在主正文；模型确实无法调工具时（见
- * {@link modelMayInvokeTools}）仍按最终回复留在主正文流式输出。
+ * content 通道流下来的正文，在 Agent 仍可能调工具时无法与「整轮不调工具的最终回复」在流式阶段
+ * 完全区分：带有 @ / 路径等结构线索的编码请求归入思考区；读起来是寒暄、提问或明确要求只回复的
+ * 用户轮次则流式进正文，避免最终答案只在思考区出现再跳进正文。
  */
 export function classifyStreamingAssistantProse(
   messages: readonly MessageView[],
@@ -641,7 +661,7 @@ export function classifyStreamingAssistantProse(
   const runId = live.runId
   const run = view.runs[runId]
   const turnRunning = run?.turn?.status === 'running' && run.turn.turnId === turnId
-  const toolsAvailable = modelMayInvokeTools(view, runId)
+  const agentTools = agentExposesModelTools(view, runId)
 
   const hypothetical: AssistantMessageView = {
     role: 'assistant',
@@ -666,27 +686,35 @@ export function classifyStreamingAssistantProse(
     (message) => message.messageId !== live.messageId,
   )
   if (priorAssistants.length > 0) {
+    const lastPrior = priorAssistants[priorAssistants.length - 1]!
+    const priorProse = textOf(lastPrior.content).trim()
+    const priorTools = lastPrior.toolCalls.length > 0
     if (
-      toolsAvailable &&
+      agentTools &&
       turnHasCompletedToolRound(view, turnId, runId) &&
-      !turnHasOpenToolWork(view, turnId, runId)
+      !turnHasOpenToolWork(view, turnId, runId) &&
+      priorTools &&
+      priorProse !== ''
     ) {
       return 'answer'
     }
     return 'thinking'
   }
 
-  if (turnHasCompletedToolRound(view, turnId, runId)) return 'answer'
-  if (!toolsAvailable) return 'answer'
+  if (!agentTools) return 'answer'
   if (turnHadToolRequestBeforeLive(view, live)) return 'thinking'
   if (turnHasToolRequestOnTurn(view, turnId, runId)) return 'thinking'
   if (userTurnHasExplicitInvokeToolCue(messages, turnId, run)) return 'thinking'
-  if (userTurnRequestsReplyOnly(messages, turnId)) return 'answer'
-  if (userTurnIsCasualOpener(messages, turnId)) return 'answer'
   if (userTextReferencesWorkspace(messages, turnId)) return 'thinking'
-  if (agentExposesModelTools(view, runId)) return 'thinking'
-
-  return 'answer'
+  if (
+    userTurnRequestsReplyOnly(messages, turnId) ||
+    userTurnRequestsVerbatimEcho(messages, turnId) ||
+    userTurnIsCasualOpener(messages, turnId) ||
+    userTurnReadsLikeQuestion(messages, turnId)
+  ) {
+    return 'answer'
+  }
+  return 'thinking'
 }
 
 /** 流式助手消息拆成外露正文与应收进活动组的思考内容。 */

@@ -13,17 +13,3 @@ export function agentExposesModelToolsForRun(
   if (definition === undefined) return true
   return definition.tools.allow.length > 0
 }
-
-/**
- * Agent 与运行所用模型是否都能走工具调用链。Fake 提供方与宿主 `fakeModel()` 一致（supportsTools: false），
- * 仅表示模型无法发起工具，不是用来猜测用户是否在闲聊。
- */
-export function modelMayInvokeTools(view: SessionView, runId: string): boolean {
-  return modelMayInvokeToolsForRun(view.runs[runId])
-}
-
-export function modelMayInvokeToolsForRun(run: SessionView['runs'][string] | undefined): boolean {
-  if (!agentExposesModelToolsForRun(run)) return false
-  if (run?.model?.providerId === 'fake') return false
-  return true
-}

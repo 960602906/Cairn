@@ -12,10 +12,11 @@ import {
   agentExposesModelTools,
   classifyStreamingAssistantProse,
   liveAssistantParts,
-  modelMayInvokeTools,
   userTurnHasExplicitInvokeToolCue,
   userTurnIsCasualOpener,
+  userTurnReadsLikeQuestion,
   userTurnRequestsReplyOnly,
+  userTurnRequestsVerbatimEcho,
   userTurnSuggestsToolWork,
   userTextReferencesWorkspace,
 } from './message-stream/model.js'
@@ -174,6 +175,40 @@ const TURN_PRELUDE_LONG_REPLY_ONLY: EventEnvelope[] = [
   ...START_LONG_REPLY_ONLY,
   ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' }),
   evStep(6, 'step.started', { model: realModel }),
+]
+
+const ORDINARY_QUESTION = 'Cairn 桌面端怎么区分思考区和正文？'
+const START_ORDINARY_QUESTION: EventEnvelope[] = [
+  ev(1, 'session.created', { projectId: 'p1', projectPath: '/w', workspacePath: '/w', title: 'x' }),
+  ev(2, 'run.created', {
+    agent: { id: 'builtin.coder', version: 1 },
+    model: realModel,
+    mode: 'interactive',
+    limits,
+  }),
+  ev(3, 'message.user', { messageId: 'u1', content: text(ORDINARY_QUESTION) }),
+  ev(4, 'turn.started', {}),
+]
+const TURN_PRELUDE_ORDINARY_QUESTION: EventEnvelope[] = [
+  ...START_ORDINARY_QUESTION,
+  ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' }),
+  evStep(6, 'step.started', { model: realModel }),
+]
+
+const ECHO_USER_PROMPT =
+  '请原样回复这句话：端到端测试检查流式回复逐字出现，完成后整条消息只显示一次。'
+const TURN_PRELUDE_ECHO_FAKE: EventEnvelope[] = [
+  ev(1, 'session.created', { projectId: 'p1', projectPath: '/w', workspacePath: '/w', title: 'x' }),
+  ev(2, 'run.created', {
+    agent: { id: 'builtin.coder', version: 1 },
+    model,
+    mode: 'interactive',
+    limits,
+  }),
+  ev(3, 'message.user', { messageId: 'u1', content: text(ECHO_USER_PROMPT) }),
+  ev(4, 'turn.started', {}),
+  ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' }),
+  evStep(6, 'step.started', { model }),
 ]
 
 const emptyStore = () =>
@@ -385,7 +420,6 @@ describe('classifyStreamingAssistantProse', () => {
       startedAt: 7,
     }
     expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('thinking')
-    expect(modelMayInvokeTools(session, 'r1')).toBe(true)
     expect(userTurnHasExplicitInvokeToolCue(messages, 't1', session.runs.r1)).toBe(false)
   })
 
@@ -405,7 +439,7 @@ describe('classifyStreamingAssistantProse', () => {
     expect(liveAssistantParts(live, messages, session).answerText).toBe('')
   })
 
-  it('streams a text-only final reply in the body while running (real provider, no tools on turn)', () => {
+  it('streams an explicit reply-only final in the body while running (real provider)', () => {
     const messages = view(TURN_PRELUDE_LONG_REPLY_ONLY).messages
     const session = view([...TURN_PRELUDE_LONG_REPLY_ONLY])
     const live = {
@@ -421,12 +455,29 @@ describe('classifyStreamingAssistantProse', () => {
     expect(liveAssistantParts(live, messages, session).answerText).toBe(live.text)
   })
 
-  it('streams a post-tool-only final reply in the body while the turn runs', () => {
+  it('streams a plain question answer in the body while running (real provider, no tool cues)', () => {
+    const messages = view(TURN_PRELUDE_ORDINARY_QUESTION).messages
+    const session = view([...TURN_PRELUDE_ORDINARY_QUESTION])
+    const live = {
+      messageId: 'm1',
+      runId: 'r1',
+      turnId: 't1',
+      text: '思考区展示模型计划与工具活动，最终结论留在主正文。',
+      reasoning: '',
+      lastDeltaSeq: 7,
+      startedAt: 7,
+    }
+    expect(userTurnReadsLikeQuestion(messages, 't1')).toBe(true)
+    expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('answer')
+    expect(liveAssistantParts(live, messages, session).answerText).toBe(live.text)
+  })
+
+  it('streams the final reply in the body after planning prose and a completed tool round', () => {
     const messages = view([
       ...START_PLAIN_CODING,
       ev(5, 'message.assistant.completed', {
         messageId: 'a1',
-        content: [],
+        content: text('Let me inspect the locale paths first.'),
         toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
         model: realModel,
       }),
@@ -436,7 +487,7 @@ describe('classifyStreamingAssistantProse', () => {
       ...START_PLAIN_CODING,
       ev(5, 'message.assistant.completed', {
         messageId: 'a1',
-        content: [],
+        content: text('Let me inspect the locale paths first.'),
         toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
         model: realModel,
       }),
@@ -454,7 +505,7 @@ describe('classifyStreamingAssistantProse', () => {
     expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('answer')
   })
 
-  it('treats follow-on planning after a tool-only step as answer while tools are idle (indistinguishable)', () => {
+  it('keeps follow-on planning in thinking after a tool-only prior step', () => {
     const messages = view([
       ...START_PLAIN_CODING,
       ev(5, 'message.assistant.completed', {
@@ -485,12 +536,13 @@ describe('classifyStreamingAssistantProse', () => {
       lastDeltaSeq: 9,
       startedAt: 9,
     }
-    expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('answer')
+    expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('thinking')
+    expect(liveAssistantParts(live, messages, session).answerText).toBe('')
   })
 
-  it('streams echo-style replies in the body when the model cannot invoke tools', () => {
-    const messages = view(TURN_PRELUDE_BUILTIN_CODER).messages
-    const session = view([...TURN_PRELUDE_BUILTIN_CODER])
+  it('streams verbatim echo replies in the body without a fake-provider shortcut', () => {
+    const messages = view(TURN_PRELUDE_ECHO_FAKE).messages
+    const session = view([...TURN_PRELUDE_ECHO_FAKE])
     const live = {
       messageId: 'm1',
       runId: 'r1',
@@ -500,13 +552,14 @@ describe('classifyStreamingAssistantProse', () => {
       lastDeltaSeq: 7,
       startedAt: 7,
     }
+    expect(agentExposesModelTools(session, 'r1')).toBe(true)
+    expect(userTurnRequestsVerbatimEcho(messages, 't1')).toBe(true)
     expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('answer')
   })
 
-  it('streams a greeting in the body when the model cannot invoke tools (fake provider profile)', () => {
-    const messages = view(TURN_PRELUDE_BUILTIN_CODER).messages
-    const session = view([...TURN_PRELUDE_BUILTIN_CODER])
-    const live = {
+  it('streams a greeting in the body on fake and real providers via casual-opener cue', () => {
+    const fakeSession = view(TURN_PRELUDE_BUILTIN_CODER)
+    const fakeLive = {
       messageId: 'm1',
       runId: 'r1',
       turnId: 't1',
@@ -515,8 +568,9 @@ describe('classifyStreamingAssistantProse', () => {
       lastDeltaSeq: 7,
       startedAt: 7,
     }
-    expect(modelMayInvokeTools(session, 'r1')).toBe(false)
-    expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('answer')
+    expect(
+      classifyStreamingAssistantProse(fakeSession.messages, fakeLive, fakeSession, fakeLive.text),
+    ).toBe('answer')
   })
 
   it('streams a greeting in the body with a real provider on the first assistant stream', () => {
@@ -531,7 +585,6 @@ describe('classifyStreamingAssistantProse', () => {
       lastDeltaSeq: 7,
       startedAt: 7,
     }
-    expect(modelMayInvokeTools(session, 'r1')).toBe(true)
     expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('answer')
     expect(liveAssistantParts(live, messages, session).answerText).toBe(live.text)
   })
@@ -558,7 +611,6 @@ describe('classifyStreamingAssistantProse', () => {
     const plain = view(START_PLAIN_CODING)
     expect(userTurnHasExplicitInvokeToolCue(plain.messages, 't1', plain.runs.r1)).toBe(false)
     expect(userTurnSuggestsToolWork(plain.messages, 't1', plain.runs.r1)).toBe(true)
-    expect(modelMayInvokeTools(plain, 'r1')).toBe(true)
     const mention = view(START_TOOL_CONTEXT)
     expect(userTurnHasExplicitInvokeToolCue(mention.messages, 't1', mention.runs.r1)).toBe(true)
     expect(userTurnSuggestsToolWork(mention.messages, 't1', mention.runs.r1)).toBe(true)
@@ -621,20 +673,8 @@ describe('classifyStreamingAssistantProse', () => {
       ev(4, 'turn.started', {}),
     ])
     expect(userTextReferencesWorkspace(tsCue.messages, 't1')).toBe(true)
-  })
-
-  it('treats a missing run model ref as tool-capable when the agent exposes tools', () => {
-    const session = view(TURN_PRELUDE_PLAIN_CODING)
-    const withoutModel = {
-      ...session,
-      runs: { ...session.runs, r1: { ...session.runs.r1!, model: undefined } },
-    } as unknown as SessionView
-    expect(modelMayInvokeTools(withoutModel, 'r1')).toBe(true)
-  })
-
-  it('reports when the fake provider profile cannot invoke tools', () => {
-    expect(modelMayInvokeTools(view(TURN_PRELUDE_BUILTIN_CODER), 'r1')).toBe(false)
-    expect(modelMayInvokeTools(view(TURN_PRELUDE_REAL_GREETING), 'r1')).toBe(true)
+    expect(userTurnReadsLikeQuestion(view(START_ORDINARY_QUESTION).messages, 't1')).toBe(true)
+    expect(userTurnRequestsVerbatimEcho(view(TURN_PRELUDE_ECHO_FAKE).messages, 't1')).toBe(true)
   })
 
   it('routes first-stream prose to thinking when a tool was already requested on the turn', () => {
@@ -655,20 +695,28 @@ describe('classifyStreamingAssistantProse', () => {
     )
   })
 
-  it('streams a reply-only assistant message in the body after tools when no prior prose step exists', () => {
-    const session = reduceSessionEvents(view(TURN_PRELUDE_PLAIN_CODING), [...completeToolRound(8)])
-    const live = {
-      messageId: 'm2',
-      runId: 'r1',
-      turnId: 't1',
-      text: 'Follow-up after tools.',
-      reasoning: '',
-      lastDeltaSeq: 10,
-      startedAt: 20,
-    }
-    expect(classifyStreamingAssistantProse(session.messages, live, session, live.text)).toBe(
-      'answer',
-    )
+  it('streams a follow-on planning message in the thinking region after a tool-only step (UI)', () => {
+    const stream = view([
+      ...START_PLAIN_CODING,
+      ev(5, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: [],
+        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
+        model: realModel,
+      }),
+      ...completeToolRound(6),
+      evStep(8, 'step.started', { model: realModel }),
+    ])
+    const live = reduceSessionEvents(stream, [
+      evStep(9, 'message.assistant.delta', {
+        messageId: 'a2',
+        text: 'Found locales at packages/i18n/locales.',
+      }),
+    ])
+    renderStream(live)
+    expect(screen.getByRole('button', { name: /思考/ }).getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByText(/Found locales/)).toBeTruthy()
+    expect(document.querySelector('[data-stream-item][aria-busy="true"]')).toBeNull()
   })
 })
 
@@ -787,8 +835,8 @@ describe('liveAssistantParts', () => {
   })
 
   it('streams echo-style replies in the body without passing streaming options', () => {
-    const messages = view(TURN_PRELUDE_BUILTIN_CODER).messages
-    const session = view([...TURN_PRELUDE_BUILTIN_CODER])
+    const messages = view(TURN_PRELUDE_ECHO_FAKE).messages
+    const session = view([...TURN_PRELUDE_ECHO_FAKE])
     const echo = '端到端测试检查流式回复逐字出现，完成后整条消息只显示一次。'
     const live = {
       messageId: 'm1',
@@ -1105,8 +1153,22 @@ describe('MessageStream thinking display', () => {
     expect(document.querySelector('[data-stream-item][aria-busy="true"]')).toBeNull()
   })
 
-  it('streams echo-style conversational reply in the body after step.started (fake model profile)', () => {
-    const stream = view([...TURN_PRELUDE_BUILTIN_CODER])
+  it('streams a plain question answer in the body after step.started (real provider)', () => {
+    const stream = view([...TURN_PRELUDE_ORDINARY_QUESTION])
+    const live = reduceSessionEvents(stream, [
+      evStep(7, 'message.assistant.delta', {
+        messageId: 'm1',
+        text: '思考区展示模型计划与工具活动，最终结论留在主正文。',
+      }),
+    ])
+    renderStream(live)
+    expect(document.querySelector('[data-stream-item][aria-busy="true"]')).toBeTruthy()
+    expect(screen.getByText(/思考区展示模型计划/)).toBeTruthy()
+    expect(screen.queryByText(/思考区展示/, { selector: '[data-thinking-body]' })).toBeNull()
+  })
+
+  it('streams echo-style conversational reply in the body after step.started', () => {
+    const stream = view([...TURN_PRELUDE_ECHO_FAKE])
     const live = reduceSessionEvents(stream, [
       evStep(7, 'message.assistant.delta', {
         messageId: 'm1',
