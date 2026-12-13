@@ -482,9 +482,11 @@ export function groupHasActiveTools(
 export {
   userTurnHasCodingWorkCue,
   userTurnHasExplicitInvokeToolCue,
+  userTurnInvitesStreamingBodyProse,
   userTurnIsCasualOpener,
   userTurnRequestsReplyOnly,
   userTurnRequestsVerbatimEcho,
+  userTurnSignalsOngoingToolChain,
   userTurnSuggestsToolWork,
   userTextReferencesWorkspace,
 } from './user-turn-signals.js'

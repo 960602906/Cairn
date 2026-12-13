@@ -90,28 +90,41 @@ export function userTurnHasExplicitInvokeToolCue(
   return false
 }
 
+/** @、路径等工作区线索，表示本轮可能继续走工具链（不读问句形态或助手语言）。 */
+export function userTurnSignalsOngoingToolChain(
+  messages: readonly MessageView[],
+  turnId: string | undefined,
+  run: SessionView['runs'][string] | undefined,
+): boolean {
+  return (
+    userTurnHasExplicitInvokeToolCue(messages, turnId, run) ||
+    userTextReferencesWorkspace(messages, turnId)
+  )
+}
+
 /**
- * 用户轮是否带有会继续走工具链的结构线索（@、路径、接下去的编码/验证用语等）。
- * 不读问号或「如何/为什么」等问句形态，也不读助手语言。
+ * 用户要的是可在正文流式展示的说明/介绍类文字，而不是接在 @ 或路径线索后的工具链首步。
+ * 仅读用户消息形态（开头短语），不读编码动词、失败词或助手语言。
+ */
+export function userTurnInvitesStreamingBodyProse(
+  messages: readonly MessageView[],
+  turnId: string | undefined,
+): boolean {
+  const user = latestUserMessageInTurn(messages, turnId)
+  if (user === undefined) return false
+  const raw = textOf(user.content).trim()
+  return /^(?:给我讲讲|总结一下|写一段|介绍一下|介绍(?:一下)?)/u.test(raw)
+}
+
+/**
+ * @deprecated 分类逻辑不再使用编码动词列表；保留供历史测试对比迁移。
  */
 export function userTurnHasCodingWorkCue(
   messages: readonly MessageView[],
   turnId: string | undefined,
   run: SessionView['runs'][string] | undefined,
 ): boolean {
-  if (userTurnHasExplicitInvokeToolCue(messages, turnId, run)) return true
-  if (userTextReferencesWorkspace(messages, turnId)) return true
-  const user = latestUserMessageInTurn(messages, turnId)
-  if (user === undefined) return false
-  const raw = textOf(user.content)
-  if (
-    /继续|接着|再改|改下|精简|修一下|帮我修|fix(?:ing)?|debug|failing|报错|lint|build|\bci\b/i.test(
-      raw,
-    )
-  ) {
-    return true
-  }
-  return /\b(tests?|spec|测试|失败|error|bug)\b/i.test(raw)
+  return userTurnSignalsOngoingToolChain(messages, turnId, run)
 }
 
 /**
