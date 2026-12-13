@@ -488,6 +488,7 @@ export {
   userTurnRequestsReplyOnly,
   userTurnRequestsVerbatimEcho,
   userTurnSignalsOngoingToolChain,
+  userTurnStreamsBodyByUserConstraint,
   userTurnSuggestsToolWork,
   userTextReferencesWorkspace,
 } from './user-turn-signals.js'

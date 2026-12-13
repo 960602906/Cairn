@@ -19,6 +19,7 @@ import {
   userTurnRequestsReplyOnly,
   userTurnRequestsVerbatimEcho,
   userTurnSignalsOngoingToolChain,
+  userTurnStreamsBodyByUserConstraint,
   userTurnSuggestsToolWork,
   userTextReferencesWorkspace,
   liveStreamingShowsAnswerChannel,
@@ -1372,6 +1373,75 @@ describe('classifyStreamingAssistantProse', () => {
   it('does not treat generic questions as workspace path references', () => {
     const session = view(TURN_PRELUDE_CAIRN_INFO)
     expect(userTextReferencesWorkspace(session.messages, 't1')).toBe(false)
+  })
+
+  it('reports no prior assistant tool use on a fresh conversational turn', () => {
+    const session = view(TURN_PRELUDE_CAIRN_INFO)
+    expect(runHadAssistantToolCallsBeforeTurn(session.messages, 't1', 'r1')).toBe(false)
+  })
+
+  it('detects config extensions in user text as workspace cues', () => {
+    const session = view([
+      ev(1, 'session.created', {
+        projectId: 'p1',
+        projectPath: '/w',
+        workspacePath: '/w',
+        title: 'x',
+      }),
+      ev(2, 'run.created', {
+        agent: { id: 'builtin.coder', version: 1 },
+        model: realModel,
+        mode: 'interactive',
+        limits,
+      }),
+      ev(3, 'message.user', { messageId: 'u1', content: text('check settings in config.yaml') }),
+      ev(4, 'turn.started', {}),
+    ])
+    expect(userTextReferencesWorkspace(session.messages, 't1')).toBe(true)
+  })
+
+  it('groups echo, reply-only, and greeting cues under user body constraints', () => {
+    const echo = view(TURN_PRELUDE_ECHO_FAKE)
+    const greeting = view(TURN_PRELUDE_REAL_GREETING)
+    const replyOnly = view(START_LONG_REPLY_ONLY)
+    expect(userTurnStreamsBodyByUserConstraint(echo.messages, 't1')).toBe(true)
+    expect(userTurnStreamsBodyByUserConstraint(greeting.messages, 't1')).toBe(true)
+    expect(userTurnStreamsBodyByUserConstraint(replyOnly.messages, 't1')).toBe(true)
+    expect(userTurnStreamsBodyByUserConstraint(view(TURN_PRELUDE_CAIRN_INFO).messages, 't1')).toBe(
+      false,
+    )
+  })
+
+  it('strips reasoning prefixes from overlapping streaming content', () => {
+    const session = view(TURN_PRELUDE_CAIRN_INFO)
+    const live = {
+      messageId: 'm1',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'Prefix text that continues in content.',
+      reasoning: 'Prefix text',
+      lastDeltaSeq: 7,
+      startedAt: 7,
+    }
+    const parts = liveAssistantParts(live, session.messages, session)
+    expect(parts.reasoningText).toContain('Prefix text')
+    expect(parts.answerText).toBe('that continues in content.')
+  })
+
+  it('classifies prose as answer once the turn has completed', () => {
+    const session = view([...START_CAIRN_INFO, ev(5, 'turn.completed', { durationMs: 1 })])
+    const live = {
+      messageId: 'm1',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'Final after the turn ended.',
+      reasoning: '',
+      lastDeltaSeq: 6,
+      startedAt: 6,
+    }
+    expect(classifyStreamingAssistantProse(session.messages, live, session, live.text)).toBe(
+      'answer',
+    )
   })
 
   it('detects assistant tool history across turns when the target turn id is missing', () => {
