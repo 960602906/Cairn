@@ -22,6 +22,10 @@ const text = (t: string) => [{ type: 'text' as const, text: t }]
 const ev = (seq: number, type: string, payload: object, turnId = 't1'): EventEnvelope =>
   ({ v: 1, sessionId: 's1', runId: 'r1', turnId, ts: seq, seq, type, payload }) as EventEnvelope
 
+/** 与 RunEngine 事件顺序一致：step.started 在正文增量之前，且带 stepId。 */
+const evStep = (seq: number, type: string, payload: object, turnId = 't1'): EventEnvelope =>
+  ({ ...ev(seq, type, payload, turnId), stepId: 'st1' }) as EventEnvelope
+
 const view = (events: EventEnvelope[]) => reduceSessionEvents(createSessionView('s1'), events)
 
 const START: EventEnvelope[] = [
@@ -29,6 +33,12 @@ const START: EventEnvelope[] = [
   ev(2, 'run.created', { agent: { id: 'a', version: 1 }, model, mode: 'interactive', limits }),
   ev(3, 'message.user', { messageId: 'u1', content: text('你好') }),
   ev(4, 'turn.started', {}),
+]
+
+const TURN_PRELUDE: EventEnvelope[] = [
+  ...START,
+  ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' }),
+  evStep(6, 'step.started', { model }),
 ]
 
 const emptyStore = () =>
@@ -185,6 +195,40 @@ describe('classifyStreamingAssistantProse', () => {
     }
     expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('thinking')
   })
+
+  it('keeps first-stream planning in thinking after step.started (runtime order)', () => {
+    const messages = view(TURN_PRELUDE).messages
+    const session = view([...TURN_PRELUDE])
+    const live = {
+      messageId: 'm1',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'Now P1-6. Let me read the checkpoint chain.',
+      reasoning: '',
+      lastDeltaSeq: 7,
+      startedAt: 7,
+    }
+    expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('thinking')
+  })
+
+  it('streams a text-only final reply in the body when the model has no tools', () => {
+    const messages = view(TURN_PRELUDE).messages
+    const session = view([...TURN_PRELUDE])
+    const live = {
+      messageId: 'm1',
+      runId: 'r1',
+      turnId: 't1',
+      text: '端到端测试检查流式回复逐字出现，完成后整条消息只显示一次。',
+      reasoning: '',
+      lastDeltaSeq: 7,
+      startedAt: 7,
+    }
+    expect(
+      classifyStreamingAssistantProse(messages, live, session, live.text, {
+        modelToolsAvailable: false,
+      }),
+    ).toBe('answer')
+  })
 })
 
 describe('liveAssistantParts', () => {
@@ -269,6 +313,108 @@ describe('liveAssistantParts', () => {
       reasoningText: '我先读一下差异，确认改动范围。',
     })
   })
+
+  it('folds first-stream planning into thinking after step.started', () => {
+    const messages = view(TURN_PRELUDE).messages
+    const session = view([...TURN_PRELUDE])
+    const live = {
+      messageId: 'm1',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'Now P1-6. Let me read the checkpoint chain.',
+      reasoning: '',
+      lastDeltaSeq: 7,
+      startedAt: 7,
+    }
+    expect(liveAssistantParts(live, messages, session)).toEqual({
+      answerText: '',
+      reasoningText: 'Now P1-6. Let me read the checkpoint chain.',
+    })
+  })
+
+  it('streams a tool-less final reply in the body when the model has no tools', () => {
+    const messages = view(TURN_PRELUDE).messages
+    const session = view([...TURN_PRELUDE])
+    const live = {
+      messageId: 'm1',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'Reply without tools.',
+      reasoning: '',
+      lastDeltaSeq: 7,
+      startedAt: 7,
+    }
+    expect(liveAssistantParts(live, messages, session, { modelToolsAvailable: false })).toEqual({
+      answerText: 'Reply without tools.',
+      reasoningText: '',
+    })
+  })
+
+  it('does not duplicate identical reasoning and content into the body', () => {
+    const messages = view(TURN_PRELUDE).messages
+    const session = view([...TURN_PRELUDE])
+    const planning = '我先读一下差异，确认改动范围。'
+    const live = {
+      messageId: 'm1',
+      runId: 'r1',
+      turnId: 't1',
+      text: planning,
+      reasoning: planning,
+      lastDeltaSeq: 7,
+      startedAt: 7,
+    }
+    expect(liveAssistantParts(live, messages, session)).toEqual({
+      answerText: '',
+      reasoningText: planning,
+    })
+  })
+
+  it('does not treat reasoning that is a prefix of content as the streaming final answer', () => {
+    const messages = view([
+      ...START,
+      ev(5, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: [],
+        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
+        model,
+      }),
+      ev(6, 'tool.completed', {
+        toolCallId: 'tc1',
+        output: text('ok'),
+        truncated: false,
+        durationMs: 1,
+      }),
+    ]).messages
+    const session = view([
+      ...START,
+      ev(5, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: [],
+        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
+        model,
+      }),
+      ev(6, 'tool.completed', {
+        toolCallId: 'tc1',
+        output: text('ok'),
+        truncated: false,
+        durationMs: 1,
+      }),
+    ])
+    const prefix = 'Planning pass. '
+    const live = {
+      messageId: 'a2',
+      runId: 'r1',
+      turnId: 't1',
+      text: `${prefix}Here is the fix.`,
+      reasoning: prefix,
+      lastDeltaSeq: 7,
+      startedAt: 7,
+    }
+    expect(liveAssistantParts(live, messages, session)).toEqual({
+      answerText: 'Here is the fix.',
+      reasoningText: prefix,
+    })
+  })
 })
 
 describe('Reasoning presentation', () => {
@@ -343,6 +489,54 @@ describe('MessageStream thinking display', () => {
     expect(screen.getByRole('button', { name: /思考/ }).getAttribute('aria-expanded')).toBe('true')
     expect(screen.getByText(/我先读一下差异/)).toBeTruthy()
     expect(document.querySelector('[data-stream-item][aria-busy="true"]')).toBeNull()
+  })
+
+  it('shows planning in the thinking region after step.started before the first content delta', () => {
+    const stream = view([...TURN_PRELUDE])
+    const live = reduceSessionEvents(stream, [
+      evStep(7, 'message.assistant.delta', {
+        messageId: 'm1',
+        text: 'Now P1-6. Let me read the checkpoint chain.',
+      }),
+    ])
+    renderStream(live)
+    expect(screen.getByRole('button', { name: /思考/ }).getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByText(/Now P1-6/)).toBeTruthy()
+    expect(document.querySelector('[data-stream-item][aria-busy="true"]')).toBeNull()
+  })
+
+  it('keeps the activity group expanded while tools run after planning has finished streaming', () => {
+    const stream = view([
+      ...START,
+      ev(5, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: text('Now P1-6. Let me read the checkpoint chain.'),
+        model,
+      }),
+      ev(6, 'message.assistant.completed', {
+        messageId: 'a2',
+        content: [],
+        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
+        model,
+      }),
+      ev(7, 'tool.requested', { toolCallId: 'tc1', name: 'read_file', input: { path: 'a.ts' } }),
+      ev(8, 'tool.started', { toolCallId: 'tc1' }),
+    ])
+    const running = {
+      ...stream,
+      runs: {
+        ...stream.runs,
+        r1: {
+          ...stream.runs.r1!,
+          state: 'tooling',
+          turn: { turnId: 't1', status: 'running', stepCount: 2 },
+        },
+      },
+    } as unknown as SessionView
+    renderStream(running)
+    const group = screen.getByRole('button', { name: /读取/ })
+    expect(group.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByText(/Now P1-6/)).toBeTruthy()
   })
 
   it('expands the activity group while running so thinking stays visible above tool rows', () => {

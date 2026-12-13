@@ -271,6 +271,30 @@ interface TurnActivityGroupProps {
   readonly mountCollapsed?: boolean | undefined
 }
 
+/** 上一步只有叙述、下一步工具仍在跑时，轮次进行中应保持思考区展开。 */
+function planningNarrationBeforeActiveTools(
+  steps: readonly TurnActivityStep[],
+  view: SessionView,
+): boolean {
+  for (let i = 0; i < steps.length - 1; i++) {
+    const step = steps[i]!
+    const narrates = (step.text?.trim() ?? '') !== '' || (step.reasoning?.trim() ?? '') !== ''
+    if (!narrates || (step.toolCalls?.length ?? 0) > 0) continue
+    const next = steps[i + 1]
+    const nextCalls = next?.toolCalls ?? []
+    if (next === undefined || nextCalls.length === 0) continue
+    if (
+      nextCalls.some((call) => {
+        const status = view.tools[call.id]?.status
+        return status === 'requested' || status === 'running'
+      })
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
 function stepHasFoldedActivity(step: TurnActivityStep): boolean {
   return (
     (step.toolCalls?.length ?? 0) > 0 ||
@@ -327,9 +351,33 @@ export const TurnActivityGroup = memo(function TurnActivityGroup({
     [calls, view.tools, isRunning, t],
   )
 
+  const mergedThinkingText = useMemo(
+    () =>
+      [
+        ...foldedSteps.flatMap((step) => [step.reasoning ?? '', step.text ?? '']),
+        liveReasoning ?? '',
+      ]
+        .map((part) => part.trim())
+        .filter((part) => part !== '')
+        .join('\n\n'),
+    [foldedSteps, liveReasoning],
+  )
+
   const userToggled = useRef(false)
+  const hadLiveThinking = useRef(false)
+  useEffect(() => {
+    if (!isRunning) hadLiveThinking.current = false
+  }, [isRunning])
+  useEffect(() => {
+    if ((liveReasoning?.trim() ?? '') !== '') hadLiveThinking.current = true
+  }, [liveReasoning])
+  const narrationBeforeTools = planningNarrationBeforeActiveTools(foldedSteps, view)
+  /** 进行中的思考流结束后，工具执行阶段仍保持展开，直到本轮结束。 */
   const expandedWhileActive =
-    isRunning && liveReasoning !== undefined && liveReasoning.trim() !== ''
+    isRunning &&
+    ((liveReasoning?.trim() ?? '') !== '' ||
+      (hadLiveThinking.current && mergedThinkingText !== '') ||
+      narrationBeforeTools)
   const [open, setOpen] = useState(expandedWhileActive)
   useEffect(() => {
     if (userToggled.current) return
@@ -346,18 +394,6 @@ export const TurnActivityGroup = memo(function TurnActivityGroup({
     !hasTools &&
     delegateCalls.length === 0 &&
     foldedSteps.every((step) => (step.toolCalls?.length ?? 0) === 0)
-
-  const mergedThinkingText = useMemo(
-    () =>
-      [
-        ...foldedSteps.flatMap((step) => [step.reasoning ?? '', step.text ?? '']),
-        liveReasoning ?? '',
-      ]
-        .map((part) => part.trim())
-        .filter((part) => part !== '')
-        .join('\n\n'),
-    [foldedSteps, liveReasoning],
-  )
 
   if (
     !hasTools &&

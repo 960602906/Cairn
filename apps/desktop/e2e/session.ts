@@ -186,9 +186,13 @@ const messageItems = (window: Page) =>
   // 只取消息流自己的条目：工具时间线等嵌套列表不算消息。
   window.getByRole('list', { name: '消息' }).locator('[data-stream-item]')
 
-/** 进行中（正在流式输出）的消息。 */
+/** 进行中（正在流式输出）的消息，或流式思考正文。 */
 export const liveMessage = (window: Page) =>
-  messageItems(window).and(window.locator('[aria-busy="true"]'))
+  messageItems(window).filter({
+    has: window.locator(
+      '[aria-busy="true"], [data-thinking-body]:has(.stream-caret), [data-thinking-body] [aria-busy="true"]',
+    ),
+  })
 
 /**
  * 新建会话，等待它成为当前会话。
@@ -352,9 +356,19 @@ export async function recordLiveText(window: Page): Promise<() => Promise<string
   await window.evaluate(`(() => {
     const seen = []
     globalThis.__cairnLiveText = seen
+    const read = (root) => {
+      const fromParagraph = root.querySelector('p')?.textContent ?? ''
+      if (fromParagraph !== '') return fromParagraph
+      const thinking = root.querySelector('[data-thinking-body]')
+      return thinking?.textContent?.replace(/\\s+$/, '') ?? ''
+    }
     new MutationObserver(() => {
-      for (const item of document.querySelectorAll('[data-stream-item][aria-busy="true"]')) {
-        const text = item.querySelector('p')?.textContent ?? ''
+      for (const item of document.querySelectorAll('[data-stream-item]')) {
+        const busy =
+          item.getAttribute('aria-busy') === 'true' ||
+          item.querySelector('[data-thinking-body] .stream-caret') !== null
+        if (!busy) continue
+        const text = read(item)
         if (text !== '' && seen.at(-1) !== text) seen.push(text)
       }
     }).observe(document.body, { subtree: true, childList: true, characterData: true })
