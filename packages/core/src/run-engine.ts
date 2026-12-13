@@ -329,6 +329,7 @@ export class RunEngine {
           checkpointId: info.id,
           reason: 'turn_start',
           ...(info.skippedLarge.length > 0 ? { skippedLarge: [...info.skippedLarge] } : {}),
+          ...(info.nestedRepos.length > 0 ? { nestedRepos: [...info.nestedRepos] } : {}),
           ...(info.warnings !== '' ? { warnings: info.warnings } : {}),
         })
       }

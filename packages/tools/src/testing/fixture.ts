@@ -90,7 +90,9 @@ export function toolContext(
     toolCallId: 'call-1',
     signal,
     resolvePath: createPathResolver(root),
-    checkpoints: { create: async () => ({ id: 'cp', skippedLarge: [], warnings: '' }) },
+    checkpoints: {
+      create: async () => ({ id: 'cp', skippedLarge: [], nestedRepos: [], warnings: '' }),
+    },
     maxOutputTokens: TOOL_OUTPUT_MAX_TOKENS,
     log: noopLogger,
     progress: () => {},

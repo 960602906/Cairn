@@ -1,12 +1,6 @@
 {
   "files": [
     {
-      "path": "apps/desktop/src/main/services/session-manager.ts",
-      "lines": 2145,
-      "reason": "拆出订阅与推送、投影缓存、会话导出、CRUD、标题生成",
-      "plan": "2026-12 (M11-06)"
-    },
-    {
       "path": "apps/desktop/src/agent-host/host.ts",
       "lines": 2098,
       "reason": "按领域提取 delegation/mcp/plan/memory/sandbox/skill",

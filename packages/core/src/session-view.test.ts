@@ -142,7 +142,11 @@ describe('reduceSession：检查点与恢复（M2-08）', () => {
     const a = 'a'.repeat(40)
     const b = 'b'.repeat(40)
     const view = reduceAll([
-      ev('checkpoint.created', { checkpointId: a, reason: 'turn_start' }, { turnId: 't1' }),
+      ev(
+        'checkpoint.created',
+        { checkpointId: a, reason: 'turn_start', nestedRepos: ['vendor/lib'] },
+        { turnId: 't1' },
+      ),
       ev('checkpoint.created', { checkpointId: b, reason: 'before_restore' }, { runId: SID }),
       ev('checkpoint.restored', { checkpointId: a, truncateConversation: false }, { runId: SID }),
     ])
@@ -155,6 +159,7 @@ describe('reduceSession：检查点与恢复（M2-08）', () => {
         turnId: 't1',
         createdAt: 10,
         skippedLarge: [],
+        nestedRepos: ['vendor/lib'],
         warnings: '',
       },
       {
@@ -165,6 +170,7 @@ describe('reduceSession：检查点与恢复（M2-08）', () => {
         turnId: undefined,
         createdAt: 20,
         skippedLarge: [],
+        nestedRepos: [],
         warnings: '',
       },
     ])

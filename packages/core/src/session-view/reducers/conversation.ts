@@ -112,6 +112,7 @@ export function reduceConversation(
         turnId: event.turnId,
         createdAt: event.ts,
         skippedLarge: event.payload.skippedLarge ?? [],
+        nestedRepos: event.payload.nestedRepos ?? [],
         warnings: event.payload.warnings ?? '',
       }
       return { ...view, checkpoints: [...view.checkpoints, checkpoint] }

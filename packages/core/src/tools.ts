@@ -63,6 +63,8 @@ export interface CheckpointInfo {
   readonly id: string
   /** 因超过大小上限而没有纳入检查点的文件。 */
   readonly skippedLarge: readonly string[]
+  /** 落在嵌套 Git 仓库里、因而没有纳入检查点的目录（相对工作区）。 */
+  readonly nestedRepos: readonly string[]
   /** `git add` 等步骤的非致命警告，没有时为空字符串。 */
   readonly warnings: string
 }

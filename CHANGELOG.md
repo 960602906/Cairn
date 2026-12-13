@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 修复 `project.clone` 可被渲染层用来向任意绝对目录克隆并登记项目的问题：父目录必须是主进程目录对话框确认过的路径或已登记项目。
+  Fixed `project.clone` allowing the renderer to clone into and register an arbitrary absolute directory: the parent path must now come from a main-process directory dialog or a registered project.
+- 检查点现在会在事件、工具结果与撤销确认框中说明没有纳入的嵌套 Git 仓库（此前只提示过大的文件），避免误以为恢复覆盖了这些目录。
+  Checkpoints now report nested Git repositories that were not included in the checkpoint in events, tool results and the undo dialog (previously only oversized files were reported), so restoring is not mistaken for covering those directories.
+
 ## [0.2.1] - 2026-12-12
 
 ### Changed
