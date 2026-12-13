@@ -12,6 +12,7 @@ import {
 import type { TFunction } from '@cairn/i18n'
 import type { AgentSummary, ContentPart, ToolCall } from '@cairn/protocol'
 import { resolveAgentName } from '../agents/model.js'
+import { looksLikeStructuredJson } from '../StructuredReviewResult.js'
 import { isRootStreamRun } from './delegation-stream.js'
 
 export const noopPlan = () => undefined
@@ -488,20 +489,22 @@ const assistantsInTurnRun = (
       message.role === 'assistant' && message.turnId === turnId && message.runId === runId,
   )
 
-/** 流式正文更像用户可见结论（如中文回复）还是中途英文 narration。 */
-export function likelyUserFacingReplyProse(prose: string): boolean {
-  const trimmed = prose.trim()
-  if (trimmed === '') return false
-  const cjk = (trimmed.match(/[\u4e00-\u9fff]/g) ?? []).length
-  const latin = (trimmed.match(/[A-Za-z]/g) ?? []).length
-  if (cjk > latin) return true
-  if (latin > 0 && cjk === 0) return false
-  return true
+function turnHasCompletedToolRound(
+  view: SessionView,
+  turnId: string | undefined,
+  runId: string,
+): boolean {
+  return Object.values(view.tools).some(
+    (tool) =>
+      tool.runId === runId &&
+      tool.turnId === turnId &&
+      (tool.status === 'completed' || tool.status === 'failed' || tool.status === 'cancelled'),
+  )
 }
 
 /**
  * 流式助手正文应进思考区还是主正文。与 {@link shouldShowProseOutside} 一致，并在轮次进行中
- * 把会随后续工具/助手步骤收拢的中途 prose 提前归入思考区。
+ * 把会随后续工具/助手步骤收拢的中途 prose 提前归入思考区（不依赖文案语言）。
  */
 export function classifyStreamingAssistantProse(
   messages: readonly MessageView[],
@@ -536,15 +539,18 @@ export function classifyStreamingAssistantProse(
   if (!showOutside) return 'thinking'
   if (!turnRunning) return 'answer'
 
-  const priorAssistants = assistantsInTurnRun(messages, turnId, runId)
-  if (priorAssistants.length === 0) {
-    return likelyUserFacingReplyProse(prose) ? 'answer' : 'thinking'
+  const priorAssistants = assistantsInTurnRun(messages, turnId, runId).filter(
+    (message) => message.messageId !== live.messageId,
+  )
+  if (priorAssistants.length > 0) {
+    const lastPrior = priorAssistants[priorAssistants.length - 1]!
+    if (lastPrior.toolCalls.length > 0 && textOf(lastPrior.content).trim() === '') {
+      return 'answer'
+    }
+    return 'thinking'
   }
 
-  const lastPrior = priorAssistants[priorAssistants.length - 1]!
-  const lastHadProse = textOf(lastPrior.content).trim() !== ''
-  const lastHadTools = lastPrior.toolCalls.length > 0
-  if (lastHadTools && !lastHadProse && likelyUserFacingReplyProse(prose)) return 'answer'
+  if (turnHasCompletedToolRound(view, turnId, runId)) return 'answer'
   return 'thinking'
 }
 
@@ -563,7 +569,13 @@ export function liveAssistantParts(
   const reasoningParts = [live.reasoning, parsed?.reasoning ?? ''].filter(
     (part) => part.trim() !== '',
   )
-  if (view !== undefined && answerText.trim() !== '') {
+  const streamsReasoningAndAnswer = live.reasoning.trim() !== '' && answerText.trim() !== ''
+  if (
+    view !== undefined &&
+    answerText.trim() !== '' &&
+    !looksLikeStructuredJson(answerText) &&
+    !streamsReasoningAndAnswer
+  ) {
     const role = classifyStreamingAssistantProse(messages, live, view, answerText)
     if (role === 'thinking') {
       reasoningParts.push(answerText)

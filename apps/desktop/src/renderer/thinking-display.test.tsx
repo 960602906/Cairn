@@ -57,7 +57,7 @@ describe('classifyStreamingAssistantProse', () => {
       ...START,
       ev(5, 'message.assistant.completed', {
         messageId: 'a1',
-        content: [],
+        content: text('Let me read the diff.'),
         toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
         model,
       }),
@@ -83,6 +83,44 @@ describe('classifyStreamingAssistantProse', () => {
     expect(
       classifyStreamingAssistantProse(messages, live, session, 'Still exploring the diff.'),
     ).toBe('thinking')
+  })
+
+  it('streams the English final reply as answer after a tool-only assistant step', () => {
+    const messages = view([
+      ...START,
+      ev(5, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: [],
+        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
+        model,
+      }),
+    ]).messages
+    const base = view([...START])
+    const live = {
+      messageId: 'a2',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'All checks pass; here is the summary.',
+      reasoning: '',
+      lastDeltaSeq: 6,
+      startedAt: 6,
+    }
+    const session = {
+      ...base,
+      runs: {
+        ...base.runs,
+        r1: { ...base.runs.r1!, turn: { turnId: 't1', status: 'running', stepCount: 2 } },
+      },
+      live: { a2: live },
+    } as unknown as SessionView
+    expect(
+      classifyStreamingAssistantProse(
+        messages,
+        live,
+        session,
+        'All checks pass; here is the summary.',
+      ),
+    ).toBe('answer')
   })
 
   it('streams the final reply as answer after a tool-only assistant step', () => {
@@ -132,6 +170,21 @@ describe('classifyStreamingAssistantProse', () => {
     }
     expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('thinking')
   })
+
+  it('treats first-stream Chinese planning in the content channel as thinking', () => {
+    const messages = view(START).messages
+    const session = view([...START, ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' })])
+    const live = {
+      messageId: 'm1',
+      runId: 'r1',
+      turnId: 't1',
+      text: '我先读一下差异，确认改动范围。',
+      reasoning: '',
+      lastDeltaSeq: 6,
+      startedAt: 6,
+    }
+    expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('thinking')
+  })
 })
 
 describe('liveAssistantParts', () => {
@@ -153,21 +206,67 @@ describe('liveAssistantParts', () => {
     })
   })
 
-  it('keeps Chinese final replies in the answer channel while streaming', () => {
+  it('keeps the final reply in the answer channel after a completed tool round', () => {
+    const messages = view([
+      ...START,
+      ev(5, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: [],
+        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
+        model,
+      }),
+      ev(6, 'tool.completed', {
+        toolCallId: 'tc1',
+        output: text('ok'),
+        truncated: false,
+        durationMs: 1,
+      }),
+    ]).messages
+    const session = view([
+      ...START,
+      ev(5, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: [],
+        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
+        model,
+      }),
+      ev(6, 'tool.completed', {
+        toolCallId: 'tc1',
+        output: text('ok'),
+        truncated: false,
+        durationMs: 1,
+      }),
+    ])
+    const live = {
+      messageId: 'a2',
+      runId: 'r1',
+      turnId: 't1',
+      text: '你好，改动已经就绪。',
+      reasoning: '',
+      lastDeltaSeq: 7,
+      startedAt: 7,
+    }
+    expect(liveAssistantParts(live, messages, session)).toEqual({
+      answerText: '你好，改动已经就绪。',
+      reasoningText: '',
+    })
+  })
+
+  it('routes Chinese planning in the content channel to the thinking region while streaming', () => {
     const messages = view(START).messages
     const session = view([...START, ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' })])
     const live = {
       messageId: 'm1',
       runId: 'r1',
       turnId: 't1',
-      text: '你好',
+      text: '我先读一下差异，确认改动范围。',
       reasoning: '',
       lastDeltaSeq: 6,
       startedAt: 6,
     }
     expect(liveAssistantParts(live, messages, session)).toEqual({
-      answerText: '你好',
-      reasoningText: '',
+      answerText: '',
+      reasoningText: '我先读一下差异，确认改动范围。',
     })
   })
 })
@@ -203,15 +302,81 @@ describe('MessageStream thinking display', () => {
     expect(screen.queryAllByText('Now P1-6. Let me read the checkpoint chain.')).toHaveLength(1)
   })
 
-  it('streams the final answer in the body with a caret', () => {
-    const stream = view([...START, ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' })])
+  it('streams an English final reply in the body after a tool round', () => {
+    const stream = view([
+      ...START,
+      ev(5, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: [],
+        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
+        model,
+      }),
+      ev(6, 'tool.completed', {
+        toolCallId: 'tc1',
+        output: text('ok'),
+        truncated: false,
+        durationMs: 1,
+      }),
+    ])
     const live = reduceSessionEvents(stream, [
-      ev(6, 'message.assistant.delta', { messageId: 'm1', text: '你好' }),
+      ev(7, 'message.assistant.delta', {
+        messageId: 'a2',
+        text: 'All checks pass; here is the summary.',
+      }),
     ])
     const { container } = renderStream(live)
     const streamItem = container.querySelector('[data-stream-item][aria-busy="true"]')
-    expect(streamItem?.textContent).toContain('你好')
+    expect(streamItem?.textContent).toContain('All checks pass')
     expect(container.querySelector('.stream-caret')).toBeTruthy()
+    expect(screen.queryByText('All checks pass', { selector: '[data-thinking-body]' })).toBeNull()
+  })
+
+  it('shows Chinese planning in the thinking region instead of the body', () => {
+    const stream = view([...START, ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' })])
+    const live = reduceSessionEvents(stream, [
+      ev(6, 'message.assistant.delta', {
+        messageId: 'm1',
+        text: '我先读一下差异，确认改动范围。',
+      }),
+    ])
+    renderStream(live)
+    expect(screen.getByRole('button', { name: /思考/ }).getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByText(/我先读一下差异/)).toBeTruthy()
+    expect(document.querySelector('[data-stream-item][aria-busy="true"]')).toBeNull()
+  })
+
+  it('expands the activity group while running so thinking stays visible above tool rows', () => {
+    const stream = view([
+      ...START,
+      ev(5, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: text('Now P1-6. Let me read the checkpoint chain.'),
+        model,
+      }),
+      ev(6, 'message.assistant.completed', {
+        messageId: 'a2',
+        content: [],
+        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
+        model,
+      }),
+      ev(7, 'tool.started', { toolCallId: 'tc1' }),
+    ])
+    const live = reduceSessionEvents(stream, [
+      ev(8, 'message.reasoning.delta', { messageId: 'a3', text: 'Checking results.' }),
+    ])
+    const running = {
+      ...live,
+      runs: {
+        ...live.runs,
+        r1: { ...live.runs.r1!, turn: { turnId: 't1', status: 'running', stepCount: 2 } },
+      },
+    } as unknown as SessionView
+    renderStream(running)
+    const group = screen.getByRole('button', { name: /读取/ })
+    expect(group.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByText(/Now P1-6/)).toBeTruthy()
+    expect(screen.getByText(/Checking results/)).toBeTruthy()
+    expect(screen.getAllByText(/a\.ts/).length).toBeGreaterThan(0)
   })
 
   it('collapses thinking after the final answer is persisted', () => {

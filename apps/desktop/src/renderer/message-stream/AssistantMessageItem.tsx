@@ -327,7 +327,14 @@ export const TurnActivityGroup = memo(function TurnActivityGroup({
     [calls, view.tools, isRunning, t],
   )
 
-  const [open, setOpen] = useState(false)
+  const userToggled = useRef(false)
+  const expandedWhileActive =
+    isRunning && liveReasoning !== undefined && liveReasoning.trim() !== ''
+  const [open, setOpen] = useState(expandedWhileActive)
+  useEffect(() => {
+    if (userToggled.current) return
+    setOpen(expandedWhileActive)
+  }, [expandedWhileActive])
   const showFoldedActivity =
     foldedSteps.some(stepHasFoldedActivity) ||
     (liveReasoning !== undefined && liveReasoning.trim() !== '') ||
@@ -445,7 +452,14 @@ export const TurnActivityGroup = memo(function TurnActivityGroup({
         )
       })}
       {showFoldedActivity ? (
-        <Collapsible open={open} onOpenChange={setOpen} className="my-2 max-w-full">
+        <Collapsible
+          open={open}
+          onOpenChange={(next) => {
+            userToggled.current = true
+            setOpen(next)
+          }}
+          className="my-2 max-w-full"
+        >
           <CollapsibleTrigger data-activity-group className={ACTIVITY_TRIGGER_CLASS}>
             <ActivityGroupHeaderContent
               headline={headline}
