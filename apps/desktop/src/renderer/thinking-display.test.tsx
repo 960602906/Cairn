@@ -286,10 +286,33 @@ describe('classifyStreamingAssistantProse', () => {
     expect(agentExposesModelTools(withCoder, 'r1')).toBe(true)
   })
 
+  it('defaults to tools exposed when the run has no agent ref', () => {
+    const session = view(TURN_PRELUDE_BUILTIN_CODER)
+    const withoutAgent = {
+      ...session,
+      runs: { ...session.runs, r1: { ...session.runs.r1!, agent: undefined } },
+    } as unknown as SessionView
+    expect(agentExposesModelTools(withoutAgent, 'r1')).toBe(true)
+  })
+
+  it('defaults to tools exposed for custom agents absent from the builtin catalog', () => {
+    expect(agentExposesModelTools(view(START), 'r1')).toBe(true)
+  })
+
   it('treats tool-work cues from user mentions without reading assistant language', () => {
     const session = view(START_TOOL_CONTEXT)
     expect(userTurnSuggestsToolWork(session.messages, 't1', session.runs.r1)).toBe(true)
     expect(userTurnSuggestsToolWork(view(START).messages, 't1', view(START).runs.r1)).toBe(false)
+  })
+
+  it('treats unattended runs as likely to use tools', () => {
+    const session = view(START)
+    const run = { ...session.runs.r1!, mode: 'unattended' as const }
+    expect(userTurnSuggestsToolWork(session.messages, 't1', run)).toBe(true)
+  })
+
+  it('assumes tool work when the user message for the turn is missing', () => {
+    expect(userTurnSuggestsToolWork([], 't1', view(START).runs.r1)).toBe(true)
   })
 })
 
@@ -507,6 +530,17 @@ describe('liveAssistantParts', () => {
 })
 
 describe('Reasoning presentation', () => {
+  it('mounts thinking body in the DOM when mountCollapsed is set', () => {
+    const { container } = render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <Reasoning text="Plan the next step." mountCollapsed expandedWhileActive={false} />
+      </I18nextProvider>,
+    )
+    const body = container.querySelector('[data-thinking-body]')
+    expect(body).toBeTruthy()
+    expect(body?.closest('.hidden')).toBeTruthy()
+  })
+
   it('renders expanded thinking without a background fill or border', () => {
     const { container } = render(
       <I18nextProvider i18n={createI18n('zh-CN')}>
@@ -518,6 +552,15 @@ describe('Reasoning presentation', () => {
     expect(body?.className).toMatch(/border-l/)
     expect(body?.className).not.toMatch(/bg-sunk/)
     expect(body?.className).not.toMatch(/border-hairline/)
+  })
+
+  it('shows a streaming caret on the thinking body when streaming is active', () => {
+    const { container } = render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <Reasoning text="Plan the next step." expandedWhileActive streaming />
+      </I18nextProvider>,
+    )
+    expect(container.querySelector('.stream-caret')).toBeTruthy()
   })
 })
 
