@@ -314,6 +314,8 @@ const payloadSchemas = {
     reason: CheckpointReason,
     /** 因超过大小上限而没有纳入检查点的文件（P1-6）。 */
     skippedLarge: z.array(z.string()).optional(),
+    /** 落在嵌套 Git 仓库里、因而没有纳入检查点的目录（P1-6）。 */
+    nestedRepos: z.array(z.string()).optional(),
     /** `git add` 等步骤的非致命警告（P1-6）。 */
     warnings: z.string().optional(),
   }),

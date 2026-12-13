@@ -6,8 +6,10 @@ import { createMemoryStorage } from '@cairn/storage'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createProjectService } from './project-service.js'
 import { createScheduleService } from './schedule-service.js'
+import { recordPickedPath } from './trusted-paths.js'
 
 const ABS = process.platform === 'win32' ? 'C:\\work\\demo' : '/work/demo'
+const WORK = process.platform === 'win32' ? 'C:\\work' : '/work'
 const CLONED = process.platform === 'win32' ? 'C:\\work\\repo' : '/work/repo'
 
 function setup(
@@ -98,28 +100,49 @@ describe('project service', () => {
 
   it('clones a repository and registers it as a project', async () => {
     const cloneRepository = vi.fn(async () => CLONED)
+    recordPickedPath(WORK)
     const { service } = setup([], { cloneRepository })
     expect(
       await service.clone({
         remoteUrl: 'https://example.com/team/repo.git',
-        parentPath: process.platform === 'win32' ? 'C:\\work' : '/work',
+        parentPath: WORK,
       }),
     ).toMatchObject({
       project: { projectId: 'p1', name: 'repo', path: CLONED },
     })
     expect(cloneRepository).toHaveBeenCalledWith({
       remoteUrl: 'https://example.com/team/repo.git',
-      parentPath: process.platform === 'win32' ? 'C:\\work' : '/work',
+      parentPath: WORK,
       name: 'repo',
     })
   })
 
+  it('rejects cloning into a parent path the dialog never confirmed (P1-2)', async () => {
+    const untrusted = tempDirectory()
+    const cloneRepository = vi.fn(async () => CLONED)
+    const { service } = setup([], { cloneRepository })
+    await expect(
+      service.clone({
+        remoteUrl: 'https://example.com/team/repo.git',
+        parentPath: untrusted,
+      }),
+    ).rejects.toMatchObject({ code: 'project.invalid_path', params: { path: untrusted } })
+    await expect(
+      service.clone({
+        remoteUrl: 'https://example.com/team/repo.git',
+        parentPath: 'relative/dir',
+      }),
+    ).rejects.toMatchObject({ code: 'project.invalid_path', params: { path: 'relative/dir' } })
+    expect(cloneRepository).not.toHaveBeenCalled()
+  })
+
   it('forwards an explicit name and branch and rejects missing clone support', async () => {
     const cloneRepository = vi.fn(async () => CLONED)
+    recordPickedPath(WORK)
     const { service } = setup([], { cloneRepository })
     await service.clone({
       remoteUrl: 'https://example.com/team/repo.git',
-      parentPath: process.platform === 'win32' ? 'C:\\work' : '/work',
+      parentPath: WORK,
       name: 'custom',
       branch: 'develop',
     })
@@ -131,7 +154,7 @@ describe('project service', () => {
     await expect(
       unavailable.clone({
         remoteUrl: 'https://example.com/team/repo.git',
-        parentPath: process.platform === 'win32' ? 'C:\\work' : '/work',
+        parentPath: WORK,
       }),
     ).rejects.toMatchObject({ code: 'project.clone_unavailable' })
   })

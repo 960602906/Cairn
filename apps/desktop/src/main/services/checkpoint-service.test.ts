@@ -103,6 +103,33 @@ describe('checkpoint service', () => {
     expect(read('a.txt')).toBe('before merge')
   })
 
+  it('includes skipped files, nested repos and warnings in the before-merge event (P1-6)', async () => {
+    const plan = { before: 'b'.repeat(40), changes: [] }
+    const open: OpenCheckpointRepo = async () => ({
+      preview: async () => plan,
+      restore: async () => plan,
+      checkpoint: async () => ({
+        commit: 'c'.repeat(40),
+        created: true,
+        skippedLarge: ['big.bin'],
+        nestedRepos: ['vendor/lib'],
+        warnings: 'warning: could not read cache.tar.gz',
+      }),
+    })
+    const { service, events } = setup({ open })
+    const created = await service.create({ sessionId: 's1' })
+    expect(events.readAfter('s1', 0).at(-1)).toMatchObject({
+      type: 'checkpoint.created',
+      payload: {
+        checkpointId: created.checkpointId,
+        reason: 'before_merge',
+        skippedLarge: ['big.bin'],
+        nestedRepos: ['vendor/lib'],
+        warnings: 'warning: could not read cache.tar.gz',
+      },
+    })
+  })
+
   it('refuses to create a merge checkpoint when a sibling session is busy', async () => {
     const { service, busy, events } = setup()
     busy.add('s2')

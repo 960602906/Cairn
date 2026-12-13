@@ -562,13 +562,19 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
               checkpointId: info.id,
               reason: 'before_command',
               ...(info.skippedLarge.length > 0 ? { skippedLarge: [...info.skippedLarge] } : {}),
+              ...(info.nestedRepos.length > 0 ? { nestedRepos: [...info.nestedRepos] } : {}),
               ...(info.warnings !== '' ? { warnings: info.warnings } : {}),
             })
-            // P1-6：把没有纳入检查点的文件与警告告诉模型，避免它误以为回滚覆盖了这些文件。
+            // P1-6：把没有纳入检查点的文件、嵌套仓库与警告告诉模型，避免它误以为回滚覆盖了这些文件。
             const parts = []
             if (info.skippedLarge.length > 0) {
               parts.push(
                 `the pre-command checkpoint does not include these ${info.skippedLarge.length} file(s) over the size limit: ${info.skippedLarge.join(', ')}`,
+              )
+            }
+            if (info.nestedRepos.length > 0) {
+              parts.push(
+                `the pre-command checkpoint does not include these ${info.nestedRepos.length} nested Git repository(ies): ${info.nestedRepos.join(', ')}`,
               )
             }
             if (info.warnings !== '') parts.push(`checkpoint warnings: ${info.warnings}`)

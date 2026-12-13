@@ -22,6 +22,7 @@ describe('tools/testing/fixture', () => {
     expect(await ctx.checkpoints.create('turn_start')).toEqual({
       id: 'cp',
       skippedLarge: [],
+      nestedRepos: [],
       warnings: '',
     })
     ctx.log.setLevel('debug')

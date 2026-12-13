@@ -290,6 +290,8 @@ export interface CheckpointView {
   readonly createdAt: number
   /** 因超过大小上限而没有纳入检查点的文件（P1-6）。 */
   readonly skippedLarge: readonly string[]
+  /** 落在嵌套 Git 仓库里、因而没有纳入检查点的目录（P1-6）。 */
+  readonly nestedRepos: readonly string[]
   /** `git add` 等步骤的非致命警告（P1-6）。 */
   readonly warnings: string
 }
