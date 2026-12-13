@@ -129,6 +129,52 @@ export function userTurnMayLeadToToolSteps(
 ): boolean {
   if (userTurnSignalsOngoingToolChain(messages, turnId, run)) return true
   if (runHadAssistantToolCallsBeforeTurn(allMessages, turnId, runId)) return true
+  if (userTurnOrdinaryBodyReplyTurn(messages, turnId, run, allMessages, runId)) {
+    return false
+  }
+  if (agentExposesModelToolsForRun(run)) return true
+  return false
+}
+
+/**
+ * 工具可用 Agent 在 step.started 之后的首条 content prose 是否应先归思考区（相对普通说明类键入）。
+ */
+export function userTurnFirstStreamProsePrefersThinking(
+  messages: readonly MessageView[],
+  turnId: string | undefined,
+  run: SessionView['runs'][string] | undefined,
+  allMessages: readonly MessageView[],
+  runId: string,
+): boolean {
+  if (userTurnStreamsBodyByUserConstraint(messages, turnId)) return false
+  if (!agentExposesModelToolsForRun(run)) return false
+  return userTurnMayLeadToToolSteps(messages, turnId, run, allMessages, runId)
+}
+
+/**
+ * 普通说明/介绍类键入：无 @ / 路径 / 续接工具链，且不属于 fresh tool-capable 步骤上的编码接活。
+ */
+export function userTurnOrdinaryBodyReplyTurn(
+  messages: readonly MessageView[],
+  turnId: string | undefined,
+  run: SessionView['runs'][string] | undefined,
+  allMessages: readonly MessageView[],
+  runId: string,
+): boolean {
+  if (userTurnStreamsBodyByUserConstraint(messages, turnId)) return true
+  if (runHadAssistantToolCallsBeforeTurn(allMessages, turnId, runId)) return false
+  if (userTurnSignalsOngoingToolChain(messages, turnId, run)) return false
+  const user = latestUserMessageInTurn(messages, turnId)
+  if (user === undefined) return false
+  const raw = textOf(user.content).trim()
+  if (/是什么|做什么/u.test(raw) || /[吗呢]\s*$/u.test(raw)) return true
+  if (/[A-Za-z]/.test(raw) && !userTextReferencesWorkspace(messages, turnId)) {
+    if (/\b(?:test|tests|fail|failing|fix|debug|error|bug)\b/i.test(raw)) return false
+    return true
+  }
+  if (!/[A-Za-z]/.test(raw) && !userTextReferencesWorkspace(messages, turnId)) {
+    if (/解释|总结|说明/u.test(raw)) return true
+  }
   return false
 }
 

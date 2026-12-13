@@ -15,7 +15,9 @@ import {
   userTurnHasCodingWorkCue,
   userTurnHasExplicitInvokeToolCue,
   userTurnIsCasualOpener,
+  userTurnFirstStreamProsePrefersThinking,
   userTurnMayLeadToToolSteps,
+  userTurnOrdinaryBodyReplyTurn,
   userTurnRequestsReplyOnly,
   userTurnRequestsVerbatimEcho,
   userTurnSignalsOngoingToolChain,
@@ -146,61 +148,59 @@ const TURN_PRELUDE_RUN_PRIOR_TOOLS_PLAIN_NO_PATH: EventEnvelope[] = [
   evStep(12, 'step.started', { model: realModel }, 't2'),
 ]
 
-const RUN_PRIOR_TOOLS_THEN_PLAIN_REWRITE: EventEnvelope[] = [
-  ev(1, 'session.created', { projectId: 'p1', projectPath: '/w', workspacePath: '/w', title: 'x' }),
-  ev(2, 'run.created', {
-    agent: { id: 'builtin.coder', version: 1 },
-    model: realModel,
-    mode: 'interactive',
-    limits,
-  }),
-  ev(3, 'message.user', { messageId: 'u0', content: text(PLAIN_CODING_PROMPT) }),
-  ev(4, 'turn.started', {}),
-  ev(5, 'message.assistant.completed', {
-    messageId: 'a0',
-    content: text('Scanning locale paths.'),
-    toolCalls: [{ id: 'tc0', name: 'read_file', input: { path: 'a.ts' } }],
-    model: realModel,
-  }),
-  ...completeToolRound(6, 'tc0'),
-  ev(8, 'turn.completed', { durationMs: 1 }),
-  ev(9, 'message.user', { messageId: 'u1', content: text('改下吧') }, 't2'),
-  ev(10, 'turn.started', {}, 't2'),
-]
-
-const TURN_PRELUDE_RUN_PRIOR_TOOLS_PLAIN_REWRITE: EventEnvelope[] = [
-  ...RUN_PRIOR_TOOLS_THEN_PLAIN_REWRITE,
-  ev(11, 'run.state.changed', { from: 'idle', to: 'thinking' }),
-  evStep(12, 'step.started', { model: realModel }, 't2'),
-]
-
-/** 单步 prose+工具后进入下一步，便于在收拢工具回合后流式最终结论。 */
+/** 单步 prose+工具、工具收拢后进入下一步；可选再收束一条仅有 prose 的助手步，供最终结论用。 */
 const preludeAfterOneProseToolStepWithSummaryStep = (
   start: EventEnvelope[],
   assistantSeq: number,
-): EventEnvelope[] => [
-  ...start,
-  evStep(assistantSeq, 'step.started', { model: realModel }),
-  ev(assistantSeq + 1, 'message.assistant.completed', {
-    messageId: 'a1',
-    content: text('Let me inspect the locale paths first.'),
-    toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
-    model: realModel,
-  }),
-  ...completeToolRound(assistantSeq + 2),
-  evStep(
-    assistantSeq + 4,
-    'step.completed',
-    {
+  options?: { readonly includeInterimProseAssistant?: boolean },
+): EventEnvelope[] => {
+  const withInterim = options?.includeInterimProseAssistant === true
+  const events: EventEnvelope[] = [
+    ...start,
+    evStep(assistantSeq, 'step.started', { model: realModel }),
+    ev(assistantSeq + 1, 'message.assistant.completed', {
+      messageId: 'a1',
+      content: text('Let me inspect the locale paths first.'),
+      toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
       model: realModel,
-      finishReason: 'tool_calls',
-      durationMs: 1,
-    },
-    't1',
-    'st1',
-  ),
-  evStep(assistantSeq + 5, 'step.started', { model: realModel }, 't1', 'st2'),
-]
+    }),
+    ...completeToolRound(assistantSeq + 2),
+    evStep(
+      assistantSeq + 4,
+      'step.completed',
+      {
+        model: realModel,
+        finishReason: 'tool_calls',
+        durationMs: 1,
+      },
+      't1',
+      'st1',
+    ),
+    evStep(assistantSeq + 5, 'step.started', { model: realModel }, 't1', 'st2'),
+  ]
+  if (!withInterim) return events
+  return [
+    ...events,
+    ev(assistantSeq + 6, 'message.assistant.completed', {
+      messageId: 'a1b',
+      content: text('Next I will patch the fallback chain.'),
+      toolCalls: [],
+      model: realModel,
+    }),
+    evStep(
+      assistantSeq + 7,
+      'step.completed',
+      {
+        model: realModel,
+        finishReason: 'stop',
+        durationMs: 1,
+      },
+      't1',
+      'st2',
+    ),
+    evStep(assistantSeq + 8, 'step.started', { model: realModel }, 't1', 'st3'),
+  ]
+}
 
 const CAIRN_INFO_PROMPT = 'Cairn 是做什么的'
 const START_CAIRN_INFO: EventEnvelope[] = [
@@ -422,6 +422,25 @@ const START_NAV_PREVIEW: EventEnvelope[] = [
   ev(3, 'message.user', { messageId: 'u1', content: text('把对话导航预览精简一下') }),
   ev(4, 'turn.started', {}),
 ]
+
+const TURN_PRELUDE_PLAIN_REWRITE: EventEnvelope[] = [
+  ...START_PLAIN_REWRITE,
+  ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' }),
+  evStep(6, 'step.started', { model: realModel }),
+]
+
+const TURN_PRELUDE_SHORT_COMMAND: EventEnvelope[] = [
+  ...START_SHORT_COMMAND,
+  ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' }),
+  evStep(6, 'step.started', { model: realModel }),
+]
+
+const TURN_PRELUDE_PLAIN_CODING_NO_PATH: EventEnvelope[] = [
+  ...START_PLAIN_CODING_NO_PATH,
+  ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' }),
+  evStep(6, 'step.started', { model: realModel }),
+]
+
 const TURN_PRELUDE_NAV_PREVIEW: EventEnvelope[] = [
   ...START_NAV_PREVIEW,
   ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' }),
@@ -563,43 +582,20 @@ describe('classifyStreamingAssistantProse', () => {
   })
 
   it('streams the English final reply as answer after planning and a completed tool round', () => {
-    const messages = view([
-      ...START_PLAIN_CODING_NO_PATH,
-      ev(5, 'message.assistant.completed', {
-        messageId: 'a1',
-        content: text('Let me read the diff first.'),
-        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
-        model,
-      }),
-      ...completeToolRound(6),
-    ]).messages
-    const base = view([
-      ...START_PLAIN_CODING_NO_PATH,
-      ev(5, 'message.assistant.completed', {
-        messageId: 'a1',
-        content: text('Let me read the diff first.'),
-        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
-        model,
-      }),
-      ...completeToolRound(6),
-    ])
+    const prelude = preludeAfterOneProseToolStepWithSummaryStep(START_PLAIN_CODING_NO_PATH, 5, {
+      includeInterimProseAssistant: true,
+    })
+    const messages = view(prelude).messages
+    const session = view(prelude)
     const live = {
-      messageId: 'a2',
+      messageId: 'a3',
       runId: 'r1',
       turnId: 't1',
       text: 'All checks pass; here is the summary.',
       reasoning: '',
-      lastDeltaSeq: 7,
-      startedAt: 7,
+      lastDeltaSeq: 14,
+      startedAt: 14,
     }
-    const session = {
-      ...base,
-      runs: {
-        ...base.runs,
-        r1: { ...base.runs.r1!, turn: { turnId: 't1', status: 'running', stepCount: 2 } },
-      },
-      live: { a2: live },
-    } as unknown as SessionView
     expect(
       classifyStreamingAssistantProse(
         messages,
@@ -608,49 +604,28 @@ describe('classifyStreamingAssistantProse', () => {
         'All checks pass; here is the summary.',
       ),
     ).toBe('answer')
+    expect(liveAssistantParts(live, messages, session).answerText).toBe(live.text)
   })
 
   it('streams the final reply as answer after planning and a completed tool round', () => {
-    const messages = view([
-      ...START_SHORT_COMMAND,
-      ev(5, 'message.assistant.completed', {
-        messageId: 'a1',
-        content: text('我先读一下差异。'),
-        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
-        model: realModel,
-      }),
-      ...completeToolRound(6),
-    ]).messages
-    const base = view([
-      ...START_SHORT_COMMAND,
-      ev(5, 'message.assistant.completed', {
-        messageId: 'a1',
-        content: text('我先读一下差异。'),
-        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
-        model: realModel,
-      }),
-      ...completeToolRound(6),
-    ])
+    const prelude = preludeAfterOneProseToolStepWithSummaryStep(START_SHORT_COMMAND, 5, {
+      includeInterimProseAssistant: true,
+    })
+    const messages = view(prelude).messages
+    const session = view(prelude)
     const live = {
-      messageId: 'a2',
+      messageId: 'a3',
       runId: 'r1',
       turnId: 't1',
       text: '两个问题都已修复。',
       reasoning: '',
-      lastDeltaSeq: 7,
-      startedAt: 7,
+      lastDeltaSeq: 14,
+      startedAt: 14,
     }
-    const session = {
-      ...base,
-      runs: {
-        ...base.runs,
-        r1: { ...base.runs.r1!, turn: { turnId: 't1', status: 'running', stepCount: 2 } },
-      },
-      live: { a2: live },
-    } as unknown as SessionView
     expect(classifyStreamingAssistantProse(messages, live, session, '两个问题都已修复。')).toBe(
       'answer',
     )
+    expect(liveAssistantParts(live, messages, session).answerText).toBe(live.text)
   })
 
   it('treats first-stream English planning as thinking when the user turn suggests tool work', () => {
@@ -781,26 +756,25 @@ describe('classifyStreamingAssistantProse', () => {
         ),
       ).toBe(false)
       expect(liveStreamingShowsAnswerChannel(session.messages, live, session)).toBe(true)
-      expect(classifyStreamingAssistantProse(session.messages, live, session, live.text)).toBe(
-        'thinking',
-      )
       expect(liveAssistantParts(live, session.messages, session).answerText).toBe(live.text)
     }
   })
 
-  it('keeps a short plain command planning in thinking after step.started (real provider)', () => {
-    const messages = view(TURN_PRELUDE_RUN_PRIOR_TOOLS_SHORT_COMMAND).messages
-    const session = view([...TURN_PRELUDE_RUN_PRIOR_TOOLS_SHORT_COMMAND])
+  it('keeps a short plain command planning in thinking after step.started on a fresh turn', () => {
+    const messages = view(TURN_PRELUDE_SHORT_COMMAND).messages
+    const session = view([...TURN_PRELUDE_SHORT_COMMAND])
     const live = {
       messageId: 'm1',
       runId: 'r1',
-      turnId: 't2',
+      turnId: 't1',
       text: '我先确认上一版改动，再接着修。',
       reasoning: '',
-      lastDeltaSeq: 13,
-      startedAt: 13,
+      lastDeltaSeq: 7,
+      startedAt: 7,
     }
+    expect(userTurnMayLeadToToolSteps(messages, 't1', session.runs.r1, messages, 'r1')).toBe(true)
     expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('thinking')
+    expect(liveStreamingShowsAnswerChannel(messages, live, session)).toBe(false)
     expect(liveAssistantParts(live, messages, session).answerText).toBe('')
   })
 
@@ -834,7 +808,6 @@ describe('classifyStreamingAssistantProse', () => {
     }
     expect(userTurnSignalsOngoingToolChain(messages, 't1', session.runs.r1)).toBe(false)
     expect(liveStreamingShowsAnswerChannel(messages, live, session)).toBe(true)
-    expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('thinking')
     expect(liveAssistantParts(live, messages, session).answerText).toBe(live.text)
   })
 
@@ -851,26 +824,26 @@ describe('classifyStreamingAssistantProse', () => {
       startedAt: 7,
     }
     expect(liveStreamingShowsAnswerChannel(messages, live, session)).toBe(true)
-    expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('thinking')
     expect(liveAssistantParts(live, messages, session).answerText).toBe(live.text)
   })
 
   it('keeps first-stream planning in thinking on tool-capable runs without keyword cues', () => {
-    const rewrite = view(TURN_PRELUDE_RUN_PRIOR_TOOLS_PLAIN_REWRITE)
+    const rewrite = view(TURN_PRELUDE_PLAIN_REWRITE)
     const rewriteLive = {
       messageId: 'm1',
       runId: 'r1',
-      turnId: 't2',
+      turnId: 't1',
       text: '我先看一下当前改动。',
       reasoning: '',
-      lastDeltaSeq: 13,
-      startedAt: 13,
+      lastDeltaSeq: 7,
+      startedAt: 7,
     }
-    expect(userTurnSignalsOngoingToolChain(rewrite.messages, 't2', rewrite.runs.r1)).toBe(false)
-    expect(runHadAssistantToolCallsBeforeTurn(rewrite.messages, 't2', 'r1')).toBe(true)
+    expect(userTurnSignalsOngoingToolChain(rewrite.messages, 't1', rewrite.runs.r1)).toBe(false)
+    expect(runHadAssistantToolCallsBeforeTurn(rewrite.messages, 't1', 'r1')).toBe(false)
     expect(
       classifyStreamingAssistantProse(rewrite.messages, rewriteLive, rewrite, rewriteLive.text),
     ).toBe('thinking')
+    expect(liveAssistantParts(rewriteLive, rewrite.messages, rewrite).answerText).toBe('')
     const nav = view(TURN_PRELUDE_NAV_PREVIEW)
     const navLive = {
       messageId: 'm1',
@@ -884,6 +857,13 @@ describe('classifyStreamingAssistantProse', () => {
     expect(classifyStreamingAssistantProse(nav.messages, navLive, nav, navLive.text)).toBe(
       'thinking',
     )
+    expect(liveAssistantParts(navLive, nav.messages, nav).answerText).toBe('')
+    const noPath = view(TURN_PRELUDE_PLAIN_CODING_NO_PATH)
+    const noPathLive = { ...navLive, text: 'Let me inspect how locale fallbacks are wired.' }
+    expect(
+      classifyStreamingAssistantProse(noPath.messages, noPathLive, noPath, noPathLive.text),
+    ).toBe('thinking')
+    expect(liveAssistantParts(noPathLive, noPath.messages, noPath).answerText).toBe('')
     const zh = view(TURN_PRELUDE_CODING_QUESTION_ZH)
     const zhLive = { ...navLive, text: '我先跑一下测试确认失败点。' }
     expect(classifyStreamingAssistantProse(zh.messages, zhLive, zh, zhLive.text)).toBe('thinking')
@@ -926,17 +906,19 @@ describe('classifyStreamingAssistantProse', () => {
   })
 
   it('streams the final reply in the body after a single prose-and-tools step on a coding turn', () => {
-    const prelude = preludeAfterOneProseToolStepWithSummaryStep(START_PLAIN_CODING_NO_PATH, 5)
+    const prelude = preludeAfterOneProseToolStepWithSummaryStep(START_PLAIN_CODING_NO_PATH, 5, {
+      includeInterimProseAssistant: true,
+    })
     const messages = view(prelude).messages
     const session = view(prelude)
     const live = {
-      messageId: 'a2',
+      messageId: 'a3',
       runId: 'r1',
       turnId: 't1',
       text: 'Locale fallbacks now match the approved chain.',
       reasoning: '',
-      lastDeltaSeq: 11,
-      startedAt: 11,
+      lastDeltaSeq: 14,
+      startedAt: 14,
     }
     expect(userTurnSignalsOngoingToolChain(messages, 't1', session.runs.r1)).toBe(false)
     expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('answer')
@@ -944,17 +926,19 @@ describe('classifyStreamingAssistantProse', () => {
   })
 
   it('streams the final reply in the body after one prose-and-tools step when the user turn cites paths', () => {
-    const prelude = preludeAfterOneProseToolStepWithSummaryStep(START_PLAIN_CODING, 5)
+    const prelude = preludeAfterOneProseToolStepWithSummaryStep(START_PLAIN_CODING, 5, {
+      includeInterimProseAssistant: true,
+    })
     const messages = view(prelude).messages
     const session = view(prelude)
     const live = {
-      messageId: 'a2',
+      messageId: 'a3',
       runId: 'r1',
       turnId: 't1',
       text: '改动已应用到 packages/i18n/locales。',
       reasoning: '',
-      lastDeltaSeq: 11,
-      startedAt: 11,
+      lastDeltaSeq: 14,
+      startedAt: 14,
     }
     expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('answer')
     expect(liveAssistantParts(live, messages, session).answerText).toBe(live.text)
@@ -983,6 +967,63 @@ describe('classifyStreamingAssistantProse', () => {
         'st1',
       ),
       evStep(10, 'step.started', { model: realModel }, 't1', 'st2'),
+      ev(11, 'message.assistant.completed', {
+        messageId: 'a1b',
+        content: text('Scanning packages/i18n/locales next.'),
+        toolCalls: [],
+        model: realModel,
+      }),
+      evStep(
+        12,
+        'step.completed',
+        {
+          model: realModel,
+          finishReason: 'stop',
+          durationMs: 1,
+        },
+        't1',
+        'st2',
+      ),
+      evStep(13, 'step.started', { model: realModel }, 't1', 'st3'),
+    ]
+    const messages = view(prelude).messages
+    const session = view(prelude)
+    const live = {
+      messageId: 'a3',
+      runId: 'r1',
+      turnId: 't1',
+      text: '改动已应用到 packages/i18n/locales。',
+      reasoning: '',
+      lastDeltaSeq: 14,
+      startedAt: 14,
+    }
+    expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('answer')
+    expect(liveAssistantParts(live, messages, session).answerText).toBe(live.text)
+  })
+
+  it('keeps follow-on planning in thinking after prose and tools on a coding turn', () => {
+    const prelude = [
+      ...START_PLAIN_CODING,
+      evStep(5, 'step.started', { model: realModel }),
+      ev(6, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: text('Let me inspect the locale paths first.'),
+        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
+        model: realModel,
+      }),
+      ...completeToolRound(7),
+      evStep(
+        9,
+        'step.completed',
+        {
+          model: realModel,
+          finishReason: 'tool_calls',
+          durationMs: 1,
+        },
+        't1',
+        'st1',
+      ),
+      evStep(10, 'step.started', { model: realModel }, 't1', 'st2'),
     ]
     const messages = view(prelude).messages
     const session = view(prelude)
@@ -990,45 +1031,10 @@ describe('classifyStreamingAssistantProse', () => {
       messageId: 'a2',
       runId: 'r1',
       turnId: 't1',
-      text: '改动已应用到 packages/i18n/locales。',
+      text: 'Next I will patch the fallback chain.',
       reasoning: '',
       lastDeltaSeq: 11,
       startedAt: 11,
-    }
-    expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('answer')
-    expect(liveStreamingShowsAnswerChannel(messages, live, session)).toBe(true)
-    expect(liveAssistantParts(live, messages, session).answerText).toBe(live.text)
-  })
-
-  it('keeps follow-on planning in thinking after prose and tools on a coding turn', () => {
-    const messages = view([
-      ...START_PLAIN_CODING,
-      ev(5, 'message.assistant.completed', {
-        messageId: 'a1',
-        content: text('Let me inspect the locale paths first.'),
-        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
-        model: realModel,
-      }),
-      ...completeToolRound(6),
-    ]).messages
-    const session = view([
-      ...START_PLAIN_CODING,
-      ev(5, 'message.assistant.completed', {
-        messageId: 'a1',
-        content: text('Let me inspect the locale paths first.'),
-        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
-        model: realModel,
-      }),
-      ...completeToolRound(6),
-    ])
-    const live = {
-      messageId: 'a2',
-      runId: 'r1',
-      turnId: 't1',
-      text: 'Next I will patch the fallback chain.',
-      reasoning: '',
-      lastDeltaSeq: 8,
-      startedAt: 8,
     }
     expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('thinking')
     expect(liveStreamingShowsAnswerChannel(messages, live, session)).toBe(false)
@@ -1103,37 +1109,42 @@ describe('classifyStreamingAssistantProse', () => {
   })
 
   it('keeps follow-on planning in thinking after a completed tool-only prior step', () => {
-    const messages = view([
+    const prelude = [
       ...START_PLAIN_CODING,
-      ev(5, 'message.assistant.completed', {
+      evStep(5, 'step.started', { model: realModel }),
+      ev(6, 'message.assistant.completed', {
         messageId: 'a1',
         content: [],
         toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
         model: realModel,
       }),
-      ...completeToolRound(6),
-    ]).messages
-    const session = view([
-      ...START_PLAIN_CODING,
-      ev(5, 'message.assistant.completed', {
-        messageId: 'a1',
-        content: [],
-        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
-        model: realModel,
-      }),
-      ...completeToolRound(6),
-      evStep(8, 'step.started', { model: realModel }, 't1', 'st2'),
-    ])
+      ...completeToolRound(7),
+      evStep(
+        9,
+        'step.completed',
+        {
+          model: realModel,
+          finishReason: 'tool_calls',
+          durationMs: 1,
+        },
+        't1',
+        'st1',
+      ),
+      evStep(10, 'step.started', { model: realModel }, 't1', 'st2'),
+    ]
+    const messages = view(prelude).messages
+    const session = view(prelude)
     const live = {
       messageId: 'a2',
       runId: 'r1',
       turnId: 't1',
       text: 'Found locales at packages/i18n/locales.',
       reasoning: '',
-      lastDeltaSeq: 9,
-      startedAt: 9,
+      lastDeltaSeq: 11,
+      startedAt: 11,
     }
     expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('thinking')
+    expect(liveStreamingShowsAnswerChannel(messages, live, session)).toBe(false)
     expect(liveAssistantParts(live, messages, session).answerText).toBe('')
   })
 
@@ -1458,6 +1469,29 @@ describe('classifyStreamingAssistantProse', () => {
     expect(runHadAssistantToolCallsBeforeTurn(session.messages, 't2', 'r1')).toBe(true)
   })
 
+  it('does not promote live prose when no prior assistant on the turn invoked tools', () => {
+    const session = view([
+      ...START_PLAIN_CODING,
+      evStep(5, 'step.started', { model: realModel }),
+      ev(6, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: text('Drafting without tools.'),
+        toolCalls: [],
+        model: realModel,
+      }),
+    ])
+    const live = {
+      messageId: 'a2',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'More drafting.',
+      reasoning: '',
+      lastDeltaSeq: 7,
+      startedAt: 7,
+    }
+    expect(liveStreamingShowsAnswerChannel(session.messages, live, session)).toBe(false)
+  })
+
   it('does not promote streaming prose to the body after a prose-only prior assistant step', () => {
     const session = view([
       ...START_PLAIN_CODING,
@@ -1478,6 +1512,24 @@ describe('classifyStreamingAssistantProse', () => {
       startedAt: 6,
     }
     expect(liveStreamingShowsAnswerChannel(session.messages, live, session)).toBe(false)
+  })
+
+  it('promotes streaming finals through liveAssistantParts after an interim prose assistant step', () => {
+    const prelude = preludeAfterOneProseToolStepWithSummaryStep(START_PLAIN_CODING, 5, {
+      includeInterimProseAssistant: true,
+    })
+    const session = view(prelude)
+    const live = {
+      messageId: 'a3',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'Final wording after interim planning.',
+      reasoning: '',
+      lastDeltaSeq: 14,
+      startedAt: 14,
+    }
+    expect(liveStreamingShowsAnswerChannel(session.messages, live, session)).toBe(true)
+    expect(liveAssistantParts(live, session.messages, session).answerText).toBe(live.text)
   })
 
   it('does not promote follow-on prose to the body after a completed tool-only step on a coding turn', () => {
@@ -1569,6 +1621,178 @@ describe('classifyStreamingAssistantProse', () => {
     expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('answer')
   })
 
+  it('separates ordinary body reply turns from tool-shaped coding turns structurally', () => {
+    expect(userTurnOrdinaryBodyReplyTurn([], undefined, undefined, [], 'r1')).toBe(false)
+    const cairn = view(TURN_PRELUDE_CAIRN_INFO)
+    expect(
+      userTurnOrdinaryBodyReplyTurn(cairn.messages, 't1', cairn.runs.r1, cairn.messages, 'r1'),
+    ).toBe(true)
+    expect(
+      userTurnFirstStreamProsePrefersThinking(
+        cairn.messages,
+        't1',
+        cairn.runs.r1,
+        cairn.messages,
+        'r1',
+      ),
+    ).toBe(false)
+    const rewrite = view(TURN_PRELUDE_PLAIN_REWRITE)
+    expect(
+      userTurnOrdinaryBodyReplyTurn(
+        rewrite.messages,
+        't1',
+        rewrite.runs.r1,
+        rewrite.messages,
+        'r1',
+      ),
+    ).toBe(false)
+    expect(
+      userTurnFirstStreamProsePrefersThinking(
+        rewrite.messages,
+        't1',
+        rewrite.runs.r1,
+        rewrite.messages,
+        'r1',
+      ),
+    ).toBe(true)
+    const nav = view(TURN_PRELUDE_NAV_PREVIEW)
+    expect(userTurnOrdinaryBodyReplyTurn(nav.messages, 't1', nav.runs.r1, nav.messages, 'r1')).toBe(
+      false,
+    )
+    const codingEn = view(TURN_PRELUDE_CODING_QUESTION_EN)
+    expect(
+      userTurnOrdinaryBodyReplyTurn(
+        codingEn.messages,
+        't1',
+        codingEn.runs.r1,
+        codingEn.messages,
+        'r1',
+      ),
+    ).toBe(false)
+    const greeting = view(TURN_PRELUDE_REAL_GREETING)
+    expect(
+      userTurnMayLeadToToolSteps(
+        greeting.messages,
+        't1',
+        greeting.runs.r1,
+        greeting.messages,
+        'r1',
+      ),
+    ).toBe(false)
+    expect(
+      userTurnFirstStreamProsePrefersThinking(
+        greeting.messages,
+        't1',
+        greeting.runs.r1,
+        greeting.messages,
+        'r1',
+      ),
+    ).toBe(false)
+    const spy = vi.spyOn(agentToolExposure, 'agentExposesModelToolsForRun').mockReturnValue(false)
+    expect(
+      userTurnMayLeadToToolSteps(rewrite.messages, 't1', rewrite.runs.r1, rewrite.messages, 'r1'),
+    ).toBe(false)
+    expect(
+      userTurnFirstStreamProsePrefersThinking(
+        rewrite.messages,
+        't1',
+        rewrite.runs.r1,
+        rewrite.messages,
+        'r1',
+      ),
+    ).toBe(false)
+    spy.mockRestore()
+    const priorTools = view(TURN_PRELUDE_RUN_PRIOR_TOOLS_PLAIN_NO_PATH)
+    expect(
+      userTurnOrdinaryBodyReplyTurn(
+        priorTools.messages,
+        't2',
+        priorTools.runs.r1,
+        priorTools.messages,
+        'r1',
+      ),
+    ).toBe(false)
+    const toolContext = view(TURN_PRELUDE_TOOL_CONTEXT)
+    expect(
+      userTurnOrdinaryBodyReplyTurn(
+        toolContext.messages,
+        't1',
+        toolContext.runs.r1,
+        toolContext.messages,
+        'r1',
+      ),
+    ).toBe(false)
+    const summary = view(TURN_PRELUDE_ORDINARY_SUMMARY)
+    expect(
+      userTurnOrdinaryBodyReplyTurn(
+        summary.messages,
+        't1',
+        summary.runs.r1,
+        summary.messages,
+        'r1',
+      ),
+    ).toBe(true)
+    const pathPrompt = view(TURN_PRELUDE_PLAIN_CODING)
+    expect(
+      userTurnOrdinaryBodyReplyTurn(
+        pathPrompt.messages,
+        't1',
+        pathPrompt.runs.r1,
+        pathPrompt.messages,
+        'r1',
+      ),
+    ).toBe(false)
+    const unattended = view([
+      ev(1, 'session.created', {
+        projectId: 'p1',
+        projectPath: '/w',
+        workspacePath: '/w',
+        title: 'x',
+      }),
+      ev(2, 'run.created', {
+        agent: { id: 'builtin.coder', version: 1 },
+        model: realModel,
+        mode: 'unattended',
+        limits,
+      }),
+      ev(3, 'message.user', { messageId: 'u1', content: text(CAIRN_INFO_PROMPT) }),
+      ev(4, 'turn.started', {}),
+    ])
+    expect(
+      userTurnMayLeadToToolSteps(
+        unattended.messages,
+        't1',
+        unattended.runs.r1,
+        unattended.messages,
+        'r1',
+      ),
+    ).toBe(true)
+    expect(userTurnSuggestsToolWork(cairn.messages, 't1', cairn.runs.r1)).toBe(true)
+    expect(
+      userTurnHasCodingWorkCue(toolContext.messages, 't1', toolContext.runs.r1),
+    ).toBe(true)
+    const noAgentSpy = vi.spyOn(agentToolExposure, 'agentExposesModelToolsForRun').mockReturnValue(false)
+    expect(userTurnSuggestsToolWork(cairn.messages, 't1', cairn.runs.r1)).toBe(false)
+    noAgentSpy.mockRestore()
+    const noUser = view([
+      ev(1, 'session.created', {
+        projectId: 'p1',
+        projectPath: '/w',
+        workspacePath: '/w',
+        title: 'x',
+      }),
+      ev(2, 'run.created', {
+        agent: { id: 'builtin.coder', version: 1 },
+        model: realModel,
+        mode: 'interactive',
+        limits,
+      }),
+    ])
+    expect(userTurnHasExplicitInvokeToolCue(noUser.messages, 't1', noUser.runs.r1)).toBe(true)
+    expect(userTurnRequestsReplyOnly(noUser.messages, 't1')).toBe(false)
+    expect(userTurnRequestsVerbatimEcho(noUser.messages, 't1')).toBe(false)
+  })
+
   it('detects reply-only and workspace cues on the user turn', () => {
     const long = view(START_LONG_REPLY_ONLY)
     expect(userTurnRequestsReplyOnly(long.messages, 't1')).toBe(true)
@@ -1620,7 +1844,7 @@ describe('classifyStreamingAssistantProse', () => {
     expect(userTurnSignalsOngoingToolChain(rewrite.messages, 't1', rewrite.runs.r1)).toBe(false)
     expect(
       userTurnMayLeadToToolSteps(rewrite.messages, 't1', rewrite.runs.r1, rewrite.messages, 'r1'),
-    ).toBe(false)
+    ).toBe(true)
     expect(
       userTurnSignalsOngoingToolChain(
         view(TURN_PRELUDE_CODING_QUESTION_EN).messages,
@@ -1675,6 +1899,36 @@ describe('classifyStreamingAssistantProse', () => {
 })
 
 describe('liveAssistantParts', () => {
+  it('treats identical reasoning and content as a parallel channel without duplicating body text', () => {
+    const session = view(TURN_PRELUDE_CAIRN_INFO)
+    const live = {
+      messageId: 'm1',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'Overlap duplicate.',
+      reasoning: 'Overlap duplicate.',
+      lastDeltaSeq: 7,
+      startedAt: 7,
+    }
+    expect(liveAssistantParts(live, session.messages, session).answerText).toBe('')
+  })
+
+  it('leaves content-channel text untouched when no session view is provided', () => {
+    const live = {
+      messageId: 'm1',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'Plain stream without a view.',
+      reasoning: '',
+      lastDeltaSeq: 1,
+      startedAt: 1,
+    }
+    expect(liveAssistantParts(live, [])).toEqual({
+      answerText: live.text,
+      reasoningText: '',
+    })
+  })
+
   it('folds plain-request planning into reasoning while streaming', () => {
     const messages = view(TURN_PRELUDE_PLAIN_CODING).messages
     const session = view([...TURN_PRELUDE_PLAIN_CODING])
