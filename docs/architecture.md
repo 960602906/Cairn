@@ -783,8 +783,9 @@ Cairn/
 | **M9 定时任务与跨平台沙箱** | 应用内 Cron / 一次性调度、对话内 `schedule_*` 工具、无人值守会话与管理界面；macOS Seatbelt 与 Linux Landlock + seccomp 命令沙箱 | 到点自动发起会话、关闭期间不补跑；三平台命令沙箱语义与失败关闭对齐 |
 | **M10 记忆补全** | 可纠正/钉选、自动提取（默认提议）、混合检索与核心+按需注入；ADR-0019 三层范围不变 | 中文检索离线可用；评价与投毒门禁通过（[设计](design/memory-completion.md)） |
 | **M11 收敛与稳定** | 性能基线与门禁、长会话虚拟滚动与投影快照、轮询改推送、编码能力评测、大文件拆分、功能盘点、诊断包、0.2.0 发布准备 | 长会话三项指标达标；`test:perf` 门禁生效；评测基线可重复；非测试源文件 ≤ 800 行（豁免≤3）；诊断包可脱敏导出；发布 0.2.0 |
+| **M12 稳定分发与可运维**（计划中） | 崩溃与启动失败兜底、安全模式与崩溃循环、存储完整性与恢复、自动更新真实验收、macOS 签名与公证、干净 VM 安装矩阵、M11 性能与评测遗留清零 | 0.3.0 三平台可安装可升级；崩溃与存储异常可诊断、可恢复；更新与安装有真机证据；质量门禁不下降 |
 
-各阶段的任务分解见 [`docs/plan/`](plan/)：[M0 基础](plan/m0.md)、[M1 最小可用](plan/m1.md)、[M2 可审阅](plan/m2.md)、[M3 日常可用](plan/m3.md)、[M4 多 Agent 协作](plan/m4.md)、[M5 发布](plan/m5.md)、[M6 跨平台与开源](plan/m6.md)、[M7 记忆与协作](plan/m7.md)、[M8 自动修复](plan/m8.md)、[M9 定时任务与跨平台沙箱](plan/m9.md)（[定时任务设计](design/scheduled-tasks.md)）、[M10 记忆补全](plan/m10.md)（[记忆补全设计](design/memory-completion.md)）。
+各阶段的任务分解见 [`docs/plan/`](plan/)：[M0 基础](plan/m0.md)、[M1 最小可用](plan/m1.md)、[M2 可审阅](plan/m2.md)、[M3 日常可用](plan/m3.md)、[M4 多 Agent 协作](plan/m4.md)、[M5 发布](plan/m5.md)、[M6 跨平台与开源](plan/m6.md)、[M7 记忆与协作](plan/m7.md)、[M8 自动修复](plan/m8.md)、[M9 定时任务与跨平台沙箱](plan/m9.md)（[定时任务设计](design/scheduled-tasks.md)）、[M10 记忆补全](plan/m10.md)（[记忆补全设计](design/memory-completion.md)）、[M11 收敛与稳定](plan/m11.md)、[M12 稳定分发与可运维](plan/m12.md)（计划中）。
 
 > M5 状态（2026-11-10）：M5-00～M5-10 已实施，产出 unsigned beta；stable 的阻塞项、已执行的
 > 自动化证据与未执行的干净 VM 矩阵见 [M5 发布验收报告](plan/m5-report.md) 与
@@ -816,6 +817,11 @@ Cairn/
 > M11 状态（2026-12-12）：0.2.0 已发布（`v0.2.0` tag + GitHub Release，三平台产物）；M11-01～M11-08 主体已合入，M11-02 §3 长会话指标已达标（见基线 §6），M11-07 所有者决定已逐条批准并执行（统一进度展示层、合并「运行」标签、按团队模板注册审查循环 / 流水线、清理孤儿组件与文档残留），M11-06 豁免清单已降至 3 条
 >（`session-manager`、`host`、`startup`），`check:file-size` 验收满足计划门槛。**M11-09 已完成，M11-01～M11-09 全部收尾**：大库 0.1.x → 0.2.0 升级冒烟已完成（`storage-upgrade-smoke.test.ts`）；`smoke:installed` 仅 Windows、已由 0.2.0 release workflow 覆盖，`smoke:packaged` 与 `e2e:packaged` 三平台 CI；`session-list.large` 门禁已在 Linux 收紧到 100 ms，macOS / Windows 暂按 200 / 210 ms（CI 实测 149.2 / 195.7 ms，后续优化，见基线 §7）。macOS Developer ID 签名/公证按所有者无证书决策继续 ad-hoc。见
 > [M11 计划](plan/m11.md)、[性能基线](plan/m11-baseline.md) §6/§7、[收尾状态](plan/m11-06-m11-09-status.md)。
+
+> M12 状态（计划中，2026-12-14）：目标 **0.3.0**，主题为“稳定分发与可运维”。计划覆盖崩溃与启动失败兜底、
+> 安全模式与崩溃循环、存储完整性与恢复、自动更新真实验收、macOS 签名与公证、干净 VM 安装矩阵，
+> 以及 M11 的性能与评测遗留清零。所有者决策项（macOS 证书、Linux 更新范围、安全模式阈值、
+> 无证书时是否 ad-hoc 发布）见 [M12 计划](plan/m12.md) §3.2。未开始实施，不记为通过。
 
 ---
 
