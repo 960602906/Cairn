@@ -573,17 +573,15 @@ export function userTurnRequestsVerbatimEcho(
   return /请原样回复|原样回复这句话|repeat (?:it )?verbatim|echo back/i.test(raw)
 }
 
-/** 用户消息读起来像在索要说明或回答（读用户输入形态，不是分类助手语言）。 */
-export function userTurnReadsLikeQuestion(
+function userTurnStreamsBodyByUserConstraint(
   messages: readonly MessageView[],
   turnId: string | undefined,
 ): boolean {
-  const user = latestUserMessageInTurn(messages, turnId)
-  if (user === undefined) return false
-  const raw = textOf(user.content).trim()
-  if (/[?？]\s*$/.test(raw)) return true
-  if (/^(what|how|why|when|where|who|which|can|could|does|do|is|are)\b/i.test(raw)) return true
-  return /(什么是|是什么|如何|怎么|为什么|为何|是否|能不能|可以吗|介绍一下|解释)/u.test(raw)
+  return (
+    userTurnRequestsReplyOnly(messages, turnId) ||
+    userTurnRequestsVerbatimEcho(messages, turnId) ||
+    userTurnIsCasualOpener(messages, turnId)
+  )
 }
 
 /** 用户消息里出现工作区路径 / 文件后缀，通常表示编码类请求而非闲聊招呼。 */
@@ -609,6 +607,26 @@ export function userTurnIsCasualOpener(
   return /^(你好|您好|嗨|哈喽|hi|hello|hey|morning|afternoon|evening|下午好|晚上好|早)[!！。?.~\s]*$/iu.test(
     raw,
   )
+}
+
+/**
+ * 用户轮是否带有会继续走工具链的结构线索（@、路径、测试/修复用语等）。
+ * 不读问号或「如何/为什么」等问句形态，也不读助手语言。
+ */
+export function userTurnHasCodingWorkCue(
+  messages: readonly MessageView[],
+  turnId: string | undefined,
+  run: SessionView['runs'][string] | undefined,
+): boolean {
+  if (userTurnHasExplicitInvokeToolCue(messages, turnId, run)) return true
+  if (userTextReferencesWorkspace(messages, turnId)) return true
+  const user = latestUserMessageInTurn(messages, turnId)
+  if (user === undefined) return false
+  const raw = textOf(user.content)
+  if (/继续|接着|再改|修一下|帮我修|fix(?:ing)?|debug|failing|报错|lint|build|\bci\b/i.test(raw)) {
+    return true
+  }
+  return /\b(tests?|spec|测试|失败|error|bug)\b/i.test(raw)
 }
 
 /** 用户轮次上的 @、技能、委派等显式工具线索（不含 Agent 目录是否暴露工具）。 */
@@ -643,10 +661,13 @@ export function userTurnSuggestsToolWork(
  * 流式助手正文应进思考区还是主正文。与 {@link shouldShowProseOutside} 一致，并在轮次进行中
  * 把会随后续工具/助手步骤收拢的中途 prose 提前归入思考区（不依赖文案语言）。
  *
- * RunEngine 在 `message.assistant.completed` 之后才发出 `tool.requested`。因此同一步首条仅靠
- * content 通道流下来的正文，在 Agent 仍可能调工具时无法与「整轮不调工具的最终回复」在流式阶段
- * 完全区分：带有 @ / 路径等结构线索的编码请求归入思考区；读起来是寒暄、提问或明确要求只回复的
- * 用户轮次则流式进正文，避免最终答案只在思考区出现再跳进正文。
+ * RunEngine 在 `message.assistant.completed` 之后才发出 `tool.requested`。带有编码/工具结构线索
+ * 的用户轮（@、路径、测试·修复用语等）在工具可用时的 content prose 归入思考区；仅含寒暄、
+ * 原样复述或明确「勿用工具」约束的，以及不含这些线索的普通短答请求，流式进正文。
+ *
+ * 上一条助手步同时含正文与工具且工具已跑完后，下一条 content 在编码线索轮上可能与「只总结」
+ * 不可区分，默认同属思考区。仅工具无正文的步跑完后，不含编码线索的轮次可把下一条 summary
+ * 流式进正文；编码线索轮上的同类 interim 仍可能留在思考区直到步结束。
  */
 export function classifyStreamingAssistantProse(
   messages: readonly MessageView[],
@@ -682,39 +703,37 @@ export function classifyStreamingAssistantProse(
   if (!showOutside) return 'thinking'
   if (!turnRunning) return 'answer'
 
+  if (!agentTools) return 'answer'
+  if (turnHasOpenToolWork(view, turnId, runId)) return 'thinking'
+
   const priorAssistants = assistantsInTurnRun(messages, turnId, runId).filter(
     (message) => message.messageId !== live.messageId,
   )
+
   if (priorAssistants.length > 0) {
-    const lastPrior = priorAssistants[priorAssistants.length - 1]!
-    const priorProse = textOf(lastPrior.content).trim()
-    const priorTools = lastPrior.toolCalls.length > 0
     if (
-      agentTools &&
       turnHasCompletedToolRound(view, turnId, runId) &&
-      !turnHasOpenToolWork(view, turnId, runId) &&
-      priorTools &&
-      priorProse !== ''
+      !turnHasOpenToolWork(view, turnId, runId)
     ) {
-      return 'answer'
+      const lastPrior = priorAssistants[priorAssistants.length - 1]!
+      const priorProse = textOf(lastPrior.content).trim()
+      const priorTools = lastPrior.toolCalls.length > 0
+      if (priorTools && priorProse !== '') {
+        if (userTurnStreamsBodyByUserConstraint(messages, turnId)) return 'answer'
+        return 'thinking'
+      }
+      if (priorTools && priorProse === '' && !userTurnHasCodingWorkCue(messages, turnId, run)) {
+        return 'answer'
+      }
     }
     return 'thinking'
   }
 
-  if (!agentTools) return 'answer'
+  if (userTurnStreamsBodyByUserConstraint(messages, turnId)) return 'answer'
+  if (userTurnHasCodingWorkCue(messages, turnId, run)) return 'thinking'
   if (turnHadToolRequestBeforeLive(view, live)) return 'thinking'
   if (turnHasToolRequestOnTurn(view, turnId, runId)) return 'thinking'
-  if (userTurnHasExplicitInvokeToolCue(messages, turnId, run)) return 'thinking'
-  if (userTextReferencesWorkspace(messages, turnId)) return 'thinking'
-  if (
-    userTurnRequestsReplyOnly(messages, turnId) ||
-    userTurnRequestsVerbatimEcho(messages, turnId) ||
-    userTurnIsCasualOpener(messages, turnId) ||
-    userTurnReadsLikeQuestion(messages, turnId)
-  ) {
-    return 'answer'
-  }
-  return 'thinking'
+  return 'answer'
 }
 
 /** 流式助手消息拆成外露正文与应收进活动组的思考内容。 */

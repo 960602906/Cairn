@@ -12,9 +12,9 @@ import {
   agentExposesModelTools,
   classifyStreamingAssistantProse,
   liveAssistantParts,
+  userTurnHasCodingWorkCue,
   userTurnHasExplicitInvokeToolCue,
   userTurnIsCasualOpener,
-  userTurnReadsLikeQuestion,
   userTurnRequestsReplyOnly,
   userTurnRequestsVerbatimEcho,
   userTurnSuggestsToolWork,
@@ -177,8 +177,8 @@ const TURN_PRELUDE_LONG_REPLY_ONLY: EventEnvelope[] = [
   evStep(6, 'step.started', { model: realModel }),
 ]
 
-const ORDINARY_QUESTION = 'Cairn 桌面端怎么区分思考区和正文？'
-const START_ORDINARY_QUESTION: EventEnvelope[] = [
+const ORDINARY_SUMMARY_PROMPT = '总结一下这次改动'
+const START_ORDINARY_SUMMARY: EventEnvelope[] = [
   ev(1, 'session.created', { projectId: 'p1', projectPath: '/w', workspacePath: '/w', title: 'x' }),
   ev(2, 'run.created', {
     agent: { id: 'builtin.coder', version: 1 },
@@ -186,13 +186,79 @@ const START_ORDINARY_QUESTION: EventEnvelope[] = [
     mode: 'interactive',
     limits,
   }),
-  ev(3, 'message.user', { messageId: 'u1', content: text(ORDINARY_QUESTION) }),
+  ev(3, 'message.user', { messageId: 'u1', content: text(ORDINARY_SUMMARY_PROMPT) }),
   ev(4, 'turn.started', {}),
 ]
-const TURN_PRELUDE_ORDINARY_QUESTION: EventEnvelope[] = [
-  ...START_ORDINARY_QUESTION,
+const TURN_PRELUDE_ORDINARY_SUMMARY: EventEnvelope[] = [
+  ...START_ORDINARY_SUMMARY,
   ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' }),
   evStep(6, 'step.started', { model: realModel }),
+]
+
+const PROJECT_BLURB_PROMPT = '写一段项目说明'
+const START_PROJECT_BLURB: EventEnvelope[] = [
+  ev(1, 'session.created', { projectId: 'p1', projectPath: '/w', workspacePath: '/w', title: 'x' }),
+  ev(2, 'run.created', {
+    agent: { id: 'builtin.coder', version: 1 },
+    model: realModel,
+    mode: 'interactive',
+    limits,
+  }),
+  ev(3, 'message.user', { messageId: 'u1', content: text(PROJECT_BLURB_PROMPT) }),
+  ev(4, 'turn.started', {}),
+]
+const TURN_PRELUDE_PROJECT_BLURB: EventEnvelope[] = [
+  ...START_PROJECT_BLURB,
+  ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' }),
+  evStep(6, 'step.started', { model: realModel }),
+]
+
+const CODING_QUESTION_ZH = '为什么测试失败了，帮我修一下'
+const START_CODING_QUESTION_ZH: EventEnvelope[] = [
+  ev(1, 'session.created', { projectId: 'p1', projectPath: '/w', workspacePath: '/w', title: 'x' }),
+  ev(2, 'run.created', {
+    agent: { id: 'builtin.coder', version: 1 },
+    model: realModel,
+    mode: 'interactive',
+    limits,
+  }),
+  ev(3, 'message.user', { messageId: 'u1', content: text(CODING_QUESTION_ZH) }),
+  ev(4, 'turn.started', {}),
+]
+const TURN_PRELUDE_CODING_QUESTION_ZH: EventEnvelope[] = [
+  ...START_CODING_QUESTION_ZH,
+  ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' }),
+  evStep(6, 'step.started', { model: realModel }),
+]
+
+const CODING_QUESTION_EN = 'how do I fix the failing tests'
+const START_CODING_QUESTION_EN: EventEnvelope[] = [
+  ev(1, 'session.created', { projectId: 'p1', projectPath: '/w', workspacePath: '/w', title: 'x' }),
+  ev(2, 'run.created', {
+    agent: { id: 'builtin.coder', version: 1 },
+    model: realModel,
+    mode: 'interactive',
+    limits,
+  }),
+  ev(3, 'message.user', { messageId: 'u1', content: text(CODING_QUESTION_EN) }),
+  ev(4, 'turn.started', {}),
+]
+const TURN_PRELUDE_CODING_QUESTION_EN: EventEnvelope[] = [
+  ...START_CODING_QUESTION_EN,
+  ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' }),
+  evStep(6, 'step.started', { model: realModel }),
+]
+
+const START_CONVERSATIONAL_INFO: EventEnvelope[] = [
+  ev(1, 'session.created', { projectId: 'p1', projectPath: '/w', workspacePath: '/w', title: 'x' }),
+  ev(2, 'run.created', {
+    agent: { id: 'builtin.coder', version: 1 },
+    model: realModel,
+    mode: 'interactive',
+    limits,
+  }),
+  ev(3, 'message.user', { messageId: 'u1', content: text('给我讲讲 Cairn 是做什么的') }),
+  ev(4, 'turn.started', {}),
 ]
 
 const ECHO_USER_PROMPT =
@@ -455,24 +521,92 @@ describe('classifyStreamingAssistantProse', () => {
     expect(liveAssistantParts(live, messages, session).answerText).toBe(live.text)
   })
 
-  it('streams a plain question answer in the body while running (real provider, no tool cues)', () => {
-    const messages = view(TURN_PRELUDE_ORDINARY_QUESTION).messages
-    const session = view([...TURN_PRELUDE_ORDINARY_QUESTION])
+  it('streams an ordinary summary in the body while running without coding cues', () => {
+    const messages = view(TURN_PRELUDE_ORDINARY_SUMMARY).messages
+    const session = view([...TURN_PRELUDE_ORDINARY_SUMMARY])
     const live = {
       messageId: 'm1',
       runId: 'r1',
       turnId: 't1',
-      text: '思考区展示模型计划与工具活动，最终结论留在主正文。',
+      text: '本轮主要调整了消息流里思考区与正文的展示。',
       reasoning: '',
       lastDeltaSeq: 7,
       startedAt: 7,
     }
-    expect(userTurnReadsLikeQuestion(messages, 't1')).toBe(true)
+    expect(userTurnHasCodingWorkCue(messages, 't1', session.runs.r1)).toBe(false)
     expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('answer')
     expect(liveAssistantParts(live, messages, session).answerText).toBe(live.text)
   })
 
-  it('streams the final reply in the body after planning prose and a completed tool round', () => {
+  it('streams a project blurb in the body while running (real provider)', () => {
+    const messages = view(TURN_PRELUDE_PROJECT_BLURB).messages
+    const session = view([...TURN_PRELUDE_PROJECT_BLURB])
+    const live = {
+      messageId: 'm1',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'Cairn 是一个面向开发者的桌面 Agent 工作台。',
+      reasoning: '',
+      lastDeltaSeq: 7,
+      startedAt: 7,
+    }
+    expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('answer')
+    expect(liveAssistantParts(live, messages, session).answerText).toBe(live.text)
+  })
+
+  it('keeps coding-shaped questions in thinking without question-shape heuristics', () => {
+    const zh = view(TURN_PRELUDE_CODING_QUESTION_ZH)
+    const zhLive = {
+      messageId: 'm1',
+      runId: 'r1',
+      turnId: 't1',
+      text: '我先跑一下测试确认失败点。',
+      reasoning: '',
+      lastDeltaSeq: 7,
+      startedAt: 7,
+    }
+    expect(userTurnHasCodingWorkCue(zh.messages, 't1', zh.runs.r1)).toBe(true)
+    expect(classifyStreamingAssistantProse(zh.messages, zhLive, zh, zhLive.text)).toBe('thinking')
+    const en = view(TURN_PRELUDE_CODING_QUESTION_EN)
+    const enLive = { ...zhLive, text: 'Let me run the tests first.' }
+    expect(classifyStreamingAssistantProse(en.messages, enLive, en, enLive.text)).toBe('thinking')
+  })
+
+  it('streams the final reply in the body after tools when the user turn has no coding cues', () => {
+    const messages = view([
+      ...START_CONVERSATIONAL_INFO,
+      ev(5, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: [],
+        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'README.md' } }],
+        model: realModel,
+      }),
+      ...completeToolRound(6),
+    ]).messages
+    const session = view([
+      ...START_CONVERSATIONAL_INFO,
+      ev(5, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: [],
+        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'README.md' } }],
+        model: realModel,
+      }),
+      ...completeToolRound(6),
+    ])
+    const live = {
+      messageId: 'a2',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'Cairn 帮助你在本地项目里运行编码 Agent。',
+      reasoning: '',
+      lastDeltaSeq: 8,
+      startedAt: 8,
+    }
+    expect(userTurnHasCodingWorkCue(messages, 't1', session.runs.r1)).toBe(false)
+    expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('answer')
+  })
+
+  it('keeps follow-on planning in thinking after prose and tools on a coding turn', () => {
     const messages = view([
       ...START_PLAIN_CODING,
       ev(5, 'message.assistant.completed', {
@@ -497,12 +631,12 @@ describe('classifyStreamingAssistantProse', () => {
       messageId: 'a2',
       runId: 'r1',
       turnId: 't1',
-      text: '改动已应用到 packages/i18n/locales。',
+      text: 'Next I will patch the fallback chain.',
       reasoning: '',
       lastDeltaSeq: 8,
       startedAt: 8,
     }
-    expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('answer')
+    expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('thinking')
   })
 
   it('keeps follow-on planning in thinking after a tool-only prior step', () => {
@@ -673,7 +807,12 @@ describe('classifyStreamingAssistantProse', () => {
       ev(4, 'turn.started', {}),
     ])
     expect(userTextReferencesWorkspace(tsCue.messages, 't1')).toBe(true)
-    expect(userTurnReadsLikeQuestion(view(START_ORDINARY_QUESTION).messages, 't1')).toBe(true)
+    expect(
+      userTurnHasCodingWorkCue(view(START_CODING_QUESTION_ZH).messages, 't1', view(START).runs.r1),
+    ).toBe(true)
+    expect(
+      userTurnHasCodingWorkCue(view(START_ORDINARY_SUMMARY).messages, 't1', view(START).runs.r1),
+    ).toBe(false)
     expect(userTurnRequestsVerbatimEcho(view(TURN_PRELUDE_ECHO_FAKE).messages, 't1')).toBe(true)
   })
 
@@ -1153,18 +1292,18 @@ describe('MessageStream thinking display', () => {
     expect(document.querySelector('[data-stream-item][aria-busy="true"]')).toBeNull()
   })
 
-  it('streams a plain question answer in the body after step.started (real provider)', () => {
-    const stream = view([...TURN_PRELUDE_ORDINARY_QUESTION])
+  it('streams an ordinary summary in the body after step.started (real provider)', () => {
+    const stream = view([...TURN_PRELUDE_ORDINARY_SUMMARY])
     const live = reduceSessionEvents(stream, [
       evStep(7, 'message.assistant.delta', {
         messageId: 'm1',
-        text: '思考区展示模型计划与工具活动，最终结论留在主正文。',
+        text: '本轮主要调整了消息流里思考区与正文的展示。',
       }),
     ])
     renderStream(live)
     expect(document.querySelector('[data-stream-item][aria-busy="true"]')).toBeTruthy()
-    expect(screen.getByText(/思考区展示模型计划/)).toBeTruthy()
-    expect(screen.queryByText(/思考区展示/, { selector: '[data-thinking-body]' })).toBeNull()
+    expect(screen.getByText(/本轮主要调整了消息流/)).toBeTruthy()
+    expect(screen.queryByText(/本轮主要调整/, { selector: '[data-thinking-body]' })).toBeNull()
   })
 
   it('streams echo-style conversational reply in the body after step.started', () => {
