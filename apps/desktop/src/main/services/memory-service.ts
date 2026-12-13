@@ -290,6 +290,26 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
     }
   }
 
+  function applyCorrectionSupersession(params: {
+    readonly correctsMemoryId: string
+    readonly memoryId: string
+    readonly trimmed: string
+    readonly sessionId: string
+    readonly runId: string
+  }) {
+    const previous = options.storage.memories.get(params.correctsMemoryId)
+    if (!previous) return
+    options.storage.memories.supersede(params.correctsMemoryId, params.memoryId)
+    supersedeStaleRelated({
+      entry: previous,
+      newId: params.memoryId,
+      previousContent: previous.content,
+      updatedContent: params.trimmed,
+      sessionId: params.sessionId,
+      runId: params.runId,
+    })
+  }
+
   function writeIsAuto(agent: RunAgentRef): boolean {
     const policy = options.definition(agent)?.memory
     return policy?.write === 'auto' && options.autoWriteEnabled()
@@ -351,18 +371,13 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
       if (auto) {
         options.storage.memories.confirm(memoryId)
         if (correctsMemoryId !== undefined && kind === 'correct') {
-          const previous = options.storage.memories.get(correctsMemoryId)
-          if (previous) {
-            options.storage.memories.supersede(correctsMemoryId, memoryId)
-            supersedeStaleRelated({
-              entry: previous,
-              newId: memoryId,
-              previousContent: previous.content,
-              updatedContent: trimmed,
-              sessionId,
-              runId,
-            })
-          }
+          applyCorrectionSupersession({
+            correctsMemoryId,
+            memoryId,
+            trimmed,
+            sessionId,
+            runId,
+          })
         }
         options.events.publish([
           {
@@ -380,6 +395,16 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
           },
         ])
         return { memoryId, status: 'active' }
+      }
+      // propose 写入时更正仍要立即取代陈旧进度，否则下一轮仍会注入过时「下一步」。
+      if (correctsMemoryId !== undefined && kind === 'correct') {
+        applyCorrectionSupersession({
+          correctsMemoryId,
+          memoryId,
+          trimmed,
+          sessionId,
+          runId,
+        })
       }
       options.events.publish([
         {
@@ -700,13 +725,11 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
         options.storage.memories.confirm(memoryId)
         if (entry.proposalKind === 'correct' && entry.correctsMemoryId !== undefined) {
           const previous = options.storage.memories.get(entry.correctsMemoryId)
-          if (previous) {
-            options.storage.memories.supersede(entry.correctsMemoryId, memoryId)
-            supersedeStaleRelated({
-              entry: previous,
-              newId: memoryId,
-              previousContent: previous.content,
-              updatedContent: entry.content,
+          if (previous && previous.supersededBy !== memoryId) {
+            applyCorrectionSupersession({
+              correctsMemoryId: entry.correctsMemoryId,
+              memoryId,
+              trimmed: entry.content,
               sessionId: eventSessionId ?? sessionId ?? 'unknown',
               runId: entry.sourceRunId ?? eventSessionId ?? sessionId ?? 'unknown',
             })
@@ -735,6 +758,9 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
         rejectionKey(entry.scope, entry.content, entry.sessionId, entry.projectId),
         now(),
       )
+      if (entry.proposalKind === 'correct') {
+        options.storage.memories.clearSupersessionBy(memoryId)
+      }
       options.storage.memories.delete(memoryId)
       if (eventSessionId !== undefined) {
         options.events.publish([

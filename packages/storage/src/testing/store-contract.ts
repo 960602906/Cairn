@@ -1632,6 +1632,10 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
         // 再次取代保持原来的指向。
         expect(storage.memories.supersede('old', 'u1').supersededBy).toBe('new')
 
+        storage.memories.clearSupersessionBy('new')
+        expect(storage.memories.get('old')?.supersededBy).toBeUndefined()
+        expect(storage.memories.list().map((entry) => entry.memoryId)).toContain('old')
+
         expectStorageError(
           () => storage.memories.supersede('nope', 'new'),
           StorageErrorCode.NotFound,

@@ -90,6 +90,9 @@ export function createMemoriesStore({
       'UPDATE memory_entries SET superseded_by = ? WHERE memory_id = ?',
     ),
     deleteMemory: db.prepare('DELETE FROM memory_entries WHERE memory_id = ?'),
+    clearSupersessionBy: db.prepare(
+      'UPDATE memory_entries SET superseded_by = NULL WHERE superseded_by = ?',
+    ),
   }
 
   const proposeMemory = db.transaction((input: ProposeMemoryInput): MemoryEntryRecord => {
@@ -318,6 +321,9 @@ export function createMemoriesStore({
         if (row.superseded_by !== null) return toMemoryEntry(row)
         q.setMemorySuperseded.run(supersededBy, memoryId)
         return toMemoryEntry(q.memoryById.get(memoryId)!)
+      },
+      clearSupersessionBy(supersededByMemoryId) {
+        q.clearSupersessionBy.run(supersededByMemoryId)
       },
       recordRejection(key, at) {
         recordRejection(key, at)

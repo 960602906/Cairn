@@ -287,7 +287,7 @@ export function createUpdateMemoryTool(deps: UpdateMemoryToolDeps): ToolDefiniti
           {
             type: 'text',
             text: proposed
-              ? `Proposed a correction (memoryId: ${updated.memoryId}). The user can confirm or ignore it; the previous note stays active until then.`
+              ? `Proposed a correction (memoryId: ${updated.memoryId}). Outdated notes are superseded and will not inject again; the user can confirm or reject the new text in the UI.`
               : `Updated memory ${updated.memoryId}; the previous note is superseded and will not be used again.`,
           },
         ],

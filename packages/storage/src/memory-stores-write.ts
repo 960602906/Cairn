@@ -431,6 +431,15 @@ export function createMemoriesStore(deps: MemoryDeps): Storage['memories'] {
       s.memories.set(memoryId, next)
       return deps.copy(next)
     },
+    clearSupersessionBy(supersededByMemoryId) {
+      const s = deps.live()
+      for (const [id, record] of s.memories) {
+        if (record.supersededBy === supersededByMemoryId) {
+          const { supersededBy: _drop, ...rest } = record
+          s.memories.set(id, rest)
+        }
+      }
+    },
     recordRejection(key, at) {
       const s = deps.live()
       s.memoryRejections.add(memoryRejectionStorageKey({ ...key, contentHash: key.contentHash }))

@@ -381,6 +381,11 @@ export interface MemoryStore {
    * 旧条或新条不存在时报 `storage.not_found`；已取代的条目再次取代时原样返回。
    */
   supersede(memoryId: string, supersededBy: string): MemoryEntryRecord
+  /**
+   * 撤销「被新条目取代」标记：凡 `supersededBy` 指向给定 id 的条目恢复为未取代。
+   * 用于用户拒绝更正提议时，把已立即下线的旧进度说明恢复为可注入（M11 陈旧进度）。
+   */
+  clearSupersessionBy(supersededByMemoryId: string): void
   /** 硬删除并返回被删除的条目。不存在时报 `storage.not_found`。 */
   delete(memoryId: string): MemoryEntryRecord
   /** 用户拒绝提议后记录正文指纹，避免自动提取再次提议相同内容。 */

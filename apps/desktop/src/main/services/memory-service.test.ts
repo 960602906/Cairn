@@ -806,6 +806,29 @@ describe('createMemoryService：创建、钉选、遗忘与更正（M10-01）', 
     expect(storage.memories.get(entry.memoryId)).toBeUndefined()
   })
 
+  it('接受未预取代的 correct 提议时仍取代目标', () => {
+    const { service, storage } = setup({
+      memory: { write: 'propose', scopes: ['global', 'project', 'session'] },
+    })
+    storage.memories.create({
+      memoryId: 'legacy',
+      scope: 'project',
+      projectId: 'p1',
+      content: '旧说明',
+    })
+    storage.memories.propose({
+      memoryId: 'legacy-corr',
+      scope: 'project',
+      projectId: 'p1',
+      content: '新说明',
+      correctsMemoryId: 'legacy',
+      proposalKind: 'correct',
+    })
+    service.respond({ sessionId: 's1', memoryId: 'legacy-corr', action: 'accept' })
+    expect(storage.memories.get('legacy')?.supersededBy).toBe('legacy-corr')
+    expect(storage.memories.get('legacy-corr')?.status).toBe('active')
+  })
+
   it('接受 correct 提议时目标已不存在仍确认新内容', () => {
     const { service, storage } = setup()
     storage.memories.propose({
@@ -835,7 +858,7 @@ describe('createMemoryService：创建、钉选、遗忘与更正（M10-01）', 
     expect(storage.memories.get('fp')).toBeUndefined()
   })
 
-  it('propose：correct 经 remember 写入待确认更正，接受后取代原条目', () => {
+  it('propose：correct 立即取代原条目但仍待确认；接受后变为 active', () => {
     const proposeAgent = {
       id: BUILTIN_CODER.id,
       version: 1,
@@ -857,10 +880,72 @@ describe('createMemoryService：创建、钉选、遗忘与更正（M10-01）', 
       content: '新进度说明',
     })
     expect(proposed.status).toBe('proposed')
-    expect(storage.memories.get(entry.memoryId)?.supersededBy).toBeUndefined()
-    service.respond({ sessionId: 's1', memoryId: proposed.memoryId, action: 'accept' })
     expect(storage.memories.get(entry.memoryId)?.supersededBy).toBe(proposed.memoryId)
+    expect(storage.memories.get(proposed.memoryId)?.status).toBe('proposed')
+    service.respond({ sessionId: 's1', memoryId: proposed.memoryId, action: 'accept' })
+    expect(storage.memories.get(proposed.memoryId)?.status).toBe('active')
     expect(storage.memories.get(proposed.memoryId)?.content).toBe('新进度说明')
+  })
+
+  it('propose：correct 立即取代关联的陈旧进度条目', () => {
+    const proposeAgent = { id: BUILTIN_CODER.id, version: 1 }
+    const { service, storage } = setup({
+      memory: { write: 'propose', scopes: ['global', 'project', 'session'] },
+    })
+    storage.memories.create({
+      memoryId: 'm-old-1',
+      scope: 'project',
+      projectId: 'p1',
+      content: 'M11-01 已合并，下一步是 M11-06 虚拟滚动与 storage.ts 拆分。',
+    })
+    const target = storage.memories.create({
+      memoryId: 'm-old-2',
+      scope: 'project',
+      projectId: 'p1',
+      content: '下一步：M11-02 message-list 虚拟滚动，然后拆分 storage.ts。',
+    })
+    const proposed = service.correct({
+      sessionId: 's1',
+      runId: 'r1',
+      agent: proposeAgent,
+      memoryId: target.memoryId,
+      content: 'M11 已全线完成。',
+    })
+    expect(proposed.status).toBe('proposed')
+    expect(storage.memories.get('m-old-1')?.supersededBy).toBe(proposed.memoryId)
+    expect(storage.memories.get('m-old-2')?.supersededBy).toBe(proposed.memoryId)
+  })
+
+  it('拒绝 correct 提议时恢复被取代的旧条目', () => {
+    const proposeAgent = { id: BUILTIN_CODER.id, version: 1 }
+    const { service, storage } = setup({
+      memory: { write: 'propose', scopes: ['global', 'project', 'session'] },
+    })
+    storage.memories.create({
+      memoryId: 'stale',
+      scope: 'project',
+      projectId: 'p1',
+      content: '下一步：继续拆分 storage.ts',
+    })
+    const entry = storage.memories.create({
+      memoryId: 'old',
+      scope: 'project',
+      projectId: 'p1',
+      content: '旧进度：M11-02 虚拟滚动',
+    })
+    const proposed = service.correct({
+      sessionId: 's1',
+      runId: 'r1',
+      agent: proposeAgent,
+      memoryId: entry.memoryId,
+      content: 'M11 已全线完成',
+    })
+    expect(storage.memories.get(entry.memoryId)?.supersededBy).toBe(proposed.memoryId)
+    storage.memories.supersede('stale', proposed.memoryId)
+    service.respond({ sessionId: 's1', memoryId: proposed.memoryId, action: 'reject' })
+    expect(storage.memories.get(entry.memoryId)?.supersededBy).toBeUndefined()
+    expect(storage.memories.get('stale')?.supersededBy).toBeUndefined()
+    expect(storage.memories.get(proposed.memoryId)).toBeUndefined()
   })
 
   it('拒绝提议后记 tombstone，相同内容不能再 propose', () => {

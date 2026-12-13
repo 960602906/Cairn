@@ -209,9 +209,13 @@ describe('forget / update_memory 工具（M10-01）', () => {
         status: 'proposed' as const,
       })),
     })
-    expect(
-      await proposedUpdate.run(UPDATE_MEMORY_TOOL, { memoryId: 'mem-1', content: '新' }),
-    ).toContain('Proposed a correction')
+    const proposedText = await proposedUpdate.run(UPDATE_MEMORY_TOOL, {
+      memoryId: 'mem-1',
+      content: '新',
+    })
+    expect(proposedText).toContain('Proposed a correction')
+    expect(proposedText).toContain('will not inject again')
+    expect(proposedText).not.toContain('the previous note stays active')
   })
 
   it('按 id 更正并说明旧条被取代', async () => {
