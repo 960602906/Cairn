@@ -3,12 +3,7 @@
  *
  * 从这里拆出，避免会话管理器继续膨胀；共享状态与回调由调用方通过 `SessionRunsContext` 注入。
  */
-import {
-  activeExecutionPlan,
-  activeTaskLists,
-  openGoal,
-  type SessionView,
-} from '@cairn/core'
+import { activeExecutionPlan, activeTaskLists, openGoal, type SessionView } from '@cairn/core'
 import type {
   ActiveGoal,
   ActivePlan,
@@ -240,7 +235,6 @@ export function createSessionRuns(ctx: SessionRunsContext) {
       }
     }
   }
-
 
   return {
     executionPlan,

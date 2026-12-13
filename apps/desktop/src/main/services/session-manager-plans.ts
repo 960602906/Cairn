@@ -51,7 +51,9 @@ export interface SessionPlanCommandsContext {
   readonly runPrompt: RunPrompt
 }
 
-export function createSessionPlanCommands(ctx: SessionPlanCommandsContext): Pick<
+export function createSessionPlanCommands(
+  ctx: SessionPlanCommandsContext,
+): Pick<
   SessionManager,
   | 'editMessage'
   | 'regenerate'
@@ -329,6 +331,5 @@ export function createSessionPlanCommands(ctx: SessionPlanCommandsContext): Pick
       ])
       return {}
     },
-
   }
 }

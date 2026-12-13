@@ -183,8 +183,6 @@ export function createSessionCommands(ctx: SessionCommandsContext): SessionManag
     return { sessionId }
   }
 
-
-
   const manager: SessionManager = {
     create({ projectPath, title, model }) {
       return createSession({

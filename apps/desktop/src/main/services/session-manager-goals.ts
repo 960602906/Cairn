@@ -13,12 +13,7 @@ import {
   type GoalView,
   type SessionView,
 } from '@cairn/core'
-import {
-  RpcError,
-  type ContentPart,
-  type TokenUsage,
-  type UnsequencedEvent,
-} from '@cairn/protocol'
+import { RpcError, type ContentPart, type TokenUsage, type UnsequencedEvent } from '@cairn/protocol'
 import type { SessionRecord, Storage } from '@cairn/storage'
 import type { SessionEventService } from './event-service.js'
 import type { SessionCommands } from './renderer-gateway-session-commands.js'
@@ -47,11 +42,7 @@ export interface SessionGoalContext {
 
 export interface SessionGoals {
   requireGoalCapable(sessionId: string): SessionRecord
-  pauseActiveGoal(
-    sessionId: string,
-    reason: 'user' | 'turn_failed',
-    detail?: string,
-  ): boolean
+  pauseActiveGoal(sessionId: string, reason: 'user' | 'turn_failed', detail?: string): boolean
   promptGoal(
     sessionId: string,
     input: { readonly text: string; readonly goalId: string },

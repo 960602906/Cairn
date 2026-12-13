@@ -69,7 +69,6 @@ export type {
   Slot,
 }
 
-
 /** 可被标记为中断的运行状态。 */
 const interruptible = (run: RunView) => isActiveRunState(run.state) || run.state === 'aborting'
 
@@ -263,13 +262,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     if (waiting.size > 0) pump()
   }
 
-  const {
-    executionPlan,
-    executionTaskLists,
-    runConfig,
-    send,
-    pump,
-  } = createSessionRuns({
+  const { executionPlan, executionTaskLists, runConfig, send, pump } = createSessionRuns({
     options,
     slots,
     waiting,
@@ -599,7 +592,6 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   })
   const { pauseActiveGoal } = goals
 
-
   /** 停止一个会话：取消排队输入，或中止正在跑的一轮；目标随之暂停（IPC `session.abort`）。 */
   async function abortSession(sessionId: string): Promise<Record<string, never>> {
     requireSession(sessionId)
@@ -695,7 +687,6 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     },
     goals,
   })
-
 
   function promptPlainText(content: readonly ContentPart[]): string {
     return content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('')
