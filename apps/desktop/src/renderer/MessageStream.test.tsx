@@ -546,8 +546,12 @@ describe('MessageStream 渲染', () => {
       </I18nextProvider>,
     )
     expect(screen.getByText('完成')).toBeTruthy()
-    expect(screen.getAllByText('想一想')[0]!.closest('[aria-hidden="true"]')).toBeTruthy()
-    expect(screen.getAllByText('正在思考')[0]!.closest('[aria-hidden="true"]')).toBeTruthy()
+    expect(
+      screen
+        .getAllByRole('button', { name: /思考/ })
+        .some((node) => node.textContent?.includes('想一想')),
+    ).toBe(true)
+    expect(screen.getByText('正在思考')).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: /较早的对话已压缩/ }))
     expect(screen.getByText('压缩摘要')).toBeTruthy()
     expect(screen.getAllByText(/分钟/).length).toBeGreaterThan(0)
@@ -645,8 +649,8 @@ describe('MessageStream 渲染', () => {
       </I18nextProvider>,
     )
     // 第一条是最终正文上方的持久化思考组；末尾另外还有一个进行中的思考组
-    const trigger = screen.getAllByRole('button', { name: '思考过程' })[0]!
-    expect(screen.getAllByText('想一想')[0]!.closest('[aria-hidden="true"]')).toBeTruthy()
+    const trigger = screen.getAllByRole('button', { name: /思考/ })[0]!
+    expect(trigger.textContent).toContain('想一想')
     expect(trigger.getAttribute('aria-expanded')).toBe('false')
     await userEvent.click(trigger)
     expect(trigger.getAttribute('aria-expanded')).toBe('true')
@@ -2623,7 +2627,7 @@ describe('MessageStream 多步骤归组的细节', () => {
         ev(6, 'turn.completed', { durationMs: 10 }),
       ]),
     )
-    const reasoning = screen.getByRole('button', { name: '思考过程' })
+    const reasoning = screen.getByRole('button', { name: /思考/ })
     const answer = screen.getByText('最终答案')
     expect(
       reasoning.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -2700,9 +2704,9 @@ describe('MessageStream 多步骤归组的细节', () => {
     } as unknown as SessionView
     renderStream(single)
     expect(screen.queryByRole('button', { name: /个步骤/ })).toBeNull()
-    const trigger = screen.getByRole('button', { name: /思考过程/ })
+    const trigger = screen.getByRole('button', { name: /思考/ })
     expect(trigger.getAttribute('aria-expanded')).toBe('false')
-    expect(screen.getAllByText('只想一下')[0]!.closest('[aria-hidden="true"]')).toBeTruthy()
+    expect(trigger.textContent).toContain('只想一下')
   })
 
   it('复制本轮回复后显示已复制，剪贴板失败时保持原样', async () => {

@@ -478,17 +478,99 @@ export function groupHasActiveTools(
   )
 }
 
+const assistantsInTurnRun = (
+  messages: readonly MessageView[],
+  turnId: string | undefined,
+  runId: string,
+): readonly AssistantMessageView[] =>
+  messages.filter(
+    (message): message is AssistantMessageView =>
+      message.role === 'assistant' && message.turnId === turnId && message.runId === runId,
+  )
+
+/** 流式正文更像用户可见结论（如中文回复）还是中途英文 narration。 */
+export function likelyUserFacingReplyProse(prose: string): boolean {
+  const trimmed = prose.trim()
+  if (trimmed === '') return false
+  const cjk = (trimmed.match(/[\u4e00-\u9fff]/g) ?? []).length
+  const latin = (trimmed.match(/[A-Za-z]/g) ?? []).length
+  if (cjk > latin) return true
+  if (latin > 0 && cjk === 0) return false
+  return true
+}
+
+/**
+ * 流式助手正文应进思考区还是主正文。与 {@link shouldShowProseOutside} 一致，并在轮次进行中
+ * 把会随后续工具/助手步骤收拢的中途 prose 提前归入思考区。
+ */
+export function classifyStreamingAssistantProse(
+  messages: readonly MessageView[],
+  live: LiveMessageView,
+  view: SessionView,
+  prose: string,
+): 'answer' | 'thinking' {
+  const trimmed = prose.trim()
+  if (trimmed === '') return 'thinking'
+
+  const turnId = live.turnId
+  const runId = live.runId
+  const run = view.runs[runId]
+  const turnRunning = run?.turn?.status === 'running' && run.turn.turnId === turnId
+
+  const hypothetical: AssistantMessageView = {
+    role: 'assistant',
+    messageId: live.messageId,
+    runId,
+    turnId,
+    seq: Number.MAX_SAFE_INTEGER,
+    ts: 0,
+    content: [{ type: 'text', text: prose }],
+    toolCalls: [],
+    model: run?.model ?? { providerId: '', modelId: '' },
+    incomplete: false,
+    reasoning: undefined,
+  }
+  const all = [...messages, hypothetical]
+  const index = all.length - 1
+  const showOutside = shouldShowProseOutside(all, index)
+  if (!showOutside) return 'thinking'
+  if (!turnRunning) return 'answer'
+
+  const priorAssistants = assistantsInTurnRun(messages, turnId, runId)
+  if (priorAssistants.length === 0) {
+    return likelyUserFacingReplyProse(prose) ? 'answer' : 'thinking'
+  }
+
+  const lastPrior = priorAssistants[priorAssistants.length - 1]!
+  const lastHadProse = textOf(lastPrior.content).trim() !== ''
+  const lastHadTools = lastPrior.toolCalls.length > 0
+  if (lastHadTools && !lastHadProse && likelyUserFacingReplyProse(prose)) return 'answer'
+  return 'thinking'
+}
+
 /** 流式助手消息拆成外露正文与应收进活动组的思考内容。 */
-export function liveAssistantParts(live: LiveMessageView): {
+export function liveAssistantParts(
+  live: LiveMessageView,
+  messages: readonly MessageView[] = [],
+  view?: SessionView,
+): {
   readonly answerText: string
   readonly reasoningText: string
 } {
   const parsed =
     live.text !== '' && hasThinkTag(live.text) ? extractThinkContent(live.text) : undefined
-  const answerText = parsed ? parsed.text : live.text
-  const reasoningText = [live.reasoning, parsed?.reasoning ?? '']
-    .filter((part) => part.trim() !== '')
-    .join('\n\n')
+  let answerText = parsed ? parsed.text : live.text
+  const reasoningParts = [live.reasoning, parsed?.reasoning ?? ''].filter(
+    (part) => part.trim() !== '',
+  )
+  if (view !== undefined && answerText.trim() !== '') {
+    const role = classifyStreamingAssistantProse(messages, live, view, answerText)
+    if (role === 'thinking') {
+      reasoningParts.push(answerText)
+      answerText = ''
+    }
+  }
+  const reasoningText = reasoningParts.join('\n\n')
   return { answerText, reasoningText }
 }
 

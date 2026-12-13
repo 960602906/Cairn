@@ -437,7 +437,8 @@ export function MessageStream({
     runningKey !== undefined && tail?.kind === 'activity_group' && tail.turnId === rootTurnId
   const rootLive = live.filter((entry) => isRootStreamLive(entry, view.runs, view.delegations))
   const primaryLive = rootLive[0]
-  const liveParts = primaryLive === undefined ? undefined : liveAssistantParts(primaryLive)
+  const liveParts =
+    primaryLive === undefined ? undefined : liveAssistantParts(primaryLive, messages, view)
   const tailMatchesLive =
     primaryLive !== undefined &&
     tail?.kind === 'activity_group' &&
@@ -630,7 +631,9 @@ export function MessageStream({
     afterLast(messages.at(-1)?.seq ?? 0, view.toolOutputOmitted)
   const tailTeamDivider = showSessionChrome ? liveTeamChange?.team : undefined
   const tailSwitch = showSessionChrome && liveTeamChange === undefined ? liveSwitch : undefined
-  const tailLive = live.filter((message) => liveAssistantParts(message).answerText !== '')
+  const tailLive = live.filter(
+    (message) => liveAssistantParts(message, messages, view).answerText !== '',
+  )
   const tailDetached = showSessionChrome && showDetachedThinkingGroup
   const hasTail =
     tailPlans.length > 0 ||

@@ -190,12 +190,13 @@ export function StreamTail({
           )
         })()}
       {live
-        .filter((message) => liveAssistantParts(message).answerText !== '')
+        .filter((message) => liveAssistantParts(message, messages, view).answerText !== '')
         .map((message, index) => (
           <LiveMessage
             key={message.messageId}
             live={message}
             view={view}
+            messages={messages}
             continued={index === 0 && continues(lastMessage, message)}
             entering={enteringIds.has(message.messageId)}
             resolvePaths={resolvePaths}
