@@ -168,6 +168,8 @@ export interface MemoryEntryRow {
   use_count: number
   last_used_at: number | null
   superseded_by: string | null
+  corrects_memory_id: string | null
+  proposal_kind: string | null
   source_run_id: string | null
   source_agent_id: string | null
   created_at: number
@@ -356,6 +358,10 @@ export const toMemoryEntry = (row: MemoryEntryRow): MemoryEntryRecord => ({
   useCount: row.use_count,
   ...(row.last_used_at === null ? {} : { lastUsedAt: row.last_used_at }),
   ...(row.superseded_by === null ? {} : { supersededBy: row.superseded_by }),
+  ...(row.corrects_memory_id === null ? {} : { correctsMemoryId: row.corrects_memory_id }),
+  ...(row.proposal_kind === null || row.proposal_kind === ''
+    ? {}
+    : { proposalKind: row.proposal_kind as NonNullable<MemoryEntryRecord['proposalKind']> }),
   source: row.source,
   createdAt: row.created_at,
   updatedAt: row.updated_at,

@@ -243,6 +243,43 @@ describe('createMemoryExtractService（M10-02）', () => {
     service.stop()
   })
 
+  it('计划轮（含 propose_plan）不提取记忆', async () => {
+    const { events, remember, requestsCount, service } = setup()
+    const planTurn = turn('plan')
+    publish(events, [
+      opened(),
+      runCreated(),
+      planTurn[0]!,
+      planTurn[1]!,
+      {
+        v: 1,
+        sessionId: 's1',
+        runId: 'r1',
+        turnId: 'plan',
+        ts: 3.5,
+        type: 'tool.requested',
+        payload: {
+          toolCallId: 'plan-1',
+          name: 'propose_plan',
+          input: { goal: '读代码' },
+        },
+      },
+      planTurn[2]!,
+    ])
+    await new Promise((resolve) => setTimeout(resolve, 25))
+    expect(remember).not.toHaveBeenCalled()
+    expect(requestsCount()).toBe(0)
+    service.stop()
+  })
+
+  it('模型返回空数组时不调用 remember', async () => {
+    const h = setup({ text: '[]' })
+    publish(h.events, [opened(), runCreated(), ...turn()])
+    await new Promise((resolve) => setTimeout(resolve, 25))
+    expect(h.remember).not.toHaveBeenCalled()
+    h.service.stop()
+  })
+
   it('根轮次结束后提取并提议，记录 extract 来源与用量', async () => {
     const { events, requests, remember, service } = setup()
     publish(events, [opened(), runCreated(), ...turn()])
@@ -452,6 +489,35 @@ describe('createMemoryExtractService（M10-02）', () => {
       '约定四：不要自动提交',
     ])
     h.service.stop()
+  })
+
+  it('近重复提取带 memoryId 时走 remember 更正提案', async () => {
+    const text = JSON.stringify([{ scope: 'project', content: '约定二：先跑单测并看覆盖率' }])
+    const h = setup({ text })
+    h.storage.memories.create({
+      memoryId: 'existing',
+      scope: 'project',
+      projectId: 'p1',
+      content: '约定二：先跑单测',
+    })
+    publish(h.events, [opened(), runCreated(), ...turn()])
+    await waitRemember(h.remember)
+    expect(h.remember).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: '约定二：先跑单测并看覆盖率',
+        correctsMemoryId: 'existing',
+        proposalKind: 'correct',
+      }),
+    )
+    h.service.stop()
+  })
+
+  it('stop 之后新完成的轮次不会再调度提取', async () => {
+    const h = setup()
+    h.service.stop()
+    publish(h.events, [opened(), runCreated(), ...turn()])
+    await new Promise((resolve) => setTimeout(resolve, 25))
+    expect(h.remember).not.toHaveBeenCalled()
   })
 
   it('同一会话同时只跑一次，stop 后不再调用', async () => {

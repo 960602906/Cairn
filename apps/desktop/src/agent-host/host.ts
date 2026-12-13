@@ -513,7 +513,6 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
     const registerMcpToolsInto = createMcpToolRegistrar(endpoint, onError)
     const visibleSpecs = (mode: 'normal' | 'plan', executing: boolean) =>
       visibleToolSpecs(registry, agentDefinition, mode, executing)
-
     registerMcpToolsInto(registry, init.mcpTools ?? [])
     /** 本轮启用的技能。`prepareTurn` 每轮替换，`load_skill` 按名称读取。 */
     const skillCatalog: SkillCatalogEntry[] = []

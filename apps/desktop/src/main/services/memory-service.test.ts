@@ -1,4 +1,4 @@
-﻿import { BUILTIN_CODER } from '@cairn/core'
+﻿import { BUILTIN_CODER, memoryContentFingerprint } from '@cairn/core'
 import type { AgentDefinition, UnsequencedEvent } from '@cairn/protocol'
 import { createMemoryStorage } from '@cairn/storage'
 import { describe, expect, it } from 'vitest'
@@ -423,6 +423,13 @@ describe('createMemoryService：创建、钉选、遗忘与更正（M10-01）', 
   const allScopes = {
     memory: { scopes: ['session', 'project', 'global'] as AgentDefinition['memory']['scopes'] },
   }
+  const autoWriteScopes = {
+    memory: {
+      scopes: ['session', 'project', 'global'] as AgentDefinition['memory']['scopes'],
+      write: 'auto' as const,
+    },
+    autoWriteEnabled: true,
+  }
 
   it('用户直接创建生效条目，归属按范围校验', () => {
     const { service, storage } = setup()
@@ -488,7 +495,7 @@ describe('createMemoryService：创建、钉选、遗忘与更正（M10-01）', 
   })
 
   it('按 id 遗忘：硬删除并发布 memory.deleted', () => {
-    const { service, storage, published } = setup(allScopes)
+    const { service, storage, published } = setup(autoWriteScopes)
     const { entry } = service.create({ scope: 'global', content: '全局' })
     published.length = 0
     expect(
@@ -583,7 +590,7 @@ describe('createMemoryService：创建、钉选、遗忘与更正（M10-01）', 
   })
 
   it('更正：新建同归属条目并取代旧条，旧条不再注入', () => {
-    const { service, storage, published } = setup(allScopes)
+    const { service, storage, published } = setup(autoWriteScopes)
     const { entry } = service.create({
       scope: 'project',
       projectId: 'p1',
@@ -598,7 +605,7 @@ describe('createMemoryService：创建、钉选、遗忘与更正（M10-01）', 
       memoryId: entry.memoryId,
       content: '  新约定  ',
     })
-    expect(corrected.supersededBy).toBe(entry.memoryId)
+    expect(corrected).toMatchObject({ supersededBy: entry.memoryId, status: 'active' })
     expect(corrected.memoryId).not.toBe(entry.memoryId)
     expect(storage.memories.get(corrected.memoryId)).toMatchObject({
       scope: 'project',
@@ -681,6 +688,284 @@ describe('createMemoryService：创建、钉选、遗忘与更正（M10-01）', 
     ).toBe(MemoryErrorCode.Disabled)
   })
 
+  it('auto 更正全局记忆时写入新条目并取代旧条目', () => {
+    const { service, storage } = setup(autoWriteScopes)
+    storage.memories.create({ memoryId: 'g-old', scope: 'global', content: '旧全局说明' })
+    const corrected = service.correct({
+      sessionId: 's1',
+      runId: 'r1',
+      agent,
+      memoryId: 'g-old',
+      content: '新全局说明',
+    })
+    expect(storage.memories.get('g-old')?.supersededBy).toBe(corrected.memoryId)
+    expect(storage.memories.get(corrected.memoryId)?.scope).toBe('global')
+  })
+
+  it('更正完成状态时会取代同主题仍描述下一步的其它活跃记忆', () => {
+    const { service, storage } = setup(autoWriteScopes)
+    const progress = [
+      { memoryId: 'p1', content: 'M11-01 完成，下一步 M11-06 与 storage.ts。' },
+      { memoryId: 'p2', content: '下一步：M11-02 虚拟滚动，然后拆分 storage.ts。' },
+      { memoryId: 'p3', content: 'M11 收尾检查尚未完成。' },
+      { memoryId: 'keep', content: '无关：提交信息用中文。' },
+    ]
+    for (const note of progress) {
+      storage.memories.create({
+        memoryId: note.memoryId,
+        scope: 'project',
+        projectId: 'p1',
+        content: note.content,
+      })
+    }
+    const corrected = service.correct({
+      sessionId: 's1',
+      runId: 'r1',
+      agent,
+      memoryId: 'p2',
+      content: 'M11 已全线完成，0.2.1 已发布。',
+    })
+    expect(storage.memories.get('p2')?.supersededBy).toBe(corrected.memoryId)
+    expect(storage.memories.get('p1')?.supersededBy).toBe(corrected.memoryId)
+    expect(storage.memories.get('p3')?.supersededBy).toBe(corrected.memoryId)
+    expect(storage.memories.get('keep')?.supersededBy).toBeUndefined()
+  })
+
+  it('auto remember 更正目标不存在时仍写入新条目', () => {
+    const { service, storage } = setup(autoWriteScopes)
+    const created = service.remember({
+      sessionId: 's1',
+      runId: 'r1',
+      agent,
+      scope: 'project',
+      content: '新的进度说明',
+      correctsMemoryId: 'missing-id',
+      proposalKind: 'correct',
+    })
+    expect(created.status).toBe('active')
+    expect(storage.memories.get(created.memoryId)?.content).toBe('新的进度说明')
+    expect(storage.memories.get('missing-id')).toBeUndefined()
+  })
+
+  it('auto remember 带 correct 提案时立即取代并清理同主题陈旧条目', () => {
+    const { service, storage, published } = setup(autoWriteScopes)
+    const target = storage.memories.create({
+      memoryId: 't1',
+      scope: 'project',
+      projectId: 'p1',
+      content: '下一步：拆分 storage.ts',
+    })
+    storage.memories.create({
+      memoryId: 'stale',
+      scope: 'project',
+      projectId: 'p1',
+      content: 'M11 还剩 storage.ts 待拆分，下一步写测试。',
+    })
+    const corrected = service.remember({
+      sessionId: 's1',
+      runId: 'r1',
+      agent,
+      scope: 'project',
+      content: 'M11 已完成，storage.ts 已拆分。',
+      correctsMemoryId: target.memoryId,
+      proposalKind: 'correct',
+    })
+    expect(corrected.status).toBe('active')
+    expect(storage.memories.get(target.memoryId)?.supersededBy).toBe(corrected.memoryId)
+    expect(storage.memories.get('stale')?.supersededBy).toBe(corrected.memoryId)
+    expect(published.filter((event) => event.type === 'memory.merged').length).toBeGreaterThan(0)
+  })
+
+  it('propose：forget 写入待确认的删除提议，接受后才删除目标', () => {
+    const proposeAgent = {
+      id: BUILTIN_CODER.id,
+      version: 1,
+    }
+    const { service, storage, published } = setup({
+      memory: { write: 'propose', scopes: ['global', 'project', 'session'] },
+    })
+    const entry = storage.memories.create({
+      memoryId: 'g-forget',
+      scope: 'global',
+      content: '待删除的全局记忆',
+    })
+    const proposed = service.forget({
+      sessionId: 's1',
+      runId: 'r1',
+      agent: proposeAgent,
+      memoryId: entry.memoryId,
+    })
+    expect(storage.memories.get(entry.memoryId)?.status).toBe('active')
+    expect(storage.memories.get(proposed.memoryId)).toMatchObject({
+      proposalKind: 'forget',
+      correctsMemoryId: entry.memoryId,
+      status: 'proposed',
+    })
+    expect(published.at(-1)).toMatchObject({ type: 'memory.proposed' })
+    service.respond({ sessionId: 's1', memoryId: proposed.memoryId, action: 'accept' })
+    expect(storage.memories.get(entry.memoryId)).toBeUndefined()
+  })
+
+  it('接受未预取代的 correct 提议时仍取代目标', () => {
+    const { service, storage } = setup({
+      memory: { write: 'propose', scopes: ['global', 'project', 'session'] },
+    })
+    storage.memories.create({
+      memoryId: 'legacy',
+      scope: 'project',
+      projectId: 'p1',
+      content: '旧说明',
+    })
+    storage.memories.propose({
+      memoryId: 'legacy-corr',
+      scope: 'project',
+      projectId: 'p1',
+      content: '新说明',
+      correctsMemoryId: 'legacy',
+      proposalKind: 'correct',
+    })
+    service.respond({ sessionId: 's1', memoryId: 'legacy-corr', action: 'accept' })
+    expect(storage.memories.get('legacy')?.supersededBy).toBe('legacy-corr')
+    expect(storage.memories.get('legacy-corr')?.status).toBe('active')
+  })
+
+  it('接受 correct 提议时目标已不存在仍确认新内容', () => {
+    const { service, storage } = setup()
+    storage.memories.propose({
+      memoryId: 'cp',
+      scope: 'global',
+      content: '新内容',
+      correctsMemoryId: 'missing',
+      proposalKind: 'correct',
+    })
+    service.respond({ sessionId: 's1', memoryId: 'cp', action: 'accept' })
+    expect(storage.memories.get('cp')?.status).toBe('active')
+    expect(storage.memories.get('missing')).toBeUndefined()
+  })
+
+  it('接受 forget 提议时目标已不存在则只删除提议', () => {
+    const { service, storage } = setup({
+      memory: { write: 'propose', scopes: ['global', 'project', 'session'] },
+    })
+    storage.memories.propose({
+      memoryId: 'fp',
+      scope: 'global',
+      content: 'gone',
+      correctsMemoryId: 'gone',
+      proposalKind: 'forget',
+    })
+    service.respond({ sessionId: 's1', memoryId: 'fp', action: 'accept' })
+    expect(storage.memories.get('fp')).toBeUndefined()
+  })
+
+  it('propose：correct 立即取代原条目但仍待确认；接受后变为 active', () => {
+    const proposeAgent = {
+      id: BUILTIN_CODER.id,
+      version: 1,
+    }
+    const { service, storage } = setup({
+      memory: { write: 'propose', scopes: ['global', 'project', 'session'] },
+    })
+    const entry = storage.memories.create({
+      memoryId: 'g-correct',
+      scope: 'project',
+      projectId: 'p1',
+      content: '旧进度说明',
+    })
+    const proposed = service.correct({
+      sessionId: 's1',
+      runId: 'r1',
+      agent: proposeAgent,
+      memoryId: entry.memoryId,
+      content: '新进度说明',
+    })
+    expect(proposed.status).toBe('proposed')
+    expect(storage.memories.get(entry.memoryId)?.supersededBy).toBe(proposed.memoryId)
+    expect(storage.memories.get(proposed.memoryId)?.status).toBe('proposed')
+    service.respond({ sessionId: 's1', memoryId: proposed.memoryId, action: 'accept' })
+    expect(storage.memories.get(proposed.memoryId)?.status).toBe('active')
+    expect(storage.memories.get(proposed.memoryId)?.content).toBe('新进度说明')
+  })
+
+  it('propose：correct 立即取代关联的陈旧进度条目', () => {
+    const proposeAgent = { id: BUILTIN_CODER.id, version: 1 }
+    const { service, storage } = setup({
+      memory: { write: 'propose', scopes: ['global', 'project', 'session'] },
+    })
+    storage.memories.create({
+      memoryId: 'm-old-1',
+      scope: 'project',
+      projectId: 'p1',
+      content: 'M11-01 已合并，下一步是 M11-06 虚拟滚动与 storage.ts 拆分。',
+    })
+    const target = storage.memories.create({
+      memoryId: 'm-old-2',
+      scope: 'project',
+      projectId: 'p1',
+      content: '下一步：M11-02 message-list 虚拟滚动，然后拆分 storage.ts。',
+    })
+    const proposed = service.correct({
+      sessionId: 's1',
+      runId: 'r1',
+      agent: proposeAgent,
+      memoryId: target.memoryId,
+      content: 'M11 已全线完成。',
+    })
+    expect(proposed.status).toBe('proposed')
+    expect(storage.memories.get('m-old-1')?.supersededBy).toBe(proposed.memoryId)
+    expect(storage.memories.get('m-old-2')?.supersededBy).toBe(proposed.memoryId)
+  })
+
+  it('拒绝 correct 提议时恢复被取代的旧条目', () => {
+    const proposeAgent = { id: BUILTIN_CODER.id, version: 1 }
+    const { service, storage } = setup({
+      memory: { write: 'propose', scopes: ['global', 'project', 'session'] },
+    })
+    storage.memories.create({
+      memoryId: 'stale',
+      scope: 'project',
+      projectId: 'p1',
+      content: '下一步：继续拆分 storage.ts',
+    })
+    const entry = storage.memories.create({
+      memoryId: 'old',
+      scope: 'project',
+      projectId: 'p1',
+      content: '旧进度：M11-02 虚拟滚动',
+    })
+    const proposed = service.correct({
+      sessionId: 's1',
+      runId: 'r1',
+      agent: proposeAgent,
+      memoryId: entry.memoryId,
+      content: 'M11 已全线完成',
+    })
+    expect(storage.memories.get(entry.memoryId)?.supersededBy).toBe(proposed.memoryId)
+    storage.memories.supersede('stale', proposed.memoryId)
+    service.respond({ sessionId: 's1', memoryId: proposed.memoryId, action: 'reject' })
+    expect(storage.memories.get(entry.memoryId)?.supersededBy).toBeUndefined()
+    expect(storage.memories.get('stale')?.supersededBy).toBeUndefined()
+    expect(storage.memories.get(proposed.memoryId)).toBeUndefined()
+  })
+
+  it('拒绝提议后记 tombstone，相同内容不能再 propose', () => {
+    const { service, storage } = setup()
+    const content = '重复拒绝测试：提交标题用动词开头'
+    service.remember({ sessionId: 's1', runId: 'r1', agent, scope: 'global', content })
+    service.respond({ sessionId: 's1', memoryId: 'mem-1', action: 'reject' })
+    expect(
+      storage.memories.isRejected({
+        scope: 'global',
+        contentHash: memoryContentFingerprint(content),
+      }),
+    ).toBe(true)
+    expect(
+      errorCode(() =>
+        service.remember({ sessionId: 's1', runId: 'r1', agent, scope: 'global', content }),
+      ),
+    ).toBe(MemoryErrorCode.RejectedDuplicate)
+  })
+
   it('只能更正已生效的条目', () => {
     const { service } = setup(allScopes)
     const proposed = service.remember({
@@ -741,7 +1026,29 @@ describe('createMemoryService：空闲巩固（M10-04）', () => {
   })
 
   it('长期未用且低分的非钉选条目降权，钉选与最近使用的条目不受影响', () => {
-    const { service, storage } = setup({ clock: 456 })
+    let clock = 1_000_000
+    const storage = createMemoryStorage({ now: () => clock })
+    storage.projects.create({ projectId: 'p1', name: 'A', path: '/work/a' })
+    storage.sessions.create({
+      sessionId: 's1',
+      projectId: 'p1',
+      workspacePath: '/work/a',
+      title: 'A1',
+    })
+    const published: UnsequencedEvent[] = []
+    const service = createMemoryService({
+      storage,
+      events: {
+        publish: (events) => {
+          published.push(...events)
+          return []
+        },
+      },
+      definition: () => ({ ...BUILTIN_CODER, memory: BUILTIN_CODER.memory }),
+      autoWriteEnabled: () => false,
+      createId: () => `mem-${clock++}`,
+      now: () => clock,
+    })
     const old = service.create({
       scope: 'global',
       content: '很长时间没用到的约定',
@@ -758,15 +1065,80 @@ describe('createMemoryService：空闲巩固（M10-04）', () => {
       content: '最近用过的约定',
       importance: 0.3,
     }).entry
-    storage.memories.touchUsage([used.memoryId], 456)
+    clock += 120 * 24 * 60 * 60 * 1000
+    storage.memories.touchUsage([used.memoryId], clock)
 
-    const result = service.consolidate({ sessionId: 's1', idleBeforeMs: -1, decayStep: 0.1 })
+    const result = service.consolidate({
+      sessionId: 's1',
+      idleBeforeMs: 90 * 24 * 60 * 60 * 1000,
+      decayStep: 0.1,
+    })
 
     expect(result.decayed).toBe(1)
     expect(storage.memories.get(old.memoryId)?.importance).toBe(0.2)
     expect(storage.memories.get(pinned.memoryId)?.importance).toBe(0.3)
     expect(storage.memories.get(used.memoryId)?.importance).toBe(0.3)
     expect(storage.memories.get(old.memoryId)?.updatedAt).toBe(old.updatedAt)
+  })
+
+  it('不再对已是最低权重的空闲条目重复衰减', () => {
+    let clock = 2_000_000
+    const storage = createMemoryStorage({ now: () => clock })
+    storage.projects.create({ projectId: 'p1', name: 'A', path: '/work/a' })
+    storage.sessions.create({
+      sessionId: 's1',
+      projectId: 'p1',
+      workspacePath: '/work/a',
+      title: 'A1',
+    })
+    const service = createMemoryService({
+      storage,
+      events: { publish: () => [] },
+      definition: () => ({ ...BUILTIN_CODER, memory: BUILTIN_CODER.memory }),
+      autoWriteEnabled: () => false,
+      createId: () => 'mem-floor',
+      now: () => clock,
+    })
+    const atFloor = service.create({
+      scope: 'global',
+      content: '已在最低权重',
+      importance: 0.1,
+    }).entry
+    clock += 120 * 24 * 60 * 60 * 1000
+    expect(
+      service.consolidate({
+        sessionId: 's1',
+        idleBeforeMs: 90 * 24 * 60 * 60 * 1000,
+        decayStep: 0.05,
+      }).decayed,
+    ).toBe(0)
+    expect(storage.memories.get(atFloor.memoryId)?.importance).toBe(0.1)
+  })
+
+  it('合并时把钉选状态折进同分保留条目', () => {
+    const { service, storage } = setup()
+    const keeper = service.create({ scope: 'global', content: '同分约定', importance: 0.5 }).entry
+    const duplicate = service.create({
+      scope: 'global',
+      content: '同分约定。',
+      importance: 0.5,
+    }).entry
+    service.pin({ memoryId: duplicate.memoryId, pinned: true })
+    expect(service.consolidate({ sessionId: 's1' }).merged).toBe(1)
+    const stillActive = [keeper, duplicate]
+      .map((entry) => storage.memories.get(entry.memoryId))
+      .filter((entry) => entry?.supersededBy === undefined)
+    expect(stillActive).toHaveLength(1)
+    expect(stillActive[0]?.pinned).toBe(true)
+  })
+
+  it('合并全局近重复时不发 memory.merged（无会话可归属）', () => {
+    const { service, published } = setup()
+    service.create({ scope: 'global', content: '全局约定', importance: 0.4 })
+    service.create({ scope: 'global', content: '全局约定。', importance: 0.4 })
+    published.length = 0
+    service.consolidate({})
+    expect(published.filter((event) => event.type === 'memory.merged')).toHaveLength(0)
   })
 })
 
@@ -799,6 +1171,34 @@ describe('createMemoryService：按需回忆（M10-03）', () => {
     expect(service.recall({ sessionId: 's1', agent, query: 'pnpm' }).entries).toHaveLength(1)
     expect(service.recall({ sessionId: 's1', agent, query: '中文' }).entries).toHaveLength(1)
     expect(storage.memories.get(global.memoryId)?.useCount).toBe(2)
+  })
+
+  it('recall 支持无空格中文问句检索', () => {
+    const { service } = setup()
+    const entry = service.create({
+      scope: 'project',
+      projectId: 'p1',
+      content: '虚拟仓鼠「月桂叶饼干」平时吃种子混合粮',
+    }).entry
+    const recalled = service.recall({
+      sessionId: 's1',
+      agent,
+      query: '虚拟仓鼠平时吃什么',
+    })
+    expect(recalled.entries.map((row) => row.memoryId)).toEqual([entry.memoryId])
+  })
+
+  it('支持自定义 recall limit 并在 Agent 未声明范围时拒绝', () => {
+    const { service } = setup()
+    service.create({ scope: 'global', content: 'alpha beta gamma' })
+    expect(
+      service.recall({ sessionId: 's1', agent, query: 'alpha', limit: 1 }).entries,
+    ).toHaveLength(1)
+
+    const emptyScopes = setup({ memory: { scopes: [], write: 'propose' } })
+    expect(
+      errorCode(() => emptyScopes.service.recall({ sessionId: 's1', agent, query: 'alpha' })),
+    ).toBe(MemoryErrorCode.Disabled)
   })
 
   it('按 Agent 声明收窄范围，未配置或会话不存在时拒绝', () => {

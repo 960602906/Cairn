@@ -37,6 +37,7 @@ const SENSITIVE_ALLOWANCE =
 export interface ExistingMemory {
   readonly scope: MemoryScope
   readonly content: string
+  readonly memoryId?: string
 }
 
 export interface MemoryExtractRequestInput {
@@ -48,6 +49,8 @@ export interface MemoryExtractRequestInput {
 export interface MemoryExtractCandidate {
   readonly scope: MemoryScope
   readonly content: string
+  /** 近重复时作为更正提议，取代这条已有记忆。 */
+  readonly correctsMemoryId?: string
 }
 
 export interface ParseMemoryExtractOptions {
@@ -110,6 +113,14 @@ export function parseMemoryExtract(
     if (containsSecret(content, options.knownSecrets)) continue
     if (options.allowSensitive !== true && containsSensitivePersonalData(content)) continue
     const scope = narrowestScope(record.scope, allowed)
+    const duplicate = existing.find((entry) => isNearDuplicate(entry.content, content))
+    if (duplicate !== undefined && duplicate.memoryId !== undefined) {
+      if (contentKey(content) === contentKey(duplicate.content)) continue
+      const candidate = { scope, content, correctsMemoryId: duplicate.memoryId }
+      if (accepted.some((entry) => isNearDuplicate(entry.content, content))) continue
+      accepted.push(candidate)
+      continue
+    }
     const candidate = { scope, content }
     if (existing.some((entry) => isNearDuplicate(entry.content, content))) continue
     if (accepted.some((entry) => isNearDuplicate(entry.content, content))) continue
@@ -143,11 +154,15 @@ function normalizeContent(content: string): string {
   return content.trim().replace(/\s+/g, ' ')
 }
 
-/** 去掉标点与大小写差异，用于近重复判断。 */
-function contentKey(content: string): string {
+/** 去掉标点与大小写差异，用于近重复判断与拒绝墓碑。 */
+export function memoryContentFingerprint(content: string): string {
   return normalizeContent(content)
     .toLocaleLowerCase()
     .replace(/[\s\p{P}\p{S}]+/gu, '')
+}
+
+function contentKey(content: string): string {
+  return memoryContentFingerprint(content)
 }
 
 /**

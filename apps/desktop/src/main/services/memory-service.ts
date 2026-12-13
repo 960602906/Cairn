@@ -11,12 +11,13 @@
  * 不依赖 Electron。
  */
 import { randomUUID } from 'node:crypto'
-import { isNearDuplicate } from '@cairn/core'
+import { isNearDuplicate, memoryContentFingerprint, relatedStaleMemoryIds } from '@cairn/core'
 import {
   RpcError,
   type AgentDefinition,
   type MemoryEntry,
   type MemoryScope,
+  type MemoryProposalKind,
   type MemorySource,
   type MemoryStatus,
   type RunAgentRef,
@@ -39,6 +40,8 @@ export const MemoryErrorCode = {
   InvalidOwner: 'memory.invalid_owner',
   /** 无人值守运行没有用户可确认，`propose` 被拒绝。 */
   Unattended: 'memory.unattended',
+  /** 用户曾拒绝相同内容的提议。 */
+  RejectedDuplicate: 'memory.rejected_duplicate',
 } as const
 
 export interface RememberParams {
@@ -51,6 +54,8 @@ export interface RememberParams {
   readonly mode?: 'interactive' | 'unattended'
   /** 来源；`remember` 工具省略，自动提取传 `extract` / `compaction_extract`（M10-02）。 */
   readonly source?: MemorySource
+  readonly correctsMemoryId?: string
+  readonly proposalKind?: MemoryProposalKind
 }
 
 export interface RespondMemoryParams {
@@ -112,6 +117,7 @@ export interface CorrectedMemory {
   readonly memoryId: string
   /** 被取代的旧条目 id。 */
   readonly supersededBy: string
+  readonly status: 'proposed' | 'active'
 }
 
 /** `recall` 工具（M10-03）：按当前问题检索与本会话/项目相关的已确认记忆。 */
@@ -227,8 +233,100 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
     return entry
   }
 
-  return {
-    remember({ sessionId, runId, agent, scope, content, mode = 'interactive', source }) {
+  function rejectionKey(
+    scope: MemoryScope,
+    content: string,
+    sessionId?: string,
+    projectId?: string,
+  ) {
+    return {
+      scope,
+      contentHash: memoryContentFingerprint(content),
+      ...(sessionId === undefined ? {} : { sessionId }),
+      ...(projectId === undefined ? {} : { projectId }),
+    }
+  }
+
+  function ownerActiveEntries(entry: Pick<MemoryEntry, 'scope' | 'sessionId' | 'projectId'>) {
+    return options.storage.memories
+      .list({
+        ...(entry.sessionId === undefined ? {} : { sessionId: entry.sessionId }),
+        ...(entry.projectId === undefined ? {} : { projectId: entry.projectId }),
+        status: 'active',
+      })
+      .filter((row) => row.scope === entry.scope)
+  }
+
+  function supersedeStaleRelated(params: {
+    readonly entry: MemoryEntry
+    readonly newId: string
+    readonly previousContent: string
+    readonly updatedContent: string
+    readonly sessionId: string
+    readonly runId: string
+  }) {
+    const staleIds = relatedStaleMemoryIds(
+      ownerActiveEntries(params.entry).map((row) => ({
+        memoryId: row.memoryId,
+        content: row.content,
+        updatedAt: row.updatedAt,
+      })),
+      params.entry.memoryId,
+      params.previousContent,
+      params.updatedContent,
+    )
+    for (const staleId of staleIds) {
+      options.storage.memories.supersede(staleId, params.newId)
+      options.events.publish([
+        {
+          v: 1,
+          sessionId: params.sessionId,
+          runId: params.runId,
+          ts: now(),
+          type: 'memory.merged',
+          payload: { memoryId: staleId, mergedInto: params.newId },
+        },
+      ])
+    }
+  }
+
+  function applyCorrectionSupersession(params: {
+    readonly correctsMemoryId: string
+    readonly memoryId: string
+    readonly trimmed: string
+    readonly sessionId: string
+    readonly runId: string
+  }) {
+    const previous = options.storage.memories.get(params.correctsMemoryId)
+    if (!previous) return
+    options.storage.memories.supersede(params.correctsMemoryId, params.memoryId)
+    supersedeStaleRelated({
+      entry: previous,
+      newId: params.memoryId,
+      previousContent: previous.content,
+      updatedContent: params.trimmed,
+      sessionId: params.sessionId,
+      runId: params.runId,
+    })
+  }
+
+  function writeIsAuto(agent: RunAgentRef): boolean {
+    const policy = options.definition(agent)?.memory
+    return policy?.write === 'auto' && options.autoWriteEnabled()
+  }
+
+  const service: MemoryService = {
+    remember({
+      sessionId,
+      runId,
+      agent,
+      scope,
+      content,
+      mode = 'interactive',
+      source,
+      correctsMemoryId,
+      proposalKind,
+    }) {
       const policy = options.definition(agent)?.memory
       if (!policy || policy.write === 'never') {
         throw new RpcError(MemoryErrorCode.Disabled, { agentId: agent.id })
@@ -239,26 +337,48 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
           scopes: policy.scopes.join(','),
         })
       }
-      const auto = policy.write === 'auto' && options.autoWriteEnabled()
+      const auto = writeIsAuto(agent)
       // 无人值守运行没有用户可确认提议：只有 auto 全开启时才能写（M10-02）。
       if (mode === 'unattended' && !auto) {
         throw new RpcError(MemoryErrorCode.Unattended, { agentId: agent.id })
       }
       const session = options.storage.sessions.get(sessionId)
       if (!session) throw new RpcError('storage.not_found', { sessionId })
+      const trimmed = content.trim()
+      const ownerSessionId = scope === 'session' ? sessionId : undefined
+      const ownerProjectId = scope === 'project' ? session.projectId : undefined
+      if (
+        options.storage.memories.isRejected(
+          rejectionKey(scope, trimmed, ownerSessionId, ownerProjectId),
+        )
+      ) {
+        throw new RpcError(MemoryErrorCode.RejectedDuplicate, { scope })
+      }
       const memoryId = createId()
+      const kind = proposalKind ?? (correctsMemoryId === undefined ? 'create' : 'correct')
       options.storage.memories.propose({
         memoryId,
         scope,
-        content: content.trim(),
+        content: trimmed,
         ...(scope === 'session' ? { sessionId } : {}),
         ...(scope === 'project' ? { projectId: session.projectId } : {}),
         sourceRunId: runId,
         sourceAgentId: agent.id,
         ...(source === undefined ? {} : { source }),
+        ...(correctsMemoryId === undefined ? {} : { correctsMemoryId }),
+        proposalKind: kind,
       })
       if (auto) {
         options.storage.memories.confirm(memoryId)
+        if (correctsMemoryId !== undefined && kind === 'correct') {
+          applyCorrectionSupersession({
+            correctsMemoryId,
+            memoryId,
+            trimmed,
+            sessionId,
+            runId,
+          })
+        }
         options.events.publish([
           {
             v: 1,
@@ -266,10 +386,25 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
             runId,
             ts: now(),
             type: 'memory.accepted',
-            payload: { memoryId, scope, content: content.trim(), origin: 'auto' },
+            payload: {
+              memoryId,
+              scope,
+              content: trimmed,
+              origin: correctsMemoryId === undefined ? 'auto' : 'correct',
+            },
           },
         ])
         return { memoryId, status: 'active' }
+      }
+      // propose 写入时更正仍要立即取代陈旧进度，否则下一轮仍会注入过时「下一步」。
+      if (correctsMemoryId !== undefined && kind === 'correct') {
+        applyCorrectionSupersession({
+          correctsMemoryId,
+          memoryId,
+          trimmed,
+          sessionId,
+          runId,
+        })
       }
       options.events.publish([
         {
@@ -362,6 +497,36 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
       // 按最新 Agent 定义再校验一次范围与归属（工具列表可能来自旧定义）。
       const policy = writablePolicy(agent)
       const entry = visibleEntry(sessionId, memoryId, policy.scopes)
+      if (!writeIsAuto(agent)) {
+        const proposalId = createId()
+        options.storage.memories.propose({
+          memoryId: proposalId,
+          scope: entry.scope,
+          content: entry.content,
+          ...(entry.sessionId === undefined ? {} : { sessionId: entry.sessionId }),
+          ...(entry.projectId === undefined ? {} : { projectId: entry.projectId }),
+          sourceRunId: runId,
+          sourceAgentId: agent.id,
+          correctsMemoryId: memoryId,
+          proposalKind: 'forget',
+        })
+        options.events.publish([
+          {
+            v: 1,
+            sessionId,
+            runId,
+            ts: now(),
+            type: 'memory.proposed',
+            payload: {
+              memoryId: proposalId,
+              scope: entry.scope,
+              content: entry.content,
+              sourceAgentId: agent.id,
+            },
+          },
+        ])
+        return { memoryId: proposalId }
+      }
       options.storage.memories.delete(memoryId)
       options.events.publish([
         {
@@ -383,18 +548,38 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
       if (entry.status !== 'active') {
         throw new RpcError(MemoryErrorCode.NotActive, { memoryId })
       }
+      const trimmed = content.trim()
+      if (!writeIsAuto(agent)) {
+        const proposed = service.remember({
+          sessionId,
+          runId,
+          agent,
+          scope: entry.scope,
+          content: trimmed,
+          correctsMemoryId: memoryId,
+          proposalKind: 'correct',
+        })
+        return { memoryId: proposed.memoryId, supersededBy: memoryId, status: proposed.status }
+      }
       const newId = createId()
       const created = options.storage.memories.create({
         memoryId: newId,
         scope: entry.scope,
-        content: content.trim(),
+        content: trimmed,
         ...(entry.sessionId === undefined ? {} : { sessionId: entry.sessionId }),
         ...(entry.projectId === undefined ? {} : { projectId: entry.projectId }),
         importance: entry.importance,
         source: 'remember',
       })
-      // 旧条目标记被取代：不再进入查询、注入与管理列表，但保留审计记录。
       options.storage.memories.supersede(memoryId, newId)
+      supersedeStaleRelated({
+        entry,
+        newId,
+        previousContent: entry.content,
+        updatedContent: trimmed,
+        sessionId,
+        runId,
+      })
       options.events.publish([
         {
           v: 1,
@@ -410,7 +595,7 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
           },
         },
       ])
-      return { memoryId: newId, supersededBy: memoryId }
+      return { memoryId: newId, supersededBy: memoryId, status: 'active' }
     },
 
     recall({ sessionId, agent, query, limit }) {
@@ -495,7 +680,7 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
 
       let decayed = 0
       for (const entry of options.storage.memories.listAll({ status: 'active' })) {
-        if (entry.pinned || entry.useCount > 0 || entry.importance <= 0.1) continue
+        if (entry.pinned || entry.importance <= 0.1) continue
         const lastTouched = entry.lastUsedAt ?? entry.updatedAt
         if (lastTouched >= at - idleBefore) continue
         const next = Math.max(0.1, Math.round((entry.importance - decayStep) * 100) / 100)
@@ -519,7 +704,37 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
       // 管理界面处理项目 / 全局的遗留提议时没有会话可发事件，只更新存储。
       const eventSessionId = sessionId ?? entry.sessionId
       if (action === 'accept') {
+        if (entry.proposalKind === 'forget' && entry.correctsMemoryId !== undefined) {
+          const target = options.storage.memories.get(entry.correctsMemoryId)
+          if (target) options.storage.memories.delete(entry.correctsMemoryId)
+          options.storage.memories.delete(memoryId)
+          if (eventSessionId !== undefined && target) {
+            options.events.publish([
+              {
+                v: 1,
+                sessionId: eventSessionId,
+                runId: entry.sourceRunId ?? eventSessionId,
+                ts: now(),
+                type: 'memory.deleted',
+                payload: { memoryId: entry.correctsMemoryId, scope: target.scope },
+              },
+            ])
+          }
+          return {}
+        }
         options.storage.memories.confirm(memoryId)
+        if (entry.proposalKind === 'correct' && entry.correctsMemoryId !== undefined) {
+          const previous = options.storage.memories.get(entry.correctsMemoryId)
+          if (previous && previous.supersededBy !== memoryId) {
+            applyCorrectionSupersession({
+              correctsMemoryId: entry.correctsMemoryId,
+              memoryId,
+              trimmed: entry.content,
+              sessionId: eventSessionId ?? sessionId ?? 'unknown',
+              runId: entry.sourceRunId ?? eventSessionId ?? sessionId ?? 'unknown',
+            })
+          }
+        }
         if (eventSessionId !== undefined) {
           options.events.publish([
             {
@@ -528,11 +743,23 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
               runId: entry.sourceRunId ?? eventSessionId,
               ts: now(),
               type: 'memory.accepted',
-              payload: { memoryId, scope: entry.scope, content: entry.content, origin: 'propose' },
+              payload: {
+                memoryId,
+                scope: entry.scope,
+                content: entry.content,
+                origin: entry.proposalKind === 'correct' ? 'correct' : 'propose',
+              },
             },
           ])
         }
         return {}
+      }
+      options.storage.memories.recordRejection(
+        rejectionKey(entry.scope, entry.content, entry.sessionId, entry.projectId),
+        now(),
+      )
+      if (entry.proposalKind === 'correct') {
+        options.storage.memories.clearSupersessionBy(memoryId)
       }
       options.storage.memories.delete(memoryId)
       if (eventSessionId !== undefined) {
@@ -550,4 +777,5 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
       return {}
     },
   }
+  return service
 }

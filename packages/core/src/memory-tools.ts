@@ -164,7 +164,9 @@ export interface UpdateMemoryToolDeps extends MemoryCorrectionDeps {
   /**
    * 交给主进程：更正正文。新条目取代旧条目（旧条不再注入），返回新的 id。
    */
-  readonly update: (input: UpdateMemoryInput) => Promise<{ memoryId: string; supersededBy: string }>
+  readonly update: (
+    input: UpdateMemoryInput,
+  ) => Promise<{ memoryId: string; supersededBy: string; status?: 'proposed' | 'active' }>
 }
 
 const FORGET_INPUT_SCHEMA = {
@@ -250,11 +252,14 @@ export function createForgetTool(deps: ForgetToolDeps): ToolDefinition {
       if (!parsed.success) throw invalidMemoryInput(FORGET_TOOL, parsed.error)
       // 主进程按最新定义校验范围与归属；拒绝时抛出的 RpcError 由运行时转成工具失败。
       const forgotten = await deps.forget(parsed.data)
+      const proposed = forgotten.memoryId !== parsed.data.memoryId
       return {
         content: [
           {
             type: 'text',
-            text: `Forgot memory ${forgotten.memoryId}. It will not be used in later runs.`,
+            text: proposed
+              ? `Proposed forgetting memory ${parsed.data.memoryId} (proposalId: ${forgotten.memoryId}). The user can confirm or ignore it.`
+              : `Forgot memory ${forgotten.memoryId}. It will not be used in later runs.`,
           },
         ],
       }
@@ -276,11 +281,14 @@ export function createUpdateMemoryTool(deps: UpdateMemoryToolDeps): ToolDefiniti
       const parsed = UpdateMemoryArguments.safeParse(raw)
       if (!parsed.success) throw invalidMemoryInput(UPDATE_MEMORY_TOOL, parsed.error)
       const updated = await deps.update(parsed.data)
+      const proposed = (updated as { status?: 'proposed' | 'active' }).status === 'proposed'
       return {
         content: [
           {
             type: 'text',
-            text: `Updated memory ${updated.memoryId}; the previous note is superseded and will not be used again.`,
+            text: proposed
+              ? `Proposed a correction (memoryId: ${updated.memoryId}). Outdated notes are superseded and will not inject again; the user can confirm or reject the new text in the UI.`
+              : `Updated memory ${updated.memoryId}; the previous note is superseded and will not be used again.`,
           },
         ],
       }

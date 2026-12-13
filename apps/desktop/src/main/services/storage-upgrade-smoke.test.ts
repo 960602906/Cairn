@@ -12,7 +12,7 @@ const NOW = 1_700_000_000_000
 
 describe('0.1.x large database upgrade', () => {
   it(
-    'upgrades schema 35 to 36, keeps all sessions/events and writes a backup',
+    'upgrades schema 35 to latest, keeps all sessions/events and writes a backup',
     { timeout: 180_000 },
     () => {
       const dir = mkdtempSync(path.join(tmpdir(), 'cairn-upgrade-smoke-'))
@@ -23,7 +23,7 @@ describe('0.1.x large database upgrade', () => {
         })
         const first = generated.sessions[0]!
 
-        // v0.1.18 的 schema 是 35；0.2.0 只新增 0036 session_view_snapshots。
+        // v0.1.18 的 schema 是 35；之后依次新增 0036 session_view_snapshots 与 0037 memory-proposals。
         const legacy = new Database(file)
         legacy.exec('DROP TABLE session_view_snapshots')
         legacy.prepare('DELETE FROM schema_migrations WHERE version = 36').run()
@@ -36,12 +36,14 @@ describe('0.1.x large database upgrade', () => {
 
         const storage = openSqliteStorage({ file, now: () => NOW })
         try {
-          expect(storage.migration).toEqual({
+          expect(storage.migration).toMatchObject({
             from: 35,
-            to: 36,
-            applied: ['0036_session-view-snapshots'],
+            to: 37,
             backupFile: `${file}.v35-${NOW}.bak`,
           })
+          expect(storage.migration?.applied).toEqual(
+            expect.arrayContaining(['0036_session-view-snapshots', '0037_memory-proposals']),
+          )
           expect(storage.events.count()).toBe(generated.eventCount)
           expect(storage.sessions.list()).toHaveLength(500)
           expect(storage.sessions.get(first.sessionId)?.title).toBe(first.title)

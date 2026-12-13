@@ -216,6 +216,15 @@ describe('buildMemoryContext', () => {
     expect(built.dropped).toBe(0)
   })
 
+  it('注入前去掉已被同主题完成叙述盖住的旧「下一步」笔记', () => {
+    const built = buildMemoryContext([
+      { scope: 'project', content: '下一步：拆分 storage.ts', updatedAt: 1 },
+      { scope: 'project', content: 'M11 已完成，storage.ts 拆分已落地。', updatedAt: 50 },
+    ])
+    expect(built.text).toContain('已完成')
+    expect(built.text).not.toContain('下一步')
+  })
+
   it('忽略已被取代的条目（M10-01）', () => {
     const built = buildMemoryContext([
       { scope: 'session', content: '旧约定', updatedAt: 10, supersededBy: 'new-id' },

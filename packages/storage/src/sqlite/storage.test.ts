@@ -1,3 +1,4 @@
+import { memoryContentFingerprint } from '@cairn/core'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -70,6 +71,7 @@ describe('openSqliteStorage', () => {
         '0034_remove-auto-fix',
         '0035_scheduled-sessions-normal',
         '0036_session-view-snapshots',
+        '0037_memory-proposals',
       ],
     })
     storage.close()
@@ -95,6 +97,7 @@ describe('openSqliteStorage', () => {
       'mcp_servers',
       'mcp_tool_prefs',
       'memory_entries',
+      'memory_rejection_tombstones',
       'memory_search_fts',
       'memory_search_fts_config',
       'memory_search_fts_data',
@@ -369,6 +372,7 @@ describe('openSqliteStorage', () => {
       '0034_remove-auto-fix',
       '0035_scheduled-sessions-normal',
       '0036_session-view-snapshots',
+      '0037_memory-proposals',
     ])
     expect(storage.projects.get('p1')?.enableProjectSkills).toBe(true)
     storage.close()
@@ -501,6 +505,37 @@ describe('openSqliteStorage', () => {
     } finally {
       reopened.close()
     }
+  })
+
+  it('reopens an already-migrated database without failing on proposal columns', () => {
+    const storage = openSqliteStorage({ file, now: () => 1 })
+    storage.close()
+    const reopened = openSqliteStorage({ file, now: () => 2 })
+    expect(
+      reopened.memories.propose({
+        memoryId: 'p1',
+        scope: 'global',
+        content: 'x',
+        proposalKind: 'forget',
+        correctsMemoryId: 'missing',
+      }).proposalKind,
+    ).toBe('forget')
+    reopened.close()
+  })
+
+  it('persists memory rejection tombstones for propose duplicates', () => {
+    const storage = openSqliteStorage({ file, now: () => 42 })
+    storage.projects.create({ projectId: 'p1', name: 'A', path: '/work/a' })
+    const content = 'tombstone sqlite path'
+    const key = {
+      scope: 'project' as const,
+      projectId: 'p1',
+      contentHash: memoryContentFingerprint(content),
+    }
+    expect(storage.memories.isRejected(key)).toBe(false)
+    storage.memories.recordRejection(key, 100)
+    expect(storage.memories.isRejected(key)).toBe(true)
+    storage.close()
   })
 
   it('refuses to be used after close', () => {

@@ -12,6 +12,7 @@
  * 记忆排在项目说明之后（见 `system-prompt.ts`）。
  */
 import type { MemoryScope } from '@cairn/protocol'
+import { dropOutdatedProgressEntries } from './memory-staleness.js'
 
 /**
  * 记忆正文的独立上限（字节）。与 `AGENTS.md` 的 32 KB 分开计算：记忆可能很长，而且会随确认不断增长，
@@ -126,8 +127,19 @@ function prepareEntries(
   entries: readonly MemoryContextEntry[],
   seen: Set<string>,
 ): readonly MemoryContextEntry[] {
-  return entries
-    .filter((entry) => entry.supersededBy === undefined)
+  const progressSafe = dropOutdatedProgressEntries(
+    entries
+      .filter((entry) => entry.supersededBy === undefined)
+      .filter((entry) => normalize(entry.content) !== '')
+      .map((entry) => ({
+        memoryId: entry.memoryId ?? entry.updatedAt.toString(),
+        content: entry.content,
+        updatedAt: entry.updatedAt,
+        entry,
+      })),
+  ).map((item) => item.entry)
+
+  return progressSafe
     .filter((entry) => normalize(entry.content) !== '')
     .map((entry, index) => ({ entry, index }))
     .sort((a, b) => scopeRank(a.entry.scope) - scopeRank(b.entry.scope) || a.index - b.index)
