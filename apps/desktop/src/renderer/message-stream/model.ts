@@ -8,7 +8,11 @@ import {
   type LiveMessageView,
   type MessageView,
   type SessionView,
+  type UserMessageView,
 } from '@cairn/core'
+import { agentExposesModelTools } from './agent-tool-exposure.js'
+
+export { agentExposesModelTools } from './agent-tool-exposure.js'
 import type { TFunction } from '@cairn/i18n'
 import type { AgentSummary, ContentPart, ToolCall } from '@cairn/protocol'
 import { resolveAgentName } from '../agents/model.js'
@@ -502,21 +506,47 @@ function turnHasCompletedToolRound(
   )
 }
 
+function latestUserMessageInTurn(
+  messages: readonly MessageView[],
+  turnId: string | undefined,
+): UserMessageView | undefined {
+  let found: UserMessageView | undefined
+  for (const message of messages) {
+    if (message.role !== 'user') continue
+    if (turnId !== undefined && message.turnId !== turnId) continue
+    found = message
+  }
+  return found
+}
+
+/**
+ * 本轮用户输入是否更可能触发工具步骤（结构信号：引用、技能、委派、自动续轮来源），不读自然语言。
+ */
+export function userTurnSuggestsToolWork(
+  messages: readonly MessageView[],
+  turnId: string | undefined,
+  run: SessionView['runs'][string] | undefined,
+): boolean {
+  if (run?.mode === 'unattended') return true
+  const user = latestUserMessageInTurn(messages, turnId)
+  if (user === undefined) return true
+  if (user.origin === 'goal' || user.origin === 'plan') return true
+  if (user.mentions.length > 0 || user.skills.length > 0 || user.agents.length > 0) return true
+  return false
+}
+
 /**
  * 流式助手正文应进思考区还是主正文。与 {@link shouldShowProseOutside} 一致，并在轮次进行中
  * 把会随后续工具/助手步骤收拢的中途 prose 提前归入思考区（不依赖文案语言）。
+ *
+ * 同轮第一条、仅 content 通道的 prose：在 Agent 暴露工具且用户输入暗示工具工作时，无法与
+ * 「永不调工具的最终回复」区分，此时归入思考区；纯对话式输入（无 @ / 技能 / 委派等）则流在正文。
  */
-export interface StreamingProseOptions {
-  /** 当前 Agent 是否可向模型暴露工具；省略时按 true（保守归入思考区）。 */
-  readonly modelToolsAvailable?: boolean | undefined
-}
-
 export function classifyStreamingAssistantProse(
   messages: readonly MessageView[],
   live: LiveMessageView,
   view: SessionView,
   prose: string,
-  options: StreamingProseOptions = {},
 ): 'answer' | 'thinking' {
   const trimmed = prose.trim()
   if (trimmed === '') return 'thinking'
@@ -558,11 +588,10 @@ export function classifyStreamingAssistantProse(
 
   if (turnHasCompletedToolRound(view, turnId, runId)) return 'answer'
 
-  const modelToolsAvailable = options.modelToolsAvailable !== false
-  if (!modelToolsAvailable) return 'answer'
+  if (!agentExposesModelTools(view, runId)) return 'answer'
+  if (!userTurnSuggestsToolWork(messages, turnId, run)) return 'answer'
 
-  // 同轮第一条助手流式 prose：可能在 step.started 之后才被分类，仍视为计划/中间叙述，
-  // 直到本轮出现过已结束的工具调用（见 turnHasCompletedToolRound）。
+  // Agent 有工具且用户输入暗示工具链：首条 content prose 视作计划/中间叙述（含 step.started 之后）。
   return 'thinking'
 }
 
@@ -587,7 +616,6 @@ export function liveAssistantParts(
   live: LiveMessageView,
   messages: readonly MessageView[] = [],
   view?: SessionView,
-  options: StreamingProseOptions = {},
 ): {
   readonly answerText: string
   readonly reasoningText: string
@@ -615,7 +643,7 @@ export function liveAssistantParts(
     !looksLikeStructuredJson(answerText) &&
     !parallelAnswerChannel
   ) {
-    const role = classifyStreamingAssistantProse(messages, live, view, answerText, options)
+    const role = classifyStreamingAssistantProse(messages, live, view, answerText)
     if (role === 'thinking') {
       reasoningParts.push(answerText)
       answerText = ''

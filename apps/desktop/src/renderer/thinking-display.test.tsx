@@ -8,7 +8,13 @@ import { I18nextProvider } from 'react-i18next'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createStore } from 'zustand/vanilla'
 import { Reasoning } from './message-stream/AssistantMessageItem.js'
-import { classifyStreamingAssistantProse, liveAssistantParts } from './message-stream/model.js'
+import {
+  agentExposesModelTools,
+  classifyStreamingAssistantProse,
+  liveAssistantParts,
+  userTurnSuggestsToolWork,
+} from './message-stream/model.js'
+import * as agentToolExposure from './message-stream/agent-tool-exposure.js'
 import { MessageStream } from './MessageStream.js'
 import type { SessionStore } from './session-store.js'
 import { SessionStoreProvider } from './store-context.js'
@@ -28,6 +34,8 @@ const evStep = (seq: number, type: string, payload: object, turnId = 't1'): Even
 
 const view = (events: EventEnvelope[]) => reduceSessionEvents(createSessionView('s1'), events)
 
+const FILE_MENTION = { kind: 'file' as const, path: 'src/checkpoint.ts' }
+
 const START: EventEnvelope[] = [
   ev(1, 'session.created', { projectId: 'p1', projectPath: '/w', workspacePath: '/w', title: 'x' }),
   ev(2, 'run.created', { agent: { id: 'a', version: 1 }, model, mode: 'interactive', limits }),
@@ -35,8 +43,34 @@ const START: EventEnvelope[] = [
   ev(4, 'turn.started', {}),
 ]
 
-const TURN_PRELUDE: EventEnvelope[] = [
-  ...START,
+/** 用户输入带 @ 引用，表示更可能进入工具链（与纯招呼/回声式对话区分）。 */
+const START_TOOL_CONTEXT: EventEnvelope[] = [
+  ev(1, 'session.created', { projectId: 'p1', projectPath: '/w', workspacePath: '/w', title: 'x' }),
+  ev(2, 'run.created', { agent: { id: 'a', version: 1 }, model, mode: 'interactive', limits }),
+  ev(3, 'message.user', {
+    messageId: 'u1',
+    content: text('请处理这个问题。'),
+    mentions: [FILE_MENTION],
+  }),
+  ev(4, 'turn.started', {}),
+]
+
+const TURN_PRELUDE_TOOL_CONTEXT: EventEnvelope[] = [
+  ...START_TOOL_CONTEXT,
+  ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' }),
+  evStep(6, 'step.started', { model }),
+]
+
+const TURN_PRELUDE_BUILTIN_CODER: EventEnvelope[] = [
+  ev(1, 'session.created', { projectId: 'p1', projectPath: '/w', workspacePath: '/w', title: 'x' }),
+  ev(2, 'run.created', {
+    agent: { id: 'builtin.coder', version: 1 },
+    model,
+    mode: 'interactive',
+    limits,
+  }),
+  ev(3, 'message.user', { messageId: 'u1', content: text('你好') }),
+  ev(4, 'turn.started', {}),
   ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' }),
   evStep(6, 'step.started', { model }),
 ]
@@ -166,9 +200,12 @@ describe('classifyStreamingAssistantProse', () => {
     )
   })
 
-  it('treats first-stream English planning as thinking', () => {
-    const messages = view(START).messages
-    const session = view([...START, ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' })])
+  it('treats first-stream English planning as thinking when the user turn suggests tool work', () => {
+    const messages = view(START_TOOL_CONTEXT).messages
+    const session = view([
+      ...START_TOOL_CONTEXT,
+      ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' }),
+    ])
     const live = {
       messageId: 'm1',
       runId: 'r1',
@@ -181,9 +218,12 @@ describe('classifyStreamingAssistantProse', () => {
     expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('thinking')
   })
 
-  it('treats first-stream Chinese planning in the content channel as thinking', () => {
-    const messages = view(START).messages
-    const session = view([...START, ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' })])
+  it('treats first-stream Chinese planning in the content channel as thinking when tool work is likely', () => {
+    const messages = view(START_TOOL_CONTEXT).messages
+    const session = view([
+      ...START_TOOL_CONTEXT,
+      ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' }),
+    ])
     const live = {
       messageId: 'm1',
       runId: 'r1',
@@ -197,8 +237,8 @@ describe('classifyStreamingAssistantProse', () => {
   })
 
   it('keeps first-stream planning in thinking after step.started (runtime order)', () => {
-    const messages = view(TURN_PRELUDE).messages
-    const session = view([...TURN_PRELUDE])
+    const messages = view(TURN_PRELUDE_TOOL_CONTEXT).messages
+    const session = view([...TURN_PRELUDE_TOOL_CONTEXT])
     const live = {
       messageId: 'm1',
       runId: 'r1',
@@ -211,9 +251,9 @@ describe('classifyStreamingAssistantProse', () => {
     expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('thinking')
   })
 
-  it('streams a text-only final reply in the body when the model has no tools', () => {
-    const messages = view(TURN_PRELUDE).messages
-    const session = view([...TURN_PRELUDE])
+  it('streams a text-only final reply in the body for conversational turns without tool-work cues', () => {
+    const messages = view(TURN_PRELUDE_BUILTIN_CODER).messages
+    const session = view([...TURN_PRELUDE_BUILTIN_CODER])
     const live = {
       messageId: 'm1',
       runId: 'r1',
@@ -223,18 +263,43 @@ describe('classifyStreamingAssistantProse', () => {
       lastDeltaSeq: 7,
       startedAt: 7,
     }
-    expect(
-      classifyStreamingAssistantProse(messages, live, session, live.text, {
-        modelToolsAvailable: false,
-      }),
-    ).toBe('answer')
+    expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('answer')
+  })
+
+  it('streams a greeting in the body on the first assistant stream even when the agent exposes tools', () => {
+    const messages = view(TURN_PRELUDE_BUILTIN_CODER).messages
+    const session = view([...TURN_PRELUDE_BUILTIN_CODER])
+    const live = {
+      messageId: 'm1',
+      runId: 'r1',
+      turnId: 't1',
+      text: '你好！有什么可以帮你的？',
+      reasoning: '',
+      lastDeltaSeq: 7,
+      startedAt: 7,
+    }
+    expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('answer')
+  })
+
+  it('detects builtin agent tool exposure from the session run', () => {
+    const withCoder = view(TURN_PRELUDE_BUILTIN_CODER)
+    expect(agentExposesModelTools(withCoder, 'r1')).toBe(true)
+  })
+
+  it('treats tool-work cues from user mentions without reading assistant language', () => {
+    const session = view(START_TOOL_CONTEXT)
+    expect(userTurnSuggestsToolWork(session.messages, 't1', session.runs.r1)).toBe(true)
+    expect(userTurnSuggestsToolWork(view(START).messages, 't1', view(START).runs.r1)).toBe(false)
   })
 })
 
 describe('liveAssistantParts', () => {
   it('folds assistant-channel planning into reasoning while streaming', () => {
-    const messages = view(START).messages
-    const session = view([...START, ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' })])
+    const messages = view(START_TOOL_CONTEXT).messages
+    const session = view([
+      ...START_TOOL_CONTEXT,
+      ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' }),
+    ])
     const live = {
       messageId: 'm1',
       runId: 'r1',
@@ -297,8 +362,11 @@ describe('liveAssistantParts', () => {
   })
 
   it('routes Chinese planning in the content channel to the thinking region while streaming', () => {
-    const messages = view(START).messages
-    const session = view([...START, ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' })])
+    const messages = view(START_TOOL_CONTEXT).messages
+    const session = view([
+      ...START_TOOL_CONTEXT,
+      ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' }),
+    ])
     const live = {
       messageId: 'm1',
       runId: 'r1',
@@ -315,8 +383,8 @@ describe('liveAssistantParts', () => {
   })
 
   it('folds first-stream planning into thinking after step.started', () => {
-    const messages = view(TURN_PRELUDE).messages
-    const session = view([...TURN_PRELUDE])
+    const messages = view(TURN_PRELUDE_TOOL_CONTEXT).messages
+    const session = view([...TURN_PRELUDE_TOOL_CONTEXT])
     const live = {
       messageId: 'm1',
       runId: 'r1',
@@ -332,9 +400,9 @@ describe('liveAssistantParts', () => {
     })
   })
 
-  it('streams a tool-less final reply in the body when the model has no tools', () => {
-    const messages = view(TURN_PRELUDE).messages
-    const session = view([...TURN_PRELUDE])
+  it('streams a final reply in the body when the agent does not expose model tools', () => {
+    const messages = view(TURN_PRELUDE_BUILTIN_CODER).messages
+    const session = view([...TURN_PRELUDE_BUILTIN_CODER])
     const live = {
       messageId: 'm1',
       runId: 'r1',
@@ -344,15 +412,36 @@ describe('liveAssistantParts', () => {
       lastDeltaSeq: 7,
       startedAt: 7,
     }
-    expect(liveAssistantParts(live, messages, session, { modelToolsAvailable: false })).toEqual({
+    const spy = vi.spyOn(agentToolExposure, 'agentExposesModelTools').mockReturnValue(false)
+    expect(liveAssistantParts(live, messages, session)).toEqual({
       answerText: 'Reply without tools.',
+      reasoningText: '',
+    })
+    spy.mockRestore()
+  })
+
+  it('streams echo-style replies in the body without passing streaming options', () => {
+    const messages = view(TURN_PRELUDE_BUILTIN_CODER).messages
+    const session = view([...TURN_PRELUDE_BUILTIN_CODER])
+    const echo = '端到端测试检查流式回复逐字出现，完成后整条消息只显示一次。'
+    const live = {
+      messageId: 'm1',
+      runId: 'r1',
+      turnId: 't1',
+      text: echo,
+      reasoning: '',
+      lastDeltaSeq: 7,
+      startedAt: 7,
+    }
+    expect(liveAssistantParts(live, messages, session)).toEqual({
+      answerText: echo,
       reasoningText: '',
     })
   })
 
   it('does not duplicate identical reasoning and content into the body', () => {
-    const messages = view(TURN_PRELUDE).messages
-    const session = view([...TURN_PRELUDE])
+    const messages = view(TURN_PRELUDE_TOOL_CONTEXT).messages
+    const session = view([...TURN_PRELUDE_TOOL_CONTEXT])
     const planning = '我先读一下差异，确认改动范围。'
     const live = {
       messageId: 'm1',
@@ -434,7 +523,10 @@ describe('Reasoning presentation', () => {
 
 describe('MessageStream thinking display', () => {
   it('shows streaming thinking in the thinking region instead of the body', () => {
-    const stream = view([...START, ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' })])
+    const stream = view([
+      ...START_TOOL_CONTEXT,
+      ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' }),
+    ])
     const live = reduceSessionEvents(stream, [
       ev(6, 'message.assistant.delta', {
         messageId: 'm1',
@@ -478,7 +570,10 @@ describe('MessageStream thinking display', () => {
   })
 
   it('shows Chinese planning in the thinking region instead of the body', () => {
-    const stream = view([...START, ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' })])
+    const stream = view([
+      ...START_TOOL_CONTEXT,
+      ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' }),
+    ])
     const live = reduceSessionEvents(stream, [
       ev(6, 'message.assistant.delta', {
         messageId: 'm1',
@@ -492,7 +587,7 @@ describe('MessageStream thinking display', () => {
   })
 
   it('shows planning in the thinking region after step.started before the first content delta', () => {
-    const stream = view([...TURN_PRELUDE])
+    const stream = view([...TURN_PRELUDE_TOOL_CONTEXT])
     const live = reduceSessionEvents(stream, [
       evStep(7, 'message.assistant.delta', {
         messageId: 'm1',
@@ -597,8 +692,27 @@ describe('MessageStream thinking display', () => {
     expect(thinkingBody === null || thinkingBody.closest('.hidden') !== null).toBe(true)
   })
 
+  it('streams a conversational reply in the body after step.started', () => {
+    const stream = view([...TURN_PRELUDE_BUILTIN_CODER])
+    const live = reduceSessionEvents(stream, [
+      evStep(7, 'message.assistant.delta', {
+        messageId: 'm1',
+        text: '端到端测试检查流式回复逐字出现，完成后整条消息只显示一次。',
+      }),
+    ])
+    renderStream(live)
+    expect(document.querySelector('[data-stream-item][aria-busy="true"]')).toBeTruthy()
+    expect(
+      screen.getByText('端到端测试检查流式回复逐字出现，完成后整条消息只显示一次。'),
+    ).toBeTruthy()
+    expect(screen.queryByText(/端到端测试/, { selector: '[data-thinking-body]' })).toBeNull()
+  })
+
   it('keeps thinking expanded while the turn is still running', async () => {
-    const base = view([...START, ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' })])
+    const base = view([
+      ...START_TOOL_CONTEXT,
+      ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' }),
+    ])
     const live = reduceSessionEvents(base, [
       ev(6, 'message.reasoning.delta', { messageId: 'm1', text: '推理中' }),
     ])
