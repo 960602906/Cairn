@@ -1036,4 +1036,48 @@ describe('SessionSidePanel', () => {
     await user.click(within(panel).getByRole('button', { name: '结束终端' }))
     expect(within(panel).queryByRole('tab', { name: '运行' })).toBeNull()
   })
+
+  it('creates a change set from an isolated worktree session in DiffPanel', async () => {
+    const user = userEvent.setup()
+    const onSelectChangeSet = vi.fn()
+    const createChangeSet = vi.fn(async () => 'cs-wt')
+    const isolatedView = {
+      ...view,
+      info: {
+        projectId: 'p1',
+        projectPath: '/work/demo',
+        workspacePath: '/worktrees/s1/s1',
+        title: 'Isolated',
+        model: undefined,
+        thinkingLevel: undefined,
+        team: undefined,
+        createdAt: 1,
+      },
+    }
+    const store = createStore(
+      () => ({ createChangeSet, changes: {} }) as never,
+    ) as unknown as SessionStore
+    render(
+      <SessionStoreProvider store={store}>
+        <I18nextProvider i18n={i18n}>
+          <SessionPanelContent
+            panel="diff"
+            active
+            sessionId="s1"
+            view={isolatedView}
+            status="idle"
+            selectedPlanId={undefined}
+            selectedChangeSetId={undefined}
+            selectedRunId={undefined}
+            onSelectChangeSet={onSelectChangeSet}
+            onOpenPanel={() => {}}
+          />
+        </I18nextProvider>
+      </SessionStoreProvider>,
+    )
+    expect(screen.getByText('独立 Worktree 会话')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: '生成改动集并合并' }))
+    expect(createChangeSet).toHaveBeenCalledWith('s1')
+    await waitFor(() => expect(onSelectChangeSet).toHaveBeenCalledWith('cs-wt'))
+  })
 })

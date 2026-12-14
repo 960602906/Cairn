@@ -1679,6 +1679,17 @@ describe('createRendererGateway: commands and lifecycle', () => {
 
   it('delegates change set requests to the change set service', async () => {
     const { client } = setup()
+    await expect(client.request('changeset.create', { sessionId: 's1' })).rejects.toMatchObject({
+      code: 'run.unsupported',
+    })
+    ;(changeSets as { create?: typeof changeSets.create }).create = vi.fn(async () => ({
+      changeSetId: 'cs1',
+      files: [],
+    }))
+    await expect(client.request('changeset.create', { sessionId: 's1' })).resolves.toEqual({
+      changeSetId: 'cs1',
+      files: [],
+    })
     await expect(client.request('changeset.list', { sessionId: 's1' })).resolves.toEqual({
       changeSets: [],
     })

@@ -426,9 +426,13 @@ describe('session list', () => {
     const store = createSessionStore(api)
     await expect(store.getState().createSession('/work', 'Demo')).resolves.toBe('s1')
     await store.getState().createSession('/work')
+    await expect(store.getState().createSession('/work', 'Iso', { worktree: true })).resolves.toBe(
+      's1',
+    )
     expect(calls.filter(([m]) => m === 'session.create').map(([, p]) => p)).toEqual([
       { projectPath: '/work', title: 'Demo' },
       { projectPath: '/work' },
+      { projectPath: '/work', title: 'Iso', worktree: true },
     ])
     expect(store.getState().activeSessionId).toBe('s1')
     expect(store.getState().views['s1']?.info?.projectPath).toBe('/work')
@@ -2095,6 +2099,7 @@ describe('change sets (M4-10)', () => {
 
   it('applies, rejects and resolves conflicts, refreshing summaries and file changes', async () => {
     const { api, calls } = fakeApi({
+      'changeset.create': () => ({ changeSetId: 'cs1', files: [] }),
       'changeset.apply': () => ({
         changeSet: detail('cs1', { status: 'applied', checkpointCommit: 'b'.repeat(40) }),
         applied: ['src/a.ts'],
@@ -2112,6 +2117,9 @@ describe('change sets (M4-10)', () => {
       'changes.list': () => ({ changes: [] }),
     })
     const store = createSessionStore(api)
+    await expect(store.getState().createChangeSet('s1')).resolves.toBe('cs1')
+    expect(calls).toContainEqual(['changeset.create', { sessionId: 's1' }])
+
     await expect(store.getState().applyChangeSet('s1', 'cs1', ['src/a.ts'])).resolves.toMatchObject(
       { status: 'applied' },
     )

@@ -1,5 +1,5 @@
 /** 新对话页的问候、输入工具栏与建议提示词（M11-06 从 NewSession.tsx 拆出）。 */
-import { ArrowUp, Paperclip } from 'lucide-react'
+import { ArrowUp, GitBranch, Paperclip } from 'lucide-react'
 import type { RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import type {
@@ -82,8 +82,10 @@ export interface NewSessionToolbarProps {
   readonly onManageTeams: (() => void) | undefined
   readonly planMode: boolean
   readonly goalMode: boolean
+  readonly worktree: boolean
   readonly onTogglePlan: () => void
   readonly onToggleGoal: () => void
+  readonly onToggleWorktree: () => void
   readonly fileInput: RefObject<HTMLInputElement | null>
   readonly onAddAttachments: (files: readonly File[]) => void
   readonly providers: readonly ProviderConfig[]
@@ -113,8 +115,10 @@ export function NewSessionToolbar({
   onManageTeams,
   planMode,
   goalMode,
+  worktree,
   onTogglePlan,
   onToggleGoal,
+  onToggleWorktree,
   fileInput,
   onAddAttachments,
   providers,
@@ -184,6 +188,23 @@ export function NewSessionToolbar({
         onManageTeams={onManageTeams}
       />
       <ModeMenu returnFocus={() => textarea.current?.focus()} />
+      <Button
+        type="button"
+        variant={worktree ? 'secondary' : 'ghost'}
+        size="sm"
+        aria-pressed={worktree}
+        aria-label={t('new.worktree.label')}
+        title={t('new.worktree.title')}
+        onClick={onToggleWorktree}
+        className={
+          worktree
+            ? 'gap-1 px-2 text-note text-accent ring-1 ring-accent/40'
+            : 'gap-1 px-2 text-note'
+        }
+      >
+        <GitBranch className="size-3.5" />
+        <span>{t('new.worktree.label')}</span>
+      </Button>
       <div className="ml-auto flex min-w-0 items-center gap-1">
         <ModelPicker
           providers={providers}

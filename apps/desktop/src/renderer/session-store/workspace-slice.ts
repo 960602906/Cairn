@@ -31,6 +31,7 @@ export type WorkspaceActionKeys =
   | 'loadChangeSets'
   | 'loadChangeSet'
   | 'ensureChangeSetLoaded'
+  | 'createChangeSet'
   | 'applyChangeSet'
   | 'rejectChangeSet'
   | 'resolveChangeSetConflict'
@@ -510,6 +511,13 @@ export function createWorkspaceSlice({ api, set, get, run }: SliceContext): {
     loadChangeSet,
 
     ensureChangeSetLoaded,
+
+    async createChangeSet(sessionId) {
+      const created = await run(() => api.request('changeset.create', { sessionId }))
+      if (!created) return undefined
+      await loadChangeSets(sessionId)
+      return created.changeSetId
+    },
 
     applyChangeSet: (sessionId, changeSetId, paths) =>
       mutateChangeSet(sessionId, changeSetId, () =>

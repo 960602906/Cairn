@@ -2,7 +2,12 @@ export const DEFAULT_FRAME_MS = 33
 
 /** 网关的服务命令接口（M11-06 从 renderer-gateway.ts 拆出）。 */
 import type { z } from 'zod'
-import type { CommandOutputPush, EventEnvelope, UpdateStatus } from '@cairn/protocol'
+import {
+  RpcError,
+  type CommandOutputPush,
+  type EventEnvelope,
+  type UpdateStatus,
+} from '@cairn/protocol'
 import type { Handler, Requests } from './renderer-gateway-session-commands.js'
 
 /** 由改动服务实现的改动命令（M1-08b）。 */
@@ -22,11 +27,39 @@ export interface CheckpointCommands {
 
 /** 由改动集服务实现的审阅与合并命令（M4-09）。 */
 export interface ChangeSetCommands {
+  readonly create?: Handler<'changeset.create'>
   readonly list: Handler<'changeset.list'>
   readonly get: Handler<'changeset.get'>
   readonly apply: Handler<'changeset.apply'>
   readonly reject: Handler<'changeset.reject'>
   readonly resolveConflict: Handler<'changeset.resolveConflict'>
+}
+
+type ChangeSetRequests = Pick<
+  Requests,
+  | 'changeset.create'
+  | 'changeset.list'
+  | 'changeset.get'
+  | 'changeset.apply'
+  | 'changeset.reject'
+  | 'changeset.resolveConflict'
+>
+
+export function registerChangeSetHandlers(
+  endpoint: {
+    handle: <M extends keyof ChangeSetRequests>(method: M, handler: Handler<M>) => void
+  },
+  changeSets: ChangeSetCommands,
+): void {
+  endpoint.handle('changeset.create', (params) => {
+    if (!changeSets.create) throw new RpcError('run.unsupported')
+    return changeSets.create(params)
+  })
+  endpoint.handle('changeset.list', (params) => changeSets.list(params))
+  endpoint.handle('changeset.get', (params) => changeSets.get(params))
+  endpoint.handle('changeset.apply', (params) => changeSets.apply(params))
+  endpoint.handle('changeset.reject', (params) => changeSets.reject(params))
+  endpoint.handle('changeset.resolveConflict', (params) => changeSets.resolveConflict(params))
 }
 
 /** 由审批服务实现的审批命令（M1-11b）。 */

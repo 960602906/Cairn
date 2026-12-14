@@ -124,6 +124,12 @@ export interface SessionManagerOptions {
     sessionId: string,
     content: PlanDocument,
   ) => { readonly path: string; readonly size: number; readonly sha256: string } | undefined
+  /** 为新建会话创建隔离 worktree（`session.create` 传入 `worktree: true` 时调用）。 */
+  readonly createIsolatedWorkspace?: (input: {
+    readonly sessionId: string
+    readonly projectId: string
+    readonly projectPath: string
+  }) => Promise<{ readonly workspacePath: string }>
 }
 
 type Sync<F> = F extends (params: infer P) => infer R
@@ -133,6 +139,8 @@ type Sync<F> = F extends (params: infer P) => infer R
 /** 创建、列表与输入是同步的（数据库接口同步，宿主在后台启动）。 */
 export interface SessionManager extends SessionCommands {
   readonly create: Sync<SessionCommands['create']>
+  /** 创建隔离 worktree 会话（`worktree: true` 时异步创建工作区并初始化会话）。 */
+  createIsolated(params: Parameters<SessionCommands['create']>[0]): Promise<{ sessionId: string }>
   /** 内部入口（ADR-0053）：以无人值守方式发起定时任务的首轮 Prompt。 */
   promptScheduled(
     sessionId: string,

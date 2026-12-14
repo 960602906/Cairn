@@ -11,6 +11,7 @@ import {
   ChevronRight,
   Copy,
   Download,
+  GitBranch,
   MoreHorizontal,
   Pencil,
   Pin,
@@ -242,6 +243,12 @@ export function SessionItem({
           <span className="shrink-0 text-muted" title={t('item.scheduled')}>
             <CalendarClock aria-hidden className="size-3" />
             <span className="sr-only">{t('item.scheduled')}</span>
+          </span>
+        )}
+        {session.worktree && (
+          <span className="shrink-0 text-muted" title={t('item.worktree')}>
+            <GitBranch aria-hidden className="size-3" />
+            <span className="sr-only">{t('item.worktree')}</span>
           </span>
         )}
         {teamName !== undefined && (

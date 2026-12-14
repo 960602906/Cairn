@@ -239,6 +239,51 @@ describe('create and list', () => {
     ).toThrow(expect.objectContaining({ code: 'session.unknown_model' }))
   })
 
+  it('creates an isolated worktree session when worktree is true', async () => {
+    const { supervisor } = fakeSupervisor()
+    const createIsolatedWorkspace = vi.fn(async ({ sessionId }: { sessionId: string }) => ({
+      workspacePath: `/worktrees/${sessionId}`,
+    }))
+    const { manager } = setup(supervisor, {
+      createIsolatedWorkspace,
+    })
+    const { sessionId } = await manager.createIsolated({
+      projectPath: '/work/demo',
+      title: 'Isolated',
+      worktree: true,
+    })
+    expect(createIsolatedWorkspace).toHaveBeenCalledWith({
+      sessionId,
+      projectId: expect.any(String),
+      projectPath: '/work/demo',
+    })
+    const record = storage.sessions.get(sessionId)
+    expect(record?.projectPath).toBe('/work/demo')
+    expect(record?.workspacePath).toBe(`/worktrees/${sessionId}`)
+    expect(manager.list({}).sessions.find((s) => s.sessionId === sessionId)?.worktree).toBe(true)
+
+    const fallback = await manager.createIsolated({ projectPath: '/work/demo' })
+    expect(storage.sessions.get(fallback.sessionId)?.workspacePath).toBe('/work/demo')
+
+    const unsupported = setup(supervisor).manager
+    await expect(
+      unsupported.createIsolated({ projectPath: '/work/demo', worktree: true }),
+    ).rejects.toMatchObject({ code: 'run.unsupported' })
+
+    const onSessionDeleted = vi.fn()
+    const failing = setup(supervisor, {
+      onSessionDeleted,
+      createIsolatedWorkspace: async ({ sessionId: id }) => {
+        failing.manager.shutdown()
+        return { workspacePath: `/worktrees/${id}` }
+      },
+    })
+    await expect(
+      failing.manager.createIsolated({ projectPath: '/work/demo', worktree: true }),
+    ).rejects.toThrow()
+    expect(onSessionDeleted).toHaveBeenCalled()
+  })
+
   it('saves a user brief and skips an unchanged one (M3-04)', () => {
     const { supervisor } = fakeSupervisor()
     const { manager } = setup(supervisor)

@@ -131,7 +131,23 @@ export const memoryRequests = {
     result: z.object({ before: FileContent.optional(), after: FileContent.optional() }),
   },
   /**
-   * 会话的改动集（M4-09，ADR-0031）：写入类子运行在隔离工作区中的改动，按创建顺序。
+   * 为隔离 worktree 会话生成改动集（按创建时的基线提交与当前隔离目录内容对比）。
+   */
+  'changeset.create': {
+    params: z.object({ sessionId: Id }),
+    result: z.object({
+      changeSetId: Id,
+      files: z.array(
+        z.object({
+          path: z.string(),
+          added: z.number().int().nonnegative(),
+          removed: z.number().int().nonnegative(),
+        }),
+      ),
+    }),
+  },
+  /**
+   * 会话的改动集（M4-09，ADR-0031）：写入类子运行或隔离会话在隔离工作区中的改动，按创建顺序。
    * 只含汇总，文件明细由 `changeset.get` 读取。
    */
   'changeset.list': {

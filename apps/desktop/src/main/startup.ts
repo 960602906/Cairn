@@ -74,9 +74,10 @@ import { createApprovalService } from './services/approval-service.js'
 import { createQuestionService } from './services/question-service.js'
 import { createPermissionService } from './services/permission-service.js'
 import { createSessionManager } from './services/session-manager.js'
+import { createSessionWorktreeWiring } from './services/session-worktree.js'
 import { createTeamService } from './services/team-service.js'
 import {} from './services/trusted-paths.js'
-import { createWorkspaceService } from './services/workspace-service.js'
+import {} from './services/workspace-service.js'
 import { createBriefService } from './services/brief-service.js'
 import { createCompactService } from './services/compact-service.js'
 import { createTitleService } from './services/title-service.js'
@@ -204,18 +205,22 @@ const checkpoints = createCheckpointService({
   isBusy: (sessionId) => sessions.isBusy(sessionId) || changes.isReverting(sessionId),
 })
 /** 隔离工作区（M4-08）：写入类子运行的独立副本，窗口显示后再清扫上次留下的目录。 */
-const workspaces = createWorkspaceService({
-  root: paths.worktrees,
+const worktreeWiring = createSessionWorktreeWiring({
+  worktreesRoot: paths.worktrees,
+  checkpointsRoot: paths.checkpoints,
+  storage,
+  checkpoints,
+  gitOptions,
   onError: reportError,
-  ...gitOptions,
 })
+const workspaces = worktreeWiring.workspaces
 /** 改动集（M4-09）：隔离工作区里的改动与主工作区合并，合并前先建检查点。 */
 const changeSets = createChangeSetService({
   storage,
   blobs,
   events,
   workspaces,
-  checkpoints: { create: (sessionId) => checkpoints.create({ sessionId }) },
+  checkpoints: { create: worktreeWiring.createCheckpoint },
   git: createGitRunner({
     ...(gitLocation.available ? { binary: gitLocation.binary } : {}),
     env: isolatedGitEnv(
@@ -436,7 +441,9 @@ const sessions = createSessionManager({
     goals?.forget(sessionId)
     artifacts.removeSessionArtifacts(sessionId)
     terminalService.disposeSession(sessionId)
+    void workspaces.cleanup(sessionId).catch(reportError)
   },
+  createIsolatedWorkspace: worktreeWiring.createIsolatedWorkspace,
   exportPlanSnapshot: (sessionId, content) => artifacts.exportPlanSnapshot(sessionId, content),
   summarize: (sessionId, transcript) => compaction.summarize(sessionId, transcript),
   contextBudget: (sessionId) => {

@@ -5,7 +5,7 @@
  * 写一个内容组件并在 `SESSION_PANEL_DEFINITIONS` 里追加一条定义即可。只有 `addable` 的面板
  * 会出现在「+」菜单；改动、概要、计划这类对话里点开的内容不主动列出来。
  */
-import { ChevronRight, FileDiff, ListTodo } from 'lucide-react'
+import { ChevronRight, FileDiff, GitBranch, ListTodo } from 'lucide-react'
 import { useEffect, useRef, useState, type ComponentType } from 'react'
 import { useTranslation } from 'react-i18next'
 import { planProgressSteps, resolvePlanPanelPlan, type SessionView } from '@cairn/core'
@@ -26,7 +26,7 @@ import { SessionBriefPanel } from './SessionBrief.js'
 import { StructuredResultPanel } from './StructuredResultPanel.js'
 import type { StructuredPayload } from './StructuredReviewResult.js'
 import { useSessionStore } from './store-context.js'
-import { PanelEmpty, SegmentedControl } from './ui/index.js'
+import { Button, PanelEmpty, SegmentedControl } from './ui/index.js'
 
 export type SessionPanel =
   | 'files'
@@ -222,8 +222,15 @@ function DiffPanel({
   const changeSetsLoading = useSessionStore(
     (state) => state.changeSetsLoading?.[effectiveSessionId] === true,
   )
-  // 改动集只在委派子运行后才有；没有时不显示这层切换，直接列出文件改动。
-  const hasChangeSets = changeSets.length > 0 || changeSetsLoading
+  const createChangeSet = useSessionStore((state) => state.createChangeSet)
+  const [creatingChangeSet, setCreatingChangeSet] = useState(false)
+  const isIsolatedSession =
+    view?.info !== undefined &&
+    view.info.workspacePath !== '' &&
+    view.info.projectPath !== '' &&
+    view.info.workspacePath !== view.info.projectPath
+  // 改动集在委派子运行或隔离 worktree 会话下才有；没有时不显示这层切换，直接列出文件改动。
+  const hasChangeSets = changeSets.length > 0 || changeSetsLoading || isIsolatedSession
   const [diffTab, setDiffTab] = useState<'changesets' | 'files'>('files')
   const autoSwitched = useRef(false)
   const delegation =
@@ -252,6 +259,31 @@ function DiffPanel({
   }
   return (
     <div className="flex h-full min-h-0 flex-col">
+      {isIsolatedSession && (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-3 py-2">
+          <span className="inline-flex min-w-0 items-center gap-1.5 truncate text-note text-fg2">
+            <GitBranch aria-hidden className="size-3.5 shrink-0 text-accent" />
+            <span className="truncate">{t('changeset.worktreeBadge')}</span>
+          </span>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={creatingChangeSet}
+            onClick={async () => {
+              setCreatingChangeSet(true)
+              try {
+                const changeSetId = await createChangeSet(effectiveSessionId)
+                if (changeSetId !== undefined) onSelectChangeSet?.(changeSetId)
+              } finally {
+                setCreatingChangeSet(false)
+              }
+            }}
+          >
+            {creatingChangeSet ? t('changeset.creating') : t('changeset.createFromWorktree')}
+          </Button>
+        </div>
+      )}
       {hasChangeSets && (
         <div className="flex shrink-0 items-center px-3 pt-1 pb-2">
           <SegmentedControl
