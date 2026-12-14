@@ -212,14 +212,29 @@ export function liveStreamingShowsAnswerChannel(
 
   const priorProse = textOf(lastPrior.content).trim()
   if (priorProse === '' && lastPrior.toolCalls.length > 0) {
-    if (userTurnOrdinaryBodyReplyTurn(messages, turnId, run, messages, live.runId)) return false
-    if (!userTurnMayLeadToToolSteps(messages, turnId, run, messages, live.runId)) return true
-    if (liveOnStepAfterCompletedToolRound(view, live)) return true
+    if (userTurnOrdinaryBodyReplyTurn(messages, turnId, run, messages, live.runId)) return true
+    if (!liveOnStepAfterCompletedToolRound(view, live)) return false
+    if (
+      turnHasProseOnlyAssistantAfterLastCompletedToolBoundary(view, messages, turnId, live.runId)
+    ) {
+      return true
+    }
+    if (userTurnMayLeadToToolSteps(messages, turnId, run, messages, live.runId)) return false
+    return true
+  }
+  if (!liveOnStepAfterCompletedToolRound(view, live)) return false
+  if (userTurnOrdinaryBodyReplyTurn(messages, turnId, run, messages, live.runId)) return false
+  if (turnHasProseOnlyAssistantAfterLastCompletedToolBoundary(view, messages, turnId, live.runId)) {
     return false
   }
-  if (userTurnOrdinaryBodyReplyTurn(messages, turnId, run, messages, live.runId)) return false
+  if (
+    priorProse !== '' &&
+    userTurnMayLeadToToolSteps(messages, turnId, run, messages, live.runId)
+  ) {
+    return false
+  }
   if (!userTurnMayLeadToToolSteps(messages, turnId, run, messages, live.runId)) return true
-  return false
+  return priorProse === ''
 }
 
 /**
@@ -285,12 +300,21 @@ export function classifyStreamingAssistantProse(
           return 'answer'
         }
         if (userTurnOrdinaryBodyReplyTurn(messages, turnId, run, messages, runId)) return 'answer'
-        return 'thinking'
+        if (userTurnMayLeadToToolSteps(messages, turnId, run, messages, runId)) {
+          return 'thinking'
+        }
+        return 'answer'
       }
       if (priorTools && priorProse === '') {
         if (userTurnStreamsBodyByUserConstraint(messages, turnId)) return 'answer'
-        if (!userTurnMayLeadToToolSteps(messages, turnId, run, messages, runId)) return 'answer'
+        if (livePostProseToolsStreamPrefersThinking(view, live)) return 'thinking'
         if (!liveOnStepAfterCompletedToolRound(view, live)) return 'thinking'
+        if (
+          turnHasProseOnlyAssistantAfterLastCompletedToolBoundary(view, messages, turnId, runId)
+        ) {
+          return 'answer'
+        }
+        if (userTurnOrdinaryBodyReplyTurn(messages, turnId, run, messages, runId)) return 'answer'
         return 'answer'
       }
       if (!priorTools && priorProse !== '') {

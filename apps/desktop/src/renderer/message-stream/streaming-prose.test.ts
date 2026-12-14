@@ -1851,6 +1851,165 @@ describe('streaming-prose', () => {
     expect(liveStreamingShowsAnswerChannel(session.messages, live, session)).toBe(false)
   })
 
+  it('streams answer after a prose-only assistant step once the next step has started', () => {
+    const session = view([
+      ev(1, 'session.created', {
+        projectId: 'p1',
+        projectPath: '/w',
+        workspacePath: '/w',
+        title: 'x',
+      }),
+      ev(2, 'run.created', {
+        agent: { id: 'builtin.coder', version: 1 },
+        model,
+        mode: 'interactive',
+        limits,
+      }),
+      ev(3, 'message.user', {
+        messageId: 'u1',
+        content: text('fix locale paths under packages/i18n/locales'),
+      }),
+      ev(4, 'turn.started', {}),
+      evStep(5, 'step.started', { model }),
+      ev(6, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: text('Scanning locale paths.'),
+        toolCalls: [],
+        model,
+      }),
+      evStep(7, 'step.completed', { model, finishReason: 'stop', durationMs: 1 }, 't1', 'st1'),
+      evStep(8, 'step.started', { model }, 't1', 'st2'),
+    ])
+    const live: LiveMessageView = {
+      messageId: 'a2',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'Here is the final summary.',
+      reasoning: '',
+      lastDeltaSeq: 9,
+      startedAt: 9,
+    }
+    expect(classifyStreamingAssistantProse(session.messages, live, session, live.text)).toBe(
+      'answer',
+    )
+    expect(liveAssistantParts(live, session.messages, session).answerText).toBe(live.text)
+  })
+
+  it('keeps prose-plus-tools planning in thinking on step two before interim planning exists', () => {
+    const session = view([
+      ev(1, 'session.created', {
+        projectId: 'p1',
+        projectPath: '/w',
+        workspacePath: '/w',
+        title: 'x',
+      }),
+      ev(2, 'run.created', {
+        agent: { id: 'builtin.coder', version: 1 },
+        model,
+        mode: 'interactive',
+        limits,
+      }),
+      ev(3, 'message.user', {
+        messageId: 'u1',
+        content: text(
+          'Please read the checkpoint chain and fix locale paths under packages/i18n/locales.',
+        ),
+      }),
+      ev(4, 'turn.started', {}),
+      evStep(5, 'step.started', { model }),
+      ev(6, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: text('Let me inspect the locale paths first.'),
+        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
+        model,
+      }),
+      ...completeToolRound(7),
+      evStep(
+        9,
+        'step.completed',
+        { model, finishReason: 'tool_calls', durationMs: 1 },
+        't1',
+        'st1',
+      ),
+      evStep(10, 'step.started', { model }, 't1', 'st2'),
+    ])
+    const live: LiveMessageView = {
+      messageId: 'a2',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'Next I will patch the fallback chain.',
+      reasoning: '',
+      lastDeltaSeq: 11,
+      startedAt: 11,
+    }
+    expect(classifyStreamingAssistantProse(session.messages, live, session, live.text)).toBe(
+      'thinking',
+    )
+    expect(liveStreamingShowsAnswerChannel(session.messages, live, session)).toBe(false)
+    expect(liveAssistantParts(live, session.messages, session).answerText).toBe('')
+  })
+
+  it('streams coding finals in the body after prose and tools once interim planning completed', () => {
+    const session = view([
+      ev(1, 'session.created', {
+        projectId: 'p1',
+        projectPath: '/w',
+        workspacePath: '/w',
+        title: 'x',
+      }),
+      ev(2, 'run.created', {
+        agent: { id: 'builtin.coder', version: 1 },
+        model,
+        mode: 'interactive',
+        limits,
+      }),
+      ev(3, 'message.user', {
+        messageId: 'u1',
+        content: text(
+          'Please read the checkpoint chain and fix locale paths under packages/i18n/locales.',
+        ),
+      }),
+      ev(4, 'turn.started', {}),
+      evStep(5, 'step.started', { model }),
+      ev(6, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: text('Let me inspect the locale paths first.'),
+        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
+        model,
+      }),
+      ...completeToolRound(7),
+      evStep(
+        9,
+        'step.completed',
+        { model, finishReason: 'tool_calls', durationMs: 1 },
+        't1',
+        'st1',
+      ),
+      evStep(10, 'step.started', { model }, 't1', 'st2'),
+      ev(11, 'message.assistant.completed', {
+        messageId: 'a1b',
+        content: text('Next I will patch the fallback chain.'),
+        toolCalls: [],
+        model,
+      }),
+      evStep(12, 'step.completed', { model, finishReason: 'stop', durationMs: 1 }, 't1', 'st2'),
+      evStep(13, 'step.started', { model }, 't1', 'st3'),
+    ])
+    const live: LiveMessageView = {
+      messageId: 'a2',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'Locale fallbacks now match the approved chain.',
+      reasoning: '',
+      lastDeltaSeq: 14,
+      startedAt: 14,
+    }
+    expect(classifyStreamingAssistantProse(session.messages, live, session, live.text)).toBe(
+      'answer',
+    )
+    expect(liveAssistantParts(live, session.messages, session).answerText).toBe(live.text)
+  })
+
   it('does not duplicate liveStreaming promotion when classify already streams prose-plus-tools finals in the body', () => {
     const session = view([
       ev(1, 'session.created', {

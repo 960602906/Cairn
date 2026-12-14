@@ -29,7 +29,7 @@ export function userTurnRequestsReplyOnly(
   )
 }
 
-/** 用户要求原样复述（FakeRuntime 端到端回声场景）；读用户指令形态，不是分类助手语言。 */
+/** 用户要求原样复述（FakeRuntime 端到端回声场景）；读用户指令形态，不是分类助手回复语言。 */
 export function userTurnRequestsVerbatimEcho(
   messages: readonly MessageView[],
   turnId: string | undefined,
@@ -144,32 +144,23 @@ export function runHadPriorUserWorkspaceCueInRun(
   })
 }
 
-function userPlainChineseStartsWithBa(raw: string): boolean {
-  return /^把/u.test(raw.trim())
-}
-
-/** 读「这+量词」指代形态（如「这段逻辑」「这个问题」），不是措辞表分类。 */
-function userPlainChineseReferencesDeicticTopic(raw: string): boolean {
-  return /这[个次段项]/u.test(raw)
-}
-
-function userLatinHasConjunctiveClause(raw: string): boolean {
-  return /\band\b/i.test(raw)
-}
-
-function userLatinReferencesDeicticTopic(raw: string): boolean {
-  return /\bthis\b/i.test(raw)
-}
-
-/** 短中文收执语（如「好的」），与续改类编码接活区分。 */
-function userPlainChineseLooksLikeBriefReceipt(raw: string): boolean {
-  const compact = raw.replace(/\s/g, '')
-  if (compact.length === 0 || compact.length > 4) return false
-  return /^好的?[!！。~]*$/u.test(compact) || /^[行嗯噢哦][!！。~]*$/u.test(compact)
+/** 结构上的编码接活信号：@ / 路径 / 委派、或同 run 续接工具链。 */
+export function userTurnHasStructuralCodingHandoff(
+  messages: readonly MessageView[],
+  turnId: string | undefined,
+  run: SessionView['runs'][string] | undefined,
+  allMessages: readonly MessageView[],
+  runId: string,
+): boolean {
+  return (
+    userTurnSignalsOngoingToolChain(messages, turnId, run) ||
+    runHadAssistantToolCallsBeforeTurn(allMessages, turnId, runId) ||
+    runHadPriorUserWorkspaceCueInRun(allMessages, turnId, runId)
+  )
 }
 
 /**
- * 首条 content prose 是否应归入思考区：@ / 路径 / 委派、同 run 续接工具链，或 tool-capable Agent 上的普通键入。
+ * 首条 content prose 是否应归入思考区：结构编码信号，或 tool-capable Agent 上非 ordinary 的键入。
  */
 export function userTurnMayLeadToToolSteps(
   messages: readonly MessageView[],
@@ -178,8 +169,9 @@ export function userTurnMayLeadToToolSteps(
   allMessages: readonly MessageView[],
   runId: string,
 ): boolean {
-  if (userTurnSignalsOngoingToolChain(messages, turnId, run)) return true
-  if (runHadAssistantToolCallsBeforeTurn(allMessages, turnId, runId)) return true
+  if (userTurnHasStructuralCodingHandoff(messages, turnId, run, allMessages, runId)) {
+    return true
+  }
   if (userTurnOrdinaryBodyReplyTurn(messages, turnId, run, allMessages, runId)) {
     return false
   }
@@ -198,12 +190,14 @@ export function userTurnFirstStreamProsePrefersThinking(
 ): boolean {
   if (userTurnStreamsBodyByUserConstraint(messages, turnId)) return false
   if (!agentExposesModelToolsForRun(run)) return false
-  if (userTurnOrdinaryBodyReplyTurn(messages, turnId, run, allMessages, runId)) return false
-  return true
+  if (userTurnHasStructuralCodingHandoff(messages, turnId, run, allMessages, runId)) {
+    return true
+  }
+  return false
 }
 
 /**
- * 普通说明/介绍类键入：用户约束、无工具 Agent，或 tool-capable 上无 @ / 路径 / 续接工具链的键入。
+ * 普通说明类键入：用户约束、无工具 Agent，或 tool-capable 上无结构编码接活信号的键入。
  * 不读用户或助手语言、脚本、长度、标点或措辞表。
  */
 export function userTurnOrdinaryBodyReplyTurn(
@@ -214,29 +208,14 @@ export function userTurnOrdinaryBodyReplyTurn(
   runId: string,
 ): boolean {
   if (userTurnStreamsBodyByUserConstraint(messages, turnId)) return true
-  if (runHadAssistantToolCallsBeforeTurn(allMessages, turnId, runId)) return false
-  if (runHadPriorUserWorkspaceCueInRun(allMessages, turnId, runId)) return false
-  if (userTurnSignalsOngoingToolChain(messages, turnId, run)) return false
   if (!agentExposesModelToolsForRun(run)) return true
-  if (userTurnHasExplicitInvokeToolCue(messages, turnId, run)) return false
+  if (userTurnHasStructuralCodingHandoff(messages, turnId, run, allMessages, runId)) {
+    return false
+  }
   const user = latestUserMessageInTurn(messages, turnId)
   if (user === undefined) return false
-  if (user.origin === 'goal' || user.origin === 'plan') return false
-  const raw = textOf(user.content).trim()
-  if (raw === '') return false
-
-  if (userTextReferencesWorkspace(messages, turnId)) return false
-  if (userPlainChineseStartsWithBa(raw)) return false
-  if (userLatinHasConjunctiveClause(raw)) return false
-  if (userPlainChineseLooksLikeBriefReceipt(raw)) return true
-
-  const hasLatin = /[A-Za-z]/.test(raw)
-  const hasCjk = /[\u4e00-\u9fff]/u.test(raw)
-  if (hasLatin && !hasCjk) return userLatinReferencesDeicticTopic(raw)
-  if (hasCjk && userPlainChineseReferencesDeicticTopic(raw)) return true
-  if (hasLatin && hasCjk) return true
-
-  return false
+  if (textOf(user.content).trim() === '') return false
+  return true
 }
 
 /**

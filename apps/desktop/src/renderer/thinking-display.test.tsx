@@ -466,12 +466,6 @@ const TURN_PRELUDE_PLAIN_REWRITE: EventEnvelope[] = [
   evStep(12, 'step.started', { model: realModel }, 't2'),
 ]
 
-const TURN_PRELUDE_PLAIN_CODING_NO_PATH: EventEnvelope[] = [
-  ...START_PLAIN_CODING_NO_PATH,
-  ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' }),
-  evStep(6, 'step.started', { model: realModel }),
-]
-
 const TURN_PRELUDE_PLAIN_CODING_IMPLICIT_WORKSPACE: EventEnvelope[] = [
   ...START_PLAIN_CODING_IMPLICIT_WORKSPACE,
   ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' }),
@@ -990,12 +984,12 @@ describe('classifyStreamingAssistantProse', () => {
       'thinking',
     )
     expect(liveAssistantParts(navLive, nav.messages, nav).answerText).toBe('')
-    const noPath = view(TURN_PRELUDE_PLAIN_CODING_NO_PATH)
-    const noPathLive = { ...navLive, text: 'Let me inspect how locale fallbacks are wired.' }
+    const pathBacked = view(TURN_PRELUDE_PLAIN_CODING)
+    const pathLive = { ...navLive, text: 'Let me inspect how locale fallbacks are wired.' }
     expect(
-      classifyStreamingAssistantProse(noPath.messages, noPathLive, noPath, noPathLive.text),
+      classifyStreamingAssistantProse(pathBacked.messages, pathLive, pathBacked, pathLive.text),
     ).toBe('thinking')
-    expect(liveAssistantParts(noPathLive, noPath.messages, noPath).answerText).toBe('')
+    expect(liveAssistantParts(pathLive, pathBacked.messages, pathBacked).answerText).toBe('')
     const implicitWorkspace = view(TURN_PRELUDE_PLAIN_CODING_IMPLICIT_WORKSPACE)
     const implicitLive = { ...navLive, text: 'Let me inspect packages/i18n next.' }
     expect(
@@ -1013,6 +1007,28 @@ describe('classifyStreamingAssistantProse', () => {
     const en = view(TURN_PRELUDE_CODING_QUESTION_EN)
     const enLive = { ...navLive, text: 'Let me run the tests first.' }
     expect(classifyStreamingAssistantProse(en.messages, enLive, en, enLive.text)).toBe('thinking')
+  })
+
+  it('streams translation and explanation requests in the body on the first stream', () => {
+    for (const { prompt, reply } of [
+      { prompt: '把这段话翻译成英文', reply: 'Here is a faithful English translation.' },
+      {
+        prompt: 'explain the folding behavior',
+        reply: 'Folding merges adjacent assistant steps for display.',
+      },
+    ]) {
+      const session = view(preludeForPlainPrompt(prompt))
+      const live = {
+        messageId: 'm1',
+        runId: 'r1',
+        turnId: 't1',
+        text: reply,
+        reasoning: '',
+        lastDeltaSeq: 7,
+        startedAt: 7,
+      }
+      expect(liveAssistantParts(live, session.messages, session).answerText).toBe(reply)
+    }
   })
 
   it('routes review plain coding and conversational turns through liveAssistantParts on the first stream', () => {

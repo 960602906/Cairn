@@ -4,10 +4,12 @@ import { describe, expect, it, vi } from 'vitest'
 import * as agentToolExposure from './agent-tool-exposure.js'
 import {
   runHadAssistantToolCallsBeforeTurn,
+  runHadPriorUserWorkspaceCueInRun,
   userTextReferencesWorkspace,
   userTurnFirstStreamProsePrefersThinking,
   userTurnHasCodingWorkCue,
   userTurnHasExplicitInvokeToolCue,
+  userTurnHasStructuralCodingHandoff,
   userTurnIsCasualOpener,
   userTurnMayLeadToToolSteps,
   userTurnOrdinaryBodyReplyTurn,
@@ -534,6 +536,70 @@ describe('userTurnFirstStreamProsePrefersThinking', () => {
   })
 })
 
+describe('structural coding handoff cues', () => {
+  it('marks prior user workspace mentions as non-ordinary follow-up turns', () => {
+    const session = view([
+      ...startWithPrompt('fix paths under packages/app').slice(0, 2),
+      ev(3, 'message.user', {
+        messageId: 'u0',
+        content: [{ type: 'text', text: 'fix paths under packages/app' }],
+      }),
+      ev(4, 'turn.started', {}),
+      ev(5, 'turn.completed', { durationMs: 1 }),
+      ev(6, 'message.user', { messageId: 'u1', content: [{ type: 'text', text: '继续改' }] }, 't2'),
+      ev(7, 'turn.started', {}, 't2'),
+    ])
+    expect(runHadPriorUserWorkspaceCueInRun(session.messages, 't2', 'r1')).toBe(true)
+    expect(
+      userTurnHasStructuralCodingHandoff(
+        session.messages,
+        't2',
+        session.runs.r1,
+        session.messages,
+        'r1',
+      ),
+    ).toBe(true)
+    expect(
+      userTurnOrdinaryBodyReplyTurn(
+        session.messages,
+        't2',
+        session.runs.r1,
+        session.messages,
+        'r1',
+      ),
+    ).toBe(false)
+    expect(
+      userTurnFirstStreamProsePrefersThinking(
+        session.messages,
+        't2',
+        session.runs.r1,
+        session.messages,
+        'r1',
+      ),
+    ).toBe(true)
+  })
+
+  it('returns false from mayLead for ordinary tool-capable turns', () => {
+    const session = view(startWithPrompt('explain the folding behavior'))
+    expect(
+      userTurnMayLeadToToolSteps(session.messages, 't1', session.runs.r1, session.messages, 'r1'),
+    ).toBe(false)
+  })
+
+  it('assumes tool-capable plain turns may lead to tools when not ordinary', () => {
+    vi.spyOn(agentToolExposure, 'agentExposesModelToolsForRun').mockReturnValue(true)
+    const session = view([
+      ...startWithPrompt('   ').slice(0, 2),
+      ev(3, 'message.user', { messageId: 'u1', content: [{ type: 'text', text: '   ' }] }),
+      ev(4, 'turn.started', {}),
+    ])
+    expect(
+      userTurnMayLeadToToolSteps(session.messages, 't1', session.runs.r1, session.messages, 'r1'),
+    ).toBe(true)
+    vi.restoreAllMocks()
+  })
+})
+
 describe('workspace and invoke cues', () => {
   it('marks workspace paths in user text as non-ordinary turns', () => {
     const session = view(startWithPrompt('fix packages/app/src/main.ts'))
@@ -636,13 +702,10 @@ describe('userTurnOrdinaryBodyReplyTurn edge cases', () => {
     ).toBe(false)
   })
 
-  it('returns false for fresh tool-capable coding handoffs without @, path, or prior run tools', () => {
+  it('returns false for structural coding handoffs and prefers thinking on first stream', () => {
     for (const prompt of [
-      '改下吧',
-      '继续改',
-      '把对话导航预览精简一下',
-      'Please read the checkpoint chain and fix locale fallback handling in the i18n module.',
-      'implement message folding',
+      'implement message folding under packages/desktop',
+      '把对话导航预览精简一下，入口在 packages/desktop/src/renderer/ConversationNav.tsx',
     ]) {
       const session = view(startWithPrompt(prompt))
       expect(
@@ -663,6 +726,39 @@ describe('userTurnOrdinaryBodyReplyTurn edge cases', () => {
           'r1',
         ),
       ).toBe(true)
+    }
+  })
+
+  it('treats plain informational prompts as ordinary without wording heuristics', () => {
+    for (const prompt of [
+      'summarize this change',
+      'what does this project do',
+      'Cairn 是做什么的',
+      '解释一下这段逻辑',
+      '帮我看看这个问题',
+      '把这段话翻译成英文',
+      'explain the folding behavior',
+      '好的',
+    ]) {
+      const session = view(startWithPrompt(prompt))
+      expect(
+        userTurnOrdinaryBodyReplyTurn(
+          session.messages,
+          't1',
+          session.runs.r1,
+          session.messages,
+          'r1',
+        ),
+      ).toBe(true)
+      expect(
+        userTurnFirstStreamProsePrefersThinking(
+          session.messages,
+          't1',
+          session.runs.r1,
+          session.messages,
+          'r1',
+        ),
+      ).toBe(false)
     }
   })
 
