@@ -318,5 +318,86 @@ describe('openStorageWithRecovery', () => {
       }),
     ).toThrow('SQLITE_CORRUPT')
     expect(plainExit).toHaveBeenCalledWith(1)
+
+    // 6. 覆盖更新备份中的有效库与损坏库扫描，以及 SchemaTooNew 空参数、MigrationMismatch 与非 Error 字符串异常
+    const validUpdDir = path.join(backupsDir, 'update-20260101-2000')
+    mkdirSync(validUpdDir, { recursive: true })
+    const updSeed = openSqliteStorage({ file: path.join(validUpdDir, 'cairn.db') })
+    updSeed.projects.create({ projectId: 'p-upd', name: 'UpdRestored', path: '/tmp/upd' })
+    updSeed.close()
+
+    const badUpdDir = path.join(backupsDir, 'update-20260101-1500')
+    mkdirSync(badUpdDir, { recursive: true })
+    writeFileSync(path.join(badUpdDir, 'cairn.db'), 'not-a-db')
+
+    const tooNewFallbackDb = path.join(dir, 'too-new-empty-params.db')
+    let tooNewAttempt = 0
+    const restoredTooNew = openStorageWithRecovery({
+      databaseFile: tooNewFallbackDb,
+      updateBackupsDir: backupsDir,
+      isHeadless: false,
+      log: () => undefined,
+      messages,
+      dialog: {
+        showMessageBoxSync: () => 0, // Restore Latest (validUpdDir)
+        showOpenDialogSync: () => undefined,
+        showErrorBox: vi.fn(),
+      },
+      exit: vi.fn(),
+      openStorage: (file) => {
+        tooNewAttempt += 1
+        if (tooNewAttempt === 1) {
+          throw new StorageError(StorageErrorCode.SchemaTooNew, {})
+        }
+        return openSqliteStorage({ file })
+      },
+    })
+    expect(restoredTooNew.projects.get('p-upd')?.name).toBe('UpdRestored')
+    restoredTooNew.close()
+
+    const mismatchExit = vi.fn()
+    expect(() =>
+      openStorageWithRecovery({
+        databaseFile: path.join(dir, 'mismatch.db'),
+        updateBackupsDir: backupsDir,
+        isHeadless: true,
+        log: () => undefined,
+        messages,
+        dialog: {
+          showMessageBoxSync: () => 0,
+          showOpenDialogSync: () => undefined,
+          showErrorBox: vi.fn(),
+        },
+        exit: mismatchExit,
+        openStorage: () => {
+          throw new StorageError(StorageErrorCode.MigrationMismatch, {
+            version: 1,
+            name: '0001_init',
+          })
+        },
+      }),
+    ).toThrow()
+    expect(mismatchExit).toHaveBeenCalledWith(1)
+
+    const strExit = vi.fn()
+    expect(() =>
+      openStorageWithRecovery({
+        databaseFile: path.join(dir, 'str-err.db'),
+        updateBackupsDir: backupsDir,
+        isHeadless: true,
+        log: () => undefined,
+        messages,
+        dialog: {
+          showMessageBoxSync: () => 0,
+          showOpenDialogSync: () => undefined,
+          showErrorBox: vi.fn(),
+        },
+        exit: strExit,
+        openStorage: () => {
+          throw 'SQLITE_NOTADB: file is not a database'
+        },
+      }),
+    ).toThrow('SQLITE_NOTADB')
+    expect(strExit).toHaveBeenCalledWith(1)
   })
 })
