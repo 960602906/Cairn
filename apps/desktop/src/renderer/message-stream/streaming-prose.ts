@@ -138,10 +138,11 @@ export function liveStreamingShowsAnswerChannel(
   const priorProse = textOf(lastPrior.content).trim()
   if (priorProse === '' && lastPrior.toolCalls.length > 0) {
     if (!userTurnMayLeadToToolSteps(messages, turnId, run, messages, live.runId)) return true
+    if (liveOnStepAfterCompletedToolRound(view, live)) return true
     return false
   }
   if (!userTurnMayLeadToToolSteps(messages, turnId, run, messages, live.runId)) return true
-  if (liveOnStepAfterCompletedToolRound(view, live) && priorAssistants.length >= 2) return true
+  if (liveOnStepAfterCompletedToolRound(view, live)) return true
   return false
 }
 
@@ -203,12 +204,14 @@ export function classifyStreamingAssistantProse(
       }
       if (priorTools && priorProse !== '') {
         if (userTurnStreamsBodyByUserConstraint(messages, turnId)) return 'answer'
+        if (liveOnStepAfterCompletedToolRound(view, live)) return 'answer'
         if (priorAssistants.length >= 2) return 'answer'
         return 'thinking'
       }
       if (priorTools && priorProse === '') {
         if (userTurnStreamsBodyByUserConstraint(messages, turnId)) return 'answer'
         if (!userTurnMayLeadToToolSteps(messages, turnId, run, messages, runId)) return 'answer'
+        if (liveOnStepAfterCompletedToolRound(view, live)) return 'answer'
         return 'thinking'
       }
     }
