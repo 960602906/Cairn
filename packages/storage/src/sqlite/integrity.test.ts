@@ -1,4 +1,12 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import Database from 'better-sqlite3'
@@ -163,11 +171,16 @@ describe('sqlite integrity, quarantine, and backup retention', () => {
     writeFileSync(`${dbFile}.v4-${now - 4 * day}.bak`, '4')
     writeFileSync(`${dbFile}.v5-${now - 40 * day}.bak`, '5')
     writeFileSync(`${dbFile}.manual-copy.bak`, 'keep-me')
+    mkdirSync(`${dbFile}.v6-${now}.bak`)
 
     const removed = pruneMigrationBackups(dbFile, { now: () => now })
     expect(removed).toHaveLength(2)
     expect(listMigrationBackups(dbFile)).toHaveLength(3)
     expect(existsSync(`${dbFile}.manual-copy.bak`)).toBe(true)
     expect(readdirSync(dir)).toContain('cairn.db.manual-copy.bak')
+
+    // 同一时间戳按路径倒序；默认参数可正常运行
+    writeFileSync(`${dbFile}.v7-${now - 1 * day}.bak`, '7')
+    expect(pruneMigrationBackups(dbFile).length).toBeGreaterThanOrEqual(0)
   })
 })

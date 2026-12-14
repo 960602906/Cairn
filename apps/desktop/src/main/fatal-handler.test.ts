@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { renderFallbackHtml, writeFallbackHtml } from './fallback-page.js'
 import {
   createFatalHandler,
+  createMinimalMainLogger,
   installGlobalErrorHandlers,
   isHeadlessEnvironment,
 } from './fatal-handler.js'
@@ -134,6 +135,17 @@ describe('fatal-handler & fallback-page', () => {
     })
     expect(() =>
       resilient.handleFatal({ code: 'CAIRN_TEST', stage: 'test', error: 'plain-err' }),
+    ).not.toThrow()
+
+    // 默认参数构造最小日志器与 fatalHandler（不传可选回调、exitAfter: false）
+    const defaultLogger = createMinimalMainLogger(logsDir, os.homedir())
+    defaultLogger.info('minimal-ok')
+    const minimal = createFatalHandler({ logsDir, dataDir: dir, homeDir: os.homedir() })
+    expect(() =>
+      minimal.handleFatal(
+        { code: 'CAIRN_NON_FATAL', stage: 'test', error: 'non-fatal' },
+        { exitAfter: false },
+      ),
     ).not.toThrow()
   })
 
