@@ -5,7 +5,12 @@
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-15
+
 ### Added
+
+- 新建会话页新增「Worktree」隔离开关与侧栏标识：开启后主会话在独立 Git worktree 中运行，不与主工作区或其它并行会话冲突；右侧改动面板支持一键生成改动集并按文件审阅合并回主目录。
+  Added a "Worktree" isolation toggle on the new-session toolbar and a worktree badge in the sidebar: when enabled, the session runs in an isolated git worktree without conflicting with the main workspace or other parallel sessions, and the diff panel supports creating and merging change sets back to the project directory.
 
 - 主进程与 Agent 宿主新增崩溃与启动失败兜底（M12-01）：入口提前初始化脱敏日志 `main.log` 并捕获 `uncaughtException` / `unhandledRejection`（重复错误去重）；渲染进程首次崩溃自动重载、短时间二次崩溃或加载失败/超时（15s）显示带重试与打开目录的本地恢复页；本地崩溃转储仅落盘不上传，诊断包列出转储元数据。
   Added crash and startup-failure fallbacks for the main process and agent host (M12-01): minimal redacted logging initializes before startup, global uncaught/rejection errors are deduplicated, renderer crashes auto-reload once before showing a local recovery page (also shown on load failure or 15s timeout), and local-only crash dumps are listed in diagnostics without uploading.
@@ -1261,7 +1266,8 @@ Beta 版本。Windows x64、macOS arm64/x64 与 Linux x64 的发布产物需通�
 - 单实例锁在打开数据库之前获取，避免两个实例同时写入。
 - 诊断包导出前统一脱敏用户目录、API Key 与令牌。
 
-[Unreleased]: https://github.com/960602906/Cairn/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/960602906/Cairn/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/960602906/Cairn/releases/tag/v0.2.2
 [0.2.1]: https://github.com/960602906/Cairn/releases/tag/v0.2.1
 [0.2.0]: https://github.com/960602906/Cairn/releases/tag/v0.2.0
 [0.1.18]: https://github.com/960602906/Cairn/releases/tag/v0.1.18
