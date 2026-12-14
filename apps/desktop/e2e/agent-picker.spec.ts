@@ -90,11 +90,11 @@ test('在新对话页与会话里选择 Agent', async ({ launch, userData }) => 
   await window.getByRole('button', { name: '停止' }).click()
   await expect(runningTrigger).toBeEnabled()
 
-  // 最近使用的排在前面（同一组内；团队模板单独成组，不计入）。
+  // 重新打开时当前团队保持选中状态。
   await runningTrigger.click()
-  await expect(list.locator('[role="option"][data-kind="agent"]').first()).toContainText(
-    '代码审查员',
-  )
+  await expect(
+    list.locator('[role="option"][data-kind="team"]').filter({ hasText: '代码审查小组' }),
+  ).toHaveAttribute('aria-selected', 'true')
   await window.keyboard.press('Escape')
   await expect(list).toBeHidden()
 })
