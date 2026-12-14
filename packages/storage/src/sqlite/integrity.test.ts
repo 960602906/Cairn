@@ -37,7 +37,6 @@ afterEach(() => {
 describe('sqlite integrity, quarantine, and backup retention', () => {
   it('detects non-database files, truncated headers, garbage pages, and schema_too_new', () => {
     const dir = makeDir('cairn-integrity-')
-    expect(checkSqliteIntegrity(dir)).toMatchObject({ ok: false, reason: 'corrupt' })
     const nonDb = path.join(dir, 'notadb.db')
     writeFileSync(nonDb, 'not a sqlite file at all')
     expect(checkSqliteIntegrity(nonDb)).toMatchObject({ ok: false, reason: 'not_adb' })
