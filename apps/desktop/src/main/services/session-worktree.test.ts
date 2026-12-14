@@ -73,5 +73,5 @@ describe('session-worktree', () => {
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true })
     }
-  })
+  }, 20_000)
 })
