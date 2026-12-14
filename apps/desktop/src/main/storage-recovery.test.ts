@@ -232,6 +232,8 @@ describe('openStorageWithRecovery', () => {
     recovered.close()
 
     // 4. MigrationFailed 文案分支、最新备份损坏被拒绝以及恢复后重试失败分支
+    // 同时在 backupsDir 放一个缺少 cairn.db 的 update-* 目录，覆盖 findValidBackups 的跳过分支
+    mkdirSync(path.join(backupsDir, 'update-empty-dir-1000'), { recursive: true })
     const showErrorBox = vi.fn()
     let attempt = 0
     const migChoices = [0, 0, 1, 3] // Restore Latest (备份已损坏被拒) -> Restore Latest (open fails) -> Choose Backup (open fails) -> Quit
@@ -268,5 +270,51 @@ describe('openStorageWithRecovery', () => {
       }),
     ).toThrow()
     expect(showErrorBox).toHaveBeenCalledWith('Invalid Backup', 'Bad backup file')
+
+    // 5. schema_too_new（未隔离原库）直接恢复有效备份，覆盖 restoreBackupFile 删除已有目标库分支与 SQLITE_CORRUPT 文本错误分支
+    const futureDb = path.join(dir, 'future.db')
+    const fRaw = new Database(futureDb)
+    fRaw.exec(
+      'CREATE TABLE schema_meta (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL, updated_at INTEGER NOT NULL);',
+    )
+    fRaw.exec('INSERT INTO schema_meta (id, version, updated_at) VALUES (1, 9999, 1);')
+    fRaw.close()
+    const restoredFromTooNew = openStorageWithRecovery({
+      databaseFile: futureDb,
+      updateBackupsDir: backupsDir,
+      isHeadless: false,
+      log: () => undefined,
+      messages,
+      dialog: {
+        showMessageBoxSync: () => 0, // Choose Backup
+        showOpenDialogSync: () => [validManual],
+        showErrorBox: vi.fn(),
+      },
+      exit: vi.fn(),
+    })
+    expect(restoredFromTooNew.projects.get('p2')?.name).toBe('ManualRestored')
+    restoredFromTooNew.close()
+
+    // 非 StorageError 的 SQLITE_CORRUPT 错误同样进入恢复流程
+    const plainExit = vi.fn()
+    expect(() =>
+      openStorageWithRecovery({
+        databaseFile: path.join(dir, 'nonexist.db'),
+        updateBackupsDir: backupsDir,
+        isHeadless: true,
+        log: () => undefined,
+        messages,
+        dialog: {
+          showMessageBoxSync: () => 0,
+          showOpenDialogSync: () => undefined,
+          showErrorBox: vi.fn(),
+        },
+        exit: plainExit,
+        openStorage: () => {
+          throw new Error('SQLITE_CORRUPT: database disk image is malformed')
+        },
+      }),
+    ).toThrow('SQLITE_CORRUPT')
+    expect(plainExit).toHaveBeenCalledWith(1)
   })
 })

@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import Database from 'better-sqlite3'
@@ -53,6 +53,32 @@ describe('sqlite integrity, quarantine, and backup retention', () => {
       expect(error).toBeInstanceOf(StorageError)
       expect((error as StorageError).code).toBe(StorageErrorCode.DatabaseCorrupt)
     }
+
+    // schema_meta 表存在但空行时返回 0
+    const emptyMetaDb = path.join(dir, 'emptymeta.db')
+    const emptyMetaRaw = new Database(emptyMetaDb)
+    emptyMetaRaw.exec(
+      'CREATE TABLE schema_meta (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL, updated_at INTEGER NOT NULL);',
+    )
+    emptyMetaRaw.close()
+    expect(checkSqliteIntegrity(emptyMetaDb, { maxSchemaVersion: 10 })).toMatchObject({
+      ok: true,
+      status: 'ok',
+      schemaVersion: 0,
+    })
+
+    // 真实 SQLite 头保留，但破坏尾部数据页以触发 quick_check !== 'ok'
+    const pageCorrupt = path.join(dir, 'page-corrupt.db')
+    const pc = new Database(pageCorrupt)
+    pc.exec('CREATE TABLE items (id INTEGER PRIMARY KEY, val TEXT);')
+    for (let i = 0; i < 200; i += 1) {
+      pc.prepare('INSERT INTO items (val) VALUES (?)').run('x'.repeat(200))
+    }
+    pc.close()
+    const rawBytes = Buffer.from(readFileSync(pageCorrupt))
+    rawBytes.fill(0xaa, 4096)
+    writeFileSync(pageCorrupt, rawBytes)
+    expect(checkSqliteIntegrity(pageCorrupt)).toMatchObject({ ok: false, reason: 'corrupt' })
 
     // schema 过新检测与无 schema_meta 表检测
     const noMetaDb = path.join(dir, 'nometa.db')
