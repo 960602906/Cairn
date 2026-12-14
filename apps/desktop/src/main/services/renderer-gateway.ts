@@ -348,11 +348,13 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       endpoint.handle('project.clone', (params) => projects.clone(params))
       endpoint.handle('project.update', (params) => projects.update(params))
       endpoint.handle('project.remove', (params) => projects.remove(params))
-      const requireGitLog = () => {
-        if (!options.gitLog) throw new RpcError(GitLogErrorCode.Unavailable)
-        return options.gitLog
+      const requireService = <T>(service: T | undefined, code: string): T => {
+        if (!service) throw new RpcError(code)
+        return service
       }
+      const requireGitLog = () => requireService(options.gitLog, GitLogErrorCode.Unavailable)
       endpoint.handle('project.gitLog', (params) => requireGitLog().log(params))
+      endpoint.handle('project.gitWorkingStatus', (params) => requireGitLog().workingStatus(params))
       endpoint.handle('project.gitCommitDetail', (params) => requireGitLog().commitDetail(params))
       endpoint.handle('project.gitFileDiff', (params) => requireGitLog().fileDiff(params))
       endpoint.handle('gitAvatar.resolve', async (params) =>
@@ -368,18 +370,10 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
         mentions ? mentions.search(params) : { entries: [], truncated: false },
       )
       endpoint.handle('fs.exists', (params) => files.exists(params))
-      endpoint.handle('attachment.save', (params) => {
-        if (!attachments) throw new RpcError('attachment.unavailable')
-        return attachments.save(params)
-      })
-      endpoint.handle('attachment.read', (params) => {
-        if (!attachments) throw new RpcError('attachment.unavailable')
-        return attachments.read(params)
-      })
-      const requireArtifacts = () => {
-        if (!options.artifacts) throw new RpcError('artifact.unavailable')
-        return options.artifacts
-      }
+      const requireAttachments = () => requireService(attachments, 'attachment.unavailable')
+      endpoint.handle('attachment.save', (params) => requireAttachments().save(params))
+      endpoint.handle('attachment.read', (params) => requireAttachments().read(params))
+      const requireArtifacts = () => requireService(options.artifacts, 'artifact.unavailable')
       endpoint.handle('artifact.list', (params) => requireArtifacts().list(params))
       endpoint.handle('artifact.read', (params) => requireArtifacts().read(params))
       endpoint.handle('artifact.rename', (params) => requireArtifacts().rename(params))

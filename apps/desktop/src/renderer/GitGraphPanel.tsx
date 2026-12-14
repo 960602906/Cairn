@@ -23,7 +23,7 @@ import {
   RefreshCw,
   Search,
 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { translateError } from '@cairn/i18n'
 import {
@@ -52,6 +52,7 @@ import { languageForPath } from './languages.js'
 import { COMPOSER_INSERT_EVENT } from './layout/shortcuts.js'
 import type { SessionPanelContext } from './SessionPanels.js'
 import { useSessionStore } from './store-context.js'
+import { refreshGitWorkingStatus } from './use-git-working-status.js'
 import {
   Button,
   DropdownMenu,
@@ -63,13 +64,22 @@ import {
   PanelEmpty,
 } from './ui/index.js'
 
+export interface GitGraphPanelExtraProps {
+  /** 顶栏最左侧注入的视图切换器（由 `GitPanel` 提供）。 */
+  readonly headerLeading?: ReactNode | undefined
+  /** 点击顶部「工作区未提交改动」节点时的跳转回调；未提供时打开内嵌文件详情。 */
+  readonly onOpenWorkingChanges?: (() => void) | undefined
+}
+
 export function GitGraphPanel({
   view,
   active,
   panelWidth = 420,
   panelExpanded = false,
   onToggleExpand,
-}: SessionPanelContext) {
+  headerLeading,
+  onOpenWorkingChanges,
+}: SessionPanelContext & GitGraphPanelExtraProps) {
   const { t, i18n } = useTranslation('session')
   const gitGravatars = useSessionStore((state) => state.settings?.gitGravatars === true)
   const selectSession = useSessionStore((state) => state.selectSession)
@@ -398,6 +408,7 @@ export function GitGraphPanel({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 items-center gap-1.5 border-b-hairline border-hair px-2.5 py-1.5">
+        {headerLeading}
         <span className="relative shrink-0">
           <select
             aria-label={t('gitGraph.allBranches')}
@@ -437,7 +448,10 @@ export function GitGraphPanel({
           label={t('gitGraph.refresh')}
           title={t('gitGraph.refresh')}
           size="icon-sm"
-          onClick={() => void loadLog(0)}
+          onClick={() => {
+            void loadLog(0)
+            void refreshGitWorkingStatus(projectId)
+          }}
         >
           <RefreshCw />
         </IconButton>
@@ -475,7 +489,10 @@ export function GitGraphPanel({
               <li>
                 <button
                   type="button"
-                  onClick={() => void openCommitDetail(GIT_WORKING_TREE_REF)}
+                  onClick={() => {
+                    if (onOpenWorkingChanges) onOpenWorkingChanges()
+                    else void openCommitDetail(GIT_WORKING_TREE_REF)
+                  }}
                   style={{ height: ROW_HEIGHT }}
                   className="flex w-full items-center gap-1.5 px-2 text-left outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
                 >

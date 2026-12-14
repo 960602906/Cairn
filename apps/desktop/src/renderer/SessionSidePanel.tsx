@@ -35,6 +35,7 @@ import {
   type SessionTab,
 } from './SessionPanels.js'
 import type { StructuredPayload } from './StructuredReviewResult.js'
+import { useGitWorkingStatus } from './use-git-working-status.js'
 import {
   cn,
   DropdownMenu,
@@ -126,6 +127,12 @@ export function SessionSidePanel({
 }) {
   const { t } = useTranslation('session')
   const bottom = placement === 'bottom'
+  const projectId = view?.info?.projectId
+  const { status: gitWorkingStatus } = useGitWorkingStatus(projectId, {
+    enabled: open && projectId !== undefined,
+    refreshKey: `${status}:${view?.messages.length ?? 0}`,
+  })
+  const gitWorkingCount = gitWorkingStatus?.isRepo ? gitWorkingStatus.files.length : 0
   const addablePanels = SESSION_PANEL_DEFINITIONS.filter((item) => item.addable)
   const availablePanels = addablePanels.filter(({ id }) => !tabs.includes(id))
   const panelRef = useRef<HTMLElement>(null)
@@ -416,6 +423,14 @@ export function SessionSidePanel({
                     >
                       {filePath !== undefined && <FileTypeIcon name={lastSegment(filePath)} />}
                       <span className="max-w-[72px] truncate">{short}</span>
+                      {id === 'git' && gitWorkingCount > 0 && (
+                        <span
+                          aria-hidden
+                          className="rounded-full bg-warn-soft px-1.5 font-mono text-micro font-medium text-warn tabular-nums"
+                        >
+                          {gitWorkingCount}
+                        </span>
+                      )}
                     </button>
                     <button
                       type="button"

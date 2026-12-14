@@ -25,7 +25,13 @@ import type { FileTreeEntry, ProjectSummary } from '@cairn/protocol'
 import { getMainApi } from './api.js'
 import { FileTypeIcon, FolderTypeIcon } from './file-icons.js'
 import { fileDragProps } from './file-drag.js'
+import { gitStatusDisplayLetter, gitStatusToneClass } from './git-working-model.js'
 import { projectDisplayName } from './project-name.js'
+import {
+  buildWorkingTreeDecorationMap,
+  refreshGitWorkingStatus,
+  useGitWorkingStatus,
+} from './use-git-working-status.js'
 import {
   Button,
   cn,
@@ -75,6 +81,7 @@ export function FileTreeBrowser({
   project,
   active = true,
   variant = 'dialog',
+  refreshKey,
   onOpenFile,
   onFileRenamed,
   onFileDeleted,
@@ -84,6 +91,8 @@ export function FileTreeBrowser({
   readonly active?: boolean
   /** `panel` 使用紧凑工具栏，`dialog` 保留带文字的按钮。 */
   readonly variant?: 'dialog' | 'panel'
+  /** 会话运行状态与改动指纹；变化时自动同步文件树上的 Git 改动染色。 */
+  readonly refreshKey?: string | number | undefined
   /** 单击文件时打开预览标签。 */
   readonly onOpenFile?: ((path: string) => void) | undefined
   /** 重命名后同步已打开的文件标签。 */
@@ -94,6 +103,15 @@ export function FileTreeBrowser({
   const { t } = useTranslation('session')
   const { t: tc } = useTranslation()
   const compact = variant === 'panel'
+  const { status: gitWorkingStatus } = useGitWorkingStatus(project?.projectId, {
+    enabled: compact && active && project !== undefined,
+    refreshKey,
+  })
+  const gitDecorations = useMemo(
+    () =>
+      buildWorkingTreeDecorationMap(gitWorkingStatus?.isRepo ? gitWorkingStatus.files : undefined),
+    [gitWorkingStatus],
+  )
   const [children, setChildren] = useState<Children>({})
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set(['']))
   const [loading, setLoading] = useState<ReadonlySet<string>>(() => new Set())
@@ -168,6 +186,7 @@ export function FileTreeBrowser({
 
   const refresh = () => {
     void refreshDirs(expanded)
+    if (compact && project) void refreshGitWorkingStatus(project.projectId)
   }
 
   const runAction = async (action: () => Promise<unknown>) => {
@@ -195,6 +214,7 @@ export function FileTreeBrowser({
         setExpanded((current) => new Set(current).add(path))
       }
       setSelected(path)
+      if (compact) void refreshGitWorkingStatus(project.projectId)
     })
   }
 
@@ -225,6 +245,7 @@ export function FileTreeBrowser({
       setRenameTarget(null)
       await refreshDirs(nextExpanded)
       setSelected(to)
+      if (compact) void refreshGitWorkingStatus(project.projectId)
     })
   }
 
@@ -243,6 +264,7 @@ export function FileTreeBrowser({
       setExpanded(nextExpanded)
       setDeleteTarget(null)
       await refreshDirs(nextExpanded)
+      if (compact) void refreshGitWorkingStatus(project.projectId)
     })
   }
 
@@ -275,6 +297,8 @@ export function FileTreeBrowser({
       const isDir = entry.kind === 'dir'
       const isExpanded = expanded.has(entry.path)
       const isLoading = loading.has(entry.path)
+      const gitFile = isDir ? undefined : gitDecorations.fileMap.get(entry.path)
+      const dirDirty = isDir && gitDecorations.dirtyDirs.has(entry.path)
       return (
         <li key={entry.path}>
           <div
@@ -318,9 +342,36 @@ export function FileTreeBrowser({
             ) : (
               <FileTypeIcon name={entry.name} />
             )}
-            <span className="min-w-0 flex-1 truncate" title={entry.path}>
+            <span
+              className={cn(
+                'min-w-0 flex-1 truncate',
+                gitFile !== undefined && gitStatusToneClass(gitFile.code),
+              )}
+              title={entry.path}
+            >
               {entry.name}
             </span>
+            {dirDirty && (
+              <span
+                data-git-dirty-dir=""
+                title={t('fileTree.gitModified')}
+                aria-label={t('fileTree.gitModified')}
+                className="mr-1 size-1.5 shrink-0 rounded-full bg-warn"
+              />
+            )}
+            {gitFile !== undefined && (
+              <span
+                data-git-status={gitFile.code}
+                title={t(`gitWorking.status.${gitFile.code}`)}
+                aria-label={t(`gitWorking.status.${gitFile.code}`)}
+                className={cn(
+                  'w-4 shrink-0 text-center font-mono text-micro font-semibold select-none',
+                  gitStatusToneClass(gitFile.code),
+                )}
+              >
+                {gitStatusDisplayLetter(gitFile.code)}
+              </span>
+            )}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button
