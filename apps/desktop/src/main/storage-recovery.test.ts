@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import Database from 'better-sqlite3'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { openSqliteStorage } from '@cairn/storage'
+import { openSqliteStorage, StorageError, StorageErrorCode } from '@cairn/storage'
 import { openStorageWithRecovery, type StorageRecoveryMessages } from './storage-recovery.js'
 
 const tempDirs: string[] = []
@@ -155,5 +155,118 @@ describe('openStorageWithRecovery', () => {
     expect(showMessageBoxSync).not.toHaveBeenCalled()
     expect(exit).toHaveBeenCalledWith(1)
     expect(logs).toHaveLength(1)
+  })
+
+  it('handles migration backup restore, choose-backup cancel/valid, quit, and rethrows non-recoverable errors', () => {
+    const dir = makeDir('cairn-rec-more-')
+    const dbFile = path.join(dir, 'cairn.db')
+    const backupsDir = path.join(dir, 'backups')
+    mkdirSync(backupsDir, { recursive: true })
+
+    // 1. 非存储类错误直接透传
+    expect(() =>
+      openStorageWithRecovery({
+        databaseFile: dbFile,
+        updateBackupsDir: backupsDir,
+        isHeadless: false,
+        log: () => undefined,
+        messages,
+        dialog: {
+          showMessageBoxSync: () => 0,
+          showOpenDialogSync: () => undefined,
+          showErrorBox: vi.fn(),
+        },
+        exit: vi.fn(),
+        openStorage: () => {
+          throw new Error('permission denied')
+        },
+      }),
+    ).toThrow('permission denied')
+
+    // 2. 选择备份取消后退出
+    writeFileSync(dbFile, 'corrupt-again')
+    const exit = vi.fn()
+    const choices = [0, 2] // Choose Backup (取消) -> Quit
+    expect(() =>
+      openStorageWithRecovery({
+        databaseFile: dbFile,
+        updateBackupsDir: backupsDir,
+        isHeadless: false,
+        log: () => undefined,
+        messages,
+        dialog: {
+          showMessageBoxSync: () => choices.shift() ?? 2,
+          showOpenDialogSync: () => undefined,
+          showErrorBox: vi.fn(),
+        },
+        exit,
+      }),
+    ).toThrow()
+    expect(exit).toHaveBeenCalledWith(1)
+
+    // 3. 手动选择有效备份恢复成功，且扫描到迁移备份
+    const validManual = path.join(dir, 'manual-valid.db')
+    const seed = openSqliteStorage({ file: validManual })
+    seed.projects.create({ projectId: 'p2', name: 'ManualRestored', path: '/tmp/manual' })
+    seed.close()
+    const migBak = `${dbFile}.v1-1000.bak`
+    const migSeed = openSqliteStorage({ file: migBak })
+    migSeed.close()
+
+    writeFileSync(dbFile, 'corrupt-third')
+    const chooseChoices = [1] // Restore Latest (0), Choose Backup (1)
+    const recovered = openStorageWithRecovery({
+      databaseFile: dbFile,
+      updateBackupsDir: backupsDir,
+      isHeadless: false,
+      log: () => undefined,
+      messages,
+      dialog: {
+        showMessageBoxSync: () => chooseChoices.shift() ?? 3,
+        showOpenDialogSync: () => [validManual],
+        showErrorBox: vi.fn(),
+      },
+      exit: vi.fn(),
+    })
+    expect(recovered.projects.get('p2')?.name).toBe('ManualRestored')
+    recovered.close()
+
+    // 4. MigrationFailed 文案分支、最新备份损坏被拒绝以及恢复后重试失败分支
+    const showErrorBox = vi.fn()
+    let attempt = 0
+    const migChoices = [0, 0, 1, 3] // Restore Latest (备份已损坏被拒) -> Restore Latest (open fails) -> Choose Backup (open fails) -> Quit
+    expect(() =>
+      openStorageWithRecovery({
+        databaseFile: dbFile,
+        updateBackupsDir: backupsDir,
+        isHeadless: false,
+        log: () => undefined,
+        messages,
+        dialog: {
+          showMessageBoxSync: () => {
+            const next = migChoices.shift() ?? 3
+            if (migChoices.length === 3) {
+              // findValidBackups 已扫描过 migBak，此时再破坏它以覆盖 Restore Latest 二次校验失败分支
+              writeFileSync(migBak, 'corrupt-mig-bak')
+            } else if (migChoices.length === 2) {
+              const reseed = openSqliteStorage({ file: migBak })
+              reseed.close()
+            }
+            return next
+          },
+          showOpenDialogSync: () => [validManual],
+          showErrorBox,
+        },
+        exit: vi.fn(),
+        openStorage: () => {
+          attempt += 1
+          throw new StorageError(StorageErrorCode.MigrationFailed, {
+            migration: `000${attempt}_bad`,
+            version: 1,
+          })
+        },
+      }),
+    ).toThrow()
+    expect(showErrorBox).toHaveBeenCalledWith('Invalid Backup', 'Bad backup file')
   })
 })

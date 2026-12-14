@@ -54,7 +54,17 @@ describe('sqlite integrity, quarantine, and backup retention', () => {
       expect((error as StorageError).code).toBe(StorageErrorCode.DatabaseCorrupt)
     }
 
-    // schema 过新检测
+    // schema 过新检测与无 schema_meta 表检测
+    const noMetaDb = path.join(dir, 'nometa.db')
+    const noMetaRaw = new Database(noMetaDb)
+    noMetaRaw.exec('CREATE TABLE t (id INTEGER PRIMARY KEY);')
+    noMetaRaw.close()
+    expect(checkSqliteIntegrity(noMetaDb, { maxSchemaVersion: 10 })).toMatchObject({
+      ok: true,
+      status: 'ok',
+      schemaVersion: 0,
+    })
+
     const futureDb = path.join(dir, 'future.db')
     const raw = new Database(futureDb)
     raw.exec(
@@ -69,19 +79,21 @@ describe('sqlite integrity, quarantine, and backup retention', () => {
     })
   })
 
-  it('quarantines database and sidecar files without deleting anything', () => {
+  it('quarantines database and sidecar files without deleting anything and handles timestamp collisions', () => {
     const dir = makeDir('cairn-quarantine-')
     const dbFile = path.join(dir, 'cairn.db')
     writeFileSync(dbFile, 'main')
     writeFileSync(`${dbFile}-wal`, 'wal')
     writeFileSync(`${dbFile}-shm`, 'shm')
+    writeFileSync(`${dbFile}.corrupt-12345`, 'existing-collision')
 
     const moved = quarantineDatabaseFiles(dbFile, 'corrupt', () => 12345)
     expect(moved).toHaveLength(3)
     expect(existsSync(dbFile)).toBe(false)
-    expect(existsSync(`${dbFile}.corrupt-12345`)).toBe(true)
+    expect(existsSync(`${dbFile}.corrupt-12345-1`)).toBe(true)
     expect(existsSync(`${dbFile}-wal.corrupt-12345`)).toBe(true)
     expect(existsSync(`${dbFile}-shm.corrupt-12345`)).toBe(true)
+    expect(listMigrationBackups(path.join(dir, 'missing-dir', 'cairn.db'))).toEqual([])
   })
 
   it('preserves failed database as .failed-* and includes backupFile on migration failure', () => {

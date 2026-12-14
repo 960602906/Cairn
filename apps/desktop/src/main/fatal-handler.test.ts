@@ -106,6 +106,35 @@ describe('fatal-handler & fallback-page', () => {
 
     dispose()
     expect(listeners.size).toBe(0)
+
+    // logger 与 showErrorBox 抛错时不二次崩溃
+    const resilient = createFatalHandler({
+      logsDir,
+      dataDir: dir,
+      homeDir: os.homedir(),
+      isHeadless: false,
+      logger: {
+        level: 'info',
+        setLevel: () => undefined,
+        isEnabled: () => true,
+        child() {
+          return this
+        },
+        debug: () => undefined,
+        info: () => undefined,
+        warn: () => undefined,
+        error: () => {
+          throw new Error('disk full')
+        },
+      },
+      showErrorBox: () => {
+        throw new Error('no display')
+      },
+      exit,
+    })
+    expect(() =>
+      resilient.handleFatal({ code: 'CAIRN_TEST', stage: 'test', error: 'plain-err' }),
+    ).not.toThrow()
   })
 
   it('renders and writes self-contained fallback HTML with escaped values', () => {
