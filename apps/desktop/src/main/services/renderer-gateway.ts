@@ -75,7 +75,7 @@ import type {
   Subscription,
   Timer,
 } from './renderer-gateway-commands.js'
-import { DEFAULT_FRAME_MS } from './renderer-gateway-commands.js'
+import { DEFAULT_FRAME_MS, registerChangeSetHandlers } from './renderer-gateway-commands.js'
 export type {
   ActivityCommands,
   ApprovalCommands,
@@ -534,15 +534,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       endpoint.handle('checkpoint.list', (params) => checkpoints.list(params))
       endpoint.handle('checkpoint.preview', (params) => checkpoints.preview(params))
       endpoint.handle('checkpoint.restore', (params) => checkpoints.restore(params))
-      endpoint.handle('changeset.create', (params) => {
-        if (!changeSets.create) throw new RpcError('run.unsupported')
-        return changeSets.create(params)
-      })
-      endpoint.handle('changeset.list', (params) => changeSets.list(params))
-      endpoint.handle('changeset.get', (params) => changeSets.get(params))
-      endpoint.handle('changeset.apply', (params) => changeSets.apply(params))
-      endpoint.handle('changeset.reject', (params) => changeSets.reject(params))
-      endpoint.handle('changeset.resolveConflict', (params) => changeSets.resolveConflict(params))
+      registerChangeSetHandlers(endpoint, changeSets)
       endpoint.handle('approval.pending', (params) => approvals.pending(params))
       endpoint.handle('approval.resolve', (params) => approvals.resolve(params))
       endpoint.handle('question.pending', (params) => questions.pending(params))
@@ -787,17 +779,21 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
     },
 
     close() {
-      unsubscribeEvents()
-      unsubscribeApprovals()
-      unsubscribeQuestions()
-      unsubscribeActivity()
-      unsubscribeMcp()
-      unsubscribeCommands()
-      unsubscribeCommandOutput()
-      unsubscribeTerminals()
-      unsubscribeUpdate()
-      unsubscribeSchedule()
-      unsubscribeArtifacts()
+      for (const unsub of [
+        unsubscribeEvents,
+        unsubscribeApprovals,
+        unsubscribeQuestions,
+        unsubscribeActivity,
+        unsubscribeMcp,
+        unsubscribeCommands,
+        unsubscribeCommandOutput,
+        unsubscribeTerminals,
+        unsubscribeUpdate,
+        unsubscribeSchedule,
+        unsubscribeArtifacts,
+      ]) {
+        unsub()
+      }
       for (const connection of [...connections]) connection.close()
     },
   }

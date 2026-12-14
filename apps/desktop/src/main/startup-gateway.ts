@@ -5,6 +5,7 @@
 import { join } from 'node:path'
 import { nativeTheme } from 'electron'
 import { createRendererGateway } from './services/renderer-gateway.js'
+import type { SessionManager } from './services/session-manager-types.js'
 import { createAppInfoCommands } from './services/app-info-service.js'
 import { readLicenseNotices } from './services/licenses-service.js'
 import { createMentionService, ripgrepFileLister } from './services/mention-service.js'
@@ -66,7 +67,11 @@ export function createStartupGateway(deps: StartupGatewayDeps) {
     viewSnapshots: storage.sessionViewSnapshots,
     diagnostics,
     onFallbackAction: deps['onFallbackAction'],
-    commands: sessions,
+    commands: {
+      ...sessions,
+      create: (params: Parameters<SessionManager['createIsolated']>[0]) =>
+        params.worktree ? sessions.createIsolated(params) : sessions.create(params),
+    },
     projects,
     gitLog,
     // 联网头像只在用户显式开启 gitGravatars 后请求；主进程下载后以 data: 交给界面（CSP 不放宽远程图片）。
@@ -124,7 +129,11 @@ export function createStartupGateway(deps: StartupGatewayDeps) {
     changes,
     checkpoints,
     hub,
-    changeSets,
+    changeSets: {
+      ...changeSets,
+      create: ({ sessionId }: { sessionId: string }) =>
+        changeSets.create({ sessionId, runId: sessionId }),
+    },
     approvals,
     questions,
     memories,
