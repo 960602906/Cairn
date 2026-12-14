@@ -86,7 +86,11 @@ function completedToolRoundBeforeLive(
 }
 
 /** 工具回合已收拢后，当前轮是否已进入下一步（step.started 在最后一次 tool 完成之后）。 */
-function liveOnStepAfterCompletedToolRound(view: SessionView, live: LiveMessageView): boolean {
+/** @internal Exported for branch coverage in unit tests. */
+export function liveOnStepAfterCompletedToolRound(
+  view: SessionView,
+  live: LiveMessageView,
+): boolean {
   const turn = view.runs[live.runId]?.turn
   if (turn?.status !== 'running' || turn.turnId !== live.turnId) return false
   if (!turnHasCompletedToolRound(view, live.turnId, live.runId)) return false
@@ -109,8 +113,8 @@ function liveOnStepAfterCompletedToolRound(view: SessionView, live: LiveMessageV
 }
 
 /**
- * 流式阶段是否额外走正文通道（与 classify 并用）。首条 tool-capable 编码 prose 不借
- * `!mayLead` 推广；也不按 stepCount 区分规划与结论。
+ * 流式阶段是否额外走正文通道（与 classify 并用）。首条 CJK 纯对话经 live 通道进正文；
+ * 工具回合后的最终结论在 classify 已判 answer 时不必重复提升。
  */
 export function liveStreamingShowsAnswerChannel(
   messages: readonly MessageView[],
@@ -138,11 +142,9 @@ export function liveStreamingShowsAnswerChannel(
   const priorProse = textOf(lastPrior.content).trim()
   if (priorProse === '' && lastPrior.toolCalls.length > 0) {
     if (!userTurnMayLeadToToolSteps(messages, turnId, run, messages, live.runId)) return true
-    if (liveOnStepAfterCompletedToolRound(view, live)) return true
     return false
   }
   if (!userTurnMayLeadToToolSteps(messages, turnId, run, messages, live.runId)) return true
-  if (liveOnStepAfterCompletedToolRound(view, live) && priorAssistants.length >= 2) return true
   return false
 }
 
@@ -199,17 +201,19 @@ export function classifyStreamingAssistantProse(
       const lastPrior = priorAssistants[priorAssistants.length - 1]!
       const priorProse = textOf(lastPrior.content).trim()
       const priorTools = lastPrior.toolCalls.length > 0
-      if (priorAssistants.length >= 2 && !priorTools && priorProse !== '') {
-        return 'answer'
-      }
       if (priorTools && priorProse !== '') {
         if (userTurnStreamsBodyByUserConstraint(messages, turnId)) return 'answer'
-        if (priorAssistants.length >= 2) return 'answer'
+        if (liveOnStepAfterCompletedToolRound(view, live)) return 'answer'
         return 'thinking'
       }
       if (priorTools && priorProse === '') {
         if (userTurnStreamsBodyByUserConstraint(messages, turnId)) return 'answer'
         if (!userTurnMayLeadToToolSteps(messages, turnId, run, messages, runId)) return 'answer'
+        if (liveOnStepAfterCompletedToolRound(view, live)) return 'answer'
+        return 'thinking'
+      }
+      if (!priorTools && priorProse !== '') {
+        if (userTurnStreamsBodyByUserConstraint(messages, turnId)) return 'answer'
         if (liveOnStepAfterCompletedToolRound(view, live)) return 'answer'
         return 'thinking'
       }

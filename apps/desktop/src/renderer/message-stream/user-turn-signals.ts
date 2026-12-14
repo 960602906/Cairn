@@ -15,6 +15,16 @@ function latestUserMessageInTurn(
   return found
 }
 
+/** 用户消息正文是否含拉丁字母（结构脚本信号，不读具体措辞）。 */
+export function userTurnUserTextHasLatinLetters(
+  messages: readonly MessageView[],
+  turnId: string | undefined,
+): boolean {
+  const user = latestUserMessageInTurn(messages, turnId)
+  if (user === undefined) return false
+  return /[A-Za-z]/.test(textOf(user.content))
+}
+
 /** 用户明确要求本轮不要用工具、只做文字回复（读用户消息里的约束，不是猜助手语言）。 */
 export function userTurnRequestsReplyOnly(
   messages: readonly MessageView[],
@@ -131,17 +141,8 @@ export function runHadAssistantToolCallsBeforeTurn(
   })
 }
 
-function userPlainChineseLooksLikeWorkspaceMutation(raw: string): boolean {
-  return /^把/u.test(raw.trim())
-}
-
-function userPlainEnglishMentionsWorkspaceFailureWork(raw: string): boolean {
-  return /\b(?:test|tests|fail|failing|fix|debug|error|bug|implement|refactor|parser)\b/i.test(raw)
-}
-
 /**
- * 首条 content prose 是否应归入思考区：本轮用户侧是否有 @ / 路径 / 显式委派等会启动工具链的结构线索，
- * 或同 run 更早的轮次已经调用过工具（续接编码）。不含 Agent 是否暴露工具，也不读用户自然语言措辞。
+ * 首条 content prose 是否应归入思考区：@ / 路径 / 委派、同 run 续接工具链，或 tool-capable Agent 上的普通键入。
  */
 export function userTurnMayLeadToToolSteps(
   messages: readonly MessageView[],
@@ -152,9 +153,6 @@ export function userTurnMayLeadToToolSteps(
 ): boolean {
   if (userTurnSignalsOngoingToolChain(messages, turnId, run)) return true
   if (runHadAssistantToolCallsBeforeTurn(allMessages, turnId, runId)) return true
-  if (userTurnOrdinaryBodyReplyTurn(messages, turnId, run, allMessages, runId)) {
-    return false
-  }
   return agentExposesModelToolsForRun(run)
 }
 
@@ -170,12 +168,12 @@ export function userTurnFirstStreamProsePrefersThinking(
 ): boolean {
   if (userTurnStreamsBodyByUserConstraint(messages, turnId)) return false
   if (!agentExposesModelToolsForRun(run)) return false
+  if (userTurnOrdinaryBodyReplyTurn(messages, turnId, run, allMessages, runId)) return false
   return userTurnMayLeadToToolSteps(messages, turnId, run, allMessages, runId)
 }
 
 /**
- * 普通说明/介绍类键入：无 @ / 路径 / 续接工具链，且不属于 fresh tool-capable 步骤上的编码接活。
- * 读用户消息形态（问句收束、说明/改写句式、失败排查英文词），不用长度或 this 词表。
+ * 无 @ / 路径 / 续接工具链时，首条流式是否可经 live 通道进正文：仅用户约束，或 tool-capable Agent 上的纯 CJK 键入。
  */
 export function userTurnOrdinaryBodyReplyTurn(
   messages: readonly MessageView[],
@@ -185,23 +183,13 @@ export function userTurnOrdinaryBodyReplyTurn(
   runId: string,
 ): boolean {
   if (userTurnStreamsBodyByUserConstraint(messages, turnId)) return true
+  if (!agentExposesModelToolsForRun(run)) return true
   if (runHadAssistantToolCallsBeforeTurn(allMessages, turnId, runId)) return false
   if (userTurnSignalsOngoingToolChain(messages, turnId, run)) return false
-  if (!agentExposesModelToolsForRun(run)) return true
   const user = latestUserMessageInTurn(messages, turnId)
   if (user === undefined) return false
-  const raw = textOf(user.content).trim()
-  if (raw === '') return false
-  if (userPlainChineseLooksLikeWorkspaceMutation(raw)) return false
-  if (/是什么|做什么/u.test(raw) || /[吗呢？?]\s*$/u.test(raw)) return true
-  if (/[A-Za-z]/.test(raw) && !userTextReferencesWorkspace(messages, turnId)) {
-    if (userPlainEnglishMentionsWorkspaceFailureWork(raw)) return false
-    return true
-  }
-  if (!/[A-Za-z]/.test(raw) && !userTextReferencesWorkspace(messages, turnId)) {
-    if (/解释|总结|说明|介绍|看看/u.test(raw)) return true
-  }
-  return false
+  if (textOf(user.content).trim() === '') return false
+  return !userTurnUserTextHasLatinLetters(messages, turnId)
 }
 
 /**
