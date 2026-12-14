@@ -643,6 +643,17 @@ describe('userTurnSuggestsToolWork', () => {
 })
 
 describe('userTurnOrdinaryBodyReplyTurn edge cases', () => {
+  it('returns false from userTurnHasCodingWorkCue on plain turns without tool-chain cues', () => {
+    const session = view(startWithPrompt('改下吧'))
+    expect(
+      userTurnHasCodingWorkCue(
+        session.messages,
+        't1',
+        session.runs.r1 as SessionView['runs'][string],
+      ),
+    ).toBe(false)
+  })
+
   it('treats longer CJK questions without workspace cues as ordinary body turns', () => {
     const session = view(startWithPrompt('这个按钮能不能放到右边'))
     expect(
@@ -738,6 +749,7 @@ describe('userTurnOrdinaryBodyReplyTurn edge cases', () => {
       '帮我看看这个问题',
       '把这段话翻译成英文',
       'explain the folding behavior',
+      'describe the runtime behavior of message folding',
       '好的',
     ]) {
       const session = view(startWithPrompt(prompt))
@@ -763,16 +775,18 @@ describe('userTurnOrdinaryBodyReplyTurn edge cases', () => {
   })
 
   it('treats short fresh turns without structural tool cues as ordinary', () => {
-    const session = view(startWithPrompt('好的'))
-    expect(
-      userTurnOrdinaryBodyReplyTurn(
-        session.messages,
-        't1',
-        session.runs.r1,
-        session.messages,
-        'r1',
-      ),
-    ).toBe(true)
+    for (const prompt of ['好的', '行', '嗯']) {
+      const session = view(startWithPrompt(prompt))
+      expect(
+        userTurnOrdinaryBodyReplyTurn(
+          session.messages,
+          't1',
+          session.runs.r1,
+          session.messages,
+          'r1',
+        ),
+      ).toBe(true)
+    }
   })
 })
 

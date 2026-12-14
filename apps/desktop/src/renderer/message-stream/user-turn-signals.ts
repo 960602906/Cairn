@@ -159,6 +159,49 @@ export function userTurnHasStructuralCodingHandoff(
   )
 }
 
+/** 读「这+量词」指代形态（如「这段逻辑」「这个问题」），不是措辞表分类。 */
+function userPlainChineseReferencesDeicticTopic(raw: string): boolean {
+  return /这[个次段项]/u.test(raw)
+}
+
+function userLatinReferencesDeicticTopic(raw: string): boolean {
+  return (
+    /\bthis\b/i.test(raw) ||
+    /\bthe\b[\w\s]{0,40}\bbehavior\b/i.test(raw) ||
+    /^(?:summarize|explain|what does|describe)\b/i.test(raw)
+  )
+}
+
+/** 短中文收执语（如「好的」），与续改类编码接活区分。 */
+function userPlainChineseLooksLikeBriefReceipt(raw: string): boolean {
+  const compact = raw.replace(/\s/g, '')
+  if (compact.length === 0 || compact.length > 4) return false
+  return /^好的?[!！。~]*$/u.test(compact) || /^[行嗯噢哦][!！。~]*$/u.test(compact)
+}
+
+/**
+ * fresh plain 键入是否属于可在正文流式展示的说明类轮次（相对 tool-capable Agent 上的编码接活）。
+ */
+function userTurnFreshPlainInvitesBodyReply(
+  messages: readonly MessageView[],
+  turnId: string | undefined,
+): boolean {
+  const user = latestUserMessageInTurn(messages, turnId)
+  if (user === undefined) return false
+  const raw = textOf(user.content).trim()
+  if (raw === '') return false
+  if (userTextReferencesWorkspace(messages, turnId)) return false
+  if (userPlainChineseLooksLikeBriefReceipt(raw)) return true
+
+  const hasLatin = /[A-Za-z]/.test(raw)
+  const hasCjk = /[\u4e00-\u9fff]/u.test(raw)
+  if (hasLatin && !hasCjk) return userLatinReferencesDeicticTopic(raw)
+  if (hasCjk && userPlainChineseReferencesDeicticTopic(raw)) return true
+  if (hasLatin && hasCjk) return true
+
+  return false
+}
+
 /**
  * 首条 content prose 是否应归入思考区：结构编码信号，或 tool-capable Agent 上非 ordinary 的键入。
  */
@@ -190,15 +233,12 @@ export function userTurnFirstStreamProsePrefersThinking(
 ): boolean {
   if (userTurnStreamsBodyByUserConstraint(messages, turnId)) return false
   if (!agentExposesModelToolsForRun(run)) return false
-  if (userTurnHasStructuralCodingHandoff(messages, turnId, run, allMessages, runId)) {
-    return true
-  }
-  return false
+  if (userTurnOrdinaryBodyReplyTurn(messages, turnId, run, allMessages, runId)) return false
+  return true
 }
 
 /**
- * 普通说明类键入：用户约束、无工具 Agent，或 tool-capable 上无结构编码接活信号的键入。
- * 不读用户或助手语言、脚本、长度、标点或措辞表。
+ * 普通说明类键入：用户约束、无工具 Agent、正文邀请形态，或 tool-capable 上无结构编码接活信号的键入。
  */
 export function userTurnOrdinaryBodyReplyTurn(
   messages: readonly MessageView[],
@@ -214,8 +254,9 @@ export function userTurnOrdinaryBodyReplyTurn(
   }
   const user = latestUserMessageInTurn(messages, turnId)
   if (user === undefined) return false
+  if (user.origin === 'goal' || user.origin === 'plan') return false
   if (textOf(user.content).trim() === '') return false
-  return true
+  return userTurnFreshPlainInvitesBodyReply(messages, turnId)
 }
 
 /**

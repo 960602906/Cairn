@@ -85,6 +85,28 @@ function completedToolRoundBeforeLive(
   return { completed, lastPrior }
 }
 
+/** 当前 step.started 是否晚于同轮上一条已完成助手消息的 ts。 */
+/** @internal Exported for branch coverage in unit tests. */
+export function liveOnStepAfterPriorAssistantMessage(
+  view: SessionView,
+  live: LiveMessageView,
+  prior: AssistantMessageView,
+): boolean {
+  const turn = view.runs[live.runId]?.turn
+  if (turn?.status !== 'running' || turn.turnId !== live.turnId) return false
+  const step = turn.step
+  if (step?.status !== 'running') return false
+  return step.startedAt > prior.ts
+}
+
+/** 流式消息是否在同轮上一条已完成助手消息之后开始（运行时序：step.started，再 assistant 完成，再 live delta）。 */
+function liveFollowsPriorAssistantMessage(
+  live: LiveMessageView,
+  prior: AssistantMessageView,
+): boolean {
+  return live.startedAt > prior.ts
+}
+
 /** 工具回合已收拢后，当前轮是否已进入下一步（step.started 在最后一次 tool 完成之后）。 */
 /** @internal Exported for branch coverage in unit tests. */
 export function liveOnStepAfterCompletedToolRound(
@@ -218,29 +240,19 @@ export function liveStreamingShowsAnswerChannel(
 
   const priorProse = textOf(lastPrior.content).trim()
   if (priorProse === '' && lastPrior.toolCalls.length > 0) {
-    if (userTurnOrdinaryBodyReplyTurn(messages, turnId, run, messages, live.runId)) return true
+    if (userTurnOrdinaryBodyReplyTurn(messages, turnId, run, messages, live.runId)) return false
+    if (!userTurnMayLeadToToolSteps(messages, turnId, run, messages, live.runId)) return true
     if (!liveOnStepAfterCompletedToolRound(view, live)) return false
     if (
       turnHasProseOnlyAssistantAfterLastCompletedToolBoundary(view, messages, turnId, live.runId)
     ) {
       return true
     }
-    if (userTurnMayLeadToToolSteps(messages, turnId, run, messages, live.runId)) return false
-    return true
+    return false
   }
-  if (!liveOnStepAfterCompletedToolRound(view, live)) return false
   if (userTurnOrdinaryBodyReplyTurn(messages, turnId, run, messages, live.runId)) return false
-  if (turnHasProseOnlyAssistantAfterLastCompletedToolBoundary(view, messages, turnId, live.runId)) {
-    return false
-  }
-  if (
-    priorProse !== '' &&
-    userTurnMayLeadToToolSteps(messages, turnId, run, messages, live.runId)
-  ) {
-    return false
-  }
   if (!userTurnMayLeadToToolSteps(messages, turnId, run, messages, live.runId)) return true
-  return priorProse === ''
+  return false
 }
 
 /**
@@ -292,6 +304,19 @@ export function classifyStreamingAssistantProse(
   if (priorAssistants.length > 0) {
     const lastPrior = priorAssistants[priorAssistants.length - 1]!
     if (
+      !turnHasCompletedToolRound(view, turnId, runId) &&
+      !turnHasOpenToolWork(view, turnId, runId)
+    ) {
+      const priorProse = textOf(lastPrior.content).trim()
+      if (lastPrior.toolCalls.length === 0 && priorProse !== '') {
+        if (userTurnStreamsBodyByUserConstraint(messages, turnId)) return 'answer'
+        if (!liveFollowsPriorAssistantMessage(live, lastPrior)) return 'thinking'
+        if (liveOnStepAfterPriorAssistantMessage(view, live, lastPrior)) return 'answer'
+        return 'thinking'
+      }
+      return 'thinking'
+    }
+    if (
       turnHasCompletedToolRound(view, turnId, runId) &&
       !turnHasOpenToolWork(view, turnId, runId)
     ) {
@@ -307,14 +332,10 @@ export function classifyStreamingAssistantProse(
           return 'answer'
         }
         if (userTurnOrdinaryBodyReplyTurn(messages, turnId, run, messages, runId)) return 'answer'
-        if (userTurnMayLeadToToolSteps(messages, turnId, run, messages, runId)) {
-          return 'thinking'
-        }
-        return 'answer'
+        return 'thinking'
       }
       if (priorTools && priorProse === '') {
         if (userTurnStreamsBodyByUserConstraint(messages, turnId)) return 'answer'
-        if (livePostProseToolsStreamPrefersThinking(view, live)) return 'thinking'
         if (!liveOnStepAfterCompletedToolRound(view, live)) return 'thinking'
         if (
           turnHasProseOnlyAssistantAfterLastCompletedToolBoundary(view, messages, turnId, runId)
@@ -322,12 +343,19 @@ export function classifyStreamingAssistantProse(
           return 'answer'
         }
         if (userTurnOrdinaryBodyReplyTurn(messages, turnId, run, messages, runId)) return 'answer'
+        if (userTurnMayLeadToToolSteps(messages, turnId, run, messages, runId)) return 'thinking'
         return 'answer'
       }
       if (!priorTools && priorProse !== '') {
         if (userTurnStreamsBodyByUserConstraint(messages, turnId)) return 'answer'
-        if (!liveOnStepAfterCompletedToolRound(view, live)) return 'thinking'
-        return 'answer'
+        if (
+          turnHasProseOnlyAssistantAfterLastCompletedToolBoundary(view, messages, turnId, runId)
+        ) {
+          return 'answer'
+        }
+        if (!liveFollowsPriorAssistantMessage(live, lastPrior)) return 'thinking'
+        if (liveOnStepAfterPriorAssistantMessage(view, live, lastPrior)) return 'answer'
+        return 'thinking'
       }
     } else if (
       lastPrior.toolCalls.length === 0 &&

@@ -6,6 +6,7 @@ import {
   classifyStreamingAssistantProse,
   liveAssistantParts,
   liveOnStepAfterCompletedToolRound,
+  liveOnStepAfterPriorAssistantMessage,
   liveStreamingShowsAnswerChannel,
   turnHasProseOnlyAssistantAfterLastCompletedToolBoundary,
   turnHasToolActivityAfterLastCompletedToolBoundary,
@@ -14,7 +15,7 @@ import {
   userTurnMayLeadToToolSteps,
   userTurnStreamsBodyByUserConstraint,
 } from './user-turn-signals.js'
-import type { LiveMessageView } from '@cairn/core'
+import type { AssistantMessageView, LiveMessageView } from '@cairn/core'
 
 const limits = { maxStepsPerTurn: 50, maxTurnDurationMs: 1_800_000, maxConsecutiveToolErrors: 5 }
 const model = { providerId: 'openai', modelId: 'gpt-test' }
@@ -394,6 +395,20 @@ describe('streaming-prose', () => {
         'st1',
       ),
       evStep(10, 'step.started', { model }, 't1', 'st2'),
+      ev(11, 'message.assistant.completed', {
+        messageId: 'a1b',
+        content: text('Read complete.'),
+        toolCalls: [],
+        model,
+      }),
+      evStep(
+        12,
+        'step.completed',
+        { model, finishReason: 'stop', durationMs: 1 },
+        't1',
+        'st2',
+      ),
+      evStep(13, 'step.started', { model }, 't1', 'st3'),
     ])
     const live = {
       messageId: 'a2',
@@ -401,8 +416,8 @@ describe('streaming-prose', () => {
       turnId: 't1',
       text: 'Locale fallbacks now match the approved chain.',
       reasoning: '',
-      lastDeltaSeq: 11,
-      startedAt: 11,
+      lastDeltaSeq: 14,
+      startedAt: 14,
     }
     expect(classifyStreamingAssistantProse(session.messages, live, session, live.text)).toBe(
       'answer',
@@ -2640,9 +2655,12 @@ describe('streaming-prose', () => {
       startedAt: 11,
     }
 
-    const ordinaryToolOnly = view(baseEvents('implement fold', true))
+    const ordinaryToolOnly = view(baseEvents('这个项目是做什么的', true))
+    expect(
+      classifyStreamingAssistantProse(ordinaryToolOnly.messages, live, ordinaryToolOnly, live.text),
+    ).toBe('answer')
     expect(liveStreamingShowsAnswerChannel(ordinaryToolOnly.messages, live, ordinaryToolOnly)).toBe(
-      true,
+      false,
     )
 
     const codingToolOnly = view(baseEvents('fix locale paths under packages/i18n/locales', true))
@@ -2691,5 +2709,107 @@ describe('streaming-prose', () => {
     expect(
       liveStreamingShowsAnswerChannel(noAssistantToolStep.messages, live, noAssistantToolStep),
     ).toBe(false)
+  })
+
+  it('returns false from liveOnStepAfterPriorAssistantMessage when the turn is not running', () => {
+    const session = view([
+      ev(1, 'session.created', {
+        projectId: 'p1',
+        projectPath: '/w',
+        workspacePath: '/w',
+        title: 'x',
+      }),
+      ev(2, 'run.created', {
+        agent: { id: 'builtin.coder', version: 1 },
+        model,
+        mode: 'interactive',
+        limits,
+      }),
+      ev(3, 'message.user', { messageId: 'u1', content: text('fix a.ts') }),
+      ev(4, 'turn.started', {}),
+      ev(5, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: text('Draft.'),
+        toolCalls: [],
+        model,
+      }),
+      ev(6, 'turn.completed', { durationMs: 1 }),
+    ])
+    const live: LiveMessageView = {
+      messageId: 'a2',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'More.',
+      reasoning: '',
+      lastDeltaSeq: 7,
+      startedAt: 7,
+    }
+    expect(
+      liveOnStepAfterPriorAssistantMessage(
+        session,
+        live,
+        session.messages[0] as AssistantMessageView,
+      ),
+    ).toBe(false)
+  })
+
+  it('keeps post-tool live prose in thinking when it predates the prior prose-only assistant ts', () => {
+    const session = view([
+      ev(1, 'session.created', {
+        projectId: 'p1',
+        projectPath: '/w',
+        workspacePath: '/w',
+        title: 'x',
+      }),
+      ev(2, 'run.created', {
+        agent: { id: 'builtin.coder', version: 1 },
+        model,
+        mode: 'interactive',
+        limits,
+      }),
+      ev(3, 'message.user', { messageId: 'u1', content: text('fix a.ts') }),
+      ev(4, 'turn.started', {}),
+      evStep(5, 'step.started', { model }),
+      ev(6, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: [],
+        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
+        model,
+      }),
+      ev(7, 'message.assistant.completed', {
+        messageId: 'a2',
+        content: text('Read finished.'),
+        toolCalls: [],
+        model,
+      }),
+      ev(8, 'tool.requested', { toolCallId: 'tc1', name: 'read_file', input: { path: 'a.ts' } }),
+      ev(9, 'tool.completed', {
+        toolCallId: 'tc1',
+        output: text('ok'),
+        truncated: false,
+        durationMs: 1,
+      }),
+      evStep(10, 'step.started', { model }, 't1', 'st2'),
+    ])
+    const live: LiveMessageView = {
+      messageId: 'a3',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'Patching next.',
+      reasoning: '',
+      lastDeltaSeq: 11,
+      startedAt: 6,
+    }
+    expect(
+      turnHasProseOnlyAssistantAfterLastCompletedToolBoundary(
+        session,
+        session.messages,
+        't1',
+        'r1',
+      ),
+    ).toBe(false)
+    expect(classifyStreamingAssistantProse(session.messages, live, session, live.text)).toBe(
+      'thinking',
+    )
   })
 })

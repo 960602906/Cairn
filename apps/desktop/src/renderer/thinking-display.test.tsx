@@ -55,14 +55,19 @@ const evStep = (
 
 const view = (events: EventEnvelope[]) => reduceSessionEvents(createSessionView('s1'), events)
 
-const completeToolRound = (seq: number, toolCallId = 'tc1'): EventEnvelope[] => [
-  ev(seq, 'tool.requested', { toolCallId, name: 'read_file', input: { path: 'a.ts' } }),
-  ev(seq + 1, 'tool.completed', {
-    toolCallId,
-    output: text('ok'),
-    truncated: false,
-    durationMs: 1,
-  }),
+const completeToolRound = (seq: number, toolCallId = 'tc1', turnId = 't1'): EventEnvelope[] => [
+  ev(seq, 'tool.requested', { toolCallId, name: 'read_file', input: { path: 'a.ts' } }, turnId),
+  ev(
+    seq + 1,
+    'tool.completed',
+    {
+      toolCallId,
+      output: text('ok'),
+      truncated: false,
+      durationMs: 1,
+    },
+    turnId,
+  ),
 ]
 
 const FILE_MENTION = { kind: 'file' as const, path: 'src/checkpoint.ts' }
@@ -1082,6 +1087,343 @@ describe('classifyStreamingAssistantProse', () => {
     }
   })
 
+  describe('PR 497 review scenarios via liveAssistantParts (step.started before deltas)', () => {
+    const turnPreludePlainCodingNoPath: EventEnvelope[] = [
+      ...START_PLAIN_CODING_NO_PATH,
+      ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' }),
+      evStep(6, 'step.started', { model: realModel }),
+    ]
+
+    const turnPreludeShortCommandFresh: EventEnvelope[] = [
+      ...START_SHORT_COMMAND,
+      ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' }),
+      evStep(6, 'step.started', { model: realModel }),
+    ]
+
+    it('keeps first-stream planning in thinking for plain coding requests without @ or path', () => {
+      for (const prelude of [turnPreludePlainCodingNoPath, turnPreludeShortCommandFresh]) {
+        const session = view([...prelude])
+        const turnId = prelude.find((e) => e.type === 'turn.started')?.turnId ?? 't1'
+        const live = {
+          messageId: 'm1',
+          runId: 'r1',
+          turnId,
+          text: 'Let me inspect how locale fallbacks are wired.',
+          reasoning: '',
+          lastDeltaSeq: 7,
+          startedAt: 7,
+        }
+        expect(
+          userTurnOrdinaryBodyReplyTurn(
+            session.messages,
+            turnId,
+            session.runs.r1,
+            session.messages,
+            'r1',
+          ),
+        ).toBe(false)
+        expect(
+          userTurnFirstStreamProsePrefersThinking(
+            session.messages,
+            turnId,
+            session.runs.r1,
+            session.messages,
+            'r1',
+          ),
+        ).toBe(true)
+        expect(liveAssistantParts(live, session.messages, session).answerText).toBe('')
+      }
+      const folding = view(preludeForPlainPrompt('implement message folding'))
+      const foldingLive = {
+        messageId: 'm1',
+        runId: 'r1',
+        turnId: 't1',
+        text: 'I will inspect the message stream layout first.',
+        reasoning: '',
+        lastDeltaSeq: 7,
+        startedAt: 7,
+      }
+      expect(liveAssistantParts(foldingLive, folding.messages, folding).answerText).toBe('')
+    })
+
+    it('streams ordinary informational first-stream prose in the body on a tool-capable agent', () => {
+      for (const { prompt, reply } of [
+        {
+          prompt: REVIEW_SUMMARIZE_EN_PLAIN,
+          reply: 'This change tightens locale fallback handling.',
+        },
+        { prompt: REVIEW_WHAT_PROJECT_EN, reply: 'Cairn is a local desktop agent workbench.' },
+        { prompt: REVIEW_CAIRN_ZH_PLAIN, reply: 'Cairn 是一个本地 Agent 工作台。' },
+        { prompt: '把这段话翻译成英文', reply: 'Here is a faithful English translation.' },
+        {
+          prompt: 'explain the folding behavior',
+          reply: 'Folding groups assistant steps into activity groups.',
+        },
+        { prompt: '你好', reply: '你好！有什么可以帮你的？' },
+        { prompt: 'hello', reply: 'Hello! How can I help?' },
+      ]) {
+        const session = view(preludeForPlainPrompt(prompt))
+        const live = {
+          messageId: 'm1',
+          runId: 'r1',
+          turnId: 't1',
+          text: reply,
+          reasoning: '',
+          lastDeltaSeq: 7,
+          startedAt: 7,
+        }
+        expect(liveAssistantParts(live, session.messages, session).answerText).toBe(reply)
+      }
+    })
+
+    it('after one prose-and-tools step streams follow-on planning in thinking and finals in the body once the next step has started', () => {
+      const assertPostToolTurn = (
+        start: EventEnvelope[],
+        turnId: string,
+        planningText: string,
+        finalText: string,
+        assistantSeq: number,
+      ) => {
+        const afterTools = preludeAfterOneProseToolStepWithSummaryStep(start, assistantSeq)
+        const planningSession = view(afterTools)
+        const planningLive = {
+          messageId: 'a-plan',
+          runId: 'r1',
+          turnId,
+          text: planningText,
+          reasoning: '',
+          lastDeltaSeq: assistantSeq + 2,
+          startedAt: assistantSeq + 2,
+        }
+        expect(
+          liveAssistantParts(planningLive, planningSession.messages, planningSession).answerText,
+        ).toBe('')
+        const finalSession = view(
+          preludeAfterOneProseToolStepWithSummaryStep(start, assistantSeq, {
+            includeInterimProseAssistant: true,
+          }),
+        )
+        const finalLive = {
+          messageId: 'a-final',
+          runId: 'r1',
+          turnId,
+          text: finalText,
+          reasoning: '',
+          lastDeltaSeq: assistantSeq + 9,
+          startedAt: assistantSeq + 9,
+        }
+        expect(liveAssistantParts(finalLive, finalSession.messages, finalSession).answerText).toBe(
+          finalText,
+        )
+      }
+
+      assertPostToolTurn(
+        START_PLAIN_CODING,
+        't1',
+        'Next I will patch the fallback chain.',
+        'Locale fallbacks now match the approved chain.',
+        5,
+      )
+      assertPostToolTurn(
+        START_PLAIN_CODING_NO_PATH,
+        't1',
+        'Next I will adjust the fallback chain.',
+        'All locale fallbacks are aligned.',
+        5,
+      )
+      const rewriteAfterTools = [
+        ...START_PLAIN_REWRITE,
+        evStep(11, 'step.started', { model: realModel }, 't2'),
+        ev(
+          12,
+          'message.assistant.completed',
+          {
+            messageId: 'a1',
+            content: text('Let me inspect the locale paths first.'),
+            toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
+            model: realModel,
+          },
+          't2',
+        ),
+        ...completeToolRound(13, 'tc1', 't2'),
+        evStep(
+          15,
+          'step.completed',
+          { model: realModel, finishReason: 'tool_calls', durationMs: 1 },
+          't2',
+          'st1',
+        ),
+        evStep(16, 'step.started', { model: realModel }, 't2', 'st2'),
+      ]
+      const rewritePlanning = view(rewriteAfterTools)
+      expect(
+        liveAssistantParts(
+          {
+            messageId: 'a-plan',
+            runId: 'r1',
+            turnId: 't2',
+            text: '我先核对上下文，再接着改。',
+            reasoning: '',
+            lastDeltaSeq: 17,
+            startedAt: 17,
+          },
+          rewritePlanning.messages,
+          rewritePlanning,
+        ).answerText,
+      ).toBe('')
+      const rewriteFinalPrelude = [
+        ...rewriteAfterTools,
+        ev(
+          17,
+          'message.assistant.completed',
+          {
+            messageId: 'a1b',
+            content: text('Next I will patch the fallback chain.'),
+            toolCalls: [],
+            model: realModel,
+          },
+          't2',
+        ),
+        evStep(
+          18,
+          'step.completed',
+          { model: realModel, finishReason: 'stop', durationMs: 1 },
+          't2',
+          'st2',
+        ),
+        evStep(19, 'step.started', { model: realModel }, 't2', 'st3'),
+      ]
+      const rewriteFinalLive = {
+        messageId: 'a-final',
+        runId: 'r1',
+        turnId: 't2',
+        text: '改动已按你的意思调整好了。',
+        reasoning: '',
+        lastDeltaSeq: 20,
+        startedAt: 20,
+      }
+      const rewriteFinal = view(rewriteFinalPrelude)
+      expect(
+        classifyStreamingAssistantProse(
+          rewriteFinal.messages,
+          rewriteFinalLive,
+          rewriteFinal,
+          rewriteFinalLive.text,
+        ),
+      ).toBe('answer')
+      expect(
+        liveAssistantParts(rewriteFinalLive, rewriteFinal.messages, rewriteFinal).answerText,
+      ).toBe(rewriteFinalLive.text)
+    })
+
+    it('after a tool-only step streams follow-on planning in thinking and finals in the body once the next step has started', () => {
+      const toolOnlyPrelude = (start: EventEnvelope[], assistantSeq: number, turnId = 't1') => [
+        ...start,
+        evStep(assistantSeq, 'step.started', { model: realModel }, turnId),
+        ev(assistantSeq + 1, 'message.assistant.completed', {
+          messageId: 'a1',
+          content: [],
+          toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
+          model: realModel,
+        }),
+        ...completeToolRound(assistantSeq + 2),
+        evStep(
+          assistantSeq + 4,
+          'step.completed',
+          { model: realModel, finishReason: 'tool_calls', durationMs: 1 },
+          turnId,
+          'st1',
+        ),
+        evStep(assistantSeq + 5, 'step.started', { model: realModel }, turnId, 'st2'),
+      ]
+
+      for (const { start, turnId, seq } of [{ start: START_PLAIN_CODING, turnId: 't1', seq: 5 }]) {
+        const planningSession = view(toolOnlyPrelude(start, seq, turnId))
+        const planningLive = {
+          messageId: 'a2',
+          runId: 'r1',
+          turnId,
+          text: 'Found locales at packages/i18n/locales; checking fallbacks next.',
+          reasoning: '',
+          lastDeltaSeq: seq + 6,
+          startedAt: seq + 6,
+        }
+        expect(
+          liveAssistantParts(planningLive, planningSession.messages, planningSession).answerText,
+        ).toBe('')
+        const finalSession = view([
+          ...toolOnlyPrelude(start, seq, turnId),
+          ev(seq + 6, 'message.assistant.completed', {
+            messageId: 'a1b',
+            content: text('Interim scan complete.'),
+            toolCalls: [],
+            model: realModel,
+          }),
+          evStep(
+            seq + 7,
+            'step.completed',
+            { model: realModel, finishReason: 'stop', durationMs: 1 },
+            turnId,
+            'st2',
+          ),
+          evStep(seq + 8, 'step.started', { model: realModel }, turnId, 'st3'),
+        ])
+        const finalLive = {
+          messageId: 'a3',
+          runId: 'r1',
+          turnId,
+          text: '改动已应用到 packages/i18n/locales。',
+          reasoning: '',
+          lastDeltaSeq: seq + 9,
+          startedAt: seq + 9,
+        }
+        expect(liveAssistantParts(finalLive, finalSession.messages, finalSession).answerText).toBe(
+          finalLive.text,
+        )
+      }
+
+      const rewriteToolOnly = [
+        ...START_PLAIN_REWRITE,
+        evStep(11, 'step.started', { model: realModel }, 't2'),
+        ev(
+          12,
+          'message.assistant.completed',
+          {
+            messageId: 'a1',
+            content: [],
+            toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
+            model: realModel,
+          },
+          't2',
+        ),
+        ...completeToolRound(13, 'tc1', 't2'),
+        evStep(
+          15,
+          'step.completed',
+          { model: realModel, finishReason: 'tool_calls', durationMs: 1 },
+          't2',
+          'st1',
+        ),
+        evStep(16, 'step.started', { model: realModel }, 't2', 'st2'),
+      ]
+      expect(
+        liveAssistantParts(
+          {
+            messageId: 'a2',
+            runId: 'r1',
+            turnId: 't2',
+            text: '我先对一下 diff，再继续改。',
+            reasoning: '',
+            lastDeltaSeq: 17,
+            startedAt: 17,
+          },
+          view(rewriteToolOnly).messages,
+          view(rewriteToolOnly),
+        ).answerText,
+      ).toBe('')
+    })
+  })
+
   it('keeps first-stream planning in thinking for review plain coding prompts without @ or path', () => {
     const rewrite = view(TURN_PRELUDE_PLAIN_REWRITE)
     const rewriteLive = {
@@ -1258,6 +1600,20 @@ describe('classifyStreamingAssistantProse', () => {
         'st1',
       ),
       evStep(10, 'step.started', { model: realModel }, 't1', 'st2'),
+      ev(11, 'message.assistant.completed', {
+        messageId: 'a1b',
+        content: text('Found locales at packages/i18n/locales.'),
+        toolCalls: [],
+        model: realModel,
+      }),
+      evStep(
+        12,
+        'step.completed',
+        { model: realModel, finishReason: 'stop', durationMs: 1 },
+        't1',
+        'st2',
+      ),
+      evStep(13, 'step.started', { model: realModel }, 't1', 'st3'),
     ]
     const messages = view(prelude).messages
     const session = view(prelude)
@@ -1267,8 +1623,8 @@ describe('classifyStreamingAssistantProse', () => {
       turnId: 't1',
       text: '改动已应用到 packages/i18n/locales。',
       reasoning: '',
-      lastDeltaSeq: 11,
-      startedAt: 11,
+      lastDeltaSeq: 14,
+      startedAt: 14,
     }
     expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('answer')
     expect(liveAssistantParts(live, messages, session).answerText).toBe(live.text)
