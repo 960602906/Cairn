@@ -251,6 +251,7 @@ describe('openStorageWithRecovery', () => {
               // findValidBackups 已扫描过 migBak，此时再破坏它以覆盖 Restore Latest 二次校验失败分支
               writeFileSync(migBak, 'corrupt-mig-bak')
             } else if (migChoices.length === 2) {
+              rmSync(migBak, { force: true })
               const reseed = openSqliteStorage({ file: migBak })
               reseed.close()
             }
@@ -270,6 +271,7 @@ describe('openStorageWithRecovery', () => {
       }),
     ).toThrow()
     expect(showErrorBox).toHaveBeenCalledWith('Invalid Backup', 'Bad backup file')
+    expect(attempt).toBe(3)
 
     // 5. schema_too_new（未隔离原库）直接恢复有效备份，覆盖 restoreBackupFile 删除已有目标库分支与 SQLITE_CORRUPT 文本错误分支
     const futureDb = path.join(dir, 'future.db')
