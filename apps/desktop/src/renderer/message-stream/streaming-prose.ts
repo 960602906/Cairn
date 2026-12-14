@@ -212,10 +212,12 @@ export function liveStreamingShowsAnswerChannel(
 
   const priorProse = textOf(lastPrior.content).trim()
   if (priorProse === '' && lastPrior.toolCalls.length > 0) {
+    if (userTurnOrdinaryBodyReplyTurn(messages, turnId, run, messages, live.runId)) return false
     if (!userTurnMayLeadToToolSteps(messages, turnId, run, messages, live.runId)) return true
     if (liveOnStepAfterCompletedToolRound(view, live)) return true
     return false
   }
+  if (userTurnOrdinaryBodyReplyTurn(messages, turnId, run, messages, live.runId)) return false
   if (!userTurnMayLeadToToolSteps(messages, turnId, run, messages, live.runId)) return true
   return false
 }
@@ -276,17 +278,13 @@ export function classifyStreamingAssistantProse(
       if (priorTools && priorProse !== '') {
         if (userTurnStreamsBodyByUserConstraint(messages, turnId)) return 'answer'
         if (livePostProseToolsStreamPrefersThinking(view, live)) return 'thinking'
+        if (!liveOnStepAfterCompletedToolRound(view, live)) return 'thinking'
         if (
           turnHasProseOnlyAssistantAfterLastCompletedToolBoundary(view, messages, turnId, runId)
         ) {
           return 'answer'
         }
-        const priorToolAssistants = priorAssistants.filter(
-          (message) => message.toolCalls.length > 0,
-        ).length
-        if (priorToolAssistants >= 2 && liveOnStepAfterCompletedToolRound(view, live)) {
-          return 'answer'
-        }
+        if (userTurnOrdinaryBodyReplyTurn(messages, turnId, run, messages, runId)) return 'answer'
         return 'thinking'
       }
       if (priorTools && priorProse === '') {

@@ -237,6 +237,57 @@ describe('streaming-prose', () => {
     expect(liveAssistantParts(live, session.messages, session).answerText).toBe('')
   })
 
+  it('streams prose-plus-tools finals in the body once the next step.started follows one completed tool step', () => {
+    const session = view([
+      ev(1, 'session.created', {
+        projectId: 'p1',
+        projectPath: '/w',
+        workspacePath: '/w',
+        title: 'x',
+      }),
+      ev(2, 'run.created', {
+        agent: { id: 'builtin.coder', version: 1 },
+        model,
+        mode: 'interactive',
+        limits,
+      }),
+      ev(3, 'message.user', {
+        messageId: 'u1',
+        content: text('给我讲讲 Cairn 是做什么的'),
+      }),
+      ev(4, 'turn.started', {}),
+      evStep(5, 'step.started', { model }),
+      ev(6, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: text('Let me inspect the locale paths first.'),
+        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
+        model,
+      }),
+      ...completeToolRound(7),
+      evStep(
+        9,
+        'step.completed',
+        { model, finishReason: 'tool_calls', durationMs: 1 },
+        't1',
+        'st1',
+      ),
+      evStep(10, 'step.started', { model }, 't1', 'st2'),
+    ])
+    const live = {
+      messageId: 'a2',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'Locale fallbacks now match the approved chain.',
+      reasoning: '',
+      lastDeltaSeq: 11,
+      startedAt: 11,
+    }
+    expect(classifyStreamingAssistantProse(session.messages, live, session, live.text)).toBe(
+      'answer',
+    )
+    expect(liveAssistantParts(live, session.messages, session).answerText).toBe(live.text)
+  })
+
   it('streams prose-plus-tools finals in the body after interim planning and the next step.started', () => {
     const session = view([
       ev(1, 'session.created', {
@@ -701,7 +752,10 @@ describe('streaming-prose', () => {
         mode: 'interactive',
         limits,
       }),
-      ev(3, 'message.user', { messageId: 'u1', content: text('implement feature x') }),
+      ev(3, 'message.user', {
+        messageId: 'u1',
+        content: text('implement feature x under packages/desktop/src'),
+      }),
       ev(4, 'turn.started', {}),
     ])
     const live = {
@@ -1813,9 +1867,7 @@ describe('streaming-prose', () => {
       }),
       ev(3, 'message.user', {
         messageId: 'u1',
-        content: text(
-          'Please read the checkpoint chain and fix locale paths under packages/i18n/locales.',
-        ),
+        content: text('给我讲讲 Cairn 是做什么的'),
       }),
       ev(4, 'turn.started', {}),
       evStep(5, 'step.started', { model }),
@@ -1846,7 +1898,7 @@ describe('streaming-prose', () => {
     }
     expect(liveStreamingShowsAnswerChannel(session.messages, live, session)).toBe(false)
     expect(classifyStreamingAssistantProse(session.messages, live, session, live.text)).toBe(
-      'thinking',
+      'answer',
     )
   })
 

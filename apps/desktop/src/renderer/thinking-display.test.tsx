@@ -105,9 +105,12 @@ const TURN_PRELUDE_TOOL_CONTEXT: EventEnvelope[] = [
 const PLAIN_CODING_PROMPT =
   'Please read the checkpoint chain and fix locale paths under packages/i18n/locales.'
 
-/** 无斜杠路径的普通编码请求，用于区分仅含工作区路径线索的轮次。 */
 const PLAIN_CODING_NO_PATH_PROMPT =
   'Please read the checkpoint chain and fix locale fallback handling in the i18n module.'
+
+/** 含工作区路径线索、但不带 @ / 委派 的编码请求。 */
+const PLAIN_CODING_WITH_IMPLICIT_WORKSPACE_PROMPT =
+  'Please read the checkpoint chain and fix locale fallback handling in the i18n module under packages/i18n.'
 
 const START_PLAIN_CODING_NO_PATH: EventEnvelope[] = [
   ev(1, 'session.created', { projectId: 'p1', projectPath: '/w', workspacePath: '/w', title: 'x' }),
@@ -118,6 +121,21 @@ const START_PLAIN_CODING_NO_PATH: EventEnvelope[] = [
     limits,
   }),
   ev(3, 'message.user', { messageId: 'u1', content: text(PLAIN_CODING_NO_PATH_PROMPT) }),
+  ev(4, 'turn.started', {}),
+]
+
+const START_PLAIN_CODING_IMPLICIT_WORKSPACE: EventEnvelope[] = [
+  ev(1, 'session.created', { projectId: 'p1', projectPath: '/w', workspacePath: '/w', title: 'x' }),
+  ev(2, 'run.created', {
+    agent: { id: 'builtin.coder', version: 1 },
+    model: realModel,
+    mode: 'interactive',
+    limits,
+  }),
+  ev(3, 'message.user', {
+    messageId: 'u1',
+    content: text(PLAIN_CODING_WITH_IMPLICIT_WORKSPACE_PROMPT),
+  }),
   ev(4, 'turn.started', {}),
 ]
 
@@ -449,7 +467,7 @@ const TURN_PRELUDE_PLAIN_REWRITE: EventEnvelope[] = [
 ]
 
 const TURN_PRELUDE_PLAIN_CODING_NO_PATH: EventEnvelope[] = [
-  ...START_PLAIN_CODING_NO_PATH,
+  ...START_PLAIN_CODING_IMPLICIT_WORKSPACE,
   ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' }),
   evStep(6, 'step.started', { model: realModel }),
 ]
@@ -1129,6 +1147,23 @@ describe('classifyStreamingAssistantProse', () => {
     expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('answer')
   })
 
+  it('streams the final reply in the body after one prose-and-tools step once the next step has started', () => {
+    const prelude = preludeAfterOneProseToolStepWithSummaryStep(START_CONVERSATIONAL_INFO, 5)
+    const messages = view(prelude).messages
+    const session = view(prelude)
+    const live = {
+      messageId: 'a2',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'Locale fallbacks now match the approved chain.',
+      reasoning: '',
+      lastDeltaSeq: 11,
+      startedAt: 11,
+    }
+    expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('answer')
+    expect(liveAssistantParts(live, messages, session).answerText).toBe(live.text)
+  })
+
   it('streams the final reply in the body after a single prose-and-tools step on a coding turn', () => {
     const prelude = preludeAfterOneProseToolStepWithSummaryStep(START_PLAIN_CODING_NO_PATH, 5, {
       includeInterimProseAssistant: true,
@@ -1599,7 +1634,20 @@ describe('classifyStreamingAssistantProse', () => {
         't1',
         'st2',
       ),
-      evStep(15, 'step.started', { model: realModel }, 't1', 'st3'),
+      ev(15, 'message.assistant.completed', {
+        messageId: 'a2b',
+        content: text('Summarizing the patch before I answer.'),
+        toolCalls: [],
+        model: realModel,
+      }),
+      evStep(
+        16,
+        'step.completed',
+        { model: realModel, finishReason: 'stop', durationMs: 1 },
+        't1',
+        'st2',
+      ),
+      evStep(17, 'step.started', { model: realModel }, 't1', 'st3'),
     ]
     const session = view(prelude)
     const live = {
@@ -1608,8 +1656,8 @@ describe('classifyStreamingAssistantProse', () => {
       turnId: 't1',
       text: 'Locale paths are aligned with the chain.',
       reasoning: '',
-      lastDeltaSeq: 16,
-      startedAt: 16,
+      lastDeltaSeq: 18,
+      startedAt: 18,
     }
     expect(classifyStreamingAssistantProse(session.messages, live, session, live.text)).toBe(
       'answer',
@@ -1917,6 +1965,16 @@ describe('classifyStreamingAssistantProse', () => {
 
   it('separates ordinary body reply turns from tool-shaped coding turns structurally', () => {
     expect(userTurnOrdinaryBodyReplyTurn([], undefined, undefined, [], 'r1')).toBe(false)
+    const plainInfo = view(preludeForPlainPrompt('Cairn 是做什么的'))
+    expect(
+      userTurnOrdinaryBodyReplyTurn(
+        plainInfo.messages,
+        't1',
+        plainInfo.runs.r1,
+        plainInfo.messages,
+        'r1',
+      ),
+    ).toBe(true)
     const cairn = view(TURN_PRELUDE_CAIRN_INFO)
     expect(
       userTurnOrdinaryBodyReplyTurn(cairn.messages, 't1', cairn.runs.r1, cairn.messages, 'r1'),

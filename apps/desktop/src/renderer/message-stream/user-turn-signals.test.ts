@@ -98,19 +98,33 @@ describe('userTurnOrdinaryBodyReplyTurn', () => {
     ).toBe(true)
   })
 
-  it('does not treat fresh plain coding continuation as ordinary on a tool-capable agent', () => {
-    for (const prompt of ['改下吧', '继续改']) {
-      const session = view(startWithPrompt(prompt))
-      expect(
-        userTurnOrdinaryBodyReplyTurn(
-          session.messages,
-          't1',
-          session.runs.r1,
-          session.messages,
-          'r1',
-        ),
-      ).toBe(false)
-    }
+  it('does not treat fresh short turns as ordinary when they follow an earlier tool chain', () => {
+    const session = view([
+      ...startWithPrompt('改下吧').slice(0, 3),
+      ev(3, 'message.user', {
+        messageId: 'u0',
+        content: [{ type: 'text', text: 'fix locale paths under packages/i18n/locales' }],
+      }),
+      ev(4, 'turn.started', {}),
+      ev(5, 'message.assistant.completed', {
+        messageId: 'a0',
+        content: [{ type: 'text', text: 'ok' }],
+        toolCalls: [{ id: 'tc0', name: 'read_file', input: { path: 'a.ts' } }],
+        model,
+      }),
+      ev(6, 'turn.completed', { durationMs: 1 }),
+      ev(7, 'message.user', { messageId: 'u1', content: [{ type: 'text', text: '改下吧' }] }, 't2'),
+      ev(8, 'turn.started', {}, 't2'),
+    ])
+    expect(
+      userTurnOrdinaryBodyReplyTurn(
+        session.messages,
+        't2',
+        session.runs.r1,
+        session.messages,
+        'r1',
+      ),
+    ).toBe(false)
   })
 
   it('does not treat workspace-shaped prompts as ordinary', () => {
@@ -192,7 +206,7 @@ describe('userTurnOrdinaryBodyReplyTurn', () => {
 
   it('returns false when the user message originates from a goal or plan', () => {
     const session = view([
-      ...startWithPrompt('ship it').slice(0, 3),
+      ...startWithPrompt('ship it').slice(0, 2),
       ev(3, 'message.user', {
         messageId: 'u1',
         content: [{ type: 'text', text: 'ship it' }],
@@ -563,7 +577,7 @@ describe('userTurnSuggestsToolWork', () => {
 })
 
 describe('userTurnOrdinaryBodyReplyTurn edge cases', () => {
-  it('treats longer CJK UI questions as ordinary body turns without user constraints', () => {
+  it('treats longer CJK questions without workspace cues as ordinary body turns', () => {
     const session = view(startWithPrompt('这个按钮能不能放到右边'))
     expect(
       userTurnOrdinaryBodyReplyTurn(
@@ -576,7 +590,7 @@ describe('userTurnOrdinaryBodyReplyTurn edge cases', () => {
     ).toBe(true)
   })
 
-  it('treats plain review conversational prompts as ordinary body turns', () => {
+  it('treats fresh plain prompts without workspace or tool-chain cues as ordinary body turns', () => {
     for (const prompt of [
       'summarize this change',
       'what does this project do',
@@ -597,11 +611,20 @@ describe('userTurnOrdinaryBodyReplyTurn edge cases', () => {
       expect(
         userTurnMayLeadToToolSteps(session.messages, 't1', session.runs.r1, session.messages, 'r1'),
       ).toBe(false)
+      expect(
+        userTurnFirstStreamProsePrefersThinking(
+          session.messages,
+          't1',
+          session.runs.r1,
+          session.messages,
+          'r1',
+        ),
+      ).toBe(false)
     }
   })
 
-  it('returns false when only Latin coding verbs are present without workspace cues', () => {
-    const session = view(startWithPrompt('implement message folding'))
+  it('returns false when workspace path cues are present on a fresh turn', () => {
+    const session = view(startWithPrompt('implement message folding in packages/desktop/src'))
     expect(
       userTurnOrdinaryBodyReplyTurn(
         session.messages,
@@ -613,7 +636,7 @@ describe('userTurnOrdinaryBodyReplyTurn edge cases', () => {
     ).toBe(false)
   })
 
-  it('returns false for very short CJK prompts without user constraints', () => {
+  it('treats short fresh turns without structural tool cues as ordinary', () => {
     const session = view(startWithPrompt('好的'))
     expect(
       userTurnOrdinaryBodyReplyTurn(
@@ -623,7 +646,7 @@ describe('userTurnOrdinaryBodyReplyTurn edge cases', () => {
         session.messages,
         'r1',
       ),
-    ).toBe(false)
+    ).toBe(true)
   })
 })
 
