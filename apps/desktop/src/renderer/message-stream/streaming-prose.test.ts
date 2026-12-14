@@ -1860,6 +1860,54 @@ describe('streaming-prose', () => {
     expect(liveStreamingShowsAnswerChannel(session.messages, live, session)).toBe(false)
   })
 
+  it('handles prose-only prior steps when prose cannot follow the prior stream', () => {
+    const build = (userText: string): ReturnType<typeof view> =>
+      view([
+        ev(1, 'session.created', {
+          projectId: 'p1',
+          projectPath: '/w',
+          workspacePath: '/w',
+          title: 'x',
+        }),
+        ev(2, 'run.created', {
+          agent: { id: 'builtin.coder', version: 1 },
+          model,
+          mode: 'interactive',
+          limits,
+        }),
+        ev(3, 'message.user', { messageId: 'u1', content: text(userText) }),
+        ev(4, 'turn.started', {}),
+        evStep(5, 'step.started', { model }),
+        ev(6, 'message.assistant.completed', {
+          messageId: 'a1',
+          content: text('Scanning locale paths.'),
+          toolCalls: [],
+          model,
+        }),
+        evStep(7, 'step.completed', { model, finishReason: 'stop', durationMs: 1 }, 't1', 'st1'),
+        evStep(8, 'step.started', { model }, 't1', 'st2'),
+      ])
+    const constrained = build('fix packages/i18n/locales please reply only')
+    const live: LiveMessageView = {
+      messageId: 'a2',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'Here is the answer.',
+      reasoning: '',
+      lastDeltaSeq: 9,
+      startedAt: 9,
+    }
+    expect(
+      classifyStreamingAssistantProse(constrained.messages, live, constrained, live.text),
+    ).toBe('answer')
+
+    const coding = build('fix locale paths under packages/i18n/locales')
+    const earlierLive: LiveMessageView = { ...live, startedAt: 6 }
+    expect(classifyStreamingAssistantProse(coding.messages, earlierLive, coding, live.text)).toBe(
+      'thinking',
+    )
+  })
+
   it('streams answer after a prose-only assistant step once the next step has started', () => {
     const session = view([
       ev(1, 'session.created', {
@@ -2578,7 +2626,7 @@ describe('streaming-prose', () => {
         mode: 'interactive',
         limits,
       }),
-      ev(3, 'message.user', { messageId: 'u1', content: text('implement fold') }),
+      ev(3, 'message.user', { messageId: 'u1', content: text('explain what Cairn does') }),
       ev(4, 'turn.started', {}),
       ev(5, 'tool.requested', { toolCallId: 'tc0', name: 'read_file', input: { path: 'a.ts' } }),
       ev(6, 'tool.completed', {
