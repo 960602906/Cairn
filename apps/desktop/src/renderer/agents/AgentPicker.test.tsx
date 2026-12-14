@@ -14,6 +14,7 @@ import {
   AgentPicker,
   pickerAgents,
   pickerTeams,
+  type ComposerWorkMode,
   type CurrentTeam,
 } from './AgentPicker.js'
 
@@ -159,6 +160,9 @@ function setup({
   onManageTeams = undefined as (() => void) | undefined,
   onSelect = undefined as ((agent: AgentSummary) => void) | undefined,
   onSelectTeam = undefined as ((team: AgentTeamSummary) => void) | undefined,
+  onSelectMode = undefined as ((mode: ComposerWorkMode) => void) | undefined,
+  planMode = false,
+  goalMode = false,
   returnFocus = undefined as (() => void) | undefined,
 } = {}) {
   const request = vi.fn(async () => {
@@ -183,6 +187,9 @@ function setup({
           onManageTeams={onManageTeams}
           onSelect={onSelect}
           onSelectTeam={onSelectTeam}
+          onSelectMode={onSelectMode}
+          planMode={planMode}
+          goalMode={goalMode}
           returnFocus={returnFocus}
         />
       </SessionStoreProvider>
@@ -587,5 +594,47 @@ describe('AgentPicker', () => {
     await userEvent.type(search, 'zzz')
     expect(screen.queryAllByRole('option')).toEqual([])
     expect(screen.getByText('没有匹配的 Agent 或团队')).toBeTruthy()
+  })
+
+  it('filters work modes by search and restores coder when picking agent mode from a team', async () => {
+    const onSelect = vi.fn()
+    const onSelectMode = vi.fn()
+    const { trigger } = setup({
+      current: { id: 'builtin.helper2', version: 3 },
+      team: { teamId: 'user.team-1', name: { 'zh-CN': '日常协作', 'en-US': 'Daily pair' } },
+      teams: [team()],
+      onSelect,
+      onSelectMode,
+      planMode: false,
+      goalMode: false,
+    })
+
+    await userEvent.click(trigger())
+    const search = await screen.findByRole('combobox', { name: '搜索 Agent 或团队' })
+    await userEvent.type(search, '计划')
+    expect(
+      within(screen.getByRole('listbox'))
+        .getAllByRole('option')
+        .map((item) => item.getAttribute('data-mode')),
+    ).toEqual(['plan'])
+
+    await userEvent.clear(search)
+    await userEvent.type(search, '智能体{Enter}')
+    expect(onSelectMode).toHaveBeenCalledWith('agent')
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ agentId: 'builtin.coder' }))
+
+    cleanup()
+    const { trigger: sessionTrigger, request } = setup({
+      current: { id: 'builtin.helper2', version: 3 },
+      onSelectMode,
+      planMode: true,
+    })
+    await userEvent.click(sessionTrigger())
+    const sessionSearch = await screen.findByRole('combobox', { name: '搜索 Agent' })
+    await userEvent.type(sessionSearch, '智能体{Enter}')
+    expect(request).toHaveBeenCalledWith('session.setAgent', {
+      sessionId: 's1',
+      agent: { id: 'builtin.coder', version: 1 },
+    })
   })
 })
