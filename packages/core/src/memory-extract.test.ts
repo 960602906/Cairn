@@ -141,6 +141,33 @@ describe('自动提取：解析与过滤（M10-02）', () => {
     }
   })
 
+  it('skips later near-duplicate corrections that target the same memory', () => {
+    const existing = [
+      {
+        scope: 'project' as const,
+        content: '团队约定提交信息统一使用中文来写提交说明',
+        memoryId: 'm1',
+      },
+    ]
+    const batch = content([
+      {
+        scope: 'project',
+        content: '团队约定提交信息统一使用中文来写提交说明并保持一致',
+      },
+      {
+        scope: 'project',
+        content: '团队约定提交信息统一使用中文来写提交说明并保持格式一致',
+      },
+    ])
+    expect(parseMemoryExtract(batch, { existing })).toEqual([
+      {
+        scope: 'project',
+        content: '团队约定提交信息统一使用中文来写提交说明并保持一致',
+        correctsMemoryId: 'm1',
+      },
+    ])
+  })
+
   it('近重复且带 memoryId 时提议更正，完全相同指纹则跳过', () => {
     expect(
       parseMemoryExtract(content([{ scope: 'project', content: '提交信息用中文，统一格式' }]), {

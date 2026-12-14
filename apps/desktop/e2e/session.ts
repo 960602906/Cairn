@@ -353,7 +353,8 @@ export async function recordLiveText(window: Page): Promise<() => Promise<string
     const seen = []
     globalThis.__cairnLiveText = seen
     new MutationObserver(() => {
-      for (const item of document.querySelectorAll('[data-stream-item][aria-busy="true"]')) {
+      for (const item of document.querySelectorAll('[data-stream-item]')) {
+        if (item.getAttribute('aria-busy') !== 'true') continue
         const text = item.querySelector('p')?.textContent ?? ''
         if (text !== '' && seen.at(-1) !== text) seen.push(text)
       }

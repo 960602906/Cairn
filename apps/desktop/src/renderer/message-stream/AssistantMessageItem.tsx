@@ -1,12 +1,11 @@
 /** 助手消息、思考过程、活动组、流式消息与轮次分隔线组件。 */
-import { Check, ChevronRight, CirclePause, Copy, Lightbulb } from 'lucide-react'
-import { Fragment, memo, useMemo, useState, type ReactNode } from 'react'
+import { Check, CirclePause, Copy } from 'lucide-react'
+import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  extractThinkContent,
-  hasThinkTag,
   salvageStructuredEnvelope,
   type LiveMessageView,
+  type MessageView,
   type PipelineView,
   type PlanView,
   type RestoreView,
@@ -53,12 +52,16 @@ import {
 } from '../ui/index.js'
 import { useCopyFeedback } from '../use-copy.js'
 import {
+  liveAssistantParts,
   propsEqualExceptLive,
   resolveAgentDisplay,
   type TurnActivityStep,
   type TurnFooter,
 } from './model.js'
+import { Reasoning, ThinkingBody } from './thinking-region.js'
 import { RegenerateButton } from './UserMessageItem.js'
+
+export { Reasoning, ThinkingBody } from './thinking-region.js'
 
 /** 分组头：新的说话者开始时显示；同一轮同一运行的后续块不重复。 */
 export function AgentBadgeHeader({
@@ -100,66 +103,6 @@ export function TurnActions({
     </div>
   )
 }
-
-/** 思考过程：收起时显示可换行的摘要，点开看全文；仅含空白时不渲染空折叠框。 */
-export const Reasoning = memo(function Reasoning({
-  text,
-  mountCollapsed = false,
-}: {
-  readonly text: string
-  readonly mountCollapsed?: boolean | undefined
-}) {
-  const { t } = useTranslation('session')
-  const [open, setOpen] = useState(false)
-  const body = text.trim()
-  const summary = body.replace(/\s+/g, ' ')
-  if (summary === '') return null
-  return (
-    <Collapsible open={open} onOpenChange={setOpen} className="max-w-full">
-      <CollapsibleTrigger
-        aria-label={t('message.reasoning')}
-        className={cn(
-          'group/reasoning -mx-[7px] grid min-h-[26px] w-full cursor-pointer items-start gap-x-[7px] rounded-item px-[7px] py-1 text-left outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent',
-          open ? 'grid-cols-[18px_auto_14px]' : 'grid-cols-[18px_auto_minmax(0,1fr)_14px]',
-        )}
-      >
-        <span className="flex h-[18px] w-[18px] items-center">
-          <Lightbulb aria-hidden className="size-[13px] shrink-0 text-muted opacity-70" />
-        </span>
-        <span className="flex h-[18px] shrink-0 items-center text-micro font-medium tracking-[.04em] text-muted">
-          {t('message.reasoningShort')}
-        </span>
-        {!open && (
-          <span className="min-w-0 line-clamp-1 text-note leading-snug break-words whitespace-normal text-faint">
-            {summary}
-          </span>
-        )}
-        <ChevronRight
-          aria-hidden
-          className={cn(
-            'mt-0.5 size-3.5 shrink-0 text-faint opacity-40 transition-transform duration-150 group-hover/reasoning:opacity-70',
-            open && 'rotate-90 opacity-70',
-          )}
-        />
-      </CollapsibleTrigger>
-      {mountCollapsed ? (
-        <CollapsibleContent forceMount aria-hidden={!open} className={cn(!open && 'hidden')}>
-          <div className="mt-1 mb-1.5 ml-[25px] rounded-item border-hairline border-hair bg-sunk px-3 py-2 text-ui leading-relaxed whitespace-pre-wrap text-fg2">
-            {body}
-          </div>
-        </CollapsibleContent>
-      ) : (
-        <CollapsibleContent>
-          {open && (
-            <div className="mt-1 mb-1.5 ml-[25px] rounded-item border-hairline border-hair bg-sunk px-3 py-2 text-ui leading-relaxed whitespace-pre-wrap text-fg2">
-              {body}
-            </div>
-          )}
-        </CollapsibleContent>
-      )}
-    </Collapsible>
-  )
-})
 
 /** 助手正文：结构化 JSON 用紧凑卡片；其余按 Markdown。行内代码里的项目路径可以点开。 */
 export const AssistantContent = memo(function AssistantContent({
@@ -242,6 +185,30 @@ interface TurnActivityGroupProps {
   readonly mountCollapsed?: boolean | undefined
 }
 
+/** 上一步只有叙述、下一步工具仍在跑时，轮次进行中应保持思考区展开。 */
+function planningNarrationBeforeActiveTools(
+  steps: readonly TurnActivityStep[],
+  view: SessionView,
+): boolean {
+  for (let i = 0; i < steps.length - 1; i++) {
+    const step = steps[i]!
+    const narrates = (step.text?.trim() ?? '') !== '' || (step.reasoning?.trim() ?? '') !== ''
+    if (!narrates || (step.toolCalls?.length ?? 0) > 0) continue
+    const next = steps[i + 1]
+    const nextCalls = next?.toolCalls ?? []
+    if (next === undefined || nextCalls.length === 0) continue
+    if (
+      nextCalls.some((call) => {
+        const status = view.tools[call.id]?.status
+        return status === 'requested' || status === 'running'
+      })
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
 function stepHasFoldedActivity(step: TurnActivityStep): boolean {
   return (
     (step.toolCalls?.length ?? 0) > 0 ||
@@ -298,24 +265,81 @@ export const TurnActivityGroup = memo(function TurnActivityGroup({
     [calls, view.tools, isRunning, t],
   )
 
-  const [open, setOpen] = useState(false)
+  const mergedThinkingText = useMemo(
+    () =>
+      [
+        ...foldedSteps.flatMap((step) => [step.reasoning ?? '', step.text ?? '']),
+        liveReasoning ?? '',
+      ]
+        .map((part) => part.trim())
+        .filter((part) => part !== '')
+        .join('\n\n'),
+    [foldedSteps, liveReasoning],
+  )
+
+  const userToggled = useRef(false)
+  const hadLiveThinking = useRef(false)
+  useEffect(() => {
+    if (!isRunning) hadLiveThinking.current = false
+  }, [isRunning])
+  useEffect(() => {
+    if ((liveReasoning?.trim() ?? '') !== '') hadLiveThinking.current = true
+  }, [liveReasoning])
+  const narrationBeforeTools = planningNarrationBeforeActiveTools(foldedSteps, view)
+  /** 进行中的思考流结束后，工具执行阶段仍保持展开，直到本轮结束。 */
+  const expandedWhileActive =
+    isRunning &&
+    ((liveReasoning?.trim() ?? '') !== '' ||
+      (hadLiveThinking.current && mergedThinkingText !== '') ||
+      narrationBeforeTools)
+  const [open, setOpen] = useState(expandedWhileActive)
+  useEffect(() => {
+    if (userToggled.current) return
+    setOpen(expandedWhileActive)
+  }, [expandedWhileActive])
   const showFoldedActivity =
     foldedSteps.some(stepHasFoldedActivity) ||
     (liveReasoning !== undefined && liveReasoning.trim() !== '') ||
     thinkingPlaceholder
   const shouldRenderBody = open || mountCollapsed
+  const hasTools = calls.length > 0
+  const reasoningStreaming = isRunning && (liveReasoning?.trim() ?? '') !== ''
+  const thinkingOnly =
+    !hasTools &&
+    delegateCalls.length === 0 &&
+    foldedSteps.every((step) => (step.toolCalls?.length ?? 0) === 0)
+
+  if (
+    !hasTools &&
+    delegateCalls.length === 0 &&
+    (thinkingOnly || foldedSteps.length === 0) &&
+    mergedThinkingText !== ''
+  ) {
+    return (
+      <Reasoning
+        text={mergedThinkingText}
+        mountCollapsed={mountCollapsed}
+        expandedWhileActive={isRunning}
+        streaming={reasoningStreaming}
+      />
+    )
+  }
 
   const renderBody = () => (
     <>
       {foldedSteps.map((step) => (
         <Fragment key={step.key}>
           {step.reasoning !== undefined && step.reasoning.trim() !== '' && (
-            <Reasoning text={step.reasoning} mountCollapsed={mountCollapsed} />
+            <Reasoning
+              text={step.reasoning}
+              mountCollapsed={mountCollapsed}
+              expandedWhileActive={isRunning}
+            />
           )}
           {step.text !== undefined && step.text.trim() !== '' && (
-            <div className="mb-1.5 ml-[25px] max-w-full rounded-item border-hairline border-hair bg-sunk px-3 py-2 text-ui leading-relaxed text-fg2">
+            <ThinkingBody>
               <Markdown text={step.text} resolvePaths={resolvePaths} onOpenFile={onOpenFile} />
-            </div>
+            </ThinkingBody>
           )}
           {step.toolCalls && step.toolCalls.length > 0 && (
             <ToolTimeline>
@@ -338,7 +362,12 @@ export const TurnActivityGroup = memo(function TurnActivityGroup({
         </Fragment>
       ))}
       {liveReasoning !== undefined && liveReasoning.trim() !== '' && (
-        <Reasoning text={liveReasoning} mountCollapsed={mountCollapsed} />
+        <Reasoning
+          text={liveReasoning}
+          mountCollapsed={mountCollapsed}
+          expandedWhileActive={isRunning}
+          streaming={reasoningStreaming}
+        />
       )}
       {thinkingPlaceholder && (liveReasoning === undefined || liveReasoning.trim() === '') && (
         <p className="ml-[25px] flex items-center gap-1.5 text-note text-muted">
@@ -373,7 +402,14 @@ export const TurnActivityGroup = memo(function TurnActivityGroup({
         )
       })}
       {showFoldedActivity ? (
-        <Collapsible open={open} onOpenChange={setOpen} className="my-2 max-w-full">
+        <Collapsible
+          open={open}
+          onOpenChange={(next) => {
+            userToggled.current = true
+            setOpen(next)
+          }}
+          className="my-2 max-w-full"
+        >
           <CollapsibleTrigger data-activity-group className={ACTIVITY_TRIGGER_CLASS}>
             <ActivityGroupHeaderContent
               headline={headline}
@@ -622,6 +658,7 @@ function StreamingStructuredMessage({ text }: { readonly text: string }) {
 export function LiveMessage({
   live,
   view,
+  messages = [],
   continued,
   entering,
   resolvePaths,
@@ -629,6 +666,7 @@ export function LiveMessage({
 }: {
   readonly live: LiveMessageView
   readonly view: SessionView | undefined
+  readonly messages?: readonly MessageView[] | undefined
   readonly continued: boolean
   readonly entering: boolean
   readonly resolvePaths?:
@@ -645,9 +683,8 @@ export function LiveMessage({
     t,
   )
   const showAgentBadge = !continued && agentDisplayName !== undefined
-  const parsedLive =
-    live.text !== '' && hasThinkTag(live.text) ? extractThinkContent(live.text) : undefined
-  const liveText = parsedLive ? parsedLive.text : live.text
+  const liveText =
+    view === undefined ? live.text : liveAssistantParts(live, messages, view).answerText
   if (liveText === '') return null
   return (
     <div

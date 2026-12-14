@@ -71,6 +71,14 @@ describe('version synchronization', () => {
     expect(main({ cwd: dir, argv: ['--check'], log: (line) => logs.push(line) })).toBe(0)
     expect(logs.join('\n')).toMatch(/in sync: 0\.1\.0/)
 
-    expect(main({ cwd: dir, argv: [] })).toBe(0)
+    const alreadyLogs: string[] = []
+    expect(
+      main({
+        cwd: dir,
+        argv: [],
+        log: (line) => alreadyLogs.push(line),
+      }),
+    ).toBe(0)
+    expect(alreadyLogs.join('\n')).toMatch(/already at 0\.1\.0/)
   })
 })

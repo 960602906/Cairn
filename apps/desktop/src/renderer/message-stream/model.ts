@@ -9,6 +9,7 @@ import {
   type MessageView,
   type SessionView,
 } from '@cairn/core'
+export { agentExposesModelTools } from './agent-tool-exposure.js'
 import type { TFunction } from '@cairn/i18n'
 import type { AgentSummary, ContentPart, ToolCall } from '@cairn/protocol'
 import { resolveAgentName } from '../agents/model.js'
@@ -478,19 +479,26 @@ export function groupHasActiveTools(
   )
 }
 
-/** 流式助手消息拆成外露正文与应收进活动组的思考内容。 */
-export function liveAssistantParts(live: LiveMessageView): {
-  readonly answerText: string
-  readonly reasoningText: string
-} {
-  const parsed =
-    live.text !== '' && hasThinkTag(live.text) ? extractThinkContent(live.text) : undefined
-  const answerText = parsed ? parsed.text : live.text
-  const reasoningText = [live.reasoning, parsed?.reasoning ?? '']
-    .filter((part) => part.trim() !== '')
-    .join('\n\n')
-  return { answerText, reasoningText }
-}
+export {
+  userTurnHasCodingWorkCue,
+  userTurnHasExplicitInvokeToolCue,
+  runHadAssistantToolCallsBeforeTurn,
+  userTurnFirstStreamProsePrefersThinking,
+  userTurnMayLeadToToolSteps,
+  userTurnOrdinaryBodyReplyTurn,
+  userTurnIsCasualOpener,
+  userTurnRequestsReplyOnly,
+  userTurnRequestsVerbatimEcho,
+  userTurnSignalsOngoingToolChain,
+  userTurnStreamsBodyByUserConstraint,
+  userTurnSuggestsToolWork,
+  userTextReferencesWorkspace,
+} from './user-turn-signals.js'
+export {
+  classifyStreamingAssistantProse,
+  liveAssistantParts,
+  liveStreamingShowsAnswerChannel,
+} from './streaming-prose.js'
 
 /** 委派子运行的实时消息不并进主会话的活动组。 */
 export function isRootStreamLive(

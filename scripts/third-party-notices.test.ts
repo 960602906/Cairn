@@ -72,6 +72,19 @@ describe('buildNotices', () => {
     expect(text.endsWith('\n')).toBe(true)
   })
 
+  it('sorts entries lexicographically across license buckets', () => {
+    const text = buildNotices(
+      {
+        MIT: [
+          { name: 'zeta', versions: ['1.0.0'], license: 'MIT' },
+          { name: 'alpha', versions: ['1.0.0'], license: 'MIT' },
+        ],
+      },
+      () => undefined,
+    )
+    expect(text.indexOf('alpha@1.0.0')).toBeLessThan(text.indexOf('zeta@1.0.0'))
+  })
+
   it('路径少于版本数时用第一个路径', () => {
     const seen: string[] = []
     buildNotices(
