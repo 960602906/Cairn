@@ -401,13 +401,7 @@ describe('streaming-prose', () => {
         toolCalls: [],
         model,
       }),
-      evStep(
-        12,
-        'step.completed',
-        { model, finishReason: 'stop', durationMs: 1 },
-        't1',
-        'st2',
-      ),
+      evStep(12, 'step.completed', { model, finishReason: 'stop', durationMs: 1 }, 't1', 'st2'),
       evStep(13, 'step.started', { model }, 't1', 'st3'),
     ])
     const live = {
@@ -2709,6 +2703,46 @@ describe('streaming-prose', () => {
     expect(
       liveStreamingShowsAnswerChannel(noAssistantToolStep.messages, live, noAssistantToolStep),
     ).toBe(false)
+  })
+
+  it('routes live prose to answer after a prose-only assistant once the next step starts', () => {
+    const session = view([
+      ev(1, 'session.created', {
+        projectId: 'p1',
+        projectPath: '/w',
+        workspacePath: '/w',
+        title: 'x',
+      }),
+      ev(2, 'run.created', {
+        agent: { id: 'builtin.coder', version: 1 },
+        model,
+        mode: 'interactive',
+        limits,
+      }),
+      ev(3, 'message.user', { messageId: 'u1', content: text('fix a.ts') }),
+      ev(4, 'turn.started', {}),
+      evStep(5, 'step.started', { model }),
+      ev(6, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: text('Draft.'),
+        toolCalls: [],
+        model,
+      }),
+      evStep(7, 'step.completed', { model, finishReason: 'stop', durationMs: 1 }, 't1', 'st1'),
+      evStep(8, 'step.started', { model }, 't1', 'st2'),
+    ])
+    const live: LiveMessageView = {
+      messageId: 'a2',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'Patching.',
+      reasoning: '',
+      lastDeltaSeq: 9,
+      startedAt: 9,
+    }
+    expect(classifyStreamingAssistantProse(session.messages, live, session, live.text)).toBe(
+      'answer',
+    )
   })
 
   it('returns false from liveOnStepAfterPriorAssistantMessage when the turn is not running', () => {
