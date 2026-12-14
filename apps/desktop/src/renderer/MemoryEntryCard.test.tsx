@@ -58,7 +58,7 @@ describe('MemoryEntryCard（M7-04）', () => {
     wrap(<MemoryEntryCard entry={entry} />)
     expect(screen.getByText('提交信息用中文')).toBeTruthy()
     expect(screen.getByText('已生效')).toBeTruthy()
-    expect(screen.getByText(/编程助手/)).toBeTruthy()
+    expect(screen.getByText(/智能体/)).toBeTruthy()
     expect(screen.queryByText(/builtin\.coder/)).toBeNull()
   })
 

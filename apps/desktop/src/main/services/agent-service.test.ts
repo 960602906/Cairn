@@ -943,7 +943,7 @@ describe('agent-service defaults and edge paths', () => {
   it('exports the builtin coder', () => {
     const { service } = setup()
     const { markdown } = service.export({ agentId: BUILTIN_CODER_ID })
-    expect(markdown).toContain('Coder')
+    expect(markdown).toContain('Agent')
     expect(markdown).not.toContain('id:')
   })
 

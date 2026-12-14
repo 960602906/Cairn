@@ -1028,7 +1028,7 @@ describe('MessageStream Agent 标记', () => {
         updatedAt: 1,
       },
     ])
-    expect(screen.getByText('编程助手')).toBeDefined()
+    expect(screen.getByText('智能体')).toBeDefined()
     expect(screen.getAllByText('自定义助手').length).toBeGreaterThan(0)
     expect(screen.getByText('已切换到 自定义助手 v3')).toBeDefined()
   })
@@ -1041,7 +1041,7 @@ describe('MessageStream Agent 标记', () => {
       messages: [user('u1', 'r1', 't1', 1), assistant('a1', 'r1', 't1', 2)],
     } as unknown as SessionView
     renderStream(solo, [])
-    expect(screen.getByText('编程助手')).toBeDefined()
+    expect(screen.getByText('智能体')).toBeDefined()
     expect(screen.queryByText(/已切换到/)).toBeNull()
   })
 
@@ -1250,7 +1250,7 @@ describe('MessageStream Agent 标记', () => {
       ],
     } as unknown as SessionView
     renderStream(view, [])
-    expect(screen.getByText('已切换到 编程助手 v2')).toBeDefined()
+    expect(screen.getByText('已切换到 智能体 v2')).toBeDefined()
   })
 
   it('renders both marks between messages and after the last message', () => {
@@ -2369,7 +2369,7 @@ describe('MessageStream 多步骤归组的细节', () => {
 
     expect(screen.getByText('较早的对话已压缩')).toBeTruthy()
     expect(screen.getByText('较早的工具输出已省略，以腾出上下文。')).toBeTruthy()
-    expect(screen.getByText('编程助手')).toBeTruthy()
+    expect(screen.getByText('智能体')).toBeTruthy()
 
     const activity = screen.getByRole('button', { name: /查看目录 src/ })
     expect(activity.getAttribute('aria-expanded')).toBe('false')
