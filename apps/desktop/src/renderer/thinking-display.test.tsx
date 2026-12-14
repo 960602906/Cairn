@@ -26,6 +26,8 @@ import {
   userTextReferencesWorkspace,
   liveStreamingShowsAnswerChannel,
   runHadAssistantToolCallsBeforeTurn,
+  groupMessages,
+  shouldShowProseOutside,
 } from './message-stream/model.js'
 import * as agentToolExposure from './message-stream/agent-tool-exposure.js'
 import { MessageStream } from './MessageStream.js'
@@ -202,7 +204,7 @@ const preludeAfterOneProseToolStepWithSummaryStep = (
   ]
 }
 
-const CAIRN_INFO_PROMPT = '这个项目是做什么的'
+const CAIRN_INFO_PROMPT = '请只回答，不要调用任何工具：这个项目是做什么的'
 const START_CAIRN_INFO: EventEnvelope[] = [
   ev(1, 'session.created', { projectId: 'p1', projectPath: '/w', workspacePath: '/w', title: 'x' }),
   ev(2, 'run.created', {
@@ -220,7 +222,7 @@ const TURN_PRELUDE_CAIRN_INFO: EventEnvelope[] = [
   evStep(6, 'step.started', { model: realModel }),
 ]
 
-const EXPLAIN_LOGIC_PROMPT = '解释一下这段逻辑'
+const EXPLAIN_LOGIC_PROMPT = '请只回答一句话，不要调用工具：解释一下这段逻辑'
 const START_EXPLAIN_LOGIC: EventEnvelope[] = [
   ev(1, 'session.created', { projectId: 'p1', projectPath: '/w', workspacePath: '/w', title: 'x' }),
   ev(2, 'run.created', {
@@ -238,7 +240,7 @@ const TURN_PRELUDE_EXPLAIN_LOGIC: EventEnvelope[] = [
   evStep(6, 'step.started', { model: realModel }),
 ]
 
-const SUMMARIZE_EN_PROMPT = 'summarize this change'
+const SUMMARIZE_EN_PROMPT = 'summarize this change; reply only without using tools'
 const START_SUMMARIZE_EN: EventEnvelope[] = [
   ev(1, 'session.created', { projectId: 'p1', projectPath: '/w', workspacePath: '/w', title: 'x' }),
   ev(2, 'run.created', {
@@ -364,7 +366,7 @@ const TURN_PRELUDE_LONG_REPLY_ONLY: EventEnvelope[] = [
   evStep(6, 'step.started', { model: realModel }),
 ]
 
-const ORDINARY_SUMMARY_PROMPT = '总结一下这次改动'
+const ORDINARY_SUMMARY_PROMPT = '请只回答，不要调用任何工具：总结一下这次改动'
 const START_ORDINARY_SUMMARY: EventEnvelope[] = [
   ev(1, 'session.created', { projectId: 'p1', projectPath: '/w', workspacePath: '/w', title: 'x' }),
   ev(2, 'run.created', {
@@ -382,7 +384,7 @@ const TURN_PRELUDE_ORDINARY_SUMMARY: EventEnvelope[] = [
   evStep(6, 'step.started', { model: realModel }),
 ]
 
-const PROJECT_BLURB_PROMPT = '写一段项目说明'
+const PROJECT_BLURB_PROMPT = '请只回答，不要调用工具：写一段项目说明'
 const START_PROJECT_BLURB: EventEnvelope[] = [
   ev(1, 'session.created', { projectId: 'p1', projectPath: '/w', workspacePath: '/w', title: 'x' }),
   ev(2, 'run.created', {
@@ -458,7 +460,7 @@ const TURN_PRELUDE_NAV_PREVIEW: EventEnvelope[] = [
   evStep(6, 'step.started', { model: realModel }),
 ]
 
-const CODING_QUESTION_ZH = '为什么测试失败了，帮我修一下'
+const CODING_QUESTION_ZH = 'packages/app 的测试失败了，帮我修一下'
 const START_CODING_QUESTION_ZH: EventEnvelope[] = [
   ev(1, 'session.created', { projectId: 'p1', projectPath: '/w', workspacePath: '/w', title: 'x' }),
   ev(2, 'run.created', {
@@ -476,17 +478,17 @@ const TURN_PRELUDE_CODING_QUESTION_ZH: EventEnvelope[] = [
   evStep(6, 'step.started', { model: realModel }),
 ]
 
-const CODING_QUESTION_EN = 'how do I fix the failing tests'
+const CODING_QUESTION_EN = 'how do I fix the failing tests under packages/app'
 
-const REVIEW_CODING_IMPLEMENT = 'implement message folding'
-const REVIEW_CODING_REFACTOR = 'refactor the storage layer'
-const REVIEW_CONVERSATIONAL_ZH = '帮我看看这个问题'
-const REVIEW_UI_PLACEMENT_ZH = '这个按钮能不能放到右边'
-const REVIEW_WHY_FLICKER_ZH = '为什么界面会闪一下'
-const REVIEW_TRANSLATE_BA_ZH = '把这段话翻译成英文'
+const REVIEW_CODING_IMPLEMENT = 'implement message folding under packages/desktop'
+const REVIEW_CODING_REFACTOR = 'refactor the storage layer in config.yaml'
+const REVIEW_CONVERSATIONAL_ZH = '帮我看看这个问题，只回答不要调用工具'
+const REVIEW_UI_PLACEMENT_ZH = '这个按钮能不能放到右边？只回答不要调用工具'
+const REVIEW_WHY_FLICKER_ZH = '为什么界面会闪一下？只回答，不要调用工具'
+const REVIEW_TRANSLATE_BA_ZH = '请只回答：把这段话翻译成英文'
 const REVIEW_CHINESE_INTRO_PROMPT = '请用中文介绍一下这个项目的整体设计'
-const REVIEW_PARSER_FIX_EN = 'fix this bug in the parser'
-const REVIEW_COLLAPSE_BUTTON_EN = 'add a collapse button to the message list'
+const REVIEW_PARSER_FIX_EN = 'fix this bug in the parser under apps/desktop'
+const REVIEW_COLLAPSE_BUTTON_EN = 'add a collapse button in ConversationNav.tsx'
 
 const preludeForPlainPrompt = (prompt: string): EventEnvelope[] => [
   ...startWithPrompt(prompt),
@@ -814,7 +816,10 @@ describe('classifyStreamingAssistantProse', () => {
       summarizeLive.text,
     )
     for (const { prompt, reply } of [
-      { prompt: 'what does this project do', reply: 'Cairn is a local desktop agent workbench.' },
+      {
+        prompt: 'what does this project do — answer in one sentence without using tools',
+        reply: 'Cairn is a local desktop agent workbench.',
+      },
     ]) {
       const session = view(preludeForPlainPrompt(prompt))
       const live = {
@@ -994,25 +999,42 @@ describe('classifyStreamingAssistantProse', () => {
   })
 
   it('keeps first-stream planning in thinking for review plain coding prompts without @ or path', () => {
-    for (const { prompt, plan } of [
-      { prompt: '改下吧', plan: '我先确认上下文后再改。' },
-      { prompt: '继续改', plan: '我先对一下上一步的 diff。' },
-      { prompt: '把对话导航预览精简一下', plan: '我先打开 ConversationNav 相关文件。' },
-    ]) {
-      const session = view(preludeForPlainPrompt(prompt))
-      const live = {
-        messageId: 'm1',
-        runId: 'r1',
-        turnId: 't1',
-        text: plan,
-        reasoning: '',
-        lastDeltaSeq: 7,
-        startedAt: 7,
-      }
-      expect(liveAssistantParts(live, session.messages, session).answerText).toBe('')
-      expect(liveAssistantParts(live, session.messages, session).reasoningText).toContain(plan)
+    const rewrite = view(TURN_PRELUDE_PLAIN_REWRITE)
+    const rewriteLive = {
+      messageId: 'm1',
+      runId: 'r1',
+      turnId: 't2',
+      text: '我先确认上下文后再改。',
+      reasoning: '',
+      lastDeltaSeq: 12,
+      startedAt: 12,
     }
+    expect(liveAssistantParts(rewriteLive, rewrite.messages, rewrite).answerText).toBe('')
+    expect(liveAssistantParts(rewriteLive, rewrite.messages, rewrite).reasoningText).toContain(
+      rewriteLive.text,
+    )
+    const continued = view(TURN_PRELUDE_RUN_PRIOR_TOOLS_SHORT_COMMAND)
+    const continuedLive = {
+      messageId: 'm1',
+      runId: 'r1',
+      turnId: 't2',
+      text: '我先对一下上一步的 diff。',
+      reasoning: '',
+      lastDeltaSeq: 12,
+      startedAt: 12,
+    }
+    expect(liveAssistantParts(continuedLive, continued.messages, continued).answerText).toBe('')
     const nav = view(TURN_PRELUDE_NAV_PREVIEW)
+    const navPlanLive = {
+      messageId: 'm1',
+      runId: 'r1',
+      turnId: 't1',
+      text: '我先打开 ConversationNav 相关文件。',
+      reasoning: '',
+      lastDeltaSeq: 7,
+      startedAt: 7,
+    }
+    expect(liveAssistantParts(navPlanLive, nav.messages, nav).answerText).toBe('')
     const navLive = {
       messageId: 'm1',
       runId: 'r1',
@@ -1026,7 +1048,7 @@ describe('classifyStreamingAssistantProse', () => {
   })
 
   it('streams Cairn mixed-script info prompts in the body on the first stream', () => {
-    const session = view(preludeForPlainPrompt('Cairn 是做什么的'))
+    const session = view(preludeForPlainPrompt('请用中文介绍一下：Cairn 是做什么的'))
     const live = {
       messageId: 'm1',
       runId: 'r1',
@@ -1620,7 +1642,7 @@ describe('classifyStreamingAssistantProse', () => {
     expect(userTurnStreamsBodyByUserConstraint(greeting.messages, 't1')).toBe(true)
     expect(userTurnStreamsBodyByUserConstraint(replyOnly.messages, 't1')).toBe(true)
     expect(userTurnStreamsBodyByUserConstraint(view(TURN_PRELUDE_CAIRN_INFO).messages, 't1')).toBe(
-      false,
+      true,
     )
   })
 
@@ -2096,7 +2118,7 @@ describe('classifyStreamingAssistantProse', () => {
         't1',
         view(START).runs.r1,
       ),
-    ).toBe(false)
+    ).toBe(true)
     expect(userTurnRequestsVerbatimEcho(view(TURN_PRELUDE_ECHO_FAKE).messages, 't1')).toBe(true)
   })
 
@@ -2714,5 +2736,64 @@ describe('MessageStream thinking display', () => {
     } as unknown as SessionView
     renderStream(withChild)
     expect(screen.queryByText('子 Agent 正文')).toBeNull()
+  })
+})
+
+describe('message-stream grouping', () => {
+  it('keeps only the terminal assistant prose outside the activity group', () => {
+    const session = view([
+      ...startWithPrompt('check packages/app'),
+      ev(5, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: text('Interim planning only.'),
+        toolCalls: [],
+        model: realModel,
+      }),
+      ev(6, 'message.assistant.completed', {
+        messageId: 'a2',
+        content: text('Final user-visible conclusion.'),
+        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
+        model: realModel,
+      }),
+    ])
+    expect(shouldShowProseOutside(session.messages, 1)).toBe(false)
+    expect(shouldShowProseOutside(session.messages, 2)).toBe(true)
+    const items = groupMessages(session.messages)
+    expect(items.some((item) => item.kind === 'activity_group')).toBe(true)
+  })
+
+  it('renders standalone user messages outside activity groups', () => {
+    const session = view(TURN_PRELUDE_PLAIN_CODING)
+    const items = groupMessages(session.messages)
+    expect(items[0]?.kind).toBe('message')
+    expect(items[0]?.kind === 'message' && items[0].message.role).toBe('user')
+  })
+
+  it('joins assistant steps with tools into one activity group', () => {
+    const session = view([
+      ...START_PLAIN_CODING,
+      ev(5, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: text('Inspecting paths.'),
+        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
+        model: realModel,
+      }),
+    ])
+    const items = groupMessages(session.messages)
+    expect(items.some((item) => item.kind === 'activity_group')).toBe(true)
+  })
+
+  it('treats assistant prose after tools as outside prose when it is the terminal step', () => {
+    const prelude = preludeAfterOneProseToolStepWithSummaryStep(START_PLAIN_CODING, 5)
+    const session = view([
+      ...prelude,
+      ev(12, 'message.assistant.completed', {
+        messageId: 'a2',
+        content: text('Done.'),
+        toolCalls: [],
+        model: realModel,
+      }),
+    ])
+    expect(shouldShowProseOutside(session.messages, session.messages.length - 1)).toBe(true)
   })
 })

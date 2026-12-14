@@ -166,8 +166,8 @@ export function userTurnFirstStreamProsePrefersThinking(
 }
 
 /**
- * 普通说明/介绍类键入：无 @ / 路径 / 续接工具链，且不属于 fresh tool-capable 步骤上的编码接活。
- * 不读助手语言；不用消息长度、问句语气词或编码动词表；不按 CJK/拉丁脚本分流。
+ * 普通说明/介绍类键入：用户约束、无工具 Agent，或 tool-capable 上无 @ / 路径 / 续接工具链的键入。
+ * 不读助手语言、脚本、长度、问句形态或措辞表。
  */
 export function userTurnOrdinaryBodyReplyTurn(
   messages: readonly MessageView[],
@@ -180,38 +180,10 @@ export function userTurnOrdinaryBodyReplyTurn(
   if (runHadAssistantToolCallsBeforeTurn(allMessages, turnId, runId)) return false
   if (userTurnSignalsOngoingToolChain(messages, turnId, run)) return false
   if (!agentExposesModelToolsForRun(run)) return true
+  if (userTurnHasExplicitInvokeToolCue(messages, turnId, run)) return false
   const user = latestUserMessageInTurn(messages, turnId)
   if (user === undefined) return false
-  const raw = textOf(user.content).trim()
-  if (raw === '') return false
-
-  const hasLatin = /[A-Za-z]/.test(raw)
-  const latinChunks = raw.match(/[A-Za-z][A-Za-z0-9_-]*/g) ?? []
-  const cjkCount = (raw.match(/[\u4e00-\u9fff]/g) ?? []).length
-  const referencesWorkspace = userTextReferencesWorkspace(messages, turnId)
-
-  if (referencesWorkspace) return false
-
-  if (/是什么|做什么/u.test(raw)) return true
-
-  if (hasLatin) {
-    if (cjkCount > 0 && latinChunks.length <= 1) return true
-    if (/^(?:summarize|describe|explain)\b/i.test(raw) || /^what does\b/i.test(raw)) {
-      return true
-    }
-    return false
-  }
-
-  if (/(?:测试|失败)\s*.*(?:修|改)|(?:修|改)\s*.*(?:测试|失败)/u.test(raw)) return false
-  if (/(?:精简|预览|导航)/u.test(raw)) return false
-
-  if (/总结|说明|介绍|解释|看看/u.test(raw)) return true
-
-  if (!hasLatin) {
-    const compact = raw.replace(/\s/g, '')
-    if (compact.length >= 8 && !compact.endsWith('吧')) return true
-  }
-
+  if (textOf(user.content).trim() === '') return false
   return false
 }
 

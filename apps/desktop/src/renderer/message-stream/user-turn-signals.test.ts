@@ -4,27 +4,28 @@ import { describe, expect, it, vi } from 'vitest'
 import * as agentToolExposure from './agent-tool-exposure.js'
 import {
   runHadAssistantToolCallsBeforeTurn,
-  userTurnHasCodingWorkCue,
+  userTextReferencesWorkspace,
   userTurnFirstStreamProsePrefersThinking,
+  userTurnHasCodingWorkCue,
   userTurnHasExplicitInvokeToolCue,
+  userTurnIsCasualOpener,
   userTurnMayLeadToToolSteps,
   userTurnOrdinaryBodyReplyTurn,
-  userTurnIsCasualOpener,
   userTurnRequestsReplyOnly,
   userTurnRequestsResponseLanguage,
+  userTurnRequestsVerbatimEcho,
   userTurnStreamsBodyByUserConstraint,
   userTurnSuggestsToolWork,
-  userTurnRequestsVerbatimEcho,
-  userTextReferencesWorkspace,
 } from './user-turn-signals.js'
+
+const limits = { maxStepsPerTurn: 50, maxTurnDurationMs: 1_800_000, maxConsecutiveToolErrors: 5 }
+const model = { providerId: 'openai', modelId: 'gpt-test' }
+const text = (t: string) => [{ type: 'text' as const, text: t }]
 
 const ev = (seq: number, type: string, payload: object, turnId = 't1'): EventEnvelope =>
   ({ v: 1, sessionId: 's1', runId: 'r1', turnId, ts: seq, seq, type, payload }) as EventEnvelope
 
 const view = (events: EventEnvelope[]) => reduceSessionEvents(createSessionView('s1'), events)
-
-const limits = { maxStepsPerTurn: 50, maxTurnDurationMs: 1_800_000, maxConsecutiveToolErrors: 5 }
-const model = { providerId: 'openai', modelId: 'gpt-test' }
 
 const startWithPrompt = (prompt: string): EventEnvelope[] => [
   ev(1, 'session.created', {
@@ -39,10 +40,7 @@ const startWithPrompt = (prompt: string): EventEnvelope[] => [
     mode: 'interactive',
     limits,
   }),
-  ev(3, 'message.user', {
-    messageId: 'u1',
-    content: [{ type: 'text', text: prompt }],
-  }),
+  ev(3, 'message.user', { messageId: 'u1', content: text(prompt) }),
   ev(4, 'turn.started', {}),
 ]
 
@@ -65,8 +63,12 @@ describe('userTurnOrdinaryBodyReplyTurn', () => {
     }
   })
 
-  it('treats informational Latin prompts as ordinary body turns without routing by script alone', () => {
-    for (const prompt of ['summarize this change', 'what does this project do']) {
+  it('treats reply-only and response-language prompts as ordinary body turns', () => {
+    for (const prompt of [
+      'summarize this change; reply only without tools',
+      'what does this project do — answer in one sentence without using tools',
+      '请用中文介绍一下 Cairn 是做什么的',
+    ]) {
       const session = view(startWithPrompt(prompt))
       expect(
         userTurnOrdinaryBodyReplyTurn(
@@ -83,8 +85,8 @@ describe('userTurnOrdinaryBodyReplyTurn', () => {
     }
   })
 
-  it('treats mixed-script informational prompts as ordinary body turns', () => {
-    const session = view(startWithPrompt('Cairn 是做什么的'))
+  it('treats casual greetings as ordinary via user constraints', () => {
+    const session = view(startWithPrompt('你好'))
     expect(
       userTurnOrdinaryBodyReplyTurn(
         session.messages,
@@ -96,28 +98,7 @@ describe('userTurnOrdinaryBodyReplyTurn', () => {
     ).toBe(true)
   })
 
-  it('treats conversational CJK prompts on tool-capable agents as ordinary body turns', () => {
-    for (const prompt of [
-      '解释一下这段逻辑',
-      '写一段项目说明',
-      '帮我看看这个问题',
-      '为什么界面会闪一下',
-      '把这段话翻译成英文',
-    ]) {
-      const session = view(startWithPrompt(prompt))
-      expect(
-        userTurnOrdinaryBodyReplyTurn(
-          session.messages,
-          't1',
-          session.runs.r1,
-          session.messages,
-          'r1',
-        ),
-      ).toBe(true)
-    }
-  })
-
-  it('does not treat short fresh coding continuations as ordinary on a tool-capable agent', () => {
+  it('does not treat fresh plain coding continuation as ordinary on a tool-capable agent', () => {
     for (const prompt of ['改下吧', '继续改']) {
       const session = view(startWithPrompt(prompt))
       expect(
@@ -132,12 +113,12 @@ describe('userTurnOrdinaryBodyReplyTurn', () => {
     }
   })
 
-  it('treats Latin coding prompts as non-ordinary first streams', () => {
+  it('does not treat workspace-shaped prompts as ordinary', () => {
     for (const prompt of [
-      'implement message folding',
-      'refactor the storage layer',
-      'fix this bug in the parser',
-      'add a collapse button to the message list',
+      'implement message folding in packages/desktop/src',
+      'refactor the storage layer in config.yaml',
+      'fix this bug in the parser under apps/desktop',
+      'add a collapse button to the message list in ConversationNav.tsx',
     ]) {
       const session = view(startWithPrompt(prompt))
       expect(
@@ -157,7 +138,7 @@ describe('userTurnOrdinaryBodyReplyTurn', () => {
       ...startWithPrompt('改下吧').slice(0, 3),
       ev(3, 'message.user', {
         messageId: 'u0',
-        content: [{ type: 'text', text: 'fix locale paths' }],
+        content: [{ type: 'text', text: 'fix locale paths under packages/i18n' }],
       }),
       ev(4, 'turn.started', {}),
       ev(5, 'message.assistant.completed', {
@@ -209,6 +190,27 @@ describe('userTurnOrdinaryBodyReplyTurn', () => {
     ).toBe(false)
   })
 
+  it('returns false when the user message originates from a goal or plan', () => {
+    const session = view([
+      ...startWithPrompt('ship it').slice(0, 3),
+      ev(3, 'message.user', {
+        messageId: 'u1',
+        content: [{ type: 'text', text: 'ship it' }],
+        origin: 'goal',
+      }),
+      ev(4, 'turn.started', {}),
+    ])
+    expect(
+      userTurnOrdinaryBodyReplyTurn(
+        session.messages,
+        't1',
+        session.runs.r1,
+        session.messages,
+        'r1',
+      ),
+    ).toBe(false)
+  })
+
   it('returns false when the turn has no user message', () => {
     const session = view([
       ev(1, 'session.created', {
@@ -237,6 +239,12 @@ describe('userTurnOrdinaryBodyReplyTurn', () => {
   })
 
   it('detects workspace-shaped user text as non-ordinary', () => {
+    expect(userTextReferencesWorkspace(view(startWithPrompt('open auth.ts')).messages, 't1')).toBe(
+      true,
+    )
+    expect(
+      userTextReferencesWorkspace(view(startWithPrompt('see settings.yaml')).messages, 't1'),
+    ).toBe(true)
     const session = view(startWithPrompt('check packages/i18n/locales'))
     expect(
       userTurnOrdinaryBodyReplyTurn(
@@ -323,6 +331,85 @@ describe('userTurnMayLeadToToolSteps', () => {
 })
 
 describe('userTurnStreamsBodyByUserConstraint', () => {
+  it('returns false for constraint detectors when the turn has no user message', () => {
+    expect(userTurnRequestsReplyOnly([], 't1')).toBe(false)
+    expect(userTurnRequestsVerbatimEcho([], 't1')).toBe(false)
+    expect(userTurnRequestsResponseLanguage([], 't1')).toBe(false)
+    expect(userTurnIsCasualOpener([], 't1')).toBe(false)
+    expect(userTextReferencesWorkspace([], 't1')).toBe(false)
+  })
+
+  it('matches each reply-only constraint pattern independently', () => {
+    expect(userTurnRequestsReplyOnly(view(startWithPrompt('不要调用工具')).messages, 't1')).toBe(
+      true,
+    )
+    expect(
+      userTurnRequestsReplyOnly(view(startWithPrompt('不要在这里调用工具')).messages, 't1'),
+    ).toBe(true)
+    expect(
+      userTurnRequestsReplyOnly(
+        view(startWithPrompt('explain without using tools')).messages,
+        't1',
+      ),
+    ).toBe(true)
+    expect(
+      userTurnRequestsReplyOnly(view(startWithPrompt('do not use tools; explain')).messages, 't1'),
+    ).toBe(true)
+    expect(userTurnRequestsReplyOnly(view(startWithPrompt('只需回答')).messages, 't1')).toBe(true)
+    expect(
+      userTurnRequestsReplyOnly(view(startWithPrompt('reply only with prose')).messages, 't1'),
+    ).toBe(true)
+    expect(userTurnRequestsReplyOnly(view(startWithPrompt('只回答一句话')).messages, 't1')).toBe(
+      true,
+    )
+    expect(
+      userTurnRequestsReplyOnly(view(startWithPrompt('only answer briefly')).messages, 't1'),
+    ).toBe(true)
+    expect(
+      userTurnRequestsReplyOnly(
+        view(startWithPrompt('Answer in one sentence about Cairn.')).messages,
+        't1',
+      ),
+    ).toBe(true)
+    expect(
+      userTurnRequestsReplyOnly(view(startWithPrompt('answer in sentence please')).messages, 't1'),
+    ).toBe(true)
+    expect(
+      userTurnRequestsReplyOnly(view(startWithPrompt('do not use tools')).messages, 't1'),
+    ).toBe(true)
+    expect(
+      userTurnRequestsVerbatimEcho(view(startWithPrompt('repeat it verbatim')).messages, 't1'),
+    ).toBe(true)
+    expect(
+      userTurnRequestsVerbatimEcho(view(startWithPrompt('echo back this line')).messages, 't1'),
+    ).toBe(true)
+    expect(
+      userTurnRequestsResponseLanguage(view(startWithPrompt('请用汉语介绍 Cairn')).messages, 't1'),
+    ).toBe(true)
+    expect(
+      userTurnRequestsResponseLanguage(
+        view(startWithPrompt('respond in mandarin please')).messages,
+        't1',
+      ),
+    ).toBe(true)
+    expect(userTurnIsCasualOpener(view(startWithPrompt('下午好')).messages, 't1')).toBe(true)
+    expect(userTurnIsCasualOpener(view(startWithPrompt('evening')).messages, 't1')).toBe(true)
+    for (const greeting of ['哈喽', 'hey', '您好', '嗨', 'morning']) {
+      expect(userTurnIsCasualOpener(view(startWithPrompt(greeting)).messages, 't1')).toBe(true)
+    }
+    for (const prompt of [
+      '请用繁体介绍一下',
+      '请用英文写总结',
+      'reply in english about Cairn',
+      'answer in chinese only',
+      'respond in mandarin',
+    ]) {
+      expect(userTurnRequestsResponseLanguage(view(startWithPrompt(prompt)).messages, 't1')).toBe(
+        true,
+      )
+    }
+  })
+
   it('detects reply-only, response-language, and greeting constraints', () => {
     expect(userTurnStreamsBodyByUserConstraint(view(startWithPrompt('你好')).messages, 't1')).toBe(
       true,
@@ -352,8 +439,8 @@ describe('userTurnStreamsBodyByUserConstraint', () => {
 })
 
 describe('userTurnFirstStreamProsePrefersThinking', () => {
-  it('prefers thinking for tool-capable paths and defers to constraints for greetings', () => {
-    const coding = view(startWithPrompt('add a collapse button to the message list'))
+  it('prefers thinking for workspace-backed coding paths and defers to constraints for greetings', () => {
+    const coding = view(startWithPrompt('add a collapse button in ConversationNav.tsx'))
     expect(
       userTurnFirstStreamProsePrefersThinking(
         coding.messages,
@@ -419,7 +506,7 @@ describe('userTurnSuggestsToolWork', () => {
 })
 
 describe('userTurnOrdinaryBodyReplyTurn edge cases', () => {
-  it('treats long conversational CJK without coding markers as ordinary', () => {
+  it('returns false for plain tool-capable prompts without constraints or workspace cues', () => {
     const session = view(startWithPrompt('这个按钮能不能放到右边'))
     expect(
       userTurnOrdinaryBodyReplyTurn(
@@ -429,7 +516,7 @@ describe('userTurnOrdinaryBodyReplyTurn edge cases', () => {
         session.messages,
         'r1',
       ),
-    ).toBe(true)
+    ).toBe(false)
   })
 
   it('returns false when only Latin coding verbs are present without workspace cues', () => {
@@ -445,7 +532,7 @@ describe('userTurnOrdinaryBodyReplyTurn edge cases', () => {
     ).toBe(false)
   })
 
-  it('returns false for very short CJK prompts without informational markers', () => {
+  it('returns false for very short CJK prompts without user constraints', () => {
     const session = view(startWithPrompt('好的'))
     expect(
       userTurnOrdinaryBodyReplyTurn(
@@ -465,6 +552,45 @@ describe('casual openers', () => {
     expect(userTurnIsCasualOpener(session.messages, 't1')).toBe(true)
     expect(userTurnStreamsBodyByUserConstraint(session.messages, 't1')).toBe(true)
   })
+
+  it('recognizes each supported greeting opener shape', () => {
+    for (const greeting of [
+      '你好',
+      '您好',
+      '嗨',
+      '哈喽',
+      'hi',
+      'hello',
+      'hey',
+      'morning',
+      'afternoon',
+      '下午好',
+      '晚上好',
+      '早',
+    ]) {
+      expect(userTurnIsCasualOpener(view(startWithPrompt(greeting)).messages, 't1')).toBe(true)
+    }
+  })
+})
+
+describe('response-language constraints', () => {
+  it('matches each supported response-language instruction pattern', () => {
+    for (const prompt of [
+      '请用中文总结',
+      '请用汉语介绍',
+      '请用简体写一段',
+      '请用繁体回复',
+      '请用英文翻译',
+      '请用英语概括',
+      'reply in english',
+      'answer in chinese',
+      'respond in mandarin',
+    ]) {
+      expect(userTurnRequestsResponseLanguage(view(startWithPrompt(prompt)).messages, 't1')).toBe(
+        true,
+      )
+    }
+  })
 })
 
 describe('verbatim echo detection', () => {
@@ -480,6 +606,11 @@ describe('verbatim echo detection', () => {
 })
 
 describe('userTurnHasExplicitInvokeToolCue', () => {
+  it('returns true when the turn has no user message yet', () => {
+    const session = view(startWithPrompt('hello'))
+    expect(userTurnHasExplicitInvokeToolCue([], 't1', session.runs.r1)).toBe(true)
+  })
+
   it('treats attached skills as explicit invoke cues', () => {
     const session = view([
       ev(1, 'session.created', {
