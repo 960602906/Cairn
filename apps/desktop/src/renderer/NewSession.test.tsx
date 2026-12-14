@@ -73,7 +73,7 @@ const agentFixture = (agentId: string, name: string, extra: object = {}) => ({
 })
 
 /** 计划模式开启时，权限 / 计划合并菜单的读屏名称会带上「计划模式已开启」。 */
-const planOn = () => screen.queryByRole('button', { name: /计划模式已开启/ }) !== null
+const planOn = () => screen.queryByRole('button', { name: '切换 Agent：计划' }) !== null
 
 function setup(
   settings: object = {},
@@ -363,7 +363,7 @@ describe('NewSession composer parity', () => {
         'agent.list': () => ({
           agents: [
             agentSummary('builtin.explorer', '探索员'),
-            agentSummary('builtin.coder', '编程助手'),
+            agentSummary('builtin.coder', '智能体'),
           ],
         }),
         'agent.delegationTargets': () => ({ enabled: true, agentIds: ['builtin.explorer'] }),
@@ -374,7 +374,7 @@ describe('NewSession composer parity', () => {
     await user.type(input, '看 @探')
     const list = await screen.findByRole('listbox', { name: '引用文件' })
     await within(list).findByText('探索员')
-    expect(within(list).queryByText('编程助手')).toBeNull()
+    expect(within(list).queryByText('智能体')).toBeNull()
 
     // 委派关闭时一个 Agent 都不建议。
     cleanup()
@@ -395,8 +395,8 @@ describe('NewSession composer parity', () => {
 
   it('follows the selected agent when suggesting @agents', async () => {
     const agents = [
-      agentFixture('builtin.coder', '编程助手'),
-      agentFixture('builtin.explorer', '探索员'),
+      agentFixture('builtin.coder', '智能体'),
+      agentFixture('user.helper', '探索员'),
       agentFixture('user.checker', '审查员'),
     ]
     const { request } = setup(
@@ -407,10 +407,10 @@ describe('NewSession composer parity', () => {
         'agent.list': () => ({ agents }),
         'agent.delegationTargets': (params) => {
           const selection = params as { agent?: { id: string } }
-          // 选中的探索员允许审查员；默认 Agent 只允许探索员。
-          return selection.agent?.id === 'builtin.explorer'
+          // 选中的助手允许审查员；默认 Agent 只允许探索员。
+          return selection.agent?.id === 'user.helper'
             ? { enabled: true, agentIds: ['user.checker'] }
-            : { enabled: true, agentIds: ['builtin.explorer'] }
+            : { enabled: true, agentIds: ['user.helper'] }
         },
       },
     )
@@ -426,12 +426,12 @@ describe('NewSession composer parity', () => {
     await user.clear(input)
 
     // 改选单个 Agent：候选跟着它的委派名单走。
-    await user.click(screen.getByRole('button', { name: '切换 Agent：编程助手' }))
+    await user.click(screen.getByRole('button', { name: '切换 Agent：智能体' }))
     const picker = await screen.findByRole('listbox', { name: '选择 Agent' })
     await user.click(within(picker).getByText('探索员'))
     await waitFor(() =>
       expect(request).toHaveBeenCalledWith('agent.delegationTargets', {
-        agent: { id: 'builtin.explorer', version: 1 },
+        agent: { id: 'user.helper', version: 1 },
       }),
     )
     expect(screen.getByRole('button', { name: '切换 Agent：探索员' })).toBeTruthy()
@@ -868,8 +868,8 @@ describe('NewSession controls', () => {
     await screen.findByRole('button', { name: '模型：测试供应商 · 快' })
     fireEvent.keyDown(document.body, { key: 'P', ctrlKey: true, shiftKey: true })
     expect(planOn()).toBe(true)
-    await user.click(screen.getByRole('button', { name: /计划模式已开启/ }))
-    await user.click(await screen.findByRole('menuitem', { name: /计划模式/ }))
+    await user.click(screen.getByRole('button', { name: '切换 Agent：计划' }))
+    await user.click(await screen.findByRole('option', { name: /^智能体/ }))
     expect(planOn()).toBe(false)
 
     const dialog = document.createElement('div')
@@ -897,8 +897,8 @@ describe('NewSession controls', () => {
     await user.click(await screen.findByRole('option', { name: /强/ }))
     await waitFor(() => expect(document.activeElement).toBe(input))
 
-    await user.click(screen.getByRole('button', { name: '权限模式：询问' }))
-    await user.click(await screen.findByRole('menuitem', { name: /计划模式/ }))
+    await user.click(screen.getByRole('button', { name: '切换 Agent：智能体' }))
+    await user.click(await screen.findByRole('option', { name: /^计划/ }))
     await waitFor(() => expect(document.activeElement).toBe(input))
     expect(planOn()).toBe(true)
   })
@@ -974,8 +974,8 @@ describe('NewSession controls', () => {
 
   it('applies the selected agent when the session is created', async () => {
     const agents = [
-      agentFixture('builtin.coder', '编程助手'),
-      agentFixture('builtin.reviewer', '代码审查员', {
+      agentFixture('builtin.coder', '智能体'),
+      agentFixture('user.reviewer', '代码审查员', {
         version: 2,
         description: { 'zh-CN': '审查改动的正确性' },
       }),
@@ -993,7 +993,7 @@ describe('NewSession controls', () => {
     const user = userEvent.setup()
     const input = await screen.findByPlaceholderText('有什么可以帮你？')
 
-    await user.click(await screen.findByRole('button', { name: '切换 Agent：编程助手' }))
+    await user.click(await screen.findByRole('button', { name: '切换 Agent：智能体' }))
     const list = await screen.findByRole('listbox', { name: '选择 Agent' })
     expect(within(list).getByText('审查改动的正确性')).toBeTruthy()
     // 草稿与已归档的不出现在可选列表里。
@@ -1007,7 +1007,7 @@ describe('NewSession controls', () => {
     await waitFor(() =>
       expect(request).toHaveBeenCalledWith('session.setAgent', {
         sessionId: 's1',
-        agent: { id: 'builtin.reviewer', version: 2 },
+        agent: { id: 'user.reviewer', version: 2 },
       }),
     )
     const calls = request.mock.calls
@@ -1019,11 +1019,11 @@ describe('NewSession controls', () => {
   })
 
   it('opens Agents settings from the new-session picker', async () => {
-    const agents = [agentFixture('builtin.coder', '编程助手')]
+    const agents = [agentFixture('builtin.coder', '智能体')]
     setup({}, undefined, undefined, { 'agent.list': () => ({ agents }) })
     const user = userEvent.setup()
 
-    await user.click(await screen.findByRole('button', { name: '切换 Agent：编程助手' }))
+    await user.click(await screen.findByRole('button', { name: '切换 Agent：智能体' }))
     await user.click(await screen.findByRole('button', { name: '管理 Agents' }))
     expect(await screen.findByRole('heading', { name: 'Agents' })).toBeTruthy()
   })
@@ -1034,8 +1034,8 @@ describe('NewSession controls', () => {
       { projectId: 'p2', name: 'side', path: '/side', createdAt: 2 },
     ]
     const agents = [
-      agentFixture('builtin.coder', '编程助手'),
-      agentFixture('builtin.reviewer', '代码审查员'),
+      agentFixture('builtin.coder', '智能体'),
+      agentFixture('user.reviewer', '代码审查员'),
     ]
     const handlers = {
       'project.list': () => ({ projects }),
@@ -1046,14 +1046,14 @@ describe('NewSession controls', () => {
     expect(await screen.findByRole('button', { name: '工作空间：work' })).toBeTruthy()
 
     // 在 work 里换成代码审查员。
-    await user.click(await screen.findByRole('button', { name: '切换 Agent：编程助手' }))
+    await user.click(await screen.findByRole('button', { name: '切换 Agent：智能体' }))
     await user.click(within(await screen.findByRole('listbox')).getByText('代码审查员'))
     expect(screen.getByRole('button', { name: '切换 Agent：代码审查员' })).toBeTruthy()
 
     // 另一个工作空间仍用默认 Agent。
     await user.click(screen.getByRole('button', { name: '工作空间：work' }))
     await user.click(await screen.findByRole('menuitem', { name: 'side' }))
-    expect(await screen.findByRole('button', { name: '切换 Agent：编程助手' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: '切换 Agent：智能体' })).toBeTruthy()
 
     // 切回 work 时恢复它自己的选择。
     await user.click(screen.getByRole('button', { name: '工作空间：side' }))
@@ -1274,7 +1274,7 @@ describe('NewSession controls', () => {
     const input = (await screen.findByPlaceholderText('有什么可以帮你？')) as HTMLTextAreaElement
     await user.type(input, '/goal{Enter}')
     expect(input.value).toBe('')
-    expect(screen.getByRole('button', { name: '权限模式：询问，目标模式已开启' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '切换 Agent：目标' })).toBeTruthy()
     expect(request).not.toHaveBeenCalledWith('session.create', expect.anything())
   })
 })

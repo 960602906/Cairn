@@ -263,6 +263,29 @@ export function ComposerForm(props: ComposerFormProps) {
         />
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-1">
+        <input
+          ref={fileInput}
+          type="file"
+          multiple
+          className="hidden"
+          tabIndex={-1}
+          aria-hidden
+          onChange={(event) => {
+            const files = Array.from(event.target.files ?? [])
+            event.target.value = ''
+            void addAttachments(files)
+          }}
+        />
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label={t('input.attachment.add')}
+          title={t('input.attachment.add')}
+          onClick={() => fileInput.current?.click()}
+        >
+          <Paperclip />
+        </Button>
         <AgentPicker
           sessionId={sessionId}
           agent={agent}
@@ -270,15 +293,25 @@ export function ComposerForm(props: ComposerFormProps) {
           disabled={active}
           open={agentPickerOpen}
           onOpenChange={setAgentPickerOpen}
+          planMode={planMode}
+          goalMode={goalMode}
+          onSelectMode={(nextMode) => {
+            if (nextMode === 'plan') {
+              setGoalMode(() => false)
+              setPlanMode(() => true)
+            } else if (nextMode === 'goal') {
+              setPlanMode(() => false)
+              setGoalMode(() => true)
+            } else {
+              setPlanMode(() => false)
+              setGoalMode(() => false)
+            }
+          }}
           returnFocus={() => textarea.current?.focus()}
           onManage={onOpenSettings === undefined ? undefined : () => onOpenSettings('agents')}
           onManageTeams={onOpenSettings === undefined ? undefined : () => onOpenSettings('teams')}
         />
         <ModeMenu
-          planMode={planMode}
-          goalMode={goalMode}
-          onTogglePlan={() => setPlanMode((on) => !on)}
-          onToggleGoal={() => setGoalMode((on) => !on)}
           open={modeMenuOpen}
           onOpenChange={setModeMenuOpen}
           returnFocus={() => textarea.current?.focus()}
@@ -299,29 +332,6 @@ export function ComposerForm(props: ComposerFormProps) {
           </p>
         )}
         <div className="ml-auto flex min-w-0 items-center gap-1">
-          <input
-            ref={fileInput}
-            type="file"
-            multiple
-            className="hidden"
-            tabIndex={-1}
-            aria-hidden
-            onChange={(event) => {
-              const files = Array.from(event.target.files ?? [])
-              event.target.value = ''
-              void addAttachments(files)
-            }}
-          />
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={t('input.attachment.add')}
-            title={t('input.attachment.add')}
-            onClick={() => fileInput.current?.click()}
-          >
-            <Paperclip />
-          </Button>
           <ModelPicker
             providers={providers}
             model={model}

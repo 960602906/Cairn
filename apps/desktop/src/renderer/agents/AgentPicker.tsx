@@ -9,26 +9,32 @@
  * 校验一致。会话页的切换会在同一会话里开始一个新运行，对话中出现“已切换到 …”的分隔提示
  * （由事件驱动）；新对话页通过 `onSelect` / `onSelectTeam` 只记录选择，等创建会话时再应用。
  */
-import { Check, ChevronDown, Search, Settings2, UsersRound } from 'lucide-react'
+import { Check, ChevronDown, ListChecks, Search, Settings2, Target, UsersRound } from 'lucide-react'
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { BUILTIN_CODER_ID, canonicalAgentId } from '@cairn/core'
+import { BUILTIN_CODER_ID, BUILTIN_DELEGATION_AGENT_IDS, canonicalAgentId } from '@cairn/core'
 import type {
   AgentDefinitionRef,
   AgentSummary,
   AgentTeamSummary,
   LocalizedText,
 } from '@cairn/protocol'
-import { agentPickerShortcut, isAgentPickerKey } from '../layout/shortcuts.js'
+import { agentPickerShortcut, isAgentPickerKey, planShortcut } from '../layout/shortcuts.js'
 import { useSessionStore } from '../store-context.js'
 import { Kbd, Popover, PopoverContent, PopoverTrigger, cn } from '../ui/index.js'
 import { AgentAvatar } from './AgentAvatar.js'
 import { agentName, localized, matchesLocalizedQuery } from './model.js'
 
-/** 可选的 Agent：已发布、未归档且有可运行的版本。 */
+const DELEGATION_AGENT_ID_SET = new Set<string>(BUILTIN_DELEGATION_AGENT_IDS)
+
+/** 可选的 Agent：已发布、未归档且有可运行的版本（隐藏内置委派子代理）。 */
 export function availableAgents(agents: readonly AgentSummary[]): AgentSummary[] {
   return agents.filter(
-    (agent) => !agent.archived && agent.status === 'published' && agent.version > 0,
+    (agent) =>
+      !DELEGATION_AGENT_ID_SET.has(agent.agentId) &&
+      !agent.archived &&
+      agent.status === 'published' &&
+      agent.version > 0,
   )
 }
 
@@ -67,7 +73,10 @@ export function pickerTeams(teams: readonly AgentTeamSummary[], query: string): 
   return availableTeams(teams).filter((team) => matchesLocalizedQuery(team, team.teamId, query))
 }
 
+export type ComposerWorkMode = 'agent' | 'plan' | 'goal'
+
 type PickerEntry =
+  | { readonly kind: 'mode'; readonly key: string; readonly mode: ComposerWorkMode }
   | { readonly kind: 'team'; readonly key: string; readonly team: AgentTeamSummary }
   | { readonly kind: 'agent'; readonly key: string; readonly agent: AgentSummary }
 
@@ -84,6 +93,9 @@ export function AgentPicker({
   disabled = false,
   open: controlledOpen,
   onOpenChange,
+  planMode = false,
+  goalMode = false,
+  onSelectMode,
   onSelect,
   onSelectTeam,
   onManage,
@@ -101,6 +113,10 @@ export function AgentPicker({
   /** 由 `/agent` 打开；省略时选择器自己管理开关。 */
   readonly open?: boolean | undefined
   readonly onOpenChange?: ((open: boolean) => void) | undefined
+  /** 计划模式与目标模式（与智能体一起合并为 Cursor 风格三选一）。 */
+  readonly planMode?: boolean | undefined
+  readonly goalMode?: boolean | undefined
+  readonly onSelectMode?: ((mode: ComposerWorkMode) => void) | undefined
   /** 新对话页：只把选择交给调用方，等创建会话时再应用。 */
   readonly onSelect?: ((agent: AgentSummary) => void) | undefined
   /** 新对话页选用团队；省略时切换当前会话的团队。 */
@@ -145,16 +161,52 @@ export function AgentPicker({
   // 模板改名后以列表里的最新名称为准；已不可用时退回绑定时的名称。
   const teamLabel =
     team === undefined ? undefined : localized((boundTeam ?? team).name, i18n.language, team.teamId)
-  const label = teamLabel ?? (current ? agentName(current, i18n.language) : currentId)
+  const coderAgent = agents.find((item) => item.agentId === BUILTIN_CODER_ID)
+  const agentLabel =
+    teamLabel ??
+    (current
+      ? agentName(current, i18n.language)
+      : currentId === BUILTIN_CODER_ID
+        ? t('composer.agent.default')
+        : currentId)
+  const activeWorkMode: ComposerWorkMode | undefined =
+    onSelectMode === undefined ? undefined : planMode ? 'plan' : goalMode ? 'goal' : 'agent'
+  const label =
+    activeWorkMode === 'plan'
+      ? t('composer.mode.plan')
+      : activeWorkMode === 'goal'
+        ? t('composer.mode.goal')
+        : agentLabel
   /** 当前 Agent 已归档：菜单里保留一行，标出来但不能再选。 */
   const archivedCurrent = team === undefined && current?.archived === true
   /** 绑定的团队已归档或不再可用：列表里保留一行提示，选择单个 Agent 即可离开。 */
   const unavailableTeam = team !== undefined && teamsLoaded && boundTeam === undefined
   const teamOptions = useMemo(() => pickerTeams(teams, query), [teams, query])
-  const agentOptions = useMemo(() => pickerAgents(agents, recent, query), [agents, recent, query])
-  // 单个 Agent（尤其是内置）放在前面，避免团队模板把 Coder / Explorer 挤到首屏之外。
+  const agentOptions = useMemo(() => {
+    const list = pickerAgents(agents, recent, query)
+    return onSelectMode === undefined
+      ? list
+      : list.filter((item) => item.agentId !== BUILTIN_CODER_ID)
+  }, [agents, recent, query, onSelectMode])
+  const modeOptions = useMemo<readonly ComposerWorkMode[]>(() => {
+    if (onSelectMode === undefined) return []
+    const needle = query.trim().toLowerCase()
+    const all: readonly ComposerWorkMode[] = ['agent', 'plan', 'goal']
+    if (needle === '') return all
+    return all.filter((mode) => {
+      const title =
+        mode === 'agent'
+          ? t('composer.agent.default')
+          : mode === 'plan'
+            ? t('composer.mode.plan')
+            : t('composer.mode.goal')
+      return title.toLowerCase().includes(needle) || mode.includes(needle)
+    })
+  }, [onSelectMode, query, t])
+  // 默认工作模式（智能体 / 计划 / 目标）与单个 Agent 在前，团队模板随后。
   const entries = useMemo<PickerEntry[]>(
     () => [
+      ...modeOptions.map((mode) => ({ kind: 'mode' as const, key: `mode-${mode}`, mode })),
       ...agentOptions.map((item) => ({ kind: 'agent' as const, key: item.agentId, agent: item })),
       ...teamOptions.map((item) => ({
         kind: 'team' as const,
@@ -162,19 +214,24 @@ export function AgentPicker({
         team: item,
       })),
     ],
-    [teamOptions, agentOptions],
+    [modeOptions, teamOptions, agentOptions],
   )
   const selected = entries[Math.min(active, entries.length - 1)]
   const hasTeams = team !== undefined || usableTeams.length > 0
 
   useEffect(() => {
     if (!open) return
-    // 打开时高亮当前使用的 Agent / 团队：直接按 Enter 不会换成列表第一项。
-    const currentIndex = entries.findIndex((entry) =>
-      entry.kind === 'team'
+    // 打开时高亮当前使用的模式 / Agent / 团队：直接按 Enter 不会换成列表第一项。
+    const currentIndex = entries.findIndex((entry) => {
+      if (entry.kind === 'mode') {
+        if (entry.mode === 'plan') return planMode
+        if (entry.mode === 'goal') return goalMode
+        return !planMode && !goalMode && team === undefined && currentId === BUILTIN_CODER_ID
+      }
+      return entry.kind === 'team'
         ? entry.team.teamId === team?.teamId
-        : team === undefined && entry.agent.agentId === currentId,
-    )
+        : team === undefined && !planMode && !goalMode && entry.agent.agentId === currentId
+    })
     setActive(currentIndex === -1 ? 0 : currentIndex)
   }, [open])
 
@@ -221,9 +278,27 @@ export function AgentPicker({
     trigger.current?.focus()
   }
 
+  const chooseMode = (mode: ComposerWorkMode) => {
+    close(true)
+    onSelectMode?.(mode)
+    if (mode === 'agent' && (team !== undefined || currentId !== BUILTIN_CODER_ID)) {
+      if (onSelect !== undefined && coderAgent !== undefined) {
+        onSelect(coderAgent)
+        return
+      }
+      if (sessionId !== undefined) {
+        void setSessionAgent(sessionId, {
+          id: BUILTIN_CODER_ID,
+          version: coderAgent?.version ?? 1,
+        })
+      }
+    }
+  }
+
   const choose = (next: AgentSummary | undefined) => {
     if (next === undefined) return
     close(true)
+    onSelectMode?.('agent')
     // 绑定团队时当前根 Agent 就是主控：再次选它也是明确要离开团队。
     if (next.agentId === currentId && team === undefined) return
     if (onSelect !== undefined) {
@@ -238,6 +313,7 @@ export function AgentPicker({
   const chooseTeam = (next: AgentTeamSummary | undefined) => {
     if (next === undefined) return
     close(true)
+    onSelectMode?.('agent')
     if (onSelectTeam !== undefined) {
       onSelectTeam(next)
       return
@@ -247,7 +323,8 @@ export function AgentPicker({
 
   const chooseEntry = (entry: PickerEntry | undefined) => {
     if (entry === undefined) return
-    if (entry.kind === 'team') chooseTeam(entry.team)
+    if (entry.kind === 'mode') chooseMode(entry.mode)
+    else if (entry.kind === 'team') chooseTeam(entry.team)
     else choose(entry.agent)
   }
 
@@ -290,14 +367,23 @@ export function AgentPicker({
           aria-haspopup="listbox"
           aria-expanded={open}
           aria-label={
-            teamLabel === undefined
+            activeWorkMode === 'plan' || activeWorkMode === 'goal' || teamLabel === undefined
               ? t('composer.agent.label', { name: label })
               : t('composer.team.label', { name: label })
           }
           title={disabled ? t('composer.agent.busy') : label}
-          className="flex h-7 max-w-[190px] items-center gap-1.5 rounded-item px-2 text-note text-fg2 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-45 [&_svg]:size-3.5"
+          className={cn(
+            'flex h-7 max-w-[190px] items-center gap-1.5 rounded-item px-2 text-note outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-45 [&_svg]:size-3.5',
+            activeWorkMode === 'plan' || activeWorkMode === 'goal'
+              ? 'bg-accent-soft text-accent'
+              : 'text-fg2',
+          )}
         >
-          {team !== undefined ? (
+          {activeWorkMode === 'plan' ? (
+            <ListChecks aria-hidden className="size-3.5 shrink-0 text-accent" />
+          ) : activeWorkMode === 'goal' ? (
+            <Target aria-hidden className="size-3.5 shrink-0 text-accent" />
+          ) : team !== undefined ? (
             <span className="flex size-[18px] shrink-0 items-center justify-center rounded-sm bg-accent-soft text-accent">
               <UsersRound aria-hidden className="size-3" />
             </span>
@@ -394,7 +480,7 @@ export function AgentPicker({
               <Check aria-hidden className="size-3.5 shrink-0 text-fg" />
             </li>
           )}
-          {agentOptions.length > 0 && (
+          {(modeOptions.length > 0 || agentOptions.length > 0) && (
             <li role="presentation" className="px-2 pb-0.5 pt-1 text-micro font-medium text-faint">
               {t('composer.agent.section')}
             </li>
@@ -402,6 +488,69 @@ export function AgentPicker({
           {entries.map((entry, index) => {
             const isActive = selected?.key === entry.key
             const activeRow = isActive && 'bg-hover'
+            if (entry.kind === 'mode') {
+              const isCurrent =
+                entry.mode === 'plan'
+                  ? planMode
+                  : entry.mode === 'goal'
+                    ? goalMode
+                    : !planMode && !goalMode && team === undefined && currentId === BUILTIN_CODER_ID
+              const title =
+                entry.mode === 'agent'
+                  ? t('composer.agent.default')
+                  : entry.mode === 'plan'
+                    ? t('composer.mode.plan')
+                    : t('composer.mode.goal')
+              const hint =
+                entry.mode === 'agent'
+                  ? coderAgent
+                    ? localized(coderAgent.description, i18n.language, '')
+                    : ''
+                  : entry.mode === 'plan'
+                    ? t('composer.plan.hint', { shortcut: planShortcut() })
+                    : t('composer.goal.hint')
+              return (
+                <li
+                  key={entry.key}
+                  id={`${listId}-${entry.key}`}
+                  role="option"
+                  data-kind="mode"
+                  data-mode={entry.mode}
+                  aria-selected={isCurrent}
+                  data-active={isActive}
+                  onMouseEnter={() => setActive(index)}
+                  onMouseDown={(event) => {
+                    event.preventDefault()
+                    chooseMode(entry.mode)
+                  }}
+                  className={cn(
+                    'flex cursor-default select-none items-center gap-2 rounded-item px-2 py-1.5',
+                    activeRow,
+                  )}
+                >
+                  {entry.mode === 'plan' ? (
+                    <span className="flex size-5 shrink-0 items-center justify-center rounded-sm bg-accent-soft text-accent">
+                      <ListChecks aria-hidden className="size-3.5" />
+                    </span>
+                  ) : entry.mode === 'goal' ? (
+                    <span className="flex size-5 shrink-0 items-center justify-center rounded-sm bg-accent-soft text-accent">
+                      <Target aria-hidden className="size-3.5" />
+                    </span>
+                  ) : (
+                    <AgentAvatar icon={coderAgent?.icon} color={coderAgent?.color} size={20} />
+                  )}
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-ui text-fg">{title}</span>
+                    {hint !== '' && (
+                      <span className="block truncate text-micro text-faint" title={hint}>
+                        {hint}
+                      </span>
+                    )}
+                  </span>
+                  {isCurrent && <Check aria-hidden className="size-3.5 shrink-0 text-fg" />}
+                </li>
+              )
+            }
             if (entry.kind === 'agent') {
               const option = entry.agent
               const isCurrent = team === undefined && option.agentId === currentId
@@ -465,7 +614,7 @@ export function AgentPicker({
             const coordinator = agents.find((item) => item.agentId === option.coordinator)
             return (
               <Fragment key={entry.key}>
-                {index === agentOptions.length && teamOptions.length > 0 && (
+                {index === modeOptions.length + agentOptions.length && teamOptions.length > 0 && (
                   <li
                     role="presentation"
                     className="mt-1 border-t-hairline border-hair px-2 pb-0.5 pt-1.5 text-micro font-medium text-faint"

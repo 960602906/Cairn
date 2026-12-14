@@ -529,7 +529,7 @@
   "composer.workspace.creating": "正在新建…",
   "composer.agent.title": "选择 Agent",
   "composer.agent.label": "切换 Agent：{{name}}",
-  "composer.agent.default": "编程助手",
+  "composer.agent.default": "智能体",
   "composer.agent.search": "搜索 Agent",
   "composer.agent.empty": "没有可选的 Agent",
   "composer.agent.version": "v{{version}}",

@@ -1,26 +1,14 @@
-/** 权限与计划 / 目标模式的合并菜单。 */
-import {
-  Check,
-  ChevronDown,
-  Eye,
-  ListChecks,
-  ShieldCheck,
-  ShieldOff,
-  Target,
-  X,
-  Zap,
-} from 'lucide-react'
+/** 权限模式菜单。 */
+import { Check, ChevronDown, Eye, ShieldCheck, ShieldOff, Zap } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { PermissionMode } from '@cairn/protocol'
-import { planShortcut } from '../layout/shortcuts.js'
 import { useSessionStore } from '../store-context.js'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../ui/index.js'
 
@@ -39,18 +27,10 @@ const PERMISSION_ICONS = {
 } as const
 
 export function ModeMenu({
-  planMode,
-  goalMode,
-  onTogglePlan,
-  onToggleGoal,
   open,
   onOpenChange,
   returnFocus,
 }: {
-  readonly planMode: boolean
-  readonly goalMode: boolean
-  readonly onTogglePlan: () => void
-  readonly onToggleGoal: () => void
   readonly open?: boolean | undefined
   readonly onOpenChange?: ((open: boolean) => void) | undefined
   readonly returnFocus?: (() => void) | undefined
@@ -77,11 +57,7 @@ export function ModeMenu({
     }, 0)
     return () => window.clearTimeout(timer)
   }, [isOpen])
-  const ariaLabel = planMode
-    ? t('composer.mode.labelWithPlan', { mode: modeLabel })
-    : goalMode
-      ? t('composer.mode.labelWithGoal', { mode: modeLabel })
-      : t('composer.permission.label', { mode: modeLabel })
+  const ariaLabel = t('composer.permission.label', { mode: modeLabel })
   return (
     <div className="flex min-w-0 items-center gap-1">
       <DropdownMenu
@@ -139,53 +115,8 @@ export function ModeMenu({
               </DropdownMenuItem>
             )
           })}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem className="h-auto items-start py-1.5" onSelect={onTogglePlan}>
-            <ListChecks className="mt-0.5" />
-            <span className="flex flex-1 flex-col">
-              <span>{t('composer.plan.toggle')}</span>
-              <span className="text-note text-muted">
-                {t('composer.plan.hint', { shortcut: planShortcut() })}
-              </span>
-            </span>
-            {planMode && <Check className="mt-0.5 text-fg!" />}
-          </DropdownMenuItem>
-          <DropdownMenuItem className="h-auto items-start py-1.5" onSelect={onToggleGoal}>
-            <Target className="mt-0.5" />
-            <span className="flex flex-1 flex-col">
-              <span>{t('composer.goal.toggle')}</span>
-              <span className="text-note text-muted">{t('composer.goal.hint')}</span>
-            </span>
-            {goalMode && <Check className="mt-0.5 text-fg!" />}
-          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      {planMode && (
-        <button
-          type="button"
-          data-testid="composer-clear-plan-mode"
-          aria-label={t('composer.mode.clearPlan')}
-          title={t('composer.mode.clearPlan')}
-          onClick={onTogglePlan}
-          className="inline-flex h-7 items-center gap-1 rounded-item bg-accent-soft px-1.5 text-micro text-accent outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
-        >
-          <span>{t('composer.mode.plan')}</span>
-          <X aria-hidden className="size-3" />
-        </button>
-      )}
-      {goalMode && (
-        <button
-          type="button"
-          data-testid="composer-clear-goal-mode"
-          aria-label={t('composer.mode.clearGoal')}
-          title={t('composer.mode.clearGoal')}
-          onClick={onToggleGoal}
-          className="inline-flex h-7 items-center gap-1 rounded-item bg-accent-soft px-1.5 text-micro text-accent outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
-        >
-          <span>{t('composer.mode.goal')}</span>
-          <X aria-hidden className="size-3" />
-        </button>
-      )}
     </div>
   )
 }

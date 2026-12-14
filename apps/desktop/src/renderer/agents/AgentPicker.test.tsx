@@ -36,16 +36,19 @@ const agent = (agentId: string, name: string, extra: Partial<AgentSummary> = {})
   ...extra,
 })
 
-const coder = agent('builtin.coder', '编程助手', {
+const coder = agent('builtin.coder', '智能体', {
   source: 'builtin',
-  description: { 'zh-CN': '默认的编程助手' },
+  description: { 'zh-CN': '默认的智能体' },
 })
-const explorer = agent('builtin.explorer', '代码探索员', { source: 'builtin' })
-const reviewer = agent('builtin.reviewer', '代码审查员', {
+const explorer = agent('builtin.helper1', '代码探索员', { source: 'builtin' })
+const reviewer = agent('builtin.helper2', '代码审查员', {
   source: 'builtin',
   version: 3,
   description: { 'zh-CN': '审查改动的正确性' },
 })
+const delegationExplorer = agent('builtin.explorer', '内置探索', { source: 'builtin' })
+const delegationReviewer = agent('builtin.reviewer', '内置审查', { source: 'builtin' })
+const delegationTester = agent('builtin.tester', '内置测试', { source: 'builtin' })
 const custom = agent('user.custom', '前端审查员', {
   version: 2,
   description: { 'zh-CN': '检查界面实现' },
@@ -70,10 +73,17 @@ const team = (overrides: Partial<AgentTeamSummary> = {}): AgentTeamSummary => ({
 })
 
 describe('pickerAgents', () => {
-  it('keeps only published, unarchived agents with a version', () => {
-    expect(availableAgents([coder, draft, archived]).map((item) => item.agentId)).toEqual([
-      'builtin.coder',
-    ])
+  it('keeps only published, unarchived agents with a version and hides builtin delegation subagents', () => {
+    expect(
+      availableAgents([
+        coder,
+        draft,
+        archived,
+        delegationExplorer,
+        delegationReviewer,
+        delegationTester,
+      ]).map((item) => item.agentId),
+    ).toEqual(['builtin.coder'])
     expect(pickerAgents([coder, draft, archived], [], '')).toEqual([coder])
   })
 
@@ -81,27 +91,27 @@ describe('pickerAgents', () => {
     const agents = [custom, coder, explorer, reviewer]
     expect(pickerAgents(agents, [], '').map((item) => item.agentId)).toEqual([
       'builtin.coder',
-      'builtin.explorer',
-      'builtin.reviewer',
+      'builtin.helper1',
+      'builtin.helper2',
       'user.custom',
     ])
     expect(
-      pickerAgents(agents, ['builtin.reviewer', 'user.custom', 'builtin.coder'], '').map(
+      pickerAgents(agents, ['builtin.helper2', 'user.custom', 'builtin.coder'], '').map(
         (item) => item.agentId,
       ),
-    ).toEqual(['builtin.reviewer', 'builtin.coder', 'builtin.explorer', 'user.custom'])
+    ).toEqual(['builtin.helper2', 'builtin.coder', 'builtin.helper1', 'user.custom'])
     // 用过的自定义 Agent 仍排在内置之后。
     expect(pickerAgents(agents, ['user.custom'], '').map((item) => item.agentId)).toEqual([
       'builtin.coder',
-      'builtin.explorer',
-      'builtin.reviewer',
+      'builtin.helper1',
+      'builtin.helper2',
       'user.custom',
     ])
     // 最近列表里不存在的 id 不影响其余顺序。
     expect(pickerAgents(agents, ['gone'], '').map((item) => item.agentId)).toEqual([
       'builtin.coder',
-      'builtin.explorer',
-      'builtin.reviewer',
+      'builtin.helper1',
+      'builtin.helper2',
       'user.custom',
     ])
   })
@@ -141,7 +151,7 @@ function setup({
   // `false` 表示模板列表还没读回来（store 里仍是 undefined），与“确实没有模板”区分开。
   teamsLoaded = true,
   recent = [] as string[],
-  // `null` 表示会话还没有运行（主进程 Default 是内置编程助手）。
+  // `null` 表示会话还没有运行（主进程 Default 是内置智能体）。
   current = { id: 'builtin.coder', version: 1 } as { id: string; version: number } | null,
   team = undefined as CurrentTeam | undefined,
   disabled = false,
@@ -188,11 +198,11 @@ const options = () => within(listbox()).getAllByRole('option')
 describe('AgentPicker', () => {
   it('labels the current agent and falls back to the default or the raw id', () => {
     setup()
-    expect(screen.getByRole('button', { name: '切换 Agent：编程助手' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '切换 Agent：智能体' })).toBeTruthy()
     cleanup()
-    // 还没有运行时按主进程默认的内置编程助手显示，并标为当前项。
+    // 还没有运行时按主进程默认的内置智能体显示，并标为当前项。
     setup({ current: null })
-    expect(screen.getByRole('button', { name: '切换 Agent：编程助手' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '切换 Agent：智能体' })).toBeTruthy()
     cleanup()
     setup({ current: { id: 'user.gone', version: 1 } })
     expect(screen.getByRole('button', { name: '切换 Agent：user.gone' })).toBeTruthy()
@@ -205,7 +215,7 @@ describe('AgentPicker', () => {
   })
 
   it('highlights the current agent when opened so Enter does not switch', async () => {
-    const { request, trigger } = setup({ current: { id: 'builtin.reviewer', version: 3 } })
+    const { request, trigger } = setup({ current: { id: 'builtin.helper2', version: 3 } })
     await userEvent.click(trigger())
     expect(
       options().find((item) => item.getAttribute('data-active') === 'true')?.textContent,
@@ -243,14 +253,14 @@ describe('AgentPicker', () => {
     const { trigger } = setup()
     await userEvent.click(trigger())
     expect(options().map((item) => item.textContent)).toEqual([
-      expect.stringContaining('编程助手'),
+      expect.stringContaining('智能体'),
       expect.stringContaining('代码探索员'),
       expect.stringContaining('代码审查员'),
     ])
     expect(options()[0]!.getAttribute('aria-selected')).toBe('true')
     expect(options()[2]!.getAttribute('aria-selected')).toBe('false')
     // 内置 Agent 不显示版本号；用户 Agent 有描述时带出版本。
-    expect(within(listbox()).getByText('默认的编程助手')).toBeTruthy()
+    expect(within(listbox()).getByText('默认的智能体')).toBeTruthy()
     expect(within(listbox()).getByText('审查改动的正确性')).toBeTruthy()
     expect(within(listbox()).queryByText(/· v\d+/)).toBeNull()
     expect(within(listbox()).getAllByText('内置').length).toBeGreaterThanOrEqual(3)
@@ -263,16 +273,16 @@ describe('AgentPicker', () => {
     await userEvent.click(within(listbox()).getByText('代码审查员'))
     expect(request).toHaveBeenCalledWith('session.setAgent', {
       sessionId: 's1',
-      agent: { id: 'builtin.reviewer', version: 3 },
+      agent: { id: 'builtin.helper2', version: 3 },
     })
-    await waitFor(() => expect(store.getState().recentAgents).toEqual(['builtin.reviewer']))
+    await waitFor(() => expect(store.getState().recentAgents).toEqual(['builtin.helper2']))
     expect(screen.queryByRole('listbox')).toBeNull()
   })
 
   it('does nothing when the current agent is chosen again', async () => {
     const { request, trigger } = setup()
     await userEvent.click(trigger())
-    await userEvent.click(within(listbox()).getByText('编程助手'))
+    await userEvent.click(within(listbox()).getByText('智能体'))
     expect(request).not.toHaveBeenCalledWith('session.setAgent', expect.anything())
   })
 
@@ -298,7 +308,7 @@ describe('AgentPicker', () => {
     await userEvent.type(search, '{ArrowDown}{Enter}')
     expect(request).toHaveBeenCalledWith('session.setAgent', {
       sessionId: 's1',
-      agent: { id: 'builtin.explorer', version: 1 },
+      agent: { id: 'builtin.helper1', version: 1 },
     })
     expect(document.activeElement).toBe(trigger())
   })
@@ -436,7 +446,7 @@ describe('AgentPicker', () => {
     const { request, trigger } = setup({ onSelect })
     await userEvent.click(trigger())
     await userEvent.click(within(listbox()).getByText('代码审查员'))
-    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ agentId: 'builtin.reviewer' }))
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ agentId: 'builtin.helper2' }))
     expect(request).not.toHaveBeenCalledWith('session.setAgent', expect.anything())
   })
 
@@ -504,14 +514,14 @@ describe('AgentPicker', () => {
     await userEvent.click(trigger())
     const box = await screen.findByRole('listbox', { name: '选择 Agent 或团队' })
     const rows = within(box).getAllByRole('option')
-    expect(rows[0]!.textContent).toContain('编程助手')
+    expect(rows[0]!.textContent).toContain('智能体')
     expect(rows[0]!.textContent).toContain('内置')
     // 绑定团队时当前根 Agent 是主控，不把它标成当前选择。
     expect(rows[0]!.getAttribute('aria-selected')).toBe('false')
     const teamRow = rows.find((row) => row.textContent?.includes('日常协作'))
     expect(teamRow).toBeTruthy()
     expect(teamRow!.textContent).toContain('2 名成员')
-    expect(teamRow!.textContent).toContain('主控 编程助手')
+    expect(teamRow!.textContent).toContain('主控 智能体')
     expect(teamRow!.getAttribute('aria-selected')).toBe('true')
     expect(within(box).getByText('团队模板')).toBeTruthy()
     expect(within(box).getByText('单个 Agent')).toBeTruthy()
@@ -537,7 +547,7 @@ describe('AgentPicker', () => {
     // 团队的主控就是当前 Agent：仍然要显式切回单个 Agent，主进程会顺带清除绑定。
     expect(second.request).toHaveBeenCalledWith('session.setAgent', {
       sessionId: 's1',
-      agent: { id: 'builtin.reviewer', version: 3 },
+      agent: { id: 'builtin.helper2', version: 3 },
     })
   })
 

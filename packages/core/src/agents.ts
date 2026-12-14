@@ -108,7 +108,7 @@ export const BUILTIN_CODER: AgentDefinition = {
   version: 1,
   source: 'builtin',
   status: 'published',
-  name: { 'zh-CN': '编程助手', 'en-US': 'Coder' },
+  name: { 'zh-CN': '智能体', 'en-US': 'Agent' },
   description: {
     'zh-CN': '读写代码、执行命令的通用编程助手。',
     'en-US': 'General coding assistant that reads and changes code and runs commands.',
