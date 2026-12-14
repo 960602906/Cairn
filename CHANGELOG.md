@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- 主进程与 Agent 宿主新增崩溃与启动失败兜底（M12-01）：入口提前初始化脱敏日志 `main.log` 并捕获 `uncaughtException` / `unhandledRejection`（重复错误去重）；渲染进程首次崩溃自动重载、短时间二次崩溃或加载失败/超时（15s）显示带重试与打开目录的本地恢复页；本地崩溃转储仅落盘不上传，诊断包列出转储元数据。
+  Added crash and startup-failure fallbacks for the main process and agent host (M12-01): minimal redacted logging initializes before startup, global uncaught/rejection errors are deduplicated, renderer crashes auto-reload once before showing a local recovery page (also shown on load failure or 15s timeout), and local-only crash dumps are listed in diagnostics without uploading.
+- 存储启动新增完整性检查与损坏恢复（M12-03）：打开 SQLite 前运行 `PRAGMA quick_check`；检测到损坏、非数据库文件、schema 过新或迁移失败时不再静默退出，而是将原库隔离为 `.corrupt-*` / `.failed-*` 并提供原生恢复对话框（从最新有效备份恢复、选择备份文件、二次确认后新建空库或退出）；迁移备份按最近 3 份 / 30 天保留，诊断包 `storage.json` 记录校验与备份状态。
+  Added startup SQLite integrity checks and recovery (M12-03): `PRAGMA quick_check` runs before opening; corrupted files, `SQLITE_NOTADB`, newer schemas, or migration failures are quarantined as `.corrupt-*` / `.failed-*` instead of silently exiting, with a native recovery dialog to restore a validated backup, pick a backup file, reset after confirmation, or quit. Migration backups retain the latest 3 copies within 30 days and are reported in diagnostics.
+
 ### Fixed
 
 - 对话导航条的悬浮预览现在只显示用户消息，宽度随内容自适应；点击刻度后移出、或指针离开刻度轨道时会正常收起，不再粘住。没有用户消息的续跑、定时任务轮次不再生成刻度。

@@ -5,11 +5,11 @@
  * 因此不会创建窗口，也不会打开 SQLite 数据库。启动模块在锁内动态导入，避免模块级副作用先于锁执行。
  */
 import { homedir } from 'node:os'
-import { redact } from '@cairn/core'
-import { app } from 'electron'
+import { app, crashReporter, dialog } from 'electron'
 import { resolveAppPaths } from './app-paths.js'
 import { appUserModelId } from './app-identity.js'
 import { configureElectronRuntime, readHardwareAcceleration } from './electron-runtime.js'
+import { createFatalHandler, installGlobalErrorHandlers } from './fatal-handler.js'
 import { ensureLoginShellPath } from './login-shell-path.js'
 import { configureStartupTrace, mark, shouldTraceStartup } from './startup-trace.js'
 
@@ -39,18 +39,33 @@ app.setPath('userData', paths.root)
 app.setPath('sessionData', paths.session)
 app.setAppUserModelId(appUserModelId(app.isPackaged))
 
+// M12-01：本地崩溃转储仅落盘，绝不上传。
+try {
+  crashReporter.start({ uploadToServer: false })
+} catch {
+  // 部分无桌面或测试环境不支持 crashpad，不阻塞主进程启动
+}
+
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   mark('lock_acquired')
+  const fatalHandler = createFatalHandler({
+    logsDir: paths.logs,
+    dataDir: paths.root,
+    homeDir: homedir(),
+    showErrorBox: (title, content) => dialog.showErrorBox(title, content),
+    exit: (code) => app.exit(code),
+  })
+  installGlobalErrorHandlers(fatalHandler)
+
   const startup = import('./startup.js')
   void startup.then(
     () => mark('startup_import_done'),
     () => undefined,
   )
   startup.catch((error: unknown) => {
-    console.error('[cairn]', redact(error, { homeDirs: [homedir()], secrets: [] }))
-    app.quit()
+    fatalHandler.handleFatal({ code: 'CAIRN_STARTUP_FAILED', stage: 'startup_import', error })
   })
   app.on('second-instance', () => {
     void startup.then((module) => module.focusPrimaryWindow()).catch(() => {})

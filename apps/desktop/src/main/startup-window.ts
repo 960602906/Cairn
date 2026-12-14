@@ -6,6 +6,7 @@
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, screen } from 'electron'
 import { shouldConfirmClose } from './close-guard.js'
+import { writeFallbackHtml } from './fallback-page.js'
 import { mainT } from './main-i18n.js'
 import type { createQuitGuard } from './quit-guard.js'
 import type { createActivityService } from './services/activity-service.js'
@@ -29,8 +30,14 @@ export interface StartupWindowContext {
   readonly reportError: (error: unknown) => void
   readonly navigationPolicy: NavigationPolicy
   readonly rendererFile: string
+  readonly fallbackFile?: string | undefined
+  readonly logsDir?: string | undefined
+  readonly dataDir?: string | undefined
   readonly devServerUrl: string | undefined
 }
+
+const LOAD_TIMEOUT_MS = 15_000
+const RENDERER_CRASH_WINDOW_MS = 60_000
 
 export function createStartupWindow(ctx: StartupWindowContext) {
   const {
@@ -42,8 +49,47 @@ export function createStartupWindow(ctx: StartupWindowContext) {
     reportError,
     navigationPolicy,
     rendererFile,
+    fallbackFile,
+    logsDir = '',
+    dataDir = '',
     devServerUrl,
   } = ctx
+
+  function loadAppContent(target: BrowserWindow): void {
+    if (devServerUrl) void target.loadURL(devServerUrl)
+    else void target.loadFile(rendererFile)
+  }
+
+  function showFallbackPage(target: BrowserWindow, code: string, reason: string): void {
+    if (target.isDestroyed() || !fallbackFile) return
+    const locale = settings.get().locale
+    try {
+      writeFallbackHtml(fallbackFile, {
+        code,
+        reason,
+        logsDir,
+        dataDir,
+        title: mainT(locale, 'fallback.title'),
+        heading: mainT(locale, 'fallback.heading'),
+        description: mainT(locale, 'fallback.description'),
+        retryLabel: mainT(locale, 'fallback.retry'),
+        openLogsLabel: mainT(locale, 'fallback.openLogs'),
+        openDataLabel: mainT(locale, 'fallback.openData'),
+        copyLabel: mainT(locale, 'fallback.copy'),
+        copiedLabel: mainT(locale, 'fallback.copied'),
+        noUploadNote: mainT(locale, 'fallback.noUpload'),
+      })
+      void target.loadFile(fallbackFile)
+    } catch (error) {
+      reportError(error)
+    }
+    if (!target.isVisible()) target.show()
+  }
+
+  function reloadPrimaryWindow(): void {
+    const target = BrowserWindow.getAllWindows()[0]
+    if (target && !target.isDestroyed()) loadAppContent(target)
+  }
 
   /** 第二实例启动时聚焦已有窗口（M5-01）；还没有窗口时什么也不做。 */
   function focusPrimaryWindow(): void {
@@ -200,8 +246,75 @@ export function createStartupWindow(ctx: StartupWindowContext) {
       window.webContents.send(WINDOW_CONTROLS_CHANNEL.maximizedChanged, false)
     })
     window.once('ready-to-show', () => window.show())
-    if (devServerUrl) void window.loadURL(devServerUrl)
-    else void window.loadFile(rendererFile)
+
+    // M12-01：渲染进程崩溃恢复（首次自动重载，短时间二次崩溃显示兜底页）、加载失败与 15 秒超时兜底。
+    let lastCrashAt = 0
+    let showingFallback = false
+    let loadTimer: ReturnType<typeof setTimeout> | undefined
+    const clearLoadTimer = () => {
+      if (loadTimer !== undefined) {
+        clearTimeout(loadTimer)
+        loadTimer = undefined
+      }
+    }
+    const armLoadTimer = () => {
+      clearLoadTimer()
+      loadTimer = setTimeout(() => {
+        if (window.isDestroyed() || showingFallback) return
+        showingFallback = true
+        reportError(new Error(`Renderer load timed out after ${LOAD_TIMEOUT_MS}ms`))
+        showFallbackPage(window, 'CAIRN_RENDERER_LOAD_TIMEOUT', 'Window load timed out (15s)')
+      }, LOAD_TIMEOUT_MS)
+    }
+
+    window.webContents.on('did-finish-load', () => {
+      clearLoadTimer()
+      if (showingFallback && !window.webContents.getURL().endsWith('fallback.html')) {
+        showingFallback = false
+      }
+    })
+    window.webContents.on(
+      'did-fail-load',
+      (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+        if (!isMainFrame || errorCode === -3) return
+        clearLoadTimer()
+        if (showingFallback) return
+        showingFallback = true
+        reportError(
+          new Error(`Renderer did-fail-load (${errorCode}): ${errorDescription} [${validatedURL}]`),
+        )
+        showFallbackPage(
+          window,
+          `CAIRN_LOAD_FAILED_${errorCode}`,
+          errorDescription || 'Failed to load UI',
+        )
+      },
+    )
+    window.webContents.on('render-process-gone', (_event, details) => {
+      if (details.reason === 'clean-exit') return
+      clearLoadTimer()
+      const now = Date.now()
+      reportError(
+        new Error(`Renderer process gone: ${details.reason} (exitCode=${details.exitCode})`),
+      )
+      if (now - lastCrashAt > RENDERER_CRASH_WINDOW_MS) {
+        lastCrashAt = now
+        showingFallback = false
+        armLoadTimer()
+        window.webContents.reload()
+        return
+      }
+      showingFallback = true
+      showFallbackPage(
+        window,
+        'CAIRN_RENDERER_CRASHED',
+        `${details.reason} (exitCode=${details.exitCode})`,
+      )
+    })
+    window.once('closed', clearLoadTimer)
+
+    armLoadTimer()
+    loadAppContent(window)
     return window
   }
 
@@ -224,9 +337,24 @@ export function createStartupWindow(ctx: StartupWindowContext) {
     }
   }
 
+  app.on('child-process-gone', (_event, details) => {
+    if (details.reason === 'clean-exit') return
+    reportError(
+      new Error(
+        `Child process gone (${details.type}${details.name ? `:${details.name}` : ''}): ${details.reason} (exitCode=${details.exitCode})`,
+      ),
+    )
+  })
+
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit()
   })
 
-  return { focusPrimaryWindow, createWindow, markRendererReady, openActivitySessionWhenReady }
+  return {
+    focusPrimaryWindow,
+    createWindow,
+    markRendererReady,
+    openActivitySessionWhenReady,
+    reloadPrimaryWindow,
+  }
 }

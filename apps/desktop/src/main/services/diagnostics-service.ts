@@ -19,6 +19,23 @@ export interface DiagnosticsStorageStats {
   readonly databaseBytes?: number
   readonly schemaVersion: number
   readonly migrations: readonly { readonly version: number; readonly name: string }[]
+  readonly quickCheck?: string
+  readonly migrationBackups?: readonly {
+    readonly path: string
+    readonly sizeBytes: number
+    readonly valid: boolean
+  }[]
+  readonly updateBackups?: readonly {
+    readonly path: string
+    readonly createdAt: number
+    readonly valid: boolean
+  }[]
+}
+
+export interface DiagnosticsCrashDump {
+  readonly name: string
+  readonly sizeBytes: number
+  readonly mtimeMs: number
 }
 
 export interface DiagnosticsServiceOptions {
@@ -36,6 +53,7 @@ export interface DiagnosticsServiceOptions {
   readonly osVersion: string
   readonly chromiumVersion: string
   readonly hardwareAcceleration: boolean
+  readonly crashDumps?: () => readonly DiagnosticsCrashDump[]
   readonly showSaveDialog: (defaultName: string) => Promise<string | undefined>
   readonly writeFile: (path: string, data: Uint8Array) => void
   readonly revealPath: (path: string) => void
@@ -131,6 +149,7 @@ export function createDiagnosticsService(options: DiagnosticsServiceOptions): Di
     osVersion: options.osVersion,
     locale: options.getSettings().locale,
     hardwareAcceleration: options.hardwareAcceleration,
+    ...(options.crashDumps ? { crashDumps: options.crashDumps() } : {}),
     ...(info.git === undefined ? {} : { git: info.git }),
   })
 

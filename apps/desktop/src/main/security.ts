@@ -70,6 +70,8 @@ export interface NavigationPolicy {
   readonly rendererUrl: string
   /** 开发模式的 Vite 开发服务器地址。 */
   readonly devServerUrl?: string | undefined
+  /** 渲染进程加载失败 / 崩溃兜底页的本地 `file:` URL（M12-01）。 */
+  readonly fallbackUrl?: string | undefined
 }
 
 function parse(url: string): URL | undefined {
@@ -122,7 +124,14 @@ export function isAppUrl(url: string, policy: NavigationPolicy): boolean {
     const dev = parse(policy.devServerUrl)
     if (dev && target.origin === dev.origin && target.protocol.startsWith('http')) return true
   }
-  const renderer = parse(policy.rendererUrl)
+  if (policy.fallbackUrl !== undefined && isMatchingFileUrl(target, policy.fallbackUrl)) {
+    return true
+  }
+  return isMatchingFileUrl(target, policy.rendererUrl)
+}
+
+function isMatchingFileUrl(target: URL, candidateUrl: string): boolean {
+  const renderer = parse(candidateUrl)
   if (renderer === undefined || target.protocol !== 'file:' || renderer.protocol !== 'file:') {
     return false
   }

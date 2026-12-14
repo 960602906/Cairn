@@ -6,7 +6,8 @@
  * 只有主进程使用。
  */
 import Database from 'better-sqlite3'
-import { type Storage, type StorageOptions } from '../types.js'
+import { StorageError, StorageErrorCode, type Storage, type StorageOptions } from '../types.js'
+import { checkSqliteIntegrity } from './integrity.js'
 import { migrateDatabase, type MigrateResult, type Migration } from './migrate.js'
 import { MIGRATIONS } from './migrations/index.js'
 import { createAgentsStores } from './repositories/agents.js'
@@ -41,6 +42,14 @@ export interface SqliteStorage extends Storage {
 
 export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage {
   const now = options.now ?? Date.now
+  const integrity = checkSqliteIntegrity(options.file)
+  if (!integrity.ok) {
+    throw new StorageError(StorageErrorCode.DatabaseCorrupt, {
+      file: options.file,
+      reason: integrity.reason,
+      detail: integrity.detail,
+    })
+  }
   const migration = migrateDatabase({
     file: options.file,
     migrations: options.migrations ?? MIGRATIONS,

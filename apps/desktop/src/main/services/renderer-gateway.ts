@@ -100,6 +100,8 @@ export interface RendererGatewayOptions {
   readonly appInfo: AppInfoCommands
   /** 诊断包导出（M11-08）。 */
   readonly diagnostics: DiagnosticsCommands
+  /** 兜底页动作（M12-01）：重试加载、打开日志目录或数据目录。 */
+  readonly onFallbackAction?: ((action: 'retry' | 'openLogs' | 'openData') => void) | undefined
   readonly events: Pick<SessionEventService, 'readAfter' | 'subscribe'>
   /** 会话投影快照（ADR-0064）：省略时退化为从 afterSeq 全量补发。 */
   readonly viewSnapshots?: Pick<SessionViewSnapshotStore, 'get' | 'delete'> | undefined
@@ -331,10 +333,18 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
         if (frame === undefined) frame = later(flush, frameMs)
       }
 
+      const requireService = <T>(service: T | undefined, code: string): T => {
+        if (!service) throw new RpcError(code)
+        return service
+      }
       endpoint.handle('app.info', () => appInfo.info())
       endpoint.handle('app.licenses', () => appInfo.licenses())
       endpoint.handle('app.exportDiagnostics', (params) => diagnostics.exportDiagnostics(params))
       endpoint.handle('app.revealDiagnostics', () => diagnostics.revealDiagnostics())
+      endpoint.handle('app.fallbackAction', (params) => {
+        options.onFallbackAction?.(params.action)
+        return {}
+      })
       endpoint.handle('session.create', (params) => commands.create(params))
       endpoint.handle('session.list', (params) => commands.list(params))
       endpoint.handle('project.list', () => projects.list())
@@ -348,10 +358,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       endpoint.handle('project.clone', (params) => projects.clone(params))
       endpoint.handle('project.update', (params) => projects.update(params))
       endpoint.handle('project.remove', (params) => projects.remove(params))
-      const requireGitLog = () => {
-        if (!options.gitLog) throw new RpcError(GitLogErrorCode.Unavailable)
-        return options.gitLog
-      }
+      const requireGitLog = () => requireService(options.gitLog, GitLogErrorCode.Unavailable)
       endpoint.handle('project.gitLog', (params) => requireGitLog().log(params))
       endpoint.handle('project.gitCommitDetail', (params) => requireGitLog().commitDetail(params))
       endpoint.handle('project.gitFileDiff', (params) => requireGitLog().fileDiff(params))
@@ -368,18 +375,10 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
         mentions ? mentions.search(params) : { entries: [], truncated: false },
       )
       endpoint.handle('fs.exists', (params) => files.exists(params))
-      endpoint.handle('attachment.save', (params) => {
-        if (!attachments) throw new RpcError('attachment.unavailable')
-        return attachments.save(params)
-      })
-      endpoint.handle('attachment.read', (params) => {
-        if (!attachments) throw new RpcError('attachment.unavailable')
-        return attachments.read(params)
-      })
-      const requireArtifacts = () => {
-        if (!options.artifacts) throw new RpcError('artifact.unavailable')
-        return options.artifacts
-      }
+      const requireAttachments = () => requireService(attachments, 'attachment.unavailable')
+      endpoint.handle('attachment.save', (params) => requireAttachments().save(params))
+      endpoint.handle('attachment.read', (params) => requireAttachments().read(params))
+      const requireArtifacts = () => requireService(options.artifacts, 'artifact.unavailable')
       endpoint.handle('artifact.list', (params) => requireArtifacts().list(params))
       endpoint.handle('artifact.read', (params) => requireArtifacts().read(params))
       endpoint.handle('artifact.rename', (params) => requireArtifacts().rename(params))

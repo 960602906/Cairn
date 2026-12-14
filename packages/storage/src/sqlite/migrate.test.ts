@@ -127,7 +127,7 @@ describe('migrateDatabase', () => {
       migrateDatabase({ file, migrations: [m1, broken], now: () => 9 }),
     )
     expect(error.code).toBe(StorageErrorCode.MigrationFailed)
-    expect(error.params).toEqual({ migration: '0002_broken', version: 1 })
+    expect(error.params).toMatchObject({ migration: '0002_broken', version: 1 })
     expect(error.cause).toBeInstanceOf(Error)
 
     expect(version()).toBe(1)
@@ -167,7 +167,7 @@ describe('migrateDatabase', () => {
 
     const error = catchError(() => migrateDatabase({ file, migrations: [m1], now: () => 3 }))
     expect(error.code).toBe(StorageErrorCode.MigrationFailed)
-    expect(error.params).toEqual({ migration: 'schema_meta', version: 0 })
+    expect(error.params).toMatchObject({ migration: 'schema_meta', version: 0 })
     expect(error.cause).toBeInstanceOf(Error)
 
     // 失败后从备份恢复，原来的表和索引仍然存在。

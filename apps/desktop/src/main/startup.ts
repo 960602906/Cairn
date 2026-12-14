@@ -91,8 +91,7 @@ import { createIconService } from './services/icon-service.js'
 import { gitRuntimeInfo } from './services/git-locator.js'
 import { isTracing, mark } from './startup-trace.js'
 import { logRuntimeSnapshot } from './runtime-metrics.js'
-import { createAppDiagnostics } from './app-diagnostics.js'
-import { databaseSize } from './services/diagnostics-service.js'
+import { collectDiagnosticsStorageStats, createAppDiagnostics } from './app-diagnostics.js'
 import {} from './smoke.js'
 
 configureElectronRuntime(process.env, app.commandLine)
@@ -106,6 +105,7 @@ const {
   gitOptions,
   cloneGitEnvironment,
   rendererFile,
+  fallbackFile,
   ripgrepPath,
   linuxSandboxPath,
   devServerUrl,
@@ -611,20 +611,7 @@ const diagnostics = createAppDiagnostics({
   getSettings: () => settings.get(),
   getSandboxStatus: () => sandbox.diagnostics(),
   listMcpServers: () => mcp.list({}),
-  storageStats: () => {
-    const databaseBytes = databaseSize(paths.database)
-    return {
-      sessionCount: storage.sessions.list({
-        includeArchived: true,
-        includeTrial: true,
-        includeAutoFix: true,
-      }).length,
-      eventCount: storage.events.count(),
-      ...(databaseBytes === undefined ? {} : { databaseBytes }),
-      schemaVersion: storage.migration.to,
-      migrations: storage.schemaMigrations(),
-    }
-  },
+  storageStats: () => collectDiagnosticsStorageStats(storage, paths),
   logsDir: paths.logs,
   knownSecrets: () => knownSecrets(),
   hardwareAcceleration:
@@ -632,6 +619,11 @@ const diagnostics = createAppDiagnostics({
 })
 
 const gateway = createStartupGateway({
+  onFallbackAction: (action: 'retry' | 'openLogs' | 'openData') => {
+    if (action === 'retry') startupWindow.reloadPrimaryWindow()
+    else if (action === 'openLogs') void shell.openPath(paths.logs)
+    else void shell.openPath(paths.root)
+  },
   activity,
   agents,
   appInfo,
@@ -696,6 +688,9 @@ const startupWindow = createStartupWindow({
   reportError,
   navigationPolicy,
   rendererFile,
+  fallbackFile,
+  logsDir: paths.logs,
+  dataDir: paths.root,
   devServerUrl,
 })
 const { focusPrimaryWindow, createWindow, markRendererReady, openActivitySessionWhenReady } =

@@ -44,6 +44,8 @@ export const StorageErrorCode = {
   MigrationFailed: 'storage.migration_failed',
   /** 已应用的迁移内容与当前应用不一致（已发布的迁移被改写），拒绝打开（P2-8）。 */
   MigrationMismatch: 'storage.migration_mismatch',
+  /** 数据库文件损坏或非有效 SQLite 文件（M12-03）。 */
+  DatabaseCorrupt: 'storage.database_corrupt',
   /** 记录的内容不一致，不能保存（如权限规则的范围与归属不符）。 */
   InvalidRecord: 'storage.invalid_record',
 } as const
