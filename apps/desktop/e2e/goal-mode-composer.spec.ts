@@ -44,7 +44,8 @@ async function configure(window: Page, baseUrl: string) {
   await window.reload()
 }
 
-const modeButton = (window: Page) => window.getByRole('button', { name: /权限模式：/ })
+const modeButton = (window: Page) => window.getByRole('button', { name: /^切换 Agent：/ })
+const permissionButton = (window: Page) => window.getByRole('button', { name: /权限模式：/ })
 const resumeButton = (window: Page) => window.getByRole('button', { name: '继续目标' })
 
 test('目标模式：菜单与 /goal 切换，发送可验证条件后启动目标', async ({ launch, userData }) => {
@@ -64,18 +65,18 @@ test('目标模式：菜单与 /goal 切换，发送可验证条件后启动目�
 
     // 裸 /goal 只切换目标模式，显示 · 目标，不立刻建目标。
     await sendPrompt(window, '/goal')
-    await expect(modeButton(window)).toHaveAttribute('aria-label', /目标模式已开启/)
+    await expect(modeButton(window)).toHaveAttribute('aria-label', '切换 Agent：目标')
     const input = window.getByLabel('输入消息')
     await expect(input).toHaveAttribute('placeholder', /测试全部通过/)
 
     // 与计划互斥。
     await modeButton(window).click()
-    await window.getByRole('menuitem', { name: /计划模式/ }).click()
-    await expect(modeButton(window)).toHaveAttribute('aria-label', /计划模式已开启/)
-    await expect(modeButton(window)).not.toHaveAttribute('aria-label', /目标模式已开启/)
+    await window.getByRole('option', { name: /^计划/ }).click()
+    await expect(modeButton(window)).toHaveAttribute('aria-label', '切换 Agent：计划')
+    await expect(modeButton(window)).not.toHaveAttribute('aria-label', '切换 Agent：目标')
 
     await modeButton(window).click()
-    await window.getByRole('menuitem', { name: /目标模式/ }).click()
+    await window.getByRole('option', { name: /^目标/ }).click()
     await sendPrompt(window, '帮我把这批测试全部跑绿。')
 
     await expect(window.getByRole('button', { name: '暂停目标' })).toBeVisible({ timeout: 30_000 })
@@ -134,8 +135,8 @@ test('目标模式：活动目标中发送计划轮会暂停，且不自动恢�
 
     // 仅打开菜单切换计划，不应暂停（仍显示暂停按钮 = 仍 active）。
     await modeButton(window).click()
-    await window.getByRole('menuitem', { name: /计划模式/ }).click()
-    await expect(modeButton(window)).toHaveAttribute('aria-label', /计划模式已开启/)
+    await window.getByRole('option', { name: /^计划/ }).click()
+    await expect(modeButton(window)).toHaveAttribute('aria-label', '切换 Agent：计划')
     await expect(window.getByRole('button', { name: '暂停目标' })).toBeVisible()
 
     await sendPrompt(window, '计划一下')
@@ -200,10 +201,10 @@ test('目标模式：等待审批时发送计划会暂停并打断当前轮', as
     await expect(approval).toBeVisible({ timeout: 30_000 })
     await expect(window.getByText('echo awaiting-approval').first()).toBeVisible()
 
-    // 仅切换计划不打断。
-    await modeButton(window).click()
-    await window.getByRole('menuitem', { name: /计划模式/ }).click()
-    await expect(modeButton(window)).toHaveAttribute('aria-label', /计划模式已开启/)
+    // 仅切换计划不打断（运行中 AgentPicker 锁定，用快捷键切换计划模式）。
+    await window.getByLabel('输入消息').focus()
+    await window.keyboard.press(process.platform === 'darwin' ? 'Meta+Shift+P' : 'Control+Shift+P')
+    await expect(modeButton(window)).toHaveAttribute('aria-label', '切换 Agent：计划')
     await expect(window.getByRole('button', { name: '暂停目标' })).toBeVisible()
     await expect(approval).toBeVisible()
 
@@ -228,13 +229,13 @@ test('完全访问在模式菜单里是危险色', async ({ launch, userData }) 
     const { window } = await launch({ theme: 'dark' })
     await configure(window, mock.baseUrl)
     await createSession(window, projectDir(userData), '权限色')
-    await modeButton(window).click()
+    await permissionButton(window).click()
     const item = window.getByRole('menuitem', { name: /完全访问/ })
     await expect(item).toBeVisible()
     await expect(item).toHaveClass(/text-danger/)
     await item.click()
-    await expect(modeButton(window)).toHaveAttribute('aria-label', /完全访问/)
-    await expect(modeButton(window).locator('.text-danger').first()).toBeVisible()
+    await expect(permissionButton(window)).toHaveAttribute('aria-label', /完全访问/)
+    await expect(permissionButton(window).locator('.text-danger').first()).toBeVisible()
   } finally {
     await mock.close()
   }
