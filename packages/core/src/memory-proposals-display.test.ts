@@ -17,6 +17,14 @@ const proposal = (
 })
 
 describe('dedupeMemoryProposals', () => {
+  it('keeps the newer near-duplicate when an older duplicate appears later', () => {
+    const deduped = dedupeMemoryProposals([
+      proposal('m1', '提交信息用中文', 20),
+      proposal('m2', '提交信息用中文。', 10),
+    ])
+    expect(deduped.map((item) => item.memoryId)).toEqual(['m1'])
+  })
+
   it('drops near-duplicate content and keeps the newest proposal', () => {
     const deduped = dedupeMemoryProposals([
       proposal('m1', '提交信息用中文', 10),

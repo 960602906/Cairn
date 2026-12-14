@@ -112,6 +112,17 @@ export function liveOnStepAfterCompletedToolRound(
   return step.startedAt > toolBoundary
 }
 
+/** 上一轮 prose+工具收拢后、本条流式 prose 是否应留在思考区（仍有未收拢工具，或下一步尚未开始）。 */
+function livePostProseToolsStreamPrefersThinking(
+  view: SessionView,
+  live: LiveMessageView,
+): boolean {
+  const turnId = live.turnId
+  const runId = live.runId
+  if (turnHasOpenToolWork(view, turnId, runId)) return true
+  return !liveOnStepAfterCompletedToolRound(view, live)
+}
+
 function lastCompletedToolRequestBoundary(
   view: SessionView,
   turnId: string | undefined,
@@ -128,6 +139,23 @@ function lastCompletedToolRequestBoundary(
       )
       .map((tool) => tool.requestedAt),
   )
+}
+
+/** 末次已收拢工具之后是否出现过仅 prose 的助手步（不含 live 本身）。 */
+/** @internal Exported for branch coverage in unit tests. */
+export function turnHasProseOnlyAssistantAfterLastCompletedToolBoundary(
+  view: SessionView,
+  messages: readonly MessageView[],
+  turnId: string | undefined,
+  runId: string,
+): boolean {
+  const boundary = lastCompletedToolRequestBoundary(view, turnId, runId)
+  if (boundary === 0) return false
+  return assistantsInTurnRun(messages, turnId, runId).some((message) => {
+    if (message.toolCalls.length > 0) return false
+    if (textOf(message.content).trim() === '') return false
+    return message.ts > boundary
+  })
 }
 
 /** 末次已收拢工具之后是否又安排了工具（含 requested/running）。 */
@@ -184,11 +212,9 @@ export function liveStreamingShowsAnswerChannel(
 
   const priorProse = textOf(lastPrior.content).trim()
   if (priorProse === '' && lastPrior.toolCalls.length > 0) {
-    if (turnHasOpenToolWork(view, turnId, live.runId)) return false
-    if (turnHasToolActivityAfterLastCompletedToolBoundary(view, turnId, live.runId)) return false
-    if (!liveOnStepAfterCompletedToolRound(view, live)) return false
     if (!userTurnMayLeadToToolSteps(messages, turnId, run, messages, live.runId)) return true
-    return true
+    if (liveOnStepAfterCompletedToolRound(view, live)) return true
+    return false
   }
   if (!userTurnMayLeadToToolSteps(messages, turnId, run, messages, live.runId)) return true
   return false
@@ -249,20 +275,24 @@ export function classifyStreamingAssistantProse(
       const priorTools = lastPrior.toolCalls.length > 0
       if (priorTools && priorProse !== '') {
         if (userTurnStreamsBodyByUserConstraint(messages, turnId)) return 'answer'
-        if (turnHasToolActivityAfterLastCompletedToolBoundary(view, turnId, runId)) {
-          return 'thinking'
+        if (livePostProseToolsStreamPrefersThinking(view, live)) return 'thinking'
+        if (
+          turnHasProseOnlyAssistantAfterLastCompletedToolBoundary(view, messages, turnId, runId)
+        ) {
+          return 'answer'
         }
-        if (!liveOnStepAfterCompletedToolRound(view, live)) return 'thinking'
-        if (!userTurnMayLeadToToolSteps(messages, turnId, run, messages, runId)) return 'answer'
-        return 'answer'
+        const priorToolAssistants = priorAssistants.filter(
+          (message) => message.toolCalls.length > 0,
+        ).length
+        if (priorToolAssistants >= 2 && liveOnStepAfterCompletedToolRound(view, live)) {
+          return 'answer'
+        }
+        return 'thinking'
       }
       if (priorTools && priorProse === '') {
         if (userTurnStreamsBodyByUserConstraint(messages, turnId)) return 'answer'
-        if (turnHasToolActivityAfterLastCompletedToolBoundary(view, turnId, runId)) {
-          return 'thinking'
-        }
-        if (!liveOnStepAfterCompletedToolRound(view, live)) return 'thinking'
         if (!userTurnMayLeadToToolSteps(messages, turnId, run, messages, runId)) return 'answer'
+        if (!liveOnStepAfterCompletedToolRound(view, live)) return 'thinking'
         return 'answer'
       }
       if (!priorTools && priorProse !== '') {

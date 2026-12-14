@@ -14,6 +14,9 @@ describe('signoffs', () => {
       { name: 'Other', email: 'other@example.invalid' },
     ])
     expect(signoffs('feat: change\n')).toEqual([])
+    expect(signoffs('Signed-off-by: <only@example.invalid>\n')).toEqual([
+      { name: '', email: 'only@example.invalid' },
+    ])
   })
 
   it('requires the signer to match the commit author', () => {
@@ -80,6 +83,17 @@ describe('checkCommits', () => {
     ).toEqual([
       '0123456789ab single line without signoff: missing Signed-off-by: Cairn Dev <dev@example.invalid>',
     ])
+
+    expect(
+      checkCommits([
+        {
+          hash: '0000000000000000',
+          authorName: 'Cairn Dev',
+          authorEmail: 'dev@example.invalid',
+          message: '',
+        },
+      ]),
+    ).toEqual(['000000000000 : missing Signed-off-by: Cairn Dev <dev@example.invalid>'])
   })
 })
 

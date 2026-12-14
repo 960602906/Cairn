@@ -30,6 +30,8 @@ tester.run('no-literal-ui-text', rule, {
     'const a = <Trans i18nKey="welcome" />',
     'const a = <p>{"…"}</p>',
     'const a = <p>{label ?? fallback}</p>',
+    'const a = <input aria-label />',
+    'const a = <><p>{t("nested")}</p></>',
   ],
   invalid: [
     { code: 'const a = <button>保存</button>', errors: [{ messageId: 'text' }] },
@@ -39,6 +41,8 @@ tester.run('no-literal-ui-text', rule, {
     { code: 'const a = <input placeholder="输入消息" />', errors: [{ messageId: 'attribute' }] },
     { code: 'const a = <img alt={"Logo"} />', errors: [{ messageId: 'attribute' }] },
     { code: 'const a = <b title={`Delete`} aria-label="Delete" />', errors: 2 },
+    { code: 'const a = <><p>Save</p></>', errors: [{ messageId: 'text' }] },
+    { code: 'const a = <p>{`Save`}</p>', errors: [{ messageId: 'text' }] },
   ],
 })
 

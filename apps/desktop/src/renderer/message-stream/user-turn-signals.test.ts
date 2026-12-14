@@ -305,6 +305,32 @@ describe('userTurnMayLeadToToolSteps', () => {
     expect(runHadAssistantToolCallsBeforeTurn(hydrated.messages, undefined, 'r1')).toBe(true)
   })
 
+  it('ignores assistant tool calls that belong to the same turn id', () => {
+    const session = view([
+      ...startWithPrompt('fix locales'),
+      ev(5, 'message.assistant.completed', {
+        messageId: 'a0',
+        content: [{ type: 'text', text: 'scanning' }],
+        toolCalls: [{ id: 'tc0', name: 'read_file', input: {} }],
+        model,
+      }),
+    ])
+    expect(runHadAssistantToolCallsBeforeTurn(session.messages, 't1', 'r1')).toBe(false)
+  })
+
+  it('returns false when prior assistants never attached tool calls', () => {
+    const session = view([
+      ...startWithPrompt('hello'),
+      ev(5, 'message.assistant.completed', {
+        messageId: 'a0',
+        content: [{ type: 'text', text: 'hi' }],
+        toolCalls: [],
+        model,
+      }),
+    ])
+    expect(runHadAssistantToolCallsBeforeTurn(session.messages, 't1', 'r1')).toBe(false)
+  })
+
   it('is true when the same run already completed a tool step in an earlier turn', () => {
     const session = view([
       ...startWithPrompt('first'),
@@ -439,6 +465,37 @@ describe('userTurnStreamsBodyByUserConstraint', () => {
 })
 
 describe('userTurnFirstStreamProsePrefersThinking', () => {
+  it('returns false when the agent does not expose model tools', () => {
+    const spy = vi.spyOn(agentToolExposure, 'agentExposesModelToolsForRun').mockReturnValue(false)
+    try {
+      const session = view(startWithPrompt('implement folding'))
+      expect(
+        userTurnFirstStreamProsePrefersThinking(
+          session.messages,
+          't1',
+          session.runs.r1,
+          session.messages,
+          'r1',
+        ),
+      ).toBe(false)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('returns false for ordinary reply-only turns on a tool-capable agent', () => {
+    const session = view(startWithPrompt('summarize this; reply only without using tools'))
+    expect(
+      userTurnFirstStreamProsePrefersThinking(
+        session.messages,
+        't1',
+        session.runs.r1,
+        session.messages,
+        'r1',
+      ),
+    ).toBe(false)
+  })
+
   it('prefers thinking for workspace-backed coding paths and defers to constraints for greetings', () => {
     const coding = view(startWithPrompt('add a collapse button in ConversationNav.tsx'))
     expect(
@@ -506,7 +563,7 @@ describe('userTurnSuggestsToolWork', () => {
 })
 
 describe('userTurnOrdinaryBodyReplyTurn edge cases', () => {
-  it('returns false for plain tool-capable prompts without constraints or workspace cues', () => {
+  it('treats longer CJK UI questions as ordinary body turns without user constraints', () => {
     const session = view(startWithPrompt('这个按钮能不能放到右边'))
     expect(
       userTurnOrdinaryBodyReplyTurn(
@@ -516,7 +573,31 @@ describe('userTurnOrdinaryBodyReplyTurn edge cases', () => {
         session.messages,
         'r1',
       ),
-    ).toBe(false)
+    ).toBe(true)
+  })
+
+  it('treats plain review conversational prompts as ordinary body turns', () => {
+    for (const prompt of [
+      'summarize this change',
+      'what does this project do',
+      'Cairn 是做什么的',
+      '解释一下这段逻辑',
+      '帮我看看这个问题',
+    ]) {
+      const session = view(startWithPrompt(prompt))
+      expect(
+        userTurnOrdinaryBodyReplyTurn(
+          session.messages,
+          't1',
+          session.runs.r1,
+          session.messages,
+          'r1',
+        ),
+      ).toBe(true)
+      expect(
+        userTurnMayLeadToToolSteps(session.messages, 't1', session.runs.r1, session.messages, 'r1'),
+      ).toBe(false)
+    }
   })
 
   it('returns false when only Latin coding verbs are present without workspace cues', () => {
@@ -669,6 +750,15 @@ describe('userTurnHasExplicitInvokeToolCue', () => {
         session.runs.r1 as SessionView['runs'][string],
       ),
     ).toBe(true)
+    expect(
+      userTurnOrdinaryBodyReplyTurn(
+        session.messages,
+        't1',
+        session.runs.r1,
+        session.messages,
+        'r1',
+      ),
+    ).toBe(false)
   })
 
   it('treats @ directory mentions as explicit invoke cues', () => {

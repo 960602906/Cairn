@@ -7,6 +7,7 @@ import {
   liveAssistantParts,
   liveOnStepAfterCompletedToolRound,
   liveStreamingShowsAnswerChannel,
+  turnHasProseOnlyAssistantAfterLastCompletedToolBoundary,
   turnHasToolActivityAfterLastCompletedToolBoundary,
 } from './streaming-prose.js'
 import {
@@ -38,6 +39,79 @@ const completeToolRound = (seq: number, toolCallId = 'tc1'): EventEnvelope[] => 
 ]
 
 describe('streaming-prose', () => {
+  it('promotes first-stream live prose when the run does not expose model tools', () => {
+    const session = view([
+      ev(1, 'session.created', {
+        projectId: 'p1',
+        projectPath: '/w',
+        workspacePath: '/w',
+        title: 'x',
+      }),
+      ev(2, 'run.created', {
+        agent: { id: 'builtin.chat', version: 1 },
+        model,
+        mode: 'interactive',
+        limits,
+      }),
+      ev(3, 'message.user', {
+        messageId: 'u1',
+        content: text('explain what Cairn does'),
+      }),
+      ev(4, 'turn.started', {}),
+    ])
+    const live: LiveMessageView = {
+      messageId: 'a1',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'Cairn is a local agent workbench.',
+      reasoning: '',
+      lastDeltaSeq: 5,
+      startedAt: 5,
+    }
+    const spy = vi.spyOn(agentToolExposure, 'agentExposesModelTools').mockReturnValue(false)
+    try {
+      expect(liveStreamingShowsAnswerChannel(session.messages, live, session)).toBe(true)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('keeps first-stream prose in thinking when a tool was already requested on the turn', () => {
+    const session = view([
+      ev(1, 'session.created', {
+        projectId: 'p1',
+        projectPath: '/w',
+        workspacePath: '/w',
+        title: 'x',
+      }),
+      ev(2, 'run.created', {
+        agent: { id: 'builtin.coder', version: 1 },
+        model,
+        mode: 'interactive',
+        limits,
+      }),
+      ev(3, 'message.user', {
+        messageId: 'u1',
+        content: text('fix locale paths under packages/i18n/locales'),
+      }),
+      ev(4, 'turn.started', {}),
+      evStep(5, 'step.started', { model }),
+      ev(6, 'tool.requested', { toolCallId: 'tc0', name: 'read_file', input: { path: 'a.ts' } }),
+    ])
+    const live: LiveMessageView = {
+      messageId: 'm1',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'Starting the read.',
+      reasoning: '',
+      lastDeltaSeq: 7,
+      startedAt: 7,
+    }
+    expect(classifyStreamingAssistantProse(session.messages, live, session, live.text)).toBe(
+      'thinking',
+    )
+  })
+
   it('keeps mid-turn prose in thinking when tools on the turn started before the live message', () => {
     const session = view([
       ev(1, 'session.created', {
@@ -146,7 +220,6 @@ describe('streaming-prose', () => {
         'st1',
       ),
       evStep(10, 'step.started', { model }, 't1', 'st2'),
-      ev(11, 'tool.requested', { toolCallId: 'tc2', name: 'read_file', input: { path: 'b.ts' } }),
     ])
     const live = {
       messageId: 'a2',
@@ -154,8 +227,8 @@ describe('streaming-prose', () => {
       turnId: 't1',
       text: 'Next I will patch the fallback chain.',
       reasoning: '',
-      lastDeltaSeq: 12,
-      startedAt: 12,
+      lastDeltaSeq: 11,
+      startedAt: 11,
     }
     expect(classifyStreamingAssistantProse(session.messages, live, session, live.text)).toBe(
       'thinking',
@@ -164,7 +237,7 @@ describe('streaming-prose', () => {
     expect(liveAssistantParts(live, session.messages, session).answerText).toBe('')
   })
 
-  it('streams prose-plus-tools finals in the body after one completed tool step and step.started', () => {
+  it('streams prose-plus-tools finals in the body after interim planning and the next step.started', () => {
     const session = view([
       ev(1, 'session.created', {
         projectId: 'p1',
@@ -201,6 +274,14 @@ describe('streaming-prose', () => {
         'st1',
       ),
       evStep(10, 'step.started', { model }, 't1', 'st2'),
+      ev(11, 'message.assistant.completed', {
+        messageId: 'a1b',
+        content: text('Next I will patch the fallback chain.'),
+        toolCalls: [],
+        model,
+      }),
+      evStep(12, 'step.completed', { model, finishReason: 'stop', durationMs: 1 }, 't1', 'st2'),
+      evStep(13, 'step.started', { model }, 't1', 'st3'),
     ])
     const live = {
       messageId: 'a2',
@@ -208,9 +289,17 @@ describe('streaming-prose', () => {
       turnId: 't1',
       text: 'Locale fallbacks now match the approved chain.',
       reasoning: '',
-      lastDeltaSeq: 11,
-      startedAt: 11,
+      lastDeltaSeq: 14,
+      startedAt: 14,
     }
+    expect(
+      turnHasProseOnlyAssistantAfterLastCompletedToolBoundary(
+        session,
+        session.messages,
+        't1',
+        'r1',
+      ),
+    ).toBe(true)
     expect(classifyStreamingAssistantProse(session.messages, live, session, live.text)).toBe(
       'answer',
     )
@@ -1374,6 +1463,63 @@ describe('streaming-prose', () => {
     expect(parts.answerText).toBe('Body text separate from reasoning.')
   })
 
+  it('promotes live streaming after a prose-only assistant step once tools completed', () => {
+    const session = view([
+      ev(1, 'session.created', {
+        projectId: 'p1',
+        projectPath: '/w',
+        workspacePath: '/w',
+        title: 'x',
+      }),
+      ev(2, 'run.created', {
+        agent: { id: 'builtin.coder', version: 1 },
+        model,
+        mode: 'interactive',
+        limits,
+      }),
+      ev(3, 'message.user', {
+        messageId: 'u1',
+        content: text('fix locale paths under packages/i18n/locales'),
+      }),
+      ev(4, 'turn.started', {}),
+      evStep(5, 'step.started', { model }),
+      ev(6, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: text('Reading locales.'),
+        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
+        model,
+      }),
+      ...completeToolRound(7),
+      evStep(
+        9,
+        'step.completed',
+        { model, finishReason: 'tool_calls', durationMs: 1 },
+        't1',
+        'st1',
+      ),
+      evStep(10, 'step.started', { model }, 't1', 'st2'),
+      ev(11, 'message.assistant.completed', {
+        messageId: 'a2',
+        content: text('Locales are under packages/i18n.'),
+        toolCalls: [],
+        model,
+      }),
+    ])
+    const live: LiveMessageView = {
+      messageId: 'a3',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'Done adjusting fallbacks.',
+      reasoning: '',
+      lastDeltaSeq: 12,
+      startedAt: 12,
+    }
+    expect(classifyStreamingAssistantProse(session.messages, live, session, live.text)).toBe(
+      'answer',
+    )
+    expect(liveStreamingShowsAnswerChannel(session.messages, live, session)).toBe(false)
+  })
+
   it('streams tool-only post-tool prose in the body when the user turn forbids tools', () => {
     const session = view([
       ev(1, 'session.created', {
@@ -1700,7 +1846,7 @@ describe('streaming-prose', () => {
     }
     expect(liveStreamingShowsAnswerChannel(session.messages, live, session)).toBe(false)
     expect(classifyStreamingAssistantProse(session.messages, live, session, live.text)).toBe(
-      'answer',
+      'thinking',
     )
   })
 

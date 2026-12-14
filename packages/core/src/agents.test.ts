@@ -643,6 +643,42 @@ describe('agent tool inputs', () => {
     expect(updated.pathPolicy).toEqual({})
   })
 
+  it('merges optional skill deny and pinned lists from a patch', () => {
+    const base = toolBaseFields()
+    const updated = applyAgentUpdate(base, {
+      agentId: 'user.reviewer',
+      skills: { allow: ['tdd'], deny: ['legacy'], pinned: ['tdd'] },
+    })
+    expect(updated.skills).toEqual({ allow: ['tdd'], deny: ['legacy'], pinned: ['tdd'] })
+  })
+
+  it('allows skill patches that only replace the allow list', () => {
+    const base = toolBaseFields()
+    const updated = applyAgentUpdate(base, {
+      agentId: 'user.reviewer',
+      skills: { allow: ['review'] },
+    })
+    expect(updated.skills).toEqual({ allow: ['review'] })
+  })
+
+  it('merges tool deny lists from a patch', () => {
+    const base = toolBaseFields()
+    const updated = applyAgentUpdate(base, {
+      agentId: 'user.reviewer',
+      tools: { allow: ['read'], deny: ['run_command'] },
+    })
+    expect(updated.tools).toEqual({ allow: ['read'], deny: ['run_command'] })
+  })
+
+  it('allows tool patches that only replace the allow list', () => {
+    const base = toolBaseFields()
+    const updated = applyAgentUpdate(base, {
+      agentId: 'user.reviewer',
+      tools: { allow: ['write'] },
+    })
+    expect(updated.tools).toEqual({ allow: ['write'] })
+  })
+
   it('handles empty delegation targets and optional creation fields without deny lists', () => {
     const fields = draftFieldsFromCreation({
       name: { 'en-US': 'A' },
