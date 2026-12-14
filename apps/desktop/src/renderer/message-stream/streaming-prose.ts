@@ -142,7 +142,7 @@ export function liveStreamingShowsAnswerChannel(
     return false
   }
   if (!userTurnMayLeadToToolSteps(messages, turnId, run, messages, live.runId)) return true
-  if (liveOnStepAfterCompletedToolRound(view, live)) return true
+  if (liveOnStepAfterCompletedToolRound(view, live) && priorAssistants.length >= 2) return true
   return false
 }
 
@@ -204,7 +204,6 @@ export function classifyStreamingAssistantProse(
       }
       if (priorTools && priorProse !== '') {
         if (userTurnStreamsBodyByUserConstraint(messages, turnId)) return 'answer'
-        if (liveOnStepAfterCompletedToolRound(view, live)) return 'answer'
         if (priorAssistants.length >= 2) return 'answer'
         return 'thinking'
       }

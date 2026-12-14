@@ -9,6 +9,8 @@ import {
   userTurnMayLeadToToolSteps,
   userTurnOrdinaryBodyReplyTurn,
   userTurnRequestsReplyOnly,
+  userTurnRequestsResponseLanguage,
+  userTurnStreamsBodyByUserConstraint,
   userTurnSuggestsToolWork,
   userTextReferencesWorkspace,
 } from './user-turn-signals.js'
@@ -42,7 +44,7 @@ const startWithPrompt = (prompt: string): EventEnvelope[] => [
 ]
 
 describe('userTurnOrdinaryBodyReplyTurn', () => {
-  it('treats English prompts with this as ordinary when no workspace path is cited', () => {
+  it('treats English summarize prompts as ordinary when no workspace failure cues appear', () => {
     const session = view(startWithPrompt('summarize this change'))
     expect(
       userTurnOrdinaryBodyReplyTurn(
@@ -58,8 +60,12 @@ describe('userTurnOrdinaryBodyReplyTurn', () => {
     ).toBe(false)
   })
 
-  it('treats short English implementation prompts as coding-shaped turns', () => {
-    for (const prompt of ['implement message folding', 'refactor the storage layer']) {
+  it('treats English implementation and parser-fix prompts as coding-shaped turns', () => {
+    for (const prompt of [
+      'implement message folding',
+      'refactor the storage layer',
+      'fix this bug in the parser',
+    ]) {
       const session = view(startWithPrompt(prompt))
       expect(
         userTurnOrdinaryBodyReplyTurn(
@@ -76,8 +82,13 @@ describe('userTurnOrdinaryBodyReplyTurn', () => {
     }
   })
 
-  it('treats mid-length Chinese explanation prompts as ordinary body turns', () => {
-    for (const prompt of ['解释一下这段逻辑', '写一段项目说明', '帮我看看这个问题']) {
+  it('treats Chinese explanation and introduction prompts as ordinary body turns', () => {
+    for (const prompt of [
+      '解释一下这段逻辑',
+      '写一段项目说明',
+      '帮我看看这个问题',
+      '请用中文介绍一下这个项目的整体设计',
+    ]) {
       const session = view(startWithPrompt(prompt))
       expect(
         userTurnOrdinaryBodyReplyTurn(
@@ -91,7 +102,7 @@ describe('userTurnOrdinaryBodyReplyTurn', () => {
     }
   })
 
-  it('treats very short Chinese prompts as coding continuation turns', () => {
+  it('treats very short Chinese continuation commands as coding continuation turns', () => {
     const session = view(startWithPrompt('改下吧'))
     expect(
       userTurnOrdinaryBodyReplyTurn(
@@ -104,8 +115,8 @@ describe('userTurnOrdinaryBodyReplyTurn', () => {
     ).toBe(false)
   })
 
-  it('treats long Chinese feasibility questions with 能不能 as ordinary body turns', () => {
-    const session = view(startWithPrompt('这个按钮能不能放到右边'))
+  it('treats Chinese feasibility questions ending in 吗 as ordinary body turns', () => {
+    const session = view(startWithPrompt('这个按钮可以放到右边吗'))
     expect(
       userTurnOrdinaryBodyReplyTurn(
         session.messages,
@@ -117,7 +128,7 @@ describe('userTurnOrdinaryBodyReplyTurn', () => {
     ).toBe(true)
   })
 
-  it('treats long Chinese task prompts without 能不能 as coding-shaped turns', () => {
+  it('treats long Chinese task prompts with the 把 construction as coding-shaped turns', () => {
     const session = view(startWithPrompt('把对话导航预览精简一下'))
     expect(
       userTurnOrdinaryBodyReplyTurn(
@@ -197,6 +208,26 @@ describe('userTurnOrdinaryBodyReplyTurn', () => {
         'r1',
       ),
     ).toBe(false)
+  })
+})
+
+describe('userTurnRequestsResponseLanguage', () => {
+  it('detects reply-language constraints without treating them as coding work', () => {
+    const session = view(startWithPrompt('请用中文介绍一下这个项目的整体设计'))
+    expect(userTurnRequestsResponseLanguage(session.messages, 't1')).toBe(true)
+    expect(userTurnStreamsBodyByUserConstraint(session.messages, 't1')).toBe(true)
+  })
+
+  it('detects English reply-language instructions as conversational constraints', () => {
+    const session = view(startWithPrompt('Reply in English about the project architecture.'))
+    expect(userTurnRequestsResponseLanguage(session.messages, 't1')).toBe(true)
+  })
+})
+
+describe('userTextReferencesWorkspace', () => {
+  it('treats file-suffix cues without path segments as workspace references', () => {
+    const session = view(startWithPrompt('check auth.ts'))
+    expect(userTextReferencesWorkspace(session.messages, 't1')).toBe(true)
   })
 })
 

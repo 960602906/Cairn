@@ -470,7 +470,9 @@ const CODING_QUESTION_EN = 'how do I fix the failing tests'
 const REVIEW_CODING_IMPLEMENT = 'implement message folding'
 const REVIEW_CODING_REFACTOR = 'refactor the storage layer'
 const REVIEW_CONVERSATIONAL_ZH = '帮我看看这个问题'
-const REVIEW_UI_PLACEMENT_ZH = '这个按钮能不能放到右边'
+const REVIEW_UI_PLACEMENT_ZH = '这个按钮可以放到右边吗'
+const REVIEW_CHINESE_INTRO_PROMPT = '请用中文介绍一下这个项目的整体设计'
+const REVIEW_PARSER_FIX_EN = 'fix this bug in the parser'
 
 const preludeForPlainPrompt = (prompt: string): EventEnvelope[] => [
   ...startWithPrompt(prompt),
@@ -612,17 +614,19 @@ describe('classifyStreamingAssistantProse', () => {
   })
 
   it('streams the English final reply as answer after planning and a completed tool round', () => {
-    const prelude = preludeAfterOneProseToolStepWithSummaryStep(START_PLAIN_CODING_NO_PATH, 5)
+    const prelude = preludeAfterOneProseToolStepWithSummaryStep(START_PLAIN_CODING_NO_PATH, 5, {
+      includeInterimProseAssistant: true,
+    })
     const messages = view(prelude).messages
     const session = view(prelude)
     const live = {
-      messageId: 'a2',
+      messageId: 'a3',
       runId: 'r1',
       turnId: 't1',
       text: 'All checks pass; here is the summary.',
       reasoning: '',
-      lastDeltaSeq: 11,
-      startedAt: 11,
+      lastDeltaSeq: 14,
+      startedAt: 14,
     }
     expect(
       classifyStreamingAssistantProse(
@@ -636,17 +640,19 @@ describe('classifyStreamingAssistantProse', () => {
   })
 
   it('streams the final reply as answer after planning and a completed tool round', () => {
-    const prelude = preludeAfterOneProseToolStepWithSummaryStep(START_SHORT_COMMAND, 5)
+    const prelude = preludeAfterOneProseToolStepWithSummaryStep(START_SHORT_COMMAND, 5, {
+      includeInterimProseAssistant: true,
+    })
     const messages = view(prelude).messages
     const session = view(prelude)
     const live = {
-      messageId: 'a2',
+      messageId: 'a3',
       runId: 'r1',
       turnId: 't1',
       text: '两个问题都已修复。',
       reasoning: '',
-      lastDeltaSeq: 11,
-      startedAt: 11,
+      lastDeltaSeq: 14,
+      startedAt: 14,
     }
     expect(classifyStreamingAssistantProse(messages, live, session, '两个问题都已修复。')).toBe(
       'answer',
@@ -902,6 +908,7 @@ describe('classifyStreamingAssistantProse', () => {
     const codingCases = [
       { prompt: REVIEW_CODING_IMPLEMENT, plan: 'I will inspect the folder layout first.' },
       { prompt: REVIEW_CODING_REFACTOR, plan: 'I will trace the storage module first.' },
+      { prompt: REVIEW_PARSER_FIX_EN, plan: 'I will trace the parser failure first.' },
     ]
     for (const { prompt, plan } of codingCases) {
       const session = view(preludeForPlainPrompt(prompt))
@@ -920,6 +927,10 @@ describe('classifyStreamingAssistantProse', () => {
     const conversationalCases = [
       { prompt: REVIEW_CONVERSATIONAL_ZH, reply: '我先从日志里定位异常来源。' },
       { prompt: REVIEW_UI_PLACEMENT_ZH, reply: '可以，把按钮移到标题栏右侧更顺手。' },
+      {
+        prompt: REVIEW_CHINESE_INTRO_PROMPT,
+        reply: '这个项目负责在桌面端展示编码 Agent 的会话与工具活动。',
+      },
     ]
     for (const { prompt, reply } of conversationalCases) {
       const session = view(preludeForPlainPrompt(prompt))
@@ -970,17 +981,19 @@ describe('classifyStreamingAssistantProse', () => {
   })
 
   it('streams the final reply in the body after a single prose-and-tools step on a coding turn', () => {
-    const prelude = preludeAfterOneProseToolStepWithSummaryStep(START_PLAIN_CODING_NO_PATH, 5)
+    const prelude = preludeAfterOneProseToolStepWithSummaryStep(START_PLAIN_CODING_NO_PATH, 5, {
+      includeInterimProseAssistant: true,
+    })
     const messages = view(prelude).messages
     const session = view(prelude)
     const live = {
-      messageId: 'a2',
+      messageId: 'a3',
       runId: 'r1',
       turnId: 't1',
       text: 'Locale fallbacks now match the approved chain.',
       reasoning: '',
-      lastDeltaSeq: 11,
-      startedAt: 11,
+      lastDeltaSeq: 14,
+      startedAt: 14,
     }
     expect(userTurnSignalsOngoingToolChain(messages, 't1', session.runs.r1)).toBe(false)
     expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('answer')
@@ -988,17 +1001,19 @@ describe('classifyStreamingAssistantProse', () => {
   })
 
   it('streams the final reply in the body after one prose-and-tools step when the user turn cites paths', () => {
-    const prelude = preludeAfterOneProseToolStepWithSummaryStep(START_PLAIN_CODING, 5)
+    const prelude = preludeAfterOneProseToolStepWithSummaryStep(START_PLAIN_CODING, 5, {
+      includeInterimProseAssistant: true,
+    })
     const messages = view(prelude).messages
     const session = view(prelude)
     const live = {
-      messageId: 'a2',
+      messageId: 'a3',
       runId: 'r1',
       turnId: 't1',
       text: '改动已应用到 packages/i18n/locales。',
       reasoning: '',
-      lastDeltaSeq: 11,
-      startedAt: 11,
+      lastDeltaSeq: 14,
+      startedAt: 14,
     }
     expect(classifyStreamingAssistantProse(messages, live, session, live.text)).toBe('answer')
     expect(liveAssistantParts(live, messages, session).answerText).toBe(live.text)
@@ -1587,16 +1602,18 @@ describe('classifyStreamingAssistantProse', () => {
   })
 
   it('promotes streaming finals through liveAssistantParts after one prose-and-tools step', () => {
-    const prelude = preludeAfterOneProseToolStepWithSummaryStep(START_PLAIN_CODING, 5)
+    const prelude = preludeAfterOneProseToolStepWithSummaryStep(START_PLAIN_CODING, 5, {
+      includeInterimProseAssistant: true,
+    })
     const session = view(prelude)
     const live = {
-      messageId: 'a2',
+      messageId: 'a3',
       runId: 'r1',
       turnId: 't1',
       text: 'Final wording after interim planning.',
       reasoning: '',
-      lastDeltaSeq: 11,
-      startedAt: 11,
+      lastDeltaSeq: 14,
+      startedAt: 14,
     }
     expect(liveStreamingShowsAnswerChannel(session.messages, live, session)).toBe(true)
     expect(liveAssistantParts(live, session.messages, session).answerText).toBe(live.text)

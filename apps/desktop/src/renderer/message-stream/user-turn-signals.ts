@@ -40,6 +40,20 @@ export function userTurnRequestsVerbatimEcho(
   return /请原样回复|原样回复这句话|repeat (?:it )?verbatim|echo back/i.test(raw)
 }
 
+/** 用户指定回复语言（读指令约束形态，不是分类助手语言）。 */
+export function userTurnRequestsResponseLanguage(
+  messages: readonly MessageView[],
+  turnId: string | undefined,
+): boolean {
+  const user = latestUserMessageInTurn(messages, turnId)
+  if (user === undefined) return false
+  const raw = textOf(user.content)
+  return (
+    /请用(?:中文|汉语|简体|繁体|英文|英语)/u.test(raw) ||
+    /(?:reply|answer|respond) in (?:english|chinese|mandarin)/i.test(raw)
+  )
+}
+
 export function userTurnStreamsBodyByUserConstraint(
   messages: readonly MessageView[],
   turnId: string | undefined,
@@ -47,6 +61,7 @@ export function userTurnStreamsBodyByUserConstraint(
   return (
     userTurnRequestsReplyOnly(messages, turnId) ||
     userTurnRequestsVerbatimEcho(messages, turnId) ||
+    userTurnRequestsResponseLanguage(messages, turnId) ||
     userTurnIsCasualOpener(messages, turnId)
   )
 }
@@ -116,6 +131,14 @@ export function runHadAssistantToolCallsBeforeTurn(
   })
 }
 
+function userPlainChineseLooksLikeWorkspaceMutation(raw: string): boolean {
+  return /^把/u.test(raw.trim())
+}
+
+function userPlainEnglishMentionsWorkspaceFailureWork(raw: string): boolean {
+  return /\b(?:test|tests|fail|failing|fix|debug|error|bug|implement|refactor|parser)\b/i.test(raw)
+}
+
 /**
  * 首条 content prose 是否应归入思考区：本轮用户侧是否有 @ / 路径 / 显式委派等会启动工具链的结构线索，
  * 或同 run 更早的轮次已经调用过工具（续接编码）。不含 Agent 是否暴露工具，也不读用户自然语言措辞。
@@ -150,17 +173,9 @@ export function userTurnFirstStreamProsePrefersThinking(
   return userTurnMayLeadToToolSteps(messages, turnId, run, allMessages, runId)
 }
 
-function userPlainTextLength(raw: string): number {
-  return raw.replace(/\s/g, '').length
-}
-
-function userPlainEnglishLooksInformational(raw: string): boolean {
-  return /\bthis\b/i.test(raw)
-}
-
 /**
  * 普通说明/介绍类键入：无 @ / 路径 / 续接工具链，且不属于 fresh tool-capable 步骤上的编码接活。
- * 不读助手语言、问句语气词或编码/失败词表；仅用长度、this/路径/字母混入等结构信号。
+ * 读用户消息形态（问句收束、说明/改写句式、失败排查英文词），不用长度或 this 词表。
  */
 export function userTurnOrdinaryBodyReplyTurn(
   messages: readonly MessageView[],
@@ -177,17 +192,16 @@ export function userTurnOrdinaryBodyReplyTurn(
   if (user === undefined) return false
   const raw = textOf(user.content).trim()
   if (raw === '') return false
-  const hasLatin = /[A-Za-z]/.test(raw)
-  const plainLen = userPlainTextLength(raw)
-  if (!hasLatin) {
-    return plainLen > 4 && (plainLen <= 10 || /能不能/u.test(raw))
+  if (userPlainChineseLooksLikeWorkspaceMutation(raw)) return false
+  if (/是什么|做什么/u.test(raw) || /[吗呢？?]\s*$/u.test(raw)) return true
+  if (/[A-Za-z]/.test(raw) && !userTextReferencesWorkspace(messages, turnId)) {
+    if (userPlainEnglishMentionsWorkspaceFailureWork(raw)) return false
+    return true
   }
-  const latinChunks = raw.match(/[A-Za-z][A-Za-z0-9_-]*/g) ?? []
-  const cjkCount = (raw.match(/[\u4e00-\u9fff]/g) ?? []).length
-  return (
-    !userTextReferencesWorkspace(messages, turnId) &&
-    (userPlainEnglishLooksInformational(raw) || (latinChunks.length <= 1 && cjkCount > 0))
-  )
+  if (!/[A-Za-z]/.test(raw) && !userTextReferencesWorkspace(messages, turnId)) {
+    if (/解释|总结|说明|介绍|看看/u.test(raw)) return true
+  }
+  return false
 }
 
 /**
