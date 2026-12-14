@@ -70,6 +70,12 @@ describe('isAppUrl', () => {
   it('accepts the renderer page with any query or hash', () => {
     expect(isAppUrl('file:///C:/app/out/renderer/index.html', policy)).toBe(true)
     expect(isAppUrl('file:///C:/app/out/renderer/index.html?x=1#/sessions', policy)).toBe(true)
+    expect(
+      isAppUrl('file:///C:/app/data/fallback.html', {
+        ...policy,
+        fallbackUrl: 'file:///C:/app/data/fallback.html',
+      }),
+    ).toBe(true)
   })
 
   it('compares file URLs case-insensitively on Windows', () => {

@@ -71,6 +71,13 @@ export const appRequests = {
     params: z.object({}),
     result: z.object({}),
   },
+  /** 加载失败 / 渲染崩溃兜底页的受控动作（M12-01）。 */
+  'app.fallbackAction': {
+    params: z.object({
+      action: z.enum(['retry', 'openLogs', 'openData']),
+    }),
+    result: z.object({}),
+  },
 }
 
 export const appEvents = {

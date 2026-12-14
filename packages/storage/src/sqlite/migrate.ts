@@ -11,6 +11,7 @@ import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, rmSync, statSync } from 'node:fs'
 import Database from 'better-sqlite3'
 import { StorageError, StorageErrorCode } from '../types.js'
+import { pruneMigrationBackups, quarantineDatabaseFiles } from './integrity.js'
 
 /** 迁移中可用的数据库操作。 */
 export interface MigrationContext {
@@ -203,18 +204,27 @@ export function migrateDatabase(options: MigrateOptions): MigrateResult {
       const failed = running ? migrationId(running) : 'schema_meta'
       throw new StorageError(
         StorageErrorCode.MigrationFailed,
-        { migration: failed, version: current },
+        {
+          migration: failed,
+          version: current,
+          ...(backupFile ? { backupFile } : {}),
+        },
         cause,
       )
     }
 
+    pruneMigrationBackups(file, { now })
     return { from: current, to: latest, applied, ...(backupFile ? { backupFile } : {}) }
   } catch (error) {
     db.close()
     db = undefined
     if (error instanceof StorageError && error.code === StorageErrorCode.MigrationFailed) {
-      // 事务已回滚；再用备份恢复文件，确保失败后的数据库与迁移前完全一致
-      removeDatabaseFiles(file)
+      // 事务已回滚；先把失败现场保留为 .failed-<ts>，再用备份恢复数据库，确保不静默删除任何文件。
+      if (existed) {
+        quarantineDatabaseFiles(file, 'failed', now)
+      } else {
+        removeDatabaseFiles(file)
+      }
       if (backupFile) copyFileSync(backupFile, file)
     }
     throw error

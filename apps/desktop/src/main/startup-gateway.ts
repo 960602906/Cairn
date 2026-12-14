@@ -65,6 +65,7 @@ export function createStartupGateway(deps: StartupGatewayDeps) {
     events,
     viewSnapshots: storage.sessionViewSnapshots,
     diagnostics,
+    onFallbackAction: deps['onFallbackAction'],
     commands: sessions,
     projects,
     gitLog,

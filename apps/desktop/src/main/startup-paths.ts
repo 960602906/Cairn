@@ -4,16 +4,17 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { app } from 'electron'
+import { app, dialog } from 'electron'
 import { defaultLinuxSandboxPath } from '@cairn/shell'
 import { bundledRipgrepPath } from '@cairn/tools'
-import { openSqliteStorage } from '@cairn/storage'
 import { BUILTIN_CODER_ID } from '@cairn/core'
+import { mainT } from './main-i18n.js'
 import type { RunDefaults } from './services/session-manager.js'
 import { createGitLocator } from './services/git-locator.js'
 import { requiredDirectories, resolveAppPaths } from './app-paths.js'
 import type { NavigationPolicy } from './security.js'
 import { recordTrustedRoot, trustedRootsFromEnv } from './services/trusted-paths.js'
+import { openStorageWithRecovery } from './storage-recovery.js'
 import { mark } from './startup-trace.js'
 
 export async function createStartupPaths() {
@@ -42,10 +43,47 @@ export async function createStartupPaths() {
   // 打开数据库是同步的：先开库，再取 Git 探测结果，让子进程探测与建库/迁移重叠。
   // P2-11：读回的事件坏行记录诊断。日志服务在下面才接上，先用晚绑定的引用，之后转进文件日志。
   let invalidEventReport: (problem: string) => void = (problem) => console.error('[cairn]', problem)
-  const storage = openSqliteStorage({
-    file: paths.database,
+  const recoveryLocale = app.getLocale().toLowerCase().startsWith('zh') ? 'zh-CN' : 'en-US'
+  const storage = openStorageWithRecovery({
+    databaseFile: paths.database,
+    updateBackupsDir: paths.updateBackups,
     onInvalidEvent: (sessionId, seq, problem) =>
       invalidEventReport(`invalid persisted event skipped (${sessionId}#${seq}): ${problem}`),
+    log: (message) => invalidEventReport(message),
+    dialog: {
+      showMessageBoxSync: (opts) =>
+        dialog.showMessageBoxSync({
+          ...opts,
+          buttons: [...opts.buttons],
+        }),
+      showOpenDialogSync: (opts) =>
+        dialog.showOpenDialogSync({
+          ...opts,
+          properties: [...opts.properties],
+        }),
+      showErrorBox: (title, content) => dialog.showErrorBox(title, content),
+    },
+    messages: {
+      title: mainT(recoveryLocale, 'storageRecovery.title'),
+      corruptMessage: mainT(recoveryLocale, 'storageRecovery.corruptMessage'),
+      schemaTooNewMessage: (version, supported) =>
+        mainT(recoveryLocale, 'storageRecovery.schemaTooNewMessage', { version, supported }),
+      migrationFailedMessage: mainT(recoveryLocale, 'storageRecovery.migrationFailedMessage'),
+      detail: (params) => mainT(recoveryLocale, 'storageRecovery.detail', params),
+      noBackup: mainT(recoveryLocale, 'storageRecovery.noBackup'),
+      restoreLatest: mainT(recoveryLocale, 'storageRecovery.restoreLatest'),
+      chooseBackup: mainT(recoveryLocale, 'storageRecovery.chooseBackup'),
+      resetEmpty: mainT(recoveryLocale, 'storageRecovery.resetEmpty'),
+      quit: mainT(recoveryLocale, 'storageRecovery.quit'),
+      confirmResetTitle: mainT(recoveryLocale, 'storageRecovery.confirmResetTitle'),
+      confirmResetDetail: (quarantinePath) =>
+        mainT(recoveryLocale, 'storageRecovery.confirmResetDetail', { quarantinePath }),
+      confirmResetOk: mainT(recoveryLocale, 'storageRecovery.confirmResetOk'),
+      cancel: mainT(recoveryLocale, 'storageRecovery.cancel'),
+      invalidBackupTitle: mainT(recoveryLocale, 'storageRecovery.invalidBackupTitle'),
+      invalidBackupDetail: mainT(recoveryLocale, 'storageRecovery.invalidBackupDetail'),
+    },
+    exit: (code) => app.exit(code),
   })
   mark('storage_open')
   const gitLocation = await locatingGit
@@ -74,6 +112,7 @@ export async function createStartupPaths() {
   }
 
   const rendererFile = join(import.meta.dirname, '../renderer/index.html')
+  const fallbackFile = join(paths.session, 'fallback.html')
   /** 随应用打包的 ripgrep：构建时复制到 `out/bin/`（electron.vite.config.ts）。 */
   const ripgrepPath = bundledRipgrepPath(join(import.meta.dirname, '../bin'))
   /** 随应用打包的 Linux 沙箱包装器（ADR-0054）：与 ripgrep 同目录，asar 内自动解包。 */
@@ -82,6 +121,7 @@ export async function createStartupPaths() {
   const navigationPolicy: NavigationPolicy = {
     rendererUrl: pathToFileURL(rendererFile).href,
     devServerUrl,
+    fallbackUrl: pathToFileURL(fallbackFile).href,
   }
 
   /** M0 使用 FakeRuntime；模型与 Agent 配置在 M1 接入设置。 */
@@ -104,6 +144,7 @@ export async function createStartupPaths() {
     gitOptions,
     cloneGitEnvironment,
     rendererFile,
+    fallbackFile,
     ripgrepPath,
     linuxSandboxPath,
     devServerUrl,

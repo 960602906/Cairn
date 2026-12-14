@@ -46,6 +46,15 @@ const reportError = (error: unknown) => {
   hostLog?.error('error', { error })
 }
 
+process.on('uncaughtException', (error) => {
+  reportError(error)
+  process.exit(1)
+})
+process.on('unhandledRejection', (reason) => {
+  reportError(reason)
+  process.exit(1)
+})
+
 process.parentPort.on('message', (event) => {
   const port = event.ports[0]
   if ((event.data as { type?: unknown } | null)?.type !== HOST_PORT_MESSAGE || !port) return
