@@ -112,6 +112,16 @@ export function liveOnStepAfterCompletedToolRound(
   return step.startedAt > toolBoundary
 }
 
+/** 仅 prose 的助手步完成后，是否已进入下一步（step.started 在最后一条助手消息之后）。 */
+function liveOnStepAfterAssistantMessage(
+  turn: NonNullable<SessionView['runs'][string]['turn']>,
+  lastPrior: AssistantMessageView,
+): boolean {
+  const step = turn.step
+  if (step?.status !== 'running') return false
+  return step.startedAt > lastPrior.ts
+}
+
 /** 上一轮 prose+工具收拢后、本条流式 prose 是否应留在思考区（仍有未收拢工具，或下一步尚未开始）。 */
 function livePostProseToolsStreamPrefersThinking(
   view: SessionView,
@@ -253,7 +263,8 @@ export function classifyStreamingAssistantProse(
   const turnId = live.turnId
   const runId = live.runId
   const run = view.runs[runId]
-  const turnRunning = run?.turn?.status === 'running' && run.turn.turnId === turnId
+  const turn = run?.turn
+  const turnRunning = turn?.status === 'running' && turn.turnId === turnId
   const agentTools = agentExposesModelTools(view, runId)
 
   const hypothetical: AssistantMessageView = {
@@ -283,11 +294,11 @@ export function classifyStreamingAssistantProse(
   )
 
   if (priorAssistants.length > 0) {
+    const lastPrior = priorAssistants[priorAssistants.length - 1]!
     if (
       turnHasCompletedToolRound(view, turnId, runId) &&
       !turnHasOpenToolWork(view, turnId, runId)
     ) {
-      const lastPrior = priorAssistants[priorAssistants.length - 1]!
       const priorProse = textOf(lastPrior.content).trim()
       const priorTools = lastPrior.toolCalls.length > 0
       if (priorTools && priorProse !== '') {
@@ -322,6 +333,12 @@ export function classifyStreamingAssistantProse(
         if (!liveOnStepAfterCompletedToolRound(view, live)) return 'thinking'
         return 'answer'
       }
+    } else if (
+      lastPrior.toolCalls.length === 0 &&
+      textOf(lastPrior.content).trim() !== '' &&
+      liveOnStepAfterAssistantMessage(turn, lastPrior)
+    ) {
+      return 'answer'
     }
     return 'thinking'
   }
