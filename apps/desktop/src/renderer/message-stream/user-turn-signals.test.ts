@@ -748,6 +748,7 @@ describe('userTurnOrdinaryBodyReplyTurn edge cases', () => {
       '解释一下这段逻辑',
       '帮我看看这个问题',
       '把这段话翻译成英文',
+      '这是一段很长的输入，用来在回复过程中停止或结束宿主进程。',
       'explain the folding behavior',
       'describe the runtime behavior of message folding',
       '好的',

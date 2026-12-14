@@ -159,9 +159,9 @@ export function userTurnHasStructuralCodingHandoff(
   )
 }
 
-/** 读「这+量词」指代形态（如「这段逻辑」「这个问题」），不是措辞表分类。 */
+/** 读「这+量词/是」指代形态（如「这段逻辑」「这个问题」「这是一段…」），不是措辞表分类。 */
 function userPlainChineseReferencesDeicticTopic(raw: string): boolean {
-  return /这[个次段项]/u.test(raw)
+  return /这[个次段项是]/u.test(raw)
 }
 
 function userLatinReferencesDeicticTopic(raw: string): boolean {
