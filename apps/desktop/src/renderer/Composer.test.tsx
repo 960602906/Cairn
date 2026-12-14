@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { I18nextProvider } from 'react-i18next'
@@ -101,12 +101,7 @@ describe('ModeMenu', () => {
     render(
       <I18nextProvider i18n={createI18n('zh-CN')}>
         <SessionStoreProvider store={store}>
-          <ModeMenu
-            planMode={false}
-            goalMode={false}
-            onTogglePlan={() => {}}
-            onToggleGoal={() => {}}
-          />
+          <ModeMenu />
         </SessionStoreProvider>
       </I18nextProvider>,
     )
@@ -258,14 +253,14 @@ describe('Composer /goal', () => {
     expect(input().value).toBe('')
   })
 
-  it('toggles goal mode with bare /goal and shows the goal suffix', async () => {
+  it('toggles goal mode with bare /goal and shows it on the agent trigger', async () => {
     const user = userEvent.setup()
     renderComposer()
     await user.type(input(), '/goal{Enter}')
     expect(input().value).toBe('')
-    expect(screen.getByRole('button', { name: '权限模式：询问，目标模式已开启' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '切换 Agent：目标' })).toBeTruthy()
     await user.type(input(), '/goal{Enter}')
-    expect(screen.getByRole('button', { name: '权限模式：询问' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '切换 Agent：智能体' })).toBeTruthy()
   })
 
   it('sends a normal turn instead of setGoal when a goal is already open', async () => {
@@ -277,21 +272,21 @@ describe('Composer /goal', () => {
     expect(input().value).toBe('')
   })
 
-  it('sends with goal mode from the menu and mutually excludes plan mode', async () => {
+  it('sends with goal mode from the agent picker and mutually excludes plan mode', async () => {
     const user = userEvent.setup()
     const { setGoal, sendPrompt } = renderComposer()
-    await user.click(screen.getByRole('button', { name: '权限模式：询问' }))
-    await user.click(await screen.findByRole('menuitem', { name: /目标模式/ }))
-    expect(screen.getByRole('button', { name: '权限模式：询问，目标模式已开启' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: '切换 Agent：智能体' }))
+    await user.click(await screen.findByRole('option', { name: /^目标/ }))
+    expect(screen.getByRole('button', { name: '切换 Agent：目标' })).toBeTruthy()
     expect(input().placeholder).toMatch(/测试全部通过/)
 
-    await user.click(screen.getByRole('button', { name: /目标模式已开启/ }))
-    await user.click(await screen.findByRole('menuitem', { name: /计划模式/ }))
-    expect(screen.getByRole('button', { name: '权限模式：询问，计划模式已开启' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: /目标模式已开启/ })).toBeNull()
+    await user.click(screen.getByRole('button', { name: '切换 Agent：目标' }))
+    await user.click(await screen.findByRole('option', { name: /^计划/ }))
+    expect(screen.getByRole('button', { name: '切换 Agent：计划' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '切换 Agent：目标' })).toBeNull()
 
-    await user.click(screen.getByRole('button', { name: /计划模式已开启/ }))
-    await user.click(await screen.findByRole('menuitem', { name: /目标模式/ }))
+    await user.click(screen.getByRole('button', { name: '切换 Agent：计划' }))
+    await user.click(await screen.findByRole('option', { name: /^目标/ }))
     await user.type(input(), '帮我把这批测试全部跑绿。{Enter}')
     await waitFor(() =>
       expect(setGoal).toHaveBeenCalledWith(
@@ -301,14 +296,14 @@ describe('Composer /goal', () => {
       ),
     )
     expect(sendPrompt).not.toHaveBeenCalled()
-    expect(screen.getByRole('button', { name: '权限模式：询问' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '切换 Agent：智能体' })).toBeTruthy()
   })
 
   it('skips starting a goal for a question and shows a notice', async () => {
     const user = userEvent.setup()
     const { setGoal, sendPrompt } = renderComposer()
-    await user.click(screen.getByRole('button', { name: '权限模式：询问' }))
-    await user.click(await screen.findByRole('menuitem', { name: /目标模式/ }))
+    await user.click(screen.getByRole('button', { name: '切换 Agent：智能体' }))
+    await user.click(await screen.findByRole('option', { name: /^目标/ }))
     await user.type(input(), '什么是闭包？{Enter}')
     await waitFor(() => expect(sendPrompt).toHaveBeenCalled())
     expect(setGoal).not.toHaveBeenCalled()
@@ -370,56 +365,40 @@ describe('Composer /goal', () => {
   it('sends a plan turn while a goal is open and clears the goal mode toggle', async () => {
     const user = userEvent.setup()
     const { sendPrompt } = renderComposer(activeGoal())
-    await user.click(screen.getByRole('button', { name: '权限模式：询问' }))
-    await user.click(await screen.findByRole('menuitem', { name: /目标模式/ }))
-    expect(screen.getByRole('button', { name: /目标模式已开启/ })).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: /目标模式已开启/ }))
-    await user.click(await screen.findByRole('menuitem', { name: /计划模式/ }))
-    expect(screen.getByRole('button', { name: /计划模式已开启/ })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: '切换 Agent：智能体' }))
+    await user.click(await screen.findByRole('option', { name: /^目标/ }))
+    expect(screen.getByRole('button', { name: '切换 Agent：目标' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: '切换 Agent：目标' }))
+    await user.click(await screen.findByRole('option', { name: /^计划/ }))
+    expect(screen.getByRole('button', { name: '切换 Agent：计划' })).toBeTruthy()
     // 仅切换计划不会发消息；发送时主进程会用 plan_mode 暂停目标。
     await user.type(input(), '先做个计划{Enter}')
     await waitFor(() =>
       expect(sendPrompt).toHaveBeenCalledWith('先做个计划', 'plan', expect.anything()),
     )
-    expect(screen.getByRole('button', { name: '权限模式：询问' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '切换 Agent：智能体' })).toBeTruthy()
   })
 
-  it('merges plan mode into the permission menu and shows it on the trigger', async () => {
+  it('merges agent, plan, and goal modes into the agent picker and places attachment button first', async () => {
     const user = userEvent.setup()
     renderComposer()
-    await user.click(screen.getByRole('button', { name: '权限模式：询问' }))
-    await user.click(await screen.findByRole('menuitem', { name: /计划模式/ }))
-    expect(screen.getByRole('button', { name: '权限模式：询问，计划模式已开启' })).toBeTruthy()
+    const attach = screen.getByRole('button', { name: '添加附件' })
+    const agentTrigger = screen.getByRole('button', { name: '切换 Agent：智能体' })
+    expect(
+      attach.compareDocumentPosition(agentTrigger) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
 
-    await user.click(screen.getByRole('button', { name: /计划模式已开启/ }))
-    await user.click(await screen.findByRole('menuitem', { name: /计划模式/ }))
-    expect(screen.getByRole('button', { name: '权限模式：询问' })).toBeTruthy()
-  })
+    await user.click(agentTrigger)
+    const listbox = await screen.findByRole('listbox')
+    expect(within(listbox).getByRole('option', { name: /^智能体/ })).toBeTruthy()
+    expect(within(listbox).getByRole('option', { name: /^计划/ })).toBeTruthy()
+    expect(within(listbox).getByRole('option', { name: /^目标/ })).toBeTruthy()
+    await user.click(within(listbox).getByRole('option', { name: /^计划/ }))
+    expect(screen.getByRole('button', { name: '切换 Agent：计划' })).toBeTruthy()
 
-  it('可用关闭按钮单独关掉计划模式与目标模式', async () => {
-    const user = userEvent.setup()
-    renderComposer()
-    await user.click(screen.getByRole('button', { name: '权限模式：询问' }))
-    await user.click(await screen.findByRole('menuitem', { name: /计划模式/ }))
-    expect(screen.getByTestId('composer-clear-plan-mode')).toBeTruthy()
-    expect(screen.getByRole('button', { name: '权限模式：询问，计划模式已开启' }).textContent).toBe(
-      '询问',
-    )
-    expect(screen.getAllByText('计划')).toHaveLength(1)
-    await user.click(screen.getByRole('button', { name: '关闭计划模式' }))
-    expect(screen.queryByTestId('composer-clear-plan-mode')).toBeNull()
-    expect(screen.getByRole('button', { name: '权限模式：询问' })).toBeTruthy()
-
-    await user.click(screen.getByRole('button', { name: '权限模式：询问' }))
-    await user.click(await screen.findByRole('menuitem', { name: /目标模式/ }))
-    expect(screen.getByTestId('composer-clear-goal-mode')).toBeTruthy()
-    expect(screen.getByRole('button', { name: '权限模式：询问，目标模式已开启' }).textContent).toBe(
-      '询问',
-    )
-    expect(screen.getAllByText('目标')).toHaveLength(1)
-    await user.click(screen.getByRole('button', { name: '关闭目标模式' }))
-    expect(screen.queryByTestId('composer-clear-goal-mode')).toBeNull()
-    expect(screen.getByRole('button', { name: '权限模式：询问' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: '切换 Agent：计划' }))
+    await user.click(await screen.findByRole('option', { name: /^智能体/ }))
+    expect(screen.getByRole('button', { name: '切换 Agent：智能体' })).toBeTruthy()
   })
 
   it('returns focus to the input after picking a mode or pressing Escape', async () => {
@@ -427,11 +406,11 @@ describe('Composer /goal', () => {
     renderComposer()
     const textarea = input()
     await user.click(screen.getByRole('button', { name: '权限模式：询问' }))
-    await user.click(await screen.findByRole('menuitem', { name: /计划模式/ }))
+    await user.click(await screen.findByRole('menuitem', { name: /^自动/ }))
     await waitFor(() => expect(document.activeElement).toBe(textarea))
 
-    await user.click(screen.getByRole('button', { name: /计划模式已开启/ }))
-    await screen.findByRole('menuitem', { name: /计划模式/ })
+    await user.click(screen.getByRole('button', { name: /权限模式：/ }))
+    await screen.findByRole('menuitem', { name: /^询问/ })
     await user.keyboard('{Escape}')
     await waitFor(() => expect(document.activeElement).toBe(textarea))
   })
@@ -441,10 +420,10 @@ describe('Composer /goal', () => {
     renderComposer()
     const textarea = input()
     await user.click(screen.getByRole('button', { name: '权限模式：询问' }))
-    await screen.findByRole('menuitem', { name: /计划模式/ })
+    await screen.findByRole('menuitem', { name: /^自动/ })
     // 模态菜单会给 body 加上 pointer-events: none，用事件模拟点在菜单外面。
     fireEvent.pointerDown(document.body)
-    await waitFor(() => expect(screen.queryByRole('menuitem', { name: /计划模式/ })).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('menuitem', { name: /^自动/ })).toBeNull())
     await waitFor(() => expect(document.activeElement).not.toBe(textarea))
   })
 
@@ -549,9 +528,9 @@ describe('Composer /goal', () => {
     await user.type(textarea, '/')
     await screen.findByRole('listbox', { name: '输入指令' })
     fireEvent.keyDown(textarea, { key: 'P', ctrlKey: true, shiftKey: true })
-    expect(screen.getByRole('button', { name: /计划模式已开启/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '切换 Agent：计划' })).toBeTruthy()
     fireEvent.keyDown(textarea, { key: 'P', ctrlKey: true, shiftKey: true })
-    expect(screen.getByRole('button', { name: '权限模式：询问' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '切换 Agent：智能体' })).toBeTruthy()
   })
 
   describe('附件（ADR-0052）', () => {

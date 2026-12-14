@@ -133,6 +133,29 @@ export function NewSessionToolbar({
   const { t } = useTranslation('session')
   return (
     <div className="mt-2 flex flex-wrap items-center gap-1">
+      <input
+        ref={fileInput}
+        type="file"
+        multiple
+        className="hidden"
+        tabIndex={-1}
+        aria-hidden
+        onChange={(event) => {
+          const files = Array.from(event.target.files ?? [])
+          event.target.value = ''
+          void onAddAttachments(files)
+        }}
+      />
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label={t('input.attachment.add')}
+        title={t('input.attachment.add')}
+        onClick={() => fileInput.current?.click()}
+      >
+        <Paperclip />
+      </Button>
       <AgentPicker
         agent={
           selectedAgent === undefined
@@ -142,43 +165,26 @@ export function NewSessionToolbar({
         team={selectedTeam}
         open={agentPickerOpen}
         onOpenChange={onAgentPickerOpenChange}
+        planMode={planMode}
+        goalMode={goalMode}
+        onSelectMode={(nextMode) => {
+          if (nextMode === 'plan') {
+            if (!planMode) onTogglePlan()
+          } else if (nextMode === 'goal') {
+            if (!goalMode) onToggleGoal()
+          } else {
+            if (planMode) onTogglePlan()
+            if (goalMode) onToggleGoal()
+          }
+        }}
         returnFocus={() => textarea.current?.focus()}
         onSelect={(next) => onSelectAgent(next)}
         onSelectTeam={(next) => onSelectTeam(next)}
         onManage={onManageAgents}
         onManageTeams={onManageTeams}
       />
-      <ModeMenu
-        planMode={planMode}
-        goalMode={goalMode}
-        onTogglePlan={onTogglePlan}
-        onToggleGoal={onToggleGoal}
-        returnFocus={() => textarea.current?.focus()}
-      />
+      <ModeMenu returnFocus={() => textarea.current?.focus()} />
       <div className="ml-auto flex min-w-0 items-center gap-1">
-        <input
-          ref={fileInput}
-          type="file"
-          multiple
-          className="hidden"
-          tabIndex={-1}
-          aria-hidden
-          onChange={(event) => {
-            const files = Array.from(event.target.files ?? [])
-            event.target.value = ''
-            void onAddAttachments(files)
-          }}
-        />
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={t('input.attachment.add')}
-          title={t('input.attachment.add')}
-          onClick={() => fileInput.current?.click()}
-        >
-          <Paperclip />
-        </Button>
         <ModelPicker
           providers={providers}
           model={model}

@@ -317,7 +317,7 @@ describe('DelegationCard', () => {
   it('falls back to the built-in name and hides changes when there are none', () => {
     setup({ agentId: 'builtin.coder', changes: [] })
     const card = screen.getByRole('article', { name: '委派任务：检查登录流程' })
-    expect(card.textContent).toContain('编程助手')
+    expect(card.textContent).toContain('智能体')
     expect(withinCard(card).queryByRole('button', { name: /查看改动/ })).toBeNull()
   })
 })

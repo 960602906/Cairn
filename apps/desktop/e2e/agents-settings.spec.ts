@@ -15,12 +15,12 @@ test('内置 Agent 只读，复制后可编辑、发布、归档与恢复', asyn
 
   const list = window.getByRole('list', { name: 'Agents' })
   const rows = list.getByRole('listitem')
-  await expect(rows).toHaveCount(4)
-  await expect(rows.filter({ hasText: '内置' })).toHaveCount(4)
+  await expect(rows).toHaveCount(1)
+  await expect(rows.filter({ hasText: '内置' })).toHaveCount(1)
 
-  // 打开内置编程助手：整块只读，只保留复制。
-  await list.getByRole('button', { name: /编程助手/ }).click()
-  await expect(window.getByRole('heading', { name: '编程助手', level: 2 })).toBeVisible()
+  // 打开内置智能体：整块只读，只保留复制。
+  await list.getByRole('button', { name: /智能体/ }).click()
+  await expect(window.getByRole('heading', { name: '智能体', level: 2 })).toBeVisible()
   await expect(window.getByText(/内置 Agent 只读/)).toBeVisible()
   await expect(window.getByText('内置', { exact: true })).toBeVisible()
   await expect(window.getByLabel('中文名称')).toBeDisabled()
@@ -37,7 +37,7 @@ test('内置 Agent 只读，复制后可编辑、发布、归档与恢复', asyn
 
   // 复制为新 Agent：切到可编辑的副本。
   await window.getByRole('button', { name: '复制为新 Agent' }).click()
-  await expect(window.getByRole('heading', { name: '编程助手 副本', level: 2 })).toBeVisible()
+  await expect(window.getByRole('heading', { name: '智能体 副本', level: 2 })).toBeVisible()
   await expect(window.getByText(/内置 Agent 只读/)).toHaveCount(0)
   await expect(window.getByText('内置', { exact: true })).toHaveCount(0)
   await expect(window.getByLabel('中文名称')).toBeEnabled()
@@ -63,10 +63,10 @@ test('内置 Agent 只读，复制后可编辑、发布、归档与恢复', asyn
   const filters = window.getByRole('radiogroup', { name: '筛选' })
   await filters.getByRole('radio', { name: '已归档' }).click()
   await expect(rows).toHaveCount(1)
-  const archivedRow = rows.filter({ hasText: '编程助手 副本' })
+  const archivedRow = rows.filter({ hasText: '智能体 副本' })
   await expect(archivedRow).toHaveCount(1)
   await archivedRow.getByRole('button').click()
-  await expect(window.getByRole('heading', { name: '编程助手 副本', level: 2 })).toBeVisible()
+  await expect(window.getByRole('heading', { name: '智能体 副本', level: 2 })).toBeVisible()
   await expect(window.getByText('已归档', { exact: true })).toBeVisible()
   await expect(window.getByText(/已归档的 Agent 只读/)).toBeVisible()
   await expect(window.getByLabel('中文名称')).toBeDisabled()

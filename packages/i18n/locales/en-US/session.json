@@ -529,7 +529,7 @@
   "composer.workspace.creating": "Creating…",
   "composer.agent.title": "Choose an agent",
   "composer.agent.label": "Switch agent: {{name}}",
-  "composer.agent.default": "Coder",
+  "composer.agent.default": "Agent",
   "composer.agent.search": "Search agents",
   "composer.agent.empty": "No agents available",
   "composer.agent.version": "v{{version}}",

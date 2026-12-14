@@ -235,7 +235,7 @@ describe('DelegationPanel', () => {
       ],
     })
     const group = screen.getByRole('group', { name: '切换子 Agent' })
-    expect(within(group).getAllByRole('button')[1]!.textContent).toBe('编程助手')
+    expect(within(group).getAllByRole('button')[1]!.textContent).toBe('智能体')
   })
 
   it('renders the empty state while the session view is still loading', () => {

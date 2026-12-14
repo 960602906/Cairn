@@ -145,8 +145,8 @@ describe('composer overlay placement', () => {
       </I18nextProvider>,
     )
     await userEvent.click(screen.getByRole('button', { name: /^切换 Agent：/ }))
-    await userEvent.click(within(await screen.findByRole('listbox')).getByText('代码探索员'))
-    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ agentId: 'builtin.explorer' }))
+    await userEvent.click(within(await screen.findByRole('listbox')).getByText('测试补全员'))
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ agentId: 'builtin.test' }))
   })
 
   it('scrolls inside the agent list when vertical space is tight', async () => {
@@ -174,12 +174,7 @@ describe('composer overlay placement', () => {
       <I18nextProvider i18n={createI18n('zh-CN')}>
         <SessionStoreProvider store={store}>
           <CenteredComposerShell>
-            <ModeMenu
-              planMode={false}
-              goalMode={false}
-              onTogglePlan={() => {}}
-              onToggleGoal={() => {}}
-            />
+            <ModeMenu />
           </CenteredComposerShell>
         </SessionStoreProvider>
       </I18nextProvider>,
@@ -193,7 +188,6 @@ describe('composer overlay placement', () => {
     expect(menu!.className).toMatch(/max-h-\[var\(--radix-popper-available-height\)\]/)
     expect(menu!.className).toMatch(/overflow-y-auto/)
     expect(screen.getByRole('menuitem', { name: /^完全访问/ })).toBeTruthy()
-    expect(screen.getByRole('menuitem', { name: /^目标模式/ })).toBeTruthy()
   })
 
   it('still switches permission mode when the composer is docked at the bottom', async () => {
@@ -202,12 +196,7 @@ describe('composer overlay placement', () => {
       <I18nextProvider i18n={createI18n('zh-CN')}>
         <SessionStoreProvider store={store}>
           <BottomComposerShell>
-            <ModeMenu
-              planMode={false}
-              goalMode={false}
-              onTogglePlan={() => {}}
-              onToggleGoal={() => {}}
-            />
+            <ModeMenu />
           </BottomComposerShell>
         </SessionStoreProvider>
       </I18nextProvider>,
@@ -223,12 +212,7 @@ describe('composer overlay placement', () => {
       <I18nextProvider i18n={createI18n('zh-CN')}>
         <SessionStoreProvider store={store}>
           <CenteredComposerShell>
-            <ModeMenu
-              planMode={false}
-              goalMode={false}
-              onTogglePlan={() => {}}
-              onToggleGoal={() => {}}
-            />
+            <ModeMenu />
           </CenteredComposerShell>
         </SessionStoreProvider>
       </I18nextProvider>,

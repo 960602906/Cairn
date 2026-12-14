@@ -203,7 +203,7 @@ describe('ApprovalList', () => {
     await open()
     const cards = await screen.findAllByRole('article', { name: '需要审批：delegate' })
     expect(cards).toHaveLength(3)
-    expect(within(cards[0]!).getByTestId('delegate-approval-agent').textContent).toBe('编程助手')
+    expect(within(cards[0]!).getByTestId('delegate-approval-agent').textContent).toBe('智能体')
     expect(within(cards[0]!).getByText('提交可运行的补丁')).toBeTruthy()
     expect(within(cards[1]!).getByTestId('delegate-approval-agent').textContent).toBe('user.custom')
     expect(within(cards[1]!).getByText('只有上下文说明')).toBeTruthy()

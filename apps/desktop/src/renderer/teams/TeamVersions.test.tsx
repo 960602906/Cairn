@@ -177,8 +177,8 @@ describe('TeamVersions', () => {
     expect(screen.getByText('代码探索员')).toBeDefined()
     expect(screen.getByText('自由委派')).toBeDefined()
     expect(screen.getAllByText('审查循环').length).toBeGreaterThan(0)
-    expect(screen.getByText('编程助手 → 代码探索员 · 2 轮')).toBeDefined()
-    expect(screen.getByText('1. 编程助手；2. 代码探索员')).toBeDefined()
+    expect(screen.getByText('智能体 → 代码探索员 · 2 轮')).toBeDefined()
+    expect(screen.getByText('1. 智能体；2. 代码探索员')).toBeDefined()
     expect(screen.getByText('代码审查员 → 测试补全员 · 5 轮')).toBeDefined()
     expect(screen.getByText('成员')).toBeDefined()
 

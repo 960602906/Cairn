@@ -199,7 +199,7 @@ describe('ChangeSetReview', () => {
     const { wrap } = setup()
     wrap(<ChangeSetReview sessionId="s1" changeSetId="cs1" delegation={delegation} />)
     const region = screen.getByRole('region', { name: '改动集审阅' })
-    expect(within(region).getByText('编程助手')).toBeTruthy()
+    expect(within(region).getByText('智能体')).toBeTruthy()
     expect(within(region).getByText('重构登录流程')).toBeTruthy()
     expect(within(region).getByText('待审阅')).toBeTruthy()
     expect(within(region).getByText('2 个文件')).toBeTruthy()
