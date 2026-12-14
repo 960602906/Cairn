@@ -5,6 +5,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- 右侧工作台「Git」面板新增独立的「改动」视图并与文件树、文件标签联动：按「已暂存的更改」与「更改」分组展示工作区真实未提交文件（支持列表与紧凑目录树切换、路径过滤、状态标记及一键引用到对话），有未提交文件时在 `Git` 标签显示计数角标并默认打开改动列表；单击任意未提交文件直接在侧栏文件标签查看对比 `HEAD` 的完整 Diff，文件树同步高亮改动文件与父目录圆点，并在轮次推进或窗口切回时自动刷新。
+  The right-side Git panel now includes a dedicated "Changes" view wired to the file tree and file tabs: uncommitted working-tree files are grouped into "Staged Changes" and "Changes" (with list/compact-tree toggle, path filtering, status badges and one-click chat mention), showing a count badge on the `Git` tab and defaulting to the changes view when dirty. Clicking any uncommitted file opens its full diff against `HEAD` in a file tab, the file tree highlights modified files and ancestor directories, and working-tree status refreshes automatically on turn updates and window focus.
+
 ### Fixed
 
 - 对话导航条的悬浮预览现在只显示用户消息，宽度随内容自适应；点击刻度后移出、或指针离开刻度轨道时会正常收起，不再粘住。没有用户消息的续跑、定时任务轮次不再生成刻度。

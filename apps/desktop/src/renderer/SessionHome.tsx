@@ -14,6 +14,7 @@ import { FileTypeIcon, FolderTypeIcon } from './file-icons.js'
 import { lastSegment } from './paths.js'
 import { projectDisplayName } from './project-name.js'
 import { useSessionStore } from './store-context.js'
+import { useGitWorkingStatus } from './use-git-working-status.js'
 
 const TREE_PREVIEW_LIMIT = 6
 const EMPTY_PROJECTS: readonly ProjectSummary[] = []
@@ -95,8 +96,15 @@ export function SessionHome({
   const projectPath = view?.info?.projectPath
   const project = useMemo<ProjectSummary | undefined>(
     () =>
-      projectPath === undefined ? undefined : projects.find((item) => item.path === projectPath),
-    [projectPath, projects],
+      projectPath === undefined
+        ? undefined
+        : projects.find(
+            (item) => item.projectId === view?.info?.projectId || item.path === projectPath,
+          ),
+    [projectPath, projects, view?.info?.projectId],
+  )
+  const { status: gitWorkingStatus } = useGitWorkingStatus(
+    view?.info?.projectId ?? project?.projectId,
   )
   const projectName = projectDisplayName(
     project,
@@ -212,13 +220,23 @@ export function SessionHome({
     }
   }, [project])
 
+  const activeBranch = gitWorkingStatus?.currentBranch ?? gitBranch
   const gitSubtitle =
-    gitBranch === undefined ? (
+    activeBranch === undefined ? (
       <span className="text-faint">{t('sidePanel.home.gitHint')}</span>
     ) : (
       <span className="inline-flex min-w-0 items-center gap-1.5 text-fg2">
         <GitBranch aria-hidden className="size-3 shrink-0 text-muted" />
-        <span className="truncate">{gitBranch}</span>
+        <span className="truncate">
+          {gitWorkingStatus?.isRepo
+            ? gitWorkingStatus.files.length > 0
+              ? t('sidePanel.home.gitSummary', {
+                  branch: activeBranch,
+                  changes: gitWorkingStatus.files.length,
+                })
+              : t('sidePanel.home.gitClean', { branch: activeBranch })
+            : activeBranch}
+        </span>
       </span>
     )
 

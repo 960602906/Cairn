@@ -420,4 +420,76 @@ describe('FileTreeBrowser', () => {
     await userEvent.click(within(confirm).getByRole('button', { name: '取消' }))
     expect(screen.queryByRole('dialog', { name: /删除/ })).toBeNull()
   })
+
+  it('decorates uncommitted files with Git status letters and ancestor folders with modified dots', async () => {
+    const rawRequest = vi.fn(async (method: string) => {
+      if (method === 'fs.list') {
+        return {
+          entries: [
+            { path: 'src', name: 'src', kind: 'dir', hidden: false },
+            { path: 'index.ts', name: 'index.ts', kind: 'file', hidden: false },
+            { path: 'new.ts', name: 'new.ts', kind: 'file', hidden: false },
+          ],
+          truncated: false,
+        }
+      }
+      if (method === 'project.gitWorkingStatus') {
+        return {
+          isRepo: true,
+          currentBranch: 'main',
+          working: { staged: 0, unstaged: 1, untracked: 2, total: 3 },
+          files: [
+            {
+              path: 'src/deep/util.ts',
+              kind: 'modify',
+              code: 'M',
+              staged: false,
+              unstaged: true,
+              untracked: false,
+              added: 2,
+              removed: 1,
+            },
+            {
+              path: 'index.ts',
+              kind: 'modify',
+              code: 'M',
+              staged: false,
+              unstaged: true,
+              untracked: false,
+              added: 1,
+              removed: 0,
+            },
+            {
+              path: 'new.ts',
+              kind: 'create',
+              code: '?',
+              staged: false,
+              unstaged: false,
+              untracked: true,
+              added: 3,
+              removed: 0,
+            },
+          ],
+        }
+      }
+      return {}
+    })
+    ;(window as { cairn?: unknown }).cairn = {
+      ready: async () => ({ ok: true, result: undefined }),
+      request: async (method: string) => ({ ok: true, result: await rawRequest(method) }),
+      on: () => () => undefined,
+    }
+
+    const { container } = render(
+      <I18nextProvider i18n={i18n}>
+        <FileTreeBrowser project={project} variant="panel" />
+      </I18nextProvider>,
+    )
+
+    await waitFor(() => {
+      expect(container.querySelector('[data-git-dirty-dir]')).toBeTruthy()
+      expect(container.querySelector('[data-git-status="M"]')?.textContent).toBe('M')
+      expect(container.querySelector('[data-git-status="?"]')?.textContent).toBe('U')
+    })
+  })
 })

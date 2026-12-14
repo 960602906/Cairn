@@ -5,6 +5,7 @@ import {
   GitCommitDetail,
   GitFileDiffResult,
   GitLogResult,
+  GitWorkingStatusResult,
 } from '../../git-log.js'
 import { PROJECT_NAME_MAX_LENGTH } from '../../limits.js'
 
@@ -160,6 +161,13 @@ export const projectRequests = {
       limit: z.number().int().min(1).max(GIT_LOG_PAGE_SIZE_MAX).optional(),
     }),
     result: GitLogResult,
+  },
+  /** 读取项目工作区未提交文件清单与暂存/未暂存状态，供改动侧栏、文件树染色与文件 Diff 标签共用（ADR-0060）。 */
+  'project.gitWorkingStatus': {
+    params: z.object({
+      projectId: Id,
+    }),
+    result: GitWorkingStatusResult,
   },
   /** 读取单次提交或工作区（`WORKING`）的变更文件列表与提交说明（ADR-0060）。 */
   'project.gitCommitDetail': {

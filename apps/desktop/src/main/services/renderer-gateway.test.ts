@@ -265,6 +265,12 @@ function setup(
           commits: [],
           hasMore: false,
         })),
+        workingStatus: vi.fn(async () => ({
+          isRepo: true,
+          currentBranch: 'main',
+          working: { staged: 0, unstaged: 0, untracked: 0, total: 0 },
+          files: [],
+        })),
         commitDetail: vi.fn(async ({ sha }) => ({
           sha,
           message: 'demo',
@@ -1123,6 +1129,10 @@ describe('createRendererGateway: git log (ADR-0060)', () => {
     })
     expect(gitLog!.log).toHaveBeenCalledWith({ projectId: 'p1' })
     await expect(
+      client.request('project.gitWorkingStatus', { projectId: 'p1' }),
+    ).resolves.toMatchObject({ isRepo: true, files: [] })
+    expect(gitLog!.workingStatus).toHaveBeenCalledWith({ projectId: 'p1' })
+    await expect(
       client.request('project.gitCommitDetail', { projectId: 'p1', sha }),
     ).resolves.toMatchObject({ sha, files: [] })
     expect(gitLog!.commitDetail).toHaveBeenCalledWith({ projectId: 'p1', sha })
@@ -1135,6 +1145,9 @@ describe('createRendererGateway: git log (ADR-0060)', () => {
     await expect(bare.client.request('project.gitLog', { projectId: 'p1' })).rejects.toMatchObject({
       code: 'git_log.unavailable',
     })
+    await expect(
+      bare.client.request('project.gitWorkingStatus', { projectId: 'p1' }),
+    ).rejects.toMatchObject({ code: 'git_log.unavailable' })
     await expect(
       bare.client.request('project.gitCommitDetail', { projectId: 'p1', sha }),
     ).rejects.toMatchObject({ code: 'git_log.unavailable' })

@@ -420,6 +420,91 @@ describe('FileViewer', () => {
     expect(ensureChangeSetLoaded).toHaveBeenCalledWith('s1', 'cs1')
     expect(handler).not.toHaveBeenCalled()
   })
+
+  it('renders working-tree Git diff for uncommitted files not tracked in session changes and falls back to preview once clean', async () => {
+    const store = createStore<Record<string, unknown>>(() => ({
+      ...baseState(),
+      changes: {
+        s1: [
+          {
+            changeId: 'c-committed',
+            path: 'src/already-committed.ts',
+            kind: 'modify',
+            status: 'pending',
+            turnId: 't1',
+            hunks: [],
+            added: 1,
+            removed: 0,
+            createdAt: 1,
+          },
+        ],
+      },
+    }))
+
+    const handler = installBridge((method, params) => {
+      if (method === 'project.gitWorkingStatus') {
+        return {
+          isRepo: true,
+          currentBranch: 'main',
+          working: { staged: 1, unstaged: 0, untracked: 0, total: 1 },
+          files: [
+            {
+              path: 'src/renamed.ts',
+              oldPath: 'src/old.ts',
+              kind: 'modify',
+              code: 'R',
+              staged: true,
+              unstaged: false,
+              untracked: false,
+              added: 1,
+              removed: 1,
+            },
+          ],
+        }
+      }
+      if (method === 'project.gitFileDiff') {
+        const req = params as { path: string; oldPath?: string }
+        expect(req.oldPath).toBe('src/old.ts')
+        return { state: 'ready', before: 'const oldVal = 1\n', after: 'const newVal = 2\n' }
+      }
+      if (method === 'fs.read') {
+        return { content: { kind: 'text', text: 'export const clean = true\n' } }
+      }
+      return {}
+    })
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreProvider store={store as never}>
+          <FileViewer path="src/renamed.ts" view={view} sessionId="s1" />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+
+    expect(await screen.findByText('工作区未提交改动')).toBeTruthy()
+    expect(screen.getByText(/重命名自 src\/old\.ts/)).toBeTruthy()
+    expect(await screen.findByText(/newVal/)).toBeTruthy()
+
+    // 点击刷新按钮会重新请求工作区状态与文件 Diff
+    await userEvent.click(screen.getByRole('button', { name: '重新读取文件' }))
+    expect(handler).toHaveBeenCalledWith(
+      'project.gitFileDiff',
+      expect.objectContaining({ sha: 'WORKING', path: 'src/renamed.ts', oldPath: 'src/old.ts' }),
+      undefined,
+    )
+
+    cleanup()
+
+    // 已在 Git 中提交干净的旧会话改动不再显示过期 Diff，直接进入源码预览
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreProvider store={store as never}>
+          <FileViewer path="src/already-committed.ts" view={view} sessionId="s1" />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    expect(await screen.findByText('clean')).toBeTruthy()
+  })
 })
 
 function summary(changeSetId: string) {

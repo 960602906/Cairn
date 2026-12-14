@@ -103,6 +103,32 @@ export const GitChangedFile = z.object({
 })
 export type GitChangedFile = z.infer<typeof GitChangedFile>
 
+/** 工作区单文件状态短码：M 修改、A 新增、D 删除、R 重命名、C 复制、U 冲突、? 未跟踪。 */
+export const GitWorkingFileCode = z.enum(['M', 'A', 'D', 'R', 'C', 'U', '?'])
+export type GitWorkingFileCode = z.infer<typeof GitWorkingFileCode>
+
+export const GitWorkingFile = z.object({
+  path: z.string().min(1).max(4096),
+  oldPath: z.string().min(1).max(4096).optional(),
+  kind: FileChangeKind,
+  code: GitWorkingFileCode,
+  staged: z.boolean(),
+  unstaged: z.boolean(),
+  untracked: z.boolean(),
+  added: NonNegativeInt,
+  removed: NonNegativeInt,
+  binary: z.boolean().optional(),
+})
+export type GitWorkingFile = z.infer<typeof GitWorkingFile>
+
+export const GitWorkingStatusResult = z.object({
+  isRepo: z.boolean(),
+  currentBranch: z.string().optional(),
+  working: GitWorkingSummary,
+  files: z.array(GitWorkingFile),
+})
+export type GitWorkingStatusResult = z.infer<typeof GitWorkingStatusResult>
+
 export const GitCommitDetail = z.object({
   sha: z.string().min(1).max(64),
   message: z.string().optional(),

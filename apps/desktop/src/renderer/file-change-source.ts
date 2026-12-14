@@ -1,14 +1,16 @@
 /**
- * 文件标签的改动来源：一个文件可能同时出现在主工作区的会话改动与子运行待审阅的改动集里。
+ * 文件标签的改动来源：一个文件可能来自本会话写文件改动、子运行待审阅改动集，或 Git 工作区的真实未提交改动。
  *
- * 优先级：会话改动（已经写进主工作区）优先；其次是待审阅（`pending`）的改动集。
- * 改动集详情按需读取（`changeset.get`），命中缓存后打开别的文件不再请求；同一改动集的
- * 并发调用由 `ensureChangeSetLoaded` 去重。
+ * 优先级：
+ * 1. 会话改动（若 Git 工作区状态已知且该文件已干净提交，则不再展示过期的会话改动，直接回到源码预览）；
+ * 2. 子运行待审阅（`pending`）的改动集；
+ * 3. Git 工作区真实未提交改动（覆盖跨会话遗留、终端/格式化命令产生或外部编辑器修改的文件）。
  */
 import { useEffect, useMemo } from 'react'
-import type { ChangeSetFileInfo, ChangeSetSummary } from '@cairn/protocol'
+import type { ChangeSetFileInfo, ChangeSetSummary, GitWorkingFile } from '@cairn/protocol'
 import { fileEntries, type FileEntry } from './file-changes.js'
 import { useSessionStore } from './store-context.js'
+import { useGitWorkingStatus } from './use-git-working-status.js'
 
 export type FileChangeSource =
   /** 还在判断：有待审阅改动集的详情没读完。 */
@@ -25,8 +27,18 @@ export type FileChangeSource =
       /** 同一文件还出现在其余几个待审阅改动集里。 */
       readonly additional: number
     }
+  /** Git 工作区尚未提交的真实改动（对比 HEAD）。 */
+  | {
+      readonly status: 'workingTree'
+      readonly projectId: string
+      readonly file: GitWorkingFile
+    }
 
-export function useFileChangeSource(sessionId: string | undefined, path: string): FileChangeSource {
+export function useFileChangeSource(
+  sessionId: string | undefined,
+  path: string,
+  projectId?: string | undefined,
+): FileChangeSource {
   const changes = useSessionStore((state) =>
     sessionId === undefined ? undefined : state.changes[sessionId],
   )
@@ -56,6 +68,17 @@ export function useFileChangeSource(sessionId: string | undefined, path: string)
     (changeSet) =>
       details[changeSet.changeSetId] === undefined && errors[changeSet.changeSetId] === undefined,
   )
+  const { status: workingStatus } = useGitWorkingStatus(projectId, {
+    enabled: sessionId !== undefined && projectId !== undefined && !missing,
+  })
+
+  const workingFile = useMemo(
+    () =>
+      workingStatus?.isRepo === true
+        ? workingStatus.files.find((item) => item.path === path)
+        : undefined,
+    [path, workingStatus],
+  )
 
   useEffect(() => {
     if (sessionId === undefined) return
@@ -69,7 +92,9 @@ export function useFileChangeSource(sessionId: string | undefined, path: string)
     }
   }, [details, ensureChangeSetLoaded, errors, pending, sessionId])
 
-  if (entry !== undefined) return { status: 'session', entry }
+  const sessionStillDirty = workingStatus?.isRepo === true ? workingFile !== undefined : true
+  if (entry !== undefined && sessionStillDirty) return { status: 'session', entry }
+
   const first = matches[0]
   if (first !== undefined)
     return {
@@ -78,5 +103,10 @@ export function useFileChangeSource(sessionId: string | undefined, path: string)
       file: first.file,
       additional: matches.length - 1,
     }
+
+  if (workingFile !== undefined && projectId !== undefined) {
+    return { status: 'workingTree', projectId, file: workingFile }
+  }
+
   return missing ? { status: 'loading' } : { status: 'none' }
 }

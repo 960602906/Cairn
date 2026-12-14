@@ -11,22 +11,30 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SessionView } from '@cairn/core'
 import { translateError } from '@cairn/i18n'
-import { RpcError, type FileContent, type ProjectSummary } from '@cairn/protocol'
+import {
+  GIT_WORKING_TREE_REF,
+  RpcError,
+  type FileContent,
+  type GitWorkingFile,
+  type ProjectSummary,
+} from '@cairn/protocol'
 import { getMainApi } from './api.js'
 import { FileStatusBadge } from './ChangeSetReview.js'
 import { changeSetDiffContent, changeSetFileKind } from './change-set-patch.js'
 import { CopyButton } from './CopyButton.js'
 import { splitPath, Token } from './CodeCard.js'
-import { DiffCard } from './DiffCard.js'
+import { DiffCard, type DiffContent } from './DiffCard.js'
 import type { FileDiffMode } from './file-changes.js'
 import { useFileChangeSource } from './file-change-source.js'
 import { FileDiff, useCanRevert } from './FileChanges.js'
 import { FileTypeIcon } from './file-icons.js'
+import { gitStatusDisplayLetter, gitStatusToneClass } from './git-working-model.js'
 import { useHighlight } from './highlight.js'
 import { languageForPath } from './languages.js'
 import { useSessionStore } from './store-context.js'
 import { Button, cn, PanelEmpty, SegmentedControl, Spinner } from './ui/index.js'
 import { formatBytes } from './update-model.js'
+import { refreshGitWorkingStatus } from './use-git-working-status.js'
 
 export const FILE_PREVIEW_MAX_LINES = 5000
 
@@ -117,6 +125,58 @@ function usePreviewContent({
   return state
 }
 
+function useWorkingTreeDiffContent({
+  projectId,
+  file,
+  enabled,
+  version,
+}: {
+  readonly projectId: string | undefined
+  readonly file: GitWorkingFile | undefined
+  readonly enabled: boolean
+  readonly version: number
+}): DiffContent {
+  const [loaded, setLoaded] = useState<{ readonly key: string; readonly content: DiffContent }>()
+  const targetPath = file?.path
+  const oldPath = file?.oldPath
+  const key = `${projectId ?? ''}:${targetPath ?? ''}:${oldPath ?? ''}:${version}`
+
+  useEffect(() => {
+    if (!enabled || !projectId || !targetPath) return
+    const api = getMainApi()
+    if (!api) {
+      setLoaded({ key, content: { state: 'error' } })
+      return
+    }
+    let alive = true
+    void api
+      .request('project.gitFileDiff', {
+        projectId,
+        sha: GIT_WORKING_TREE_REF,
+        path: targetPath,
+        ...(oldPath !== undefined ? { oldPath } : {}),
+      })
+      .then((res) => {
+        if (!alive) return
+        const next: DiffContent =
+          res.state === 'binary'
+            ? { state: 'binary' }
+            : res.state === 'too_large'
+              ? { state: 'too_large' }
+              : { state: 'ready', before: res.before, after: res.after }
+        setLoaded({ key, content: next })
+      })
+      .catch(() => {
+        if (alive) setLoaded({ key, content: { state: 'error' } })
+      })
+    return () => {
+      alive = false
+    }
+  }, [enabled, key, oldPath, projectId, targetPath])
+
+  return loaded?.key === key ? loaded.content : { state: 'loading' }
+}
+
 export function FileViewer({
   path,
   view,
@@ -142,19 +202,33 @@ export function FileViewer({
   const { t } = useTranslation('session')
   const projects = useSessionStore((state) => state.projects ?? EMPTY_PROJECTS)
   const projectPath = view?.info?.projectPath
-  const project = projects.find((item) => item.path === projectPath)
+  const project = projects.find(
+    (item) => item.projectId === view?.info?.projectId || item.path === projectPath,
+  )
+  const projectId = view?.info?.projectId ?? project?.projectId
   const [version, setVersion] = useState(0)
   const [wrap, setWrap] = useState(false)
-  const source = useFileChangeSource(sessionId, path)
-  const hasChanges = source.status === 'session' || source.status === 'changeSet'
+  const source = useFileChangeSource(
+    sessionId,
+    path,
+    sessionId === undefined ? undefined : projectId,
+  )
+  const hasChanges =
+    source.status === 'session' || source.status === 'changeSet' || source.status === 'workingTree'
   /** 还在等改动集详情：先不读源码，避免先闪一下预览再切到改动。 */
   const waiting = source.status === 'loading'
   const effective: FileDiffMode = hasChanges ? (mode ?? 'changes') : 'preview'
   const showPreview = effective === 'preview' && !waiting
   const state = usePreviewContent({
-    projectId: project?.projectId,
+    projectId,
     path,
     enabled: showPreview,
+    version,
+  })
+  const workingDiffContent = useWorkingTreeDiffContent({
+    projectId: source.status === 'workingTree' ? source.projectId : undefined,
+    file: source.status === 'workingTree' ? source.file : undefined,
+    enabled: effective === 'changes' && source.status === 'workingTree',
     version,
   })
   const canRevert = useCanRevert(sessionId ?? view?.sessionId ?? '')
@@ -180,8 +254,12 @@ export function FileViewer({
   }, [line, path, showPreview, state.status])
 
   const reveal = () => {
-    if (!project) return
-    void getMainApi()?.request('fs.reveal', { projectId: project.projectId, path })
+    if (!projectId) return
+    void getMainApi()?.request('fs.reveal', { projectId, path })
+  }
+  const reloadFile = () => {
+    setVersion((n) => n + 1)
+    if (source.status === 'workingTree') void refreshGitWorkingStatus(source.projectId)
   }
   const changeSet = source.status === 'changeSet' ? source.changeSet : undefined
 
@@ -214,18 +292,18 @@ export function FileViewer({
             />
           )}
           {effective === 'preview' && (
-            <>
-              <IconAction
-                label={t('code.wrap')}
-                pressed={wrap}
-                onClick={() => setWrap((current) => !current)}
-              >
-                <WrapText aria-hidden />
-              </IconAction>
-              <IconAction label={t('fileViewer.refresh')} onClick={() => setVersion((n) => n + 1)}>
-                <RefreshCw aria-hidden />
-              </IconAction>
-            </>
+            <IconAction
+              label={t('code.wrap')}
+              pressed={wrap}
+              onClick={() => setWrap((current) => !current)}
+            >
+              <WrapText aria-hidden />
+            </IconAction>
+          )}
+          {(effective === 'preview' || source.status === 'workingTree') && (
+            <IconAction label={t('fileViewer.refresh')} onClick={reloadFile}>
+              <RefreshCw aria-hidden />
+            </IconAction>
           )}
           <IconAction label={t('fileTree.reveal')} onClick={reveal}>
             <FolderOpen aria-hidden />
@@ -273,6 +351,40 @@ export function FileViewer({
             kind={changeSetFileKind(source.file.kind)}
             language={languageForPath(source.file.path)}
             content={changeSetDiffContent(source.file)}
+            added={source.file.added}
+            removed={source.file.removed}
+          />
+        </div>
+      )}
+      {effective === 'changes' && source.status === 'workingTree' && (
+        <div className="flex min-h-0 flex-1 flex-col overflow-auto px-3 py-3">
+          <div className="flex flex-wrap items-center gap-2 pb-2 text-note">
+            <span
+              className={cn(
+                'inline-flex min-w-4 items-center justify-center rounded-xs bg-sunk px-1.5 py-0.5 font-mono text-micro font-semibold',
+                gitStatusToneClass(source.file.code),
+              )}
+              title={t(`gitWorking.status.${source.file.code}`)}
+            >
+              {gitStatusDisplayLetter(source.file.code)}
+            </span>
+            <span className="text-muted">{t('fileViewer.source.workingTree')}</span>
+            {source.file.oldPath !== undefined && (
+              <span
+                className="truncate font-mono text-micro text-faint"
+                title={source.file.oldPath}
+              >
+                · {t('fileViewer.renamedFrom', { oldPath: source.file.oldPath })}
+              </span>
+            )}
+          </div>
+          <DiffCard
+            key={source.file.path}
+            className="my-0"
+            path={source.file.path}
+            kind={source.file.kind}
+            language={languageForPath(source.file.path)}
+            content={workingDiffContent}
             added={source.file.added}
             removed={source.file.removed}
           />
