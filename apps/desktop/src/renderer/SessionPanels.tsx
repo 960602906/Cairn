@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next'
 import { planProgressSteps, resolvePlanPanelPlan, type SessionView } from '@cairn/core'
 import type { ChangeSetSummary, ProjectSummary, SessionStatus } from '@cairn/protocol'
 import { ArtifactsPanel } from './ArtifactsPanel.js'
-import { GitGraphPanel } from './GitGraphPanel.js'
+import { GitPanel } from './GitPanel.js'
 import { ChangeSetReview, ChangeSetStatusBadge } from './ChangeSetReview.js'
 import { DelegationPanel } from './DelegationPanel.js'
 import { GoalPanel } from './GoalPanel.js'
@@ -113,20 +113,27 @@ const EMPTY_PROJECTS: readonly ProjectSummary[] = []
 const EMPTY_CHANGE_SETS: readonly ChangeSetSummary[] = []
 
 function FilesPanel({
+  sessionId,
   view,
+  status,
   active,
   onOpenFile,
   onFileRenamed,
   onFileDeleted,
 }: SessionPanelContext) {
   const projects = useSessionStore((state) => state.projects ?? EMPTY_PROJECTS)
+  const sessionChangesCount = useSessionStore((state) => state.changes[sessionId]?.length ?? 0)
   const projectPath = view?.info?.projectPath
-  const project = projects.find((item) => item.path === projectPath)
+  const project = projects.find(
+    (item) => item.projectId === view?.info?.projectId || item.path === projectPath,
+  )
+  const refreshKey = `${status}:${view?.messages.length ?? 0}:${sessionChangesCount}`
   return (
     <FileTreeBrowser
       project={project}
       variant="panel"
       active={active}
+      refreshKey={refreshKey}
       {...(onOpenFile === undefined ? {} : { onOpenFile })}
       {...(onFileRenamed === undefined ? {} : { onFileRenamed })}
       {...(onFileDeleted === undefined ? {} : { onFileDeleted })}
@@ -332,7 +339,7 @@ export const SESSION_PANEL_DEFINITIONS: readonly SessionPanelDefinition[] = [
     shortLabel: 'sidePanel.gitShort',
     label: 'sidePanel.git',
     addable: true,
-    content: GitGraphPanel,
+    content: GitPanel,
   },
   {
     id: 'run',

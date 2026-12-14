@@ -22,13 +22,24 @@ import {
   type GitLogResult,
   type GitRefBadge,
   type GitSessionLink,
+  type GitWorkingStatusResult,
   type GitWorkingSummary,
 } from '@cairn/protocol'
 import type { Storage } from '@cairn/storage'
 import type { SessionEventService } from './event-service.js'
 import { computeGitGraphLayout, deriveRemoteCommitUrlPrefix } from './git-log-graph.js'
+import {
+  collectNumstatInto,
+  EMPTY_WORKING_SUMMARY,
+  parseWorkingPorcelain,
+  readWorkingTreeStatus,
+  sameOrInsideRepo,
+  workingFilesToChangedFiles,
+  type NumstatEntry,
+} from './git-worktree-status.js'
 
 export { computeGitGraphLayout, deriveRemoteCommitUrlPrefix } from './git-log-graph.js'
+export { parseWorkingPorcelain } from './git-worktree-status.js'
 
 export const GitLogErrorCode = {
   Unavailable: 'git_log.unavailable',
@@ -50,6 +61,7 @@ export interface GitLogCommands {
     skip?: number | undefined
     limit?: number | undefined
   }): Promise<GitLogResult>
+  workingStatus(input: { projectId: string }): Promise<GitWorkingStatusResult>
   commitDetail(input: { projectId: string; sha: string }): Promise<GitCommitDetail>
   fileDiff(input: {
     projectId: string
@@ -106,44 +118,6 @@ function normalizeRepoPath(raw: string): string {
   }
   if (parts.length === 0) throw new RpcError(GitLogErrorCode.InvalidPath, { path: raw })
   return parts.join('/')
-}
-
-const sameOrInside = (root: string, candidate: string): boolean => {
-  const rel = path.relative(
-    process.platform === 'win32' ? root.toLowerCase() : root,
-    process.platform === 'win32' ? candidate.toLowerCase() : candidate,
-  )
-  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))
-}
-
-/** 从远端 origin URL 推导提交详情前缀（仅限可识别的 GitHub / GitLab / Gitee HTTPS 地址）。 */
-
-export function parseWorkingPorcelain(stdout: string): GitWorkingSummary {
-  let staged = 0
-  let unstaged = 0
-  let untracked = 0
-  let total = 0
-  const entries = stdout.split('\0')
-  for (let i = 0; i < entries.length; i += 1) {
-    const entry = entries[i]!
-    if (entry.length < 3) continue
-    const x = entry[0]!
-    const y = entry[1]!
-    if (x === '?' && y === '?') {
-      untracked += 1
-      total += 1
-      continue
-    }
-    if (x === '!' && y === '!') continue
-    if (x !== ' ') staged += 1
-    if (y !== ' ') unstaged += 1
-    total += 1
-    // 重命名或复制在 `-z` 模式下紧跟一个原路径字段，跳过它以免误计。
-    if (x === 'R' || x === 'C' || y === 'R' || y === 'C') {
-      i += 1
-    }
-  }
-  return { staged, unstaged, untracked, total }
 }
 
 interface TurnWindow {
@@ -272,7 +246,7 @@ export function createGitLogService(options: GitLogServiceOptions): GitLogComman
           { cwd: root, allowFail: true },
         ),
         git.run(['remote', 'get-url', 'origin'], { cwd: root, allowFail: true }),
-        git.run(['status', '--porcelain=v1', '-z'], { cwd: root, allowFail: true }),
+        git.run(['status', '--porcelain=v1', '-z', '-uall'], { cwd: root, allowFail: true }),
       ])
 
       const currentBranch =
@@ -282,10 +256,10 @@ export function createGitLogService(options: GitLogServiceOptions): GitLogComman
         originRes.code === 0
           ? deriveRemoteCommitUrlPrefix(originRes.stdout.toString('utf8'))
           : undefined
-      const working =
+      const working: GitWorkingSummary =
         statusRes.code === 0
           ? parseWorkingPorcelain(statusRes.stdout.toString('utf8'))
-          : { staged: 0, unstaged: 0, untracked: 0, total: 0 }
+          : EMPTY_WORKING_SUMMARY
 
       const branches: string[] = []
       const refsBySha = new Map<string, GitRefBadge[]>()
@@ -424,77 +398,18 @@ export function createGitLogService(options: GitLogServiceOptions): GitLogComman
       }
     },
 
+    async workingStatus({ projectId }) {
+      const { git, root } = await requireGitAndProject(projectId)
+      return readWorkingTreeStatus(git, root)
+    },
+
     async commitDetail({ projectId, sha: rawSha }) {
       const { git, root } = await requireGitAndProject(projectId)
       const sha = validateRevision(rawSha)
 
       if (sha === GIT_WORKING_TREE_REF) {
-        const [statusRes, numstatHeadRes, numstatCachedRes, numstatWorkRes] = await Promise.all([
-          git.run(['status', '--porcelain=v1', '-z'], { cwd: root, allowFail: true }),
-          git.run(['diff', 'HEAD', '--numstat', '-z', '--'], { cwd: root, allowFail: true }),
-          git.run(['diff', '--cached', '--numstat', '-z', '--'], { cwd: root, allowFail: true }),
-          git.run(['diff', '--numstat', '-z', '--'], { cwd: root, allowFail: true }),
-        ])
-        const statsByPath = new Map<string, { added: number; removed: number; binary: boolean }>()
-        const collectNumstat = (raw: string) => {
-          const parts = raw.split('\0')
-          for (let i = 0; i < parts.length; i += 1) {
-            const line = parts[i]!
-            if (!line) continue
-            const tab1 = line.indexOf('\t')
-            const tab2 = tab1 === -1 ? -1 : line.indexOf('\t', tab1 + 1)
-            if (tab1 === -1 || tab2 === -1) continue
-            const addStr = line.slice(0, tab1)
-            const delStr = line.slice(tab1 + 1, tab2)
-            let filePath = line.slice(tab2 + 1)
-            // 重命名在 numstat -z 下路径为空，紧跟 oldPath 与 newPath 两个 NUL 项
-            if (filePath === '' && i + 2 < parts.length) {
-              filePath = parts[i + 2]!
-              i += 2
-            }
-            const binary = addStr === '-' || delStr === '-'
-            statsByPath.set(filePath, {
-              added: binary ? 0 : Number.parseInt(addStr, 10) || 0,
-              removed: binary ? 0 : Number.parseInt(delStr, 10) || 0,
-              binary,
-            })
-          }
-        }
-        if (numstatHeadRes.code === 0) {
-          collectNumstat(numstatHeadRes.stdout.toString('utf8'))
-        } else {
-          if (numstatCachedRes.code === 0) collectNumstat(numstatCachedRes.stdout.toString('utf8'))
-          if (numstatWorkRes.code === 0) collectNumstat(numstatWorkRes.stdout.toString('utf8'))
-        }
-
-        const files: GitChangedFile[] = []
-        if (statusRes.code === 0) {
-          const tokens = statusRes.stdout.toString('utf8').split('\0')
-          for (let i = 0; i < tokens.length; i += 1) {
-            const token = tokens[i]!
-            if (token.length < 4) continue
-            const xy = token.slice(0, 2)
-            if (xy === '!!') continue
-            const filePath = token.slice(3)
-            let oldPath: string | undefined
-            if (xy.includes('R') || xy.includes('C')) {
-              oldPath = tokens[i + 1]
-              i += 1
-            }
-            const kind: FileChangeKind =
-              xy === '??' || xy.includes('A') ? 'create' : xy.includes('D') ? 'delete' : 'modify'
-            const stat = statsByPath.get(filePath)
-            files.push({
-              path: filePath,
-              ...(oldPath ? { oldPath } : {}),
-              kind,
-              added: stat?.added ?? 0,
-              removed: stat?.removed ?? 0,
-              ...(stat?.binary ? { binary: true } : {}),
-            })
-          }
-        }
-        return { sha: GIT_WORKING_TREE_REF, files }
+        const status = await readWorkingTreeStatus(git, root)
+        return { sha: GIT_WORKING_TREE_REF, files: workingFilesToChangedFiles(status.files) }
       }
 
       const [metaRes, statusRes, numstatRes] = await Promise.all([
@@ -522,29 +437,9 @@ export function createGitLogService(options: GitLogServiceOptions): GitLogComman
         .split('\x1f')
       const authoredAt = Math.max(0, Number.parseInt(authoredSec, 10) * 1000 || 0)
 
-      const statsByPath = new Map<string, { added: number; removed: number; binary: boolean }>()
+      const statsByPath = new Map<string, NumstatEntry>()
       if (numstatRes.code === 0) {
-        const parts = numstatRes.stdout.toString('utf8').split('\0')
-        for (let i = 0; i < parts.length; i += 1) {
-          const line = parts[i]!
-          if (!line) continue
-          const tab1 = line.indexOf('\t')
-          const tab2 = tab1 === -1 ? -1 : line.indexOf('\t', tab1 + 1)
-          if (tab1 === -1 || tab2 === -1) continue
-          const addStr = line.slice(0, tab1)
-          const delStr = line.slice(tab1 + 1, tab2)
-          let filePath = line.slice(tab2 + 1)
-          if (filePath === '' && i + 2 < parts.length) {
-            filePath = parts[i + 2]!
-            i += 2
-          }
-          const binary = addStr === '-' || delStr === '-'
-          statsByPath.set(filePath, {
-            added: binary ? 0 : Number.parseInt(addStr, 10) || 0,
-            removed: binary ? 0 : Number.parseInt(delStr, 10) || 0,
-            binary,
-          })
-        }
+        collectNumstatInto(numstatRes.stdout.toString('utf8'), statsByPath)
       }
 
       const files: GitChangedFile[] = []
@@ -604,12 +499,12 @@ export function createGitLogService(options: GitLogServiceOptions): GitLogComman
       if (sha === GIT_WORKING_TREE_REF) {
         beforeBuf = await readGitBlob('HEAD', oldRelPath)
         const candidate = path.resolve(root, ...relPath.split('/'))
-        if (!sameOrInside(root, candidate)) {
+        if (!sameOrInsideRepo(root, candidate)) {
           throw new RpcError(GitLogErrorCode.InvalidPath, { path: relPath })
         }
         try {
           const real = await fsp.realpath(candidate)
-          if (!sameOrInside(root, real)) {
+          if (!sameOrInsideRepo(root, real)) {
             throw new RpcError(GitLogErrorCode.InvalidPath, { path: relPath })
           }
           const stat = await fsp.stat(real)

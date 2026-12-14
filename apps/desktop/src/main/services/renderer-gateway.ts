@@ -360,6 +360,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       endpoint.handle('project.remove', (params) => projects.remove(params))
       const requireGitLog = () => requireService(options.gitLog, GitLogErrorCode.Unavailable)
       endpoint.handle('project.gitLog', (params) => requireGitLog().log(params))
+      endpoint.handle('project.gitWorkingStatus', (params) => requireGitLog().workingStatus(params))
       endpoint.handle('project.gitCommitDetail', (params) => requireGitLog().commitDetail(params))
       endpoint.handle('project.gitFileDiff', (params) => requireGitLog().fileDiff(params))
       endpoint.handle('gitAvatar.resolve', async (params) =>
