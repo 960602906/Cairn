@@ -131,6 +131,43 @@ export function runHadAssistantToolCallsBeforeTurn(
   })
 }
 
+/** 同 run 上、当前轮之前是否已有用户消息引用过工作区路径或文件后缀。 */
+export function runHadPriorUserWorkspaceCueInRun(
+  messages: readonly MessageView[],
+  turnId: string | undefined,
+  runId: string,
+): boolean {
+  return messages.some((message) => {
+    if (message.role !== 'user' || message.runId !== runId) return false
+    if (turnId !== undefined && message.turnId === turnId) return false
+    return userTextReferencesWorkspace([message], message.turnId)
+  })
+}
+
+function userPlainChineseStartsWithBa(raw: string): boolean {
+  return /^把/u.test(raw.trim())
+}
+
+/** 读「这+量词」指代形态（如「这段逻辑」「这个问题」），不是措辞表分类。 */
+function userPlainChineseReferencesDeicticTopic(raw: string): boolean {
+  return /这[个次段项]/u.test(raw)
+}
+
+function userLatinHasConjunctiveClause(raw: string): boolean {
+  return /\band\b/i.test(raw)
+}
+
+function userLatinReferencesDeicticTopic(raw: string): boolean {
+  return /\bthis\b/i.test(raw)
+}
+
+/** 短中文收执语（如「好的」），与续改类编码接活区分。 */
+function userPlainChineseLooksLikeBriefReceipt(raw: string): boolean {
+  const compact = raw.replace(/\s/g, '')
+  if (compact.length === 0 || compact.length > 4) return false
+  return /^好的?[!！。~]*$/u.test(compact) || /^[行嗯噢哦][!！。~]*$/u.test(compact)
+}
+
 /**
  * 首条 content prose 是否应归入思考区：@ / 路径 / 委派、同 run 续接工具链，或 tool-capable Agent 上的普通键入。
  */
@@ -162,7 +199,7 @@ export function userTurnFirstStreamProsePrefersThinking(
   if (userTurnStreamsBodyByUserConstraint(messages, turnId)) return false
   if (!agentExposesModelToolsForRun(run)) return false
   if (userTurnOrdinaryBodyReplyTurn(messages, turnId, run, allMessages, runId)) return false
-  return userTurnMayLeadToToolSteps(messages, turnId, run, allMessages, runId)
+  return true
 }
 
 /**
@@ -178,17 +215,28 @@ export function userTurnOrdinaryBodyReplyTurn(
 ): boolean {
   if (userTurnStreamsBodyByUserConstraint(messages, turnId)) return true
   if (runHadAssistantToolCallsBeforeTurn(allMessages, turnId, runId)) return false
+  if (runHadPriorUserWorkspaceCueInRun(allMessages, turnId, runId)) return false
   if (userTurnSignalsOngoingToolChain(messages, turnId, run)) return false
   if (!agentExposesModelToolsForRun(run)) return true
   if (userTurnHasExplicitInvokeToolCue(messages, turnId, run)) return false
   const user = latestUserMessageInTurn(messages, turnId)
   if (user === undefined) return false
   if (user.origin === 'goal' || user.origin === 'plan') return false
-  if (textOf(user.content).trim() === '') return false
-  return (
-    !runHadAssistantToolCallsBeforeTurn(allMessages, turnId, runId) &&
-    !userTurnSignalsOngoingToolChain(messages, turnId, run)
-  )
+  const raw = textOf(user.content).trim()
+  if (raw === '') return false
+
+  if (userTextReferencesWorkspace(messages, turnId)) return false
+  if (userPlainChineseStartsWithBa(raw)) return false
+  if (userLatinHasConjunctiveClause(raw)) return false
+  if (userPlainChineseLooksLikeBriefReceipt(raw)) return true
+
+  const hasLatin = /[A-Za-z]/.test(raw)
+  const hasCjk = /[\u4e00-\u9fff]/u.test(raw)
+  if (hasLatin && !hasCjk) return userLatinReferencesDeicticTopic(raw)
+  if (hasCjk && userPlainChineseReferencesDeicticTopic(raw)) return true
+  if (hasLatin && hasCjk) return true
+
+  return false
 }
 
 /**

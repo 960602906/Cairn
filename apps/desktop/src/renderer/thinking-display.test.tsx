@@ -467,6 +467,12 @@ const TURN_PRELUDE_PLAIN_REWRITE: EventEnvelope[] = [
 ]
 
 const TURN_PRELUDE_PLAIN_CODING_NO_PATH: EventEnvelope[] = [
+  ...START_PLAIN_CODING_NO_PATH,
+  ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' }),
+  evStep(6, 'step.started', { model: realModel }),
+]
+
+const TURN_PRELUDE_PLAIN_CODING_IMPLICIT_WORKSPACE: EventEnvelope[] = [
   ...START_PLAIN_CODING_IMPLICIT_WORKSPACE,
   ev(5, 'run.state.changed', { from: 'idle', to: 'thinking' }),
   evStep(6, 'step.started', { model: realModel }),
@@ -990,6 +996,16 @@ describe('classifyStreamingAssistantProse', () => {
       classifyStreamingAssistantProse(noPath.messages, noPathLive, noPath, noPathLive.text),
     ).toBe('thinking')
     expect(liveAssistantParts(noPathLive, noPath.messages, noPath).answerText).toBe('')
+    const implicitWorkspace = view(TURN_PRELUDE_PLAIN_CODING_IMPLICIT_WORKSPACE)
+    const implicitLive = { ...navLive, text: 'Let me inspect packages/i18n next.' }
+    expect(
+      classifyStreamingAssistantProse(
+        implicitWorkspace.messages,
+        implicitLive,
+        implicitWorkspace,
+        implicitLive.text,
+      ),
+    ).toBe('thinking')
     const zh = view(TURN_PRELUDE_CODING_QUESTION_ZH)
     const zhLive = { ...navLive, text: '我先跑一下测试确认失败点。' }
     expect(classifyStreamingAssistantProse(zh.messages, zhLive, zh, zhLive.text)).toBe('thinking')

@@ -636,6 +636,36 @@ describe('userTurnOrdinaryBodyReplyTurn edge cases', () => {
     ).toBe(false)
   })
 
+  it('returns false for fresh tool-capable coding handoffs without @, path, or prior run tools', () => {
+    for (const prompt of [
+      '改下吧',
+      '继续改',
+      '把对话导航预览精简一下',
+      'Please read the checkpoint chain and fix locale fallback handling in the i18n module.',
+      'implement message folding',
+    ]) {
+      const session = view(startWithPrompt(prompt))
+      expect(
+        userTurnOrdinaryBodyReplyTurn(
+          session.messages,
+          't1',
+          session.runs.r1,
+          session.messages,
+          'r1',
+        ),
+      ).toBe(false)
+      expect(
+        userTurnFirstStreamProsePrefersThinking(
+          session.messages,
+          't1',
+          session.runs.r1,
+          session.messages,
+          'r1',
+        ),
+      ).toBe(true)
+    }
+  })
+
   it('treats short fresh turns without structural tool cues as ordinary', () => {
     const session = view(startWithPrompt('好的'))
     expect(
