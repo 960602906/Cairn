@@ -8,6 +8,7 @@ import {
   liveOnStepAfterCompletedToolRound,
   liveStreamingShowsAnswerChannel,
 } from './streaming-prose.js'
+import { userTurnStreamsBodyByUserConstraint } from './user-turn-signals.js'
 import type { LiveMessageView } from '@cairn/core'
 
 const limits = { maxStepsPerTurn: 50, maxTurnDurationMs: 1_800_000, maxConsecutiveToolErrors: 5 }
@@ -738,6 +739,56 @@ describe('streaming-prose', () => {
     expect(liveOnStepAfterCompletedToolRound(base, live)).toBe(false)
   })
 
+  it('detects liveOnStepAfter when the completed tool round ended in failed status', () => {
+    const session = view([
+      ev(1, 'session.created', {
+        projectId: 'p1',
+        projectPath: '/w',
+        workspacePath: '/w',
+        title: 'x',
+      }),
+      ev(2, 'run.created', {
+        agent: { id: 'builtin.coder', version: 1 },
+        model,
+        mode: 'interactive',
+        limits,
+      }),
+      ev(3, 'message.user', { messageId: 'u1', content: text('fix a.ts') }),
+      ev(4, 'turn.started', {}),
+      evStep(5, 'step.started', { model }),
+      ev(6, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: [],
+        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
+        model,
+      }),
+      ev(7, 'tool.requested', { toolCallId: 'tc1', name: 'read_file', input: { path: 'a.ts' } }),
+      ev(8, 'tool.failed', {
+        toolCallId: 'tc1',
+        error: 'boom',
+        durationMs: 1,
+      }),
+      evStep(
+        9,
+        'step.completed',
+        { model, finishReason: 'tool_calls', durationMs: 1 },
+        't1',
+        'st1',
+      ),
+      evStep(10, 'step.started', { model }, 't1', 'st2'),
+    ])
+    const live: LiveMessageView = {
+      messageId: 'a2',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'Recovering from the failure.',
+      reasoning: '',
+      lastDeltaSeq: 11,
+      startedAt: 11,
+    }
+    expect(liveOnStepAfterCompletedToolRound(session, live)).toBe(true)
+  })
+
   it('detects liveOnStepAfter once step.started follows a completed tool round', () => {
     const session = view([
       ev(1, 'session.created', {
@@ -1273,5 +1324,182 @@ describe('streaming-prose', () => {
     const parts = liveAssistantParts(live, session.messages, session)
     expect(parts.reasoningText).toContain('Hidden reasoning trace.')
     expect(parts.answerText).toBe('Body text separate from reasoning.')
+  })
+
+  it('streams tool-only post-tool prose in the body when the user turn forbids tools', () => {
+    const session = view([
+      ev(1, 'session.created', {
+        projectId: 'p1',
+        projectPath: '/w',
+        workspacePath: '/w',
+        title: 'x',
+      }),
+      ev(2, 'run.created', {
+        agent: { id: 'builtin.coder', version: 1 },
+        model,
+        mode: 'interactive',
+        limits,
+      }),
+      ev(3, 'message.user', {
+        messageId: 'u1',
+        content: text('Answer in one sentence; do not use tools.'),
+      }),
+      ev(4, 'turn.started', {}),
+      evStep(5, 'step.started', { model }),
+      ev(6, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: [],
+        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
+        model,
+      }),
+      ...completeToolRound(7),
+      evStep(
+        9,
+        'step.completed',
+        { model, finishReason: 'tool_calls', durationMs: 1 },
+        't1',
+        'st1',
+      ),
+      evStep(10, 'step.started', { model }, 't1', 'st2'),
+    ])
+    const live: LiveMessageView = {
+      messageId: 'a2',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'Summary in one sentence.',
+      reasoning: '',
+      lastDeltaSeq: 11,
+      startedAt: 11,
+    }
+    expect(userTurnStreamsBodyByUserConstraint(session.messages, 't1')).toBe(true)
+    expect(classifyStreamingAssistantProse(session.messages, live, session, live.text)).toBe(
+      'answer',
+    )
+  })
+
+  it('keeps tool-only follow-on planning in thinking before the next step starts', () => {
+    const session = view([
+      ev(1, 'session.created', {
+        projectId: 'p1',
+        projectPath: '/w',
+        workspacePath: '/w',
+        title: 'x',
+      }),
+      ev(2, 'run.created', {
+        agent: { id: 'builtin.coder', version: 1 },
+        model,
+        mode: 'interactive',
+        limits,
+      }),
+      ev(3, 'message.user', {
+        messageId: 'u1',
+        content: text('fix locale paths under packages/i18n/locales'),
+      }),
+      ev(4, 'turn.started', {}),
+      evStep(5, 'step.started', { model }),
+      ev(6, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: [],
+        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
+        model,
+      }),
+      ...completeToolRound(7),
+    ])
+    const live: LiveMessageView = {
+      messageId: 'a2',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'Found locales under packages/i18n.',
+      reasoning: '',
+      lastDeltaSeq: 9,
+      startedAt: 9,
+    }
+    expect(classifyStreamingAssistantProse(session.messages, live, session, live.text)).toBe(
+      'thinking',
+    )
+  })
+
+  it('returns false from liveOnStepAfter while open tool work exists on the turn', () => {
+    const session = view([
+      ev(1, 'session.created', {
+        projectId: 'p1',
+        projectPath: '/w',
+        workspacePath: '/w',
+        title: 'x',
+      }),
+      ev(2, 'run.created', {
+        agent: { id: 'builtin.coder', version: 1 },
+        model,
+        mode: 'interactive',
+        limits,
+      }),
+      ev(3, 'message.user', { messageId: 'u1', content: text('fix a.ts') }),
+      ev(4, 'turn.started', {}),
+      evStep(5, 'step.started', { model }),
+      ev(6, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: [],
+        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
+        model,
+      }),
+      ...completeToolRound(7),
+      evStep(
+        9,
+        'step.completed',
+        { model, finishReason: 'tool_calls', durationMs: 1 },
+        't1',
+        'st1',
+      ),
+      evStep(10, 'step.started', { model }, 't1', 'st2'),
+      ev(11, 'tool.requested', { toolCallId: 'tc2', name: 'read_file', input: { path: 'b.ts' } }),
+    ])
+    const live: LiveMessageView = {
+      messageId: 'a2',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'Planning more reads.',
+      reasoning: '',
+      lastDeltaSeq: 12,
+      startedAt: 12,
+    }
+    expect(liveOnStepAfterCompletedToolRound(session, live)).toBe(false)
+  })
+
+  it('promotes live streaming when the run exposes no model tools after tools', () => {
+    const agentSpy = vi.spyOn(agentToolExposure, 'agentExposesModelTools').mockReturnValue(false)
+    const session = view([
+      ev(1, 'session.created', {
+        projectId: 'p1',
+        projectPath: '/w',
+        workspacePath: '/w',
+        title: 'x',
+      }),
+      ev(2, 'run.created', {
+        agent: { id: 'builtin.chat', version: 1 },
+        model,
+        mode: 'interactive',
+        limits,
+      }),
+      ev(3, 'message.user', { messageId: 'u1', content: text('hello') }),
+      ev(4, 'turn.started', {}),
+      ev(6, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: [],
+        toolCalls: [{ id: 'tc1', name: 'read_file', input: {} }],
+        model,
+      }),
+      ...completeToolRound(7),
+    ])
+    const live: LiveMessageView = {
+      messageId: 'a2',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'Plain answer.',
+      reasoning: '',
+      lastDeltaSeq: 9,
+      startedAt: 9,
+    }
+    expect(liveStreamingShowsAnswerChannel(session.messages, live, session)).toBe(true)
+    agentSpy.mockRestore()
   })
 })

@@ -112,8 +112,19 @@ export function liveOnStepAfterCompletedToolRound(
   return step.startedAt > toolBoundary
 }
 
+/** 上一轮 prose+工具收拢后、本条流式 prose 是否应留在思考区（仍有未收拢工具，或下一步尚未开始）。 */
+function livePostProseToolsStreamPrefersThinking(
+  view: SessionView,
+  live: LiveMessageView,
+): boolean {
+  const turnId = live.turnId
+  const runId = live.runId
+  if (turnHasOpenToolWork(view, turnId, runId)) return true
+  return !liveOnStepAfterCompletedToolRound(view, live)
+}
+
 /**
- * 流式阶段是否额外走正文通道（与 classify 并用）。首条 CJK 纯对话经 live 通道进正文；
+ * 流式阶段是否额外走正文通道（与 classify 并用）。普通说明类键入经 live 通道进正文；
  * 工具回合后的最终结论在 classify 已判 answer 时不必重复提升。
  */
 export function liveStreamingShowsAnswerChannel(
@@ -142,6 +153,7 @@ export function liveStreamingShowsAnswerChannel(
   const priorProse = textOf(lastPrior.content).trim()
   if (priorProse === '' && lastPrior.toolCalls.length > 0) {
     if (!userTurnMayLeadToToolSteps(messages, turnId, run, messages, live.runId)) return true
+    if (liveOnStepAfterCompletedToolRound(view, live)) return true
     return false
   }
   if (!userTurnMayLeadToToolSteps(messages, turnId, run, messages, live.runId)) return true
@@ -203,14 +215,14 @@ export function classifyStreamingAssistantProse(
       const priorTools = lastPrior.toolCalls.length > 0
       if (priorTools && priorProse !== '') {
         if (userTurnStreamsBodyByUserConstraint(messages, turnId)) return 'answer'
-        if (liveOnStepAfterCompletedToolRound(view, live)) return 'answer'
-        return 'thinking'
+        if (livePostProseToolsStreamPrefersThinking(view, live)) return 'thinking'
+        return 'answer'
       }
       if (priorTools && priorProse === '') {
         if (userTurnStreamsBodyByUserConstraint(messages, turnId)) return 'answer'
         if (!userTurnMayLeadToToolSteps(messages, turnId, run, messages, runId)) return 'answer'
-        if (liveOnStepAfterCompletedToolRound(view, live)) return 'answer'
-        return 'thinking'
+        if (!liveOnStepAfterCompletedToolRound(view, live)) return 'thinking'
+        return 'answer'
       }
       if (!priorTools && priorProse !== '') {
         if (userTurnStreamsBodyByUserConstraint(messages, turnId)) return 'answer'

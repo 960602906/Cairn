@@ -492,7 +492,6 @@ export {
   userTurnSignalsOngoingToolChain,
   userTurnStreamsBodyByUserConstraint,
   userTurnSuggestsToolWork,
-  userTurnUserTextHasLatinLetters,
   userTextReferencesWorkspace,
 } from './user-turn-signals.js'
 export {

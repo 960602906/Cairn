@@ -798,9 +798,9 @@ describe('classifyStreamingAssistantProse', () => {
     }
   })
 
-  it('keeps Latin first-stream planning in thinking on tool-capable agents', () => {
-    const session = view(TURN_PRELUDE_SUMMARIZE_EN)
-    const live = {
+  it('streams ordinary English prompts in the body on the first stream', () => {
+    const summarize = view(TURN_PRELUDE_SUMMARIZE_EN)
+    const summarizeLive = {
       messageId: 'm1',
       runId: 'r1',
       turnId: 't1',
@@ -809,8 +809,26 @@ describe('classifyStreamingAssistantProse', () => {
       lastDeltaSeq: 7,
       startedAt: 7,
     }
-    expect(liveStreamingShowsAnswerChannel(session.messages, live, session)).toBe(false)
-    expect(liveAssistantParts(live, session.messages, session).answerText).toBe('')
+    expect(liveStreamingShowsAnswerChannel(summarize.messages, summarizeLive, summarize)).toBe(true)
+    expect(liveAssistantParts(summarizeLive, summarize.messages, summarize).answerText).toBe(
+      summarizeLive.text,
+    )
+    for (const { prompt, reply } of [
+      { prompt: 'what does this project do', reply: 'Cairn is a local desktop agent workbench.' },
+    ]) {
+      const session = view(preludeForPlainPrompt(prompt))
+      const live = {
+        messageId: 'm1',
+        runId: 'r1',
+        turnId: 't1',
+        text: reply,
+        reasoning: '',
+        lastDeltaSeq: 7,
+        startedAt: 7,
+      }
+      expect(liveStreamingShowsAnswerChannel(session.messages, live, session)).toBe(true)
+      expect(liveAssistantParts(live, session.messages, session).answerText).toBe(live.text)
+    }
   })
 
   it('keeps a short plain command planning in thinking after step.started on a fresh turn', () => {
@@ -919,8 +937,8 @@ describe('classifyStreamingAssistantProse', () => {
     expect(liveAssistantParts(noPathLive, noPath.messages, noPath).answerText).toBe('')
     const zh = view(TURN_PRELUDE_CODING_QUESTION_ZH)
     const zhLive = { ...navLive, text: '我先跑一下测试确认失败点。' }
-    expect(classifyStreamingAssistantProse(zh.messages, zhLive, zh, zhLive.text)).toBe('answer')
-    expect(liveAssistantParts(zhLive, zh.messages, zh).answerText).toBe(zhLive.text)
+    expect(classifyStreamingAssistantProse(zh.messages, zhLive, zh, zhLive.text)).toBe('thinking')
+    expect(liveAssistantParts(zhLive, zh.messages, zh).answerText).toBe('')
     const en = view(TURN_PRELUDE_CODING_QUESTION_EN)
     const enLive = { ...navLive, text: 'Let me run the tests first.' }
     expect(classifyStreamingAssistantProse(en.messages, enLive, en, enLive.text)).toBe('thinking')
@@ -973,6 +991,52 @@ describe('classifyStreamingAssistantProse', () => {
       }
       expect(liveAssistantParts(live, session.messages, session).answerText).toBe(reply)
     }
+  })
+
+  it('keeps first-stream planning in thinking for review plain coding prompts without @ or path', () => {
+    for (const { prompt, plan } of [
+      { prompt: '改下吧', plan: '我先确认上下文后再改。' },
+      { prompt: '继续改', plan: '我先对一下上一步的 diff。' },
+      { prompt: '把对话导航预览精简一下', plan: '我先打开 ConversationNav 相关文件。' },
+    ]) {
+      const session = view(preludeForPlainPrompt(prompt))
+      const live = {
+        messageId: 'm1',
+        runId: 'r1',
+        turnId: 't1',
+        text: plan,
+        reasoning: '',
+        lastDeltaSeq: 7,
+        startedAt: 7,
+      }
+      expect(liveAssistantParts(live, session.messages, session).answerText).toBe('')
+      expect(liveAssistantParts(live, session.messages, session).reasoningText).toContain(plan)
+    }
+    const nav = view(TURN_PRELUDE_NAV_PREVIEW)
+    const navLive = {
+      messageId: 'm1',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'Let me read ConversationNav.tsx first.',
+      reasoning: '',
+      lastDeltaSeq: 7,
+      startedAt: 7,
+    }
+    expect(liveAssistantParts(navLive, nav.messages, nav).answerText).toBe('')
+  })
+
+  it('streams Cairn mixed-script info prompts in the body on the first stream', () => {
+    const session = view(preludeForPlainPrompt('Cairn 是做什么的'))
+    const live = {
+      messageId: 'm1',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'Cairn 是一个面向开发者的桌面 Agent 工作台。',
+      reasoning: '',
+      lastDeltaSeq: 7,
+      startedAt: 7,
+    }
+    expect(liveAssistantParts(live, session.messages, session).answerText).toBe(live.text)
   })
 
   it('streams the final reply in the body after tools when the user turn has no coding cues', () => {
@@ -1840,7 +1904,7 @@ describe('classifyStreamingAssistantProse', () => {
     ).toBe(false)
     const greeting = view(TURN_PRELUDE_REAL_GREETING)
     expect(
-      userTurnMayLeadToToolSteps(
+      userTurnOrdinaryBodyReplyTurn(
         greeting.messages,
         't1',
         greeting.runs.r1,
@@ -1848,6 +1912,15 @@ describe('classifyStreamingAssistantProse', () => {
         'r1',
       ),
     ).toBe(true)
+    expect(
+      userTurnMayLeadToToolSteps(
+        greeting.messages,
+        't1',
+        greeting.runs.r1,
+        greeting.messages,
+        'r1',
+      ),
+    ).toBe(false)
     expect(
       userTurnFirstStreamProsePrefersThinking(
         greeting.messages,

@@ -14,7 +14,6 @@ import {
   userTurnRequestsResponseLanguage,
   userTurnStreamsBodyByUserConstraint,
   userTurnSuggestsToolWork,
-  userTurnUserTextHasLatinLetters,
   userTurnRequestsVerbatimEcho,
   userTextReferencesWorkspace,
 } from './user-turn-signals.js'
@@ -66,9 +65,26 @@ describe('userTurnOrdinaryBodyReplyTurn', () => {
     }
   })
 
-  it('routes Latin-keyed plain turns through streaming while tool-capable agents may still lead to tools', () => {
-    const session = view(startWithPrompt('summarize this change'))
-    expect(userTurnUserTextHasLatinLetters(session.messages, 't1')).toBe(true)
+  it('treats informational Latin prompts as ordinary body turns without routing by script alone', () => {
+    for (const prompt of ['summarize this change', 'what does this project do']) {
+      const session = view(startWithPrompt(prompt))
+      expect(
+        userTurnOrdinaryBodyReplyTurn(
+          session.messages,
+          't1',
+          session.runs.r1,
+          session.messages,
+          'r1',
+        ),
+      ).toBe(true)
+      expect(
+        userTurnMayLeadToToolSteps(session.messages, 't1', session.runs.r1, session.messages, 'r1'),
+      ).toBe(false)
+    }
+  })
+
+  it('treats mixed-script informational prompts as ordinary body turns', () => {
+    const session = view(startWithPrompt('Cairn 是做什么的'))
     expect(
       userTurnOrdinaryBodyReplyTurn(
         session.messages,
@@ -77,19 +93,14 @@ describe('userTurnOrdinaryBodyReplyTurn', () => {
         session.messages,
         'r1',
       ),
-    ).toBe(false)
-    expect(
-      userTurnMayLeadToToolSteps(session.messages, 't1', session.runs.r1, session.messages, 'r1'),
     ).toBe(true)
   })
 
-  it('treats CJK-only prompts on tool-capable agents as ordinary body turns', () => {
+  it('treats conversational CJK prompts on tool-capable agents as ordinary body turns', () => {
     for (const prompt of [
       '解释一下这段逻辑',
       '写一段项目说明',
       '帮我看看这个问题',
-      '请用中文介绍一下这个项目的整体设计',
-      '这个按钮能不能放到右边',
       '为什么界面会闪一下',
       '把这段话翻译成英文',
     ]) {
@@ -103,6 +114,21 @@ describe('userTurnOrdinaryBodyReplyTurn', () => {
           'r1',
         ),
       ).toBe(true)
+    }
+  })
+
+  it('does not treat short fresh coding continuations as ordinary on a tool-capable agent', () => {
+    for (const prompt of ['改下吧', '继续改']) {
+      const session = view(startWithPrompt(prompt))
+      expect(
+        userTurnOrdinaryBodyReplyTurn(
+          session.messages,
+          't1',
+          session.runs.r1,
+          session.messages,
+          'r1',
+        ),
+      ).toBe(false)
     }
   })
 
@@ -153,19 +179,6 @@ describe('userTurnOrdinaryBodyReplyTurn', () => {
         'r1',
       ),
     ).toBe(false)
-  })
-
-  it('treats bare CJK 把 prompts as ordinary when no workspace path is cited', () => {
-    const session = view(startWithPrompt('把对话导航预览精简一下'))
-    expect(
-      userTurnOrdinaryBodyReplyTurn(
-        session.messages,
-        't1',
-        session.runs.r1,
-        session.messages,
-        'r1',
-      ),
-    ).toBe(true)
   })
 
   it('returns false when the user message text is empty', () => {
@@ -338,12 +351,6 @@ describe('userTurnStreamsBodyByUserConstraint', () => {
   })
 })
 
-describe('userTurnUserTextHasLatinLetters', () => {
-  it('returns false when no user message exists for the turn', () => {
-    expect(userTurnUserTextHasLatinLetters([], 't1')).toBe(false)
-  })
-})
-
 describe('userTurnFirstStreamProsePrefersThinking', () => {
   it('prefers thinking for tool-capable paths and defers to constraints for greetings', () => {
     const coding = view(startWithPrompt('add a collapse button to the message list'))
@@ -401,6 +408,54 @@ describe('userTurnSuggestsToolWork', () => {
   it('is true for tool-capable agents even without explicit invoke cues', () => {
     const session = view(startWithPrompt('这个项目是做什么的'))
     expect(userTurnSuggestsToolWork(session.messages, 't1', session.runs.r1)).toBe(true)
+  })
+
+  it('is false when the agent does not expose tools', () => {
+    vi.spyOn(agentToolExposure, 'agentExposesModelToolsForRun').mockReturnValue(false)
+    const session = view(startWithPrompt('这个项目是做什么的'))
+    expect(userTurnSuggestsToolWork(session.messages, 't1', session.runs.r1)).toBe(false)
+    vi.restoreAllMocks()
+  })
+})
+
+describe('userTurnOrdinaryBodyReplyTurn edge cases', () => {
+  it('treats long conversational CJK without coding markers as ordinary', () => {
+    const session = view(startWithPrompt('这个按钮能不能放到右边'))
+    expect(
+      userTurnOrdinaryBodyReplyTurn(
+        session.messages,
+        't1',
+        session.runs.r1,
+        session.messages,
+        'r1',
+      ),
+    ).toBe(true)
+  })
+
+  it('returns false when only Latin coding verbs are present without workspace cues', () => {
+    const session = view(startWithPrompt('implement message folding'))
+    expect(
+      userTurnOrdinaryBodyReplyTurn(
+        session.messages,
+        't1',
+        session.runs.r1,
+        session.messages,
+        'r1',
+      ),
+    ).toBe(false)
+  })
+
+  it('returns false for very short CJK prompts without informational markers', () => {
+    const session = view(startWithPrompt('好的'))
+    expect(
+      userTurnOrdinaryBodyReplyTurn(
+        session.messages,
+        't1',
+        session.runs.r1,
+        session.messages,
+        'r1',
+      ),
+    ).toBe(false)
   })
 })
 
