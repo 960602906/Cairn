@@ -90,8 +90,10 @@ describe('new session toolbar', () => {
         onManageTeams={undefined}
         planMode={false}
         goalMode
+        worktree={false}
         onTogglePlan={vi.fn()}
         onToggleGoal={vi.fn()}
+        onToggleWorktree={vi.fn()}
         fileInput={fileInput}
         onAddAttachments={vi.fn()}
         providers={[provider]}
@@ -127,8 +129,10 @@ describe('new session toolbar', () => {
         onManageTeams={undefined}
         planMode
         goalMode={false}
+        worktree={false}
         onTogglePlan={vi.fn()}
         onToggleGoal={vi.fn()}
+        onToggleWorktree={vi.fn()}
         fileInput={{ current: null }}
         onAddAttachments={vi.fn()}
         providers={[]}

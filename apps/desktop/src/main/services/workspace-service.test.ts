@@ -721,4 +721,31 @@ describe('failure handling and metadata integrity', () => {
     service = createWorkspaceService({ root })
     expect(await service.sweep()).toBe(0)
   })
+
+  it('keeps workspaces matched by shouldKeep during sweep', async () => {
+    write('a.txt', 'hello\n')
+    const baseCommit = await shadowCommit()
+    service = createWorkspaceService({
+      root,
+      shouldKeep: (workspace) => workspace.runId === workspace.sessionId,
+    })
+    const kept = await service.createIsolated({
+      projectPath: project,
+      gitDir,
+      baseCommit,
+      sessionId: 's1',
+      runId: 's1',
+    })
+    const swept = await service.createIsolated({
+      projectPath: project,
+      gitDir,
+      baseCommit,
+      sessionId: 's1',
+      runId: 'r-child',
+    })
+
+    expect(await service.sweep()).toBe(1)
+    expect(fs.existsSync(kept.path)).toBe(true)
+    expect(fs.existsSync(swept.path)).toBe(false)
+  })
 })

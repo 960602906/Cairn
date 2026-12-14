@@ -59,7 +59,7 @@ export interface CheckpointService {
    * 在主工作区创建一个检查点（M4-09：合并改动集之前）。写入 `checkpoint.created`，
    * 原因 `before_merge`；恢复它即可回退这次合并。
    */
-  create(params: { sessionId: string }): Promise<{ checkpointId: string }>
+  create(params: { sessionId: string; workTree?: string }): Promise<{ checkpointId: string }>
   /** 会话所属项目是否正在恢复检查点（期间不接受新的输入，也不能撤销改动）。 */
   isRestoring(sessionId: string): boolean
   /** 当前正在预览或恢复的项目数（M5-06：自动更新安装前检查）。 */
@@ -217,7 +217,7 @@ export function createCheckpointService(options: CheckpointServiceOptions): Chec
     preview: ({ sessionId, checkpointId }) =>
       exclusive(sessionId, checkpointId, async (repo) => toPlan(await repo.preview(checkpointId))),
 
-    async create({ sessionId }) {
+    async create({ sessionId, workTree }) {
       const session = requireSession(sessionId)
       const location = options.location(sessionId)
       if (!location) {
@@ -234,7 +234,7 @@ export function createCheckpointService(options: CheckpointServiceOptions): Chec
       try {
         const repo = await options.open({
           gitDir: location.gitDir,
-          workTree: session.workspacePath,
+          workTree: workTree ?? session.workspacePath,
           ref: location.ref,
         })
         const result = await repo.checkpoint('before merge')

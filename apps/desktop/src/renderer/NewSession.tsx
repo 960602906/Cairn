@@ -165,6 +165,7 @@ export function NewSession({
     restored.draft.attachments,
   )
   const [busy, setBusy] = useState(false)
+  const [worktree, setWorktree] = useState(false)
   const [skills, setSkills] = useState<readonly SkillSummary[]>([])
   const [commandIndex, setCommandIndex] = useState(0)
   const [dismissedDraft, setDismissedDraft] = useState<string | null>(null)
@@ -453,7 +454,11 @@ export function NewSession({
     // 从这里到第一条消息发出为止，会话已经选中但消息区还是空的：
     // 告诉外层别切走，否则欢迎屏会闪一下空状态。
     onCreatingChange?.(true)
-    const sessionId = await createSession(path, titleFromPrompt(draft) || undefined)
+    const sessionId = await createSession(
+      path,
+      titleFromPrompt(draft) || undefined,
+      worktree ? { worktree: true } : undefined,
+    )
     if (sessionId === undefined) {
       setBusy(false)
       onCreatingChange?.(false)
@@ -750,8 +755,10 @@ export function NewSession({
                   }
                   planMode={planMode}
                   goalMode={goalMode}
+                  worktree={worktree}
                   onTogglePlan={() => setPlanMode((on) => !on)}
                   onToggleGoal={() => setGoalMode((on) => !on)}
+                  onToggleWorktree={() => setWorktree((on) => !on)}
                   fileInput={fileInput}
                   onAddAttachments={addAttachments}
                   providers={providers}

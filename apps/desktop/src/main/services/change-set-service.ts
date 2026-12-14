@@ -58,7 +58,9 @@ export interface ChangeSetServiceOptions {
   readonly events: Pick<SessionEventService, 'publish'>
   readonly workspaces: Pick<WorkspaceService, 'get'>
   /** 在主工作区创建合并前的检查点（`checkpoint.created`，原因 `before_merge`）。 */
-  readonly checkpoints: { create(sessionId: string): Promise<{ checkpointId: string }> }
+  readonly checkpoints: {
+    create(sessionId: string, workTree?: string): Promise<{ checkpointId: string }>
+  }
   /** 读取基线提交（`ls-tree` / `cat-file`）。 */
   readonly git: GitRunner
   /** 会话是否正在运行、撤销改动或恢复检查点。 */
@@ -602,7 +604,9 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
           conflicts: [],
         }
       }
-      const resolve = createPathResolver(session.workspacePath)
+      const targetPath =
+        record.runId === session.sessionId ? session.projectPath : session.workspacePath
+      const resolve = createPathResolver(targetPath)
       const conflicts: ChangeSetFileRecord[] = []
       const writable: ChangeSetFileRecord[] = []
       /** 用户已在编辑器里手动处理过的文件：只标记接受，不写工作区。 */
@@ -622,12 +626,12 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
       let checkpointCommit: string | undefined
       if (writable.length > 0) {
         // 先建检查点：恢复它就能撤销这次合并。
-        checkpointCommit = (await options.checkpoints.create(sessionId)).checkpointId
+        checkpointCommit = (await options.checkpoints.create(sessionId, targetPath)).checkpointId
         storage.changeSets.setCheckpointCommit(changeSetId, checkpointCommit)
       }
       const applied: string[] = []
       for (const file of writable) {
-        await writeToWorkspace(session.workspacePath, file)
+        await writeToWorkspace(targetPath, file)
         storage.changeSets.setFileStatus(changeSetId, file.path, 'accepted')
         applied.push(file.path)
       }
@@ -710,11 +714,13 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
         return { changeSet: toInfo(storage.changeSets.get(changeSetId)!) }
       }
       if (options.isBusy?.(sessionId)) throw new RpcError(ChangeSetErrorCode.Busy, { sessionId })
+      const targetPath =
+        record.runId === session.sessionId ? session.projectPath : session.workspacePath
       if (record.checkpointCommit === undefined) {
-        const checkpoint = await options.checkpoints.create(sessionId)
+        const checkpoint = await options.checkpoints.create(sessionId, targetPath)
         storage.changeSets.setCheckpointCommit(changeSetId, checkpoint.checkpointId)
       }
-      await writeToWorkspace(session.workspacePath, file)
+      await writeToWorkspace(targetPath, file)
       storage.changeSets.setFileStatus(changeSetId, filePath, 'accepted')
       publish(record, 'changeset.conflict', {
         changeSetId,

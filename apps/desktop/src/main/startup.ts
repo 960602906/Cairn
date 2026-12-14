@@ -207,6 +207,9 @@ const checkpoints = createCheckpointService({
 const workspaces = createWorkspaceService({
   root: paths.worktrees,
   onError: reportError,
+  shouldKeep: (workspace) =>
+    workspace.runId === workspace.sessionId &&
+    storage.sessions.get(workspace.sessionId) !== undefined,
   ...gitOptions,
 })
 /** 改动集（M4-09）：隔离工作区里的改动与主工作区合并，合并前先建检查点。 */
@@ -215,7 +218,10 @@ const changeSets = createChangeSetService({
   blobs,
   events,
   workspaces,
-  checkpoints: { create: (sessionId) => checkpoints.create({ sessionId }) },
+  checkpoints: {
+    create: (sessionId, workTree) =>
+      checkpoints.create(workTree === undefined ? { sessionId } : { sessionId, workTree }),
+  },
   git: createGitRunner({
     ...(gitLocation.available ? { binary: gitLocation.binary } : {}),
     env: isolatedGitEnv(
@@ -436,6 +442,25 @@ const sessions = createSessionManager({
     goals?.forget(sessionId)
     artifacts.removeSessionArtifacts(sessionId)
     terminalService.disposeSession(sessionId)
+    void workspaces.cleanup(sessionId).catch(reportError)
+  },
+  createIsolatedWorkspace: async ({ sessionId, projectId, projectPath }) => {
+    const gitDir = join(paths.checkpoints, `${projectId}.git`)
+    const repo = await openShadowRepo({
+      gitDir,
+      workTree: projectPath,
+      ref: `refs/cairn/sessions/${sessionId}`,
+      ...gitOptions,
+    })
+    const checkpoint = await repo.checkpoint('session worktree')
+    const workspace = await workspaces.createIsolated({
+      projectPath,
+      gitDir,
+      baseCommit: checkpoint.commit,
+      sessionId,
+      runId: sessionId,
+    })
+    return { workspacePath: workspace.path }
   },
   exportPlanSnapshot: (sessionId, content) => artifacts.exportPlanSnapshot(sessionId, content),
   summarize: (sessionId, transcript) => compaction.summarize(sessionId, transcript),
@@ -630,7 +655,11 @@ const gateway = createStartupGateway({
   approvals,
   artifacts,
   attachments,
-  changeSets,
+  changeSets: {
+    ...changeSets,
+    create: ({ sessionId }: { sessionId: string }) =>
+      changeSets.create({ sessionId, runId: sessionId }),
+  },
   changes,
   checkpoints,
   commandService,
@@ -653,7 +682,11 @@ const gateway = createStartupGateway({
   ripgrepPath,
   sandbox,
   schedule,
-  sessions,
+  sessions: {
+    ...sessions,
+    create: (params: Parameters<typeof sessions.createIsolated>[0]) =>
+      params.worktree ? sessions.createIsolated(params) : sessions.create(params),
+  },
   settings,
   skills,
   storage,

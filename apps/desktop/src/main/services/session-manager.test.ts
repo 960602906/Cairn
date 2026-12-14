@@ -239,6 +239,30 @@ describe('create and list', () => {
     ).toThrow(expect.objectContaining({ code: 'session.unknown_model' }))
   })
 
+  it('creates an isolated worktree session when worktree is true', async () => {
+    const { supervisor } = fakeSupervisor()
+    const createIsolatedWorkspace = vi.fn(async ({ sessionId }: { sessionId: string }) => ({
+      workspacePath: `/worktrees/${sessionId}`,
+    }))
+    const { manager } = setup(supervisor, {
+      createIsolatedWorkspace,
+    })
+    const { sessionId } = await manager.createIsolated({
+      projectPath: '/work/demo',
+      title: 'Isolated',
+      worktree: true,
+    })
+    expect(createIsolatedWorkspace).toHaveBeenCalledWith({
+      sessionId,
+      projectId: expect.any(String),
+      projectPath: '/work/demo',
+    })
+    const record = storage.sessions.get(sessionId)
+    expect(record?.projectPath).toBe('/work/demo')
+    expect(record?.workspacePath).toBe(`/worktrees/${sessionId}`)
+    expect(manager.list({}).sessions.find((s) => s.sessionId === sessionId)?.worktree).toBe(true)
+  })
+
   it('saves a user brief and skips an unchanged one (M3-04)', () => {
     const { supervisor } = fakeSupervisor()
     const { manager } = setup(supervisor)

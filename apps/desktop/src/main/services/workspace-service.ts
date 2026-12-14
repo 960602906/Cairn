@@ -83,6 +83,8 @@ export interface WorkspaceServiceOptions {
   readonly git?: (indexFile?: string) => GitRunner
   readonly now?: () => number
   readonly onError?: (error: unknown) => void
+  /** 启动清扫时保留仍归属活跃会话的隔离工作区；返回 true 时不清理。 */
+  readonly shouldKeep?: (workspace: IsolatedWorkspace) => boolean
 }
 
 export interface WorkspaceService {
@@ -543,7 +545,13 @@ export function createWorkspaceService(options: WorkspaceServiceOptions): Worksp
 
     async sweep() {
       let cleaned = 0
+      const kept = new Set<string>()
       for (const meta of await allMeta()) {
+        if (options.shouldKeep?.(meta)) {
+          kept.add(path.resolve(meta.path))
+          kept.add(path.resolve(meta.checkpoint.gitDir))
+          continue
+        }
         if (await cleanup(meta.runId)) cleaned += 1
       }
       let sessions: Dirent[]
@@ -553,7 +561,7 @@ export function createWorkspaceService(options: WorkspaceServiceOptions): Worksp
         if (isNotFound(error)) return cleaned
         throw error
       }
-      const known = new Set<string>()
+      const known = new Set<string>(kept)
       for (const meta of live.values()) {
         known.add(path.resolve(meta.path))
         known.add(path.resolve(meta.checkpoint.gitDir))

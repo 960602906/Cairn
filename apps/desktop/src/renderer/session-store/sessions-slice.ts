@@ -149,12 +149,13 @@ export function createSessionsSlice(
       })
     },
 
-    async createSession(projectPath, title) {
+    async createSession(projectPath, title, options) {
       const created = await run(() =>
-        api.request(
-          'session.create',
-          title === undefined ? { projectPath } : { projectPath, title },
-        ),
+        api.request('session.create', {
+          projectPath,
+          ...(title === undefined ? {} : { title }),
+          ...(options?.worktree ? { worktree: true } : {}),
+        }),
       )
       if (!created) return undefined
       await get().refreshSessions()

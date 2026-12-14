@@ -131,16 +131,11 @@ export function createSessionCommands(ctx: SessionCommandsContext): SessionManag
     withGoalLock,
   } = goals
 
-  /**
-   * 建会话的唯一实现：定时任务也建普通会话，用户可以直接继续追问；无人值守只作用于
-   * 首轮 Prompt（`promptScheduled`），不再通过会话种类区分。路径信任与模型校验一致。
-   */
-  function createSession(input: {
+  function prepareSessionInput(input: {
     readonly projectPath: string
-    readonly title?: string | undefined
     readonly model?: ModelRef | undefined
-  }): { sessionId: string } {
-    const { projectPath, title, model: requested } = input
+  }) {
+    const { projectPath, model: requested } = input
     if (isClosed()) throw new RpcError(SessionErrorCode.Closed)
     if (!isAbsolute(projectPath))
       throw new RpcError(SessionErrorCode.InvalidParams, { projectPath })
@@ -159,11 +154,27 @@ export function createSessionCommands(ctx: SessionCommandsContext): SessionManag
         name: basename(projectPath),
         path: projectPath,
       })
-    const sessionId = createId()
+    return { project, model }
+  }
+
+  /**
+   * 建会话的唯一实现：定时任务也建普通会话，用户可以直接继续追问；无人值守只作用于
+   * 首轮 Prompt（`promptScheduled`），不再通过会话种类区分。路径信任与模型校验一致。
+   */
+  function createSession(input: {
+    readonly projectPath: string
+    readonly title?: string | undefined
+    readonly model?: ModelRef | undefined
+    readonly sessionId?: string | undefined
+    readonly workspacePath?: string | undefined
+  }): { sessionId: string } {
+    const { projectPath, title, model: requested } = input
+    const { project, model } = prepareSessionInput({ projectPath, model: requested })
+    const sessionId = input.sessionId ?? createId()
     const session = storage.sessions.create({
       sessionId,
       projectId: project.projectId,
-      workspacePath: project.path,
+      workspacePath: input.workspacePath ?? project.path,
       title: title ?? '',
       ...(model ? { model } : {}),
     })
@@ -190,6 +201,38 @@ export function createSessionCommands(ctx: SessionCommandsContext): SessionManag
         ...(title === undefined ? {} : { title }),
         ...(model === undefined ? {} : { model }),
       })
+    },
+
+    async createIsolated({ projectPath, title, model, worktree }) {
+      if (!worktree) {
+        return createSession({
+          projectPath,
+          ...(title === undefined ? {} : { title }),
+          ...(model === undefined ? {} : { model }),
+        })
+      }
+      if (!options.createIsolatedWorkspace) {
+        throw new RpcError('run.unsupported')
+      }
+      const { project, model: resolvedModel } = prepareSessionInput({ projectPath, model })
+      const sessionId = createId()
+      const { workspacePath } = await options.createIsolatedWorkspace({
+        sessionId,
+        projectId: project.projectId,
+        projectPath: project.path,
+      })
+      try {
+        return createSession({
+          projectPath,
+          sessionId,
+          workspacePath,
+          ...(title === undefined ? {} : { title }),
+          ...(resolvedModel === undefined ? {} : { model: resolvedModel }),
+        })
+      } catch (error) {
+        options.onSessionDeleted?.(sessionId)
+        throw error
+      }
     },
 
     promptScheduled(sessionId, text, agent) {
@@ -233,6 +276,7 @@ export function createSessionCommands(ctx: SessionCommandsContext): SessionManag
           ...(s.model ? { model: s.model } : {}),
           ...(s.pinned ? { pinned: true } : {}),
           ...(head.team ? { team: head.team } : {}),
+          ...(s.workspacePath !== s.projectPath ? { worktree: true } : {}),
         }
       })
       return { sessions }

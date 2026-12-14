@@ -534,6 +534,10 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       endpoint.handle('checkpoint.list', (params) => checkpoints.list(params))
       endpoint.handle('checkpoint.preview', (params) => checkpoints.preview(params))
       endpoint.handle('checkpoint.restore', (params) => checkpoints.restore(params))
+      endpoint.handle('changeset.create', (params) => {
+        if (!changeSets.create) throw new RpcError('run.unsupported')
+        return changeSets.create(params)
+      })
       endpoint.handle('changeset.list', (params) => changeSets.list(params))
       endpoint.handle('changeset.get', (params) => changeSets.get(params))
       endpoint.handle('changeset.apply', (params) => changeSets.apply(params))

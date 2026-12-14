@@ -1277,4 +1277,23 @@ describe('NewSession controls', () => {
     expect(screen.getByRole('button', { name: '切换 Agent：目标' })).toBeTruthy()
     expect(request).not.toHaveBeenCalledWith('session.create', expect.anything())
   })
+
+  it('passes worktree: true when the Worktree toggle is enabled', async () => {
+    const { request } = setup()
+    const user = userEvent.setup()
+    const toggle = await screen.findByRole('button', { name: 'Worktree' })
+    expect(toggle.getAttribute('aria-pressed')).toBe('false')
+    await user.click(toggle)
+    expect(toggle.getAttribute('aria-pressed')).toBe('true')
+
+    const input = screen.getByPlaceholderText('有什么可以帮你？') as HTMLTextAreaElement
+    await user.type(input, '并行开发任务{Enter}')
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith('session.create', {
+        projectPath: '/work',
+        title: '并行开发任务',
+        worktree: true,
+      }),
+    )
+  })
 })

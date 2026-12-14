@@ -557,6 +557,16 @@ describe('SessionList', () => {
     await userEvent.click(screen.getByRole('button', { name: '展开侧栏' }))
     expect(screen.getByRole('navigation', { name: '会话' })).toBeTruthy()
   })
+
+  it('shows a worktree badge on isolated worktree sessions', async () => {
+    setup({
+      'session.list': () => ({
+        sessions: [{ ...summary('s1', '隔离会话'), worktree: true }, summary('s2', '普通会话')],
+      }),
+    })
+    await screen.findByText('隔离会话')
+    expect(screen.getAllByTitle('独立 Worktree 会话')).toHaveLength(1)
+  })
 })
 
 describe('App without the preload API', () => {

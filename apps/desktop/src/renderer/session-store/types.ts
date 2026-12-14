@@ -164,7 +164,11 @@ export interface SessionState {
 export interface SessionActions {
   refreshSessions(): Promise<void>
   /** 新建会话并选中，返回会话 id；失败时返回 undefined。 */
-  createSession(projectPath: string, title?: string): Promise<string | undefined>
+  createSession(
+    projectPath: string,
+    title?: string,
+    options?: { readonly worktree?: boolean },
+  ): Promise<string | undefined>
   /** 重命名会话（M2-02），成功后刷新列表；返回是否成功。 */
   renameSession(sessionId: string, title: string): Promise<boolean>
   /** 置顶 / 取消置顶会话，成功后刷新列表；返回是否成功。 */
@@ -588,6 +592,7 @@ export interface SessionActions {
    */
   ensureChangeSetLoaded(sessionId: string, changeSetId: string): Promise<ChangeSetInfo | undefined>
   /** 接受全部或部分待处理文件；成功时更新详情并重新读取汇总。 */
+  createChangeSet(sessionId: string): Promise<string | undefined>
   applyChangeSet(
     sessionId: string,
     changeSetId: string,

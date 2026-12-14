@@ -22,6 +22,7 @@ export interface CheckpointCommands {
 
 /** 由改动集服务实现的审阅与合并命令（M4-09）。 */
 export interface ChangeSetCommands {
+  readonly create?: Handler<'changeset.create'>
   readonly list: Handler<'changeset.list'>
   readonly get: Handler<'changeset.get'>
   readonly apply: Handler<'changeset.apply'>

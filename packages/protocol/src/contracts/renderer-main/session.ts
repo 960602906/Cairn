@@ -48,6 +48,8 @@ export const SessionSummary = z.object({
   team: SessionTeamBinding.optional(),
   /** 会话种类；`scheduled` 表示定时任务发起的会话（ADR-0053）。 */
   kind: z.enum(['normal', 'trial', 'auto-fix', 'scheduled']).optional(),
+  /** 是否运行在独立 worktree 中；省略表示直接在主项目目录运行。 */
+  worktree: z.boolean().optional(),
 })
 export type SessionSummary = z.infer<typeof SessionSummary>
 
@@ -74,11 +76,12 @@ export type SessionViewSnapshot = z.infer<typeof SessionViewSnapshot>
 
 export const sessionCreateRequests = {
   'session.create': {
-    /** `model` 省略时使用设置中的默认模型；给出时必须是已配置的模型。 */
+    /** `model` 省略时使用设置中的默认模型；给出时必须是已配置的模型。`worktree` 为 true 时在隔离 worktree 中创建。 */
     params: z.object({
       projectPath: z.string().min(1),
       title: z.string().optional(),
       model: ModelRef.optional(),
+      worktree: z.boolean().optional(),
     }),
     result: z.object({ sessionId: Id }),
   },
