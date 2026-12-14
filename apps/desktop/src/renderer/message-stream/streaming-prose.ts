@@ -182,11 +182,7 @@ export function turnHasToolActivityAfterLastCompletedToolBoundary(
       tool.runId === runId &&
       tool.turnId === turnId &&
       tool.requestedAt > boundary &&
-      (tool.status === 'requested' ||
-        tool.status === 'running' ||
-        tool.status === 'completed' ||
-        tool.status === 'failed' ||
-        tool.status === 'cancelled'),
+      (tool.status === 'requested' || tool.status === 'running'),
   )
 }
 

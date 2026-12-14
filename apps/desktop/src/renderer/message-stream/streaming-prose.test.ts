@@ -2313,4 +2313,383 @@ describe('streaming-prose', () => {
     ])
     expect(turnHasToolActivityAfterLastCompletedToolBoundary(session, 't1', 'r1')).toBe(true)
   })
+
+  it('covers prose-only boundary checks with tool-bearing and empty assistant steps', () => {
+    const preamble = (): EventEnvelope[] => [
+      ev(1, 'session.created', {
+        projectId: 'p1',
+        projectPath: '/w',
+        workspacePath: '/w',
+        title: 'x',
+      }),
+      ev(2, 'run.created', {
+        agent: { id: 'builtin.coder', version: 1 },
+        model,
+        mode: 'interactive',
+        limits,
+      }),
+      ev(3, 'message.user', { messageId: 'u1', content: text('fix a.ts') }),
+      ev(4, 'turn.started', {}),
+    ]
+    const withoutTools = view([
+      ...preamble(),
+      ev(5, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: text('Done.'),
+        toolCalls: [],
+        model,
+      }),
+    ])
+    expect(
+      turnHasProseOnlyAssistantAfterLastCompletedToolBoundary(
+        withoutTools,
+        withoutTools.messages,
+        't1',
+        'r1',
+      ),
+    ).toBe(false)
+
+    const withNonProseCandidates = [
+      ...preamble(),
+      evStep(5, 'step.started', { model }),
+      ev(6, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: text('Reading.'),
+        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
+        model,
+      }),
+      ...completeToolRound(7),
+      ev(9, 'message.assistant.completed', {
+        messageId: 'a2',
+        content: text('Next tool.'),
+        toolCalls: [{ id: 'tc2', name: 'read_file', input: { path: 'b.ts' } }],
+        model,
+      }),
+      ev(10, 'message.assistant.completed', {
+        messageId: 'a3',
+        content: [],
+        toolCalls: [],
+        model,
+      }),
+    ]
+    const nonProse = view(withNonProseCandidates)
+    expect(
+      turnHasProseOnlyAssistantAfterLastCompletedToolBoundary(
+        nonProse,
+        nonProse.messages,
+        't1',
+        'r1',
+      ),
+    ).toBe(false)
+
+    const withProse = view([
+      ...withNonProseCandidates,
+      ev(11, 'message.assistant.completed', {
+        messageId: 'a4',
+        content: text('Final prose.'),
+        toolCalls: [],
+        model,
+      }),
+    ])
+    expect(
+      turnHasProseOnlyAssistantAfterLastCompletedToolBoundary(
+        withProse,
+        withProse.messages,
+        't1',
+        'r1',
+      ),
+    ).toBe(true)
+  })
+
+  it('routes a tool-only latest step as answer once interim prose exists after tools', () => {
+    const session = view([
+      ev(1, 'session.created', {
+        projectId: 'p1',
+        projectPath: '/w',
+        workspacePath: '/w',
+        title: 'x',
+      }),
+      ev(2, 'run.created', {
+        agent: { id: 'builtin.coder', version: 1 },
+        model,
+        mode: 'interactive',
+        limits,
+      }),
+      ev(3, 'message.user', {
+        messageId: 'u1',
+        content: text('fix locale paths under packages/i18n/locales'),
+      }),
+      ev(4, 'turn.started', {}),
+      evStep(5, 'step.started', { model }),
+      ev(6, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: [],
+        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
+        model,
+      }),
+      ...completeToolRound(7),
+      ev(9, 'message.assistant.completed', {
+        messageId: 'a2',
+        content: text('Interim summary.'),
+        toolCalls: [],
+        model,
+      }),
+      ev(10, 'message.assistant.completed', {
+        messageId: 'a3',
+        content: [],
+        toolCalls: [{ id: 'tc2', name: 'read_file', input: { path: 'b.ts' } }],
+        model,
+      }),
+      evStep(11, 'step.completed', { model, finishReason: 'stop', durationMs: 1 }, 't1', 'st1'),
+      evStep(12, 'step.started', { model }, 't1', 'st2'),
+    ])
+    const live: LiveMessageView = {
+      messageId: 'a4',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'Final summary.',
+      reasoning: '',
+      lastDeltaSeq: 13,
+      startedAt: 13,
+    }
+    expect(classifyStreamingAssistantProse(session.messages, live, session, live.text)).toBe(
+      'answer',
+    )
+    expect(liveStreamingShowsAnswerChannel(session.messages, live, session)).toBe(true)
+  })
+
+  it('treats a cancelled tool round as settled for step boundary checks', () => {
+    const session = view([
+      ev(1, 'session.created', {
+        projectId: 'p1',
+        projectPath: '/w',
+        workspacePath: '/w',
+        title: 'x',
+      }),
+      ev(2, 'run.created', {
+        agent: { id: 'builtin.coder', version: 1 },
+        model,
+        mode: 'interactive',
+        limits,
+      }),
+      ev(3, 'message.user', { messageId: 'u1', content: text('fix a.ts') }),
+      ev(4, 'turn.started', {}),
+      evStep(5, 'step.started', { model }),
+      ev(6, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: [],
+        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
+        model,
+      }),
+      ev(7, 'tool.requested', { toolCallId: 'tc1', name: 'read_file', input: { path: 'a.ts' } }),
+      ev(8, 'tool.cancelled', { toolCallId: 'tc1', reason: 'cancelled' }),
+      evStep(
+        9,
+        'step.completed',
+        { model, finishReason: 'tool_calls', durationMs: 1 },
+        't1',
+        'st1',
+      ),
+      evStep(10, 'step.started', { model }, 't1', 'st2'),
+    ])
+    const live: LiveMessageView = {
+      messageId: 'a2',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'Summary after cancel.',
+      reasoning: '',
+      lastDeltaSeq: 11,
+      startedAt: 11,
+    }
+    expect(liveOnStepAfterCompletedToolRound(session, live)).toBe(true)
+    expect(
+      turnHasProseOnlyAssistantAfterLastCompletedToolBoundary(
+        session,
+        session.messages,
+        't1',
+        'r1',
+      ),
+    ).toBe(false)
+  })
+
+  it('detects follow-on tool activity for every tool status after the boundary', () => {
+    const preamble = (): EventEnvelope[] => [
+      ev(1, 'session.created', {
+        projectId: 'p1',
+        projectPath: '/w',
+        workspacePath: '/w',
+        title: 'x',
+      }),
+      ev(2, 'run.created', {
+        agent: { id: 'builtin.coder', version: 1 },
+        model,
+        mode: 'interactive',
+        limits,
+      }),
+      ev(3, 'message.user', { messageId: 'u1', content: text('fix a.ts') }),
+      ev(4, 'turn.started', {}),
+      ev(5, 'tool.requested', { toolCallId: 'tc1', name: 'read_file', input: { path: 'a.ts' } }),
+      ev(6, 'tool.completed', {
+        toolCallId: 'tc1',
+        output: text('ok'),
+        truncated: false,
+        durationMs: 1,
+      }),
+      ev(7, 'tool.requested', { toolCallId: 'tc2', name: 'read_file', input: { path: 'b.ts' } }),
+    ]
+    const requested = view(preamble())
+    expect(turnHasToolActivityAfterLastCompletedToolBoundary(requested, 't1', 'r1')).toBe(true)
+
+    const running = view([...preamble(), ev(8, 'tool.started', { toolCallId: 'tc2' })])
+    expect(turnHasToolActivityAfterLastCompletedToolBoundary(running, 't1', 'r1')).toBe(true)
+
+    const completed = view([
+      ...preamble(),
+      ev(8, 'tool.completed', {
+        toolCallId: 'tc2',
+        output: text('ok'),
+        truncated: false,
+        durationMs: 1,
+      }),
+    ])
+    expect(turnHasToolActivityAfterLastCompletedToolBoundary(completed, 't1', 'r1')).toBe(false)
+  })
+
+  it('routes first-stream prose by tool request timing on ordinary turns', () => {
+    const session = view([
+      ev(1, 'session.created', {
+        projectId: 'p1',
+        projectPath: '/w',
+        workspacePath: '/w',
+        title: 'x',
+      }),
+      ev(2, 'run.created', {
+        agent: { id: 'builtin.coder', version: 1 },
+        model,
+        mode: 'interactive',
+        limits,
+      }),
+      ev(3, 'message.user', { messageId: 'u1', content: text('implement fold') }),
+      ev(4, 'turn.started', {}),
+      ev(5, 'tool.requested', { toolCallId: 'tc0', name: 'read_file', input: { path: 'a.ts' } }),
+      ev(6, 'tool.completed', {
+        toolCallId: 'tc0',
+        output: text('ok'),
+        truncated: false,
+        durationMs: 1,
+      }),
+    ])
+    const sameTime: LiveMessageView = {
+      messageId: 'm1',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'Starting.',
+      reasoning: '',
+      lastDeltaSeq: 6,
+      startedAt: 5,
+    }
+    expect(
+      classifyStreamingAssistantProse(session.messages, sameTime, session, sameTime.text),
+    ).toBe('thinking')
+    const later: LiveMessageView = { ...sameTime, lastDeltaSeq: 9, startedAt: 9 }
+    expect(classifyStreamingAssistantProse(session.messages, later, session, later.text)).toBe(
+      'thinking',
+    )
+  })
+
+  it('routes live prose after tool rounds for ordinary, reply-only, and tool-only turns', () => {
+    const baseEvents = (userText: string, toolOnlyPrior: boolean): EventEnvelope[] => [
+      ev(1, 'session.created', {
+        projectId: 'p1',
+        projectPath: '/w',
+        workspacePath: '/w',
+        title: 'x',
+      }),
+      ev(2, 'run.created', {
+        agent: { id: 'builtin.coder', version: 1 },
+        model,
+        mode: 'interactive',
+        limits,
+      }),
+      ev(3, 'message.user', { messageId: 'u1', content: text(userText) }),
+      ev(4, 'turn.started', {}),
+      evStep(5, 'step.started', { model }),
+      ev(6, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: toolOnlyPrior ? [] : text('Scanning.'),
+        toolCalls: [{ id: 'tc1', name: 'read_file', input: { path: 'a.ts' } }],
+        model,
+      }),
+      ...completeToolRound(7),
+      evStep(
+        9,
+        'step.completed',
+        { model, finishReason: 'tool_calls', durationMs: 1 },
+        't1',
+        'st1',
+      ),
+      evStep(10, 'step.started', { model }, 't1', 'st2'),
+    ]
+    const live: LiveMessageView = {
+      messageId: 'a2',
+      runId: 'r1',
+      turnId: 't1',
+      text: 'Final answer.',
+      reasoning: '',
+      lastDeltaSeq: 11,
+      startedAt: 11,
+    }
+
+    const ordinaryToolOnly = view(baseEvents('implement fold', true))
+    expect(liveStreamingShowsAnswerChannel(ordinaryToolOnly.messages, live, ordinaryToolOnly)).toBe(
+      true,
+    )
+
+    const codingToolOnly = view(baseEvents('fix locale paths under packages/i18n/locales', true))
+    expect(liveStreamingShowsAnswerChannel(codingToolOnly.messages, live, codingToolOnly)).toBe(
+      false,
+    )
+
+    const noAssistantToolStep = view([
+      ev(1, 'session.created', {
+        projectId: 'p1',
+        projectPath: '/w',
+        workspacePath: '/w',
+        title: 'x',
+      }),
+      ev(2, 'run.created', {
+        agent: { id: 'builtin.coder', version: 1 },
+        model,
+        mode: 'interactive',
+        limits,
+      }),
+      ev(3, 'message.user', { messageId: 'u1', content: text('implement fold') }),
+      ev(4, 'turn.started', {}),
+      evStep(5, 'step.started', { model }),
+      ev(6, 'message.assistant.completed', {
+        messageId: 'a1',
+        content: text('Scanning.'),
+        toolCalls: [],
+        model,
+      }),
+      ev(7, 'tool.requested', { toolCallId: 'tc1', name: 'read_file', input: { path: 'a.ts' } }),
+      ev(8, 'tool.completed', {
+        toolCallId: 'tc1',
+        output: text('ok'),
+        truncated: false,
+        durationMs: 1,
+      }),
+      evStep(
+        9,
+        'step.completed',
+        { model, finishReason: 'tool_calls', durationMs: 1 },
+        't1',
+        'st1',
+      ),
+      evStep(10, 'step.started', { model }, 't1', 'st2'),
+    ])
+    expect(
+      liveStreamingShowsAnswerChannel(noAssistantToolStep.messages, live, noAssistantToolStep),
+    ).toBe(false)
+  })
 })
