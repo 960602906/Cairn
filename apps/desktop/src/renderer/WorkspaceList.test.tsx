@@ -40,6 +40,7 @@ function setup(
     selectedProjectPath?: string
     openedProject?: ProjectSummary | undefined
     sessions?: SessionSummary[]
+    activeSessionId?: string
     onSelectSession?: () => void
     showArchivedSessions?: boolean
   } = {},
@@ -55,7 +56,7 @@ function setup(
   const store = createStore<Record<string, unknown>>(() => ({
     projects,
     sessions: options.sessions ?? [],
-    activeSessionId: undefined,
+    activeSessionId: options.activeSessionId,
     showArchivedSessions: options.showArchivedSessions ?? false,
     setShowArchivedSessions,
     updateProject,
@@ -270,6 +271,17 @@ describe('WorkspaceList', () => {
     await userEvent.click(screen.getByRole('button', { name: /^会话 3/ }))
     expect(selectSession).toHaveBeenCalledWith('s3')
     expect(onSelectSession).toHaveBeenCalledOnce()
+  })
+
+  it('expands the workspace session list when the active session is past the preview', () => {
+    setup([project()], {
+      sessions: Array.from({ length: 10 }, (_, index) => session(`s${index}`, `会话 ${index}`)),
+      activeSessionId: 's9',
+    })
+    expect(screen.getByRole('button', { name: /^会话 9/ }).getAttribute('aria-current')).toBe(
+      'true',
+    )
+    expect(screen.queryByRole('button', { name: /展开剩余/ })).toBeNull()
   })
 
   it('collapses an expanded session list back to the preview', async () => {

@@ -104,7 +104,10 @@ function WorkspaceRow({
   }, [showAll])
   const archived = project.archivedAt !== undefined
   const pinned = project.isPinned === true
-  const visible = showAll ? sessions : sessions.slice(0, WORKSPACE_SESSION_PREVIEW)
+  // 与侧栏会话分组一致：当前活动会话不在前几条时自动展开，避免搜索/快捷键选中后看不到高亮行。
+  const activeIndex = sessions.findIndex((session) => session.sessionId === activeSessionId)
+  const expanded = showAll || (activeIndex >= 0 && activeIndex >= WORKSPACE_SESSION_PREVIEW)
+  const visible = expanded ? sessions : sessions.slice(0, WORKSPACE_SESSION_PREVIEW)
   const remaining = sessions.length - visible.length
 
   const browseExplorer = () => {

@@ -194,7 +194,6 @@ export function Message({
           view={view}
           isRunning={false}
           awaiting={EMPTY_STRING_SET}
-          resolvePaths={resolvePaths}
           onOpenFile={onOpenFile}
           onOpenRun={onOpenRun}
           mountCollapsed={mountCollapsed}
@@ -255,7 +254,6 @@ export function ActivityGroupItem({
   turnCount,
   onOpenPlan,
   onOpenChanges,
-  resolvePaths,
   onOpenFile,
   onOpenStructuredDetail,
   onOpenRun,
@@ -290,8 +288,6 @@ export function ActivityGroupItem({
   readonly turnCount: number
   readonly onOpenPlan: (planId: string) => void
   readonly onOpenChanges?: ((changeSetId?: string) => void) | undefined
-  readonly resolvePaths?:
-    ((paths: readonly string[]) => Promise<ReadonlyMap<string, string>>) | undefined
   readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
   readonly onOpenStructuredDetail?: ((payload: StructuredPayload) => void) | undefined
   readonly onOpenRun?: ((runId: string) => void) | undefined
@@ -327,7 +323,6 @@ export function ActivityGroupItem({
         awaiting={awaiting}
         liveReasoning={liveReasoning}
         thinkingPlaceholder={thinkingPlaceholder}
-        resolvePaths={resolvePaths}
         onOpenFile={onOpenFile}
         onOpenRun={onOpenRun}
         compactDelegation={compactDelegation}

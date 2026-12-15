@@ -13,6 +13,13 @@
 - 新增安全模式与崩溃循环保护（M12-02）：`<userData>/crash-state.json` 原子记录启动与致命异常状态，10 分钟内连续 3 次异常启动自动进入安全模式，也支持 `--safe-mode` 或 `CAIRN_SAFE_MODE=1` 手动进入；安全模式下禁用 GPU 加速、MCP 自动连接、自动更新检查、记忆维护/提取与定时任务，顶部横幅提供诊断导出与退出重启入口。
   Added safe mode and crash-loop protection (M12-02): `<userData>/crash-state.json` atomically tracks launches and fatal exits, automatically entering safe mode after 3 abnormal launches within 10 minutes (or manually via `--safe-mode` / `CAIRN_SAFE_MODE=1`). Safe mode disables GPU acceleration, MCP auto-connect, auto-update checks, memory maintenance/extraction, and scheduled tasks, with a top banner to export diagnostics or exit and restart.
 
+### Fixed
+
+- 聊天消息流分组与思考折叠：助手正文（包括轮次中途的说明）始终显示在折叠之外，活动组只收连续的思考与工具调用，追加消息不会再把已显示的正文收进折叠；流式正文不再提前折进思考区，思考与活动组一律默认折叠、运行中不再自动展开后又收起。
+  Chat stream grouping and thinking collapse: assistant prose (including mid-turn notes) always stays outside collapsed activity groups, which now contain only consecutive thinking and tool calls, so new messages never move already-visible prose into a collapse; streamed prose is no longer routed into the thinking region, and thinking/activity groups stay collapsed by default instead of auto-expanding while running and collapsing afterwards.
+- 侧栏工作空间会话列表会在当前活动会话位于前 8 条之后时自动展开；侧栏按项目分组的顺序改为按组内最近更新的会话排序，不再被较旧的置顶会话拉到前面。
+  The sidebar workspace session list now auto-expands when the active session is past the first eight items, and project groups are ordered by their most recently updated session instead of being pulled forward by an older pinned session.
+
 ## [0.2.2] - 2026-12-15
 
 ### Added

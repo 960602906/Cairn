@@ -9,7 +9,6 @@ import {
   type MessageView,
   type SessionView,
 } from '@cairn/core'
-export { agentExposesModelTools } from './agent-tool-exposure.js'
 import type { TFunction } from '@cairn/i18n'
 import type { AgentSummary, ContentPart, ToolCall } from '@cairn/protocol'
 import { resolveAgentName } from '../agents/model.js'
@@ -164,12 +163,10 @@ export function afterLast(last: number, mark: { readonly seq: number } | undefin
   return mark !== undefined && mark.seq > last
 }
 
-/** 活动组里的一步：一条助手消息的思考、折叠正文与工具调用。 */
+/** 活动组里的一步：一条助手消息的思考与工具调用。正文一律不进活动组。 */
 export interface TurnActivityStep {
   readonly key: string
   readonly reasoning?: string | undefined
-  /** 同一轮中途、已折叠进活动组的助手正文。 */
-  readonly text?: string | undefined
   readonly toolCalls?: readonly ToolCall[] | undefined
 }
 
@@ -283,59 +280,9 @@ interface OpenGroup {
   readonly afterProse: boolean
 }
 
-function runTurnBounds(
-  messages: readonly MessageView[],
-  index: number,
-): { readonly start: number; readonly end: number } {
-  const message = messages[index]!
-  let start = index
-  while (start > 0) {
-    const previous = messages[start - 1]!
-    if (previous.role === 'user') break
-    if (previous.turnId !== message.turnId || previous.runId !== message.runId) break
-    start--
-  }
-  let end = index
-  while (end + 1 < messages.length) {
-    const next = messages[end + 1]!
-    if (next.role === 'user') break
-    if (next.turnId !== message.turnId || next.runId !== message.runId) break
-    end++
-  }
-  return { start, end }
-}
-
-function messageHasActivity(message: MessageView): boolean {
-  if (message.role !== 'assistant') return false
-  if (message.toolCalls.length > 0) return true
-  return (message.reasoning?.text ?? '').trim() !== ''
-}
-
-/** 同轮同运行里，这条助手消息的正文是否留在折叠外（本轮最终结论）。 */
-export function shouldShowProseOutside(messages: readonly MessageView[], index: number): boolean {
-  const message = messages[index]
-  if (message === undefined || message.role !== 'assistant') return false
-  const prose = textOf(message.content)
-  if (prose === '') return false
-  const { start, end } = runTurnBounds(messages, index)
-  let lastProseIndex = -1
-  for (let i = start; i <= end; i++) {
-    const entry = messages[i]!
-    if (textOf(entry.content) !== '') lastProseIndex = i
-  }
-  if (index !== lastProseIndex) return false
-  for (let i = index + 1; i <= end; i++) {
-    if (messageHasActivity(messages[i]!)) return false
-  }
-  return true
-}
-
 function activityGroupShouldRender(steps: readonly TurnActivityStep[]): boolean {
   return steps.some(
-    (step) =>
-      (step.toolCalls?.length ?? 0) > 0 ||
-      (step.text?.trim() ?? '') !== '' ||
-      (step.reasoning?.trim() ?? '') !== '',
+    (step) => (step.toolCalls?.length ?? 0) > 0 || (step.reasoning?.trim() ?? '') !== '',
   )
 }
 
@@ -364,6 +311,10 @@ function appendGroupStep(
 
 /**
  * 消息流的条目，单遍扫描、只看已经出现的消息。
+ *
+ * 正文（包括中途说明）一律在折叠之外，按时间顺序切开活动组；活动组只收连续的思考与工具调用。
+ * 一条消息先思考再写正文时，思考组在正文之前；正文之后还有工具调用时，工具组紧跟在正文后面。
+ * 追加新消息只会新增条目或延长最后一组，不会改变已经产出的条目。
  */
 export function groupMessages(messages: readonly MessageView[]): RenderItem[] {
   const items: RenderItem[] = []
@@ -395,30 +346,19 @@ export function groupMessages(messages: readonly MessageView[]): RenderItem[] {
       items.push({ kind: 'message', message, index })
       return
     }
-    const joinable =
-      group !== undefined &&
-      message.turnId !== undefined &&
-      group.turnId === message.turnId &&
-      group.runId === message.runId
-    if (!joinable) close()
 
     const hasTools = message.toolCalls.length > 0
     const reasoning = message.reasoning?.text ?? ''
     const hasReasoning = reasoning.trim() !== ''
-    const prose = textOf(message.content)
-    const hasProse = prose !== ''
-    const showProse = hasProse && shouldShowProseOutside(messages, index)
+    const hasProse = textOf(message.content) !== ''
 
-    if (showProse) {
+    if (hasProse) {
       close()
-      // 最终正文之前只有思考时，把思考放回正文上方（时间顺序），不生成尾部活动组；
-      // 工具调用发生在正文之后，仍由紧跟的活动组承载（含这条消息的思考）。
-      const leadingReasoning = hasReasoning && !hasTools ? reasoning : undefined
       items.push({
         kind: 'message',
         message,
         index,
-        ...(leadingReasoning === undefined ? {} : { leadingReasoning }),
+        ...(hasReasoning ? { leadingReasoning: reasoning } : {}),
         ...(hasTools ? { toolsFollow: true } : {}),
       })
       if (hasTools) {
@@ -428,23 +368,22 @@ export function groupMessages(messages: readonly MessageView[]): RenderItem[] {
           runId: message.runId,
           messages: [message],
           indices: [index],
-          steps: [
-            {
-              key: message.messageId,
-              ...(hasReasoning ? { reasoning } : {}),
-              toolCalls: message.toolCalls,
-            },
-          ],
+          steps: [{ key: message.messageId, toolCalls: message.toolCalls }],
           afterProse: true,
         }
       }
       return
     }
 
-    if (hasProse || hasTools || hasReasoning) {
+    if (hasTools || hasReasoning) {
+      const joinable =
+        group !== undefined &&
+        message.turnId !== undefined &&
+        group.turnId === message.turnId &&
+        group.runId === message.runId
+      if (!joinable) close()
       const step: TurnActivityStep = {
         key: message.messageId,
-        ...(hasProse ? { text: prose } : {}),
         ...(hasReasoning ? { reasoning } : {}),
         ...(hasTools ? { toolCalls: message.toolCalls } : {}),
       }
@@ -479,26 +418,7 @@ export function groupHasActiveTools(
   )
 }
 
-export {
-  userTurnHasCodingWorkCue,
-  userTurnHasExplicitInvokeToolCue,
-  runHadAssistantToolCallsBeforeTurn,
-  userTurnFirstStreamProsePrefersThinking,
-  userTurnMayLeadToToolSteps,
-  userTurnOrdinaryBodyReplyTurn,
-  userTurnIsCasualOpener,
-  userTurnRequestsReplyOnly,
-  userTurnRequestsVerbatimEcho,
-  userTurnSignalsOngoingToolChain,
-  userTurnStreamsBodyByUserConstraint,
-  userTurnSuggestsToolWork,
-  userTextReferencesWorkspace,
-} from './user-turn-signals.js'
-export {
-  classifyStreamingAssistantProse,
-  liveAssistantParts,
-  liveStreamingShowsAnswerChannel,
-} from './streaming-prose.js'
+export { liveAssistantParts } from './streaming-prose.js'
 
 /** 委派子运行的实时消息不并进主会话的活动组。 */
 export function isRootStreamLive(

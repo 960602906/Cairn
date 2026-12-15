@@ -179,7 +179,6 @@ export function StreamTail({
                 awaiting={awaiting}
                 liveReasoning={liveParts?.reasoningText}
                 thinkingPlaceholder={liveParts === undefined || liveParts.reasoningText === ''}
-                resolvePaths={resolvePaths}
                 onOpenFile={onOpenFile}
                 onOpenRun={onOpenRun}
                 compactDelegation={compactDelegation}

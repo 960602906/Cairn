@@ -50,7 +50,10 @@ export interface SessionGroup {
 /** 每个项目默认只展示最近这么多条，避免会话太多把侧栏撑满。 */
 const SESSION_GROUP_PREVIEW = 8
 
-/** 按项目分组，保持会话的原有顺序（最近更新在前），组的顺序取组内第一个会话的位置。 */
+/**
+ * 按项目分组，组内保持会话的原有顺序（置顶在前，其次最近更新）；
+ * 项目组按组内最近更新的会话排在前面，不受置顶项影响。
+ */
 export function groupSessions(
   sessions: readonly SessionSummary[],
   projects: readonly ProjectSummary[],
@@ -61,11 +64,15 @@ export function groupSessions(
     if (list) list.push(session)
     else groups.set(session.projectPath, [session])
   }
-  return [...groups].map(([projectPath, list]) => ({
-    projectPath,
-    name: projects.find((p) => p.path === projectPath)?.name ?? lastSegment(projectPath),
-    sessions: list,
-  }))
+  return [...groups]
+    .map(([projectPath, list]) => ({
+      projectPath,
+      name: projects.find((p) => p.path === projectPath)?.name ?? lastSegment(projectPath),
+      sessions: list,
+      latestUpdatedAt: list.reduce((latest, s) => Math.max(latest, s.updatedAt), 0),
+    }))
+    .sort((a, b) => b.latestUpdatedAt - a.latestUpdatedAt)
+    .map(({ projectPath, name, sessions }) => ({ projectPath, name, sessions }))
 }
 
 const pad2 = (n: number) => String(n).padStart(2, '0')

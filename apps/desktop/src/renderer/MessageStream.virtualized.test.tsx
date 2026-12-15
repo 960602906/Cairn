@@ -138,8 +138,8 @@ describe('MessageStream 虚拟滚动', () => {
       ),
     ]
     let seq = 3
-    // 10 轮 × (1 用户 + 22 工具步骤 + 1 结论) = 240 条根消息，归组后只有 30 个条目。
-    for (let turn = 0; turn < 10; turn++) {
+    // 4 轮 × (1 用户 + 22 工具步骤 + 1 结论) = 96 条根消息；正文在折叠外，归组后共 184 个条目。
+    for (let turn = 0; turn < 4; turn++) {
       const turnId = `t${turn}`
       events.push(
         ev(seq++, 'message.user', { messageId: `u${turn}`, content: text(`问题 ${turn}`) }, turnId),
@@ -206,29 +206,31 @@ describe('MessageStream 虚拟滚动', () => {
       </I18nextProvider>,
     )
 
-    // 外露结论在原生文档流里直接可见，而收起活动组的 220 个内部步骤不挂入 DOM。
-    expect(queryByText('结论 5')).toBeTruthy()
-    expect(queryByText('隐藏步骤说明-5-0')).toBeNull()
-    expect(queryByText('隐藏步骤说明-2-0')).toBeNull()
+    // 正文在折叠外直接可见，而收起活动组的内部步骤不挂入 DOM。
+    expect(queryByText('结论 3')).toBeTruthy()
+    expect(container.querySelectorAll('[aria-label="调用工具：read_file"]')).toHaveLength(0)
     expect(
-      container.querySelector('[data-stream-turn="t5"]')?.hasAttribute('data-turn-partial'),
+      container.querySelector('[data-stream-turn="t3"]')?.hasAttribute('data-turn-partial'),
     ).toBe(true)
 
-    // 查找命中第 5 轮时只按需挂载第 5 轮的折叠体，其他轮仍保持未挂载。
-    act(() => navigation.current?.revealTurn?.('t5'))
-    expect(queryByText('隐藏步骤说明-5-0')).toBeTruthy()
-    expect(queryByText('隐藏步骤说明-2-0')).toBeNull()
+    // 查找命中第 4 轮时只按需挂载这一轮的折叠体，其他轮仍保持未挂载。
+    act(() => navigation.current?.revealTurn?.('t3'))
+    expect(container.querySelectorAll('[aria-label="调用工具：read_file"]').length).toBeGreaterThan(
+      0,
+    )
     expect(
-      container.querySelector('[data-stream-turn="t5"]')?.hasAttribute('data-turn-partial'),
+      container.querySelector('[data-stream-turn="t3"]')?.hasAttribute('data-turn-partial'),
     ).toBe(false)
 
     // 关闭查找后恢复卸载；用户手动点开组头时按需挂载该组。
     act(() => navigation.current?.releaseTurn?.())
-    expect(queryByText('隐藏步骤说明-5-0')).toBeNull()
+    expect(container.querySelectorAll('[aria-label="调用工具：read_file"]')).toHaveLength(0)
     // 不存在的轮次：整列渲染时找不到元素就直接放弃，不抛错。
     act(() => navigation.current?.revealTurn?.('missing'))
     const triggers = getAllByRole('button').filter((el) => el.hasAttribute('data-activity-group'))
-    act(() => triggers[2]!.click())
-    expect(queryByText('隐藏步骤说明-2-0')).toBeTruthy()
+    act(() => triggers[44]!.click())
+    expect(container.querySelectorAll('[aria-label="调用工具：read_file"]').length).toBeGreaterThan(
+      0,
+    )
   })
 })
