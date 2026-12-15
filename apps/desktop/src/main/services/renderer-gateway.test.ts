@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { registerAppHandlers } from './renderer-gateway-commands.js'
 import {
   createSessionView,
   encodeSessionView,
@@ -2286,5 +2287,55 @@ describe('createRendererGateway: commands and lifecycle', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(onProtocolError).toHaveBeenCalled()
     g.close()
+  })
+
+  it('registerAppHandlers forwards fallbackAction, safeMode, and exitSafeMode', async () => {
+    const handlers = new Map<string, (p: never) => unknown>()
+    const endpoint = {
+      handle: (method: string, fn: (p: never) => unknown) => {
+        handlers.set(method, fn)
+      },
+    }
+    const onFallbackAction = vi.fn()
+    const onExitSafeMode = vi.fn()
+    const deps = {
+      appInfo: {
+        info: vi.fn(),
+        licenses: vi.fn(),
+      },
+      diagnostics: {
+        exportDiagnostics: vi.fn(),
+        revealDiagnostics: vi.fn(),
+      },
+    }
+    registerAppHandlers(endpoint as never, deps as never)
+    expect(handlers.get('app.safeMode')!({} as never)).toEqual({
+      enabled: false,
+      recentCrashCount: 0,
+      disabledServices: [],
+    })
+    expect(handlers.get('app.fallbackAction')!({ action: 'retry' } as never)).toEqual({})
+    expect(handlers.get('app.exitSafeMode')!({} as never)).toEqual({})
+
+    const getSafeMode = vi.fn(() => ({
+      enabled: true,
+      reason: 'manual' as const,
+      recentCrashCount: 0,
+      disabledServices: ['gpu'],
+    }))
+    registerAppHandlers(
+      endpoint as never,
+      {
+        ...deps,
+        onFallbackAction,
+        getSafeMode,
+        onExitSafeMode,
+      } as never,
+    )
+    expect(handlers.get('app.safeMode')!({} as never)).toMatchObject({ enabled: true })
+    handlers.get('app.fallbackAction')!({ action: 'openLogs' } as never)
+    expect(onFallbackAction).toHaveBeenCalledWith('openLogs')
+    handlers.get('app.exitSafeMode')!({} as never)
+    expect(onExitSafeMode).toHaveBeenCalledTimes(1)
   })
 })

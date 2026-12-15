@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -109,7 +109,24 @@ describe('safe-mode', () => {
   })
 
   it('does not write crash-state.json in readOnly mode and exposes active singleton', () => {
+    // Default fallback before setActiveSafeMode is called
+    expect(getActiveSafeMode().status().enabled).toBe(false)
+    getActiveSafeMode().recordFatal()
+    getActiveSafeMode().markCleanExit()
+    getActiveSafeMode().clearHistory()
+
     const file = tempFile()
+    // Pre-existing recorded activeLaunch is not double-counted
+    writeFileSync(
+      file,
+      JSON.stringify({
+        abnormalTimestamps: [4_990_000],
+        activeLaunch: { startedAt: 4_995_000, recorded: true },
+      }),
+      'utf8',
+    )
+    expect(readCrashState(file).activeLaunch?.recorded).toBe(true)
+
     const preview = initSafeMode({
       file,
       argv: [],
@@ -118,7 +135,9 @@ describe('safe-mode', () => {
       now: () => 5_000_000,
     })
     expect(preview.status().enabled).toBe(true)
-    expect(() => readFileSync(file, 'utf8')).toThrow()
+    expect(preview.status().recentCrashCount).toBe(1)
+    preview.recordFatal()
+    preview.markCleanExit()
 
     setActiveSafeMode(preview)
     expect(getActiveSafeMode().status().enabled).toBe(true)

@@ -55,4 +55,35 @@ describe('SafeModeBanner', () => {
     await user.click(screen.getByText('safeMode.exitAndRestart'))
     expect(mockStore.exitSafeMode).toHaveBeenCalledTimes(1)
   })
+
+  it('renders manual safe mode reason and ignores unmount before resolve', async () => {
+    let resolveSafeMode!: (val: {
+      enabled: boolean
+      reason?: 'manual' | 'crash_loop'
+      recentCrashCount: number
+      disabledServices: string[]
+    }) => void
+    mockStore.getSafeMode.mockReturnValue(
+      new Promise((resolve) => {
+        resolveSafeMode = resolve
+      }),
+    )
+    const { unmount } = render(<SafeModeBanner />)
+    unmount()
+    resolveSafeMode({
+      enabled: true,
+      reason: 'manual',
+      recentCrashCount: 0,
+      disabledServices: ['gpu'],
+    })
+
+    mockStore.getSafeMode.mockResolvedValue({
+      enabled: true,
+      reason: 'manual',
+      recentCrashCount: 0,
+      disabledServices: ['gpu'],
+    })
+    render(<SafeModeBanner />)
+    expect(await screen.findByText('safeMode.reasonManual')).toBeTruthy()
+  })
 })
