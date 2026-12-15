@@ -252,13 +252,17 @@ export function delegateInputSchema(): Readonly<Record<string, unknown>> {
   const brief: Readonly<Record<string, unknown>> = {
     type: 'object',
     properties: {
-      goal: { type: 'string', description: 'What the sub-agent must accomplish.' },
+      goal: {
+        type: 'string',
+        description:
+          'What the sub-agent must accomplish. Defaults to the top-level task if omitted.',
+      },
       context: { type: 'string', description: 'Relevant background the sub-agent cannot see.' },
       files: { type: 'array', items: { type: 'string' }, description: 'Files to inspect first.' },
       constraints: { type: 'array', items: { type: 'string' } },
       deliverable: { type: 'string', description: 'What the result should contain.' },
     },
-    required: ['goal', 'deliverable'],
+    required: ['deliverable'],
   }
   return {
     type: 'object',
