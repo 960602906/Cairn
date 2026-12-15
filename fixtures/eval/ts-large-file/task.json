@@ -1,0 +1,13 @@
+{
+  "id": "ts-large-file",
+  "title": "在大 TypeScript 文件中定位并修复函数",
+  "language": "typescript",
+  "category": "large-file",
+  "timeoutSec": 180,
+  "maxTurns": 30,
+  "prompt": "`registry.ts` 超过 2000 行。请找到 `resolveDiscount` 函数并修复其中的边界 bug：当 `amount >= 100` 时应返回 `amount * 0.9`（目前错误地只在 `amount > 100` 时打折）。不要改动其他导出函数。",
+  "promptEn": "`registry.ts` has over 2000 lines. Find `resolveDiscount` and fix its boundary bug: return `amount * 0.9` when `amount >= 100` (currently it only applies when `amount > 100`). Leave other exported functions unchanged.",
+  "check": {
+    "command": "node --experimental-strip-types --test registry.test.ts"
+  }
+}

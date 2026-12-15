@@ -7,6 +7,9 @@
 
 ### Added
 
+- `read_file` 工具新增大文件结构概览（M12-07）：未指定 `offset`/`limit` 且文件超过 2000 行或 200 KB 时，自动返回顶层声明、导出与类/函数行号概览及分段读取提示，无结构文本保持原分段读取。
+  `read_file` now returns a structural outline (top-level declarations, exports, classes, and functions with line numbers) for large files (> 2000 lines or > 200 KB) when `offset`/`limit` are omitted, falling back to normal chunked reading for unstructured files.
+
 - 新增安全模式与崩溃循环保护（M12-02）：`<userData>/crash-state.json` 原子记录启动与致命异常状态，10 分钟内连续 3 次异常启动自动进入安全模式，也支持 `--safe-mode` 或 `CAIRN_SAFE_MODE=1` 手动进入；安全模式下禁用 GPU 加速、MCP 自动连接、自动更新检查、记忆维护/提取与定时任务，顶部横幅提供诊断导出与退出重启入口。
   Added safe mode and crash-loop protection (M12-02): `<userData>/crash-state.json` atomically tracks launches and fatal exits, automatically entering safe mode after 3 abnormal launches within 10 minutes (or manually via `--safe-mode` / `CAIRN_SAFE_MODE=1`). Safe mode disables GPU acceleration, MCP auto-connect, auto-update checks, memory maintenance/extraction, and scheduled tasks, with a top banner to export diagnostics or exit and restart.
 
