@@ -1191,4 +1191,45 @@ describe('createScheduleService', () => {
     const listed = h.service.list().find((t) => t.taskId === created.taskId)
     expect(listed?.lastStatus).toBe('error')
   })
+
+  it('worktree 任务支持定时器触发并遵守全局并发上限', async () => {
+    const h = harness({ maxConcurrent: 1 })
+    const createIsolated = vi.fn(async () => ({ sessionId: 'isolated-timer-1' }))
+    ;(h.sessions as { createIsolated?: typeof createIsolated }).createIsolated = createIsolated
+
+    const dueAt = at('2026-12-01T10:00:00Z')
+    h.service.create({
+      title: '定时隔离',
+      projectPath: '/work/demo',
+      prompt: '巡检',
+      permissionMode: 'read-only',
+      spec: { kind: 'once', at: dueAt },
+      enabled: true,
+      worktree: true,
+    })
+    const blocked = h.service.create({
+      title: '并发被限',
+      projectPath: '/work/demo',
+      prompt: '巡检2',
+      permissionMode: 'read-only',
+      spec: { kind: 'cron', expression: '0 9 * * *' },
+      enabled: false,
+      worktree: true,
+    })
+
+    h.service.start()
+    h.now.value = dueAt
+    h.fireLatest()
+    await vi.waitFor(() => expect(createIsolated).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() =>
+      expect(h.sessions.promptScheduled).toHaveBeenCalledWith(
+        'isolated-timer-1',
+        '巡检',
+        undefined,
+      ),
+    )
+
+    // 全局并发已满时 runNow(worktree) 返回空对象不触发
+    expect(h.service.runNow(blocked.taskId)).toEqual({})
+  })
 })
