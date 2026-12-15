@@ -525,6 +525,7 @@ export interface ScheduledTaskRow {
   schedule_expr: string
   timezone: string | null
   enabled: number
+  worktree: number
   next_run_at: number | null
   last_run_at: number | null
   last_status: string | null
@@ -562,6 +563,7 @@ export const toScheduledTask = (row: ScheduledTaskRow): ScheduledTaskRecord => (
   permissionMode: row.permission_mode as ScheduledTaskRecord['permissionMode'],
   spec: toScheduledTaskSpec(row.schedule_kind, row.schedule_expr),
   enabled: row.enabled === 1,
+  ...(row.worktree === 1 ? { worktree: true } : {}),
   ...(row.next_run_at === null ? {} : { nextRunAt: row.next_run_at }),
   ...(row.last_run_at === null ? {} : { lastRunAt: row.last_run_at }),
   ...(row.last_status === null ? {} : { lastStatus: row.last_status as ScheduledTaskStatus }),

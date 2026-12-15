@@ -38,7 +38,7 @@ describe('0.1.x large database upgrade', () => {
         try {
           expect(storage.migration).toMatchObject({
             from: 35,
-            to: 37,
+            to: 38,
             backupFile: `${file}.v35-${NOW}.bak`,
           })
           expect(storage.migration?.applied).toEqual(

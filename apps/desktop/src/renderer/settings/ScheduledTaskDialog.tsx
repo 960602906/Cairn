@@ -109,6 +109,7 @@ export function ScheduledTaskDialog({
       : '09:00',
   )
   const [enabled, setEnabled] = useState(task?.enabled ?? true)
+  const [worktree, setWorktree] = useState(task?.worktree ?? false)
   const [confirmed, setConfirmed] = useState(task?.permissionMode === 'full-access')
   const [preview, setPreview] = useState<readonly number[] | undefined>()
   const [previewError, setPreviewError] = useState<string | undefined>()
@@ -148,6 +149,7 @@ export function ScheduledTaskDialog({
         : '09:00',
     )
     setEnabled(task?.enabled ?? true)
+    setWorktree(task?.worktree ?? false)
     setConfirmed(task?.permissionMode === 'full-access')
     setError(undefined)
     setAgentRef(task?.agent)
@@ -238,6 +240,7 @@ export function ScheduledTaskDialog({
       spec,
       permissionMode,
       enabled,
+      ...(worktree ? { worktree: true } : task?.worktree ? { worktree: false } : {}),
       ...resolveAgent(),
       ...resolveModel(),
     }
@@ -513,6 +516,17 @@ export function ScheduledTaskDialog({
               }))}
             />
             <p className="text-note text-muted">{permissionHint}</p>
+            <div className="flex items-start justify-between gap-3 border-t-hairline border-hair pt-3">
+              <div>
+                <p className="text-note text-fg">{t('scheduled.form.worktree')}</p>
+                <p className="text-micro text-muted">{t('scheduled.form.worktreeHint')}</p>
+              </div>
+              <Switch
+                aria-label={t('scheduled.form.worktree')}
+                checked={worktree}
+                onCheckedChange={setWorktree}
+              />
+            </div>
             {permissionMode === 'full-access' && (
               <div className="border-t-hairline border-hair pt-3">
                 <label className="flex items-start gap-2 text-note text-danger">

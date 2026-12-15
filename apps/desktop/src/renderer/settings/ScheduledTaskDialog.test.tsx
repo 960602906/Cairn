@@ -333,4 +333,59 @@ describe('ScheduledTaskDialog agent/model round-trip', () => {
     await userEvent.click(screen.getByRole('button', { name: '创建' }))
     expect(await screen.findByRole('alert')).toBeTruthy()
   })
+
+  it('submits worktree: true when the isolated worktree switch is toggled on', async () => {
+    const createSchedule = vi.fn(async () => ({ ok: true as const, task: {} as never }))
+    const store = makeStore({ createSchedule })
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreProvider store={store}>
+          <ScheduledTaskDialog
+            open
+            projects={[{ projectId: 'p1', name: 'desktop', path: '/work', createdAt: 1 }]}
+            onOpenChange={() => undefined}
+          />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    await userEvent.type(screen.getByLabelText('名称'), '隔离定时')
+    await userEvent.type(screen.getByLabelText('Prompt'), '跑巡检')
+    await userEvent.click(screen.getByRole('switch', { name: '在独立 Worktree 中运行' }))
+    await userEvent.click(screen.getByRole('button', { name: '创建' }))
+    expect(createSchedule).toHaveBeenCalledWith(expect.objectContaining({ worktree: true }))
+  })
+
+  it('submits worktree: false when editing a worktree task and toggling it off', async () => {
+    const updateSchedule = vi.fn(async () => ({ ok: true as const, task: {} as never }))
+    const store = makeStore({ updateSchedule })
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreProvider store={store}>
+          <ScheduledTaskDialog
+            open
+            task={{
+              taskId: 't-wt',
+              title: '旧隔离任务',
+              projectPath: '/work',
+              prompt: '巡检',
+              permissionMode: 'read-only',
+              spec: { kind: 'cron', expression: '0 9 * * *' },
+              enabled: true,
+              worktree: true,
+              runCount: 0,
+              createdAt: 1,
+              updatedAt: 1,
+            }}
+            projects={[{ projectId: 'p1', name: 'desktop', path: '/work', createdAt: 1 }]}
+            onOpenChange={() => undefined}
+          />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    await userEvent.click(screen.getByRole('switch', { name: '在独立 Worktree 中运行' }))
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(updateSchedule).toHaveBeenCalledWith(
+      expect.objectContaining({ taskId: 't-wt', worktree: false }),
+    )
+  })
 })

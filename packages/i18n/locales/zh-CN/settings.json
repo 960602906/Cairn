@@ -720,6 +720,8 @@
   "scheduled.form.permission.autoHint": "写文件、执行命令与联网直接放行；改动可以用检查点回退。",
   "scheduled.form.permission.fullAccessHint": "跳过所有拦截，风险最高。",
   "scheduled.form.permission.fullAccessConfirm": "我明白这个任务会以完全访问权限运行。",
+  "scheduled.form.worktree": "在独立 Worktree 中运行",
+  "scheduled.form.worktreeHint": "每次触发为任务创建隔离的 Git worktree，避免与主工作区冲突。",
   "scheduled.form.schedule": "计划",
   "scheduled.form.schedule.cron": "Cron",
   "scheduled.form.schedule.once": "一次性",

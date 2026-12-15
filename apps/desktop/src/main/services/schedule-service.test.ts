@@ -1126,4 +1126,127 @@ describe('createScheduleService', () => {
     expect(updated.title).toBe('改名后')
     expect(updated.nextRunAt).toBeUndefined()
   })
+
+  it('worktree 任务通过 createIsolated 创建独立工作区并发起运行', async () => {
+    const h = harness()
+    const createIsolated = vi.fn(async () => ({ sessionId: 'isolated-1' }))
+    ;(h.sessions as { createIsolated?: typeof createIsolated }).createIsolated = createIsolated
+
+    const created = h.service.create({
+      title: '隔离任务',
+      projectPath: '/work/demo',
+      prompt: '检查重构',
+      permissionMode: 'auto',
+      spec: { kind: 'cron', expression: '0 9 * * *' },
+      enabled: true,
+      worktree: true,
+    })
+    expect(created.worktree).toBe(true)
+
+    const result = await h.service.runNow(created.taskId)
+    expect(result).toEqual({ sessionId: 'isolated-1' })
+    expect(createIsolated).toHaveBeenCalledWith({
+      projectPath: '/work/demo',
+      title: '隔离任务',
+      worktree: true,
+    })
+    expect(h.sessions.promptScheduled).toHaveBeenCalledWith('isolated-1', '检查重构', undefined)
+
+    // 正在异步创建 worktree 时再次 runNow 应视为 overlap 并跳过
+    let resolvePending!: (val: { sessionId: string }) => void
+    createIsolated.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolvePending = resolve
+        }),
+    )
+    const task2 = h.service.create({
+      title: '并发隔离测试',
+      projectPath: '/work/demo',
+      prompt: '检查',
+      permissionMode: 'auto',
+      spec: { kind: 'cron', expression: '0 9 * * *' },
+      enabled: true,
+      worktree: true,
+    })
+    const first = h.service.runNow(task2.taskId)
+    expect(h.service.runNow(task2.taskId)).toEqual({})
+    resolvePending({ sessionId: 'isolated-2' })
+    expect(await first).toEqual({ sessionId: 'isolated-2' })
+  })
+
+  it('worktree 任务在 createIsolated 缺失或失败时记录 error 运行记录', async () => {
+    const h = harness()
+    const created = h.service.create({
+      title: '缺少隔离实现',
+      projectPath: '/work/demo',
+      prompt: '检查',
+      permissionMode: 'read-only',
+      spec: { kind: 'cron', expression: '0 9 * * *' },
+      enabled: false,
+      worktree: true,
+    })
+    const res = await h.service.runNow(created.taskId)
+    expect(res).toEqual({})
+    const listed = h.service.list().find((t) => t.taskId === created.taskId)
+    expect(listed?.lastStatus).toBe('error')
+
+    // createIsolated 抛出异常且任务带 model 时也记录 error
+    const withModel = h.service.create({
+      title: '带模型隔离失败',
+      projectPath: '/work/demo',
+      prompt: '检查',
+      permissionMode: 'read-only',
+      model: { providerId: 'deepseek', modelId: 'deepseek-chat' },
+      spec: { kind: 'cron', expression: '0 9 * * *' },
+      enabled: false,
+      worktree: true,
+    })
+    ;(h.sessions as { createIsolated?: () => Promise<never> }).createIsolated = async () => {
+      throw new Error('git worktree failed')
+    }
+    expect(await h.service.runNow(withModel.taskId)).toEqual({})
+    expect(h.service.list().find((t) => t.taskId === withModel.taskId)?.lastStatus).toBe('error')
+  })
+
+  it('worktree 任务支持定时器触发并遵守全局并发上限', async () => {
+    const h = harness({ maxConcurrent: 1 })
+    const createIsolated = vi.fn(async () => ({ sessionId: 'isolated-timer-1' }))
+    ;(h.sessions as { createIsolated?: typeof createIsolated }).createIsolated = createIsolated
+
+    const dueAt = at('2026-12-01T10:00:00Z')
+    h.service.create({
+      title: '定时隔离',
+      projectPath: '/work/demo',
+      prompt: '巡检',
+      permissionMode: 'read-only',
+      spec: { kind: 'once', at: dueAt },
+      enabled: true,
+      worktree: true,
+    })
+    const blocked = h.service.create({
+      title: '并发被限',
+      projectPath: '/work/demo',
+      prompt: '巡检2',
+      permissionMode: 'read-only',
+      spec: { kind: 'cron', expression: '0 9 * * *' },
+      enabled: false,
+      worktree: true,
+    })
+
+    h.service.start()
+    h.now.value = dueAt
+    h.fireLatest()
+    await vi.waitFor(() => expect(createIsolated).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() =>
+      expect(h.sessions.promptScheduled).toHaveBeenCalledWith(
+        'isolated-timer-1',
+        '巡检',
+        undefined,
+      ),
+    )
+
+    // 全局并发已满时 runNow(worktree) 返回空对象不触发
+    expect(h.service.runNow(blocked.taskId)).toEqual({})
+  })
 })

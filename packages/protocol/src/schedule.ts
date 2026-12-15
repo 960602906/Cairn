@@ -81,6 +81,8 @@ export const ScheduledTask = z.object({
   permissionMode: PermissionMode,
   spec: ScheduleSpec,
   enabled: z.boolean(),
+  /** 是否在独立 Git worktree 中执行（默认关闭，保持向后兼容）。 */
+  worktree: z.boolean().optional(),
   /** 下次触发时间；停用时省略。 */
   nextRunAt: Timestamp.optional(),
   lastRunAt: Timestamp.optional(),
@@ -106,6 +108,8 @@ export const ScheduledTaskCreate = z.object({
   model: ModelRef.optional(),
   /** 创建后是否立即启用；默认启用。 */
   enabled: z.boolean().default(true),
+  /** 是否在独立 Git worktree 中执行；省略时在主工作区运行。 */
+  worktree: z.boolean().optional(),
 })
 export type ScheduledTaskCreate = z.infer<typeof ScheduledTaskCreate>
 

@@ -7,6 +7,9 @@
 
 ### Added
 
+- 定时任务新增「在独立 Worktree 中运行」开关：开启后每次触发自动在隔离的 Git worktree 中创建会话并执行，避免与主工作区改动冲突。
+  Scheduled tasks now support a "Run in isolated worktree" toggle: when enabled, each trigger creates and runs its session in an isolated git worktree so background runs do not conflict with the main workspace.
+
 - `read_file` 工具新增大文件结构概览（M12-07）：未指定 `offset`/`limit` 且文件超过 2000 行或 200 KB 时，自动返回顶层声明、导出与类/函数行号概览及分段读取提示，无结构文本保持原分段读取。
   `read_file` now returns a structural outline (top-level declarations, exports, classes, and functions with line numbers) for large files (> 2000 lines or > 200 KB) when `offset`/`limit` are omitted, falling back to normal chunked reading for unstructured files.
 

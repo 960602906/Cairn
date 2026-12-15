@@ -633,6 +633,7 @@ export function createScheduledTasksStore(deps: MemoryDeps): Storage['scheduledT
         permissionMode: input.permissionMode,
         spec: input.spec,
         enabled: input.enabled,
+        ...(input.worktree ? { worktree: true } : {}),
         ...(input.nextRunAt === undefined ? {} : { nextRunAt: input.nextRunAt }),
         runCount: 0,
         createdAt: at,
@@ -658,6 +659,7 @@ export function createScheduledTasksStore(deps: MemoryDeps): Storage['scheduledT
       const lastRunAt = patch.lastRunAt ?? current.lastRunAt
       const lastStatus = patch.lastStatus ?? current.lastStatus
       const lastSessionId = patch.lastSessionId ?? current.lastSessionId
+      const worktree = patch.worktree ?? current.worktree
       const next: ScheduledTaskRecord = {
         taskId: current.taskId,
         title: patch.title ?? current.title,
@@ -668,6 +670,7 @@ export function createScheduledTasksStore(deps: MemoryDeps): Storage['scheduledT
         permissionMode: patch.permissionMode ?? current.permissionMode,
         spec: patch.spec ?? current.spec,
         enabled: patch.enabled ?? current.enabled,
+        ...(worktree ? { worktree: true } : {}),
         ...(nextRunAt === undefined ? {} : { nextRunAt }),
         ...(lastRunAt === undefined ? {} : { lastRunAt }),
         ...(lastStatus === undefined ? {} : { lastStatus }),

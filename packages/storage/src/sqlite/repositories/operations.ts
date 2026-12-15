@@ -159,10 +159,10 @@ export function createOperationsStores({
           `INSERT INTO scheduled_tasks
              (task_id, title, project_path, prompt, agent_id, agent_version,
               model_provider_id, model_id, permission_mode, schedule_kind, schedule_expr,
-              enabled, next_run_at, run_count, created_at, updated_at)
+              enabled, worktree, next_run_at, run_count, created_at, updated_at)
            VALUES (@taskId, @title, @projectPath, @prompt, @agentId, @agentVersion,
               @modelProviderId, @modelId, @permissionMode, @scheduleKind, @scheduleExpr,
-              @enabled, @nextRunAt, 0, @at, @at)`,
+              @enabled, @worktree, @nextRunAt, 0, @at, @at)`,
         ).run({
           taskId: input.taskId,
           title: input.title,
@@ -176,6 +176,7 @@ export function createOperationsStores({
           scheduleKind: input.spec.kind,
           scheduleExpr: input.spec.kind === 'cron' ? input.spec.expression : String(input.spec.at),
           enabled: input.enabled ? 1 : 0,
+          worktree: input.worktree ? 1 : 0,
           nextRunAt: input.nextRunAt ?? null,
           at,
         })
@@ -206,6 +207,7 @@ export function createOperationsStores({
              schedule_expr = CASE WHEN @specChanged = 1 THEN @scheduleExpr
                ELSE schedule_expr END,
              enabled = coalesce(@enabled, enabled),
+             worktree = coalesce(@worktree, worktree),
              next_run_at = CASE WHEN @nextRunAtChanged = 1 THEN @nextRunAt
                ELSE next_run_at END,
              last_run_at = coalesce(@lastRunAt, last_run_at),
@@ -235,6 +237,7 @@ export function createOperationsStores({
                 ? patch.spec.expression
                 : String(patch.spec.at),
           enabled: patch.enabled === undefined ? null : patch.enabled ? 1 : 0,
+          worktree: patch.worktree === undefined ? null : patch.worktree ? 1 : 0,
           nextRunAtChanged: nextRunAtChanged ? 1 : 0,
           nextRunAt: patch.nextRunAt ?? null,
           lastRunAt: patch.lastRunAt ?? null,
