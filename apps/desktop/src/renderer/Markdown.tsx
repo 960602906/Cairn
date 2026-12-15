@@ -13,13 +13,18 @@
  * 最后一块；最后一块里的代码块高亮节流。回复完成后由已完成的消息按整段重新渲染。
  */
 import { createContext, memo, useContext, useEffect, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { stripArtifactVirtualPrefix, toArtifactVirtualPath } from '@cairn/protocol'
+import { getMainApi } from './api.js'
 import { CodeCard, parseLineRanges } from './CodeCard.js'
 import { FileTypeIcon } from './file-icons.js'
 import { fileRefCandidates, fileRefsInText, parseFileRef } from './file-refs.js'
+import { HtmlSandboxPreview, isInteractivePreviewLang } from './HtmlSandboxPreview.js'
 import { languageByName } from './languages.js'
 import { splitStableBlocks } from './markdown-blocks.js'
+import { SegmentedControl } from './ui/index.js'
 
 type Element = NonNullable<ExtraProps['node']>
 type ElementContent = Element['children'][number]
@@ -120,6 +125,126 @@ export function codeBlockOf(pre: Element | undefined) {
 /** 所在的块还在流式输出：代码块交给 `CodeCard` 的 `streaming`。 */
 const StreamingContext = createContext(false)
 const CodeWrapContext = createContext(false)
+const SessionIdContext = createContext<string | undefined>(undefined)
+
+const artifactImageCache = new Map<string, string>()
+
+function ArtifactImage({
+  sessionId,
+  path,
+  alt,
+}: {
+  readonly sessionId: string | undefined
+  readonly path: string
+  readonly alt: string | undefined
+}) {
+  const cacheKey = sessionId === undefined ? undefined : `${sessionId}:${path}`
+  const [dataUrl, setDataUrl] = useState<string | undefined>(() =>
+    cacheKey === undefined ? undefined : artifactImageCache.get(cacheKey),
+  )
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    if (sessionId === undefined || cacheKey === undefined) return
+    const api = getMainApi()
+    if (!api) return
+    let alive = true
+    const load = () => {
+      void api
+        .request('artifact.read', { sessionId, path })
+        .then((res) => {
+          if (!alive) return
+          if (res.content.kind === 'image') {
+            artifactImageCache.set(cacheKey, res.content.dataUrl)
+            setDataUrl(res.content.dataUrl)
+            setFailed(false)
+          } else {
+            setFailed(true)
+          }
+        })
+        .catch(() => {
+          if (alive) setFailed(true)
+        })
+    }
+    load()
+    const unsubscribe = api.on('artifact.changed', (event) => {
+      if (event.sessionId === sessionId) load()
+    })
+    return () => {
+      alive = false
+      unsubscribe?.()
+    }
+  }, [cacheKey, path, sessionId])
+
+  if (dataUrl !== undefined) {
+    return (
+      <img
+        src={dataUrl}
+        alt={alt ?? ''}
+        className="my-3 max-h-[520px] max-w-full rounded-card border-hairline border-hair bg-sunk object-contain"
+      />
+    )
+  }
+
+  if (failed || sessionId === undefined || getMainApi() === undefined) {
+    return (
+      <span className="text-note text-muted">
+        {alt && alt !== '' ? alt : toArtifactVirtualPath(path)}
+      </span>
+    )
+  }
+
+  return (
+    <span
+      aria-label={alt ?? path}
+      className="my-3 block h-24 w-48 animate-pulse rounded-card border-hairline border-hair bg-sunk"
+    />
+  )
+}
+
+function InteractiveWidgetBlock({
+  code,
+  lang,
+  streaming,
+  codeWrap,
+}: {
+  readonly code: string
+  readonly lang: string | undefined
+  readonly streaming: boolean
+  readonly codeWrap: boolean
+}) {
+  const { t } = useTranslation('session')
+  const [mode, setMode] = useState<'preview' | 'source'>('preview')
+  return (
+    <div className="my-3 overflow-hidden rounded-card border-hairline border-hair bg-raise">
+      <div className="flex items-center justify-between gap-2 border-b-hairline border-hair bg-sunk px-3 py-1.5">
+        <span className="font-mono text-note text-muted">{lang ?? 'ui-widget'}</span>
+        <SegmentedControl
+          label={t('artifacts.preview')}
+          value={mode}
+          options={[
+            { value: 'preview', label: t('artifacts.preview') },
+            { value: 'source', label: t('artifacts.source') },
+          ]}
+          onChange={setMode}
+        />
+      </div>
+      {mode === 'preview' ? (
+        <div className="p-2">
+          <HtmlSandboxPreview html={code} streaming={streaming} />
+        </div>
+      ) : (
+        <CodeCard
+          code={code}
+          language={languageByName('html')}
+          languageName={lang}
+          streaming={streaming}
+          defaultWrap={codeWrap}
+        />
+      )}
+    </div>
+  )
+}
 
 const components: Components = {
   h1: (props) => <h3 className="mt-5 mb-2 text-heading text-fg first:mt-0" {...strip(props)} />,
@@ -180,6 +305,16 @@ const components: Components = {
         />
       )
     }
+    if (isInteractivePreviewLang(block.lang)) {
+      return (
+        <InteractiveWidgetBlock
+          code={block.text}
+          lang={block.lang}
+          streaming={streaming}
+          codeWrap={codeWrap}
+        />
+      )
+    }
     return (
       <CodeCard
         code={block.text}
@@ -197,6 +332,21 @@ const components: Components = {
       {...strip(props)}
     />
   ),
+  img: ({ node: _node, src, alt, ...props }) => {
+    const sessionId = useContext(SessionIdContext)
+    const artifactPath = src === undefined ? undefined : stripArtifactVirtualPrefix(src)
+    if (artifactPath !== undefined && artifactPath !== '') {
+      return <ArtifactImage sessionId={sessionId} path={artifactPath} alt={alt} />
+    }
+    return (
+      <img
+        src={src}
+        alt={alt ?? ''}
+        className="my-3 max-h-[520px] max-w-full rounded-card border-hairline border-hair bg-sunk object-contain"
+        {...props}
+      />
+    )
+  },
 }
 
 /** 去掉 react-markdown 传入的 `node`，不让它落到 DOM 属性上。 */
@@ -206,6 +356,8 @@ function strip<T extends { node?: unknown }>({ node: _node, ...rest }: T): Omit<
 
 export interface MarkdownProps {
   readonly text: string
+  /** 当前会话 ID；用于解析 `@artifacts/...` 内嵌图片。 */
+  readonly sessionId?: string | undefined
   /**
    * 批量把正文与行内代码里的文件引用解析成项目内的相对路径（引用 → 真实路径）。
    * 解析成功的引用变成可点的路径；省略时保持原样（例如设置页预览）。
@@ -274,6 +426,7 @@ function FileRefLink({
 
 const MarkdownBody = memo(function MarkdownBody({
   text,
+  sessionId,
   resolvePaths,
   onOpenFile,
   debounceMs = 0,
@@ -392,20 +545,22 @@ const MarkdownBody = memo(function MarkdownBody({
   }, [resolved, onOpenFile, resolvePaths])
 
   return (
-    <StreamingContext.Provider value={streaming}>
-      <CodeWrapContext.Provider value={codeWrap}>
-        <ReactMarkdown
-          remarkPlugins={
-            resolvePaths === undefined || onOpenFile === undefined
-              ? REMARK_PLUGINS
-              : REMARK_PLUGINS_WITH_FILES
-          }
-          components={activeComponents}
-        >
-          {text}
-        </ReactMarkdown>
-      </CodeWrapContext.Provider>
-    </StreamingContext.Provider>
+    <SessionIdContext.Provider value={sessionId}>
+      <StreamingContext.Provider value={streaming}>
+        <CodeWrapContext.Provider value={codeWrap}>
+          <ReactMarkdown
+            remarkPlugins={
+              resolvePaths === undefined || onOpenFile === undefined
+                ? REMARK_PLUGINS
+                : REMARK_PLUGINS_WITH_FILES
+            }
+            components={activeComponents}
+          >
+            {text}
+          </ReactMarkdown>
+        </CodeWrapContext.Provider>
+      </StreamingContext.Provider>
+    </SessionIdContext.Provider>
   )
 })
 

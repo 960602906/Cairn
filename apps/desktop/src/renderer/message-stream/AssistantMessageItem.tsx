@@ -107,11 +107,13 @@ export function TurnActions({
 /** 助手正文：结构化 JSON 用紧凑卡片；其余按 Markdown。行内代码里的项目路径可以点开。 */
 export const AssistantContent = memo(function AssistantContent({
   parts,
+  sessionId,
   resolvePaths,
   onOpenFile,
   onOpenStructuredDetail,
 }: {
   readonly parts: readonly ContentPart[]
+  readonly sessionId?: string | undefined
   readonly resolvePaths:
     ((paths: readonly string[]) => Promise<ReadonlyMap<string, string>>) | undefined
   readonly onOpenFile: ((path: string, line?: number) => void) | undefined
@@ -157,6 +159,7 @@ export const AssistantContent = memo(function AssistantContent({
         <Markdown
           key={index}
           text={part.text}
+          sessionId={sessionId}
           resolvePaths={resolvePaths}
           onOpenFile={onOpenFile}
         />
@@ -613,9 +616,12 @@ export function LiveMessage({
     t,
   )
   const showAgentBadge = !continued && agentDisplayName !== undefined
-  const liveText =
-    view === undefined ? live.text : liveAssistantParts(live, messages, view).answerText
-  if (liveText === '') return null
+  const parts =
+    view === undefined
+      ? { answerText: live.text, reasoningText: live.reasoning }
+      : liveAssistantParts(live, messages, view)
+  const liveText = parts.answerText
+  if (liveText.trim() === '') return null
   return (
     <div
       aria-busy="true"
@@ -626,12 +632,14 @@ export function LiveMessage({
       {showAgentBadge && agentDisplayName !== undefined && (
         <AgentBadgeHeader summary={agentSummary} displayName={agentDisplayName} />
       )}
+      {parts.reasoningText.trim() !== '' && <Reasoning text={parts.reasoningText} />}
       {looksLikeStructuredJson(liveText) ? (
         <StreamingStructuredMessage text={liveText} />
       ) : (
         <div className="stream-caret-anchor">
           <Markdown
             text={liveText}
+            sessionId={view?.sessionId}
             resolvePaths={resolvePaths}
             onOpenFile={onOpenFile}
             debounceMs={300}

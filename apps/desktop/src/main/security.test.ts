@@ -49,7 +49,7 @@ describe('buildContentSecurityPolicy', () => {
     expect(csp['script-src']).toEqual(["'self'"])
     expect(csp['connect-src']).toEqual(["'self'"])
     expect(csp['object-src']).toEqual(["'none'"])
-    expect(csp['frame-src']).toEqual(["'none'"])
+    expect(csp['frame-src']).toEqual(['cairn-sandbox:'])
     expect(csp['base-uri']).toEqual(["'none'"])
     expect(csp['form-action']).toEqual(["'none'"])
     expect(JSON.stringify(csp)).not.toContain('unsafe-eval')

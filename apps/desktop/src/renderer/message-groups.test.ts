@@ -137,4 +137,28 @@ describe('groupMessages', () => {
       expect(groupedWithBlankReasoning[0].steps[0]?.reasoning).toBeUndefined()
     }
   })
+
+  it('does not split activity groups on whitespace-only text, and keeps non-text parts outside', () => {
+    const items = groupMessages([
+      user('u1'),
+      assistant('a1', { tools: ['read_file'] }),
+      assistant('a2', { text: ' \n\t ', tools: ['search'] }),
+      assistant('a3', { tools: ['edit_file'] }),
+    ])
+    expect(describe_(items)).toEqual(['m:u1', 'g:a1[a1,a2,a3]'])
+
+    const withImage = groupMessages([
+      user('u1'),
+      {
+        role: 'assistant',
+        messageId: 'a4',
+        runId: 'r1',
+        turnId: 't1',
+        seq: 0,
+        content: [{ type: 'image', mimeType: 'image/png', data: 'abc' }],
+        toolCalls: [{ id: 'a4-0', name: 'read_file', input: {} }],
+      } as unknown as MessageView,
+    ])
+    expect(describe_(withImage)).toEqual(['m:u1', 'm:a4+tools', 'g:a4:tools[a4]^'])
+  })
 })

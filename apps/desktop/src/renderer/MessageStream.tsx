@@ -439,12 +439,14 @@ export function MessageStream({
   const primaryLive = rootLive[0]
   const liveParts =
     primaryLive === undefined ? undefined : liveAssistantParts(primaryLive, messages, view)
+  const liveThinkingFolded = liveParts !== undefined && liveParts.answerText.trim() === ''
   const tailMatchesLive =
     primaryLive !== undefined &&
+    liveThinkingFolded &&
+    primaryLive.turnId !== undefined &&
     tail?.kind === 'activity_group' &&
     tail.turnId === primaryLive.turnId &&
     tail.messages.at(-1)?.runId === primaryLive.runId
-  const liveThinkingFolded = liveParts !== undefined && liveParts.answerText === ''
   const extendTailWithThinking =
     runningKey === 'run.thinking' &&
     primaryLive === undefined &&
@@ -631,7 +633,7 @@ export function MessageStream({
   const tailTeamDivider = showSessionChrome ? liveTeamChange?.team : undefined
   const tailSwitch = showSessionChrome && liveTeamChange === undefined ? liveSwitch : undefined
   const tailLive = live.filter(
-    (message) => liveAssistantParts(message, messages, view).answerText !== '',
+    (message) => liveAssistantParts(message, messages, view).answerText.trim() !== '',
   )
   const tailDetached = showSessionChrome && showDetachedThinkingGroup
   const hasTail =

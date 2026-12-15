@@ -201,6 +201,7 @@ export function Message({
       )}
       <AssistantContent
         parts={message.content}
+        sessionId={view.sessionId}
         resolvePaths={resolvePaths}
         onOpenFile={onOpenFile}
         onOpenStructuredDetail={onOpenStructuredDetail}

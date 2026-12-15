@@ -23,6 +23,10 @@ export const NO_FOOTERS: ReadonlyMap<string, TurnFooter> = new Map()
 export const textOf = (parts: readonly ContentPart[]) =>
   parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n\n')
 
+/** 消息正文里是否包含可见内容（非空白文本或图片/文件等非文本片段）。 */
+export const hasVisibleContent = (parts: readonly ContentPart[]): boolean =>
+  parts.some((part) => part.type !== 'text' || part.text.trim() !== '')
+
 /**
  * 兜底剥离历史消息正文里残留的 `<think>` / `<thought>` / `<thinking>` / `<reasoning>` 标签到 `reasoning`，
  * 让升级前已落盘或未提前分离的思考内容也能在聊天区默认折叠。
@@ -197,7 +201,7 @@ export function turnFootersFor(
       return
     }
     const text = textOf(message.content)
-    if (text !== '') texts.push(text)
+    if (text.trim() !== '') texts.push(text)
     const next = messages[index + 1]
     const lastOfTurn =
       next === undefined ||
@@ -350,7 +354,7 @@ export function groupMessages(messages: readonly MessageView[]): RenderItem[] {
     const hasTools = message.toolCalls.length > 0
     const reasoning = message.reasoning?.text ?? ''
     const hasReasoning = reasoning.trim() !== ''
-    const hasProse = textOf(message.content) !== ''
+    const hasProse = hasVisibleContent(message.content)
 
     if (hasProse) {
       close()

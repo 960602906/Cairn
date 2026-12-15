@@ -14,6 +14,7 @@ import { RpcError, type ArtifactContent } from '@cairn/protocol'
 import { getMainApi } from './api.js'
 import { CodeCard } from './CodeCard.js'
 import { FileTypeIcon } from './file-icons.js'
+import { HtmlSandboxPreview } from './HtmlSandboxPreview.js'
 import { languageForPath } from './languages.js'
 import { Markdown } from './Markdown.js'
 import { lastSegment } from './paths.js'
@@ -148,7 +149,7 @@ export function ArtifactViewer({
             {formatArtifactBytes(content.size)}
           </span>
         )}
-        {markdown && content?.kind === 'text' && (
+        {(markdown || html) && content?.kind === 'text' && (
           <SegmentedControl
             label={t('artifacts.preview')}
             value={mode}
@@ -237,7 +238,11 @@ export function ArtifactViewer({
             )}
             {markdown && mode === 'preview' ? (
               <div className="px-4 py-3">
-                <Markdown text={content.text} codeWrap />
+                <Markdown text={content.text} sessionId={sessionId} codeWrap />
+              </div>
+            ) : html && mode === 'preview' ? (
+              <div className="p-3">
+                <HtmlSandboxPreview html={content.text} title={lastSegment(path)} maxHeight={960} />
               </div>
             ) : (
               <div className="p-2">
