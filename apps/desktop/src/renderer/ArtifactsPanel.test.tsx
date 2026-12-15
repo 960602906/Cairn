@@ -935,13 +935,15 @@ describe('ArtifactViewer states and errors', () => {
       undefined,
     )
 
-    // HTML 安全提示 + 两个打开按钮，且没有 Markdown 预览/源码切换
+    // HTML 安全提示 + 两个打开按钮，且支持沙箱预览与源码切换
     rerender(renderViewer('page.html'))
     expect(
       await screen.findByText('为安全起见不在应用内直接执行 HTML，可用系统浏览器打开查看。'),
     ).toBeTruthy()
     expect(screen.getAllByRole('button', { name: '用系统应用打开' })).toHaveLength(2)
-    expect(screen.queryByRole('radio', { name: '源码' })).toBeNull()
+    expect(document.querySelector('iframe[title="page.html"]')).not.toBeNull()
+    await userEvent.click(screen.getByRole('radio', { name: '源码' }))
+    await waitFor(() => expect(document.querySelector('iframe[title="page.html"]')).toBeNull())
 
     // 截断提示与 Markdown 源码切换
     rerender(renderViewer('big.md'))
