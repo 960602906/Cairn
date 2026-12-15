@@ -127,6 +127,33 @@ kill -USR2 <主进程 PID>
 
 ---
 
+## 7. 运维恢复 Runbook（M12）
+
+### 7.1 安全模式与崩溃循环
+
+- **触发条件**：10 分钟内连续 3 次异常启动会自动进入安全模式；也可通过 `--safe-mode` 启动参数或 `CAIRN_SAFE_MODE=1` 环境变量手动进入。
+- **行为**：禁用 GPU 加速、MCP 自动连接、自动更新检查、记忆空闲维护与自动提取、定时任务；保留会话浏览、检查点、诊断导出与手动检查更新。
+- **恢复步骤**：
+  1. 在顶部安全模式横幅点击「导出诊断信息」保存现场；
+  2. 若怀疑是特定 MCP 或硬件加速引起，先在设置中关闭对应选项；
+  3. 点击横幅「退出安全模式并重启」（或删除 `<userData>/crash-state.json`）恢复完整模式；正常稳定运行 10 分钟后计数也会自动清零。
+
+### 7.2 数据库损坏 / 升级失败
+
+- **现象**：启动时弹出原生“数据库无法打开”恢复对话框（`quick_check` 失败、`SQLITE_NOTADB`、schema 过新或迁移失败）。原库已隔离为 `cairn.db.corrupt-<时间戳>` 或 `.failed-<时间戳>`，不会被删除。
+- **恢复步骤**：
+  1. 优先在恢复对话框选择「从最新有效备份恢复」或「选择备份文件…」；
+  2. 如需手动恢复：先完全退出 Cairn → 备份整个 `<userData>/data/` 目录 → 校验备份库（`sqlite3 <backup> "PRAGMA quick_check;"` 返回 `ok`）→ 覆盖 `cairn.db` 并删除残留的 `cairn.db-wal` / `cairn.db-shm` → 重新启动验证；
+  3. 若无可用备份且确认重来，可在二次确认后选择「新建空库」，原隔离文件仍保留在原目录供后续排查。
+
+### 7.3 更新失败与回滚
+
+- **现象**：安装更新失败或升级后无法启动。
+- **恢复步骤**：
+  1. 检查 `<userData>/backups/update-*` 中更新前自动创建的备份（包含数据库与设置快照）；
+  2. 导出诊断包中的 `update.json` 查看 `phase` 与 `error.code`；
+  3. 若新版本无法启动，退出应用后卸载新版本并重新安装上一稳定版本，必要时按 7.2 步骤从 `backups/update-*` 恢复 `cairn.db` 与 `settings.json`。
+
 ## English summary
 
 Remove API keys, tokens and home paths from logs and screenshots before reporting. For a blank

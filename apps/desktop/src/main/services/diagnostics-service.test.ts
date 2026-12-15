@@ -1,5 +1,5 @@
 import { strFromU8, unzipSync } from 'fflate'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -259,5 +259,129 @@ describe('databaseSize', () => {
     const file = join(dir, 'cairn.db')
     writeFileSync(file, '12345')
     expect(databaseSize(file)).toBe(5)
+  })
+})
+
+describe('createDiagnosticsService update.json & safeMode redaction', () => {
+  it('exports update.json and safeMode in app.json with homeDir and secrets redacted', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cairn-diag-update-'))
+    const outZip = join(dir, 'diag.zip')
+    const fakeHome = '/Users/alice-secret'
+    const fakeKey = 'sk-test-secret-123456'
+
+    const svc = createDiagnosticsService({
+      getAppInfo: () => APP_INFO,
+      getSettings: () =>
+        ({
+          locale: 'zh-CN',
+          theme: 'system',
+          permissionMode: 'ask',
+          shell: 'zsh',
+          providers: [],
+          mcpServers: [],
+          mcpAutoConnect: true,
+        }) as never,
+      getSandboxStatus: async () => ({ available: true }) as never,
+      listMcpServers: () => ({ servers: [] }),
+      storageStats: () => ({ sessionCount: 0, eventCount: 0, schemaVersion: 36, migrations: [] }),
+      logsDir: dir,
+      homeDir: fakeHome,
+      knownSecrets: () => [fakeKey],
+      runtimeSnapshot: () => ({}),
+      platform: 'darwin',
+      arch: 'arm64',
+      osVersion: '15.0',
+      chromiumVersion: '134.0',
+      hardwareAcceleration: true,
+      safeMode: () => ({
+        enabled: true,
+        reason: 'crash_loop',
+        recentCrashCount: 3,
+        disabledServices: ['gpu'],
+      }),
+      getUpdateStatus: () => ({
+        phase: 'error',
+        currentVersion: '0.2.2',
+        channel: 'beta',
+        enabled: true,
+        autoCheck: true,
+        installable: false,
+        signatureVerified: false,
+        requiresRestart: false,
+        lastCheckedAt: 1_700_000_000_000,
+        availableVersion: '0.3.0',
+        disabledReason: 'update.not_packaged',
+        blockedReason: 'update.busy',
+        backupPath: `${fakeHome}/Library/Application Support/Cairn/backups/update-1`,
+        error: {
+          code: 'update.network',
+          message: `failed at ${fakeHome}/tmp with ${fakeKey}`,
+          retryable: true,
+        },
+      }),
+      showSaveDialog: async () => outZip,
+      writeFile: (p, data) => writeFileSync(p, data),
+      revealPath: () => undefined,
+    })
+
+    const res = await svc.exportDiagnostics({ includeLogs: false })
+    expect(res.cancelled).toBe(false)
+    const files = unzipSync(readFileSync(outZip))
+    const appJson = strFromU8(files['app.json']!)
+    const updateJson = strFromU8(files['update.json']!)
+    expect(JSON.parse(appJson).safeMode).toEqual({
+      enabled: true,
+      reason: 'crash_loop',
+      recentCrashCount: 3,
+      disabledServices: ['gpu'],
+    })
+    expect(updateJson).not.toContain(fakeHome)
+    expect(updateJson).not.toContain(fakeKey)
+    expect(JSON.parse(updateJson).phase).toBe('error')
+    expect(JSON.parse(updateJson).error.code).toBe('update.network')
+
+    // Also cover minimal UpdateStatus (all optional fields undefined)
+    const minimalZip = join(dir, 'diag-min.zip')
+    const svcMin = createDiagnosticsService({
+      getAppInfo: () => APP_INFO,
+      getSettings: () =>
+        ({
+          locale: 'zh-CN',
+          theme: 'system',
+          permissionMode: 'ask',
+          shell: 'zsh',
+          providers: [],
+          mcpServers: [],
+          mcpAutoConnect: true,
+        }) as never,
+      getSandboxStatus: async () => ({ available: true }) as never,
+      listMcpServers: () => ({ servers: [] }),
+      storageStats: () => ({ sessionCount: 0, eventCount: 0, schemaVersion: 36, migrations: [] }),
+      logsDir: dir,
+      homeDir: fakeHome,
+      knownSecrets: () => [],
+      runtimeSnapshot: () => ({}),
+      platform: 'darwin',
+      arch: 'arm64',
+      osVersion: '15.0',
+      chromiumVersion: '134.0',
+      hardwareAcceleration: true,
+      getUpdateStatus: () => ({
+        phase: 'idle',
+        currentVersion: '0.2.2',
+        channel: 'beta',
+        enabled: true,
+        autoCheck: true,
+        installable: false,
+        signatureVerified: false,
+        requiresRestart: false,
+      }),
+      showSaveDialog: async () => minimalZip,
+      writeFile: (p, data) => writeFileSync(p, data),
+      revealPath: () => undefined,
+    })
+    await svcMin.exportDiagnostics({ includeLogs: false })
+    const minFiles = unzipSync(readFileSync(minimalZip))
+    expect(JSON.parse(strFromU8(minFiles['update.json']!)).phase).toBe('idle')
   })
 })

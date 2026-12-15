@@ -18,6 +18,7 @@ import type {
   SafeModeStatus,
   SandboxStatus,
   Settings,
+  UpdateStatus,
 } from '@cairn/protocol'
 import {
   createDiagnosticsService,
@@ -39,6 +40,7 @@ export interface AppDiagnosticsOptions {
   readonly knownSecrets: () => readonly string[]
   readonly hardwareAcceleration: boolean
   readonly safeMode?: () => SafeModeStatus
+  readonly getUpdateStatus?: () => UpdateStatus
 }
 
 export function listLocalCrashDumps(): DiagnosticsCrashDump[] {
@@ -115,6 +117,7 @@ export function createAppDiagnostics(options: AppDiagnosticsOptions) {
     chromiumVersion: process.versions.chrome ?? '',
     hardwareAcceleration: options.hardwareAcceleration,
     ...(options.safeMode ? { safeMode: options.safeMode } : {}),
+    ...(options.getUpdateStatus ? { getUpdateStatus: options.getUpdateStatus } : {}),
     crashDumps: listLocalCrashDumps,
     showSaveDialog: async (defaultName) => {
       const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]

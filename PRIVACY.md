@@ -103,12 +103,15 @@ variables, the last 2 MB of main and host logs, one runtime sample, and storage 
 does not include conversation content, memory text, API keys, project files or file paths
 with your user name; home directories are replaced with `~` and known secrets are redacted.
 The bundle is never uploaded by Cairn. You decide whether to attach it to a GitHub issue.
+Local crash dumps (`crashDumps`) are stored strictly on your device (`uploadToServer: false`);
+diagnostics only list dump filenames, timestamps, and sizes—never raw memory dumps.
 
 设置 → 关于 →「导出诊断信息…」会在本机生成 zip，包含应用与构建版本、沙箱能力检查、
 脱敏后的设置摘要（供应商只保留 id、类型与模型名）、MCP 服务器名称 / 传输方式 / 状态
-（不含命令与环境变量）、最近 2 MB 主进程与宿主日志、一次运行时采样与存储统计。不包含
+（不含命令与环境变量）、最近 2 MB 主进程与宿主日志、一次运行时采样、存储校验与更新摘要。不包含
 会话内容、记忆正文、API Key、项目文件或带用户名的文件路径；主目录替换为 `~`，已知
-密钥会脱敏。Cairn 不会上传诊断包，是否附到 GitHub issue 完全由你决定。
+密钥会脱敏。Cairn 不会上传诊断包，是否附到 GitHub issue 完全由你决定。本地崩溃转储仅落盘
+不上传，诊断包只列出转储文件名、时间与大小，不含原始转储内容。
 
 ## 9. Changes and contact / 变更与联系
 
