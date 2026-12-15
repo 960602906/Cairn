@@ -333,4 +333,25 @@ describe('ScheduledTaskDialog agent/model round-trip', () => {
     await userEvent.click(screen.getByRole('button', { name: '创建' }))
     expect(await screen.findByRole('alert')).toBeTruthy()
   })
+
+  it('submits worktree: true when the isolated worktree switch is toggled on', async () => {
+    const createSchedule = vi.fn(async () => ({ ok: true as const, task: {} as never }))
+    const store = makeStore({ createSchedule })
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreProvider store={store}>
+          <ScheduledTaskDialog
+            open
+            projects={[{ projectId: 'p1', name: 'desktop', path: '/work', createdAt: 1 }]}
+            onOpenChange={() => undefined}
+          />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    await userEvent.type(screen.getByLabelText('名称'), '隔离定时')
+    await userEvent.type(screen.getByLabelText('Prompt'), '跑巡检')
+    await userEvent.click(screen.getByRole('switch', { name: '在独立 Worktree 中运行' }))
+    await userEvent.click(screen.getByRole('button', { name: '创建' }))
+    expect(createSchedule).toHaveBeenCalledWith(expect.objectContaining({ worktree: true }))
+  })
 })

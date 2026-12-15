@@ -719,6 +719,8 @@
   "scheduled.form.permission.autoHint": "Writes, commands and network access are allowed directly; changes can be reverted from checkpoints.",
   "scheduled.form.permission.fullAccessHint": "Skips all guards; highest risk.",
   "scheduled.form.permission.fullAccessConfirm": "I understand this task runs with full access.",
+  "scheduled.form.worktree": "Run in isolated worktree",
+  "scheduled.form.worktreeHint": "Create an isolated git worktree for each trigger so background runs do not conflict with the main workspace.",
   "scheduled.form.schedule": "Schedule",
   "scheduled.form.schedule.cron": "Cron",
   "scheduled.form.schedule.once": "One-time",

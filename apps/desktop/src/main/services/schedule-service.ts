@@ -50,7 +50,8 @@ export type ScheduleTimerHandle = unknown
 
 export interface ScheduleServiceOptions {
   readonly storage: Pick<Storage, 'scheduledTasks' | 'projects'>
-  readonly sessions: Pick<SessionManager, 'create' | 'promptScheduled' | 'isBusy'>
+  readonly sessions: Pick<SessionManager, 'create' | 'promptScheduled' | 'isBusy'> &
+    Partial<Pick<SessionManager, 'createIsolated'>>
   readonly events: Pick<SessionEventService, 'subscribe'>
   readonly now?: () => number
   readonly setTimer?: (fn: () => void, ms: number) => ScheduleTimerHandle
@@ -79,7 +80,7 @@ export interface ScheduleService {
   remove(taskId: string): Record<string, never>
   setEnabled(taskId: string, enabled: boolean): ScheduledTask
   /** 立即触发一次；不改变下一次计划时间。 */
-  runNow(taskId: string): { sessionId?: string }
+  runNow(taskId: string): { sessionId?: string } | Promise<{ sessionId?: string }>
   /** 校验计划并返回未来 3 次触发时间。 */
   preview(spec: ScheduleSpec): SchedulePreview
   /** 订阅任务或运行状态变化；返回取消订阅的函数。 */
@@ -144,6 +145,8 @@ export function createScheduleService(options: ScheduleServiceOptions): Schedule
   const sessionPermission = new Map<string, PermissionMode>()
   /** 定时任务创建的会话（进程内记忆）；用户之后继续追问也仍算任务会话。 */
   const taskSessions = new Set<string>()
+  /** 正在异步创建独立 worktree 的任务，防止重叠触发。 */
+  const pendingWorktreeTasks = new Set<string>()
   /** 任务或运行状态变化的订阅者（界面推送）。 */
   const changeListeners = new Set<() => void>()
 
@@ -283,8 +286,86 @@ export function createScheduleService(options: ScheduleServiceOptions): Schedule
   }
 
   function isOverlapping(task: ScheduledTaskRecord): boolean {
+    if (pendingWorktreeTasks.has(task.taskId)) return true
     if (storage.scheduledTasks.runs.activeForTask(task.taskId) !== undefined) return true
     return task.lastSessionId !== undefined && sessions.isBusy(task.lastSessionId)
+  }
+
+  function launchSessionRun(
+    task: ScheduledTaskRecord,
+    scheduledFor: number,
+    sessionId: string,
+  ): { sessionId: string; retryDeferredAfterSlot: boolean } {
+    sessionPermission.set(sessionId, task.permissionMode)
+    sessionTask.set(sessionId, task.taskId)
+    taskSessions.add(sessionId)
+    const run = storage.scheduledTasks.runs.create({
+      runId: createId(),
+      taskId: task.taskId,
+      scheduledFor,
+      sessionId,
+      status: 'running',
+    })
+    try {
+      sessions.promptScheduled(sessionId, task.prompt, task.agent)
+    } catch (error) {
+      storage.scheduledTasks.runs.update(run.runId, {
+        status: 'error',
+        detail: detailOf(error),
+        finishedAt: now(),
+      })
+      sessionTask.delete(sessionId)
+      sessionPermission.delete(sessionId)
+      const current = storage.scheduledTasks.get(task.taskId) ?? task
+      const updated = storage.scheduledTasks.update(task.taskId, {
+        lastRunAt: now(),
+        lastStatus: 'error',
+        lastSessionId: sessionId,
+        runCount: current.runCount + 1,
+      })
+      notifyChange()
+      notifyRunFinished(run, updated)
+      options.onError?.(error)
+      return { sessionId, retryDeferredAfterSlot: true }
+    }
+    const current = storage.scheduledTasks.get(task.taskId) ?? task
+    storage.scheduledTasks.update(task.taskId, {
+      lastRunAt: now(),
+      lastStatus: 'running',
+      lastSessionId: sessionId,
+      runCount: current.runCount + 1,
+    })
+    notifyChange()
+    return { sessionId, retryDeferredAfterSlot: false }
+  }
+
+  async function triggerWorktree(
+    task: ScheduledTaskRecord,
+    scheduledFor: number,
+  ): Promise<{ sessionId?: string }> {
+    pendingWorktreeTasks.add(task.taskId)
+    let retryDeferredAfterSlot = false
+    try {
+      if (!sessions.createIsolated) {
+        throw new RpcError('run.unsupported')
+      }
+      const { sessionId } = await sessions.createIsolated({
+        projectPath: task.projectPath,
+        title: task.title,
+        worktree: true,
+        ...(task.model === undefined ? {} : { model: task.model }),
+      })
+      if (closed) return {}
+      const launched = launchSessionRun(task, scheduledFor, sessionId)
+      retryDeferredAfterSlot = launched.retryDeferredAfterSlot
+      return { sessionId: launched.sessionId }
+    } catch (error) {
+      if (!closed) recordTriggerError(task, scheduledFor, error)
+      return {}
+    } finally {
+      pendingWorktreeTasks.delete(task.taskId)
+      if (retryDeferredAfterSlot) tryFireDeferredDue()
+    }
   }
 
   function trigger(
@@ -299,10 +380,14 @@ export function createScheduleService(options: ScheduleServiceOptions): Schedule
         recordSkipped(task, scheduledFor, 'overlap')
         return {}
       }
-      if (storage.scheduledTasks.runs.countRunning() >= maxConcurrent) {
+      if (storage.scheduledTasks.runs.countRunning() + pendingWorktreeTasks.size >= maxConcurrent) {
         // 全局并发已满：保留本次 `next_run_at`，等空位后再试，不记为已消费的跳过。
         advanceSchedule = false
         return { concurrencyDeferred: true }
+      }
+      if (task.worktree) {
+        void triggerWorktree(task, scheduledFor)
+        return {}
       }
       let sessionId: string
       try {
@@ -315,48 +400,9 @@ export function createScheduleService(options: ScheduleServiceOptions): Schedule
         recordTriggerError(task, scheduledFor, error)
         return {}
       }
-      sessionPermission.set(sessionId, task.permissionMode)
-      sessionTask.set(sessionId, task.taskId)
-      taskSessions.add(sessionId)
-      const run = storage.scheduledTasks.runs.create({
-        runId: createId(),
-        taskId: task.taskId,
-        scheduledFor,
-        sessionId,
-        status: 'running',
-      })
-      try {
-        sessions.promptScheduled(sessionId, task.prompt, task.agent)
-      } catch (error) {
-        storage.scheduledTasks.runs.update(run.runId, {
-          status: 'error',
-          detail: detailOf(error),
-          finishedAt: now(),
-        })
-        sessionTask.delete(sessionId)
-        sessionPermission.delete(sessionId)
-        const current = storage.scheduledTasks.get(task.taskId) ?? task
-        const updated = storage.scheduledTasks.update(task.taskId, {
-          lastRunAt: now(),
-          lastStatus: 'error',
-          lastSessionId: sessionId,
-          runCount: current.runCount + 1,
-        })
-        notifyChange()
-        notifyRunFinished(run, updated)
-        options.onError?.(error)
-        retryDeferredAfterSlot = true
-        return { sessionId }
-      }
-      const current = storage.scheduledTasks.get(task.taskId) ?? task
-      storage.scheduledTasks.update(task.taskId, {
-        lastRunAt: now(),
-        lastStatus: 'running',
-        lastSessionId: sessionId,
-        runCount: current.runCount + 1,
-      })
-      notifyChange()
-      return { sessionId }
+      const launched = launchSessionRun(task, scheduledFor, sessionId)
+      retryDeferredAfterSlot = launched.retryDeferredAfterSlot
+      return { sessionId: launched.sessionId }
     } finally {
       if (!manual && advanceSchedule) reschedule(task.taskId)
       if (retryDeferredAfterSlot) tryFireDeferredDue()
@@ -572,6 +618,7 @@ export function createScheduleService(options: ScheduleServiceOptions): Schedule
         permissionMode: input.permissionMode,
         spec: input.spec,
         enabled: input.enabled,
+        ...(input.worktree ? { worktree: true } : {}),
         ...(input.enabled && nextRunAt !== undefined ? { nextRunAt } : {}),
       })
       notifyChange()
@@ -594,6 +641,7 @@ export function createScheduleService(options: ScheduleServiceOptions): Schedule
         permissionMode: input.permissionMode,
         spec: input.spec,
         enabled: input.enabled,
+        ...(input.worktree === undefined ? {} : { worktree: input.worktree }),
         nextRunAt: input.enabled ? nextRunAt : null,
       })
       notifyChange()
@@ -623,6 +671,19 @@ export function createScheduleService(options: ScheduleServiceOptions): Schedule
     runNow(taskId) {
       if (closed) throw new RpcError(ScheduleErrorCode.Closed)
       const task = requireTask(taskId)
+      if (task.worktree) {
+        if (isOverlapping(task)) {
+          recordSkipped(task, now(), 'overlap')
+          return {}
+        }
+        if (
+          storage.scheduledTasks.runs.countRunning() + pendingWorktreeTasks.size >=
+          maxConcurrent
+        ) {
+          return {}
+        }
+        return triggerWorktree(task, now())
+      }
       return trigger(task, now(), true)
     },
 

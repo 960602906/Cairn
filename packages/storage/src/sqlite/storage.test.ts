@@ -72,6 +72,7 @@ describe('openSqliteStorage', () => {
         '0035_scheduled-sessions-normal',
         '0036_session-view-snapshots',
         '0037_memory-proposals',
+        '0038_scheduled-task-worktree',
       ],
     })
     storage.close()
@@ -373,6 +374,7 @@ describe('openSqliteStorage', () => {
       '0035_scheduled-sessions-normal',
       '0036_session-view-snapshots',
       '0037_memory-proposals',
+      '0038_scheduled-task-worktree',
     ])
     expect(storage.projects.get('p1')?.enableProjectSkills).toBe(true)
     storage.close()

@@ -21,6 +21,7 @@ export interface ScheduledTaskRecord {
   readonly permissionMode: PermissionMode
   readonly spec: ScheduledTaskSpec
   readonly enabled: boolean
+  readonly worktree?: boolean
   /** 下次触发时间；停用时省略。 */
   readonly nextRunAt?: number
   readonly lastRunAt?: number
@@ -41,6 +42,7 @@ export interface CreateScheduledTaskInput {
   readonly permissionMode: PermissionMode
   readonly spec: ScheduledTaskSpec
   readonly enabled: boolean
+  readonly worktree?: boolean
   readonly nextRunAt?: number
 }
 
@@ -54,6 +56,7 @@ export interface UpdateScheduledTaskInput {
   readonly permissionMode?: PermissionMode
   readonly spec?: ScheduledTaskSpec
   readonly enabled?: boolean
+  readonly worktree?: boolean
   /** `null` 清除下次运行时间。 */
   readonly nextRunAt?: number | null
   readonly lastRunAt?: number
