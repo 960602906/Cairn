@@ -23,9 +23,10 @@ const TOP_LEVEL_PATTERNS: readonly RegExp[] = [
   // Python
   /^(?:async\s+)?def\s+[A-Za-z_]\w*\s*\(/,
   /^class\s+[A-Za-z_]\w*\b/,
-  // Go / Rust
+  // Go / Rust / Java
   /^func\s+(?:\([^)]+\)\s*)?[A-Za-z_]\w*/,
   /^(?:pub(?:\([^)]+\))?\s+)?(?:async\s+)?(?:fn|struct|enum|trait|impl|mod)\s+[A-Za-z_]\w*/,
+  /^(?:(?:public|protected|private|abstract|final|sealed|static)\s+)*(?:class|interface|enum|record)\s+[A-Za-z_]\w*/,
   // Markdown headings (level 1-3)
   /^#{1,3}\s+\S/,
 ]

@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { loadTask, loadTasks, matchTask } from './loader.js'
+import { DEFAULT_TASKS_DIR, loadTask, loadTasks, matchTask } from './loader.js'
 
 function fixture(): string {
   const root = mkdtempSync(join(tmpdir(), 'cairn-eval-loader-'))
@@ -55,5 +55,14 @@ describe('eval task loader', () => {
       }),
     )
     expect(() => loadTask(dir)).toThrow(/id must match/)
+  })
+
+  it('loads all repository eval tasks including go, rust, and java', () => {
+    const tasks = loadTasks(DEFAULT_TASKS_DIR)
+    const languages = new Set(tasks.map((task) => task.language))
+    expect(languages.has('go')).toBe(true)
+    expect(languages.has('rust')).toBe(true)
+    expect(languages.has('java')).toBe(true)
+    expect(tasks.length).toBeGreaterThanOrEqual(25)
   })
 })

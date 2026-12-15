@@ -60,7 +60,7 @@ export function loadTask(dir: string): EvalTask {
     ...(existsSync(hidden) ? { hiddenDir: hidden } : {}),
   }
   if (!CATEGORIES.has(task.category)) throw new Error(`${file}: unknown category ${task.category}`)
-  if (!['typescript', 'javascript', 'python'].includes(task.language)) {
+  if (!['typescript', 'javascript', 'python', 'go', 'rust', 'java'].includes(task.language)) {
     throw new Error(`${file}: unsupported language ${task.language}`)
   }
   if (task.prompt.trim() === '') throw new Error(`${file}: prompt is empty`)
