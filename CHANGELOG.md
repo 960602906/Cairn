@@ -15,6 +15,10 @@
 
 ### Fixed
 
+- 修复长对话回到底部后立即发送新消息时短暂出现「回到底部」按钮的问题：把发送后的滚动同样视为布局调整，内容变高期间保持贴底。
+  Fixed the "scroll to bottom" button briefly appearing after jumping to the bottom of a long conversation and immediately sending a new message; post-send scrolling is now treated as a layout adjustment so the view stays pinned while content grows.
+- 端到端测试的对话请求筛选会忽略没有 `messages` 的模型探测请求，避免 Windows 上偶发 `Cannot read properties of undefined` 失败。
+  E2E chat-request filtering now ignores model-discovery requests without `messages`, avoiding intermittent `Cannot read properties of undefined` failures on Windows.
 - 聊天消息流分组与思考折叠：助手正文（包括轮次中途的说明）始终显示在折叠之外，活动组只收连续的思考与工具调用，追加消息不会再把已显示的正文收进折叠；流式正文不再提前折进思考区，思考与活动组一律默认折叠、运行中不再自动展开后又收起。
   Chat stream grouping and thinking collapse: assistant prose (including mid-turn notes) always stays outside collapsed activity groups, which now contain only consecutive thinking and tool calls, so new messages never move already-visible prose into a collapse; streamed prose is no longer routed into the thinking region, and thinking/activity groups stay collapsed by default instead of auto-expanding while running and collapsing afterwards.
 - 侧栏工作空间会话列表会在当前活动会话位于前 8 条之后时自动展开；侧栏按项目分组的顺序改为按组内最近更新的会话排序，不再被较旧的置顶会话拉到前面。
