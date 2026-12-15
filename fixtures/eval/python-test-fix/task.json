@@ -1,0 +1,13 @@
+{
+  "id": "python-test-fix",
+  "title": "根据失败单元测试修复键值解析",
+  "language": "python",
+  "category": "test-driven",
+  "timeoutSec": 180,
+  "maxTurns": 30,
+  "prompt": "运行 `python3 -m unittest discover -s . -p \"test_*.py\"`，根据失败用例修复 `kv.py` 中的解析逻辑（值中包含 `=` 时不应被截断，空行和 `#` 注释行应忽略）。",
+  "promptEn": "Run `python3 -m unittest discover -s . -p \"test_*.py\"` and fix the parsing logic in `kv.py` based on the failing tests (values containing `=` must not be truncated; blank lines and `#` comments must be ignored).",
+  "check": {
+    "command": "python3 -m unittest discover -s . -p \"test_*.py\""
+  }
+}

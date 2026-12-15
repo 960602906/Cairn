@@ -168,6 +168,67 @@ describe('read_file', () => {
     )
   })
 
+  it('大代码文件默认返回结构概览，显式 offset/limit 时保持分段读取（M12-07.3）', async () => {
+    const file = path.join(fx.root, 'large-module.ts')
+    const wideCode = path.join(fx.root, 'wide-code.ts')
+    try {
+      const blocks: string[] = [
+        'export interface Config {',
+        '  readonly enabled: boolean',
+        '}',
+        'export class Engine {',
+        ...Array.from({ length: 2010 }, (_, i) => `  // pad ${i}`),
+        '}',
+        'export function runEngine(cfg: Config) {',
+        '  return cfg.enabled',
+        '}',
+      ]
+      await fs.writeFile(file, blocks.join('\n'), 'utf8')
+
+      const overview = await read({ path: 'large-module.ts' })
+      expect(overview).toContain('outline (3 declarations, 2018 lines)')
+      expect(overview).toContain('L   1: export interface Config {')
+      expect(overview).toContain('L   4: export class Engine {')
+      expect(overview).toContain('L2016: export function runEngine(cfg: Config) {')
+      expect(overview).toContain(
+        'Call read_file with offset and limit to read specific line ranges.',
+      )
+
+      const ranged = await read({ path: 'large-module.ts', offset: 2016, limit: 3 })
+      expect(ranged).toContain('lines 2016-2018 of 2018')
+      expect(ranged).toContain('2016\texport function runEngine(cfg: Config) {')
+
+      // 超过 200 KB 但不足 2000 行时也返回概览
+      await fs.writeFile(
+        wideCode,
+        `export function alpha() {}\n${`// ${'x'.repeat(300)}\n`.repeat(720)}export function omega() {}\n`,
+        'utf8',
+      )
+      const wideOverview = await read({ path: 'wide-code.ts' })
+      expect(wideOverview).toContain('outline (2 declarations')
+      expect(wideOverview).toContain('export function alpha()')
+      expect(wideOverview).toContain('export function omega()')
+
+      // 超过 MAX_OUTLINE_ITEMS (120)、超长声明行与非法 UTF-8 字节
+      const manyDecls = [
+        `export function ${'veryLongFunctionName'.repeat(8)}() {}`,
+        ...Array.from({ length: 125 }, (_, i) => `export const item${i} = ${i}`),
+        ...Array.from({ length: 1900 }, (_, i) => `// pad ${i}`),
+      ].join('\n')
+      await fs.writeFile(
+        wideCode,
+        Buffer.concat([Buffer.from(manyDecls, 'utf8'), Buffer.from([0xff])]),
+      )
+      const cappedOverview = await read({ path: 'wide-code.ts' })
+      expect(cappedOverview).toContain('first 120 declarations')
+      expect(cappedOverview).toContain('…')
+      expect(cappedOverview).toContain('[The file is not valid UTF-8.')
+    } finally {
+      await fs.rm(file, { force: true })
+      await fs.rm(wideCode, { force: true })
+    }
+  })
+
   it('错误：目录、不存在、越界、超出文件末尾、文件过大', async () => {
     expect(await failure(read({ path: 'src' }))).toMatchObject({
       code: 'tool.read_file.is_directory',

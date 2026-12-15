@@ -4,6 +4,12 @@
 import fs from 'node:fs/promises'
 import { estimateTokens, ToolError, type ToolDefinition } from '@cairn/core'
 import { resolveOrThrow } from './paths.js'
+import {
+  extractFileOutline,
+  formatFileOutline,
+  READ_FILE_OVERVIEW_BYTES,
+  READ_FILE_OVERVIEW_LINES,
+} from './read-file-outline.js'
 
 export interface ReadFileInput {
   readonly path: string
@@ -191,6 +197,31 @@ export const readFileTool: ToolDefinition<ReadFileInput> = {
     const format = [decoded.encoding, lineEndings].filter(Boolean).join(' | ')
     if (lines.length === 0) {
       return { content: [{ type: 'text', text: `File: ${path.relative} | empty | ${format}` }] }
+    }
+
+    if (
+      input.offset === undefined &&
+      input.limit === undefined &&
+      (lines.length > READ_FILE_OVERVIEW_LINES || buffer.length > READ_FILE_OVERVIEW_BYTES)
+    ) {
+      const outline = extractFileOutline(lines)
+      if (outline.length > 0) {
+        return {
+          content: [
+            {
+              type: 'text',
+              text: formatFileOutline(
+                path.relative,
+                lines.length,
+                buffer.length,
+                format,
+                outline,
+                decoded.lossy,
+              ),
+            },
+          ],
+        }
+      }
     }
 
     const offset = input.offset ?? 1
