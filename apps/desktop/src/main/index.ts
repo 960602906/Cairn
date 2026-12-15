@@ -11,6 +11,7 @@ import { appUserModelId } from './app-identity.js'
 import { configureElectronRuntime, readHardwareAcceleration } from './electron-runtime.js'
 import { createFatalHandler, installGlobalErrorHandlers } from './fatal-handler.js'
 import { ensureLoginShellPath } from './login-shell-path.js'
+import { initSafeMode, setActiveSafeMode } from './safe-mode.js'
 import { configureStartupTrace, mark, shouldTraceStartup } from './startup-trace.js'
 
 configureStartupTrace(shouldTraceStartup(process.env, app.isPackaged))
@@ -22,12 +23,20 @@ const paths = resolveAppPaths({
   env: process.env,
 })
 
-// 设置文件要在创建窗口之前读：`--disable-gpu` 只能在 `ready` 之前追加。
+// 设置文件要在创建窗口之前读：`--disable-gpu` 只能在 `ready` 之前追加；安全模式同样强制关闭 GPU。
 const hardwareAcceleration = readHardwareAcceleration(paths.settings)
+const safeModePreview = initSafeMode({
+  file: paths.crashState,
+  argv: process.argv,
+  env: process.env,
+  readOnly: true,
+})
 configureElectronRuntime(
   process.env,
   app.commandLine,
-  hardwareAcceleration === false ? { hardwareAcceleration: false } : {},
+  hardwareAcceleration === false || safeModePreview.status().enabled
+    ? { hardwareAcceleration: false }
+    : {},
 )
 
 // Finder / Dock / 桌面启动器不会读取登录 Shell 配置：在加载其余启动模块前补齐 PATH，
@@ -50,12 +59,19 @@ if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   mark('lock_acquired')
+  const safeMode = initSafeMode({
+    file: paths.crashState,
+    argv: process.argv,
+    env: process.env,
+  })
+  setActiveSafeMode(safeMode)
   const fatalHandler = createFatalHandler({
     logsDir: paths.logs,
     dataDir: paths.root,
     homeDir: homedir(),
     showErrorBox: (title, content) => dialog.showErrorBox(title, content),
     exit: (code) => app.exit(code),
+    onFatal: () => safeMode.recordFatal(),
   })
   installGlobalErrorHandlers(fatalHandler)
 

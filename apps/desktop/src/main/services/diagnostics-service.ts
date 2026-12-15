@@ -9,7 +9,13 @@ import { closeSync, fstatSync, openSync, readSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { strToU8, zipSync } from 'fflate'
 import { createRedactor } from '@cairn/core'
-import type { AppInfo, McpServerSummary, SandboxStatus, Settings } from '@cairn/protocol'
+import type {
+  AppInfo,
+  McpServerSummary,
+  SafeModeStatus,
+  SandboxStatus,
+  Settings,
+} from '@cairn/protocol'
 
 const LOG_TAIL_BYTES = 2 * 1024 * 1024
 
@@ -53,6 +59,7 @@ export interface DiagnosticsServiceOptions {
   readonly osVersion: string
   readonly chromiumVersion: string
   readonly hardwareAcceleration: boolean
+  readonly safeMode?: () => SafeModeStatus
   readonly crashDumps?: () => readonly DiagnosticsCrashDump[]
   readonly showSaveDialog: (defaultName: string) => Promise<string | undefined>
   readonly writeFile: (path: string, data: Uint8Array) => void
@@ -149,6 +156,7 @@ export function createDiagnosticsService(options: DiagnosticsServiceOptions): Di
     osVersion: options.osVersion,
     locale: options.getSettings().locale,
     hardwareAcceleration: options.hardwareAcceleration,
+    ...(options.safeMode ? { safeMode: options.safeMode() } : {}),
     ...(options.crashDumps ? { crashDumps: options.crashDumps() } : {}),
     ...(info.git === undefined ? {} : { git: info.git }),
   })

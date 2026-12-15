@@ -1279,5 +1279,10 @@
   "storageRecovery.confirmResetOk": "确认新建空库",
   "storageRecovery.cancel": "返回",
   "storageRecovery.invalidBackupTitle": "备份文件不可用",
-  "storageRecovery.invalidBackupDetail": "所选备份文件未通过完整性或版本校验，未覆盖任何现有文件。"
+  "storageRecovery.invalidBackupDetail": "所选备份文件未通过完整性或版本校验，未覆盖任何现有文件。",
+  "safeMode.title": "当前处于安全模式",
+  "safeMode.reasonCrashLoop": "检测到 10 分钟内连续 {{count}} 次异常启动，已暂停 GPU 加速、MCP 自动连接、自动更新、记忆维护与定时任务。",
+  "safeMode.reasonManual": "已按启动参数或环境变量进入安全模式，已暂停 GPU 加速、MCP 自动连接、自动更新、记忆维护与定时任务。",
+  "safeMode.exportDiagnostics": "导出诊断信息",
+  "safeMode.exitAndRestart": "退出安全模式并重启"
 }

@@ -158,4 +158,49 @@ export interface Subscription {
   queue: EventEnvelope[]
 }
 
+export function registerAppHandlers(
+  endpoint: {
+    handle<M extends keyof Requests>(
+      method: M,
+      handler: (
+        params: z.output<Requests[M]['params']>,
+      ) => z.input<Requests[M]['result']> | Promise<z.input<Requests[M]['result']>>,
+    ): void
+  },
+  deps: {
+    readonly appInfo: {
+      readonly info: () => z.input<Requests['app.info']['result']>
+      readonly licenses: () => z.input<Requests['app.licenses']['result']>
+    }
+    readonly diagnostics: {
+      readonly exportDiagnostics: (
+        p: z.output<Requests['app.exportDiagnostics']['params']>,
+      ) => Promise<z.input<Requests['app.exportDiagnostics']['result']>>
+      readonly revealDiagnostics: () =>
+        | z.input<Requests['app.revealDiagnostics']['result']>
+        | Promise<z.input<Requests['app.revealDiagnostics']['result']>>
+    }
+    readonly onFallbackAction?: ((action: 'retry' | 'openLogs' | 'openData') => void) | undefined
+    readonly getSafeMode?: (() => z.input<Requests['app.safeMode']['result']>) | undefined
+    readonly onExitSafeMode?: (() => void) | undefined
+  },
+): void {
+  endpoint.handle('app.info', () => deps.appInfo.info())
+  endpoint.handle('app.licenses', () => deps.appInfo.licenses())
+  endpoint.handle('app.exportDiagnostics', (p) => deps.diagnostics.exportDiagnostics(p))
+  endpoint.handle('app.revealDiagnostics', () => deps.diagnostics.revealDiagnostics())
+  endpoint.handle('app.fallbackAction', (p) => {
+    deps.onFallbackAction?.(p.action)
+    return {}
+  })
+  endpoint.handle(
+    'app.safeMode',
+    () => deps.getSafeMode?.() ?? { enabled: false, recentCrashCount: 0, disabledServices: [] },
+  )
+  endpoint.handle('app.exitSafeMode', () => {
+    deps.onExitSafeMode?.()
+    return {}
+  })
+}
+
 export type Timer = ReturnType<typeof setTimeout>

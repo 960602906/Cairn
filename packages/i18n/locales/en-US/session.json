@@ -1279,5 +1279,10 @@
   "storageRecovery.confirmResetOk": "Create Empty Database",
   "storageRecovery.cancel": "Back",
   "storageRecovery.invalidBackupTitle": "Backup File Unavailable",
-  "storageRecovery.invalidBackupDetail": "The selected backup failed integrity or schema validation. No existing files were overwritten."
+  "storageRecovery.invalidBackupDetail": "The selected backup failed integrity or schema validation. No existing files were overwritten.",
+  "safeMode.title": "Running in Safe Mode",
+  "safeMode.reasonCrashLoop": "Detected {{count}} abnormal launches within 10 minutes. GPU acceleration, MCP auto-connect, auto-update checks, memory maintenance, and schedules are paused.",
+  "safeMode.reasonManual": "Started in safe mode via CLI flag or environment variable. GPU acceleration, MCP auto-connect, auto-update checks, memory maintenance, and schedules are paused.",
+  "safeMode.exportDiagnostics": "Export Diagnostics",
+  "safeMode.exitAndRestart": "Exit Safe Mode & Restart"
 }

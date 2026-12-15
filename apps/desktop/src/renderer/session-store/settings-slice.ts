@@ -15,6 +15,8 @@ export type SettingsActionKeys =
   | 'exportDiagnostics'
   | 'revealDiagnostics'
   | 'onDiagnosticsExportRequested'
+  | 'getSafeMode'
+  | 'exitSafeMode'
   | 'updateSettings'
   | 'saveCredential'
   | 'deleteCredential'
@@ -117,6 +119,12 @@ export function createSettingsSlice({
     },
 
     onDiagnosticsExportRequested: (listener) => api.on('app.exportDiagnosticsRequested', listener),
+
+    getSafeMode: () => run(() => api.request('app.safeMode', {})),
+
+    async exitSafeMode() {
+      await run(() => api.request('app.exitSafeMode', {}))
+    },
 
     async updateSettings(patch) {
       const result = await run(() => api.request('settings.update', patch))

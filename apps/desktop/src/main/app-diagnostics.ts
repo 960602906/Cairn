@@ -12,7 +12,13 @@ import {
   type SqliteStorage,
 } from '@cairn/storage'
 import { BrowserWindow, app, dialog, shell } from 'electron'
-import type { AppInfo, McpServerSummary, SandboxStatus, Settings } from '@cairn/protocol'
+import type {
+  AppInfo,
+  McpServerSummary,
+  SafeModeStatus,
+  SandboxStatus,
+  Settings,
+} from '@cairn/protocol'
 import {
   createDiagnosticsService,
   databaseSize,
@@ -32,6 +38,7 @@ export interface AppDiagnosticsOptions {
   readonly logsDir: string
   readonly knownSecrets: () => readonly string[]
   readonly hardwareAcceleration: boolean
+  readonly safeMode?: () => SafeModeStatus
 }
 
 export function listLocalCrashDumps(): DiagnosticsCrashDump[] {
@@ -107,6 +114,7 @@ export function createAppDiagnostics(options: AppDiagnosticsOptions) {
     osVersion: process.getSystemVersion(),
     chromiumVersion: process.versions.chrome ?? '',
     hardwareAcceleration: options.hardwareAcceleration,
+    ...(options.safeMode ? { safeMode: options.safeMode } : {}),
     crashDumps: listLocalCrashDumps,
     showSaveDialog: async (defaultName) => {
       const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]

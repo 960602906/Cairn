@@ -14,6 +14,7 @@ import { I18nextProvider, useTranslation } from 'react-i18next'
 import type { I18nInstance } from '@cairn/i18n'
 import type { ProjectSummary } from '@cairn/protocol'
 import { ErrorBanner } from './ErrorBanner.js'
+import { SafeModeBanner } from './SafeModeBanner.js'
 import { ErrorBoundary } from './ErrorBoundary.js'
 import { onIdle } from './idle.js'
 import { LanguageSwitcher } from './LanguageSwitcher.js'
@@ -411,6 +412,7 @@ function Workspace() {
             />
           </Suspense>
           <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-paper">
+            <SafeModeBanner />
             <ErrorBanner />
             <ErrorBoundary variant="area" resetKey={settings}>
               <Suspense fallback={<div className="flex-1 bg-paper" />}>
@@ -438,6 +440,7 @@ function Workspace() {
           <h1 className="sr-only">{t('app.name', { ns: 'common' })}</h1>
           {!narrow && <Sidebar open={sessionsOpen} {...sidebarProps} />}
           <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-paper">
+            <SafeModeBanner />
             <ErrorBanner />
             <ErrorBoundary variant="area" resetKey="activity">
               <Suspense fallback={<div className="flex-1 bg-paper" />}>
@@ -461,6 +464,7 @@ function Workspace() {
         <h1 className="sr-only">{t('app.name', { ns: 'common' })}</h1>
         {!narrow && <Sidebar open={sessionsOpen} {...sidebarProps} />}
         <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-paper">
+          <SafeModeBanner />
           <ErrorBanner />
           {composing ? (
             <ErrorBoundary variant="area">

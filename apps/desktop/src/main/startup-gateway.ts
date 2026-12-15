@@ -67,6 +67,8 @@ export function createStartupGateway(deps: StartupGatewayDeps) {
     viewSnapshots: storage.sessionViewSnapshots,
     diagnostics,
     onFallbackAction: deps['onFallbackAction'],
+    getSafeMode: deps['getSafeMode'],
+    onExitSafeMode: deps['onExitSafeMode'],
     commands: {
       ...sessions,
       create: (params: Parameters<SessionManager['createIsolated']>[0]) =>
