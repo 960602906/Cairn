@@ -167,4 +167,31 @@ describe('ContextUsage popover', () => {
     expect(memoryToggle.getAttribute('aria-expanded')).toBe('false')
     expect(within(popover).queryByRole('list', { name: '本轮注入的记忆' })).toBeNull()
   })
+
+  it('renders memory count without dropped suffix when dropped is 0', async () => {
+    const user = userEvent.setup()
+    renderUsage({
+      inspection: {
+        tree: { sessionId: 's1', rootRunId: 'r1', generatedAt: 1, runs: [] },
+        snapshots: [
+          breakdownSnapshot({
+            memory: {
+              ids: ['m1', 'm2'],
+              entries: 2,
+              dropped: 0,
+              truncated: false,
+              items: [
+                { memoryId: 'm1', scope: 'session', content: '用户要简洁回复' },
+                { memoryId: 'm2', scope: 'project', content: '项目固定使用 pnpm' },
+              ],
+            },
+          }),
+        ],
+        settings: { projectPath: '.', workspacePath: '.', permissionRules: [] },
+      },
+    })
+    await user.click(screen.getByRole('button', { name: /上下文已用/ }))
+    const popover = await screen.findByRole('dialog', { name: '上下文用量' })
+    expect(within(popover).getByText('2 条')).toBeTruthy()
+  })
 })
