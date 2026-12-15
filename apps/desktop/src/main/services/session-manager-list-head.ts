@@ -3,6 +3,7 @@
  */
 import { canTransition } from '@cairn/core'
 import type { PersistedEvent, RunState, SessionTeamBinding } from '@cairn/protocol'
+import type { SessionListHeadEvent } from '@cairn/storage'
 import type { SessionEventService } from './event-service.js'
 
 export interface SessionListHead {
@@ -63,29 +64,149 @@ export function readSessionRunStates(
 
 type HeadEvent = Pick<PersistedEvent, 'type' | 'runId' | 'parentRunId' | 'payload'>
 
+const emptySessionListHead = (archived: boolean): SessionListHead => ({
+  archived,
+  crash: false,
+  rootState: undefined,
+  team: undefined,
+})
+
+/** 按 `session_id, seq` 顺序增量归约列表头，避免为 500 会话物化上万条头事件（M12-07）。 */
+class SessionHeadAccumulator {
+  private crash = false
+  private team: SessionTeamBinding | undefined
+  private readonly runs = new Map<string, { readonly parentRunId?: string; state: RunState }>()
+  private readonly runOrder: string[] = []
+
+  applyType(
+    type: string,
+    runId: string,
+    options: {
+      readonly parentRunId?: string
+      readonly team?: SessionTeamBinding
+      readonly to?: RunState
+    },
+  ): void {
+    switch (type) {
+      case 'session.crashed':
+        this.crash = true
+        break
+      case 'turn.started':
+        this.crash = false
+        break
+      case 'session.team.changed':
+        this.team = options.team
+        break
+      case 'run.created':
+        this.runs.set(runId, {
+          ...(options.parentRunId === undefined ? {} : { parentRunId: options.parentRunId }),
+          state: 'idle',
+        })
+        this.runOrder.push(runId)
+        break
+      case 'run.state.changed': {
+        if (options.to === undefined) break
+        const run = this.runs.get(runId)
+        if (run !== undefined && canTransition(run.state, options.to)) run.state = options.to
+        break
+      }
+      case 'run.disposed': {
+        const run = this.runs.get(runId)
+        if (run !== undefined && run.state !== 'disposed') run.state = 'disposed'
+        break
+      }
+    }
+  }
+
+  applyPersisted(event: HeadEvent): void {
+    switch (event.type) {
+      case 'session.crashed':
+      case 'turn.started':
+        this.applyType(event.type, event.runId, {})
+        break
+      case 'session.team.changed': {
+        const team = (event.payload as { team?: SessionTeamBinding }).team
+        this.applyType(event.type, event.runId, team === undefined ? {} : { team })
+        break
+      }
+      case 'run.created':
+        this.applyType(event.type, event.runId, {
+          ...(event.parentRunId === undefined ? {} : { parentRunId: event.parentRunId }),
+        })
+        break
+      case 'run.state.changed':
+        this.applyType(event.type, event.runId, {
+          to: (event.payload as { to: RunState }).to,
+        })
+        break
+      case 'run.disposed':
+        this.applyType(event.type, event.runId, {})
+        break
+    }
+  }
+
+  applyBatchRow(row: SessionListHeadEvent): void {
+    if (row.type === 'session.team.changed') {
+      this.team = row.team
+      return
+    }
+    this.applyType(row.type, row.runId, {
+      ...(row.parentRunId === undefined ? {} : { parentRunId: row.parentRunId }),
+      ...(row.to === undefined ? {} : { to: row.to }),
+    })
+  }
+
+  finish(archived: boolean): SessionListHead {
+    const rootState = [...this.runOrder]
+      .reverse()
+      .map((id) => this.runs.get(id)!)
+      .find((run) => run.parentRunId === undefined)?.state
+    return { archived, crash: this.crash, rootState, team: this.team }
+  }
+}
+
 function sessionListHeadFromEvents(
   headEvents: readonly HeadEvent[],
   archived: boolean,
 ): SessionListHead {
-  let crash = false
-  let team: SessionTeamBinding | undefined
-  for (const event of headEvents) {
-    switch (event.type) {
-      case 'session.crashed':
-        crash = true
-        break
-      case 'turn.started':
-        crash = false
-        break
-      case 'session.team.changed':
-        team = (event.payload as { team?: SessionTeamBinding }).team
-        break
-    }
+  if (headEvents.length === 0) return emptySessionListHead(archived)
+  const acc = new SessionHeadAccumulator()
+  for (const event of headEvents) acc.applyPersisted(event)
+  return acc.finish(archived)
+}
+
+function sessionListHeadsFromBatchRows(
+  rows: readonly SessionListHeadEvent[],
+  sessions: readonly { readonly sessionId: string; readonly archived: boolean }[],
+): ReadonlyMap<string, SessionListHead> {
+  const archivedById = new Map(sessions.map((session) => [session.sessionId, session.archived]))
+  const heads = new Map<string, SessionListHead>()
+  let current: SessionHeadAccumulator | undefined
+  let currentId: string | undefined
+
+  const flush = (sessionId: string) => {
+    const archived = archivedById.get(sessionId) ?? false
+    heads.set(sessionId, current?.finish(archived) ?? emptySessionListHead(archived))
+    current = undefined
+    currentId = undefined
   }
-  const rootState = extractRunStates(headEvents).findLast(
-    (run) => run.parentRunId === undefined,
-  )?.state
-  return { archived, crash, rootState, team }
+
+  for (const row of rows) {
+    if (currentId !== undefined && row.sessionId !== currentId) flush(currentId)
+    if (currentId !== row.sessionId) {
+      current = new SessionHeadAccumulator()
+      currentId = row.sessionId
+    }
+    current!.applyBatchRow(row)
+  }
+  if (currentId !== undefined) flush(currentId)
+
+  return new Map(
+    sessions.map((session) => [
+      session.sessionId,
+      heads.get(session.sessionId) ?? emptySessionListHead(session.archived),
+    ]),
+  )
 }
 
 export function readSessionListHead(
@@ -112,35 +233,21 @@ export function readSessionListHeads(
     if (list === undefined) bySession.set(sessionId, [event])
     else list.push(event)
   }
-  let batched = false
   if (events.readSessionListHeads !== undefined) {
     try {
-      for (const row of events.readSessionListHeads(sessionIds, types)) {
-        add(row.sessionId, {
-          type: row.type,
-          runId: row.runId,
-          ...(row.parentRunId === undefined ? {} : { parentRunId: row.parentRunId }),
-          payload: {
-            ...(row.team === undefined ? {} : { team: row.team }),
-            ...(row.to === undefined ? {} : { to: row.to }),
-          },
-        } as HeadEvent)
-      }
-      batched = true
+      return sessionListHeadsFromBatchRows(events.readSessionListHeads(sessionIds, types), sessions)
     } catch {
       // 批量查询失败（例如旧库意外损坏）时退回逐会话读取，不能让整个列表打不开。
       bySession.clear()
     }
   }
-  if (!batched) {
-    if (events.readTypesForSessions !== undefined) {
-      for (const event of events.readTypesForSessions(sessionIds, types)) {
-        add(event.sessionId, event)
-      }
-    } else {
-      for (const session of sessions) {
-        bySession.set(session.sessionId, events.readTypes(session.sessionId, types))
-      }
+  if (events.readTypesForSessions !== undefined) {
+    for (const event of events.readTypesForSessions(sessionIds, types)) {
+      add(event.sessionId, event)
+    }
+  } else {
+    for (const session of sessions) {
+      bySession.set(session.sessionId, events.readTypes(session.sessionId, types))
     }
   }
   return new Map(

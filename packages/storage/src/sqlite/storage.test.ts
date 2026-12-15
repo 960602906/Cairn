@@ -472,6 +472,24 @@ describe('openSqliteStorage', () => {
     db.close()
   })
 
+  it('readSessionListHeads splits large session id lists into multiple sqlite chunks', () => {
+    const storage = openSqliteStorage({ file, now: () => 5 })
+    storage.projects.create({ projectId: 'p1', name: 'Demo', path: '/work/demo' })
+    const sessionIds: string[] = []
+    for (let index = 0; index < 994; index++) {
+      const sessionId = `s${index}`
+      sessionIds.push(sessionId)
+      storage.sessions.create({
+        sessionId,
+        projectId: 'p1',
+        workspacePath: '/work/demo',
+        title: sessionId,
+      })
+    }
+    expect(storage.events.readSessionListHeads!(sessionIds, ['session.crashed'])).toEqual([])
+    storage.close()
+  })
+
   it('skips malformed payloads in session list head batch reads', () => {
     const storage = openSqliteStorage({ file, now: () => 5 })
     storage.projects.create({ projectId: 'p1', name: 'Demo', path: '/work/demo' })

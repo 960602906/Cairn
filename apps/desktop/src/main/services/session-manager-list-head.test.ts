@@ -5,7 +5,11 @@ import type { EventEnvelope } from '@cairn/protocol'
 import { createMemoryStorage, openSqliteStorage } from '@cairn/storage'
 import { describe, expect, it, vi } from 'vitest'
 import { createSessionEventService } from './event-service.js'
-import { readSessionListHead, readSessionListHeads } from './session-manager-list-head.js'
+import {
+  extractRunStates,
+  readSessionListHead,
+  readSessionListHeads,
+} from './session-manager-list-head.js'
 
 const ev = (
   sessionId: string,
@@ -167,5 +171,114 @@ describe('readSessionListHeads', () => {
       storage.close()
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+
+  it('clears team binding and disposes root runs through the batch path', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'cairn-list-head-'))
+    const storage = openSqliteStorage({ file: path.join(dir, 'cairn.db') })
+    try {
+      storage.projects.create({ projectId: 'p1', name: 'Demo', path: '/work/demo' })
+      storage.sessions.create({
+        sessionId: 's1',
+        projectId: 'p1',
+        workspacePath: '/work/demo',
+        title: 's1',
+      })
+      const events = createSessionEventService({ storage })
+      const run = {
+        agent: { id: 'builtin.coder', version: 1 },
+        model: { providerId: 'openai', modelId: 'gpt' },
+        mode: 'interactive',
+        limits: {},
+      }
+      const team = {
+        teamId: 'team-1',
+        name: { 'zh-CN': '团队' },
+        version: 1,
+        pattern: 'review-loop' as const,
+      }
+      events.publish([
+        ev('s1', 1, 'session.team.changed', { team }),
+        ev('s1', 2, 'session.team.changed', {}),
+        ev('s1', 3, 'run.created', run, 'root'),
+        ev('s1', 4, 'run.state.changed', { from: 'idle', to: 'thinking' }, 'root'),
+        ev('s1', 5, 'run.disposed', {}, 'root'),
+      ] as never[])
+      const heads = readSessionListHeads(events, [{ sessionId: 's1', archived: false }])
+      expect(heads.get('s1')).toMatchObject({
+        team: undefined,
+        rootState: 'disposed',
+      })
+    } finally {
+      storage.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('returns empty heads for sessions without list events in batch order', () => {
+    const { events } = setup()
+    const heads = readSessionListHeads(events, [
+      { sessionId: 'missing', archived: true },
+      { sessionId: 's1', archived: false },
+      { sessionId: 's2', archived: false },
+    ])
+    expect(heads.get('missing')).toEqual({
+      archived: true,
+      crash: false,
+      rootState: undefined,
+      team: undefined,
+    })
+    expect(heads.get('s2')?.team).toMatchObject({ teamId: 'team-1' })
+  })
+})
+
+describe('readSessionListHead', () => {
+  it('disposes a root run when events are read per session', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'cairn-list-head-'))
+    const storage = openSqliteStorage({ file: path.join(dir, 'cairn.db') })
+    try {
+      storage.projects.create({ projectId: 'p1', name: 'Demo', path: '/work/demo' })
+      storage.sessions.create({
+        sessionId: 's1',
+        projectId: 'p1',
+        workspacePath: '/work/demo',
+        title: 's1',
+      })
+      const events = createSessionEventService({ storage })
+      const run = {
+        agent: { id: 'builtin.coder', version: 1 },
+        model: { providerId: 'openai', modelId: 'gpt' },
+        mode: 'interactive',
+        limits: {},
+      }
+      events.publish([
+        ev('s1', 1, 'run.created', run, 'root'),
+        ev('s1', 2, 'run.disposed', {}, 'root'),
+      ] as never[])
+      expect(readSessionListHead(events, 's1', false).rootState).toBe('disposed')
+    } finally {
+      storage.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('extractRunStates', () => {
+  it('ignores illegal transitions and records disposal', () => {
+    const states = extractRunStates([
+      { type: 'run.created', runId: 'r1', payload: {} },
+      {
+        type: 'run.state.changed',
+        runId: 'r1',
+        payload: { from: 'idle', to: 'thinking' },
+      },
+      {
+        type: 'run.state.changed',
+        runId: 'r1',
+        payload: { from: 'thinking', to: 'idle' },
+      },
+      { type: 'run.disposed', runId: 'r1', payload: {} },
+    ] as never[])
+    expect(states).toEqual([{ state: 'disposed' }])
   })
 })

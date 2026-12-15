@@ -42,6 +42,13 @@ function parseHeadTeam(value: string): SessionTeamBinding | undefined {
   return typeof parsed === 'object' && parsed !== null ? (parsed as SessionTeamBinding) : undefined
 }
 
+/** SQLite 默认绑定变量上限；会话 id 与类型占位符需同捆在一条语句里。 */
+const SQLITE_MAX_VARIABLE_NUMBER = 999
+
+function sessionIdChunkSize(typeCount: number): number {
+  return Math.max(1, SQLITE_MAX_VARIABLE_NUMBER - typeCount)
+}
+
 /** 事件读写（公开签名见 `Storage`）。 */
 export function createEventsStore({
   db,
@@ -257,9 +264,9 @@ export function createEventsStore({
         if (sessionIds.length === 0 || types.length === 0) return []
         const result: PersistedEvent[] = []
         // SQLite 默认变量上限约 999；分批避免会话数增长后超限。
-        const CHUNK = 400
-        for (let offset = 0; offset < sessionIds.length; offset += CHUNK) {
-          const chunk = sessionIds.slice(offset, offset + CHUNK)
+        const chunkSize = sessionIdChunkSize(types.length)
+        for (let offset = 0; offset < sessionIds.length; offset += chunkSize) {
+          const chunk = sessionIds.slice(offset, offset + chunkSize)
           const rows = readTypesForSessionsStatement(chunk.length, types.length).all(
             ...chunk,
             ...types,
@@ -271,9 +278,9 @@ export function createEventsStore({
       readSessionListHeads(sessionIds, types) {
         if (sessionIds.length === 0 || types.length === 0) return []
         const result: SessionListHeadEvent[] = []
-        const CHUNK = 400
-        for (let offset = 0; offset < sessionIds.length; offset += CHUNK) {
-          const chunk = sessionIds.slice(offset, offset + CHUNK)
+        const chunkSize = sessionIdChunkSize(types.length)
+        for (let offset = 0; offset < sessionIds.length; offset += chunkSize) {
+          const chunk = sessionIds.slice(offset, offset + chunkSize)
           const rows = readSessionListHeadsStatement(chunk.length, types.length).all(
             ...chunk,
             ...types,
