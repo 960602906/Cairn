@@ -1,7 +1,7 @@
 /**
- * 主对话里的紧凑委派卡片：一行 Agent 身份 + 状态，一行任务说明；点开右侧子 Agent 面板。
+ * 主对话里的紧凑委派条（方案 A）：单行承载 Agent 身份、任务摘要、状态与详情入口，贴合工具行节奏。
  */
-import { LoaderCircle, Maximize2 } from 'lucide-react'
+import { ArrowUpRight, LoaderCircle } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { SessionView, ToolCallView } from '@cairn/core'
 import type { AgentSummary, ToolCall } from '@cairn/protocol'
@@ -54,53 +54,69 @@ export function CompactDelegationCard({
   const open =
     childRunId !== undefined && onOpenRun !== undefined ? () => onOpenRun(childRunId) : undefined
   const running = status === 'running'
+  const failed = status === 'failed' || status === 'aborted'
+  const durationLabel =
+    !running && tool?.durationMs !== undefined && tool.durationMs >= 100
+      ? `${(tool.durationMs / 1000).toFixed(1)}s`
+      : undefined
 
   return (
     <article
       data-testid="compact-delegation-card"
-      className="my-2 w-fit max-w-[420px] overflow-hidden rounded-card border-hairline border-hair bg-raise shadow-hair2"
+      className={cn(
+        'group my-1 flex h-8 w-full max-w-[520px] items-center gap-1.5 overflow-hidden rounded-control border-hairline px-2.5 transition-colors',
+        failed
+          ? 'border-danger/30 bg-danger/5'
+          : sidebarActive
+            ? 'border-accent/40 bg-raise'
+            : 'border-hair bg-raise/70 hover:bg-raise',
+      )}
     >
-      <div className="flex items-start gap-2 px-3 py-2.5">
-        <button
-          type="button"
-          disabled={open === undefined}
-          aria-label={t('delegation.card', { task: task === '' ? name : task })}
-          onClick={open}
-          className="flex min-w-0 flex-1 flex-col gap-1 text-left outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:cursor-default"
-        >
-          <span className="flex min-w-0 items-center gap-2">
-            <AgentAvatar
-              icon={appearance.icon}
-              color={appearance.color}
-              size={18}
-              className="shrink-0 rounded-xs"
-            />
-            <span className="min-w-0 truncate text-ui font-medium text-fg">{name}</span>
-            <span className="flex shrink-0 items-center gap-1">
-              {running ? (
-                <LoaderCircle
-                  aria-hidden
-                  className="size-3 shrink-0 animate-spin text-accent"
-                  strokeWidth={2.4}
-                  style={{ animationDuration: '1.4s' }}
-                />
-              ) : null}
-              <DelegationStatusBadge status={status} />
-            </span>
-          </span>
-          {task !== '' && <span className="line-clamp-3 text-note text-muted">{task}</span>}
-        </button>
-        {open !== undefined && (
-          <IconButton
-            label={t('delegation.openDetail')}
-            size="icon-sm"
-            className={cn('shrink-0', sidebarActive && 'bg-sunk text-fg')}
-            onClick={open}
-          >
-            <Maximize2 aria-hidden className="size-3.5" />
-          </IconButton>
+      <button
+        type="button"
+        disabled={open === undefined}
+        aria-label={t('delegation.card', { task: task === '' ? name : task })}
+        onClick={open}
+        className="flex min-w-0 flex-1 items-center gap-2 text-left outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:cursor-default"
+      >
+        <AgentAvatar
+          icon={appearance.icon}
+          color={appearance.color}
+          size={16}
+          className="shrink-0 rounded-xs"
+        />
+        <span className="shrink-0 text-note font-medium text-fg">{name}</span>
+        {task !== '' && (
+          <span className="min-w-0 flex-1 truncate text-note text-muted">{task}</span>
         )}
-      </div>
+        <span className="ml-auto flex shrink-0 items-center gap-1.5">
+          {running ? (
+            <LoaderCircle
+              aria-hidden
+              className="size-3 shrink-0 animate-spin text-accent"
+              strokeWidth={2.4}
+              style={{ animationDuration: '1.4s' }}
+            />
+          ) : null}
+          <DelegationStatusBadge status={status} />
+          {durationLabel !== undefined && (
+            <span className="font-mono text-xs text-muted">{durationLabel}</span>
+          )}
+        </span>
+      </button>
+      {open !== undefined && (
+        <IconButton
+          label={t('delegation.openDetail')}
+          size="icon-sm"
+          className={cn(
+            'size-6 shrink-0 text-muted opacity-60 transition-opacity group-hover:opacity-100',
+            sidebarActive && 'bg-sunk text-fg opacity-100',
+          )}
+          onClick={open}
+        >
+          <ArrowUpRight aria-hidden className="size-3.5" />
+        </IconButton>
+      )}
     </article>
   )
 }

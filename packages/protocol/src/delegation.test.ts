@@ -83,6 +83,16 @@ describe('DelegateInput / DelegateResult', () => {
       }).success,
     ).toBe(true)
     expect(DelegateInput.safeParse({ agent: 'builtin.reviewer', task: ' ' }).success).toBe(false)
+    // 缺省 brief.goal 时回退到顶层 task；忽略 brief 里多余的 task 字段
+    const normalized = DelegateInput.safeParse({
+      agent: 'builtin.explorer',
+      task: '梳理分组规则',
+      brief: { deliverable: '列表', task: '冗余字段' },
+    })
+    expect(normalized.success).toBe(true)
+    if (normalized.success) {
+      expect(normalized.data.brief).toEqual({ goal: '梳理分组规则', deliverable: '列表' })
+    }
   })
 
   it('结果包含用量与子运行 id', () => {

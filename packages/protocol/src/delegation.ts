@@ -80,39 +80,53 @@ export const DelegationPolicyPartial = z.preprocess(
   delegationPolicyShape.partial(),
 )
 
-/** 任务书（设计 §6.1）：父运行交给子运行的全部上下文。 */
-export const TaskBrief = z
-  .object({
-    goal: z.string().min(1).max(TASK_BRIEF_GOAL_MAX_CHARS),
-    context: z.string().max(TASK_BRIEF_CONTEXT_MAX_CHARS).optional(),
-    files: z
-      .array(z.string().min(1).max(TASK_BRIEF_FILE_PATH_MAX_CHARS))
-      .max(TASK_BRIEF_FILES_MAX)
-      .optional(),
-    constraints: z
-      .array(z.string().min(1).max(TASK_BRIEF_CONSTRAINT_MAX_CHARS))
-      .max(TASK_BRIEF_CONSTRAINTS_MAX)
-      .optional(),
-    deliverable: z.string().min(1).max(TASK_BRIEF_DELIVERABLE_MAX_CHARS),
-    /** 目标 Agent 定义了 `outputSchema` 时由调用方自动带入。 */
-    outputSchema: z.record(z.string(), z.unknown()).optional(),
-  })
-  .strict()
+/** 任务书（设计 §6.1）：父运行交给子运行的全部上下文；多余字段（如模型常夹带的 `task`）按 Zod 默认剥离。 */
+export const TaskBrief = z.object({
+  goal: z.string().min(1).max(TASK_BRIEF_GOAL_MAX_CHARS),
+  context: z.string().max(TASK_BRIEF_CONTEXT_MAX_CHARS).optional(),
+  files: z
+    .array(z.string().min(1).max(TASK_BRIEF_FILE_PATH_MAX_CHARS))
+    .max(TASK_BRIEF_FILES_MAX)
+    .optional(),
+  constraints: z
+    .array(z.string().min(1).max(TASK_BRIEF_CONSTRAINT_MAX_CHARS))
+    .max(TASK_BRIEF_CONSTRAINTS_MAX)
+    .optional(),
+  deliverable: z.string().min(1).max(TASK_BRIEF_DELIVERABLE_MAX_CHARS),
+  /** 目标 Agent 定义了 `outputSchema` 时由调用方自动带入。 */
+  outputSchema: z.record(z.string(), z.unknown()).optional(),
+})
 export type TaskBrief = z.infer<typeof TaskBrief>
 
-/** `delegate` 工具的参数（设计 §5）。 */
-export const DelegateInput = z
-  .object({
-    /** 目标 Agent 定义 id，必须在父 Agent 的 `allowedAgents` 中。 */
-    agent: Id,
-    /** 一句话目标，便于界面与事件摘要。 */
-    task: z.string().min(1).max(DELEGATE_TASK_MAX_CHARS),
-    brief: TaskBrief,
-    /** 工作区方式；省略时用目标 Agent 的默认值。 */
-    workspace: z.enum(['shared', 'isolated']).optional(),
-  })
-  .strict()
-export type DelegateInput = z.infer<typeof DelegateInput>
+function normalizeDelegateInput(raw: unknown): unknown {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return raw
+  const record = raw as Record<string, unknown>
+  const brief = record.brief
+  if (typeof brief !== 'object' || brief === null || Array.isArray(brief)) return raw
+  const briefRecord = brief as Record<string, unknown>
+  const goalMissing = typeof briefRecord.goal !== 'string' || briefRecord.goal.trim() === ''
+  const taskText =
+    typeof record.task === 'string' && record.task.trim() !== '' ? record.task : undefined
+  if (!goalMissing || taskText === undefined) return raw
+  return {
+    ...record,
+    brief: { ...briefRecord, goal: taskText },
+  }
+}
+
+const delegateInputShape = z.object({
+  /** 目标 Agent 定义 id，必须在父 Agent 的 `allowedAgents` 中。 */
+  agent: Id,
+  /** 一句话目标，便于界面与事件摘要。 */
+  task: z.string().min(1).max(DELEGATE_TASK_MAX_CHARS),
+  brief: TaskBrief,
+  /** 工作区方式；省略时用目标 Agent 的默认值。 */
+  workspace: z.enum(['shared', 'isolated']).optional(),
+})
+
+/** `delegate` 工具的参数（设计 §5）；缺省 `brief.goal` 时回退到顶层 `task`。 */
+export const DelegateInput = z.preprocess(normalizeDelegateInput, delegateInputShape)
+export type DelegateInput = z.infer<typeof delegateInputShape>
 
 /** 子运行的结果状态（设计 §6.2）。 */
 export const DelegateStatus = z.enum([

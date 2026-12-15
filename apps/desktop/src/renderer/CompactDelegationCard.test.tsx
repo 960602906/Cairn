@@ -119,4 +119,54 @@ describe('CompactDelegationCard', () => {
     await user.click(screen.getByRole('button', { name: '打开子 Agent 详情' }))
     expect(onOpenRun).toHaveBeenCalledTimes(2)
   })
+
+  it('renders failed styling and completed duration', () => {
+    const { rerender } = render(
+      <I18nextProvider i18n={i18n}>
+        <CompactDelegationCard
+          view={createSessionView('s1')}
+          toolCall={{
+            id: 'tc-fail',
+            name: 'delegate',
+            input: { agent: 'builtin.explorer', task: '失败的任务' },
+          }}
+          tool={tool({ toolCallId: 'tc-fail', status: 'failed' })}
+          agents={[explorerSummary]}
+          sidebarActive={false}
+          onOpenRun={vi.fn()}
+        />
+      </I18nextProvider>,
+    )
+    const card = screen.getByTestId('compact-delegation-card')
+    expect(card.className).toContain('border-danger/30')
+    expect(within(card).getByText('失败')).toBeTruthy()
+
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <CompactDelegationCard
+          view={baseView('child-2')}
+          toolCall={{
+            id: 'tc-ok',
+            name: 'delegate',
+            input: { agent: 'builtin.explorer', task: '完成的任务' },
+          }}
+          tool={tool({
+            toolCallId: 'tc-ok',
+            status: 'completed',
+            durationMs: 1420,
+            output: [
+              {
+                type: 'text',
+                text: JSON.stringify({ childRunId: 'child-2', status: 'completed' }),
+              },
+            ],
+          })}
+          agents={[explorerSummary]}
+          sidebarActive={false}
+          onOpenRun={vi.fn()}
+        />
+      </I18nextProvider>,
+    )
+    expect(within(screen.getByTestId('compact-delegation-card')).getByText('1.4s')).toBeTruthy()
+  })
 })
