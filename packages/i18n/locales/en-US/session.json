@@ -246,6 +246,7 @@
   "turn.outcome.icon.limit": "Limit reached",
   "turn.outcome.icon.failed": "Turn failed",
   "crashed.message": "The agent process exited unexpectedly. You can continue from the last saved point.",
+  "crashed.startTimeout": "The agent process timed out while starting. Please try again.",
   "new.placeholder": "What can I help you with?",
   "new.greeting.morning": "Good morning—what are you working on?",
   "new.greeting.noon": "Good afternoon—what are you working on?",

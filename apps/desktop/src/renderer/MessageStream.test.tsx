@@ -2961,6 +2961,16 @@ describe('MessageStream 多步骤归组的细节', () => {
     ).toBeTruthy()
     missingKey.unmount()
 
+    const startTimeout = renderStream({
+      ...base,
+      crash: {
+        code: 'host.start_failed',
+        params: { cause: 'rpc.timeout' },
+      },
+    } as unknown as SessionView)
+    expect(screen.getByText('Agent 进程启动超时，请重试或继续。')).toBeTruthy()
+    startTimeout.unmount()
+
     // 重试等待按秒倒数：计时用假时钟，避免真的等 5 秒
     const retryAt = Date.now()
     vi.useFakeTimers()
@@ -3633,14 +3643,16 @@ describe('目标续轮与结束卡（ADR-0047）', () => {
     )
 
     // 持久化与流式消息里的 <thought>/<thinking> 均折叠在「思考过程」中，仅直接显示正文
-    const trigger = screen.getByRole('button', { name: '思考过程' })
-    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+    const triggers = screen.getAllByRole('button', { name: '思考过程' })
+    expect(triggers).toHaveLength(2)
+    expect(triggers[0]!.getAttribute('aria-expanded')).toBe('false')
+    expect(triggers[1]!.getAttribute('aria-expanded')).toBe('false')
     expect(screen.getByText('权限边界测试通过。')).toBeTruthy()
     expect(screen.getByText('正在回答')).toBeTruthy()
     expect(screen.queryByText(/Let us inspect i18n keys quickly\.权限边界测试通过/)).toBeNull()
 
-    await userEvent.click(trigger)
-    expect(trigger.getAttribute('aria-expanded')).toBe('true')
+    await userEvent.click(triggers[0]!)
+    expect(triggers[0]!.getAttribute('aria-expanded')).toBe('true')
   })
 
   it('skips empty or whitespace-only reasoning in persisted, grouped and live messages', () => {
@@ -3781,5 +3793,60 @@ describe('目标续轮与结束卡（ADR-0047）', () => {
       </I18nextProvider>,
     )
     expect(screen.getByText('完成')).toBeTruthy()
+  })
+
+  it('keeps live reasoning visible on LiveMessage once prose starts streaming', async () => {
+    const base = {
+      ...reduceSessionEvents(createSessionView('s1'), [
+        ev(1, 'session.created', { title: 't', cwd: '/tmp' }),
+        ev(2, 'run.started', { agent: { id: 'builtin.coder', version: 1 } }),
+        ev(3, 'turn.started', { turnId: 't1' }, 't1'),
+        ev(4, 'message.user.created', { messageId: 'u1', content: text('hi') }, 't1'),
+        ev(
+          5,
+          'message.assistant.completed',
+          {
+            messageId: 'a0',
+            content: [],
+            toolCalls: [{ id: 'c0', name: 'read_file', input: { path: 'a.ts' } }],
+          },
+          't1',
+        ),
+      ]),
+      live: {
+        a1: {
+          messageId: 'a1',
+          runId: 'r1',
+          turnId: 't1',
+          text: '这是正文回答',
+          reasoning: '先梳理一下思路',
+          lastDeltaSeq: 6,
+          startedAt: 6,
+        },
+      },
+    } as unknown as SessionView
+    const store = createStore<Record<string, unknown>>(() => ({
+      activeSessionId: undefined,
+      awaitingTurn: {},
+      approvals: {},
+      settings: { providers: [] },
+      agents: [],
+      changes: {},
+      sendPrompt: vi.fn(),
+    })) as unknown as SessionStore
+
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider store={store}>
+          <MessageStream view={base} />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+
+    expect(screen.getByText('这是正文回答')).toBeTruthy()
+    const reasoningTrigger = screen.getByRole('button', { name: '思考过程' })
+    expect(reasoningTrigger.getAttribute('aria-expanded')).toBe('false')
+    await userEvent.click(reasoningTrigger)
+    expect(screen.getByText('先梳理一下思路')).toBeTruthy()
   })
 })

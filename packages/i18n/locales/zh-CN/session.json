@@ -246,6 +246,7 @@
   "turn.outcome.icon.limit": "达到限额",
   "turn.outcome.icon.failed": "本轮失败",
   "crashed.message": "Agent 进程意外退出，可以从最后保存的位置继续。",
+  "crashed.startTimeout": "Agent 进程启动超时，请重试或继续。",
   "new.placeholder": "有什么可以帮你？",
   "new.greeting.morning": "早上好，准备做什么？",
   "new.greeting.noon": "中午好，准备做什么？",

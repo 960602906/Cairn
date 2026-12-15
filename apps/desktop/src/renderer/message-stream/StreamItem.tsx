@@ -201,6 +201,7 @@ export function Message({
       )}
       <AssistantContent
         parts={message.content}
+        sessionId={view.sessionId}
         resolvePaths={resolvePaths}
         onOpenFile={onOpenFile}
         onOpenStructuredDetail={onOpenStructuredDetail}
@@ -401,6 +402,9 @@ export function crashMessage(crash: ErrorInfo, t: TFunction, i18n: I18nInstance)
     cause === 'credentials.unavailable'
   ) {
     return t('turn.failed', { reason: translateError(i18n, { code: cause }) })
+  }
+  if (crash.code === 'host.start_failed' && cause === 'rpc.timeout') {
+    return t('crashed.startTimeout')
   }
   return t('crashed.message')
 }

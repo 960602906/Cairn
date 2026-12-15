@@ -1539,7 +1539,7 @@ describe('ChatPanel', () => {
       .getByRole('list', { name: '消息' })
       .querySelector('[data-stream-item][aria-busy="true"]')
     expect(live).not.toBeNull()
-    expect(live!.textContent).toBe('助手a好的，')
+    expect(live!.textContent).toBe('助手a思考想想好的，')
 
     emit(state(15, 'thinking', 'tooling'))
 

@@ -189,7 +189,7 @@ export function StreamTail({
           )
         })()}
       {live
-        .filter((message) => liveAssistantParts(message, messages, view).answerText !== '')
+        .filter((message) => liveAssistantParts(message, messages, view).answerText.trim() !== '')
         .map((message, index) => (
           <LiveMessage
             key={message.messageId}

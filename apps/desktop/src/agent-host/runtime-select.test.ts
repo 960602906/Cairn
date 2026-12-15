@@ -65,27 +65,29 @@ describe('modelFromEnv', () => {
 })
 
 describe('selectHostRuntime', () => {
-  it('默认返回 FakeRuntime', () => {
-    const host = selectHostRuntime({})(ref)
+  it('默认返回 FakeRuntime', async () => {
+    const host = await selectHostRuntime({})(ref)
     expect(host.runtime).toBeInstanceOf(FakeRuntime)
     expect(host.model.ref).toEqual(ref)
   })
 
-  it('优先使用 host.init 带来的凭据', () => {
-    expect(selectHostRuntime(piEnv)(ref, { apiKey: 'from-init' }).model.apiKey).toBe('from-init')
+  it('优先使用 host.init 带来的凭据', async () => {
+    expect((await selectHostRuntime(piEnv)(ref, { apiKey: 'from-init' })).model.apiKey).toBe(
+      'from-init',
+    )
     expect(modelFromEnv(ref, piEnv, { apiKey: 'from-init' }).apiKey).toBe('from-init')
-    const fake = selectHostRuntime({})(ref, { apiKey: 'from-init' })
+    const fake = await selectHostRuntime({})(ref, { apiKey: 'from-init' })
     expect(fake.runtime).toBeInstanceOf(FakeRuntime)
   })
 
-  it('CAIRN_RUNTIME=pi 时返回 PiRuntime 与环境变量中的模型', () => {
-    const host = selectHostRuntime(piEnv)(ref)
+  it('CAIRN_RUNTIME=pi 时返回 PiRuntime 与环境变量中的模型', async () => {
+    const host = await selectHostRuntime(piEnv)(ref)
     expect(host.runtime).toBeInstanceOf(PiRuntime)
     expect(host.runtime.id).toBe('pi')
     expect(host.model).toMatchObject({ providerKind: 'openai', apiKey: 'k' })
   })
 
-  it('host.init 带有模型配置时用 PiRuntime 与配置构造的模型，不看环境变量', () => {
+  it('host.init 带有模型配置时用 PiRuntime 与配置构造的模型，不看环境变量', async () => {
     const config = {
       kind: 'openai' as const,
       baseUrl: 'http://127.0.0.1:3425/v1',
@@ -101,7 +103,7 @@ describe('selectHostRuntime', () => {
     }
     const proxyRef = { providerId: 'gateway', modelId: 'group/smart-split' }
     for (const env of [{}, piEnv]) {
-      const host = selectHostRuntime(env)(proxyRef, { apiKey: 'from-init' }, config)
+      const host = await selectHostRuntime(env)(proxyRef, { apiKey: 'from-init' }, config)
       expect(host.runtime).toBeInstanceOf(PiRuntime)
       expect(host.model).toEqual({
         ref: proxyRef,
@@ -118,10 +120,12 @@ describe('selectHostRuntime', () => {
         compat: { thinkingFormat: 'deepseek' },
       })
     }
-    expect(selectHostRuntime({})(proxyRef, undefined, config).model).not.toHaveProperty('apiKey')
+    expect((await selectHostRuntime({})(proxyRef, undefined, config)).model).not.toHaveProperty(
+      'apiKey',
+    )
   })
 
-  it('把模型配置里的思考档位交给 pi 运行时', () => {
+  it('把模型配置里的思考档位交给 pi 运行时', async () => {
     const config = {
       kind: 'openai' as const,
       baseUrl: 'http://127.0.0.1:3425/v1',
@@ -135,7 +139,7 @@ describe('selectHostRuntime', () => {
         thinkingLevel: 'low' as const,
       },
     }
-    const host = selectHostRuntime({})(ref, { apiKey: 'k' }, config)
+    const host = await selectHostRuntime({})(ref, { apiKey: 'k' }, config)
     expect(host.runtime).toBeInstanceOf(PiRuntime)
   })
 })

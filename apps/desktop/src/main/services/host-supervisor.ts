@@ -83,7 +83,7 @@ function compactionWithRange(
 }
 
 export function createHostSupervisor(options: HostSupervisorOptions): HostSupervisor {
-  const startTimeoutMs = options.startTimeoutMs ?? 10_000
+  const startTimeoutMs = options.startTimeoutMs ?? 20_000
   const heartbeatIntervalMs = options.heartbeatIntervalMs ?? 5_000
   const heartbeatTimeoutMs = options.heartbeatTimeoutMs ?? 10_000
   const shutdownTimeoutMs = options.shutdownTimeoutMs ?? 3_000
@@ -427,9 +427,18 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
         }, heartbeatIntervalMs)
       }
 
-      // 握手与初始化在总时限内完成
+      // 握手与初始化在总时限内完成；主进程侧的沙箱探测与凭据解析与子进程握手并行进行。
+      const startAt = now()
+      let phase: 'endpoint.ready' | 'resolve' | 'host.init' = 'endpoint.ready'
       const started = (async () => {
-        await endpoint.ready
+        const readyPromise = endpoint.ready.then(() => {
+          if (phase === 'endpoint.ready') phase = 'resolve'
+        })
+        const [, sandbox, credential] = await Promise.all([
+          readyPromise,
+          options.resolveSandbox?.(),
+          options.resolveCredential?.(init.model),
+        ])
         const modelConfig = options.resolveModelConfig?.(init.model, sessionId)
         const permissionRules = options.resolvePermissionRules?.(sessionId, init.agent)
         const permissionMode = options.resolvePermissionMode?.(sessionId)
@@ -437,11 +446,10 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
         const git = options.resolveGit?.()
         const instructions = options.resolveInstructions?.()
         const shell = options.resolveShell?.()
-        const sandbox = await options.resolveSandbox?.()
         const mcpTools = options.resolveMcpTools?.(sessionId, init.agent)
         const agentDefinition = options.resolveAgentDefinition?.(init.agent, sessionId)
-        const credential = await options.resolveCredential?.(init.model)
         const artifactsDir = options.resolveArtifactsDir?.(sessionId)
+        phase = 'host.init'
         await endpoint.request(
           'host.init',
           {
@@ -465,7 +473,14 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
       let startTimer: Timer | undefined
       const timedOut = new Promise<never>((_, reject) => {
         startTimer = setTimeout(
-          () => reject(new RpcError('rpc.timeout', { timeoutMs: startTimeoutMs })),
+          () =>
+            reject(
+              new RpcError('rpc.timeout', {
+                timeoutMs: startTimeoutMs,
+                phase,
+                elapsedMs: now() - startAt,
+              }),
+            ),
           startTimeoutMs,
         )
       })

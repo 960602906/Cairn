@@ -5,12 +5,13 @@
  * 因此不会创建窗口，也不会打开 SQLite 数据库。启动模块在锁内动态导入，避免模块级副作用先于锁执行。
  */
 import { homedir } from 'node:os'
-import { app, crashReporter, dialog } from 'electron'
+import { app, crashReporter, dialog, protocol } from 'electron'
 import { resolveAppPaths } from './app-paths.js'
 import { appUserModelId } from './app-identity.js'
 import { configureElectronRuntime, readHardwareAcceleration } from './electron-runtime.js'
 import { createFatalHandler, installGlobalErrorHandlers } from './fatal-handler.js'
 import { ensureLoginShellPath } from './login-shell-path.js'
+import { registerSandboxProtocol } from './sandbox-protocol.js'
 import { initSafeMode, setActiveSafeMode } from './safe-mode.js'
 import { configureStartupTrace, mark, shouldTraceStartup } from './startup-trace.js'
 
@@ -42,6 +43,16 @@ configureElectronRuntime(
 // Finder / Dock / 桌面启动器不会读取登录 Shell 配置：在加载其余启动模块前补齐 PATH，
 // 让命令执行、MCP 与 Git 都能找到 Homebrew / nvm / fnm / mise / pyenv 下的可执行文件。
 ensureLoginShellPath()
+
+// 注册离线受控沙箱协议，用于对话内嵌交互设计稿与 HTML 产物预览（iframe sandbox="allow-scripts"）。
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'cairn-sandbox',
+    privileges: { standard: true, secure: true, supportFetchAPI: false },
+  },
+])
+
+void app.whenReady().then(registerSandboxProtocol)
 
 // 单实例锁按 userData 区分：开发版与安装版、以及不同 CAIRN_USER_DATA_DIR 互不干扰。
 app.setPath('userData', paths.root)

@@ -56,7 +56,7 @@ export function buildContentSecurityPolicy({ dev }: { readonly dev: boolean }): 
     'font-src': ["'self'", 'data:'],
     'connect-src': dev ? ["'self'", 'ws://localhost:*', 'http://localhost:*'] : ["'self'"],
     'object-src': ["'none'"],
-    'frame-src': ["'none'"],
+    'frame-src': ['cairn-sandbox:'],
     'base-uri': ["'none'"],
     'form-action': ["'none'"],
   }

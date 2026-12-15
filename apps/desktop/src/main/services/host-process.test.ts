@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import { HOST_PORT_MESSAGE, portChannel, type MessagePortMainLike } from '../../shared/host-port.js'
-import { createUtilityHostSpawner, type UtilityProcessLike } from './host-process.js'
+import {
+  createPrewarmedHostSpawner,
+  createUtilityHostSpawner,
+  type UtilityProcessLike,
+} from './host-process.js'
 
 function fakePort() {
   const listeners = new Set<(event: { data: unknown }) => void>()
@@ -92,5 +96,54 @@ describe('createUtilityHostSpawner', () => {
     // 已退出的进程不再重复结束
     proc.kill()
     expect(child.kill).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('createPrewarmedHostSpawner', () => {
+  it('serves the warmed process on first spawn and replenishes in background', () => {
+    vi.useFakeTimers()
+    try {
+      const exits: ((code: number) => void)[] = []
+      const kills: ReturnType<typeof vi.fn>[] = []
+      let seq = 0
+      const inner = vi.fn(() => {
+        const idx = seq++
+        const kill = vi.fn()
+        kills.push(kill)
+        return {
+          channel: { post: vi.fn(), onMessage: vi.fn(() => () => undefined) },
+          pid: 100 + idx,
+          kill,
+          onExit: (listener: (code: number) => void) => {
+            exits[idx] = listener
+          },
+        }
+      })
+
+      const prewarmed = createPrewarmedHostSpawner(inner, { replenishDelayMs: 50 })
+      prewarmed.warm()
+      expect(inner).toHaveBeenCalledTimes(1)
+
+      const first = prewarmed.spawn('s1')
+      expect(first.pid).toBe(100)
+      expect(inner).toHaveBeenCalledTimes(1)
+
+      vi.advanceTimersByTime(50)
+      expect(inner).toHaveBeenCalledTimes(2)
+
+      // 未领用的热备进程意外退出后，不再分发死进程
+      exits[1]?.(1)
+      const second = prewarmed.spawn('s2')
+      expect(second.pid).toBe(102)
+      expect(inner).toHaveBeenCalledTimes(3)
+
+      // dispose 清理剩余热备并阻止后续补充
+      prewarmed.warm()
+      expect(inner).toHaveBeenCalledTimes(4)
+      prewarmed.dispose()
+      expect(kills[3]).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

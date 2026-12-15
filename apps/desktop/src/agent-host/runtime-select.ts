@@ -13,7 +13,7 @@
  */
 import { resolveModel, type ProviderKind, type ResolvedModel } from '@cairn/core'
 import type { HostModelConfig, ModelRef } from '@cairn/protocol'
-import { PiRuntime } from '@cairn/runtime-pi'
+import type * as RuntimePiModule from '@cairn/runtime-pi'
 import { createFakeHostRuntime } from './fake-model.js'
 import type { HostCredential, HostRuntime } from './host.js'
 
@@ -58,11 +58,27 @@ export function modelFromEnv(ref: ModelRef, env: Env, credential?: HostCredentia
   }
 }
 
+let piRuntimeModule: Promise<typeof RuntimePiModule> | undefined
+
+/**
+ * 延迟加载 `@cairn/runtime-pi`，避免宿主进程在端口握手前解析全部模型 SDK。
+ * 热备进程可在握手后后台调用预热；冷启动时则等到 `host.init` 按需加载。
+ */
+export function preloadPiRuntime(): Promise<typeof RuntimePiModule> {
+  piRuntimeModule ??= import('@cairn/runtime-pi')
+  return piRuntimeModule
+}
+
 export function selectHostRuntime(
   env: Env,
-): (ref: ModelRef, credential?: HostCredential, modelConfig?: HostModelConfig) => HostRuntime {
-  return (ref, credential, modelConfig) => {
+): (
+  ref: ModelRef,
+  credential?: HostCredential,
+  modelConfig?: HostModelConfig,
+) => Promise<HostRuntime> {
+  return async (ref, credential, modelConfig) => {
     if (modelConfig) {
+      const { PiRuntime } = await preloadPiRuntime()
       const thinkingLevel = modelConfig.profile.thinkingLevel
       return {
         runtime: new PiRuntime(thinkingLevel ? { thinkingLevel } : {}),
@@ -70,6 +86,7 @@ export function selectHostRuntime(
       }
     }
     if (runtimeKind(env) === 'fake') return createFakeHostRuntime(ref)
+    const { PiRuntime } = await preloadPiRuntime()
     return { runtime: new PiRuntime(), model: modelFromEnv(ref, env, credential) }
   }
 }

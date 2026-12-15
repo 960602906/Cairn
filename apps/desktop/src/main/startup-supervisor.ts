@@ -12,7 +12,7 @@ import {
   type ScheduledTaskCreate,
   type ScheduledTaskUpdate,
 } from '@cairn/protocol'
-import { createUtilityHostSpawner } from './services/host-process.js'
+import { createPrewarmedHostSpawner, createUtilityHostSpawner } from './services/host-process.js'
 import { createHostSupervisor } from './services/host-supervisor.js'
 import { CredentialErrorCode } from './services/credential-store.js'
 import { loadProjectAgentsMd } from './services/agents-md.js'
@@ -55,8 +55,8 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
     workspaces,
   } = deps
 
-  const supervisor = createHostSupervisor({
-    spawn: createUtilityHostSpawner({
+  const spawner = createPrewarmedHostSpawner(
+    createUtilityHostSpawner({
       entry: join(import.meta.dirname, 'agent-host.js'),
       fork: (modulePath, args, options) => utilityProcess.fork(modulePath, args, options),
       createMessageChannel: () => new MessageChannelMain(),
@@ -66,6 +66,10 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
         [HOST_LOGS_DIR_ENV]: paths.logs,
       },
     }),
+  )
+
+  const supervisor = createHostSupervisor({
+    spawn: spawner.spawn,
     events,
     // 凭据引用由提供方配置给出；没有引用时不传凭据。引用存在但未保存 Key 时明确报错，
     // 避免宿主用占位 Key 请求后被误报成“模型服务拒绝了 Key”（ADR-0051）。
@@ -295,5 +299,9 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
     onError: reportError,
   })
 
-  return supervisor
+  return {
+    supervisor,
+    warmHost: () => spawner.warm(),
+    disposeHost: () => spawner.dispose(),
+  }
 }
