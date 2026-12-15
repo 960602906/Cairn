@@ -78,6 +78,7 @@
   "group.modelCapabilities": "模型与能力",
   "section.agents.title": "Agents",
   "section.agents.description": "管理自定义 Agent：新建、编辑、发布与归档。内置 Agent 只读，可以复制后调整。",
+  "agents.tabs.label": "Agents 与团队视图",
   "section.providers.title": "模型供应商",
   "section.providers.description": "接入官方 API 或第三方中转。Key 保存在本机应用数据目录，不会上传。",
   "section.skills.title": "技能",

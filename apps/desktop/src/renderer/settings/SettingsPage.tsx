@@ -21,7 +21,6 @@ import {
   Palette,
   PanelLeftClose,
   ShieldCheck,
-  UsersRound,
 } from 'lucide-react'
 import { useEffect, type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -38,7 +37,6 @@ import { ProvidersSettings } from './ProvidersSettings.js'
 import { McpGlyph, SkillGlyph } from './SettingIcons.js'
 import { ScheduledTasksSettings } from './ScheduledTasksSettings.js'
 import { SkillsSettings } from './SkillsSettings.js'
-import { TeamsSettings } from './TeamsSettings.js'
 import { TITLE_BAR_INSET } from '../layout/WindowControls.js'
 
 export type SettingsSection =
@@ -75,7 +73,6 @@ const GROUPS: readonly {
     group: 'modelCapabilities',
     sections: [
       { id: 'agents', icon: <Bot /> },
-      { id: 'teams', icon: <UsersRound /> },
       { id: 'scheduled', icon: <CalendarClock /> },
       { id: 'providers', icon: <Cpu /> },
       { id: 'skills', icon: <SkillGlyph /> },
@@ -111,13 +108,24 @@ export function SettingsNav({
   const { t: tc } = useTranslation()
   const providerCount = useSessionStore((s) => s.settings?.providers.length ?? 0)
   const mac = window.cairn?.windowControls?.platform === 'darwin'
+  const activeNav = section === 'teams' ? 'agents' : section
   const [query, setQuery] = useState('')
   const normalized = query.trim().toLocaleLowerCase()
-  const matches = (id: SettingsSection) =>
-    [t(`section.${id}.title`), t(`section.${id}.description`), t(`page.keywords.${id}`)]
-      .join(' ')
-      .toLocaleLowerCase()
-      .includes(normalized)
+  const matches = (id: SettingsSection) => {
+    const fields = [
+      t(`section.${id}.title`),
+      t(`section.${id}.description`),
+      t(`page.keywords.${id}`),
+    ]
+    if (id === 'agents') {
+      fields.push(
+        t('section.teams.title'),
+        t('section.teams.description'),
+        t('page.keywords.teams'),
+      )
+    }
+    return fields.join(' ').toLocaleLowerCase().includes(normalized)
+  }
   const visibleGroups = GROUPS.map(({ group, sections }) => ({
     group,
     sections: normalized === '' ? sections : sections.filter(({ id }) => matches(id)),
@@ -211,7 +219,7 @@ export function SettingsNav({
                 {t(`group.${group}`)}
               </div>
               {sections.map(({ id, icon }) => {
-                const current = id === section
+                const current = id === activeNav
                 return (
                   <button
                     key={id}
@@ -288,8 +296,12 @@ export function SettingsContent({
         <div className="mx-auto flex max-w-[920px] flex-col gap-6 px-8 pt-6 pb-16 max-[640px]:px-4">
           {section === 'general' && <GeneralSettings />}
           {section === 'archived' && <ArchivedSessionsSettings />}
-          {section === 'agents' && <AgentsSettings />}
-          {section === 'teams' && <TeamsSettings />}
+          {(section === 'agents' || section === 'teams') && (
+            <AgentsSettings
+              key={section === 'teams' ? 'teams' : 'agents'}
+              initialTab={section === 'teams' ? 'teams' : 'agents'}
+            />
+          )}
           {section === 'scheduled' && <ScheduledTasksSettings />}
           {section === 'providers' && <ProvidersSettings />}
           {section === 'skills' && (

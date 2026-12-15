@@ -14,14 +14,55 @@ import { AgentsPage } from '../agents/AgentsPage.js'
 import { useSessionStore } from '../store-context.js'
 import { Button } from '../ui/index.js'
 import { SettingsHeader } from './SettingsPage.js'
+import { TeamsSettings } from './TeamsSettings.js'
 
-export function AgentsSettings() {
+export function AgentsSettings({
+  initialTab = 'agents',
+}: {
+  readonly initialTab?: 'agents' | 'teams'
+} = {}) {
   const { t } = useTranslation('settings')
   const { t: ta } = useTranslation('agents')
   const duplicateAgent = useSessionStore((s) => s.duplicateAgent)
   const refreshAgents = useSessionStore((s) => s.refreshAgents)
+  const [tab, setTab] = useState<'agents' | 'teams'>(initialTab)
   /** `undefined` 为列表；`'new'` 为空白草稿；其他为 Agent id。 */
   const [open, setOpen] = useState<string | 'new' | undefined>(undefined)
+
+  const switcher = (
+    <div
+      role="tablist"
+      aria-label={t('agents.tabs.label')}
+      className="inline-flex self-start rounded-item bg-sunk p-0.5"
+    >
+      {(
+        [
+          ['agents', t('section.agents.title')],
+          ['teams', t('section.teams.title')],
+        ] as const
+      ).map(([id, label]) => {
+        const selected = tab === id
+        return (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            onClick={() => setTab(id)}
+            className={`rounded-item px-3 py-1 text-ui transition-colors ${
+              selected ? 'bg-paper font-medium text-fg shadow-1' : 'text-fg2 hover:text-fg'
+            }`}
+          >
+            {label}
+          </button>
+        )
+      })}
+    </div>
+  )
+
+  if (tab === 'teams') {
+    return <TeamsSettings switcher={switcher} />
+  }
 
   const create = async (mode: 'blank' | 'copy') => {
     if (mode === 'blank') {
@@ -52,6 +93,7 @@ export function AgentsSettings() {
             </Button>
           </div>
         </div>
+        {switcher}
         <AgentsPage onOpen={setOpen} />
       </>
     )
