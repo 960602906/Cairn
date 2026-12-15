@@ -403,6 +403,9 @@ export function crashMessage(crash: ErrorInfo, t: TFunction, i18n: I18nInstance)
   ) {
     return t('turn.failed', { reason: translateError(i18n, { code: cause }) })
   }
+  if (crash.code === 'host.start_failed' && cause === 'rpc.timeout') {
+    return t('crashed.startTimeout')
+  }
   return t('crashed.message')
 }
 

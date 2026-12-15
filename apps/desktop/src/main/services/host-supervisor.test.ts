@@ -1178,6 +1178,41 @@ describe('startHost', () => {
     ])
   })
 
+  it('resolves sandbox and credential while the handshake is still pending', async () => {
+    const host = fakeHost({ silent: true })
+    const resolveSandbox = vi.fn(async () => undefined)
+    const resolveCredential = vi.fn(async () => undefined)
+    const { supervisor } = setup(host, {
+      startTimeoutMs: 1_000,
+      resolveSandbox,
+      resolveCredential,
+    })
+    const starting = supervisor.startHost(init)
+    expect(resolveSandbox).toHaveBeenCalledTimes(1)
+    expect(resolveCredential).toHaveBeenCalledWith(init.model)
+    const assertion = expect(starting).rejects.toMatchObject({ code: 'host.start_failed' })
+    await vi.advanceTimersByTimeAsync(1_000)
+    await assertion
+  })
+
+  it('reports the startup phase and elapsed time when startup times out', async () => {
+    const host = fakeHost({ silent: true })
+    const { supervisor, onError } = setup(host, {
+      startTimeoutMs: 1_000,
+      now: () => Date.now(),
+    })
+    const starting = supervisor.startHost(init)
+    const assertion = expect(starting).rejects.toMatchObject({ code: 'host.start_failed' })
+    await vi.advanceTimersByTimeAsync(1_000)
+    await assertion
+    expect(onError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        code: 'rpc.timeout',
+        params: { timeoutMs: 1_000, phase: 'endpoint.ready', elapsedMs: 1_000 },
+      }),
+    )
+  })
+
   it('records host.start_failed when host.init fails', async () => {
     const host = fakeHost({ initFails: true })
     const { supervisor } = setup(host)

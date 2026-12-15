@@ -2961,6 +2961,16 @@ describe('MessageStream 多步骤归组的细节', () => {
     ).toBeTruthy()
     missingKey.unmount()
 
+    const startTimeout = renderStream({
+      ...base,
+      crash: {
+        code: 'host.start_failed',
+        params: { cause: 'rpc.timeout' },
+      },
+    } as unknown as SessionView)
+    expect(screen.getByText('Agent 进程启动超时，请重试或继续。')).toBeTruthy()
+    startTimeout.unmount()
+
     // 重试等待按秒倒数：计时用假时钟，避免真的等 5 秒
     const retryAt = Date.now()
     vi.useFakeTimers()
