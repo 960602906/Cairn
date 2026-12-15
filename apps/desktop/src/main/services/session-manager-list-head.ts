@@ -81,7 +81,11 @@ class SessionHeadAccumulator {
   applyType(
     type: string,
     runId: string,
-    options: { readonly parentRunId?: string; readonly team?: SessionTeamBinding; readonly to?: RunState },
+    options: {
+      readonly parentRunId?: string
+      readonly team?: SessionTeamBinding
+      readonly to?: RunState
+    },
   ): void {
     switch (type) {
       case 'session.crashed':
