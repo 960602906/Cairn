@@ -11,6 +11,7 @@
  * 不依赖 Electron。
  */
 import { randomUUID } from 'node:crypto'
+import { executeHybridRecall, type MemoryEmbeddingBridge } from './memory-embedding.js'
 import { isNearDuplicate, memoryContentFingerprint, relatedStaleMemoryIds } from '@cairn/core'
 import {
   RpcError,
@@ -153,6 +154,7 @@ export interface MemoryServiceOptions {
   readonly definition: (agent: RunAgentRef) => AgentDefinition | undefined
   /** 设置里是否打开“允许 Agent 自动记忆”；默认关闭。 */
   readonly autoWriteEnabled: () => boolean
+  readonly embedding?: MemoryEmbeddingBridge
   readonly createId?: () => string
   readonly now?: () => number
 }
@@ -184,6 +186,8 @@ export interface MemoryService {
    * 与 `list` 相同的范围隔离：跨项目与其他会话的条目返回不了。
    */
   recall(params: RecallMemoryParams): { readonly entries: MemoryEntry[] }
+  /** 混合检索（ADR-0062 可选嵌入路径）：FTS5 + 本地向量 RRF 融合，失败静默退回 FTS5。 */
+  recallHybrid(params: RecallMemoryParams): Promise<{ readonly entries: MemoryEntry[] }>
   /**
    * 空闲巩固（M10-04）：同范围同归属的近似重复条目合并到保留条目（`supersededBy`），
    * 长期未使用且 importance 低的条目逐步降权；钉选条目不衰减。
@@ -210,6 +214,23 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
     return session
   }
 
+  function recallFts({ sessionId, agent, query, limit }: RecallMemoryParams) {
+    const policy = options.definition(agent)?.memory
+    if (!policy || policy.scopes.length === 0)
+      throw new RpcError(MemoryErrorCode.Disabled, { agentId: agent.id })
+    const session = requireSession(sessionId)
+    const entries = options.storage.memories.search({
+      query,
+      sessionId,
+      projectId: session.projectId,
+      scopes: policy.scopes,
+      limit: Math.min(20, Math.max(1, limit ?? 5)),
+    })
+    const ids = entries.map((e) => e.memoryId)
+    options.storage.memories.touchUsage(ids, now())
+    return { entries, projectId: session.projectId, scopes: policy.scopes }
+  }
+
   /**
    * 按 id 取一条模型可见的记忆：范围必须在 Agent 声明里，会话/项目归属必须与当前会话一致。
    * 跨会话或跨项目的条目按不存在处理，避免泄漏。
@@ -224,12 +245,10 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
         scopes: scopes.join(','),
       })
     }
-    if (entry.scope === 'session' && entry.sessionId !== sessionId) {
+    if (entry.scope === 'session' && entry.sessionId !== sessionId)
       throw new RpcError(MemoryErrorCode.NotFound, { memoryId })
-    }
-    if (entry.scope === 'project' && entry.projectId !== session.projectId) {
+    if (entry.scope === 'project' && entry.projectId !== session.projectId)
       throw new RpcError(MemoryErrorCode.NotFound, { memoryId })
-    }
     return entry
   }
 
@@ -598,24 +617,23 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
       return { memoryId: newId, supersededBy: memoryId, status: 'active' }
     },
 
-    recall({ sessionId, agent, query, limit }) {
-      const policy = options.definition(agent)?.memory
-      if (!policy || policy.scopes.length === 0) {
-        throw new RpcError(MemoryErrorCode.Disabled, { agentId: agent.id })
-      }
-      const session = requireSession(sessionId)
-      const entries = options.storage.memories.search({
-        query,
-        sessionId,
-        projectId: session.projectId,
-        scopes: policy.scopes,
-        limit: Math.min(20, Math.max(1, limit ?? 5)),
+    recall(params) {
+      return { entries: recallFts(params).entries }
+    },
+
+    async recallHybrid(params) {
+      const fts = recallFts(params)
+      return executeHybridRecall({
+        bridge: options.embedding,
+        ftsRecall: () => ({ entries: fts.entries }),
+        allActive: () => options.storage.memories.listAll({ status: 'active' }),
+        touchUsage: (ids) => options.storage.memories.touchUsage(ids, now()),
+        sessionId: params.sessionId,
+        projectId: fts.projectId,
+        scopes: fts.scopes,
+        query: params.query,
+        limit: params.limit,
       })
-      options.storage.memories.touchUsage(
-        entries.map((entry) => entry.memoryId),
-        now(),
-      )
-      return { entries }
     },
 
     consolidate(params = {}) {
