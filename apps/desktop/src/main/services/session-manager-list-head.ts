@@ -124,9 +124,11 @@ class SessionHeadAccumulator {
       case 'turn.started':
         this.applyType(event.type, event.runId, {})
         break
-      case 'session.team.changed':
-        this.team = (event.payload as { team?: SessionTeamBinding }).team
+      case 'session.team.changed': {
+        const team = (event.payload as { team?: SessionTeamBinding }).team
+        this.applyType(event.type, event.runId, team === undefined ? {} : { team })
         break
+      }
       case 'run.created':
         this.applyType(event.type, event.runId, {
           ...(event.parentRunId === undefined ? {} : { parentRunId: event.parentRunId }),
