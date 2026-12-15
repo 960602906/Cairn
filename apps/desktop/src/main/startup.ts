@@ -14,14 +14,12 @@ import {
   app,
   BrowserWindow,
   dialog,
-  Menu,
   Notification,
   powerMonitor,
   safeStorage,
   session,
   shell,
 } from 'electron'
-import { macApplicationMenu, shouldInstallApplicationMenu } from './app-menu.js'
 import { readAppInfo } from './build-info.js'
 import { resolveBuiltinSkillsDir } from './builtin-skills.js'
 import { configureElectronRuntime } from './electron-runtime.js'
@@ -31,7 +29,7 @@ import { createStartupWindow } from './startup-window.js'
 import { createStartupGateway } from './startup-gateway.js'
 import { createStartupPaths } from './startup-paths.js'
 import { createStartupLogging } from './startup-logging.js'
-import { completeStartup } from './startup-lifecycle.js'
+import { completeStartup, exitSafeModeAndRelaunch, installAppMenu } from './startup-lifecycle.js'
 import { createStartupNotifications } from './startup-notifications.js'
 import { createStartupSmoke } from './startup-smoke.js'
 import { createStartupSupervisor } from './startup-supervisor.js'
@@ -93,6 +91,7 @@ import { gitRuntimeInfo } from './services/git-locator.js'
 import { isTracing, mark } from './startup-trace.js'
 import { logRuntimeSnapshot } from './runtime-metrics.js'
 import { collectDiagnosticsStorageStats, createAppDiagnostics } from './app-diagnostics.js'
+import { getActiveSafeMode } from './safe-mode.js'
 import {} from './smoke.js'
 
 configureElectronRuntime(process.env, app.commandLine)
@@ -116,7 +115,11 @@ const {
 const { runDefaults: RUN_DEFAULTS, shutdownTimeoutMs: SHUTDOWN_TIMEOUT_MS } = startupPaths
 
 const startupLogging = createStartupLogging(paths, setInvalidEventReport)
-const { knownSecrets, setKnownSecrets, reportError } = startupLogging
+const { knownSecrets, setKnownSecrets, mainLog, reportError } = startupLogging
+
+const safeMode = getActiveSafeMode()
+const safeModeStatus = safeMode.status()
+if (safeModeStatus.enabled) mainLog.warn('safe_mode.active', safeModeStatus)
 
 /** 窗口大小 / 位置 / 最大化 / 缩放级别（桌面手感）：跨启动恢复。 */
 const windowState = createWindowStateService({ file: paths.windowState, onError: reportError })
@@ -346,15 +349,14 @@ const memories = createMemoryService({
   definition: (agent) => agents.definition(agent),
   autoWriteEnabled: () => settings.get().agentAutoMemory === true,
 })
-/** 空闲维护（M10-04）：合并近重复、衰减长期未用的低分条目；失败只记日志。 */
-const memoryMaintenance = createMemoryMaintenanceService({
-  consolidate: () => memories.consolidate(),
-  onError: reportError,
-})
-/**
- * 自动记忆提取（M10-02）：每轮成功后用会话模型提取 durable 事实，默认以提议落库；
- * 关闭设置、无人值守与定时任务会话不提取。
- */
+/** 空闲维护（M10-04）：安全模式下跳过。 */
+const memoryMaintenance = safeModeStatus.enabled
+  ? undefined
+  : createMemoryMaintenanceService({
+      consolidate: () => memories.consolidate(),
+      onError: reportError,
+    })
+/** 自动记忆提取（M10-02）：关闭设置、无人值守、定时任务与安全模式下不提取。 */
 const memoryExtract = createMemoryExtractService({
   events,
   storage,
@@ -363,6 +365,7 @@ const memoryExtract = createMemoryExtractService({
   memories,
   definition: (agent) => agents.definition(agent),
   shouldSkip: (sessionId) =>
+    safeModeStatus.enabled ||
     storage.sessions.get(sessionId)?.kind === 'scheduled' ||
     scheduleRef.service?.isTaskSession(sessionId) === true,
   secrets: () => credentials.knownSecrets(),
@@ -623,14 +626,16 @@ const diagnostics = createAppDiagnostics({
   knownSecrets: () => knownSecrets(),
   hardwareAcceleration:
     app.isHardwareAccelerationEnabled() && settings.get().hardwareAcceleration !== false,
+  safeMode: () => safeMode.status(),
 })
 
 const gateway = createStartupGateway({
-  onFallbackAction: (action: 'retry' | 'openLogs' | 'openData') => {
-    if (action === 'retry') startupWindow.reloadPrimaryWindow()
-    else if (action === 'openLogs') void shell.openPath(paths.logs)
-    else void shell.openPath(paths.root)
-  },
+  onFallbackAction: (action: 'retry' | 'openLogs' | 'openData') =>
+    action === 'retry'
+      ? startupWindow.reloadPrimaryWindow()
+      : void shell.openPath(action === 'openLogs' ? paths.logs : paths.root),
+  getSafeMode: () => safeMode.status(),
+  onExitSafeMode: () => exitSafeModeAndRelaunch(safeMode),
   activity,
   agents,
   appInfo,
@@ -723,7 +728,7 @@ app.on('before-quit', (event) => {
   titles.stop()
   briefs.stop()
   memoryExtract.stop()
-  memoryMaintenance.stop()
+  memoryMaintenance?.stop()
   compaction.stop()
   goals?.stop()
   activityNotifier.close()
@@ -732,6 +737,7 @@ app.on('before-quit', (event) => {
   schedule.stop()
   updates.stop()
   void mcp.close()
+  safeMode.markCleanExit()
   const timeout = new Promise<void>((resolve) => setTimeout(resolve, SHUTDOWN_TIMEOUT_MS))
   void Promise.race([
     Promise.all([sessions.shutdown(), commandService.shutdown(), terminalService.shutdown()]),
@@ -757,16 +763,7 @@ const { startSmoke } = createStartupSmoke({
 void app.whenReady().then(() => {
   mark('when_ready')
   restrictPermissions(session.defaultSession)
-  if (shouldInstallApplicationMenu()) {
-    Menu.setApplicationMenu(
-      Menu.buildFromTemplate(
-        macApplicationMenu(
-          () => gateway.requestDiagnosticsExport(),
-          mainT(settings.get().locale, 'menu.exportDiagnostics'),
-        ),
-      ),
-    )
-  }
+  installAppMenu(settings.get().locale, () => gateway.requestDiagnosticsExport())
   followThemeSetting(() => settings.get().theme)
   registerWindowControls()
   const window = createWindow()
@@ -787,9 +784,11 @@ void app.whenReady().then(() => {
     createWindow,
     goals,
     mcp,
+    onStableRun: () => safeMode.clearHistory(),
     powerMonitor,
     quitGuard,
     reportError,
+    safeModeEnabled: safeModeStatus.enabled,
     schedule,
     sessions,
     startSmoke,

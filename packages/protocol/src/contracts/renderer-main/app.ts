@@ -11,6 +11,17 @@ export const DiagnosticsExportResult = z.object({
 })
 export type DiagnosticsExportResult = z.infer<typeof DiagnosticsExportResult>
 
+export const SafeModeReason = z.enum(['manual', 'crash_loop'])
+export type SafeModeReason = z.infer<typeof SafeModeReason>
+
+export const SafeModeStatus = z.object({
+  enabled: z.boolean(),
+  reason: SafeModeReason.optional(),
+  recentCrashCount: z.number().int().nonnegative(),
+  disabledServices: z.array(z.string()),
+})
+export type SafeModeStatus = z.infer<typeof SafeModeStatus>
+
 export const appRequests = {
   /** 应用版本、通道与构建信息（M5-01）。 */
   'app.info': {
@@ -76,6 +87,16 @@ export const appRequests = {
     params: z.object({
       action: z.enum(['retry', 'openLogs', 'openData']),
     }),
+    result: z.object({}),
+  },
+  /** 安全模式状态（M12-02）。 */
+  'app.safeMode': {
+    params: z.object({}),
+    result: SafeModeStatus,
+  },
+  /** 退出安全模式并重启（M12-02）：清除崩溃计数，去掉 `--safe-mode` / `CAIRN_SAFE_MODE` 后重启。 */
+  'app.exitSafeMode': {
+    params: z.object({}),
     result: z.object({}),
   },
 }

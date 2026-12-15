@@ -28,6 +28,7 @@ import {
   type ContentPart,
   type BackgroundCommandOutput,
   type CommandOutputPush,
+  type SafeModeStatus,
   TerminalErrorCode,
 } from '@cairn/protocol'
 import type { SessionViewSnapshotStore } from '@cairn/storage'
@@ -75,7 +76,11 @@ import type {
   Subscription,
   Timer,
 } from './renderer-gateway-commands.js'
-import { DEFAULT_FRAME_MS, registerChangeSetHandlers } from './renderer-gateway-commands.js'
+import {
+  DEFAULT_FRAME_MS,
+  registerAppHandlers,
+  registerChangeSetHandlers,
+} from './renderer-gateway-commands.js'
 export type {
   ActivityCommands,
   ApprovalCommands,
@@ -102,6 +107,9 @@ export interface RendererGatewayOptions {
   readonly diagnostics: DiagnosticsCommands
   /** 兜底页动作（M12-01）：重试加载、打开日志目录或数据目录。 */
   readonly onFallbackAction?: ((action: 'retry' | 'openLogs' | 'openData') => void) | undefined
+  /** 安全模式状态与退出（M12-02）。 */
+  readonly getSafeMode?: (() => SafeModeStatus) | undefined
+  readonly onExitSafeMode?: (() => void) | undefined
   readonly events: Pick<SessionEventService, 'readAfter' | 'subscribe'>
   /** 会话投影快照（ADR-0064）：省略时退化为从 afterSeq 全量补发。 */
   readonly viewSnapshots?: Pick<SessionViewSnapshotStore, 'get' | 'delete'> | undefined
@@ -214,17 +222,7 @@ function terminalUnavailable(): never {
 }
 
 export function createRendererGateway(options: RendererGatewayOptions): RendererGateway {
-  const {
-    appInfo,
-    diagnostics,
-    events,
-    commands,
-    projects,
-    files,
-    settings,
-    credentials,
-    providers,
-  } = options
+  const { events, commands, projects, files, settings, credentials, providers } = options
   const { changes, checkpoints, approvals, questions, memories, permissions, skills, mcp } = options
   const { hub, mentions, attachments } = options
   const { agents, teams, activity, changeSets } = options
@@ -337,14 +335,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
         if (!service) throw new RpcError(code)
         return service
       }
-      endpoint.handle('app.info', () => appInfo.info())
-      endpoint.handle('app.licenses', () => appInfo.licenses())
-      endpoint.handle('app.exportDiagnostics', (params) => diagnostics.exportDiagnostics(params))
-      endpoint.handle('app.revealDiagnostics', () => diagnostics.revealDiagnostics())
-      endpoint.handle('app.fallbackAction', (params) => {
-        options.onFallbackAction?.(params.action)
-        return {}
-      })
+      registerAppHandlers(endpoint, options)
       endpoint.handle('session.create', (params) => commands.create(params))
       endpoint.handle('session.list', (params) => commands.list(params))
       endpoint.handle('project.list', () => projects.list())

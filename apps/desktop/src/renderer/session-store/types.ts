@@ -522,6 +522,18 @@ export interface SessionActions {
   revealDiagnostics(): Promise<boolean>
   /** 应用菜单「帮助 → 导出诊断信息…」触发（M11-08）。 */
   onDiagnosticsExportRequested(listener: () => void): () => void
+  /** 查询安全模式状态（M12-02）。 */
+  getSafeMode(): Promise<
+    | {
+        enabled: boolean
+        reason?: 'manual' | 'crash_loop' | undefined
+        recentCrashCount: number
+        disabledServices: string[]
+      }
+    | undefined
+  >
+  /** 退出安全模式并重启（M12-02）。 */
+  exitSafeMode(): Promise<void>
   /** 保存设置，返回保存后的全部设置；失败时返回 undefined。 */
   updateSettings(patch: SettingsPatch): Promise<Settings | undefined>
   /** 保存 Key；成功时返回 true。 */

@@ -5,6 +5,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- 新增安全模式与崩溃循环保护（M12-02）：`<userData>/crash-state.json` 原子记录启动与致命异常状态，10 分钟内连续 3 次异常启动自动进入安全模式，也支持 `--safe-mode` 或 `CAIRN_SAFE_MODE=1` 手动进入；安全模式下禁用 GPU 加速、MCP 自动连接、自动更新检查、记忆维护/提取与定时任务，顶部横幅提供诊断导出与退出重启入口。
+  Added safe mode and crash-loop protection (M12-02): `<userData>/crash-state.json` atomically tracks launches and fatal exits, automatically entering safe mode after 3 abnormal launches within 10 minutes (or manually via `--safe-mode` / `CAIRN_SAFE_MODE=1`). Safe mode disables GPU acceleration, MCP auto-connect, auto-update checks, memory maintenance/extraction, and scheduled tasks, with a top banner to export diagnostics or exit and restart.
+
 ## [0.2.2] - 2026-12-15
 
 ### Added

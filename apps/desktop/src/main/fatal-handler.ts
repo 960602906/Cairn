@@ -23,6 +23,7 @@ export interface FatalHandlerOptions {
   readonly isHeadless?: boolean
   readonly showErrorBox?: (title: string, content: string) => void
   readonly exit?: (code: number) => void
+  readonly onFatal?: () => void
   readonly logger?: Logger
 }
 
@@ -87,6 +88,12 @@ export function createFatalHandler(options: FatalHandlerOptions) {
       logger.error('fatal', { code: event.code, stage: event.stage, error: event.error })
     } catch {
       // 日志写入失败不能二次抛出阻塞兜底流程
+    }
+
+    try {
+      options.onFatal?.()
+    } catch {
+      // 崩溃计数落盘失败不阻塞兜底流程
     }
 
     if (!headless && options.showErrorBox) {

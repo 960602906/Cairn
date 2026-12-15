@@ -27,6 +27,8 @@ export interface AppPaths {
   readonly settings: string
   /** 窗口大小、位置、最大化与缩放级别（桌面手感）；与用户设置分开。 */
   readonly windowState: string
+  /** 崩溃循环与安全模式状态（M12-02）。 */
+  readonly crashState: string
   /** 默认项目目录；没有可用项目时创建并登记为项目。 */
   readonly defaultProject: string
   /** 加密保存的凭据（M1-03，ADR-0010）。 */
@@ -60,6 +62,7 @@ export function resolveAppPaths({ appData, dev, env = {} }: ResolveAppPathsOptio
     worktrees: join(root, 'worktrees'),
     settings: join(root, 'settings.json'),
     windowState: join(root, 'window-state.json'),
+    crashState: join(root, 'crash-state.json'),
     defaultProject: join(root, DEFAULT_PROJECT_DIRNAME),
     credentials: join(root, 'credentials.json'),
     updateBackups: join(root, 'backups'),
