@@ -308,7 +308,7 @@ describe('createDiagnosticsService update.json & safeMode redaction', () => {
         installable: false,
         signatureVerified: false,
         requiresRestart: false,
-        lastCheckedAt: '2026-12-15T00:00:00Z',
+        lastCheckedAt: 1_700_000_000_000,
         availableVersion: '0.3.0',
         disabledReason: 'update.not_packaged',
         blockedReason: 'update.busy',
