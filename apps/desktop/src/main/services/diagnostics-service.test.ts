@@ -308,6 +308,10 @@ describe('createDiagnosticsService update.json & safeMode redaction', () => {
         installable: false,
         signatureVerified: false,
         requiresRestart: false,
+        lastCheckedAt: '2026-12-15T00:00:00Z',
+        availableVersion: '0.3.0',
+        disabledReason: 'update.not_packaged',
+        blockedReason: 'update.busy',
         backupPath: `${fakeHome}/Library/Application Support/Cairn/backups/update-1`,
         error: {
           code: 'update.network',
@@ -335,5 +339,49 @@ describe('createDiagnosticsService update.json & safeMode redaction', () => {
     expect(updateJson).not.toContain(fakeKey)
     expect(JSON.parse(updateJson).phase).toBe('error')
     expect(JSON.parse(updateJson).error.code).toBe('update.network')
+
+    // Also cover minimal UpdateStatus (all optional fields undefined)
+    const minimalZip = join(dir, 'diag-min.zip')
+    const svcMin = createDiagnosticsService({
+      getAppInfo: () => APP_INFO,
+      getSettings: () =>
+        ({
+          locale: 'zh-CN',
+          theme: 'system',
+          permissionMode: 'ask',
+          shell: 'zsh',
+          providers: [],
+          mcpServers: [],
+          mcpAutoConnect: true,
+        }) as never,
+      getSandboxStatus: async () => ({ available: true }) as never,
+      listMcpServers: () => ({ servers: [] }),
+      storageStats: () => ({ sessionCount: 0, eventCount: 0, schemaVersion: 36, migrations: [] }),
+      logsDir: dir,
+      homeDir: fakeHome,
+      knownSecrets: () => [],
+      runtimeSnapshot: () => ({}),
+      platform: 'darwin',
+      arch: 'arm64',
+      osVersion: '15.0',
+      chromiumVersion: '134.0',
+      hardwareAcceleration: true,
+      getUpdateStatus: () => ({
+        phase: 'idle',
+        currentVersion: '0.2.2',
+        channel: 'beta',
+        enabled: true,
+        autoCheck: true,
+        installable: false,
+        signatureVerified: false,
+        requiresRestart: false,
+      }),
+      showSaveDialog: async () => minimalZip,
+      writeFile: (p, data) => writeFileSync(p, data),
+      revealPath: () => undefined,
+    })
+    await svcMin.exportDiagnostics({ includeLogs: false })
+    const minFiles = unzipSync(readFileSync(minimalZip))
+    expect(JSON.parse(strFromU8(minFiles['update.json']!)).phase).toBe('idle')
   })
 })
