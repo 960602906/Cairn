@@ -5,7 +5,7 @@
  * 编辑器负责基本信息、成员、协作模式、校验与发布。
  */
 import { Plus, UsersRound } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TeamEditor } from '../teams/TeamEditor.js'
 import { TeamsPage } from '../teams/TeamsPage.js'
@@ -13,7 +13,7 @@ import { useSessionStore } from '../store-context.js'
 import { Button } from '../ui/index.js'
 import { SettingsHeader } from './SettingsPage.js'
 
-export function TeamsSettings() {
+export function TeamsSettings({ switcher }: { readonly switcher?: ReactNode } = {}) {
   const { t } = useTranslation('settings')
   const { t: tt } = useTranslation('teams')
   const refreshAgents = useSessionStore((s) => s.refreshAgents)
@@ -47,6 +47,7 @@ export function TeamsSettings() {
             </Button>
           </div>
         </div>
+        {switcher}
         <TeamsPage onOpen={setOpen} />
       </>
     )

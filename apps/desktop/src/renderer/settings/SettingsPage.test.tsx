@@ -152,7 +152,6 @@ describe('SettingsPage', () => {
     expect(titles(groups[0]!)).toEqual(['通用与外观', '已归档的对话'])
     expect(titles(groups[1]!)).toEqual([
       'Agents',
-      '团队模板',
       '定时任务',
       '模型供应商',
       '技能',
@@ -163,11 +162,12 @@ describe('SettingsPage', () => {
     expect(titles(groups[3]!)).toEqual(['关于 Cairn'])
   })
 
-  it('opens the built-in teams section', async () => {
+  it('opens the built-in teams tab inside the agents section', async () => {
     setup()
     await openSettings()
     const nav = screen.getByRole('navigation', { name: '设置分类' })
-    await userEvent.click(within(nav).getByRole('button', { name: /^团队模板/ }))
+    await userEvent.click(within(nav).getByRole('button', { name: /^Agents/ }))
+    await userEvent.click(await screen.findByRole('tab', { name: '团队模板' }))
     expect(await screen.findByRole('heading', { name: '团队模板' })).toBeDefined()
   })
 
