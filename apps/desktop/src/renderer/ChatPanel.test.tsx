@@ -889,6 +889,11 @@ describe('ChatPanel', () => {
     const { open, emit } = setup({ history: HISTORY })
     await open()
     expect(screen.queryByRole('region', { name: '待批准的计划' })).toBeNull()
+    const floatStack = document.querySelector('[data-composer-float-stack]') as HTMLElement | null
+    const content = document.querySelector('[class*="max-w-[840px]"]') as HTMLElement | null
+    expect(floatStack?.className).not.toMatch(/\bpb-3\b/)
+    expect(content?.style.paddingBottom).toBe('16px')
+
     const base = HISTORY.length
     emit(ev(base + 1, 'plan.proposed', { planId: 'pl1', content: planContent }))
     const bar = await screen.findByRole('region', { name: '待批准的计划' })
@@ -896,12 +901,13 @@ describe('ChatPanel', () => {
     expect(within(bar).getByRole('button', { name: '批准执行' })).toBeTruthy()
     expect(within(bar).getByRole('button', { name: '取消' })).toBeTruthy()
     // 浮动面板与输入框高度由 ResizeObserver 写入 paddingBottom，消息末尾不被盖住。
-    const content = document.querySelector('[class*="max-w-[840px]"]') as HTMLElement | null
+    expect(floatStack?.className).toMatch(/\bpb-3\b/)
     expect(content?.style.paddingBottom).toMatch(/px$/)
 
     emit(ev(base + 2, 'plan.rejected', { planId: 'pl1' }))
     await waitFor(() => expect(screen.queryByRole('region', { name: '待批准的计划' })).toBeNull())
-    expect(content?.style.paddingBottom).toMatch(/px$/)
+    expect(floatStack?.className).not.toMatch(/\bpb-3\b/)
+    expect(content?.style.paddingBottom).toBe('16px')
   })
 
   it('shows an ad-hoc task list in the chat column, not above the composer (ADR-0038)', async () => {

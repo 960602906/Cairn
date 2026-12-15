@@ -61,10 +61,12 @@ import {
 import { TopBar } from './layout/TopBar.js'
 import { WorkspaceGitBar } from './WorkspaceGitBar.js'
 import { ChangeCounts } from './DiffCard.js'
-import { IconButton } from './ui/index.js'
+import { IconButton, cn } from './ui/index.js'
 
 /** 工作台从浮层切到常驻列的宽度；1280/1366 下仍保持浮层，避免把正文挤到 600px 以下。 */
 const PANEL_DOCK_QUERY = '(min-width: 1440px)'
+/** 无浮层时消息列底部与输入区之间的基础呼吸间距（px）。 */
+const BASE_COMPOSER_PAD = 16
 
 export function ChatPanel({
   initialChangeSetId,
@@ -143,7 +145,9 @@ export function ChatPanel({
    * 再叠上绝对定位的提问/计划/记忆浮层高度，避免末行被浮层挡住。
    */
   const floatStack = useRef<HTMLDivElement>(null)
-  const [composerPad, setComposerPad] = useState(32)
+  const [composerPad, setComposerPad] = useState(BASE_COMPOSER_PAD)
+  const hasFloatingOverlays =
+    pendingQuestions > 0 || pendingMemories > 0 || pendingPlan !== undefined
   const { isPinned, scrollToBottom } = useStickToBottom(scroller, content, sessionId ?? '')
   const run = view ? rootRun(view) : undefined
 
@@ -151,7 +155,7 @@ export function ChatPanel({
     const el = floatStack.current
     if (!el) return
     const sync = () => {
-      const next = 32 + Math.ceil(el.getBoundingClientRect().height)
+      const next = BASE_COMPOSER_PAD + Math.ceil(el.getBoundingClientRect().height)
       setComposerPad((current) => (current === next ? current : next))
     }
     sync()
@@ -615,7 +619,10 @@ export function ChatPanel({
               <div
                 ref={floatStack}
                 data-composer-float-stack=""
-                className="pointer-events-none absolute inset-x-5 bottom-full z-20 pb-3 min-[1200px]:inset-x-8"
+                className={cn(
+                  'pointer-events-none absolute inset-x-5 bottom-full z-20 min-[1200px]:inset-x-8',
+                  hasFloatingOverlays && 'pb-3',
+                )}
               >
                 <div className="pointer-events-auto flex max-h-[min(60vh,560px)] flex-col gap-2 overflow-y-auto">
                   <PlanActions plan={pendingPlan} />
