@@ -240,7 +240,7 @@ export function ScheduledTaskDialog({
       spec,
       permissionMode,
       enabled,
-      worktree,
+      ...(worktree ? { worktree: true } : task?.worktree ? { worktree: false } : {}),
       ...resolveAgent(),
       ...resolveModel(),
     }
