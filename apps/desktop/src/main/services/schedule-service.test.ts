@@ -1190,6 +1190,23 @@ describe('createScheduleService', () => {
     expect(res).toEqual({})
     const listed = h.service.list().find((t) => t.taskId === created.taskId)
     expect(listed?.lastStatus).toBe('error')
+
+    // createIsolated 抛出异常且任务带 model 时也记录 error
+    const withModel = h.service.create({
+      title: '带模型隔离失败',
+      projectPath: '/work/demo',
+      prompt: '检查',
+      permissionMode: 'read-only',
+      model: { providerId: 'deepseek', modelId: 'deepseek-chat' },
+      spec: { kind: 'cron', expression: '0 9 * * *' },
+      enabled: false,
+      worktree: true,
+    })
+    ;(h.sessions as { createIsolated?: () => Promise<never> }).createIsolated = async () => {
+      throw new Error('git worktree failed')
+    }
+    expect(await h.service.runNow(withModel.taskId)).toEqual({})
+    expect(h.service.list().find((t) => t.taskId === withModel.taskId)?.lastStatus).toBe('error')
   })
 
   it('worktree 任务支持定时器触发并遵守全局并发上限', async () => {
