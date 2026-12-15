@@ -17,6 +17,7 @@ describe('resolveAppPaths', () => {
       worktrees: join(root, 'worktrees'),
       settings: join(root, 'settings.json'),
       windowState: join(root, 'window-state.json'),
+      crashState: join(root, 'crash-state.json'),
       defaultProject: join(root, 'default-project'),
       credentials: join(root, 'credentials.json'),
       updateBackups: join(root, 'backups'),
