@@ -23,6 +23,8 @@ export function chatRequests<T extends { readonly messages: unknown }>(
   requests: readonly T[],
 ): T[] {
   return requests.filter((request) => {
+    // 模型目录等探测请求没有 messages，不是对话请求。
+    if (!Array.isArray(request.messages)) return false
     const text = JSON.stringify(request.messages)
     return AUXILIARY_PROMPTS.every((phrase) => !text.includes(phrase))
   })

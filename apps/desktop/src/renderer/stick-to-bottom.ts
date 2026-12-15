@@ -51,6 +51,7 @@ export function useStickToBottom(
   key: string,
 ): StickToBottomResult {
   const pinned = useRef(true)
+  const markAdjustingRef = useRef<() => void>(() => undefined)
   const [isPinned, setIsPinned] = useState(true)
 
   const updatePinned = useCallback((next: boolean) => {
@@ -63,6 +64,9 @@ export function useStickToBottom(
       const el = scroller.current
       if (!el) return
       updatePinned(true)
+      // 新消息可能紧跟着提交；把这一次滚动同样视为布局调整，避免内容变高后的滚动事件
+      // 把刚恢复的贴底又解除掉。
+      markAdjustingRef.current()
       if (smooth && typeof el.scrollTo === 'function') {
         el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
       } else {
@@ -102,6 +106,7 @@ export function useStickToBottom(
         })
       })
     }
+    markAdjustingRef.current = markAdjusting
     const step = () => {
       // 能滚到的最远处是内容高度减去可视高度；直接拿 scrollHeight 算差值会一步冲过头
       const target = el.scrollHeight - el.clientHeight
@@ -180,6 +185,7 @@ export function useStickToBottom(
 
     return () => {
       stopFollowing()
+      markAdjustingRef.current = () => undefined
       if (adjustingFrame !== 0) cancelAnimationFrame(adjustingFrame)
       el.removeEventListener('scroll', onScroll)
       el.removeEventListener('wheel', onWheel)

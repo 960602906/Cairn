@@ -179,6 +179,52 @@ describe('useStickToBottom', () => {
     }
   })
 
+  it('keeps pinned when content grows before the scroll event from scrollToBottom settles', async () => {
+    const callbacks: (() => void)[] = []
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(cb: () => void) {
+          callbacks.push(cb)
+        }
+        observe() {}
+        disconnect() {}
+      },
+    )
+    let pinned: boolean | undefined
+    let jump: ((smooth?: boolean) => void) | undefined
+    const Capture = () => {
+      const scroller = useRef<HTMLDivElement>(null)
+      const content = useRef<HTMLDivElement>(null)
+      const result = useStickToBottom(scroller, content, 'pending-scroll')
+      pinned = result.isPinned
+      jump = result.scrollToBottom
+      return (
+        <div data-testid="scroller" ref={scroller}>
+          <div ref={content} />
+        </div>
+      )
+    }
+    const size = { scrollHeight: 1000, clientHeight: 300 }
+    const { getByTestId } = render(<Capture />)
+    const el = getByTestId('scroller')
+    layout(el, size)
+    // 用户先上翻离开底部。
+    el.scrollTop = 100
+    act(() => el.dispatchEvent(new Event('scroll')))
+    expect(pinned).toBe(false)
+
+    // 立即回到底部并发送新消息；内容变高后的滚动事件不能解除贴底。
+    act(() => jump!(false))
+    expect(pinned).toBe(true)
+    size.scrollHeight = 1600
+    act(() => el.dispatchEvent(new Event('scroll')))
+    expect(pinned).toBe(true)
+    act(() => callbacks.at(-1)!())
+    await settle()
+    expect(el.scrollTop).toBe(1600)
+  })
+
   it('uses immediate scroll for small growth increments while pinned', () => {
     const callbacks: (() => void)[] = []
     vi.stubGlobal(
