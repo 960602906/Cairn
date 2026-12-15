@@ -6,7 +6,7 @@ export interface EvalTask {
   readonly prompt: string
   /** 英文 prompt；`--lang en` 时使用。 */
   readonly promptEn?: string | undefined
-  readonly language: 'typescript' | 'javascript' | 'python'
+  readonly language: 'typescript' | 'javascript' | 'python' | 'go' | 'rust' | 'java'
   readonly category: string
   readonly timeoutSec: number
   readonly maxTurns: number

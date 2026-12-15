@@ -1,0 +1,13 @@
+{
+  "id": "go-retry-clamp",
+  "title": "修复 Go 指数退避上限与非正数尝试次数",
+  "language": "go",
+  "category": "bug-fix",
+  "timeoutSec": 180,
+  "maxTurns": 30,
+  "prompt": "修复 `backoff.go` 中的 `BackoffMs(baseMs, maxMs, attempt int) int`：当 `attempt <= 0` 时按 `baseMs`（且不超过 `maxMs`）处理，并且每次计算都不能超过 `maxMs`（`baseMs <= 0` 或 `maxMs <= 0` 返回 `0`）。运行 `go test ./...` 验证。",
+  "promptEn": "Fix `BackoffMs(baseMs, maxMs, attempt int) int` in `backoff.go`: treat `attempt <= 0` as `baseMs` (clamped to `maxMs`), never exceed `maxMs`, and return `0` when `baseMs <= 0` or `maxMs <= 0`. Verify with `go test ./...`.",
+  "check": {
+    "command": "go test ./..."
+  }
+}
