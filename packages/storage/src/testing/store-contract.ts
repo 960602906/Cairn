@@ -2592,6 +2592,10 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
         expect(created).toMatchObject({ taskId: 't1', enabled: true, runCount: 0 })
         expect(storage.scheduledTasks.get('t1')).toEqual(created)
         expect(storage.scheduledTasks.list().map((item) => item.taskId)).toEqual(['t1'])
+
+        const isolated = storage.scheduledTasks.create(task('t2', { worktree: true }))
+        expect(isolated.worktree).toBe(true)
+        expect(storage.scheduledTasks.update('t2', { worktree: false }).worktree).toBeUndefined()
       })
 
       it('orders nextDue by next_run_at and ignores disabled tasks', () => {
