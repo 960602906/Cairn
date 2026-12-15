@@ -15,6 +15,7 @@ import type {
   SafeModeStatus,
   SandboxStatus,
   Settings,
+  UpdateStatus,
 } from '@cairn/protocol'
 
 const LOG_TAIL_BYTES = 2 * 1024 * 1024
@@ -60,6 +61,7 @@ export interface DiagnosticsServiceOptions {
   readonly chromiumVersion: string
   readonly hardwareAcceleration: boolean
   readonly safeMode?: () => SafeModeStatus
+  readonly getUpdateStatus?: () => UpdateStatus
   readonly crashDumps?: () => readonly DiagnosticsCrashDump[]
   readonly showSaveDialog: (defaultName: string) => Promise<string | undefined>
   readonly writeFile: (path: string, data: Uint8Array) => void
@@ -198,6 +200,23 @@ export function createDiagnosticsService(options: DiagnosticsServiceOptions): Di
     })),
   })
 
+  const updateJson = (status: UpdateStatus) => ({
+    currentVersion: status.currentVersion,
+    channel: status.channel,
+    phase: status.phase,
+    enabled: status.enabled,
+    autoCheck: status.autoCheck,
+    installable: status.installable,
+    signatureVerified: status.signatureVerified,
+    requiresRestart: status.requiresRestart,
+    ...(status.lastCheckedAt === undefined ? {} : { lastCheckedAt: status.lastCheckedAt }),
+    ...(status.availableVersion === undefined ? {} : { availableVersion: status.availableVersion }),
+    ...(status.disabledReason === undefined ? {} : { disabledReason: status.disabledReason }),
+    ...(status.blockedReason === undefined ? {} : { blockedReason: status.blockedReason }),
+    ...(status.backupPath === undefined ? {} : { backupPath: status.backupPath }),
+    ...(status.error === undefined ? {} : { error: status.error }),
+  })
+
   return {
     async exportDiagnostics(params) {
       const info = options.getAppInfo()
@@ -208,6 +227,9 @@ export function createDiagnosticsService(options: DiagnosticsServiceOptions): Di
         'mcp.json': json(mcpJson()),
         'runtime.json': json(options.runtimeSnapshot()),
         'storage.json': json(options.storageStats()),
+        ...(options.getUpdateStatus
+          ? { 'update.json': json(updateJson(options.getUpdateStatus())) }
+          : {}),
       }
       if (params.includeLogs !== false) {
         for (const [name, file] of [

@@ -627,6 +627,7 @@ const diagnostics = createAppDiagnostics({
   hardwareAcceleration:
     app.isHardwareAccelerationEnabled() && settings.get().hardwareAcceleration !== false,
   safeMode: () => safeMode.status(),
+  getUpdateStatus: () => updates.status(),
 })
 
 const gateway = createStartupGateway({
