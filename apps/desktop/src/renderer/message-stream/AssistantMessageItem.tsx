@@ -1,6 +1,6 @@
 /** 助手消息、思考过程、活动组、流式消息与轮次分隔线组件。 */
 import { Check, CirclePause, Copy } from 'lucide-react'
-import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, memo, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   salvageStructuredEnvelope,
@@ -58,7 +58,7 @@ import {
   type TurnActivityStep,
   type TurnFooter,
 } from './model.js'
-import { Reasoning, ThinkingBody } from './thinking-region.js'
+import { Reasoning } from './thinking-region.js'
 import { RegenerateButton } from './UserMessageItem.js'
 
 export { Reasoning, ThinkingBody } from './thinking-region.js'
@@ -174,8 +174,6 @@ interface TurnActivityGroupProps {
   readonly awaiting: ReadonlySet<string>
   readonly liveReasoning?: string | undefined
   readonly thinkingPlaceholder?: boolean | undefined
-  readonly resolvePaths?:
-    ((paths: readonly string[]) => Promise<ReadonlyMap<string, string>>) | undefined
   readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
   readonly onOpenRun?: ((runId: string) => void) | undefined
   /** 主对话流用紧凑委派卡代替 `delegate` 工具行；子 Agent 面板仍显示完整工具时间线。 */
@@ -185,36 +183,8 @@ interface TurnActivityGroupProps {
   readonly mountCollapsed?: boolean | undefined
 }
 
-/** 上一步只有叙述、下一步工具仍在跑时，轮次进行中应保持思考区展开。 */
-function planningNarrationBeforeActiveTools(
-  steps: readonly TurnActivityStep[],
-  view: SessionView,
-): boolean {
-  for (let i = 0; i < steps.length - 1; i++) {
-    const step = steps[i]!
-    const narrates = (step.text?.trim() ?? '') !== '' || (step.reasoning?.trim() ?? '') !== ''
-    if (!narrates || (step.toolCalls?.length ?? 0) > 0) continue
-    const next = steps[i + 1]
-    const nextCalls = next?.toolCalls ?? []
-    if (next === undefined || nextCalls.length === 0) continue
-    if (
-      nextCalls.some((call) => {
-        const status = view.tools[call.id]?.status
-        return status === 'requested' || status === 'running'
-      })
-    ) {
-      return true
-    }
-  }
-  return false
-}
-
 function stepHasFoldedActivity(step: TurnActivityStep): boolean {
-  return (
-    (step.toolCalls?.length ?? 0) > 0 ||
-    (step.text?.trim() ?? '') !== '' ||
-    (step.reasoning?.trim() ?? '') !== ''
-  )
+  return (step.toolCalls?.length ?? 0) > 0 || (step.reasoning?.trim() ?? '') !== ''
 }
 
 function stripHandoffToolCalls(
@@ -238,7 +208,6 @@ export const TurnActivityGroup = memo(function TurnActivityGroup({
   awaiting,
   liveReasoning,
   thinkingPlaceholder = false,
-  resolvePaths,
   onOpenFile,
   onOpenRun,
   compactDelegation = false,
@@ -267,36 +236,15 @@ export const TurnActivityGroup = memo(function TurnActivityGroup({
 
   const mergedThinkingText = useMemo(
     () =>
-      [
-        ...foldedSteps.flatMap((step) => [step.reasoning ?? '', step.text ?? '']),
-        liveReasoning ?? '',
-      ]
+      [...foldedSteps.flatMap((step) => [step.reasoning ?? '']), liveReasoning ?? '']
         .map((part) => part.trim())
         .filter((part) => part !== '')
         .join('\n\n'),
     [foldedSteps, liveReasoning],
   )
 
-  const userToggled = useRef(false)
-  const hadLiveThinking = useRef(false)
-  useEffect(() => {
-    if (!isRunning) hadLiveThinking.current = false
-  }, [isRunning])
-  useEffect(() => {
-    if ((liveReasoning?.trim() ?? '') !== '') hadLiveThinking.current = true
-  }, [liveReasoning])
-  const narrationBeforeTools = planningNarrationBeforeActiveTools(foldedSteps, view)
-  /** 进行中的思考流结束后，工具执行阶段仍保持展开，直到本轮结束。 */
-  const expandedWhileActive =
-    isRunning &&
-    ((liveReasoning?.trim() ?? '') !== '' ||
-      (hadLiveThinking.current && mergedThinkingText !== '') ||
-      narrationBeforeTools)
-  const [open, setOpen] = useState(expandedWhileActive)
-  useEffect(() => {
-    if (userToggled.current) return
-    setOpen(expandedWhileActive)
-  }, [expandedWhileActive])
+  // 思考与活动组一律默认折叠，状态变化也不自动展开；只有用户点过组头才展开。
+  const [open, setOpen] = useState(false)
   const showFoldedActivity =
     foldedSteps.some(stepHasFoldedActivity) ||
     (liveReasoning !== undefined && liveReasoning.trim() !== '') ||
@@ -319,7 +267,6 @@ export const TurnActivityGroup = memo(function TurnActivityGroup({
       <Reasoning
         text={mergedThinkingText}
         mountCollapsed={mountCollapsed}
-        expandedWhileActive={isRunning}
         streaming={reasoningStreaming}
       />
     )
@@ -330,16 +277,7 @@ export const TurnActivityGroup = memo(function TurnActivityGroup({
       {foldedSteps.map((step) => (
         <Fragment key={step.key}>
           {step.reasoning !== undefined && step.reasoning.trim() !== '' && (
-            <Reasoning
-              text={step.reasoning}
-              mountCollapsed={mountCollapsed}
-              expandedWhileActive={isRunning}
-            />
-          )}
-          {step.text !== undefined && step.text.trim() !== '' && (
-            <ThinkingBody>
-              <Markdown text={step.text} resolvePaths={resolvePaths} onOpenFile={onOpenFile} />
-            </ThinkingBody>
+            <Reasoning text={step.reasoning} mountCollapsed={mountCollapsed} />
           )}
           {step.toolCalls && step.toolCalls.length > 0 && (
             <ToolTimeline>
@@ -365,7 +303,6 @@ export const TurnActivityGroup = memo(function TurnActivityGroup({
         <Reasoning
           text={liveReasoning}
           mountCollapsed={mountCollapsed}
-          expandedWhileActive={isRunning}
           streaming={reasoningStreaming}
         />
       )}
@@ -402,14 +339,7 @@ export const TurnActivityGroup = memo(function TurnActivityGroup({
         )
       })}
       {showFoldedActivity ? (
-        <Collapsible
-          open={open}
-          onOpenChange={(next) => {
-            userToggled.current = true
-            setOpen(next)
-          }}
-          className="my-2 max-w-full"
-        >
+        <Collapsible open={open} onOpenChange={setOpen} className="my-2 max-w-full">
           <CollapsibleTrigger data-activity-group className={ACTIVITY_TRIGGER_CLASS}>
             <ActivityGroupHeaderContent
               headline={headline}

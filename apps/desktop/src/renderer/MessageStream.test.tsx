@@ -551,7 +551,7 @@ describe('MessageStream 渲染', () => {
         .getAllByRole('button', { name: /思考/ })
         .some((node) => node.textContent?.includes('想一想')),
     ).toBe(true)
-    expect(screen.getByText('正在思考')).toBeTruthy()
+    expect(screen.getAllByText('正在思考').length).toBeGreaterThan(0)
     await userEvent.click(screen.getByRole('button', { name: /较早的对话已压缩/ }))
     expect(screen.getByText('压缩摘要')).toBeTruthy()
     expect(screen.getAllByText(/分钟/).length).toBeGreaterThan(0)
@@ -2088,7 +2088,7 @@ describe('MessageStream 非活动会话（sessionId / onContinue）', () => {
     expect(activityButton.getAttribute('aria-expanded')).toBe('false')
   })
 
-  it('folds mid-turn assistant prose into the activity group and shows it when expanded', async () => {
+  it('shows mid-turn assistant prose outside the collapsed activity group', async () => {
     const view = {
       sessionId: 's1',
       lastSeq: 10,
@@ -2196,11 +2196,12 @@ describe('MessageStream 非活动会话（sessionId / onContinue）', () => {
 
     const midTurn = screen.getByText('中途说明：先看配置')
     const finalReply = screen.getByText('全部完成')
-    expect(midTurn.closest('[aria-hidden="true"]')).toBeTruthy()
+    expect(midTurn.closest('[aria-hidden="true"]')).toBeFalsy()
     expect(finalReply.closest('[aria-hidden="true"]')).toBeFalsy()
     const activityButton = screen.getByRole('button', { name: /运行 pnpm test/ })
+    expect(activityButton.getAttribute('aria-expanded')).toBe('false')
     await userEvent.click(activityButton)
-    expect(midTurn.closest('[aria-hidden="true"]')).toBeFalsy()
+    expect(activityButton.getAttribute('aria-expanded')).toBe('true')
   })
 })
 
@@ -2317,7 +2318,7 @@ describe('MessageStream 多步骤归组的细节', () => {
     delegations: [],
   } as unknown as SessionView
 
-  it('展开归组卡片时显示步骤正文与工具，并带出计划、委派、恢复和轮次操作', async () => {
+  it('展开归组卡片时显示思考与工具，并带出计划、委派、恢复和轮次操作', async () => {
     const stream = {
       ...base,
       checkpoints: [
@@ -2371,13 +2372,15 @@ describe('MessageStream 多步骤归组的细节', () => {
     expect(screen.getByText('较早的工具输出已省略，以腾出上下文。')).toBeTruthy()
     expect(screen.getByText('智能体')).toBeTruthy()
 
+    expect(screen.getByText('补充说明')).toBeTruthy()
+    const readActivity = screen.getByRole('button', { name: /读取 a\.ts/ })
+    await userEvent.click(readActivity)
+    expect(screen.getAllByText('想一想').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('a.ts').length).toBeGreaterThan(0)
     const activity = screen.getByRole('button', { name: /查看目录 src/ })
     expect(activity.getAttribute('aria-expanded')).toBe('false')
     await userEvent.click(activity)
     expect(activity.getAttribute('aria-expanded')).toBe('true')
-    expect(screen.getAllByText('想一想').length).toBeGreaterThan(0)
-    expect(screen.getByText('补充说明')).toBeTruthy()
-    expect(screen.getAllByText('a.ts').length).toBeGreaterThan(0)
     expect(screen.getByText('pnpm test')).toBeTruthy()
     expect(screen.getByText('已停止 — 回复未完成')).toBeTruthy()
     expect(screen.getByText('计划')).toBeTruthy()
@@ -2458,11 +2461,9 @@ describe('MessageStream 多步骤归组的细节', () => {
       runOrder: ['r1'],
     } as unknown as SessionView
     renderStream(stream)
-    const groups = screen
-      .getAllByRole('button')
-      .filter((node) => node.hasAttribute('data-activity-group'))
-    expect(groups).toHaveLength(1)
-    expect(groups[0]!.querySelector('.animate-shimmer')).toBeTruthy()
+    const latest = screen.getByRole('button', { name: /查看目录 src/ })
+    expect(latest.getAttribute('data-activity-group')).not.toBeNull()
+    expect(latest.querySelector('.animate-shimmer')).toBeTruthy()
   })
 
   it('组里有没跑完的工具时活动组会闪', () => {
@@ -2471,7 +2472,7 @@ describe('MessageStream 多步骤归组的细节', () => {
       tools: { ...base.tools, tc1: { ...base.tools.tc1!, status: 'running' } },
     } as unknown as SessionView
     renderStream(stream)
-    const activity = screen.getByRole('button', { name: /查看目录 src/ })
+    const activity = screen.getByRole('button', { name: /读取 a\.ts/ })
     expect(activity.querySelector('.animate-shimmer')).toBeTruthy()
   })
 

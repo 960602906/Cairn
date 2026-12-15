@@ -594,7 +594,6 @@ export function MessageStream({
           turnCount={turns.size}
           onOpenPlan={openPlan}
           onOpenChanges={openChanges}
-          resolvePaths={resolvePaths}
           onOpenFile={openFile}
           onOpenStructuredDetail={openStructuredDetail}
           onOpenRun={openRun}

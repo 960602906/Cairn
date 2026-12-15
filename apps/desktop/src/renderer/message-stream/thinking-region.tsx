@@ -1,6 +1,6 @@
 /** 思考区展示：折叠头与正文样式（无背景）。 */
 import { ChevronRight, Lightbulb } from 'lucide-react'
-import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
+import { memo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger, cn } from '../ui/index.js'
 
@@ -25,33 +25,22 @@ export function ThinkingBody({
   )
 }
 
-/** 思考过程：收起时显示可换行的摘要，点开看全文；仅含空白时不渲染空折叠框。 */
+/** 思考过程：默认折叠，收起时显示可换行的摘要，点开看全文；仅含空白时不渲染空折叠框。 */
 export const Reasoning = memo(function Reasoning({
   text,
   mountCollapsed = false,
-  expandedWhileActive = false,
   streaming = false,
 }: {
   readonly text: string
   readonly mountCollapsed?: boolean | undefined
-  /** 轮次进行中自动展开；结束后收起，除非用户已手动切换。 */
-  readonly expandedWhileActive?: boolean | undefined
   readonly streaming?: boolean | undefined
 }) {
   const { t } = useTranslation('session')
-  const userToggled = useRef(false)
-  const [open, setOpen] = useState(expandedWhileActive)
-  useEffect(() => {
-    if (userToggled.current) return
-    setOpen(expandedWhileActive)
-  }, [expandedWhileActive])
+  const [open, setOpen] = useState(false)
   const body = text.trim()
   const summary = body.replace(/\s+/g, ' ')
   if (summary === '') return null
-  const onOpenChange = (next: boolean) => {
-    userToggled.current = true
-    setOpen(next)
-  }
+  const onOpenChange = (next: boolean) => setOpen(next)
   return (
     <Collapsible open={open} onOpenChange={onOpenChange} className="max-w-full">
       <CollapsibleTrigger

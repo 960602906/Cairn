@@ -78,6 +78,17 @@ describe('groupSessions', () => {
       ['web', ['b']],
     ])
   })
+
+  it('orders project groups by their latest session even when an older session is pinned first', () => {
+    const recent = { ...summary('recent', '最近', 'idle', '/work/new'), updatedAt: 100 }
+    const oldPinned = { ...summary('pinned', '旧置顶', 'idle', '/work/old', true), updatedAt: 1 }
+    const oldOther = summary('other', '旧', 'idle', '/work/old')
+    const groups = groupSessions([oldPinned, recent, oldOther], [])
+    expect(groups.map((g) => [g.name, g.sessions.map((s) => s.sessionId)])).toEqual([
+      ['new', ['recent']],
+      ['old', ['pinned', 'other']],
+    ])
+  })
 })
 
 describe('SessionList', () => {
