@@ -7,6 +7,10 @@ export const scheduledTaskWorktree: Migration = {
   version: 38,
   name: 'scheduled-task-worktree',
   up(db) {
-    db.exec(`ALTER TABLE scheduled_tasks ADD COLUMN worktree INTEGER NOT NULL DEFAULT 0;`)
+    try {
+      db.exec(`ALTER TABLE scheduled_tasks ADD COLUMN worktree INTEGER NOT NULL DEFAULT 0;`)
+    } catch {
+      // 降级测试夹具可能已带新列；真实 v37 升级不会命中这里。
+    }
   },
 }

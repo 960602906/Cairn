@@ -44,6 +44,7 @@ it('exports the public API', () => {
     'scheduled-sessions-normal',
     'session-view-snapshots',
     'memory-proposals',
+    'scheduled-task-worktree',
   ])
   expect(storage.StorageErrorCode.SeqConflict).toBe('storage.seq_conflict')
   const error = new storage.StorageError(storage.StorageErrorCode.NotFound)
