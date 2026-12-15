@@ -16,7 +16,6 @@ import {
   dialog,
   Notification,
   powerMonitor,
-  protocol,
   safeStorage,
   session,
   shell,
@@ -762,41 +761,9 @@ const { startSmoke } = createStartupSmoke({
   skills,
 })
 
-const SANDBOX_CSP =
-  "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; font-src data:;"
-
-const SANDBOX_HOST_HTML = `<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8" />
-<meta http-equiv="Content-Security-Policy" content="${SANDBOX_CSP}" />
-</head>
-<body>
-<script>
-  window.addEventListener('message', (event) => {
-    if (event.source !== window.parent) return;
-    const data = event.data;
-    if (!data || data.type !== 'cairn-sandbox-render' || typeof data.html !== 'string') return;
-    document.open();
-    document.write(data.html);
-    document.close();
-  });
-  window.parent.postMessage({ type: 'cairn-sandbox-ready' }, '*');
-</script>
-</body>
-</html>`
-
 void app.whenReady().then(() => {
   mark('when_ready')
   restrictPermissions(session.defaultSession)
-  protocol.handle('cairn-sandbox', () => {
-    return new Response(SANDBOX_HOST_HTML, {
-      headers: {
-        'content-type': 'text/html; charset=utf-8',
-        'content-security-policy': SANDBOX_CSP,
-      },
-    })
-  })
   installAppMenu(settings.get().locale, () => gateway.requestDiagnosticsExport())
   followThemeSetting(() => settings.get().theme)
   registerWindowControls()

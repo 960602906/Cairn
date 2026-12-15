@@ -11,6 +11,7 @@ import { appUserModelId } from './app-identity.js'
 import { configureElectronRuntime, readHardwareAcceleration } from './electron-runtime.js'
 import { createFatalHandler, installGlobalErrorHandlers } from './fatal-handler.js'
 import { ensureLoginShellPath } from './login-shell-path.js'
+import { registerSandboxProtocol } from './sandbox-protocol.js'
 import { initSafeMode, setActiveSafeMode } from './safe-mode.js'
 import { configureStartupTrace, mark, shouldTraceStartup } from './startup-trace.js'
 
@@ -50,6 +51,8 @@ protocol.registerSchemesAsPrivileged([
     privileges: { standard: true, secure: true, supportFetchAPI: false },
   },
 ])
+
+void app.whenReady().then(registerSandboxProtocol)
 
 // 单实例锁按 userData 区分：开发版与安装版、以及不同 CAIRN_USER_DATA_DIR 互不干扰。
 app.setPath('userData', paths.root)
