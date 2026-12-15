@@ -479,29 +479,28 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
             onError,
           })
         : NO_CHECKPOINTS
-    const { runtime, model } = await options.createRuntime(
-      init.model,
-      init.credential,
-      init.modelConfig,
-    )
     const registry = createToolRegistry()
-    const toolEnvironment =
-      (init.artifactsDir !== undefined
-        ? await options.registerTools?.(
-            registry,
-            init.workspacePath,
-            init.shell ?? 'auto',
-            effectiveSandbox ? rootSandbox?.config : undefined,
-            init.artifactsDir,
-          )
-        : effectiveSandbox
-          ? await options.registerTools?.(
+    const [{ runtime, model }, toolEnvironment] = await Promise.all([
+      options.createRuntime(init.model, init.credential, init.modelConfig),
+      Promise.resolve(
+        init.artifactsDir !== undefined
+          ? options.registerTools?.(
               registry,
               init.workspacePath,
               init.shell ?? 'auto',
-              rootSandbox?.config,
+              effectiveSandbox ? rootSandbox?.config : undefined,
+              init.artifactsDir,
             )
-          : await options.registerTools?.(registry, init.workspacePath, init.shell ?? 'auto')) ?? {}
+          : effectiveSandbox
+            ? options.registerTools?.(
+                registry,
+                init.workspacePath,
+                init.shell ?? 'auto',
+                rootSandbox?.config,
+              )
+            : options.registerTools?.(registry, init.workspacePath, init.shell ?? 'auto'),
+      ).then((env) => env ?? {}),
+    ])
     const hasBuiltinTools = registry.list().length > 0
     /** Agent 定义（M3-11）：决定这一份运行的指令、工具选择与上下文策略。 */
     agentDefinition = init.agentDefinition

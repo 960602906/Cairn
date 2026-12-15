@@ -394,7 +394,7 @@ const scheduleRef: {
 const scheduleChatRef: { api?: ScheduleService } = {}
 /** 宿主里的 Agent 管理工具完成后通知界面刷新；网关在宿主之后创建。 */
 const agentsChangedRef: { notify?: () => void } = {}
-const supervisor = createStartupSupervisor({
+const { supervisor, warmHost, disposeHost } = createStartupSupervisor({
   agents,
   agentsChangedRef,
   approvals,
@@ -738,6 +738,7 @@ app.on('before-quit', (event) => {
   schedule.stop()
   updates.stop()
   void mcp.close()
+  disposeHost()
   safeMode.markCleanExit()
   const timeout = new Promise<void>((resolve) => setTimeout(resolve, SHUTDOWN_TIMEOUT_MS))
   void Promise.race([
@@ -780,6 +781,8 @@ void app.whenReady().then(() => {
     if (isTracing()) logRuntimeSnapshot('window_shown')
     // 清扫只和首屏抢磁盘，不参与首屏；窗口显示后再做。
     setTimeout(() => void workspaces.sweep().catch(reportError), 0)
+    // 首屏展示后再预热 1 个空置 agent-host，避免与窗口首帧竞争，同时消除首次发消息的冷启动。
+    setTimeout(() => warmHost(), 200)
   })
   completeStartup({
     createWindow,

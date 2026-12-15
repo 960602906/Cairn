@@ -18,7 +18,7 @@ import { nodeLogFileSystem } from '../shared/log-file-system.js'
 import { createBuiltinTools } from './builtin-tools.js'
 import { HOST_TRACE_ENV, traceHistory } from './history-trace.js'
 import { createAgentHost } from './host.js'
-import { selectHostRuntime } from './runtime-select.js'
+import { preloadPiRuntime, selectHostRuntime } from './runtime-select.js'
 
 const traceFile = process.env[HOST_TRACE_ENV]
 const createHostRuntime = selectHostRuntime(process.env)
@@ -61,9 +61,9 @@ process.parentPort.on('message', (event) => {
   port.start()
   createAgentHost({
     channel: portChannel(port),
-    createRuntime: (model, credential, modelConfig) => {
+    createRuntime: async (model, credential, modelConfig) => {
       if (credential) secrets.push(credential.apiKey)
-      const host = createHostRuntime(model, credential, modelConfig)
+      const host = await createHostRuntime(model, credential, modelConfig)
       if (!traceFile) return host
       const write = (line: string) => appendFileSync(traceFile, `${line}\n`)
       return { ...host, runtime: traceHistory(host.runtime, write) }
@@ -76,4 +76,6 @@ process.parentPort.on('message', (event) => {
     onError: reportError,
     ...(hostLog ? { log: hostLog } : {}),
   })
+  // 端口握手消息发出后再异步预热 pi 运行时，让热备进程在等待 host.init 期间完成模块解析。
+  setTimeout(() => void preloadPiRuntime().catch(() => undefined), 0)
 })

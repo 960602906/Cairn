@@ -46,6 +46,72 @@ export interface UtilityHostSpawnerOptions {
   readonly env?: Record<string, string>
 }
 
+export interface PrewarmedHostSpawner {
+  readonly spawn: SpawnHost
+  /** 在后台预热一个空置宿主进程，已有热备或已释放时无操作。 */
+  warm(): void
+  /** 退出时杀掉尚未领用的热备进程并停止后续预热。 */
+  dispose(): void
+}
+
+export interface PrewarmedHostSpawnerOptions {
+  /** 热备进程被领用后补充下一个热备的延迟（毫秒），默认 200ms，避免与当前会话启动争抢资源。 */
+  readonly replenishDelayMs?: number
+}
+
+/**
+ * 为 `SpawnHost` 维护一个后台热备进程，把 `utilityProcess.fork` 与端口握手提前到用户发消息之前。
+ */
+export function createPrewarmedHostSpawner(
+  inner: SpawnHost,
+  options: PrewarmedHostSpawnerOptions = {},
+): PrewarmedHostSpawner {
+  const replenishDelayMs = options.replenishDelayMs ?? 200
+  let standby: HostProcess | undefined
+  let disposed = false
+  let replenishTimer: ReturnType<typeof setTimeout> | undefined
+
+  const warm = () => {
+    if (disposed || standby) return
+    const proc = inner('__standby__')
+    standby = proc
+    proc.onExit(() => {
+      if (standby === proc) standby = undefined
+    })
+  }
+
+  const scheduleReplenish = () => {
+    if (disposed || replenishTimer !== undefined) return
+    replenishTimer = setTimeout(() => {
+      replenishTimer = undefined
+      warm()
+    }, replenishDelayMs)
+  }
+
+  return {
+    spawn: (sessionId) => {
+      if (standby) {
+        const claimed = standby
+        standby = undefined
+        scheduleReplenish()
+        return claimed
+      }
+      return inner(sessionId)
+    },
+    warm,
+    dispose: () => {
+      disposed = true
+      if (replenishTimer !== undefined) {
+        clearTimeout(replenishTimer)
+        replenishTimer = undefined
+      }
+      const current = standby
+      standby = undefined
+      current?.kill()
+    },
+  }
+}
+
 export function createUtilityHostSpawner(options: UtilityHostSpawnerOptions): SpawnHost {
   return () => {
     const child = options.fork(options.entry, [], {
