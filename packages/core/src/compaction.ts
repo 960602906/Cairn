@@ -36,10 +36,21 @@ export const OMITTED_TOOL_OUTPUT =
 
 const OMITTED_TOOL_OUTPUT_TOKENS = estimateTokens(OMITTED_TOOL_OUTPUT)
 
-/** 摘要模型的系统提示词（英文，和系统提示词的其他层一致）。 */
+/**
+ * 摘要模型的系统提示词（英文，和系统提示词的其他层一致）。
+ * 首句也被端到端测试的 mock 用来识别这次请求，改动时保持不变。
+ */
 export const COMPACTION_SYSTEM_PROMPT = [
   'You summarize an earlier part of a coding session for another model that will continue the work.',
-  "Preserve the user's goals, decisions already made, files that were changed, and unfinished work.",
+  'The other model will see only your summary and the most recent turns, so include everything it needs to continue without asking again.',
+  'If the transcript starts with a previous summary, merge its still-relevant content into the new summary instead of dropping it.',
+  'Use these sections, and omit a section only when it would be empty:',
+  '- Goal and constraints: what the user wants, and the requirements, preferences and decisions they stated.',
+  '- Work done: what was changed and why, with full file paths.',
+  '- Current state: what works now, what was verified and how (commands and results).',
+  '- Problems: errors met, with the exact message, and how each was resolved or why it is still open.',
+  '- Next steps: unfinished work, in order.',
+  'Keep file paths, commands, identifiers and error messages verbatim. Parts of the transcript may be cut out and replaced with a "characters omitted" marker; do not guess what they said.',
   "Be faithful to the transcript. Do not invent. Write in the user's language. Output only the summary.",
 ].join('\n')
 

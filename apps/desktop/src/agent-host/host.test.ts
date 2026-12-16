@@ -441,9 +441,10 @@ describe('agent host', () => {
     expect(
       prompts.some((prompt) => prompt.includes('# Memory') && prompt.includes('- 用 pnpm。')),
     ).toBe(true)
-    // 记忆排在项目说明之后、"User's instructions" 之前。
+    // 记忆属于每轮可能变化的内容，排在稳定的 "User's instructions" 之后、Environment 之前。
     const prompt = prompts.find((item) => item.includes('# Memory'))!
-    expect(prompt.indexOf('# Memory')).toBeLessThan(prompt.indexOf("# User's instructions"))
+    expect(prompt.indexOf('# Memory')).toBeGreaterThan(prompt.indexOf("# User's instructions"))
+    expect(prompt.indexOf('# Memory')).toBeLessThan(prompt.indexOf('# Environment'))
     expect(h.onError).not.toHaveBeenCalled()
   })
 

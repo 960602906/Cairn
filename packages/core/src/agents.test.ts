@@ -375,7 +375,7 @@ describe('builtin agents (M4-11)', () => {
       enabled: true,
       allowedAgents: [BUILTIN_EXPLORER_ID, BUILTIN_REVIEWER_ID, BUILTIN_TESTER.id],
     })
-    expect(coder.instructions).toContain('about half of tasks')
+    expect(coder.instructions).toContain('Use the delegate tool when a listed teammate')
     expect(BUILTIN_CODER.delegation).toEqual({
       enabled: true,
       allowedAgents: [BUILTIN_EXPLORER_ID, BUILTIN_REVIEWER_ID, BUILTIN_TESTER.id],
