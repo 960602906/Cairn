@@ -12,7 +12,12 @@
  */
 import { randomUUID } from 'node:crypto'
 import { executeHybridRecall, type MemoryEmbeddingBridge } from './memory-embedding.js'
-import { isNearDuplicate, memoryContentFingerprint, relatedStaleMemoryIds } from '@cairn/core'
+import {
+  isBackgroundExtractSource,
+  memoryRejectionKey,
+  shouldAutoConfirmExtract,
+} from './memory-extract.js'
+import { isNearDuplicate, relatedStaleMemoryIds } from '@cairn/core'
 import {
   RpcError,
   type AgentDefinition,
@@ -252,20 +257,6 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
     return entry
   }
 
-  function rejectionKey(
-    scope: MemoryScope,
-    content: string,
-    sessionId?: string,
-    projectId?: string,
-  ) {
-    return {
-      scope,
-      contentHash: memoryContentFingerprint(content),
-      ...(sessionId === undefined ? {} : { sessionId }),
-      ...(projectId === undefined ? {} : { projectId }),
-    }
-  }
-
   function ownerActiveEntries(entry: Pick<MemoryEntry, 'scope' | 'sessionId' | 'projectId'>) {
     return options.storage.memories
       .list({
@@ -329,21 +320,9 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
     })
   }
 
-  function writeIsAuto(
-    agent: RunAgentRef,
-    source?: MemorySource,
-    scope?: MemoryScope,
-    correctsMemoryId?: string,
-  ): boolean {
+  function writeIsAuto(agent: RunAgentRef): boolean {
     const policy = options.definition(agent)?.memory
-    if (policy?.write === 'auto' && options.autoWriteEnabled()) return true
-    // 后台自动提取：项目级新增事实风险低且可在记忆面板随时编辑/删除，直接生效；
-    // 全局级、会话级或覆盖既有记忆的更正需在记忆面板静默待审批。
-    return (
-      (source === 'extract' || source === 'compaction_extract') &&
-      scope === 'project' &&
-      correctsMemoryId === undefined
-    )
+    return policy?.write === 'auto' && options.autoWriteEnabled()
   }
 
   const service: MemoryService = {
@@ -368,8 +347,8 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
           scopes: policy.scopes.join(','),
         })
       }
-      const isBackgroundExtract = source === 'extract' || source === 'compaction_extract'
-      const auto = writeIsAuto(agent, source, scope, correctsMemoryId)
+      const isBackgroundExtract = isBackgroundExtractSource(source)
+      const auto = writeIsAuto(agent) || shouldAutoConfirmExtract(source, scope, correctsMemoryId)
       // 无人值守运行没有用户可确认提议：只有 auto 全开启时才能写（M10-02）。
       if (mode === 'unattended' && !auto) {
         throw new RpcError(MemoryErrorCode.Unattended, { agentId: agent.id })
@@ -381,7 +360,7 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
       const ownerProjectId = scope === 'project' ? session.projectId : undefined
       if (
         options.storage.memories.isRejected(
-          rejectionKey(scope, trimmed, ownerSessionId, ownerProjectId),
+          memoryRejectionKey(scope, trimmed, ownerSessionId, ownerProjectId),
         )
       ) {
         throw new RpcError(MemoryErrorCode.RejectedDuplicate, { scope })
@@ -448,7 +427,7 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
           payload: {
             memoryId,
             scope,
-            content: content.trim(),
+            content: trimmed,
             sourceAgentId: agent.id,
             ...(isBackgroundExtract ? { silent: true } : {}),
           },
@@ -792,7 +771,7 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
         return {}
       }
       options.storage.memories.recordRejection(
-        rejectionKey(entry.scope, entry.content, entry.sessionId, entry.projectId),
+        memoryRejectionKey(entry.scope, entry.content, entry.sessionId, entry.projectId),
         now(),
       )
       if (entry.proposalKind === 'correct') {

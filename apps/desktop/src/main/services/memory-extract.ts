@@ -4,7 +4,42 @@
  * 只处理根运行（没有 `parentRunId`）且模式为 `interactive` 的 `turn.completed`：委派子运行、
  * 无人值守与计划轮不进入自动提取。模型与 Agent 以该运行的 `run.created` 为准。
  */
-import type { ContentPart, ModelRef, PersistedEvent, RunAgentRef } from '@cairn/protocol'
+import { memoryContentFingerprint } from '@cairn/core'
+import type {
+  ContentPart,
+  MemoryScope,
+  MemorySource,
+  ModelRef,
+  PersistedEvent,
+  RunAgentRef,
+} from '@cairn/protocol'
+
+export function memoryRejectionKey(
+  scope: MemoryScope,
+  content: string,
+  sessionId?: string,
+  projectId?: string,
+) {
+  return {
+    scope,
+    contentHash: memoryContentFingerprint(content),
+    ...(sessionId === undefined ? {} : { sessionId }),
+    ...(projectId === undefined ? {} : { projectId }),
+  }
+}
+
+export function isBackgroundExtractSource(source: MemorySource | undefined): boolean {
+  return source === 'extract' || source === 'compaction_extract'
+}
+
+/** 后台自动提取：project 新增事实低风险直接生效；global/session/更正记忆进记忆面板待审批。 */
+export function shouldAutoConfirmExtract(
+  source: MemorySource | undefined,
+  scope: MemoryScope,
+  correctsMemoryId: string | undefined,
+): boolean {
+  return isBackgroundExtractSource(source) && scope === 'project' && correctsMemoryId === undefined
+}
 
 export interface MemoryExtractTurnInput {
   readonly runId: string
