@@ -6,7 +6,7 @@
  * 调用方记录日志并忽略，运行不会进入未定义状态（Runtime §5.2）。
  */
 import type { ErrorInfo, RunState } from '@cairn/protocol'
-import { RUN_STATES } from '@cairn/protocol/runtime'
+import { RUN_STATES, RunStates } from '@cairn/protocol/runtime'
 
 /**
  * 全部运行状态，顺序与 protocol 中的定义一致。取自轻量入口而不是 `RunState.options`：
@@ -21,8 +21,8 @@ export { RUN_STATES }
 export const ACTIVE_RUN_STATES: ReadonlySet<RunState> = new Set<RunState>([
   'thinking',
   'tooling',
-  'awaiting_approval',
-  'awaiting_children',
+  RunStates.AWAITING_APPROVAL,
+  RunStates.AWAITING_CHILDREN,
 ])
 
 /** 运行中状态的公共出口：用户停止、不可恢复错误 / 超出限额、进程退出。 */
@@ -40,7 +40,7 @@ const ACTIVE_EXITS = ['aborting', 'failed', 'interrupted'] as const satisfies re
 export const RUN_STATE_TRANSITIONS: { readonly [S in RunState]: readonly RunState[] } = {
   idle: ['thinking', 'disposed'],
   thinking: ['tooling', 'completed', ...ACTIVE_EXITS],
-  tooling: ['thinking', 'awaiting_approval', 'awaiting_children', ...ACTIVE_EXITS],
+  tooling: ['thinking', RunStates.AWAITING_APPROVAL, RunStates.AWAITING_CHILDREN, ...ACTIVE_EXITS],
   awaiting_approval: ['tooling', ...ACTIVE_EXITS],
   awaiting_children: ['tooling', ...ACTIVE_EXITS],
   completed: ['thinking', 'disposed'],

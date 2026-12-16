@@ -23,10 +23,11 @@ import { defaultComplete, resolveAuxiliaryModel, type CompleteFn } from './auxil
 import { memoryExtractTurnInput } from './memory-extract.js'
 import { mergeBySeq, persistedBatch, type SessionEventService } from './event-service.js'
 import type { MemoryService } from './memory-service.js'
+import { EventTypes } from '@cairn/protocol'
 
 function extractTurnIsPlan(batch: readonly PersistedEvent[]): boolean {
   return batch.some(
-    (event) => event.type === 'tool.requested' && event.payload.name === 'propose_plan',
+    (event) => event.type === EventTypes.TOOL_REQUESTED && event.payload.name === 'propose_plan',
   )
 }
 
@@ -113,7 +114,7 @@ export function createMemoryExtractService(
       mergeBySeq(
         // run.created 只在运行开始时发一次，早于上一轮 turn.completed；必须和本轮一起合并，
         // 否则同一 run 的第二轮起取不到 agent/model/mode，会静默跳过提取。
-        options.events.readTypes(sessionId, ['run.created']),
+        options.events.readTypes(sessionId, [EventTypes.RUN_CREATED]),
         options.events.readTurn(sessionId, completed.seq),
         batch,
       ),
@@ -188,7 +189,7 @@ export function createMemoryExtractService(
           runId: input.runId,
           turnId: input.turnId,
           ts: now(),
-          type: 'usage.reported',
+          type: EventTypes.USAGE_REPORTED,
           payload: { model: input.model, usage: result.usage, auxiliary: true },
         },
       ])
@@ -261,7 +262,7 @@ export function createMemoryExtractService(
   const unsubscribe = options.events.subscribe((sessionId, rawBatch) => {
     const batch = persistedBatch(rawBatch)
     const completed = batch.find(
-      (event) => event.type === 'turn.completed' && event.parentRunId === undefined,
+      (event) => event.type === EventTypes.TURN_COMPLETED && event.parentRunId === undefined,
     )
     if (!completed) return
     schedule(sessionId, completed, batch)

@@ -13,7 +13,13 @@ import {
   type GoalView,
   type SessionView,
 } from '@cairn/core'
-import { RpcError, type ContentPart, type TokenUsage, type UnsequencedEvent } from '@cairn/protocol'
+import {
+  RpcError,
+  type ContentPart,
+  type TokenUsage,
+  type UnsequencedEvent,
+  EventTypes,
+} from '@cairn/protocol'
 import type { SessionRecord, Storage } from '@cairn/storage'
 import type { SessionEventService } from './event-service.js'
 import type { SessionCommands } from './renderer-gateway-session-commands.js'
@@ -115,7 +121,7 @@ export function createSessionGoals(ctx: SessionGoalContext): SessionGoals {
     events.publish([
       {
         ...header(sessionId, sessionId),
-        type: 'goal.paused',
+        type: EventTypes.GOAL_PAUSED,
         payload: { goalId: goal.goalId, reason, ...(detail !== undefined ? { detail } : {}) },
       },
     ])
@@ -196,7 +202,7 @@ export function createSessionGoals(ctx: SessionGoalContext): SessionGoals {
       events.publish([
         {
           ...header(sessionId, sessionId),
-          type: 'goal.created',
+          type: EventTypes.GOAL_CREATED,
           payload: { goalId, condition },
         },
       ])
@@ -247,7 +253,7 @@ export function createSessionGoals(ctx: SessionGoalContext): SessionGoals {
       events.publish([
         {
           ...header(sessionId, sessionId),
-          type: 'goal.resumed',
+          type: EventTypes.GOAL_RESUMED,
           payload: { goalId: goal.goalId },
         },
       ])
@@ -285,7 +291,7 @@ export function createSessionGoals(ctx: SessionGoalContext): SessionGoals {
       events.publish([
         {
           ...header(sessionId, sessionId),
-          type: 'goal.ended',
+          type: EventTypes.GOAL_ENDED,
           payload: {
             goalId: goal.goalId,
             reason: 'user',
@@ -313,7 +319,7 @@ export function createSessionGoals(ctx: SessionGoalContext): SessionGoals {
       events.publish([
         {
           ...header(sessionId, sessionId),
-          type: 'goal.condition_updated',
+          type: EventTypes.GOAL_CONDITION_UPDATED,
           payload: { goalId: goal.goalId, condition },
         },
       ])

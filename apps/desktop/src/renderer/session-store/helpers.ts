@@ -5,6 +5,7 @@ import {
   type ErrorInfo,
   type EventEnvelope,
   type SessionSummary,
+  EventTypes,
 } from '@cairn/protocol'
 import type { SessionState } from './types.js'
 
@@ -48,12 +49,12 @@ export function writeRecentAgents(ids: readonly string[]): void {
 }
 
 /** 这些事件说明等待的那一轮已经开始或不会再开始。 */
-const TURN_SETTLED = new Set([
-  'turn.started',
-  'turn.completed',
-  'turn.failed',
-  'turn.aborted',
-  'session.crashed',
+const TURN_SETTLED: ReadonlySet<string> = new Set([
+  EventTypes.TURN_STARTED,
+  EventTypes.TURN_COMPLETED,
+  EventTypes.TURN_FAILED,
+  EventTypes.TURN_ABORTED,
+  EventTypes.SESSION_CRASHED,
 ])
 
 export const withoutKey = <T>(record: Readonly<Record<string, T>>, key: string) => {

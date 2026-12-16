@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { createSessionView, reduceSessionEvents } from '@cairn/core'
 import type { EventEnvelope } from '@cairn/protocol'
+import { EventTypes } from '@cairn/protocol/runtime'
 
 export const model = { providerId: 'fake', modelId: 'fake-1' }
 export const limits = {
@@ -17,8 +18,18 @@ export const view = (events: EventEnvelope[]) =>
   reduceSessionEvents(createSessionView('s1'), events)
 
 export const START: EventEnvelope[] = [
-  ev(1, 'session.created', { projectId: 'p1', projectPath: '/w', workspacePath: '/w', title: 'x' }),
-  ev(2, 'run.created', { agent: { id: 'a', version: 1 }, model, mode: 'interactive', limits }),
-  ev(3, 'message.user', { messageId: 'u1', content: text('你好') }),
-  ev(4, 'turn.started', {}),
+  ev(1, EventTypes.SESSION_CREATED, {
+    projectId: 'p1',
+    projectPath: '/w',
+    workspacePath: '/w',
+    title: 'x',
+  }),
+  ev(2, EventTypes.RUN_CREATED, {
+    agent: { id: 'a', version: 1 },
+    model,
+    mode: 'interactive',
+    limits,
+  }),
+  ev(3, EventTypes.MESSAGE_USER, { messageId: 'u1', content: text('你好') }),
+  ev(4, EventTypes.TURN_STARTED, {}),
 ]

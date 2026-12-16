@@ -28,6 +28,7 @@ import type {
   RuntimeToolResult,
   UserMessage,
 } from './runtime.js'
+import { EventTypes } from '@cairn/protocol'
 
 export type FakeStep =
   | {
@@ -352,7 +353,7 @@ class FakeSession implements RuntimeSession {
       }
     } catch (e) {
       if (!(e instanceof Aborted)) throw e
-      if (this.#inStep) this.#emit({ type: 'step.completed', finishReason: 'aborted' })
+      if (this.#inStep) this.#emit({ type: EventTypes.STEP_COMPLETED, finishReason: 'aborted' })
       this.#emit({ type: 'loop.ended', outcome: 'aborted' })
     } finally {
       this.#inStep = false
@@ -372,14 +373,14 @@ class FakeSession implements RuntimeSession {
     }
     const model = this.#init.model.ref
     this.#checkAborted()
-    this.#emit({ type: 'step.started', model })
+    this.#emit({ type: EventTypes.STEP_STARTED, model })
     this.#inStep = true
     // 监听者可能在 step.started 时就中止（例如达到限额）
     this.#checkAborted()
 
     if (step.kind === 'fail') {
       this.#inStep = false
-      this.#emit({ type: 'step.completed', finishReason: 'error' })
+      this.#emit({ type: EventTypes.STEP_COMPLETED, finishReason: 'error' })
       this.#emit({
         type: 'loop.ended',
         outcome: 'failed',
@@ -419,7 +420,7 @@ class FakeSession implements RuntimeSession {
     this.#inStep = false
     this.#emit({ type: 'message.completed', message })
     this.#emit({
-      type: 'step.completed',
+      type: EventTypes.STEP_COMPLETED,
       finishReason: calls.length > 0 ? 'tool_calls' : 'stop',
       ...(step.usage ? { usage: step.usage } : {}),
     })

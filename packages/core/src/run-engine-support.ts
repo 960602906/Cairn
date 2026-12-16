@@ -22,14 +22,15 @@ import type {
   RuntimeToolResult,
   RuntimeToolSpec,
 } from './runtime.js'
+import { EventTypes } from '@cairn/protocol'
 export const RunEngineErrorCode = {
   /** 当前状态不能接受输入（运行中或已释放）。 */
   Busy: 'run.busy',
-  Disposed: 'run.disposed',
+  Disposed: EventTypes.RUN_DISPOSED,
   /** 达到限额，`params.limit` 为限额名。 */
   LimitReached: 'run.limit_reached',
   ToolNotAvailable: 'tool.not_available',
-  ToolFailed: 'tool.failed',
+  ToolFailed: EventTypes.TOOL_FAILED,
   ToolDenied: 'tool.denied',
   /** 运行时报告失败但未给出错误。 */
   ModelUnknown: 'model.unknown_error',

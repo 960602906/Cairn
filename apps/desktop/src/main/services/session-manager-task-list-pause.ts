@@ -4,6 +4,7 @@
 import { taskListPauseInProgressUpdates, type SessionView } from '@cairn/core'
 import type { EventEnvelope, UnsequencedEvent } from '@cairn/protocol'
 import type { SessionEventService } from './event-service.js'
+import { EventTypes } from '@cairn/protocol'
 
 type UnsequencedHeader = Omit<UnsequencedEvent, 'type' | 'payload'>
 
@@ -20,7 +21,7 @@ export function publishPendingTaskItemsAfterRootInterrupt(
     (event) =>
       event.sessionId === sessionId &&
       event.parentRunId === undefined &&
-      (event.type === 'turn.aborted' || event.type === 'turn.failed'),
+      (event.type === EventTypes.TURN_ABORTED || event.type === EventTypes.TURN_FAILED),
   )
   if (interrupted === undefined) return
   const current = getView(sessionId)
@@ -30,7 +31,7 @@ export function publishPendingTaskItemsAfterRootInterrupt(
   const extras: UnsequencedEvent[] = pauses.map(({ listId, itemId }) => ({
     ...header(sessionId, interrupted.runId),
     ...(interrupted.turnId === undefined ? {} : { turnId: interrupted.turnId }),
-    type: 'tasklist.item.updated',
+    type: EventTypes.TASKLIST_ITEM_UPDATED,
     payload: { listId, itemId, status: 'pending' },
   }))
   publishing.setCurrent(true)

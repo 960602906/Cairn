@@ -8,6 +8,7 @@
  * 可选的委派 / 计划 / 目标 / 记忆事件，规模与形状用于逼近真实长会话。
  */
 import type { EventPayload, PersistedEvent } from '@cairn/protocol'
+import { EventTypes } from '@cairn/protocol'
 
 export type SynthPreset = 'small' | 'large' | 'long-session' | 'virtual-scroll'
 
@@ -328,14 +329,14 @@ function buildSession(config: SessionConfig, next: () => number): SynthSession {
   const runId = `synth-run-${index + 1}-root`
   const { push, events } = createEmitter(sessionId, runId, BASE_TS + index * 60_000, next)
 
-  push('session.created', {
+  push(EventTypes.SESSION_CREATED, {
     projectId,
     projectPath,
     workspacePath: projectPath,
     title,
     model: MODEL,
   })
-  push('run.created', {
+  push(EventTypes.RUN_CREATED, {
     agent: AGENT,
     model: MODEL,
     mode: 'interactive',
@@ -344,7 +345,7 @@ function buildSession(config: SessionConfig, next: () => number): SynthSession {
 
   const planId = `synth-plan-${index + 1}`
   if (includePlan) {
-    push('plan.proposed', {
+    push(EventTypes.PLAN_PROPOSED, {
       planId,
       content: {
         goal: '让长会话打开与滚动达到性能门槛',
@@ -358,8 +359,8 @@ function buildSession(config: SessionConfig, next: () => number): SynthSession {
         markdown: '1. 建立基线\n2. 优化长会话\n3. 复测并收紧门禁',
       },
     })
-    push('plan.approved', { planId })
-    push('tasklist.created', {
+    push(EventTypes.PLAN_APPROVED, { planId })
+    push(EventTypes.TASKLIST_CREATED, {
       listId: planId,
       title: '性能优化步骤',
       source: 'plan',
@@ -373,7 +374,7 @@ function buildSession(config: SessionConfig, next: () => number): SynthSession {
 
   const goalId = `synth-goal-${index + 1}`
   if (includeGoal) {
-    push('goal.created', {
+    push(EventTypes.GOAL_CREATED, {
       goalId,
       condition: '长会话打开时间达到门槛，且相关测试全部通过。',
     })
@@ -385,13 +386,13 @@ function buildSession(config: SessionConfig, next: () => number): SynthSession {
     const turnId = `synth-turn-${index + 1}-${turn}`
     const firstStep = `${turnId}-s1`
     const finalStep = `${turnId}-s2`
-    push('turn.started', {}, { turnId })
+    push(EventTypes.TURN_STARTED, {}, { turnId })
     push(
-      'message.user',
+      EventTypes.MESSAGE_USER,
       { messageId: `${turnId}-user`, content: [textPart(userPrompt(next, turn))] },
       { turnId },
     )
-    push('step.started', { model: MODEL }, { turnId, stepId: firstStep })
+    push(EventTypes.STEP_STARTED, { model: MODEL }, { turnId, stepId: firstStep })
 
     const specs = Array.from({ length: toolCalls }, (_, i) =>
       makeTool(next, turn + i, longSession && (turn + i) % 9 === 0, projectPath),
@@ -402,7 +403,7 @@ function buildSession(config: SessionConfig, next: () => number): SynthSession {
       input: spec.input,
     }))
     push(
-      'message.assistant.completed',
+      EventTypes.MESSAGE_ASSISTANT_COMPLETED,
       {
         messageId: `${turnId}-assistant-1`,
         content: [textPart(`我先读取相关文件，然后运行测试验证。\n\n${sentence(next, 90)}`)],
@@ -423,13 +424,13 @@ function buildSession(config: SessionConfig, next: () => number): SynthSession {
     specs.forEach((spec, i) => {
       const toolCallId = `${turnId}-tool-${i + 1}`
       push(
-        'tool.requested',
+        EventTypes.TOOL_REQUESTED,
         { toolCallId, name: spec.name, input: spec.input },
         { turnId, stepId: firstStep },
       )
-      push('tool.started', { toolCallId }, { turnId, stepId: firstStep })
+      push(EventTypes.TOOL_STARTED, { toolCallId }, { turnId, stepId: firstStep })
       push(
-        'tool.completed',
+        EventTypes.TOOL_COMPLETED,
         {
           toolCallId,
           output: [textPart(spec.output)],
@@ -442,13 +443,13 @@ function buildSession(config: SessionConfig, next: () => number): SynthSession {
 
     if (includeDelegation && turn % 8 === 0) {
       const childRunId = `${turnId}-child`
-      push('run.delegated', {
+      push(EventTypes.RUN_DELEGATED, {
         childRunId,
         agent: { id: 'coder', version: 1 },
         task: '在隔离工作区里补测试并运行。',
         workspace: 'isolated',
       })
-      push('run.child.completed', {
+      push(EventTypes.RUN_CHILD_COMPLETED, {
         childRunId,
         status: 'completed',
         summary: '补了 3 个用例，全部通过。',
@@ -461,7 +462,7 @@ function buildSession(config: SessionConfig, next: () => number): SynthSession {
     totalInput += inputTokens
     totalOutput += outputTokens
     push(
-      'step.completed',
+      EventTypes.STEP_COMPLETED,
       {
         model: MODEL,
         finishReason: 'tool_calls',
@@ -470,9 +471,9 @@ function buildSession(config: SessionConfig, next: () => number): SynthSession {
       },
       { turnId, stepId: firstStep },
     )
-    push('step.started', { model: MODEL }, { turnId, stepId: finalStep })
+    push(EventTypes.STEP_STARTED, { model: MODEL }, { turnId, stepId: finalStep })
     push(
-      'message.assistant.completed',
+      EventTypes.MESSAGE_ASSISTANT_COMPLETED,
       {
         messageId: `${turnId}-assistant-2`,
         content: [
@@ -483,12 +484,12 @@ function buildSession(config: SessionConfig, next: () => number): SynthSession {
       { turnId, stepId: finalStep },
     )
     push(
-      'usage.reported',
+      EventTypes.USAGE_REPORTED,
       { model: MODEL, usage: { inputTokens, outputTokens } },
       { turnId, stepId: finalStep },
     )
     push(
-      'step.completed',
+      EventTypes.STEP_COMPLETED,
       {
         model: MODEL,
         finishReason: 'stop',
@@ -497,19 +498,23 @@ function buildSession(config: SessionConfig, next: () => number): SynthSession {
       },
       { turnId, stepId: finalStep },
     )
-    push('turn.completed', { durationMs: 1200 + Math.floor(next() * 6000) }, { turnId })
+    push(EventTypes.TURN_COMPLETED, { durationMs: 1200 + Math.floor(next() * 6000) }, { turnId })
 
     if (includePlan && turn === 1) {
-      push('plan.step.updated', { planId, stepId: 's1', stepIndex: 0, status: 'done' }, { turnId })
       push(
-        'plan.step.updated',
+        EventTypes.PLAN_STEP_UPDATED,
+        { planId, stepId: 's1', stepIndex: 0, status: 'done' },
+        { turnId },
+      )
+      push(
+        EventTypes.PLAN_STEP_UPDATED,
         { planId, stepId: 's2', stepIndex: 1, status: 'in_progress' },
         { turnId },
       )
     }
     if (includeGoal && turn === 1) {
       push(
-        'goal.evaluated',
+        EventTypes.GOAL_EVALUATED,
         {
           goalId,
           verdict: 'not_met',
@@ -521,7 +526,7 @@ function buildSession(config: SessionConfig, next: () => number): SynthSession {
     }
     if (includeMemory && turn === 2) {
       push(
-        'memory.proposed',
+        EventTypes.MEMORY_PROPOSED,
         {
           memoryId: `${sessionId}-memory-1`,
           scope: 'project',
@@ -532,7 +537,7 @@ function buildSession(config: SessionConfig, next: () => number): SynthSession {
     }
     if (includeMemory && turn === 3) {
       push(
-        'memory.accepted',
+        EventTypes.MEMORY_ACCEPTED,
         {
           memoryId: `${sessionId}-memory-1`,
           scope: 'project',
@@ -545,7 +550,7 @@ function buildSession(config: SessionConfig, next: () => number): SynthSession {
   }
 
   if (includeGoal) {
-    push('goal.ended', {
+    push(EventTypes.GOAL_ENDED, {
       goalId,
       reason: 'met',
       turns,

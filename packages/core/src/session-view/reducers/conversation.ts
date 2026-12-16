@@ -22,6 +22,7 @@ import type {
   SessionView,
   ToolCallView,
 } from '../types.js'
+import { EventTypes } from '@cairn/protocol'
 
 /**
  * 运行中止、中断、失败或释放后，它自己作为子运行的委派、以及它发起的子委派都不会再收到
@@ -58,7 +59,7 @@ export function reduceConversation(
   event: PersistedEvent,
 ): SessionView | undefined {
   switch (event.type) {
-    case 'session.created': {
+    case EventTypes.SESSION_CREATED: {
       if (view.info) return undefined
       const { projectId, projectPath, workspacePath, title, model } = event.payload
       return {
@@ -75,11 +76,11 @@ export function reduceConversation(
         },
       }
     }
-    case 'session.renamed':
+    case EventTypes.SESSION_RENAMED:
       return view.info ? { ...view, info: { ...view.info, title: event.payload.title } } : undefined
-    case 'session.model.changed':
+    case EventTypes.SESSION_MODEL_CHANGED:
       return view.info ? { ...view, info: { ...view.info, model: event.payload.model } } : undefined
-    case 'session.team.changed': {
+    case EventTypes.SESSION_TEAM_CHANGED: {
       if (!view.info) return undefined
       const team = event.payload.team
       const previous = view.teamChanges?.at(-1)?.team
@@ -95,15 +96,15 @@ export function reduceConversation(
           : { teamChanges: [...(view.teamChanges ?? []), { seq: event.seq, team }] }),
       }
     }
-    case 'session.thinkingLevel.changed':
+    case EventTypes.SESSION_THINKING_LEVEL_CHANGED:
       return view.info
         ? { ...view, info: { ...view.info, thinkingLevel: event.payload.thinkingLevel } }
         : undefined
-    case 'session.archived':
+    case EventTypes.SESSION_ARCHIVED:
       return { ...view, archived: true }
-    case 'session.unarchived':
+    case EventTypes.SESSION_UNARCHIVED:
       return { ...view, archived: false }
-    case 'checkpoint.created': {
+    case EventTypes.CHECKPOINT_CREATED: {
       const checkpoint: CheckpointView = {
         checkpointId: event.payload.checkpointId,
         reason: event.payload.reason,
@@ -117,7 +118,7 @@ export function reduceConversation(
       }
       return { ...view, checkpoints: [...view.checkpoints, checkpoint] }
     }
-    case 'checkpoint.restored': {
+    case EventTypes.CHECKPOINT_RESTORED: {
       const restore: RestoreView = {
         checkpointId: event.payload.checkpointId,
         seq: event.seq,
@@ -125,10 +126,10 @@ export function reduceConversation(
       }
       return { ...view, restores: [...view.restores, restore] }
     }
-    case 'session.crashed':
+    case EventTypes.SESSION_CRASHED:
       return { ...view, crash: event.payload.error }
 
-    case 'run.created': {
+    case EventTypes.RUN_CREATED: {
       if (view.runs[event.runId]) return undefined
       const run: RunView = {
         runId: event.runId,
@@ -146,7 +147,7 @@ export function reduceConversation(
         runOrder: [...view.runOrder, run.runId],
       }
     }
-    case 'run.state.changed': {
+    case EventTypes.RUN_STATE_CHANGED: {
       const next = updateRun(view, event.runId, (run) =>
         canTransition(run.state, event.payload.to)
           ? { ...run, state: event.payload.to }
@@ -155,14 +156,14 @@ export function reduceConversation(
       if (event.payload.to !== 'interrupted') return next
       return finishOpenDelegations(next ?? view, event.runId, 'aborted') ?? next
     }
-    case 'run.disposed': {
+    case EventTypes.RUN_DISPOSED: {
       const next = updateRun(view, event.runId, (run) =>
         run.state === 'disposed' ? undefined : { ...run, state: 'disposed' },
       )
       return finishOpenDelegations(next ?? view, event.runId, 'aborted') ?? next
     }
 
-    case 'run.delegated': {
+    case EventTypes.RUN_DELEGATED: {
       if (view.delegations.some((item) => item.childRunId === event.payload.childRunId)) {
         return undefined
       }
@@ -179,7 +180,7 @@ export function reduceConversation(
       }
       return { ...view, delegations: [...view.delegations, delegation] }
     }
-    case 'run.child.completed': {
+    case EventTypes.RUN_CHILD_COMPLETED: {
       const index = view.delegations.findIndex(
         (item) => item.childRunId === event.payload.childRunId,
       )
@@ -198,7 +199,7 @@ export function reduceConversation(
       }
     }
 
-    case 'turn.started': {
+    case EventTypes.TURN_STARTED: {
       const { turnId } = event
       if (turnId === undefined) return undefined
       const loaded = event.payload.context?.agentsMd
@@ -218,16 +219,16 @@ export function reduceConversation(
       }
       return trackGoalTurn(result ?? view, event) ?? result
     }
-    case 'turn.completed':
+    case EventTypes.TURN_COMPLETED:
       return endTurn(view, event, { status: 'completed', durationMs: event.payload.durationMs })
-    case 'turn.aborted': {
+    case EventTypes.TURN_ABORTED: {
       const ended = endTurn(view, event, {
         status: 'aborted',
         abortReason: event.payload.reason,
       })
       return finishOpenDelegations(ended ?? view, event.runId, 'aborted') ?? ended
     }
-    case 'turn.failed': {
+    case EventTypes.TURN_FAILED: {
       const ended = endTurn(view, event, {
         status: 'failed',
         error: event.payload.error,
@@ -238,18 +239,18 @@ export function reduceConversation(
         view.runs[event.runId]?.turn?.limitReached !== undefined ? 'limit_reached' : 'failed'
       return finishOpenDelegations(ended ?? view, event.runId, status) ?? ended
     }
-    case 'turn.limit_reached':
+    case EventTypes.TURN_LIMIT_REACHED:
       return updateTurn(view, event, (turn) =>
         turn.status === 'running' ? { ...turn, limitReached: { ...event.payload } } : undefined,
       )
-    case 'model.retry':
+    case EventTypes.MODEL_RETRY:
       return updateTurn(view, event, (turn) =>
         turn.status === 'running'
           ? { ...turn, retry: { ...event.payload, at: event.ts } }
           : undefined,
       )
 
-    case 'step.started': {
+    case EventTypes.STEP_STARTED: {
       const { stepId } = event
       if (stepId === undefined) return undefined
       return updateTurn(view, event, (turn) =>
@@ -270,7 +271,7 @@ export function reduceConversation(
             },
       )
     }
-    case 'step.completed':
+    case EventTypes.STEP_COMPLETED:
       return updateTurn(view, event, (turn) => {
         const { step } = turn
         if (!step || step.stepId !== event.stepId || step.status !== 'running') return undefined
@@ -278,7 +279,7 @@ export function reduceConversation(
         return { ...turn, step: { ...step, status: 'completed', finishReason, durationMs } }
       })
 
-    case 'message.user': {
+    case EventTypes.MESSAGE_USER: {
       // 只借用正在进行的轮次，避免把下一轮输入误挂到上一轮已完成的消息上。
       // 正常顺序是 message.user 先落库、turn.started 后到；宿主恢复等情况下也可能反过来。
       const run = view.runs[event.runId]
@@ -295,7 +296,7 @@ export function reduceConversation(
       })
       return anchorGoalMessage(next, event.seq, event.payload.origin)
     }
-    case 'message.assistant.completed': {
+    case EventTypes.MESSAGE_ASSISTANT_COMPLETED: {
       const { messageId, content, reasoning, toolCalls, model, incomplete } = event.payload
       return upsertMessage(view, {
         role: 'assistant',
@@ -308,10 +309,10 @@ export function reduceConversation(
       })
     }
 
-    case 'conversation.rewound':
+    case EventTypes.CONVERSATION_REWOUND:
       return rewindView(view, event)
 
-    case 'tool.requested': {
+    case EventTypes.TOOL_REQUESTED: {
       const { toolCallId, name, input } = event.payload
       if (view.tools[toolCallId]) return undefined
       const tool: ToolCallView = {
@@ -332,13 +333,13 @@ export function reduceConversation(
       }
       return { ...view, tools: { ...view.tools, [toolCallId]: tool } }
     }
-    case 'tool.started':
+    case EventTypes.TOOL_STARTED:
       return updateTool(view, event.payload.toolCallId, (tool) =>
         tool.status === 'running'
           ? tool
           : { ...tool, status: 'running', sandbox: event.payload.sandbox ?? tool.sandbox },
       )
-    case 'tool.completed': {
+    case EventTypes.TOOL_COMPLETED: {
       const { toolCallId, output, truncated, durationMs, display } = event.payload
       return updateTool(view, toolCallId, (tool) => ({
         ...tool,
@@ -350,13 +351,13 @@ export function reduceConversation(
         durationMs,
       }))
     }
-    case 'tool.failed':
+    case EventTypes.TOOL_FAILED:
       return updateTool(view, event.payload.toolCallId, (tool) => ({
         ...tool,
         status: 'failed',
         error: event.payload.error,
       }))
-    case 'tool.cancelled':
+    case EventTypes.TOOL_CANCELLED:
       return updateTool(view, event.payload.toolCallId, (tool) => ({
         ...tool,
         status: 'cancelled',

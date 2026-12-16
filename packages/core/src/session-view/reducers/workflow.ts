@@ -23,12 +23,13 @@ import type {
   SessionView,
   TaskListView,
 } from '../types.js'
+import { EventTypes } from '@cairn/protocol'
 
 export function reduceWorkflow(view: SessionView, event: PersistedEvent): SessionView | undefined {
   switch (event.type) {
-    case 'plan.proposed':
+    case EventTypes.PLAN_PROPOSED:
       return proposePlan(view, event)
-    case 'plan.approved':
+    case EventTypes.PLAN_APPROVED:
       return resolvePlan(view, event.payload.planId, (plan) => {
         if (plan.status !== 'proposed') return undefined
         const content = event.payload.content ?? plan.content
@@ -39,7 +40,7 @@ export function reduceWorkflow(view: SessionView, event: PersistedEvent): Sessio
           status: 'approved',
         }
       })
-    case 'plan.rejected':
+    case EventTypes.PLAN_REJECTED:
       return resolvePlan(view, event.payload.planId, (plan) => {
         if (plan.status !== 'proposed') return undefined
         return {
@@ -48,13 +49,13 @@ export function reduceWorkflow(view: SessionView, event: PersistedEvent): Sessio
           ...(event.payload.feedback ? { feedback: event.payload.feedback } : {}),
         }
       })
-    case 'plan.steps.revised':
+    case EventTypes.PLAN_STEPS_REVISED:
       return resolvePlan(view, event.payload.planId, (plan) => {
         if (plan.status !== 'approved') return undefined
         const content = { ...plan.content, steps: event.payload.steps, markdown: '' }
         return { ...plan, content, steps: stepsFrom(content, plan.steps) }
       })
-    case 'plan.step.updated':
+    case EventTypes.PLAN_STEP_UPDATED:
       return resolvePlan(view, event.payload.planId, (plan) => {
         if (plan.status !== 'approved') return undefined
         // 修订后步骤位置可能变了：有 id 时按 id 定位，旧事件没有 id 才用 index。
@@ -70,7 +71,7 @@ export function reduceWorkflow(view: SessionView, event: PersistedEvent): Sessio
         }
       })
 
-    case 'tasklist.created': {
+    case EventTypes.TASKLIST_CREATED: {
       const { listId, title, source, planId, items } = event.payload
       if (view.taskLists.some((list) => list.listId === listId)) return undefined
       if (new Set(items.map((item) => item.itemId)).size !== items.length) return undefined
@@ -91,14 +92,14 @@ export function reduceWorkflow(view: SessionView, event: PersistedEvent): Sessio
       }
       return { ...view, taskLists: [...view.taskLists, list] }
     }
-    case 'tasklist.items.revised':
+    case EventTypes.TASKLIST_ITEMS_REVISED:
       return resolveTaskList(view, event.payload.listId, (list) => {
         if (list.closed) return undefined
         const { items } = event.payload
         if (new Set(items.map((item) => item.itemId)).size !== items.length) return undefined
         return { ...list, items: revisedItemViews(list.items, items) }
       })
-    case 'tasklist.item.updated':
+    case EventTypes.TASKLIST_ITEM_UPDATED:
       return resolveTaskList(view, event.payload.listId, (list) => {
         if (list.closed) return undefined
         const index = list.items.findIndex((item) => item.itemId === event.payload.itemId)
@@ -109,12 +110,12 @@ export function reduceWorkflow(view: SessionView, event: PersistedEvent): Sessio
           items: applyStepProgress(list.items, index, event.payload.status, event.payload.note),
         }
       })
-    case 'tasklist.closed':
+    case EventTypes.TASKLIST_CLOSED:
       return resolveTaskList(view, event.payload.listId, (list) =>
         list.closed ? undefined : { ...list, closed: true },
       )
 
-    case 'goal.created': {
+    case EventTypes.GOAL_CREATED: {
       const { goalId, condition } = event.payload
       if (view.goals[goalId] !== undefined || openGoal(view) !== undefined) return undefined
       const goal: GoalView = {
@@ -139,7 +140,7 @@ export function reduceWorkflow(view: SessionView, event: PersistedEvent): Sessio
       }
       return addGoal(view, goal)
     }
-    case 'goal.condition_updated': {
+    case EventTypes.GOAL_CONDITION_UPDATED: {
       const { condition } = event.payload
       return updateGoal(view, event.payload.goalId, (goal) => {
         if (goal.status === 'ended') return undefined
@@ -151,7 +152,7 @@ export function reduceWorkflow(view: SessionView, event: PersistedEvent): Sessio
         }
       })
     }
-    case 'goal.paused': {
+    case EventTypes.GOAL_PAUSED: {
       const { reason, detail } = event.payload
       return updateGoal(view, event.payload.goalId, (goal) => {
         if (goal.status !== 'active') return undefined
@@ -177,7 +178,7 @@ export function reduceWorkflow(view: SessionView, event: PersistedEvent): Sessio
         }
       })
     }
-    case 'goal.resumed':
+    case EventTypes.GOAL_RESUMED:
       return updateGoal(view, event.payload.goalId, (goal) => {
         if (goal.status !== 'paused') return undefined
         return {
@@ -189,7 +190,7 @@ export function reduceWorkflow(view: SessionView, event: PersistedEvent): Sessio
           lifecycle: [...goal.lifecycle, { seq: event.seq, at: event.ts, kind: 'resumed' }],
         }
       })
-    case 'goal.evaluated': {
+    case EventTypes.GOAL_EVALUATED: {
       const { goalId, verdict, reason, evidence, model } = event.payload
       return updateGoal(view, goalId, (goal) => {
         if (goal.status === 'ended') return undefined
@@ -216,7 +217,7 @@ export function reduceWorkflow(view: SessionView, event: PersistedEvent): Sessio
         }
       })
     }
-    case 'goal.ended':
+    case EventTypes.GOAL_ENDED:
       return updateGoal(view, event.payload.goalId, (goal) => {
         if (goal.status === 'ended') return undefined
         const { reason, detail, turns, durationMs, tokens } = event.payload
@@ -245,7 +246,7 @@ export function reduceWorkflow(view: SessionView, event: PersistedEvent): Sessio
         }
       })
 
-    case 'memory.proposed': {
+    case EventTypes.MEMORY_PROPOSED: {
       const { memoryId, scope, content, sourceAgentId, silent } = event.payload
       if (view.memoryProposals.some((item) => item.memoryId === memoryId)) return undefined
       return {
@@ -265,7 +266,7 @@ export function reduceWorkflow(view: SessionView, event: PersistedEvent): Sessio
       }
     }
 
-    case 'team.review.round': {
+    case EventTypes.TEAM_REVIEW_ROUND: {
       const { reviewId, round, makerRunId, checkerRunId, verdict, feedback } = event.payload
       const entry: ReviewRoundView = {
         round,
@@ -300,7 +301,7 @@ export function reduceWorkflow(view: SessionView, event: PersistedEvent): Sessio
         ],
       }
     }
-    case 'team.review.completed': {
+    case EventTypes.TEAM_REVIEW_COMPLETED: {
       const { reviewId, status, summary } = event.payload
       const completed = (item: ReviewLoopView): ReviewLoopView => ({
         ...item,
@@ -334,7 +335,7 @@ export function reduceWorkflow(view: SessionView, event: PersistedEvent): Sessio
       }
     }
 
-    case 'team.pipeline.stage': {
+    case EventTypes.TEAM_PIPELINE_STAGE: {
       const { pipelineId, stage, agentRunId, status, summary } = event.payload
       const entry: PipelineStageView = {
         stage,
@@ -369,7 +370,7 @@ export function reduceWorkflow(view: SessionView, event: PersistedEvent): Sessio
         ],
       }
     }
-    case 'team.pipeline.completed': {
+    case EventTypes.TEAM_PIPELINE_COMPLETED: {
       const { pipelineId, status, skipped, summary } = event.payload
       const completed = (item: PipelineView): PipelineView => ({
         ...item,
@@ -407,9 +408,9 @@ export function reduceWorkflow(view: SessionView, event: PersistedEvent): Sessio
 
     // 确认、忽略、删除都会让提议从界面上消失；`auto` 写入只有 accepted，没有提议可移除。
 
-    case 'memory.accepted':
-    case 'memory.rejected':
-    case 'memory.deleted': {
+    case EventTypes.MEMORY_ACCEPTED:
+    case EventTypes.MEMORY_REJECTED:
+    case EventTypes.MEMORY_DELETED: {
       const remaining = view.memoryProposals.filter(
         (item) => item.memoryId !== event.payload.memoryId,
       )
@@ -418,7 +419,7 @@ export function reduceWorkflow(view: SessionView, event: PersistedEvent): Sessio
         : { ...view, memoryProposals: remaining }
     }
 
-    case 'artifact.written': {
+    case EventTypes.ARTIFACT_WRITTEN: {
       const { path, size, mimeType, sha256, source, toolCallId } = event.payload
       const record: ArtifactRecordView = {
         path,
@@ -437,7 +438,7 @@ export function reduceWorkflow(view: SessionView, event: PersistedEvent): Sessio
       return { ...view, artifacts: [...filtered, record] }
     }
 
-    case 'session.brief.updated': {
+    case EventTypes.SESSION_BRIEF_UPDATED: {
       const content = event.payload.content.trim()
       if (!content) {
         if (!view.brief) return undefined
@@ -450,7 +451,7 @@ export function reduceWorkflow(view: SessionView, event: PersistedEvent): Sessio
       return { ...view, brief: { content, editedBy: event.payload.editedBy } }
     }
 
-    case 'context.compacted': {
+    case EventTypes.CONTEXT_COMPACTED: {
       const { summary, tokensAfter, degraded, omittedToolCallIds } = event.payload
       const dropping = degraded === true || (omittedToolCallIds?.length ?? 0) > 0
       return {
@@ -461,7 +462,7 @@ export function reduceWorkflow(view: SessionView, event: PersistedEvent): Sessio
       }
     }
 
-    case 'usage.reported': {
+    case EventTypes.USAGE_REPORTED: {
       const usage = event.payload.usage
       const withRun = updateRun(view, event.runId, (run) => ({
         ...run,

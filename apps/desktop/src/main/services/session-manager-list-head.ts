@@ -5,6 +5,7 @@ import { canTransition } from '@cairn/core'
 import type { PersistedEvent, RunState, SessionTeamBinding } from '@cairn/protocol'
 import type { SessionListHeadEvent } from '@cairn/storage'
 import type { SessionEventService } from './event-service.js'
+import { EventTypes } from '@cairn/protocol'
 
 export interface SessionListHead {
   readonly archived: boolean
@@ -14,15 +15,19 @@ export interface SessionListHead {
 }
 
 export const SESSION_LIST_HEAD_EVENT_TYPES = [
-  'session.crashed',
-  'session.team.changed',
-  'turn.started',
-  'run.created',
-  'run.state.changed',
-  'run.disposed',
+  EventTypes.SESSION_CRASHED,
+  EventTypes.SESSION_TEAM_CHANGED,
+  EventTypes.TURN_STARTED,
+  EventTypes.RUN_CREATED,
+  EventTypes.RUN_STATE_CHANGED,
+  EventTypes.RUN_DISPOSED,
 ] as const
 
-const RUN_STATE_EVENT_TYPES = ['run.created', 'run.state.changed', 'run.disposed'] as const
+const RUN_STATE_EVENT_TYPES = [
+  EventTypes.RUN_CREATED,
+  EventTypes.RUN_STATE_CHANGED,
+  EventTypes.RUN_DISPOSED,
+] as const
 
 /** 从一组事件中提取各运行的状态（供列表头与启动恢复共用）。 */
 export function extractRunStates(
@@ -32,20 +37,20 @@ export function extractRunStates(
   const order: string[] = []
   for (const event of list) {
     switch (event.type) {
-      case 'run.created':
+      case EventTypes.RUN_CREATED:
         runs.set(event.runId, {
           ...(event.parentRunId === undefined ? {} : { parentRunId: event.parentRunId }),
           state: 'idle',
         })
         order.push(event.runId)
         break
-      case 'run.state.changed': {
+      case EventTypes.RUN_STATE_CHANGED: {
         const run = runs.get(event.runId)
         const to = (event.payload as { to: RunState }).to
         if (run && canTransition(run.state, to)) run.state = to
         break
       }
-      case 'run.disposed':
+      case EventTypes.RUN_DISPOSED:
         if (runs.has(event.runId) && runs.get(event.runId)!.state !== 'disposed') {
           runs.get(event.runId)!.state = 'disposed'
         }
@@ -88,29 +93,29 @@ class SessionHeadAccumulator {
     },
   ): void {
     switch (type) {
-      case 'session.crashed':
+      case EventTypes.SESSION_CRASHED:
         this.crash = true
         break
-      case 'turn.started':
+      case EventTypes.TURN_STARTED:
         this.crash = false
         break
-      case 'session.team.changed':
+      case EventTypes.SESSION_TEAM_CHANGED:
         this.team = options.team
         break
-      case 'run.created':
+      case EventTypes.RUN_CREATED:
         this.runs.set(runId, {
           ...(options.parentRunId === undefined ? {} : { parentRunId: options.parentRunId }),
           state: 'idle',
         })
         this.runOrder.push(runId)
         break
-      case 'run.state.changed': {
+      case EventTypes.RUN_STATE_CHANGED: {
         if (options.to === undefined) break
         const run = this.runs.get(runId)
         if (run !== undefined && canTransition(run.state, options.to)) run.state = options.to
         break
       }
-      case 'run.disposed': {
+      case EventTypes.RUN_DISPOSED: {
         const run = this.runs.get(runId)
         if (run !== undefined && run.state !== 'disposed') run.state = 'disposed'
         break
@@ -120,33 +125,33 @@ class SessionHeadAccumulator {
 
   applyPersisted(event: HeadEvent): void {
     switch (event.type) {
-      case 'session.crashed':
-      case 'turn.started':
+      case EventTypes.SESSION_CRASHED:
+      case EventTypes.TURN_STARTED:
         this.applyType(event.type, event.runId, {})
         break
-      case 'session.team.changed': {
+      case EventTypes.SESSION_TEAM_CHANGED: {
         const team = (event.payload as { team?: SessionTeamBinding }).team
         this.applyType(event.type, event.runId, team === undefined ? {} : { team })
         break
       }
-      case 'run.created':
+      case EventTypes.RUN_CREATED:
         this.applyType(event.type, event.runId, {
           ...(event.parentRunId === undefined ? {} : { parentRunId: event.parentRunId }),
         })
         break
-      case 'run.state.changed':
+      case EventTypes.RUN_STATE_CHANGED:
         this.applyType(event.type, event.runId, {
           to: (event.payload as { to: RunState }).to,
         })
         break
-      case 'run.disposed':
+      case EventTypes.RUN_DISPOSED:
         this.applyType(event.type, event.runId, {})
         break
     }
   }
 
   applyBatchRow(row: SessionListHeadEvent): void {
-    if (row.type === 'session.team.changed') {
+    if (row.type === EventTypes.SESSION_TEAM_CHANGED) {
       this.team = row.team
       return
     }

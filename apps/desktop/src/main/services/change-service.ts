@@ -26,6 +26,7 @@ import {
   type FileChangeSummary,
   type FileContent,
   type UnsequencedEvent,
+  EventTypes,
 } from '@cairn/protocol'
 import type { FileChangeRecord, Storage } from '@cairn/storage'
 import {
@@ -246,7 +247,7 @@ export function createChangeService(options: ChangeServiceOptions): ChangeServic
         sessionId,
         runId: sessionId,
         ts: now(),
-        type: 'file.changed',
+        type: EventTypes.FILE_CHANGED,
         payload: {
           changeId: change.changeId,
           path: change.path,
@@ -346,7 +347,7 @@ export function createChangeService(options: ChangeServiceOptions): ChangeServic
         sessionId,
         runId: sessionId,
         ts: now(),
-        type: 'file.changed',
+        type: EventTypes.FILE_CHANGED,
         payload: {
           changeId: inverse.changeId,
           path: inverse.path,

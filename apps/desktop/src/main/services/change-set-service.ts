@@ -23,6 +23,7 @@ import {
   type ChangeSetFileInfo,
   type ChangeSetInfo,
   type ChangeSetSummary,
+  EventTypes,
 } from '@cairn/protocol'
 import type { ChangeSetFileRecord, ChangeSetRecord, Storage } from '@cairn/storage'
 import type { GitRunner } from '@cairn/checkpoint'
@@ -545,7 +546,7 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
           sessionId,
           runId: parentRunId ?? sessionId,
           ts: now(),
-          type: 'changeset.created',
+          type: EventTypes.CHANGESET_CREATED,
           payload: {
             changeSetId,
             childRunId: runId,
@@ -641,14 +642,14 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
       }
       for (const file of conflicts) {
         storage.changeSets.setFileStatus(changeSetId, file.path, 'conflict')
-        publish(record, 'changeset.conflict', {
+        publish(record, EventTypes.CHANGESET_CONFLICT, {
           changeSetId,
           path: file.path,
           resolution: 'pending',
         })
       }
       if (applied.length > 0) {
-        publish(record, 'changeset.applied', {
+        publish(record, EventTypes.CHANGESET_APPLIED, {
           changeSetId,
           paths: applied,
           ...(checkpointCommit === undefined ? {} : { checkpointCommit }),
@@ -676,7 +677,7 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
           }
           storage.changeSets.setStatus(changeSetId, 'rejected')
         })
-        publish(record, 'changeset.rejected', { changeSetId })
+        publish(record, EventTypes.CHANGESET_REJECTED, { changeSetId })
         return { changeSet: toInfo(storage.changeSets.get(changeSetId)!) }
       }
       for (const filePath of new Set(paths)) {
@@ -699,13 +700,17 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
       if (!file) throw new RpcError(ChangeSetErrorCode.NotFound, { changeSetId, path: filePath })
       if (resolution === 'manual') {
         storage.changeSets.setFileStatus(changeSetId, filePath, 'manual')
-        publish(record, 'changeset.conflict', { changeSetId, path: filePath, resolution: 'manual' })
+        publish(record, EventTypes.CHANGESET_CONFLICT, {
+          changeSetId,
+          path: filePath,
+          resolution: 'manual',
+        })
         finalize(changeSetId)
         return { changeSet: toInfo(storage.changeSets.get(changeSetId)!) }
       }
       if (resolution === 'keep-main') {
         storage.changeSets.setFileStatus(changeSetId, filePath, 'rejected')
-        publish(record, 'changeset.conflict', {
+        publish(record, EventTypes.CHANGESET_CONFLICT, {
           changeSetId,
           path: filePath,
           resolution: 'keep-main',
@@ -722,7 +727,7 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
       }
       await writeToWorkspace(targetPath, file)
       storage.changeSets.setFileStatus(changeSetId, filePath, 'accepted')
-      publish(record, 'changeset.conflict', {
+      publish(record, EventTypes.CHANGESET_CONFLICT, {
         changeSetId,
         path: filePath,
         resolution: 'take-child',

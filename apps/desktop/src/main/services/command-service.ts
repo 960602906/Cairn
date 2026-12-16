@@ -18,6 +18,7 @@ import {
 import { OutputChunkBuffer } from '@cairn/tools'
 import type { Storage } from '@cairn/storage'
 import type { SessionEventService } from './event-service.js'
+import { EventTypes } from '@cairn/protocol'
 
 const MAX_RUNNING = 8
 const MAX_OUTPUT = 100_000
@@ -231,7 +232,11 @@ export function createCommandService(options: CommandServiceOptions) {
         output.push(stream, text)
         queueOutput(command.commandId, entry, stream, text)
         try {
-          publish(command, 'command.output.delta', { commandId: command.commandId, stream, text })
+          publish(command, EventTypes.COMMAND_OUTPUT_DELTA, {
+            commandId: command.commandId,
+            stream,
+            text,
+          })
         } catch (error) {
           options.onError?.(error)
         }
@@ -259,7 +264,7 @@ export function createCommandService(options: CommandServiceOptions) {
           })
           publish(
             command,
-            status === 'stopped' ? 'command.stopped' : 'command.exited',
+            status === 'stopped' ? EventTypes.COMMAND_STOPPED : EventTypes.COMMAND_EXITED,
             status === 'stopped'
               ? { commandId: command.commandId }
               : { commandId: command.commandId, status, exitCode: result.exitCode },
@@ -272,7 +277,7 @@ export function createCommandService(options: CommandServiceOptions) {
             command: finished,
             ...output.display(),
           })
-          publish(command, 'command.exited', {
+          publish(command, EventTypes.COMMAND_EXITED, {
             commandId: command.commandId,
             status: 'failed',
             exitCode: null,
@@ -287,7 +292,7 @@ export function createCommandService(options: CommandServiceOptions) {
       entry.done = done
       active.set(command.commandId, entry)
       try {
-        publish(command, 'command.started', {
+        publish(command, EventTypes.COMMAND_STARTED, {
           commandId: command.commandId,
           command: command.command,
           cwd: command.cwd,

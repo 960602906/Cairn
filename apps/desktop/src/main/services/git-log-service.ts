@@ -24,6 +24,7 @@ import {
   type GitSessionLink,
   type GitWorkingStatusResult,
   type GitWorkingSummary,
+  EventTypes,
 } from '@cairn/protocol'
 import type { Storage } from '@cairn/storage'
 import type { SessionEventService } from './event-service.js'
@@ -141,14 +142,14 @@ function buildSessionTurnWindows(
     if (session.projectId !== projectId || seen.has(session.sessionId)) continue
     seen.add(session.sessionId)
     const turnEvents = events.readTypes(session.sessionId, [
-      'turn.started',
-      'turn.completed',
-      'turn.aborted',
-      'turn.failed',
+      EventTypes.TURN_STARTED,
+      EventTypes.TURN_COMPLETED,
+      EventTypes.TURN_ABORTED,
+      EventTypes.TURN_FAILED,
     ])
     let openStart: number | undefined
     for (const ev of turnEvents) {
-      if (ev.type === 'turn.started') {
+      if (ev.type === EventTypes.TURN_STARTED) {
         openStart = ev.ts
       } else if (openStart !== undefined) {
         windows.push({

@@ -4,6 +4,7 @@
  */
 import type { ContentPart, ModelRef, PersistedEvent } from '@cairn/protocol'
 import { clipText } from './title.js'
+import { EventTypes } from '@cairn/protocol'
 
 /**
  * 告诉模型只记录用户明确说过的话。标记语 "You keep a session brief." 也被端到端测试的
@@ -48,7 +49,7 @@ export function sameBrief(previous: string | undefined, next: string): boolean {
 export function latestBrief(events: readonly PersistedEvent[]): SessionBriefSnapshot | undefined {
   let found: SessionBriefSnapshot | undefined
   for (const event of events) {
-    if (event.type !== 'session.brief.updated') continue
+    if (event.type !== EventTypes.SESSION_BRIEF_UPDATED) continue
     const content = event.payload.content.trim()
     found = content ? { content, editedBy: event.payload.editedBy } : undefined
   }
@@ -91,23 +92,23 @@ export function briefUpdateInput(events: readonly PersistedEvent[]): BriefUpdate
 
   for (const event of events) {
     switch (event.type) {
-      case 'session.created':
+      case EventTypes.SESSION_CREATED:
         model = event.payload.model
         break
-      case 'session.model.changed':
+      case EventTypes.SESSION_MODEL_CHANGED:
         model = event.payload.model
         break
-      case 'message.user':
+      case EventTypes.MESSAGE_USER:
         pendingUser = textOf(event.payload.content)
         break
-      case 'message.assistant.completed':
+      case EventTypes.MESSAGE_ASSISTANT_COMPLETED:
         if (event.turnId && !event.payload.incomplete) {
           const list = assistants.get(event.turnId) ?? []
           list.push(textOf(event.payload.content))
           assistants.set(event.turnId, list)
         }
         break
-      case 'turn.completed': {
+      case EventTypes.TURN_COMPLETED: {
         if (!event.turnId) break
         const userText = pendingUser.trim()
         if (!userText) break

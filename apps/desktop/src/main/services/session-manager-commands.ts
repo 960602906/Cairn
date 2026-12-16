@@ -22,6 +22,7 @@ import {
   type RunLimits,
   type RunMode,
   type UnsequencedEvent,
+  EventTypes,
 } from '@cairn/protocol'
 import type { SessionRecord } from '@cairn/storage'
 import { createSessionPlanCommands } from './session-manager-plans.js'
@@ -181,7 +182,7 @@ export function createSessionCommands(ctx: SessionCommandsContext): SessionManag
     events.publish([
       {
         ...header(sessionId, sessionId),
-        type: 'session.created',
+        type: EventTypes.SESSION_CREATED,
         payload: {
           projectId: project.projectId,
           projectPath: project.path,
@@ -322,7 +323,7 @@ export function createSessionCommands(ctx: SessionCommandsContext): SessionManag
       events.publish([
         {
           ...header(sessionId, sessionId),
-          type: 'session.renamed',
+          type: EventTypes.SESSION_RENAMED,
           payload: { title: next, source: 'user' },
         },
       ])
@@ -335,14 +336,18 @@ export function createSessionCommands(ctx: SessionCommandsContext): SessionManag
         throw new RpcError(SessionErrorCode.Busy, { sessionId })
       }
       storage.sessions.archive(sessionId)
-      events.publish([{ ...header(sessionId, sessionId), type: 'session.archived', payload: {} }])
+      events.publish([
+        { ...header(sessionId, sessionId), type: EventTypes.SESSION_ARCHIVED, payload: {} },
+      ])
       return {}
     },
 
     unarchive({ sessionId }) {
       requireSession(sessionId)
       storage.sessions.unarchive(sessionId)
-      events.publish([{ ...header(sessionId, sessionId), type: 'session.unarchived', payload: {} }])
+      events.publish([
+        { ...header(sessionId, sessionId), type: EventTypes.SESSION_UNARCHIVED, payload: {} },
+      ])
       return {}
     },
 
@@ -365,7 +370,11 @@ export function createSessionCommands(ctx: SessionCommandsContext): SessionManag
       }
       storage.sessions.setModel(sessionId, model)
       events.publish([
-        { ...header(sessionId, sessionId), type: 'session.model.changed', payload: { model } },
+        {
+          ...header(sessionId, sessionId),
+          type: EventTypes.SESSION_MODEL_CHANGED,
+          payload: { model },
+        },
       ])
       return {}
     },
@@ -400,7 +409,7 @@ export function createSessionCommands(ctx: SessionCommandsContext): SessionManag
       events.publish([
         {
           ...header(sessionId, sessionId),
-          type: 'session.thinkingLevel.changed',
+          type: EventTypes.SESSION_THINKING_LEVEL_CHANGED,
           payload: { thinkingLevel },
         },
       ])
@@ -444,7 +453,7 @@ export function createSessionCommands(ctx: SessionCommandsContext): SessionManag
       const batch: UnsequencedEvent[] = [
         {
           ...header(sessionId, runId),
-          type: 'run.created',
+          type: EventTypes.RUN_CREATED,
           payload: {
             agent,
             model,
@@ -457,7 +466,7 @@ export function createSessionCommands(ctx: SessionCommandsContext): SessionManag
       if (getView(sessionId).info?.team !== undefined) {
         batch.push({
           ...header(sessionId, runId),
-          type: 'session.team.changed',
+          type: EventTypes.SESSION_TEAM_CHANGED,
           payload: {},
         })
       }
@@ -490,7 +499,7 @@ export function createSessionCommands(ctx: SessionCommandsContext): SessionManag
         // 宿主空闲时仍带着团队说明：停掉它，下一次输入按普通 Agent 重新启动。
         await stopIdleHost()
         events.publish([
-          { ...header(sessionId, sessionId), type: 'session.team.changed', payload: {} },
+          { ...header(sessionId, sessionId), type: EventTypes.SESSION_TEAM_CHANGED, payload: {} },
         ])
         return {}
       }
@@ -511,7 +520,7 @@ export function createSessionCommands(ctx: SessionCommandsContext): SessionManag
       const batch: UnsequencedEvent[] = [
         {
           ...header(sessionId, runId),
-          type: 'session.team.changed',
+          type: EventTypes.SESSION_TEAM_CHANGED,
           payload: { team: resolved.team },
         },
       ]
@@ -521,7 +530,7 @@ export function createSessionCommands(ctx: SessionCommandsContext): SessionManag
         if (!model) throw new RpcError(SessionErrorCode.UnknownModel)
         batch.push({
           ...header(sessionId, runId),
-          type: 'run.created',
+          type: EventTypes.RUN_CREATED,
           payload: {
             agent: resolved.coordinator,
             model,

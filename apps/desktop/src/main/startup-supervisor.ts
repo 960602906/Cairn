@@ -11,6 +11,7 @@ import {
   type PermissionMode,
   type ScheduledTaskCreate,
   type ScheduledTaskUpdate,
+  EventTypes,
 } from '@cairn/protocol'
 import { createPrewarmedHostSpawner, createUtilityHostSpawner } from './services/host-process.js'
 import { createHostSupervisor } from './services/host-supervisor.js'
@@ -177,7 +178,7 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
     recallMemory: (sessionId, params) => memories.recall({ sessionId, ...params }),
     summarize: (sessionId, transcript) => compaction.summarize(sessionId, transcript),
     sessionBrief: (sessionId) =>
-      latestBrief(events.readTypes(sessionId, ['session.brief.updated']))?.content,
+      latestBrief(events.readTypes(sessionId, [EventTypes.SESSION_BRIEF_UPDATED]))?.content,
     loadSkills: (sessionId, agent) => agents.skillsFor(agent, sessionId),
     resolveMcpTools: (_sessionId, agent) => agents.mcpToolsFor(agent),
     // 团队模板（M7-09）：普通会话并入选中的模板（最新已发布版本）。

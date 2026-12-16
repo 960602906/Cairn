@@ -16,16 +16,23 @@ import { Button } from '../ui/index.js'
 import { SettingsHeader } from './SettingsPage.js'
 import { TeamsSettings } from './TeamsSettings.js'
 
+const AGENTS_SETTINGS_TABS = {
+  AGENTS: 'agents',
+  TEAMS: 'teams',
+} as const
+
+type AgentsSettingsTab = (typeof AGENTS_SETTINGS_TABS)[keyof typeof AGENTS_SETTINGS_TABS]
+
 export function AgentsSettings({
-  initialTab = 'agents',
+  initialTab = AGENTS_SETTINGS_TABS.AGENTS,
 }: {
-  readonly initialTab?: 'agents' | 'teams'
+  readonly initialTab?: AgentsSettingsTab
 } = {}) {
   const { t } = useTranslation('settings')
   const { t: ta } = useTranslation('agents')
   const duplicateAgent = useSessionStore((s) => s.duplicateAgent)
   const refreshAgents = useSessionStore((s) => s.refreshAgents)
-  const [tab, setTab] = useState<'agents' | 'teams'>(initialTab)
+  const [tab, setTab] = useState<AgentsSettingsTab>(initialTab)
   /** `undefined` 为列表；`'new'` 为空白草稿；其他为 Agent id。 */
   const [open, setOpen] = useState<string | 'new' | undefined>(undefined)
 
@@ -37,8 +44,8 @@ export function AgentsSettings({
     >
       {(
         [
-          ['agents', t('section.agents.title')],
-          ['teams', t('section.teams.title')],
+          [AGENTS_SETTINGS_TABS.AGENTS, t('section.agents.title')],
+          [AGENTS_SETTINGS_TABS.TEAMS, t('section.teams.title')],
         ] as const
       ).map(([id, label]) => {
         const selected = tab === id
@@ -60,7 +67,7 @@ export function AgentsSettings({
     </div>
   )
 
-  if (tab === 'teams') {
+  if (tab === AGENTS_SETTINGS_TABS.TEAMS) {
     return <TeamsSettings switcher={switcher} />
   }
 

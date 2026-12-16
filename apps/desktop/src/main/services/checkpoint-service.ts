@@ -23,6 +23,7 @@ import {
   type CheckpointRestorePlan,
   type CheckpointSummary,
   type ErrorInfo,
+  EventTypes,
 } from '@cairn/protocol'
 import type { Storage } from '@cairn/storage'
 import type { SessionEventService } from './event-service.js'
@@ -90,7 +91,7 @@ export function createCheckpointService(options: CheckpointServiceOptions): Chec
     if (!options.location(sessionId)) return []
     const out: CheckpointSummary[] = []
     for (const event of events.readAfter(sessionId, 0)) {
-      if (event.type !== 'checkpoint.created') continue
+      if (event.type !== EventTypes.CHECKPOINT_CREATED) continue
       out.push({
         checkpointId: event.payload.checkpointId,
         reason: event.payload.reason,
@@ -147,7 +148,10 @@ export function createCheckpointService(options: CheckpointServiceOptions): Chec
     const all = events.readAfter(sessionId, 0)
     let target: number | undefined
     for (const event of all) {
-      if (event.type === 'checkpoint.created' && event.payload.checkpointId === checkpointId) {
+      if (
+        event.type === EventTypes.CHECKPOINT_CREATED &&
+        event.payload.checkpointId === checkpointId
+      ) {
         target = event.seq
       }
     }
@@ -158,7 +162,7 @@ export function createCheckpointService(options: CheckpointServiceOptions): Chec
     const hunkState = new Map<string, 'pending' | 'reverted'>()
     const created = new Map<string, number>()
     for (const event of all) {
-      if (event.type === 'file.changed') {
+      if (event.type === EventTypes.FILE_CHANGED) {
         const record = records.get(event.payload.changeId)
         if (!record) continue
         if (record.revertOf !== undefined) {
@@ -177,9 +181,9 @@ export function createCheckpointService(options: CheckpointServiceOptions): Chec
         state.set(record.changeId, event.seq <= target ? 'applied' : 'reverted')
       } else if (event.seq > target) {
         continue
-      } else if (event.type === 'checkpoint.created') {
+      } else if (event.type === EventTypes.CHECKPOINT_CREATED) {
         created.set(event.payload.checkpointId, event.seq)
-      } else if (event.type === 'checkpoint.restored') {
+      } else if (event.type === EventTypes.CHECKPOINT_RESTORED) {
         const from = created.get(event.payload.checkpointId)
         if (from === undefined) continue
         for (const [changeId, at] of changedAt) {
@@ -244,7 +248,7 @@ export function createCheckpointService(options: CheckpointServiceOptions): Chec
             sessionId,
             runId: sessionId,
             ts: now(),
-            type: 'checkpoint.created',
+            type: EventTypes.CHECKPOINT_CREATED,
             payload: {
               checkpointId: result.commit,
               reason: 'before_merge',
@@ -270,12 +274,12 @@ export function createCheckpointService(options: CheckpointServiceOptions): Chec
         events.publish([
           {
             ...header,
-            type: 'checkpoint.created',
+            type: EventTypes.CHECKPOINT_CREATED,
             payload: { checkpointId: plan.before, reason: 'before_restore' },
           },
           {
             ...header,
-            type: 'checkpoint.restored',
+            type: EventTypes.CHECKPOINT_RESTORED,
             payload: { checkpointId, truncateConversation: false },
           },
         ])

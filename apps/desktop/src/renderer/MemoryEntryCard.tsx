@@ -13,6 +13,7 @@ import { resolveAgentName } from './agents/model.js'
 import { MemoryImportance, MemorySpine } from './memory-visuals.js'
 import { useSessionStore } from './store-context.js'
 import { Button, ConfirmDialog, cn } from './ui/index.js'
+import { MemorySources } from '@cairn/protocol/runtime'
 
 const COLLAPSED_LENGTH = 180
 const COLLAPSED_LINES = 4
@@ -62,7 +63,7 @@ export function MemoryEntryCard({
       )
     : entry.source === 'user'
       ? t('memory.manage.sourceUser')
-      : entry.source === 'extract' || entry.source === 'compaction_extract'
+      : entry.source === 'extract' || entry.source === MemorySources.COMPACTION_EXTRACT
         ? t('memory.manage.sourceExtract')
         : t('memory.manage.sourceUnknownName')
   const proposed = entry.status === 'proposed'

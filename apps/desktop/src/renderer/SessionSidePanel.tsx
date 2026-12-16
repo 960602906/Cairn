@@ -45,6 +45,8 @@ import {
   IconButton,
 } from './ui/index.js'
 
+const HOME_TAB_ID = 'home' as const
+
 export {
   fileTabId,
   fileTabPath,
@@ -288,7 +290,7 @@ export function SessionSidePanel({
     const target = buttons[next]
     target?.focus()
     const tab = target?.dataset.tab
-    if (tab === 'home') onHome()
+    if (tab === HOME_TAB_ID) onHome()
     else if (tab !== undefined) onActivateTab(tab as SessionTab)
   }
   const closeTab = (id: SessionTab) => {

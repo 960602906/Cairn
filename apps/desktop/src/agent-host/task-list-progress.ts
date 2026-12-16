@@ -25,6 +25,7 @@ import {
   UPDATE_MEMORY_TOOL,
   type AgentRunHandle,
 } from '@cairn/core'
+import { EventTypes } from '@cairn/protocol'
 
 /** 不触发自动进度的工具：列表 / 计划维护、提问与记忆，不算工作开始。 */
 const NON_WORK_TOOLS: ReadonlySet<string> = new Set([
@@ -123,7 +124,7 @@ export function createTaskListProgress(options: {
     const next = list.items.find((item) => item.status === 'pending')
     if (!next) return
     update(list.listId, next.itemId, 'in_progress', undefined)
-    run.emitEvent('tasklist.item.updated', {
+    run.emitEvent(EventTypes.TASKLIST_ITEM_UPDATED, {
       listId: list.listId,
       itemId: next.itemId,
       status: 'in_progress',
@@ -159,22 +160,22 @@ export function createTaskListProgress(options: {
     update,
     handleEvent: (event) => {
       switch (event.type) {
-        case 'tool.requested':
+        case EventTypes.TOOL_REQUESTED:
           requested.set(event.payload.toolCallId, event.payload.name)
           break
-        case 'tool.started': {
+        case EventTypes.TOOL_STARTED: {
           const name = requested.get(event.payload.toolCallId)
           requested.delete(event.payload.toolCallId)
           if (name !== undefined) autoStart(name)
           break
         }
-        case 'tool.completed':
-        case 'tool.failed':
-        case 'tool.cancelled':
+        case EventTypes.TOOL_COMPLETED:
+        case EventTypes.TOOL_FAILED:
+        case EventTypes.TOOL_CANCELLED:
           requested.delete(event.payload.toolCallId)
           break
-        case 'turn.completed':
-        case 'turn.aborted':
+        case EventTypes.TURN_COMPLETED:
+        case EventTypes.TURN_ABORTED:
           requested.clear()
           break
         default:

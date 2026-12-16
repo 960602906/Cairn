@@ -16,6 +16,8 @@ import {
   type ActivityListResult,
   type ActivityRunning,
   type EventEnvelope,
+  EventTypes,
+  RunStates,
 } from '@cairn/protocol'
 import type { Storage } from '@cairn/storage'
 import type { ApprovalService } from './approval-service.js'
@@ -163,8 +165,8 @@ export function createActivityService(options: ActivityServiceOptions): Activity
   const scanSessionUncached = (sessionId: string, title: string): SessionScan => {
     const events = options.events.readAfter(sessionId, 0)
     if (events.length === 0) return { completed: [] }
-    if (events.some((event) => event.type === 'session.archived')) return { completed: [] }
-    const crashed = events.some((event) => event.type === 'session.crashed')
+    if (events.some((event) => event.type === EventTypes.SESSION_ARCHIVED)) return { completed: [] }
+    const crashed = events.some((event) => event.type === EventTypes.SESSION_CRASHED)
 
     const runInfo = new Map<string, RunInfo>()
     const turnLimit = new Set<string>()
@@ -178,7 +180,7 @@ export function createActivityService(options: ActivityServiceOptions): Activity
 
     for (const event of events) {
       switch (event.type) {
-        case 'run.created':
+        case EventTypes.RUN_CREATED:
           if (!isAgentDraftRef(event.payload.agent)) {
             runInfo.set(event.runId, {
               agent: event.payload.agent,
@@ -186,29 +188,29 @@ export function createActivityService(options: ActivityServiceOptions): Activity
             })
           }
           break
-        case 'message.user': {
+        case EventTypes.MESSAGE_USER: {
           lastText = cleanText(eventText(event), options)
           if (event.turnId) turnText.set(event.turnId, lastText)
           break
         }
-        case 'turn.limit_reached':
+        case EventTypes.TURN_LIMIT_REACHED:
           if (event.turnId) turnLimit.add(event.turnId)
           break
-        case 'run.child.completed':
+        case EventTypes.RUN_CHILD_COMPLETED:
           if (event.payload.changeSetId !== undefined) {
             turnChangeSets.set(`${event.runId}:${event.turnId ?? ''}`, event.payload.changeSetId)
             runChangeSets.set(event.runId, event.payload.changeSetId)
           }
           break
-        case 'turn.completed':
-        case 'turn.aborted':
-        case 'turn.failed': {
+        case EventTypes.TURN_COMPLETED:
+        case EventTypes.TURN_ABORTED:
+        case EventTypes.TURN_FAILED: {
           const info = runInfo.get(event.runId)
           if (!info || info.parentRunId !== undefined) break
           const status: ActivityCompletedStatus =
-            event.type === 'turn.completed'
+            event.type === EventTypes.TURN_COMPLETED
               ? 'completed'
-              : event.type === 'turn.aborted'
+              : event.type === EventTypes.TURN_ABORTED
                 ? 'aborted'
                 : event.turnId && turnLimit.has(event.turnId)
                   ? 'limit_reached'
@@ -244,7 +246,7 @@ export function createActivityService(options: ActivityServiceOptions): Activity
       !isAgentDraftRef(root.agent) &&
       (root.state === 'thinking' ||
         root.state === 'tooling' ||
-        root.state === 'awaiting_children' ||
+        root.state === RunStates.AWAITING_CHILDREN ||
         root.state === 'aborting')
     ) {
       const turn = root.turns.at(-1)
@@ -314,14 +316,18 @@ export function createActivityService(options: ActivityServiceOptions): Activity
     }
   }
 
-  const runAffecting = new Set([
-    'run.state.changed',
-    'session.archived',
-    'session.crashed',
-    'session.renamed',
-    'message.user',
+  const runAffecting: ReadonlySet<string> = new Set([
+    EventTypes.RUN_STATE_CHANGED,
+    EventTypes.SESSION_ARCHIVED,
+    EventTypes.SESSION_CRASHED,
+    EventTypes.SESSION_RENAMED,
+    EventTypes.MESSAGE_USER,
   ])
-  const terminalEvents = new Set(['turn.completed', 'turn.aborted', 'turn.failed'])
+  const terminalEvents: ReadonlySet<string> = new Set([
+    EventTypes.TURN_COMPLETED,
+    EventTypes.TURN_ABORTED,
+    EventTypes.TURN_FAILED,
+  ])
   const runCoalesceMs = ACTIVITY_RUN_COALESCE_MS
   let runCoalesceTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -350,7 +356,7 @@ export function createActivityService(options: ActivityServiceOptions): Activity
     let crashed = false
     for (const event of batch) {
       if (runAffecting.has(event.type)) runs = true
-      if (event.type === 'session.crashed') crashed = true
+      if (event.type === EventTypes.SESSION_CRASHED) crashed = true
       if (terminalEvents.has(event.type)) terminal = true
     }
     if (terminal) {

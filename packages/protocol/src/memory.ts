@@ -6,22 +6,32 @@
 import { z } from 'zod'
 import { Id, Timestamp } from './common.js'
 import { MemoryScope } from './agents.js'
+import { MemoryProposalKinds, MemorySources, MemoryStatuses } from './constants.js'
 
 /** 单条记忆的正文上限，与 `remember` 工具一致。 */
 export const MEMORY_CONTENT_MAX = 2_000
 
-export const MemoryStatus = z.enum(['proposed', 'active'])
+export const MemoryStatus = z.enum([MemoryStatuses.PROPOSED, MemoryStatuses.ACTIVE])
 export type MemoryStatus = z.infer<typeof MemoryStatus>
 
 /**
  * 条目来源（M10-01）：`remember` 是模型调用工具写入，`extract` 是回合后自动提取（M10-02），
  * `user` 是用户在设置页直接创建，`compaction_extract` 是压缩后的补充提取（M10-02）。
  */
-export const MemorySource = z.enum(['remember', 'extract', 'user', 'compaction_extract'])
+export const MemorySource = z.enum([
+  MemorySources.REMEMBER,
+  MemorySources.EXTRACT,
+  MemorySources.USER,
+  MemorySources.COMPACTION_EXTRACT,
+])
 export type MemorySource = z.infer<typeof MemorySource>
 
 /** 提议条目要执行的动作：默认创建；`correct` / `forget` 在用户确认后取代或删除 `correctsMemoryId`。 */
-export const MemoryProposalKind = z.enum(['create', 'correct', 'forget'])
+export const MemoryProposalKind = z.enum([
+  MemoryProposalKinds.CREATE,
+  MemoryProposalKinds.CORRECT,
+  MemoryProposalKinds.FORGET,
+])
 export type MemoryProposalKind = z.infer<typeof MemoryProposalKind>
 
 /** 重要性的取值范围：0（最低）～1（最高）。新条目默认 0.5。 */

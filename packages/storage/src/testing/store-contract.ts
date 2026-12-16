@@ -10,6 +10,7 @@
 import type { PermissionRule, PersistedEvent } from '@cairn/protocol'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { StorageError, StorageErrorCode, type ProposeMemoryInput, type Storage } from '../types.js'
+import { EventTypes } from '@cairn/protocol'
 
 export type StorageFactory = (now: () => number) => Storage
 
@@ -21,7 +22,7 @@ export function userEvent(sessionId: string, seq: number, text = `m${seq}`): Per
     runId: 'run-1',
     ts: 1_000 + seq,
     seq,
-    type: 'message.user',
+    type: EventTypes.MESSAGE_USER,
     payload: { messageId: `msg-${seq}`, content: [{ type: 'text', text }] },
   }
 }
@@ -377,7 +378,7 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
             runId: 'run-1',
             ts: 1_001,
             seq: 2,
-            type: 'message.assistant.completed',
+            type: EventTypes.MESSAGE_ASSISTANT_COMPLETED,
             payload: {
               messageId: 'msg-2',
               content: [{ type: 'text', text: '已经修好登录问题了' }],
@@ -544,7 +545,7 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
             runId: 'af1',
             seq: 1,
             ts: 310,
-            type: 'message.user',
+            type: EventTypes.MESSAGE_USER,
             payload: { messageId: 'm-af', content: [{ type: 'text', text: 'autofix secret' }] },
           },
         ])
@@ -733,7 +734,7 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
             runId: 'run-1',
             ts: 1_002,
             seq: 2,
-            type: 'session.archived',
+            type: EventTypes.SESSION_ARCHIVED,
             payload: {},
           },
           userEvent('s1', 3),
@@ -743,21 +744,23 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
             runId: 'run-1',
             ts: 1_004,
             seq: 4,
-            type: 'session.archived',
+            type: EventTypes.SESSION_ARCHIVED,
             payload: {},
           },
         ])
-        expect(storage.events.readTypes('s1', ['session.archived']).map((e) => e.seq)).toEqual([
-          2, 4,
-        ])
-        expect(storage.events.readTypes('s1', ['message.user']).map((e) => e.seq)).toEqual([1, 3])
-        expect(storage.events.readTypes('s1', ['session.archived'], 1).map((e) => e.seq)).toEqual([
-          2,
-        ])
-        expect(storage.events.readTypes('s1', ['session.archived'], 0)).toEqual([])
+        expect(
+          storage.events.readTypes('s1', [EventTypes.SESSION_ARCHIVED]).map((e) => e.seq),
+        ).toEqual([2, 4])
+        expect(storage.events.readTypes('s1', [EventTypes.MESSAGE_USER]).map((e) => e.seq)).toEqual(
+          [1, 3],
+        )
+        expect(
+          storage.events.readTypes('s1', [EventTypes.SESSION_ARCHIVED], 1).map((e) => e.seq),
+        ).toEqual([2])
+        expect(storage.events.readTypes('s1', [EventTypes.SESSION_ARCHIVED], 0)).toEqual([])
         expect(storage.events.readTypes('s1', [])).toEqual([])
-        expect(storage.events.readTypes('s1', ['session.crashed'])).toEqual([])
-        expect(storage.events.readTypes('unknown', ['session.archived'])).toEqual([])
+        expect(storage.events.readTypes('s1', [EventTypes.SESSION_CRASHED])).toEqual([])
+        expect(storage.events.readTypes('unknown', [EventTypes.SESSION_ARCHIVED])).toEqual([])
       })
 
       it('reads one turn since the previous root terminal event', () => {
@@ -769,7 +772,7 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
           ts: 1_000 + seq,
           seq,
           turnId,
-          type: 'turn.completed',
+          type: EventTypes.TURN_COMPLETED,
           payload: { durationMs: 1 },
         })
         storage.events.append([
@@ -783,7 +786,7 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
             ts: 1_003,
             seq: 3,
             turnId: 'child',
-            type: 'turn.completed',
+            type: EventTypes.TURN_COMPLETED,
             payload: { durationMs: 1 },
           },
           userEvent('s1', 4, 'next'),
@@ -794,7 +797,7 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
             ts: 1_005,
             seq: 5,
             turnId: 't2',
-            type: 'turn.started',
+            type: EventTypes.TURN_STARTED,
             payload: {},
           },
           completed(6, 't2'),
@@ -863,7 +866,7 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
         seed()
         const delta = {
           ...userEvent('s1', 1),
-          type: 'message.assistant.delta',
+          type: EventTypes.MESSAGE_ASSISTANT_DELTA,
           payload: { messageId: 'a', text: 'x' },
         } as unknown as PersistedEvent
         expectStorageError(() => storage.events.append([delta]), StorageErrorCode.InvalidEvent)

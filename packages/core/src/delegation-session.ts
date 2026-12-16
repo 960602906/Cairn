@@ -3,6 +3,7 @@ import type { DelegateInput, DelegationPolicy, DelegationValidation } from '@cai
 import type { AgentRunHandle } from './run-supervisor.js'
 import type { DelegationChain } from './delegation.js'
 import { validateDelegation } from './delegation.js'
+import { EventTypes } from '@cairn/protocol'
 
 /** 委派记账：每个父运行一份，跟踪深度链、每轮子运行数、并发数与重复任务。 */
 export class DelegationSession {
@@ -23,7 +24,7 @@ export class DelegationSession {
     this.chain = options.chain
     // 父运行进入新一轮时清空每轮计数与重复记录。
     this.#parent.onEvent((event) => {
-      if (event.type === 'turn.started') this.beginTurn()
+      if (event.type === EventTypes.TURN_STARTED) this.beginTurn()
     })
   }
 

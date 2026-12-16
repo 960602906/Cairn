@@ -24,6 +24,7 @@ import {
   type SessionBriefSnapshot,
 } from './brief.js'
 import { mergeBySeq, persistedBatch, type SessionEventService } from './event-service.js'
+import { EventTypes } from '@cairn/protocol'
 
 export type { CompleteFn } from './auxiliary-model.js'
 
@@ -78,9 +79,9 @@ export function createBriefService(options: BriefServiceOptions): BriefService {
     // 会话级少量事件（当前要点、模型）+ 最近一轮正文，不再重放整场会话。
     const context = mergeBySeq(
       options.events.readTypes(sessionId, [
-        'session.created',
-        'session.model.changed',
-        'session.brief.updated',
+        EventTypes.SESSION_CREATED,
+        EventTypes.SESSION_MODEL_CHANGED,
+        EventTypes.SESSION_BRIEF_UPDATED,
       ]),
       options.events.readTurn(sessionId, completed.seq),
       batch,
@@ -113,19 +114,21 @@ export function createBriefService(options: BriefServiceOptions): BriefService {
         {
           ...header,
           turnId: input.turnId,
-          type: 'usage.reported',
+          type: EventTypes.USAGE_REPORTED,
           payload: { model, usage: result.usage, auxiliary: true },
         },
       ]
       if (auto()) {
-        const latest = latestBrief(options.events.readTypes(sessionId, ['session.brief.updated']))
+        const latest = latestBrief(
+          options.events.readTypes(sessionId, [EventTypes.SESSION_BRIEF_UPDATED]),
+        )
         const base: SessionBriefSnapshot | undefined =
           latest?.editedBy === 'user' ? latest : (latest ?? input.brief)
         const merged = mergeBrief(base, result.text)
         if (merged.trim() && !sameBrief(latest?.content ?? input.brief?.content, merged)) {
           out.unshift({
             ...header,
-            type: 'session.brief.updated',
+            type: EventTypes.SESSION_BRIEF_UPDATED,
             payload: {
               content: merged.trim(),
               editedBy: base?.editedBy === 'user' ? 'user' : 'agent',
@@ -178,7 +181,7 @@ export function createBriefService(options: BriefServiceOptions): BriefService {
   const unsubscribe = options.events.subscribe((sessionId, rawBatch) => {
     const batch = persistedBatch(rawBatch)
     const completed = batch.find(
-      (event) => event.type === 'turn.completed' && event.parentRunId === undefined,
+      (event) => event.type === EventTypes.TURN_COMPLETED && event.parentRunId === undefined,
     )
     if (!completed) return
     schedule(sessionId, completed, batch)

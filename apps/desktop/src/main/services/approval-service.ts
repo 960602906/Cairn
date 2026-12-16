@@ -19,6 +19,7 @@ import {
   type HostApprovalRequest,
   type HostApprovalResponse,
   type PermissionRule,
+  ApprovalDecisions,
 } from '@cairn/protocol'
 import type { PermissionService } from './permission-service.js'
 
@@ -129,18 +130,22 @@ export function createApprovalService(options: ApprovalServiceOptions): Approval
       // 「始终允许」会按工具名全局放行，把一次审批泛化成任意参数的通行证（P0-3）。
       // 界面同样隐藏这两个选项，这里作为第二道防线降级为「允许一次」。
       const decision_ =
-        (decision === 'allow_session' || decision === 'allow_project') &&
+        (decision === ApprovalDecisions.ALLOW_SESSION ||
+          decision === ApprovalDecisions.ALLOW_PROJECT) &&
         entry.request.tool.trust === 'third-party'
-          ? 'allow_once'
+          ? ApprovalDecisions.ALLOW_ONCE
           : decision
       let rule: PermissionRule | undefined
-      if (decision_ === 'allow_session' || decision_ === 'allow_project') {
+      if (
+        decision_ === ApprovalDecisions.ALLOW_SESSION ||
+        decision_ === ApprovalDecisions.ALLOW_PROJECT
+      ) {
         // 保存失败时抛出，审批保持未决
         rule = options.permissions.addRule(
           sessionId,
           approvalRule({
             id: createId(),
-            scope: decision_ === 'allow_session' ? 'session' : 'project',
+            scope: decision_ === ApprovalDecisions.ALLOW_SESSION ? 'session' : 'project',
             definition: { name: entry.request.tool.name },
             targets: {
               ...(entry.request.targets.paths ? { paths: entry.request.targets.paths } : {}),

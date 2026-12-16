@@ -6,7 +6,7 @@
  * - 批准之后的正常轮次多一个 `update_plan_step`，用步骤 id 更新进度，说明写在事件的 `note` 上；
  * - 执行期间用户改任务时，模型用 `revise_plan_steps` 提交完整的新步骤列表，界面实时刷新。
  */
-import { PlanDocument as PlanDocumentSchema } from '@cairn/protocol'
+import { PlanDocument as PlanDocumentSchema, EventTypes } from '@cairn/protocol'
 import type { PlanDocument } from '@cairn/protocol'
 import { isArtifactWriteRequest, type PermissionGuard } from './permissions.js'
 import { ToolError, ToolErrorCode, type ToolDefinition, type ToolRegistry } from './tools.js'
@@ -217,7 +217,7 @@ function proposePlanTool(deps: PlanToolDeps): ToolDefinition {
         ? parsed.data
         : { ...parsed.data, markdown: renderPlan(parsed.data) }
       const effect: RuntimeToolEffect = {
-        type: 'plan.proposed',
+        type: EventTypes.PLAN_PROPOSED,
         payload: { planId: deps.createId(), content },
       }
       return {

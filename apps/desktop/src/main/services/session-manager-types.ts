@@ -18,12 +18,13 @@ import type { Storage } from '@cairn/storage'
 import type { SessionEventService } from './event-service.js'
 import type { HostHandle, HostInit, HostSupervisor } from './host-supervisor.js'
 import type { SessionCommands } from './renderer-gateway.js'
+import { EventTypes } from '@cairn/protocol'
 
 export const SessionErrorCode = {
   NotFound: 'storage.not_found',
   Busy: 'run.busy',
   /** 管理器已关闭（应用正在退出）。 */
-  Closed: 'run.disposed',
+  Closed: EventTypes.RUN_DISPOSED,
   InvalidParams: 'rpc.invalid_params',
   /** 创建会话时指定的模型没有配置。 */
   UnknownModel: 'session.unknown_model',

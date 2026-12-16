@@ -9,6 +9,7 @@ import { COMPACTION_SYSTEM_PROMPT, type CredentialProvider } from '@cairn/core'
 import type { HostModelConfig, ModelRef, PersistedEvent, Settings } from '@cairn/protocol'
 import { defaultComplete, resolveAuxiliaryModel, type CompleteFn } from './auxiliary-model.js'
 import type { SessionEventService } from './event-service.js'
+import { EventTypes } from '@cairn/protocol'
 
 export type { CompleteFn } from './auxiliary-model.js'
 
@@ -38,7 +39,10 @@ export interface CompactService {
 function sessionModel(events: readonly PersistedEvent[]): ModelRef | undefined {
   for (let i = events.length - 1; i >= 0; i -= 1) {
     const event = events[i]
-    if (event?.type === 'session.model.changed' || event?.type === 'session.created') {
+    if (
+      event?.type === EventTypes.SESSION_MODEL_CHANGED ||
+      event?.type === EventTypes.SESSION_CREATED
+    ) {
       return event.payload.model
     }
   }
@@ -91,7 +95,7 @@ export function createCompactService(options: CompactServiceOptions): CompactSer
             sessionId,
             runId,
             ts: now(),
-            type: 'usage.reported',
+            type: EventTypes.USAGE_REPORTED,
             payload: { model, usage: result.usage, auxiliary: true },
           },
         ])

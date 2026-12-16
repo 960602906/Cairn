@@ -16,6 +16,7 @@ import {
   type RunEngineOptions,
   type TurnContext,
 } from './run-engine-support.js'
+import { EventTypes } from '@cairn/protocol'
 
 export type RunEngineRuntimeEmit = <T extends EventType>(type: T, payload: EventPayload<T>) => void
 
@@ -119,7 +120,7 @@ export function savePartial(ctx: RunEngineRuntimeContext, turn: TurnContext): vo
     .filter((s) => s.trim() !== '')
     .join('\n\n')
   const content = parsed.text === '' ? [] : [{ type: 'text' as const, text: parsed.text }]
-  ctx.emit('message.assistant.completed', {
+  ctx.emit(EventTypes.MESSAGE_ASSISTANT_COMPLETED, {
     messageId: turn.messageId,
     content,
     ...(reasoningText === ''
@@ -132,7 +133,7 @@ export function savePartial(ctx: RunEngineRuntimeContext, turn: TurnContext): vo
 
 export function failTurn(ctx: RunEngineRuntimeContext, error: ErrorInfo, retryable: boolean): void {
   ctx.transition('failed')
-  ctx.emit('turn.failed', { error, retryable })
+  ctx.emit(EventTypes.TURN_FAILED, { error, retryable })
 }
 
 export function endTurn(
@@ -153,12 +154,12 @@ export function endTurn(
   if (turn.abortReason || (event.outcome === 'aborted' && !turn.limitHit)) {
     if (ctx.state() !== 'aborting') ctx.transition('aborting')
     ctx.transition('idle')
-    ctx.emit('turn.aborted', { reason: turn.abortReason ?? 'shutdown' })
+    ctx.emit(EventTypes.TURN_ABORTED, { reason: turn.abortReason ?? 'shutdown' })
     return
   }
   if (turn.limitHit) {
     const limit = turn.limitHit
-    ctx.emit('turn.limit_reached', { limit, value: ctx.limits[limit] ?? 0 })
+    ctx.emit(EventTypes.TURN_LIMIT_REACHED, { limit, value: ctx.limits[limit] ?? 0 })
     failTurn(ctx, { code: RunEngineErrorCode.LimitReached, params: { limit } }, true)
     return
   }
@@ -168,14 +169,14 @@ export function endTurn(
   }
   if (ctx.state() === 'tooling') ctx.transition('thinking')
   ctx.transition('completed')
-  ctx.emit('turn.completed', { durationMs })
+  ctx.emit(EventTypes.TURN_COMPLETED, { durationMs })
 }
 
 export function onRuntimeEvent(ctx: RunEngineRuntimeContext, event: RuntimeEvent): void {
   const turn = ctx.turn()
   if (!turn || turn.ended) return
   switch (event.type) {
-    case 'step.started': {
+    case EventTypes.STEP_STARTED: {
       if (turn.limitHit) return
       const limit = exceededLimit(ctx, turn)
       if (limit) {
@@ -194,7 +195,7 @@ export function onRuntimeEvent(ctx: RunEngineRuntimeContext, event: RuntimeEvent
       }
       turn.messageId = undefined
       if (ctx.state() === 'tooling') ctx.transition('thinking')
-      ctx.emit('step.started', { model: event.model })
+      ctx.emit(EventTypes.STEP_STARTED, { model: event.model })
       return
     }
     case 'text.delta':
@@ -204,7 +205,9 @@ export function onRuntimeEvent(ctx: RunEngineRuntimeContext, event: RuntimeEvent
       if (event.type === 'text.delta') turn.step.text += event.text
       else turn.step.reasoning += event.text
       const type =
-        event.type === 'text.delta' ? 'message.assistant.delta' : 'message.reasoning.delta'
+        event.type === 'text.delta'
+          ? EventTypes.MESSAGE_ASSISTANT_DELTA
+          : EventTypes.MESSAGE_REASONING_DELTA
       ctx.emit(type, { messageId: turn.messageId, text: event.text })
       return
     }
@@ -224,7 +227,7 @@ export function onRuntimeEvent(ctx: RunEngineRuntimeContext, event: RuntimeEvent
       }
       turn.step.completed = true
       turn.messageId ??= ctx.createId()
-      ctx.emit('message.assistant.completed', {
+      ctx.emit(EventTypes.MESSAGE_ASSISTANT_COMPLETED, {
         messageId: turn.messageId,
         content,
         ...(reasoning ? { reasoning } : {}),
@@ -233,18 +236,18 @@ export function onRuntimeEvent(ctx: RunEngineRuntimeContext, event: RuntimeEvent
       })
       return
     }
-    case 'step.completed': {
+    case EventTypes.STEP_COMPLETED: {
       const step = turn.step
       if (!step) return
       savePartial(ctx, turn)
-      ctx.emit('step.completed', {
+      ctx.emit(EventTypes.STEP_COMPLETED, {
         model: step.model,
         finishReason: event.finishReason,
         durationMs: Math.max(0, ctx.now() - step.startedAt),
         ...(event.usage ? { usage: event.usage } : {}),
       })
       if (event.usage) {
-        ctx.emit('usage.reported', { model: step.model, usage: event.usage })
+        ctx.emit(EventTypes.USAGE_REPORTED, { model: step.model, usage: event.usage })
         turn.tokens += billedTokens(event.usage)
         const pricing = ctx.options.model.profile.pricing
         if (pricing) turn.cost += estimateCost(event.usage, pricing)

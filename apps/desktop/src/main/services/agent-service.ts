@@ -43,6 +43,7 @@ import {
   type AgentValidationResult,
   type LocalizedText,
   type RunAgentRef,
+  EventTypes,
 } from '@cairn/protocol'
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 import type { AgentService, AgentServiceOptions } from './agent-service-types.js'
@@ -249,7 +250,7 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
     for (const session of storage.sessions.list({ includeArchived: true })) {
       const seen = new Set<number>()
       for (const event of events.readAfter(session.sessionId, 0)) {
-        if (event.type !== 'run.created' || event.payload.agent.id !== agentId) continue
+        if (event.type !== EventTypes.RUN_CREATED || event.payload.agent.id !== agentId) continue
         if (!('version' in event.payload.agent)) continue
         const version = event.payload.agent.version
         if (seen.has(version)) continue

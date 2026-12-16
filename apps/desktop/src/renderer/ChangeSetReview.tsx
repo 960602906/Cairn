@@ -11,6 +11,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { DelegationView } from '@cairn/core'
 import type { ChangeSetFileInfo, ChangeSetInfo, ChangeSetStatus } from '@cairn/protocol'
+import { ChangeSetFileStatuses, ChangeSetStatuses } from '@cairn/protocol/runtime'
 import { agentName } from './agents/model.js'
 import { changeSetDiffContent, changeSetFileKind } from './change-set-patch.js'
 import { ChangeCounts, DiffCard, KindBadge, RatioBlocks } from './DiffCard.js'
@@ -88,8 +89,10 @@ function FileRow({
   const [open, setOpen] = useState(false)
   const content = useMemo(() => changeSetDiffContent(file), [file])
   const kind = changeSetFileKind(file.kind)
-  const conflict = file.status === 'conflict'
-  const actionable = pending && (file.status === 'pending' || file.status === 'manual')
+  const conflict = file.status === ChangeSetFileStatuses.CONFLICT
+  const actionable =
+    pending &&
+    (file.status === ChangeSetFileStatuses.PENDING || file.status === ChangeSetFileStatuses.MANUAL)
   return (
     <li>
       <button
@@ -257,10 +260,13 @@ export function ChangeSetReview({
   }, [changeSetId, loadChangeSet, sessionId])
 
   const files = detail?.files ?? []
-  const pending = detail?.status === 'pending'
-  const actionable = files.filter((file) => file.status === 'pending' || file.status === 'manual')
+  const pending = detail?.status === ChangeSetStatuses.PENDING
+  const actionable = files.filter(
+    (file) =>
+      file.status === ChangeSetFileStatuses.PENDING || file.status === ChangeSetFileStatuses.MANUAL,
+  )
   const canApply = pending && (actionable.length > 0 || files.length === 0)
-  const canReject = pending && files.some((file) => file.status !== 'rejected')
+  const canReject = pending && files.some((file) => file.status !== ChangeSetFileStatuses.REJECTED)
 
   const run = async (key: string, action: () => Promise<unknown>) => {
     if (busy !== undefined) return
