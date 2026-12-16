@@ -22,6 +22,7 @@ import type {
   ScheduledTaskRecord,
   ScheduledTaskRunRecord,
   SessionRecord,
+  SessionListHeadRecord,
   SessionViewSnapshotRecord,
   SkillPref,
   StorageOptions,
@@ -30,6 +31,8 @@ import type {
 export interface MemoryState {
   projects: Map<string, ProjectRecord>
   sessions: Map<string, SessionRecord>
+  /** 会话列表头投影（M12-07）；与 `sessions` 同生命周期。 */
+  sessionListHeads: Map<string, SessionListHeadRecord>
   providers: ProviderConfig[]
   events: Map<string, PersistedEvent[]>
   /** 按记录顺序（Map 保持插入顺序）。 */
@@ -69,6 +72,7 @@ export function cloneMemoryState(state: MemoryState): MemoryState {
   return {
     projects: new Map(state.projects),
     sessions: new Map(state.sessions),
+    sessionListHeads: new Map(state.sessionListHeads),
     providers: state.providers,
     events: new Map([...state.events].map(([id, list]) => [id, [...list]])),
     changes: new Map(state.changes),
