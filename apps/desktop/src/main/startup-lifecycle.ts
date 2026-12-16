@@ -82,3 +82,60 @@ export function completeStartup(deps: { readonly [key: string]: any }): void {
     if (quitGuard.shouldCreateOnActivate(BrowserWindow.getAllWindows().length)) createWindow()
   })
 }
+
+export function registerBeforeQuit(deps: { readonly [key: string]: any }): void {
+  const {
+    activityNotifier,
+    artifacts,
+    briefs,
+    commandService,
+    compaction,
+    disposeHost,
+    gateway,
+    goals,
+    mcp,
+    memoryExtract,
+    memoryMaintenance,
+    quitGuard,
+    reportError,
+    safeMode,
+    schedule,
+    sessions,
+    shutdownTimeoutMs,
+    storage,
+    terminalService,
+    titles,
+    updates,
+  } = deps
+  let servicesClosed = false
+  app.on('before-quit', (event) => {
+    quitGuard.begin()
+    if (servicesClosed) return
+    event.preventDefault()
+    servicesClosed = true
+    titles.stop()
+    briefs.stop()
+    memoryExtract.stop()
+    memoryMaintenance?.stop()
+    compaction.stop()
+    goals?.stop()
+    activityNotifier.close()
+    artifacts.dispose()
+    gateway.close()
+    schedule.stop()
+    updates.stop()
+    void mcp.close()
+    disposeHost()
+    safeMode.markCleanExit()
+    const timeout = new Promise<void>((resolve) => setTimeout(resolve, shutdownTimeoutMs))
+    void Promise.race([
+      Promise.all([sessions.shutdown(), commandService.shutdown(), terminalService.shutdown()]),
+      timeout,
+    ])
+      .catch(reportError)
+      .finally(() => {
+        storage.close()
+        app.quit()
+      })
+  })
+}

@@ -29,7 +29,12 @@ import { createStartupWindow } from './startup-window.js'
 import { createStartupGateway } from './startup-gateway.js'
 import { createStartupPaths } from './startup-paths.js'
 import { createStartupLogging } from './startup-logging.js'
-import { completeStartup, exitSafeModeAndRelaunch, installAppMenu } from './startup-lifecycle.js'
+import {
+  completeStartup,
+  exitSafeModeAndRelaunch,
+  installAppMenu,
+  registerBeforeQuit,
+} from './startup-lifecycle.js'
 import { createStartupNotifications } from './startup-notifications.js'
 import { createStartupSmoke } from './startup-smoke.js'
 import { createStartupSupervisor } from './startup-supervisor.js'
@@ -688,7 +693,6 @@ app.on('web-contents-created', (_event, contents) => {
 /** 系统主题跟随设置（M2-02）：界面的 prefers-color-scheme 与系统按钮的颜色都随之变化。 */
 
 // 退出前停止所有宿主（各自收到 host.shutdown），再关闭数据库
-let servicesClosed = false
 /** 一旦开始退出就不再建窗口，见 `quit-guard.ts`。 */
 const quitGuard = createQuitGuard()
 
@@ -721,35 +725,28 @@ const activityNotifier = createStartupNotifications({
   storage,
 })
 
-app.on('before-quit', (event) => {
-  quitGuard.begin()
-  if (servicesClosed) return
-  event.preventDefault()
-  servicesClosed = true
-  titles.stop()
-  briefs.stop()
-  memoryExtract.stop()
-  memoryMaintenance?.stop()
-  compaction.stop()
-  goals?.stop()
-  activityNotifier.close()
-  artifacts.dispose()
-  gateway.close()
-  schedule.stop()
-  updates.stop()
-  void mcp.close()
-  disposeHost()
-  safeMode.markCleanExit()
-  const timeout = new Promise<void>((resolve) => setTimeout(resolve, SHUTDOWN_TIMEOUT_MS))
-  void Promise.race([
-    Promise.all([sessions.shutdown(), commandService.shutdown(), terminalService.shutdown()]),
-    timeout,
-  ])
-    .catch(reportError)
-    .finally(() => {
-      storage.close()
-      app.quit()
-    })
+registerBeforeQuit({
+  activityNotifier,
+  artifacts,
+  briefs,
+  commandService,
+  compaction,
+  disposeHost,
+  gateway,
+  goals,
+  mcp,
+  memoryExtract,
+  memoryMaintenance,
+  quitGuard,
+  reportError,
+  safeMode,
+  schedule,
+  sessions,
+  shutdownTimeoutMs: SHUTDOWN_TIMEOUT_MS,
+  storage,
+  terminalService,
+  titles,
+  updates,
 })
 
 /** 冒烟检查（`CAIRN_SMOKE=1`）的 Electron 部分，流程见 `smoke.ts`。 */

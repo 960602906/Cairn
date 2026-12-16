@@ -158,20 +158,20 @@ export function ContextUsage({
           </section>
 
           <section className="flex flex-col gap-2">
-            <div className="flex items-baseline justify-between gap-2">
-              <div className="min-w-0 flex flex-col gap-0.5">
+            <div className="flex flex-col gap-0.5">
+              <div className="flex items-baseline justify-between gap-2">
                 <h4 className="text-note font-medium text-fg2">
                   {t('composer.context.estimateTitle')}
                 </h4>
-                <p className="text-note text-faint">{t('composer.context.estimateHint')}</p>
+                {breakdown.total > 0 ? (
+                  <span className="shrink-0 tabular text-note text-faint">
+                    {t('composer.context.estimateTotal', {
+                      total: formatCompactTokens(breakdown.total),
+                    })}
+                  </span>
+                ) : null}
               </div>
-              {breakdown.total > 0 ? (
-                <span className="shrink-0 text-note text-faint">
-                  {t('composer.context.estimateTotal', {
-                    total: formatCompactTokens(breakdown.total),
-                  })}
-                </span>
-              ) : null}
+              <p className="text-note text-faint">{t('composer.context.estimateHint')}</p>
             </div>
             {inspection?.loading && inspection.result === undefined ? (
               <p role="status" className="text-note text-muted">
@@ -212,51 +212,53 @@ export function ContextUsage({
           </section>
 
           {snapshot?.memory !== undefined && (
-            <section className="flex flex-col gap-1.5 border-t border-hairline pt-3">
-              <button
-                type="button"
-                aria-expanded={memoryExpanded}
-                aria-controls="context-usage-memory-list"
-                onClick={() => setMemoryExpanded((value) => !value)}
-                className="flex w-full items-center gap-2 rounded-item bg-sunk px-2.5 py-2 text-left outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
-              >
-                <span className="min-w-0 flex-1 text-note font-medium text-fg">
-                  {t('composer.context.memoryTitle')}
-                </span>
-                <span className="shrink-0 text-note text-muted">
-                  {snapshot.memory.dropped > 0
-                    ? t('composer.context.memoryCollapsed', {
-                        entries: snapshot.memory.entries,
-                        dropped: snapshot.memory.dropped,
-                      })
-                    : t('composer.context.memoryCount', { entries: snapshot.memory.entries })}
-                </span>
-                <ChevronRight
-                  aria-hidden
-                  className={cn(
-                    'size-3.5 shrink-0 text-faint transition-transform',
-                    memoryExpanded && 'rotate-90',
-                  )}
-                />
-              </button>
-              {memoryExpanded &&
-              snapshot.memory.items !== undefined &&
-              snapshot.memory.items.length > 0 ? (
-                <ul
-                  id="context-usage-memory-list"
-                  aria-label={t('composer.context.memoryTitle')}
-                  className="max-h-[3.75rem] overflow-y-auto pr-0.5"
+            <section className="border-t-hairline border-hair pt-3">
+              <div className="overflow-hidden rounded-item bg-sunk">
+                <button
+                  type="button"
+                  aria-expanded={memoryExpanded}
+                  aria-controls="context-usage-memory-list"
+                  onClick={() => setMemoryExpanded((value) => !value)}
+                  className="flex w-full items-center gap-2 px-2.5 py-2 text-left outline-none transition-colors hover:bg-hover focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent"
                 >
-                  {snapshot.memory.items.map((item) => (
-                    <li key={item.memoryId} className="flex items-center gap-2 py-0.5 text-micro">
-                      <MemorySpine scope={item.scope} className="h-3.5 w-[2px]" />
-                      <span className="min-w-0 flex-1 truncate text-fg2" title={item.content}>
-                        {item.content}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
+                  <span className="min-w-0 flex-1 text-note font-medium text-fg">
+                    {t('composer.context.memoryTitle')}
+                  </span>
+                  <span className="shrink-0 tabular text-note text-muted">
+                    {snapshot.memory.dropped > 0
+                      ? t('composer.context.memoryCollapsed', {
+                          entries: snapshot.memory.entries,
+                          dropped: snapshot.memory.dropped,
+                        })
+                      : t('composer.context.memoryCount', { entries: snapshot.memory.entries })}
+                  </span>
+                  <ChevronRight
+                    aria-hidden
+                    className={cn(
+                      'size-3.5 shrink-0 text-faint transition-transform',
+                      memoryExpanded && 'rotate-90',
+                    )}
+                  />
+                </button>
+                {memoryExpanded &&
+                snapshot.memory.items !== undefined &&
+                snapshot.memory.items.length > 0 ? (
+                  <ul
+                    id="context-usage-memory-list"
+                    aria-label={t('composer.context.memoryTitle')}
+                    className="flex max-h-28 flex-col gap-0.5 overflow-y-auto border-t-hairline border-hair px-2.5 py-1.5"
+                  >
+                    {snapshot.memory.items.map((item) => (
+                      <li key={item.memoryId} className="flex items-center gap-2 py-0.5 text-micro">
+                        <MemorySpine scope={item.scope} className="h-3.5 w-[2px]" />
+                        <span className="min-w-0 flex-1 truncate text-fg2" title={item.content}>
+                          {item.content}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
             </section>
           )}
         </div>
