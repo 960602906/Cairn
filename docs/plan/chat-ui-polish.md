@@ -62,7 +62,7 @@
   2. 虚拟滚动分支：`useVirtualizer` 的 `gap` 从 28 改为 14；每轮首条（`turnStart` 且非第一行）额外 `pt-3.5`，于是轮内 14px、轮间 14+14=28px。虚拟行高由 `measureElement` 回填，padding 会被一并测进去。
   3. 尾部 `<li>` 补 `flex flex-col gap-3.5`：`StreamTail` 返回 fragment，之前多个尾部块之间 0 间距。
 - **验证**：全量 `pnpm test`（Node 24.22.3）→ 471 文件 / 6913 用例通过；`pnpm typecheck`、`pnpm lint`、`pnpm format:check`、`check:file-size`（0 豁免）通过。
-- **待确认**：若 28px 是有意的（比如为了让工具活动组不显拥挤），那应当改 `visual-style.md:213` 的规范而不是留成不一致——两者取其一，别各说各话。
+- **结论**：按 `visual-style.md:213` 的规范落地 14/28，代码与规范现在一致，不再留不一致状态。
 
 ### A1 · 圆角阶梯在规范内，不要动；只有一个 0 引用令牌可清理 —— P2 / S
 
