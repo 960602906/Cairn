@@ -152,6 +152,9 @@ describe('MemoryPanel（M7-04 & M10）', () => {
       'used',
       'low',
     ])
+    expect(
+      sortPanelMemories([unordered[4]!, unordered[3]!, unordered[0]!]).map((x) => x.memoryId),
+    ).toEqual(['prop', 'pin', 'low'])
 
     wrap(<MemoryPanel sessionId="s1" view={view} />)
     expect(await screen.findByText('本会话约定')).toBeTruthy()
@@ -411,11 +414,21 @@ describe('MemoryPanel（M7-04 & M10）', () => {
     )
     expect(await screen.findByText('待单条审批')).toBeTruthy()
 
-    // 单条记住与忽略
+    // 单条记住与忽略（含失败分支）
+    respondMemory.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
     await user.click(screen.getAllByRole('button', { name: '记住' })[0]!)
     await waitFor(() => expect(respondMemory).toHaveBeenCalledWith('prop-1', 'accept', undefined))
     await user.click(screen.getAllByRole('button', { name: '忽略' })[1]!)
     await waitFor(() => expect(respondMemory).toHaveBeenCalledWith('prop-2', 'reject', undefined))
+
+    // 在“待审批”标签页里审批最后一条后自动回退到“全部”
+    await user.click(screen.getByRole('tab', { name: '待审批 2' }))
+    listMemories.mockResolvedValueOnce([
+      { ...entries[0]!, memoryId: 's1m', pinned: false },
+      { ...entries[1]!, memoryId: 'p1m', pinned: true },
+    ])
+    await user.click(screen.getAllByRole('button', { name: '记住' })[0]!)
+    await waitFor(() => expect(screen.getByText('本会话约定')).toBeTruthy())
 
     // 钉选与取消钉选（含失败分支）
     pinMemory.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
