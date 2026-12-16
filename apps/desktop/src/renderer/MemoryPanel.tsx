@@ -118,13 +118,12 @@ export function MemoryPanel({
     () => sortedEntries.filter((entry) => entry.status === 'active'),
     [sortedEntries],
   )
-  const visibleActive = useMemo(() => {
-    if (tab === 'pending') return []
-    if (tab === 'all') return activeEntries
-    return activeEntries.filter((entry) => entry.scope === tab)
-  }, [activeEntries, tab])
-
   const effectiveTab: PanelTab = tab === 'pending' && proposedEntries.length === 0 ? 'all' : tab
+  const visibleActive = useMemo(() => {
+    if (effectiveTab === 'pending') return []
+    if (effectiveTab === 'all') return activeEntries
+    return activeEntries.filter((entry) => entry.scope === effectiveTab)
+  }, [activeEntries, effectiveTab])
   const pinnedCount = useMemo(
     () => activeEntries.filter((entry) => entry.pinned).length,
     [activeEntries],
