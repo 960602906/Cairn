@@ -88,6 +88,7 @@ const makeStore = (
   pinMemory = vi.fn(async () => true),
   createMemory = vi.fn(async () => entries[0]),
   respondMemory = vi.fn(async () => true),
+  updateMemory = vi.fn(async () => entries[0]),
 ) =>
   createStore<Record<string, unknown>>(() => ({
     listMemories,
@@ -95,6 +96,7 @@ const makeStore = (
     pinMemory,
     createMemory,
     respondMemory,
+    updateMemory,
   })) as unknown as SessionStore
 
 const wrap = (ui: ReactNode, store = makeStore()) =>
@@ -366,5 +368,81 @@ describe('MemoryPanel（M7-04 & M10）', () => {
     await user.click(screen.getByRole('tab', { name: '所有项目' }))
     expect(screen.getByText('全局偏好')).toBeTruthy()
     expect(screen.queryByText('本项目约定')).toBeNull()
+  })
+
+  it('支持单条审批、钉选切换、行内编辑与取消删除，以及空筛选页', async () => {
+    const user = userEvent.setup()
+    const listMemories = vi.fn(async () => [
+      { ...entries[0]!, memoryId: 's1m', pinned: false },
+      {
+        memoryId: 'prop-1',
+        scope: 'global' as const,
+        content: '待单条审批',
+        status: 'proposed' as const,
+        importance: 0.5,
+        pinned: false,
+        useCount: 0,
+        source: 'extract' as const,
+        createdAt: 10,
+        updatedAt: 10,
+      },
+      {
+        memoryId: 'prop-2',
+        scope: 'global' as const,
+        content: '待忽略条目',
+        status: 'proposed' as const,
+        importance: 0.5,
+        pinned: false,
+        useCount: 0,
+        source: 'extract' as const,
+        createdAt: 11,
+        updatedAt: 11,
+      },
+    ])
+    const deleteMemory = vi.fn(async () => true)
+    const pinMemory = vi.fn(async () => true)
+    const respondMemory = vi.fn(async () => true)
+    const updateMemory = vi.fn(async () => entries[0])
+
+    wrap(
+      <MemoryPanel sessionId="s1" view={view} />,
+      makeStore(listMemories, deleteMemory, pinMemory, undefined, respondMemory, updateMemory),
+    )
+    expect(await screen.findByText('待单条审批')).toBeTruthy()
+
+    // 单条记住与忽略
+    await user.click(screen.getAllByRole('button', { name: '记住' })[0]!)
+    await waitFor(() => expect(respondMemory).toHaveBeenCalledWith('prop-1', 'accept', undefined))
+    await user.click(screen.getAllByRole('button', { name: '忽略' })[1]!)
+    await waitFor(() => expect(respondMemory).toHaveBeenCalledWith('prop-2', 'reject', undefined))
+
+    // 钉选
+    await user.click(screen.getAllByRole('button', { name: '钉选' })[0]!)
+    await waitFor(() => expect(pinMemory).toHaveBeenCalledWith('s1m', true))
+
+    // 行内编辑：取消、未修改直接关闭、修改并保存
+    await user.click(screen.getAllByRole('button', { name: '编辑' })[0]!)
+    await user.click(screen.getByRole('button', { name: '取消' }))
+    expect(screen.queryByRole('textbox', { name: '编辑' })).toBeNull()
+
+    await user.click(screen.getAllByRole('button', { name: '编辑' })[0]!)
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    expect(updateMemory).not.toHaveBeenCalled()
+
+    await user.click(screen.getAllByRole('button', { name: '编辑' })[0]!)
+    const editor = screen.getByRole('textbox', { name: '编辑' })
+    await user.clear(editor)
+    await user.type(editor, '更新后的会话约定')
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(updateMemory).toHaveBeenCalledWith('s1m', '更新后的会话约定'))
+
+    // 取消删除
+    await user.click(screen.getAllByRole('button', { name: '删除' })[0]!)
+    await user.click(screen.getByRole('button', { name: '取消' }))
+    expect(deleteMemory).not.toHaveBeenCalled()
+
+    // 空筛选页（本项目下无条目）
+    await user.click(screen.getByRole('tab', { name: '本项目' }))
+    expect(screen.getByText('还没有记忆')).toBeTruthy()
   })
 })
