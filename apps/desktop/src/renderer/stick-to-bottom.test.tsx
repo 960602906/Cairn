@@ -524,8 +524,11 @@ describe('useStickToBottom', () => {
     })
     expect(pinned).toBe(false)
 
-    // 默认平滑滚动：中途触发 scroll 事件、且内容继续变高（虚拟列表边滚边测量）时，仍保持贴底并追到最新底部
-    act(() => scrollToBottom!())
+    // 默认平滑滚动：连续触发也不会重复排队；中途触发 scroll 事件、且内容继续变高（虚拟列表边滚边测量）时，仍保持贴底并追到最新底部
+    act(() => {
+      scrollToBottom!()
+      scrollToBottom!()
+    })
     expect(pinned).toBe(true)
     act(() => {
       el.scrollTop = 400
