@@ -374,6 +374,7 @@ describe('MemoryPanel（M7-04 & M10）', () => {
     const user = userEvent.setup()
     const listMemories = vi.fn(async () => [
       { ...entries[0]!, memoryId: 's1m', pinned: false },
+      { ...entries[1]!, memoryId: 'p1m', pinned: true },
       {
         memoryId: 'prop-1',
         scope: 'global' as const,
@@ -416,11 +417,14 @@ describe('MemoryPanel（M7-04 & M10）', () => {
     await user.click(screen.getAllByRole('button', { name: '忽略' })[1]!)
     await waitFor(() => expect(respondMemory).toHaveBeenCalledWith('prop-2', 'reject', undefined))
 
-    // 钉选
+    // 钉选与取消钉选（含失败分支）
+    pinMemory.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    await user.click(screen.getAllByRole('button', { name: '取消钉选' })[0]!)
+    await waitFor(() => expect(pinMemory).toHaveBeenCalledWith('p1m', false))
     await user.click(screen.getAllByRole('button', { name: '钉选' })[0]!)
     await waitFor(() => expect(pinMemory).toHaveBeenCalledWith('s1m', true))
 
-    // 行内编辑：取消、未修改直接关闭、修改并保存
+    // 行内编辑：取消、未修改直接关闭、保存失败、修改并保存
     await user.click(screen.getAllByRole('button', { name: '编辑' })[0]!)
     await user.click(screen.getByRole('button', { name: '取消' }))
     expect(screen.queryByRole('textbox', { name: '编辑' })).toBeNull()
@@ -429,20 +433,28 @@ describe('MemoryPanel（M7-04 & M10）', () => {
     await user.click(screen.getByRole('button', { name: '保存' }))
     expect(updateMemory).not.toHaveBeenCalled()
 
+    updateMemory.mockResolvedValueOnce(undefined).mockResolvedValueOnce(entries[0])
     await user.click(screen.getAllByRole('button', { name: '编辑' })[0]!)
     const editor = screen.getByRole('textbox', { name: '编辑' })
     await user.clear(editor)
     await user.type(editor, '更新后的会话约定')
     await user.click(screen.getByRole('button', { name: '保存' }))
-    await waitFor(() => expect(updateMemory).toHaveBeenCalledWith('s1m', '更新后的会话约定'))
+    await waitFor(() => expect(updateMemory).toHaveBeenCalledWith('p1m', '更新后的会话约定'))
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(updateMemory).toHaveBeenCalledTimes(2))
 
-    // 取消删除
+    // 取消删除 + 删除失败分支
     await user.click(screen.getAllByRole('button', { name: '删除' })[0]!)
     await user.click(screen.getByRole('button', { name: '取消' }))
     expect(deleteMemory).not.toHaveBeenCalled()
 
-    // 空筛选页（本项目下无条目）
-    await user.click(screen.getByRole('tab', { name: '本项目' }))
+    deleteMemory.mockResolvedValueOnce(false)
+    await user.click(screen.getAllByRole('button', { name: '删除' })[0]!)
+    await user.click(screen.getAllByRole('button', { name: '删除' })[0]!)
+    await waitFor(() => expect(deleteMemory).toHaveBeenCalledWith('p1m', 's1'))
+
+    // 空筛选页（待审批在全部通过/空时切回或全局无条目）
+    await user.click(screen.getByRole('tab', { name: '所有项目' }))
     expect(screen.getByText('还没有记忆')).toBeTruthy()
   })
 })
