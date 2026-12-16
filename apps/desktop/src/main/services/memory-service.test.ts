@@ -91,6 +91,7 @@ describe('createMemoryService：写入（M7-03）', () => {
           scope: 'project',
           content: '提交信息用中文',
           sourceAgentId: BUILTIN_CODER.id,
+          silent: true,
         },
       },
     ])

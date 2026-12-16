@@ -12,11 +12,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import { executeHybridRecall, type MemoryEmbeddingBridge } from './memory-embedding.js'
-import {
-  isBackgroundExtractSource,
-  memoryRejectionKey,
-  shouldAutoConfirmExtract,
-} from './memory-extract.js'
+import { memoryRejectionKey, shouldAutoConfirmExtract } from './memory-extract.js'
 import { isNearDuplicate, relatedStaleMemoryIds } from '@cairn/core'
 import {
   RpcError,
@@ -348,7 +344,6 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
           scopes: policy.scopes.join(','),
         })
       }
-      const isBackgroundExtract = isBackgroundExtractSource(source)
       const auto = writeIsAuto(agent) || shouldAutoConfirmExtract(source, scope, correctsMemoryId)
       // 无人值守运行没有用户可确认提议：只有 auto 全开启时才能写（M10-02）。
       if (mode === 'unattended' && !auto) {
@@ -430,7 +425,7 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
             scope,
             content: trimmed,
             sourceAgentId: agent.id,
-            ...(isBackgroundExtract ? { silent: true } : {}),
+            silent: true,
           },
         },
       ])
@@ -540,6 +535,7 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
               scope: entry.scope,
               content: entry.content,
               sourceAgentId: agent.id,
+              silent: true,
             },
           },
         ])
