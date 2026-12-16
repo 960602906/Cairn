@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SafeModeBanner } from './SafeModeBanner.js'
 
 const mockStore = {
@@ -20,6 +20,11 @@ vi.mock('react-i18next', () => ({
       opts?.['count'] !== undefined ? `${key}:${opts['count']}` : key,
   }),
 }))
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
 
 describe('SafeModeBanner', () => {
   it('renders nothing when safe mode is disabled', async () => {
@@ -85,5 +90,40 @@ describe('SafeModeBanner', () => {
     })
     render(<SafeModeBanner />)
     expect(await screen.findByText('safeMode.reasonManual')).toBeTruthy()
+  })
+
+  it('ignores non-function getSafeMode', () => {
+    const original = mockStore.getSafeMode
+    ;(mockStore as { getSafeMode: unknown }).getSafeMode = undefined
+    try {
+      const { container } = render(<SafeModeBanner />)
+      expect(container.firstChild).toBeNull()
+    } finally {
+      mockStore.getSafeMode = original
+    }
+  })
+
+  it('prevents duplicate export calls while export is pending', async () => {
+    let resolveExport!: (val: { cancelled: boolean }) => void
+    mockStore.getSafeMode.mockResolvedValue({
+      enabled: true,
+      reason: 'manual',
+      recentCrashCount: 0,
+      disabledServices: [],
+    })
+    mockStore.exportDiagnostics.mockReturnValue(
+      new Promise((resolve) => {
+        resolveExport = resolve
+      }),
+    )
+
+    render(<SafeModeBanner />)
+    const btn = (await screen.findByText('safeMode.exportDiagnostics')) as HTMLButtonElement
+    fireEvent.click(btn)
+    fireEvent.click(btn)
+    expect(mockStore.exportDiagnostics).toHaveBeenCalledTimes(1)
+    expect(btn.disabled).toBe(true)
+    resolveExport({ cancelled: true })
+    await waitFor(() => expect(btn.disabled).toBe(false))
   })
 })
