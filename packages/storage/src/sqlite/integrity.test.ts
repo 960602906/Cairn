@@ -79,9 +79,12 @@ describe('sqlite integrity, quarantine, and backup retention', () => {
     const pageCorrupt = path.join(dir, 'page-corrupt.db')
     const pc = new Database(pageCorrupt)
     pc.exec('CREATE TABLE items (id INTEGER PRIMARY KEY, val TEXT);')
-    for (let i = 0; i < 200; i += 1) {
-      pc.prepare('INSERT INTO items (val) VALUES (?)').run('x'.repeat(200))
-    }
+    const insertItem = pc.prepare('INSERT INTO items (val) VALUES (?)')
+    pc.transaction(() => {
+      for (let i = 0; i < 200; i += 1) {
+        insertItem.run('x'.repeat(200))
+      }
+    })()
     pc.close()
     const rawBytes = Buffer.from(readFileSync(pageCorrupt))
     rawBytes.fill(0xaa, 4096)
@@ -111,7 +114,7 @@ describe('sqlite integrity, quarantine, and backup retention', () => {
       reason: 'schema_too_new',
       schemaVersion: 999,
     })
-  })
+  }, 60_000)
 
   it('quarantines database and sidecar files without deleting anything and handles timestamp collisions', () => {
     const dir = makeDir('cairn-quarantine-')
