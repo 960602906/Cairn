@@ -535,6 +535,15 @@ async function recordChange(plan: WritePlan, diff: string, ctx: ToolContext): Pr
     }
     return ''
   }
+  let diagNote = ''
+  if (ctx.notifyFileChanged) {
+    try {
+      const diag = await ctx.notifyFileChanged(plan.path, plan.after.toString('utf8'))
+      if (diag) diagNote = `\n\n[LSP errors]\n${diag}`
+    } catch {
+      // 忽略 LSP 诊断通知失败，不影响文件写入结果
+    }
+  }
   try {
     await ctx.recordChange({
       path: plan.path,
@@ -544,10 +553,10 @@ async function recordChange(plan: WritePlan, diff: string, ctx: ToolContext): Pr
       hunks: diffHunks(diff),
       ...diffStat(diff),
     })
-    return ''
+    return diagNote
   } catch (error) {
     ctx.log.warn('recording the change failed', { path: plan.path, error: String(error) })
-    return RECORD_FAILED_NOTE
+    return RECORD_FAILED_NOTE + diagNote
   }
 }
 

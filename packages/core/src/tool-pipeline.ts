@@ -233,6 +233,7 @@ export interface ToolPipelineOptions {
   readonly approvals: ApprovalGate
   /** 用户提问（`ask_user`）；省略时工具报不可用（例如委派子运行不直接向用户提问）。 */
   readonly askUser?: AskUserGate
+  readonly notifyFileChanged?: (path: string, content: string) => Promise<string | undefined>
   readonly checkpoints: ToolCheckpoints
   /** 改动记录；省略时写类工具的改动不留记录。 */
   readonly changes?: ToolChangeRecorder
@@ -507,6 +508,7 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
             askUser: (request) => options.askUser!.ask({ ...request, toolCallId: call.id, signal }),
           }
         : {}),
+      ...(options.notifyFileChanged ? { notifyFileChanged: options.notifyFileChanged } : {}),
     }
 
     try {

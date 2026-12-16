@@ -126,6 +126,8 @@ export interface ToolContext {
   recordChange(change: ToolFileChange): Promise<void>
   /** 记录写入 `@artifacts/…` 的产物（ADR-0059），发出 `artifact.written` 事件。 */
   recordArtifact?(artifact: ToolArtifactWrite): Promise<void>
+  /** 写文件后通知活跃的语言服务端（LSP）同步变更并返回新增 error 诊断（可选）。 */
+  readonly notifyFileChanged?: (path: string, content: string) => Promise<string | undefined>
   /**
    * 向用户提问并等待回答（`ask_user`）。没有提供时（例如委派子运行）返回 undefined，
    * 工具应报不可用。`toolCallId` 与取消信号由流水线补上。

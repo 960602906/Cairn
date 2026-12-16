@@ -22,6 +22,7 @@ const ALLOWED_CAIRN_DEPS = {
   'packages/checkpoint': [],
   'packages/skills': [],
   'packages/mcp': [],
+  'packages/lsp': [],
   'packages/release-tools': [],
   'apps/desktop': [
     'protocol',
@@ -34,6 +35,7 @@ const ALLOWED_CAIRN_DEPS = {
     'checkpoint',
     'skills',
     'mcp',
+    'lsp',
     'release-tools',
   ],
 }

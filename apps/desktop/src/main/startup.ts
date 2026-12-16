@@ -413,6 +413,7 @@ const { supervisor, warmHost, disposeHost } = createStartupSupervisor({
   events,
   gitLocation,
   inspect,
+  safeMode: safeModeStatus.enabled,
   mcp,
   memories,
   paths,
@@ -724,7 +725,6 @@ const activityNotifier = createStartupNotifications({
   settings,
   storage,
 })
-
 registerBeforeQuit({
   activityNotifier,
   artifacts,
@@ -748,7 +748,6 @@ registerBeforeQuit({
   titles,
   updates,
 })
-
 /** 冒烟检查（`CAIRN_SMOKE=1`）的 Electron 部分，流程见 `smoke.ts`。 */
 const { startSmoke } = createStartupSmoke({
   credentials,

@@ -15,6 +15,7 @@ import {
 } from '@cairn/protocol'
 import { createPrewarmedHostSpawner, createUtilityHostSpawner } from './services/host-process.js'
 import { createHostSupervisor } from './services/host-supervisor.js'
+import { createLspService } from './services/lsp-service.js'
 import { CredentialErrorCode } from './services/credential-store.js'
 import { loadProjectAgentsMd } from './services/agents-md.js'
 import { latestBrief } from './services/brief.js'
@@ -41,6 +42,7 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
     events,
     gitLocation,
     inspect,
+    safeMode,
     mcp,
     memories,
     paths,
@@ -69,6 +71,7 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
     }),
   )
 
+  const lsp = createLspService({ safeMode: () => Boolean(safeMode) })
   const supervisor = createHostSupervisor({
     spawn: spawner.spawn,
     events,
@@ -258,6 +261,8 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
       }),
     callMcpTool: (_sessionId, serverId, toolName, input, maxOutputTokens) =>
       mcp.call(serverId, toolName, input, maxOutputTokens),
+    lspQuery: (params) => lsp.query(params),
+    lspNotifyFileChanged: (params) => lsp.notifyFileChanged(params),
     scheduleChat: {
       assertAllowed(sessionId) {
         const kind = storage.sessions.get(sessionId)?.kind
@@ -303,6 +308,8 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
   return {
     supervisor,
     warmHost: () => spawner.warm(),
-    disposeHost: () => spawner.dispose(),
+    disposeHost: async () => {
+      await Promise.all([spawner.dispose(), lsp.disposeAll()])
+    },
   }
 }

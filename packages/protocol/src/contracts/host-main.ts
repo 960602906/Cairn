@@ -464,6 +464,35 @@ export const MainForHost = defineSide({
       }),
       result: z.object({ text: z.string(), isError: z.boolean() }),
     },
+    /** 查询语言服务端（definition / references / hover / diagnostics / symbols）。 */
+    'host.lsp.query': {
+      params: z.object({
+        workspacePath: z.string().min(1),
+        operation: z.enum(['definition', 'references', 'hover', 'diagnostics', 'symbols']),
+        filePath: z.string().min(1),
+        line: z.number().int().positive().optional(),
+        character: z.number().int().positive().optional(),
+        query: z.string().optional(),
+        limit: z.number().int().positive().max(100).optional(),
+      }),
+      result: z.object({
+        available: z.boolean(),
+        serverName: z.string().optional(),
+        text: z.string(),
+        isError: z.boolean().optional(),
+      }),
+    },
+    /** 写文件后通知活跃的 LSP 同步变更并返回新增 error 诊断摘要。 */
+    'host.lsp.notifyFileChanged': {
+      params: z.object({
+        workspacePath: z.string().min(1),
+        filePath: z.string().min(1),
+        content: z.string(),
+      }),
+      result: z.object({
+        diagnosticsText: z.string().optional(),
+      }),
+    },
     /**
      * 解析一次委派的目标（M4-02，设计 §5）：主进程给出目标 Agent 的已发布定义、模型、凭据、模型配置、
      * 权限规则、Skills、MCP 工具与工作区方式。凭据只经这条私有接口传回宿主内存，不写入事件与日志。
