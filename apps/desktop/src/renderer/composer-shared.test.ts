@@ -8,6 +8,7 @@ import {
   commandPanel,
   parsePrompt,
   sessionOnlyCommand,
+  syncTextareaHeight,
 } from './composer-shared.js'
 
 const skill = (name: string, enabled = true): SkillSummary => ({
@@ -294,5 +295,27 @@ describe('parsePrompt', () => {
       skills: [],
       toggleOnly: false,
     })
+  })
+})
+
+describe('syncTextareaHeight', () => {
+  it('hides vertical scrollbar while content fits within maxHeight and enables it on overflow', () => {
+    const el = document.createElement('textarea')
+    let scrollHeight = 26
+    Object.defineProperty(el, 'scrollHeight', { configurable: true, get: () => scrollHeight })
+
+    syncTextareaHeight(el, 200)
+    expect(el.style.height).toBe('26px')
+    expect(el.style.overflowY).toBe('hidden')
+
+    scrollHeight = 200
+    syncTextareaHeight(el, 200)
+    expect(el.style.height).toBe('200px')
+    expect(el.style.overflowY).toBe('hidden')
+
+    scrollHeight = 480
+    syncTextareaHeight(el, 200)
+    expect(el.style.height).toBe('200px')
+    expect(el.style.overflowY).toBe('auto')
   })
 })

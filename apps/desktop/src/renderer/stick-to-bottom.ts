@@ -52,6 +52,7 @@ export function useStickToBottom(
 ): StickToBottomResult {
   const pinned = useRef(true)
   const markAdjustingRef = useRef<() => void>(() => undefined)
+  const followBottomRef = useRef<(() => void) | null>(null)
   const [isPinned, setIsPinned] = useState(true)
 
   const updatePinned = useCallback((next: boolean) => {
@@ -67,8 +68,10 @@ export function useStickToBottom(
       // 新消息可能紧跟着提交；把这一次滚动同样视为布局调整，避免内容变高后的滚动事件
       // 把刚恢复的贴底又解除掉。
       markAdjustingRef.current()
-      if (smooth && typeof el.scrollTo === 'function') {
-        el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+      // 用自身的 rAF 缓动追底，避免原生 smooth 滚动中途触发 scroll 把 pinned 翻回 false，
+      // 也能在虚拟列表边滚边挂载/重测高度时持续追到最新的 scrollHeight。
+      if (smooth && followBottomRef.current !== null) {
+        followBottomRef.current()
       } else {
         el.scrollTop = el.scrollHeight
       }
@@ -131,6 +134,7 @@ export function useStickToBottom(
       following = true
       if (frame === 0) frame = requestAnimationFrame(step)
     }
+    followBottomRef.current = followBottom
 
     const onScroll = () => {
       const top = el.scrollTop
@@ -159,12 +163,16 @@ export function useStickToBottom(
     el.addEventListener('scroll', onScroll, { passive: true })
     el.addEventListener('wheel', onWheel, { passive: true })
 
-    if (typeof ResizeObserver === 'undefined') {
-      return () => {
-        el.removeEventListener('scroll', onScroll)
-        el.removeEventListener('wheel', onWheel)
-      }
+    const cleanup = () => {
+      stopFollowing()
+      followBottomRef.current = null
+      markAdjustingRef.current = () => undefined
+      if (adjustingFrame !== 0) cancelAnimationFrame(adjustingFrame)
+      el.removeEventListener('scroll', onScroll)
+      el.removeEventListener('wheel', onWheel)
     }
+
+    if (typeof ResizeObserver === 'undefined') return cleanup
 
     const observer = new ResizeObserver(() => {
       const growth = el.scrollHeight - lastHeight
@@ -184,11 +192,7 @@ export function useStickToBottom(
     observer.observe(el)
 
     return () => {
-      stopFollowing()
-      markAdjustingRef.current = () => undefined
-      if (adjustingFrame !== 0) cancelAnimationFrame(adjustingFrame)
-      el.removeEventListener('scroll', onScroll)
-      el.removeEventListener('wheel', onWheel)
+      cleanup()
       observer.disconnect()
     }
   }, [scroller, content, key, updatePinned])

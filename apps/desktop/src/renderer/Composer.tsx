@@ -26,6 +26,7 @@ import {
   agentMentionOptions,
   availableCommands,
   commandPanel,
+  syncTextareaHeight,
   type AvailableComposerCommand,
 } from './composer-shared.js'
 import { extractAgents, mentionText } from './composer-tokens.js'
@@ -238,8 +239,7 @@ export function Composer({
   useLayoutEffect(() => {
     const el = textarea.current
     if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${Math.min(el.scrollHeight, MAX_TEXTAREA_HEIGHT)}px`
+    syncTextareaHeight(el, MAX_TEXTAREA_HEIGHT)
   }, [text])
 
   useEffect(() => {
