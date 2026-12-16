@@ -2,7 +2,7 @@ import path from 'node:path'
 import { ESLint, RuleTester } from 'eslint'
 import tseslint from 'typescript-eslint'
 import { describe, expect, it } from 'vitest'
-import rule from './no-magic-protocol-strings.js'
+import rule, { extractConstMap } from './no-magic-protocol-strings.js'
 
 RuleTester.describe = describe
 RuleTester.it = it
@@ -46,7 +46,25 @@ tester.run('no-magic-protocol-strings', rule, {
       code: "emit('message.assistant.delta')",
       errors: [{ messageId: 'magicProtocolString' }],
     },
+    {
+      code: "t('ok', 'turn.started')",
+      errors: [{ messageId: 'magicProtocolString' }],
+    },
+    {
+      code: "i18n.other('turn.started')",
+      errors: [{ messageId: 'magicProtocolString' }],
+    },
+    {
+      code: "const computed = { ['turn.started']: 1 }",
+      errors: [{ messageId: 'magicProtocolString' }],
+    },
   ],
+})
+
+describe('extractConstMap', () => {
+  it('returns empty map when export block is missing', () => {
+    expect(extractConstMap('const foo = 1', 'EventTypes').size).toBe(0)
+  })
 })
 
 describe('配置：在非测试源码中启用', () => {

@@ -18,7 +18,7 @@ const CONSTANTS_PATH = path.resolve(__dirname, '../../packages/protocol/src/cons
  * @param {string} exportName
  * @returns {Map<string, string>} value -> `${exportName}.${KEY}`
  */
-function extractConstMap(source, exportName) {
+export function extractConstMap(source, exportName) {
   const map = new Map()
   const blockRe = new RegExp(`export const ${exportName} = \\{([\\s\\S]*?)\\} as const`)
   const blockMatch = source.match(blockRe)
