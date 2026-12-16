@@ -424,7 +424,7 @@ describe('MemoryPanel（M7-04 & M10）', () => {
 
     // 在“待审批”标签页里审批最后一条后自动回退到“全部”
     await user.click(screen.getByRole('tab', { name: '待审批 2' }))
-    listMemories.mockResolvedValueOnce([
+    listMemories.mockResolvedValue([
       { ...entries[0]!, memoryId: 's1m', pinned: false },
       { ...entries[1]!, memoryId: 'p1m', pinned: true },
     ])
@@ -437,6 +437,7 @@ describe('MemoryPanel（M7-04 & M10）', () => {
     await waitFor(() => expect(pinMemory).toHaveBeenCalledWith('p1m', false))
     await user.click(screen.getAllByRole('button', { name: '钉选' })[0]!)
     await waitFor(() => expect(pinMemory).toHaveBeenCalledWith('s1m', true))
+    await waitFor(() => expect(listMemories).toHaveBeenCalledTimes(4))
 
     // 行内编辑：取消、未修改直接关闭、保存失败、修改并保存
     await user.click(screen.getAllByRole('button', { name: '编辑' })[0]!)
@@ -456,6 +457,7 @@ describe('MemoryPanel（M7-04 & M10）', () => {
     await waitFor(() => expect(updateMemory).toHaveBeenCalledWith('p1m', '更新后的会话约定'))
     await user.click(screen.getByRole('button', { name: '保存' }))
     await waitFor(() => expect(updateMemory).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: '编辑' })).toBeNull())
 
     // 取消删除 + 删除失败分支
     await user.click(screen.getAllByRole('button', { name: '删除' })[0]!)
