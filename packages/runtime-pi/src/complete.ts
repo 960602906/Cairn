@@ -9,7 +9,7 @@
 import type { RetryPolicy, ResolvedModel } from '@cairn/core'
 import { DEFAULT_RETRY_POLICY, retryDelay } from '@cairn/core'
 import type { CanonicalMessage, TokenUsage } from '@cairn/protocol'
-import type { AssistantMessage, Context } from '@earendil-works/pi-ai'
+import type { Context } from '@earendil-works/pi-ai'
 import { PiErrorCode, toFailure } from './errors.js'
 import { fromPiAssistant, fromPiUsage, toPiMessages, type PiModelIdentity } from './messages.js'
 import { bindModel } from './model.js'
@@ -19,10 +19,23 @@ export interface CompleteMessage {
   readonly content: string
 }
 
+export interface CompleteTool {
+  readonly name: string
+  readonly description: string
+  readonly parameters: Readonly<Record<string, unknown>>
+}
+
+export interface CompleteToolCall {
+  readonly name: string
+  readonly input: unknown
+}
+
 export interface CompleteRequest {
   readonly model: ResolvedModel
   readonly systemPrompt?: string
   readonly messages: readonly CompleteMessage[]
+  readonly tools?: readonly CompleteTool[]
+  readonly toolChoice?: 'auto' | 'none'
   readonly maxOutputTokens: number
   readonly signal?: AbortSignal
   /** 省略时用 Runtime §10.4 的默认策略（最多 3 次，1 秒起、最长 30 秒）。 */
@@ -35,7 +48,12 @@ export interface CompleteRequest {
 }
 
 export type CompleteResult =
-  | { readonly ok: true; readonly text: string; readonly usage: TokenUsage }
+  | {
+      readonly ok: true
+      readonly text: string
+      readonly toolCalls?: readonly CompleteToolCall[]
+      readonly usage: TokenUsage
+    }
   | { readonly ok: false; readonly error: { readonly code: string }; readonly retryable: boolean }
 
 export function sleep(ms: number, signal: AbortSignal | undefined): Promise<boolean> {
@@ -68,15 +86,16 @@ function toContext(request: CompleteRequest, identity: PiModelIdentity): Context
   return {
     ...(request.systemPrompt !== undefined ? { systemPrompt: request.systemPrompt } : {}),
     messages: toPiMessages(messages, identity),
+    ...(request.tools && request.tools.length > 0
+      ? {
+          tools: request.tools.map((tool) => ({
+            name: tool.name,
+            description: tool.description,
+            parameters: { ...tool.parameters },
+          })),
+        }
+      : {}),
   }
-}
-
-/** 只取正文。推理块留在 `fromPiAssistant` 的 `reasoning` 里，这里不用。 */
-function textOf(message: AssistantMessage, model: ResolvedModel): string {
-  return fromPiAssistant(message, model.ref)
-    .content.filter((part) => part.type === 'text')
-    .map((part) => part.text)
-    .join('')
 }
 
 export async function complete(request: CompleteRequest): Promise<CompleteResult> {
@@ -91,12 +110,23 @@ export async function complete(request: CompleteRequest): Promise<CompleteResult
     }
     const message = await binding.complete(context, {
       maxTokens: request.maxOutputTokens,
+      ...(request.toolChoice ? { toolChoice: request.toolChoice } : {}),
       ...(request.signal ? { signal: request.signal } : {}),
     })
     if (message.stopReason !== 'error' && message.stopReason !== 'aborted') {
+      const assistant = fromPiAssistant(message, request.model.ref)
+      const text = assistant.content
+        .filter((part) => part.type === 'text')
+        .map((part) => part.text)
+        .join('')
+      const toolCalls = assistant.toolCalls?.map((call) => ({
+        name: call.name,
+        input: call.input,
+      }))
       return {
         ok: true,
-        text: textOf(message, request.model),
+        text,
+        ...(toolCalls && toolCalls.length > 0 ? { toolCalls } : {}),
         usage: fromPiUsage(message.usage),
       }
     }

@@ -288,6 +288,12 @@ describe('GoalPanel', () => {
     expect(screen.getByText('已用 16k tokens')).toBeTruthy()
   })
 
+  it('shows judgeErrorHint when paused due to judge_error', () => {
+    wrap(pausedGoal())
+    expect(screen.getByText('判定结果无法解析。')).toBeTruthy()
+    expect(screen.getByText(/通用设置 → 目标判定模型/)).toBeTruthy()
+  })
+
   it('shows the recorded tokens and legacy budget detail on an ended goal', () => {
     wrap(endedGoalWithBudget())
     expect(screen.getByText('已用 16k tokens')).toBeTruthy()
