@@ -30,7 +30,7 @@ import { formatTokens, providerIconSourceOf } from './settings/providers-model.j
 import { DeepseekIcon, ProviderBrandIcon } from './settings/ProviderBrandIcon.js'
 import { RemoteIcon } from './settings/providers/shared.js'
 import { ThinkingIntensitySlider } from './ThinkingIntensitySlider.js'
-import { cn, Popover, PopoverContent, PopoverTrigger } from './ui/index.js'
+import { cn, Popover, PopoverContent, PopoverTrigger, scrollIntoViewIfNeeded } from './ui/index.js'
 
 const HEADER_H = 26
 const ROW_H = 32
@@ -294,9 +294,7 @@ export function ModelPicker({
       }
       return
     }
-    listRef.current
-      ?.querySelector<HTMLElement>('[data-active="true"]')
-      ?.scrollIntoView?.({ block: 'nearest' })
+    scrollIntoViewIfNeeded(listRef.current?.querySelector<HTMLElement>('[data-active="true"]'))
   }, [open, active, options.length, rows, offsets, virtualize])
 
   const close = (focusBack: boolean) => {

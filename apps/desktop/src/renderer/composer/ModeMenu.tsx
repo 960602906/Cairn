@@ -10,6 +10,7 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuTrigger,
+  scrollIntoViewIfNeeded,
 } from '../ui/index.js'
 
 export const DEFAULT_PERMISSION_MODE: PermissionMode = 'full-access'
@@ -51,9 +52,7 @@ export function ModeMenu({
       const node = currentItem.current
       if (node === null) return
       node.focus({ preventScroll: true })
-      if (typeof node.scrollIntoView === 'function') {
-        node.scrollIntoView({ block: 'nearest' })
-      }
+      scrollIntoViewIfNeeded(node)
     }, 0)
     return () => window.clearTimeout(timer)
   }, [isOpen])

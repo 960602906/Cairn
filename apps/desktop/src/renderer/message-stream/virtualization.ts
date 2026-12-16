@@ -84,6 +84,12 @@ export function groupItemsByTurn(items: readonly RenderItem[]): StreamItemsUnit[
   return units
 }
 
+/** 开发期把渲染路径打到控制台（测试态关闭），便于定位长会话卡顿。 */
+export function logStreamMode(virtualized: boolean, count: number): void {
+  if (!import.meta.env.DEV || import.meta.env.MODE === 'test') return
+  console.debug(`[cairn] message stream: ${virtualized ? 'virtualized' : 'plain'} (${count} items)`)
+}
+
 /** 虚拟滚动用：每个条目（消息或活动组）单独成为一个单元，保持原顺序。 */
 export function splitItems(items: readonly RenderItem[]): StreamItemsUnit[] {
   const seen = new Set<string>()

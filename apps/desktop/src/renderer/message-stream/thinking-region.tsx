@@ -15,7 +15,7 @@ export function ThinkingBody({
     <div
       data-thinking-body=""
       className={cn(
-        'mt-1 mb-1.5 ml-[25px] border-l-hairline border-l-hair pl-3 text-ui leading-relaxed whitespace-pre-wrap text-faint',
+        'mt-1 mb-1.5 ml-step-indent border-l-hairline border-l-hair pl-3 text-ui leading-relaxed whitespace-pre-wrap text-faint',
         streaming && 'stream-caret-anchor',
       )}
     >
@@ -69,15 +69,11 @@ export const Reasoning = memo(function Reasoning({
           )}
         />
       </CollapsibleTrigger>
-      {mountCollapsed ? (
-        <CollapsibleContent forceMount aria-hidden={!open} className={cn(!open && 'hidden')}>
+      <CollapsibleContent keepMounted={mountCollapsed} open={open}>
+        {(mountCollapsed || open) && (
           <ThinkingBody streaming={streaming && open}>{body}</ThinkingBody>
-        </CollapsibleContent>
-      ) : (
-        <CollapsibleContent>
-          {open && <ThinkingBody streaming={streaming && open}>{body}</ThinkingBody>}
-        </CollapsibleContent>
-      )}
+        )}
+      </CollapsibleContent>
     </Collapsible>
   )
 })

@@ -20,6 +20,7 @@ import {
 import { COMPOSER_COMMANDS } from '../composer-commands.js'
 import { extractAgents, parseMention, tokenize } from '../composer-tokens.js'
 import { FileTypeIcon } from '../file-icons.js'
+import { linkClass } from '../link-styles.js'
 import { lastSegment } from '../paths.js'
 import { useSessionStore } from '../store-context.js'
 import { Button, ConfirmDialog, IconButton, cn } from '../ui/index.js'
@@ -27,6 +28,13 @@ import { useCopyFeedback } from '../use-copy.js'
 import { textOf } from './model.js'
 
 const COMMAND_NAMES = COMPOSER_COMMANDS.map((command) => command.name)
+
+/** 用户消息里的 `@` 引用 chip：文件与 Agent 共用一套外观（规范 §6）。 */
+const mentionChipClass =
+  'inline-flex max-w-full items-center gap-1 rounded-xs bg-accent-soft px-1 text-accent align-baseline'
+
+/** 用户区卡片面：气泡、编辑框与删除确认同一档圆角/内距/阴影。 */
+const userCardClass = 'rounded-card bg-sunk2 px-3.5 py-2.5 shadow-1'
 
 /**
  * 折叠判断用的文本：正文之外，每个文件附件与图片各占一行，
@@ -61,8 +69,7 @@ function FileMention({
       {text}
     </>
   )
-  const className =
-    'inline-flex max-w-full items-center gap-1 rounded-xs bg-accent-soft px-1 text-accent align-baseline'
+  const className = mentionChipClass
   return onOpenFile === undefined ? (
     <span data-token="mention" className={className}>
       {content}
@@ -160,7 +167,7 @@ const UserContent = memo(function UserContent({
       }
       if (token.type === 'code') {
         return (
-          <code key={token.start} className="rounded-xs bg-sunk px-0.5 font-mono">
+          <code key={token.start} className="rounded-xs bg-sunk2 px-0.5 font-mono">
             {token.text}
           </code>
         )
@@ -172,7 +179,7 @@ const UserContent = memo(function UserContent({
             href={token.text}
             target="_blank"
             rel="noreferrer"
-            className="text-accent underline decoration-accent/30 underline-offset-2 hover:decoration-accent"
+            className={linkClass}
           >
             {token.text}
           </a>
@@ -182,11 +189,7 @@ const UserContent = memo(function UserContent({
       if (parsed === undefined) return token.text
       if (agentNames.has(parsed.path)) {
         return (
-          <span
-            key={token.start}
-            data-token="agent"
-            className="inline-flex max-w-full items-center gap-1 rounded-xs bg-accent-soft px-1 text-accent align-baseline"
-          >
+          <span key={token.start} data-token="agent" className={mentionChipClass}>
             <Bot aria-hidden className="size-3.5" />
             {token.text}
           </span>
@@ -333,10 +336,7 @@ function UserMessageActions({
 
   if (confirmingDelete) {
     return (
-      <div
-        data-testid="user-message-delete-confirm"
-        className="mt-1 w-full rounded-card bg-sunk2 px-3.5 py-2.5 shadow-1"
-      >
+      <div data-testid="user-message-delete-confirm" className={`mt-1 w-full ${userCardClass}`}>
         <div className="flex items-center justify-between gap-2">
           <span className="text-ui text-fg">{t('message.deleteTurn.title')}</span>
           <div className="flex shrink-0 items-center gap-1.5">
@@ -482,7 +482,7 @@ export function UserMessage({
   return (
     <>
       {editing ? (
-        <div className="w-full max-w-[78%] rounded-card bg-sunk2 px-3.5 py-2.5 shadow-1">
+        <div className={`w-full max-w-[78%] ${userCardClass}`}>
           <textarea
             aria-label={t('message.edit')}
             autoFocus
@@ -518,10 +518,7 @@ export function UserMessage({
           data-testid="user-turn-hover"
           className="group/user-turn flex w-fit max-w-[78%] flex-col items-stretch"
         >
-          <div
-            data-message-id={message.messageId}
-            className="rounded-card bg-sunk2 px-3.5 py-2.5 text-fg shadow-1"
-          >
+          <div data-message-id={message.messageId} className={`${userCardClass} text-fg`}>
             <CollapsibleText text={collapseText(message.content)}>
               <UserContent
                 parts={message.content}

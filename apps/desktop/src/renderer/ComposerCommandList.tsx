@@ -5,7 +5,7 @@
 import { Fragment, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AvailableComposerCommand } from './composer-shared.js'
-import { cn } from './ui/index.js'
+import { cn, scrollIntoViewIfNeeded } from './ui/index.js'
 
 /** 列表与选项的 id；`aria-controls` / `aria-activedescendant` 共用。 */
 export const COMMAND_LIST_ID = 'composer-command-list'
@@ -30,9 +30,7 @@ export function ComposerCommandList({
   const activeId = commands[activeIndex]?.id
   // 键盘上下选择时让当前项保持在可视范围内；测试环境没有 scrollIntoView 时跳过。
   useEffect(() => {
-    listRef.current
-      ?.querySelector<HTMLElement>('[aria-selected="true"]')
-      ?.scrollIntoView?.({ block: 'nearest' })
+    scrollIntoViewIfNeeded(listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]'))
   }, [activeIndex, activeId, commands.length])
   return (
     <div

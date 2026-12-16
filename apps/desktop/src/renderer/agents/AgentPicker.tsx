@@ -21,7 +21,14 @@ import type {
 } from '@cairn/protocol'
 import { agentPickerShortcut, isAgentPickerKey, planShortcut } from '../layout/shortcuts.js'
 import { useSessionStore } from '../store-context.js'
-import { Kbd, Popover, PopoverContent, PopoverTrigger, cn } from '../ui/index.js'
+import {
+  Kbd,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  cn,
+  scrollIntoViewIfNeeded,
+} from '../ui/index.js'
 import { AgentAvatar } from './AgentAvatar.js'
 import { agentName, localized, matchesLocalizedQuery } from './model.js'
 
@@ -241,9 +248,7 @@ export function AgentPicker({
   // 键盘上下选择时让高亮项保持在可视范围内；测试环境没有 scrollIntoView 时跳过。
   useEffect(() => {
     if (!open) return
-    listRef.current
-      ?.querySelector<HTMLElement>('[data-active="true"]')
-      ?.scrollIntoView?.({ block: 'nearest' })
+    scrollIntoViewIfNeeded(listRef.current?.querySelector<HTMLElement>('[data-active="true"]'))
   }, [open, active, entries.length])
 
   // 运行开始后立刻收起：切换请求会被主进程拒绝，留着面板只会让用户困惑。

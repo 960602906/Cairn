@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 聊天消息流的轮内块间距统一为 14px、轮间保持 28px，并补上消息尾部的块间距；同屏层次更紧凑、分组更清晰。行内代码与用户消息反引号的底色按视觉规范统一。
+  Chat message spacing now uses 14px between blocks and 28px between turns, including the stream tail, so turns read as compact, well-separated groups. Inline-code backgrounds in assistant prose and user messages follow the visual spec consistently.
+
+- 内部精简：计划 / 审查 / 流水线卡片、分隔行、折叠体、链接样式与列表键盘滚动逻辑各自收敛到单一定义，减少重复实现；删除了 0 引用的圆角令牌。
+  Internal cleanup: plan / review / pipeline cards, divider rows, collapsible bodies, link styles and list keyboard scrolling now each have a single definition instead of duplicated copies; an unused radius token was removed.
+
+### Fixed
+
+- 修复右侧工作台对话框打开时 ⌘F 被吞掉的问题：Esc 与查找 / 工作台快捷键现在使用同一套浮层守卫。
+  Fixed ⌘F being swallowed while a side-panel dialog was open: Escape and the find / workbench shortcuts now share one overlay guard.
+
+- 长会话里点击轮次导航现在统一走消息流的定位句柄，能对尚未渲染的轮次正确跳转。
+  Clicking a turn in the long-session rail now always uses the message stream's scroll handle, so turns that are not yet rendered can be reached correctly.
+
 ## [0.2.3] - 2026-12-16
 
 ### Added
