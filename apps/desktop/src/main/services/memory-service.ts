@@ -27,6 +27,7 @@ import {
   type MemorySource,
   type MemoryStatus,
   type RunAgentRef,
+  EventTypes,
 } from '@cairn/protocol'
 import type { Storage } from '@cairn/storage'
 import type { SessionEventService } from './event-service.js'
@@ -293,7 +294,7 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
           sessionId: params.sessionId,
           runId: params.runId,
           ts: now(),
-          type: 'memory.merged',
+          type: EventTypes.MEMORY_MERGED,
           payload: { memoryId: staleId, mergedInto: params.newId },
         },
       ])
@@ -396,7 +397,7 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
             sessionId,
             runId,
             ts: now(),
-            type: 'memory.accepted',
+            type: EventTypes.MEMORY_ACCEPTED,
             payload: {
               memoryId,
               scope,
@@ -423,7 +424,7 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
           sessionId,
           runId,
           ts: now(),
-          type: 'memory.proposed',
+          type: EventTypes.MEMORY_PROPOSED,
           payload: {
             memoryId,
             scope,
@@ -465,7 +466,7 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
             sessionId: target,
             runId: entry.sourceRunId ?? target,
             ts: now(),
-            type: 'memory.deleted',
+            type: EventTypes.MEMORY_DELETED,
             payload: { memoryId, scope: entry.scope },
           },
         ])
@@ -533,7 +534,7 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
             sessionId,
             runId,
             ts: now(),
-            type: 'memory.proposed',
+            type: EventTypes.MEMORY_PROPOSED,
             payload: {
               memoryId: proposalId,
               scope: entry.scope,
@@ -551,7 +552,7 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
           sessionId,
           runId,
           ts: now(),
-          type: 'memory.deleted',
+          type: EventTypes.MEMORY_DELETED,
           payload: { memoryId, scope: entry.scope },
         },
       ])
@@ -603,7 +604,7 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
           sessionId,
           runId,
           ts: now(),
-          type: 'memory.accepted',
+          type: EventTypes.MEMORY_ACCEPTED,
           payload: {
             memoryId: newId,
             scope: created.scope,
@@ -686,7 +687,7 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
                 sessionId: eventSession,
                 runId: params.sessionId ?? eventSession,
                 ts: at,
-                type: 'memory.merged',
+                type: EventTypes.MEMORY_MERGED,
                 payload: { memoryId: entry.memoryId, mergedInto: keeper.memoryId },
               },
             ])
@@ -731,7 +732,7 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
                 sessionId: eventSessionId,
                 runId: entry.sourceRunId ?? eventSessionId,
                 ts: now(),
-                type: 'memory.deleted',
+                type: EventTypes.MEMORY_DELETED,
                 payload: { memoryId: entry.correctsMemoryId, scope: target.scope },
               },
             ])
@@ -758,7 +759,7 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
               sessionId: eventSessionId,
               runId: entry.sourceRunId ?? eventSessionId,
               ts: now(),
-              type: 'memory.accepted',
+              type: EventTypes.MEMORY_ACCEPTED,
               payload: {
                 memoryId,
                 scope: entry.scope,
@@ -785,7 +786,7 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
             sessionId: eventSessionId,
             runId: entry.sourceRunId ?? eventSessionId,
             ts: now(),
-            type: 'memory.rejected',
+            type: EventTypes.MEMORY_REJECTED,
             payload: { memoryId },
           },
         ])

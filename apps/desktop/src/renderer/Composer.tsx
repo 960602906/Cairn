@@ -50,6 +50,7 @@ import { rememberRecentModel } from './recent-models.js'
 import type { SessionPanel } from './SessionPanels.js'
 import type { SettingsSection } from './settings/SettingsPage.js'
 import { useSessionStore } from './store-context.js'
+import { SessionStatuses } from '@cairn/protocol/runtime'
 
 export { ModeMenu }
 export { ModelPicker }
@@ -141,7 +142,10 @@ export function Composer({
   const textarea = useRef<HTMLTextAreaElement>(null)
   const root = useRef<HTMLDivElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
-  const active = status === 'running' || status === 'waiting_approval' || status === 'waiting_input'
+  const active =
+    status === 'running' ||
+    status === SessionStatuses.WAITING_APPROVAL ||
+    status === SessionStatuses.WAITING_INPUT
   const stopping = run?.state === 'aborting'
   const fixedModel = agent !== undefined && run?.agent.id === agent.id && fixedAgentModel
   const enabledModelCount = providers
@@ -649,7 +653,8 @@ export function Composer({
     restoreComposerFocus()
   }
 
-  const canStop = (status === 'running' || status === 'waiting_input') && !stopping && !aborting
+  const canStop =
+    (status === 'running' || status === SessionStatuses.WAITING_INPUT) && !stopping && !aborting
 
   const submit = (event: FormEvent) => {
     event.preventDefault()

@@ -31,6 +31,7 @@ import { useSessionStore } from './store-context.js'
 import { useCommandOutput } from './use-command-output.js'
 import { cn, IconButton } from './ui/index.js'
 import { TITLE_BAR_INSET } from './layout/WindowControls.js'
+import { ApprovalDecisions } from '@cairn/protocol/runtime'
 
 function displayAgent(
   agent: AgentDefinitionRef,
@@ -183,7 +184,7 @@ function ApprovalRow({
           <button
             type="button"
             disabled={busy}
-            onClick={() => onDecide('allow_once', approval)}
+            onClick={() => onDecide(ApprovalDecisions.ALLOW_ONCE, approval)}
             className="flex h-7 items-center rounded-item bg-ink px-2 text-note font-medium text-ink-fg outline-none hover:opacity-85 focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-45"
           >
             {t('activity.allowOnce')}
@@ -192,7 +193,7 @@ function ApprovalRow({
             <button
               type="button"
               disabled={busy}
-              onClick={() => onDecide('allow_session', approval)}
+              onClick={() => onDecide(ApprovalDecisions.ALLOW_SESSION, approval)}
               className="flex h-7 items-center rounded-item bg-sunk px-2 text-note text-fg2 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-45"
             >
               {t('activity.allowSession')}

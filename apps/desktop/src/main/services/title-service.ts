@@ -23,6 +23,7 @@ import {
   normalizeTitle,
   TITLE_SYSTEM_PROMPT,
 } from './title.js'
+import { EventTypes } from '@cairn/protocol'
 
 export type { CompleteFn } from './auxiliary-model.js'
 
@@ -74,18 +75,18 @@ export function createTitleService(options: TitleServiceOptions): TitleService {
     // 只取标题所需的小集合：会话级事件、每轮的终止事件，以及最近一轮的正文。
     // 第 2 轮以后 autoTitleInput 会因 completed.length !== 1 直接返回，不再需要整场历史。
     const completedTurns = options.events
-      .readTypes(sessionId, ['turn.completed'])
+      .readTypes(sessionId, [EventTypes.TURN_COMPLETED])
       .filter((event) => event.parentRunId === undefined)
     const lastCompleted = completedTurns.at(-1) ?? completed
     const context = mergeBySeq(
       options.events.readTypes(sessionId, [
-        'session.created',
-        'session.renamed',
-        'session.model.changed',
-        'turn.started',
-        'turn.failed',
-        'turn.aborted',
-        'conversation.rewound',
+        EventTypes.SESSION_CREATED,
+        EventTypes.SESSION_RENAMED,
+        EventTypes.SESSION_MODEL_CHANGED,
+        EventTypes.TURN_STARTED,
+        EventTypes.TURN_FAILED,
+        EventTypes.TURN_ABORTED,
+        EventTypes.CONVERSATION_REWOUND,
       ]),
       completedTurns,
       options.events.readTurn(sessionId, lastCompleted.seq),
@@ -124,7 +125,10 @@ export function createTitleService(options: TitleServiceOptions): TitleService {
       // 模型运行期间用户可能改名；只重读会话级事件判断是否仍可自动命名。
       if (
         !autoTitleBlocked(
-          options.events.readTypes(sessionId, ['session.created', 'session.renamed']),
+          options.events.readTypes(sessionId, [
+            EventTypes.SESSION_CREATED,
+            EventTypes.SESSION_RENAMED,
+          ]),
         )
       ) {
         const title = normalizeTitle(result.text)
@@ -132,7 +136,7 @@ export function createTitleService(options: TitleServiceOptions): TitleService {
           options.storage.sessions.rename(sessionId, title)
           out.push({
             ...header,
-            type: 'session.renamed',
+            type: EventTypes.SESSION_RENAMED,
             payload: { title, source: 'auto' },
           })
         }
@@ -140,7 +144,7 @@ export function createTitleService(options: TitleServiceOptions): TitleService {
       out.push({
         ...header,
         turnId: input.turnId,
-        type: 'usage.reported',
+        type: EventTypes.USAGE_REPORTED,
         payload: { model, usage: result.usage, auxiliary: true },
       })
       if (!stopped) options.events.publish(out)
@@ -188,7 +192,7 @@ export function createTitleService(options: TitleServiceOptions): TitleService {
   const unsubscribe = options.events.subscribe((sessionId, rawBatch) => {
     const batch = persistedBatch(rawBatch)
     const completed = batch.find(
-      (event) => event.type === 'turn.completed' && event.parentRunId === undefined,
+      (event) => event.type === EventTypes.TURN_COMPLETED && event.parentRunId === undefined,
     )
     if (!completed) return
     schedule(sessionId, completed, batch)

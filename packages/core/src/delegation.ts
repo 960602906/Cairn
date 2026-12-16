@@ -39,6 +39,7 @@ import {
   DELEGATION_MAX_PARALLEL,
   DelegateResult as DelegateResultSchema,
   TASK_BRIEF_CONTEXT_MAX_CHARS,
+  EventTypes,
 } from '@cairn/protocol'
 import { z } from 'zod'
 import type { AgentRunHandle, RunContext, WorkspaceInfo } from './run-supervisor.js'
@@ -489,13 +490,13 @@ export function summarizeChildTurn(
   let endedAt: number | undefined
   for (const event of events) {
     const payload = event.payload as Record<string, unknown>
-    if (event.type === 'step.started') steps += 1
-    else if (event.type === 'message.assistant.completed') {
+    if (event.type === EventTypes.STEP_STARTED) steps += 1
+    else if (event.type === EventTypes.MESSAGE_ASSISTANT_COMPLETED) {
       const content = payload['content']
       if (Array.isArray(content)) {
         reply = textOf(content as never)
       }
-    } else if (event.type === 'usage.reported') {
+    } else if (event.type === EventTypes.USAGE_REPORTED) {
       const reported = payload['usage'] as TokenUsage | undefined
       if (reported) {
         usage = {
@@ -503,12 +504,12 @@ export function summarizeChildTurn(
           outputTokens: usage.outputTokens + reported.outputTokens,
         }
       }
-    } else if (event.type === 'turn.started') {
+    } else if (event.type === EventTypes.TURN_STARTED) {
       startedAt = event.ts
     } else if (
-      event.type === 'turn.completed' ||
-      event.type === 'turn.failed' ||
-      event.type === 'turn.aborted'
+      event.type === EventTypes.TURN_COMPLETED ||
+      event.type === EventTypes.TURN_FAILED ||
+      event.type === EventTypes.TURN_ABORTED
     ) {
       endedAt = event.ts
     }
@@ -541,9 +542,9 @@ function childStatus(
   parsed: ReturnType<typeof parseDelegateReply>,
 ): DelegateStatus {
   const has = (type: string) => events.some((event) => event.type === type)
-  if (has('turn.limit_reached')) return 'limit_reached'
-  if (has('turn.aborted')) return 'aborted'
-  if (has('turn.failed') || state === 'failed') return 'failed'
+  if (has(EventTypes.TURN_LIMIT_REACHED)) return 'limit_reached'
+  if (has(EventTypes.TURN_ABORTED)) return 'aborted'
+  if (has(EventTypes.TURN_FAILED) || state === 'failed') return 'failed'
   /* v8 ignore next -- 中止路径一定先发 turn.aborted；interrupted 只用于恢复的运行，不在这里创建 */
   if (state === 'interrupted' || state === 'aborting') return 'aborted'
   return parsed?.status ?? 'completed'
@@ -582,7 +583,7 @@ export async function runDelegation(input: RunDelegationInput): Promise<Delegate
 
   // 名额已在调用方 `session.reserve()` 占位（P1-8），这里不再 record/enter；
   // 子运行结束时在 finally 里 `session.leave()` 释放并行名额。
-  parent.emitEvent('run.delegated', {
+  parent.emitEvent(EventTypes.RUN_DELEGATED, {
     childRunId: child.runId,
     agent: agentRef,
     task: delegate.task,
@@ -646,7 +647,7 @@ export async function runDelegation(input: RunDelegationInput): Promise<Delegate
     const status = childStatus(child.state, collected, parsed)
     // 改动集先算出来，`changeset.created` 才能早于 `run.child.completed`。
     const changes = await input.collectChanges?.(child.runId)
-    parent.emitEvent('run.child.completed', {
+    parent.emitEvent(EventTypes.RUN_CHILD_COMPLETED, {
       childRunId: child.runId,
       status,
       ...(parsed?.summary || summary.reply ? { summary: parsed?.summary ?? summary.reply } : {}),

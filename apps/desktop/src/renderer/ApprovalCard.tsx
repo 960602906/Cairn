@@ -18,6 +18,7 @@ import {
   type ApprovalDecision,
   type PendingApproval,
   type PermissionMode,
+  ApprovalDecisions,
 } from '@cairn/protocol'
 import { describeCron, isScheduleToolName } from '@cairn/core'
 import { resolveAgentName } from './agents/model.js'
@@ -314,9 +315,9 @@ export function ApprovalCard({
       }
       const action =
         event.key === '1' || event.key === 'Enter'
-          ? () => void k.decide('allow_once')
+          ? () => void k.decide(ApprovalDecisions.ALLOW_ONCE)
           : event.key === '2' && alwaysAllowed
-            ? () => void k.decide('allow_project')
+            ? () => void k.decide(ApprovalDecisions.ALLOW_PROJECT)
             : event.key === '3'
               ? k.openDeny
               : undefined
@@ -414,12 +415,16 @@ export function ApprovalCard({
           index={1}
           hint={t('approval.key.enter')}
           disabled={busy}
-          onSelect={() => void decide('allow_once')}
+          onSelect={() => void decide(ApprovalDecisions.ALLOW_ONCE)}
         >
           {noCheckpoint ? t('approval.option.continueOnce') : t(`approval.option.${verb}Once`)}
         </Option>
         {alwaysAllowed && (
-          <Option index={2} disabled={busy} onSelect={() => void decide('allow_project')}>
+          <Option
+            index={2}
+            disabled={busy}
+            onSelect={() => void decide(ApprovalDecisions.ALLOW_PROJECT)}
+          >
             {t(`approval.option.${verb}Always`)}
             <span className="ml-1.5 text-note text-muted">{t('approval.scope.project')}</span>
           </Option>

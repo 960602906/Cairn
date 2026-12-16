@@ -3,6 +3,7 @@
  * 真正的模型调用在 `title-service.ts`。
  */
 import type { ContentPart, ModelRef, PersistedEvent } from '@cairn/protocol'
+import { EventTypes } from '@cairn/protocol'
 
 /** 自动标题的长度上限（码位）。用户手动标题仍是 200。 */
 export const AUTO_TITLE_MAX_LENGTH = 30
@@ -72,18 +73,20 @@ export function effectivePersistedEvents(
 ): readonly PersistedEvent[] {
   const rewinds = events.filter(
     (event): event is PersistedEvent & { type: 'conversation.rewound' } =>
-      event.type === 'conversation.rewound',
+      event.type === EventTypes.CONVERSATION_REWOUND,
   )
   const isRewound = (seq: number) =>
     rewinds.some((rewind) => seq >= rewind.payload.fromSeq && seq < rewind.seq)
-  return events.filter((event) => event.type !== 'conversation.rewound' && !isRewound(event.seq))
+  return events.filter(
+    (event) => event.type !== EventTypes.CONVERSATION_REWOUND && !isRewound(event.seq),
+  )
 }
 
 /** 用户改过标题，或创建时就有非空标题：不再自动改标题。 */
 export function autoTitleBlocked(events: readonly PersistedEvent[]): boolean {
   for (const event of events) {
-    if (event.type === 'session.created' && event.payload.title.trim() !== '') return true
-    if (event.type === 'session.renamed' && event.payload.source !== 'auto') return true
+    if (event.type === EventTypes.SESSION_CREATED && event.payload.title.trim() !== '') return true
+    if (event.type === EventTypes.SESSION_RENAMED && event.payload.source !== 'auto') return true
   }
   return false
 }
@@ -94,7 +97,7 @@ export function shouldSyncAutoTitleOnRewind(
   fromSeq: number,
 ): boolean {
   if (autoTitleBlocked(events)) return false
-  const users = events.filter((event) => event.type === 'message.user')
+  const users = events.filter((event) => event.type === EventTypes.MESSAGE_USER)
   if (users.length === 0) return false
   const firstUserSeq = Math.min(...users.map((event) => event.seq))
   return fromSeq <= firstUserSeq
@@ -102,8 +105,10 @@ export function shouldSyncAutoTitleOnRewind(
 
 /** 用当前有效历史里第一条用户消息生成临时自动标题（30 码位）；没有则返回空。 */
 export function provisionalAutoTitle(events: readonly PersistedEvent[]): string {
-  const user = effectivePersistedEvents(events).find((event) => event.type === 'message.user')
-  if (user === undefined || user.type !== 'message.user') return ''
+  const user = effectivePersistedEvents(events).find(
+    (event) => event.type === EventTypes.MESSAGE_USER,
+  )
+  if (user === undefined || user.type !== EventTypes.MESSAGE_USER) return ''
   return normalizeTitle(textOf(user.payload.content))
 }
 
@@ -130,13 +135,13 @@ export function autoTitleInput(events: readonly PersistedEvent[]): AutoTitleInpu
   const effective = effectivePersistedEvents(events)
   for (const event of effective) {
     switch (event.type) {
-      case 'session.created':
+      case EventTypes.SESSION_CREATED:
         model = event.payload.model
         break
-      case 'session.model.changed':
+      case EventTypes.SESSION_MODEL_CHANGED:
         model = event.payload.model
         break
-      case 'turn.started':
+      case EventTypes.TURN_STARTED:
         if (firstStartedTurnId === undefined && event.turnId) firstStartedTurnId = event.turnId
         // 真实事件里 message.user 没有 turnId：它属于之后第一个开始的轮次。
         if (
@@ -148,14 +153,14 @@ export function autoTitleInput(events: readonly PersistedEvent[]): AutoTitleInpu
           firstTurnAfterUser = event.turnId
         }
         break
-      case 'turn.failed':
-      case 'turn.aborted':
+      case EventTypes.TURN_FAILED:
+      case EventTypes.TURN_ABORTED:
         if (event.turnId) failedTurns.add(event.turnId)
         break
-      case 'turn.completed':
+      case EventTypes.TURN_COMPLETED:
         if (event.turnId) completed.push({ turnId: event.turnId, runId: event.runId })
         break
-      case 'message.user':
+      case EventTypes.MESSAGE_USER:
         users.push(textOf(event.payload.content))
         if (firstUserSeq === undefined) {
           firstUserSeq = event.seq
@@ -163,7 +168,7 @@ export function autoTitleInput(events: readonly PersistedEvent[]): AutoTitleInpu
         }
         if (event.turnId) usersByTurn.set(event.turnId, textOf(event.payload.content))
         break
-      case 'message.assistant.completed':
+      case EventTypes.MESSAGE_ASSISTANT_COMPLETED:
         if (event.turnId) {
           const list = assistants.get(event.turnId) ?? []
           list.push(textOf(event.payload.content))

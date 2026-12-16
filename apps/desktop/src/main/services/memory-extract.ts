@@ -5,13 +5,16 @@
  * 无人值守与计划轮不进入自动提取。模型与 Agent 以该运行的 `run.created` 为准。
  */
 import { memoryContentFingerprint } from '@cairn/core'
-import type {
-  ContentPart,
-  MemoryScope,
-  MemorySource,
-  ModelRef,
-  PersistedEvent,
-  RunAgentRef,
+import {
+  EventTypes,
+  MemoryScopes,
+  MemorySources,
+  type ContentPart,
+  type MemoryScope,
+  type MemorySource,
+  type ModelRef,
+  type PersistedEvent,
+  type RunAgentRef,
 } from '@cairn/protocol'
 
 export function memoryRejectionKey(
@@ -29,7 +32,7 @@ export function memoryRejectionKey(
 }
 
 export function isBackgroundExtractSource(source: MemorySource | undefined): boolean {
-  return source === 'extract' || source === 'compaction_extract'
+  return source === MemorySources.EXTRACT || source === MemorySources.COMPACTION_EXTRACT
 }
 
 /** 后台自动提取：project 新增事实低风险直接生效；global/session/更正记忆进记忆面板待审批。 */
@@ -38,7 +41,11 @@ export function shouldAutoConfirmExtract(
   scope: MemoryScope,
   correctsMemoryId: string | undefined,
 ): boolean {
-  return isBackgroundExtractSource(source) && scope === 'project' && correctsMemoryId === undefined
+  return (
+    isBackgroundExtractSource(source) &&
+    scope === MemoryScopes.PROJECT &&
+    correctsMemoryId === undefined
+  )
 }
 
 export interface MemoryExtractTurnInput {
@@ -74,7 +81,7 @@ export function memoryExtractTurnInput(
   let last: MemoryExtractTurnInput | undefined
   for (const event of events) {
     switch (event.type) {
-      case 'run.created': {
+      case EventTypes.RUN_CREATED: {
         if (event.parentRunId === undefined) {
           runs.set(event.runId, {
             agent: event.payload.agent,
@@ -84,18 +91,18 @@ export function memoryExtractTurnInput(
         }
         break
       }
-      case 'message.user': {
+      case EventTypes.MESSAGE_USER: {
         if (event.parentRunId === undefined) users.set(event.runId, textOf(event.payload.content))
         break
       }
-      case 'message.assistant.completed': {
+      case EventTypes.MESSAGE_ASSISTANT_COMPLETED: {
         if (event.parentRunId !== undefined || event.payload.incomplete || !event.turnId) break
         const list = assistants.get(event.turnId) ?? []
         list.push(textOf(event.payload.content))
         assistants.set(event.turnId, list)
         break
       }
-      case 'turn.completed': {
+      case EventTypes.TURN_COMPLETED: {
         if (event.parentRunId !== undefined || !event.turnId) break
         const run = runs.get(event.runId)
         if (!run) break

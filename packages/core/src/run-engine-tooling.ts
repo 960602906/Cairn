@@ -13,6 +13,7 @@ import {
   type RunEngineOptions,
   type TurnContext,
 } from './run-engine-support.js'
+import { EventTypes, RunStates } from '@cairn/protocol'
 
 export type RunEngineToolingContext = RunEngineRuntimeContext & {
   readonly options: RunEngineOptions
@@ -30,7 +31,7 @@ export async function beforeToolCall(
   call: RuntimeToolCall,
 ): Promise<{ readonly action: 'allow' }> {
   if (ctx.state() === 'thinking') ctx.transition('tooling')
-  ctx.emit('tool.requested', { toolCallId: call.id, name: call.name, input: call.input })
+  ctx.emit(EventTypes.TOOL_REQUESTED, { toolCallId: call.id, name: call.name, input: call.input })
   return { action: 'allow' }
 }
 
@@ -48,14 +49,14 @@ export async function executeToolCall(
     if (started) return
     started = true
     startedAt = ctx.now()
-    ctx.emit('tool.started', { toolCallId: call.id, ...(sandbox ? { sandbox } : {}) })
+    ctx.emit(EventTypes.TOOL_STARTED, { toolCallId: call.id, ...(sandbox ? { sandbox } : {}) })
   }
   let outcome: ToolOutcome
   if (pipeline) {
     const observer: ToolCallObserver = {
       started: start,
       output: (text, stream) =>
-        ctx.emit('tool.output.delta', { toolCallId: call.id, stream, text }),
+        ctx.emit(EventTypes.TOOL_OUTPUT_DELTA, { toolCallId: call.id, stream, text }),
       awaitingApproval,
       ...(ctx.turn() ? { turnId: ctx.turn()!.turnId } : {}),
       emit: (type, payload) => ctx.emit(type as EventType, payload as EventPayload<EventType>),
@@ -72,7 +73,7 @@ export async function executeToolCall(
   const turn = ctx.turn()
   switch (outcome.status) {
     case 'ok':
-      ctx.emit('tool.completed', {
+      ctx.emit(EventTypes.TOOL_COMPLETED, {
         toolCallId,
         output: [...outcome.content],
         ...(outcome.truncated ? { truncated: true } : {}),
@@ -85,13 +86,13 @@ export async function executeToolCall(
       }
       break
     case 'cancelled':
-      ctx.emit('tool.cancelled', {
+      ctx.emit(EventTypes.TOOL_CANCELLED, {
         toolCallId,
         reason: turn?.abortReason === 'shutdown' ? 'shutdown' : 'user',
       })
       break
     default:
-      ctx.emit('tool.failed', { toolCallId, error: outcome.error })
+      ctx.emit(EventTypes.TOOL_FAILED, { toolCallId, error: outcome.error })
   }
   if (turn) countToolResult(turn, outcome.status)
   return {
@@ -109,8 +110,8 @@ export function toolCallRejected(
 ): void {
   if (turn.ended) return
   if (ctx.state() === 'thinking') ctx.transition('tooling')
-  ctx.emit('tool.requested', { toolCallId: call.id, name: call.name, input: call.input })
-  ctx.emit('tool.failed', { toolCallId: call.id, error })
+  ctx.emit(EventTypes.TOOL_REQUESTED, { toolCallId: call.id, name: call.name, input: call.input })
+  ctx.emit(EventTypes.TOOL_FAILED, { toolCallId: call.id, error })
   countToolResult(turn, 'error')
 }
 
@@ -127,8 +128,12 @@ export function createAwaitingApproval(
       turn.approvalSince = undefined
     }
     if (waiting && approval.approvalsPending === 1 && ctx.state() === 'tooling') {
-      ctx.transition('awaiting_approval')
-    } else if (!waiting && approval.approvalsPending === 0 && ctx.state() === 'awaiting_approval') {
+      ctx.transition(RunStates.AWAITING_APPROVAL)
+    } else if (
+      !waiting &&
+      approval.approvalsPending === 0 &&
+      ctx.state() === RunStates.AWAITING_APPROVAL
+    ) {
       ctx.transition('tooling')
     }
   }

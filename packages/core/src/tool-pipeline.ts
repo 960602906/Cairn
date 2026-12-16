@@ -45,6 +45,7 @@ import {
   type ToolRegistry,
   type ToolTargets,
 } from './tools.js'
+import { EventTypes } from '@cairn/protocol'
 
 export const ToolPipelineErrorCode = {
   NotFound: ToolErrorCode.NotFound,
@@ -368,7 +369,7 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
   ): Promise<ApprovalResponse> {
     const approvalId = options.createId()
     observer.awaitingApproval(true)
-    observer.emit('approval.requested', {
+    observer.emit(EventTypes.APPROVAL_REQUESTED, {
       approvalId,
       toolCallId: request.toolCallId,
       matchedRuleIds: [...request.matchedRuleIds],
@@ -378,7 +379,7 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
       const response = await guard(request.signal, () =>
         options.approvals.request({ ...request, approvalId }),
       )
-      observer.emit('approval.resolved', {
+      observer.emit(EventTypes.APPROVAL_RESOLVED, {
         approvalId,
         decision: response.decision,
         decidedBy: 'user',
@@ -386,7 +387,11 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
       })
       return response
     } catch (error) {
-      observer.emit('approval.resolved', { approvalId, decision: 'cancelled', decidedBy: 'system' })
+      observer.emit(EventTypes.APPROVAL_RESOLVED, {
+        approvalId,
+        decision: 'cancelled',
+        decidedBy: 'system',
+      })
       throw error
     } finally {
       observer.awaitingApproval(false)
@@ -485,10 +490,10 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
           toolCallId: call.id,
           ...(observer.turnId === undefined ? {} : { turnId: observer.turnId }),
         })
-        observer.emit('file.changed', { changeId, path: change.path, kind: change.kind })
+        observer.emit(EventTypes.FILE_CHANGED, { changeId, path: change.path, kind: change.kind })
       },
       recordArtifact: async (artifact) => {
-        observer.emit('artifact.written', {
+        observer.emit(EventTypes.ARTIFACT_WRITTEN, {
           path: artifact.path,
           size: artifact.size,
           mimeType: artifact.mimeType,
@@ -558,7 +563,7 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
         try {
           const info = await guard(signal, () => options.checkpoints.create('before_command'))
           if (info !== undefined) {
-            observer.emit('checkpoint.created', {
+            observer.emit(EventTypes.CHECKPOINT_CREATED, {
               checkpointId: info.id,
               reason: 'before_command',
               ...(info.skippedLarge.length > 0 ? { skippedLarge: [...info.skippedLarge] } : {}),

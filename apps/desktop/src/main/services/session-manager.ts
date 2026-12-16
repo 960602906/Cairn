@@ -39,6 +39,7 @@ import {
   type RunAgentRef,
   type RunMode,
   type UnsequencedEvent,
+  EventTypes,
 } from '@cairn/protocol'
 import type { SessionRecord } from '@cairn/storage'
 import { createSessionCommands } from './session-manager-commands.js'
@@ -120,8 +121,9 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   const unsubscribe = events.subscribe((sessionId, batch) => {
     const view = views.get(sessionId)
     if (view) views.set(sessionId, reduceSessionEvents(view, batch))
-    if (batch.some((e) => e.type === 'conversation.rewound')) viewSnapshots.invalidate(sessionId)
-    const completed = batch.find((e) => e.type === 'turn.completed')
+    if (batch.some((e) => e.type === EventTypes.CONVERSATION_REWOUND))
+      viewSnapshots.invalidate(sessionId)
+    const completed = batch.find((e) => e.type === EventTypes.TURN_COMPLETED)
     if (completed !== undefined) {
       const current = views.get(sessionId)
       const run = current?.runs[completed.runId]
@@ -129,7 +131,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     }
     const slot = slots.get(sessionId)
     if (!slot) return
-    if (batch.some((e) => e.type === 'turn.started')) slot.awaitingTurn = false
+    if (batch.some((e) => e.type === EventTypes.TURN_STARTED)) slot.awaitingTurn = false
     updateIdle(sessionId, slot)
     publishPendingTaskItemsAfterRootInterrupt(
       events,
@@ -188,18 +190,18 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         out.push({
           ...base,
           turnId: run.turn.turnId,
-          type: 'turn.aborted',
+          type: EventTypes.TURN_ABORTED,
           payload: { reason: 'shutdown' },
         })
       }
       out.push({
         ...base,
-        type: 'run.state.changed',
+        type: EventTypes.RUN_STATE_CHANGED,
         payload: { from: run.state, to: 'interrupted', reason },
       })
     }
     if (out.length > 0) events.publish(out)
-    return out.filter((e) => e.type === 'run.state.changed').length
+    return out.filter((e) => e.type === EventTypes.RUN_STATE_CHANGED).length
   }
 
   /** 会话是否正在运行一轮（宿主在运行，且已发送输入或运行处于运行中状态）。 */
@@ -316,7 +318,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     events.publish([
       {
         ...header(sessionId, sessionId),
-        type: 'session.renamed',
+        type: EventTypes.SESSION_RENAMED,
         payload: { title, source: 'auto' },
       },
     ])
@@ -332,7 +334,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     events.publish([
       {
         ...header(sessionId, runId),
-        type: 'conversation.rewound',
+        type: EventTypes.CONVERSATION_REWOUND,
         payload: { fromSeq, reason },
       },
     ])
@@ -471,7 +473,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       if (goal?.status === 'active') {
         batch.push({
           ...header(sessionId, sessionId),
-          type: 'goal.paused',
+          type: EventTypes.GOAL_PAUSED,
           payload: { goalId: goal.goalId, reason: 'plan_mode' },
         })
       }
@@ -482,7 +484,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       if (goal?.status === 'active') {
         batch.push({
           ...header(sessionId, sessionId),
-          type: 'goal.paused',
+          type: EventTypes.GOAL_PAUSED,
           payload: { goalId: goal.goalId, reason: 'rewind', detail: flags.rewind },
         })
       }
@@ -494,7 +496,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         const feedback = promptPlainText(typed).trim()
         batch.push({
           ...header(sessionId, root?.runId ?? sessionId),
-          type: 'plan.rejected',
+          type: EventTypes.PLAN_REJECTED,
           payload: {
             planId: pending.planId,
             ...(feedback.length > 0 ? { feedback } : {}),
@@ -504,7 +506,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     }
     batch.push({
       ...header(sessionId, runId),
-      type: 'message.user',
+      type: EventTypes.MESSAGE_USER,
       payload: {
         messageId,
         content: typed,
@@ -640,7 +642,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
           events.publish([
             {
               ...header(sessionId, sessionId),
-              type: 'goal.paused',
+              type: EventTypes.GOAL_PAUSED,
               payload: { goalId: goal.goalId, reason: 'project_removed' },
             },
           ])

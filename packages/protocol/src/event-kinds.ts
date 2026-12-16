@@ -4,14 +4,15 @@
  * 界面与会话投影都需要 `isPersistedEvent`，但只需要这几个字符串，不该为此加载 zod 与全部 payload
  * schema；schema 在 `events.ts` 里，登记情况由 `events.test.ts` 检查。
  */
+import { EventTypes } from './constants.js'
 import type { EventEnvelope, PersistedEvent } from './events.js'
 
 /** 只用于实时显示、不写数据库的增量事件（架构 §7.3）。 */
 export const LIVE_EVENT_TYPES = [
-  'message.assistant.delta',
-  'message.reasoning.delta',
-  'tool.output.delta',
-  'command.output.delta',
+  EventTypes.MESSAGE_ASSISTANT_DELTA,
+  EventTypes.MESSAGE_REASONING_DELTA,
+  EventTypes.TOOL_OUTPUT_DELTA,
+  EventTypes.COMMAND_OUTPUT_DELTA,
 ] as const
 
 export type LiveEventType = (typeof LIVE_EVENT_TYPES)[number]

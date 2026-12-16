@@ -20,6 +20,7 @@ import {
   type TeamDraftFields,
   type TeamDraftInput,
   type TeamSource,
+  EventTypes,
 } from '@cairn/protocol'
 import type { Storage } from '@cairn/storage'
 import type { AgentService } from './agent-service.js'
@@ -95,7 +96,7 @@ export function createTeamService(options: TeamServiceOptions): TeamService {
   const latestTeamBinding = (sessionId: string): SessionTeamBinding | undefined => {
     let binding: SessionTeamBinding | undefined
     for (const event of events.readAfter(sessionId, 0)) {
-      if (event.type === 'session.team.changed') binding = event.payload.team
+      if (event.type === EventTypes.SESSION_TEAM_CHANGED) binding = event.payload.team
     }
     return binding
   }

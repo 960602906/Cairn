@@ -20,6 +20,7 @@ import {
   type RunTree,
   type RunTreeApproval,
   type RunUsage,
+  EventTypes,
 } from '@cairn/protocol'
 
 export interface ProjectRunTreeInput {
@@ -100,7 +101,7 @@ export function projectRunTree(input: ProjectRunTreeInput): RunTree {
   const ensureRun = (event: EventEnvelope): MutableRun | undefined => {
     const existing = runs.get(event.runId)
     if (existing) return existing
-    if (event.type !== 'run.created') return undefined
+    if (event.type !== EventTypes.RUN_CREATED) return undefined
     const created: MutableRun = {
       runId: event.runId,
       ...(event.parentRunId ? { parentRunId: event.parentRunId } : {}),
@@ -175,19 +176,19 @@ export function projectRunTree(input: ProjectRunTreeInput): RunTree {
     const step = turn ? ensureStep(turn, event) : undefined
 
     switch (event.type) {
-      case 'run.state.changed':
+      case EventTypes.RUN_STATE_CHANGED:
         run.state = event.payload.to
         break
-      case 'run.disposed':
+      case EventTypes.RUN_DISPOSED:
         run.state = 'disposed'
         break
-      case 'turn.started':
+      case EventTypes.TURN_STARTED:
         if (turn) {
           turn.status = 'running'
           turn.startedAt = event.ts
         }
         break
-      case 'step.started':
+      case EventTypes.STEP_STARTED:
         if (step) {
           step.model = event.payload.model
           step.startedAt = event.ts
@@ -196,7 +197,7 @@ export function projectRunTree(input: ProjectRunTreeInput): RunTree {
           turn!.usage.modelCalls += 1
         }
         break
-      case 'step.completed':
+      case EventTypes.STEP_COMPLETED:
         if (step) {
           step.model = event.payload.model
           step.finishReason = event.payload.finishReason
@@ -223,7 +224,7 @@ export function projectRunTree(input: ProjectRunTreeInput): RunTree {
           }
         }
         break
-      case 'tool.requested': {
+      case EventTypes.TOOL_REQUESTED: {
         if (!step) break
         const existing = step.toolIndex.get(event.payload.toolCallId)
         if (existing) {
@@ -243,7 +244,7 @@ export function projectRunTree(input: ProjectRunTreeInput): RunTree {
         run.ownUsage.toolCalls += 1
         break
       }
-      case 'tool.started': {
+      case EventTypes.TOOL_STARTED: {
         const tool = findTool(run, event.payload.toolCallId)
         if (tool) {
           tool.status = 'running'
@@ -251,16 +252,16 @@ export function projectRunTree(input: ProjectRunTreeInput): RunTree {
         }
         break
       }
-      case 'tool.completed':
-      case 'tool.failed':
-      case 'tool.cancelled': {
+      case EventTypes.TOOL_COMPLETED:
+      case EventTypes.TOOL_FAILED:
+      case EventTypes.TOOL_CANCELLED: {
         const tool = findTool(run, event.payload.toolCallId)
         if (!tool) break
         tool.endedAt = event.ts
-        if (event.type === 'tool.completed') {
+        if (event.type === EventTypes.TOOL_COMPLETED) {
           tool.status = 'completed'
           tool.durationMs = event.payload.durationMs
-        } else if (event.type === 'tool.failed') {
+        } else if (event.type === EventTypes.TOOL_FAILED) {
           tool.status = 'failed'
           tool.error = event.payload.error
         } else {
@@ -268,7 +269,7 @@ export function projectRunTree(input: ProjectRunTreeInput): RunTree {
         }
         break
       }
-      case 'approval.requested': {
+      case EventTypes.APPROVAL_REQUESTED: {
         const tool = findTool(run, event.payload.toolCallId)
         if (!tool) break
         tool.approval = {
@@ -278,7 +279,7 @@ export function projectRunTree(input: ProjectRunTreeInput): RunTree {
         }
         break
       }
-      case 'approval.resolved': {
+      case EventTypes.APPROVAL_RESOLVED: {
         for (const item of run.turns) {
           for (const itemStep of item.steps) {
             for (const tool of itemStep.toolCalls) {
@@ -290,23 +291,23 @@ export function projectRunTree(input: ProjectRunTreeInput): RunTree {
         }
         break
       }
-      case 'turn.completed':
+      case EventTypes.TURN_COMPLETED:
         if (turn) {
           turn.status = 'completed'
           turn.endedAt = event.ts
           turn.usage.durationMs = event.payload.durationMs
         }
         break
-      case 'turn.aborted':
+      case EventTypes.TURN_ABORTED:
         if (turn) {
           turn.status = 'aborted'
           turn.endedAt = event.ts
         }
         break
-      case 'turn.limit_reached':
+      case EventTypes.TURN_LIMIT_REACHED:
         if (turn) turn.limitHit = true
         break
-      case 'turn.failed':
+      case EventTypes.TURN_FAILED:
         if (turn) {
           turn.status = turn.limitHit ? 'limit_reached' : 'failed'
           turn.endedAt = event.ts

@@ -14,7 +14,7 @@ import {
   rootRun,
   type SessionView,
 } from '@cairn/core'
-import { RpcError, taskListIdForPlan, type UnsequencedEvent } from '@cairn/protocol'
+import { RpcError, taskListIdForPlan, type UnsequencedEvent, EventTypes } from '@cairn/protocol'
 import type { SessionRecord } from '@cairn/storage'
 import { latestBrief } from './brief.js'
 import {
@@ -133,9 +133,10 @@ export function createSessionPlanCommands(
       const original = events
         .readAfter(sessionId, start.seq - 1)
         .find(
-          (event) => event.type === 'message.user' && event.payload.messageId === start.messageId,
+          (event) =>
+            event.type === EventTypes.MESSAGE_USER && event.payload.messageId === start.messageId,
         )
-      if (original === undefined || original.type !== 'message.user') {
+      if (original === undefined || original.type !== EventTypes.MESSAGE_USER) {
         throw new RpcError(SessionErrorCode.InvalidParams, { messageId })
       }
       publishRewind(sessionId, start.runId, start.seq, 'regenerate')
@@ -163,14 +164,14 @@ export function createSessionPlanCommands(
       // 先回退再暂停目标：回退会把目标状态重建到 fromSeq 之前，若先暂停会被这次重建撤销。
       batch.push({
         ...header(sessionId, target.runId),
-        type: 'conversation.rewound',
+        type: EventTypes.CONVERSATION_REWOUND,
         payload: { fromSeq: target.seq, reason: 'delete' },
       })
       const goal = openGoal(view)
       if (goal?.status === 'active') {
         batch.push({
           ...header(sessionId, sessionId),
-          type: 'goal.paused',
+          type: EventTypes.GOAL_PAUSED,
           payload: { goalId: goal.goalId, reason: 'rewind', detail: 'delete' },
         })
       }
@@ -197,7 +198,7 @@ export function createSessionPlanCommands(
         if (list.source === 'plan' && !list.closed && list.planId !== planId) {
           batch.push({
             ...header(sessionId, runId),
-            type: 'tasklist.closed',
+            type: EventTypes.TASKLIST_CLOSED,
             payload: { listId: list.listId, reason: 'superseded' },
           })
         }
@@ -205,7 +206,7 @@ export function createSessionPlanCommands(
       if (!view.taskLists.some((list) => list.listId === listId)) {
         batch.push({
           ...header(sessionId, runId),
-          type: 'tasklist.created',
+          type: EventTypes.TASKLIST_CREATED,
           payload: {
             listId,
             title: content.goal,
@@ -217,14 +218,14 @@ export function createSessionPlanCommands(
       }
       batch.push({
         ...header(sessionId, runId),
-        type: 'plan.approved',
+        type: EventTypes.PLAN_APPROVED,
         payload: { planId, content },
       })
       const snapshot = options.exportPlanSnapshot?.(sessionId, content)
       if (snapshot) {
         batch.push({
           ...header(sessionId, runId),
-          type: 'artifact.written',
+          type: EventTypes.ARTIFACT_WRITTEN,
           payload: {
             path: snapshot.path,
             size: snapshot.size,
@@ -250,7 +251,7 @@ export function createSessionPlanCommands(
       events.publish([
         {
           ...header(sessionId, root?.runId ?? sessionId),
-          type: 'plan.rejected',
+          type: EventTypes.PLAN_REJECTED,
           payload: { planId, feedback },
         },
       ])
@@ -267,7 +268,7 @@ export function createSessionPlanCommands(
       events.publish([
         {
           ...header(sessionId, root?.runId ?? sessionId),
-          type: 'plan.rejected',
+          type: EventTypes.PLAN_REJECTED,
           payload: { planId },
         },
       ])
@@ -307,7 +308,7 @@ export function createSessionPlanCommands(
       events.publish([
         {
           ...header(sessionId, root.runId),
-          type: 'context.compacted',
+          type: EventTypes.CONTEXT_COMPACTED,
           payload: range ? { ...payload, replacedSeq: [range[0], range[1]] } : payload,
         },
       ])
@@ -319,13 +320,13 @@ export function createSessionPlanCommands(
       requireSession(sessionId)
       const next = content.trim()
       const current =
-        latestBrief(events.readTypes(sessionId, ['session.brief.updated']))?.content ?? ''
+        latestBrief(events.readTypes(sessionId, [EventTypes.SESSION_BRIEF_UPDATED]))?.content ?? ''
       if (current === next) return {}
       const root = rootRun(getView(sessionId))
       events.publish([
         {
           ...header(sessionId, root?.runId ?? sessionId),
-          type: 'session.brief.updated',
+          type: EventTypes.SESSION_BRIEF_UPDATED,
           payload: { content: next, editedBy: 'user' },
         },
       ])

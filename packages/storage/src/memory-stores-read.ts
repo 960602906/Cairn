@@ -1,5 +1,5 @@
 /** 内存存储：项目/会话之外的只读与事件仓储（M11-06 从 memory.ts 拆出）。 */
-import { isLiveEventType, type FileChangeStatus } from '@cairn/protocol'
+import { isLiveEventType, type FileChangeStatus, EventTypes } from '@cairn/protocol'
 import type { FileChangeRecord, McpServerRecord, SessionListHeadEvent } from './types.js'
 import { mcpToolKey, prefKey, type MemoryDeps } from './memory-state.js'
 import { StorageError, StorageErrorCode, type Storage } from './types.js'
@@ -105,9 +105,9 @@ export function createEventsStore(deps: MemoryDeps): Storage['events'] {
             (event) =>
               event.seq < completedSeq &&
               event.parentRunId === undefined &&
-              (event.type === 'turn.completed' ||
-                event.type === 'turn.failed' ||
-                event.type === 'turn.aborted'),
+              (event.type === EventTypes.TURN_COMPLETED ||
+                event.type === EventTypes.TURN_FAILED ||
+                event.type === EventTypes.TURN_ABORTED),
           )
           .at(-1)?.seq ?? 0
       return list

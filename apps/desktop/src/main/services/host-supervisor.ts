@@ -34,6 +34,7 @@ import {
   type UnsequencedEvent,
   type ScheduledTaskCreate,
   type ScheduledTaskUpdate,
+  EventTypes,
 } from '@cairn/protocol'
 import { coveredSeqRange } from '@cairn/core'
 import type { HostProcess } from './host-process.js'
@@ -74,7 +75,8 @@ function compactionWithRange(
   sessionId: string,
   event: UnsequencedEvent,
 ): UnsequencedEvent {
-  if (event.type !== 'context.compacted' || event.payload.replacedSeq !== undefined) return event
+  if (event.type !== EventTypes.CONTEXT_COMPACTED || event.payload.replacedSeq !== undefined)
+    return event
   const readAfter = events.readAfter
   if (!readAfter) return event
   const range = coveredSeqRange(readAfter(sessionId, 0), event.payload.coversTurns)
@@ -96,7 +98,14 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
       const recordCrash = (error: ErrorInfo) => {
         try {
           options.events.publish([
-            { v: 1, sessionId, runId, ts: now(), type: 'session.crashed', payload: { error } },
+            {
+              v: 1,
+              sessionId,
+              runId,
+              ts: now(),
+              type: EventTypes.SESSION_CRASHED,
+              payload: { error },
+            },
           ])
         } catch (e) {
           options.onError?.(e)
@@ -151,7 +160,7 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
                   sessionId,
                   runId,
                   ts: now(),
-                  type: 'approval.resolved',
+                  type: EventTypes.APPROVAL_RESOLVED,
                   payload: { approvalId, decision: 'cancelled', decidedBy: 'system' },
                 },
               ])

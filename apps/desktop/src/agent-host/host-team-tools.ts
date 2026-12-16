@@ -27,6 +27,7 @@ import {
   DELEGATE_SUMMARY_MAX_CHARS,
   DELEGATE_TASK_MAX_CHARS,
   TASK_BRIEF_CONTEXT_MAX_CHARS,
+  EventTypes,
 } from '@cairn/protocol'
 import type { DelegatedTarget } from './host-delegation-tools.js'
 
@@ -222,7 +223,7 @@ export function registerTeamTools(ctx: TeamToolsContext): void {
               },
               onRound: (roundResult) => {
                 emittedRounds += 1
-                parent.emitEvent('team.review.round', {
+                parent.emitEvent(EventTypes.TEAM_REVIEW_ROUND, {
                   reviewId,
                   round: roundResult.round,
                   makerRunId: roundResult.makerRunId,
@@ -234,7 +235,7 @@ export function registerTeamTools(ctx: TeamToolsContext): void {
             })
           } catch (error) {
             // 循环被硬错误打断（校验、预算、主进程失败）：留下可展示的结局再抛给模型。
-            parent.emitEvent('team.review.completed', {
+            parent.emitEvent(EventTypes.TEAM_REVIEW_COMPLETED, {
               reviewId,
               status: 'failed',
               rounds: emittedRounds,
@@ -245,7 +246,7 @@ export function registerTeamTools(ctx: TeamToolsContext): void {
           }
         })()
 
-        parent.emitEvent('team.review.completed', {
+        parent.emitEvent(EventTypes.TEAM_REVIEW_COMPLETED, {
           reviewId,
           status: result.outcome,
           rounds: result.rounds.length,
@@ -374,7 +375,7 @@ export function registerTeamTools(ctx: TeamToolsContext): void {
           },
           onStage: (outcome) => {
             emitted.push(outcome.stage)
-            parent.emitEvent('team.pipeline.stage', {
+            parent.emitEvent(EventTypes.TEAM_PIPELINE_STAGE, {
               pipelineId,
               stage: outcome.stage,
               agentRunId: outcome.runId,
@@ -390,7 +391,7 @@ export function registerTeamTools(ctx: TeamToolsContext): void {
         })
       } catch (error) {
         // 阶段被硬错误打断（校验、预算、主进程失败）：留下可展示的结局再抛给模型。
-        parent.emitEvent('team.pipeline.completed', {
+        parent.emitEvent(EventTypes.TEAM_PIPELINE_COMPLETED, {
           pipelineId,
           status: 'failed',
           stages: emitted.length,
@@ -400,7 +401,7 @@ export function registerTeamTools(ctx: TeamToolsContext): void {
         throw error
       }
 
-      parent.emitEvent('team.pipeline.completed', {
+      parent.emitEvent(EventTypes.TEAM_PIPELINE_COMPLETED, {
         pipelineId,
         status: result.status,
         stages: result.stages.length,

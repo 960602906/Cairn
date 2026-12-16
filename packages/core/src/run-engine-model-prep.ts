@@ -15,6 +15,7 @@ import {
 import type { RuntimeToolSpec } from './runtime.js'
 import type { RunEngineRuntimeEmit } from './run-engine-runtime-events.js'
 import { type RunEngineOptions } from './run-engine-support.js'
+import { EventTypes } from '@cairn/protocol'
 
 export type RunEngineModelPrepContext = {
   readonly options: RunEngineOptions
@@ -178,7 +179,7 @@ export async function beforeModelCall(
     remember(ctx, outcome.messages)
     const compaction = compactionEventPayload(outcome)
     ctx.setLastCompaction(compaction)
-    ctx.emit('context.compacted', compaction)
+    ctx.emit(EventTypes.CONTEXT_COMPACTED, compaction)
     const result = { systemPrompt: callCtx.systemPrompt, messages: outcome.messages }
     notifyModelCall(ctx, result, turnId, stepId)
     return result

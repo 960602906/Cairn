@@ -2,6 +2,7 @@
  * 不依赖 React 与 DOM，组件与测试共用。
  */
 import type { UpdateStatus } from '@cairn/protocol'
+import { SessionStatuses } from '@cairn/protocol/runtime'
 
 /** 非模态提示的形态；`downloaded` 时还要看 `installBlocked` 决定是否提示延迟。 */
 export type UpdateNoticeKind = 'available' | 'downloading' | 'downloaded'
@@ -11,8 +12,8 @@ export function hasRunningSessions(sessions: readonly { readonly status: string 
   return sessions.some(
     (session) =>
       session.status === 'running' ||
-      session.status === 'waiting_approval' ||
-      session.status === 'waiting_input',
+      session.status === SessionStatuses.WAITING_APPROVAL ||
+      session.status === SessionStatuses.WAITING_INPUT,
   )
 }
 

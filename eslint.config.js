@@ -4,6 +4,7 @@ import js from '@eslint/js'
 import tseslint from 'typescript-eslint'
 import noCrossPackageRelative from './tooling/eslint/no-cross-package-relative.js'
 import noLiteralUiText from './tooling/eslint/no-literal-ui-text.js'
+import noMagicProtocolStrings from './tooling/eslint/no-magic-protocol-strings.js'
 
 /**
  * 依赖边界（ADR-0015，架构 §5）：每个包允许引用的 @cairn/* 包。
@@ -100,6 +101,7 @@ export default tseslint.config(
         rules: {
           'no-cross-package-relative': noCrossPackageRelative,
           'no-literal-ui-text': noLiteralUiText,
+          'no-magic-protocol-strings': noMagicProtocolStrings,
         },
       },
     },
@@ -118,6 +120,17 @@ export default tseslint.config(
     files: [`${pkg}/**/*.{ts,tsx,js,mjs}`],
     rules: { 'no-restricted-imports': restrictedImports(pkg) },
   })),
+  {
+    // 禁止在业务代码中直接使用协议事件名或明确协议状态的魔法字符串
+    files: ['packages/*/src/**/*.{ts,tsx}', 'apps/desktop/src/**/*.{ts,tsx}'],
+    ignores: [
+      '**/*.test.{ts,tsx}',
+      '**/*.perf.{ts,tsx}',
+      'packages/protocol/src/**',
+      'apps/desktop/src/renderer/dev/**',
+    ],
+    rules: { 'cairn/no-magic-protocol-strings': 'error' },
+  },
   {
     // 界面文案一律走 i18n（ADR-0013）；测试文件与只在开发模式出现的组件预览页（dev/）除外
     files: ['apps/desktop/src/renderer/**/*.{tsx,jsx}'],

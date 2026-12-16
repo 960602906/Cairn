@@ -11,7 +11,7 @@ import { Pause, Pencil, Play, Target, Trash2, TriangleAlert } from 'lucide-react
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isAwaitingGoalEvaluation, openGoal, type GoalView, type SessionView } from '@cairn/core'
-import { GOAL_CONDITION_MAX, type SessionStatus } from '@cairn/protocol'
+import { GOAL_CONDITION_MAX, type SessionStatus, SessionStatuses } from '@cairn/protocol'
 import { goalErrorNoticeKey } from './composer-commands.js'
 import { formatGoalBarElapsed } from './goal-display.js'
 import { useTicker } from './hooks/use-ticker.js'
@@ -33,7 +33,11 @@ export { formatGoalBarElapsed } from './goal-display.js'
 
 /** 恢复目标要求会话空闲：运行、等待审批或等待回答时按钮禁用。 */
 export function goalSessionBusy(status: SessionStatus): boolean {
-  return status === 'running' || status === 'waiting_approval' || status === 'waiting_input'
+  return (
+    status === 'running' ||
+    status === SessionStatuses.WAITING_APPROVAL ||
+    status === SessionStatuses.WAITING_INPUT
+  )
 }
 
 export type GoalBarPhase =
@@ -55,8 +59,8 @@ export function goalBarPhase(
   const busy = goalSessionBusy(status)
   if (goal.status === 'paused') return busy ? 'pausedRunning' : 'paused'
   if (goal.status !== 'active') return undefined
-  if (status === 'waiting_approval') return 'waitingApproval'
-  if (status === 'waiting_input') return 'waitingInput'
+  if (status === SessionStatuses.WAITING_APPROVAL) return 'waitingApproval'
+  if (status === SessionStatuses.WAITING_INPUT) return 'waitingInput'
   if (status === 'running') return 'running'
   if (isAwaitingGoalEvaluation(view)) return 'judging'
   if (goal.evaluations.at(-1)?.verdict === 'not_met') return 'continuing'

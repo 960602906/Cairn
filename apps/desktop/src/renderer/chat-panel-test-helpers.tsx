@@ -5,7 +5,7 @@ import { expect, vi } from 'vitest'
 import { I18nextProvider } from 'react-i18next'
 import { createSessionView } from '@cairn/core'
 import { createI18n, type Locale } from '@cairn/i18n'
-import { RpcError, type EventEnvelope, type SessionSummary } from '@cairn/protocol'
+import { RpcError, type EventEnvelope, type SessionSummary, EventTypes } from '@cairn/protocol'
 import type { MainApi } from './api.js'
 import { App } from './App.js'
 import { ChatPanel } from './ChatPanel.js'
@@ -102,25 +102,35 @@ export const ev = (seq: number, type: string, payload: object, turnId = 't1'): E
   ({ v: 1, sessionId: 's1', runId: 'r1', turnId, ts: seq, seq, type, payload }) as EventEnvelope
 
 export const created = (title: string) =>
-  ev(1, 'session.created', { projectId: 'p1', projectPath: '/work', workspacePath: '/work', title })
+  ev(1, EventTypes.SESSION_CREATED, {
+    projectId: 'p1',
+    projectPath: '/work',
+    workspacePath: '/work',
+    title,
+  })
 export const runCreated = (seq: number) =>
-  ev(seq, 'run.created', { agent: { id: 'a', version: 1 }, model, mode: 'interactive', limits })
+  ev(seq, EventTypes.RUN_CREATED, {
+    agent: { id: 'a', version: 1 },
+    model,
+    mode: 'interactive',
+    limits,
+  })
 export const state = (seq: number, from: string, to: string) =>
-  ev(seq, 'run.state.changed', { from, to })
+  ev(seq, EventTypes.RUN_STATE_CHANGED, { from, to })
 export const userMessage = (seq: number, messageId: string, t: string) =>
-  ev(seq, 'message.user', { messageId, content: text(t) })
+  ev(seq, EventTypes.MESSAGE_USER, { messageId, content: text(t) })
 export const completed = (seq: number, messageId: string, t: string, extra: object = {}) =>
-  ev(seq, 'message.assistant.completed', { messageId, content: text(t), model, ...extra })
+  ev(seq, EventTypes.MESSAGE_ASSISTANT_COMPLETED, { messageId, content: text(t), model, ...extra })
 
 /** 一轮完整对话：用户“你好”，助手“你好！” */
 export const HISTORY: EventEnvelope[] = [
   created('修复登录'),
   runCreated(2),
   userMessage(3, 'm1', '你好'),
-  ev(4, 'turn.started', {}),
+  ev(4, EventTypes.TURN_STARTED, {}),
   state(5, 'idle', 'thinking'),
   completed(6, 'm2', '你好！'),
-  ev(7, 'turn.completed', { durationMs: 10 }),
+  ev(7, EventTypes.TURN_COMPLETED, { durationMs: 10 }),
   state(8, 'thinking', 'completed'),
 ]
 
@@ -128,7 +138,7 @@ export const HISTORY: EventEnvelope[] = [
 export const RUNNING: EventEnvelope[] = [
   ...HISTORY,
   userMessage(9, 'm3', '再说一次'),
-  ev(10, 'turn.started', {}, 't2'),
+  ev(10, EventTypes.TURN_STARTED, {}, 't2'),
   state(11, 'completed', 'thinking'),
 ]
 
@@ -136,21 +146,21 @@ export const RUNNING: EventEnvelope[] = [
 export const GOAL_HISTORY: EventEnvelope[] = [
   created('修复登录'),
   runCreated(2),
-  ev(3, 'goal.created', {
+  ev(3, EventTypes.GOAL_CREATED, {
     goalId: 'g1',
     condition: '测试全部通过',
   }),
   userMessage(4, 'm1', '测试全部通过'),
-  ev(5, 'turn.started', {}),
+  ev(5, EventTypes.TURN_STARTED, {}),
   completed(6, 'm2', '做完了'),
-  ev(7, 'goal.evaluated', {
+  ev(7, EventTypes.GOAL_EVALUATED, {
     goalId: 'g1',
     verdict: 'not_met',
     reason: '还差测试',
     evidence: [],
     model: { providerId: 'fake', modelId: 'judge' },
   }),
-  ev(8, 'turn.completed', { durationMs: 10 }),
+  ev(8, EventTypes.TURN_COMPLETED, { durationMs: 10 }),
 ]
 
 export function setup({

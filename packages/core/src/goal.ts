@@ -11,6 +11,7 @@
  */
 import type { ContentPart, GoalEvidence, PersistedEvent } from '@cairn/protocol'
 import type { GoalView } from './session-view.js'
+import { EventTypes } from '@cairn/protocol'
 
 export {
   buildGoalJudgeRetryPrompt,
@@ -80,11 +81,11 @@ interface EvidenceItem {
   readonly rank: 0 | 1 | 2
 }
 
-const TERMINAL_TURN_EVENTS = new Set([
-  'turn.completed',
-  'turn.failed',
-  'turn.aborted',
-  'turn.limit_reached',
+const TERMINAL_TURN_EVENTS: ReadonlySet<string> = new Set([
+  EventTypes.TURN_COMPLETED,
+  EventTypes.TURN_FAILED,
+  EventTypes.TURN_ABORTED,
+  EventTypes.TURN_LIMIT_REACHED,
 ])
 
 const clip = (text: string, max: number): string => {
@@ -152,7 +153,8 @@ export function buildGoalEvidence(input: GoalEvidenceInput): GoalEvidenceResult 
 
   // 回退区间是 [fromSeq, 回退事件自身)；被回退的事件不进入证据。
   const rewinds = events.filter(
-    (event): event is NarrowEvent<'conversation.rewound'> => event.type === 'conversation.rewound',
+    (event): event is NarrowEvent<'conversation.rewound'> =>
+      event.type === EventTypes.CONVERSATION_REWOUND,
   )
   const isRewound = (seq: number): boolean =>
     rewinds.some((rewind) => seq >= rewind.payload.fromSeq && seq < rewind.seq)
@@ -162,7 +164,7 @@ export function buildGoalEvidence(input: GoalEvidenceInput): GoalEvidenceResult 
   for (const event of events) {
     if (event.parentRunId !== undefined || event.turnId === undefined) continue
     if (!goalTurns.has(event.turnId)) continue
-    if (event.type === 'turn.started') {
+    if (event.type === EventTypes.TURN_STARTED) {
       const existing = ranges.get(event.turnId)
       if (existing === undefined) {
         ranges.set(event.turnId, {
@@ -183,7 +185,7 @@ export function buildGoalEvidence(input: GoalEvidenceInput): GoalEvidenceResult 
 
   // 每条用户消息（含引导）都归到它之后最近的一轮；轮次开始前的最后一条消息就是起轮消息。
   const userMessages = events.filter(
-    (event): event is NarrowEvent<'message.user'> => event.type === 'message.user',
+    (event): event is NarrowEvent<'message.user'> => event.type === EventTypes.MESSAGE_USER,
   )
   const startMessageOf = (
     range: TurnRange,
@@ -230,7 +232,7 @@ export function buildGoalEvidence(input: GoalEvidenceInput): GoalEvidenceResult 
     if (range === undefined) return Number.POSITIVE_INFINITY
     const completion = events.find(
       (event) =>
-        event.type === 'turn.completed' &&
+        event.type === EventTypes.TURN_COMPLETED &&
         event.turnId === turnId &&
         event.parentRunId === undefined,
     )
@@ -269,7 +271,7 @@ export function buildGoalEvidence(input: GoalEvidenceInput): GoalEvidenceResult 
 
   const commandStarts = new Map<string, NarrowEvent<'command.started'>>()
   for (const event of events) {
-    if (event.type === 'command.started') commandStarts.set(event.payload.commandId, event)
+    if (event.type === EventTypes.COMMAND_STARTED) commandStarts.set(event.payload.commandId, event)
   }
 
   let progress = false
@@ -281,7 +283,7 @@ export function buildGoalEvidence(input: GoalEvidenceInput): GoalEvidenceResult 
     const isChild = event.parentRunId !== undefined
 
     switch (event.type) {
-      case 'file.changed': {
+      case EventTypes.FILE_CHANGED: {
         // 工作区状态：暂停期间用户自己改的文件也要保留，只用于判断当前状态。
         const note = [
           `${event.payload.path} ${event.payload.kind}`,
@@ -298,7 +300,7 @@ export function buildGoalEvidence(input: GoalEvidenceInput): GoalEvidenceResult 
         }
         break
       }
-      case 'checkpoint.restored': {
+      case EventTypes.CHECKPOINT_RESTORED: {
         push(
           event,
           evidenceOf(
@@ -311,7 +313,7 @@ export function buildGoalEvidence(input: GoalEvidenceInput): GoalEvidenceResult 
         )
         break
       }
-      case 'changeset.created': {
+      case EventTypes.CHANGESET_CREATED: {
         push(
           event,
           evidenceOf(
@@ -324,7 +326,7 @@ export function buildGoalEvidence(input: GoalEvidenceInput): GoalEvidenceResult 
         )
         break
       }
-      case 'changeset.applied': {
+      case EventTypes.CHANGESET_APPLIED: {
         push(
           event,
           evidenceOf(
@@ -344,7 +346,7 @@ export function buildGoalEvidence(input: GoalEvidenceInput): GoalEvidenceResult 
         }
         break
       }
-      case 'changeset.rejected': {
+      case EventTypes.CHANGESET_REJECTED: {
         push(
           event,
           evidenceOf('file', `file:changeset/${event.payload.changeSetId}`, 'rejected'),
@@ -353,17 +355,17 @@ export function buildGoalEvidence(input: GoalEvidenceInput): GoalEvidenceResult 
         )
         break
       }
-      case 'goal.paused':
-      case 'goal.resumed': {
+      case EventTypes.GOAL_PAUSED:
+      case EventTypes.GOAL_RESUMED: {
         if (event.payload.goalId !== goal.goalId) break
         const label =
-          event.type === 'goal.paused'
+          event.type === EventTypes.GOAL_PAUSED
             ? `goal paused: ${event.payload.reason}${event.payload.detail ? ` (${event.payload.detail})` : ''}`
             : 'goal resumed'
         push(event, evidenceOf('turn', `turn:${goal.goalId}#${event.seq}`, label), label, 1)
         break
       }
-      case 'turn.started': {
+      case EventTypes.TURN_STARTED: {
         if (isChild || event.turnId === undefined) break
         if (turn === undefined || !inActiveWindow(event.seq)) break
         push(
@@ -374,24 +376,24 @@ export function buildGoalEvidence(input: GoalEvidenceInput): GoalEvidenceResult 
         )
         break
       }
-      case 'turn.completed':
-      case 'turn.failed':
-      case 'turn.aborted':
-      case 'turn.limit_reached': {
+      case EventTypes.TURN_COMPLETED:
+      case EventTypes.TURN_FAILED:
+      case EventTypes.TURN_ABORTED:
+      case EventTypes.TURN_LIMIT_REACHED: {
         if (isChild || event.turnId === undefined) break
         if (turn === undefined || !inActiveWindow(event.seq)) break
         const label =
-          event.type === 'turn.completed'
+          event.type === EventTypes.TURN_COMPLETED
             ? 'turn completed'
-            : event.type === 'turn.failed'
+            : event.type === EventTypes.TURN_FAILED
               ? `turn failed: ${event.payload.error.code}`
-              : event.type === 'turn.limit_reached'
+              : event.type === EventTypes.TURN_LIMIT_REACHED
                 ? `turn limit reached: ${event.payload.limit}`
                 : `turn aborted: ${event.payload.reason}`
         push(event, evidenceOf('turn', `turn:${event.turnId}`), label, turn === turnId ? 0 : 2)
         break
       }
-      case 'message.user': {
+      case EventTypes.MESSAGE_USER: {
         if (isChild || turn === undefined || !inActiveWindow(event.seq)) break
         const text = contentText(event.payload.content)
         if (text === '') break
@@ -404,7 +406,7 @@ export function buildGoalEvidence(input: GoalEvidenceInput): GoalEvidenceResult 
         )
         break
       }
-      case 'message.assistant.completed': {
+      case EventTypes.MESSAGE_ASSISTANT_COMPLETED: {
         if (isChild || turn === undefined || !inActiveWindow(event.seq)) break
         const text = contentText(event.payload.content)
         if (text === '') break
@@ -416,7 +418,7 @@ export function buildGoalEvidence(input: GoalEvidenceInput): GoalEvidenceResult 
         )
         break
       }
-      case 'tool.requested': {
+      case EventTypes.TOOL_REQUESTED: {
         if (isChild || turn === undefined || !inActiveWindow(event.seq)) break
         const input = summarizeInput(event.payload.input)
         push(
@@ -427,7 +429,7 @@ export function buildGoalEvidence(input: GoalEvidenceInput): GoalEvidenceResult 
         )
         break
       }
-      case 'tool.completed': {
+      case EventTypes.TOOL_COMPLETED: {
         if (isChild || turn === undefined || !inActiveWindow(event.seq)) break
         const display = event.payload.display
         const detail =
@@ -452,7 +454,7 @@ export function buildGoalEvidence(input: GoalEvidenceInput): GoalEvidenceResult 
         }
         break
       }
-      case 'tool.failed': {
+      case EventTypes.TOOL_FAILED: {
         if (isChild || turn === undefined || !inActiveWindow(event.seq)) break
         push(
           event,
@@ -462,7 +464,7 @@ export function buildGoalEvidence(input: GoalEvidenceInput): GoalEvidenceResult 
         )
         break
       }
-      case 'tool.cancelled': {
+      case EventTypes.TOOL_CANCELLED: {
         if (isChild || turn === undefined || !inActiveWindow(event.seq)) break
         push(
           event,
@@ -472,7 +474,7 @@ export function buildGoalEvidence(input: GoalEvidenceInput): GoalEvidenceResult 
         )
         break
       }
-      case 'approval.resolved': {
+      case EventTypes.APPROVAL_RESOLVED: {
         if (isChild || turn === undefined || !inActiveWindow(event.seq)) break
         if (event.payload.decision !== 'deny' && event.payload.decision !== 'cancelled') break
         const ref = `approval:${event.payload.approvalId}`
@@ -484,7 +486,7 @@ export function buildGoalEvidence(input: GoalEvidenceInput): GoalEvidenceResult 
         )
         break
       }
-      case 'command.started': {
+      case EventTypes.COMMAND_STARTED: {
         if (isChild || turn === undefined || !inActiveWindow(event.seq)) break
         push(
           event,
@@ -494,7 +496,7 @@ export function buildGoalEvidence(input: GoalEvidenceInput): GoalEvidenceResult 
         )
         break
       }
-      case 'command.exited': {
+      case EventTypes.COMMAND_EXITED: {
         if (isChild || !inGoalActivity(event.seq)) break
         push(
           event,
@@ -514,7 +516,7 @@ export function buildGoalEvidence(input: GoalEvidenceInput): GoalEvidenceResult 
         }
         break
       }
-      case 'command.stopped': {
+      case EventTypes.COMMAND_STOPPED: {
         if (isChild || turn === undefined || !inActiveWindow(event.seq)) break
         push(
           event,
@@ -524,7 +526,7 @@ export function buildGoalEvidence(input: GoalEvidenceInput): GoalEvidenceResult 
         )
         break
       }
-      case 'run.child.completed': {
+      case EventTypes.RUN_CHILD_COMPLETED: {
         if (event.parentRunId !== undefined) break
         if (turn === undefined || !inActiveWindow(event.seq)) break
         const status = event.payload.status

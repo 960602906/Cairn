@@ -5,6 +5,7 @@
  * 避免把巨大的工具输出塞进索引，也避免搜到不该出现在结果里的内容。
  */
 import type { ContentPart, PersistedEvent } from '@cairn/protocol'
+import { EventTypes } from '@cairn/protocol'
 
 /** 消息正文里的可搜索文本：只取文字部分，图片等占位不参与搜索。 */
 export function contentText(content: readonly ContentPart[]): string | undefined {
@@ -17,7 +18,10 @@ export function contentText(content: readonly ContentPart[]): string | undefined
 
 /** 事件里的可搜索正文；不是消息或没有文字时为 undefined。 */
 export function searchableText(event: PersistedEvent): string | undefined {
-  if (event.type !== 'message.user' && event.type !== 'message.assistant.completed') {
+  if (
+    event.type !== EventTypes.MESSAGE_USER &&
+    event.type !== EventTypes.MESSAGE_ASSISTANT_COMPLETED
+  ) {
     return undefined
   }
   return contentText(event.payload.content)

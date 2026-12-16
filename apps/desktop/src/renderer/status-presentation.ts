@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import { ACTIVE_RUN_STATES, rootRun, type SessionView } from '@cairn/core'
 import type { RunState, SessionStatus } from '@cairn/protocol'
+import { RunStates, SessionStatuses } from '@cairn/protocol/runtime'
 
 export type StatusTone = 'neutral' | 'accent' | 'warn' | 'danger'
 
@@ -31,9 +32,9 @@ export function statusPresentation(status: SessionStatus): StatusPresentation {
   switch (status) {
     case 'running':
       return { tone: 'accent', Icon: LoaderCircle }
-    case 'waiting_approval':
+    case SessionStatuses.WAITING_APPROVAL:
       return { tone: 'warn', Icon: Clock3 }
-    case 'waiting_input':
+    case SessionStatuses.WAITING_INPUT:
       return { tone: 'warn', Icon: MessageCircleQuestion }
     case 'failed':
       return { tone: 'danger', Icon: CircleAlert }
@@ -85,7 +86,7 @@ export function runningActivityKey(view: SessionView, awaiting: boolean): string
       return 'run.tooling'
     case 'aborting':
       return 'run.aborting'
-    case 'awaiting_approval':
+    case RunStates.AWAITING_APPROVAL:
       return 'status.waiting_approval'
     default:
       return 'status.running'

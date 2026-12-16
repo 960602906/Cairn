@@ -27,6 +27,7 @@ import {
   type ScheduledTask,
   type ScheduledTaskCreate,
   type ScheduledTaskUpdate,
+  EventTypes,
 } from '@cairn/protocol'
 import type {
   ScheduledTaskRecord,
@@ -466,22 +467,22 @@ export function createScheduleService(options: ScheduleServiceOptions): Schedule
         let status: ScheduledTaskStatus
         let detail: string | undefined
         switch (event.type) {
-          case 'turn.completed':
+          case EventTypes.TURN_COMPLETED:
             status = 'completed'
             break
-          case 'turn.failed':
+          case EventTypes.TURN_FAILED:
             status = 'failed'
             detail = event.payload.error.code
             break
-          case 'turn.aborted':
+          case EventTypes.TURN_ABORTED:
             status = 'aborted'
             detail = event.payload.reason
             break
-          case 'turn.limit_reached':
+          case EventTypes.TURN_LIMIT_REACHED:
             status = 'failed'
             detail = `limit:${event.payload.limit}`
             break
-          case 'session.crashed':
+          case EventTypes.SESSION_CRASHED:
             status = 'error'
             detail = event.payload.error.code
             break

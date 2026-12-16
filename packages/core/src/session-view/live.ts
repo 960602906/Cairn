@@ -1,11 +1,12 @@
 import type { LiveEvent, PersistedEvent } from '@cairn/protocol'
 import { MAX_LIVE_TOOL_OUTPUT_CHARS } from './types.js'
 import type { LiveMessageView, LiveToolOutputView, SessionView } from './types.js'
+import { EventTypes } from '@cairn/protocol'
 
 /** 合并一条增量事件；返回 `undefined` 表示忽略。 */
 export function applyLive(view: SessionView, event: LiveEvent): SessionView | undefined {
-  if (event.type === 'tool.output.delta') return applyToolOutput(view, event)
-  if (event.type === 'command.output.delta') return undefined
+  if (event.type === EventTypes.TOOL_OUTPUT_DELTA) return applyToolOutput(view, event)
+  if (event.type === EventTypes.COMMAND_OUTPUT_DELTA) return undefined
   const { messageId, text } = event.payload
   if (view.messages.some((m) => m.messageId === messageId)) return undefined
   const prev = view.live[messageId]
@@ -20,7 +21,7 @@ export function applyLive(view: SessionView, event: LiveEvent): SessionView | un
     startedAt: event.ts,
   }
   const live: LiveMessageView =
-    event.type === 'message.assistant.delta'
+    event.type === EventTypes.MESSAGE_ASSISTANT_DELTA
       ? { ...base, text: base.text + text, lastDeltaSeq: event.seq }
       : { ...base, reasoning: base.reasoning + text, lastDeltaSeq: event.seq }
   return { ...view, live: { ...view.live, [messageId]: live } }
@@ -35,16 +36,16 @@ export function dropFinishedLive(view: SessionView, event: PersistedEvent): Sess
   if (ids.length === 0) return view
   let keep: (live: LiveMessageView) => boolean
   switch (event.type) {
-    case 'message.assistant.completed':
+    case EventTypes.MESSAGE_ASSISTANT_COMPLETED:
       keep = (live) => live.messageId !== event.payload.messageId
       break
-    case 'turn.completed':
-    case 'turn.aborted':
-    case 'turn.failed':
-    case 'run.disposed':
+    case EventTypes.TURN_COMPLETED:
+    case EventTypes.TURN_ABORTED:
+    case EventTypes.TURN_FAILED:
+    case EventTypes.RUN_DISPOSED:
       keep = (live) => live.runId !== event.runId
       break
-    case 'session.crashed':
+    case EventTypes.SESSION_CRASHED:
       keep = () => false
       break
     default:
@@ -101,18 +102,18 @@ export function dropFinishedToolOutput(view: SessionView, event: PersistedEvent)
   if (ids.length === 0) return view
   let keep: (live: LiveToolOutputView) => boolean
   switch (event.type) {
-    case 'tool.completed':
-    case 'tool.failed':
-    case 'tool.cancelled':
+    case EventTypes.TOOL_COMPLETED:
+    case EventTypes.TOOL_FAILED:
+    case EventTypes.TOOL_CANCELLED:
       keep = (live) => live.toolCallId !== event.payload.toolCallId
       break
-    case 'turn.completed':
-    case 'turn.aborted':
-    case 'turn.failed':
-    case 'run.disposed':
+    case EventTypes.TURN_COMPLETED:
+    case EventTypes.TURN_ABORTED:
+    case EventTypes.TURN_FAILED:
+    case EventTypes.RUN_DISPOSED:
       keep = (live) => live.runId !== event.runId
       break
-    case 'session.crashed':
+    case EventTypes.SESSION_CRASHED:
       keep = () => false
       break
     default:

@@ -17,6 +17,7 @@ import {
   type RendererProbe,
 } from './smoke.js'
 import { recordPickedPath } from './services/trusted-paths.js'
+import { EventTypes } from '@cairn/protocol'
 
 export interface StartupSmokeDeps {
   readonly [key: string]: any
@@ -43,10 +44,13 @@ export function createStartupSmoke(deps: StartupSmokeDeps) {
           const off = events.subscribe((id: string, batch: any[]) => {
             if (id !== sessionId) return
             for (const event of batch) {
-              if (event.type === 'turn.completed') {
+              if (event.type === EventTypes.TURN_COMPLETED) {
                 off()
                 resolve()
-              } else if (event.type === 'turn.failed' || event.type === 'session.crashed') {
+              } else if (
+                event.type === EventTypes.TURN_FAILED ||
+                event.type === EventTypes.SESSION_CRASHED
+              ) {
                 off()
                 reject(new Error(`${event.type}: ${JSON.stringify(event.payload)}`))
               }

@@ -55,6 +55,7 @@ import type {
 import { PiErrorCode, toFailure } from './errors.js'
 import { fromPiAssistant, fromPiMessages, fromPiUsage, toPiMessages, toPiUser } from './messages.js'
 import { bindModel } from './model.js'
+import { EventTypes } from '@cairn/protocol'
 
 export interface PiRuntimeOptions {
   /** 支持推理的模型使用的思考等级，默认 `high`；不支持推理的模型总是 `off`。 */
@@ -255,7 +256,7 @@ class PiSession implements RuntimeSession {
       this.#pendingUsers.length = 0
       if (!this.#loopEnded) {
         /* v8 ignore next -- 走到兜底时 pi 的失败助手 message_end 已把 inStep 置回 false */
-        if (this.#inStep) this.#emit({ type: 'step.completed', finishReason: 'error' })
+        if (this.#inStep) this.#emit({ type: EventTypes.STEP_COMPLETED, finishReason: 'error' })
         this.#emit({
           type: 'loop.ended',
           outcome: 'failed',
@@ -431,7 +432,7 @@ class PiSession implements RuntimeSession {
     if (this.#inStep) return
     this.#inStep = true
     this.#thinkSplitter.reset()
-    this.#emit({ type: 'step.started', model: this.#init.model.ref })
+    this.#emit({ type: EventTypes.STEP_STARTED, model: this.#init.model.ref })
   }
 
   #emitThinkSplit(
@@ -468,7 +469,7 @@ class PiSession implements RuntimeSession {
         const usage = fromPiUsage(message.usage)
         this.#inStep = false
         this.#emit({
-          type: 'step.completed',
+          type: EventTypes.STEP_COMPLETED,
           finishReason,
           ...(usage.inputTokens > 0 || usage.outputTokens > 0 ? { usage } : {}),
         })
@@ -488,7 +489,7 @@ class PiSession implements RuntimeSession {
     if (this.#inStep) {
       this.#inStep = false
       this.#emit({
-        type: 'step.completed',
+        type: EventTypes.STEP_COMPLETED,
         finishReason: this.#abortRequested ? 'aborted' : 'error',
       })
     }

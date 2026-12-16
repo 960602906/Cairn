@@ -1,6 +1,11 @@
 import { sessionStatus } from '@cairn/core'
 import { sessionViewFromSubscribeSnapshot } from './snapshot-from-subscribe.js'
-import { MAX_PROMPT_AGENTS, type ContentPart, type EventEnvelope } from '@cairn/protocol'
+import {
+  MAX_PROMPT_AGENTS,
+  type ContentPart,
+  type EventEnvelope,
+  SessionStatuses,
+} from '@cairn/protocol'
 import { attachmentPart } from '../composer-attachments.js'
 import { clearComposerDraft, sessionDraftKey } from '../composer-drafts.js'
 import { extractMentions } from '../composer-tokens.js'
@@ -375,7 +380,8 @@ export function createSessionsSlice(
       // 计划轮例外：主进程会 interrupt 当前轮再开新的计划轮，需要等待标记。
       const view = get().views[sessionId]
       const status = view === undefined ? 'idle' : sessionStatus(view)
-      const steering = mode !== 'plan' && (status === 'running' || status === 'waiting_approval')
+      const steering =
+        mode !== 'plan' && (status === 'running' || status === SessionStatuses.WAITING_APPROVAL)
       if (!steering) setAwaiting(sessionId, true)
       const sent = await run(() =>
         api.request('session.prompt', {

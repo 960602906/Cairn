@@ -1,5 +1,5 @@
 import type { RunState, SessionStatus, TokenUsage } from '@cairn/protocol'
-import { taskListIdForPlan } from '@cairn/protocol/runtime'
+import { taskListIdForPlan, RunStates, SessionStatuses } from '@cairn/protocol/runtime'
 import { isActiveRunState } from '../run-state.js'
 import { ZERO_USAGE, addUsage, openGoal } from './shared.js'
 import type {
@@ -139,8 +139,8 @@ export function chatSessionStatus(input: {
 }): SessionStatus {
   const viewStatus = input.viewStatus
   if (input.awaitingTurn) {
-    if ((input.pendingQuestions ?? 0) > 0) return 'waiting_input'
-    if (viewStatus === 'waiting_approval') return 'waiting_approval'
+    if ((input.pendingQuestions ?? 0) > 0) return SessionStatuses.WAITING_INPUT
+    if (viewStatus === SessionStatuses.WAITING_APPROVAL) return SessionStatuses.WAITING_APPROVAL
     return 'running'
   }
   return viewStatus ?? input.summaryStatus ?? 'idle'
@@ -148,8 +148,8 @@ export function chatSessionStatus(input: {
 
 const LIVE_TASK_LIST_STATUSES = new Set<SessionStatus>([
   'running',
-  'waiting_approval',
-  'waiting_input',
+  SessionStatuses.WAITING_APPROVAL,
+  SessionStatuses.WAITING_INPUT,
 ])
 
 /**
@@ -237,11 +237,11 @@ export function sessionHeadStatus(input: {
   switch (input.rootState) {
     case 'thinking':
     case 'tooling':
-    case 'awaiting_children':
+    case RunStates.AWAITING_CHILDREN:
     case 'aborting':
       return 'running'
-    case 'awaiting_approval':
-      return 'waiting_approval'
+    case RunStates.AWAITING_APPROVAL:
+      return SessionStatuses.WAITING_APPROVAL
     case 'failed':
       return 'failed'
     case 'interrupted':

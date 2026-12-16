@@ -91,6 +91,7 @@ import {
   timers,
   type TurnPreparation,
 } from './run-engine-support.js'
+import { EventTypes, RunStates } from '@cairn/protocol'
 export {
   DEFAULT_RETRY_POLICY,
   retryDelay,
@@ -184,7 +185,7 @@ export class RunEngine {
     })
     this.#session.onEvent((event) => onRuntimeEvent(this.#runtimeCtx(), event))
     if (!o.restore) {
-      this.#emit('run.created', {
+      this.#emit(EventTypes.RUN_CREATED, {
         agent: o.agent,
         model: o.model.ref,
         mode: o.mode,
@@ -232,7 +233,7 @@ export class RunEngine {
     }
     if (prepared?.tools) session.setTools?.(prepared.tools)
     if (prepared?.tools) this.#tools = prepared.tools
-    this.#emit('turn.started', prepared?.context ? { context: prepared.context } : {})
+    this.#emit(EventTypes.TURN_STARTED, prepared?.context ? { context: prepared.context } : {})
     this.#transition('thinking')
     const run = async () => {
       try {
@@ -288,7 +289,7 @@ export class RunEngine {
         turn.retries,
         typeof retryAfterMs === 'number' ? retryAfterMs : undefined,
       )
-      this.#emit('model.retry', {
+      this.#emit(EventTypes.MODEL_RETRY, {
         attempt: turn.retries,
         maxRetries: policy.maxRetries,
         delayMs,
@@ -325,7 +326,7 @@ export class RunEngine {
     try {
       const info = await checkpoints.create('turn_start')
       if (info !== undefined) {
-        this.#emit('checkpoint.created', {
+        this.#emit(EventTypes.CHECKPOINT_CREATED, {
           checkpointId: info.id,
           reason: 'turn_start',
           ...(info.skippedLarge.length > 0 ? { skippedLarge: [...info.skippedLarge] } : {}),
@@ -385,8 +386,12 @@ export class RunEngine {
     this.#childrenPending += waiting ? 1 : -1
     if (this.#childrenPending < 0) this.#childrenPending = 0
     if (waiting && this.#childrenPending === 1 && this.#state === 'tooling') {
-      this.#transition('awaiting_children')
-    } else if (!waiting && this.#childrenPending === 0 && this.#state === 'awaiting_children') {
+      this.#transition(RunStates.AWAITING_CHILDREN)
+    } else if (
+      !waiting &&
+      this.#childrenPending === 0 &&
+      this.#state === RunStates.AWAITING_CHILDREN
+    ) {
       this.#transition('tooling')
     }
   }
@@ -446,7 +451,7 @@ export class RunEngine {
       session.replaceMessages?.(outcome.messages)
       const compaction = compactionEventPayload(outcome)
       this.#lastCompaction = compaction
-      this.#emit('context.compacted', compaction)
+      this.#emit(EventTypes.CONTEXT_COMPACTED, compaction)
       return true
     } catch {
       return false
@@ -467,7 +472,7 @@ export class RunEngine {
     await this.abort('shutdown')
     await this.#turnDone
     this.#transition('disposed')
-    this.#emit('run.disposed', reason === undefined ? {} : { reason })
+    this.#emit(EventTypes.RUN_DISPOSED, reason === undefined ? {} : { reason })
     await this.#session!.dispose()
   }
 
@@ -548,7 +553,7 @@ export class RunEngine {
       throw new Error(`RunEngine 内部错误：非法状态转换 ${from} → ${to}`)
     }
     this.#state = to
-    this.#emit('run.state.changed', { from, to })
+    this.#emit(EventTypes.RUN_STATE_CHANGED, { from, to })
   }
 
   #emit<T extends EventType>(type: T, payload: EventPayload<T>): void {

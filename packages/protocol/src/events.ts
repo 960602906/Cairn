@@ -9,6 +9,7 @@
  * - 宿主发出的事件没有 seq（UnsequencedEvent），由主进程分配 seq 后成为 EventEnvelope。
  */
 import { z } from 'zod'
+import type { EventTypeValue } from './constants.js'
 import type { LiveEventType } from './event-kinds.js'
 import {
   GOAL_CONDITION_MAX,
@@ -589,6 +590,15 @@ type PayloadSchemas = typeof payloadSchemas
 
 export type EventType = keyof PayloadSchemas
 export type EventPayload<T extends EventType> = z.infer<PayloadSchemas[T]>
+
+// 编译期校验 `constants.ts` 中的 `EventTypes` 与 `payloadSchemas` 完全一一对应，防止新增事件漏登记。
+type _AssertEventTypesMatch = EventType extends EventTypeValue
+  ? EventTypeValue extends EventType
+    ? true
+    : never
+  : never
+const _assertEventTypesMatch: _AssertEventTypesMatch = true
+void _assertEventTypesMatch
 
 export const EVENT_TYPES = Object.keys(payloadSchemas) as EventType[]
 

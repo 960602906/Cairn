@@ -25,6 +25,7 @@ import {
   type ErrorInfo,
   type EventEnvelope,
   type ToolCall,
+  EventTypes,
 } from '@cairn/protocol'
 import { isPersistedEvent } from '@cairn/protocol/runtime'
 import { sessionBriefMessage } from './brief.js'
@@ -66,7 +67,7 @@ export function rebuildHistory(
   const history: CanonicalMessage[] = []
   // 回退区间是 [fromSeq, 回退事件自身)；先收集，避免顺序处理时把已回退的事件再算进历史。
   const recorded = [...events]
-  const rewinds = recorded.filter((event) => event.type === 'conversation.rewound')
+  const rewinds = recorded.filter((event) => event.type === EventTypes.CONVERSATION_REWOUND)
   const isRewound = (seq: number) =>
     rewinds.some((rewind) => seq >= rewind.payload.fromSeq && seq < rewind.seq)
   /** 最近一条助手消息中尚未得到结果的调用，按调用顺序。 */
@@ -101,8 +102,8 @@ export function rebuildHistory(
   for (const event of recorded) {
     if (!isPersistedEvent(event) || event.seq <= lastSeq) continue
     // 被回退的事件（含被回退的压缩与恢复）不进入历史；回退事件本身也只是控制标记。
-    if (event.type === 'conversation.rewound' || isRewound(event.seq)) continue
-    if (event.type === 'session.brief.updated') {
+    if (event.type === EventTypes.CONVERSATION_REWOUND || isRewound(event.seq)) continue
+    if (event.type === EventTypes.SESSION_BRIEF_UPDATED) {
       lastSeq = event.seq
       lastTs = event.ts
       const content = event.payload.content.trim()
@@ -114,7 +115,7 @@ export function rebuildHistory(
     lastTs = event.ts
 
     switch (event.type) {
-      case 'message.user':
+      case EventTypes.MESSAGE_USER:
         flush(event.ts)
         history.push({
           role: 'user',
@@ -123,7 +124,7 @@ export function rebuildHistory(
           ...(event.turnId ? { turnId: event.turnId } : {}),
         })
         break
-      case 'turn.started': {
+      case EventTypes.TURN_STARTED: {
         // `message.user` 由主进程先落库，那时还没有这一轮的 id。用紧接着的 turn.started 补上。
         const last = history.at(-1)
         if (last?.role === 'user' && !last.turnId && event.turnId) {
@@ -131,10 +132,10 @@ export function rebuildHistory(
         }
         break
       }
-      case 'context.compacted':
+      case EventTypes.CONTEXT_COMPACTED:
         applyCompaction(history, event)
         break
-      case 'message.assistant.completed': {
+      case EventTypes.MESSAGE_ASSISTANT_COMPLETED: {
         // 被打断的部分回复只用于显示（运行时自己的历史中也没有它）
         if (event.payload.incomplete) break
         flush(event.ts)
@@ -150,13 +151,13 @@ export function rebuildHistory(
         pending = [...(toolCalls ?? [])]
         break
       }
-      case 'tool.completed':
+      case EventTypes.TOOL_COMPLETED:
         resolve(event.payload.toolCallId, 'ok', event.payload.output, event.ts)
         break
-      case 'tool.failed':
+      case EventTypes.TOOL_FAILED:
         resolve(event.payload.toolCallId, 'error', [errorText(event.payload.error)], event.ts)
         break
-      case 'tool.cancelled':
+      case EventTypes.TOOL_CANCELLED:
         resolve(
           event.payload.toolCallId,
           'cancelled',
@@ -164,10 +165,10 @@ export function rebuildHistory(
           event.ts,
         )
         break
-      case 'approval.requested':
+      case EventTypes.APPROVAL_REQUESTED:
         approvals.set(event.payload.approvalId, event.payload.toolCallId)
         break
-      case 'approval.resolved': {
+      case EventTypes.APPROVAL_RESOLVED: {
         const toolCallId = approvals.get(event.payload.approvalId)
         const { decision, feedback } = event.payload
         if (toolCallId === undefined) break
@@ -186,9 +187,9 @@ export function rebuildHistory(
         }
         break
       }
-      case 'turn.completed':
-      case 'turn.aborted':
-      case 'turn.failed':
+      case EventTypes.TURN_COMPLETED:
+      case EventTypes.TURN_ABORTED:
+      case EventTypes.TURN_FAILED:
         flush(event.ts)
         break
       default:

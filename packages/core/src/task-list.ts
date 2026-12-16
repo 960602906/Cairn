@@ -17,6 +17,7 @@ import {
   TASK_ITEM_NOTE_MAX,
   TASK_ITEM_TITLE_MAX,
   TASK_LIST_TITLE_MAX,
+  EventTypes,
 } from '@cairn/protocol'
 import { REVISE_PLAN_STEPS_TOOL, UPDATE_PLAN_STEP_TOOL, PlanErrorCode } from './plan.js'
 import { ToolError, ToolErrorCode, type ToolDefinition, type ToolRegistry } from './tools.js'
@@ -274,7 +275,7 @@ function createTaskListTool(deps: TaskListToolDeps): ToolDefinition {
       }
       deps.createList(list)
       const effect: RuntimeToolEffect = {
-        type: 'tasklist.created',
+        type: EventTypes.TASKLIST_CREATED,
         payload: {
           listId: list.listId,
           title: list.title,
@@ -337,7 +338,7 @@ function reviseTaskItemsTool(deps: TaskListToolDeps): ToolDefinition {
       }))
       deps.reviseItems(list.listId, items)
       const effect: RuntimeToolEffect = {
-        type: 'tasklist.items.revised',
+        type: EventTypes.TASKLIST_ITEMS_REVISED,
         payload: { listId: list.listId, items },
       }
       return {
@@ -433,7 +434,7 @@ function updateTaskItemTool(deps: TaskListToolDeps): ToolDefinition {
       const note = trimmed ? trimmed : undefined
       deps.updateItem(listId, itemId, status, note)
       const effect: RuntimeToolEffect = {
-        type: 'tasklist.item.updated',
+        type: EventTypes.TASKLIST_ITEM_UPDATED,
         payload: { listId, itemId, status, ...(note ? { note } : {}) },
       }
       return {
@@ -503,7 +504,7 @@ function updatePlanStepTool(deps: TaskListToolDeps): ToolDefinition {
           content: [{ type: 'text', text: message }],
           effects: [
             {
-              type: 'tasklist.item.updated',
+              type: EventTypes.TASKLIST_ITEM_UPDATED,
               payload: {
                 listId: list.listId,
                 itemId: stepId,
@@ -528,7 +529,7 @@ function updatePlanStepTool(deps: TaskListToolDeps): ToolDefinition {
         content: [{ type: 'text', text: `Step ${stepId} is now ${status}.` }],
         effects: [
           {
-            type: 'plan.step.updated',
+            type: EventTypes.PLAN_STEP_UPDATED,
             payload: {
               planId: plan.planId,
               stepId,
@@ -600,7 +601,7 @@ function revisePlanStepsTool(deps: TaskListToolDeps): ToolDefinition {
           ],
           effects: [
             {
-              type: 'tasklist.items.revised',
+              type: EventTypes.TASKLIST_ITEMS_REVISED,
               payload: { listId: list.listId, items },
             },
           ],
@@ -614,7 +615,7 @@ function revisePlanStepsTool(deps: TaskListToolDeps): ToolDefinition {
         ],
         effects: [
           {
-            type: 'plan.steps.revised',
+            type: EventTypes.PLAN_STEPS_REVISED,
             payload: { planId: plan.planId, steps },
           },
         ],

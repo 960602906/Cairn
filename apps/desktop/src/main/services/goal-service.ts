@@ -41,6 +41,7 @@ import type { Storage } from '@cairn/storage'
 import { defaultComplete, resolveAuxiliaryModel, type CompleteFn } from './auxiliary-model.js'
 import type { SessionEventService } from './event-service.js'
 import type { SessionManager } from './session-manager.js'
+import { EventTypes } from '@cairn/protocol'
 
 export type { CompleteFn } from './auxiliary-model.js'
 
@@ -133,8 +134,8 @@ const elapsedMs = (goal: GoalView, at: number): number =>
 function sessionModel(recorded: readonly PersistedEvent[]): ModelRef | undefined {
   for (let index = recorded.length - 1; index >= 0; index -= 1) {
     const event = recorded[index]
-    if (event?.type === 'session.model.changed') return event.payload.model
-    if (event?.type === 'session.created' && event.payload.model !== undefined) {
+    if (event?.type === EventTypes.SESSION_MODEL_CHANGED) return event.payload.model
+    if (event?.type === EventTypes.SESSION_CREATED && event.payload.model !== undefined) {
       return event.payload.model
     }
   }
@@ -181,7 +182,7 @@ export function createGoalService(options: GoalServiceOptions): GoalService {
     events.publish([
       {
         ...header(sessionId),
-        type: 'goal.paused',
+        type: EventTypes.GOAL_PAUSED,
         payload: { goalId: goal.goalId, reason, ...(detail !== undefined ? { detail } : {}) },
       },
     ])
@@ -198,7 +199,7 @@ export function createGoalService(options: GoalServiceOptions): GoalService {
     return {
       ...header(sessionId, ts),
       turnId,
-      type: 'goal.ended',
+      type: EventTypes.GOAL_ENDED,
       payload: {
         goalId: goal.goalId,
         reason,
@@ -229,11 +230,11 @@ export function createGoalService(options: GoalServiceOptions): GoalService {
     const newerTurn = later.some(
       (event) =>
         event.parentRunId === undefined &&
-        (event.type === 'turn.started' ||
-          event.type === 'turn.completed' ||
-          event.type === 'turn.failed' ||
-          event.type === 'turn.aborted' ||
-          event.type === 'turn.limit_reached'),
+        (event.type === EventTypes.TURN_STARTED ||
+          event.type === EventTypes.TURN_COMPLETED ||
+          event.type === EventTypes.TURN_FAILED ||
+          event.type === EventTypes.TURN_ABORTED ||
+          event.type === EventTypes.TURN_LIMIT_REACHED),
     )
     return !newerTurn
   }
@@ -253,7 +254,7 @@ export function createGoalService(options: GoalServiceOptions): GoalService {
         runId: prepared.runId,
         ts: now(),
         turnId: prepared.turnId,
-        type: 'usage.reported',
+        type: EventTypes.USAGE_REPORTED,
         payload: { model, usage, auxiliary: true },
       },
     ])
@@ -413,7 +414,7 @@ export function createGoalService(options: GoalServiceOptions): GoalService {
       events.publish([
         {
           ...header(sessionId),
-          type: 'goal.paused',
+          type: EventTypes.GOAL_PAUSED,
           payload: { goalId: goal.goalId, reason: 'judge_error', detail: outcome.detail },
         },
       ])
@@ -426,7 +427,7 @@ export function createGoalService(options: GoalServiceOptions): GoalService {
       {
         ...header(sessionId),
         turnId,
-        type: 'goal.evaluated',
+        type: EventTypes.GOAL_EVALUATED,
         payload: {
           goalId: goal.goalId,
           verdict,
@@ -453,7 +454,7 @@ export function createGoalService(options: GoalServiceOptions): GoalService {
     if (state.stalledTurns >= STALLED_TURN_LIMIT) {
       batch.push({
         ...header(sessionId),
-        type: 'goal.paused',
+        type: EventTypes.GOAL_PAUSED,
         payload: { goalId: goal.goalId, reason: 'stalled', detail: 'no_verifiable_progress' },
       })
       state.stalledTurns = 0
@@ -498,7 +499,7 @@ export function createGoalService(options: GoalServiceOptions): GoalService {
         events.publish([
           {
             ...header(sessionId),
-            type: 'goal.paused',
+            type: EventTypes.GOAL_PAUSED,
             payload: { goalId: goal.goalId, reason: 'stalled', detail: 'no_verifiable_progress' },
           },
         ])
@@ -513,7 +514,7 @@ export function createGoalService(options: GoalServiceOptions): GoalService {
         events.publish([
           {
             ...header(sessionId),
-            type: 'goal.paused',
+            type: EventTypes.GOAL_PAUSED,
             payload: { goalId: goal.goalId, reason: 'judge_error', detail: 'model_unavailable' },
           },
         ])
@@ -575,25 +576,25 @@ export function createGoalService(options: GoalServiceOptions): GoalService {
 
     for (const event of batch) {
       switch (event.type) {
-        case 'goal.created':
+        case EventTypes.GOAL_CREATED:
           if (event.payload.goalId === goal.goalId) {
             state.stalledTurns = 0
             state.pending = undefined
           }
           break
-        case 'goal.resumed':
+        case EventTypes.GOAL_RESUMED:
           state.stalledTurns = 0
           break
-        case 'goal.paused':
-        case 'goal.ended':
+        case EventTypes.GOAL_PAUSED:
+        case EventTypes.GOAL_ENDED:
           state.pending = undefined
           state.stalledTurns = 0
           break
-        case 'message.user':
+        case EventTypes.MESSAGE_USER:
           // 用户手动输入（含引导）会清零空转计数；自动续轮不清零。
           if (event.payload.origin !== 'goal') state.stalledTurns = 0
           break
-        case 'turn.completed': {
+        case EventTypes.TURN_COMPLETED: {
           if (event.parentRunId !== undefined || event.turnId === undefined) break
           if (goal.status !== 'active' || !goal.turnIds.includes(event.turnId)) break
           state.pending = {
@@ -604,43 +605,43 @@ export function createGoalService(options: GoalServiceOptions): GoalService {
           trigger = true
           break
         }
-        case 'turn.aborted':
+        case EventTypes.TURN_ABORTED:
           // shutdown 交给重启扫描；superseded 的下一轮会接着跑。
           if (event.parentRunId === undefined && event.payload.reason === 'user') {
             pauseIfActive(sessionId, 'user')
           }
           break
-        case 'turn.failed':
+        case EventTypes.TURN_FAILED:
           if (event.parentRunId === undefined) {
             pauseIfActive(sessionId, 'turn_failed', event.payload.error.code)
           }
           break
-        case 'turn.limit_reached':
+        case EventTypes.TURN_LIMIT_REACHED:
           if (event.parentRunId === undefined) {
             pauseIfActive(sessionId, 'limit_reached', event.payload.limit)
           }
           break
-        case 'session.crashed':
+        case EventTypes.SESSION_CRASHED:
           pauseIfActive(sessionId, 'turn_failed', 'host_crashed')
           break
-        case 'run.state.changed':
+        case EventTypes.RUN_STATE_CHANGED:
           if (event.parentRunId === undefined && event.payload.to === 'interrupted') {
             pauseIfActive(sessionId, 'interrupted')
           }
           break
-        case 'conversation.rewound':
+        case EventTypes.CONVERSATION_REWOUND:
           // runPrompt 的 rewind 分支已在同一同步段暂停；这里兜底其他来源的回退。
           pauseIfActive(sessionId, 'rewind', event.payload.reason)
           break
-        case 'checkpoint.restored':
+        case EventTypes.CHECKPOINT_RESTORED:
           pauseIfActive(sessionId, 'rewind', 'checkpoint')
           break
-        case 'file.changed':
+        case EventTypes.FILE_CHANGED:
           if (event.payload.revertOf !== undefined) {
             pauseIfActive(sessionId, 'rewind', 'file_revert')
           }
           break
-        case 'session.archived':
+        case EventTypes.SESSION_ARCHIVED:
           pauseIfActive(sessionId, 'archive')
           break
         default:
@@ -666,7 +667,7 @@ export function createGoalService(options: GoalServiceOptions): GoalService {
           events.publish([
             {
               ...header(session.sessionId, ts),
-              type: 'goal.paused',
+              type: EventTypes.GOAL_PAUSED,
               payload: {
                 goalId: current.goalId,
                 reason: session.archived ? 'archive' : 'restart',
@@ -691,21 +692,21 @@ export function createGoalService(options: GoalServiceOptions): GoalService {
         if (stopped) return
         const relevant = batch.some(
           (event) =>
-            event.type === 'goal.created' ||
-            event.type === 'goal.resumed' ||
-            event.type === 'goal.paused' ||
-            event.type === 'goal.ended' ||
-            event.type === 'message.user' ||
-            event.type === 'turn.completed' ||
-            event.type === 'turn.aborted' ||
-            event.type === 'turn.failed' ||
-            event.type === 'turn.limit_reached' ||
-            event.type === 'session.crashed' ||
-            event.type === 'run.state.changed' ||
-            event.type === 'conversation.rewound' ||
-            event.type === 'checkpoint.restored' ||
-            event.type === 'file.changed' ||
-            event.type === 'session.archived',
+            event.type === EventTypes.GOAL_CREATED ||
+            event.type === EventTypes.GOAL_RESUMED ||
+            event.type === EventTypes.GOAL_PAUSED ||
+            event.type === EventTypes.GOAL_ENDED ||
+            event.type === EventTypes.MESSAGE_USER ||
+            event.type === EventTypes.TURN_COMPLETED ||
+            event.type === EventTypes.TURN_ABORTED ||
+            event.type === EventTypes.TURN_FAILED ||
+            event.type === EventTypes.TURN_LIMIT_REACHED ||
+            event.type === EventTypes.SESSION_CRASHED ||
+            event.type === EventTypes.RUN_STATE_CHANGED ||
+            event.type === EventTypes.CONVERSATION_REWOUND ||
+            event.type === EventTypes.CHECKPOINT_RESTORED ||
+            event.type === EventTypes.FILE_CHANGED ||
+            event.type === EventTypes.SESSION_ARCHIVED,
         )
         if (!relevant) return
         void sessions

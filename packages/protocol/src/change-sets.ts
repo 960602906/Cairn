@@ -8,17 +8,32 @@
  */
 import { z } from 'zod'
 import { Id, Timestamp } from './common.js'
+import { ChangeSetFileKinds, ChangeSetFileStatuses, ChangeSetStatuses } from './constants.js'
 
 /** 改动集的整体状态。 */
-export const ChangeSetStatus = z.enum(['pending', 'applied', 'rejected'])
+export const ChangeSetStatus = z.enum([
+  ChangeSetStatuses.PENDING,
+  ChangeSetStatuses.APPLIED,
+  ChangeSetStatuses.REJECTED,
+])
 export type ChangeSetStatus = z.infer<typeof ChangeSetStatus>
 
 /** 改动集中单个文件的状态。 */
-export const ChangeSetFileStatus = z.enum(['pending', 'accepted', 'rejected', 'conflict', 'manual'])
+export const ChangeSetFileStatus = z.enum([
+  ChangeSetFileStatuses.PENDING,
+  ChangeSetFileStatuses.ACCEPTED,
+  ChangeSetFileStatuses.REJECTED,
+  ChangeSetFileStatuses.CONFLICT,
+  ChangeSetFileStatuses.MANUAL,
+])
 export type ChangeSetFileStatus = z.infer<typeof ChangeSetFileStatus>
 
 /** 相对基线的文件变化类型。 */
-export const ChangeSetFileKind = z.enum(['added', 'modified', 'removed'])
+export const ChangeSetFileKind = z.enum([
+  ChangeSetFileKinds.ADDED,
+  ChangeSetFileKinds.MODIFIED,
+  ChangeSetFileKinds.REMOVED,
+])
 export type ChangeSetFileKind = z.infer<typeof ChangeSetFileKind>
 
 /** 冲突的处理方式：保留主工作区、采用子运行版本，或交给用户手动处理。 */

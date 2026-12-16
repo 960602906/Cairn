@@ -36,6 +36,7 @@ import type {
   SliceContext,
 } from './session-store/types.js'
 import { createWorkspaceSlice } from './session-store/workspace-slice.js'
+import { EventTypes } from '@cairn/protocol/runtime'
 
 export { inspectionKey, readRecentAgents }
 /** 合并密集的 `activity.changed` 推送，避免主线程与 IPC 被活动角标刷新占满。 */
@@ -128,7 +129,11 @@ export function createSessionStore(api: MainApi): SessionStore {
     if (!sessionsSlice.subscription.isSubscribed(sessionId)) return
     store.setState((state) => receive(state, sessionId, events))
     // 恢复检查点会把之后的改动标记为已撤销（M2-07），同样要重新读取
-    if (events.some((e) => e.type === 'file.changed' || e.type === 'checkpoint.restored')) {
+    if (
+      events.some(
+        (e) => e.type === EventTypes.FILE_CHANGED || e.type === EventTypes.CHECKPOINT_RESTORED,
+      )
+    ) {
       void workspaceSlice.loaders.loadChanges(sessionId)
     }
     const changeSetEvents = events.filter((event) => event.type.startsWith('changeset.'))

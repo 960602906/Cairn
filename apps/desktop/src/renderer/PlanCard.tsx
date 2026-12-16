@@ -16,7 +16,7 @@ import {
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { sessionStatus, type PlanView, type TaskItemView } from '@cairn/core'
-import { PLAN_FEEDBACK_MAX } from '@cairn/protocol'
+import { PLAN_FEEDBACK_MAX, SessionStatuses } from '@cairn/protocol'
 import { StepRow, Spinner, TaskProgress, type StepStatus } from './ProgressCard.js'
 import { useSessionStore } from './store-context.js'
 import { Button, cn, FloatCard, IconButton } from './ui/index.js'
@@ -91,7 +91,7 @@ export function PlanActions({ plan }: { readonly plan: PlanView | undefined }) {
     const view = s.views[id]
     if (!view) return false
     const status = sessionStatus(view)
-    return status === 'running' || status === 'waiting_approval'
+    return status === 'running' || status === SessionStatuses.WAITING_APPROVAL
   })
   const note = feedback.trim()
   if (!plan || plan.status !== 'proposed') return null
