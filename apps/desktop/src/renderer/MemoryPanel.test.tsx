@@ -420,6 +420,7 @@ describe('MemoryPanel（M7-04 & M10）', () => {
     await waitFor(() => expect(respondMemory).toHaveBeenCalledWith('prop-1', 'accept', undefined))
     await user.click(screen.getAllByRole('button', { name: '忽略' })[1]!)
     await waitFor(() => expect(respondMemory).toHaveBeenCalledWith('prop-2', 'reject', undefined))
+    await waitFor(() => expect(listMemories).toHaveBeenCalledTimes(2))
 
     // 在“待审批”标签页里审批最后一条后自动回退到“全部”
     await user.click(screen.getByRole('tab', { name: '待审批 2' }))
