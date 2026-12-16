@@ -88,7 +88,7 @@ test('Key 只发给模型端点，不出现在渲染进程、进程输出与数�
     ).toMatchObject({ ok: true })
 
     await createSession(window, projectDir(userData), 'Key 检查')
-    await sendPrompt(window, '列出文件')
+    await sendPrompt(window, '请列出当前工作区的所有文件')
     await expect(window.getByText(REPLY)).toBeVisible()
     await expect(runStatus(window)).toHaveText('空闲')
 
