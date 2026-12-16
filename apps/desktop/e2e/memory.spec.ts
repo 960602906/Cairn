@@ -85,14 +85,21 @@ test('记忆：提议 → 确认 → 注入 → 删除，且不跨项目', async
     await configureProvider(window, mock.baseUrl, 'sk-e2e-memory')
     await createSession(window, projectDir(userData), '记忆验收')
 
-    // 1. 模型调用 remember，界面浮出提议卡片；确认后卡片消失。
+    // 1. 模型调用 remember，聊天区不再弹出提议卡片，改为在设置页记忆面板中静默审批。
     await sendPrompt(window, '记住这个约定')
     await expect(runStatus(window)).toHaveText('空闲')
-    const proposal = window.getByRole('article', { name: '把这条记下来？' })
-    await expect(proposal).toBeVisible()
-    await expect(proposal).toContainText(CONTENT)
-    await proposal.getByRole('button', { name: '记住' }).click()
-    await expect(proposal).toHaveCount(0)
+    await expect(window.getByRole('article', { name: '把这条记下来？' })).toHaveCount(0)
+
+    await window.getByRole('button', { name: /^设置/ }).click()
+    await window
+      .getByRole('navigation', { name: '设置分类' })
+      .getByRole('button', { name: /^记忆/ })
+      .click()
+    const pendingEntry = window.getByRole('article', { name: CONTENT })
+    await expect(pendingEntry).toBeVisible()
+    await pendingEntry.getByRole('button', { name: '记住' }).click()
+    await expect(pendingEntry.getByRole('button', { name: '记住' })).toHaveCount(0)
+    await window.getByRole('button', { name: /返回对话/ }).click()
 
     // 2. 下一轮的模型请求带上 # Memory 段与这条内容。
     await sendPrompt(window, '现在开始新的一轮')
