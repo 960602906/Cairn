@@ -53,4 +53,17 @@ describe('流式输出中的代码块高亮', () => {
     rerender({ code: 'var y = 2' })
     expect(result.current).toBeUndefined()
   })
+
+  it('流式结束后重跑一次带缓存的高亮，收尾行不会停在纯文本', async () => {
+    const code = 'const a = 1\nconst b = 2\nconst c = 3'
+    const { result, rerender } = renderHook(
+      ({ streaming }) => useHighlight(code, ts, { streaming }),
+      { initialProps: { streaming: true } },
+    )
+    await waitFor(() => expect(result.current).toHaveLength(3), { timeout: 5000 })
+    expect(cachedHighlight(code, ts)).toBeUndefined()
+    rerender({ streaming: false })
+    await waitFor(() => expect(cachedHighlight(code, ts)).toHaveLength(3), { timeout: 5000 })
+    expect(result.current).toHaveLength(3)
+  })
 })

@@ -26,8 +26,7 @@ import { memoryProposalsForComposer } from '@cairn/core'
 import { QuestionList } from './QuestionCard.js'
 import { TurnRail } from './Checkpoints.js'
 import { Composer } from './Composer.js'
-import { pickDelegationRunId } from './DelegationPanel.js'
-import { totals, turnEntries, type FileDiffMode } from './file-changes.js'
+import { totals, turnEntries } from './file-changes.js'
 import { FindBar } from './FindBar.js'
 import { MessageStream } from './MessageStream.js'
 import { buildFindTurns } from './message-stream/find-index.js'
@@ -35,22 +34,12 @@ import { shouldVirtualizeMessages, type TurnScrollHandle } from './message-strea
 import { GoalBar } from './GoalBar.js'
 import { PlanActions, TaskProgress } from './PlanCard.js'
 import { projectNameForPath } from './project-name.js'
-import {
-  fileTabId,
-  fileTabPath,
-  isFileTab,
-  SessionSidePanel,
-  type SessionPanel,
-  type SessionPanelTarget,
-  type SessionPanelView,
-  type SessionTab,
-} from './SessionSidePanel.js'
-import type { StructuredPayload } from './StructuredReviewResult.js'
-import { closeSessionTerminal } from './TerminalPanel.js'
+import { SessionSidePanel } from './SessionSidePanel.js'
 import type { SettingsSection } from './settings/SettingsPage.js'
 import { useStickToBottom } from './stick-to-bottom.js'
 import { useSessionStore } from './store-context.js'
 import { useChatShortcuts } from './hooks/use-chat-shortcuts.js'
+import { usePanelTabs } from './hooks/use-panel-tabs.js'
 import { useMediaQuery } from './layout/use-media-query.js'
 import { COMPOSER_FOCUS_EVENT, findShortcut, toggleWorkbenchShortcut } from './layout/shortcuts.js'
 import { TopBar } from './layout/TopBar.js'
@@ -110,24 +99,40 @@ export function ChatPanel({
   const changes = useSessionStore((s) =>
     s.activeSessionId === undefined ? undefined : s.changes[s.activeSessionId],
   )
-  const [panel, setPanelState] = useState<SessionPanelView>('home')
-  /** 右侧已打开的标签；空数组表示只看首页。 */
-  const [tabs, setTabs] = useState<readonly SessionTab[]>([])
-  const [selectedPlanId, setSelectedPlanId] = useState<string | undefined>()
-  const [structuredPayload, setStructuredPayload] = useState<StructuredPayload | undefined>()
-  const [selectedChangeSetId, setSelectedChangeSetId] = useState<string | undefined>()
-  /** 子 Agent 详情面板当前查看的子运行。 */
-  const [selectedRunId, setSelectedRunId] = useState<string | undefined>()
-  const [selectedChangeSetSessionId, setSelectedChangeSetSessionId] = useState<string | undefined>()
-  /** 从消息里的路径打开文件时要定位的行号；按路径记住，换标签时仍生效。 */
-  const [fileLines, setFileLines] = useState<Readonly<Record<string, number>>>({})
-  /** 用户显式选择的文件视图；缺省时由文件是否有改动自动决定。 */
-  const [fileModes, setFileModes] = useState<Readonly<Record<string, FileDiffMode>>>({})
   /** 宽屏工作台常驻；窄屏默认收起，按需浮出。 */
   const docked = useMediaQuery(PANEL_DOCK_QUERY)
   const [panelPreference, setPanelPreference] = useState<boolean>()
   const panelOpen = panelPreference ?? docked
   const overlayOpen = !docked && panelOpen
+  const {
+    panel,
+    setPanelState,
+    tabs,
+    selectedPlanId,
+    structuredPayload,
+    selectedChangeSetId,
+    setSelectedChangeSetId,
+    selectedRunId,
+    selectedChangeSetSessionId,
+    fileLines,
+    fileModes,
+    activateTab,
+    openPanel,
+    openStructuredDetail,
+    openFile,
+    setFileMode,
+    renameFileTabs,
+    deleteFileTabs,
+    closeTab,
+  } = usePanelTabs({
+    view,
+    sessionId,
+    setPanelPreference,
+    docked,
+    initialChangeSetId,
+    initialChangeSetSessionId,
+    onInitialChangeSetOpened,
+  })
   /** 会话内查找（⌘F）；`findToken` 让再次按快捷键时焦点回到输入框。 */
   const [findOpen, setFindOpen] = useState(false)
   const [findToken, setFindToken] = useState(0)
@@ -160,137 +165,6 @@ export function ChatPanel({
     return () => observer.disconnect()
   }, [sessionId, pendingQuestions, pendingPlan, pendingMemories])
 
-  /** 点击已打开标签：只切换，不重置当前选中项。 */
-  const activateTab = useCallback((next: SessionTab) => {
-    setTabs((current) => (current.includes(next) ? current : [...current, next]))
-    setPanelState(next)
-  }, [])
-
-  /** 从首页、对话卡片或「+」菜单打开：必要时补标签，并回到该面板的概览状态。 */
-  const openPanel = useCallback(
-    (next: SessionPanel, target?: SessionPanelTarget) => {
-      if (next === 'diff') {
-        setSelectedChangeSetId(target?.changeSetId)
-        setSelectedChangeSetSessionId(target?.changeSetSessionId)
-      }
-      if (next === 'plan') setSelectedPlanId(target?.planId)
-      if (next === 'delegation') {
-        // `/delegation` 不带 runId：有委派时自动选中当前/最近一条，避免空白「未选择」。
-        const delegations = view?.delegations
-        setSelectedRunId((current) => pickDelegationRunId(delegations, target?.runId ?? current))
-      }
-      if (next === 'result') setStructuredPayload(target?.structuredPayload)
-      activateTab(next)
-      setPanelPreference(true)
-    },
-    [activateTab, view?.delegations],
-  )
-
-  const openStructuredDetail = useCallback(
-    (payload: StructuredPayload) => {
-      openPanel('result', { structuredPayload: payload })
-    },
-    [openPanel],
-  )
-
-  /** 单击文件：追加标签；已经打开时只激活。带行号时打开后定位到那一行。 */
-  const openFile = useCallback(
-    (path: string, line?: number) => {
-      activateTab(fileTabId(path))
-      setPanelPreference(true)
-      setFileLines((current) => {
-        const next = { ...current }
-        if (line === undefined) delete next[path]
-        else next[path] = line
-        return next
-      })
-      // 带行号的打开是“去看这一行”，保持预览；普通打开回到自动判断。
-      setFileModes((current) => {
-        const next = { ...current }
-        if (line === undefined) delete next[path]
-        else next[path] = 'preview'
-        return next
-      })
-    },
-    [activateTab],
-  )
-
-  /** 用户在文件标签里显式切换视图。 */
-  const setFileMode = useCallback((path: string, mode: FileDiffMode) => {
-    setFileModes((current) => ({ ...current, [path]: mode }))
-  }, [])
-
-  /** 重命名：同步这个文件及子路径下已打开的标签。 */
-  const renameFileTabs = useCallback(
-    (from: string, to: string) => {
-      const mapped = tabs.map((tab) => {
-        if (!isFileTab(tab)) return tab
-        const path = fileTabPath(tab)
-        if (path !== from && !path.startsWith(`${from}/`)) return tab
-        return fileTabId(`${to}${path.slice(from.length)}`)
-      })
-      const next = [...new Set(mapped)]
-      setTabs(next)
-      setFileLines((current) => {
-        const lines: Record<string, number> = {}
-        for (const [path, line] of Object.entries(current)) {
-          if (path !== from && !path.startsWith(`${from}/`)) lines[path] = line
-          else lines[`${to}${path.slice(from.length)}`] = line
-        }
-        return lines
-      })
-      setFileModes((current) => {
-        const modes: Record<string, FileDiffMode> = {}
-        for (const [path, mode] of Object.entries(current)) {
-          if (path !== from && !path.startsWith(`${from}/`)) modes[path] = mode
-          else modes[`${to}${path.slice(from.length)}`] = mode
-        }
-        return modes
-      })
-      setPanelState((current) => {
-        if (!isFileTab(current)) return current
-        const path = fileTabPath(current)
-        if (path !== from && !path.startsWith(`${from}/`)) return current
-        return fileTabId(`${to}${path.slice(from.length)}`)
-      })
-    },
-    [tabs],
-  )
-
-  /** 删除：关闭这个文件或目录下已打开的标签。 */
-  const deleteFileTabs = useCallback(
-    (path: string) => {
-      const matches = (tab: SessionTab) =>
-        isFileTab(tab) && (fileTabPath(tab) === path || fileTabPath(tab).startsWith(`${path}/`))
-      const index = tabs.findIndex((tab) => tab === panel)
-      const next = tabs.filter((tab) => !matches(tab))
-      setTabs(next)
-      setFileLines((current) => {
-        const lines: Record<string, number> = {}
-        for (const [key, line] of Object.entries(current)) {
-          if (key !== path && !key.startsWith(`${path}/`)) lines[key] = line
-        }
-        return lines
-      })
-      setFileModes((current) => {
-        const modes: Record<string, FileDiffMode> = {}
-        for (const [key, mode] of Object.entries(current)) {
-          if (key !== path && !key.startsWith(`${path}/`)) modes[key] = mode
-        }
-        return modes
-      })
-      if (isFileTab(panel) && matches(panel)) {
-        setPanelState(next[Math.min(Math.max(index, 0), next.length - 1)] ?? 'home')
-      }
-    },
-    [panel, tabs],
-  )
-
-  // 跨断点时恢复默认：宽屏常驻，窄屏收起，避免缩窗后浮层突然盖住对话。
-  useEffect(() => {
-    setPanelPreference(undefined)
-  }, [docked])
-
   // ⌘F 查找、⌘J 收起或展开工作台；窄屏浮层打开时 Esc 收起它（含统一的浮层守卫）。
   useChatShortcuts({
     overlayOpen,
@@ -300,61 +174,10 @@ export function ChatPanel({
     setFindToken,
   })
 
+  // 切换会话时关闭查找条；其余面板状态由 usePanelTabs 重置。
   useEffect(() => {
-    if (!view || panel !== 'plan' || selectedPlanId === undefined) return
-    const selected = view.plans.find((plan) => plan.planId === selectedPlanId)
-    const pending = proposedPlan(view)
-    if (
-      selected?.status === 'rejected' &&
-      pending !== undefined &&
-      pending.planId !== selectedPlanId
-    ) {
-      setSelectedPlanId(pending.planId)
-    }
-  }, [view, panel, selectedPlanId])
-
-  useEffect(() => {
-    setSelectedPlanId(undefined)
-    setSelectedChangeSetId(undefined)
-    setSelectedRunId(undefined)
-    setSelectedChangeSetSessionId(undefined)
-    setStructuredPayload(undefined)
-    setFileModes({})
-    setTabs([])
-    setPanelState('home')
     setFindOpen(false)
   }, [sessionId])
-
-  useEffect(() => {
-    if (initialChangeSetId === undefined) return
-    if (initialChangeSetSessionId !== undefined && initialChangeSetSessionId !== sessionId) return
-    openPanel('diff', { changeSetId: initialChangeSetId })
-    onInitialChangeSetOpened?.()
-  }, [
-    initialChangeSetId,
-    initialChangeSetSessionId,
-    onInitialChangeSetOpened,
-    openPanel,
-    sessionId,
-  ])
-
-  const closeTab = (id: SessionTab) => {
-    if (id === 'run' && sessionId !== undefined) {
-      closeSessionTerminal(sessionId)
-    }
-    const remaining = tabs.filter((item) => item !== id)
-    if (remaining.length === 0) {
-      // 关掉最后一个标签回到首页，工作台本身保持打开。
-      setTabs([])
-      setPanelState('home')
-      return
-    }
-    setTabs(remaining)
-    if (panel === id) {
-      const index = tabs.indexOf(id)
-      setPanelState(remaining[Math.min(index, remaining.length - 1)]!)
-    }
-  }
 
   /** 关闭查找条后输入框消失，把焦点交还输入框，Esc / 关闭后可以接着打字。 */
   const closeFind = () => {
