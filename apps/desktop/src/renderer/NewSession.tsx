@@ -56,6 +56,7 @@ import {
   insertMention,
   parsePrompt,
   sessionOnlyCommand,
+  syncTextareaHeight,
   type AvailableComposerCommand,
   type ParsedPrompt,
 } from './composer-shared.js'
@@ -303,8 +304,7 @@ export function NewSession({
   useLayoutEffect(() => {
     const el = textarea.current
     if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${Math.min(el.scrollHeight, MAX_TEXTAREA_HEIGHT)}px`
+    syncTextareaHeight(el, MAX_TEXTAREA_HEIGHT)
   }, [text])
 
   /** 切换工作空间：模型、Agent 与团队也换成那个工作空间上次选的，并记住这次的工作空间。 */
@@ -721,7 +721,7 @@ export function NewSession({
                           ? commandOptionId(filteredCommands[activeCommandIndex]!)
                           : undefined
                     }
-                    className="relative block max-h-[200px] min-h-12 w-full resize-none break-words bg-transparent px-1 text-body text-transparent caret-fg outline-none placeholder:text-faint"
+                    className="relative block max-h-[200px] min-h-12 w-full resize-none overflow-y-hidden break-words bg-transparent px-1 text-body text-transparent caret-fg outline-none placeholder:text-faint"
                   />
                   {/* 放在文本框之后：它的布局副作用要等文本框的 ref 就绪 */}
                   <ComposerHighlight

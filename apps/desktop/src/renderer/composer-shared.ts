@@ -271,3 +271,14 @@ export function agentMentionCandidates(
   }
   return [...byName.values()]
 }
+
+/**
+ * 同步输入框高度：未超过上限时隐藏纵向滚动条，避免小数行高（如 15px * 1.75）
+ * 与整数 `scrollHeight` 之间差出的亚像素在空框时也画出滚动条。
+ */
+export function syncTextareaHeight(el: HTMLTextAreaElement, maxHeight: number): void {
+  el.style.height = 'auto'
+  const contentHeight = el.scrollHeight
+  el.style.height = `${Math.min(contentHeight, maxHeight)}px`
+  el.style.overflowY = contentHeight > maxHeight ? 'auto' : 'hidden'
+}

@@ -253,7 +253,7 @@ export function ComposerForm(props: ComposerFormProps) {
           }}
           onKeyDown={keyDown}
           onSelect={mention.onCaret}
-          className="relative block max-h-[200px] min-h-6 w-full resize-none break-words bg-transparent px-1 text-body text-transparent caret-fg outline-none placeholder:text-faint"
+          className="relative block max-h-[200px] min-h-6 w-full resize-none overflow-y-hidden break-words bg-transparent px-1 text-body text-transparent caret-fg outline-none placeholder:text-faint"
         />
         <ComposerHighlight
           text={text}

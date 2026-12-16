@@ -498,14 +498,16 @@ describe('useStickToBottom', () => {
     expect(pinned).toBe(true)
   })
 
-  it('scrollToBottom prefers smooth scrolling and falls back to scrollTop', () => {
+  it('scrollToBottom smoothly follows to the latest bottom and supports immediate jump', async () => {
     vi.stubGlobal('ResizeObserver', undefined)
     let scrollToBottom: ((smooth?: boolean) => void) | undefined
+    let pinned = false
     const Capture = () => {
       const scroller = useRef<HTMLDivElement>(null)
       const content = useRef<HTMLDivElement>(null)
       const result = useStickToBottom(scroller, content, 'a')
       scrollToBottom = result.scrollToBottom
+      pinned = result.isPinned
       return (
         <div data-testid="scroller" ref={scroller}>
           <div ref={content} />
@@ -514,24 +516,31 @@ describe('useStickToBottom', () => {
     }
     const { getByTestId } = render(<Capture />)
     const el = getByTestId('scroller')
-    layout(el, { scrollHeight: 500, clientHeight: 200 })
-    const smooth = vi.fn()
-    Object.defineProperty(el, 'scrollTo', { configurable: true, value: smooth })
+    const size = { scrollHeight: 1500, clientHeight: 200 }
+    layout(el, size)
+    el.scrollTop = 100
+    act(() => {
+      el.dispatchEvent(new Event('scroll'))
+    })
+    expect(pinned).toBe(false)
 
-    // 默认平滑滚动
+    // 默认平滑滚动：中途触发 scroll 事件、且内容继续变高（虚拟列表边滚边测量）时，仍保持贴底并追到最新底部
     act(() => scrollToBottom!())
-    expect(smooth).toHaveBeenCalledWith({ top: 500, behavior: 'smooth' })
+    expect(pinned).toBe(true)
+    act(() => {
+      el.scrollTop = 400
+      el.dispatchEvent(new Event('scroll'))
+      size.scrollHeight = 1800
+    })
+    expect(pinned).toBe(true)
+    await settle()
+    expect(el.scrollTop).toBe(1800)
+    expect(pinned).toBe(true)
 
     // 明确要求不平滑时直接设置 scrollTop
     el.scrollTop = 0
     act(() => scrollToBottom!(false))
-    expect(el.scrollTop).toBe(500)
-
-    // 没有 scrollTo 时退化为直接设置 scrollTop
-    Object.defineProperty(el, 'scrollTo', { configurable: true, value: undefined })
-    el.scrollTop = 0
-    act(() => scrollToBottom!())
-    expect(el.scrollTop).toBe(500)
+    expect(el.scrollTop).toBe(1800)
   })
 
   it('does nothing when the scroller is not mounted', () => {
