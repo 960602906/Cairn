@@ -134,4 +134,23 @@ describe('createHostCheckpoints', () => {
     })
     expect(open).toHaveBeenCalledTimes(2)
   })
+
+  it('forwards optional gitBinary, gitEnv, and extraExcludes to open', async () => {
+    const r = repo('cp0')
+    const open = vi.fn<OpenShadowRepo>().mockResolvedValue(r.repo)
+    const checkpoints = createHostCheckpoints({
+      ...location,
+      gitBinary: '/usr/bin/git',
+      gitEnv: { GIT_TRACE: '1' },
+      extraExcludes: ['.cairn/'],
+      open,
+    })
+    await expect(checkpoints.available()).resolves.toBe(true)
+    expect(open).toHaveBeenCalledWith({
+      ...location,
+      gitBinary: '/usr/bin/git',
+      gitEnv: { GIT_TRACE: '1' },
+      extraExcludes: ['.cairn/'],
+    })
+  })
 })
