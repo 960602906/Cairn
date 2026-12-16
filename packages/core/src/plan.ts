@@ -58,12 +58,16 @@ export function planToolVisible(
 export const PLAN_MODE_INSTRUCTIONS = `# Plan mode
 This turn is plan mode. It is read-only: do not edit files, run commands, or use the network. Read the project, then call propose_plan exactly once.
 
+Before proposing:
+- Read enough of the relevant code to name the real files and the approach; do not plan from guesses.
+- If a decision you cannot resolve from the project would change the plan, ask the user first (with ask_user when it is available). Otherwise choose the most reasonable option and list the assumption under risks.
+
 propose_plan arguments:
 - goal: what the user wants done
 - files: project paths you expect to read or change
-- steps: ordered steps, each with an id (letters, digits, "_" or "-", starting with a letter) and a short title
-- risks: what could go wrong, or an empty string
-- verification: how to check the result
+- steps: ordered steps, each with an id (letters, digits, "_" or "-", starting with a letter) and a short title. Usually 3-8 steps; each step should be a concrete unit of work whose result can be checked.
+- risks: what could go wrong and the assumptions you made, or an empty string
+- verification: the commands or checks that will show the result works
 - markdown: the same plan as Markdown, in the user's language, for them to read
 
 After propose_plan returns, stop. Do not continue working in this turn.`
@@ -78,10 +82,21 @@ export function executionPlanInstructions(plan: {
     .map((step, index) => `${index + 1}. ${step.id}: ${step.title}`)
     .join('\n')
   const tracking = plan.listId
-    ? `Progress is tracked in task list "${plan.listId}", which the user watches live. Before you start each step, mark it in_progress with update_task_item (listId "${plan.listId}", that step's item id); right after you finish or skip it, mark it done or skipped. Work one step at a time in the listed order, never leave a step in_progress while you work on another, and never batch the updates at the end of the work. If the user changes the task while you work, call revise_task_items with the complete new item list before continuing (or revise_plan_steps); keep ids for retained steps so their progress survives, omit removed steps, and give added steps new ids.`
-    : 'Progress is shown to the user live. Mark the first step in_progress with update_plan_step before you start it; as you finish or skip each step, mark it done or skipped immediately, then mark the next one in_progress before starting it. Work one step at a time in the listed order, never leave a step in_progress while you work on another, and never batch the updates at the end of the work. If the user changes the task while you work, call revise_plan_steps with the complete new step list before continuing; keep ids for retained steps so their progress survives, omit removed steps, and give added steps new ids.'
+    ? [
+        `- Progress is tracked in task list "${plan.listId}", which the user watches live. Before you start each step, mark it in_progress with update_task_item (listId "${plan.listId}", that step's item id); right after you finish or skip it, mark it done or skipped.`,
+        '- Work one step at a time in the listed order, never leave a step in_progress while you work on another, and never batch the updates at the end of the work.',
+        '- If the user changes the task while you work, call revise_task_items with the complete new item list before continuing (or revise_plan_steps); keep ids for retained steps so their progress survives, omit removed steps, and give added steps new ids.',
+      ]
+    : [
+        '- Progress is shown to the user live. Mark the first step in_progress with update_plan_step before you start it; as you finish or skip each step, mark it done or skipped immediately, then mark the next one in_progress before starting it.',
+        '- Work one step at a time in the listed order, never leave a step in_progress while you work on another, and never batch the updates at the end of the work.',
+        '- If the user changes the task while you work, call revise_plan_steps with the complete new step list before continuing; keep ids for retained steps so their progress survives, omit removed steps, and give added steps new ids.',
+      ]
   return `# Approved plan
-The user approved this plan. Carry it out now — do not stop after presenting or acknowledging it. Use your available tools to execute the steps. ${tracking} If you must deviate, keep going and pass a short note explaining why. A note does not block the work.
+The user approved this plan. Carry it out now — do not stop after presenting or acknowledging it. Use your available tools to execute the steps.
+${tracking.join('\n')}
+- If you must deviate, keep going and pass a short note explaining why. A note does not block the work.
+- Finish with the verification the plan describes and report its result.
 
 Goal: ${plan.goal}
 Steps:
@@ -126,13 +141,19 @@ export function applyStepTitles(
   }
 }
 
-/** 批准后发给模型的用户消息。改过步骤就按结构化字段重写，否则用 Markdown 原文。 */
+/**
+ * 批准后发给模型的用户消息。改过步骤就按结构化字段重写，否则用 Markdown 原文。
+ * 指令用英文（与系统提示词一致），避免把模型的回复语言带偏；界面按 `origin: 'plan'` 隐藏这条消息。
+ */
 export function approvedPlanMessage(original: PlanDocument, approved: PlanDocument): string {
   const edited = original.steps.some((step, index) => step.title !== approved.steps[index]?.title)
   const markdown = approved.markdown.trim()
   const body = !edited && markdown !== '' ? markdown : renderPlan(approved)
   const firstStepId = approved.steps[0]!.id
-  const directive = `已批准此计划，请立即开始执行。先调用 update_plan_step 把第一步（${firstStepId}）标记为 in_progress，然后按步骤推进；每完成或跳过一步就立刻标记，再开始下一步，不要留到最后一起更新，也不要停下来等确认。`
+  const directive =
+    `The user approved this plan. Start executing it now. First call update_plan_step to mark step "${firstStepId}" in_progress, then work through the steps in order. ` +
+    'Mark each step done or skipped as soon as you finish it, before starting the next one; do not save the updates for the end, and do not stop to wait for confirmation. ' +
+    "Keep replying in the user's language."
   return `${directive}\n\n${body}`
 }
 

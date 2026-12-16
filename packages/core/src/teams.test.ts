@@ -337,7 +337,9 @@ describe('团队模板的定义合并（M7-09）', () => {
     expect(brief).toContain('build(builtin.tester)')
     expect(brief).toContain('check(builtin.reviewer after build)')
     expect(brief).toContain('run_pipeline')
-    expect(teamBrief(delegateTeam)).toContain('about half of independent specialist work')
+    expect(teamBrief(delegateTeam)).toContain(
+      'Use the delegate tool to hand independent specialist work',
+    )
     expect(brief).not.toContain('delegate tool')
   })
 

@@ -733,6 +733,7 @@
   "goal.panel.empty": "No goal yet.",
   "goal.panel.history": "Past goals",
   "goal.panel.resumeBlocked": "Resume after the current turn ends.",
+  "goal.panel.judgeErrorHint": "You can set a dedicated model with reliable structured output in General Settings → Goal evaluation model.",
   "goal.panel.endedSummary": "{{turns}} turns · {{duration}} active",
   "goal.detail.turns": "Turn budget used up.",
   "goal.detail.duration": "Active-time budget used up.",

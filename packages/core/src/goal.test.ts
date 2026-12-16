@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest'
 import {
   buildGoalContinuation,
   buildGoalEvidence,
+  buildGoalJudgeRetryPrompt,
+  evaluateGoalOutput,
   GOAL_EVIDENCE_FIRST_LINE,
   parseGoalEvaluation,
 } from './goal.js'
@@ -767,6 +769,64 @@ describe('parseGoalEvaluation', () => {
       ),
     ).toMatchObject({ verdict: 'not_met', reason: '需要先跑 "pnpm test" 和 C:\\work' })
     expect(parseGoalEvaluation('{"verdict":"not_met","reason":"没有结尾"', refs)).toBeUndefined()
+  })
+
+  it('evaluates structured tool call input and builds retry prompts on failure', () => {
+    const okOutcome = evaluateGoalOutput(
+      {
+        toolCallInput: {
+          verdict: 'met',
+          reason: '测试已通过',
+          evidence: [{ kind: 'tool', ref: 'tool:tc1' }],
+        },
+      },
+      refs,
+    )
+    expect(okOutcome).toEqual({
+      ok: true,
+      result: {
+        verdict: 'met',
+        reason: '测试已通过',
+        evidence: [{ kind: 'tool', ref: 'tool:tc1' }],
+      },
+    })
+
+    const missingEvidence = evaluateGoalOutput(
+      {
+        toolCallInput: {
+          verdict: 'met',
+          reason: '似乎已完成',
+          evidence: [{ kind: 'tool', ref: 'tool:nonexistent' }],
+        },
+      },
+      refs,
+    )
+    expect(missingEvidence).toMatchObject({
+      ok: false,
+      error: 'met_without_evidence',
+      droppedRefs: ['tool:tool:nonexistent'],
+    })
+    if (!missingEvidence.ok) {
+      const retryPrompt = buildGoalJudgeRetryPrompt(missingEvidence, refs)
+      expect(retryPrompt).toContain('tool:nonexistent')
+      expect(retryPrompt).toContain('ref="tool:tc1"')
+    }
+
+    expect(evaluateGoalOutput({}, refs)).toMatchObject({ ok: false, error: 'no_json' })
+    expect(evaluateGoalOutput({ toolCallInput: { verdict: 'bad' } }, refs)).toMatchObject({
+      ok: false,
+      error: 'invalid_schema',
+    })
+    const emptyRefsFailure = evaluateGoalOutput(
+      { toolCallInput: { verdict: 'met', reason: 'done', evidence: [] } },
+      [],
+    )
+    expect(emptyRefsFailure).toMatchObject({ ok: false, error: 'met_without_evidence' })
+    if (!emptyRefsFailure.ok) {
+      expect(buildGoalJudgeRetryPrompt(emptyRefsFailure, [])).not.toContain(
+        'Valid non-judge references',
+      )
+    }
   })
 })
 

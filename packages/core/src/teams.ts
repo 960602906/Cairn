@@ -230,8 +230,9 @@ export function teamBrief(team: TeamDraftFields): string {
   }
   if (team.pattern === 'delegate') {
     lines.push(
-      'Use the delegate tool for sub-tasks. Prefer delegating about half of independent specialist ' +
-        'work instead of doing it all in the coordinator turn.',
+      'Use the delegate tool to hand independent specialist work to the members above ' +
+        '(exploration, review, tests, or parallel sub-tasks) instead of doing it all in the coordinator turn; ' +
+        'keep small or tightly coupled edits yourself.',
     )
   }
   return lines.join('\n')

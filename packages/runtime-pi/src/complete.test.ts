@@ -268,4 +268,51 @@ describe('complete', () => {
     expect(result).toEqual({ ok: false, retryable: false, error: { code: 'model.network_error' } })
     expect(mock.requests).toHaveLength(0)
   })
+
+  it('forwards tools and toolChoice and returns parsed toolCalls', async () => {
+    mock = await startMockOpenAI([
+      {
+        kind: 'stream',
+        chunks: [
+          sse.toolCall(
+            0,
+            'call_1',
+            'submit_goal_verdict',
+            '{"verdict":"met","reason":"ok","evidence":[{"kind":"turn","ref":"turn:t1"}]}',
+          ),
+          sse.finish('tool_calls', { prompt: 10, completion: 12 }),
+        ],
+      },
+    ])
+    const result = await complete({
+      model: resolved(mock.baseUrl),
+      messages: [{ role: 'user', content: 'evaluate' }],
+      tools: [
+        {
+          name: 'submit_goal_verdict',
+          description: 'Submit verdict',
+          parameters: { type: 'object', properties: { verdict: { type: 'string' } } },
+        },
+      ],
+      toolChoice: 'auto',
+      maxOutputTokens: 128,
+    })
+    expect(result).toEqual({
+      ok: true,
+      text: '',
+      toolCalls: [
+        {
+          name: 'submit_goal_verdict',
+          input: {
+            verdict: 'met',
+            reason: 'ok',
+            evidence: [{ kind: 'turn', ref: 'turn:t1' }],
+          },
+        },
+      ],
+      usage: { inputTokens: 10, outputTokens: 12, reasoningTokens: 0 },
+    })
+    expect(mock.requests[0]!.body['tools']).toBeDefined()
+    expect(mock.requests[0]!.body['tool_choice']).toBe('auto')
+  })
 })

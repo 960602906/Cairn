@@ -16,7 +16,8 @@ export const AUTO_TITLE_SOURCE_MAX_LENGTH = 4_000
  */
 export const TITLE_SYSTEM_PROMPT = [
   'You name a conversation.',
-  'Read the first user message and the assistant reply, then reply with a title only.',
+  'Read the first user message and the assistant reply, then reply with a concise title capturing the task or topic.',
+  'If the message is only a greeting or small talk with no topic yet (for example "hi" or "你好"), reply with an empty string.',
   'Use the same language as the user.',
   'At most 30 characters.',
   'No quotes and no explanation.',
