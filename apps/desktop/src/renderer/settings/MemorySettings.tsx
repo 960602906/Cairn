@@ -435,8 +435,9 @@ export function MemorySettings() {
                     }
 
                     return (
-                      <div
+                      <article
                         key={entry.memoryId}
+                        aria-label={entry.content}
                         className="group flex items-start justify-between gap-3 px-4 py-3 transition hover:bg-sunk/40"
                       >
                         <div className="min-w-0 flex-1 space-y-1">
@@ -527,7 +528,7 @@ export function MemorySettings() {
                             </Button>
                           </div>
                         )}
-                      </div>
+                      </article>
                     )
                   })}
                 </SettingsCard>
