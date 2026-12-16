@@ -11,6 +11,7 @@ import type { CredentialProvider } from '@cairn/core'
 import type {
   AgentDefinition,
   HostModelConfig,
+  MemoryScope,
   ModelRef,
   PersistedEvent,
   RunAgentRef,
@@ -35,6 +36,15 @@ const EXTRACT_MAX_OUTPUT_TOKENS = 1024
 /** 单次提取的墙钟上限；超时按失败处理，不产生提议。 */
 export const MEMORY_EXTRACT_TIMEOUT_MS = 60_000
 
+/** 同一会话两次自动提取之间的默认冷却时间（毫秒）。 */
+export const MEMORY_EXTRACT_COOLDOWN_MS = 3 * 60_000
+
+/** 冷却窗口内至少间隔多少轮才再次触发提取。 */
+export const MEMORY_EXTRACT_MIN_TURNS = 3
+
+/** 用户输入少于该长度时视为简单确认/寒暄，跳过提取。 */
+export const MEMORY_EXTRACT_MIN_USER_CHARS = 10
+
 export interface MemoryExtractSettings {
   get(): Settings
   hostModelConfig(model: ModelRef): HostModelConfig | undefined
@@ -58,6 +68,12 @@ export interface MemoryExtractServiceOptions {
   readonly secrets?: () => readonly string[]
   readonly now?: () => number
   readonly onError?: (error: unknown) => void
+  /** 同一会话两次提取的最小时间间隔（默认 3 分钟）。 */
+  readonly cooldownMs?: number
+  /** 冷却期内至少间隔的轮次数（默认 3 轮）。 */
+  readonly minTurnsBetweenExtracts?: number
+  /** 触发提取的最小用户输入长度（默认 10 字符）。 */
+  readonly minUserTextLength?: number
 }
 
 export interface MemoryExtractService {
@@ -70,10 +86,14 @@ export function createMemoryExtractService(
 ): MemoryExtractService {
   const now = options.now ?? Date.now
   const complete = options.complete ?? defaultComplete
+  const cooldownMs = options.cooldownMs ?? MEMORY_EXTRACT_COOLDOWN_MS
+  const minTurnsBetweenExtracts = options.minTurnsBetweenExtracts ?? MEMORY_EXTRACT_MIN_TURNS
+  const minUserTextLength = options.minUserTextLength ?? MEMORY_EXTRACT_MIN_USER_CHARS
   /** 生成中完成的轮次按顺序排队，不会丢失。 */
   type Job = { readonly completed: PersistedEvent; readonly batch: readonly PersistedEvent[] }
   const pending = new Map<string, Job[]>()
   const running = new Set<string>()
+  const lastExtract = new Map<string, { ts: number; turnsSince: number }>()
   const abort = new AbortController()
   let stopped = false
 
@@ -98,12 +118,28 @@ export function createMemoryExtractService(
         batch,
       ),
     )
-    // 子运行、无人值守与计划轮不提取；根轮次结束后才有用户可确认的提议。
+    // 子运行、无人值守与计划轮不提取；根轮次结束后才做静默提取。
     if (!input || input.mode !== 'interactive' || extractTurnIsPlan(batch)) return
+    if (input.userText.trim().length < minUserTextLength) return
     const session = options.storage.sessions.get(sessionId)
     if (!session) return
     const policy = options.definition(input.agent)?.memory
-    if (!policy || policy.write === 'never' || policy.scopes.length === 0) return
+    if (!policy || policy.write === 'never') return
+    // 日常自动提取只面向跨会话复用的 project / global，不提取仅本会话有效的碎片。
+    const extractScopes: readonly MemoryScope[] = policy.scopes.filter(
+      (scope) => scope !== 'session',
+    )
+    if (extractScopes.length === 0) return
+
+    const last = lastExtract.get(sessionId)
+    if (last !== undefined) {
+      const elapsed = now() - last.ts
+      if (elapsed < cooldownMs && last.turnsSince + 1 < minTurnsBetweenExtracts) {
+        last.turnsSince += 1
+        return
+      }
+    }
+    lastExtract.set(sessionId, { ts: now(), turnsSince: 0 })
 
     try {
       const resolved = await resolveAuxiliaryModel(
@@ -118,7 +154,7 @@ export function createMemoryExtractService(
       }
       const existing = options.storage.memories
         .list({ sessionId, projectId: session.projectId })
-        .filter((entry) => policy.scopes.includes(entry.scope))
+        .filter((entry) => extractScopes.includes(entry.scope))
         .map((entry) => ({
           scope: entry.scope,
           content: entry.content,
@@ -158,7 +194,7 @@ export function createMemoryExtractService(
       ])
       const candidates = parseMemoryExtract(result.text, {
         allowSensitive: allowSensitive(),
-        scopes: policy.scopes,
+        scopes: extractScopes,
         existing,
         ...(options.secrets === undefined ? {} : { knownSecrets: options.secrets() }),
       })

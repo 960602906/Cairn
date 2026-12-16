@@ -194,8 +194,8 @@ describe('MemoryPanel（M7-04 & M10）', () => {
     wrap(<MemoryPanel sessionId="s1" view={view} />, makeStore(undefined, deleteMemory))
     await screen.findByText('本会话约定')
     await userEvent.click(screen.getAllByRole('button', { name: '删除' })[0]!)
-    await userEvent.click(screen.getByRole('button', { name: '删除' }))
-    await waitFor(() => expect(deleteMemory).toHaveBeenCalledWith('s1m', 's1'))
+    await userEvent.click(screen.getAllByRole('button', { name: '删除' })[0]!)
+    await waitFor(() => expect(deleteMemory).toHaveBeenCalledWith('g1', 's1'))
   })
 
   it('支持在侧栏新建会话/项目/全局记忆、立即钉选、失败提示以及无项目回退', async () => {
@@ -332,5 +332,39 @@ describe('MemoryPanel（M7-04 & M10）', () => {
       </I18nextProvider>,
     )
     await waitFor(() => expect(listMemories).toHaveBeenCalledTimes(4))
+  })
+
+  it('支持按待审批、本项目与全局标签筛选记忆', async () => {
+    const user = userEvent.setup()
+    const withProposal: MemoryEntry[] = [
+      ...entries,
+      {
+        memoryId: 'prop-1',
+        scope: 'global',
+        content: '待审批全局偏好',
+        status: 'proposed',
+        importance: 0.5,
+        pinned: false,
+        useCount: 0,
+        source: 'extract',
+        createdAt: 10,
+        updatedAt: 10,
+      },
+    ]
+    wrap(<MemoryPanel sessionId="s1" view={view} />, makeStore(vi.fn(async () => withProposal)))
+    expect(await screen.findByText('待审批全局偏好')).toBeTruthy()
+
+    await user.click(screen.getByRole('tab', { name: '本项目' }))
+    expect(screen.getByText('本项目约定')).toBeTruthy()
+    expect(screen.queryByText('全局偏好')).toBeNull()
+    expect(screen.queryByText('待审批全局偏好')).toBeNull()
+
+    await user.click(screen.getByRole('tab', { name: '待审批 1' }))
+    expect(screen.getByText('待审批全局偏好')).toBeTruthy()
+    expect(screen.queryByText('本项目约定')).toBeNull()
+
+    await user.click(screen.getByRole('tab', { name: '所有项目' }))
+    expect(screen.getByText('全局偏好')).toBeTruthy()
+    expect(screen.queryByText('本项目约定')).toBeNull()
   })
 })

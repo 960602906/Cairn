@@ -57,4 +57,13 @@ describe('memoryProposalsForComposer', () => {
       ]).map((item) => item.memoryId),
     ).toEqual(['m2', 'm3'])
   })
+
+  it('excludes silent proposals so background extractions only appear in the Memory Panel', () => {
+    expect(
+      memoryProposalsForComposer([
+        { ...proposal('m1', '全局偏好：使用中文回复', 10), silent: true },
+        proposal('m2', '提交前运行 pnpm lint', 20),
+      ]).map((item) => item.memoryId),
+    ).toEqual(['m2'])
+  })
 })

@@ -231,6 +231,8 @@ export interface MemoryProposalView {
   /** 提议它的运行；界面用它把提议归到对应的轮次。 */
   readonly runId: string
   readonly createdAt: number
+  /** 为 true 时不在聊天输入框上方弹窗，仅在记忆面板中待审批。 */
+  readonly silent?: boolean
 }
 
 /** 审查循环的一轮（`team.review.round`，M7-07）。 */

@@ -367,54 +367,6 @@ describe('MemorySettings（M7-04）', () => {
     await waitFor(() => expect(respondMemory).toHaveBeenCalledWith('p1m', 'accept', undefined))
   })
 
-  it('概览指标统计生效、钉选、待确认与覆盖项目，并估算注入预算', async () => {
-    wrap(
-      <MemorySettings />,
-      makeStore(
-        vi.fn(async () => [...richEntries]),
-        undefined,
-        projects,
-      ),
-    )
-    await screen.findByText('项目重要约定')
-    expect(screen.getByRole('button', { name: /^7\s*已生效$/ }).textContent).toContain('7')
-    expect(screen.getByRole('button', { name: /^2\s*已钉选$/ }).textContent).toContain('2')
-    expect(screen.getByRole('button', { name: /^1\s*待确认$/ }).textContent).toContain('1')
-    expect(screen.getByRole('button', { name: /^3\s*覆盖项目$/ }).textContent).toContain('3')
-    expect(screen.getByText(/Core 0\.1 KB · Recall 余量 5\.9 KB \/ 6 KB/)).toBeTruthy()
-    expect(screen.getByText('用过 2 次')).toBeTruthy()
-    expect(screen.getByText('未知项目约定')).toBeTruthy()
-  })
-
-  it('点击概览指标快速筛选，再次点击取消钉选筛选', async () => {
-    wrap(
-      <MemorySettings />,
-      makeStore(
-        vi.fn(async () => [...richEntries]),
-        undefined,
-        projects,
-      ),
-    )
-    await screen.findByText('项目重要约定')
-
-    await userEvent.click(screen.getByRole('button', { name: /^2\s*已钉选$/ }))
-    expect(screen.getByText('会话钉选约定')).toBeTruthy()
-    expect(screen.queryByText('项目重要约定')).toBeNull()
-    await userEvent.click(screen.getByRole('button', { name: /^2\s*已钉选$/ }))
-    expect(await screen.findByText('项目重要约定')).toBeTruthy()
-
-    await userEvent.click(screen.getByRole('button', { name: /^7\s*已生效$/ }))
-    expect(screen.queryByText('待确认约定')).toBeNull()
-
-    await userEvent.click(screen.getByRole('button', { name: /^1\s*待确认$/ }))
-    expect(screen.getByText('待确认约定')).toBeTruthy()
-    expect(screen.queryByText('项目重要约定')).toBeNull()
-
-    await userEvent.click(screen.getByRole('button', { name: /^3\s*覆盖项目$/ }))
-    expect(screen.getByRole('combobox', { name: '按项目筛选' })).toBeTruthy()
-    expect(screen.queryByText('全局约定')).toBeNull()
-  })
-
   it('按范围与具体项目筛选，并支持查看全部项目', async () => {
     wrap(
       <MemorySettings />,
@@ -426,15 +378,16 @@ describe('MemorySettings（M7-04）', () => {
     )
     await screen.findByText('项目重要约定')
 
-    await userEvent.click(screen.getByRole('radio', { name: '本会话' }))
+    const scopeSelect = screen.getByRole('combobox', { name: '按范围筛选' })
+    await userEvent.selectOptions(scopeSelect, 'session')
     expect(screen.getByText('会话钉选约定')).toBeTruthy()
     expect(screen.queryByText('项目重要约定')).toBeNull()
 
-    await userEvent.click(screen.getByRole('radio', { name: '所有项目' }))
+    await userEvent.selectOptions(scopeSelect, 'global')
     expect(screen.getByText('全局约定')).toBeTruthy()
     expect(screen.queryByText('项目重要约定')).toBeNull()
 
-    await userEvent.click(screen.getByRole('radio', { name: '本项目' }))
+    await userEvent.selectOptions(scopeSelect, 'project')
     const projectFilter = screen.getByRole('combobox', { name: '按项目筛选' })
     await userEvent.selectOptions(projectFilter, 'p2')
     expect(screen.getByText('另一个项目约定')).toBeTruthy()
@@ -463,7 +416,7 @@ describe('MemorySettings（M7-04）', () => {
     expect(screen.getByText('待确认约定')).toBeTruthy()
   })
 
-  it('状态芯片可筛选并可再次点击取消', async () => {
+  it('支持按状态（已钉选、待确认、已生效）筛选并可恢复全部', async () => {
     wrap(
       <MemorySettings />,
       makeStore(
@@ -474,25 +427,24 @@ describe('MemorySettings（M7-04）', () => {
     )
     await screen.findByText('项目重要约定')
 
-    await userEvent.click(screen.getByRole('button', { name: '仅看已钉选' }))
+    const statusSelect = screen.getByRole('combobox', { name: '按状态筛选' })
+    await userEvent.selectOptions(statusSelect, 'pinned')
     expect(screen.getByText('会话钉选约定')).toBeTruthy()
     expect(screen.queryByText('项目重要约定')).toBeNull()
-    await userEvent.click(screen.getByRole('button', { name: '仅看已钉选' }))
-    expect(await screen.findByText('项目重要约定')).toBeTruthy()
 
-    await userEvent.click(screen.getByRole('button', { name: '仅看已生效' }))
+    await userEvent.selectOptions(statusSelect, 'proposed')
+    expect(screen.getByText('待确认约定')).toBeTruthy()
+    expect(screen.queryByText('项目重要约定')).toBeNull()
+
+    await userEvent.selectOptions(statusSelect, 'active')
     expect(screen.queryByText('待确认约定')).toBeNull()
+    expect(screen.getByText('项目重要约定')).toBeTruthy()
 
-    // 顶部项目指标卡片可点击筛选，再次点击恢复全部并同步 aria-pressed
-    const projMetric = screen.getByRole('button', { name: /覆盖项目/ })
-    expect(projMetric.getAttribute('aria-pressed')).toBe('false')
-    await userEvent.click(projMetric)
-    expect(projMetric.getAttribute('aria-pressed')).toBe('true')
-    await userEvent.click(projMetric)
-    expect(projMetric.getAttribute('aria-pressed')).toBe('false')
+    await userEvent.selectOptions(statusSelect, 'all')
+    expect(screen.getByText('待确认约定')).toBeTruthy()
   })
 
-  it('从策略摘要进入策略页，并可切换自动记忆开关', async () => {
+  it('切换到策略标签可切换自动记忆开关', async () => {
     const updateSettings = vi.fn(async () => true)
     wrap(
       <MemorySettings />,
@@ -505,32 +457,11 @@ describe('MemorySettings（M7-04）', () => {
       ),
     )
     await screen.findByText('项目重要约定')
-    await userEvent.click(screen.getByRole('button', { name: /自动提取：/ }))
+    await userEvent.click(screen.getByRole('radio', { name: '提取与策略' }))
     const autoMemory = await screen.findByRole('switch', { name: '允许 Agent 自动记忆' })
     expect(autoMemory.getAttribute('aria-checked')).toBe('false')
     await userEvent.click(autoMemory)
     expect(updateSettings).toHaveBeenCalledWith({ agentAutoMemory: true })
-  })
-
-  it('策略摘要显示自动落库与允许敏感属性', async () => {
-    wrap(
-      <MemorySettings />,
-      makeStore(
-        vi.fn(async () => [...richEntries]),
-        undefined,
-        projects,
-        {
-          locale: 'zh-CN',
-          providers: [],
-          agentAutoMemory: true,
-          allowSensitiveMemory: true,
-        },
-      ),
-    )
-    await screen.findByText('项目重要约定')
-    const summary = screen.getByRole('button', { name: /自动提取：/ })
-    expect(summary.textContent).toContain('自动落库')
-    expect(summary.textContent).toContain('允许')
   })
 
   it('新建记忆时可设置重要度并立即钉选', async () => {

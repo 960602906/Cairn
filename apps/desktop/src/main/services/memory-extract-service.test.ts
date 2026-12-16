@@ -44,6 +44,10 @@ function setup(
     readonly noComplete?: boolean
     readonly noOnError?: boolean
     readonly pauseResolve?: Promise<void>
+    readonly cooldownMs?: number
+    readonly minTurnsBetweenExtracts?: number
+    readonly minUserTextLength?: number
+    readonly now?: () => number
   } = {},
 ) {
   const storage = createMemoryStorage()
@@ -121,7 +125,14 @@ function setup(
           },
     ...(options.noComplete ? {} : { complete }),
     ...(options.noSecrets ? {} : { secrets: () => ['known-secret-123'] }),
-    ...(options.defaultClock ? {} : { now: () => 99 }),
+    ...(options.defaultClock ? {} : { now: options.now ?? (() => 99) }),
+    ...(options.cooldownMs === undefined ? {} : { cooldownMs: options.cooldownMs }),
+    ...(options.minTurnsBetweenExtracts === undefined
+      ? {}
+      : { minTurnsBetweenExtracts: options.minTurnsBetweenExtracts }),
+    ...(options.minUserTextLength === undefined
+      ? {}
+      : { minUserTextLength: options.minUserTextLength }),
     ...(options.noOnError ? {} : { onError }),
     ...(options.shouldSkip === undefined ? {} : { shouldSkip: options.shouldSkip }),
   })
@@ -219,7 +230,7 @@ describe('createMemoryExtractService（M10-02）', () => {
   })
 
   it('同一个 run 的第二轮仍然提取（run.created 早于上一轮结束）', async () => {
-    const { events, requests, requestsCount, service } = setup()
+    const { events, requests, requestsCount, service } = setup({ cooldownMs: 0 })
     publish(events, [opened(), runCreated(), ...turn('t1')])
     await vi.waitFor(() => expect(requestsCount()).toBe(1))
     publish(events, turn('t2', '第二轮事实：发布前跑 e2e'))
@@ -233,7 +244,7 @@ describe('createMemoryExtractService（M10-02）', () => {
     const pause = new Promise<void>((resolve) => {
       release = resolve
     })
-    const { events, requests, requestsCount, service } = setup({ pause })
+    const { events, requests, requestsCount, service } = setup({ pause, cooldownMs: 0 })
     publish(events, [opened(), runCreated(), ...turn('t1')])
     await vi.waitFor(() => expect(requestsCount()).toBe(1))
     publish(events, turn('t2', '第二轮事实：不要动 API'))
@@ -384,7 +395,7 @@ describe('createMemoryExtractService（M10-02）', () => {
     const pause = new Promise<void>((resolve) => {
       release = resolve
     })
-    const h = setup({ pause })
+    const h = setup({ pause, cooldownMs: 0 })
     publish(h.events, [opened(), runCreated(), ...turn()])
     await new Promise((resolve) => setTimeout(resolve, 10))
     h.service.stop()
@@ -525,7 +536,7 @@ describe('createMemoryExtractService（M10-02）', () => {
     const pause = new Promise<void>((resolve) => {
       release = resolve
     })
-    const h = setup({ pause })
+    const h = setup({ pause, cooldownMs: 0 })
     publish(h.events, [opened(), runCreated(), ...turn('t1')])
     publish(h.events, [opened(), runCreated(), ...turn('t2')])
     await new Promise((resolve) => setTimeout(resolve, 10))
@@ -546,7 +557,7 @@ describe('createMemoryExtractService（M10-02）', () => {
     const pause = new Promise<void>((resolve) => {
       release = resolve
     })
-    const h = setup({ pause })
+    const h = setup({ pause, cooldownMs: 0 })
     publish(h.events, [opened(), runCreated(), ...turn('t1')])
     await vi.waitFor(() => expect(h.requestsCount()).toBe(1))
     publish(h.events, turn('t2', '第二轮事实：不要动 API'))
@@ -555,6 +566,48 @@ describe('createMemoryExtractService（M10-02）', () => {
     await vi.waitFor(() => expect(h.requestsCount()).toBe(3))
     expect(h.requests[2]?.content).toContain('第三轮事实：先跑单测')
     h.service.stop()
+  })
+
+  it('短输入寒暄与冷却期内的连续轮次会被节流跳过', async () => {
+    let clock = 1_000
+    const { events, requestsCount, service } = setup({
+      now: () => clock,
+      cooldownMs: 60_000,
+      minTurnsBetweenExtracts: 3,
+      minUserTextLength: 10,
+    })
+    // 短确认消息直接跳过
+    publish(events, [opened(), runCreated(), ...turn('t0', '好的')])
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(requestsCount()).toBe(0)
+
+    // 首次有效轮次正常提取
+    publish(events, turn('t1', '这个项目统一用 pnpm 管理依赖'))
+    await vi.waitFor(() => expect(requestsCount()).toBe(1))
+
+    // 冷却期内第 1、2 轮被跳过，第 3 轮恢复提取
+    clock += 10_000
+    publish(events, turn('t2', '第二轮普通问答内容足够长'))
+    publish(events, turn('t3', '第三轮普通问答内容足够长'))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(requestsCount()).toBe(1)
+
+    publish(events, turn('t4', '第四轮内容达到间隔轮次阈值'))
+    await vi.waitFor(() => expect(requestsCount()).toBe(2))
+
+    // 超过冷却时间后直接恢复
+    clock += 60_000
+    publish(events, turn('t5', '第五轮超过冷却时间直接提取'))
+    await vi.waitFor(() => expect(requestsCount()).toBe(3))
+    service.stop()
+  })
+
+  it('仅允许 session 范围时跳过自动提取（不提取本会话碎片）', async () => {
+    const { events, requestsCount, service } = setup({ scopes: ['session'] })
+    publish(events, [opened(), runCreated(), ...turn('t1', '当前只改这个文件即可')])
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(requestsCount()).toBe(0)
+    service.stop()
   })
 })
 

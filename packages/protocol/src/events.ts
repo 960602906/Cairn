@@ -526,6 +526,8 @@ const payloadSchemas = {
     content: z.string().min(1),
     /** 提议的 Agent；内置 Agent 用内置 id。 */
     sourceAgentId: Id.optional(),
+    /** 后台自动提取等静默提议不在聊天输入框上方弹窗，仅在记忆面板中审批。 */
+    silent: z.boolean().optional(),
   }),
   /**
    * 条目变成 `active`：用户确认 `propose` 的提议、`auto` 直接写入，或模型更正后取代旧条目（M10-01）。
