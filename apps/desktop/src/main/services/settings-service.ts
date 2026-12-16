@@ -134,6 +134,16 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
     return parsed.success && modelIn(providers, parsed.data) ? parsed.data : undefined
   }
 
+  const providerIn = (providers: readonly ProviderConfig[], ref: ModelRef): boolean =>
+    providers.some((provider) => provider.id === ref.providerId)
+
+  const storedMemoryEmbeddingModel = (
+    providers: readonly ProviderConfig[],
+  ): ModelRef | undefined => {
+    const parsed = ModelRef.safeParse(stored['memoryEmbeddingModel'])
+    return parsed.success && providerIn(providers, parsed.data) ? parsed.data : undefined
+  }
+
   const storedMode = (): PermissionMode | undefined => {
     const parsed = PermissionMode.safeParse(stored['permissionMode'])
     return parsed.success ? parsed.data : undefined
@@ -195,6 +205,7 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
     const providers = storage.providers.list()
     const defaultModel = storedDefaultModel(providers)
     const goalJudgeModel = storedGoalJudgeModel(providers)
+    const memoryEmbeddingModel = storedMemoryEmbeddingModel(providers)
     const permissionMode = storedMode()
     const instructions = storedInstructions()
     const theme = storedTheme()
@@ -209,6 +220,7 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       providers,
       ...(defaultModel ? { defaultModel } : {}),
       ...(goalJudgeModel ? { goalJudgeModel } : {}),
+      ...(memoryEmbeddingModel ? { memoryEmbeddingModel } : {}),
       ...(permissionMode ? { permissionMode } : {}),
       ...(instructions ? { instructions } : {}),
       ...(theme ? { theme } : {}),
@@ -249,6 +261,12 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       }
       requireModel(patch.defaultModel, SettingsErrorCode.InvalidDefaultModel)
       requireModel(patch.goalJudgeModel, SettingsErrorCode.InvalidGoalJudgeModel)
+      if (patch.memoryEmbeddingModel && !providerIn(providers, patch.memoryEmbeddingModel)) {
+        throw new RpcError(SettingsErrorCode.InvalidDefaultModel, {
+          providerId: patch.memoryEmbeddingModel.providerId,
+          modelId: patch.memoryEmbeddingModel.modelId,
+        })
+      }
 
       const next: Record<string, unknown> = { ...stored }
       // ADR-0058 的外部终端已移除；旧设置文件里的字段在下次写入时清理。
@@ -260,6 +278,9 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       if (patch.defaultModel !== undefined) next['defaultModel'] = patch.defaultModel ?? undefined
       if (patch.goalJudgeModel !== undefined) {
         next['goalJudgeModel'] = patch.goalJudgeModel ?? undefined
+      }
+      if (patch.memoryEmbeddingModel !== undefined) {
+        next['memoryEmbeddingModel'] = patch.memoryEmbeddingModel ?? undefined
       }
       if (patch.permissionMode !== undefined) next['permissionMode'] = patch.permissionMode
       if (patch.theme !== undefined) next['theme'] = patch.theme
@@ -322,6 +343,10 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       for (const key of ['defaultModel', 'goalJudgeModel']) {
         const kept = ModelRef.safeParse(next[key])
         if (kept.success && !modelIn(providers, kept.data)) next[key] = undefined
+      }
+      const keptEmbedding = ModelRef.safeParse(next['memoryEmbeddingModel'])
+      if (keptEmbedding.success && !providerIn(providers, keptEmbedding.data)) {
+        next['memoryEmbeddingModel'] = undefined
       }
       const nextStored = JSON.parse(JSON.stringify(next)) as Stored
 

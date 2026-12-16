@@ -86,6 +86,8 @@ export interface MemoryCommands {
   readonly create: Handler<'memory.create'>
   readonly pin: Handler<'memory.pin'>
   readonly remove: Handler<'memory.delete'>
+  readonly embeddingStatus?: Handler<'memory.embeddingStatus'>
+  readonly testEmbedding?: Handler<'memory.testEmbedding'>
 }
 
 /** 运行检查器（M4-04）。 */

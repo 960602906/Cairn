@@ -54,7 +54,7 @@ import { createLocalKeyStore } from './services/credential-store.js'
 import { createScheduleService, type ScheduleService } from './services/schedule-service.js'
 import { createSessionEventService } from './services/event-service.js'
 import { createInspectService } from './services/inspect-service.js'
-import { createMemoryService } from './services/memory-service.js'
+import { createStartupMemory } from './startup-memory.js'
 import { createMemoryMaintenanceService } from './services/memory-maintenance-service.js'
 import { createMemoryExtractService } from './services/memory-extract-service.js'
 import { createSkillService } from './services/skill-service.js'
@@ -348,11 +348,12 @@ const agents = createAgentService({
  * 记忆写入（M7-03）：`remember` 工具经宿主转交到这里，按 Agent 定义提议或直接生效。
  * `auto` 还要用户在设置里打开“允许 Agent 自动记忆”，否则退回提议。
  */
-const memories = createMemoryService({
+const { memories, gatewayMemories } = createStartupMemory({
   storage,
   events,
-  definition: (agent) => agents.definition(agent),
-  autoWriteEnabled: () => settings.get().agentAutoMemory === true,
+  agents,
+  settings,
+  credentials,
 })
 /** 空闲维护（M10-04）：安全模式下跳过。 */
 const memoryMaintenance = safeModeStatus.enabled
@@ -661,7 +662,7 @@ const gateway = createStartupGateway({
   inspect,
   mcp,
   mcpStatusListeners,
-  memories,
+  memories: gatewayMemories,
   permissions,
   projects,
   providerIcons,

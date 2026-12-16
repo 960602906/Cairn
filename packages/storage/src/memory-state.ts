@@ -16,6 +16,7 @@ import type {
   McpServerRecord,
   McpToolPref,
   MemoryEntryRecord,
+  MemoryVectorRecord,
   PermissionRuleRecord,
   ProjectRecord,
   RunSnapshotRecord,
@@ -43,6 +44,8 @@ export interface MemoryState {
   memories: Map<string, MemoryEntryRecord>
   /** 用户拒绝过的提议正文指纹。 */
   memoryRejections: Set<string>
+  /** 本地记忆嵌入向量缓存。 */
+  memoryVectors: Map<string, MemoryVectorRecord>
   /** 键为 scope、source、name。 */
   skillPrefs: Map<string, SkillPref>
   mcpServers: Map<string, McpServerRecord>
@@ -79,6 +82,7 @@ export function cloneMemoryState(state: MemoryState): MemoryState {
     rules: new Map(state.rules),
     memories: new Map(state.memories),
     memoryRejections: new Set(state.memoryRejections),
+    memoryVectors: new Map(state.memoryVectors),
     skillPrefs: new Map(state.skillPrefs),
     mcpServers: new Map(state.mcpServers),
     mcpToolPrefs: new Map(state.mcpToolPrefs),

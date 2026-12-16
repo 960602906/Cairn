@@ -3,8 +3,11 @@ import { createMemoryStorage } from '@cairn/storage'
 import { createMemoryService } from './memory-service.js'
 import {
   cosineSimilarity,
+  createEmbedderForProvider,
+  createGeminiEmbedder,
   createInMemoryVectorStore,
   createOpenAICompatibleEmbedder,
+  createSqliteVectorStore,
   executeHybridRecall,
   fuseMemoryRankings,
   matchesMemoryScope,
@@ -379,5 +382,107 @@ describe('memory-embedding (ADR-0062 optional path)', () => {
       }),
     ).toEqual({ entries: [sEntry] })
     expect(touch).toHaveBeenCalledWith(['ms'])
+  })
+
+  it('supports Gemini embedder, provider factory, and SQLite vector persistence with model isolation', async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ embedding: { values: [0.4, 0.5, 0.6] } }),
+    }))
+    const gemini = createGeminiEmbedder({
+      baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+      apiKey: 'g-key',
+      model: 'models/text-embedding-004',
+      fetchFn: fetchMock as unknown as typeof fetch,
+    })
+    expect(await gemini.embed('hello')).toEqual([0.4, 0.5, 0.6])
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://generativelanguage.googleapis.com/v1beta/models/text-embedding-004:embedContent',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ 'x-goog-api-key': 'g-key' }),
+      }),
+    )
+
+    expect(
+      createEmbedderForProvider({
+        kind: 'anthropic',
+        baseUrl: 'https://api.anthropic.com',
+        apiKey: 'k',
+        model: 'claude',
+      }),
+    ).toBeUndefined()
+    expect(
+      createEmbedderForProvider({
+        kind: 'openai',
+        baseUrl: 'https://api.openai.com/v1',
+        apiKey: 'k',
+        model: 'text-embedding-3-small',
+      }),
+    ).toBeDefined()
+    expect(
+      createEmbedderForProvider({
+        kind: 'gemini',
+        baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+        apiKey: 'k',
+        model: 'text-embedding-004',
+      }),
+    ).toBeDefined()
+
+    const storage = createMemoryStorage()
+    const entry = storage.memories.create({
+      memoryId: 'm-vec',
+      scope: 'global',
+      content: 'Use pnpm test',
+      source: 'user',
+    })
+    const storeA = createSqliteVectorStore(storage.memories, 'p1:model-a')
+    const storeB = createSqliteVectorStore(storage.memories, 'p1:model-b')
+
+    storeA.set({ memoryId: entry.memoryId, vector: [1, 0, 0] })
+    expect(storeA.get(entry.memoryId)).toEqual({ memoryId: entry.memoryId, vector: [1, 0, 0] })
+    // Different modelKey must not read incompatible vectors from model-a.
+    expect(storeB.get(entry.memoryId)).toBeUndefined()
+    expect(storage.memories.countVectors('p1:model-a')).toEqual({ indexed: 1, total: 1 })
+    expect(storage.memories.countVectors('p1:model-b')).toEqual({ indexed: 0, total: 1 })
+    expect(storage.memories.listUnindexedMemoryIds('p1:model-b')).toEqual([entry.memoryId])
+  })
+
+  it('indexes active memories asynchronously on create/update and backfills missing vectors', async () => {
+    const storage = createMemoryStorage()
+    const embed = vi.fn(async (text: string) => (text.includes('vitest') ? [1, 0] : [0, 1]))
+    const svc = createMemoryService({
+      storage,
+      events: { publish: vi.fn() },
+      definition: () => undefined,
+      autoWriteEnabled: () => false,
+      embedding: () => ({
+        embedder: { embed },
+        store: createSqliteVectorStore(storage.memories, 'p1:emb'),
+      }),
+      embeddingModelKey: () => 'p1:emb',
+    })
+
+    const { entry } = svc.create({ scope: 'global', content: 'Prefer vitest for unit tests' })
+    await vi.waitFor(() => {
+      expect(storage.memories.getVector(entry.memoryId)?.vector).toEqual([1, 0])
+    })
+
+    svc.update({ memoryId: entry.memoryId, content: 'Prefer playwright for e2e' })
+    await vi.waitFor(() => {
+      expect(storage.memories.getVector(entry.memoryId)?.vector).toEqual([0, 1])
+    })
+
+    // Seed an unindexed active memory directly in storage and verify backfill.
+    const unindexed = storage.memories.create({
+      memoryId: 'm-backfill',
+      scope: 'global',
+      content: 'Run vitest before commit',
+      source: 'user',
+    })
+    expect(svc.embeddingStatus()).toEqual({ indexed: 1, total: 2 })
+    expect(await svc.backfillEmbeddings(10)).toBe(1)
+    expect(storage.memories.getVector(unindexed.memoryId)?.vector).toEqual([1, 0])
+    expect(svc.embeddingStatus()).toEqual({ indexed: 2, total: 2 })
   })
 })

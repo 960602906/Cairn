@@ -306,7 +306,11 @@ export interface HostSupervisorOptions {
       readonly query: string
       readonly limit?: number
     },
-  ) => { readonly entries: readonly { memoryId: string; scope: MemoryScope; content: string }[] }
+  ) =>
+    | { readonly entries: readonly { memoryId: string; scope: MemoryScope; content: string }[] }
+    | Promise<{
+        readonly entries: readonly { memoryId: string; scope: MemoryScope; content: string }[]
+      }>
   /**
    * 这一轮交给模型的技能（M3-07）。省略或抛出时宿主这一轮不带技能。
    * 只应返回已启用、且没有被同名技能盖住的。

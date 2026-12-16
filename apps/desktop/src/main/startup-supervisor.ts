@@ -175,7 +175,7 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
     // 遗忘与更正（M10-01）：同样按最新 Agent 定义校验范围与归属，旧条目标记被取代。
     forgetMemory: (sessionId, params) => memories.forget({ sessionId, ...params }),
     correctMemory: (sessionId, params) => memories.correct({ sessionId, ...params }),
-    recallMemory: (sessionId, params) => memories.recall({ sessionId, ...params }),
+    recallMemory: (sessionId, params) => memories.recallHybrid({ sessionId, ...params }),
     summarize: (sessionId, transcript) => compaction.summarize(sessionId, transcript),
     sessionBrief: (sessionId) =>
       latestBrief(events.readTypes(sessionId, [EventTypes.SESSION_BRIEF_UPDATED]))?.content,

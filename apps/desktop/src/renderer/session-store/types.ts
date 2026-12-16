@@ -326,6 +326,25 @@ export interface SessionActions {
   pinMemory(memoryId: string, pinned: boolean): Promise<boolean>
   /** 管理界面：删除一条记忆；给了 `sessionId` 时会话里的提议卡片一起消失。 */
   deleteMemory(memoryId: string, sessionId?: string): Promise<boolean>
+  /** 查询当前记忆嵌入模型与本地向量索引进度。 */
+  getMemoryEmbeddingStatus(): Promise<
+    | {
+        readonly configured: boolean
+        readonly model?: ModelRef | undefined
+        readonly indexed: number
+        readonly total: number
+      }
+    | undefined
+  >
+  /** 测试指定记忆嵌入模型是否可用并返回向量维度。 */
+  testMemoryEmbedding(model: ModelRef): Promise<
+    | {
+        readonly ok: boolean
+        readonly dims?: number | undefined
+        readonly error?: string | undefined
+      }
+    | undefined
+  >
   /** 重新读取已打开过的项目；成功时返回最新列表，供需要立即使用的地方。 */
   refreshProjects(): Promise<readonly ProjectSummary[] | undefined>
   /** 用系统对话框选择文件夹作为项目；取消或失败时返回 undefined。 */

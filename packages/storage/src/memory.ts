@@ -52,6 +52,7 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
     rules: new Map(),
     memories: new Map(),
     memoryRejections: new Set(),
+    memoryVectors: new Map(),
     skillPrefs: new Map(),
     mcpServers: new Map(),
     mcpToolPrefs: new Map(),

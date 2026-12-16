@@ -580,4 +580,71 @@ describe('MemorySettings（M7-04）', () => {
     await userEvent.click(screen.getAllByRole('button', { name: '删除' })[0]!)
     await waitFor(() => expect(deleteMemory).toHaveBeenCalledTimes(2))
   })
+
+  it('支持在提取与策略页配置嵌入模型、测试连接并查看索引状态', async () => {
+    const updateSettings = vi.fn(async () => true)
+    const getMemoryEmbeddingStatus = vi.fn(async () => ({
+      configured: false,
+      indexed: 2,
+      total: 5,
+    }))
+    const testMemoryEmbedding = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true, dims: 1536 })
+      .mockResolvedValueOnce({ ok: false, error: '404 Not Found' })
+
+    const baseStore = makeStore(undefined, undefined, [], undefined, updateSettings)
+    const state = {
+      ...baseStore.getState(),
+      settings: {
+        ...baseStore.getState().settings!,
+        providers: [
+          {
+            id: 'openai',
+            kind: 'openai' as const,
+            displayName: 'OpenAI',
+            baseUrl: 'https://api.openai.com/v1',
+            models: [{ id: 'gpt-4o', contextWindow: 128_000, maxOutputTokens: 4096 }],
+          },
+          {
+            id: 'claude',
+            kind: 'anthropic' as const,
+            displayName: 'Anthropic',
+            baseUrl: 'https://api.anthropic.com',
+            models: [{ id: 'claude-3-7', contextWindow: 200_000, maxOutputTokens: 8192 }],
+          },
+        ],
+      },
+      getMemoryEmbeddingStatus,
+      testMemoryEmbedding,
+    }
+    const store = {
+      getState: () => state,
+      subscribe: baseStore.subscribe,
+    } as unknown as SessionStore
+
+    wrap(<MemorySettings />, store)
+    await userEvent.click(screen.getByRole('radio', { name: '提取与策略' }))
+
+    expect(await screen.findByText('已向量化 2 / 5 条活跃记忆')).toBeTruthy()
+    const anthropicOption = screen.getByRole('option', {
+      name: 'Anthropic（不支持嵌入接口）',
+    }) as HTMLOptionElement
+    expect(anthropicOption.disabled).toBe(true)
+
+    const select = screen.getByLabelText('嵌入供应商')
+    await userEvent.selectOptions(select, 'openai')
+    expect(updateSettings).toHaveBeenCalledWith({
+      memoryEmbeddingModel: { providerId: 'openai', modelId: 'text-embedding-3-small' },
+    })
+
+    await userEvent.click(screen.getByRole('button', { name: '测试连接' }))
+    expect(await screen.findByText('连接正常（1536 维）')).toBeTruthy()
+
+    await userEvent.click(screen.getByRole('button', { name: '测试连接' }))
+    expect(await screen.findByText('连接失败：404 Not Found')).toBeTruthy()
+
+    await userEvent.selectOptions(select, '')
+    expect(updateSettings).toHaveBeenCalledWith({ memoryEmbeddingModel: null })
+  })
 })

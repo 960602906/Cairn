@@ -9,6 +9,8 @@ export type CatalogActionKeys =
   | 'createMemory'
   | 'pinMemory'
   | 'deleteMemory'
+  | 'getMemoryEmbeddingStatus'
+  | 'testMemoryEmbedding'
   | 'listSkills'
   | 'getSkill'
   | 'pickSkillSource'
@@ -122,6 +124,14 @@ export function createCatalogSlice({
         }),
       )
       return result !== undefined
+    },
+
+    async getMemoryEmbeddingStatus() {
+      return run(() => api.request('memory.embeddingStatus', {}))
+    },
+
+    async testMemoryEmbedding(model) {
+      return run(() => api.request('memory.testEmbedding', { model }))
     },
 
     listSkills: async (projectId) => {

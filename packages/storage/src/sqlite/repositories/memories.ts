@@ -11,6 +11,7 @@ import {
   type MemoryEntryRecord,
   type ProposeMemoryInput,
   type MemoryRejectionKey,
+  type MemoryVectorRecord,
   type SearchMemoryOptions,
   type Storage,
 } from '../../types.js'
@@ -92,6 +93,37 @@ export function createMemoriesStore({
     deleteMemory: db.prepare('DELETE FROM memory_entries WHERE memory_id = ?'),
     clearSupersessionBy: db.prepare(
       'UPDATE memory_entries SET superseded_by = NULL WHERE superseded_by = ?',
+    ),
+    getVector: db.prepare<
+      [string],
+      { memory_id: string; model: string; dims: number; vector: string; updated_at: number }
+    >('SELECT memory_id, model, dims, vector, updated_at FROM memory_vectors WHERE memory_id = ?'),
+    upsertVector: db.prepare(
+      `INSERT INTO memory_vectors (memory_id, model, dims, vector, updated_at)
+       VALUES (@memoryId, @model, @dims, @vector, @updatedAt)
+       ON CONFLICT(memory_id) DO UPDATE SET
+         model = excluded.model,
+         dims = excluded.dims,
+         vector = excluded.vector,
+         updated_at = excluded.updated_at`,
+    ),
+    deleteVector: db.prepare('DELETE FROM memory_vectors WHERE memory_id = ?'),
+    countActive: db.prepare<[], { total: number }>(
+      `SELECT COUNT(*) AS total FROM memory_entries WHERE status = 'active' AND superseded_by IS NULL`,
+    ),
+    countIndexed: db.prepare<[string], { indexed: number }>(
+      `SELECT COUNT(*) AS indexed
+       FROM memory_entries m
+       INNER JOIN memory_vectors v ON v.memory_id = m.memory_id
+       WHERE m.status = 'active' AND m.superseded_by IS NULL AND v.model = ?`,
+    ),
+    listUnindexed: db.prepare<[string, number], { memory_id: string }>(
+      `SELECT m.memory_id
+       FROM memory_entries m
+       LEFT JOIN memory_vectors v ON v.memory_id = m.memory_id AND v.model = ?
+       WHERE m.status = 'active' AND m.superseded_by IS NULL AND v.memory_id IS NULL
+       ORDER BY m.updated_at DESC
+       LIMIT ?`,
     ),
   }
 
@@ -336,6 +368,49 @@ export function createMemoriesStore({
         if (!row) throw new StorageError(StorageErrorCode.NotFound, { memoryId })
         q.deleteMemory.run(memoryId)
         return toMemoryEntry(row)
+      },
+      getVector(memoryId): MemoryVectorRecord | undefined {
+        const row = q.getVector.get(memoryId)
+        if (!row) return undefined
+        try {
+          const parsed = JSON.parse(row.vector) as unknown
+          if (!Array.isArray(parsed) || parsed.some((v) => typeof v !== 'number')) return undefined
+          return {
+            memoryId: row.memory_id,
+            model: row.model,
+            dims: row.dims,
+            vector: parsed,
+            updatedAt: row.updated_at,
+          }
+        } catch {
+          return undefined
+        }
+      },
+      upsertVector(record) {
+        if (!q.memoryById.get(record.memoryId)) {
+          throw new StorageError(StorageErrorCode.NotFound, { memoryId: record.memoryId })
+        }
+        const updatedAt = now()
+        q.upsertVector.run({
+          memoryId: record.memoryId,
+          model: record.model,
+          dims: record.dims,
+          vector: JSON.stringify(record.vector),
+          updatedAt,
+        })
+        return { ...record, updatedAt }
+      },
+      deleteVector(memoryId) {
+        q.deleteVector.run(memoryId)
+      },
+      countVectors(model) {
+        const total = q.countActive.get()?.total ?? 0
+        const indexed = q.countIndexed.get(model)?.indexed ?? 0
+        return { indexed, total }
+      },
+      listUnindexedMemoryIds(model, limit = 20) {
+        const capped = Math.max(1, Math.min(200, limit))
+        return q.listUnindexed.all(model, capped).map((row) => row.memory_id)
       },
     },
   }

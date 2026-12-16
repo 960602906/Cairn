@@ -70,6 +70,11 @@ export const Settings = z.object({
    * 设置后执行轮与续轮仍使用会话模型，只有判定补全换模型。
    */
   goalJudgeModel: ModelRef.optional(),
+  /**
+   * 记忆语义检索使用的嵌入模型（ADR-0062 §3）；指向已配置的提供方与嵌入模型 ID。
+   * 省略时关闭向量召回，只走 SQLite FTS5。
+   */
+  memoryEmbeddingModel: ModelRef.optional(),
   permissionMode: PermissionMode.optional(),
   instructions: z.string().min(1).max(INSTRUCTIONS_MAX_LENGTH).optional(),
   theme: Theme.optional(),
@@ -135,6 +140,8 @@ export const SettingsPatch = z.object({
   defaultModel: ModelRef.nullable().optional(),
   /** null 清除，回到跟随会话模型。 */
   goalJudgeModel: ModelRef.nullable().optional(),
+  /** null 清除，关闭记忆向量召回。 */
+  memoryEmbeddingModel: ModelRef.nullable().optional(),
   permissionMode: PermissionMode.optional(),
   /** 空字符串或 null 清除自定义说明。 */
   instructions: z.string().max(INSTRUCTIONS_MAX_LENGTH).nullable().optional(),
