@@ -225,9 +225,9 @@ describe('plan tools', () => {
 describe('plan text', () => {
   it('prepends an approval directive and keeps markdown when titles are unchanged', () => {
     const approved = approvedPlanMessage(doc, doc)
-    expect(approved).toContain('已批准此计划')
+    expect(approved).toContain('The user approved this plan')
     expect(approved).toContain('update_plan_step')
-    expect(approved).toContain('不要留到最后一起更新')
+    expect(approved).toContain('do not save the updates for the end')
     expect(approved).toContain('read')
     expect(approved).toContain(doc.markdown)
   })

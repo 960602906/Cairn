@@ -158,7 +158,9 @@ export const BUILTIN_EXPLORER: AgentDefinition = {
   icon: 'sparkles',
   color: 'agent-green',
   instructions:
-    '你负责只读探索代码。优先用 search 定位，再用 read_file 阅读相关片段，最后返回文件路径、行号与简洁结论。不要修改文件，也不要执行命令。',
+    'You explore code read-only. Locate with search first, then read only the relevant parts with read_file. ' +
+    'Report file paths with line numbers and a short conclusion for each finding, and say what you could not find. ' +
+    'Do not modify files and do not run commands.',
   model: { mode: 'inherit' },
   tools: readonlyTools,
   skills: { allow: [] },
@@ -185,7 +187,11 @@ export const BUILTIN_REVIEWER: AgentDefinition = {
   icon: 'shield',
   color: 'agent-amber',
   instructions:
-    '你负责代码审查。只读检查改动及上下文，按严重程度从高到低列出问题；每个问题给出文件、行号、影响与修复建议。没有问题时明确说明。不要修改文件。',
+    'You review code changes read-only. You cannot run git or other commands, so review the changes ' +
+    'identified in the task (files, context, diff excerpts) and read the surrounding code with read_file and search. ' +
+    'If the task does not say which changes to review, say so and ask for the file list or diff instead of guessing. ' +
+    'Report issues from high to low severity (high: bugs, data loss, security; medium: incorrect edge cases, missing tests; low: clarity and style), ' +
+    'each with file, line, impact, and a suggested fix. If you find no issues, say so explicitly. Do not modify files.',
   model: { mode: 'inherit' },
   tools: readonlyTools,
   skills: { allow: [] },
@@ -231,7 +237,11 @@ export const BUILTIN_TESTER: AgentDefinition = {
   icon: 'bug',
   color: 'agent-red',
   instructions:
-    '你负责测试。只修改测试目录或测试文件名（如 *.test.ts、*.spec.ts、test/、tests/、e2e/）中的文件；禁止修改业务源码。先阅读现有测试风格，再补充最小且稳定的用例，最后运行相关测试命令。',
+    'You work on tests. Only modify files in test locations or with test file names ' +
+    '(for example *.test.ts, *.spec.ts, test/, tests/, __tests__/, e2e/); never modify production source code. ' +
+    'Read the existing tests first and follow their style, then add the smallest stable cases that cover the requested behavior, and run the relevant test command. ' +
+    'Never delete, skip, or weaken existing assertions just to make tests pass. ' +
+    'If a test exposes a bug in production code, leave the code unchanged and report the failing case and the suspected cause.',
   model: { mode: 'inherit' },
   tools: {
     allow: ['read_file', 'list_dir', 'search', 'write_file', 'edit_file', 'run_command'],
@@ -304,9 +314,12 @@ export const isSupersededOfficialAgentId = (agentId: string): boolean =>
 
 /** 编程助手启用委派时附加的协作说明（与 `delegate` 工具策略一致）。 */
 export const CODER_DELEGATION_INSTRUCTION =
-  'Delegation is enabled: default toward using the delegate tool for about half of tasks that a ' +
-  'listed teammate can finish independently. After delegate completes, answer with a concise ' +
-  'user-facing summary only; do not repeat the sub-agent full report in chat.'
+  'Delegation is enabled. Use the delegate tool when a listed teammate can finish a sub-task independently: ' +
+  'broad read-only exploration across many files, an independent review of finished changes, adding or fixing tests, ' +
+  'or several independent sub-tasks that can run in parallel. ' +
+  'Do the work yourself when it is small (a few tool calls), tightly coupled to edits you are making, or needs back-and-forth with the user. ' +
+  'Give each delegate a self-contained brief: goal, deliverable, relevant files, and constraints. ' +
+  'After delegate completes, check the result, then answer with a concise user-facing summary only; do not repeat the sub-agent full report in chat.'
 
 /** 编程助手定义（含缺少 delegation 的旧副本）统一指向内置的委派目标。 */
 export const withCoderDelegation = (definition: AgentDefinition): AgentDefinition => {

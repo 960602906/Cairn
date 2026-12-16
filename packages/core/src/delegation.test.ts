@@ -669,6 +669,21 @@ describe('briefPrompt', () => {
     expect(prompt).toContain('- a.ts')
     expect(prompt).toContain('- no writes')
   })
+
+  it('includes outputSchema when present', () => {
+    const schema = { type: 'object', properties: { ok: { type: 'boolean' } } }
+    const prompt = briefPrompt(
+      delegate({
+        brief: {
+          goal: 'Goal',
+          deliverable: 'Deliverable',
+          outputSchema: schema,
+        },
+      }),
+    )
+    expect(prompt).toContain('## Output schema')
+    expect(prompt).toContain(JSON.stringify(schema))
+  })
 })
 
 describe('DELEGATE_RESULT_INSTRUCTION', () => {

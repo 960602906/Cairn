@@ -197,7 +197,8 @@ export function registerTeamTools(ctx: TeamToolsContext): void {
                     task: `Round ${round} review: ${input.goal}`.slice(0, DELEGATE_TASK_MAX_CHARS),
                     brief: {
                       goal: `Review whether the maker result satisfies this goal:\n${input.goal}`,
-                      deliverable: 'Return the verdict object described in the system prompt.',
+                      deliverable:
+                        'A verdict in "output" that matches the output schema below: "pass" only if the result fully satisfies the goal, otherwise "revise" with concrete feedback.',
                       outputSchema: { ...REVIEW_VERDICT_SCHEMA },
                       ...(briefContext === undefined ? {} : { context: briefContext }),
                       ...(input.files === undefined ? {} : { files: [...input.files] }),

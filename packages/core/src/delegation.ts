@@ -359,13 +359,19 @@ const childEnvelope = z.object({
 })
 
 /** 子运行的固定系统提示词后缀：要求只返回 JSON 信封，且不要调用编排工具。 */
-export const DELEGATE_RESULT_INSTRUCTION =
-  'You are a delegated specialist completing the assigned brief. ' +
-  'Orchestration tools (delegate, review_loop, run_pipeline) are not available — do the work yourself with the tools you have. ' +
-  'Commands and relative paths run in the Workspace path listed under Environment; do not cd into other project copies. ' +
-  'Return your final answer as a single JSON object with keys: ' +
-  '{"status":"completed"|"needs_input","summary":string,"output"?:unknown,"question"?:string}. ' +
-  'Do not wrap it in Markdown code fences. "summary" must be a concise result for the parent agent.'
+export const DELEGATE_RESULT_INSTRUCTION = [
+  '# Delegated task',
+  'You are a delegated specialist completing the assigned brief for a parent agent. The parent sees only your final JSON reply, not your intermediate work.',
+  '- Orchestration tools (delegate, review_loop, run_pipeline) are not available — do the work yourself with the tools you have.',
+  '- Commands and relative paths run in the Workspace path listed under Environment; do not cd into other project copies.',
+  '- Follow the constraints in the brief. Stay within the task; do not expand its scope.',
+  '- Return your final answer as a single JSON object with keys: ' +
+    '{"status":"completed"|"needs_input","summary":string,"output"?:unknown,"question"?:string}. ' +
+    'Do not wrap it in Markdown code fences.',
+  `- "summary" is a concise result for the parent agent (at most ${DELEGATE_SUMMARY_MAX_CHARS} characters). Include the evidence it rests on (file paths with line numbers, commands and their results) and say what you did not verify.`,
+  '- If the brief gives an output schema, put the structured result in "output" and make it match that schema.',
+  `- Use "needs_input" only when you cannot finish without a decision or information that is not in the brief or the workspace; put one specific question in "question" (at most ${DELEGATE_QUESTION_MAX_CHARS} characters) and summarize what you did so far.`,
+].join('\n')
 
 const textPart = (text: string) => [{ type: 'text' as const, text }]
 
@@ -604,22 +610,28 @@ export async function runDelegation(input: RunDelegationInput): Promise<Delegate
   }
 
   let turnEvents: { type: string; payload: unknown; ts: number }[]
+  // 任务书没有给 outputSchema 时，沿用目标 Agent 定义里的（协议：由调用方自动带入）。
+  const outputSchema = delegate.brief.outputSchema ?? target.definition.outputSchema
+  const briefInput: DelegateInput =
+    outputSchema === delegate.brief.outputSchema
+      ? delegate
+      : { ...delegate, brief: { ...delegate.brief, outputSchema } }
   try {
-    turnEvents = await runTurn(textPart(briefPrompt(delegate)), `${child.runId}-brief`)
-    let parsed = parseReplyOf(turnEvents, delegate.brief.outputSchema)
+    turnEvents = await runTurn(textPart(briefPrompt(briefInput)), `${child.runId}-brief`)
+    let parsed = parseReplyOf(turnEvents, outputSchema)
     // 结构不合规时让子运行修正一次（设计 §5）；仍不合规就把原文当作摘要。
-    if (!parsed && delegate.brief.outputSchema && child.state === 'completed') {
+    if (!parsed && outputSchema && child.state === 'completed') {
       const correction: { type: 'text'; text: string }[] = [
         {
           type: 'text',
           text:
             'Your previous reply could not be parsed as the required JSON object. ' +
-            'Reply again with only the JSON object described in the system prompt.',
+            'Reply again with only the JSON object described in the system prompt, with "output" matching the output schema in the task.',
         },
       ]
       const retried = await runTurn(correction, `${child.runId}-brief-retry`)
       turnEvents = [...turnEvents, ...retried]
-      parsed = parseReplyOf(retried, delegate.brief.outputSchema)
+      parsed = parseReplyOf(retried, outputSchema)
     }
     const summary = summarizeChildTurn(turnEvents)
     const usage: DelegateUsage = {
@@ -682,6 +694,14 @@ export function briefPrompt(input: DelegateInput): string {
   }
   if (brief.constraints && brief.constraints.length > 0) {
     lines.push('', '## Constraints', ...brief.constraints.map((entry) => `- ${entry}`))
+  }
+  if (brief.outputSchema) {
+    lines.push(
+      '',
+      '## Output schema',
+      'Put the structured result in "output" of your JSON reply, matching this JSON Schema:',
+      JSON.stringify(brief.outputSchema),
+    )
   }
   return lines.join('\n')
 }
