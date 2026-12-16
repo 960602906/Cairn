@@ -733,6 +733,7 @@
   "goal.panel.empty": "还没有目标。",
   "goal.panel.history": "历史目标",
   "goal.panel.resumeBlocked": "本轮结束后才能继续。",
+  "goal.panel.judgeErrorHint": "可在「通用设置 → 目标判定模型」中单独指定结构化输出更稳定的模型。",
   "goal.panel.endedSummary": "{{turns}} 轮 · 活动 {{duration}}",
   "goal.detail.turns": "已用完轮次预算。",
   "goal.detail.duration": "已用完活动时长预算。",

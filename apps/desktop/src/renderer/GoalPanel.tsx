@@ -389,6 +389,11 @@ function OpenGoal({
         {detail !== undefined && (
           <p className="mt-1.5 whitespace-pre-wrap break-words text-note text-muted">{detail}</p>
         )}
+        {paused && goal.pauseReason === 'judge_error' && (
+          <p className="mt-1 whitespace-pre-wrap break-words text-caption text-muted">
+            {t('goal.panel.judgeErrorHint')}
+          </p>
+        )}
         <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
           {editing ? (
             <>

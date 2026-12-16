@@ -14,10 +14,13 @@
 import {
   buildGoalEvidence,
   buildGoalContinuation,
+  buildGoalJudgeRetryPrompt,
+  evaluateGoalOutput,
   GOAL_EVALUATOR_SYSTEM_PROMPT,
   GOAL_EVIDENCE_MAX_CHARS,
-  parseGoalEvaluation,
+  GOAL_VERDICT_TOOL,
   type CredentialProvider,
+  type GoalEvaluationOutcome,
   type GoalEvidenceResult,
   type GoalView,
   type ResolvedModel,
@@ -33,7 +36,7 @@ import type {
   TokenUsage,
   UnsequencedEvent,
 } from '@cairn/protocol'
-import type { CompleteResult } from '@cairn/runtime-pi'
+import type { CompleteMessage, CompleteResult } from '@cairn/runtime-pi'
 import type { Storage } from '@cairn/storage'
 import { defaultComplete, resolveAuxiliaryModel, type CompleteFn } from './auxiliary-model.js'
 import type { SessionEventService } from './event-service.js'
@@ -259,7 +262,7 @@ export function createGoalService(options: GoalServiceOptions): GoalService {
   /** 一次补全：每次 60 秒超时，总预算 120 秒；`stop()` 会中止。 */
   async function attempt(
     resolved: ResolvedModel,
-    text: string,
+    messages: readonly CompleteMessage[],
     deadline: number,
   ): Promise<CompleteResult | 'timeout'> {
     const remaining = Math.min(attemptTimeoutMs, deadline - now())
@@ -276,7 +279,9 @@ export function createGoalService(options: GoalServiceOptions): GoalService {
       return await complete({
         model: resolved,
         systemPrompt: GOAL_EVALUATOR_SYSTEM_PROMPT,
-        messages: [{ role: 'user', content: text }],
+        messages,
+        tools: [GOAL_VERDICT_TOOL],
+        toolChoice: 'auto',
         maxOutputTokens: JUDGE_MAX_OUTPUT_TOKENS,
         signal: controller.signal,
         retry: { maxRetries: 0, baseDelayMs: 0, maxDelayMs: 0 },
@@ -302,24 +307,59 @@ export function createGoalService(options: GoalServiceOptions): GoalService {
       return { kind: 'error', detail: 'model_unavailable' }
     }
     const deadline = now() + totalTimeoutMs
+    const messages: CompleteMessage[] = [{ role: 'user', content: prepared.evidence.text }]
+    let lastFailure: Extract<GoalEvaluationOutcome, { ok: false }> | undefined
+    let lastOutput = ''
+
     for (let round = 0; round < 2; round += 1) {
-      const text =
-        round === 0
-          ? prepared.evidence.text
-          : `${prepared.evidence.text}\n\nReturn only the JSON object, with no prose or code fences.`
-      const result = await attempt(resolved, text, deadline)
+      const result = await attempt(resolved, messages, deadline)
       if (result === 'timeout') return { kind: 'error', detail: 'timeout' }
       if (!result.ok) return { kind: 'error', detail: result.error.code }
       publishUsage(sessionId, prepared, model, result.usage)
-      const parsed = parseGoalEvaluation(result.text, prepared.evidence.refs)
-      if (parsed !== undefined) {
+
+      const toolCallInput = result.toolCalls?.find(
+        (call) => call.name === GOAL_VERDICT_TOOL.name,
+      )?.input
+      const evaluated = evaluateGoalOutput(
+        { toolCallInput, text: result.text },
+        prepared.evidence.refs,
+      )
+      if (evaluated.ok) {
         return {
           kind: 'verdict',
-          verdict: parsed.verdict,
-          reason: parsed.reason,
-          evidence: parsed.evidence,
+          verdict: evaluated.result.verdict,
+          reason: evaluated.result.reason,
+          evidence: evaluated.result.evidence,
         }
       }
+
+      lastFailure = evaluated
+      lastOutput = toolCallInput !== undefined ? JSON.stringify(toolCallInput) : result.text
+      if (round === 0) {
+        messages.push(
+          { role: 'assistant', content: lastOutput.trim() || '(empty output)' },
+          { role: 'user', content: buildGoalJudgeRetryPrompt(evaluated, prepared.evidence.refs) },
+        )
+      }
+    }
+
+    if (lastFailure?.error === 'met_without_evidence') {
+      // 判定器认为已完成但缺少有效非 judge 证据：降级为 not_met 要求补跑可验证结果，不直接暂停。
+      return {
+        kind: 'verdict',
+        verdict: 'not_met',
+        reason: '目标判定缺少可验证的完成证据，请运行测试或命令并提供可验证结果。',
+        evidence: [],
+      }
+    }
+
+    if (lastFailure !== undefined) {
+      const preview = lastOutput.replace(/\s+/g, ' ').slice(0, 300)
+      fail(
+        new Error(
+          `Goal judge invalid_output (${lastFailure.error}): ${lastFailure.detail} [output=${preview}]`,
+        ),
+      )
     }
     return { kind: 'error', detail: 'invalid_output' }
   }
@@ -444,6 +484,27 @@ export function createGoalService(options: GoalServiceOptions): GoalService {
     }
     if (prepared === undefined) return
     const current = prepared
+    if (
+      current.evidence.continued &&
+      !current.evidence.progress &&
+      stateOf(sessionId).stalledTurns + 1 >= STALLED_TURN_LIMIT
+    ) {
+      // 已连续多轮无进展，直接触发 stalled 暂停，不再浪费一次判定模型调用。
+      await sessions.withGoalLock(sessionId, () => {
+        if (!stillCurrent(sessionId, current)) return
+        const goal = sessions.goalView(sessionId)
+        if (goal === undefined) return
+        stateOf(sessionId).stalledTurns = 0
+        events.publish([
+          {
+            ...header(sessionId),
+            type: 'goal.paused',
+            payload: { goalId: goal.goalId, reason: 'stalled', detail: 'no_verifiable_progress' },
+          },
+        ])
+      })
+      return
+    }
     if (current.model === undefined) {
       await sessions.withGoalLock(sessionId, () => {
         if (!stillCurrent(sessionId, current)) return

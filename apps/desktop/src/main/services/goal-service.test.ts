@@ -351,6 +351,76 @@ describe('createGoalService', () => {
     await vi.waitFor(() => expect(h.goal()?.status).toBe('paused'))
     expect(h.goal()).toMatchObject({ pauseReason: 'judge_error', pauseDetail: 'invalid_output' })
     expect(calls).toBe(2)
+    expect(h.onError).toHaveBeenCalledTimes(1)
+  })
+
+  it('accepts structured tool call verdicts from the judge', async () => {
+    const h = setup({
+      complete: async (request) => {
+        expect(request.tools?.map((t) => t.name)).toContain('submit_goal_verdict')
+        return {
+          ok: true,
+          text: '',
+          toolCalls: [
+            {
+              name: 'submit_goal_verdict',
+              input: {
+                verdict: 'met',
+                reason: '已完成全部修改并验证',
+                evidence: [{ kind: 'turn', ref: 'turn:t1' }],
+              },
+            },
+          ],
+          usage: { inputTokens: 1, outputTokens: 1 },
+        }
+      },
+    })
+    await h.goals.start()
+    h.createGoal()
+    h.userTurn('t1', 'm1')
+    h.finish('t1')
+    await vi.waitFor(() => expect(h.goal()?.status).toBe('ended'))
+    expect(h.goal()).toMatchObject({ endReason: 'met' })
+  })
+
+  it('degrades met_without_evidence to not_met instead of pausing', async () => {
+    let calls = 0
+    const h = setup({
+      complete: async (request) => {
+        calls += 1
+        if (calls === 2) {
+          expect(
+            request.messages.some(
+              (m) =>
+                (m.role === 'user' && m.content.includes('met_without_evidence')) ||
+                m.content.includes('non-judge'),
+            ),
+          ).toBe(true)
+        }
+        return {
+          ok: true,
+          text: '',
+          toolCalls: [
+            {
+              name: 'submit_goal_verdict',
+              input: {
+                verdict: 'met',
+                reason: '看起来完成了',
+                evidence: [],
+              },
+            },
+          ],
+          usage: { inputTokens: 1, outputTokens: 1 },
+        }
+      },
+    })
+    await h.goals.start()
+    h.createGoal()
+    h.userTurn('t1', 'm1')
+    h.finish('t1')
+    await vi.waitFor(() => expect(h.prompts).toHaveLength(1))
+    expect(h.goal()?.status).toBe('active')
+    expect(calls).toBe(2)
   })
 
   it('pauses as judge_error when the judge call times out', async () => {
