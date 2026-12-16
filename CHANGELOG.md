@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-16
+
 ### Added
 
 - 定时任务新增「在独立 Worktree 中运行」开关：开启后每次触发自动在隔离的 Git worktree 中创建会话并执行，避免与主工作区改动冲突。
@@ -1288,7 +1290,8 @@ Beta 版本。Windows x64、macOS arm64/x64 与 Linux x64 的发布产物需通�
 - 单实例锁在打开数据库之前获取，避免两个实例同时写入。
 - 诊断包导出前统一脱敏用户目录、API Key 与令牌。
 
-[Unreleased]: https://github.com/960602906/Cairn/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/960602906/Cairn/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/960602906/Cairn/releases/tag/v0.2.3
 [0.2.2]: https://github.com/960602906/Cairn/releases/tag/v0.2.2
 [0.2.1]: https://github.com/960602906/Cairn/releases/tag/v0.2.1
 [0.2.0]: https://github.com/960602906/Cairn/releases/tag/v0.2.0
