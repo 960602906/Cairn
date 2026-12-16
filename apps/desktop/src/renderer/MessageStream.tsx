@@ -7,6 +7,7 @@
 import {
   Fragment,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -32,15 +33,16 @@ import {
   showMainSessionStreamChrome,
 } from './message-stream/delegation-stream.js'
 import { RunningIndicator } from './RunningIndicator.js'
-import { outcomePresentation, runningActivityKey, TONE_SOFT } from './status-presentation.js'
+import { outcomePresentation, runningActivityKey } from './status-presentation.js'
 import type { StructuredPayload } from './StructuredReviewResult.js'
 import { useSessionStore } from './store-context.js'
-import { Button } from './ui/index.js'
+import { cn } from './ui/index.js'
 import { localized } from './agents/model.js'
 import { AgentSwitchDivider, TeamSwitchDivider } from './message-stream/AssistantMessageItem.js'
 import { GoalEndedCard } from './message-stream/GoalCards.js'
 import { useStableCallback } from './message-stream/hooks.js'
 import { StreamTail } from './message-stream/StreamTail.js'
+import { TurnOutcome } from './message-stream/TurnOutcome.js'
 import { useStreamData } from './message-stream/use-stream-data.js'
 import {
   afterLast,
@@ -71,6 +73,7 @@ import {
   findTurnStartElement,
   estimateUnitHeight,
   groupItemsByTurn,
+  logStreamMode,
   mergeIndexes,
   shouldVirtualizeItems,
   shouldVirtualizeMessages,
@@ -349,6 +352,12 @@ export function MessageStream({
     [itemUnits],
   )
   const unitsByTurn = useMemo(() => turnUnitIndexes(units), [units])
+
+  // 开发期渲染路径日志（测试态关闭）。
+  useEffect(
+    () => logStreamMode(virtualized, groupedItems.length),
+    [virtualized, groupedItems.length],
+  )
   /** 查找命中的轮次需要整轮渲染并挂载折叠活动组，才能在 DOM 里按序号取到对应的高亮位置。 */
   const [forcedTurn, setForcedTurn] = useState<string>()
   const dataIndexedFind = viewMessages !== undefined && shouldVirtualizeMessages(viewMessages)
@@ -368,7 +377,7 @@ export function MessageStream({
     getItemKey: (index) => units[index]!.key,
     overscan: UNIT_OVERSCAN,
     rangeExtractor,
-    gap: 28,
+    gap: 14,
     enabled: virtualized,
   })
   const indexByTurn = useMemo(() => turnIndex(units), [units])
@@ -729,7 +738,14 @@ export function MessageStream({
                     transform: `translateY(${row.start}px)`,
                   }}
                 >
-                  <div className="flex flex-col gap-7">{renderUnit(unit)}</div>
+                  <div
+                    className={cn(
+                      'flex flex-col gap-3.5',
+                      unit.kind === 'items' && unit.turnStart && row.index > 0 && 'pt-3.5',
+                    )}
+                  >
+                    {renderUnit(unit)}
+                  </div>
                 </li>
               )
             })
@@ -751,7 +767,7 @@ export function MessageStream({
                 aria-posinset={index + 1}
                 className="scroll-mt-4"
               >
-                <div className="flex flex-col gap-7">{renderUnit(unit)}</div>
+                <div className="flex flex-col gap-3.5">{renderUnit(unit)}</div>
               </li>
             )
           })}
@@ -762,7 +778,7 @@ export function MessageStream({
               aria-posinset={plainCount}
               className="scroll-mt-4"
             >
-              {tailContent}
+              <div className="flex flex-col gap-3.5">{tailContent}</div>
             </li>
           )}
         </ol>
@@ -771,26 +787,13 @@ export function MessageStream({
         <RunningIndicator text={t(runningKey)} />
       )}
       {outcome && outcomeStyle && (
-        <div
-          className={`flex items-center gap-3 rounded-card px-3.5 py-2.5 text-ui ${TONE_SOFT[outcomeStyle.tone]}`}
-        >
-          <span role="img" aria-label={t(outcomeStyle.iconLabelKey)} className="shrink-0">
-            <outcomeStyle.Icon aria-hidden className="size-4" />
-          </span>
-          <p className="min-w-0 flex-1">{outcome}</p>
-          {canContinue && (
-            <Button
-              size="sm"
-              onClick={() => {
-                const prompt = t('turn.continue.prompt')
-                if (onContinue) onContinue(prompt)
-                else void sendPrompt(prompt)
-              }}
-            >
-              {t('turn.continue')}
-            </Button>
-          )}
-        </div>
+        <TurnOutcome
+          outcome={outcome}
+          presentation={outcomeStyle}
+          canContinue={canContinue}
+          onContinue={onContinue}
+          sendPrompt={sendPrompt}
+        />
       )}
     </>
   )

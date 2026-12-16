@@ -31,15 +31,6 @@ import { cn } from './ui/index.js'
 /** 长会话导航条最多挂载的刻度数；其余轮次仍可点击/悬停/键盘定位，但不再逐个渲染 DOM。 */
 export const MAX_RAIL_TICKS = 300
 
-/** 跳到某一轮的用户消息（消息流中带 `data-turn` 的列表项）；优先限定在对话滚动容器内。 */
-function scrollToTurn(turnId: string, container?: HTMLElement | null) {
-  const root: ParentNode = container ?? document
-  const target = [...root.querySelectorAll<HTMLElement>('[data-turn]')].find(
-    (el) => el.dataset['turn'] === turnId,
-  )
-  target?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
-}
-
 /** 根据对话滚动容器当前的视口位置，计算正在阅读的轮次。 */
 export function activeRailTurnId(
   container: HTMLElement,
@@ -227,9 +218,8 @@ export function TurnRail({
     const turnId = turnIds[clamped]
     if (turnId === undefined) return
     setCurrentTurnId(turnId)
-    const handle = turnScroll?.current
-    if (handle !== undefined && handle !== null) handle.scrollToTurn(turnId)
-    else scrollToTurn(turnId, scroller?.current)
+    // 只有这一条跳转路径：长会话里目标轮次可能还没渲染，必须由消息流的句柄处理。
+    turnScroll?.current?.scrollToTurn(turnId)
   }
 
   useLayoutEffect(() => {

@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next'
 import { lastSegment } from './paths.js'
 import { projectDisplayName } from './project-name.js'
 import { useSessionStore } from './store-context.js'
-import { cn, Dialog, DialogContent, DialogTitle } from './ui/index.js'
+import { cn, Dialog, DialogContent, DialogTitle, scrollIntoViewIfNeeded } from './ui/index.js'
 
 /** 最多列出的会话数。 */
 export const SEARCH_LIMIT = 50
@@ -182,9 +182,7 @@ export function SessionSearch({
   const listRef = useRef<HTMLUListElement>(null)
   // 键盘上下选择时让当前结果保持在可视范围内；测试环境没有 scrollIntoView 时跳过。
   useEffect(() => {
-    listRef.current
-      ?.querySelector<HTMLElement>('[aria-selected="true"]')
-      ?.scrollIntoView?.({ block: 'nearest' })
+    scrollIntoViewIfNeeded(listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]'))
   }, [active, results])
 
   const optionId = (index: number) => `${listId}-${index}`

@@ -560,12 +560,12 @@ export function ToolStep({
           />
         </div>
         {tool?.error && (
-          <div role="note" className="ml-[25px] text-note text-danger">
+          <div role="note" className="ml-step-indent text-note text-danger">
             {translateError(i18n, tool.error)}
           </div>
         )}
         {tail && (
-          <div className="mt-1 ml-[25px] rounded-item bg-sunk px-3 py-2 font-mono text-note text-fg2">
+          <div className="mt-1 ml-step-indent rounded-item bg-sunk px-3 py-2 font-mono text-note text-fg2">
             {tail.omitted > 0 && (
               <div className="text-faint">{t('tool.earlierLines', { count: tail.omitted })}</div>
             )}
@@ -573,13 +573,13 @@ export function ToolStep({
           </div>
         )}
         {open && terminal && (
-          <div className="mt-1 mb-2 ml-[25px] flex flex-col gap-1 text-note">
+          <div className="mt-1 mb-2 ml-step-indent flex flex-col gap-1 text-note">
             <TerminalCard {...terminal} />
             {tool?.truncated && <div className="text-muted">{t('tool.truncated')}</div>}
           </div>
         )}
         {open && file && (
-          <div className="mt-1 mb-2 ml-[25px] flex flex-col gap-1 text-note">
+          <div className="mt-1 mb-2 ml-step-indent flex flex-col gap-1 text-note">
             <CodeCard
               className="my-0"
               code={file.code}
@@ -596,7 +596,7 @@ export function ToolStep({
           </div>
         )}
         {open && !terminal && !file && (
-          <div className="mt-1 mb-2 ml-[25px] flex flex-col gap-2 text-note">
+          <div className="mt-1 mb-2 ml-step-indent flex flex-col gap-2 text-note">
             <div>
               <div className="mb-1 text-muted">{t('tool.input')}</div>
               <pre className="max-h-48 overflow-auto rounded-item bg-sunk px-3 py-2 font-mono text-code whitespace-pre-wrap break-all text-fg2">

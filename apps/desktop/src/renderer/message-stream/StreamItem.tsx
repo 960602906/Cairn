@@ -7,7 +7,6 @@
 import { memo, useMemo, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  planProgressSteps,
   rootRun,
   type MessageView,
   type PipelineView,
@@ -20,9 +19,6 @@ import {
 import { translateError, type I18nInstance, type TFunction } from '@cairn/i18n'
 import type { AgentSummary, ErrorInfo } from '@cairn/protocol'
 import { RestoreMarks } from '../Checkpoints.js'
-import { PipelineCard } from '../PipelineCard.js'
-import { PlanSummaryCard } from '../PlanCard.js'
-import { ReviewLoopCard } from '../ReviewLoopCard.js'
 import { useTicker } from '../hooks/use-ticker.js'
 import type { StructuredPayload } from '../StructuredReviewResult.js'
 import { useSessionStore } from '../store-context.js'
@@ -42,6 +38,7 @@ import {
   type TurnActivityStep,
   type TurnFooter,
 } from './model.js'
+import { TurnCards } from './TurnCards.js'
 import { UserMessage } from './UserMessageItem.js'
 
 const EMPTY_AGENTS: readonly AgentSummary[] = []
@@ -149,30 +146,15 @@ export function Message({
             <RestoreMarks view={view} restores={restores} />
           </div>
         )}
-        {plans.map((plan) => (
-          <PlanSummaryCard
-            key={plan.planId}
-            plan={plan}
-            progressSteps={planProgressSteps(view, plan)}
-            onOpen={onOpenPlan}
-          />
-        ))}
-        {reviewLoops.map((loop) => (
-          <ReviewLoopCard
-            key={loop.reviewId}
-            loop={loop}
-            onOpenDetail={onOpenStructuredDetail}
-            onOpenRun={onOpenRun}
-          />
-        ))}
-        {pipelines.map((pipeline) => (
-          <PipelineCard
-            key={pipeline.pipelineId}
-            pipeline={pipeline}
-            onOpenDetail={onOpenStructuredDetail}
-            onOpenRun={onOpenRun}
-          />
-        ))}
+        <TurnCards
+          view={view}
+          plans={plans}
+          loops={reviewLoops}
+          pipelines={pipelines}
+          onOpenPlan={onOpenPlan}
+          onOpenStructuredDetail={onOpenStructuredDetail}
+          onOpenRun={onOpenRun}
+        />
       </div>
     )
   }

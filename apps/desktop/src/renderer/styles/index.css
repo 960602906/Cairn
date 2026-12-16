@@ -121,7 +121,8 @@
   --shadow-mark: inset 2px 0 0 var(--accent);
 
   /* 圆角（§5）：2→16 的克制阶梯；语义别名沿用叠层方案：
-   * 按钮 8、卡片 10、纸面与输入框 12、对话框 14、大面板 16。 */
+   * 按钮 8、卡片 10、纸面与输入框 12、对话框 14、大面板 16。
+   * 只留实际用到的语义名，新增前先确认 §5 的用途表里确实需要一档新值。 */
   --radius-micro: 2px;
   --radius-xs: 4px;
   --radius-sm: 6px;
@@ -131,7 +132,6 @@
   --radius-dialog: 14px;
   --radius-input: 12px;
   --radius-paper: 12px;
-  --radius-sheet: 12px;
   --radius-lg: 16px;
 
   /* 字体（§4） */
@@ -325,6 +325,12 @@
   &::-webkit-scrollbar {
     display: none;
   }
+}
+
+/* 工具步骤正文的缩进（§6）：与 Timeline 行「18px 图标 + 7px 间隙」的栅格同源。
+ * 名字必须与用到的工具类一致，否则 Tailwind 只生成 .step-indent 而类名不生效。 */
+@utility ml-step-indent {
+  margin-left: 25px;
 }
 
 /* 0.5px 发丝描边（§5）：组件里写 border-hairline / border-t-hairline，

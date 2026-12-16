@@ -27,6 +27,7 @@ import {
   IconButton,
   Spinner,
   Switch,
+  scrollIntoViewIfNeeded,
 } from '../ui/index.js'
 import { SettingsCard, SettingsEmpty } from './Field.js'
 import { ListFilter } from './ListFilter.js'
@@ -394,9 +395,7 @@ export function SkillsSettings({
     setFilesOpen(true)
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        filesRef.current
-          ?.querySelector<HTMLElement>('[data-script-file]')
-          ?.scrollIntoView?.({ block: 'nearest' })
+        scrollIntoViewIfNeeded(filesRef.current?.querySelector<HTMLElement>('[data-script-file]'))
       })
     })
   }

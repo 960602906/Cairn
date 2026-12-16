@@ -22,7 +22,7 @@ import type { MentionAgent } from './composer-shared.js'
 import { activeMention, mentionText } from './composer-tokens.js'
 import { FileTypeIcon, FolderTypeIcon } from './file-icons.js'
 import { useSessionStore } from './store-context.js'
-import { cn } from './ui/index.js'
+import { cn, scrollIntoViewIfNeeded } from './ui/index.js'
 
 /** 在哪里搜：会话的工作区，或者（还没有会话时）项目目录。 */
 export type MentionScope = { readonly sessionId: string } | { readonly projectId: string }
@@ -135,9 +135,7 @@ export function useMentionMenu({
 
   // 键盘上下选择时让当前候选保持在可视范围内；测试环境没有 scrollIntoView 时跳过。
   useEffect(() => {
-    listRef.current
-      ?.querySelector<HTMLElement>('[aria-selected="true"]')
-      ?.scrollIntoView?.({ block: 'nearest' })
+    scrollIntoViewIfNeeded(listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]'))
   }, [open, active, key, options.length])
 
   const query = mention?.query

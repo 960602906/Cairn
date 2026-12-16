@@ -15,12 +15,24 @@ export const CollapsibleTrigger = CollapsiblePrimitive.Trigger
 
 export function CollapsibleContent({
   className,
+  keepMounted = false,
+  open = false,
   ...props
-}: ComponentProps<typeof CollapsiblePrimitive.Content>) {
+}: ComponentProps<typeof CollapsiblePrimitive.Content> & {
+  /**
+   * 收起后仍把内容留在 DOM 里（对话内查找要能命中），用 `aria-hidden` + `hidden` 藏住；
+   * 需要同时传 `open` 说明当前展开状态。
+   */
+  readonly keepMounted?: boolean
+  /** 当前是否展开；只有 `keepMounted` 时需要。 */
+  readonly open?: boolean
+}) {
   return (
     <CollapsiblePrimitive.Content
+      {...(keepMounted ? { forceMount: true, 'aria-hidden': !open } : {})}
       className={cn(
         'overflow-hidden data-[state=closed]:invisible data-[state=closed]:h-0 data-[state=open]:animate-collapsible-down',
+        keepMounted && !open && 'hidden',
         className,
       )}
       data-collapsible-content=""

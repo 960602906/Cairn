@@ -39,6 +39,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   Spinner,
+  scrollIntoViewIfNeeded,
 } from './ui/index.js'
 
 export interface SessionGroup {
@@ -168,8 +169,7 @@ export function SessionItem({
   // 选中可能来自搜索或快捷键，把会话行带进侧栏可见区域。
   useEffect(() => {
     if (!active) return
-    const node = rowRef.current
-    if (typeof node?.scrollIntoView === 'function') node.scrollIntoView({ block: 'nearest' })
+    scrollIntoViewIfNeeded(rowRef.current)
   }, [active])
   const restoreRowFocus = useRef(false)
   const renamingFromMenu = useRef(false)

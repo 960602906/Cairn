@@ -10,7 +10,6 @@ import {
   type PlanView,
   type RestoreView,
   type ReviewLoopView,
-  planProgressSteps,
   type SessionView,
 } from '@cairn/core'
 import type { AgentSummary, ContentPart } from '@cairn/protocol'
@@ -18,9 +17,6 @@ import { AgentAvatar } from '../agents/AgentAvatar.js'
 import { RestoreMarks, UndoTurnButton } from '../Checkpoints.js'
 import { TurnChanges } from '../FileChanges.js'
 import { Markdown } from '../Markdown.js'
-import { PipelineCard } from '../PipelineCard.js'
-import { PlanSummaryCard } from '../PlanCard.js'
-import { ReviewLoopCard } from '../ReviewLoopCard.js'
 import { useSessionStore } from '../store-context.js'
 import {
   bindOpenDetail,
@@ -59,6 +55,7 @@ import {
   type TurnFooter,
 } from './model.js'
 import { Reasoning } from './thinking-region.js'
+import { TurnCards } from './TurnCards.js'
 import { RegenerateButton } from './UserMessageItem.js'
 
 export { Reasoning, ThinkingBody } from './thinking-region.js'
@@ -310,7 +307,7 @@ export const TurnActivityGroup = memo(function TurnActivityGroup({
         />
       )}
       {thinkingPlaceholder && (liveReasoning === undefined || liveReasoning.trim() === '') && (
-        <p className="ml-[25px] flex items-center gap-1.5 text-note text-muted">
+        <p className="ml-step-indent flex items-center gap-1.5 text-note text-muted">
           <Shimmer>{t('run.thinking')}</Shimmer>
         </p>
       )}
@@ -350,15 +347,11 @@ export const TurnActivityGroup = memo(function TurnActivityGroup({
               shimmer={headline.tone === 'running'}
             />
           </CollapsibleTrigger>
-          {mountCollapsed ? (
-            <CollapsibleContent forceMount aria-hidden={!open} className={cn(!open && 'hidden')}>
+          <CollapsibleContent keepMounted={mountCollapsed} open={open}>
+            {(mountCollapsed || shouldRenderBody) && (
               <div className="flex flex-col pt-0.5 pb-1">{renderBody()}</div>
-            </CollapsibleContent>
-          ) : (
-            <CollapsibleContent>
-              {shouldRenderBody && <div className="flex flex-col pt-0.5 pb-1">{renderBody()}</div>}
-            </CollapsibleContent>
-          )}
+            )}
+          </CollapsibleContent>
         </Collapsible>
       ) : null}
     </>
@@ -437,32 +430,50 @@ export function AssistantTurnTail({
           )}
         </TurnActions>
       )}
-      {plans.map((plan) => (
-        <PlanSummaryCard
-          key={plan.planId}
-          plan={plan}
-          progressSteps={planProgressSteps(view, plan)}
-          onOpen={onOpenPlan}
-        />
-      ))}
-      {reviewLoops.map((loop) => (
-        <ReviewLoopCard
-          key={loop.reviewId}
-          loop={loop}
-          onOpenDetail={onOpenStructuredDetail}
-          onOpenRun={onOpenRun}
-        />
-      ))}
-      {pipelines.map((pipeline) => (
-        <PipelineCard
-          key={pipeline.pipelineId}
-          pipeline={pipeline}
-          onOpenDetail={onOpenStructuredDetail}
-          onOpenRun={onOpenRun}
-        />
-      ))}
+      <TurnCards
+        view={view}
+        plans={plans}
+        loops={reviewLoops}
+        pipelines={pipelines}
+        onOpenPlan={onOpenPlan}
+        onOpenStructuredDetail={onOpenStructuredDetail}
+        onOpenRun={onOpenRun}
+      />
       {restores && <RestoreMarks view={view} restores={restores} />}
     </>
+  )
+}
+
+/**
+ * 「发丝线 + 居中说明 + 发丝线」的分隔行（规范 §6）：上下文压缩、Agent 切换与团队切换共用；
+ * 传 `onClick` 时中间变成可展开的按钮。
+ */
+function Divider({
+  children,
+  onClick,
+  expanded,
+}: {
+  readonly children: ReactNode
+  readonly onClick?: (() => void) | undefined
+  readonly expanded?: boolean | undefined
+}) {
+  return (
+    <div className="flex items-center gap-3 text-note text-faint">
+      <span aria-hidden className="h-px flex-1 bg-hair" />
+      {onClick === undefined ? (
+        <span className="shrink-0">{children}</span>
+      ) : (
+        <button
+          type="button"
+          className="shrink-0 hover:text-muted"
+          aria-expanded={expanded}
+          onClick={onClick}
+        >
+          {children}
+        </button>
+      )}
+      <span aria-hidden className="h-px flex-1 bg-hair" />
+    </div>
   )
 }
 
@@ -471,21 +482,12 @@ export function CompactionMark({ summary }: { readonly summary: string }) {
   const [open, setOpen] = useState(false)
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-center gap-3 text-note text-faint">
-        <span aria-hidden className="h-px flex-1 bg-hair" />
-        <button
-          type="button"
-          className="shrink-0 hover:text-muted"
-          aria-expanded={open}
-          onClick={() => setOpen((value) => !value)}
-        >
-          {t('chat.compacted')}
-          <span className="sr-only">
-            {open ? t('chat.compacted.hide') : t('chat.compacted.show')}
-          </span>
-        </button>
-        <span aria-hidden className="h-px flex-1 bg-hair" />
-      </div>
+      <Divider onClick={() => setOpen((value) => !value)} expanded={open}>
+        {t('chat.compacted')}
+        <span className="sr-only">
+          {open ? t('chat.compacted.hide') : t('chat.compacted.show')}
+        </span>
+      </Divider>
       {open && (
         <p className="whitespace-pre-wrap rounded-card bg-sunk px-3.5 py-2.5 text-note text-muted">
           {summary}
@@ -504,15 +506,11 @@ export function AgentSwitchDivider({
 }) {
   const { t } = useTranslation('session')
   return (
-    <div className="flex items-center gap-3 text-note text-faint">
-      <span aria-hidden className="h-px flex-1 bg-hair" />
-      <span className="shrink-0">
-        {version === undefined
-          ? t('chat.agentSwitchedDraft', { name })
-          : t('chat.agentSwitched', { name, version })}
-      </span>
-      <span aria-hidden className="h-px flex-1 bg-hair" />
-    </div>
+    <Divider>
+      {version === undefined
+        ? t('chat.agentSwitchedDraft', { name })
+        : t('chat.agentSwitched', { name, version })}
+    </Divider>
   )
 }
 
@@ -524,13 +522,7 @@ export function TeamSwitchDivider({
   readonly version: number
 }) {
   const { t } = useTranslation('session')
-  return (
-    <div className="flex items-center gap-3 text-note text-faint">
-      <span aria-hidden className="h-px flex-1 bg-hair" />
-      <span className="shrink-0">{t('chat.teamSwitched', { name, version })}</span>
-      <span aria-hidden className="h-px flex-1 bg-hair" />
-    </div>
-  )
+  return <Divider>{t('chat.teamSwitched', { name, version })}</Divider>
 }
 
 export function OmissionNote() {

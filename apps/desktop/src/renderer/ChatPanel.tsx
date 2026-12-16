@@ -50,14 +50,9 @@ import { closeSessionTerminal } from './TerminalPanel.js'
 import type { SettingsSection } from './settings/SettingsPage.js'
 import { useStickToBottom } from './stick-to-bottom.js'
 import { useSessionStore } from './store-context.js'
+import { useChatShortcuts } from './hooks/use-chat-shortcuts.js'
 import { useMediaQuery } from './layout/use-media-query.js'
-import {
-  COMPOSER_FOCUS_EVENT,
-  findShortcut,
-  isFindKey,
-  isToggleWorkbenchKey,
-  toggleWorkbenchShortcut,
-} from './layout/shortcuts.js'
+import { COMPOSER_FOCUS_EVENT, findShortcut, toggleWorkbenchShortcut } from './layout/shortcuts.js'
 import { TopBar } from './layout/TopBar.js'
 import { WorkspaceGitBar } from './WorkspaceGitBar.js'
 import { ChangeCounts } from './DiffCard.js'
@@ -296,47 +291,14 @@ export function ChatPanel({
     setPanelPreference(undefined)
   }, [docked])
 
-  useEffect(() => {
-    if (!overlayOpen) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return
-      // 菜单、命令面板或其他对话框先处理 Esc；工作台自己不算阻塞。
-      if (
-        document.querySelector(
-          '[role="menu"], [role="listbox"], [role="dialog"]:not([data-side-panel-dialog]):not([aria-hidden="true"])',
-        )
-      )
-        return
-      event.preventDefault()
-      setPanelPreference(false)
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [overlayOpen])
-
-  // ⌘F 查找、⌘J 收起或展开工作台；对话框 / 菜单打开时让给它们。
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return
-      if (
-        document.querySelector(
-          '[role="menu"], [role="listbox"], [role="dialog"]:not([aria-hidden="true"])',
-        )
-      )
-        return
-      if (isFindKey(event)) {
-        event.preventDefault()
-        setFindOpen(true)
-        setFindToken((token) => token + 1)
-        return
-      }
-      if (!isToggleWorkbenchKey(event)) return
-      event.preventDefault()
-      setPanelPreference((current) => !(current ?? docked))
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [docked])
+  // ⌘F 查找、⌘J 收起或展开工作台；窄屏浮层打开时 Esc 收起它（含统一的浮层守卫）。
+  useChatShortcuts({
+    overlayOpen,
+    docked,
+    setPanelPreference,
+    setFindOpen,
+    setFindToken,
+  })
 
   useEffect(() => {
     if (!view || panel !== 'plan' || selectedPlanId === undefined) return

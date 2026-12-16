@@ -3,7 +3,6 @@
  * 进行中的思考组和流式正文（M11-02 从 `MessageStream.tsx` 拆出）。
  */
 import {
-  planProgressSteps,
   type LiveMessageView,
   type MessageView,
   type PipelineView,
@@ -15,9 +14,6 @@ import {
 import type { TFunction } from '@cairn/i18n'
 import type { I18nInstance } from '@cairn/i18n'
 import type { AgentSummary } from '@cairn/protocol'
-import { PipelineCard } from '../PipelineCard.js'
-import { PlanSummaryCard } from '../PlanCard.js'
-import { ReviewLoopCard } from '../ReviewLoopCard.js'
 import { localized } from '../agents/model.js'
 import type { StructuredPayload } from '../StructuredReviewResult.js'
 import {
@@ -30,6 +26,7 @@ import {
   TurnActivityGroup,
 } from './AssistantMessageItem.js'
 import { continues, liveAssistantParts, resolveAgentDisplay } from './model.js'
+import { TurnCards } from './TurnCards.js'
 
 export interface StreamTailProps {
   readonly view: SessionView
@@ -99,39 +96,16 @@ export function StreamTail({
   const lastMessage = messages.at(-1)
   return (
     <>
-      {plans
-        .filter((plan) => !anchoredPlans.has(plan.planId))
-        .map((plan) => (
-          <div key={plan.planId} className="list-none">
-            <PlanSummaryCard
-              plan={plan}
-              progressSteps={planProgressSteps(view, plan)}
-              onOpen={onOpenPlan}
-            />
-          </div>
-        ))}
-      {loops
-        .filter((loop) => !anchoredLoops.has(loop.reviewId))
-        .map((loop) => (
-          <div key={loop.reviewId} className="list-none">
-            <ReviewLoopCard
-              loop={loop}
-              onOpenDetail={onOpenStructuredDetail}
-              onOpenRun={onOpenRun}
-            />
-          </div>
-        ))}
-      {pipelines
-        .filter((pipeline) => !anchoredPipelines.has(pipeline.pipelineId))
-        .map((pipeline) => (
-          <div key={pipeline.pipelineId} className="list-none">
-            <PipelineCard
-              pipeline={pipeline}
-              onOpenDetail={onOpenStructuredDetail}
-              onOpenRun={onOpenRun}
-            />
-          </div>
-        ))}
+      <TurnCards
+        view={view}
+        plans={plans.filter((plan) => !anchoredPlans.has(plan.planId))}
+        loops={loops.filter((loop) => !anchoredLoops.has(loop.reviewId))}
+        pipelines={pipelines.filter((pipeline) => !anchoredPipelines.has(pipeline.pipelineId))}
+        onOpenPlan={onOpenPlan}
+        onOpenStructuredDetail={onOpenStructuredDetail}
+        onOpenRun={onOpenRun}
+        listItems
+      />
       {showSessionChrome && view.compaction && view.compaction.seq > lastSeq && (
         <div className="list-none">
           <CompactionMark summary={view.compaction.summary} />

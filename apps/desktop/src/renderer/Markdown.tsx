@@ -12,7 +12,15 @@
  * 进行中的回复（`streaming`）按 `splitStableBlocks` 切块：已经写完的块缓存渲染结果，每次增量只重新解析
  * 最后一块；最后一块里的代码块高亮节流。回复完成后由已完成的消息按整段重新渲染。
  */
-import { createContext, memo, useContext, useEffect, useMemo, useState } from 'react'
+import {
+  type ComponentProps,
+  createContext,
+  memo,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -23,6 +31,7 @@ import { FileTypeIcon } from './file-icons.js'
 import { fileRefCandidates, fileRefsInText, parseFileRef } from './file-refs.js'
 import { HtmlSandboxPreview, isInteractivePreviewLang } from './HtmlSandboxPreview.js'
 import { languageByName } from './languages.js'
+import { linkClass } from './link-styles.js'
 import { splitStableBlocks } from './markdown-blocks.js'
 import { SegmentedControl } from './ui/index.js'
 
@@ -246,6 +255,15 @@ function InteractiveWidgetBlock({
   )
 }
 
+/** 行内代码：默认映射、`activeComponents` 与代码里的文件引用共用一套。 */
+const inlineCodeClass =
+  'inline rounded-xs bg-sunk px-[5px] py-px font-mono text-[0.87em] text-fg [overflow-wrap:anywhere] whitespace-break-spaces'
+
+/** 正文里的普通链接：默认映射与 `activeComponents` 共用，避免两处各写一遍。 */
+function MarkdownLink({ node: _node, ...props }: ComponentProps<'a'> & ExtraProps) {
+  return <a className={linkClass} target="_blank" rel="noreferrer" {...props} />
+}
+
 const components: Components = {
   h1: (props) => <h3 className="mt-5 mb-2 text-heading text-fg first:mt-0" {...strip(props)} />,
   h2: (props) => <h3 className="mt-5 mb-2 text-heading text-fg first:mt-0" {...strip(props)} />,
@@ -271,14 +289,7 @@ const components: Components = {
     <blockquote className="my-3 border-l-2 border-hair2 pl-3.5 text-fg2" {...strip(props)} />
   ),
   hr: () => <hr className="my-5 border-0 border-t-hairline border-hair2" />,
-  a: ({ node: _node, ...props }) => (
-    <a
-      className="text-accent underline decoration-accent/30 underline-offset-2 hover:decoration-accent"
-      target="_blank"
-      rel="noreferrer"
-      {...props}
-    />
-  ),
+  a: MarkdownLink,
   table: (props) => (
     <div className="my-3 overflow-x-auto rounded-card shadow-hair2">
       <table className="w-full border-collapse text-ui" {...strip(props)} />
@@ -326,12 +337,7 @@ const components: Components = {
       />
     )
   },
-  code: (props) => (
-    <code
-      className="inline rounded-xs bg-sunk2 px-[5px] py-px font-mono text-[0.87em] text-fg [overflow-wrap:anywhere] whitespace-break-spaces"
-      {...strip(props)}
-    />
-  ),
+  code: (props) => <code className={inlineCodeClass} {...strip(props)} />,
   img: ({ node: _node, src, alt, ...props }) => {
     const sessionId = useContext(SessionIdContext)
     const artifactPath = src === undefined ? undefined : stripArtifactVirtualPrefix(src)
@@ -416,7 +422,7 @@ function FileRefLink({
       type="button"
       title={raw}
       onClick={() => onOpenFile(target, line)}
-      className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-micro text-accent underline decoration-accent/30 underline-offset-2 outline-none hover:decoration-accent focus-visible:ring-1 focus-visible:ring-accent"
+      className={`inline-flex max-w-full cursor-pointer items-center gap-1 rounded-micro outline-none focus-visible:ring-1 focus-visible:ring-accent ${linkClass}`}
     >
       <FileTypeIcon name={target} className="size-3" />
       <span className="truncate">{raw}</span>
@@ -512,15 +518,9 @@ const MarkdownBody = memo(function MarkdownBody({
           return <span>{children}</span>
         }
         return (
-          <a
-            className="text-accent underline decoration-accent/30 underline-offset-2 hover:decoration-accent"
-            target="_blank"
-            rel="noreferrer"
-            href={href}
-            {...props}
-          >
+          <MarkdownLink {...props} href={href}>
             {children}
-          </a>
+          </MarkdownLink>
         )
       },
       code: (props) => {
@@ -529,17 +529,12 @@ const MarkdownBody = memo(function MarkdownBody({
         const target = parsed === undefined ? undefined : resolved.get(parsed.path)
         if (parsed !== undefined && target !== undefined) {
           return (
-            <code className="rounded-xs bg-sunk px-[5px] py-[1px] font-mono text-[0.87em]">
+            <code className={inlineCodeClass}>
               <FileRefLink raw={raw} target={target} line={parsed.line} onOpenFile={onOpenFile} />
             </code>
           )
         }
-        return (
-          <code
-            className="rounded-xs bg-sunk px-[5px] py-[1px] font-mono text-[0.87em] text-fg"
-            {...strip(props)}
-          />
-        )
+        return <code className={inlineCodeClass} {...strip(props)} />
       },
     }
   }, [resolved, onOpenFile, resolvePaths])
