@@ -712,12 +712,19 @@ describe('model settings', () => {
         },
       ],
     })
+    expect(() =>
+      settings.update({ memoryEmbeddingModel: { providerId: 'missing', modelId: 'x' } }),
+    ).toThrow()
     const updated = settings.update({
       memoryEmbeddingModel: { providerId: 'openai', modelId: 'text-embedding-3-small' },
     })
     expect(updated.memoryEmbeddingModel).toEqual({
       providerId: 'openai',
       modelId: 'text-embedding-3-small',
+    })
+    expect(settings.update({ memoryEmbeddingModel: null }).memoryEmbeddingModel).toBeUndefined()
+    settings.update({
+      memoryEmbeddingModel: { providerId: 'openai', modelId: 'text-embedding-3-small' },
     })
 
     // Deleting the provider clears memoryEmbeddingModel automatically.

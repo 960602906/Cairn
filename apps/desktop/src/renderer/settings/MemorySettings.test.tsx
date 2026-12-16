@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { I18nextProvider } from 'react-i18next'
@@ -646,5 +646,136 @@ describe('MemorySettings（M7-04）', () => {
 
     await userEvent.selectOptions(select, '')
     expect(updateSettings).toHaveBeenCalledWith({ memoryEmbeddingModel: null })
+  })
+
+  it('支持切换 Gemini、编辑与清空模型、失焦/回车提交和未知测试错误', async () => {
+    const updateSettings = vi.fn(async () => true)
+    const getMemoryEmbeddingStatus = vi.fn(async () => undefined)
+    const testMemoryEmbedding = vi.fn(async () => ({ ok: false }))
+    const baseStore = makeStore(undefined, undefined, [], undefined, updateSettings)
+    const state = {
+      ...baseStore.getState(),
+      settings: {
+        ...baseStore.getState().settings!,
+        providers: [
+          {
+            id: 'openai',
+            kind: 'openai' as const,
+            displayName: 'OpenAI',
+            baseUrl: 'https://api.openai.com/v1',
+            models: [{ id: 'gpt-4o', contextWindow: 128_000, maxOutputTokens: 4096 }],
+          },
+          {
+            id: 'gemini',
+            kind: 'gemini' as const,
+            displayName: 'Gemini',
+            baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+            models: [],
+          },
+        ],
+      },
+      getMemoryEmbeddingStatus,
+      testMemoryEmbedding,
+    }
+    const store = {
+      getState: () => state,
+      subscribe: baseStore.subscribe,
+    } as unknown as SessionStore
+
+    wrap(<MemorySettings />, store)
+    await userEvent.click(screen.getByRole('radio', { name: '提取与策略' }))
+    const select = await screen.findByLabelText('嵌入供应商')
+    await userEvent.selectOptions(select, 'gemini')
+    expect(updateSettings).toHaveBeenCalledWith({
+      memoryEmbeddingModel: { providerId: 'gemini', modelId: 'text-embedding-004' },
+    })
+
+    const modelInput = screen.getByLabelText('嵌入模型 ID')
+    expect((modelInput as HTMLInputElement).value).toBe('text-embedding-004')
+    await userEvent.clear(modelInput)
+    await userEvent.tab()
+    await waitFor(() =>
+      expect(updateSettings).toHaveBeenLastCalledWith({ memoryEmbeddingModel: null }),
+    )
+
+    await userEvent.type(modelInput, 'text-embedding-005')
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() =>
+      expect(updateSettings).toHaveBeenLastCalledWith({
+        memoryEmbeddingModel: { providerId: 'gemini', modelId: 'text-embedding-005' },
+      }),
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: '测试连接' }))
+    expect(await screen.findByText('连接失败：Unknown error')).toBeTruthy()
+  })
+
+  it('缺少嵌入状态与测试连接接口时保持可用', async () => {
+    const updateSettings = vi.fn(async () => true)
+    const baseStore = makeStore(undefined, undefined, [], undefined, updateSettings)
+    const state = {
+      ...baseStore.getState(),
+      settings: {
+        ...baseStore.getState().settings!,
+        providers: [
+          {
+            id: 'openai',
+            kind: 'openai' as const,
+            displayName: 'OpenAI',
+            baseUrl: 'https://api.openai.com/v1',
+            models: [],
+          },
+        ],
+      },
+    }
+    const store = {
+      getState: () => state,
+      subscribe: baseStore.subscribe,
+    } as unknown as SessionStore
+
+    wrap(<MemorySettings />, store)
+    await userEvent.click(screen.getByRole('radio', { name: '提取与策略' }))
+    const select = await screen.findByLabelText('嵌入供应商')
+    await userEvent.selectOptions(select, 'openai')
+    await userEvent.click(screen.getByRole('button', { name: '测试连接' }))
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(updateSettings).toHaveBeenCalledWith({
+      memoryEmbeddingModel: { providerId: 'openai', modelId: 'text-embedding-3-small' },
+    })
+  })
+
+  it('重复选择已配置的供应商时保留当前模型', async () => {
+    const updateSettings = vi.fn(async () => true)
+    const baseStore = makeStore(undefined, undefined, [], undefined, updateSettings)
+    const state = {
+      ...baseStore.getState(),
+      settings: {
+        ...baseStore.getState().settings!,
+        memoryEmbeddingModel: { providerId: 'openai', modelId: 'custom-embed' },
+        providers: [
+          {
+            id: 'openai',
+            kind: 'openai' as const,
+            displayName: 'OpenAI',
+            baseUrl: 'https://api.openai.com/v1',
+            models: [],
+          },
+        ],
+      },
+    }
+    const store = {
+      getState: () => state,
+      subscribe: baseStore.subscribe,
+    } as unknown as SessionStore
+
+    wrap(<MemorySettings />, store)
+    await userEvent.click(screen.getByRole('radio', { name: '提取与策略' }))
+    const select = await screen.findByLabelText('嵌入供应商')
+    const modelInput = screen.getByLabelText('嵌入模型 ID') as HTMLInputElement
+    expect(modelInput.value).toBe('custom-embed')
+    fireEvent.change(select, { target: { value: 'openai' } })
+    expect(updateSettings).toHaveBeenCalledWith({
+      memoryEmbeddingModel: { providerId: 'openai', modelId: 'custom-embed' },
+    })
   })
 })
