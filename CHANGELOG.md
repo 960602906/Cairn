@@ -5,7 +5,20 @@
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-16
+
+### Added
+
+- 目标模式判定新增结构化 `submit_goal_verdict` Tool Call 输出与分级容错纠错重试，并在连续空转时触发门控；判定失败时面板提示可在「通用设置 → 目标判定模型」中单独指定模型。
+  Goal-mode evaluation now uses structured `submit_goal_verdict` tool calls with tiered error-correction retries and idle gating, and shows a hint in the Goal panel when evaluation fails suggesting a dedicated model in General Settings → Goal evaluation model.
+
 ### Changed
+
+- 记忆自动提取改为后台静默执行：project 级别新增记忆直接生效，global 与更正记忆静默进入记忆面板待审批（不再在输入框上方弹窗），并收紧范围与节流冷却；侧栏记忆面板与设置页精简为扁平发丝线列表与行内编辑/删除确认。
+  Automatic memory extraction now runs silently in the background: new project-level memories take effect immediately while global and correction memories quietly queue for approval in the memory panel (without popping up above the composer), with tighter scope and cooldown throttling; the sidebar Memory panel and settings page are streamlined into a flat hairline list with inline edit/delete confirmation.
+
+- 优化内置系统提示词、委派与后台辅助提示词：按稳定到易变重排主系统提示词以提升缓存命中率，委派透传 `outputSchema` 约束，并结构化压缩摘要与记忆更正引导。
+  Refined built-in system, delegation, and background helper prompts: reordered the main system prompt from stable to volatile for better cache hit rates, forwarded `outputSchema` constraints in delegations, and structured compaction summaries and memory-correction guidance.
 
 - 聊天消息流的轮内块间距统一为 14px、轮间保持 28px，并补上消息尾部的块间距；同屏层次更紧凑、分组更清晰。行内代码与用户消息反引号的底色按视觉规范统一。
   Chat message spacing now uses 14px between blocks and 28px between turns, including the stream tail, so turns read as compact, well-separated groups. Inline-code backgrounds in assistant prose and user messages follow the visual spec consistently.
@@ -14,6 +27,9 @@
   Internal cleanup: plan / review / pipeline cards, divider rows, collapsible bodies, link styles and list keyboard scrolling now each have a single definition instead of duplicated copies; an unused radius token was removed.
 
 ### Fixed
+
+- 消除空输入框误出滚动条的问题，并修复长对话点击「回到底部」中途失效的回归。
+  Fixed an unexpected scrollbar appearing on an empty composer input and fixed "scroll to bottom" stopping midway in long conversations.
 
 - 修复右侧工作台对话框打开时 ⌘F 被吞掉的问题：Esc 与查找 / 工作台快捷键现在使用同一套浮层守卫。
   Fixed ⌘F being swallowed while a side-panel dialog was open: Escape and the find / workbench shortcuts now share one overlay guard.
@@ -1306,7 +1322,8 @@ Beta 版本。Windows x64、macOS arm64/x64 与 Linux x64 的发布产物需通�
 - 单实例锁在打开数据库之前获取，避免两个实例同时写入。
 - 诊断包导出前统一脱敏用户目录、API Key 与令牌。
 
-[Unreleased]: https://github.com/960602906/Cairn/compare/v0.2.3...HEAD
+[Unreleased]: https://github.com/960602906/Cairn/compare/v0.2.4...HEAD
+[0.2.4]: https://github.com/960602906/Cairn/releases/tag/v0.2.4
 [0.2.3]: https://github.com/960602906/Cairn/releases/tag/v0.2.3
 [0.2.2]: https://github.com/960602906/Cairn/releases/tag/v0.2.2
 [0.2.1]: https://github.com/960602906/Cairn/releases/tag/v0.2.1
