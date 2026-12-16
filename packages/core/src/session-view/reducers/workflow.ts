@@ -246,7 +246,7 @@ export function reduceWorkflow(view: SessionView, event: PersistedEvent): Sessio
       })
 
     case 'memory.proposed': {
-      const { memoryId, scope, content, sourceAgentId } = event.payload
+      const { memoryId, scope, content, sourceAgentId, silent } = event.payload
       if (view.memoryProposals.some((item) => item.memoryId === memoryId)) return undefined
       return {
         ...view,
@@ -259,6 +259,7 @@ export function reduceWorkflow(view: SessionView, event: PersistedEvent): Sessio
             sourceAgentId,
             runId: event.runId,
             createdAt: event.ts,
+            ...(silent === true ? { silent: true } : {}),
           },
         ],
       }

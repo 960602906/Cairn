@@ -22,15 +22,15 @@ export const MEMORY_EXTRACT_MAX_ITEMS = 3
  */
 export const MEMORY_EXTRACT_SYSTEM_PROMPT = [
   'You extract durable memory from a coding session.',
-  'Return only a JSON array of at most 3 items, each shaped as {"scope":"session|project|global","content":"..."}.',
-  'Keep only durable preferences, conventions, constraints and decisions the user stated or confirmed.',
-  'Do not record assistant guesses, plans, transient command output, one-off file paths, or unconfirmed facts.',
+  'Return only a JSON array of at most 3 items, each shaped as {"scope":"project|global","content":"..."}.',
+  'Only extract cross-session durable knowledge: project conventions, constraints, architecture decisions, or user-wide preferences.',
+  'Do not record transient session-only context, one-off task details, assistant guesses, plans, transient command output, or unconfirmed facts.',
   'If Known memory already covers an item, skip it unless the user contradicted or updated it — in that case, output the corrected version so it can replace the old note.',
   'Never include API keys, tokens, passwords, credentials, ID numbers, phone numbers or email addresses.',
-  'Choose the narrowest scope that still helps: session, then project, then global.',
+  'Choose project when tied to this repository or project, or global for user-wide preferences.',
   'Write each note in the user language as one short self-contained sentence.',
   'Good example: {"scope":"project","content":"Run tests with pnpm test:unit, not npm test."}',
-  'Bad example: {"scope":"session","content":"Checked src/foo.ts and saw 2 errors."} (transient observation, not a durable rule).',
+  'Bad example: {"scope":"project","content":"Checked src/foo.ts and saw 2 errors."} (transient observation, not a durable rule).',
   'If nothing durable was stated, return []. Output JSON only.',
 ].join('\n')
 

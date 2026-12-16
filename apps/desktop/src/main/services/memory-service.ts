@@ -12,7 +12,12 @@
  */
 import { randomUUID } from 'node:crypto'
 import { executeHybridRecall, type MemoryEmbeddingBridge } from './memory-embedding.js'
-import { isNearDuplicate, memoryContentFingerprint, relatedStaleMemoryIds } from '@cairn/core'
+import {
+  isBackgroundExtractSource,
+  memoryRejectionKey,
+  shouldAutoConfirmExtract,
+} from './memory-extract.js'
+import { isNearDuplicate, relatedStaleMemoryIds } from '@cairn/core'
 import {
   RpcError,
   type AgentDefinition,
@@ -252,20 +257,6 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
     return entry
   }
 
-  function rejectionKey(
-    scope: MemoryScope,
-    content: string,
-    sessionId?: string,
-    projectId?: string,
-  ) {
-    return {
-      scope,
-      contentHash: memoryContentFingerprint(content),
-      ...(sessionId === undefined ? {} : { sessionId }),
-      ...(projectId === undefined ? {} : { projectId }),
-    }
-  }
-
   function ownerActiveEntries(entry: Pick<MemoryEntry, 'scope' | 'sessionId' | 'projectId'>) {
     return options.storage.memories
       .list({
@@ -356,7 +347,8 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
           scopes: policy.scopes.join(','),
         })
       }
-      const auto = writeIsAuto(agent)
+      const isBackgroundExtract = isBackgroundExtractSource(source)
+      const auto = writeIsAuto(agent) || shouldAutoConfirmExtract(source, scope, correctsMemoryId)
       // 无人值守运行没有用户可确认提议：只有 auto 全开启时才能写（M10-02）。
       if (mode === 'unattended' && !auto) {
         throw new RpcError(MemoryErrorCode.Unattended, { agentId: agent.id })
@@ -368,7 +360,7 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
       const ownerProjectId = scope === 'project' ? session.projectId : undefined
       if (
         options.storage.memories.isRejected(
-          rejectionKey(scope, trimmed, ownerSessionId, ownerProjectId),
+          memoryRejectionKey(scope, trimmed, ownerSessionId, ownerProjectId),
         )
       ) {
         throw new RpcError(MemoryErrorCode.RejectedDuplicate, { scope })
@@ -432,7 +424,13 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
           runId,
           ts: now(),
           type: 'memory.proposed',
-          payload: { memoryId, scope, content: content.trim(), sourceAgentId: agent.id },
+          payload: {
+            memoryId,
+            scope,
+            content: trimmed,
+            sourceAgentId: agent.id,
+            ...(isBackgroundExtract ? { silent: true } : {}),
+          },
         },
       ])
       return { memoryId, status: 'proposed' }
@@ -773,7 +771,7 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
         return {}
       }
       options.storage.memories.recordRejection(
-        rejectionKey(entry.scope, entry.content, entry.sessionId, entry.projectId),
+        memoryRejectionKey(entry.scope, entry.content, entry.sessionId, entry.projectId),
         now(),
       )
       if (entry.proposalKind === 'correct') {

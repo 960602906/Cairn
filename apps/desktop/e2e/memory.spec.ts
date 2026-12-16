@@ -54,16 +54,17 @@ test('记忆：从对话自动生成提议（M10-02）', async ({ launch, userDa
     await configureProvider(window, mock.baseUrl, 'sk-e2e-memory')
     await createSession(window, projectDir(userData), '自动记忆验收')
 
-    // 用户没有说“记住”，只是陈述了一条约定；提取器在回合结束后提议。
+    // 用户没有说“记住”，只是陈述了一条约定；提取器在回合结束后静默提取，project 级直接生效，不弹窗。
     await sendPrompt(window, '这个项目的提交信息一律用中文。')
     await expect(runStatus(window)).toHaveText('空闲')
-    const proposal = window.getByRole('article', { name: '把这条记下来？' })
-    await expect(proposal).toBeVisible({ timeout: 30_000 })
-    await expect(proposal).toContainText(CONTENT)
-    await proposal.getByRole('button', { name: '记住' }).click()
-    await expect(proposal).toHaveCount(0)
+    await expect
+      .poll(() =>
+        mock.requests.some((req) => JSON.stringify(req).includes('You extract durable memory')),
+      )
+      .toBe(true)
+    await expect(window.getByRole('article', { name: '把这条记下来？' })).toHaveCount(0)
 
-    // 确认后，下一轮的模型请求带上这条记忆。
+    // 静默生效后，下一轮的模型请求带上这条记忆。
     await sendPrompt(window, '下一轮')
     await expect(runStatus(window)).toHaveText('空闲')
     await expect.poll(() => lastSystemPrompt(mock.requests)).toContain(CONTENT)
@@ -119,7 +120,7 @@ test('记忆：提议 → 确认 → 注入 → 删除，且不跨项目', async
     const entry = window.getByRole('article', { name: CONTENT })
     await expect(entry).toBeVisible()
     await entry.getByRole('button', { name: '删除' }).click()
-    await window.getByRole('dialog').getByRole('button', { name: '删除' }).click()
+    await window.getByRole('button', { name: '删除' }).first().click()
     await expect(window.getByRole('article', { name: CONTENT })).toHaveCount(0)
     await window.getByRole('button', { name: /返回对话/ }).click()
 

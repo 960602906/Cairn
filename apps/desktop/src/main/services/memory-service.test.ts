@@ -1218,4 +1218,54 @@ describe('createMemoryService：按需回忆（M10-03）', () => {
       'storage.not_found',
     )
   })
+
+  it('后台提取：project 新增记忆直接生效，global 与更正静默进入待审批', () => {
+    const { service, storage, published } = setup({
+      memory: { write: 'propose', scopes: ['session', 'project', 'global'] },
+    })
+
+    const projectEntry = service.remember({
+      sessionId: 's1',
+      runId: 'r1',
+      agent,
+      scope: 'project',
+      content: '项目约定：提交前跑 pnpm lint',
+      source: 'extract',
+    })
+    expect(projectEntry.status).toBe('active')
+    expect(storage.memories.get(projectEntry.memoryId)?.status).toBe('active')
+    expect(published.at(-1)).toMatchObject({
+      type: 'memory.accepted',
+      payload: { memoryId: projectEntry.memoryId, origin: 'auto' },
+    })
+
+    const globalEntry = service.remember({
+      sessionId: 's1',
+      runId: 'r1',
+      agent,
+      scope: 'global',
+      content: '全局偏好：注释用中文',
+      source: 'extract',
+    })
+    expect(globalEntry.status).toBe('proposed')
+    expect(published.at(-1)).toMatchObject({
+      type: 'memory.proposed',
+      payload: { memoryId: globalEntry.memoryId, silent: true },
+    })
+
+    const corrected = service.remember({
+      sessionId: 's1',
+      runId: 'r1',
+      agent,
+      scope: 'project',
+      content: '项目约定：提交前跑 pnpm test:unit',
+      source: 'extract',
+      correctsMemoryId: projectEntry.memoryId,
+    })
+    expect(corrected.status).toBe('proposed')
+    expect(published.at(-1)).toMatchObject({
+      type: 'memory.proposed',
+      payload: { memoryId: corrected.memoryId, silent: true },
+    })
+  })
 })

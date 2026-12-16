@@ -22,9 +22,9 @@ export function dedupeMemoryProposals(
   return kept
 }
 
-/** 输入框上方记忆确认区使用的待处理列表：先去重，再按出现顺序展示。 */
+/** 输入框上方记忆确认区使用的待处理列表：排除静默提议，去重后按出现顺序展示。 */
 export function memoryProposalsForComposer(
   proposals: readonly MemoryProposalView[],
 ): readonly MemoryProposalView[] {
-  return dedupeMemoryProposals(proposals)
+  return dedupeMemoryProposals(proposals.filter((proposal) => proposal.silent !== true))
 }
