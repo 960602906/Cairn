@@ -175,12 +175,14 @@ const makeStore = (
   updateSettings = vi.fn(async () => true),
   respondMemory = vi.fn(async () => true),
   pinMemory = vi.fn(async () => true),
+  updateMemory = vi.fn(async () => true),
+  deleteMemory = vi.fn(async () => true),
 ) =>
   createStore<Record<string, unknown>>(() => ({
     listMemories,
     createMemory,
-    updateMemory: vi.fn(async () => true),
-    deleteMemory: vi.fn(async () => true),
+    updateMemory,
+    deleteMemory,
     pinMemory,
     respondMemory,
     projects,
@@ -507,5 +509,75 @@ describe('MemorySettings（M7-04）', () => {
     expect(screen.getByRole('textbox', { name: '编辑' })).toBeTruthy()
     await userEvent.click(screen.getAllByRole('button', { name: '取消' })[0]!)
     expect(screen.queryByRole('textbox', { name: '编辑' })).toBeNull()
+  })
+
+  it('支持单条审批、取消钉选、行内编辑保存与删除，以及横幅筛选切换', async () => {
+    const listMemories = vi.fn(async () => [...richEntries])
+    const respondMemory = vi.fn(async () => true)
+    const pinMemory = vi.fn(async () => true)
+    const updateMemory = vi.fn(async () => true)
+    const deleteMemory = vi.fn(async () => true)
+    wrap(
+      <MemorySettings />,
+      makeStore(
+        listMemories,
+        undefined,
+        projects,
+        undefined,
+        undefined,
+        respondMemory,
+        pinMemory,
+        updateMemory,
+        deleteMemory,
+      ),
+    )
+    await screen.findByText('待确认约定')
+
+    // 横幅“只看待确认”来回切换
+    await userEvent.click(screen.getByRole('button', { name: '只看待确认' }))
+    expect(screen.queryByText('项目重要约定')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: '只看待确认' }))
+    expect(await screen.findByText('项目重要约定')).toBeTruthy()
+
+    // 单条记住与忽略（含失败分支）
+    respondMemory.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    await userEvent.click(screen.getByRole('button', { name: '记住' }))
+    await waitFor(() => expect(respondMemory).toHaveBeenCalledTimes(1))
+    await userEvent.click(screen.getByRole('button', { name: '忽略' }))
+    await waitFor(() => expect(respondMemory).toHaveBeenCalledTimes(2))
+
+    // 取消钉选（含失败分支）
+    pinMemory.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    await userEvent.click(screen.getAllByRole('button', { name: '取消钉选' })[0]!)
+    await waitFor(() => expect(pinMemory).toHaveBeenCalledTimes(1))
+    await userEvent.click(screen.getAllByRole('button', { name: '取消钉选' })[0]!)
+    await waitFor(() => expect(pinMemory).toHaveBeenCalledTimes(2))
+
+    // 行内编辑：未改动直接关闭 + 保存失败 + 保存成功
+    await userEvent.click(screen.getAllByRole('button', { name: '编辑' })[0]!)
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(updateMemory).not.toHaveBeenCalled()
+
+    updateMemory.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    await userEvent.click(screen.getAllByRole('button', { name: '编辑' })[0]!)
+    const editor = screen.getByRole('textbox', { name: '编辑' })
+    await userEvent.clear(editor)
+    await userEvent.type(editor, '已更新的会话钉选约定')
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(updateMemory).toHaveBeenCalledTimes(1))
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(updateMemory).toHaveBeenCalledTimes(2))
+
+    // 行内删除：取消 + 删除失败 + 删除成功
+    await userEvent.click(screen.getAllByRole('button', { name: '删除' })[0]!)
+    await userEvent.click(screen.getByRole('button', { name: '取消' }))
+    expect(deleteMemory).not.toHaveBeenCalled()
+
+    deleteMemory.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    await userEvent.click(screen.getAllByRole('button', { name: '删除' })[0]!)
+    await userEvent.click(screen.getAllByRole('button', { name: '删除' })[0]!)
+    await waitFor(() => expect(deleteMemory).toHaveBeenCalledTimes(1))
+    await userEvent.click(screen.getAllByRole('button', { name: '删除' })[0]!)
+    await waitFor(() => expect(deleteMemory).toHaveBeenCalledTimes(2))
   })
 })
