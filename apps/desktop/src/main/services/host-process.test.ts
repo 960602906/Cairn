@@ -146,4 +146,20 @@ describe('createPrewarmedHostSpawner', () => {
       vi.useRealTimers()
     }
   })
+
+  it('skips prewarming when disabled via option', () => {
+    const inner = vi.fn<Parameters<typeof createPrewarmedHostSpawner>[0]>(() => ({
+      channel: { post: vi.fn(), onMessage: vi.fn(() => () => undefined) },
+      pid: 200,
+      onExit: () => () => undefined,
+      kill: () => undefined,
+    }))
+    const prewarmed = createPrewarmedHostSpawner(inner, { enabled: false })
+    prewarmed.warm()
+    expect(inner).not.toHaveBeenCalled()
+    prewarmed.spawn('s1')
+    expect(inner).toHaveBeenCalledTimes(1)
+    expect(inner).toHaveBeenCalledWith('s1')
+    prewarmed.dispose()
+  })
 })

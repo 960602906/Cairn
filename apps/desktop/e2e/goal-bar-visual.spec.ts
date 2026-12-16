@@ -26,6 +26,9 @@ test('目标条：活动与暂停态截图', async ({ launch, userData }) => {
     replyByPrompt: {
       '# Goal evaluation': '{"verdict":"not_met","reason":"还没做完"}',
     },
+    delayByPrompt: {
+      '# Goal evaluation': 8_000,
+    },
   })
   try {
     const app = await launch()

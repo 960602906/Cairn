@@ -72,7 +72,7 @@ test('强制结束宿主进程：界面显示崩溃提示，继续对话时新�
   userData,
 }) => {
   const trace = hostTrace(userData)
-  const app = await launch({ env: trace.env })
+  const app = await launch({ env: { ...trace.env, CAIRN_DISABLE_HOST_PREWARM: '1' } })
   const { window } = app
   await createSession(window, projectDir(userData), TITLE)
   const before = await converse(window, '第一条')

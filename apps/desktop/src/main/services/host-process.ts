@@ -57,6 +57,8 @@ export interface PrewarmedHostSpawner {
 export interface PrewarmedHostSpawnerOptions {
   /** 热备进程被领用后补充下一个热备的延迟（毫秒），默认 200ms，避免与当前会话启动争抢资源。 */
   readonly replenishDelayMs?: number
+  /** 是否启用热备；未传时读取 `CAIRN_DISABLE_HOST_PREWARM !== '1'`。 */
+  readonly enabled?: boolean
 }
 
 /**
@@ -67,12 +69,13 @@ export function createPrewarmedHostSpawner(
   options: PrewarmedHostSpawnerOptions = {},
 ): PrewarmedHostSpawner {
   const replenishDelayMs = options.replenishDelayMs ?? 200
+  const enabled = options.enabled ?? process.env['CAIRN_DISABLE_HOST_PREWARM'] !== '1'
   let standby: HostProcess | undefined
   let disposed = false
   let replenishTimer: ReturnType<typeof setTimeout> | undefined
 
   const warm = () => {
-    if (disposed || standby) return
+    if (!enabled || disposed || standby) return
     const proc = inner('__standby__')
     standby = proc
     proc.onExit(() => {
