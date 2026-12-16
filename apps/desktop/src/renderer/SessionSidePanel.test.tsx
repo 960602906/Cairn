@@ -4,7 +4,12 @@ import userEvent from '@testing-library/user-event'
 import { useState, type ReactNode } from 'react'
 import { I18nextProvider } from 'react-i18next'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createSessionView, type DelegationView, type PlanView } from '@cairn/core'
+import {
+  createSessionView,
+  type DelegationView,
+  type PlanView,
+  type SessionView,
+} from '@cairn/core'
 import { createI18n } from '@cairn/i18n'
 import type { ChangeSetSummary } from '@cairn/protocol'
 import { createStore } from 'zustand/vanilla'
@@ -81,7 +86,7 @@ function Harness({
   open: initialOpen = true,
   selectedChangeSetId: initialChangeSetId,
   initialPanel = 'diff',
-  initialTabs = ['diff', 'brief', 'plan'],
+  initialTabs = ['diff', 'brief', 'progress'],
   showPlan = true,
   delegations = [],
   selectedRunId,
@@ -322,7 +327,7 @@ describe('SessionSidePanel', () => {
     await user.click(within(panel).getByRole('tab', { name: '会话要点' }))
     expect(within(panel).getByText('目标：修复登录')).toBeTruthy()
 
-    await user.click(within(panel).getByRole('tab', { name: '计划' }))
+    await user.click(within(panel).getByRole('tab', { name: '进度' }))
     expect(within(panel).getByText('修复登录')).toBeTruthy()
     expect(within(panel).getByText('未开始')).toBeTruthy()
     expect(within(panel).queryByRole('button', { name: '批准执行' })).toBeNull()
@@ -347,7 +352,7 @@ describe('SessionSidePanel', () => {
     render(
       <I18nextProvider i18n={i18n}>
         <SessionPanelContent
-          panel="plan"
+          panel="progress"
           sessionId="s1"
           view={replannedView}
           status="running"
@@ -377,7 +382,7 @@ describe('SessionSidePanel', () => {
     expect(brief.getAttribute('aria-selected')).toBe('true')
 
     await user.keyboard('{End}')
-    const planTab = within(panel).getByRole('tab', { name: '计划' })
+    const planTab = within(panel).getByRole('tab', { name: '进度' })
     expect(document.activeElement).toBe(planTab)
     expect(planTab.getAttribute('aria-selected')).toBe('true')
 
@@ -422,7 +427,7 @@ describe('SessionSidePanel', () => {
     wrap(<Harness />)
     const panel = screen.getByRole('dialog', { name: '会话信息' })
     await user.click(within(panel).getByRole('button', { name: '关闭改动' }))
-    const next = within(panel).getByRole('tab', { name: '计划' })
+    const next = within(panel).getByRole('tab', { name: '进度' })
     await waitFor(() => expect(document.activeElement).toBe(next))
     expect(next.getAttribute('aria-selected')).toBe('true')
   })
@@ -479,7 +484,7 @@ describe('SessionSidePanel', () => {
     expect(screen.queryByRole('menuitem', { name: '活动' })).toBeNull()
     expect(screen.queryByRole('menuitem', { name: '改动' })).toBeNull()
     expect(screen.queryByRole('menuitem', { name: '概要' })).toBeNull()
-    expect(screen.queryByRole('menuitem', { name: '计划' })).toBeNull()
+    expect(screen.getByRole('menuitem', { name: '进度' })).toBeTruthy()
   })
 
   it('animates the width, opacity, and slide while open', () => {
@@ -600,29 +605,29 @@ describe('SessionSidePanel', () => {
     const onClose = vi.fn()
     wrap(<Harness showPlan={false} onClose={onClose} />)
     const panel = screen.getByRole('dialog', { name: '会话信息' })
-    await user.click(within(panel).getByRole('tab', { name: '计划' }))
-    expect(within(panel).getByText('还没有计划。')).toBeTruthy()
+    await user.click(within(panel).getByRole('tab', { name: '进度' }))
+    expect(within(panel).getByText('还没有目标、计划或任务。')).toBeTruthy()
     await user.click(within(panel).getByRole('button', { name: '关闭会话信息' }))
     expect(onClose).toHaveBeenCalled()
   })
 
-  it('renders an empty plan panel when view is undefined', () => {
+  it('renders an empty progress panel when view is undefined', () => {
     wrap(
       <SessionSidePanel
         sessionId="s1"
         view={undefined}
         status="idle"
-        panel="plan"
+        panel="progress"
         selectedPlanId={undefined}
         onOpenPanel={() => {}}
         onActivateTab={() => {}}
         onHome={() => {}}
-        tabs={['plan']}
+        tabs={['progress']}
         onCloseTab={() => {}}
       />,
     )
     const panel = screen.getByRole('dialog', { name: '会话信息' })
-    expect(within(panel).getByText('还没有计划。')).toBeTruthy()
+    expect(within(panel).getByText('还没有目标、计划或任务。')).toBeTruthy()
   })
 
   it('shows only the open tabs, closes one, and reopens another from the add menu', async () => {
@@ -639,15 +644,15 @@ describe('SessionSidePanel', () => {
         onOpenPanel={onOpenPanel}
         onActivateTab={() => {}}
         onHome={() => {}}
-        tabs={['diff', 'plan']}
+        tabs={['diff', 'progress']}
         onCloseTab={onCloseTab}
       />,
     )
     const panel = screen.getByRole('dialog', { name: '会话信息' })
     expect(within(panel).getAllByRole('tab')).toHaveLength(3)
     expect(within(panel).queryByRole('tab', { name: '检查器' })).toBeNull()
-    await user.click(within(panel).getByRole('button', { name: '关闭计划' }))
-    expect(onCloseTab).toHaveBeenCalledWith('plan')
+    await user.click(within(panel).getByRole('button', { name: '关闭进度' }))
+    expect(onCloseTab).toHaveBeenCalledWith('progress')
 
     await user.click(within(panel).getByRole('button', { name: '打开其他面板' }))
     await user.click(await screen.findByRole('menuitem', { name: '文件' }))
@@ -667,16 +672,16 @@ describe('SessionSidePanel', () => {
         onOpenPanel={() => {}}
         onActivateTab={onActivateTab}
         onHome={() => {}}
-        tabs={['diff', 'plan']}
+        tabs={['diff', 'progress']}
         onCloseTab={onCloseTab}
       />,
     )
     const panel = screen.getByRole('dialog', { name: '会话信息' })
-    const tab = within(panel).getByRole('tab', { name: '计划' })
+    const tab = within(panel).getByRole('tab', { name: '进度' })
     // 中键按下不触发自动滚动。
     expect(fireEvent.mouseDown(tab, { button: 1 })).toBe(false)
     fireEvent(tab, new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }))
-    expect(onCloseTab).toHaveBeenCalledWith('plan')
+    expect(onCloseTab).toHaveBeenCalledWith('progress')
     expect(onActivateTab).not.toHaveBeenCalled()
     // 左键的 auxclick 不关闭。
     fireEvent(tab, new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 0 }))
@@ -693,9 +698,9 @@ describe('SessionSidePanel', () => {
     const outside = screen.getByRole('button', { name: '面板外' })
     outside.focus()
     const panel = screen.getByRole('dialog', { name: '会话信息' })
-    const tab = within(panel).getByRole('tab', { name: '计划' })
+    const tab = within(panel).getByRole('tab', { name: '进度' })
     fireEvent(tab, new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }))
-    expect(screen.queryByRole('tab', { name: '计划' })).toBeNull()
+    expect(screen.queryByRole('tab', { name: '进度' })).toBeNull()
     expect(document.activeElement).toBe(outside)
   })
 
@@ -903,19 +908,80 @@ describe('SessionSidePanel', () => {
     expect(await within(panel).findByText('还没有记忆')).toBeTruthy()
   })
 
-  it('registers the goal panel without offering it in the add menu', async () => {
+  it('registers the unified progress panel in the add menu', async () => {
     const user = userEvent.setup()
-    expect(SESSION_PANELS).toContain('goal')
+    expect(SESSION_PANELS).toContain('progress')
+    expect(SESSION_PANELS).not.toContain('plan')
+    expect(SESSION_PANELS).not.toContain('goal')
     wrap(<Harness initialPanel="home" initialTabs={[]} />)
     const panel = screen.getByRole('dialog', { name: '会话信息' })
     await user.click(within(panel).getByRole('button', { name: '打开其他面板' }))
-    expect(await screen.findByRole('menuitem', { name: '文件' })).toBeTruthy()
-    expect(screen.queryByRole('menuitem', { name: '目标' })).toBeNull()
+    expect(await screen.findByRole('menuitem', { name: '进度' })).toBeTruthy()
   })
 
-  it('renders the goal panel empty state', () => {
-    wrap(<Harness initialPanel="goal" initialTabs={['goal']} />)
-    expect(screen.getByText('还没有目标。')).toBeTruthy()
+  it('renders the progress panel empty state when view has no goal, plan, or task list', () => {
+    wrap(
+      <SessionSidePanel
+        sessionId="s1"
+        view={createSessionView('s1')}
+        status="idle"
+        panel="progress"
+        selectedPlanId={undefined}
+        onOpenPanel={() => {}}
+        onActivateTab={() => {}}
+        onHome={() => {}}
+        tabs={['progress']}
+        onCloseTab={() => {}}
+      />,
+    )
+    expect(screen.getByText('还没有目标、计划或任务。')).toBeTruthy()
+  })
+
+  it('renders plan and standalone task list in progress panel without duplicating plan-bound list', () => {
+    const mixedView: SessionView = {
+      ...view,
+      plans: [plan],
+      taskLists: [
+        {
+          listId: 'tl-plan',
+          title: plan.content.goal,
+          source: 'plan',
+          planId: plan.planId,
+          items: [{ itemId: 's1', title: '只属于计划的步骤', status: 'in_progress' }],
+          closed: false,
+          seq: 7,
+          runId: 'r1',
+        },
+        {
+          listId: 'tl-standalone',
+          title: '独立收尾清单',
+          source: 'ad_hoc',
+          items: [{ itemId: 't1', title: '跑完端到端回归', status: 'pending' }],
+          closed: false,
+          seq: 8,
+          runId: 'r1',
+        },
+      ],
+    }
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionPanelContent
+          panel="progress"
+          sessionId="s1"
+          view={mixedView}
+          status="running"
+          active
+          selectedPlanId={plan.planId}
+          selectedChangeSetId={undefined}
+          selectedRunId={undefined}
+          onOpenPanel={() => {}}
+        />
+      </I18nextProvider>,
+    )
+    const region = screen.getByLabelText('进度')
+    expect(within(region).getAllByText('只属于计划的步骤')).toHaveLength(1)
+    expect(within(region).getByText('独立收尾清单')).toBeTruthy()
+    expect(within(region).getByText('跑完端到端回归')).toBeTruthy()
   })
 
   it('renders the sub-agent panel for the selected run', () => {

@@ -8,20 +8,25 @@
 import { ChevronRight, FileDiff, GitBranch, ListTodo } from 'lucide-react'
 import { useEffect, useRef, useState, type ComponentType } from 'react'
 import { useTranslation } from 'react-i18next'
-import { planProgressSteps, resolvePlanPanelPlan, type SessionView } from '@cairn/core'
+import {
+  planProgressSteps,
+  resolvePlanPanelPlan,
+  type SessionView,
+  type TaskListView,
+} from '@cairn/core'
 import type { ChangeSetSummary, ProjectSummary, SessionStatus } from '@cairn/protocol'
 import { ArtifactsPanel } from './ArtifactsPanel.js'
 import { GitPanel } from './GitPanel.js'
 import { ChangeSetReview, ChangeSetStatusBadge } from './ChangeSetReview.js'
 import { DelegationPanel } from './DelegationPanel.js'
-import { GoalPanel } from './GoalPanel.js'
+import { GoalSection } from './GoalPanel.js'
 import { MemoryPanel } from './MemoryPanel.js'
 import { ChangeCounts } from './DiffCard.js'
 import { RunPanel } from './RunPanel.js'
 import { SessionChangesPanel } from './FileChanges.js'
 import { FileTreeBrowser } from './FileTreeBrowser.js'
 import { PlanDetails, planInProgress } from './PlanCard.js'
-import { ProgressPanel } from './ProgressCard.js'
+import { ProgressPanel, Spinner, StepRow } from './ProgressCard.js'
 import { SessionBriefPanel } from './SessionBrief.js'
 import { StructuredResultPanel } from './StructuredResultPanel.js'
 import type { StructuredPayload } from './StructuredReviewResult.js'
@@ -33,13 +38,19 @@ export type SessionPanel =
   | 'artifacts'
   | 'git'
   | 'run'
+  | 'progress'
   | 'diff'
   | 'brief'
-  | 'plan'
-  | 'goal'
   | 'delegation'
   | 'memory'
   | 'result'
+
+/** 已合并为 `progress` 的旧面板标识，保留用于入口与持久化状态兼容。 */
+export type LegacySessionPanel = 'plan' | 'goal'
+
+export function normalizeSessionPanel(panel: SessionPanel | LegacySessionPanel): SessionPanel {
+  return panel === 'plan' || panel === 'goal' ? 'progress' : panel
+}
 
 /** 「运行」标签里的两个分组：用户终端与受管后台命令。 */
 export type RunSection = 'terminal' | 'background'
@@ -321,28 +332,113 @@ function BriefPanel({ sessionId }: SessionPanelContext) {
   return <SessionBriefPanel sessionId={sessionId} />
 }
 
-function PlanPanel({ view, selectedPlanId, status }: SessionPanelContext) {
+function TaskListSection({
+  list,
+  running,
+}: {
+  readonly list: TaskListView
+  readonly running: boolean
+}) {
   const { t } = useTranslation('session')
+  const finished = list.items.filter(
+    (item) => item.status === 'done' || item.status === 'skipped',
+  ).length
+  const listRunning =
+    running && !list.closed && list.items.some((item) => item.status === 'in_progress')
+  return (
+    <section aria-label={list.title || t('taskList.progress.label')} className="px-4 pt-3 pb-4">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <ListTodo aria-hidden className="size-3.5 shrink-0 text-muted" />
+          <h3 className="truncate text-ui font-medium text-fg">
+            {list.title || t('taskList.progress.label')}
+          </h3>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          {listRunning && (
+            <span className="flex items-center gap-1 text-micro text-accent">
+              <Spinner size={10} />
+              {t('plan.progress.running')}
+            </span>
+          )}
+          <span className="tabular text-caption text-muted">
+            {t('plan.progress.count', { done: finished, total: list.items.length })}
+          </span>
+        </div>
+      </div>
+      <ol className="mt-2.5 flex flex-col gap-2">
+        {list.items.map((item) => (
+          <StepRow
+            key={item.itemId}
+            status={item.status}
+            title={item.title}
+            {...(item.note !== undefined ? { note: item.note } : {})}
+            running={listRunning}
+          />
+        ))}
+      </ol>
+    </section>
+  )
+}
+
+function UnifiedProgressPanel(context: SessionPanelContext) {
+  const { t } = useTranslation('session')
+  const { view, selectedPlanId, status } = context
+  const hasGoal = (view?.goalOrder.length ?? 0) > 0
   const plans = view?.plans ?? []
   const plan = resolvePlanPanelPlan(plans, selectedPlanId)
   const steps = view && plan ? planProgressSteps(view, plan) : undefined
-  const running =
+  const planRunning =
     plan !== undefined &&
     status === 'running' &&
     plan.status === 'approved' &&
     planInProgress(plan, steps ?? plan.steps)
+
+  // 已被当前展示的计划吸收的任务列表不再重复渲染。
+  const standaloneLists = (view?.taskLists ?? []).filter(
+    (list) => !(plan !== undefined && list.source === 'plan' && list.planId === plan.planId),
+  )
+  const activeStandalone = standaloneLists.filter((list) => !list.closed)
+  const latestStandalone = standaloneLists[standaloneLists.length - 1]
+  const visibleLists =
+    activeStandalone.length > 0
+      ? activeStandalone
+      : !hasGoal && plan === undefined && latestStandalone !== undefined
+        ? [latestStandalone]
+        : []
+
+  if (!hasGoal && plan === undefined && visibleLists.length === 0) {
+    return (
+      <PanelEmpty icon={<ListTodo />} hint={t('sidePanel.emptyProgressHint')}>
+        {t('sidePanel.emptyProgress')}
+      </PanelEmpty>
+    )
+  }
+
   return (
-    <ProgressPanel label={t('sidePanel.plan')}>
-      {plan ? (
-        <PlanDetails
-          key={plan.planId}
-          plan={plan}
-          {...(steps ? { steps } : {})}
-          running={running}
-        />
-      ) : (
-        <PanelEmpty icon={<ListTodo />}>{t('sidePanel.emptyPlan')}</PanelEmpty>
-      )}
+    <ProgressPanel label={t('sidePanel.progress')}>
+      <div className="divide-y divide-hair">
+        {hasGoal && (
+          <div>
+            <GoalSection {...context} />
+          </div>
+        )}
+        {plan !== undefined && (
+          <div className={hasGoal ? 'pt-2' : undefined}>
+            <PlanDetails
+              key={plan.planId}
+              plan={plan}
+              {...(steps ? { steps } : {})}
+              running={planRunning}
+            />
+          </div>
+        )}
+        {visibleLists.map((list) => (
+          <div key={list.listId}>
+            <TaskListSection list={list} running={status === 'running'} />
+          </div>
+        ))}
+      </div>
     </ProgressPanel>
   )
 }
@@ -381,6 +477,13 @@ export const SESSION_PANEL_DEFINITIONS: readonly SessionPanelDefinition[] = [
     content: RunPanel,
   },
   {
+    id: 'progress',
+    shortLabel: 'sidePanel.progressShort',
+    label: 'sidePanel.progress',
+    addable: true,
+    content: UnifiedProgressPanel,
+  },
+  {
     id: 'diff',
     shortLabel: 'sidePanel.diff',
     label: 'sidePanel.diff',
@@ -393,20 +496,6 @@ export const SESSION_PANEL_DEFINITIONS: readonly SessionPanelDefinition[] = [
     label: 'sidePanel.brief',
     addable: false,
     content: BriefPanel,
-  },
-  {
-    id: 'plan',
-    shortLabel: 'sidePanel.plan',
-    label: 'sidePanel.plan',
-    addable: false,
-    content: PlanPanel,
-  },
-  {
-    id: 'goal',
-    shortLabel: 'sidePanel.goalShort',
-    label: 'sidePanel.goal',
-    addable: false,
-    content: GoalPanel,
   },
   {
     id: 'delegation',

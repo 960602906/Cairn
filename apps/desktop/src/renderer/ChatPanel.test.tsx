@@ -158,7 +158,7 @@ describe('ChatPanel', () => {
     expect(tabNames()).toEqual(['首页'])
     expect(screen.getByRole('tab', { name: '首页' }).getAttribute('aria-selected')).toBe('true')
 
-    // 「+」菜单只列出固定入口；改动、概要、计划都在对话里点开。
+    // 「+」菜单列出固定入口（含进度）；改动、概要只在对话里点开。
     const panel = screen.getByRole('dialog', { name: '会话信息' })
     expect(within(panel).queryByRole('button', { name: '打开改动' })).toBeNull()
     expect(within(panel).queryByRole('button', { name: '打开概要' })).toBeNull()
@@ -168,11 +168,11 @@ describe('ChatPanel', () => {
       '产物',
       'Git',
       '运行',
+      '进度',
       '记忆',
     ])
     expect(screen.queryByRole('menuitem', { name: '改动' })).toBeNull()
     expect(screen.queryByRole('menuitem', { name: '概要' })).toBeNull()
-    expect(screen.queryByRole('menuitem', { name: '计划' })).toBeNull()
     await userEvent.click(await screen.findByRole('menuitem', { name: '文件' }))
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
     expect(tabNames()).toEqual(['首页', '文件树'])
@@ -698,7 +698,7 @@ describe('ChatPanel', () => {
 
     // 点目标在右侧打开完整计划。
     await userEvent.click(within(card).getByRole('button', { name: '整理设置页' }))
-    expect(screen.getByRole('tab', { name: '计划' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('tab', { name: '进度' }).getAttribute('aria-selected')).toBe('true')
 
     // 步骤全部做完后卡片消失。
     emit(ev(base + 4, 'plan.step.updated', { planId: 'pl1', stepIndex: 1, status: 'done' }))
@@ -757,8 +757,9 @@ describe('ChatPanel', () => {
     const card = await screen.findByRole('region', { name: '任务进度' })
     expect(within(card).getByText('修测试')).toBeTruthy()
     expect(within(card).getByText('1 / 2')).toBeTruthy()
-    // 临时列表没有计划可打开。
-    expect(within(card).queryByRole('button', { name: '修测试' })).toBeNull()
+    // 临时列表也可以点击标题打开统一的「进度」面板。
+    await userEvent.click(within(card).getByRole('button', { name: '修测试' }))
+    expect(screen.getByRole('tab', { name: '进度' }).getAttribute('aria-selected')).toBe('true')
     const column = document.querySelector('[class*="max-w-[840px]"]')
     const composerShell = document.querySelector('[class*="max-w-[880px]"]')
     expect(column?.contains(card)).toBe(true)
