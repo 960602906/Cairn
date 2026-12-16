@@ -383,8 +383,8 @@ describe('MemoryPanel（M7-04 & M10）', () => {
         pinned: false,
         useCount: 0,
         source: 'extract' as const,
-        createdAt: 10,
-        updatedAt: 10,
+        createdAt: 12,
+        updatedAt: 12,
       },
       {
         memoryId: 'prop-2',
