@@ -348,13 +348,8 @@ const agents = createAgentService({
  * 记忆写入（M7-03）：`remember` 工具经宿主转交到这里，按 Agent 定义提议或直接生效。
  * `auto` 还要用户在设置里打开“允许 Agent 自动记忆”，否则退回提议。
  */
-const { memories, gatewayMemories } = createStartupMemory({
-  storage,
-  events,
-  agents,
-  settings,
-  credentials,
-})
+const startupMemory = createStartupMemory({ storage, events, agents, settings, credentials })
+const { memories, gatewayMemories } = startupMemory
 /** 空闲维护（M10-04）：安全模式下跳过。 */
 const memoryMaintenance = safeModeStatus.enabled
   ? undefined
