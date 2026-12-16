@@ -543,6 +543,23 @@ describe('useStickToBottom', () => {
     expect(el.scrollTop).toBe(1800)
   })
 
+  it('falls back to immediate scroll when content is not mounted', () => {
+    let scrollToBottom: ((smooth?: boolean) => void) | undefined
+    const ScrollerOnly = () => {
+      const scroller = useRef<HTMLDivElement>(null)
+      const content = useRef<HTMLDivElement>(null)
+      const result = useStickToBottom(scroller, content, 'scroller-only')
+      scrollToBottom = result.scrollToBottom
+      return <div data-testid="scroller" ref={scroller} />
+    }
+    const { getByTestId } = render(<ScrollerOnly />)
+    const el = getByTestId('scroller')
+    layout(el, { scrollHeight: 500, clientHeight: 200 })
+    el.scrollTop = 0
+    act(() => scrollToBottom!(true))
+    expect(el.scrollTop).toBe(500)
+  })
+
   it('does nothing when the scroller is not mounted', () => {
     vi.stubGlobal('ResizeObserver', undefined)
     let scrollToBottom: ((smooth?: boolean) => void) | undefined

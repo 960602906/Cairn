@@ -163,34 +163,37 @@ export function useStickToBottom(
     el.addEventListener('scroll', onScroll, { passive: true })
     el.addEventListener('wheel', onWheel, { passive: true })
 
-    let observer: ResizeObserver | undefined
-    if (typeof ResizeObserver !== 'undefined') {
-      observer = new ResizeObserver(() => {
-        const growth = el.scrollHeight - lastHeight
-        lastHeight = el.scrollHeight
-        markAdjusting()
-        if (pinned.current) {
-          // 一次长了一大块，或者正在缓动（这一串增长还没追完）：缓动过去；
-          // 流式输出每帧只涨几个像素，仍然即时贴底。
-          if (following || growth >= SMOOTH_GROWTH) followBottom()
-          else toBottom()
-        } else if (el.scrollHeight - el.clientHeight <= THRESHOLD) {
-          // 内容缩到不足一屏（例如切换/删除消息）时已经没有可滚的余地，重新贴底。
-          updatePinned(true)
-        }
-      })
-      observer.observe(inner)
-      observer.observe(el)
-    }
-
-    return () => {
+    const cleanup = () => {
       stopFollowing()
       followBottomRef.current = null
       markAdjustingRef.current = () => undefined
       if (adjustingFrame !== 0) cancelAnimationFrame(adjustingFrame)
       el.removeEventListener('scroll', onScroll)
       el.removeEventListener('wheel', onWheel)
-      observer?.disconnect()
+    }
+
+    if (typeof ResizeObserver === 'undefined') return cleanup
+
+    const observer = new ResizeObserver(() => {
+      const growth = el.scrollHeight - lastHeight
+      lastHeight = el.scrollHeight
+      markAdjusting()
+      if (pinned.current) {
+        // 一次长了一大块，或者正在缓动（这一串增长还没追完）：缓动过去；
+        // 流式输出每帧只涨几个像素，仍然即时贴底。
+        if (following || growth >= SMOOTH_GROWTH) followBottom()
+        else toBottom()
+      } else if (el.scrollHeight - el.clientHeight <= THRESHOLD) {
+        // 内容缩到不足一屏（例如切换/删除消息）时已经没有可滚的余地，重新贴底。
+        updatePinned(true)
+      }
+    })
+    observer.observe(inner)
+    observer.observe(el)
+
+    return () => {
+      cleanup()
+      observer.disconnect()
     }
   }, [scroller, content, key, updatePinned])
 
