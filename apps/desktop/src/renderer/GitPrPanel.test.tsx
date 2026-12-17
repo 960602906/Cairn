@@ -40,6 +40,7 @@ describe('GitPrPanel', () => {
       })),
     })
     expect(await screen.findByText(/gh auth login/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '刷新' }))
   })
 
   it('shows platform-specific message for Gitee and private Git repos, and surfaces private GitHub errors', async () => {

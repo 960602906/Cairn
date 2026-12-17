@@ -102,12 +102,7 @@ export function parseGithubItemRef(
 }
 
 function isNoPrFoundError(error: unknown): boolean {
-  const msg =
-    error instanceof RpcError
-      ? String(error.params?.['message'] ?? error.message)
-      : error instanceof Error
-        ? error.message
-        : String(error)
+  const msg = error instanceof RpcError ? String(error.params?.['message'] ?? error.message) : ''
   return /no pull requests found|could not find pull request/i.test(msg)
 }
 
@@ -157,7 +152,7 @@ function extractJsonDraft(
   text: string,
 ): { readonly title: string; readonly body: string } | undefined {
   const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(text)
-  const candidate = (fenced ? fenced[1] : text)?.trim()
+  const candidate = (fenced?.[1] ?? text).trim()
   if (!candidate) return undefined
   const start = candidate.indexOf('{')
   const end = candidate.lastIndexOf('}')
@@ -363,9 +358,6 @@ export function createGithubService(options: GithubServiceOptions): GithubServic
         }
         return { pr, commitsAhead }
       } catch (error) {
-        if (error instanceof RpcError && error.code === GithubErrorCode.GhUnavailable) {
-          throw error
-        }
         if (isNoPrFoundError(error)) {
           return { commitsAhead }
         }
