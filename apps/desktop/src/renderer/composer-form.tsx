@@ -272,7 +272,10 @@ export function ComposerForm(props: ComposerFormProps) {
           onKeyDown={keyDown}
           onSelect={mention.onCaret}
           onPaste={(e) => {
-            const pasted = e.clipboardData?.getData('text/plain')
+            const pasted =
+              typeof e.clipboardData?.getData === 'function'
+                ? e.clipboardData.getData('text/plain')
+                : ''
             if (pasted) onPasteText?.(pasted)
           }}
           className="relative block max-h-[200px] min-h-6 w-full resize-none overflow-y-hidden break-words bg-transparent px-1 text-body text-transparent caret-fg outline-none placeholder:text-faint"
