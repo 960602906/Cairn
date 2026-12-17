@@ -105,6 +105,7 @@ export function SessionHome({
   )
   const { status: gitWorkingStatus } = useGitWorkingStatus(
     view?.info?.projectId ?? project?.projectId,
+    { sessionId: sessionId === '' ? undefined : sessionId },
   )
   const projectName = projectDisplayName(
     project,

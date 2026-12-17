@@ -733,4 +733,56 @@ describe('createGitLogService (real git repo)', () => {
       }),
     ).rejects.toMatchObject({ code: GitLogErrorCode.InvalidPath })
   })
+
+  it('reads worktree session status and diff from the session workspace instead of the project root', async () => {
+    const repoDir = makeDir('cairn-gitlog-worktree-repo-')
+    const parentDir = makeDir('cairn-gitlog-worktree-parent-')
+    const worktreeDir = path.join(parentDir, 'isolated')
+    const git = createGitRunner({ env: { PATH: process.env['PATH'] ?? '' } })
+
+    await git.run(['init', '-b', 'main'], { cwd: repoDir })
+    await git.run(['config', 'user.name', 'Alice'], { cwd: repoDir })
+    await git.run(['config', 'user.email', 'alice@example.com'], { cwd: repoDir })
+    writeFileSync(path.join(repoDir, 'tracked.txt'), 'base\n')
+    await git.run(['add', 'tracked.txt'], { cwd: repoDir })
+    await git.run(['commit', '-m', 'init'], { cwd: repoDir })
+    await git.run(['worktree', 'add', '--detach', worktreeDir], { cwd: repoDir })
+
+    const storage = createMemoryStorage()
+    storage.projects.create({ projectId: 'p1', name: 'Repo', path: repoDir })
+    storage.sessions.create({
+      sessionId: 'wt1',
+      projectId: 'p1',
+      workspacePath: worktreeDir,
+      title: 'Isolated',
+    })
+    const service = createGitLogService({ git, storage })
+
+    // 项目主目录仍然干净；改动只存在于 worktree 会话工作区。
+    const projectStatus = await service.workingStatus({ projectId: 'p1' })
+    expect(projectStatus.files).toEqual([])
+
+    writeFileSync(path.join(worktreeDir, 'tracked.txt'), 'changed in worktree\n')
+
+    const worktreeStatus = await service.workingStatus({ projectId: 'p1', sessionId: 'wt1' })
+    expect(worktreeStatus.files).toEqual([
+      expect.objectContaining({ path: 'tracked.txt', code: 'M' }),
+    ])
+
+    const diff = await service.fileDiff({
+      projectId: 'p1',
+      sessionId: 'wt1',
+      sha: GIT_WORKING_TREE_REF,
+      path: 'tracked.txt',
+    })
+    expect(diff).toMatchObject({
+      state: 'ready',
+      before: 'base\n',
+      after: 'changed in worktree\n',
+    })
+
+    await expect(
+      service.workingStatus({ projectId: 'p1', sessionId: 'missing' }),
+    ).rejects.toMatchObject({ code: GitLogErrorCode.SessionNotFound })
+  })
 })

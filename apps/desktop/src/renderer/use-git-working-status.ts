@@ -19,13 +19,16 @@ interface ProjectStatusEntry {
 
 const cachesByBridge = new WeakMap<CairnBridge, Map<string, ProjectStatusEntry>>()
 
-function getEntry(bridge: CairnBridge, projectId: string): ProjectStatusEntry {
+const cacheKey = (projectId: string, sessionId?: string): string =>
+  sessionId === undefined ? projectId : `${projectId}:${sessionId}`
+
+function getEntry(bridge: CairnBridge, key: string): ProjectStatusEntry {
   let map = cachesByBridge.get(bridge)
   if (!map) {
     map = new Map()
     cachesByBridge.set(bridge, map)
   }
-  let entry = map.get(projectId)
+  let entry = map.get(key)
   if (!entry) {
     entry = {
       data: undefined,
@@ -34,7 +37,7 @@ function getEntry(bridge: CairnBridge, projectId: string): ProjectStatusEntry {
       loadedOnce: false,
       listeners: new Set(),
     }
-    map.set(projectId, entry)
+    map.set(key, entry)
   }
   return entry
 }
@@ -47,15 +50,19 @@ function isValidWorkingStatus(value: unknown): value is GitWorkingStatusResult {
 
 export function refreshGitWorkingStatus(
   projectId: string | undefined,
+  sessionId?: string | undefined,
 ): Promise<GitWorkingStatusResult | undefined> {
   const bridge = window.cairn
   const api = getMainApi()
   if (!projectId || !bridge || !api) return Promise.resolve(undefined)
-  const entry = getEntry(bridge, projectId)
+  const entry = getEntry(bridge, cacheKey(projectId, sessionId))
   if (entry.inflight) return entry.inflight
 
   const task = api
-    .request('project.gitWorkingStatus', { projectId })
+    .request('project.gitWorkingStatus', {
+      projectId,
+      ...(sessionId === undefined ? {} : { sessionId }),
+    })
     .then((res) => {
       entry.loadedOnce = true
       const next = isValidWorkingStatus(res) ? res : undefined
@@ -83,6 +90,8 @@ export interface UseGitWorkingStatusOptions {
   readonly enabled?: boolean | undefined
   /** 会话状态或事件计数指纹；变化时自动刷新工作区状态（例如轮次完成或撤销改动后）。 */
   readonly refreshKey?: string | number | undefined
+  /** worktree 会话传入后读取该会话工作区，而不是项目主目录。 */
+  readonly sessionId?: string | undefined
 }
 
 export interface GitWorkingStatusHookResult {
@@ -95,49 +104,51 @@ export function useGitWorkingStatus(
   projectId: string | undefined,
   options: UseGitWorkingStatusOptions = {},
 ): GitWorkingStatusHookResult {
-  const { enabled = true, refreshKey } = options
+  const { enabled = true, refreshKey, sessionId } = options
   const [, bump] = useState(0)
   const [loading, setLoading] = useState(false)
   const prevRefreshKey = useRef(refreshKey)
 
   const bridge = window.cairn
-  const entry = projectId && enabled && bridge ? getEntry(bridge, projectId) : undefined
+  const entry =
+    projectId && enabled && bridge ? getEntry(bridge, cacheKey(projectId, sessionId)) : undefined
 
   useEffect(() => {
     const currentBridge = window.cairn
     if (!projectId || !enabled || !currentBridge) return
-    const target = getEntry(currentBridge, projectId)
+    const key = cacheKey(projectId, sessionId)
+    const target = getEntry(currentBridge, key)
     const notify = () => bump((n) => n + 1)
     target.listeners.add(notify)
 
     if (!target.loadedOnce && !target.inflight) {
-      void refreshGitWorkingStatus(projectId)
+      void refreshGitWorkingStatus(projectId, sessionId)
     }
 
     const onFocus = () => {
-      void refreshGitWorkingStatus(projectId)
+      void refreshGitWorkingStatus(projectId, sessionId)
     }
     window.addEventListener('focus', onFocus)
     return () => {
       target.listeners.delete(notify)
       window.removeEventListener('focus', onFocus)
     }
-  }, [enabled, projectId])
+  }, [enabled, projectId, sessionId])
 
   useEffect(() => {
     if (prevRefreshKey.current === refreshKey) return
     prevRefreshKey.current = refreshKey
-    if (projectId && enabled) void refreshGitWorkingStatus(projectId)
-  }, [enabled, projectId, refreshKey])
+    if (projectId && enabled) void refreshGitWorkingStatus(projectId, sessionId)
+  }, [enabled, projectId, refreshKey, sessionId])
 
   const refresh = useCallback(async () => {
     setLoading(true)
     try {
-      return await refreshGitWorkingStatus(projectId)
+      return await refreshGitWorkingStatus(projectId, sessionId)
     } finally {
       setLoading(false)
     }
-  }, [projectId])
+  }, [projectId, sessionId])
 
   return {
     status: entry?.data,

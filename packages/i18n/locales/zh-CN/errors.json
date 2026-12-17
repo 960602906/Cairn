@@ -49,6 +49,7 @@
   "artifact.failed": "读写产物时发生错误",
   "git_log.unavailable": "Git 提交记录服务不可用",
   "git_log.project_not_found": "找不到对应的工作空间",
+  "git_log.session_not_found": "找不到对应的会话",
   "git_log.invalid_revision": "无效的 Git 修订或分支：{{revision}}",
   "git_log.invalid_path": "无效的仓库文件路径",
   "git_log.failed": "无法读取提交记录（{{sha}}）",

@@ -15,6 +15,13 @@
 - 新增内置专家团模板与六位只读领域专家（安全、性能、可访问性、兼容性、架构、测试策略）：提供通用「专家团」以及「发布前体检专家团」「重构评审专家团」「界面体验专家团」四个模板。主控按问题在同一轮并行召集专家，核对关键结论后输出共识、分歧与未覆盖风险，再自行修改代码；专家不进入内置 Agent 列表与会话选择器，也不在普通会话中默认可委派。
   Added built-in expert panel templates and six read-only domain experts (security, performance, accessibility, compatibility, architecture, test strategy): a general "Expert panel" plus "Pre-release checkup", "Refactor review", and "UI experience" panels. The coordinator convenes relevant experts in parallel, verifies key claims, and reports consensus, disagreements, and uncovered risks before making any edits. Experts stay hidden from the built-in agent list and picker and are not delegate targets in ordinary sessions.
 
+### Fixed
+
+- 修复 worktree 会话中 Git「改动」面板与文件 Diff 仍读取项目主目录，导致点击改动文件看不到实际差异的问题；现在按会话工作区读取提交图、未提交状态与文件差异。
+  Fixed the Git changes panel and file diff in worktree sessions reading the project root instead of the session workspace, so clicking a changed file no longer shows an empty diff; commit graph, working status, and file diff now use the session workspace.
+- 修复点击对话导航条跳转轮次时整页一起上移的问题：轮次定位现在只滚动对话列自身，不再用 `scrollIntoView` 连带滚动外层容器。
+  Fixed the whole page scrolling upward when clicking a turn on the conversation rail: turn navigation now scrolls only the chat column instead of using `scrollIntoView` and dragging outer scroll containers along.
+
 ## [0.2.4] - 2026-12-16
 
 ### Added

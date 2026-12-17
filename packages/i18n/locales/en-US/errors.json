@@ -49,6 +49,7 @@
   "artifact.failed": "Something went wrong while accessing the artifact",
   "git_log.unavailable": "Git history is not available",
   "git_log.project_not_found": "The workspace could not be found",
+  "git_log.session_not_found": "The session could not be found",
   "git_log.invalid_revision": "Invalid Git revision or branch: {{revision}}",
   "git_log.invalid_path": "Invalid repository file path",
   "git_log.failed": "Could not read commit details ({{sha}})",

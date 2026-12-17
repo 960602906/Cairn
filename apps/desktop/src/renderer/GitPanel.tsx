@@ -38,6 +38,7 @@ export function GitPanel(context: SessionPanelContext) {
   } = useGitWorkingStatus(projectId, {
     enabled: active && projectId !== undefined,
     refreshKey,
+    sessionId,
   })
 
   const workingCount = workingStatus?.isRepo ? workingStatus.files.length : 0
