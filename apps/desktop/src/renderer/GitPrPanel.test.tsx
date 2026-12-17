@@ -332,6 +332,11 @@ describe('GitPrPanel', () => {
       })),
     })
     expect(await screen.findByText('Draft')).toBeTruthy()
+    cleanup()
+
+    // Renders safely when getGithubStatus is omitted from store
+    renderWithStore({})
+    expect(screen.getByRole('button', { name: '确认推送并创建 PR' })).toBeTruthy()
   })
 
   it('auto-generates AI PR draft, regenerates, and creates PR on confirmation', async () => {

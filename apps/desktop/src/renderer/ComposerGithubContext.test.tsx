@@ -85,6 +85,17 @@ describe('ComposerGithubContext', () => {
               labels: [],
               comments: [],
             },
+            {
+              kind: 'pr',
+              number: 500,
+              title: 'PR chip',
+              state: 'OPEN',
+              author: 'bob',
+              url: 'https://github.com/acme/cairn/pull/500',
+              body: '',
+              labels: [],
+              comments: [],
+            },
           ]}
           onRemove={onRemove}
         />

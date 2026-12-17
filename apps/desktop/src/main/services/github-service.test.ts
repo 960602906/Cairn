@@ -839,5 +839,22 @@ describe('createGithubService', () => {
     await expect(
       svcNoAi.prCreate({ sessionId: 's1', title: 'T', body: 'B', draft: true, pushBranch: false }),
     ).resolves.toEqual({ number: 91, url: 'https://github.com/acme/trail/pull/91' })
+
+    // prDraft with model configured but no credentials falls back cleanly
+    const svcNoCreds = createGithubService({
+      storage,
+      settings: makeSettings(true),
+      credentials: { resolve: async () => undefined },
+      complete: async () => ({ ok: false, error: { code: 'no_key' }, retryable: false }),
+      exec: async (file, args) => {
+        if (file === 'git' && args[0] === 'symbolic-ref')
+          return { stdout: 'refs/remotes/origin/main\n', stderr: '' }
+        if (file === 'git' && args[0] === 'rev-parse') return { stdout: 'feat/nc\n', stderr: '' }
+        if (file === 'git' && args[0] === 'log') return { stdout: 'chore: init\n', stderr: '' }
+        if (file === 'git' && args[0] === 'diff') return { stdout: '', stderr: '' }
+        throw new Error('unexpected')
+      },
+    })
+    expect((await svcNoCreds.prDraft({ sessionId: 's1' })).generatedBy).toBe('fallback')
   })
 })
