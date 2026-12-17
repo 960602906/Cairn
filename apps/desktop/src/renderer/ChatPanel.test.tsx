@@ -12,9 +12,11 @@ import { FILE_DRAG_TYPE } from './file-drag.js'
 import { createSessionStore } from './session-store.js'
 import { COMPOSER_INSERT_EVENT } from './layout/shortcuts.js'
 import { SessionStoreProvider } from './store-context.js'
+import { clearScrollPositionMemory } from './stick-to-bottom.js'
 import { TooltipProvider } from './ui/index.js'
 afterEach(() => {
   cleanup()
+  clearScrollPositionMemory()
   vi.unstubAllGlobals()
   delete (window as { cairn?: unknown }).cairn
 })

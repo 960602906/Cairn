@@ -203,9 +203,7 @@ function scrollTurnIntoContainer(
   behavior: ScrollBehavior,
 ): void {
   const top =
-    container.scrollTop +
-    target.getBoundingClientRect().top -
-    container.getBoundingClientRect().top
+    container.scrollTop + target.getBoundingClientRect().top - container.getBoundingClientRect().top
   container.scrollTo({ top, behavior })
 }
 

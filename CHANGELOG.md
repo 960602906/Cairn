@@ -21,6 +21,8 @@
   Fixed the Git changes panel and file diff in worktree sessions reading the project root instead of the session workspace, so clicking a changed file no longer shows an empty diff; commit graph, working status, and file diff now use the session workspace.
 - 修复点击对话导航条跳转轮次时整页一起上移的问题：轮次定位现在只滚动对话列自身，不再用 `scrollIntoView` 连带滚动外层容器。
   Fixed the whole page scrolling upward when clicking a turn on the conversation rail: turn navigation now scrolls only the chat column instead of using `scrollIntoView` and dragging outer scroll containers along.
+- 修复切换会话后聊天列总是回到顶部的问题：每个会话离开时的滚动位置会记住，切回时恢复原位置；新会话仍默认贴底。
+  Fixed the chat column resetting to the top after switching sessions: each session now remembers its scroll position and restores it when you switch back, while new sessions still start pinned to the bottom.
 
 ## [0.2.4] - 2026-12-16
 

@@ -2,10 +2,15 @@
 import { act, cleanup, render } from '@testing-library/react'
 import { useRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { useStickToBottom, wheelConsumedByNestedScroller } from './stick-to-bottom.js'
+import {
+  clearScrollPositionMemory,
+  useStickToBottom,
+  wheelConsumedByNestedScroller,
+} from './stick-to-bottom.js'
 
 afterEach(() => {
   cleanup()
+  clearScrollPositionMemory()
   vi.unstubAllGlobals()
 })
 
@@ -177,6 +182,21 @@ describe('useStickToBottom', () => {
       if (original) Object.defineProperty(proto, 'scrollHeight', original)
       else delete (proto as { scrollHeight?: number }).scrollHeight
     }
+  })
+
+  it('restores each key’s saved scroll position when switching back', () => {
+    const { getByTestId, rerender } = render(<Harness id="a" />)
+    const el = getByTestId('scroller')
+    layout(el, { scrollHeight: 1000, clientHeight: 300 })
+
+    // 上翻到中间位置后切走；切回来时要恢复这个位置，而不是默认回底部。
+    el.scrollTop = 200
+    act(() => el.dispatchEvent(new Event('scroll')))
+    rerender(<Harness id="b" />)
+    expect(el.scrollTop).toBe(1000)
+
+    rerender(<Harness id="a" />)
+    expect(el.scrollTop).toBe(200)
   })
 
   it('keeps pinned when content grows before the scroll event from scrollToBottom settles', async () => {
