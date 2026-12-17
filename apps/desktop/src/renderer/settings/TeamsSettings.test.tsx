@@ -42,6 +42,7 @@ const teamSummary: AgentTeamSummary = {
   description: {},
   pattern: 'delegate',
   coordinator: BUILTIN_CODER.id,
+  members: [BUILTIN_EXPLORER.id],
   memberCount: 1,
   archived: false,
   status: 'published',

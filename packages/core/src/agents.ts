@@ -25,6 +25,9 @@ import {
   DELEGATION_DEFAULT_MAX_DEPTH,
   DELEGATION_DEFAULT_MAX_PARALLEL,
 } from '@cairn/protocol'
+import { BUILTIN_EXPERTS, BUILTIN_EXPERT_IDS } from './experts.js'
+
+export * from './experts.js'
 
 /** Agent 管理工具给模型看的名称。 */
 export const LIST_AGENTS_TOOL = 'list_agents'
@@ -266,12 +269,13 @@ export const BUILTIN_TESTER: AgentDefinition = {
   schemaVersion: 1,
 }
 
-/** 内置 Agent 列表：编程助手与三个常用的只读 / 测试 Agent。 */
+/** 内置 Agent 列表：编程助手、三个常用的只读 / 测试 Agent 与专家团专家。 */
 export const BUILTIN_AGENTS: readonly AgentDefinition[] = [
   BUILTIN_CODER,
   BUILTIN_EXPLORER,
   BUILTIN_REVIEWER,
   BUILTIN_TESTER,
+  ...BUILTIN_EXPERTS,
 ]
 
 /** 编程助手默认可以委派的常用内置 Agent。 */
@@ -279,6 +283,12 @@ export const BUILTIN_DELEGATION_AGENT_IDS = [
   BUILTIN_EXPLORER_ID,
   BUILTIN_REVIEWER_ID,
   BUILTIN_TESTER_ID,
+] as const
+
+/** 内置列表与选择器里隐藏的内置子 Agent（默认委派目标与专家团专家）。 */
+export const BUILTIN_HIDDEN_AGENT_IDS = [
+  ...BUILTIN_DELEGATION_AGENT_IDS,
+  ...BUILTIN_EXPERT_IDS,
 ] as const
 
 export const builtinAgent = (agentId: string): AgentDefinition | undefined =>

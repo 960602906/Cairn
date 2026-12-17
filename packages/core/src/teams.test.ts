@@ -1,9 +1,32 @@
-import type { AgentDefinition, TeamDraftFields, TeamPipelineStage } from '@cairn/protocol'
+import {
+  AgentTeam,
+  AgentTeamSummary,
+  type AgentDefinition,
+  type TeamDraftFields,
+  type TeamPipelineStage,
+} from '@cairn/protocol'
 import { describe, expect, it } from 'vitest'
-import { BUILTIN_CODER, BUILTIN_EXPLORER, BUILTIN_REVIEWER, BUILTIN_TESTER } from './agents.js'
+import {
+  BUILTIN_ACCESSIBILITY_EXPERT,
+  BUILTIN_AGENTS,
+  BUILTIN_ARCHITECTURE_EXPERT,
+  BUILTIN_CODER,
+  BUILTIN_COMPATIBILITY_EXPERT,
+  BUILTIN_EXPLORER,
+  BUILTIN_PERFORMANCE_EXPERT,
+  BUILTIN_REVIEWER,
+  BUILTIN_SECURITY_EXPERT,
+  BUILTIN_TESTER,
+  BUILTIN_TESTING_EXPERT,
+} from './agents.js'
 import {
   applyTeamToAgentDefinition,
+  BUILTIN_TEAM_EXPERTS_ID,
+  BUILTIN_TEAM_REFACTOR_EXPERTS_ID,
+  BUILTIN_TEAM_RELEASE_EXPERTS_ID,
   BUILTIN_TEAMS,
+  BUILTIN_TEAM_UI_EXPERTS_ID,
+  isExpertTeam,
   teamBrief,
   teamPipelineOrder,
   validateAgentTeam,
@@ -16,7 +39,7 @@ const noDelegation: AgentDefinition = {
   delegation: { ...BUILTIN_CODER.delegation!, enabled: false },
 }
 
-const agents = [BUILTIN_CODER, BUILTIN_EXPLORER, BUILTIN_REVIEWER, BUILTIN_TESTER, noDelegation]
+const agents = [...BUILTIN_AGENTS, noDelegation]
 
 const context: TeamValidationContext = {
   agent: (agentId) => agents.find((agent) => agent.id === agentId),
@@ -398,19 +421,93 @@ describe('团队模板的定义合并（M7-09）', () => {
 })
 
 describe('内置团队模板', () => {
-  it('每个内置模板都能通过校验，且覆盖三种协作模式', () => {
+  it('每个内置模板都能通过校验，且覆盖三种协作模式与专家团', () => {
     for (const team of BUILTIN_TEAMS) {
       expect(validateAgentTeam(team, context), team.id).toEqual({
         ok: true,
         errors: [],
         warnings: [],
       })
+      // 内置模板会经 RPC 以摘要与完整定义返回：字段长度等数据形状也必须合法。
+      expect(AgentTeam.safeParse(team).success, `${team.id} definition`).toBe(true)
+      const summary = {
+        teamId: team.id,
+        source: 'builtin',
+        name: team.name,
+        description: team.description,
+        pattern: team.pattern,
+        coordinator: team.coordinator,
+        members: team.members,
+        memberCount: team.members.length,
+        archived: false,
+        status: 'published',
+        version: team.version,
+        hasDraft: false,
+        updatedAt: 0,
+      }
+      expect(AgentTeamSummary.safeParse(summary).success, `${team.id} summary`).toBe(true)
     }
-    expect(BUILTIN_TEAMS.map((team) => team.pattern).sort()).toEqual([
+    expect([...new Set(BUILTIN_TEAMS.map((team) => team.pattern))].sort()).toEqual([
       'delegate',
       'pipeline',
       'review-loop',
     ])
+    expect(BUILTIN_TEAMS.map((team) => team.id)).toContain(BUILTIN_TEAM_EXPERTS_ID)
+  })
+
+  it('专家团模板：四位只读专家、并行上限 3，说明包含召集与汇总要求', () => {
+    const panel = BUILTIN_TEAMS.find((team) => team.id === BUILTIN_TEAM_EXPERTS_ID)!
+    expect(isExpertTeam(panel)).toBe(true)
+    expect(panel.pattern).toBe('delegate')
+    expect(panel.members).toEqual([
+      BUILTIN_SECURITY_EXPERT.id,
+      BUILTIN_PERFORMANCE_EXPERT.id,
+      BUILTIN_ACCESSIBILITY_EXPERT.id,
+      BUILTIN_COMPATIBILITY_EXPERT.id,
+    ])
+    expect(panel.delegation).toMatchObject({ maxParallel: 3 })
+    const merged = applyTeamToAgentDefinition(BUILTIN_CODER, panel)
+    expect(merged.delegation?.allowedAgents).toEqual(expect.arrayContaining([...panel.members]))
+    expect(merged.delegation?.maxParallel).toBe(3)
+    expect(merged.instructions).toContain('expert panel')
+    expect(merged.instructions).toContain('consensus, disagreements')
+    expect(merged.instructions).toContain('verify their key claims')
+    expect(merged.instructions).not.toContain(
+      'Use the delegate tool to hand independent specialist work',
+    )
+    // 单个专家或混合成员不算专家团，沿用普通委派说明。
+    expect(isExpertTeam({ pattern: 'delegate', members: [panel.members[0]!] })).toBe(false)
+    expect(
+      isExpertTeam({ pattern: 'delegate', members: [panel.members[0]!, BUILTIN_EXPLORER.id] }),
+    ).toBe(false)
+    expect(isExpertTeam({ pattern: 'pipeline', members: panel.members })).toBe(false)
+  })
+
+  it('常用专家团模板：各自引用只读专家、并行上限 3，并使用专家团说明', () => {
+    const commonIds = [
+      BUILTIN_TEAM_RELEASE_EXPERTS_ID,
+      BUILTIN_TEAM_REFACTOR_EXPERTS_ID,
+      BUILTIN_TEAM_UI_EXPERTS_ID,
+    ]
+    for (const id of commonIds) {
+      const panel = BUILTIN_TEAMS.find((team) => team.id === id)!
+      expect(isExpertTeam(panel), id).toBe(true)
+      expect(panel.members.length, id).toBe(3)
+      expect(panel.delegation, id).toMatchObject({ maxParallel: 3 })
+      const merged = applyTeamToAgentDefinition(BUILTIN_CODER, panel)
+      expect(merged.delegation?.allowedAgents, id).toEqual(
+        expect.arrayContaining([...panel.members]),
+      )
+      expect(merged.instructions, id).toContain('expert panel')
+    }
+    const refactor = BUILTIN_TEAMS.find((team) => team.id === BUILTIN_TEAM_REFACTOR_EXPERTS_ID)!
+    expect(refactor.members).toEqual(
+      expect.arrayContaining([
+        BUILTIN_ARCHITECTURE_EXPERT.id,
+        BUILTIN_TESTING_EXPERT.id,
+        BUILTIN_COMPATIBILITY_EXPERT.id,
+      ]),
+    )
   })
 
   it('主控引用 builtin.coder，id 唯一且从 1 版开始', () => {

@@ -92,6 +92,8 @@ export const AgentTeamSummary = z.object({
   description: LocalizedText,
   pattern: TeamPattern,
   coordinator: Id,
+  /** 成员 Agent id（与模板定义一致）：选择器据此区分专家团并展示领域。 */
+  members: z.array(Id).max(TEAM_MAX_MEMBERS),
   memberCount: z.number().int().nonnegative(),
   archived: z.boolean(),
   /** 从未发布过的模板是 `draft`。 */

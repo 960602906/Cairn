@@ -50,10 +50,10 @@ test('在新对话页与会话里选择 Agent', async ({ launch, userData }) => 
   await trigger.click()
 
   const list = window.getByRole('listbox', { name: '选择 Agent 或团队' })
-  // 3 种工作模式（智能体 / 计划 / 目标）+ 3 个内置团队模板（内置委派子代理已隐藏）。
-  await expect(list.getByRole('option')).toHaveCount(6)
-  await expect(list.locator('[role="option"][data-kind="team"]')).toHaveCount(3)
-  await expect(list.getByRole('option', { name: /代码审查小组/ })).toBeVisible()
+  // 主列表只保留 3 种工作模式（智能体 / 计划 / 目标）与“团队模板”入口。
+  await expect(list.getByRole('option')).toHaveCount(4)
+  await expect(list.locator('[role="option"][data-kind="team"]')).toHaveCount(0)
+  await expect(list.getByRole('option', { name: /团队模板/ })).toBeVisible()
   await expect(
     list.locator('[role="option"][data-kind="mode"][data-mode="agent"]'),
   ).toHaveAttribute('aria-selected', 'true')
@@ -63,10 +63,17 @@ test('在新对话页与会话里选择 Agent', async ({ launch, userData }) => 
   const search = window.getByRole('combobox', { name: '搜索 Agent 或团队' })
   await expect(search).toBeFocused()
   await search.fill('审查')
-  // 代码审查小组，以及副标题含“只读审查”的只读分析流水线（内置子代理已隐藏）。
+  // 搜索绕过层级：代码审查小组，以及副标题含“只读审查”的只读分析流水线。
   await expect(list.getByRole('option')).toHaveCount(2)
   await search.fill('')
 
+  // 进入“团队模板”二级列表：普通模板与专家团分组展示。
+  await list.locator('[role="option"][data-kind="teams-entry"]').click()
+  await expect(list.getByRole('option')).toHaveCount(7)
+  await expect(list.getByText('常用模板')).toBeVisible()
+  await expect(list.getByText('专家团', { exact: true })).toBeVisible()
+  await expect(list.getByRole('option', { name: /通用专家团/ })).toBeVisible()
+  await shot(window, 'teams-open')
   await list
     .locator('[role="option"][data-kind="team"]')
     .filter({ hasText: '代码审查小组' })
@@ -90,8 +97,12 @@ test('在新对话页与会话里选择 Agent', async ({ launch, userData }) => 
   await window.getByRole('button', { name: '停止' }).click()
   await expect(runningTrigger).toBeEnabled()
 
-  // 重新打开时当前团队保持选中状态。
+  // 重新打开时主列表的“团队模板”入口标出当前团队，进入后对应模板保持选中。
   await runningTrigger.click()
+  await expect(list.locator('[role="option"][data-kind="teams-entry"]')).toContainText(
+    '当前：代码审查小组',
+  )
+  await list.locator('[role="option"][data-kind="teams-entry"]').click()
   await expect(
     list.locator('[role="option"][data-kind="team"]').filter({ hasText: '代码审查小组' }),
   ).toHaveAttribute('aria-selected', 'true')

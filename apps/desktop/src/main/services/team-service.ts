@@ -144,6 +144,7 @@ export function createTeamService(options: TeamServiceOptions): TeamService {
       description: fields.description,
       pattern: fields.pattern,
       coordinator: fields.coordinator,
+      members: [...fields.members],
       memberCount: fields.members.length,
       archived: record?.archived ?? false,
       status: published ? 'published' : 'draft',

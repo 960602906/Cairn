@@ -8,8 +8,11 @@ import {
   BUILTIN_AGENTS,
   BUILTIN_CODER,
   BUILTIN_CODER_ID,
+  BUILTIN_DELEGATION_AGENT_IDS,
+  BUILTIN_EXPERT_IDS,
   BUILTIN_EXPLORER,
   BUILTIN_EXPLORER_ID,
+  BUILTIN_HIDDEN_AGENT_IDS,
   BUILTIN_REVIEWER,
   BUILTIN_REVIEWER_ID,
   BUILTIN_TESTER,
@@ -335,6 +338,7 @@ describe('builtin agents (M4-11)', () => {
       BUILTIN_EXPLORER_ID,
       BUILTIN_REVIEWER_ID,
       BUILTIN_TESTER.id,
+      ...BUILTIN_EXPERT_IDS,
     ])
     expect(builtinAgent(BUILTIN_CODER_ID)).toBe(BUILTIN_CODER)
     // M10-01：编程助手可以读取并提议写入全局记忆（写入仍需确认）。
@@ -400,8 +404,9 @@ describe('builtin agents (M4-11)', () => {
     expect(merged.instructions).toBe(CODER_DELEGATION_INSTRUCTION)
   })
 
-  it('keeps the explorer and reviewer strictly read-only', () => {
-    for (const agent of [BUILTIN_EXPLORER, BUILTIN_REVIEWER]) {
+  it('keeps the explorer, reviewer and panel experts strictly read-only', () => {
+    const experts = BUILTIN_EXPERT_IDS.map((id) => builtinAgent(id)!)
+    for (const agent of [BUILTIN_EXPLORER, BUILTIN_REVIEWER, ...experts]) {
       expect(agent.permissions).toBe('read-only')
       expect(agent.tools.allow).toEqual(['read_file', 'list_dir', 'search'])
       expect(agent.tools.deny).toBeUndefined()
@@ -410,6 +415,17 @@ describe('builtin agents (M4-11)', () => {
     expect(BUILTIN_REVIEWER.outputSchema).toMatchObject({
       required: ['issues'],
     })
+    for (const agent of experts) {
+      expect(agent.instructions).toContain('Work read-only')
+      expect(agent.delegation).toBeUndefined()
+    }
+    // 专家是专家团专用：不进入编程助手的默认委派名单，但在内置列表中隐藏。
+    for (const id of BUILTIN_EXPERT_IDS) {
+      expect(BUILTIN_DELEGATION_AGENT_IDS).not.toContain(id)
+    }
+    expect(BUILTIN_HIDDEN_AGENT_IDS).toEqual(
+      expect.arrayContaining([...BUILTIN_DELEGATION_AGENT_IDS, ...BUILTIN_EXPERT_IDS]),
+    )
   })
 
   it('constrains the tester to test paths and keeps execution behind approval', () => {

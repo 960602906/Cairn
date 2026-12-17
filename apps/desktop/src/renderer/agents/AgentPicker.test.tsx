@@ -64,6 +64,7 @@ const team = (overrides: Partial<AgentTeamSummary> = {}): AgentTeamSummary => ({
   description: { 'zh-CN': '主控分派给探索员' },
   pattern: 'delegate',
   coordinator: 'builtin.coder',
+  members: ['builtin.explorer', 'builtin.tester'],
   memberCount: 2,
   archived: false,
   status: 'published',
@@ -199,8 +200,14 @@ function setup({
   return { request, store, trigger }
 }
 
-const listbox = () => screen.getByRole('listbox', { name: '选择 Agent' })
-const options = () => within(listbox()).getAllByRole('option')
+const anyListbox = () => screen.getByRole('listbox')
+const options = () => within(anyListbox()).getAllByRole('option')
+const enterMoreAgents = async () => {
+  await userEvent.click(within(anyListbox()).getByText('更多 Agent'))
+}
+const enterTeams = async () => {
+  await userEvent.click(within(anyListbox()).getByText('团队模板'))
+}
 
 describe('AgentPicker', () => {
   it('labels the current agent and falls back to the default or the raw id', () => {
@@ -224,10 +231,15 @@ describe('AgentPicker', () => {
   it('highlights the current agent when opened so Enter does not switch', async () => {
     const { request, trigger } = setup({ current: { id: 'builtin.helper2', version: 3 } })
     await userEvent.click(trigger())
+    const entry = options().find((item) => item.getAttribute('data-active') === 'true')
+    expect(entry?.textContent).toContain('更多 Agent')
+    expect(entry?.textContent).toContain('当前：代码审查员')
+    const search = screen.getByRole('combobox', { name: '搜索 Agent' })
+    await userEvent.type(search, '{Enter}')
     expect(
       options().find((item) => item.getAttribute('data-active') === 'true')?.textContent,
     ).toContain('代码审查员')
-    await userEvent.type(screen.getByRole('combobox', { name: '搜索 Agent' }), '{Enter}')
+    await userEvent.type(search, '{Enter}')
     expect(request).not.toHaveBeenCalledWith('session.setAgent', expect.anything())
     expect(screen.queryByRole('listbox')).toBeNull()
   })
@@ -256,28 +268,37 @@ describe('AgentPicker', () => {
     expect(panel).not.toBeNull()
   })
 
-  it('lists only usable agents, marking the current one', async () => {
+  it('keeps the main list to built-in entries and lists extra agents on the second level', async () => {
     const { trigger } = setup()
     await userEvent.click(trigger())
+    // 主列表只有内置智能体与二级入口，不再平铺其它 Agent。
     expect(options().map((item) => item.textContent)).toEqual([
       expect.stringContaining('智能体'),
+      expect.stringContaining('更多 Agent'),
+    ])
+    const more = options()[1]!
+    expect(more.textContent).toContain('代码探索员 · 代码审查员')
+    expect(more.textContent).toContain('2')
+    expect(options()[0]!.getAttribute('aria-selected')).toBe('true')
+    expect(within(anyListbox()).getByText(/可委派给/)).toBeTruthy()
+
+    await enterMoreAgents()
+    expect(screen.getByRole('button', { name: '返回 更多 Agent' })).toBeTruthy()
+    expect(options().map((item) => item.textContent)).toEqual([
       expect.stringContaining('代码探索员'),
       expect.stringContaining('代码审查员'),
     ])
-    expect(options()[0]!.getAttribute('aria-selected')).toBe('true')
-    expect(options()[2]!.getAttribute('aria-selected')).toBe('false')
+    expect(options()[0]!.getAttribute('data-kind')).toBe('agent')
     // 内置 Agent 不显示版本号；用户 Agent 有描述时带出版本。
-    expect(within(listbox()).getByText('默认的智能体')).toBeTruthy()
-    expect(within(listbox()).getByText('审查改动的正确性')).toBeTruthy()
-    expect(within(listbox()).queryByText(/· v\d+/)).toBeNull()
-    expect(within(listbox()).getAllByText('内置').length).toBeGreaterThanOrEqual(3)
-    expect(within(listbox()).getByText(/可委派给/)).toBeTruthy()
+    expect(within(anyListbox()).getAllByText('内置').length).toBeGreaterThanOrEqual(2)
+    expect(within(anyListbox()).getByText('审查改动的正确性')).toBeTruthy()
   })
 
-  it('switches the session agent and records it as recently used', async () => {
+  it('switches the session agent from the secondary list and records it as recently used', async () => {
     const { request, store, trigger } = setup()
     await userEvent.click(trigger())
-    await userEvent.click(within(listbox()).getByText('代码审查员'))
+    await enterMoreAgents()
+    await userEvent.click(within(anyListbox()).getByText('代码审查员'))
     expect(request).toHaveBeenCalledWith('session.setAgent', {
       sessionId: 's1',
       agent: { id: 'builtin.helper2', version: 3 },
@@ -289,7 +310,7 @@ describe('AgentPicker', () => {
   it('does nothing when the current agent is chosen again', async () => {
     const { request, trigger } = setup()
     await userEvent.click(trigger())
-    await userEvent.click(within(listbox()).getByText('智能体'))
+    await userEvent.click(within(anyListbox()).getByText('智能体'))
     expect(request).not.toHaveBeenCalledWith('session.setAgent', expect.anything())
   })
 
@@ -308,11 +329,12 @@ describe('AgentPicker', () => {
     expect(screen.getByText('没有可选的 Agent')).toBeTruthy()
   })
 
-  it('navigates with the arrow keys and picks with Enter', async () => {
+  it('navigates with the arrow keys, enters a secondary list and picks with Enter', async () => {
     const { request, trigger } = setup()
     await userEvent.click(trigger())
     const search = screen.getByRole('combobox', { name: '搜索 Agent' })
-    await userEvent.type(search, '{ArrowDown}{Enter}')
+    // 主列表第 2 项是“更多 Agent”：→ 进入二级列表并高亮第一个 Agent，再 Enter 确认。
+    await userEvent.type(search, '{ArrowDown}{ArrowRight}{Enter}')
     expect(request).toHaveBeenCalledWith('session.setAgent', {
       sessionId: 's1',
       agent: { id: 'builtin.helper1', version: 1 },
@@ -343,7 +365,8 @@ describe('AgentPicker', () => {
     const returnFocus = vi.fn()
     const { trigger } = setup({ returnFocus })
     await userEvent.click(trigger())
-    await userEvent.click(within(listbox()).getByText('代码审查员'))
+    await enterMoreAgents()
+    await userEvent.click(within(anyListbox()).getByText('代码审查员'))
     expect(returnFocus).toHaveBeenCalledTimes(1)
 
     await userEvent.click(trigger())
@@ -370,7 +393,10 @@ describe('AgentPicker', () => {
     expect((screen.getByRole('combobox', { name: '搜索 Agent' }) as HTMLInputElement).value).toBe(
       '',
     )
-    expect(options()).toHaveLength(3)
+    expect(options().map((item) => item.textContent)).toEqual([
+      expect.stringContaining('智能体'),
+      expect.stringContaining('更多 Agent'),
+    ])
   })
 
   it('opens with Ctrl+. and does not open while running', async () => {
@@ -396,7 +422,7 @@ describe('AgentPicker', () => {
     })
     expect(screen.getByRole('button', { name: '切换 Agent：旧助手' })).toBeTruthy()
     await userEvent.click(trigger())
-    const row = within(listbox()).getByRole('option', { name: /旧助手/ })
+    const row = within(anyListbox()).getByRole('option', { name: /旧助手/ })
     expect(row.getAttribute('aria-disabled')).toBe('true')
     expect(within(row).getByText('已归档')).toBeTruthy()
     await userEvent.click(row)
@@ -441,18 +467,17 @@ describe('AgentPicker', () => {
     // 列表里找不到主控时如实显示 id。
     setup({ agents: [coder], teams: [team({ coordinator: 'user.missing' })] })
     await userEvent.click(screen.getByRole('button', { name: /^切换 Agent：/ }))
-    expect(
-      within(await screen.findByRole('listbox', { name: '选择 Agent 或团队' })).getByText(
-        /主控 user\.missing/,
-      ),
-    ).toBeTruthy()
+    await screen.findByRole('listbox', { name: '选择 Agent 或团队' })
+    await enterTeams()
+    expect(within(anyListbox()).getByText(/主控 user\.missing/)).toBeTruthy()
   })
 
   it('hands the choice to the caller in new-session mode', async () => {
     const onSelect = vi.fn()
     const { request, trigger } = setup({ onSelect })
     await userEvent.click(trigger())
-    await userEvent.click(within(listbox()).getByText('代码审查员'))
+    await enterMoreAgents()
+    await userEvent.click(within(anyListbox()).getByText('代码审查员'))
     expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ agentId: 'builtin.helper2' }))
     expect(request).not.toHaveBeenCalledWith('session.setAgent', expect.anything())
   })
@@ -515,7 +540,7 @@ describe('AgentPicker', () => {
     expect(screen.queryByRole('listbox')).toBeNull()
   })
 
-  it('lists agents before teams and shows the bound team on the trigger', async () => {
+  it('collapses team templates into an entry and shows the bound team there', async () => {
     const { trigger } = setup({ teams: [team()], team: team() })
     expect(screen.getByRole('button', { name: '切换团队：日常协作' })).toBeTruthy()
     await userEvent.click(trigger())
@@ -525,19 +550,28 @@ describe('AgentPicker', () => {
     expect(rows[0]!.textContent).toContain('内置')
     // 绑定团队时当前根 Agent 是主控，不把它标成当前选择。
     expect(rows[0]!.getAttribute('aria-selected')).toBe('false')
-    const teamRow = rows.find((row) => row.textContent?.includes('日常协作'))
+    const entry = rows.find((row) => row.getAttribute('data-kind') === 'teams-entry')
+    expect(entry).toBeTruthy()
+    expect(entry!.textContent).toContain('团队模板')
+    expect(entry!.textContent).toContain('当前：日常协作')
+    expect(entry!.getAttribute('aria-selected')).toBe('true')
+    // 主列表不再平铺团队模板。
+    expect(box.querySelectorAll('[data-kind="team"]')).toHaveLength(0)
+    expect(within(box).getByText('单个 Agent')).toBeTruthy()
+
+    await enterTeams()
+    const teamRow = options().find((row) => row.textContent?.includes('日常协作'))
     expect(teamRow).toBeTruthy()
     expect(teamRow!.textContent).toContain('2 名成员')
     expect(teamRow!.textContent).toContain('主控 智能体')
     expect(teamRow!.getAttribute('aria-selected')).toBe('true')
-    expect(within(box).getByText('团队模板')).toBeTruthy()
-    expect(within(box).getByText('单个 Agent')).toBeTruthy()
   })
 
   it('switches the session team and can leave it by choosing an agent', async () => {
     const { request, trigger } = setup({ teams: [team()] })
     await userEvent.click(trigger())
-    await userEvent.click(within(await screen.findByRole('listbox')).getByText('日常协作'))
+    await enterTeams()
+    await userEvent.click(within(anyListbox()).getByText('日常协作'))
     expect(request).toHaveBeenCalledWith('session.setTeam', {
       sessionId: 's1',
       teamId: 'user.team-1',
@@ -546,11 +580,9 @@ describe('AgentPicker', () => {
 
     const second = setup({ teams: [team()], team: team() })
     await userEvent.click(second.trigger())
-    await userEvent.click(
-      within(await screen.findByRole('listbox', { name: '选择 Agent 或团队' })).getByText(
-        '代码审查员',
-      ),
-    )
+    await screen.findByRole('listbox', { name: '选择 Agent 或团队' })
+    await enterMoreAgents()
+    await userEvent.click(within(anyListbox()).getByText('代码审查员'))
     // 团队的主控就是当前 Agent：仍然要显式切回单个 Agent，主进程会顺带清除绑定。
     expect(second.request).toHaveBeenCalledWith('session.setAgent', {
       sessionId: 's1',
@@ -562,7 +594,8 @@ describe('AgentPicker', () => {
     const onSelectTeam = vi.fn()
     const { request, trigger } = setup({ teams: [team()], onSelectTeam })
     await userEvent.click(trigger())
-    await userEvent.click(within(await screen.findByRole('listbox')).getByText('日常协作'))
+    await enterTeams()
+    await userEvent.click(within(anyListbox()).getByText('日常协作'))
     expect(onSelectTeam).toHaveBeenCalledWith(expect.objectContaining({ teamId: 'user.team-1' }))
     expect(request).not.toHaveBeenCalledWith('session.setTeam', expect.anything())
   })
@@ -575,9 +608,72 @@ describe('AgentPicker', () => {
     await userEvent.type(search, 'zzz{ArrowDown}{ArrowUp}{Enter}')
     expect(onSelectTeam).not.toHaveBeenCalled()
     await userEvent.clear(search)
-    // Agent 排在团队前面：用方向键移到团队行再确认。
-    await userEvent.type(search, '{ArrowDown}{ArrowDown}{ArrowDown}{Enter}')
+    // 主列表按 ↓ 移到“团队模板”，按 → 进入二级列表后确认第一项。
+    await userEvent.type(search, '{ArrowDown}{ArrowDown}{ArrowRight}{Enter}')
     expect(onSelectTeam).toHaveBeenCalledWith(expect.objectContaining({ teamId: 'user.team-1' }))
+  })
+
+  it('groups common templates and expert panels, showing expert domains on the second level', async () => {
+    const security = agent('builtin.expert-security', '安全专家', { source: 'builtin' })
+    const performance = agent('builtin.expert-performance', '性能专家', { source: 'builtin' })
+    const expert = team({
+      teamId: 'builtin.team-experts',
+      source: 'builtin',
+      name: { 'zh-CN': '通用专家团' },
+      description: { 'zh-CN': '安全与性能评审' },
+      members: [security.agentId, performance.agentId],
+    })
+    const { trigger } = setup({ agents: [coder, security, performance], teams: [team(), expert] })
+    await userEvent.click(trigger())
+    await enterTeams()
+    expect(within(anyListbox()).getByText('常用模板')).toBeTruthy()
+    expect(within(anyListbox()).getByText('专家团')).toBeTruthy()
+    const rows = options()
+    expect(rows.map((row) => row.getAttribute('data-group'))).toEqual(['common', 'expert'])
+    expect(rows[1]!.textContent).toContain('通用专家团')
+    expect(rows[1]!.textContent).toContain('安全专家 · 性能专家')
+
+    // 搜索绕过层级：直接显示命中的专家团，清空后回到团队二级列表。
+    const search = screen.getByRole('combobox', { name: '搜索 Agent 或团队' })
+    await userEvent.type(search, '安全')
+    expect(options().map((row) => row.textContent)).toEqual([expect.stringContaining('通用专家团')])
+    await userEvent.clear(search)
+    expect(screen.getByRole('button', { name: '返回 团队模板' })).toBeTruthy()
+  })
+
+  it('returns from a secondary list with the back button and ArrowLeft', async () => {
+    const { trigger } = setup({ teams: [team()] })
+    await userEvent.click(trigger())
+    await enterTeams()
+    expect(screen.getByRole('button', { name: '返回 团队模板' })).toBeTruthy()
+    // 清空搜索时 ← 返回主列表。
+    const search = screen.getByRole('combobox', { name: '搜索 Agent 或团队' })
+    await userEvent.type(search, 'x')
+    await userEvent.clear(search)
+    await userEvent.type(search, '{ArrowLeft}')
+    expect(screen.queryByRole('button', { name: '返回 团队模板' })).toBeNull()
+    expect(options().some((row) => row.getAttribute('data-kind') === 'teams-entry')).toBe(true)
+
+    // 再次进入后点击返回按钮同样回到主列表。
+    await enterTeams()
+    await userEvent.click(screen.getByRole('button', { name: '返回 团队模板' }))
+    expect(screen.queryByRole('button', { name: '返回 团队模板' })).toBeNull()
+    expect(options().some((row) => row.getAttribute('data-kind') === 'teams-entry')).toBe(true)
+  })
+
+  it('shows a custom agent in the secondary list and marks it as current on the entry', async () => {
+    const { trigger } = setup({
+      agents: [coder, custom],
+      current: { id: 'user.custom', version: 2 },
+    })
+    await userEvent.click(trigger())
+    const entry = options().find((row) => row.getAttribute('data-kind') === 'agents-entry')
+    expect(entry?.textContent).toContain('当前：前端审查员')
+    expect(entry?.getAttribute('aria-selected')).toBe('true')
+    await enterMoreAgents()
+    const row = options().find((item) => item.textContent?.includes('前端审查员'))
+    expect(row?.textContent).toContain('检查界面实现 · v2')
+    expect(row?.getAttribute('aria-selected')).toBe('true')
   })
 
   it('searches teams together with agents and explains an empty result', async () => {

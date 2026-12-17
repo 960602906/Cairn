@@ -174,6 +174,10 @@ interface SetupOptions {
   readonly sandbox?: HostSandboxConfig
   /** `host.init.teamPattern`（M11-07）：只有对应团队模板才注册审查循环 / 流水线。 */
   readonly teamPattern?: TeamPattern
+  /** 按目标 Agent 指定假模型 id，用于让不同委派目标走不同脚本。 */
+  readonly delegateModelIds?: Readonly<Record<string, string>>
+  /** 追加的假模型脚本（按模型 id）。 */
+  readonly extraScripts?: Readonly<Record<string, FakeScript>>
 }
 
 function setup(options: SetupOptions = {}) {
@@ -207,6 +211,7 @@ function setup(options: SetupOptions = {}) {
     'fake-1': options.parentScript ?? { turns: [] },
     reviewer: options.childScript ?? { turns: [] },
     coder: options.grandchildScript ?? { turns: [] },
+    ...options.extraScripts,
   }
   let id = 0
   const registerTools = options.host?.registerTools
@@ -288,7 +293,9 @@ function setup(options: SetupOptions = {}) {
       definition,
       model: {
         providerId: 'fake',
-        modelId: definition.id.endsWith('coder') ? 'coder' : 'reviewer',
+        modelId:
+          options.delegateModelIds?.[agentId] ??
+          (definition.id.endsWith('coder') ? 'coder' : 'reviewer'),
       },
       ...(options.credential ? { credential: options.credential } : {}),
       permissionRules: presetRules(definition.permissions),
@@ -1316,6 +1323,74 @@ describe('host isolated workspace (M4-08)', () => {
     const firstCompleted = h.events.findIndex((event) => event.type === 'run.child.completed')
     const secondDelegated = h.events.indexOf(delegated[1]!)
     expect(secondDelegated).toBeGreaterThan(firstCompleted)
+  })
+
+  it('expert panel: gathers in parallel and keeps the healthy expert when one fails', async () => {
+    const security = agent('builtin.expert-security')
+    const performance = agent('builtin.expert-performance')
+    const panel = {
+      ...delegation,
+      allowedAgents: [security.id, performance.id],
+      maxChildrenPerTurn: 4,
+      maxParallel: 2,
+    }
+    const delegateTo = (agentId: string, task: string) => ({
+      name: 'delegate',
+      input: { agent: agentId, task, brief: { goal: task, deliverable: 'findings' } },
+    })
+    const h = setup({
+      definition: parentDefinition({ delegation: panel }),
+      targets: [
+        { id: security.id, definition: security },
+        { id: performance.id, definition: performance },
+      ],
+      delegateModelIds: { [security.id]: 'expert-ok', [performance.id]: 'expert-fail' },
+      extraScripts: {
+        'expert-ok': {
+          turns: [
+            {
+              steps: [
+                {
+                  kind: 'reply',
+                  text: '{"status":"completed","summary":"no high-risk findings"}',
+                },
+              ],
+            },
+          ],
+        },
+        'expert-fail': {
+          turns: [{ steps: [{ kind: 'fail', error: { code: 'model.error' }, retryable: false }] }],
+        },
+      },
+      parentScript: {
+        turns: [
+          {
+            steps: [
+              {
+                kind: 'tools',
+                calls: [
+                  delegateTo(security.id, 'audit auth'),
+                  delegateTo(performance.id, 'audit hot paths'),
+                ],
+              },
+              { kind: 'reply', text: '汇总：共识 / 分歧 / 风险' },
+            ],
+          },
+        ],
+      },
+    })
+    await h.initHost()
+    await h.main.request('host.prompt', { messageId: 'm1', content: text('go') })
+    await h.waitFor('turn.completed')
+
+    expect(h.events.filter((event) => event.type === 'run.delegated')).toHaveLength(2)
+    const completed = h.events.filter((event) => event.type === 'run.child.completed')
+    expect(completed).toHaveLength(2)
+    expect(completed.map((event) => event.payload.status).sort()).toEqual(['completed', 'failed'])
+    const results = toolCompletedText(h.events)
+    expect(results).toContain('no high-risk findings')
+    expect(results).toContain('failed')
+    expect(h.onError).not.toHaveBeenCalled()
   })
 })
 

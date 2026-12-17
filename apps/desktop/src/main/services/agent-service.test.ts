@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   BUILTIN_AGENTS,
   BUILTIN_CODER_ID,
+  BUILTIN_EXPERT_IDS,
   BUILTIN_EXPLORER,
   BUILTIN_EXPLORER_ID,
   BUILTIN_REVIEWER_ID,
@@ -145,6 +146,7 @@ describe('agent-service drafts and versions', () => {
       BUILTIN_EXPLORER_ID,
       BUILTIN_REVIEWER_ID,
       BUILTIN_TESTER_ID,
+      ...BUILTIN_EXPERT_IDS,
       created.agentId,
     ])
     expect(list.agents[0]).toMatchObject({ source: 'builtin', status: 'published', version: 1 })
@@ -318,6 +320,7 @@ describe('agent-service drafts and versions', () => {
       BUILTIN_EXPLORER_ID,
       BUILTIN_REVIEWER_ID,
       BUILTIN_TESTER_ID,
+      ...BUILTIN_EXPERT_IDS,
     ])
     expect(service.list({ status: 'draft' }).agents.map((agent) => agent.agentId)).toEqual([
       created.agentId,
@@ -379,6 +382,11 @@ describe('agent-service drafts and versions', () => {
     expect(service.get({ agentId: BUILTIN_CODER_ID }).published?.delegation?.allowedAgents).toEqual(
       [BUILTIN_EXPLORER_ID, BUILTIN_REVIEWER_ID, BUILTIN_TESTER_ID],
     )
+    // 专家只读且在设置列表里隐藏，但仍是可发布的内置 Agent。
+    for (const expertId of BUILTIN_EXPERT_IDS) {
+      const expert = service.get({ agentId: expertId }).published
+      expect(expert?.permissions).toBe('read-only')
+    }
   })
 
   it('validates delegation targets against published agents only', () => {
@@ -1191,6 +1199,7 @@ describe('agent-service coder delegation vs legacy imports', () => {
       BUILTIN_EXPLORER_ID,
       BUILTIN_REVIEWER_ID,
       BUILTIN_TESTER_ID,
+      ...BUILTIN_EXPERT_IDS,
     ])
     // 旧会话仍按对应的内置定义运行。
     expect(service.definition({ id: OFFICIAL_AGENT_REVIEWER_ID, version: 1 })?.id).toBe(

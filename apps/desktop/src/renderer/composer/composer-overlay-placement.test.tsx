@@ -145,6 +145,7 @@ describe('composer overlay placement', () => {
       </I18nextProvider>,
     )
     await userEvent.click(screen.getByRole('button', { name: /^切换 Agent：/ }))
+    await userEvent.click(within(await screen.findByRole('listbox')).getByText('更多 Agent'))
     await userEvent.click(within(await screen.findByRole('listbox')).getByText('测试补全员'))
     expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ agentId: 'builtin.test' }))
   })

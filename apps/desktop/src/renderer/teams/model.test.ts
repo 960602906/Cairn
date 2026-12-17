@@ -77,6 +77,7 @@ const teamSummary = (overrides: Partial<AgentTeamSummary> = {}): AgentTeamSummar
   description: {},
   pattern: 'delegate',
   coordinator: BUILTIN_CODER.id,
+  members: [BUILTIN_EXPLORER.id, BUILTIN_TESTER.id],
   memberCount: 2,
   archived: false,
   status: 'published',
