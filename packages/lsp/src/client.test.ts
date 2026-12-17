@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { pathToFileURL } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
 import { LspClient } from './client.js'
 import type { LspJsonRpcTransport } from './transport.js'
@@ -39,6 +39,8 @@ const range = (line: number, character: number, endLine = line, endCharacter = c
   end: { line: endLine, character: endCharacter },
 })
 
+const fileUri = (filePath: string): string => pathToFileURL(path.resolve(filePath)).href
+
 describe('LspClient payload mapping', () => {
   it('normalizes location variants and URI fallbacks', async () => {
     const { transport, raw } = fakeTransport()
@@ -50,16 +52,16 @@ describe('LspClient payload mapping', () => {
           { uri: 'untitled:test', range: range(0, 0) },
           { uri: 'file:///bad%ZZ', range: range(1, 2) },
           {
-            targetUri: 'file:///repo/b.ts',
+            targetUri: fileUri('/repo/b.ts'),
             targetRange: range(2, 3),
             targetSelectionRange: range(1, 1),
           },
-          { targetUri: 'file:///repo/c.ts', targetRange: range(0, 0) },
-          { uri: 'file:///repo/without-range.ts' },
+          { targetUri: fileUri('/repo/c.ts'), targetRange: range(0, 0) },
+          { uri: fileUri('/repo/without-range.ts') },
         ]
       }
       if (method === 'textDocument/references') {
-        return { uri: 'file:///repo/ref.ts', range: range(0, 3) }
+        return { uri: fileUri('/repo/ref.ts'), range: range(0, 3) }
       }
       return undefined
     })
@@ -70,14 +72,14 @@ describe('LspClient payload mapping', () => {
       { filePath: 'untitled:test', line: 1, character: 1, endLine: 1, endCharacter: 2 },
       { filePath: 'file:///bad%ZZ', line: 2, character: 3, endLine: 2, endCharacter: 4 },
       {
-        filePath: fileURLToPath('file:///repo/b.ts'),
+        filePath: path.resolve('/repo/b.ts'),
         line: 2,
         character: 2,
         endLine: 2,
         endCharacter: 3,
       },
       {
-        filePath: fileURLToPath('file:///repo/c.ts'),
+        filePath: path.resolve('/repo/c.ts'),
         line: 1,
         character: 1,
         endLine: 1,
@@ -88,7 +90,7 @@ describe('LspClient payload mapping', () => {
       1,
       'textDocument/definition',
       {
-        textDocument: { uri: pathToFileURL(path.resolve('/repo/a.ts')).href },
+        textDocument: { uri: fileUri('/repo/a.ts') },
         position: { line: 0, character: 0 },
       },
       5_000,
@@ -97,7 +99,7 @@ describe('LspClient payload mapping', () => {
     // Omitting the timeout exercises the references default-argument branch.
     const refs = await client.references('/repo/a.ts', 0, 0)
     expect(refs).toHaveLength(1)
-    expect(refs[0]?.filePath).toBe(fileURLToPath('file:///repo/ref.ts'))
+    expect(refs[0]?.filePath).toBe(path.resolve('/repo/ref.ts'))
     expect(raw.request).toHaveBeenLastCalledWith(
       'textDocument/references',
       expect.objectContaining({ context: { includeDeclaration: true } }),
@@ -156,26 +158,26 @@ describe('LspClient payload mapping', () => {
         {
           name: 'External',
           kind: 5,
-          location: { uri: 'file:///repo/nested.ts', range: range(0, 2) },
+          location: { uri: fileUri('/repo/nested.ts'), range: range(0, 2) },
           containerName: 'mod',
         },
         {
           name: 'ExternalNoContainer',
           kind: 5,
-          location: { uri: 'file:///repo/nested2.ts', range: range(1, 1) },
+          location: { uri: fileUri('/repo/nested2.ts'), range: range(1, 1) },
         },
       ],
       [
         {
           name: 'Workspace',
           kind: 13,
-          location: { uri: 'file:///repo/ws.ts', range: range(0, 0) },
+          location: { uri: fileUri('/repo/ws.ts'), range: range(0, 0) },
           containerName: 'C',
         },
         {
           name: 'WorkspaceNoContainer',
           kind: 13,
-          location: { uri: 'file:///repo/ws2.ts', range: range(1, 1) },
+          location: { uri: fileUri('/repo/ws2.ts'), range: range(1, 1) },
         },
       ],
       null,
@@ -214,7 +216,7 @@ describe('LspClient payload mapping', () => {
       {
         name: 'External',
         kind: 5,
-        filePath: fileURLToPath('file:///repo/nested.ts'),
+        filePath: path.resolve('/repo/nested.ts'),
         line: 1,
         character: 3,
         containerName: 'mod',
@@ -222,7 +224,7 @@ describe('LspClient payload mapping', () => {
       {
         name: 'ExternalNoContainer',
         kind: 5,
-        filePath: fileURLToPath('file:///repo/nested2.ts'),
+        filePath: path.resolve('/repo/nested2.ts'),
         line: 2,
         character: 2,
       },
@@ -233,7 +235,7 @@ describe('LspClient payload mapping', () => {
       {
         name: 'Workspace',
         kind: 13,
-        filePath: fileURLToPath('file:///repo/ws.ts'),
+        filePath: path.resolve('/repo/ws.ts'),
         line: 1,
         character: 1,
         containerName: 'C',
@@ -241,7 +243,7 @@ describe('LspClient payload mapping', () => {
       {
         name: 'WorkspaceNoContainer',
         kind: 13,
-        filePath: fileURLToPath('file:///repo/ws2.ts'),
+        filePath: path.resolve('/repo/ws2.ts'),
         line: 2,
         character: 2,
       },
@@ -264,16 +266,16 @@ describe('LspClient payload mapping', () => {
 
     client.notifySave('/ws/a.ts')
     expect(raw.notify).toHaveBeenCalledWith('textDocument/didSave', {
-      textDocument: { uri: pathToFileURL(path.resolve('/ws/a.ts')).href },
+      textDocument: { uri: fileUri('/ws/a.ts') },
     })
 
     emit('other/method', {})
     emit('textDocument/publishDiagnostics', null)
     emit('textDocument/publishDiagnostics', 'not-an-object')
     emit('textDocument/publishDiagnostics', { uri: 123, diagnostics: [] })
-    emit('textDocument/publishDiagnostics', { uri: 'file:///ws/a.ts', diagnostics: 'not-array' })
+    emit('textDocument/publishDiagnostics', { uri: fileUri('/ws/a.ts'), diagnostics: 'not-array' })
     emit('textDocument/publishDiagnostics', {
-      uri: 'file:///ws/a.ts',
+      uri: fileUri('/ws/a.ts'),
       diagnostics: [
         {},
         { range: range(0, 0), message: 5 },
