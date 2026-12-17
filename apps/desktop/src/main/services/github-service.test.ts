@@ -994,7 +994,11 @@ describe('createGithubService', () => {
     })
 
     const status = await svc.status({ sessionId: 's1' })
-    expect(status).toMatchObject({ reason: 'not_github_repo', remoteKind: 'git', defaultBranch: 'main' })
+    expect(status).toMatchObject({
+      reason: 'not_github_repo',
+      remoteKind: 'git',
+      defaultBranch: 'main',
+    })
 
     const draft = await svc.prDraft({ sessionId: 's1', baseRef: 'main' })
     expect(draft.generatedBy).toBe('fallback')
