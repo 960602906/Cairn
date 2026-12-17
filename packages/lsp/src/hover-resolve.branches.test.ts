@@ -29,7 +29,32 @@ describe('hover-resolve branches', () => {
 
   it('treats markdown fenced import snippets as import-only', () => {
     expect(looksLikeImportOnlyHover('```ts\nimport Foo from "./m"\n```')).toBe(true)
+    expect(looksLikeImportOnlyHover('import Foo')).toBe(true)
     expect(looksLikeImportOnlyHover('export function Foo() {}')).toBe(false)
+  })
+
+  it('derives the symbol from the usage line when the hint is blank', async () => {
+    const target = '/ws/util.ts'
+    const client = {
+      hover: vi
+        .fn()
+        .mockResolvedValueOnce('import keysOf')
+        .mockResolvedValueOnce('function keysOf(): void'),
+      definition: vi.fn(async () => [
+        { filePath: target, line: 1, character: 17, endLine: 1, endCharacter: 23 },
+      ]),
+      declaration: vi.fn(async () => []),
+    } as unknown as LspClient
+    const text = await resolveHoverText(
+      client,
+      '/ws/index.ts',
+      2,
+      15,
+      '   ',
+      async () => 'const v = keysOf()',
+      500,
+    )
+    expect(text).toContain('function keysOf')
   })
 
   it('returns the original hover when definitions resolve back to the cursor', async () => {
@@ -75,6 +100,16 @@ describe('hover-resolve branches', () => {
     )
     expect(synced).toEqual(['/ws/impl.ts'])
     expect(text).toContain('class Foo')
+  })
+
+  it('returns whitespace hover text without following import stubs', async () => {
+    const client = {
+      hover: vi.fn(async () => '   '),
+    } as unknown as LspClient
+    await expect(
+      resolveHoverText(client, '/ws/a.ts', 1, 1, undefined, async () => undefined, 100),
+    ).resolves.toBe('   ')
+    expect(client.hover).toHaveBeenCalledTimes(1)
   })
 
   it('returns the original hover when follow-up hover is empty', async () => {

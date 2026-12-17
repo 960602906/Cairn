@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { detectLanguageServer, detectLanguageServerForGroup, languageForFile } from './detect.js'
 
 describe('detectLanguageServer fallbacks', () => {
@@ -147,6 +147,46 @@ describe('detectLanguageServer fallbacks', () => {
     } finally {
       if (descriptor !== undefined) Object.defineProperty(process, 'platform', descriptor)
     }
+  })
+
+  it('uses fallback c-cpp language metadata when extension lookup does not match the group', () => {
+    const clangd = path.join('/bin', 'clangd')
+    const valuesSpy = vi.spyOn(Object, 'values').mockReturnValue([])
+    try {
+      expect(
+        detectLanguageServerForGroup('/repo', 'c-cpp', {
+          exists: (p) => p === clangd,
+          envPath: '/bin',
+        }),
+      ).toMatchObject({ languageId: 'c', languageGroup: 'c-cpp', command: clangd })
+    } finally {
+      valuesSpy.mockRestore()
+    }
+  })
+
+  it('uses fallback non-c-cpp language metadata when extension lookup does not match the group', () => {
+    const gopls = path.join('/bin', 'gopls')
+    const valuesSpy = vi.spyOn(Object, 'values').mockReturnValue([])
+    try {
+      expect(
+        detectLanguageServerForGroup('/repo', 'go', {
+          exists: (p) => p === gopls,
+          envPath: '/bin',
+        }),
+      ).toMatchObject({ languageId: 'go', languageGroup: 'go', command: gopls })
+    } finally {
+      valuesSpy.mockRestore()
+    }
+  })
+
+  it('assigns c-cpp language id when detecting clangd by group hint', () => {
+    const clangd = path.join('/bin', 'clangd')
+    expect(
+      detectLanguageServerForGroup('/repo', 'c-cpp', {
+        exists: (p) => p === clangd,
+        envPath: '/bin',
+      }),
+    ).toMatchObject({ languageId: 'c', languageGroup: 'c-cpp', displayName: 'clangd' })
   })
 
   it('resolves language group hints and rejects unknown groups', () => {

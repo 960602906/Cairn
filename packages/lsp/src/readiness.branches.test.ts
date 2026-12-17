@@ -74,6 +74,30 @@ describe('readiness branches', () => {
     expect(result).toEqual({ published: true, version: 7 })
   })
 
+  it('reports unpublished when diagnostics never become positive without an afterVersion gate', async () => {
+    const client = {
+      getDiagnosticVersion: vi.fn(() => 0),
+    } as unknown as LspClient
+    const result = await waitForDiagnosticPublish(client, '/ws/a.ts', {
+      timeoutMs: 0,
+      intervalMs: 10,
+    })
+    expect(result).toEqual({ published: false, version: 0 })
+  })
+
+  it('polls until timeout when diagnostics never cross afterVersion', async () => {
+    const client = {
+      getDiagnosticVersion: vi.fn(() => 3),
+    } as unknown as LspClient
+    const result = await waitForDiagnosticPublish(client, '/ws/a.ts', {
+      timeoutMs: 55,
+      intervalMs: 10,
+      afterVersion: 10,
+    })
+    expect(result).toEqual({ published: false, version: 3 })
+    expect(client.getDiagnosticVersion).toHaveBeenCalled()
+  })
+
   it('reports unpublished when diagnostics never advance past afterVersion', async () => {
     const client = {
       getDiagnosticVersion: vi.fn(() => 1),

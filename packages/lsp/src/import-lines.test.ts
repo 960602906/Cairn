@@ -36,5 +36,12 @@ describe('import-lines', () => {
     expect(importBindingNames("import Foo from './m'")).toContain('Foo')
     expect(resolveStubSymbolName('explicit', "import { a } from './m'", 'cursor')).toBe('explicit')
     expect(columnOfIdentifier('export { keysOf } from "./utilities.ts"', 'keysOf')).toBe(10)
+    expect(wordAtPosition('( )', 2)).toBeUndefined()
+    expect(importBindingNames("import Default, { x } from './m'")).toEqual(
+      expect.arrayContaining(['Default', 'x']),
+    )
+    expect(importBindingNames("import { a, , b } from './m'")).toEqual(['a', 'b'])
+    expect(resolveStubSymbolName('   ', "import { solo } from './m'", undefined)).toBe('solo')
+    expect(looksLikeImportOrReexportLine("import type { T } from 'm'")).toBe(true)
   })
 })
