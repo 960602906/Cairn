@@ -9,7 +9,7 @@ import {
 } from '../../change-sets.js'
 import { FileChangeSummary, FileContent } from '../../changes.js'
 import { CheckpointId, CheckpointRestorePlan, CheckpointSummary } from '../../checkpoints.js'
-import { Id } from '../../common.js'
+import { Id, ModelRef } from '../../common.js'
 import { APPROVAL_FEEDBACK_MAX_LENGTH } from '../../limits.js'
 import { MEMORY_CONTENT_MAX, MemoryEntry, MemoryStatus } from '../../memory.js'
 
@@ -76,6 +76,27 @@ export const memoryRequests = {
       sessionId: Id.optional(),
     }),
     result: z.object({}),
+  },
+  /** 查询当前记忆嵌入模型与本地向量索引进度（ADR-0062 §3）。 */
+  'memory.embeddingStatus': {
+    params: z.object({}),
+    result: z.object({
+      configured: z.boolean(),
+      model: ModelRef.optional(),
+      indexed: z.number().int().nonnegative(),
+      total: z.number().int().nonnegative(),
+    }),
+  },
+  /** 测试指定嵌入模型是否可用并返回向量维度。 */
+  'memory.testEmbedding': {
+    params: z.object({
+      model: ModelRef,
+    }),
+    result: z.object({
+      ok: z.boolean(),
+      dims: z.number().int().positive().optional(),
+      error: z.string().optional(),
+    }),
   },
   /** 跨会话活动快照（M4-06）：待审批、运行中与最近完成。 */
   'activity.list': {

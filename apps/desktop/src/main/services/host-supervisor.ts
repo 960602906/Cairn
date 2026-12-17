@@ -254,9 +254,9 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
         })
       })
 
-      endpoint.handle('host.memory.recall', ({ agent, query, limit }) => {
+      endpoint.handle('host.memory.recall', async ({ agent, query, limit }) => {
         if (!options.recallMemory) throw new RpcError('run.unsupported')
-        const result = options.recallMemory(sessionId, {
+        const result = await options.recallMemory(sessionId, {
           agent,
           query,
           ...(limit === undefined ? {} : { limit }),

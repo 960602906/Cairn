@@ -5,7 +5,14 @@
 import type { Page } from '@playwright/test'
 import { startMockModel } from '../scripts/mock-model.js'
 import { expect, test } from './app.js'
-import { createSession, expandToolGroup, projectDir, runStatus, sendPrompt } from './session.js'
+import {
+  createSession,
+  expandToolGroup,
+  projectDir,
+  runStatus,
+  sendPrompt,
+  sessionPanel,
+} from './session.js'
 
 const capabilities = {
   contextWindow: 32_000,
@@ -72,8 +79,14 @@ test('普通轮次创建待办列表并显示进度卡', async ({ launch, userDa
     await expect(card).toContainText('读失败用例')
     await expect(card).toContainText('执行中')
     await expect(runStatus(window)).toHaveText('运行中')
-    // 临时列表没有可打开的计划详情。
-    await expect(card.getByRole('button', { name: '修测试' })).toHaveCount(0)
+    // 临时列表也可以点击标题打开统一的「进度」面板。
+    await card.getByRole('button', { name: '修测试' }).click()
+    const panel = sessionPanel(window)
+    await expect(panel.getByRole('region', { name: '修测试' })).toBeVisible()
+    await expect(panel.getByText('读失败用例')).toBeVisible()
+    // 收起面板，避免遮住消息列末尾的活动分组。
+    await window.keyboard.press('Escape')
+    await expect(panel).toBeHidden()
     await expect(runStatus(window)).toHaveText('空闲', { timeout: 25_000 })
     await expect(card).not.toBeVisible()
     // 正常结束后工具步骤汇总收起，展开后仍能看到这次调用。

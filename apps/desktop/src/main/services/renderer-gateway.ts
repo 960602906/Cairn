@@ -536,6 +536,14 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       endpoint.handle('memory.create', (params) => memories.create(params))
       endpoint.handle('memory.pin', (params) => memories.pin(params))
       endpoint.handle('memory.delete', (params) => memories.remove(params))
+      endpoint.handle('memory.embeddingStatus', (params) => {
+        if (!memories.embeddingStatus) throw new RpcError('run.unsupported')
+        return memories.embeddingStatus(params)
+      })
+      endpoint.handle('memory.testEmbedding', (params) => {
+        if (!memories.testEmbedding) throw new RpcError('run.unsupported')
+        return memories.testEmbedding(params)
+      })
       endpoint.handle('activity.list', (params) => activity.list(params))
       endpoint.handle('activity.resolve', (params) => activity.resolve(params))
       endpoint.handle('command.list', (params) => backgroundCommands.list(params))

@@ -14,6 +14,8 @@ import {
   fileTabId,
   fileTabPath,
   isFileTab,
+  normalizeSessionPanel,
+  type LegacySessionPanel,
   type SessionPanel,
   type SessionPanelTarget,
   type SessionPanelView,
@@ -65,19 +67,22 @@ export function usePanelTabs({
 
   /** 从首页、对话卡片或「+」菜单打开：必要时补标签，并回到该面板的概览状态。 */
   const openPanel = useCallback(
-    (next: SessionPanel, target?: SessionPanelTarget) => {
-      if (next === 'diff') {
+    (next: SessionPanel | LegacySessionPanel, target?: SessionPanelTarget) => {
+      const normalized = normalizeSessionPanel(next)
+      if (normalized === 'diff') {
         setSelectedChangeSetId(target?.changeSetId)
         setSelectedChangeSetSessionId(target?.changeSetSessionId)
       }
-      if (next === 'plan') setSelectedPlanId(target?.planId)
-      if (next === 'delegation') {
+      if (normalized === 'progress' && target?.planId !== undefined) {
+        setSelectedPlanId(target.planId)
+      }
+      if (normalized === 'delegation') {
         // `/delegation` 不带 runId：有委派时自动选中当前/最近一条，避免空白「未选择」。
         const delegations = view?.delegations
         setSelectedRunId((current) => pickDelegationRunId(delegations, target?.runId ?? current))
       }
-      if (next === 'result') setStructuredPayload(target?.structuredPayload)
-      activateTab(next)
+      if (normalized === 'result') setStructuredPayload(target?.structuredPayload)
+      activateTab(normalized)
       setPanelPreference(true)
     },
     [activateTab, setPanelPreference, view?.delegations],
@@ -202,7 +207,7 @@ export function usePanelTabs({
   }
 
   useEffect(() => {
-    if (!view || panel !== 'plan' || selectedPlanId === undefined) return
+    if (!view || panel !== 'progress' || selectedPlanId === undefined) return
     const selected = view.plans.find((plan) => plan.planId === selectedPlanId)
     const pending = proposedPlan(view)
     if (

@@ -41,6 +41,7 @@ import {
   ToggleRow,
 } from './Field.js'
 import { SettingsHeader } from './SettingsPage.js'
+import { MemoryEmbeddingSection } from './MemoryEmbeddingSection.js'
 import { useSettingsData } from './settings-data-cache.js'
 
 const SCOPE_ORDER: readonly MemoryScope[] = ['session', 'project', 'global']
@@ -583,6 +584,8 @@ export function MemorySettings() {
               />
             </ToggleRow>
           </SettingsGroup>
+
+          <MemoryEmbeddingSection />
         </div>
       )}
 

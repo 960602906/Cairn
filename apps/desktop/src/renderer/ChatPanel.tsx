@@ -370,12 +370,12 @@ export function ChatPanel({
                   onOpenChanges={(changeSetId) =>
                     openPanel('diff', changeSetId === undefined ? {} : { changeSetId })
                   }
-                  onOpenPlan={(planId) => openPanel('plan', { planId })}
+                  onOpenPlan={(planId) => openPanel('progress', { planId })}
                   onOpenRun={(runId) => openPanel('delegation', { runId })}
                   delegationSidebarRunId={
                     panel === 'delegation' && panelOpen ? selectedRunId : undefined
                   }
-                  onOpenGoal={() => openPanel('goal')}
+                  onOpenGoal={() => openPanel('progress')}
                   onOpenFile={openFile}
                   onOpenStructuredDetail={openStructuredDetail}
                 />
@@ -385,11 +385,13 @@ export function ChatPanel({
                     key={progressList.listId}
                     list={progressList}
                     running={status === 'running'}
-                    {...(progressPlan
-                      ? {
-                          onOpen: () => openPanel('plan', { planId: progressPlan.planId }),
-                        }
-                      : { labelKey: 'taskList.progress.label' as const })}
+                    onOpen={() =>
+                      openPanel(
+                        'progress',
+                        progressPlan ? { planId: progressPlan.planId } : undefined,
+                      )
+                    }
+                    {...(progressPlan ? {} : { labelKey: 'taskList.progress.label' as const })}
                   />
                 )}
               </div>
@@ -419,7 +421,7 @@ export function ChatPanel({
                 <GoalBar
                   view={view}
                   status={status}
-                  onOpen={() => openPanel('goal')}
+                  onOpen={() => openPanel('progress')}
                   returnFocus={() => window.dispatchEvent(new Event(COMPOSER_FOCUS_EVENT))}
                 />
               )}

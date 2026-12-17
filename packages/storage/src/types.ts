@@ -338,6 +338,14 @@ export interface SearchMemoryOptions {
  * 被取代（`supersededBy` 有值）的条目不进入 `list` / `listAll`，也不会被注入。
  * 删除是硬删除；调用方负责写 `memory.deleted` 事件（M7-03）。
  */
+export interface MemoryVectorRecord {
+  readonly memoryId: string
+  readonly model: string
+  readonly dims: number
+  readonly vector: readonly number[]
+  readonly updatedAt: number
+}
+
 export interface MemoryStore {
   /**
    * 写入一条 `proposed` 条目。范围与归属不符、或内容为空时报 `storage.invalid_record`；
@@ -393,6 +401,12 @@ export interface MemoryStore {
   /** 用户拒绝提议后记录正文指纹，避免自动提取再次提议相同内容。 */
   recordRejection(key: MemoryRejectionKey, at: number): void
   isRejected(key: MemoryRejectionKey): boolean
+  /** 本地记忆嵌入向量存储（ADR-0062 §3）。 */
+  getVector(memoryId: string): MemoryVectorRecord | undefined
+  upsertVector(record: Omit<MemoryVectorRecord, 'updatedAt'>): MemoryVectorRecord
+  deleteVector(memoryId: string): void
+  countVectors(model: string): { readonly indexed: number; readonly total: number }
+  listUnindexedMemoryIds(model: string, limit?: number): readonly string[]
 }
 
 // ---------- 事件 ----------

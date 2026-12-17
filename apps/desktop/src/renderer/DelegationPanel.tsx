@@ -180,7 +180,7 @@ export function DelegationPanel({
             view={view}
             scroller={scroller}
             scopedRunId={delegation.childRunId}
-            onOpenPlan={(planId) => onOpenPanel('plan', { planId })}
+            onOpenPlan={(planId) => onOpenPanel('progress', { planId })}
             onOpenFile={onOpenFile}
             onOpenChanges={(changeSetId) =>
               onOpenPanel('diff', changeSetId === undefined ? {} : { changeSetId })
