@@ -205,4 +205,18 @@ describe('消息流虚拟化分组', () => {
     expect(scrollTo).not.toHaveBeenCalled()
     expect(scrollToIndex).not.toHaveBeenCalled()
   })
+
+  it('scrollTurnInStream 对没有滚动容器的非虚拟轮次直接返回', () => {
+    const scrollToIndex = vi.fn()
+    scrollTurnInStream(
+      {
+        scroller: { current: null },
+        indexByTurn: new Map(),
+        virtualized: false,
+        virtualizer: { scrollToIndex },
+      },
+      'missing',
+    )
+    expect(scrollToIndex).not.toHaveBeenCalled()
+  })
 })

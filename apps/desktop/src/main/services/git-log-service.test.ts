@@ -785,4 +785,33 @@ describe('createGitLogService (real git repo)', () => {
       service.workingStatus({ projectId: 'p1', sessionId: 'missing' }),
     ).rejects.toMatchObject({ code: GitLogErrorCode.SessionNotFound })
   })
+
+  it('rejects worktree git requests for sessions of another project or without a workspace', async () => {
+    const repoDir = makeDir('cairn-gitlog-session-guard-')
+    const otherDir = makeDir('cairn-gitlog-session-other-')
+    const git = createGitRunner({ env: { PATH: process.env['PATH'] ?? '' } })
+    const storage = createMemoryStorage()
+    storage.projects.create({ projectId: 'p1', name: 'Repo', path: repoDir })
+    storage.projects.create({ projectId: 'p2', name: 'Other', path: otherDir })
+    storage.sessions.create({
+      sessionId: 'wt-other',
+      projectId: 'p2',
+      workspacePath: repoDir,
+      title: 'Other project',
+    })
+    storage.sessions.create({
+      sessionId: 'wt-empty',
+      projectId: 'p1',
+      workspacePath: '',
+      title: 'Empty workspace',
+    })
+    const service = createGitLogService({ git, storage })
+
+    await expect(
+      service.workingStatus({ projectId: 'p1', sessionId: 'wt-other' }),
+    ).rejects.toMatchObject({ code: GitLogErrorCode.SessionNotFound })
+    await expect(
+      service.workingStatus({ projectId: 'p1', sessionId: 'wt-empty' }),
+    ).rejects.toMatchObject({ code: GitLogErrorCode.SessionNotFound })
+  })
 })

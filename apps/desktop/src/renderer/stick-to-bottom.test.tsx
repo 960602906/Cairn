@@ -4,6 +4,7 @@ import { useRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   clearScrollPositionMemory,
+  recallScrollPosition,
   rememberScrollPosition,
   useStickToBottom,
   wheelConsumedByNestedScroller,
@@ -122,6 +123,13 @@ describe('wheelConsumedByNestedScroller', () => {
 })
 
 describe('useStickToBottom', () => {
+  it('remembers positive scroll positions and drops non-positive ones', () => {
+    rememberScrollPosition('a', 200)
+    expect(recallScrollPosition('a')).toBe(200)
+    rememberScrollPosition('a', 0)
+    expect(recallScrollPosition('a')).toBeUndefined()
+  })
+
   it('follows growing content while at the bottom, not after scrolling up', async () => {
     const callbacks: (() => void)[] = []
     vi.stubGlobal(
