@@ -117,7 +117,7 @@ export function GitPrPanel({
   }
 
   const handleCreate = async () => {
-    if (typeof createGithubPr !== 'function' || !title.trim()) return
+    if (typeof createGithubPr !== 'function') return
     setCreating(true)
     setError(undefined)
     try {

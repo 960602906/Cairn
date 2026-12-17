@@ -777,5 +777,47 @@ describe('createGithubService', () => {
     await expect(
       svcNoAi.prCreate({ sessionId: 's1', title: 'T', body: 'B', pushBranch: false }),
     ).rejects.toMatchObject({ code: GithubErrorCode.CommandFailed })
+
+    // Trailing slash remote, diffStat-only prDraft, state-only check, and git push Error(msg)
+    exec.mockImplementation(async (file, args) => {
+      if (file === 'git' && args[0] === 'remote') {
+        return { stdout: 'https://github.com/acme/trail/\n', stderr: '' }
+      }
+      if (file === 'git' && args[0] === 'rev-parse') return { stdout: 'feat/d\n', stderr: '' }
+      if (file === 'git' && args[0] === 'symbolic-ref')
+        return { stdout: 'refs/remotes/origin/main\n', stderr: '' }
+      if (file === 'git' && args[0] === 'log') return { stdout: '', stderr: '' }
+      if (file === 'git' && args[0] === 'diff') return { stdout: '2 files changed\n', stderr: '' }
+      if (file === 'git' && args[0] === 'rev-list') return { stdout: '0\n', stderr: '' }
+      if (file === 'git' && args[0] === 'push') throw new Error('ssh timeout')
+      if (file === 'gh' && args[0] === '--version') return { stdout: '2.50\n', stderr: '' }
+      if (file === 'gh' && args[0] === 'auth') return { stdout: 'ok\n', stderr: '' }
+      if (file === 'gh' && args[0] === 'pr' && args[1] === 'view') {
+        return {
+          stdout: JSON.stringify({
+            number: 90,
+            title: 'State check',
+            state: 'OPEN',
+            isDraft: false,
+            url: 'https://github.com/acme/trail/pull/90',
+            baseRefName: 'main',
+            headRefName: 'feat/d',
+            statusCheckRollup: [{ name: 's1', state: 'FAILURE' }, { name: 's2' }],
+            comments: [],
+          }),
+          stderr: '',
+        }
+      }
+      throw new Error('unexpected')
+    })
+    expect(await svcNoAi.status({ sessionId: 's1' })).toMatchObject({ repo: 'acme/trail' })
+    expect((await svcNoAi.prDraft({ sessionId: 's1' })).title).toBe('feat/d')
+    expect((await svcNoAi.prCurrent({ sessionId: 's1' })).pr?.checks.map((c) => c.status)).toEqual([
+      'fail',
+      'pending',
+    ])
+    await expect(
+      svcNoAi.prCreate({ sessionId: 's1', title: 'T', body: 'B', pushBranch: true }),
+    ).rejects.toMatchObject({ code: GithubErrorCode.CommandFailed })
   })
 })

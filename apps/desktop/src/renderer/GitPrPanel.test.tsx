@@ -194,9 +194,9 @@ describe('GitPrPanel', () => {
         commitsAhead: 0,
         pr: {
           number: 9,
-          title: 'Closed PR',
-          state: 'CLOSED' as const,
-          isDraft: true,
+          title: 'Merged PR',
+          state: 'MERGED' as const,
+          isDraft: false,
           url: 'https://github.com/acme/cairn/pull/9',
           baseRef: 'main',
           headRef: 'feat/x',
@@ -209,7 +209,7 @@ describe('GitPrPanel', () => {
     })
     expect(await screen.findByText('暂无 CI 检查项。')).toBeTruthy()
     expect(screen.getByText('暂无评论。')).toBeTruthy()
-    expect(screen.getByText('Draft')).toBeTruthy()
+    expect(screen.getByText('MERGED')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '刷新' }))
     cleanup()
 
