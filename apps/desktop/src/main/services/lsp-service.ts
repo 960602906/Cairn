@@ -244,8 +244,7 @@ export function createLspService(options?: {
     resolvedFile: string,
     params: LspQueryParams,
   ): Promise<
-    | { ok: true; filePath: string; line: number; character: number }
-    | { ok: false; text: string }
+    { ok: true; filePath: string; line: number; character: number } | { ok: false; text: string }
   > => {
     if (!needsPosition(params)) {
       return { ok: false, text: 'Internal error: not a position query.' }

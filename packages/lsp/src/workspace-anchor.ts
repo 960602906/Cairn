@@ -107,19 +107,25 @@ function findFirstFileWithExtension(
   return undefined
 }
 
+export type DetectLanguageServerDeps = {
+  readonly exists?: (p: string) => boolean
+  readonly envPath?: string | undefined
+}
+
 export function detectLanguageServerForQuery(
   workspacePath: string,
   filePath: string,
   languageGroup?: LanguageGroupHint,
+  deps?: DetectLanguageServerDeps,
 ): LanguageServerSpec | undefined {
   const anchor = resolveLspAnchorPath(workspacePath, filePath)
   if (languageGroup) {
     return (
-      detectLanguageServerForGroup(workspacePath, languageGroup) ??
-      detectLanguageServer(workspacePath, anchor)
+      detectLanguageServerForGroup(workspacePath, languageGroup, deps) ??
+      detectLanguageServer(workspacePath, anchor, deps)
     )
   }
-  return detectLanguageServer(workspacePath, anchor)
+  return detectLanguageServer(workspacePath, anchor, deps)
 }
 
 export function languageForQueryPath(

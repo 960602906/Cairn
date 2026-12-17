@@ -431,8 +431,14 @@ describe('createLspService', () => {
       expect(outsideLocation.text).toContain('outside')
       expect(outsideLocation.text).toContain('other.ts:1:1')
 
-      writeFileSync(path.join(wt, 'lib.ts'), 'export const Foo = 1\nexport const keysOf = () => []\n')
-      writeFileSync(path.join(wt, 'importer.ts'), "import { Foo } from './lib'\nexport const use = Foo\n")
+      writeFileSync(
+        path.join(wt, 'lib.ts'),
+        'export const Foo = 1\nexport const keysOf = () => []\n',
+      )
+      writeFileSync(
+        path.join(wt, 'importer.ts'),
+        "import { Foo } from './lib'\nexport const use = Foo\n",
+      )
       writeFileSync(
         path.join(wt, 'follow.ts'),
         "import { keysOf } from './lib.ts'\nconst names = keysOf({ id: 1 })\n",

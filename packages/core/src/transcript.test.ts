@@ -38,6 +38,11 @@ const assistant = (
 const call = (name: string) => ({ id: `c-${name}`, name, input: {} })
 
 describe('transcriptMarkdown', () => {
+  it('omits the project path block when the path is empty', () => {
+    const md = transcriptMarkdown([user('你好')], { title: '会话', projectPath: '' })
+    expect(md).not.toMatch(/^> /m)
+  })
+
   it('renders a Chinese transcript with title, project path and both roles', () => {
     expect(
       transcriptMarkdown([user('修复登录'), assistant('已经修好了。')], {
@@ -127,5 +132,6 @@ describe('transcriptFileName', () => {
     expect(transcriptFileName('   ')).toBe('session.md')
     expect(transcriptFileName('a\nb')).toBe('a b.md')
     expect(transcriptFileName('x'.repeat(100))).toBe(`${'x'.repeat(60)}.md`)
+    expect(transcriptFileName('a\x01b')).toBe('a b.md')
   })
 })

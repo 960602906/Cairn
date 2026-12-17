@@ -4,7 +4,7 @@
 import path from 'node:path'
 import type { LspClient } from './client.js'
 import type { LspSymbol } from './client.js'
-import { columnOfIdentifier, looksLikeImportOrReexportLine } from './import-lines.js'
+import { looksLikeImportOrReexportLine } from './import-lines.js'
 import {
   resolveLocalDefinitionPosition,
   resolvePositionFromImportLine,
@@ -116,13 +116,19 @@ async function pickBestSymbol(
   return ranked[0]?.symbol
 }
 
+export type ResolvedSymbolPosition = {
+  readonly filePath: string
+  readonly line: number
+  readonly character: number
+}
+
 export async function resolvePositionBySymbolName(
   client: LspClient,
   filePath: string,
   symbolName: string,
   timeoutMs: number,
   options?: { readonly indexWaitMs?: number },
-): Promise<{ readonly line: number; readonly character: number } | undefined> {
+): Promise<ResolvedSymbolPosition | undefined> {
   const wanted = normalizeName(symbolName)
   if (!wanted) return undefined
 

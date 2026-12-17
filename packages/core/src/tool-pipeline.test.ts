@@ -794,6 +794,16 @@ describe('ToolPipeline：父运行权限上限（M4-03）', () => {
 })
 
 describe('truncateOutput', () => {
+  it('replaces oversized text blocks with a truncated marker', () => {
+    const huge = text('token '.repeat(4_000))
+    const result = truncateOutput(huge, 50)
+    expect(result.truncated).toBe(true)
+    expect(result.content[0]).toMatchObject({ type: 'text' })
+    expect(String(result.content[0]?.type === 'text' ? result.content[0].text : '')).toContain(
+      'truncated',
+    )
+  })
+
   it('不超过上限时原样返回（非文本部分不计）', () => {
     const content = [
       ...text('abc'),

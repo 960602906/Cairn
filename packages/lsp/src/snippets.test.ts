@@ -95,6 +95,30 @@ describe('snippets', () => {
     )
     expect(unreadableBatch).toBe('ghost.ts:1:1')
 
+    const ghost = path.join(dir, 'ghost.ts')
+    const doubleGhost = await formatLocationsWithSnippets(
+      dir,
+      [
+        {
+          filePath: ghost,
+          line: 1,
+          character: 1,
+          endLine: 1,
+          endCharacter: 2,
+        },
+        {
+          filePath: ghost,
+          line: 2,
+          character: 1,
+          endLine: 2,
+          endCharacter: 2,
+        },
+      ],
+      (root, fp) => path.relative(root, fp),
+      5,
+    )
+    expect(doubleGhost).toContain('ghost.ts:2:1')
+
     const missing = await formatLocationBlock(
       dir,
       {
@@ -134,5 +158,29 @@ describe('snippets', () => {
     expect(
       await formatLocationsWithSnippets(dir, [], (root, fp) => path.relative(root, fp), 5),
     ).toBe('')
+
+    const cached = await formatLocationsWithSnippets(
+      dir,
+      [
+        {
+          filePath: file,
+          line: 1,
+          character: 1,
+          endLine: 1,
+          endCharacter: 2,
+        },
+        {
+          filePath: file,
+          line: 2,
+          character: 1,
+          endLine: 2,
+          endCharacter: 2,
+        },
+      ],
+      (root, fp) => path.relative(root, fp),
+      5,
+    )
+    expect(cached).toContain('a.ts:1:1')
+    expect(cached).toContain('a.ts:2:1')
   })
 })

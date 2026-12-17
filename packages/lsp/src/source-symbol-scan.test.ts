@@ -28,7 +28,9 @@ describe('resolveRelativeModulePath', () => {
       if (spec.includes('index')) {
         mkdirSync(path.join(root, 'pkg'), { recursive: true })
         writeFileSync(path.join(root, 'pkg', `index.${ext}`), '// x\n')
-        expect(resolveRelativeModulePath(importer, spec)).toBe(path.join(root, 'pkg', `index.${ext}`))
+        expect(resolveRelativeModulePath(importer, spec)).toBe(
+          path.join(root, 'pkg', `index.${ext}`),
+        )
       } else {
         writeFileSync(path.join(root, `mod.${ext}`), '// x\n')
         expect(resolveRelativeModulePath(importer, spec)).toBe(path.join(root, `mod.${ext}`))
@@ -125,7 +127,9 @@ describe('resolvePositionFromSourceText', () => {
 
 describe('resolvePositionFromImportLine', () => {
   it('returns undefined when the import line has no module specifier', async () => {
-    expect(await resolvePositionFromImportLine('/x/a.ts', 'export const x = 1', 'x')).toBeUndefined()
+    expect(
+      await resolvePositionFromImportLine('/x/a.ts', 'export const x = 1', 'x'),
+    ).toBeUndefined()
   })
 
   it('jumps to the exported symbol in the imported module', async () => {

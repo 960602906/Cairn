@@ -14,6 +14,8 @@ describe('import-lines', () => {
     expect(looksLikeImportOrReexportLine('export { a };')).toBe(true)
     expect(looksLikeImportOrReexportLine('export { a, b }')).toBe(true)
     expect(looksLikeImportOrReexportLine('const x = 1')).toBe(false)
+    expect(looksLikeImportOrReexportLine('export * only')).toBe(false)
+    expect(looksLikeImportOrReexportLine('export type { T } only')).toBe(false)
     expect(columnOfIdentifier('not found', 'nope')).toBeUndefined()
   })
 
@@ -26,8 +28,13 @@ describe('import-lines', () => {
     expect(
       resolveStubSymbolName(undefined, "import { keysOf } from './utilities.ts'", undefined),
     ).toBe('keysOf')
-    expect(resolveStubSymbolName(undefined, "import { a, b } from './m'", undefined)).toBeUndefined()
+    expect(
+      resolveStubSymbolName(undefined, "import { a, b } from './m'", undefined),
+    ).toBeUndefined()
+    expect(resolveStubSymbolName(undefined, "import { a, b } from './m'", 'keysOf')).toBe('keysOf')
     expect(wordAtPosition('x', 0)).toBeUndefined()
     expect(importBindingNames("import Foo from './m'")).toContain('Foo')
+    expect(resolveStubSymbolName('explicit', "import { a } from './m'", 'cursor')).toBe('explicit')
+    expect(columnOfIdentifier('export { keysOf } from "./utilities.ts"', 'keysOf')).toBe(10)
   })
 })

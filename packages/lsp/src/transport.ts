@@ -23,6 +23,10 @@ export interface LspTransportOptions {
 
 const HEADER_SEPARATOR = Buffer.from('\r\n\r\n', 'ascii')
 
+export function shouldSpawnLanguageServerInShell(platform: string, command: string): boolean {
+  return platform === 'win32' && /\.(cmd|bat)$/i.test(command)
+}
+
 export class LspJsonRpcTransport {
   private readonly child: ChildProcess
   private buffer: Buffer<ArrayBufferLike> = Buffer.alloc(0)
@@ -43,7 +47,7 @@ export class LspJsonRpcTransport {
       cwd: options.cwd,
       env: options.env ?? process.env,
       stdio: ['pipe', 'pipe', 'pipe'],
-      shell: process.platform === 'win32' && /\.(cmd|bat)$/i.test(options.command),
+      shell: shouldSpawnLanguageServerInShell(process.platform, options.command),
     })
 
     this.child.stdout?.on('data', (chunk: Buffer) => {

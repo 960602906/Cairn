@@ -815,7 +815,7 @@ describe('resolveDefinitionLocations', () => {
       5,
       5,
       'keysOf',
-      async (file, line) => (file.endsWith('utilities.ts') ? 'export const keysOf = 1' : 'keysOf()'),
+      async (file) => (file.endsWith('utilities.ts') ? 'export const keysOf = 1' : 'keysOf()'),
       500,
     )
     expect(result).toEqual([util])

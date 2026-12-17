@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { LspJsonRpcTransport } from './transport.js'
+import { LspJsonRpcTransport, shouldSpawnLanguageServerInShell } from './transport.js'
 
 const dirs: string[] = []
 function tempDir(): string {
@@ -83,6 +83,14 @@ function writeServer(dir: string): string {
   )
   return script
 }
+
+describe('shouldSpawnLanguageServerInShell', () => {
+  it('enables shell only for Windows cmd or bat entrypoints', () => {
+    expect(shouldSpawnLanguageServerInShell('win32', 'C:\\tools\\lsp.cmd')).toBe(true)
+    expect(shouldSpawnLanguageServerInShell('win32', '/usr/bin/gopls')).toBe(false)
+    expect(shouldSpawnLanguageServerInShell('linux', 'typescript-language-server.cmd')).toBe(false)
+  })
+})
 
 describe('LspJsonRpcTransport edge cases', () => {
   it('handles JSON-RPC errors, notifications, malformed frames, and close cleanup', async () => {

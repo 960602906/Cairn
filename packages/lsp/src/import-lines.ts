@@ -43,11 +43,15 @@ export function importBindingNames(lineText: string): string[] {
     for (const segment of braced[1].split(',')) {
       const trimmed = segment.trim()
       if (!trimmed) continue
-      const local = trimmed.split(/\s+as\s+/i).pop()?.trim()
+      const local = trimmed
+        .split(/\s+as\s+/i)
+        .pop()
+        ?.trim()
       if (local) names.push(local)
     }
   }
-  const defaultImport = lineText.match(/^\s*import\s+(\w+)\s*,/) ?? lineText.match(/^\s*import\s+(\w+)\s+from/)
+  const defaultImport =
+    lineText.match(/^\s*import\s+(\w+)\s*,/) ?? lineText.match(/^\s*import\s+(\w+)\s+from/)
   if (defaultImport?.[1]) names.push(defaultImport[1])
   return names
 }

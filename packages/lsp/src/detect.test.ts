@@ -2,13 +2,25 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import {
-  detectLanguageServer,
-  detectLanguageServerForGroup,
-  languageForFile,
-} from './detect.js'
+import { detectLanguageServer, detectLanguageServerForGroup, languageForFile } from './detect.js'
 
 describe('detectLanguageServer fallbacks', () => {
+  it('detects clangd for C and C++ source files from PATH', () => {
+    const clangd = path.join('/bin', 'clangd')
+    expect(
+      detectLanguageServer('/repo', '/repo/main.cpp', {
+        exists: (p) => p === clangd,
+        envPath: '/bin',
+      })?.displayName,
+    ).toBe('clangd')
+    expect(
+      detectLanguageServer('/repo', '/repo/header.h', {
+        exists: (p) => p === clangd,
+        envPath: '/bin',
+      })?.languageId,
+    ).toBe('c')
+  })
+
   it('maps additional source extensions to language ids', () => {
     expect(languageForFile('file.mts')?.languageId).toBe('typescript')
     expect(languageForFile('file.cjs')?.languageId).toBe('javascript')
@@ -21,7 +33,9 @@ describe('detectLanguageServer fallbacks', () => {
       '/repo',
       'node_modules',
       '.bin',
-      process.platform === 'win32' ? 'typescript-language-server.cmd' : 'typescript-language-server',
+      process.platform === 'win32'
+        ? 'typescript-language-server.cmd'
+        : 'typescript-language-server',
     )
     expect(
       detectLanguageServer('/repo', '/repo/src/app.ts', {
@@ -46,6 +60,16 @@ describe('detectLanguageServer fallbacks', () => {
         envPath: '/bin',
       })?.displayName,
     ).toBe('rust-analyzer')
+  })
+
+  it('skips empty PATH segments and falls back to later Python servers', () => {
+    const pylsp = path.join('/bin', 'pylsp')
+    expect(
+      detectLanguageServer('/repo', '/repo/app.py', {
+        exists: (p) => p === pylsp,
+        envPath: ['', '/other', '/bin'].join(path.delimiter),
+      }),
+    ).toMatchObject({ displayName: 'pylsp', command: pylsp })
   })
 
   it('returns undefined for unsupported files and empty PATH entries', () => {
@@ -134,7 +158,9 @@ describe('detectLanguageServer fallbacks', () => {
         envPath: '/bin',
       }),
     ).toMatchObject({ displayName: 'gopls', languageGroup: 'go' })
-    expect(detectLanguageServerForGroup('/repo', 'c-cpp', { exists: () => false, envPath: '' })).toBeUndefined()
+    expect(
+      detectLanguageServerForGroup('/repo', 'c-cpp', { exists: () => false, envPath: '' }),
+    ).toBeUndefined()
     expect(
       detectLanguageServerForGroup('/repo', 'typescript', {
         exists: () => false,

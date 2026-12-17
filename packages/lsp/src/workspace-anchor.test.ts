@@ -141,15 +141,26 @@ describe('detectLanguageServerForQuery', () => {
     writeFileSync(path.join(root, 'src', 'main.rs'), 'fn main() {}\n')
     writeFileSync(path.join(root, 'src', 'lib.rs'), 'pub fn run() {}\n')
     expect(languageForQueryPath(root, 'src')).toBeTruthy()
-    expect(detectLanguageServer(root, resolveLspAnchorPath(root, '.'))).toBeTruthy()
+    const rustAnalyzer = path.join('/mock/bin', 'rust-analyzer')
+    expect(
+      detectLanguageServer(root, resolveLspAnchorPath(root, '.'), {
+        exists: (candidate) => candidate === rustAnalyzer,
+        envPath: '/mock/bin',
+      }),
+    ).toMatchObject({ languageGroup: 'rust' })
   })
 
   it('falls back from an unused language hint to anchor detection', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'anchor-hint-fallback-'))
     writeFileSync(path.join(root, 'go.mod'), 'module example.com/x\n')
     writeFileSync(path.join(root, 'main.go'), 'package main\nfunc main() {}\n')
-    const spec = detectLanguageServerForQuery(root, '.', 'c-cpp')
+    const gopls = path.join('/mock/bin', 'gopls')
+    const spec = detectLanguageServerForQuery(root, '.', 'c-cpp', {
+      exists: (candidate) => candidate === gopls,
+      envPath: '/mock/bin',
+    })
     expect(spec?.languageGroup).toBe('go')
+    expect(spec?.command).toBe(gopls)
   })
 
   it('honors language hints for directory queries', () => {
@@ -157,8 +168,24 @@ describe('detectLanguageServerForQuery', () => {
     fs.mkdirSync(path.join(root, 'src'), { recursive: true })
     fs.writeFileSync(path.join(root, 'Cargo.toml'), '[package]\nname = "x"\n')
     fs.writeFileSync(path.join(root, 'src/lib.rs'), 'pub struct Buffer;\n')
-    const spec = detectLanguageServerForQuery(root, '.', 'rust')
+    const rustAnalyzer = path.join('/mock/bin', 'rust-analyzer')
+    const spec = detectLanguageServerForQuery(root, '.', 'rust', {
+      exists: (candidate) => candidate === rustAnalyzer,
+      envPath: '/mock/bin',
+    })
     expect(spec?.languageGroup).toBe('rust')
     expect(languageForQueryPath(root, '.')?.languageId).toBe('rust')
+  })
+
+  it('detects from the anchor file when no language hint is provided', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'anchor-no-hint-'))
+    writeFileSync(path.join(root, 'package.json'), '{}')
+    writeFileSync(path.join(root, 'index.ts'), 'export {}\n')
+    const tls = path.join('/mock/bin', 'typescript-language-server')
+    const spec = detectLanguageServerForQuery(root, '.', undefined, {
+      exists: (candidate) => candidate === tls,
+      envPath: '/mock/bin',
+    })
+    expect(spec?.languageGroup).toBe('typescript')
   })
 })

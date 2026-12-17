@@ -174,7 +174,7 @@ describe('resolvePositionBySymbolName', () => {
     writeFileSync(path.join(root, 'utilities.ts'), 'export const keysOf = () => []\n')
     const importLine = "import { keysOf } from './utilities.ts'"
     writeFileSync(index, `${importLine}\n`)
-  const imported = await resolvePositionFromImportLine(index, importLine, 'keysOf')
+    const imported = await resolvePositionFromImportLine(index, importLine, 'keysOf')
     expect(imported?.filePath).toContain('utilities.ts')
     const client = mockClient({
       doc: [{ name: 'keysOf', kind: 13, filePath: index, line: 1, character: 10 }],

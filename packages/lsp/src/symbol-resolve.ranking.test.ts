@@ -52,9 +52,15 @@ describe('resolvePositionBySymbolName ranking edge cases', () => {
         },
       ],
     })
-    const pos = await resolvePositionBySymbolName(client, path.join(root, 'ctx.rs'), 'Target', 400, {
-      indexWaitMs: 20,
-    })
+    const pos = await resolvePositionBySymbolName(
+      client,
+      path.join(root, 'ctx.rs'),
+      'Target',
+      400,
+      {
+        indexWaitMs: 20,
+      },
+    )
     expect(pos?.filePath).toBe(shallow)
   })
 
@@ -86,7 +92,7 @@ describe('resolvePositionBySymbolName ranking edge cases', () => {
     const file = path.join(root, 'mod.go')
     writeFileSync(file, 'func Orphan() {}\n')
     const client = mockClient({
-      doc: [{ name: 'Orphan', kind: 12, line: 1, character: 6 }],
+      doc: [{ name: 'Orphan', kind: 12, line: 1, character: 6, filePath: file }],
     })
     const pos = await resolvePositionBySymbolName(client, file, 'Orphan', 200, { indexWaitMs: 20 })
     expect(pos?.filePath).toBe(file)
@@ -189,5 +195,4 @@ describe('resolvePositionBySymbolName ranking edge cases', () => {
     const pos = await resolvePositionBySymbolName(client, index, 'Shared', 400, { indexWaitMs: 20 })
     expect(pos?.filePath).toBe(utilities)
   })
-
 })

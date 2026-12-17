@@ -10,7 +10,10 @@ function normalizeName(name: string): string {
   return name.trim()
 }
 
-export function resolveRelativeModulePath(importerPath: string, specifier: string): string | undefined {
+export function resolveRelativeModulePath(
+  importerPath: string,
+  specifier: string,
+): string | undefined {
   if (!specifier.startsWith('.')) return undefined
   const withoutQuery = specifier.replace(/[?#].*$/, '')
   const base = path.resolve(path.dirname(importerPath), withoutQuery)

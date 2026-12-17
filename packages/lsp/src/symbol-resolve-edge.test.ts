@@ -100,9 +100,7 @@ describe('resolvePositionBySymbolName edge ranking', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'sym-go-type-'))
     const go = path.join(root, 'types.go')
     writeFileSync(go, 'type list_t int\nfunc list_new() list_t { return 0 }\n')
-    const client = mockClient([
-      { name: 'list_t', kind: 5, filePath: go, line: 1, character: 6 },
-    ])
+    const client = mockClient([{ name: 'list_t', kind: 5, filePath: go, line: 1, character: 6 }])
     const pos = await resolvePositionBySymbolName(client, go, 'list_t', 500, { indexWaitMs: 30 })
     expect(pos?.line).toBe(1)
   })

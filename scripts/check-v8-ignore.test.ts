@@ -1,7 +1,26 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { checkFile } from './check-v8-ignore.mjs'
+import { checkFile, sourceFiles } from './check-v8-ignore.mjs'
 
 const file = 'fake.ts'
+
+describe('sourceFiles', () => {
+  it('skips build artifacts while walking nested source directories', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'v8-walk-'))
+    mkdirSync(path.join(root, 'node_modules'), { recursive: true })
+    mkdirSync(path.join(root, 'dist'), { recursive: true })
+    mkdirSync(path.join(root, 'pkg'), { recursive: true })
+    writeFileSync(path.join(root, 'dist', 'build.js'), '')
+    writeFileSync(path.join(root, 'node_modules', 'ignored.ts'), '')
+    writeFileSync(path.join(root, 'pkg', 'used.ts'), 'export {}\n')
+    const files = sourceFiles(root)
+      .map((file) => path.basename(file))
+      .sort()
+    expect(files).toEqual(['used.ts'])
+  })
+})
 
 describe('checkFile', () => {
   it('accepts directives with a same-line reason and balanced pairs', () => {

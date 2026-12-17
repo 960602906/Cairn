@@ -339,7 +339,9 @@ describe('LspClient payload mapping', () => {
     client.notifySave('/ws/a.ts')
     expect(raw.notify).toHaveBeenCalledWith(
       'textDocument/didSave',
-      expect.objectContaining({ textDocument: expect.objectContaining({ uri: expect.any(String) }) }),
+      expect.objectContaining({
+        textDocument: expect.objectContaining({ uri: expect.any(String) }),
+      }),
     )
   })
 

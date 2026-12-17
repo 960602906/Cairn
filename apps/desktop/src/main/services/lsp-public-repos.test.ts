@@ -43,25 +43,22 @@ run('public repository LSP smoke', () => {
   let itoaRepo = ''
   let listRepo = ''
 
-  beforeAll(
-    () => {
-      process.env.PATH = `/tmp:${process.env.PATH ?? ''}`
-      isRepo = clone('is', 'https://github.com/sindresorhus/is.git')
-      uuidRepo = clone('uuid', 'https://github.com/google/uuid.git')
-      markupRepo = clone('markupsafe', 'https://github.com/pallets/markupsafe.git')
-      itoaRepo = clone('itoa', 'https://github.com/dtolnay/itoa.git')
-      listRepo = clone('list', 'https://github.com/clibs/list.git')
-      try {
-        execSync('npm install typescript@5.8.3 typescript-language-server', {
-          cwd: isRepo,
-          stdio: 'ignore',
-        })
-      } catch {
-        // optional local install
-      }
-    },
-    180_000,
-  )
+  beforeAll(() => {
+    process.env.PATH = `/tmp:${process.env.PATH ?? ''}`
+    isRepo = clone('is', 'https://github.com/sindresorhus/is.git')
+    uuidRepo = clone('uuid', 'https://github.com/google/uuid.git')
+    markupRepo = clone('markupsafe', 'https://github.com/pallets/markupsafe.git')
+    itoaRepo = clone('itoa', 'https://github.com/dtolnay/itoa.git')
+    listRepo = clone('list', 'https://github.com/clibs/list.git')
+    try {
+      execSync('npm install typescript@5.8.3 typescript-language-server', {
+        cwd: isRepo,
+        stdio: 'ignore',
+      })
+    } catch {
+      // optional local install
+    }
+  }, 180_000)
 
   it('sindresorhus/is: first definition at keysOf usage reaches utilities.ts', async () => {
     const service = svc()
