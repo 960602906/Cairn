@@ -706,6 +706,64 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
       })
     })
 
+    describe('session list heads', () => {
+      const team = {
+        teamId: 'team-1',
+        name: { 'zh-CN': '团队' },
+        version: 1,
+        pattern: 'review-loop' as const,
+      }
+
+      it('starts clean for a new session and marks dirty on any appended event', () => {
+        seed()
+        expect(storage.sessionListHeads.read(['s1'])).toEqual([
+          { sessionId: 's1', dirty: false, crash: false },
+        ])
+        storage.events.append([userEvent('s1', 1)])
+        expect(storage.sessionListHeads.read(['s1'])).toEqual([
+          { sessionId: 's1', dirty: true, crash: false },
+        ])
+      })
+
+      it('stores clean heads and marks them dirty again after an append', () => {
+        seed()
+        storage.sessionListHeads.writeClean([
+          { sessionId: 's1', crash: true, team, rootState: 'thinking' },
+        ])
+        expect(storage.sessionListHeads.read(['s1'])).toEqual([
+          { sessionId: 's1', dirty: false, crash: true, team, rootState: 'thinking' },
+        ])
+        storage.events.append([userEvent('s1', 1)])
+        expect(storage.sessionListHeads.read(['s1'])[0]).toMatchObject({
+          sessionId: 's1',
+          dirty: true,
+        })
+      })
+
+      it('clears optional fields when a clean head is written without them', () => {
+        seed()
+        storage.sessionListHeads.writeClean([
+          { sessionId: 's1', crash: true, team, rootState: 'failed' },
+        ])
+        storage.sessionListHeads.writeClean([{ sessionId: 's1', crash: false }])
+        expect(storage.sessionListHeads.read(['s1'])).toEqual([
+          { sessionId: 's1', dirty: false, crash: false },
+        ])
+      })
+
+      it('returns dirty for missing rows and removes the head with the session', () => {
+        seed()
+        expect(storage.sessionListHeads.read(['missing'])).toEqual([
+          { sessionId: 'missing', dirty: true, crash: false },
+        ])
+        storage.sessionListHeads.writeClean([{ sessionId: 's1', crash: true }])
+        storage.sessions.remove('s1')
+        expect(storage.sessionListHeads.read(['s1'])).toEqual([
+          { sessionId: 's1', dirty: true, crash: false },
+        ])
+      })
+    })
+
     describe('events', () => {
       it('appends and reads events in seq order', () => {
         seed()

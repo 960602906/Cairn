@@ -20,6 +20,7 @@ import {
 import { contentText, searchableText } from '../../search.js'
 import type { SqliteContext } from './context.js'
 import { toEvent, type EventRow } from './row-mappers.js'
+import type { SessionListHeadHooks } from './session-list-heads.js'
 
 export interface EventsStoreResult {
   readonly events: Storage['events']
@@ -50,11 +51,10 @@ function sessionIdChunkSize(typeCount: number): number {
 }
 
 /** 事件读写（公开签名见 `Storage`）。 */
-export function createEventsStore({
-  db,
-  sessionExists,
-  onInvalidEvent,
-}: SqliteContext): EventsStoreResult {
+export function createEventsStore(
+  { db, sessionExists, onInvalidEvent }: SqliteContext,
+  heads: SessionListHeadHooks,
+): EventsStoreResult {
   const q = {
     maxSeq: db.prepare<[string], { seq: number | null }>(
       'SELECT max(seq) AS seq FROM events WHERE session_id = ?',
@@ -173,6 +173,8 @@ export function createEventsStore({
     for (const [sessionId, texts] of pendingSearch) {
       q.upsertSearchText.run({ sessionId, text: texts.join('\n') })
     }
+    // M12-07：任意持久化事件都可能改变列表头；统一标脏，列表读取时再重建。
+    heads.markDirty([...lastSeq.keys()])
   })
 
   const readTypesStatements = new Map<

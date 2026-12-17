@@ -45,6 +45,7 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
   let state: MemoryState = {
     projects: new Map(),
     sessions: new Map(),
+    sessionListHeads: new Map(),
     providers: [],
     events: new Map(),
     changes: new Map(),
@@ -215,6 +216,12 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
           updatedAt: at,
         }
         s.sessions.set(record.sessionId, record)
+        // 新会话没有事件：列表头是干净的空状态（M12-07）。
+        s.sessionListHeads.set(record.sessionId, {
+          sessionId: record.sessionId,
+          dirty: false,
+          crash: false,
+        })
         return copy(record)
       },
       get(sessionId) {
@@ -269,6 +276,7 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
           throw new StorageError(StorageErrorCode.NotFound, { sessionId })
         }
         s.sessions.delete(sessionId)
+        s.sessionListHeads.delete(sessionId)
         s.events.delete(sessionId)
         for (const [changeId, change] of s.changes) {
           if (change.sessionId === sessionId) s.changes.delete(changeId)
@@ -306,6 +314,30 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
     },
 
     providers: createProvidersStore(deps),
+
+    sessionListHeads: {
+      read(sessionIds) {
+        const s = live()
+        return sessionIds.map((sessionId) => {
+          const record = s.sessionListHeads.get(sessionId)
+          return record === undefined ? { sessionId, dirty: true, crash: false } : copy(record)
+        })
+      },
+      writeClean(heads) {
+        transaction(() => {
+          const s = live()
+          for (const head of heads) {
+            s.sessionListHeads.set(head.sessionId, {
+              sessionId: head.sessionId,
+              dirty: false,
+              crash: head.crash,
+              ...(head.team === undefined ? {} : { team: copy(head.team) }),
+              ...(head.rootState === undefined ? {} : { rootState: head.rootState }),
+            })
+          }
+        })
+      },
+    },
 
     events: createEventsStore(deps),
 

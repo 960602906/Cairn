@@ -17,9 +17,13 @@ import {
 import { normalizeQuery, searchSnippet } from '../../search.js'
 import type { SqliteContext } from './context.js'
 import { toSession, type ProjectRow, type SearchRow, type SessionRow } from './row-mappers.js'
+import type { SessionListHeadHooks } from './session-list-heads.js'
 
 /** 会话（公开签名见 `Storage`）。 */
-export function createSessionsStore({ db, now }: SqliteContext): Pick<Storage, 'sessions'> {
+export function createSessionsStore(
+  { db, now }: SqliteContext,
+  heads: SessionListHeadHooks,
+): Pick<Storage, 'sessions'> {
   const q = {
     projectById: db.prepare<[string], ProjectRow>('SELECT * FROM projects WHERE project_id = ?'),
     sessionById: db.prepare<[string], SessionRow>('SELECT * FROM sessions WHERE session_id = ?'),
@@ -115,34 +119,38 @@ export function createSessionsStore({ db, now }: SqliteContext): Pick<Storage, '
   return {
     sessions: {
       create(input) {
-        const project = q.projectById.get(input.projectId)
-        if (!project)
-          throw new StorageError(StorageErrorCode.NotFound, { projectId: input.projectId })
-        if (q.sessionById.get(input.sessionId)) {
-          throw new StorageError(StorageErrorCode.Conflict, { sessionId: input.sessionId })
-        }
-        const {
-          model,
-          kind,
-          trialAgentId,
-          trialDraftHash,
-          trialTeamId,
-          trialTeamDraftHash,
-          ...rest
-        } = input
-        q.insertSession.run({
-          ...rest,
-          projectPath: project.path,
-          kind: kind ?? 'normal',
-          trialAgentId: trialAgentId ?? null,
-          trialDraftHash: trialDraftHash ?? null,
-          trialTeamId: trialTeamId ?? null,
-          trialTeamDraftHash: trialTeamDraftHash ?? null,
-          modelProviderId: model?.providerId ?? null,
-          modelId: model?.modelId ?? null,
-          at: now(),
-        })
-        return toSession(q.sessionById.get(input.sessionId)!)
+        return db.transaction(() => {
+          const project = q.projectById.get(input.projectId)
+          if (!project)
+            throw new StorageError(StorageErrorCode.NotFound, { projectId: input.projectId })
+          if (q.sessionById.get(input.sessionId)) {
+            throw new StorageError(StorageErrorCode.Conflict, { sessionId: input.sessionId })
+          }
+          const {
+            model,
+            kind,
+            trialAgentId,
+            trialDraftHash,
+            trialTeamId,
+            trialTeamDraftHash,
+            ...rest
+          } = input
+          q.insertSession.run({
+            ...rest,
+            projectPath: project.path,
+            kind: kind ?? 'normal',
+            trialAgentId: trialAgentId ?? null,
+            trialDraftHash: trialDraftHash ?? null,
+            trialTeamId: trialTeamId ?? null,
+            trialTeamDraftHash: trialTeamDraftHash ?? null,
+            modelProviderId: model?.providerId ?? null,
+            modelId: model?.modelId ?? null,
+            at: now(),
+          })
+          // 新会话没有事件：列表头是干净的空状态（M12-07）。
+          heads.insertClean(input.sessionId)
+          return toSession(q.sessionById.get(input.sessionId)!)
+        })()
       },
       get(sessionId) {
         const row = q.sessionById.get(sessionId)
@@ -209,6 +217,7 @@ export function createSessionsStore({ db, now }: SqliteContext): Pick<Storage, '
           q.deleteSessionSnapshots.run(sessionId)
           q.deleteSessionViewSnapshots.run(sessionId)
           q.deleteSessionChangeSets.run(sessionId)
+          heads.remove(sessionId)
           q.deleteSession.run(sessionId)
         })()
       },
