@@ -14,7 +14,10 @@ function tempDir(): string {
 }
 
 afterEach(() => {
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+  // Windows 上子进程刚退出时临时目录可能仍被占用，短暂重试删除。
+  for (const dir of dirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+  }
 })
 
 describe('detectLanguageServer', () => {

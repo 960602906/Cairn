@@ -1,0 +1,84 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { detectLanguageServer } from './detect.js'
+
+describe('detectLanguageServer fallbacks', () => {
+  it('returns undefined for unsupported files and empty PATH entries', () => {
+    expect(
+      detectLanguageServer('/repo', '/repo/notes.md', { exists: () => true, envPath: '/bin' }),
+    ).toBeUndefined()
+    expect(
+      detectLanguageServer('/repo', '/repo/main.go', { exists: () => false, envPath: '' }),
+    ).toBeUndefined()
+    expect(
+      detectLanguageServer('/repo', '/repo/main.go', { exists: () => false, envPath: '::' }),
+    ).toBeUndefined()
+  })
+
+  it('falls back to PATH and later candidates', () => {
+    const tsGlobal = path.join('/usr/local/bin', 'typescript-language-server')
+    expect(
+      detectLanguageServer('/repo', '/repo/src/app.ts', {
+        exists: (p) => p === tsGlobal,
+        envPath: ['/usr/bin', '', '/usr/local/bin'].join(path.delimiter),
+      }),
+    ).toMatchObject({
+      displayName: 'typescript-language-server',
+      command: tsGlobal,
+      args: ['--stdio'],
+      languageGroup: 'typescript',
+    })
+
+    const pylsp = path.join('/bin', 'pylsp')
+    expect(
+      detectLanguageServer('/repo', '/repo/app.py', {
+        exists: (p) => p === pylsp,
+        envPath: '/bin',
+      }),
+    ).toMatchObject({ displayName: 'pylsp', command: pylsp, args: [] })
+  })
+
+  it('uses real PATH lookups when dependencies are omitted', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'cairn-lsp-detect-'))
+    const originalPath = process.env['PATH']
+    try {
+      const bin = path.join(dir, process.platform === 'win32' ? 'gopls.exe' : 'gopls')
+      writeFileSync(bin, '')
+      process.env['PATH'] = dir
+      expect(detectLanguageServer(dir, path.join(dir, 'main.go'))).toMatchObject({
+        displayName: 'gopls',
+        command: bin,
+      })
+    } finally {
+      if (originalPath === undefined) delete process.env['PATH']
+      else process.env['PATH'] = originalPath
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+    }
+  })
+
+  it('uses Windows executable suffixes when running on win32', () => {
+    const descriptor = Object.getOwnPropertyDescriptor(process, 'platform')
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
+    try {
+      const localBin = path.join('/repo', 'node_modules', '.bin', 'typescript-language-server.cmd')
+      expect(
+        detectLanguageServer('/repo', '/repo/src/app.ts', {
+          exists: (p) => p === localBin,
+          envPath: '/bin',
+        })?.command,
+      ).toBe(localBin)
+
+      const goExe = path.join('/bin', 'gopls.exe')
+      expect(
+        detectLanguageServer('/repo', '/repo/main.go', {
+          exists: (p) => p === goExe,
+          envPath: '/bin',
+        })?.command,
+      ).toBe(goExe)
+    } finally {
+      if (descriptor !== undefined) Object.defineProperty(process, 'platform', descriptor)
+    }
+  })
+})

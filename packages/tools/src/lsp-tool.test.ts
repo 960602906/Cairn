@@ -14,7 +14,9 @@ function tempDir(): string {
 }
 
 afterEach(() => {
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+  for (const dir of dirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+  }
 })
 
 describe('createLspTool', () => {
@@ -67,6 +69,116 @@ describe('createLspTool', () => {
       type: 'text',
       text: 'No LSP server found for this file type; fall back to search/read_file.',
     })
+  })
+
+  it('rejects invalid paths and forwards optional query fields', async () => {
+    const dir = tempDir()
+    const query = vi
+      .fn()
+      .mockResolvedValueOnce({ available: true, text: 'ok' })
+      .mockResolvedValueOnce({ available: true, text: 'ok' })
+    const tool = createLspTool({ query })
+    const ctx = toolContext(dir)
+
+    await expect(
+      tool.execute({ operation: 'hover', path: '../outside.ts', line: 1, character: 1 }, ctx),
+    ).rejects.toThrow(/Invalid workspace path/)
+    expect(query).not.toHaveBeenCalled()
+
+    await tool.execute({ operation: 'hover', path: 'src/a.ts' }, ctx)
+    expect(query).toHaveBeenLastCalledWith({
+      workspacePath: dir,
+      operation: 'hover',
+      filePath: 'src/a.ts',
+    })
+
+    await tool.execute(
+      { operation: 'symbols', path: 'src/a.ts', line: 2, character: 3, query: 'Foo', limit: 5 },
+      ctx,
+    )
+    expect(query).toHaveBeenLastCalledWith({
+      workspacePath: dir,
+      operation: 'symbols',
+      filePath: 'src/a.ts',
+      line: 2,
+      character: 3,
+      query: 'Foo',
+      limit: 5,
+    })
+  })
+
+  it('turns LSP query errors into tool errors with or without a server name', async () => {
+    const dir = tempDir()
+    const query = vi
+      .fn()
+      .mockResolvedValueOnce({
+        available: true,
+        serverName: 'mock-ts',
+        text: 'boom',
+        isError: true,
+      })
+      .mockResolvedValueOnce({ available: true, text: 'plain boom', isError: true })
+    const tool = createLspTool({ query })
+    const ctx = toolContext(dir)
+
+    await expect(tool.execute({ operation: 'hover', path: 'src/a.ts' }, ctx)).rejects.toThrow(
+      '[LSP:mock-ts] boom',
+    )
+    await expect(tool.execute({ operation: 'hover', path: 'src/a.ts' }, ctx)).rejects.toThrow(
+      'plain boom',
+    )
+  })
+})
+
+describe('write tools post-write LSP notifications', () => {
+  it('ignores missing or failing diagnostics and still records the change', async () => {
+    const dir = tempDir()
+    const file = path.join(dir, 'index.ts')
+    writeFileSync(file, 'const x: number = 1\n')
+    const ctx = toolContext(dir)
+    const recordChange = vi.fn(async () => {})
+    const edit = createEditFileTool()
+
+    const withoutDiagnostics = await edit.execute(
+      { path: 'index.ts', oldText: '1', newText: '2' },
+      { ...ctx, recordChange, notifyFileChanged: async () => undefined },
+    )
+    expect((withoutDiagnostics.content[0] as { text: string }).text).not.toContain('[LSP errors]')
+    expect(recordChange).toHaveBeenCalledTimes(1)
+
+    const withFailure = await edit.execute(
+      { path: 'index.ts', oldText: '2', newText: '3' },
+      {
+        ...ctx,
+        recordChange,
+        notifyFileChanged: async () => {
+          throw new Error('lsp unavailable')
+        },
+      },
+    )
+    expect((withFailure.content[0] as { text: string }).text).not.toContain('[LSP errors]')
+    expect(recordChange).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps LSP diagnostics when recording the change fails', async () => {
+    const dir = tempDir()
+    const file = path.join(dir, 'index.ts')
+    writeFileSync(file, 'const x: number = 1\n')
+    const ctx = toolContext(dir)
+    const output = await createEditFileTool().execute(
+      { path: 'index.ts', oldText: '1', newText: '"oops"' },
+      {
+        ...ctx,
+        recordChange: async () => {
+          throw new Error('disk full')
+        },
+        notifyFileChanged: async () => 'ERROR index.ts:1:19 Type mismatch.',
+      },
+    )
+    const text = (output.content[0] as { text: string }).text
+    expect(text).toContain('could not be recorded')
+    expect(text).toContain('[LSP errors]')
+    expect(text).toContain('Type mismatch.')
   })
 })
 

@@ -1,7 +1,7 @@
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createLspService } from './lsp-service.js'
 
 const dirs: string[] = []
@@ -23,6 +23,15 @@ function writeMockLsp(dir: string): string {
       const head = Buffer.from('Content-Length: ' + body.length + '\\r\\n\\r\\n', 'ascii');
       process.stdout.write(Buffer.concat([head, body]));
     }
+    function diag(line, severity, message, source) {
+      return {
+        range: { start: { line, character: 0 }, end: { line, character: 3 } },
+        severity,
+        message,
+        ...(source ? { source } : {}),
+      };
+    }
+    process.stderr.write('mock lsp ready\\n');
     process.stdin.on('data', (chunk) => {
       buf = Buffer.concat([buf, chunk]);
       while (buf.length > 0) {
@@ -34,21 +43,85 @@ function writeMockLsp(dir: string): string {
         if (buf.length < start + len) return;
         const req = JSON.parse(buf.subarray(start, start + len).toString('utf8'));
         buf = buf.subarray(start + len);
+        const p = req.params ?? {};
         if (req.method === 'initialize') {
           send({ jsonrpc: '2.0', id: req.id, result: { capabilities: {} } });
-        } else if (req.method === 'textDocument/didChange' || req.method === 'textDocument/didOpen') {
-          const text = req.params.textDocument?.text ?? req.params.contentChanges?.[0]?.text ?? '';
-          const uri = req.params.textDocument.uri;
-          const diags = text.includes('BAD')
-            ? [{ range: { start: { line: 0, character: 0 }, end: { line: 0, character: 3 } }, severity: 1, message: 'Unexpected BAD' }]
-            : [];
-          send({ jsonrpc: '2.0', method: 'textDocument/publishDiagnostics', params: { uri, diagnostics: diags } });
+        } else if (req.method === 'textDocument/didOpen' || req.method === 'textDocument/didChange') {
+          const text = p.textDocument?.text ?? p.contentChanges?.[0]?.text ?? '';
+          const uri = p.textDocument?.uri ?? p.contentChanges?.[0]?.uri;
+          const diagnostics = [];
+          if (text.includes('DIAG')) {
+            diagnostics.push(diag(0, 1, 'Error with source', 'mock'));
+            diagnostics.push(diag(1, 2, 'Warning no source'));
+          }
+          if (text.includes('BAD')) {
+            diagnostics.push({ range: { start: { line: 0, character: 0 }, end: { line: 0, character: 3 } }, severity: 1, message: 'Unexpected BAD' });
+          }
+          if (text.includes('MANY')) {
+            diagnostics.push(diag(0, 1, 'E1', 's'), diag(1, 2, 'W1'), diag(2, 4, 'H1', 's'), diag(3, 3, 'I1'));
+          }
+          send({ jsonrpc: '2.0', method: 'textDocument/publishDiagnostics', params: { uri, diagnostics } });
         } else if (req.method === 'textDocument/definition') {
-          send({
-            jsonrpc: '2.0',
-            id: req.id,
-            result: { uri: req.params.textDocument.uri, range: { start: { line: 1, character: 4 }, end: { line: 1, character: 8 } } },
-          });
+          const line = p.position?.line ?? 0;
+          const uri = p.textDocument.uri;
+          if (line === 96) {
+            send({ jsonrpc: '2.0', id: req.id, result: { uri: 'file:///outside/other.ts', range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } } } });
+          } else if (line === 97) {
+            send({ jsonrpc: '2.0', id: req.id, error: { code: -32000, message: 'Definition exploded' } });
+          } else if (line === 98) {
+            send({ jsonrpc: '2.0', id: req.id, result: null });
+          } else if (line === 99) {
+            send({ jsonrpc: '2.0', id: req.id, result: [
+              { uri, range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } } },
+              { uri, range: { start: { line: 1, character: 1 }, end: { line: 1, character: 2 } } },
+            ] });
+          } else {
+            send({ jsonrpc: '2.0', id: req.id, result: { uri, range: { start: { line: 1, character: 4 }, end: { line: 1, character: 8 } } } });
+          }
+        } else if (req.method === 'textDocument/references') {
+          const uri = p.textDocument.uri;
+          send({ jsonrpc: '2.0', id: req.id, result: [
+            { uri, range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } } },
+            { uri, range: { start: { line: 2, character: 3 }, end: { line: 2, character: 4 } } },
+          ] });
+        } else if (req.method === 'textDocument/hover') {
+          const line = p.position?.line ?? 0;
+          if (line === 97) send({ jsonrpc: '2.0', id: req.id, result: null });
+          else send({ jsonrpc: '2.0', id: req.id, result: { contents: { kind: 'markdown', value: 'const value: number' } } });
+        } else if (req.method === 'textDocument/documentSymbol') {
+          const uri = p.textDocument.uri;
+          send({ jsonrpc: '2.0', id: req.id, result: [
+            {
+              name: 'Foo',
+              kind: 12,
+              range: { start: { line: 0, character: 0 }, end: { line: 2, character: 1 } },
+              selectionRange: { start: { line: 0, character: 4 }, end: { line: 0, character: 7 } },
+              children: [
+                { name: 'bar', kind: 13, range: { start: { line: 2, character: 2 }, end: { line: 2, character: 5 } } },
+              ],
+            },
+            {
+              name: 'External',
+              kind: 5,
+              location: { uri, range: { start: { line: 1, character: 1 }, end: { line: 1, character: 2 } } },
+              containerName: 'mod',
+            },
+          ] });
+        } else if (req.method === 'workspace/symbol') {
+          if (p.query === 'none') {
+            send({ jsonrpc: '2.0', id: req.id, result: [] });
+          } else if (p.query === 'many') {
+            send({ jsonrpc: '2.0', id: req.id, result: [
+              { name: 'One', kind: 13, location: { uri: 'file:///ws/a.ts', range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } } }, containerName: 'C' },
+              { name: 'Two', kind: 13, location: { uri: '', range: { start: { line: 1, character: 0 }, end: { line: 1, character: 1 } } } },
+            ] });
+          } else if (p.query === '__crash__') {
+            process.exit(2);
+          } else {
+            send({ jsonrpc: '2.0', id: req.id, result: [
+              { name: 'WsSym', kind: 13, location: { uri: 'file:///ws/a.ts', range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } } } },
+            ] });
+          }
         } else if (req.method === 'shutdown') {
           send({ jsonrpc: '2.0', id: req.id, result: null });
         } else if (req.method === 'exit') {
@@ -61,8 +134,21 @@ function writeMockLsp(dir: string): string {
   return script
 }
 
+function mockDetect(script: string) {
+  return () => ({
+    languageGroup: 'typescript',
+    languageId: 'typescript',
+    displayName: 'mock-ts',
+    command: process.execPath,
+    args: [script],
+  })
+}
+
 afterEach(() => {
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+  // Windows 上子进程刚退出时临时目录可能仍被占用，短暂重试删除。
+  for (const dir of dirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+  }
 })
 
 describe('createLspService', () => {
@@ -78,13 +164,7 @@ describe('createLspService', () => {
 
     const svc = createLspService({
       diagnosticWaitMs: 80,
-      detect: () => ({
-        languageGroup: 'typescript',
-        languageId: 'typescript',
-        displayName: 'mock-ts',
-        command: process.execPath,
-        args: [script],
-      }),
+      detect: mockDetect(script),
     })
 
     // Cold notifyFileChanged must NOT spawn an LSP instance.
@@ -102,6 +182,16 @@ describe('createLspService', () => {
       character: 18,
     })
     expect(def1).toEqual({ available: true, serverName: 'mock-ts', text: 'a.ts:2:5' })
+    expect(svc.activeCount()).toBe(1)
+
+    const reused = await svc.query({
+      workspacePath: wt1,
+      operation: 'definition',
+      filePath: 'a.ts',
+      line: 2,
+      character: 18,
+    })
+    expect(reused.text).toBe('a.ts:2:5')
     expect(svc.activeCount()).toBe(1)
 
     // Query in wt2 starts a separate isolated instance.
@@ -163,5 +253,324 @@ describe('createLspService', () => {
       }),
     ).toMatchObject({ available: false, text: expect.stringContaining('No LSP server found') })
     await missingSvc.disposeAll()
+  })
+
+  it('supports all query operations, formatting limits, and query failures', async () => {
+    const root = tempDir()
+    const wt = path.join(root, 'wt')
+    mkdirSync(wt)
+    writeFileSync(path.join(wt, 'a.ts'), 'export const a = 1\nexport const b = a\n')
+    writeFileSync(path.join(wt, 'diag.ts'), 'DIAG\n')
+    writeFileSync(path.join(wt, 'many.ts'), 'MANY\n')
+    writeFileSync(path.join(wt, 'clean.ts'), 'const clean = 1\n')
+    const script = writeMockLsp(root)
+    const svc = createLspService({ diagnosticWaitMs: 100, detect: mockDetect(script) })
+    try {
+      const refs = await svc.query({
+        workspacePath: wt,
+        operation: 'references',
+        filePath: 'a.ts',
+        line: 2,
+        character: 2,
+        limit: 1,
+      })
+      expect(refs.text).toContain('a.ts:1:1')
+      expect(refs.text).toContain('... (1 more omitted)')
+
+      // Default line, character, and limit values.
+      const hover = await svc.query({ workspacePath: wt, operation: 'hover', filePath: 'a.ts' })
+      expect(hover.text).toBe('const value: number')
+      const noHover = await svc.query({
+        workspacePath: wt,
+        operation: 'hover',
+        filePath: 'a.ts',
+        line: 98,
+        character: 1,
+      })
+      expect(noHover.text).toBe('No hover information available.')
+
+      const diagnostics = await svc.query({
+        workspacePath: wt,
+        operation: 'diagnostics',
+        filePath: 'diag.ts',
+      })
+      expect(diagnostics.text).toContain('ERROR diag.ts:1:1 [mock] Error with source')
+      expect(diagnostics.text).toContain('WARNING diag.ts:2:1 Warning no source')
+      const limitedDiagnostics = await svc.query({
+        workspacePath: wt,
+        operation: 'diagnostics',
+        filePath: 'many.ts',
+        limit: 1,
+      })
+      expect(limitedDiagnostics.text).toContain('... (3 more omitted)')
+      const cleanDiagnostics = await svc.query({
+        workspacePath: wt,
+        operation: 'diagnostics',
+        filePath: 'clean.ts',
+      })
+      expect(cleanDiagnostics.text).toBe('No diagnostics for clean.ts.')
+
+      const documentSymbols = await svc.query({
+        workspacePath: wt,
+        operation: 'symbols',
+        filePath: 'a.ts',
+      })
+      expect(documentSymbols.text).toBe(
+        ['Foo — a.ts:1:5', 'bar (Foo) — a.ts:3:3', 'External (mod) — a.ts:2:2'].join('\n'),
+      )
+      const workspaceSymbols = await svc.query({
+        workspacePath: wt,
+        operation: 'symbols',
+        filePath: 'a.ts',
+        query: 'many',
+        limit: 2,
+      })
+      expect(workspaceSymbols.text).toContain('One (C) — ')
+      expect(workspaceSymbols.text).toContain('Two — 2:1')
+      const limitedSymbols = await svc.query({
+        workspacePath: wt,
+        operation: 'symbols',
+        filePath: 'a.ts',
+        query: 'many',
+        limit: 1,
+      })
+      expect(limitedSymbols.text).toContain('... (1 more omitted)')
+      const noSymbols = await svc.query({
+        workspacePath: wt,
+        operation: 'symbols',
+        filePath: 'a.ts',
+        query: 'none',
+      })
+      expect(noSymbols.text).toBe('No symbols found.')
+
+      const failed = await svc.query({
+        workspacePath: wt,
+        operation: 'definition',
+        filePath: 'a.ts',
+        line: 98,
+        character: 1,
+      })
+      expect(failed).toMatchObject({ available: true, serverName: 'mock-ts', isError: true })
+      expect(failed.text).toContain('Definition exploded')
+      const emptyLocations = await svc.query({
+        workspacePath: wt,
+        operation: 'definition',
+        filePath: 'a.ts',
+        line: 99,
+        character: 1,
+      })
+      expect(emptyLocations.text).toBe('No locations found.')
+      const limitedLocations = await svc.query({
+        workspacePath: wt,
+        operation: 'definition',
+        filePath: 'a.ts',
+        line: 100,
+        character: 1,
+        limit: 1,
+      })
+      expect(limitedLocations.text).toContain('... (1 more omitted)')
+      const outsideLocation = await svc.query({
+        workspacePath: wt,
+        operation: 'definition',
+        filePath: 'a.ts',
+        line: 97,
+        character: 1,
+      })
+      expect(outsideLocation.text).toMatch(/outside[\\/]other\.ts:1:1/)
+
+      // Unreadable file content does not prevent the query.
+      const missingFile = await svc.query({
+        workspacePath: wt,
+        operation: 'hover',
+        filePath: 'missing.ts',
+      })
+      expect(missingFile.available).toBe(true)
+      expect(missingFile.text).toBe('const value: number')
+      const unsupportedLanguage = await svc.query({
+        workspacePath: wt,
+        operation: 'hover',
+        filePath: 'notes.md',
+        line: 1,
+        character: 1,
+      })
+      expect(unsupportedLanguage.available).toBe(true)
+    } finally {
+      await svc.disposeAll()
+    }
+  })
+
+  it('handles disposal, invalid notification paths, and clean or failing diagnostics', async () => {
+    const root = tempDir()
+    const wt = path.join(root, 'wt')
+    mkdirSync(wt)
+    writeFileSync(path.join(wt, 'a.ts'), 'export const a = 1\n')
+    const script = writeMockLsp(root)
+
+    const safeSvc = createLspService({ safeMode: () => true, detect: mockDetect(script) })
+    expect(
+      await safeSvc.notifyFileChanged({ workspacePath: wt, filePath: 'a.ts', content: 'BAD' }),
+    ).toEqual({})
+    await safeSvc.disposeAll()
+
+    const svc = createLspService({ diagnosticWaitMs: 80, detect: mockDetect(script) })
+    expect(
+      await svc.notifyFileChanged({ workspacePath: wt, filePath: '../outside.ts', content: 'BAD' }),
+    ).toEqual({})
+    expect(
+      await svc.notifyFileChanged({ workspacePath: wt, filePath: 'notes.md', content: 'BAD' }),
+    ).toEqual({})
+    expect(
+      await svc.notifyFileChanged({ workspacePath: wt, filePath: 'a.ts', content: 'BAD' }),
+    ).toEqual({})
+
+    const started = await svc.query({
+      workspacePath: wt,
+      operation: 'definition',
+      filePath: 'a.ts',
+      line: 2,
+      character: 18,
+    })
+    expect(started.available).toBe(true)
+    expect(
+      await svc.notifyFileChanged({ workspacePath: wt, filePath: 'a.ts', content: 'clean' }),
+    ).toEqual({})
+    const bad = await svc.notifyFileChanged({
+      workspacePath: wt,
+      filePath: 'a.ts',
+      content: 'BAD code',
+    })
+    expect(bad.diagnosticsText).toContain('ERROR a.ts:1:1 Unexpected BAD')
+
+    await svc.disposeAll()
+    expect(
+      await svc.notifyFileChanged({ workspacePath: wt, filePath: 'a.ts', content: 'BAD' }),
+    ).toEqual({})
+    const disposed = await svc.query({
+      workspacePath: wt,
+      operation: 'hover',
+      filePath: 'a.ts',
+      line: 1,
+      character: 1,
+    })
+    expect(disposed.available).toBe(false)
+    expect(disposed.text).toContain('LSP service is shut down')
+  })
+
+  it('reports init failures, circuits repeated crashes, and drops crashed active servers', async () => {
+    const root = tempDir()
+    const crashScript = path.join(root, 'crash-lsp.mjs')
+    writeFileSync(crashScript, 'process.exit(0)\n')
+    const flaky = createLspService({
+      detect: () => ({
+        languageGroup: 'typescript',
+        languageId: 'typescript',
+        displayName: 'crash-ts',
+        command: process.execPath,
+        args: [crashScript],
+      }),
+    })
+    for (let i = 0; i < 3; i += 1) {
+      const result = await flaky.query({
+        workspacePath: root,
+        operation: 'hover',
+        filePath: 'a.ts',
+        line: 1,
+        character: 1,
+      })
+      expect(result.available).toBe(false)
+      expect(result.text).toContain('Failed to initialize LSP server (crash-ts)')
+    }
+    const blocked = await flaky.query({
+      workspacePath: root,
+      operation: 'hover',
+      filePath: 'a.ts',
+      line: 1,
+      character: 1,
+    })
+    expect(blocked.available).toBe(false)
+    expect(blocked.text).toContain('crashed repeatedly; temporarily disabled')
+    await flaky.disposeAll()
+
+    const wt = path.join(root, 'wt')
+    mkdirSync(wt)
+    writeFileSync(path.join(wt, 'a.ts'), 'export const a = 1\n')
+    const script = writeMockLsp(root)
+    const svc = createLspService({ detect: mockDetect(script) })
+    const first = await svc.query({
+      workspacePath: wt,
+      operation: 'definition',
+      filePath: 'a.ts',
+      line: 2,
+      character: 18,
+    })
+    expect(first.available).toBe(true)
+    expect(svc.activeCount()).toBe(1)
+
+    const crashed = await svc.query({
+      workspacePath: wt,
+      operation: 'symbols',
+      filePath: 'a.ts',
+      line: 1,
+      character: 1,
+      query: '__crash__',
+    })
+    expect(crashed.available).toBe(true)
+    expect(crashed.isError).toBe(true)
+    expect(crashed.text).toMatch(/exited/)
+    expect(svc.activeCount()).toBe(0)
+
+    const restarted = await svc.query({
+      workspacePath: wt,
+      operation: 'hover',
+      filePath: 'a.ts',
+      line: 1,
+      character: 1,
+    })
+    expect(restarted.available).toBe(true)
+    expect(svc.activeCount()).toBe(1)
+    await svc.disposeAll()
+  })
+
+  it('coalesces concurrent starts and reaps idle instances', async () => {
+    const root = tempDir()
+    const wt = path.join(root, 'wt')
+    mkdirSync(wt)
+    writeFileSync(path.join(wt, 'a.ts'), 'export const a = 1\nexport const b = a\n')
+    const script = writeMockLsp(root)
+    const svc = createLspService({ idleTtlMs: 50, detect: mockDetect(script) })
+    const [definition, hover] = await Promise.all([
+      svc.query({
+        workspacePath: wt,
+        operation: 'definition',
+        filePath: 'a.ts',
+        line: 2,
+        character: 18,
+      }),
+      svc.query({
+        workspacePath: wt,
+        operation: 'hover',
+        filePath: 'a.ts',
+        line: 1,
+        character: 1,
+      }),
+    ])
+    expect(definition.available).toBe(true)
+    expect(hover.available).toBe(true)
+    expect(svc.activeCount()).toBe(1)
+
+    const reused = await svc.query({
+      workspacePath: wt,
+      operation: 'definition',
+      filePath: 'a.ts',
+      line: 2,
+      character: 18,
+    })
+    expect(reused.text).toBe('a.ts:2:5')
+    expect(svc.activeCount()).toBe(1)
+
+    await vi.waitFor(() => expect(svc.activeCount()).toBe(0), { timeout: 3_000, interval: 50 })
+    // Give the background shutdown sent by the reaper time to exit the child process.
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    await svc.disposeAll()
   })
 })
