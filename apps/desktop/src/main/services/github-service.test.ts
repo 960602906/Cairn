@@ -819,5 +819,25 @@ describe('createGithubService', () => {
     await expect(
       svcNoAi.prCreate({ sessionId: 's1', title: 'T', body: 'B', pushBranch: true }),
     ).rejects.toMatchObject({ code: GithubErrorCode.CommandFailed })
+
+    // prCreate with baseRef only and draft only, plus real execFileAsync fallback on missing workspace
+    exec.mockImplementation(async (file, args) => {
+      if (file === 'gh' && args[0] === 'pr' && args[1] === 'create') {
+        return { stdout: 'https://github.com/acme/trail/pull/91\n', stderr: '' }
+      }
+      throw new Error('unexpected')
+    })
+    await expect(
+      svcNoAi.prCreate({
+        sessionId: 's1',
+        title: 'T',
+        body: 'B',
+        baseRef: 'main',
+        pushBranch: false,
+      }),
+    ).resolves.toEqual({ number: 91, url: 'https://github.com/acme/trail/pull/91' })
+    await expect(
+      svcNoAi.prCreate({ sessionId: 's1', title: 'T', body: 'B', draft: true, pushBranch: false }),
+    ).resolves.toEqual({ number: 91, url: 'https://github.com/acme/trail/pull/91' })
   })
 })

@@ -298,6 +298,40 @@ describe('GitPrPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'AI 重新生成' }))
     await waitFor(() => expect(draftGithubPr).toHaveBeenCalled())
     expect((screen.getByLabelText('PR 标题') as HTMLInputElement).value).toBe('Keep')
+    cleanup()
+
+    // Tests CLOSED + Draft PR state and Gitee without host
+    renderWithStore({
+      getGithubStatus: vi.fn(async () => ({
+        available: false,
+        authenticated: false,
+        remoteKind: 'gitee' as const,
+        reason: 'not_github_repo' as const,
+      })),
+    })
+    expect(await screen.findByText(/Gitee（gitee\.com）/)).toBeTruthy()
+    cleanup()
+
+    renderWithStore({
+      getGithubStatus,
+      getCurrentGithubPr: vi.fn(async () => ({
+        commitsAhead: 0,
+        pr: {
+          number: 10,
+          title: 'Closed Draft',
+          state: 'CLOSED' as const,
+          isDraft: true,
+          url: 'https://github.com/a/b/pull/10',
+          baseRef: 'main',
+          headRef: 'feat/c',
+          body: '',
+          checks: [],
+          comments: [],
+          commentsCount: 0,
+        },
+      })),
+    })
+    expect(await screen.findByText('Draft')).toBeTruthy()
   })
 
   it('auto-generates AI PR draft, regenerates, and creates PR on confirmation', async () => {
