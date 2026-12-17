@@ -58,11 +58,13 @@ export function GitPrPanel({
   const [isDraftPr, setIsDraftPr] = useState(false)
   const [generating, setGenerating] = useState(false)
   const [creating, setCreating] = useState(false)
+  const [loadError, setLoadError] = useState<string>()
   const [error, setError] = useState<string>()
 
   const load = useCallback(async () => {
     if (typeof getGithubStatus !== 'function') return
     setLoading(true)
+    setLoadError(undefined)
     setError(undefined)
     try {
       const nextStatus = await getGithubStatus(sessionId)
@@ -86,7 +88,7 @@ export function GitPrPanel({
         setGenerating(false)
       }
     } catch (err) {
-      setError(
+      setLoadError(
         t('github.pr.loadError', { error: err instanceof Error ? err.message : String(err) }),
       )
     } finally {
@@ -179,10 +181,10 @@ export function GitPrPanel({
     )
   }
 
-  if (error && !pr && commitsAhead === 0) {
+  if (loadError && !pr) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 px-4">
-        <PanelEmpty icon={<GitPullRequest />}>{error}</PanelEmpty>
+        <PanelEmpty icon={<GitPullRequest />}>{loadError}</PanelEmpty>
         <Button size="sm" variant="secondary" onClick={() => void load()}>
           <RefreshCw className="size-3.5" />
           {t('github.refresh')}

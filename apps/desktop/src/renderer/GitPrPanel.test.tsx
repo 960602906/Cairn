@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { I18nextProvider } from 'react-i18next'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -126,9 +126,53 @@ describe('GitPrPanel', () => {
       const detail = (insertListener.mock.calls[0]![0] as CustomEvent<{ text: string }>).detail
       expect(detail.text).toContain('e2e-win')
       expect(detail.text).toContain('Fix win path')
+
+      const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
+      await userEvent.click(screen.getByRole('button', { name: '在 GitHub 打开' }))
+      expect(openSpy).toHaveBeenCalledWith('https://github.com/acme/cairn/pull/533', '_blank')
+      openSpy.mockRestore()
     } finally {
       window.removeEventListener(COMPOSER_INSERT_EVENT, insertListener)
     }
+  })
+
+  it('shows gh_not_installed state', async () => {
+    renderWithStore({
+      getGithubStatus: vi.fn(async () => ({
+        available: false,
+        authenticated: false,
+        reason: 'gh_not_installed' as const,
+      })),
+    })
+    expect(await screen.findByText(/未检测到 gh CLI/)).toBeTruthy()
+  })
+
+  it('handles createGithubPr error and checkboxes when no commits ahead', async () => {
+    const createGithubPr = vi.fn(async () => {
+      throw new Error('branch protected')
+    })
+    renderWithStore({
+      getGithubStatus: vi.fn(async () => ({
+        available: true,
+        authenticated: true,
+        remoteKind: 'github' as const,
+        host: 'github.com',
+        repo: 'acme/cairn',
+        branch: 'feat/x',
+        defaultBranch: 'main',
+      })),
+      getCurrentGithubPr: vi.fn(async () => ({ commitsAhead: 0 })),
+      createGithubPr,
+    })
+
+    expect(await screen.findByText(/暂无相对/)).toBeTruthy()
+    const titleInput = screen.getByLabelText('PR 标题')
+    fireEvent.change(titleInput, { target: { value: 'feat: test error' } })
+    const checkboxes = screen.getAllByRole('checkbox')
+    fireEvent.click(checkboxes[0]!)
+    fireEvent.click(checkboxes[1]!)
+    fireEvent.click(screen.getByRole('button', { name: '确认推送并创建 PR' }))
+    expect(await screen.findByRole('alert')).toBeTruthy()
   })
 
   it('auto-generates AI PR draft, regenerates, and creates PR on confirmation', async () => {

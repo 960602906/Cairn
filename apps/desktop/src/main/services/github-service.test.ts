@@ -407,4 +407,124 @@ describe('createGithubService', () => {
       code: GithubErrorCode.CommandFailed,
     })
   })
+
+  it('covers check status mappings, prCurrent no-PR case, prCreate fallback & push error, and getItem URL --repo', async () => {
+    const { storage } = setupSession('/repo/wt-edge')
+    const exec = vi.fn<ExecCommandFn>(async (file, args) => {
+      if (file === 'git' && args[0] === 'remote') {
+        return { stdout: 'https://github.com/acme/cairn.git\n', stderr: '' }
+      }
+      if (file === 'git' && args[0] === 'symbolic-ref') throw new Error('no symref')
+      if (file === 'git' && args[0] === 'rev-list') {
+        if (args[2] === 'origin/main..HEAD') throw new Error('no origin/main')
+        return { stdout: '0\n', stderr: '' }
+      }
+      if (file === 'gh' && args[0] === 'pr' && args[1] === 'view') {
+        if (args.some((a) => a.includes('statusCheckRollup'))) {
+          return {
+            stdout: JSON.stringify({
+              number: 10,
+              title: 'Edge checks',
+              state: 'MERGED',
+              isDraft: true,
+              url: 'https://github.com/acme/cairn/pull/10',
+              baseRefName: 'main',
+              headRefName: 'feat/edge',
+              statusCheckRollup: [
+                { context: 'ci/skipped', conclusion: 'SKIPPED', targetUrl: 'https://ci/1' },
+                { context: 'ci/done', status: 'COMPLETED', conclusion: null },
+                { context: 'ci/wait', status: 'IN_PROGRESS' },
+              ],
+              comments: [{ body: 'anon' }],
+            }),
+            stderr: '',
+          }
+        }
+        return {
+          stdout: JSON.stringify({ number: 11, url: 'https://github.com/acme/cairn/pull/11' }),
+          stderr: '',
+        }
+      }
+      if (file === 'gh' && args[0] === 'pr' && args[1] === 'create') {
+        return { stdout: 'Created pull request\n', stderr: '' }
+      }
+      if (file === 'gh' && args[0] === 'issue' && args[1] === 'view') {
+        return {
+          stdout: JSON.stringify({
+            number: 99,
+            title: 'Explicit URL issue',
+            state: 'CLOSED',
+            author: {},
+            url: 'https://github.com/other/repo/issues/99',
+            labels: [],
+            comments: [],
+          }),
+          stderr: '',
+        }
+      }
+      if (file === 'git' && args[0] === 'push') {
+        const err = new Error('push rejected') as Error & { stderr?: string }
+        err.stderr = 'rejected'
+        throw err
+      }
+      throw new Error('unexpected')
+    })
+
+    const svc = createGithubService({
+      storage,
+      settings: makeSettings(false),
+      credentials: { resolve: async () => undefined },
+      exec,
+    })
+
+    const current = await svc.prCurrent({ sessionId: 's1' })
+    expect(current.pr?.checks.map((c) => c.status)).toEqual(['skipped', 'pass', 'pending'])
+    expect(current.pr?.comments[0]?.author).toBe('unknown')
+
+    // prCreate falls back to `gh pr view` when URL is not in stdout
+    const createdFallback = await svc.prCreate({
+      sessionId: 's1',
+      title: 'T',
+      body: 'B',
+      pushBranch: false,
+    })
+    expect(createdFallback).toEqual({ number: 11, url: 'https://github.com/acme/cairn/pull/11' })
+
+    const explicitItem = await svc.getItem({
+      sessionId: 's1',
+      ref: 'https://github.com/other/repo/issues/99',
+    })
+    expect(explicitItem.kind).toBe('issue')
+    expect(exec).toHaveBeenCalledWith(
+      'gh',
+      [
+        'issue',
+        'view',
+        '99',
+        '--repo',
+        'other/repo',
+        '--json',
+        'number,title,state,author,url,body,labels,comments',
+      ],
+      expect.anything(),
+    )
+
+    await expect(
+      svc.prCreate({ sessionId: 's1', title: 'T', body: 'B', pushBranch: true }),
+    ).rejects.toMatchObject({ code: GithubErrorCode.CommandFailed })
+
+    // no pull requests found returns commitsAhead cleanly
+    exec.mockImplementation(async (file, args) => {
+      if (file === 'git' && args[0] === 'symbolic-ref')
+        return { stdout: 'refs/remotes/origin/main\n', stderr: '' }
+      if (file === 'git' && args[0] === 'rev-list') return { stdout: '3\n', stderr: '' }
+      if (file === 'gh' && args[0] === 'pr' && args[1] === 'view') {
+        const err = new Error('no pull requests found for branch') as Error & { stderr?: string }
+        err.stderr = 'no pull requests found for branch "feat/x"'
+        throw err
+      }
+      throw new Error('unexpected')
+    })
+    expect(await svc.prCurrent({ sessionId: 's1' })).toEqual({ commitsAhead: 3 })
+  })
 })

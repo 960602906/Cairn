@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { I18nextProvider } from 'react-i18next'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -9,7 +9,10 @@ import {
   formatGithubContextsForPrompt,
   GithubContextButton,
   GithubContextChips,
+  useComposerGithubContext,
 } from './ComposerGithubContext.js'
+import type { SessionStore } from './session-store.js'
+import { SessionStoreContext } from './store-context.js'
 
 afterEach(cleanup)
 
@@ -83,5 +86,81 @@ describe('ComposerGithubContext', () => {
     await userEvent.clear(input)
     await userEvent.type(input, '#482{Enter}')
     expect(onAttach).toHaveBeenLastCalledWith('#482')
+
+    // Re-open and close with Escape
+    await userEvent.click(screen.getByRole('button', { name: '拉取 Issue / PR' }))
+    const input2 = screen.getByLabelText('输入 #编号 或粘贴 GitHub Issue/PR 链接')
+    await userEvent.type(input2, '{Escape}')
+    expect(screen.queryByLabelText('输入 #编号 或粘贴 GitHub Issue/PR 链接')).toBeNull()
+  })
+
+  it('useComposerGithubContext fetches on paste/attach, deduplicates, and ignores non-GitHub repos', async () => {
+    const i18n = createI18n('zh-CN')
+    const fetchGithubItem = vi.fn(async (_sid: string, ref: string) => ({
+      kind: 'issue' as const,
+      number: 12,
+      title: `Issue ${ref}`,
+      state: 'OPEN',
+      author: 'alice',
+      url: 'https://github.com/acme/cairn/issues/12',
+      body: '',
+      labels: [],
+      comments: [],
+    }))
+    const getGithubStatus = vi.fn(async () => ({
+      available: true,
+      authenticated: true,
+      remoteKind: 'github' as const,
+      host: 'github.com',
+    }))
+    const store = {
+      getState: () =>
+        ({ fetchGithubItem, getGithubStatus }) as unknown as ReturnType<SessionStore['getState']>,
+      subscribe: () => () => {},
+    } as unknown as SessionStore
+
+    function Harness() {
+      const ctx = useComposerGithubContext('s1', { projectPath: '/repo' })
+      return (
+        <div>
+          <span data-testid="supported">{String(ctx.githubSupported)}</span>
+          <GithubContextChips items={ctx.githubContexts} onRemove={ctx.removeGithubContext} />
+          <button
+            type="button"
+            onClick={() =>
+              ctx.pasteGithubUrls(
+                'https://github.com/acme/cairn/issues/12 https://gitee.com/acme/cairn/issues/99',
+              )
+            }
+          >
+            paste
+          </button>
+          <button type="button" onClick={() => void ctx.attachGithubRef('#12')}>
+            attach
+          </button>
+        </div>
+      )
+    }
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreContext.Provider value={store}>
+          <Harness />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+
+    await waitFor(() => expect(screen.getByTestId('supported').textContent).toBe('true'))
+    await userEvent.click(screen.getByRole('button', { name: 'paste' }))
+    expect(await screen.findByText('Issue https://github.com/acme/cairn/issues/12')).toBeTruthy()
+    expect(fetchGithubItem).toHaveBeenCalledTimes(1)
+
+    // Deduplicate same issue
+    await userEvent.click(screen.getByRole('button', { name: 'attach' }))
+    expect(screen.getAllByText(/^Issue https:/)).toHaveLength(1)
+
+    // Remove chip
+    await userEvent.click(screen.getByRole('button', { name: /移除/ }))
+    expect(screen.queryByText(/^Issue https:/)).toBeNull()
   })
 })
