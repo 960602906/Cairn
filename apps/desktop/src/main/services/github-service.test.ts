@@ -3,6 +3,7 @@ import { createMemoryStorage } from '@cairn/storage'
 import {
   createGithubService,
   GithubErrorCode,
+  isGithubHost,
   parseGithubItemRef,
   type ExecCommandFn,
 } from './github-service.js'
@@ -65,6 +66,17 @@ function setupSession(workspacePath = '/repo/wt1') {
   })
   return { storage, session }
 }
+
+describe('isGithubHost', () => {
+  it('matches github.com, subdomains, and configured enterprise hosts', () => {
+    expect(isGithubHost('github.com')).toBe(true)
+    expect(isGithubHost('api.GitHub.com')).toBe(true)
+    expect(isGithubHost('gist.github.com')).toBe(true)
+    expect(isGithubHost('git.enterprise.local', 'git.enterprise.local')).toBe(true)
+    expect(isGithubHost('gitlab.com')).toBe(false)
+    expect(isGithubHost('evil.com')).toBe(false)
+  })
+})
 
 describe('parseGithubItemRef', () => {
   it('parses issue/pr numbers and full URLs and rejects invalid refs', () => {

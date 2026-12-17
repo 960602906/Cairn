@@ -112,6 +112,29 @@ describe('hover-resolve branches', () => {
     expect(client.hover).toHaveBeenCalledTimes(1)
   })
 
+  it('keeps import-only hover when the usage line cannot be read', async () => {
+    const client = {
+      hover: vi.fn().mockResolvedValue('import keysOf'),
+      definition: vi.fn(async () => []),
+      declaration: vi.fn(async () => []),
+    } as unknown as LspClient
+    const text = await resolveHoverText(
+      client,
+      '/ws/index.ts',
+      2,
+      10,
+      undefined,
+      async () => undefined,
+      500,
+    )
+    expect(text).toBe('import keysOf')
+  })
+
+  it('detects fenced import hovers without a language tag', () => {
+    expect(looksLikeImportOnlyHover('```\nimport Bar\n```')).toBe(true)
+    expect(looksLikeImportOnlyHover('import X from "./m"')).toBe(true)
+  })
+
   it('returns the original hover when follow-up hover is empty', async () => {
     const client = {
       hover: vi.fn().mockResolvedValueOnce('import keysOf').mockResolvedValueOnce(undefined),

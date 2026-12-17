@@ -189,6 +189,10 @@ describe('detectLanguageServer fallbacks', () => {
     ).toMatchObject({ languageId: 'c', languageGroup: 'c-cpp', displayName: 'clangd' })
   })
 
+  it('skips files without a known language mapping', () => {
+    expect(detectLanguageServer('/repo', '/repo/module.unknownext')).toBeUndefined()
+  })
+
   it('resolves language group hints and rejects unknown groups', () => {
     expect(detectLanguageServerForGroup('/repo', 'not-a-language')).toBeUndefined()
     const gopls = path.join('/bin', 'gopls')

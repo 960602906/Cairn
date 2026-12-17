@@ -43,5 +43,10 @@ describe('import-lines', () => {
     expect(importBindingNames("import { a, , b } from './m'")).toEqual(['a', 'b'])
     expect(resolveStubSymbolName('   ', "import { solo } from './m'", undefined)).toBe('solo')
     expect(looksLikeImportOrReexportLine("import type { T } from 'm'")).toBe(true)
+    expect(columnOfIdentifier('keysOf', 'keysOf')).toBe(1)
+    expect(resolveStubSymbolName(undefined, "import { only } from './m'", 'fromCursor')).toBe(
+      'fromCursor',
+    )
+    expect(importBindingNames("import type { T } from './m'")).toEqual(['T'])
   })
 })

@@ -86,16 +86,20 @@ describe('readiness branches', () => {
   })
 
   it('polls until timeout when diagnostics never cross afterVersion', async () => {
+    vi.useFakeTimers()
     const client = {
       getDiagnosticVersion: vi.fn(() => 3),
     } as unknown as LspClient
-    const result = await waitForDiagnosticPublish(client, '/ws/a.ts', {
-      timeoutMs: 55,
+    const resultPromise = waitForDiagnosticPublish(client, '/ws/a.ts', {
+      timeoutMs: 100,
       intervalMs: 10,
       afterVersion: 10,
     })
+    await vi.advanceTimersByTimeAsync(120)
+    const result = await resultPromise
     expect(result).toEqual({ published: false, version: 3 })
     expect(client.getDiagnosticVersion).toHaveBeenCalled()
+    vi.useRealTimers()
   })
 
   it('reports unpublished when diagnostics never advance past afterVersion', async () => {
