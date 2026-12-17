@@ -12,6 +12,7 @@ export interface LspToolInput {
   readonly path: string
   readonly line?: number
   readonly character?: number
+  readonly symbol?: string
   readonly query?: string
   readonly limit?: number
 }
@@ -23,6 +24,7 @@ export interface LspToolBridge {
     readonly filePath: string
     readonly line?: number
     readonly character?: number
+    readonly symbol?: string
     readonly query?: string
     readonly limit?: number
   }): Promise<{
@@ -47,7 +49,8 @@ export function createLspTool(bridge: LspToolBridge): ToolDefinition<LspToolInpu
     description:
       'Query a language server (LSP) for code intelligence: go to definition, find references, ' +
       'hover type/docs, file diagnostics, or document/workspace symbols. Read-only. ' +
-      'line and character are 1-based. If no LSP is available for the file type, fall back to search/read_file.',
+      'For definition, references, and hover, pass symbol (name) or 1-based line and character. ' +
+      'Results include short source snippets. If no LSP is available for the file type, fall back to search/read_file.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -64,12 +67,19 @@ export function createLspTool(bridge: LspToolBridge): ToolDefinition<LspToolInpu
         line: {
           type: 'integer',
           minimum: 1,
-          description: '1-based line number (required for definition, references, hover).',
+          description:
+            '1-based line number for definition, references, or hover (optional when symbol is set).',
         },
         character: {
           type: 'integer',
           minimum: 1,
-          description: '1-based column number (required for definition, references, hover).',
+          description:
+            '1-based column for definition, references, or hover (optional when symbol is set).',
+        },
+        symbol: {
+          type: 'string',
+          description:
+            'Symbol name to resolve in path (for definition, references, hover). Preferred over guessing line/character.',
         },
         query: {
           type: 'string',
@@ -105,6 +115,7 @@ export function createLspTool(bridge: LspToolBridge): ToolDefinition<LspToolInpu
         filePath: relative,
         ...(input.line === undefined ? {} : { line: input.line }),
         ...(input.character === undefined ? {} : { character: input.character }),
+        ...(input.symbol === undefined ? {} : { symbol: input.symbol }),
         ...(input.query === undefined ? {} : { query: input.query }),
         ...(input.limit === undefined ? {} : { limit: input.limit }),
       })

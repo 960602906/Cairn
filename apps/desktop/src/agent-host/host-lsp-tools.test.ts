@@ -54,5 +54,10 @@ describe('host LSP tool wiring', () => {
     expect(await createHostLspFileNotifier(withoutDiagnostics.endpoint, '/ws')('a.ts', 'ok')).toBe(
       undefined,
     )
+
+    const pending = fakeEndpoint(async () => ({ diagnosticsPending: true }))
+    expect(await createHostLspFileNotifier(pending.endpoint, '/ws')('a.ts', 'ok')).toContain(
+      'not ready yet',
+    )
   })
 })

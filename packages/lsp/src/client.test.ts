@@ -295,6 +295,22 @@ describe('LspClient payload mapping', () => {
       [5, 'info', 'default', undefined],
     ])
     expect(client.getDiagnostics('/ws/missing.ts')).toEqual([])
+    expect(client.getDiagnosticVersion('/ws/a.ts')).toBe(1)
+    expect(client.hasPublishedDiagnostics('/ws/a.ts')).toBe(true)
+
+    raw.request.mockImplementation(async (method: string) => {
+      if (method === 'textDocument/typeDefinition') {
+        return { uri: fileUri('/ws/b.ts'), range: range(0, 0) }
+      }
+      if (method === 'textDocument/declaration') {
+        return { uri: fileUri('/ws/c.ts'), range: range(1, 2) }
+      }
+      return undefined
+    })
+    const typeDefs = await client.typeDefinition('/ws/a.ts', 1, 1)
+    const decls = await client.declaration('/ws/a.ts', 1, 1)
+    expect(typeDefs[0]?.filePath).toBe(path.resolve('/ws/b.ts'))
+    expect(decls[0]?.filePath).toBe(path.resolve('/ws/c.ts'))
 
     await client.shutdown()
     expect(raw.request).toHaveBeenCalledWith('shutdown', undefined, 1_500)

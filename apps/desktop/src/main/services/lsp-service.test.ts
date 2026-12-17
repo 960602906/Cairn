@@ -46,9 +46,12 @@ function writeMockLsp(dir: string): string {
         const p = req.params ?? {};
         if (req.method === 'initialize') {
           send({ jsonrpc: '2.0', id: req.id, result: { capabilities: {} } });
+        } else if (req.method === 'textDocument/didSave') {
+          // Save is a hint only; didChange already published diagnostics for the new text.
         } else if (req.method === 'textDocument/didOpen' || req.method === 'textDocument/didChange') {
           const text = p.textDocument?.text ?? p.contentChanges?.[0]?.text ?? '';
-          const uri = p.textDocument?.uri ?? p.contentChanges?.[0]?.uri;
+          const uri = p.textDocument?.uri;
+          if (!uri) continue;
           const diagnostics = [];
           if (text.includes('DIAG')) {
             diagnostics.push(diag(0, 1, 'Error with source', 'mock'));
@@ -61,6 +64,8 @@ function writeMockLsp(dir: string): string {
             diagnostics.push(diag(0, 1, 'E1', 's'), diag(1, 2, 'W1'), diag(2, 4, 'H1', 's'), diag(3, 3, 'I1'));
           }
           send({ jsonrpc: '2.0', method: 'textDocument/publishDiagnostics', params: { uri, diagnostics } });
+        } else if (req.method === 'textDocument/typeDefinition' || req.method === 'textDocument/declaration') {
+          send({ jsonrpc: '2.0', id: req.id, result: null });
         } else if (req.method === 'textDocument/definition') {
           const line = p.position?.line ?? 0;
           const uri = p.textDocument.uri;
@@ -144,6 +149,17 @@ function mockDetect(script: string) {
   })
 }
 
+function testLspService(
+  overrides?: Parameters<typeof createLspService>[0],
+): ReturnType<typeof createLspService> {
+  return createLspService({
+    diagnosticWaitMs: 80,
+    diagnosticSettleMs: 200,
+    indexWaitMs: 150,
+    ...overrides,
+  })
+}
+
 afterEach(() => {
   // Windows 上子进程刚退出时临时目录可能仍被占用，短暂重试删除。
   for (const dir of dirs.splice(0)) {
@@ -162,10 +178,7 @@ describe('createLspService', () => {
     writeFileSync(path.join(wt2, 'a.ts'), 'export const a = 2\nexport const b = a\n')
     const script = writeMockLsp(root)
 
-    const svc = createLspService({
-      diagnosticWaitMs: 80,
-      detect: mockDetect(script),
-    })
+    const svc = testLspService({ detect: mockDetect(script) })
 
     // Cold notifyFileChanged must NOT spawn an LSP instance.
     expect(
@@ -181,7 +194,9 @@ describe('createLspService', () => {
       line: 2,
       character: 18,
     })
-    expect(def1).toEqual({ available: true, serverName: 'mock-ts', text: 'a.ts:2:5' })
+    expect(def1.available).toBe(true)
+    expect(def1.text).toContain('a.ts:2:5')
+    expect(def1.text).toContain('export const b')
     expect(svc.activeCount()).toBe(1)
 
     const reused = await svc.query({
@@ -191,7 +206,7 @@ describe('createLspService', () => {
       line: 2,
       character: 18,
     })
-    expect(reused.text).toBe('a.ts:2:5')
+    expect(reused.text).toContain('a.ts:2:5')
     expect(svc.activeCount()).toBe(1)
 
     // Query in wt2 starts a separate isolated instance.
@@ -264,7 +279,7 @@ describe('createLspService', () => {
     writeFileSync(path.join(wt, 'many.ts'), 'MANY\n')
     writeFileSync(path.join(wt, 'clean.ts'), 'const clean = 1\n')
     const script = writeMockLsp(root)
-    const svc = createLspService({ diagnosticWaitMs: 100, detect: mockDetect(script) })
+    const svc = testLspService({ detect: mockDetect(script) })
     try {
       const refs = await svc.query({
         workspacePath: wt,
@@ -278,7 +293,13 @@ describe('createLspService', () => {
       expect(refs.text).toContain('... (1 more omitted)')
 
       // Default line, character, and limit values.
-      const hover = await svc.query({ workspacePath: wt, operation: 'hover', filePath: 'a.ts' })
+      const hover = await svc.query({
+        workspacePath: wt,
+        operation: 'hover',
+        filePath: 'a.ts',
+        line: 1,
+        character: 1,
+      })
       expect(hover.text).toBe('const value: number')
       const noHover = await svc.query({
         workspacePath: wt,
@@ -359,7 +380,15 @@ describe('createLspService', () => {
         line: 99,
         character: 1,
       })
-      expect(emptyLocations.text).toBe('No locations found.')
+      expect(emptyLocations.text).toMatch(/No locations found|still be indexing/)
+
+      const needsPosition = await svc.query({
+        workspacePath: wt,
+        operation: 'references',
+        filePath: 'a.ts',
+      })
+      expect(needsPosition.isError).toBe(true)
+      expect(needsPosition.text).toContain('symbol')
       const limitedLocations = await svc.query({
         workspacePath: wt,
         operation: 'definition',
@@ -376,16 +405,43 @@ describe('createLspService', () => {
         line: 97,
         character: 1,
       })
-      expect(outsideLocation.text).toMatch(/outside[\\/]other\.ts:1:1/)
+      expect(outsideLocation.text).toContain('outside')
+      expect(outsideLocation.text).toContain('other.ts:1:1')
+
+      const bySymbol = await svc.query({
+        workspacePath: wt,
+        operation: 'definition',
+        filePath: 'a.ts',
+        symbol: 'Foo',
+      })
+      expect(bySymbol.isError).not.toBe(true)
+      expect(bySymbol.text).toContain('a.ts:')
+
+      const missingSymbol = await svc.query({
+        workspacePath: wt,
+        operation: 'hover',
+        filePath: 'a.ts',
+        symbol: 'DefinitelyMissingSymbol',
+      })
+      expect(missingSymbol.isError).toBe(true)
 
       // Unreadable file content does not prevent the query.
       const missingFile = await svc.query({
         workspacePath: wt,
         operation: 'hover',
         filePath: 'missing.ts',
+        line: 1,
+        character: 1,
       })
       expect(missingFile.available).toBe(true)
       expect(missingFile.text).toBe('const value: number')
+
+      const missingDiagnostics = await svc.query({
+        workspacePath: wt,
+        operation: 'diagnostics',
+        filePath: 'missing.ts',
+      })
+      expect(missingDiagnostics.text).toContain('not ready yet')
       const unsupportedLanguage = await svc.query({
         workspacePath: wt,
         operation: 'hover',
@@ -412,7 +468,7 @@ describe('createLspService', () => {
     ).toEqual({})
     await safeSvc.disposeAll()
 
-    const svc = createLspService({ diagnosticWaitMs: 80, detect: mockDetect(script) })
+    const svc = testLspService({ detect: mockDetect(script) })
     expect(
       await svc.notifyFileChanged({ workspacePath: wt, filePath: '../outside.ts', content: 'BAD' }),
     ).toEqual({})
@@ -431,9 +487,13 @@ describe('createLspService', () => {
       character: 18,
     })
     expect(started.available).toBe(true)
-    expect(
-      await svc.notifyFileChanged({ workspacePath: wt, filePath: 'a.ts', content: 'clean' }),
-    ).toEqual({})
+    const cleanNotify = await svc.notifyFileChanged({
+      workspacePath: wt,
+      filePath: 'a.ts',
+      content: 'export const a = 1\n',
+    })
+    expect(cleanNotify.diagnosticsText).toBeUndefined()
+    expect(cleanNotify.diagnosticsPending).not.toBe(true)
     const bad = await svc.notifyFileChanged({
       workspacePath: wt,
       filePath: 'a.ts',
@@ -495,7 +555,7 @@ describe('createLspService', () => {
     mkdirSync(wt)
     writeFileSync(path.join(wt, 'a.ts'), 'export const a = 1\n')
     const script = writeMockLsp(root)
-    const svc = createLspService({ detect: mockDetect(script) })
+    const svc = testLspService({ detect: mockDetect(script) })
     const first = await svc.query({
       workspacePath: wt,
       operation: 'definition',
@@ -537,7 +597,7 @@ describe('createLspService', () => {
     mkdirSync(wt)
     writeFileSync(path.join(wt, 'a.ts'), 'export const a = 1\nexport const b = a\n')
     const script = writeMockLsp(root)
-    const svc = createLspService({ idleTtlMs: 50, detect: mockDetect(script) })
+    const svc = testLspService({ idleTtlMs: 50, detect: mockDetect(script) })
     const [definition, hover] = await Promise.all([
       svc.query({
         workspacePath: wt,
@@ -565,7 +625,7 @@ describe('createLspService', () => {
       line: 2,
       character: 18,
     })
-    expect(reused.text).toBe('a.ts:2:5')
+    expect(reused.text).toContain('a.ts:2:5')
     expect(svc.activeCount()).toBe(1)
 
     await vi.waitFor(() => expect(svc.activeCount()).toBe(0), { timeout: 3_000, interval: 50 })

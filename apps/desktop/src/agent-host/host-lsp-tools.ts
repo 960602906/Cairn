@@ -26,6 +26,13 @@ export function createHostLspFileNotifier(
       filePath,
       content,
     })
-    return result.diagnosticsText
+    if (result.diagnosticsText) return result.diagnosticsText
+    if (result.diagnosticsPending) {
+      return (
+        'Diagnostics not ready yet after this edit; retry lsp diagnostics on the file ' +
+        'instead of assuming it is error-free.'
+      )
+    }
+    return undefined
   }
 }

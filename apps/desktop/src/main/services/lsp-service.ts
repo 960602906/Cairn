@@ -8,13 +8,24 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import {
   detectLanguageServer,
+  formatLocationsWithSnippets,
   languageForFile,
   LspClient,
   LspJsonRpcTransport,
-  type LspDiagnostic,
+  readFileLine,
+  resolveDefinitionLocations,
+  resolvePositionBySymbolName,
+  retryUntilNonEmpty,
+  waitForDiagnosticPublish,
   type LspLocation,
-  type LspSymbol,
 } from '@cairn/lsp'
+
+import {
+  formatDiagnostics,
+  formatEmptyLocations,
+  formatRelative,
+  formatSymbols,
+} from './lsp-format.js'
 
 export type LspOperation = 'definition' | 'references' | 'hover' | 'diagnostics' | 'symbols'
 
@@ -24,6 +35,7 @@ export interface LspQueryParams {
   readonly filePath: string
   readonly line?: number | undefined
   readonly character?: number | undefined
+  readonly symbol?: string | undefined
   readonly query?: string | undefined
   readonly limit?: number | undefined
 }
@@ -41,9 +53,14 @@ export interface LspNotifyParams {
   readonly content: string
 }
 
+export interface LspNotifyResult {
+  readonly diagnosticsText?: string
+  readonly diagnosticsPending?: boolean
+}
+
 export interface LspService {
   query(params: LspQueryParams): Promise<LspQueryResult>
-  notifyFileChanged(params: LspNotifyParams): Promise<{ readonly diagnosticsText?: string }>
+  notifyFileChanged(params: LspNotifyParams): Promise<LspNotifyResult>
   activeCount(): number
   disposeAll(): Promise<void>
 }
@@ -60,63 +77,26 @@ function isInsideWorkspace(workspacePath: string, targetPath: string): boolean {
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))
 }
 
-function formatRelative(workspacePath: string, filePath: string): string {
-  const rel = path.relative(path.resolve(workspacePath), path.resolve(filePath))
-  return rel && !rel.startsWith('..') ? rel : filePath
+type PositionQueryOperation = 'definition' | 'references' | 'hover'
+
+function needsPosition(
+  params: LspQueryParams,
+): params is LspQueryParams & { operation: PositionQueryOperation } {
+  return (
+    params.operation === 'definition' ||
+    params.operation === 'references' ||
+    params.operation === 'hover'
+  )
 }
 
-function formatLocations(
+async function formatLocationResults(
   workspacePath: string,
   locations: readonly LspLocation[],
   limit: number,
-): string {
-  if (locations.length === 0) return 'No locations found.'
-  const slice = locations.slice(0, limit)
-  const lines = slice.map(
-    (loc) => `${formatRelative(workspacePath, loc.filePath)}:${loc.line}:${loc.character}`,
-  )
-  if (locations.length > limit) {
-    lines.push(`... (${locations.length - limit} more omitted)`)
-  }
-  return lines.join('\n')
-}
-
-function formatDiagnostics(
-  workspacePath: string,
-  filePath: string,
-  diagnostics: readonly LspDiagnostic[],
-  limit: number,
-): string {
-  if (diagnostics.length === 0) {
-    return `No diagnostics for ${formatRelative(workspacePath, filePath)}.`
-  }
-  const slice = diagnostics.slice(0, limit)
-  const lines = slice.map((d) => {
-    const src = d.source ? `[${d.source}] ` : ''
-    return `${d.severity.toUpperCase()} ${formatRelative(workspacePath, d.filePath)}:${d.line}:${d.character} ${src}${d.message}`
-  })
-  if (diagnostics.length > limit) {
-    lines.push(`... (${diagnostics.length - limit} more omitted)`)
-  }
-  return lines.join('\n')
-}
-
-function formatSymbols(
-  workspacePath: string,
-  symbols: readonly LspSymbol[],
-  limit: number,
-): string {
-  if (symbols.length === 0) return 'No symbols found.'
-  const slice = symbols.slice(0, limit)
-  const lines = slice.map((s) => {
-    const scope = s.containerName ? ` (${s.containerName})` : ''
-    const loc = s.filePath ? `${formatRelative(workspacePath, s.filePath)}:` : ''
-    return `${s.name}${scope} — ${loc}${s.line}:${s.character}`
-  })
-  if (symbols.length > limit) {
-    lines.push(`... (${symbols.length - limit} more omitted)`)
-  }
-  return lines.join('\n')
+  pending: boolean,
+): Promise<string> {
+  if (locations.length === 0) return formatEmptyLocations(pending)
+  return formatLocationsWithSnippets(workspacePath, locations, formatRelative, limit)
 }
 
 export function createLspService(options?: {
@@ -125,6 +105,8 @@ export function createLspService(options?: {
   readonly initTimeoutMs?: number
   readonly queryTimeoutMs?: number
   readonly diagnosticWaitMs?: number
+  readonly diagnosticSettleMs?: number
+  readonly indexWaitMs?: number
   readonly detect?: typeof detectLanguageServer
   readonly now?: () => number
 }): LspService {
@@ -133,6 +115,8 @@ export function createLspService(options?: {
   const initTimeoutMs = options?.initTimeoutMs ?? 15_000
   const queryTimeoutMs = options?.queryTimeoutMs ?? 5_000
   const diagnosticWaitMs = options?.diagnosticWaitMs ?? 250
+  const diagnosticSettleMs = options?.diagnosticSettleMs ?? 1_200
+  const indexWaitMs = options?.indexWaitMs ?? 4_000
   const detect = options?.detect ?? detectLanguageServer
 
   const instances = new Map<string, LspEntry>()
@@ -245,6 +229,54 @@ export function createLspService(options?: {
     return { entry }
   }
 
+  const resolveQueryPosition = async (
+    entry: LspEntry,
+    resolvedFile: string,
+    params: LspQueryParams,
+  ): Promise<{ ok: true; line: number; character: number } | { ok: false; text: string }> => {
+    if (!needsPosition(params)) {
+      return { ok: false, text: 'Internal error: not a position query.' }
+    }
+    const symbol = params.symbol?.trim()
+    if (symbol) {
+      const resolved = await resolvePositionBySymbolName(
+        entry.client,
+        resolvedFile,
+        symbol,
+        queryTimeoutMs,
+      )
+      if (resolved) {
+        return { ok: true, line: resolved.line, character: resolved.character }
+      }
+      if (params.line !== undefined) {
+        return {
+          ok: true,
+          line: params.line,
+          character: params.character ?? 1,
+        }
+      }
+      return {
+        ok: false,
+        text: `No symbol "${symbol}" found in ${params.filePath}; use symbols with a query or pass line/character.`,
+      }
+    }
+    if (params.line === undefined) {
+      return {
+        ok: false,
+        text: 'Pass symbol (name) or both line and character (1-based) for definition, references, and hover.',
+      }
+    }
+    return {
+      ok: true,
+      line: params.line,
+      character: params.character ?? 1,
+    }
+  }
+
+  const maybeStillIndexing = (client: LspClient): boolean => {
+    return Date.now() - client.initializedSinceMs < indexWaitMs
+  }
+
   return {
     async query(params) {
       const root = path.resolve(params.workspacePath)
@@ -276,62 +308,129 @@ export function createLspService(options?: {
       }
 
       const limit = Math.min(100, Math.max(1, params.limit ?? 30))
-      const line = params.line ?? 1
-      const character = params.character ?? 1
 
       try {
         switch (params.operation) {
           case 'definition': {
-            const locs = await entry.client.definition(
-              resolvedFile,
-              line,
-              character,
-              queryTimeoutMs,
-            )
+            const pos = await resolveQueryPosition(entry, resolvedFile, params)
+            if (!pos.ok) {
+              return {
+                available: true,
+                serverName: entry.serverName,
+                isError: true,
+                text: pos.text,
+              }
+            }
+            const queryDefs = async () =>
+              resolveDefinitionLocations(
+                entry.client,
+                resolvedFile,
+                pos.line,
+                pos.character,
+                params.symbol,
+                readFileLine,
+                queryTimeoutMs,
+              )
+            const { values: locs, settled } = await retryUntilNonEmpty(queryDefs, {
+              timeoutMs: indexWaitMs,
+              intervalMs: 250,
+            })
+            const pending = locs.length === 0 && !settled && maybeStillIndexing(entry.client)
             return {
               available: true,
               serverName: entry.serverName,
-              text: formatLocations(root, locs, limit),
+              text: await formatLocationResults(root, locs, limit, pending),
             }
           }
           case 'references': {
-            const locs = await entry.client.references(
-              resolvedFile,
-              line,
-              character,
-              queryTimeoutMs,
-            )
+            const pos = await resolveQueryPosition(entry, resolvedFile, params)
+            if (!pos.ok) {
+              return {
+                available: true,
+                serverName: entry.serverName,
+                isError: true,
+                text: pos.text,
+              }
+            }
+            const queryRefs = () =>
+              entry.client.references(resolvedFile, pos.line, pos.character, queryTimeoutMs)
+            const { values: locs, settled } = await retryUntilNonEmpty(queryRefs, {
+              timeoutMs: indexWaitMs,
+              intervalMs: 250,
+            })
+            const pending = locs.length === 0 && !settled && maybeStillIndexing(entry.client)
             return {
               available: true,
               serverName: entry.serverName,
-              text: formatLocations(root, locs, limit),
+              text: await formatLocationResults(root, locs, limit, pending),
             }
           }
           case 'hover': {
-            const text = await entry.client.hover(resolvedFile, line, character, queryTimeoutMs)
+            const pos = await resolveQueryPosition(entry, resolvedFile, params)
+            if (!pos.ok) {
+              return {
+                available: true,
+                serverName: entry.serverName,
+                isError: true,
+                text: pos.text,
+              }
+            }
+            const queryHover = async () => {
+              const text = await entry.client.hover(
+                resolvedFile,
+                pos.line,
+                pos.character,
+                queryTimeoutMs,
+              )
+              return text ? [text] : []
+            }
+            const { values, settled } = await retryUntilNonEmpty(queryHover, {
+              timeoutMs: indexWaitMs,
+              intervalMs: 250,
+            })
+            if (values.length > 0) {
+              return { available: true, serverName: entry.serverName, text: values[0]! }
+            }
+            const pending = !settled && maybeStillIndexing(entry.client)
             return {
               available: true,
               serverName: entry.serverName,
-              text: text ?? 'No hover information available.',
+              text: pending
+                ? 'Hover not ready yet; the language server may still be indexing. Retry shortly.'
+                : 'No hover information available.',
             }
           }
           case 'diagnostics': {
-            await new Promise((r) => setTimeout(r, Math.min(diagnosticWaitMs, 150)))
+            const versionBefore = entry.client.getDiagnosticVersion(resolvedFile)
+            await waitForDiagnosticPublish(entry.client, resolvedFile, {
+              timeoutMs: diagnosticSettleMs,
+              intervalMs: Math.max(40, Math.floor(diagnosticWaitMs / 4)),
+              afterVersion: versionBefore,
+            })
             const diags = entry.client.getDiagnostics(resolvedFile)
+            const pending = !entry.client.hasPublishedDiagnostics(resolvedFile)
             return {
               available: true,
               serverName: entry.serverName,
-              text: formatDiagnostics(root, resolvedFile, diags, limit),
+              text: formatDiagnostics(root, resolvedFile, diags, limit, { pending }),
             }
           }
           case 'symbols': {
-            const symbols = params.query
-              ? await entry.client.workspaceSymbols(params.query, queryTimeoutMs)
-              : await entry.client.documentSymbols(resolvedFile, queryTimeoutMs)
+            const fetchSymbols = async () => {
+              const symbols = params.query
+                ? await entry.client.workspaceSymbols(params.query, queryTimeoutMs)
+                : await entry.client.documentSymbols(resolvedFile, queryTimeoutMs)
+              return symbols
+            }
+            const { values: symbols, settled } = await retryUntilNonEmpty(fetchSymbols, {
+              timeoutMs: indexWaitMs,
+              intervalMs: 250,
+            })
+            const pending = symbols.length === 0 && !settled && maybeStillIndexing(entry.client)
             return {
               available: true,
               serverName: entry.serverName,
-              text: formatSymbols(root, symbols, limit),
+              text: formatSymbols(root, symbols, limit, { pending }),
             }
           }
         }
@@ -357,14 +456,27 @@ export function createLspService(options?: {
       if (!entry || entry.client.isClosed) return {}
 
       entry.lastUsedAt = now()
+      const versionBefore = entry.client.getDiagnosticVersion(resolvedFile)
       entry.client.syncDocument(resolvedFile, lang.languageId, params.content)
       entry.client.notifySave(resolvedFile)
-      await new Promise((r) => setTimeout(r, diagnosticWaitMs))
+
+      await waitForDiagnosticPublish(entry.client, resolvedFile, {
+        timeoutMs: diagnosticSettleMs,
+        intervalMs: Math.max(40, Math.floor(diagnosticWaitMs / 4)),
+        afterVersion: versionBefore,
+      })
+
       const errors = entry.client.getDiagnostics(resolvedFile).filter((d) => d.severity === 'error')
-      if (errors.length === 0) return {}
-      return {
-        diagnosticsText: formatDiagnostics(root, resolvedFile, errors, 10),
+      if (errors.length > 0) {
+        return {
+          diagnosticsText: formatDiagnostics(root, resolvedFile, errors, 10),
+        }
       }
+
+      if (entry.client.getDiagnosticVersion(resolvedFile) <= versionBefore) {
+        return { diagnosticsPending: true }
+      }
+      return {}
     },
 
     activeCount() {

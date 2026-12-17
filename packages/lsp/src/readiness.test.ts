@@ -1,0 +1,58 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { LspClient } from './client.js'
+import { retryUntilNonEmpty, waitForDiagnosticPublish } from './readiness.js'
+
+describe('readiness helpers', () => {
+  it('stops after timeout when results stay empty', async () => {
+    const { values, settled } = await retryUntilNonEmpty(async () => [], {
+      timeoutMs: 40,
+      intervalMs: 10,
+    })
+    expect(settled).toBe(false)
+    expect(values).toEqual([])
+  })
+
+  it('retries until results arrive', async () => {
+    let attempts = 0
+    const { values, settled } = await retryUntilNonEmpty(
+      async () => {
+        attempts += 1
+        return attempts < 3 ? [] : [{ ok: true }]
+      },
+      { timeoutMs: 500, intervalMs: 20 },
+    )
+    expect(settled).toBe(true)
+    expect(values).toHaveLength(1)
+    expect(attempts).toBeGreaterThanOrEqual(3)
+  })
+
+  it('times out when diagnostics never publish', async () => {
+    const client = {
+      getDiagnosticVersion: vi.fn(() => 0),
+    } as unknown as LspClient
+    const result = await waitForDiagnosticPublish(client, '/ws/a.ts', {
+      timeoutMs: 60,
+      intervalMs: 15,
+      afterVersion: 0,
+    })
+    expect(result.published).toBe(false)
+    expect(result.version).toBe(0)
+  })
+
+  it('waits for diagnostic publish version bumps', async () => {
+    let version = 0
+    const client = {
+      getDiagnosticVersion: vi.fn(() => version),
+    } as unknown as LspClient
+    const pending = waitForDiagnosticPublish(client, '/ws/a.ts', {
+      timeoutMs: 300,
+      intervalMs: 30,
+    })
+    setTimeout(() => {
+      version = 1
+    }, 60)
+    const result = await pending
+    expect(result.published).toBe(true)
+    expect(result.version).toBe(1)
+  })
+})

@@ -11,4 +11,8 @@ export {
   type LanguageInfo,
   type LanguageServerSpec,
 } from './detect.js'
+export { resolveDefinitionLocations, looksLikeImportOrReexportLine } from './definition-resolve.js'
+export { retryUntilNonEmpty, waitForDiagnosticPublish } from './readiness.js'
+export { formatLocationsWithSnippets, readFileLine } from './snippets.js'
+export { resolvePositionBySymbolName } from './symbol-resolve.js'
 export { LspJsonRpcTransport, type JsonRpcMessage, type LspTransportOptions } from './transport.js'

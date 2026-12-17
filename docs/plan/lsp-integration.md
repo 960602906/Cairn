@@ -1,6 +1,6 @@
 # LSP 代码智能接入实施计划
 
-> 状态：**计划中（未开始）**
+> 状态：**只读工具已落地（持续增强）**
 > 适用：`packages/lsp`（新增）、`packages/protocol`、`packages/tools`、`apps/desktop/src/main`、`apps/desktop/src/agent-host`、`packages/i18n`。
 > 相关参考：[ADR-0026（MCP 驻留主进程）](../adr/0026-mcp-in-main-process.md)、[ADR-0017（统一能力层）](../adr/0017-unified-capability-layer.md)、[ADR-0031（独立 Worktree）](../adr/0031-isolated-workspaces.md)。
 
@@ -11,7 +11,7 @@
 让编码 Agent 在读、改代码时能够使用真实语言服务端（LSP）提供的语义信息，减少仅靠文本搜索带来的误判与反复跑全量编译/类型检查的轮次：
 
 - 新增统一的只读 **`lsp` 工具**，支持：
-  - `definition`：跳转到符号定义（返回文件、行号、列号与上下文片段）。
+  - `definition`：跳转到符号定义（可按 `symbol` 名称解析位置，并尝试穿透 import/re-export；返回路径、行列号与上下文片段）。
   - `references`：查找符号引用（自动过滤工作区外噪音，按文件分组并限制条数）。
   - `hover`：获取符号类型签名与文档注释。
   - `diagnostics`：获取指定文件当前缓存的错误与警告诊断。
@@ -60,8 +60,8 @@
 ### 3.3 协议与工具接入
 
 - **Host-Main 契约（`packages/protocol/src/contracts/host-main/`）**：
-  - `host.lsp.query`：入参 `{ workspacePath, operation, path, line?, character?, query?, limit? }`；返回 `{ available, serverName?, items?, diagnostics?, text?, reason? }`。
-  - `host.lsp.notifyFileChanged`：入参 `{ workspacePath, path, content }`；用于 `edit_file` / `write_file` 后同步文档内容并等待短暂窗口（如 400ms）收集最新 `error` 诊断。
+  - `host.lsp.query`：入参 `{ workspacePath, operation, path, line?, character?, symbol?, query?, limit? }`；返回 `{ available, serverName?, text, isError? }`（未就绪时不伪装成“无结果”）。
+  - `host.lsp.notifyFileChanged`：入参 `{ workspacePath, path, content }`；写后同步并 bounded 等待诊断；可返回 `diagnosticsText` 或 `diagnosticsPending`（避免暗示文件无错误）。
 - **`lsp` 只读工具（`packages/tools`）**：
   - 归类为只读工具（与 `read_file`、`search` 同级，在 `plan` 只读模式与所有权限模式下均可直接执行，无需人工审批）。
   - 严格校验 `path` 必须位于工作区内（复用 `packages/tools/src/paths.ts` 的路径边界校验），防止越界探测工作区外文件。

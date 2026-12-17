@@ -1,0 +1,66 @@
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { describe, expect, it } from 'vitest'
+import {
+  clipLine,
+  formatLocationBlock,
+  formatLocationsWithSnippets,
+  formatLocationSnippet,
+} from './snippets.js'
+
+describe('snippets', () => {
+  it('clips long lines and formats context', () => {
+    const long = 'x'.repeat(200)
+    expect(clipLine(long, 20).endsWith('…')).toBe(true)
+    const snippet = formatLocationSnippet(
+      {
+        filePath: '/ws/a.ts',
+        line: 2,
+        character: 5,
+        endLine: 2,
+        endCharacter: 6,
+      },
+      ['first', 'second line', 'third'],
+      { contextLines: 1, maxLineChars: 80 },
+    )
+    expect(snippet).toContain('>    2 | second line')
+    expect(snippet).toContain('    1 | first')
+  })
+
+  it('formats location blocks from disk', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'lsp-snippet-'))
+    const file = path.join(dir, 'a.ts')
+    writeFileSync(file, 'one\ntwo\nthree\n')
+    const block = await formatLocationBlock(
+      dir,
+      {
+        filePath: file,
+        line: 2,
+        character: 1,
+        endLine: 2,
+        endCharacter: 2,
+      },
+      (root, fp) => path.relative(root, fp),
+    )
+    expect(block).toContain('a.ts:2:1')
+    expect(block).toContain('two')
+
+    const multi = await formatLocationsWithSnippets(
+      dir,
+      [
+        {
+          filePath: file,
+          line: 1,
+          character: 1,
+          endLine: 1,
+          endCharacter: 2,
+        },
+      ],
+      (root, fp) => path.relative(root, fp),
+      10,
+    )
+    expect(multi).toContain('a.ts:1:1')
+    expect(multi).toContain('one')
+  })
+})
