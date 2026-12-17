@@ -349,6 +349,19 @@ describe('GitPrPanel', () => {
     )
     cleanup()
 
+    renderWithStore({
+      getGithubStatus: vi.fn(async () => ({
+        available: true,
+        authenticated: true,
+        remoteKind: 'github' as const,
+      })),
+      getCurrentGithubPr: vi.fn(async () => undefined),
+    })
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '确认推送并创建 PR' })).toBeTruthy(),
+    )
+    cleanup()
+
     const draftUndef = vi.fn(async () => undefined)
     renderWithStore({
       getGithubStatus: vi.fn(async () => ({

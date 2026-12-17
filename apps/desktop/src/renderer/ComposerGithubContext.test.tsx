@@ -293,6 +293,9 @@ describe('ComposerGithubContext', () => {
     const emptyInput = screen.getByLabelText('输入 #编号 或粘贴 GitHub Issue/PR 链接')
     await userEvent.type(emptyInput, '   {Enter}')
     expect(onAttachUnused).not.toHaveBeenCalled()
+    // Toggle closed by clicking button again
+    await userEvent.click(screen.getAllByRole('button', { name: '拉取 Issue / PR' })[0]!)
+    expect(screen.queryByLabelText('输入 #编号 或粘贴 GitHub Issue/PR 链接')).toBeNull()
 
     // Non-Enter/Escape key and pending loading state in GithubContextButton
     cleanup()
