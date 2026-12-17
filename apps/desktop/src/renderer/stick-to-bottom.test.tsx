@@ -4,6 +4,7 @@ import { useRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   clearScrollPositionMemory,
+  rememberScrollPosition,
   useStickToBottom,
   wheelConsumedByNestedScroller,
 } from './stick-to-bottom.js'
@@ -197,6 +198,38 @@ describe('useStickToBottom', () => {
 
     rerender(<Harness id="a" />)
     expect(el.scrollTop).toBe(200)
+  })
+
+  it('waits until content is tall enough before restoring a saved position', () => {
+    const callbacks: (() => void)[] = []
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(cb: () => void) {
+          callbacks.push(cb)
+        }
+        observe() {}
+        disconnect() {}
+      },
+    )
+    rememberScrollPosition('a', 500)
+    const size = { scrollHeight: 100, clientHeight: 300 }
+    const { getByTestId } = render(<Harness id="a" />)
+    const el = getByTestId('scroller')
+    layout(el, size)
+
+    const grow = (height: number) => {
+      size.scrollHeight = height
+      act(() => callbacks.at(-1)!())
+    }
+
+    // 内容还不够高时先不恢复，也不把位置丢到 0。
+    grow(100)
+    expect(el.scrollTop).toBe(0)
+
+    // 内容长高到足以容纳保存位置后恢复。
+    grow(1000)
+    expect(el.scrollTop).toBe(500)
   })
 
   it('keeps pinned when content grows before the scroll event from scrollToBottom settles', async () => {
