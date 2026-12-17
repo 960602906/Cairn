@@ -475,6 +475,7 @@ export const MainForHost = defineSide({
         symbol: z.string().min(1).optional(),
         query: z.string().optional(),
         limit: z.number().int().positive().max(100).optional(),
+        language: z.enum(['typescript', 'python', 'go', 'rust', 'c-cpp']).optional(),
       }),
       result: z.object({
         available: z.boolean(),

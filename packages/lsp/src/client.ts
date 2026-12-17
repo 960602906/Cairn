@@ -191,7 +191,13 @@ export class LspClient {
   private initialized = false
   private initializedAtMs = 0
 
-  constructor(private readonly transport: LspJsonRpcTransport) {
+  private readonly now: () => number
+
+  constructor(
+    private readonly transport: LspJsonRpcTransport,
+    options?: { readonly now?: () => number },
+  ) {
+    this.now = options?.now ?? Date.now
     this.unsubscribe = this.transport.onNotification((method, params) => {
       if (method !== 'textDocument/publishDiagnostics' || !params || typeof params !== 'object') {
         return
@@ -265,7 +271,7 @@ export class LspClient {
     )
     this.transport.notify('initialized', {})
     this.initialized = true
-    this.initializedAtMs = Date.now()
+    this.initializedAtMs = this.now()
   }
 
   syncDocument(filePath: string, languageId: string, content: string): void {

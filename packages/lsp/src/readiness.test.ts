@@ -26,6 +26,31 @@ describe('readiness helpers', () => {
     expect(attempts).toBeGreaterThanOrEqual(3)
   })
 
+  it('accepts an already-published diagnostic version without afterVersion', async () => {
+    const client = {
+      getDiagnosticVersion: vi.fn(() => 2),
+    } as unknown as LspClient
+    const result = await waitForDiagnosticPublish(client, '/ws/a.ts', {
+      timeoutMs: 50,
+      intervalMs: 10,
+    })
+    expect(result.published).toBe(true)
+    expect(result.version).toBe(2)
+  })
+
+  it('reports unpublished when version stays at afterVersion', async () => {
+    const client = {
+      getDiagnosticVersion: vi.fn(() => 2),
+    } as unknown as LspClient
+    const result = await waitForDiagnosticPublish(client, '/ws/a.ts', {
+      timeoutMs: 50,
+      intervalMs: 15,
+      afterVersion: 2,
+    })
+    expect(result.published).toBe(false)
+    expect(result.version).toBe(2)
+  })
+
   it('times out when diagnostics never publish', async () => {
     const client = {
       getDiagnosticVersion: vi.fn(() => 0),
@@ -37,6 +62,24 @@ describe('readiness helpers', () => {
     })
     expect(result.published).toBe(false)
     expect(result.version).toBe(0)
+  })
+
+  it('waits until diagnostic version exceeds afterVersion', async () => {
+    let version = 1
+    const client = {
+      getDiagnosticVersion: vi.fn(() => version),
+    } as unknown as LspClient
+    const pending = waitForDiagnosticPublish(client, '/ws/a.ts', {
+      timeoutMs: 300,
+      intervalMs: 25,
+      afterVersion: 1,
+    })
+    setTimeout(() => {
+      version = 2
+    }, 50)
+    const result = await pending
+    expect(result.published).toBe(true)
+    expect(result.version).toBe(2)
   })
 
   it('waits for diagnostic publish version bumps', async () => {

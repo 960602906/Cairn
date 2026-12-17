@@ -15,6 +15,7 @@ export interface LspToolInput {
   readonly symbol?: string
   readonly query?: string
   readonly limit?: number
+  readonly language?: 'typescript' | 'python' | 'go' | 'rust' | 'c-cpp'
 }
 
 export interface LspToolBridge {
@@ -91,6 +92,12 @@ export function createLspTool(bridge: LspToolBridge): ToolDefinition<LspToolInpu
           maximum: 100,
           description: 'Maximum number of results to return (default 30).',
         },
+        language: {
+          type: 'string',
+          enum: ['typescript', 'python', 'go', 'rust', 'c-cpp'],
+          description:
+            'Optional language hint when path is "." or a directory (for workspace symbols and server detection).',
+        },
       },
       required: ['operation', 'path'],
       additionalProperties: false,
@@ -118,6 +125,7 @@ export function createLspTool(bridge: LspToolBridge): ToolDefinition<LspToolInpu
         ...(input.symbol === undefined ? {} : { symbol: input.symbol }),
         ...(input.query === undefined ? {} : { query: input.query }),
         ...(input.limit === undefined ? {} : { limit: input.limit }),
+        ...(input.language === undefined ? {} : { language: input.language }),
       })
       const header = result.serverName ? `[LSP:${result.serverName}] ` : ''
       if (result.isError) {

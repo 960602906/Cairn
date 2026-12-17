@@ -11,7 +11,6 @@ import { createLspService } from './lsp-service.js'
 
 const run = process.env.LSP_INTEGRATION === '1' ? describe : describe.skip
 
-
 function workspace(name: string): string {
   const root = mkdtempSync(path.join(tmpdir(), `cairn-lsp-int-${name}-`))
   return root
@@ -23,11 +22,13 @@ function ensureTypeScriptServer(cwd: string): void {
   if (existsSync(path.join(cwd, 'node_modules', '.bin', 'typescript-language-server'))) {
     return
   }
-  if (!existsSync(path.join(TS_SERVER_VENDOR, 'node_modules', '.bin', 'typescript-language-server'))) {
-    execSync(
-      'npm init -y && npm install typescript@5.8.3 typescript-language-server',
-      { cwd: TS_SERVER_VENDOR, stdio: 'ignore' },
-    )
+  if (
+    !existsSync(path.join(TS_SERVER_VENDOR, 'node_modules', '.bin', 'typescript-language-server'))
+  ) {
+    execSync('npm init -y && npm install typescript@5.8.3 typescript-language-server', {
+      cwd: TS_SERVER_VENDOR,
+      stdio: 'ignore',
+    })
   }
   execSync(`cp -r ${TS_SERVER_VENDOR}/node_modules ${TS_SERVER_VENDOR}/package.json ${cwd}/`, {
     stdio: 'ignore',
@@ -130,10 +131,7 @@ run('real language servers', () => {
 
   it('Go: workspace symbols find exported names', async () => {
     const ws = workspace('go')
-    writeFileSync(
-      path.join(ws, 'go.mod'),
-      'module example.com/smoke\n\ngo 1.22\n',
-    )
+    writeFileSync(path.join(ws, 'go.mod'), 'module example.com/smoke\n\ngo 1.22\n')
     writeFileSync(
       path.join(ws, 'main.go'),
       'package main\n\nfunc HelloCairn() string { return "hi" }\n\nfunc main() { _ = HelloCairn() }\n',
@@ -155,10 +153,7 @@ run('real language servers', () => {
       path.join(ws, 'Cargo.toml'),
       '[package]\nname = "smoke"\nversion = "0.1.0"\nedition = "2021"\n',
     )
-    writeFileSync(
-      path.join(ws, 'src/lib.rs'),
-      'pub struct Buffer {\n    pub data: Vec<u8>,\n}\n',
-    )
+    writeFileSync(path.join(ws, 'src/lib.rs'), 'pub struct Buffer {\n    pub data: Vec<u8>,\n}\n')
     const service = svc()
     const hover = await service.query({
       workspacePath: ws,

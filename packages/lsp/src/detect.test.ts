@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { detectLanguageServer } from './detect.js'
+import { detectLanguageServer, detectLanguageServerForGroup } from './detect.js'
 
 describe('detectLanguageServer fallbacks', () => {
   it('returns undefined for unsupported files and empty PATH entries', () => {
@@ -80,5 +80,23 @@ describe('detectLanguageServer fallbacks', () => {
     } finally {
       if (descriptor !== undefined) Object.defineProperty(process, 'platform', descriptor)
     }
+  })
+
+  it('resolves language group hints and rejects unknown groups', () => {
+    expect(detectLanguageServerForGroup('/repo', 'not-a-language')).toBeUndefined()
+    const gopls = path.join('/bin', 'gopls')
+    expect(
+      detectLanguageServerForGroup('/repo', 'go', {
+        exists: (p) => p === gopls,
+        envPath: '/bin',
+      }),
+    ).toMatchObject({ displayName: 'gopls', languageGroup: 'go' })
+    expect(detectLanguageServerForGroup('/repo', 'c-cpp', { exists: () => false, envPath: '' })).toBeUndefined()
+    expect(
+      detectLanguageServerForGroup('/repo', 'typescript', {
+        exists: () => false,
+        envPath: '',
+      }),
+    ).toBeUndefined()
   })
 })

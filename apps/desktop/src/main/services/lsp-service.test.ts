@@ -155,6 +155,7 @@ function testLspService(
   return createLspService({
     diagnosticWaitMs: 80,
     diagnosticSettleMs: 200,
+    diagnosticQuerySettleMs: 300,
     indexWaitMs: 150,
     ...overrides,
   })
@@ -274,6 +275,7 @@ describe('createLspService', () => {
     const root = tempDir()
     const wt = path.join(root, 'wt')
     mkdirSync(wt)
+    writeFileSync(path.join(wt, 'package.json'), '{"name":"fixture"}')
     writeFileSync(path.join(wt, 'a.ts'), 'export const a = 1\nexport const b = a\n')
     writeFileSync(path.join(wt, 'diag.ts'), 'DIAG\n')
     writeFileSync(path.join(wt, 'many.ts'), 'MANY\n')
@@ -364,6 +366,16 @@ describe('createLspService', () => {
       })
       expect(noSymbols.text).toBe('No symbols found.')
 
+      const rootSymbols = await svc.query({
+        workspacePath: wt,
+        operation: 'symbols',
+        filePath: '.',
+        language: 'typescript',
+        query: 'WsSym',
+      })
+      expect(rootSymbols.available).toBe(true)
+      expect(rootSymbols.text).toContain('WsSym')
+
       const failed = await svc.query({
         workspacePath: wt,
         operation: 'definition',
@@ -408,6 +420,17 @@ describe('createLspService', () => {
       expect(outsideLocation.text).toContain('outside')
       expect(outsideLocation.text).toContain('other.ts:1:1')
 
+      writeFileSync(path.join(wt, 'lib.ts'), 'export const Foo = 1\n')
+      writeFileSync(path.join(wt, 'importer.ts'), "import { Foo } from './lib'\nexport const use = Foo\n")
+      const importedSymbol = await svc.query({
+        workspacePath: wt,
+        operation: 'definition',
+        filePath: 'importer.ts',
+        symbol: 'Foo',
+      })
+      expect(importedSymbol.isError).not.toBe(true)
+      expect(importedSymbol.text).toContain('lib.ts')
+
       const bySymbol = await svc.query({
         workspacePath: wt,
         operation: 'definition',
@@ -424,6 +447,17 @@ describe('createLspService', () => {
         symbol: 'DefinitelyMissingSymbol',
       })
       expect(missingSymbol.isError).toBe(true)
+
+      const symbolWithLineFallback = await svc.query({
+        workspacePath: wt,
+        operation: 'hover',
+        filePath: 'a.ts',
+        symbol: 'DefinitelyMissingSymbol',
+        line: 2,
+        character: 3,
+      })
+      expect(symbolWithLineFallback.isError).not.toBe(true)
+      expect(symbolWithLineFallback.text).toContain('const value')
 
       // Unreadable file content does not prevent the query.
       const missingFile = await svc.query({
@@ -450,6 +484,80 @@ describe('createLspService', () => {
         character: 1,
       })
       expect(unsupportedLanguage.available).toBe(true)
+    } finally {
+      await svc.disposeAll()
+    }
+  })
+
+  it('marks empty definition results as indexing while the server is still warming up', async () => {
+    const root = tempDir()
+    const wt = path.join(root, 'wt')
+    mkdirSync(wt)
+    writeFileSync(path.join(wt, 'a.ts'), 'export const a = 1\n')
+    const script = writeMockLsp(root)
+    const svc = testLspService({
+      detect: mockDetect(script),
+      indexWaitMs: 400,
+      now: () => 5_000,
+    })
+    try {
+      const pending = await svc.query({
+        workspacePath: wt,
+        operation: 'definition',
+        filePath: 'a.ts',
+        line: 99,
+        character: 1,
+      })
+      expect(pending.text).toContain('still be indexing')
+    } finally {
+      await svc.disposeAll()
+    }
+  }, 10_000)
+
+  it('marks empty symbol queries as indexing while the server is still warming up', async () => {
+    const root = tempDir()
+    const wt = path.join(root, 'wt')
+    mkdirSync(wt)
+    writeFileSync(path.join(wt, 'a.ts'), 'export const a = 1\n')
+    const script = writeMockLsp(root)
+    const svc = testLspService({
+      detect: mockDetect(script),
+      indexWaitMs: 400,
+      now: () => 5_000,
+    })
+    try {
+      const pending = await svc.query({
+        workspacePath: wt,
+        operation: 'symbols',
+        filePath: 'a.ts',
+        query: 'none',
+      })
+      expect(pending.text).toContain('not ready yet')
+    } finally {
+      await svc.disposeAll()
+    }
+  })
+
+  it('marks empty hover results as indexing while the server is still warming up', async () => {
+    const root = tempDir()
+    const wt = path.join(root, 'wt')
+    mkdirSync(wt)
+    writeFileSync(path.join(wt, 'a.ts'), 'export const a = 1\n')
+    const script = writeMockLsp(root)
+    const svc = testLspService({
+      detect: mockDetect(script),
+      indexWaitMs: 400,
+      now: () => 5_000,
+    })
+    try {
+      const pending = await svc.query({
+        workspacePath: wt,
+        operation: 'hover',
+        filePath: 'a.ts',
+        line: 98,
+        character: 1,
+      })
+      expect(pending.text).toContain('not ready yet')
     } finally {
       await svc.disposeAll()
     }

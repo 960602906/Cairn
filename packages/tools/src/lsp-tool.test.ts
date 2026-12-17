@@ -93,7 +93,16 @@ describe('createLspTool', () => {
     })
 
     await tool.execute(
-      { operation: 'symbols', path: 'src/a.ts', line: 2, character: 3, query: 'Foo', limit: 5 },
+      {
+        operation: 'symbols',
+        path: 'src/a.ts',
+        line: 2,
+        character: 3,
+        query: 'Foo',
+        limit: 5,
+        symbol: 'Bar',
+        language: 'rust',
+      },
       ctx,
     )
     expect(query).toHaveBeenLastCalledWith({
@@ -104,6 +113,8 @@ describe('createLspTool', () => {
       character: 3,
       query: 'Foo',
       limit: 5,
+      symbol: 'Bar',
+      language: 'rust',
     })
   })
 

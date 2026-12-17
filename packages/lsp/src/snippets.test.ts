@@ -62,5 +62,57 @@ describe('snippets', () => {
     )
     expect(multi).toContain('a.ts:1:1')
     expect(multi).toContain('one')
+
+    const unreadableBatch = await formatLocationsWithSnippets(
+      dir,
+      [
+        {
+          filePath: path.join(dir, 'ghost.ts'),
+          line: 1,
+          character: 1,
+          endLine: 1,
+          endCharacter: 2,
+        },
+      ],
+      (root, fp) => path.relative(root, fp),
+      5,
+    )
+    expect(unreadableBatch).toBe('ghost.ts:1:1')
+
+    const missing = await formatLocationBlock(
+      dir,
+      {
+        filePath: path.join(dir, 'missing.ts'),
+        line: 1,
+        character: 1,
+        endLine: 1,
+        endCharacter: 2,
+      },
+      (root, fp) => path.relative(root, fp),
+    )
+    expect(missing).toBe('missing.ts:1:1')
+
+    const truncated = await formatLocationsWithSnippets(
+      dir,
+      [
+        {
+          filePath: file,
+          line: 1,
+          character: 1,
+          endLine: 1,
+          endCharacter: 2,
+        },
+        {
+          filePath: file,
+          line: 2,
+          character: 1,
+          endLine: 2,
+          endCharacter: 2,
+        },
+      ],
+      (root, fp) => path.relative(root, fp),
+      1,
+    )
+    expect(truncated).toContain('more omitted')
   })
 })

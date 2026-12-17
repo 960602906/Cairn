@@ -7,16 +7,20 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import {
-  detectLanguageServer,
+  detectLanguageServerForQuery,
   formatLocationsWithSnippets,
+  isWorkspaceRelativePath,
   languageForFile,
+  languageForQueryPath,
   LspClient,
   LspJsonRpcTransport,
   readFileLine,
   resolveDefinitionLocations,
+  resolveLspAnchorPath,
   resolvePositionBySymbolName,
   retryUntilNonEmpty,
   waitForDiagnosticPublish,
+  type LanguageGroupHint,
   type LspLocation,
 } from '@cairn/lsp'
 
@@ -38,6 +42,7 @@ export interface LspQueryParams {
   readonly symbol?: string | undefined
   readonly query?: string | undefined
   readonly limit?: number | undefined
+  readonly language?: LanguageGroupHint | undefined
 }
 
 export interface LspQueryResult {
@@ -106,8 +111,9 @@ export function createLspService(options?: {
   readonly queryTimeoutMs?: number
   readonly diagnosticWaitMs?: number
   readonly diagnosticSettleMs?: number
+  readonly diagnosticQuerySettleMs?: number
   readonly indexWaitMs?: number
-  readonly detect?: typeof detectLanguageServer
+  readonly detect?: typeof detectLanguageServerForQuery
   readonly now?: () => number
 }): LspService {
   const now = options?.now ?? Date.now
@@ -116,8 +122,9 @@ export function createLspService(options?: {
   const queryTimeoutMs = options?.queryTimeoutMs ?? 5_000
   const diagnosticWaitMs = options?.diagnosticWaitMs ?? 250
   const diagnosticSettleMs = options?.diagnosticSettleMs ?? 1_200
+  const diagnosticQuerySettleMs = options?.diagnosticQuerySettleMs ?? 6_000
   const indexWaitMs = options?.indexWaitMs ?? 4_000
-  const detect = options?.detect ?? detectLanguageServer
+  const detect = options?.detect ?? detectLanguageServerForQuery
 
   const instances = new Map<string, LspEntry>()
   const starting = new Map<string, Promise<LspEntry | undefined>>()
@@ -155,12 +162,13 @@ export function createLspService(options?: {
   const getOrStart = async (
     workspacePath: string,
     filePath: string,
+    languageGroup?: LanguageGroupHint,
   ): Promise<{ entry?: LspEntry; unavailableReason?: string }> => {
     if (disposed) return { unavailableReason: 'LSP service is shut down.' }
     if (options?.safeMode?.()) {
       return { unavailableReason: 'LSP is disabled in safe mode; fall back to search/read_file.' }
     }
-    const spec = detect(workspacePath, filePath)
+    const spec = detect(workspacePath, filePath, languageGroup)
     if (!spec) {
       return {
         unavailableReason: 'No LSP server found for this file type; fall back to search/read_file.',
@@ -197,7 +205,7 @@ export function createLspService(options?: {
             }
           },
         })
-        const client = new LspClient(transport)
+        const client = new LspClient(transport, { now })
         try {
           await client.initialize(root, initTimeoutMs)
           const created: LspEntry = {
@@ -233,7 +241,10 @@ export function createLspService(options?: {
     entry: LspEntry,
     resolvedFile: string,
     params: LspQueryParams,
-  ): Promise<{ ok: true; line: number; character: number } | { ok: false; text: string }> => {
+  ): Promise<
+    | { ok: true; filePath: string; line: number; character: number }
+    | { ok: false; text: string }
+  > => {
     if (!needsPosition(params)) {
       return { ok: false, text: 'Internal error: not a position query.' }
     }
@@ -244,13 +255,20 @@ export function createLspService(options?: {
         resolvedFile,
         symbol,
         queryTimeoutMs,
+        { indexWaitMs },
       )
       if (resolved) {
-        return { ok: true, line: resolved.line, character: resolved.character }
+        return {
+          ok: true,
+          filePath: resolved.filePath ? path.resolve(resolved.filePath) : resolvedFile,
+          line: resolved.line,
+          character: resolved.character,
+        }
       }
       if (params.line !== undefined) {
         return {
           ok: true,
+          filePath: resolvedFile,
           line: params.line,
           character: params.character ?? 1,
         }
@@ -268,19 +286,36 @@ export function createLspService(options?: {
     }
     return {
       ok: true,
+      filePath: resolvedFile,
       line: params.line,
       character: params.character ?? 1,
     }
   }
 
   const maybeStillIndexing = (client: LspClient): boolean => {
-    return Date.now() - client.initializedSinceMs < indexWaitMs
+    return now() - client.initializedSinceMs < indexWaitMs
+  }
+
+  const ensureDocumentSynced = async (entry: LspEntry, filePath: string): Promise<void> => {
+    const lang = languageForFile(filePath)
+    if (!lang) return
+    try {
+      const content = await readFile(filePath, 'utf8')
+      entry.client.syncDocument(filePath, lang.languageId, content)
+    } catch {
+      // optional
+    }
   }
 
   return {
     async query(params) {
       const root = path.resolve(params.workspacePath)
-      const resolvedFile = path.resolve(root, params.filePath)
+      const anchorRelative = resolveLspAnchorPath(root, params.filePath)
+      const targetRelative = isWorkspaceRelativePath(params.filePath)
+        ? anchorRelative
+        : params.filePath
+      const resolvedFile = path.resolve(root, targetRelative)
+
       if (!isInsideWorkspace(root, resolvedFile)) {
         return {
           available: false,
@@ -289,7 +324,7 @@ export function createLspService(options?: {
         }
       }
 
-      const { entry, unavailableReason } = await getOrStart(root, resolvedFile)
+      const { entry, unavailableReason } = await getOrStart(root, anchorRelative, params.language)
       if (!entry) {
         return {
           available: false,
@@ -297,7 +332,8 @@ export function createLspService(options?: {
         }
       }
 
-      const lang = languageForFile(resolvedFile)
+      const lang =
+        languageForFile(resolvedFile) ?? languageForQueryPath(root, params.filePath) ?? undefined
       if (lang) {
         try {
           const content = await readFile(resolvedFile, 'utf8')
@@ -321,10 +357,11 @@ export function createLspService(options?: {
                 text: pos.text,
               }
             }
+            await ensureDocumentSynced(entry, pos.filePath)
             const queryDefs = async () =>
               resolveDefinitionLocations(
                 entry.client,
-                resolvedFile,
+                pos.filePath,
                 pos.line,
                 pos.character,
                 params.symbol,
@@ -352,8 +389,9 @@ export function createLspService(options?: {
                 text: pos.text,
               }
             }
+            await ensureDocumentSynced(entry, pos.filePath)
             const queryRefs = () =>
-              entry.client.references(resolvedFile, pos.line, pos.character, queryTimeoutMs)
+              entry.client.references(pos.filePath, pos.line, pos.character, queryTimeoutMs)
             const { values: locs, settled } = await retryUntilNonEmpty(queryRefs, {
               timeoutMs: indexWaitMs,
               intervalMs: 250,
@@ -375,9 +413,10 @@ export function createLspService(options?: {
                 text: pos.text,
               }
             }
+            await ensureDocumentSynced(entry, pos.filePath)
             const queryHover = async () => {
               const text = await entry.client.hover(
-                resolvedFile,
+                pos.filePath,
                 pos.line,
                 pos.character,
                 queryTimeoutMs,
@@ -402,11 +441,18 @@ export function createLspService(options?: {
           }
           case 'diagnostics': {
             const versionBefore = entry.client.getDiagnosticVersion(resolvedFile)
+            const publishWaitMs = Math.max(diagnosticSettleMs, diagnosticQuerySettleMs)
             await waitForDiagnosticPublish(entry.client, resolvedFile, {
-              timeoutMs: diagnosticSettleMs,
+              timeoutMs: publishWaitMs,
               intervalMs: Math.max(40, Math.floor(diagnosticWaitMs / 4)),
               afterVersion: versionBefore,
             })
+            if (!entry.client.hasPublishedDiagnostics(resolvedFile)) {
+              await waitForDiagnosticPublish(entry.client, resolvedFile, {
+                timeoutMs: publishWaitMs,
+                intervalMs: Math.max(60, Math.floor(diagnosticWaitMs / 3)),
+              })
+            }
             const diags = entry.client.getDiagnostics(resolvedFile)
             const pending = !entry.client.hasPublishedDiagnostics(resolvedFile)
             return {

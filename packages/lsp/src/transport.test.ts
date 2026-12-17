@@ -119,6 +119,22 @@ describe('LspJsonRpcTransport edge cases', () => {
     expect(transport.isClosed).toBe(true)
   })
 
+  it('fires onExit when the language server process terminates', async () => {
+    const dir = tempDir()
+    let exitCode: number | null = null
+    const transport = new LspJsonRpcTransport({
+      command: process.execPath,
+      args: ['-e', 'process.exit(4)'],
+      cwd: dir,
+      onExit: (code) => {
+        exitCode = code
+      },
+    })
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    expect(exitCode).toBe(4)
+    transport.close()
+  })
+
   it('reports spawn errors, supports default options, and stringifies non-Error events', async () => {
     const dir = tempDir()
     const missing = path.join(dir, 'missing-lsp-binary')

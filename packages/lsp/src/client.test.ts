@@ -319,6 +319,30 @@ describe('LspClient payload mapping', () => {
     expect(unsubscribe).toHaveBeenCalled()
   })
 
+  it('tracks initialization time and updates open documents on sync', async () => {
+    const { transport, raw } = fakeTransport()
+    const client = new LspClient(transport, { now: () => 42 })
+    await client.initialize('/ws', 5_000)
+    expect(client.initializedSinceMs).toBe(42)
+    await client.initialize('/ws', 5_000)
+    expect(raw.request).toHaveBeenCalledTimes(1)
+    client.syncDocument('/ws/a.ts', 'typescript', 'first')
+    client.syncDocument('/ws/a.ts', 'typescript', 'second')
+    expect(raw.notify).toHaveBeenCalledWith(
+      'textDocument/didOpen',
+      expect.objectContaining({ textDocument: expect.objectContaining({ text: 'first' }) }),
+    )
+    expect(raw.notify).toHaveBeenCalledWith(
+      'textDocument/didChange',
+      expect.objectContaining({ contentChanges: [{ text: 'second' }] }),
+    )
+    client.notifySave('/ws/a.ts')
+    expect(raw.notify).toHaveBeenCalledWith(
+      'textDocument/didSave',
+      expect.objectContaining({ textDocument: expect.objectContaining({ uri: expect.any(String) }) }),
+    )
+  })
+
   it('shuts down gracefully when the transport is already closed or shutdown fails', async () => {
     const closed = fakeTransport()
     closed.raw.isClosed = true

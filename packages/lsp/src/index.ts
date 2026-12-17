@@ -7,10 +7,19 @@ export {
 } from './client.js'
 export {
   detectLanguageServer,
+  detectLanguageServerForGroup,
   languageForFile,
   type LanguageInfo,
   type LanguageServerSpec,
 } from './detect.js'
+export { symbolKindBonus } from './symbol-kinds.js'
+export {
+  detectLanguageServerForQuery,
+  isWorkspaceRelativePath,
+  languageForQueryPath,
+  resolveLspAnchorPath,
+  type LanguageGroupHint,
+} from './workspace-anchor.js'
 export { resolveDefinitionLocations, looksLikeImportOrReexportLine } from './definition-resolve.js'
 export { retryUntilNonEmpty, waitForDiagnosticPublish } from './readiness.js'
 export { formatLocationsWithSnippets, readFileLine } from './snippets.js'

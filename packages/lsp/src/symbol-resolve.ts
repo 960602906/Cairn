@@ -4,9 +4,14 @@
 import path from 'node:path'
 import type { LspClient } from './client.js'
 import type { LspSymbol } from './client.js'
-import { looksLikeImportOrReexportLine } from './definition-resolve.js'
+import { columnOfIdentifier, looksLikeImportOrReexportLine } from './import-lines.js'
+import {
+  resolvePositionFromImportLine,
+  resolvePositionFromSourceText,
+} from './source-symbol-scan.js'
 import { retryUntilNonEmpty } from './readiness.js'
 import { readFileLine } from './snippets.js'
+import { symbolKindBonus } from './symbol-kinds.js'
 
 function normalizeName(name: string): string {
   return name.trim()
@@ -16,41 +21,98 @@ function isNodeModulesPath(filePath: string): boolean {
   return filePath.split(path.sep).includes('node_modules')
 }
 
-function scoreSymbol(symbol: LspSymbol, wanted: string, filePath: string): number {
+function isStdlibPath(filePath: string): boolean {
+  const norm = filePath.replace(/\\/g, '/')
+  return (
+    norm.includes('/go/src/') ||
+    norm.includes('/lib/rustlib/') ||
+    norm.endsWith('/builtin/builtin.go')
+  )
+}
+
+async function lineContextBonus(
+  symbol: LspSymbol,
+  wanted: string,
+  contextFile: string,
+): Promise<number> {
+  const symFile = symbol.filePath ? path.resolve(symbol.filePath) : path.resolve(contextFile)
+  const lineText = (await readFileLine(symFile, symbol.line)) ?? ''
+  if (!lineText) return 0
+  if (looksLikeImportOrReexportLine(lineText)) return -90
   const name = normalizeName(wanted)
-  if (symbol.name !== name) {
-    if (symbol.name.toLowerCase() !== name.toLowerCase()) return -1
-    return 1
-  }
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  let bonus = 0
+  if (new RegExp(`\\bdef\\s+${escaped}\\b`).test(lineText)) bonus += 55
+  else if (new RegExp(`\\bfunc\\s+${escaped}\\b`).test(lineText)) bonus += 55
+  else if (new RegExp(`\\bfn\\s+${escaped}\\b`).test(lineText)) bonus += 55
+  else if (new RegExp(`\\bexport\\s+(?:async\\s+)?function\\s+${escaped}\\b`).test(lineText))
+    bonus += 50
+  else if (new RegExp(`\\bexport\\s+const\\s+${escaped}\\b`).test(lineText)) bonus += 45
+  else if (new RegExp(`\\b(struct|enum|type)\\s+${escaped}\\b`).test(lineText)) bonus += 35
+  else if (new RegExp(`\\bclass\\s+${escaped}\\b`).test(lineText)) bonus += 10
+  if (lineText.includes('alias') || lineText.includes('Protocol')) bonus -= 15
+  return bonus
+}
+
+async function rankSymbol(
+  symbol: LspSymbol,
+  wanted: string,
+  contextFile: string,
+  hasForeignDefinition: boolean,
+): Promise<number> {
+  const name = normalizeName(wanted)
+  if (symbol.name !== name && symbol.name.toLowerCase() !== name.toLowerCase()) return -1
   if (symbol.filePath && isNodeModulesPath(symbol.filePath)) return -1
-  const resolvedFile = path.resolve(filePath)
+
+  let score = symbol.name === name ? 40 : 20
+  if (symbol.filePath && isStdlibPath(symbol.filePath)) score -= 60
+
+  const resolvedFile = path.resolve(contextFile)
   const symFile = symbol.filePath ? path.resolve(symbol.filePath) : resolvedFile
-  let score = 10
-  if (symFile === resolvedFile) score += 20
-  if (symbol.containerName) score += 2
+  if (symFile === resolvedFile) {
+    score += hasForeignDefinition ? -25 : 8
+  } else {
+    score += hasForeignDefinition ? 35 : 18
+  }
+
+  score += symbolKindBonus(symbol.kind)
+  if (symbol.containerName) {
+    if (symbol.containerName.includes('private')) score -= 35
+    const depth = symbol.containerName.split('::').length
+    if (depth >= 3) score -= 25
+    else if (depth === 2) score -= 8
+  }
+  score += await lineContextBonus(symbol, wanted, contextFile)
   return score
 }
 
-async function pickUsableSymbol(
+function hasForeignDefinitionSymbol(
+  symbols: readonly LspSymbol[],
+  wanted: string,
+  contextFile: string,
+): boolean {
+  const name = normalizeName(wanted)
+  const resolvedFile = path.resolve(contextFile)
+  return symbols.some((symbol) => {
+    if (symbol.name !== name && symbol.name.toLowerCase() !== name.toLowerCase()) return false
+    const symFile = symbol.filePath ? path.resolve(symbol.filePath) : resolvedFile
+    return symFile !== resolvedFile
+  })
+}
+
+async function pickBestSymbol(
   symbols: readonly LspSymbol[],
   wanted: string,
   filePath: string,
 ): Promise<LspSymbol | undefined> {
-  const ranked = symbols
-    .map((symbol) => ({ symbol, score: scoreSymbol(symbol, wanted, filePath) }))
-    .filter((entry) => entry.score >= 0)
-    .sort(
-      (left, right) =>
-        right.score - left.score || right.symbol.line - left.symbol.line,
-    )
-
-  for (const { symbol } of ranked) {
-    const symFile = symbol.filePath ? path.resolve(symbol.filePath) : path.resolve(filePath)
-    const lineText = await readFileLine(symFile, symbol.line)
-    if (lineText && looksLikeImportOrReexportLine(lineText)) continue
-    return symbol
+  const foreign = hasForeignDefinitionSymbol(symbols, wanted, filePath)
+  const ranked: { symbol: LspSymbol; score: number }[] = []
+  for (const symbol of symbols) {
+    const score = await rankSymbol(symbol, wanted, filePath, foreign)
+    if (score >= 0) ranked.push({ symbol, score })
   }
-  return undefined
+  ranked.sort((left, right) => right.score - left.score || right.symbol.line - left.symbol.line)
+  return ranked[0]?.symbol
 }
 
 export async function resolvePositionBySymbolName(
@@ -58,26 +120,50 @@ export async function resolvePositionBySymbolName(
   filePath: string,
   symbolName: string,
   timeoutMs: number,
+  options?: { readonly indexWaitMs?: number },
 ): Promise<{ readonly line: number; readonly character: number } | undefined> {
   const wanted = normalizeName(symbolName)
   if (!wanted) return undefined
 
+  const indexWaitMs = options?.indexWaitMs ?? Math.min(4_000, timeoutMs)
+
   const docSymbols = await client.documentSymbols(filePath, timeoutMs)
-  const inDoc = await pickUsableSymbol(docSymbols, wanted, filePath)
-  if (inDoc) {
-    return { line: inDoc.line, character: inDoc.character }
-  }
+  const workspacePool: LspSymbol[] = [...docSymbols]
 
   const { values: workspaceSymbols } = await retryUntilNonEmpty(
     async () => {
       const syms = await client.workspaceSymbols(wanted, timeoutMs)
-      return syms.filter((s) => scoreSymbol(s, wanted, filePath) >= 0)
+      return syms.filter((s) => s.name === wanted || s.name.toLowerCase() === wanted.toLowerCase())
     },
-    { timeoutMs: Math.min(1_200, timeoutMs), intervalMs: 100 },
+    { timeoutMs: indexWaitMs, intervalMs: 200 },
   )
-  const inWorkspace = await pickUsableSymbol(workspaceSymbols, wanted, filePath)
-  if (inWorkspace) {
-    return { line: inWorkspace.line, character: inWorkspace.character }
+  workspacePool.push(...workspaceSymbols)
+
+  const followImportAt = async (
+    importerPath: string,
+    line: number,
+  ): Promise<
+    { readonly filePath: string; readonly line: number; readonly character: number } | undefined
+  > => {
+    const importer = path.resolve(importerPath)
+    const lineText = (await readFileLine(importer, line)) ?? ''
+    if (!lineText || !looksLikeImportOrReexportLine(lineText)) return undefined
+    return resolvePositionFromImportLine(importer, lineText, wanted)
+  }
+
+  const best = await pickBestSymbol(workspacePool, wanted, filePath)
+  if (best) {
+    const symFile = best.filePath ? path.resolve(best.filePath) : path.resolve(filePath)
+    const fromImport = await followImportAt(symFile, best.line)
+    if (fromImport) return fromImport
+    return { filePath: symFile, line: best.line, character: best.character }
+  }
+
+  const stub = await resolvePositionFromSourceText(filePath, wanted)
+  if (stub) {
+    const fromImport = await followImportAt(filePath, stub.line)
+    if (fromImport) return fromImport
+    return { filePath: path.resolve(filePath), ...stub }
   }
 
   return undefined
