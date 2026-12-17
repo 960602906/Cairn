@@ -11,6 +11,7 @@ import {
   type RpcEndpoint,
   type UpdateStatus,
 } from '@cairn/protocol'
+import type { McpCommands } from './mcp-service.js'
 import type { Handler, Requests } from './renderer-gateway-session-commands.js'
 
 /** 由改动服务实现的改动命令（M1-08b）。 */
@@ -89,6 +90,8 @@ export interface MemoryCommands {
   readonly create: Handler<'memory.create'>
   readonly pin: Handler<'memory.pin'>
   readonly remove: Handler<'memory.delete'>
+  readonly embeddingStatus?: Handler<'memory.embeddingStatus'>
+  readonly testEmbedding?: Handler<'memory.testEmbedding'>
 }
 
 /** 运行检查器（M4-04）。 */
@@ -230,6 +233,22 @@ export function registerAppHandlers(
     deps.onExitSafeMode?.()
     return {}
   })
+}
+
+export function registerMcpHandlers(
+  endpoint: Pick<RpcEndpoint<typeof MainForRenderer, typeof RendererForMain>, 'handle'>,
+  mcp: McpCommands,
+): void {
+  endpoint.handle('mcp.list', (params) => mcp.list(params))
+  endpoint.handle('mcp.get', (params) => mcp.get(params))
+  endpoint.handle('mcp.add', (params) => mcp.add(params))
+  endpoint.handle('mcp.update', (params) => mcp.update(params))
+  endpoint.handle('mcp.remove', (params) => mcp.remove(params))
+  endpoint.handle('mcp.reconnect', (params) => mcp.reconnect(params))
+  endpoint.handle('mcp.setEnabled', (params) => mcp.setEnabled(params))
+  endpoint.handle('mcp.tools', (params) => mcp.tools(params))
+  endpoint.handle('mcp.setTool', (params) => mcp.setTool(params))
+  endpoint.handle('mcp.logs', (params) => mcp.logs(params))
 }
 
 export type Timer = ReturnType<typeof setTimeout>

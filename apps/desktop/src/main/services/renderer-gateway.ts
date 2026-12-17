@@ -58,7 +58,7 @@ import type { Requests, SessionCommands } from './renderer-gateway-session-comma
 
 export type { SessionCommands } from './renderer-gateway-session-commands.js'
 
-import { registerGithubHandlers } from './renderer-gateway-commands.js'
+import { registerGithubHandlers, registerMcpHandlers } from './renderer-gateway-commands.js'
 import type {
   ActivityCommands,
   ApprovalCommands,
@@ -541,6 +541,14 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       endpoint.handle('memory.create', (params) => memories.create(params))
       endpoint.handle('memory.pin', (params) => memories.pin(params))
       endpoint.handle('memory.delete', (params) => memories.remove(params))
+      endpoint.handle('memory.embeddingStatus', (params) => {
+        if (!memories.embeddingStatus) throw new RpcError('run.unsupported')
+        return memories.embeddingStatus(params)
+      })
+      endpoint.handle('memory.testEmbedding', (params) => {
+        if (!memories.testEmbedding) throw new RpcError('run.unsupported')
+        return memories.testEmbedding(params)
+      })
       endpoint.handle('activity.list', (params) => activity.list(params))
       endpoint.handle('activity.resolve', (params) => activity.resolve(params))
       endpoint.handle('command.list', (params) => backgroundCommands.list(params))
@@ -587,17 +595,8 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       endpoint.handle('skill.setEnabled', (params) => skills.setEnabled(params))
       endpoint.handle('hub.skills', (params) => hub.skills(params))
       endpoint.handle('hub.mcp', (params) => hub.mcp(params))
-      endpoint.handle('mcp.list', (params) => mcp.list(params))
       registerGithubHandlers(endpoint, options.github)
-      endpoint.handle('mcp.get', (params) => mcp.get(params))
-      endpoint.handle('mcp.add', (params) => mcp.add(params))
-      endpoint.handle('mcp.update', (params) => mcp.update(params))
-      endpoint.handle('mcp.remove', (params) => mcp.remove(params))
-      endpoint.handle('mcp.reconnect', (params) => mcp.reconnect(params))
-      endpoint.handle('mcp.setEnabled', (params) => mcp.setEnabled(params))
-      endpoint.handle('mcp.tools', (params) => mcp.tools(params))
-      endpoint.handle('mcp.setTool', (params) => mcp.setTool(params))
-      endpoint.handle('mcp.logs', (params) => mcp.logs(params))
+      registerMcpHandlers(endpoint, mcp)
       endpoint.handle('agent.list', (params) => agents.list(params))
       endpoint.handle('agent.get', (params) => agents.get(params))
       endpoint.handle('agent.saveDraft', (params) => agents.saveDraft(params))
@@ -776,7 +775,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
     },
 
     close() {
-      for (const unsub of [
+      const unsubs = [
         unsubscribeEvents,
         unsubscribeApprovals,
         unsubscribeQuestions,
@@ -788,9 +787,8 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
         unsubscribeUpdate,
         unsubscribeSchedule,
         unsubscribeArtifacts,
-      ]) {
-        unsub()
-      }
+      ]
+      for (const unsub of unsubs) unsub()
       for (const connection of [...connections]) connection.close()
     },
   }

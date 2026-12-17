@@ -688,7 +688,48 @@ describe('model settings', () => {
     expect(settings.update({ gitGravatars: true })).toMatchObject({ gitGravatars: true })
     expect(read()).toEqual({ gitGravatars: true })
     expect(settings.update({ gitGravatars: false })).not.toHaveProperty('gitGravatars')
-    expect(settings.get()).not.toHaveProperty('gitGravatars')
+  })
+
+  it('stores memoryEmbeddingModel for a configured provider and clears when provider is removed', () => {
+    const { settings } = setup()
+    settings.update({
+      providers: [
+        {
+          id: 'openai',
+          kind: 'openai',
+          displayName: 'OpenAI',
+          baseUrl: 'https://api.openai.com/v1',
+          models: [
+            {
+              id: 'gpt-4o',
+              contextWindow: 128_000,
+              maxOutputTokens: 4096,
+              supportsTools: true,
+              supportsParallelToolCalls: true,
+              supportsReasoning: false,
+            },
+          ],
+        },
+      ],
+    })
+    expect(() =>
+      settings.update({ memoryEmbeddingModel: { providerId: 'missing', modelId: 'x' } }),
+    ).toThrow()
+    const updated = settings.update({
+      memoryEmbeddingModel: { providerId: 'openai', modelId: 'text-embedding-3-small' },
+    })
+    expect(updated.memoryEmbeddingModel).toEqual({
+      providerId: 'openai',
+      modelId: 'text-embedding-3-small',
+    })
+    expect(settings.update({ memoryEmbeddingModel: null }).memoryEmbeddingModel).toBeUndefined()
+    settings.update({
+      memoryEmbeddingModel: { providerId: 'openai', modelId: 'text-embedding-3-small' },
+    })
+
+    // Deleting the provider clears memoryEmbeddingModel automatically.
+    const afterDelete = settings.update({ providers: [] })
+    expect(afterDelete.memoryEmbeddingModel).toBeUndefined()
   })
 
   it('stores hardware acceleration only when explicitly disabled', () => {

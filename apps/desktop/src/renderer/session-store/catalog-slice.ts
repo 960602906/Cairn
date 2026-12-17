@@ -14,6 +14,8 @@ export type CatalogActionKeys =
   | 'draftGithubPr'
   | 'createGithubPr'
   | 'fetchGithubItem'
+  | 'getMemoryEmbeddingStatus'
+  | 'testMemoryEmbedding'
   | 'listSkills'
   | 'getSkill'
   | 'pickSkillSource'
@@ -152,6 +154,14 @@ export function createCatalogSlice({
 
     async fetchGithubItem(sessionId, ref) {
       return run(() => api.request('github.item.get', { sessionId, ref }))
+    },
+
+    async getMemoryEmbeddingStatus() {
+      return run(() => api.request('memory.embeddingStatus', {}))
+    },
+
+    async testMemoryEmbedding(model) {
+      return run(() => api.request('memory.testEmbedding', { model }))
     },
 
     listSkills: async (projectId) => {

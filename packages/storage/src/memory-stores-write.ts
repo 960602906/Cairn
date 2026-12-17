@@ -33,6 +33,7 @@ import type {
   UpdateScheduledTaskRunInput,
 } from './types.js'
 import type { MemoryDeps } from './memory-state.js'
+import { createMemoryVectorsStore } from './memory-vectors.js'
 import { StorageError, StorageErrorCode, type Storage } from './types.js'
 
 /** 组装一条记忆记录并填入 M10-01 的默认元数据。 */
@@ -453,8 +454,10 @@ export function createMemoriesStore(deps: MemoryDeps): Storage['memories'] {
       const record = s.memories.get(memoryId)
       if (!record) throw new StorageError(StorageErrorCode.NotFound, { memoryId })
       s.memories.delete(memoryId)
+      s.memoryVectors.delete(memoryId)
       return deps.copy(record)
     },
+    ...createMemoryVectorsStore(deps),
   }
 }
 

@@ -11,13 +11,14 @@
  * 不依赖 Electron。
  */
 import { randomUUID } from 'node:crypto'
-import { executeHybridRecall, type MemoryEmbeddingBridge } from './memory-embedding.js'
+import { runMemoryConsolidation } from './memory-consolidate.js'
 import {
-  isBackgroundExtractSource,
-  memoryRejectionKey,
-  shouldAutoConfirmExtract,
-} from './memory-extract.js'
-import { isNearDuplicate, relatedStaleMemoryIds } from '@cairn/core'
+  createMemoryIndexer,
+  executeHybridRecall,
+  type MemoryEmbeddingBridge,
+} from './memory-embedding.js'
+import { memoryRejectionKey, shouldAutoConfirmExtract } from './memory-extract.js'
+import { relatedStaleMemoryIds } from '@cairn/core'
 import {
   RpcError,
   type AgentDefinition,
@@ -160,7 +161,8 @@ export interface MemoryServiceOptions {
   readonly definition: (agent: RunAgentRef) => AgentDefinition | undefined
   /** 设置里是否打开“允许 Agent 自动记忆”；默认关闭。 */
   readonly autoWriteEnabled: () => boolean
-  readonly embedding?: MemoryEmbeddingBridge
+  readonly embedding?: MemoryEmbeddingBridge | (() => MemoryEmbeddingBridge | undefined)
+  readonly embeddingModelKey?: () => string | undefined
   readonly createId?: () => string
   readonly now?: () => number
 }
@@ -198,12 +200,25 @@ export interface MemoryService {
    * 空闲巩固（M10-04）：同范围同归属的近似重复条目合并到保留条目（`supersededBy`），
    * 长期未使用且 importance 低的条目逐步降权；钉选条目不衰减。
    */
+  /** 空闲巩固（M10-04）：合并近重复、给长期未用的低分条目降权。 */
   consolidate(params?: ConsolidateMemoryParams): ConsolidationResult
+  /** 为缺少当前嵌入模型向量的活跃记忆补齐本地向量（不阻塞主流程）。 */
+  backfillEmbeddings(limit?: number): Promise<number>
+  /** 查询当前模型下的本地向量索引进度。 */
+  embeddingStatus(): { readonly indexed: number; readonly total: number }
 }
 
 export function createMemoryService(options: MemoryServiceOptions): MemoryService {
   const createId = options.createId ?? randomUUID
   const now = options.now ?? Date.now
+  const resolveBridge = (): MemoryEmbeddingBridge | undefined =>
+    typeof options.embedding === 'function' ? options.embedding() : options.embedding
+
+  const { scheduleIndex, backfillEmbeddings, embeddingStatus } = createMemoryIndexer({
+    memories: options.storage.memories,
+    resolveBridge,
+    embeddingModelKey: options.embeddingModelKey,
+  })
 
   /** 按最新 Agent 定义取写入策略；未配置或 `never` 时拒绝（工具列表可能来自旧定义）。 */
   function writablePolicy(agent: RunAgentRef) {
@@ -348,7 +363,6 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
           scopes: policy.scopes.join(','),
         })
       }
-      const isBackgroundExtract = isBackgroundExtractSource(source)
       const auto = writeIsAuto(agent) || shouldAutoConfirmExtract(source, scope, correctsMemoryId)
       // 无人值守运行没有用户可确认提议：只有 auto 全开启时才能写（M10-02）。
       if (mode === 'unattended' && !auto) {
@@ -382,6 +396,7 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
       })
       if (auto) {
         options.storage.memories.confirm(memoryId)
+        scheduleIndex(memoryId, trimmed)
         if (correctsMemoryId !== undefined && kind === 'correct') {
           applyCorrectionSupersession({
             correctsMemoryId,
@@ -406,6 +421,7 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
             },
           },
         ])
+        scheduleIndex(memoryId, trimmed)
         return { memoryId, status: 'active' }
       }
       // propose 写入时更正仍要立即取代陈旧进度，否则下一轮仍会注入过时「下一步」。
@@ -430,7 +446,7 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
             scope,
             content: trimmed,
             sourceAgentId: agent.id,
-            ...(isBackgroundExtract ? { silent: true } : {}),
+            silent: true,
           },
         },
       ])
@@ -447,10 +463,16 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
     },
 
     update({ memoryId, content }) {
-      if (!options.storage.memories.get(memoryId)) {
+      const existing = options.storage.memories.get(memoryId)
+      if (!existing) {
         throw new RpcError(MemoryErrorCode.NotFound, { memoryId })
       }
-      return { entry: options.storage.memories.update(memoryId, content) }
+      options.storage.memories.deleteVector(memoryId)
+      const updated = options.storage.memories.update(memoryId, content)
+      if (updated.status === 'active' && updated.supersededBy === undefined) {
+        scheduleIndex(updated.memoryId, updated.content)
+      }
+      return { entry: updated }
     },
 
     remove({ memoryId, sessionId }) {
@@ -501,6 +523,7 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
         ...(importance === undefined ? {} : { importance }),
         source: 'user',
       })
+      scheduleIndex(entry.memoryId, entry.content)
       return { entry }
     },
 
@@ -540,6 +563,7 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
               scope: entry.scope,
               content: entry.content,
               sourceAgentId: agent.id,
+              silent: true,
             },
           },
         ])
@@ -613,6 +637,7 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
           },
         },
       ])
+      scheduleIndex(newId, content)
       return { memoryId: newId, supersededBy: memoryId, status: 'active' }
     },
 
@@ -623,7 +648,7 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
     async recallHybrid(params) {
       const fts = recallFts(params)
       return executeHybridRecall({
-        bridge: options.embedding,
+        bridge: resolveBridge(),
         ftsRecall: () => ({ entries: fts.entries }),
         allActive: () => options.storage.memories.listAll({ status: 'active' }),
         touchUsage: (ids) => options.storage.memories.touchUsage(ids, now()),
@@ -636,78 +661,21 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
     },
 
     consolidate(params = {}) {
-      const at = now()
-      const idleBefore = params.idleBeforeMs ?? 90 * 24 * 60 * 60 * 1000
-      const decayStep = params.decayStep ?? 0.1
-      const score = (entry: MemoryEntry): readonly number[] => [
-        Number(entry.pinned),
-        entry.importance,
-        entry.useCount,
-        entry.lastUsedAt ?? 0,
-        entry.updatedAt,
-      ]
-      const better = (left: MemoryEntry, right: MemoryEntry): number => {
-        const a = score(left)
-        const b = score(right)
-        for (let index = 0; index < a.length; index += 1) {
-          if (a[index] !== b[index]) return b[index]! - a[index]!
-        }
-        return 0
-      }
-
-      const groups = new Map<string, MemoryEntry[]>()
-      for (const entry of options.storage.memories.listAll({ status: 'active' })) {
-        const key = `${entry.scope}\u0000${entry.sessionId ?? ''}\u0000${entry.projectId ?? ''}`
-        groups.set(key, [...(groups.get(key) ?? []), entry])
-      }
-
-      let merged = 0
-      for (const group of groups.values()) {
-        const kept: MemoryEntry[] = []
-        for (const entry of [...group].sort(better)) {
-          const index = kept.findIndex((keeper) => isNearDuplicate(keeper.content, entry.content))
-          if (index === -1) {
-            kept.push(entry)
-            continue
-          }
-          let keeper = kept[index]!
-          options.storage.memories.supersede(entry.memoryId, keeper.memoryId)
-          if (entry.pinned && !keeper.pinned)
-            keeper = options.storage.memories.pin(keeper.memoryId, true)
-          if (entry.importance > keeper.importance) {
-            keeper = options.storage.memories.setImportance(keeper.memoryId, entry.importance)
-          }
-          kept[index] = keeper
-          merged += 1
-          const eventSession = keeper.sessionId ?? entry.sessionId ?? params.sessionId
-          if (eventSession !== undefined) {
-            options.events.publish([
-              {
-                v: 1,
-                sessionId: eventSession,
-                runId: params.sessionId ?? eventSession,
-                ts: at,
-                type: EventTypes.MEMORY_MERGED,
-                payload: { memoryId: entry.memoryId, mergedInto: keeper.memoryId },
-              },
-            ])
-          }
-        }
-      }
-
-      let decayed = 0
-      for (const entry of options.storage.memories.listAll({ status: 'active' })) {
-        if (entry.pinned || entry.importance <= 0.1) continue
-        const lastTouched = entry.lastUsedAt ?? entry.updatedAt
-        if (lastTouched >= at - idleBefore) continue
-        const next = Math.max(0.1, Math.round((entry.importance - decayStep) * 100) / 100)
-        if (next >= entry.importance) continue
-        options.storage.memories.setImportance(entry.memoryId, next)
-        decayed += 1
-      }
-
-      return { merged, decayed }
+      const result = runMemoryConsolidation({
+        memories: options.storage.memories,
+        events: options.events,
+        now: now(),
+        sessionId: params.sessionId,
+        idleBeforeMs: params.idleBeforeMs,
+        decayStep: params.decayStep,
+      })
+      void backfillEmbeddings(20)
+      return result
     },
+
+    backfillEmbeddings,
+
+    embeddingStatus,
 
     respond({ sessionId, memoryId, action }) {
       const entry = options.storage.memories.get(memoryId)
@@ -740,6 +708,7 @@ export function createMemoryService(options: MemoryServiceOptions): MemoryServic
           return {}
         }
         options.storage.memories.confirm(memoryId)
+        scheduleIndex(memoryId, entry.content)
         if (entry.proposalKind === 'correct' && entry.correctsMemoryId !== undefined) {
           const previous = options.storage.memories.get(entry.correctsMemoryId)
           if (previous && previous.supersededBy !== memoryId) {

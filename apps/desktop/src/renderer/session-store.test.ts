@@ -2777,6 +2777,8 @@ describe('memory management (M7-04)', () => {
       'memory.create': () => ({ entry: { ...entry, memoryId: 'm2', content: '新约定' } }),
       'memory.pin': () => ({ entry: { ...entry, pinned: true } }),
       'memory.delete': () => ({}),
+      'memory.embeddingStatus': () => ({ configured: true, indexed: 1, total: 2 }),
+      'memory.testEmbedding': () => ({ ok: true, dims: 3 }),
     })
     const store = createSessionStore(api)
     expect(await store.getState().listMemories()).toEqual([entry])
@@ -2792,10 +2794,40 @@ describe('memory management (M7-04)', () => {
       memoryId: 'm2',
     })
     expect(calls).toContainEqual(['memory.create', { scope: 'global', content: '新约定' }])
+    expect(
+      await store.getState().createMemory({
+        scope: 'project',
+        content: '项目约定',
+        sessionId: 's1',
+        projectId: 'p1',
+        importance: 0.8,
+      }),
+    ).toMatchObject({ memoryId: 'm2' })
+    expect(calls).toContainEqual([
+      'memory.create',
+      {
+        scope: 'project',
+        content: '项目约定',
+        sessionId: 's1',
+        projectId: 'p1',
+        importance: 0.8,
+      },
+    ])
     expect(await store.getState().pinMemory('m1', true)).toBe(true)
     expect(calls).toContainEqual(['memory.pin', { memoryId: 'm1', pinned: true }])
     expect(await store.getState().deleteMemory('m1', 's1')).toBe(true)
     expect(calls).toContainEqual(['memory.delete', { memoryId: 'm1', sessionId: 's1' }])
+    expect(await store.getState().getMemoryEmbeddingStatus()).toEqual({
+      configured: true,
+      indexed: 1,
+      total: 2,
+    })
+    expect(
+      await store.getState().testMemoryEmbedding({
+        providerId: 'openai',
+        modelId: 'text-embedding-3-small',
+      }),
+    ).toEqual({ ok: true, dims: 3 })
   })
 
   it('reports failures without throwing', async () => {

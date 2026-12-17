@@ -4,7 +4,16 @@
  * - 与 SQLite FTS5 结果通过 RRF（Reciprocal Rank Fusion）融合排序；
  * - 未配置嵌入器或嵌入请求失败时静默退回 FTS5，不阻塞主流程。
  */
-import type { MemoryEntry, MemoryScope } from '@cairn/protocol'
+import type {
+  MemoryEntry,
+  MemoryScope,
+  ModelRef,
+  ProviderConfig,
+  ProviderKind,
+} from '@cairn/protocol'
+import type { Storage } from '@cairn/storage'
+import type { MemoryService } from './memory-service.js'
+import type { MemoryCommands } from './renderer-gateway-commands.js'
 
 export interface MemoryVectorRecord {
   readonly memoryId: string
@@ -27,6 +36,29 @@ export interface MemoryEmbeddingBridge {
   readonly minSimilarity?: number
 }
 
+export function createSqliteVectorStore(
+  memories: Pick<Storage['memories'], 'getVector' | 'upsertVector' | 'deleteVector'>,
+  modelKey: string,
+): MemoryVectorStore {
+  return {
+    get(memoryId) {
+      const record = memories.getVector(memoryId)
+      if (!record || record.model !== modelKey) return undefined
+      return { memoryId: record.memoryId, vector: record.vector }
+    },
+    set(record) {
+      memories.upsertVector({
+        memoryId: record.memoryId,
+        model: modelKey,
+        dims: record.vector.length,
+        vector: record.vector,
+      })
+    },
+    delete(memoryId) {
+      memories.deleteVector(memoryId)
+    },
+  }
+}
 export function createInMemoryVectorStore(): MemoryVectorStore {
   const map = new Map<string, MemoryVectorRecord>()
   return {
@@ -38,6 +70,62 @@ export function createInMemoryVectorStore(): MemoryVectorStore {
       map.delete(id)
     },
   }
+}
+
+export function createGeminiEmbedder(options: {
+  readonly baseUrl: string
+  readonly apiKey: EmbeddingApiKey
+  readonly model: string
+  readonly timeoutMs?: number
+  readonly fetchFn?: typeof fetch
+}): TextEmbedder {
+  const fetchFn = options.fetchFn ?? fetch
+  const modelName = options.model.replace(/^models\//, '')
+  const endpoint = `${options.baseUrl.replace(/\/+$/, '')}/models/${encodeURIComponent(modelName)}:embedContent`
+  const timeoutMs = options.timeoutMs ?? 8_000
+
+  return {
+    async embed(text: string): Promise<readonly number[] | undefined> {
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), timeoutMs)
+      try {
+        const key = await resolveApiKey(options.apiKey)
+        const res = await fetchFn(endpoint, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-goog-api-key': key,
+          },
+          body: JSON.stringify({ content: { parts: [{ text }] } }),
+          signal: controller.signal,
+        })
+        if (!res.ok) return undefined
+        const json = (await res.json()) as { embedding?: { values?: unknown } }
+        const vec = json.embedding?.values
+        if (!Array.isArray(vec) || vec.length === 0 || vec.some((v) => typeof v !== 'number')) {
+          return undefined
+        }
+        return vec as number[]
+      } catch {
+        return undefined
+      } finally {
+        clearTimeout(timer)
+      }
+    },
+  }
+}
+
+export function createEmbedderForProvider(options: {
+  readonly kind: ProviderKind
+  readonly baseUrl: string
+  readonly apiKey: EmbeddingApiKey
+  readonly model: string
+  readonly timeoutMs?: number
+  readonly fetchFn?: typeof fetch
+}): TextEmbedder | undefined {
+  if (options.kind === 'openai') return createOpenAICompatibleEmbedder(options)
+  if (options.kind === 'gemini') return createGeminiEmbedder(options)
+  return undefined
 }
 
 export function cosineSimilarity(a: readonly number[], b: readonly number[]): number {
@@ -103,9 +191,16 @@ export function fuseMemoryRankings(
     .map((item) => item.entry)
 }
 
+export type EmbeddingApiKey = string | (() => Promise<string | undefined>)
+
+async function resolveApiKey(apiKey: EmbeddingApiKey): Promise<string> {
+  if (typeof apiKey === 'string') return apiKey
+  return (await apiKey()) ?? ''
+}
+
 export function createOpenAICompatibleEmbedder(options: {
   readonly baseUrl: string
-  readonly apiKey: string
+  readonly apiKey: EmbeddingApiKey
   readonly model: string
   readonly timeoutMs?: number
   readonly fetchFn?: typeof fetch
@@ -119,11 +214,12 @@ export function createOpenAICompatibleEmbedder(options: {
       const controller = new AbortController()
       const timer = setTimeout(() => controller.abort(), timeoutMs)
       try {
+        const key = await resolveApiKey(options.apiKey)
         const res = await fetchFn(endpoint, {
           method: 'POST',
           headers: {
             'content-type': 'application/json',
-            authorization: `Bearer ${options.apiKey}`,
+            authorization: `Bearer ${key}`,
           },
           body: JSON.stringify({ model: options.model, input: text }),
           signal: controller.signal,
@@ -222,4 +318,137 @@ export async function executeHybridRecall(deps: {
   })
   deps.touchUsage(entries.map((e) => e.memoryId))
   return { entries }
+}
+
+/** 异步向量索引器：负责单条增量索引、批量补齐与状态统计。 */
+export function createMemoryIndexer(deps: {
+  readonly memories: Pick<
+    Storage['memories'],
+    'get' | 'listAll' | 'countVectors' | 'listUnindexedMemoryIds'
+  >
+  readonly resolveBridge: () => MemoryEmbeddingBridge | undefined
+  readonly embeddingModelKey?: (() => string | undefined) | undefined
+}) {
+  const scheduleIndex = (memoryId: string, content: string): void => {
+    const bridge = deps.resolveBridge()
+    if (!bridge) return
+    void bridge.embedder
+      .embed(content)
+      .then((vec) => {
+        if (!vec || vec.length === 0) return
+        const current = deps.memories.get(memoryId)
+        if (!current || current.status !== 'active' || current.supersededBy !== undefined) return
+        bridge.store.set({ memoryId, vector: vec })
+      })
+      .catch(() => {})
+  }
+
+  const backfillEmbeddings = async (limit = 20): Promise<number> => {
+    const bridge = deps.resolveBridge()
+    const modelKey = deps.embeddingModelKey?.()
+    if (!bridge || !modelKey) return 0
+    const ids = deps.memories.listUnindexedMemoryIds(modelKey, limit)
+    let count = 0
+    for (const memoryId of ids) {
+      const entry = deps.memories.get(memoryId)
+      if (!entry || entry.status !== 'active' || entry.supersededBy !== undefined) continue
+      const vec = await bridge.embedder.embed(entry.content).catch(() => undefined)
+      if (!vec || vec.length === 0) continue
+      bridge.store.set({ memoryId, vector: vec })
+      count += 1
+    }
+    return count
+  }
+
+  const embeddingStatus = (): { readonly indexed: number; readonly total: number } => {
+    const modelKey = deps.embeddingModelKey?.()
+    if (!modelKey) {
+      const total = deps.memories.listAll({ status: 'active' }).length
+      return { indexed: 0, total }
+    }
+    return deps.memories.countVectors(modelKey)
+  }
+
+  return { scheduleIndex, backfillEmbeddings, embeddingStatus }
+}
+
+/** 启动期装配嵌入桥接与连接测试（供 startup.ts 使用）。 */
+export function createMemoryEmbeddingRuntime(deps: {
+  readonly getModel: () => ModelRef | undefined
+  readonly getProviders: () => readonly ProviderConfig[]
+  readonly resolveApiKey: (providerId: string) => Promise<string | undefined>
+  readonly memories: Pick<Storage['memories'], 'getVector' | 'upsertVector' | 'deleteVector'>
+}) {
+  const embeddingModelKey = (): string | undefined => {
+    const ref = deps.getModel()
+    return ref ? `${ref.providerId}:${ref.modelId}` : undefined
+  }
+
+  const resolveBridge = (): MemoryEmbeddingBridge | undefined => {
+    const ref = deps.getModel()
+    if (!ref) return undefined
+    const provider = deps.getProviders().find((item) => item.id === ref.providerId)
+    if (!provider) return undefined
+    const embedder = createEmbedderForProvider({
+      kind: provider.kind,
+      baseUrl: provider.baseUrl,
+      apiKey: () => deps.resolveApiKey(provider.id),
+      model: ref.modelId,
+    })
+    if (!embedder) return undefined
+    return {
+      embedder,
+      store: createSqliteVectorStore(deps.memories, `${ref.providerId}:${ref.modelId}`),
+    }
+  }
+
+  const testEmbedding = async (
+    model: ModelRef,
+  ): Promise<{ readonly ok: boolean; readonly dims?: number; readonly error?: string }> => {
+    const provider = deps.getProviders().find((item) => item.id === model.providerId)
+    if (!provider) return { ok: false, error: 'Provider not found' }
+    const apiKey = (await deps.resolveApiKey(provider.id)) ?? ''
+    const embedder = createEmbedderForProvider({
+      kind: provider.kind,
+      baseUrl: provider.baseUrl,
+      apiKey,
+      model: model.modelId,
+    })
+    if (!embedder) return { ok: false, error: 'Provider does not support embeddings' }
+    const vec = await embedder.embed('cairn memory embedding test')
+    if (!vec || vec.length === 0) {
+      return { ok: false, error: 'Embedding request failed or returned empty vector' }
+    }
+    return { ok: true, dims: vec.length }
+  }
+
+  return { embeddingModelKey, resolveBridge, testEmbedding }
+}
+
+/** 构造渲染进程网关使用的记忆命令映射。 */
+export function createGatewayMemoryCommands(deps: {
+  readonly memories: MemoryService
+  readonly getModel: () => ModelRef | undefined
+  readonly resolveBridge: () => MemoryEmbeddingBridge | undefined
+  readonly testEmbedding: (
+    model: ModelRef,
+  ) => Promise<{ readonly ok: boolean; readonly dims?: number; readonly error?: string }>
+}): MemoryCommands {
+  return {
+    respond: (params) => deps.memories.respond(params),
+    list: (params) => deps.memories.list(params),
+    update: (params) => deps.memories.update(params),
+    create: (params) => deps.memories.create(params),
+    pin: (params) => deps.memories.pin(params),
+    remove: (params) => deps.memories.remove(params),
+    embeddingStatus: () => {
+      const model = deps.getModel()
+      return {
+        configured: Boolean(model && deps.resolveBridge()),
+        ...(model ? { model } : {}),
+        ...deps.memories.embeddingStatus(),
+      }
+    },
+    testEmbedding: ({ model }) => deps.testEmbedding(model),
+  }
 }

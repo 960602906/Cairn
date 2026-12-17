@@ -20,6 +20,7 @@ import { createPermissionRulesStore } from './repositories/permission-rules.js'
 import { createProjectsStore } from './repositories/projects.js'
 import { createRunSnapshotsStore } from './repositories/run-snapshots.js'
 import { createSessionsStore } from './repositories/sessions.js'
+import { createSessionListHeadsStore } from './repositories/session-list-heads.js'
 import { createSessionViewSnapshotsStore } from './repositories/session-view-snapshots.js'
 import { createSettingsStores } from './repositories/settings.js'
 
@@ -66,9 +67,10 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
   const settings = createSettingsStores(context)
   const agentStores = createAgentsStores(context)
   const changeStores = createChangesStores(context)
-  const eventStore = createEventsStore(context)
+  const sessionListHeadsStore = createSessionListHeadsStore(context)
+  const eventStore = createEventsStore(context, sessionListHeadsStore.hooks)
   eventStore.backfillSearch()
-  const sessionStore = createSessionsStore(context)
+  const sessionStore = createSessionsStore(context, sessionListHeadsStore.hooks)
   const operationStores = createOperationsStores(context)
   const projectStore = createProjectsStore(context)
   const permissionRuleStore = createPermissionRulesStore(context)
@@ -86,6 +88,8 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
     providers: settings.providers,
 
     events: eventStore.events,
+
+    sessionListHeads: sessionListHeadsStore.sessionListHeads,
 
     changes: changeStores.changes,
 

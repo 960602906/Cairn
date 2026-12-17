@@ -73,6 +73,8 @@ describe('openSqliteStorage', () => {
         '0036_session-view-snapshots',
         '0037_memory-proposals',
         '0038_scheduled-task-worktree',
+        '0039_session-list-heads',
+        '0040_memory-vectors',
       ],
     })
     storage.close()
@@ -104,6 +106,7 @@ describe('openSqliteStorage', () => {
       'memory_search_fts_data',
       'memory_search_fts_docsize',
       'memory_search_fts_idx',
+      'memory_vectors',
       'permission_rules',
       'projects',
       'provider_configs',
@@ -112,6 +115,7 @@ describe('openSqliteStorage', () => {
       'scheduled_tasks',
       'schema_meta',
       'schema_migrations',
+      'session_list_heads',
       'session_search_fts',
       'session_search_fts_config',
       'session_search_fts_data',
@@ -375,6 +379,8 @@ describe('openSqliteStorage', () => {
       '0036_session-view-snapshots',
       '0037_memory-proposals',
       '0038_scheduled-task-worktree',
+      '0039_session-list-heads',
+      '0040_memory-vectors',
     ])
     expect(storage.projects.get('p1')?.enableProjectSkills).toBe(true)
     storage.close()

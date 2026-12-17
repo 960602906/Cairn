@@ -30,6 +30,7 @@ export function createEventsStore(deps: MemoryDeps): Storage['events'] {
     append(events) {
       deps.transaction(() => {
         const s = deps.live()
+        const touched = new Set<string>()
         for (const event of events) {
           if (isLiveEventType(event.type)) {
             throw new StorageError(StorageErrorCode.InvalidEvent, {
@@ -51,6 +52,15 @@ export function createEventsStore(deps: MemoryDeps): Storage['events'] {
           }
           list.push(deps.copy(event))
           s.events.set(event.sessionId, list)
+          touched.add(event.sessionId)
+        }
+        // M12-07：任意持久化事件都可能改变列表头；统一标脏，列表读取时再重建。
+        for (const sessionId of touched) {
+          const existing = s.sessionListHeads.get(sessionId)
+          s.sessionListHeads.set(sessionId, {
+            ...(existing ?? { sessionId, crash: false }),
+            dirty: true,
+          })
         }
       })
     },

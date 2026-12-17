@@ -338,6 +338,14 @@ export interface SearchMemoryOptions {
  * 被取代（`supersededBy` 有值）的条目不进入 `list` / `listAll`，也不会被注入。
  * 删除是硬删除；调用方负责写 `memory.deleted` 事件（M7-03）。
  */
+export interface MemoryVectorRecord {
+  readonly memoryId: string
+  readonly model: string
+  readonly dims: number
+  readonly vector: readonly number[]
+  readonly updatedAt: number
+}
+
 export interface MemoryStore {
   /**
    * 写入一条 `proposed` 条目。范围与归属不符、或内容为空时报 `storage.invalid_record`；
@@ -393,6 +401,12 @@ export interface MemoryStore {
   /** 用户拒绝提议后记录正文指纹，避免自动提取再次提议相同内容。 */
   recordRejection(key: MemoryRejectionKey, at: number): void
   isRejected(key: MemoryRejectionKey): boolean
+  /** 本地记忆嵌入向量存储（ADR-0062 §3）。 */
+  getVector(memoryId: string): MemoryVectorRecord | undefined
+  upsertVector(record: Omit<MemoryVectorRecord, 'updatedAt'>): MemoryVectorRecord
+  deleteVector(memoryId: string): void
+  countVectors(model: string): { readonly indexed: number; readonly total: number }
+  listUnindexedMemoryIds(model: string, limit?: number): readonly string[]
 }
 
 // ---------- 事件 ----------
@@ -712,11 +726,39 @@ export interface BackgroundCommandStore {
   output(commandId: string): BackgroundCommandOutput | undefined
 }
 
+// ---------- 会话列表头投影 ----------
+
+/** 列表头投影的干净状态（不含脏标记）。 */
+export interface SessionListHeadState {
+  readonly sessionId: string
+  readonly crash: boolean
+  readonly team?: SessionTeamBinding
+  readonly rootState?: RunState
+}
+
+/** 列表头投影记录；`dirty` 为 true 时字段可能过期，调用方必须用事件重建。 */
+export interface SessionListHeadRecord extends SessionListHeadState {
+  readonly dirty: boolean
+}
+
+/**
+ * 会话列表头投影（M12-07）：`events.append` 标脏，`session.list` 读投影；
+ * 脏或缺失的会话由调用方用事件重建后 `writeClean` 写回。投影只是缓存，可随时删除重建。
+ */
+export interface SessionListHeadStore {
+  /** 返回每个请求的会话一条记录；缺失的行按 `dirty: true` 返回。 */
+  read(sessionIds: readonly string[]): SessionListHeadRecord[]
+  /** 写回重建后的干净状态（`dirty = 0`）。 */
+  writeClean(heads: readonly SessionListHeadState[]): void
+}
+
 export interface Storage {
   readonly projects: ProjectStore
   readonly sessions: SessionStore
   readonly providers: ProviderStore
   readonly events: EventStore
+  /** 会话列表头投影（M12-07）。 */
+  readonly sessionListHeads: SessionListHeadStore
   readonly changes: FileChangeStore
   readonly permissionRules: PermissionRuleStore
   readonly memories: MemoryStore

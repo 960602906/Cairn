@@ -484,8 +484,8 @@ function OpenGoal({
   )
 }
 
-export function GoalPanel({ sessionId, view, status }: SessionPanelContext) {
-  const { t } = useTranslation('session')
+/** 目标区块内容：无进行中与历史目标时返回 `null`，供统一进度面板按需拼装。 */
+export function GoalSection({ sessionId, view, status }: SessionPanelContext) {
   const goal = view === undefined ? undefined : openGoal(view)
   const history =
     view === undefined
@@ -497,7 +497,7 @@ export function GoalPanel({ sessionId, view, status }: SessionPanelContext) {
   history.reverse()
   if (goal !== undefined) {
     return (
-      <ProgressPanel label={t('sidePanel.goal')}>
+      <>
         <OpenGoal
           sessionId={sessionId}
           status={status}
@@ -505,26 +505,33 @@ export function GoalPanel({ sessionId, view, status }: SessionPanelContext) {
           usage={view === undefined ? NO_USAGE : goalUsage(view, goal)}
         />
         {history.length > 0 && <GoalHistory goals={history} view={view} />}
-      </ProgressPanel>
+      </>
     )
   }
-  if (history.length === 0) {
+  if (history.length === 0) return null
+  // history.length > 0：第一条是最近结束的目标，其余进历史列表。
+  const latestEnded = history[0] as GoalView
+  const olderHistory = history.slice(1)
+  return (
+    <>
+      <EndedGoalSummary
+        goal={latestEnded}
+        usage={view === undefined ? NO_USAGE : goalUsage(view, latestEnded)}
+      />
+      {olderHistory.length > 0 && <GoalHistory goals={olderHistory} view={view} />}
+    </>
+  )
+}
+
+export function GoalPanel(context: SessionPanelContext) {
+  const { t } = useTranslation('session')
+  const body = GoalSection(context)
+  if (body === null) {
     return (
       <PanelEmpty icon={<Target />} hint={t('goal.panel.newHint')}>
         {t('goal.panel.empty')}
       </PanelEmpty>
     )
   }
-  // history.length > 0：第一条是最近结束的目标，其余进历史列表。
-  const latestEnded = history[0] as GoalView
-  const olderHistory = history.slice(1)
-  return (
-    <ProgressPanel label={t('sidePanel.goal')}>
-      <EndedGoalSummary
-        goal={latestEnded}
-        usage={view === undefined ? NO_USAGE : goalUsage(view, latestEnded)}
-      />
-      {olderHistory.length > 0 && <GoalHistory goals={olderHistory} view={view} />}
-    </ProgressPanel>
-  )
+  return <ProgressPanel label={t('sidePanel.goal')}>{body}</ProgressPanel>
 }

@@ -16,12 +16,14 @@ import type {
   McpServerRecord,
   McpToolPref,
   MemoryEntryRecord,
+  MemoryVectorRecord,
   PermissionRuleRecord,
   ProjectRecord,
   RunSnapshotRecord,
   ScheduledTaskRecord,
   ScheduledTaskRunRecord,
   SessionRecord,
+  SessionListHeadRecord,
   SessionViewSnapshotRecord,
   SkillPref,
   StorageOptions,
@@ -30,6 +32,8 @@ import type {
 export interface MemoryState {
   projects: Map<string, ProjectRecord>
   sessions: Map<string, SessionRecord>
+  /** 会话列表头投影（M12-07）；与 `sessions` 同生命周期。 */
+  sessionListHeads: Map<string, SessionListHeadRecord>
   providers: ProviderConfig[]
   events: Map<string, PersistedEvent[]>
   /** 按记录顺序（Map 保持插入顺序）。 */
@@ -40,6 +44,8 @@ export interface MemoryState {
   memories: Map<string, MemoryEntryRecord>
   /** 用户拒绝过的提议正文指纹。 */
   memoryRejections: Set<string>
+  /** 本地记忆嵌入向量缓存。 */
+  memoryVectors: Map<string, MemoryVectorRecord>
   /** 键为 scope、source、name。 */
   skillPrefs: Map<string, SkillPref>
   mcpServers: Map<string, McpServerRecord>
@@ -69,12 +75,14 @@ export function cloneMemoryState(state: MemoryState): MemoryState {
   return {
     projects: new Map(state.projects),
     sessions: new Map(state.sessions),
+    sessionListHeads: new Map(state.sessionListHeads),
     providers: state.providers,
     events: new Map([...state.events].map(([id, list]) => [id, [...list]])),
     changes: new Map(state.changes),
     rules: new Map(state.rules),
     memories: new Map(state.memories),
     memoryRejections: new Set(state.memoryRejections),
+    memoryVectors: new Map(state.memoryVectors),
     skillPrefs: new Map(state.skillPrefs),
     mcpServers: new Map(state.mcpServers),
     mcpToolPrefs: new Map(state.mcpToolPrefs),
