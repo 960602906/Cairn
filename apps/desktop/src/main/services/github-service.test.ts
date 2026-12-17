@@ -82,6 +82,12 @@ describe('parseGithubItemRef', () => {
     })
     expect(parseGithubItemRef('not-a-ref')).toBeUndefined()
     expect(parseGithubItemRef('#0')).toBeUndefined()
+    expect(parseGithubItemRef('https://github.com/org/repo/issues/0')).toBeUndefined()
+    expect(parseGithubItemRef('https://corp.internal/org/repo/pull/7', 'corp.internal')).toEqual({
+      kind: 'pr',
+      repo: 'org/repo',
+      number: 7,
+    })
     expect(parseGithubItemRef('https://gitee.com/org/repo/issues/12')).toBeUndefined()
     expect(parseGithubItemRef('https://git.company.com/org/repo/pull/5')).toBeUndefined()
     expect(parseGithubItemRef('https://github.company.com/org/repo/issues/9')).toEqual({
@@ -526,5 +532,72 @@ describe('createGithubService', () => {
       throw new Error('unexpected')
     })
     expect(await svc.prCurrent({ sessionId: 's1' })).toEqual({ commitsAhead: 3 })
+
+    // Covers check status variants, non-array comments, ENOENT in runGh, and prDraft edge cases
+    exec.mockImplementation(async (file, args) => {
+      if (file === 'git' && args[0] === 'symbolic-ref')
+        return { stdout: 'refs/remotes/origin/main\n', stderr: '' }
+      if (file === 'git' && args[0] === 'rev-list') return { stdout: 'bad\n', stderr: '' }
+      if (file === 'git' && args[0] === 'rev-parse') return { stdout: 'feat/empty\n', stderr: '' }
+      if (file === 'git' && args[0] === 'log') return { stdout: '\n', stderr: '' }
+      if (file === 'git' && args[0] === 'diff') return { stdout: '\n', stderr: '' }
+      if (file === 'gh' && args[0] === 'pr' && args[1] === 'view') {
+        return {
+          stdout: JSON.stringify({
+            number: 12,
+            title: 'More checks',
+            state: 'CLOSED',
+            isDraft: false,
+            url: 'https://github.com/acme/cairn/pull/12',
+            baseRefName: 'main',
+            headRefName: 'feat/x',
+            statusCheckRollup: [
+              { name: 'err', conclusion: 'ERROR' },
+              { name: 'to', conclusion: 'TIMED_OUT' },
+              { name: 'neu', conclusion: 'NEUTRAL' },
+              { name: 'can', conclusion: 'CANCELLED' },
+            ],
+            comments: null,
+          }),
+          stderr: '',
+        }
+      }
+      if (file === 'gh' && args[0] === 'issue' && args[1] === 'view') {
+        const err = new Error('enoent') as Error & { code?: string }
+        err.code = 'ENOENT'
+        throw err
+      }
+      throw new Error('unexpected')
+    })
+    const more = await svc.prCurrent({ sessionId: 's1' })
+    expect(more.commitsAhead).toBe(0)
+    expect(more.pr?.checks.map((c) => c.status)).toEqual(['fail', 'fail', 'skipped', 'skipped'])
+    expect(more.pr?.comments).toEqual([])
+    await expect(svc.getItem({ sessionId: 's1', ref: '#1' })).rejects.toMatchObject({
+      code: GithubErrorCode.GhUnavailable,
+    })
+
+    // prDraft with empty commits/diff falls back to branch name, and invalid JSON from AI falls back
+    const emptyDraft = await svc.prDraft({ sessionId: 's1' })
+    expect(emptyDraft).toMatchObject({ title: 'feat/empty', body: '', generatedBy: 'fallback' })
+
+    exec.mockImplementation(async (file, args) => {
+      if (file === 'git' && args[0] === 'rev-parse') return { stdout: 'abc\n', stderr: '' }
+      if (file === 'git' && args[0] === 'log') return { stdout: 'fix: bug\n', stderr: '' }
+      if (file === 'git' && args[0] === 'diff') return { stdout: '1 file\n', stderr: '' }
+      throw new Error('unexpected')
+    })
+    const svcBadAi = createGithubService({
+      storage,
+      settings: makeSettings(true),
+      credentials: { resolve: async () => ({ apiKey: 'sk' }) },
+      exec,
+      complete: async () => ({
+        ok: true,
+        text: '{bad json}',
+        usage: { inputTokens: 1, outputTokens: 1 },
+      }),
+    })
+    expect((await svcBadAi.prDraft({ sessionId: 's1' })).generatedBy).toBe('fallback')
   })
 })

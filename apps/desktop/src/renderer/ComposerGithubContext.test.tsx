@@ -162,5 +162,50 @@ describe('ComposerGithubContext', () => {
     // Remove chip
     await userEvent.click(screen.getByRole('button', { name: /移除/ }))
     expect(screen.queryByText(/^Issue https:/)).toBeNull()
+
+    // Empty chips renders nothing & disabled attach returns undefined
+    const fetchNone = vi.fn(async () => undefined)
+    const disabledState = {
+      fetchGithubItem: fetchNone,
+      getGithubStatus: async () => ({
+        available: false,
+        authenticated: false,
+        reason: 'not_github_repo',
+      }),
+    } as unknown as ReturnType<SessionStore['getState']>
+    const storeDisabled = {
+      getState: () => disabledState,
+      subscribe: () => () => {},
+    } as unknown as SessionStore
+
+    function DisabledHarness() {
+      const ctx = useComposerGithubContext('s1', { projectPath: '/repo' })
+      return (
+        <div>
+          <GithubContextChips items={ctx.githubContexts} onRemove={ctx.removeGithubContext} />
+          <button type="button" onClick={() => void ctx.attachGithubRef('#1')}>
+            try-attach
+          </button>
+          <button
+            type="button"
+            onClick={() => ctx.pasteGithubUrls('https://github.com/acme/cairn/issues/1')}
+          >
+            try-paste
+          </button>
+        </div>
+      )
+    }
+
+    cleanup()
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreContext.Provider value={storeDisabled}>
+          <DisabledHarness />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'try-attach' }))
+    await userEvent.click(screen.getByRole('button', { name: 'try-paste' }))
+    expect(fetchNone).not.toHaveBeenCalled()
   })
 })

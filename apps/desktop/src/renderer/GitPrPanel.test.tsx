@@ -167,10 +167,61 @@ describe('GitPrPanel', () => {
 
     expect(await screen.findByText(/暂无相对/)).toBeTruthy()
     const titleInput = screen.getByLabelText('PR 标题')
+    const bodyInput = screen.getByLabelText('PR 说明')
     fireEvent.change(titleInput, { target: { value: 'feat: test error' } })
+    fireEvent.change(bodyInput, { target: { value: 'updated body' } })
     const checkboxes = screen.getAllByRole('checkbox')
     fireEvent.click(checkboxes[0]!)
     fireEvent.click(checkboxes[1]!)
+    fireEvent.click(screen.getByRole('button', { name: '确认推送并创建 PR' }))
+    expect(await screen.findByRole('alert')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '刷新' }))
+  })
+
+  it('renders empty checks/comments on CLOSED PR and handles undefined create result', async () => {
+    renderWithStore({
+      getGithubStatus: vi.fn(async () => ({
+        available: true,
+        authenticated: true,
+        remoteKind: 'github' as const,
+        host: 'github.com',
+        repo: 'acme/cairn',
+        branch: 'feat/x',
+        defaultBranch: 'main',
+      })),
+      getCurrentGithubPr: vi.fn(async () => ({
+        commitsAhead: 0,
+        pr: {
+          number: 9,
+          title: 'Closed PR',
+          state: 'CLOSED' as const,
+          isDraft: true,
+          url: 'https://github.com/acme/cairn/pull/9',
+          baseRef: 'main',
+          headRef: 'feat/x',
+          body: '',
+          checks: [],
+          comments: [],
+          commentsCount: 0,
+        },
+      })),
+    })
+    expect(await screen.findByText('暂无 CI 检查项。')).toBeTruthy()
+    expect(screen.getByText('暂无评论。')).toBeTruthy()
+    expect(screen.getByText('Draft')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '刷新' }))
+    cleanup()
+
+    renderWithStore({
+      getGithubStatus: vi.fn(async () => ({
+        available: true,
+        authenticated: true,
+        remoteKind: 'github' as const,
+      })),
+      getCurrentGithubPr: vi.fn(async () => ({ commitsAhead: 0 })),
+      createGithubPr: vi.fn(async () => undefined),
+    })
+    fireEvent.change(await screen.findByLabelText('PR 标题'), { target: { value: 'T' } })
     fireEvent.click(screen.getByRole('button', { name: '确认推送并创建 PR' }))
     expect(await screen.findByRole('alert')).toBeTruthy()
   })
