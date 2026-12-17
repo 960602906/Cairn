@@ -472,6 +472,18 @@ describe('useStickToBottom', () => {
     }
   })
 
+  it('ignores non-upward wheel events while pinned', () => {
+    const size = { scrollHeight: 1000, clientHeight: 300 }
+    const { getByTestId } = render(<Harness id="a" />)
+    const el = getByTestId('scroller')
+    layout(el, size)
+    el.scrollTop = 700
+    const wheelEvent = new Event('wheel') as Event & { deltaY: number }
+    Object.defineProperty(wheelEvent, 'deltaY', { value: 0 })
+    el.dispatchEvent(wheelEvent)
+    expect(el.scrollTop).toBe(700)
+  })
+
   it('still scrolls to the bottom once without ResizeObserver', () => {
     vi.stubGlobal('ResizeObserver', undefined)
     const { getByTestId } = render(<Harness id="a" />)

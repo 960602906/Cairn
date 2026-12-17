@@ -219,4 +219,28 @@ describe('消息流虚拟化分组', () => {
     )
     expect(scrollToIndex).not.toHaveBeenCalled()
   })
+
+  it('scrollTurnInStream 校正时目标仍未渲染就不滚动', () => {
+    const container = document.createElement('div')
+    const scrollTo = vi.fn()
+    container.scrollTo = scrollTo as unknown as typeof container.scrollTo
+    const scrollToIndex = vi.fn()
+    let step: (() => void) | undefined
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      step = () => cb(0)
+      return 0
+    })
+    scrollTurnInStream(
+      {
+        scroller: { current: container },
+        indexByTurn: new Map([['t1', 2]]),
+        virtualized: true,
+        virtualizer: { scrollToIndex },
+      },
+      't1',
+    )
+    step!()
+    step!()
+    expect(scrollTo).not.toHaveBeenCalled()
+  })
 })
