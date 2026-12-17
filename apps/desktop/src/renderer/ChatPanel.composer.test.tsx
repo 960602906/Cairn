@@ -114,6 +114,7 @@ describe('Composer (M2-04)', () => {
     })
     await open()
     await userEvent.click(await screen.findByRole('button', { name: '切换 Agent：编程助手' }))
+    await userEvent.click(await screen.findByRole('option', { name: /更多 Agent/ }))
     await userEvent.click(await screen.findByRole('option', { name: /代码审查员/ }))
     expect(request).toHaveBeenCalledWith('session.setAgent', {
       sessionId: 's1',
@@ -886,7 +887,7 @@ describe('Composer (M2-04)', () => {
     expect(await screen.findByText(/没有找到 Agent“不存在”/)).toBeTruthy()
 
     await userEvent.type(input(), '/agent{Enter}')
-    expect(await screen.findByRole('option', { name: /代码审查员/ })).toBeTruthy()
+    expect(await screen.findByRole('option', { name: /更多 Agent/ })).toBeTruthy()
     await userEvent.keyboard('{Escape}')
 
     await userEvent.type(input(), '/permissions 自动{Enter}')

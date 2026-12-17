@@ -44,6 +44,7 @@ const team = (overrides: Partial<AgentTeamSummary> = {}): AgentTeamSummary => ({
   description: { 'zh-CN': '主控分派给探索员' },
   pattern: 'delegate',
   coordinator: 'builtin.coder',
+  members: ['builtin.explorer', 'builtin.tester'],
   memberCount: 2,
   archived: false,
   status: 'published',

@@ -5,6 +5,16 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 重构 Agent / 团队选择器为二级列表：主列表只保留智能体、计划、目标与「更多 Agent」「团队模板」入口；自定义 Agent 收进「更多 Agent」，全部团队模板收进「团队模板」二级列表并分为「常用模板」与「专家团」，专家团直接显示成员领域。搜索绕过层级直接命中，支持返回按钮与 `←` 返回，当前选中项在入口行显示「当前：…」；`AgentTeamSummary` 新增 `members` 供选择器分组与领域展示。
+  Redesigned the agent and team picker as a two-level list: the main list keeps only Agent, Plan, Goal, a "More agents" entry when custom agents exist, and a single "Team templates" entry; custom agents move into the secondary agent list, and all team templates move into a secondary list split into "Templates" and "Expert panels" with expert domains shown inline. Search bypasses the hierarchy, Back/ArrowLeft returns, and the active custom agent or team is marked "Current: …" on its entry; `AgentTeamSummary` now carries `members` for grouping and domain labels.
+
+### Added
+
+- 新增内置专家团模板与六位只读领域专家（安全、性能、可访问性、兼容性、架构、测试策略）：提供通用「专家团」以及「发布前体检专家团」「重构评审专家团」「界面体验专家团」四个模板。主控按问题在同一轮并行召集专家，核对关键结论后输出共识、分歧与未覆盖风险，再自行修改代码；专家不进入内置 Agent 列表与会话选择器，也不在普通会话中默认可委派。
+  Added built-in expert panel templates and six read-only domain experts (security, performance, accessibility, compatibility, architecture, test strategy): a general "Expert panel" plus "Pre-release checkup", "Refactor review", and "UI experience" panels. The coordinator convenes relevant experts in parallel, verifies key claims, and reports consensus, disagreements, and uncovered risks before making any edits. Experts stay hidden from the built-in agent list and picker and are not delegate targets in ordinary sessions.
+
 ## [0.2.4] - 2026-12-16
 
 ### Added

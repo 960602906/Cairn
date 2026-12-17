@@ -24,6 +24,15 @@ import {
   BUILTIN_REVIEWER_ID,
   BUILTIN_TESTER_ID,
 } from './agents.js'
+import {
+  BUILTIN_ACCESSIBILITY_EXPERT_ID,
+  BUILTIN_ARCHITECTURE_EXPERT_ID,
+  BUILTIN_COMPATIBILITY_EXPERT_ID,
+  BUILTIN_EXPERT_IDS,
+  BUILTIN_PERFORMANCE_EXPERT_ID,
+  BUILTIN_SECURITY_EXPERT_ID,
+  BUILTIN_TESTING_EXPERT_ID,
+} from './experts.js'
 import { resolveDelegationPolicy } from './delegation.js'
 
 /** 校验需要的上下文：按 id 取最新的已发布定义（含内置 Agent）。 */
@@ -229,14 +238,32 @@ export function teamBrief(team: TeamDraftFields): string {
     lines.push('Use the run_pipeline tool to execute the stages above.')
   }
   if (team.pattern === 'delegate') {
-    lines.push(
-      'Use the delegate tool to hand independent specialist work to the members above ' +
-        '(exploration, review, tests, or parallel sub-tasks) instead of doing it all in the coordinator turn; ' +
-        'keep small or tightly coupled edits yourself.',
-    )
+    if (isExpertTeam(team)) {
+      lines.push(
+        'This is an expert panel: the members above are read-only domain experts; you own routing, verification, synthesis, and any edits.',
+        'Convene the panel only when the question spans multiple domains or the conclusion is risky; handle small single-point changes yourself.',
+        'In one step, send each relevant expert an independent brief (question, relevant files, constraints, deliverable) so they run in parallel; never send the same brief to several experts.',
+        'After the experts return, verify their key claims (files and lines) against the code yourself, then answer with three parts: consensus, disagreements with your trade-off rationale, and uncovered risks.',
+        'Make changes yourself after synthesizing; do not adopt a single expert view as the final answer without cross-checking.',
+      )
+    } else {
+      lines.push(
+        'Use the delegate tool to hand independent specialist work to the members above ' +
+          '(exploration, review, tests, or parallel sub-tasks) instead of doing it all in the coordinator turn; ' +
+          'keep small or tightly coupled edits yourself.',
+      )
+    }
   }
   return lines.join('\n')
 }
+
+const EXPERT_AGENT_IDS: ReadonlySet<string> = new Set(BUILTIN_EXPERT_IDS)
+
+/** 专家团模板（§20.3）：delegate 模式且成员全是内置领域专家。副本与自选专家同样适用。 */
+export const isExpertTeam = (team: Pick<TeamDraftFields, 'pattern' | 'members'>): boolean =>
+  team.pattern === 'delegate' &&
+  team.members.length >= 2 &&
+  team.members.every((member) => EXPERT_AGENT_IDS.has(member))
 
 /**
  * 选用团队模板（M7-09）：把模板的委派覆盖与协作说明并进主控 Agent 的定义。
@@ -281,6 +308,10 @@ export function applyTeamToAgentDefinition(
 export const BUILTIN_TEAM_REVIEW_LOOP_ID = 'builtin.team-review-loop'
 export const BUILTIN_TEAM_EXPLORE_BUILD_ID = 'builtin.team-explore-build'
 export const BUILTIN_TEAM_PIPELINE_ID = 'builtin.team-pipeline'
+export const BUILTIN_TEAM_EXPERTS_ID = 'builtin.team-experts'
+export const BUILTIN_TEAM_RELEASE_EXPERTS_ID = 'builtin.team-experts-release'
+export const BUILTIN_TEAM_REFACTOR_EXPERTS_ID = 'builtin.team-experts-refactor'
+export const BUILTIN_TEAM_UI_EXPERTS_ID = 'builtin.team-experts-ui'
 
 export const TEAM_REVIEW_LOOP_ID = 'team-review-loop'
 export const TEAM_EXPLORE_BUILD_ID = 'team-explore-build'
@@ -290,7 +321,7 @@ const builtinTeamVersion = { version: 1, createdAt: 0, updatedAt: 0, schemaVersi
 
 /**
  * 内置模板只引用内置 Agent，任何安装上都能直接选用（不再依赖插件）。
- * 覆盖三种协作模式，方便用户第一次打开就有可用的范例。
+ * 覆盖三种协作模式与专家团用法，方便用户第一次打开就有可用的范例。
  */
 export const BUILTIN_TEAMS: readonly AgentTeam[] = [
   {
@@ -325,6 +356,83 @@ export const BUILTIN_TEAMS: readonly AgentTeam[] = [
     coordinator: BUILTIN_CODER_ID,
     members: [BUILTIN_EXPLORER_ID, BUILTIN_TESTER_ID],
     pattern: 'delegate',
+  },
+  {
+    ...builtinTeamVersion,
+    id: BUILTIN_TEAM_EXPERTS_ID,
+    name: { 'zh-CN': '通用专家团', 'en-US': 'General expert panel' },
+    description: {
+      'zh-CN':
+        '主控按问题召集安全、性能、可访问性与兼容性专家并行会诊，核对各自结论后给出共识、分歧与未覆盖风险，再自己动手修改。',
+      'en-US':
+        'The coordinator convenes read-only security, performance, accessibility, and compatibility experts, verifies their findings, and reports consensus, disagreements, and uncovered risks before editing.',
+    },
+    coordinator: BUILTIN_CODER_ID,
+    members: [
+      BUILTIN_SECURITY_EXPERT_ID,
+      BUILTIN_PERFORMANCE_EXPERT_ID,
+      BUILTIN_ACCESSIBILITY_EXPERT_ID,
+      BUILTIN_COMPATIBILITY_EXPERT_ID,
+    ],
+    pattern: 'delegate',
+    delegation: { maxParallel: 3 },
+  },
+  {
+    ...builtinTeamVersion,
+    id: BUILTIN_TEAM_RELEASE_EXPERTS_ID,
+    name: { 'zh-CN': '发布前体检专家团', 'en-US': 'Pre-release checkup panel' },
+    description: {
+      'zh-CN':
+        '发布前召集安全、性能与兼容性专家并行体检，核对风险后给出共识、分歧与未覆盖风险，适合合并或发版前的最后确认。',
+      'en-US':
+        'Runs a parallel pre-release check with security, performance, and compatibility experts, then summarizes consensus, disagreements, and uncovered risks before merging or shipping.',
+    },
+    coordinator: BUILTIN_CODER_ID,
+    members: [
+      BUILTIN_SECURITY_EXPERT_ID,
+      BUILTIN_PERFORMANCE_EXPERT_ID,
+      BUILTIN_COMPATIBILITY_EXPERT_ID,
+    ],
+    pattern: 'delegate',
+    delegation: { maxParallel: 3 },
+  },
+  {
+    ...builtinTeamVersion,
+    id: BUILTIN_TEAM_REFACTOR_EXPERTS_ID,
+    name: { 'zh-CN': '重构评审专家团', 'en-US': 'Refactor review panel' },
+    description: {
+      'zh-CN':
+        '重构或拆分模块前召集架构、测试策略与兼容性专家，并行核对模块边界、回归风险与迁移影响后统一汇总。',
+      'en-US':
+        'Convenes architecture, test strategy, and compatibility experts before a refactor to assess module boundaries, regression risk, and migration impact.',
+    },
+    coordinator: BUILTIN_CODER_ID,
+    members: [
+      BUILTIN_ARCHITECTURE_EXPERT_ID,
+      BUILTIN_TESTING_EXPERT_ID,
+      BUILTIN_COMPATIBILITY_EXPERT_ID,
+    ],
+    pattern: 'delegate',
+    delegation: { maxParallel: 3 },
+  },
+  {
+    ...builtinTeamVersion,
+    id: BUILTIN_TEAM_UI_EXPERTS_ID,
+    name: { 'zh-CN': '界面体验专家团', 'en-US': 'UI experience panel' },
+    description: {
+      'zh-CN':
+        '界面改动后召集可访问性、性能与兼容性专家并行检查键盘与焦点、渲染开销及平台差异，再汇总需要处理的问题。',
+      'en-US':
+        'Reviews UI changes in parallel with accessibility, performance, and compatibility experts covering keyboard and focus, rendering cost, and platform differences.',
+    },
+    coordinator: BUILTIN_CODER_ID,
+    members: [
+      BUILTIN_ACCESSIBILITY_EXPERT_ID,
+      BUILTIN_PERFORMANCE_EXPERT_ID,
+      BUILTIN_COMPATIBILITY_EXPERT_ID,
+    ],
+    pattern: 'delegate',
+    delegation: { maxParallel: 3 },
   },
   {
     ...builtinTeamVersion,

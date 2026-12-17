@@ -8,7 +8,7 @@
 import { Bot } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { BUILTIN_DELEGATION_AGENT_IDS } from '@cairn/core'
+import { BUILTIN_HIDDEN_AGENT_IDS } from '@cairn/core'
 import type { AgentSource, AgentSummary } from '@cairn/protocol'
 import { modelLabel } from '../model-labels.js'
 import { SettingsCard, SettingsEmpty } from '../settings/Field.js'
@@ -33,7 +33,7 @@ export function agentStatus(agent: AgentSummary): 'archived' | 'draft' | 'dirty'
   return draftEntityStatus(agent)
 }
 
-const DELEGATION_AGENT_ID_SET = new Set<string>(BUILTIN_DELEGATION_AGENT_IDS)
+const HIDDEN_AGENT_ID_SET = new Set<string>(BUILTIN_HIDDEN_AGENT_IDS)
 
 export function filterAgents(
   agents: readonly AgentSummary[],
@@ -41,7 +41,7 @@ export function filterAgents(
   query: string,
 ): AgentSummary[] {
   return agents.filter((agent) => {
-    if (DELEGATION_AGENT_ID_SET.has(agent.agentId)) return false
+    if (HIDDEN_AGENT_ID_SET.has(agent.agentId)) return false
     if (filter === 'archived' ? !agent.archived : agent.archived) return false
     if (filter === 'builtin' && agent.source !== 'builtin') return false
     if (filter === 'user' && agent.source !== 'user' && agent.source !== 'imported') return false

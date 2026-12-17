@@ -428,6 +428,7 @@ describe('NewSession composer parity', () => {
     // 改选单个 Agent：候选跟着它的委派名单走。
     await user.click(screen.getByRole('button', { name: '切换 Agent：智能体' }))
     const picker = await screen.findByRole('listbox', { name: '选择 Agent' })
+    await user.click(within(picker).getByText('更多 Agent'))
     await user.click(within(picker).getByText('探索员'))
     await waitFor(() =>
       expect(request).toHaveBeenCalledWith('agent.delegationTargets', {
@@ -995,6 +996,7 @@ describe('NewSession controls', () => {
 
     await user.click(await screen.findByRole('button', { name: '切换 Agent：智能体' }))
     const list = await screen.findByRole('listbox', { name: '选择 Agent' })
+    await user.click(within(list).getByText('更多 Agent'))
     expect(within(list).getByText('审查改动的正确性')).toBeTruthy()
     // 草稿与已归档的不出现在可选列表里。
     expect(within(list).queryByText('草稿')).toBeNull()
@@ -1047,6 +1049,7 @@ describe('NewSession controls', () => {
 
     // 在 work 里换成代码审查员。
     await user.click(await screen.findByRole('button', { name: '切换 Agent：智能体' }))
+    await user.click(within(await screen.findByRole('listbox')).getByText('更多 Agent'))
     await user.click(within(await screen.findByRole('listbox')).getByText('代码审查员'))
     expect(screen.getByRole('button', { name: '切换 Agent：代码审查员' })).toBeTruthy()
 
