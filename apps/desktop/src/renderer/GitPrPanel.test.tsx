@@ -334,8 +334,11 @@ describe('GitPrPanel', () => {
     expect(await screen.findByText('Draft')).toBeTruthy()
     cleanup()
 
-    // Renders safely when getGithubStatus is omitted from store
+    // Renders safely when getGithubStatus is omitted from store, and handles omitted draft/create handlers
     renderWithStore({})
+    fireEvent.change(screen.getByLabelText('PR 标题'), { target: { value: 'Noop' } })
+    fireEvent.click(screen.getByRole('button', { name: 'AI 重新生成' }))
+    fireEvent.click(screen.getByRole('button', { name: '确认推送并创建 PR' }))
     expect(screen.getByRole('button', { name: '确认推送并创建 PR' })).toBeTruthy()
   })
 

@@ -856,5 +856,23 @@ describe('createGithubService', () => {
       },
     })
     expect((await svcNoCreds.prDraft({ sessionId: 's1' })).generatedBy).toBe('fallback')
+
+    // Empty symbolic-ref and failing rev-list both fall back cleanly
+    const svcSymEmpty = createGithubService({
+      storage,
+      settings: makeSettings(false),
+      credentials: { resolve: async () => undefined },
+      exec: async (file, args) => {
+        if (file === 'git' && args[0] === 'symbolic-ref') return { stdout: '\n', stderr: '' }
+        if (file === 'git' && args[0] === 'rev-list') throw new Error('no rev')
+        if (file === 'gh' && args[0] === 'pr') {
+          const err = new Error('no pull requests found') as Error & { stderr?: string }
+          err.stderr = 'no pull requests found'
+          throw err
+        }
+        throw new Error('unexpected')
+      },
+    })
+    expect(await svcSymEmpty.prCurrent({ sessionId: 's1' })).toEqual({ commitsAhead: 0 })
   })
 })

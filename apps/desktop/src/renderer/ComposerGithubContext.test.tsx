@@ -275,6 +275,30 @@ describe('ComposerGithubContext', () => {
     await userEvent.type(emptyInput, '   {Enter}')
     expect(onAttachUnused).not.toHaveBeenCalled()
 
+    // Non-Enter/Escape key and pending loading state in GithubContextButton
+    cleanup()
+    let resolvePending!: (v: string | undefined) => void
+    const pendingAttach = vi.fn(
+      () =>
+        new Promise<string | undefined>((r) => {
+          resolvePending = r
+        }),
+    )
+    render(
+      <I18nextProvider i18n={i18n}>
+        <GithubContextButton onAttach={pendingAttach} />
+      </I18nextProvider>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: '拉取 Issue / PR' }))
+    const pendingInput = screen.getByLabelText('输入 #编号 或粘贴 GitHub Issue/PR 链接')
+    await userEvent.type(pendingInput, '#77')
+    await userEvent.click(screen.getAllByRole('button', { name: '拉取 Issue / PR' })[1]!)
+    expect(screen.getByText('拉取中…')).toBeTruthy()
+    resolvePending(undefined)
+    await waitFor(() =>
+      expect(screen.queryByLabelText('输入 #编号 或粘贴 GitHub Issue/PR 链接')).toBeNull(),
+    )
+
     // Enabled repo where fetchGithubItem returns undefined returns error message & skips paste chip
     const fetchUndefined = vi.fn(async () => undefined)
     const enabledEmptyState = {
