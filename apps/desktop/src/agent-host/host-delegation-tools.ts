@@ -57,6 +57,7 @@ import {
   sandboxExecution,
 } from '@cairn/protocol'
 import { createLoadSkillTool, createPathResolver, createStartCommandTool } from '@cairn/tools'
+import { registerHostLspTool } from './host-lsp-tools.js'
 import { createHostApprovalGate } from './approval-gate.js'
 import { createHostChangeRecorder } from './change-recorder.js'
 import { createHostCheckpoints } from './checkpoints.js'
@@ -214,6 +215,7 @@ export function createDelegationTools(ctx: DelegationToolsContext) {
           : await options.registerTools?.(childRegistry, workspace.path, init.shell ?? 'auto')) ??
       {}
     registerMcpToolsInto(childRegistry, resolved.mcpTools)
+    if (childRegistry.get('read_file')) registerHostLspTool(childRegistry, endpoint)
     childRegistry.register(
       createStartCommandTool({
         start: (input) => {

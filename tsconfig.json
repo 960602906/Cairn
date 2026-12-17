@@ -11,6 +11,7 @@
     { "path": "packages/checkpoint" },
     { "path": "packages/skills" },
     { "path": "packages/mcp" },
+    { "path": "packages/lsp" },
     { "path": "packages/i18n" },
     { "path": "apps/desktop" },
     { "path": "tooling" }

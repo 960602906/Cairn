@@ -377,6 +377,27 @@ export interface HostSupervisorOptions {
     input: Readonly<Record<string, unknown>>,
     maxOutputTokens?: number,
   ) => Promise<{ text: string; isError: boolean }>
+  /** 查询语言服务端（LSP）。 */
+  readonly lspQuery?: (params: {
+    readonly workspacePath: string
+    readonly operation: 'definition' | 'references' | 'hover' | 'diagnostics' | 'symbols'
+    readonly filePath: string
+    readonly line?: number | undefined
+    readonly character?: number | undefined
+    readonly query?: string | undefined
+    readonly limit?: number | undefined
+  }) => Promise<{
+    readonly available: boolean
+    readonly serverName?: string | undefined
+    readonly text: string
+    readonly isError?: boolean | undefined
+  }>
+  /** 写文件后通知活跃的 LSP 同步变更。 */
+  readonly lspNotifyFileChanged?: (params: {
+    readonly workspacePath: string
+    readonly filePath: string
+    readonly content: string
+  }) => Promise<{ readonly diagnosticsText?: string }>
   /**
    * 交互式聊天里管理定时任务（ADR-0053）。省略时相关 `host.schedule.*` 报 `run.unsupported`。
    */

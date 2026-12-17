@@ -20,6 +20,7 @@ export * from './run-command.js'
 export * from './start-command.js'
 export * from './load-skill.js'
 export * from './agent-tools.js'
+export * from './lsp-tool.js'
 
 /** 注册读类内置工具（M1-07）：`read_file`、`list_dir`、`search`。 */
 export function registerReadTools(registry: ToolRegistry, options: SearchToolOptions): void {

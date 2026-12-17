@@ -278,6 +278,18 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
         return options.callMcpTool(sessionId, serverId, toolName, input, maxOutputTokens)
       })
 
+      endpoint.handle('host.lsp.query', async (params) => {
+        if (!options.lspQuery) {
+          return { available: false, text: 'LSP is not available in this host.' }
+        }
+        return options.lspQuery(params)
+      })
+
+      endpoint.handle('host.lsp.notifyFileChanged', async (params) => {
+        if (!options.lspNotifyFileChanged) return {}
+        return options.lspNotifyFileChanged(params)
+      })
+
       endpoint.handle('changes.record', (input) => {
         if (!options.recordChange) throw new RpcError('run.unsupported')
         return options.recordChange(sessionId, runId, input)

@@ -49,6 +49,9 @@
       "path": "../packages/skills"
     },
     {
+      "path": "../packages/lsp"
+    },
+    {
       "path": "../packages/i18n"
     },
     {
