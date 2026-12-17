@@ -252,6 +252,38 @@ describe('GitPrPanel', () => {
       })),
     })
     expect(await screen.findByText('当前工作区未关联 GitHub 远程仓库。')).toBeTruthy()
+    cleanup()
+
+    // Tests formatPrForChat with empty checks/comments, undefined conclusion, and loadError refresh
+    const getGithubStatus = vi.fn(async () => ({
+      available: true,
+      authenticated: true,
+      remoteKind: 'github' as const,
+    }))
+    const getCurrentGithubPr = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('network'))
+      .mockResolvedValueOnce({
+        commitsAhead: 0,
+        pr: {
+          number: 1,
+          title: 'Simple PR',
+          state: 'OPEN' as const,
+          isDraft: false,
+          url: 'https://github.com/a/b/pull/1',
+          baseRef: 'main',
+          headRef: 'feat/s',
+          body: '',
+          checks: [{ name: 'lint', status: 'fail' as const }],
+          comments: [],
+          commentsCount: 0,
+        },
+      })
+    renderWithStore({ getGithubStatus, getCurrentGithubPr })
+    expect(await screen.findByText(/network/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '刷新' }))
+    expect(await screen.findByText(/#1 Simple PR/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '带入对话处理' }))
   })
 
   it('auto-generates AI PR draft, regenerates, and creates PR on confirmation', async () => {

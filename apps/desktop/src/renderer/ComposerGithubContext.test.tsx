@@ -216,6 +216,20 @@ describe('ComposerGithubContext', () => {
     }
 
     cleanup()
+    function NoProjectHarness() {
+      const ctx = useComposerGithubContext('s1')
+      return <span data-testid="no-proj">{String(ctx.githubSupported)}</span>
+    }
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreContext.Provider value={storeDisabled}>
+          <NoProjectHarness />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+    expect(screen.getByTestId('no-proj').textContent).toBe('false')
+    cleanup()
+
     render(
       <I18nextProvider i18n={i18n}>
         <SessionStoreContext.Provider value={storeDisabled}>

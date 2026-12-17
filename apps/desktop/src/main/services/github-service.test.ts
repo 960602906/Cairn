@@ -666,5 +666,49 @@ describe('createGithubService', () => {
       ref: 'https://github.com/acme/cairn/pull/77',
     })
     expect(prItem).toMatchObject({ kind: 'pr', labels: ['enhancement'] })
+
+    // Subdomain *.github.com, ssh:// remote, >10 comments, non-string AI body, empty stderr
+    expect(parseGithubItemRef('https://sub.github.com/org/repo/issues/3')).toMatchObject({
+      kind: 'issue',
+      number: 3,
+    })
+    exec.mockImplementation(async (file, args) => {
+      if (file === 'git' && args[0] === 'remote') {
+        return { stdout: 'ssh://git@github.com/acme/ssh-repo.git\n', stderr: '' }
+      }
+      if (file === 'git' && args[0] === 'rev-parse') return { stdout: 'main\n', stderr: '' }
+      if (file === 'git' && args[0] === 'symbolic-ref')
+        return { stdout: 'refs/remotes/origin/main\n', stderr: '' }
+      if (file === 'gh' && args[0] === '--version') return { stdout: '2.50\n', stderr: '' }
+      if (file === 'gh' && args[0] === 'auth') return { stdout: 'ok\n', stderr: '' }
+      if (file === 'git' && args[0] === 'push') throw new Error('')
+      throw new Error('unexpected')
+    })
+    expect(await svcBadAi.status({ sessionId: 's1' })).toMatchObject({ repo: 'acme/ssh-repo' })
+    await expect(
+      svcBadAi.prCreate({ sessionId: 's1', title: 'T', body: 'B', pushBranch: true }),
+    ).rejects.toMatchObject({ code: GithubErrorCode.CommandFailed })
+
+    // AI returns non-string body or empty title or plain text
+    exec.mockImplementation(async (file, args) => {
+      if (file === 'git' && args[0] === 'rev-parse') return { stdout: 'abc\n', stderr: '' }
+      if (file === 'git' && args[0] === 'log') return { stdout: 'c1\n', stderr: '' }
+      if (file === 'git' && args[0] === 'diff') return { stdout: '\n', stderr: '' }
+      throw new Error('unexpected')
+    })
+    for (const badText of ['plain text', '{"title":"  "}', '{"title":"T","body":123}']) {
+      const svcVar = createGithubService({
+        storage,
+        settings: makeSettings(true),
+        credentials: { resolve: async () => ({ apiKey: 'sk' }) },
+        exec,
+        complete: async () => ({
+          ok: true,
+          text: badText,
+          usage: { inputTokens: 1, outputTokens: 1 },
+        }),
+      })
+      await svcVar.prDraft({ sessionId: 's1' })
+    }
   })
 })

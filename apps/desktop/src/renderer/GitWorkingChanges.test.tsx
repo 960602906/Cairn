@@ -532,4 +532,56 @@ describe('GitWorkingChanges & GitPanel', () => {
     )
     await waitFor(() => expect(screen.queryByRole('radio', { name: 'PR' })).toBeNull())
   })
+
+  it('hides PR tab when workingStatus.isRepo is false', async () => {
+    const i18n = createI18n('zh-CN')
+    ;(window as { cairn?: unknown }).cairn = {
+      ready: async () => ({ ok: true, result: undefined }),
+      request: async (method: string) => {
+        if (method === 'project.gitWorkingStatus') {
+          return {
+            ok: true,
+            result: {
+              isRepo: false,
+              working: { staged: 0, unstaged: 0, untracked: 0, total: 0 },
+              files: [],
+            },
+          }
+        }
+        return { ok: true, result: { isRepo: false, commits: [], hasMore: false } }
+      },
+      on: () => () => undefined,
+    }
+    const store = createStore<Record<string, unknown>>(() => ({ changes: {}, settings: {} }))
+    const view = {
+      ...createSessionView('s1'),
+      info: {
+        projectId: 'p1',
+        projectPath: '/work/demo',
+        workspacePath: '/work/demo',
+        title: 'NonRepo',
+        model: undefined,
+        thinkingLevel: undefined,
+        team: undefined,
+        createdAt: 1,
+      },
+    }
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreProvider store={store as never}>
+          <GitPanel
+            sessionId="s1"
+            view={view}
+            status="idle"
+            active
+            selectedPlanId={undefined}
+            selectedChangeSetId={undefined}
+            selectedRunId={undefined}
+            onOpenPanel={() => undefined}
+          />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    await waitFor(() => expect(screen.queryByRole('radio', { name: 'PR' })).toBeNull())
+  })
 })
