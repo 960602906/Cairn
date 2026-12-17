@@ -106,11 +106,10 @@ export function useStickToBottom(
     }
     const savedTop = recallScrollPosition(key)
     let pendingTop = savedTop
-    const tryRestore = () => {
-      if (pendingTop === undefined) return true
+    const applyRestore = (top: number): boolean => {
       const maxScroll = el.scrollHeight - el.clientHeight
-      if (maxScroll < pendingTop) return false
-      el.scrollTop = Math.min(pendingTop, maxScroll)
+      if (maxScroll < top) return false
+      el.scrollTop = Math.min(top, maxScroll)
       pendingTop = undefined
       lastTop = el.scrollTop
       const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= THRESHOLD
@@ -122,7 +121,7 @@ export function useStickToBottom(
       toBottom()
     } else {
       updatePinned(false)
-      tryRestore()
+      applyRestore(savedTop)
     }
 
     // 整块内容（失败提示、审批卡片）一次出现时内容会连着长几次，直接跳到底会让人眼前一花：
@@ -211,7 +210,7 @@ export function useStickToBottom(
 
     const observer = new ResizeObserver(() => {
       if (pendingTop !== undefined) {
-        const restored = tryRestore()
+        const restored = applyRestore(pendingTop)
         if (!restored) {
           lastHeight = el.scrollHeight
           markAdjusting()
