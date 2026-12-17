@@ -1,0 +1,410 @@
+import { describe, expect, it, vi } from 'vitest'
+import { createMemoryStorage } from '@cairn/storage'
+import {
+  createGithubService,
+  GithubErrorCode,
+  parseGithubItemRef,
+  type ExecCommandFn,
+} from './github-service.js'
+import type { TitleSettings } from './title-service.js'
+
+function makeSettings(withModel = true): TitleSettings {
+  return {
+    get: () =>
+      ({
+        locale: 'zh-CN',
+        providers: withModel
+          ? [
+              {
+                id: 'p1',
+                kind: 'openai',
+                displayName: 'OpenAI',
+                baseUrl: 'https://api.openai.com/v1',
+                models: [
+                  {
+                    id: 'gpt-4o-mini',
+                    contextWindow: 128_000,
+                    maxOutputTokens: 4096,
+                    supportsTools: true,
+                    supportsParallelToolCalls: true,
+                    supportsReasoning: false,
+                  },
+                ],
+              },
+            ]
+          : [],
+        ...(withModel ? { defaultModel: { providerId: 'p1', modelId: 'gpt-4o-mini' } } : {}),
+      }) as ReturnType<TitleSettings['get']>,
+    hostModelConfig: (ref) =>
+      ref
+        ? {
+            kind: 'openai',
+            baseUrl: 'https://api.openai.com/v1',
+            profile: {
+              id: ref.modelId,
+              contextWindow: 128_000,
+              maxOutputTokens: 4096,
+              supportsTools: true,
+              supportsParallelToolCalls: true,
+              supportsReasoning: false,
+            },
+          }
+        : undefined,
+    credentialRef: (ref) => ref.providerId,
+  }
+}
+
+function setupSession(workspacePath = '/repo/wt1') {
+  const storage = createMemoryStorage()
+  const project = storage.projects.create({ projectId: 'proj1', name: 'Demo', path: '/repo' })
+  const session = storage.sessions.create({
+    sessionId: 's1',
+    projectId: project.projectId,
+    workspacePath,
+    title: 'PR test',
+  })
+  return { storage, session }
+}
+
+describe('parseGithubItemRef', () => {
+  it('parses issue/pr numbers and full URLs and rejects invalid refs', () => {
+    expect(parseGithubItemRef('#42')).toEqual({ number: 42 })
+    expect(parseGithubItemRef('108')).toEqual({ number: 108 })
+    expect(parseGithubItemRef('https://github.com/org/repo/issues/12')).toEqual({
+      kind: 'issue',
+      repo: 'org/repo',
+      number: 12,
+    })
+    expect(parseGithubItemRef('https://github.com/org/repo/pull/533/files')).toEqual({
+      kind: 'pr',
+      repo: 'org/repo',
+      number: 533,
+    })
+    expect(parseGithubItemRef('not-a-ref')).toBeUndefined()
+    expect(parseGithubItemRef('#0')).toBeUndefined()
+    expect(parseGithubItemRef('https://gitee.com/org/repo/issues/12')).toBeUndefined()
+    expect(parseGithubItemRef('https://git.company.com/org/repo/pull/5')).toBeUndefined()
+    expect(parseGithubItemRef('https://github.company.com/org/repo/issues/9')).toEqual({
+      kind: 'issue',
+      repo: 'org/repo',
+      number: 9,
+    })
+  })
+})
+
+describe('createGithubService', () => {
+  it('detects not_github_repo, gh_not_installed, not_authenticated, and authenticated', async () => {
+    const { storage } = setupSession('/repo/worktree-a')
+    const exec = vi.fn<ExecCommandFn>(async (file, args) => {
+      if (file === 'git' && args[0] === 'remote') return { stdout: '/local/bare.git\n', stderr: '' }
+      if (file === 'git' && args[0] === 'rev-parse') return { stdout: 'feat/x\n', stderr: '' }
+      throw new Error('unexpected')
+    })
+    const svc = createGithubService({
+      storage,
+      settings: makeSettings(false),
+      credentials: { resolve: async () => undefined },
+      exec,
+    })
+    expect(await svc.status({ sessionId: 's1' })).toMatchObject({
+      available: false,
+      authenticated: false,
+      reason: 'not_github_repo',
+    })
+
+    // gh not installed
+    exec.mockImplementation(async (file, args) => {
+      if (file === 'git' && args[0] === 'remote') {
+        return { stdout: 'git@github.com:acme/cairn.git\n', stderr: '' }
+      }
+      if (file === 'git' && args[0] === 'rev-parse') return { stdout: 'feat/x\n', stderr: '' }
+      if (file === 'git' && args[0] === 'symbolic-ref') {
+        return { stdout: 'refs/remotes/origin/main\n', stderr: '' }
+      }
+      if (file === 'gh' && args[0] === '--version') {
+        const err = new Error('spawn gh ENOENT') as Error & { code?: string }
+        err.code = 'ENOENT'
+        throw err
+      }
+      throw new Error('unexpected')
+    })
+    expect(await svc.status({ sessionId: 's1' })).toMatchObject({
+      available: false,
+      authenticated: false,
+      reason: 'gh_not_installed',
+      repo: 'acme/cairn',
+    })
+
+    // gh installed but not authenticated
+    exec.mockImplementation(async (file, args) => {
+      if (file === 'git' && args[0] === 'remote') {
+        return { stdout: 'https://github.com/acme/cairn.git\n', stderr: '' }
+      }
+      if (file === 'git' && args[0] === 'rev-parse') return { stdout: 'feat/x\n', stderr: '' }
+      if (file === 'git' && args[0] === 'symbolic-ref') {
+        return { stdout: 'refs/remotes/origin/main\n', stderr: '' }
+      }
+      if (file === 'gh' && args[0] === '--version')
+        return { stdout: 'gh version 2.50.0\n', stderr: '' }
+      if (file === 'gh' && args[0] === 'auth') throw new Error('not logged in')
+      throw new Error('unexpected')
+    })
+    expect(await svc.status({ sessionId: 's1' })).toMatchObject({
+      available: true,
+      authenticated: false,
+      reason: 'not_authenticated',
+    })
+
+    // authenticated
+    exec.mockImplementation(async (file, args) => {
+      if (file === 'git' && args[0] === 'remote') {
+        return { stdout: 'https://github.com/acme/cairn.git\n', stderr: '' }
+      }
+      if (file === 'git' && args[0] === 'rev-parse') return { stdout: 'feat/x\n', stderr: '' }
+      if (file === 'git' && args[0] === 'symbolic-ref') {
+        return { stdout: 'refs/remotes/origin/main\n', stderr: '' }
+      }
+      if (file === 'gh') return { stdout: 'ok\n', stderr: '' }
+      throw new Error('unexpected')
+    })
+    expect(await svc.status({ sessionId: 's1' })).toEqual({
+      available: true,
+      authenticated: true,
+      remoteKind: 'github',
+      host: 'github.com',
+      repo: 'acme/cairn',
+      branch: 'feat/x',
+      defaultBranch: 'main',
+    })
+
+    // Gitee and private Git remotes report remoteKind and host
+    exec.mockImplementation(async (file, args) => {
+      if (file === 'git' && args[0] === 'remote') {
+        return { stdout: 'git@gitee.com:acme/cairn.git\n', stderr: '' }
+      }
+      if (file === 'git' && args[0] === 'rev-parse') return { stdout: 'main\n', stderr: '' }
+      if (file === 'git' && args[0] === 'symbolic-ref') {
+        return { stdout: 'refs/remotes/origin/main\n', stderr: '' }
+      }
+      throw new Error('unexpected')
+    })
+    expect(await svc.status({ sessionId: 's1' })).toMatchObject({
+      available: false,
+      authenticated: false,
+      remoteKind: 'gitee',
+      host: 'gitee.com',
+      reason: 'not_github_repo',
+    })
+
+    exec.mockImplementation(async (file, args) => {
+      if (file === 'git' && args[0] === 'remote') {
+        return { stdout: 'ssh://git@git.company.com/team/private-repo.git\n', stderr: '' }
+      }
+      if (file === 'git' && args[0] === 'rev-parse') return { stdout: 'main\n', stderr: '' }
+      if (file === 'git' && args[0] === 'symbolic-ref') {
+        return { stdout: 'refs/remotes/origin/main\n', stderr: '' }
+      }
+      throw new Error('unexpected')
+    })
+    expect(await svc.status({ sessionId: 's1' })).toMatchObject({
+      available: false,
+      authenticated: false,
+      remoteKind: 'git',
+      host: 'git.company.com',
+      reason: 'not_github_repo',
+    })
+  })
+
+  it('fetches current PR with normalized checks and comments, or commitsAhead when none', async () => {
+    const { storage } = setupSession('/repo/wt-pr')
+    const exec = vi.fn<ExecCommandFn>(async (file, args, opts) => {
+      expect(opts.cwd).toBe('/repo/wt-pr')
+      if (file === 'git' && args[0] === 'symbolic-ref') {
+        return { stdout: 'refs/remotes/origin/main\n', stderr: '' }
+      }
+      if (file === 'git' && args[0] === 'rev-list') return { stdout: '2\n', stderr: '' }
+      if (file === 'gh' && args[0] === 'pr' && args[1] === 'view') {
+        return {
+          stdout: JSON.stringify({
+            number: 533,
+            title: 'feat(lsp): add LSP',
+            state: 'OPEN',
+            isDraft: false,
+            url: 'https://github.com/acme/cairn/pull/533',
+            baseRefName: 'main',
+            headRefName: 'feat/lsp',
+            body: 'PR body',
+            statusCheckRollup: [
+              { name: 'typecheck', status: 'COMPLETED', conclusion: 'SUCCESS' },
+              { name: 'e2e-win', status: 'COMPLETED', conclusion: 'FAILURE' },
+              { name: 'build', status: 'IN_PROGRESS', conclusion: null },
+            ],
+            comments: [{ author: { login: 'alice' }, body: 'Looks good', createdAt: '2026-12-16' }],
+          }),
+          stderr: '',
+        }
+      }
+      throw new Error('unexpected')
+    })
+
+    const svc = createGithubService({
+      storage,
+      settings: makeSettings(false),
+      credentials: { resolve: async () => undefined },
+      exec,
+    })
+
+    const res = await svc.prCurrent({ sessionId: 's1' })
+    expect(res.commitsAhead).toBe(2)
+    expect(res.pr?.checks.map((c) => c.status)).toEqual(['pass', 'fail', 'pending'])
+    expect(res.pr?.comments).toEqual([
+      { author: 'alice', body: 'Looks good', createdAt: '2026-12-16' },
+    ])
+  })
+
+  it('generates AI PR draft via auxiliary model and falls back to commit summary on failure', async () => {
+    const { storage } = setupSession('/repo/wt-draft')
+    const exec = vi.fn<ExecCommandFn>(async (file, args) => {
+      if (file === 'git' && args[0] === 'symbolic-ref') {
+        return { stdout: 'refs/remotes/origin/main\n', stderr: '' }
+      }
+      if (file === 'git' && args[0] === 'rev-parse') return { stdout: 'abc\n', stderr: '' }
+      if (file === 'git' && args[0] === 'log') {
+        return { stdout: 'feat: add pr view\nfix: handle empty diff\n', stderr: '' }
+      }
+      if (file === 'git' && args[0] === 'diff') return { stdout: ' 2 files changed\n', stderr: '' }
+      throw new Error('unexpected')
+    })
+    const complete = vi.fn(async () => ({
+      ok: true as const,
+      text: '```json\n{"title": "feat(git): 集成 PR 视图", "body": "## 改动\\n- 支持查看与创建 PR"}\n```',
+      usage: { inputTokens: 10, outputTokens: 20 },
+    }))
+
+    const svc = createGithubService({
+      storage,
+      settings: makeSettings(true),
+      credentials: { resolve: async () => ({ apiKey: 'sk-test' }) },
+      exec,
+      complete,
+    })
+
+    const aiDraft = await svc.prDraft({ sessionId: 's1' })
+    expect(aiDraft).toEqual({
+      title: 'feat(git): 集成 PR 视图',
+      body: '## 改动\n- 支持查看与创建 PR',
+      baseRef: 'main',
+      generatedBy: 'ai',
+    })
+
+    // Falls back gracefully if AI fails
+    complete.mockRejectedValueOnce(new Error('rate limited'))
+    const fallbackDraft = await svc.prDraft({ sessionId: 's1' })
+    expect(fallbackDraft).toMatchObject({
+      title: 'feat: add pr view',
+      generatedBy: 'fallback',
+    })
+    expect(fallbackDraft.body).toContain('fix: handle empty diff')
+  })
+
+  it('pushes branch when requested and creates PR using array args, and fetches Issue/PR items', async () => {
+    const { storage } = setupSession('/repo/wt-create')
+    const exec = vi.fn<ExecCommandFn>(async (file, args) => {
+      if (file === 'git' && args[0] === 'push') return { stdout: '', stderr: '' }
+      if (file === 'gh' && args[0] === 'pr' && args[1] === 'create') {
+        return { stdout: 'https://github.com/acme/cairn/pull/535\n', stderr: '' }
+      }
+      if (file === 'gh' && args[0] === 'issue' && args[1] === 'view') {
+        throw new Error('not an issue')
+      }
+      if (file === 'gh' && args[0] === 'pr' && args[1] === 'view') {
+        return {
+          stdout: JSON.stringify({
+            number: 535,
+            title: 'Fix bug',
+            state: 'OPEN',
+            author: { login: 'bob' },
+            url: 'https://github.com/acme/cairn/pull/535',
+            body: 'Details',
+            labels: [{ name: 'bug' }],
+            comments: [],
+          }),
+          stderr: '',
+        }
+      }
+      throw new Error('unexpected')
+    })
+
+    const svc = createGithubService({
+      storage,
+      settings: makeSettings(false),
+      credentials: { resolve: async () => undefined },
+      exec,
+    })
+
+    const created = await svc.prCreate({
+      sessionId: 's1',
+      title: 'feat: new pr',
+      body: 'body text',
+      baseRef: 'main',
+      draft: true,
+      pushBranch: true,
+    })
+    expect(created).toEqual({ number: 535, url: 'https://github.com/acme/cairn/pull/535' })
+    expect(exec).toHaveBeenCalledWith(
+      'git',
+      ['push', '-u', 'origin', 'HEAD'],
+      expect.objectContaining({ cwd: '/repo/wt-create' }),
+    )
+    expect(exec).toHaveBeenCalledWith(
+      'gh',
+      [
+        'pr',
+        'create',
+        '--title',
+        'feat: new pr',
+        '--body',
+        'body text',
+        '--base',
+        'main',
+        '--draft',
+      ],
+      expect.objectContaining({ cwd: '/repo/wt-create' }),
+    )
+
+    // #535 falls back from issue view to pr view
+    const item = await svc.getItem({ sessionId: 's1', ref: '#535' })
+    expect(item).toMatchObject({ kind: 'pr', number: 535, author: 'bob', labels: ['bug'] })
+
+    await expect(svc.getItem({ sessionId: 's1', ref: 'bad-ref' })).rejects.toMatchObject({
+      code: GithubErrorCode.InvalidRef,
+    })
+
+    // Rejects short #ref on Gitee / private Git repos and surfaces private GitHub permission errors
+    exec.mockImplementation(async (file, args) => {
+      if (file === 'git' && args[0] === 'remote') {
+        return { stdout: 'git@gitee.com:acme/cairn.git\n', stderr: '' }
+      }
+      if (file === 'git' && args[0] === 'symbolic-ref') {
+        return { stdout: 'refs/remotes/origin/main\n', stderr: '' }
+      }
+      if (file === 'git' && args[0] === 'rev-list') return { stdout: '1\n', stderr: '' }
+      if (file === 'gh' && args[0] === 'pr' && args[1] === 'view') {
+        const err = new Error(
+          'HTTP 403: Resource protected by organization SAML enforcement',
+        ) as Error & {
+          stderr?: string
+        }
+        err.stderr = 'HTTP 403: Resource protected by organization SAML enforcement'
+        throw err
+      }
+      throw new Error('unexpected')
+    })
+    await expect(svc.getItem({ sessionId: 's1', ref: '#12' })).rejects.toMatchObject({
+      code: GithubErrorCode.InvalidRef,
+    })
+    await expect(svc.prCurrent({ sessionId: 's1' })).rejects.toMatchObject({
+      code: GithubErrorCode.CommandFailed,
+    })
+  })
+})

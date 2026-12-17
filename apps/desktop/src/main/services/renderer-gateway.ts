@@ -58,6 +58,7 @@ import type { Requests, SessionCommands } from './renderer-gateway-session-comma
 
 export type { SessionCommands } from './renderer-gateway-session-commands.js'
 
+import { registerGithubHandlers } from './renderer-gateway-commands.js'
 import type {
   ActivityCommands,
   ApprovalCommands,
@@ -65,6 +66,7 @@ import type {
   ChangeSetCommands,
   CheckpointCommands,
   CommandCommands,
+  GithubCommands,
   InspectCommands,
   MemoryCommands,
   PermissionCommands,
@@ -88,6 +90,7 @@ export type {
   ChangeSetCommands,
   CheckpointCommands,
   CommandCommands,
+  GithubCommands,
   InspectCommands,
   MemoryCommands,
   PermissionCommands,
@@ -118,6 +121,8 @@ export interface RendererGatewayOptions {
   readonly projects: ProjectCommands
   /** 只读 Git 提交图与单提交文件 Diff（ADR-0060）。省略时报 `git_log.unavailable`。 */
   readonly gitLog?: GitLogCommands | undefined
+  /** GitHub PR / Issue 集成（复用 gh CLI）。省略时报 `github.gh_unavailable`。 */
+  readonly github?: GithubCommands | undefined
   /**
    * 提交作者头像（ADR-0060）：按 Gravatar 哈希下载并以 `data:` 返回（CSP 不允许远程图片）。
    * 省略时 `gitAvatar.resolve` 返回空结果。
@@ -583,6 +588,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       endpoint.handle('hub.skills', (params) => hub.skills(params))
       endpoint.handle('hub.mcp', (params) => hub.mcp(params))
       endpoint.handle('mcp.list', (params) => mcp.list(params))
+      registerGithubHandlers(endpoint, options.github)
       endpoint.handle('mcp.get', (params) => mcp.get(params))
       endpoint.handle('mcp.add', (params) => mcp.add(params))
       endpoint.handle('mcp.update', (params) => mcp.update(params))

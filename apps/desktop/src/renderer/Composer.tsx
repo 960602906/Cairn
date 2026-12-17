@@ -33,6 +33,7 @@ import { extractAgents, mentionText } from './composer-tokens.js'
 import { sendGoalPrompt as runSendGoalPrompt } from './composer-actions.js'
 import { composerKeyDown, useComposerEffects, useComposerNotice } from './composer-hooks.js'
 import { ComposerForm, type ComposerFormProps } from './composer-form.js'
+import { formatGithubContextsForPrompt, useComposerGithubContext } from './ComposerGithubContext.js'
 import { lastTurnTarget, MAX_TEXTAREA_HEIGHT, type CommandNotice } from './composer-model.js'
 
 export { lastTurnTarget } from './composer-model.js'
@@ -89,6 +90,14 @@ export function Composer({
   const { t, i18n } = useTranslation('session')
   const { t: ts } = useTranslation('settings')
   const sendPrompt = useSessionStore((s) => s.sendPrompt)
+  const {
+    githubSupported,
+    githubContexts,
+    setGithubContexts,
+    removeGithubContext,
+    attachGithubRef,
+    pasteGithubUrls,
+  } = useComposerGithubContext(sessionId, { projectPath })
   const setSessionModel = useSessionStore((s) => s.setSessionModel)
   const setSessionThinkingLevel = useSessionStore((s) => s.setSessionThinkingLevel)
   const compactSession = useSessionStore((s) => s.compactSession)
@@ -393,14 +402,20 @@ export function Composer({
     }
     recordHistory(draft)
     const pendingAttachments = draftState.current.attachments
+    const pendingGithub = githubContexts
+    const promptWithContext =
+      pendingGithub.length > 0
+        ? `${formatGithubContextsForPrompt(pendingGithub)}\n\n${draft}`
+        : draft
     const sendingGoal = goalMode && !planMode
     setText('')
     setAttachments([])
+    setGithubContexts([])
     setSending(true)
     onPromptSent?.()
     const sent = sendingGoal
-      ? await sendGoalPrompt(draft, pendingAttachments)
-      : await sendPrompt(draft, planMode ? 'plan' : 'normal', {
+      ? await sendGoalPrompt(promptWithContext, pendingAttachments)
+      : await sendPrompt(promptWithContext, planMode ? 'plan' : 'normal', {
           ...referencesOf(draft),
           attachments: pendingAttachments,
         })
@@ -412,6 +427,7 @@ export function Composer({
     if (!sent) {
       setText((current) => (current === '' ? draft : current))
       setAttachments((current) => (current.length === 0 ? pendingAttachments : current))
+      setGithubContexts((current) => (current.length === 0 ? pendingGithub : current))
     }
     restoreComposerFocus()
   }
@@ -732,6 +748,10 @@ export function Composer({
     setGoalMode,
     modeMenuOpen,
     setModeMenuOpen,
+    githubContexts,
+    onRemoveGithubContext: removeGithubContext,
+    onAttachGithubRef: githubSupported ? attachGithubRef : undefined,
+    onPasteText: pasteGithubUrls,
     commandNotice,
     fileInput,
     providers,

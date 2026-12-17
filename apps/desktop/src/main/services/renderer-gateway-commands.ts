@@ -6,6 +6,9 @@ import {
   RpcError,
   type CommandOutputPush,
   type EventEnvelope,
+  type MainForRenderer,
+  type RendererForMain,
+  type RpcEndpoint,
   type UpdateStatus,
 } from '@cairn/protocol'
 import type { Handler, Requests } from './renderer-gateway-session-commands.js'
@@ -91,6 +94,32 @@ export interface MemoryCommands {
 /** 运行检查器（M4-04）。 */
 export interface InspectCommands {
   readonly inspect: Handler<'run.inspect'>
+}
+
+export interface GithubCommands {
+  readonly status: Handler<'github.status'>
+  readonly prCurrent: Handler<'github.pr.current'>
+  readonly prDraft: Handler<'github.pr.draft'>
+  readonly prCreate: Handler<'github.pr.create'>
+  readonly getItem: Handler<'github.item.get'>
+}
+
+export function registerGithubHandlers(
+  endpoint: Pick<RpcEndpoint<typeof MainForRenderer, typeof RendererForMain>, 'handle'>,
+  github: GithubCommands | undefined,
+): void {
+  const unavailable = (): never => {
+    throw new RpcError('github.gh_unavailable')
+  }
+  endpoint.handle('github.status', (params) => (github ? github.status(params) : unavailable()))
+  endpoint.handle('github.pr.current', (params) =>
+    github ? github.prCurrent(params) : unavailable(),
+  )
+  endpoint.handle('github.pr.draft', (params) => (github ? github.prDraft(params) : unavailable()))
+  endpoint.handle('github.pr.create', (params) =>
+    github ? github.prCreate(params) : unavailable(),
+  )
+  endpoint.handle('github.item.get', (params) => (github ? github.getItem(params) : unavailable()))
 }
 
 /** 活动中心（M4-06）：跨会话快照与就地审批。 */

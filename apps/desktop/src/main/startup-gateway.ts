@@ -10,6 +10,7 @@ import { createAppInfoCommands } from './services/app-info-service.js'
 import { readLicenseNotices } from './services/licenses-service.js'
 import { createMentionService, ripgrepFileLister } from './services/mention-service.js'
 import { createCredentialCommands } from './services/credential-store.js'
+import { createGithubService } from './services/github-service.js'
 import { createShellInfo } from './services/shell-info.js'
 import { applyWindowChrome, nativeThemeSource } from './window-chrome-main.js'
 
@@ -57,6 +58,7 @@ export function createStartupGateway(deps: StartupGatewayDeps) {
     updates,
   } = deps
 
+  const githubService = createGithubService({ storage, settings, credentials })
   const gateway = createRendererGateway({
     appInfo: createAppInfoCommands(
       () => appInfo,
@@ -76,6 +78,7 @@ export function createStartupGateway(deps: StartupGatewayDeps) {
     },
     projects,
     gitLog,
+    github: githubService,
     // 联网头像只在用户显式开启 gitGravatars 后请求；主进程下载后以 data: 交给界面（CSP 不放宽远程图片）。
     resolveGitAvatar: async (hash) => {
       if (settings.get().gitGravatars !== true) return {}
