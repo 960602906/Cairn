@@ -710,5 +710,72 @@ describe('createGithubService', () => {
       })
       await svcVar.prDraft({ sessionId: 's1' })
     }
+
+    // >10 subjects, diffStat without subjects, >10 comments, missing author/labels/body, empty stderr
+    exec.mockImplementation(async (file, args) => {
+      if (file === 'git' && args[0] === 'rev-parse') return { stdout: 'abc\n', stderr: '' }
+      if (file === 'git' && args[0] === 'log') {
+        return {
+          stdout: Array.from({ length: 12 }, (_, i) => `commit ${i}`).join('\n'),
+          stderr: '',
+        }
+      }
+      if (file === 'git' && args[0] === 'diff') return { stdout: '3 files changed\n', stderr: '' }
+      if (file === 'gh' && args[0] === 'pr' && args[1] === 'view') {
+        return {
+          stdout: JSON.stringify({
+            number: 88,
+            title: 'Many comments',
+            state: 'MERGED',
+            isDraft: false,
+            url: 'https://github.com/acme/cairn/pull/88',
+            baseRefName: 'main',
+            headRefName: 'feat/m',
+            statusCheckRollup: [{ name: 'ok', conclusion: 'SUCCESS', detailsUrl: 'https://ci/ok' }],
+            comments: Array.from({ length: 12 }, (_, i) => ({
+              author: { login: `u${i}` },
+              body: `c${i}`,
+              createdAt: '2026-12-17',
+            })),
+          }),
+          stderr: '',
+        }
+      }
+      if (file === 'gh' && args[0] === 'issue' && args[1] === 'view') {
+        return {
+          stdout: JSON.stringify({
+            number: 89,
+            title: 'Minimal issue',
+            state: 'OPEN',
+            url: 'https://github.com/acme/cairn/issues/89',
+          }),
+          stderr: '',
+        }
+      }
+      if (file === 'gh' && args[0] === 'pr' && args[1] === 'create') {
+        throw new Error('')
+      }
+      throw new Error('unexpected')
+    })
+    const svcNoAi = createGithubService({
+      storage,
+      settings: makeSettings(false),
+      credentials: { resolve: async () => undefined },
+      exec,
+    })
+    const longDraft = await svcNoAi.prDraft({ sessionId: 's1' })
+    expect(longDraft.body).toContain('commit 9')
+    expect(longDraft.body).not.toContain('commit 10')
+
+    const manyPr = await svcNoAi.prCurrent({ sessionId: 's1' })
+    expect(manyPr.pr?.comments).toHaveLength(10)
+    expect(manyPr.pr?.commentsCount).toBe(12)
+
+    const minIssue = await svcNoAi.getItem({ sessionId: 's1', ref: '#89' })
+    expect(minIssue).toMatchObject({ author: 'unknown', body: '', labels: [], comments: [] })
+
+    await expect(
+      svcNoAi.prCreate({ sessionId: 's1', title: 'T', body: 'B', pushBranch: false }),
+    ).rejects.toMatchObject({ code: GithubErrorCode.CommandFailed })
   })
 })

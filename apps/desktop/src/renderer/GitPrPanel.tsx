@@ -143,10 +143,9 @@ export function GitPrPanel({
     }
   }
 
-  const handleBringToChat = () => {
-    if (!pr) return
+  const handleBringToChat = (target: GithubPrSummary) => {
     window.dispatchEvent(
-      new CustomEvent(COMPOSER_INSERT_EVENT, { detail: { text: formatPrForChat(pr) } }),
+      new CustomEvent(COMPOSER_INSERT_EVENT, { detail: { text: formatPrForChat(target) } }),
     )
   }
 
@@ -265,7 +264,7 @@ export function GitPrPanel({
         </section>
 
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="primary" onClick={handleBringToChat}>
+          <Button size="sm" variant="primary" onClick={() => handleBringToChat(pr)}>
             {t('github.pr.bringToChat')}
           </Button>
           <Button size="sm" variant="secondary" onClick={() => window.open(pr.url, '_blank')}>
