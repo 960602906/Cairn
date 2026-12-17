@@ -874,5 +874,44 @@ describe('createGithubService', () => {
       },
     })
     expect(await svcSymEmpty.prCurrent({ sessionId: 's1' })).toEqual({ commitsAhead: 0 })
+
+    // git@github.com:org/repo without .git, plain fenced JSON, and gh stderr error
+    const svcSshNoGit = createGithubService({
+      storage,
+      settings: makeSettings(true),
+      credentials: { resolve: async () => ({ apiKey: 'sk' }) },
+      complete: async () => ({
+        ok: true,
+        text: '```\n{"title":"Fenced","body":"Body"}\n```',
+        usage: { inputTokens: 1, outputTokens: 1 },
+      }),
+      exec: async (file, args) => {
+        if (file === 'git' && args[0] === 'remote') {
+          return { stdout: 'git@github.com:acme/no-dotgit\n', stderr: '' }
+        }
+        if (file === 'git' && args[0] === 'rev-parse') return { stdout: 'main\n', stderr: '' }
+        if (file === 'git' && args[0] === 'symbolic-ref')
+          return { stdout: 'refs/remotes/origin/main\n', stderr: '' }
+        if (file === 'git' && args[0] === 'log') return { stdout: 'feat: x\n', stderr: '' }
+        if (file === 'git' && args[0] === 'diff') return { stdout: '', stderr: '' }
+        if (file === 'gh' && args[0] === '--version') return { stdout: '2.50\n', stderr: '' }
+        if (file === 'gh' && args[0] === 'auth') return { stdout: 'ok\n', stderr: '' }
+        if (file === 'gh' && args[0] === 'pr' && args[1] === 'create') {
+          const err = new Error('fail') as Error & { stderr?: string }
+          err.stderr = 'gh stderr error'
+          throw err
+        }
+        throw new Error('unexpected')
+      },
+    })
+    expect(await svcSshNoGit.status({ sessionId: 's1' })).toMatchObject({ repo: 'acme/no-dotgit' })
+    expect(await svcSshNoGit.prDraft({ sessionId: 's1' })).toMatchObject({
+      title: 'Fenced',
+      body: 'Body',
+      generatedBy: 'ai',
+    })
+    await expect(
+      svcSshNoGit.prCreate({ sessionId: 's1', title: 'T', body: 'B', pushBranch: false }),
+    ).rejects.toMatchObject({ code: GithubErrorCode.CommandFailed })
   })
 })

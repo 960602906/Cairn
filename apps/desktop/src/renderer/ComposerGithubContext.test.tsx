@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { I18nextProvider } from 'react-i18next'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -181,19 +181,38 @@ describe('ComposerGithubContext', () => {
     )
 
     await waitFor(() => expect(screen.getByTestId('supported').textContent).toBe('true'))
-    await userEvent.click(screen.getByRole('button', { name: 'paste' }))
+    fireEvent.click(screen.getByRole('button', { name: 'paste' }))
     expect(await screen.findByText('Issue https://github.com/acme/cairn/issues/12')).toBeTruthy()
     expect(fetchGithubItem).toHaveBeenCalledTimes(1)
 
-    // Deduplicate same issue
-    await userEvent.click(screen.getByRole('button', { name: 'attach' }))
+    // Deduplicate same issue, add a second distinct item, and remove one
+    fireEvent.click(screen.getByRole('button', { name: 'attach' }))
+    await waitFor(() => expect(fetchGithubItem).toHaveBeenCalledTimes(2))
     expect(screen.getAllByText(/^Issue https:/)).toHaveLength(1)
 
-    // Remove chip
-    await userEvent.click(screen.getByRole('button', { name: /移除/ }))
-    expect(screen.queryByText(/^Issue https:/)).toBeNull()
+    fetchGithubItem.mockResolvedValueOnce({
+      kind: 'pr' as const,
+      number: 13,
+      title: 'Second PR title',
+      state: 'OPEN',
+      author: 'bob',
+      url: 'https://github.com/acme/cairn/pull/13',
+      body: '',
+      labels: [],
+      comments: [],
+    } as never)
+    fireEvent.click(screen.getByRole('button', { name: 'attach' }))
+    expect(await screen.findByText('Second PR title')).toBeTruthy()
 
-    // Empty chips renders nothing & disabled attach returns undefined
+    // Remove first chip while keeping second
+    const removeButtons = screen.getAllByRole('button', { name: /移除/ })
+    fireEvent.click(removeButtons[0]!)
+    expect(screen.queryByText(/^Issue https:/)).toBeNull()
+    expect(screen.getByText('Second PR title')).toBeTruthy()
+  })
+
+  it('handles disabled repos, empty input, and pending loading state', async () => {
+    const i18n = createI18n('zh-CN')
     const fetchNone = vi.fn(async () => undefined)
     const disabledState = {
       fetchGithubItem: fetchNone,
