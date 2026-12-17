@@ -160,6 +160,7 @@ describe('Composer /goal', () => {
     onOpenPanel?: ((panel: string) => void) | undefined,
     status: SessionStatus = 'idle',
     inspection?: RunInspectResult,
+    extraStore?: Record<string, unknown>,
   ) {
     const setGoal = goalActions.setGoal ?? vi.fn(async () => ({ ok: true }))
     const pauseGoal = goalActions.pauseGoal ?? vi.fn(async () => ({ ok: true }))
@@ -175,6 +176,7 @@ describe('Composer /goal', () => {
       updateSettings: vi.fn(async () => ({ permissionMode: 'ask' })),
       renameSession: vi.fn(async () => true),
       setSessionAgent: vi.fn(async () => true),
+      ...extraStore,
       inspectRun: vi.fn(async () => undefined),
       listSkills: vi.fn(async () => []),
       delegationTargets: vi.fn(async () => undefined),
@@ -764,6 +766,46 @@ describe('Composer /goal', () => {
         'attachment.save',
         expect.objectContaining({ name: 'a.md' }),
         undefined,
+      )
+    })
+
+    it('shows #GitHub button on GitHub repos, attaches pasted Issue URL, and prepends untrusted context on send', async () => {
+      const fetchGithubItem = vi.fn(async () => ({
+        kind: 'issue' as const,
+        number: 42,
+        title: 'Bug 42',
+        state: 'OPEN',
+        author: 'alice',
+        url: 'https://github.com/acme/cairn/issues/42',
+        body: 'Repro',
+        labels: [],
+        comments: [],
+      }))
+      const getGithubStatus = vi.fn(async () => ({
+        available: true,
+        authenticated: true,
+        remoteKind: 'github' as const,
+        host: 'github.com',
+      }))
+      const { sendPrompt } = renderComposer(undefined, {}, undefined, 'idle', undefined, {
+        getGithubStatus,
+        fetchGithubItem,
+      })
+
+      expect(await screen.findByRole('button', { name: '拉取 Issue / PR' })).toBeTruthy()
+      const textarea = input()
+      fireEvent.paste(textarea, {
+        clipboardData: {
+          getData: (type: string) =>
+            type === 'text/plain' ? 'https://github.com/acme/cairn/issues/42' : '',
+        },
+      })
+      expect(await screen.findByText('Bug 42')).toBeTruthy()
+      fireEvent.change(textarea, { target: { value: 'Fix this' } })
+      fireEvent.submit(textarea.closest('form')!)
+      await waitFor(() => expect(sendPrompt).toHaveBeenCalled())
+      expect(String((sendPrompt.mock.calls[0] as unknown[] | undefined)?.[0])).toContain(
+        '<untrusted-github-context',
       )
     })
   })

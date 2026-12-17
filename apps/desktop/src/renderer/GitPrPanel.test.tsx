@@ -284,6 +284,19 @@ describe('GitPrPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: '刷新' }))
     expect(await screen.findByText(/#1 Simple PR/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '带入对话处理' }))
+    cleanup()
+
+    // Tests handleRegenerate returning undefined
+    const draftGithubPr = vi.fn().mockResolvedValue(undefined)
+    renderWithStore({
+      getGithubStatus,
+      getCurrentGithubPr: vi.fn(async () => ({ commitsAhead: 0 })),
+      draftGithubPr,
+    })
+    fireEvent.change(await screen.findByLabelText('PR 标题'), { target: { value: 'Keep' } })
+    fireEvent.click(screen.getByRole('button', { name: 'AI 重新生成' }))
+    await waitFor(() => expect(draftGithubPr).toHaveBeenCalled())
+    expect((screen.getByLabelText('PR 标题') as HTMLInputElement).value).toBe('Keep')
   })
 
   it('auto-generates AI PR draft, regenerates, and creates PR on confirmation', async () => {

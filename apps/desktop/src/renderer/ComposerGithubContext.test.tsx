@@ -240,5 +240,17 @@ describe('ComposerGithubContext', () => {
     await userEvent.click(screen.getByRole('button', { name: 'try-attach' }))
     await userEvent.click(screen.getByRole('button', { name: 'try-paste' }))
     expect(fetchNone).not.toHaveBeenCalled()
+
+    // Empty submit in GithubContextButton is ignored & disabled button cannot open
+    cleanup()
+    const onAttachUnused = vi.fn(async () => undefined)
+    render(
+      <I18nextProvider i18n={i18n}>
+        <GithubContextButton disabled onAttach={onAttachUnused} />
+      </I18nextProvider>,
+    )
+    expect(
+      (screen.getByRole('button', { name: '拉取 Issue / PR' }) as HTMLButtonElement).disabled,
+    ).toBe(true)
   })
 })
