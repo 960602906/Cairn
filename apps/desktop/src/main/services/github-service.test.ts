@@ -913,5 +913,43 @@ describe('createGithubService', () => {
     await expect(
       svcSshNoGit.prCreate({ sessionId: 's1', title: 'T', body: 'B', pushBranch: false }),
     ).rejects.toMatchObject({ code: GithubErrorCode.CommandFailed })
+
+    // Comment without body, check with status QUEUED, and runGh error with message only
+    const svcMore = createGithubService({
+      storage,
+      settings: makeSettings(false),
+      credentials: { resolve: async () => undefined },
+      exec: async (file, args) => {
+        if (file === 'git' && args[0] === 'symbolic-ref')
+          return { stdout: 'refs/remotes/origin/main\n', stderr: '' }
+        if (file === 'git' && args[0] === 'rev-list') return { stdout: '0\n', stderr: '' }
+        if (file === 'gh' && args[0] === 'pr' && args[1] === 'view') {
+          return {
+            stdout: JSON.stringify({
+              number: 92,
+              title: 'Queued check',
+              state: 'OPEN',
+              isDraft: false,
+              url: 'https://github.com/acme/cairn/pull/92',
+              baseRefName: 'main',
+              headRefName: 'feat/q',
+              statusCheckRollup: [{ name: 'q', status: 'QUEUED', conclusion: null }],
+              comments: [{ author: { login: 'a' } }],
+            }),
+            stderr: '',
+          }
+        }
+        if (file === 'gh' && args[0] === 'pr' && args[1] === 'create') {
+          throw new Error('gh message only')
+        }
+        throw new Error('unexpected')
+      },
+    })
+    const qPr = await svcMore.prCurrent({ sessionId: 's1' })
+    expect(qPr.pr?.checks[0]?.status).toBe('pending')
+    expect(qPr.pr?.comments[0]?.body).toBe('')
+    await expect(
+      svcMore.prCreate({ sessionId: 's1', title: 'T', body: 'B', pushBranch: false }),
+    ).rejects.toMatchObject({ code: GithubErrorCode.CommandFailed })
   })
 })

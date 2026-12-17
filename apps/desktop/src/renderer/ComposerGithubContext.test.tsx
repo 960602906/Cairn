@@ -313,6 +313,8 @@ describe('ComposerGithubContext', () => {
     await userEvent.type(pendingInput, '#77')
     await userEvent.click(screen.getAllByRole('button', { name: '拉取 Issue / PR' })[1]!)
     expect(screen.getByText('拉取中…')).toBeTruthy()
+    await userEvent.type(pendingInput, '{Enter}')
+    expect(pendingAttach).toHaveBeenCalledTimes(1)
     resolvePending(undefined)
     await waitFor(() =>
       expect(screen.queryByLabelText('输入 #编号 或粘贴 GitHub Issue/PR 链接')).toBeNull(),

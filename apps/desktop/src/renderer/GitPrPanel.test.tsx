@@ -340,6 +340,26 @@ describe('GitPrPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'AI 重新生成' }))
     fireEvent.click(screen.getByRole('button', { name: '确认推送并创建 PR' }))
     expect(screen.getByRole('button', { name: '确认推送并创建 PR' })).toBeTruthy()
+    cleanup()
+
+    // Handles undefined status, undefined current PR, and undefined initial draft when commitsAhead > 0
+    renderWithStore({ getGithubStatus: vi.fn(async () => undefined) })
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '确认推送并创建 PR' })).toBeTruthy(),
+    )
+    cleanup()
+
+    const draftUndef = vi.fn(async () => undefined)
+    renderWithStore({
+      getGithubStatus: vi.fn(async () => ({
+        available: true,
+        authenticated: true,
+        remoteKind: 'github' as const,
+      })),
+      getCurrentGithubPr: vi.fn(async () => ({ commitsAhead: 2 })),
+      draftGithubPr: draftUndef,
+    })
+    await waitFor(() => expect(draftUndef).toHaveBeenCalled())
   })
 
   it('auto-generates AI PR draft, regenerates, and creates PR on confirmation', async () => {
