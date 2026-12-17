@@ -248,6 +248,41 @@ describe('goal actions in session store', () => {
     expect(calls.at(-1)).toEqual(['goal.clear', { sessionId: 's1' }])
   })
 
+  it('invokes GitHub PR and Issue IPC methods through catalog slice', async () => {
+    const { api, calls } = fakeApi({
+      'github.status': () => ({ available: true, authenticated: true }),
+      'github.pr.current': () => ({ commitsAhead: 1 }),
+      'github.pr.draft': () => ({ title: 'T', body: 'B', baseRef: 'main', generatedBy: 'ai' }),
+      'github.pr.create': () => ({ number: 1, url: 'https://github.com/a/b/pull/1' }),
+      'github.item.get': () => ({
+        kind: 'issue',
+        number: 1,
+        title: 'I',
+        state: 'OPEN',
+        author: 'u',
+        url: 'https://github.com/a/b/issues/1',
+        body: '',
+        labels: [],
+        comments: [],
+      }),
+    })
+    const store = createSessionStore(api)
+    await expect(store.getState().getGithubStatus('s1')).resolves.toEqual({
+      available: true,
+      authenticated: true,
+    })
+    await expect(store.getState().getCurrentGithubPr('s1')).resolves.toEqual({ commitsAhead: 1 })
+    await expect(store.getState().draftGithubPr('s1')).resolves.toMatchObject({ title: 'T' })
+    await expect(store.getState().draftGithubPr('s1', 'develop')).resolves.toMatchObject({
+      title: 'T',
+    })
+    expect(calls.at(-1)).toEqual(['github.pr.draft', { sessionId: 's1', baseRef: 'develop' }])
+    await expect(
+      store.getState().createGithubPr({ sessionId: 's1', title: 'T', body: 'B', pushBranch: true }),
+    ).resolves.toEqual({ number: 1, url: 'https://github.com/a/b/pull/1' })
+    await expect(store.getState().fetchGithubItem('s1', '#1')).resolves.toMatchObject({ number: 1 })
+  })
+
   it('returns the error code without writing a global error', async () => {
     const { api } = fakeApi({
       'goal.set': () => {

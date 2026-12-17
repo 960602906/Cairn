@@ -42,7 +42,9 @@ function remoteHostOf(url: string): string {
 }
 
 /** 从 origin 的地址判断平台；识别不了主机名时归为私有 Git。 */
-function parseRemote(url: string): { remote: GitRemoteKind; remoteHost?: string } | undefined {
+export function parseGitRemote(
+  url: string,
+): { remote: GitRemoteKind; remoteHost?: string } | undefined {
   if (url === '') return undefined
   const lower = remoteHostOf(url).toLowerCase()
   if (lower === 'github.com' || lower.endsWith('.github.com')) {
@@ -104,7 +106,7 @@ export async function readGitInfo(git: GitRunner, path: string): Promise<Project
     })
     const origin = await git.run(['remote', 'get-url', 'origin'], { cwd: path, allowFail: true })
     const parsed =
-      origin.code === 0 ? parseRemote(origin.stdout.toString('utf8').trim()) : undefined
+      origin.code === 0 ? parseGitRemote(origin.stdout.toString('utf8').trim()) : undefined
     return {
       branch,
       ...(listed.code === 0 ? { branches: parseBranches(listed.stdout.toString('utf8')) } : {}),

@@ -58,6 +58,7 @@ import type { Requests, SessionCommands } from './renderer-gateway-session-comma
 
 export type { SessionCommands } from './renderer-gateway-session-commands.js'
 
+import { registerGithubHandlers, registerMcpHandlers } from './renderer-gateway-commands.js'
 import type {
   ActivityCommands,
   ApprovalCommands,
@@ -65,6 +66,7 @@ import type {
   ChangeSetCommands,
   CheckpointCommands,
   CommandCommands,
+  GithubCommands,
   InspectCommands,
   MemoryCommands,
   PermissionCommands,
@@ -88,6 +90,7 @@ export type {
   ChangeSetCommands,
   CheckpointCommands,
   CommandCommands,
+  GithubCommands,
   InspectCommands,
   MemoryCommands,
   PermissionCommands,
@@ -118,6 +121,8 @@ export interface RendererGatewayOptions {
   readonly projects: ProjectCommands
   /** 只读 Git 提交图与单提交文件 Diff（ADR-0060）。省略时报 `git_log.unavailable`。 */
   readonly gitLog?: GitLogCommands | undefined
+  /** GitHub PR / Issue 集成（复用 gh CLI）。省略时报 `github.gh_unavailable`。 */
+  readonly github?: GithubCommands | undefined
   /**
    * 提交作者头像（ADR-0060）：按 Gravatar 哈希下载并以 `data:` 返回（CSP 不允许远程图片）。
    * 省略时 `gitAvatar.resolve` 返回空结果。
@@ -590,16 +595,8 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       endpoint.handle('skill.setEnabled', (params) => skills.setEnabled(params))
       endpoint.handle('hub.skills', (params) => hub.skills(params))
       endpoint.handle('hub.mcp', (params) => hub.mcp(params))
-      endpoint.handle('mcp.list', (params) => mcp.list(params))
-      endpoint.handle('mcp.get', (params) => mcp.get(params))
-      endpoint.handle('mcp.add', (params) => mcp.add(params))
-      endpoint.handle('mcp.update', (params) => mcp.update(params))
-      endpoint.handle('mcp.remove', (params) => mcp.remove(params))
-      endpoint.handle('mcp.reconnect', (params) => mcp.reconnect(params))
-      endpoint.handle('mcp.setEnabled', (params) => mcp.setEnabled(params))
-      endpoint.handle('mcp.tools', (params) => mcp.tools(params))
-      endpoint.handle('mcp.setTool', (params) => mcp.setTool(params))
-      endpoint.handle('mcp.logs', (params) => mcp.logs(params))
+      registerGithubHandlers(endpoint, options.github)
+      registerMcpHandlers(endpoint, mcp)
       endpoint.handle('agent.list', (params) => agents.list(params))
       endpoint.handle('agent.get', (params) => agents.get(params))
       endpoint.handle('agent.saveDraft', (params) => agents.saveDraft(params))
@@ -778,7 +775,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
     },
 
     close() {
-      for (const unsub of [
+      const unsubs = [
         unsubscribeEvents,
         unsubscribeApprovals,
         unsubscribeQuestions,
@@ -790,9 +787,8 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
         unsubscribeUpdate,
         unsubscribeSchedule,
         unsubscribeArtifacts,
-      ]) {
-        unsub()
-      }
+      ]
+      for (const unsub of unsubs) unsub()
       for (const connection of [...connections]) connection.close()
     },
   }

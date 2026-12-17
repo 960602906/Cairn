@@ -205,6 +205,7 @@ function setup(
     withGitLog = true,
     withGitAvatar = true,
     withTerminals = true,
+    github,
   }: {
     withMentions?: boolean
     withAttachments?: boolean
@@ -212,6 +213,7 @@ function setup(
     withGitLog?: boolean
     withGitAvatar?: boolean
     withTerminals?: boolean
+    github?: Parameters<typeof createRendererGateway>[0]['github']
   } = {},
 ) {
   mentions = withMentions
@@ -647,6 +649,7 @@ function setup(
     viewSnapshots: storage.sessionViewSnapshots,
     commands,
     projects,
+    ...(github ? { github } : {}),
     files: {
       list: vi.fn(async () => ({ entries: [], truncated: false })),
       read: vi.fn(async () => ({ content: { kind: 'text' as const, text: 'hello' } })),
@@ -1980,6 +1983,70 @@ describe('createRendererGateway: commands and lifecycle', () => {
     expect(projects.gitPush).toHaveBeenCalledWith({ path: '/work' })
     expect(projects.update).toHaveBeenCalledOnce()
     expect(projects.remove).toHaveBeenCalledOnce()
+  })
+
+  it('delegates github requests or reports gh_unavailable when github service is omitted', async () => {
+    const { client: unconfigured } = setup()
+    await expect(unconfigured.request('github.status', { sessionId: 's1' })).rejects.toMatchObject({
+      code: 'github.gh_unavailable',
+    })
+    await expect(
+      unconfigured.request('github.pr.current', { sessionId: 's1' }),
+    ).rejects.toMatchObject({ code: 'github.gh_unavailable' })
+    await expect(
+      unconfigured.request('github.pr.draft', { sessionId: 's1' }),
+    ).rejects.toMatchObject({ code: 'github.gh_unavailable' })
+    await expect(
+      unconfigured.request('github.pr.create', {
+        sessionId: 's1',
+        title: 'T',
+        body: 'B',
+        pushBranch: false,
+      }),
+    ).rejects.toMatchObject({ code: 'github.gh_unavailable' })
+    await expect(
+      unconfigured.request('github.item.get', { sessionId: 's1', ref: '#1' }),
+    ).rejects.toMatchObject({ code: 'github.gh_unavailable' })
+
+    const { client } = setup(undefined, {
+      github: {
+        status: async () => ({ available: true, authenticated: true }),
+        prCurrent: async () => ({ commitsAhead: 1 }),
+        prDraft: async () => ({ title: 'T', body: 'B', baseRef: 'main', generatedBy: 'ai' }),
+        prCreate: async () => ({ number: 1, url: 'https://github.com/a/b/pull/1' }),
+        getItem: async () => ({
+          kind: 'issue',
+          number: 1,
+          title: 'I',
+          state: 'OPEN',
+          author: 'u',
+          url: 'https://github.com/a/b/issues/1',
+          body: '',
+          labels: [],
+          comments: [],
+        }),
+      },
+    })
+    await expect(client.request('github.status', { sessionId: 's1' })).resolves.toMatchObject({
+      available: true,
+    })
+    await expect(client.request('github.pr.current', { sessionId: 's1' })).resolves.toEqual({
+      commitsAhead: 1,
+    })
+    await expect(client.request('github.pr.draft', { sessionId: 's1' })).resolves.toMatchObject({
+      title: 'T',
+    })
+    await expect(
+      client.request('github.pr.create', {
+        sessionId: 's1',
+        title: 'T',
+        body: 'B',
+        pushBranch: false,
+      }),
+    ).resolves.toEqual({ number: 1, url: 'https://github.com/a/b/pull/1' })
+    await expect(
+      client.request('github.item.get', { sessionId: 's1', ref: '#1' }),
+    ).resolves.toMatchObject({ number: 1 })
   })
 
   it('delegates file reads for the workspace tree', async () => {

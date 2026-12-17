@@ -7,13 +7,14 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { GitGraphPanel } from './GitGraphPanel.js'
+import { GitPrPanel } from './GitPrPanel.js'
 import { GitWorkingChanges } from './GitWorkingChanges.js'
 import type { SessionPanelContext } from './SessionPanels.js'
 import { useSessionStore } from './store-context.js'
 import { SegmentedControl } from './ui/index.js'
 import { useGitWorkingStatus } from './use-git-working-status.js'
 
-export type GitPanelMode = 'changes' | 'graph'
+export type GitPanelMode = 'changes' | 'graph' | 'pr'
 
 export function GitPanel(context: SessionPanelContext) {
   const { t } = useTranslation('session')
@@ -40,6 +41,8 @@ export function GitPanel(context: SessionPanelContext) {
   })
 
   const workingCount = workingStatus?.isRepo ? workingStatus.files.length : 0
+  const getGithubStatus = useSessionStore((s) => s.getGithubStatus)
+  const [showPrTab, setShowPrTab] = useState(true)
   const [userMode, setUserMode] = useState<GitPanelMode>()
   const [autoMode, setAutoMode] = useState<GitPanelMode>(() =>
     workingCount > 0 ? 'changes' : 'graph',
@@ -50,11 +53,34 @@ export function GitPanel(context: SessionPanelContext) {
   }, [projectId])
 
   useEffect(() => {
+    if (!active || workingStatus?.isRepo === false) {
+      if (workingStatus?.isRepo === false) setShowPrTab(false)
+      return
+    }
+    if (typeof getGithubStatus !== 'function') {
+      setShowPrTab(true)
+      return
+    }
+    let cancelled = false
+    void getGithubStatus(sessionId).then((status) => {
+      if (cancelled || !status) return
+      const supported = status.reason !== 'not_github_repo'
+      setShowPrTab(supported)
+      if (!supported) {
+        setUserMode((prev) => (prev === 'pr' ? undefined : prev))
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [active, sessionId, projectId, workingStatus?.isRepo, getGithubStatus])
+
+  useEffect(() => {
     if (userMode !== undefined || workingStatus === undefined) return
     setAutoMode(workingStatus.isRepo && workingStatus.files.length > 0 ? 'changes' : 'graph')
   }, [userMode, workingStatus])
 
-  const mode = userMode ?? autoMode
+  const mode = !showPrTab && (userMode ?? autoMode) === 'pr' ? autoMode : (userMode ?? autoMode)
   const changesLabel =
     workingCount > 0
       ? `${t('gitWorking.tab.changes')} · ${workingCount}`
@@ -68,10 +94,22 @@ export function GitPanel(context: SessionPanelContext) {
       options={[
         { value: 'changes', label: changesLabel },
         { value: 'graph', label: t('gitWorking.tab.graph') },
+        ...(showPrTab ? [{ value: 'pr' as const, label: t('gitWorking.tab.pr') }] : []),
       ]}
       onChange={(next) => setUserMode(next)}
     />
   )
+
+  if (mode === 'pr') {
+    return (
+      <div className="flex h-full flex-col">
+        <div className="flex shrink-0 items-center px-3 pt-1 pb-2">{switcher}</div>
+        <div className="min-h-0 flex-1 overflow-hidden">
+          <GitPrPanel sessionId={sessionId} active={active} />
+        </div>
+      </div>
+    )
+  }
 
   if (mode === 'changes') {
     return (
