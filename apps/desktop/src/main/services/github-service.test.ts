@@ -952,4 +952,158 @@ describe('createGithubService', () => {
       svcMore.prCreate({ sessionId: 's1', title: 'T', body: 'B', pushBranch: false }),
     ).rejects.toMatchObject({ code: GithubErrorCode.CommandFailed })
   })
+
+  it('covers remaining status, draft, and prCurrent branches after main merge', async () => {
+    const { storage } = setupSession('/repo/wt-cov-branches')
+    const exec = vi.fn<ExecCommandFn>(async (file, args) => {
+      if (file === 'git' && args[0] === 'remote' && args[1] === 'get-url') {
+        return { stdout: 'https://gitlab.com/acme/off.git\n', stderr: '' }
+      }
+      if (file === 'git' && args[0] === 'symbolic-ref') {
+        return { stdout: 'refs/remotes/origin/\n', stderr: '' }
+      }
+      if (file === 'git' && args[0] === 'rev-parse' && args[1] === '--verify') {
+        return { stdout: 'abc123\n', stderr: '' }
+      }
+      if (file === 'git' && args[0] === 'rev-parse' && args[1] === '--abbrev-ref') {
+        return { stdout: 'feat/cov\n', stderr: '' }
+      }
+      if (file === 'git' && args[0] === 'log') return { stdout: '\n', stderr: '' }
+      if (file === 'git' && args[0] === 'diff' && args[1] === '--stat') {
+        return { stdout: ' README.md | 2 +\n', stderr: '' }
+      }
+      if (file === 'git' && args[0] === 'rev-list') return { stdout: '0\n', stderr: '' }
+      if (file === 'gh' && args[0] === 'pr' && args[1] === 'view') {
+        const err = new Error('gh failed') as Error & { stderr?: string }
+        err.stderr = 'could not find pull request for branch'
+        throw err
+      }
+      throw new Error(`unexpected ${file} ${args.join(' ')}`)
+    })
+
+    const svc = createGithubService({
+      storage,
+      settings: makeSettings(true),
+      credentials: { resolve: async () => ({ apiKey: 'sk' }) },
+      exec,
+      complete: async () => ({
+        ok: true,
+        text: '```json\n\n```',
+        usage: { inputTokens: 1, outputTokens: 1 },
+      }),
+    })
+
+    const status = await svc.status({ sessionId: 's1' })
+    expect(status).toMatchObject({ reason: 'not_github_repo', remoteKind: 'git', defaultBranch: 'main' })
+
+    const draft = await svc.prDraft({ sessionId: 's1', baseRef: 'main' })
+    expect(draft.generatedBy).toBe('fallback')
+    expect(draft.title).toBe('feat/cov')
+    expect(draft.baseRef).toBe('main')
+
+    const execPr = vi.fn<ExecCommandFn>(async (file, args) => {
+      if (file === 'git' && args[0] === 'symbolic-ref') {
+        return { stdout: 'refs/remotes/origin/main\n', stderr: '' }
+      }
+      if (file === 'git' && args[0] === 'rev-list') return { stdout: '0\n', stderr: '' }
+      if (file === 'gh' && args[0] === 'pr' && args[1] === 'view') {
+        return {
+          stdout: JSON.stringify({
+            number: 70,
+            title: 'Named check',
+            state: 'OPEN',
+            isDraft: false,
+            url: 'https://github.com/acme/cairn/pull/70',
+            baseRefName: 'main',
+            headRefName: 'feat/cov',
+            statusCheckRollup: [{ name: 'named-only', conclusion: 'SUCCESS' }],
+            comments: [],
+          }),
+          stderr: '',
+        }
+      }
+      throw new Error(`unexpected ${file} ${args.join(' ')}`)
+    })
+    const svcPr = createGithubService({
+      storage,
+      settings: makeSettings(false),
+      credentials: { resolve: async () => undefined },
+      exec: execPr,
+    })
+    const current = await svcPr.prCurrent({ sessionId: 's1' })
+    expect(current.pr?.checks[0]).toMatchObject({ name: 'named-only', status: 'pass' })
+    expect(await svc.prCurrent({ sessionId: 's1' })).toEqual({ commitsAhead: 0 })
+
+    const svcNoRemote = createGithubService({
+      storage,
+      settings: makeSettings(false),
+      credentials: { resolve: async () => undefined },
+      exec: async (file, args) => {
+        if (file === 'git' && args[0] === 'remote') throw new Error('no remote')
+        if (file === 'git' && args[0] === 'symbolic-ref') throw new Error('no symref')
+        throw new Error(`unexpected ${file}`)
+      },
+    })
+    expect(await svcNoRemote.status({ sessionId: 's1' })).toMatchObject({
+      reason: 'not_github_repo',
+      remoteKind: 'none',
+    })
+
+    const svcDiffAi = createGithubService({
+      storage,
+      settings: makeSettings(true),
+      credentials: { resolve: async () => ({ apiKey: 'sk' }) },
+      complete: async () => ({
+        ok: true,
+        text: '{"title":"Only diff","body":"From stat"}',
+        usage: { inputTokens: 1, outputTokens: 1 },
+      }),
+      exec: async (file, args) => {
+        if (file === 'git' && args[0] === 'rev-parse' && args[1] === '--verify') {
+          return { stdout: 'deadbeef\n', stderr: '' }
+        }
+        if (file === 'git' && args[0] === 'log') return { stdout: '', stderr: '' }
+        if (file === 'git' && args[0] === 'diff') return { stdout: '3 files changed\n', stderr: '' }
+        if (file === 'git' && args[0] === 'symbolic-ref') {
+          return { stdout: 'refs/remotes/origin/main\n', stderr: '' }
+        }
+        throw new Error(`unexpected ${file}`)
+      },
+    })
+    expect(await svcDiffAi.prDraft({ sessionId: 's1' })).toMatchObject({
+      title: 'Only diff',
+      generatedBy: 'ai',
+    })
+
+    const svcKindless = createGithubService({
+      storage,
+      settings: makeSettings(false),
+      credentials: { resolve: async () => undefined },
+      exec: async (file, args) => {
+        if (file === 'git' && args[0] === 'remote') {
+          return { stdout: 'https://github.com/acme/cairn.git\n', stderr: '' }
+        }
+        if (file === 'gh' && args[0] === 'issue' && args[1] === 'view') {
+          const err = new Error('not found') as Error & { stderr?: string }
+          err.stderr = 'not found'
+          throw err
+        }
+        if (file === 'gh' && args[0] === 'pr' && args[1] === 'view') {
+          return {
+            stdout: JSON.stringify({
+              number: 5,
+              title: 'Guessed PR',
+              state: 'OPEN',
+              url: 'https://github.com/acme/cairn/pull/5',
+              labels: [{ name: 'bug' }, { name: undefined }],
+            }),
+            stderr: '',
+          }
+        }
+        throw new Error(`unexpected ${file}`)
+      },
+    })
+    const guessed = await svcKindless.getItem({ sessionId: 's1', ref: '5' })
+    expect(guessed).toMatchObject({ kind: 'pr', labels: ['bug'] })
+  })
 })
