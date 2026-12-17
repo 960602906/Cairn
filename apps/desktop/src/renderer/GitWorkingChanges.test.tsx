@@ -427,4 +427,109 @@ describe('GitWorkingChanges & GitPanel', () => {
     fireEvent.focus(window)
     await waitFor(() => expect(failFirst).toBe(false))
   })
+
+  it('shows PR tab for GitHub repos and hides it for non-GitHub repos', async () => {
+    const i18n = createI18n('zh-CN')
+    ;(window as { cairn?: unknown }).cairn = {
+      ready: async () => ({ ok: true, result: undefined }),
+      request: async (method: string) => {
+        if (method === 'project.gitWorkingStatus') {
+          return {
+            ok: true,
+            result: {
+              isRepo: true,
+              currentBranch: 'feat/x',
+              working: { staged: 0, unstaged: 0, untracked: 0, total: 0 },
+              files: [],
+            },
+          }
+        }
+        if (method === 'project.gitLog') {
+          return {
+            ok: true,
+            result: {
+              isRepo: true,
+              currentBranch: 'feat/x',
+              branches: ['feat/x'],
+              working: { staged: 0, unstaged: 0, untracked: 0, total: 0 },
+              commits: [],
+              hasMore: false,
+            },
+          }
+        }
+        return { ok: true, result: {} }
+      },
+      on: () => () => undefined,
+    }
+    let isGithub = true
+    const getGithubStatus = vi.fn(async () =>
+      isGithub
+        ? { available: true, authenticated: true, remoteKind: 'github' }
+        : {
+            available: false,
+            authenticated: false,
+            remoteKind: 'gitee',
+            reason: 'not_github_repo',
+          },
+    )
+    const store = createStore<Record<string, unknown>>(() => ({
+      changes: {},
+      settings: {},
+      getGithubStatus,
+      getCurrentGithubPr: async () => ({ commitsAhead: 0 }),
+    }))
+    const view = {
+      ...createSessionView('s1'),
+      info: {
+        projectId: 'p1',
+        projectPath: '/work/demo',
+        workspacePath: '/work/demo',
+        title: 'Clean',
+        model: undefined,
+        thinkingLevel: undefined,
+        team: undefined,
+        createdAt: 1,
+      },
+    }
+    const { rerender } = render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreProvider store={store as never}>
+          <GitPanel
+            sessionId="s1"
+            view={view}
+            status="idle"
+            active
+            selectedPlanId={undefined}
+            selectedChangeSetId={undefined}
+            selectedRunId={undefined}
+            onOpenPanel={() => undefined}
+          />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+
+    const prTab = await screen.findByRole('radio', { name: 'PR' })
+    fireEvent.click(prTab)
+    expect(await screen.findByText(/暂无相对/)).toBeTruthy()
+
+    // Switching to a non-GitHub project hides PR tab and resets mode
+    isGithub = false
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreProvider store={store as never}>
+          <GitPanel
+            sessionId="s1"
+            view={{ ...view, info: { ...view.info, projectId: 'p2' } }}
+            status="idle"
+            active
+            selectedPlanId={undefined}
+            selectedChangeSetId={undefined}
+            selectedRunId={undefined}
+            onOpenPanel={() => undefined}
+          />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    await waitFor(() => expect(screen.queryByRole('radio', { name: 'PR' })).toBeNull())
+  })
 })
