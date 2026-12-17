@@ -28,6 +28,10 @@ import type {
   ContentPart,
   ErrorInfo,
   FileChangeSummary,
+  GithubItemContext,
+  GithubPrDraft,
+  GithubPrSummary,
+  GithubStatus,
   FileContent,
   FileSearchEntry,
   HubMcpCard,
@@ -326,6 +330,23 @@ export interface SessionActions {
   pinMemory(memoryId: string, pinned: boolean): Promise<boolean>
   /** 管理界面：删除一条记忆；给了 `sessionId` 时会话里的提议卡片一起消失。 */
   deleteMemory(memoryId: string, sessionId?: string): Promise<boolean>
+  /** GitHub PR / Issue 集成（复用本机 gh CLI）。 */
+  getGithubStatus(sessionId: string): Promise<GithubStatus | undefined>
+  getCurrentGithubPr(
+    sessionId: string,
+  ): Promise<
+    { readonly pr?: GithubPrSummary | undefined; readonly commitsAhead: number } | undefined
+  >
+  draftGithubPr(sessionId: string, baseRef?: string): Promise<GithubPrDraft | undefined>
+  createGithubPr(params: {
+    readonly sessionId: string
+    readonly title: string
+    readonly body: string
+    readonly baseRef?: string | undefined
+    readonly draft?: boolean | undefined
+    readonly pushBranch: boolean
+  }): Promise<{ readonly number: number; readonly url: string } | undefined>
+  fetchGithubItem(sessionId: string, ref: string): Promise<GithubItemContext | undefined>
   /** 查询当前记忆嵌入模型与本地向量索引进度。 */
   getMemoryEmbeddingStatus(): Promise<
     | {

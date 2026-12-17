@@ -2,7 +2,13 @@
 import { ArrowUp, Paperclip, Square } from 'lucide-react'
 import type { FormEvent, MutableRefObject, RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { AgentDefinitionRef, ModelRef, ProviderConfig, ReasoningEffort } from '@cairn/protocol'
+import type {
+  AgentDefinitionRef,
+  GithubItemContext,
+  ModelRef,
+  ProviderConfig,
+  ReasoningEffort,
+} from '@cairn/protocol'
 import type { SessionView } from '@cairn/core'
 import { AgentPicker } from './agents/AgentPicker.js'
 import {
@@ -12,6 +18,7 @@ import {
 } from './composer-attachments.js'
 import type { AvailableComposerCommand } from './composer-shared.js'
 import { ComposerAttachments } from './ComposerAttachments.js'
+import { GithubContextButton, GithubContextChips } from './ComposerGithubContext.js'
 import { COMMAND_LIST_ID, commandOptionId } from './ComposerCommandList.js'
 import { ComposerHighlight } from './ComposerHighlight.js'
 import { MENTION_LIST_ID, type useMentionMenu } from './ComposerMentions.js'
@@ -68,6 +75,10 @@ export interface ComposerFormProps {
   readonly setGoalMode: (update: (on: boolean) => boolean) => void
   readonly modeMenuOpen: boolean
   readonly setModeMenuOpen: (open: boolean) => void
+  readonly githubContexts?: readonly GithubItemContext[] | undefined
+  readonly onRemoveGithubContext?: ((kind: 'issue' | 'pr', number: number) => void) | undefined
+  readonly onAttachGithubRef?: ((ref: string) => Promise<string | undefined>) | undefined
+  readonly onPasteText?: ((text: string) => void) | undefined
   readonly commandNotice: CommandNotice | null
   readonly fileInput: RefObject<HTMLInputElement | null>
   readonly providers: readonly ProviderConfig[]
@@ -126,6 +137,10 @@ export function ComposerForm(props: ComposerFormProps) {
     setGoalMode,
     modeMenuOpen,
     setModeMenuOpen,
+    githubContexts,
+    onRemoveGithubContext,
+    onAttachGithubRef,
+    onPasteText,
     commandNotice,
     fileInput,
     providers,
@@ -217,6 +232,9 @@ export function ComposerForm(props: ComposerFormProps) {
           )
         }
       />
+      {githubContexts && onRemoveGithubContext && (
+        <GithubContextChips items={githubContexts} onRemove={onRemoveGithubContext} />
+      )}
       <div className="relative">
         <textarea
           ref={textarea}
@@ -253,6 +271,13 @@ export function ComposerForm(props: ComposerFormProps) {
           }}
           onKeyDown={keyDown}
           onSelect={mention.onCaret}
+          onPaste={(e) => {
+            const pasted =
+              typeof e.clipboardData?.getData === 'function'
+                ? e.clipboardData.getData('text/plain')
+                : ''
+            if (pasted) onPasteText?.(pasted)
+          }}
           className="relative block max-h-[200px] min-h-6 w-full resize-none overflow-y-hidden break-words bg-transparent px-1 text-body text-transparent caret-fg outline-none placeholder:text-faint"
         />
         <ComposerHighlight
@@ -286,6 +311,9 @@ export function ComposerForm(props: ComposerFormProps) {
         >
           <Paperclip />
         </Button>
+        {onAttachGithubRef && (
+          <GithubContextButton disabled={sending} onAttach={onAttachGithubRef} />
+        )}
         <AgentPicker
           sessionId={sessionId}
           agent={agent}

@@ -1,0 +1,680 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Cairn · GitHub PR / Issue 集成 UI 设计稿</title>
+    <style>
+      :root {
+        --chrome: #f1f2f4;
+        --paper: #ffffff;
+        --sunk: #f6f7f9;
+        --sunk2: #eceef2;
+        --raise: #ffffff;
+        --hover: rgba(15, 23, 42, 0.045);
+        --hair: rgba(15, 23, 42, 0.09);
+        --hair2: rgba(15, 23, 42, 0.16);
+        --fg: #111318;
+        --fg2: #3b404d;
+        --muted: #666d7c;
+        --faint: #9299a8;
+        --accent: #4f46e5;
+        --accent-soft: rgba(79, 70, 229, 0.1);
+        --ok: #15803d;
+        --ok-soft: rgba(21, 128, 61, 0.1);
+        --warn: #b45309;
+        --warn-soft: rgba(180, 83, 9, 0.1);
+        --danger: #b91c1c;
+        --danger-soft: rgba(185, 28, 28, 0.1);
+        --sh-1: 0 1px 2px rgba(15, 23, 42, 0.06);
+        --sh-2: 0 6px 20px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.05);
+        --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Segoe UI', sans-serif;
+        --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+
+      [data-theme='dark'] {
+        --chrome: #141416;
+        --paper: #191a1d;
+        --sunk: #202226;
+        --sunk2: #282b30;
+        --raise: #23252a;
+        --hover: rgba(255, 255, 255, 0.06);
+        --hair: rgba(255, 255, 255, 0.09);
+        --hair2: rgba(255, 255, 255, 0.16);
+        --fg: #eef0f4;
+        --fg2: #c5cad4;
+        --muted: #8f96a6;
+        --faint: #656c7b;
+        --accent: #818cf8;
+        --accent-soft: rgba(129, 140, 248, 0.16);
+        --ok: #4ade80;
+        --ok-soft: rgba(74, 222, 128, 0.14);
+        --warn: #fbbf24;
+        --warn-soft: rgba(251, 191, 36, 0.14);
+        --danger: #f87171;
+        --danger-soft: rgba(248, 113, 113, 0.14);
+        --sh-1: 0 1px 2px rgba(0, 0, 0, 0.25);
+        --sh-2: 0 8px 24px rgba(0, 0, 0, 0.36);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        padding: 28px;
+        font-family: var(--font-sans);
+        background: #e7e9ee;
+        color: var(--fg);
+        font-size: 13px;
+        line-height: 1.45;
+      }
+
+      .board {
+        max-width: 1220px;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 24px;
+      }
+
+      .board-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-end;
+      }
+
+      .board-title {
+        font-size: 18px;
+        font-weight: 600;
+        color: #111318;
+        margin: 0;
+      }
+
+      .board-sub {
+        font-size: 12px;
+        color: #5b6270;
+        margin: 4px 0 0;
+      }
+
+      .grid-3 {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 20px;
+        align-items: start;
+      }
+
+      .frame {
+        background: var(--paper);
+        border: 1px solid var(--hair2);
+        border-radius: 12px;
+        overflow: hidden;
+        box-shadow: var(--sh-2);
+      }
+
+      .frame-caption {
+        padding: 10px 14px;
+        background: var(--chrome);
+        border-bottom: 1px solid var(--hair);
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--fg2);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+
+      .frame-tag {
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--muted);
+      }
+
+      .side-tabs {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 10px 12px;
+        border-bottom: 1px solid var(--hair);
+      }
+
+      .tab-pill {
+        padding: 4px 10px;
+        border-radius: 6px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+
+      .tab-pill.active {
+        background: var(--sunk2);
+        color: var(--fg);
+        font-weight: 500;
+      }
+
+      .seg-row {
+        padding: 10px 14px 8px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+
+      .seg {
+        display: inline-flex;
+        padding: 2px;
+        background: var(--sunk);
+        border: 1px solid var(--hair);
+        border-radius: 8px;
+        gap: 2px;
+      }
+
+      .seg-item {
+        padding: 4px 10px;
+        border-radius: 6px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+
+      .seg-item.active {
+        background: var(--paper);
+        color: var(--fg);
+        font-weight: 500;
+        box-shadow: var(--sh-1);
+      }
+
+      .panel-body {
+        padding: 10px 14px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+
+      .pr-head {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .pr-title-row {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .pr-title {
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--fg);
+        margin: 0;
+      }
+
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 2px 7px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 500;
+        white-space: nowrap;
+      }
+
+      .badge-ok {
+        background: var(--ok-soft);
+        color: var(--ok);
+      }
+
+      .badge-warn {
+        background: var(--warn-soft);
+        color: var(--warn);
+      }
+
+      .badge-accent {
+        background: var(--accent-soft);
+        color: var(--accent);
+      }
+
+      .badge-neutral {
+        background: var(--sunk2);
+        color: var(--fg2);
+      }
+
+      .meta {
+        font-size: 12px;
+        color: var(--muted);
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+
+      .mono {
+        font-family: var(--font-mono);
+        font-size: 11.5px;
+        background: var(--sunk);
+        padding: 1px 5px;
+        border-radius: 4px;
+        color: var(--fg2);
+      }
+
+      .card {
+        background: var(--sunk);
+        border: 1px solid var(--hair);
+        border-radius: 10px;
+        overflow: hidden;
+      }
+
+      .card-head {
+        padding: 8px 12px;
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--fg2);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        border-bottom: 1px solid var(--hair);
+      }
+
+      .check-row {
+        padding: 7px 12px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 12px;
+        border-bottom: 1px solid var(--hair);
+      }
+
+      .check-row:last-child {
+        border-bottom: none;
+      }
+
+      .dot {
+        display: inline-block;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        margin-right: 7px;
+      }
+
+      .dot-ok { background: var(--ok); }
+      .dot-danger { background: var(--danger); }
+      .dot-warn { background: var(--warn); }
+
+      .comment-item {
+        padding: 9px 12px;
+        border-bottom: 1px solid var(--hair);
+        font-size: 12px;
+      }
+
+      .comment-item:last-child {
+        border-bottom: none;
+      }
+
+      .comment-author {
+        font-weight: 600;
+        color: var(--fg);
+        margin-bottom: 2px;
+      }
+
+      .comment-text {
+        color: var(--fg2);
+        margin: 0;
+      }
+
+      .actions {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .btn {
+        height: 30px;
+        padding: 0 11px;
+        border-radius: 8px;
+        font-size: 12px;
+        font-weight: 500;
+        border: 1px solid var(--hair2);
+        background: var(--paper);
+        color: var(--fg);
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .btn-primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #ffffff;
+      }
+
+      .field {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+
+      .label {
+        font-size: 11.5px;
+        font-weight: 500;
+        color: var(--muted);
+      }
+
+      .input,
+      .textarea {
+        width: 100%;
+        border: 1px solid var(--hair2);
+        background: var(--paper);
+        color: var(--fg);
+        border-radius: 8px;
+        padding: 7px 10px;
+        font-family: var(--font-sans);
+        font-size: 12.5px;
+      }
+
+      .textarea {
+        min-height: 72px;
+        resize: none;
+        line-height: 1.45;
+      }
+
+      .checkbox-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 12px;
+        color: var(--fg2);
+        padding: 6px 10px;
+        background: var(--sunk);
+        border: 1px solid var(--hair);
+        border-radius: 8px;
+      }
+
+      .composer-scene {
+        padding: 18px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        background: var(--paper);
+      }
+
+      .msg-bubble {
+        align-self: flex-end;
+        background: var(--sunk2);
+        padding: 8px 12px;
+        border-radius: 10px;
+        font-size: 12.5px;
+        color: var(--fg);
+        max-width: 90%;
+      }
+
+      .composer-wrap {
+        border: 1px solid var(--hair2);
+        border-radius: 12px;
+        background: var(--paper);
+        box-shadow: var(--sh-1);
+        overflow: hidden;
+      }
+
+      .ctx-chips {
+        padding: 8px 10px;
+        background: var(--sunk);
+        border-bottom: 1px solid var(--hair);
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .ctx-chip {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 5px 8px;
+        background: var(--paper);
+        border: 1px solid var(--hair);
+        border-radius: 7px;
+        font-size: 12px;
+      }
+
+      .ctx-chip-left {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+
+      .ctx-chip-title {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        color: var(--fg);
+        font-weight: 500;
+      }
+
+      .composer-input {
+        padding: 10px 12px;
+        font-size: 12.5px;
+        color: var(--fg2);
+      }
+
+      .composer-bar {
+        padding: 6px 10px 8px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 11.5px;
+        color: var(--muted);
+      }
+
+      .notice-box {
+        padding: 10px 12px;
+        border-radius: 8px;
+        background: var(--warn-soft);
+        color: var(--warn);
+        font-size: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="board">
+      <div class="board-header">
+        <div>
+          <h1 class="board-title">Cairn · GitHub PR / Issue 集成 UI 设计稿</h1>
+          <p class="board-sub">
+            复用右侧工作台「Git」面板（新增 PR 分段视图）与对话输入框上下文芯片 · 遵循 Cairn 视觉规范令牌
+          </p>
+        </div>
+        <span class="frame-tag">浅色主题预览 · Light Tokens</span>
+      </div>
+
+      <div class="grid-3">
+        <!-- 态 1：Git -> PR 视图（已有 PR） -->
+        <div class="frame">
+          <div class="frame-caption">
+            <span>① 右侧 Git 面板 · 已有 PR</span>
+            <span class="frame-tag">GitPrPanel (Open PR)</span>
+          </div>
+          <div class="side-tabs">
+            <span class="tab-pill">首页</span>
+            <span class="tab-pill">文件</span>
+            <span class="tab-pill active">Git ×</span>
+            <span class="tab-pill">进度 ×</span>
+          </div>
+          <div class="seg-row">
+            <div class="seg">
+              <span class="seg-item">改动 · 2</span>
+              <span class="seg-item">提交图</span>
+              <span class="seg-item active">PR</span>
+            </div>
+            <span class="frame-tag">刷新</span>
+          </div>
+          <div class="panel-body">
+            <div class="pr-head">
+              <div class="pr-title-row">
+                <h2 class="pr-title">#533 feat(lsp): 接入通用 LSP 客户端与只读工具</h2>
+                <span class="badge badge-ok">● Open</span>
+              </div>
+              <div class="meta">
+                <span class="mono">feat/lsp-integration</span>
+                <span>→</span>
+                <span class="mono">main</span>
+                <span>·</span>
+                <span>可合并</span>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <span>CI Checks</span>
+                <span class="badge badge-warn">1 项失败</span>
+              </div>
+              <div class="check-row">
+                <span><span class="dot dot-ok"></span>typecheck &amp; lint</span>
+                <span class="frame-tag">通过 · 24s</span>
+              </div>
+              <div class="check-row">
+                <span><span class="dot dot-ok"></span>unit-tests (ubuntu)</span>
+                <span class="frame-tag">通过 · 1m12s</span>
+              </div>
+              <div class="check-row">
+                <span><span class="dot dot-danger"></span>e2e-windows</span>
+                <span style="color: var(--danger); font-size: 11.5px">失败</span>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <span>审阅评论 · 2</span>
+                <span class="frame-tag">最新</span>
+              </div>
+              <div class="comment-item">
+                <div class="comment-author">@reviewer</div>
+                <p class="comment-text">Windows 上 .cmd 路径需要加 shell: true，建议补一条用例。</p>
+              </div>
+            </div>
+
+            <div class="actions">
+              <button class="btn btn-primary" type="button">带入对话处理失败与评论</button>
+              <button class="btn" type="button">在 GitHub 打开</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 态 2：Git -> PR 视图（创建 PR 草稿 + 确认推送） -->
+        <div class="frame">
+          <div class="frame-caption">
+            <span>② 右侧 Git 面板 · 创建 PR</span>
+            <span class="frame-tag">GitPrPanel (Create)</span>
+          </div>
+          <div class="side-tabs">
+            <span class="tab-pill">首页</span>
+            <span class="tab-pill active">Git ×</span>
+          </div>
+          <div class="seg-row">
+            <div class="seg">
+              <span class="seg-item">改动</span>
+              <span class="seg-item">提交图</span>
+              <span class="seg-item active">PR</span>
+            </div>
+            <span class="badge badge-neutral">Worktree</span>
+          </div>
+          <div class="panel-body">
+            <div class="meta">
+              <span>当前分支</span>
+              <span class="mono">feat/github-pr</span>
+              <span>领先 main 3 个提交</span>
+            </div>
+
+            <div class="field">
+              <div style="display: flex; justify-content: space-between; align-items: center">
+                <span class="label">PR 标题</span>
+                <span class="badge badge-accent">✨ AI 已自动生成</span>
+              </div>
+              <input class="input" value="feat(git): 在 Git 面板增加 PR 视图与 Issue 上下文拉取" readonly />
+            </div>
+
+            <div class="field">
+              <span class="label">PR 说明（AI 根据本地提交与 Diff 自动总结，可微调）</span>
+              <textarea class="textarea" readonly>## 概要
+- 新增 github-service 封装 gh CLI 只读查询与确认创建 PR
+- 右侧 Git 面板支持查看 Checks 与审阅评论</textarea>
+            </div>
+
+            <div class="checkbox-row">
+              <span>同时推送当前分支到 origin</span>
+              <span class="badge badge-accent">✓ 已勾选</span>
+            </div>
+            <div class="checkbox-row">
+              <span>创建为草稿（Draft PR）</span>
+              <span class="frame-tag">否</span>
+            </div>
+
+            <div class="actions">
+              <button class="btn btn-primary" type="button">确认推送并创建 PR</button>
+              <button class="btn" type="button">✨ AI 重新生成</button>
+            </div>
+
+            <div class="notice-box">
+              <strong>未登录 gh CLI 时的兜底提示：</strong>
+              <span>请在终端执行 <code class="mono">gh auth login</code> 后点击刷新。</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 态 3：对话区拉取 Issue / PR 上下文 -->
+        <div class="frame">
+          <div class="frame-caption">
+            <span>③ 对话输入框 · Issue / PR 上下文</span>
+            <span class="frame-tag">Composer Context Chips</span>
+          </div>
+          <div class="composer-scene">
+            <div class="msg-bubble">帮我看看这个 Issue 怎么修，顺便跑一下相关单测。</div>
+
+            <div class="card">
+              <div class="card-head">
+                <span>已引用外部上下文（不可信外部输入隔离）</span>
+                <span class="badge badge-neutral">1 项</span>
+              </div>
+              <div class="comment-item">
+                <div class="comment-author">Issue #482 · Worktree 下 Git 提交图空白</div>
+                <p class="comment-text">
+                  当会话开启 Worktree 隔离时，GitLogService 仍读取了主项目目录的 HEAD…
+                </p>
+              </div>
+            </div>
+
+            <div class="composer-wrap">
+              <div class="ctx-chips">
+                <div class="ctx-chip">
+                  <div class="ctx-chip-left">
+                    <span class="badge badge-ok">Issue #482</span>
+                    <span class="ctx-chip-title">Worktree 下 Git 提交图空白 · 3 条评论</span>
+                  </div>
+                  <span class="frame-tag">预览 · ×</span>
+                </div>
+                <div class="ctx-chip">
+                  <div class="ctx-chip-left">
+                    <span class="badge badge-accent">PR #533</span>
+                    <span class="ctx-chip-title">e2e-windows 失败日志与 2 条审阅评论</span>
+                  </div>
+                  <span class="frame-tag">预览 · ×</span>
+                </div>
+              </div>
+              <div class="composer-input">
+                根据 #482 的描述和评论定位问题并修复，改完后只跑相关测试…
+              </div>
+              <div class="composer-bar">
+                <span>📎  @提及  #GitHub  ·  完全访问</span>
+                <span>发送 ⏎</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

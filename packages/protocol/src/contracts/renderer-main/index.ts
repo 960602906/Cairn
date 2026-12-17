@@ -2,6 +2,7 @@ import { defineSide } from '../../rpc.js'
 import { appEvents, appRequests } from './app.js'
 import { approvalEvents, approvalRequests } from './approval.js'
 import { filesEvents, filesRequests } from './files.js'
+import { githubRequests } from './github.js'
 import { goalRequests } from './goal.js'
 import { inspectRequests } from './inspect.js'
 import { integrationsEvents, integrationsRequests } from './integrations.js'
@@ -39,6 +40,7 @@ export const MainForRenderer = defineSide({
     ...memoryRequests,
     ...integrationsRequests,
     ...runtimeRequests,
+    ...githubRequests,
   },
   events: {
     ...sessionEvents,
