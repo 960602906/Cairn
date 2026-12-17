@@ -3,8 +3,16 @@
  */
 import path from 'node:path'
 import type { LspClient, LspLocation } from './client.js'
-import { columnOfIdentifier, looksLikeImportOrReexportLine } from './import-lines.js'
-import { resolvePositionFromImportLine } from './source-symbol-scan.js'
+import {
+  columnOfIdentifier,
+  looksLikeImportOrReexportLine,
+  resolveStubSymbolName,
+  wordAtPosition,
+} from './import-lines.js'
+import {
+  resolveLocalDefinitionPosition,
+  resolvePositionFromImportLine,
+} from './source-symbol-scan.js'
 
 export { columnOfIdentifier, looksLikeImportOrReexportLine } from './import-lines.js'
 
@@ -53,13 +61,9 @@ async function followImportStub(
   const lineText = await readLineText(loc.filePath, loc.line)
   if (!lineText || !looksLikeImportOrReexportLine(lineText)) return [loc]
 
-  const name = symbolName?.trim()
+  const name = resolveStubSymbolName(symbolName, lineText, undefined)
   if (!name) return [loc]
   const col = columnOfIdentifier(lineText, name) ?? loc.character
-
-  const inner = workspaceFiltered(await client.definition(loc.filePath, loc.line, col, timeoutMs))
-  const filtered = await filterNonImportLocations(inner, readLineText)
-  if (filtered.length > 0) return filtered
 
   const fromModule = await resolvePositionFromImportLine(loc.filePath, lineText, name)
   if (fromModule) {
@@ -84,6 +88,11 @@ async function followImportStub(
       },
     ]
   }
+
+  const inner = workspaceFiltered(await client.definition(loc.filePath, loc.line, col, timeoutMs))
+  const filtered = await filterNonImportLocations(inner, readLineText)
+  if (filtered.length > 0) return filtered
+
   return [loc]
 }
 
@@ -97,18 +106,11 @@ export async function resolveDefinitionLocations(
   timeoutMs: number,
 ): Promise<readonly LspLocation[]> {
   const originLine = await readLineText(filePath, line)
+  const usageWord = originLine ? wordAtPosition(originLine, character) : undefined
+  const effectiveSymbol = symbolName?.trim() || usageWord
+
   if (originLine && /^import\b/.test(originLine.trimStart())) {
-    const identifier =
-      symbolName?.trim() ||
-      (() => {
-        if (character < 1) return undefined
-        const col = character - 1
-        const before = originLine.slice(0, col)
-        const after = originLine.slice(col)
-        const left = before.match(/[\w$]+$/)?.[0] ?? ''
-        const right = after.match(/^[\w$]+/)?.[0] ?? ''
-        return left + right ? left + right : undefined
-      })()
+    const identifier = resolveStubSymbolName(symbolName, originLine, usageWord)
     if (identifier) {
       const col = columnOfIdentifier(originLine, identifier) ?? character
       const fromImport = workspaceFiltered(
@@ -152,16 +154,84 @@ export async function resolveDefinitionLocations(
     // optional capability
   }
   let combined = dedupeLocations([...direct, ...declarations])
-  if (combined.length === 0) return combined
+  if (combined.length === 0) {
+    if (effectiveSymbol) {
+      const local = await resolveLocalDefinitionPosition(filePath, effectiveSymbol)
+      if (local) {
+        return [
+          {
+            filePath,
+            line: local.line,
+            character: local.character,
+            endLine: local.line,
+            endCharacter: local.character,
+          },
+        ]
+      }
+    }
+    return combined
+  }
 
   const advanced: LspLocation[] = []
   for (const loc of combined) {
     const lineText = await readLineText(loc.filePath, loc.line)
     if (lineText && looksLikeImportOrReexportLine(lineText)) {
-      advanced.push(...(await followImportStub(client, loc, symbolName, readLineText, timeoutMs)))
+      advanced.push(
+        ...(await followImportStub(client, loc, effectiveSymbol, readLineText, timeoutMs)),
+      )
     } else {
       advanced.push(loc)
     }
   }
-  return workspaceFiltered(dedupeLocations(advanced))
+  let result = workspaceFiltered(dedupeLocations(advanced))
+  const nonImport: LspLocation[] = []
+  for (const loc of result) {
+    const lineText = await readLineText(loc.filePath, loc.line)
+    if (lineText && looksLikeImportOrReexportLine(lineText)) continue
+    nonImport.push(loc)
+  }
+  if (nonImport.length > 0) return nonImport
+
+  if (effectiveSymbol && result.length > 0) {
+    for (const loc of result) {
+      const lineText = await readLineText(loc.filePath, loc.line)
+      if (!lineText || !looksLikeImportOrReexportLine(lineText)) continue
+      const fromModule = await resolvePositionFromImportLine(loc.filePath, lineText, effectiveSymbol)
+      if (!fromModule) continue
+      const targetDefs = workspaceFiltered(
+        await client.definition(
+          fromModule.filePath,
+          fromModule.line,
+          fromModule.character,
+          timeoutMs,
+        ),
+      )
+      const cleaned = await filterNonImportLocations(targetDefs, readLineText)
+      if (cleaned.length > 0) return cleaned
+      return [
+        {
+          filePath: fromModule.filePath,
+          line: fromModule.line,
+          character: fromModule.character,
+          endLine: fromModule.line,
+          endCharacter: fromModule.character,
+        },
+      ]
+    }
+  }
+
+  return result
+}
+
+/** True when every location sits on an import/re-export line (not a real definition). */
+export async function areOnlyImportStubLocations(
+  locations: readonly LspLocation[],
+  readLineText: (filePath: string, line: number) => Promise<string | undefined>,
+): Promise<boolean> {
+  if (locations.length === 0) return false
+  for (const loc of locations) {
+    const lineText = await readLineText(loc.filePath, loc.line)
+    if (!lineText || !looksLikeImportOrReexportLine(lineText)) return false
+  }
+  return true
 }

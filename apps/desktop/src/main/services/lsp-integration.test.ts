@@ -76,6 +76,16 @@ run('real language servers', () => {
       query: 'keysOf',
     })
 
+    const coldDef = await service.query({
+      workspacePath: ws,
+      operation: 'definition',
+      filePath: 'source/index.ts',
+      line: 3,
+      character: 15,
+    })
+    expect(coldDef.isError).not.toBe(true)
+    expect(coldDef.text).toContain('utilities.ts')
+
     const def = await service.query({
       workspacePath: ws,
       operation: 'definition',

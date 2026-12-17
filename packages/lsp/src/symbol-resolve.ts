@@ -6,6 +6,7 @@ import type { LspClient } from './client.js'
 import type { LspSymbol } from './client.js'
 import { columnOfIdentifier, looksLikeImportOrReexportLine } from './import-lines.js'
 import {
+  resolveLocalDefinitionPosition,
   resolvePositionFromImportLine,
   resolvePositionFromSourceText,
 } from './source-symbol-scan.js'
@@ -65,7 +66,7 @@ async function rankSymbol(
   if (symbol.filePath && isNodeModulesPath(symbol.filePath)) return -1
 
   let score = symbol.name === name ? 40 : 20
-  if (symbol.filePath && isStdlibPath(symbol.filePath)) score -= 60
+  if (symbol.filePath && isStdlibPath(symbol.filePath)) score -= 80
 
   const resolvedFile = path.resolve(contextFile)
   const symFile = symbol.filePath ? path.resolve(symbol.filePath) : resolvedFile
@@ -126,6 +127,11 @@ export async function resolvePositionBySymbolName(
   if (!wanted) return undefined
 
   const indexWaitMs = options?.indexWaitMs ?? Math.min(4_000, timeoutMs)
+
+  const localDef = await resolveLocalDefinitionPosition(filePath, wanted)
+  if (localDef) {
+    return { filePath: path.resolve(filePath), ...localDef }
+  }
 
   const docSymbols = await client.documentSymbols(filePath, timeoutMs)
   const workspacePool: LspSymbol[] = [...docSymbols]

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { columnOfIdentifier, looksLikeImportOrReexportLine } from './import-lines.js'
+import {
+  columnOfIdentifier,
+  importBindingNames,
+  looksLikeImportOrReexportLine,
+  resolveStubSymbolName,
+  wordAtPosition,
+} from './import-lines.js'
 
 describe('import-lines', () => {
   it('covers re-export variants', () => {
@@ -9,5 +15,19 @@ describe('import-lines', () => {
     expect(looksLikeImportOrReexportLine('export { a, b }')).toBe(true)
     expect(looksLikeImportOrReexportLine('const x = 1')).toBe(false)
     expect(columnOfIdentifier('not found', 'nope')).toBeUndefined()
+  })
+
+  it('reads words at the cursor and import bindings', () => {
+    expect(wordAtPosition('const names = keysOf(x)', 15)).toBe('keysOf')
+    expect(importBindingNames("import { keysOf, bar as baz } from './m'")).toEqual([
+      'keysOf',
+      'baz',
+    ])
+    expect(
+      resolveStubSymbolName(undefined, "import { keysOf } from './utilities.ts'", undefined),
+    ).toBe('keysOf')
+    expect(resolveStubSymbolName(undefined, "import { a, b } from './m'", undefined)).toBeUndefined()
+    expect(wordAtPosition('x', 0)).toBeUndefined()
+    expect(importBindingNames("import Foo from './m'")).toContain('Foo')
   })
 })

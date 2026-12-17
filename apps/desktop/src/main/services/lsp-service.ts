@@ -15,7 +15,9 @@ import {
   LspClient,
   LspJsonRpcTransport,
   readFileLine,
+  areOnlyImportStubLocations,
   resolveDefinitionLocations,
+  resolveHoverText,
   resolveLspAnchorPath,
   resolvePositionBySymbolName,
   retryUntilNonEmpty,
@@ -358,8 +360,8 @@ export function createLspService(options?: {
               }
             }
             await ensureDocumentSynced(entry, pos.filePath)
-            const queryDefs = async () =>
-              resolveDefinitionLocations(
+            const queryDefs = async () => {
+              const locs = await resolveDefinitionLocations(
                 entry.client,
                 pos.filePath,
                 pos.line,
@@ -368,6 +370,9 @@ export function createLspService(options?: {
                 readFileLine,
                 queryTimeoutMs,
               )
+              if (await areOnlyImportStubLocations(locs, readFileLine)) return []
+              return locs
+            }
             const { values: locs, settled } = await retryUntilNonEmpty(queryDefs, {
               timeoutMs: indexWaitMs,
               intervalMs: 250,
@@ -415,11 +420,15 @@ export function createLspService(options?: {
             }
             await ensureDocumentSynced(entry, pos.filePath)
             const queryHover = async () => {
-              const text = await entry.client.hover(
+              const text = await resolveHoverText(
+                entry.client,
                 pos.filePath,
                 pos.line,
                 pos.character,
+                params.symbol,
+                readFileLine,
                 queryTimeoutMs,
+                (targetPath) => ensureDocumentSynced(entry, targetPath),
               )
               return text ? [text] : []
             }

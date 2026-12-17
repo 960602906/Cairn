@@ -171,6 +171,16 @@ describe('evaluateBaseline', () => {
     expect(result.failures.map((failure) => failure.name)).toEqual(['perf.a'])
   })
 
+  it('uses the default baseline when the platform entry is absent', () => {
+    const result = evaluateBaseline(
+      [{ name: 'perf.a', medianMs: 120 }],
+      { tests: { 'perf.a': { default: { medianMs: 100 } } } },
+      'win32',
+    )
+    expect(result.compared[0]?.limitMs).toBe(100 * BASELINE_SCALE)
+    expect(result.failures).toEqual([])
+  })
+
   it('falls back to default and reports missing baselines and missing samples', () => {
     const result = evaluateBaseline(
       [

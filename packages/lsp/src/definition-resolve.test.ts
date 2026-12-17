@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { LspClient, LspLocation } from './client.js'
 import { readFileLine } from './snippets.js'
 import {
+  areOnlyImportStubLocations,
   columnOfIdentifier,
   looksLikeImportOrReexportLine,
   resolveDefinitionLocations,
@@ -292,8 +293,12 @@ describe('resolveDefinitionLocations', () => {
     expect(result).toEqual([stub])
   })
 
-  it('keeps stub results when import follow has no symbol name', async () => {
-    const index = '/ws/src/index.ts'
+  it('follows a re-export stub via sole binding when symbol name is omitted', async () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'def-binding-'))
+    const utilities = path.join(root, 'utilities.ts')
+    const index = path.join(root, 'index.ts')
+    writeFileSync(utilities, 'export const keysOf = () => []\n')
+    writeFileSync(index, "export { keysOf } from './utilities.ts'\n")
     const stub: LspLocation = {
       filePath: index,
       line: 1,
@@ -302,7 +307,19 @@ describe('resolveDefinitionLocations', () => {
       endCharacter: 16,
     }
     const client = {
-      definition: vi.fn(async () => [stub]),
+      definition: vi.fn(async (filePath: string) =>
+        filePath.endsWith('utilities.ts')
+          ? [
+              {
+                filePath: utilities,
+                line: 1,
+                character: 14,
+                endLine: 1,
+                endCharacter: 20,
+              },
+            ]
+          : [stub],
+      ),
       declaration: vi.fn(async () => []),
     } as unknown as LspClient
     const result = await resolveDefinitionLocations(
@@ -311,10 +328,56 @@ describe('resolveDefinitionLocations', () => {
       1,
       10,
       undefined,
-      async () => "export { keysOf } from './utilities.ts'",
+      readFileLine,
       1_000,
     )
-    expect(result).toEqual([stub])
+    expect(result[0]?.filePath).toBe(utilities)
+  })
+
+  it('follows import stub from a usage site using the cursor word', async () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'def-usage-'))
+    const utilities = path.join(root, 'utilities.ts')
+    const index = path.join(root, 'index.ts')
+    writeFileSync(utilities, 'export const keysOf = () => []\n')
+    writeFileSync(
+      index,
+      "import { keysOf } from './utilities.ts'\nconst names = keysOf({ id: 1 })\n",
+    )
+    const client = {
+      definition: vi.fn(async (filePath: string) => {
+        if (filePath.endsWith('index.ts')) {
+          return [
+            {
+              filePath: index,
+              line: 1,
+              character: 9,
+              endLine: 1,
+              endCharacter: 15,
+            },
+          ]
+        }
+        return [
+          {
+            filePath: utilities,
+            line: 1,
+            character: 17,
+            endLine: 1,
+            endCharacter: 23,
+          },
+        ]
+      }),
+      declaration: vi.fn(async () => []),
+    } as unknown as LspClient
+    const result = await resolveDefinitionLocations(
+      client,
+      index,
+      2,
+      15,
+      undefined,
+      readFileLine,
+      1_000,
+    )
+    expect(result[0]?.filePath).toBe(utilities)
   })
 
   it('returns raw target results when filtering removes only stdlib noise', async () => {
@@ -593,5 +656,215 @@ describe('resolveDefinitionLocations', () => {
       1_000,
     )
     expect(result[0]?.filePath).toBe(utilities)
+  })
+
+  it('falls back to a scanned local definition when the language server is empty', async () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'def-local-fallback-'))
+    const file = path.join(root, 'version4.go')
+    writeFileSync(file, 'func NewRandom() UUID { return UUID{} }\n')
+    const client = {
+      definition: vi.fn(async () => []),
+      declaration: vi.fn(async () => []),
+    } as unknown as LspClient
+    const result = await resolveDefinitionLocations(
+      client,
+      file,
+      1,
+      6,
+      'NewRandom',
+      readFileLine,
+      500,
+    )
+    expect(result[0]?.filePath).toBe(file)
+    expect(result[0]?.line).toBe(1)
+  })
+
+  it('returns an empty list when the language server has no candidates', async () => {
+    const client = {
+      definition: vi.fn(async () => []),
+      declaration: vi.fn(async () => []),
+    } as unknown as LspClient
+    await expect(
+      resolveDefinitionLocations(client, '/ws/a.ts', 1, 1, undefined, async () => 'x', 100),
+    ).resolves.toEqual([])
+  })
+
+  it('falls back to declaration results when definition is empty', async () => {
+    const decl: LspLocation = {
+      filePath: '/ws/decl.h',
+      line: 4,
+      character: 1,
+      endLine: 4,
+      endCharacter: 2,
+    }
+    const client = {
+      definition: vi.fn(async () => []),
+      declaration: vi.fn(async () => [decl]),
+    } as unknown as LspClient
+    const result = await resolveDefinitionLocations(
+      client,
+      '/ws/use.c',
+      2,
+      3,
+      'item',
+      async () => 'item();',
+      500,
+    )
+    expect(result).toEqual([decl])
+  })
+
+  it('uses nested definition on the import column when module resolution fails', async () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'def-inner-import-'))
+    const utilities = path.join(root, 'utilities.ts')
+    const index = path.join(root, 'index.ts')
+    writeFileSync(utilities, 'export const keysOf = () => []\n')
+    writeFileSync(index, "import { keysOf } from './missing.ts'\n")
+    const inner: LspLocation = {
+      filePath: utilities,
+      line: 1,
+      character: 17,
+      endLine: 1,
+      endCharacter: 23,
+    }
+    const stub: LspLocation = {
+      filePath: index,
+      line: 1,
+      character: 10,
+      endLine: 1,
+      endCharacter: 16,
+    }
+    const client = {
+      definition: vi.fn(async (filePath: string, line: number) => {
+        if (filePath.endsWith('index.ts') && line === 1) return [inner]
+        if (filePath.endsWith('index.ts')) return [stub]
+        return []
+      }),
+      declaration: vi.fn(async () => []),
+    } as unknown as LspClient
+    const result = await resolveDefinitionLocations(
+      client,
+      index,
+      1,
+      12,
+      'keysOf',
+      readFileLine,
+      500,
+    )
+    expect(result[0]?.filePath).toBe(utilities)
+  })
+
+  it('filters Go builtin definitions', async () => {
+    const real: LspLocation = {
+      filePath: '/ws/version4.go',
+      line: 39,
+      character: 6,
+      endLine: 39,
+      endCharacter: 10,
+    }
+    const client = {
+      definition: vi.fn(async () => [
+        real,
+        {
+          filePath: '/usr/local/go/src/builtin/builtin.go',
+          line: 1,
+          character: 1,
+          endLine: 1,
+          endCharacter: 2,
+        },
+      ]),
+      declaration: vi.fn(async () => []),
+    } as unknown as LspClient
+    const result = await resolveDefinitionLocations(
+      client,
+      '/ws/version4.go',
+      10,
+      1,
+      'NewRandom',
+      async () => 'func NewRandom() {}',
+      500,
+    )
+    expect(result).toEqual([real])
+  })
+
+  it('filters node_modules and ignores declaration failures', async () => {
+    const util: LspLocation = {
+      filePath: '/ws/utilities.ts',
+      line: 1,
+      character: 1,
+      endLine: 1,
+      endCharacter: 2,
+    }
+    const client = {
+      definition: vi.fn(async () => [
+        util,
+        {
+          filePath: '/ws/node_modules/pkg/index.ts',
+          line: 1,
+          character: 1,
+          endLine: 1,
+          endCharacter: 2,
+        },
+      ]),
+      declaration: vi.fn(async () => {
+        throw new Error('unsupported')
+      }),
+    } as unknown as LspClient
+    const result = await resolveDefinitionLocations(
+      client,
+      '/ws/index.ts',
+      5,
+      5,
+      'keysOf',
+      async (file, line) => (file.endsWith('utilities.ts') ? 'export const keysOf = 1' : 'keysOf()'),
+      500,
+    )
+    expect(result).toEqual([util])
+  })
+
+  it('returns only the synthetic module position when the target language server stays empty', async () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'def-synth-'))
+    const utilities = path.join(root, 'utilities.ts')
+    const index = path.join(root, 'index.ts')
+    writeFileSync(utilities, 'export const keysOf = () => []\n')
+    writeFileSync(index, "const x = keysOf({})\nimport { keysOf } from './utilities.ts'\n")
+    const client = {
+      definition: vi.fn(async () => [
+        {
+          filePath: index,
+          line: 2,
+          character: 9,
+          endLine: 2,
+          endCharacter: 15,
+        },
+      ]),
+      declaration: vi.fn(async () => []),
+    } as unknown as LspClient
+    const result = await resolveDefinitionLocations(
+      client,
+      index,
+      1,
+      12,
+      undefined,
+      readFileLine,
+      500,
+    )
+    expect(result[0]?.filePath).toBe(utilities)
+  })
+})
+
+describe('areOnlyImportStubLocations', () => {
+  it('flags import-only result sets', async () => {
+    expect(
+      await areOnlyImportStubLocations(
+        [{ filePath: '/x.ts', line: 1, character: 1, endLine: 1, endCharacter: 2 }],
+        async () => "import { keysOf } from './utilities.ts'",
+      ),
+    ).toBe(true)
+    expect(
+      await areOnlyImportStubLocations(
+        [{ filePath: '/x.ts', line: 1, character: 1, endLine: 1, endCharacter: 2 }],
+        async () => 'export const keysOf = 1',
+      ),
+    ).toBe(false)
   })
 })

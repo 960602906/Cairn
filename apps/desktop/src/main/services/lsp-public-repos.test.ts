@@ -63,6 +63,48 @@ run('public repository LSP smoke', () => {
     180_000,
   )
 
+  it('sindresorhus/is: first definition at keysOf usage reaches utilities.ts', async () => {
+    const service = svc()
+    const def = await service.query({
+      workspacePath: isRepo,
+      operation: 'definition',
+      filePath: 'source/index.ts',
+      line: 1398,
+      character: 39,
+    })
+    expect(def.isError).not.toBe(true)
+    expect(def.text).toContain('utilities.ts')
+    expect(def.text).toMatch(/export const keysOf|export function keysOf/)
+    expect(def.text).not.toMatch(/index\.ts:30/)
+  }, 90_000)
+
+  it('sindresorhus/is: hover at keysOf usage shows the function signature', async () => {
+    const service = svc()
+    const hover = await service.query({
+      workspacePath: isRepo,
+      operation: 'hover',
+      filePath: 'source/index.ts',
+      line: 1398,
+      character: 39,
+    })
+    expect(hover.isError).not.toBe(true)
+    expect(hover.text).toMatch(/keysOf|keyof/i)
+    expect(hover.text).not.toMatch(/^import\s+keysOf$/m)
+  }, 90_000)
+
+  it('sindresorhus/is: symbol keysOf hover shows the function signature', async () => {
+    const service = svc()
+    const hover = await service.query({
+      workspacePath: isRepo,
+      operation: 'hover',
+      filePath: 'source/index.ts',
+      symbol: 'keysOf',
+    })
+    expect(hover.isError).not.toBe(true)
+    expect(hover.text).toMatch(/keyof|keysOf/)
+    expect(hover.text).not.toMatch(/^import\s+keysOf$/m)
+  }, 90_000)
+
   it('sindresorhus/is: symbol keysOf resolves to utilities.ts', async () => {
     const service = svc()
     const def = await service.query({
@@ -74,6 +116,19 @@ run('public repository LSP smoke', () => {
     expect(def.isError).not.toBe(true)
     expect(def.text).toContain('utilities.ts')
     expect(def.text).toMatch(/export const keysOf|export function keysOf/)
+  }, 90_000)
+
+  it('google/uuid: hover symbol New prefers package New, not reflect.New', async () => {
+    const service = svc()
+    const hover = await service.query({
+      workspacePath: uuidRepo,
+      operation: 'hover',
+      filePath: 'version4.go',
+      symbol: 'New',
+    })
+    expect(hover.isError).not.toBe(true)
+    expect(hover.text).toMatch(/func New\(\)|New\(\) UUID/)
+    expect(hover.text).not.toMatch(/reflect\.New|func New\(typ Type\)/)
   }, 90_000)
 
   it('google/uuid: NewRandom definition is the function, not UUID/error types', async () => {

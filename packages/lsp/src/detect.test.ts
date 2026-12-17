@@ -2,9 +2,52 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { detectLanguageServer, detectLanguageServerForGroup } from './detect.js'
+import {
+  detectLanguageServer,
+  detectLanguageServerForGroup,
+  languageForFile,
+} from './detect.js'
 
 describe('detectLanguageServer fallbacks', () => {
+  it('maps additional source extensions to language ids', () => {
+    expect(languageForFile('file.mts')?.languageId).toBe('typescript')
+    expect(languageForFile('file.cjs')?.languageId).toBe('javascript')
+    expect(languageForFile('file.hpp')?.languageId).toBe('cpp')
+    expect(languageForFile('file.cxx')?.languageId).toBe('cpp')
+  })
+
+  it('prefers a workspace-local typescript-language-server binary', () => {
+    const local = path.join(
+      '/repo',
+      'node_modules',
+      '.bin',
+      process.platform === 'win32' ? 'typescript-language-server.cmd' : 'typescript-language-server',
+    )
+    expect(
+      detectLanguageServer('/repo', '/repo/src/app.ts', {
+        exists: (p) => p === local,
+        envPath: '',
+      })?.command,
+    ).toBe(local)
+  })
+
+  it('detects clangd and rust-analyzer from PATH', () => {
+    const clangd = path.join('/bin', 'clangd')
+    const ra = path.join('/bin', 'rust-analyzer')
+    expect(
+      detectLanguageServer('/repo', '/repo/main.c', {
+        exists: (p) => p === clangd,
+        envPath: '/bin',
+      })?.displayName,
+    ).toBe('clangd')
+    expect(
+      detectLanguageServer('/repo', '/repo/lib.rs', {
+        exists: (p) => p === ra,
+        envPath: '/bin',
+      })?.displayName,
+    ).toBe('rust-analyzer')
+  })
+
   it('returns undefined for unsupported files and empty PATH entries', () => {
     expect(
       detectLanguageServer('/repo', '/repo/notes.md', { exists: () => true, envPath: '/bin' }),

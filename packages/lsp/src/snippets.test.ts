@@ -7,12 +7,28 @@ import {
   formatLocationBlock,
   formatLocationsWithSnippets,
   formatLocationSnippet,
+  readFileLine,
 } from './snippets.js'
 
 describe('snippets', () => {
-  it('clips long lines and formats context', () => {
+  it('clips long lines and formats context', async () => {
     const long = 'x'.repeat(200)
+    expect(clipLine('short', 20)).toBe('short')
     expect(clipLine(long, 20).endsWith('…')).toBe(true)
+    await expect(readFileLine(path.join(tmpdir(), 'missing-file'), 1)).resolves.toBeUndefined()
+    const emptyContext = formatLocationSnippet(
+      {
+        filePath: '/ws/a.ts',
+        line: 1,
+        character: 1,
+        endLine: 1,
+        endCharacter: 2,
+      },
+      ['only'],
+      { contextLines: 0, maxLineChars: 80 },
+    )
+    expect(emptyContext).toContain('>    1 | only')
+
     const snippet = formatLocationSnippet(
       {
         filePath: '/ws/a.ts',
@@ -114,5 +130,9 @@ describe('snippets', () => {
       1,
     )
     expect(truncated).toContain('more omitted')
+
+    expect(
+      await formatLocationsWithSnippets(dir, [], (root, fp) => path.relative(root, fp), 5),
+    ).toBe('')
   })
 })

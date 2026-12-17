@@ -82,6 +82,18 @@ describe('readiness helpers', () => {
     expect(result.version).toBe(2)
   })
 
+  it('treats an already-advanced version as published when the wait budget is zero', async () => {
+    const client = {
+      getDiagnosticVersion: vi.fn(() => 3),
+    } as unknown as LspClient
+    const result = await waitForDiagnosticPublish(client, '/ws/a.ts', {
+      timeoutMs: 0,
+      intervalMs: 10,
+      afterVersion: 2,
+    })
+    expect(result).toEqual({ published: true, version: 3 })
+  })
+
   it('waits for diagnostic publish version bumps', async () => {
     let version = 0
     const client = {

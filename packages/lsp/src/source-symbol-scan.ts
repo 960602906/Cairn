@@ -35,7 +35,7 @@ export function resolveRelativeModulePath(importerPath: string, specifier: strin
   return undefined
 }
 
-export async function resolvePositionFromSourceText(
+export async function resolveLocalDefinitionPosition(
   filePath: string,
   symbolName: string,
 ): Promise<{ readonly line: number; readonly character: number } | undefined> {
@@ -48,37 +48,49 @@ export async function resolvePositionFromSourceText(
   }
   const lines = content.split(/\r?\n/)
   const escaped = wanted.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const definitionPatterns = [
+    new RegExp(`\\bdef\\s+${escaped}\\b`),
+    new RegExp(`\\basync\\s+def\\s+${escaped}\\b`),
+    new RegExp(`\\bfunc\\s+${escaped}\\b`),
+    new RegExp(`\\bexport\\s+async\\s+function\\s+${escaped}\\b`),
+    new RegExp(`\\bexport\\s+function\\s+${escaped}\\b`),
+    new RegExp(`\\bexport\\s+const\\s+${escaped}\\b`),
+  ]
   for (let index = 0; index < lines.length; index += 1) {
     const lineText = lines[index] ?? ''
-    if (new RegExp(`\\bdef\\s+${escaped}\\b`).test(lineText)) {
+    for (const pattern of definitionPatterns) {
+      if (!pattern.test(lineText)) continue
       const col = columnOfIdentifier(lineText, wanted)
       if (col) return { line: index + 1, character: col }
     }
-    if (new RegExp(`\\basync\\s+def\\s+${escaped}\\b`).test(lineText)) {
-      const col = columnOfIdentifier(lineText, wanted)
-      if (col) return { line: index + 1, character: col }
-    }
-    if (new RegExp(`\\bfunc\\s+${escaped}\\b`).test(lineText)) {
-      const col = columnOfIdentifier(lineText, wanted)
-      if (col) return { line: index + 1, character: col }
-    }
-    if (new RegExp(`\\bexport\\s+async\\s+function\\s+${escaped}\\b`).test(lineText)) {
-      const col = columnOfIdentifier(lineText, wanted)
-      if (col) return { line: index + 1, character: col }
-    }
-    if (new RegExp(`\\bexport\\s+function\\s+${escaped}\\b`).test(lineText)) {
-      const col = columnOfIdentifier(lineText, wanted)
-      if (col) return { line: index + 1, character: col }
-    }
-    if (new RegExp(`\\bexport\\s+const\\s+${escaped}\\b`).test(lineText)) {
-      const col = columnOfIdentifier(lineText, wanted)
-      if (col) return { line: index + 1, character: col }
-    }
+  }
+  for (let index = 0; index < lines.length; index += 1) {
+    const lineText = lines[index] ?? ''
+    const trimmed = lineText.trimStart()
+    if (trimmed.startsWith('//') || trimmed.startsWith('*') || trimmed.startsWith('#')) continue
     const callCol = columnOfIdentifier(lineText, wanted)
     if (callCol && new RegExp(`\\b${escaped}\\s*\\(`).test(lineText)) {
       return { line: index + 1, character: callCol }
     }
   }
+  return undefined
+}
+
+export async function resolvePositionFromSourceText(
+  filePath: string,
+  symbolName: string,
+): Promise<{ readonly line: number; readonly character: number } | undefined> {
+  const wanted = normalizeName(symbolName)
+  const local = await resolveLocalDefinitionPosition(filePath, symbolName)
+  if (local) return local
+
+  let content: string
+  try {
+    content = await readFile(filePath, 'utf8')
+  } catch {
+    return undefined
+  }
+  const lines = content.split(/\r?\n/)
   for (let index = 0; index < lines.length; index += 1) {
     const lineText = lines[index] ?? ''
     if (!lineText.includes(wanted)) continue

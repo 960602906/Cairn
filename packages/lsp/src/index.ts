@@ -20,7 +20,12 @@ export {
   resolveLspAnchorPath,
   type LanguageGroupHint,
 } from './workspace-anchor.js'
-export { resolveDefinitionLocations, looksLikeImportOrReexportLine } from './definition-resolve.js'
+export {
+  areOnlyImportStubLocations,
+  resolveDefinitionLocations,
+  looksLikeImportOrReexportLine,
+} from './definition-resolve.js'
+export { looksLikeImportOnlyHover, resolveHoverText } from './hover-resolve.js'
 export { retryUntilNonEmpty, waitForDiagnosticPublish } from './readiness.js'
 export { formatLocationsWithSnippets, readFileLine } from './snippets.js'
 export { resolvePositionBySymbolName } from './symbol-resolve.js'

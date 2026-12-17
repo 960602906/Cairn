@@ -69,7 +69,13 @@ function writeMockLsp(dir: string): string {
         } else if (req.method === 'textDocument/definition') {
           const line = p.position?.line ?? 0;
           const uri = p.textDocument.uri;
-          if (line === 96) {
+          if (uri.includes('stuck.ts')) {
+            send({ jsonrpc: '2.0', id: req.id, result: { uri, range: { start: { line: 0, character: 9 }, end: { line: 0, character: 14 } } } });
+          } else if (uri.includes('follow.ts') && line === 1) {
+            send({ jsonrpc: '2.0', id: req.id, result: { uri, range: { start: { line: 0, character: 9 }, end: { line: 0, character: 15 } } } });
+          } else if (uri.includes('lib.ts')) {
+            send({ jsonrpc: '2.0', id: req.id, result: { uri, range: { start: { line: 0, character: 17 }, end: { line: 0, character: 23 } } } });
+          } else if (line === 96) {
             send({ jsonrpc: '2.0', id: req.id, result: { uri: 'file:///outside/other.ts', range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } } } });
           } else if (line === 97) {
             send({ jsonrpc: '2.0', id: req.id, error: { code: -32000, message: 'Definition exploded' } });
@@ -91,8 +97,13 @@ function writeMockLsp(dir: string): string {
           ] });
         } else if (req.method === 'textDocument/hover') {
           const line = p.position?.line ?? 0;
+          const uri = p.textDocument?.uri ?? '';
           if (line === 97) send({ jsonrpc: '2.0', id: req.id, result: null });
-          else send({ jsonrpc: '2.0', id: req.id, result: { contents: { kind: 'markdown', value: 'const value: number' } } });
+          else if (uri.includes('follow.ts') && line === 1) {
+            send({ jsonrpc: '2.0', id: req.id, result: { contents: { kind: 'markdown', value: 'import keysOf' } } });
+          } else if (uri.includes('lib.ts')) {
+            send({ jsonrpc: '2.0', id: req.id, result: { contents: { kind: 'markdown', value: 'const keysOf: () => void' } } });
+          } else send({ jsonrpc: '2.0', id: req.id, result: { contents: { kind: 'markdown', value: 'const value: number' } } });
         } else if (req.method === 'textDocument/documentSymbol') {
           const uri = p.textDocument.uri;
           send({ jsonrpc: '2.0', id: req.id, result: [
@@ -420,8 +431,47 @@ describe('createLspService', () => {
       expect(outsideLocation.text).toContain('outside')
       expect(outsideLocation.text).toContain('other.ts:1:1')
 
-      writeFileSync(path.join(wt, 'lib.ts'), 'export const Foo = 1\n')
+      writeFileSync(path.join(wt, 'lib.ts'), 'export const Foo = 1\nexport const keysOf = () => []\n')
       writeFileSync(path.join(wt, 'importer.ts'), "import { Foo } from './lib'\nexport const use = Foo\n")
+      writeFileSync(
+        path.join(wt, 'follow.ts'),
+        "import { keysOf } from './lib.ts'\nconst names = keysOf({ id: 1 })\n",
+      )
+      const followedDef = await svc.query({
+        workspacePath: wt,
+        operation: 'definition',
+        filePath: 'follow.ts',
+        line: 2,
+        character: 15,
+      })
+      expect(followedDef.isError).not.toBe(true)
+      expect(followedDef.text).toContain('lib.ts')
+      expect(followedDef.text).not.toMatch(/follow\\.ts:1:9/)
+
+      writeFileSync(
+        path.join(wt, 'stuck.ts'),
+        "import { ghost } from './missing-module.ts'\nghost()\n",
+      )
+      const stuckDef = await svc.query({
+        workspacePath: wt,
+        operation: 'definition',
+        filePath: 'stuck.ts',
+        line: 2,
+        character: 3,
+      })
+      expect(stuckDef.text).toMatch(/indexing|No locations/)
+
+      const followedHover = await svc.query({
+        workspacePath: wt,
+        operation: 'hover',
+        filePath: 'follow.ts',
+        line: 2,
+        character: 15,
+        symbol: 'keysOf',
+      })
+      expect(followedHover.isError).not.toBe(true)
+      expect(followedHover.text).toContain('keysOf')
+      expect(followedHover.text).not.toMatch(/^import keysOf$/m)
       const importedSymbol = await svc.query({
         workspacePath: wt,
         operation: 'definition',

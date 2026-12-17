@@ -44,6 +44,14 @@ describe('resolveLspAnchorPath', () => {
     expect(resolveLspAnchorPath(setupPy, '.')).toBe('app.py')
   })
 
+  it('skips .git directories while scanning nested directories', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'anchor-git-'))
+    mkdirSync(path.join(root, '.git', 'objects'), { recursive: true })
+    writeFileSync(path.join(root, '.git', 'objects', 'noise.ts'), 'export {}\n')
+    writeFileSync(path.join(root, 'app.ts'), 'export {}\n')
+    expect(resolveLspAnchorPath(root, '.')).toBe('app.ts')
+  })
+
   it('skips node_modules while searching nested directories', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'anchor-nm-nested-'))
     mkdirSync(path.join(root, 'pkg', 'node_modules'), { recursive: true })
@@ -59,6 +67,15 @@ describe('resolveLspAnchorPath', () => {
     expect(resolveLspAnchorPath(root, '.')).toBe(path.join('pkg', 'lib.go'))
   })
 
+  it('skips target directories when scanning for a source file', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'anchor-target-'))
+    mkdirSync(path.join(root, 'target'), { recursive: true })
+    mkdirSync(path.join(root, 'src'), { recursive: true })
+    writeFileSync(path.join(root, 'target', 'noise.rs'), 'fn main() {}\n')
+    writeFileSync(path.join(root, 'src', 'main.rs'), 'fn main() {}\n')
+    expect(resolveLspAnchorPath(root, '.')).toBe(path.join('src', 'main.rs'))
+  })
+
   it('skips vendor directories when scanning for a source file', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'anchor-skip-'))
     mkdirSync(path.join(root, 'node_modules'), { recursive: true })
@@ -70,6 +87,14 @@ describe('resolveLspAnchorPath', () => {
   it('returns the original path when nothing matches', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'anchor-empty-'))
     expect(resolveLspAnchorPath(root, 'src/missing')).toBe('src/missing')
+  })
+
+  it('uses nested rust sources when Cargo.toml exists without src/lib.rs', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'anchor-cargo-nested-'))
+    writeFileSync(path.join(root, 'Cargo.toml'), '[package]\nname="x"\n')
+    mkdirSync(path.join(root, 'crate'), { recursive: true })
+    writeFileSync(path.join(root, 'crate', 'main.rs'), 'fn main() {}\n')
+    expect(resolveLspAnchorPath(root, '.')).toBe(path.join('crate', 'main.rs'))
   })
 
   it('falls back when project markers exist but default picks are absent', () => {
@@ -117,6 +142,14 @@ describe('detectLanguageServerForQuery', () => {
     writeFileSync(path.join(root, 'src', 'lib.rs'), 'pub fn run() {}\n')
     expect(languageForQueryPath(root, 'src')).toBeTruthy()
     expect(detectLanguageServer(root, resolveLspAnchorPath(root, '.'))).toBeTruthy()
+  })
+
+  it('falls back from an unused language hint to anchor detection', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'anchor-hint-fallback-'))
+    writeFileSync(path.join(root, 'go.mod'), 'module example.com/x\n')
+    writeFileSync(path.join(root, 'main.go'), 'package main\nfunc main() {}\n')
+    const spec = detectLanguageServerForQuery(root, '.', 'c-cpp')
+    expect(spec?.languageGroup).toBe('go')
   })
 
   it('honors language hints for directory queries', () => {
