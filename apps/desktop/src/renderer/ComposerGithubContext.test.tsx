@@ -252,5 +252,62 @@ describe('ComposerGithubContext', () => {
     expect(
       (screen.getByRole('button', { name: '拉取 Issue / PR' }) as HTMLButtonElement).disabled,
     ).toBe(true)
+    cleanup()
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <GithubContextButton onAttach={onAttachUnused} />
+      </I18nextProvider>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: '拉取 Issue / PR' }))
+    const emptyInput = screen.getByLabelText('输入 #编号 或粘贴 GitHub Issue/PR 链接')
+    await userEvent.type(emptyInput, '   {Enter}')
+    expect(onAttachUnused).not.toHaveBeenCalled()
+
+    // Enabled repo where fetchGithubItem returns undefined returns error message & skips paste chip
+    const fetchUndefined = vi.fn(async () => undefined)
+    const enabledEmptyState = {
+      fetchGithubItem: fetchUndefined,
+      getGithubStatus: async () => ({
+        available: true,
+        authenticated: true,
+        remoteKind: 'github',
+        host: 'github.com',
+      }),
+    } as unknown as ReturnType<SessionStore['getState']>
+    const storeEmpty = {
+      getState: () => enabledEmptyState,
+      subscribe: () => () => {},
+    } as unknown as SessionStore
+
+    function EnabledEmptyHarness() {
+      const ctx = useComposerGithubContext('s1', { projectPath: '/repo' })
+      return (
+        <div>
+          <span data-testid="en">{String(ctx.githubSupported)}</span>
+          <button
+            type="button"
+            onClick={() => {
+              void ctx.attachGithubRef('#404')
+              ctx.pasteGithubUrls('https://github.com/acme/cairn/issues/404')
+            }}
+          >
+            run-empty
+          </button>
+        </div>
+      )
+    }
+
+    cleanup()
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreContext.Provider value={storeEmpty}>
+          <EnabledEmptyHarness />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+    await waitFor(() => expect(screen.getByTestId('en').textContent).toBe('true'))
+    await userEvent.click(screen.getByRole('button', { name: 'run-empty' }))
+    await waitFor(() => expect(fetchUndefined).toHaveBeenCalledTimes(2))
   })
 })

@@ -277,20 +277,16 @@ export function GitPrPanel({
     )
   }
 
+  const branch = status?.branch ?? 'HEAD'
+  const base = status?.defaultBranch ?? 'main'
+
   return (
     <div className="flex h-full flex-col gap-3.5 overflow-y-auto px-4 pt-2 pb-5">
       <div className="flex items-center justify-between gap-2 text-caption text-muted">
         <span>
           {commitsAhead > 0
-            ? t('github.pr.ahead', {
-                branch: status?.branch ?? 'HEAD',
-                base: status?.defaultBranch ?? 'main',
-                count: commitsAhead,
-              })
-            : t('github.pr.noAhead', {
-                branch: status?.branch ?? 'HEAD',
-                base: status?.defaultBranch ?? 'main',
-              })}
+            ? t('github.pr.ahead', { branch, base, count: commitsAhead })
+            : t('github.pr.noAhead', { branch, base })}
         </span>
         <button
           type="button"
