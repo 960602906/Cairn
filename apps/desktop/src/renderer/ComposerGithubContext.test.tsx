@@ -23,6 +23,25 @@ describe('ComposerGithubContext', () => {
         'See https://github.com/acme/cairn/issues/12 and https://github.com/acme/cairn/pull/34 and https://gitee.com/acme/cairn/issues/99 and https://git.company.com/acme/cairn/pull/8',
       ),
     ).toEqual(['https://github.com/acme/cairn/issues/12', 'https://github.com/acme/cairn/pull/34'])
+    expect(extractGithubUrls('https://corp.git/org/repo/pull/5', 'corp.git')).toEqual([
+      'https://corp.git/org/repo/pull/5',
+    ])
+    expect(formatGithubContextsForPrompt([])).toBe('')
+    expect(
+      formatGithubContextsForPrompt([
+        {
+          kind: 'pr',
+          number: 9,
+          title: 'Clean PR',
+          state: 'MERGED',
+          author: 'bob',
+          url: 'https://github.com/acme/cairn/pull/9',
+          body: '',
+          labels: [],
+          comments: [],
+        },
+      ]),
+    ).not.toContain('Comments:')
 
     const prompt = formatGithubContextsForPrompt([
       {

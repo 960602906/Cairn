@@ -224,6 +224,34 @@ describe('GitPrPanel', () => {
     fireEvent.change(await screen.findByLabelText('PR 标题'), { target: { value: 'T' } })
     fireEvent.click(screen.getByRole('button', { name: '确认推送并创建 PR' }))
     expect(await screen.findByRole('alert')).toBeTruthy()
+    cleanup()
+
+    // Generic not_github_repo without host/remoteKind, and inactive panel does not fetch
+    const inactiveFetch = vi.fn(async () => ({ available: false, authenticated: false }))
+    const i18n = createI18n('zh-CN')
+    const store = {
+      getState: () =>
+        ({ getGithubStatus: inactiveFetch }) as unknown as ReturnType<SessionStore['getState']>,
+      subscribe: () => () => {},
+    } as unknown as SessionStore
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreContext.Provider value={store}>
+          <GitPrPanel sessionId="s1" active={false} />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+    expect(inactiveFetch).not.toHaveBeenCalled()
+    cleanup()
+
+    renderWithStore({
+      getGithubStatus: vi.fn(async () => ({
+        available: false,
+        authenticated: false,
+        reason: 'not_github_repo' as const,
+      })),
+    })
+    expect(await screen.findByText('当前工作区未关联 GitHub 远程仓库。')).toBeTruthy()
   })
 
   it('auto-generates AI PR draft, regenerates, and creates PR on confirmation', async () => {

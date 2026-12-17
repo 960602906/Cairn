@@ -599,5 +599,72 @@ describe('createGithubService', () => {
       }),
     })
     expect((await svcBadAi.prDraft({ sessionId: 's1' })).generatedBy).toBe('fallback')
+
+    // SessionNotFound, res.ok === false, parsed.body === '', getItem PR URL, mergeable/reviewDecision
+    await expect(svcBadAi.status({ sessionId: 'missing' })).rejects.toMatchObject({
+      code: GithubErrorCode.SessionNotFound,
+    })
+    const svcEmptyBodyAi = createGithubService({
+      storage,
+      settings: makeSettings(true),
+      credentials: { resolve: async () => ({ apiKey: 'sk' }) },
+      exec,
+      complete: async () => ({
+        ok: true,
+        text: '{"title":"AI Title","body":""}',
+        usage: { inputTokens: 1, outputTokens: 1 },
+      }),
+    })
+    const emptyBodyDraft = await svcEmptyBodyAi.prDraft({ sessionId: 's1', baseRef: 'main' })
+    expect(emptyBodyDraft.generatedBy).toBe('ai')
+    expect(emptyBodyDraft.body).toContain('fix: bug')
+
+    const svcFailAi = createGithubService({
+      storage,
+      settings: makeSettings(true),
+      credentials: { resolve: async () => ({ apiKey: 'sk' }) },
+      exec,
+      complete: async () => ({ ok: false, error: { code: 'timeout' }, retryable: false }),
+    })
+    expect((await svcFailAi.prDraft({ sessionId: 's1' })).generatedBy).toBe('fallback')
+
+    exec.mockImplementation(async (file, args) => {
+      if (file === 'git' && args[0] === 'remote') {
+        return { stdout: 'https://github.com/acme/cairn.git\n', stderr: '' }
+      }
+      if (file === 'git' && args[0] === 'symbolic-ref')
+        return { stdout: 'refs/remotes/origin/main\n', stderr: '' }
+      if (file === 'git' && args[0] === 'rev-list') return { stdout: '1\n', stderr: '' }
+      if (file === 'gh' && args[0] === 'pr' && args[1] === 'view') {
+        return {
+          stdout: JSON.stringify({
+            number: 77,
+            title: 'PR with review',
+            state: 'OPEN',
+            isDraft: false,
+            url: 'https://github.com/acme/cairn/pull/77',
+            baseRefName: 'main',
+            headRefName: 'feat/r',
+            body: 'B',
+            mergeable: 'MERGEABLE',
+            reviewDecision: 'APPROVED',
+            author: { login: 'carol' },
+            labels: [{ name: '' }, { name: 'enhancement' }],
+            statusCheckRollup: [],
+            comments: [],
+          }),
+          stderr: '',
+        }
+      }
+      throw new Error('unexpected')
+    })
+    const prWithReview = await svcBadAi.prCurrent({ sessionId: 's1' })
+    expect(prWithReview.pr?.mergeable).toBe('MERGEABLE')
+    expect(prWithReview.pr?.reviewDecision).toBe('APPROVED')
+    const prItem = await svcBadAi.getItem({
+      sessionId: 's1',
+      ref: 'https://github.com/acme/cairn/pull/77',
+    })
+    expect(prItem).toMatchObject({ kind: 'pr', labels: ['enhancement'] })
   })
 })
