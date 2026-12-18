@@ -16,6 +16,7 @@ import {
   createChangeSetsStore,
   createCommandsStore,
   createMemoriesStore,
+  createMessagesStore,
   createPermissionRulesStore,
   createScheduledTasksStore,
   createTeamsStore,
@@ -53,6 +54,7 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
     memories: new Map(),
     memoryRejections: new Set(),
     memoryVectors: new Map(),
+    messages: new Map(),
     skillPrefs: new Map(),
     mcpServers: new Map(),
     mcpToolPrefs: new Map(),
@@ -288,6 +290,11 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
         for (const [memoryId, entry] of s.memories) {
           if (entry.sessionId === sessionId) s.memories.delete(memoryId)
         }
+        for (const [messageId, message] of s.messages) {
+          if (message.fromSessionId === sessionId || message.toSessionId === sessionId) {
+            s.messages.delete(messageId)
+          }
+        }
         for (const [snapshotId, snapshot] of s.runSnapshots) {
           if (snapshot.sessionId === sessionId) s.runSnapshots.delete(snapshotId)
         }
@@ -315,6 +322,8 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
     },
 
     providers: createProvidersStore(deps),
+
+    messages: createMessagesStore(deps),
 
     sessionListHeads: {
       read(sessionIds) {

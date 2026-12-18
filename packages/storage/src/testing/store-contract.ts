@@ -2321,6 +2321,125 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
       })
     })
 
+    describe('session messages', () => {
+      const createPeer = (): void => {
+        storage.sessions.create({
+          sessionId: 's2',
+          projectId: 'p1',
+          workspacePath: '/work/demo',
+          title: '第二个会话',
+        })
+      }
+      const message = (messageId: string, extra: object = {}) => ({
+        messageId,
+        fromSessionId: 's1',
+        toSessionId: 's2',
+        kind: 'request' as const,
+        content: '请修复 src/a.ts 的测试',
+        ...extra,
+      })
+
+      it('creates and reads messages', () => {
+        seed()
+        createPeer()
+        const created = storage.messages.create(message('msg-1'))
+        expect(created).toEqual({
+          messageId: 'msg-1',
+          fromSessionId: 's1',
+          toSessionId: 's2',
+          kind: 'request',
+          content: '请修复 src/a.ts 的测试',
+          status: 'unread',
+          createdAt: 100,
+        })
+        expect(storage.messages.get('msg-1')).toEqual(created)
+        expect(storage.messages.get('missing')).toBeUndefined()
+      })
+
+      it('keeps optional reply/title and returns copies', () => {
+        seed()
+        createPeer()
+        const created = storage.messages.create(
+          message('msg-2', { replyToMessageId: 'msg-1', title: '修复测试' }),
+        )
+        expect(created).toMatchObject({ replyToMessageId: 'msg-1', title: '修复测试' })
+        ;(created as { content: string }).content = 'tampered'
+        expect(storage.messages.get('msg-2')?.content).toBe('请修复 src/a.ts 的测试')
+      })
+
+      it('rejects missing sessions and duplicate ids', () => {
+        seed()
+        createPeer()
+        storage.messages.create(message('msg-1'))
+        expectStorageError(
+          () => storage.messages.create(message('msg-1')),
+          StorageErrorCode.Conflict,
+        )
+        expectStorageError(
+          () => storage.messages.create(message('msg-2', { fromSessionId: 'missing' })),
+          StorageErrorCode.NotFound,
+        )
+        expectStorageError(
+          () => storage.messages.create(message('msg-3', { toSessionId: 'missing' })),
+          StorageErrorCode.NotFound,
+        )
+      })
+
+      it('lists inbox oldest first and sent newest first', () => {
+        seed()
+        createPeer()
+        storage.messages.create(message('a'))
+        clock = 200
+        storage.messages.create(message('b'))
+        expect(storage.messages.listInbox('s2').map((item) => item.messageId)).toEqual(['a', 'b'])
+        expect(storage.messages.listSent('s1').map((item) => item.messageId)).toEqual(['b', 'a'])
+        expect(storage.messages.listInbox('s1')).toEqual([])
+        expect(storage.messages.listSent('s2')).toEqual([])
+      })
+
+      it('filters inbox by status and respects the limit', () => {
+        seed()
+        createPeer()
+        storage.messages.create(message('a'))
+        clock = 200
+        storage.messages.create(message('b'))
+        storage.messages.markRead('a')
+        expect(
+          storage.messages.listInbox('s2', { status: 'read' }).map((item) => item.messageId),
+        ).toEqual(['a'])
+        expect(
+          storage.messages.listInbox('s2', { status: 'unread' }).map((item) => item.messageId),
+        ).toEqual(['b'])
+        expect(storage.messages.listSent('s1', { limit: 1 }).map((item) => item.messageId)).toEqual(
+          ['b'],
+        )
+        expect(storage.messages.listInbox('s2', { limit: 0 })).toEqual([])
+      })
+
+      it('marks messages read once and rejects unknown ids', () => {
+        seed()
+        createPeer()
+        storage.messages.create(message('a'))
+        clock = 200
+        const read = storage.messages.markRead('a')
+        expect(read).toMatchObject({ status: 'read', readAt: 200 })
+        // 重复标记不改变 readAt。
+        clock = 300
+        expect(storage.messages.markRead('a')).toMatchObject({ status: 'read', readAt: 200 })
+        expectStorageError(() => storage.messages.markRead('missing'), StorageErrorCode.NotFound)
+      })
+
+      it('drops messages addressed to or sent by a deleted session', () => {
+        seed()
+        createPeer()
+        storage.messages.create(message('inbox'))
+        storage.messages.create(message('outbox', { fromSessionId: 's2', toSessionId: 's1' }))
+        storage.sessions.remove('s2')
+        expect(storage.messages.get('inbox')).toBeUndefined()
+        expect(storage.messages.get('outbox')).toBeUndefined()
+      })
+    })
+
     describe('changeSets', () => {
       const changeSet = (changeSetId: string, extra: object = {}) => ({
         changeSetId,

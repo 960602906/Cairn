@@ -20,6 +20,8 @@ import type {
   PersistedEvent,
   ReasoningEffort,
   RunState,
+  SessionMessageKind,
+  SessionMessageStatus,
   SessionTeamBinding,
   SkillSource,
 } from '@cairn/protocol'
@@ -212,6 +214,48 @@ export interface SessionStore {
   setKind(sessionId: string, kind: SessionKind): SessionRecord
   /** 更新 `updatedAt`（有新事件时由主进程调用）。 */
   touch(sessionId: string): SessionRecord
+}
+
+// ---------- 跨会话消息（ADR-0067） ----------
+
+export interface SessionMessageRecord {
+  readonly messageId: string
+  readonly fromSessionId: string
+  readonly toSessionId: string
+  readonly replyToMessageId?: string
+  readonly kind: SessionMessageKind
+  readonly title?: string
+  readonly content: string
+  readonly status: SessionMessageStatus
+  readonly createdAt: number
+  readonly readAt?: number
+}
+
+export interface CreateSessionMessageInput {
+  readonly messageId: string
+  readonly fromSessionId: string
+  readonly toSessionId: string
+  readonly replyToMessageId?: string
+  readonly kind: SessionMessageKind
+  readonly title?: string
+  readonly content: string
+}
+
+export interface ListSessionMessagesOptions {
+  readonly status?: SessionMessageStatus
+  readonly limit?: number
+}
+
+export interface SessionMessageStore {
+  /** 发送方或接收方不存在时报 `storage.not_found`，id 重复时报 `storage.conflict`。 */
+  create(input: CreateSessionMessageInput): SessionMessageRecord
+  get(messageId: string): SessionMessageRecord | undefined
+  /** 接收方会话的收件箱，按创建顺序（最早在前）。 */
+  listInbox(sessionId: string, options?: ListSessionMessagesOptions): SessionMessageRecord[]
+  /** 发送方会话的发件记录，按创建时间倒序（最近在前）。 */
+  listSent(sessionId: string, options?: ListSessionMessagesOptions): SessionMessageRecord[]
+  /** 标记为已读；已经已读时原样返回。不存在时报 `storage.not_found`。 */
+  markRead(messageId: string): SessionMessageRecord
 }
 
 // ---------- 模型提供方与权限规则 ----------
@@ -755,6 +799,8 @@ export interface SessionListHeadStore {
 export interface Storage {
   readonly projects: ProjectStore
   readonly sessions: SessionStore
+  /** 跨会话消息信箱（ADR-0067）。 */
+  readonly messages: SessionMessageStore
   readonly providers: ProviderStore
   readonly events: EventStore
   /** 会话列表头投影（M12-07）。 */

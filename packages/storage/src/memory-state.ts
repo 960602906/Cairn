@@ -22,6 +22,7 @@ import type {
   RunSnapshotRecord,
   ScheduledTaskRecord,
   ScheduledTaskRunRecord,
+  SessionMessageRecord,
   SessionRecord,
   SessionListHeadRecord,
   SessionViewSnapshotRecord,
@@ -46,6 +47,8 @@ export interface MemoryState {
   memoryRejections: Set<string>
   /** 本地记忆嵌入向量缓存。 */
   memoryVectors: Map<string, MemoryVectorRecord>
+  /** 跨会话消息信箱，按 messageId。 */
+  messages: Map<string, SessionMessageRecord>
   /** 键为 scope、source、name。 */
   skillPrefs: Map<string, SkillPref>
   mcpServers: Map<string, McpServerRecord>
@@ -83,6 +86,7 @@ export function cloneMemoryState(state: MemoryState): MemoryState {
     memories: new Map(state.memories),
     memoryRejections: new Set(state.memoryRejections),
     memoryVectors: new Map(state.memoryVectors),
+    messages: new Map(state.messages),
     skillPrefs: new Map(state.skillPrefs),
     mcpServers: new Map(state.mcpServers),
     mcpToolPrefs: new Map(state.mcpToolPrefs),

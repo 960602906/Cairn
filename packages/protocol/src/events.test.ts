@@ -42,6 +42,22 @@ const validPayloads: { [K in EventType]: EventPayload<K> } = {
   'session.archived': {},
   'session.unarchived': {},
   'session.brief.updated': { content: '目标：修复测试', editedBy: 'agent' },
+  'session.message.sent': {
+    messageId: 'msg1',
+    toSessionId: 's2',
+    kind: 'request',
+    replyToMessageId: 'msg0',
+    title: '帮我修一下',
+    content: '请修复 src/a.ts 的测试。',
+  },
+  'session.message.received': {
+    messageId: 'msg1',
+    fromSessionId: 's1',
+    kind: 'request',
+    title: '帮我修一下',
+    content: '请修复 src/a.ts 的测试。',
+  },
+  'session.message.read': { messageId: 'msg1' },
   'run.created': {
     agent: { id: 'builtin.coder', version: 1 },
     model,

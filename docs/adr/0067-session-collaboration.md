@@ -1,0 +1,81 @@
+# ADR-0067 跨会话通信与文件冲突反馈
+
+- 状态：提议
+- 日期：2026-12-17
+- 相关决策：[ADR-0003](0003-agent-in-utility-process.md)（每个会话一个宿主进程）、
+  [ADR-0005](0005-event-log-as-source-of-truth.md)（事件日志是唯一事实来源）、
+  [ADR-0008](0008-checkpoints-and-hunks.md)（检查点与改动记录）、
+  [ADR-0019](0019-memory-scopes.md)（记忆范围）、
+  [ADR-0020](0020-hub-and-spoke-delegation.md)（委派模式）、
+  [ADR-0031](0031-isolated-workspaces.md)（隔离工作区与改动集合并）、
+  [ADR-0032](0032-activity-center.md)（活动中心与跨会话聚合）、
+  [ADR-0053](0053-scheduled-tasks.md)（无人值守运行）
+
+## 背景
+
+顶层会话已经支持独立 worktree（`session.create` 传 `worktree: true`，由 `session-manager.createIsolated`
+→ shadow Git 检查点 → `git worktree` 创建，改动集合并复用 M4-09 的 `change-set-service`）。但会话之间没有
+定向通信能力：
+
+- 唯一的跨会话通道是记忆（ADR-0019），它是共享笔记，没有“谁发给谁、已读 / 未读、回复链”语义，
+  也不产生定向通知。
+- 同项目的两个 worktree 会话改了同一个文件时，冲突只在改动集合并（`changeset.apply`）时被发现；
+  当前只能由用户在界面上选择 `keep-main` / `take-child` / `manual`，拥有该改动集的会话 agent 拿不到
+  结构化反馈，无法自己重新编辑。
+- 委派（ADR-0020 / ADR-0030）只覆盖**同一会话内**的父子运行，不能表达“顶层会话 A 给顶层会话 B 发任务”。
+
+需求：会话 A 能异步给同项目的会话 B 发消息 / 请求，B 的 agent 可以在下一轮处理或按配置自动处理，并能回复；
+两个 worktree 会话冲突时，把冲突文件列表作为结构化消息反馈给 B 的 agent 重新编辑。
+
+## 决定
+
+1. **异步信箱是通信原语。** 新增 `session_messages` 表（迁移 `0041-session-messages`）与事件
+   `session.message.sent` / `session.message.received` / `session.message.read`。消息字段：
+   `messageId`、`fromSessionId`、`toSessionId`、`replyToMessageId?`、`kind: 'note' | 'request'`、
+   `title?`、`content`、`status: 'unread' | 'read'`、`createdAt`。表用于按会话查询收件箱，
+   事件用于实时推送与审计，界面收件箱由事件投影得出（与记忆提案、活动中心一致）。
+2. **只允许同项目寻址。** 发送前主进程校验 `fromSessionId` 与 `toSessionId` 属于同一 `projectId`、
+   目标存在且未归档；不满足时报 `session_message.target_not_found`。跨项目发送不是第一版目标，
+   避免上下文跨项目泄露。
+3. **模型与用户共用一条发送路径。** 宿主新增 `send_message` 工具（类别 `delegate`，默认 `ask`，
+   可按权限规则调整），经新端点 `host.messages.send` 交给主进程；渲染层新增
+   `session.message.send` / `session.message.list` / `session.message.read` 命令，走同一个主进程
+   消息服务。`send_message` 的目标候选由 `host.messages.targets` 给出（同项目未归档会话），
+   与 `delegate` 工具的 `host.delegate.targets` 同一模式。
+4. **投递默认注入下一轮，可配自动处理。** 主进程落库、写双方事件，并按 ADR-0032 的最小化策略发
+   系统通知（通知正文不含消息内容）。宿主在 `prepareTurn` 经 `host.messages.inbox` 取未读消息，
+   以有界长度注入系统提示（与 `host.memory` 的注入路径一致）；进入轮次时标记为已读。新增会话级
+   开关 `autoHandleInbox`（默认关闭）：开启且目标会话空闲时，主进程以无人值守方式（复用 ADR-0053
+   的 `promptScheduled` 语义）用消息内容发起一轮处理。默认不自动运行，保持“默认安全”。
+5. **合并冲突反馈给 agent。** `changeset.apply` 产生冲突时，除现有 `changeset.conflict` 事件外，
+   生成一份结构化冲突报告写入拥有该改动集的会话收件箱（`kind: 'request'`，来源为系统合并器），
+   含冲突路径与“读取主工作区最新版本后重新编辑”的指令。agent 在下一轮（或自动处理）看到；
+   用户仍可用现有界面的 `keep-main` / `take-child` / `manual` 覆盖，界面展示不退化。
+6. **冲突解决走权限与审批。** 新增只读工具让 agent 读取主工作区冲突文件的当前内容（例如
+   `read_main_file`，或冲突报告内附带双方有界内容）；agent 在自己的 worktree 中重新编辑后重新生成
+   改动集再合并。`take-child` 等覆盖主工作区的动作仍走写入类审批；只读 / `keep-main` 可放宽。
+   自动三方合并与块级自动合并仍不在 v1（延续 ADR-0031 的边界）。
+
+## 备选方案
+
+- **宿主直连通道**：两个 utilityProcess 直接通信。违背“主进程是唯一写入方、宿主不持有其他会话
+  数据”的边界，也无法持久化、审计与断线恢复，否决。
+- **复用记忆作为通道**：没有定向、已读 / 未读、回复链与通知语义，无法可靠投递，只能作为补充，
+  不能替代信箱，否决。
+- **同步 RPC（跨会话 delegate）**：跨宿主长等待、取消、崩溃恢复与事件归属都显著复杂；v1 用异步
+  信箱，后续若需要可在其上叠加同步等待语义，不推翻本决定。
+- **文件锁**：编辑文件时加锁，其他会话等锁。易死锁、跨进程恢复复杂，且与已选定的 worktree 隔离
+  冲突，否决。
+
+## 后果
+
+- 新增数据库迁移与三类事件。旧客户端收到未知事件按既有规则只推进 `seq`，不会崩溃，但也不会展示
+  新消息——因此事件随功能一起发布。
+- 需要会话级 `autoHandleInbox` 配置的持久化（沿用会话设置 / 存储迁移模式），并明确无人值守自动
+  处理仍受目标会话权限、审批与限额约束。
+- 消息正文与冲突报告会进入模型上下文，必须有长度上限与脱敏（不携带凭据，不把整个文件内容塞进
+  上下文）；单次注入只取未读消息中有限数量，超出折叠。
+- 消息与通知需要有界：同会话通知最小间隔沿用 ADR-0032；消息保留 / 清理策略随实现确认，避免无限
+  增长。
+- 冲突反馈让 agent 参与合并，但 `take-child` 覆盖主工作区属于写操作，审批门槛不得低于现有改动集
+  合并，否则会绕过审阅。
