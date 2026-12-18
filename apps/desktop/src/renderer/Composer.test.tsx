@@ -769,7 +769,7 @@ describe('Composer /goal', () => {
       )
     })
 
-    it('shows #GitHub button on GitHub repos, attaches pasted Issue URL, and prepends untrusted context on send', async () => {
+    it('does not show a GitHub toolbar button, attaches pasted Issue URL, and prepends untrusted context on send', async () => {
       const fetchGithubItem = vi.fn(async () => ({
         kind: 'issue' as const,
         number: 42,
@@ -792,7 +792,9 @@ describe('Composer /goal', () => {
         fetchGithubItem,
       })
 
-      expect(await screen.findByRole('button', { name: '拉取 Issue / PR' })).toBeTruthy()
+      await waitFor(() => expect(getGithubStatus).toHaveBeenCalled())
+      expect(screen.queryByRole('button', { name: '拉取 Issue / PR' })).toBeNull()
+      expect(screen.queryByText('#GitHub')).toBeNull()
       const textarea = input()
       fireEvent.paste(textarea, {
         clipboardData: {

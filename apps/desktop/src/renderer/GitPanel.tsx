@@ -63,14 +63,16 @@ export function GitPanel(context: SessionPanelContext) {
       return
     }
     let cancelled = false
-    void getGithubStatus(sessionId).then((status) => {
-      if (cancelled || !status) return
-      const supported = status.reason !== 'not_github_repo'
-      setShowPrTab(supported)
-      if (!supported) {
-        setUserMode((prev) => (prev === 'pr' ? undefined : prev))
-      }
-    })
+    void getGithubStatus(sessionId)
+      .then((status) => {
+        if (cancelled || !status) return
+        const supported = status.reason !== 'not_github_repo'
+        setShowPrTab(supported)
+        if (!supported) {
+          setUserMode((prev) => (prev === 'pr' ? undefined : prev))
+        }
+      })
+      .catch(() => undefined)
     return () => {
       cancelled = true
     }

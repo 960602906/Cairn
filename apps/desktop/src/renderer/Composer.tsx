@@ -90,14 +90,8 @@ export function Composer({
   const { t, i18n } = useTranslation('session')
   const { t: ts } = useTranslation('settings')
   const sendPrompt = useSessionStore((s) => s.sendPrompt)
-  const {
-    githubSupported,
-    githubContexts,
-    setGithubContexts,
-    removeGithubContext,
-    attachGithubRef,
-    pasteGithubUrls,
-  } = useComposerGithubContext(sessionId, { projectPath })
+  const { githubContexts, setGithubContexts, removeGithubContext, pasteGithubUrls } =
+    useComposerGithubContext(sessionId, { projectPath })
   const setSessionModel = useSessionStore((s) => s.setSessionModel)
   const setSessionThinkingLevel = useSessionStore((s) => s.setSessionThinkingLevel)
   const compactSession = useSessionStore((s) => s.compactSession)
@@ -750,7 +744,6 @@ export function Composer({
     setModeMenuOpen,
     githubContexts,
     onRemoveGithubContext: removeGithubContext,
-    onAttachGithubRef: githubSupported ? attachGithubRef : undefined,
     onPasteText: pasteGithubUrls,
     commandNotice,
     fileInput,

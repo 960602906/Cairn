@@ -233,10 +233,44 @@ describe('createGithubService', () => {
     })
   })
 
+  it('reports detached HEAD and skips gh pr view for isolated worktree sessions', async () => {
+    const { storage } = setupSession('/repo/wt-detached')
+    const exec = vi.fn<ExecCommandFn>(async (file, args) => {
+      if (file === 'git' && args[0] === 'remote') {
+        return { stdout: 'git@github.com:acme/cairn.git\n', stderr: '' }
+      }
+      if (file === 'git' && args[0] === 'rev-parse') return { stdout: 'HEAD\n', stderr: '' }
+      if (file === 'git' && args[0] === 'symbolic-ref') {
+        return { stdout: 'refs/remotes/origin/main\n', stderr: '' }
+      }
+      if (file === 'gh' && args[0] === '--version') return { stdout: 'gh 2.105\n', stderr: '' }
+      if (file === 'gh' && args[0] === 'auth') return { stdout: 'ok\n', stderr: '' }
+      throw new Error(`unexpected ${file} ${args.join(' ')}`)
+    })
+    const svc = createGithubService({
+      storage,
+      settings: makeSettings(false),
+      credentials: { resolve: async () => undefined },
+      exec,
+    })
+    expect(await svc.status({ sessionId: 's1' })).toEqual({
+      available: true,
+      authenticated: true,
+      remoteKind: 'github',
+      host: 'github.com',
+      repo: 'acme/cairn',
+      defaultBranch: 'main',
+      reason: 'detached_head',
+    })
+    expect(await svc.prCurrent({ sessionId: 's1' })).toEqual({ commitsAhead: 0 })
+    expect(exec).not.toHaveBeenCalledWith('gh', expect.arrayContaining(['view']), expect.anything())
+  })
+
   it('fetches current PR with normalized checks and comments, or commitsAhead when none', async () => {
     const { storage } = setupSession('/repo/wt-pr')
     const exec = vi.fn<ExecCommandFn>(async (file, args, opts) => {
       expect(opts.cwd).toBe('/repo/wt-pr')
+      if (file === 'git' && args[0] === 'rev-parse') return { stdout: 'feat/lsp\n', stderr: '' }
       if (file === 'git' && args[0] === 'symbolic-ref') {
         return { stdout: 'refs/remotes/origin/main\n', stderr: '' }
       }
@@ -403,6 +437,7 @@ describe('createGithubService', () => {
       if (file === 'git' && args[0] === 'remote') {
         return { stdout: 'git@gitee.com:acme/cairn.git\n', stderr: '' }
       }
+      if (file === 'git' && args[0] === 'rev-parse') return { stdout: 'feat/x\n', stderr: '' }
       if (file === 'git' && args[0] === 'symbolic-ref') {
         return { stdout: 'refs/remotes/origin/main\n', stderr: '' }
       }
@@ -432,6 +467,7 @@ describe('createGithubService', () => {
       if (file === 'git' && args[0] === 'remote') {
         return { stdout: 'https://github.com/acme/cairn.git\n', stderr: '' }
       }
+      if (file === 'git' && args[0] === 'rev-parse') return { stdout: 'feat/edge\n', stderr: '' }
       if (file === 'git' && args[0] === 'symbolic-ref') throw new Error('no symref')
       if (file === 'git' && args[0] === 'rev-list') {
         if (args[2] === 'origin/main..HEAD') throw new Error('no origin/main')
@@ -533,6 +569,7 @@ describe('createGithubService', () => {
 
     // no pull requests found returns commitsAhead cleanly
     exec.mockImplementation(async (file, args) => {
+      if (file === 'git' && args[0] === 'rev-parse') return { stdout: 'feat/x\n', stderr: '' }
       if (file === 'git' && args[0] === 'symbolic-ref')
         return { stdout: 'refs/remotes/origin/main\n', stderr: '' }
       if (file === 'git' && args[0] === 'rev-list') return { stdout: '3\n', stderr: '' }
@@ -644,6 +681,7 @@ describe('createGithubService', () => {
       if (file === 'git' && args[0] === 'remote') {
         return { stdout: 'https://github.com/acme/cairn.git\n', stderr: '' }
       }
+      if (file === 'git' && args[0] === 'rev-parse') return { stdout: 'feat/r\n', stderr: '' }
       if (file === 'git' && args[0] === 'symbolic-ref')
         return { stdout: 'refs/remotes/origin/main\n', stderr: '' }
       if (file === 'git' && args[0] === 'rev-list') return { stdout: '1\n', stderr: '' }
@@ -875,6 +913,7 @@ describe('createGithubService', () => {
       settings: makeSettings(false),
       credentials: { resolve: async () => undefined },
       exec: async (file, args) => {
+        if (file === 'git' && args[0] === 'rev-parse') return { stdout: 'feat/sym\n', stderr: '' }
         if (file === 'git' && args[0] === 'symbolic-ref') return { stdout: '\n', stderr: '' }
         if (file === 'git' && args[0] === 'rev-list') throw new Error('no rev')
         if (file === 'gh' && args[0] === 'pr') {
@@ -932,6 +971,7 @@ describe('createGithubService', () => {
       settings: makeSettings(false),
       credentials: { resolve: async () => undefined },
       exec: async (file, args) => {
+        if (file === 'git' && args[0] === 'rev-parse') return { stdout: 'feat/q\n', stderr: '' }
         if (file === 'git' && args[0] === 'symbolic-ref')
           return { stdout: 'refs/remotes/origin/main\n', stderr: '' }
         if (file === 'git' && args[0] === 'rev-list') return { stdout: '0\n', stderr: '' }
@@ -1018,6 +1058,7 @@ describe('createGithubService', () => {
     expect(draft.baseRef).toBe('main')
 
     const execPr = vi.fn<ExecCommandFn>(async (file, args) => {
+      if (file === 'git' && args[0] === 'rev-parse') return { stdout: 'feat/cov\n', stderr: '' }
       if (file === 'git' && args[0] === 'symbolic-ref') {
         return { stdout: 'refs/remotes/origin/main\n', stderr: '' }
       }

@@ -7,7 +7,13 @@
 import { ExternalLink, GitPullRequest, RefreshCw, Sparkles } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { GithubPrDraft, GithubPrSummary, GithubStatus } from '@cairn/protocol'
+import { translateError } from '@cairn/i18n'
+import {
+  RpcError,
+  type GithubPrDraft,
+  type GithubPrSummary,
+  type GithubStatus,
+} from '@cairn/protocol'
 import { COMPOSER_INSERT_EVENT } from './layout/shortcuts.js'
 import { useSessionStore } from './store-context.js'
 import { Badge, Button, Checkbox, PanelEmpty, Spinner, cn } from './ui/index.js'
@@ -41,11 +47,20 @@ export function GitPrPanel({
   readonly sessionId: string
   readonly active: boolean
 }) {
-  const { t } = useTranslation('session')
+  const { t, i18n } = useTranslation('session')
   const getGithubStatus = useSessionStore((s) => s.getGithubStatus)
   const getCurrentGithubPr = useSessionStore((s) => s.getCurrentGithubPr)
   const draftGithubPr = useSessionStore((s) => s.draftGithubPr)
   const createGithubPr = useSessionStore((s) => s.createGithubPr)
+  const formatError = useCallback(
+    (err: unknown) =>
+      err instanceof RpcError
+        ? translateError(i18n, { code: err.code, ...(err.params ? { params: err.params } : {}) })
+        : err instanceof Error
+          ? err.message
+          : String(err),
+    [i18n],
+  )
 
   const [loading, setLoading] = useState(false)
   const [status, setStatus] = useState<GithubStatus>()
@@ -69,7 +84,11 @@ export function GitPrPanel({
     try {
       const nextStatus = await getGithubStatus(sessionId)
       setStatus(nextStatus)
-      if (!nextStatus?.available || !nextStatus.authenticated) {
+      if (
+        !nextStatus?.available ||
+        !nextStatus.authenticated ||
+        nextStatus.reason === 'detached_head'
+      ) {
         setPr(undefined)
         setCommitsAhead(0)
         return
@@ -88,13 +107,11 @@ export function GitPrPanel({
         setGenerating(false)
       }
     } catch (err) {
-      setLoadError(
-        t('github.pr.loadError', { error: err instanceof Error ? err.message : String(err) }),
-      )
+      setLoadError(t('github.pr.loadError', { error: formatError(err) }))
     } finally {
       setLoading(false)
     }
-  }, [sessionId, getGithubStatus, getCurrentGithubPr, draftGithubPr])
+  }, [sessionId, getGithubStatus, getCurrentGithubPr, draftGithubPr, formatError, t])
 
   useEffect(() => {
     if (!active) return
@@ -104,6 +121,7 @@ export function GitPrPanel({
   const handleRegenerate = async () => {
     if (typeof draftGithubPr !== 'function') return
     setGenerating(true)
+    setError(undefined)
     try {
       const nextDraft = await draftGithubPr(sessionId, status?.defaultBranch)
       if (nextDraft) {
@@ -111,6 +129,8 @@ export function GitPrPanel({
         setTitle(nextDraft.title)
         setBody(nextDraft.body)
       }
+    } catch (err) {
+      setError(t('github.pr.draftError', { error: formatError(err) }))
     } finally {
       setGenerating(false)
     }
@@ -135,9 +155,7 @@ export function GitPrPanel({
       }
       await load()
     } catch (err) {
-      setError(
-        t('github.pr.createError', { error: err instanceof Error ? err.message : String(err) }),
-      )
+      setError(t('github.pr.createError', { error: formatError(err) }))
     } finally {
       setCreating(false)
     }
@@ -158,17 +176,19 @@ export function GitPrPanel({
     )
   }
 
-  if (status && (!status.available || !status.authenticated)) {
+  if (status && (!status.available || !status.authenticated || status.reason === 'detached_head')) {
     const emptyMessage =
-      status.reason === 'gh_not_installed'
-        ? t('github.notInstalled')
-        : status.reason === 'not_authenticated'
-          ? t('github.notAuthenticated')
-          : status.remoteKind === 'gitee'
-            ? t('github.notGithubRepoGitee', { host: status.host ?? 'gitee.com' })
-            : status.remoteKind === 'git' && status.host
-              ? t('github.notGithubRepoPrivate', { host: status.host })
-              : t('github.notGithubRepo')
+      status.reason === 'detached_head'
+        ? t('github.detachedHead')
+        : status.reason === 'gh_not_installed'
+          ? t('github.notInstalled')
+          : status.reason === 'not_authenticated'
+            ? t('github.notAuthenticated')
+            : status.remoteKind === 'gitee'
+              ? t('github.notGithubRepoGitee', { host: status.host ?? 'gitee.com' })
+              : status.remoteKind === 'git' && status.host
+                ? t('github.notGithubRepoPrivate', { host: status.host })
+                : t('github.notGithubRepo')
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 px-4">
         <PanelEmpty icon={<GitPullRequest />}>{emptyMessage}</PanelEmpty>
