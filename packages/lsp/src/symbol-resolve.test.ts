@@ -60,7 +60,7 @@ describe('resolvePositionBySymbolName', () => {
       indexWaitMs: 100,
     })
     expect(pos).toEqual({
-      filePath: '/ws/src/utilities.ts',
+      filePath: path.resolve('/ws/src/utilities.ts'),
       line: 1,
       character: 17,
     })
@@ -165,7 +165,7 @@ describe('resolvePositionBySymbolName', () => {
     const pos = await resolvePositionBySymbolName(client, '/ws/lib.rs', 'Buffer', 1_000, {
       indexWaitMs: 100,
     })
-    expect(pos).toEqual({ filePath: '/ws/lib.rs', line: 72, character: 12 })
+    expect(pos).toEqual({ filePath: path.resolve('/ws/lib.rs'), line: 72, character: 12 })
   })
 
   it('follows import lines to the implementing module when only doc symbols exist', async () => {

@@ -6,7 +6,7 @@ import path from 'node:path'
 
 export function formatRelative(workspacePath: string, filePath: string): string {
   const rel = path.relative(path.resolve(workspacePath), path.resolve(filePath))
-  return rel && !rel.startsWith('..') ? rel : filePath
+  return rel && !rel.startsWith('..') ? rel.split(path.sep).join('/') : filePath
 }
 
 export function formatDiagnostics(

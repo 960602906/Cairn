@@ -19,7 +19,7 @@ function normalizeName(name: string): string {
 }
 
 function isNodeModulesPath(filePath: string): boolean {
-  return filePath.split(path.sep).includes('node_modules')
+  return filePath.split(/[\\/]/).includes('node_modules')
 }
 
 function isStdlibPath(filePath: string): boolean {

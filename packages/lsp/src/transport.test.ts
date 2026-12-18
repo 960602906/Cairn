@@ -129,17 +129,19 @@ describe('LspJsonRpcTransport edge cases', () => {
 
   it('fires onExit when the language server process terminates', async () => {
     const dir = tempDir()
-    let exitCode: number | null = null
+    let resolveExit!: (code: number | null) => void
+    const exited = new Promise<number | null>((resolve) => {
+      resolveExit = resolve
+    })
     const transport = new LspJsonRpcTransport({
       command: process.execPath,
       args: ['-e', 'process.exit(4)'],
       cwd: dir,
       onExit: (code) => {
-        exitCode = code
+        resolveExit(code)
       },
     })
-    await new Promise((resolve) => setTimeout(resolve, 80))
-    expect(exitCode).toBe(4)
+    await expect(exited).resolves.toBe(4)
     transport.close()
   })
 

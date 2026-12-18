@@ -1,7 +1,6 @@
 /**
  * Follow import/re-export stubs to the real definition when the language server allows it.
  */
-import path from 'node:path'
 import type { LspClient, LspLocation } from './client.js'
 import {
   columnOfIdentifier,
@@ -30,7 +29,7 @@ function dedupeLocations(locations: readonly LspLocation[]): LspLocation[] {
 
 function workspaceFiltered(locations: readonly LspLocation[]): LspLocation[] {
   return locations.filter((loc) => {
-    const parts = loc.filePath.split(path.sep)
+    const parts = loc.filePath.split(/[\\/]/)
     if (parts.includes('node_modules')) return false
     const norm = loc.filePath.replace(/\\/g, '/')
     if (norm.includes('/go/src/') && norm.includes('/builtin/')) return false
