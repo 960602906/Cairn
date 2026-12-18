@@ -196,11 +196,17 @@ const wrap = (
     details = {},
     loading = false,
     missingChangeSets = false,
+    messages,
+    listMessages,
   }: {
     readonly changeSets?: readonly (typeof changeSetSummary)[]
     readonly details?: Readonly<Record<string, typeof changeSetDetail>>
     readonly loading?: boolean
     readonly missingChangeSets?: boolean
+    readonly messages?: Readonly<
+      Record<string, { readonly inbox: readonly unknown[]; readonly sent: readonly unknown[] }>
+    >
+    readonly listMessages?: (sessionId: string) => Promise<unknown>
   } = {},
 ) => {
   const store = createStore<Record<string, unknown>>(() => ({
@@ -213,6 +219,8 @@ const wrap = (
     changeSetDetails: details,
     changeSetLoading: {},
     changeSetErrors: {},
+    ...(messages === undefined ? {} : { messages }),
+    ...(listMessages === undefined ? {} : { listMessages }),
     refreshCommands: vi.fn(async () => undefined),
     loadChangeSet: vi.fn(async () => changeSetDetail),
     applyChangeSet: vi.fn(async () => changeSetDetail),
@@ -906,6 +914,41 @@ describe('SessionSidePanel', () => {
     wrap(<Harness initialPanel="memory" initialTabs={['memory']} />)
     const panel = screen.getByRole('dialog', { name: '会话信息' })
     expect(await within(panel).findByText('还没有记忆')).toBeTruthy()
+  })
+
+  it('offers the messages panel, loads the inbox and shows the unread badge (ADR-0067)', async () => {
+    const user = userEvent.setup()
+    expect(SESSION_PANELS).toContain('messages')
+    const listMessages = vi.fn(async () => ({ inbox: [], sent: [] }))
+    wrap(<Harness initialPanel="home" initialTabs={[]} />, {
+      listMessages,
+      messages: {
+        s1: {
+          inbox: [
+            {
+              messageId: 'msg-1',
+              fromSessionId: 's2',
+              toSessionId: 's1',
+              kind: 'request',
+              title: '帮我修一下',
+              content: '请修复 src/a.ts',
+              status: 'unread',
+              createdAt: 1,
+            },
+          ],
+          sent: [],
+        },
+      },
+    })
+    expect(listMessages).toHaveBeenCalledWith('s1')
+    const panel = screen.getByRole('dialog', { name: '会话信息' })
+    await user.click(within(panel).getByRole('button', { name: '打开其他面板' }))
+    await user.click(await screen.findByRole('menuitem', { name: '消息' }))
+    const tab = within(panel).getByRole('tab', { name: '跨会话消息' })
+    expect(tab.getAttribute('aria-selected')).toBe('true')
+    expect(tab.querySelector('[data-unread-count="1"]')).toBeTruthy()
+    expect(await within(panel).findByText('帮我修一下')).toBeTruthy()
+    expect(within(panel).getByText('请修复 src/a.ts')).toBeTruthy()
   })
 
   it('registers the unified progress panel in the add menu', async () => {

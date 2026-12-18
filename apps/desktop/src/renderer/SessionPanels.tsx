@@ -21,6 +21,7 @@ import { ChangeSetReview, ChangeSetStatusBadge } from './ChangeSetReview.js'
 import { DelegationPanel } from './DelegationPanel.js'
 import { GoalSection } from './GoalPanel.js'
 import { MemoryPanel } from './MemoryPanel.js'
+import { MessagesPanel } from './MessagesPanel.js'
 import { ChangeCounts } from './DiffCard.js'
 import { RunPanel } from './RunPanel.js'
 import { SessionChangesPanel } from './FileChanges.js'
@@ -43,6 +44,7 @@ export type SessionPanel =
   | 'brief'
   | 'delegation'
   | 'memory'
+  | 'messages'
   | 'result'
 
 /** 已合并为 `progress` 的旧面板标识，保留用于入口与持久化状态兼容。 */
@@ -517,6 +519,13 @@ export const SESSION_PANEL_DEFINITIONS: readonly SessionPanelDefinition[] = [
     label: 'sidePanel.memory',
     addable: true,
     content: MemoryPanel,
+  },
+  {
+    id: 'messages',
+    shortLabel: 'sidePanel.messagesShort',
+    label: 'sidePanel.messages',
+    addable: true,
+    content: MessagesPanel,
   },
 ]
 

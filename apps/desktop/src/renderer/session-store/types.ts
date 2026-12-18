@@ -80,6 +80,7 @@ import type { z } from 'zod'
 import type { StoreApi } from 'zustand/vanilla'
 import type { MainApi } from '../api.js'
 import type { DraftAttachment } from '../composer-attachments.js'
+import type { SessionMessagesActions, SessionMessagesState } from './messages-slice.js'
 
 type Requests = (typeof MainForRenderer)['requests']
 export type ProviderTestResult = z.output<Requests['provider.test']['result']>
@@ -105,7 +106,7 @@ export interface InspectionState {
   readonly error: ErrorInfo | undefined
 }
 
-export interface SessionState {
+export interface SessionState extends SessionMessagesState {
   /** 会话列表（按最近更新排序，由主进程决定）。 */
   readonly sessions: readonly SessionSummary[]
   /** 侧栏是否列出已归档的会话；关闭时 `session.list` 不带上 `includeArchived`。 */
@@ -165,7 +166,7 @@ export interface SessionState {
   readonly commandOutputs: Readonly<Record<string, BackgroundCommandOutput>>
 }
 
-export interface SessionActions {
+export interface SessionActions extends SessionMessagesActions {
   refreshSessions(): Promise<void>
   /** 新建会话并选中，返回会话 id；失败时返回 undefined。 */
   createSession(

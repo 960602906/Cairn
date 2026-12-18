@@ -139,5 +139,6 @@ export function createInitialSessionState(): SessionState {
     commands: [],
     commandsLoading: false,
     commandOutputs: {},
+    messages: {},
   }
 }
