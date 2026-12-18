@@ -2397,7 +2397,16 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
         expect(storage.messages.listSent('s2')).toEqual([])
       })
 
-      it('filters inbox by status and respects the limit', () => {
+      it('breaks inbox and sent ties by message id', () => {
+        seed()
+        createPeer()
+        storage.messages.create(message('a'))
+        storage.messages.create(message('b'))
+        expect(storage.messages.listInbox('s2').map((item) => item.messageId)).toEqual(['a', 'b'])
+        expect(storage.messages.listSent('s1').map((item) => item.messageId)).toEqual(['b', 'a'])
+      })
+
+      it('filters inbox and sent by status and respects the limit', () => {
         seed()
         createPeer()
         storage.messages.create(message('a'))
@@ -2413,7 +2422,14 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
         expect(storage.messages.listSent('s1', { limit: 1 }).map((item) => item.messageId)).toEqual(
           ['b'],
         )
+        expect(
+          storage.messages.listSent('s1', { status: 'read' }).map((item) => item.messageId),
+        ).toEqual(['a'])
+        expect(
+          storage.messages.listSent('s1', { status: 'unread' }).map((item) => item.messageId),
+        ).toEqual(['b'])
         expect(storage.messages.listInbox('s2', { limit: 0 })).toEqual([])
+        expect(storage.messages.listSent('s1', { limit: 0 })).toEqual([])
       })
 
       it('marks messages read once and rejects unknown ids', () => {
