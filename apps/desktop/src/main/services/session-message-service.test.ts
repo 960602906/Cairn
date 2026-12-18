@@ -110,6 +110,9 @@ describe('SessionMessageService', () => {
     expect(service.markRead({ sessionId: 's2', messageId: message.messageId }).message).toEqual(
       read.message,
     )
+    expect(
+      events.readAfter('s2', 0).filter((event) => event.type === 'session.message.read'),
+    ).toHaveLength(1)
     expect(service.list({ sessionId: 's2', status: 'read' }).inbox).toHaveLength(1)
     expect(service.list({ sessionId: 's2', status: 'unread' }).inbox).toHaveLength(0)
   })

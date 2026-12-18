@@ -3,8 +3,9 @@ import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { MainFileErrorCode } from '@cairn/protocol'
 import { createMemoryStorage } from '@cairn/storage'
-import { MainFileErrorCode, createMainWorkspaceFileReader } from './main-workspace-file.js'
+import { createMainWorkspaceFileReader } from './main-workspace-file.js'
 
 describe('createMainWorkspaceFileReader (ADR-0067 §6)', () => {
   let tmp: string
@@ -27,6 +28,34 @@ describe('createMainWorkspaceFileReader (ADR-0067 §6)', () => {
       workspacePath: project,
       title: 'Demo',
     })
+    storage.changeSets.create({
+      changeSetId: 'cs-1',
+      sessionId: 's1',
+      runId: 'r1',
+      baseCommit: 'a'.repeat(40),
+      gitDir: path.join(tmp, 'git'),
+      workspacePath: path.join(tmp, 'worktree'),
+    })
+    for (const filePath of [
+      'src/a.ts',
+      'src/big.ts',
+      'src/bin.dat',
+      'src',
+      'src/missing.ts',
+      '../outside.txt',
+      path.join(tmp, 'outside.txt'),
+    ]) {
+      storage.changeSets.addFile({
+        changeSetId: 'cs-1',
+        path: filePath,
+        kind: 'modified',
+        added: 1,
+        removed: 1,
+        binary: false,
+        large: false,
+      })
+      storage.changeSets.setFileStatus('cs-1', filePath, 'conflict')
+    }
   })
 
   afterEach(() => {
@@ -48,6 +77,61 @@ describe('createMainWorkspaceFileReader (ADR-0067 §6)', () => {
       content: 'abcd',
       size: 10,
       truncated: true,
+    })
+  })
+
+  it('rejects files outside the session conflict list', async () => {
+    const read = createMainWorkspaceFileReader({ storage })
+    await expect(read('s1', 'src/not-conflicted.ts')).rejects.toMatchObject({
+      code: MainFileErrorCode.NotConflict,
+    })
+    // 冲突解决后（状态不再是 conflict）不再允许读取。
+    storage.changeSets.setFileStatus('cs-1', 'src/a.ts', 'rejected')
+    await expect(read('s1', 'src/a.ts')).rejects.toMatchObject({
+      code: MainFileErrorCode.NotConflict,
+    })
+  })
+
+  it('allows root worktree conflicts targeting main but rejects worktree-target conflicts', async () => {
+    const worktree = path.join(tmp, 'worktree')
+    const wtStorage = createMemoryStorage({ now: () => 1 })
+    wtStorage.projects.create({ projectId: 'p1', name: 'Demo', path: project })
+    wtStorage.sessions.create({
+      sessionId: 's1',
+      projectId: 'p1',
+      workspacePath: worktree,
+      title: 'Worktree',
+    })
+    const seed = (changeSetId: string, runId: string) => {
+      wtStorage.changeSets.create({
+        changeSetId,
+        sessionId: 's1',
+        runId,
+        baseCommit: 'a'.repeat(40),
+        gitDir: path.join(tmp, 'git'),
+        workspacePath: worktree,
+      })
+      wtStorage.changeSets.addFile({
+        changeSetId,
+        path: 'src/a.ts',
+        kind: 'modified',
+        added: 1,
+        removed: 1,
+        binary: false,
+        large: false,
+      })
+      wtStorage.changeSets.setFileStatus(changeSetId, 'src/a.ts', 'conflict')
+    }
+    // 根会话改动集（runId = sessionId）合并目标是主工作区，允许读取。
+    seed('cs-root', 's1')
+    const read = createMainWorkspaceFileReader({ storage: wtStorage })
+    await expect(read('s1', 'src/a.ts')).resolves.toMatchObject({ content: 'export const a = 1\n' })
+
+    // 委派子运行（runId != sessionId）合并目标是会话 worktree，不能走 read_main_file。
+    seed('cs-child', 'r1')
+    wtStorage.changeSets.setFileStatus('cs-root', 'src/a.ts', 'rejected')
+    await expect(read('s1', 'src/a.ts')).rejects.toMatchObject({
+      code: MainFileErrorCode.NotConflict,
     })
   })
 

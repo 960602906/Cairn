@@ -2,22 +2,16 @@
  * 主工作区文件只读读取（ADR-0067 §6，S-06）：供宿主 `read_main_file` 工具读取冲突文件在主工作区
  * （会话所属项目根目录）的当前内容。
  *
+ * 只允许读取会话自己的改动集里仍标记为 `conflict` 的路径，防止把 `read_main_file` 当成项目任意文件读取器。
  * 路径用 `createPathResolver(projectPath)` 校验，不能逃出项目；只读打开，超长截断，二进制拒绝。
  */
 import fs from 'node:fs/promises'
-import { RpcError } from '@cairn/protocol'
-import type { Storage } from '@cairn/storage'
+import path from 'node:path'
+import { ChangeSetFileStatuses, MainFileErrorCode, RpcError } from '@cairn/protocol'
+import { StorageErrorCode, type Storage } from '@cairn/storage'
 import { createPathResolver, decodeFile } from '@cairn/tools'
 
 export const MAIN_FILE_MAX_BYTES = 512 * 1024
-
-export const MainFileErrorCode = {
-  NotFound: 'main_file.not_found',
-  IsDirectory: 'main_file.is_directory',
-  OutsideWorkspace: 'main_file.outside_workspace',
-  Binary: 'main_file.binary',
-  Unreadable: 'main_file.unreadable',
-} as const
 
 export interface MainWorkspaceFileResult {
   readonly content: string
@@ -36,14 +30,34 @@ const isNotFound = (error: unknown) => {
 }
 
 export function createMainWorkspaceFileReader(options: {
-  readonly storage: Pick<Storage, 'sessions'>
+  readonly storage: Pick<Storage, 'sessions' | 'changeSets'>
   readonly maxBytes?: number
 }): MainWorkspaceFileReader {
   const maxBytes = options.maxBytes ?? MAIN_FILE_MAX_BYTES
+  const normalize = (value: string) =>
+    path.posix.normalize(value.replace(/\\/g, '/')).replace(/^\.\//, '').toLowerCase()
 
   return async (sessionId, filePath) => {
     const session = options.storage.sessions.get(sessionId)
-    if (!session) throw new RpcError('storage.not_found', { sessionId })
+    if (!session) throw new RpcError(StorageErrorCode.NotFound, { sessionId })
+    const requested = normalize(filePath)
+    const conflicted = options.storage.changeSets
+      .listBySession(sessionId)
+      .some(
+        (changeSet) =>
+          (changeSet.runId === session.sessionId ? session.projectPath : session.workspacePath) ===
+            session.projectPath &&
+          options.storage.changeSets
+            .listFiles(changeSet.changeSetId)
+            .some(
+              (file) =>
+                file.status === ChangeSetFileStatuses.CONFLICT &&
+                normalize(file.path) === requested,
+            ),
+      )
+    if (!conflicted) {
+      throw new RpcError(MainFileErrorCode.NotConflict, { path: filePath })
+    }
     const resolve = createPathResolver(session.projectPath)
     const resolution = await resolve(filePath)
     if (!resolution.ok) {

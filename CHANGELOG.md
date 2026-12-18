@@ -18,6 +18,9 @@
 
 ### Fixed
 
+- 跨会话协作跟进：长消息预览被截断时 Agent 可用 `read_message` 读取全文，`send_message` 目标列表每轮刷新；自动处理改为发起成功后标记已读并框定不可信消息，失败不再丢消息；冲突报告先给可执行步骤并按合并目标指向 `read_main_file` 或 `read_file`，`read_main_file` 仅能读取本会话冲突路径；收到跨会话消息时发送不含正文的系统通知。
+  Cross-session collaboration follow-up: agents can read full truncated messages with `read_message` and `send_message` targets refresh each turn; auto-handling marks a message read only after the unattended turn starts and frames it as untrusted so failures no longer lose messages; conflict reports put executable steps first and point to `read_main_file` or `read_file` based on the merge target, `read_main_file` is limited to the session's conflicted paths, and incoming messages show a system notification without message content.
+
 - 修复隔离 worktree（游离 HEAD）会话点击 Git → PR 时因 `gh pr view` 无法识别分支而弹出未知错误的问题：现在会明确提示该会话没有可关联分支，并为 `github.*` 错误补上可读文案与主进程错误原因。
   Fixed an unknown-error banner when opening Git → PR from an isolated worktree (detached HEAD) session, where `gh pr view` could not resolve a branch; the panel now explains that the session has no branch, and `github.*` errors show readable localized messages with the underlying reason.
 

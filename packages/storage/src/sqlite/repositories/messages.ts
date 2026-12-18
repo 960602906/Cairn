@@ -4,6 +4,7 @@
  * 只负责持久化；同项目寻址、内容上限与事件发布由主进程消息服务在写入前完成。
  * 删除会话时消息经外键级联删除，仓储不自行清理。
  */
+import { SessionMessageStatuses } from '@cairn/protocol'
 import {
   StorageError,
   StorageErrorCode,
@@ -51,10 +52,10 @@ export function createMessagesStore({
          (message_id, from_session_id, to_session_id, reply_to_message_id, kind, title, content,
           status, created_at, read_at)
        VALUES (@messageId, @fromSessionId, @toSessionId, @replyToMessageId, @kind, @title, @content,
-          'unread', @createdAt, NULL)`,
+          '${SessionMessageStatuses.UNREAD}', @createdAt, NULL)`,
     ),
     setMessageRead: db.prepare(
-      "UPDATE session_messages SET status = 'read', read_at = @at WHERE message_id = @messageId",
+      `UPDATE session_messages SET status = '${SessionMessageStatuses.READ}', read_at = @at WHERE message_id = @messageId`,
     ),
   }
 
@@ -108,7 +109,7 @@ export function createMessagesStore({
       markRead(messageId) {
         const row = q.messageById.get(messageId)
         if (!row) throw new StorageError(StorageErrorCode.NotFound, { messageId })
-        if (row.status === 'read') return toSessionMessage(row)
+        if (row.status === SessionMessageStatuses.READ) return toSessionMessage(row)
         q.setMessageRead.run({ messageId, at: now() })
         return toSessionMessage(q.messageById.get(messageId)!)
       },

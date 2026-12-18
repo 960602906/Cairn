@@ -3,7 +3,6 @@ import { createToolRegistry } from '@cairn/core'
 import { RpcError } from '@cairn/protocol'
 import {
   createMessageClient,
-  loadInboxPrompt,
   registerMessageTools,
   type MessageClient,
 } from './host-message-tools.js'
@@ -102,12 +101,20 @@ describe('registerMessageTools', () => {
       send: vi.fn(async () => ({ messageId: 'msg-1' })),
       inbox: vi.fn(async () => ({ messages: [], hasMore: false })),
       markRead: vi.fn(async () => undefined),
+      get: vi.fn(async () => ({
+        messageId: 'msg-9',
+        content: 'hello',
+      })),
     }
-    await expect(registerMessageTools({ registry, client, onError: vi.fn() })).resolves.toEqual({
-      enabled: true,
-    })
+    const registered = await registerMessageTools({ registry, client, onError: vi.fn() })
+    expect(registered.enabled).toBe(true)
     const tool = registry.get('send_message')!
     expect(tool.description).toContain('- s2: 会话二')
+    const readTool = registry.get('read_message')!
+    const result = await readTool.execute({ messageId: 'msg-9' }, {} as never)
+    expect(
+      result.content.map((part) => (part.type === 'text' ? part.text : '')).join(''),
+    ).toContain('hello')
   })
 
   it('skips registration when the main process has no message endpoints', async () => {
@@ -119,11 +126,11 @@ describe('registerMessageTools', () => {
       send: vi.fn(),
       inbox: vi.fn(),
       markRead: vi.fn(),
+      get: vi.fn(),
     }
     const onError = vi.fn()
-    await expect(registerMessageTools({ registry, client, onError })).resolves.toEqual({
-      enabled: false,
-    })
+    const registered = await registerMessageTools({ registry, client, onError })
+    expect(registered.enabled).toBe(false)
     expect(registry.get('send_message')).toBeUndefined()
     expect(onError).not.toHaveBeenCalled()
   })
@@ -138,73 +145,69 @@ describe('registerMessageTools', () => {
       send: vi.fn(),
       inbox: vi.fn(),
       markRead: vi.fn(),
+      get: vi.fn(),
     }
     const onError = vi.fn()
-    await expect(registerMessageTools({ registry, client, onError })).resolves.toEqual({
-      enabled: true,
-    })
+    const registered = await registerMessageTools({ registry, client, onError })
+    expect(registered.enabled).toBe(true)
     expect(onError).toHaveBeenCalledWith(failure)
     expect(registry.get('send_message')?.description).toContain('No other sessions')
   })
 })
 
-describe('loadInboxPrompt', () => {
-  const message = {
-    messageId: 'msg-1',
-    fromSessionId: 's2',
-    toSessionId: 's1',
-    kind: 'request' as const,
-    title: '帮我修一下',
-    content: '请修复 src/a.ts',
-    status: 'unread' as const,
-    createdAt: 7,
-  }
+describe('read_message tool', () => {
+  it('reads a full message by id and maps ownership errors', async () => {
+    request.mockReset()
+    const c = client()
+    request.mockResolvedValueOnce({
+      messageId: 'msg-1',
+      fromSessionId: 's2',
+      title: '完整正文',
+      content: 'x'.repeat(900),
+    })
+    await expect(c.get('msg-1')).resolves.toMatchObject({ content: 'x'.repeat(900) })
+    expect(request).toHaveBeenCalledWith('host.messages.get', { messageId: 'msg-1' })
 
-  it('formats unread messages and returns their ids', async () => {
-    const onError = vi.fn()
-    const loaded = await loadInboxPrompt(
-      { inbox: async () => ({ messages: [message], hasMore: false }) },
-      onError,
-    )
-    expect(loaded.messageIds).toEqual(['msg-1'])
-    expect(loaded.text).toContain('[request] from session s2 — 帮我修一下')
-    expect(loaded.text).toContain('请修复 src/a.ts')
-    expect(onError).not.toHaveBeenCalled()
+    request.mockRejectedValueOnce(new RpcError('session_message.not_found', {}))
+    await expect(c.get('other')).rejects.toMatchObject({
+      code: 'tool.execution_failed',
+      message: expect.stringContaining('not addressed to this session'),
+    })
+    request.mockRejectedValueOnce(new Error('socket closed'))
+    await expect(c.get('other')).rejects.toThrow('socket closed')
   })
 
-  it('returns no text for an empty inbox', async () => {
-    const loaded = await loadInboxPrompt(
-      { inbox: async () => ({ messages: [], hasMore: false }) },
-      vi.fn(),
-    )
-    expect(loaded).toEqual({ messageIds: [] })
-  })
-
-  it('ignores missing endpoints and reports other failures', async () => {
-    const onError = vi.fn()
-    await expect(
-      loadInboxPrompt(
-        {
-          inbox: async () => {
-            throw new RpcError('rpc.method_not_found', { method: 'host.messages.inbox' })
-          },
-        },
-        onError,
-      ),
-    ).resolves.toEqual({ messageIds: [] })
-    expect(onError).not.toHaveBeenCalled()
-
-    const failure = new Error('inbox unavailable')
-    await expect(
-      loadInboxPrompt(
-        {
-          inbox: async () => {
-            throw failure
-          },
-        },
-        onError,
-      ),
-    ).resolves.toEqual({ messageIds: [] })
-    expect(onError).toHaveBeenCalledWith(failure)
+  it('refreshes send_message targets without re-registering the tool', async () => {
+    const registry = createToolRegistry()
+    const targets = vi
+      .fn()
+      .mockResolvedValueOnce({ targets: [{ sessionId: 's2', title: '会话二' }] })
+      .mockResolvedValueOnce({ targets: [{ sessionId: 's3', title: '会话三' }] })
+    const client: MessageClient = {
+      targets,
+      send: vi.fn(),
+      inbox: vi.fn(),
+      markRead: vi.fn(),
+      get: vi.fn(),
+    }
+    const registered = await registerMessageTools({ registry, client, onError: vi.fn() })
+    const sendTool = registry.get('send_message')!
+    expect(sendTool.description).toContain('- s2: 会话二')
+    await registered.refreshTargets()
+    expect(registry.get('send_message')).toBe(sendTool)
+    expect(sendTool.description).toContain('- s3: 会话三')
+    expect(sendTool.description).not.toContain('- s2:')
+    const errors = vi.fn()
+    const failingTargets = vi
+      .fn()
+      .mockResolvedValueOnce({ targets: [] })
+      .mockRejectedValueOnce(new Error('gone'))
+    const failing = await registerMessageTools({
+      registry: createToolRegistry(),
+      client: { ...client, targets: failingTargets },
+      onError: errors,
+    })
+    await failing.refreshTargets()
+    expect(errors).toHaveBeenCalledWith(expect.objectContaining({ message: 'gone' }))
   })
 })

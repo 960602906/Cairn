@@ -7,13 +7,13 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createGitRunner, isolatedGitEnv, openShadowRepo, type ShadowRepo } from '@cairn/checkpoint'
+import { ChangeSetErrorCode } from '@cairn/protocol'
 import { createMemoryStorage, type Storage } from '@cairn/storage'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createBlobStore } from './blob-store.js'
 import {
   CHANGE_SET_MAX_FILE_BYTES,
   CHANGE_SET_MAX_PATCH_BYTES,
-  ChangeSetErrorCode,
   createChangeSetService,
   type ChangeSetService,
   type ChangeSetServiceOptions,
@@ -554,6 +554,32 @@ describe('conflicts', () => {
       title: expect.stringContaining('src/a.ts'),
       content: expect.stringContaining('read_main_file'),
     })
+  })
+
+  it('tells worktree-target conflicts to read the session workspace instead of main', async () => {
+    // 会话本身在独立 worktree 中，委派子运行的合并目标就是该 worktree。
+    storage.sessions.remove('s1')
+    storage.sessions.create({
+      sessionId: 's1',
+      projectId: 'p1',
+      workspacePath: workspacePath('r1'),
+      title: 'Demo',
+    })
+    await isolate()
+    writeWorkspace('src/a.ts', 'child\n')
+    const created = await createChangeSet()
+    writeWorkspace('src/a.ts', 'worktree changed\n')
+    const sendSystem = vi.fn()
+    const withMessages = makeService({ messages: { sendSystem } })
+
+    await withMessages.apply({ sessionId: 's1', changeSetId: created.changeSetId })
+    expect(sendSystem).toHaveBeenCalledWith({
+      toSessionId: 's1',
+      kind: 'request',
+      title: expect.stringContaining('src/a.ts'),
+      content: expect.stringContaining('read_file'),
+    })
+    expect(sendSystem.mock.calls[0]?.[0].content).not.toContain('read_main_file')
   })
 
   it('does not write a conflict report when nothing conflicts', async () => {

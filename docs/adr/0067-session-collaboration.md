@@ -40,21 +40,27 @@
 3. **模型与用户共用一条发送路径。** 宿主新增 `send_message` 工具（类别 `write`：默认 `ask`，可
    在权限规则里调整；只读模式拒绝、自动模式放行），经新端点 `host.messages.send` 交给主进程；渲染层新增
    `session.message.send` / `session.message.list` / `session.message.read` 命令，走同一个主进程
-   消息服务。`send_message` 的目标候选由 `host.messages.targets` 给出（同项目未归档会话），
-   与 `delegate` 工具的 `host.delegate.targets` 同一模式。
+   消息服务。`send_message` 的目标候选由 `host.messages.targets` 给出（同项目未归档会话，每轮
+   `prepareTurn` 刷新），与 `delegate` 工具的 `host.delegate.targets` 同一模式。注入预览被截断时，
+   模型用只读工具 `read_message` 经 `host.messages.get` 按 `messageId` 读取发给本会话的全文。
 4. **投递默认注入下一轮，可配自动处理。** 主进程落库、写双方事件，并按 ADR-0032 的最小化策略发
-   系统通知（通知正文不含消息内容）。宿主在 `prepareTurn` 经 `host.messages.inbox` 取未读消息，
-   以有界长度注入系统提示（与 `host.memory` 的注入路径一致）；进入轮次时标记为已读。新增会话级
-   开关 `autoHandleInbox`（默认关闭）：开启且目标会话空闲时，主进程以无人值守方式（复用 ADR-0053
-   的 `promptScheduled` 语义）用消息内容发起一轮处理。默认不自动运行，保持“默认安全”。
+   系统通知（只含会话标题与固定文案，不含消息内容；点击打开接收会话）。宿主在 `prepareTurn` 经
+   `host.messages.inbox` 取未读消息，以有界长度注入系统提示（与 `host.memory` 的注入路径一致）；
+   进入轮次时标记为已读。新增会话级开关 `autoHandleInbox`（默认关闭）：开启且目标会话空闲时，主进程
+   以无人值守方式（复用 ADR-0053 的 `promptScheduled` 语义）用消息内容发起一轮处理（消息按不可信
+   数据框定）；发起成功后才把消息标为已读，发起失败时消息留在收件箱，避免静默丢失。默认不自动运行，
+   保持“默认安全”。
 5. **合并冲突反馈给 agent。** `changeset.apply` 产生冲突时，除现有 `changeset.conflict` 事件外，
    生成一份结构化冲突报告写入拥有该改动集的会话收件箱（`kind: 'request'`，来源为系统合并器），
-   含冲突路径与“读取主工作区最新版本后重新编辑”的指令。agent 在下一轮（或自动处理）看到；
-   用户仍可用现有界面的 `keep-main` / `take-child` / `manual` 覆盖，界面展示不退化。
-6. **冲突解决走权限与审批。** 新增只读工具让 agent 读取主工作区冲突文件的当前内容（例如
-   `read_main_file`，或冲突报告内附带双方有界内容）；agent 在自己的 worktree 中重新编辑后重新生成
-   改动集再合并。`take-child` 等覆盖主工作区的动作仍走写入类审批；只读 / `keep-main` 可放宽。
-   自动三方合并与块级自动合并仍不在 v1（延续 ADR-0031 的边界）。
+   含冲突路径与重做指令；指令先于路径列表输出，长路径折叠时不会把步骤挤出长度上限。指令按合并目标
+   区分：目标是主工作区（项目根）时用 `read_main_file` 读取最新版本；目标是会话 worktree 时用普通
+   `read_file` 读取会话工作区（委派子运行的冲突发生在该 worktree 内）。agent 重新编辑后告知用户，
+   创建并应用新改动集仍由用户在改动集界面完成，不假设 agent 拥有合并工具。用户仍可用现有界面的
+   `keep-main` / `take-child` / `manual` 覆盖，界面展示不退化。
+6. **冲突解决走权限与审批。** 新增只读工具 `read_main_file` 让 agent 读取主工作区冲突文件的当前内容，
+   且只允许读取本会话 `conflict` 状态改动集里的路径（不能当任意项目文件读取器）。`take-child` 等覆盖
+   主工作区的动作仍走写入类审批；只读 / `keep-main` 可放宽。自动三方合并与块级自动合并仍不在 v1
+   （延续 ADR-0031 的边界）。
 
 ## 备选方案
 
@@ -94,13 +100,18 @@
 - **S-04（#545）**：渲染层收件箱面板（收件箱 / 已发送、标为已读、回复、写消息）、`session-store`
   `messages` 切片、标签栏未读角标与中英文文案。
 - **S-05（#546）**：迁移 `0042-session-auto-handle-inbox`、`SessionSummary.autoHandleInbox`、
-  `session.setAutoHandleInbox`；开启且目标空闲时收到 `kind: 'request'` 先标已读再以
-  `promptScheduled` 语义发起无人值守一轮。
+  `session.setAutoHandleInbox`；开启且目标空闲时收到 `kind: 'request'` 以 `promptScheduled`
+  语义发起无人值守一轮，成功后再标已读（失败保留未读），提示词带不可信消息边界。
 - **S-06（#547）**：迁移 `0043-session-message-system-sender`（系统来源消息无 `fromSessionId`）、
   `changeset.apply` 冲突时写入结构化冲突报告（`kind: 'request'`，系统合并器来源），宿主只读工具
-  `read_main_file` / `host.mainFile.read`（`createPathResolver(projectPath)` 校验，截断与二进制保护）。
+  `read_main_file` / `host.mainFile.read`（`createPathResolver(projectPath)` 校验，只允许本会话
+  `conflict` 改动集路径，截断与二进制保护）。
 - **后续增强**：主输入框 `@` 候选加入同项目会话；选中后随 `session.prompt` / `session.editMessage` 传
   `PromptSession[]`，主进程校验同项目、未归档与标题后展开成固定交接提示（写入 `message.user.context`，
   并随 `message.user.sessions` 落库供界面高亮与编辑重发），由当前会话 Agent 结合本轮文件、图片和附件
   用 `send_message` 发送完整消息。自然语言直接要求 Agent 通知会话的既有路径不变；跨会话消息仍是纯文本，
   项目内文件以路径/摘要交接，粘贴图片与设计稿由当前 Agent 理解后在正文说明。
+- **审阅跟进（2026-12-18）**：新增 `read_message` / `host.messages.get` 读取被截断消息全文；
+  `send_message` 目标列表按轮刷新；冲突报告按合并目标给出可执行步骤并前置指令；自动处理改为
+  成功发起后再标已读并框定不可信消息；接入消息接收系统通知（正文不含消息内容）；`read_main_file`
+  仅允许本会话冲突路径；重复标已读不再重复发事件。

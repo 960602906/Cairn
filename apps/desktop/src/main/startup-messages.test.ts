@@ -57,7 +57,7 @@ describe('createStartupMessages', () => {
     expect(onError).not.toHaveBeenCalled()
   })
 
-  it('marks read before starting the unattended turn and forwards failures', () => {
+  it('starts the unattended turn before marking read and keeps failed messages unread', () => {
     const { storage, messages } = harness()
     const order: string[] = []
     const onError = vi.fn()
@@ -78,16 +78,17 @@ describe('createStartupMessages', () => {
       kind: 'request',
       content: '正常请求',
     })
-    expect(order).toEqual(['s2:1'])
+    expect(order).toEqual(['s2:0'])
     expect(onError).not.toHaveBeenCalled()
 
-    messages.service.send({
+    const failed = messages.service.send({
       fromSessionId: 's1',
       toSessionId: 's2',
       kind: 'request',
       content: 'boom',
     })
     expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: 'prompt failed' }))
+    expect(storage.messages.get(failed.message.messageId)?.status).toBe('unread')
   })
 
   it('does not auto-handle notes or busy sessions', () => {

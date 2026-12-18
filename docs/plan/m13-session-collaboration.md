@@ -96,8 +96,10 @@
 - **交付**
   - 会话级 `autoHandleInbox` 配置（存储迁移或会话设置复用），渲染层开关与文案。
   - 主进程：开启且目标会话空闲时，收到 `kind: 'request'` 消息即以无人值守方式发起一轮
-    （复用 `promptScheduled` 语义，`unattended: true`）；处理前把该消息标为已读。
-  - 权限与审批仍生效：自动运行产生的审批进入活动中心，不静默放行写操作。
+    （复用 `promptScheduled` 语义，`unattended: true`）；发起成功后把该消息标为已读，发起失败时
+    保留未读以免丢失；输入带不可信跨会话消息边界。
+  - 权限与审批仍生效：自动运行产生的审批按无人值守规则处理（ADR-0018 无审批可用，需要审批的
+    工具调用被拒绝并反馈给模型），不静默放行写操作，也不打开审批界面。
 - **验收**：单测覆盖开关默认关、忙碌不重复发起、无人值守标志正确；e2e 覆盖开启后自动处理与关闭后
   只提示不运行。
 
@@ -108,8 +110,10 @@
   - `change-set-service`：`apply` 产生冲突时生成结构化冲突报告，写入拥有该改动集的会话收件箱
     （`kind: 'request'`、来源系统合并器），含冲突路径与重做指令；事件沿用 `changeset.conflict`。
   - 只读工具 `read_main_file`（或等价能力）：agent 读取主工作区冲突文件当前内容；路径校验走
-    `createPathResolver`，只读不改写。
-  - agent 重新编辑 worktree 后重新生成改动集；`take-child` 覆盖仍走审批，`keep-main` 只读。
+    `createPathResolver`，仅允许本会话 `conflict` 改动集路径，只读不改写。合并目标是会话 worktree 时
+    （worktree 会话里的委派子运行），冲突报告改用普通 `read_file` 指向会话工作区。
+  - agent 重新编辑后告知用户；创建并应用新改动集仍由用户在改动集界面完成（agent 没有合并工具）；
+    `take-child` 覆盖仍走审批，`keep-main` 只读。
 - **验收**：change-set 单测覆盖冲突报告生成与投递；宿主测试覆盖冲突报告注入与只读读取；
   用户界面 `keep-main` / `take-child` / `manual` 仍可用。
 
@@ -145,12 +149,17 @@
   收到 `session.message.*` 事件自动刷新）、标签栏未读角标、中英文文案与 e2e 流程。
 - **S-05（#546）**：迁移 `0042-session-auto-handle-inbox`（幂等加列，默认关）与存储/内存/契约测试；
   `SessionSummary.autoHandleInbox` 与 `session.setAutoHandleInbox` 命令；主进程 `startup-messages`
-  接线 `createAutoHandleInbox`（仅请求、开启、空闲时先标已读再 `promptScheduled` 无人值守运行）；
-  收件箱面板会话级开关、中英文文案与单测 / e2e。
+  接线 `createAutoHandleInbox`（仅请求、开启、空闲时先 `promptScheduled` 无人值守运行，成功后再标已读；
+  提示词框定不可信消息）；收件箱面板会话级开关、中英文文案与单测 / e2e。
 - **S-06（#547）**：迁移 `0043-session-message-system-sender`（`from_session_id` 可空）；消息服务新增
   `sendSystem` 系统来源投递；`change-set-service` 合并冲突时经 `buildConflictReport` 写入拥有该改动集的
   会话收件箱（`kind: 'request'`）；宿主新增只读工具 `read_main_file` 与 `host.mainFile.read`
-  （`createPathResolver(projectPath)` 校验，截断 / 二进制保护）；系统消息注入与收件箱展示兼容。
+  （`createPathResolver(projectPath)` 校验，仅允许本会话 `conflict` 改动集路径，截断 / 二进制保护；
+  冲突报告按合并目标给 `read_main_file` 或 `read_file` 指引）；系统消息注入与收件箱展示兼容。
+- **审阅跟进**：宿主消息工具新增 `read_message` / `host.messages.get` 读取被截断消息全文并每轮刷新
+  `send_message` 目标；自动处理改为成功后标已读、失败保留未读并框定不可信消息；接入接收消息系统通知
+  （仅会话标题与固定文案）；`read_main_file` 限制为冲突路径；重复标已读不重复发事件；计划中无人值守
+  审批说明按 ADR-0018 对齐为拒绝而不是进入活动中心。
 - **S-07（本 PR）**：ADR-0067 状态改为「已接受（已实施）」并补实施记录；`docs/adr/README.md` 同步；
   架构 §26 增补 M13 里程碑与状态，并新增 §29「M13 跨会话协作实现边界」；CHANGELOG `[Unreleased]`
   补中英文用户可见变更。迁移 `0041` / `0042` / `0043` 已由 `storage-upgrade-smoke.test.ts`（35 → 43）

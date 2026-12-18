@@ -10,6 +10,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SessionView } from '@cairn/core'
 import type { SessionMessage, SessionMessageKind, SessionSummary } from '@cairn/protocol'
+import {
+  SessionMessageErrorCode,
+  SessionMessageKinds,
+  SessionMessageStatuses,
+  SessionStatuses,
+} from '@cairn/protocol/runtime'
 import { useSessionStore } from './store-context.js'
 import { Badge, Button, Checkbox, PanelEmpty, SegmentedControl, cn } from './ui/index.js'
 
@@ -20,11 +26,11 @@ const EMPTY_SESSIONS: readonly SessionSummary[] = []
 /** 把发送错误码映射到提示文案的 key（未知错误用通用失败提示）。 */
 export function messageErrorKey(code: string): string {
   switch (code) {
-    case 'session_message.target_not_found':
+    case SessionMessageErrorCode.TargetNotFound:
       return 'messages.error.targetNotFound'
-    case 'session_message.cross_project':
+    case SessionMessageErrorCode.CrossProject:
       return 'messages.error.crossProject'
-    case 'session_message.self_send':
+    case SessionMessageErrorCode.SelfSend:
       return 'messages.error.selfSend'
     default:
       return 'messages.error.failed'
@@ -64,7 +70,7 @@ export function MessagesPanel({
   const [actionError, setActionError] = useState<string>()
   const [composeOpen, setComposeOpen] = useState(false)
   const [targetId, setTargetId] = useState('')
-  const [kind, setKind] = useState<SessionMessageKind>('request')
+  const [kind, setKind] = useState<SessionMessageKind>(SessionMessageKinds.REQUEST)
   const [title, setTitle] = useState('')
   const [content, setContent] = useState('')
   const [replyTo, setReplyTo] = useState<SessionMessage>()
@@ -98,7 +104,7 @@ export function MessagesPanel({
       sessions.filter(
         (session) =>
           session.sessionId !== sessionId &&
-          session.status !== 'archived' &&
+          session.status !== SessionStatuses.ARCHIVED &&
           (projectPath === undefined || session.projectPath === projectPath),
       ),
     [projectPath, sessionId, sessions],
@@ -110,7 +116,8 @@ export function MessagesPanel({
         : sessions.find((session) => session.sessionId === id)?.title.trim() || id,
     [sessions, t],
   )
-  const unread = pair?.inbox.filter((message) => message.status === 'unread').length ?? 0
+  const unread =
+    pair?.inbox.filter((message) => message.status === SessionMessageStatuses.UNREAD).length ?? 0
   const items = pair === undefined ? undefined : tab === 'inbox' ? pair.inbox : pair.sent
   const autoHandle =
     sessions.find((session) => session.sessionId === sessionId)?.autoHandleInbox === true
@@ -280,8 +287,8 @@ export function MessagesPanel({
                 value={kind}
                 onChange={setKind}
                 options={[
-                  { value: 'request', label: t('messages.kind.request') },
-                  { value: 'note', label: t('messages.kind.note') },
+                  { value: SessionMessageKinds.REQUEST, label: t('messages.kind.request') },
+                  { value: SessionMessageKinds.NOTE, label: t('messages.kind.note') },
                 ]}
               />
             </div>
@@ -359,7 +366,7 @@ export function MessagesPanel({
                 className="rounded-item px-2 py-2 transition-colors hover:bg-hover"
               >
                 <div className="flex items-center gap-1.5">
-                  {tab === 'inbox' && message.status === 'unread' && (
+                  {tab === 'inbox' && message.status === SessionMessageStatuses.UNREAD && (
                     <span
                       aria-hidden
                       data-unread-dot={message.messageId}
@@ -369,7 +376,7 @@ export function MessagesPanel({
                   <span className="truncate text-ui font-medium text-fg">
                     {message.title?.trim() || t('messages.untitled')}
                   </span>
-                  <Badge tone={message.kind === 'request' ? 'accent' : 'neutral'}>
+                  <Badge tone={message.kind === SessionMessageKinds.REQUEST ? 'accent' : 'neutral'}>
                     {t(`messages.kind.${message.kind}`)}
                   </Badge>
                   <time className="ml-auto shrink-0 text-micro text-faint">
@@ -385,7 +392,7 @@ export function MessagesPanel({
                       ? t('messages.from', { who: titleOf(message.fromSessionId) })
                       : t('messages.to', { who: titleOf(message.toSessionId) })}
                   </span>
-                  {tab === 'inbox' && message.status === 'unread' && (
+                  {tab === 'inbox' && message.status === SessionMessageStatuses.UNREAD && (
                     <Button
                       size="sm"
                       variant="ghost"

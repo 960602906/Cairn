@@ -19,33 +19,28 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { createTwoFilesPatch, diffLines } from 'diff'
 import {
+  ChangeSetConflictResolutions,
+  ChangeSetErrorCode,
+  ChangeSetFileKinds,
+  ChangeSetFileStatuses,
+  ChangeSetStatuses,
+  EventTypes,
   RpcError,
+  SessionMessageKinds,
+  type ChangeSetConflictResolution,
   type ChangeSetFileInfo,
+  type ChangeSetFileKind,
   type ChangeSetInfo,
   type ChangeSetSummary,
-  EventTypes,
 } from '@cairn/protocol'
 import type { ChangeSetFileRecord, ChangeSetRecord, Storage } from '@cairn/storage'
 import type { GitRunner } from '@cairn/checkpoint'
 import { createPathResolver, decodeFile } from '@cairn/tools'
 import { sha256, type BlobStore } from './blob-store.js'
-import { buildConflictReport } from './change-set-conflict-report.js'
+import { buildConflictReport, ConflictReportTargets } from './change-set-conflict-report.js'
 import type { SessionEventService } from './event-service.js'
 import type { SessionMessageService } from './session-message-service.js'
 import type { WorkspaceService } from './workspace-service.js'
-
-export const ChangeSetErrorCode = {
-  /** 会话或改动集不存在，或改动集不属于该会话。 */
-  NotFound: 'changeset.not_found',
-  /** 改动集已经合并或拒绝，不能再改。 */
-  NotPending: 'changeset.not_pending',
-  /** 基线或子运行版本的内容在 blob 存储中找不到。 */
-  BlobMissing: 'changeset.blob_missing',
-  /** 读取隔离工作区、基线提交或写主工作区失败。 */
-  Failed: 'changeset.failed',
-  /** 会话正在运行或正在撤销 / 恢复，暂不能合并。 */
-  Busy: 'run.busy',
-} as const
 
 /** 超过这个大小的文本文件不生成 diff，只记录元数据（仍可自动合并）。 */
 export const CHANGE_SET_MAX_PATCH_BYTES = 1024 * 1024
@@ -97,7 +92,7 @@ export interface ChangeSetService {
     sessionId: string
     changeSetId: string
     path: string
-    resolution: 'keep-main' | 'take-child' | 'manual'
+    resolution: ChangeSetConflictResolution
   }): Promise<{ changeSet: ChangeSetInfo }>
 }
 
@@ -117,7 +112,7 @@ interface WorkspaceFile {
 
 interface ComputedFile {
   readonly path: string
-  readonly kind: 'added' | 'modified' | 'removed'
+  readonly kind: ChangeSetFileKind
   readonly added: number
   readonly removed: number
   readonly patch?: string
@@ -191,7 +186,7 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
         ? {}
         : { checkpointCommit: record.checkpointCommit }),
       files: files.map(toFileInfo),
-      conflicts: files.filter((file) => file.status === 'conflict').length,
+      conflicts: files.filter((file) => file.status === ChangeSetFileStatuses.CONFLICT).length,
     }
   }
 
@@ -206,7 +201,7 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
       ...(record.baseCreatedAt === undefined ? {} : { baseCreatedAt: record.baseCreatedAt }),
       ...(record.mergedAt === undefined ? {} : { mergedAt: record.mergedAt }),
       files: files.length,
-      conflicts: files.filter((file) => file.status === 'conflict').length,
+      conflicts: files.filter((file) => file.status === ChangeSetFileStatuses.CONFLICT).length,
       added: files.reduce((sum, file) => sum + file.added, 0),
       removed: files.reduce((sum, file) => sum + file.removed, 0),
     }
@@ -375,7 +370,15 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
       const workspaceTooLarge = file.size > CHANGE_SET_MAX_FILE_BYTES
       if (entry === undefined) {
         const content = workspaceTooLarge ? undefined : await fs.readFile(file.absolute)
-        changed.push(await computeFile(file.path, 'added', undefined, content, workspaceTooLarge))
+        changed.push(
+          await computeFile(
+            file.path,
+            ChangeSetFileKinds.ADDED,
+            undefined,
+            content,
+            workspaceTooLarge,
+          ),
+        )
         continue
       }
       consumed.add(key)
@@ -386,17 +389,29 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
       const tooLarge = workspaceTooLarge || baseTooLarge
       if (entry.path !== file.path) {
         // 大小写不同（重命名）：基线的旧路径记删除，工作区的新路径记新增。
-        changed.push(await computeFile(entry.path, 'removed', base, undefined, base === undefined))
-        changed.push(await computeFile(file.path, 'added', undefined, content, tooLarge))
+        changed.push(
+          await computeFile(
+            entry.path,
+            ChangeSetFileKinds.REMOVED,
+            base,
+            undefined,
+            base === undefined,
+          ),
+        )
+        changed.push(
+          await computeFile(file.path, ChangeSetFileKinds.ADDED, undefined, content, tooLarge),
+        )
         continue
       }
       if (base === undefined && !baseTooLarge) {
         // 基线内容读不出来（对象缺失）：当作新增，避免丢掉子运行的工作。
-        changed.push(await computeFile(file.path, 'added', undefined, content))
+        changed.push(await computeFile(file.path, ChangeSetFileKinds.ADDED, undefined, content))
         continue
       }
       if (content !== undefined && gitBlobOid(content) === entry.oid) continue
-      changed.push(await computeFile(file.path, 'modified', base, content, tooLarge))
+      changed.push(
+        await computeFile(file.path, ChangeSetFileKinds.MODIFIED, base, content, tooLarge),
+      )
     }
     for (const [key, entry] of baseline) {
       if (consumed.has(key)) continue
@@ -404,15 +419,23 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
       const baseTooLarge = baseSize !== undefined && baseSize > CHANGE_SET_MAX_FILE_BYTES
       const base = baseTooLarge ? undefined : await readBaselineBlob(input.gitDir, entry.oid)
       if (base === undefined && !baseTooLarge) continue
-      changed.push(await computeFile(entry.path, 'removed', base, undefined, base === undefined))
+      changed.push(
+        await computeFile(
+          entry.path,
+          ChangeSetFileKinds.REMOVED,
+          base,
+          undefined,
+          base === undefined,
+        ),
+      )
     }
     return changed.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
   }
 
   /** 冲突：主工作区在基线之后改过这个路径。新增文件只要已存在就冲突。 */
   function conflictsWith(file: ChangeSetFileRecord, currentHash: string | undefined): boolean {
-    if (file.kind === 'added') return currentHash !== undefined
-    if (file.kind === 'modified') return currentHash !== file.baseHash
+    if (file.kind === ChangeSetFileKinds.ADDED) return currentHash !== undefined
+    if (file.kind === ChangeSetFileKinds.MODIFIED) return currentHash !== file.baseHash
     return currentHash !== undefined && currentHash !== file.baseHash
   }
 
@@ -423,16 +446,21 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
   function finalize(changeSetId: string): ChangeSetRecord {
     const files = storage.changeSets.listFiles(changeSetId)
     const unresolved = files.some(
-      (file) => file.status === 'pending' || file.status === 'conflict' || file.status === 'manual',
+      (file) =>
+        file.status === ChangeSetFileStatuses.PENDING ||
+        file.status === ChangeSetFileStatuses.CONFLICT ||
+        file.status === ChangeSetFileStatuses.MANUAL,
     )
     if (unresolved) return storage.changeSets.get(changeSetId)!
     // 空改动集没有要合并的内容：应用它即视为完成。
     const status =
-      files.length === 0 || files.some((file) => file.status === 'accepted')
-        ? 'applied'
-        : 'rejected'
+      files.length === 0 || files.some((file) => file.status === ChangeSetFileStatuses.ACCEPTED)
+        ? ChangeSetStatuses.APPLIED
+        : ChangeSetStatuses.REJECTED
     const record = storage.changeSets.get(changeSetId)!
-    return record.status === 'pending' ? storage.changeSets.setStatus(changeSetId, status) : record
+    return record.status === ChangeSetStatuses.PENDING
+      ? storage.changeSets.setStatus(changeSetId, status)
+      : record
   }
 
   /** 把子运行版本写进主工作区（删除文件时直接删）。 */
@@ -441,7 +469,7 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
     if (!resolution.ok) throw new RpcError(resolution.code, { path: file.path })
     const { absolute } = resolution.path
     try {
-      if (file.kind === 'removed') {
+      if (file.kind === ChangeSetFileKinds.REMOVED) {
         await removeExact(absolute)
         return
       }
@@ -477,9 +505,14 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
     await fs.rm(absolute, { force: true })
   }
 
+  type ChangeSetEventType =
+    | typeof EventTypes.CHANGESET_APPLIED
+    | typeof EventTypes.CHANGESET_REJECTED
+    | typeof EventTypes.CHANGESET_CONFLICT
+
   const publish = (
     record: ChangeSetRecord,
-    type: 'changeset.applied' | 'changeset.rejected' | 'changeset.conflict',
+    type: ChangeSetEventType,
     payload: Record<string, unknown>,
   ) =>
     events.publish([
@@ -540,7 +573,7 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
           })
           if (file.manual) {
             // 超过读取上限的文件没有内容，不能自动写入主工作区。
-            storage.changeSets.setFileStatus(changeSetId, file.path, 'manual')
+            storage.changeSets.setFileStatus(changeSetId, file.path, ChangeSetFileStatuses.MANUAL)
           }
         }
       })
@@ -583,7 +616,7 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
     async apply({ sessionId, changeSetId, paths }) {
       const session = requireSession(sessionId)
       const record = requireChangeSet(sessionId, changeSetId)
-      if (record.status !== 'pending') {
+      if (record.status !== ChangeSetStatuses.PENDING) {
         throw new RpcError(ChangeSetErrorCode.NotPending, { changeSetId })
       }
       if (options.isBusy?.(sessionId)) throw new RpcError(ChangeSetErrorCode.Busy, { sessionId })
@@ -598,8 +631,10 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
       }
       const targets = files.filter((file) =>
         wanted === undefined
-          ? file.status === 'pending'
-          : wanted.has(file.path) && (file.status === 'pending' || file.status === 'manual'),
+          ? file.status === ChangeSetFileStatuses.PENDING
+          : wanted.has(file.path) &&
+            (file.status === ChangeSetFileStatuses.PENDING ||
+              file.status === ChangeSetFileStatuses.MANUAL),
       )
       if (targets.length === 0) {
         finalize(changeSetId)
@@ -615,8 +650,8 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
       const conflicts: ChangeSetFileRecord[] = []
       const writable: ChangeSetFileRecord[] = []
       /** 用户已在编辑器里手动处理过的文件：只标记接受，不写工作区。 */
-      const manual = targets.filter((file) => file.status === 'manual')
-      for (const file of targets.filter((item) => item.status === 'pending')) {
+      const manual = targets.filter((file) => file.status === ChangeSetFileStatuses.MANUAL)
+      for (const file of targets.filter((item) => item.status === ChangeSetFileStatuses.PENDING)) {
         const resolution = await resolve(file.path)
         if (!resolution.ok) throw new RpcError(resolution.code, { path: file.path })
         let currentHash: string | undefined
@@ -637,19 +672,19 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
       const applied: string[] = []
       for (const file of writable) {
         await writeToWorkspace(targetPath, file)
-        storage.changeSets.setFileStatus(changeSetId, file.path, 'accepted')
+        storage.changeSets.setFileStatus(changeSetId, file.path, ChangeSetFileStatuses.ACCEPTED)
         applied.push(file.path)
       }
       for (const file of manual) {
-        storage.changeSets.setFileStatus(changeSetId, file.path, 'accepted')
+        storage.changeSets.setFileStatus(changeSetId, file.path, ChangeSetFileStatuses.ACCEPTED)
         applied.push(file.path)
       }
       for (const file of conflicts) {
-        storage.changeSets.setFileStatus(changeSetId, file.path, 'conflict')
+        storage.changeSets.setFileStatus(changeSetId, file.path, ChangeSetFileStatuses.CONFLICT)
         publish(record, EventTypes.CHANGESET_CONFLICT, {
           changeSetId,
           path: file.path,
-          resolution: 'pending',
+          resolution: ChangeSetConflictResolutions.PENDING,
         })
       }
       if (conflicts.length > 0 && options.messages) {
@@ -657,11 +692,15 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
           changeSetId,
           childRunId: record.runId,
           paths: conflicts.map((file) => file.path),
+          target:
+            targetPath === session.projectPath
+              ? ConflictReportTargets.Main
+              : ConflictReportTargets.Workspace,
         })
         try {
           options.messages.sendSystem({
             toSessionId: record.sessionId,
-            kind: 'request',
+            kind: SessionMessageKinds.REQUEST,
             title: report.title,
             content: report.content,
           })
@@ -688,16 +727,16 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
     async reject({ sessionId, changeSetId, paths }) {
       requireSession(sessionId)
       const record = requireChangeSet(sessionId, changeSetId)
-      if (record.status !== 'pending') {
+      if (record.status !== ChangeSetStatuses.PENDING) {
         throw new RpcError(ChangeSetErrorCode.NotPending, { changeSetId })
       }
       const files = storage.changeSets.listFiles(changeSetId)
       if (paths === undefined) {
         storage.transaction(() => {
           for (const file of files) {
-            storage.changeSets.setFileStatus(changeSetId, file.path, 'rejected')
+            storage.changeSets.setFileStatus(changeSetId, file.path, ChangeSetFileStatuses.REJECTED)
           }
-          storage.changeSets.setStatus(changeSetId, 'rejected')
+          storage.changeSets.setStatus(changeSetId, ChangeSetStatuses.REJECTED)
         })
         publish(record, EventTypes.CHANGESET_REJECTED, { changeSetId })
         return { changeSet: toInfo(storage.changeSets.get(changeSetId)!) }
@@ -706,7 +745,7 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
         if (!files.some((file) => file.path === filePath)) {
           throw new RpcError(ChangeSetErrorCode.NotFound, { changeSetId, path: filePath })
         }
-        storage.changeSets.setFileStatus(changeSetId, filePath, 'rejected')
+        storage.changeSets.setFileStatus(changeSetId, filePath, ChangeSetFileStatuses.REJECTED)
       }
       finalize(changeSetId)
       return { changeSet: toInfo(storage.changeSets.get(changeSetId)!) }
@@ -715,27 +754,27 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
     async resolveConflict({ sessionId, changeSetId, path: filePath, resolution }) {
       const session = requireSession(sessionId)
       const record = requireChangeSet(sessionId, changeSetId)
-      if (record.status !== 'pending') {
+      if (record.status !== ChangeSetStatuses.PENDING) {
         throw new RpcError(ChangeSetErrorCode.NotPending, { changeSetId })
       }
       const file = storage.changeSets.listFiles(changeSetId).find((item) => item.path === filePath)
       if (!file) throw new RpcError(ChangeSetErrorCode.NotFound, { changeSetId, path: filePath })
-      if (resolution === 'manual') {
-        storage.changeSets.setFileStatus(changeSetId, filePath, 'manual')
+      if (resolution === ChangeSetConflictResolutions.MANUAL) {
+        storage.changeSets.setFileStatus(changeSetId, filePath, ChangeSetFileStatuses.MANUAL)
         publish(record, EventTypes.CHANGESET_CONFLICT, {
           changeSetId,
           path: filePath,
-          resolution: 'manual',
+          resolution: ChangeSetConflictResolutions.MANUAL,
         })
         finalize(changeSetId)
         return { changeSet: toInfo(storage.changeSets.get(changeSetId)!) }
       }
-      if (resolution === 'keep-main') {
-        storage.changeSets.setFileStatus(changeSetId, filePath, 'rejected')
+      if (resolution === ChangeSetConflictResolutions.KEEP_MAIN) {
+        storage.changeSets.setFileStatus(changeSetId, filePath, ChangeSetFileStatuses.REJECTED)
         publish(record, EventTypes.CHANGESET_CONFLICT, {
           changeSetId,
           path: filePath,
-          resolution: 'keep-main',
+          resolution: ChangeSetConflictResolutions.KEEP_MAIN,
         })
         finalize(changeSetId)
         return { changeSet: toInfo(storage.changeSets.get(changeSetId)!) }
@@ -748,11 +787,11 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
         storage.changeSets.setCheckpointCommit(changeSetId, checkpoint.checkpointId)
       }
       await writeToWorkspace(targetPath, file)
-      storage.changeSets.setFileStatus(changeSetId, filePath, 'accepted')
+      storage.changeSets.setFileStatus(changeSetId, filePath, ChangeSetFileStatuses.ACCEPTED)
       publish(record, EventTypes.CHANGESET_CONFLICT, {
         changeSetId,
         path: filePath,
-        resolution: 'take-child',
+        resolution: ChangeSetConflictResolutions.TAKE_CHILD,
       })
       finalize(changeSetId)
       return { changeSet: toInfo(storage.changeSets.get(changeSetId)!) }

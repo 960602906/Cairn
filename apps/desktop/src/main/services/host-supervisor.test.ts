@@ -983,11 +983,13 @@ describe('startHost', () => {
     const listMessageTargets = vi.fn(() => [{ sessionId: 's2', title: '会话二' }])
     const sendSessionMessage = vi.fn(() => ({ messageId: 'msg-2' }))
     const loadUnreadMessages = vi.fn(() => ({ messages: [message], hasMore: true }))
+    const loadMessage = vi.fn(() => message)
     const markMessagesRead = vi.fn()
     const { supervisor } = setup(host, {
       listMessageTargets,
       sendSessionMessage,
       loadUnreadMessages,
+      loadMessage,
       markMessagesRead,
     })
     await supervisor.startHost(init)
@@ -1016,6 +1018,11 @@ describe('startHost', () => {
     expect(loadUnreadMessages).toHaveBeenCalledWith('s1')
 
     await expect(
+      host.endpoint?.request('host.messages.get', { messageId: 'msg-1' }),
+    ).resolves.toEqual(message)
+    expect(loadMessage).toHaveBeenCalledWith('s1', 'msg-1')
+
+    await expect(
       host.endpoint?.request('host.messages.read', { messageIds: ['msg-1'] }),
     ).resolves.toEqual({})
     expect(markMessagesRead).toHaveBeenCalledWith('s1', ['msg-1'])
@@ -1036,6 +1043,9 @@ describe('startHost', () => {
         kind: 'note',
         content: 'hi',
       }),
+    ).rejects.toMatchObject({ code: 'run.unsupported' })
+    await expect(
+      host.endpoint?.request('host.messages.get', { messageId: 'msg-1' }),
     ).rejects.toMatchObject({ code: 'run.unsupported' })
 
     const broken = fakeHost()

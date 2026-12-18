@@ -8,6 +8,8 @@ import { applyPreset, INBOX_CONTEXT_MAX_MESSAGES } from '@cairn/core'
 import {
   RpcError,
   ScheduleErrorCode,
+  SessionMessageErrorCode,
+  SessionMessageStatuses,
   type PermissionMode,
   type ScheduledTaskCreate,
   type ScheduledTaskUpdate,
@@ -199,7 +201,7 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
     },
     loadUnreadMessages: (sessionId) => {
       const batch = storage.messages.listInbox(sessionId, {
-        status: 'unread',
+        status: SessionMessageStatuses.UNREAD,
         limit: INBOX_CONTEXT_MAX_MESSAGES + 1,
       })
       return {
@@ -207,10 +209,22 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
         hasMore: batch.length > INBOX_CONTEXT_MAX_MESSAGES,
       }
     },
+    loadMessage: (sessionId, messageId) => {
+      const record = storage.messages.get(messageId)
+      if (!record || record.toSessionId !== sessionId) {
+        throw new RpcError(SessionMessageErrorCode.NotFound, { messageId })
+      }
+      return record
+    },
     markMessagesRead: (sessionId, messageIds) => {
       for (const messageId of messageIds) {
         const record = storage.messages.get(messageId)
-        if (!record || record.toSessionId !== sessionId || record.status === 'read') continue
+        if (
+          !record ||
+          record.toSessionId !== sessionId ||
+          record.status === SessionMessageStatuses.READ
+        )
+          continue
         sessionMessages.markRead({ sessionId, messageId })
       }
     },

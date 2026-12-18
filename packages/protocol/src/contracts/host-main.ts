@@ -477,8 +477,17 @@ export const MainForHost = defineSide({
       result: z.object({}),
     },
     /**
-     * 只读读取主工作区文件（ADR-0067 §6，`read_main_file` 工具）：会话所属项目根目录下的文件，
-     * 路径经 `createPathResolver` 校验，不能逃出项目；返回文本内容（超长截断）。
+     * 跨会话消息（ADR-0067）：按 id 读取一条发给当前会话的消息全文（注入预览被截断时用）。
+     * 会话由连接确定；其他会话的消息与不存在的 id 一律报 `session_message.not_found`。
+     */
+    'host.messages.get': {
+      params: z.object({ messageId: Id }),
+      result: SessionMessage,
+    },
+    /**
+     * 只读读取主工作区文件（ADR-0067 §6，`read_main_file` 工具）：仅会话自己的冲突改动集里标记为
+     * `conflict` 的路径，相对会话所属项目根目录；路径经 `createPathResolver(projectPath)` 校验，
+     * 返回文本内容（超长截断）。其他路径报 `main_file.not_conflict`。
      */
     'host.mainFile.read': {
       params: z.object({ path: z.string().min(1).max(4096) }),

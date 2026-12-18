@@ -4,6 +4,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- 启动接线的依赖种类多，类型在 startup.ts 处已确定 */
 import { BrowserWindow, Notification } from 'electron'
 import { createActivityNotifier } from './services/activity-notifier.js'
+import { createMessageNotifier } from './services/message-notifier.js'
 import { mainT } from './main-i18n.js'
 
 export interface NotificationDeps {
@@ -14,6 +15,7 @@ export function createStartupNotifications(deps: NotificationDeps) {
   const {
     activity,
     agents,
+    events,
     gateway,
     openActivitySessionWhenReady,
     reportError,
@@ -22,12 +24,35 @@ export function createStartupNotifications(deps: NotificationDeps) {
     storage,
   } = deps
 
+  const isForeground = () =>
+    BrowserWindow.getAllWindows().some((window) => window.isVisible() && window.isFocused())
+  const notificationsEnabled = () => settings.get().activityNotifications !== false
+  const showNotification = ({
+    title,
+    body,
+    sessionId,
+  }: {
+    title: string
+    body: string
+    sessionId: string
+  }) => {
+    if (!Notification.isSupported()) return
+    try {
+      const notification = new Notification({ title, body })
+      notification.on('click', () => {
+        openActivitySessionWhenReady(() => gateway.openActivitySession(sessionId))
+      })
+      notification.show()
+    } catch (error) {
+      reportError(error)
+    }
+  }
+
   /** 活动中心系统通知（M4-06）：只在所有窗口都不在前台时发送，按会话合并。 */
   const activityNotifier = createActivityNotifier({
     activity,
-    isForeground: () =>
-      BrowserWindow.getAllWindows().some((window) => window.isVisible() && window.isFocused()),
-    enabled: () => settings.get().activityNotifications !== false,
+    isForeground,
+    enabled: notificationsEnabled,
     shouldNotify: (sessionId, kind) => {
       if (storage.sessions.get(sessionId)?.kind === 'scheduled') return false
       // 定时任务的完成通知由 schedule 专用通道发送；用户接管后的审批仍按普通会话提醒。
@@ -52,20 +77,31 @@ export function createStartupNotifications(deps: NotificationDeps) {
             : mainT(locale, 'notification.activity.completed', { agent: agentName }),
       }
     },
-    notify: ({ title, body, sessionId }) => {
-      if (!Notification.isSupported()) return
-      try {
-        const notification = new Notification({ title, body })
-        notification.on('click', () => {
-          openActivitySessionWhenReady(() => gateway.openActivitySession(sessionId))
-        })
-        notification.show()
-      } catch (error) {
-        reportError(error)
-      }
-    },
+    notify: showNotification,
     onError: reportError,
   })
 
-  return activityNotifier
+  /** 跨会话消息通知（ADR-0067）：不显示消息正文，点击打开接收会话。 */
+  const messageNotifier = createMessageNotifier({
+    events,
+    isForeground,
+    enabled: notificationsEnabled,
+    sessionTitle: (sessionId) => storage.sessions.get(sessionId)?.title ?? sessionId,
+    format: ({ sessionId, sessionTitle, kind }) => {
+      const locale = settings.get().locale
+      return {
+        title: sessionTitle || sessionId,
+        body: mainT(locale, `notification.message.${kind}`, { session: sessionTitle || sessionId }),
+      }
+    },
+    notify: showNotification,
+    onError: reportError,
+  })
+
+  return {
+    close() {
+      activityNotifier.close()
+      messageNotifier.close()
+    },
+  }
 }

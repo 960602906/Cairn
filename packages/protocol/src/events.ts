@@ -56,6 +56,7 @@ import {
   SESSION_MESSAGE_TITLE_MAX,
   SessionMessageKind,
 } from './session-messages.js'
+import { ChangeSetConflictResolutions } from './constants.js'
 import { FileChangeKind } from './changes.js'
 import { CheckpointReason } from './checkpoints.js'
 import { BackgroundCommandStatus } from './commands.js'
@@ -387,7 +388,12 @@ const payloadSchemas = {
   'changeset.conflict': z.object({
     changeSetId: Id,
     path: z.string(),
-    resolution: z.enum(['pending', 'keep-main', 'take-child', 'manual']),
+    resolution: z.enum([
+      ChangeSetConflictResolutions.PENDING,
+      ChangeSetConflictResolutions.KEEP_MAIN,
+      ChangeSetConflictResolutions.TAKE_CHILD,
+      ChangeSetConflictResolutions.MANUAL,
+    ]),
   }),
 
   // ---------- 其他 ----------

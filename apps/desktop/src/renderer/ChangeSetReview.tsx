@@ -10,8 +10,17 @@ import { Check, ChevronRight, RotateCcw, TriangleAlert, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { DelegationView } from '@cairn/core'
-import type { ChangeSetFileInfo, ChangeSetInfo, ChangeSetStatus } from '@cairn/protocol'
-import { ChangeSetFileStatuses, ChangeSetStatuses } from '@cairn/protocol/runtime'
+import type {
+  ChangeSetConflictResolution,
+  ChangeSetFileInfo,
+  ChangeSetInfo,
+  ChangeSetStatus,
+} from '@cairn/protocol'
+import {
+  ChangeSetConflictResolutions,
+  ChangeSetFileStatuses,
+  ChangeSetStatuses,
+} from '@cairn/protocol/runtime'
 import { agentName } from './agents/model.js'
 import { changeSetDiffContent, changeSetFileKind } from './change-set-patch.js'
 import { ChangeCounts, DiffCard, KindBadge, RatioBlocks } from './DiffCard.js'
@@ -83,7 +92,7 @@ function FileRow({
   readonly busy: boolean
   readonly onAccept: () => void
   readonly onReject: () => void
-  readonly onResolve: (resolution: 'keep-main' | 'take-child' | 'manual') => void
+  readonly onResolve: (resolution: ChangeSetConflictResolution) => void
 }) {
   const { t } = useTranslation('session')
   const [open, setOpen] = useState(false)
@@ -126,7 +135,7 @@ function FileRow({
               {t('changeset.largeHint')}
             </p>
           )}
-          {file.status === 'manual' && (
+          {file.status === ChangeSetFileStatuses.MANUAL && (
             <p className="mb-2 rounded-item bg-accent-soft px-2.5 py-2 text-note text-accent">
               {t('changeset.manualHint')}
             </p>
@@ -158,13 +167,26 @@ function FileRow({
                 <TriangleAlert aria-hidden className="size-3.5" />
                 {t('changeset.conflict.hint')}
               </span>
-              <Button size="sm" disabled={busy} onClick={() => onResolve('keep-main')}>
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={() => onResolve(ChangeSetConflictResolutions.KEEP_MAIN)}
+              >
                 {t('changeset.conflict.keepMain')}
               </Button>
-              <Button size="sm" disabled={busy} onClick={() => onResolve('take-child')}>
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={() => onResolve(ChangeSetConflictResolutions.TAKE_CHILD)}
+              >
                 {t('changeset.conflict.takeChild')}
               </Button>
-              <Button size="sm" variant="ghost" disabled={busy} onClick={() => onResolve('manual')}>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => onResolve(ChangeSetConflictResolutions.MANUAL)}
+              >
                 {t('changeset.conflict.manual')}
               </Button>
             </div>
@@ -376,26 +398,27 @@ export function ChangeSetReview({
                 ))}
               </ul>
             )}
-            {detail.checkpointCommit !== undefined && detail.status === 'applied' && (
-              <div className="mx-3 mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-card bg-sunk px-3 py-2.5 text-note">
-                <p className="min-w-0 flex-1 text-fg2">
-                  {t('changeset.checkpoint', { commit: shortCommit(detail.checkpointCommit) })}
-                </p>
-                {restored ? (
-                  <p className="text-ok">{t('changeset.undone')}</p>
-                ) : (
-                  <Button
-                    size="sm"
-                    className="shrink-0"
-                    disabled={busy !== undefined}
-                    onClick={() => setConfirmRestore(true)}
-                  >
-                    <RotateCcw aria-hidden />
-                    {t('changeset.undoMerge')}
-                  </Button>
-                )}
-              </div>
-            )}
+            {detail.checkpointCommit !== undefined &&
+              detail.status === ChangeSetStatuses.APPLIED && (
+                <div className="mx-3 mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-card bg-sunk px-3 py-2.5 text-note">
+                  <p className="min-w-0 flex-1 text-fg2">
+                    {t('changeset.checkpoint', { commit: shortCommit(detail.checkpointCommit) })}
+                  </p>
+                  {restored ? (
+                    <p className="text-ok">{t('changeset.undone')}</p>
+                  ) : (
+                    <Button
+                      size="sm"
+                      className="shrink-0"
+                      disabled={busy !== undefined}
+                      onClick={() => setConfirmRestore(true)}
+                    >
+                      <RotateCcw aria-hidden />
+                      {t('changeset.undoMerge')}
+                    </Button>
+                  )}
+                </div>
+              )}
           </>
         )}
       </div>

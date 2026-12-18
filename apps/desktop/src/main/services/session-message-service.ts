@@ -10,23 +10,14 @@ import { randomUUID } from 'node:crypto'
 import {
   EventTypes,
   RpcError,
+  SessionMessageErrorCode,
+  SessionMessageStatuses,
   type SessionMessage,
   type SessionMessageKind,
   type SessionMessageStatus,
 } from '@cairn/protocol'
 import type { SessionMessageRecord, Storage } from '@cairn/storage'
 import type { SessionEventService } from './event-service.js'
-
-export const SessionMessageErrorCode = {
-  /** 消息或发送方会话不存在。 */
-  NotFound: 'session_message.not_found',
-  /** 目标会话不存在或已归档。 */
-  TargetNotFound: 'session_message.target_not_found',
-  /** 两个会话不属于同一项目。 */
-  CrossProject: 'session_message.cross_project',
-  /** 不能给自己发消息。 */
-  SelfSend: 'session_message.self_send',
-} as const
 
 export interface SendSessionMessageParams {
   readonly fromSessionId: string
@@ -202,6 +193,7 @@ export function createSessionMessageService(
       if (!record || record.toSessionId !== sessionId) {
         throw new RpcError(SessionMessageErrorCode.NotFound, { sessionId, messageId })
       }
+      if (record.status === SessionMessageStatuses.READ) return { message: record }
       const message = options.storage.messages.markRead(messageId)
       options.events.publish([
         {
