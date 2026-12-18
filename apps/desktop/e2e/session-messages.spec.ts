@@ -4,10 +4,12 @@
 import { startMockModel } from '../scripts/mock-model.js'
 import { expect, test, type RunningApp } from './app.js'
 import {
+  chatRequests,
   configureProvider,
   createSession,
   openSession,
   projectDir,
+  runStatus,
   sessionPanel,
 } from './session.js'
 
@@ -62,6 +64,75 @@ test('跨会话消息：A 发送 → B 收件箱与未读角标 → 标为已读
     await inbox.getByRole('button', { name: '标为已读' }).click()
     await expect(inbox.getByRole('button', { name: '标为已读' })).toHaveCount(0)
     await expect(tabB.locator('[data-unread-count]')).toHaveCount(0)
+  } finally {
+    await mock.close()
+  }
+})
+
+test('跨会话消息：开启自动处理时自动运行，关闭时只留在收件箱', async ({ launch, userData }) => {
+  const mock = await startMockModel({ reply: '收到并处理' })
+  try {
+    const { window } = await launch()
+    await configureProvider(window, mock.baseUrl, 'sk-e2e-messages-auto')
+    const project = projectDir(userData)
+    await createSession(window, project, '会话 A')
+    await createSession(window, project, '会话 B')
+
+    // 在会话 B 打开「空闲时自动处理」开关。
+    await openSession(window, '会话 B')
+    const panelB = await openMessagesTab(window)
+    const toggle = panelB.getByRole('checkbox', { name: '空闲时自动处理收到的请求' })
+    await expect(toggle).not.toBeChecked()
+    await toggle.check()
+    await expect(toggle).toBeChecked()
+
+    // 会话 A 发请求给空闲的 B：B 自动发起一轮无人值守运行。
+    await openSession(window, '会话 A')
+    const panelA = await openMessagesTab(window)
+    await panelA.getByRole('button', { name: '写消息' }).click()
+    await panelA.getByLabel('目标会话').selectOption({ label: '会话 B' })
+    await panelA.getByLabel('内容').fill('自动处理：请检查构建')
+    await panelA.getByRole('button', { name: '发送' }).click()
+    await expect(panelA.getByText('消息已发送')).toBeVisible()
+    await expect
+      .poll(() =>
+        chatRequests(mock.requests).some((request) =>
+          JSON.stringify(request).includes('自动处理：请检查构建'),
+        ),
+      )
+      .toBe(true)
+
+    await openSession(window, '会话 B')
+    const panelBAfter = await openMessagesTab(window)
+    const inboxB = panelBAfter.getByRole('list', { name: '收件箱消息' })
+    await expect(inboxB.getByText('自动处理：请检查构建')).toBeVisible()
+    await expect(inboxB.getByRole('button', { name: '标为已读' })).toHaveCount(0)
+    await expect(window.getByText('收到并处理')).toBeVisible()
+    await expect(runStatus(window)).toHaveText('空闲')
+
+    // 关闭开关后，新的请求只留在收件箱，不自动运行。
+    const toggleOff = panelBAfter.getByRole('checkbox', { name: '空闲时自动处理收到的请求' })
+    await toggleOff.uncheck()
+    await expect(toggleOff).not.toBeChecked()
+    await openSession(window, '会话 A')
+    const panelAOff = await openMessagesTab(window)
+    await panelAOff.getByRole('button', { name: '写消息' }).click()
+    await panelAOff.getByLabel('目标会话').selectOption({ label: '会话 B' })
+    await panelAOff.getByLabel('内容').fill('关闭开关后：只留在收件箱')
+    await panelAOff.getByRole('button', { name: '发送' }).click()
+    await expect(panelAOff.getByText('消息已发送')).toBeVisible()
+
+    await openSession(window, '会话 B')
+    const panelBLast = await openMessagesTab(window)
+    const inboxLast = panelBLast.getByRole('list', { name: '收件箱消息' })
+    await expect(inboxLast.getByText('关闭开关后：只留在收件箱')).toBeVisible()
+    await expect(inboxLast.getByRole('button', { name: '标为已读' })).toBeVisible()
+    await window.waitForTimeout(800)
+    expect(
+      chatRequests(mock.requests).some((request) =>
+        JSON.stringify(request).includes('关闭开关后：只留在收件箱'),
+      ),
+    ).toBe(false)
   } finally {
     await mock.close()
   }

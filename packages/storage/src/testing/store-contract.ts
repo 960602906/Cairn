@@ -246,6 +246,7 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
           title: '第一个会话',
           archived: false,
           pinned: false,
+          autoHandleInbox: false,
           kind: 'normal',
           createdAt: 100,
           updatedAt: 100,
@@ -290,6 +291,24 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
         expect(storage.sessions.setThinkingLevel('s1', 'high').thinkingLevel).toBe('high')
         expectStorageError(
           () => storage.sessions.setThinkingLevel('nope', 'low'),
+          StorageErrorCode.NotFound,
+        )
+      })
+
+      it('toggles auto-handling of cross-session requests without touching updatedAt', () => {
+        seed()
+        expect(storage.sessions.get('s1')?.autoHandleInbox).toBe(false)
+        const before = storage.sessions.get('s1')!.updatedAt
+        clock = 500
+        expect(storage.sessions.setAutoHandleInbox('s1', true)).toMatchObject({
+          autoHandleInbox: true,
+          updatedAt: before,
+        })
+        expect(storage.sessions.get('s1')?.autoHandleInbox).toBe(true)
+        expect(storage.sessions.list()[0]?.autoHandleInbox).toBe(true)
+        expect(storage.sessions.setAutoHandleInbox('s1', false).autoHandleInbox).toBe(false)
+        expectStorageError(
+          () => storage.sessions.setAutoHandleInbox('nope', true),
           StorageErrorCode.NotFound,
         )
       })

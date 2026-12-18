@@ -276,6 +276,7 @@ export function createSessionCommands(ctx: SessionCommandsContext): SessionManag
           updatedAt: s.updatedAt,
           ...(s.model ? { model: s.model } : {}),
           ...(s.pinned ? { pinned: true } : {}),
+          ...(s.autoHandleInbox ? { autoHandleInbox: true } : {}),
           ...(head.team ? { team: head.team } : {}),
           ...(s.workspacePath !== s.projectPath ? { worktree: true } : {}),
         }
@@ -286,6 +287,12 @@ export function createSessionCommands(ctx: SessionCommandsContext): SessionManag
     setPinned({ sessionId, pinned }) {
       requireSession(sessionId)
       storage.sessions.setPinned(sessionId, pinned)
+      return {}
+    },
+
+    setAutoHandleInbox({ sessionId, enabled }) {
+      requireSession(sessionId)
+      storage.sessions.setAutoHandleInbox(sessionId, enabled)
       return {}
     },
 

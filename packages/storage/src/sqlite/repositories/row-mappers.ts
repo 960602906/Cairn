@@ -73,6 +73,7 @@ export interface SessionRow {
   title: string
   archived: number
   pinned: number
+  auto_handle_inbox: number
   kind: SessionRecord['kind']
   trial_agent_id: string | null
   trial_draft_hash: string | null
@@ -455,6 +456,7 @@ export const toSession = (row: SessionRow): SessionRecord => ({
   title: row.title,
   archived: row.archived === 1,
   pinned: row.pinned === 1,
+  autoHandleInbox: row.auto_handle_inbox === 1,
   kind: row.kind,
   ...(row.trial_agent_id === null ? {} : { trialAgentId: row.trial_agent_id }),
   ...(row.trial_draft_hash === null ? {} : { trialDraftHash: row.trial_draft_hash }),

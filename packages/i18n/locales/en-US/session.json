@@ -1379,5 +1379,9 @@
   "messages.error.targetNotFound": "The target session does not exist or is archived.",
   "messages.error.crossProject": "You can only message sessions in the same project.",
   "messages.error.selfSend": "You cannot send a message to your own session.",
-  "messages.error.failed": "Could not send the message. Try again."
+  "messages.error.failed": "Could not send the message. Try again.",
+  "messages.autoHandle": "Handle incoming requests automatically when idle",
+  "messages.autoHandleHint": "When on, a request from another session in this project starts an unattended turn while this session is idle; approvals still follow unattended rules.",
+  "messages.autoHandleSaving": "Saving…",
+  "messages.autoHandleFailed": "Could not update the auto-handle switch. Try again."
 }

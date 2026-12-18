@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next'
 import type { SessionView } from '@cairn/core'
 import type { SessionMessage, SessionMessageKind, SessionSummary } from '@cairn/protocol'
 import { useSessionStore } from './store-context.js'
-import { Badge, Button, PanelEmpty, SegmentedControl, cn } from './ui/index.js'
+import { Badge, Button, Checkbox, PanelEmpty, SegmentedControl, cn } from './ui/index.js'
 
 type ListTab = 'inbox' | 'sent'
 
@@ -55,6 +55,7 @@ export function MessagesPanel({
   const listMessages = useSessionStore((state) => state.listMessages)
   const sendMessage = useSessionStore((state) => state.sendMessage)
   const markMessageRead = useSessionStore((state) => state.markMessageRead)
+  const setAutoHandleInbox = useSessionStore((state) => state.setAutoHandleInbox)
   const projectPath = view?.info?.projectPath
 
   const [tab, setTab] = useState<ListTab>('inbox')
@@ -70,6 +71,7 @@ export function MessagesPanel({
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState<string>()
   const [sentNotice, setSentNotice] = useState(false)
+  const [autoHandleBusy, setAutoHandleBusy] = useState(false)
 
   const load = useCallback(async () => {
     if (!listMessages) return
@@ -107,6 +109,17 @@ export function MessagesPanel({
   )
   const unread = pair?.inbox.filter((message) => message.status === 'unread').length ?? 0
   const items = pair === undefined ? undefined : tab === 'inbox' ? pair.inbox : pair.sent
+  const autoHandle =
+    sessions.find((session) => session.sessionId === sessionId)?.autoHandleInbox === true
+
+  const toggleAutoHandle = async (enabled: boolean) => {
+    if (!setAutoHandleInbox) return
+    setAutoHandleBusy(true)
+    setActionError(undefined)
+    const ok = await setAutoHandleInbox(sessionId, enabled)
+    setAutoHandleBusy(false)
+    if (!ok) setActionError(t('messages.autoHandleFailed'))
+  }
 
   const startReply = (message: SessionMessage) => {
     setReplyTo(message)
@@ -194,6 +207,21 @@ export function MessagesPanel({
           {t('messages.compose')}
         </Button>
       </header>
+
+      <label
+        className="flex shrink-0 items-center gap-2 border-b-hairline border-hair px-3 py-1.5 text-note text-fg2"
+        title={t('messages.autoHandleHint')}
+      >
+        <Checkbox
+          checked={autoHandle}
+          disabled={setAutoHandleInbox === undefined || autoHandleBusy}
+          onChange={(event) => void toggleAutoHandle(event.target.checked)}
+        />
+        <span>{t('messages.autoHandle')}</span>
+        {autoHandleBusy && (
+          <span className="text-micro text-faint">{t('messages.autoHandleSaving')}</span>
+        )}
+      </label>
 
       {composeOpen && (
         <form

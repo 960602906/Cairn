@@ -356,6 +356,20 @@ describe('create and list', () => {
     )
   })
 
+  it('toggles auto-handling of cross-session requests (ADR-0067)', () => {
+    const { manager } = setup(fakeSupervisor().supervisor)
+    const { sessionId } = manager.create({ projectPath: '/work', title: 'Auto' })
+    expect(manager.list({}).sessions[0]?.autoHandleInbox).toBeUndefined()
+    expect(manager.setAutoHandleInbox({ sessionId, enabled: true })).toEqual({})
+    expect(storage.sessions.get(sessionId)?.autoHandleInbox).toBe(true)
+    expect(manager.list({}).sessions[0]?.autoHandleInbox).toBe(true)
+    expect(manager.setAutoHandleInbox({ sessionId, enabled: false })).toEqual({})
+    expect(manager.list({}).sessions[0]?.autoHandleInbox).toBeUndefined()
+    expect(() => manager.setAutoHandleInbox({ sessionId: 'missing', enabled: true })).toThrow(
+      expect.objectContaining({ code: 'storage.not_found' }),
+    )
+  })
+
   it('exports a Markdown transcript and saves it through the dialog', async () => {
     const showSaveDialog = vi.fn(async () => '/tmp/chat.md')
     const writeFile = vi.fn()

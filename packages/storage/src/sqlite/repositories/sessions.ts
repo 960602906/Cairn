@@ -78,6 +78,9 @@ export function createSessionsStore(
     setSessionPinned: db.prepare(
       'UPDATE sessions SET pinned = @pinned WHERE session_id = @sessionId',
     ),
+    setSessionAutoHandleInbox: db.prepare(
+      'UPDATE sessions SET auto_handle_inbox = @enabled WHERE session_id = @sessionId',
+    ),
     deleteSessionEvents: db.prepare('DELETE FROM events WHERE session_id = ?'),
     deleteSessionFileChanges: db.prepare('DELETE FROM file_changes WHERE session_id = ?'),
     // hunks.change_id 没有 ON DELETE CASCADE：必须先删 hunk，再删改动记录（M1-08b）。
@@ -224,6 +227,14 @@ export function createSessionsStore(
       rename: (sessionId, title) => updateSession(sessionId, title, 0),
       setPinned(sessionId, pinned) {
         const { changes } = q.setSessionPinned.run({ sessionId, pinned: pinned ? 1 : 0 })
+        if (changes === 0) throw new StorageError(StorageErrorCode.NotFound, { sessionId })
+        return toSession(q.sessionById.get(sessionId)!)
+      },
+      setAutoHandleInbox(sessionId, enabled) {
+        const { changes } = q.setSessionAutoHandleInbox.run({
+          sessionId,
+          enabled: enabled ? 1 : 0,
+        })
         if (changes === 0) throw new StorageError(StorageErrorCode.NotFound, { sessionId })
         return toSession(q.sessionById.get(sessionId)!)
       },
