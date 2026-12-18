@@ -3,8 +3,10 @@ import type { Migration } from '../migrate.js'
 function tryExec(db: Parameters<Migration['up']>[0], sql: string): void {
   try {
     db.exec(sql)
-  } catch {
-    // 降级测试夹具可能已带新列；真实 v41 升级不会命中这里。
+  } catch (error) {
+    // 降级测试夹具可能已带新列；真实 v41 升级不会命中这里。其他错误继续抛出。
+    if (error instanceof Error && /duplicate column name/i.test(error.message)) return
+    throw error
   }
 }
 

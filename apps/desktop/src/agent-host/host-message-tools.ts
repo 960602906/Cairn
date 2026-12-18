@@ -5,16 +5,19 @@
  * 主进程负责同项目寻址校验、落库与事件；宿主把拒绝原因转成工具错误交给模型。
  */
 import {
+  createReadMessageTool,
   createSendMessageTool,
-  formatInboxContext,
   ToolError,
   ToolErrorCode,
+  type FullInboxMessage,
   type MessageTarget,
   type SendMessageInput,
   type ToolRegistry,
 } from '@cairn/core'
 import {
   RpcError,
+  RpcErrorCode,
+  SessionMessageErrorCode,
   type HostForMain,
   type MainForHost,
   type RpcEndpoint,
@@ -28,17 +31,20 @@ export interface MessageClient {
   send(input: SendMessageInput): Promise<{ messageId: string }>
   inbox(): Promise<{ readonly messages: readonly SessionMessage[]; readonly hasMore: boolean }>
   markRead(messageIds: readonly string[]): Promise<void>
+  get(messageId: string): Promise<FullInboxMessage>
 }
 
 /** 把主进程的拒绝原因转成模型能读懂的短语。 */
 function messageReason(error: RpcError): string {
   switch (error.code) {
-    case 'session_message.target_not_found':
+    case SessionMessageErrorCode.TargetNotFound:
       return 'the target session does not exist or is archived'
-    case 'session_message.cross_project':
+    case SessionMessageErrorCode.CrossProject:
       return 'the target session belongs to another project'
-    case 'session_message.self_send':
+    case SessionMessageErrorCode.SelfSend:
       return 'you cannot send a message to your own session'
+    case SessionMessageErrorCode.NotFound:
+      return 'the message does not exist or is not addressed to this session'
     default:
       return error.code
   }
@@ -71,6 +77,18 @@ export function createMessageClient(endpoint: Pick<HostEndpoint, 'request'>): Me
     async markRead(messageIds) {
       await endpoint.request('host.messages.read', { messageIds: [...messageIds] })
     },
+    async get(messageId) {
+      try {
+        return await endpoint.request('host.messages.get', { messageId })
+      } catch (error) {
+        if (!(error instanceof RpcError)) throw error
+        throw new ToolError(
+          ToolErrorCode.ExecutionFailed,
+          `Could not read the message: ${messageReason(error)}.`,
+          { code: error.code },
+        )
+      }
+    },
   }
 }
 
@@ -80,48 +98,57 @@ export interface MessageToolRegistration {
   readonly onError: (error: unknown) => void
 }
 
+export interface RegisteredMessageTools {
+  readonly enabled: boolean
+  /** 重新读取可发送的会话列表；下一轮准备工具说明前调用。 */
+  refreshTargets(): Promise<void>
+}
+
 /**
- * 登记 `send_message` 工具。主进程没有消息接口（旧版本）时不登记；
- * 目标会话列表在宿主启动时读取一次，列在工具说明里。
+ * 登记 `send_message` 与 `read_message` 工具。主进程没有消息接口（旧版本）时不登记；
+ * 目标会话列表按轮刷新，列在工具说明里。
  */
 export async function registerMessageTools(
   options: MessageToolRegistration,
-): Promise<{ enabled: boolean }> {
+): Promise<RegisteredMessageTools> {
   let targets: readonly MessageTarget[]
   try {
     targets = (await options.client.targets()).targets
   } catch (error) {
-    if (error instanceof RpcError && error.code === 'rpc.method_not_found')
-      return { enabled: false }
+    if (error instanceof RpcError && error.code === RpcErrorCode.MethodNotFound)
+      return { enabled: false, refreshTargets: async () => undefined }
     options.onError(error)
     targets = []
   }
   options.registry.register(
     createSendMessageTool({
-      targets,
+      get targets() {
+        return targets
+      },
       send: (input) => options.client.send(input),
     }),
   )
-  return { enabled: true }
+  options.registry.register(
+    createReadMessageTool({
+      read: (messageId) => options.client.get(messageId),
+    }),
+  )
+  return {
+    enabled: true,
+    async refreshTargets() {
+      try {
+        targets = (await options.client.targets()).targets
+      } catch (error) {
+        options.onError(error)
+      }
+    },
+  }
 }
 
-/**
- * 读取当前会话的未读消息并组装成系统提示词的一段（ADR-0067）。
- * 主进程没有这个接口（旧版本）时返回空；其他错误记日志后这一轮不带消息。
- */
-export async function loadInboxPrompt(
-  client: Pick<MessageClient, 'inbox'>,
+export function registerMessageEndpointTools(
+  registry: ToolRegistry,
+  endpoint: Pick<HostEndpoint, 'request'>,
   onError: (error: unknown) => void,
-): Promise<{ text?: string; messageIds: string[] }> {
-  try {
-    const loaded = await client.inbox()
-    const text = formatInboxContext(loaded.messages, loaded.hasMore)
-    return {
-      ...(text === undefined ? {} : { text }),
-      messageIds: loaded.messages.map((message) => message.messageId),
-    }
-  } catch (error) {
-    if (!(error instanceof RpcError) || error.code !== 'rpc.method_not_found') onError(error)
-    return { messageIds: [] }
-  }
+): Promise<RegisteredMessageTools> {
+  return registerMessageTools({ registry, client: createMessageClient(endpoint), onError })
 }

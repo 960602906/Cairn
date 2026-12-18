@@ -715,10 +715,10 @@ const startupWindow = createStartupWindow({
 const { focusPrimaryWindow, createWindow, markRendererReady, openActivitySessionWhenReady } =
   startupWindow
 export { focusPrimaryWindow }
-
-const activityNotifier = createStartupNotifications({
+const notifiers = createStartupNotifications({
   activity,
   agents,
+  events,
   gateway,
   openActivitySessionWhenReady,
   reportError,
@@ -727,7 +727,7 @@ const activityNotifier = createStartupNotifications({
   storage,
 })
 registerBeforeQuit({
-  activityNotifier,
+  activityNotifier: notifiers,
   artifacts,
   briefs,
   commandService,

@@ -1,4 +1,5 @@
 /** 内存存储：跨会话消息信箱（ADR-0067）。 */
+import { SessionMessageStatuses } from '@cairn/protocol'
 import type { CreateSessionMessageInput, SessionMessageRecord, Storage } from './types.js'
 import { StorageError, StorageErrorCode } from './types.js'
 import type { MemoryDeps } from './memory-state.js'
@@ -15,7 +16,7 @@ export function createMessagesStore(deps: MemoryDeps): Storage['messages'] {
     kind: input.kind,
     ...(input.title === undefined ? {} : { title: input.title }),
     content: input.content,
-    status: 'unread',
+    status: SessionMessageStatuses.UNREAD,
     createdAt: at,
   })
   const limitOf = (limit: number | undefined): number =>
@@ -61,8 +62,12 @@ export function createMessagesStore(deps: MemoryDeps): Storage['messages'] {
       const s = deps.live()
       const found = s.messages.get(messageId)
       if (!found) throw new StorageError(StorageErrorCode.NotFound, { messageId })
-      if (found.status === 'read') return deps.copy(found)
-      const next: SessionMessageRecord = { ...found, status: 'read', readAt: deps.now() }
+      if (found.status === SessionMessageStatuses.READ) return deps.copy(found)
+      const next: SessionMessageRecord = {
+        ...found,
+        status: SessionMessageStatuses.READ,
+        readAt: deps.now(),
+      }
       s.messages.set(messageId, next)
       return deps.copy(next)
     },

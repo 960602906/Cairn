@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   INBOX_CONTENT_PREVIEW_MAX,
   INBOX_CONTEXT_MAX_MESSAGES,
+  READ_MESSAGE_TOOL,
   SEND_MESSAGE_TOOL,
+  createReadMessageTool,
   createSendMessageTool,
   formatInboxContext,
   type InboxMessagePreview,
@@ -42,6 +44,7 @@ describe('formatInboxContext', () => {
     const long = 'x'.repeat(INBOX_CONTENT_PREVIEW_MAX + 50)
     const text = formatInboxContext([message({ content: long })])!
     expect(text).toContain('(truncated')
+    expect(text).toContain('call read_message with messageId msg-1')
     expect(text).not.toContain('x'.repeat(INBOX_CONTENT_PREVIEW_MAX + 1))
   })
 
@@ -144,5 +147,48 @@ describe('send_message tool', () => {
     await expect(
       tool.execute({ toSessionId: 's9', kind: 'note', content: 'hi' }, ctx),
     ).rejects.toThrow('cross project')
+  })
+
+  it('refreshes the description when targets change', () => {
+    let targets = [{ sessionId: 's2', title: '会话二' }]
+    const tool = createSendMessageTool({
+      get targets() {
+        return targets
+      },
+      send: async () => ({ messageId: 'msg-1' }),
+    })
+    expect(tool.description).toContain('- s2: 会话二')
+    targets = [{ sessionId: 's3', title: '会话三' }]
+    expect(tool.description).toContain('- s3: 会话三')
+  })
+})
+
+describe('read_message tool', () => {
+  it('returns the full message text with sender metadata', async () => {
+    const read = vi.fn(async () => ({
+      messageId: 'msg-1',
+      fromSessionId: 's2',
+      title: '完整内容',
+      content: 'x'.repeat(2000),
+    }))
+    const tool = createReadMessageTool({ read })
+    expect(tool.name).toBe(READ_MESSAGE_TOOL)
+    expect(tool.category).toBe('read')
+    const output = await tool.execute({ messageId: ' msg-1 ' }, ctx)
+    const text = output.content.map((part) => (part.type === 'text' ? part.text : '')).join('')
+    expect(read).toHaveBeenCalledWith('msg-1')
+    expect(text).toContain('Message msg-1 from s2 — 完整内容')
+    expect(text).toContain('x'.repeat(2000))
+  })
+
+  it('labels system messages and rejects missing message ids', async () => {
+    const tool = createReadMessageTool({
+      read: async () => ({ messageId: 'sys-1', content: '系统报告' }),
+    })
+    const output = await tool.execute({ messageId: 'sys-1' }, ctx)
+    expect(
+      output.content.map((part) => (part.type === 'text' ? part.text : '')).join(''),
+    ).toContain('from the system merger')
+    await expect(tool.execute({}, ctx)).rejects.toMatchObject({ code: 'tool.invalid_input' })
   })
 })

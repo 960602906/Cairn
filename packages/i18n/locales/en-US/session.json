@@ -1278,6 +1278,8 @@
   "notification.schedule.error": "error",
   "notification.activity.approval": "{{agent}} · Approval needed",
   "notification.activity.completed": "{{agent}} · Run completed",
+  "notification.message.request": "{{session}} · Message needs attention",
+  "notification.message.note": "{{session}} · New message",
   "close.running": "{{running}} conversations are still running.",
   "close.detail": "Closing now stops the current replies. The conversation is kept and can be continued next time.",
   "close.cancel": "Cancel",

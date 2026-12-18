@@ -341,6 +341,8 @@ export interface HostSupervisorOptions {
     readonly messages: readonly SessionMessage[]
     readonly hasMore: boolean
   }
+  /** 按 id 读取发给当前会话的消息全文；其他会话的消息报 `session_message.not_found`。 */
+  readonly loadMessage?: (sessionId: string, messageId: string) => SessionMessage
   /** 跨会话消息（ADR-0067）：把消息标记为已读（进入轮次并注入上下文后）。 */
   readonly markMessagesRead?: (sessionId: string, messageIds: readonly string[]) => void
   /**

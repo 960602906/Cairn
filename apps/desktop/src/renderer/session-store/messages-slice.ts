@@ -8,6 +8,7 @@
  */
 import {
   EventTypes,
+  SessionMessageStatuses,
   type SessionMessage,
   type SessionMessageKind,
   type SessionMessageStatus,
@@ -58,7 +59,7 @@ export function unreadMessageCount(
 ): number {
   const pair = messages?.[sessionId]
   if (!pair || !Array.isArray(pair.inbox)) return 0
-  return pair.inbox.filter((message) => message.status === 'unread').length
+  return pair.inbox.filter((message) => message.status === SessionMessageStatuses.UNREAD).length
 }
 
 export function createMessagesSlice({

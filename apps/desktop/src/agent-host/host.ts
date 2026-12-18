@@ -91,7 +91,7 @@ import { createDelegationTools } from './host-delegation-tools.js'
 import { createModelCallReporter, createTurnPreparer } from './host-turn-preparer.js'
 import { registerPlanAndAskTools, registerRootTools } from './host-tool-registration.js'
 import { createMemoryClient, registerMemoryTools } from './host-memory-tools.js'
-import { createMessageClient, registerMessageTools } from './host-message-tools.js'
+import { registerMessageEndpointTools } from './host-message-tools.js'
 import { registerScheduleToolsFromEndpoint } from './schedule-host.js'
 import { createTaskListProgress } from './task-list-progress.js'
 
@@ -596,18 +596,15 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       policy: memoryPolicy,
       mode: init.mode === 'interactive' ? 'interactive' : 'unattended',
     })
-    const { enabled: sendMessageEnabled } = await registerMessageTools({
-      registry,
-      client: createMessageClient(endpoint),
-      onError,
-    })
+    const messageTools = await registerMessageEndpointTools(registry, endpoint, onError)
     registerScheduleToolsFromEndpoint(registry, init, endpoint)
     /** 可执行工具流水线：模型工具 + 记忆写入/回忆（计划工具只在 plan 模式暴露，不算“有工具”提示）。 */
-    const hasToolPipeline = promptHasTools || rememberEnabled || recallEnabled || sendMessageEnabled
+    const hasToolPipeline =
+      promptHasTools || rememberEnabled || recallEnabled || messageTools.enabled
     // 系统提示词（M1-13b）：基础提示词、用户的自定义说明与环境信息。项目说明每轮再补（M3-02）。
     const askUserDefinition = registry.get(ASK_USER_TOOL)
     const promptBase = {
-      tools: promptHasTools || sendMessageEnabled,
+      tools: promptHasTools || messageTools.enabled,
       artifacts: init.artifactsDir !== undefined,
       userQuestions:
         askUserDefinition !== undefined && toolSelected(agentDefinition?.tools, askUserDefinition),
@@ -666,6 +663,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       taskLists,
       skillCatalog,
       readOnlyRoots,
+      refreshMessageTargets: messageTools.refreshTargets,
       promptBase,
       visibleSpecs,
       pinnedSkillBody,

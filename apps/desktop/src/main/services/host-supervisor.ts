@@ -36,7 +36,7 @@ import {
   type ScheduledTaskUpdate,
   EventTypes,
 } from '@cairn/protocol'
-import { coveredSeqRange } from '@cairn/core'
+import { coveredSeqRange, RunSupervisorErrorCode } from '@cairn/core'
 import type { HostProcess } from './host-process.js'
 
 export type {
@@ -226,7 +226,7 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
       })
 
       endpoint.handle('host.memory.remember', ({ runId: sourceRunId, agent, scope, content }) => {
-        if (!options.rememberMemory) throw new RpcError('run.unsupported')
+        if (!options.rememberMemory) throw new RpcError(RunSupervisorErrorCode.Unsupported)
         return options.rememberMemory(sessionId, {
           runId: sourceRunId,
           agent,
@@ -236,7 +236,7 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
       })
 
       endpoint.handle('host.memory.forget', ({ runId: sourceRunId, agent, memoryId }) => {
-        if (!options.forgetMemory) throw new RpcError('run.unsupported')
+        if (!options.forgetMemory) throw new RpcError(RunSupervisorErrorCode.Unsupported)
         return options.forgetMemory(sessionId, {
           runId: sourceRunId,
           agent,
@@ -245,7 +245,7 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
       })
 
       endpoint.handle('host.memory.update', ({ runId: sourceRunId, agent, memoryId, content }) => {
-        if (!options.correctMemory) throw new RpcError('run.unsupported')
+        if (!options.correctMemory) throw new RpcError(RunSupervisorErrorCode.Unsupported)
         return options.correctMemory(sessionId, {
           runId: sourceRunId,
           agent,
@@ -255,7 +255,7 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
       })
 
       endpoint.handle('host.memory.recall', async ({ agent, query, limit }) => {
-        if (!options.recallMemory) throw new RpcError('run.unsupported')
+        if (!options.recallMemory) throw new RpcError(RunSupervisorErrorCode.Unsupported)
         const result = await options.recallMemory(sessionId, {
           agent,
           query,
@@ -269,7 +269,7 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
       }))
 
       endpoint.handle('host.messages.send', (params) => {
-        if (!options.sendSessionMessage) throw new RpcError('run.unsupported')
+        if (!options.sendSessionMessage) throw new RpcError(RunSupervisorErrorCode.Unsupported)
         return options.sendSessionMessage(sessionId, params)
       })
 
@@ -285,13 +285,18 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
         }
       })
 
+      endpoint.handle('host.messages.get', ({ messageId }) => {
+        if (!options.loadMessage) throw new RpcError(RunSupervisorErrorCode.Unsupported)
+        return options.loadMessage(sessionId, messageId)
+      })
+
       endpoint.handle('host.messages.read', ({ messageIds }) => {
         options.markMessagesRead?.(sessionId, messageIds)
         return {}
       })
 
       endpoint.handle('host.mainFile.read', async ({ path: filePath }) => {
-        if (!options.readMainFile) throw new RpcError('run.unsupported')
+        if (!options.readMainFile) throw new RpcError(RunSupervisorErrorCode.Unsupported)
         return options.readMainFile(sessionId, filePath)
       })
 
@@ -305,7 +310,7 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
       })
 
       endpoint.handle('host.mcp.call', async ({ serverId, toolName, input, maxOutputTokens }) => {
-        if (!options.callMcpTool) throw new RpcError('run.unsupported')
+        if (!options.callMcpTool) throw new RpcError(RunSupervisorErrorCode.Unsupported)
         return options.callMcpTool(sessionId, serverId, toolName, input, maxOutputTokens)
       })
 
@@ -322,12 +327,12 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
       })
 
       endpoint.handle('changes.record', (input) => {
-        if (!options.recordChange) throw new RpcError('run.unsupported')
+        if (!options.recordChange) throw new RpcError(RunSupervisorErrorCode.Unsupported)
         return options.recordChange(sessionId, runId, input)
       })
 
       endpoint.handle('host.delegate', async ({ agent }) => {
-        if (!options.resolveDelegation) throw new RpcError('run.unsupported')
+        if (!options.resolveDelegation) throw new RpcError(RunSupervisorErrorCode.Unsupported)
         const target = await options.resolveDelegation(sessionId, agent)
         if (!target) throw new RpcError('delegation.agent_not_published', { agent })
         return target
@@ -338,7 +343,7 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
       }))
 
       endpoint.handle('host.workspace.create', async (input) => {
-        if (!options.createIsolatedWorkspace) throw new RpcError('run.unsupported')
+        if (!options.createIsolatedWorkspace) throw new RpcError(RunSupervisorErrorCode.Unsupported)
         return options.createIsolatedWorkspace(input)
       })
 
@@ -347,12 +352,12 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
       }))
 
       endpoint.handle('host.changeset.create', async (input) => {
-        if (!options.createChangeSet) throw new RpcError('run.unsupported')
+        if (!options.createChangeSet) throw new RpcError(RunSupervisorErrorCode.Unsupported)
         return options.createChangeSet(sessionId, input)
       })
 
       const agentAdmin = () => {
-        if (!options.agentAdmin) throw new RpcError('run.unsupported')
+        if (!options.agentAdmin) throw new RpcError(RunSupervisorErrorCode.Unsupported)
         return options.agentAdmin
       }
       endpoint.handle('host.agent.list', (input) => agentAdmin().list(input))
@@ -362,7 +367,7 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
       endpoint.handle('host.agent.delete', (input) => agentAdmin().delete(input))
 
       endpoint.handle('host.command.start', async (input) => {
-        if (!options.startCommand) throw new RpcError('run.unsupported')
+        if (!options.startCommand) throw new RpcError(RunSupervisorErrorCode.Unsupported)
         return options.startCommand(sessionId, {
           runId: input.runId,
           command: input.command,
@@ -373,45 +378,45 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
 
       const scheduleChat = options.scheduleChat
       endpoint.handle('host.schedule.list', () => {
-        if (!scheduleChat) throw new RpcError('run.unsupported')
+        if (!scheduleChat) throw new RpcError(RunSupervisorErrorCode.Unsupported)
         scheduleChat.assertAllowed(sessionId)
         return { tasks: [...scheduleChat.list()] }
       })
       endpoint.handle('host.schedule.preview', ({ spec }) => {
-        if (!scheduleChat) throw new RpcError('run.unsupported')
+        if (!scheduleChat) throw new RpcError(RunSupervisorErrorCode.Unsupported)
         scheduleChat.assertAllowed(sessionId)
         return scheduleChat.preview(spec)
       })
       endpoint.handle('host.schedule.create', (input) => {
-        if (!scheduleChat) throw new RpcError('run.unsupported')
+        if (!scheduleChat) throw new RpcError(RunSupervisorErrorCode.Unsupported)
         scheduleChat.assertAllowed(sessionId)
         return scheduleChat.create(input as ScheduledTaskCreate & { confirmFullAccess?: true })
       })
       endpoint.handle('host.schedule.update', (input) => {
-        if (!scheduleChat) throw new RpcError('run.unsupported')
+        if (!scheduleChat) throw new RpcError(RunSupervisorErrorCode.Unsupported)
         scheduleChat.assertAllowed(sessionId)
         return scheduleChat.update(input as ScheduledTaskUpdate & { confirmFullAccess?: true })
       })
       endpoint.handle('host.schedule.remove', ({ taskId }) => {
-        if (!scheduleChat) throw new RpcError('run.unsupported')
+        if (!scheduleChat) throw new RpcError(RunSupervisorErrorCode.Unsupported)
         scheduleChat.assertAllowed(sessionId)
         scheduleChat.remove(taskId)
         return {}
       })
       endpoint.handle('host.schedule.setEnabled', ({ taskId, enabled }) => {
-        if (!scheduleChat) throw new RpcError('run.unsupported')
+        if (!scheduleChat) throw new RpcError(RunSupervisorErrorCode.Unsupported)
         scheduleChat.assertAllowed(sessionId)
         return scheduleChat.setEnabled(taskId, enabled)
       })
 
       endpoint.handle('host.snapshot', (snapshot) => {
-        if (!options.recordSnapshot) throw new RpcError('run.unsupported')
+        if (!options.recordSnapshot) throw new RpcError(RunSupervisorErrorCode.Unsupported)
         options.recordSnapshot(sessionId, snapshot)
         return {}
       })
 
       endpoint.handle('host.approval.request', async (request) => {
-        if (!options.requestApproval) throw new RpcError('run.unsupported')
+        if (!options.requestApproval) throw new RpcError(RunSupervisorErrorCode.Unsupported)
         if (cancelledEarly.delete(request.approvalId)) {
           throw new RpcError('approval.cancelled', { approvalId: request.approvalId })
         }
@@ -431,7 +436,7 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
       })
 
       endpoint.handle('host.question.request', async (request) => {
-        if (!options.requestQuestion) throw new RpcError('run.unsupported')
+        if (!options.requestQuestion) throw new RpcError(RunSupervisorErrorCode.Unsupported)
         if (cancelledQuestionsEarly.delete(request.questionId)) {
           throw new RpcError('question.cancelled', { questionId: request.questionId })
         }

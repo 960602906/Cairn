@@ -42,6 +42,7 @@ export interface TurnPreparerContext {
   readonly taskLists: TaskLists
   readonly skillCatalog: SkillCatalogEntry[]
   readonly readOnlyRoots: string[]
+  readonly refreshMessageTargets: () => Promise<void>
   readonly promptBase: PromptBase
   readonly visibleSpecs: (mode: 'normal' | 'plan', executing: boolean) => ToolSpec[]
   readonly pinnedSkillBody: (body: string) => string
@@ -63,6 +64,7 @@ export function createTurnPreparer(ctx: TurnPreparerContext) {
     taskLists,
     skillCatalog,
     readOnlyRoots,
+    refreshMessageTargets,
     promptBase,
     visibleSpecs,
     pinnedSkillBody,
@@ -108,6 +110,8 @@ export function createTurnPreparer(ctx: TurnPreparerContext) {
       if (!(error instanceof RpcError) || error.code !== 'rpc.method_not_found') onError(error)
     }
     // 跨会话消息（ADR-0067）：每轮读取未读消息注入上下文，进入轮次后立即标记已读。
+    // 同时刷新目标会话列表，让新建/归档的会话在 send_message 说明里及时生效。
+    await refreshMessageTargets()
     let inbox: string | undefined
     try {
       const loaded = await endpoint.request('host.messages.inbox', {})

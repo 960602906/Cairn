@@ -8,7 +8,12 @@
  */
 import { z } from 'zod'
 import { Id, Timestamp } from './common.js'
-import { ChangeSetFileKinds, ChangeSetFileStatuses, ChangeSetStatuses } from './constants.js'
+import {
+  ChangeSetConflictResolutions,
+  ChangeSetFileKinds,
+  ChangeSetFileStatuses,
+  ChangeSetStatuses,
+} from './constants.js'
 
 /** 改动集的整体状态。 */
 export const ChangeSetStatus = z.enum([
@@ -37,7 +42,11 @@ export const ChangeSetFileKind = z.enum([
 export type ChangeSetFileKind = z.infer<typeof ChangeSetFileKind>
 
 /** 冲突的处理方式：保留主工作区、采用子运行版本，或交给用户手动处理。 */
-export const ChangeSetConflictResolution = z.enum(['keep-main', 'take-child', 'manual'])
+export const ChangeSetConflictResolution = z.enum([
+  ChangeSetConflictResolutions.KEEP_MAIN,
+  ChangeSetConflictResolutions.TAKE_CHILD,
+  ChangeSetConflictResolutions.MANUAL,
+])
 export type ChangeSetConflictResolution = z.infer<typeof ChangeSetConflictResolution>
 
 /** 改动集中的一个文件。 */

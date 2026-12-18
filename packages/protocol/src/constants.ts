@@ -188,6 +188,28 @@ export const ChangeSetFileStatuses = {
   MANUAL: 'manual',
 } as const
 
+/** 改动集冲突处理方式常量（对应 `ChangeSetConflictResolution`；`PENDING` 仅用于事件）。 */
+export const ChangeSetConflictResolutions = {
+  PENDING: 'pending',
+  KEEP_MAIN: 'keep-main',
+  TAKE_CHILD: 'take-child',
+  MANUAL: 'manual',
+} as const
+
+/** 改动集错误码（ADR-0031）。 */
+export const ChangeSetErrorCode = {
+  /** 会话或改动集不存在，或改动集不属于该会话。 */
+  NotFound: 'changeset.not_found',
+  /** 改动集已经合并或拒绝，不能再改。 */
+  NotPending: 'changeset.not_pending',
+  /** 基线或子运行版本的内容在 blob 存储中找不到。 */
+  BlobMissing: 'changeset.blob_missing',
+  /** 读取隔离工作区、基线提交或写主工作区失败。 */
+  Failed: 'changeset.failed',
+  /** 会话正在运行或正在撤销 / 恢复，暂不能合并。 */
+  Busy: 'run.busy',
+} as const
+
 /** 改动集文件变化类型常量（对应 `ChangeSetFileKind`）。 */
 export const ChangeSetFileKinds = {
   ADDED: 'added',
@@ -205,6 +227,28 @@ export const SessionMessageKinds = {
 export const SessionMessageStatuses = {
   UNREAD: 'unread',
   READ: 'read',
+} as const
+
+/** 跨会话消息错误码（ADR-0067）。 */
+export const SessionMessageErrorCode = {
+  /** 消息或发送方会话不存在。 */
+  NotFound: 'session_message.not_found',
+  /** 目标会话不存在或已归档。 */
+  TargetNotFound: 'session_message.target_not_found',
+  /** 两个会话不属于同一项目。 */
+  CrossProject: 'session_message.cross_project',
+  /** 不能给自己发消息。 */
+  SelfSend: 'session_message.self_send',
+} as const
+
+/** 主工作区文件读取错误码（ADR-0067 §6，`host.mainFile.read`）。 */
+export const MainFileErrorCode = {
+  NotFound: 'main_file.not_found',
+  IsDirectory: 'main_file.is_directory',
+  OutsideWorkspace: 'main_file.outside_workspace',
+  Binary: 'main_file.binary',
+  NotConflict: 'main_file.not_conflict',
+  Unreadable: 'main_file.unreadable',
 } as const
 
 /** 计划步骤与任务清单条目的共享状态常量（对应 `PlanStepStatus` / `TaskItemUpdateStatus`）。 */

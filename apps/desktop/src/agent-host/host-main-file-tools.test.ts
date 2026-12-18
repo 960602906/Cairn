@@ -11,6 +11,7 @@ describe('mainFileReason', () => {
     expect(mainFileReason('main_file.not_found')).toContain('does not exist')
     expect(mainFileReason('main_file.is_directory')).toContain('directory')
     expect(mainFileReason('main_file.binary')).toContain('binary')
+    expect(mainFileReason('main_file.not_conflict')).toContain('not a conflicted file')
     expect(mainFileReason('run.unsupported')).toContain('does not support')
     expect(mainFileReason('weird.code')).toBe('weird.code')
   })

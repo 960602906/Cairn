@@ -902,8 +902,9 @@ Cairn/
 ## 29. M13 跨会话协作实现边界（ADR-0067）
 
 - **同项目异步信箱**：主进程是唯一写入方；`session_messages`（迁移 0041）按项目寻址校验，禁止给自己发送、拒绝跨项目或已归档目标；普通消息写入 `session.message.sent` / `received`，已读写入 `session.message.read`。发送方 / 接收方会话删除时消息级联删除。
-- **有界注入与默认安全**：宿主在 `prepareTurn` 读取未读消息并注入系统提示（每批最多 10 条、长正文截断），进入轮次后标记已读；消息正文来自其他会话 Agent，属于不可信数据。`send_message` 工具类别为 `write`（默认 `ask`，可由权限规则调整；只读模式拒绝）。会话级 `autoHandleInbox`（迁移 0042，默认关闭）开启且会话空闲时，收到 `kind: 'request'` 消息先标已读再以无人值守方式发起一轮（复用 `promptScheduled` 语义）；无人值守审批仍按 ADR-0018 拒绝，不静默放行写操作。忙碌或未开启时消息留在收件箱，等下一轮注入。
+- **有界注入与默认安全**：宿主在 `prepareTurn` 读取未读消息并注入系统提示（每批最多 10 条、长正文截断并提示用 `read_message` 经 `host.messages.get` 读取全文；`send_message` 目标列表每轮刷新），进入轮次后标记已读；消息正文来自其他会话 Agent，属于不可信数据。`send_message` 工具类别为 `write`（默认 `ask`，可由权限规则调整；只读模式拒绝）。会话级 `autoHandleInbox`（迁移 0042，默认关闭）开启且会话空闲时，收到 `kind: 'request'` 消息以无人值守方式发起一轮（复用 `promptScheduled` 语义，输入带不可信消息边界），发起成功后标记已读、失败保留未读；无人值守审批仍按 ADR-0018 拒绝，不静默放行写操作。忙碌或未开启时消息留在收件箱，等下一轮注入。
+- **系统通知**：接收跨会话消息时按 ADR-0032 的最小化策略发送系统通知（仅会话标题与固定文案，不含消息内容；每会话最小间隔 15 秒；系统合并器消息不单独提醒；点击打开接收会话）。
 - **渲染层**：右侧工作台「消息」面板（`MessagesPanel`）展示收件箱 / 已发送、未读角标、已读标记、回复与写消息表单；store 经 `session.message.*` 命令读写并随事件刷新。系统来源消息显示为「系统合并器」，没有回复入口。
-- **改动集冲突反馈**：`changeset.apply` 产生冲突时，`change-set-service` 生成结构化冲突报告（冲突路径与「读取主工作区最新版本后重新编辑」指令，条数与长度有界）写入拥有该改动集的会话收件箱（`kind: 'request'`，系统来源无 `fromSessionId`，迁移 0043），事件仍发 `changeset.conflict`；投递失败只记日志，不影响合并结果。现有界面 `keep-main` / `take-child` / `manual` 与权限门槛不变。
-- **主工作区只读读取**：宿主 `read_main_file` 工具经 `host.mainFile.read` 读取会话所属项目根目录的文件，路径走 `createPathResolver(projectPath)` 校验，超长截断、二进制拒绝、只读不改写；用于 Agent 在自身 worktree 中基于主工作区最新版本重新编辑后再生成改动集。
+- **改动集冲突反馈**：`changeset.apply` 产生冲突时，`change-set-service` 生成结构化冲突报告（先给按合并目标区分的重做步骤，再列有界冲突路径；目标是主工作区时用 `read_main_file`，目标是会话 worktree 时用 `read_file` 读取会话工作区）写入拥有该改动集的会话收件箱（`kind: 'request'`，系统来源无 `fromSessionId`，迁移 0043），事件仍发 `changeset.conflict`；投递失败只记日志，不影响合并结果。创建并应用新改动集仍由用户在改动集界面完成；现有界面 `keep-main` / `take-child` / `manual` 与权限门槛不变。
+- **主工作区只读读取**：宿主 `read_main_file` 工具经 `host.mainFile.read` 读取会话所属项目根目录的文件，仅允许本会话仍为 `conflict` 状态的改动集路径，路径走 `createPathResolver(projectPath)` 校验，超长截断、二进制拒绝、只读不改写；用于 Agent 在自身 worktree 中基于主工作区最新版本重新编辑后告知用户重新合并。
 - **非目标**：不做跨宿主直连通道、同步 RPC 跨会话委派、文件锁、自动三方 / 块级合并，也不跨项目共享会话消息。

@@ -1278,6 +1278,8 @@
   "notification.schedule.error": "出错",
   "notification.activity.approval": "{{agent}} · 需要审批",
   "notification.activity.completed": "{{agent}} · 运行已完成",
+  "notification.message.request": "{{session}} · 有消息需要处理",
+  "notification.message.note": "{{session}} · 收到新消息",
   "close.running": "还有 {{running}} 个会话正在运行。",
   "close.detail": "现在关闭会中断正在进行的回复；对话内容会保留，下次可以继续。",
   "close.cancel": "取消",

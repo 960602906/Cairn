@@ -23,7 +23,7 @@ export function createReadMainFileTool(options: ReadMainFileToolOptions): ToolDe
   return {
     name: READ_MAIN_FILE_TOOL,
     description:
-      'Read the current main-workspace (project root) version of a file, read-only. Use this after a change-set merge conflict to see what the main workspace contains before re-editing your own workspace or worktree. Paths are relative to the project root and must stay inside it. The file is not modified.',
+      'Read the current main-workspace (project root) version of a conflicted file from your change set, read-only. Use this after a change-set merge conflict to see what the main workspace contains before re-editing your own workspace or worktree. Only paths listed as conflicts in one of your change sets are allowed; paths are relative to the project root. The file is not modified.',
     inputSchema: {
       type: 'object',
       properties: {

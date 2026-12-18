@@ -4,24 +4,32 @@
  * 实际读取由主进程经 `host.mainFile.read` 完成（路径校验在 `createPathResolver(projectPath)`）；
  * 这里把主进程的拒绝原因转成模型能读懂的说明。
  */
-import { ToolError, ToolErrorCode, type ToolRegistry } from '@cairn/core'
+import { RunSupervisorErrorCode, ToolError, ToolErrorCode, type ToolRegistry } from '@cairn/core'
 import { createReadMainFileTool } from '@cairn/tools'
-import { RpcError, type HostForMain, type MainForHost, type RpcEndpoint } from '@cairn/protocol'
+import {
+  MainFileErrorCode,
+  RpcError,
+  type HostForMain,
+  type MainForHost,
+  type RpcEndpoint,
+} from '@cairn/protocol'
 
 type HostEndpoint = Pick<RpcEndpoint<typeof HostForMain, typeof MainForHost>, 'request'>
 
 /** 把主进程读取失败的原因转成模型能读懂的短语。 */
 export function mainFileReason(code: string): string {
   switch (code) {
-    case 'main_file.outside_workspace':
+    case MainFileErrorCode.OutsideWorkspace:
       return 'the path is outside the project workspace'
-    case 'main_file.not_found':
+    case MainFileErrorCode.NotFound:
       return 'the file does not exist in the main workspace'
-    case 'main_file.is_directory':
+    case MainFileErrorCode.IsDirectory:
       return 'the path is a directory'
-    case 'main_file.binary':
+    case MainFileErrorCode.NotConflict:
+      return 'this path is not a conflicted file in your change set'
+    case MainFileErrorCode.Binary:
       return 'the file is binary and cannot be shown as text'
-    case 'run.unsupported':
+    case RunSupervisorErrorCode.Unsupported:
       return 'this host does not support reading main workspace files'
     default:
       return code

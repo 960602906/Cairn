@@ -27,6 +27,9 @@ export const ReadFileErrorCode = {
   Unreadable: 'tool.read_file.unreadable',
 } as const
 
+/** 工具名：读取工作区文件。 */
+export const READ_FILE_TOOL = 'read_file'
+
 /** 默认与最大的行数。 */
 export const READ_FILE_DEFAULT_LIMIT = 2000
 /** 单行超过此长度时截断。 */
@@ -115,7 +118,7 @@ export function splitLines(text: string): {
 const fsError = (error: unknown) => (error as NodeJS.ErrnoException).code
 
 export const readFileTool: ToolDefinition<ReadFileInput> = {
-  name: 'read_file',
+  name: READ_FILE_TOOL,
   description:
     'Read a text file in the workspace. Returns numbered lines. Large files are returned in parts: ' +
     'use offset and limit to read a specific range, and follow the hint at the end to continue. ' +
