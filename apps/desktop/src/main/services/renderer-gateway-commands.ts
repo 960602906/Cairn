@@ -14,7 +14,7 @@ import {
 } from '@cairn/protocol'
 import type { McpCommands } from './mcp-service.js'
 import type { SessionMessageService } from './session-message-service.js'
-import type { Handler, Requests } from './renderer-gateway-session-commands.js'
+import type { Handler, Requests, SessionCommands } from './renderer-gateway-session-commands.js'
 
 /** 由改动服务实现的改动命令（M1-08b）。 */
 export interface ChangeCommands {
@@ -111,10 +111,12 @@ export interface MessageCommands {
 export function registerMessageHandlers(
   endpoint: Pick<RpcEndpoint<typeof MainForRenderer, typeof RendererForMain>, 'handle'>,
   messages: MessageCommands,
+  sessionMisc: Pick<SessionCommands, 'setAutoHandleInbox'>,
 ): void {
   endpoint.handle('session.message.send', (params) => messages.send(params))
   endpoint.handle('session.message.list', (params) => messages.list(params))
   endpoint.handle(EventTypes.SESSION_MESSAGE_READ, (params) => messages.markRead(params))
+  endpoint.handle('session.setAutoHandleInbox', (params) => sessionMisc.setAutoHandleInbox(params))
 }
 
 export interface GithubCommands {

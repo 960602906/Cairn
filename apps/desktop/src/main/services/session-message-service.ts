@@ -14,7 +14,7 @@ import {
   type SessionMessageKind,
   type SessionMessageStatus,
 } from '@cairn/protocol'
-import type { Storage } from '@cairn/storage'
+import type { SessionMessageRecord, Storage } from '@cairn/storage'
 import type { SessionEventService } from './event-service.js'
 
 export const SessionMessageErrorCode = {
@@ -57,6 +57,8 @@ export interface SessionMessageServiceOptions {
   readonly events: Pick<SessionEventService, 'publish'>
   readonly createId?: () => string
   readonly now?: () => number
+  /** 消息落库并发布事件之后调用（ADR-0067 自动处理开关在这里接入）。 */
+  readonly onMessage?: (message: SessionMessageRecord) => void
 }
 
 export function createSessionMessageService(
@@ -136,6 +138,7 @@ export function createSessionMessageService(
           },
         },
       ])
+      options.onMessage?.(message)
       return { message }
     },
 

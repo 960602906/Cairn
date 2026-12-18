@@ -128,4 +128,58 @@ describe('SessionMessageService', () => {
       expect.objectContaining({ code: 'session_message.not_found' }),
     )
   })
+
+  it('keeps the title and reply target on the record and both events', () => {
+    const { message } = service.send({
+      fromSessionId: 's1',
+      toSessionId: 's2',
+      kind: 'request',
+      title: '帮我修一下',
+      content: '请修复 src/a.ts',
+      replyToMessageId: 'msg-0',
+    })
+    expect(message).toMatchObject({ title: '帮我修一下', replyToMessageId: 'msg-0' })
+    expect(
+      events.readAfter('s1', 0).find((event) => event.type === 'session.message.sent'),
+    ).toMatchObject({
+      payload: { title: '帮我修一下', replyToMessageId: 'msg-0' },
+    })
+    expect(
+      events.readAfter('s2', 0).find((event) => event.type === 'session.message.received'),
+    ).toMatchObject({ payload: { title: '帮我修一下', replyToMessageId: 'msg-0' } })
+    expect(service.list({ sessionId: 's2', status: 'unread', limit: 1 }).inbox).toHaveLength(1)
+    expect(service.list({ sessionId: 's1', status: 'unread', limit: 1 }).sent).toHaveLength(1)
+  })
+
+  it('calls the onMessage hook after publishing events (ADR-0067)', () => {
+    const storage = createMemoryStorage({ now: () => 1_000 })
+    const eventService = createSessionEventService({ storage })
+    storage.projects.create({ projectId: 'p1', name: 'Demo', path: '/work/demo' })
+    storage.sessions.create({
+      sessionId: 's1',
+      projectId: 'p1',
+      workspacePath: '/work/demo',
+      title: '一',
+    })
+    storage.sessions.create({
+      sessionId: 's2',
+      projectId: 'p1',
+      workspacePath: '/work/demo',
+      title: '二',
+    })
+    const seen: { type: string; events: number }[] = []
+    const hook = createSessionMessageService({
+      storage,
+      events: eventService,
+      now: () => 1_000,
+      onMessage: (record) => {
+        seen.push({
+          type: record.kind,
+          events: eventService.readAfter('s2', 0).length,
+        })
+      },
+    })
+    hook.send({ fromSessionId: 's1', toSessionId: 's2', kind: 'request', content: '你好' })
+    expect(seen).toEqual([{ type: 'request', events: 1 }])
+  })
 })

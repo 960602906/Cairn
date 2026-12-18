@@ -34,6 +34,8 @@ export interface SessionCommands {
   readonly abort: Handler<'session.abort'>
   readonly rename: Handler<'session.rename'>
   readonly setPinned: Handler<'session.setPinned'>
+  /** 开启 / 关闭自动处理跨会话请求（ADR-0067）。 */
+  readonly setAutoHandleInbox: Handler<'session.setAutoHandleInbox'>
   readonly transcript: Handler<'session.transcript'>
   readonly exportTranscript: Handler<'session.exportTranscript'>
   /** ⌘K 的全文模式：在消息正文里搜索。 */

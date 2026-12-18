@@ -215,6 +215,7 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
           projectPath: project.path,
           archived: false,
           pinned: false,
+          autoHandleInbox: false,
           createdAt: at,
           updatedAt: at,
         }
@@ -310,6 +311,12 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
       setPinned(sessionId, pinned) {
         // 置顶不更新 updatedAt：列表顺序按置顶优先、其余按最近使用。
         const next = { ...requireSession(sessionId), pinned }
+        live().sessions.set(sessionId, next)
+        return copy(next)
+      },
+      setAutoHandleInbox(sessionId, enabled) {
+        // 与置顶一样不改 updatedAt：这是会话级配置，不代表“刚用过”。
+        const next = { ...requireSession(sessionId), autoHandleInbox: enabled }
         live().sessions.set(sessionId, next)
         return copy(next)
       },

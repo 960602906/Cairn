@@ -50,6 +50,8 @@ export const SessionSummary = z.object({
   kind: z.enum(['normal', 'trial', 'auto-fix', 'scheduled']).optional(),
   /** 是否运行在独立 worktree 中；省略表示直接在主项目目录运行。 */
   worktree: z.boolean().optional(),
+  /** 空闲时自动处理跨会话请求（ADR-0067）；省略表示关闭。 */
+  autoHandleInbox: z.boolean().optional(),
 })
 export type SessionSummary = z.infer<typeof SessionSummary>
 
@@ -171,6 +173,14 @@ export const sessionMiscRequests = {
   /** 置顶 / 取消置顶会话（桌面手感）：只影响列表顺序，不改 `updatedAt`，也不写对话事件。 */
   'session.setPinned': {
     params: z.object({ sessionId: Id, pinned: z.boolean() }),
+    result: z.object({}),
+  },
+  /**
+   * 开启 / 关闭自动处理跨会话请求（ADR-0067）：开启后收到同项目的 `request` 消息且本会话空闲时，
+   * 主进程把该消息标为已读并以无人值守方式自动发起一轮；关闭时只在下一轮注入上下文。
+   */
+  'session.setAutoHandleInbox': {
+    params: z.object({ sessionId: Id, enabled: z.boolean() }),
     result: z.object({}),
   },
   /** 在消息正文里搜索（⌘K 的全文模式）：每个会话最多一条，带命中附近的片段。 */

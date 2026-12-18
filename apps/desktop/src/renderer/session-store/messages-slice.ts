@@ -34,7 +34,8 @@ export interface SendSessionMessageInput {
   readonly replyToMessageId?: string | undefined
 }
 
-export type MessageActionKeys = 'listMessages' | 'sendMessage' | 'markMessageRead'
+export type MessageActionKeys =
+  'listMessages' | 'sendMessage' | 'markMessageRead' | 'setAutoHandleInbox'
 
 export interface SessionMessagesActions {
   /** 读取会话收件箱与发件箱；失败时返回 undefined。 */
@@ -46,6 +47,8 @@ export interface SessionMessagesActions {
   sendMessage(input: SendSessionMessageInput): Promise<Outcome<SessionMessage>>
   /** 把发给当前会话的消息标记为已读；成功后更新本地收件箱。 */
   markMessageRead(sessionId: string, messageId: string): Promise<boolean>
+  /** 开启 / 关闭空闲时自动处理跨会话请求；成功后更新本地会话摘要。 */
+  setAutoHandleInbox(sessionId: string, enabled: boolean): Promise<boolean>
 }
 
 /** 收件箱里未读消息的条数（标签角标使用）。 */
@@ -131,6 +134,20 @@ export function createMessagesSlice({
             },
           }
         })
+        return true
+      } catch {
+        return false
+      }
+    },
+
+    async setAutoHandleInbox(sessionId, enabled) {
+      try {
+        await api.request('session.setAutoHandleInbox', { sessionId, enabled })
+        set((state) => ({
+          sessions: state.sessions.map((session) =>
+            session.sessionId === sessionId ? { ...session, autoHandleInbox: enabled } : session,
+          ),
+        }))
         return true
       } catch {
         return false

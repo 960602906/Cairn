@@ -65,23 +65,27 @@ const message = (overrides: Partial<SessionMessage> = {}): SessionMessage => ({
 
 interface StoreOptions {
   readonly pair?: SessionMessages
+  readonly sessions?: readonly SessionSummary[]
   readonly listMessages?: (sessionId: string) => Promise<SessionMessages | undefined>
   readonly sendMessage?: (...args: unknown[]) => Promise<unknown>
   readonly markMessageRead?: (sessionId: string, messageId: string) => Promise<boolean>
+  readonly setAutoHandleInbox?: (sessionId: string, enabled: boolean) => Promise<boolean>
 }
 
 function makeStore(options: StoreOptions = {}) {
   const listMessages = options.listMessages ?? vi.fn(async () => options.pair)
   const sendMessage = options.sendMessage ?? vi.fn(async () => ({ ok: true, result: message() }))
   const markMessageRead = options.markMessageRead ?? vi.fn(async () => true)
+  const setAutoHandleInbox = options.setAutoHandleInbox ?? vi.fn(async () => true)
   const store = createStore<Record<string, unknown>>(() => ({
-    sessions,
+    sessions: options.sessions ?? sessions,
     messages: options.pair === undefined ? {} : { s1: options.pair },
     listMessages,
     sendMessage,
     markMessageRead,
+    setAutoHandleInbox,
   })) as unknown as SessionStore
-  return { store, listMessages, sendMessage, markMessageRead }
+  return { store, listMessages, sendMessage, markMessageRead, setAutoHandleInbox }
 }
 
 const wrap = (ui: ReactNode, store: SessionStore) =>
@@ -279,6 +283,38 @@ describe('MessagesPanel（ADR-0067）', () => {
     // 没有 sendMessage / listMessages 时仍能打开表单并看到空目标提示。
     await userEvent.setup().click(screen.getByRole('button', { name: '写消息' }))
     expect(screen.getByText('这个项目里还没有其他会话。')).toBeTruthy()
+  })
+
+  it('toggles auto-handling of incoming requests and shows failures', async () => {
+    const user = userEvent.setup()
+    const setAutoHandleInbox = vi.fn(async () => true)
+    const { store } = makeStore({ pair: { inbox: [], sent: [] }, setAutoHandleInbox })
+    wrap(<MessagesPanel sessionId="s1" view={view} active />, store)
+    const box = screen.getByRole('checkbox', { name: /自动处理/ }) as HTMLInputElement
+    expect(box.checked).toBe(false)
+    await user.click(box)
+    expect(setAutoHandleInbox).toHaveBeenCalledWith('s1', true)
+
+    cleanup()
+    const enabled = makeStore({
+      pair: { inbox: [], sent: [] },
+      sessions: sessions.map((item) =>
+        item.sessionId === 's1' ? { ...item, autoHandleInbox: true } : item,
+      ),
+    })
+    wrap(<MessagesPanel sessionId="s1" view={view} active />, enabled.store)
+    expect((screen.getByRole('checkbox', { name: /自动处理/ }) as HTMLInputElement).checked).toBe(
+      true,
+    )
+
+    cleanup()
+    const failing = makeStore({
+      pair: { inbox: [], sent: [] },
+      setAutoHandleInbox: vi.fn(async () => false),
+    })
+    wrap(<MessagesPanel sessionId="s1" view={view} active />, failing.store)
+    await user.click(screen.getByRole('checkbox', { name: /自动处理/ }))
+    expect((await screen.findByRole('alert')).textContent).toContain('没能更新自动处理开关')
   })
 
   it('disables sending and shows progress while the message is in flight', async () => {

@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
-import { RpcError, type EventEnvelope, type SessionMessage } from '@cairn/protocol'
+import {
+  RpcError,
+  type EventEnvelope,
+  type SessionMessage,
+  type SessionSummary,
+} from '@cairn/protocol'
 import type { MainApi } from '../api.js'
 import { createSessionStore } from '../session-store.js'
 import { unreadMessageCount } from './messages-slice.js'
@@ -189,6 +194,45 @@ describe('session store: cross-session messages (ADR-0067)', () => {
     await expect(failingStore.getState().markMessageRead('s1', 'msg-1')).resolves.toBe(false)
     failingStore.getState().dispose()
     store.getState().dispose()
+  })
+
+  it('toggles auto-handling through the API and updates the cached session summary', async () => {
+    const summary = (sessionId: string): SessionSummary => ({
+      sessionId,
+      title: sessionId,
+      projectPath: '/work',
+      status: 'idle',
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    const { api, calls } = fakeApi({
+      'session.list': () => ({ sessions: [summary('s1'), summary('s2')] }),
+      'session.setAutoHandleInbox': () => ({}),
+    })
+    const store = createSessionStore(api)
+    await store.getState().refreshSessions()
+    await expect(store.getState().setAutoHandleInbox('s1', true)).resolves.toBe(true)
+    expect(calls).toContainEqual(['session.setAutoHandleInbox', { sessionId: 's1', enabled: true }])
+    expect(store.getState().sessions.find((item) => item.sessionId === 's1')?.autoHandleInbox).toBe(
+      true,
+    )
+    expect(
+      store.getState().sessions.find((item) => item.sessionId === 's2')?.autoHandleInbox,
+    ).toBeUndefined()
+    await store.getState().setAutoHandleInbox('s1', false)
+    expect(store.getState().sessions.find((item) => item.sessionId === 's1')?.autoHandleInbox).toBe(
+      false,
+    )
+    store.getState().dispose()
+
+    const failing = fakeApi({
+      'session.setAutoHandleInbox': () => {
+        throw new RpcError('storage.not_found')
+      },
+    }).api
+    const failingStore = createSessionStore(failing)
+    await expect(failingStore.getState().setAutoHandleInbox('s1', true)).resolves.toBe(false)
+    failingStore.getState().dispose()
   })
 
   it('counts unread messages and refreshes on session.message.* events', async () => {

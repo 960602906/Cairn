@@ -305,6 +305,7 @@ function setup(
     abort: vi.fn(() => ({})),
     rename: vi.fn(() => ({})),
     setPinned: vi.fn(() => ({})),
+    setAutoHandleInbox: vi.fn(() => ({})),
     transcript: vi.fn(() => ({ markdown: '# demo\n' })),
     exportTranscript: vi.fn(async () => ({ cancelled: false, path: '/tmp/demo.md' })),
     searchText: vi.fn(() => ({ hits: [{ sessionId: 's1', snippet: '…你好…' }] })),
@@ -1830,6 +1831,10 @@ describe('createRendererGateway: commands and lifecycle', () => {
       message: expect.anything(),
     })
     expect(messages.markRead).toHaveBeenCalledWith(read)
+    await expect(
+      client.request('session.setAutoHandleInbox', { sessionId: 's1', enabled: true }),
+    ).resolves.toEqual({})
+    expect(commands.setAutoHandleInbox).toHaveBeenCalledWith({ sessionId: 's1', enabled: true })
   })
 
   it('delegates activity requests and pushes change/open events', async () => {

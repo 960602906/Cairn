@@ -76,6 +76,7 @@ describe('openSqliteStorage', () => {
         '0039_session-list-heads',
         '0040_memory-vectors',
         '0041_session-messages',
+        '0042_session-auto-handle-inbox',
       ],
     })
     storage.close()
@@ -384,6 +385,7 @@ describe('openSqliteStorage', () => {
       '0039_session-list-heads',
       '0040_memory-vectors',
       '0041_session-messages',
+      '0042_session-auto-handle-inbox',
     ])
     expect(storage.projects.get('p1')?.enableProjectSkills).toBe(true)
     storage.close()

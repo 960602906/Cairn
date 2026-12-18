@@ -13,7 +13,7 @@ import {
  */
 describe('MainForRenderer 契约（renderer-main 拆分后）', () => {
   it('保留全部请求与事件', () => {
-    expect(Object.keys(MainForRenderer.requests)).toHaveLength(184)
+    expect(Object.keys(MainForRenderer.requests)).toHaveLength(185)
     expect(Object.keys(MainForRenderer.events)).toHaveLength(15)
 
     for (const name of [
@@ -46,6 +46,7 @@ describe('MainForRenderer 契约（renderer-main 拆分后）', () => {
       'session.message.send',
       'session.message.list',
       'session.message.read',
+      'session.setAutoHandleInbox',
       'activity.list',
       'changes.list',
       'changeset.apply',
