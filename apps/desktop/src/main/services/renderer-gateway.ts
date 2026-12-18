@@ -69,6 +69,7 @@ import type {
   GithubCommands,
   InspectCommands,
   MemoryCommands,
+  MessageCommands,
   PermissionCommands,
   ProviderCommands,
   QuestionCommands,
@@ -82,6 +83,7 @@ import {
   DEFAULT_FRAME_MS,
   registerAppHandlers,
   registerChangeSetHandlers,
+  registerMessageHandlers,
 } from './renderer-gateway-commands.js'
 export type {
   ActivityCommands,
@@ -93,6 +95,7 @@ export type {
   GithubCommands,
   InspectCommands,
   MemoryCommands,
+  MessageCommands,
   PermissionCommands,
   ProviderCommands,
   QuestionCommands,
@@ -157,6 +160,7 @@ export interface RendererGatewayOptions {
   readonly questions: QuestionCommands
   /** 记忆提议（M7-03）：确认或忽略 Agent 提议的记忆。 */
   readonly memories: MemoryCommands
+  readonly messages: MessageCommands
   /**
    * 技能（M3-07）：列表、安装、卸载与启用；选择来源（M3-08）。
    * `catalog` 供 `/技能名` 展开这一轮的正文，可由实现省略（省略时技能指令不生效）。
@@ -230,7 +234,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
   const { events, commands, projects, files, settings, credentials, providers } = options
   const { changes, checkpoints, approvals, questions, memories, permissions, skills, mcp } = options
   const { hub, mentions, attachments } = options
-  const { agents, teams, activity, changeSets } = options
+  const { agents, teams, activity, changeSets, messages } = options
   const { sandbox } = options
   const { update, schedule } = options
   const backgroundCommands = options.backgroundCommands
@@ -511,6 +515,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       endpoint.handle('session.setAgent', (params) => commands.setAgent(params))
       endpoint.handle('session.setTeam', (params) => commands.setTeam(params))
       endpoint.handle('agent.delegationTargets', (params) => commands.delegationTargets(params))
+      registerMessageHandlers(endpoint, messages)
       endpoint.handle('settings.get', () => settings.get())
       endpoint.handle('settings.update', (patch) => settings.update(patch))
       endpoint.handle('settings.shell', (params) => settings.shell(params))

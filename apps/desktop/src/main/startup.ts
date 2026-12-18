@@ -53,6 +53,7 @@ import { checkpointLocation } from './services/checkpoint-location.js'
 import { createLocalKeyStore } from './services/credential-store.js'
 import { createScheduleService, type ScheduleService } from './services/schedule-service.js'
 import { createSessionEventService } from './services/event-service.js'
+import { createSessionMessageService } from './services/session-message-service.js'
 import { createInspectService } from './services/inspect-service.js'
 import { createStartupMemory } from './startup-memory.js'
 import { createMemoryMaintenanceService } from './services/memory-maintenance-service.js'
@@ -176,6 +177,8 @@ const sandbox = createSandboxService({
 })
 void sandbox.capability().catch(reportError)
 const events = createSessionEventService({ storage, onListenerError: reportError })
+/** 跨会话消息（ADR-0067）：主进程校验同项目寻址并落库，事件经 `events` 推送。 */
+const sessionMessages = createSessionMessageService({ storage, events })
 const inspect = createInspectService({
   storage,
   events,
@@ -659,6 +662,7 @@ const gateway = createStartupGateway({
   mcp,
   mcpStatusListeners,
   memories: gatewayMemories,
+  messages: sessionMessages,
   permissions,
   projects,
   providerIcons,

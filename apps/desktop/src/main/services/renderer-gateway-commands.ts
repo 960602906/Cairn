@@ -4,6 +4,7 @@ export const DEFAULT_FRAME_MS = 33
 import type { z } from 'zod'
 import {
   RpcError,
+  EventTypes,
   type CommandOutputPush,
   type EventEnvelope,
   type MainForRenderer,
@@ -12,6 +13,7 @@ import {
   type UpdateStatus,
 } from '@cairn/protocol'
 import type { McpCommands } from './mcp-service.js'
+import type { SessionMessageService } from './session-message-service.js'
 import type { Handler, Requests } from './renderer-gateway-session-commands.js'
 
 /** 由改动服务实现的改动命令（M1-08b）。 */
@@ -97,6 +99,22 @@ export interface MemoryCommands {
 /** 运行检查器（M4-04）。 */
 export interface InspectCommands {
   readonly inspect: Handler<'run.inspect'>
+}
+
+/** 跨会话消息（ADR-0067）：发送、列出收件箱/发件箱与已读。 */
+export interface MessageCommands {
+  readonly send: SessionMessageService['send']
+  readonly list: SessionMessageService['list']
+  readonly markRead: SessionMessageService['markRead']
+}
+
+export function registerMessageHandlers(
+  endpoint: Pick<RpcEndpoint<typeof MainForRenderer, typeof RendererForMain>, 'handle'>,
+  messages: MessageCommands,
+): void {
+  endpoint.handle('session.message.send', (params) => messages.send(params))
+  endpoint.handle('session.message.list', (params) => messages.list(params))
+  endpoint.handle(EventTypes.SESSION_MESSAGE_READ, (params) => messages.markRead(params))
 }
 
 export interface GithubCommands {
