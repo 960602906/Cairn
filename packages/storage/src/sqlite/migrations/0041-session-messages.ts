@@ -9,7 +9,7 @@ export const sessionMessages: Migration = {
   name: 'session-messages',
   up(db) {
     db.exec(`
-      CREATE TABLE session_messages (
+      CREATE TABLE IF NOT EXISTS session_messages (
         message_id TEXT PRIMARY KEY,
         from_session_id TEXT NOT NULL,
         to_session_id TEXT NOT NULL,
@@ -24,9 +24,9 @@ export const sessionMessages: Migration = {
         FOREIGN KEY (to_session_id) REFERENCES sessions (session_id) ON DELETE CASCADE
       );
 
-      CREATE INDEX session_messages_inbox
+      CREATE INDEX IF NOT EXISTS session_messages_inbox
         ON session_messages (to_session_id, status, created_at, message_id);
-      CREATE INDEX session_messages_sent
+      CREATE INDEX IF NOT EXISTS session_messages_sent
         ON session_messages (from_session_id, created_at, message_id);
     `)
   },

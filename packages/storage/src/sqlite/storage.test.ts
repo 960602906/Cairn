@@ -383,6 +383,7 @@ describe('openSqliteStorage', () => {
       '0038_scheduled-task-worktree',
       '0039_session-list-heads',
       '0040_memory-vectors',
+      '0041_session-messages',
     ])
     expect(storage.projects.get('p1')?.enableProjectSkills).toBe(true)
     storage.close()
