@@ -37,8 +37,8 @@
 2. **只允许同项目寻址。** 发送前主进程校验 `fromSessionId` 与 `toSessionId` 属于同一 `projectId`、
    目标存在且未归档；不满足时报 `session_message.target_not_found`。跨项目发送不是第一版目标，
    避免上下文跨项目泄露。
-3. **模型与用户共用一条发送路径。** 宿主新增 `send_message` 工具（类别 `delegate`，默认 `ask`，
-   可按权限规则调整），经新端点 `host.messages.send` 交给主进程；渲染层新增
+3. **模型与用户共用一条发送路径。** 宿主新增 `send_message` 工具（类别 `write`：默认 `ask`，可
+   在权限规则里调整；只读模式拒绝、自动模式放行），经新端点 `host.messages.send` 交给主进程；渲染层新增
    `session.message.send` / `session.message.list` / `session.message.read` 命令，走同一个主进程
    消息服务。`send_message` 的目标候选由 `host.messages.targets` 给出（同项目未归档会话），
    与 `delegate` 工具的 `host.delegate.targets` 同一模式。

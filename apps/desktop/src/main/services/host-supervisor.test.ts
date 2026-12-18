@@ -968,6 +968,91 @@ describe('startHost', () => {
     )
   })
 
+  it('forwards cross-session message requests (ADR-0067)', async () => {
+    const host = fakeHost()
+    const message = {
+      messageId: 'msg-1',
+      fromSessionId: 's2',
+      toSessionId: 's1',
+      kind: 'request' as const,
+      title: '帮我修一下',
+      content: '请修复',
+      status: 'unread' as const,
+      createdAt: 7,
+    }
+    const listMessageTargets = vi.fn(() => [{ sessionId: 's2', title: '会话二' }])
+    const sendSessionMessage = vi.fn(() => ({ messageId: 'msg-2' }))
+    const loadUnreadMessages = vi.fn(() => ({ messages: [message], hasMore: true }))
+    const markMessagesRead = vi.fn()
+    const { supervisor } = setup(host, {
+      listMessageTargets,
+      sendSessionMessage,
+      loadUnreadMessages,
+      markMessagesRead,
+    })
+    await supervisor.startHost(init)
+
+    await expect(host.endpoint?.request('host.messages.targets', {})).resolves.toEqual({
+      targets: [{ sessionId: 's2', title: '会话二' }],
+    })
+    expect(listMessageTargets).toHaveBeenCalledWith('s1')
+
+    const params = {
+      toSessionId: 's2',
+      kind: 'request' as const,
+      title: '帮我修一下',
+      content: '请修复',
+      replyToMessageId: 'msg-1',
+    }
+    await expect(host.endpoint?.request('host.messages.send', params)).resolves.toEqual({
+      messageId: 'msg-2',
+    })
+    expect(sendSessionMessage).toHaveBeenCalledWith('s1', params)
+
+    await expect(host.endpoint?.request('host.messages.inbox', {})).resolves.toEqual({
+      messages: [message],
+      hasMore: true,
+    })
+    expect(loadUnreadMessages).toHaveBeenCalledWith('s1')
+
+    await expect(
+      host.endpoint?.request('host.messages.read', { messageIds: ['msg-1'] }),
+    ).resolves.toEqual({})
+    expect(markMessagesRead).toHaveBeenCalledWith('s1', ['msg-1'])
+  })
+
+  it('degrades gracefully without cross-session message handlers (ADR-0067)', async () => {
+    const host = fakeHost()
+    await setup(host).supervisor.startHost(init)
+    await expect(host.endpoint?.request('host.messages.targets', {})).resolves.toEqual({
+      targets: [],
+    })
+    await expect(
+      host.endpoint?.request('host.messages.read', { messageIds: ['msg-1'] }),
+    ).resolves.toEqual({})
+    await expect(
+      host.endpoint?.request('host.messages.send', {
+        toSessionId: 's2',
+        kind: 'note',
+        content: 'hi',
+      }),
+    ).rejects.toMatchObject({ code: 'run.unsupported' })
+
+    const broken = fakeHost()
+    const onError = vi.fn()
+    await setup(broken, {
+      onError,
+      loadUnreadMessages: () => {
+        throw new Error('inbox unavailable')
+      },
+    }).supervisor.startHost(init)
+    await expect(broken.endpoint?.request('host.messages.inbox', {})).resolves.toEqual({
+      messages: [],
+      hasMore: false,
+    })
+    expect(onError).toHaveBeenCalled()
+  })
+
   it('forwards host.schedule.create with full-access guard (ADR-0053)', async () => {
     const host = fakeHost()
     const scheduleChat = {

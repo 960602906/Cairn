@@ -6,6 +6,7 @@
 import {
   buildRunSnapshot,
   buildSystemPrompt,
+  formatInboxContext,
   type ModelCallSnapshot,
   type ToolRegistry,
 } from '@cairn/core'
@@ -106,6 +107,20 @@ export function createTurnPreparer(ctx: TurnPreparerContext) {
       // 测试里的主进程没有这个接口。其他错误只记日志，这一轮不带记忆。
       if (!(error instanceof RpcError) || error.code !== 'rpc.method_not_found') onError(error)
     }
+    // 跨会话消息（ADR-0067）：每轮读取未读消息注入上下文，进入轮次后立即标记已读。
+    let inbox: string | undefined
+    try {
+      const loaded = await endpoint.request('host.messages.inbox', {})
+      inbox = formatInboxContext(loaded.messages, loaded.hasMore)
+      if (loaded.messages.length > 0) {
+        await endpoint.request('host.messages.read', {
+          messageIds: loaded.messages.map((message) => message.messageId),
+        })
+      }
+    } catch (error) {
+      // 测试里的主进程没有这个接口。其他错误只记日志，这一轮不带跨会话消息。
+      if (!(error instanceof RpcError) || error.code !== 'rpc.method_not_found') onError(error)
+    }
     try {
       const loaded = await endpoint.request('host.skills', {})
       skillCatalog.splice(0, skillCatalog.length, ...loaded.skills)
@@ -136,6 +151,7 @@ export function createTurnPreparer(ctx: TurnPreparerContext) {
         environment: { ...promptBase.environment, date: localDate(now()) },
         ...(text ? { projectInstructions: text } : {}),
         ...(memory ? { memory } : {}),
+        ...(inbox ? { inbox } : {}),
         ...(skills.length > 0 ? { skills } : {}),
         ...(mode === 'plan'
           ? { plan: { kind: 'propose' as const } }

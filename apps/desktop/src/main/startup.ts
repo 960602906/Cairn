@@ -423,6 +423,7 @@ const { supervisor, warmHost, disposeHost } = createStartupSupervisor({
   scheduleChatRef,
   scheduleRef,
   getTeams: () => teams,
+  sessionMessages,
   settings,
   skills,
   storage,

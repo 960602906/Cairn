@@ -4,7 +4,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- 启动接线的依赖种类多，类型在 startup.ts 处已确定 */
 import { join } from 'node:path'
 import { app, MessageChannelMain, utilityProcess } from 'electron'
-import { applyPreset } from '@cairn/core'
+import { applyPreset, INBOX_CONTEXT_MAX_MESSAGES } from '@cairn/core'
 import {
   RpcError,
   ScheduleErrorCode,
@@ -53,6 +53,7 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
     scheduleChatRef,
     scheduleRef,
     getTeams,
+    sessionMessages,
     settings,
     storage,
     workspaces,
@@ -179,6 +180,39 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
     forgetMemory: (sessionId, params) => memories.forget({ sessionId, ...params }),
     correctMemory: (sessionId, params) => memories.correct({ sessionId, ...params }),
     recallMemory: (sessionId, params) => memories.recallHybrid({ sessionId, ...params }),
+    // 跨会话消息（ADR-0067）：只列出同项目、未归档的其他会话；发送与已读走消息服务。
+    listMessageTargets: (sessionId: string) => {
+      const session = storage.sessions.get(sessionId)
+      if (!session) return []
+      const sessions = storage.sessions.list({ projectId: session.projectId }) as readonly {
+        readonly sessionId: string
+        readonly title: string
+      }[]
+      return sessions
+        .filter((item) => item.sessionId !== sessionId)
+        .map((item) => ({ sessionId: item.sessionId, title: item.title }))
+    },
+    sendSessionMessage: (sessionId, params) => {
+      const { message } = sessionMessages.send({ fromSessionId: sessionId, ...params })
+      return { messageId: message.messageId }
+    },
+    loadUnreadMessages: (sessionId) => {
+      const batch = storage.messages.listInbox(sessionId, {
+        status: 'unread',
+        limit: INBOX_CONTEXT_MAX_MESSAGES + 1,
+      })
+      return {
+        messages: batch.slice(0, INBOX_CONTEXT_MAX_MESSAGES),
+        hasMore: batch.length > INBOX_CONTEXT_MAX_MESSAGES,
+      }
+    },
+    markMessagesRead: (sessionId, messageIds) => {
+      for (const messageId of messageIds) {
+        const record = storage.messages.get(messageId)
+        if (!record || record.toSessionId !== sessionId || record.status === 'read') continue
+        sessionMessages.markRead({ sessionId, messageId })
+      }
+    },
     summarize: (sessionId, transcript) => compaction.summarize(sessionId, transcript),
     sessionBrief: (sessionId) =>
       latestBrief(events.readTypes(sessionId, [EventTypes.SESSION_BRIEF_UPDATED]))?.content,

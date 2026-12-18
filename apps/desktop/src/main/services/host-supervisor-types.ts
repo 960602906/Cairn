@@ -24,6 +24,8 @@ import type {
   SandboxCapability,
   SandboxPolicy,
   SandboxUnavailableBehavior,
+  SessionMessage,
+  SessionMessageKind,
   ShellPreference,
   SkillCatalogEntry,
   McpToolExposure,
@@ -311,6 +313,36 @@ export interface HostSupervisorOptions {
     | Promise<{
         readonly entries: readonly { memoryId: string; scope: MemoryScope; content: string }[]
       }>
+  /**
+   * 跨会话消息（ADR-0067）：可发送消息的同项目会话（不含自己与已归档）。省略时宿主看到空列表。
+   */
+  readonly listMessageTargets?: (
+    sessionId: string,
+  ) => readonly { readonly sessionId: string; readonly title: string }[]
+  /**
+   * 跨会话消息（ADR-0067）：给同项目会话发一条消息；拒绝时抛出 `RpcError`（如跨项目、目标已归档），
+   * 宿主把原因交给模型。省略时宿主的 `send_message` 报 `run.unsupported`。
+   */
+  readonly sendSessionMessage?: (
+    sessionId: string,
+    params: {
+      readonly toSessionId: string
+      readonly kind: SessionMessageKind
+      readonly title?: string | undefined
+      readonly content: string
+      readonly replyToMessageId?: string | undefined
+    },
+  ) => { readonly messageId: string }
+  /**
+   * 跨会话消息（ADR-0067）：当前会话的未读消息（一批，最多 10 条）与是否还有更多。
+   * 省略或抛出时宿主这一轮不带跨会话消息。
+   */
+  readonly loadUnreadMessages?: (sessionId: string) => {
+    readonly messages: readonly SessionMessage[]
+    readonly hasMore: boolean
+  }
+  /** 跨会话消息（ADR-0067）：把消息标记为已读（进入轮次并注入上下文后）。 */
+  readonly markMessagesRead?: (sessionId: string, messageIds: readonly string[]) => void
   /**
    * 这一轮交给模型的技能（M3-07）。省略或抛出时宿主这一轮不带技能。
    * 只应返回已启用、且没有被同名技能盖住的。
