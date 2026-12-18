@@ -21,6 +21,7 @@ import { loadProjectAgentsMd } from './services/agents-md.js'
 import { latestBrief } from './services/brief.js'
 import { checkpointLocation } from './services/checkpoint-location.js'
 import { loadSessionMemory } from './services/session-memory.js'
+import { createMainWorkspaceFileReader } from './services/main-workspace-file.js'
 import { applySessionThinkingLevel } from './session-model-config.js'
 import { HOST_LOGS_DIR_ENV, hostEnvironment } from '../shared/host-trace.js'
 
@@ -213,6 +214,8 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
         sessionMessages.markRead({ sessionId, messageId })
       }
     },
+    // 冲突重做（ADR-0067 §6）：只读读取主工作区文件，路径经 createPathResolver(projectPath) 校验。
+    readMainFile: createMainWorkspaceFileReader({ storage }),
     summarize: (sessionId, transcript) => compaction.summarize(sessionId, transcript),
     sessionBrief: (sessionId) =>
       latestBrief(events.readTypes(sessionId, [EventTypes.SESSION_BRIEF_UPDATED]))?.content,

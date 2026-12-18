@@ -477,6 +477,18 @@ export const MainForHost = defineSide({
       result: z.object({}),
     },
     /**
+     * 只读读取主工作区文件（ADR-0067 §6，`read_main_file` 工具）：会话所属项目根目录下的文件，
+     * 路径经 `createPathResolver` 校验，不能逃出项目；返回文本内容（超长截断）。
+     */
+    'host.mainFile.read': {
+      params: z.object({ path: z.string().min(1).max(4096) }),
+      result: z.object({
+        content: z.string(),
+        size: z.number().int().nonnegative(),
+        truncated: z.boolean(),
+      }),
+    },
+    /**
      * 把更早的对话总结成一段（M3-03）。会话由连接确定。没有可用模型或总结失败时没有 `text`，
      * 宿主改为丢掉最早的工具输出。
      */

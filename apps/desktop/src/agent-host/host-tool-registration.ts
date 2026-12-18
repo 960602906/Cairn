@@ -21,6 +21,7 @@ import {
   type SkillCatalogEntry,
 } from '@cairn/protocol'
 import { createAgentTools, createLoadSkillTool, createStartCommandTool } from '@cairn/tools'
+import { registerMainFileTool } from './host-main-file-tools.js'
 import type { createTaskListProgress } from './task-list-progress.js'
 
 type HostEndpoint = RpcEndpoint<typeof HostForMain, typeof MainForHost>
@@ -78,6 +79,7 @@ export function registerRootTools(ctx: RootToolsContext): void {
       })),
     ),
   )
+  registerMainFileTool(registry, endpoint)
   // Agent 管理工具：只给交互式根运行。委派子运行与无人值守运行不暴露写入口。
   if (!interactive) return
   for (const tool of createAgentTools({

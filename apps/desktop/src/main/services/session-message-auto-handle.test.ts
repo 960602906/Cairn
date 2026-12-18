@@ -70,6 +70,23 @@ describe('autoHandlePrompt', () => {
       ['Message from another session (ghost, messageId: msg-1):', '', '请修复 src/a.ts'].join('\n'),
     )
   })
+
+  it('labels system messages without a sender session', () => {
+    expect(
+      autoHandlePrompt({
+        messageId: 'sys-1',
+        title: 'Merge conflict',
+        content: '请重新编辑',
+      }),
+    ).toBe(
+      [
+        'Message from the system merger (messageId: sys-1):',
+        'Title: Merge conflict',
+        '',
+        '请重新编辑',
+      ].join('\n'),
+    )
+  })
 })
 
 describe('createAutoHandleInbox', () => {
@@ -113,6 +130,24 @@ describe('createAutoHandleInbox', () => {
     const h = harness({ fromExists: false })
     h.handle(message())
     expect(h.promptUnattended).toHaveBeenCalledWith('s2', expect.stringContaining('(s1, messageId'))
+  })
+
+  it('handles system conflict reports without looking up a sender session', () => {
+    const h = harness()
+    h.handle({
+      messageId: 'sys-1',
+      toSessionId: 's2',
+      kind: 'request',
+      title: 'Merge conflict in 1 file: src/a.ts',
+      content: '请读取主工作区版本后重新编辑',
+      status: 'unread',
+      createdAt: 1,
+    })
+    expect(h.promptUnattended).toHaveBeenCalledWith(
+      's2',
+      expect.stringContaining('Message from the system merger (messageId: sys-1):'),
+    )
+    expect(h.promptUnattended.mock.calls[0]?.[1]).toContain('请读取主工作区版本后重新编辑')
   })
 
   it('does not run when marking read fails and reports errors', () => {

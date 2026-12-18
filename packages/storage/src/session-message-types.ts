@@ -7,7 +7,8 @@ import type { SessionMessageKind, SessionMessageStatus } from '@cairn/protocol'
 
 export interface SessionMessageRecord {
   readonly messageId: string
-  readonly fromSessionId: string
+  /** 发起方会话；系统合并器写入的消息（如冲突报告）没有发起方。 */
+  readonly fromSessionId?: string
   readonly toSessionId: string
   readonly replyToMessageId?: string
   readonly kind: SessionMessageKind
@@ -20,7 +21,8 @@ export interface SessionMessageRecord {
 
 export interface CreateSessionMessageInput {
   readonly messageId: string
-  readonly fromSessionId: string
+  /** 省略表示系统来源（ADR-0067 冲突报告）；给出时必须存在。 */
+  readonly fromSessionId?: string
   readonly toSessionId: string
   readonly replyToMessageId?: string
   readonly kind: SessionMessageKind

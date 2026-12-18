@@ -41,6 +41,7 @@ import { sessionListHeads } from './0039-session-list-heads.js'
 import { memoryVectors } from './0040-memory-vectors.js'
 import { sessionMessages } from './0041-session-messages.js'
 import { sessionAutoHandleInbox } from './0042-session-auto-handle-inbox.js'
+import { sessionMessageSystemSender } from './0043-session-message-system-sender.js'
 
 /** 应用的全部迁移，按编号排列。新增迁移时追加到末尾。 */
 export const MIGRATIONS: readonly Migration[] = [
@@ -86,4 +87,5 @@ export const MIGRATIONS: readonly Migration[] = [
   memoryVectors,
   sessionMessages,
   sessionAutoHandleInbox,
+  sessionMessageSystemSender,
 ]

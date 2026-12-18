@@ -62,7 +62,7 @@ export function createMessagesStore({
     Math.min(MAX_MESSAGES_PER_QUERY, Math.max(0, limit ?? 100))
 
   const create = db.transaction((input: CreateSessionMessageInput): SessionMessageRecord => {
-    if (!sessionExists(input.fromSessionId)) {
+    if (input.fromSessionId !== undefined && !sessionExists(input.fromSessionId)) {
       throw new StorageError(StorageErrorCode.NotFound, { fromSessionId: input.fromSessionId })
     }
     if (!sessionExists(input.toSessionId)) {
@@ -73,7 +73,7 @@ export function createMessagesStore({
     }
     q.insertMessage.run({
       messageId: input.messageId,
-      fromSessionId: input.fromSessionId,
+      fromSessionId: input.fromSessionId ?? null,
       toSessionId: input.toSessionId,
       replyToMessageId: input.replyToMessageId ?? null,
       kind: input.kind,

@@ -1053,6 +1053,23 @@ describe('startHost', () => {
     expect(onError).toHaveBeenCalled()
   })
 
+  it('forwards host.mainFile.read (ADR-0067 §6)', async () => {
+    const host = fakeHost()
+    const readMainFile = vi.fn(async () => ({ content: 'hello', size: 5, truncated: false }))
+    const { supervisor } = setup(host, { readMainFile })
+    await supervisor.startHost(init)
+    await expect(
+      host.endpoint?.request('host.mainFile.read', { path: 'src/a.ts' }),
+    ).resolves.toEqual({ content: 'hello', size: 5, truncated: false })
+    expect(readMainFile).toHaveBeenCalledWith('s1', 'src/a.ts')
+
+    const unsupported = fakeHost()
+    await setup(unsupported).supervisor.startHost(init)
+    await expect(
+      unsupported.endpoint?.request('host.mainFile.read', { path: 'src/a.ts' }),
+    ).rejects.toMatchObject({ code: 'run.unsupported' })
+  })
+
   it('forwards host.schedule.create with full-access guard (ADR-0053)', async () => {
     const host = fakeHost()
     const scheduleChat = {

@@ -278,7 +278,8 @@ export interface ChangeSetFileRow {
 
 export interface SessionMessageRow {
   message_id: string
-  from_session_id: string
+  /** 系统合并器写入的消息为空。 */
+  from_session_id: string | null
   to_session_id: string
   reply_to_message_id: string | null
   kind: SessionMessageKind
@@ -320,7 +321,7 @@ export const toChangeSetFile = (row: ChangeSetFileRow): ChangeSetFileRecord => (
 
 export const toSessionMessage = (row: SessionMessageRow): SessionMessageRecord => ({
   messageId: row.message_id,
-  fromSessionId: row.from_session_id,
+  ...(row.from_session_id === null ? {} : { fromSessionId: row.from_session_id }),
   toSessionId: row.to_session_id,
   ...(row.reply_to_message_id === null ? {} : { replyToMessageId: row.reply_to_message_id }),
   kind: row.kind,

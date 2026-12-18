@@ -104,8 +104,11 @@ export function MessagesPanel({
     [projectPath, sessionId, sessions],
   )
   const titleOf = useCallback(
-    (id: string) => sessions.find((session) => session.sessionId === id)?.title.trim() || id,
-    [sessions],
+    (id: string | undefined) =>
+      id === undefined
+        ? t('messages.systemSender')
+        : sessions.find((session) => session.sessionId === id)?.title.trim() || id,
+    [sessions, t],
   )
   const unread = pair?.inbox.filter((message) => message.status === 'unread').length ?? 0
   const items = pair === undefined ? undefined : tab === 'inbox' ? pair.inbox : pair.sent
@@ -122,6 +125,7 @@ export function MessagesPanel({
   }
 
   const startReply = (message: SessionMessage) => {
+    if (message.fromSessionId === undefined) return
     setReplyTo(message)
     setTargetId(message.fromSessionId)
     setComposeOpen(true)
@@ -391,7 +395,7 @@ export function MessagesPanel({
                       {t('messages.markRead')}
                     </Button>
                   )}
-                  {tab === 'inbox' && (
+                  {tab === 'inbox' && message.fromSessionId !== undefined && (
                     <Button size="sm" variant="ghost" onClick={() => startReply(message)}>
                       <Reply aria-hidden />
                       {t('messages.reply')}

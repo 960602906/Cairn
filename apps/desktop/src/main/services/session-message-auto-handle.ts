@@ -19,12 +19,18 @@ export interface AutoHandleInboxDeps {
 
 /** 自动发起无人值守轮时给模型的输入：带上来信会话与消息 id，方便回复与溯源。 */
 export function autoHandlePrompt(
-  message: Pick<SessionMessageRecord, 'messageId' | 'fromSessionId' | 'title' | 'content'>,
+  message: Pick<SessionMessageRecord, 'messageId' | 'title' | 'content'> & {
+    readonly fromSessionId?: string
+  },
   fromTitle?: string,
 ): string {
   const sender = fromTitle?.trim() || message.fromSessionId
+  const origin =
+    sender === undefined
+      ? `the system merger (messageId: ${message.messageId})`
+      : `another session (${sender}, messageId: ${message.messageId})`
   return [
-    `Message from another session (${sender}, messageId: ${message.messageId}):`,
+    `Message from ${origin}:`,
     ...(message.title?.trim() ? [`Title: ${message.title.trim()}`] : []),
     '',
     message.content,
@@ -47,7 +53,10 @@ export function createAutoHandleInbox(
       return
     }
     try {
-      const from = deps.storage.sessions.get(message.fromSessionId)
+      const from =
+        message.fromSessionId === undefined
+          ? undefined
+          : deps.storage.sessions.get(message.fromSessionId)
       deps.promptUnattended(message.toSessionId, autoHandlePrompt(message, from?.title))
     } catch (error) {
       deps.onError?.(error)

@@ -224,11 +224,11 @@ const worktreeWiring = createSessionWorktreeWiring({
   onError: reportError,
 })
 const workspaces = worktreeWiring.workspaces
-/** 改动集（M4-09）：隔离工作区里的改动与主工作区合并，合并前先建检查点。 */
 const changeSets = createChangeSetService({
   storage,
   blobs,
   events,
+  messages: sessionMessages.service,
   workspaces,
   checkpoints: { create: worktreeWiring.createCheckpoint },
   git: createGitRunner({

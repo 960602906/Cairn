@@ -344,6 +344,14 @@ export interface HostSupervisorOptions {
   /** 跨会话消息（ADR-0067）：把消息标记为已读（进入轮次并注入上下文后）。 */
   readonly markMessagesRead?: (sessionId: string, messageIds: readonly string[]) => void
   /**
+   * 只读读取主工作区文件（ADR-0067 §6，`read_main_file` 工具）：路径相对会话所属项目根目录。
+   * 省略时宿主的 `host.mainFile.read` 报 `run.unsupported`。
+   */
+  readonly readMainFile?: (
+    sessionId: string,
+    path: string,
+  ) => Promise<{ readonly content: string; readonly size: number; readonly truncated: boolean }>
+  /**
    * 这一轮交给模型的技能（M3-07）。省略或抛出时宿主这一轮不带技能。
    * 只应返回已启用、且没有被同名技能盖住的。
    */
