@@ -649,4 +649,115 @@ describe('useStickToBottom', () => {
     render(<Missing />)
     expect(() => act(() => scrollToBottom!())).not.toThrow()
   })
+
+  it('keeps showScrollToBottom hidden on small upward scrolls and hides symmetrically', () => {
+    const callbacks: (() => void)[] = []
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(cb: () => void) {
+          callbacks.push(cb)
+        }
+        observe() {}
+        disconnect() {}
+      },
+    )
+    let state:
+      | {
+          isPinned: boolean
+          showScrollToBottom: boolean
+          scrollToBottom: (smooth?: boolean) => void
+        }
+      | undefined
+    const Capture = () => {
+      const scroller = useRef<HTMLDivElement>(null)
+      const content = useRef<HTMLDivElement>(null)
+      state = useStickToBottom(scroller, content, 'jump-threshold')
+      return (
+        <div data-testid="scroller" ref={scroller}>
+          <div ref={content} />
+        </div>
+      )
+    }
+    const { getByTestId } = render(<Capture />)
+    const el = getByTestId('scroller')
+    const size = { scrollHeight: 2000, clientHeight: 800 }
+    layout(el, size)
+    el.scrollTop = 1200
+
+    // 轻微向上滚轮立即解除贴底，但不应弹出回到底部按钮
+    const wheelUp = new Event('wheel') as Event & { deltaY: number }
+    Object.defineProperty(wheelUp, 'deltaY', { value: -20 })
+    act(() => {
+      el.dispatchEvent(wheelUp)
+    })
+    expect(state!.isPinned).toBe(false)
+    expect(state!.showScrollToBottom).toBe(false)
+
+    // 滚到距底部 100px（> 48px 但 <= 240px）：仍不显示按钮
+    el.scrollTop = 1100
+    act(() => {
+      el.dispatchEvent(new Event('scroll'))
+    })
+    expect(state!.isPinned).toBe(false)
+    expect(state!.showScrollToBottom).toBe(false)
+
+    // 滚到距底部 250px（> 240px）：显示按钮
+    el.scrollTop = 950
+    act(() => {
+      el.dispatchEvent(new Event('scroll'))
+    })
+    expect(state!.showScrollToBottom).toBe(true)
+
+    // 对称隐藏：回到距底部 200px（<= 240px）时立即隐藏，即使尚未重新贴底
+    el.scrollTop = 1000
+    act(() => {
+      el.dispatchEvent(new Event('scroll'))
+    })
+    expect(state!.isPinned).toBe(false)
+    expect(state!.showScrollToBottom).toBe(false)
+
+    // 在缓冲区（距底部 200px）内收到新内容把底部推远超过 240px 时，自动显示按钮
+    size.scrollHeight = 2100
+    act(() => callbacks.at(-1)!())
+    expect(state!.showScrollToBottom).toBe(true)
+
+    // 点击回到底部立即隐藏按钮
+    act(() => {
+      state!.scrollToBottom(false)
+    })
+    expect(state!.showScrollToBottom).toBe(false)
+    expect(state!.isPinned).toBe(true)
+  })
+
+  it('caps jump threshold at half of clientHeight for short viewports', () => {
+    vi.stubGlobal('ResizeObserver', undefined)
+    let showJump = false
+    const Capture = () => {
+      const scroller = useRef<HTMLDivElement>(null)
+      const content = useRef<HTMLDivElement>(null)
+      showJump = useStickToBottom(scroller, content, 'short-viewport').showScrollToBottom
+      return (
+        <div data-testid="scroller" ref={scroller}>
+          <div ref={content} />
+        </div>
+      )
+    }
+    const { getByTestId } = render(<Capture />)
+    const el = getByTestId('scroller')
+    layout(el, { scrollHeight: 1000, clientHeight: 300 })
+
+    // 阈值 = min(240, 300 * 0.5) = 150
+    el.scrollTop = 560 // 距底部 140px
+    act(() => {
+      el.dispatchEvent(new Event('scroll'))
+    })
+    expect(showJump).toBe(false)
+
+    el.scrollTop = 540 // 距底部 160px
+    act(() => {
+      el.dispatchEvent(new Event('scroll'))
+    })
+    expect(showJump).toBe(true)
+  })
 })

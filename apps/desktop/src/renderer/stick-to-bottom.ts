@@ -7,6 +7,15 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 /** 离底部不超过这个距离（px）算“停在底部”。 */
 const THRESHOLD = 48
 
+/** 距底部超过这个距离（px，或矮窗口下可视高度的一半）才显示“回到底部”按钮，避免轻触上滑就弹出遮挡内容。 */
+const JUMP_THRESHOLD = 240
+
+function isBeyondJumpThreshold(el: HTMLElement, top = el.scrollTop): boolean {
+  if (el.clientHeight <= 0) return false
+  const threshold = Math.min(JUMP_THRESHOLD, el.clientHeight * 0.5)
+  return el.scrollHeight - top - el.clientHeight > threshold
+}
+
 /** 每个会话/子运行离开时的滚动位置；ChatPanel 会按 activeSessionId 重新挂载，用模块级缓存跨挂载恢复。 */
 const scrollPositions = new Map<string, number>()
 
@@ -58,6 +67,7 @@ export function wheelConsumedByNestedScroller(
 
 export interface StickToBottomResult {
   readonly isPinned: boolean
+  readonly showScrollToBottom: boolean
   readonly scrollToBottom: (smooth?: boolean) => void
 }
 
@@ -70,10 +80,15 @@ export function useStickToBottom(
   const markAdjustingRef = useRef<() => void>(() => undefined)
   const followBottomRef = useRef<(() => void) | null>(null)
   const [isPinned, setIsPinned] = useState(true)
+  const [showScrollToBottom, setShowScrollToBottom] = useState(false)
 
   const updatePinned = useCallback((next: boolean) => {
     pinned.current = next
     setIsPinned(next)
+  }, [])
+
+  const updateJumpVisible = useCallback((next: boolean) => {
+    setShowScrollToBottom((current) => (current === next ? current : next))
   }, [])
 
   const scrollToBottom = useCallback(
@@ -81,6 +96,7 @@ export function useStickToBottom(
       const el = scroller.current
       if (!el) return
       updatePinned(true)
+      updateJumpVisible(false)
       // 新消息可能紧跟着提交；把这一次滚动同样视为布局调整，避免内容变高后的滚动事件
       // 把刚恢复的贴底又解除掉。
       markAdjustingRef.current()
@@ -92,7 +108,7 @@ export function useStickToBottom(
         el.scrollTop = el.scrollHeight
       }
     },
-    [scroller, updatePinned],
+    [scroller, updateJumpVisible, updatePinned],
   )
 
   useEffect(() => {
@@ -114,13 +130,16 @@ export function useStickToBottom(
       lastTop = el.scrollTop
       const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= THRESHOLD
       updatePinned(atBottom)
+      updateJumpVisible(isBeyondJumpThreshold(el, el.scrollTop))
       return true
     }
     if (savedTop === undefined) {
       updatePinned(true)
+      updateJumpVisible(false)
       toBottom()
     } else {
       updatePinned(false)
+      updateJumpVisible(false)
       applyRestore(savedTop)
     }
 
@@ -181,6 +200,7 @@ export function useStickToBottom(
       if (pinned.current !== atBottom) {
         updatePinned(atBottom)
       }
+      updateJumpVisible(isBeyondJumpThreshold(el, top))
     }
 
     const onWheel = (event: WheelEvent) => {
@@ -225,9 +245,13 @@ export function useStickToBottom(
         // 流式输出每帧只涨几个像素，仍然即时贴底。
         if (following || growth >= SMOOTH_GROWTH) followBottom()
         else toBottom()
+        updateJumpVisible(false)
       } else if (el.scrollHeight - el.clientHeight <= THRESHOLD) {
         // 内容缩到不足一屏（例如切换/删除消息）时已经没有可滚的余地，重新贴底。
         updatePinned(true)
+        updateJumpVisible(false)
+      } else {
+        updateJumpVisible(isBeyondJumpThreshold(el))
       }
     })
     observer.observe(inner)
@@ -237,7 +261,7 @@ export function useStickToBottom(
       cleanup()
       observer.disconnect()
     }
-  }, [scroller, content, key, updatePinned])
+  }, [scroller, content, key, updateJumpVisible, updatePinned])
 
-  return { isPinned, scrollToBottom }
+  return { isPinned, showScrollToBottom, scrollToBottom }
 }

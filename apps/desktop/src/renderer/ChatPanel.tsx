@@ -148,7 +148,11 @@ export function ChatPanel({
   const [composerPad, setComposerPad] = useState(BASE_COMPOSER_PAD)
   const hasFloatingOverlays =
     pendingQuestions > 0 || pendingMemories > 0 || pendingPlan !== undefined
-  const { isPinned, scrollToBottom } = useStickToBottom(scroller, content, sessionId ?? '')
+  const { showScrollToBottom, scrollToBottom } = useStickToBottom(
+    scroller,
+    content,
+    sessionId ?? '',
+  )
   const run = view ? rootRun(view) : undefined
 
   useEffect(() => {
@@ -233,7 +237,7 @@ export function ChatPanel({
   /** 「回到底部」只给绝对定位的提问/计划/记忆浮层让位；目标条在输入区流布局里，不挡。 */
   const overlayFloating = pendingQuestions > 0 || pendingPlan !== undefined || pendingMemories > 0
   /** 未贴底且没有提问浮层时显示；水平居中叠在输入框正上方。 */
-  const showJump = !isPinned && !overlayFloating
+  const showJump = showScrollToBottom && !overlayFloating
   const turnId = run?.turn?.turnId
   const turnChanges =
     turnId === undefined || changes === undefined ? undefined : totals(turnEntries(changes, turnId))
