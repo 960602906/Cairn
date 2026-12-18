@@ -72,6 +72,7 @@ export interface GitGraphPanelExtraProps {
 }
 
 export function GitGraphPanel({
+  sessionId,
   view,
   active,
   panelWidth = 420,
@@ -133,6 +134,7 @@ export function GitGraphPanel({
       try {
         const res = await api.request('project.gitLog', {
           projectId,
+          ...(sessionId === undefined ? {} : { sessionId }),
           ...(branchFilter !== '' ? { branch: branchFilter } : {}),
           ...(searchQuery !== '' ? { search: searchQuery } : {}),
           skip: appendSkip,
@@ -151,7 +153,7 @@ export function GitGraphPanel({
         }
       }
     },
-    [branchFilter, formatError, projectId, searchQuery],
+    [branchFilter, formatError, projectId, searchQuery, sessionId],
   )
 
   useEffect(() => {
@@ -163,7 +165,7 @@ export function GitGraphPanel({
     setSelectedSha(undefined)
     setDetail(undefined)
     setExpandedFiles({})
-  }, [projectId])
+  }, [projectId, sessionId])
 
   const openCommitDetail = useCallback(
     async (sha: string) => {
@@ -179,6 +181,7 @@ export function GitGraphPanel({
       try {
         const res = await api.request('project.gitCommitDetail', {
           projectId,
+          ...(sessionId === undefined ? {} : { sessionId }),
           sha,
         })
         if (seq !== detailSeq.current) return
@@ -189,7 +192,7 @@ export function GitGraphPanel({
         if (seq === detailSeq.current) setDetailLoading(false)
       }
     },
-    [formatError, projectId],
+    [formatError, projectId, sessionId],
   )
 
   const toggleFileDiff = async (file: GitChangedFile) => {
@@ -212,6 +215,7 @@ export function GitGraphPanel({
     try {
       const diff = await api.request('project.gitFileDiff', {
         projectId,
+        ...(sessionId === undefined ? {} : { sessionId }),
         sha: selectedSha,
         path: file.path,
         ...(file.oldPath ? { oldPath: file.oldPath } : {}),
@@ -450,7 +454,7 @@ export function GitGraphPanel({
           size="icon-sm"
           onClick={() => {
             void loadLog(0)
-            void refreshGitWorkingStatus(projectId)
+            void refreshGitWorkingStatus(projectId, sessionId)
           }}
         >
           <RefreshCw />

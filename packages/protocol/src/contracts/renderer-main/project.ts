@@ -155,6 +155,8 @@ export const projectRequests = {
   'project.gitLog': {
     params: z.object({
       projectId: Id,
+      /** 会话 id；worktree 会话传入后读取该会话工作区，而不是项目主目录。 */
+      sessionId: Id.optional(),
       branch: z.string().max(255).optional(),
       search: z.string().max(255).optional(),
       skip: z.number().int().nonnegative().optional(),
@@ -166,6 +168,8 @@ export const projectRequests = {
   'project.gitWorkingStatus': {
     params: z.object({
       projectId: Id,
+      /** 会话 id；worktree 会话传入后读取该会话工作区，而不是项目主目录。 */
+      sessionId: Id.optional(),
     }),
     result: GitWorkingStatusResult,
   },
@@ -173,6 +177,8 @@ export const projectRequests = {
   'project.gitCommitDetail': {
     params: z.object({
       projectId: Id,
+      /** 会话 id；worktree 会话传入后读取该会话工作区，而不是项目主目录。 */
+      sessionId: Id.optional(),
       sha: z.string().min(1).max(64),
     }),
     result: GitCommitDetail,
@@ -181,6 +187,8 @@ export const projectRequests = {
   'project.gitFileDiff': {
     params: z.object({
       projectId: Id,
+      /** 会话 id；worktree 会话传入后读取该会话工作区，而不是项目主目录。 */
+      sessionId: Id.optional(),
       sha: z.string().min(1).max(64),
       path: z.string().min(1).max(4096),
       oldPath: z.string().min(1).max(4096).optional(),

@@ -335,7 +335,7 @@ describe('GitGraphPanel', () => {
     await waitFor(() => {
       expect(request).toHaveBeenCalledWith(
         'project.gitFileDiff',
-        { projectId: 'p1', sha: 'a'.repeat(40), path: 'src/theme.ts' },
+        { projectId: 'p1', sessionId: 's1', sha: 'a'.repeat(40), path: 'src/theme.ts' },
         undefined,
       )
     })

@@ -12,9 +12,11 @@ import { FILE_DRAG_TYPE } from './file-drag.js'
 import { createSessionStore } from './session-store.js'
 import { COMPOSER_INSERT_EVENT } from './layout/shortcuts.js'
 import { SessionStoreProvider } from './store-context.js'
+import { clearScrollPositionMemory } from './stick-to-bottom.js'
 import { TooltipProvider } from './ui/index.js'
 afterEach(() => {
   cleanup()
+  clearScrollPositionMemory()
   vi.unstubAllGlobals()
   delete (window as { cairn?: unknown }).cairn
 })
@@ -2494,9 +2496,12 @@ describe('tool calls and undo turn', () => {
     expect(screen.getAllByRole('separator').filter((s) => s.tabIndex !== 0)).toEqual([])
     const rail = screen.getByRole('navigation', { name: '对话导航' })
     const first = within(rail).getByRole('button', { name: '跳到第 1 轮：跑测试' })
-    const scrolled = vi.fn()
+    // 跳转必须只滚对话列自身，不触发 scrollIntoView 把可滚动祖先一起带上去。
     const target = document.querySelector<HTMLElement>('[data-turn="t1"]')!
-    target.scrollIntoView = scrolled
+    const scroller = target.closest<HTMLElement>('.overflow-y-auto')
+    expect(scroller).toBeTruthy()
+    const scrolled = vi.fn()
+    scroller!.scrollTo = scrolled
     // 消息列之外（例如委派面板）也可能有同名的 [data-turn]，跳转必须限定在当前滚动容器内
     const decoy = document.createElement('div')
     decoy.dataset['turn'] = 't1'

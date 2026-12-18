@@ -75,6 +75,7 @@ import {
   groupItemsByTurn,
   logStreamMode,
   mergeIndexes,
+  scrollTurnInStream,
   shouldVirtualizeItems,
   shouldVirtualizeMessages,
   splitItems,
@@ -384,28 +385,8 @@ export function MessageStream({
   const navigation = useRef({ units, indexByTurn, virtualized, virtualizer, scroller })
   navigation.current = { units, indexByTurn, virtualized, virtualizer, scroller }
   const turnScroll = useMemo<TurnScrollHandle>(() => {
-    const scrollToTurn = (turnId: string, behavior: ScrollBehavior = 'smooth') => {
-      const state = navigation.current
-      const container = state.scroller?.current
-      // 虚拟滚动时同一轮拆成多个单元：只有该轮第一个单元才是落点。
-      const target = state.virtualized
-        ? findTurnStartElement(container, turnId)
-        : findTurnElement(container, turnId)
-      if (target !== undefined) {
-        target.scrollIntoView?.({ behavior, block: 'start' })
-        return
-      }
-      if (!state.virtualized) return
-      const index = state.indexByTurn.get(turnId)
-      if (index === undefined) return
-      // 未渲染单元只有估算高度：先跳到估算位置，等目标渲染后再按真实位置校正。
-      state.virtualizer.scrollToIndex(index, { align: 'start', behavior: 'auto' })
-      const correct = () => {
-        const element = findTurnStartElement(state.scroller?.current, turnId)
-        element?.scrollIntoView?.({ behavior: 'auto', block: 'start' })
-      }
-      requestAnimationFrame(() => requestAnimationFrame(correct))
-    }
+    const scrollToTurn = (turnId: string, behavior: ScrollBehavior = 'smooth') =>
+      scrollTurnInStream(navigation.current, turnId, behavior)
     return {
       scrollToTurn,
       revealTurn(turnId) {

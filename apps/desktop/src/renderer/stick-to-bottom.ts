@@ -7,6 +7,22 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 /** 离底部不超过这个距离（px）算“停在底部”。 */
 const THRESHOLD = 48
 
+/** 每个会话/子运行离开时的滚动位置；ChatPanel 会按 activeSessionId 重新挂载，用模块级缓存跨挂载恢复。 */
+const scrollPositions = new Map<string, number>()
+
+export function rememberScrollPosition(key: string, top: number): void {
+  if (top <= 0) scrollPositions.delete(key)
+  else scrollPositions.set(key, top)
+}
+
+export function recallScrollPosition(key: string): number | undefined {
+  return scrollPositions.get(key)
+}
+
+export function clearScrollPositionMemory(): void {
+  scrollPositions.clear()
+}
+
 /** 一帧内长高超过这个像素就缓动过去（大约两行）：更小的增长是流式输出，直接贴底。 */
 const SMOOTH_GROWTH = 40
 
@@ -83,13 +99,30 @@ export function useStickToBottom(
     const el = scroller.current
     const inner = content.current
     if (!el || !inner) return
-    updatePinned(true)
     let lastTop = el.scrollTop
     const toBottom = () => {
       el.scrollTop = el.scrollHeight
       lastTop = el.scrollTop
     }
-    toBottom()
+    const savedTop = recallScrollPosition(key)
+    let pendingTop = savedTop
+    const applyRestore = (top: number): boolean => {
+      const maxScroll = el.scrollHeight - el.clientHeight
+      if (maxScroll < top) return false
+      el.scrollTop = Math.min(top, maxScroll)
+      pendingTop = undefined
+      lastTop = el.scrollTop
+      const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= THRESHOLD
+      updatePinned(atBottom)
+      return true
+    }
+    if (savedTop === undefined) {
+      updatePinned(true)
+      toBottom()
+    } else {
+      updatePinned(false)
+      applyRestore(savedTop)
+    }
 
     // 整块内容（失败提示、审批卡片）一次出现时内容会连着长几次，直接跳到底会让人眼前一花：
     // 用自适应缓动逐帧追到底部。滚动仍由我们自己驱动，不受浏览器平滑滚动被重排打断的影响。
@@ -165,6 +198,7 @@ export function useStickToBottom(
 
     const cleanup = () => {
       stopFollowing()
+      rememberScrollPosition(key, el.scrollTop)
       followBottomRef.current = null
       markAdjustingRef.current = () => undefined
       if (adjustingFrame !== 0) cancelAnimationFrame(adjustingFrame)
@@ -175,6 +209,14 @@ export function useStickToBottom(
     if (typeof ResizeObserver === 'undefined') return cleanup
 
     const observer = new ResizeObserver(() => {
+      if (pendingTop !== undefined) {
+        const restored = applyRestore(pendingTop)
+        if (!restored) {
+          lastHeight = el.scrollHeight
+          markAdjusting()
+          return
+        }
+      }
       const growth = el.scrollHeight - lastHeight
       lastHeight = el.scrollHeight
       markAdjusting()

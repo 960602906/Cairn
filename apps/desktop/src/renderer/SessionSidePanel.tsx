@@ -135,6 +135,7 @@ export function SessionSidePanel({
   const { status: gitWorkingStatus } = useGitWorkingStatus(projectId, {
     enabled: open && projectId !== undefined,
     refreshKey: `${status}:${view?.messages.length ?? 0}`,
+    sessionId,
   })
   const gitWorkingCount = gitWorkingStatus?.isRepo ? gitWorkingStatus.files.length : 0
   const addablePanels = SESSION_PANEL_DEFINITIONS.filter((item) => item.addable)

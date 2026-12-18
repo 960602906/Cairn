@@ -148,6 +148,7 @@ describe('translateError', () => {
       'artifact.failed',
       'git_log.unavailable',
       'git_log.project_not_found',
+      'git_log.session_not_found',
       'git_log.invalid_revision',
       'git_log.invalid_path',
       'git_log.failed',

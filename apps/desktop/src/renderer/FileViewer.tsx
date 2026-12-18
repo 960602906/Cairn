@@ -127,11 +127,13 @@ function usePreviewContent({
 
 function useWorkingTreeDiffContent({
   projectId,
+  sessionId,
   file,
   enabled,
   version,
 }: {
   readonly projectId: string | undefined
+  readonly sessionId: string | undefined
   readonly file: GitWorkingFile | undefined
   readonly enabled: boolean
   readonly version: number
@@ -139,7 +141,7 @@ function useWorkingTreeDiffContent({
   const [loaded, setLoaded] = useState<{ readonly key: string; readonly content: DiffContent }>()
   const targetPath = file?.path
   const oldPath = file?.oldPath
-  const key = `${projectId ?? ''}:${targetPath ?? ''}:${oldPath ?? ''}:${version}`
+  const key = `${projectId ?? ''}:${sessionId ?? ''}:${targetPath ?? ''}:${oldPath ?? ''}:${version}`
 
   useEffect(() => {
     if (!enabled || !projectId || !targetPath) return
@@ -152,6 +154,7 @@ function useWorkingTreeDiffContent({
     void api
       .request('project.gitFileDiff', {
         projectId,
+        ...(sessionId === undefined ? {} : { sessionId }),
         sha: GIT_WORKING_TREE_REF,
         path: targetPath,
         ...(oldPath !== undefined ? { oldPath } : {}),
@@ -172,7 +175,7 @@ function useWorkingTreeDiffContent({
     return () => {
       alive = false
     }
-  }, [enabled, key, oldPath, projectId, targetPath])
+  }, [enabled, key, oldPath, projectId, sessionId, targetPath])
 
   return loaded?.key === key ? loaded.content : { state: 'loading' }
 }
@@ -227,6 +230,7 @@ export function FileViewer({
   })
   const workingDiffContent = useWorkingTreeDiffContent({
     projectId: source.status === 'workingTree' ? source.projectId : undefined,
+    sessionId: source.status === 'workingTree' ? sessionId : undefined,
     file: source.status === 'workingTree' ? source.file : undefined,
     enabled: effective === 'changes' && source.status === 'workingTree',
     version,
@@ -259,7 +263,7 @@ export function FileViewer({
   }
   const reloadFile = () => {
     setVersion((n) => n + 1)
-    if (source.status === 'workingTree') void refreshGitWorkingStatus(source.projectId)
+    if (source.status === 'workingTree') void refreshGitWorkingStatus(source.projectId, sessionId)
   }
   const changeSet = source.status === 'changeSet' ? source.changeSet : undefined
 

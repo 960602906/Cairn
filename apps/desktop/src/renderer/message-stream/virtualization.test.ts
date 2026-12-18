@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { MessageView } from '@cairn/core'
 import type { RenderItem } from './model.js'
 import {
@@ -8,6 +8,7 @@ import {
   findTurnStartElement,
   groupItemsByTurn,
   mergeIndexes,
+  scrollTurnInStream,
   shouldVirtualizeItems,
   shouldVirtualizeMessages,
   splitItems,
@@ -16,6 +17,10 @@ import {
   unitHasCollapsedActivity,
   VIRTUALIZE_MIN_MESSAGES,
 } from './virtualization.js'
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
 
 const item = (id: string, turnId: string | undefined): RenderItem => ({
   kind: 'message',
@@ -134,5 +139,108 @@ describe('消息流虚拟化分组', () => {
     const [withActivity, plain] = splitItems([activity('a1', 't1'), item('u1', 't1')])
     expect(unitHasCollapsedActivity(withActivity!)).toBe(true)
     expect(unitHasCollapsedActivity(plain!)).toBe(false)
+  })
+
+  it('scrollTurnInStream 只滚动已渲染轮次所在的容器', () => {
+    const container = document.createElement('div')
+    container.innerHTML = '<div data-stream-turn="t1">one</div>'
+    const scrollTo = vi.fn()
+    container.scrollTo = scrollTo as unknown as typeof container.scrollTo
+    const scrollToIndex = vi.fn()
+    scrollTurnInStream(
+      {
+        scroller: { current: container },
+        indexByTurn: new Map([['t1', 0]]),
+        virtualized: false,
+        virtualizer: { scrollToIndex },
+      },
+      't1',
+      'auto',
+    )
+    expect(scrollTo).toHaveBeenCalledWith({ top: expect.any(Number), behavior: 'auto' })
+    expect(scrollToIndex).not.toHaveBeenCalled()
+  })
+
+  it('scrollTurnInStream 对未渲染的虚拟轮次先估位再校正', () => {
+    const container = document.createElement('div')
+    const scrollTo = vi.fn()
+    container.scrollTo = scrollTo as unknown as typeof container.scrollTo
+    const scrollToIndex = vi.fn(() => {
+      container.innerHTML = '<div data-stream-turn="t1" data-turn-start></div>'
+    })
+    let step: (() => void) | undefined
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      step = () => cb(0)
+      return 0
+    })
+    scrollTurnInStream(
+      {
+        scroller: { current: container },
+        indexByTurn: new Map([['t1', 3]]),
+        virtualized: true,
+        virtualizer: { scrollToIndex },
+      },
+      't1',
+    )
+    expect(scrollToIndex).toHaveBeenCalledWith(3, { align: 'start', behavior: 'auto' })
+    step!()
+    step!()
+    expect(scrollTo).toHaveBeenCalledWith({ top: expect.any(Number), behavior: 'auto' })
+  })
+
+  it('scrollTurnInStream 没有渲染目标也没有索引时不滚动', () => {
+    const container = document.createElement('div')
+    const scrollTo = vi.fn()
+    container.scrollTo = scrollTo as unknown as typeof container.scrollTo
+    const scrollToIndex = vi.fn()
+    scrollTurnInStream(
+      {
+        scroller: { current: container },
+        indexByTurn: new Map(),
+        virtualized: true,
+        virtualizer: { scrollToIndex },
+      },
+      'missing',
+    )
+    expect(scrollTo).not.toHaveBeenCalled()
+    expect(scrollToIndex).not.toHaveBeenCalled()
+  })
+
+  it('scrollTurnInStream 对没有滚动容器的非虚拟轮次直接返回', () => {
+    const scrollToIndex = vi.fn()
+    scrollTurnInStream(
+      {
+        scroller: { current: null },
+        indexByTurn: new Map(),
+        virtualized: false,
+        virtualizer: { scrollToIndex },
+      },
+      'missing',
+    )
+    expect(scrollToIndex).not.toHaveBeenCalled()
+  })
+
+  it('scrollTurnInStream 校正时目标仍未渲染就不滚动', () => {
+    const container = document.createElement('div')
+    const scrollTo = vi.fn()
+    container.scrollTo = scrollTo as unknown as typeof container.scrollTo
+    const scrollToIndex = vi.fn()
+    let step: (() => void) | undefined
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      step = () => cb(0)
+      return 0
+    })
+    scrollTurnInStream(
+      {
+        scroller: { current: container },
+        indexByTurn: new Map([['t1', 2]]),
+        virtualized: true,
+        virtualizer: { scrollToIndex },
+      },
+      't1',
+    )
+    step!()
+    step!()
+    expect(scrollTo).not.toHaveBeenCalled()
   })
 })

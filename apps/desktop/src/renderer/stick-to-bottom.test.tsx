@@ -2,10 +2,17 @@
 import { act, cleanup, render } from '@testing-library/react'
 import { useRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { useStickToBottom, wheelConsumedByNestedScroller } from './stick-to-bottom.js'
+import {
+  clearScrollPositionMemory,
+  recallScrollPosition,
+  rememberScrollPosition,
+  useStickToBottom,
+  wheelConsumedByNestedScroller,
+} from './stick-to-bottom.js'
 
 afterEach(() => {
   cleanup()
+  clearScrollPositionMemory()
   vi.unstubAllGlobals()
 })
 
@@ -116,6 +123,13 @@ describe('wheelConsumedByNestedScroller', () => {
 })
 
 describe('useStickToBottom', () => {
+  it('remembers positive scroll positions and drops non-positive ones', () => {
+    rememberScrollPosition('a', 200)
+    expect(recallScrollPosition('a')).toBe(200)
+    rememberScrollPosition('a', 0)
+    expect(recallScrollPosition('a')).toBeUndefined()
+  })
+
   it('follows growing content while at the bottom, not after scrolling up', async () => {
     const callbacks: (() => void)[] = []
     vi.stubGlobal(
@@ -177,6 +191,53 @@ describe('useStickToBottom', () => {
       if (original) Object.defineProperty(proto, 'scrollHeight', original)
       else delete (proto as { scrollHeight?: number }).scrollHeight
     }
+  })
+
+  it('restores each key’s saved scroll position when switching back', () => {
+    const { getByTestId, rerender } = render(<Harness id="a" />)
+    const el = getByTestId('scroller')
+    layout(el, { scrollHeight: 1000, clientHeight: 300 })
+
+    // 上翻到中间位置后切走；切回来时要恢复这个位置，而不是默认回底部。
+    el.scrollTop = 200
+    act(() => el.dispatchEvent(new Event('scroll')))
+    rerender(<Harness id="b" />)
+    expect(el.scrollTop).toBe(1000)
+
+    rerender(<Harness id="a" />)
+    expect(el.scrollTop).toBe(200)
+  })
+
+  it('waits until content is tall enough before restoring a saved position', () => {
+    const callbacks: (() => void)[] = []
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(cb: () => void) {
+          callbacks.push(cb)
+        }
+        observe() {}
+        disconnect() {}
+      },
+    )
+    rememberScrollPosition('a', 500)
+    const size = { scrollHeight: 100, clientHeight: 300 }
+    const { getByTestId } = render(<Harness id="a" />)
+    const el = getByTestId('scroller')
+    layout(el, size)
+
+    const grow = (height: number) => {
+      size.scrollHeight = height
+      act(() => callbacks.at(-1)!())
+    }
+
+    // 内容还不够高时先不恢复，也不把位置丢到 0。
+    grow(100)
+    expect(el.scrollTop).toBe(0)
+
+    // 内容长高到足以容纳保存位置后恢复。
+    grow(1000)
+    expect(el.scrollTop).toBe(500)
   })
 
   it('keeps pinned when content grows before the scroll event from scrollToBottom settles', async () => {
@@ -409,6 +470,18 @@ describe('useStickToBottom', () => {
       if (original) Object.defineProperty(proto, 'scrollHeight', original)
       else delete (proto as { scrollHeight?: number }).scrollHeight
     }
+  })
+
+  it('ignores non-upward wheel events while pinned', () => {
+    const size = { scrollHeight: 1000, clientHeight: 300 }
+    const { getByTestId } = render(<Harness id="a" />)
+    const el = getByTestId('scroller')
+    layout(el, size)
+    el.scrollTop = 700
+    const wheelEvent = new Event('wheel') as Event & { deltaY: number }
+    Object.defineProperty(wheelEvent, 'deltaY', { value: 0 })
+    el.dispatchEvent(wheelEvent)
+    expect(el.scrollTop).toBe(700)
   })
 
   it('still scrolls to the bottom once without ResizeObserver', () => {

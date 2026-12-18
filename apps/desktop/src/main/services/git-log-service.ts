@@ -45,6 +45,7 @@ export { parseWorkingPorcelain } from './git-worktree-status.js'
 export const GitLogErrorCode = {
   Unavailable: 'git_log.unavailable',
   ProjectNotFound: 'git_log.project_not_found',
+  SessionNotFound: 'git_log.session_not_found',
   InvalidRevision: 'git_log.invalid_revision',
   InvalidPath: 'git_log.invalid_path',
   Failed: 'git_log.failed',
@@ -57,15 +58,24 @@ const VALID_SHA = /^[0-9a-f]{7,64}$/i
 export interface GitLogCommands {
   log(input: {
     projectId: string
+    sessionId?: string | undefined
     branch?: string | undefined
     search?: string | undefined
     skip?: number | undefined
     limit?: number | undefined
   }): Promise<GitLogResult>
-  workingStatus(input: { projectId: string }): Promise<GitWorkingStatusResult>
-  commitDetail(input: { projectId: string; sha: string }): Promise<GitCommitDetail>
+  workingStatus(input: {
+    projectId: string
+    sessionId?: string | undefined
+  }): Promise<GitWorkingStatusResult>
+  commitDetail(input: {
+    projectId: string
+    sessionId?: string | undefined
+    sha: string
+  }): Promise<GitCommitDetail>
   fileDiff(input: {
     projectId: string
+    sessionId?: string | undefined
     sha: string
     path: string
     oldPath?: string | undefined
@@ -196,15 +206,23 @@ function decodeDiffBuffer(
 export function createGitLogService(options: GitLogServiceOptions): GitLogCommands {
   const { storage, events } = options
 
-  const requireGitAndProject = async (projectId: string) => {
+  const requireGitAndProject = async (projectId: string, sessionId?: string) => {
     if (!options.git) throw new RpcError(GitLogErrorCode.Unavailable)
     const project = storage.projects.get(projectId)
     if (!project || project.removedAt !== undefined) {
       throw new RpcError(GitLogErrorCode.ProjectNotFound, { projectId })
     }
+    let gitRoot = project.path
+    if (sessionId !== undefined) {
+      const session = storage.sessions.get(sessionId)
+      if (!session || session.projectId !== projectId || session.workspacePath === '') {
+        throw new RpcError(GitLogErrorCode.SessionNotFound, { sessionId })
+      }
+      gitRoot = session.workspacePath
+    }
     let root: string
     try {
-      root = await fsp.realpath(project.path)
+      root = await fsp.realpath(gitRoot)
     } catch {
       throw new RpcError(GitLogErrorCode.ProjectNotFound, { projectId })
     }
@@ -213,7 +231,7 @@ export function createGitLogService(options: GitLogServiceOptions): GitLogComman
 
   return {
     async log(input) {
-      const { git, root } = await requireGitAndProject(input.projectId)
+      const { git, root } = await requireGitAndProject(input.projectId, input.sessionId)
       const branch = validateBranchFilter(input.branch)
       const search = input.search?.trim() ?? ''
       const skip = input.skip ?? 0
@@ -399,13 +417,13 @@ export function createGitLogService(options: GitLogServiceOptions): GitLogComman
       }
     },
 
-    async workingStatus({ projectId }) {
-      const { git, root } = await requireGitAndProject(projectId)
+    async workingStatus({ projectId, sessionId }) {
+      const { git, root } = await requireGitAndProject(projectId, sessionId)
       return readWorkingTreeStatus(git, root)
     },
 
-    async commitDetail({ projectId, sha: rawSha }) {
-      const { git, root } = await requireGitAndProject(projectId)
+    async commitDetail({ projectId, sessionId, sha: rawSha }) {
+      const { git, root } = await requireGitAndProject(projectId, sessionId)
       const sha = validateRevision(rawSha)
 
       if (sha === GIT_WORKING_TREE_REF) {
@@ -483,8 +501,8 @@ export function createGitLogService(options: GitLogServiceOptions): GitLogComman
       }
     },
 
-    async fileDiff({ projectId, sha: rawSha, path: rawPath, oldPath: rawOldPath }) {
-      const { git, root } = await requireGitAndProject(projectId)
+    async fileDiff({ projectId, sessionId, sha: rawSha, path: rawPath, oldPath: rawOldPath }) {
+      const { git, root } = await requireGitAndProject(projectId, sessionId)
       const sha = validateRevision(rawSha)
       const relPath = normalizeRepoPath(rawPath)
       const oldRelPath = rawOldPath !== undefined ? normalizeRepoPath(rawOldPath) : relPath

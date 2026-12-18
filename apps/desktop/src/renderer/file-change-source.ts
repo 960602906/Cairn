@@ -70,6 +70,7 @@ export function useFileChangeSource(
   )
   const { status: workingStatus } = useGitWorkingStatus(projectId, {
     enabled: sessionId !== undefined && projectId !== undefined && !missing,
+    sessionId,
   })
 
   const workingFile = useMemo(

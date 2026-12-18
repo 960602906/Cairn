@@ -7,6 +7,8 @@
  * DOM 侧用 `data-stream-turn` 标记每个单元所属轮次，`data-turn-start` 标记该轮第一个单元，
  * `data-turn-partial` 表示该轮只渲染了一部分（查找需要先请求整轮渲染）。
  */
+import type { RefObject } from 'react'
+import type { Virtualizer } from '@tanstack/react-virtual'
 import type { MessageView } from '@cairn/core'
 import type { RenderItem } from './model.js'
 
@@ -185,6 +187,52 @@ export function estimateUnitHeight(unit: StreamUnit | undefined): number {
   if (unit.items.length > 1 || item === undefined) return 240
   if (item.kind === 'activity_group') return 72
   return item.message.role === 'user' ? 96 : 160
+}
+
+interface StreamNavigationState {
+  readonly scroller: RefObject<HTMLElement | null> | undefined
+  readonly indexByTurn: ReadonlyMap<string, number>
+  readonly virtualized: boolean
+  readonly virtualizer: Pick<Virtualizer<HTMLElement, Element>, 'scrollToIndex'>
+}
+
+/** 只滚动对话列自身：`scrollIntoView` 会顺带滚动所有可滚动祖先，可能把整页一起带上去。 */
+function scrollTurnIntoContainer(
+  container: HTMLElement,
+  target: HTMLElement,
+  behavior: ScrollBehavior,
+): void {
+  const top =
+    container.scrollTop + target.getBoundingClientRect().top - container.getBoundingClientRect().top
+  container.scrollTo({ top, behavior })
+}
+
+/** 跳到某一轮：已渲染时直接滚动；未渲染时先按估算位置跳转，再校正到真实位置。 */
+export function scrollTurnInStream(
+  state: StreamNavigationState,
+  turnId: string,
+  behavior: ScrollBehavior = 'smooth',
+): void {
+  const container = state.scroller?.current
+  const target = state.virtualized
+    ? findTurnStartElement(container, turnId)
+    : findTurnElement(container, turnId)
+  if (target !== undefined && container != null) {
+    scrollTurnIntoContainer(container, target, behavior)
+    return
+  }
+  if (!state.virtualized) return
+  const index = state.indexByTurn.get(turnId)
+  if (index === undefined) return
+  state.virtualizer.scrollToIndex(index, { align: 'start', behavior: 'auto' })
+  const correct = () => {
+    const nextContainer = state.scroller?.current
+    const element = findTurnStartElement(nextContainer, turnId)
+    if (nextContainer != null && element !== undefined) {
+      scrollTurnIntoContainer(nextContainer, element, 'auto')
+    }
+  }
+  requestAnimationFrame(() => requestAnimationFrame(correct))
 }
 
 /** 由 MessageStream 注册给 TurnRail / FindBar 的轮次定位句柄。 */
