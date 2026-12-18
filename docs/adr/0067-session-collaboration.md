@@ -1,6 +1,6 @@
 # ADR-0067 跨会话通信与文件冲突反馈
 
-- 状态：提议
+- 状态：已接受（已实施，S-01～S-06）
 - 日期：2026-12-17
 - 相关决策：[ADR-0003](0003-agent-in-utility-process.md)（每个会话一个宿主进程）、
   [ADR-0005](0005-event-log-as-source-of-truth.md)（事件日志是唯一事实来源）、
@@ -79,3 +79,23 @@
   增长。
 - 冲突反馈让 agent 参与合并，但 `take-child` 覆盖主工作区属于写操作，审批门槛不得低于现有改动集
   合并，否则会绕过审阅。
+
+## 实施记录（2026-12-18）
+
+按 [M13 计划](../plan/m13-session-collaboration.md) 分阶段实施并合入 `main`：
+
+- **S-01（#539）**：迁移 `0041-session-messages`（`session_messages` 表与索引、级联删除）、协议
+  `SessionMessage` 与 `session.message.sent` / `received` / `read` 事件、SQLite 与内存仓储。
+- **S-02（#543）**：`SessionMessageService`（同项目寻址校验、落库、事件发布）与 renderer-main
+  `session.message.send` / `list` / `read` 命令。
+- **S-03（#544）**：host-main `host.messages.targets` / `send` / `inbox` / `read`、core `send_message`
+  工具与 `formatInboxContext`、宿主 `prepareTurn` 注入未读消息并标记已读。`send_message` 类别取
+  `write`（默认 `ask`，可由权限规则调整）以符合现有权限引擎“强制拦截不可被 allow 规则覆盖”的语义。
+- **S-04（#545）**：渲染层收件箱面板（收件箱 / 已发送、标为已读、回复、写消息）、`session-store`
+  `messages` 切片、标签栏未读角标与中英文文案。
+- **S-05（#546）**：迁移 `0042-session-auto-handle-inbox`、`SessionSummary.autoHandleInbox`、
+  `session.setAutoHandleInbox`；开启且目标空闲时收到 `kind: 'request'` 先标已读再以
+  `promptScheduled` 语义发起无人值守一轮。
+- **S-06（#547）**：迁移 `0043-session-message-system-sender`（系统来源消息无 `fromSessionId`）、
+  `changeset.apply` 冲突时写入结构化冲突报告（`kind: 'request'`，系统合并器来源），宿主只读工具
+  `read_main_file` / `host.mainFile.read`（`createPathResolver(projectPath)` 校验，截断与二进制保护）。
