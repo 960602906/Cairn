@@ -51,4 +51,16 @@ describe('resolveLspAnchorPath branches', () => {
     writeFileSync(path.join(root, 'app.go'), 'package main\n')
     expect(resolveLspAnchorPath(root, '.')).toBe('app.go')
   })
+
+  it('treats root-like empty paths as workspace-relative and keeps the original anchor path', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'anchor-empty-path-'))
+    expect(isWorkspaceRelativePath('/')).toBe(true)
+    expect(resolveLspAnchorPath(root, '/')).toBe('/')
+  })
+
+  it('falls back when pyproject.toml has no python sources', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'anchor-py-empty-'))
+    writeFileSync(path.join(root, 'pyproject.toml'), '[project]\nname = "demo"\n')
+    expect(resolveLspAnchorPath(root, '.')).toBe('.')
+  })
 })

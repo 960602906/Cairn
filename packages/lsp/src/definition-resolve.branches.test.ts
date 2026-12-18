@@ -370,6 +370,47 @@ describe('resolveDefinitionLocations branch coverage', () => {
     const result = await resolveDefinitionLocations(client, file, 1, 6, 'New', readFileLine, 500)
     expect(result[0]?.filePath).toBe(file)
   })
+
+  it('uses the cursor column when an import line omits the requested symbol name', async () => {
+    const client = {
+      definition: vi.fn(async () => []),
+      declaration: vi.fn(async () => []),
+    } as unknown as LspClient
+    const result = await resolveDefinitionLocations(
+      client,
+      '/ws/index.ts',
+      1,
+      3,
+      'keysOf',
+      async () => "import './side-effect'\n",
+      500,
+    )
+    expect(result).toEqual([])
+  })
+
+  it('uses the location column when a re-export line omits the symbol name', async () => {
+    const stub: LspLocation = {
+      filePath: '/ws/index.ts',
+      line: 1,
+      character: 5,
+      endLine: 1,
+      endCharacter: 6,
+    }
+    const client = {
+      definition: vi.fn(async () => [stub]),
+      declaration: vi.fn(async () => []),
+    } as unknown as LspClient
+    const result = await resolveDefinitionLocations(
+      client,
+      '/ws/index.ts',
+      1,
+      5,
+      'keysOf',
+      async () => "export * from './missing.ts'",
+      500,
+    )
+    expect(result).toEqual([stub])
+  })
 })
 
 describe('areOnlyImportStubLocations', () => {

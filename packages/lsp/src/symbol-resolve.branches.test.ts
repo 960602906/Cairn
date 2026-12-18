@@ -140,4 +140,29 @@ describe('resolvePositionBySymbolName branch coverage', () => {
     const pos = await resolvePositionBySymbolName(client, file, 'Box', 400, { indexWaitMs: 20 })
     expect(pos?.line).toBe(3)
   })
+
+  it('anchors symbols without a file path and uses the default index wait', async () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'sym-no-file-'))
+    const file = path.join(root, 'mod.ts')
+    writeFileSync(file, 'const Orphan = () => {}\n')
+    const client = mockClient({
+      workspace: [{ name: 'Orphan', kind: 12, filePath: '', line: 1, character: 7 }],
+    })
+    const pos = await resolvePositionBySymbolName(client, file, 'Orphan', 300)
+    expect(pos).toEqual({ filePath: file, line: 1, character: 7 })
+  })
+
+  it('breaks ranking ties by later symbol line', async () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'sym-tie-'))
+    const file = path.join(root, 'mod.ts')
+    writeFileSync(file, '// one\n// two\n')
+    const client = mockClient({
+      workspace: [
+        { name: 'Tie', kind: 12, filePath: file, line: 1, character: 3 },
+        { name: 'Tie', kind: 12, filePath: file, line: 2, character: 3 },
+      ],
+    })
+    const pos = await resolvePositionBySymbolName(client, file, 'Tie', 300, { indexWaitMs: 20 })
+    expect(pos?.line).toBe(2)
+  })
 })
