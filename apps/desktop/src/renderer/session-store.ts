@@ -29,6 +29,7 @@ import {
 import { createSessionsSlice } from './session-store/sessions-slice.js'
 import { createSettingsSlice } from './session-store/settings-slice.js'
 import { createScheduleSlice } from './session-store/schedule-slice.js'
+import { createMessagesSlice } from './session-store/messages-slice.js'
 import type {
   SessionActions,
   SessionState,
@@ -92,6 +93,7 @@ export function createSessionStore(api: MainApi): SessionStore {
     const catalogActions = createCatalogSlice(ctx)
     const settingsActions = createSettingsSlice(ctx)
     const scheduleActions = createScheduleSlice(ctx)
+    const messagesActions = createMessagesSlice(ctx)
 
     return {
       ...createInitialSessionState(),
@@ -100,6 +102,7 @@ export function createSessionStore(api: MainApi): SessionStore {
       ...catalogActions,
       ...settingsActions,
       ...scheduleActions,
+      ...messagesActions,
 
       clearError: () => set({ error: undefined }),
 
@@ -150,6 +153,10 @@ export function createSessionStore(api: MainApi): SessionStore {
           void workspaceSlice.loaders.loadChangeSet(sessionId, changeSetId)
         }
       }
+    }
+    // 跨会话消息（ADR-0067）：收到或发出消息、标记已读后重新读取本会话的信箱。
+    if (events.some((event) => event.type.startsWith('session.message.'))) {
+      void store.getState().listMessages(sessionId)
     }
   })
   const offApprovals = api.on('approval.changed', ({ sessionId }) => {

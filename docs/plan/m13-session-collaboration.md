@@ -1,6 +1,6 @@
 # Cairn 里程碑 13：跨会话协作（草案）
 
-> 状态：进行中（S-01、S-02 已合入，见 §6 实施记录）。
+> 状态：进行中（S-01～S-03 已合入，见 §6 实施记录）。
 > 前置：顶层会话 worktree 已落地（`session.create { worktree: true }` → `createIsolated` → shadow Git worktree）。
 > 上级文档：[架构设计](../architecture.md) §26；前一阶段：[M12](m12.md)。
 > 相关决策：[ADR-0067](../adr/0067-session-collaboration.md)、ADR-0003、ADR-0005、ADR-0008、ADR-0031、ADR-0032、ADR-0053。
@@ -136,7 +136,10 @@
 - **S-02（#543）**：`SessionMessageService`（同项目寻址、落库、`session.message.sent` / `received` /
   `read` 事件）、renderer-main 契约 `session.message.send` / `list` / `read`、`renderer-gateway` 与启动装配。
   服务端错误码：`session_message.not_found` / `target_not_found` / `cross_project` / `self_send`。
-- **S-03（本 PR）**：host-main 契约 `host.messages.targets` / `send` / `inbox` / `read`；核心
+- **S-03（#544）**：host-main 契约 `host.messages.targets` / `send` / `inbox` / `read`；核心
   `send_message` 工具与 `formatInboxContext`；宿主 `prepareTurn` 注入未读消息并标记已读；
   `host-supervisor` 与启动装配接线。`send_message` 实现为类别 `write`（默认 `ask`，权限规则可调整），
   以符合现有权限引擎“强制拦截不可被 allow 规则覆盖”的语义，ADR-0067 已同步。
+- **S-04（本 PR）**：渲染层收件箱面板 `MessagesPanel`（收件箱 / 已发送、标为已读、回复、写消息表单与
+  错误提示）、`session-store` 的 `messages` 切片（`listMessages` / `sendMessage` / `markMessageRead`，
+  收到 `session.message.*` 事件自动刷新）、标签栏未读角标、中英文文案与 e2e 流程。

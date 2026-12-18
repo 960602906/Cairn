@@ -172,6 +172,7 @@ describe('ChatPanel', () => {
       '运行',
       '进度',
       '记忆',
+      '消息',
     ])
     expect(screen.queryByRole('menuitem', { name: '改动' })).toBeNull()
     expect(screen.queryByRole('menuitem', { name: '概要' })).toBeNull()
