@@ -18,6 +18,9 @@ export const EventTypes = {
   SESSION_UNARCHIVED: 'session.unarchived',
   SESSION_THINKING_LEVEL_CHANGED: 'session.thinkingLevel.changed',
   SESSION_BRIEF_UPDATED: 'session.brief.updated',
+  SESSION_MESSAGE_SENT: 'session.message.sent',
+  SESSION_MESSAGE_RECEIVED: 'session.message.received',
+  SESSION_MESSAGE_READ: 'session.message.read',
 
   // 运行
   RUN_CREATED: 'run.created',
@@ -190,6 +193,18 @@ export const ChangeSetFileKinds = {
   ADDED: 'added',
   MODIFIED: 'modified',
   REMOVED: 'removed',
+} as const
+
+/** 跨会话消息种类常量（对应 `SessionMessageKind`）。 */
+export const SessionMessageKinds = {
+  NOTE: 'note',
+  REQUEST: 'request',
+} as const
+
+/** 跨会话消息状态常量（对应 `SessionMessageStatus`）。 */
+export const SessionMessageStatuses = {
+  UNREAD: 'unread',
+  READ: 'read',
 } as const
 
 /** 计划步骤与任务清单条目的共享状态常量（对应 `PlanStepStatus` / `TaskItemUpdateStatus`）。 */

@@ -50,6 +50,7 @@ import {
   ToolCall,
 } from './common.js'
 import { MemoryScope } from './agents.js'
+import { SessionMessageKind } from './session-messages.js'
 import { FileChangeKind } from './changes.js'
 import { CheckpointReason } from './checkpoints.js'
 import { BackgroundCommandStatus } from './commands.js'
@@ -146,6 +147,26 @@ const payloadSchemas = {
     content: z.string(),
     editedBy: z.enum(['agent', 'user']),
   }),
+  /** 本会话发出一条跨会话消息（ADR-0067）；收件方的对应事件是 `session.message.received`。 */
+  'session.message.sent': z.object({
+    messageId: Id,
+    toSessionId: Id,
+    kind: SessionMessageKind,
+    replyToMessageId: Id.optional(),
+    title: z.string().min(1).max(200).optional(),
+    content: z.string().min(1).max(4_000),
+  }),
+  /** 本会话收到一条跨会话消息（ADR-0067）。 */
+  'session.message.received': z.object({
+    messageId: Id,
+    fromSessionId: Id,
+    kind: SessionMessageKind,
+    replyToMessageId: Id.optional(),
+    title: z.string().min(1).max(200).optional(),
+    content: z.string().min(1).max(4_000),
+  }),
+  /** 本会话把一条收到的消息标记为已读（ADR-0067）。 */
+  'session.message.read': z.object({ messageId: Id }),
 
   // ---------- 运行 ----------
   'run.created': z.object({

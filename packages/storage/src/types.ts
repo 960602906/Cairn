@@ -26,6 +26,7 @@ import type {
 import type { AgentSource } from '@cairn/protocol'
 import type { BackgroundCommand, BackgroundCommandOutput } from '@cairn/protocol'
 import type { McpServerStore, McpToolPrefStore } from './mcp-types.js'
+import type { SessionMessageStore } from './session-message-types.js'
 
 export * from './mcp-types.js'
 
@@ -213,6 +214,10 @@ export interface SessionStore {
   /** 更新 `updatedAt`（有新事件时由主进程调用）。 */
   touch(sessionId: string): SessionRecord
 }
+
+// ---------- 跨会话消息（ADR-0067） ----------
+
+export type * from './session-message-types.js'
 
 // ---------- 模型提供方与权限规则 ----------
 
@@ -755,6 +760,8 @@ export interface SessionListHeadStore {
 export interface Storage {
   readonly projects: ProjectStore
   readonly sessions: SessionStore
+  /** 跨会话消息信箱（ADR-0067）。 */
+  readonly messages: SessionMessageStore
   readonly providers: ProviderStore
   readonly events: EventStore
   /** 会话列表头投影（M12-07）。 */
