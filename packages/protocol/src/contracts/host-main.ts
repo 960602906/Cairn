@@ -44,6 +44,12 @@ import { defineSide } from '../rpc.js'
 import { SkillCatalogEntry } from '../skills.js'
 import { McpToolExposure } from '../mcp.js'
 import {
+  SESSION_MESSAGE_CONTENT_MAX,
+  SESSION_MESSAGE_TITLE_MAX,
+  SessionMessage,
+  SessionMessageKind,
+} from '../session-messages.js'
+import {
   SchedulePreview,
   SchedulePreviewInput,
   ScheduledTask,
@@ -426,6 +432,49 @@ export const MainForHost = defineSide({
           }),
         ),
       }),
+    },
+    /**
+     * 跨会话消息（ADR-0067）：可以发送消息的同项目会话（排除自己与已归档会话）。会话由连接确定，
+     * 宿主用它在 `send_message` 工具说明里列出目标。
+     */
+    'host.messages.targets': {
+      params: z.object({}),
+      result: z.object({
+        targets: z.array(z.object({ sessionId: Id, title: z.string() })),
+      }),
+    },
+    /**
+     * 跨会话消息（ADR-0067，`send_message` 工具）：给同项目会话发一条异步消息。发送方会话由连接确定；
+     * 跨项目、目标不存在 / 已归档、给自己发送时以 `session_message.*` 错误拒绝，宿主把原因交给模型。
+     */
+    'host.messages.send': {
+      params: z.object({
+        toSessionId: Id,
+        kind: SessionMessageKind,
+        title: z.string().min(1).max(SESSION_MESSAGE_TITLE_MAX).optional(),
+        content: z.string().min(1).max(SESSION_MESSAGE_CONTENT_MAX),
+        replyToMessageId: Id.optional(),
+      }),
+      result: z.object({ messageId: Id }),
+    },
+    /**
+     * 跨会话消息（ADR-0067）：当前会话的未读消息。会话由连接确定；最多返回一批（10 条），
+     * 超出时 `hasMore` 为 true，剩余留在收件箱下一轮再注入。
+     */
+    'host.messages.inbox': {
+      params: z.object({}),
+      result: z.object({
+        messages: z.array(SessionMessage),
+        hasMore: z.boolean(),
+      }),
+    },
+    /**
+     * 跨会话消息（ADR-0067）：把收到的消息标记为已读（进入轮次并注入上下文后）。只接受发给当前会话的
+     * 消息 id；不存在或不属于当前会话的 id 忽略。
+     */
+    'host.messages.read': {
+      params: z.object({ messageIds: z.array(Id).min(1).max(50) }),
+      result: z.object({}),
     },
     /**
      * 把更早的对话总结成一段（M3-03）。会话由连接确定。没有可用模型或总结失败时没有 `text`，

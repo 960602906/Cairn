@@ -264,6 +264,32 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
         return { entries: [...result.entries] }
       })
 
+      endpoint.handle('host.messages.targets', () => ({
+        targets: [...(options.listMessageTargets?.(sessionId) ?? [])],
+      }))
+
+      endpoint.handle('host.messages.send', (params) => {
+        if (!options.sendSessionMessage) throw new RpcError('run.unsupported')
+        return options.sendSessionMessage(sessionId, params)
+      })
+
+      endpoint.handle('host.messages.inbox', () => {
+        try {
+          const loaded = options.loadUnreadMessages?.(sessionId)
+          if (!loaded) return { messages: [], hasMore: false }
+          return { messages: [...loaded.messages], hasMore: loaded.hasMore }
+        } catch (error) {
+          // 读收件箱失败不该让这一轮失败：宿主按没有跨会话消息继续。
+          options.onError?.(error)
+          return { messages: [], hasMore: false }
+        }
+      })
+
+      endpoint.handle('host.messages.read', ({ messageIds }) => {
+        options.markMessagesRead?.(sessionId, messageIds)
+        return {}
+      })
+
       endpoint.handle('host.skills', () => {
         try {
           return { skills: [...(options.loadSkills?.(sessionId, init.agent) ?? [])] }

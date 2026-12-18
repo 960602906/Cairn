@@ -1,6 +1,12 @@
 import { z } from 'zod'
 import { Id } from '../../common.js'
-import { SessionMessage, SessionMessageKind, SessionMessageStatus } from '../../session-messages.js'
+import {
+  SESSION_MESSAGE_CONTENT_MAX,
+  SESSION_MESSAGE_TITLE_MAX,
+  SessionMessage,
+  SessionMessageKind,
+  SessionMessageStatus,
+} from '../../session-messages.js'
 
 /**
  * 跨会话消息的渲染进程命令（ADR-0067）。
@@ -14,8 +20,8 @@ export const messagesRequests = {
       fromSessionId: Id,
       toSessionId: Id,
       kind: SessionMessageKind,
-      title: z.string().min(1).max(200).optional(),
-      content: z.string().min(1).max(4_000),
+      title: z.string().min(1).max(SESSION_MESSAGE_TITLE_MAX).optional(),
+      content: z.string().min(1).max(SESSION_MESSAGE_CONTENT_MAX),
       replyToMessageId: Id.optional(),
     }),
     result: z.object({ message: SessionMessage }),
