@@ -7,6 +7,9 @@
 
 ### Added
 
+- 跨会话消息支持在主输入框用 `@` 选择同项目目标会话：写下提示词（可同时 `@` 文件或拖入图片、附件）后，当前会话的 Agent 会结合上下文自动写成完整交接消息，并通过 `send_message` 发给目标会话；无需口头叮嘱格式，也保留直接对 Agent 说“通知会话 X”的自然语言方式。
+  Cross-session messaging now supports selecting a same-project target session with `@` in the main composer: after writing a prompt (optionally with `@` file mentions, images, or attachments), the current session's agent composes a complete handoff from the available context and sends it via `send_message`; there is no need to dictate the handoff format, and direct natural-language requests to notify another session still work.
+
 - 跨会话消息（M13）：同项目会话可在右侧工作台「消息」面板或由 Agent 通过 `send_message` 工具异步互发消息（消息落库、未读/已读状态与事件推送）；Agent 在下一轮系统提示中看到未读消息（有界注入），也可开启会话级「空闲时自动处理收到的请求」开关，在收到请求且会话空闲时自动发起一轮无人值守运行（默认关闭）；收件箱面板提供未读角标、回复与发送表单。
   Cross-session messaging (M13): sessions in the same project can exchange asynchronous messages from the Messages panel in the workbench or via the agent's `send_message` tool, with persistent storage, unread/read state, and events; the agent sees unread messages in its next turn's system prompt (bounded injection) and can enable a per-session "handle incoming requests automatically when idle" toggle to start an unattended turn on incoming requests (off by default); the inbox panel offers unread badges, replies, and a send form.
 

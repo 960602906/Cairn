@@ -229,6 +229,50 @@ describe('Composer /goal', () => {
     expect(document.activeElement).toBe(textarea)
   })
 
+  it('inserts an @session target and sends it as a session reference', async () => {
+    const user = userEvent.setup()
+    const session = (sessionId: string, title: string, extra: Record<string, unknown> = {}) => ({
+      sessionId,
+      title,
+      projectPath: '/w',
+      status: 'idle',
+      createdAt: 1,
+      updatedAt: 1,
+      ...extra,
+    })
+    const { sendPrompt } = renderComposer(
+      createSessionView('s1'),
+      {},
+      undefined,
+      'idle',
+      undefined,
+      {
+        sessions: [
+          session('s1', '当前'),
+          session('s2', '会话二'),
+          session('s3', '别的项目', { projectPath: '/other' }),
+          session('s4', '归档', { status: 'archived' }),
+        ],
+        searchFiles: vi.fn(async () => ({ entries: [], truncated: false })),
+      },
+    )
+    const textarea = input()
+    await user.type(textarea, '@')
+    await user.click(await screen.findByRole('option', { name: /会话二/ }))
+    expect(textarea.value).toBe('@会话二 ')
+    await user.type(textarea, '把 auth 改动同步过去{Enter}')
+    await waitFor(() =>
+      expect(sendPrompt).toHaveBeenCalledWith(
+        '@会话二 把 auth 改动同步过去',
+        'normal',
+        expect.objectContaining({
+          sessions: [{ sessionId: 's2', title: '会话二' }],
+          sessionNames: expect.arrayContaining(['会话二', 's2']),
+        }),
+      ),
+    )
+  })
+
   it('returns focus to the input after sending with the button', async () => {
     const user = userEvent.setup()
     renderComposer()

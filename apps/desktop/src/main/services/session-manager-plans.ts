@@ -95,7 +95,7 @@ export function createSessionPlanCommands(
   }
 
   return {
-    editMessage({ sessionId, messageId, content, mentions, skills, agents, context }) {
+    editMessage({ sessionId, messageId, content, mentions, skills, agents, sessions, context }) {
       const view = requireRewindable(sessionId)
       const target = view.messages.find((message) => message.messageId === messageId)
       if (target === undefined || !isTurnStart(view, messageId)) {
@@ -110,6 +110,7 @@ export function createSessionPlanCommands(
           ...(mentions && mentions.length > 0 ? { mentions } : {}),
           ...(skills && skills.length > 0 ? { skills } : {}),
           ...(agents && agents.length > 0 ? { agents } : {}),
+          ...(sessions && sessions.length > 0 ? { sessions } : {}),
           ...(context !== undefined ? { context } : {}),
         },
         { rewind: 'edit' },
@@ -140,7 +141,7 @@ export function createSessionPlanCommands(
         throw new RpcError(SessionErrorCode.InvalidParams, { messageId })
       }
       publishRewind(sessionId, start.runId, start.seq, 'regenerate')
-      const { content, mentions, skills, agents, context } = original.payload
+      const { content, mentions, skills, agents, sessions, context } = original.payload
       return runPrompt(
         {
           sessionId,
@@ -148,6 +149,7 @@ export function createSessionPlanCommands(
           ...(mentions && mentions.length > 0 ? { mentions } : {}),
           ...(skills && skills.length > 0 ? { skills } : {}),
           ...(agents && agents.length > 0 ? { agents } : {}),
+          ...(sessions && sessions.length > 0 ? { sessions } : {}),
           ...(context !== undefined ? { context } : {}),
         },
         { rewind: 'regenerate' },

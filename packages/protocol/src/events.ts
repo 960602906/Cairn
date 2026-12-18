@@ -39,6 +39,7 @@ import {
   Id,
   ModelRef,
   PromptAgent,
+  PromptSession,
   PromptSkill,
   ReasoningPart,
   ResolvedMention,
@@ -242,6 +243,8 @@ const payloadSchemas = {
     skills: z.array(PromptSkill).optional(),
     /** 这一轮要求委派的 Agent（`@Agent名`）；界面用来高亮引用。 */
     agents: z.array(PromptAgent).optional(),
+    /** 这一轮点名的目标会话（`@会话名`）；界面用来高亮引用。 */
+    sessions: z.array(PromptSession).optional(),
     /**
      * 引用展开后的上下文。只发给模型（接在 `content` 之后），界面不显示；
      * 恢复会话重建历史时同样带上，保证模型看到的输入前后一致。

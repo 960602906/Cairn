@@ -1250,6 +1250,44 @@ describe('commands', () => {
     expect(sent.agents).toHaveLength(5)
   })
 
+  it('sends @ sessions with prompt and editMessage, without treating them as file mentions', async () => {
+    const { api, calls } = fakeApi({
+      'session.subscribe': () => ({ events: [], lastSeq: 0 }),
+      'session.prompt': () => ({ messageId: 'm1' }),
+      'session.editMessage': () => ({ messageId: 'm2' }),
+    })
+    const store = createSessionStore(api)
+    await store.getState().selectSession('s1')
+    const sessions = [{ sessionId: 's2', title: '会话二' }]
+    const sessionNames = ['会话二', 's2']
+    await store.getState().sendPrompt('@会话二 看 @a.ts', 'normal', { sessions, sessionNames })
+    expect(calls.filter(([method]) => method === 'session.prompt')).toEqual([
+      [
+        'session.prompt',
+        {
+          sessionId: 's1',
+          content: [{ type: 'text', text: '@会话二 看 @a.ts' }],
+          mentions: [{ path: 'a.ts' }],
+          sessions,
+        },
+      ],
+    ])
+
+    await store.getState().editMessage('u1', '@会话二 改 @a.ts', { sessions, sessionNames })
+    expect(calls.filter(([method]) => method === 'session.editMessage')).toEqual([
+      [
+        'session.editMessage',
+        {
+          sessionId: 's1',
+          messageId: 'u1',
+          content: [{ type: 'text', text: '@会话二 改 @a.ts' }],
+          mentions: [{ path: 'a.ts' }],
+          sessions,
+        },
+      ],
+    ])
+  })
+
   it('resolves file references to project paths, without failing the reply', async () => {
     const { api } = fakeApi({
       'session.subscribe': () => ({ events: [], lastSeq: 0 }),

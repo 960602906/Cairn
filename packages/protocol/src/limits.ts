@@ -32,6 +32,9 @@ export const MAX_PROMPT_SKILLS = 5
 /** 一条输入最多点名几个要委派的 Agent。 */
 export const MAX_PROMPT_AGENTS = 5
 
+/** 一条输入最多点名几个要通知的同项目会话。 */
+export const MAX_PROMPT_SESSIONS = 5
+
 /** 一条输入最多带几个粘贴的附件（截图与文件合计）。 */
 export const MAX_PROMPT_ATTACHMENTS = 5
 

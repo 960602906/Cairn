@@ -2,6 +2,7 @@ import { sessionStatus } from '@cairn/core'
 import { sessionViewFromSubscribeSnapshot } from './snapshot-from-subscribe.js'
 import {
   MAX_PROMPT_AGENTS,
+  MAX_PROMPT_SESSIONS,
   type ContentPart,
   type EventEnvelope,
   SessionStatuses,
@@ -370,10 +371,14 @@ export function createSessionsSlice(
       ]
       if (content.length === 0) return false
       // `@` 文件引用由主进程读出内容附给模型（ADR-0037）；读不到的引用主进程会忽略。
-      // `@Agent名` 不算文件引用，由 `agentNames` 排除。
-      const mentions = extractMentions(trimmed, references?.agentNames)
+      // `@Agent名` 与 `@会话名` 不算文件引用，由各自的 names 排除。
+      const mentions = extractMentions(trimmed, [
+        ...(references?.agentNames ?? []),
+        ...(references?.sessionNames ?? []),
+      ])
       const skills = references?.skills ?? []
       const agents = references?.agents ?? []
+      const sessions = references?.sessions ?? []
       // 运行中再发送会作为引导注入当前轮，不产生新的 turn.started；
       // 此时不置等待标记，否则界面会一直停在“运行中”。空闲发送仍需先标记：
       // turn.started 可能早于请求响应到达。
@@ -389,8 +394,9 @@ export function createSessionsSlice(
           content,
           ...(mentions.length > 0 ? { mentions } : {}),
           ...(skills.length > 0 ? { skills: skills.map((name) => ({ name })) } : {}),
-          // 协议只接受前 5 个 Agent，多出来的 `@` 仍按普通文字留在消息里。
+          // 协议只接受前 5 个 Agent / 会话，多出来的 `@` 仍按普通文字留在消息里。
           ...(agents.length > 0 ? { agents: agents.slice(0, MAX_PROMPT_AGENTS) } : {}),
+          ...(sessions.length > 0 ? { sessions: sessions.slice(0, MAX_PROMPT_SESSIONS) } : {}),
           ...(mode === 'plan' ? { mode: 'plan' as const } : {}),
         }),
       )
@@ -403,8 +409,12 @@ export function createSessionsSlice(
       const trimmed = text.trim()
       if (sessionId === undefined) return false
       // 编辑后的文本可能删掉或新增了 `@` 引用；按新文本重新提取，和输入框发送走同一套展开。
-      const mentions = extractMentions(trimmed, references?.agentNames)
+      const mentions = extractMentions(trimmed, [
+        ...(references?.agentNames ?? []),
+        ...(references?.sessionNames ?? []),
+      ])
       const agents = references?.agents ?? []
+      const sessions = references?.sessions ?? []
       const content: ContentPart[] = [
         ...(trimmed === '' ? [] : [{ type: 'text' as const, text: trimmed }]),
         ...(references?.attachments ?? []).map(attachmentPart),
@@ -418,6 +428,7 @@ export function createSessionsSlice(
           content,
           ...(mentions.length > 0 ? { mentions } : {}),
           ...(agents.length > 0 ? { agents: agents.slice(0, MAX_PROMPT_AGENTS) } : {}),
+          ...(sessions.length > 0 ? { sessions: sessions.slice(0, MAX_PROMPT_SESSIONS) } : {}),
         }),
       )
       if (sent === undefined) setAwaiting(sessionId, false)

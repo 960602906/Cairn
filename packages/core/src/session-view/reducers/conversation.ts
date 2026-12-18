@@ -293,6 +293,7 @@ export function reduceConversation(
         mentions: event.payload.mentions ?? [],
         skills: event.payload.skills ?? [],
         agents: event.payload.agents ?? [],
+        ...(event.payload.sessions !== undefined ? { sessions: event.payload.sessions } : {}),
       })
       return anchorGoalMessage(next, event.seq, event.payload.origin)
     }

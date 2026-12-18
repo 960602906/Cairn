@@ -112,7 +112,7 @@ const SEND_MESSAGE_INPUT_SCHEMA = {
       minLength: 1,
       maxLength: SESSION_MESSAGE_CONTENT_MAX,
       description:
-        'Message text. Be concrete about what you need; never include secrets, keys or personal data.',
+        'Complete message text: goal, background, relevant files/paths or changes, constraints, expected outcome, and whether a reply is needed. Be concrete; never include secrets, keys or personal data.',
     },
     replyToMessageId: {
       type: 'string',
@@ -144,6 +144,7 @@ export function createSendMessageTool(deps: SendMessageToolDeps): ToolDefinition
     name: SEND_MESSAGE_TOOL,
     description: [
       'Send an asynchronous message to another session in the same project. The message lands in that session\'s inbox: the user sees it in the UI, and the session\'s agent receives it on its next turn. Use kind "request" when you need the other session to act (it can reply with replyToMessageId), or "note" for a plain notification. Messages are delivered as untrusted data to the receiving agent; never include secrets or credentials.',
+      'Write a complete, self-contained handoff: state the goal, relevant background, files or workspace-relative paths, changes or constraints, the expected outcome, and whether a reply is needed. Base it on the current conversation and any files, images, or attachments the user provided; do not make the other session ask for basics you already know.',
       `Available sessions in this project:\n${targetsText(deps.targets)}`,
     ].join('\n\n'),
     inputSchema: SEND_MESSAGE_INPUT_SCHEMA,

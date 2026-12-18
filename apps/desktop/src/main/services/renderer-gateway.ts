@@ -22,10 +22,8 @@ import {
   type UpdateStatus,
   type EventEnvelope,
   type RpcChannel,
-  type ResolvedMention,
   RpcError,
   type SkillCatalogEntry,
-  type ContentPart,
   type BackgroundCommandOutput,
   type CommandOutputPush,
   type SafeModeStatus,
@@ -53,8 +51,8 @@ import type { TeamCommands } from './team-service.js'
 import type { AppInfoCommands } from './app-info-service.js'
 import type { DiagnosticsCommands } from './diagnostics-service.js'
 import type { TerminalService, TerminalServiceEvent } from './terminal-service.js'
-import { expandPromptAgents, expandPromptSkills } from './prompt-context.js'
-import type { Requests, SessionCommands } from './renderer-gateway-session-commands.js'
+import { expandPromptInput } from './renderer-gateway-prompt.js'
+import type { SessionCommands } from './renderer-gateway-session-commands.js'
 
 export type { SessionCommands } from './renderer-gateway-session-commands.js'
 
@@ -235,6 +233,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
   const { changes, checkpoints, approvals, questions, memories, permissions, skills, mcp } = options
   const { hub, mentions, attachments } = options
   const { agents, teams, activity, changeSets, messages } = options
+  const promptExpansionDeps = { commands, mentions, skills, agents, attachments }
   const { sandbox } = options
   const { update, schedule } = options
   const backgroundCommands = options.backgroundCommands
@@ -389,69 +388,13 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       endpoint.handle('artifact.saveToProject', (params) =>
         requireArtifacts().saveToProject(params),
       )
-      /**
-       * 展开一次输入里的引用（ADR-0037）：`@` 文件、`/技能名` 与 `@Agent名`。
-       * 附件（ADR-0052）的文字也在这里抽取，和引用一样只给模型看、随消息落库。
-       * 普通发送与编辑重发共用，保证两条路径给模型的上下文一致。
-       */
-      async function expandPromptInput(
-        sessionId: string,
-        requested: Pick<
-          z.output<Requests['session.prompt']['params']>,
-          'mentions' | 'skills' | 'agents'
-        >,
-        content: readonly ContentPart[] = [],
-      ) {
-        const contexts: string[] = []
-        let resolvedMentions: ResolvedMention[] | undefined
-        if (requested.mentions && requested.mentions.length > 0 && mentions) {
-          const expanded = await mentions.expand({ sessionId, mentions: requested.mentions })
-          resolvedMentions = expanded.mentions
-          if (expanded.context !== undefined) contexts.push(expanded.context)
-        }
-
-        const skillExpansion =
-          requested.skills === undefined || requested.skills.length === 0
-            ? { skills: [], context: undefined }
-            : expandPromptSkills(skills.catalog?.(sessionId) ?? [], requested.skills)
-        if (skillExpansion.context !== undefined) contexts.push(skillExpansion.context)
-
-        // 只能点名当前 Agent 的委派白名单里的目标：名单外的名字照旧只是文字，
-        // 不再让模型去调用一个会被拒绝的 delegate。
-        const agentExpansion = expandPromptAgents(
-          requested.agents === undefined || requested.agents.length === 0
-            ? []
-            : agents.list({}).agents,
-          requested.agents ?? [],
-          requested.agents === undefined || requested.agents.length === 0
-            ? undefined
-            : await commands.delegationTargets({ sessionId }),
-        )
-        if (agentExpansion.context !== undefined) contexts.push(agentExpansion.context)
-
-        // 文件附件（ADR-0052）：发送时抽取文字，作为这一轮输入的快照落库。
-        const files = content.filter((part) => part.type === 'file')
-        if (attachments !== undefined && files.length > 0) {
-          const attachmentContext = await attachments.expand(files)
-          if (attachmentContext !== undefined) contexts.push(attachmentContext)
-        }
-
-        return {
-          ...(resolvedMentions !== undefined && resolvedMentions.length > 0
-            ? { mentions: resolvedMentions }
-            : {}),
-          ...(skillExpansion.skills.length > 0 ? { skills: skillExpansion.skills } : {}),
-          ...(agentExpansion.agents.length > 0 ? { agents: agentExpansion.agents } : {}),
-          ...(contexts.length > 0 ? { context: contexts.join('\n\n') } : {}),
-        }
-      }
-
       endpoint.handle(
         'session.prompt',
         async ({
           mentions: requested,
           skills: requestedSkills,
           agents: requestedAgents,
+          sessions: requestedSessions,
           ...params
         }) =>
           commands.prompt({
@@ -462,8 +405,10 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
                 mentions: requested,
                 skills: requestedSkills,
                 agents: requestedAgents,
+                sessions: requestedSessions,
               },
               params.content,
+              promptExpansionDeps,
             )),
           }),
       )
@@ -473,6 +418,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
           mentions: requested,
           skills: requestedSkills,
           agents: requestedAgents,
+          sessions: requestedSessions,
           ...params
         }) =>
           commands.editMessage({
@@ -483,8 +429,10 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
                 mentions: requested,
                 skills: requestedSkills,
                 agents: requestedAgents,
+                sessions: requestedSessions,
               },
               params.content,
+              promptExpansionDeps,
             )),
           }),
       )

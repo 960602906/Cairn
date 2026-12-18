@@ -14,6 +14,7 @@ import type {
   PlanDocument,
   PlanStepStatus,
   PromptAgent,
+  PromptSession,
   PromptSkill,
   ReasoningEffort,
   ReasoningPart,
@@ -73,6 +74,8 @@ export interface UserMessageView extends MessageMeta {
   readonly skills: readonly PromptSkill[]
   /** `@Agent名` 要求委派的 Agent。 */
   readonly agents: readonly PromptAgent[]
+  /** `@会话名` 点名的目标会话（跨会话消息）。 */
+  readonly sessions?: readonly PromptSession[]
 }
 
 export interface AssistantMessageView extends MessageMeta {

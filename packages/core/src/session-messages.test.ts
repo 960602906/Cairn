@@ -99,6 +99,7 @@ describe('send_message tool', () => {
     expect(tool.category).toBe('write')
     expect(tool.description).toContain('- s2: 会话二')
     expect(tool.description).toContain('- s3: (untitled)')
+    expect(tool.description).toContain('complete, self-contained handoff')
     expect(harness([]).tool.description).toContain('No other sessions are currently open')
   })
 

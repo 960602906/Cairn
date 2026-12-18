@@ -1541,6 +1541,54 @@ describe('createRendererGateway: commands and lifecycle', () => {
     expect(commands.prompt).toHaveBeenLastCalledWith({ sessionId: 's1', content })
   })
 
+  it('expands @ session targets into a complete handoff hint and validates them', async () => {
+    const { client } = setup()
+    const summary = (sessionId: string, title: string, extra: Record<string, unknown> = {}) => ({
+      sessionId,
+      title,
+      projectPath: '/work',
+      status: 'idle',
+      createdAt: 1,
+      updatedAt: 1,
+      ...extra,
+    })
+    const sessions = [
+      summary('s1', '当前'),
+      summary('s2', '会话二'),
+      summary('s3', '别的项目', { projectPath: '/other' }),
+      summary('s4', '归档', { status: 'archived' }),
+    ]
+    vi.mocked(commands.list).mockReturnValueOnce({ sessions } as never)
+    const content = [{ type: 'text' as const, text: '@会话二 把改动同步过去' }]
+    const requested = [
+      { sessionId: 's2', title: '伪造' },
+      { sessionId: 's3', title: 'x' },
+      { sessionId: 's4', title: 'x' },
+    ]
+    await client.request('session.prompt', { sessionId: 's1', content, sessions: requested })
+    const call = vi.mocked(commands.prompt).mock.calls.at(-1)?.[0] as Record<string, unknown>
+    expect(call.sessions).toEqual([{ sessionId: 's2', title: '会话二' }])
+    expect(call.context).toContain('<session id="s2" title="会话二"/>')
+    expect(call.context).toContain('send_message')
+    expect(call.context).not.toContain('别的项目')
+
+    vi.mocked(commands.list).mockReturnValueOnce({ sessions } as never)
+    await client.request('session.editMessage', {
+      sessionId: 's1',
+      messageId: 'm1',
+      content,
+      sessions: [{ sessionId: 's2', title: '会话二' }],
+    })
+    expect(commands.editMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        sessionId: 's1',
+        messageId: 'm1',
+        sessions: [{ sessionId: 's2', title: '会话二' }],
+        context: expect.stringContaining('<session id="s2"'),
+      }),
+    )
+  })
+
   it('reports the delegation targets of the session', async () => {
     const { client } = setup()
     await expect(client.request('agent.delegationTargets', { sessionId: 's1' })).resolves.toEqual({
