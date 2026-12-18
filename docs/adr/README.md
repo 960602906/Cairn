@@ -74,4 +74,4 @@
 | [0064](0064-session-view-snapshots.md) | 会话投影快照：打开长会话时从缓存继续归约 | 已接受（实施） |
 | [0065](0065-crash-fallback-and-safe-mode.md) | 主进程崩溃兜底、渲染进程恢复与安全模式 | 已接受（实施完成） |
 | [0066](0066-storage-integrity-and-recovery.md) | 存储完整性检查、损坏库隔离与备份恢复 | 已接受（实施完成） |
-| [0067](0067-session-collaboration.md) | 跨会话通信与文件冲突反馈 | 提议 |
+| [0067](0067-session-collaboration.md) | 跨会话通信与文件冲突反馈 | 已接受（实施完成） |

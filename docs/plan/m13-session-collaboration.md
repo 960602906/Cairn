@@ -1,6 +1,6 @@
-# Cairn 里程碑 13：跨会话协作（草案）
+# Cairn 里程碑 13：跨会话协作
 
-> 状态：进行中（S-01～S-05 已合入，见 §6 实施记录）。
+> 状态：已完成（S-01～S-07 已实施并合入，见 §6 实施记录）。
 > 前置：顶层会话 worktree 已落地（`session.create { worktree: true }` → `createIsolated` → shadow Git worktree）。
 > 上级文档：[架构设计](../architecture.md) §26；前一阶段：[M12](m12.md)。
 > 相关决策：[ADR-0067](../adr/0067-session-collaboration.md)、ADR-0003、ADR-0005、ADR-0008、ADR-0031、ADR-0032、ADR-0053。
@@ -147,7 +147,11 @@
   `SessionSummary.autoHandleInbox` 与 `session.setAutoHandleInbox` 命令；主进程 `startup-messages`
   接线 `createAutoHandleInbox`（仅请求、开启、空闲时先标已读再 `promptScheduled` 无人值守运行）；
   收件箱面板会话级开关、中英文文案与单测 / e2e。
-- **S-06（本 PR）**：迁移 `0043-session-message-system-sender`（`from_session_id` 可空）；消息服务新增
+- **S-06（#547）**：迁移 `0043-session-message-system-sender`（`from_session_id` 可空）；消息服务新增
   `sendSystem` 系统来源投递；`change-set-service` 合并冲突时经 `buildConflictReport` 写入拥有该改动集的
   会话收件箱（`kind: 'request'`）；宿主新增只读工具 `read_main_file` 与 `host.mainFile.read`
   （`createPathResolver(projectPath)` 校验，截断 / 二进制保护）；系统消息注入与收件箱展示兼容。
+- **S-07（本 PR）**：ADR-0067 状态改为「已接受（已实施）」并补实施记录；`docs/adr/README.md` 同步；
+  架构 §26 增补 M13 里程碑与状态，并新增 §29「M13 跨会话协作实现边界」；CHANGELOG `[Unreleased]`
+  补中英文用户可见变更。迁移 `0041` / `0042` / `0043` 已由 `storage-upgrade-smoke.test.ts`（35 → 43）
+  与 `check-i18n` / `check:version` 覆盖；本次不改版本号（0.2.5 已发布），随下一版本发布。

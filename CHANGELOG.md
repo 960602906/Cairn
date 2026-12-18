@@ -5,6 +5,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- 跨会话消息（M13）：同项目会话可在右侧工作台「消息」面板或由 Agent 通过 `send_message` 工具异步互发消息（消息落库、未读/已读状态与事件推送）；Agent 在下一轮系统提示中看到未读消息（有界注入），也可开启会话级「空闲时自动处理收到的请求」开关，在收到请求且会话空闲时自动发起一轮无人值守运行（默认关闭）；收件箱面板提供未读角标、回复与发送表单。
+  Cross-session messaging (M13): sessions in the same project can exchange asynchronous messages from the Messages panel in the workbench or via the agent's `send_message` tool, with persistent storage, unread/read state, and events; the agent sees unread messages in its next turn's system prompt (bounded injection) and can enable a per-session "handle incoming requests automatically when idle" toggle to start an unattended turn on incoming requests (off by default); the inbox panel offers unread badges, replies, and a send form.
+
+- 改动集合并冲突反馈（M13）：合并产生冲突时，除 `changeset.conflict` 事件外，还会把结构化冲突报告（冲突路径与重做步骤）写入拥有该改动集的会话收件箱；Agent 可用新增只读工具 `read_main_file` 查看主工作区文件的最新内容，再重新编辑 worktree 并重新生成改动集；现有 keep-main / take-child / manual 冲突处理保持不变。
+  Change-set merge conflict feedback (M13): when applying a change set hits conflicts, a structured conflict report (conflicted paths and redo steps) is written to the inbox of the session that owns the change set in addition to the `changeset.conflict` event; agents can inspect the current main-workspace version with the new read-only `read_main_file` tool before re-editing their worktree and generating a new change set; existing keep-main / take-child / manual resolutions are unchanged.
+
 ### Fixed
 
 - 修复隔离 worktree（游离 HEAD）会话点击 Git → PR 时因 `gh pr view` 无法识别分支而弹出未知错误的问题：现在会明确提示该会话没有可关联分支，并为 `github.*` 错误补上可读文案与主进程错误原因。
