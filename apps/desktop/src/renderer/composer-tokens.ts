@@ -12,7 +12,8 @@
  * - 引用是开头或空白后面的 `@路径`，路径里有空格时写成 `@"路 径"`；后面可以跟行号
  *   `:12` 或 `:12-30`（ADR-0037）。遇到全角标点就断开，末尾的英文标点也不算在内。
  */
-import type { PromptAgent, PromptMention } from '@cairn/protocol'
+import { MAX_PROMPT_SESSIONS } from '@cairn/protocol'
+import type { PromptAgent, PromptMention, PromptSession } from '@cairn/protocol'
 
 export type ComposerTokenType = 'text' | 'command' | 'mention' | 'url' | 'code'
 
@@ -203,6 +204,44 @@ export function extractAgents(
   return result
 }
 
+/** `@` 会话候选：`name` 是插进草稿的文字，`title` 是目标会话的展示标题。 */
+export interface MentionSession {
+  readonly sessionId: string
+  readonly name: string
+  readonly title: string
+  /** 编辑旧消息时保留的旧标题等别名，只用于匹配草稿。 */
+  readonly aliases?: readonly string[]
+}
+
+/**
+ * 草稿里点名的目标会话，按出现顺序去重，最多 {@link MAX_PROMPT_SESSIONS} 个。
+ * 与 `@Agent` 一样只按候选名称精确匹配（也接受 sessionId 或旧标题别名）。
+ */
+export function extractSessions(
+  text: string,
+  sessions: readonly MentionSession[],
+): PromptSession[] {
+  const byName = new Map<string, MentionSession>()
+  for (const session of sessions) {
+    for (const name of [session.name, session.sessionId, ...(session.aliases ?? [])]) {
+      if (name !== '' && !byName.has(name)) byName.set(name, session)
+    }
+  }
+  const result: PromptSession[] = []
+  const seen = new Set<string>()
+  for (const token of tokenize(text)) {
+    if (token.type !== 'mention') continue
+    const mention = parseMention(token.text.slice(1))
+    if (mention === undefined) continue
+    const session = byName.get(mention.path)
+    if (session === undefined || seen.has(session.sessionId)) continue
+    seen.add(session.sessionId)
+    result.push({ sessionId: session.sessionId, title: session.title })
+    if (result.length === MAX_PROMPT_SESSIONS) break
+  }
+  return result
+}
+
 /** 光标所在的、正在输入的引用：`start` 是 `@` 的位置，`query` 是 `@` 到光标之间的文字。 */
 export function activeMention(
   text: string,
@@ -220,9 +259,9 @@ export function activeMention(
 
 /**
  * 选中候选后写进草稿的文字：路径里有空白时加引号，目录以 `/` 结尾，末尾带一个空格。
- * Agent 与文件一样，只是名称可能带空白。
+ * Agent、会话与文件一样，只是名称可能带空白。
  */
-export function mentionText(path: string, kind: 'file' | 'dir' | 'agent'): string {
+export function mentionText(path: string, kind: 'file' | 'dir' | 'agent' | 'session'): string {
   const full = kind === 'dir' ? `${path.replace(/\/+$/, '')}/` : path
   return /\s/.test(full) ? `@"${full}" ` : `@${full} `
 }

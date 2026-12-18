@@ -99,3 +99,8 @@
 - **S-06（#547）**：迁移 `0043-session-message-system-sender`（系统来源消息无 `fromSessionId`）、
   `changeset.apply` 冲突时写入结构化冲突报告（`kind: 'request'`，系统合并器来源），宿主只读工具
   `read_main_file` / `host.mainFile.read`（`createPathResolver(projectPath)` 校验，截断与二进制保护）。
+- **后续增强**：主输入框 `@` 候选加入同项目会话；选中后随 `session.prompt` / `session.editMessage` 传
+  `PromptSession[]`，主进程校验同项目、未归档与标题后展开成固定交接提示（写入 `message.user.context`，
+  并随 `message.user.sessions` 落库供界面高亮与编辑重发），由当前会话 Agent 结合本轮文件、图片和附件
+  用 `send_message` 发送完整消息。自然语言直接要求 Agent 通知会话的既有路径不变；跨会话消息仍是纯文本，
+  项目内文件以路径/摘要交接，粘贴图片与设计稿由当前 Agent 理解后在正文说明。

@@ -5,7 +5,14 @@
  * 启用的技能目录，Agent 只接受当前列表里还在的 id；找不到的点名直接忽略，不让整条消息失败。
  * 两种文本都当作不可信数据（和项目说明、技能索引一致）。
  */
-import type { AgentSummary, PromptAgent, PromptSkill, SkillCatalogEntry } from '@cairn/protocol'
+import type {
+  AgentSummary,
+  PromptAgent,
+  PromptSession,
+  PromptSkill,
+  SessionSummary,
+  SkillCatalogEntry,
+} from '@cairn/protocol'
 
 export const SKILL_CONTEXT_HEADER =
   'The user invoked these skills with / for this request. Follow their instructions for the request, ' +
@@ -14,6 +21,14 @@ export const SKILL_CONTEXT_HEADER =
 export const AGENT_CONTEXT_HEADER =
   'The user used @ to ask for the matching part of this work to be delegated to an agent. ' +
   'Call the delegate tool with the agent id below for that part; prefer delegating when that agent can complete it independently.'
+
+export const SESSION_TARGET_CONTEXT_HEADER =
+  'The user used @ to select the target sessions below and wants you to notify them. ' +
+  'Use the send_message tool to send each target a complete, self-contained handoff: include the goal, relevant background, ' +
+  'files/paths or changes, constraints, expected outcome, and whether a reply is needed. ' +
+  'Use kind "request" when the target should act or reply, and "note" for a plain update. ' +
+  "Base the message on the user's prompt and any files, images, or attachments in this turn; do not ask the user to restate it. " +
+  'Targets are in the same project, so reference project files by workspace-relative paths.'
 
 const escapeAttr = (value: string) =>
   value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
@@ -90,5 +105,46 @@ export function expandPromptAgents(
   return {
     agents,
     context: blocks.length === 0 ? undefined : `${AGENT_CONTEXT_HEADER}\n\n${blocks.join('\n')}`,
+  }
+}
+
+export interface PromptSessionExpansion {
+  readonly sessions: PromptSession[]
+  readonly context: string | undefined
+}
+
+/**
+ * 展开 `@会话名`（跨会话消息）：只接受当前会话所在项目里、未归档、非当前会话的目标，
+ * 标题以主进程的会话记录为准，避免渲染进程伪造目标或标题。
+ */
+export function expandPromptSessions(
+  available: readonly SessionSummary[],
+  currentSessionId: string,
+  requested: readonly PromptSession[],
+): PromptSessionExpansion {
+  const current = available.find((session) => session.sessionId === currentSessionId)
+  if (current === undefined) return { sessions: [], context: undefined }
+  const byId = new Map(available.map((session) => [session.sessionId, session]))
+  const sessions: PromptSession[] = []
+  const blocks: string[] = []
+  const seen = new Set<string>()
+  for (const item of requested) {
+    if (seen.has(item.sessionId) || item.sessionId === currentSessionId) continue
+    const target = byId.get(item.sessionId)
+    if (
+      target === undefined ||
+      target.status === 'archived' ||
+      target.projectPath !== current.projectPath
+    )
+      continue
+    seen.add(item.sessionId)
+    const title = target.title.trim() || target.sessionId
+    sessions.push({ sessionId: target.sessionId, title })
+    blocks.push(`<session id="${escapeAttr(target.sessionId)}" title="${escapeAttr(title)}"/>`)
+  }
+  return {
+    sessions,
+    context:
+      blocks.length === 0 ? undefined : `${SESSION_TARGET_CONTEXT_HEADER}\n\n${blocks.join('\n')}`,
   }
 }

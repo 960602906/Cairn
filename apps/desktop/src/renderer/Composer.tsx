@@ -22,14 +22,14 @@ import {
   SETTINGS_SECTIONS,
 } from './composer-commands.js'
 import {
-  agentMentionCandidates,
-  agentMentionOptions,
   availableCommands,
   commandPanel,
+  composerMentionModel,
+  EMPTY_SESSIONS,
   syncTextareaHeight,
   type AvailableComposerCommand,
 } from './composer-shared.js'
-import { extractAgents, mentionText } from './composer-tokens.js'
+import { mentionText } from './composer-tokens.js'
 import { sendGoalPrompt as runSendGoalPrompt } from './composer-actions.js'
 import { composerKeyDown, useComposerEffects, useComposerNotice } from './composer-hooks.js'
 import { ComposerForm, type ComposerFormProps } from './composer-form.js'
@@ -103,6 +103,7 @@ export function Composer({
   const permissionMode =
     useSessionStore((s) => s.settings?.permissionMode) ?? DEFAULT_PERMISSION_MODE
   const agents = useSessionStore((s) => s.agents) ?? []
+  const sessionSummaries = useSessionStore((s) => s.sessions ?? EMPTY_SESSIONS)
   const listSkills = useSessionStore((s) => s.listSkills)
   const delegationTargets = useSessionStore((s) => s.delegationTargets)
   const projects = useSessionStore((s) => s.projects)
@@ -192,14 +193,19 @@ export function Composer({
     }
   }, [delegationTargets, sessionId])
 
-  const agentOptions = useMemo(
-    () => agentMentionOptions(agents, i18n.language, delegateIds),
-    [agents, delegateIds, i18n.language],
+  const mentionModel = useMemo(
+    () =>
+      composerMentionModel({
+        agents,
+        delegateIds,
+        sessions: sessionSummaries,
+        currentSessionId: sessionId,
+        projectPath,
+        language: i18n.language,
+      }),
+    [agents, delegateIds, i18n.language, projectPath, sessionId, sessionSummaries],
   )
-  const agentMentions = useMemo(
-    () => agentMentionCandidates(agents, delegateIds),
-    [agents, delegateIds],
-  )
+  const referencesOf = mentionModel.referencesOf
 
   const commands: readonly AvailableCommand[] = availableCommands(
     skills,
@@ -233,7 +239,8 @@ export function Composer({
     textarea,
     root,
     scope: { sessionId },
-    agents: agentOptions,
+    agents: mentionModel.agentOptions,
+    sessions: mentionModel.sessionMentions,
     disabled: sending,
   })
   const panel = commandPanel(text, commands, dismissedDraft, commandIndex)
@@ -281,11 +288,6 @@ export function Composer({
       showNotice('composer.command.nothingToCompact', 'muted', 'compact')
     return compacted
   }
-
-  const referencesOf = (draft: string) => ({
-    agents: extractAgents(draft, agentMentions),
-    agentNames: agentMentions.map((item) => item.name),
-  })
 
   const insertReference = (path: string, kind: 'file' | 'dir') => {
     const element = textarea.current

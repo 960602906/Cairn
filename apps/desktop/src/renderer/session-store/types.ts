@@ -55,6 +55,7 @@ import type {
   PermissionRuleEntry,
   ProjectSummary,
   PromptAgent,
+  PromptSession,
   ProviderConfig,
   ReasoningEffort,
   RunInspectResult,
@@ -213,7 +214,8 @@ export interface SessionActions extends SessionMessagesActions {
   /**
    * 向当前会话发送文本输入；没有发送（空输入、未选中会话或请求失败）时返回 false。
    * `mode` 省略或为 `normal` 时不传给主进程，避免改掉已有调用的请求体。
-   * `references` 带上 `/技能名` 与 `@Agent名`；`agentNames` 用来把这些名字从文件引用里排除。
+   * `references` 带上 `/技能名`、`@Agent名` 与 `@会话名`；`agentNames` / `sessionNames`
+   * 用来把这些名字从文件引用里排除。
    */
   sendPrompt(
     text: string,
@@ -222,13 +224,15 @@ export interface SessionActions extends SessionMessagesActions {
       readonly skills?: readonly string[]
       readonly agents?: readonly PromptAgent[]
       readonly agentNames?: readonly string[]
+      readonly sessions?: readonly PromptSession[]
+      readonly sessionNames?: readonly string[]
       /** 待发送的附件（ADR-0052）；只有附件、没有文字也可以发送。 */
       readonly attachments?: readonly DraftAttachment[]
     },
   ): Promise<boolean>
   /**
    * 编辑一条用户消息并重发：主进程从这条消息开始回退对话，再用新文本开始一轮。
-   * 引用（`@` 文件、`@Agent`）按新文本重新展开；失败时返回 false，编辑器保持打开。
+   * 引用（`@` 文件、`@Agent`、`@会话`）按新文本重新展开；失败时返回 false，编辑器保持打开。
    */
   editMessage(
     messageId: string,
@@ -236,6 +240,8 @@ export interface SessionActions extends SessionMessagesActions {
     references?: {
       readonly agents?: readonly PromptAgent[]
       readonly agentNames?: readonly string[]
+      readonly sessions?: readonly PromptSession[]
+      readonly sessionNames?: readonly string[]
       /** 原消息里的附件；编辑文字时保留它们（ADR-0052）。 */
       readonly attachments?: readonly DraftAttachment[]
     },

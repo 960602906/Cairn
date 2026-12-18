@@ -15,11 +15,11 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react'
-import { Bot } from 'lucide-react'
+import { Bot, MessageSquare } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { FileSearchEntry } from '@cairn/protocol'
 import type { MentionAgent } from './composer-shared.js'
-import { activeMention, mentionText } from './composer-tokens.js'
+import { activeMention, mentionText, type MentionSession } from './composer-tokens.js'
 import { FileTypeIcon, FolderTypeIcon } from './file-icons.js'
 import { useSessionStore } from './store-context.js'
 import { cn, scrollIntoViewIfNeeded } from './ui/index.js'
@@ -46,9 +46,12 @@ type MentionOption =
       readonly name: string
       readonly description: string
     }
+  | ({ readonly kind: 'session' } & MentionSession)
 
 const isAgent = (option: MentionOption): option is Extract<MentionOption, { kind: 'agent' }> =>
   option.kind === 'agent'
+const isSession = (option: MentionOption): option is Extract<MentionOption, { kind: 'session' }> =>
+  option.kind === 'session'
 
 export interface MentionMenu {
   readonly open: boolean
@@ -67,6 +70,7 @@ export function useMentionMenu({
   root,
   scope,
   agents = [],
+  sessions = [],
   disabled = false,
 }: {
   readonly text: string
@@ -77,6 +81,8 @@ export function useMentionMenu({
   readonly scope: MentionScope | undefined
   /** 可用的 Agent，排在文件前面；空查询时也列出。 */
   readonly agents?: readonly MentionAgent[]
+  /** 同项目可通知的其他会话，排在 Agent 与文件之间。 */
+  readonly sessions?: readonly MentionSession[]
   readonly disabled?: boolean
 }): MentionMenu {
   const { t } = useTranslation('session')
@@ -96,23 +102,33 @@ export function useMentionMenu({
   const open =
     key !== undefined &&
     dismissed !== key &&
-    (scope !== undefined || agents.length > 0) &&
+    (scope !== undefined || agents.length > 0 || sessions.length > 0) &&
     mention !== undefined
   const current = key !== undefined && results?.key === key ? results : undefined
   const fileEntries = current?.entries ?? []
   const loading = open && scope !== undefined && current === undefined
-  const agentQuery = (mention?.query ?? '').trim().toLowerCase()
+  const queryText = (mention?.query ?? '').trim().toLowerCase()
   const matchingAgents: MentionOption[] = open
     ? agents
         .filter(
           (agent) =>
-            agentQuery === '' ||
-            agent.name.toLowerCase().includes(agentQuery) ||
-            agent.description.toLowerCase().includes(agentQuery),
+            queryText === '' ||
+            agent.name.toLowerCase().includes(queryText) ||
+            agent.description.toLowerCase().includes(queryText),
         )
         .map((agent) => ({ kind: 'agent' as const, ...agent }))
     : []
-  const options = [...matchingAgents, ...fileEntries].slice(0, SEARCH_LIMIT)
+  const matchingSessions: MentionOption[] = open
+    ? sessions
+        .filter(
+          (session) =>
+            queryText === '' ||
+            session.name.toLowerCase().includes(queryText) ||
+            session.sessionId.toLowerCase().includes(queryText),
+        )
+        .map((session) => ({ kind: 'session' as const, ...session }))
+    : []
+  const options = [...matchingAgents, ...matchingSessions, ...fileEntries].slice(0, SEARCH_LIMIT)
   const active = options.length === 0 ? -1 : Math.min(index, options.length - 1)
 
   const onCaret = () => {
@@ -170,9 +186,11 @@ export function useMentionMenu({
     if (mention === undefined) return
     const replacement = isAgent(option)
       ? mentionText(option.name, 'agent')
-      : enter && option.kind === 'dir'
-        ? mentionText(option.path, 'dir').trimEnd().replace(/"$/, '')
-        : mentionText(option.path, option.kind)
+      : isSession(option)
+        ? mentionText(option.name, 'session')
+        : enter && option.kind === 'dir'
+          ? mentionText(option.path, 'dir').trimEnd().replace(/"$/, '')
+          : mentionText(option.path, option.kind)
     const next = text.slice(0, mention.start) + replacement + text.slice(caret)
     pendingCaret.current = mention.start + replacement.length
     setText(next)
@@ -244,6 +262,31 @@ export function useMentionMenu({
                     {option.description}
                   </span>
                 )}
+              </div>
+            )
+          }
+          if (isSession(option)) {
+            return (
+              <div
+                key={`session:${option.sessionId}`}
+                id={`composer-mention-${position}`}
+                role="option"
+                aria-selected={position === active}
+                onMouseDown={(event) => {
+                  event.preventDefault()
+                  choose(option, false)
+                }}
+                onMouseEnter={() => setIndex(position)}
+                className={cn(
+                  'flex cursor-default select-none items-center gap-2 rounded-item px-2 py-1.5',
+                  position === active && 'bg-hover',
+                )}
+              >
+                <MessageSquare aria-hidden className="size-4 shrink-0 text-muted" />
+                <span className="min-w-0 flex-1 truncate text-note text-fg">{option.name}</span>
+                <span className="shrink-0 text-micro text-faint">
+                  {t('composer.mention.session')}
+                </span>
               </div>
             )
           }

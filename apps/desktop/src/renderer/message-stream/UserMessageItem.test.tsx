@@ -329,3 +329,68 @@ describe('用户消息操作栏', () => {
     }
   })
 })
+
+describe('@会话 引用', () => {
+  const session = (sessionId: string, title: string) => ({
+    sessionId,
+    title,
+    projectPath: '/w',
+    status: 'idle' as const,
+    createdAt: 1,
+    updatedAt: 1,
+  })
+  const sessionView = view([
+    ...START.slice(0, 2),
+    ev(3, 'message.user', {
+      messageId: 'u1',
+      content: text('@会话二 把改动同步过去'),
+      sessions: [{ sessionId: 's2', title: '会话二' }],
+    }),
+    ev(4, 'turn.started', {}),
+    ev(5, 'message.assistant.completed', { messageId: 'a1', content: text('好'), model }),
+    ev(6, 'turn.completed', { durationMs: 5 }),
+  ])
+
+  it('高亮会话引用，编辑重发时保留目标会话', async () => {
+    const editMessage = vi.fn(async () => true)
+    const store = createStore<Record<string, unknown>>(() => ({
+      activeSessionId: 's1',
+      awaitingTurn: {},
+      approvals: {},
+      changes: {},
+      projects: [],
+      agents: [],
+      sessions: [session('s1', '当前'), session('s2', '会话二')],
+      settings: { providers: [] },
+      sendPrompt: vi.fn(),
+      editMessage,
+      regenerate: vi.fn(async () => true),
+      deleteTurn: vi.fn(async () => true),
+    })) as unknown as SessionStore
+    const message = sessionView.messages.find((entry) => entry.role === 'user') as UserMessageView
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider store={store}>
+          <UserMessage message={message} view={sessionView} canEdit turnNumber={1} turnCount={1} />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    expect(document.querySelector('[data-token="session"]')?.textContent).toContain('@会话二')
+    const group = screen.getByTestId('user-turn-hover')
+    await userEvent.hover(group)
+    within(group).getByRole('button', { name: '编辑消息' }).focus()
+    await userEvent.click(within(group).getByRole('button', { name: '编辑消息' }))
+    const editor = screen.getByRole('textbox', { name: '编辑消息' })
+    await userEvent.type(editor, ' 补充说明')
+    await userEvent.click(screen.getByRole('button', { name: '保存并重发' }))
+    await vi.waitFor(() => expect(editMessage).toHaveBeenCalled())
+    expect(editMessage).toHaveBeenCalledWith(
+      'u1',
+      '@会话二 把改动同步过去 补充说明',
+      expect.objectContaining({
+        sessions: [{ sessionId: 's2', title: '会话二' }],
+        sessionNames: expect.arrayContaining(['会话二', 's2']),
+      }),
+    )
+  })
+})

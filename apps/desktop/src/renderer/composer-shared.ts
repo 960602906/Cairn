@@ -5,7 +5,13 @@
  * 两边共用「可用指令 → 面板 → 草稿解析 → 发送参数」这段代码，避免新对话页漏掉技能、
  * 高亮和发送时的 skills 负载。
  */
-import type { AgentSummary, SkillSummary } from '@cairn/protocol'
+import type {
+  AgentSummary,
+  PromptAgent,
+  PromptSession,
+  SessionSummary,
+  SkillSummary,
+} from '@cairn/protocol'
 import { agentName, localized } from './agents/model.js'
 import {
   COMPOSER_COMMANDS,
@@ -14,7 +20,12 @@ import {
   parseComposerCommand,
   type ComposerCommandArgs,
 } from './composer-commands.js'
-import { mentionText } from './composer-tokens.js'
+import {
+  extractAgents,
+  extractSessions,
+  mentionText,
+  type MentionSession,
+} from './composer-tokens.js'
 import type { SessionPanel } from './SessionPanels.js'
 import type { SettingsSection } from './settings/SettingsPage.js'
 
@@ -270,6 +281,107 @@ export function agentMentionCandidates(
     }
   }
   return [...byName.values()]
+}
+
+/**
+ * `@会话` 候选：只列同一项目、未归档的其他会话；同名标题用短 sessionId 区分，
+ * 未命名时直接用 sessionId。`stored` 用来兼容编辑旧消息时已改名的目标会话。
+ */
+export function sessionMentionCandidates(
+  sessions: readonly SessionSummary[],
+  currentSessionId: string | undefined,
+  projectPath: string | undefined,
+  stored: readonly PromptSession[] = [],
+): MentionSession[] {
+  const eligible =
+    projectPath === undefined
+      ? []
+      : sessions.filter(
+          (session) =>
+            session.sessionId !== currentSessionId &&
+            session.status !== 'archived' &&
+            session.projectPath === projectPath,
+        )
+  const counts = new Map<string, number>()
+  for (const session of eligible) {
+    const base = session.title.trim() || session.sessionId
+    counts.set(base, (counts.get(base) ?? 0) + 1)
+  }
+  const result: MentionSession[] = []
+  const seen = new Set<string>()
+  for (const session of eligible) {
+    const base = session.title.trim() || session.sessionId
+    const title = session.title.trim() || session.sessionId
+    const name = (counts.get(base) ?? 0) > 1 ? `${base} (${session.sessionId.slice(0, 8)})` : base
+    seen.add(session.sessionId)
+    result.push({ sessionId: session.sessionId, name, title })
+  }
+  const storedSeen = new Set<string>()
+  for (const item of stored) {
+    if (storedSeen.has(item.sessionId)) continue
+    storedSeen.add(item.sessionId)
+    const existing = result.find((candidate) => candidate.sessionId === item.sessionId)
+    if (existing !== undefined) {
+      if (existing.name !== item.title && existing.title !== item.title) {
+        const aliases = [...(existing.aliases ?? []), item.title]
+        result[result.indexOf(existing)] = { ...existing, aliases }
+      }
+      continue
+    }
+    if (seen.has(item.sessionId)) continue
+    seen.add(item.sessionId)
+    result.push({
+      sessionId: item.sessionId,
+      name: item.title,
+      title: item.title,
+      aliases: [item.sessionId],
+    })
+  }
+  return result
+}
+
+/** 会话列表尚未加载完成时的稳定空数组，避免 selector 每次返回新引用。 */
+export const EMPTY_SESSIONS: readonly SessionSummary[] = []
+
+export interface ComposerMentionModelInput {
+  readonly agents: readonly AgentSummary[]
+  readonly delegateIds?: readonly string[] | undefined
+  readonly sessions: readonly SessionSummary[]
+  readonly currentSessionId: string | undefined
+  readonly projectPath: string | undefined
+  readonly language: string
+}
+
+export interface ComposerPromptReferences {
+  readonly agents: PromptAgent[]
+  readonly agentNames: string[]
+  readonly sessions?: PromptSession[]
+  readonly sessionNames?: string[]
+}
+
+/** 输入框的 `@` 候选与发送时的引用提取；从 Composer 拆出以保持组件文件精简。 */
+export function composerMentionModel(input: ComposerMentionModelInput) {
+  const agentOptions = agentMentionOptions(input.agents, input.language, input.delegateIds)
+  const agentMentions = agentMentionCandidates(input.agents, input.delegateIds)
+  const sessionMentions = sessionMentionCandidates(
+    input.sessions,
+    input.currentSessionId,
+    input.projectPath,
+  )
+  return {
+    agentOptions,
+    sessionMentions,
+    referencesOf: (draft: string): ComposerPromptReferences => ({
+      agents: extractAgents(draft, agentMentions),
+      agentNames: agentMentions.map((item) => item.name),
+      ...(sessionMentions.length > 0
+        ? {
+            sessions: extractSessions(draft, sessionMentions),
+            sessionNames: sessionMentions.flatMap((item) => [item.name, item.sessionId]),
+          }
+        : {}),
+    }),
+  }
 }
 
 /**

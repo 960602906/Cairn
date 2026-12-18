@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
-import type { AgentSummary, SkillSummary } from '@cairn/protocol'
+import type { AgentSummary, SessionSummary, SkillSummary } from '@cairn/protocol'
 import {
   agentMentionCandidates,
   agentMentionOptions,
   availableCommands,
   commandPanel,
   parsePrompt,
+  sessionMentionCandidates,
   sessionOnlyCommand,
   syncTextareaHeight,
 } from './composer-shared.js'
@@ -68,6 +69,58 @@ describe('agentMentionOptions', () => {
       { agentId: 'user.writer', name: 'Writer', description: 'user.writer description' },
     ])
     expect(agentMentionOptions(agents, 'en-US', [])).toEqual([])
+  })
+})
+
+describe('sessionMentionCandidates', () => {
+  const session = (
+    sessionId: string,
+    title: string,
+    extra: Partial<SessionSummary> = {},
+  ): SessionSummary => ({
+    sessionId,
+    title,
+    projectPath: '/w',
+    status: 'idle',
+    createdAt: 1,
+    updatedAt: 1,
+    ...extra,
+  })
+
+  it('lists same-project, unarchived, other sessions and disambiguates duplicate titles', () => {
+    const sessions = [
+      session('s1', '当前'),
+      session('s2', '会话二'),
+      session('s3', '会话二'),
+      session('s4', '别的项目', { projectPath: '/other' }),
+      session('s5', '归档', { status: 'archived' }),
+      session('s6', '   '),
+    ]
+    expect(sessionMentionCandidates(sessions, 's1', '/w')).toEqual([
+      { sessionId: 's2', name: '会话二 (s2)', title: '会话二' },
+      { sessionId: 's3', name: '会话二 (s3)', title: '会话二' },
+      { sessionId: 's6', name: 's6', title: 's6' },
+    ])
+    expect(sessionMentionCandidates(sessions, 's1', undefined)).toEqual([])
+  })
+
+  it('keeps old titles as aliases and stored targets when editing', () => {
+    const sessions = [session('s2', '新标题')]
+    expect(
+      sessionMentionCandidates(sessions, 's1', '/w', [
+        { sessionId: 's2', title: '旧标题' },
+        { sessionId: 's9', title: '已不在列表' },
+        { sessionId: 's9', title: '重复' },
+      ]),
+    ).toEqual([
+      {
+        sessionId: 's2',
+        name: '新标题',
+        title: '新标题',
+        aliases: ['旧标题'],
+      },
+      { sessionId: 's9', name: '已不在列表', title: '已不在列表', aliases: ['s9'] },
+    ])
   })
 })
 

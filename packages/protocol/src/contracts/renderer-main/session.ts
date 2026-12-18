@@ -5,6 +5,7 @@ import {
   ModelRef,
   PromptAgent,
   PromptMention,
+  PromptSession,
   PromptSkill,
   Timestamp,
 } from '../../common.js'
@@ -12,6 +13,7 @@ import { EventEnvelopeSchema } from '../../events.js'
 import {
   MAX_PROMPT_AGENTS,
   MAX_PROMPT_MENTIONS,
+  MAX_PROMPT_SESSIONS,
   MAX_PROMPT_SKILLS,
   SESSION_TITLE_MAX_LENGTH,
 } from '../../limits.js'
@@ -98,8 +100,9 @@ export const sessionRequests = {
    * 发送用户输入。`mode: 'plan'`（M3-05）时这一轮只读并提出计划；省略为正常执行。
    * `content` 是文字与粘贴的图片（`attachment.save` 保存后的 blob 引用）。
    * `mentions` 是输入框里的 `@` 引用（ADR-0037），主进程读取后作为上下文附在这一轮输入之后。
-   * `skills` 是 `/技能名` 指定的技能，`agents` 是 `@Agent名` 要求委派的 Agent，同样由主进程
-   * 校验后展开成只给模型看的上下文；展开成功的那些随 `message.user` 落库，供界面显示标记。
+   * `skills` 是 `/技能名` 指定的技能，`agents` 是 `@Agent名` 要求委派的 Agent，`sessions` 是
+   * `@会话名` 点名的同项目目标会话；同样由主进程校验后展开成只给模型看的上下文，展开成功的那些
+   * 随 `message.user` 落库，供界面显示标记。
    */
   'session.prompt': {
     params: z.object({
@@ -109,13 +112,14 @@ export const sessionRequests = {
       mentions: z.array(PromptMention).max(MAX_PROMPT_MENTIONS).optional(),
       skills: z.array(PromptSkill).max(MAX_PROMPT_SKILLS).optional(),
       agents: z.array(PromptAgent).max(MAX_PROMPT_AGENTS).optional(),
+      sessions: z.array(PromptSession).max(MAX_PROMPT_SESSIONS).optional(),
     }),
     result: z.object({ messageId: Id }),
   },
   /**
    * 编辑一条用户消息并重发（ADR-0046）：从这条消息开始回退对话（它之后的轮次一并丢弃），
    * 再用新的内容开始一轮。工作区文件不自动撤销。只能在该轮的会话空闲时调用。
-   * `mentions` / `skills` / `agents` 与 `session.prompt` 相同，由主进程展开后附给模型。
+   * `mentions` / `skills` / `agents` / `sessions` 与 `session.prompt` 相同，由主进程展开后附给模型。
    */
   'session.editMessage': {
     params: z.object({
@@ -125,6 +129,7 @@ export const sessionRequests = {
       mentions: z.array(PromptMention).max(MAX_PROMPT_MENTIONS).optional(),
       skills: z.array(PromptSkill).max(MAX_PROMPT_SKILLS).optional(),
       agents: z.array(PromptAgent).max(MAX_PROMPT_AGENTS).optional(),
+      sessions: z.array(PromptSession).max(MAX_PROMPT_SESSIONS).optional(),
     }),
     result: z.object({ messageId: Id }),
   },

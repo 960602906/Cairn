@@ -676,29 +676,39 @@ describe('prompt', () => {
     )
   })
 
-  it('stores / skills and @ agents with the user message', async () => {
+  it('stores / skills, @ agents and @ sessions with the user message', async () => {
     const { supervisor } = fakeSupervisor()
     const { manager } = setup(supervisor, { idleTimeoutMs: 1_000 })
     const { sessionId } = manager.create({ projectPath: '/work' })
     const skills = [{ name: 'review' }]
     const agents = [{ agentId: 'user.review', name: '审查员' }]
-    manager.prompt({ sessionId, content: text('/review 看'), skills, agents, context: 'ctx' })
-    expect(published.find((e) => e.type === 'message.user')?.payload).toEqual({
-      messageId: expect.any(String),
-      content: text('/review 看'),
+    const sessions = [{ sessionId: 's2', title: '会话二' }]
+    manager.prompt({
+      sessionId,
+      content: text('/review 看 @会话二'),
       skills,
       agents,
+      sessions,
+      context: 'ctx',
+    })
+    expect(published.find((e) => e.type === 'message.user')?.payload).toEqual({
+      messageId: expect.any(String),
+      content: text('/review 看 @会话二'),
+      skills,
+      agents,
+      sessions,
       context: 'ctx',
     })
     await flush()
     startTurn(sessionId, 'id3', 't1')
     finishTurn(sessionId, 'id3', 't1')
 
-    // 空的技能与 Agent 列表不落库
-    manager.prompt({ sessionId, content: text('hi'), skills: [], agents: [] })
+    // 空的技能、Agent 与会话列表不落库
+    manager.prompt({ sessionId, content: text('hi'), skills: [], agents: [], sessions: [] })
     const last = published.filter((e) => e.type === 'message.user').at(-1)?.payload
     expect(last).not.toHaveProperty('skills')
     expect(last).not.toHaveProperty('agents')
+    expect(last).not.toHaveProperty('sessions')
   })
 
   it('restarts a stopped host with the conversation history and the run configuration', async () => {
@@ -1945,7 +1955,7 @@ describe('scheduled task sessions (ADR-0053)', () => {
 
 describe('edit and regenerate (ADR-0046)', () => {
   /** 两轮完整的问答；返回会话、运行 id、两轮的用户消息事件与最后一条助手消息 id。 */
-  async function twoTurns() {
+  async function twoTurns(secondSessions: readonly { sessionId: string; title: string }[] = []) {
     const { supervisor, hosts } = fakeSupervisor()
     const { manager } = setup(supervisor)
     const { sessionId } = manager.create({ projectPath: '/work' })
@@ -1961,7 +1971,11 @@ describe('edit and regenerate (ADR-0046)', () => {
     ])
     finishTurn(sessionId, runId, 't1')
 
-    manager.prompt({ sessionId, content: text('第二轮') })
+    manager.prompt({
+      sessionId,
+      content: text('第二轮'),
+      ...(secondSessions.length > 0 ? { sessions: [...secondSessions] } : {}),
+    })
     await flush()
     startTurn(sessionId, runId, 't2', false)
     hostEmits(sessionId, runId, [
@@ -1976,10 +1990,12 @@ describe('edit and regenerate (ADR-0046)', () => {
 
   it('编辑用户消息：回退到这一轮开头，重启宿主并用新内容重发', async () => {
     const { manager, hosts, sessionId, user2 } = await twoTurns()
+    const sessions = [{ sessionId: 's2', title: '会话二' }]
     const edited = manager.editMessage({
       sessionId,
       messageId: user2.payload.messageId,
       content: text('改过的问题'),
+      sessions,
     })
     const rewound = published.filter((event) => event.type === 'conversation.rewound').at(-1)
     expect(rewound?.payload).toEqual({ fromSeq: user2.seq, reason: 'edit' })
@@ -1997,11 +2013,13 @@ describe('edit and regenerate (ADR-0046)', () => {
     expect(published.filter((event) => event.type === 'message.user').at(-1)?.payload).toEqual({
       messageId: edited.messageId,
       content: text('改过的问题'),
+      sessions,
     })
   })
 
   it('重新生成：复用原来的输入和上下文，回退到这一轮开头', async () => {
-    const { manager, hosts, sessionId, user2 } = await twoTurns()
+    const sessions = [{ sessionId: 's2', title: '会话二' }]
+    const { manager, hosts, sessionId, user2 } = await twoTurns(sessions)
     manager.regenerate({ sessionId, messageId: 'a2' })
     const rewound = published.filter((event) => event.type === 'conversation.rewound').at(-1)
     expect(rewound?.payload).toEqual({ fromSeq: user2.seq, reason: 'regenerate' })
@@ -2013,7 +2031,7 @@ describe('edit and regenerate (ADR-0046)', () => {
       { role: 'assistant', content: text('回复一'), model: defaults.model, ts: 1_000 },
     ])
     const resent = published.filter((event) => event.type === 'message.user').at(-1)
-    expect(resent?.payload).toMatchObject({ content: text('第二轮') })
+    expect(resent?.payload).toMatchObject({ content: text('第二轮'), sessions })
   })
 
   it('编辑第一条用户消息时同步临时自动标题', async () => {

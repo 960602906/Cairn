@@ -3,6 +3,7 @@ import {
   activeMention,
   extractAgents,
   extractMentions,
+  extractSessions,
   MAX_MENTIONS,
   mentionText,
   parseMention,
@@ -183,6 +184,8 @@ describe('mentions', () => {
     expect(mentionText('my docs/a.md', 'file')).toBe('@"my docs/a.md" ')
     expect(mentionText('审查员', 'agent')).toBe('@审查员 ')
     expect(mentionText('代码 审查', 'agent')).toBe('@"代码 审查" ')
+    expect(mentionText('会话二', 'session')).toBe('@会话二 ')
+    expect(mentionText('设计 评审', 'session')).toBe('@"设计 评审" ')
   })
 
   it('leaves agent names out of file mentions', () => {
@@ -190,6 +193,34 @@ describe('mentions', () => {
     // 目录写法的末尾斜杠不影响与 Agent 名称的匹配
     expect(extractMentions('@审查员/ @a.ts', ['审查员'])).toEqual([{ path: 'a.ts' }])
     expect(extractMentions('@审查员 @a.ts')).toEqual([{ path: '审查员' }, { path: 'a.ts' }])
+  })
+})
+
+describe('extractSessions', () => {
+  const sessions = [
+    { sessionId: 's2', name: '会话二', title: '会话二' },
+    { sessionId: 's3', name: '设计 评审', title: '设计 评审', aliases: ['旧标题'] },
+  ]
+
+  it('keeps named targets in order, deduped, with quoted names and aliases', () => {
+    expect(extractSessions('@会话二 同步一下，再和 @"设计 评审" 说', sessions)).toEqual([
+      { sessionId: 's2', title: '会话二' },
+      { sessionId: 's3', title: '设计 评审' },
+    ])
+    expect(extractSessions('@s2 @会话二 @旧标题 @s3', sessions)).toEqual([
+      { sessionId: 's2', title: '会话二' },
+      { sessionId: 's3', title: '设计 评审' },
+    ])
+    expect(extractSessions('@会话 @a.ts `@会话二`', sessions)).toEqual([])
+  })
+
+  it('caps targets at the protocol limit', () => {
+    const many = Array.from({ length: 8 }, (_, index) => ({
+      sessionId: `s${index}`,
+      name: `会话${index}`,
+      title: `会话${index}`,
+    }))
+    expect(extractSessions(many.map((item) => `@${item.name}`).join(' '), many)).toHaveLength(5)
   })
 })
 

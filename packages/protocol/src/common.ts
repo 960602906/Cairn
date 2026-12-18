@@ -117,6 +117,16 @@ export const PromptAgent = z.object({ agentId: Id, name: z.string().min(1).max(2
 export type PromptAgent = z.infer<typeof PromptAgent>
 
 /**
+ * 用户用 `@会话名` 点名的目标会话：当前会话的 agent 用 `send_message` 给它们写完整交接消息。
+ * 渲染进程只提供 `sessionId`，主进程校验同项目、未归档与标题后展开成上下文。
+ */
+export const PromptSession = z.object({
+  sessionId: Id,
+  title: z.string().min(1).max(200),
+})
+export type PromptSession = z.infer<typeof PromptSession>
+
+/**
  * 推理内容的一段原始块。签名等字段对应用不透明，只用于把推理原样带回给产生它的模型：
  * Anthropic 的 thinking 签名与 redacted_thinking 数据、Gemini 的 thought signature、
  * DeepSeek（openai 格式）回传推理时使用的字段名等（M1-01b）。

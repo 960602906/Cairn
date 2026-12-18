@@ -1,5 +1,15 @@
 /** 用户消息气泡、引用/附件展示、编辑重发与重新生成回退弹窗。 */
-import { Bot, Check, Copy, FileText, Pencil, RefreshCw, Trash2, TriangleAlert } from 'lucide-react'
+import {
+  Bot,
+  Check,
+  Copy,
+  FileText,
+  MessageSquare,
+  Pencil,
+  RefreshCw,
+  Trash2,
+  TriangleAlert,
+} from 'lucide-react'
 import { memo, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SessionView, UserMessageView } from '@cairn/core'
@@ -7,6 +17,7 @@ import type {
   ContentPart,
   MentionLines,
   PromptAgent,
+  PromptSession,
   PromptSkill,
   ResolvedMention,
 } from '@cairn/protocol'
@@ -18,7 +29,8 @@ import {
   type DraftAttachment,
 } from '../composer-attachments.js'
 import { COMPOSER_COMMANDS } from '../composer-commands.js'
-import { extractAgents, parseMention, tokenize } from '../composer-tokens.js'
+import { sessionMentionCandidates } from '../composer-shared.js'
+import { extractAgents, extractSessions, parseMention, tokenize } from '../composer-tokens.js'
 import { FileTypeIcon } from '../file-icons.js'
 import { linkClass } from '../link-styles.js'
 import { lastSegment } from '../paths.js'
@@ -138,12 +150,14 @@ const UserContent = memo(function UserContent({
   mentions,
   skills,
   agents,
+  sessions,
   onOpenFile,
 }: {
   readonly parts: readonly ContentPart[]
   readonly mentions: readonly ResolvedMention[]
   readonly skills: readonly PromptSkill[]
   readonly agents: readonly PromptAgent[]
+  readonly sessions: readonly PromptSession[]
   readonly onOpenFile: ((path: string, line?: number) => void) | undefined
 }) {
   const resolved = useMemo(
@@ -151,6 +165,17 @@ const UserContent = memo(function UserContent({
     [mentions],
   )
   const agentNames = useMemo(() => new Set(agents.map((agent) => agent.name)), [agents])
+  const sessionNames = useMemo(
+    () =>
+      new Set(
+        sessions.flatMap((session) => [
+          session.title,
+          session.sessionId,
+          `${session.title} (${session.sessionId.slice(0, 8)})`,
+        ]),
+      ),
+    [sessions],
+  )
   const renderText = (text: string) =>
     tokenize(text, { commands: COMMAND_NAMES }).map((token) => {
       if (token.type === 'text') return token.text
@@ -191,6 +216,14 @@ const UserContent = memo(function UserContent({
         return (
           <span key={token.start} data-token="agent" className={mentionChipClass}>
             <Bot aria-hidden className="size-3.5" />
+            {token.text}
+          </span>
+        )
+      }
+      if (sessionNames.has(parsed.path)) {
+        return (
+          <span key={token.start} data-token="session" className={mentionChipClass}>
+            <MessageSquare aria-hidden className="size-3.5" />
             {token.text}
           </span>
         )
@@ -419,6 +452,7 @@ export function UserMessage({
   const editMessage = useSessionStore((s) => s.editMessage)
   const deleteTurn = useSessionStore((s) => s.deleteTurn)
   const agents = useSessionStore((s) => s.agents) ?? []
+  const sessionList = useSessionStore((s) => s.sessions) ?? []
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
   const [saving, setSaving] = useState(false)
@@ -466,9 +500,21 @@ export function UserMessage({
           ]
         : []
     })
+    const sessionMentions = sessionMentionCandidates(
+      sessionList,
+      view.sessionId,
+      view.info?.projectPath,
+      message.sessions ?? [],
+    )
     const sent = await editMessage(message.messageId, draft, {
       agents: extractAgents(draft, agentMentions),
       agentNames: agentMentions.map((item) => item.name),
+      ...(sessionMentions.length > 0
+        ? {
+            sessions: extractSessions(draft, sessionMentions),
+            sessionNames: sessionMentions.flatMap((item) => [item.name, item.sessionId]),
+          }
+        : {}),
       attachments,
     })
     setSaving(false)
@@ -525,6 +571,7 @@ export function UserMessage({
                 mentions={message.mentions ?? []}
                 skills={message.skills ?? []}
                 agents={message.agents ?? []}
+                sessions={message.sessions ?? []}
                 onOpenFile={onOpenFile}
               />
             </CollapsibleText>

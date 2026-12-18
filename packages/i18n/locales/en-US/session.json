@@ -625,6 +625,7 @@
   "composer.mention.loading": "Searching…",
   "composer.mention.hint": "↑↓ select · Enter insert · Tab open folder · Esc close",
   "composer.mention.truncated": "Showing the first matches. Keep typing to narrow down",
+  "composer.mention.session": "session",
   "composer.command.compact.hint": "Compact the current session's context",
   "composer.command.plan.hint": "Toggle plan mode, or add a task to send it in plan mode",
   "composer.command.model.hint": "Switch the model for the next turn; you can type its name",

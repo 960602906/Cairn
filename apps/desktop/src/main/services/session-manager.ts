@@ -411,7 +411,16 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       readonly planKickoff?: boolean
     } = {},
   ): { messageId: string } | undefined {
-    const { sessionId, content: raw, mode = 'normal', mentions, skills, agents, context } = params
+    const {
+      sessionId,
+      content: raw,
+      mode = 'normal',
+      mentions,
+      skills,
+      agents,
+      sessions,
+      context,
+    } = params
     // 图片内容不落库：事件里只保留 blob 引用（ADR-0052）。
     const typed = persistableContent(raw)
     if (closed) throw new RpcError(SessionErrorCode.Closed)
@@ -515,6 +524,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         ...(mentions && mentions.length > 0 ? { mentions } : {}),
         ...(skills && skills.length > 0 ? { skills } : {}),
         ...(agents && agents.length > 0 ? { agents } : {}),
+        ...(sessions && sessions.length > 0 ? { sessions } : {}),
         ...(context !== undefined ? { context } : {}),
       },
     })
