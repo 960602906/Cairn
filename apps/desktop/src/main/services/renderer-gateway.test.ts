@@ -127,6 +127,7 @@ let changeSets: ChangeSetCommands
 let approvals: ApprovalCommands
 let questions: QuestionCommands
 let memories: MemoryCommands
+let messages: RendererGatewayOptions['messages']
 let skills: SkillCommands & { catalog: (sessionId: string) => SkillCatalogEntry[] }
 let agents: AgentCommands
 let teams: TeamCommands
@@ -538,6 +539,32 @@ function setup(
     })),
     remove: vi.fn(() => ({})),
   }
+  messages = {
+    send: vi.fn(() => ({
+      message: {
+        messageId: 'msg-1',
+        fromSessionId: 's1',
+        toSessionId: 's2',
+        kind: 'request' as const,
+        content: '请修复测试',
+        status: 'unread' as const,
+        createdAt: 1,
+      },
+    })),
+    list: vi.fn(() => ({ inbox: [], sent: [] })),
+    markRead: vi.fn(() => ({
+      message: {
+        messageId: 'msg-1',
+        fromSessionId: 's1',
+        toSessionId: 's2',
+        kind: 'request' as const,
+        content: '请修复测试',
+        status: 'read' as const,
+        createdAt: 1,
+        readAt: 2,
+      },
+    })),
+  }
   questions = {
     pending: vi.fn(() => ({ questions: [] })),
     resolve: vi.fn(() => ({})),
@@ -673,6 +700,7 @@ function setup(
     approvals,
     questions,
     memories,
+    messages,
     skills,
     mcp: {} as unknown as McpCommands,
     agents,
@@ -1780,6 +1808,30 @@ describe('createRendererGateway: commands and lifecycle', () => {
     ).rejects.toMatchObject({ code: 'rpc.invalid_params' })
   })
 
+  it('delegates cross-session message requests (ADR-0067)', async () => {
+    const { client } = setup()
+    const send = {
+      fromSessionId: 's1',
+      toSessionId: 's2',
+      kind: 'request' as const,
+      content: '请修复测试',
+    }
+    await expect(client.request('session.message.send', send)).resolves.toEqual({
+      message: expect.anything(),
+    })
+    expect(messages.send).toHaveBeenCalledWith(send)
+    await expect(client.request('session.message.list', { sessionId: 's2' })).resolves.toEqual({
+      inbox: [],
+      sent: [],
+    })
+    expect(messages.list).toHaveBeenCalledWith({ sessionId: 's2' })
+    const read = { sessionId: 's2', messageId: 'msg-1' }
+    await expect(client.request('session.message.read', read)).resolves.toEqual({
+      message: expect.anything(),
+    })
+    expect(messages.markRead).toHaveBeenCalledWith(read)
+  })
+
   it('delegates activity requests and pushes change/open events', async () => {
     const { client } = setup()
     await expect(client.request('activity.list', {})).resolves.toEqual(ACTIVITY_RESULT)
@@ -2333,6 +2385,7 @@ describe('createRendererGateway: commands and lifecycle', () => {
       approvals,
       questions,
       memories,
+      messages,
       skills,
       mcp: {} as unknown as McpCommands,
       agents,
