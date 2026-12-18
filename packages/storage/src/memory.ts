@@ -16,11 +16,11 @@ import {
   createChangeSetsStore,
   createCommandsStore,
   createMemoriesStore,
-  createMessagesStore,
   createPermissionRulesStore,
   createScheduledTasksStore,
   createTeamsStore,
 } from './memory-stores-write.js'
+import { createMessagesStore } from './memory-stores-messages.js'
 import { matchesQuery, normalizeQuery, searchableText, searchSnippet } from './search.js'
 import {
   StorageError,
