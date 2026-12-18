@@ -472,8 +472,10 @@ export const MainForHost = defineSide({
         filePath: z.string().min(1),
         line: z.number().int().positive().optional(),
         character: z.number().int().positive().optional(),
+        symbol: z.string().min(1).optional(),
         query: z.string().optional(),
         limit: z.number().int().positive().max(100).optional(),
+        language: z.enum(['typescript', 'python', 'go', 'rust', 'c-cpp']).optional(),
       }),
       result: z.object({
         available: z.boolean(),
@@ -491,6 +493,7 @@ export const MainForHost = defineSide({
       }),
       result: z.object({
         diagnosticsText: z.string().optional(),
+        diagnosticsPending: z.boolean().optional(),
       }),
     },
     /**

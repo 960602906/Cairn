@@ -88,19 +88,15 @@ function findInPath(
   return undefined
 }
 
-export function detectLanguageServer(
+function detectFromCandidates(
   workspacePath: string,
-  filePath: string,
+  lang: LanguageInfo,
+  candidates: readonly ServerCandidate[],
   deps?: {
     readonly exists?: (p: string) => boolean
     readonly envPath?: string | undefined
   },
 ): LanguageServerSpec | undefined {
-  const lang = languageForFile(filePath)
-  if (!lang) return undefined
-  const candidates = GROUP_CANDIDATES[lang.languageGroup]
-  if (!candidates) return undefined
-
   const exists = deps?.exists ?? existsSync
   const envPath = deps?.envPath ?? process.env['PATH']
 
@@ -132,4 +128,38 @@ export function detectLanguageServer(
     }
   }
   return undefined
+}
+
+export function detectLanguageServerForGroup(
+  workspacePath: string,
+  languageGroup: string,
+  deps?: {
+    readonly exists?: (p: string) => boolean
+    readonly envPath?: string | undefined
+  },
+): LanguageServerSpec | undefined {
+  const candidates = GROUP_CANDIDATES[languageGroup]
+  if (!candidates) return undefined
+  const lang =
+    Object.values(EXT_TO_LANGUAGE).find((info) => info.languageGroup === languageGroup) ??
+    ({
+      languageGroup,
+      languageId: languageGroup === 'c-cpp' ? 'c' : languageGroup,
+    } as LanguageInfo)
+  return detectFromCandidates(workspacePath, lang, candidates, deps)
+}
+
+export function detectLanguageServer(
+  workspacePath: string,
+  filePath: string,
+  deps?: {
+    readonly exists?: (p: string) => boolean
+    readonly envPath?: string | undefined
+  },
+): LanguageServerSpec | undefined {
+  const lang = languageForFile(filePath)
+  if (!lang) return undefined
+  const candidates = GROUP_CANDIDATES[lang.languageGroup]
+  if (!candidates) return undefined
+  return detectFromCandidates(workspacePath, lang, candidates, deps)
 }

@@ -106,6 +106,71 @@ describe('run-engine-runtime-events', () => {
     expect(transition).toHaveBeenCalledWith('completed')
   })
 
+  it('shouldRetry refuses when the session cannot retry', () => {
+    expect(
+      shouldRetry(ctx({ session: () => undefined }), turn(), {
+        type: 'loop.ended',
+        outcome: 'failed',
+        retryable: true,
+        error: { code: 'network.timeout' },
+      }),
+    ).toBe(false)
+    expect(
+      shouldRetry(ctx(), turn({ retries: 99 }), {
+        type: 'loop.ended',
+        outcome: 'failed',
+        retryable: true,
+        error: { code: 'network.timeout' },
+      }),
+    ).toBe(false)
+    expect(
+      shouldRetry(ctx(), turn({ abortReason: 'user' }), {
+        type: 'loop.ended',
+        outcome: 'failed',
+        retryable: true,
+        error: { code: 'network.timeout' },
+      }),
+    ).toBe(false)
+  })
+
+  it('exceededLimit reports consecutive tool errors and active turn duration', () => {
+    const limited = ctx({
+      limits: { maxStepsPerTurn: 10, maxConsecutiveToolErrors: 2, maxTurnDurationMs: 500 },
+    })
+    expect(exceededLimit(limited, turn({ toolErrors: 2 }))).toBe('maxConsecutiveToolErrors')
+    expect(exceededLimit(limited, turn({ startedAt: 1000 }))).toBe('maxTurnDurationMs')
+  })
+
+  it('exceededLimit reports token and cost ceilings when pricing is available', () => {
+    const base = ctx()
+    const limited = ctx({
+      limits: { maxTokensPerTurn: 10, maxCostPerTurn: 1 },
+      options: {
+        ...base.options,
+        model: {
+          ...base.options.model,
+          profile: {
+            ...base.options.model.profile,
+            pricing: { inputPerMillion: 1, outputPerMillion: 1 },
+          },
+        },
+      },
+    })
+    expect(exceededLimit(limited, turn({ tokens: 10 }))).toBe('maxTokensPerTurn')
+    expect(exceededLimit(limited, turn({ cost: 2 }))).toBe('maxCostPerTurn')
+    expect(exceededLimit(ctx({ limits: { maxCostPerTurn: 1 } }), turn({ cost: 2 }))).toBeUndefined()
+  })
+
+  it('shouldRetryOverflow requires a session retry hook', () => {
+    expect(
+      shouldRetryOverflow(ctx({ session: () => undefined }), turn(), {
+        type: 'loop.ended',
+        outcome: 'failed',
+        error: { code: CONTEXT_OVERFLOW_CODE },
+      }),
+    ).toBe(false)
+  })
+
   it('shouldRetry allows ordinary retryable failures', () => {
     expect(
       shouldRetry(ctx(), turn(), {

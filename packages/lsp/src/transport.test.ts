@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { LspJsonRpcTransport } from './transport.js'
+import { LspJsonRpcTransport, shouldSpawnLanguageServerInShell } from './transport.js'
 
 const dirs: string[] = []
 function tempDir(): string {
@@ -84,6 +84,14 @@ function writeServer(dir: string): string {
   return script
 }
 
+describe('shouldSpawnLanguageServerInShell', () => {
+  it('enables shell only for Windows cmd or bat entrypoints', () => {
+    expect(shouldSpawnLanguageServerInShell('win32', 'C:\\tools\\lsp.cmd')).toBe(true)
+    expect(shouldSpawnLanguageServerInShell('win32', '/usr/bin/gopls')).toBe(false)
+    expect(shouldSpawnLanguageServerInShell('linux', 'typescript-language-server.cmd')).toBe(false)
+  })
+})
+
 describe('LspJsonRpcTransport edge cases', () => {
   it('handles JSON-RPC errors, notifications, malformed frames, and close cleanup', async () => {
     const dir = tempDir()
@@ -117,6 +125,24 @@ describe('LspJsonRpcTransport edge cases', () => {
     transport.notify('ignored')
     await expect(transport.request('ignored')).rejects.toThrow(/closed before/)
     expect(transport.isClosed).toBe(true)
+  })
+
+  it('fires onExit when the language server process terminates', async () => {
+    const dir = tempDir()
+    let resolveExit!: (code: number | null) => void
+    const exited = new Promise<number | null>((resolve) => {
+      resolveExit = resolve
+    })
+    const transport = new LspJsonRpcTransport({
+      command: process.execPath,
+      args: ['-e', 'process.exit(4)'],
+      cwd: dir,
+      onExit: (code) => {
+        resolveExit(code)
+      },
+    })
+    await expect(exited).resolves.toBe(4)
+    transport.close()
   })
 
   it('reports spawn errors, supports default options, and stringifies non-Error events', async () => {

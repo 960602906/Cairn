@@ -186,10 +186,18 @@ function flattenDocumentSymbols(
 export class LspClient {
   private readonly docVersions = new Map<string, number>()
   private readonly diagnosticsByFile = new Map<string, LspDiagnostic[]>()
+  private readonly diagnosticVersions = new Map<string, number>()
   private readonly unsubscribe: () => void
   private initialized = false
+  private initializedAtMs = 0
 
-  constructor(private readonly transport: LspJsonRpcTransport) {
+  private readonly now: () => number
+
+  constructor(
+    private readonly transport: LspJsonRpcTransport,
+    options?: { readonly now?: () => number },
+  ) {
+    this.now = options?.now ?? Date.now
     this.unsubscribe = this.transport.onNotification((method, params) => {
       if (method !== 'textDocument/publishDiagnostics' || !params || typeof params !== 'object') {
         return
@@ -213,7 +221,20 @@ export class LspClient {
         })
       }
       this.diagnosticsByFile.set(filePath, list)
+      this.diagnosticVersions.set(filePath, (this.diagnosticVersions.get(filePath) ?? 0) + 1)
     })
+  }
+
+  get initializedSinceMs(): number {
+    return this.initializedAtMs
+  }
+
+  getDiagnosticVersion(filePath: string): number {
+    return this.diagnosticVersions.get(path.resolve(filePath)) ?? 0
+  }
+
+  hasPublishedDiagnostics(filePath: string): boolean {
+    return this.getDiagnosticVersion(filePath) > 0
   }
 
   get isClosed(): boolean {
@@ -233,6 +254,8 @@ export class LspClient {
           textDocument: {
             synchronization: { didSave: true, willSave: false },
             definition: { linkSupport: true },
+            typeDefinition: { linkSupport: true },
+            declaration: { linkSupport: true },
             references: {},
             hover: { contentFormat: ['markdown', 'plaintext'] },
             documentSymbol: { hierarchicalDocumentSymbolSupport: true },
@@ -248,6 +271,7 @@ export class LspClient {
     )
     this.transport.notify('initialized', {})
     this.initialized = true
+    this.initializedAtMs = this.now()
   }
 
   syncDocument(filePath: string, languageId: string, content: string): void {
@@ -278,15 +302,16 @@ export class LspClient {
     return this.diagnosticsByFile.get(path.resolve(filePath)) ?? []
   }
 
-  async definition(
+  private async locationRequest(
+    method: 'textDocument/definition' | 'textDocument/typeDefinition' | 'textDocument/declaration',
     filePath: string,
     line: number,
     character: number,
-    timeoutMs = 5_000,
+    timeoutMs: number,
   ): Promise<readonly LspLocation[]> {
     const uri = pathToFileURL(path.resolve(filePath)).href
     const raw = await this.transport.request(
-      'textDocument/definition',
+      method,
       {
         textDocument: { uri },
         position: { line: Math.max(0, line - 1), character: Math.max(0, character - 1) },
@@ -294,6 +319,33 @@ export class LspClient {
       timeoutMs,
     )
     return normalizeLocations(raw)
+  }
+
+  async definition(
+    filePath: string,
+    line: number,
+    character: number,
+    timeoutMs = 5_000,
+  ): Promise<readonly LspLocation[]> {
+    return this.locationRequest('textDocument/definition', filePath, line, character, timeoutMs)
+  }
+
+  async typeDefinition(
+    filePath: string,
+    line: number,
+    character: number,
+    timeoutMs = 5_000,
+  ): Promise<readonly LspLocation[]> {
+    return this.locationRequest('textDocument/typeDefinition', filePath, line, character, timeoutMs)
+  }
+
+  async declaration(
+    filePath: string,
+    line: number,
+    character: number,
+    timeoutMs = 5_000,
+  ): Promise<readonly LspLocation[]> {
+    return this.locationRequest('textDocument/declaration', filePath, line, character, timeoutMs)
   }
 
   async references(

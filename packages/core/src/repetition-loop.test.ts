@@ -35,6 +35,10 @@ describe('isRepetitionLoopInText', () => {
     expect(isRepetitionLoopInText('a'.repeat(8192))).toBe(false)
   })
 
+  it('ignores whitespace-only repeating suffix units', () => {
+    expect(isRepetitionLoopInText(' '.repeat(4_000))).toBe(false)
+  })
+
   it('仍识别短语的周期重复', () => {
     expect(isRepetitionLoopInText('Run the two fixed tests.'.repeat(40))).toBe(true)
     expect(isRepetitionLoopInText('A.'.repeat(500))).toBe(true)

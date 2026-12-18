@@ -54,6 +54,13 @@ describe('resolveGoalModeIntent', () => {
     expect(resolveGoalModeIntent('写')).toEqual({ kind: 'skip' })
   })
 
+  it('starts medium-length imperative tasks without explicit verifiable keywords', () => {
+    expect(resolveGoalModeIntent('整理仓库目录')).toEqual({
+      kind: 'start',
+      condition: '整理仓库目录',
+    })
+  })
+
   it('skips very short task fragments without verifiable completion', () => {
     expect(resolveGoalModeIntent('修')).toEqual({ kind: 'skip' })
     expect(resolveGoalModeIntent('go')).toEqual({ kind: 'skip' })
@@ -79,6 +86,10 @@ describe('resolveGoalModeIntent', () => {
 })
 
 describe('normalizeGoalCondition', () => {
+  it('truncates very long conditions to the protocol limit', () => {
+    expect(normalizeGoalCondition('完成'.repeat(3_000)).length).toBe(4_000)
+  })
+
   it('strips polite prefixes and collapses whitespace', () => {
     expect(normalizeGoalCondition('  请帮我  测试全部通过  ')).toBe('测试全部通过')
     expect(normalizeGoalCondition('帮我把测试跑绿')).toBe('把测试跑绿')

@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events'
+import path from 'node:path'
 import { PassThrough } from 'node:stream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runCli, smokePackaged } from './smoke-packaged.mjs'
@@ -76,6 +77,17 @@ describe('smokePackaged', () => {
       platform: 'win32',
     })
     expect(base.cleanup).toHaveBeenCalledOnce()
+  })
+
+  it('logs a successful bundled MinGit check on Windows', async () => {
+    const child = fakeChild()
+    const verifyGit = vi.fn(() => ({ version: 'git version 2.56.0', files: 1, bytes: 1 }))
+    const log = vi.fn()
+    const promise = smokePackaged(options(child, { verifyGit, log, platform: 'win32' }))
+    child.emit('exit', 0, null)
+    await expect(promise).resolves.toEqual([])
+    expect(verifyGit).toHaveBeenCalledWith(path.join(app.directory, 'resources/git'))
+    expect(log).toHaveBeenCalledWith('bundled git: git version 2.56.0')
   })
 
   it('reports a broken bundled MinGit', async () => {
