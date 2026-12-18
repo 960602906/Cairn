@@ -75,6 +75,7 @@ describe('openSqliteStorage', () => {
         '0038_scheduled-task-worktree',
         '0039_session-list-heads',
         '0040_memory-vectors',
+        '0041_session-messages',
       ],
     })
     storage.close()
@@ -116,6 +117,7 @@ describe('openSqliteStorage', () => {
       'schema_meta',
       'schema_migrations',
       'session_list_heads',
+      'session_messages',
       'session_search_fts',
       'session_search_fts_config',
       'session_search_fts_data',
