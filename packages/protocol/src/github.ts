@@ -8,6 +8,7 @@ export const GithubStatusReason = z.enum([
   'gh_not_installed',
   'not_authenticated',
   'not_github_repo',
+  'detached_head',
 ])
 export type GithubStatusReason = z.infer<typeof GithubStatusReason>
 

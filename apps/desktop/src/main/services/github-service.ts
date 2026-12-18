@@ -103,7 +103,9 @@ export function parseGithubItemRef(
 
 function isNoPrFoundError(error: unknown): boolean {
   const msg = error instanceof RpcError ? String(error.params?.['message'] ?? error.message) : ''
-  return /no pull requests found|could not find pull request/i.test(msg)
+  return /no pull requests found|could not find pull request|not on any branch|could not determine current branch/i.test(
+    msg,
+  )
 }
 
 function deriveRepoSlug(remoteUrl: string): string | undefined {
@@ -195,6 +197,11 @@ export function createGithubService(options: GithubServiceOptions): GithubServic
     }
   }
 
+  const readBranch = async (cwd: string): Promise<string | undefined> => {
+    const branch = await runGit(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'])
+    return branch && branch !== 'HEAD' ? branch : undefined
+  }
+
   const detectDefaultBranch = async (cwd: string): Promise<string> => {
     const sym = await runGit(cwd, ['symbolic-ref', 'refs/remotes/origin/HEAD'])
     if (sym) {
@@ -225,7 +232,7 @@ export function createGithubService(options: GithubServiceOptions): GithubServic
 
   const inspectStatus = async (cwd: string): Promise<GithubStatus> => {
     const remoteUrl = await runGit(cwd, ['remote', 'get-url', 'origin'])
-    const branch = await runGit(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'])
+    const branch = await readBranch(cwd)
     const defaultBranch = await detectDefaultBranch(cwd)
     const remote = remoteUrl ? parseGitRemote(remoteUrl) : undefined
     const repo = remoteUrl ? deriveRepoSlug(remoteUrl) : undefined
@@ -261,13 +268,24 @@ export function createGithubService(options: GithubServiceOptions): GithubServic
         cwd,
         timeout: GH_TIMEOUT_MS,
       })
+      if (!branch) {
+        return {
+          available: true,
+          authenticated: true,
+          remoteKind: 'github',
+          host: remote.remoteHost,
+          repo,
+          defaultBranch,
+          reason: 'detached_head',
+        }
+      }
       return {
         available: true,
         authenticated: true,
         remoteKind: 'github',
         host: remote.remoteHost,
         repo,
-        ...(branch ? { branch } : {}),
+        branch,
         defaultBranch,
       }
     } catch {
@@ -300,6 +318,7 @@ export function createGithubService(options: GithubServiceOptions): GithubServic
 
     async prCurrent({ sessionId }) {
       const cwd = requireWorkspace(sessionId)
+      if (!(await readBranch(cwd))) return { commitsAhead: 0 }
       const defaultBranch = await detectDefaultBranch(cwd)
       const commitsAhead = await countAhead(cwd, defaultBranch)
 

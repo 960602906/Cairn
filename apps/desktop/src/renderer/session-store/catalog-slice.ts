@@ -132,28 +132,26 @@ export function createCatalogSlice({
     },
 
     async getGithubStatus(sessionId) {
-      return run(() => api.request('github.status', { sessionId }))
+      return api.request('github.status', { sessionId })
     },
 
     async getCurrentGithubPr(sessionId) {
-      return run(() => api.request('github.pr.current', { sessionId }))
+      return api.request('github.pr.current', { sessionId })
     },
 
     async draftGithubPr(sessionId, baseRef) {
-      return run(() =>
-        api.request('github.pr.draft', {
-          sessionId,
-          ...(baseRef === undefined ? {} : { baseRef }),
-        }),
-      )
+      return api.request('github.pr.draft', {
+        sessionId,
+        ...(baseRef === undefined ? {} : { baseRef }),
+      })
     },
 
     async createGithubPr(params) {
-      return run(() => api.request('github.pr.create', params))
+      return api.request('github.pr.create', params)
     },
 
     async fetchGithubItem(sessionId, ref) {
-      return run(() => api.request('github.item.get', { sessionId, ref }))
+      return api.request('github.item.get', { sessionId, ref })
     },
 
     async getMemoryEmbeddingStatus() {

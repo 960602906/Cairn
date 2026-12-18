@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { I18nextProvider } from 'react-i18next'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from '@cairn/i18n'
+import { RpcError } from '@cairn/protocol'
 import { GitPrPanel } from './GitPrPanel.js'
 import { COMPOSER_INSERT_EVENT } from './layout/shortcuts.js'
 import type { SessionStore } from './session-store.js'
@@ -146,6 +147,59 @@ describe('GitPrPanel', () => {
       })),
     })
     expect(await screen.findByText(/未检测到 gh CLI/)).toBeTruthy()
+  })
+
+  it('explains detached HEAD worktrees and translates RpcError failures', async () => {
+    const getCurrentGithubPr = vi.fn(async () => ({ commitsAhead: 0 }))
+    renderWithStore({
+      getGithubStatus: vi.fn(async () => ({
+        available: true,
+        authenticated: true,
+        remoteKind: 'github' as const,
+        host: 'github.com',
+        repo: 'acme/cairn',
+        defaultBranch: 'main',
+        reason: 'detached_head' as const,
+      })),
+      getCurrentGithubPr,
+    })
+    expect(await screen.findByText(/隔离 worktree（游离 HEAD）/)).toBeTruthy()
+    expect(getCurrentGithubPr).not.toHaveBeenCalled()
+    cleanup()
+
+    renderWithStore({
+      getGithubStatus: vi.fn(async () => ({
+        available: true,
+        authenticated: true,
+        remoteKind: 'github' as const,
+        host: 'github.com',
+        repo: 'acme/cairn',
+      })),
+      getCurrentGithubPr: vi.fn(async () => {
+        throw new RpcError('github.command_failed', { message: 'not on any branch' })
+      }),
+    })
+    expect(await screen.findByText(/GitHub 操作失败：not on any branch/)).toBeTruthy()
+    cleanup()
+
+    const draftGithubPr = vi
+      .fn()
+      .mockRejectedValueOnce(new RpcError('github.command_failed', { message: 'draft boom' }))
+      .mockRejectedValueOnce('plain failure')
+    renderWithStore({
+      getGithubStatus: vi.fn(async () => ({
+        available: true,
+        authenticated: true,
+        remoteKind: 'github' as const,
+        host: 'github.com',
+      })),
+      getCurrentGithubPr: vi.fn(async () => ({ commitsAhead: 0 })),
+      draftGithubPr,
+    })
+    await userEvent.click(await screen.findByRole('button', { name: 'AI 重新生成' }))
+    expect(await screen.findByText(/GitHub 操作失败：draft boom/)).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'AI 重新生成' }))
+    expect(await screen.findByText(/plain failure/)).toBeTruthy()
   })
 
   it('handles createGithubPr error and checkboxes when no commits ahead', async () => {

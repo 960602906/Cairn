@@ -18,7 +18,7 @@ import {
 } from './composer-attachments.js'
 import type { AvailableComposerCommand } from './composer-shared.js'
 import { ComposerAttachments } from './ComposerAttachments.js'
-import { GithubContextButton, GithubContextChips } from './ComposerGithubContext.js'
+import { GithubContextChips } from './ComposerGithubContext.js'
 import { COMMAND_LIST_ID, commandOptionId } from './ComposerCommandList.js'
 import { ComposerHighlight } from './ComposerHighlight.js'
 import { MENTION_LIST_ID, type useMentionMenu } from './ComposerMentions.js'
@@ -77,7 +77,6 @@ export interface ComposerFormProps {
   readonly setModeMenuOpen: (open: boolean) => void
   readonly githubContexts?: readonly GithubItemContext[] | undefined
   readonly onRemoveGithubContext?: ((kind: 'issue' | 'pr', number: number) => void) | undefined
-  readonly onAttachGithubRef?: ((ref: string) => Promise<string | undefined>) | undefined
   readonly onPasteText?: ((text: string) => void) | undefined
   readonly commandNotice: CommandNotice | null
   readonly fileInput: RefObject<HTMLInputElement | null>
@@ -139,7 +138,6 @@ export function ComposerForm(props: ComposerFormProps) {
     setModeMenuOpen,
     githubContexts,
     onRemoveGithubContext,
-    onAttachGithubRef,
     onPasteText,
     commandNotice,
     fileInput,
@@ -311,9 +309,6 @@ export function ComposerForm(props: ComposerFormProps) {
         >
           <Paperclip />
         </Button>
-        {onAttachGithubRef && (
-          <GithubContextButton disabled={sending} onAttach={onAttachGithubRef} />
-        )}
         <AgentPicker
           sessionId={sessionId}
           agent={agent}

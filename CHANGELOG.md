@@ -3,6 +3,18 @@
 本文件记录 Cairn 的用户可见变化，格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### Fixed
+
+- 修复隔离 worktree（游离 HEAD）会话点击 Git → PR 时因 `gh pr view` 无法识别分支而弹出未知错误的问题：现在会明确提示该会话没有可关联分支，并为 `github.*` 错误补上可读文案与主进程错误原因。
+  Fixed an unknown-error banner when opening Git → PR from an isolated worktree (detached HEAD) session, where `gh pr view` could not resolve a branch; the panel now explains that the session has no branch, and `github.*` errors show readable localized messages with the underlying reason.
+
+### Changed
+
+- 移除输入框工具栏里的 `#GitHub` 按钮与弹层；粘贴 GitHub Issue/PR 链接自动拉取上下文的芯片能力保留。
+  Removed the `#GitHub` button and popover from the composer toolbar; pasting GitHub Issue/PR URLs still attaches context chips.
+
 ## [0.2.5] - 2026-12-18
 
 ### Added
