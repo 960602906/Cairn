@@ -59,6 +59,21 @@ describe('formatInboxContext', () => {
     const text = formatInboxContext([message()])!
     expect(text).toContain('from session s1 (messageId: msg-1)')
   })
+
+  it('renders system messages without a reply hint (ADR-0067 §6)', () => {
+    const text = formatInboxContext([
+      message({
+        fromSessionId: undefined,
+        title: 'Merge conflict in 1 file: src/a.ts',
+        content: '请读取主工作区版本后重新编辑',
+      }),
+    ])!
+    expect(text).toContain(
+      '- [request] from the system merger — Merge conflict in 1 file: src/a.ts (messageId: msg-1)',
+    )
+    expect(text).toContain('请读取主工作区版本后重新编辑')
+    expect(text).not.toContain('reply with')
+  })
 })
 
 describe('send_message tool', () => {

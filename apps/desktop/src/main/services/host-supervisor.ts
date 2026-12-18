@@ -290,6 +290,11 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
         return {}
       })
 
+      endpoint.handle('host.mainFile.read', async ({ path: filePath }) => {
+        if (!options.readMainFile) throw new RpcError('run.unsupported')
+        return options.readMainFile(sessionId, filePath)
+      })
+
       endpoint.handle('host.skills', () => {
         try {
           return { skills: [...(options.loadSkills?.(sessionId, init.agent) ?? [])] }

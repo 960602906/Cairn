@@ -35,7 +35,8 @@ export interface SendMessageInput {
 
 export interface InboxMessagePreview {
   readonly messageId: string
-  readonly fromSessionId: string
+  /** 发起方会话；系统合并器写入的消息没有发起方。 */
+  readonly fromSessionId?: string | undefined
   readonly kind: SessionMessageKind
   readonly title?: string | undefined
   readonly content: string
@@ -57,9 +58,16 @@ export function formatInboxContext(
   if (shown.length === 0) return undefined
   const lines = shown.map((message) => {
     const title = message.title?.trim() ? ` — ${message.title.trim()}` : ''
-    const reply = `messageId: ${message.messageId}`
+    const sender =
+      message.fromSessionId === undefined
+        ? `from the system merger${title}`
+        : `from session ${message.fromSessionId}${title}`
+    const reply =
+      message.fromSessionId === undefined
+        ? ''
+        : `; reply with toSessionId=${message.fromSessionId} and replyToMessageId=${message.messageId}`
     return [
-      `- [${message.kind}] from session ${message.fromSessionId}${title} (${reply}); reply with toSessionId=${message.fromSessionId} and replyToMessageId=${message.messageId}`,
+      `- [${message.kind}] ${sender} (messageId: ${message.messageId})${reply}`,
       `  ${previewOf(message.content)}`,
     ].join('\n')
   })

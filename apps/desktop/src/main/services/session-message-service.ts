@@ -43,8 +43,20 @@ export interface ListSessionMessagesParams {
   readonly limit?: number | undefined
 }
 
+export interface SystemSessionMessageParams {
+  readonly toSessionId: string
+  readonly kind: SessionMessageKind
+  readonly title?: string | undefined
+  readonly content: string
+}
+
 export interface SessionMessageService {
   send(params: SendSessionMessageParams): { message: SessionMessage }
+  /**
+   * 系统合并器等系统来源写入消息（ADR-0067）：没有发起方会话，只向接收方推送 `received` 事件；
+   * 目标校验与自动处理钩子和普通发送一致。
+   */
+  sendSystem(params: SystemSessionMessageParams): { message: SessionMessage }
   list(params: ListSessionMessagesParams): {
     inbox: SessionMessage[]
     sent: SessionMessage[]
@@ -133,6 +145,36 @@ export function createSessionMessageService(
             fromSessionId,
             kind,
             ...(replyToMessageId === undefined ? {} : { replyToMessageId }),
+            ...(title === undefined ? {} : { title }),
+            content,
+          },
+        },
+      ])
+      options.onMessage?.(message)
+      return { message }
+    },
+
+    sendSystem({ toSessionId, kind, title, content }) {
+      const to = requireTarget(toSessionId)
+      const messageId = createId()
+      options.storage.messages.create({
+        messageId,
+        toSessionId,
+        kind,
+        ...(title === undefined ? {} : { title }),
+        content,
+      })
+      const message = options.storage.messages.get(messageId)!
+      options.events.publish([
+        {
+          v: 1,
+          sessionId: to.sessionId,
+          runId: to.sessionId,
+          ts: now(),
+          type: EventTypes.SESSION_MESSAGE_RECEIVED,
+          payload: {
+            messageId,
+            kind,
             ...(title === undefined ? {} : { title }),
             content,
           },

@@ -27,7 +27,8 @@ export type SessionMessageStatus = z.infer<typeof SessionMessageStatus>
 /** 一条跨会话消息。 */
 export const SessionMessage = z.object({
   messageId: Id,
-  fromSessionId: Id,
+  /** 发起方会话；系统合并器写入的冲突报告没有发起方。 */
+  fromSessionId: Id.optional(),
   toSessionId: Id,
   /** 回复某条消息时指向它。 */
   replyToMessageId: Id.optional(),

@@ -537,6 +537,56 @@ describe('conflicts', () => {
     })
   })
 
+  it('writes a conflict report into the owning session inbox (ADR-0067)', async () => {
+    await isolate()
+    writeWorkspace('src/a.ts', 'child\n')
+    const created = await createChangeSet()
+    writeProject('src/a.ts', 'main\n')
+    const sendSystem = vi.fn()
+    const withMessages = makeService({ messages: { sendSystem } })
+
+    const result = await withMessages.apply({ sessionId: 's1', changeSetId: created.changeSetId })
+    expect(result.conflicts).toEqual(['src/a.ts'])
+    expect(sendSystem).toHaveBeenCalledTimes(1)
+    expect(sendSystem).toHaveBeenCalledWith({
+      toSessionId: 's1',
+      kind: 'request',
+      title: expect.stringContaining('src/a.ts'),
+      content: expect.stringContaining('read_main_file'),
+    })
+  })
+
+  it('does not write a conflict report when nothing conflicts', async () => {
+    await isolate()
+    writeWorkspace('src/a.ts', 'child\n')
+    const created = await createChangeSet()
+    const sendSystem = vi.fn()
+    const withMessages = makeService({ messages: { sendSystem } })
+    const result = await withMessages.apply({ sessionId: 's1', changeSetId: created.changeSetId })
+    expect(result.conflicts).toEqual([])
+    expect(sendSystem).not.toHaveBeenCalled()
+  })
+
+  it('keeps the merge result when conflict report delivery fails', async () => {
+    await isolate()
+    writeWorkspace('src/a.ts', 'child\n')
+    const created = await createChangeSet()
+    writeProject('src/a.ts', 'main\n')
+    const onError = vi.fn()
+    const failing = makeService({
+      onError,
+      messages: {
+        sendSystem: () => {
+          throw new Error('inbox down')
+        },
+      },
+    })
+
+    const result = await failing.apply({ sessionId: 's1', changeSetId: created.changeSetId })
+    expect(result.conflicts).toEqual(['src/a.ts'])
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: 'inbox down' }))
+  })
+
   it('keeps the main workspace version when resolving with keep-main', async () => {
     await isolate()
     writeWorkspace('src/a.ts', 'child\n')

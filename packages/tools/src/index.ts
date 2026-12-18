@@ -19,6 +19,7 @@ export * from './write-tools.js'
 export * from './run-command.js'
 export * from './start-command.js'
 export * from './load-skill.js'
+export * from './read-main-file.js'
 export * from './agent-tools.js'
 export * from './lsp-tool.js'
 

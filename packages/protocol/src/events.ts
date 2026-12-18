@@ -160,10 +160,10 @@ const payloadSchemas = {
     title: z.string().min(1).max(SESSION_MESSAGE_TITLE_MAX).optional(),
     content: z.string().min(1).max(SESSION_MESSAGE_CONTENT_MAX),
   }),
-  /** 本会话收到一条跨会话消息（ADR-0067）。 */
+  /** 本会话收到一条跨会话消息（ADR-0067）；系统合并器写入的冲突报告没有 `fromSessionId`。 */
   'session.message.received': z.object({
     messageId: Id,
-    fromSessionId: Id,
+    fromSessionId: Id.optional(),
     kind: SessionMessageKind,
     replyToMessageId: Id.optional(),
     title: z.string().min(1).max(SESSION_MESSAGE_TITLE_MAX).optional(),

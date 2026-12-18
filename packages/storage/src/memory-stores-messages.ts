@@ -9,7 +9,7 @@ const MAX_MESSAGES_PER_QUERY = 200
 export function createMessagesStore(deps: MemoryDeps): Storage['messages'] {
   const record = (input: CreateSessionMessageInput, at: number): SessionMessageRecord => ({
     messageId: input.messageId,
-    fromSessionId: input.fromSessionId,
+    ...(input.fromSessionId === undefined ? {} : { fromSessionId: input.fromSessionId }),
     toSessionId: input.toSessionId,
     ...(input.replyToMessageId === undefined ? {} : { replyToMessageId: input.replyToMessageId }),
     kind: input.kind,
@@ -24,7 +24,7 @@ export function createMessagesStore(deps: MemoryDeps): Storage['messages'] {
   return {
     create(input) {
       const s = deps.live()
-      deps.requireSession(input.fromSessionId)
+      if (input.fromSessionId !== undefined) deps.requireSession(input.fromSessionId)
       deps.requireSession(input.toSessionId)
       if (s.messages.has(input.messageId)) {
         throw new StorageError(StorageErrorCode.Conflict, { messageId: input.messageId })

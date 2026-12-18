@@ -2404,6 +2404,31 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
         )
       })
 
+      it('stores system messages without a sender session (ADR-0067 conflict reports)', () => {
+        seed()
+        createPeer()
+        const created = storage.messages.create({
+          messageId: 'sys-1',
+          toSessionId: 's2',
+          kind: 'request',
+          title: '合并冲突',
+          content: '请重新编辑',
+        })
+        expect(created).toEqual({
+          messageId: 'sys-1',
+          toSessionId: 's2',
+          kind: 'request',
+          title: '合并冲突',
+          content: '请重新编辑',
+          status: 'unread',
+          createdAt: 100,
+        })
+        expect(storage.messages.get('sys-1')).toEqual(created)
+        expect(storage.messages.listInbox('s2').map((item) => item.messageId)).toEqual(['sys-1'])
+        expect(storage.messages.listSent('s1')).toEqual([])
+        expect(storage.messages.markRead('sys-1').status).toBe('read')
+      })
+
       it('lists inbox oldest first and sent newest first', () => {
         seed()
         createPeer()

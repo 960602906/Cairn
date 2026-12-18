@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryStorage } from '@cairn/storage'
 import { createSessionEventService } from './event-service.js'
 import { createSessionMessageService } from './session-message-service.js'
@@ -149,6 +149,54 @@ describe('SessionMessageService', () => {
     ).toMatchObject({ payload: { title: '帮我修一下', replyToMessageId: 'msg-0' } })
     expect(service.list({ sessionId: 's2', status: 'unread', limit: 1 }).inbox).toHaveLength(1)
     expect(service.list({ sessionId: 's1', status: 'unread', limit: 1 }).sent).toHaveLength(1)
+  })
+
+  it('delivers system messages without a sender session (ADR-0067 §6)', () => {
+    const { message } = service.sendSystem({
+      toSessionId: 's2',
+      kind: 'request',
+      title: 'Merge conflict in 1 file: src/a.ts',
+      content: '请读取主工作区版本后重新编辑',
+    })
+    expect(message).toMatchObject({
+      toSessionId: 's2',
+      kind: 'request',
+      title: 'Merge conflict in 1 file: src/a.ts',
+      content: '请读取主工作区版本后重新编辑',
+      status: 'unread',
+    })
+    expect(message.fromSessionId).toBeUndefined()
+    expect(events.readAfter('s2', 0).map((event) => event.type)).toEqual([
+      'session.message.received',
+    ])
+    expect(events.readAfter('s1', 0)).toEqual([])
+    expect(events.readAfter('s2', 0)[0]?.payload).toMatchObject({
+      messageId: message.messageId,
+      kind: 'request',
+      title: 'Merge conflict in 1 file: src/a.ts',
+      content: '请读取主工作区版本后重新编辑',
+    })
+    expect(service.list({ sessionId: 's2' }).inbox).toHaveLength(1)
+    expect(service.list({ sessionId: 's1' }).sent).toHaveLength(0)
+    expect(service.markRead({ sessionId: 's2', messageId: message.messageId }).message.status).toBe(
+      'read',
+    )
+  })
+
+  it('notifies onMessage for system messages and rejects missing or archived targets', () => {
+    const onMessage = vi.fn()
+    const hooked = createSessionMessageService({ storage, events, now: () => 1_000, onMessage })
+    hooked.sendSystem({ toSessionId: 's2', kind: 'request', content: '冲突报告' })
+    expect(onMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ toSessionId: 's2', content: '冲突报告' }),
+    )
+    expect(() =>
+      hooked.sendSystem({ toSessionId: 'missing', kind: 'note', content: '没有这个会话' }),
+    ).toThrowError(expect.objectContaining({ code: 'session_message.target_not_found' }))
+    storage.sessions.archive('s2')
+    expect(() =>
+      hooked.sendSystem({ toSessionId: 's2', kind: 'note', content: '归档了' }),
+    ).toThrowError(expect.objectContaining({ code: 'session_message.target_not_found' }))
   })
 
   it('calls the onMessage hook after publishing events (ADR-0067)', () => {

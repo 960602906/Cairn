@@ -1,6 +1,6 @@
 # Cairn 里程碑 13：跨会话协作（草案）
 
-> 状态：进行中（S-01～S-04 已合入，见 §6 实施记录）。
+> 状态：进行中（S-01～S-05 已合入，见 §6 实施记录）。
 > 前置：顶层会话 worktree 已落地（`session.create { worktree: true }` → `createIsolated` → shadow Git worktree）。
 > 上级文档：[架构设计](../architecture.md) §26；前一阶段：[M12](m12.md)。
 > 相关决策：[ADR-0067](../adr/0067-session-collaboration.md)、ADR-0003、ADR-0005、ADR-0008、ADR-0031、ADR-0032、ADR-0053。
@@ -143,7 +143,11 @@
 - **S-04（#545）**：渲染层收件箱面板 `MessagesPanel`（收件箱 / 已发送、标为已读、回复、写消息表单与
   错误提示）、`session-store` 的 `messages` 切片（`listMessages` / `sendMessage` / `markMessageRead`，
   收到 `session.message.*` 事件自动刷新）、标签栏未读角标、中英文文案与 e2e 流程。
-- **S-05（本 PR）**：迁移 `0042-session-auto-handle-inbox`（幂等加列，默认关）与存储/内存/契约测试；
+- **S-05（#546）**：迁移 `0042-session-auto-handle-inbox`（幂等加列，默认关）与存储/内存/契约测试；
   `SessionSummary.autoHandleInbox` 与 `session.setAutoHandleInbox` 命令；主进程 `startup-messages`
   接线 `createAutoHandleInbox`（仅请求、开启、空闲时先标已读再 `promptScheduled` 无人值守运行）；
   收件箱面板会话级开关、中英文文案与单测 / e2e。
+- **S-06（本 PR）**：迁移 `0043-session-message-system-sender`（`from_session_id` 可空）；消息服务新增
+  `sendSystem` 系统来源投递；`change-set-service` 合并冲突时经 `buildConflictReport` 写入拥有该改动集的
+  会话收件箱（`kind: 'request'`）；宿主新增只读工具 `read_main_file` 与 `host.mainFile.read`
+  （`createPathResolver(projectPath)` 校验，截断 / 二进制保护）；系统消息注入与收件箱展示兼容。

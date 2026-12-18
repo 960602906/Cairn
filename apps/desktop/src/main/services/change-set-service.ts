@@ -29,7 +29,9 @@ import type { ChangeSetFileRecord, ChangeSetRecord, Storage } from '@cairn/stora
 import type { GitRunner } from '@cairn/checkpoint'
 import { createPathResolver, decodeFile } from '@cairn/tools'
 import { sha256, type BlobStore } from './blob-store.js'
+import { buildConflictReport } from './change-set-conflict-report.js'
 import type { SessionEventService } from './event-service.js'
+import type { SessionMessageService } from './session-message-service.js'
 import type { WorkspaceService } from './workspace-service.js'
 
 export const ChangeSetErrorCode = {
@@ -66,6 +68,8 @@ export interface ChangeSetServiceOptions {
   readonly git: GitRunner
   /** 会话是否正在运行、撤销改动或恢复检查点。 */
   readonly isBusy?: (sessionId: string) => boolean
+  /** 冲突报告（ADR-0067 §5）：合并产生冲突时写入拥有该改动集的会话收件箱。 */
+  readonly messages?: Pick<SessionMessageService, 'sendSystem'>
   readonly now?: () => number
   readonly createId?: () => string
   readonly onError?: (error: unknown) => void
@@ -647,6 +651,24 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
           path: file.path,
           resolution: 'pending',
         })
+      }
+      if (conflicts.length > 0 && options.messages) {
+        const report = buildConflictReport({
+          changeSetId,
+          childRunId: record.runId,
+          paths: conflicts.map((file) => file.path),
+        })
+        try {
+          options.messages.sendSystem({
+            toSessionId: record.sessionId,
+            kind: 'request',
+            title: report.title,
+            content: report.content,
+          })
+        } catch (error) {
+          // 投递失败不影响合并结果与冲突状态。
+          onError(error)
+        }
       }
       if (applied.length > 0) {
         publish(record, EventTypes.CHANGESET_APPLIED, {

@@ -765,6 +765,94 @@ describe('agent host', () => {
     )
   })
 
+  it('injects system conflict reports without a reply target (ADR-0067 §6)', async () => {
+    const prompts: string[] = []
+    const script: FakeScript = { turns: [{ steps: [{ kind: 'reply', text: 'ok' }] }] }
+    const h = setup(script, {
+      createRuntime: (model) => {
+        const fake = new FakeRuntime(script)
+        return {
+          runtime: {
+            id: 'spy',
+            async createSession(sessionInit) {
+              const session = await fake.createSession(sessionInit)
+              return {
+                prompt: (input: Parameters<typeof session.prompt>[0]) => session.prompt(input),
+                steer: (input: Parameters<typeof session.steer>[0]) => session.steer(input),
+                abort: () => session.abort(),
+                onEvent: (listener: Parameters<typeof session.onEvent>[0]) =>
+                  session.onEvent(listener),
+                exportHistory: () => session.exportHistory(),
+                dispose: () => session.dispose(),
+                setSystemPrompt(prompt: string) {
+                  prompts.push(prompt)
+                },
+              }
+            },
+          },
+          model: fakeModel(model),
+        }
+      },
+    })
+    h.main.handle('host.messages.targets', () => ({ targets: [] }))
+    h.main.handle('host.messages.inbox', () => ({
+      messages: [
+        {
+          messageId: 'msg-sys',
+          toSessionId: 's1',
+          kind: 'request' as const,
+          title: 'Merge conflict in 1 file: src/a.ts',
+          content: 'Read the main workspace version with read_main_file.',
+          status: 'unread' as const,
+          createdAt: 7,
+        },
+      ],
+      hasMore: false,
+    }))
+    h.main.handle('host.messages.read', () => ({}))
+    await h.main.request('host.init', init)
+    await h.main.request('host.prompt', { messageId: 'm1', content: text('hi') })
+    await h.waitFor('turn.completed')
+    const prompt = prompts.find((item) => item.includes('from the system merger'))!
+    expect(prompt).toContain(
+      '- [request] from the system merger — Merge conflict in 1 file: src/a.ts (messageId: msg-sys)',
+    )
+    expect(prompt).toContain('Read the main workspace version with read_main_file.')
+    expect(prompt).not.toContain('reply with toSessionId=undefined')
+  })
+
+  it('reads main workspace files through read_main_file (ADR-0067 §6)', async () => {
+    const script: FakeScript = {
+      turns: [
+        {
+          steps: [
+            { kind: 'tool', name: 'read_main_file', input: { path: 'src/a.ts' } },
+            { kind: 'tool', name: 'read_main_file', input: { path: 'missing.ts' } },
+            { kind: 'reply', text: 'done' },
+          ],
+        },
+      ],
+    }
+    const h = setup(script, { registerTools: (registry) => registry.register(echoTool) })
+    h.main.handle('host.mainFile.read', ({ path: filePath }: { path: string }) => {
+      if (filePath === 'missing.ts') throw new RpcError('main_file.not_found', { path: filePath })
+      return { content: 'main version\n', size: 13, truncated: false }
+    })
+    await h.main.request('host.init', { ...init, permissionRules: presetRules('auto') })
+    await h.main.request('host.prompt', { messageId: 'm1', content: text('check the conflict') })
+    await h.waitFor('turn.completed')
+    expect(h.events.find((event) => event.type === 'tool.completed')?.payload).toMatchObject({
+      output: text('Main workspace file: src/a.ts (13 bytes)\n\nmain version\n'),
+    })
+    const failed = h.events.find((event) => event.type === 'tool.failed')?.payload
+    expect(failed).toMatchObject({
+      error: {
+        code: 'tool.execution_failed',
+        params: { path: 'missing.ts', code: 'main_file.not_found' },
+      },
+    })
+  })
+
   it('turns a memory write rejection into a tool failure with the reason (M7-03)', async () => {
     const script: FakeScript = {
       turns: [

@@ -285,6 +285,26 @@ describe('MessagesPanel（ADR-0067）', () => {
     expect(screen.getByText('这个项目里还没有其他会话。')).toBeTruthy()
   })
 
+  it('shows system conflict reports with the system sender and no reply button', async () => {
+    const { store } = makeStore({
+      pair: {
+        inbox: [
+          message({
+            fromSessionId: undefined,
+            title: 'Merge conflict in 1 file: src/a.ts',
+            content: '请读取主工作区版本后重新编辑',
+          }),
+        ],
+        sent: [],
+      },
+    })
+    wrap(<MessagesPanel sessionId="s1" view={view} active />, store)
+    expect(await screen.findByText('来自 系统合并器')).toBeTruthy()
+    expect(screen.getByText('请读取主工作区版本后重新编辑')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '回复' })).toBeNull()
+    expect(screen.getByRole('button', { name: '标为已读' })).toBeTruthy()
+  })
+
   it('toggles auto-handling of incoming requests and shows failures', async () => {
     const user = userEvent.setup()
     const setAutoHandleInbox = vi.fn(async () => true)

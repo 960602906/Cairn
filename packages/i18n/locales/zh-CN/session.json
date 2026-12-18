@@ -1383,5 +1383,6 @@
   "messages.autoHandle": "空闲时自动处理收到的请求",
   "messages.autoHandleHint": "开启后，收到同项目的请求消息且本会话空闲时，会自动开始一轮无人值守运行；审批仍按无人值守规则处理。",
   "messages.autoHandleSaving": "正在保存…",
-  "messages.autoHandleFailed": "没能更新自动处理开关，请重试。"
+  "messages.autoHandleFailed": "没能更新自动处理开关，请重试。",
+  "messages.systemSender": "系统合并器"
 }
