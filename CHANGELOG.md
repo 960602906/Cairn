@@ -3,19 +3,34 @@
 本文件记录 Cairn 的用户可见变化，格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
-
-### Changed
-
-- 重构 Agent / 团队选择器为二级列表：主列表只保留智能体、计划、目标与「更多 Agent」「团队模板」入口；自定义 Agent 收进「更多 Agent」，全部团队模板收进「团队模板」二级列表并分为「常用模板」与「专家团」，专家团直接显示成员领域。搜索绕过层级直接命中，支持返回按钮与 `←` 返回，当前选中项在入口行显示「当前：…」；`AgentTeamSummary` 新增 `members` 供选择器分组与领域展示。
-  Redesigned the agent and team picker as a two-level list: the main list keeps only Agent, Plan, Goal, a "More agents" entry when custom agents exist, and a single "Team templates" entry; custom agents move into the secondary agent list, and all team templates move into a secondary list split into "Templates" and "Expert panels" with expert domains shown inline. Search bypasses the hierarchy, Back/ArrowLeft returns, and the active custom agent or team is marked "Current: …" on its entry; `AgentTeamSummary` now carries `members` for grouping and domain labels.
+## [0.2.5] - 2026-12-18
 
 ### Added
+
+- 记忆语义检索（Embedding）：新增 `memoryEmbeddingModel` 设置，支持 OpenAI-compatible `/embeddings` 与 Gemini `:embedContent`；写入、更新与确认记忆时异步建立向量索引，空闲巩固自动补齐缺失向量，记忆召回改为关键词与语义的混合检索；「设置 → 记忆 → 提取与策略」可选择供应商与模型、测试连通性并查看索引进度。
+  Added semantic memory retrieval (embeddings): a new `memoryEmbeddingModel` setting supports OpenAI-compatible `/embeddings` and Gemini `:embedContent`, vectors are indexed asynchronously on memory writes, updates and approvals with missing ones backfilled during idle consolidation, and recall now runs hybrid keyword + semantic search; Settings → Memory lets you pick a provider and model, test connectivity and check indexing progress.
+
+- 新增只读 `lsp` 工具与通用 LSP 客户端：主进程按工作区懒启动并复用语言服务器（TypeScript/JavaScript、Python、Go、Rust、C/C++），提供 definition、references、hover 与文档/工作区符号查询，支持按符号名查找、跟踪 import/re-export 跳到真实实现并附带源码片段；`edit_file` / `write_file` 写入后若已有活跃服务器会同步变更并可返回新增诊断；未安装对应服务器时平滑退回 `search` / `read_file`。
+  Added a read-only `lsp` tool and generic LSP client: language servers (TypeScript/JavaScript, Python, Go, Rust, C/C++) are launched lazily per workspace and reused in the main process, covering definition, references, hover, and document/workspace symbol queries, symbol-name lookup, and import/re-export following to real implementations with source snippets; `edit_file` / `write_file` sync changes to an already-active server and can return new diagnostics; when no server is installed, agents fall back to `search` / `read_file`.
+
+- GitHub 工作流集成：新增 `Git → PR` 面板查看当前分支 PR 的 CI 检查与评论、一键「带入对话处理」，并由 AI 生成 PR 标题与描述草稿（推送与创建 PR 仍需显式确认）；输入框 `#GitHub` 选择器与粘贴的 Issue/PR URL 可直接引用上下文（以不可信上下文边界注入）。复用本地 `gh` 登录态、不保存凭据，非 GitHub 仓库会隐藏相关入口。
+  Added GitHub workflow integration: a new Git → PR panel shows the current branch's PR with CI checks and comments, a one-click "bring into chat" action, and AI-generated PR title/description drafts (pushing and creating the PR still need explicit confirmation); the composer's `#GitHub` picker and pasted Issue/PR URLs attach context behind untrusted-context boundaries. It reuses the local `gh` login without storing credentials and hides GitHub-only entry points for non-GitHub repositories.
 
 - 新增内置专家团模板与六位只读领域专家（安全、性能、可访问性、兼容性、架构、测试策略）：提供通用「专家团」以及「发布前体检专家团」「重构评审专家团」「界面体验专家团」四个模板。主控按问题在同一轮并行召集专家，核对关键结论后输出共识、分歧与未覆盖风险，再自行修改代码；专家不进入内置 Agent 列表与会话选择器，也不在普通会话中默认可委派。
   Added built-in expert panel templates and six read-only domain experts (security, performance, accessibility, compatibility, architecture, test strategy): a general "Expert panel" plus "Pre-release checkup", "Refactor review", and "UI experience" panels. The coordinator convenes relevant experts in parallel, verifies key claims, and reports consensus, disagreements, and uncovered risks before making any edits. Experts stay hidden from the built-in agent list and picker and are not delegate targets in ordinary sessions.
 
+### Changed
+
+- 右侧工作台「计划」与「目标」面板合并为统一的「进度」面板，按 目标 → 计划 → 独立任务列表 分块展示，并自动去重已被当前计划吸收的任务列表；目标条、计划卡与任务进度均跳转到该面板，同时兼容旧的 `plan` / `goal` 标识。
+  The right-side workbench Plan and Goal tabs are merged into a single Progress panel laid out as Goal → Plan → standalone task lists, automatically deduplicating task lists absorbed by the active plan; the goal bar, plan cards and task progress all open this panel, with backward compatibility for legacy `plan` / `goal` ids.
+
+- 重构 Agent / 团队选择器为二级列表：主列表只保留智能体、计划、目标与「更多 Agent」「团队模板」入口；自定义 Agent 收进「更多 Agent」，全部团队模板收进「团队模板」二级列表并分为「常用模板」与「专家团」，专家团直接显示成员领域。搜索绕过层级直接命中，支持返回按钮与 `←` 返回，当前选中项在入口行显示「当前：…」；`AgentTeamSummary` 新增 `members` 供选择器分组与领域展示。
+  Redesigned the agent and team picker as a two-level list: the main list keeps only Agent, Plan, Goal, a "More agents" entry when custom agents exist, and a single "Team templates" entry; custom agents move into the secondary agent list, and all team templates move into a secondary list split into "Templates" and "Expert panels" with expert domains shown inline. Search bypasses the hierarchy, Back/ArrowLeft returns, and the active custom agent or team is marked "Current: …" on its entry; `AgentTeamSummary` now carries `members` for grouping and domain labels.
+
 ### Fixed
+
+- `remember` / `forget` 记忆提议同样静默：所有待审批记忆统一进入记忆面板，不再在对话区弹窗。
+  `remember` / `forget` memory proposals are now silent as well: all pending memories queue in the memory panel instead of popping up over the conversation.
 
 - 修复 worktree 会话中 Git「改动」面板与文件 Diff 仍读取项目主目录，导致点击改动文件看不到实际差异的问题；现在按会话工作区读取提交图、未提交状态与文件差异。
   Fixed the Git changes panel and file diff in worktree sessions reading the project root instead of the session workspace, so clicking a changed file no longer shows an empty diff; commit graph, working status, and file diff now use the session workspace.
@@ -1341,7 +1356,8 @@ Beta 版本。Windows x64、macOS arm64/x64 与 Linux x64 的发布产物需通�
 - 单实例锁在打开数据库之前获取，避免两个实例同时写入。
 - 诊断包导出前统一脱敏用户目录、API Key 与令牌。
 
-[Unreleased]: https://github.com/960602906/Cairn/compare/v0.2.4...HEAD
+[Unreleased]: https://github.com/960602906/Cairn/compare/v0.2.5...HEAD
+[0.2.5]: https://github.com/960602906/Cairn/releases/tag/v0.2.5
 [0.2.4]: https://github.com/960602906/Cairn/releases/tag/v0.2.4
 [0.2.3]: https://github.com/960602906/Cairn/releases/tag/v0.2.3
 [0.2.2]: https://github.com/960602906/Cairn/releases/tag/v0.2.2
