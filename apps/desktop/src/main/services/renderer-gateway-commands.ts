@@ -4,6 +4,7 @@ export const DEFAULT_FRAME_MS = 33
 import type { z } from 'zod'
 import {
   RpcError,
+  EventTypes,
   type CommandOutputPush,
   type EventEnvelope,
   type MainForRenderer,
@@ -113,7 +114,7 @@ export function registerMessageHandlers(
 ): void {
   endpoint.handle('session.message.send', (params) => messages.send(params))
   endpoint.handle('session.message.list', (params) => messages.list(params))
-  endpoint.handle('session.message.read', (params) => messages.markRead(params))
+  endpoint.handle(EventTypes.SESSION_MESSAGE_READ, (params) => messages.markRead(params))
 }
 
 export interface GithubCommands {
