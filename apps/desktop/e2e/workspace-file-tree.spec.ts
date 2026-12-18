@@ -19,14 +19,9 @@ test('工作空间菜单与文件树的新增、重命名、删除和移除', as
   const workspaces = window.getByRole('region', { name: '工作空间' })
   await expect(workspaces).toContainText('project')
   const row = workspaces.locator('li').filter({ hasText: 'project' })
-  const workspaceIcon = row.locator('button').first().locator('img').first()
-  await expect
-    .poll(() =>
-      workspaceIcon.evaluate(
-        (image) => (image as unknown as { readonly naturalWidth: number }).naturalWidth,
-      ),
-    )
-    .toBeGreaterThan(0)
+  const workspaceIcon = row.locator('button').first().locator('[data-skin]').first()
+  await expect(workspaceIcon).toBeVisible()
+  await expect(workspaceIcon.locator('svg')).toHaveCount(1)
 
   await row.hover()
   await row.getByRole('button', { name: '工作空间操作' }).click()

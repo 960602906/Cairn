@@ -129,6 +129,17 @@
   --sh-raise:
     inset 0 0.5px 0 0 var(--top-glint), 0 0 0 0.5px var(--hair2), 0 1px 2px rgba(0, 0, 0, 0.22);
 
+  /* 工作空间文件夹图标：跟随系统（macOS 蓝 / Windows 黄），浅深色一致 */
+  --workspace-folder-blue-light: #7cc8ff;
+  --workspace-folder-blue: #3f98f2;
+  --workspace-folder-blue-deep: #2b7fdd;
+  --workspace-folder-yellow-light: #ffe18a;
+  --workspace-folder-yellow: #f8be43;
+  --workspace-folder-yellow-deep: #e9a92e;
+  --workspace-folder-glint: rgba(255, 255, 255, 0.55);
+  --workspace-folder-shade-mac: rgba(20, 80, 170, 0.16);
+  --workspace-folder-shade-windows: rgba(150, 95, 0, 0.16);
+
   /* 下拉箭头的图像；彩色配色沿用基础配色的弱化文字颜色 */
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2398a2b1' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
@@ -246,6 +257,17 @@
   /* 设置页 / 管理页的卡片：顶部微光 + 发丝描边 + 轻投影 */
   --sh-raise:
     inset 0 0.5px 0 0 var(--top-glint), 0 0 0 0.5px var(--hair2), 0 1px 2px rgba(20, 22, 30, 0.04);
+
+  /* 工作空间文件夹图标：跟随系统（macOS 蓝 / Windows 黄），浅深色一致 */
+  --workspace-folder-blue-light: #7cc8ff;
+  --workspace-folder-blue: #3f98f2;
+  --workspace-folder-blue-deep: #2b7fdd;
+  --workspace-folder-yellow-light: #ffe18a;
+  --workspace-folder-yellow: #f8be43;
+  --workspace-folder-yellow-deep: #e9a92e;
+  --workspace-folder-glint: rgba(255, 255, 255, 0.55);
+  --workspace-folder-shade-mac: rgba(20, 80, 170, 0.16);
+  --workspace-folder-shade-windows: rgba(150, 95, 0, 0.16);
 
   /* 下拉箭头的图像；彩色配色沿用基础配色的弱化文字颜色 */
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%235c5c66' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");

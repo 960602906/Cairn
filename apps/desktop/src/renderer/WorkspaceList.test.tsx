@@ -94,18 +94,24 @@ afterEach(() => {
 })
 
 describe('WorkspaceList', () => {
-  it('uses the material folder icon and its open variant', async () => {
+  it('uses an 18px system-colored folder icon and swaps open/closed variants', async () => {
     const { container } = setup([project({ path: '/work/src' })])
     const section = screen.getByRole('region', { name: '工作空间' })
-    // 图标映射在首次渲染之后异步加载，首帧是通用目录图标。
-    await waitFor(() =>
-      expect(section.querySelector('img')?.getAttribute('src')).toBe('./folder-src-open.svg'),
-    )
+    const icon = section.querySelector('[data-skin="mac"]')
+    expect(icon).toBeTruthy()
+    expect(icon?.className).toContain('size-[18px]')
+    expect(icon?.getAttribute('data-expanded')).toBe('true')
+    expect(container.querySelector('img')).toBeNull()
 
     await userEvent.click(within(section).getByRole('button', { name: 'demo 的会话' }))
-    await waitFor(() =>
-      expect(container.querySelector('img')?.getAttribute('src')).toBe('./folder-src.svg'),
-    )
+    expect(section.querySelector('[data-skin="mac"]')?.getAttribute('data-expanded')).toBe('false')
+  })
+
+  it('uses the windows folder skin on Windows', () => {
+    ;(window as { cairn?: unknown }).cairn = { windowControls: { platform: 'win32' } }
+    const { container } = setup([project({ path: '/work/src' })])
+    expect(container.querySelector('[data-skin="windows"]')).toBeTruthy()
+    expect(container.querySelector('[data-skin="mac"]')).toBeNull()
   })
 
   it('sorts pinned first, archived last, then by activity', () => {
@@ -409,7 +415,8 @@ describe('WorkspaceList', () => {
     })
     const row = screen.getByRole('button', { name: 'demo 的会话' })
     expect(row.getAttribute('aria-current')).toBe('true')
-    expect(container.querySelector('.bg-accent-soft')).toBeTruthy()
+    expect(row.parentElement?.className).toContain('text-fg')
+    expect(container.querySelector('.bg-accent-soft')).toBeNull()
     await userEvent.click(row)
     expect(onSelectWorkspace).toHaveBeenCalledWith(expect.objectContaining({ path: '/work/demo' }))
   })

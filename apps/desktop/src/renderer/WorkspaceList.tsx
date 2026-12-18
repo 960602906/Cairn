@@ -21,13 +21,12 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PROJECT_NAME_MAX_LENGTH, type ProjectSummary, type SessionSummary } from '@cairn/protocol'
 import { getMainApi } from './api.js'
-import { FolderTypeIcon } from './file-icons.js'
-import { lastSegment } from './paths.js'
 import { projectDisplayName } from './project-name.js'
 import { SessionItem } from './SessionList.js'
 import { isSidebarSession } from './session-sidebar.js'
 import { useSessionStore } from './store-context.js'
 import { WorkspaceCreateDialog } from './WorkspaceCreateDialog.js'
+import { WorkspaceFolderIcon } from './workspace-folder-icon.js'
 import {
   Button,
   cn,
@@ -142,9 +141,9 @@ function WorkspaceRow({
     <li className="group relative">
       <div
         className={cn(
-          'flex h-[33px] items-center rounded-item pr-7 pl-1 text-note text-fg2',
+          'flex h-9 items-center rounded-item pr-7 pl-1 text-note text-fg2',
           archived ? 'opacity-65' : 'hover:bg-hover',
-          selected && !archived && 'bg-accent-soft text-fg hover:bg-accent-soft',
+          selected && !archived && 'text-fg',
         )}
       >
         <button
@@ -166,7 +165,7 @@ function WorkspaceRow({
               !collapsed && 'rotate-90',
             )}
           />
-          <FolderTypeIcon name={lastSegment(project.path)} expanded={!collapsed} />
+          <WorkspaceFolderIcon expanded={!collapsed} />
           <span className="min-w-0 flex-1 truncate">{displayName}</span>
           {pinned && (
             <Pin aria-label={t('workspace.unpin')} className="size-3 shrink-0 text-accent" />
@@ -177,7 +176,7 @@ function WorkspaceRow({
         </button>
       </div>
       {!collapsed && visible.length > 0 && (
-        <div className="mt-0.5 pl-5">
+        <div className="mt-0.5 pl-6">
           <ul className="flex flex-col gap-px">
             {visible.map((session) => (
               <SessionItem
@@ -216,7 +215,7 @@ function WorkspaceRow({
           )}
         </div>
       )}
-      <div className="absolute top-[5px] right-1 flex items-center gap-0.5">
+      <div className="absolute top-1.5 right-1 flex items-center gap-0.5">
         {!archived && onNewConversation && (
           <button
             type="button"
