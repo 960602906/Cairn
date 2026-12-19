@@ -54,7 +54,7 @@ async function createWorktreeSession(
 
 type Scripts = Record<string, { name: string; arguments: Record<string, unknown> }[]>
 
-test('跨会话消息：归档或不存在的目标被拒绝', async ({ launch, userData }) => {
+test('跨会话消息：归档、不存在或自己的目标被拒绝', async ({ launch, userData }) => {
   const { window } = await launch()
   const project = projectDir(userData)
   const from = await createSession(window, project, '会话 A')
@@ -82,6 +82,24 @@ test('跨会话消息：归档或不存在的目标被拒绝', async ({ launch, 
     ok: false,
     error: { code: 'session_message.target_not_found' },
   })
+
+  const toSelf = await rawRpc(window, 'session.message.send', {
+    fromSessionId: from,
+    toSessionId: from,
+    kind: 'note',
+    content: '发给自己',
+  })
+  expect(toSelf).toMatchObject({
+    ok: false,
+    error: { code: 'session_message.self_send' },
+  })
+
+  // 三次拒绝都不能落库或写事件：收件箱与发件箱仍为空。
+  const listed = await rpc<{ inbox: unknown[]; sent: unknown[] }>(window, 'session.message.list', {
+    sessionId: from,
+  })
+  expect(listed.inbox).toHaveLength(0)
+  expect(listed.sent).toHaveLength(0)
 })
 
 test('跨会话消息：截断预览用 read_message 读取全文', async ({ launch, userData }) => {
