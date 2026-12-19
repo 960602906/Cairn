@@ -377,6 +377,24 @@ describe('Composer prompt suggestions', () => {
     expect(input().placeholder).toBe(NORMAL_PLACEHOLDER)
   })
 
+  it('does not request when an attachment draft already exists', async () => {
+    writeComposerDraft(sessionDraftKey('s1'), {
+      text: '',
+      planMode: false,
+      goalMode: false,
+      attachments: [
+        { blobRef: 'b1', kind: 'file', name: 'a.txt', mimeType: 'text/plain', size: 1 },
+      ],
+    })
+    const request = installBridge(async () => ({ suggestion: '不应出现' }))
+    renderComposer()
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(suggestCalls(request)).toHaveLength(0)
+    expect(input().placeholder).toBe(NORMAL_PLACEHOLDER)
+  })
+
   it('does not request after a turn completes while plan mode is on', async () => {
     const user = userEvent.setup()
     const request = installBridge(async () => ({ suggestion: '不应出现' }))

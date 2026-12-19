@@ -366,6 +366,14 @@ describe('createPromptSuggestionService', () => {
     expect(noModel.onError).not.toHaveBeenCalled()
   })
 
+  it('cancels an unknown request and stops without in-flight requests as no-ops', () => {
+    const { events, onError, service } = setup()
+    service.cancel({ requestId: 'unknown' })
+    service.stop()
+    expect(onError).not.toHaveBeenCalled()
+    expect(usages(events)).toEqual([])
+  })
+
   it('cancels an in-flight request and ignores a late result', async () => {
     const { events, onError, service, setComplete } = setup()
     let started!: () => void

@@ -17,6 +17,7 @@ const AUXILIARY_PROMPTS = [
   'You keep a session brief.',
   'You summarize an earlier part of a coding session',
   'You extract durable memory',
+  'You predict the message the user is most likely to type next.',
 ] as const
 
 export function chatRequests<T extends { readonly messages: unknown }>(

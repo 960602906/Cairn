@@ -65,7 +65,9 @@ function startSlowThinkingServer(): Promise<{ baseUrl: string; close: () => Prom
             ? '摘要'
             : serialized.includes('You extract durable memory')
               ? '[]'
-              : undefined
+              : serialized.includes('You predict the message the user is most likely to type next.')
+                ? '继续检查'
+                : undefined
       if (auxiliary !== undefined) {
         writeText(auxiliary)
         return

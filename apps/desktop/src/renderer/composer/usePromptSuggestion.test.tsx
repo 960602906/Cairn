@@ -202,6 +202,42 @@ describe('usePromptSuggestion', () => {
     expect(result.current.suggestion).toBeNull()
   })
 
+  it('does not request when the session view is not loaded', async () => {
+    const request = installBridge(async () => ({ suggestion: '不应出现' }))
+    const { result } = renderSuggestion({ view: undefined })
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(suggestCalls(request)).toHaveLength(0)
+    expect(result.current.suggestion).toBeNull()
+  })
+
+  it('does nothing when no main API bridge is available', async () => {
+    vi.stubGlobal('cairn', undefined)
+    const { result } = renderSuggestion()
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(result.current.suggestion).toBeNull()
+  })
+
+  it('shows nothing when the bridge returns no suggestion', async () => {
+    const request = installBridge(async () => ({ suggestion: null }))
+    const { result } = renderSuggestion()
+    await waitFor(() => expect(suggestCalls(request)).toHaveLength(1))
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(result.current.suggestion).toBeNull()
+  })
+
+  it('ignores accept when no suggestion is shown', () => {
+    installBridge(async () => ({ suggestion: null }))
+    const { result, setText } = renderSuggestion()
+    act(() => result.current.accept())
+    expect(setText).not.toHaveBeenCalled()
+  })
+
   it('keeps suggestions per session and does not leak across sessions', async () => {
     const request = installBridge(async (params) => ({
       suggestion: params.sessionId === 's1' ? '继续修复登录' : '会话二建议',

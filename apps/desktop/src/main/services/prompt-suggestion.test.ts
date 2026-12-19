@@ -133,6 +133,50 @@ describe('suggestionInput', () => {
     expect(request).toContain('回答二')
   })
 
+  it('uses the latest session model and ignores non-text content parts', () => {
+    const changed = { providerId: 'local', modelId: 'changed' }
+    const events = [
+      ev(1, EventTypes.SESSION_CREATED, {
+        projectId: 'p1',
+        projectPath: '/w',
+        workspacePath: '/w',
+        title: '',
+        model: sessionModel,
+      }),
+      ev(2, EventTypes.MESSAGE_USER, {
+        messageId: 'u1',
+        content: [
+          { type: 'text', text: '问题一' },
+          { type: 'image', data: 'ignored' },
+        ],
+      }),
+      ev(3, EventTypes.TURN_STARTED, {}, { turnId: 't1' }),
+      ev(
+        4,
+        EventTypes.MESSAGE_ASSISTANT_COMPLETED,
+        { messageId: 'a1', content: [{ type: 'text', text: '回答一' }], model: sessionModel },
+        { turnId: 't1' },
+      ),
+      ev(5, EventTypes.TURN_COMPLETED, { durationMs: 5 }, { turnId: 't1' }),
+      ev(6, EventTypes.MESSAGE_USER, {
+        messageId: 'u2',
+        content: [{ type: 'text', text: '问题二' }],
+      }),
+      ev(7, EventTypes.TURN_STARTED, {}, { turnId: 't2' }),
+      ev(
+        8,
+        EventTypes.MESSAGE_ASSISTANT_COMPLETED,
+        { messageId: 'a2', content: [{ type: 'text', text: '回答二' }], model: sessionModel },
+        { turnId: 't2' },
+      ),
+      ev(9, EventTypes.TURN_COMPLETED, { durationMs: 5 }, { turnId: 't2' }),
+      ev(10, EventTypes.SESSION_MODEL_CHANGED, { model: changed }),
+    ]
+    const input = suggestionInput(events)
+    expect(input?.model).toEqual(changed)
+    expect(input?.messages[0]?.userText).toBe('问题一')
+  })
+
   it('accepts both user-message orderings and optional turnId on the user event', () => {
     const withUserTurnId = build([
       { turnId: 't1', user: '问题一', assistants: ['回答一'], userTurnId: true },
