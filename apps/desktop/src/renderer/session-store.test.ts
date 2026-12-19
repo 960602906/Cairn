@@ -21,7 +21,9 @@ function fakeApi(handlers: Record<string, Handler> = {}) {
     request: vi.fn(async (method: string, params: unknown) => {
       calls.push([method, params])
       const handler = handlers[method]
-      return handler ? handler(params as never) : {}
+      if (handler) return handler(params as never)
+      if (method === 'session.list') return { sessions: [] }
+      return {}
     }),
     on: (
       name: string,
@@ -528,6 +530,100 @@ describe('session list', () => {
     expect(calls).toContainEqual(['session.unarchive', { sessionId: 's2' }])
     expect(store.getState().sessions.map((s) => s.sessionId)).toEqual(['s1'])
     expect(store.getState().showArchivedSessions).toBe(true)
+  })
+
+  it('refreshes unselected statuses on activity.changed without regressing the subscribed session', async () => {
+    vi.useFakeTimers()
+    try {
+      let background: SessionSummary['status'] = 'idle'
+      const activity = {
+        approvals: [],
+        running: [],
+        completed: [],
+        counts: { approvals: 0, running: 0 },
+      }
+      const { api, calls, emitChannel } = fakeApi({
+        'session.list': () => ({ sessions: [summary('s1'), summary('s2', background)] }),
+        'session.subscribe': () => ({
+          events: [created('s1'), ...thinking('s1', 2)],
+          lastSeq: 3,
+        }),
+        'activity.list': () => activity,
+      })
+      const store = createSessionStore(api)
+      await store.getState().refreshSessions()
+      await store.getState().selectSession('s1')
+      const statuses = () => store.getState().sessions.map((s) => s.status)
+      expect(statuses()).toEqual(['running', 'idle'])
+
+      const listCalls = () => calls.filter(([method]) => method === 'session.list').length
+      const before = listCalls()
+      background = 'running'
+      for (let i = 0; i < 5; i++) emitChannel('activity.changed', {})
+      await vi.advanceTimersByTimeAsync(ACTIVITY_REFRESH_COALESCE_MS)
+      expect(listCalls()).toBe(before + 1)
+      expect(statuses()).toEqual(['running', 'running'])
+
+      for (const next of ['idle', 'failed', 'interrupted', 'crashed'] as const) {
+        background = next
+        emitChannel('activity.changed', {})
+        await vi.advanceTimersByTimeAsync(ACTIVITY_REFRESH_COALESCE_MS)
+        expect(statuses()).toEqual(['running', next])
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('clears a previously selected session when it finishes in the background', async () => {
+    vi.useFakeTimers()
+    try {
+      let first: SessionSummary['status'] = 'running'
+      const activity = {
+        approvals: [],
+        running: [],
+        completed: [],
+        counts: { approvals: 0, running: 0 },
+      }
+      const { api, emitChannel } = fakeApi({
+        'session.list': () => ({ sessions: [summary('s1', first), summary('s2')] }),
+        'session.subscribe': ({ sessionId }: { sessionId: string }) => ({
+          events: [created(sessionId), ...thinking(sessionId, 2)],
+          lastSeq: 3,
+        }),
+        'activity.list': () => activity,
+      })
+      const store = createSessionStore(api)
+      await store.getState().refreshSessions()
+      await store.getState().selectSession('s1')
+      await store.getState().selectSession('s2')
+      const statuses = () => store.getState().sessions.map((s) => s.status)
+      expect(statuses()).toEqual(['running', 'running'])
+
+      first = 'idle'
+      emitChannel('activity.changed', {})
+      await vi.advanceTimersByTimeAsync(ACTIVITY_REFRESH_COALESCE_MS)
+      expect(statuses()).toEqual(['idle', 'running'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('ignores an older session.list response that resolves after a newer one', async () => {
+    const resolvers: ((value: unknown) => void)[] = []
+    const { api } = fakeApi({
+      'session.list': () => new Promise((resolve) => resolvers.push(resolve)),
+    })
+    const store = createSessionStore(api)
+    const older = store.getState().refreshSessions()
+    const newer = store.getState().refreshSessions()
+    resolvers[1]!({ sessions: [summary('s2', 'running')] })
+    await newer
+    expect(store.getState().sessions.map((s) => s.status)).toEqual(['running'])
+
+    resolvers[0]!({ sessions: [summary('s1', 'idle')] })
+    await older
+    expect(store.getState().sessions.map((s) => s.sessionId)).toEqual(['s2'])
   })
 
   it('searches message text through IPC and forwards the archived filter', async () => {
