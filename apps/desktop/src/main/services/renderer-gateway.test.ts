@@ -212,6 +212,7 @@ function setup(
     withGitAvatar = true,
     withTerminals = true,
     github,
+    slashCommands,
   }: {
     withMentions?: boolean
     withAttachments?: boolean
@@ -220,6 +221,7 @@ function setup(
     withGitAvatar?: boolean
     withTerminals?: boolean
     github?: Parameters<typeof createRendererGateway>[0]['github']
+    slashCommands?: Parameters<typeof createRendererGateway>[0]['slashCommands']
   } = {},
 ) {
   promptSuggestions = {
@@ -714,6 +716,7 @@ function setup(
     memories,
     messages,
     skills,
+    ...(slashCommands === undefined ? {} : { slashCommands }),
     mcp: {} as unknown as McpCommands,
     agents,
     teams,
@@ -1501,6 +1504,60 @@ describe('createRendererGateway: commands and lifecycle', () => {
     })
     expect(skills.catalog).toHaveBeenCalledWith('s1')
     expect(commands.prompt).toHaveBeenLastCalledWith({ sessionId: 's1', content })
+  })
+
+  it('lists custom slash commands and expands them in both prompt paths（M13-02）', async () => {
+    const slashCommands = {
+      list: vi.fn(() => ({
+        commands: [
+          {
+            name: 'review',
+            description: 'Review the diff',
+            source: 'project' as const,
+            shadowed: false,
+          },
+        ],
+      })),
+      expand: vi.fn(() => ({
+        context: '<slash-command name="review" source="project">Review a.ts</slash-command>',
+        source: 'project' as const,
+        mode: 'plan' as const,
+      })),
+    }
+    const { client } = setup(undefined, { slashCommands })
+    await expect(client.request('slashCommand.list', {})).resolves.toEqual({
+      commands: [
+        {
+          name: 'review',
+          description: 'Review the diff',
+          source: 'project',
+          shadowed: false,
+        },
+      ],
+    })
+
+    const content = [{ type: 'text' as const, text: '/review a.ts' }]
+    await client.request('session.prompt', {
+      sessionId: 's1',
+      content,
+      commands: [{ name: 'review', args: 'a.ts' }],
+    })
+    expect(slashCommands.expand).toHaveBeenCalledWith('s1', { name: 'review', args: 'a.ts' })
+    let call = vi.mocked(commands.prompt).mock.calls.at(-1)?.[0] as Record<string, unknown>
+    expect(call.content).toEqual(content)
+    expect(call.context).toContain('<slash-command name="review" source="project">')
+
+    await client.request('session.editMessage', {
+      sessionId: 's1',
+      messageId: 'm1',
+      content,
+      commands: [{ name: 'review', args: 'a.ts' }],
+    })
+    call = vi.mocked(commands.editMessage).mock.calls.at(-1)?.[0] as Record<string, unknown>
+    expect(call.context).toContain('Review a.ts')
+
+    const without = setup()
+    await expect(without.client.request('slashCommand.list', {})).resolves.toEqual({ commands: [] })
   })
 
   it('drops @ agents outside the current delegation whitelist', async () => {

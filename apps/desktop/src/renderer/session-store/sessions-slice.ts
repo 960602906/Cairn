@@ -400,6 +400,9 @@ export function createSessionsSlice(
           content,
           ...(mentions.length > 0 ? { mentions } : {}),
           ...(skills.length > 0 ? { skills: skills.map((name) => ({ name })) } : {}),
+          ...(references?.commands !== undefined && references.commands.length > 0
+            ? { commands: [...references.commands] }
+            : {}),
           // 协议只接受前 5 个 Agent / 会话，多出来的 `@` 仍按普通文字留在消息里。
           ...(agents.length > 0 ? { agents: agents.slice(0, MAX_PROMPT_AGENTS) } : {}),
           ...(sessions.length > 0 ? { sessions: sessions.slice(0, MAX_PROMPT_SESSIONS) } : {}),
@@ -433,6 +436,9 @@ export function createSessionsSlice(
           messageId,
           content,
           ...(mentions.length > 0 ? { mentions } : {}),
+          ...(references?.commands !== undefined && references.commands.length > 0
+            ? { commands: [...references.commands] }
+            : {}),
           ...(agents.length > 0 ? { agents: agents.slice(0, MAX_PROMPT_AGENTS) } : {}),
           ...(sessions.length > 0 ? { sessions: sessions.slice(0, MAX_PROMPT_SESSIONS) } : {}),
         }),

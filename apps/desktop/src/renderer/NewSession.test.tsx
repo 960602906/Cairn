@@ -324,6 +324,50 @@ describe('NewSession composer parity', () => {
     })
   })
 
+  it('lists and sends a project slash command with raw draft, declared mode and command ref（M13-02）', async () => {
+    const prompt = vi.fn(() => ({ messageId: 'm1' }))
+    const { request } = setup(
+      {},
+      { sessionId: 's1' },
+      { skills: [] },
+      {
+        'slashCommand.list': () => ({
+          commands: [
+            {
+              name: 'review',
+              description: 'Review the diff',
+              source: 'project',
+              shadowed: false,
+              argumentHint: '[files]',
+              mode: 'plan',
+            },
+          ],
+        }),
+        'session.prompt': prompt,
+      },
+    )
+    const user = userEvent.setup()
+    const input = (await screen.findByPlaceholderText('有什么可以帮你？')) as HTMLTextAreaElement
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith('slashCommand.list', { workspacePath: '/work' }),
+    )
+    await user.type(input, '/')
+    const list = await screen.findByRole('listbox', { name: '输入指令' })
+    const option = within(list).getByRole('option', { name: /\/review/ })
+    expect(within(list).getByText('项目')).toBeTruthy()
+    fireEvent.mouseDown(option)
+    expect(input.value).toBe('/review ')
+    await user.type(input, 'src/a.ts{Enter}')
+    await waitFor(() =>
+      expect(prompt).toHaveBeenCalledWith({
+        sessionId: 's1',
+        content: [{ type: 'text', text: '/review src/a.ts' }],
+        commands: [{ name: 'review', args: 'src/a.ts' }],
+        mode: 'plan',
+      }),
+    )
+  })
+
   it('does not create a session for a skill without a task and toggles plan from the send button', async () => {
     const { request } = setup({}, { sessionId: 's1' }, { skills: [skill('review')] })
     const user = userEvent.setup()

@@ -19,6 +19,7 @@ import {
 } from '../../limits.js'
 import { PromptMode } from '../../plan.js'
 import { ReasoningEffort } from '../../providers.js'
+import { MAX_PROMPT_COMMANDS, PromptCommand } from '../../slash-commands.js'
 import { SessionTeamBinding } from '../../teams.js'
 import { PromptContent } from './prompt.js'
 
@@ -113,6 +114,8 @@ export const sessionRequests = {
       skills: z.array(PromptSkill).max(MAX_PROMPT_SKILLS).optional(),
       agents: z.array(PromptAgent).max(MAX_PROMPT_AGENTS).optional(),
       sessions: z.array(PromptSession).max(MAX_PROMPT_SESSIONS).optional(),
+      /** 自定义 `/` 命令（M13-02）：主进程按项目 / 全局模板展开进 context，原始输入留在 content。 */
+      commands: z.array(PromptCommand).max(MAX_PROMPT_COMMANDS).optional(),
     }),
     result: z.object({ messageId: Id }),
   },
@@ -130,6 +133,7 @@ export const sessionRequests = {
       skills: z.array(PromptSkill).max(MAX_PROMPT_SKILLS).optional(),
       agents: z.array(PromptAgent).max(MAX_PROMPT_AGENTS).optional(),
       sessions: z.array(PromptSession).max(MAX_PROMPT_SESSIONS).optional(),
+      commands: z.array(PromptCommand).max(MAX_PROMPT_COMMANDS).optional(),
     }),
     result: z.object({ messageId: Id }),
   },

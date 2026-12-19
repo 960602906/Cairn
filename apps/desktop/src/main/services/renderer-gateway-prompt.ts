@@ -8,6 +8,7 @@ import type {
   AgentSummary,
   ContentPart,
   PromptAgent,
+  PromptCommand,
   PromptMention,
   PromptSession,
   PromptSkill,
@@ -28,6 +29,15 @@ export interface PromptExpansionDeps {
   }
   readonly agents: Pick<AgentCommands, 'list'>
   readonly attachments?: Pick<AttachmentService, 'expand'> | undefined
+  /** 自定义斜杠命令（M13-02）：按会话所属项目展开模板。 */
+  readonly slashCommands?:
+    | {
+        readonly expand: (
+          sessionId: string,
+          command: PromptCommand,
+        ) => { readonly context?: string }
+      }
+    | undefined
 }
 
 export interface PromptExpansionRequest {
@@ -35,6 +45,7 @@ export interface PromptExpansionRequest {
   readonly skills?: readonly PromptSkill[] | undefined
   readonly agents?: readonly PromptAgent[] | undefined
   readonly sessions?: readonly PromptSession[] | undefined
+  readonly commands?: readonly PromptCommand[] | undefined
 }
 
 export interface PromptExpansion {
@@ -65,6 +76,11 @@ export async function expandPromptInput(
       ? { skills: [], context: undefined }
       : expandPromptSkills(deps.skills.catalog?.(sessionId) ?? [], requested.skills)
   if (skillExpansion.context !== undefined) contexts.push(skillExpansion.context)
+
+  for (const command of requested.commands ?? []) {
+    const expanded = deps.slashCommands?.expand(sessionId, command)
+    if (expanded?.context !== undefined) contexts.push(expanded.context)
+  }
 
   // 只能点名当前 Agent 的委派白名单里的目标：名单外的名字照旧只是文字，
   // 不再让模型去调用一个会被拒绝的 delegate。

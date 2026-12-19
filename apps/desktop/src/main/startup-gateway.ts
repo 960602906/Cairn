@@ -13,6 +13,7 @@ import { createMentionService, ripgrepFileLister } from './services/mention-serv
 import { createCredentialCommands } from './services/credential-store.js'
 import { createGithubService } from './services/github-service.js'
 import { createShellInfo } from './services/shell-info.js'
+import { createSlashCommandService } from './services/slash-command-service.js'
 import { applyWindowChrome, nativeThemeSource } from './window-chrome-main.js'
 
 export interface StartupGatewayDeps {
@@ -59,6 +60,7 @@ export function createStartupGateway(deps: StartupGatewayDeps) {
     terminalService,
     updates,
   } = deps
+  const slashCommands = createSlashCommandService({ storage })
 
   const githubService = createGithubService({ storage, settings, credentials })
   // 输入框提示建议：由界面在轮次结束后按需请求；网关关闭时停止。
@@ -157,6 +159,7 @@ export function createStartupGateway(deps: StartupGatewayDeps) {
     backgroundCommands: commandService,
     terminals: terminalService,
     skills,
+    slashCommands,
     mcp,
     agents,
     teams,

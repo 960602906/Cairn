@@ -40,8 +40,10 @@ import { ComposerCommandList } from './ComposerCommandList.js'
 import { useMentionMenu } from './ComposerMentions.js'
 import { DEFAULT_PERMISSION_MODE, ModeMenu, PERMISSION_MODES } from './composer/ModeMenu.js'
 import { useComposerDraft } from './composer/useComposerDraft.js'
+import { completeSlashCommand, slashSend } from './composer/prepare-slash-command.js'
 import { useComposerInsert } from './composer/useComposerInsert.js'
 import { usePromptSuggestion } from './composer/usePromptSuggestion.js'
+import { useSlashCommands } from './composer/useSlashCommands.js'
 import { formatCompactTokens } from './format.js'
 import { onIdle } from './idle.js'
 import { COMPOSER_FOCUS_EVENT, COMPOSER_INSERT_EVENT } from './layout/shortcuts.js'
@@ -106,11 +108,13 @@ export function Composer({
   const agents = useSessionStore((s) => s.agents) ?? []
   const sessionSummaries = useSessionStore((s) => s.sessions ?? EMPTY_SESSIONS)
   const listSkills = useSessionStore((s) => s.listSkills)
+  const listSlashCommands = useSessionStore((s) => s.listSlashCommands)
   const delegationTargets = useSessionStore((s) => s.delegationTargets)
   const projects = useSessionStore((s) => s.projects)
   const providers = useSessionStore((s) => s.settings?.providers) ?? []
   const [skills, setSkills] = useState<readonly SkillSummary[]>([])
   const [delegateIds, setDelegateIds] = useState<readonly string[]>()
+  const slashCommands = useSlashCommands(listSlashCommands, projectPath)
   const view = useSessionStore((s) => s.views[sessionId])
   const canRestore = useCanRestore(view)
   const [restoreTarget, setRestoreTarget] = useState<RestoreTarget>()
@@ -221,6 +225,7 @@ export function Composer({
       ...(onOpenSearch === undefined ? {} : { onOpenSearch }),
     },
     true,
+    slashCommands,
   )
   const commandNames = commands.map((command) => command.name)
   const parsedCommand = parseComposerCommand(text, commands)
@@ -410,14 +415,14 @@ export function Composer({
     restoreComposerFocus()
   }
 
-  const runCommand = async (command: AvailableCommand, args = '') => {
+  const runCommand = async (command: AvailableCommand, args = '', fromMenu = false) => {
     if (sending) return
     dismissSuggestion()
     if (command.unavailable !== undefined) {
       showNotice(command.unavailable, 'muted', command.name)
       return
     }
-    if (command.kind === 'skill' && args === '') {
+    if (completeSlashCommand(command, fromMenu) && args === '') {
       setDismissedDraft(null)
       setText(`/${command.name} `)
       textarea.current?.focus()
@@ -447,6 +452,14 @@ export function Composer({
       } else {
         restore()
       }
+    }
+    if (command.source === 'project' || command.source === 'global') {
+      const references = referencesOf(args)
+      const prepared = slashSend(command, args, active, planMode, references, pendingAttachments)
+      if (prepared.notice !== undefined) showNotice(prepared.notice, 'muted', command.name)
+      await sendCommandPrompt(draft, () => sendPrompt(draft, prepared.mode, prepared.references))
+      textarea.current?.focus()
+      return
     }
     if (command.kind === 'skill') {
       await sendCommandPrompt(args === '' ? '' : `/${command.name} ${args}`, () =>
@@ -656,7 +669,7 @@ export function Composer({
     event.preventDefault()
     const command = commandPanelOpen ? filteredCommands[activeCommandIndex] : undefined
     if (command !== undefined) {
-      void runCommand(command)
+      void runCommand(command, '', true)
       return
     }
     void send()
@@ -762,7 +775,7 @@ export function Composer({
           <ComposerCommandList
             commands={filteredCommands}
             activeIndex={activeCommandIndex}
-            onSelect={(command) => void runCommand(command)}
+            onSelect={(command) => void runCommand(command, '', true)}
             onHover={setCommandIndex}
           />
         )}

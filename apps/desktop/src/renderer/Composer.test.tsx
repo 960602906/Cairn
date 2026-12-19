@@ -855,4 +855,41 @@ describe('Composer /goal', () => {
       )
     })
   })
+
+  it('runs a custom slash command with the raw draft and command reference（M13-02）', async () => {
+    const listSlashCommands = vi.fn(async () => [
+      {
+        name: 'review',
+        description: 'Review the diff',
+        source: 'project' as const,
+        shadowed: false,
+        mode: 'plan' as const,
+      },
+    ])
+    const { sendPrompt } = renderComposer(
+      createSessionView('s1'),
+      {},
+      undefined,
+      'idle',
+      undefined,
+      { listSlashCommands },
+    )
+    const textarea = input()
+    fireEvent.change(textarea, { target: { value: '/rev' } })
+    const option = await screen.findByRole('option', { name: /\/review/ })
+    fireEvent.mouseDown(option)
+    expect(textarea.value).toBe('/review ')
+    expect(sendPrompt).not.toHaveBeenCalled()
+
+    fireEvent.change(textarea, { target: { value: '/review src/a.ts' } })
+    fireEvent.submit(textarea.closest('form')!)
+    await waitFor(() =>
+      expect(sendPrompt).toHaveBeenCalledWith('/review src/a.ts', 'plan', {
+        agents: [],
+        agentNames: [],
+        commands: [{ name: 'review', args: 'src/a.ts' }],
+        attachments: [],
+      }),
+    )
+  })
 })

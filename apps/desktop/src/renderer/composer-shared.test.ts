@@ -1,6 +1,13 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
-import type { AgentSummary, SessionSummary, SkillSummary } from '@cairn/protocol'
+import type {
+  AgentSummary,
+  SessionSummary,
+  SkillSummary,
+  SlashCommandSummary,
+} from '@cairn/protocol'
+import { BUILTIN_SLASH_COMMAND_NAMES } from '@cairn/protocol'
+import { COMPOSER_COMMANDS } from './composer-commands.js'
 import {
   agentMentionCandidates,
   agentMentionOptions,
@@ -370,5 +377,79 @@ describe('syncTextareaHeight', () => {
     syncTextareaHeight(el, 200)
     expect(el.style.height).toBe('200px')
     expect(el.style.overflowY).toBe('auto')
+  })
+})
+
+describe('custom slash commands（M13-02）', () => {
+  const custom = (
+    name: string,
+    source: SlashCommandSummary['source'] = 'project',
+    patch: Partial<SlashCommandSummary> = {},
+  ): SlashCommandSummary => ({
+    name,
+    description: `${name} description`,
+    source,
+    shadowed: false,
+    ...patch,
+  })
+
+  it('keeps protocol built-in names in sync with composer commands', () => {
+    expect(COMPOSER_COMMANDS.map((command) => command.name)).toEqual([
+      ...BUILTIN_SLASH_COMMAND_NAMES,
+    ])
+  })
+
+  it('merges project/global commands after built-ins and above skills', () => {
+    const commands = availableCommands([skill('review'), skill('release')], t, {}, true, [
+      custom('review', 'project', { argumentHint: '[files]', mode: 'plan' }),
+      custom('help', 'project'),
+      custom('plan', 'global'),
+      custom('shadowed', 'global', { shadowed: true }),
+      custom('release', 'global'),
+    ])
+    const byName = new Map(commands.map((command) => [command.name, command]))
+    expect(commands.find((command) => command.name === 'review')).toMatchObject({
+      source: 'project',
+      description: 'review description',
+      argumentHint: '[files]',
+      mode: 'plan',
+    })
+    expect(commands.filter((command) => command.name === 'review')).toHaveLength(1)
+    expect(byName.has('help')).toBe(true)
+    expect(byName.has('plan')).toBe(true)
+    expect(byName.has('shadowed')).toBe(false)
+    expect(byName.get('release')?.source).toBe('global')
+    expect(commands.find((command) => command.name === 'help')?.source).toBe('builtin')
+  })
+
+  it('keeps custom commands available on the new-session page', () => {
+    const commands = availableCommands([], t, {}, false, [custom('review')])
+    expect(commands.map((command) => command.name)).toEqual(['plan', 'goal', 'agent', 'review'])
+  })
+
+  it('parses custom commands with the raw draft and declared mode', () => {
+    const commands = availableCommands([], t, {}, true, [
+      custom('plain', 'project'),
+      custom('planned', 'global', { mode: 'plan' }),
+      custom('normal', 'project', { mode: 'normal' }),
+    ])
+    const base = { planMode: false, goalMode: false }
+    expect(parsePrompt('/plain file.ts', commands, base)).toMatchObject({
+      draft: '/plain file.ts',
+      command: { name: 'plain', args: 'file.ts' },
+      plan: false,
+    })
+    expect(parsePrompt('/planned task', commands, base)).toMatchObject({
+      draft: '/planned task',
+      commandMode: 'plan',
+      plan: true,
+    })
+    expect(
+      parsePrompt('/normal task', commands, { planMode: true, goalMode: false }),
+    ).toMatchObject({
+      commandMode: 'normal',
+      plan: false,
+      goal: false,
+    })
   })
 })

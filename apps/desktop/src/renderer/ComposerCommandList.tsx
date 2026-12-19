@@ -98,6 +98,11 @@ export function ComposerCommandList({
                 >
                   {description}
                 </span>
+                {(command.source === 'project' || command.source === 'global') && (
+                  <span className="shrink-0 text-micro text-faint">
+                    {t(`composer.command.source.${command.source}`)}
+                  </span>
+                )}
               </div>
             </Fragment>
           )

@@ -1346,6 +1346,36 @@ describe('commands', () => {
     expect(sent.agents).toHaveLength(5)
   })
 
+  it('forwards custom slash command references with prompt and editMessage（M13-02）', async () => {
+    const { api, calls } = fakeApi({
+      'session.subscribe': () => ({ events: [], lastSeq: 0 }),
+      'session.prompt': () => ({ messageId: 'm1' }),
+      'session.editMessage': () => ({ messageId: 'm2' }),
+    })
+    const store = createSessionStore(api)
+    await store.getState().selectSession('s1')
+    const commands = [{ name: 'review', args: 'src/a.ts' }]
+    expect(await store.getState().sendPrompt('/review src/a.ts', 'normal', { commands })).toBe(true)
+    expect(calls.filter(([method]) => method === 'session.prompt').at(-1)).toEqual([
+      'session.prompt',
+      {
+        sessionId: 's1',
+        content: [{ type: 'text', text: '/review src/a.ts' }],
+        commands,
+      },
+    ])
+    expect(await store.getState().editMessage('u1', '/review src/a.ts', { commands })).toBe(true)
+    expect(calls.filter(([method]) => method === 'session.editMessage').at(-1)).toEqual([
+      'session.editMessage',
+      {
+        sessionId: 's1',
+        messageId: 'u1',
+        content: [{ type: 'text', text: '/review src/a.ts' }],
+        commands,
+      },
+    ])
+  })
+
   it('sends @ sessions with prompt and editMessage, without treating them as file mentions', async () => {
     const { api, calls } = fakeApi({
       'session.subscribe': () => ({ events: [], lastSeq: 0 }),
@@ -3057,6 +3087,42 @@ describe('首屏请求合并（single-flight）', () => {
     expect(methods).toHaveLength(2)
     expect(methods).toContainEqual(['skill.list', { projectId: 'p1' }])
     expect(methods).toContainEqual(['skill.list', { projectId: 'p2' }])
+  })
+
+  it('slashCommand.list 同一工作区并发只发一次，失败返回 undefined（M13-02）', async () => {
+    const gate = deferred<unknown>()
+    let fail = false
+    const { api, calls } = fakeApi({
+      'slashCommand.list': (_params: { workspacePath?: string }) => {
+        if (fail) throw new RpcError('slash_command.invalid_frontmatter')
+        return gate.promise
+      },
+    })
+    const store = createSessionStore(api)
+    const first = store.getState().listSlashCommands({ workspacePath: '/work' })
+    const second = store.getState().listSlashCommands({ workspacePath: '/work' })
+    gate.settle({
+      commands: [
+        {
+          name: 'review',
+          description: 'Review',
+          source: 'project',
+          shadowed: false,
+        },
+      ],
+    })
+    await expect(Promise.all([first, second])).resolves.toEqual([
+      [{ name: 'review', description: 'Review', source: 'project', shadowed: false }],
+      [{ name: 'review', description: 'Review', source: 'project', shadowed: false }],
+    ])
+    expect(calls.filter(([method]) => method === 'slashCommand.list')).toEqual([
+      ['slashCommand.list', { workspacePath: '/work' }],
+    ])
+    fail = true
+    await expect(
+      store.getState().listSlashCommands({ workspacePath: '/work' }),
+    ).resolves.toBeUndefined()
+    expect(calls.filter(([method]) => method === 'slashCommand.list')).toHaveLength(2)
   })
 
   it('drops a pending activity refresh when the store is disposed', async () => {

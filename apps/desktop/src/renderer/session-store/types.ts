@@ -55,6 +55,7 @@ import type {
   PermissionRuleEntry,
   ProjectSummary,
   PromptAgent,
+  PromptCommand,
   PromptSession,
   ProviderConfig,
   ReasoningEffort,
@@ -73,6 +74,7 @@ import type {
   SkillInstallSource,
   SkillSource,
   SkillSummary,
+  SlashCommandSummary,
   TeamDraftInput,
   ToolCategory,
   UpdateStatus,
@@ -226,6 +228,8 @@ export interface SessionActions extends SessionMessagesActions {
       readonly agentNames?: readonly string[]
       readonly sessions?: readonly PromptSession[]
       readonly sessionNames?: readonly string[]
+      /** 自定义 `/` 命令（M13-02）：主进程展开模板，原始输入留在 content。 */
+      readonly commands?: readonly PromptCommand[]
       /** 待发送的附件（ADR-0052）；只有附件、没有文字也可以发送。 */
       readonly attachments?: readonly DraftAttachment[]
     },
@@ -242,6 +246,7 @@ export interface SessionActions extends SessionMessagesActions {
       readonly agentNames?: readonly string[]
       readonly sessions?: readonly PromptSession[]
       readonly sessionNames?: readonly string[]
+      readonly commands?: readonly PromptCommand[]
       /** 原消息里的附件；编辑文字时保留它们（ADR-0052）。 */
       readonly attachments?: readonly DraftAttachment[]
     },
@@ -395,6 +400,11 @@ export interface SessionActions extends SessionMessagesActions {
    * 失败时返回 undefined。
    */
   listSkills(projectId?: string): Promise<SkillSummary[] | undefined>
+  /** 自定义斜杠命令（M13-02）：按项目 / 工作区读取模板列表。 */
+  listSlashCommands(input?: {
+    projectId?: string
+    workspacePath?: string
+  }): Promise<SlashCommandSummary[] | undefined>
   /** 一份技能的原文与文件；找不到或失败时返回 undefined。 */
   getSkill(input: {
     name: string
