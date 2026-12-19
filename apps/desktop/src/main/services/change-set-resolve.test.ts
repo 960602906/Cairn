@@ -4,10 +4,10 @@ import os from 'node:os'
 import path from 'node:path'
 import type { ChangeSetFileRecord, ChangeSetRecord } from '@cairn/storage'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { sha256 } from './blob-store.js'
+import { sha256, type BlobStore } from './blob-store.js'
 import { createChangeSetConflictState } from './change-set-conflict-state.js'
 import { continueConflictMerge } from './change-set-resolve.js'
-import { writeContent } from './change-set-write.js'
+import { writeContent, writeToWorkspace } from './change-set-write.js'
 
 let tmp: string
 let project: string
@@ -74,6 +74,31 @@ describe('continueConflictMerge', () => {
     const spy = vi.spyOn(fsp, 'writeFile').mockRejectedValueOnce(new Error('disk full'))
     try {
       await expect(writeContent(project, 'a.txt', Buffer.from('new\n'))).rejects.toMatchObject({
+        code: 'changeset.failed',
+        params: { path: 'a.txt', cause: 'unknown' },
+      })
+    } finally {
+      spy.mockRestore()
+    }
+    expect(fs.readFileSync(path.join(project, 'a.txt'), 'utf8')).toBe('main\n')
+  })
+
+  it('wraps a plain blob write error with an unknown cause', async () => {
+    const spy = vi.spyOn(fsp, 'writeFile').mockRejectedValueOnce(new Error('disk full'))
+    const blobs = { get: async () => Buffer.from('new\n') } as unknown as BlobStore
+    const file = {
+      changeSetId: 'cs1',
+      path: 'a.txt',
+      kind: 'added',
+      added: 1,
+      removed: 0,
+      binary: false,
+      large: false,
+      contentHash: sha256(Buffer.from('new\n')),
+      status: 'pending',
+    } as ChangeSetFileRecord
+    try {
+      await expect(writeToWorkspace(project, file, blobs)).rejects.toMatchObject({
         code: 'changeset.failed',
         params: { path: 'a.txt', cause: 'unknown' },
       })

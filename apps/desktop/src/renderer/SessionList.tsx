@@ -34,6 +34,7 @@ import {
   cn,
   ConfirmDialog,
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
@@ -161,10 +162,14 @@ export function SessionItem({
   const archiveSession = useSessionStore((s) => s.archiveSession)
   const unarchiveSession = useSessionStore((s) => s.unarchiveSession)
   const deleteSession = useSessionStore((s) => s.deleteSession)
+  const setAutoHandleInbox = useSessionStore((s) => s.setAutoHandleInbox)
   const teams = useSessionStore((s) => s.teams)
   const [renaming, setRenaming] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [autoHandleBusy, setAutoHandleBusy] = useState(false)
+  const [autoHandleFailed, setAutoHandleFailed] = useState(false)
   const rowRef = useRef<HTMLButtonElement>(null)
   // 选中可能来自搜索或快捷键，把会话行带进侧栏可见区域。
   useEffect(() => {
@@ -190,6 +195,17 @@ export function SessionItem({
   useEffect(() => () => window.clearTimeout(noticeTimer.current), [])
   const archived = session.status === 'archived'
   const pinned = session.pinned === true
+  const autoHandle = session.autoHandleInbox === true
+
+  const toggleAutoHandle = async (enabled: boolean) => {
+    if (autoHandleBusy) return
+    setAutoHandleBusy(true)
+    setAutoHandleFailed(false)
+    const ok = await setAutoHandleInbox(session.sessionId, enabled)
+    setAutoHandleBusy(false)
+    if (ok) setMenuOpen(false)
+    else setAutoHandleFailed(true)
+  }
   const title = session.title === '' ? t('title.untitled') : session.title
   const time = formatSessionTime(session.updatedAt, t('list.yesterday'))
   const boundTeam = session.team
@@ -285,7 +301,14 @@ export function SessionItem({
           <span className="sr-only">{t(`status.${session.status}`)}</span>
         )}
       </button>
-      <DropdownMenu>
+      <DropdownMenu
+        open={menuOpen}
+        onOpenChange={(next) => {
+          if (!next && autoHandleBusy) return
+          setMenuOpen(next)
+          if (!next) setAutoHandleFailed(false)
+        }}
+      >
         <DropdownMenuTrigger asChild>
           <button
             type="button"
@@ -298,6 +321,7 @@ export function SessionItem({
         {/* 选择重命名时输入框会自己聚焦，不能让菜单把焦点抢回按钮；其余操作正常归还。 */}
         <DropdownMenuContent
           align="start"
+          className="w-72 max-w-[calc(100vw-16px)]"
           onCloseAutoFocus={(event) => {
             if (!renamingFromMenu.current) return
             renamingFromMenu.current = false
@@ -309,6 +333,32 @@ export function SessionItem({
               {pinned ? <PinOff /> : <Pin />}
               {t(pinned ? 'item.unpin' : 'item.pin')}
             </DropdownMenuItem>
+          )}
+          <DropdownMenuCheckboxItem
+            checked={autoHandle}
+            disabled={autoHandleBusy}
+            className="items-start py-1.5"
+            onCheckedChange={(checked) => void toggleAutoHandle(checked === true)}
+          >
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center gap-2">
+                <span>{t('messages.autoHandle')}</span>
+                {autoHandleBusy && (
+                  <span className="text-micro text-faint">{t('messages.autoHandleSaving')}</span>
+                )}
+              </span>
+              <span className="mt-0.5 block whitespace-normal text-note leading-snug text-muted">
+                {t('messages.autoHandleHint')}
+              </span>
+            </span>
+          </DropdownMenuCheckboxItem>
+          {autoHandleFailed && (
+            <p
+              role="alert"
+              className="mx-1 mb-1 rounded-item bg-danger-soft px-2 py-1.5 text-note text-danger"
+            >
+              {t('messages.autoHandleFailed')}
+            </p>
           )}
           <DropdownMenuItem
             onSelect={() =>

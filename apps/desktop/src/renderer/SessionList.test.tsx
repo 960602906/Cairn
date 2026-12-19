@@ -357,6 +357,77 @@ describe('SessionList', () => {
     await waitFor(() => expect(within(item).queryByText('已置顶')).toBeNull())
   })
 
+  it('toggles automatic handling of incoming requests from the session menu', async () => {
+    let sessions = [summary('s1', '自动处理')]
+    const { request, store } = setup({
+      'session.list': () => ({ sessions }),
+      'session.setAutoHandleInbox': ({
+        sessionId,
+        enabled,
+      }: {
+        sessionId: string
+        enabled: boolean
+      }) => {
+        sessions = sessions.map((session) =>
+          session.sessionId === sessionId ? { ...session, autoHandleInbox: enabled } : session,
+        )
+        return {}
+      },
+    })
+    const item = (await screen.findAllByRole('listitem'))[0]!
+    const actions = within(item).getByRole('button', { name: '会话操作' })
+    await userEvent.click(actions)
+    let toggle = await screen.findByRole('menuitemcheckbox', {
+      name: /空闲时自动处理收到的请求/,
+    })
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+    expect(within(toggle).getByText(/审批仍按无人值守规则处理/)).toBeTruthy()
+
+    await userEvent.click(toggle)
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith('session.setAutoHandleInbox', {
+        sessionId: 's1',
+        enabled: true,
+      }),
+    )
+    await waitFor(() => expect(store.getState().sessions[0]?.autoHandleInbox).toBe(true))
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+
+    await store.getState().refreshSessions()
+    await waitFor(() => expect(store.getState().sessions[0]?.autoHandleInbox).toBe(true))
+    await userEvent.click(actions)
+    toggle = await screen.findByRole('menuitemcheckbox', { name: /空闲时自动处理收到的请求/ })
+    expect(toggle.getAttribute('aria-checked')).toBe('true')
+
+    await userEvent.click(toggle)
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith('session.setAutoHandleInbox', {
+        sessionId: 's1',
+        enabled: false,
+      }),
+    )
+    await waitFor(() => expect(store.getState().sessions[0]?.autoHandleInbox).toBe(false))
+  })
+
+  it('shows a readable error when the automatic handling switch cannot be updated', async () => {
+    const { store } = setup({
+      'session.list': () => ({ sessions: [summary('s1', '自动处理')] }),
+      'session.setAutoHandleInbox': () => {
+        throw new RpcError('rpc.internal')
+      },
+    })
+    const item = (await screen.findAllByRole('listitem'))[0]!
+    await userEvent.click(within(item).getByRole('button', { name: '会话操作' }))
+    const toggle = await screen.findByRole('menuitemcheckbox', {
+      name: /空闲时自动处理收到的请求/,
+    })
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+    await userEvent.click(toggle)
+    expect((await screen.findByRole('alert')).textContent).toContain('没能更新自动处理开关')
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+    expect(store.getState().sessions[0]?.autoHandleInbox).toBeUndefined()
+  })
+
   it('copies and exports a transcript from the session menu', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', {

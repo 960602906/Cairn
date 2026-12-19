@@ -24,8 +24,6 @@ import { ResizeHandle, useResizableWidth } from './layout/resize.js'
 import { useModalFocus } from './layout/modal-focus.js'
 import { lastSegment } from './paths.js'
 import { SessionHome } from './SessionHome.js'
-import { unreadMessageCount } from './session-store/messages-slice.js'
-import { useSessionStore } from './store-context.js'
 import {
   fileTabId,
   fileTabPath,
@@ -141,12 +139,6 @@ export function SessionSidePanel({
     sessionId,
   })
   const gitWorkingCount = gitWorkingStatus?.isRepo ? gitWorkingStatus.files.length : 0
-  const messages = useSessionStore((state) => state.messages)
-  const listMessages = useSessionStore((state) => state.listMessages)
-  const unreadMessages = unreadMessageCount(messages, sessionId)
-  useEffect(() => {
-    if (listMessages !== undefined) void listMessages(sessionId)
-  }, [listMessages, sessionId])
   const addablePanels = SESSION_PANEL_DEFINITIONS.filter((item) => item.addable)
   const availablePanels = addablePanels.filter(({ id }) => !tabs.includes(id))
   const panelRef = useRef<HTMLElement>(null)
@@ -385,15 +377,6 @@ export function SessionSidePanel({
                           {gitWorkingCount}
                         </span>
                       )}
-                      {id === 'messages' && unreadMessages > 0 && (
-                        <span
-                          aria-hidden
-                          data-unread-count={unreadMessages}
-                          className="rounded-full bg-accent-soft px-1.5 font-mono text-micro font-medium text-accent tabular-nums"
-                        >
-                          {unreadMessages}
-                        </span>
-                      )}
                     </button>
                     <button
                       type="button"
@@ -459,7 +442,6 @@ export function SessionSidePanel({
               onOpenArtifacts={() => openFromHome('artifacts')}
               onOpenGit={() => openFromHome('git')}
               onOpenRun={() => openFromHome('run')}
-              onOpenMessages={() => openFromHome('messages')}
             />
           )}
           {panel !== 'home' && !isFileTab(panel) && panel !== 'files' && panel !== 'run' && (

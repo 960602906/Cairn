@@ -174,6 +174,7 @@ describe('SessionHome', () => {
     // 改动从对话里的「本轮变更」进入，概要从「+」菜单打开，首页不再重复这两个入口。
     expect(screen.queryByRole('button', { name: '打开改动' })).toBeNull()
     expect(screen.queryByRole('button', { name: '打开概要' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /会话消息|跨会话消息/ })).toBeNull()
 
     expect(screen.queryByRole('button', { name: '打开计划' })).toBeNull()
     expect(screen.queryByRole('button', { name: '打开检查' })).toBeNull()
