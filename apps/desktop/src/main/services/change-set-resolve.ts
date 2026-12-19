@@ -48,7 +48,7 @@ export interface ContinueConflictMergeDeps {
   readonly checkpoints: {
     create(sessionId: string, workTree?: string): Promise<{ checkpointId: string }>
   }
-  readonly isBusy?: (sessionId: string) => boolean
+  readonly isBusy?: ((sessionId: string) => boolean) | undefined
   /** 主目录在会话读取之后又变过：调用方负责发新的冲突报告。 */
   readonly onMainChanged: () => void
   /** 把确认后的内容写入合并目标。 */
@@ -132,7 +132,7 @@ export interface ResolveConflictActionDeps {
   readonly checkpoints: {
     create(sessionId: string, workTree?: string): Promise<{ checkpointId: string }>
   }
-  readonly isBusy?: (sessionId: string) => boolean
+  readonly isBusy?: ((sessionId: string) => boolean) | undefined
   readonly messages?: Pick<SessionMessageService, 'sendSystem'>
   readonly onError?: (error: unknown) => void
   readonly publish: (type: ChangeSetEventType, payload: Record<string, unknown>) => void
@@ -188,7 +188,7 @@ export async function resolveConflictAction(
     targetPath: deps.targetPath,
     conflicts: deps.conflicts,
     checkpoints: deps.checkpoints,
-    ...(deps.isBusy ? { isBusy: deps.isBusy } : {}),
+    isBusy: deps.isBusy,
     onMainChanged: () => {
       if (!deps.messages) return
       const report = buildConflictReport({

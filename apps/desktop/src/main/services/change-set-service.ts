@@ -384,7 +384,7 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
         ),
       )
     }
-    return changed.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+    return changed.sort((a, b) => (a.path < b.path ? -1 : 1))
   }
 
   /**
@@ -663,12 +663,7 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
       }
       for (const file of conflictFiles) {
         storage.changeSets.setFileStatus(changeSetId, file.path, ChangeSetFileStatuses.CONFLICT)
-        conflicts.recordConflict(
-          changeSetId,
-          sessionId,
-          file.path,
-          conflictHashes.get(file.path) ?? ABSENT_HASH,
-        )
+        conflicts.recordConflict(changeSetId, sessionId, file.path, conflictHashes.get(file.path)!)
         publish(record, EventTypes.CHANGESET_CONFLICT, {
           changeSetId,
           path: file.path,

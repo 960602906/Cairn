@@ -1023,6 +1023,79 @@ describe('three-way merge and continue merge (cross-session follow-up)', () => {
     expect(textProject('src/a.ts')).toBe('export const a = 1\n')
   })
 
+  it('resolves a conflict without busy or report hooks', async () => {
+    await isolate()
+    writeWorkspace('src/a.ts', 'child\n')
+    const created = await createChangeSet()
+    const { isBusy: _isBusy, ...rest } = serviceOptions()
+    const custom = createChangeSetService(rest)
+    const result = await custom.resolveConflict({
+      sessionId: 's1',
+      changeSetId: created.changeSetId,
+      path: 'src/a.ts',
+      resolution: 'manual',
+    })
+    expect(result.changeSet.files[0]?.status).toBe('manual')
+  })
+
+  it('targets the project root for a root-session change set', async () => {
+    const ws = await isolate('s1')
+    writeIn(ws.path, 'src/a.ts', 'child\n')
+    const created = await service.create({
+      sessionId: 's1',
+      runId: 's1',
+      parentRunId: 'run-parent',
+    })
+    writeProject('src/a.ts', 'main\n')
+    const applied = await service.apply({ sessionId: 's1', changeSetId: created.changeSetId })
+    expect(applied.conflicts).toEqual(['src/a.ts'])
+    const resolved = await service.resolveConflict({
+      sessionId: 's1',
+      changeSetId: created.changeSetId,
+      path: 'src/a.ts',
+      resolution: 'keep-main',
+    })
+    expect(resolved.changeSet.files[0]?.status).toBe('rejected')
+    expect(textProject('src/a.ts')).toBe('main\n')
+  })
+
+  it('treats a change-set baseline hash that no longer matches the baseline commit as a conflict', async () => {
+    await isolate()
+    const created = await createChangeSet()
+    storage.changeSets.addFile({
+      changeSetId: created.changeSetId,
+      path: 'src/b.ts',
+      kind: 'modified',
+      added: 1,
+      removed: 1,
+      binary: false,
+      large: false,
+      baseHash: 'wrong',
+      contentHash: sha256(Buffer.from('x\n')),
+    })
+    const applied = await service.apply({ sessionId: 's1', changeSetId: created.changeSetId })
+    expect(applied.conflicts).toEqual(['src/b.ts'])
+    expect(textProject('src/b.ts')).toBe('export const b = 1\n')
+  })
+
+  it('treats a modified change-set file without a stored baseline hash as a conflict', async () => {
+    await isolate()
+    const created = await createChangeSet()
+    storage.changeSets.addFile({
+      changeSetId: created.changeSetId,
+      path: 'src/a.ts',
+      kind: 'modified',
+      added: 1,
+      removed: 1,
+      binary: false,
+      large: false,
+      contentHash: sha256(Buffer.from('x\n')),
+    })
+    const applied = await service.apply({ sessionId: 's1', changeSetId: created.changeSetId })
+    expect(applied.conflicts).toEqual(['src/a.ts'])
+    expect(textProject('src/a.ts')).toBe('export const a = 1\n')
+  })
+
   it('refuses continue merge when the main target became a directory', async () => {
     const { wsB, csB, rel } = await conflictSetup()
     await service.apply({ sessionId: 's2', changeSetId: csB.changeSetId })
@@ -1089,6 +1162,43 @@ describe('three-way merge and continue merge (cross-session follow-up)', () => {
       }),
     ).rejects.toMatchObject({ code: ChangeSetErrorCode.NotResolved })
     expect(textProject(rel)).toBe('from-A\nother\n')
+  })
+
+  it('sends a workspace-target conflict report when a worktree-target continue merge is refused', async () => {
+    storage.sessions.remove('s1')
+    storage.sessions.create({
+      sessionId: 's1',
+      projectId: 'p1',
+      workspacePath: workspacePath('r1'),
+      title: 'Demo',
+    })
+    await isolate()
+    writeWorkspace('src/a.ts', 'child\n')
+    const created = await createChangeSet()
+    writeWorkspace('src/a.ts', 'worktree changed\n')
+    await service.apply({ sessionId: 's1', changeSetId: created.changeSetId })
+    conflicts.recordRead('s1', 'src/a.ts', sha256(Buffer.from('older\n')))
+    const sendSystem = vi.fn()
+    const withMessages = makeService({ messages: { sendSystem } })
+
+    await expect(
+      withMessages.resolveConflict({
+        sessionId: 's1',
+        changeSetId: created.changeSetId,
+        path: 'src/a.ts',
+        resolution: 'continue',
+      }),
+    ).rejects.toMatchObject({ code: ChangeSetErrorCode.MainChanged })
+    expect(sendSystem).toHaveBeenCalledWith(
+      expect.objectContaining({
+        toSessionId: 's1',
+        content: expect.stringContaining('read_file'),
+      }),
+    )
+    expect(sendSystem.mock.calls[0]?.[0].content).not.toContain('read_main_file')
+    expect(fs.readFileSync(path.join(workspacePath('r1'), 'src', 'a.ts'), 'utf8')).toBe(
+      'worktree changed\n',
+    )
   })
 
   it('treats identical contents on both sides as success without conflict', async () => {
