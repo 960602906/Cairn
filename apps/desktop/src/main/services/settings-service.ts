@@ -201,6 +201,10 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
   const storedHardwareAcceleration = (): boolean | undefined =>
     stored['hardwareAcceleration'] === false ? false : undefined
 
+  /** “提示建议”只有显式 false 才关闭；默认开启。 */
+  const storedPromptSuggestions = (): boolean | undefined =>
+    stored['promptSuggestions'] === false ? false : undefined
+
   const current = (): Settings => {
     const providers = storage.providers.list()
     const defaultModel = storedDefaultModel(providers)
@@ -215,6 +219,7 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
     const updateSkippedVersion = storedUpdateSkippedVersion()
     const updateInstalledVersion = storedUpdateInstalledVersion()
     const hardwareAcceleration = storedHardwareAcceleration()
+    const promptSuggestions = storedPromptSuggestions()
     return {
       locale: resolveLocale(stored['locale'], systemLocales()),
       providers,
@@ -239,6 +244,7 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       ...(stored['allowSensitiveMemory'] === true ? { allowSensitiveMemory: true } : {}),
       ...(stored['gitGravatars'] === true ? { gitGravatars: true } : {}),
       ...(hardwareAcceleration === false ? { hardwareAcceleration: false } : {}),
+      ...(promptSuggestions === false ? { promptSuggestions: false } : {}),
       onboardingSeen: stored['onboardingSeen'] === true,
     }
   }
@@ -330,6 +336,10 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       if (patch.hardwareAcceleration !== undefined) {
         // 开是默认值，不写入文件
         next['hardwareAcceleration'] = patch.hardwareAcceleration ? undefined : false
+      }
+      if (patch.promptSuggestions !== undefined) {
+        // 开是默认值，不写入文件
+        next['promptSuggestions'] = patch.promptSuggestions ? undefined : false
       }
       if (patch.onboardingSeen !== undefined) {
         // 没看过是默认值，不写入文件

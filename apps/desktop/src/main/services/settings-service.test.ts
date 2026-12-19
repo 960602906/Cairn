@@ -732,6 +732,17 @@ describe('model settings', () => {
     expect(afterDelete.memoryEmbeddingModel).toBeUndefined()
   })
 
+  it('stores prompt suggestions only when explicitly disabled', () => {
+    const { settings } = setup()
+    expect(settings.get()).not.toHaveProperty('promptSuggestions')
+    expect(settings.update({ promptSuggestions: false })).toMatchObject({
+      promptSuggestions: false,
+    })
+    expect(read()).toEqual({ promptSuggestions: false })
+    expect(settings.update({ promptSuggestions: true })).not.toHaveProperty('promptSuggestions')
+    expect(read()).toEqual({})
+  })
+
   it('stores hardware acceleration only when explicitly disabled', () => {
     const { settings } = setup()
     expect(settings.get()).not.toHaveProperty('hardwareAcceleration')

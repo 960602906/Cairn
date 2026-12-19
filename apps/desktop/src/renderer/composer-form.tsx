@@ -57,6 +57,9 @@ export interface ComposerFormProps {
   ) => void
   readonly text: string
   readonly setText: (text: string) => void
+  /** 空输入框里以占位文字显示的提示建议；没有时为 null。 */
+  readonly suggestion: string | null
+  readonly dismissSuggestion: () => void
   readonly setCommandNotice: (notice: CommandNotice | null) => void
   readonly historyIndex: MutableRefObject<number>
   readonly ensureSkills: () => void
@@ -118,6 +121,8 @@ export function ComposerForm(props: ComposerFormProps) {
     setAttachments,
     text,
     setText,
+    suggestion,
+    dismissSuggestion,
     setCommandNotice,
     historyIndex,
     ensureSkills,
@@ -253,15 +258,18 @@ export function ComposerForm(props: ComposerFormProps) {
                 : undefined
           }
           placeholder={
-            planMode
-              ? t('composer.plan.placeholder')
-              : goalMode
-                ? t('composer.goal.placeholder')
-                : t('input.placeholder')
+            suggestion !== null && text === '' && attachments.length === 0 && !planMode && !goalMode
+              ? suggestion
+              : planMode
+                ? t('composer.plan.placeholder')
+                : goalMode
+                  ? t('composer.goal.placeholder')
+                  : t('input.placeholder')
           }
           value={text}
           onChange={(e) => {
             const next = e.target.value
+            dismissSuggestion()
             setText(next)
             setCommandNotice(null)
             if (historyIndex.current !== -1) historyIndex.current = -1
