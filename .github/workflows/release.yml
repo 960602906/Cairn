@@ -1,0 +1,555 @@
+name: Release
+
+# M5-08 / M6-07：标签 `v*` 在三个平台构建、签名、校验并汇总发布；`workflow_dispatch`
+# 用于测试标签 dry-run。发布门禁（版本、签名、校验和、许可证、i18n、测试）任一失败都会
+# 阻止上传。见 docs/dev/release.md 与 ADR-0043。
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build (defaults to the dispatched ref)
+        required: false
+        type: string
+      channel:
+        description: Release channel; auto derives beta for 0.x and prerelease versions
+        required: false
+        type: choice
+        options: [auto, stable, beta]
+        default: auto
+      publish:
+        description: Upload to the update source and create the release
+        required: false
+        type: boolean
+        default: false
+      publish_method:
+        description: Upload method used when publishing
+        required: false
+        type: choice
+        options: [github, rclone]
+        default: github
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
+  ELECTRON_BUILDER_BINARIES_MIRROR: https://npmmirror.com/mirrors/electron-builder-binaries/
+  # 公开配置走 repository variables；证书与上传凭据只走 secrets（docs/dev/release.md）。
+  CAIRN_SIGN_MODE: ${{ vars.CAIRN_SIGN_MODE || 'none' }}
+  # macOS 至少要 ad-hoc 签名：没有有效 bundle 签名时 Gatekeeper 会把下载的应用判为损坏
+  # （ADR-0049）。stable 仍然强制 developer-id。
+  CAIRN_MAC_SIGN_MODE: ${{ vars.CAIRN_MAC_SIGN_MODE || 'adhoc' }}
+  CAIRN_UPDATE_URL: ${{ vars.CAIRN_UPDATE_URL }}
+  CAIRN_UPDATE_PUBLISHER: ${{ vars.CAIRN_UPDATE_PUBLISHER }}
+  CAIRN_TIMESTAMP_URL: ${{ vars.CAIRN_TIMESTAMP_URL }}
+
+jobs:
+  prepare:
+    name: Validate release tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      version: ${{ steps.tag.outputs.version }}
+      channel: ${{ steps.tag.outputs.channel }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+          fetch-depth: 0
+
+      # setup-node 会按 packageManager 字段查找 pnpm；先安装它，否则 job 在 setup-node 就失败。
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+
+      - name: Validate release tag and channel
+        id: tag
+        shell: bash
+        run: |
+          tag="${{ inputs.tag }}"
+          if [ -z "${tag// }" ]; then tag="${{ github.ref_name }}"; fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          arguments=(scripts/check-release-tag.mjs --tag "$tag" --github-output "$GITHUB_OUTPUT")
+          requested="${{ inputs.channel }}"
+          if [ -n "$requested" ] && [ "$requested" != "auto" ]; then
+            arguments+=(--channel "$requested")
+          fi
+          node "${arguments[@]}"
+
+      - name: Check release configuration
+        if: >-
+          ${{
+            (github.event_name == 'workflow_dispatch' && inputs.publish) ||
+            (github.event_name == 'push' && vars.CAIRN_PUBLISH_METHOD != '' && vars.CAIRN_PUBLISH_METHOD != 'none')
+          }}
+        shell: bash
+        run: |
+          if [ -z "$CAIRN_UPDATE_URL" ]; then
+            echo 'CAIRN_UPDATE_URL must be configured before publishing a release' >&2
+            exit 1
+          fi
+          if [ '${{ steps.tag.outputs.channel }}' = 'stable' ] && [ -z "$CAIRN_UPDATE_PUBLISHER" ]; then
+            echo 'CAIRN_UPDATE_PUBLISHER is required for stable releases' >&2
+            exit 1
+          fi
+
+  build-windows:
+    name: Build Windows release
+    needs: prepare
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Refuse unsigned stable releases
+        if: needs.prepare.outputs.channel == 'stable' && (vars.CAIRN_SIGN_MODE == '' || vars.CAIRN_SIGN_MODE == 'none')
+        shell: pwsh
+        run: throw 'unsigned Windows builds cannot enter the stable channel (ADR-0036)'
+
+      - name: Check app version (single source)
+        run: pnpm check:version
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Format
+        run: pnpm format:check
+
+      - name: Check i18n keys (ADR-0013)
+        run: pnpm check:i18n
+
+      - name: Check dependency licenses (ADR-0014)
+        run: pnpm check:licenses
+
+      - name: Test (coverage ≥ 95%)
+        run: pnpm test:coverage
+
+      - name: Build desktop app with release metadata
+        run: pnpm build
+        env:
+          CAIRN_CHANNEL: ${{ needs.prepare.outputs.channel }}
+
+      - name: Cache MinGit archive
+        uses: actions/cache@v6
+        with:
+          path: .cache/mingit
+          key: cairn-mingit-${{ runner.os }}-${{ hashFiles('scripts/fetch-mingit.mjs') }}
+
+      - name: Fetch bundled MinGit
+        run: pnpm fetch:mingit
+
+      - name: Build signed NSIS installer
+        id: package
+        continue-on-error: ${{ needs.prepare.outputs.channel == 'beta' }}
+        run: pnpm package:nsis
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          AZURE_SIGN_ENDPOINT: ${{ secrets.AZURE_SIGN_ENDPOINT }}
+          AZURE_SIGN_ACCOUNT: ${{ secrets.AZURE_SIGN_ACCOUNT }}
+          AZURE_SIGN_PROFILE: ${{ secrets.AZURE_SIGN_PROFILE }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+
+      # 签名失败时 beta 明确降级为 unsigned，并在发布说明里标注；stable 不允许降级。
+      - name: Retry unsigned beta build
+        if: steps.package.outcome == 'failure' && needs.prepare.outputs.channel == 'beta'
+        run: pnpm package:nsis
+        env:
+          CAIRN_SIGN_MODE: none
+
+      - name: Verify installer
+        run: pnpm package:verify -- --nsis
+
+      - name: Verify Authenticode signatures
+        if: steps.package.outcome == 'success' && vars.CAIRN_SIGN_MODE != '' && vars.CAIRN_SIGN_MODE != 'none'
+        run: pnpm sign:verify -- --dist apps/desktop/dist --version ${{ needs.prepare.outputs.version }}
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          AZURE_SIGN_ENDPOINT: ${{ secrets.AZURE_SIGN_ENDPOINT }}
+          AZURE_SIGN_ACCOUNT: ${{ secrets.AZURE_SIGN_ACCOUNT }}
+          AZURE_SIGN_PROFILE: ${{ secrets.AZURE_SIGN_PROFILE }}
+
+      - name: Smoke test installed application
+        run: pnpm smoke:installed
+        env:
+          CAIRN_VERIFY_SIGNATURES: ${{ steps.package.outcome == 'success' && vars.CAIRN_SIGN_MODE != '' && vars.CAIRN_SIGN_MODE != 'none' && '1' || '0' }}
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          AZURE_SIGN_ENDPOINT: ${{ secrets.AZURE_SIGN_ENDPOINT }}
+          AZURE_SIGN_ACCOUNT: ${{ secrets.AZURE_SIGN_ACCOUNT }}
+          AZURE_SIGN_PROFILE: ${{ secrets.AZURE_SIGN_PROFILE }}
+
+      - name: Assemble release artifacts
+        run: >-
+          pnpm release:artifacts -- --platform windows
+          --channel ${{ needs.prepare.outputs.channel }}
+          --dist apps/desktop/dist --out apps/desktop/dist/release
+          --version ${{ needs.prepare.outputs.version }}
+        env:
+          CAIRN_SIGN_MODE: ${{ steps.package.outcome == 'failure' && 'none' || vars.CAIRN_SIGN_MODE || 'none' }}
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          AZURE_SIGN_ENDPOINT: ${{ secrets.AZURE_SIGN_ENDPOINT }}
+          AZURE_SIGN_ACCOUNT: ${{ secrets.AZURE_SIGN_ACCOUNT }}
+          AZURE_SIGN_PROFILE: ${{ secrets.AZURE_SIGN_PROFILE }}
+
+      - name: Upload release bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: cairn-release-${{ needs.prepare.outputs.version }}-windows
+          path: apps/desktop/dist/release/
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Upload failure report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-report-windows
+          path: |
+            apps/desktop/playwright-report-packaged/
+            apps/desktop/test-results-packaged/
+            apps/desktop/dist/*.yml
+          retention-days: 14
+
+  build-macos:
+    name: Build macOS release
+    needs: prepare
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Refuse non-Developer ID stable releases
+        if: needs.prepare.outputs.channel == 'stable' && vars.CAIRN_MAC_SIGN_MODE != 'developer-id'
+        run: |
+          echo 'macOS builds without Developer ID cannot enter the stable channel (ADR-0041, ADR-0049)' >&2
+          exit 1
+
+      - name: Check app version (single source)
+        run: pnpm check:version
+
+      - name: Check i18n keys (ADR-0013)
+        run: pnpm check:i18n
+
+      - name: Check dependency licenses (ADR-0014)
+        run: pnpm check:licenses
+
+      - name: Build desktop app with release metadata
+        run: pnpm build
+        env:
+          CAIRN_CHANNEL: ${{ needs.prepare.outputs.channel }}
+
+      - name: Build signed DMG and ZIP
+        id: package
+        continue-on-error: ${{ needs.prepare.outputs.channel == 'beta' }}
+        run: pnpm package:mac
+        env:
+          MAC_CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
+          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          CAIRN_MAC_IDENTITY: ${{ vars.CAIRN_MAC_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+      # Developer ID 签名/公证失败时 beta 降级为 ad-hoc，仍保证 bundle 签名有效；
+      # stable 不允许降级。ad-hoc 自身失败时重试也会失败，不会发布损坏的包。
+      - name: Retry ad-hoc beta build
+        id: retry
+        if: steps.package.outcome == 'failure' && needs.prepare.outputs.channel == 'beta'
+        run: pnpm package:mac
+        env:
+          CAIRN_MAC_SIGN_MODE: adhoc
+
+      - name: Verify DMG and ZIP
+        run: pnpm package:verify -- --mac
+
+      # 两种模式都要校验：ad-hoc 检查 bundle 签名有效，Developer ID 额外检查 Gatekeeper
+      # 与公证票据。缺少这一步时，identity 未覆盖 Resources 的“损坏”包会直接进入发布。
+      - name: Verify macOS signature
+        if: steps.package.outcome == 'success' || steps.retry.outcome == 'success'
+        run: pnpm sign:verify:mac -- --dist apps/desktop/dist --version ${{ needs.prepare.outputs.version }}
+        env:
+          CAIRN_MAC_SIGN_MODE: ${{ steps.retry.outcome == 'success' && 'adhoc' || vars.CAIRN_MAC_SIGN_MODE || 'adhoc' }}
+          MAC_CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
+          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          CAIRN_MAC_IDENTITY: ${{ vars.CAIRN_MAC_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+      - name: Smoke test packaged application
+        run: pnpm smoke:packaged
+
+      - name: Assemble release artifacts
+        run: >-
+          pnpm release:artifacts -- --platform mac
+          --channel ${{ needs.prepare.outputs.channel }}
+          --dist apps/desktop/dist --out apps/desktop/dist/release
+          --version ${{ needs.prepare.outputs.version }}
+        env:
+          CAIRN_MAC_SIGN_MODE: ${{ steps.package.outcome == 'failure' && 'adhoc' || vars.CAIRN_MAC_SIGN_MODE || 'adhoc' }}
+          MAC_CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
+          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          CAIRN_MAC_IDENTITY: ${{ vars.CAIRN_MAC_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+      - name: Upload release bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: cairn-release-${{ needs.prepare.outputs.version }}-mac
+          path: apps/desktop/dist/release/
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Upload failure report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-report-mac
+          path: |
+            apps/desktop/dist/*.yml
+            apps/desktop/dist/*.yaml
+          retention-days: 14
+
+  build-linux:
+    name: Build Linux release
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Check app version (single source)
+        run: pnpm check:version
+
+      - name: Check i18n keys (ADR-0013)
+        run: pnpm check:i18n
+
+      - name: Check dependency licenses (ADR-0014)
+        run: pnpm check:licenses
+
+      # Linux 沙箱包装器（ADR-0054）：静态二进制先于桌面构建产出，out/bin 复制依赖它
+      - name: Build Linux sandbox helper
+        run: sh packages/shell/native/linux-sandbox/build.sh
+
+      - name: Build desktop app with release metadata
+        run: pnpm build
+        env:
+          CAIRN_CHANNEL: ${{ needs.prepare.outputs.channel }}
+
+      # Linux 没有统一代码签名；stable 允许 unsigned，完整性由 SHA-256 与 HTTPS 更新源保证
+      #（ADR-0042）。这里不设置签名降级步骤，也不声称“已签名”。
+      - name: Build AppImage and deb
+        run: pnpm package:linux
+
+      - name: Verify AppImage and deb
+        run: pnpm package:verify -- --linux
+
+      - name: Smoke test packaged application
+        run: xvfb-run -a pnpm smoke:packaged
+
+      - name: Assemble release artifacts
+        run: >-
+          pnpm release:artifacts -- --platform linux
+          --channel ${{ needs.prepare.outputs.channel }}
+          --dist apps/desktop/dist --out apps/desktop/dist/release
+          --version ${{ needs.prepare.outputs.version }}
+        env:
+          CAIRN_SIGN_MODE: none
+
+      - name: Upload release bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: cairn-release-${{ needs.prepare.outputs.version }}-linux
+          path: apps/desktop/dist/release/
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Upload failure report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-report-linux
+          path: |
+            apps/desktop/dist/*.yml
+            apps/desktop/dist/*.yaml
+          retention-days: 14
+
+  assemble:
+    name: Assemble release bundle
+    needs: [prepare, build-windows, build-macos, build-linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      # artifact attestation 需要 OIDC；仓库套餐不支持时该步骤失败但不会阻断发布。
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+
+      - name: Download platform bundles
+        uses: actions/download-artifact@v8
+        with:
+          pattern: cairn-release-${{ needs.prepare.outputs.version }}-*
+          path: release
+
+      - name: Merge platform bundles
+        run: node scripts/merge-release.mjs --root release --out release/merged
+
+      - name: Publish dry run
+        if: github.event_name == 'workflow_dispatch' && !inputs.publish
+        run: >-
+          node scripts/publish-release.mjs --dry-run
+          --tag ${{ needs.prepare.outputs.tag }}
+          --dir release/merged
+          --channel ${{ needs.prepare.outputs.channel }}
+
+      - name: Upload merged release bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: cairn-release-${{ needs.prepare.outputs.version }}
+          path: release/merged/
+          if-no-files-found: error
+          retention-days: 90
+
+      # 公开仓库/企业套餐支持时生成可验证的来源证明；否则 provenance.json、提交 SHA
+      # 与保留 90 天的构建日志仍构成可追溯证据（docs/dev/release.md）。
+      - name: Attest build provenance
+        continue-on-error: true
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: |
+            release/merged/*
+
+  publish:
+    name: Publish release
+    needs: [prepare, assemble]
+    if: >-
+      ${{
+        (github.event_name == 'workflow_dispatch' && inputs.publish) ||
+        (github.event_name == 'push' && vars.CAIRN_PUBLISH_METHOD != '' && vars.CAIRN_PUBLISH_METHOD != 'none')
+      }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: read
+    env:
+      CAIRN_PUBLISH_METHOD: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_method || vars.CAIRN_PUBLISH_METHOD }}
+      CAIRN_UPLOAD_REMOTE: ${{ secrets.CAIRN_UPLOAD_REMOTE }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+
+      - name: Download merged release bundle
+        uses: actions/download-artifact@v8
+        with:
+          name: cairn-release-${{ needs.prepare.outputs.version }}
+          path: release
+
+      - name: Publish to GitHub Releases
+        if: env.CAIRN_PUBLISH_METHOD == 'github'
+        run: >-
+          node scripts/publish-release.mjs
+          --tag ${{ needs.prepare.outputs.tag }}
+          --dir release
+          --channel ${{ needs.prepare.outputs.channel }}
+          --method github
+          --repo ${{ github.repository }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish to the static update source
+        if: env.CAIRN_PUBLISH_METHOD == 'rclone'
+        shell: bash
+        run: |
+          if [ -z "$CAIRN_UPDATE_URL" ]; then
+            echo 'CAIRN_UPDATE_URL is required to verify the public update source' >&2
+            exit 1
+          fi
+          node scripts/publish-release.mjs \
+            --tag "${{ needs.prepare.outputs.tag }}" \
+            --dir release \
+            --channel "${{ needs.prepare.outputs.channel }}" \
+            --method rclone \
+            --verify-base-url "$CAIRN_UPDATE_URL"
+
+      - name: Reject unknown publish method
+        if: env.CAIRN_PUBLISH_METHOD != 'github' && env.CAIRN_PUBLISH_METHOD != 'rclone'
+        run: |
+          echo "unsupported CAIRN_PUBLISH_METHOD: $CAIRN_PUBLISH_METHOD" >&2
+          exit 1

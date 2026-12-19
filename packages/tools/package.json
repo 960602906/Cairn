@@ -1,0 +1,19 @@
+{
+  "name": "@cairn/tools",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@cairn/core": "workspace:*",
+    "@cairn/protocol": "workspace:*",
+    "@cairn/shell": "workspace:*",
+    "diff": "9.0.0",
+    "ignore": "7.0.14"
+  },
+  "devDependencies": {
+    "@vscode/ripgrep": "1.18.0"
+  }
+}

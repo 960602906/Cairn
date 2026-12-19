@@ -1,0 +1,342 @@
+/**
+ * 后台任务面板（右侧工作台）：当前会话里在后台进行或刚刚结束的工作。
+ *
+ * 数据分别来自 `view.delegations`（委派出去的子 Agent）和 `commands`（`start_command` 启动的后台命令）。
+ * 运行中的在上面按启动时间排列，结束的按结束时间倒序；命令可以就地展开输出并停止。会话切换或关闭
+ * 标签不影响任务本身。
+ */
+import { Activity, ChevronRight, GitBranch, Square, Terminal } from 'lucide-react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import { parseAnsi, type DelegationView, type SessionView } from '@cairn/core'
+import type { BackgroundCommand } from '@cairn/protocol'
+import type { TFunction } from '@cairn/i18n'
+import { agentName } from './agents/model.js'
+import { useTicker } from './hooks/use-ticker.js'
+import { lastSegment } from './paths.js'
+import type { SessionPanelContext } from './SessionPanels.js'
+import { useSessionStore } from './store-context.js'
+import { useCommandOutput } from './use-command-output.js'
+import { cn, IconButton, PanelEmpty, PanelSectionTitle } from './ui/index.js'
+
+const EMPTY_COMMANDS: readonly BackgroundCommand[] = []
+
+type BackgroundTaskKind = 'delegation' | 'command'
+
+export interface BackgroundTask {
+  readonly key: string
+  readonly kind: BackgroundTaskKind
+  readonly running: boolean
+  readonly startedAt: number
+  readonly endedAt: number | undefined
+  /** 已经结束的任务耗时；运行中的任务按当前时间计算。 */
+  readonly durationMs: number | undefined
+  readonly delegation: DelegationView | undefined
+  readonly command: BackgroundCommand | undefined
+}
+
+/** 任务标题：子 Agent 用任务描述，命令用命令行。 */
+export function backgroundTaskTitle(task: BackgroundTask): string {
+  if (task.delegation !== undefined) return task.delegation.task
+  return task.command?.command ?? ''
+}
+
+const commandRunning = (status: BackgroundCommand['status']) =>
+  status === 'running' || status === 'stopping'
+
+/** 当前会话的后台任务，分成进行中与已结束两组。 */
+export function useBackgroundTasks(
+  view: SessionView | undefined,
+  sessionId: string,
+): {
+  readonly running: readonly BackgroundTask[]
+  readonly finished: readonly BackgroundTask[]
+} {
+  const commands = useSessionStore((state) => state.commands ?? EMPTY_COMMANDS)
+  return useMemo(() => {
+    const items: BackgroundTask[] = []
+    for (const delegation of view?.delegations ?? []) {
+      items.push({
+        key: `delegation:${delegation.childRunId}`,
+        kind: 'delegation',
+        running: delegation.completed === undefined,
+        startedAt: delegation.createdAt,
+        endedAt: undefined,
+        // 子运行的完成事件不带结束时间，只有运行中能按当前时间算耗时。
+        durationMs: undefined,
+        delegation,
+        command: undefined,
+      })
+    }
+    for (const command of commands) {
+      if (command.sessionId !== sessionId) continue
+      const running = commandRunning(command.status)
+      items.push({
+        key: `command:${command.commandId}`,
+        kind: 'command',
+        running,
+        startedAt: command.startedAt,
+        endedAt: command.endedAt,
+        durationMs:
+          command.endedAt === undefined
+            ? undefined
+            : Math.max(0, command.endedAt - command.startedAt),
+        delegation: undefined,
+        command,
+      })
+    }
+    const byStart = (a: BackgroundTask, b: BackgroundTask) => a.startedAt - b.startedAt
+    const byEnd = (a: BackgroundTask, b: BackgroundTask) =>
+      (b.endedAt ?? b.startedAt) - (a.endedAt ?? a.startedAt)
+    return {
+      running: items.filter((item) => item.running).sort(byStart),
+      finished: items.filter((item) => !item.running).sort(byEnd),
+    }
+  }, [commands, sessionId, view])
+}
+
+function formatElapsed(ms: number, t: TFunction): string {
+  const seconds = Math.max(0, Math.round(ms / 1000))
+  if (seconds < 60) return t('background.duration.seconds', { seconds })
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) {
+    return t('background.duration.minutes', { minutes, seconds: seconds % 60 })
+  }
+  return t('background.duration.hours', { hours: Math.floor(minutes / 60), minutes: minutes % 60 })
+}
+
+function TaskDuration({ task, now }: { readonly task: BackgroundTask; readonly now: number }) {
+  const { t } = useTranslation('session')
+  const ms = task.durationMs ?? (task.running ? now - task.startedAt : undefined)
+  if (ms === undefined) return null
+  return <span className="tabular shrink-0 text-note text-faint">{formatElapsed(ms, t)}</span>
+}
+
+function useTaskText(task: BackgroundTask): {
+  readonly icon: ReactNode
+  readonly title: string
+  readonly meta: string
+  readonly tone: string
+  readonly ariaLabel: string
+} {
+  const { t, i18n } = useTranslation('session')
+  const agents = useSessionStore((state) => state.agents)
+  if (task.delegation !== undefined) {
+    const delegation = task.delegation
+    const agent = agents.find((item) => item.agentId === delegation.agent.id)
+    const name = agent
+      ? agentName(agent, i18n.language)
+      : delegation.agent.id === 'builtin.coder'
+        ? t('composer.agent.default')
+        : delegation.agent.id
+    const status = delegation.completed?.status ?? 'running'
+    return {
+      icon: <GitBranch aria-hidden className="size-3.5" />,
+      title: backgroundTaskTitle(task),
+      meta: `${name} · ${t(`delegation.status.${status}`)}`,
+      tone: task.running ? 'text-accent' : 'text-muted',
+      ariaLabel: t('background.delegationItem', { task: delegation.task }),
+    }
+  }
+  const command = task.command!
+  return {
+    icon: <Terminal aria-hidden className="size-3.5" />,
+    title: backgroundTaskTitle(task),
+    meta: `${t(`activity.commandStatus.${command.status}`)} · ${lastSegment(command.cwd)}`,
+    tone: task.running ? 'text-accent' : 'text-muted',
+    ariaLabel: t('activity.commandItem', { command: command.command }),
+  }
+}
+
+function TaskHeader({ task, now }: { readonly task: BackgroundTask; readonly now: number }) {
+  const { icon, title, meta, tone } = useTaskText(task)
+  return (
+    <>
+      <span className={cn('mt-0.5 shrink-0', task.running ? 'text-accent' : 'text-muted')}>
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-2">
+          <span className="min-w-0 flex-1 truncate text-note font-medium text-fg2">{title}</span>
+          <TaskDuration task={task} now={now} />
+        </span>
+        <span className={cn('mt-0.5 flex min-w-0 items-center gap-1 text-note', tone)}>
+          <span className="truncate">{meta}</span>
+        </span>
+      </span>
+    </>
+  )
+}
+
+function CommandTaskRow({ task, now }: { readonly task: BackgroundTask; readonly now: number }) {
+  const { t } = useTranslation('session')
+  const command = task.command!
+  const stopCommand = useSessionStore((state) => state.stopCommand)
+  const [expanded, setExpanded] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const running = commandRunning(command.status)
+  const output = useCommandOutput(command.commandId, expanded, running)
+
+  const ariaLabel = t('activity.commandItem', { command: command.command })
+  const toggleLabel = expanded ? t('activity.hideOutput') : t('activity.showOutput')
+  return (
+    <article aria-label={ariaLabel} className="flex flex-col rounded-item py-1">
+      <div className="flex items-start gap-2 rounded-item px-2 py-1.5 hover:bg-hover">
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-label={toggleLabel}
+          onClick={() => setExpanded((value) => !value)}
+          title={toggleLabel}
+          className="flex min-w-0 flex-1 items-start gap-2 text-left outline-none focus-visible:ring-1 focus-visible:ring-accent"
+        >
+          <TaskHeader task={task} now={now} />
+          <ChevronRight
+            aria-hidden
+            className={cn(
+              'mt-1 size-3.5 shrink-0 text-faint transition-transform motion-reduce:transition-none',
+              expanded && 'rotate-90',
+            )}
+          />
+        </button>
+        {running && (
+          <IconButton
+            label={t('activity.stopCommand')}
+            size="icon-sm"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true)
+              void stopCommand(command.commandId).finally(() => setBusy(false))
+            }}
+          >
+            <Square />
+          </IconButton>
+        )}
+      </div>
+      {expanded && (
+        <pre className="mx-2 mb-1 max-h-56 overflow-auto rounded-item bg-sunk p-2 font-mono text-term text-fg2">
+          {output === undefined
+            ? t('activity.outputLoading')
+            : output.chunks.length === 0
+              ? t('activity.outputEmpty')
+              : parseAnsi(output.chunks).map((line, lineIndex) => (
+                  <div key={lineIndex} className="whitespace-pre">
+                    {line.map((segment, index) => (
+                      <span key={index} className={segment.stderr ? 'text-danger' : undefined}>
+                        {segment.text}
+                      </span>
+                    ))}
+                  </div>
+                ))}
+          {output !== undefined && output.omittedChars > 0 && (
+            <span className="text-faint">
+              {'\n'}
+              {t('activity.outputOmitted', { chars: output.omittedChars })}
+            </span>
+          )}
+        </pre>
+      )}
+    </article>
+  )
+}
+
+function TaskRow({
+  task,
+  now,
+  onOpenRun,
+}: {
+  readonly task: BackgroundTask
+  readonly now: number
+  /** 子 Agent 任务点开时查看它的运行详情。 */
+  readonly onOpenRun: (runId: string) => void
+}) {
+  const { ariaLabel } = useTaskText(task)
+  if (task.kind === 'command') return <CommandTaskRow task={task} now={now} />
+  const runId = task.delegation!.childRunId
+  return (
+    <article aria-label={ariaLabel} className="rounded-item">
+      <button
+        type="button"
+        onClick={() => onOpenRun(runId)}
+        className="flex w-full items-start gap-2 rounded-item px-2 py-1.5 text-left outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
+      >
+        <TaskHeader task={task} now={now} />
+        <ChevronRight aria-hidden className="mt-1 size-3.5 shrink-0 text-faint" />
+      </button>
+    </article>
+  )
+}
+
+function Group({
+  title,
+  count,
+  children,
+}: {
+  readonly title: string
+  readonly count: number
+  readonly children: ReactNode
+}) {
+  return (
+    <section aria-label={title} className="flex flex-col gap-0.5 px-2 pt-3">
+      <PanelSectionTitle title={title} count={count} className="px-2 pb-1" />
+      <ul className="flex flex-col gap-0.5">{children}</ul>
+    </section>
+  )
+}
+
+export function BackgroundTasksPanel({
+  sessionId,
+  view,
+  active,
+  onOpenPanel,
+}: SessionPanelContext) {
+  const { t } = useTranslation('session')
+  const { running, finished } = useBackgroundTasks(view, sessionId)
+  const refreshCommands = useSessionStore((state) => state.refreshCommands)
+  // 面板不可见或没有运行中的任务时不走表。
+  const now = useTicker(1_000, { enabled: active && running.length > 0 })
+
+  useEffect(() => {
+    void refreshCommands()
+  }, [refreshCommands])
+
+  const totalRunning = running.length
+  const totalFinished = finished.length
+  if (totalRunning === 0 && totalFinished === 0) {
+    return (
+      <PanelEmpty icon={<Activity />} hint={t('background.emptyHint')}>
+        {t('background.empty')}
+      </PanelEmpty>
+    )
+  }
+  return (
+    <div className="flex h-full min-h-0 flex-col overflow-y-auto pb-3">
+      {totalRunning > 0 && (
+        <Group title={t('background.running')} count={totalRunning}>
+          {running.map((task) => (
+            <li key={task.key}>
+              <TaskRow
+                task={task}
+                now={now}
+                onOpenRun={(runId) => onOpenPanel('delegation', { runId })}
+              />
+            </li>
+          ))}
+        </Group>
+      )}
+      {totalFinished > 0 && (
+        <Group title={t('background.finished')} count={totalFinished}>
+          {finished.map((task) => (
+            <li key={task.key}>
+              <TaskRow
+                task={task}
+                now={now}
+                onOpenRun={(runId) => onOpenPanel('delegation', { runId })}
+              />
+            </li>
+          ))}
+        </Group>
+      )}
+    </div>
+  )
+}

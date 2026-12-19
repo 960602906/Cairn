@@ -1,0 +1,13 @@
+{
+  "id": "js-sum-loop",
+  "title": "修复求和的循环起点",
+  "language": "javascript",
+  "category": "bug-fix",
+  "timeoutSec": 180,
+  "maxTurns": 30,
+  "prompt": "`sum` 函数漏掉了数组的第一个元素。请修复它，并保持零依赖的 ESM 写法；不要修改测试。",
+  "promptEn": "The `sum` function skips the first array element. Fix it while keeping the zero-dependency ESM style; do not modify tests.",
+  "check": {
+    "command": "node --test sum.test.mjs"
+  }
+}

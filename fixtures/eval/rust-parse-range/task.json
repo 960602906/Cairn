@@ -1,0 +1,13 @@
+{
+  "id": "rust-parse-range",
+  "title": "在 Rust 中实现闭区间字符串解析",
+  "language": "rust",
+  "category": "feature",
+  "timeoutSec": 180,
+  "maxTurns": 30,
+  "prompt": "实现 `src/lib.rs` 中的 `parse_range(input: &str) -> Result<(u32, u32), &'static str>`：支持 `\"10-20\"`（起止均为非负整数，允许前后空格，要求 `start <= end`）以及单数字 `\"7\"`（等价于 `(7, 7)`）；非法输入返回 `Err(\"invalid range\")`。运行 `cargo test` 验证。",
+  "promptEn": "Implement `parse_range(input: &str) -> Result<(u32, u32), &'static str>` in `src/lib.rs`: support `\"10-20\"` (non-negative integers, optional whitespace, `start <= end`) and single numbers like `\"7\"` (meaning `(7, 7)`); return `Err(\"invalid range\")` for invalid input. Verify with `cargo test`.",
+  "check": {
+    "command": "cargo test"
+  }
+}

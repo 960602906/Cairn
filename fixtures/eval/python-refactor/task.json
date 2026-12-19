@@ -1,0 +1,13 @@
+{
+  "id": "python-refactor",
+  "title": "Python 重命名并更新调用",
+  "language": "python",
+  "category": "refactor",
+  "timeoutSec": 180,
+  "maxTurns": 30,
+  "prompt": "把 `text.py` 的 `clean` 重命名为 `normalize`，更新 `app.py` 的导入与调用。行为不变。",
+  "promptEn": "Rename `clean` in `text.py` to `normalize` and update the import/call in `app.py`. Behavior must not change.",
+  "check": {
+    "command": "python3 -m unittest discover -p \"test_*.py\""
+  }
+}

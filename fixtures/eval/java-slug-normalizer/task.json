@@ -1,0 +1,13 @@
+{
+  "id": "java-slug-normalizer",
+  "title": "重构 Java Slug 规范化方法",
+  "language": "java",
+  "category": "refactor",
+  "timeoutSec": 180,
+  "maxTurns": 30,
+  "prompt": "重构 `Slugger.java` 中的 `Slugger.toSlug(String input)`：转小写，将连续非字母数字字符替换为单个 `-`，去掉首尾的 `-`，`null` 或全空白返回 `\"\"`。运行 `javac Slugger.java SluggerTest.java && java SluggerTest` 验证。",
+  "promptEn": "Refactor `Slugger.toSlug(String input)` in `Slugger.java`: lowercase, collapse consecutive non-alphanumeric runs into a single `-`, trim leading/trailing `-`, and return `\"\"` for `null` or blank input. Verify with `javac Slugger.java SluggerTest.java && java SluggerTest`.",
+  "check": {
+    "command": "javac Slugger.java SluggerTest.java && java SluggerTest"
+  }
+}

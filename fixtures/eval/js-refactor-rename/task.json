@@ -1,0 +1,13 @@
+{
+  "id": "js-refactor-rename",
+  "title": "重命名导出并更新引用",
+  "language": "javascript",
+  "category": "refactor",
+  "timeoutSec": 180,
+  "maxTurns": 30,
+  "prompt": "把 `math.mjs` 的导出 `add` 重命名为 `sum`，更新 `app.mjs` 中的所有引用。公开行为不变。",
+  "promptEn": "Rename the `add` export in `math.mjs` to `sum` and update every reference in `app.mjs`. Public behavior must not change.",
+  "check": {
+    "command": "node --test app.test.mjs"
+  }
+}

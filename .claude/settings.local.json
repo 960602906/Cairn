@@ -1,0 +1,5 @@
+{
+  "permissions": {
+    "allow": ["Bash(git -C /Users/qinyang/code/Cairn branch -a)"]
+  }
+}

@@ -1,0 +1,645 @@
+/** 助手消息、思考过程、活动组、流式消息与轮次分隔线组件。 */
+import { Check, CirclePause, Copy } from 'lucide-react'
+import { Fragment, memo, useMemo, useState, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import {
+  salvageStructuredEnvelope,
+  type LiveMessageView,
+  type MessageView,
+  type PipelineView,
+  type PlanView,
+  type RestoreView,
+  type ReviewLoopView,
+  type SessionView,
+} from '@cairn/core'
+import type { AgentSummary, ContentPart } from '@cairn/protocol'
+import { AgentAvatar } from '../agents/AgentAvatar.js'
+import { RestoreMarks, UndoTurnButton } from '../Checkpoints.js'
+import { TurnChanges } from '../FileChanges.js'
+import { Markdown } from '../Markdown.js'
+import { useSessionStore } from '../store-context.js'
+import {
+  bindOpenDetail,
+  looksLikeStructuredJson,
+  parseStructuredPayload,
+  StructuredEnvelopeResult,
+  StructuredPayloadInline,
+  StructuredReviewResult,
+  streamingStructuredSummary,
+  type StructuredPayload,
+} from '../StructuredReviewResult.js'
+import { CompactDelegationCard } from '../CompactDelegationCard.js'
+import { isDelegateTool, resolveDelegateOpenRunId } from '../delegate-tool-ui.js'
+import {
+  ACTIVITY_TRIGGER_CLASS,
+  ActivityGroupHeaderContent,
+  latestActivityHeadline,
+  ToolStep,
+  ToolTimeline,
+  type ActivityHeadline,
+} from '../ToolTimeline.js'
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+  IconButton,
+  Shimmer,
+  cn,
+} from '../ui/index.js'
+import { useCopyFeedback } from '../use-copy.js'
+import {
+  liveAssistantParts,
+  propsEqualExceptLive,
+  resolveAgentDisplay,
+  type TurnActivityStep,
+  type TurnFooter,
+} from './model.js'
+import { Reasoning } from './thinking-region.js'
+import { TurnCards } from './TurnCards.js'
+import { RegenerateButton } from './UserMessageItem.js'
+
+export { Reasoning, ThinkingBody } from './thinking-region.js'
+
+/** 分组头：新的说话者开始时显示；同一轮同一运行的后续块不重复。 */
+export function AgentBadgeHeader({
+  summary,
+  displayName,
+}: {
+  readonly summary: AgentSummary | undefined
+  readonly displayName: string
+}) {
+  return (
+    <div className="mb-1.5 flex items-center gap-1.5 text-note font-medium text-fg2">
+      <AgentAvatar icon={summary?.icon} color={summary?.color} size={16} />
+      <span>{displayName}</span>
+    </div>
+  )
+}
+
+/** 本轮结束后，最后一条助手消息下面的操作：复制本轮回复、撤销本轮。 */
+export function TurnActions({
+  text,
+  children,
+}: {
+  readonly text: string
+  readonly children?: ReactNode
+}) {
+  const { t } = useTranslation('session')
+  const { copied, copy } = useCopyFeedback()
+  return (
+    <div className="mt-2 flex items-center gap-1 text-note text-muted">
+      <IconButton
+        label={copied ? t('message.copied') : t('message.copy')}
+        size="icon-sm"
+        disabled={text === ''}
+        onClick={() => void copy(text)}
+      >
+        {copied ? <Check className="text-ok" /> : <Copy />}
+      </IconButton>
+      {children}
+    </div>
+  )
+}
+
+/** 助手正文：结构化 JSON 用紧凑卡片；其余按 Markdown。行内代码里的项目路径可以点开。 */
+export const AssistantContent = memo(function AssistantContent({
+  parts,
+  sessionId,
+  resolvePaths,
+  onOpenFile,
+  onOpenStructuredDetail,
+}: {
+  readonly parts: readonly ContentPart[]
+  readonly sessionId?: string | undefined
+  readonly resolvePaths:
+    ((paths: readonly string[]) => Promise<ReadonlyMap<string, string>>) | undefined
+  readonly onOpenFile: ((path: string, line?: number) => void) | undefined
+  readonly onOpenStructuredDetail?: ((payload: StructuredPayload) => void) | undefined
+}) {
+  const { t } = useTranslation('session')
+  return parts.map((part, index) => {
+    if (part.type === 'text') {
+      const payload = parseStructuredPayload(part.text)
+      if (payload?.kind === 'review') {
+        return (
+          <StructuredReviewResult
+            key={index}
+            review={payload.review}
+            compact
+            onOpenDetail={bindOpenDetail(onOpenStructuredDetail, payload)}
+          />
+        )
+      }
+      if (payload?.kind === 'envelope') {
+        return (
+          <StructuredEnvelopeResult
+            key={index}
+            envelope={payload.envelope}
+            compact
+            onOpenDetail={bindOpenDetail(onOpenStructuredDetail, payload)}
+          />
+        )
+      }
+      const salvaged = salvageStructuredEnvelope(part.text)
+      if (salvaged) {
+        const salvagedPayload: StructuredPayload = { kind: 'envelope', envelope: salvaged }
+        return (
+          <StructuredEnvelopeResult
+            key={index}
+            envelope={salvaged}
+            compact
+            onOpenDetail={bindOpenDetail(onOpenStructuredDetail, salvagedPayload)}
+          />
+        )
+      }
+      return (
+        <Markdown
+          key={index}
+          text={part.text}
+          sessionId={sessionId}
+          resolvePaths={resolvePaths}
+          onOpenFile={onOpenFile}
+        />
+      )
+    }
+    if (part.type === 'image') return <p key={index}>{t('message.image')}</p>
+    return <p key={index}>{part.name}</p>
+  })
+})
+
+interface TurnActivityGroupProps {
+  readonly steps: readonly TurnActivityStep[]
+  readonly view: SessionView
+  readonly isRunning: boolean
+  readonly awaiting: ReadonlySet<string>
+  readonly liveReasoning?: string | undefined
+  readonly thinkingPlaceholder?: boolean | undefined
+  readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
+  readonly onOpenRun?: ((runId: string) => void) | undefined
+  /** 主对话流用紧凑委派卡代替 `delegate` 工具行；子 Agent 面板仍显示完整工具时间线。 */
+  readonly compactDelegation?: boolean | undefined
+  readonly activeDelegationRunId?: string | undefined
+  /** 收起时是否仍把步骤 DOM 挂上（仅会话内查找命中该轮或独立单测需要；常规滚动不挂载）。 */
+  readonly mountCollapsed?: boolean | undefined
+}
+
+function stepHasFoldedActivity(step: TurnActivityStep): boolean {
+  return (step.toolCalls?.length ?? 0) > 0 || (step.reasoning?.trim() ?? '') !== ''
+}
+
+function stripHandoffToolCalls(
+  steps: readonly TurnActivityStep[],
+  compact: boolean,
+): readonly TurnActivityStep[] {
+  if (!compact) return steps
+  return steps
+    .map((step) => ({
+      ...step,
+      toolCalls: step.toolCalls?.filter((call) => !isDelegateTool(call.name)),
+    }))
+    .filter(stepHasFoldedActivity)
+}
+
+/** 活动组：同一轮里连续的思考与工具调用，默认折叠。 */
+export const TurnActivityGroup = memo(function TurnActivityGroup({
+  steps,
+  view,
+  isRunning,
+  awaiting,
+  liveReasoning,
+  thinkingPlaceholder = false,
+  onOpenFile,
+  onOpenRun,
+  compactDelegation = false,
+  activeDelegationRunId,
+  mountCollapsed = false,
+}: TurnActivityGroupProps) {
+  const { t } = useTranslation('session')
+  const agents = useSessionStore((s) => s.agents) ?? []
+  const delegateCalls = useMemo(
+    () =>
+      compactDelegation
+        ? steps.flatMap((step) => step.toolCalls?.filter((call) => isDelegateTool(call.name)) ?? [])
+        : [],
+    [compactDelegation, steps],
+  )
+  const foldedSteps = useMemo(
+    () => stripHandoffToolCalls(steps, compactDelegation),
+    [compactDelegation, steps],
+  )
+  const calls = useMemo(() => foldedSteps.flatMap((step) => step.toolCalls ?? []), [foldedSteps])
+
+  const headline = useMemo<ActivityHeadline>(
+    () => latestActivityHeadline({ calls, tools: view.tools, isRunning, t }),
+    [calls, view.tools, isRunning, t],
+  )
+
+  const mergedThinkingText = useMemo(
+    () =>
+      [...foldedSteps.flatMap((step) => [step.reasoning ?? '']), liveReasoning ?? '']
+        .map((part) => part.trim())
+        .filter((part) => part !== '')
+        .join('\n\n'),
+    [foldedSteps, liveReasoning],
+  )
+
+  // 思考与活动组一律默认折叠，状态变化也不自动展开；只有用户点过组头才展开。
+  const [open, setOpen] = useState(false)
+  const showFoldedActivity =
+    foldedSteps.some(stepHasFoldedActivity) ||
+    (liveReasoning !== undefined && liveReasoning.trim() !== '') ||
+    thinkingPlaceholder
+  const shouldRenderBody = open || mountCollapsed
+  const hasTools = calls.length > 0
+  const reasoningStreaming = isRunning && (liveReasoning?.trim() ?? '') !== ''
+  const thinkingOnly =
+    !hasTools &&
+    delegateCalls.length === 0 &&
+    foldedSteps.every((step) => (step.toolCalls?.length ?? 0) === 0)
+
+  if (
+    !hasTools &&
+    delegateCalls.length === 0 &&
+    (thinkingOnly || foldedSteps.length === 0) &&
+    mergedThinkingText !== ''
+  ) {
+    return (
+      <Reasoning
+        text={mergedThinkingText}
+        mountCollapsed={mountCollapsed}
+        streaming={reasoningStreaming}
+      />
+    )
+  }
+
+  const renderBody = () => (
+    <>
+      {foldedSteps.map((step) => (
+        <Fragment key={step.key}>
+          {step.reasoning !== undefined && step.reasoning.trim() !== '' && (
+            <Reasoning text={step.reasoning} mountCollapsed={mountCollapsed} />
+          )}
+          {step.toolCalls && step.toolCalls.length > 0 && (
+            <ToolTimeline>
+              {step.toolCalls.map((call) => (
+                <ToolStep
+                  key={call.id}
+                  name={call.name}
+                  input={call.input}
+                  tool={view.tools[call.id]}
+                  live={view.liveToolOutput[call.id]}
+                  awaitingApproval={awaiting.has(call.id)}
+                  onOpenFile={onOpenFile}
+                  view={view}
+                  onOpenRun={onOpenRun}
+                  agents={agents}
+                />
+              ))}
+            </ToolTimeline>
+          )}
+        </Fragment>
+      ))}
+      {liveReasoning !== undefined && liveReasoning.trim() !== '' && (
+        <Reasoning
+          text={liveReasoning}
+          mountCollapsed={mountCollapsed}
+          streaming={reasoningStreaming}
+        />
+      )}
+      {thinkingPlaceholder && (liveReasoning === undefined || liveReasoning.trim() === '') && (
+        <p className="ml-step-indent flex items-center gap-1.5 text-note text-muted">
+          <Shimmer>{t('run.thinking')}</Shimmer>
+        </p>
+      )}
+    </>
+  )
+
+  return (
+    <>
+      {delegateCalls.map((call) => {
+        const tool = view.tools[call.id]
+        const output = tool?.output
+          ?.flatMap((part) => (part.type === 'text' ? [part.text] : []))
+          .join('\n')
+        const childRunId = resolveDelegateOpenRunId(view, call.input, output)
+        return (
+          <CompactDelegationCard
+            key={call.id}
+            view={view}
+            toolCall={call}
+            tool={tool}
+            agents={agents}
+            sidebarActive={
+              childRunId !== undefined &&
+              activeDelegationRunId !== undefined &&
+              childRunId === activeDelegationRunId
+            }
+            onOpenRun={onOpenRun}
+          />
+        )
+      })}
+      {showFoldedActivity ? (
+        <Collapsible open={open} onOpenChange={setOpen} className="my-2 max-w-full">
+          <CollapsibleTrigger data-activity-group className={ACTIVITY_TRIGGER_CLASS}>
+            <ActivityGroupHeaderContent
+              headline={headline}
+              open={open}
+              shimmer={headline.tone === 'running'}
+            />
+          </CollapsibleTrigger>
+          <CollapsibleContent keepMounted={mountCollapsed} open={open}>
+            {(mountCollapsed || shouldRenderBody) && (
+              <div className="flex flex-col pt-0.5 pb-1">{renderBody()}</div>
+            )}
+          </CollapsibleContent>
+        </Collapsible>
+      ) : null}
+    </>
+  )
+}, propsEqualExceptLive)
+
+/** 助手消息 / 活动组末尾的收尾内容（未完成条、本轮变更、轮次操作、计划/审查/流水线卡片、恢复标记）。 */
+export function AssistantTurnTail({
+  view,
+  messageId,
+  turnId,
+  incomplete,
+  isRootRun,
+  footer,
+  plans,
+  reviewLoops,
+  pipelines,
+  restores,
+  turnNumber,
+  turnCount,
+  onOpenPlan,
+  onOpenChanges,
+  onOpenFile,
+  onOpenStructuredDetail,
+  onOpenRun,
+  readOnly,
+}: {
+  readonly view: SessionView
+  readonly messageId: string
+  readonly turnId: string | undefined
+  readonly incomplete: boolean
+  readonly isRootRun: boolean
+  readonly footer: TurnFooter | undefined
+  readonly plans: readonly PlanView[]
+  readonly reviewLoops: readonly ReviewLoopView[]
+  readonly pipelines: readonly PipelineView[]
+  readonly restores: readonly RestoreView[] | undefined
+  readonly turnNumber: number | undefined
+  readonly turnCount: number
+  readonly onOpenPlan: (planId: string) => void
+  readonly onOpenChanges?: ((changeSetId?: string) => void) | undefined
+  readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
+  readonly onOpenStructuredDetail?: ((payload: StructuredPayload) => void) | undefined
+  readonly onOpenRun?: ((runId: string) => void) | undefined
+  readonly readOnly: boolean
+}) {
+  const { t } = useTranslation('session')
+  return (
+    <>
+      {incomplete && (
+        <div className="mt-2 flex items-center gap-2 rounded-item bg-sunk px-2.5 py-1.5 text-note text-muted">
+          <CirclePause aria-hidden className="size-3.5 shrink-0" />
+          <span>{t('message.incomplete')}</span>
+        </div>
+      )}
+      {footer && turnId !== undefined && (
+        <TurnChanges
+          sessionId={view.sessionId}
+          turnId={turnId}
+          {...(onOpenChanges === undefined ? {} : { onOpen: () => onOpenChanges() })}
+          {...(onOpenFile === undefined ? {} : { onOpenFile: (path: string) => onOpenFile(path) })}
+        />
+      )}
+      {footer && (
+        <TurnActions text={footer.text}>
+          {!readOnly && isRootRun && turnId !== undefined && (
+            <>
+              <RegenerateButton
+                view={view}
+                messageId={messageId}
+                turnNumber={turnNumber}
+                turnCount={turnCount}
+              />
+              <UndoTurnButton view={view} turnId={turnId} />
+            </>
+          )}
+        </TurnActions>
+      )}
+      <TurnCards
+        view={view}
+        plans={plans}
+        loops={reviewLoops}
+        pipelines={pipelines}
+        onOpenPlan={onOpenPlan}
+        onOpenStructuredDetail={onOpenStructuredDetail}
+        onOpenRun={onOpenRun}
+      />
+      {restores && <RestoreMarks view={view} restores={restores} />}
+    </>
+  )
+}
+
+/**
+ * 「发丝线 + 居中说明 + 发丝线」的分隔行（规范 §6）：上下文压缩、Agent 切换与团队切换共用；
+ * 传 `onClick` 时中间变成可展开的按钮。
+ */
+function Divider({
+  children,
+  onClick,
+  expanded,
+}: {
+  readonly children: ReactNode
+  readonly onClick?: (() => void) | undefined
+  readonly expanded?: boolean | undefined
+}) {
+  return (
+    <div className="flex items-center gap-3 text-note text-faint">
+      <span aria-hidden className="h-px flex-1 bg-hair" />
+      {onClick === undefined ? (
+        <span className="shrink-0">{children}</span>
+      ) : (
+        <button
+          type="button"
+          className="shrink-0 hover:text-muted"
+          aria-expanded={expanded}
+          onClick={onClick}
+        >
+          {children}
+        </button>
+      )}
+      <span aria-hidden className="h-px flex-1 bg-hair" />
+    </div>
+  )
+}
+
+export function CompactionMark({ summary }: { readonly summary: string }) {
+  const { t } = useTranslation('session')
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="flex flex-col gap-2">
+      <Divider onClick={() => setOpen((value) => !value)} expanded={open}>
+        {t('chat.compacted')}
+        <span className="sr-only">
+          {open ? t('chat.compacted.hide') : t('chat.compacted.show')}
+        </span>
+      </Divider>
+      {open && (
+        <p className="whitespace-pre-wrap rounded-card bg-sunk px-3.5 py-2.5 text-note text-muted">
+          {summary}
+        </p>
+      )}
+    </div>
+  )
+}
+
+export function AgentSwitchDivider({
+  name,
+  version,
+}: {
+  readonly name: string
+  readonly version: number | undefined
+}) {
+  const { t } = useTranslation('session')
+  return (
+    <Divider>
+      {version === undefined
+        ? t('chat.agentSwitchedDraft', { name })
+        : t('chat.agentSwitched', { name, version })}
+    </Divider>
+  )
+}
+
+export function TeamSwitchDivider({
+  name,
+  version,
+}: {
+  readonly name: string
+  readonly version: number
+}) {
+  const { t } = useTranslation('session')
+  return <Divider>{t('chat.teamSwitched', { name, version })}</Divider>
+}
+
+export function OmissionNote() {
+  const { t } = useTranslation('session')
+  return <p className="text-note text-faint">{t('chat.toolOutputOmitted')}</p>
+}
+
+export function StreamMarks({
+  compacted,
+  omitted,
+  summary,
+}: {
+  readonly compacted: boolean
+  readonly omitted: boolean
+  readonly summary?: string | undefined
+}) {
+  if (!compacted && !omitted) return null
+  return (
+    <div className="mb-3.5 flex w-full flex-col gap-2 self-stretch">
+      {compacted && summary !== undefined && <CompactionMark summary={summary} />}
+      {omitted && <OmissionNote />}
+    </div>
+  )
+}
+
+/** 流式结构化 JSON：完整则可解析成卡片；未闭合则显示摘要窥探或生成中占位。 */
+function StreamingStructuredMessage({ text }: { readonly text: string }) {
+  const { t } = useTranslation('session')
+  const payload = parseStructuredPayload(text)
+  if (payload) {
+    return (
+      <div data-testid="streaming-structured-ready">
+        <StructuredPayloadInline text={text} />
+      </div>
+    )
+  }
+  const peeked = streamingStructuredSummary(text)
+  return (
+    <div
+      className="my-2 rounded-card bg-raise p-3 shadow-1"
+      data-testid="streaming-structured-placeholder"
+      aria-busy="true"
+    >
+      {peeked !== undefined && peeked !== '' ? (
+        <div className="overflow-x-auto text-ui text-fg2 [&_p]:my-1">
+          <Markdown text={peeked} codeWrap />
+        </div>
+      ) : (
+        <p className="flex items-center gap-1.5 text-note text-muted">
+          <Shimmer>{t('review.streamingStructured')}</Shimmer>
+        </p>
+      )}
+      <span aria-hidden className="stream-caret mt-1 inline-block" />
+    </div>
+  )
+}
+
+export function LiveMessage({
+  live,
+  view,
+  messages = [],
+  continued,
+  entering,
+  resolvePaths,
+  onOpenFile,
+}: {
+  readonly live: LiveMessageView
+  readonly view: SessionView | undefined
+  readonly messages?: readonly MessageView[] | undefined
+  readonly continued: boolean
+  readonly entering: boolean
+  readonly resolvePaths?:
+    ((paths: readonly string[]) => Promise<ReadonlyMap<string, string>>) | undefined
+  readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
+}) {
+  const { t, i18n } = useTranslation('session')
+  const agents = useSessionStore((s) => s.agents) ?? []
+  const run = view?.runs[live.runId]
+  const { summary: agentSummary, displayName: agentDisplayName } = resolveAgentDisplay(
+    run,
+    agents,
+    i18n.language,
+    t,
+  )
+  const showAgentBadge = !continued && agentDisplayName !== undefined
+  const parts =
+    view === undefined
+      ? { answerText: live.text, reasoningText: live.reasoning }
+      : liveAssistantParts(live, messages, view)
+  const liveText = parts.answerText
+  if (liveText.trim() === '') return null
+  return (
+    <div
+      aria-busy="true"
+      className={cn(continued ? '-mt-3.5 text-fg' : 'text-fg', entering && 'animate-message-in')}
+      data-stream-item=""
+    >
+      <strong className="sr-only">{t('message.assistant')}</strong>
+      {showAgentBadge && agentDisplayName !== undefined && (
+        <AgentBadgeHeader summary={agentSummary} displayName={agentDisplayName} />
+      )}
+      {parts.reasoningText.trim() !== '' && <Reasoning text={parts.reasoningText} />}
+      {looksLikeStructuredJson(liveText) ? (
+        <StreamingStructuredMessage text={liveText} />
+      ) : (
+        <div className="stream-caret-anchor">
+          <Markdown
+            text={liveText}
+            sessionId={view?.sessionId}
+            resolvePaths={resolvePaths}
+            onOpenFile={onOpenFile}
+            debounceMs={300}
+            streaming
+          />
+          <span aria-hidden className="stream-caret" />
+        </div>
+      )}
+    </div>
+  )
+}

@@ -1,0 +1,496 @@
+/**
+ * 当前会话（01 枢纽）：48px 顶栏 + 对话列 + 右侧常驻工作台。
+ *
+ * 宽屏（≥1440px）工作台占布局宽度；更窄时改为右侧浮层，由顶栏按钮开合，避免把正文挤到
+ * 500px 以下。正文列最大 840px（含左右边距）；输入区外壳最大 880px，左右用 px-5 /
+ * ≥1200px 时 px-8，内容宽与 Composer 对齐。提问 / 计划操作 / 记忆提议等浮层必须复用同一套
+ * 左右边距（不能 absolute inset-x-0，否则会盖住父级 padding 比输入框更宽）。GoalBar 在输入区
+ * 文档流里；TaskProgress 在 840px 消息列末尾；斜杠指令与 @ 提及列表挂在 Composer 自身上。
+ * 会话切换、订阅恢复、审批与检查器行为沿用原有 store 投影（M0-15c、M1-11b、M2-04、M2-07、M2-08）。
+ */
+import { ArrowDown, FileDiff, PanelRight, Search } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import {
+  chatSessionStatus,
+  liveProgressTaskList,
+  openGoal,
+  proposedPlan,
+  rootRun,
+  sessionStatus,
+} from '@cairn/core'
+import { isAgentDraftRef } from '@cairn/protocol'
+import { ApprovalList } from './ApprovalCard.js'
+import { MemoryProposalList } from './MemoryProposalCard.js'
+import { memoryProposalsForComposer } from '@cairn/core'
+import { QuestionList } from './QuestionCard.js'
+import { TurnRail } from './Checkpoints.js'
+import { Composer } from './Composer.js'
+import { totals, turnEntries } from './file-changes.js'
+import { FindBar } from './FindBar.js'
+import { MessageStream } from './MessageStream.js'
+import { buildFindTurns } from './message-stream/find-index.js'
+import { shouldVirtualizeMessages, type TurnScrollHandle } from './message-stream/virtualization.js'
+import { GoalBar } from './GoalBar.js'
+import { PlanActions, TaskProgress } from './PlanCard.js'
+import { projectNameForPath } from './project-name.js'
+import { SessionSidePanel } from './SessionSidePanel.js'
+import type { SettingsSection } from './settings/SettingsPage.js'
+import { useStickToBottom } from './stick-to-bottom.js'
+import { useSessionStore } from './store-context.js'
+import { useChatShortcuts } from './hooks/use-chat-shortcuts.js'
+import { usePanelTabs } from './hooks/use-panel-tabs.js'
+import { useMediaQuery } from './layout/use-media-query.js'
+import { COMPOSER_FOCUS_EVENT, findShortcut, toggleWorkbenchShortcut } from './layout/shortcuts.js'
+import { TopBar } from './layout/TopBar.js'
+import { WorkspaceGitBar } from './WorkspaceGitBar.js'
+import { ChangeCounts } from './DiffCard.js'
+import { IconButton, cn } from './ui/index.js'
+
+/** 工作台从浮层切到常驻列的宽度；1280/1366 下仍保持浮层，避免把正文挤到 600px 以下。 */
+const PANEL_DOCK_QUERY = '(min-width: 1440px)'
+/** 无浮层时消息列底部与输入区之间的基础呼吸间距（px）。 */
+const BASE_COMPOSER_PAD = 16
+
+export function ChatPanel({
+  initialChangeSetId,
+  initialChangeSetSessionId,
+  onInitialChangeSetOpened,
+  leading,
+  onNewChat,
+  onOpenSettings,
+  onOpenSearch,
+}: {
+  /** 从活动中心等入口打开会话时要直接显示的改动集。 */
+  readonly initialChangeSetId?: string | undefined
+  /** 请求打开改动集的会话；当前会话不同时不打开。 */
+  readonly initialChangeSetSessionId?: string | undefined
+  readonly onInitialChangeSetOpened?: (() => void) | undefined
+  /** 顶栏最左侧的内容：左栏收起时的展开与新对话按钮。 */
+  readonly leading?: ReactNode
+  /** 输入框 `/new`。 */
+  readonly onNewChat?: (() => void) | undefined
+  /** 输入框 `/settings [分区]`。 */
+  readonly onOpenSettings?: ((section: SettingsSection) => void) | undefined
+  /** 输入框 `/search`。 */
+  readonly onOpenSearch?: (() => void) | undefined
+}) {
+  const { t } = useTranslation('session')
+  const { t: tc } = useTranslation()
+  const sessionId = useSessionStore((s) => s.activeSessionId)
+  const view = useSessionStore((s) =>
+    s.activeSessionId === undefined ? undefined : s.views[s.activeSessionId],
+  )
+  const summary = useSessionStore((s) => s.sessions.find((x) => x.sessionId === s.activeSessionId))
+  const projects = useSessionStore((s) => s.projects)
+  const awaiting = useSessionStore(
+    (s) => s.activeSessionId !== undefined && s.awaitingTurn[s.activeSessionId] === true,
+  )
+  const pendingQuestions = useSessionStore((s) =>
+    s.activeSessionId === undefined ? 0 : (s.questions[s.activeSessionId]?.length ?? 0),
+  )
+  const pendingMemories =
+    view === undefined ? 0 : memoryProposalsForComposer(view.memoryProposals).length
+  const pendingPlan = useSessionStore((s) => {
+    const view = s.activeSessionId === undefined ? undefined : s.views[s.activeSessionId]
+    return view === undefined ? undefined : proposedPlan(view)
+  })
+  const defaultModel = useSessionStore((s) => s.settings?.defaultModel)
+  const changes = useSessionStore((s) =>
+    s.activeSessionId === undefined ? undefined : s.changes[s.activeSessionId],
+  )
+  /** 宽屏工作台常驻；窄屏默认收起，按需浮出。 */
+  const docked = useMediaQuery(PANEL_DOCK_QUERY)
+  const [panelPreference, setPanelPreference] = useState<boolean>()
+  const panelOpen = panelPreference ?? docked
+  const overlayOpen = !docked && panelOpen
+  const {
+    panel,
+    setPanelState,
+    tabs,
+    selectedPlanId,
+    structuredPayload,
+    selectedChangeSetId,
+    setSelectedChangeSetId,
+    selectedRunId,
+    selectedChangeSetSessionId,
+    fileLines,
+    fileModes,
+    activateTab,
+    openPanel,
+    openStructuredDetail,
+    openFile,
+    setFileMode,
+    renameFileTabs,
+    deleteFileTabs,
+    closeTab,
+  } = usePanelTabs({
+    view,
+    sessionId,
+    setPanelPreference,
+    docked,
+    initialChangeSetId,
+    initialChangeSetSessionId,
+    onInitialChangeSetOpened,
+  })
+  /** 会话内查找（⌘F）；`findToken` 让再次按快捷键时焦点回到输入框。 */
+  const [findOpen, setFindOpen] = useState(false)
+  const [findToken, setFindToken] = useState(0)
+  const scroller = useRef<HTMLDivElement>(null)
+  const content = useRef<HTMLDivElement>(null)
+  /** 消息流注册的轮次定位句柄；长会话虚拟滚动时也能跳到未渲染轮次。 */
+  const turnScroll = useRef<TurnScrollHandle | null>(null)
+  /**
+   * 输入框本身在滚动区下方、占流布局；只需给消息列留一点呼吸空隙，
+   * 再叠上绝对定位的提问/计划/记忆浮层高度，避免末行被浮层挡住。
+   */
+  const floatStack = useRef<HTMLDivElement>(null)
+  const [composerPad, setComposerPad] = useState(BASE_COMPOSER_PAD)
+  const hasFloatingOverlays =
+    pendingQuestions > 0 || pendingMemories > 0 || pendingPlan !== undefined
+  const { showScrollToBottom, scrollToBottom } = useStickToBottom(
+    scroller,
+    content,
+    sessionId ?? '',
+  )
+  const run = view ? rootRun(view) : undefined
+
+  useEffect(() => {
+    const el = floatStack.current
+    if (!el) return
+    const sync = () => {
+      const next = BASE_COMPOSER_PAD + Math.ceil(el.getBoundingClientRect().height)
+      setComposerPad((current) => (current === next ? current : next))
+    }
+    sync()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(sync)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [sessionId, pendingQuestions, pendingPlan, pendingMemories])
+
+  // ⌘F 查找、⌘J 收起或展开工作台；窄屏浮层打开时 Esc 收起它（含统一的浮层守卫）。
+  useChatShortcuts({
+    overlayOpen,
+    docked,
+    setPanelPreference,
+    setFindOpen,
+    setFindToken,
+  })
+
+  // 切换会话时关闭查找条；其余面板状态由 usePanelTabs 重置。
+  useEffect(() => {
+    setFindOpen(false)
+  }, [sessionId])
+
+  /** 关闭查找条后输入框消失，把焦点交还输入框，Esc / 关闭后可以接着打字。 */
+  const closeFind = () => {
+    setFindOpen(false)
+    turnScroll.current?.releaseTurn?.()
+    window.dispatchEvent(new Event(COMPOSER_FOCUS_EVENT))
+  }
+
+  // 长会话的查找先查数据索引，命中后滚到对应轮次再由 FindBar 在 DOM 里高亮。
+  const viewMessages = view?.messages
+  const viewRuns = view?.runs
+  const viewTools = view?.tools
+  const viewDelegations = view?.delegations
+  const findVirtualized = viewMessages !== undefined && shouldVirtualizeMessages(viewMessages)
+  const findTurns = useMemo(
+    () =>
+      findVirtualized && findOpen
+        ? buildFindTurns(viewMessages, viewRuns, viewTools, viewDelegations)
+        : undefined,
+    [findOpen, findVirtualized, viewMessages, viewRuns, viewTools, viewDelegations],
+  )
+  const revealTurn = useCallback((turnId: string) => {
+    const handle = turnScroll.current
+    if (handle?.revealTurn !== undefined) handle.revealTurn(turnId)
+    else handle?.scrollToTurn(turnId, 'auto')
+  }, [])
+
+  // 没有选中的会话时由 App 显示新对话页，这里不再渲染占位内容。
+  if (sessionId === undefined) return null
+
+  const title = view?.info?.title ?? summary?.title ?? ''
+  const viewStatus = view ? sessionStatus(view) : undefined
+  const status = chatSessionStatus({
+    ...(awaiting ? { awaitingTurn: true } : {}),
+    ...(viewStatus !== undefined ? { viewStatus } : {}),
+    ...(summary?.status !== undefined ? { summaryStatus: summary.status } : {}),
+    ...(pendingQuestions > 0 ? { pendingQuestions } : {}),
+  })
+  const path = view?.info?.projectPath ?? summary?.projectPath
+  const project = projectNameForPath(path, projects, tc('project.defaultName'))
+  const model = view?.info?.model ?? run?.model ?? summary?.model ?? defaultModel
+  const progressList = view
+    ? liveProgressTaskList(view, {
+        ...(awaiting ? { awaitingTurn: true } : {}),
+        ...(pendingQuestions > 0 ? { pendingQuestions } : {}),
+      })
+    : undefined
+  const progressPlan =
+    view && progressList?.planId
+      ? view.plans.find((plan) => plan.planId === progressList.planId)
+      : undefined
+  const goal = view === undefined ? undefined : openGoal(view)
+  /** 「回到底部」只给绝对定位的提问/计划/记忆浮层让位；目标条在输入区流布局里，不挡。 */
+  const overlayFloating = pendingQuestions > 0 || pendingPlan !== undefined || pendingMemories > 0
+  /** 未贴底且没有提问浮层时显示；水平居中叠在输入框正上方。 */
+  const showJump = showScrollToBottom && !overlayFloating
+  const turnId = run?.turn?.turnId
+  const turnChanges =
+    turnId === undefined || changes === undefined ? undefined : totals(turnEntries(changes, turnId))
+  return (
+    <section aria-labelledby="chat-title" className="flex min-h-0 min-w-0 flex-1 flex-col bg-paper">
+      {/* 读屏与端到端测试的运行状态；视觉上不占位。role=status 只在文字变化（状态变化）时播报，
+          不额外计时或重复播报；不在这里新增可见状态条（聊天区域状态显示优化方案 §1.2）。 */}
+      <span role="status" aria-atomic="true" className="sr-only">
+        {t(`status.${status}`)}
+      </span>
+      <TopBar>
+        {leading}
+        {project && (
+          <>
+            <span
+              title={path}
+              className="flex min-w-0 shrink-0 items-center gap-1.5 text-note text-muted"
+            >
+              <svg aria-hidden viewBox="0 0 24 24" className="size-3.5 shrink-0">
+                <path
+                  d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                />
+              </svg>
+              <span className="max-w-[220px] truncate">{project}</span>
+            </span>
+            <WorkspaceGitBar
+              projectPath={path}
+              returnFocus={() => window.dispatchEvent(new Event(COMPOSER_FOCUS_EVENT))}
+            />
+            <span aria-hidden className="shrink-0 text-faint">
+              /
+            </span>
+          </>
+        )}
+        <h2
+          id="chat-title"
+          title={title === '' ? t('title.untitled') : title}
+          className="min-w-0 max-w-full flex-1 basis-0 truncate text-ui font-semibold text-fg"
+        >
+          {title === '' ? t('title.untitled') : title}
+        </h2>
+        {view?.agentsMd && (
+          <span
+            title={t('chat.agentsMd.loaded', { lines: view.agentsMd.lines })}
+            aria-label={t('chat.agentsMd.loaded', { lines: view.agentsMd.lines })}
+            className="shrink-0 rounded-xs bg-sunk px-1.5 py-0.5 text-caption text-muted"
+          >
+            {t('chat.agentsMd.mark')}
+          </span>
+        )}
+        <div className="no-drag ml-auto flex min-w-0 shrink-0 items-center gap-1.5">
+          {turnChanges !== undefined && turnChanges.files > 0 && (
+            <button
+              type="button"
+              onClick={() => openPanel('diff')}
+              aria-label={t('chat.turnChanges', {
+                count: turnChanges.files,
+                added: turnChanges.added,
+                removed: turnChanges.removed,
+              })}
+              className="hidden h-7 items-center gap-1.5 rounded-item px-2 text-note text-muted outline-none hover:bg-hover hover:text-fg2 focus-visible:ring-1 focus-visible:ring-accent min-[1200px]:flex"
+            >
+              <FileDiff aria-hidden className="size-3.5" />
+              <span className="inline-flex items-baseline gap-1 tabular-nums">
+                <span>{t('chat.turnChanges.label', { count: turnChanges.files })}</span>
+                <ChangeCounts added={turnChanges.added} removed={turnChanges.removed} zeroFaint />
+              </span>
+            </button>
+          )}
+          <IconButton
+            label={t('find.open')}
+            title={`${t('find.open')} (${findShortcut()})`}
+            size="icon-sm"
+            aria-expanded={findOpen}
+            onClick={() => {
+              setFindOpen(true)
+              setFindToken((token) => token + 1)
+            }}
+          >
+            <Search />
+          </IconButton>
+          <IconButton
+            label={t('sidePanel.label')}
+            title={`${t('sidePanel.label')} (${toggleWorkbenchShortcut()})`}
+            size="icon-sm"
+            aria-expanded={panelOpen}
+            aria-controls="session-side-panel"
+            onClick={() => setPanelPreference(!panelOpen)}
+          >
+            <PanelRight />
+          </IconButton>
+        </div>
+      </TopBar>
+      <div className="relative flex min-h-0 flex-1">
+        {overlayOpen && (
+          <div
+            aria-hidden
+            data-testid="session-panel-overlay"
+            className="absolute inset-0 z-10 bg-scrim backdrop-blur-[1px]"
+            onClick={() => setPanelPreference(false)}
+          />
+        )}
+        <div
+          aria-hidden={overlayOpen}
+          inert={overlayOpen}
+          className="relative flex min-w-0 flex-1 flex-col"
+        >
+          <FindBar
+            open={findOpen}
+            root={content}
+            revision={view}
+            focusToken={findToken}
+            onClose={closeFind}
+            turns={findTurns}
+            onRevealTurn={revealTurn}
+          />
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            {/* 滚动位置由 useStickToBottom 自己维护：关掉浏览器的滚动锚定，否则新内容插入会打断平滑滚动 */}
+            <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]">
+              <div
+                ref={content}
+                style={{ paddingBottom: composerPad }}
+                className="mx-auto flex w-full max-w-[840px] flex-col gap-4 pt-6 text-body pl-5 pr-5 min-[1200px]:pl-8 min-[1200px]:pr-8"
+              >
+                <MessageStream
+                  key={view?.sessionId ?? 'empty'}
+                  view={view}
+                  scroller={scroller}
+                  turnScrollRef={turnScroll}
+                  findOpen={findOpen}
+                  onOpenChanges={(changeSetId) =>
+                    openPanel('diff', changeSetId === undefined ? {} : { changeSetId })
+                  }
+                  onOpenPlan={(planId) => openPanel('progress', { planId })}
+                  onOpenRun={(runId) => openPanel('delegation', { runId })}
+                  delegationSidebarRunId={
+                    panel === 'delegation' && panelOpen ? selectedRunId : undefined
+                  }
+                  onOpenGoal={() => openPanel('progress')}
+                  onOpenFile={openFile}
+                  onOpenStructuredDetail={openStructuredDetail}
+                />
+                <ApprovalList />
+                {progressList && (
+                  <TaskProgress
+                    key={progressList.listId}
+                    list={progressList}
+                    running={status === 'running'}
+                    onOpen={() =>
+                      openPanel(
+                        'progress',
+                        progressPlan ? { planId: progressPlan.planId } : undefined,
+                      )
+                    }
+                    {...(progressPlan ? {} : { labelKey: 'taskList.progress.label' as const })}
+                  />
+                )}
+              </div>
+            </div>
+            <TurnRail view={view} scroller={scroller} turnScroll={turnScroll} />
+          </div>
+          <div className="w-full shrink-0">
+            <div className="relative mx-auto w-full max-w-[880px] px-5 pb-4 min-[1200px]:px-8">
+              {/* 提问 / 计划 / 记忆浮在输入框上方，不占消息流；周围留空处不拦截点击。
+                  absolute 的 containing block 是 padding edge，inset-x-0 会吃掉父级 px-5/px-8，
+                  所以这里显式复用同一套左右边距，与 Composer 内容左右缘对齐。 */}
+              <div
+                ref={floatStack}
+                data-composer-float-stack=""
+                className={cn(
+                  'pointer-events-none absolute inset-x-5 bottom-full z-20 min-[1200px]:inset-x-8',
+                  hasFloatingOverlays && 'pb-3',
+                )}
+              >
+                <div className="pointer-events-auto flex max-h-[min(60vh,560px)] flex-col gap-2 overflow-y-auto">
+                  <PlanActions plan={pendingPlan} />
+                  <QuestionList />
+                  <MemoryProposalList />
+                </div>
+              </div>
+              {view !== undefined && goal !== undefined && (
+                <GoalBar
+                  view={view}
+                  status={status}
+                  onOpen={() => openPanel('progress')}
+                  returnFocus={() => window.dispatchEvent(new Event(COMPOSER_FOCUS_EVENT))}
+                />
+              )}
+              <div className="relative">
+                {showJump && (
+                  <button
+                    type="button"
+                    aria-label={t('chat.scrollToBottom')}
+                    title={t('chat.scrollToBottom')}
+                    onClick={() => scrollToBottom(true)}
+                    className="absolute bottom-full left-1/2 z-20 mb-3 flex size-8 -translate-x-1/2 items-center justify-center rounded-full border-hairline border-hair2 bg-raise text-fg shadow-2 transition-all hover:bg-hover hover:scale-105 active:scale-95 focus-visible:ring-1 focus-visible:ring-accent"
+                  >
+                    <ArrowDown className="size-4 text-muted" />
+                    {status === 'running' && (
+                      <span className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-accent animate-pulse" />
+                    )}
+                  </button>
+                )}
+                <Composer
+                  key={sessionId}
+                  sessionId={sessionId}
+                  status={status}
+                  run={run}
+                  agent={run?.agent && !isAgentDraftRef(run.agent) ? run.agent : undefined}
+                  model={model}
+                  projectPath={path}
+                  contextTokens={view?.contextTokens}
+                  onOpenPanel={(next) => openPanel(next)}
+                  onNewChat={onNewChat}
+                  onOpenSettings={onOpenSettings}
+                  onOpenSearch={onOpenSearch}
+                  onPromptSent={() => scrollToBottom(false)}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+        <SessionSidePanel
+          docked={docked}
+          placement="side"
+          sessionId={sessionId}
+          view={view}
+          status={status}
+          panel={panel}
+          selectedPlanId={selectedPlanId}
+          selectedChangeSetId={selectedChangeSetId}
+          selectedRunId={selectedRunId}
+          selectedChangeSetSessionId={selectedChangeSetSessionId}
+          structuredPayload={structuredPayload}
+          onSelectChangeSet={setSelectedChangeSetId}
+          onOpenPanel={openPanel}
+          onActivateTab={activateTab}
+          onOpenFile={openFile}
+          fileLines={fileLines}
+          fileModes={fileModes}
+          onFileModeChange={setFileMode}
+          onFileRenamed={renameFileTabs}
+          onFileDeleted={deleteFileTabs}
+          onHome={() => setPanelState('home')}
+          tabs={tabs}
+          onCloseTab={closeTab}
+          open={panelOpen}
+          onClose={() => setPanelPreference(false)}
+        />
+      </div>
+    </section>
+  )
+}

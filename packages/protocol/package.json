@@ -1,0 +1,14 @@
+{
+  "name": "@cairn/protocol",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./constants": "./src/constants.ts",
+    "./runtime": "./src/runtime.ts"
+  },
+  "dependencies": {
+    "zod": "4.6.6"
+  }
+}

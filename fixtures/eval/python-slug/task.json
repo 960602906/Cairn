@@ -1,0 +1,13 @@
+{
+  "id": "python-slug",
+  "title": "实现 Python slugify",
+  "language": "python",
+  "category": "feature",
+  "timeoutSec": 180,
+  "maxTurns": 30,
+  "prompt": "在 `slug.py` 实现 `slugify(text)`：转小写，把连续的非字母数字字符替换为单个 `-`，去掉首尾 `-`。",
+  "promptEn": "Implement `slugify(text)` in `slug.py`: lowercase, replace runs of non-alphanumeric characters with one `-`, and trim leading/trailing `-`.",
+  "check": {
+    "command": "python3 -m unittest discover -p \"test_*.py\""
+  }
+}

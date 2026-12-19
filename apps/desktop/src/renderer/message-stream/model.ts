@@ -1,0 +1,434 @@
+/**
+ * 消息流的纯归组、轮次尾注、memo 比较与辅助逻辑。
+ */
+import {
+  extractThinkContent,
+  hasThinkTag,
+  type AssistantMessageView,
+  type LiveMessageView,
+  type MessageView,
+  type SessionView,
+} from '@cairn/core'
+import type { TFunction } from '@cairn/i18n'
+import type { AgentSummary, ContentPart, ToolCall } from '@cairn/protocol'
+import { resolveAgentName } from '../agents/model.js'
+import { isRootStreamRun } from './delegation-stream.js'
+
+export const noopPlan = () => undefined
+
+export const NO_MESSAGES: readonly MessageView[] = []
+export const NONE: readonly never[] = []
+export const NO_FOOTERS: ReadonlyMap<string, TurnFooter> = new Map()
+
+export const textOf = (parts: readonly ContentPart[]) =>
+  parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n\n')
+
+/** 消息正文里是否包含可见内容（非空白文本或图片/文件等非文本片段）。 */
+export const hasVisibleContent = (parts: readonly ContentPart[]): boolean =>
+  parts.some((part) => part.type !== 'text' || part.text.trim() !== '')
+
+/**
+ * 兜底剥离历史消息正文里残留的 `<think>` / `<thought>` / `<thinking>` / `<reasoning>` 标签到 `reasoning`，
+ * 让升级前已落盘或未提前分离的思考内容也能在聊天区默认折叠。
+ */
+export function normalizeAssistantThinkTags(message: MessageView): MessageView {
+  if (message.role !== 'assistant') return message
+  if (!message.content.some((part) => part.type === 'text' && hasThinkTag(part.text))) {
+    return message
+  }
+  const extractedReasoning: string[] = []
+  const nextContent: ContentPart[] = []
+  let changed = false
+  for (const part of message.content) {
+    if (part.type !== 'text' || !hasThinkTag(part.text)) {
+      nextContent.push(part)
+      continue
+    }
+    const parsed = extractThinkContent(part.text)
+    if (parsed.reasoning !== '') {
+      extractedReasoning.push(parsed.reasoning)
+      changed = true
+    } else if (parsed.text !== part.text) {
+      changed = true
+    }
+    if (parsed.text !== '') {
+      nextContent.push({ type: 'text', text: parsed.text })
+    }
+  }
+  if (!changed) return message
+  const existing = message.reasoning?.text ?? ''
+  const mergedReasoning = [existing, ...extractedReasoning]
+    .filter((s) => s.trim() !== '')
+    .join('\n\n')
+  return {
+    ...message,
+    content: nextContent,
+    ...(mergedReasoning !== ''
+      ? {
+          reasoning: {
+            ...(message.reasoning ?? { providerId: message.model?.providerId ?? '' }),
+            text: mergedReasoning,
+          },
+        }
+      : {}),
+  }
+}
+
+/** 流里要展示的消息：默认只保留根运行；子运行消息在右侧子 Agent 面板单独展示。 */
+export function isStreamMessage(
+  message: MessageView,
+  runs: SessionView['runs'] | undefined,
+  scopedRunId?: string,
+  delegations?: SessionView['delegations'],
+): boolean {
+  if (scopedRunId !== undefined) return message.runId === scopedRunId
+  return isRootStreamRun(message.runId, runs, delegations)
+}
+
+/** 解析运行对应的 Agent 头像与本地化名称；目录没有时退回内置编码 Agent 或 id。 */
+export function resolveAgentDisplay(
+  run: SessionView['runs'][string] | undefined,
+  agents: readonly AgentSummary[],
+  language: string,
+  t: TFunction,
+): { readonly summary: AgentSummary | undefined; readonly displayName: string | undefined } {
+  const agent = run?.agent
+  if (agent === undefined) return { summary: undefined, displayName: undefined }
+  const summary = agents.find((item) => item.agentId === agent.id)
+  const fallback = agent.id === 'builtin.coder' ? t('composer.agent.default') : agent.id
+  const displayName = resolveAgentName(agents, agent.id, language, fallback)
+  return { summary, displayName }
+}
+
+/**
+ * 两个会话投影除进行中的消息（`live`）外是否相同。流式增量只改 `live`，`reduceSession` 让其余字段保持
+ * 引用不变，因此已完成的消息可以据此跳过重渲染。
+ */
+export function sameViewExceptLive(a: SessionView, b: SessionView): boolean {
+  if (a === b) return true
+  const keys = Object.keys(b) as (keyof SessionView)[]
+  if (Object.keys(a).length !== keys.length) return false
+  return keys.every((key) => key === 'live' || a[key] === b[key])
+}
+
+/** `memo` 的比较：`view` 按 {@link sameViewExceptLive}，其余属性按引用。组件及其子组件不能读取 `view.live`。 */
+export function propsEqualExceptLive<P extends { readonly view: SessionView }>(
+  prev: Readonly<P>,
+  next: Readonly<P>,
+): boolean {
+  const keys = Object.keys(next) as (keyof P)[]
+  if (Object.keys(prev).length !== keys.length) return false
+  return keys.every((key) =>
+    key === 'view' ? sameViewExceptLive(prev.view, next.view) : Object.is(prev[key], next[key]),
+  )
+}
+
+/** 按轮次分组（保持原顺序）；没有轮次的条目不收。 */
+export function byTurn<T extends { readonly turnId?: string | undefined }>(
+  items: readonly T[] | undefined,
+): ReadonlyMap<string, readonly T[]> {
+  const map = new Map<string, T[]>()
+  for (const item of items ?? []) {
+    if (item.turnId === undefined) continue
+    const list = map.get(item.turnId)
+    if (list) list.push(item)
+    else map.set(item.turnId, [item])
+  }
+  return map
+}
+
+/** 挂在一轮最后一条消息后面的卡片（计划、审查循环、流水线）；其余位置为空。 */
+export function turnItems<T>(
+  map: ReadonlyMap<string, readonly T[]>,
+  lastOfTurn: boolean,
+  turnId: string | undefined,
+): readonly T[] {
+  return lastOfTurn && turnId !== undefined ? (map.get(turnId) ?? NONE) : NONE
+}
+
+/** 子 Agent 面板只展示该运行的计划 / 审查 / 流水线，不带入主会话的卡片。 */
+export function scopeItemsByRun<T extends { readonly runId: string }>(
+  items: readonly T[] | undefined,
+  scopedRunId: string | undefined,
+): readonly T[] {
+  if (items === undefined) return NONE
+  return scopedRunId === undefined ? items : items.filter((item) => item.runId === scopedRunId)
+}
+
+export function markBetween(
+  previous: number,
+  seq: number,
+  mark: { readonly seq: number } | undefined,
+): boolean {
+  return mark !== undefined && previous < mark.seq && seq >= mark.seq
+}
+
+export function afterLast(last: number, mark: { readonly seq: number } | undefined): boolean {
+  return mark !== undefined && mark.seq > last
+}
+
+/** 活动组里的一步：一条助手消息的思考与工具调用。正文一律不进活动组。 */
+export interface TurnActivityStep {
+  readonly key: string
+  readonly reasoning?: string | undefined
+  readonly toolCalls?: readonly ToolCall[] | undefined
+}
+
+export interface TurnFooter {
+  readonly text: string
+}
+
+/**
+ * 每轮最后一条助手消息的轮次操作：本轮已结束（不是进行中的那一轮）时才有。
+ * 返回 messageId → 本轮所有助手回复的文本。
+ * 调用方已按 {@link isStreamMessage} 过滤并归一化思考标签时直接复用该数组，避免重复扫描。
+ */
+export function turnFootersFor(
+  messages: readonly MessageView[],
+  runs: SessionView['runs'],
+  hasLive: boolean,
+): ReadonlyMap<string, TurnFooter> {
+  const runningTurnIds = new Set(
+    Object.values(runs)
+      .filter((run) => run.turn?.status === 'running')
+      .map((run) => run.turn!.turnId),
+  )
+  const footers = new Map<string, TurnFooter>()
+  const texts: string[] = []
+  messages.forEach((message, index) => {
+    if (message.role === 'user') {
+      texts.length = 0
+      return
+    }
+    const text = textOf(message.content)
+    if (text.trim() !== '') texts.push(text)
+    const next = messages[index + 1]
+    const lastOfTurn =
+      next === undefined ||
+      next.role === 'user' ||
+      next.turnId !== message.turnId ||
+      next.runId !== message.runId
+    if (!lastOfTurn || (message.turnId !== undefined && runningTurnIds.has(message.turnId))) return
+    if (next === undefined && hasLive) return
+    footers.set(message.messageId, { text: texts.join('\n\n') })
+    texts.length = 0
+  })
+  return footers
+}
+
+/**
+ * 每轮最后一条助手消息的轮次操作：本轮已结束（不是进行中的那一轮）时才有。
+ * 返回 messageId → 本轮所有助手回复的文本。
+ */
+export function turnFooters(view: SessionView): ReadonlyMap<string, TurnFooter> {
+  const messages = view.messages
+    .filter((message) => isStreamMessage(message, view.runs, undefined, view.delegations))
+    .map(normalizeAssistantThinkTags)
+  return turnFootersFor(messages, view.runs, Object.keys(view.live).length > 0)
+}
+
+/** 同一轮同一运行中紧跟在助手消息之后的助手块（换人说话时重新显示分组头）。 */
+export const continues = (
+  previous: MessageView | undefined,
+  next: { readonly role?: string; readonly turnId: string | undefined; readonly runId?: string },
+) =>
+  previous?.role === 'assistant' &&
+  next.role !== 'user' &&
+  previous.turnId !== undefined &&
+  previous.turnId === next.turnId &&
+  (next.runId === undefined || previous.runId === next.runId)
+
+/**
+ * 是否为本运行本轮的最后一条：子 Agent 消息穿插其间时，不能只看下一条的 turnId。
+ */
+export function isLastOfRunTurn(messages: readonly MessageView[], index: number): boolean {
+  const message = messages[index]
+  if (message === undefined || message.turnId === undefined) return true
+  for (let i = index + 1; i < messages.length; i++) {
+    const next = messages[i]!
+    if (next.role === 'user') return true
+    if (next.turnId === message.turnId && next.runId === message.runId) return false
+  }
+  return true
+}
+
+export type RenderItem =
+  | {
+      readonly kind: 'message'
+      readonly message: MessageView
+      readonly index: number
+      /** 这条助手消息的工具调用在紧跟着的活动组里（本条只显示正文）。 */
+      readonly toolsFollow?: boolean
+      /** 本轮最终正文之前的思考：显示在正文上方，不再单独成一个尾部活动组。 */
+      readonly leadingReasoning?: string | undefined
+    }
+  | {
+      readonly kind: 'activity_group'
+      /** React key：第一步所在的消息，后面追加步骤时不变（展开状态得以保留）。 */
+      readonly key: string
+      readonly turnId: string | undefined
+      readonly messages: readonly AssistantMessageView[]
+      readonly indices: readonly number[]
+      readonly steps: readonly TurnActivityStep[]
+      /** 第一步来自上一条已经显示了正文的消息：标记、Agent 名与切换分隔线已经随正文显示过。 */
+      readonly afterProse: boolean
+    }
+
+interface OpenGroup {
+  readonly key: string
+  readonly turnId: string | undefined
+  readonly runId: string
+  readonly messages: AssistantMessageView[]
+  readonly indices: number[]
+  readonly steps: TurnActivityStep[]
+  readonly afterProse: boolean
+}
+
+function activityGroupShouldRender(steps: readonly TurnActivityStep[]): boolean {
+  return steps.some(
+    (step) => (step.toolCalls?.length ?? 0) > 0 || (step.reasoning?.trim() ?? '') !== '',
+  )
+}
+
+function appendGroupStep(
+  group: OpenGroup | undefined,
+  message: AssistantMessageView,
+  index: number,
+  step: TurnActivityStep,
+): OpenGroup {
+  if (group === undefined) {
+    return {
+      key: message.messageId,
+      turnId: message.turnId,
+      runId: message.runId,
+      messages: [message],
+      indices: [index],
+      steps: [step],
+      afterProse: false,
+    }
+  }
+  group.messages.push(message)
+  group.indices.push(index)
+  group.steps.push(step)
+  return group
+}
+
+/**
+ * 消息流的条目，单遍扫描、只看已经出现的消息。
+ *
+ * 正文（包括中途说明）一律在折叠之外，按时间顺序切开活动组；活动组只收连续的思考与工具调用。
+ * 一条消息先思考再写正文时，思考组在正文之前；正文之后还有工具调用时，工具组紧跟在正文后面。
+ * 追加新消息只会新增条目或延长最后一组，不会改变已经产出的条目。
+ */
+export function groupMessages(messages: readonly MessageView[]): RenderItem[] {
+  const items: RenderItem[] = []
+  let group: OpenGroup | undefined
+  const close = () => {
+    const current = group
+    group = undefined
+    if (current === undefined) return
+    if (activityGroupShouldRender(current.steps)) {
+      items.push({
+        kind: 'activity_group',
+        key: current.key,
+        turnId: current.turnId,
+        messages: current.messages,
+        indices: current.indices,
+        steps: current.steps,
+        afterProse: current.afterProse,
+      })
+      return
+    }
+    current.messages.forEach((message, k) =>
+      items.push({ kind: 'message', message, index: current.indices[k]! }),
+    )
+  }
+
+  messages.forEach((message, index) => {
+    if (message.role !== 'assistant') {
+      close()
+      items.push({ kind: 'message', message, index })
+      return
+    }
+
+    const hasTools = message.toolCalls.length > 0
+    const reasoning = message.reasoning?.text ?? ''
+    const hasReasoning = reasoning.trim() !== ''
+    const hasProse = hasVisibleContent(message.content)
+
+    if (hasProse) {
+      close()
+      items.push({
+        kind: 'message',
+        message,
+        index,
+        ...(hasReasoning ? { leadingReasoning: reasoning } : {}),
+        ...(hasTools ? { toolsFollow: true } : {}),
+      })
+      if (hasTools) {
+        group = {
+          key: `${message.messageId}:tools`,
+          turnId: message.turnId,
+          runId: message.runId,
+          messages: [message],
+          indices: [index],
+          steps: [{ key: message.messageId, toolCalls: message.toolCalls }],
+          afterProse: true,
+        }
+      }
+      return
+    }
+
+    if (hasTools || hasReasoning) {
+      const joinable =
+        group !== undefined &&
+        message.turnId !== undefined &&
+        group.turnId === message.turnId &&
+        group.runId === message.runId
+      if (!joinable) close()
+      const step: TurnActivityStep = {
+        key: message.messageId,
+        ...(hasReasoning ? { reasoning } : {}),
+        ...(hasTools ? { toolCalls: message.toolCalls } : {}),
+      }
+      group = appendGroupStep(group, message, index, step)
+      return
+    }
+
+    close()
+    items.push({ kind: 'message', message, index })
+  })
+  close()
+  return items
+}
+
+/** 活动组里还有没跑完的工具：已请求（含等待审批）、执行中，或者运行还在这一轮且工具事件尚未到达。 */
+export function groupHasActiveTools(
+  view: SessionView,
+  item: {
+    readonly steps: readonly TurnActivityStep[]
+    readonly messages: readonly AssistantMessageView[]
+  },
+): boolean {
+  return item.messages.some((message, k) =>
+    (item.steps[k]?.toolCalls ?? []).some((call) => {
+      const status = view.tools[call.id]?.status
+      return (
+        status === 'requested' ||
+        status === 'running' ||
+        (status === undefined && view.runs[message.runId]?.turn?.status === 'running')
+      )
+    }),
+  )
+}
+
+export { liveAssistantParts } from './streaming-prose.js'
+
+/** 委派子运行的实时消息不并进主会话的活动组。 */
+export function isRootStreamLive(
+  live: LiveMessageView,
+  runs: SessionView['runs'] | undefined,
+  delegations?: SessionView['delegations'],
+): boolean {
+  return isRootStreamRun(live.runId, runs, delegations)
+}

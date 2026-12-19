@@ -1,0 +1,13 @@
+{
+  "id": "ts-edit-config",
+  "title": "只修改第二个相似 TypeScript 配置块",
+  "language": "typescript",
+  "category": "edit-matching",
+  "timeoutSec": 180,
+  "maxTurns": 30,
+  "prompt": "`handlers.ts` 中有两个结构几乎完全相同的 handler 配置。只把第二个（`metrics`）的 `timeoutMs` 从 5000 改成 10000，保持第一个 `status` 为 5000。",
+  "promptEn": "`handlers.ts` contains two nearly identical handler configs. Change only the second (`metrics`) `timeoutMs` from 5000 to 10000 and keep the first (`status`) at 5000.",
+  "check": {
+    "command": "node --experimental-strip-types --test handlers.test.ts"
+  }
+}

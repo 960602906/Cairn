@@ -1,0 +1,19 @@
+{
+  "name": "@cairn/spike-terminal",
+  "private": true,
+  "version": "0.0.0",
+  "description": "S1：node-pty 在 Electron 45 下的加载、TTY、resize 与退出（预研，不进入正式构建）",
+  "type": "module",
+  "scripts": {
+    "postinstall": "node src/fix-permissions.mjs",
+    "node": "node src/run.mjs",
+    "electron": "electron src/electron-main.mjs",
+    "all": "npm run node && npm run electron"
+  },
+  "dependencies": {
+    "node-pty": "1.1.0"
+  },
+  "devDependencies": {
+    "electron": "45.2.1"
+  }
+}

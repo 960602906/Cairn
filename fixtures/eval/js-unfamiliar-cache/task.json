@@ -1,0 +1,13 @@
+{
+  "id": "js-unfamiliar-cache",
+  "title": "修复带 TTL 的容量缓存淘汰逻辑",
+  "language": "javascript",
+  "category": "unfamiliar-code",
+  "timeoutSec": 180,
+  "maxTurns": 30,
+  "prompt": "阅读 `index.mjs`、`store.mjs` 与 `ttl.mjs`。当前在容量已满但部分条目已过期时，写入新 key 会错误淘汰未过期的有效条目。请先清理过期条目再判断容量。",
+  "promptEn": "Read `index.mjs`, `store.mjs`, and `ttl.mjs`. Currently, when at capacity with expired entries, inserting a new key evicts a live entry instead of purging expired ones first. Fix this.",
+  "check": {
+    "command": "node --test cache.test.mjs"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "id": "js-csv-parse",
+  "title": "实现简单 CSV 解析",
+  "language": "javascript",
+  "category": "feature",
+  "timeoutSec": 180,
+  "maxTurns": 30,
+  "prompt": "在 `csv.mjs` 实现 `parseCsv(text)`：按行拆分，忽略空行，按逗号拆分并去除每项首尾空白。不要处理引号转义。",
+  "promptEn": "Implement `parseCsv(text)` in `csv.mjs`: split lines, ignore blank lines, split on commas and trim each cell. Do not handle quoted escapes.",
+  "check": {
+    "command": "node --test csv.test.mjs"
+  }
+}

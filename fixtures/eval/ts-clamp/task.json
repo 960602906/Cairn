@@ -1,0 +1,13 @@
+{
+  "id": "ts-clamp",
+  "title": "修复 TypeScript 的 clamp",
+  "language": "typescript",
+  "category": "bug-fix",
+  "timeoutSec": 180,
+  "maxTurns": 30,
+  "prompt": "`clamp.ts` 的返回类型与边界逻辑有误。修复后 `node --experimental-strip-types --test clamp.test.ts` 应通过。",
+  "promptEn": "`clamp.ts` has wrong boundary logic. After the fix, `node --experimental-strip-types --test clamp.test.ts` should pass.",
+  "check": {
+    "command": "node --experimental-strip-types --test clamp.test.ts"
+  }
+}

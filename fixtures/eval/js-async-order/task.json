@@ -1,0 +1,13 @@
+{
+  "id": "js-async-order",
+  "title": "修复异步执行顺序",
+  "language": "javascript",
+  "category": "bug-fix",
+  "timeoutSec": 180,
+  "maxTurns": 30,
+  "prompt": "`load.mjs` 应该并行加载所有 id，并按输入顺序返回结果。当前实现串行且顺序错误，请修复。",
+  "promptEn": "`load.mjs` should load all ids in parallel and return results in input order. The current implementation is sequential and out of order; fix it.",
+  "check": {
+    "command": "node --test load.test.mjs"
+  }
+}

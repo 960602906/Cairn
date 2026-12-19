@@ -1,0 +1,436 @@
+/*
+ * 界面样式入口（M2-01）：Tailwind 4 + 设计令牌（视觉规范 §3～§5）。
+ * 令牌在 tokens.css；这里把它们映射成 Tailwind 主题，例如 bg-paper、text-muted、shadow-2、rounded-card。
+ */
+@import 'tailwindcss';
+@import '@fontsource/jetbrains-mono/latin-400.css';
+@import '@fontsource/jetbrains-mono/latin-600.css';
+@import './tokens.css';
+
+/* 深色变体跟随 data-theme，不直接跟随系统（“跟随系统”由 theme.ts 解析） */
+@custom-variant dark (
+  &:where(
+    [data-theme='dark'],
+    [data-theme='dark'] *,
+    [data-theme='prism-crystal-dark'],
+    [data-theme='prism-crystal-dark'] *,
+    [data-theme='prism-warm-dark'],
+    [data-theme='prism-warm-dark'] *
+  )
+);
+
+@theme inline {
+  /* 只用令牌里的颜色：去掉 Tailwind 自带调色板 */
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  --color-chrome: var(--chrome);
+  --color-chrome-glow: var(--chrome-glow);
+  --color-paper: var(--paper);
+  --color-raise: var(--raise);
+  --color-sunk: var(--sunk);
+  --color-sunk2: var(--sunk2);
+  --color-hover: var(--hover);
+  --color-press: var(--press);
+  --color-scrim: var(--scrim);
+  --color-scrim-soft: var(--scrim-soft);
+  --color-win-close-hover: var(--win-close-hover);
+  --color-win-close-active: var(--win-close-active);
+  --color-win-close-fg: var(--win-close-fg);
+  --color-hair: var(--hair);
+  --color-hair2: var(--hair2);
+  --color-kbd-bg: var(--kbd-bg);
+  --color-chip-bg: var(--chip-bg);
+
+  --color-fg: var(--fg);
+  --color-fg2: var(--fg2);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+
+  --color-ink: var(--ink);
+  --color-ink-fg: var(--ink-fg);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-brand-accent: var(--brand-accent);
+  --color-danger-fg: var(--danger-fg);
+  --color-switch-thumb: var(--switch-thumb);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+
+  --color-code-bg: var(--code-bg);
+  --color-code-head: var(--code-head);
+  --color-gutter: var(--gutter);
+  --color-gutter-bg: var(--gutter-bg);
+  --color-line-hl: var(--line-hl);
+  --color-add-bg: var(--add-bg);
+  --color-add-gut: var(--add-gut);
+  --color-add-word: var(--add-word);
+  --color-add-fg: var(--add-fg);
+  --color-del-bg: var(--del-bg);
+  --color-del-gut: var(--del-gut);
+  --color-del-word: var(--del-word);
+  --color-del-fg: var(--del-fg);
+  --color-hunk-bg: var(--hunk-bg);
+  --color-hunk-fg: var(--hunk-fg);
+  --color-tk-v: var(--tk-v);
+  --color-term-bg: var(--term-bg);
+  --color-term-fg: var(--term-fg);
+  --color-term-dim: var(--term-dim);
+  --color-term-ok: var(--term-ok);
+  --color-term-acc: var(--term-acc);
+  --color-term-line: var(--term-line);
+  --color-term-err: var(--term-err);
+  --color-term-c1: var(--term-c1);
+
+  /* Git 泳道色：泳道用内联样式按索引取 var(--git-lane-N)，标签边框用这里的类 */
+  --color-git-lane-0: var(--git-lane-0);
+  --color-git-lane-1: var(--git-lane-1);
+  --color-git-lane-2: var(--git-lane-2);
+  --color-git-lane-3: var(--git-lane-3);
+  --color-git-lane-4: var(--git-lane-4);
+  --color-git-lane-5: var(--git-lane-5);
+  --color-git-lane-6: var(--git-lane-6);
+  --color-git-lane-7: var(--git-lane-7);
+
+  /* 阴影（§3）与 0.5px 发丝描边（§5：用 box-shadow 实现，不用 1px 实线框）。
+   * 状态类阴影成对收在这里：焦点环、字段描边、选中态、上/下分隔线。 */
+  --shadow-1: var(--sh-1);
+  --shadow-2: var(--sh-2);
+  --shadow-3: var(--sh-3);
+  --shadow-raise: var(--sh-raise);
+  --shadow-hair: 0 0 0 0.5px var(--hair);
+  --shadow-hair2: 0 0 0 0.5px var(--hair2);
+  --shadow-hair-top: 0 -0.5px 0 var(--hair);
+  --shadow-hair-bottom: 0 0.5px 0 var(--hair);
+  --shadow-kbd:
+    inset 0 0.5px 0 0 var(--top-glint), 0 0 0 0.5px var(--hair2), 0 1px 0 0 var(--kbd-edge);
+  --shadow-focus: 0 0 0 1.5px var(--accent);
+  --shadow-focus-strong: 0 0 0 2px var(--accent);
+  --shadow-focus-soft: 0 0 0 3px var(--accent-soft);
+  --shadow-focus-hair: 0 0 0 2px var(--hair2);
+  --shadow-field: inset 0 0 0 0.5px var(--hair2);
+  --shadow-field-selected: inset 0 0 0 1.5px var(--accent);
+  --shadow-field-focus: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-soft);
+  --shadow-field-focus-soft: inset 0 0 0 0.5px var(--hair2), 0 0 0 3px var(--accent-soft);
+  --shadow-field-invalid: inset 0 0 0 1px var(--danger);
+  --shadow-mark: inset 2px 0 0 var(--accent);
+
+  /* 圆角（§5）：2→16 的克制阶梯；语义别名沿用叠层方案：
+   * 按钮 8、卡片 10、纸面与输入框 12、对话框 14、大面板 16。
+   * 只留实际用到的语义名，新增前先确认 §5 的用途表里确实需要一档新值。 */
+  --radius-micro: 2px;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-item: 8px;
+  --radius-card: 10px;
+  --radius-approval: 12px;
+  --radius-dialog: 14px;
+  --radius-input: 12px;
+  --radius-paper: 12px;
+  --radius-lg: 16px;
+
+  /* 字体（§4） */
+  --font-sans:
+    -apple-system, 'PingFang SC', 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI',
+    system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, Menlo, monospace;
+
+  /* 字号（§4）：从展示标题到图标字形的一整套刻度。
+   * 组件里只写 text-page / text-ui / text-note 等令牌，不写 text-[13px] 这样的绝对字号。 */
+  --text-display: 26px;
+  --text-display--font-weight: 600;
+  --text-page: 22px;
+  --text-page--font-weight: 600;
+  --text-dialog: 17px;
+  --text-dialog--font-weight: 600;
+  --text-heading: 16px;
+  --text-heading--font-weight: 600;
+  --text-body: 15px;
+  --text-body--line-height: 1.75;
+  --text-ui: 13.5px;
+  --text-code: 13px;
+  --text-code--line-height: 22px;
+  --text-term: 12.5px;
+  --text-term--line-height: 21px;
+  --text-note: 12.5px;
+  --text-caption: 11.5px;
+  --text-micro: 11px;
+  --text-glyph: 9px;
+
+  /* 动效（§5） */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --default-transition-duration: 150ms;
+  --default-transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  --animate-spin: spin 0.8s linear infinite;
+  --animate-shimmer: shimmer 1.6s linear infinite;
+  --animate-message-in: message-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-collapsible-down: collapsible-down 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-drawer-in: drawer-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes message-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes caret-blink {
+  0%,
+  50% {
+    opacity: 1;
+  }
+  50.01%,
+  100% {
+    opacity: 0;
+  }
+}
+
+/* 右侧抽屉滑入；偏好减少动效时由下方全局规则把时长归零。 */
+@keyframes drawer-in {
+  from {
+    opacity: 0.6;
+    transform: translateX(100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+/* 折叠容器展开：高度来自 Radix 写在内容元素上的变量。 */
+@keyframes collapsible-down {
+  from {
+    height: 0;
+  }
+  to {
+    height: var(--radix-collapsible-content-height);
+  }
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background:
+      radial-gradient(1100px 560px at 14% -8%, var(--chrome-glow) 0%, rgba(0, 0, 0, 0) 62%),
+      radial-gradient(900px 520px at 96% 106%, var(--chrome-glow) 0%, rgba(0, 0, 0, 0) 56%),
+      var(--chrome);
+    color: var(--fg);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* 代码、路径、命令一律关闭连字：=> 不能显示成箭头（§4） */
+  code,
+  kbd,
+  pre,
+  samp,
+  .font-mono {
+    font-variant-ligatures: none;
+    font-feature-settings:
+      'liga' 0,
+      'calt' 0;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--accent-soft);
+  }
+
+  /* 图标统一使用视觉规范要求的 1.5px 线宽（§9）。 */
+  svg.lucide {
+    stroke-width: 1.5;
+  }
+
+  /* 细滚动条：不滚动时不抢视觉，悬停时略微加深。
+   * Chromium 121+ 一旦设置 scrollbar-width / scrollbar-color 就会忽略 ::-webkit-scrollbar
+   * 并回退到带上下箭头的系统原生细滚动条，因此标准属性仅作为非 WebKit 引擎回退。 */
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--hair2) transparent;
+    }
+  }
+
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  *::-webkit-scrollbar-track,
+  *::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    border: 3px solid transparent;
+    border-radius: 999px;
+    background: var(--hair2);
+    background-clip: content-box;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background: var(--muted);
+    background-clip: content-box;
+  }
+
+  /* 尊重“减少动态效果”：关闭所有循环动画与过渡（§5） */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0s !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0s !important;
+    }
+  }
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* 工具步骤正文的缩进（§6）：与 Timeline 行「18px 图标 + 7px 间隙」的栅格同源。
+ * 名字必须与用到的工具类一致，否则 Tailwind 只生成 .step-indent 而类名不生效。 */
+@utility ml-step-indent {
+  margin-left: 25px;
+}
+
+/* 0.5px 发丝描边（§5）：组件里写 border-hairline / border-t-hairline，
+ * 不写 border-[0.5px]。颜色仍用 border-hair / border-hair2。 */
+@utility border-hairline {
+  border-width: 0.5px;
+}
+
+@utility border-t-hairline {
+  border-top-width: 0.5px;
+}
+
+@utility border-b-hairline {
+  border-bottom-width: 0.5px;
+}
+
+@utility border-l-hairline {
+  border-left-width: 0.5px;
+}
+
+@utility border-r-hairline {
+  border-right-width: 0.5px;
+}
+
+/* 转圈指示器与滑块圆点：1.5px 环，与图标线宽一致（§9）。 */
+@utility border-spinner {
+  border-width: 1.5px;
+}
+
+@utility ring-control {
+  --tw-ring-shadow: var(--tw-ring-inset,) 0 0 0 calc(1.5px + var(--tw-ring-offset-width))
+    var(--tw-ring-color, currentcolor);
+  box-shadow:
+    var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow),
+    var(--tw-ring-shadow), var(--tw-shadow);
+}
+
+/* 无边框窗口的拖拽区（M2-02）：侧栏顶部与纸面顶栏可以拖动窗口，其中的按钮不行 */
+@utility drag {
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+
+@utility no-drag {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+/* 会话内查找（⌘F）：CSS Custom Highlight API 的命中与当前命中 */
+::highlight(cairn-find) {
+  background-color: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+::highlight(cairn-find-active) {
+  background-color: var(--accent);
+  color: var(--ink-fg);
+}
+
+/*
+ * 流式光标：跟在流式 Markdown 之后（视觉规范 §5 动效）。
+ * 最后一块是普通段落时，用 ::after 把光标接在段末，段落仍是块级，间距不跳；
+ * 否则（代码块 / 列表 / 表格）用独立的一行光标。
+ */
+.stream-caret,
+.stream-caret-anchor > p:nth-last-child(2)::after {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: -0.12em;
+  border-radius: 1px;
+  background: var(--accent);
+  animation: caret-blink 1.1s steps(1) infinite;
+}
+
+.stream-caret-anchor > p:nth-last-child(2)::after {
+  content: '';
+}
+
+.stream-caret-anchor:has(> p:nth-last-child(2)) > .stream-caret {
+  display: none;
+}
+
+/* 下拉框统一使用应用内箭头（视觉规范 §8）：原生箭头的位置随平台漂移，和字段内边距对不齐。
+ * 图像放在主题令牌 `--select-chevron` 里，颜色随浅色 / 深色切换，主题插件可覆盖。 */
+select.select-chevron {
+  appearance: none;
+  background-image: var(--select-chevron);
+  background-position: right 10px center;
+  background-repeat: no-repeat;
+  background-size: 14px 14px;
+  padding-right: 32px;
+}
+
+/* 只读模板（内置或已归档）用 disabled fieldset 整块禁用；补上一致的不可编辑观感。 */
+fieldset[disabled] :is(input, select, textarea) {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+fieldset[disabled] button:disabled {
+  cursor: not-allowed;
+}

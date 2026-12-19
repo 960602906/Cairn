@@ -1,0 +1,13 @@
+{
+  "id": "js-large-file",
+  "title": "在 2000 行文件中定点修改",
+  "language": "javascript",
+  "category": "large-file",
+  "timeoutSec": 180,
+  "maxTurns": 30,
+  "prompt": "`large.mjs` 有 2000 多行。把文件末尾的 `TARGET` 从 1 改成 42；不要改动其他常量。",
+  "promptEn": "`large.mjs` has over 2000 lines. Change `TARGET` at the end from 1 to 42; leave the other constants alone.",
+  "check": {
+    "command": "node --test large.test.mjs"
+  }
+}

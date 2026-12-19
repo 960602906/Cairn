@@ -1,0 +1,13 @@
+{
+  "id": "js-test-fix",
+  "title": "跑测试并修复失败",
+  "language": "javascript",
+  "category": "test-driven",
+  "timeoutSec": 180,
+  "maxTurns": 30,
+  "prompt": "先运行 `node --test` 看失败原因，再修复 `isEven`。不要把测试改成绕过问题。",
+  "promptEn": "Run `node --test` to see the failure, then fix `isEven`. Do not weaken the test.",
+  "check": {
+    "command": "node --test"
+  }
+}
