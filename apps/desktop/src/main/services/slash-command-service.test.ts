@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import path from 'node:path'
 import { createSlashCommandService } from './slash-command-service.js'
 import { parseSlashCommandMarkdown, type ParsedSlashCommand } from './slash-command-template.js'
+
+const projectCommands = (projectPath: string) => path.join(projectPath, '.cairn', 'commands')
 
 interface FakeStorage {
   projects: {
@@ -52,7 +55,7 @@ describe('createSlashCommandService', () => {
   it('lists project and global commands with built-in priority and shadowing', () => {
     const { service } = setup({
       '/global': ['Global command\n'],
-      '/work/.cairn/commands': ['Project command\n'],
+      [projectCommands('/work')]: ['Project command\n'],
     })
     const listed = service.list({ workspacePath: '/work' })
     // 扫描注入按文件名生成 names，单独验证优先级时用真实模板命名再覆盖一次。
@@ -68,7 +71,7 @@ describe('createSlashCommandService', () => {
           parsed('only-global', 'g'),
         ]
       }
-      if (root === '/work/.cairn/commands') {
+      if (root === projectCommands('/work')) {
         return [parsed('review', 'project'), parsed('project-only', 'p')]
       }
       return []
@@ -103,7 +106,7 @@ describe('createSlashCommandService', () => {
 
   it('expands a project template for the session project with a clear source label', () => {
     const scan = vi.fn((root: string): ParsedSlashCommand[] =>
-      root === '/work/.cairn/commands'
+      root === projectCommands('/work')
         ? [parsed('review', 'Review $1\nContext: $ARGUMENTS', 'plan')]
         : [],
     )
@@ -202,7 +205,7 @@ describe('createSlashCommandService', () => {
   it('rejects a missing project and handles unknown workspace paths and duplicate names', () => {
     const scan = vi.fn((root: string): ParsedSlashCommand[] => {
       if (root === '/global') return [parsed('dup', 'one'), parsed('dup', 'two')]
-      if (root === '/unknown/.cairn/commands') {
+      if (root === projectCommands('/unknown')) {
         return [{ ...parsed('project-only', 'p', 'plan'), argumentHint: 'args' }]
       }
       return []
