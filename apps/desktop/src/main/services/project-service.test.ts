@@ -79,6 +79,7 @@ describe('project service', () => {
         sessionCount: 0,
         readAgentsMd: true,
         enableProjectSkills: true,
+        trustState: 'unknown',
       },
     })
     expect(await service.open()).toEqual(first)
@@ -278,6 +279,7 @@ describe('project service', () => {
     expect(service.update({ projectId: 'p1', enableProjectSkills: true }).enableProjectSkills).toBe(
       true,
     )
+    expect(service.update({ projectId: 'p1', trustState: 'trusted' }).trustState).toBe('trusted')
     expect(service.update({ projectId: 'p1', pinned: true })).toMatchObject({
       isPinned: true,
       pinnedAt: expect.any(Number),
@@ -294,6 +296,7 @@ describe('project service', () => {
       name: '示例',
       readAgentsMd: false,
       enableProjectSkills: true,
+      trustState: 'trusted',
       sessionCount: 1,
     })
   })

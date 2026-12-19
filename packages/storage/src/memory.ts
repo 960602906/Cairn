@@ -125,6 +125,7 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
           createdAt: now(),
           readAgentsMd: true,
           enableProjectSkills: true,
+          trustState: 'unknown',
         }
         s.projects.set(record.projectId, record)
         return copy(record)
@@ -160,6 +161,7 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
           ...(patch.enableProjectSkills !== undefined
             ? { enableProjectSkills: patch.enableProjectSkills }
             : {}),
+          ...(patch.trustState !== undefined ? { trustState: patch.trustState } : {}),
           ...(pinnedAt === undefined ? {} : { pinnedAt }),
           ...(archivedAt === undefined ? {} : { archivedAt }),
         }

@@ -78,6 +78,7 @@ describe('openSqliteStorage', () => {
         '0041_session-messages',
         '0042_session-auto-handle-inbox',
         '0043_session-message-system-sender',
+        '0044_project-trust',
       ],
     })
     storage.close()
@@ -388,8 +389,10 @@ describe('openSqliteStorage', () => {
       '0041_session-messages',
       '0042_session-auto-handle-inbox',
       '0043_session-message-system-sender',
+      '0044_project-trust',
     ])
     expect(storage.projects.get('p1')?.enableProjectSkills).toBe(true)
+    expect(storage.projects.get('p1')?.trustState).toBe('unknown')
     storage.close()
   })
 

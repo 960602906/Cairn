@@ -17,14 +17,15 @@ export function createProjectsStore({ db, now }: SqliteContext): Pick<Storage, '
     ),
     insertProject: db.prepare(
       `INSERT INTO projects
-         (project_id, name, path, created_at, read_agents_md, enable_project_skills)
-       VALUES (@projectId, @name, @path, @createdAt, 1, 1)`,
+         (project_id, name, path, created_at, read_agents_md, enable_project_skills, trust_state)
+       VALUES (@projectId, @name, @path, @createdAt, 1, 1, 'unknown')`,
     ),
     updateProject: db.prepare(
       `UPDATE projects SET
          name = coalesce(@name, name),
          read_agents_md = coalesce(@readAgentsMd, read_agents_md),
          enable_project_skills = coalesce(@enableSkills, enable_project_skills),
+         trust_state = coalesce(@trustState, trust_state),
          pinned_at = CASE WHEN @pinChanged = 1 THEN @pinnedAt ELSE pinned_at END,
          archived_at = CASE WHEN @archiveChanged = 1 THEN @archivedAt ELSE archived_at END
        WHERE project_id = @projectId AND removed_at IS NULL`,
@@ -66,6 +67,7 @@ export function createProjectsStore({ db, now }: SqliteContext): Pick<Storage, '
           readAgentsMd: patch.readAgentsMd === undefined ? null : patch.readAgentsMd ? 1 : 0,
           enableSkills:
             patch.enableProjectSkills === undefined ? null : patch.enableProjectSkills ? 1 : 0,
+          trustState: patch.trustState ?? null,
           pinChanged: patch.pinned === undefined ? 0 : 1,
           pinnedAt: patch.pinned ? at : null,
           archiveChanged: patch.archived === undefined ? 0 : 1,

@@ -23,6 +23,7 @@ import {
   PROJECT_NAME_MAX_LENGTH,
   RpcError,
   type ProjectSummary,
+  type ProjectTrustState,
 } from '@cairn/protocol'
 import type { ProjectRecord, Storage } from '@cairn/storage'
 import { workspaceNameFromRemoteUrl, type CloneRepositoryInput } from './git-clone.js'
@@ -92,6 +93,7 @@ export interface ProjectCommands {
     name?: string | undefined
     readAgentsMd?: boolean | undefined
     enableProjectSkills?: boolean | undefined
+    trustState?: ProjectTrustState | undefined
     pinned?: boolean | undefined
     archived?: boolean | undefined
   }): ProjectSummary
@@ -122,6 +124,7 @@ function summarize(
     ...(lastUsedAt > 0 ? { lastUsedAt } : {}),
     readAgentsMd: project.readAgentsMd,
     enableProjectSkills: project.enableProjectSkills,
+    trustState: project.trustState,
     ...(project.pinnedAt === undefined ? {} : { isPinned: true, pinnedAt: project.pinnedAt }),
     ...(project.archivedAt === undefined ? {} : { archivedAt: project.archivedAt }),
     ...(isDefault ? { isDefault: true } : {}),
@@ -303,6 +306,7 @@ export function createProjectService(options: ProjectServiceOptions): ProjectCom
         name?: string
         readAgentsMd?: boolean
         enableProjectSkills?: boolean
+        trustState?: ProjectTrustState
         pinned?: boolean
         archived?: boolean
       } = {}
@@ -316,12 +320,14 @@ export function createProjectService(options: ProjectServiceOptions): ProjectCom
       if (input.readAgentsMd !== undefined) patch.readAgentsMd = input.readAgentsMd
       if (input.enableProjectSkills !== undefined)
         patch.enableProjectSkills = input.enableProjectSkills
+      if (input.trustState !== undefined) patch.trustState = input.trustState
       if (input.pinned !== undefined) patch.pinned = input.pinned
       if (input.archived !== undefined) patch.archived = input.archived
       const project =
         patch.name !== undefined ||
         patch.readAgentsMd !== undefined ||
         patch.enableProjectSkills !== undefined ||
+        patch.trustState !== undefined ||
         patch.pinned !== undefined ||
         patch.archived !== undefined
           ? storage.projects.update(input.projectId, patch)

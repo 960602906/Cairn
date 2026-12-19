@@ -33,6 +33,7 @@ import { buildFindTurns } from './message-stream/find-index.js'
 import { shouldVirtualizeMessages, type TurnScrollHandle } from './message-stream/virtualization.js'
 import { GoalBar } from './GoalBar.js'
 import { PlanActions, TaskProgress } from './PlanCard.js'
+import { ProjectTrustBanner } from './ProjectTrustBanner.js'
 import { projectNameForPath } from './project-name.js'
 import { SessionSidePanel } from './SessionSidePanel.js'
 import type { SettingsSection } from './settings/SettingsPage.js'
@@ -222,6 +223,7 @@ export function ChatPanel({
   })
   const path = view?.info?.projectPath ?? summary?.projectPath
   const project = projectNameForPath(path, projects, tc('project.defaultName'))
+  const projectId = view?.info?.projectId ?? projects.find((item) => item.path === path)?.projectId
   const model = view?.info?.model ?? run?.model ?? summary?.model ?? defaultModel
   const progressList = view
     ? liveProgressTaskList(view, {
@@ -334,6 +336,7 @@ export function ChatPanel({
           </IconButton>
         </div>
       </TopBar>
+      {projectId !== undefined && <ProjectTrustBanner projectId={projectId} />}
       <div className="relative flex min-h-0 flex-1">
         {overlayOpen && (
           <div

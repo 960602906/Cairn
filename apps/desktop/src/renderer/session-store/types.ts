@@ -54,6 +54,7 @@ import type {
   PermissionRule,
   PermissionRuleEntry,
   ProjectSummary,
+  ProjectTrustState,
   PromptAgent,
   PromptCommand,
   PromptSession,
@@ -389,6 +390,7 @@ export interface SessionActions extends SessionMessagesActions {
       name?: string
       readAgentsMd?: boolean
       enableProjectSkills?: boolean
+      trustState?: ProjectTrustState
       pinned?: boolean
       archived?: boolean
     },

@@ -161,6 +161,19 @@ describe('WorkspaceList', () => {
     expect(screen.queryByRole('menuitem', { name: '在文件树浏览' })).toBeNull()
   })
 
+  it('grants and revokes project trust from the workspace menu', async () => {
+    const granted = setup([project({ trustState: 'unknown' })])
+    await userEvent.click(screen.getByRole('button', { name: '工作空间操作' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: '信任此项目' }))
+    expect(granted.updateProject).toHaveBeenCalledWith('p1', { trustState: 'trusted' })
+    cleanup()
+
+    const revoked = setup([project({ trustState: 'trusted' })])
+    await userEvent.click(screen.getByRole('button', { name: '工作空间操作' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: '撤销项目信任' }))
+    expect(revoked.updateProject).toHaveBeenCalledWith('p1', { trustState: 'untrusted' })
+  })
+
   it('shows the localized default name and hides archive and remove actions', async () => {
     const { updateProject } = setup([
       project({

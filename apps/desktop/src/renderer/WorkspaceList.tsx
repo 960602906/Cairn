@@ -14,6 +14,8 @@ import {
   Pin,
   PinOff,
   Plus,
+  ShieldCheck,
+  ShieldOff,
   SquarePen,
   Trash2,
 } from 'lucide-react'
@@ -237,6 +239,21 @@ function WorkspaceRow({
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
+            <DropdownMenuItem
+              onSelect={() =>
+                void updateProject(project.projectId, {
+                  trustState: project.trustState === 'trusted' ? 'untrusted' : 'trusted',
+                })
+              }
+            >
+              {project.trustState === 'trusted' ? <ShieldOff /> : <ShieldCheck />}
+              {t(
+                project.trustState === 'trusted'
+                  ? 'workspace.trust.revoke'
+                  : 'workspace.trust.grant',
+              )}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
             <DropdownMenuItem
               onSelect={() => void updateProject(project.projectId, { pinned: !pinned })}
             >

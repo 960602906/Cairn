@@ -56,6 +56,7 @@ import type { SessionCommands } from './renderer-gateway-session-commands.js'
 import { registerSlashCommandHandlers } from './renderer-gateway-slash-commands.js'
 import type { SlashCommandService } from './slash-command-service.js'
 import type { PromptSuggestionService } from './prompt-suggestion-service.js'
+import { untrustedWorkspaceTrust, type WorkspaceTrustCommands } from './workspace-trust-service.js'
 
 export type { SessionCommands } from './renderer-gateway-session-commands.js'
 
@@ -123,6 +124,8 @@ export interface RendererGatewayOptions {
   readonly commands: SessionCommands
   /** 项目（M1-16a）：列表与用系统对话框打开。 */
   readonly projects: ProjectCommands
+  /** 项目信任状态（ADR-0068，M13-03）；省略时一律按未信任处理。 */
+  readonly workspaceTrust?: WorkspaceTrustCommands | undefined
   /** 只读 Git 提交图与单提交文件 Diff（ADR-0060）。省略时报 `git_log.unavailable`。 */
   readonly gitLog?: GitLogCommands | undefined
   /** GitHub PR / Issue 集成（复用 gh CLI）。省略时报 `github.gh_unavailable`。 */
@@ -373,6 +376,9 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       endpoint.handle('project.clone', (params) => projects.clone(params))
       endpoint.handle('project.update', (params) => projects.update(params))
       endpoint.handle('project.remove', (params) => projects.remove(params))
+      endpoint.handle('project.configStatus', (params) =>
+        (options.workspaceTrust ?? untrustedWorkspaceTrust).configStatus(params),
+      )
       const requireGitLog = () => requireService(options.gitLog, GitLogErrorCode.Unavailable)
       endpoint.handle('project.gitLog', (params) => requireGitLog().log(params))
       endpoint.handle('project.gitWorkingStatus', (params) => requireGitLog().workingStatus(params))
