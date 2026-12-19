@@ -168,6 +168,7 @@ test('跨会话消息：worktree 合并冲突写回收件箱，Agent 用 read_ma
       'A 写文件': 'A完成',
       'B 写文件': 'B完成',
       处理冲突: '已读主工作区',
+      尝试读取非冲突文件: '非冲突文件被拒绝',
     },
     title: '冲突联调',
   })
@@ -177,6 +178,7 @@ test('跨会话消息：worktree 合并冲突写回收件箱，Agent 用 read_ma
     const project = projectDir(userData)
     const notes = path.join(project, 'notes.txt')
     writeFileSync(notes, 'base\n')
+    writeFileSync(path.join(project, 'other.txt'), 'other-main\n')
     scripts['A 写文件'] = [
       { name: 'write_file', arguments: { path: 'notes.txt', content: 'main-A-version\n' } },
     ]
@@ -251,6 +253,20 @@ test('跨会话消息：worktree 合并冲突写回收件箱，Agent 用 read_ma
     expect(bodies.some((body) => body.includes('"name":"read_main_file"'))).toBe(true)
     expect(bodies.some((body) => body.includes('Main workspace file: notes.txt'))).toBe(true)
     expect(bodies.some((body) => body.includes('main-A-version'))).toBe(true)
+
+    // 非冲突路径即使存在于主工作区也不能用 read_main_file 读取。
+    scripts['尝试读取非冲突文件'] = [{ name: 'read_main_file', arguments: { path: 'other.txt' } }]
+    await sendPrompt(window, '尝试读取非冲突文件')
+    await expect(window.getByText('非冲突文件被拒绝')).toBeVisible({ timeout: 30_000 })
+    await expect(runStatus(window)).toHaveText('空闲', { timeout: 30_000 })
+    const afterReject = mock.requests.map((request) => JSON.stringify(request.messages))
+    expect(
+      afterReject.some((body) =>
+        body.includes('this path is not a conflicted file in your change set'),
+      ),
+    ).toBe(true)
+    expect(afterReject.some((body) => body.includes('Main workspace file: other.txt'))).toBe(false)
+    expect(afterReject.some((body) => body.includes('other-main'))).toBe(false)
   } finally {
     await mock.close()
   }
