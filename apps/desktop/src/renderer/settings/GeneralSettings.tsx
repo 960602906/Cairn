@@ -18,6 +18,7 @@ import { Field, inputClass, selectClass, SettingsGroup, ToggleRow } from './Fiel
 import { useSettingsData } from './settings-data-cache.js'
 import { SettingsHeader } from './SettingsPage.js'
 import { ThemeSection } from './ThemeSection.js'
+import { WebSearchSettings } from './WebSearchSettings.js'
 
 function ShellField() {
   const { t } = useTranslation('settings')
@@ -255,6 +256,7 @@ export function GeneralSettings() {
         <JudgeModelField />
         <InstructionsField />
       </SettingsGroup>
+      <WebSearchSettings />
     </>
   )
 }

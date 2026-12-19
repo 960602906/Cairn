@@ -885,6 +885,8 @@
   "tool.action.run_command": "Run",
   "tool.action.load_skill": "Load",
   "tool.action.start_command": "Start in background",
+  "tool.action.web_fetch": "Fetch web page",
+  "tool.action.web_search": "Search web",
   "tool.action.ask_user": "Ask",
   "tool.action.remember": "Remember",
   "tool.action.schedule_list": "List schedules",

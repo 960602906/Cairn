@@ -300,6 +300,16 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
         return options.readMainFile(sessionId, filePath)
       })
 
+      endpoint.handle('host.web.fetch', async ({ url, maxOutputTokens }) => {
+        if (!options.webFetch) throw new RpcError(RunSupervisorErrorCode.Unsupported)
+        return options.webFetch(url, maxOutputTokens)
+      })
+
+      endpoint.handle('host.web.search', async ({ query, maxResults }) => {
+        if (!options.webSearch) throw new RpcError(RunSupervisorErrorCode.Unsupported)
+        return options.webSearch(query, maxResults)
+      })
+
       endpoint.handle('host.skills', () => {
         try {
           return { skills: [...(options.loadSkills?.(sessionId, init.agent) ?? [])] }

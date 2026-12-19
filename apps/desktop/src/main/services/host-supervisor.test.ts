@@ -1080,6 +1080,47 @@ describe('startHost', () => {
     ).rejects.toMatchObject({ code: 'run.unsupported' })
   })
 
+  it('forwards host.web.fetch and host.web.search (M13-01)', async () => {
+    const host = fakeHost()
+    const fetched = {
+      url: 'https://example.com/',
+      finalUrl: 'https://example.com/',
+      status: 200,
+      contentType: 'text/html',
+      text: 'untrusted page',
+      truncated: false,
+    }
+    const webFetch = vi.fn(async () => fetched)
+    const searchResponse = {
+      provider: 'brave' as const,
+      results: [{ title: 'Cairn', url: 'https://example.com/cairn', snippet: 'agent' }],
+    }
+    const webSearch = vi.fn(async () => searchResponse)
+    const { supervisor } = setup(host, { webFetch, webSearch })
+    await supervisor.startHost(init)
+
+    await expect(
+      host.endpoint?.request('host.web.fetch', {
+        url: 'https://example.com/',
+        maxOutputTokens: 256,
+      }),
+    ).resolves.toEqual(fetched)
+    expect(webFetch).toHaveBeenCalledWith('https://example.com/', 256)
+    await expect(
+      host.endpoint?.request('host.web.search', { query: 'cairn', maxResults: 3 }),
+    ).resolves.toEqual(searchResponse)
+    expect(webSearch).toHaveBeenCalledWith('cairn', 3)
+
+    const unsupported = fakeHost()
+    await setup(unsupported).supervisor.startHost(init)
+    await expect(
+      unsupported.endpoint?.request('host.web.fetch', { url: 'https://example.com/' }),
+    ).rejects.toMatchObject({ code: 'run.unsupported' })
+    await expect(
+      unsupported.endpoint?.request('host.web.search', { query: 'cairn' }),
+    ).rejects.toMatchObject({ code: 'run.unsupported' })
+  })
+
   it('forwards host.schedule.create with full-access guard (ADR-0053)', async () => {
     const host = fakeHost()
     const scheduleChat = {

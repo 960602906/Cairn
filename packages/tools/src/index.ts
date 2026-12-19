@@ -26,6 +26,7 @@ export * from './load-skill.js'
 export * from './read-main-file.js'
 export * from './agent-tools.js'
 export * from './lsp-tool.js'
+export * from './web-tools.js'
 
 /** 注册读类内置工具（M1-07）：`read_file`、`list_dir`、`search`。 */
 export function registerReadTools(
