@@ -6,6 +6,7 @@ import {
   DIFF_COMMENTS_MAX_AGE_MS,
   DIFF_COMMENTS_STORAGE_PREFIX,
   EMPTY_DIFF_COMMENTS,
+  useDiffCardComments,
   useFileDiffComments,
   useSessionDiffComments,
 } from './diff-comments-store.js'
@@ -352,5 +353,44 @@ describe('diff-comments-store', () => {
     expect(fileA.result.current).toHaveLength(1)
     expect(fileB.result.current).toBe(EMPTY_DIFF_COMMENTS)
     expect(all.result.current).toHaveLength(1)
+  })
+
+  it('exposes useDiffCardComments with undefined for empty sessionId and full CRUD callbacks', () => {
+    const store = createDiffCommentsStore()
+    const empty = renderHook(() =>
+      useDiffCardComments('', 'a.ts', { source: 'session-change' }, store),
+    )
+    expect(empty.result.current).toBeUndefined()
+
+    const wired = renderHook(() =>
+      useDiffCardComments(
+        's1',
+        'src/a.ts',
+        { source: 'change-set', changeSetId: 'cs-9', agentLabel: 'Reviewer' },
+        store,
+      ),
+    )
+    expect(wired.result.current?.comments).toEqual([])
+
+    act(() => {
+      wired.result.current!.onAdd({ side: 'new', startLine: 2, endLine: 3 }, 'code', 'init')
+    })
+    expect(wired.result.current?.comments).toHaveLength(1)
+    const id = wired.result.current!.comments[0]!.id
+    expect(wired.result.current!.comments[0]).toMatchObject({
+      source: 'change-set',
+      changeSetId: 'cs-9',
+      agentLabel: 'Reviewer',
+    })
+
+    act(() => {
+      wired.result.current!.onUpdate(id, 'edited')
+    })
+    expect(wired.result.current?.comments[0]?.body).toBe('edited')
+
+    act(() => {
+      wired.result.current!.onDelete(id)
+    })
+    expect(wired.result.current?.comments).toEqual([])
   })
 })

@@ -6,7 +6,7 @@
  * - 持久化到 `localStorage`（键前缀 `cairn.diffComments:`），对齐 `composer-drafts.ts` 的
  *   30 天 TTL（`DRAFT_MAX_AGE_DAYS`）自动过期清理；存储不可用或损坏时静默退化为内存态。
  */
-import { useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 import { useStore } from 'zustand'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import { DRAFT_MAX_AGE_DAYS } from './composer-drafts.js'
@@ -14,10 +14,12 @@ import {
   DIFF_COMMENT_MAX_BODY_CHARS,
   DIFF_COMMENT_MAX_SNIPPET_CHARS,
   normalizeLineRange,
+  type DiffCommentAnchor,
   type DiffCommentSide,
   type DiffCommentSource,
   type DiffInlineComment,
 } from './diff-comments-model.js'
+import type { DiffInlineCommentsProp } from './DiffCommentThread.js'
 
 export const DIFF_COMMENTS_STORAGE_PREFIX = 'cairn.diffComments:'
 export const DIFF_COMMENTS_MAX_AGE_MS = DRAFT_MAX_AGE_DAYS * 24 * 60 * 60 * 1000
@@ -335,4 +337,58 @@ export function useSessionDiffComments(
   }, [store, sessionId])
   const sessionMap = useStore(store, (s) => s.bySession[sessionId])
   return useMemo(() => flattenSessionMap(sessionMap), [sessionMap])
+}
+
+export interface DiffCardCommentsOptions {
+  readonly source: DiffCommentSource
+  readonly changeSetId?: string
+  readonly agentLabel?: string
+}
+
+/** 构造可直接传给 `DiffCard.inlineComments` 的回调对象；无 `sessionId` 时返回 undefined。 */
+export function useDiffCardComments(
+  sessionId: string,
+  path: string,
+  options: DiffCardCommentsOptions,
+  store: StoreApi<DiffCommentsState> = diffCommentsStore,
+): DiffInlineCommentsProp | undefined {
+  const comments = useFileDiffComments(sessionId, path, store)
+  const { source, changeSetId, agentLabel } = options
+
+  const onAdd = useCallback(
+    (anchor: DiffCommentAnchor, codeSnippet: string, body: string) => {
+      store.getState().addComment({
+        sessionId,
+        path,
+        source,
+        ...(changeSetId ? { changeSetId } : {}),
+        ...(agentLabel ? { agentLabel } : {}),
+        side: anchor.side,
+        startLine: anchor.startLine,
+        endLine: anchor.endLine,
+        codeSnippet,
+        body,
+      })
+    },
+    [store, sessionId, path, source, changeSetId, agentLabel],
+  )
+
+  const onUpdate = useCallback(
+    (id: string, body: string) => {
+      store.getState().updateComment(sessionId, path, id, body)
+    },
+    [store, sessionId, path],
+  )
+
+  const onDelete = useCallback(
+    (id: string) => {
+      store.getState().deleteComment(sessionId, path, id)
+    },
+    [store, sessionId, path],
+  )
+
+  return useMemo(
+    () => (sessionId ? { comments, onAdd, onUpdate, onDelete } : undefined),
+    [sessionId, comments, onAdd, onUpdate, onDelete],
+  )
 }

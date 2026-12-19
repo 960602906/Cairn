@@ -16,6 +16,8 @@ import { sessionStatus } from '@cairn/core'
 import type { FileContent, SessionStatus } from '@cairn/protocol'
 import { PathLabel } from './PathLabel.js'
 import { ChangeCounts, DiffCard, KindBadge, RatioBlocks, type DiffContent } from './DiffCard.js'
+import { DiffCommentBar } from './DiffCommentBar.js'
+import { diffCommentsStore, useDiffCardComments } from './diff-comments-store.js'
 import { fileEntries, totals, turnEntries, type FileEntry } from './file-changes.js'
 import { FileTypeIcon } from './file-icons.js'
 import { fileDragProps } from './file-drag.js'
@@ -28,8 +30,8 @@ const REVERT_STATUSES: ReadonlySet<SessionStatus> = new Set(['idle', 'failed', '
 
 export function useCanRevert(sessionId: string): boolean {
   return useSessionStore((s) => {
-    const view = s.views[sessionId]
-    if (!view || s.awaitingTurn[sessionId]) return false
+    const view = s.views?.[sessionId]
+    if (!view || s.awaitingTurn?.[sessionId]) return false
     return REVERT_STATUSES.has(sessionStatus(view))
   })
 }
@@ -86,11 +88,13 @@ export function FileDiff({
   const content = useEntryContent(sessionId, entry)
   const revertChanges = useSessionStore((s) => s.revertChanges)
   const revertHunk = useSessionStore((s) => s.revertHunk)
+  const inlineComments = useDiffCardComments(sessionId, entry.path, { source: 'session-change' })
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
   const revert = async () => {
     setBusy(true)
-    await revertChanges(sessionId, entry.changeIds)
+    const ok = await revertChanges(sessionId, entry.changeIds)
+    if (ok) diffCommentsStore.getState().clearFileComments(sessionId, entry.path)
     setBusy(false)
     setConfirming(false)
   }
@@ -117,6 +121,7 @@ export function FileDiff({
             : undefined
         }
         revertHunkDisabled={!canRevert || busy}
+        inlineComments={inlineComments}
       />
       <ConfirmDialog
         open={confirming}
@@ -315,6 +320,8 @@ export function SessionChangesPanel({
 }) {
   const { t } = useTranslation('session')
   const changes = useSessionStore((s) => s.changes[sessionId])
+  const sendPrompt = useSessionStore((s) => s.sendPrompt)
+  const canSend = useCanRevert(sessionId)
   const entries = useMemo(() => (changes ? fileEntries(changes) : []), [changes])
   if (entries.length === 0) {
     return <PanelEmpty icon={<FileDiffIcon />}>{t('changes.empty')}</PanelEmpty>
@@ -336,6 +343,12 @@ export function SessionChangesPanel({
           {...(onOpenFile === undefined ? {} : { onOpenFile })}
         />
       </div>
+      <DiffCommentBar
+        sessionId={sessionId}
+        canSend={canSend}
+        onSendPrompt={(prompt) => sendPrompt(prompt, 'normal')}
+        onSelectFile={onOpenFile}
+      />
     </section>
   )
 }

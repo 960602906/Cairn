@@ -24,6 +24,9 @@ import {
 import { agentName } from './agents/model.js'
 import { changeSetDiffContent, changeSetFileKind } from './change-set-patch.js'
 import { ChangeCounts, DiffCard, KindBadge, RatioBlocks } from './DiffCard.js'
+import { DiffCommentBar } from './DiffCommentBar.js'
+import { useDiffCardComments } from './diff-comments-store.js'
+import { useCanRevert } from './FileChanges.js'
 import { FileTypeIcon } from './file-icons.js'
 import { languageForPath } from './languages.js'
 import { PathLabel } from './PathLabel.js'
@@ -80,6 +83,9 @@ export function FileStatusBadge({ status }: { readonly status: ChangeSetFileInfo
 }
 
 function FileRow({
+  sessionId,
+  changeSetId,
+  agentLabel,
   file,
   pending,
   busy,
@@ -87,6 +93,9 @@ function FileRow({
   onReject,
   onResolve,
 }: {
+  readonly sessionId: string
+  readonly changeSetId: string
+  readonly agentLabel?: string | undefined
   readonly file: ChangeSetFileInfo
   readonly pending: boolean
   readonly busy: boolean
@@ -98,6 +107,11 @@ function FileRow({
   const [open, setOpen] = useState(false)
   const content = useMemo(() => changeSetDiffContent(file), [file])
   const kind = changeSetFileKind(file.kind)
+  const inlineComments = useDiffCardComments(sessionId, file.path, {
+    source: 'change-set',
+    changeSetId,
+    ...(agentLabel ? { agentLabel } : {}),
+  })
   const conflict = file.status === ChangeSetFileStatuses.CONFLICT
   const actionable =
     pending &&
@@ -148,6 +162,7 @@ function FileRow({
             content={content}
             added={file.added}
             removed={file.removed}
+            inlineComments={inlineComments}
           />
           {actionable && (
             <div className="mt-2 flex items-center gap-1.5">
@@ -249,6 +264,18 @@ function Summary({
         </dd>
       </dl>
     </div>
+  )
+}
+
+function ChangeSetCommentBar({ sessionId }: { readonly sessionId: string }) {
+  const sendPrompt = useSessionStore((s) => s.sendPrompt)
+  const canSend = useCanRevert(sessionId)
+  return (
+    <DiffCommentBar
+      sessionId={sessionId}
+      canSend={canSend}
+      onSendPrompt={(prompt) => sendPrompt(prompt, 'normal')}
+    />
   )
 }
 
@@ -376,6 +403,9 @@ export function ChangeSetReview({
                 {files.map((file) => (
                   <FileRow
                     key={file.path}
+                    sessionId={sessionId}
+                    changeSetId={changeSetId}
+                    agentLabel={delegation?.agent.id}
                     file={file}
                     pending={pending}
                     busy={busy !== undefined}
@@ -422,6 +452,7 @@ export function ChangeSetReview({
           </>
         )}
       </div>
+      <ChangeSetCommentBar sessionId={sessionId} />
       <Dialog open={confirmRestore} onOpenChange={setConfirmRestore}>
         <DialogContent tone="danger" icon={<TriangleAlert />}>
           <DialogTitle>{t('changeset.undoTitle')}</DialogTitle>

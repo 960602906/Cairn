@@ -24,6 +24,8 @@ import { changeSetDiffContent, changeSetFileKind } from './change-set-patch.js'
 import { CopyButton } from './CopyButton.js'
 import { splitPath, Token } from './CodeCard.js'
 import { DiffCard, type DiffContent } from './DiffCard.js'
+import { DiffCommentBar } from './DiffCommentBar.js'
+import { useDiffCardComments } from './diff-comments-store.js'
 import type { FileDiffMode } from './file-changes.js'
 import { useFileChangeSource } from './file-change-source.js'
 import { FileDiff, useCanRevert } from './FileChanges.js'
@@ -266,6 +268,12 @@ export function FileViewer({
     if (source.status === 'workingTree') void refreshGitWorkingStatus(source.projectId, sessionId)
   }
   const changeSet = source.status === 'changeSet' ? source.changeSet : undefined
+  const activeSessionId = sessionId ?? view?.sessionId ?? ''
+  const sendPrompt = useSessionStore((s) => s.sendPrompt)
+  const viewerInlineComments = useDiffCardComments(activeSessionId, path, {
+    source: source.status === 'changeSet' ? 'change-set' : 'session-change',
+    ...(changeSet?.changeSetId ? { changeSetId: changeSet.changeSetId } : {}),
+  })
 
   return (
     <section
@@ -357,6 +365,7 @@ export function FileViewer({
             content={changeSetDiffContent(source.file)}
             added={source.file.added}
             removed={source.file.removed}
+            inlineComments={viewerInlineComments}
           />
         </div>
       )}
@@ -391,6 +400,7 @@ export function FileViewer({
             content={workingDiffContent}
             added={source.file.added}
             removed={source.file.removed}
+            inlineComments={viewerInlineComments}
           />
         </div>
       )}
@@ -489,6 +499,13 @@ export function FileViewer({
             </div>
           </div>
         )}
+      {effective === 'changes' && activeSessionId !== '' && (
+        <DiffCommentBar
+          sessionId={activeSessionId}
+          canSend={canRevert}
+          onSendPrompt={(prompt) => sendPrompt(prompt, 'normal')}
+        />
+      )}
     </section>
   )
 }

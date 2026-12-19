@@ -10,6 +10,7 @@ import { RpcError, type FileChangeSummary, type FileContent } from '@cairn/proto
 import type { MainApi } from './api.js'
 import { fileDiff } from './diff-model.js'
 import { combineContent, SessionChangesPanel, TurnChanges } from './FileChanges.js'
+import { diffCommentsStore } from './diff-comments-store.js'
 import { createSessionStore } from './session-store.js'
 import { SessionStoreProvider } from './store-context.js'
 
@@ -287,6 +288,50 @@ describe('SessionChangesPanel', () => {
     store.setState({ changes: {} })
     wrap(<SessionChangesPanel sessionId="s1" />)
     expect(screen.getByText('还没有文件改动。')).toBeTruthy()
+  })
+
+  it('行内批注在改动面板汇总并支持批量发送，整文件撤销后自动清理该文件批注', async () => {
+    diffCommentsStore.getState().reset()
+    localStorage.clear()
+    const { wrap, store } = setup()
+    const sendPrompt = vi.fn<(prompt: string, mode?: 'normal' | 'plan') => Promise<boolean>>(
+      async () => true,
+    )
+    store.setState({ sendPrompt } as never)
+
+    wrap(<SessionChangesPanel sessionId="s1" />)
+    await userEvent.click(rowButton(/^src\/a\.ts/))
+    const diff = await screen.findByRole('figure', { name: '差异：src/a.ts' })
+    const addButtons = within(diff).getAllByRole('button', { name: /添加批注/ })
+    await userEvent.click(addButtons[0]!)
+    await userEvent.type(within(diff).getByRole('textbox'), '这里需要判空')
+    await userEvent.click(within(diff).getByRole('button', { name: '保存' }))
+
+    // DiffCommentBar appears with 1 comment
+    expect(screen.getByText('1 条批注 · 1 个文件')).toBeTruthy()
+
+    // Reverting src/a.ts clears its pending comment
+    await userEvent.click(within(diff).getByRole('button', { name: '撤销此文件' }))
+    const dialog = screen.getByRole('dialog')
+    await userEvent.click(within(dialog).getByRole('button', { name: '撤销此文件' }))
+    expect(screen.queryByTestId('diff-comment-bar')).toBeNull()
+
+    // Re-add on src/new.ts and send batch prompt
+    diffCommentsStore.getState().addComment({
+      sessionId: 's1',
+      path: 'src/new.ts',
+      source: 'session-change',
+      side: 'new',
+      startLine: 1,
+      endLine: 1,
+      codeSnippet: 'export const x = 1',
+      body: '加上注释',
+    })
+    await userEvent.click(await screen.findByRole('button', { name: '发送 1 条批注' }))
+    expect(sendPrompt).toHaveBeenCalledTimes(1)
+    expect(sendPrompt.mock.calls[0]![0]).toContain('### `src/new.ts`')
+    expect(sendPrompt.mock.calls[0]![0]).toContain('加上注释')
+    expect(diffCommentsStore.getState().getSessionComments('s1')).toEqual([])
   })
 })
 
