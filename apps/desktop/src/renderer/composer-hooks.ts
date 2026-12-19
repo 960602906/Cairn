@@ -19,6 +19,9 @@ export interface ComposerKeyDownOptions {
   readonly setDismissedDraft: (text: string | null) => void
   readonly runCommand: (command: AvailableComposerCommand) => void | Promise<void>
   readonly send: () => void | Promise<void>
+  /** 当前显示在空输入框里的提示建议；没有时为 null。 */
+  readonly suggestion: string | null
+  readonly acceptSuggestion: () => void
   readonly textarea: RefObject<HTMLTextAreaElement | null>
   readonly text: string
   readonly promptHistory: RefObject<string[]>
@@ -37,6 +40,8 @@ export function composerKeyDown({
   setDismissedDraft,
   runCommand,
   send,
+  suggestion,
+  acceptSuggestion,
   textarea,
   text,
   promptHistory,
@@ -77,6 +82,21 @@ export function composerKeyDown({
           return
         }
       }
+    }
+    if (
+      suggestion !== null &&
+      text === '' &&
+      !mention.open &&
+      !commandPanelOpen &&
+      !event.shiftKey &&
+      !event.altKey &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      (event.key === 'Tab' || event.key === 'ArrowRight')
+    ) {
+      event.preventDefault()
+      acceptSuggestion()
+      return
     }
     if (!mention.open && !commandPanelOpen) {
       if (

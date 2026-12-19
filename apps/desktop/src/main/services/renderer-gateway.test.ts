@@ -153,6 +153,11 @@ const commandListeners = new Set<(commandId: string) => void>()
 const commandOutputListeners = new Set<(event: CommandOutputPush) => void>()
 const updateListeners = new Set<(status: UpdateStatus) => void>()
 const scheduleListeners = new Set<() => void>()
+let promptSuggestions: {
+  readonly suggest: ReturnType<typeof vi.fn>
+  readonly cancel: ReturnType<typeof vi.fn>
+  readonly stop: ReturnType<typeof vi.fn>
+}
 
 const scheduleCommands = {
   list: vi.fn(() => [] as unknown[]),
@@ -219,6 +224,11 @@ function setup(
     slashCommands?: Parameters<typeof createRendererGateway>[0]['slashCommands']
   } = {},
 ) {
+  promptSuggestions = {
+    suggest: vi.fn(async () => ({ suggestion: '继续修复登录' as string | null })),
+    cancel: vi.fn(),
+    stop: vi.fn(),
+  }
   mentions = withMentions
     ? {
         search: vi.fn(async () => ({
@@ -676,6 +686,7 @@ function setup(
       revealDiagnostics: vi.fn(async () => ({})),
     },
     events: { ...service, ...eventsOverride },
+    promptSuggestions: promptSuggestions as unknown as RendererGatewayOptions['promptSuggestions'],
     viewSnapshots: storage.sessionViewSnapshots,
     commands,
     projects,
@@ -2567,5 +2578,27 @@ describe('createRendererGateway: commands and lifecycle', () => {
     expect(onFallbackAction).toHaveBeenCalledWith('openLogs')
     handlers.get('app.exitSafeMode')!({} as never)
     expect(onExitSafeMode).toHaveBeenCalledTimes(1)
+  })
+
+  it('routes prompt suggestions and cancellation to the suggestion service', async () => {
+    const { client } = setup()
+    await expect(
+      client.request('session.suggestPrompt', {
+        sessionId: 's1',
+        requestId: 'req-1',
+        turnId: 't2',
+      }),
+    ).resolves.toEqual({ suggestion: '继续修复登录' })
+    expect(promptSuggestions.suggest).toHaveBeenCalledWith({
+      sessionId: 's1',
+      requestId: 'req-1',
+      turnId: 't2',
+    })
+    await expect(
+      client.request('session.suggestPrompt.cancel', { requestId: 'req-1' }),
+    ).resolves.toEqual({})
+    expect(promptSuggestions.cancel).toHaveBeenCalledWith({ requestId: 'req-1' })
+    gateway.close()
+    expect(promptSuggestions.stop).toHaveBeenCalled()
   })
 })

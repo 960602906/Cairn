@@ -331,6 +331,20 @@ describe('SettingsPage', () => {
     expect(updates).toContainEqual({ sessionBrief: true })
   })
 
+  it('turns prompt suggestions off and back on', async () => {
+    const { updates } = setup()
+    await openSettings()
+    const toggle = await screen.findByRole('switch', { name: '提示建议' })
+    expect(
+      screen.getByText('一轮结束后，有时会在输入框里建议下一条提示词；按 Tab 填入，不会自动发送。'),
+    ).toBeTruthy()
+    expect(toggle.getAttribute('aria-checked')).toBe('true')
+    await userEvent.click(toggle)
+    expect(updates).toContainEqual({ promptSuggestions: false })
+    await userEvent.click(toggle)
+    expect(updates).toContainEqual({ promptSuggestions: true })
+  })
+
   it('turns hardware acceleration off and back on', async () => {
     const { updates } = setup()
     await openSettings()

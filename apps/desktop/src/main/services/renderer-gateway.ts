@@ -55,6 +55,7 @@ import { expandPromptInput } from './renderer-gateway-prompt.js'
 import type { SessionCommands } from './renderer-gateway-session-commands.js'
 import { registerSlashCommandHandlers } from './renderer-gateway-slash-commands.js'
 import type { SlashCommandService } from './slash-command-service.js'
+import type { PromptSuggestionService } from './prompt-suggestion-service.js'
 
 export type { SessionCommands } from './renderer-gateway-session-commands.js'
 
@@ -199,6 +200,9 @@ export interface RendererGatewayOptions {
   readonly terminals?: TerminalService | undefined
   /** MCP 状态变化的订阅（M3-09）。 */
   readonly mcpStatus: (listener: (event: z.output<typeof McpStatusEvent>) => void) => () => void
+  /** 输入框提示建议（按需生成 / 取消）；省略时请求始终返回 null。 */
+  readonly promptSuggestions?:
+    Pick<PromptSuggestionService, 'suggest' | 'cancel' | 'stop'> | undefined
   /** 增量事件的推送间隔，默认 33 ms（约 30 次/秒）。 */
   readonly frameMs?: number
   readonly onProtocolError?: (error: RpcError, message: unknown) => void
@@ -247,6 +251,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
   }
   const { sandbox } = options
   const { update, schedule } = options
+  const promptSuggestions = options.promptSuggestions
   const backgroundCommands = options.backgroundCommands
   const terminals = options.terminals
   const frameMs = options.frameMs ?? DEFAULT_FRAME_MS
@@ -481,6 +486,15 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       endpoint.handle('session.setThinkingLevel', (params) => commands.setThinkingLevel(params))
       endpoint.handle('session.setAgent', (params) => commands.setAgent(params))
       endpoint.handle('session.setTeam', (params) => commands.setTeam(params))
+      endpoint.handle('session.suggestPrompt', (params) =>
+        promptSuggestions === undefined
+          ? Promise.resolve({ suggestion: null })
+          : promptSuggestions.suggest(params),
+      )
+      endpoint.handle('session.suggestPrompt.cancel', (params) => {
+        promptSuggestions?.cancel(params)
+        return {}
+      })
       endpoint.handle('agent.delegationTargets', (params) => commands.delegationTargets(params))
       registerMessageHandlers(endpoint, messages, commands)
       endpoint.handle('settings.get', () => settings.get())
@@ -747,6 +761,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
     },
 
     close() {
+      promptSuggestions?.stop()
       const unsubs = [
         unsubscribeEvents,
         unsubscribeApprovals,

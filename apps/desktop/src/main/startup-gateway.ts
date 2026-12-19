@@ -4,6 +4,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- 启动接线的依赖种类多，类型在 startup.ts 处已确定 */
 import { join } from 'node:path'
 import { nativeTheme } from 'electron'
+import { createPromptSuggestionService } from './services/prompt-suggestion-service.js'
 import { createRendererGateway } from './services/renderer-gateway.js'
 import type { SessionManager } from './services/session-manager-types.js'
 import { createAppInfoCommands } from './services/app-info-service.js'
@@ -62,6 +63,13 @@ export function createStartupGateway(deps: StartupGatewayDeps) {
   const slashCommands = createSlashCommandService({ storage })
 
   const githubService = createGithubService({ storage, settings, credentials })
+  // 输入框提示建议：由界面在轮次结束后按需请求；网关关闭时停止。
+  const promptSuggestions = createPromptSuggestionService({
+    events,
+    settings,
+    credentials,
+    onError: reportError,
+  })
   const gateway = createRendererGateway({
     appInfo: createAppInfoCommands(
       () => appInfo,
@@ -69,6 +77,7 @@ export function createStartupGateway(deps: StartupGatewayDeps) {
       () => readLicenseNotices(join(import.meta.dirname, '..', 'THIRD_PARTY_NOTICES.txt')),
     ),
     events,
+    promptSuggestions,
     viewSnapshots: storage.sessionViewSnapshots,
     diagnostics,
     onFallbackAction: deps['onFallbackAction'],

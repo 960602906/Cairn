@@ -177,6 +177,7 @@ export function GeneralSettings() {
   const { t, i18n } = useTranslation('settings')
   const { t: tc } = useTranslation()
   const sessionBrief = useSessionStore((s) => s.settings?.sessionBrief !== false)
+  const promptSuggestions = useSessionStore((s) => s.settings?.promptSuggestions !== false)
   const gitGravatars = useSessionStore((s) => s.settings?.gitGravatars === true)
   const hardwareAcceleration = useSessionStore((s) => s.settings?.hardwareAcceleration !== false)
   const updateSettings = useSessionStore((s) => s.updateSettings)
@@ -241,6 +242,16 @@ export function GeneralSettings() {
             checked={sessionBrief}
             aria-label={t('general.sessionBrief.label')}
             onCheckedChange={(checked) => void updateSettings({ sessionBrief: checked })}
+          />
+        </ToggleRow>
+        <ToggleRow
+          title={t('general.promptSuggestions.label')}
+          hint={t('general.promptSuggestions.hint')}
+        >
+          <Switch
+            checked={promptSuggestions}
+            aria-label={t('general.promptSuggestions.label')}
+            onCheckedChange={(checked) => void updateSettings({ promptSuggestions: checked })}
           />
         </ToggleRow>
         <ToggleRow
