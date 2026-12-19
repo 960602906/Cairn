@@ -340,6 +340,7 @@ function setup(
     pickDirectory: vi.fn(async () => ({ path: '/work' })),
     clone: vi.fn(async () => ({ project: PROJECT })),
     update: vi.fn(() => PROJECT),
+    inspectRules: vi.fn(() => ({ rootFiles: [], scopedFiles: [] })),
     remove: vi.fn(() => ({})),
     ensureDefault: vi.fn(() => undefined),
   }

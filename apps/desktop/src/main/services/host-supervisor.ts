@@ -205,6 +205,28 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
         return { text, context: { agentsMd: { sha256, bytes, truncated, lines } } }
       })
 
+      endpoint.handle('host.rules.resolve', ({ paths, workspacePath }) => {
+        try {
+          const resolved = options.resolveScopedRules?.(sessionId, {
+            paths,
+            ...(workspacePath === undefined ? {} : { workspacePath }),
+          })
+          if (!resolved) {
+            return { rules: [], dropped: 0, totalBytes: 0, truncated: false }
+          }
+          return {
+            ...(resolved.text ? { text: resolved.text } : {}),
+            rules: [...resolved.rules],
+            dropped: resolved.dropped,
+            totalBytes: resolved.totalBytes,
+            truncated: resolved.truncated,
+          }
+        } catch (error) {
+          options.onError?.(error)
+          return { rules: [], dropped: 0, totalBytes: 0, truncated: false }
+        }
+      })
+
       endpoint.handle('host.memory', ({ agent, query }) => {
         try {
           const loaded = options.loadMemory?.(sessionId, agent, query)

@@ -21,6 +21,7 @@ import { createHostSupervisor } from './services/host-supervisor.js'
 import { createLspService } from './services/lsp-service.js'
 import { CredentialErrorCode } from './services/credential-store.js'
 import { loadProjectAgentsMd } from './services/agents-md.js'
+import { resolveScopedRules } from './services/scoped-rules-service.js'
 import { latestBrief } from './services/brief.js'
 import { checkpointLocation } from './services/checkpoint-location.js'
 import { loadSessionMemory } from './services/session-memory.js'
@@ -194,16 +195,39 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
         return result
       },
     },
-    // 项目说明（M3-02）：每轮按项目开关读一次 AGENTS.md。关了就不读。
+    // 项目说明（M3-02，M14 R-03）：每轮按项目开关与工作区路径读一次 AGENTS.md / CLAUDE.md。关了就不读。
     loadAgentsMd: (sessionId) => {
       const session = storage.sessions.get(sessionId)
       const project = session && storage.projects.get(session.projectId)
       if (!project) return undefined
       try {
-        return loadProjectAgentsMd(project)
+        return loadProjectAgentsMd({
+          path: session.workspacePath || project.path,
+          readAgentsMd: project.readAgentsMd,
+          claudeCompatMode: project.claudeCompatMode,
+        })
       } catch (error) {
         reportError(error)
         return undefined
+      }
+    },
+    // 分层与按路径按需规则（M14 R-03）：使用会话实际工作区（支持 Worktree 隔离）。
+    resolveScopedRules: (sessionId, { paths, workspacePath }) => {
+      const session = storage.sessions.get(sessionId)
+      const project = session && storage.projects.get(session.projectId)
+      if (!project || !project.readAgentsMd || !project.readScopedRules) {
+        return { rules: [], dropped: 0, totalBytes: 0, truncated: false }
+      }
+      const root = workspacePath || session.workspacePath || project.path
+      try {
+        return resolveScopedRules(root, {
+          readScopedRules: project.readScopedRules,
+          claudeCompatMode: project.claudeCompatMode,
+          accessedPaths: paths,
+        })
+      } catch (error) {
+        reportError(error)
+        return { rules: [], dropped: 0, totalBytes: 0, truncated: false }
       }
     },
     // 记忆（M7-02）：只取该 Agent 声明的范围里已确认的条目；查询层就带项目与会话，跨项目读不到。

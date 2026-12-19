@@ -22,9 +22,12 @@ import {
   DEFAULT_PROJECT_NAME,
   PROJECT_NAME_MAX_LENGTH,
   RpcError,
+  type ClaudeCompatMode,
+  type ProjectRulesInspectResult,
   type ProjectSummary,
 } from '@cairn/protocol'
 import type { ProjectRecord, Storage } from '@cairn/storage'
+import { inspectProjectRules } from './scoped-rules-service.js'
 import { workspaceNameFromRemoteUrl, type CloneRepositoryInput } from './git-clone.js'
 import type { ProjectGitInfo } from './git-info.js'
 import { isPickedPath, recordPickedPath } from './trusted-paths.js'
@@ -92,9 +95,15 @@ export interface ProjectCommands {
     name?: string | undefined
     readAgentsMd?: boolean | undefined
     enableProjectSkills?: boolean | undefined
+    readScopedRules?: boolean | undefined
+    claudeCompatMode?: ClaudeCompatMode | undefined
     pinned?: boolean | undefined
     archived?: boolean | undefined
   }): ProjectSummary
+  inspectRules(input: {
+    projectId: string
+    sessionId?: string | undefined
+  }): ProjectRulesInspectResult
   remove(input: { projectId: string }): Record<string, never>
   /** 没有未归档项目时创建或恢复默认项目；已有可用项目时什么也不做。 */
   ensureDefault(): ProjectSummary | undefined
@@ -122,6 +131,8 @@ function summarize(
     ...(lastUsedAt > 0 ? { lastUsedAt } : {}),
     readAgentsMd: project.readAgentsMd,
     enableProjectSkills: project.enableProjectSkills,
+    readScopedRules: project.readScopedRules,
+    claudeCompatMode: project.claudeCompatMode,
     ...(project.pinnedAt === undefined ? {} : { isPinned: true, pinnedAt: project.pinnedAt }),
     ...(project.archivedAt === undefined ? {} : { archivedAt: project.archivedAt }),
     ...(isDefault ? { isDefault: true } : {}),
@@ -303,6 +314,8 @@ export function createProjectService(options: ProjectServiceOptions): ProjectCom
         name?: string
         readAgentsMd?: boolean
         enableProjectSkills?: boolean
+        readScopedRules?: boolean
+        claudeCompatMode?: ClaudeCompatMode
         pinned?: boolean
         archived?: boolean
       } = {}
@@ -316,17 +329,35 @@ export function createProjectService(options: ProjectServiceOptions): ProjectCom
       if (input.readAgentsMd !== undefined) patch.readAgentsMd = input.readAgentsMd
       if (input.enableProjectSkills !== undefined)
         patch.enableProjectSkills = input.enableProjectSkills
+      if (input.readScopedRules !== undefined) patch.readScopedRules = input.readScopedRules
+      if (input.claudeCompatMode !== undefined) patch.claudeCompatMode = input.claudeCompatMode
       if (input.pinned !== undefined) patch.pinned = input.pinned
       if (input.archived !== undefined) patch.archived = input.archived
       const project =
         patch.name !== undefined ||
         patch.readAgentsMd !== undefined ||
         patch.enableProjectSkills !== undefined ||
+        patch.readScopedRules !== undefined ||
+        patch.claudeCompatMode !== undefined ||
         patch.pinned !== undefined ||
         patch.archived !== undefined
           ? storage.projects.update(input.projectId, patch)
           : current
       return summarize(storage, project, options.defaultProjectPath)
+    },
+
+    inspectRules({ projectId, sessionId }) {
+      const project = listed(projectId)
+      const session = sessionId ? storage.sessions.get(sessionId) : undefined
+      const workspacePath =
+        session && session.projectId === project.projectId && session.workspacePath
+          ? session.workspacePath
+          : project.path
+      return inspectProjectRules(workspacePath, {
+        readAgentsMd: project.readAgentsMd,
+        readScopedRules: project.readScopedRules,
+        claudeCompatMode: project.claudeCompatMode,
+      })
     },
 
     remove({ projectId }) {

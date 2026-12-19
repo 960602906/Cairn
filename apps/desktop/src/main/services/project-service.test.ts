@@ -79,6 +79,8 @@ describe('project service', () => {
         sessionCount: 0,
         readAgentsMd: true,
         enableProjectSkills: true,
+        readScopedRules: true,
+        claudeCompatMode: 'fallback',
       },
     })
     expect(await service.open()).toEqual(first)

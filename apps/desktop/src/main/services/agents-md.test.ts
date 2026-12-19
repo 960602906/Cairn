@@ -3,7 +3,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AGENTS_MD_MAX_BYTES, AGENTS_MD_TRUNCATION_NOTE } from '@cairn/core'
-import { loadProjectAgentsMd, readAgentsMd, type LoadedAgentsMd } from './agents-md.js'
+import {
+  inspectRootInstructions,
+  loadProjectAgentsMd,
+  readAgentsMd,
+  type LoadedAgentsMd,
+} from './agents-md.js'
 
 const dirs: string[] = []
 afterEach(() => {
@@ -87,17 +92,52 @@ describe('readAgentsMd', () => {
     writeFileSync(file, 'x')
     expect(readAgentsMd(join(file, 'nested'))).toBeUndefined()
   })
+  it('supports CLAUDE.md compat modes: off, fallback, and merge (M14 R-03)', () => {
+    const claudeOnly = tempDir()
+    writeFileSync(join(claudeOnly, 'CLAUDE.md'), 'Claude instructions')
+    expect(readAgentsMd(claudeOnly, 'off')).toBeUndefined()
+    expect(readAgentsMd(claudeOnly, 'fallback')?.text).toBe('Claude instructions')
+    expect(readAgentsMd(claudeOnly, 'merge')?.text).toBe('Claude instructions')
+
+    const both = tempDir()
+    writeFileSync(join(both, 'AGENTS.md'), 'Agents guide')
+    writeFileSync(join(both, 'CLAUDE.md'), 'Claude guide')
+    expect(readAgentsMd(both, 'off')?.text).toBe('Agents guide')
+    expect(readAgentsMd(both, 'fallback')?.text).toBe('Agents guide')
+    expect(readAgentsMd(both, 'merge')?.text).toBe('Agents guide\n\nClaude guide')
+
+    const agentsOnly = tempDir()
+    writeFileSync(join(agentsOnly, 'AGENTS.md'), 'Only agents')
+    expect(readAgentsMd(agentsOnly, 'merge')?.text).toBe('Only agents')
+
+    expect(inspectRootInstructions(both, { readAgentsMd: false })).toEqual([])
+    expect(
+      inspectRootInstructions(both, { readAgentsMd: true, claudeCompatMode: 'off' }).map(
+        (f) => f.relPath,
+      ),
+    ).toEqual(['AGENTS.md'])
+    expect(
+      inspectRootInstructions(both, { readAgentsMd: true, claudeCompatMode: 'fallback' }).map(
+        (f) => f.relPath,
+      ),
+    ).toEqual(['AGENTS.md'])
+    expect(
+      inspectRootInstructions(both, { readAgentsMd: true, claudeCompatMode: 'merge' }).map(
+        (f) => f.relPath,
+      ),
+    ).toEqual(['AGENTS.md', 'CLAUDE.md'])
+  })
 })
 
 describe('loadProjectAgentsMd', () => {
   it('does not read when the project switch is off', () => {
-    const read = vi.fn((_root: string): LoadedAgentsMd | undefined => {
+    const read = vi.fn((_root: string, _mode?: string): LoadedAgentsMd | undefined => {
       throw new Error('should not read')
     })
     expect(loadProjectAgentsMd({ path: '/work', readAgentsMd: false }, read)).toBeUndefined()
     expect(read).not.toHaveBeenCalled()
     read.mockReturnValue(undefined)
     expect(loadProjectAgentsMd({ path: '/work', readAgentsMd: true }, read)).toBeUndefined()
-    expect(read).toHaveBeenCalledWith('/work')
+    expect(read).toHaveBeenCalledWith('/work', 'fallback')
   })
 })

@@ -238,6 +238,25 @@ export interface HostSupervisorOptions {
         readonly lines: number
       }
     | undefined
+  /** 按触达路径解析适用的分层规则与路径规则（M14 R-03）。 */
+  readonly resolveScopedRules?: (
+    sessionId: string,
+    params: { readonly paths: readonly string[]; readonly workspacePath?: string },
+  ) => {
+    readonly text?: string
+    readonly rules: readonly {
+      readonly relPath: string
+      readonly kind: 'always' | 'path' | 'directory'
+      readonly origin: 'cairn' | 'claude' | 'agents-md' | 'agents-override'
+      readonly sha256: string
+      readonly body: string
+      readonly bytes: number
+      readonly truncated: boolean
+    }[]
+    readonly dropped: number
+    readonly totalBytes: number
+    readonly truncated: boolean
+  }
   /**
    * 这一轮的记忆（M7-02）。按 Agent 的 `memory.scopes` 只取对应范围里 `active` 的条目，已排好序并按
    * 上限裁剪；`query`（M10-03）是本轮用户消息，用于按需召回。省略或抛出时宿主这一轮不带记忆。

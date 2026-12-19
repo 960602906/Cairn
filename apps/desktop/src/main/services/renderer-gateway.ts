@@ -356,6 +356,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       endpoint.handle('project.pickDirectory', () => projects.pickDirectory())
       endpoint.handle('project.clone', (params) => projects.clone(params))
       endpoint.handle('project.update', (params) => projects.update(params))
+      endpoint.handle('project.rules.inspect', (params) => projects.inspectRules(params))
       endpoint.handle('project.remove', (params) => projects.remove(params))
       const requireGitLog = () => requireService(options.gitLog, GitLogErrorCode.Unavailable)
       endpoint.handle('project.gitLog', (params) => requireGitLog().log(params))
