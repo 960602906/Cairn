@@ -3,6 +3,13 @@
 本文件记录 Cairn 的用户可见变化，格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### Added
+
+- 分层与按路径按需加载规则体系及 `CLAUDE.md` 兼容（M14，ADR-0068）：支持 `.cairn/rules/**/*.md`（及 `.claude/rules/**/*.md`）frontmatter `paths` glob（含 `!` 否定排除）按需加载，以及沿触达路径自动发现子目录 `AGENTS.md` / `AGENTS.override.md`；首次通过 `read_file` / `edit_file` / `write_file` / `lsp` 触达新路径时以 `<cairn-applicable-rules>` 隔离块即时生效并按 `(relPath, sha256)` 去重，易变层独立 16 KB / 12 文件预算不破坏主提示词前缀缓存；项目菜单新增「项目规则…」对话框配置 `readAgentsMd`、`readScopedRules` 与 `CLAUDE.md` 三档兼容模式（`off` / `fallback` / `merge`，默认 `fallback`）并只读预览已发现规则，上下文用量面板支持查看本轮注入的按需规则溯源。
+  Hierarchical & path-scoped rules with `CLAUDE.md` compatibility (M14, ADR-0068): added deterministic frontmatter `paths` glob matching (including `!` negation) for `.cairn/rules/**/*.md` and `.claude/rules/**/*.md`, plus ancestor-directory `AGENTS.md` / `AGENTS.override.md` discovery; newly matched rules attach inline via `<cairn-applicable-rules>` on first access by `read_file`/`edit_file`/`write_file`/`lsp` and deduplicate by `(relPath, sha256)` within an isolated 16 KB / 12-file volatile prompt budget that preserves prompt-cache prefixes; added a Project Rules dialog for `readAgentsMd`, `readScopedRules`, and `CLAUDE.md` compatibility (`off` / `fallback` / `merge`, default `fallback`) with discovered-rules preview, plus scoped-rules provenance in the Context Usage popover.
+
 ## [0.2.6] - 2026-12-19
 
 ### Added
