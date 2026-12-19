@@ -3,7 +3,7 @@
 本文件记录 Cairn 的用户可见变化，格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
+## [0.2.6] - 2026-12-19
 
 ### Added
 
@@ -15,6 +15,14 @@
 
 - 改动集合并冲突反馈（M13）：合并产生冲突时，除 `changeset.conflict` 事件外，还会把结构化冲突报告（冲突路径与重做步骤）写入拥有该改动集的会话收件箱；Agent 可用新增只读工具 `read_main_file` 查看主工作区文件的最新内容，再重新编辑 worktree 并重新生成改动集；现有 keep-main / take-child / manual 冲突处理保持不变。
   Change-set merge conflict feedback (M13): when applying a change set hits conflicts, a structured conflict report (conflicted paths and redo steps) is written to the inbox of the session that owns the change set in addition to the `changeset.conflict` event; agents can inspect the current main-workspace version with the new read-only `read_main_file` tool before re-editing their worktree and generating a new change set; existing keep-main / take-child / manual resolutions are unchanged.
+
+### Changed
+
+- 移除输入框工具栏里的 `#GitHub` 按钮与弹层；粘贴 GitHub Issue/PR 链接自动拉取上下文的芯片能力保留。
+  Removed the `#GitHub` button and popover from the composer toolbar; pasting GitHub Issue/PR URLs still attaches context chips.
+
+- 工作空间列表改用系统配色的文件夹图标（macOS 蓝 / Windows 黄），行高与图标略微放大，并移除工作空间选中背景以免与会话选中态混淆；会话缩进同步调整。
+  The workspace list now uses system-colored folder icons (blue on macOS, yellow on Windows) with slightly larger rows and icons, and no redundant selected background competing with the selected session; session indentation is adjusted to match.
 
 ### Fixed
 
@@ -36,10 +44,8 @@
 - 修复隔离 worktree（游离 HEAD）会话点击 Git → PR 时因 `gh pr view` 无法识别分支而弹出未知错误的问题：现在会明确提示该会话没有可关联分支，并为 `github.*` 错误补上可读文案与主进程错误原因。
   Fixed an unknown-error banner when opening Git → PR from an isolated worktree (detached HEAD) session, where `gh pr view` could not resolve a branch; the panel now explains that the session has no branch, and `github.*` errors show readable localized messages with the underlying reason.
 
-### Changed
-
-- 移除输入框工具栏里的 `#GitHub` 按钮与弹层；粘贴 GitHub Issue/PR 链接自动拉取上下文的芯片能力保留。
-  Removed the `#GitHub` button and popover from the composer toolbar; pasting GitHub Issue/PR URLs still attaches context chips.
+- 「回到底部」按钮仅在距底部超过阈值（240px 与可视高度一半取较小值）时显示，避免轻触上滑就弹出按钮遮挡消息。
+  The "scroll to bottom" button now appears only when you are beyond a distance threshold from the bottom (the smaller of 240px and half the visible height), so a slight scroll no longer pops a button that covers messages.
 
 ## [0.2.5] - 2026-12-18
 
@@ -1394,7 +1400,8 @@ Beta 版本。Windows x64、macOS arm64/x64 与 Linux x64 的发布产物需通�
 - 单实例锁在打开数据库之前获取，避免两个实例同时写入。
 - 诊断包导出前统一脱敏用户目录、API Key 与令牌。
 
-[Unreleased]: https://github.com/960602906/Cairn/compare/v0.2.5...HEAD
+[Unreleased]: https://github.com/960602906/Cairn/compare/v0.2.6...HEAD
+[0.2.6]: https://github.com/960602906/Cairn/releases/tag/v0.2.6
 [0.2.5]: https://github.com/960602906/Cairn/releases/tag/v0.2.5
 [0.2.4]: https://github.com/960602906/Cairn/releases/tag/v0.2.4
 [0.2.3]: https://github.com/960602906/Cairn/releases/tag/v0.2.3
