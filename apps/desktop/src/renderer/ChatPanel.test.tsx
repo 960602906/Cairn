@@ -666,13 +666,25 @@ describe('ChatPanel', () => {
     act(() =>
       store.setState({
         activeSessionId: 's2',
+        sessions: [
+          { ...summary('修复登录'), sessionId: 's1' },
+          { ...summary('第二个会话'), sessionId: 's2' },
+        ],
         views: { ...store.getState().views, s2: createSessionView('s2') },
       }),
     )
-    const tabs = within(screen.getByRole('tablist', { name: '会话页面' }))
+    // 窄屏浮层在切换会话后收起，重新打开时标签已清空并回到首页。
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '会话信息' }).getAttribute('aria-expanded')).toBe(
+        'false',
+      ),
+    )
+    await showPanel()
+    const reopened = screen.getByRole('dialog', { name: '会话信息' })
+    const tabs = within(within(reopened).getByRole('tablist', { name: '会话页面' }))
     expect(tabs.getAllByRole('tab').map((tab) => tab.getAttribute('aria-label'))).toEqual(['首页'])
     expect(tabs.getByRole('tab', { name: '首页' }).getAttribute('aria-selected')).toBe('true')
-    expect(within(panel).getByRole('button', { name: '打开文件树' })).toBeTruthy()
+    expect(within(reopened).getByRole('button', { name: '打开文件树' })).toBeTruthy()
   })
 
   it('floats the plan progress above the composer while a plan is being carried out', async () => {
@@ -859,6 +871,32 @@ describe('ChatPanel', () => {
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
     expect(document.activeElement).toBe(toggle)
+  })
+
+  it('closes the overlay workbench when switching sessions on narrow windows', async () => {
+    const { open, store } = setup({ history: HISTORY })
+    await open()
+    const toggle = screen.getByRole('button', { name: '会话信息' })
+    await userEvent.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByTestId('session-panel-overlay')).toBeTruthy()
+
+    act(() => {
+      store.setState({
+        activeSessionId: 's2',
+        sessions: [
+          { ...summary('修复登录'), sessionId: 's1' },
+          { ...summary('第二个会话'), sessionId: 's2' },
+        ],
+        views: { ...store.getState().views, s2: createSessionView('s2') },
+      })
+    })
+
+    await waitFor(() => expect(toggle.getAttribute('aria-expanded')).toBe('false'))
+    expect(screen.queryByTestId('session-panel-overlay')).toBeNull()
+    expect(screen.queryByRole('dialog', { name: '会话信息' })).toBeNull()
+    // 主聊天区不再 inert，可以继续在输入框发送。
+    expect(input().closest('[inert]')).toBeNull()
   })
 
   it('leaves Escape to an open menu before closing the overlay', async () => {

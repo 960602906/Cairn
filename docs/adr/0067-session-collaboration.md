@@ -35,7 +35,8 @@
    `title?`、`content`、`status: 'unread' | 'read'`、`createdAt`。表用于按会话查询收件箱，
    事件用于实时推送与审计，界面收件箱由事件投影得出（与记忆提案、活动中心一致）。
 2. **只允许同项目寻址。** 发送前主进程校验 `fromSessionId` 与 `toSessionId` 属于同一 `projectId`、
-   目标存在且未归档；不满足时报 `session_message.target_not_found`。跨项目发送不是第一版目标，
+   目标存在且未归档；目标不存在或已归档时报 `session_message.target_not_found`，跨项目发送报
+   `session_message.cross_project`（给自己发送报 `session_message.self_send`）。跨项目发送不是第一版目标，
    避免上下文跨项目泄露。
 3. **模型与用户共用一条发送路径。** 宿主新增 `send_message` 工具（类别 `write`：默认 `ask`，可
    在权限规则里调整；只读模式拒绝、自动模式放行），经新端点 `host.messages.send` 交给主进程；渲染层新增
@@ -111,6 +112,10 @@
   并随 `message.user.sessions` 落库供界面高亮与编辑重发），由当前会话 Agent 结合本轮文件、图片和附件
   用 `send_message` 发送完整消息。自然语言直接要求 Agent 通知会话的既有路径不变；跨会话消息仍是纯文本，
   项目内文件以路径/摘要交接，粘贴图片与设计稿由当前 Agent 理解后在正文说明。
+- **验收跟进（2026-12-18）**：修正本 ADR 的错误码说明（缺失/归档目标 `session_message.target_not_found`，
+  跨项目 `session_message.cross_project`）；补充真实应用进程 e2e 与真实模型验收，覆盖归档/缺失目标拒绝、
+  截断消息 `read_message` 全文读取、worktree 合并冲突报告写入收件箱与 `read_main_file` 读取主工作区；
+  修复窄屏浮层打开时切换会话后主聊天区仍被 inert 阻塞的问题（切换会话时浮层自动收起，宽屏常驻保持）。
 - **审阅跟进（2026-12-18）**：新增 `read_message` / `host.messages.get` 读取被截断消息全文；
   `send_message` 目标列表按轮刷新；冲突报告按合并目标给出可执行步骤并前置指令；自动处理改为
   成功发起后再标已读并框定不可信消息；接入消息接收系统通知（正文不含消息内容）；`read_main_file`

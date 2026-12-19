@@ -12,7 +12,7 @@ import { defineConfig } from '@playwright/test'
 
 export default defineConfig({
   testDir: '.',
-  testMatch: 'goal-real-model.spec.ts',
+  testMatch: '*-real-model.spec.ts',
   workers: 1,
   retries: 0,
   timeout: 180_000,

@@ -10,6 +10,7 @@ import {
   openSession,
   projectDir,
   runStatus,
+  sendPrompt,
   sessionPanel,
 } from './session.js'
 
@@ -64,6 +65,33 @@ test('跨会话消息：A 发送 → B 收件箱与未读角标 → 标为已读
     await inbox.getByRole('button', { name: '标为已读' }).click()
     await expect(inbox.getByRole('button', { name: '标为已读' })).toHaveCount(0)
     await expect(tabB.locator('[data-unread-count]')).toHaveCount(0)
+  } finally {
+    await mock.close()
+  }
+})
+
+test('跨会话消息：窄屏浮层打开时切换会话自动收起，不阻塞发送', async ({ launch, userData }) => {
+  const mock = await startMockModel({ reply: '切换后回复', title: '切换会话' })
+  try {
+    const { window } = await launch()
+    await configureProvider(window, mock.baseUrl, 'sk-e2e-messages-switch')
+    const project = projectDir(userData)
+    await createSession(window, project, '会话 A')
+    await createSession(window, project, '会话 B')
+
+    await openSession(window, '会话 A')
+    const panel = await openMessagesTab(window)
+    await expect(panel).toBeVisible()
+    await openSession(window, '会话 B')
+
+    await expect(window.getByRole('dialog', { name: '会话信息' })).toHaveCount(0)
+    await expect(window.getByRole('button', { name: '会话信息' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
+    await sendPrompt(window, '侧栏关闭后发送')
+    await expect(window.getByText('切换后回复')).toBeVisible({ timeout: 30_000 })
+    await expect(runStatus(window)).toHaveText('空闲', { timeout: 30_000 })
   } finally {
     await mock.close()
   }
