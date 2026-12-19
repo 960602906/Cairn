@@ -4,6 +4,17 @@
 import type { DraftAttachment } from '../composer-attachments.js'
 import type { AvailableComposerCommand, ComposerPromptReferences } from '../composer-shared.js'
 
+/** 技能直接在面板补全；自定义命令只在菜单选中（尚未输入参数）时补全，直接回车则发送。 */
+export function completeSlashCommand(
+  command: Pick<AvailableComposerCommand, 'kind' | 'source'>,
+  fromMenu: boolean,
+): boolean {
+  return (
+    command.kind === 'skill' ||
+    (fromMenu && (command.source === 'project' || command.source === 'global'))
+  )
+}
+
 export interface SlashCommandSend {
   readonly mode: 'normal' | 'plan'
   readonly references: ComposerPromptReferences & {
@@ -13,28 +24,22 @@ export interface SlashCommandSend {
   readonly notice?: string
 }
 
-export function prepareSlashCommandSend(input: {
-  readonly command: AvailableComposerCommand
-  readonly args: string
-  readonly active: boolean
-  readonly planMode: boolean
-  readonly references: ComposerPromptReferences
-  readonly attachments: readonly DraftAttachment[]
-}): SlashCommandSend {
-  const notice =
-    input.command.mode !== undefined && input.active ? 'composer.command.modeIgnored' : undefined
-  const mode =
-    input.command.mode !== undefined && !input.active
-      ? input.command.mode
-      : input.planMode
-        ? 'plan'
-        : 'normal'
+export function slashSend(
+  command: AvailableComposerCommand,
+  args: string,
+  active: boolean,
+  planMode: boolean,
+  references: ComposerPromptReferences,
+  attachments: readonly DraftAttachment[],
+): SlashCommandSend {
+  const notice = command.mode !== undefined && active ? 'composer.command.modeIgnored' : undefined
+  const mode = command.mode !== undefined && !active ? command.mode : planMode ? 'plan' : 'normal'
   return {
     mode,
     references: {
-      ...input.references,
-      attachments: input.attachments,
-      commands: [{ name: input.command.name, args: input.args }],
+      ...references,
+      attachments,
+      commands: [{ name: command.name, args }],
     },
     ...(notice === undefined ? {} : { notice }),
   }
