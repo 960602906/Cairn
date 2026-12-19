@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { createToolRegistry, estimateTokens, ToolError, type ToolFileChange } from '@cairn/core'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createEditFileTool,
   createReadFileTool,
@@ -658,5 +658,64 @@ describe('普通会话写入前的完整读取与内容指纹检查（跨会话�
     await a.read({ path: 'one.txt' })
     await a.write({ path: 'one.txt', content: 'one-a2\n' })
     expect(text('one.txt')).toBe('one-a2\n')
+  })
+
+  it('二进制与空文件带行范围读取也不记录完整读取', async () => {
+    const s = session()
+    await s.read({ path: 'src/image.png', limit: 1 })
+    expect(await failure(s.write({ path: 'src/image.png', content: 'x\n' }))).toMatchObject({
+      code: 'tool.write_file.not_read',
+    })
+    await s.read({ path: 'src/empty.txt', offset: 1 })
+    expect(await failure(s.write({ path: 'src/empty.txt', content: 'x\n' }))).toMatchObject({
+      code: 'tool.write_file.not_read',
+    })
+  })
+
+  it('目录、超大已有文件与编辑后过大交给计划阶段报错', async () => {
+    const s = session()
+    expect(await failure(s.write({ path: 'src', content: 'x' }))).toMatchObject({
+      code: 'tool.write_file.is_directory',
+    })
+    const big = path.join(fx.root, 'huge-existing.txt')
+    await fs.writeFile(big, '')
+    await fs.truncate(big, WRITE_FILE_MAX_BYTES + 1)
+    expect(await failure(s.write({ path: 'huge-existing.txt', content: 'x' }))).toMatchObject({
+      code: 'tool.write_file.too_large',
+    })
+    await s.read({ path: 'src/index.ts' })
+    expect(
+      await failure(
+        s.edit({
+          path: 'src/index.ts',
+          oldText: 'a = 1',
+          newText: 'a'.repeat(WRITE_FILE_MAX_BYTES + 1),
+        }),
+      ),
+    ).toMatchObject({ code: 'tool.edit_file.too_large' })
+  })
+
+  it('检查阶段读取失败时交给计划阶段报告错误', async () => {
+    const s = session()
+    const error = Object.assign(new Error('denied'), { code: 'EACCES' })
+    const spy = vi.spyOn(fs, 'stat').mockRejectedValue(error)
+    try {
+      expect(await failure(s.write({ path: 'README.md', content: 'x\n' }))).toMatchObject({
+        code: 'tool.write_file.failed',
+      })
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('读取后文件被其他会话删除时覆盖写入被拒绝', async () => {
+    await fs.writeFile(path.join(fx.root, 'deleted.txt'), 'v1\n')
+    const s = session()
+    await s.read({ path: 'deleted.txt' })
+    await fs.rm(path.join(fx.root, 'deleted.txt'))
+    expect(await failure(s.write({ path: 'deleted.txt', content: 'new\n' }))).toMatchObject({
+      code: 'tool.write_file.changed_since_read',
+    })
+    await expect(fs.access(path.join(fx.root, 'deleted.txt'))).rejects.toThrow()
   })
 })

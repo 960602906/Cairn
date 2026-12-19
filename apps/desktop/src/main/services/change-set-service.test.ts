@@ -256,6 +256,25 @@ describe('create', () => {
       mergedAt: 100,
     })
     expect(changeSets[0]).not.toHaveProperty('parentRunId')
+    const info = service.get({ sessionId: 's1', changeSetId: created.changeSetId }).changeSet
+    expect(info).not.toHaveProperty('parentRunId')
+  })
+
+  it('reads legacy change sets without a baseline time', async () => {
+    storage.changeSets.create({
+      changeSetId: 'cs-legacy',
+      sessionId: 's1',
+      runId: 'r1',
+      baseCommit: 'a'.repeat(40),
+      gitDir,
+      workspacePath: project,
+    })
+    const info = service.get({ sessionId: 's1', changeSetId: 'cs-legacy' }).changeSet
+    expect(info).not.toHaveProperty('baseCreatedAt')
+    const summary = service
+      .list({ sessionId: 's1' })
+      .changeSets.find((item) => item.changeSetId === 'cs-legacy')
+    expect(summary).not.toHaveProperty('baseCreatedAt')
   })
 
   it('lists change sets with totals and reads them by session', async () => {
@@ -936,6 +955,142 @@ describe('three-way merge and continue merge (cross-session follow-up)', () => {
     expect(textProject(rel)).toBe('from-A\nother\n')
   })
 
+  it('refuses continue merge when main was removed after read and sends a new report', async () => {
+    const { wsB, csB, rel } = await conflictSetup()
+    await service.apply({ sessionId: 's2', changeSetId: csB.changeSetId })
+    const readMain = createMainWorkspaceFileReader({ storage, conflicts })
+    await readMain('s2', rel)
+    writeIn(wsB.path, rel, 'from-A\nfrom-B\n')
+    const sendSystem = vi.fn()
+    const withMessages = makeService({ conflicts, messages: { sendSystem } })
+    fs.rmSync(projectFile(rel), { force: true })
+
+    await expect(
+      withMessages.resolveConflict({
+        sessionId: 's2',
+        changeSetId: csB.changeSetId,
+        path: rel,
+        resolution: 'continue',
+      }),
+    ).rejects.toMatchObject({ code: ChangeSetErrorCode.MainChanged })
+    expect(projectHas(rel)).toBe(false)
+    expect(sendSystem).toHaveBeenCalledWith(
+      expect.objectContaining({
+        toSessionId: 's2',
+        content: expect.stringContaining('changed again after it was read'),
+      }),
+    )
+  })
+
+  it('refuses continue merge when the session workspace file is missing', async () => {
+    const { wsB, csB, rel } = await conflictSetup()
+    await service.apply({ sessionId: 's2', changeSetId: csB.changeSetId })
+    const readMain = createMainWorkspaceFileReader({ storage, conflicts })
+    await readMain('s2', rel)
+    fs.rmSync(path.join(wsB.path, ...rel.split('/')), { force: true })
+
+    await expect(
+      service.resolveConflict({
+        sessionId: 's2',
+        changeSetId: csB.changeSetId,
+        path: rel,
+        resolution: 'continue',
+      }),
+    ).rejects.toMatchObject({ code: ChangeSetErrorCode.NotResolved })
+    expect(textProject(rel)).toBe('from-A\nother\n')
+  })
+
+  it('rejects an unsupported resolution and continue on a non-conflict file', async () => {
+    await isolate()
+    writeWorkspace('src/a.ts', 'child\n')
+    const created = await createChangeSet()
+    await expect(
+      service.resolveConflict({
+        sessionId: 's1',
+        changeSetId: created.changeSetId,
+        path: 'src/a.ts',
+        resolution: 'bogus' as never,
+      }),
+    ).rejects.toMatchObject({ code: ChangeSetErrorCode.UnsupportedResolution })
+    await expect(
+      service.resolveConflict({
+        sessionId: 's1',
+        changeSetId: created.changeSetId,
+        path: 'src/a.ts',
+        resolution: 'continue',
+      }),
+    ).rejects.toMatchObject({ code: ChangeSetErrorCode.NotConflict })
+    expect(textProject('src/a.ts')).toBe('export const a = 1\n')
+  })
+
+  it('refuses continue merge when the main target became a directory', async () => {
+    const { wsB, csB, rel } = await conflictSetup()
+    await service.apply({ sessionId: 's2', changeSetId: csB.changeSetId })
+    const readMain = createMainWorkspaceFileReader({ storage, conflicts })
+    await readMain('s2', rel)
+    writeIn(wsB.path, rel, 'from-A\nfrom-B\n')
+    fs.rmSync(projectFile(rel))
+    fs.mkdirSync(projectFile(rel))
+
+    await expect(
+      service.resolveConflict({
+        sessionId: 's2',
+        changeSetId: csB.changeSetId,
+        path: rel,
+        resolution: 'continue',
+      }),
+    ).rejects.toMatchObject({ code: ChangeSetErrorCode.Failed })
+    expect(fs.statSync(projectFile(rel)).isDirectory()).toBe(true)
+  })
+
+  it('keeps refusing continue merge when the new conflict report cannot be delivered', async () => {
+    const { wsB, csB, rel } = await conflictSetup()
+    await service.apply({ sessionId: 's2', changeSetId: csB.changeSetId })
+    const readMain = createMainWorkspaceFileReader({ storage, conflicts })
+    await readMain('s2', rel)
+    writeIn(wsB.path, rel, 'from-A\nfrom-B\n')
+    writeProject(rel, 'from-C\nother\n')
+    const sendSystem = vi.fn(() => {
+      throw new Error('inbox full')
+    })
+    const onError = vi.fn()
+    const withMessages = makeService({
+      conflicts,
+      messages: { sendSystem },
+      onError,
+    })
+
+    await expect(
+      withMessages.resolveConflict({
+        sessionId: 's2',
+        changeSetId: csB.changeSetId,
+        path: rel,
+        resolution: 'continue',
+      }),
+    ).rejects.toMatchObject({ code: ChangeSetErrorCode.MainChanged })
+    expect(textProject(rel)).toBe('from-C\nother\n')
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: 'inbox full' }))
+  })
+
+  it('refuses continue merge when the session workspace is no longer reachable', async () => {
+    const { wsB, csB, rel } = await conflictSetup()
+    await service.apply({ sessionId: 's2', changeSetId: csB.changeSetId })
+    const readMain = createMainWorkspaceFileReader({ storage, conflicts })
+    await readMain('s2', rel)
+    fs.rmSync(wsB.path, { recursive: true, force: true })
+    fs.writeFileSync(wsB.path, 'not a workspace')
+
+    await expect(
+      service.resolveConflict({
+        sessionId: 's2',
+        changeSetId: csB.changeSetId,
+        path: rel,
+        resolution: 'continue',
+      }),
+    ).rejects.toMatchObject({ code: ChangeSetErrorCode.NotResolved })
+    expect(textProject(rel)).toBe('from-A\nother\n')
+  })
+
   it('treats identical contents on both sides as success without conflict', async () => {
     writeProject('src/same.ts', 'base\n')
     baseCommit = (await repo.checkpoint('same baseline')).commit
@@ -977,6 +1132,34 @@ describe('three-way merge and continue merge (cross-session follow-up)', () => {
     expect(appliedB.conflicts.sort()).toEqual(['assets/bin.dat', 'big.txt'])
     expect(readProject('assets/bin.dat').equals(Buffer.from([0, 9, 9, 9]))).toBe(true)
     expect(textProject('big.txt')).toBe(bigA)
+  })
+
+  it('continues a removed-file conflict after the session restores and edits the file', async () => {
+    const rel = 'src/removed.ts'
+    writeProject(rel, 'base\n')
+    baseCommit = (await repo.checkpoint('removed baseline')).commit
+    const wsA = await isolate('r1')
+    addSession('s2')
+    const wsB = await isolateFor('s2', 'r2')
+    writeIn(wsA.path, rel, 'from-A\n')
+    fs.rmSync(path.join(wsB.path, ...rel.split('/')), { force: true })
+    const csA = await createChangeSetFor('s1', 'r1')
+    const csB = await createChangeSetFor('s2', 'r2')
+    await service.apply({ sessionId: 's1', changeSetId: csA.changeSetId })
+    const appliedB = await service.apply({ sessionId: 's2', changeSetId: csB.changeSetId })
+    expect(appliedB.conflicts).toEqual([rel])
+    const readMain = createMainWorkspaceFileReader({ storage, conflicts })
+    await readMain('s2', rel)
+    writeIn(wsB.path, rel, 'from-A\nfrom-B\n')
+
+    const resolved = await service.resolveConflict({
+      sessionId: 's2',
+      changeSetId: csB.changeSetId,
+      path: rel,
+      resolution: 'continue',
+    })
+    expect(textProject(rel)).toBe('from-A\nfrom-B\n')
+    expect(resolved.changeSet.status).toBe('applied')
   })
 })
 
@@ -1461,5 +1644,10 @@ describe('failure paths', () => {
     expect(created.changeSetId).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
     )
+  })
+
+  it('falls back to the shared conflict state when none is injected', () => {
+    const { conflicts: _conflicts, ...rest } = serviceOptions()
+    expect(createChangeSetService(rest)).toBeDefined()
   })
 })

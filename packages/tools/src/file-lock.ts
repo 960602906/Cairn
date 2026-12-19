@@ -27,8 +27,9 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 function lockRoot(options: FileLockOptions): string {
   if (options.root !== undefined) return options.root
-  const uid = typeof process.getuid === 'function' ? process.getuid() : 'user'
-  return path.join(os.tmpdir(), `cairn-file-locks-${uid}`)
+  // 按用户主目录区分锁目录：不依赖平台特有的 uid API，也避免共享 /tmp 时跨用户撞锁。
+  const user = createHash('sha256').update(os.homedir()).digest('hex').slice(0, 16)
+  return path.join(os.tmpdir(), `cairn-file-locks-${user}`)
 }
 
 export async function withFileLock<T>(
