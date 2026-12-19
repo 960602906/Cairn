@@ -334,7 +334,11 @@ describe('ChangeSetReview', () => {
     wrap(<ChangeSetReview sessionId="s1" changeSetId="cs1" />)
     expect(screen.getByText('1 个冲突')).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: /src\/a\.ts/ }))
-    expect(screen.getByText('主工作区在基线之后改过这个文件')).toBeTruthy()
+    expect(
+      screen.getByText(
+        '主工作区在基线之后改过这个文件。已通知本会话助手读取最新内容并在其工作区重新编辑；改好后请在这里继续合并。',
+      ),
+    ).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: '采用子运行' }))
     expect(resolveChangeSetConflict).toHaveBeenCalledWith('s1', 'cs1', 'src/a.ts', 'take-child')
     cleanup()
