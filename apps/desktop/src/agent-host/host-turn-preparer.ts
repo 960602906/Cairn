@@ -20,8 +20,14 @@ import {
   type RpcEndpoint,
   type RunAgentRef,
   type RunSnapshotMemory,
+  type RunSnapshotRules,
   type SkillCatalogEntry,
 } from '@cairn/protocol'
+import {
+  createScopedRulesTracker,
+  wrapToolRegistryWithScopedRules,
+  type ScopedRulesTracker,
+} from './host-scoped-rules.js'
 import type { createTaskListProgress } from './task-list-progress.js'
 
 type HostEndpoint = RpcEndpoint<typeof HostForMain, typeof MainForHost>
@@ -39,6 +45,7 @@ export interface TurnPreparerContext {
   readonly getActiveGoal: () => ActiveGoal | undefined
   readonly turnQueries: readonly string[]
   readonly setTurnMemory: (memory: RunSnapshotMemory | undefined) => void
+  readonly scopedRulesTracker?: ScopedRulesTracker
   readonly taskLists: TaskLists
   readonly skillCatalog: SkillCatalogEntry[]
   readonly readOnlyRoots: string[]
@@ -72,9 +79,14 @@ export function createTurnPreparer(ctx: TurnPreparerContext) {
     now,
   } = ctx
 
+  const tracker = ctx.scopedRulesTracker ?? createScopedRulesTracker({ endpoint, onError })
+  let turnRules: RunSnapshotRules | undefined
+
   async function prepareTurn() {
     setTurnMemory(undefined)
+    turnRules = undefined
     let text: string | undefined
+    let scopedRules: string | undefined
     let context:
       { agentsMd: { sha256: string; bytes: number; truncated: boolean; lines: number } } | undefined
     if (getAgentDefinition()?.context.includeProjectInstructions !== false) {
@@ -86,6 +98,9 @@ export function createTurnPreparer(ctx: TurnPreparerContext) {
         // 测试里的主进程没有这个接口。其他错误只记日志，这一轮不带项目说明。
         if (!(error instanceof RpcError) || error.code !== 'rpc.method_not_found') onError(error)
       }
+      const resolved = await tracker.resolveForTurn(turnQueries[0])
+      scopedRules = resolved.text
+      turnRules = resolved.snapshot
     }
     // 记忆（M7-02，M10-03）：每轮重新取，确认或删除后下一轮就生效；本轮用户消息用于按需召回。
     let memory: string | undefined
@@ -155,6 +170,7 @@ export function createTurnPreparer(ctx: TurnPreparerContext) {
         environment: { ...promptBase.environment, date: localDate(now()) },
         ...(text ? { projectInstructions: text } : {}),
         ...(memory ? { memory } : {}),
+        ...(scopedRules ? { scopedRules } : {}),
         ...(inbox ? { inbox } : {}),
         ...(skills.length > 0 ? { skills } : {}),
         ...(mode === 'plan'
@@ -189,6 +205,14 @@ export function createTurnPreparer(ctx: TurnPreparerContext) {
 
   return {
     prepareTurn,
+    getTurnRules: () => turnRules,
+    scopedRulesTracker: tracker,
+    wrapRegistry: (registry: ToolRegistry) =>
+      wrapToolRegistryWithScopedRules(
+        registry,
+        tracker,
+        () => getAgentDefinition()?.context.includeProjectInstructions !== false,
+      ),
     sessionBrief: async () => {
       try {
         const result = await endpoint.request('host.sessionBrief', {})
@@ -222,6 +246,7 @@ export function createModelCallReporter(endpoint: HostEndpoint, onError: (error:
     call: ModelCallSnapshot,
     skills: readonly { name: string; description: string; pinned: boolean }[],
     memory?: RunSnapshotMemory,
+    rules?: RunSnapshotRules,
   ): void => {
     const snapshot = buildRunSnapshot({
       runId: call.runId,
@@ -234,6 +259,7 @@ export function createModelCallReporter(endpoint: HostEndpoint, onError: (error:
       tools: call.tools,
       skills,
       ...(memory === undefined ? {} : { memory }),
+      ...(rules === undefined ? {} : { rules }),
       history: call.messages,
       ...(call.compaction
         ? {

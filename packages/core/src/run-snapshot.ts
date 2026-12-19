@@ -8,6 +8,7 @@ import {
   type ModelRef,
   type RunSnapshotInput,
   type RunSnapshotMessage,
+  type RunSnapshotRules,
   type RunSnapshotSection,
   type RunSnapshotSkill,
   type RunSnapshotTool,
@@ -58,6 +59,7 @@ export interface BuildRunSnapshotInput {
         }[]
       | undefined
   }
+  readonly rules?: RunSnapshotRules
   readonly history: readonly CanonicalMessage[]
   readonly compaction?: SnapshotCompaction
 }
@@ -228,6 +230,16 @@ export function buildRunSnapshot(input: BuildRunSnapshotInput): RunSnapshotInput
             ...(input.memory.items === undefined
               ? {}
               : { items: input.memory.items.map((item) => ({ ...item })) }),
+          },
+        }),
+    ...(input.rules === undefined
+      ? {}
+      : {
+          rules: {
+            files: input.rules.files.map((file) => ({ ...file })),
+            dropped: input.rules.dropped,
+            totalBytes: input.rules.totalBytes,
+            truncated: input.rules.truncated,
           },
         }),
     tools,

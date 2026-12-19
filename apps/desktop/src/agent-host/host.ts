@@ -620,9 +620,31 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
         : {}),
     }
     const systemPrompt = buildSystemPrompt(promptBase)
+    const turnPreparer = createTurnPreparer({
+      endpoint,
+      onError,
+      agent: init.agent,
+      getAgentDefinition: () => agentDefinition,
+      getPlanTurn: () => planTurn,
+      getActivePlan: () => activePlan,
+      getActiveGoal: () => activeGoal,
+      turnQueries,
+      setTurnMemory: (memory) => {
+        turnMemory = memory
+      },
+      taskLists,
+      skillCatalog,
+      readOnlyRoots,
+      refreshMessageTargets: messageTools.refreshTargets,
+      promptBase,
+      visibleSpecs,
+      pinnedSkillBody,
+      localDate,
+      now,
+    })
     const toolPipeline = hasToolPipeline
       ? createToolPipeline({
-          registry,
+          registry: turnPreparer.wrapRegistry(registry),
           permissions: rootPermissions,
           approvals: createHostApprovalGate({
             endpoint,
@@ -648,28 +670,6 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
           createId: options.createId,
         })
       : undefined
-    const turnPreparer = createTurnPreparer({
-      endpoint,
-      onError,
-      agent: init.agent,
-      getAgentDefinition: () => agentDefinition,
-      getPlanTurn: () => planTurn,
-      getActivePlan: () => activePlan,
-      getActiveGoal: () => activeGoal,
-      turnQueries,
-      setTurnMemory: (memory) => {
-        turnMemory = memory
-      },
-      taskLists,
-      skillCatalog,
-      readOnlyRoots,
-      refreshMessageTargets: messageTools.refreshTargets,
-      promptBase,
-      visibleSpecs,
-      pinnedSkillBody,
-      localDate,
-      now,
-    })
 
     supervisor = createRunSupervisor({
       runtime,
@@ -684,12 +684,9 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       onModelCall: (call) =>
         reportModelCall(
           call,
-          skillCatalog.map((skill) => ({
-            name: skill.name,
-            description: skill.description,
-            pinned: skill.pinned,
-          })),
+          skillCatalog.map((s) => ({ name: s.name, description: s.description, pinned: s.pinned })),
           turnMemory,
+          turnPreparer.getTurnRules(),
         ),
       onModelCallError: onError,
       signal: shutdown.signal,
