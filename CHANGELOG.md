@@ -18,6 +18,9 @@
 
 ### Fixed
 
+- 修复窄窗口下右侧工作台以浮层打开时，切换会话后旧浮层仍保持打开并让主聊天区处于 inert 状态、无法发送消息的问题；切换会话时浮层自动收起（宽屏常驻工作台保持打开）。
+  Fixed an issue on narrow windows where an open workbench overlay stayed open after switching sessions and left the main chat inert, blocking message sending; switching sessions now closes the overlay while keeping the docked workbench open on wide windows.
+
 - 跨会话协作跟进：长消息预览被截断时 Agent 可用 `read_message` 读取全文，`send_message` 目标列表每轮刷新；自动处理改为发起成功后标记已读并框定不可信消息，失败不再丢消息；冲突报告先给可执行步骤并按合并目标指向 `read_main_file` 或 `read_file`，`read_main_file` 仅能读取本会话冲突路径；收到跨会话消息时发送不含正文的系统通知。
   Cross-session collaboration follow-up: agents can read full truncated messages with `read_message` and `send_message` targets refresh each turn; auto-handling marks a message read only after the unattended turn starts and frames it as untrusted so failures no longer lose messages; conflict reports put executable steps first and point to `read_main_file` or `read_file` based on the merge target, `read_main_file` is limited to the session's conflicted paths, and incoming messages show a system notification without message content.
 

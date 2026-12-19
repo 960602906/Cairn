@@ -228,7 +228,10 @@ export function usePanelTabs({
     setFileModes({})
     setTabs([])
     setPanelState('home')
-  }, [sessionId])
+    // 窄屏浮层打开时主聊天区是 inert；切会话后旧浮层没有意义，恢复成窄屏默认收起
+    // （宽屏 docked 仍由 `panelPreference ?? docked` 保持常驻）。
+    setPanelPreference(undefined)
+  }, [sessionId, setPanelPreference])
 
   // 跨断点时恢复默认：宽屏常驻，窄屏收起，避免缩窗后浮层突然盖住对话。
   // 必须排在「初始改动集入口」之前：后者会把工作台打开，不能被这里的重置盖掉。
