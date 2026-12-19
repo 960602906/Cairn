@@ -82,8 +82,14 @@ export function PlanActions({ plan }: { readonly plan: PlanView | undefined }) {
   const approvePlan = useSessionStore((s) => s.approvePlan)
   const replan = useSessionStore((s) => s.replan)
   const abandonPlan = useSessionStore((s) => s.abandonPlan)
-  const [replanning, setReplanning] = useState(false)
-  const [feedback, setFeedback] = useState('')
+  const [replanDraft, setReplanDraft] = useState<{
+    readonly planId: string
+    readonly feedback: string
+  }>()
+  // 草稿跟着计划走：旧计划被拒绝后组件可能短暂返回 null，不能把表单状态带到下一份计划。
+  const replanning =
+    plan !== undefined && plan.status === 'proposed' && replanDraft?.planId === plan.planId
+  const feedback = replanning && replanDraft !== undefined ? replanDraft.feedback : ''
   const busy = useSessionStore((s) => {
     const id = s.activeSessionId
     if (id === undefined) return false
@@ -119,7 +125,7 @@ export function PlanActions({ plan }: { readonly plan: PlanView | undefined }) {
               variant="secondary"
               size="sm"
               disabled={busy}
-              onClick={() => setReplanning(true)}
+              onClick={() => setReplanDraft({ planId: plan.planId, feedback: '' })}
             >
               {t('plan.replan')}
             </Button>
@@ -150,7 +156,9 @@ export function PlanActions({ plan }: { readonly plan: PlanView | undefined }) {
             maxLength={PLAN_FEEDBACK_MAX}
             disabled={busy}
             placeholder={t('plan.replanPlaceholder')}
-            onChange={(event) => setFeedback(event.target.value)}
+            onChange={(event) =>
+              setReplanDraft({ planId: plan.planId, feedback: event.target.value })
+            }
             className="w-full resize-none rounded-item bg-sunk px-3 py-2 text-ui text-fg outline-none placeholder:text-faint"
           />
           <div className="flex gap-2">
@@ -162,7 +170,7 @@ export function PlanActions({ plan }: { readonly plan: PlanView | undefined }) {
               size="sm"
               type="button"
               disabled={busy}
-              onClick={() => setReplanning(false)}
+              onClick={() => setReplanDraft(undefined)}
             >
               {t('plan.replanBack')}
             </Button>

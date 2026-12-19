@@ -416,7 +416,10 @@ export function ChatPanel({
                 )}
               >
                 <div className="pointer-events-auto flex max-h-[min(60vh,560px)] flex-col gap-2 overflow-y-auto">
-                  <PlanActions plan={pendingPlan} />
+                  <PlanActions
+                    key={`${sessionId ?? ''}:${pendingPlan?.planId ?? ''}`}
+                    plan={pendingPlan}
+                  />
                   <QuestionList />
                   <MemoryProposalList />
                 </div>

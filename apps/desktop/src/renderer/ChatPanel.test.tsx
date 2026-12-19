@@ -753,6 +753,105 @@ describe('ChatPanel', () => {
     expect(content?.style.paddingBottom).toBe('16px')
   })
 
+  it('shows the approval bar for a new plan after replanning from the action bar', async () => {
+    const planContent = {
+      goal: '整理设置页',
+      files: [],
+      steps: [{ id: 'a', title: '重排入口' }],
+      risks: '',
+      verification: '',
+      markdown: '',
+    }
+    const replannedContent = { ...planContent, goal: '整理设置页并补测试' }
+    const { open, emit, request } = setup({
+      history: HISTORY,
+      handlers: { 'plan.replan': () => ({}) },
+    })
+    await open()
+    const base = HISTORY.length
+    emit(ev(base + 1, 'plan.proposed', { planId: 'pl1', content: planContent }))
+    const bar = await screen.findByRole('region', { name: '待批准的计划' })
+    await userEvent.click(within(bar).getByRole('button', { name: '重新规划' }))
+    await userEvent.type(within(bar).getByRole('textbox', { name: '重新规划' }), '补上单测')
+    await userEvent.click(within(bar).getByRole('button', { name: '按说明重新规划' }))
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith('plan.replan', {
+        sessionId: 's1',
+        planId: 'pl1',
+        feedback: '补上单测',
+      }),
+    )
+
+    emit(ev(base + 2, 'plan.rejected', { planId: 'pl1', feedback: '补上单测' }))
+    emit(ev(base + 3, 'plan.proposed', { planId: 'pl2', content: replannedContent }))
+    const nextBar = await screen.findByRole('region', { name: '待批准的计划' })
+    expect(within(nextBar).getByText('整理设置页并补测试')).toBeTruthy()
+    expect(within(nextBar).getByRole('button', { name: '批准执行' })).toBeTruthy()
+    expect(within(nextBar).getByRole('button', { name: '重新规划' })).toBeTruthy()
+    expect(within(nextBar).getByRole('button', { name: '取消' })).toBeTruthy()
+    expect(within(nextBar).queryByRole('textbox', { name: '重新规划' })).toBeNull()
+    expect(within(nextBar).queryByDisplayValue('补上单测')).toBeNull()
+  })
+
+  it('does not carry replanning state into another session plan', async () => {
+    const planContent = {
+      goal: '甲计划',
+      files: [],
+      steps: [{ id: 'a', title: '甲步骤' }],
+      risks: '',
+      verification: '',
+      markdown: '',
+    }
+    const { open, emit, request, store } = setup({
+      history: HISTORY,
+      handlers: { 'plan.replan': () => ({}) },
+    })
+    await open()
+    const base = HISTORY.length
+    emit(ev(base + 1, 'plan.proposed', { planId: 'pl1', content: planContent }))
+    const bar = await screen.findByRole('region', { name: '待批准的计划' })
+    await userEvent.click(within(bar).getByRole('button', { name: '重新规划' }))
+    await userEvent.type(within(bar).getByRole('textbox', { name: '重新规划' }), '旧说明')
+    await userEvent.click(within(bar).getByRole('button', { name: '按说明重新规划' }))
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith('plan.replan', {
+        sessionId: 's1',
+        planId: 'pl1',
+        feedback: '旧说明',
+      }),
+    )
+    emit(ev(base + 2, 'plan.rejected', { planId: 'pl1', feedback: '旧说明' }))
+    await waitFor(() => expect(screen.queryByRole('region', { name: '待批准的计划' })).toBeNull())
+
+    const s2View = reduceSessionEvents(createSessionView('s2'), [
+      {
+        ...ev(1, 'plan.proposed', {
+          planId: 'pl2',
+          content: { ...planContent, goal: '乙计划' },
+        }),
+        sessionId: 's2',
+      },
+    ])
+    act(() =>
+      store.setState({
+        activeSessionId: 's2',
+        sessions: [
+          { ...summary('甲会话'), sessionId: 's1' },
+          { ...summary('乙会话'), sessionId: 's2' },
+        ],
+        views: { ...store.getState().views, s2: s2View },
+      }),
+    )
+
+    const nextBar = await screen.findByRole('region', { name: '待批准的计划' })
+    expect(within(nextBar).getByText('乙计划')).toBeTruthy()
+    expect(within(nextBar).getByRole('button', { name: '批准执行' })).toBeTruthy()
+    expect(within(nextBar).getByRole('button', { name: '重新规划' })).toBeTruthy()
+    expect(within(nextBar).getByRole('button', { name: '取消' })).toBeTruthy()
+    expect(within(nextBar).queryByRole('textbox', { name: '重新规划' })).toBeNull()
+    expect(within(nextBar).queryByDisplayValue('旧说明')).toBeNull()
+  })
+
   it('shows an ad-hoc task list in the chat column, not above the composer (ADR-0038)', async () => {
     const { open, emit } = setup({ history: RUNNING })
     await open()

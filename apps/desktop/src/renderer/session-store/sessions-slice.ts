@@ -86,6 +86,8 @@ export function createSessionsSlice(
   let subscribeGeneration = 0
   /** 已试过预取投影的会话，避免列表刷新时重复做重 IPC。 */
   const prefetchedViews = new Set<string>()
+  /** 列表刷新代次：后台推送可能让多次 `session.list` 并发，只应用最后一次发起的响应。 */
+  let sessionsRefreshGeneration = 0
 
   const shouldKeepSubscribed = (sessionId: string, nextActive: string | undefined) =>
     sessionId === nextActive || (watchRefs.get(sessionId) ?? 0) > 0
@@ -136,10 +138,12 @@ export function createSessionsSlice(
 
   const actions: Pick<SessionActions, SessionsActionKeys> = {
     async refreshSessions() {
+      const generation = ++sessionsRefreshGeneration
       const includeArchived = get().showArchivedSessions
       const result = await run(() => api.request('session.list', { includeArchived }))
-      if (!result) return
-      // 已订阅的会话以本地投影的状态为准（比列表请求更新）
+      if (!result || generation !== sessionsRefreshGeneration) return
+      // 已订阅的会话以本地投影的状态为准（比列表请求更新）。未订阅会话的投影可能已过期，
+      // 必须采用列表快照，否则切走的后台会话会一直停在旧状态。
       const state = get()
       // 按 sessionId 去重，避免列表短暂出现同一会话两行。
       const seen = new Set<string>()
@@ -149,7 +153,9 @@ export function createSessionsSlice(
           seen.add(s.sessionId)
           const view = state.views[s.sessionId]
           return [
-            view && s.sessionId === subscribed ? { ...s, status: displayStatus(state, view) } : s,
+            view && subscribedSessions.has(s.sessionId)
+              ? { ...s, status: displayStatus(state, view) }
+              : s,
           ]
         }),
       })
