@@ -166,6 +166,21 @@ export const sessionMiscRequests = {
     params: z.object({ sessionId: Id, content: z.string().max(16_000) }),
     result: z.object({}),
   },
+  /**
+   * 输入框提示建议：用会话当前模型预测用户下一条可能输入的话（参考 Claude Code 的提示建议）。
+   * 不写入对话记录；只按辅助补全记 `usage.reported`（`auxiliary: true`），不改上下文用量圆环。
+   * `turnId` 是界面观察到刚结束的轮次，主进程只在该轮仍是最新完成轮次时生成；不合格或失败返回 null。
+   * `requestId` 用于 `session.suggestPrompt.cancel` 取消尚未完成的请求。
+   */
+  'session.suggestPrompt': {
+    params: z.object({ sessionId: Id, requestId: Id, turnId: Id }),
+    result: z.object({ suggestion: z.string().min(1).max(200).nullable() }),
+  },
+  /** 取消尚未完成的提示建议请求（用户发送、开始新一轮、停止或切换会话时调用）。 */
+  'session.suggestPrompt.cancel': {
+    params: z.object({ requestId: Id }),
+    result: z.object({}),
+  },
   'session.abort': {
     params: z.object({ sessionId: Id }),
     result: z.object({}),

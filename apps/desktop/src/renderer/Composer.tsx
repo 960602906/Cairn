@@ -29,7 +29,6 @@ import {
   syncTextareaHeight,
   type AvailableComposerCommand,
 } from './composer-shared.js'
-import { mentionText } from './composer-tokens.js'
 import { sendGoalPrompt as runSendGoalPrompt } from './composer-actions.js'
 import { composerKeyDown, useComposerEffects, useComposerNotice } from './composer-hooks.js'
 import { ComposerForm, type ComposerFormProps } from './composer-form.js'
@@ -41,7 +40,8 @@ import { ComposerCommandList } from './ComposerCommandList.js'
 import { useMentionMenu } from './ComposerMentions.js'
 import { DEFAULT_PERMISSION_MODE, ModeMenu, PERMISSION_MODES } from './composer/ModeMenu.js'
 import { useComposerDraft } from './composer/useComposerDraft.js'
-import { partitionExternalFiles, type ExternalFile } from './file-drag.js'
+import { useComposerInsert } from './composer/useComposerInsert.js'
+import { usePromptSuggestion } from './composer/usePromptSuggestion.js'
 import { formatCompactTokens } from './format.js'
 import { onIdle } from './idle.js'
 import { COMPOSER_FOCUS_EVENT, COMPOSER_INSERT_EVENT } from './layout/shortcuts.js'
@@ -102,6 +102,7 @@ export function Composer({
   const setGoal = useSessionStore((s) => s.setGoal)
   const permissionMode =
     useSessionStore((s) => s.settings?.permissionMode) ?? DEFAULT_PERMISSION_MODE
+  const promptSuggestionsEnabled = useSessionStore((s) => s.settings?.promptSuggestions !== false)
   const agents = useSessionStore((s) => s.agents) ?? []
   const sessionSummaries = useSessionStore((s) => s.sessions ?? EMPTY_SESSIONS)
   const listSkills = useSessionStore((s) => s.listSkills)
@@ -248,6 +249,28 @@ export function Composer({
   const filteredCommands = commandPanelOpen ? panel.filtered : []
   const activeCommandIndex = panel.activeIndex
 
+  const suggestionBlocked =
+    text !== '' ||
+    attachments.length > 0 ||
+    planMode ||
+    goalMode ||
+    sending ||
+    active ||
+    mention.open ||
+    commandPanelOpen
+  const {
+    suggestion,
+    accept: acceptSuggestion,
+    dismiss: dismissSuggestion,
+  } = usePromptSuggestion({
+    sessionId,
+    view,
+    enabled: promptSuggestionsEnabled,
+    blocked: suggestionBlocked,
+    setText,
+    textarea,
+  })
+
   const showNotice = useComposerNotice(setCommandNotice)
 
   useLayoutEffect(() => {
@@ -289,57 +312,6 @@ export function Composer({
     return compacted
   }
 
-  const insertReference = (path: string, kind: 'file' | 'dir') => {
-    const element = textarea.current
-    const start = element?.selectionStart ?? text.length
-    const end = element?.selectionEnd ?? start
-    const inserted = mentionText(path, kind)
-    setText(text.slice(0, start) + inserted + text.slice(end))
-    requestAnimationFrame(() => {
-      const caret = start + inserted.length
-      element?.focus()
-      element?.setSelectionRange(caret, caret)
-    })
-  }
-
-  const insertMentions = (files: readonly { path: string; kind: 'file' | 'dir' }[]) => {
-    const element = textarea.current
-    const start = element?.selectionStart ?? text.length
-    const end = element?.selectionEnd ?? start
-    const inserted = files.map((file) => mentionText(file.path, file.kind)).join('')
-    setText(text.slice(0, start) + inserted + text.slice(end))
-    requestAnimationFrame(() => {
-      const caret = start + inserted.length
-      element?.focus()
-      element?.setSelectionRange(caret, caret)
-    })
-  }
-
-  /**
-   * 外部拖入 / 粘贴：工作空间内的文件插入 `@` 引用；工作空间外的文件自动转成附件。
-   * 只有既不能引用也不能当附件的情况（例如工作区外的目录）才提示。
-   */
-  const insertExternalFiles = (
-    files: readonly ExternalFile[],
-    fileObjects: readonly File[] = [],
-  ) => {
-    const rootDir = projectPath
-    if (rootDir === undefined || rootDir === '') {
-      showNotice('input.needWorkspace', 'muted')
-      return
-    }
-    const partition = partitionExternalFiles(
-      files,
-      fileObjects,
-      rootDir,
-      window.cairn?.windowControls?.platform,
-      window.cairn?.filePaths?.fromFile,
-    )
-    if (partition.references.length > 0) insertMentions(partition.references)
-    if (partition.attachments.length > 0) void addAttachments(partition.attachments)
-    if (partition.skipped > 0) showNotice('input.outsideWorkspace', 'muted')
-  }
-
   const addAttachments = async (files: readonly File[]) => {
     if (files.length === 0) return
     const room = MAX_PROMPT_ATTACHMENTS - draftState.current.attachments.length
@@ -361,6 +333,15 @@ export function Composer({
       )
     })
   }
+
+  const { insertReference, insertExternalFiles } = useComposerInsert({
+    text,
+    setText,
+    textarea,
+    projectPath,
+    showNotice,
+    addAttachments,
+  })
 
   const restoreComposerFocus = () => {
     const activeEl = document.activeElement
@@ -391,6 +372,7 @@ export function Composer({
 
   const send = async () => {
     if (!canSend) return
+    dismissSuggestion()
     const draft = text
     if (parsedCommand !== undefined) {
       await runCommand(parsedCommand.command, parsedCommand.args)
@@ -430,6 +412,7 @@ export function Composer({
 
   const runCommand = async (command: AvailableCommand, args = '') => {
     if (sending) return
+    dismissSuggestion()
     if (command.unavailable !== undefined) {
       showNotice(command.unavailable, 'muted', command.name)
       return
@@ -659,6 +642,7 @@ export function Composer({
   }
 
   const stop = async () => {
+    dismissSuggestion()
     setAborting(true)
     await abort()
     setAborting(false)
@@ -702,6 +686,8 @@ export function Composer({
     setDismissedDraft,
     runCommand,
     send,
+    suggestion,
+    acceptSuggestion,
     textarea,
     text,
     promptHistory,
@@ -726,6 +712,8 @@ export function Composer({
     setAttachments,
     text,
     setText,
+    suggestion,
+    dismissSuggestion,
     setCommandNotice,
     historyIndex,
     ensureSkills,

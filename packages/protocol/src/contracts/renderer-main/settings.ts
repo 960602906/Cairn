@@ -127,6 +127,11 @@ export const Settings = z.object({
    * 启动时读取，改动需要重启应用；CI 与无头环境始终关闭。
    */
   hardwareAcceleration: z.boolean().optional(),
+  /**
+   * 是否在空输入框里显示下一条提示建议；默认开启（省略），只有显式 `false` 才关闭。
+   * 关闭后不再生成也不再显示。
+   */
+  promptSuggestions: z.boolean().optional(),
 })
 export type Settings = z.infer<typeof Settings>
 
@@ -174,6 +179,8 @@ export const SettingsPatch = z.object({
   gitGravatars: z.boolean().optional(),
   /** false 关闭硬件加速（写入 false）；true 恢复默认（保存时省略）。 */
   hardwareAcceleration: z.boolean().optional(),
+  /** false 关闭提示建议（写入 false）；true 恢复默认（保存时省略）。 */
+  promptSuggestions: z.boolean().optional(),
 })
 export type SettingsPatch = z.infer<typeof SettingsPatch>
 
