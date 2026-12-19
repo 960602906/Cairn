@@ -14,7 +14,7 @@
  * 路径都经过 `createPathResolver` 校验，不能逃出主工作区；隔离目录里的符号链接（依赖目录）与
  * `.git` 不参与比较。
  */
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { createTwoFilesPatch, diffLines } from 'diff'
@@ -35,20 +35,33 @@ import {
 } from '@cairn/protocol'
 import type { ChangeSetFileRecord, ChangeSetRecord, Storage } from '@cairn/storage'
 import type { GitRunner } from '@cairn/checkpoint'
-import { createPathResolver, decodeFile } from '@cairn/tools'
-import { sha256, type BlobStore } from './blob-store.js'
+import { createPathResolver } from '@cairn/tools'
+import type { BlobStore } from './blob-store.js'
+import {
+  ABSENT_HASH,
+  baselineBlobSize,
+  CHANGE_SET_MAX_FILE_BYTES,
+  CHANGE_SET_MAX_PATCH_BYTES,
+  contentHash,
+  fold,
+  gitBlobOid,
+  mergeThreeWay,
+  readBaseline,
+  readBaselineBlob,
+  textOf,
+} from './change-set-merge.js'
+import {
+  defaultChangeSetConflictState,
+  type ChangeSetConflictState,
+} from './change-set-conflict-state.js'
 import { buildConflictReport, ConflictReportTargets } from './change-set-conflict-report.js'
+import { resolveConflictAction } from './change-set-resolve.js'
+import { writeContent, writeToWorkspace } from './change-set-write.js'
 import type { SessionEventService } from './event-service.js'
 import type { SessionMessageService } from './session-message-service.js'
 import type { WorkspaceService } from './workspace-service.js'
 
-/** 超过这个大小的文本文件不生成 diff，只记录元数据（仍可自动合并）。 */
-export const CHANGE_SET_MAX_PATCH_BYTES = 1024 * 1024
-/**
- * 超过这个大小的文件不读取内容，只记录元数据。这类文件没有 blob 引用，不能自动写入主工作区：
- * 用户在编辑器里手动处理后，用 `changeset.apply` 明确点名这些路径即可标记为接受。
- */
-export const CHANGE_SET_MAX_FILE_BYTES = 10 * 1024 * 1024
+export { CHANGE_SET_MAX_FILE_BYTES, CHANGE_SET_MAX_PATCH_BYTES } from './change-set-merge.js'
 
 export interface ChangeSetServiceOptions {
   readonly storage: Pick<Storage, 'sessions' | 'changeSets' | 'transaction'>
@@ -65,6 +78,8 @@ export interface ChangeSetServiceOptions {
   readonly isBusy?: (sessionId: string) => boolean
   /** 冲突报告（ADR-0067 §5）：合并产生冲突时写入拥有该改动集的会话收件箱。 */
   readonly messages?: Pick<SessionMessageService, 'sendSystem'>
+  /** 冲突发生时的主目录指纹与会话读取指纹；默认进程内共享。 */
+  readonly conflicts?: ChangeSetConflictState
   readonly now?: () => number
   readonly createId?: () => string
   readonly onError?: (error: unknown) => void
@@ -96,13 +111,6 @@ export interface ChangeSetService {
   }): Promise<{ changeSet: ChangeSetInfo }>
 }
 
-interface BaselineEntry {
-  /** Git 中的路径。 */
-  readonly path: string
-  /** 基线内容的 blob id。 */
-  readonly oid: string
-}
-
 interface WorkspaceFile {
   /** 相对隔离目录的路径，`/` 分隔。 */
   readonly path: string
@@ -128,19 +136,9 @@ const isNotFound = (error: unknown) =>
   (error as NodeJS.ErrnoException).code === 'ENOENT' ||
   (error as NodeJS.ErrnoException).code === 'ENOTDIR'
 
-/** Git blob 的对象 id：`sha1("blob <size>\0" + content)`。 */
-function gitBlobOid(content: Buffer): string {
-  const hash = createHash('sha1')
-  hash.update(`blob ${content.length}\0`)
-  hash.update(content)
-  return hash.digest('hex')
-}
-
-/** 路径比较用小写（Windows 与 macOS 默认大小写不敏感），避免大小写变化被算成删除 + 新增。 */
-const fold = (value: string) => value.toLowerCase()
-
 export function createChangeSetService(options: ChangeSetServiceOptions): ChangeSetService {
   const { storage, blobs, events } = options
+  const conflicts = options.conflicts ?? defaultChangeSetConflictState
   const now = options.now ?? Date.now
   const createId = options.createId ?? randomUUID
   const onError = (error: unknown) => options.onError?.(error)
@@ -207,39 +205,6 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
     }
   }
 
-  /** 基线提交里的全部文件：路径（小写）→ 路径与 blob id。 */
-  async function readBaseline(gitDir: string, commit: string): Promise<Map<string, BaselineEntry>> {
-    const result = await options.git.run(
-      ['--git-dir', gitDir, 'ls-tree', '-r', '-z', '--full-tree', commit],
-      { allowFail: true },
-    )
-    if (result.code !== 0) {
-      throw new RpcError(ChangeSetErrorCode.Failed, { reason: 'ls-tree', code: result.code })
-    }
-    const entries = new Map<string, BaselineEntry>()
-    for (const record of result.stdout.toString('utf8').split('\0')) {
-      if (record === '') continue
-      const tab = record.indexOf('\t')
-      if (tab < 0) continue
-      const [mode, type, oid] = record.slice(0, tab).split(' ')
-      // 只看普通文件：子模块（commit）与符号链接（mode 120000）都不参与比较。
-      if (type !== 'blob' || oid === undefined || mode === '120000') continue
-      const filePath = record.slice(tab + 1)
-      entries.set(fold(filePath), { path: filePath, oid })
-    }
-    return entries
-  }
-
-  /** 基线文件的大小（`cat-file -s`），用于判断是否超过读取上限。 */
-  async function baselineBlobSize(gitDir: string, oid: string): Promise<number | undefined> {
-    const result = await options.git.run(['--git-dir', gitDir, 'cat-file', '-s', oid], {
-      allowFail: true,
-    })
-    if (result.code !== 0) return undefined
-    const size = Number.parseInt(result.stdout.toString('utf8').trim(), 10)
-    return Number.isFinite(size) ? size : undefined
-  }
-
   /** 隔离目录里的文件；跳过 `.git`、符号链接 / 目录联接（依赖目录）与共享目录。 */
   async function scanWorkspace(
     root: string,
@@ -272,20 +237,6 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
     }
     await walk(root, '')
     return out
-  }
-
-  /** 基线文件的内容。 */
-  async function readBaselineBlob(gitDir: string, oid: string): Promise<Buffer | undefined> {
-    const result = await options.git.run(['--git-dir', gitDir, 'cat-file', 'blob', oid], {
-      allowFail: true,
-    })
-    return result.code === 0 ? result.stdout : undefined
-  }
-
-  /** 文本内容；二进制返回 undefined。 */
-  function textOf(content: Buffer): string | undefined {
-    const decoded = decodeFile(content)
-    return decoded.binary ? undefined : decoded.text
   }
 
   /**
@@ -360,7 +311,7 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
     workspacePath: string
     sharedDirs: readonly string[]
   }): Promise<ComputedFile[]> {
-    const baseline = await readBaseline(input.gitDir, input.baseCommit)
+    const baseline = await readBaseline(options.git, input.gitDir, input.baseCommit)
     const workspace = await scanWorkspace(input.workspacePath, input.sharedDirs)
     const consumed = new Set<string>()
     const changed: ComputedFile[] = []
@@ -382,9 +333,11 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
         continue
       }
       consumed.add(key)
-      const baseSize = await baselineBlobSize(input.gitDir, entry.oid)
+      const baseSize = await baselineBlobSize(options.git, input.gitDir, entry.oid)
       const baseTooLarge = baseSize !== undefined && baseSize > CHANGE_SET_MAX_FILE_BYTES
-      const base = baseTooLarge ? undefined : await readBaselineBlob(input.gitDir, entry.oid)
+      const base = baseTooLarge
+        ? undefined
+        : await readBaselineBlob(options.git, input.gitDir, entry.oid)
       const content = workspaceTooLarge ? undefined : await fs.readFile(file.absolute)
       const tooLarge = workspaceTooLarge || baseTooLarge
       if (entry.path !== file.path) {
@@ -415,9 +368,11 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
     }
     for (const [key, entry] of baseline) {
       if (consumed.has(key)) continue
-      const baseSize = await baselineBlobSize(input.gitDir, entry.oid)
+      const baseSize = await baselineBlobSize(options.git, input.gitDir, entry.oid)
       const baseTooLarge = baseSize !== undefined && baseSize > CHANGE_SET_MAX_FILE_BYTES
-      const base = baseTooLarge ? undefined : await readBaselineBlob(input.gitDir, entry.oid)
+      const base = baseTooLarge
+        ? undefined
+        : await readBaselineBlob(options.git, input.gitDir, entry.oid)
       if (base === undefined && !baseTooLarge) continue
       changed.push(
         await computeFile(
@@ -430,13 +385,6 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
       )
     }
     return changed.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
-  }
-
-  /** 冲突：主工作区在基线之后改过这个路径。新增文件只要已存在就冲突。 */
-  function conflictsWith(file: ChangeSetFileRecord, currentHash: string | undefined): boolean {
-    if (file.kind === ChangeSetFileKinds.ADDED) return currentHash !== undefined
-    if (file.kind === ChangeSetFileKinds.MODIFIED) return currentHash !== file.baseHash
-    return currentHash !== undefined && currentHash !== file.baseHash
   }
 
   /**
@@ -461,48 +409,6 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
     return record.status === ChangeSetStatuses.PENDING
       ? storage.changeSets.setStatus(changeSetId, status)
       : record
-  }
-
-  /** 把子运行版本写进主工作区（删除文件时直接删）。 */
-  async function writeToWorkspace(workspacePath: string, file: ChangeSetFileRecord): Promise<void> {
-    const resolution = await createPathResolver(workspacePath)(file.path)
-    if (!resolution.ok) throw new RpcError(resolution.code, { path: file.path })
-    const { absolute } = resolution.path
-    try {
-      if (file.kind === ChangeSetFileKinds.REMOVED) {
-        await removeExact(absolute)
-        return
-      }
-      if (file.contentHash === undefined) {
-        throw new RpcError(ChangeSetErrorCode.BlobMissing, { path: file.path })
-      }
-      const content = await blobs.get(file.contentHash)
-      if (!content) throw new RpcError(ChangeSetErrorCode.BlobMissing, { path: file.path })
-      await fs.mkdir(path.dirname(absolute), { recursive: true })
-      await fs.writeFile(absolute, content)
-    } catch (error) {
-      if (error instanceof RpcError) throw error
-      throw new RpcError(ChangeSetErrorCode.Failed, {
-        path: file.path,
-        cause: (error as NodeJS.ErrnoException).code ?? 'unknown',
-      })
-    }
-  }
-
-  /**
-   * 按目录里的实际大小写删除：大小写不敏感的文件系统上，旧路径 `a.ts` 可能已经被子运行改名为
-   * `A.ts`，这时不能把新文件一起删掉。
-   */
-  async function removeExact(absolute: string): Promise<void> {
-    let entries: string[]
-    try {
-      entries = await fs.readdir(path.dirname(absolute))
-    } catch (error) {
-      if (isNotFound(error)) return
-      throw error
-    }
-    if (!entries.includes(path.basename(absolute))) return
-    await fs.rm(absolute, { force: true })
   }
 
   type ChangeSetEventType =
@@ -647,51 +553,133 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
       const targetPath =
         record.runId === session.sessionId ? session.projectPath : session.workspacePath
       const resolve = createPathResolver(targetPath)
-      const conflicts: ChangeSetFileRecord[] = []
-      const writable: ChangeSetFileRecord[] = []
+      const conflictFiles: ChangeSetFileRecord[] = []
+      const conflictHashes = new Map<string, string>()
+      /** 需要实际写入的文件；content 为 undefined 时沿用子运行 blob / 删除。 */
+      const writes: { file: ChangeSetFileRecord; content?: Buffer }[] = []
+      /** 内容已相同，只需标记接受，不写文件。 */
+      const unchanged: ChangeSetFileRecord[] = []
       /** 用户已在编辑器里手动处理过的文件：只标记接受，不写工作区。 */
       const manual = targets.filter((file) => file.status === ChangeSetFileStatuses.MANUAL)
+      let baseline: Awaited<ReturnType<typeof readBaseline>> | undefined
+      const baselineOf = async () => {
+        if (baseline !== undefined) return baseline
+        try {
+          baseline = await readBaseline(options.git, record.gitDir, record.baseCommit)
+        } catch (error) {
+          onError(error)
+          baseline = new Map()
+        }
+        return baseline
+      }
       for (const file of targets.filter((item) => item.status === ChangeSetFileStatuses.PENDING)) {
         const resolution = await resolve(file.path)
         if (!resolution.ok) throw new RpcError(resolution.code, { path: file.path })
-        let currentHash: string | undefined
+        let current: Buffer | undefined
         try {
-          currentHash = sha256(await fs.readFile(resolution.path.absolute))
+          current = await fs.readFile(resolution.path.absolute)
         } catch (error) {
           if (!isNotFound(error)) throw error
         }
-        if (conflictsWith(file, currentHash)) conflicts.push(file)
-        else writable.push(file)
+        const currentHash = contentHash(current)
+        // 两方结果相同（删除对不存在）即视为合并成功，不写也不冲突。
+        if (
+          (file.kind === ChangeSetFileKinds.REMOVED && current === undefined) ||
+          (file.kind !== ChangeSetFileKinds.REMOVED &&
+            file.contentHash !== undefined &&
+            currentHash === file.contentHash)
+        ) {
+          unchanged.push(file)
+          continue
+        }
+        // 主目录相对基准未改（新增文件主目录不存在时两侧都是 absent）：直接写子运行版本。
+        if (currentHash === (file.baseHash ?? ABSENT_HASH)) {
+          writes.push({ file })
+          continue
+        }
+        // 新增文件双方新增且不同、删除文件遇主目录修改：不自动合并。
+        if (file.kind !== ChangeSetFileKinds.MODIFIED) {
+          conflictFiles.push(file)
+          conflictHashes.set(file.path, currentHash)
+          continue
+        }
+        // 修改文件：核对改动集记录的基准是否仍是基线内容，避免拿冲突后的指纹当三方基准。
+        const entry = (await baselineOf()).get(fold(file.path))
+        let base: Buffer | undefined
+        if (
+          entry &&
+          (await baselineBlobSize(options.git, record.gitDir, entry.oid)) !== undefined
+        ) {
+          base = await readBaselineBlob(options.git, record.gitDir, entry.oid)
+        }
+        const baseHashActual = contentHash(base)
+        if ((file.baseHash ?? ABSENT_HASH) !== baseHashActual) {
+          conflictFiles.push(file)
+          conflictHashes.set(file.path, currentHash)
+          continue
+        }
+        if (
+          !base ||
+          !current ||
+          file.binary ||
+          file.large ||
+          current.length > CHANGE_SET_MAX_PATCH_BYTES ||
+          file.contentHash === undefined
+        ) {
+          conflictFiles.push(file)
+          conflictHashes.set(file.path, currentHash)
+          continue
+        }
+        const child = await blobs.get(file.contentHash)
+        if (!child) {
+          conflictFiles.push(file)
+          conflictHashes.set(file.path, currentHash)
+          continue
+        }
+        const merged = await mergeThreeWay(options.git, base, current, child)
+        if (!merged) {
+          conflictFiles.push(file)
+          conflictHashes.set(file.path, currentHash)
+          continue
+        }
+        writes.push({ file, content: merged })
       }
       let checkpointCommit: string | undefined
-      if (writable.length > 0) {
+      if (writes.length > 0) {
         // 先建检查点：恢复它就能撤销这次合并。
         checkpointCommit = (await options.checkpoints.create(sessionId, targetPath)).checkpointId
         storage.changeSets.setCheckpointCommit(changeSetId, checkpointCommit)
       }
       const applied: string[] = []
-      for (const file of writable) {
-        await writeToWorkspace(targetPath, file)
+      for (const { file, content } of writes) {
+        if (content === undefined) await writeToWorkspace(targetPath, file, blobs)
+        else await writeContent(targetPath, file.path, content)
         storage.changeSets.setFileStatus(changeSetId, file.path, ChangeSetFileStatuses.ACCEPTED)
         applied.push(file.path)
       }
-      for (const file of manual) {
+      for (const file of [...unchanged, ...manual]) {
         storage.changeSets.setFileStatus(changeSetId, file.path, ChangeSetFileStatuses.ACCEPTED)
         applied.push(file.path)
       }
-      for (const file of conflicts) {
+      for (const file of conflictFiles) {
         storage.changeSets.setFileStatus(changeSetId, file.path, ChangeSetFileStatuses.CONFLICT)
+        conflicts.recordConflict(
+          changeSetId,
+          sessionId,
+          file.path,
+          conflictHashes.get(file.path) ?? ABSENT_HASH,
+        )
         publish(record, EventTypes.CHANGESET_CONFLICT, {
           changeSetId,
           path: file.path,
           resolution: ChangeSetConflictResolutions.PENDING,
         })
       }
-      if (conflicts.length > 0 && options.messages) {
+      if (conflictFiles.length > 0 && options.messages) {
         const report = buildConflictReport({
           changeSetId,
           childRunId: record.runId,
-          paths: conflicts.map((file) => file.path),
+          paths: conflictFiles.map((file) => file.path),
           target:
             targetPath === session.projectPath
               ? ConflictReportTargets.Main
@@ -720,7 +708,7 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
       return {
         changeSet: toInfo(storage.changeSets.get(changeSetId)!),
         applied,
-        conflicts: conflicts.map((file) => file.path),
+        conflicts: conflictFiles.map((file) => file.path),
       }
     },
 
@@ -759,42 +747,32 @@ export function createChangeSetService(options: ChangeSetServiceOptions): Change
       }
       const file = storage.changeSets.listFiles(changeSetId).find((item) => item.path === filePath)
       if (!file) throw new RpcError(ChangeSetErrorCode.NotFound, { changeSetId, path: filePath })
-      if (resolution === ChangeSetConflictResolutions.MANUAL) {
-        storage.changeSets.setFileStatus(changeSetId, filePath, ChangeSetFileStatuses.MANUAL)
-        publish(record, EventTypes.CHANGESET_CONFLICT, {
-          changeSetId,
-          path: filePath,
-          resolution: ChangeSetConflictResolutions.MANUAL,
-        })
-        finalize(changeSetId)
-        return { changeSet: toInfo(storage.changeSets.get(changeSetId)!) }
-      }
-      if (resolution === ChangeSetConflictResolutions.KEEP_MAIN) {
-        storage.changeSets.setFileStatus(changeSetId, filePath, ChangeSetFileStatuses.REJECTED)
-        publish(record, EventTypes.CHANGESET_CONFLICT, {
-          changeSetId,
-          path: filePath,
-          resolution: ChangeSetConflictResolutions.KEEP_MAIN,
-        })
-        finalize(changeSetId)
-        return { changeSet: toInfo(storage.changeSets.get(changeSetId)!) }
-      }
-      if (options.isBusy?.(sessionId)) throw new RpcError(ChangeSetErrorCode.Busy, { sessionId })
       const targetPath =
         record.runId === session.sessionId ? session.projectPath : session.workspacePath
-      if (record.checkpointCommit === undefined) {
-        const checkpoint = await options.checkpoints.create(sessionId, targetPath)
-        storage.changeSets.setCheckpointCommit(changeSetId, checkpoint.checkpointId)
-      }
-      await writeToWorkspace(targetPath, file)
-      storage.changeSets.setFileStatus(changeSetId, filePath, ChangeSetFileStatuses.ACCEPTED)
-      publish(record, EventTypes.CHANGESET_CONFLICT, {
+      return resolveConflictAction({
+        sessionId,
         changeSetId,
-        path: filePath,
-        resolution: ChangeSetConflictResolutions.TAKE_CHILD,
+        resolution,
+        record,
+        file,
+        changeSets: storage.changeSets,
+        targetPath,
+        reportTarget:
+          targetPath === session.projectPath
+            ? ConflictReportTargets.Main
+            : ConflictReportTargets.Workspace,
+        conflicts,
+        checkpoints: options.checkpoints,
+        ...(options.isBusy ? { isBusy: options.isBusy } : {}),
+        ...(options.messages ? { messages: options.messages } : {}),
+        ...(options.onError ? { onError: options.onError } : {}),
+        publish: (type, payload) => publish(record, type, payload),
+        finalize: () => {
+          finalize(changeSetId)
+        },
+        info: () => toInfo(storage.changeSets.get(changeSetId)!),
+        writeContent: (content) => writeContent(targetPath, filePath, content),
       })
-      finalize(changeSetId)
-      return { changeSet: toInfo(storage.changeSets.get(changeSetId)!) }
     },
   }
 }

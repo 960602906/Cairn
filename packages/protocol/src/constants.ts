@@ -192,7 +192,10 @@ export const ChangeSetFileStatuses = {
 export const ChangeSetConflictResolutions = {
   PENDING: 'pending',
   KEEP_MAIN: 'keep-main',
+  /** 旧客户端的请求仍会被明确拒绝，不再写入主工作区。 */
   TAKE_CHILD: 'take-child',
+  /** 在原改动集上继续合并：写入会话工作区里重新编辑后的版本。 */
+  CONTINUE: 'continue',
   MANUAL: 'manual',
 } as const
 
@@ -208,6 +211,16 @@ export const ChangeSetErrorCode = {
   Failed: 'changeset.failed',
   /** 会话正在运行或正在撤销 / 恢复，暂不能合并。 */
   Busy: 'run.busy',
+  /** 接口收到不再支持的冲突处理方式（例如 `take-child`）。 */
+  UnsupportedResolution: 'changeset.unsupported_resolution',
+  /** 目标文件当前不是冲突状态。 */
+  NotConflict: 'changeset.not_conflict',
+  /** 继续合并前，会话尚未通过 read_main_file 读取该冲突文件。 */
+  ConflictNotRead: 'changeset.conflict_not_read',
+  /** 会话读取之后主目录又被改过，继续合并被拒绝。 */
+  MainChanged: 'changeset.main_changed',
+  /** 会话工作区内容尚未重新编辑或不存在。 */
+  NotResolved: 'changeset.not_resolved',
 } as const
 
 /** 改动集文件变化类型常量（对应 `ChangeSetFileKind`）。 */

@@ -103,6 +103,10 @@ test('在隔离工作区写入后按文件接受，并撤销合并检查点', as
         ],
         '写入 notes.txt': [
           {
+            name: 'read_file',
+            arguments: { path: 'notes.txt' },
+          },
+          {
             name: 'write_file',
             arguments: { path: 'notes.txt', content: 'child\n' },
           },

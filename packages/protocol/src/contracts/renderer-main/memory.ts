@@ -206,8 +206,9 @@ export const memoryRequests = {
     result: z.object({ changeSet: ChangeSetInfo }),
   },
   /**
-   * 处理一个冲突文件（M4-09）：保留主工作区（`keep-main`）、采用子运行版本（`take-child`），
-   * 或交给用户手动处理（`manual`，不写文件）。
+   * 处理一个冲突文件（M4-09 扩展）：保留主工作区（`keep-main`）、在原改动集上继续合并
+   * （`continue`，写入会话工作区里重新编辑后的版本），或交给用户手动处理（`manual`）。
+   * 旧请求 `take-child` 仍可解析，但会被明确拒绝且不写主工作区。
    */
   'changeset.resolveConflict': {
     params: z.object({

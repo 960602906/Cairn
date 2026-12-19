@@ -3,11 +3,7 @@
  *
  * 报告会进入模型上下文：路径条数与正文都有上限，超出部分折叠成数量说明；不携带文件内容。
  */
-import {
-  ChangeSetConflictResolutions,
-  SESSION_MESSAGE_CONTENT_MAX,
-  SESSION_MESSAGE_TITLE_MAX,
-} from '@cairn/protocol'
+import { SESSION_MESSAGE_CONTENT_MAX, SESSION_MESSAGE_TITLE_MAX } from '@cairn/protocol'
 import { READ_FILE_TOOL, READ_MAIN_FILE_TOOL } from '@cairn/tools'
 
 /** 正文里最多逐条列出的冲突路径数。 */
@@ -25,27 +21,37 @@ export const ConflictReportTargets = {
 export type ConflictReportTarget =
   (typeof ConflictReportTargets)[keyof typeof ConflictReportTargets]
 
+/** 报告原因：首次合并冲突，或继续合并时主目录又被改过。 */
+export const ConflictReportReasons = {
+  Initial: 'initial',
+  ChangedAgain: 'changed_again',
+} as const
+export type ConflictReportReason =
+  (typeof ConflictReportReasons)[keyof typeof ConflictReportReasons]
+
 export interface ConflictReportInput {
   readonly changeSetId: string
   readonly childRunId: string
   readonly paths: readonly string[]
   /** 改动集合并的目标根目录；决定用哪个工具读取最新版本。 */
   readonly target: ConflictReportTarget
+  /** 默认 `initial`；继续合并被主目录新改动拒绝时为 `changed_again`。 */
+  readonly reason?: ConflictReportReason
 }
 
 const instructions = (target: ConflictReportTarget) =>
   target === ConflictReportTargets.Main
     ? [
         'What to do:',
-        `1. Read the current main-workspace version of each conflicted file with ${READ_MAIN_FILE_TOOL} (paths are relative to the project root).`,
-        '2. Re-apply your intended change in your own workspace/worktree on top of the main version; keep the user’s edits unless they are clearly wrong.',
-        '3. Do not try to overwrite the conflicted files directly. Tell the user the files are ready; creating a new change set and applying it remains a user action in the change-set UI.',
+        `1. Read the current main-workspace version of each conflicted file with ${READ_MAIN_FILE_TOOL} (paths are relative to the project root). This records the version you saw as the base for the merge.`,
+        '2. Re-apply your intended change in your own workspace/worktree on top of that version; keep the user’s edits unless they are clearly wrong.',
+        '3. Tell the user the files are ready and to choose “continue merge” (apply the resolved version) on this same change set in the change-set review UI — do not create a new change set. If the main workspace changes again before then, the continue merge is refused and you will get another conflict report.',
       ]
     : [
         'What to do:',
-        `1. Read the current version of each conflicted file with ${READ_FILE_TOOL} (paths are relative to your session workspace, which is the merge target here).`,
+        `1. Read the current version of each conflicted file with ${READ_FILE_TOOL} (paths are relative to your session workspace, which is the merge target here). This records the version you saw as the base for the merge.`,
         '2. Re-apply your intended change in your own workspace on top of that version; keep the user’s edits unless they are clearly wrong.',
-        '3. Do not try to overwrite the conflicted files directly. Tell the user the files are ready; creating a new change set and applying it remains a user action in the change-set UI.',
+        '3. Tell the user the files are ready and to choose “continue merge” (apply the resolved version) on this same change set in the change-set review UI — do not create a new change set. If the merge target changes again before then, the continue merge is refused and you will get another conflict report.',
       ]
 
 export function buildConflictReport(input: ConflictReportInput): {
@@ -66,8 +72,14 @@ export function buildConflictReport(input: ConflictReportInput): {
   const title = `Merge conflict in ${paths.length} file${paths.length === 1 ? '' : 's'}: ${titlePaths}${
     moreInTitle ? ` (+${paths.length - CONFLICT_REPORT_TITLE_PATHS} more)` : ''
   }`
+  const targetName =
+    input.target === ConflictReportTargets.Main ? 'the main workspace' : 'your session workspace'
+  const header =
+    input.reason === ConflictReportReasons.ChangedAgain
+      ? `Continuing change set ${input.changeSetId} (run ${input.childRunId}) was refused because ${targetName} changed again after it was read; the resolved version was NOT written and these files stay in conflict:`
+      : `Merging change set ${input.changeSetId} (run ${input.childRunId}) hit conflicts in ${targetName}: these files were NOT overwritten because the merge target changed relative to the change set baseline or the changes overlap.`
   const content = [
-    `Merging change set ${input.changeSetId} (run ${input.childRunId}) hit conflicts in ${input.target === ConflictReportTargets.Main ? 'the main workspace' : 'your session workspace'}: the merge target changed these files after the change set was based, so they were NOT overwritten.`,
+    header,
     '',
     ...instructions(input.target),
     '',
@@ -75,7 +87,7 @@ export function buildConflictReport(input: ConflictReportInput): {
     ...shown.map((path) => `- ${path}`),
     ...(hidden > 0 ? [`- … and ${hidden} more`] : []),
     '',
-    `The user can still choose ${ChangeSetConflictResolutions.KEEP_MAIN}, ${ChangeSetConflictResolutions.TAKE_CHILD} (requires approval), or ${ChangeSetConflictResolutions.MANUAL} resolution in the change-set review UI.`,
+    'The user can also choose keep-main or manual resolution in the change-set review UI.',
   ].join('\n')
   return {
     title: title.slice(0, SESSION_MESSAGE_TITLE_MAX),

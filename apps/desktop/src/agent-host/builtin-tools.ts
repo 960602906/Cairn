@@ -21,6 +21,7 @@ import {
 } from '@cairn/shell'
 import {
   bundledRipgrepPath,
+  createSessionFileState,
   registerExecuteTools,
   registerReadTools,
   registerWriteTools,
@@ -62,6 +63,8 @@ export function createBuiltinTools(
 ) => Promise<{ shell: string }> {
   let shell: Promise<ShellInfo> | undefined
   let runner: Promise<SandboxRunner> | undefined
+  /** 每个宿主进程（= 一个会话实例）共享的完整读取 / 写入指纹；根运行与子运行共用。 */
+  const fileState = createSessionFileState()
   return async (registry, _workspacePath, preference = 'auto', sandbox, artifactsDir) => {
     /**
      * 沙箱起不来的状态按注册（= 按运行）记录（P2-6）：子运行的沙箱失败只降级它自己的
@@ -75,8 +78,11 @@ export function createBuiltinTools(
       throw error
     })
     const selected = await shell
-    registerReadTools(registry, { ripgrepPath: bundledRipgrepPath(options.binDir) })
-    registerWriteTools(registry)
+    registerReadTools(registry, {
+      ripgrepPath: bundledRipgrepPath(options.binDir),
+      fileState,
+    })
+    registerWriteTools(registry, { fileState })
     let executeSandbox:
       { readonly policy: SandboxPolicy; readonly runner: SandboxRunner } | undefined
     const execution = sandbox ? sandboxExecution(sandbox.policy, sandbox.capability) : undefined

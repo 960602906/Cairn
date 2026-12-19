@@ -180,9 +180,11 @@ test('跨会话消息：worktree 合并冲突写回收件箱，Agent 用 read_ma
     writeFileSync(notes, 'base\n')
     writeFileSync(path.join(project, 'other.txt'), 'other-main\n')
     scripts['A 写文件'] = [
+      { name: 'read_file', arguments: { path: 'notes.txt' } },
       { name: 'write_file', arguments: { path: 'notes.txt', content: 'main-A-version\n' } },
     ]
     scripts['B 写文件'] = [
+      { name: 'read_file', arguments: { path: 'notes.txt' } },
       { name: 'write_file', arguments: { path: 'notes.txt', content: 'child-B-version\n' } },
     ]
 

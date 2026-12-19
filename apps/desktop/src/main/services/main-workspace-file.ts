@@ -10,6 +10,11 @@ import path from 'node:path'
 import { ChangeSetFileStatuses, MainFileErrorCode, RpcError } from '@cairn/protocol'
 import { StorageErrorCode, type Storage } from '@cairn/storage'
 import { createPathResolver, decodeFile } from '@cairn/tools'
+import { sha256 } from './blob-store.js'
+import {
+  defaultChangeSetConflictState,
+  type ChangeSetConflictState,
+} from './change-set-conflict-state.js'
 
 export const MAIN_FILE_MAX_BYTES = 512 * 1024
 
@@ -31,9 +36,11 @@ const isNotFound = (error: unknown) => {
 
 export function createMainWorkspaceFileReader(options: {
   readonly storage: Pick<Storage, 'sessions' | 'changeSets'>
+  readonly conflicts?: ChangeSetConflictState
   readonly maxBytes?: number
 }): MainWorkspaceFileReader {
   const maxBytes = options.maxBytes ?? MAIN_FILE_MAX_BYTES
+  const conflicts = options.conflicts ?? defaultChangeSetConflictState
   const normalize = (value: string) =>
     path.posix.normalize(value.replace(/\\/g, '/')).replace(/^\.\//, '').toLowerCase()
 
@@ -98,6 +105,8 @@ export function createMainWorkspaceFileReader(options: {
     }
     const decoded = decodeFile(buffer)
     if (decoded.binary) throw new RpcError(MainFileErrorCode.Binary, { path: filePath })
+    // 只记录完整读取到的内容指纹，作为原改动集上“继续合并”的比较基准。
+    if (!truncated) conflicts.recordRead(sessionId, resolution.path.relative, sha256(buffer))
     return { content: decoded.text, size: stat.size, truncated }
   }
 }

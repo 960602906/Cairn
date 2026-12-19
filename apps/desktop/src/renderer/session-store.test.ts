@@ -2214,11 +2214,11 @@ describe('change sets (M4-10)', () => {
     expect(calls).toContainEqual(['changeset.reject', { sessionId: 's1', changeSetId: 'cs1' }])
 
     await expect(
-      store.getState().resolveChangeSetConflict('s1', 'cs1', 'src/a.ts', 'take-child'),
+      store.getState().resolveChangeSetConflict('s1', 'cs1', 'src/a.ts', 'continue'),
     ).resolves.toMatchObject({ changeSetId: 'cs1' })
     expect(calls).toContainEqual([
       'changeset.resolveConflict',
-      { sessionId: 's1', changeSetId: 'cs1', path: 'src/a.ts', resolution: 'take-child' },
+      { sessionId: 's1', changeSetId: 'cs1', path: 'src/a.ts', resolution: 'continue' },
     ])
     expect(store.getState().changeSetDetails['cs1']?.files[0]?.status).toBe('accepted')
   })
