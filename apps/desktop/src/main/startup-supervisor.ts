@@ -3,13 +3,14 @@
  */
 /* eslint-disable @typescript-eslint/no-explicit-any -- 启动接线的依赖种类多，类型在 startup.ts 处已确定 */
 import { join } from 'node:path'
-import { app, MessageChannelMain, utilityProcess } from 'electron'
+import { app, MessageChannelMain, net, utilityProcess } from 'electron'
 import { applyPreset, INBOX_CONTEXT_MAX_MESSAGES } from '@cairn/core'
 import {
   RpcError,
   ScheduleErrorCode,
   SessionMessageErrorCode,
   SessionMessageStatuses,
+  WEB_SEARCH_CREDENTIAL_REFS,
   type PermissionMode,
   type ScheduledTaskCreate,
   type ScheduledTaskUpdate,
@@ -24,6 +25,7 @@ import { latestBrief } from './services/brief.js'
 import { checkpointLocation } from './services/checkpoint-location.js'
 import { loadSessionMemory } from './services/session-memory.js'
 import { createMainWorkspaceFileReader } from './services/main-workspace-file.js'
+import { WebServiceError, createWebService } from './services/web-service.js'
 import { applySessionThinkingLevel } from './session-model-config.js'
 import { HOST_LOGS_DIR_ENV, hostEnvironment } from '../shared/host-trace.js'
 
@@ -76,6 +78,36 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
   )
 
   const lsp = createLspService({ safeMode: () => Boolean(safeMode) })
+  const webService = createWebService({
+    fetcher: (input, init) =>
+      net.fetch(input, {
+        ...(init.method === undefined ? {} : { method: init.method }),
+        ...(init.headers === undefined ? {} : { headers: init.headers }),
+        ...(init.body === undefined ? {} : { body: init.body }),
+        redirect: init.redirect,
+        signal: init.signal,
+      }),
+    secrets: () => credentials.knownSecrets(),
+    searchConfig: async () => {
+      for (const provider of ['brave', 'tavily'] as const) {
+        const ref = WEB_SEARCH_CREDENTIAL_REFS[provider]
+        if (!credentials.has(ref)) continue
+        const resolved = await credentials.resolve(ref).catch(() => undefined)
+        if (resolved !== undefined) return { provider, apiKey: resolved.apiKey }
+      }
+      return undefined
+    },
+  })
+  const toWebRpcError = (error: unknown): RpcError => {
+    if (!(error instanceof WebServiceError)) {
+      const message = error instanceof Error ? error.message : String(error)
+      return new RpcError('web.fetch_failed', { detail: message.slice(0, 500) })
+    }
+    return new RpcError(error.code, {
+      detail: error.message.slice(0, 500),
+      ...(error.status === undefined ? {} : { status: error.status }),
+    })
+  }
   const supervisor = createHostSupervisor({
     spawn: spawner.spawn,
     events,
@@ -230,6 +262,20 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
     },
     // 冲突重做（ADR-0067 §6）：只读读取主工作区文件，路径经 createPathResolver(projectPath) 校验。
     readMainFile: createMainWorkspaceFileReader({ storage }),
+    webFetch: async (url, maxOutputTokens) => {
+      try {
+        return await webService.fetchPage(url, maxOutputTokens)
+      } catch (error) {
+        throw toWebRpcError(error)
+      }
+    },
+    webSearch: async (query, maxResults) => {
+      try {
+        return await webService.search(query, maxResults)
+      } catch (error) {
+        throw toWebRpcError(error)
+      }
+    },
     summarize: (sessionId, transcript) => compaction.summarize(sessionId, transcript),
     sessionBrief: (sessionId) =>
       latestBrief(events.readTypes(sessionId, [EventTypes.SESSION_BRIEF_UPDATED]))?.content,

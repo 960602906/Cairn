@@ -79,6 +79,8 @@ const ACTIONS: ReadonlySet<string> = new Set([
   'run_command',
   'load_skill',
   'start_command',
+  'web_fetch',
+  'web_search',
   'ask_user',
   REMEMBER_TOOL,
   DELEGATE_TOOL_NAME,

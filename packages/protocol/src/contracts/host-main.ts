@@ -56,6 +56,7 @@ import {
   ScheduledTaskCreate,
   ScheduledTaskUpdate,
 } from '../schedule.js'
+import { WebFetchResult, WebSearchResponse } from '../web.js'
 
 /**
  * 宿主构造模型所需的配置（M1-04b）：由主进程按提供方配置给出，不含 Key。
@@ -496,6 +497,28 @@ export const MainForHost = defineSide({
         size: z.number().int().nonnegative(),
         truncated: z.boolean(),
       }),
+    },
+    /**
+     * 抓取公开网页（M13-01，`web_fetch` 工具）。主进程负责 SSRF 防护、重定向复查、体积 / 超时限制、
+     * HTML→Markdown 转换与不可信数据边界；`maxOutputTokens` 是工具输出预算。
+     */
+    'host.web.fetch': {
+      params: z.object({
+        url: z.string().min(1).max(4096),
+        maxOutputTokens: z.number().int().positive().optional(),
+      }),
+      result: WebFetchResult,
+    },
+    /**
+     * 联网搜索（M13-01，`web_search` 工具）。搜索 Key 只在主进程解析；没有配置时以
+     * `web.search_not_configured` 拒绝，宿主把原因交给模型。
+     */
+    'host.web.search': {
+      params: z.object({
+        query: z.string().min(1).max(1000),
+        maxResults: z.number().int().positive().max(10).optional(),
+      }),
+      result: WebSearchResponse,
     },
     /**
      * 把更早的对话总结成一段（M3-03）。会话由连接确定。没有可用模型或总结失败时没有 `text`，

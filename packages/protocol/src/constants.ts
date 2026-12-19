@@ -264,6 +264,18 @@ export const MainFileErrorCode = {
   Unreadable: 'main_file.unreadable',
 } as const
 
+/** 网页工具错误码（M13-01，`host.web.fetch` / `host.web.search`）。 */
+export const WebErrorCode = {
+  InvalidUrl: 'web.invalid_url',
+  BlockedUrl: 'web.blocked_url',
+  FetchFailed: 'web.fetch_failed',
+  Timeout: 'web.timeout',
+  TooLarge: 'web.too_large',
+  UnsupportedContent: 'web.unsupported_content',
+  SearchNotConfigured: 'web.search_not_configured',
+  SearchFailed: 'web.search_failed',
+} as const
+
 /** 计划步骤与任务清单条目的共享状态常量（对应 `PlanStepStatus` / `TaskItemUpdateStatus`）。 */
 export const StepStatuses = {
   PENDING: 'pending',
