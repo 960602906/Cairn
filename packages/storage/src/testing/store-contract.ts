@@ -149,7 +149,20 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
           createdAt: 100,
           readAgentsMd: true,
           enableProjectSkills: true,
+          readScopedRules: true,
+          claudeCompatMode: 'fallback',
         })
+        const updatedRules = storage.projects.update('p1', {
+          readScopedRules: false,
+          claudeCompatMode: 'merge',
+        })
+        expect(updatedRules.readScopedRules).toBe(false)
+        expect(updatedRules.claudeCompatMode).toBe('merge')
+        const revertedRules = storage.projects.update('p1', {
+          readScopedRules: true,
+          claudeCompatMode: 'fallback',
+        })
+        expect(revertedRules).toEqual(created)
         expect(storage.projects.get('p1')).toEqual(created)
         expect(storage.projects.getByPath('/work/demo')).toEqual(created)
         expect(storage.projects.get('missing')).toBeUndefined()

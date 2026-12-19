@@ -79,6 +79,10 @@ export interface ProjectRecord {
   readonly readAgentsMd: boolean
   /** 是否启用项目内 Skills（M3-02 只保存，M3-07 起生效）。新建的项目默认关闭。 */
   readonly enableProjectSkills: boolean
+  /** 是否按路径/子目录加载 `.cairn/rules`、`.claude/rules` 与子目录 `AGENTS.md`（M14 R-02）。默认开启。 */
+  readonly readScopedRules: boolean
+  /** `CLAUDE.md` 兼容模式（M14 R-02）。默认 `'fallback'`。 */
+  readonly claudeCompatMode: 'off' | 'fallback' | 'merge'
   /** 置顶时间；未置顶时不出现。 */
   readonly pinnedAt?: number
   /** 归档时间；未归档时不出现。 */
@@ -91,6 +95,8 @@ export interface UpdateProjectInput {
   readonly name?: string
   readonly readAgentsMd?: boolean
   readonly enableProjectSkills?: boolean
+  readonly readScopedRules?: boolean
+  readonly claudeCompatMode?: 'off' | 'fallback' | 'merge'
   readonly pinned?: boolean
   readonly archived?: boolean
 }

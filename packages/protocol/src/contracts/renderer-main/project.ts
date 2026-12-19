@@ -9,10 +9,47 @@ import {
 } from '../../git-log.js'
 import { PROJECT_NAME_MAX_LENGTH } from '../../limits.js'
 
+/** `CLAUDE.md` 兼容策略（M14 R-02）：关闭、无 `AGENTS.md` 时回退、或合并读取。 */
+export const ClaudeCompatMode = z.enum(['off', 'fallback', 'merge'])
+export type ClaudeCompatMode = z.infer<typeof ClaudeCompatMode>
+
+/** 规则来源类型（M14 R-02）。 */
+export const ScopedRuleKindSchema = z.enum(['always', 'path', 'directory'])
+export type ScopedRuleKindSchema = z.infer<typeof ScopedRuleKindSchema>
+
+export const ScopedRuleOriginSchema = z.enum(['cairn', 'claude', 'agents-md', 'agents-override'])
+export type ScopedRuleOriginSchema = z.infer<typeof ScopedRuleOriginSchema>
+
+/** 项目规则检查项（只读预览，M14 R-02）。 */
+export const ProjectRuleInspectItem = z.object({
+  relPath: z.string().min(1),
+  kind: ScopedRuleKindSchema,
+  origin: ScopedRuleOriginSchema,
+  bytes: z.number().int().nonnegative(),
+  truncated: z.boolean(),
+  paths: z.array(z.string()).optional(),
+  description: z.string().optional(),
+  warning: z.string().optional(),
+})
+export type ProjectRuleInspectItem = z.infer<typeof ProjectRuleInspectItem>
+
+export const ProjectRulesInspectResult = z.object({
+  rootFiles: z.array(
+    z.object({
+      relPath: z.string().min(1),
+      bytes: z.number().int().nonnegative(),
+      lines: z.number().int().nonnegative(),
+      truncated: z.boolean(),
+    }),
+  ),
+  scopedFiles: z.array(ProjectRuleInspectItem),
+})
+export type ProjectRulesInspectResult = z.infer<typeof ProjectRulesInspectResult>
+
 /**
- * 已打开过的项目（M1-16a，M3-02 补上会话数、最近使用和两个开关）。
+ * 已打开过的项目（M1-16a，M3-02 补上会话数、最近使用和两个开关，M14 R-02 补上按需规则与 CLAUDE.md 兼容）。
  * 后加的字段都是可选的：省略 `readAgentsMd` 表示读取，省略 `enableProjectSkills` 表示开启（项目内技能默认读取），
- * 省略 `sessionCount` 表示 0。
+ * 省略 `readScopedRules` 表示开启，省略 `claudeCompatMode` 表示 `fallback`，省略 `sessionCount` 表示 0。
  */
 export const ProjectSummary = z.object({
   projectId: Id,
@@ -28,6 +65,10 @@ export const ProjectSummary = z.object({
   readAgentsMd: z.boolean().optional(),
   /** 是否启用项目内 Skills（M3-07 起生效）。省略表示关闭。 */
   enableProjectSkills: z.boolean().optional(),
+  /** 是否按路径/子目录加载 `.cairn/rules`、`.claude/rules` 与子目录 `AGENTS.md`（M14 R-02）。省略表示开启。 */
+  readScopedRules: z.boolean().optional(),
+  /** `CLAUDE.md` 兼容模式（M14 R-02）。省略表示 `fallback`。 */
+  claudeCompatMode: ClaudeCompatMode.optional(),
   /** 是否置顶（目录功能同步）。省略表示未置顶。 */
   isPinned: z.boolean().optional(),
   /** 置顶时间；未置顶时不出现。 */
@@ -130,6 +171,8 @@ export const projectRequests = {
         name: z.string().max(PROJECT_NAME_MAX_LENGTH).optional(),
         readAgentsMd: z.boolean().optional(),
         enableProjectSkills: z.boolean().optional(),
+        readScopedRules: z.boolean().optional(),
+        claudeCompatMode: ClaudeCompatMode.optional(),
         pinned: z.boolean().optional(),
         archived: z.boolean().optional(),
       })
@@ -138,10 +181,20 @@ export const projectRequests = {
           patch.name !== undefined ||
           patch.readAgentsMd !== undefined ||
           patch.enableProjectSkills !== undefined ||
+          patch.readScopedRules !== undefined ||
+          patch.claudeCompatMode !== undefined ||
           patch.pinned !== undefined ||
           patch.archived !== undefined,
       ),
     result: ProjectSummary,
+  },
+  /** 只读检查项目已发现的根指令与按需规则清单（M14 R-02）。 */
+  'project.rules.inspect': {
+    params: z.object({
+      projectId: Id,
+      sessionId: Id.optional(),
+    }),
+    result: ProjectRulesInspectResult,
   },
   /**
    * 从列表移除项目（M3-02）：只去掉这条记录，不删除目录，也不删除已有会话。

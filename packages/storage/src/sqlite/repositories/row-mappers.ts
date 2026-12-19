@@ -60,6 +60,8 @@ export interface ProjectRow {
   created_at: number
   read_agents_md: number
   enable_project_skills: number
+  read_scoped_rules: number
+  claude_compat_mode: 'off' | 'fallback' | 'merge'
   pinned_at: number | null
   archived_at: number | null
   removed_at: number | null
@@ -444,6 +446,11 @@ export const toProject = (row: ProjectRow): ProjectRecord => ({
   createdAt: row.created_at,
   readAgentsMd: row.read_agents_md === 1,
   enableProjectSkills: row.enable_project_skills === 1,
+  readScopedRules: row.read_scoped_rules !== 0,
+  claudeCompatMode:
+    row.claude_compat_mode === 'off' || row.claude_compat_mode === 'merge'
+      ? row.claude_compat_mode
+      : 'fallback',
   ...(row.pinned_at === null ? {} : { pinnedAt: row.pinned_at }),
   ...(row.archived_at === null ? {} : { archivedAt: row.archived_at }),
   ...(row.removed_at === null ? {} : { removedAt: row.removed_at }),

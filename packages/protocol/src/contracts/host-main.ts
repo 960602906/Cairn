@@ -342,6 +342,33 @@ export const MainForHost = defineSide({
       }),
     },
     /**
+     * 按触达路径解析适用的分层规则与路径规则（M14 R-02）。
+     * 宿主传入本轮 `@文件` 引用或工具触达的相对路径，主进程返回拼装后的正文与元数据。
+     */
+    'host.rules.resolve': {
+      params: z.object({
+        paths: z.array(z.string().min(1).max(4096)).max(200),
+        workspacePath: z.string().min(1).max(4096).optional(),
+      }),
+      result: z.object({
+        text: z.string().min(1).optional(),
+        rules: z.array(
+          z.object({
+            relPath: z.string().min(1),
+            kind: z.enum(['always', 'path', 'directory']),
+            origin: z.enum(['cairn', 'claude', 'agents-md', 'agents-override']),
+            sha256: z.string().min(1),
+            body: z.string(),
+            bytes: z.number().int().nonnegative(),
+            truncated: z.boolean(),
+          }),
+        ),
+        dropped: z.number().int().nonnegative(),
+        totalBytes: z.number().int().nonnegative(),
+        truncated: z.boolean(),
+      }),
+    },
+    /**
      * 这一轮要放进系统提示词的记忆（M7-02）。会话由连接确定，Agent 由参数给出：主进程按该 Agent 的
      * `memory.scopes` 只选出对应范围里 `active` 的条目，跨项目的条目根本读不到。没有可用条目时没有
      * `text`；`dropped` 是超过记忆上限被裁剪掉的条数，供运行检查器显示。`query`（M10-03）是本轮用户

@@ -125,6 +125,8 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
           createdAt: now(),
           readAgentsMd: true,
           enableProjectSkills: true,
+          readScopedRules: true,
+          claudeCompatMode: 'fallback',
         }
         s.projects.set(record.projectId, record)
         return copy(record)
@@ -159,6 +161,12 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
           ...(patch.readAgentsMd !== undefined ? { readAgentsMd: patch.readAgentsMd } : {}),
           ...(patch.enableProjectSkills !== undefined
             ? { enableProjectSkills: patch.enableProjectSkills }
+            : {}),
+          ...(patch.readScopedRules !== undefined
+            ? { readScopedRules: patch.readScopedRules }
+            : {}),
+          ...(patch.claudeCompatMode !== undefined
+            ? { claudeCompatMode: patch.claudeCompatMode }
             : {}),
           ...(pinnedAt === undefined ? {} : { pinnedAt }),
           ...(archivedAt === undefined ? {} : { archivedAt }),

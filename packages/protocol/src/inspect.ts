@@ -158,6 +158,24 @@ export const RunSnapshotMemory = z.object({
 })
 export type RunSnapshotMemory = z.infer<typeof RunSnapshotMemory>
 
+export const RunSnapshotRuleItem = z.object({
+  relPath: z.string().min(1),
+  kind: z.enum(['always', 'path', 'directory']),
+  origin: z.enum(['cairn', 'claude', 'agents-md', 'agents-override']),
+  sha256: z.string().min(1),
+  bytes: z.number().int().nonnegative(),
+  truncated: z.boolean(),
+})
+export type RunSnapshotRuleItem = z.infer<typeof RunSnapshotRuleItem>
+
+export const RunSnapshotRules = z.object({
+  files: z.array(RunSnapshotRuleItem),
+  dropped: z.number().int().nonnegative(),
+  totalBytes: z.number().int().nonnegative(),
+  truncated: z.boolean(),
+})
+export type RunSnapshotRules = z.infer<typeof RunSnapshotRules>
+
 export const RunSnapshot = z.object({
   snapshotId: Id,
   sessionId: Id,
@@ -174,6 +192,8 @@ export const RunSnapshot = z.object({
   skills: z.array(RunSnapshotSkill),
   /** 本 turn 注入的记忆（M10-04）；没有记忆时不出现。 */
   memory: RunSnapshotMemory.optional(),
+  /** 本 turn 按需注入的分层与路径规则（M14 R-02）；没有时不出现。 */
+  rules: RunSnapshotRules.optional(),
   tools: z.array(RunSnapshotTool),
   history: z.object({
     messages: z.number().int().nonnegative(),

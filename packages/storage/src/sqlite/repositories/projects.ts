@@ -17,14 +17,16 @@ export function createProjectsStore({ db, now }: SqliteContext): Pick<Storage, '
     ),
     insertProject: db.prepare(
       `INSERT INTO projects
-         (project_id, name, path, created_at, read_agents_md, enable_project_skills)
-       VALUES (@projectId, @name, @path, @createdAt, 1, 1)`,
+         (project_id, name, path, created_at, read_agents_md, enable_project_skills, read_scoped_rules, claude_compat_mode)
+       VALUES (@projectId, @name, @path, @createdAt, 1, 1, 1, 'fallback')`,
     ),
     updateProject: db.prepare(
       `UPDATE projects SET
          name = coalesce(@name, name),
          read_agents_md = coalesce(@readAgentsMd, read_agents_md),
          enable_project_skills = coalesce(@enableSkills, enable_project_skills),
+         read_scoped_rules = coalesce(@readScopedRules, read_scoped_rules),
+         claude_compat_mode = coalesce(@claudeCompatMode, claude_compat_mode),
          pinned_at = CASE WHEN @pinChanged = 1 THEN @pinnedAt ELSE pinned_at END,
          archived_at = CASE WHEN @archiveChanged = 1 THEN @archivedAt ELSE archived_at END
        WHERE project_id = @projectId AND removed_at IS NULL`,
@@ -66,6 +68,9 @@ export function createProjectsStore({ db, now }: SqliteContext): Pick<Storage, '
           readAgentsMd: patch.readAgentsMd === undefined ? null : patch.readAgentsMd ? 1 : 0,
           enableSkills:
             patch.enableProjectSkills === undefined ? null : patch.enableProjectSkills ? 1 : 0,
+          readScopedRules:
+            patch.readScopedRules === undefined ? null : patch.readScopedRules ? 1 : 0,
+          claudeCompatMode: patch.claudeCompatMode ?? null,
           pinChanged: patch.pinned === undefined ? 0 : 1,
           pinnedAt: patch.pinned ? at : null,
           archiveChanged: patch.archived === undefined ? 0 : 1,
