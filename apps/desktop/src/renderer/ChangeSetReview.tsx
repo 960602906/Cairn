@@ -177,9 +177,9 @@ function FileRow({
               <Button
                 size="sm"
                 disabled={busy}
-                onClick={() => onResolve(ChangeSetConflictResolutions.TAKE_CHILD)}
+                onClick={() => onResolve(ChangeSetConflictResolutions.CONTINUE)}
               >
-                {t('changeset.conflict.takeChild')}
+                {t('changeset.conflict.continue')}
               </Button>
               <Button
                 size="sm"

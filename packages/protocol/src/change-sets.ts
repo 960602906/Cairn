@@ -41,9 +41,10 @@ export const ChangeSetFileKind = z.enum([
 ])
 export type ChangeSetFileKind = z.infer<typeof ChangeSetFileKind>
 
-/** 冲突的处理方式：保留主工作区、采用子运行版本，或交给用户手动处理。 */
+/** 冲突的处理方式：保留主工作区、在原改动集上继续合并，或交给用户手动处理。 */
 export const ChangeSetConflictResolution = z.enum([
   ChangeSetConflictResolutions.KEEP_MAIN,
+  ChangeSetConflictResolutions.CONTINUE,
   ChangeSetConflictResolutions.TAKE_CHILD,
   ChangeSetConflictResolutions.MANUAL,
 ])

@@ -16,7 +16,10 @@ const ONLY_SECOND = BEFORE.replace('\nk\n', '\nK\n')
 test('一次改动两处，撤销其中一块只恢复这一块', async ({ launch, userData }) => {
   const mock = await startMockModel({
     reply: '两处都改了',
-    toolCall: { name: 'write_file', arguments: { path: 'notes.txt', content: AFTER } },
+    toolCalls: [
+      { name: 'read_file', arguments: { path: 'notes.txt' } },
+      { name: 'write_file', arguments: { path: 'notes.txt', content: AFTER } },
+    ],
   })
   try {
     const { window } = await launch()

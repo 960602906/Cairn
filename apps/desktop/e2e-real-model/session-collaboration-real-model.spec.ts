@@ -167,12 +167,12 @@ test('真实模型：worktree 合并冲突注入后用 read_main_file 读取主�
     await openSession(window, '会话 A')
     await sendAndWait(
       window,
-      '请调用 write_file 工具，把工作区里的 notes.txt 内容改为 main-A-version（只写这一行，不要修改其他文件）。',
+      '请先用 read_file 完整读取工作区里的 notes.txt，再调用 write_file 工具把它的内容改为 main-A-version（只写这一行，不要修改其他文件）。',
     )
     await openSession(window, '会话 B')
     await sendAndWait(
       window,
-      '请调用 write_file 工具，把工作区里的 notes.txt 内容改为 child-B-version（只写这一行，不要修改其他文件）。',
+      '请先用 read_file 完整读取工作区里的 notes.txt，再调用 write_file 工具把它的内容改为 child-B-version（只写这一行，不要修改其他文件）。',
     )
     expect(readFileSync(notes, 'utf8')).toBe('base\n')
 

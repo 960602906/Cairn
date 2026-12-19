@@ -5,9 +5,11 @@ import { readFileSync } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { createToolRegistry, estimateTokens, ToolError, type ToolFileChange } from '@cairn/core'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createEditFileTool,
+  createReadFileTool,
+  createSessionFileState,
   createWriteFileTool,
   diffHunks,
   encodeText,
@@ -506,5 +508,214 @@ describe('edit_file：宽松匹配与预览缓存的上限', () => {
     }
     const ctx = { ...toolContext(fx.root), toolCallId: 'call-259' }
     expect(await runTool(tool, { path: 'README.md', content: 'v259\n' }, ctx)).toMatch(/^Overwrote/)
+  })
+})
+
+describe('普通会话写入前的完整读取与内容指纹检查（跨会话协作）', () => {
+  const session = () => {
+    const state = createSessionFileState()
+    return {
+      read: (input: { path: string; offset?: number; limit?: number }) =>
+        runTool(createReadFileTool(state), input, toolContext(fx.root)),
+      write: (input: WriteFileInput) =>
+        runTool(createWriteFileTool({ fileState: state }), input, toolContext(fx.root)),
+      edit: (input: EditFileInput) =>
+        runTool(createEditFileTool({ fileState: state }), input, toolContext(fx.root)),
+    }
+  }
+
+  it('未完整读取已存在文件就覆盖被拒绝，新建不存在的文件正常成功', async () => {
+    const s = session()
+    expect(await failure(s.write({ path: 'README.md', content: 'overwrite\n' }))).toMatchObject({
+      code: 'tool.write_file.not_read',
+    })
+    expect(text('README.md')).toBe('# Demo\n')
+
+    expect(await s.write({ path: 'new.txt', content: 'created\n' })).toMatch(/^Created/)
+    expect(text('new.txt')).toBe('created\n')
+  })
+
+  it('局部读取、输出截断与单行截断都不算完整读取', async () => {
+    const s = session()
+    await s.read({ path: 'README.md', limit: 1 })
+    expect(await failure(s.write({ path: 'README.md', content: 'x\n' }))).toMatchObject({
+      code: 'tool.write_file.not_read',
+    })
+    await s.read({ path: 'big.txt' })
+    expect(await failure(s.write({ path: 'big.txt', content: 'x\n' }))).toMatchObject({
+      code: 'tool.write_file.not_read',
+    })
+    await s.read({ path: 'long.txt' })
+    expect(await failure(s.write({ path: 'long.txt', content: 'x\n' }))).toMatchObject({
+      code: 'tool.write_file.not_read',
+    })
+    await s.read({ path: 'src/index.ts' })
+    expect(await s.write({ path: 'src/index.ts', content: 'done\n' })).toMatch(/^Overwrote/)
+    expect(text('src/index.ts')).toBe('done\n')
+  })
+
+  it('空文件与二进制文件的完整读取也算完整读取', async () => {
+    const s = session()
+    await s.read({ path: 'src/empty.txt' })
+    expect(await s.write({ path: 'src/empty.txt', content: 'x\n' })).toMatch(/^Overwrote/)
+    await s.read({ path: 'src/image.png' })
+    expect(await s.write({ path: 'src/image.png', content: 'text\n' })).toMatch(/^Overwrote/)
+    expect(text('src/image.png')).toBe('text\n')
+  })
+
+  it('两个普通会话先后修改：后一个基于旧内容覆盖被拒绝，重读后再写保留双方改动', async () => {
+    await fs.writeFile(path.join(fx.root, 'shared.txt'), 'v1\n')
+    const a = session()
+    const b = session()
+    await a.read({ path: 'shared.txt' })
+    await b.read({ path: 'shared.txt' })
+    await a.write({ path: 'shared.txt', content: 'a-change\nv1\n' })
+    expect(await failure(b.write({ path: 'shared.txt', content: 'b-change\n' }))).toMatchObject({
+      code: 'tool.write_file.changed_since_read',
+    })
+    expect(text('shared.txt')).toBe('a-change\nv1\n')
+    await b.read({ path: 'shared.txt' })
+    await b.write({ path: 'shared.txt', content: 'a-change\nv1\nb-change\n' })
+    expect(text('shared.txt')).toBe('a-change\nv1\nb-change\n')
+  })
+
+  it('两个普通会话同时整文件覆盖：只有一个成功，另一个被拒绝，不静默丢失', async () => {
+    await fs.writeFile(path.join(fx.root, 'race.txt'), 'base\n')
+    const a = session()
+    const b = session()
+    await a.read({ path: 'race.txt' })
+    await b.read({ path: 'race.txt' })
+    const results = await Promise.allSettled([
+      a.write({ path: 'race.txt', content: 'from-a\n' }),
+      b.write({ path: 'race.txt', content: 'from-b\n' }),
+    ])
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
+    const rejected = results.filter((r) => r.status === 'rejected')
+    expect(rejected).toHaveLength(1)
+    expect((rejected[0] as PromiseRejectedResult).reason).toMatchObject({
+      code: 'tool.write_file.changed_since_read',
+    })
+    expect(text('race.txt')).toBe(results[0]!.status === 'fulfilled' ? 'from-a\n' : 'from-b\n')
+  })
+
+  it('两个普通会话同时 edit_file 修改同一行：只有一个成功，不会拼接错乱', async () => {
+    await fs.writeFile(path.join(fx.root, 'line.txt'), 'alpha\n')
+    const a = session()
+    const b = session()
+    await a.read({ path: 'line.txt' })
+    await b.read({ path: 'line.txt' })
+    const results = await Promise.allSettled([
+      a.edit({ path: 'line.txt', oldText: 'alpha', newText: 'beta-from-X' }),
+      b.edit({ path: 'line.txt', oldText: 'alpha', newText: 'beta-from-Y' }),
+    ])
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
+    const rejected = results.filter((r) => r.status === 'rejected')
+    expect(rejected).toHaveLength(1)
+    expect((rejected[0] as PromiseRejectedResult).reason).toMatchObject({
+      code: 'tool.edit_file.changed_since_read',
+    })
+    expect(text('line.txt')).toBe(
+      results[0]!.status === 'fulfilled' ? 'beta-from-X\n' : 'beta-from-Y\n',
+    )
+  })
+
+  it('edit_file 也需要完整读取，被其他会话修改后拒绝，重新读取后再改成功', async () => {
+    await fs.writeFile(path.join(fx.root, 'edit.txt'), 'alpha\nbeta\n')
+    const a = session()
+    const b = session()
+    expect(
+      await failure(b.edit({ path: 'edit.txt', oldText: 'beta', newText: 'B' })),
+    ).toMatchObject({ code: 'tool.edit_file.not_read' })
+    await b.read({ path: 'edit.txt', limit: 1 })
+    expect(
+      await failure(b.edit({ path: 'edit.txt', oldText: 'beta', newText: 'B' })),
+    ).toMatchObject({ code: 'tool.edit_file.not_read' })
+    await b.read({ path: 'edit.txt' })
+    await a.read({ path: 'edit.txt' })
+    await a.edit({ path: 'edit.txt', oldText: 'beta', newText: 'A-beta' })
+    expect(
+      await failure(b.edit({ path: 'edit.txt', oldText: 'beta', newText: 'B-beta' })),
+    ).toMatchObject({ code: 'tool.edit_file.changed_since_read' })
+    expect(text('edit.txt')).toBe('alpha\nA-beta\n')
+    await b.read({ path: 'edit.txt' })
+    await b.edit({ path: 'edit.txt', oldText: 'A-beta', newText: 'A-B-beta' })
+    expect(text('edit.txt')).toBe('alpha\nA-B-beta\n')
+  })
+
+  it('不同文件或基于最新读取的修改都能正常成功', async () => {
+    await fs.writeFile(path.join(fx.root, 'one.txt'), '1\n')
+    await fs.writeFile(path.join(fx.root, 'two.txt'), '2\n')
+    const a = session()
+    const b = session()
+    await a.read({ path: 'one.txt' })
+    await b.read({ path: 'two.txt' })
+    await Promise.all([
+      a.write({ path: 'one.txt', content: 'one-a\n' }),
+      b.write({ path: 'two.txt', content: 'two-b\n' }),
+    ])
+    expect(text('one.txt')).toBe('one-a\n')
+    expect(text('two.txt')).toBe('two-b\n')
+    await a.read({ path: 'one.txt' })
+    await a.write({ path: 'one.txt', content: 'one-a2\n' })
+    expect(text('one.txt')).toBe('one-a2\n')
+  })
+
+  it('二进制与空文件带行范围读取也不记录完整读取', async () => {
+    const s = session()
+    await s.read({ path: 'src/image.png', limit: 1 })
+    expect(await failure(s.write({ path: 'src/image.png', content: 'x\n' }))).toMatchObject({
+      code: 'tool.write_file.not_read',
+    })
+    await s.read({ path: 'src/empty.txt', offset: 1 })
+    expect(await failure(s.write({ path: 'src/empty.txt', content: 'x\n' }))).toMatchObject({
+      code: 'tool.write_file.not_read',
+    })
+  })
+
+  it('目录、超大已有文件与编辑后过大交给计划阶段报错', async () => {
+    const s = session()
+    expect(await failure(s.write({ path: 'src', content: 'x' }))).toMatchObject({
+      code: 'tool.write_file.is_directory',
+    })
+    const big = path.join(fx.root, 'huge-existing.txt')
+    await fs.writeFile(big, '')
+    await fs.truncate(big, WRITE_FILE_MAX_BYTES + 1)
+    expect(await failure(s.write({ path: 'huge-existing.txt', content: 'x' }))).toMatchObject({
+      code: 'tool.write_file.too_large',
+    })
+    await s.read({ path: 'src/index.ts' })
+    expect(
+      await failure(
+        s.edit({
+          path: 'src/index.ts',
+          oldText: 'a = 1',
+          newText: 'a'.repeat(WRITE_FILE_MAX_BYTES + 1),
+        }),
+      ),
+    ).toMatchObject({ code: 'tool.edit_file.too_large' })
+  })
+
+  it('检查阶段读取失败时交给计划阶段报告错误', async () => {
+    const s = session()
+    const error = Object.assign(new Error('denied'), { code: 'EACCES' })
+    const spy = vi.spyOn(fs, 'stat').mockRejectedValue(error)
+    try {
+      expect(await failure(s.write({ path: 'README.md', content: 'x\n' }))).toMatchObject({
+        code: 'tool.write_file.failed',
+      })
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('读取后文件被其他会话删除时覆盖写入被拒绝', async () => {
+    await fs.writeFile(path.join(fx.root, 'deleted.txt'), 'v1\n')
+    const s = session()
+    await s.read({ path: 'deleted.txt' })
+    await fs.rm(path.join(fx.root, 'deleted.txt'))
+    expect(await failure(s.write({ path: 'deleted.txt', content: 'new\n' }))).toMatchObject({
+      code: 'tool.write_file.changed_since_read',
+    })
+    await expect(fs.access(path.join(fx.root, 'deleted.txt'))).rejects.toThrow()
   })
 })

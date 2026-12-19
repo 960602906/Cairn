@@ -4,6 +4,7 @@
 import fs from 'node:fs/promises'
 import { estimateTokens, ToolError, type ToolDefinition } from '@cairn/core'
 import { resolveOrThrow } from './paths.js'
+import type { SessionFileState } from './session-file-state.js'
 import {
   extractFileOutline,
   formatFileOutline,
@@ -117,161 +118,182 @@ export function splitLines(text: string): {
 
 const fsError = (error: unknown) => (error as NodeJS.ErrnoException).code
 
-export const readFileTool: ToolDefinition<ReadFileInput> = {
-  name: READ_FILE_TOOL,
-  description:
-    'Read a text file in the workspace. Returns numbered lines. Large files are returned in parts: ' +
-    'use offset and limit to read a specific range, and follow the hint at the end to continue. ' +
-    'Binary files are not shown.',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      path: { type: 'string', description: 'File path, relative to the workspace root.' },
-      offset: {
-        type: 'integer',
-        minimum: 1,
-        description: 'First line to read (1-based). Default 1.',
+export function createReadFileTool(fileState?: SessionFileState): ToolDefinition<ReadFileInput> {
+  return {
+    name: READ_FILE_TOOL,
+    description:
+      'Read a text file in the workspace. Returns numbered lines. Large files are returned in parts: ' +
+      'use offset and limit to read a specific range, and follow the hint at the end to continue. ' +
+      'Binary files are not shown.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'File path, relative to the workspace root.' },
+        offset: {
+          type: 'integer',
+          minimum: 1,
+          description: 'First line to read (1-based). Default 1.',
+        },
+        limit: {
+          type: 'integer',
+          minimum: 1,
+          maximum: READ_FILE_DEFAULT_LIMIT,
+          description: `Maximum number of lines to read. Default ${READ_FILE_DEFAULT_LIMIT}.`,
+        },
       },
-      limit: {
-        type: 'integer',
-        minimum: 1,
-        maximum: READ_FILE_DEFAULT_LIMIT,
-        description: `Maximum number of lines to read. Default ${READ_FILE_DEFAULT_LIMIT}.`,
-      },
+      required: ['path'],
+      additionalProperties: false,
     },
-    required: ['path'],
-    additionalProperties: false,
-  },
-  category: 'read',
-  source: { kind: 'builtin' },
-  trust: 'builtin',
+    category: 'read',
+    source: { kind: 'builtin' },
+    trust: 'builtin',
 
-  async normalize(input, ctx) {
-    const path = await resolveOrThrow(ctx, input.path)
-    return { input: { ...input, path: path.relative }, targets: { paths: [path.relative] } }
-  },
+    async normalize(input, ctx) {
+      const path = await resolveOrThrow(ctx, input.path)
+      return { input: { ...input, path: path.relative }, targets: { paths: [path.relative] } }
+    },
 
-  async execute(input, ctx) {
-    const path = await resolveOrThrow(ctx, input.path)
-    let buffer: Buffer
-    try {
-      const stat = await fs.stat(path.absolute)
-      if (stat.isDirectory()) {
+    async execute(input, ctx) {
+      const path = await resolveOrThrow(ctx, input.path)
+      let buffer: Buffer
+      try {
+        const stat = await fs.stat(path.absolute)
+        if (stat.isDirectory()) {
+          throw new ToolError(
+            ReadFileErrorCode.IsDirectory,
+            `${path.relative} is a directory. Use list_dir to see its contents.`,
+            { path: path.relative },
+          )
+        }
+        if (stat.size > READ_FILE_MAX_BYTES) {
+          throw new ToolError(
+            ReadFileErrorCode.TooLarge,
+            `${path.relative} is too large to read (${stat.size} bytes, limit ${READ_FILE_MAX_BYTES}). Use search to find the relevant part.`,
+            { path: path.relative, size: stat.size },
+          )
+        }
+        buffer = await fs.readFile(path.absolute)
+      } catch (error) {
+        if (error instanceof ToolError) throw error
+        if (fsError(error) === 'ENOENT') {
+          throw new ToolError(ReadFileErrorCode.NotFound, `File not found: ${path.relative}`, {
+            path: path.relative,
+          })
+        }
         throw new ToolError(
-          ReadFileErrorCode.IsDirectory,
-          `${path.relative} is a directory. Use list_dir to see its contents.`,
+          ReadFileErrorCode.Unreadable,
+          `Cannot read ${path.relative} (${fsError(error) ?? 'unknown error'}).`,
           { path: path.relative },
         )
       }
-      if (stat.size > READ_FILE_MAX_BYTES) {
-        throw new ToolError(
-          ReadFileErrorCode.TooLarge,
-          `${path.relative} is too large to read (${stat.size} bytes, limit ${READ_FILE_MAX_BYTES}). Use search to find the relevant part.`,
-          { path: path.relative, size: stat.size },
-        )
-      }
-      buffer = await fs.readFile(path.absolute)
-    } catch (error) {
-      if (error instanceof ToolError) throw error
-      if (fsError(error) === 'ENOENT') {
-        throw new ToolError(ReadFileErrorCode.NotFound, `File not found: ${path.relative}`, {
-          path: path.relative,
-        })
-      }
-      throw new ToolError(
-        ReadFileErrorCode.Unreadable,
-        `Cannot read ${path.relative} (${fsError(error) ?? 'unknown error'}).`,
-        { path: path.relative },
-      )
-    }
 
-    const decoded = decodeFile(buffer)
-    if (decoded.binary) {
-      return {
-        content: [
-          {
-            type: 'text',
-            text: `File: ${path.relative} | binary file, ${buffer.length} bytes, not shown.`,
-          },
-        ],
-      }
-    }
-    const { lines, lineEndings } = splitLines(decoded.text)
-    const format = [decoded.encoding, lineEndings].filter(Boolean).join(' | ')
-    if (lines.length === 0) {
-      return { content: [{ type: 'text', text: `File: ${path.relative} | empty | ${format}` }] }
-    }
-
-    if (
-      input.offset === undefined &&
-      input.limit === undefined &&
-      (lines.length > READ_FILE_OVERVIEW_LINES || buffer.length > READ_FILE_OVERVIEW_BYTES)
-    ) {
-      const outline = extractFileOutline(lines)
-      if (outline.length > 0) {
+      const decoded = decodeFile(buffer)
+      if (decoded.binary) {
+        if (input.offset === undefined && input.limit === undefined) {
+          fileState?.record(path.absolute, buffer)
+        }
         return {
           content: [
             {
               type: 'text',
-              text: formatFileOutline(
-                path.relative,
-                lines.length,
-                buffer.length,
-                format,
-                outline,
-                decoded.lossy,
-              ),
+              text: `File: ${path.relative} | binary file, ${buffer.length} bytes, not shown.`,
             },
           ],
         }
       }
-    }
-
-    const offset = input.offset ?? 1
-    if (offset > lines.length) {
-      throw new ToolError(
-        ReadFileErrorCode.OffsetOutOfRange,
-        `offset ${offset} is beyond the end of ${path.relative} (${lines.length} lines).`,
-        { path: path.relative, offset, lines: lines.length },
-      )
-    }
-    const limit = Math.min(input.limit ?? READ_FILE_DEFAULT_LIMIT, READ_FILE_DEFAULT_LIMIT)
-    const width = String(Math.min(lines.length, offset + limit - 1)).length
-    const body: string[] = []
-    let chars = 0
-    let tokens = 0
-    const maxTokens = bodyTokens(ctx.maxOutputTokens)
-    let last = offset - 1
-    for (let n = offset; n <= lines.length && n < offset + limit; n++) {
-      let line = lines[n - 1]!
-      if (line.length > READ_FILE_MAX_LINE_CHARS) {
-        line = `${line.slice(0, READ_FILE_MAX_LINE_CHARS)}… [line truncated, ${line.length - READ_FILE_MAX_LINE_CHARS} more characters]`
+      const { lines, lineEndings } = splitLines(decoded.text)
+      const format = [decoded.encoding, lineEndings].filter(Boolean).join(' | ')
+      if (lines.length === 0) {
+        if (input.offset === undefined && input.limit === undefined) {
+          fileState?.record(path.absolute, buffer)
+        }
+        return { content: [{ type: 'text', text: `File: ${path.relative} | empty | ${format}` }] }
       }
-      // 空行只显示行号（不留行尾的制表符）
-      const entry =
-        line === '' ? String(n).padStart(width) : `${String(n).padStart(width)}\t${line}`
-      // 至少返回一行
-      const cost = estimateTokens(entry) + 1
-      if (
-        body.length > 0 &&
-        (chars + entry.length + 1 > READ_FILE_MAX_OUTPUT_CHARS || tokens + cost > maxTokens)
-      )
-        break
-      body.push(entry)
-      chars += entry.length + 1
-      tokens += cost
-      last = n
-    }
 
-    const notes: string[] = []
-    if (decoded.lossy)
-      notes.push('[The file is not valid UTF-8. Invalid bytes are shown as U+FFFD.]')
-    if (last < lines.length) {
-      notes.push(
-        `[Showing lines ${offset}-${last} of ${lines.length}. Call read_file with offset=${last + 1} to continue.]`,
-      )
-    }
-    const header = `File: ${path.relative} | lines ${offset}-${last} of ${lines.length} | ${format}`
-    return { content: [{ type: 'text', text: [header, ...body, ...notes].join('\n') }] }
-  },
+      if (
+        input.offset === undefined &&
+        input.limit === undefined &&
+        (lines.length > READ_FILE_OVERVIEW_LINES || buffer.length > READ_FILE_OVERVIEW_BYTES)
+      ) {
+        const outline = extractFileOutline(lines)
+        if (outline.length > 0) {
+          return {
+            content: [
+              {
+                type: 'text',
+                text: formatFileOutline(
+                  path.relative,
+                  lines.length,
+                  buffer.length,
+                  format,
+                  outline,
+                  decoded.lossy,
+                ),
+              },
+            ],
+          }
+        }
+      }
+
+      const offset = input.offset ?? 1
+      if (offset > lines.length) {
+        throw new ToolError(
+          ReadFileErrorCode.OffsetOutOfRange,
+          `offset ${offset} is beyond the end of ${path.relative} (${lines.length} lines).`,
+          { path: path.relative, offset, lines: lines.length },
+        )
+      }
+      const limit = Math.min(input.limit ?? READ_FILE_DEFAULT_LIMIT, READ_FILE_DEFAULT_LIMIT)
+      const width = String(Math.min(lines.length, offset + limit - 1)).length
+      const body: string[] = []
+      let chars = 0
+      let tokens = 0
+      const maxTokens = bodyTokens(ctx.maxOutputTokens)
+      let last = offset - 1
+      let truncatedLine = false
+      for (let n = offset; n <= lines.length && n < offset + limit; n++) {
+        let line = lines[n - 1]!
+        if (line.length > READ_FILE_MAX_LINE_CHARS) {
+          truncatedLine = true
+          line = `${line.slice(0, READ_FILE_MAX_LINE_CHARS)}… [line truncated, ${line.length - READ_FILE_MAX_LINE_CHARS} more characters]`
+        }
+        // 空行只显示行号（不留行尾的制表符）
+        const entry =
+          line === '' ? String(n).padStart(width) : `${String(n).padStart(width)}\t${line}`
+        // 至少返回一行
+        const cost = estimateTokens(entry) + 1
+        if (
+          body.length > 0 &&
+          (chars + entry.length + 1 > READ_FILE_MAX_OUTPUT_CHARS || tokens + cost > maxTokens)
+        )
+          break
+        body.push(entry)
+        chars += entry.length + 1
+        tokens += cost
+        last = n
+      }
+
+      const notes: string[] = []
+      if (decoded.lossy)
+        notes.push('[The file is not valid UTF-8. Invalid bytes are shown as U+FFFD.]')
+      if (last < lines.length) {
+        notes.push(
+          `[Showing lines ${offset}-${last} of ${lines.length}. Call read_file with offset=${last + 1} to continue.]`,
+        )
+      }
+      // 只有完整读取（无行范围、无输出截断、无单行截断）才更新会话指纹。
+      if (
+        input.offset === undefined &&
+        input.limit === undefined &&
+        !truncatedLine &&
+        last === lines.length
+      ) {
+        fileState?.record(path.absolute, buffer)
+      }
+      const header = `File: ${path.relative} | lines ${offset}-${last} of ${lines.length} | ${format}`
+      return { content: [{ type: 'text', text: [header, ...body, ...notes].join('\n') }] }
+    },
+  }
 }
+
+export const readFileTool: ToolDefinition<ReadFileInput> = createReadFileTool()

@@ -4,10 +4,11 @@
  */
 import type { ToolRegistry } from '@cairn/core'
 import { listDirTool } from './list-dir.js'
-import { readFileTool } from './read-file.js'
+import { createReadFileTool } from './read-file.js'
 import { createRunCommandTool, type RunCommandToolOptions } from './run-command.js'
 import { createSearchTool, type SearchToolOptions } from './search.js'
-import { createEditFileTool, createWriteFileTool } from './write-tools.js'
+import type { SessionFileState } from './session-file-state.js'
+import { createEditFileTool, createWriteFileTool, type WriteToolOptions } from './write-tools.js'
 import { createStartCommandTool } from './start-command.js'
 
 export * from './paths.js'
@@ -16,6 +17,9 @@ export * from './list-dir.js'
 export * from './ripgrep.js'
 export * from './search.js'
 export * from './write-tools.js'
+export * from './file-lock.js'
+export * from './file-guard.js'
+export * from './session-file-state.js'
 export * from './run-command.js'
 export * from './start-command.js'
 export * from './load-skill.js'
@@ -24,16 +28,19 @@ export * from './agent-tools.js'
 export * from './lsp-tool.js'
 
 /** 注册读类内置工具（M1-07）：`read_file`、`list_dir`、`search`。 */
-export function registerReadTools(registry: ToolRegistry, options: SearchToolOptions): void {
-  registry.register(readFileTool)
+export function registerReadTools(
+  registry: ToolRegistry,
+  options: SearchToolOptions & { readonly fileState?: SessionFileState },
+): void {
+  registry.register(createReadFileTool(options.fileState))
   registry.register(listDirTool)
   registry.register(createSearchTool(options))
 }
 
 /** 注册写类内置工具（M1-08）：`write_file`、`edit_file`。 */
-export function registerWriteTools(registry: ToolRegistry): void {
-  registry.register(createWriteFileTool())
-  registry.register(createEditFileTool())
+export function registerWriteTools(registry: ToolRegistry, options: WriteToolOptions = {}): void {
+  registry.register(createWriteFileTool(options))
+  registry.register(createEditFileTool(options))
 }
 
 /** 注册执行类内置工具（M1-09c）：`run_command`。 */

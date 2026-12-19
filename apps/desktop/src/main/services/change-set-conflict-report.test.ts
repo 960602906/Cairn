@@ -3,7 +3,7 @@ import { SESSION_MESSAGE_CONTENT_MAX, SESSION_MESSAGE_TITLE_MAX } from '@cairn/p
 import { CONFLICT_REPORT_MAX_PATHS, buildConflictReport } from './change-set-conflict-report.js'
 
 describe('buildConflictReport', () => {
-  it('names the change set, conflicted paths and the redo steps', () => {
+  it('names the change set, conflicted paths and the continue-merge steps', () => {
     const report = buildConflictReport({
       changeSetId: 'cs-1',
       childRunId: 'child-1',
@@ -16,12 +16,28 @@ describe('buildConflictReport', () => {
     expect(report.content).toContain('- src/a.ts')
     expect(report.content).toContain('read_main_file')
     expect(report.content).toContain('new change set')
-    expect(report.content).toContain('user action')
-    expect(report.content).toContain('keep-main, take-child')
+    expect(report.content).toContain('continue merge')
+    expect(report.content).toContain('keep-main or manual')
+    expect(report.content).not.toContain('take-child')
     // 指令放在路径列表之前，超长路径折叠时不会被截掉。
     expect(report.content.indexOf('What to do:')).toBeLessThan(
       report.content.indexOf('Conflicted files'),
     )
+  })
+
+  it('explains a changed-again rejection when the main workspace moved after a read', () => {
+    const report = buildConflictReport({
+      changeSetId: 'cs-again',
+      childRunId: 'child-again',
+      paths: ['src/a.ts'],
+      target: 'main',
+      reason: 'changed_again',
+    })
+    expect(report.content).toContain('Continuing change set cs-again (run child-again) was refused')
+    expect(report.content).toContain('changed again after it was read')
+    expect(report.content).toContain('stay in conflict')
+    expect(report.content).toContain('continue merge')
+    expect(report.content).not.toContain('take-child')
   })
 
   it('points worktree-source conflicts at read_file instead of read_main_file', () => {
@@ -63,7 +79,7 @@ describe('buildConflictReport', () => {
     })
     expect(report.content).toContain('… and 2 more')
     expect(report.content).toContain('new change set')
-    expect(report.content).toContain('user action')
+    expect(report.content).toContain('continue merge')
   })
 
   it('keeps the title and content within protocol limits', () => {

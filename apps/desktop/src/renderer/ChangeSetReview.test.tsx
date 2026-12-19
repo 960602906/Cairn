@@ -140,7 +140,7 @@ function setup({
       _sessionId: string,
       _id: string,
       path: string,
-      resolution: 'keep-main' | 'take-child' | 'manual',
+      resolution: 'keep-main' | 'continue' | 'manual',
     ) => {
       const target = state.detail!
       state.detail = {
@@ -219,6 +219,13 @@ describe('ChangeSetReview', () => {
         }),
       ),
     ).toBeTruthy()
+  })
+
+  it('renders when the store has no agents slice yet', () => {
+    const { wrap, store } = setup()
+    store.setState({ agents: undefined } as never)
+    wrap(<ChangeSetReview sessionId="s1" changeSetId="cs1" />)
+    expect(screen.getByRole('region', { name: '改动集审阅' })).toBeTruthy()
   })
 
   it('renders loading, empty, binary/large and error states', async () => {
@@ -314,7 +321,7 @@ describe('ChangeSetReview', () => {
     expect(screen.getAllByText('已拒绝').length).toBeGreaterThan(0)
   })
 
-  it('offers the three conflict resolutions and reports the count', async () => {
+  it('offers keep-main, continue merge and manual resolutions without take-child', async () => {
     const conflicting = changeSet({
       conflicts: 1,
       files: [
@@ -339,8 +346,9 @@ describe('ChangeSetReview', () => {
         '主工作区在基线之后改过这个文件。已通知本会话助手读取最新内容并在其工作区重新编辑；改好后请在这里继续合并。',
       ),
     ).toBeTruthy()
-    await userEvent.click(screen.getByRole('button', { name: '采用子运行' }))
-    expect(resolveChangeSetConflict).toHaveBeenCalledWith('s1', 'cs1', 'src/a.ts', 'take-child')
+    expect(screen.queryByRole('button', { name: '采用子运行' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: '继续合并已解决版本' }))
+    expect(resolveChangeSetConflict).toHaveBeenCalledWith('s1', 'cs1', 'src/a.ts', 'continue')
     cleanup()
 
     const manual = setup({
@@ -439,6 +447,41 @@ describe('ChangeSetReview', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: '撤销这次合并' }))
     expect(restoreCheckpoint).toHaveBeenCalledWith('s1', '0123456789abcdef0123456789abcdef01234567')
     expect(await screen.findByText('已恢复到合并前的检查点。')).toBeTruthy()
+  })
+
+  it('closes the restore dialog without restoring when no plan is returned', async () => {
+    const applied = changeSet({
+      status: 'applied',
+      mergedAt: 1_700_000_200_000,
+      checkpointCommit: '0123456789abcdef0123456789abcdef01234567',
+      files: [{ ...changeSet().files[0]!, status: 'accepted' }],
+    })
+    const { wrap, restoreCheckpoint } = setup({ detail: applied })
+    restoreCheckpoint.mockResolvedValueOnce(undefined as never)
+    wrap(<ChangeSetReview sessionId="s1" changeSetId="cs1" />)
+    await userEvent.click(screen.getByRole('button', { name: /撤销这次合并/ }))
+    const dialog = screen.getByRole('dialog', { name: '撤销这次合并？' })
+    await userEvent.click(within(dialog).getByRole('button', { name: '撤销这次合并' }))
+    expect(restoreCheckpoint).toHaveBeenCalled()
+    expect(screen.queryByText('已恢复到合并前的检查点。')).toBeNull()
+  })
+
+  it('does not restore when the checkpoint disappears before confirmation', async () => {
+    const applied = changeSet({
+      status: 'applied',
+      mergedAt: 1_700_000_200_000,
+      checkpointCommit: '0123456789abcdef0123456789abcdef01234567',
+      files: [{ ...changeSet().files[0]!, status: 'accepted' }],
+    })
+    const { wrap, store, restoreCheckpoint } = setup({ detail: applied })
+    wrap(<ChangeSetReview sessionId="s1" changeSetId="cs1" />)
+    await userEvent.click(screen.getByRole('button', { name: /撤销这次合并/ }))
+    const dialog = screen.getByRole('dialog', { name: '撤销这次合并？' })
+    store.setState({
+      changeSetDetails: { cs1: { ...applied, checkpointCommit: undefined } },
+    } as never)
+    await userEvent.click(within(dialog).getByRole('button', { name: '撤销这次合并' }))
+    expect(restoreCheckpoint).not.toHaveBeenCalled()
   })
 
   it('shows a back button and loads the change set', async () => {

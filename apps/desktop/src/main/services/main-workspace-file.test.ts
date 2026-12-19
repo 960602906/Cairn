@@ -5,6 +5,8 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MainFileErrorCode } from '@cairn/protocol'
 import { createMemoryStorage } from '@cairn/storage'
+import { sha256 } from './blob-store.js'
+import { createChangeSetConflictState } from './change-set-conflict-state.js'
 import { createMainWorkspaceFileReader } from './main-workspace-file.js'
 
 describe('createMainWorkspaceFileReader (ADR-0067 §6)', () => {
@@ -78,6 +80,22 @@ describe('createMainWorkspaceFileReader (ADR-0067 §6)', () => {
       size: 10,
       truncated: true,
     })
+  })
+
+  it('records a read fingerprint for the session and conflict path', async () => {
+    const conflicts = createChangeSetConflictState()
+    const read = createMainWorkspaceFileReader({ storage, conflicts })
+    await expect(read('s1', './src/a.ts')).resolves.toMatchObject({
+      content: 'export const a = 1\n',
+    })
+    expect(conflicts.readHash('s1', 'src/a.ts')).toBe(sha256(Buffer.from('export const a = 1\n')))
+  })
+
+  it('does not record fingerprints for truncated reads', async () => {
+    const conflicts = createChangeSetConflictState()
+    const read = createMainWorkspaceFileReader({ storage, conflicts, maxBytes: 4 })
+    await expect(read('s1', 'src/big.ts')).resolves.toMatchObject({ truncated: true })
+    expect(conflicts.readHash('s1', 'src/big.ts')).toBeUndefined()
   })
 
   it('rejects files outside the session conflict list', async () => {

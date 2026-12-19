@@ -1086,7 +1086,7 @@
   "changeset.rejectFile": "Reject file",
   "changeset.conflict.hint": "The main workspace changed this file after the baseline. This session's assistant has been notified to read the latest content and re-edit it in its own workspace; once done, continue the merge here.",
   "changeset.conflict.keepMain": "Keep main",
-  "changeset.conflict.takeChild": "Take child",
+  "changeset.conflict.continue": "Continue merge with resolved version",
   "changeset.conflict.manual": "Handle manually",
   "changeset.manualHint": "This file exceeds the read limit, so its content wasn't captured. Edit it yourself, then accept the file to mark it handled.",
   "changeset.binaryHint": "Binary file. Only metadata is recorded; no content diff is shown.",

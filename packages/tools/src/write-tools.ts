@@ -25,6 +25,7 @@ import {
   type FileHunk,
 } from '@cairn/protocol'
 import { createTwoFilesPatch } from 'diff'
+import { runGuardedWrite } from './file-guard.js'
 import { resolveWritableOrThrow } from './paths.js'
 import {
   bodyTokens,
@@ -33,6 +34,7 @@ import {
   READ_FILE_MAX_OUTPUT_CHARS,
   splitLines,
 } from './read-file.js'
+import type { SessionFileState } from './session-file-state.js'
 
 export interface WriteFileInput {
   readonly path: string
@@ -52,6 +54,8 @@ export const WriteFileErrorCode = {
   IsDirectory: 'tool.write_file.is_directory',
   TooLarge: 'tool.write_file.too_large',
   ChangedSincePreview: 'tool.write_file.changed_since_preview',
+  NotRead: 'tool.write_file.not_read',
+  ChangedSinceRead: 'tool.write_file.changed_since_read',
   Failed: 'tool.write_file.failed',
 } as const
 
@@ -65,6 +69,8 @@ export const EditFileErrorCode = {
   Ambiguous: 'tool.edit_file.ambiguous',
   NoChange: 'tool.edit_file.no_change',
   ChangedSincePreview: 'tool.edit_file.changed_since_preview',
+  NotRead: 'tool.edit_file.not_read',
+  ChangedSinceRead: 'tool.edit_file.changed_since_read',
   Failed: 'tool.edit_file.failed',
 } as const
 
@@ -595,15 +601,24 @@ const normalizePath = async <I extends { path: string }>(input: I, ctx: ToolCont
   return { input: { ...input, path: path.relative }, targets: { paths: [path.relative] } }
 }
 
+export interface WriteToolOptions {
+  readonly fileState?: SessionFileState
+}
+
 /** 创建 `write_file` 工具。每个实例各自保存审批前的指纹。 */
-export function createWriteFileTool(): ToolDefinition<WriteFileInput> {
+export function createWriteFileTool(
+  options: WriteToolOptions = {},
+): ToolDefinition<WriteFileInput> {
   const fingerprints = new PreviewFingerprints()
+  const fileState = options.fileState
   return {
     name: 'write_file',
     description:
       'Create a new file or overwrite an existing file in the workspace with the given content. ' +
       'Parent directories are created as needed. When overwriting, the file keeps its encoding ' +
-      '(including BOM) and line ending style. Prefer edit_file to change part of an existing file.',
+      '(including BOM) and line ending style. Overwriting an existing file requires reading it in ' +
+      'full in this session first, and the write is refused if another session changed it since ' +
+      'your last read or write. Prefer edit_file to change part of an existing file.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -625,25 +640,41 @@ export function createWriteFileTool(): ToolDefinition<WriteFileInput> {
     },
 
     async execute(input, ctx) {
-      await assertUnchanged(input, fingerprints.take(ctx.toolCallId), ctx, WriteFileErrorCode)
-      const plan = await planWrite(input, ctx)
-      if (!(await commit(plan, ctx, WriteFileErrorCode))) return cancelledOutput(plan)
-      const note = await recordChange(plan, planDiff(plan), ctx)
-      return { content: [{ type: 'text', text: plan.message + note }] }
+      const expected = fingerprints.take(ctx.toolCallId)
+      return runGuardedWrite(
+        input,
+        ctx,
+        fileState,
+        WriteFileErrorCode,
+        'written',
+        async (absolute) => {
+          await assertUnchanged(input, expected, ctx, WriteFileErrorCode)
+          const plan = await planWrite(input, ctx)
+          if (!(await commit(plan, ctx, WriteFileErrorCode))) return cancelledOutput(plan)
+          if (absolute !== undefined && fileState !== undefined) {
+            fileState.record(absolute, plan.after)
+          }
+          const note = await recordChange(plan, planDiff(plan), ctx)
+          return { content: [{ type: 'text' as const, text: plan.message + note }] }
+        },
+      )
     },
   }
 }
 
 /** 创建 `edit_file` 工具。每个实例各自保存审批前的指纹。 */
-export function createEditFileTool(): ToolDefinition<EditFileInput> {
+export function createEditFileTool(options: WriteToolOptions = {}): ToolDefinition<EditFileInput> {
   const fingerprints = new PreviewFingerprints()
+  const fileState = options.fileState
   return {
     name: 'edit_file',
     description:
       'Replace an exact piece of text in an existing file. oldText must match the file exactly ' +
       '(including indentation) and occur exactly once, unless replaceAll is true; include enough ' +
       'surrounding lines to make it unique. Line numbers from read_file are not part of the text. ' +
-      'The file keeps its encoding and line ending style. Returns a diff of the change.',
+      'The file must have been read in full in this session, and the edit is refused if another ' +
+      'session changed it since your last read or write. The file keeps its encoding and line ' +
+      'ending style. Returns a diff of the change.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -674,19 +705,32 @@ export function createEditFileTool(): ToolDefinition<EditFileInput> {
     },
 
     async execute(input, ctx) {
-      await assertUnchanged(input, fingerprints.take(ctx.toolCallId), ctx, EditFileErrorCode)
-      const plan = await planEdit(input, ctx)
-      if (!(await commit(plan, ctx, EditFileErrorCode))) return cancelledOutput(plan)
-      let diff = planDiff(plan)
-      const note = await recordChange(plan, diff, ctx)
-      const keep = Math.min(
-        READ_FILE_MAX_OUTPUT_CHARS,
-        prefixWithinTokens(diff, bodyTokens(ctx.maxOutputTokens)),
+      const expected = fingerprints.take(ctx.toolCallId)
+      return runGuardedWrite(
+        input,
+        ctx,
+        fileState,
+        EditFileErrorCode,
+        'edited',
+        async (absolute) => {
+          await assertUnchanged(input, expected, ctx, EditFileErrorCode)
+          const plan = await planEdit(input, ctx)
+          if (!(await commit(plan, ctx, EditFileErrorCode))) return cancelledOutput(plan)
+          if (absolute !== undefined && fileState !== undefined) {
+            fileState.record(absolute, plan.after)
+          }
+          let diff = planDiff(plan)
+          const note = await recordChange(plan, diff, ctx)
+          const keep = Math.min(
+            READ_FILE_MAX_OUTPUT_CHARS,
+            prefixWithinTokens(diff, bodyTokens(ctx.maxOutputTokens)),
+          )
+          if (diff.length > keep) {
+            diff = `${diff.slice(0, keep)}\n[Diff truncated. Use read_file to check the result.]`
+          }
+          return { content: [{ type: 'text' as const, text: `${plan.message}\n${diff}${note}` }] }
+        },
       )
-      if (diff.length > keep) {
-        diff = `${diff.slice(0, keep)}\n[Diff truncated. Use read_file to check the result.]`
-      }
-      return { content: [{ type: 'text', text: `${plan.message}\n${diff}${note}` }] }
     },
   }
 }
