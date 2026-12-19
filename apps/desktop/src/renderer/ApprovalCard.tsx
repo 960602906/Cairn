@@ -22,6 +22,7 @@ import {
 } from '@cairn/protocol'
 import { describeCron, isScheduleToolName } from '@cairn/core'
 import { resolveAgentName } from './agents/model.js'
+import { isEditableTarget, isInteractiveTarget } from './layout/shortcuts.js'
 import { useSessionStore } from './store-context.js'
 import { SandboxBadge } from './SandboxBadge.js'
 import { sandboxLabels } from './sandbox-labels.js'
@@ -209,18 +210,6 @@ function wording(approval: PendingApproval): 'command' | 'write' | 'other' {
   return 'other'
 }
 
-/**
- * 键盘事件是否来自输入控件。任何输入框（包括还没输入内容的搜索框、消息输入框）都算：
- * 在空输入框里敲下的第一个字符不能被当成审批快捷键，否则会把普通文字误判成“允许”。
- */
-function typing(target: EventTarget | null): boolean {
-  return (
-    target instanceof HTMLTextAreaElement ||
-    target instanceof HTMLInputElement ||
-    (target instanceof HTMLElement && target.isContentEditable)
-  )
-}
-
 function Option({
   index,
   hint,
@@ -306,13 +295,15 @@ export function ApprovalCard({
       if (event.ctrlKey || event.metaKey || event.altKey) return
       if (document.querySelector('[role="dialog"]:not([aria-hidden="true"]), [role="menu"]')) return
       // 输入框里的按键留给输入框（含刚打开、还是空的搜索框与消息输入框）。
-      if (typing(event.target) || event.target === field.current) return
+      if (isEditableTarget(event.target)) return
       const k = keys.current
       if (event.key === 'Escape') {
         event.preventDefault()
         void k.decide('deny', k.feedback)
         return
       }
+      // Enter 让给已聚焦的控件：焦点在“不运行”等按钮上时，原生激活不能变成“允许一次”。
+      if (event.key === 'Enter' && isInteractiveTarget(event.target)) return
       const action =
         event.key === '1' || event.key === 'Enter'
           ? () => void k.decide(ApprovalDecisions.ALLOW_ONCE)

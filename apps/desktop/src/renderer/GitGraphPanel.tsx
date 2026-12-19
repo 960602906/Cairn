@@ -23,7 +23,7 @@ import {
   RefreshCw,
   Search,
 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { translateError } from '@cairn/i18n'
 import {
@@ -64,6 +64,31 @@ import {
   PanelEmpty,
 } from './ui/index.js'
 
+/** 搜索框自己保存草稿并防抖提交：打字只重渲染输入框，不重绘整张提交图。 */
+const GitGraphSearch = memo(function GitGraphSearch({
+  label,
+  onQueryChange,
+}: {
+  readonly label: string
+  readonly onQueryChange: (query: string) => void
+}) {
+  const [draft, setDraft] = useState('')
+  useEffect(() => {
+    const timer = setTimeout(() => onQueryChange(draft.trim()), 200)
+    return () => clearTimeout(timer)
+  }, [draft, onQueryChange])
+  return (
+    <input
+      type="search"
+      aria-label={label}
+      placeholder={label}
+      value={draft}
+      onChange={(event) => setDraft(event.target.value)}
+      className="h-7 w-full min-w-0 rounded-sm bg-sunk pr-2 pl-7 text-note text-fg outline-none placeholder:text-faint focus:shadow-focus"
+    />
+  )
+})
+
 export interface GitGraphPanelExtraProps {
   /** 顶栏最左侧注入的视图切换器（由 `GitPanel` 提供）。 */
   readonly headerLeading?: ReactNode | undefined
@@ -89,7 +114,6 @@ export function GitGraphPanel({
   const projectId = view?.info?.projectId
 
   const [branchFilter, setBranchFilter] = useState('')
-  const [searchDraft, setSearchDraft] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [logData, setLogData] = useState<GitLogResult>()
   const [loading, setLoading] = useState(false)
@@ -106,11 +130,6 @@ export function GitGraphPanel({
   const detailSeq = useRef(0)
 
   const wide = panelWidth >= WIDE_THRESHOLD_PX
-
-  useEffect(() => {
-    const timer = setTimeout(() => setSearchQuery(searchDraft.trim()), 200)
-    return () => clearTimeout(timer)
-  }, [searchDraft])
 
   const formatError = useCallback(
     (err: unknown) =>
@@ -438,14 +457,7 @@ export function GitGraphPanel({
             aria-hidden
             className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-faint"
           />
-          <input
-            type="search"
-            aria-label={t('gitGraph.searchPlaceholder')}
-            placeholder={t('gitGraph.searchPlaceholder')}
-            value={searchDraft}
-            onChange={(event) => setSearchDraft(event.target.value)}
-            className="h-7 w-full min-w-0 rounded-sm bg-sunk pr-2 pl-7 text-note text-fg outline-none placeholder:text-faint focus:shadow-focus"
-          />
+          <GitGraphSearch label={t('gitGraph.searchPlaceholder')} onQueryChange={setSearchQuery} />
         </span>
 
         <IconButton

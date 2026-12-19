@@ -20,8 +20,10 @@ async function openMessagesTab(window: RunningApp['window']) {
   const panel = sessionPanel(window)
   const tab = panel.getByRole('tab', { name: '跨会话消息' })
   if ((await tab.count()) === 0) {
-    await panel.getByRole('button', { name: '打开其他面板' }).click()
-    await window.getByRole('menuitem', { name: '消息' }).click()
+    await panel.getByRole('tab', { name: '首页' }).click()
+    await panel.getByRole('button', { name: '打开会话消息' }).click()
+    await tab.waitFor()
+    return panel
   }
   await tab.click()
   await expect(tab).toHaveAttribute('aria-selected', 'true')
@@ -45,7 +47,7 @@ test('跨会话消息：A 发送 → B 收件箱与未读角标 → 标为已读
     await panelA.getByLabel('标题').fill('请帮忙')
     await panelA.getByLabel('内容').fill('请修复 src/a.ts')
     await panelA.getByRole('button', { name: '发送' }).click()
-    await expect(panelA.getByText('消息已发送')).toBeVisible()
+    await expect(panelA.getByText('消息已发送', { exact: true })).toBeVisible()
 
     await panelA.getByRole('radio', { name: '已发送' }).click()
     await expect(panelA.getByText('请帮忙')).toBeVisible()
@@ -56,7 +58,7 @@ test('跨会话消息：A 发送 → B 收件箱与未读角标 → 标为已读
     const panelB = await openMessagesTab(window)
     const tabB = panelB.getByRole('tab', { name: '跨会话消息' })
     await expect(tabB.locator('[data-unread-count="1"]')).toHaveText('1')
-    const inbox = panelB.getByRole('list', { name: '收件箱消息' })
+    const inbox = panelB.getByRole('list', { name: '收到的消息列表' })
     await expect(inbox.getByText('请帮忙')).toBeVisible()
     await expect(inbox.getByText('请修复 src/a.ts')).toBeVisible()
     await expect(inbox.getByText('来自 会话 A')).toBeVisible()
@@ -121,7 +123,7 @@ test('跨会话消息：开启自动处理时自动运行，关闭时只留在�
     await panelA.getByLabel('目标会话').selectOption({ label: '会话 B' })
     await panelA.getByLabel('内容').fill('自动处理：请检查构建')
     await panelA.getByRole('button', { name: '发送' }).click()
-    await expect(panelA.getByText('消息已发送')).toBeVisible()
+    await expect(panelA.getByText('消息已发送', { exact: true })).toBeVisible()
     await expect
       .poll(() =>
         chatRequests(mock.requests).some((request) =>
@@ -132,7 +134,7 @@ test('跨会话消息：开启自动处理时自动运行，关闭时只留在�
 
     await openSession(window, '会话 B')
     const panelBAfter = await openMessagesTab(window)
-    const inboxB = panelBAfter.getByRole('list', { name: '收件箱消息' })
+    const inboxB = panelBAfter.getByRole('list', { name: '收到的消息列表' })
     await expect(inboxB.getByText('自动处理：请检查构建')).toBeVisible()
     await expect(inboxB.getByRole('button', { name: '标为已读' })).toHaveCount(0)
     await expect(window.getByText('收到并处理')).toBeVisible()
@@ -148,11 +150,11 @@ test('跨会话消息：开启自动处理时自动运行，关闭时只留在�
     await panelAOff.getByLabel('目标会话').selectOption({ label: '会话 B' })
     await panelAOff.getByLabel('内容').fill('关闭开关后：只留在收件箱')
     await panelAOff.getByRole('button', { name: '发送' }).click()
-    await expect(panelAOff.getByText('消息已发送')).toBeVisible()
+    await expect(panelAOff.getByText('消息已发送', { exact: true })).toBeVisible()
 
     await openSession(window, '会话 B')
     const panelBLast = await openMessagesTab(window)
-    const inboxLast = panelBLast.getByRole('list', { name: '收件箱消息' })
+    const inboxLast = panelBLast.getByRole('list', { name: '收到的消息列表' })
     await expect(inboxLast.getByText('关闭开关后：只留在收件箱')).toBeVisible()
     await expect(inboxLast.getByRole('button', { name: '标为已读' })).toBeVisible()
     await window.waitForTimeout(800)

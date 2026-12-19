@@ -159,6 +159,17 @@ describe('QuestionCard', () => {
     })
   })
 
+  it('leaves Enter to the focused control instead of submitting', async () => {
+    const resolveQuestion = vi.fn(async () => true)
+    wrap(<QuestionCard question={single} active />, makeStore(resolveQuestion))
+
+    // 焦点在“取消”上按 Enter：取消问题，不能顺手提交草稿。
+    screen.getByRole('button', { name: '取消' }).focus()
+    await userEvent.keyboard('{Enter}')
+    expect(resolveQuestion).toHaveBeenCalledTimes(1)
+    expect(resolveQuestion).toHaveBeenCalledWith('call-1', { cancelled: true })
+  })
+
   it('does nothing on Enter before the question is answered', async () => {
     const resolveQuestion = vi.fn(async () => true)
     wrap(<QuestionCard question={single} active />, makeStore(resolveQuestion))

@@ -126,10 +126,12 @@ export function FileTreeBrowser({
   /** 已经初始化过的项目 + 隐藏项组合；切到文件标签再回来时不重建树。 */
   const treeKey = useRef<string | undefined>(undefined)
 
+  const childrenRef = useRef(children)
+  childrenRef.current = children
   const load = useCallback(
     async (dir: string, force = false) => {
       if (!project) return
-      if (!force && children[dir] !== undefined) return
+      if (!force && childrenRef.current[dir] !== undefined) return
       setLoading((current) => new Set(current).add(dir))
       setError(null)
       try {
@@ -138,7 +140,10 @@ export function FileTreeBrowser({
           ...(dir === '' ? {} : { path: dir }),
           showHidden,
         })
-        if (result) setChildren((current) => ({ ...current, [dir]: result.entries }))
+        if (result)
+          setChildren((current) =>
+            force || current[dir] === undefined ? { ...current, [dir]: result.entries } : current,
+          )
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : String(cause))
       } finally {
@@ -149,7 +154,7 @@ export function FileTreeBrowser({
         })
       }
     },
-    [children, project, showHidden],
+    [project, showHidden],
   )
 
   useEffect(() => {

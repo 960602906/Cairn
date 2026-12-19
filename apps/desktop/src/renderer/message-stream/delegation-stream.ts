@@ -3,6 +3,8 @@
  */
 import type { DelegationView, LiveMessageView, SessionView } from '@cairn/core'
 
+const EMPTY_STRING_SET: ReadonlySet<string> = new Set()
+
 export function isDelegationStream(scopedRunId: string | undefined): scopedRunId is string {
   return scopedRunId !== undefined
 }
@@ -33,7 +35,7 @@ export function approvalsAwaitingForStream(
   view: SessionView | undefined,
   scopedRunId: string | undefined,
 ): ReadonlySet<string> {
-  if (approvals === undefined || approvals.length === 0) return new Set()
+  if (approvals === undefined || approvals.length === 0) return EMPTY_STRING_SET
   if (!isDelegationStream(scopedRunId)) {
     return new Set(approvals.map((item) => item.toolCallId))
   }

@@ -21,6 +21,7 @@ import type { FileDiffMode } from './file-changes.js'
 import { FileTypeIcon } from './file-icons.js'
 import { FileViewer } from './FileViewer.js'
 import { ResizeHandle, useResizableWidth } from './layout/resize.js'
+import { useModalFocus } from './layout/modal-focus.js'
 import { lastSegment } from './paths.js'
 import { SessionHome } from './SessionHome.js'
 import { unreadMessageCount } from './session-store/messages-slice.js'
@@ -156,11 +157,6 @@ export function SessionSidePanel({
   const closingTab = useRef(false)
   /** 从首页卡片打开的页面：卡片随即消失，焦点交给新标签。 */
   const pendingPanelFocus = useRef<SessionPanelView | null>(null)
-  // Esc 关闭浮层时调用最新的 onClose，又不让它的身份变化重建焦点循环。
-  const closeRef = useRef(onClose)
-  useEffect(() => {
-    closeRef.current = onClose
-  }, [onClose])
   const { width, dragging, handleProps } = useResizableWidth({
     storageKey: 'cairn.sessionPanelWidth',
     // 改动审阅需要看清路径与 diff；默认略宽，仍可拖到更窄。
@@ -177,64 +173,8 @@ export function SessionSidePanel({
   useEffect(() => {
     setExpanded(false)
   }, [panel, open])
-  // 浮层模式是模态的：把焦点收进面板，Tab 在面板内循环，关闭后还给原控件。
-  useEffect(() => {
-    if (!open || docked) return
-    const panel = panelRef.current
-    if (!panel) return
-    const previous =
-      document.activeElement instanceof HTMLElement ? document.activeElement : undefined
-    const focusable = () =>
-      [
-        ...panel.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-        ),
-      ].filter((element) => element.tabIndex >= 0 && element.getAttribute('aria-hidden') !== 'true')
-    focusable()[0]?.focus()
-    const onKeyDown = (event: KeyboardEvent) => {
-      // 浮层是模态的，Esc 收起；正在输入或已有内层浮层处理时让给它。
-      if (event.key === 'Escape') {
-        const close = closeRef.current
-        if (close === undefined || event.defaultPrevented) return
-        const target = event.target
-        if (
-          target instanceof HTMLElement &&
-          target.closest('input, textarea, select, [contenteditable="true"]') !== null
-        )
-          return
-        event.preventDefault()
-        close()
-        return
-      }
-      if (event.key !== 'Tab') return
-      if (
-        document.querySelector(
-          '[role="menu"], [role="listbox"], [role="dialog"]:not([data-side-panel-dialog]):not([aria-hidden="true"])',
-        )
-      )
-        return
-      const items = focusable()
-      if (items.length === 0) {
-        event.preventDefault()
-        return
-      }
-      const index = items.indexOf(document.activeElement as HTMLElement)
-      const next = event.shiftKey
-        ? index <= 0
-          ? items.length - 1
-          : index - 1
-        : index === items.length - 1
-          ? 0
-          : index + 1
-      event.preventDefault()
-      items[next]?.focus()
-    }
-    panel.addEventListener('keydown', onKeyDown)
-    return () => {
-      panel.removeEventListener('keydown', onKeyDown)
-      previous?.focus()
-    }
-  }, [docked, open])
+  // 浮层模式是模态的：把焦点收进面板，Tab 在面板内循环，Esc 收起并归还焦点。
+  useModalFocus(panelRef, open && !docked, { onEscape: onClose })
   // 文件标签追加在末尾时，把当前标签带进可见区域。
   useEffect(() => {
     const node = tabRefs.current.get(panel)
@@ -330,6 +270,7 @@ export function SessionSidePanel({
       aria-hidden={!open}
       inert={!open}
       data-side-panel-dialog={docked ? undefined : ''}
+      data-modal-focus-root={docked ? undefined : ''}
       style={bottom ? undefined : { width: open ? effectiveWidth : 0 }}
       className={cn(
         'flex shrink-0 flex-col bg-paper',
@@ -518,6 +459,7 @@ export function SessionSidePanel({
               onOpenArtifacts={() => openFromHome('artifacts')}
               onOpenGit={() => openFromHome('git')}
               onOpenRun={() => openFromHome('run')}
+              onOpenMessages={() => openFromHome('messages')}
             />
           )}
           {panel !== 'home' && !isFileTab(panel) && panel !== 'files' && panel !== 'run' && (

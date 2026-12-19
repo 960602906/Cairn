@@ -134,6 +134,7 @@ export function Sidebar({
   })
   return (
     <aside
+      data-sidebar-panel
       aria-hidden={!open}
       inert={!open}
       style={{ width: open ? width : 0 }}

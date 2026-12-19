@@ -115,7 +115,7 @@ describe('MessagesPanel（ADR-0067）', () => {
       },
     })
     wrap(<MessagesPanel sessionId="s1" view={view} active />, store)
-    const inboxTab = screen.getByRole('radio', { name: /收件箱/ })
+    const inboxTab = screen.getByRole('radio', { name: /收到的消息/ })
     expect(within(inboxTab).getByText('1')).toBeTruthy()
     expect(await screen.findByText('帮我修一下')).toBeTruthy()
     expect(screen.getByText('请修复 src/a.ts')).toBeTruthy()
@@ -196,6 +196,20 @@ describe('MessagesPanel（ADR-0067）', () => {
     })
     expect(await screen.findByText('消息已发送')).toBeTruthy()
     expect((screen.getByLabelText('内容') as HTMLTextAreaElement).value).toBe('')
+  })
+
+  it('uses the shared select styling and lets the auto-handle label wrap', async () => {
+    const user = userEvent.setup()
+    const { store } = makeStore({ pair: { inbox: [], sent: [] } })
+    wrap(<MessagesPanel sessionId="s1" view={view} active />, store)
+
+    const checkbox = screen.getByRole('checkbox', { name: '空闲时自动处理收到的请求' })
+    const row = checkbox.closest('label')!
+    expect(row.className).not.toContain('shrink-0')
+    expect(row.querySelector('span')?.className).toContain('min-w-0')
+
+    await user.click(screen.getByRole('button', { name: '写消息' }))
+    expect(screen.getByLabelText('目标会话').className).toContain('select-chevron')
   })
 
   it('replies to an inbox message with replyToMessageId prefilled', async () => {

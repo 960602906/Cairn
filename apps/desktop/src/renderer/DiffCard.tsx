@@ -10,7 +10,7 @@
  * - 分栏视图左旧右新，对侧没有对应行时用斜线底纹占位，长行换行显示。
  */
 import { Undo2, UnfoldVertical } from 'lucide-react'
-import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { Fragment, memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { FileChangeKind, FileChangeStatus } from '@cairn/protocol'
 import { PathLabel } from './PathLabel.js'
@@ -125,10 +125,20 @@ export function KindBadge({ kind }: { readonly kind: FileChangeKind }) {
   )
 }
 
+/** 高亮结果的源行文本按结果对象缓存，避免每一行每次渲染都 join 一遍 token。 */
+const highlightTextCache = new WeakMap<HighlightedLines, readonly string[]>()
+function highlightedTexts(lines: HighlightedLines): readonly string[] {
+  const cached = highlightTextCache.get(lines)
+  if (cached !== undefined) return cached
+  const texts = lines.map((line) => line.map((token) => token.content).join(''))
+  highlightTextCache.set(lines, texts)
+  return texts
+}
+
 /** 某一行的高亮结果；与行内容对不上（例如单独的 CR）时按纯文本显示。 */
 function lineTokens(lines: HighlightedLines | undefined, no: number | undefined, text: string) {
   const tokens = no === undefined ? undefined : lines?.[no - 1]
-  if (tokens && tokens.map((t) => t.content).join('') === text) return tokens
+  if (tokens && (no === undefined || highlightedTexts(lines!)[no - 1] === text)) return tokens
   return [{ content: text }]
 }
 
@@ -198,7 +208,13 @@ const rowTokens = (row: DiffRow, hl: Highlights) =>
     ? lineTokens(hl.new, row.newNo, row.text)
     : lineTokens(hl.old, row.oldNo, row.text)
 
-function UnifiedRow({ row, hl }: { readonly row: DiffRow; readonly hl: Highlights }) {
+const UnifiedRow = memo(function UnifiedRow({
+  row,
+  hl,
+}: {
+  readonly row: DiffRow
+  readonly hl: Highlights
+}) {
   const style = ROW_STYLE[row.type]
   const gutter = cn('w-[46px] shrink-0 pr-2.5 text-right select-none', style.gutter)
   return (
@@ -217,9 +233,15 @@ function UnifiedRow({ row, hl }: { readonly row: DiffRow; readonly hl: Highlight
       </span>
     </div>
   )
-}
+})
 
-function SplitHalf({ row, hl }: { readonly row: DiffRow | undefined; readonly hl: Highlights }) {
+const SplitHalf = memo(function SplitHalf({
+  row,
+  hl,
+}: {
+  readonly row: DiffRow | undefined
+  readonly hl: Highlights
+}) {
   if (!row) {
     return (
       <div
@@ -246,7 +268,7 @@ function SplitHalf({ row, hl }: { readonly row: DiffRow | undefined; readonly hl
       </span>
     </div>
   )
-}
+})
 
 function Rows({
   rows,
@@ -267,17 +289,20 @@ function Rows({
   ))
 }
 
-/** 卡片宽度；没有 ResizeObserver（测试环境）时为 undefined。 */
-function useWidth(ref: React.RefObject<HTMLElement | null>) {
-  const [width, setWidth] = useState<number>()
+/** 卡片是否够宽显示分栏；只在跨过阈值时更新状态，拖动侧栏不会每像素重渲染整张 diff。 */
+function useCanSplit(ref: React.RefObject<HTMLElement | null>, minWidth: number) {
+  const [canSplit, setCanSplit] = useState<boolean>()
   useEffect(() => {
     const el = ref.current
     if (!el || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(([entry]) => setWidth(entry!.contentRect.width))
+    const observer = new ResizeObserver(([entry]) => {
+      const next = entry!.contentRect.width >= minWidth
+      setCanSplit((current) => (current === next ? current : next))
+    })
     observer.observe(el)
     return () => observer.disconnect()
-  }, [ref])
-  return width
+  }, [ref, minWidth])
+  return canSplit
 }
 
 function sameHunk(hunk: DiffHunkState, header: DiffSegment & { kind: 'hunk' }) {
@@ -418,18 +443,17 @@ export function DiffCard({
 }: DiffCardProps) {
   const { t } = useTranslation('session')
   const ref = useRef<HTMLElement>(null)
-  const width = useWidth(ref)
+  const canSplit = useCanSplit(ref, SPLIT_MIN_WIDTH) ?? true
   const [view, setView] = useState<'unified' | 'split'>('unified')
-  const canSplit = width === undefined || width >= SPLIT_MIN_WIDTH
   const split = canSplit && view === 'split'
   const ready = content.state === 'ready'
   const before = ready ? content.before.replace(/\r\n?/g, '\n') : ''
   const after = ready ? content.after.replace(/\r\n?/g, '\n') : ''
   const diff = useMemo(() => (ready ? fileDiff(before, after) : undefined), [ready, before, after])
-  const hl: Highlights = {
-    old: useHighlight(before, ready ? language : undefined),
-    new: useHighlight(after, ready ? language : undefined),
-  }
+  const oldHl = useHighlight(before, ready ? language : undefined)
+  const newHl = useHighlight(after, ready ? language : undefined)
+  // 行组件 memo 依赖 hl 的引用稳定；高亮结果本身由缓存提供稳定引用。
+  const hl = useMemo<Highlights>(() => ({ old: oldHl, new: newHl }), [oldHl, newHl])
   const counts = diff ? { added: diff.added, removed: diff.removed } : { added, removed }
   const revertedHunks = hunks.filter((hunk) => hunk.status === 'reverted').length
 

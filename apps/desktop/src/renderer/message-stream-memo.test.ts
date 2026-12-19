@@ -2,6 +2,7 @@
 import { createSessionView, type SessionView } from '@cairn/core'
 import { describe, expect, it } from 'vitest'
 import { propsEqualExceptLive, sameViewExceptLive } from './MessageStream.js'
+import { approvalsAwaitingForStream } from './message-stream/delegation-stream.js'
 
 const view = createSessionView('s1')
 
@@ -28,6 +29,15 @@ describe('已完成消息的 memo 比较', () => {
     expect(propsEqualExceptLive({ view, a: 1 }, { view: next, a: 2 })).toBe(false)
     expect(propsEqualExceptLive<{ view: SessionView; a?: number }>({ view }, { view, a: 1 })).toBe(
       false,
+    )
+  })
+
+  it('没有待审批时复用同一个空集合，流式每 token 不击穿活动组 memo', () => {
+    expect(approvalsAwaitingForStream(undefined, view, undefined)).toBe(
+      approvalsAwaitingForStream([], view, undefined),
+    )
+    expect(approvalsAwaitingForStream(undefined, view, 'run-1')).toBe(
+      approvalsAwaitingForStream([], view, undefined),
     )
   })
 })

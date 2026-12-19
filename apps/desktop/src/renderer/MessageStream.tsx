@@ -164,7 +164,8 @@ export function MessageStream({
   })
   const awaitingApprovalSet = useMemo(
     () => approvalsAwaitingForStream(approvals, view, scopedRunId),
-    [approvals, view, scopedRunId],
+    // 流式每 token 只换 view.live；tools 引用保持不变，避免击穿所有活动组的 memo。
+    [approvals, view?.tools, scopedRunId],
   )
   const {
     viewMessages,
