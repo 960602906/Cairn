@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from '@cairn/i18n'
@@ -51,14 +51,22 @@ function setup(overrides: Record<string, (params: never) => unknown> = {}) {
     const handler = handlers[method]
     return handler ? handler(params as never) : {}
   })
+  const channels = new Map<string, Set<(data: unknown) => void>>()
   const api = {
     ready: () => Promise.resolve(),
     request,
-    on: () => () => {},
+    on: (name: string, listener: (data: unknown) => void) => {
+      const channel = channels.get(name) ?? new Set<(data: unknown) => void>()
+      channel.add(listener)
+      channels.set(name, channel)
+      return () => channel.delete(listener)
+    },
   } as unknown as MainApi
   const store = createSessionStore(api)
   render(<App i18n={createI18n('zh-CN')} store={store} />)
-  return { request, store }
+  const emitChannel = (name: string, data: unknown) =>
+    channels.get(name)?.forEach((listener) => listener(data))
+  return { request, store, emitChannel }
 }
 
 const sessionButton = (item: HTMLElement) => within(item).getAllByRole('button')[0]!
@@ -158,6 +166,67 @@ describe('SessionList', () => {
     expect(request).toHaveBeenCalledWith('session.subscribe', { sessionId: 's2', afterSeq: 0 })
     expect(sessionButton(items[1]!).getAttribute('aria-current')).toBe('true')
     expect(sessionButton(items[0]!).getAttribute('aria-current')).toBeNull()
+  })
+
+  it('updates background spinners in the session list and workspace sidebar on activity.changed', async () => {
+    let statuses: Record<string, SessionSummary['status']> = { s2: 'idle', s3: 'idle' }
+    const { emitChannel } = setup({
+      'project.list': () => ({
+        projects: [{ projectId: 'p1', name: 'demo', path: '/work', createdAt: 1 }],
+      }),
+      'session.list': () => ({
+        sessions: [
+          summary('s2', '工作空间会话', statuses.s2, '/work'),
+          summary('s3', '其他会话', statuses.s3, '/other'),
+        ],
+      }),
+      'activity.list': () => ({
+        approvals: [],
+        running: [],
+        completed: [],
+        counts: { approvals: 0, running: 0 },
+      }),
+    })
+    const rows = (title: string) =>
+      screen.getAllByText(title).flatMap((node) => {
+        const item = node.closest('li')
+        return item === null ? [] : [item]
+      })
+    await waitFor(() => expect(rows('工作空间会话').length).toBeGreaterThan(0))
+    for (const item of rows('工作空间会话')) {
+      expect(within(item).queryByText('运行中')).toBeNull()
+    }
+    for (const item of rows('其他会话')) {
+      expect(within(item).queryByText('运行中')).toBeNull()
+    }
+
+    statuses = { s2: 'running', s3: 'running' }
+    act(() => emitChannel('activity.changed', {}))
+    await waitFor(
+      () => {
+        for (const item of rows('工作空间会话')) {
+          expect(within(item).getByText('运行中')).toBeTruthy()
+        }
+        for (const item of rows('其他会话')) {
+          expect(within(item).getByText('运行中')).toBeTruthy()
+        }
+      },
+      { timeout: 2000 },
+    )
+
+    statuses = { s2: 'idle', s3: 'failed' }
+    act(() => emitChannel('activity.changed', {}))
+    await waitFor(
+      () => {
+        for (const item of rows('工作空间会话')) {
+          expect(within(item).queryByText('运行中')).toBeNull()
+        }
+        for (const item of rows('其他会话')) {
+          expect(within(item).queryByText('运行中')).toBeNull()
+        }
+      },
+      { timeout: 2000 },
+    )
   })
 
   it('cycles through sessions with Ctrl+Shift+] and Ctrl+Shift+[ and wraps around', async () => {

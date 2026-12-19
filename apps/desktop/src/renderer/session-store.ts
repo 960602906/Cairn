@@ -40,7 +40,7 @@ import { createWorkspaceSlice } from './session-store/workspace-slice.js'
 import { EventTypes } from '@cairn/protocol/runtime'
 
 export { inspectionKey, readRecentAgents }
-/** 合并密集的 `activity.changed` 推送，避免主线程与 IPC 被活动角标刷新占满。 */
+/** 合并密集的 `activity.changed` 推送，避免主线程与 IPC 被活动角标和会话列表刷新占满。 */
 export const ACTIVITY_REFRESH_COALESCE_MS = 500
 
 export type {
@@ -175,6 +175,9 @@ export function createSessionStore(api: MainApi): SessionStore {
     activityRefreshTimer = setTimeout(() => {
       activityRefreshTimer = undefined
       void store.getState().refreshActivity()
+      // 主进程的活动服务已全局观察所有会话；列表只需按快照刷新运行状态，
+      // 不必把未选中会话的完整事件流订阅到界面。
+      void store.getState().refreshSessions()
     }, ACTIVITY_REFRESH_COALESCE_MS)
   }
   const offActivity = api.on('activity.changed', () => {
