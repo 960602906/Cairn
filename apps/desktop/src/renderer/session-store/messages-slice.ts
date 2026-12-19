@@ -1,9 +1,8 @@
 /**
  * 跨会话消息（ADR-0067）：读取收件箱 / 发件箱、发送与标记已读。
  *
- * - 读取结果按 sessionId 缓存在 store 里，面板和标签角标共用；列表失败不写全局 `error`，
- *   由面板就地提示并提供重试。
- * - 发送结果返回 `Outcome`，失败原因（目标不存在、跨项目、给自己发送）留在面板里显示。
+ * - 读取结果按 sessionId 缓存在 store 里，供渲染层消息接口与事件刷新使用；列表失败不写全局 `error`。
+ * - 发送结果返回 `Outcome`，失败原因（目标不存在、跨项目、给自己发送）交给调用方显示。
  * - 收到本会话的 `session.message.*` 事件时，`session-store.ts` 会重新读取列表。
  */
 import {
@@ -52,7 +51,7 @@ export interface SessionMessagesActions {
   setAutoHandleInbox(sessionId: string, enabled: boolean): Promise<boolean>
 }
 
-/** 收件箱里未读消息的条数（标签角标使用）。 */
+/** 收件箱里未读消息的条数。 */
 export function unreadMessageCount(
   messages: Readonly<Record<string, SessionMessages>> | undefined,
   sessionId: string,

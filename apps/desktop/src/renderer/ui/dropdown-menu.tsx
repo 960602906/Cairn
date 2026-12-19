@@ -1,4 +1,5 @@
 /** 下拉菜单：浮起的卡片（--sh-2），菜单项 7px 圆角、悬停叠加层。 */
+import { Check } from 'lucide-react'
 import type { ComponentProps } from 'react'
 import { DropdownMenu as MenuPrimitive } from 'radix-ui'
 import { cn } from './cn.js'
@@ -41,6 +42,29 @@ export function DropdownMenuItem({
       )}
       {...props}
     />
+  )
+}
+
+export function DropdownMenuCheckboxItem({
+  className,
+  children,
+  checked,
+  ...props
+}: ComponentProps<typeof MenuPrimitive.CheckboxItem>) {
+  return (
+    <MenuPrimitive.CheckboxItem
+      checked={checked}
+      className={cn(
+        'flex min-h-8 cursor-default select-none items-center gap-2 rounded-item px-2 py-1 outline-none data-[disabled]:opacity-45 data-[highlighted]:bg-hover [&_svg]:size-4 [&_svg]:text-muted',
+        className,
+      )}
+      {...props}
+    >
+      <span className="grid size-4 shrink-0 place-items-center">
+        {checked === true && <Check aria-hidden className="text-accent" />}
+      </span>
+      {children}
+    </MenuPrimitive.CheckboxItem>
   )
 }
 

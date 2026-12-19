@@ -916,38 +916,18 @@ describe('SessionSidePanel', () => {
     expect(await within(panel).findByText('还没有记忆')).toBeTruthy()
   })
 
-  it('offers the messages panel, loads the inbox and shows the unread badge (ADR-0067)', async () => {
+  it('does not offer a session-messages entry, tab or add-menu item', async () => {
     const user = userEvent.setup()
-    expect(SESSION_PANELS).toContain('messages')
+    expect(SESSION_PANELS).not.toContain('messages')
     const listMessages = vi.fn(async () => ({ inbox: [], sent: [] }))
-    wrap(<Harness initialPanel="home" initialTabs={[]} />, {
-      listMessages,
-      messages: {
-        s1: {
-          inbox: [
-            {
-              messageId: 'msg-1',
-              fromSessionId: 's2',
-              toSessionId: 's1',
-              kind: 'request',
-              title: '帮我修一下',
-              content: '请修复 src/a.ts',
-              status: 'unread',
-              createdAt: 1,
-            },
-          ],
-          sent: [],
-        },
-      },
-    })
-    expect(listMessages).toHaveBeenCalledWith('s1')
+    wrap(<Harness initialPanel="home" initialTabs={[]} />, { listMessages })
     const panel = screen.getByRole('dialog', { name: '会话信息' })
-    await user.click(within(panel).getByRole('button', { name: '打开会话消息' }))
-    const tab = within(panel).getByRole('tab', { name: '跨会话消息' })
-    expect(tab.getAttribute('aria-selected')).toBe('true')
-    expect(tab.querySelector('[data-unread-count="1"]')).toBeTruthy()
-    expect(await within(panel).findByText('帮我修一下')).toBeTruthy()
-    expect(within(panel).getByText('请修复 src/a.ts')).toBeTruthy()
+    expect(within(panel).queryByRole('button', { name: /会话消息|跨会话消息/ })).toBeNull()
+    expect(within(panel).queryByRole('tab', { name: /会话消息|跨会话消息/ })).toBeNull()
+    expect(listMessages).not.toHaveBeenCalled()
+    await user.click(within(panel).getByRole('button', { name: '打开其他面板' }))
+    await screen.findByRole('menu')
+    expect(screen.queryByRole('menuitem', { name: /会话消息|跨会话消息/ })).toBeNull()
   })
 
   it('registers the unified progress panel in the add menu', async () => {

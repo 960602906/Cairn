@@ -18,6 +18,9 @@
 
 ### Changed
 
+- 移除右侧工作台「会话消息」面板、首页入口、标签栏未读角标及面板内的收件箱 / 写消息 / 回复 / 标为已读操作；跨会话信箱、`@会话`、`send_message` / `read_message` 与未读消息自动注入保留。「空闲时自动处理收到的请求」改在左侧会话操作菜单开关（默认关闭）；改动集审查的冲突文件上补充说明：已通知本会话助手读取最新内容并在其工作区重新编辑，改好后由用户在这里继续合并，现有冲突操作与后台冲突报告投递不变。
+  Removed the right-workbench Session messages panel, its home entry, tab unread badge, and the in-panel inbox / compose / reply / mark-read actions; the cross-session inbox, `@session` mentions, `send_message` / `read_message`, and automatic unread injection remain. “Handle incoming requests automatically when idle” now lives in the left session actions menu (off by default), and conflicted files in change-set review explain that this session's assistant was notified to read the latest content and re-edit in its workspace before the user continues the merge here; existing conflict actions and background conflict-report delivery are unchanged.
+
 - 移除输入框工具栏里的 `#GitHub` 按钮与弹层；粘贴 GitHub Issue/PR 链接自动拉取上下文的芯片能力保留。
   Removed the `#GitHub` button and popover from the composer toolbar; pasting GitHub Issue/PR URLs still attaches context chips.
 
