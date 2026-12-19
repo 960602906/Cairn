@@ -133,6 +133,41 @@ describe('suggestionInput', () => {
     expect(request).toContain('回答二')
   })
 
+  it('returns undefined for legacy events without a turnId', () => {
+    const events = [
+      ev(1, EventTypes.SESSION_CREATED, {
+        projectId: 'p1',
+        projectPath: '/w',
+        workspacePath: '/w',
+        title: '',
+        model: sessionModel,
+      }),
+      ev(2, EventTypes.MESSAGE_USER, {
+        messageId: 'u1',
+        content: [{ type: 'text', text: '问题一' }],
+      }),
+      ev(3, EventTypes.TURN_STARTED, {}),
+      ev(4, EventTypes.MESSAGE_ASSISTANT_COMPLETED, {
+        messageId: 'a1',
+        content: [{ type: 'text', text: '回答一' }],
+        model: sessionModel,
+      }),
+      ev(5, EventTypes.TURN_COMPLETED, { durationMs: 5 }),
+      ev(6, EventTypes.MESSAGE_USER, {
+        messageId: 'u2',
+        content: [{ type: 'text', text: '问题二' }],
+      }),
+      ev(7, EventTypes.TURN_STARTED, {}),
+      ev(8, EventTypes.MESSAGE_ASSISTANT_COMPLETED, {
+        messageId: 'a2',
+        content: [{ type: 'text', text: '回答二' }],
+        model: sessionModel,
+      }),
+      ev(9, EventTypes.TURN_COMPLETED, { durationMs: 5 }),
+    ]
+    expect(suggestionInput(events)).toBeUndefined()
+  })
+
   it('uses the latest session model and ignores non-text content parts', () => {
     const changed = { providerId: 'local', modelId: 'changed' }
     const events = [
@@ -388,6 +423,8 @@ describe('normalizeSuggestion', () => {
     expect(normalizeSuggestion('继续')).toBe('继续')
     expect(normalizeSuggestion('  修复   登录  ')).toBe('修复 登录')
     expect(normalizeSuggestion('Run the tests.')).toBe('Run the tests.')
+    expect(normalizeSuggestion('修复登录。')).toBe('修复登录。')
+    expect(normalizeSuggestion('Node 20.0')).toBe('Node 20.0')
   })
 
   it('rejects empty, multi-line, too short and too long output', () => {
@@ -432,6 +469,9 @@ describe('normalizeSuggestion', () => {
       '我先跑测试',
       'Let me check',
       "I'll fix the login bug",
+      'I can fix it',
+      "I'd fix it",
+      'We will fix it',
       'Here is the fix',
     ]) {
       expect(normalizeSuggestion(value), value).toBeUndefined()
@@ -445,6 +485,8 @@ describe('normalizeSuggestion', () => {
       '**修复登录**',
       '`npm test`',
       '- 修复登录',
+      '# 修复登录',
+      '> 修复登录',
       '[run tests](https://example.com)',
       '修复 "登录" 按钮',
       'Suggestion: run tests',

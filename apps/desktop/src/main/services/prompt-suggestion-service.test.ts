@@ -366,6 +366,34 @@ describe('createPromptSuggestionService', () => {
     expect(noModel.onError).not.toHaveBeenCalled()
   })
 
+  it('returns null when the setting is turned off while the completion runs', async () => {
+    const { events } = setup()
+    let off = false
+    const service = createPromptSuggestionService({
+      events,
+      settings: {
+        get: () => ({
+          locale: 'zh-CN',
+          providers: [],
+          ...(off ? { promptSuggestions: false } : {}),
+        }),
+        hostModelConfig: configOf,
+        credentialRef: () => undefined,
+      },
+      credentials: { resolve: async () => undefined },
+      complete: async () => {
+        off = true
+        return { ok: true, text: '迟到建议', usage: { inputTokens: 1, outputTokens: 1 } }
+      },
+      now: () => 50,
+    })
+    publish(events, twoTurns())
+    await expect(
+      service.suggest({ sessionId: 's1', requestId: 'r1', turnId: 't2' }),
+    ).resolves.toEqual({ suggestion: null })
+    expect(usages(events)).toHaveLength(1)
+  })
+
   it('cancels an unknown request and stops without in-flight requests as no-ops', () => {
     const { events, onError, service } = setup()
     service.cancel({ requestId: 'unknown' })
