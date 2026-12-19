@@ -25,6 +25,7 @@ import type {
   CommandOutputPush,
   ChangeSetSummary,
   CheckpointRestorePlan,
+  ClaudeCompatMode,
   ContentPart,
   ErrorInfo,
   FileChangeSummary,
@@ -53,6 +54,7 @@ import type {
   PermissionEffect,
   PermissionRule,
   PermissionRuleEntry,
+  ProjectRulesInspectResult,
   ProjectSummary,
   PromptAgent,
   PromptSession,
@@ -384,10 +386,17 @@ export interface SessionActions extends SessionMessagesActions {
       name?: string
       readAgentsMd?: boolean
       enableProjectSkills?: boolean
+      readScopedRules?: boolean
+      claudeCompatMode?: ClaudeCompatMode
       pinned?: boolean
       archived?: boolean
     },
   ): Promise<ProjectSummary | undefined>
+  /** 只读检查项目的根指令与按需规则清单（M14 R-05）。 */
+  inspectProjectRules(
+    projectId: string,
+    sessionId?: string,
+  ): Promise<ProjectRulesInspectResult | undefined>
   /** 从列表移除项目（M3-02），不删除目录和会话；成功时返回 true。 */
   removeProject(projectId: string): Promise<boolean>
   /**

@@ -6,6 +6,7 @@
  */
 import {
   Archive,
+  BookOpen,
   ChevronDown,
   ChevronRight,
   FolderOpen,
@@ -22,6 +23,7 @@ import { useTranslation } from 'react-i18next'
 import { PROJECT_NAME_MAX_LENGTH, type ProjectSummary, type SessionSummary } from '@cairn/protocol'
 import { getMainApi } from './api.js'
 import { projectDisplayName } from './project-name.js'
+import { ProjectRulesDialog } from './ProjectRulesDialog.js'
 import { SessionItem } from './SessionList.js'
 import { isSidebarSession } from './session-sidebar.js'
 import { useSessionStore } from './store-context.js'
@@ -89,6 +91,7 @@ function WorkspaceRow({
   const [collapsed, setCollapsed] = useState(false)
   const [showAll, setShowAll] = useState(false)
   const [renaming, setRenaming] = useState(false)
+  const [rulesOpen, setRulesOpen] = useState(false)
   const [nameDraft, setNameDraft] = useState(displayName)
   const [savingName, setSavingName] = useState(false)
   const [renameFailed, setRenameFailed] = useState(false)
@@ -258,6 +261,10 @@ function WorkspaceRow({
               </DropdownMenuItem>
             )}
             <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => setRulesOpen(true)}>
+              <BookOpen />
+              {t('workspace.rules')}
+            </DropdownMenuItem>
             <DropdownMenuItem onSelect={browseExplorer}>
               <FolderOpen />
               {t('workspace.browseExplorer')}
@@ -274,6 +281,7 @@ function WorkspaceRow({
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      <ProjectRulesDialog project={project} open={rulesOpen} onOpenChange={setRulesOpen} />
       <Dialog open={renaming} onOpenChange={setRenaming}>
         <DialogContent className="w-[min(420px,calc(100vw-32px))]">
           <DialogTitle>{t('workspace.rename.title')}</DialogTitle>

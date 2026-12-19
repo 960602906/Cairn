@@ -41,6 +41,7 @@ export type WorkspaceActionKeys =
   | 'refreshProjects'
   | 'openProject'
   | 'updateProject'
+  | 'inspectProjectRules'
   | 'removeProject'
   | 'refreshActivity'
   | 'refreshCommands'
@@ -321,6 +322,15 @@ export function createWorkspaceSlice({ api, set, get, run }: SliceContext): {
         projects: state.projects.map((item) => (item.projectId === projectId ? project : item)),
       }))
       return project
+    },
+
+    async inspectProjectRules(projectId, sessionId) {
+      return run(() =>
+        api.request('project.rules.inspect', {
+          projectId,
+          ...(sessionId ? { sessionId } : {}),
+        }),
+      )
     },
 
     async removeProject(projectId) {

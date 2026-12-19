@@ -56,13 +56,17 @@ export function ContextUsage({
   const error = inspection?.error === undefined || notFound ? undefined : inspection.error
   const interactedOutside = useRef(false)
   const [memoryExpanded, setMemoryExpanded] = useState(false)
+  const [rulesExpanded, setRulesExpanded] = useState(false)
 
   useEffect(() => {
     if (open) void inspectRun(sessionId)
   }, [open, inspectRun, sessionId])
 
   useEffect(() => {
-    if (!open) setMemoryExpanded(false)
+    if (!open) {
+      setMemoryExpanded(false)
+      setRulesExpanded(false)
+    }
   }, [open])
 
   return (
@@ -253,6 +257,56 @@ export function ContextUsage({
                         <MemorySpine scope={item.scope} className="h-3.5 w-[2px]" />
                         <span className="min-w-0 flex-1 truncate text-fg2" title={item.content}>
                           {item.content}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+            </section>
+          )}
+          {snapshot?.rules !== undefined && snapshot.rules.files.length > 0 && (
+            <section className="border-t-hairline border-hair pt-3">
+              <div className="overflow-hidden rounded-item bg-sunk">
+                <button
+                  type="button"
+                  aria-expanded={rulesExpanded}
+                  aria-controls="context-usage-rules-list"
+                  onClick={() => setRulesExpanded((value) => !value)}
+                  className="flex w-full items-center gap-2 px-2.5 py-2 text-left outline-none transition-colors hover:bg-hover focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent"
+                >
+                  <span className="min-w-0 flex-1 text-note font-medium text-fg">
+                    {t('composer.context.rulesTitle')}
+                  </span>
+                  <span className="shrink-0 tabular text-note text-muted">
+                    {snapshot.rules.dropped > 0
+                      ? t('composer.context.rulesCollapsed', {
+                          count: snapshot.rules.files.length,
+                          dropped: snapshot.rules.dropped,
+                        })
+                      : t('composer.context.rulesCount', { count: snapshot.rules.files.length })}
+                  </span>
+                  <ChevronRight
+                    aria-hidden
+                    className={cn(
+                      'size-3.5 shrink-0 text-faint transition-transform',
+                      rulesExpanded && 'rotate-90',
+                    )}
+                  />
+                </button>
+                {rulesExpanded ? (
+                  <ul
+                    id="context-usage-rules-list"
+                    aria-label={t('composer.context.rulesTitle')}
+                    className="flex max-h-28 flex-col gap-0.5 overflow-y-auto border-t-hairline border-hair px-2.5 py-1.5"
+                  >
+                    {snapshot.rules.files.map((item) => (
+                      <li
+                        key={item.relPath}
+                        className="flex items-center gap-2 py-0.5 font-mono text-micro text-fg2"
+                      >
+                        <span className="min-w-0 flex-1 truncate" title={item.relPath}>
+                          {item.relPath}
                         </span>
                       </li>
                     ))}
