@@ -3,6 +3,13 @@
 本文件记录 Cairn 的用户可见变化，格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### Added
+
+- Diff 行内批注与批量回传（M14）：在改动审阅（本轮变更、右侧改动栏、文件 Diff 视图与改动集审阅）的合并与分栏视图中，支持悬停行号槽添加单行或 `Shift + 点击` 多行范围批注（支持编辑、删除、失配行号提示与 30 天草稿持久化）；底部汇总条实时统计跨文件批注数，支持一键打包发送给当前会话（失败保留草稿）或放入输入框补充说明；整文件撤销成功后自动清理该文件待发批注。
+  Inline diff review comments and batch send (M14): unified and split diff views across Turn Changes, Session Changes, File Viewer, and Change Set Review now support gutter triggers for single-line and `Shift+click` multi-line range comments (with inline edit/delete, orphaned-line indicators, and 30-day draft persistence); a summary bar tracks pending comments across files and lets you send them in one structured prompt (preserving drafts on failure) or insert them into the composer; reverting a file clears its pending comments.
+
 ## [0.2.6] - 2026-12-19
 
 ### Added
