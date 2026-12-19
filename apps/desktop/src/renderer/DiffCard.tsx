@@ -13,6 +13,18 @@ import { Undo2, UnfoldVertical } from 'lucide-react'
 import { Fragment, memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { FileChangeKind, FileChangeStatus } from '@cairn/protocol'
+import {
+  CommentGutterButton,
+  diffAnchorKey,
+  DiffCommentEditor,
+  DiffCommentList,
+  isDiffLineSelected,
+  useDiffInlineCommentsState,
+  type DiffInlineCommentsProp,
+  type DiffInlineRenderContext,
+  type LineTriggerHandler,
+} from './DiffCommentThread.js'
+import { rowSideAndLine, type DiffCommentSide } from './diff-comments-model.js'
 import { PathLabel } from './PathLabel.js'
 import {
   fileDiff,
@@ -40,6 +52,8 @@ export type DiffContent =
   | { readonly state: 'too_large' }
   | { readonly state: 'error' }
 
+export type { DiffInlineCommentsProp }
+
 export interface DiffCardProps {
   readonly path: string
   readonly kind: FileChangeKind
@@ -54,6 +68,7 @@ export interface DiffCardProps {
   readonly hunks?: readonly DiffHunkState[]
   readonly onRevertHunk?: ((hunkIndex: number) => void) | undefined
   readonly revertHunkDisabled?: boolean
+  readonly inlineComments?: DiffInlineCommentsProp | undefined
   readonly className?: string
 }
 
@@ -211,14 +226,25 @@ const rowTokens = (row: DiffRow, hl: Highlights) =>
 const UnifiedRow = memo(function UnifiedRow({
   row,
   hl,
+  onTriggerLine,
+  selected,
 }: {
   readonly row: DiffRow
   readonly hl: Highlights
+  readonly onTriggerLine?: LineTriggerHandler | undefined
+  readonly selected?: boolean
 }) {
   const style = ROW_STYLE[row.type]
   const gutter = cn('w-[46px] shrink-0 pr-2.5 text-right select-none', style.gutter)
+  const target = onTriggerLine ? rowSideAndLine(row) : undefined
   return (
-    <div className={cn('flex', style.row)} data-type={row.type}>
+    <div
+      className={cn('group/row relative flex', style.row, selected && 'bg-accent-soft')}
+      data-type={row.type}
+    >
+      {target && onTriggerLine && (
+        <CommentGutterButton side={target.side} line={target.line} onTrigger={onTriggerLine} />
+      )}
       <span aria-hidden className={cn(gutter, 'text-gutter')}>
         {row.oldNo}
       </span>
@@ -238,9 +264,15 @@ const UnifiedRow = memo(function UnifiedRow({
 const SplitHalf = memo(function SplitHalf({
   row,
   hl,
+  side,
+  onTriggerLine,
+  selected,
 }: {
   readonly row: DiffRow | undefined
   readonly hl: Highlights
+  readonly side: DiffCommentSide
+  readonly onTriggerLine?: LineTriggerHandler | undefined
+  readonly selected?: boolean
 }) {
   if (!row) {
     return (
@@ -251,9 +283,19 @@ const SplitHalf = memo(function SplitHalf({
     )
   }
   const style = ROW_STYLE[row.type]
-  const no = row.type === 'add' ? row.newNo : row.oldNo
+  const no = side === 'new' ? row.newNo : row.oldNo
   return (
-    <div className={cn('flex min-w-0 flex-1', style.row)} data-type={row.type}>
+    <div
+      className={cn(
+        'group/row relative flex min-w-0 flex-1',
+        style.row,
+        selected && 'bg-accent-soft',
+      )}
+      data-type={row.type}
+    >
+      {onTriggerLine && no !== undefined && (
+        <CommentGutterButton side={side} line={no} onTrigger={onTriggerLine} />
+      )}
       <span
         aria-hidden
         className={cn('w-[46px] shrink-0 pr-2.5 text-right text-gutter select-none', style.gutter)}
@@ -274,19 +316,114 @@ function Rows({
   rows,
   split,
   hl,
+  inline,
 }: {
   readonly rows: readonly DiffRow[]
   readonly split: boolean
   readonly hl: Highlights
+  readonly inline?: DiffInlineRenderContext | undefined
 }) {
-  if (!split) return rows.map((row, i) => <UnifiedRow key={i} row={row} hl={hl} />)
-  return toSplitRows(rows).map((pair, i) => (
-    <div key={i} className="flex">
-      <SplitHalf row={pair.left} hl={hl} />
-      <div aria-hidden className="w-[0.5px] shrink-0 bg-hair2" />
-      <SplitHalf row={pair.right} hl={hl} />
-    </div>
-  ))
+  if (!split) {
+    return rows.map((row, i) => {
+      const target = inline ? rowSideAndLine(row) : undefined
+      const rowComments =
+        inline && target
+          ? inline.commentsByKey.get(diffAnchorKey(target.side, target.line))
+          : undefined
+      const showEditor =
+        inline !== undefined &&
+        target !== undefined &&
+        inline.draftAnchor?.side === target.side &&
+        inline.draftAnchor.endLine === target.line
+      return (
+        <Fragment key={i}>
+          <UnifiedRow
+            row={row}
+            hl={hl}
+            onTriggerLine={inline?.onTriggerLine}
+            selected={
+              target !== undefined &&
+              isDiffLineSelected(inline?.draftAnchor, target.side, target.line)
+            }
+          />
+          {inline && rowComments && (
+            <DiffCommentList
+              comments={rowComments}
+              onUpdate={inline.onUpdate}
+              onDelete={inline.onDelete}
+            />
+          )}
+          {inline && showEditor && inline.draftAnchor && (
+            <DiffCommentEditor
+              anchor={inline.draftAnchor}
+              onSave={inline.onSaveDraft}
+              onCancel={inline.onCancelDraft}
+            />
+          )}
+        </Fragment>
+      )
+    })
+  }
+  return toSplitRows(rows).map((pair, i) => {
+    const leftNo = pair.left?.oldNo
+    const rightNo = pair.right?.newNo
+    const leftComments =
+      inline && leftNo !== undefined
+        ? inline.commentsByKey.get(diffAnchorKey('old', leftNo))
+        : undefined
+    const rightComments =
+      inline && rightNo !== undefined
+        ? inline.commentsByKey.get(diffAnchorKey('new', rightNo))
+        : undefined
+    const combined =
+      leftComments || rightComments
+        ? [...(leftComments ?? []), ...(rightComments ?? [])]
+        : undefined
+    const showEditor =
+      inline !== undefined &&
+      inline.draftAnchor !== undefined &&
+      ((inline.draftAnchor.side === 'old' && inline.draftAnchor.endLine === leftNo) ||
+        (inline.draftAnchor.side === 'new' && inline.draftAnchor.endLine === rightNo))
+    return (
+      <Fragment key={i}>
+        <div className="flex">
+          <SplitHalf
+            row={pair.left}
+            hl={hl}
+            side="old"
+            onTriggerLine={inline?.onTriggerLine}
+            selected={
+              leftNo !== undefined && isDiffLineSelected(inline?.draftAnchor, 'old', leftNo)
+            }
+          />
+          <div aria-hidden className="w-[0.5px] shrink-0 bg-hair2" />
+          <SplitHalf
+            row={pair.right}
+            hl={hl}
+            side="new"
+            onTriggerLine={inline?.onTriggerLine}
+            selected={
+              rightNo !== undefined && isDiffLineSelected(inline?.draftAnchor, 'new', rightNo)
+            }
+          />
+        </div>
+        {inline && combined && (
+          <DiffCommentList
+            comments={combined}
+            onUpdate={inline.onUpdate}
+            onDelete={inline.onDelete}
+          />
+        )}
+        {inline && showEditor && inline.draftAnchor && (
+          <DiffCommentEditor
+            anchor={inline.draftAnchor}
+            onSave={inline.onSaveDraft}
+            onCancel={inline.onCancelDraft}
+          />
+        )}
+      </Fragment>
+    )
+  })
 }
 
 /** 卡片是否够宽显示分栏；只在跨过阈值时更新状态，拖动侧栏不会每像素重渲染整张 diff。 */
@@ -322,6 +459,7 @@ function DiffBody({
   hunks,
   onRevertHunk,
   revertHunkDisabled,
+  inline,
 }: {
   readonly segments: readonly DiffSegment[]
   readonly split: boolean
@@ -329,6 +467,7 @@ function DiffBody({
   readonly hunks: readonly DiffHunkState[]
   readonly onRevertHunk: ((hunkIndex: number) => void) | undefined
   readonly revertHunkDisabled: boolean
+  readonly inline?: DiffInlineRenderContext | undefined
 }) {
   const { t } = useTranslation('session')
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set())
@@ -393,11 +532,11 @@ function DiffBody({
                 )
               )}
             </div>
-            {open && <Rows rows={rows} split={split} hl={hl} />}
+            {open && <Rows rows={rows} split={split} hl={hl} inline={inline} />}
           </div>
         )}
         {segment.kind === 'hunk' ? null : open ? (
-          <Rows rows={rows} split={split} hl={hl} />
+          <Rows rows={rows} split={split} hl={hl} inline={inline} />
         ) : (
           <button
             type="button"
@@ -439,6 +578,7 @@ export function DiffCard({
   hunks = [],
   onRevertHunk,
   revertHunkDisabled = false,
+  inlineComments,
   className,
 }: DiffCardProps) {
   const { t } = useTranslation('session')
@@ -450,12 +590,19 @@ export function DiffCard({
   const before = ready ? content.before.replace(/\r\n?/g, '\n') : ''
   const after = ready ? content.after.replace(/\r\n?/g, '\n') : ''
   const diff = useMemo(() => (ready ? fileDiff(before, after) : undefined), [ready, before, after])
+  const allRows = useMemo(() => (diff ? diff.segments.flatMap((seg) => seg.rows) : []), [diff])
   const oldHl = useHighlight(before, ready ? language : undefined)
   const newHl = useHighlight(after, ready ? language : undefined)
   // 行组件 memo 依赖 hl 的引用稳定；高亮结果本身由缓存提供稳定引用。
   const hl = useMemo<Highlights>(() => ({ old: oldHl, new: newHl }), [oldHl, newHl])
   const counts = diff ? { added: diff.added, removed: diff.removed } : { added, removed }
   const revertedHunks = hunks.filter((hunk) => hunk.status === 'reverted').length
+  const { inlineCtx, orphanedComments } = useDiffInlineCommentsState(
+    path,
+    allRows,
+    diff !== undefined,
+    inlineComments,
+  )
 
   const message = !diff
     ? t(`diff.${content.state}`)
@@ -489,6 +636,14 @@ export function DiffCard({
         {revertedHunks > 0 && (
           <span className="text-muted">
             {t('diff.revertedCount', { reverted: revertedHunks, total: hunks.length })}
+          </span>
+        )}
+        {inlineComments && inlineComments.comments.length > 0 && (
+          <span
+            data-testid="diff-comment-count"
+            className="shrink-0 rounded-xs bg-accent-soft px-1.5 py-px text-micro text-accent"
+          >
+            {t('diff.comment.badge', { count: inlineComments.comments.length })}
           </span>
         )}
         <span className="ml-auto flex shrink-0 items-center gap-1 text-muted">
@@ -539,7 +694,16 @@ export function DiffCard({
               hunks={hunks}
               onRevertHunk={onRevertHunk}
               revertHunkDisabled={revertHunkDisabled}
+              inline={inlineCtx}
             />
+            {inlineComments && orphanedComments.length > 0 && (
+              <DiffCommentList
+                comments={orphanedComments}
+                orphaned
+                onUpdate={inlineComments.onUpdate}
+                onDelete={inlineComments.onDelete}
+              />
+            )}
           </div>
         </div>
       )}

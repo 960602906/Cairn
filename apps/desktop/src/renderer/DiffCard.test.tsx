@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { I18nextProvider } from 'react-i18next'
@@ -274,5 +274,131 @@ describe('LineContent', () => {
     ])
     expect(spans[3]!.getAttribute('style')).toContain('font-style: italic')
     expect(spans[3]!.getAttribute('style')).toContain('font-weight: 600')
+  })
+})
+
+describe('DiffCard：行内批注', () => {
+  it('未传 inlineComments 时不渲染批注按钮与徽章', () => {
+    card()
+    expect(screen.queryByRole('button', { name: /添加批注/ })).toBeNull()
+    expect(screen.queryByTestId('diff-comment-count')).toBeNull()
+  })
+
+  it('合并视图支持单击添加、Shift 多行选区、编辑、删除与失配批注展示', async () => {
+    const user = userEvent.setup()
+    const onAdd = vi.fn()
+    const onUpdate = vi.fn()
+    const onDelete = vi.fn()
+
+    card({
+      inlineComments: {
+        comments: [
+          {
+            id: 'c1',
+            sessionId: 's1',
+            path: 'src/a.js',
+            source: 'session-change',
+            side: 'new',
+            startLine: 2,
+            endLine: 2,
+            codeSnippet: '  let total = 2',
+            body: '建议改成 const',
+            createdAt: 1,
+            updatedAt: 1,
+          },
+          {
+            id: 'c2',
+            sessionId: 's1',
+            path: 'src/a.js',
+            source: 'session-change',
+            side: 'new',
+            startLine: 2,
+            endLine: 2,
+            codeSnippet: '  let total = 2',
+            body: '同行的第二条批注',
+            createdAt: 2,
+            updatedAt: 2,
+          },
+          {
+            id: 'c-orphan',
+            sessionId: 's1',
+            path: 'src/a.js',
+            source: 'session-change',
+            side: 'new',
+            startLine: 999,
+            endLine: 999,
+            codeSnippet: 'gone',
+            body: '行号已失配的批注',
+            createdAt: 3,
+            updatedAt: 3,
+          },
+        ],
+        onAdd,
+        onUpdate,
+        onDelete,
+      },
+    })
+
+    expect(screen.getByTestId('diff-comment-count').textContent).toBe('3 条批注')
+    expect(screen.getByText('建议改成 const')).toBeTruthy()
+    expect(screen.getByText('同行的第二条批注')).toBeTruthy()
+    expect(screen.getByText('行号已失配的批注')).toBeTruthy()
+    expect(screen.getByText('以下批注的原行号已发生变化')).toBeTruthy()
+
+    // Click line 2 (new) gutter button, then Shift+click line 3 (new) to form range 2-3
+    const addLine2 = screen.getAllByRole('button', { name: '在第 2 行添加批注' })
+    await user.click(addLine2[1]!)
+    expect(screen.getByTestId('diff-comment-editor')).toBeTruthy()
+
+    const addLine3 = screen.getByRole('button', { name: '在第 3 行添加批注' })
+    fireEvent.click(addLine3, { shiftKey: true })
+    expect(screen.getByText('第 2-3 行（新）')).toBeTruthy()
+
+    await user.type(screen.getByRole('textbox'), '把这两行合并')
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    expect(onAdd).toHaveBeenCalledWith(
+      { side: 'new', startLine: 2, endLine: 3 },
+      '  let total = 2\n  return total',
+      '把这两行合并',
+    )
+    expect(screen.queryByTestId('diff-comment-editor')).toBeNull()
+  })
+
+  it('分栏视图支持左右两栏添加与展示批注', async () => {
+    const user = userEvent.setup()
+    const onAdd = vi.fn()
+
+    card({
+      inlineComments: {
+        comments: [
+          {
+            id: 'c-old',
+            sessionId: 's1',
+            path: 'src/a.js',
+            source: 'session-change',
+            side: 'old',
+            startLine: 2,
+            endLine: 2,
+            codeSnippet: '  let total = 1',
+            body: '旧代码批注',
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        ],
+        onAdd,
+        onUpdate: vi.fn(),
+        onDelete: vi.fn(),
+      },
+    })
+
+    await user.click(screen.getByRole('button', { name: '分栏' }))
+    expect(screen.getByText('旧代码批注')).toBeTruthy()
+
+    // Trigger editor on right side line 2 and cancel
+    const addButtons = screen.getAllByRole('button', { name: '在第 2 行添加批注' })
+    await user.click(addButtons[1]!)
+    expect(screen.getByText('第 2 行（新）')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: '取消' }))
+    expect(screen.queryByTestId('diff-comment-editor')).toBeNull()
   })
 })
