@@ -24,27 +24,31 @@ export function useEnteringIds(
   live: readonly LiveMessageView[],
 ): ReadonlySet<string> {
   const initial = useRef<ReadonlySet<string> | null>(null)
+  /** 已经播过入场动画的 id；只在这里增量扩展，避免每 token 重建集合。 */
+  const seen = useRef<ReadonlySet<string> | null>(null)
   if (initial.current === null) {
     const seed = new Set<string>()
     for (const message of messages) seed.add(message.messageId)
     for (const message of live) seed.add(message.messageId)
     initial.current = seed
+    seen.current = seed
   }
+  const liveRef = useRef(live)
+  liveRef.current = live
+  const liveIdsKey = live.map((message) => message.messageId).join('\u0000')
   return useMemo(() => {
-    const base = initial.current!
+    const seenSet = seen.current!
     let entering: Set<string> | undefined
-    for (const message of messages) {
-      if (!base.has(message.messageId)) {
+    const mark = (id: string) => {
+      if (!seenSet.has(id)) {
         entering ??= new Set()
-        entering.add(message.messageId)
+        entering.add(id)
       }
     }
-    for (const message of live) {
-      if (!base.has(message.messageId)) {
-        entering ??= new Set()
-        entering.add(message.messageId)
-      }
-    }
-    return entering ?? EMPTY_STRING_SET
-  }, [messages, live])
+    for (const message of messages) mark(message.messageId)
+    for (const message of liveRef.current) mark(message.messageId)
+    if (entering === undefined) return EMPTY_STRING_SET
+    seen.current = new Set([...seenSet, ...entering])
+    return entering
+  }, [messages, liveIdsKey])
 }

@@ -62,15 +62,21 @@ test('Windows / Linux 自绘窗口按钮可以点击', async ({ launch }) => {
   })
   expect(afterDragHeader).toBe(true)
 
-  // 打开弹窗后，按钮仍在遮罩之上：命中的元素必须是窗口按钮本身。
+  // 打开弹窗后，窗口按钮在模态遮罩之下：命中的不是按钮，弹窗关闭后恢复可点。
   await window.keyboard.press('Control+K')
   await expect(window.getByRole('dialog')).toBeVisible()
+  expect(await hitTest(window, ['最小化窗口', '最大化窗口', '关闭窗口'])).toEqual([
+    'none',
+    'none',
+    'none',
+  ])
+  await window.keyboard.press('Escape')
+  await expect(window.getByRole('dialog')).toBeHidden()
   expect(await hitTest(window, ['最小化窗口', '最大化窗口', '关闭窗口'])).toEqual([
     '最小化窗口',
     '最大化窗口',
     '关闭窗口',
   ])
-  await window.keyboard.press('Escape')
 
   if (process.platform === 'win32') {
     await window.getByRole('button', { name: '最大化窗口' }).click()

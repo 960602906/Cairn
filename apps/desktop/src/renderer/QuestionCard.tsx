@@ -19,7 +19,7 @@ import type {
   AskUserResolution,
   PendingQuestion,
 } from '@cairn/protocol'
-import { isEditableTarget } from './layout/shortcuts.js'
+import { isEditableTarget, isInteractiveTarget } from './layout/shortcuts.js'
 import { useSessionStore } from './store-context.js'
 import { Button, cn, FloatCard, floatChipClass } from './ui/index.js'
 
@@ -178,6 +178,8 @@ export function QuestionCard({
       const k = keys.current
       if (event.key === 'Enter') {
         if (!k.complete || k.busy) return
+        // Enter 让给已聚焦的控件（按钮原生激活），避免焦点在“取消”上时误提交。
+        if (isInteractiveTarget(event.target)) return
         event.preventDefault()
         void k.submit()
         return

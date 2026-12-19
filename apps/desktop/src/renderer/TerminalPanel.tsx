@@ -29,13 +29,16 @@ import { fileRefsInText } from './file-refs.js'
 import { COMPOSER_INSERT_EVENT } from './layout/shortcuts.js'
 import { lastSegment } from './paths.js'
 import type { SessionPanelContext } from './SessionPanels.js'
+import { findTerminalBufferMatches, type TerminalSearchMatch } from './terminal-panel-search.js'
 import { IconButton, PanelEmpty } from './ui/index.js'
+
+export { findTerminalBufferMatches } from './terminal-panel-search.js'
+export type { TerminalSearchMatch } from './terminal-panel-search.js'
 
 const RESIZE_DEBOUNCE_MS = 100
 const DEFAULT_COLS = 80
 const DEFAULT_ROWS = 24
 const SCROLLBACK_LINES = 5000
-const MAX_SEARCH_MATCHES = 1000
 
 /** 记录每个会话当前已打开的终端 ID；仅在显式关闭标签或结束终端时关闭 PTY。 */
 const activeTerminals = new Map<string, string>()
@@ -59,38 +62,6 @@ export function formatTerminalSelectionSnippet(raw: string): string | undefined 
   }
   const fence = '`'.repeat(Math.max(3, maxBackticks + 1))
   return `${fence}\n${normalized}\n${fence}\n`
-}
-
-export interface TerminalSearchMatch {
-  readonly row: number
-  readonly col: number
-  readonly length: number
-}
-
-/** 在 xterm 活动缓冲区中按大小写不敏感查找全部非重叠命中。 */
-export function findTerminalBufferMatches(
-  term: Pick<Terminal, 'buffer'> | null,
-  query: string,
-): readonly TerminalSearchMatch[] {
-  const needle = query.toLocaleLowerCase()
-  if (!term || needle === '') return []
-  const activeBuffer = term.buffer?.active
-  if (!activeBuffer) return []
-  const matches: TerminalSearchMatch[] = []
-  for (let row = 0; row < activeBuffer.length; row += 1) {
-    const line = activeBuffer.getLine(row)?.translateToString(false) ?? ''
-    if (line === '') continue
-    const lower = line.toLocaleLowerCase()
-    let cursor = 0
-    while (cursor <= lower.length - needle.length) {
-      const idx = lower.indexOf(needle, cursor)
-      if (idx === -1) break
-      matches.push({ row, col: idx, length: query.length })
-      if (matches.length >= MAX_SEARCH_MATCHES) return matches
-      cursor = idx + needle.length
-    }
-  }
-  return matches
 }
 
 function clampDimension(value: number, fallback: number): number {
@@ -185,6 +156,8 @@ export function TerminalPanel({
   const [searchQuery, setSearchQuery] = useState('')
   const [activeMatchIndex, setActiveMatchIndex] = useState(0)
   const [bufferRevision, setBufferRevision] = useState(0)
+  const searchOpenRef = useRef(searchOpen)
+  searchOpenRef.current = searchOpen
 
   const focusTerminalMatch = useCallback((match: TerminalSearchMatch | undefined) => {
     const instance = termRef.current
@@ -256,15 +229,22 @@ export function TerminalPanel({
     )
   }, [searchMatches.length])
 
+  /** 查询变化时定位首个命中；只扫描一次（searchMatches 的 useMemo），缓冲区更新不重复抢焦点。 */
+  const focusedQuery = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (!searchOpen || searchQuery.trim() === '') {
+      focusedQuery.current = undefined
+      return
+    }
+    if (focusedQuery.current === searchQuery) return
+    focusedQuery.current = searchQuery
+    focusTerminalMatch(searchMatches[0])
+  }, [focusTerminalMatch, searchMatches, searchOpen, searchQuery])
+
   const handleSearchQueryChange = (value: string) => {
     setSearchQuery(value)
     setActiveMatchIndex(0)
-    if (value.trim() === '') {
-      termRef.current?.clearSelection()
-      return
-    }
-    const nextMatches = findTerminalBufferMatches(termRef.current, value)
-    focusTerminalMatch(nextMatches[0])
+    if (value.trim() === '') termRef.current?.clearSelection()
   }
 
   const stepSearchMatch = (delta: 1 | -1) => {
@@ -490,7 +470,8 @@ export function TerminalPanel({
 
       const writeChunk = (chunk: string) => {
         instance.write(chunk, () => {
-          if (!disposed) setBufferRevision((prev) => prev + 1)
+          // 搜索没开时不需要驱动面板重渲染；term 自己在写缓冲区。
+          if (!disposed && searchOpenRef.current) setBufferRevision((prev) => prev + 1)
         })
       }
 

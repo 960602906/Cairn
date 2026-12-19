@@ -17,6 +17,31 @@ export function isEditableTarget(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && target.isContentEditable
 }
 
+/** 可按 Enter / 空格激活的交互控件；全局单键快捷键遇到它们要让给控件自身的默认行为。 */
+const INTERACTIVE_SELECTOR = [
+  'button',
+  'a[href]',
+  'summary',
+  'select',
+  'input',
+  'textarea',
+  '[contenteditable="true"]',
+  '[role="button"]',
+  '[role="link"]',
+  '[role="menuitem"]',
+  '[role="option"]',
+  '[role="tab"]',
+  '[role="checkbox"]',
+  '[role="radio"]',
+  '[role="switch"]',
+].join(', ')
+
+/** 键盘事件目标是否落在交互控件内（含控件的子元素）。 */
+export function isInteractiveTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false
+  return target.closest(INTERACTIVE_SELECTOR) !== null
+}
+
 /** 请求聚焦输入框的窗口事件：`⌘L` 由根组件派发，当前挂载的输入框自行响应。 */
 export const COMPOSER_FOCUS_EVENT = 'cairn:focus-composer'
 

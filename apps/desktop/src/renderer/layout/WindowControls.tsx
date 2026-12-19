@@ -13,7 +13,12 @@ export const TITLE_BAR_INSET = {
   paddingRight: 'var(--window-controls-inset, 12px)',
 } as const
 
-export function WindowControls() {
+export function WindowControls({
+  inert = false,
+}: {
+  /** 模态抽屉打开时让窗口按钮一并不可操作。 */
+  readonly inert?: boolean
+} = {}) {
   const { t } = useTranslation()
   const controls = window.cairn?.windowControls
   const [maximized, setMaximized] = useState(false)
@@ -47,7 +52,8 @@ export function WindowControls() {
 
   return (
     <div
-      className="no-drag pointer-events-auto fixed top-0 right-0 z-[1000] flex h-12 items-stretch"
+      className="no-drag pointer-events-auto fixed top-0 right-0 z-30 flex h-12 items-stretch"
+      inert={inert || undefined}
       // 自绘按钮压在顶栏拖拽区上，显式声明不接受窗口拖动，避免被系统拖拽吞掉点击。
       style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}
     >

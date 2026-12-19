@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
 import {
   adjacentSessionId,
@@ -7,6 +8,7 @@ import {
   isAgentPickerKey,
   isFindKey,
   isFocusComposerKey,
+  isInteractiveTarget,
   isMacPlatform,
   isNewChatKey,
   isNextSessionKey,
@@ -151,5 +153,28 @@ describe('shortcuts', () => {
   it('shows the zoom shortcuts for help', () => {
     expect(zoomShortcut('MacIntel')).toBe('⌘+ / ⌘- / ⌘0')
     expect(zoomShortcut('Win32')).toBe('Ctrl + / - / 0')
+  })
+
+  it('identifies interactive controls that keep their own Enter / Space behavior', () => {
+    const button = document.createElement('button')
+    const inner = document.createElement('span')
+    button.append(inner)
+    const link = document.createElement('a')
+    link.href = '#'
+    const roleButton = document.createElement('div')
+    roleButton.setAttribute('role', 'button')
+    const roleSwitch = document.createElement('div')
+    roleSwitch.setAttribute('role', 'switch')
+    const input = document.createElement('input')
+    const plain = document.createElement('div')
+
+    expect(isInteractiveTarget(button)).toBe(true)
+    expect(isInteractiveTarget(inner)).toBe(true)
+    expect(isInteractiveTarget(link)).toBe(true)
+    expect(isInteractiveTarget(roleButton)).toBe(true)
+    expect(isInteractiveTarget(roleSwitch)).toBe(true)
+    expect(isInteractiveTarget(input)).toBe(true)
+    expect(isInteractiveTarget(plain)).toBe(false)
+    expect(isInteractiveTarget(null)).toBe(false)
   })
 })

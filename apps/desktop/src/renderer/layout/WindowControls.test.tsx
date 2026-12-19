@@ -42,6 +42,24 @@ describe('WindowControls', () => {
     expect(screen.queryByRole('button', { name: '关闭窗口' })).toBeNull()
   })
 
+  it('sits below modal dialogs and can be made inert', () => {
+    renderControls(controls())
+    const root = screen.getByRole('button', { name: '关闭窗口' }).parentElement!
+    expect(root.className).toContain('z-30')
+    expect(root.className).not.toContain('z-[1000]')
+
+    cleanup()
+    ;(window as { cairn?: unknown }).cairn = { windowControls: controls() }
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <WindowControls inert />
+      </I18nextProvider>,
+    )
+    expect(
+      screen.getByRole('button', { name: '关闭窗口' }).parentElement!.hasAttribute('inert'),
+    ).toBe(true)
+  })
+
   it('runs minimize, maximize and close', async () => {
     const api = controls()
     renderControls(api)

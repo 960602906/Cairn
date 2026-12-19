@@ -21,6 +21,15 @@
 - 修复窄窗口下右侧工作台以浮层打开时，切换会话后旧浮层仍保持打开并让主聊天区处于 inert 状态、无法发送消息的问题；切换会话时浮层自动收起（宽屏常驻工作台保持打开）。
   Fixed an issue on narrow windows where an open workbench overlay stayed open after switching sessions and left the main chat inert, blocking message sending; switching sessions now closes the overlay while keeping the docked workbench open on wide windows.
 
+- 跨会话消息入口改到右侧工作台首页的「会话消息」卡片，并改掉容易误解的「收件箱」文案：空状态说明这是同项目会话之间互发消息的地方，有未读时直接显示条数；不再出现在「+」面板菜单里。
+  The cross-session message entry now lives on the workbench home card named “Session messages” instead of the “+” panel menu, and the misleading “Inbox” label is gone: the empty state explains that these are messages between sessions in the same project, with an unread count shown inline.
+
+- 修复界面体验问题：审批卡 / 提问卡上的 Enter 不再劫持已聚焦按钮（避免误批准或误提交）；窄屏侧栏抽屉改为模态对话框，Esc / 遮罩关闭或收起侧栏后焦点回到「展开侧栏」；浅色与 Prism 主题的弱文字、代码注释和行号达到 WCAG AA 4.5:1；跨会话消息面板的下拉箭头统一、英文长文案可换行；Windows / Linux 自绘窗口按钮不再盖住模态对话框。
+  Fixed UI issues: Enter no longer hijacks focused buttons on approval and question cards (no accidental approval or submit); the narrow sidebar is now a modal dialog that returns focus to the expand button on Escape, scrim click, or collapse; weak text, code comments, and line numbers in light and Prism themes meet WCAG AA 4.5:1; the cross-session Messages panel uses the shared select chevron and wraps long English labels; custom Windows/Linux window controls no longer sit above modal dialogs.
+
+- 收敛前端渲染开销：流式 token 更新不再击穿已完成消息组的 memo，diff 卡片不再随拖动逐像素重渲染，终端、文件树与 Git 提交图减少无谓重渲染和挂载开销。
+  Reduced frontend rendering work: streaming token updates no longer invalidate completed message groups, diff cards no longer re-render for every pixel of a sidebar drag, and the terminal, file tree, and Git commit graph avoid unnecessary re-renders and mounting cost.
+
 - 跨会话协作跟进：长消息预览被截断时 Agent 可用 `read_message` 读取全文，`send_message` 目标列表每轮刷新；自动处理改为发起成功后标记已读并框定不可信消息，失败不再丢消息；冲突报告先给可执行步骤并按合并目标指向 `read_main_file` 或 `read_file`，`read_main_file` 仅能读取本会话冲突路径；收到跨会话消息时发送不含正文的系统通知。
   Cross-session collaboration follow-up: agents can read full truncated messages with `read_message` and `send_message` targets refresh each turn; auto-handling marks a message read only after the unattended turn starts and frames it as untrusted so failures no longer lose messages; conflict reports put executable steps first and point to `read_main_file` or `read_file` based on the merge target, `read_main_file` is limited to the session's conflicted paths, and incoming messages show a system notification without message content.
 

@@ -3,7 +3,7 @@
  *
  * 上下文用量已移到输入框的圆环弹层，检查器和运行统计卡片不再占用右栏。
  */
-import { ChevronRight, FileStack, FolderTree, GitBranch, SquareTerminal } from 'lucide-react'
+import { ChevronRight, FileStack, FolderTree, GitBranch, Mail, SquareTerminal } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SessionView } from '@cairn/core'
@@ -14,6 +14,7 @@ import { FileTypeIcon, FolderTypeIcon } from './file-icons.js'
 import { lastSegment } from './paths.js'
 import { projectDisplayName } from './project-name.js'
 import { useSessionStore } from './store-context.js'
+import { unreadMessageCount } from './session-store/messages-slice.js'
 import { useGitWorkingStatus } from './use-git-working-status.js'
 
 const TREE_PREVIEW_LIMIT = 6
@@ -77,6 +78,7 @@ export function SessionHome({
   onOpenArtifacts,
   onOpenGit,
   onOpenRun,
+  onOpenMessages,
 }: {
   readonly view: SessionView | undefined
   readonly sessionId?: string
@@ -84,10 +86,14 @@ export function SessionHome({
   readonly onOpenArtifacts?: () => void
   readonly onOpenGit?: () => void
   readonly onOpenRun?: () => void
+  readonly onOpenMessages?: () => void
 }) {
   const { t } = useTranslation('session')
   const { t: tc } = useTranslation()
   const projects = useSessionStore((state) => state.projects ?? EMPTY_PROJECTS)
+  const unreadMessages = useSessionStore((state) =>
+    sessionId === '' ? 0 : unreadMessageCount(state.messages, sessionId),
+  )
   const [entries, setEntries] = useState<readonly FileTreeEntry[]>([])
   const [treeTruncated, setTreeTruncated] = useState(false)
   const [treeLoading, setTreeLoading] = useState(false)
@@ -335,6 +341,22 @@ export function SessionHome({
                         attachments: counts.attachments,
                       })}
                     </span>
+                  )
+                }
+              />
+            )}
+            {onOpenMessages !== undefined && (
+              <ToolRow
+                icon={<Mail />}
+                title={t('sidePanel.messagesShort')}
+                onClick={onOpenMessages}
+                subtitle={
+                  unreadMessages > 0 ? (
+                    <span className="text-accent">
+                      {t('messages.homeUnread', { count: unreadMessages })}
+                    </span>
+                  ) : (
+                    <span className="text-faint">{t('messages.homeHint')}</span>
                   )
                 }
               />

@@ -246,6 +246,52 @@ describe('App', () => {
     await waitFor(() => expect(screen.queryByRole('navigation', { name: '会话' })).toBeNull())
   })
 
+  it('treats the narrow sidebar as a modal dialog and restores focus on Escape', async () => {
+    stubMedia(true)
+    const user = userEvent.setup()
+    render(<App i18n={createI18n('zh-CN')} store={makeStore()} />)
+    await user.click(await screen.findByRole('button', { name: '展开侧栏' }))
+
+    const dialog = await screen.findByRole('dialog', { name: '侧栏' })
+    expect(dialog.getAttribute('aria-modal')).toBe('true')
+    expect(document.querySelector('main')?.hasAttribute('inert')).toBe(true)
+    expect(document.activeElement).toBe(dialog)
+    expect(within(dialog).getByRole('navigation', { name: '会话' })).toBeTruthy()
+
+    await user.tab({ shift: true })
+    expect(dialog.contains(document.activeElement)).toBe(true)
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '侧栏' })).toBeNull())
+    expect(document.activeElement).toBe(await screen.findByRole('button', { name: '展开侧栏' }))
+  })
+
+  it('restores focus to the expand button when the scrim closes the narrow drawer', async () => {
+    stubMedia(true)
+    const user = userEvent.setup()
+    render(<App i18n={createI18n('zh-CN')} store={makeStore()} />)
+    await user.click(await screen.findByRole('button', { name: '展开侧栏' }))
+    await screen.findByRole('dialog', { name: '侧栏' })
+
+    await user.click(screen.getByTestId('sidebar-scrim'))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '侧栏' })).toBeNull())
+    expect(document.activeElement).toBe(await screen.findByRole('button', { name: '展开侧栏' }))
+  })
+
+  it('moves focus to the expand button when collapsing and into the sidebar when expanding', async () => {
+    const user = userEvent.setup()
+    render(<App i18n={createI18n('zh-CN')} store={makeStore()} />)
+    await screen.findByRole('button', { name: '收起侧栏' })
+
+    await user.click(screen.getByRole('button', { name: '收起侧栏' }))
+    const expand = await screen.findByRole('button', { name: '展开侧栏' })
+    await waitFor(() => expect(document.activeElement).toBe(expand))
+
+    await user.click(expand)
+    const panel = document.querySelector<HTMLElement>('[data-sidebar-panel]')!
+    await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true))
+    expect(await screen.findByRole('button', { name: '收起侧栏' })).toBeTruthy()
+  })
+
   it('starts a new chat from the rail and closes the narrow drawer', async () => {
     stubMedia(true)
     render(<App i18n={createI18n('zh-CN')} store={makeStore()} />)

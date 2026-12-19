@@ -31,6 +31,7 @@ import {
   toggleSidebarShortcut,
 } from './layout/shortcuts.js'
 import { Sidebar } from './layout/Sidebar.js'
+import { focusableWithin, useModalFocus } from './layout/modal-focus.js'
 import { useMediaQuery } from './layout/use-media-query.js'
 import { WindowControls } from './layout/WindowControls.js'
 import { readNewSessionProject, writeNewSessionProject } from './composer-drafts.js'
@@ -124,6 +125,36 @@ function Workspace() {
   const [welcomeDismissed, setWelcomeDismissed] = useState(false)
   const showWelcome = userSettings?.onboardingSeen === false && !welcomeDismissed
 
+  const drawerOpen = narrow && sessionsOpen
+  const drawerRef = useRef<HTMLDivElement>(null)
+  /** 收起/展开后把焦点交给哪个控件；等该控件挂载后由 ref 回调或 effect 消费。 */
+  const pendingFocus = useRef<'reveal' | 'sidebar' | null>(null)
+  const previousNarrow = useRef(narrow)
+
+  /** 焦点是否在侧栏（含窄屏抽屉）内，用于收起时判断要不要把焦点交给展开按钮。 */
+  const focusIsInSidebar = useCallback((): boolean => {
+    const active = document.activeElement
+    return (
+      active instanceof Element &&
+      active.closest('[data-sidebar-panel], [data-sidebar-drawer]') !== null
+    )
+  }, [])
+
+  /** 关掉抽屉（Esc / 遮罩）并把焦点还给展开侧栏按钮。 */
+  const dismissDrawer = useCallback(() => {
+    pendingFocus.current = 'reveal'
+    setSessionsOpen(false)
+  }, [])
+
+  /** 展开按钮出现时，如果正等着把焦点交还给它，就立即聚焦。 */
+  const revealButtonRef = useCallback((node: HTMLButtonElement | null) => {
+    if (node === null || pendingFocus.current !== 'reveal') return
+    pendingFocus.current = null
+    node.focus()
+  }, [])
+
+  useModalFocus(drawerRef, drawerOpen, { initialFocus: 'container', onEscape: dismissDrawer })
+
   /** 图标栏与 Ctrl+N 共用：离开设置/活动，清掉项目预设，进入新会话页。 */
   const startNewChat = useCallback(() => {
     setSettings(undefined)
@@ -149,30 +180,28 @@ function Workspace() {
 
   // 进入窄窗口时把会话列收成抽屉；窗口变宽后恢复常驻列。
   useEffect(() => {
+    const wasNarrow = previousNarrow.current
+    previousNarrow.current = narrow
+    // 左栏原本展开且焦点在里面时，自动收起后把焦点交给展开按钮；首次窄屏挂载不抢焦点。
+    if (narrow && !wasNarrow && focusIsInSidebar()) pendingFocus.current = 'reveal'
     setSessionsOpen(!narrow)
-  }, [narrow])
+  }, [focusIsInSidebar, narrow])
+
+  // 展开常驻侧栏（不是抽屉）时，焦点落到侧栏内第一个可聚焦元素。
+  useEffect(() => {
+    if (narrow || !sessionsOpen || pendingFocus.current !== 'sidebar') return
+    pendingFocus.current = null
+    const panel = document.querySelector<HTMLElement>('[data-sidebar-panel]')
+    const items = panel === null ? [] : focusableWithin(panel)
+    const target = items.find((item) => item.getAttribute('role') !== 'separator') ?? items[0]
+    target?.focus()
+  }, [narrow, sessionsOpen])
 
   // 会话被归档或取消选中后回到新对话页；选中别的会话时离开它。
   useEffect(() => {
     if (activeSessionId === undefined) setComposing(true)
     else if (!creatingSession.current) setComposing(false)
   }, [activeSessionId])
-
-  useEffect(() => {
-    if (!narrow || !sessionsOpen) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return
-      if (
-        document.querySelector(
-          '[role="dialog"]:not([aria-hidden="true"]), [role="menu"], [role="listbox"]',
-        )
-      )
-        return
-      setSessionsOpen(false)
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [narrow, sessionsOpen])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -214,7 +243,13 @@ function Workspace() {
         // 设置页的左栏是设置导航，本身不可收起。
         if (settings !== undefined) return
         event.preventDefault()
-        setSessionsOpen((open) => !open)
+        if (sessionsOpen) {
+          if (focusIsInSidebar()) pendingFocus.current = 'reveal'
+          setSessionsOpen(false)
+        } else {
+          if (!narrow) pendingFocus.current = 'sidebar'
+          setSessionsOpen(true)
+        }
         return
       }
       if (!isPreviousSessionKey(event) && !isNextSessionKey(event)) return
@@ -229,7 +264,7 @@ function Workspace() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [activeSessionId, openSessionById, sessions, settings])
+  }, [activeSessionId, focusIsInSidebar, narrow, openSessionById, sessions, sessionsOpen, settings])
 
   // 活动角标不参与首屏：首帧之后再读，避免主进程在首屏同时重扫全部会话。
   useEffect(() => onIdle(() => void refreshActivity(), 1000), [refreshActivity])
@@ -269,7 +304,10 @@ function Workspace() {
   }, [narrow])
 
   /** 左栏收起后，从顶栏按钮展开；不离开当前页面。 */
-  const openSessions = useCallback(() => setSessionsOpen(true), [])
+  const openSessions = useCallback(() => {
+    if (!narrow) pendingFocus.current = 'sidebar'
+    setSessionsOpen(true)
+  }, [narrow])
 
   const openSessionFromActivity = useCallback(
     (sessionId: string, changeSetId?: string) => {
@@ -304,7 +342,11 @@ function Workspace() {
   ) : null
 
   const sidebarProps = {
-    onClose: () => setSessionsOpen(false),
+    onClose: () => {
+      // 收起侧栏后把焦点交给顶栏的展开按钮（它在侧栏收起后出现）。
+      pendingFocus.current = 'reveal'
+      setSessionsOpen(false)
+    },
     // 宽窗口里侧栏常驻，搜索、设置、搜索选中之后都不收起来；窄窗口才收抽屉。
     onSearch: () => {
       if (narrow) setSessionsOpen(false)
@@ -356,6 +398,7 @@ function Workspace() {
       className={cn('no-drag mr-1 flex shrink-0 items-center gap-0.5', mac && 'ml-16')}
     >
       <IconButton
+        ref={revealButtonRef}
         label={t('sidebar.expand')}
         title={`${t('sidebar.expand')} (${toggleSidebarShortcut()})`}
         size="icon-sm"
@@ -381,20 +424,28 @@ function Workspace() {
     </Suspense>
   ) : null
 
-  const drawer =
-    narrow && sessionsOpen ? (
-      <div className="fixed inset-0 z-50">
-        <div
-          aria-hidden
-          data-testid="sidebar-scrim"
-          className="absolute inset-0 bg-scrim backdrop-blur-[1px]"
-          onClick={() => setSessionsOpen(false)}
-        />
-        <div className="absolute inset-y-0 left-0 bg-chrome shadow-3">
-          <Sidebar open {...sidebarProps} />
-        </div>
+  const drawer = drawerOpen ? (
+    <div
+      ref={drawerRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('sidebar.label')}
+      tabIndex={-1}
+      data-sidebar-drawer=""
+      data-modal-focus-root=""
+      className="fixed inset-0 z-50 outline-none"
+    >
+      <div
+        aria-hidden
+        data-testid="sidebar-scrim"
+        className="absolute inset-0 bg-scrim backdrop-blur-[1px]"
+        onClick={dismissDrawer}
+      />
+      <div className="absolute inset-y-0 left-0 bg-chrome shadow-3">
+        <Sidebar open {...sidebarProps} />
       </div>
-    ) : null
+    </div>
+  ) : null
 
   if (settings) {
     return (
@@ -411,7 +462,10 @@ function Workspace() {
               onCollapse={closeSettings}
             />
           </Suspense>
-          <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-paper">
+          <main
+            inert={drawerOpen}
+            className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-paper"
+          >
             <SafeModeBanner />
             <ErrorBanner />
             <ErrorBoundary variant="area" resetKey={settings}>
@@ -427,7 +481,7 @@ function Workspace() {
           {drawer}
           {search}
           {welcome}
-          <WindowControls />
+          <WindowControls inert={drawerOpen} />
         </div>
       </ErrorBoundary>
     )
@@ -439,7 +493,10 @@ function Workspace() {
         <div className={SHELL} style={chromeStyle}>
           <h1 className="sr-only">{t('app.name', { ns: 'common' })}</h1>
           {!narrow && <Sidebar open={sessionsOpen} {...sidebarProps} />}
-          <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-paper">
+          <main
+            inert={drawerOpen}
+            className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-paper"
+          >
             <SafeModeBanner />
             <ErrorBanner />
             <ErrorBoundary variant="area" resetKey="activity">
@@ -451,7 +508,7 @@ function Workspace() {
           {drawer}
           {search}
           {welcome}
-          <WindowControls />
+          <WindowControls inert={drawerOpen} />
         </div>
       </ErrorBoundary>
     )
@@ -463,7 +520,10 @@ function Workspace() {
         {/* 应用名只给读屏（窗口标题区不显示文字）；冒烟检查也据此确认界面已渲染 */}
         <h1 className="sr-only">{t('app.name', { ns: 'common' })}</h1>
         {!narrow && <Sidebar open={sessionsOpen} {...sidebarProps} />}
-        <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-paper">
+        <main
+          inert={drawerOpen}
+          className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-paper"
+        >
           <SafeModeBanner />
           <ErrorBanner />
           {composing ? (
@@ -502,7 +562,7 @@ function Workspace() {
         {drawer}
         {search}
         {welcome}
-        <WindowControls />
+        <WindowControls inert={drawerOpen} />
       </div>
     </ErrorBoundary>
   )

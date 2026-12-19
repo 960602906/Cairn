@@ -160,7 +160,7 @@ describe('ChatPanel', () => {
     expect(tabNames()).toEqual(['首页'])
     expect(screen.getByRole('tab', { name: '首页' }).getAttribute('aria-selected')).toBe('true')
 
-    // 「+」菜单列出固定入口（含进度）；改动、概要只在对话里点开。
+    // 「+」菜单列出固定入口（含进度）；改动、概要、会话消息只在对话或首页里点开。
     const panel = screen.getByRole('dialog', { name: '会话信息' })
     expect(within(panel).queryByRole('button', { name: '打开改动' })).toBeNull()
     expect(within(panel).queryByRole('button', { name: '打开概要' })).toBeNull()
@@ -172,10 +172,10 @@ describe('ChatPanel', () => {
       '运行',
       '进度',
       '记忆',
-      '消息',
     ])
     expect(screen.queryByRole('menuitem', { name: '改动' })).toBeNull()
     expect(screen.queryByRole('menuitem', { name: '概要' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: '会话消息' })).toBeNull()
     await userEvent.click(await screen.findByRole('menuitem', { name: '文件' }))
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
     expect(tabNames()).toEqual(['首页', '文件树'])

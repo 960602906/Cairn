@@ -357,6 +357,8 @@ describe('ApprovalList', () => {
       await userEvent.keyboard('1')
       decided(request, 'a1', 'allow_once')
       await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(2))
+      // 点开会话后焦点还留在会话列表按钮上；先移走焦点，Enter 才是审批快捷键。
+      ;(document.activeElement as HTMLElement | null)?.blur()
       await userEvent.keyboard('{Enter}')
       decided(request, 'a2', 'allow_once')
       await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(1))
@@ -401,6 +403,29 @@ describe('ApprovalList', () => {
       document.body.append(dialog)
       await userEvent.keyboard('1')
       dialog.remove()
+      expect(request).not.toHaveBeenCalledWith('approval.resolve', expect.anything())
+    })
+
+    it('leaves Enter to the focused control instead of allowing once', async () => {
+      const { request, open } = setup([approval('a1')])
+      await open()
+      const article = await screen.findByRole('article')
+
+      // 焦点在卡片外的按钮上：Enter 激活那个按钮，不能顺手批准审批。
+      const elsewhere = document.createElement('button')
+      const clicked = vi.fn()
+      elsewhere.addEventListener('click', clicked)
+      document.body.append(elsewhere)
+      elsewhere.focus()
+      await userEvent.keyboard('{Enter}')
+      expect(clicked).toHaveBeenCalledTimes(1)
+      expect(request).not.toHaveBeenCalledWith('approval.resolve', expect.anything())
+      elsewhere.remove()
+
+      // 焦点在“不运行”选项上：Enter 打开拒绝说明，而不是“允许一次”。
+      option(article, /不运行，告诉 Agent 换个做法/).focus()
+      await userEvent.keyboard('{Enter}')
+      expect(await screen.findByLabelText('告诉 Agent 怎么做（可选）')).toBeTruthy()
       expect(request).not.toHaveBeenCalledWith('approval.resolve', expect.anything())
     })
   })

@@ -524,7 +524,7 @@ export const SESSION_PANEL_DEFINITIONS: readonly SessionPanelDefinition[] = [
     id: 'messages',
     shortLabel: 'sidePanel.messagesShort',
     label: 'sidePanel.messages',
-    addable: true,
+    addable: false,
     content: MessagesPanel,
   },
 ]

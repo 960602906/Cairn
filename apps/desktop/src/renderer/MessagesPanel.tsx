@@ -17,6 +17,7 @@ import {
   SessionStatuses,
 } from '@cairn/protocol/runtime'
 import { useSessionStore } from './store-context.js'
+import { selectClass } from './settings/Field.js'
 import { Badge, Button, Checkbox, PanelEmpty, SegmentedControl, cn } from './ui/index.js'
 
 type ListTab = 'inbox' | 'sent'
@@ -220,7 +221,7 @@ export function MessagesPanel({
       </header>
 
       <label
-        className="flex shrink-0 items-center gap-2 border-b-hairline border-hair px-3 py-1.5 text-note text-fg2"
+        className="flex min-w-0 items-center gap-2 border-b-hairline border-hair px-3 py-1.5 text-note text-fg2"
         title={t('messages.autoHandleHint')}
       >
         <Checkbox
@@ -228,7 +229,7 @@ export function MessagesPanel({
           disabled={setAutoHandleInbox === undefined || autoHandleBusy}
           onChange={(event) => void toggleAutoHandle(event.target.checked)}
         />
-        <span>{t('messages.autoHandle')}</span>
+        <span className="min-w-0 flex-1">{t('messages.autoHandle')}</span>
         {autoHandleBusy && (
           <span className="text-micro text-faint">{t('messages.autoHandleSaving')}</span>
         )}
@@ -265,7 +266,7 @@ export function MessagesPanel({
               <span className="mb-1 block text-micro text-muted">{t('messages.target')}</span>
               <select
                 aria-label={t('messages.target')}
-                className="h-7 w-full rounded-item border-hairline border-hair bg-paper px-2 text-note text-fg outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                className={cn(selectClass, 'h-7 w-full text-note')}
                 value={targetId}
                 onChange={(event) => {
                   setTargetId(event.target.value)
