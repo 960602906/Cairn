@@ -186,6 +186,43 @@ describe('PlanActions', () => {
     expect(store.getState().replan).toHaveBeenCalledWith('pl1', '换个做法')
   })
 
+  it('keeps replan feedback for the same plan and drops it when the plan changes', async () => {
+    const user = userEvent.setup()
+    const store = makeStore()
+    const view = wrap(<PlanActions plan={plan} />, store)
+    await user.click(screen.getByRole('button', { name: '重新规划' }))
+    await user.type(screen.getByRole('textbox', { name: '重新规划' }), '换个做法')
+
+    view.rerender(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreProvider store={store}>
+          <PlanActions plan={{ ...plan }} />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    expect((screen.getByRole('textbox', { name: '重新规划' }) as HTMLTextAreaElement).value).toBe(
+      '换个做法',
+    )
+
+    const nextPlan: PlanView = {
+      ...plan,
+      planId: 'pl2',
+      content: { ...plan.content, goal: '整理设置页' },
+    }
+    view.rerender(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreProvider store={store}>
+          <PlanActions plan={nextPlan} />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    const bar = screen.getByRole('region', { name: '待批准的计划' })
+    expect(within(bar).getByText('整理设置页')).toBeTruthy()
+    expect(within(bar).getByRole('button', { name: '批准执行' })).toBeTruthy()
+    expect(within(bar).queryByRole('textbox', { name: '重新规划' })).toBeNull()
+    expect(within(bar).queryByText('换个做法')).toBeNull()
+  })
+
   it('goes back from replanning and cancels the plan without starting a turn', async () => {
     const user = userEvent.setup()
     const store = makeStore()
