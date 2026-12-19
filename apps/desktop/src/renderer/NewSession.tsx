@@ -16,7 +16,7 @@ import {
   type ReactNode,
 } from 'react'
 import { useTranslation } from 'react-i18next'
-import { BUILTIN_CODER_ID, resolveGoalModeIntent } from '@cairn/core'
+import { resolveGoalModeIntent } from '@cairn/core'
 import { type ModelRef, type SkillSummary } from '@cairn/protocol'
 import { enabledModelChoices, resolveDefaultModel, sameModel } from './model-labels.js'
 import { availableAgents, availableTeams } from './agents/AgentPicker.js'
@@ -40,6 +40,7 @@ import {
   NewSessionToolbar,
 } from './new-session-parts.js'
 import { ComposerAttachments } from './ComposerAttachments.js'
+import { createConfiguredSession } from './new-session-actions.js'
 import {
   attachmentPart,
   MAX_PROMPT_ATTACHMENTS,
@@ -53,7 +54,6 @@ import {
   agentMentionOptions,
   availableCommands,
   commandPanel,
-  insertMention,
   parsePrompt,
   sessionOnlyCommand,
   syncTextareaHeight,
@@ -61,6 +61,8 @@ import {
   type ParsedPrompt,
 } from './composer-shared.js'
 import { extractAgents } from './composer-tokens.js'
+import { insertMentionFiles } from './composer/insert-mentions.js'
+import { useSlashCommands } from './composer/useSlashCommands.js'
 import { partitionExternalFiles, type ExternalFile } from './file-drag.js'
 import { onIdle } from './idle.js'
 import { MENTION_LIST_ID, useMentionMenu } from './ComposerMentions.js'
@@ -113,6 +115,7 @@ export function NewSession({
   const sendPrompt = useSessionStore((s) => s.sendPrompt)
   const setGoal = useSessionStore((s) => s.setGoal)
   const listSkills = useSessionStore((s) => s.listSkills)
+  const listSlashCommands = useSessionStore((s) => s.listSlashCommands)
   const projects = useSessionStore((s) => s.projects)
   const sessions = useSessionStore((s) => s.sessions)
   const agents = useSessionStore((s) => s.agents) ?? []
@@ -168,6 +171,7 @@ export function NewSession({
   const [busy, setBusy] = useState(false)
   const [worktree, setWorktree] = useState(false)
   const [skills, setSkills] = useState<readonly SkillSummary[]>([])
+  const slashCommands = useSlashCommands(listSlashCommands, projectPath)
   const [commandIndex, setCommandIndex] = useState(0)
   const [dismissedDraft, setDismissedDraft] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
@@ -257,7 +261,13 @@ export function NewSession({
   )
 
   // 新对话页还没有会话，只有 `/plan`、`/goal` 和技能能在创建会话前执行。
-  const commands: readonly AvailableComposerCommand[] = availableCommands(skills, t, {}, false)
+  const commands: readonly AvailableComposerCommand[] = availableCommands(
+    skills,
+    t,
+    {},
+    false,
+    slashCommands,
+  )
   const commandNames = commands.map((command) => command.name)
   const panel = commandPanel(text, commands, dismissedDraft, commandIndex)
   const commandPanelOpen = !mention.open && panel.open && !busy
@@ -282,7 +292,7 @@ export function NewSession({
     return () => window.removeEventListener(COMPOSER_FOCUS_EVENT, onFocus)
   }, [])
 
-  /** 技能列表只在输入 `/` 或空闲时才需要；首帧不扫描磁盘。 */
+  // 技能列表只在输入 `/` 或空闲时才需要；首帧不扫描磁盘。
   const requestSkills = () => {
     void listSkills(projectId).then((list) => setSkills(list ?? []))
   }
@@ -370,17 +380,8 @@ export function NewSession({
   }
 
   /** 把拖进来的文件插到光标处，等同于选中一个 `@` 候选。 */
-  const insertReference = (path: string, kind: 'file' | 'dir') => {
-    const element = textarea.current
-    const start = element?.selectionStart ?? text.length
-    const end = element?.selectionEnd ?? start
-    const next = insertMention(text, start, end, path, kind)
-    setText(next.text)
-    requestAnimationFrame(() => {
-      element?.focus()
-      element?.setSelectionRange(next.caret, next.caret)
-    })
-  }
+  const insertReference = (path: string, kind: 'file' | 'dir') =>
+    insertMentionFiles(textarea, text, setText, [{ path, kind }])
 
   /** 把工作空间内的条目插入成 `@` 引用；工作空间外的文件自动转成附件。 */
   const insertExternalFiles = (
@@ -400,21 +401,7 @@ export function NewSession({
       window.cairn?.filePaths?.fromFile,
     )
     if (partition.references.length > 0) {
-      const element = textarea.current
-      let current = text
-      let start = element?.selectionStart ?? current.length
-      let end = element?.selectionEnd ?? start
-      for (const file of partition.references) {
-        const next = insertMention(current, start, end, file.path, file.kind)
-        current = next.text
-        start = next.caret
-        end = next.caret
-      }
-      setText(current)
-      requestAnimationFrame(() => {
-        element?.focus()
-        element?.setSelectionRange(start, start)
-      })
+      insertMentionFiles(textarea, text, setText, partition.references)
     }
     if (partition.attachments.length > 0) void addAttachments(partition.attachments)
     if (partition.skipped > 0) setDropNotice('input.outsideWorkspace')
@@ -454,32 +441,30 @@ export function NewSession({
     // 从这里到第一条消息发出为止，会话已经选中但消息区还是空的：
     // 告诉外层别切走，否则欢迎屏会闪一下空状态。
     onCreatingChange?.(true)
-    const sessionId = await createSession(
+    const sessionId = await createConfiguredSession({
       path,
-      titleFromPrompt(draft) || undefined,
-      worktree ? { worktree: true } : undefined,
-    )
+      title: titleFromPrompt(draft) || undefined,
+      worktree,
+      model,
+      defaultModel,
+      selectedTeamId,
+      selectedAgent,
+      createSession,
+      setSessionModel,
+      setSessionTeam,
+      setSessionAgent,
+      sameModel,
+    })
     if (sessionId === undefined) {
       setBusy(false)
       onCreatingChange?.(false)
       return
     }
-    // 新会话先按模型创建，再切换用户选的模型、Agent 或团队，最后才发出第一轮。
-    if (!sameModel(model, defaultModel)) await setSessionModel(sessionId, model)
-    // 默认 Agent 由主进程决定，不用再切；其余在第一次运行前应用，复用会话内的切换接口。
-    // 团队列表可能还没读回来：按记住的 id 交给主进程校验，选中团队时不再单独设 Agent。
-    if (selectedTeamId !== undefined) {
-      await setSessionTeam(sessionId, selectedTeamId)
-    } else if (selectedAgent !== undefined && selectedAgent.agentId !== BUILTIN_CODER_ID) {
-      await setSessionAgent(sessionId, {
-        id: selectedAgent.agentId,
-        version: selectedAgent.version,
-      })
-    }
     const refs = {
       agents: extractAgents(draft, agentMentions),
       agentNames: agentMentions.map((item) => item.name),
       skills: [...parsed.skills],
+      ...(parsed.command === undefined ? {} : { commands: [parsed.command] }),
       attachments,
     }
     if (parsed.goal && !parsed.plan) {
@@ -545,6 +530,11 @@ export function NewSession({
   const runCommand = (command: AvailableComposerCommand) => {
     if (command.unavailable !== undefined) return
     setDismissedDraft(null)
+    if (command.source === 'project' || command.source === 'global') {
+      setText(`/${command.name} `)
+      textarea.current?.focus()
+      return
+    }
     if (command.kind === 'skill') {
       // 技能后面还要写任务描述：先补全成 `/名称 `，不创建会话。
       setText(`/${command.name} `)

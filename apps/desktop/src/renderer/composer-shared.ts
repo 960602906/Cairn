@@ -8,10 +8,14 @@
 import type {
   AgentSummary,
   PromptAgent,
+  PromptCommand,
+  PromptMode,
   PromptSession,
   SessionSummary,
   SkillSummary,
+  SlashCommandSummary,
 } from '@cairn/protocol'
+import { BUILTIN_SLASH_COMMAND_NAMES } from '@cairn/protocol'
 import { agentName, localized } from './agents/model.js'
 import {
   COMPOSER_COMMANDS,
@@ -29,13 +33,18 @@ import {
 import type { SessionPanel } from './SessionPanels.js'
 import type { SettingsSection } from './settings/SettingsPage.js'
 
+export type ComposerCommandSource = 'builtin' | 'project' | 'global' | 'skill'
+
 export interface AvailableComposerCommand {
   readonly id: string
   readonly name: string
   readonly description: string
   readonly args: ComposerCommandArgs
   readonly kind: 'command' | 'skill'
+  readonly source?: ComposerCommandSource
   readonly skill?: string | undefined
+  readonly argumentHint?: string | undefined
+  readonly mode?: PromptMode | undefined
   readonly panel?: SessionPanel | undefined
   readonly settings?: SettingsSection | undefined
   readonly unavailable?: string | undefined
@@ -66,7 +75,9 @@ export function availableCommands(
   t: (key: string) => string,
   actions: CommandActions = {},
   includeSessionCommands = true,
+  slashCommands: readonly SlashCommandSummary[] = [],
 ): readonly AvailableComposerCommand[] {
+  const builtinNames = new Set<string>(BUILTIN_SLASH_COMMAND_NAMES)
   const commands: AvailableComposerCommand[] = COMPOSER_COMMANDS.filter((command) => {
     // 新对话页：`/plan`、`/goal` 可执行；`/agent` 打开选择器。其余会话内指令等创建后再用。
     if (!includeSessionCommands) {
@@ -81,6 +92,7 @@ export function availableCommands(
   }).map((command) => ({
     ...command,
     kind: 'command' as const,
+    source: 'builtin' as const,
     description: t(command.descriptionKey),
     unavailable:
       command.idleOnly === true && actions.active === true
@@ -93,16 +105,37 @@ export function availableCommands(
               ? 'composer.command.unavailable.idle'
               : undefined,
   }))
+  const customCommands: readonly AvailableComposerCommand[] = slashCommands
+    .filter((command) => !command.shadowed && !builtinNames.has(command.name))
+    .map((command) => ({
+      id: `slash:${command.source}:${command.name}`,
+      name: command.name,
+      description: command.description,
+      args: 'text',
+      kind: 'command',
+      source: command.source,
+      ...(command.argumentHint === undefined ? {} : { argumentHint: command.argumentHint }),
+      ...(command.mode === undefined ? {} : { mode: command.mode }),
+    }))
+  const customNames = new Set(customCommands.map((command) => command.name))
   return [
     ...commands,
+    ...customCommands,
     ...skills
-      .filter((skill) => skill.enabled && !skill.shadowed)
+      .filter(
+        (skill) =>
+          skill.enabled &&
+          !skill.shadowed &&
+          !builtinNames.has(skill.name) &&
+          !customNames.has(skill.name),
+      )
       .map((skill) => ({
         id: `skill:${skill.name}`,
         name: skill.name,
         description: skill.description,
         args: 'text' as const,
         kind: 'skill' as const,
+        source: 'skill' as const,
         skill: skill.name,
       })),
   ]
@@ -150,6 +183,9 @@ export interface ParsedPrompt {
   readonly goal: boolean
   /** `/技能名` 选中时随第一条消息一起发出。 */
   readonly skills: readonly string[]
+  /** 自定义 `/` 命令（M13-02）：原始输入留在消息正文，主进程展开模板。 */
+  readonly command?: PromptCommand | undefined
+  readonly commandMode?: PromptMode | undefined
   /** `/plan` 或 `/goal` 不带任务时只切换对应模式，不创建会话。 */
   readonly toggleOnly: boolean
   /** 只补全草稿为 `/技能名 `，不发送（技能后面还需要任务描述）。 */
@@ -198,6 +234,17 @@ export function parsePrompt(
   }
   if (parsed?.command.id === 'goal') {
     return { draft: parsed.args, plan: false, goal: true, skills: [], toggleOnly: false }
+  }
+  if (parsed?.command.source === 'project' || parsed?.command.source === 'global') {
+    return {
+      draft: text,
+      skills: [],
+      toggleOnly: false,
+      command: { name: parsed.command.name, args: parsed.args },
+      commandMode: parsed.command.mode,
+      plan: parsed.command.mode === undefined ? flags.planMode : parsed.command.mode === 'plan',
+      goal: parsed.command.mode === undefined ? flags.goalMode : false,
+    }
   }
   if (parsed?.command.kind === 'skill') {
     return parsed.args === ''

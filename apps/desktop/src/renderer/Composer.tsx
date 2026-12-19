@@ -29,7 +29,7 @@ import {
   syncTextareaHeight,
   type AvailableComposerCommand,
 } from './composer-shared.js'
-import { mentionText } from './composer-tokens.js'
+import { insertMentionFiles } from './composer/insert-mentions.js'
 import { sendGoalPrompt as runSendGoalPrompt } from './composer-actions.js'
 import { composerKeyDown, useComposerEffects, useComposerNotice } from './composer-hooks.js'
 import { ComposerForm, type ComposerFormProps } from './composer-form.js'
@@ -41,6 +41,8 @@ import { ComposerCommandList } from './ComposerCommandList.js'
 import { useMentionMenu } from './ComposerMentions.js'
 import { DEFAULT_PERMISSION_MODE, ModeMenu, PERMISSION_MODES } from './composer/ModeMenu.js'
 import { useComposerDraft } from './composer/useComposerDraft.js'
+import { prepareSlashCommandSend } from './composer/prepare-slash-command.js'
+import { useSlashCommands } from './composer/useSlashCommands.js'
 import { partitionExternalFiles, type ExternalFile } from './file-drag.js'
 import { formatCompactTokens } from './format.js'
 import { onIdle } from './idle.js'
@@ -105,6 +107,7 @@ export function Composer({
   const agents = useSessionStore((s) => s.agents) ?? []
   const sessionSummaries = useSessionStore((s) => s.sessions ?? EMPTY_SESSIONS)
   const listSkills = useSessionStore((s) => s.listSkills)
+  const listSlashCommands = useSessionStore((s) => s.listSlashCommands)
   const delegationTargets = useSessionStore((s) => s.delegationTargets)
   const projects = useSessionStore((s) => s.projects)
   const providers = useSessionStore((s) => s.settings?.providers) ?? []
@@ -182,6 +185,8 @@ export function Composer({
     }
   }, [listSkills, projectId])
 
+  const slashCommands = useSlashCommands(listSlashCommands, projectPath)
+
   useEffect(() => {
     let alive = true
     void delegationTargets(sessionId).then((targets) => {
@@ -220,6 +225,7 @@ export function Composer({
       ...(onOpenSearch === undefined ? {} : { onOpenSearch }),
     },
     true,
+    slashCommands,
   )
   const commandNames = commands.map((command) => command.name)
   const parsedCommand = parseComposerCommand(text, commands)
@@ -289,31 +295,8 @@ export function Composer({
     return compacted
   }
 
-  const insertReference = (path: string, kind: 'file' | 'dir') => {
-    const element = textarea.current
-    const start = element?.selectionStart ?? text.length
-    const end = element?.selectionEnd ?? start
-    const inserted = mentionText(path, kind)
-    setText(text.slice(0, start) + inserted + text.slice(end))
-    requestAnimationFrame(() => {
-      const caret = start + inserted.length
-      element?.focus()
-      element?.setSelectionRange(caret, caret)
-    })
-  }
-
-  const insertMentions = (files: readonly { path: string; kind: 'file' | 'dir' }[]) => {
-    const element = textarea.current
-    const start = element?.selectionStart ?? text.length
-    const end = element?.selectionEnd ?? start
-    const inserted = files.map((file) => mentionText(file.path, file.kind)).join('')
-    setText(text.slice(0, start) + inserted + text.slice(end))
-    requestAnimationFrame(() => {
-      const caret = start + inserted.length
-      element?.focus()
-      element?.setSelectionRange(caret, caret)
-    })
-  }
+  const insertReference = (path: string, kind: 'file' | 'dir') =>
+    insertMentionFiles(textarea, text, setText, [{ path, kind }])
 
   /**
    * 外部拖入 / 粘贴：工作空间内的文件插入 `@` 引用；工作空间外的文件自动转成附件。
@@ -335,7 +318,8 @@ export function Composer({
       window.cairn?.windowControls?.platform,
       window.cairn?.filePaths?.fromFile,
     )
-    if (partition.references.length > 0) insertMentions(partition.references)
+    if (partition.references.length > 0)
+      insertMentionFiles(textarea, text, setText, partition.references)
     if (partition.attachments.length > 0) void addAttachments(partition.attachments)
     if (partition.skipped > 0) showNotice('input.outsideWorkspace', 'muted')
   }
@@ -428,7 +412,7 @@ export function Composer({
     restoreComposerFocus()
   }
 
-  const runCommand = async (command: AvailableCommand, args = '') => {
+  const runCommand = async (command: AvailableCommand, args = '', fromMenu = false) => {
     if (sending) return
     if (command.unavailable !== undefined) {
       showNotice(command.unavailable, 'muted', command.name)
@@ -464,6 +448,26 @@ export function Composer({
       } else {
         restore()
       }
+    }
+    if (command.source === 'project' || command.source === 'global') {
+      if (fromMenu && args === '') {
+        setDismissedDraft(null)
+        setText(`/${command.name} `)
+        textarea.current?.focus()
+        return
+      }
+      const prepared = prepareSlashCommandSend({
+        command,
+        args,
+        active,
+        planMode,
+        references: referencesOf(args),
+        attachments: pendingAttachments,
+      })
+      if (prepared.notice !== undefined) showNotice(prepared.notice, 'muted', command.name)
+      await sendCommandPrompt(draft, () => sendPrompt(draft, prepared.mode, prepared.references))
+      textarea.current?.focus()
+      return
     }
     if (command.kind === 'skill') {
       await sendCommandPrompt(args === '' ? '' : `/${command.name} ${args}`, () =>
@@ -672,7 +676,7 @@ export function Composer({
     event.preventDefault()
     const command = commandPanelOpen ? filteredCommands[activeCommandIndex] : undefined
     if (command !== undefined) {
-      void runCommand(command)
+      void runCommand(command, '', true)
       return
     }
     void send()
@@ -774,7 +778,7 @@ export function Composer({
           <ComposerCommandList
             commands={filteredCommands}
             activeIndex={activeCommandIndex}
-            onSelect={(command) => void runCommand(command)}
+            onSelect={(command) => void runCommand(command, '', true)}
             onHover={setCommandIndex}
           />
         )}

@@ -19,6 +19,7 @@ import {
   sessionRequests,
 } from './session.js'
 import { settingsRequests } from './settings.js'
+import { slashCommandRequests } from './slash-commands.js'
 import { teamRequests } from './team.js'
 import { runtimeEvents, runtimeRequests } from './runtime.js'
 
@@ -29,6 +30,7 @@ export const MainForRenderer = defineSide({
     ...projectRequests,
     ...filesRequests,
     ...sessionRequests,
+    ...slashCommandRequests,
     ...planRequests,
     ...goalRequests,
     ...sessionMiscRequests,
@@ -81,6 +83,7 @@ export * from './question.js'
 export * from './runtime.js'
 export * from './session.js'
 export * from './settings.js'
+export * from './slash-commands.js'
 export * from './team.js'
 
 export {

@@ -12,6 +12,7 @@ import { createMentionService, ripgrepFileLister } from './services/mention-serv
 import { createCredentialCommands } from './services/credential-store.js'
 import { createGithubService } from './services/github-service.js'
 import { createShellInfo } from './services/shell-info.js'
+import { createSlashCommandService } from './services/slash-command-service.js'
 import { applyWindowChrome, nativeThemeSource } from './window-chrome-main.js'
 
 export interface StartupGatewayDeps {
@@ -58,6 +59,7 @@ export function createStartupGateway(deps: StartupGatewayDeps) {
     terminalService,
     updates,
   } = deps
+  const slashCommands = createSlashCommandService({ storage })
 
   const githubService = createGithubService({ storage, settings, credentials })
   const gateway = createRendererGateway({
@@ -148,6 +150,7 @@ export function createStartupGateway(deps: StartupGatewayDeps) {
     backgroundCommands: commandService,
     terminals: terminalService,
     skills,
+    slashCommands,
     mcp,
     agents,
     teams,

@@ -53,6 +53,8 @@ import type { DiagnosticsCommands } from './diagnostics-service.js'
 import type { TerminalService, TerminalServiceEvent } from './terminal-service.js'
 import { expandPromptInput } from './renderer-gateway-prompt.js'
 import type { SessionCommands } from './renderer-gateway-session-commands.js'
+import { registerSlashCommandHandlers } from './renderer-gateway-slash-commands.js'
+import type { SlashCommandService } from './slash-command-service.js'
 
 export type { SessionCommands } from './renderer-gateway-session-commands.js'
 
@@ -166,6 +168,8 @@ export interface RendererGatewayOptions {
   readonly skills: SkillCommands & {
     readonly catalog?: ((sessionId: string) => readonly SkillCatalogEntry[]) | undefined
   }
+  /** 自定义斜杠命令（M13-02）：列表与按会话展开；省略时只有内置与技能命令。 */
+  readonly slashCommands?: SlashCommandService | undefined
   /** 资源市场目录（M5）：ClawHub 技能与 MCP Registry。 */
   readonly hub: HubCommands
   /** MCP 服务（M3-09）：配置、连接、工具与日志。 */
@@ -233,7 +237,14 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
   const { changes, checkpoints, approvals, questions, memories, permissions, skills, mcp } = options
   const { hub, mentions, attachments } = options
   const { agents, teams, activity, changeSets, messages } = options
-  const promptExpansionDeps = { commands, mentions, skills, agents, attachments }
+  const promptExpansionDeps = {
+    commands,
+    mentions,
+    skills,
+    agents,
+    attachments,
+    ...(options.slashCommands === undefined ? {} : { slashCommands: options.slashCommands }),
+  }
   const { sandbox } = options
   const { update, schedule } = options
   const backgroundCommands = options.backgroundCommands
@@ -365,6 +376,10 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       endpoint.handle('gitAvatar.resolve', async (params) =>
         options.resolveGitAvatar ? options.resolveGitAvatar(params.hash) : {},
       )
+      registerSlashCommandHandlers(
+        endpoint,
+        options.slashCommands ?? { list: () => ({ commands: [] }) },
+      )
       endpoint.handle('fs.list', (params) => files.list(params))
       endpoint.handle('fs.read', (params) => files.read(params))
       endpoint.handle('fs.create', (params) => files.create(params))
@@ -395,6 +410,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
           skills: requestedSkills,
           agents: requestedAgents,
           sessions: requestedSessions,
+          commands: requestedCommands,
           ...params
         }) =>
           commands.prompt({
@@ -406,6 +422,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
                 skills: requestedSkills,
                 agents: requestedAgents,
                 sessions: requestedSessions,
+                commands: requestedCommands,
               },
               params.content,
               promptExpansionDeps,
@@ -419,6 +436,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
           skills: requestedSkills,
           agents: requestedAgents,
           sessions: requestedSessions,
+          commands: requestedCommands,
           ...params
         }) =>
           commands.editMessage({
@@ -430,6 +448,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
                 skills: requestedSkills,
                 agents: requestedAgents,
                 sessions: requestedSessions,
+                commands: requestedCommands,
               },
               params.content,
               promptExpansionDeps,

@@ -1,4 +1,4 @@
-import type { SkillSummary } from '@cairn/protocol'
+import type { SkillSummary, SlashCommandSummary } from '@cairn/protocol'
 import type { SessionActions, SliceContext } from './types.js'
 
 export type CatalogActionKeys =
@@ -17,6 +17,7 @@ export type CatalogActionKeys =
   | 'getMemoryEmbeddingStatus'
   | 'testMemoryEmbedding'
   | 'listSkills'
+  | 'listSlashCommands'
   | 'getSkill'
   | 'pickSkillSource'
   | 'installSkill'
@@ -67,6 +68,8 @@ export function createCatalogSlice({
 }: SliceContext): Pick<SessionActions, CatalogActionKeys> {
   /** 技能列表按项目复用进行中的请求（`''` 表示不带项目）。 */
   const skillLoads = new Map<string, Promise<SkillSummary[] | undefined>>()
+  /** 自定义命令列表按项目 / 工作区复用进行中的请求。 */
+  const slashCommandLoads = new Map<string, Promise<SlashCommandSummary[] | undefined>>()
 
   return {
     async resolveMemory(memoryId, action) {
@@ -174,6 +177,19 @@ export function createCatalogSlice({
           skillLoads.delete(key)
         })
       skillLoads.set(key, request)
+      return request
+    },
+
+    listSlashCommands: async (input = {}) => {
+      const key = JSON.stringify(input)
+      const inflight = slashCommandLoads.get(key)
+      if (inflight !== undefined) return inflight
+      const request = run(() => api.request('slashCommand.list', input))
+        .then((result) => result?.commands)
+        .finally(() => {
+          slashCommandLoads.delete(key)
+        })
+      slashCommandLoads.set(key, request)
       return request
     },
 
