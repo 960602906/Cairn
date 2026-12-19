@@ -30,8 +30,8 @@ test('设置页：主题、默认 Shell 与全局指令', async ({ launch, userD
 
   const box = window.getByRole('textbox', { name: '全局指令' })
   await box.fill('回复用中文')
-  await window.getByRole('button', { name: '保存' }).click()
-  await expect(window.getByRole('button', { name: '保存' })).toHaveCount(0)
+  await window.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(window.getByRole('button', { name: '保存', exact: true })).toHaveCount(0)
 
   await window.keyboard.press('Escape')
   await expect(window.getByRole('heading', { name: '通用与外观' })).toHaveCount(0)
