@@ -361,6 +361,26 @@ describe('buildSystemPrompt', () => {
     )
   })
 
+  it('places scopedRules in the volatile section without altering the stable cache prefix (M14 R-01)', () => {
+    const base = {
+      tools: true,
+      environment,
+      projectInstructions: 'Root instructions',
+      userInstructions: 'User instructions',
+      memory: 'Saved memory',
+    }
+    const withoutScoped = buildSystemPrompt(base)
+    const withScoped = buildSystemPrompt({ ...base, scopedRules: '## sub/AGENTS.md\nSub rule' })
+    const memoryIndex = withoutScoped.indexOf('# Memory')
+    expect(withScoped.slice(0, memoryIndex)).toBe(withoutScoped.slice(0, memoryIndex))
+    const scopedIndex = withScoped.indexOf('# Scoped project rules')
+    const envIndex = withScoped.indexOf('# Environment')
+    expect(scopedIndex).toBeGreaterThan(memoryIndex)
+    expect(envIndex).toBeGreaterThan(scopedIndex)
+    expect(withScoped).toContain('## sub/AGENTS.md\nSub rule')
+    expect(buildSystemPrompt({ ...base, scopedRules: '   ' })).toBe(withoutScoped)
+  })
+
   it('covers the required rules of the base prompt (architecture §13)', () => {
     expect(BASE_SYSTEM_PROMPT).toContain('Reply in the language the user writes in')
     expect(BASE_SYSTEM_PROMPT).toContain('ask a short clarifying question')
