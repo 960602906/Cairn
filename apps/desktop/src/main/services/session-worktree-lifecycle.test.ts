@@ -3,12 +3,14 @@
  */
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { RpcError } from '@cairn/protocol'
 import { createMemoryStorage } from '@cairn/storage'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createSessionWorktreeWiring } from './session-worktree.js'
+import { createSessionWorktreeWiring, workspaceErrorToRpcError } from './session-worktree.js'
+import { WorkspaceError, WorkspaceErrorCode } from './workspace-errors.js'
 
 let tmp: string
 let project: string
@@ -57,6 +59,7 @@ function wiring(
   options: {
     maxConcurrent?: number
     maxDiskBytes?: number
+    now?: () => number
     isBusy?: (sessionId: string) => boolean
     isLocked?: (sessionId: string) => boolean
   } = {},
@@ -69,6 +72,7 @@ function wiring(
     gitOptions: { gitBinary: 'git', gitEnv: { GIT_AUTHOR_NAME: 'test' } },
     maxConcurrent: options.maxConcurrent ?? 15,
     ...(options.maxDiskBytes === undefined ? {} : { maxDiskBytes: options.maxDiskBytes }),
+    ...(options.now === undefined ? {} : { now: options.now }),
     ...(options.isBusy === undefined ? {} : { isBusy: options.isBusy }),
     ...(options.isLocked === undefined ? {} : { isLocked: options.isLocked }),
     onError: () => undefined,
@@ -83,6 +87,79 @@ const createWorkspace = (w: ReturnType<typeof wiring>, sessionId: string) =>
   })
 
 describe('session worktree lifecycle', () => {
+  it('maps workspace errors to clear RpcError codes', () => {
+    const raw = new Error('raw')
+    expect(workspaceErrorToRpcError(raw)).toBe(raw)
+    expect(
+      workspaceErrorToRpcError(
+        new WorkspaceError(WorkspaceErrorCode.Limit, 'full', {
+          maxConcurrent: 15,
+          reason: 'limit',
+        }),
+      ),
+    ).toMatchObject({ code: 'workspace.limit' })
+    expect(
+      workspaceErrorToRpcError(
+        new WorkspaceError(WorkspaceErrorCode.Limit, 'disk', { reason: 'disk_quota' }),
+      ),
+    ).toMatchObject({ code: 'workspace.disk_quota' })
+    expect(
+      workspaceErrorToRpcError(
+        new WorkspaceError(WorkspaceErrorCode.SnapshotMissing, 'missing', { sessionId: 's1' }),
+      ),
+    ).toMatchObject({ code: 'workspace.snapshot_missing' })
+    expect(
+      workspaceErrorToRpcError(
+        new WorkspaceError(WorkspaceErrorCode.RestoreFailed, 'restore', { sessionId: 's1' }),
+      ),
+    ).toMatchObject({ code: 'workspace.restore_failed' })
+    expect(
+      workspaceErrorToRpcError(
+        new WorkspaceError(WorkspaceErrorCode.Failed, 'failed', { field: 'x' }),
+      ),
+    ).toMatchObject({ code: 'workspace.failed' })
+    expect(
+      workspaceErrorToRpcError(
+        new WorkspaceError(WorkspaceErrorCode.Invalid, 'invalid', { field: 'x' }),
+      ),
+    ).toMatchObject({ code: 'rpc.invalid_params' })
+  })
+
+  it('leaves missing, normal and foreign workspace paths untouched', async () => {
+    const w = wiring({ maxConcurrent: 1, now: () => 7 })
+    clock += 10
+    storage.sessions.create({
+      sessionId: 'normal',
+      projectId: 'p1',
+      workspacePath: project,
+      title: 'normal',
+    })
+    clock += 10
+    storage.sessions.create({
+      sessionId: 'foreign',
+      projectId: 'p1',
+      workspacePath: path.join(tmp, 'elsewhere'),
+      title: 'foreign',
+    })
+    expect(w.ensureSessionWorkspace('normal')).toBeUndefined()
+    expect(w.ensureSessionWorkspace('foreign')).toBeUndefined()
+    expect(w.ensureSessionWorkspace('missing')).toBeUndefined()
+  })
+
+  it('maps unexpected restore errors and skips a session whose snapshot was reclaimed', async () => {
+    const w = wiring({ maxConcurrent: 1 })
+    addSession('s1')
+    await createWorkspace(w, 's1')
+    addSession('s2')
+    await createWorkspace(w, 's2')
+    vi.spyOn(fsp, 'readFile').mockRejectedValueOnce(
+      Object.assign(new Error('EACCES'), { code: 'EACCES' }),
+    )
+    await expect(w.ensureSessionWorkspace('s1')).rejects.toMatchObject({
+      code: 'workspace.restore_failed',
+    })
+  })
+
   it('reclaims an idle session worktree with a snapshot and restores it on open', async () => {
     const w = wiring({ maxConcurrent: 1 })
     addSession('s1', { title: '保留标题' })
