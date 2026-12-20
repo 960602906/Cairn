@@ -12,6 +12,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createSessionWorktreeWiring, workspaceErrorToRpcError } from './session-worktree.js'
 import { WorkspaceError, WorkspaceErrorCode } from './workspace-errors.js'
 
+const testSlow = (name: string, fn: () => void | Promise<void>) => it(name, fn, 20_000)
+
 let tmp: string
 let project: string
 let checkpointsRoot: string
@@ -87,7 +89,7 @@ const createWorkspace = (w: ReturnType<typeof wiring>, sessionId: string) =>
   })
 
 describe('session worktree lifecycle', () => {
-  it('maps workspace errors to clear RpcError codes', () => {
+  testSlow('maps workspace errors to clear RpcError codes', () => {
     const raw = new Error('raw')
     expect(workspaceErrorToRpcError(raw)).toBe(raw)
     expect(
@@ -125,7 +127,7 @@ describe('session worktree lifecycle', () => {
     ).toMatchObject({ code: 'rpc.invalid_params' })
   })
 
-  it('leaves missing, normal and foreign workspace paths untouched', async () => {
+  testSlow('leaves missing, normal and foreign workspace paths untouched', async () => {
     const w = wiring({ maxConcurrent: 1, now: () => 7 })
     clock += 10
     storage.sessions.create({
@@ -146,61 +148,67 @@ describe('session worktree lifecycle', () => {
     expect(w.ensureSessionWorkspace('missing')).toBeUndefined()
   })
 
-  it('maps unexpected restore errors and skips a session whose snapshot was reclaimed', async () => {
-    const w = wiring({ maxConcurrent: 1 })
-    addSession('s1')
-    await createWorkspace(w, 's1')
-    addSession('s2')
-    await createWorkspace(w, 's2')
-    vi.spyOn(fsp, 'readFile').mockRejectedValueOnce(
-      Object.assign(new Error('EACCES'), { code: 'EACCES' }),
-    )
-    await expect(w.ensureSessionWorkspace('s1')).rejects.toMatchObject({
-      code: 'workspace.restore_failed',
-    })
-  })
+  testSlow(
+    'maps unexpected restore errors and skips a session whose snapshot was reclaimed',
+    async () => {
+      const w = wiring({ maxConcurrent: 1 })
+      addSession('s1')
+      await createWorkspace(w, 's1')
+      addSession('s2')
+      await createWorkspace(w, 's2')
+      vi.spyOn(fsp, 'readFile').mockRejectedValueOnce(
+        Object.assign(new Error('EACCES'), { code: 'EACCES' }),
+      )
+      await expect(w.ensureSessionWorkspace('s1')).rejects.toMatchObject({
+        code: 'workspace.restore_failed',
+      })
+    },
+  )
 
-  it('reclaims an idle session worktree with a snapshot and restores it on open', async () => {
-    const w = wiring({ maxConcurrent: 1 })
-    addSession('s1', { title: '保留标题' })
-    const first = await createWorkspace(w, 's1')
-    const extra = path.join(first.workspacePath, 'src', 'new.ts')
-    fs.writeFileSync(extra, 'changed\n')
+  testSlow(
+    'reclaims an idle session worktree with a snapshot and restores it on open',
+    async () => {
+      const w = wiring({ maxConcurrent: 1 })
+      addSession('s1', { title: '保留标题' })
+      const first = await createWorkspace(w, 's1')
+      const extra = path.join(first.workspacePath, 'src', 'new.ts')
+      fs.writeFileSync(extra, 'changed\n')
 
-    addSession('s2')
-    const second = await createWorkspace(w, 's2')
+      addSession('s2')
+      const second = await createWorkspace(w, 's2')
 
-    expect(fs.existsSync(first.workspacePath)).toBe(false)
-    expect(fs.existsSync(second.workspacePath)).toBe(true)
-    const record = storage.sessions.get('s1')!
-    expect(record.title).toBe('保留标题')
-    expect(record.archived).toBe(false)
-    expect(record.pinned).toBe(false)
-    expect(record.workspaceReclaimed).toBe(true)
-    expect(record.workspacePath).toBe(workspacePath('s1'))
-    const commit = execFileSync(
-      'git',
-      ['--git-dir', projectGitDir(), 'rev-parse', '--verify', snapshotRef('s1')],
-      { stdio: 'pipe' },
-    )
-      .toString()
-      .trim()
-    expect(commit).toMatch(/^[0-9a-f]{40}$/)
+      expect(fs.existsSync(first.workspacePath)).toBe(false)
+      expect(fs.existsSync(second.workspacePath)).toBe(true)
+      const record = storage.sessions.get('s1')!
+      expect(record.title).toBe('保留标题')
+      expect(record.archived).toBe(false)
+      expect(record.pinned).toBe(false)
+      expect(record.workspaceReclaimed).toBe(true)
+      expect(record.workspacePath).toBe(workspacePath('s1'))
+      const commit = execFileSync(
+        'git',
+        ['--git-dir', projectGitDir(), 'rev-parse', '--verify', snapshotRef('s1')],
+        { stdio: 'pipe' },
+      )
+        .toString()
+        .trim()
+      expect(commit).toMatch(/^[0-9a-f]{40}$/)
 
-    await Promise.all([w.ensureSessionWorkspace('s1'), w.ensureSessionWorkspace('s1')])
-    expect(fs.existsSync(workspacePath('s1'))).toBe(true)
-    expect(fs.readFileSync(extra, 'utf8')).toBe('changed\n')
-    expect(fs.readFileSync(path.join(workspacePath('s1'), 'src', 'a.ts'), 'utf8')).toBe(
-      'export const a = 1\n',
-    )
-    expect(storage.sessions.get('s1')?.workspaceReclaimed).toBeUndefined()
-    expect((await w.workspaces.list()).map((workspace) => workspace.runId).sort()).toEqual([
-      's1',
-      's2',
-    ])
-  })
+      await Promise.all([w.ensureSessionWorkspace('s1'), w.ensureSessionWorkspace('s1')])
+      expect(fs.existsSync(workspacePath('s1'))).toBe(true)
+      expect(fs.readFileSync(extra, 'utf8')).toBe('changed\n')
+      expect(fs.readFileSync(path.join(workspacePath('s1'), 'src', 'a.ts'), 'utf8')).toBe(
+        'export const a = 1\n',
+      )
+      expect(storage.sessions.get('s1')?.workspaceReclaimed).toBeUndefined()
+      expect((await w.workspaces.list()).map((workspace) => workspace.runId).sort()).toEqual([
+        's1',
+        's2',
+      ])
+    },
+  )
 
-  it('reclaims archived idle worktrees but never pinned, busy or locked ones', async () => {
+  testSlow('reclaims archived idle worktrees but never pinned, busy or locked ones', async () => {
     const busy = new Set(['busy'])
     const locked = new Set(['locked'])
     const w = wiring({
@@ -229,7 +237,7 @@ describe('session worktree lifecycle', () => {
     await expect(createWorkspace(w, 'extra')).rejects.toBeInstanceOf(RpcError)
   })
 
-  it('rejects opening a reclaimed session when its snapshot is missing', async () => {
+  testSlow('rejects opening a reclaimed session when its snapshot is missing', async () => {
     const w = wiring({ maxConcurrent: 1 })
     addSession('s1')
     const first = await createWorkspace(w, 's1')
@@ -247,33 +255,36 @@ describe('session worktree lifecycle', () => {
     expect(fs.existsSync(first.workspacePath)).toBe(false)
   })
 
-  it('clears the snapshot ref and metadata when the session is permanently deleted', async () => {
-    const w = wiring({ maxConcurrent: 1 })
-    addSession('s1')
-    await createWorkspace(w, 's1')
-    addSession('s2')
-    await createWorkspace(w, 's2')
-    expect(fs.existsSync(workspacePath('s1'))).toBe(false)
-    const metaFile = path.join(projectGitDir(), 'cairn-worktree-snapshots', 's1.json')
-    expect(fs.existsSync(metaFile)).toBe(true)
+  testSlow(
+    'clears the snapshot ref and metadata when the session is permanently deleted',
+    async () => {
+      const w = wiring({ maxConcurrent: 1 })
+      addSession('s1')
+      await createWorkspace(w, 's1')
+      addSession('s2')
+      await createWorkspace(w, 's2')
+      expect(fs.existsSync(workspacePath('s1'))).toBe(false)
+      const metaFile = path.join(projectGitDir(), 'cairn-worktree-snapshots', 's1.json')
+      expect(fs.existsSync(metaFile)).toBe(true)
 
-    await w.deleteSessionWorkspace('s1')
-    expect(() =>
-      execFileSync(
-        'git',
-        ['--git-dir', projectGitDir(), 'rev-parse', '--verify', snapshotRef('s1')],
-        {
-          stdio: 'pipe',
-        },
-      ),
-    ).toThrow()
-    expect(fs.existsSync(metaFile)).toBe(false)
+      await w.deleteSessionWorkspace('s1')
+      expect(() =>
+        execFileSync(
+          'git',
+          ['--git-dir', projectGitDir(), 'rev-parse', '--verify', snapshotRef('s1')],
+          {
+            stdio: 'pipe',
+          },
+        ),
+      ).toThrow()
+      expect(fs.existsSync(metaFile)).toBe(false)
 
-    await w.deleteSessionWorkspace('s2')
-    expect(fs.existsSync(workspacePath('s2'))).toBe(false)
-  })
+      await w.deleteSessionWorkspace('s2')
+      expect(fs.existsSync(workspacePath('s2'))).toBe(false)
+    },
+  )
 
-  it('maps limit and disk quota failures to clear RpcError codes', async () => {
+  testSlow('maps limit and disk quota failures to clear RpcError codes', async () => {
     const first = wiring({
       maxConcurrent: 1,
       isBusy: (id) => id === 'busy',

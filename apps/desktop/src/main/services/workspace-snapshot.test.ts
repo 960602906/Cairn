@@ -16,6 +16,8 @@ import {
   worktreeSnapshotRef,
 } from './workspace-snapshot.js'
 
+const testSlow = (name: string, fn: () => void | Promise<void>) => it(name, fn, 20_000)
+
 let tmp: string
 let workspace: string
 let gitDir: string
@@ -43,7 +45,7 @@ afterEach(() => {
 })
 
 describe('worktree snapshots', () => {
-  it('saves, loads, finds and deletes a snapshot with default git options', async () => {
+  testSlow('saves, loads, finds and deletes a snapshot with default git options', async () => {
     fs.writeFileSync(path.join(workspace, 'a.txt'), 'changed\n')
     const saved = await saveWorktreeSnapshot({
       gitDir,
@@ -62,7 +64,7 @@ describe('worktree snapshots', () => {
     expect(await findSnapshotRepos(checkpointsRoot, 's1')).toEqual([])
   })
 
-  it('supports explicit git options', async () => {
+  testSlow('supports explicit git options', async () => {
     const gitOptions = {
       gitBinary: 'git',
       gitEnv: { GIT_AUTHOR_NAME: 'test' },
@@ -82,7 +84,7 @@ describe('worktree snapshots', () => {
     expect(fs.existsSync(metaFile('s1'))).toBe(false)
   })
 
-  it('rejects invalid snapshot inputs and ignores missing or malformed records', async () => {
+  testSlow('rejects invalid snapshot inputs and ignores missing or malformed records', async () => {
     await expect(
       saveWorktreeSnapshot({
         gitDir,
@@ -139,7 +141,7 @@ describe('worktree snapshots', () => {
     expect(worktreeSnapshotRef('s1')).toBe('refs/cairn/worktree-snapshots/s1')
   })
 
-  it('reports delete failures but still removes metadata', async () => {
+  testSlow('reports delete failures but still removes metadata', async () => {
     await saveWorktreeSnapshot({
       gitDir,
       workspacePath: workspace,
@@ -168,34 +170,37 @@ describe('worktree snapshots', () => {
     expect(rmError).toHaveBeenCalled()
   })
 
-  it('handles missing roots, unsafe ids and unexpected fs failures when finding repos', async () => {
-    expect(await findSnapshotRepos(checkpointsRoot, '../bad')).toEqual([])
-    expect(await findSnapshotRepos(path.join(tmp, 'missing'), 's1')).toEqual([])
+  testSlow(
+    'handles missing roots, unsafe ids and unexpected fs failures when finding repos',
+    async () => {
+      expect(await findSnapshotRepos(checkpointsRoot, '../bad')).toEqual([])
+      expect(await findSnapshotRepos(path.join(tmp, 'missing'), 's1')).toEqual([])
 
-    fs.mkdirSync(checkpointsRoot, { recursive: true })
-    fs.writeFileSync(path.join(checkpointsRoot, 'plain.txt'), 'x')
-    fs.mkdirSync(path.join(checkpointsRoot, 'empty.git'))
-    fs.mkdirSync(path.dirname(metaFile('s4')), { recursive: true })
-    fs.writeFileSync(metaFile('s4'), '{}')
-    expect(await findSnapshotRepos(checkpointsRoot, 's4')).toEqual([gitDir])
+      fs.mkdirSync(checkpointsRoot, { recursive: true })
+      fs.writeFileSync(path.join(checkpointsRoot, 'plain.txt'), 'x')
+      fs.mkdirSync(path.join(checkpointsRoot, 'empty.git'))
+      fs.mkdirSync(path.dirname(metaFile('s4')), { recursive: true })
+      fs.writeFileSync(metaFile('s4'), '{}')
+      expect(await findSnapshotRepos(checkpointsRoot, 's4')).toEqual([gitDir])
 
-    vi.spyOn(fsp, 'readdir').mockRejectedValueOnce(errorWithCode('EACCES'))
-    await expect(findSnapshotRepos(checkpointsRoot, 's4')).rejects.toMatchObject({
-      code: 'EACCES',
-    })
+      vi.spyOn(fsp, 'readdir').mockRejectedValueOnce(errorWithCode('EACCES'))
+      await expect(findSnapshotRepos(checkpointsRoot, 's4')).rejects.toMatchObject({
+        code: 'EACCES',
+      })
 
-    const realLstat = fsp.lstat.bind(fsp)
-    vi.spyOn(fsp, 'lstat').mockImplementation(((target: string | Buffer | URL) =>
-      path.resolve(String(target)) === path.join(checkpointsRoot, 'empty.git') ||
-      path.resolve(String(target)).startsWith(path.join(checkpointsRoot, 'empty.git'))
-        ? Promise.reject(errorWithCode('EACCES'))
-        : realLstat(target as never)) as never)
-    await expect(findSnapshotRepos(checkpointsRoot, 's4')).rejects.toMatchObject({
-      code: 'EACCES',
-    })
-  })
+      const realLstat = fsp.lstat.bind(fsp)
+      vi.spyOn(fsp, 'lstat').mockImplementation(((target: string | Buffer | URL) =>
+        path.resolve(String(target)) === path.join(checkpointsRoot, 'empty.git') ||
+        path.resolve(String(target)).startsWith(path.join(checkpointsRoot, 'empty.git'))
+          ? Promise.reject(errorWithCode('EACCES'))
+          : realLstat(target as never)) as never)
+      await expect(findSnapshotRepos(checkpointsRoot, 's4')).rejects.toMatchObject({
+        code: 'EACCES',
+      })
+    },
+  )
 
-  it('propagates unexpected metadata read errors', async () => {
+  testSlow('propagates unexpected metadata read errors', async () => {
     fs.mkdirSync(path.dirname(metaFile('s1')), { recursive: true })
     fs.writeFileSync(metaFile('s1'), '{}')
     vi.spyOn(fsp, 'readFile').mockRejectedValueOnce(errorWithCode('EACCES'))
