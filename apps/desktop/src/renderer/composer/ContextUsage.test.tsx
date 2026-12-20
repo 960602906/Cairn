@@ -194,4 +194,89 @@ describe('ContextUsage popover', () => {
     const popover = await screen.findByRole('dialog', { name: '上下文用量' })
     expect(within(popover).getByText('2 条')).toBeTruthy()
   })
+
+  it('expands and collapses injected scoped rules with dropped count', async () => {
+    const user = userEvent.setup()
+    renderUsage({
+      inspection: {
+        tree: { sessionId: 's1', rootRunId: 'r1', generatedAt: 1, runs: [] },
+        snapshots: [
+          breakdownSnapshot({
+            rules: {
+              files: [
+                {
+                  relPath: 'packages/core/AGENTS.md',
+                  kind: 'directory',
+                  origin: 'agents-md',
+                  sha256: 'a'.repeat(64),
+                  bytes: 120,
+                  truncated: false,
+                },
+                {
+                  relPath: '.cairn/rules/sql.md',
+                  kind: 'path',
+                  origin: 'cairn',
+                  sha256: 'b'.repeat(64),
+                  bytes: 4096,
+                  truncated: true,
+                },
+              ],
+              dropped: 1,
+              totalBytes: 4216,
+              truncated: true,
+            },
+          }),
+        ],
+        settings: { projectPath: '.', workspacePath: '.', permissionRules: [] },
+      },
+    })
+    await user.click(screen.getByRole('button', { name: /上下文已用/ }))
+    const popover = await screen.findByRole('dialog', { name: '上下文用量' })
+    const rulesToggle = within(popover).getByRole('button', { name: /^本轮注入的按需规则/ })
+    expect(rulesToggle.getAttribute('aria-expanded')).toBe('false')
+    expect(within(popover).getByText('2 份 · 1 份被裁剪')).toBeTruthy()
+    expect(within(popover).queryByText('packages/core/AGENTS.md')).toBeNull()
+
+    await user.click(rulesToggle)
+    expect(rulesToggle.getAttribute('aria-expanded')).toBe('true')
+    const list = within(popover).getByRole('list', { name: '本轮注入的按需规则' })
+    expect(within(list).getByText('packages/core/AGENTS.md')).toBeTruthy()
+    expect(within(list).getByText('.cairn/rules/sql.md')).toBeTruthy()
+
+    await user.click(rulesToggle)
+    expect(rulesToggle.getAttribute('aria-expanded')).toBe('false')
+    expect(within(popover).queryByRole('list', { name: '本轮注入的按需规则' })).toBeNull()
+  })
+
+  it('renders scoped rules count without dropped suffix when dropped is 0', async () => {
+    const user = userEvent.setup()
+    renderUsage({
+      inspection: {
+        tree: { sessionId: 's1', rootRunId: 'r1', generatedAt: 1, runs: [] },
+        snapshots: [
+          breakdownSnapshot({
+            rules: {
+              files: [
+                {
+                  relPath: 'packages/core/AGENTS.md',
+                  kind: 'directory',
+                  origin: 'agents-md',
+                  sha256: 'a'.repeat(64),
+                  bytes: 120,
+                  truncated: false,
+                },
+              ],
+              dropped: 0,
+              totalBytes: 120,
+              truncated: false,
+            },
+          }),
+        ],
+        settings: { projectPath: '.', workspacePath: '.', permissionRules: [] },
+      },
+    })
+    await user.click(screen.getByRole('button', { name: /上下文已用/ }))
+    const popover = await screen.findByRole('dialog', { name: '上下文用量' })
+    expect(within(popover).getByText('1 份')).toBeTruthy()
+  })
 })
