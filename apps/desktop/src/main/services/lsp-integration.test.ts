@@ -40,6 +40,7 @@ function svc(): ReturnType<typeof createLspService> {
   const created = createLspService({
     indexWaitMs: 10_000,
     diagnosticSettleMs: 4_000,
+    notifyWaitMs: 4_000,
     initTimeoutMs: 20_000,
     queryTimeoutMs: 10_000,
   })
@@ -108,6 +109,39 @@ run('real language servers', () => {
     })
     expect(hover.isError).not.toBe(true)
     expect(hover.text.toLowerCase()).toMatch(/keysof|function|\(\)/)
+  }, 60_000)
+
+  it('TypeScript: write diagnostics report introduced errors and confirm resolution', async () => {
+    const ws = workspace('ts-diff')
+    writeFileSync(path.join(ws, 'index.ts'), 'export const value: number = 1\n')
+    ensureTypeScriptServer(ws)
+    const service = svc()
+
+    const warm = await service.query({
+      workspacePath: ws,
+      operation: 'diagnostics',
+      filePath: 'index.ts',
+    })
+    expect(warm.isError).not.toBe(true)
+
+    const introduced = await service.notifyFileChanged({
+      workspacePath: ws,
+      filePath: 'index.ts',
+      content: 'export const value: number = "oops"\n',
+    })
+    expect(introduced.diagnosticsPending).not.toBe(true)
+    expect(introduced.introduced ?? 0).toBeGreaterThan(0)
+    expect(introduced.diagnosticsText).toContain('[LSP new errors]')
+    expect(introduced.diagnosticsText).toMatch(/string|number|assignable/i)
+
+    const resolved = await service.notifyFileChanged({
+      workspacePath: ws,
+      filePath: 'index.ts',
+      content: 'export const value: number = 1\n',
+    })
+    expect(resolved.resolvedCount ?? 0).toBeGreaterThan(0)
+    expect(resolved.diagnosticsText).toContain('[LSP resolved]')
+    expect(resolved.introduced ?? 0).toBe(0)
   }, 60_000)
 
   it('Python: diagnostics appear after introducing a type error', async () => {

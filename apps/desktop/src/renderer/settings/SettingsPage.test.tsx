@@ -356,6 +356,17 @@ describe('SettingsPage', () => {
     expect(updates).toContainEqual({ hardwareAcceleration: true })
   })
 
+  it('turns on-demand language server start on edit on and off', async () => {
+    const { updates } = setup()
+    await openSettings()
+    const toggle = await screen.findByRole('switch', { name: '编辑时自动启用语言服务端' })
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+    await userEvent.click(toggle)
+    expect(updates).toContainEqual({ lspAutoStartOnEdit: true })
+    await userEvent.click(toggle)
+    expect(updates).toContainEqual({ lspAutoStartOnEdit: false })
+  })
+
   it('selects, shows and clears an independent goal judge model', async () => {
     const model = {
       contextWindow: 128_000,

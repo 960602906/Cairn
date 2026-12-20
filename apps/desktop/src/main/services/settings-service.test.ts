@@ -756,6 +756,17 @@ describe('model settings', () => {
     expect(read()).toEqual({})
   })
 
+  it('stores LSP auto-start on edit only when explicitly enabled', () => {
+    const { settings } = setup()
+    expect(settings.get()).not.toHaveProperty('lspAutoStartOnEdit')
+    expect(settings.update({ lspAutoStartOnEdit: true })).toMatchObject({
+      lspAutoStartOnEdit: true,
+    })
+    expect(read()).toEqual({ lspAutoStartOnEdit: true })
+    expect(settings.update({ lspAutoStartOnEdit: false })).not.toHaveProperty('lspAutoStartOnEdit')
+    expect(read()).toEqual({})
+  })
+
   it('stores update preferences, check time and skipped/installed versions (M5-06)', () => {
     const { settings } = setup()
     expect(settings.get()).not.toHaveProperty('updateAutoCheck')

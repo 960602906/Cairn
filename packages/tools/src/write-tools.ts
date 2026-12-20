@@ -545,7 +545,7 @@ async function recordChange(plan: WritePlan, diff: string, ctx: ToolContext): Pr
   if (ctx.notifyFileChanged) {
     try {
       const diag = await ctx.notifyFileChanged(plan.path, plan.after.toString('utf8'))
-      if (diag) diagNote = `\n\n[LSP errors]\n${diag}`
+      if (diag) diagNote = diag.startsWith('[LSP') ? `\n\n${diag}` : `\n\n[LSP errors]\n${diag}`
     } catch {
       // 忽略 LSP 诊断通知失败，不影响文件写入结果
     }

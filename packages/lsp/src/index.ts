@@ -27,6 +27,12 @@ export {
   looksLikeImportOrReexportLine,
 } from './definition-resolve.js'
 export { looksLikeImportOnlyHover, resolveHoverText } from './hover-resolve.js'
+export {
+  diagnosticFingerprint,
+  diffErrorDiagnostics,
+  diffRelatedDiagnostics,
+  type ErrorDiagnosticsDiff,
+} from './diagnostics-diff.js'
 export { retryUntilNonEmpty, waitForDiagnosticPublish } from './readiness.js'
 export { formatLocationsWithSnippets, readFileLine } from './snippets.js'
 export { resolvePositionBySymbolName, type ResolvedSymbolPosition } from './symbol-resolve.js'

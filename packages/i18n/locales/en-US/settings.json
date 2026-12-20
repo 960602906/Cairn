@@ -80,6 +80,8 @@
   "general.sessionBrief.hint": "After each turn, the current model records goals, constraints, and preferences you stated. You can still edit the brief when this is off.",
   "general.promptSuggestions.label": "Prompt suggestions",
   "general.promptSuggestions.hint": "After a turn, sometimes suggests your next prompt in the input box; press Tab to fill it in. It is never sent automatically.",
+  "general.lspAutoStartOnEdit.label": "Start language servers on edit",
+  "general.lspAutoStartOnEdit.hint": "When editing a supported file, start its installed language server on demand to report newly introduced errors. Off by default; disabled in safe mode and capped for concurrent cold starts.",
   "general.goalJudgeModel.label": "Goal evaluation model",
   "general.goalJudgeModel.followSession": "Follow the session model",
   "general.goalJudgeModel.hint": "Used to judge the completion condition independently after each goal turn. When unset, the session model is used; running goals switch at their next evaluation.",

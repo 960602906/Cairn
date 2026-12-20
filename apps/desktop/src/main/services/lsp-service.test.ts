@@ -54,7 +54,7 @@ function writeMockLsp(dir: string): string {
           if (!uri) continue;
           const diagnostics = [];
           if (text.includes('DIAG')) {
-            diagnostics.push(diag(0, 1, 'Error with source', 'mock'));
+            diagnostics.push(diag(text.includes('SHIFT') ? 9 : 0, 1, 'Error with source', 'mock'));
             diagnostics.push(diag(1, 2, 'Warning no source'));
           }
           if (text.includes('BAD')) {
@@ -62,6 +62,11 @@ function writeMockLsp(dir: string): string {
           }
           if (text.includes('MANY')) {
             diagnostics.push(diag(0, 1, 'E1', 's'), diag(1, 2, 'W1'), diag(2, 4, 'H1', 's'), diag(3, 3, 'I1'));
+          }
+          if (text.includes('SILENT')) continue;
+          if (text.includes('CROSS') && /a\\.ts$/.test(uri)) {
+            const otherUri = uri.slice(0, -4) + 'b.ts';
+            send({ jsonrpc: '2.0', method: 'textDocument/publishDiagnostics', params: { uri: otherUri, diagnostics: [diag(2, 1, 'Broken export affects b', 'mock')] } });
           }
           send({ jsonrpc: '2.0', method: 'textDocument/publishDiagnostics', params: { uri, diagnostics } });
         } else if (req.method === 'textDocument/typeDefinition' || req.method === 'textDocument/declaration') {
@@ -796,5 +801,218 @@ describe('createLspService', () => {
     // Give the background shutdown sent by the reaper time to exit the child process.
     await new Promise((resolve) => setTimeout(resolve, 300))
     await svc.disposeAll()
+  })
+})
+
+describe('M13-06 write diagnostics diff', () => {
+  it('reports introduced, pre-existing, resolved and combined edits across line shifts', async () => {
+    const root = tempDir()
+    const wt = path.join(root, 'wt')
+    mkdirSync(wt)
+    writeFileSync(path.join(wt, 'a.ts'), 'export const a = 1\n')
+    const script = writeMockLsp(root)
+    const svc = testLspService({ detect: mockDetect(script), autoStartOnEdit: () => true })
+    try {
+      const introduced = await svc.notifyFileChanged({
+        workspacePath: wt,
+        filePath: 'a.ts',
+        content: 'DIAG\n',
+      })
+      expect(introduced.introduced).toBe(1)
+      expect(introduced.resolvedCount).toBe(0)
+      expect(introduced.preExistingCount).toBe(0)
+      expect(introduced.diagnosticsText).toContain('[LSP new errors]')
+      expect(introduced.diagnosticsText).toContain('ERROR a.ts:1:1 [mock] Error with source')
+      expect(introduced.diagnosticsText).not.toContain('Warning no source')
+
+      const shifted = await svc.notifyFileChanged({
+        workspacePath: wt,
+        filePath: 'a.ts',
+        content: '\n\n\nDIAG SHIFT\n',
+      })
+      expect(shifted.introduced).toBe(0)
+      expect(shifted.resolvedCount).toBe(0)
+      expect(shifted.preExistingCount).toBe(1)
+      expect(shifted.diagnosticsText).toContain('[LSP pre-existing]')
+      expect(shifted.diagnosticsText).not.toContain('[LSP new errors]')
+
+      const resolved = await svc.notifyFileChanged({
+        workspacePath: wt,
+        filePath: 'a.ts',
+        content: 'const clean = 1\n',
+      })
+      expect(resolved.introduced).toBe(0)
+      expect(resolved.resolvedCount).toBe(1)
+      expect(resolved.preExistingCount).toBe(0)
+      expect(resolved.diagnosticsText).toContain('[LSP resolved]')
+      expect(resolved.diagnosticsText).not.toContain('[LSP new errors]')
+
+      await svc.notifyFileChanged({ workspacePath: wt, filePath: 'a.ts', content: 'BAD\n' })
+      const both = await svc.notifyFileChanged({
+        workspacePath: wt,
+        filePath: 'a.ts',
+        content: 'DIAG\n',
+      })
+      expect(both.introduced).toBe(1)
+      expect(both.resolvedCount).toBe(1)
+      expect(both.preExistingCount).toBe(0)
+      expect(both.diagnosticsText).toContain('[LSP new errors]')
+      expect(both.diagnosticsText).toContain('[LSP resolved]')
+    } finally {
+      await svc.disposeAll()
+    }
+  }, 15_000)
+
+  it('returns diagnosticsPending when no newer publish arrives in time', async () => {
+    const root = tempDir()
+    const wt = path.join(root, 'wt')
+    mkdirSync(wt)
+    writeFileSync(path.join(wt, 'a.ts'), 'export const a = 1\n')
+    const script = writeMockLsp(root)
+    const svc = testLspService({
+      detect: mockDetect(script),
+      autoStartOnEdit: () => true,
+      notifyWaitMs: 120,
+    })
+    try {
+      await svc.query({
+        workspacePath: wt,
+        operation: 'hover',
+        filePath: 'a.ts',
+        line: 1,
+        character: 1,
+      })
+      const started = Date.now()
+      const pending = await svc.notifyFileChanged({
+        workspacePath: wt,
+        filePath: 'a.ts',
+        content: 'SILENT',
+      })
+      expect(pending).toEqual({ diagnosticsPending: true })
+      expect(Date.now() - started).toBeLessThan(2_000)
+    } finally {
+      await svc.disposeAll()
+    }
+  })
+
+  it('summarizes newly introduced errors in related open files', async () => {
+    const root = tempDir()
+    const wt = path.join(root, 'wt')
+    mkdirSync(wt)
+    writeFileSync(path.join(wt, 'a.ts'), 'export const a = 1\n')
+    writeFileSync(path.join(wt, 'b.ts'), 'export const b = 1\n')
+    const script = writeMockLsp(root)
+    const svc = testLspService({ detect: mockDetect(script) })
+    try {
+      for (const filePath of ['a.ts', 'b.ts']) {
+        await svc.query({
+          workspacePath: wt,
+          operation: 'hover',
+          filePath,
+          line: 1,
+          character: 1,
+        })
+      }
+      const result = await svc.notifyFileChanged({
+        workspacePath: wt,
+        filePath: 'a.ts',
+        content: 'CROSS',
+      })
+      expect(result.introduced).toBe(0)
+      expect(result.related).toEqual([
+        {
+          filePath: path.join(wt, 'b.ts'),
+          line: 3,
+          character: 1,
+          message: 'Broken export affects b',
+          source: 'mock',
+        },
+      ])
+      expect(result.diagnosticsText).toContain('[LSP new errors in related files]')
+      expect(result.diagnosticsText).toContain('b.ts:3:1 [mock] Broken export affects b')
+    } finally {
+      await svc.disposeAll()
+    }
+  })
+
+  it('auto-starts an installed server on edit only when enabled and not in safe mode', async () => {
+    const root = tempDir()
+    const wt = path.join(root, 'wt')
+    mkdirSync(wt)
+    writeFileSync(path.join(wt, 'a.ts'), 'export const a = 1\n')
+    const script = writeMockLsp(root)
+
+    const disabled = testLspService({ detect: mockDetect(script) })
+    expect(
+      await disabled.notifyFileChanged({ workspacePath: wt, filePath: 'a.ts', content: 'BAD' }),
+    ).toEqual({})
+    expect(disabled.activeCount()).toBe(0)
+    await disabled.disposeAll()
+
+    const safe = testLspService({
+      detect: mockDetect(script),
+      safeMode: () => true,
+      autoStartOnEdit: () => true,
+    })
+    expect(
+      await safe.notifyFileChanged({ workspacePath: wt, filePath: 'a.ts', content: 'BAD' }),
+    ).toEqual({})
+    expect(safe.activeCount()).toBe(0)
+    await safe.disposeAll()
+
+    const missingServer = testLspService({
+      detect: () => undefined,
+      autoStartOnEdit: () => true,
+    })
+    expect(
+      await missingServer.notifyFileChanged({
+        workspacePath: wt,
+        filePath: 'a.ts',
+        content: 'BAD',
+      }),
+    ).toEqual({})
+    expect(missingServer.activeCount()).toBe(0)
+    await missingServer.disposeAll()
+
+    const enabled = testLspService({ detect: mockDetect(script), autoStartOnEdit: () => true })
+    try {
+      const result = await enabled.notifyFileChanged({
+        workspacePath: wt,
+        filePath: 'a.ts',
+        content: 'BAD\n',
+      })
+      expect(enabled.activeCount()).toBe(1)
+      expect(result.introduced).toBe(1)
+      expect(result.diagnosticsText).toContain('[LSP new errors]')
+    } finally {
+      await enabled.disposeAll()
+    }
+    expect(enabled.activeCount()).toBe(0)
+  })
+
+  it('caps concurrent on-demand cold starts', async () => {
+    const root = tempDir()
+    const wt1 = path.join(root, 'wt1')
+    const wt2 = path.join(root, 'wt2')
+    mkdirSync(wt1)
+    mkdirSync(wt2)
+    writeFileSync(path.join(wt1, 'a.ts'), 'export const a = 1\n')
+    writeFileSync(path.join(wt2, 'a.ts'), 'export const a = 1\n')
+    const script = writeMockLsp(root)
+    const svc = testLspService({
+      detect: mockDetect(script),
+      autoStartOnEdit: () => true,
+      maxConcurrentStarts: 1,
+    })
+    try {
+      const results = await Promise.all([
+        svc.notifyFileChanged({ workspacePath: wt1, filePath: 'a.ts', content: 'BAD\n' }),
+        svc.notifyFileChanged({ workspacePath: wt2, filePath: 'a.ts', content: 'BAD\n' }),
+      ])
+      expect(results.filter((result) => result.diagnosticsText !== undefined)).toHaveLength(1)
+      expect(svc.activeCount()).toBe(1)
+    } finally {
+      await svc.disposeAll()
+    }
   })
 })

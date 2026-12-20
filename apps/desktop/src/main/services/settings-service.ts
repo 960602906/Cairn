@@ -245,6 +245,7 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       ...(stored['gitGravatars'] === true ? { gitGravatars: true } : {}),
       ...(hardwareAcceleration === false ? { hardwareAcceleration: false } : {}),
       ...(promptSuggestions === false ? { promptSuggestions: false } : {}),
+      ...(stored['lspAutoStartOnEdit'] === true ? { lspAutoStartOnEdit: true } : {}),
       onboardingSeen: stored['onboardingSeen'] === true,
     }
   }
@@ -340,6 +341,10 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       if (patch.promptSuggestions !== undefined) {
         // 开是默认值，不写入文件
         next['promptSuggestions'] = patch.promptSuggestions ? undefined : false
+      }
+      if (patch.lspAutoStartOnEdit !== undefined) {
+        // 关是默认值，不写入文件
+        next['lspAutoStartOnEdit'] = patch.lspAutoStartOnEdit ? true : undefined
       }
       if (patch.onboardingSeen !== undefined) {
         // 没看过是默认值，不写入文件

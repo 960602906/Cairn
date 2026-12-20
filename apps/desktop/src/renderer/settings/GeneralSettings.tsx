@@ -180,6 +180,7 @@ export function GeneralSettings() {
   const promptSuggestions = useSessionStore((s) => s.settings?.promptSuggestions !== false)
   const gitGravatars = useSessionStore((s) => s.settings?.gitGravatars === true)
   const hardwareAcceleration = useSessionStore((s) => s.settings?.hardwareAcceleration !== false)
+  const lspAutoStartOnEdit = useSessionStore((s) => s.settings?.lspAutoStartOnEdit === true)
   const updateSettings = useSessionStore((s) => s.updateSettings)
   const loadSettings = useSessionStore((s) => s.loadSettings)
   const loaded = useSessionStore((s) => s.settings !== undefined)
@@ -262,6 +263,16 @@ export function GeneralSettings() {
             checked={hardwareAcceleration}
             aria-label={t('general.hardwareAcceleration.label')}
             onCheckedChange={(checked) => void updateSettings({ hardwareAcceleration: checked })}
+          />
+        </ToggleRow>
+        <ToggleRow
+          title={t('general.lspAutoStartOnEdit.label')}
+          hint={t('general.lspAutoStartOnEdit.hint')}
+        >
+          <Switch
+            checked={lspAutoStartOnEdit}
+            aria-label={t('general.lspAutoStartOnEdit.label')}
+            onCheckedChange={(checked) => void updateSettings({ lspAutoStartOnEdit: checked })}
           />
         </ToggleRow>
         <JudgeModelField />

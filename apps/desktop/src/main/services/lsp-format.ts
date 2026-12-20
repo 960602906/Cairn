@@ -9,6 +9,61 @@ export function formatRelative(workspacePath: string, filePath: string): string 
   return rel && !rel.startsWith('..') ? rel.split(path.sep).join('/') : filePath
 }
 
+function formatDiagnosticLines(
+  workspacePath: string,
+  diagnostics: readonly LspDiagnostic[],
+  limit: number,
+): string[] {
+  const slice = diagnostics.slice(0, limit)
+  const lines = slice.map((d) => {
+    const src = d.source ? `[${d.source}] ` : ''
+    return `${d.severity.toUpperCase()} ${formatRelative(workspacePath, d.filePath)}:${d.line}:${d.character} ${src}${d.message}`
+  })
+  if (diagnostics.length > limit) {
+    lines.push(`... (${diagnostics.length - limit} more omitted)`)
+  }
+  return lines
+}
+
+export interface NotifyDiagnosticsSummary {
+  readonly introduced: readonly LspDiagnostic[]
+  readonly resolvedCount: number
+  readonly preExistingCount: number
+  readonly related: readonly LspDiagnostic[]
+}
+
+/** 写后增量摘要（M13-06）：优先新引入错误，其次已消除与原有错误汇总，附带关联文件新增错误。 */
+export function formatNotifyDiagnostics(
+  workspacePath: string,
+  filePath: string,
+  summary: NotifyDiagnosticsSummary,
+): string | undefined {
+  const lines: string[] = []
+  if (summary.introduced.length > 0) {
+    lines.push(
+      `[LSP new errors] ${summary.introduced.length} new error(s) after editing ${formatRelative(workspacePath, filePath)}:`,
+      ...formatDiagnosticLines(workspacePath, summary.introduced, 10),
+    )
+  }
+  if (summary.resolvedCount > 0) {
+    lines.push(
+      `[LSP resolved] ${summary.resolvedCount} error(s) from before this edit are no longer reported.`,
+    )
+  }
+  if (summary.preExistingCount > 0) {
+    lines.push(
+      `[LSP pre-existing] ${summary.preExistingCount} existing error(s) remain unchanged by this edit.`,
+    )
+  }
+  if (summary.related.length > 0) {
+    lines.push(
+      '[LSP new errors in related files]',
+      ...formatDiagnosticLines(workspacePath, summary.related, 5),
+    )
+  }
+  return lines.length === 0 ? undefined : lines.join('\n')
+}
+
 export function formatDiagnostics(
   workspacePath: string,
   filePath: string,
@@ -25,15 +80,7 @@ export function formatDiagnostics(
   if (diagnostics.length === 0) {
     return `No diagnostics for ${formatRelative(workspacePath, filePath)}.`
   }
-  const slice = diagnostics.slice(0, limit)
-  const lines = slice.map((d) => {
-    const src = d.source ? `[${d.source}] ` : ''
-    return `${d.severity.toUpperCase()} ${formatRelative(workspacePath, d.filePath)}:${d.line}:${d.character} ${src}${d.message}`
-  })
-  if (diagnostics.length > limit) {
-    lines.push(`... (${diagnostics.length - limit} more omitted)`)
-  }
-  return lines.join('\n')
+  return formatDiagnosticLines(workspacePath, diagnostics, limit).join('\n')
 }
 
 export function formatSymbols(
