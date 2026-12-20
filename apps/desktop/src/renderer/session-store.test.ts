@@ -3072,6 +3072,29 @@ describe('首屏请求合并（single-flight）', () => {
     expect(store.getState().projects.map((project) => project.projectId)).toEqual(['p1'])
   })
 
+  it('较慢的 project.list 不会覆盖较新的 project.update 信任状态', async () => {
+    const gate = deferred<unknown>()
+    const untrusted = {
+      projectId: 'p1',
+      name: 'P',
+      path: '/demo',
+      createdAt: 1,
+      trustState: 'unknown' as const,
+    }
+    const trusted = { ...untrusted, trustState: 'trusted' as const }
+    const { api } = fakeApi({
+      'project.list': () => gate.promise,
+      'project.update': () => trusted,
+    })
+    const store = createSessionStore(api)
+    store.setState({ projects: [untrusted] })
+    const refresh = store.getState().refreshProjects()
+    const updated = store.getState().updateProject('p1', { trustState: 'trusted' })
+    gate.settle({ projects: [untrusted] })
+    await Promise.all([refresh, updated])
+    expect(store.getState().projects[0]?.trustState).toBe('trusted')
+  })
+
   it('skill.list 同一项目并发只发一次，不同项目分别请求', async () => {
     const gate = deferred<unknown>()
     const { api, calls } = fakeApi({ 'skill.list': () => gate.promise })

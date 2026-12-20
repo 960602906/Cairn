@@ -293,6 +293,13 @@ describe('DelegationSession', () => {
     return { parent, session }
   }
 
+  it('updatePolicy 刷新可委派白名单', async () => {
+    const { session } = await sessionOf({ allowedAgents: ['builtin.reviewer'] })
+    expect(session.reserve(delegate({ agent: 'project:p1:reviewer' })).ok).toBe(false)
+    session.updatePolicy(policy({ allowedAgents: ['builtin.reviewer', 'project:p1:reviewer'] }))
+    expect(session.reserve(delegate({ agent: 'project:p1:reviewer' })).ok).toBe(true)
+  })
+
   it('按轮清空计数与重复记录', async () => {
     const { parent, session } = await sessionOf()
     expect(session.reserve(delegate()).ok).toBe(true)

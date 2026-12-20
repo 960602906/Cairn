@@ -9,6 +9,7 @@ import type {
   AskUserRequest,
   AskUserResponse,
   BackgroundCommand,
+  DelegationPolicy,
   FileChangeInput,
   HostApprovalRequest,
   HostApprovalResponse,
@@ -404,6 +405,8 @@ export interface HostSupervisorOptions {
     sessionId: string,
     agentIds: readonly string[],
   ) => readonly HostDelegateTargetInfo[]
+  /** 当前会话运行的委派策略（M13-05），含受信任项目 Agent。 */
+  readonly resolveDelegationPolicy?: (sessionId: string, agent: RunAgentRef) => DelegationPolicy
   /**
    * 创建隔离工作区（M4-08）。省略时宿主的 `host.workspace.create` 报 `run.unsupported`，写入类委派
    * 回退到共享工作区。

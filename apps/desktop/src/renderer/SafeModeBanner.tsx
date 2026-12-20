@@ -66,7 +66,7 @@ export function SafeModeBanner() {
         <button
           type="button"
           onClick={() => void exitSafeMode()}
-          className="inline-flex h-7 items-center rounded-item bg-accent px-2.5 text-note font-medium text-on-accent outline-none hover:opacity-90"
+          className="inline-flex h-7 items-center rounded-item bg-ink px-2.5 text-note font-medium text-ink-fg outline-none hover:opacity-90"
         >
           {t('safeMode.exitAndRestart')}
         </button>

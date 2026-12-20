@@ -526,6 +526,12 @@ export function createDelegationTools(ctx: DelegationToolsContext) {
     ) {
       // P1-8：在第一次 await 之前同步占位——名额的检查与占用一步完成，同一模型步里并行执行的
       // 多个委派（delegate 并行调用、流水线的并发波）不再都以「计数为 0」通过校验。
+      try {
+        const { policy: freshPolicy } = await endpoint.request('host.delegation.policy', {})
+        owner.updatePolicy(freshPolicy)
+      } catch (error) {
+        if (!(error instanceof RpcError) || error.code !== 'rpc.method_not_found') onError(error)
+      }
       const validation = owner.reserve(input)
       if (!validation.ok) {
         const problem = validation.issues.find((entry) => entry.severity === 'error')

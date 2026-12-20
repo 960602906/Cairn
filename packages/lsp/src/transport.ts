@@ -3,6 +3,7 @@
  * 支持并发请求、超时取消、服务端通知订阅与进程异常退出清理。
  */
 import { spawn, type ChildProcess } from 'node:child_process'
+import { resolveLanguageServerSpawn } from './spawn-command.js'
 
 export interface JsonRpcMessage {
   readonly jsonrpc?: string
@@ -23,9 +24,7 @@ export interface LspTransportOptions {
 
 const HEADER_SEPARATOR = Buffer.from('\r\n\r\n', 'ascii')
 
-export function shouldSpawnLanguageServerInShell(platform: string, command: string): boolean {
-  return platform === 'win32' && /\.(cmd|bat)$/i.test(command)
-}
+export { shouldSpawnLanguageServerInShell } from './spawn-shell.js'
 
 export class LspJsonRpcTransport {
   private readonly child: ChildProcess
@@ -43,11 +42,12 @@ export class LspJsonRpcTransport {
   private readonly notificationListeners = new Set<(method: string, params: unknown) => void>()
 
   constructor(options: LspTransportOptions) {
-    this.child = spawn(options.command, [...(options.args ?? [])], {
+    const spawnSpec = resolveLanguageServerSpawn(options.command, options.args ?? [])
+    this.child = spawn(spawnSpec.command, spawnSpec.args, {
       cwd: options.cwd,
       env: options.env ?? process.env,
       stdio: ['pipe', 'pipe', 'pipe'],
-      shell: shouldSpawnLanguageServerInShell(process.platform, options.command),
+      shell: spawnSpec.shell,
     })
 
     this.child.stdout?.on('data', (chunk: Buffer) => {
