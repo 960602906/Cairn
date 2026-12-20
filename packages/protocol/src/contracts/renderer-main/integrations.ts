@@ -21,6 +21,7 @@ import {
   McpStatusEvent,
   McpToolSummary,
 } from '../../mcp.js'
+import { ProjectSummary } from './project.js'
 import { PermissionEffect, ToolCategory } from '../../permissions.js'
 import { SkillDetail, SkillInstallSource, SkillSource, SkillSummary } from '../../skills.js'
 
@@ -271,4 +272,6 @@ export const integrationsEvents = {
   'mcp.status': McpStatusEvent,
   /** Agent 定义有变化（AI 通过工具新增 / 编辑 / 删除后）；界面重新读取 `agent.list`。 */
   'agents.changed': z.object({}),
+  /** 项目元数据有变化（`project.update`）；界面合并最新 `ProjectSummary`（含信任状态）。 */
+  'projects.changed': z.object({ project: ProjectSummary }),
 }

@@ -9,6 +9,7 @@ import type {
   AskUserRequest,
   AskUserResponse,
   BackgroundCommand,
+  DelegationPolicy,
   FileChangeInput,
   HostApprovalRequest,
   HostApprovalResponse,
@@ -219,6 +220,8 @@ export interface HostSupervisorOptions {
       readonly source?: AgentSource | undefined
       readonly status?: 'draft' | 'published' | undefined
       readonly query?: string | undefined
+      /** 由宿主注入：列出受信任项目的 `.cairn/agents/*.md`（M13-05）。 */
+      readonly sessionId?: string | undefined
     }): { readonly agents: AgentSummary[] }
     get(input: { readonly agentId: string; readonly version?: number | undefined }): AgentDetail
     create(input: AgentCreationInput): AgentDetail
@@ -404,6 +407,8 @@ export interface HostSupervisorOptions {
     sessionId: string,
     agentIds: readonly string[],
   ) => readonly HostDelegateTargetInfo[]
+  /** 当前会话运行的委派策略（M13-05），含受信任项目 Agent。 */
+  readonly resolveDelegationPolicy?: (sessionId: string, agent: RunAgentRef) => DelegationPolicy
   /**
    * 创建隔离工作区（M4-08）。省略时宿主的 `host.workspace.create` 报 `run.unsupported`，写入类委派
    * 回退到共享工作区。

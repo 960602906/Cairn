@@ -219,6 +219,22 @@ describe('agent actions in session store', () => {
     expect(readRecentAgents({ getItem: () => '123' } as Pick<Storage, 'getItem'>)).toEqual([])
   })
 
+  it('merges projects.changed into the project list', async () => {
+    const untrusted = {
+      projectId: 'p1',
+      name: 'demo',
+      path: '/demo',
+      createdAt: 1,
+      trustState: 'unknown' as const,
+    }
+    const trusted = { ...untrusted, trustState: 'trusted' as const }
+    const { api, emitChannel } = fakeApi({})
+    const store = createSessionStore(api)
+    store.setState({ projects: [untrusted] })
+    emitChannel('projects.changed', { project: trusted })
+    expect(store.getState().projects[0]?.trustState).toBe('trusted')
+  })
+
   it('refreshes agents when agents.changed arrives', async () => {
     const { api, calls, emitChannel } = fakeApi({
       'agent.list': () => ({ agents: [] }),
@@ -3104,6 +3120,29 @@ describe('首屏请求合并（single-flight）', () => {
     await store.getState().refreshProjects()
     expect(calls.filter(([method]) => method === 'project.list')).toHaveLength(2)
     expect(store.getState().projects.map((project) => project.projectId)).toEqual(['p1'])
+  })
+
+  it('较慢的 project.list 不会覆盖较新的 project.update 信任状态', async () => {
+    const gate = deferred<unknown>()
+    const untrusted = {
+      projectId: 'p1',
+      name: 'P',
+      path: '/demo',
+      createdAt: 1,
+      trustState: 'unknown' as const,
+    }
+    const trusted = { ...untrusted, trustState: 'trusted' as const }
+    const { api } = fakeApi({
+      'project.list': () => gate.promise,
+      'project.update': () => trusted,
+    })
+    const store = createSessionStore(api)
+    store.setState({ projects: [untrusted] })
+    const refresh = store.getState().refreshProjects()
+    const updated = store.getState().updateProject('p1', { trustState: 'trusted' })
+    gate.settle({ projects: [untrusted] })
+    await Promise.all([refresh, updated])
+    expect(store.getState().projects[0]?.trustState).toBe('trusted')
   })
 
   it('skill.list 同一项目并发只发一次，不同项目分别请求', async () => {

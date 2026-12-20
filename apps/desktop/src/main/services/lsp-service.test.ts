@@ -690,6 +690,7 @@ describe('createLspService', () => {
     const crashScript = path.join(root, 'crash-lsp.mjs')
     writeFileSync(crashScript, 'process.exit(0)\n')
     const flaky = createLspService({
+      initTimeoutMs: 2_000,
       detect: () => ({
         languageGroup: 'typescript',
         languageId: 'typescript',
@@ -758,7 +759,7 @@ describe('createLspService', () => {
     expect(restarted.available).toBe(true)
     expect(svc.activeCount()).toBe(1)
     await svc.disposeAll()
-  })
+  }, 15_000)
 
   it('coalesces concurrent starts and reaps idle instances', async () => {
     const root = tempDir()

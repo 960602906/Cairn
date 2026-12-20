@@ -43,7 +43,7 @@ export function ProjectTrustBanner({ projectId }: { readonly projectId: string }
         type="button"
         disabled={busy}
         onClick={() => void trust()}
-        className="inline-flex h-7 shrink-0 items-center rounded-item bg-accent px-2.5 text-note font-medium text-on-accent outline-none hover:opacity-90 disabled:opacity-60"
+        className="inline-flex h-7 shrink-0 items-center rounded-item bg-ink px-2.5 text-note font-medium text-ink-fg outline-none hover:opacity-90 disabled:opacity-60"
       >
         {busy ? t('chat.trust.trusting') : t('chat.trust.trust')}
       </button>

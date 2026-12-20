@@ -31,6 +31,7 @@ import { ActiveGoal } from '../goal.js'
 import { RunSnapshotInput } from '../inspect.js'
 import { ActivePlan, PromptMode } from '../plan.js'
 import { AskUserRequest, AskUserResponse } from '../questions.js'
+import { DelegationPolicy } from '../delegation.js'
 import { HookConfigSchema } from '../hooks.js'
 import { ActiveTaskList } from '../task-list.js'
 import { PermissionMode, PermissionRule, ToolCategory, ToolTrust } from '../permissions.js'
@@ -653,6 +654,14 @@ export const MainForHost = defineSide({
           }),
         ),
       }),
+    },
+    /**
+     * 当前运行可委派的最新策略（M13-05）：合并受信任项目 Agent 等与 `host.init.agentDefinition`
+     * 同步的策略，供宿主在每次 `delegate` 前刷新白名单（项目信任可在会话中途变化）。
+     */
+    'host.delegation.policy': {
+      params: z.object({}),
+      result: z.object({ policy: DelegationPolicy }),
     },
     /**
      * 创建隔离工作区（M4-08）：以父工作区的检查点提交为基线，在主进程的应用数据目录中创建工作树或

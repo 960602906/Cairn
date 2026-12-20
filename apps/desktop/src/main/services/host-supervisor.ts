@@ -373,6 +373,11 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
         targets: [...(options.resolveDelegateTargets?.(sessionId, agents) ?? [])],
       }))
 
+      endpoint.handle('host.delegation.policy', () => {
+        if (!options.resolveDelegationPolicy) throw new RpcError(RunSupervisorErrorCode.Unsupported)
+        return { policy: options.resolveDelegationPolicy(sessionId, init.agent) }
+      })
+
       endpoint.handle('host.workspace.create', async (input) => {
         if (!options.createIsolatedWorkspace) throw new RpcError(RunSupervisorErrorCode.Unsupported)
         return options.createIsolatedWorkspace(input)
@@ -391,7 +396,7 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
         if (!options.agentAdmin) throw new RpcError(RunSupervisorErrorCode.Unsupported)
         return options.agentAdmin
       }
-      endpoint.handle('host.agent.list', (input) => agentAdmin().list(input))
+      endpoint.handle('host.agent.list', (input) => agentAdmin().list({ ...input, sessionId }))
       endpoint.handle('host.agent.get', (input) => agentAdmin().get(input))
       endpoint.handle('host.agent.create', (input) => agentAdmin().create(input))
       endpoint.handle('host.agent.update', (input) => agentAdmin().update(input))

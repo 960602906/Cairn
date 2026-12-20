@@ -267,6 +267,26 @@ describe('委派目标解析（M4-02）', () => {
     ).resolves.toEqual({ targets: [] })
   })
 
+  it('返回当前运行的委派策略（M13-05）', async () => {
+    const host = fakeHost()
+    const policy = {
+      enabled: true,
+      allowedAgents: ['builtin.reviewer', 'project:p1:reviewer'],
+      maxDepth: 1,
+      maxChildrenPerTurn: 2,
+      maxParallel: 2,
+      defaultWorkspace: 'shared' as const,
+      mergeReview: 'parent-then-user' as const,
+    }
+    const { supervisor } = setup(host, {
+      resolveDelegationPolicy: () => policy,
+    })
+    await supervisor.startHost(init)
+    await expect(host.endpoint!.request('host.delegation.policy', {})).resolves.toEqual({
+      policy,
+    })
+  })
+
   it('返回工具说明用的目标名称与描述', async () => {
     const host = fakeHost()
     const { supervisor } = setup(host, {
@@ -944,7 +964,7 @@ describe('startHost', () => {
     await expect(host.endpoint?.request('host.agent.list', { source: 'user' })).resolves.toEqual({
       agents: [],
     })
-    expect(agentAdmin.list).toHaveBeenCalledWith({ source: 'user' })
+    expect(agentAdmin.list).toHaveBeenCalledWith({ source: 'user', sessionId: 's1' })
 
     await expect(
       host.endpoint?.request('host.agent.get', { agentId: BUILTIN_CODER_ID }),

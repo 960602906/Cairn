@@ -26,6 +26,7 @@ import {
   type SkillCatalogEntry,
   type BackgroundCommandOutput,
   type CommandOutputPush,
+  type ProjectSummary,
   type SafeModeStatus,
   TerminalErrorCode,
 } from '@cairn/protocol'
@@ -56,7 +57,8 @@ import type { SessionCommands } from './renderer-gateway-session-commands.js'
 import { registerSlashCommandHandlers } from './renderer-gateway-slash-commands.js'
 import type { SlashCommandService } from './slash-command-service.js'
 import type { PromptSuggestionService } from './prompt-suggestion-service.js'
-import { untrustedWorkspaceTrust, type WorkspaceTrustCommands } from './workspace-trust-service.js'
+import type { WorkspaceTrustCommands } from './workspace-trust-service.js'
+import { registerProjectGatewayHandlers } from './renderer-gateway-projects.js'
 
 export type { SessionCommands } from './renderer-gateway-session-commands.js'
 
@@ -276,6 +278,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
     updateStatus: (status: UpdateStatus) => void
     scheduleChanged: () => void
     agentsChanged: () => void
+    projectsChanged: (project: ProjectSummary) => void
     artifactChanged: (sessionId: string) => void
     requestDiagnosticsExport: () => void
     close: () => void
@@ -367,25 +370,16 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       registerAppHandlers(endpoint, options)
       endpoint.handle('session.create', (params) => commands.create(params))
       endpoint.handle('session.list', (params) => commands.list(params))
-      endpoint.handle('project.list', () => projects.list())
-      endpoint.handle('project.open', () => projects.open())
-      endpoint.handle('project.gitInfo', (params) => projects.gitInfo(params))
-      endpoint.handle('project.gitCheckout', (params) => projects.gitCheckout(params))
-      endpoint.handle('project.gitCreateBranch', (params) => projects.gitCreateBranch(params))
-      endpoint.handle('project.gitPull', (params) => projects.gitPull(params))
-      endpoint.handle('project.gitPush', (params) => projects.gitPush(params))
-      endpoint.handle('project.pickDirectory', () => projects.pickDirectory())
-      endpoint.handle('project.clone', (params) => projects.clone(params))
-      endpoint.handle('project.update', (params) => projects.update(params))
-      endpoint.handle('project.remove', (params) => projects.remove(params))
-      endpoint.handle('project.configStatus', (params) =>
-        (options.workspaceTrust ?? untrustedWorkspaceTrust).configStatus(params),
-      )
       const requireGitLog = () => requireService(options.gitLog, GitLogErrorCode.Unavailable)
-      endpoint.handle('project.gitLog', (params) => requireGitLog().log(params))
-      endpoint.handle('project.gitWorkingStatus', (params) => requireGitLog().workingStatus(params))
-      endpoint.handle('project.gitCommitDetail', (params) => requireGitLog().commitDetail(params))
-      endpoint.handle('project.gitFileDiff', (params) => requireGitLog().fileDiff(params))
+      registerProjectGatewayHandlers({
+        endpoint,
+        projects,
+        workspaceTrust: options.workspaceTrust,
+        requireGitLog,
+        onProjectUpdated: (project) => {
+          for (const connection of connections) connection.projectsChanged(project)
+        },
+      })
       endpoint.handle('gitAvatar.resolve', async (params) =>
         options.resolveGitAvatar ? options.resolveGitAvatar(params.hash) : {},
       )
@@ -728,6 +722,10 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
         agentsChanged() {
           if (closed) return
           endpoint.emit('agents.changed', {})
+        },
+        projectsChanged(project: ProjectSummary) {
+          if (closed) return
+          endpoint.emit('projects.changed', { project })
         },
         artifactChanged(sessionId: string) {
           if (closed || !subs.has(sessionId)) return

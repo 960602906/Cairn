@@ -71,6 +71,8 @@ export function createWorkspaceSlice({ api, set, get, run }: SliceContext): {
   const changeSetLoads = new Map<string, Promise<ChangeSetInfo | undefined>>()
   /** 首屏多处同时读取的全局数据：进行中请求复用，避免重复 IPC。 */
   let projectsLoad: Promise<readonly ProjectSummary[] | undefined> | undefined
+  /** 项目列表变更代次：`updateProject` 完成后递增，避免较慢的 `project.list` 覆盖较新的信任状态。 */
+  let projectsEpoch = 0
   /** 活动列表：进行中请求复用，期间的再次请求合并为完成后的一次刷新。 */
   let activityLoad: Promise<void> | undefined
   let activityRefreshQueued = false
@@ -278,10 +280,12 @@ export function createWorkspaceSlice({ api, set, get, run }: SliceContext): {
     async refreshProjects() {
       // 首屏 WorkspaceList 与 NewSession 会同时读取；列表为空时复用进行中的请求。
       if (get().projects.length === 0 && projectsLoad !== undefined) return projectsLoad
+      const epochAtStart = projectsEpoch
       const request = (async () => {
         const result = await run(() => api.request('project.list', {}))
         // 旧版主进程或测试替身可能不返回列表
         if (!result) return undefined
+        if (epochAtStart !== projectsEpoch) return get().projects
         set({ projects: result.projects ?? [] })
         return result.projects ?? []
       })().finally(() => {
@@ -315,8 +319,10 @@ export function createWorkspaceSlice({ api, set, get, run }: SliceContext): {
     },
 
     async updateProject(projectId, patch) {
+      projectsEpoch += 1
       const project = await run(() => api.request('project.update', { projectId, ...patch }))
       if (!project) return undefined
+      projectsEpoch += 1
       set((state) => ({
         projects: state.projects.map((item) => (item.projectId === projectId ? project : item)),
       }))

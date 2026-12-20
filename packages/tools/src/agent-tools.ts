@@ -320,13 +320,14 @@ export function createAgentTools(bridge: AgentAdminBridge): readonly ToolDefinit
   const list: ToolDefinition<AgentListInput> = {
     name: LIST_AGENTS_TOOL,
     description:
-      'List Cairn agents (built-in, custom, imported) with id, name, source, status, version and description. ' +
-      'Built-in agents are read-only. Use this before get/update/delete to resolve the exact agent id.',
+      'List Cairn agents (built-in, custom, imported, trusted project) with id, name, source, status, version and description. ' +
+      'Project agents use ids like project:<projectId>:<slug> when the workspace is trusted. ' +
+      'Built-in and project agents are read-only. Use this before get/update/delete to resolve the exact agent id.',
     inputSchema: {
       type: 'object',
       properties: {
         includeArchived: { type: 'boolean' },
-        source: { type: 'string', enum: ['builtin', 'user', 'imported'] },
+        source: { type: 'string', enum: ['builtin', 'user', 'imported', 'project'] },
         status: { type: 'string', enum: ['draft', 'published'] },
         query: { type: 'string', minLength: 1, maxLength: 200 },
       },

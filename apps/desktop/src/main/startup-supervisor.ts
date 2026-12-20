@@ -4,7 +4,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- 启动接线的依赖种类多，类型在 startup.ts 处已确定 */
 import { join } from 'node:path'
 import { app, MessageChannelMain, net, utilityProcess } from 'electron'
-import { applyPreset, INBOX_CONTEXT_MAX_MESSAGES } from '@cairn/core'
+import { applyPreset, INBOX_CONTEXT_MAX_MESSAGES, resolveDelegationPolicy } from '@cairn/core'
 import {
   RpcError,
   ScheduleErrorCode,
@@ -33,6 +33,7 @@ import { applySessionThinkingLevel } from './session-model-config.js'
 import { createHookService } from './services/hook-service.js'
 import { createWorkspaceTrustService } from './services/workspace-trust-service.js'
 import { HOST_LOGS_DIR_ENV, hostEnvironment } from '../shared/host-trace.js'
+import { resolveSessionAgentWithProject } from './startup-agents.js'
 
 export interface StartupSupervisorDeps {
   readonly [key: string]: any
@@ -305,10 +306,12 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
     resolveMcpTools: (_sessionId, agent) => agents.mcpToolsFor(agent),
     // 团队模板（M7-09）：普通会话并入选中的模板（最新已发布版本）。
     resolveAgentDefinition: (agent, sessionId) => {
-      const definition = agents.definition(agent)
-      return definition && sessionId !== undefined
-        ? getTeams().applySessionTeam(sessionId, definition)
-        : definition
+      if (sessionId === undefined) return agents.definition(agent)
+      return resolveSessionAgentWithProject(sessionId, agent, agents, getTeams())
+    },
+    resolveDelegationPolicy: (sessionId, agent) => {
+      const definition = resolveSessionAgentWithProject(sessionId, agent, agents, getTeams())
+      return resolveDelegationPolicy(definition?.delegation)
     },
     // 委派目标（M4-02）：已发布定义、模型、凭据、工具与工作区方式。凭据只经私有接口传回宿主内存。
     resolveDelegation: async (sessionId, agentId) => {

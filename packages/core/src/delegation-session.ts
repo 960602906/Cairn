@@ -7,7 +7,7 @@ import { EventTypes } from '@cairn/protocol'
 
 /** 委派记账：每个父运行一份，跟踪深度链、每轮子运行数、并发数与重复任务。 */
 export class DelegationSession {
-  readonly policy: DelegationPolicy
+  #policy: DelegationPolicy
   readonly chain: DelegationChain
   readonly #parent: AgentRunHandle
   #childrenThisTurn = 0
@@ -19,13 +19,22 @@ export class DelegationSession {
     readonly parent: AgentRunHandle
     readonly chain: DelegationChain
   }) {
-    this.policy = options.policy
+    this.#policy = options.policy
     this.#parent = options.parent
     this.chain = options.chain
     // 父运行进入新一轮时清空每轮计数与重复记录。
     this.#parent.onEvent((event) => {
       if (event.type === EventTypes.TURN_STARTED) this.beginTurn()
     })
+  }
+
+  get policy(): DelegationPolicy {
+    return this.#policy
+  }
+
+  /** 刷新可委派名单（例如项目信任状态变化后从主进程拉取最新策略）。 */
+  updatePolicy(policy: DelegationPolicy): void {
+    this.#policy = policy
   }
 
   /** 清空每轮计数与重复记录。 */
@@ -52,7 +61,7 @@ export class DelegationSession {
     } = {},
   ): DelegationValidation {
     return validateDelegation({
-      policy: this.policy,
+      policy: this.#policy,
       input,
       chain: this.chain,
       childrenThisTurn: this.#childrenThisTurn,
