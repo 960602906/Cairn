@@ -589,6 +589,8 @@
   "composer.agent.archived": "已归档",
   "composer.agent.section": "单个 Agent",
   "composer.agent.builtin": "内置",
+  "composer.agent.project": "项目只读",
+  "composer.agent.projectMeta": "项目只读 · 来自 .cairn/agents/",
   "composer.agent.canDelegate": "可委派给代码探索员、代码审查员与测试员",
   "composer.agent.meta": "{{description}} · v{{version}}",
   "composer.agent.more": "更多 Agent",

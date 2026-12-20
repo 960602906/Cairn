@@ -208,15 +208,20 @@ export function AgentPickerList({
           const isCurrent = team === undefined && option.agentId === currentId
           const description = localized(option.description, language, '')
           const builtin = option.source === 'builtin'
+          const project = option.source === 'project'
           const canDelegate = option.agentId === BUILTIN_CODER_ID
-          const subtitle = builtin
-            ? description
-            : description === ''
-              ? t('composer.agent.version', { version: option.version })
-              : t('composer.agent.meta', {
-                  description,
-                  version: option.version,
-                })
+          const subtitle = project
+            ? description === ''
+              ? t('composer.agent.projectMeta')
+              : `${description} · ${t('composer.agent.projectMeta')}`
+            : builtin
+              ? description
+              : description === ''
+                ? t('composer.agent.version', { version: option.version })
+                : t('composer.agent.meta', {
+                    description,
+                    version: option.version,
+                  })
           return (
             <Fragment key={entry.key}>
               {showAgentLabel && (
@@ -250,6 +255,11 @@ export function AgentPickerList({
                     {builtin && (
                       <span className="shrink-0 rounded-xs bg-sunk px-1 py-px text-micro font-medium text-muted">
                         {t('composer.agent.builtin')}
+                      </span>
+                    )}
+                    {project && (
+                      <span className="shrink-0 rounded-xs bg-sunk px-1 py-px text-micro font-medium text-muted">
+                        {t('composer.agent.project')}
                       </span>
                     )}
                   </span>

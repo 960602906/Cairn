@@ -179,6 +179,9 @@ export const integrationsRequests = {
       source: AgentSource.optional(),
       status: AgentStatus.optional(),
       query: z.string().optional(),
+      /** 项目级 Agent（M13-05）：按会话解析工作区与信任，或按项目路径解析。 */
+      sessionId: Id.optional(),
+      projectId: Id.optional(),
     }),
     result: z.object({ agents: z.array(AgentSummary) }),
   },

@@ -222,6 +222,22 @@ describe('AgentPicker', () => {
     expect(screen.getByRole('button', { name: '切换 Agent：user.gone' })).toBeTruthy()
   })
 
+  it('marks project agents as read-only from .cairn/agents', async () => {
+    const projectAgent = agent('project:p1:reviewer', '项目评审员', {
+      source: 'project',
+      projectId: 'p1',
+      filePath: '.cairn/agents/reviewer.md',
+      shadowed: false,
+      description: { 'zh-CN': '审查项目改动' },
+    })
+    const { trigger } = setup({ agents: [coder, projectAgent] })
+    await userEvent.click(trigger())
+    await enterMoreAgents()
+    expect(screen.getByText('项目评审员')).toBeDefined()
+    expect(screen.getAllByText('项目只读').length).toBeGreaterThan(0)
+    expect(screen.getByText(/项目只读 · 来自 \.cairn\/agents\//)).toBeDefined()
+  })
+
   it('marks the default agent as current before the first run', async () => {
     const { trigger } = setup({ current: null })
     await userEvent.click(trigger())

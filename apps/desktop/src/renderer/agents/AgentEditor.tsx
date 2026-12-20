@@ -8,6 +8,7 @@ import {
   Check,
   Copy,
   Download,
+  FolderOpen,
   MoreHorizontal,
   Save,
   Trash2,
@@ -16,6 +17,7 @@ import {
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AgentDetail, AgentDraftFields, AgentValidationResult } from '@cairn/protocol'
+import { getMainApi } from '../api.js'
 import { useSessionStore, useSessionStoreApi } from '../store-context.js'
 import {
   Badge,
@@ -138,7 +140,7 @@ export function AgentEditor({
   }, [agentId])
 
   const archived = detail?.archived === true
-  const readonly = detail?.source === 'builtin' || archived
+  const readonly = detail?.source === 'builtin' || detail?.source === 'project' || archived
   const published = detail?.published
   const dirtySections = useMemo(() => {
     if (!fields || !baseline) return new Set<AgentSection>()
@@ -224,6 +226,13 @@ export function AgentEditor({
     onChanged()
     if (onOpenAgent) onOpenAgent(next.agentId)
     else onBack()
+  }
+
+  const openSource = () => {
+    const projectId = detail?.projectId
+    const filePath = detail?.filePath
+    if (projectId === undefined || filePath === undefined) return
+    void getMainApi()?.request('fs.reveal', { projectId, path: filePath })
   }
 
   const exportAgent = async () => {
@@ -316,7 +325,7 @@ export function AgentEditor({
           <Download />
           {t('editor.export')}
         </DropdownMenuItem>
-        {detail?.archived !== true && (
+        {detail?.archived !== true && detail?.source !== 'project' && (
           <>
             <DropdownMenuSeparator />
             <DropdownMenuItem disabled={busy} onSelect={() => setConfirmArchive(true)}>
@@ -325,7 +334,7 @@ export function AgentEditor({
             </DropdownMenuItem>
           </>
         )}
-        {detail !== undefined && (
+        {detail !== undefined && detail.source !== 'project' && (
           <>
             <DropdownMenuSeparator />
             <DropdownMenuItem tone="danger" disabled={busy} onSelect={() => setConfirmDelete(true)}>
@@ -373,7 +382,18 @@ export function AgentEditor({
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           {savedAt && !dirty && <Check aria-label={t('editor.saved')} className="size-4 text-ok" />}
-          {detail?.source === 'builtin' ? (
+          {detail?.source === 'project' ? (
+            <>
+              <Button variant="secondary" size="sm" disabled={busy} onClick={openSource}>
+                <FolderOpen />
+                {t('editor.openSource')}
+              </Button>
+              <Button variant="primary" size="sm" disabled={busy} onClick={() => void duplicate()}>
+                <Copy />
+                {t('editor.duplicateAsNew')}
+              </Button>
+            </>
+          ) : detail?.source === 'builtin' ? (
             <Button variant="primary" size="sm" disabled={busy} onClick={() => void duplicate()}>
               <Copy />
               {t('editor.duplicateAsNew')}
@@ -430,7 +450,13 @@ export function AgentEditor({
           >
             {readonly && (
               <p className="rounded-card bg-sunk px-3.5 py-2.5 text-note text-muted">
-                {t(archived ? 'editor.archivedReadonly' : 'editor.readonly')}
+                {t(
+                  detail?.source === 'project'
+                    ? 'editor.projectReadonly'
+                    : archived
+                      ? 'editor.archivedReadonly'
+                      : 'editor.readonly',
+                )}
               </p>
             )}
             {view === 'versions' && detail && (

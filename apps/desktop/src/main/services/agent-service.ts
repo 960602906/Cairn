@@ -30,7 +30,6 @@ import {
   AgentCreationInput,
   AgentDefinition,
   AgentDraft,
-  AgentDraftFields,
   AgentDraftInput,
   AgentUpdateInput,
   isAgentDraftRef,
@@ -38,6 +37,7 @@ import {
   type AgentDefinitionRef,
   type AgentDetail,
   type AgentDiffEndpoint,
+  type AgentDraftFields,
   type AgentSource,
   type AgentSummary,
   type AgentValidationResult,
@@ -45,9 +45,12 @@ import {
   type RunAgentRef,
   EventTypes,
 } from '@cairn/protocol'
-import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 import type { AgentService, AgentServiceOptions } from './agent-service-types.js'
 export type { AgentCommands, AgentService, AgentServiceOptions } from './agent-service-types.js'
+import { formatAgentMarkdown, parseAgentMarkdown } from './agent-markdown.js'
+import { createAgentProjectBridge } from './agent-project-bridge.js'
+import { isProjectAgentId, parseProjectAgentId } from './agent-project-loader.js'
+import { untrustedWorkspaceTrust } from './workspace-trust-service.js'
 import {
   agentDraftHash,
   agentPresetRules,
@@ -72,6 +75,12 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
   const { storage, events } = options
   const now = options.now ?? Date.now
   const createId = options.createId ?? (() => randomBytes(3).toString('hex'))
+  const project = createAgentProjectBridge({
+    storage,
+    workspaceTrust: options.workspaceTrust ?? untrustedWorkspaceTrust,
+    now,
+    isBuiltin: (agentId) => builtinAgent(agentId) !== undefined,
+  })
 
   const finalizeDefinition = (definition: AgentDefinition): AgentDefinition =>
     withCoderDelegation(definition)
@@ -105,6 +114,7 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
   }
 
   function recordOf(agentId: string) {
+    project.ensure(agentId)
     const record = storage.agents.get(agentId)
     if (!record) throw new RpcError(AgentServiceErrorCode.NotFound, { agentId })
     return record
@@ -124,6 +134,7 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
       if (version !== undefined && version !== builtin.version) return undefined
       return finalizeDefinition(builtin)
     }
+    project.ensure(agentId)
     const record = storage.agents.get(agentId)
     if (record) return publishedFromStorage(agentId, version)
     return undefined
@@ -156,6 +167,7 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
       ...(draft ? { draft } : {}),
       ...(published ? { published } : {}),
       validation: validate(fields),
+      ...(record.source === 'project' ? project.meta(agentId) : {}),
     }
   }
 
@@ -174,6 +186,7 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
         validation: validate(published),
       }
     }
+    project.ensure(agentId)
     const record = storage.agents.get(agentId)
     if (record) return detailFromStorage(agentId, record, version)
     throw new RpcError(AgentServiceErrorCode.NotFound, { agentId })
@@ -186,7 +199,7 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
   ): string {
     const agentId =
       requestedId ?? generatedId(fields.name, source === 'imported' ? 'imported' : 'user', createId)
-    if (builtinAgent(agentId)) {
+    if (project.readonlyAgent(agentId)) {
       throw new RpcError(AgentServiceErrorCode.Readonly)
     }
     if (!storage.agents.get(agentId)) {
@@ -218,6 +231,7 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
         ? { model: fields.model.primary }
         : {}),
       updatedAt: record.updatedAt,
+      ...(record.source === 'project' ? project.meta(agentId) : {}),
     }
   }
 
@@ -374,7 +388,7 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
 
   /** 把当前草稿发布成下一个版本；调用方负责确认存在草稿。 */
   function publishAgent(agentId: string): AgentDetail {
-    if (builtinAgent(agentId)) {
+    if (project.readonlyAgent(agentId)) {
       throw new RpcError(AgentServiceErrorCode.Readonly)
     }
     const record = recordOf(agentId)
@@ -405,18 +419,27 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
 
   return {
     agentExists(agentId: string) {
+      project.ensure(agentId)
       return builtinAgent(agentId) !== undefined || storage.agents.get(agentId) !== undefined
     },
 
     list(input) {
-      // 旧版官方 Agent 的导入副本不再显示；用户自建的 Agent 不受影响。
+      // 旧版官方 Agent 的导入副本不再显示；用户自建的 Agent 不受影响。项目 Agent 由加载器按信任解析。
       const storageIds = storage.agents
         .list()
         .filter(
-          (record) => record.source === 'user' || !isSupersededOfficialAgentId(record.agentId),
+          (record) =>
+            record.source !== 'project' &&
+            (record.source === 'user' || !isSupersededOfficialAgentId(record.agentId)),
         )
         .map((record) => record.agentId)
-      const all = [...BUILTIN_AGENTS.map((agent) => agent.id), ...storageIds]
+      const projectIds = project.entriesFor(input).map((entry) => {
+        project.sync(entry)
+        return entry.agentId
+      })
+      const all = [
+        ...new Set([...BUILTIN_AGENTS.map((agent) => agent.id), ...storageIds, ...projectIds]),
+      ]
       const query = input.query?.trim().toLowerCase()
       const agents = all
         .map(summaryOf)
@@ -481,7 +504,7 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
         })
       }
       const { agentId, expectedVersion } = parsed.data
-      if (builtinAgent(agentId)) {
+      if (project.readonlyAgent(agentId)) {
         throw new RpcError(AgentServiceErrorCode.Readonly)
       }
       const record = recordOf(agentId)
@@ -539,7 +562,7 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
     },
 
     archive({ agentId }) {
-      if (builtinAgent(agentId)) {
+      if (project.readonlyAgent(agentId)) {
         throw new RpcError(AgentServiceErrorCode.Readonly)
       }
       recordOf(agentId)
@@ -548,7 +571,7 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
     },
 
     unarchive({ agentId }) {
-      if (builtinAgent(agentId)) {
+      if (project.readonlyAgent(agentId)) {
         throw new RpcError(AgentServiceErrorCode.Readonly)
       }
       recordOf(agentId)
@@ -557,7 +580,7 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
     },
 
     delete({ agentId }) {
-      if (builtinAgent(agentId)) {
+      if (project.readonlyAgent(agentId)) {
         throw new RpcError(AgentServiceErrorCode.Readonly)
       }
       recordOf(agentId)
@@ -613,58 +636,15 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
 
     export({ agentId, version }) {
       const fields = exportFields(agentId, version)
-      const header = {
-        name: fields.name,
-        description: fields.description,
-        ...(fields.icon ? { icon: fields.icon } : {}),
-        ...(fields.color ? { color: fields.color } : {}),
-        model: fields.model,
-        tools: fields.tools,
-        skills: fields.skills,
-        permissions: fields.permissions,
-        ...(fields.pathPolicy ? { pathPolicy: fields.pathPolicy } : {}),
-        ...(fields.delegation ? { delegation: fields.delegation } : {}),
-        limits: fields.limits,
-        context: fields.context,
-        memory: fields.memory,
-        ...(fields.tags ? { tags: fields.tags } : {}),
-        ...(fields.inputSchema ? { inputSchema: fields.inputSchema } : {}),
-        ...(fields.outputSchema ? { outputSchema: fields.outputSchema } : {}),
-      }
-      return {
-        markdown: `---\n${stringifyYaml(header).trimEnd()}\n---\n\n${fields.instructions.trim()}\n`,
-      }
+      return { markdown: formatAgentMarkdown(fields) }
     },
 
     import({ markdown }) {
-      const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(markdown)
-      if (!match) {
-        throw new RpcError(AgentServiceErrorCode.Invalid, {
-          path: 'markdown',
-          code: 'front_matter',
-        })
+      const parsed = parseAgentMarkdown(markdown)
+      if (!parsed.ok) {
+        throw new RpcError(AgentServiceErrorCode.Invalid, { path: parsed.path, code: parsed.code })
       }
-      let header: unknown
-      try {
-        header = parseYaml(match[1] as string)
-      } catch {
-        throw new RpcError(AgentServiceErrorCode.Invalid, { path: 'markdown', code: 'yaml' })
-      }
-      if (typeof header !== 'object' || header === null) {
-        throw new RpcError(AgentServiceErrorCode.Invalid, { path: 'markdown', code: 'yaml' })
-      }
-      const parsed = AgentDraftFields.safeParse({
-        ...(header as Record<string, unknown>),
-        instructions: match[2] as string,
-      })
-      if (!parsed.success) {
-        const first = parsed.error.issues[0]!
-        throw new RpcError(AgentServiceErrorCode.Invalid, {
-          path: first.path.join('.'),
-          code: 'schema',
-        })
-      }
-      const validation = validate(parsed.data)
+      const validation = validate(parsed.fields)
       if (!validation.ok) {
         const first = validation.errors[0]!
         throw new RpcError(AgentServiceErrorCode.Invalid, {
@@ -672,7 +652,7 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
           code: first.code,
         })
       }
-      const agentId = saveFields(parsed.data, 'imported', undefined)
+      const agentId = saveFields(parsed.fields, 'imported', undefined)
       return detailOf(agentId)
     },
 
@@ -745,6 +725,24 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
     },
 
     definition: definitionForRun,
+
+    definitionForSession(agentId, sessionId) {
+      if (isProjectAgentId(agentId)) {
+        const parsed = parseProjectAgentId(agentId)
+        const session = storage.sessions.get(sessionId)
+        if (!parsed || !session || session.projectId !== parsed.projectId) return undefined
+        const entry = project.loader.findForSession(sessionId, agentId)
+        return entry ? project.sync(entry) : undefined
+      }
+      return publishedOf(agentId)
+    },
+
+    projectAgentIdsForSession(sessionId) {
+      return project.loader.listForSession(sessionId).map((entry) => {
+        project.sync(entry)
+        return entry.agentId
+      })
+    },
 
     skillsFor(ref, sessionId) {
       const catalog = options.skills.catalog(sessionId)
