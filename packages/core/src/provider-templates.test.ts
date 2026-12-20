@@ -84,6 +84,26 @@ describe('hostModelConfig', () => {
     expect(hostModelConfig(provider(), 'm1')?.profile.thinkingLevel).toBeUndefined()
   })
 
+  it('carries vision capability from templates and custom models to the host runtime', () => {
+    expect(findTemplate('anthropic')?.models.every((m) => m.supportsVision === true)).toBe(true)
+    expect(findTemplate('openai')?.models.every((m) => m.supportsVision === true)).toBe(true)
+    expect(findTemplate('deepseek')?.models.some((m) => m.supportsVision === true)).toBe(false)
+    const config = hostModelConfig(
+      provider({ models: [{ ...provider().models[0]!, supportsVision: true }] }),
+      'm1',
+    )
+    expect(config?.profile.supportsVision).toBe(true)
+    expect(resolveModel({ providerId: 'p1', modelId: 'm1' }, config!).profile.supportsVision).toBe(
+      true,
+    )
+    const hidden = hostModelConfig(
+      provider({ models: [{ ...provider().models[0]!, supportsVision: false }] }),
+      'm1',
+    )
+    expect(hidden?.profile.supportsVision).toBe(false)
+    expect(hostModelConfig(provider(), 'm1')?.profile.supportsVision).toBeUndefined()
+  })
+
   it('模型不在配置里时返回 undefined', () => {
     expect(hostModelConfig(provider(), 'missing')).toBeUndefined()
   })

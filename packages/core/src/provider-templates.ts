@@ -40,6 +40,7 @@ const model = (
   contextWindow: number,
   maxOutputTokens: number,
   supportsReasoning = true,
+  supportsVision = false,
 ): ModelProfileConfig => ({
   id,
   displayName,
@@ -48,6 +49,7 @@ const model = (
   supportsTools: true,
   supportsParallelToolCalls: true,
   supportsReasoning,
+  ...(supportsVision ? { supportsVision: true } : {}),
 })
 
 const capabilities = (
@@ -55,12 +57,14 @@ const capabilities = (
   maxOutputTokens: number,
   supportsReasoning: boolean,
   supportsParallelToolCalls = true,
+  supportsVision = false,
 ): ModelCapabilities => ({
   contextWindow,
   maxOutputTokens,
   supportsTools: true,
   supportsParallelToolCalls,
   supportsReasoning,
+  ...(supportsVision ? { supportsVision: true } : {}),
 })
 
 /** 手动添加或拉取到的模型没有给出能力、模板也没有默认值时使用。 */
@@ -133,11 +137,11 @@ export const PROVIDER_TEMPLATES: readonly ProviderTemplate[] = [
     requiresKey: true,
     keysUrl: 'https://console.anthropic.com/settings/keys',
     models: [
-      model('claude-sonnet-5-5', 'Claude Sonnet 5.5', 1_000_000, 128_000),
-      model('claude-opus-5-5', 'Claude Opus 5.5', 1_000_000, 128_000),
-      model('claude-haiku-5-5', 'Claude Haiku 5.5', 1_000_000, 128_000),
+      model('claude-sonnet-5-5', 'Claude Sonnet 5.5', 1_000_000, 128_000, true, true),
+      model('claude-opus-5-5', 'Claude Opus 5.5', 1_000_000, 128_000, true, true),
+      model('claude-haiku-5-5', 'Claude Haiku 5.5', 1_000_000, 128_000, true, true),
     ],
-    modelDefaults: capabilities(200_000, 64_000, true),
+    modelDefaults: capabilities(200_000, 64_000, true, true, true),
   },
   {
     id: 'openai',
@@ -149,10 +153,10 @@ export const PROVIDER_TEMPLATES: readonly ProviderTemplate[] = [
     requiresKey: true,
     keysUrl: 'https://platform.openai.com/api-keys',
     models: [
-      model('gpt-5.5', 'GPT-5.5', 272_000, 128_000),
-      model('gpt-5.4-mini', 'GPT-5.4 mini', 400_000, 128_000),
+      model('gpt-5.5', 'GPT-5.5', 272_000, 128_000, true, true),
+      model('gpt-5.4-mini', 'GPT-5.4 mini', 400_000, 128_000, true, true),
     ],
-    modelDefaults: capabilities(128_000, 16_384, false),
+    modelDefaults: capabilities(128_000, 16_384, false, true, true),
   },
   {
     id: 'gemini',
@@ -164,10 +168,10 @@ export const PROVIDER_TEMPLATES: readonly ProviderTemplate[] = [
     requiresKey: true,
     keysUrl: 'https://aistudio.google.com/apikey',
     models: [
-      model('gemini-pro-latest', 'Gemini Pro Latest', 1_048_576, 65_536),
-      model('gemini-flash-latest', 'Gemini Flash Latest', 1_048_576, 65_536),
+      model('gemini-pro-latest', 'Gemini Pro Latest', 1_048_576, 65_536, true, true),
+      model('gemini-flash-latest', 'Gemini Flash Latest', 1_048_576, 65_536, true, true),
     ],
-    modelDefaults: capabilities(1_048_576, 65_536, true),
+    modelDefaults: capabilities(1_048_576, 65_536, true, true, true),
   },
   {
     id: 'qwen',
@@ -524,6 +528,7 @@ export function hostModelConfig(
       supportsTools: profile.supportsTools,
       supportsParallelToolCalls: profile.supportsParallelToolCalls,
       supportsReasoning: profile.supportsReasoning,
+      ...(profile.supportsVision === undefined ? {} : { supportsVision: profile.supportsVision }),
       ...(profile.thinkingLevel ? { thinkingLevel: profile.thinkingLevel } : {}),
       ...(profile.pricing ? { pricing: profile.pricing } : {}),
     },
@@ -549,6 +554,7 @@ export function resolveModel(
       supportsTools: profile.supportsTools,
       supportsParallelToolCalls: profile.supportsParallelToolCalls,
       supportsReasoning: profile.supportsReasoning,
+      ...(profile.supportsVision === undefined ? {} : { supportsVision: profile.supportsVision }),
       ...(profile.pricing ? { pricing: profile.pricing } : {}),
     },
     ...(config.compat ? { compat: config.compat } : {}),

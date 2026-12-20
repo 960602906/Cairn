@@ -61,7 +61,7 @@ export function toPiModel(resolved: ResolvedModel): Model<Api> {
     provider: ref.providerId,
     baseUrl,
     reasoning: profile.supportsReasoning,
-    input: ['text'],
+    input: profile.supportsVision ? ['text', 'image'] : ['text'],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow: profile.contextWindow,
     maxTokens: profile.maxOutputTokens,

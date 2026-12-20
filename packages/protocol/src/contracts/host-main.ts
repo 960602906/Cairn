@@ -24,6 +24,7 @@ import {
   MemoryScope,
 } from '../agents.js'
 import { FileChangeInput } from '../changes.js'
+import { BrowserPreviewResult } from '../browser-preview.js'
 import { BackgroundCommand } from '../commands.js'
 import { AgentsMdContext, ApprovalDecision, UnsequencedEventSchema } from '../events.js'
 import { ActiveGoal } from '../goal.js'
@@ -235,6 +236,8 @@ export const HostForMain = defineSide({
         mcpTools: z.array(McpToolExposure).optional(),
         /** 本会话的独立产物目录绝对路径（ADR-0059）；提供后支持 `@artifacts/…` 读写与 `CAIRN_ARTIFACTS_DIR`。 */
         artifactsDir: z.string().min(1).optional(),
+        /** 安全模式（M13-07）：下发给宿主，用于禁用浏览器预览等本地能力。 */
+        safeMode: z.boolean().optional(),
       }),
       result: z.object({}),
     },
@@ -605,6 +608,15 @@ export const MainForHost = defineSide({
           )
           .optional(),
       }),
+    },
+    /** 打开本地回环预览页并返回控制台错误、DOM 文本与截图（M13-07，仅 127.0.0.1 / localhost）。 */
+    'host.browser.preview': {
+      params: z.object({
+        url: z.string().min(1).max(2048),
+        /** 先把目标本地端口等待为可连接再加载；省略或 0 表示不等待。 */
+        waitTimeoutMs: z.number().int().min(0).max(30_000).optional(),
+      }),
+      result: BrowserPreviewResult,
     },
     /**
      * 解析一次委派的目标（M4-02，设计 §5）：主进程给出目标 Agent 的已发布定义、模型、凭据、模型配置、

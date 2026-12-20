@@ -324,6 +324,7 @@
   "providers.model.enabledCount": "已启用 {{enabled}} / {{total}} 个模型",
   "providers.model.matched": "匹配 {{count}} 个",
   "providers.model.reasoning": "支持思考",
+  "providers.model.vision": "支持视觉输入",
   "providers.model.noTools": "不支持工具",
   "providers.model.enable": "启用 {{name}}",
   "providers.model.remove": "删除 {{name}}",

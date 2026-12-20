@@ -57,6 +57,23 @@ describe('toPiModel', () => {
     })
   })
 
+  it('maps supportsVision to pi input modalities', () => {
+    const base = resolved()
+    expect(toPiModel(base).input).toEqual(['text'])
+    expect(
+      toPiModel({
+        ...base,
+        profile: { ...base.profile, supportsVision: true },
+      }).input,
+    ).toEqual(['text', 'image'])
+    expect(
+      toPiModel({
+        ...base,
+        profile: { ...base.profile, supportsVision: false },
+      }).input,
+    ).toEqual(['text'])
+  })
+
   it('anthropic 格式的同名模型不套用 DeepSeek 目录', () => {
     const model = toPiModel(
       resolved({ providerKind: 'anthropic', ref: { providerId: 'd', modelId: 'deepseek-flash' } }),

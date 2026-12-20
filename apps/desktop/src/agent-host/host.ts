@@ -92,6 +92,7 @@ import {
 import { localDate, pinnedSkillBody, sandboxFor } from './host-utils.js'
 import { createMcpToolRegistrar, visibleToolSpecs } from './host-mcp-tools.js'
 import { createHostLspFileNotifier, registerHostLspTool } from './host-lsp-tools.js'
+import { registerHostBrowserPreviewTool } from './host-browser-tools.js'
 import { createDelegationTools } from './host-delegation-tools.js'
 import { createModelCallReporter, createTurnPreparer } from './host-turn-preparer.js'
 import { registerPlanAndAskTools, registerRootTools } from './host-tool-registration.js'
@@ -505,6 +506,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       visibleToolSpecs(registry, agentDefinition, mode, executing)
     registerMcpToolsInto(registry, init.mcpTools ?? [])
     if (hasBuiltinTools) registerHostLspTool(registry, endpoint)
+    if (hasBuiltinTools) registerHostBrowserPreviewTool(registry, endpoint, init)
     /** 本轮启用的技能。`prepareTurn` 每轮替换，`load_skill` 按名称读取。 */
     const skillCatalog: SkillCatalogEntry[] = []
     /** 技能目录只读。与 `skillCatalog` 一起每轮更新。 */
