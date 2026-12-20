@@ -24,16 +24,19 @@ describe('languageServerProcessEnv', () => {
 })
 
 describe('resolveLanguageServerSpawn', () => {
-  it('runs non-executable node entrypoints via process.execPath', () => {
-    const dir = path.join(tmpdir(), `lsp-spawn-${Date.now()}`)
-    const cli = path.join(dir, 'node_modules', '.bin', 'typescript-language-server')
-    mkdirSync(path.dirname(cli), { recursive: true })
-    writeFileSync(cli, '#!/usr/bin/env node\n')
-    chmodSync(cli, 0o644)
+  it.runIf(process.platform !== 'win32')(
+    'runs non-executable node entrypoints via process.execPath',
+    () => {
+      const dir = path.join(tmpdir(), `lsp-spawn-${Date.now()}`)
+      const cli = path.join(dir, 'node_modules', '.bin', 'typescript-language-server')
+      mkdirSync(path.dirname(cli), { recursive: true })
+      writeFileSync(cli, '#!/usr/bin/env node\n')
+      chmodSync(cli, 0o644)
 
-    const resolved = resolveLanguageServerSpawn(cli, ['--stdio'])
-    expect(resolved.shell).toBe(false)
-    expect(resolved.command).toBe(process.execPath)
-    expect(resolved.args).toEqual([cli, '--stdio'])
-  })
+      const resolved = resolveLanguageServerSpawn(cli, ['--stdio'])
+      expect(resolved.shell).toBe(false)
+      expect(resolved.command).toBe(process.execPath)
+      expect(resolved.args).toEqual([cli, '--stdio'])
+    },
+  )
 })
