@@ -14,6 +14,7 @@ import {
   chatRequests,
   createSession,
   expandToolGroup,
+  messageItems,
   runStatus,
   sendPrompt,
   sessionPanel,
@@ -133,7 +134,7 @@ test('修复示例项目的 bug 并运行测试：审阅 diff、撤销单个文�
     // 数字键 1 选择“运行一次”（M2-05）
     await window.keyboard.press('1')
 
-    await expect(window.getByText(REPLY)).toBeVisible()
+    await expect(messageItems(window).getByText(REPLY)).toBeVisible()
     await expect(runStatus(window)).toHaveText('空闲')
     const firstTurn = chatRequests(mock.requests)
     expect(firstTurn).toHaveLength(5)
@@ -174,7 +175,7 @@ test('修复示例项目的 bug 并运行测试：审阅 diff、撤销单个文�
     await window.getByRole('button', { name: '模型：Local · e2e-model', exact: true }).click()
     await window.getByRole('option', { name: /Second/ }).click()
     await sendPrompt(window, '再确认一下')
-    await expect(window.getByText(REPLY)).toHaveCount(2)
+    await expect(messageItems(window).getByText(REPLY)).toHaveCount(2)
     await expect(runStatus(window)).toHaveText('空闲')
     expect(chatRequests(mock.requests).map((r) => r.model)).toEqual([
       ...Array.from({ length: 5 }, () => 'e2e-model'),

@@ -19,6 +19,7 @@ import {
   chatRequests,
   createSession,
   expandToolGroup,
+  messageItems,
   pickSkillSource,
   projectDir,
   runStatus,
@@ -189,7 +190,7 @@ test('自定义 Agent、Skill、MCP、计划模式、压缩与撤销在同一会
     const writeCard = window.getByRole('region', { name: '调用工具：write_file' })
     await expect(writeCard).toContainText('flow.md')
     await window.getByRole('button', { name: '允许一次' }).click()
-    await expect(window.getByText(REPLY).first()).toBeVisible({ timeout: 20_000 })
+    await expect(messageItems(window).getByText(REPLY).first()).toBeVisible({ timeout: 20_000 })
     await expect(runStatus(window)).toHaveText('空闲')
 
     await window.getByRole('button', { name: '撤销本轮' }).click()
@@ -204,7 +205,7 @@ test('自定义 Agent、Skill、MCP、计划模式、压缩与撤销在同一会
     await expect(mcpCard).toBeVisible()
     await expect(runStatus(window)).toHaveText('等待审批')
     await mcpCard.getByRole('button', { name: '允许一次' }).click()
-    await expect(window.getByText(REPLY).last()).toBeVisible({ timeout: 20_000 })
+    await expect(messageItems(window).getByText(REPLY).last()).toBeVisible({ timeout: 20_000 })
     await expect(runStatus(window)).toHaveText('空闲')
 
     // 第三轮：计划模式 → 提出计划 → 批准
@@ -226,7 +227,7 @@ test('自定义 Agent、Skill、MCP、计划模式、压缩与撤销在同一会
 
     // 之后连续长对话触发压缩，分隔线可见
     const long = 'please remember this goal. '.repeat(300)
-    const replies = window.getByText(REPLY, { exact: true })
+    const replies = messageItems(window).getByText(REPLY, { exact: true })
     const before = await replies.count()
     await sendPrompt(window, `${long}four`)
     await expect(replies).toHaveCount(before + 1, { timeout: 30_000 })

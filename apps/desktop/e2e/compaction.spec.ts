@@ -4,7 +4,14 @@
  */
 import { startMockModel } from '../scripts/mock-model.js'
 import { expect, test } from './app.js'
-import { chatRequests, createSession, projectDir, runStatus, sendPrompt } from './session.js'
+import {
+  chatRequests,
+  createSession,
+  messageItems,
+  projectDir,
+  runStatus,
+  sendPrompt,
+} from './session.js'
 
 const REPLY = 'still going'
 const SUMMARY = 'goals remain'
@@ -50,7 +57,7 @@ test('小窗口连续多轮后压缩，会话仍能继续', async ({ launch, use
     await createSession(window, projectDir(userData), '压缩')
     const long = 'please remember this goal. '.repeat(400)
     // 发送后状态可能还停在上一轮的“空闲”，所以按回复条数等这一轮真正结束，再发下一条
-    const replies = window.getByText(REPLY, { exact: true })
+    const replies = messageItems(window).getByText(REPLY, { exact: true })
     for (const [index, suffix] of ['one', 'two', 'three'].entries()) {
       await sendPrompt(window, `${long}${suffix}`)
       await expect(replies).toHaveCount(index + 1, { timeout: 30_000 })
@@ -68,7 +75,7 @@ test('小窗口连续多轮后压缩，会话仍能继续', async ({ launch, use
 
     const divider = window.getByRole('button', { name: /较早的对话已压缩/ })
     await expect(divider).toBeVisible()
-    await expect(window.getByText(REPLY).last()).toBeVisible()
+    await expect(messageItems(window).getByText(REPLY).last()).toBeVisible()
     await divider.click()
     await expect(window.getByText(SUMMARY)).toBeVisible()
   } finally {

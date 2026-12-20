@@ -189,6 +189,9 @@ const messageItems = (window: Page) =>
   // 只取消息流自己的条目：工具时间线等嵌套列表不算消息。
   window.getByRole('list', { name: '消息' }).locator('[data-stream-item]')
 
+/** 消息流条目（不含输入框里的提示建议等叠层文字）。 */
+export { messageItems }
+
 /** 进行中（正在流式输出）的消息。 */
 export const liveMessage = (window: Page) =>
   messageItems(window).and(window.locator('[aria-busy="true"]'))

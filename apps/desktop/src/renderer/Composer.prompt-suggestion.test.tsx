@@ -135,6 +135,18 @@ function input(): HTMLTextAreaElement {
   return screen.getByLabelText('输入消息') as HTMLTextAreaElement
 }
 
+function suggestionLayer(): HTMLElement | null {
+  return document.querySelector<HTMLElement>('[data-composer-suggestion]')
+}
+
+function shownSuggestion(): string | null {
+  return document.querySelector<HTMLElement>('[data-composer-suggestion-text]')?.textContent ?? null
+}
+
+function suggestionHint(): HTMLElement | null {
+  return document.querySelector<HTMLElement>('[data-composer-suggestion-hint]')
+}
+
 function renderComposer(options?: {
   readonly view?: SessionView
   readonly status?: SessionStatus
@@ -222,18 +234,24 @@ describe('Composer prompt suggestions', () => {
     clearComposerDraft(sessionDraftKey('s1'))
   })
 
-  it('shows the suggestion as placeholder, fills it on Tab without sending, then sends on Enter', async () => {
+  it('shows the suggestion with a trailing Tab hint, fills only the suggestion on Tab without sending, then sends on Enter', async () => {
     installBridge((method) =>
       method === 'session.suggestPrompt' ? { suggestion: '继续修复登录' } : {},
     )
     const { sendPrompt } = renderComposer()
     const textarea = input()
-    await waitFor(() => expect(textarea.placeholder).toBe('继续修复登录'))
+    await waitFor(() => expect(shownSuggestion()).toBe('继续修复登录'))
+    expect(suggestionHint()?.textContent).toBe('Tab')
+    expect(suggestionLayer()?.textContent).toBe('继续修复登录Tab')
     expect(textarea.value).toBe('')
+    expect(textarea.placeholder).not.toContain('Tab')
+    expect(textarea.placeholder).not.toBe('继续修复登录')
     expect(sendPrompt).not.toHaveBeenCalled()
 
     fireEvent.keyDown(textarea, { key: 'Tab' })
     expect(textarea.value).toBe('继续修复登录')
+    expect(suggestionLayer()).toBeNull()
+    expect(suggestionHint()).toBeNull()
     expect(sendPrompt).not.toHaveBeenCalled()
 
     fireEvent.keyDown(textarea, { key: 'Enter' })
@@ -248,9 +266,12 @@ describe('Composer prompt suggestions', () => {
     )
     const { sendPrompt } = renderComposer()
     const textarea = input()
-    await waitFor(() => expect(textarea.placeholder).toBe('继续修复登录'))
+    await waitFor(() => expect(shownSuggestion()).toBe('继续修复登录'))
+    expect(suggestionHint()).not.toBeNull()
     fireEvent.keyDown(textarea, { key: 'ArrowRight' })
     expect(textarea.value).toBe('继续修复登录')
+    expect(suggestionLayer()).toBeNull()
+    expect(suggestionHint()).toBeNull()
     expect(sendPrompt).not.toHaveBeenCalled()
   })
 
@@ -260,7 +281,7 @@ describe('Composer prompt suggestions', () => {
     )
     const { sendPrompt } = renderComposer()
     const textarea = input()
-    await waitFor(() => expect(textarea.placeholder).toBe('继续修复登录'))
+    await waitFor(() => expect(shownSuggestion()).toBe('继续修复登录'))
 
     fireEvent.keyDown(textarea, { key: 'Enter' })
     await act(async () => {
@@ -268,7 +289,84 @@ describe('Composer prompt suggestions', () => {
     })
     expect(sendPrompt).not.toHaveBeenCalled()
     expect(textarea.value).toBe('')
-    expect(textarea.placeholder).toBe('继续修复登录')
+    expect(shownSuggestion()).toBe('继续修复登录')
+    expect(suggestionHint()?.textContent).toBe('Tab')
+  })
+
+  it('hides the suggestion and Tab hint together when the suggestion is dismissed by typing', async () => {
+    installBridge((method) =>
+      method === 'session.suggestPrompt' ? { suggestion: '继续修复登录' } : {},
+    )
+    renderComposer()
+    const textarea = input()
+    await waitFor(() => expect(shownSuggestion()).toBe('继续修复登录'))
+    expect(suggestionHint()).not.toBeNull()
+
+    fireEvent.change(textarea, { target: { value: '自' } })
+    expect(textarea.value).toBe('自')
+    expect(suggestionLayer()).toBeNull()
+    expect(suggestionHint()).toBeNull()
+    expect(textarea.placeholder).toBe(NORMAL_PLACEHOLDER)
+  })
+
+  it('ignores Tab while the IME is composing and keeps the hint visible', async () => {
+    installBridge((method) =>
+      method === 'session.suggestPrompt' ? { suggestion: '继续修复登录' } : {},
+    )
+    renderComposer()
+    const textarea = input()
+    await waitFor(() => expect(shownSuggestion()).toBe('继续修复登录'))
+
+    fireEvent.keyDown(textarea, { key: 'Tab', isComposing: true })
+    expect(textarea.value).toBe('')
+    expect(shownSuggestion()).toBe('继续修复登录')
+    expect(suggestionHint()?.textContent).toBe('Tab')
+  })
+
+  it('hides the Tab hint while the slash command panel or mention menu is open', async () => {
+    const user = userEvent.setup()
+    installBridge((method) =>
+      method === 'session.suggestPrompt' ? { suggestion: '继续修复登录' } : {},
+    )
+    renderComposer()
+    const textarea = input()
+    await waitFor(() => expect(shownSuggestion()).toBe('继续修复登录'))
+
+    await user.type(textarea, '/pl')
+    expect(suggestionLayer()).toBeNull()
+    expect(suggestionHint()).toBeNull()
+    expect(document.getElementById('composer-command-list')).not.toBeNull()
+    fireEvent.keyDown(textarea, { key: 'Tab' })
+    expect(textarea.value).toBe('/plan ')
+    expect(suggestionHint()).toBeNull()
+
+    fireEvent.change(textarea, { target: { value: '@' } })
+    expect(document.getElementById('composer-mention-list')).not.toBeNull()
+    expect(suggestionLayer()).toBeNull()
+    expect(suggestionHint()).toBeNull()
+    fireEvent.keyDown(textarea, { key: 'Tab' })
+    expect(textarea.value).toBe('@')
+    expect(suggestionHint()).toBeNull()
+  })
+
+  it('describes the suggestion to assistive tech without exposing the Tab hint as input content', async () => {
+    installBridge((method) =>
+      method === 'session.suggestPrompt' ? { suggestion: '继续修复登录' } : {},
+    )
+    renderComposer()
+    const textarea = input()
+    await waitFor(() => expect(shownSuggestion()).toBe('继续修复登录'))
+    const descriptionId = textarea.getAttribute('aria-describedby')
+    expect(descriptionId).toBeTruthy()
+    expect(document.getElementById(descriptionId ?? '')?.textContent).toBe(
+      '当前有一条建议，按 Tab 填入',
+    )
+    expect(suggestionLayer()?.parentElement?.getAttribute('aria-hidden')).toBe('true')
+    expect(textarea.value).toBe('')
+
+    fireEvent.keyDown(textarea, { key: 'Tab' })
+    expect(textarea.value).toBe('继续修复登录')
+    expect(textarea.hasAttribute('aria-describedby')).toBe(false)
   })
 
   it('dismisses on typing, cancels the pending request, and ignores a late result', async () => {
