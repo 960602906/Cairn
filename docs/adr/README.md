@@ -76,3 +76,4 @@
 | [0066](0066-storage-integrity-and-recovery.md) | 存储完整性检查、损坏库隔离与备份恢复 | 已接受（实施完成） |
 | [0067](0067-session-collaboration.md) | 跨会话通信与文件冲突反馈 | 已接受（实施完成） |
 | [0068](0068-workspace-trust.md) | 项目信任模型（Workspace Trust） | 已接受（实施完成） |
+| [0069](0069-user-lifecycle-hooks.md) | 用户生命周期 Hooks | 已接受（基础层实施中） |
