@@ -14,6 +14,7 @@ import { createCredentialCommands } from './services/credential-store.js'
 import { createGithubService } from './services/github-service.js'
 import { createShellInfo } from './services/shell-info.js'
 import { createSlashCommandService } from './services/slash-command-service.js'
+import { createWorkspaceTrustService } from './services/workspace-trust-service.js'
 import { applyWindowChrome, nativeThemeSource } from './window-chrome-main.js'
 
 export interface StartupGatewayDeps {
@@ -61,6 +62,10 @@ export function createStartupGateway(deps: StartupGatewayDeps) {
     updates,
   } = deps
   const slashCommands = createSlashCommandService({ storage })
+  const workspaceTrust = createWorkspaceTrustService({
+    storage,
+    safeMode: () => Boolean(deps['getSafeMode']?.()?.enabled),
+  })
 
   const githubService = createGithubService({ storage, settings, credentials })
   // 输入框提示建议：由界面在轮次结束后按需请求；网关关闭时停止。
@@ -89,6 +94,7 @@ export function createStartupGateway(deps: StartupGatewayDeps) {
         params.worktree ? sessions.createIsolated(params) : sessions.create(params),
     },
     projects,
+    workspaceTrust,
     gitLog,
     github: githubService,
     // 联网头像只在用户显式开启 gitGravatars 后请求；主进程下载后以 data: 交给界面（CSP 不放宽远程图片）。

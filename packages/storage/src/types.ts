@@ -17,6 +17,7 @@ import type {
   MemorySource,
   MemoryProposalKind,
   PersistedEvent,
+  ProjectTrustState,
   RunState,
   SessionTeamBinding,
   SkillSource,
@@ -77,8 +78,10 @@ export interface ProjectRecord {
   readonly createdAt: number
   /** 每轮开始时是否读取 `AGENTS.md`（M3-02）。新建的项目默认读取。 */
   readonly readAgentsMd: boolean
-  /** 是否启用项目内 Skills（M3-02 只保存，M3-07 起生效）。新建的项目默认关闭。 */
+  /** 是否启用项目内 Skills（M3-02 只保存，M3-07 起生效）。新建的项目默认开启。 */
   readonly enableProjectSkills: boolean
+  /** 项目信任状态（ADR-0068，M13-03）。新项目与历史项目默认 `unknown`（未信任）。 */
+  readonly trustState: ProjectTrustState
   /** 置顶时间；未置顶时不出现。 */
   readonly pinnedAt?: number
   /** 归档时间；未归档时不出现。 */
@@ -91,6 +94,7 @@ export interface UpdateProjectInput {
   readonly name?: string
   readonly readAgentsMd?: boolean
   readonly enableProjectSkills?: boolean
+  readonly trustState?: ProjectTrustState
   readonly pinned?: boolean
   readonly archived?: boolean
 }

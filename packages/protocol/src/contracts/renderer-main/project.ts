@@ -9,10 +9,37 @@ import {
 } from '../../git-log.js'
 import { PROJECT_NAME_MAX_LENGTH } from '../../limits.js'
 
+/** 项目信任状态（ADR-0068，M13-03）。`unknown` 与 `untrusted` 都按未信任处理。 */
+export const ProjectTrustState = z.enum(['unknown', 'untrusted', 'trusted'])
+export type ProjectTrustState = z.infer<typeof ProjectTrustState>
+
+/** 项目级可执行/高影响配置文件的状态（M13-03）。 */
+export const ProjectTrustConfigEntry = z.object({
+  /** 相对工作区的路径，例如 `.cairn/hooks.json` 或 `.cairn/agents/reviewer.md`。 */
+  path: z.string(),
+  /** 因项目未信任或安全模式而被禁用。 */
+  blockedByTrust: z.boolean(),
+})
+export type ProjectTrustConfigEntry = z.infer<typeof ProjectTrustConfigEntry>
+
+/** 项目信任与可执行配置状态查询结果（M13-03）。 */
+export const ProjectConfigStatus = z.object({
+  projectId: Id,
+  trustState: ProjectTrustState,
+  /** 项目已信任且未处于安全模式时才为 true。 */
+  effectiveTrusted: z.boolean(),
+  safeMode: z.boolean(),
+  /** 等价于 `!effectiveTrusted`。 */
+  blockedByTrust: z.boolean(),
+  hooks: z.array(ProjectTrustConfigEntry),
+  agents: z.array(ProjectTrustConfigEntry),
+})
+export type ProjectConfigStatus = z.infer<typeof ProjectConfigStatus>
+
 /**
  * 已打开过的项目（M1-16a，M3-02 补上会话数、最近使用和两个开关）。
  * 后加的字段都是可选的：省略 `readAgentsMd` 表示读取，省略 `enableProjectSkills` 表示开启（项目内技能默认读取），
- * 省略 `sessionCount` 表示 0。
+ * 省略 `sessionCount` 表示 0；省略 `trustState` 表示未信任（`unknown`）。
  */
 export const ProjectSummary = z.object({
   projectId: Id,
@@ -26,8 +53,10 @@ export const ProjectSummary = z.object({
   lastUsedAt: Timestamp.optional(),
   /** 是否在每轮开始时读取 `AGENTS.md`。省略表示读取。 */
   readAgentsMd: z.boolean().optional(),
-  /** 是否启用项目内 Skills（M3-07 起生效）。省略表示关闭。 */
+  /** 是否启用项目内 Skills（M3-07 起生效）。省略表示开启。 */
   enableProjectSkills: z.boolean().optional(),
+  /** 项目信任状态（ADR-0068，M13-03）。省略表示 `unknown`（未信任）。 */
+  trustState: ProjectTrustState.optional(),
   /** 是否置顶（目录功能同步）。省略表示未置顶。 */
   isPinned: z.boolean().optional(),
   /** 置顶时间；未置顶时不出现。 */
@@ -120,7 +149,7 @@ export const projectRequests = {
     result: z.object({ project: ProjectSummary }),
   },
   /**
-   * 修改项目（M3-02）：名称、是否读取 `AGENTS.md`、是否启用项目内 Skills。至少给出一项。
+   * 修改项目（M3-02）：名称、是否读取 `AGENTS.md`、是否启用项目内 Skills、信任状态。至少给出一项。
    * 名称去掉首尾空白后不能为空。项目不在列表中时报 `project.not_found`。
    */
   'project.update': {
@@ -130,6 +159,7 @@ export const projectRequests = {
         name: z.string().max(PROJECT_NAME_MAX_LENGTH).optional(),
         readAgentsMd: z.boolean().optional(),
         enableProjectSkills: z.boolean().optional(),
+        trustState: ProjectTrustState.optional(),
         pinned: z.boolean().optional(),
         archived: z.boolean().optional(),
       })
@@ -138,10 +168,19 @@ export const projectRequests = {
           patch.name !== undefined ||
           patch.readAgentsMd !== undefined ||
           patch.enableProjectSkills !== undefined ||
+          patch.trustState !== undefined ||
           patch.pinned !== undefined ||
           patch.archived !== undefined,
       ),
     result: ProjectSummary,
+  },
+  /**
+   * 项目信任与项目级可执行配置状态（ADR-0068，M13-03）：Hooks 与项目 Agent 在未信任或安全模式下
+   * 均标记 `blockedByTrust: true`。传 `sessionId` 时读取该会话工作区（Worktree 继承主项目信任）。
+   */
+  'project.configStatus': {
+    params: z.object({ projectId: Id, sessionId: Id.optional() }),
+    result: ProjectConfigStatus,
   },
   /**
    * 从列表移除项目（M3-02）：只去掉这条记录，不删除目录，也不删除已有会话。

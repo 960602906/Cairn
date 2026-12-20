@@ -16,6 +16,7 @@ import { pruneMigrationBackups, quarantineDatabaseFiles } from './integrity.js'
 /** 迁移中可用的数据库操作。 */
 export interface MigrationContext {
   exec(sql: string): void
+  query<T = unknown>(sql: string): T[]
 }
 
 export interface Migration {
@@ -176,7 +177,10 @@ export function migrateDatabase(options: MigrateOptions): MigrateResult {
 
     const pending = migrations.slice(current)
     const conn = db
-    const context: MigrationContext = { exec: (sql) => void conn.exec(sql) }
+    const context: MigrationContext = {
+      exec: (sql) => void conn.exec(sql),
+      query: <T>(sql: string) => conn.prepare(sql).all() as T[],
+    }
     let running: Migration | undefined
     try {
       conn.transaction(() => {

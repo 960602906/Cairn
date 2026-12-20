@@ -149,6 +149,7 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
           createdAt: 100,
           readAgentsMd: true,
           enableProjectSkills: true,
+          trustState: 'unknown',
         })
         expect(storage.projects.get('p1')).toEqual(created)
         expect(storage.projects.getByPath('/work/demo')).toEqual(created)

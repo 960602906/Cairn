@@ -213,6 +213,7 @@ function setup(
     withTerminals = true,
     github,
     slashCommands,
+    workspaceTrust,
   }: {
     withMentions?: boolean
     withAttachments?: boolean
@@ -222,6 +223,7 @@ function setup(
     withTerminals?: boolean
     github?: Parameters<typeof createRendererGateway>[0]['github']
     slashCommands?: Parameters<typeof createRendererGateway>[0]['slashCommands']
+    workspaceTrust?: Parameters<typeof createRendererGateway>[0]['workspaceTrust']
   } = {},
 ) {
   promptSuggestions = {
@@ -717,6 +719,7 @@ function setup(
     messages,
     skills,
     ...(slashCommands === undefined ? {} : { slashCommands }),
+    ...(workspaceTrust === undefined ? {} : { workspaceTrust }),
     mcp: {} as unknown as McpCommands,
     agents,
     teams,
@@ -2156,6 +2159,37 @@ describe('createRendererGateway: commands and lifecycle', () => {
     expect(projects.gitPush).toHaveBeenCalledWith({ path: '/work' })
     expect(projects.update).toHaveBeenCalledOnce()
     expect(projects.remove).toHaveBeenCalledOnce()
+  })
+
+  it('reports project trust config status and falls back to untrusted when omitted（M13-03）', async () => {
+    const fallback = setup()
+    await expect(
+      fallback.client.request('project.configStatus', { projectId: 'p1' }),
+    ).resolves.toEqual({
+      projectId: 'p1',
+      trustState: 'unknown',
+      effectiveTrusted: false,
+      safeMode: true,
+      blockedByTrust: true,
+      hooks: [],
+      agents: [],
+    })
+
+    const status = {
+      projectId: 'p1',
+      trustState: 'unknown' as const,
+      effectiveTrusted: false,
+      safeMode: false,
+      blockedByTrust: true,
+      hooks: [{ path: '.cairn/hooks.json', blockedByTrust: true }],
+      agents: [{ path: '.cairn/agents/reviewer.md', blockedByTrust: true }],
+    }
+    const configStatus = vi.fn(() => status)
+    const withTrust = setup(undefined, { workspaceTrust: { configStatus, isTrusted: () => false } })
+    await expect(
+      withTrust.client.request('project.configStatus', { projectId: 'p1', sessionId: 's1' }),
+    ).resolves.toEqual(status)
+    expect(configStatus).toHaveBeenCalledWith({ projectId: 'p1', sessionId: 's1' })
   })
 
   it('delegates github requests or reports gh_unavailable when github service is omitted', async () => {
