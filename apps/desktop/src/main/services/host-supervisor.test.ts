@@ -964,7 +964,7 @@ describe('startHost', () => {
     await expect(host.endpoint?.request('host.agent.list', { source: 'user' })).resolves.toEqual({
       agents: [],
     })
-    expect(agentAdmin.list).toHaveBeenCalledWith({ source: 'user' })
+    expect(agentAdmin.list).toHaveBeenCalledWith({ source: 'user', sessionId: 's1' })
 
     await expect(
       host.endpoint?.request('host.agent.get', { agentId: BUILTIN_CODER_ID }),

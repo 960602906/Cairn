@@ -219,6 +219,22 @@ describe('agent actions in session store', () => {
     expect(readRecentAgents({ getItem: () => '123' } as Pick<Storage, 'getItem'>)).toEqual([])
   })
 
+  it('merges projects.changed into the project list', async () => {
+    const untrusted = {
+      projectId: 'p1',
+      name: 'demo',
+      path: '/demo',
+      createdAt: 1,
+      trustState: 'unknown' as const,
+    }
+    const trusted = { ...untrusted, trustState: 'trusted' as const }
+    const { api, emitChannel } = fakeApi({})
+    const store = createSessionStore(api)
+    store.setState({ projects: [untrusted] })
+    emitChannel('projects.changed', { project: trusted })
+    expect(store.getState().projects[0]?.trustState).toBe('trusted')
+  })
+
   it('refreshes agents when agents.changed arrives', async () => {
     const { api, calls, emitChannel } = fakeApi({
       'agent.list': () => ({ agents: [] }),

@@ -14,7 +14,7 @@ import {
 describe('MainForRenderer 契约（renderer-main 拆分后）', () => {
   it('保留全部请求与事件', () => {
     expect(Object.keys(MainForRenderer.requests)).toHaveLength(189)
-    expect(Object.keys(MainForRenderer.events)).toHaveLength(15)
+    expect(Object.keys(MainForRenderer.events)).toHaveLength(16)
 
     for (const name of [
       'app.info',
@@ -76,6 +76,7 @@ describe('MainForRenderer 契约（renderer-main 拆分后）', () => {
       'update.status',
       'activity.changed',
       'agents.changed',
+      'projects.changed',
       'activity.open',
       'command.changed',
       'command.output',

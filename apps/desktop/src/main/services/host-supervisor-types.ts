@@ -220,6 +220,8 @@ export interface HostSupervisorOptions {
       readonly source?: AgentSource | undefined
       readonly status?: 'draft' | 'published' | undefined
       readonly query?: string | undefined
+      /** 由宿主注入：列出受信任项目的 `.cairn/agents/*.md`（M13-05）。 */
+      readonly sessionId?: string | undefined
     }): { readonly agents: AgentSummary[] }
     get(input: { readonly agentId: string; readonly version?: number | undefined }): AgentDetail
     create(input: AgentCreationInput): AgentDetail

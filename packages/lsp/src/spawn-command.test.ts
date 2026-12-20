@@ -2,7 +2,26 @@ import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { resolveLanguageServerSpawn } from './spawn-command.js'
+import { languageServerProcessEnv, resolveLanguageServerSpawn } from './spawn-command.js'
+
+describe('languageServerProcessEnv', () => {
+  it('sets ELECTRON_RUN_AS_NODE when spawning via execPath under Electron', () => {
+    const versions = process.versions as NodeJS.ProcessVersions & { electron?: string }
+    const previous = versions.electron
+    versions.electron = '34.0.0'
+    try {
+      expect(languageServerProcessEnv(process.execPath)).toMatchObject({
+        ELECTRON_RUN_AS_NODE: '1',
+      })
+    } finally {
+      if (previous === undefined) {
+        Reflect.deleteProperty(versions, 'electron')
+      } else {
+        versions.electron = previous
+      }
+    }
+  })
+})
 
 describe('resolveLanguageServerSpawn', () => {
   it('runs non-executable node entrypoints via process.execPath', () => {

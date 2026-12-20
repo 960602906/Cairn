@@ -2161,6 +2161,16 @@ describe('createRendererGateway: commands and lifecycle', () => {
     expect(projects.remove).toHaveBeenCalledOnce()
   })
 
+  it('pushes projects.changed after project.update', async () => {
+    const { client } = setup()
+    const updates: unknown[] = []
+    client.on('projects.changed', (payload) => updates.push(payload))
+    await client.request('project.update', { projectId: 'p1', trustState: 'trusted' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(updates).toEqual([{ project: PROJECT }])
+    expect(projects.update).toHaveBeenCalledWith({ projectId: 'p1', trustState: 'trusted' })
+  })
+
   it('reports project trust config status and falls back to untrusted when omitted（M13-03）', async () => {
     const fallback = setup()
     await expect(

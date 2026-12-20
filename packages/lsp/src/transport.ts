@@ -3,7 +3,7 @@
  * 支持并发请求、超时取消、服务端通知订阅与进程异常退出清理。
  */
 import { spawn, type ChildProcess } from 'node:child_process'
-import { resolveLanguageServerSpawn } from './spawn-command.js'
+import { languageServerProcessEnv, resolveLanguageServerSpawn } from './spawn-command.js'
 
 export interface JsonRpcMessage {
   readonly jsonrpc?: string
@@ -43,9 +43,10 @@ export class LspJsonRpcTransport {
 
   constructor(options: LspTransportOptions) {
     const spawnSpec = resolveLanguageServerSpawn(options.command, options.args ?? [])
+    const baseEnv = options.env ?? process.env
     this.child = spawn(spawnSpec.command, spawnSpec.args, {
       cwd: options.cwd,
-      env: options.env ?? process.env,
+      env: languageServerProcessEnv(spawnSpec.command, baseEnv),
       stdio: ['pipe', 'pipe', 'pipe'],
       shell: spawnSpec.shell,
     })

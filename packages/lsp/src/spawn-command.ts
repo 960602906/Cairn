@@ -3,8 +3,18 @@
  * executable bit while still being valid Node or shell entrypoints.
  */
 import { accessSync, constants, readFileSync } from 'node:fs'
-import path from 'node:path'
 import { shouldSpawnLanguageServerInShell } from './spawn-shell.js'
+
+/** When the main process is Electron, spawning `process.execPath` needs this for Node semantics. */
+export function languageServerProcessEnv(
+  command: string,
+  base: NodeJS.ProcessEnv = process.env,
+): NodeJS.ProcessEnv {
+  if (command === process.execPath && process.versions.electron) {
+    return { ...base, ELECTRON_RUN_AS_NODE: '1' }
+  }
+  return base
+}
 
 function canExecute(filePath: string): boolean {
   try {
@@ -38,9 +48,7 @@ export function resolveLanguageServerSpawn(
     return { command, args: [...args], shell: true }
   }
   const via = shebangInterpreter(command)
-  const localBin =
-    command.includes(`${path.sep}node_modules${path.sep}.bin${path.sep}`) && via === 'node'
-  if (localBin || (via === 'node' && !canExecute(command))) {
+  if (via === 'node' && !canExecute(command)) {
     return { command: process.execPath, args: [command, ...args], shell: false }
   }
   if (canExecute(command)) {

@@ -12,7 +12,7 @@
  *
  * 不依赖 React 与 DOM，便于在 Node 中测试；组件通过 `useStore(store, selector)` 读取。
  */
-import type { EventEnvelope } from '@cairn/protocol'
+import type { EventEnvelope, ProjectSummary } from '@cairn/protocol'
 import { createStore } from 'zustand/vanilla'
 import type { MainApi } from './api.js'
 import { createCatalogSlice } from './session-store/catalog-slice.js'
@@ -114,6 +114,7 @@ export function createSessionStore(api: MainApi): SessionStore {
         offActivity()
         offSchedule()
         offAgents()
+        offProjects()
         offUpdate()
         offCommands()
         offCommandOutput()
@@ -188,6 +189,14 @@ export function createSessionStore(api: MainApi): SessionStore {
   })
   const offAgents = api.on('agents.changed', () => {
     void store.getState().refreshAgents({ includeArchived: true })
+  })
+  const offProjects = api.on('projects.changed', ({ project }) => {
+    store.setState((state) => {
+      const index = state.projects.findIndex((item) => item.projectId === project.projectId)
+      const projects: ProjectSummary[] =
+        index === -1 ? [project, ...state.projects] : state.projects.with(index, project)
+      return { projects }
+    })
   })
   const offUpdate = api.on('update.status', (status) => {
     store.setState({ updateStatus: status })
