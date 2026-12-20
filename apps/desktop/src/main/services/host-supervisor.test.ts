@@ -568,6 +568,33 @@ describe('host.approval.request（M1-11a）', () => {
 })
 
 describe('startHost', () => {
+  it('ensures the session workspace before spawning the host', async () => {
+    const host = fakeHost()
+    const ensureWorkspace = vi.fn(async () => undefined)
+    const { supervisor } = setup(host, { ensureWorkspace })
+    const handle = await supervisor.startHost(init)
+    expect(ensureWorkspace).toHaveBeenCalledWith('s1')
+    expect(host.calls).toContain('init')
+    await handle.stop()
+  })
+
+  it('records a crash and does not spawn when workspace restoration fails', async () => {
+    const host = fakeHost()
+    const spawn = vi.fn(() => host.proc)
+    const ensureWorkspace = vi.fn(async () => {
+      throw new RpcError('workspace.snapshot_missing', { sessionId: 's1' })
+    })
+    const { supervisor, onError } = setup(host, { ensureWorkspace, spawn })
+    await expect(supervisor.startHost(init)).rejects.toMatchObject({
+      code: 'workspace.snapshot_missing',
+    })
+    expect(spawn).not.toHaveBeenCalled()
+    expect(onError).toHaveBeenCalled()
+    expect(crashes()).toEqual([
+      { error: { code: 'workspace.snapshot_missing', params: { sessionId: 's1' } } },
+    ])
+  })
+
   it('handshakes, initializes and forwards host events to the event service', async () => {
     const host = fakeHost()
     const { supervisor, onError } = setup(host)

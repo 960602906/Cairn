@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { CheckpointError, openShadowRepo, type ShadowRepo } from '@cairn/checkpoint'
+import { RpcError } from '@cairn/protocol'
 import { createMemoryStorage } from '@cairn/storage'
 import { diffHunks, unifiedDiff } from '@cairn/tools'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -79,6 +80,25 @@ function setup(over: Partial<CheckpointServiceOptions> = {}) {
 }
 
 describe('checkpoint service', () => {
+  it('ensures the session workspace before preview or restore and surfaces restore errors', async () => {
+    const ensureWorkspace = vi.fn(async () => undefined)
+    const { service, hostCheckpoint } = setup({ ensureWorkspace })
+    const checkpointId = await hostCheckpoint('s1')
+    await service.preview({ sessionId: 's1', checkpointId })
+    expect(ensureWorkspace).toHaveBeenCalledWith('s1')
+
+    const failure = new RpcError('workspace.restore_failed', { sessionId: 's1' })
+    const broken = setup({
+      ensureWorkspace: vi.fn(async () => {
+        throw failure
+      }),
+    })
+    const brokenCheckpoint = await broken.hostCheckpoint('s1')
+    await expect(
+      broken.service.restore({ sessionId: 's1', checkpointId: brokenCheckpoint }),
+    ).rejects.toBe(failure)
+  })
+
   it('creates a before-merge checkpoint that restores the previous workspace', async () => {
     const { service, events } = setup()
     put('a.txt', 'before merge')

@@ -49,6 +49,8 @@ export interface CheckpointServiceOptions {
   readonly open: OpenCheckpointRepo
   /** 会话是否正在运行或撤销改动（会话管理器与改动服务提供）。 */
   readonly isBusy: (sessionId: string) => boolean
+  /** 预览/恢复/创建检查点前确保会话工作区可用（被回收时先从快照恢复）。 */
+  readonly ensureWorkspace?: (sessionId: string) => Promise<void> | undefined
   readonly now?: () => number
 }
 
@@ -124,6 +126,7 @@ export function createCheckpointService(options: CheckpointServiceOptions): Chec
     }
     working.add(session.projectId)
     try {
+      await options.ensureWorkspace?.(sessionId)
       const repo = await options.open({
         gitDir: location.gitDir,
         workTree: session.workspacePath,
@@ -236,6 +239,7 @@ export function createCheckpointService(options: CheckpointServiceOptions): Chec
       }
       working.add(session.projectId)
       try {
+        await options.ensureWorkspace?.(sessionId)
         const repo = await options.open({
           gitDir: location.gitDir,
           workTree: workTree ?? session.workspacePath,

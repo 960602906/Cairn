@@ -316,6 +316,14 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
         live().sessions.set(sessionId, next)
         return copy(next)
       },
+      setWorkspaceReclaimed(sessionId, reclaimed) {
+        // 与置顶一样不改 updatedAt，也不碰标题、归档与置顶状态。
+        const current = requireSession(sessionId)
+        const { workspaceReclaimed: _previous, ...rest } = current
+        const next: SessionRecord = reclaimed ? { ...rest, workspaceReclaimed: true } : rest
+        live().sessions.set(sessionId, next)
+        return copy(next)
+      },
       setAutoHandleInbox(sessionId, enabled) {
         // 与置顶一样不改 updatedAt：这是会话级配置，不代表“刚用过”。
         const next = { ...requireSession(sessionId), autoHandleInbox: enabled }

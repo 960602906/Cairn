@@ -168,6 +168,11 @@ export interface HostSupervisorOptions {
   readonly resolveArtifactsDir?: (sessionId: string) => string | undefined
   /** 检查点使用的 Git（M5-03）；省略时不传，宿主用 PATH 中的 `git`。 */
   readonly resolveGit?: () => HostGit | undefined
+  /**
+   * 启动宿主前确保会话工作区可用（被回收的会话工作区先从快照恢复）。
+   * 失败时按启动失败处理，不落到项目目录继续运行。
+   */
+  readonly ensureWorkspace?: (sessionId: string) => Promise<void> | undefined
   /** 命令沙箱（M5-04）；省略时不传，宿主按平台不支持处理。 */
   readonly resolveSandbox?: () => Promise<HostSandboxInit | undefined> | HostSandboxInit | undefined
   /**

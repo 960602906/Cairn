@@ -312,6 +312,11 @@ describe('translateError', () => {
       'update.invalid_manifest',
       'update.version_invalid',
       'update.manual_update_required',
+      'workspace.limit',
+      'workspace.disk_quota',
+      'workspace.failed',
+      'workspace.snapshot_missing',
+      'workspace.restore_failed',
     ]
     for (const locale of SUPPORTED_LOCALES) {
       expect(Object.keys(RESOURCES[locale].errors).sort()).toEqual([...codes, 'unknown'].sort())

@@ -12,6 +12,7 @@ import { createPathResolver } from '@cairn/tools'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createWorkspaceService,
+  DEFAULT_MAX_CONCURRENT,
   WorkspaceError,
   WorkspaceErrorCode,
   type WorkspaceService,
@@ -747,5 +748,213 @@ describe('failure handling and metadata integrity', () => {
     expect(await service.sweep()).toBe(1)
     expect(fs.existsSync(kept.path)).toBe(true)
     expect(fs.existsSync(swept.path)).toBe(false)
+  })
+})
+
+describe('automatic reclaim', () => {
+  it('defaults to 15 workspaces and still creates after 8 existing ones', async () => {
+    expect(DEFAULT_MAX_CONCURRENT).toBe(15)
+    service = createWorkspaceService({ root })
+    for (let i = 0; i < 8; i += 1) await create(`s${i}`, `s${i}`)
+    const next = await create('s8', 's8')
+    expect(fs.existsSync(next.path)).toBe(true)
+    expect(await service.list()).toHaveLength(9)
+  })
+
+  it('reclaims archived first, then oldest updatedAt, and never child workspaces', async () => {
+    const snapshots: string[] = []
+    const reclaimed: string[] = []
+    const sessions = new Map([
+      ['s1', { archived: true, updatedAt: 500 }],
+      ['s2', { archived: false, updatedAt: 200 }],
+      ['s3', { archived: false, updatedAt: 100 }],
+    ])
+    service = createWorkspaceService({
+      root,
+      maxConcurrent: 4,
+      reclaimInfo: (workspace) => {
+        if (workspace.runId !== workspace.sessionId) return undefined
+        const session = sessions.get(workspace.sessionId)
+        return session ? { archived: session.archived, updatedAt: session.updatedAt } : undefined
+      },
+      snapshotWorkspace: async (workspace) => {
+        expect(fs.existsSync(workspace.path)).toBe(true)
+        snapshots.push(workspace.runId)
+      },
+      onReclaimed: (workspace) => {
+        reclaimed.push(workspace.runId)
+      },
+    })
+    await create('s1', 's1')
+    await create('s2', 's2')
+    await create('s3', 's3')
+    const child = await create('child', 's1')
+
+    await create('s4', 's4')
+    await create('s5', 's5')
+    await create('s6', 's6')
+
+    expect(snapshots).toEqual(['s1', 's3', 's2'])
+    expect(reclaimed).toEqual(['s1', 's3', 's2'])
+    expect(fs.existsSync(child.path)).toBe(true)
+    expect((await service.list()).map((workspace) => workspace.runId).sort()).toEqual([
+      'child',
+      's4',
+      's5',
+      's6',
+    ])
+  })
+
+  it('skips a workspace whose snapshot fails and tries the next candidate', async () => {
+    const reclaimed: string[] = []
+    service = createWorkspaceService({
+      root,
+      maxConcurrent: 2,
+      onError: () => undefined,
+      reclaimInfo: (workspace) =>
+        workspace.runId === workspace.sessionId
+          ? { archived: false, updatedAt: Number(workspace.sessionId.slice(1)) }
+          : undefined,
+      snapshotWorkspace: async (workspace) => {
+        if (workspace.runId === 's1') throw new Error('snapshot failed')
+      },
+      onReclaimed: (workspace) => {
+        reclaimed.push(workspace.runId)
+      },
+    })
+    const first = await create('s1', 's1')
+    const second = await create('s2', 's2')
+    const third = await create('s3', 's3')
+
+    expect(fs.existsSync(first.path)).toBe(true)
+    expect(fs.existsSync(second.path)).toBe(false)
+    expect(fs.existsSync(third.path)).toBe(true)
+    expect(reclaimed).toEqual(['s2'])
+  })
+
+  it('keeps a workspace counted when deletion fails and reclaims the next one', async () => {
+    const reclaimed: string[] = []
+    let blockedPath = ''
+    const realGit = createGitRunner({
+      env: isolatedGitEnv(process.env, path.join(tmp, 'empty')),
+    })
+    const git = (): GitRunner => ({
+      binary: realGit.binary,
+      run: (args, options) =>
+        args.includes('remove') && blockedPath !== '' && args.includes(blockedPath)
+          ? Promise.reject(errorWithCode('EBUSY'))
+          : realGit.run(args, options),
+    })
+    service = createWorkspaceService({
+      root,
+      maxConcurrent: 2,
+      git,
+      onError: () => undefined,
+      reclaimInfo: (workspace) =>
+        workspace.runId === workspace.sessionId
+          ? { archived: false, updatedAt: Number(workspace.sessionId.slice(1)) }
+          : undefined,
+      snapshotWorkspace: async () => undefined,
+      onReclaimed: (workspace) => {
+        reclaimed.push(workspace.runId)
+      },
+    })
+    const first = await create('s1', 's1')
+    const second = await create('s2', 's2')
+    blockedPath = first.path
+    const realRm = fsp.rm.bind(fsp)
+    vi.spyOn(fsp, 'rm').mockImplementation(((target: string | Buffer | URL, options?: object) =>
+      path.resolve(String(target)) === first.path
+        ? Promise.reject(errorWithCode('EBUSY'))
+        : realRm(target as never, options as never)) as never)
+
+    const third = await create('s3', 's3')
+    expect(fs.existsSync(first.path)).toBe(true)
+    expect(fs.existsSync(second.path)).toBe(false)
+    expect(fs.existsSync(third.path)).toBe(true)
+    expect(reclaimed).toEqual(['s2'])
+    expect(await service.list()).toHaveLength(2)
+  })
+
+  it('fails with the limit reason when no workspace can be reclaimed', async () => {
+    service = createWorkspaceService({
+      root,
+      maxConcurrent: 1,
+      reclaimInfo: (workspace) =>
+        workspace.runId === workspace.sessionId ? { archived: false, updatedAt: 1 } : undefined,
+      snapshotWorkspace: async () => undefined,
+    })
+    const child = await create('child', 's1')
+    await expect(create('s2', 's2')).rejects.toMatchObject({
+      code: WorkspaceErrorCode.Limit,
+      params: { maxConcurrent: 1, reason: 'limit' },
+    })
+    expect(fs.existsSync(child.path)).toBe(true)
+  })
+
+  it('serializes concurrent creations so snapshots and counts never overlap', async () => {
+    let active = 0
+    let maxActive = 0
+    const snapshots: string[] = []
+    service = createWorkspaceService({
+      root,
+      maxConcurrent: 2,
+      reclaimInfo: (workspace) =>
+        workspace.runId === workspace.sessionId &&
+        (workspace.sessionId === 's1' || workspace.sessionId === 's2')
+          ? { archived: false, updatedAt: Number(workspace.sessionId.slice(1)) }
+          : undefined,
+      snapshotWorkspace: async (workspace) => {
+        active += 1
+        maxActive = Math.max(maxActive, active)
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        snapshots.push(workspace.runId)
+        active -= 1
+      },
+    })
+    await create('s1', 's1')
+    await create('s2', 's2')
+
+    const [a, b] = await Promise.all([create('n1', 'n1'), create('n2', 'n2')])
+    expect(maxActive).toBe(1)
+    expect(snapshots.sort()).toEqual(['s1', 's2'])
+    expect((await service.list()).map((workspace) => workspace.runId).sort()).toEqual(['n1', 'n2'])
+    expect(a.path).toContain('n1')
+    expect(b.path).toContain('n2')
+  })
+
+  it('reclaims idle session workspaces when the disk quota is exceeded', async () => {
+    service = createWorkspaceService({ root, maxConcurrent: 5 })
+    const probe = await create('s1', 's1')
+    const size = directoryBytes(probe.path)
+    await service.cleanup('s1')
+
+    const snapshots: string[] = []
+    service = createWorkspaceService({
+      root,
+      maxConcurrent: 5,
+      maxDiskBytes: size + Math.floor(size / 2),
+      reclaimInfo: (workspace) =>
+        workspace.runId === workspace.sessionId && workspace.sessionId === 's1'
+          ? { archived: false, updatedAt: 1 }
+          : undefined,
+      snapshotWorkspace: async (workspace) => {
+        snapshots.push(workspace.runId)
+      },
+    })
+    await create('s1', 's1')
+    const second = await create('s2', 's2')
+    expect(snapshots).toEqual(['s1'])
+    expect(fs.existsSync(second.path)).toBe(true)
+    expect(await service.list()).toHaveLength(1)
+  })
+
+  it('fails with a disk quota reason when reclaiming cannot free enough space', async () => {
+    service = createWorkspaceService({ root, maxDiskBytes: 1 })
+    await expect(create('s1', 's1')).rejects.toMatchObject({
+      code: WorkspaceErrorCode.Limit,
+      params: { reason: 'disk_quota' },
+    })
+    expect(await service.list()).toEqual([])
   })
 })

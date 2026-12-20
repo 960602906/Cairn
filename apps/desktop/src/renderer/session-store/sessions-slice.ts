@@ -289,7 +289,9 @@ export function createSessionsSlice(
       }
       if (subscribedSessions.has(sessionId) || get().activeSessionId === sessionId) return
       prefetchedViews.add(sessionId)
-      const result = await run(() => api.request('session.subscribe', { sessionId, afterSeq: 0 }))
+      const result = await run(() =>
+        api.request('session.subscribe', { sessionId, afterSeq: 0, restoreWorkspace: false }),
+      )
       if (result === undefined) return
       const snapshotView =
         result.snapshot === undefined

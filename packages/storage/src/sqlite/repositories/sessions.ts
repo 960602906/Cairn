@@ -78,6 +78,9 @@ export function createSessionsStore(
     setSessionPinned: db.prepare(
       'UPDATE sessions SET pinned = @pinned WHERE session_id = @sessionId',
     ),
+    setSessionWorkspaceReclaimed: db.prepare(
+      'UPDATE sessions SET workspace_reclaimed = @reclaimed WHERE session_id = @sessionId',
+    ),
     setSessionAutoHandleInbox: db.prepare(
       'UPDATE sessions SET auto_handle_inbox = @enabled WHERE session_id = @sessionId',
     ),
@@ -227,6 +230,14 @@ export function createSessionsStore(
       rename: (sessionId, title) => updateSession(sessionId, title, 0),
       setPinned(sessionId, pinned) {
         const { changes } = q.setSessionPinned.run({ sessionId, pinned: pinned ? 1 : 0 })
+        if (changes === 0) throw new StorageError(StorageErrorCode.NotFound, { sessionId })
+        return toSession(q.sessionById.get(sessionId)!)
+      },
+      setWorkspaceReclaimed(sessionId, reclaimed) {
+        const { changes } = q.setSessionWorkspaceReclaimed.run({
+          sessionId,
+          reclaimed: reclaimed ? 1 : 0,
+        })
         if (changes === 0) throw new StorageError(StorageErrorCode.NotFound, { sessionId })
         return toSession(q.sessionById.get(sessionId)!)
       },

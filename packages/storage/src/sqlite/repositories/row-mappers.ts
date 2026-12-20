@@ -74,6 +74,7 @@ export interface SessionRow {
   title: string
   archived: number
   pinned: number
+  workspace_reclaimed: number
   auto_handle_inbox: number
   kind: SessionRecord['kind']
   trial_agent_id: string | null
@@ -459,6 +460,7 @@ export const toSession = (row: SessionRow): SessionRecord => ({
   title: row.title,
   archived: row.archived === 1,
   pinned: row.pinned === 1,
+  ...(row.workspace_reclaimed === 1 ? { workspaceReclaimed: true } : {}),
   autoHandleInbox: row.auto_handle_inbox === 1,
   kind: row.kind,
   ...(row.trial_agent_id === null ? {} : { trialAgentId: row.trial_agent_id }),

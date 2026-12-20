@@ -27,6 +27,7 @@ import {
 import type { SessionRecord } from '@cairn/storage'
 import { createSessionPlanCommands } from './session-manager-plans.js'
 import { isPickedPath } from './trusted-paths.js'
+import { workspaceErrorToRpcError } from './session-worktree.js'
 import { readSessionListHeads, readSessionRunStates } from './session-manager-list-head.js'
 import type { SessionGoals } from './session-manager-goals.js'
 import {
@@ -217,11 +218,18 @@ export function createSessionCommands(ctx: SessionCommandsContext): SessionManag
       }
       const { project, model: resolvedModel } = prepareSessionInput({ projectPath, model })
       const sessionId = createId()
-      const { workspacePath } = await options.createIsolatedWorkspace({
-        sessionId,
-        projectId: project.projectId,
-        projectPath: project.path,
-      })
+      let workspacePath: string
+      try {
+        workspacePath = (
+          await options.createIsolatedWorkspace({
+            sessionId,
+            projectId: project.projectId,
+            projectPath: project.path,
+          })
+        ).workspacePath
+      } catch (error) {
+        throw workspaceErrorToRpcError(error)
+      }
       try {
         return createSession({
           projectPath,

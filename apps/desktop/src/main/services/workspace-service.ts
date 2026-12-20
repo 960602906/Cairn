@@ -8,34 +8,33 @@
  * - 目录：`<worktrees>/<sessionId>/<runId>`；元数据放在同级的 `<runId>.workspace.json`，
  *   子运行自己的影子仓库放在 `<runId>.checkpoints.git`，都不会进入隔离工作区。
  * - `node_modules`、`.venv` 等依赖目录不复制，以只读目录联接（Windows junction）或目录符号链接共享。
- * - 并发上限与磁盘配额在创建时检查；清理失败（Windows 文件锁）保留元数据，下次启动 `sweep` 再试。
+ * - 并发上限（默认 15）与磁盘配额（默认 10 GiB）在创建时检查；达到上限时先按调用方给出的
+ *   可回收信息与快照钩子回收旧会话工作区，回收失败的工作区仍占用名额。
+ * - 清理失败（Windows 文件锁）保留元数据，下次启动 `sweep` 再试。
  * - 路径只在 `<worktrees>` 之内；run id / session id 只接受安全字符，避免 `..` 或绝对路径逃逸。
  */
 import type { Dirent } from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { createGitRunner, isolatedGitEnv, type GitRunner } from '@cairn/checkpoint'
+import { WorkspaceError, WorkspaceErrorCode } from './workspace-errors.js'
+import {
+  CHECKPOINT_SUFFIX,
+  COMMIT,
+  DEFAULT_DEPENDENCY_DIRS,
+  META_SUFFIX,
+  SAFE_ID,
+  directorySize,
+  gitPrefix,
+  isInside,
+  isNotFound,
+  isSafeSharedDirEntry,
+  pathExists,
+  requireAbsolute,
+  requireId,
+} from './workspace-paths.js'
 
-export const WorkspaceErrorCode = {
-  /** 参数无效（id 不安全、路径不是绝对路径、提交 id 格式错误等）。 */
-  Invalid: 'workspace.invalid',
-  /** 超过并发上限或磁盘配额。 */
-  Limit: 'workspace.limit',
-  /** 创建或清理失败。 */
-  Failed: 'workspace.failed',
-} as const
-
-export class WorkspaceError extends Error {
-  constructor(
-    readonly code: string,
-    message: string,
-    readonly params: Readonly<Record<string, string | number>> = {},
-    options?: { cause?: unknown },
-  ) {
-    super(message, options)
-    this.name = 'WorkspaceError'
-  }
-}
+export { WorkspaceError, WorkspaceErrorCode, DEFAULT_DEPENDENCY_DIRS }
 
 export type IsolatedWorkspaceMode = 'worktree' | 'export'
 
@@ -66,6 +65,21 @@ export interface CreateIsolatedWorkspaceInput {
   readonly runId: string
 }
 
+/** 回收会话工作区时的排序依据：已归档优先，其次按会话更新时间从旧到新。 */
+export interface ReclaimOrder {
+  readonly archived: boolean
+  readonly updatedAt: number
+}
+
+export interface RestoreSessionWorkspaceInput {
+  readonly projectPath: string
+  readonly projectGitDir: string
+  readonly sessionId: string
+  readonly snapshotCommit: string
+  readonly baseCommit: string
+  readonly createdAt?: number
+}
+
 export interface WorkspaceServiceOptions {
   /** `<appData>/Cairn/worktrees`。 */
   readonly root: string
@@ -73,7 +87,7 @@ export interface WorkspaceServiceOptions {
   /** 随包 MinGit 的受控环境变量（M5-03）。 */
   readonly gitEnv?: Readonly<Record<string, string>>
   readonly env?: Readonly<Record<string, string | undefined>>
-  /** 同时存在的隔离工作区上限，默认 8。 */
+  /** 同时存在的隔离工作区上限，默认 15。 */
   readonly maxConcurrent?: number
   /** 隔离工作区的总磁盘上限，默认 10 GiB。 */
   readonly maxDiskBytes?: number
@@ -85,6 +99,12 @@ export interface WorkspaceServiceOptions {
   readonly onError?: (error: unknown) => void
   /** 启动清扫时保留仍归属活跃会话的隔离工作区；返回 true 时不清理。 */
   readonly shouldKeep?: (workspace: IsolatedWorkspace) => boolean
+  /** 能否回收这个隔离工作区；返回排序信息，undefined 表示不可回收。 */
+  readonly reclaimInfo?: (workspace: IsolatedWorkspaceInfo) => ReclaimOrder | undefined
+  /** 回收前保存快照；失败时跳过这个工作区，不删除它。 */
+  readonly snapshotWorkspace?: (workspace: IsolatedWorkspaceInfo) => Promise<void>
+  /** 工作区回收成功后记录状态。 */
+  readonly onReclaimed?: (workspace: IsolatedWorkspaceInfo) => void | Promise<void>
 }
 
 export interface WorkspaceService {
@@ -93,6 +113,8 @@ export interface WorkspaceService {
   list(): Promise<IsolatedWorkspace[]>
   /** 按子运行 id 找隔离工作区（M4-09：改动集按基线与隔离目录计算）。找不到时为 undefined。 */
   get(runId: string): Promise<IsolatedWorkspaceInfo | undefined>
+  /** 从快照恢复被回收的会话工作区到原路径，并重新登记元数据。 */
+  restoreSession(input: RestoreSessionWorkspaceInput): Promise<IsolatedWorkspace>
   /** 启动时清扫上次留下的工作区（包括没有元数据的目录）。 */
   sweep(): Promise<number>
 }
@@ -108,86 +130,8 @@ interface WorkspaceMeta extends IsolatedWorkspace {
   readonly projectGitDir: string
 }
 
-const SAFE_ID = /^[A-Za-z0-9_-]+$/
-const COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
-const META_SUFFIX = '.workspace.json'
-const CHECKPOINT_SUFFIX = '.checkpoints.git'
-const DEFAULT_MAX_CONCURRENT = 8
+export const DEFAULT_MAX_CONCURRENT = 15
 const DEFAULT_MAX_DISK_BYTES = 10 * 1024 * 1024 * 1024
-export const DEFAULT_DEPENDENCY_DIRS: readonly string[] = ['node_modules', '.venv']
-
-const isNotFound = (error: unknown) =>
-  (error as NodeJS.ErrnoException).code === 'ENOENT' ||
-  (error as NodeJS.ErrnoException).code === 'ENOTDIR'
-
-const isSafeSharedDir = (dir: string) =>
-  dir.length > 0 &&
-  !dir.includes('\\') &&
-  !dir.includes(':') &&
-  !path.isAbsolute(dir) &&
-  dir.split('/').every((part) => part !== '' && part !== '.' && part !== '..')
-
-/** `target` 是否严格位于 `root` 之内（不含 root 本身）。 */
-function isInside(root: string, target: string): boolean {
-  const relative = path.relative(root, target)
-  return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative)
-}
-
-function requireId(value: string, field: string): string {
-  if (!SAFE_ID.test(value)) {
-    throw new WorkspaceError(WorkspaceErrorCode.Invalid, `invalid ${field}`, { field })
-  }
-  return value
-}
-
-function requireAbsolute(value: string, field: string): string {
-  if (!path.isAbsolute(value)) {
-    throw new WorkspaceError(WorkspaceErrorCode.Invalid, `${field} must be absolute`, { field })
-  }
-  return path.resolve(value)
-}
-
-/** Git 的 `--prefix` 需要 `/` 分隔并以 `/` 结尾。 */
-const gitPrefix = (target: string) => `${target.split(path.sep).join('/')}/`
-
-async function pathExists(target: string): Promise<boolean> {
-  try {
-    await fsp.lstat(target)
-    return true
-  } catch (error) {
-    if (isNotFound(error)) return false
-    throw error
-  }
-}
-
-/** 目录大小；不跟随符号链接（依赖目录不重复计入）。 */
-async function directorySize(root: string): Promise<number> {
-  let total = 0
-  const stack = [root]
-  while (stack.length > 0) {
-    const current = stack.pop()!
-    let entries: Dirent[]
-    try {
-      entries = await fsp.readdir(current, { withFileTypes: true })
-    } catch (error) {
-      if (isNotFound(error)) continue
-      throw error
-    }
-    for (const entry of entries) {
-      const child = path.join(current, entry.name)
-      if (entry.isSymbolicLink()) continue
-      if (entry.isDirectory()) stack.push(child)
-      else if (entry.isFile()) {
-        try {
-          total += (await fsp.lstat(child)).size
-        } catch (error) {
-          if (!isNotFound(error)) throw error
-        }
-      }
-    }
-  }
-  return total
-}
 
 export function createWorkspaceService(options: WorkspaceServiceOptions): WorkspaceService {
   const root = requireAbsolute(options.root, 'root')
@@ -213,6 +157,22 @@ export function createWorkspaceService(options: WorkspaceServiceOptions): Worksp
   const live = new Map<string, WorkspaceMeta>()
   const sizes = new Map<string, number>()
   const creating = new Set<string>()
+
+  /** 容量检查、回收与元数据写入串行执行：并发创建不会重复回收或突破上限。 */
+  let capacityTail: Promise<void> = Promise.resolve()
+  const withCapacityLock = async <T>(task: () => Promise<T>): Promise<T> => {
+    const previous = capacityTail
+    let release!: () => void
+    capacityTail = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await previous
+    try {
+      return await task()
+    } finally {
+      release()
+    }
+  }
 
   const metaFile = (sessionId: string, runId: string) =>
     path.join(root, sessionId, `${runId}${META_SUFFIX}`)
@@ -250,7 +210,7 @@ export function createWorkspaceService(options: WorkspaceServiceOptions): Worksp
         path.resolve(parsed.checkpoint.gitDir) !==
           path.join(root, parsed.sessionId, `${parsed.runId}${CHECKPOINT_SUFFIX}`) ||
         parsed.checkpoint.ref !== `refs/cairn/worktrees/${parsed.runId}` ||
-        !parsed.sharedDirs.every(isSafeSharedDir)
+        !parsed.sharedDirs.every(isSafeSharedDirEntry)
       ) {
         return undefined
       }
@@ -337,6 +297,21 @@ export function createWorkspaceService(options: WorkspaceServiceOptions): Worksp
 
   const totalSize = () => [...sizes.values()].reduce((sum, size) => sum + size, 0)
 
+  /** 补齐磁盘上已有工作区的大小缓存（只算一次，之后由 sizes 维护）。 */
+  const ensureSizes = async (metas: WorkspaceMeta[]): Promise<number> => {
+    for (const meta of metas) {
+      if (sizes.has(meta.runId)) continue
+      let size = 0
+      try {
+        size = await directorySize(meta.path)
+      } catch (error) {
+        if (!isNotFound(error)) throw error
+      }
+      sizes.set(meta.runId, size)
+    }
+    return totalSize()
+  }
+
   const removePath = async (target: string) => {
     await fsp.rm(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   }
@@ -394,7 +369,7 @@ export function createWorkspaceService(options: WorkspaceServiceOptions): Worksp
     return linked
   }
 
-  const cleanup = async (runId: string): Promise<boolean> => {
+  const cleanupNow = async (runId: string): Promise<boolean> => {
     if (!SAFE_ID.test(runId)) return false
     const meta = await findMeta(runId)
     if (!meta) return false
@@ -446,6 +421,226 @@ export function createWorkspaceService(options: WorkspaceServiceOptions): Worksp
     return cleaned
   }
 
+  const cleanup = (runId: string): Promise<boolean> => withCapacityLock(() => cleanupNow(runId))
+
+  const activeCount = (metas: WorkspaceMeta[]): number =>
+    metas.reduce((sum, meta) => sum + (creating.has(meta.runId) ? 0 : 1), 0) + creating.size
+
+  const candidateOf = (meta: WorkspaceMeta): ReclaimOrder | undefined => {
+    if (!options.reclaimInfo) return undefined
+    try {
+      return options.reclaimInfo(meta)
+    } catch (error) {
+      onError(error)
+      return undefined
+    }
+  }
+
+  /**
+   * 按顺序回收一个可回收的会话工作区：先已归档，再按会话 updatedAt 从旧到新。
+   * 快照失败或删除失败（Windows 文件锁）时继续尝试下一个；成功时从 metas 中移除。
+   */
+  const reclaimOne = async (metas: WorkspaceMeta[]): Promise<WorkspaceMeta | undefined> => {
+    if (!options.snapshotWorkspace) return undefined
+    const candidates = metas
+      .map((meta) => ({ meta, order: candidateOf(meta) }))
+      .filter(
+        (item): item is { meta: WorkspaceMeta; order: ReclaimOrder } => item.order !== undefined,
+      )
+      .sort(
+        (a, b) =>
+          Number(b.order.archived) - Number(a.order.archived) ||
+          a.order.updatedAt - b.order.updatedAt ||
+          a.meta.runId.localeCompare(b.meta.runId),
+      )
+    for (const { meta } of candidates) {
+      if (candidateOf(meta) === undefined) continue
+      try {
+        await options.snapshotWorkspace(meta)
+      } catch (error) {
+        onError(error)
+        continue
+      }
+      // 快照期间会话可能开始运行或被置顶/加锁：删除前再确认一次。
+      if (candidateOf(meta) === undefined) continue
+      const cleaned = await cleanupNow(meta.runId)
+      if (!cleaned) continue
+      const index = metas.indexOf(meta)
+      if (index >= 0) metas.splice(index, 1)
+      try {
+        await options.onReclaimed?.(meta)
+      } catch (error) {
+        onError(error)
+      }
+      return meta
+    }
+    return undefined
+  }
+
+  const materialize = async (input: {
+    readonly projectPath: string
+    readonly gitDir: string
+    readonly baseCommit: string
+    readonly sessionId: string
+    readonly runId: string
+  }): Promise<WorkspaceMeta> => {
+    const sessionDir = path.join(root, input.sessionId)
+    await fsp.mkdir(sessionDir, { recursive: true })
+    const target = path.join(sessionDir, input.runId)
+    await removePath(target)
+    let mode: IsolatedWorkspaceMode = 'worktree'
+    try {
+      await git.run(
+        ['--git-dir', input.gitDir, 'worktree', 'add', '--detach', target, input.baseCommit],
+        { cwd: input.projectPath },
+      )
+    } catch (error) {
+      onError(error)
+      await removePath(target)
+      mode = 'export'
+      try {
+        await exportCommit(
+          input.gitDir,
+          input.baseCommit,
+          target,
+          sessionDir,
+          input.runId,
+          input.projectPath,
+        )
+      } catch (exportError) {
+        await removePath(target)
+        throw new WorkspaceError(
+          WorkspaceErrorCode.Failed,
+          'cannot create isolated workspace',
+          { runId: input.runId },
+          { cause: exportError },
+        )
+      }
+    }
+    const sharedDirs = await linkDependencies(input.projectPath, target)
+    const meta: WorkspaceMeta = {
+      path: target,
+      mode,
+      sessionId: input.sessionId,
+      runId: input.runId,
+      baseCommit: input.baseCommit,
+      createdAt: now(),
+      sharedDirs,
+      checkpoint: {
+        gitDir: path.join(sessionDir, `${input.runId}${CHECKPOINT_SUFFIX}`),
+        ref: `refs/cairn/worktrees/${input.runId}`,
+      },
+      projectGitDir: input.gitDir,
+    }
+    await fsp.writeFile(metaFile(input.sessionId, input.runId), JSON.stringify(meta))
+    live.set(input.runId, meta)
+    return meta
+  }
+
+  const restoreSession = (input: RestoreSessionWorkspaceInput): Promise<IsolatedWorkspace> =>
+    withCapacityLock(async () => {
+      const projectPath = requireAbsolute(input.projectPath, 'projectPath')
+      const projectGitDir = requireAbsolute(input.projectGitDir, 'projectGitDir')
+      const sessionId = requireId(input.sessionId, 'sessionId')
+      if (!COMMIT.test(input.snapshotCommit)) {
+        throw new WorkspaceError(WorkspaceErrorCode.Invalid, 'invalid snapshot commit', {
+          field: 'snapshotCommit',
+        })
+      }
+      if (!COMMIT.test(input.baseCommit)) {
+        throw new WorkspaceError(WorkspaceErrorCode.Invalid, 'invalid base commit', {
+          field: 'baseCommit',
+        })
+      }
+      const existing = await findMeta(sessionId)
+      if (
+        existing &&
+        existing.sessionId === sessionId &&
+        existing.runId === sessionId &&
+        (await pathExists(existing.path))
+      ) {
+        return existing
+      }
+      const sessionDir = path.join(root, sessionId)
+      const target = path.join(sessionDir, sessionId)
+      await fsp.mkdir(sessionDir, { recursive: true })
+      await removePath(target)
+      let mode: IsolatedWorkspaceMode = 'worktree'
+      try {
+        await git.run(
+          ['--git-dir', projectGitDir, 'worktree', 'add', '--detach', target, input.snapshotCommit],
+          { cwd: projectPath },
+        )
+      } catch (error) {
+        onError(error)
+        await removePath(target)
+        mode = 'export'
+        try {
+          await exportCommit(
+            projectGitDir,
+            input.snapshotCommit,
+            target,
+            sessionDir,
+            sessionId,
+            projectPath,
+          )
+        } catch (exportError) {
+          await removePath(target)
+          try {
+            await git.run(['--git-dir', projectGitDir, 'worktree', 'prune'], {
+              cwd: projectGitDir,
+            })
+          } catch {
+            // 忽略 prune 失败。
+          }
+          throw new WorkspaceError(
+            WorkspaceErrorCode.RestoreFailed,
+            'cannot restore session workspace',
+            { sessionId },
+            { cause: exportError },
+          )
+        }
+      }
+      try {
+        const sharedDirs = await linkDependencies(projectPath, target)
+        const meta: WorkspaceMeta = {
+          path: target,
+          mode,
+          sessionId,
+          runId: sessionId,
+          baseCommit: input.baseCommit,
+          createdAt: input.createdAt ?? now(),
+          sharedDirs,
+          checkpoint: {
+            gitDir: path.join(sessionDir, `${sessionId}${CHECKPOINT_SUFFIX}`),
+            ref: `refs/cairn/worktrees/${sessionId}`,
+          },
+          projectGitDir,
+        }
+        await fsp.writeFile(metaFile(sessionId, sessionId), JSON.stringify(meta))
+        live.set(sessionId, meta)
+        sizes.set(sessionId, await directorySize(target))
+        return meta
+      } catch (error) {
+        await removePath(target)
+        if (mode === 'worktree') {
+          try {
+            await git.run(['--git-dir', projectGitDir, 'worktree', 'prune'], {
+              cwd: projectGitDir,
+            })
+          } catch {
+            // 忽略 prune 失败。
+          }
+        }
+        throw new WorkspaceError(
+          WorkspaceErrorCode.RestoreFailed,
+          'cannot restore session workspace',
+          { sessionId },
+          { cause: error },
+        )
+      }
+    })
+
   return {
     async createIsolated(input) {
       const projectPath = requireAbsolute(input.projectPath, 'projectPath')
@@ -457,78 +652,84 @@ export function createWorkspaceService(options: WorkspaceServiceOptions): Worksp
           field: 'baseCommit',
         })
       }
-      if (live.has(runId) || creating.has(runId)) {
-        throw new WorkspaceError(WorkspaceErrorCode.Invalid, 'workspace already exists', {
-          runId,
-        })
-      }
-      if (live.size + creating.size >= maxConcurrent) {
-        throw new WorkspaceError(WorkspaceErrorCode.Limit, 'too many isolated workspaces', {
-          maxConcurrent,
-        })
-      }
-      const before = totalSize()
-      if (before >= maxDiskBytes) {
-        throw new WorkspaceError(WorkspaceErrorCode.Limit, 'workspace disk quota exceeded', {
-          maxDiskBytes,
-        })
-      }
-      creating.add(runId)
-      try {
-        const sessionDir = path.join(root, sessionId)
-        await fsp.mkdir(sessionDir, { recursive: true })
-        const target = path.join(sessionDir, runId)
-        await removePath(target)
-        let mode: IsolatedWorkspaceMode = 'worktree'
-        try {
-          await git.run(
-            ['--git-dir', gitDir, 'worktree', 'add', '--detach', target, input.baseCommit],
-            { cwd: projectPath },
-          )
-        } catch (error) {
-          onError(error)
-          await removePath(target)
-          mode = 'export'
-          try {
-            await exportCommit(gitDir, input.baseCommit, target, sessionDir, runId, projectPath)
-          } catch (exportError) {
-            await removePath(target)
-            throw new WorkspaceError(
-              WorkspaceErrorCode.Failed,
-              'cannot create isolated workspace',
-              { runId },
-              { cause: exportError },
-            )
+      for (;;) {
+        await withCapacityLock(async () => {
+          if (live.has(runId) || creating.has(runId) || (await findMeta(runId))) {
+            throw new WorkspaceError(WorkspaceErrorCode.Invalid, 'workspace already exists', {
+              runId,
+            })
           }
-        }
-        const sharedDirs = await linkDependencies(projectPath, target)
-        const meta: WorkspaceMeta = {
-          path: target,
-          mode,
-          sessionId,
-          runId,
-          baseCommit: input.baseCommit,
-          createdAt: now(),
-          sharedDirs,
-          checkpoint: {
-            gitDir: path.join(sessionDir, `${runId}${CHECKPOINT_SUFFIX}`),
-            ref: `refs/cairn/worktrees/${runId}`,
-          },
-          projectGitDir: gitDir,
-        }
-        await fsp.writeFile(metaFile(sessionId, runId), JSON.stringify(meta))
-        live.set(runId, meta)
-        const size = await directorySize(target)
-        sizes.set(runId, size)
-        if (before + size > maxDiskBytes) {
-          await cleanup(runId)
-          throw new WorkspaceError(WorkspaceErrorCode.Limit, 'workspace disk quota exceeded', {
-            maxDiskBytes,
+          const metas = (await allMeta()).filter(
+            (meta) => meta.runId !== runId && !creating.has(meta.runId),
+          )
+          let count = activeCount(metas)
+          while (count >= maxConcurrent) {
+            if (!(await reclaimOne(metas))) {
+              throw new WorkspaceError(WorkspaceErrorCode.Limit, 'too many isolated workspaces', {
+                maxConcurrent,
+                reason: 'limit',
+              })
+            }
+            count = activeCount(metas)
+          }
+          let disk = await ensureSizes(metas)
+          while (disk >= maxDiskBytes) {
+            if (!(await reclaimOne(metas))) {
+              throw new WorkspaceError(WorkspaceErrorCode.Limit, 'workspace disk quota exceeded', {
+                maxDiskBytes,
+                reason: 'disk_quota',
+              })
+            }
+            disk = await ensureSizes(metas)
+          }
+          creating.add(runId)
+        })
+        try {
+          const meta = await materialize({
+            projectPath,
+            gitDir,
+            baseCommit: input.baseCommit,
+            sessionId,
+            runId,
           })
+          const size = await directorySize(meta.path)
+          let retry = false
+          await withCapacityLock(async () => {
+            if (totalSize() + size > maxDiskBytes) {
+              if (!(await cleanupNow(runId))) {
+                throw new WorkspaceError(
+                  WorkspaceErrorCode.Limit,
+                  'workspace disk quota exceeded',
+                  { maxDiskBytes, reason: 'disk_quota' },
+                )
+              }
+              const metas = (await allMeta()).filter(
+                (item) => item.runId !== runId && !creating.has(item.runId),
+              )
+              let disk = await ensureSizes(metas)
+              while (disk + size > maxDiskBytes) {
+                if (!(await reclaimOne(metas))) {
+                  throw new WorkspaceError(
+                    WorkspaceErrorCode.Limit,
+                    'workspace disk quota exceeded',
+                    { maxDiskBytes, reason: 'disk_quota' },
+                  )
+                }
+                disk = await ensureSizes(metas)
+              }
+              retry = true
+            } else {
+              sizes.set(runId, size)
+            }
+          })
+          if (retry) {
+            creating.delete(runId)
+            continue
+          }
+          return meta
+        } finally {
+          creating.delete(runId)
         }
-        return meta
-      } finally {
-        creating.delete(runId)
       }
     },
 
@@ -543,6 +744,8 @@ export function createWorkspaceService(options: WorkspaceServiceOptions): Worksp
       return allMeta()
     },
 
+    restoreSession,
+
     async sweep() {
       let cleaned = 0
       const kept = new Set<string>()
@@ -552,7 +755,7 @@ export function createWorkspaceService(options: WorkspaceServiceOptions): Worksp
           kept.add(path.resolve(meta.checkpoint.gitDir))
           continue
         }
-        if (await cleanup(meta.runId)) cleaned += 1
+        if (await cleanupNow(meta.runId)) cleaned += 1
       }
       let sessions: Dirent[]
       try {

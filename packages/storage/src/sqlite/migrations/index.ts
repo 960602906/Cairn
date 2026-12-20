@@ -43,6 +43,7 @@ import { sessionMessages } from './0041-session-messages.js'
 import { sessionAutoHandleInbox } from './0042-session-auto-handle-inbox.js'
 import { sessionMessageSystemSender } from './0043-session-message-system-sender.js'
 import { projectTrust } from './0044-project-trust.js'
+import { sessionWorkspaceReclaimed } from './0045-session-workspace-reclaimed.js'
 
 /** 应用的全部迁移，按编号排列。新增迁移时追加到末尾。 */
 export const MIGRATIONS: readonly Migration[] = [
@@ -90,4 +91,5 @@ export const MIGRATIONS: readonly Migration[] = [
   sessionAutoHandleInbox,
   sessionMessageSystemSender,
   projectTrust,
+  sessionWorkspaceReclaimed,
 ]
