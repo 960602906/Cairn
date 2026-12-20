@@ -8,6 +8,8 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import {
   detectLanguageServerForQuery,
+  diffErrorDiagnostics,
+  diffRelatedDiagnostics,
   formatLocationsWithSnippets,
   isWorkspaceRelativePath,
   languageForFile,
@@ -23,12 +25,14 @@ import {
   retryUntilNonEmpty,
   waitForDiagnosticPublish,
   type LanguageGroupHint,
+  type LspDiagnostic,
   type LspLocation,
 } from '@cairn/lsp'
 
 import {
   formatDiagnostics,
   formatEmptyLocations,
+  formatNotifyDiagnostics,
   formatRelative,
   formatSymbols,
 } from './lsp-format.js'
@@ -60,9 +64,21 @@ export interface LspNotifyParams {
   readonly content: string
 }
 
+export interface LspNotifyRelatedDiagnostic {
+  readonly filePath: string
+  readonly line: number
+  readonly character: number
+  readonly message: string
+  readonly source?: string | undefined
+}
+
 export interface LspNotifyResult {
   readonly diagnosticsText?: string
   readonly diagnosticsPending?: boolean
+  readonly introduced?: number
+  readonly resolvedCount?: number
+  readonly preExistingCount?: number
+  readonly related?: LspNotifyRelatedDiagnostic[]
 }
 
 export interface LspService {
@@ -113,8 +129,13 @@ export function createLspService(options?: {
   readonly queryTimeoutMs?: number
   readonly diagnosticWaitMs?: number
   readonly diagnosticSettleMs?: number
+  readonly notifyWaitMs?: number
   readonly diagnosticQuerySettleMs?: number
   readonly indexWaitMs?: number
+  /** 设置开关（M13-06）：编辑时若没有活跃实例，是否按需冷启动已检测到的语言服务端。默认关闭。 */
+  readonly autoStartOnEdit?: () => boolean
+  /** 写后按需冷启动的并发上限（所有工作区合计）。 */
+  readonly maxConcurrentStarts?: number
   readonly detect?: typeof detectLanguageServerForQuery
   readonly now?: () => number
 }): LspService {
@@ -124,8 +145,10 @@ export function createLspService(options?: {
   const queryTimeoutMs = options?.queryTimeoutMs ?? 5_000
   const diagnosticWaitMs = options?.diagnosticWaitMs ?? 250
   const diagnosticSettleMs = options?.diagnosticSettleMs ?? 1_200
+  const notifyWaitMs = options?.notifyWaitMs ?? Math.min(diagnosticSettleMs, 600)
   const diagnosticQuerySettleMs = options?.diagnosticQuerySettleMs ?? 6_000
   const indexWaitMs = options?.indexWaitMs ?? 4_000
+  const maxConcurrentStarts = options?.maxConcurrentStarts ?? 2
   const detect = options?.detect ?? detectLanguageServerForQuery
 
   const instances = new Map<string, LspEntry>()
@@ -506,31 +529,84 @@ export function createLspService(options?: {
       const lang = languageForFile(resolvedFile)
       if (!lang) return {}
       const key = `${root}\0${lang.languageGroup}`
-      const entry = instances.get(key)
-      if (!entry || entry.client.isClosed) return {}
+      let entry = instances.get(key)
+      if (!entry || entry.client.isClosed) {
+        instances.delete(key)
+        if (options?.autoStartOnEdit?.() !== true) return {}
+        if (starting.size >= maxConcurrentStarts) return {}
+        const relativeFile = path.relative(root, resolvedFile).split(path.sep).join('/')
+        const started = await getOrStart(
+          root,
+          relativeFile,
+          lang.languageGroup as LanguageGroupHint,
+        )
+        if (!started.entry) return {}
+        entry = started.entry
+      }
 
       entry.lastUsedAt = now()
+      const beforeFiles = new Set(entry.client.openDocumentPaths())
+      beforeFiles.add(resolvedFile)
+      const beforeByFile = new Map<string, readonly LspDiagnostic[]>()
+      for (const file of beforeFiles) beforeByFile.set(file, entry.client.getDiagnostics(file))
       const versionBefore = entry.client.getDiagnosticVersion(resolvedFile)
       entry.client.syncDocument(resolvedFile, lang.languageId, params.content)
       entry.client.notifySave(resolvedFile)
 
       await waitForDiagnosticPublish(entry.client, resolvedFile, {
-        timeoutMs: diagnosticSettleMs,
+        timeoutMs: notifyWaitMs,
         intervalMs: Math.max(40, Math.floor(diagnosticWaitMs / 4)),
         afterVersion: versionBefore,
       })
 
-      const errors = entry.client.getDiagnostics(resolvedFile).filter((d) => d.severity === 'error')
-      if (errors.length > 0) {
-        return {
-          diagnosticsText: formatDiagnostics(root, resolvedFile, errors, 10),
-        }
-      }
-
       if (entry.client.getDiagnosticVersion(resolvedFile) <= versionBefore) {
         return { diagnosticsPending: true }
       }
-      return {}
+
+      const afterFiles = new Set([
+        ...beforeFiles,
+        ...entry.client.openDocumentPaths(),
+        resolvedFile,
+      ])
+      const afterByFile = new Map<string, readonly LspDiagnostic[]>()
+      for (const file of afterFiles) afterByFile.set(file, entry.client.getDiagnostics(file))
+
+      const diff = diffErrorDiagnostics(
+        beforeByFile.get(resolvedFile) ?? [],
+        afterByFile.get(resolvedFile) ?? [],
+      )
+      const related = diffRelatedDiagnostics(beforeByFile, afterByFile, resolvedFile, 5)
+      const diagnosticsText = formatNotifyDiagnostics(root, resolvedFile, {
+        introduced: diff.introduced,
+        resolvedCount: diff.resolvedCount,
+        preExistingCount: diff.preExistingCount,
+        related,
+      })
+      if (
+        diff.introduced.length === 0 &&
+        diff.resolvedCount === 0 &&
+        diff.preExistingCount === 0 &&
+        related.length === 0
+      ) {
+        return {}
+      }
+      return {
+        ...(diagnosticsText === undefined ? {} : { diagnosticsText }),
+        introduced: diff.introduced.length,
+        resolvedCount: diff.resolvedCount,
+        preExistingCount: diff.preExistingCount,
+        ...(related.length === 0
+          ? {}
+          : {
+              related: related.map((diagnostic) => ({
+                filePath: diagnostic.filePath,
+                line: diagnostic.line,
+                character: diagnostic.character,
+                message: diagnostic.message,
+                ...(diagnostic.source === undefined ? {} : { source: diagnostic.source }),
+              })),
+            }),
+      }
     },
 
     activeCount() {

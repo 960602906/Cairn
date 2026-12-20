@@ -194,6 +194,25 @@ describe('write tools post-write LSP notifications', () => {
 })
 
 describe('edit_file post-edit LSP diagnostics', () => {
+  it('keeps the incremental [LSP new errors] prefix without double wrapping', async () => {
+    const dir = tempDir()
+    const file = path.join(dir, 'index.ts')
+    writeFileSync(file, 'const x: number = 1\n')
+
+    const edit = createEditFileTool()
+    const output = await edit.execute(
+      { path: 'index.ts', oldText: '1', newText: '"oops"' },
+      {
+        ...toolContext(dir),
+        notifyFileChanged: async () =>
+          '[LSP new errors] 1 new error(s) after editing index.ts:\nERROR index.ts:1:19 Type mismatch.',
+      },
+    )
+    const text = (output.content[0] as { type: 'text'; text: string }).text
+    expect(text).toContain('[LSP new errors]')
+    expect(text).not.toContain('[LSP errors]')
+  })
+
   it('appends LSP error diagnostics when notifyFileChanged returns them', async () => {
     const dir = tempDir()
     const file = path.join(dir, 'index.ts')

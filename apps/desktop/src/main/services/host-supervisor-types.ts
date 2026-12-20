@@ -449,12 +449,25 @@ export interface HostSupervisorOptions {
     readonly text: string
     readonly isError?: boolean | undefined
   }>
-  /** 写文件后通知活跃的 LSP 同步变更。 */
+  /** 写文件后通知活跃的 LSP 同步变更并返回增量 error 诊断摘要（M13-06）。 */
   readonly lspNotifyFileChanged?: (params: {
     readonly workspacePath: string
     readonly filePath: string
     readonly content: string
-  }) => Promise<{ readonly diagnosticsText?: string }>
+  }) => Promise<{
+    readonly diagnosticsText?: string
+    readonly diagnosticsPending?: boolean
+    readonly introduced?: number
+    readonly resolvedCount?: number
+    readonly preExistingCount?: number
+    readonly related?: {
+      readonly filePath: string
+      readonly line: number
+      readonly character: number
+      readonly message: string
+      readonly source?: string | undefined
+    }[]
+  }>
   /**
    * 交互式聊天里管理定时任务（ADR-0053）。省略时相关 `host.schedule.*` 报 `run.unsupported`。
    */

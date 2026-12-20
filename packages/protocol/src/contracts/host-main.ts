@@ -590,6 +590,20 @@ export const MainForHost = defineSide({
       result: z.object({
         diagnosticsText: z.string().optional(),
         diagnosticsPending: z.boolean().optional(),
+        introduced: z.number().int().nonnegative().optional(),
+        resolvedCount: z.number().int().nonnegative().optional(),
+        preExistingCount: z.number().int().nonnegative().optional(),
+        related: z
+          .array(
+            z.object({
+              filePath: z.string().min(1),
+              line: z.number().int().positive(),
+              character: z.number().int().positive(),
+              message: z.string(),
+              source: z.string().optional(),
+            }),
+          )
+          .optional(),
       }),
     },
     /**

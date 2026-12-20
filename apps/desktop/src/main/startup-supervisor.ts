@@ -79,7 +79,10 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
     }),
   )
 
-  const lsp = createLspService({ safeMode: () => Boolean(safeMode) })
+  const lsp = createLspService({
+    safeMode: () => Boolean(safeMode),
+    autoStartOnEdit: () => settings.get().lspAutoStartOnEdit === true,
+  })
   const workspaceTrust = createWorkspaceTrustService({ storage, safeMode: () => Boolean(safeMode) })
   const hooks = createHookService({
     globalFile: join(paths.root, 'hooks.json'),

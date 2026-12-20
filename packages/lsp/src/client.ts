@@ -302,6 +302,11 @@ export class LspClient {
     return this.diagnosticsByFile.get(path.resolve(filePath)) ?? []
   }
 
+  /** 已通过 `syncDocument` 打开的文档绝对路径。 */
+  openDocumentPaths(): readonly string[] {
+    return [...this.docVersions.keys()].map((uri) => path.resolve(uriToPath(uri)))
+  }
+
   private async locationRequest(
     method: 'textDocument/definition' | 'textDocument/typeDefinition' | 'textDocument/declaration',
     filePath: string,

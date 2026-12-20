@@ -132,6 +132,11 @@ export const Settings = z.object({
    * 关闭后不再生成也不再显示。
    */
   promptSuggestions: z.boolean().optional(),
+  /**
+   * 编辑文件时是否按需冷启动已安装的语言服务端（M13-06）；默认关闭（省略），只同步活跃实例。
+   * 受安全模式与并发冷启动上限保护。
+   */
+  lspAutoStartOnEdit: z.boolean().optional(),
 })
 export type Settings = z.infer<typeof Settings>
 
@@ -181,6 +186,8 @@ export const SettingsPatch = z.object({
   hardwareAcceleration: z.boolean().optional(),
   /** false 关闭提示建议（写入 false）；true 恢复默认（保存时省略）。 */
   promptSuggestions: z.boolean().optional(),
+  /** true 开启编辑时按需冷启动语言服务端（写入 true）；false 恢复默认（保存时省略）。 */
+  lspAutoStartOnEdit: z.boolean().optional(),
 })
 export type SettingsPatch = z.infer<typeof SettingsPatch>
 
