@@ -415,6 +415,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       sessionId,
       content: raw,
       mode = 'normal',
+      send: requestedSend,
       mentions,
       skills,
       agents,
@@ -535,8 +536,8 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     // 模型看到的是输入加上展开的引用；界面只显示输入本身。
     const content = userTurnContent({ content: typed, context })
 
-    if (activeTurn && slot?.handle && mode === 'plan') {
-      // 计划轮不能 steer 进正在跑 / 等待审批的一轮：先中止再开只读计划轮。
+    if (activeTurn && slot?.handle && (mode === 'plan' || requestedSend === 'interrupt')) {
+      // 计划轮不能 steer 进正在跑 / 等待审批的一轮；显式 interrupt 先中止当前轮再开新一轮。
       send(sessionId, slot, slot.handle, { messageId, content, mode }, 'interrupt')
     } else if (activeTurn && slot?.handle) {
       // 引导：注入当前轮，在下一次模型调用前生效。不置 awaitingTurn（不会产生新的 turn.started）。

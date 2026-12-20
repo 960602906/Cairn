@@ -455,7 +455,7 @@ describe('Composer prompt suggestions', () => {
       await Promise.resolve()
     })
     expect(suggestCalls(request)).toHaveLength(0)
-    expect(input().placeholder).toBe(NORMAL_PLACEHOLDER)
+    expect(input().placeholder).toMatch(/中断并发送/)
   })
 
   it('does not request when a draft already exists', async () => {

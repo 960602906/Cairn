@@ -387,14 +387,17 @@ export function createSessionsSlice(
       const skills = references?.skills ?? []
       const agents = references?.agents ?? []
       const sessions = references?.sessions ?? []
+      const send = references?.send
       // 运行中再发送会作为引导注入当前轮，不产生新的 turn.started；
       // 此时不置等待标记，否则界面会一直停在“运行中”。空闲发送仍需先标记：
       // turn.started 可能早于请求响应到达。
-      // 计划轮例外：主进程会 interrupt 当前轮再开新的计划轮，需要等待标记。
+      // 计划轮与显式中断例外：主进程会 interrupt 当前轮再开新一轮，需要等待标记。
       const view = get().views[sessionId]
       const status = view === undefined ? 'idle' : sessionStatus(view)
       const steering =
-        mode !== 'plan' && (status === 'running' || status === SessionStatuses.WAITING_APPROVAL)
+        send !== 'interrupt' &&
+        mode !== 'plan' &&
+        (status === 'running' || status === SessionStatuses.WAITING_APPROVAL)
       if (!steering) setAwaiting(sessionId, true)
       const sent = await run(() =>
         api.request('session.prompt', {
@@ -409,6 +412,7 @@ export function createSessionsSlice(
           ...(agents.length > 0 ? { agents: agents.slice(0, MAX_PROMPT_AGENTS) } : {}),
           ...(sessions.length > 0 ? { sessions: sessions.slice(0, MAX_PROMPT_SESSIONS) } : {}),
           ...(mode === 'plan' ? { mode: 'plan' as const } : {}),
+          ...(send === 'interrupt' ? { send: 'interrupt' as const } : {}),
         }),
       )
       if (sent === undefined && !steering) setAwaiting(sessionId, false)

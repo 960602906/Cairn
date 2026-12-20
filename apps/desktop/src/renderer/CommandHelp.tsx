@@ -11,6 +11,7 @@ import {
   agentPickerShortcut,
   findShortcut,
   focusComposerShortcut,
+  interruptSendShortcut,
   newChatShortcut,
   planShortcut,
   searchShortcut,
@@ -55,6 +56,7 @@ export function CommandHelpDialog({
     { label: t('composer.help.shortcut.sessionCycle'), keys: sessionCycleShortcut() },
     { label: t('composer.help.shortcut.zoom'), keys: zoomShortcut() },
     { label: t('composer.help.shortcut.send'), keys: 'Enter' },
+    { label: t('composer.help.shortcut.interruptSend'), keys: interruptSendShortcut() },
     { label: t('composer.help.shortcut.newline'), keys: 'Shift Enter' },
     { label: t('composer.help.shortcut.stop'), keys: 'Esc' },
   ]

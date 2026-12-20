@@ -102,6 +102,10 @@ export function isPlanModeKey(event: ShortcutEvent, platform?: string): boolean 
   return hasPrimaryMod(event, platform, true) && event.key.toLowerCase() === 'p'
 }
 
+/** “中断并发送”的快捷键提示（运行中 ⌘Enter / Ctrl+Enter）。 */
+export const interruptSendShortcut = (platform?: string): string =>
+  isMacPlatform(platform) ? '⌘Enter' : 'Ctrl+Enter'
+
 /** “聚焦输入框”的快捷键提示。 */
 export const focusComposerShortcut = (platform?: string): string =>
   isMacPlatform(platform) ? '⌘L' : 'Ctrl L'

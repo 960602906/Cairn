@@ -10,7 +10,7 @@ import type { MainApi } from './api.js'
 import { ChatPanel } from './ChatPanel.js'
 import { FILE_DRAG_TYPE } from './file-drag.js'
 import { createSessionStore } from './session-store.js'
-import { COMPOSER_INSERT_EVENT } from './layout/shortcuts.js'
+import { COMPOSER_INSERT_EVENT, isMacPlatform } from './layout/shortcuts.js'
 import { SessionStoreProvider } from './store-context.js'
 import { clearScrollPositionMemory } from './stick-to-bottom.js'
 import { TooltipProvider } from './ui/index.js'
@@ -2341,8 +2341,8 @@ describe('ChatPanel', () => {
     const { open } = setup({ history: RUNNING, locale: 'en-US' })
     await open()
     expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy()
-    expect(screen.getByLabelText('Message').getAttribute('placeholder')).toBe(
-      'Type a message. Enter to send, Shift+Enter for a new line',
+    expect(screen.getByLabelText('Message').getAttribute('placeholder')).toMatch(
+      isMacPlatform() ? /⌘Enter to stop and send/ : /Ctrl\+Enter to stop and send/,
     )
   })
 })

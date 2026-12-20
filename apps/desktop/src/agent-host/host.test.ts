@@ -2235,6 +2235,33 @@ describe('agent host', () => {
     expect(events.filter((e) => e.type === 'message.user')).toEqual([])
   })
 
+  it('interrupts the running turn and starts a new one on send interrupt', async () => {
+    const { main, events, waitFor } = setup({
+      turns: [
+        { steps: [{ kind: 'reply', text: 'first long reply' }] },
+        { steps: [{ kind: 'reply', text: 'second' }] },
+      ],
+      delayMs: 20,
+    })
+    await main.request('host.init', init)
+    await main.request('host.prompt', { messageId: 'm1', content: text('first') })
+    await waitFor('message.assistant.delta')
+
+    await main.request('host.prompt', {
+      messageId: 'm2',
+      content: text('换个方向'),
+      send: 'interrupt',
+    })
+    await vi.waitFor(() => {
+      expect(events.filter((e) => e.type === 'turn.aborted')).toHaveLength(1)
+      expect(events.filter((e) => e.type === 'turn.completed')).toHaveLength(1)
+    })
+    expect(events.filter((e) => e.type === 'turn.started')).toHaveLength(2)
+    expect(
+      events.filter((e) => e.type === 'message.assistant.completed').at(-1)?.payload,
+    ).toMatchObject({ content: text('second') })
+  })
+
   it('keeps a plan turn read-only when a steer carries a plan snapshot', async () => {
     const { main, events, waitFor } = setup({
       turns: [{ steps: [{ kind: 'reply', text: 'plan' }] }],
