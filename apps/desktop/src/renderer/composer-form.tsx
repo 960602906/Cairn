@@ -35,6 +35,7 @@ import {
 import { ModelPicker } from './ModelPicker.js'
 import { Button, cn } from './ui/index.js'
 import type { CommandNotice } from './composer-model.js'
+import { useComposerPlaceholder } from './composer-placeholder.js'
 
 export interface ComposerFormProps {
   readonly mention: ReturnType<typeof useMentionMenu>
@@ -164,6 +165,9 @@ export function ComposerForm(props: ComposerFormProps) {
     canSend,
   } = props
   const suggestionDescriptionId = useId()
+  const placeholder = useComposerPlaceholder(
+    planMode ? 'plan' : goalMode ? 'goal' : active ? 'running' : 'normal',
+  )
   const showSuggestion =
     suggestion !== null &&
     text === '' &&
@@ -274,13 +278,7 @@ export function ComposerForm(props: ComposerFormProps) {
                 ? commandOptionId(filteredCommands[activeCommandIndex]!)
                 : undefined
           }
-          placeholder={
-            planMode
-              ? t('composer.plan.placeholder')
-              : goalMode
-                ? t('composer.goal.placeholder')
-                : t('input.placeholder')
-          }
+          placeholder={placeholder}
           value={text}
           onChange={(e) => {
             const next = e.target.value

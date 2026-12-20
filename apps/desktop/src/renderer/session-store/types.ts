@@ -233,6 +233,8 @@ export interface SessionActions extends SessionMessagesActions {
       readonly commands?: readonly PromptCommand[]
       /** 待发送的附件（ADR-0052）；只有附件、没有文字也可以发送。 */
       readonly attachments?: readonly DraftAttachment[]
+      /** 运行中发送方式：`interrupt` 先中止当前轮再发送；省略时运行中引导注入当前轮。 */
+      readonly send?: 'steer' | 'interrupt' | undefined
     },
   ): Promise<boolean>
   /**

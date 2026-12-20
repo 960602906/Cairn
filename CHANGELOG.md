@@ -34,6 +34,9 @@
 - 独立工作区自动回收与更高上限（#578）：会话独立工作区默认并发上限从 8 提升到 15；达到上限或磁盘配额时，按已归档优先、会话更新时间从旧到新回收空闲且未置顶、未锁定、未运行的 worktree，回收前在项目影子仓库保存快照，再次打开会话、继续会话、启动终端或恢复检查点时按原路径恢复；无可回收工作区时返回明确的 `workspace.limit` / `workspace.disk_quota` 错误，彻底删除会话时清理快照引用。
   Automatic worktree reclamation and a higher limit (#578): the default concurrent isolated-worktree limit rises from 8 to 15; when the limit or disk quota is reached, idle worktrees that are not pinned, locked, or running are reclaimed (archived first, then oldest session update time), saving a snapshot in the project's shadow repository first and restoring it at the original path when the session is reopened or continued, or a terminal or checkpoint is resumed; when nothing can be reclaimed a clear `workspace.limit` / `workspace.disk_quota` error is returned, and permanently deleting a session cleans up its snapshot references.
 
+- 运行中 `⌘Enter` / `Ctrl+Enter` 中断并发送：输入框在会话运行中按 `⌘Enter` / `Ctrl+Enter` 会先中止当前轮，再把这条输入作为新一轮发送（计划模式运行中仍会先中止再开只读计划轮）；普通 `Enter` 仍是引导注入当前轮，`Esc` 仍是只停止不发送。空输入框的提示按平台显示 `⌘Enter` / `Ctrl+Enter`，`/help` 帮助里也补充了这条快捷键。
+  Cmd+Enter / Ctrl+Enter to stop and send: while a session is running, pressing Cmd+Enter / Ctrl+Enter in the composer aborts the current turn and sends the input as a new turn (a plan-mode prompt still interrupts and starts a read-only plan turn); plain Enter still steers into the current turn, and Esc still stops without sending. The empty composer placeholder and /help dialog show the platform-appropriate shortcut.
+
 ### Changed
 
 - 移除右侧工作台「会话消息」面板、首页入口、标签栏未读角标及面板内的收件箱 / 写消息 / 回复 / 标为已读操作；跨会话信箱、`@会话`、`send_message` / `read_message` 与未读消息自动注入保留。「空闲时自动处理收到的请求」改在左侧会话操作菜单开关（默认关闭）；改动集审查的冲突文件上补充说明：已通知本会话助手读取最新内容并在其工作区重新编辑，改好后由用户在这里继续合并，现有冲突操作与后台冲突报告投递不变。

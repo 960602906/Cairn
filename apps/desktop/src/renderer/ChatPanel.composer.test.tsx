@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from '@cairn/i18n'
 import { App } from './App.js'
+import { isMacPlatform } from './layout/shortcuts.js'
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
@@ -312,6 +313,34 @@ describe('Composer (M2-04)', () => {
     await open()
     fireEvent.keyDown(window, { key: 'Escape' })
     await waitFor(() => expect(request).toHaveBeenCalledWith('session.abort', { sessionId: 's1' }))
+  })
+
+  it('interrupts and sends on Cmd/Ctrl+Enter while running', async () => {
+    const { request, open } = setup({ history: RUNNING })
+    await open()
+    await userEvent.type(input(), '换个方向')
+    fireEvent.keyDown(input(), { key: 'Enter', metaKey: true })
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith('session.prompt', {
+        sessionId: 's1',
+        content: [{ type: 'text', text: '换个方向' }],
+        send: 'interrupt',
+      }),
+    )
+  })
+
+  it('keeps plain Enter as steer while running', async () => {
+    const { request, open } = setup({ history: RUNNING })
+    await open()
+    expect(input().placeholder).toMatch(isMacPlatform() ? /⌘Enter/ : /Ctrl\+Enter/)
+    await userEvent.type(input(), '补充')
+    fireEvent.keyDown(input(), { key: 'Enter' })
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith('session.prompt', {
+        sessionId: 's1',
+        content: [{ type: 'text', text: '补充' }],
+      }),
+    )
   })
 
   it('does not stop on Esc when idle', async () => {

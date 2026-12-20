@@ -363,6 +363,7 @@ export function Composer({
   const sendGoalPrompt = (
     draft: string,
     pendingAttachments: readonly PendingAttachment[],
+    sendMode?: 'steer' | 'interrupt',
   ): Promise<boolean> =>
     runSendGoalPrompt({
       view,
@@ -373,9 +374,10 @@ export function Composer({
       referencesOf,
       sendPrompt,
       setGoal,
+      send: sendMode,
     })
 
-  const send = async () => {
+  const send = async (sendMode?: 'steer' | 'interrupt') => {
     if (!canSend) return
     dismissSuggestion()
     const draft = text
@@ -397,10 +399,11 @@ export function Composer({
     setSending(true)
     onPromptSent?.()
     const sent = sendingGoal
-      ? await sendGoalPrompt(promptWithContext, pendingAttachments)
+      ? await sendGoalPrompt(promptWithContext, pendingAttachments, sendMode)
       : await sendPrompt(promptWithContext, planMode ? 'plan' : 'normal', {
           ...referencesOf(draft),
           attachments: pendingAttachments,
+          send: sendMode,
         })
     setSending(false)
     if (sent) {

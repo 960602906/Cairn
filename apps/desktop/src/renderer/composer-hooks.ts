@@ -18,7 +18,7 @@ export interface ComposerKeyDownOptions {
   readonly setText: (text: string) => void
   readonly setDismissedDraft: (text: string | null) => void
   readonly runCommand: (command: AvailableComposerCommand) => void | Promise<void>
-  readonly send: () => void | Promise<void>
+  readonly send: (sendMode?: 'steer' | 'interrupt') => void | Promise<void>
   /** 当前显示在空输入框里的提示建议；没有时为 null。 */
   readonly suggestion: string | null
   readonly acceptSuggestion: () => void
@@ -152,7 +152,7 @@ export function composerKeyDown({
     }
     if (event.key !== 'Enter' || event.shiftKey) return
     event.preventDefault()
-    void send()
+    void send(event.metaKey || event.ctrlKey ? 'interrupt' : undefined)
   }
 }
 

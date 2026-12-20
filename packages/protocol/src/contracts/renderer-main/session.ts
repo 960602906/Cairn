@@ -116,6 +116,11 @@ export const sessionRequests = {
       sessions: z.array(PromptSession).max(MAX_PROMPT_SESSIONS).optional(),
       /** 自定义 `/` 命令（M13-02）：主进程按项目 / 全局模板展开进 context，原始输入留在 content。 */
       commands: z.array(PromptCommand).max(MAX_PROMPT_COMMANDS).optional(),
+      /**
+       * 运行中发送方式：`interrupt` 先中止当前轮，再把这条输入作为新一轮发送；
+       * 省略时运行中引导注入当前轮（steer），空闲时开始新一轮。
+       */
+      send: z.enum(['steer', 'interrupt']).optional(),
     }),
     result: z.object({ messageId: Id }),
   },

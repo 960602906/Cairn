@@ -1579,6 +1579,40 @@ describe('commands', () => {
     expect(store.getState().sessions[0]?.status).toBe('running')
   })
 
+  it('marks awaitingTurn and sends interrupt when interrupting a running turn', async () => {
+    const { api, calls } = fakeApi({
+      'session.list': () => ({ sessions: [summary('s1')] }),
+      'session.subscribe': () => ({
+        events: [
+          created('s1'),
+          ...thinking('s1', 2),
+          ev('s1', 4, 'turn.started', {}, { turnId: 't1' }),
+        ],
+        lastSeq: 4,
+      }),
+      'session.prompt': () => ({ messageId: 'm10' }),
+    })
+    const store = createSessionStore(api)
+    await store.getState().refreshSessions()
+    await store.getState().selectSession('s1')
+
+    expect(await store.getState().sendPrompt('换个方向', 'normal', { send: 'interrupt' })).toBe(
+      true,
+    )
+    // 中断会开新一轮（turn.started），需要等待标记。
+    expect(store.getState().awaitingTurn).toEqual({ s1: true })
+    expect(
+      calls.some(
+        ([method, params]) =>
+          method === 'session.prompt' &&
+          typeof params === 'object' &&
+          params !== null &&
+          'send' in params &&
+          params.send === 'interrupt',
+      ),
+    ).toBe(true)
+  })
+
   it('marks awaitingTurn for a plan prompt even while the turn is running', async () => {
     const { api, calls } = fakeApi({
       'session.list': () => ({ sessions: [summary('s1')] }),

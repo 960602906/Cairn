@@ -21,6 +21,7 @@ export interface SendGoalPromptOptions {
   readonly referencesOf: (draft: string) => SendOptions
   readonly sendPrompt: SessionActions['sendPrompt']
   readonly setGoal: SessionActions['setGoal']
+  readonly send?: 'steer' | 'interrupt' | undefined
 }
 
 /** 目标模式发送：已有目标时按普通消息继续；否则解析条件并启动目标。 */
@@ -33,12 +34,14 @@ export async function sendGoalPrompt({
   referencesOf,
   sendPrompt,
   setGoal,
+  send,
 }: SendGoalPromptOptions): Promise<boolean> {
   const current = view === undefined ? undefined : openGoal(view)
   if (current !== undefined) {
     return await sendPrompt(draft, 'normal', {
       ...referencesOf(draft),
       attachments: pendingAttachments,
+      send,
     })
   }
   const intent = resolveGoalModeIntent(draft)
@@ -46,6 +49,7 @@ export async function sendGoalPrompt({
     const sent = await sendPrompt(draft, 'normal', {
       ...referencesOf(draft),
       attachments: pendingAttachments,
+      send,
     })
     if (sent) showNotice('composer.goal.skipped', 'muted', 'goal')
     return sent

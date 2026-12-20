@@ -141,4 +141,17 @@ describe('composerKeyDown prompt suggestions', () => {
     expect(opts.acceptSuggestion).not.toHaveBeenCalled()
     expect(event.preventDefault).not.toHaveBeenCalled()
   })
+
+  it('sends with interrupt on Cmd+Enter or Ctrl+Enter and keeps plain Enter as steer', () => {
+    for (const modifiers of [{ metaKey: true }, { ctrlKey: true }]) {
+      const opts = options()
+      const event = key('Enter', modifiers)
+      composerKeyDown(opts)(event)
+      expect(event.preventDefault).toHaveBeenCalled()
+      expect(opts.send).toHaveBeenCalledWith('interrupt')
+    }
+    const plain = options()
+    composerKeyDown(plain)(key('Enter'))
+    expect(plain.send).toHaveBeenCalledWith(undefined)
+  })
 })

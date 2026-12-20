@@ -633,6 +633,54 @@ describe('prompt', () => {
     ])
   })
 
+  it('interrupts a running turn and starts a new turn when send is interrupt', async () => {
+    const { supervisor, hosts } = fakeSupervisor()
+    const { manager } = setup(supervisor)
+    const { sessionId } = manager.create({ projectPath: '/work' })
+    manager.prompt({ sessionId, content: text('先做') })
+    await flush()
+    const host = hosts[0]!
+    startTurn(sessionId, host.runId, 't1')
+    const { messageId } = manager.prompt({
+      sessionId,
+      content: text('换个方向'),
+      send: 'interrupt',
+    })
+    expect(host.inputs.at(-1)).toMatchObject({
+      messageId,
+      content: text('换个方向'),
+      send: 'interrupt',
+    })
+    // 新输入沿用同一个运行，落库为用户消息
+    expect(published.filter((e) => e.type === 'message.user').at(-1)).toMatchObject({
+      runId: host.runId,
+      payload: { messageId, content: text('换个方向') },
+    })
+  })
+
+  it('interrupts a turn waiting for approval when send is interrupt', async () => {
+    const { supervisor, hosts } = fakeSupervisor()
+    const { manager } = setup(supervisor)
+    const { sessionId } = manager.create({ projectPath: '/work' })
+    manager.prompt({ sessionId, content: text('先做') })
+    await flush()
+    const host = hosts[0]!
+    startTurn(sessionId, host.runId, 't1')
+    hostEmits(
+      sessionId,
+      host.runId,
+      ['run.state.changed', { from: 'thinking', to: 'tooling' }, { turnId: 't1' }],
+      ['run.state.changed', { from: 'tooling', to: 'awaiting_approval' }, { turnId: 't1' }],
+    )
+    expect(manager.list({}).sessions[0]?.status).toBe('waiting_approval')
+    const { messageId } = manager.prompt({
+      sessionId,
+      content: text('换个方向'),
+      send: 'interrupt',
+    })
+    expect(host.inputs.at(-1)).toMatchObject({ messageId, send: 'interrupt' })
+  })
+
   it('isBusy covers queued and starting sessions; isLocked rejects prompts (M1-08b)', async () => {
     const { supervisor } = fakeSupervisor()
     let locked = true
