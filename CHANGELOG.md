@@ -3,6 +3,53 @@
 本文件记录 Cairn 的用户可见变化，格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.2.7] - 2026-12-20
+
+### Added
+
+- 网页抓取与搜索工具（M13-01）：新增 `web_fetch` 与 `web_search` 工具（`network` 类别，默认需审批，审批摘要显示 URL / 查询词）。主进程使用 Electron `net.fetch` 抓取，逐跳校验 SSRF / 私网地址 / DNS，限制 2MB 与 15 秒，将 HTML 转为 Markdown 并以不可信数据边界注入、脱敏与截断；搜索支持 Brave 与 Tavily，API Key 存入本地密钥库并在「设置 → 通用」配置，未配置时给出明确提示。
+  Web fetch and search tools (M13-01): new `web_fetch` and `web_search` tools (category `network`, ask by default, with the URL / query shown in the approval summary). The main process fetches with Electron `net.fetch`, validating SSRF / private addresses / DNS on every redirect hop, capping at 2 MB and 15 seconds, converting HTML to Markdown inside an untrusted-data boundary, redacting and truncating; search supports Brave and Tavily, with API keys stored in the local key store and configured under Settings → General, plus a clear hint when no key is configured.
+
+- 自定义斜杠命令（M13-02）：支持项目 `.cairn/commands/*.md` 与全局 `~/.cairn/commands/*.md` 提示词模板，frontmatter 支持 `description`、`argumentHint` 与 `mode`，展开 `$ARGUMENTS` 与 `$1..$9`（支持引号参数，无占位符时追加参数）；优先级为内置 > 项目 > 全局 > 技能并标记被覆盖的命令。输入框与新对话页按来源展示并补全，消息中保留原始 `/cmd args`，模板展开到上下文；`mode` 仅在空闲或新对话生效，运行中忽略并提示。
+  Custom slash commands (M13-02): prompt templates in project `.cairn/commands/*.md` and global `~/.cairn/commands/*.md`, with frontmatter for `description`, `argumentHint`, and `mode`, expanding `$ARGUMENTS` and `$1..$9` (quoted arguments supported, arguments appended when no placeholder exists); precedence is built-in > project > global > skills with shadowed commands marked. The composer and new-session page list and complete commands by source, keep the original `/cmd args` in the message, and expand the template into context; `mode` only applies when idle or in a new conversation, with a notice when ignored during a run.
+
+- 项目信任模型（M13-03）：项目默认未信任（历史项目升级后同样为未信任），会话顶部显示信任提示与确认按钮，工作空间菜单可授予或撤销信任；未信任项目或安全模式下不加载 `.cairn/hooks.json` 与 `.cairn/agents/*.md`，Worktree 会话继承主项目信任但扫描当前工作区。
+  Workspace trust (M13-03): projects are untrusted by default (including after upgrade), with a trust banner and confirm button at the top of the session and grant/revoke actions in the workspace menu; untrusted projects and safe mode do not load `.cairn/hooks.json` or `.cairn/agents/*.md`, and worktree sessions inherit the main project's trust while scanning their own workspace.
+
+- 用户生命周期 Hooks（M13-04）：全局与受信任项目的 `hooks.json` 可通过 `beforeToolCall` 拒绝 / 放行工具，通过 `afterToolCall` 与轮次事件附加提示；Hook 经沙箱执行，支持超时、取消、同文件串行、无人值守与嵌套深度守卫，并对输出脱敏；`afterToolCall` 修改的文件会生成独立 `file_changes` 并通知 LSP，委派子运行同样接入。
+  User lifecycle hooks (M13-04): global and trusted-project `hooks.json` can deny / allow tool calls via `beforeToolCall` and attach notes on `afterToolCall` and turn events; hooks run in the sandbox with timeouts, cancellation, per-file serialization, unattended and nesting-depth guards, and redacted output; files changed by `afterToolCall` produce their own `file_changes` and notify LSP, and delegated sub-runs are covered too.
+
+- 项目级 Agent（M13-05）：受信任项目的 `.cairn/agents/*.md` 作为只读项目 Agent 出现在设置页与选择器（`project:<projectId>:<slug>`），内容哈希变化时保存不可变版本快照，权限预设只收紧；支持打开源文件与复制为用户 Agent，并接入委派白名单与 `@Agent`。
+  Project-level agents (M13-05): `.cairn/agents/*.md` in trusted projects appear as read-only project agents in Settings and the picker (`project:<projectId>:<slug>`), with immutable version snapshots when content hashes change and permissions only narrowed; they can open their source file or be copied to a user agent, and join the delegation allowlist and `@Agent` mentions.
+
+- LSP 写后增量诊断（M13-06）：`edit_file` / `write_file` 后区分本次新引入、已消除与既有错误（忽略行号偏移），可附带跨文件新增错误（上限 5 条）与等待中状态；新增默认关闭的「编辑时自动启用语言服务端」设置，开启后在并发上限内按需冷启动。
+  Incremental post-edit LSP diagnostics (M13-06): after `edit_file` / `write_file`, diagnostics distinguish newly introduced, resolved, and pre-existing errors (ignoring line shifts) and can include new errors in other files (up to 5) plus a pending state; a new "auto-start language servers on edit" setting (off by default) cold-starts servers on demand within a concurrency cap.
+
+- 浏览器预览与截图传图（M13-07）：新增只读 `browser_preview` 工具，用离屏隐藏窗口打开严格限定的本机回环地址，采集控制台错误、加载失败、崩溃与页面异常、DOM 文本与缩放截图（存入 blob，支持 JPEG 回退与文本降级），安全模式禁用、无人值守默认禁用、非视觉模型自动降级；工具结果截断时保留图片片段（最多 4 张），模型资料新增 `supportsVision` 可在模型编辑弹窗配置，持久化事件剥离图片 base64 仅保留 blob 引用。
+  Browser preview and screenshot input (M13-07): a new read-only `browser_preview` tool opens strictly loopback-only URLs in a hidden offscreen window and collects console errors, load failures, crashes, page exceptions, DOM text, and scaled screenshots (stored as blobs with JPEG fallback and text degradation), disabled in safe mode and unattended runs by default and degrading for non-vision models; tool-result truncation keeps image parts (up to 4), model profiles gain `supportsVision` configurable in the model edit dialog, and persisted events strip image base64 while keeping blob references.
+
+- 下一句提示建议（#561、#577）：一轮结束后输入框内显示下一条提示建议，Tab 或右方向键填入但不发送；建议由辅助模型按当前会话预测，只计入辅助用量、不写入对话也不改变上下文；按会话与轮次缓存并在输入、发送、停止、计划模式或关闭设置时取消丢弃；末尾以更淡的 Tab 提示叠层显示，并附读屏说明；「设置 → 通用 → 提示建议」可关闭（默认开启）。
+  Next-prompt suggestions (#561, #577): after a turn finishes the composer shows a suggested next prompt; Tab or Right Arrow fills it without sending. Suggestions are predicted by the auxiliary model for the current session, count only toward auxiliary usage, never enter the conversation or context, are cached per session and turn, and are cancelled and discarded on input, send, stop, plan mode, or when the setting is off; a lighter Tab hint is drawn in an overlay with a screen-reader description; Settings → General → Prompt suggestions turns it off (on by default).
+
+- 独立工作区自动回收与更高上限（#578）：会话独立工作区默认并发上限从 8 提升到 15；达到上限或磁盘配额时，按已归档优先、会话更新时间从旧到新回收空闲且未置顶、未锁定、未运行的 worktree，回收前在项目影子仓库保存快照，再次打开会话、继续会话、启动终端或恢复检查点时按原路径恢复；无可回收工作区时返回明确的 `workspace.limit` / `workspace.disk_quota` 错误，彻底删除会话时清理快照引用。
+  Automatic worktree reclamation and a higher limit (#578): the default concurrent isolated-worktree limit rises from 8 to 15; when the limit or disk quota is reached, idle worktrees that are not pinned, locked, or running are reclaimed (archived first, then oldest session update time), saving a snapshot in the project's shadow repository first and restoring it at the original path when the session is reopened or continued, or a terminal or checkpoint is resumed; when nothing can be reclaimed a clear `workspace.limit` / `workspace.disk_quota` error is returned, and permanently deleting a session cleans up its snapshot references.
+
+### Changed
+
+- 移除右侧工作台「会话消息」面板、首页入口、标签栏未读角标及面板内的收件箱 / 写消息 / 回复 / 标为已读操作；跨会话信箱、`@会话`、`send_message` / `read_message` 与未读消息自动注入保留。「空闲时自动处理收到的请求」改在左侧会话操作菜单开关（默认关闭）；改动集审查的冲突文件上补充说明：已通知本会话助手读取最新内容并在其工作区重新编辑，改好后由用户在这里继续合并，现有冲突操作与后台冲突报告投递不变。
+  Removed the right-workbench Session messages panel, its home entry, tab unread badge, and the in-panel inbox / compose / reply / mark-read actions; the cross-session inbox, `@session` mentions, `send_message` / `read_message`, and automatic unread injection remain. “Handle incoming requests automatically when idle” now lives in the left session actions menu (off by default), and conflicted files in change-set review explain that this session's assistant was notified to read the latest content and re-edit in its workspace before the user continues the merge here; existing conflict actions and background conflict-report delivery are unchanged.
+
+- 内部铺垫：新增按路径按需规则的核心解析（frontmatter、Glob 匹配与预算拼装）及系统提示词易变层 `scopedRules` 槽位，以及 Diff 行内批注数据模型与结构化 Prompt 格式化；尚未接入界面与运行时。
+  Internal groundwork: added the core parser for path-scoped rules (frontmatter, Glob matching, and budgeted assembly) plus a volatile-layer `scopedRules` slot in the system prompt, and the diff inline-comment data model with structured prompt formatting; not yet wired into the UI or runtime.
+
+### Fixed
+
+- 跨会话文件冲突修复（#555）：改动集合并支持按文件做三方自动合并（主目录未改直接写入、改动不重叠自动合并、重叠保持冲突并报告、两边内容相同视为成功、二进制 / 过大文件不自动合并、合并前仍建检查点）；冲突后可在原改动集上「继续合并已解决版本」（`read_main_file` 记录会话看到的主目录指纹，写入前确认主目录未再变化且工作区确已重新编辑，否则拒绝并重新报冲突），不再提供或接受 `take-child`；普通会话的 `write_file` / `edit_file` 写入前按会话记录的内容 SHA-256 指纹校验（局部读取、输出截断与单行截断不算完整读取，检查与写入位于同一文件短锁内，完全访问模式同样生效），拒绝基于旧内容覆盖其他会话的改动。
+  Cross-session file-conflict fixes (#555): change-set merges now perform a file-level three-way merge (write the session version when main is unchanged, auto-merge non-overlapping edits, keep overlapping edits as conflicts with an inbox report, treat identical contents as success, never auto-merge binary/oversized files, and still create a checkpoint before writing); after a conflict the original change set offers "continue merge with resolved version" (using the main-workspace fingerprint recorded by `read_main_file`, writing only when main has not changed again and the session workspace was actually re-edited, otherwise refusing and sending a fresh conflict report), and `take-child` is no longer offered or accepted; ordinary-session `write_file`/`edit_file` verify a per-session content SHA-256 fingerprint before writing (partial reads, output truncation, and line truncation do not count as a full read; the check and write share a short per-file lock; full-access mode is covered too), refusing overwrites based on stale content.
+
+- 修复会话列表状态与重新规划表单残留（#557）：会话活动变化时通过 `activity.changed` 合并刷新会话列表并保留已订阅会话的本地状态，忽略过期的后台响应；重新规划草稿按计划与会话隔离，新计划直接显示审批条，不再残留上一份计划的反馈。
+  Fixed stale session-list status and replanning form state (#557): session list refreshes coalesce on `activity.changed` while preserving local status for subscribed sessions and ignoring stale background responses; replanning drafts are scoped per plan and session so a new plan shows its approval bar without leftover feedback from the previous plan.
+
 ## [0.2.6] - 2026-12-19
 
 ### Added
@@ -13,13 +60,10 @@
 - 跨会话消息（M13）：同项目会话可在右侧工作台「消息」面板或由 Agent 通过 `send_message` 工具异步互发消息（消息落库、未读/已读状态与事件推送）；Agent 在下一轮系统提示中看到未读消息（有界注入），也可开启会话级「空闲时自动处理收到的请求」开关，在收到请求且会话空闲时自动发起一轮无人值守运行（默认关闭）；收件箱面板提供未读角标、回复与发送表单。
   Cross-session messaging (M13): sessions in the same project can exchange asynchronous messages from the Messages panel in the workbench or via the agent's `send_message` tool, with persistent storage, unread/read state, and events; the agent sees unread messages in its next turn's system prompt (bounded injection) and can enable a per-session "handle incoming requests automatically when idle" toggle to start an unattended turn on incoming requests (off by default); the inbox panel offers unread badges, replies, and a send form.
 
-- 改动集合并冲突反馈（M13）：合并产生冲突时，除 `changeset.conflict` 事件外，还会把结构化冲突报告（冲突路径与重做步骤）写入拥有该改动集的会话收件箱；Agent 可用新增只读工具 `read_main_file` 查看主工作区文件的最新内容，再重新编辑 worktree 并重新生成改动集；冲突处理随后更新为 keep-main / continue / manual 并拒绝 take-child（见下方跨会话文件冲突修复）。
-  Change-set merge conflict feedback (M13): when applying a change set hits conflicts, a structured conflict report (conflicted paths and redo steps) is written to the inbox of the session that owns the change set in addition to the `changeset.conflict` event; agents can inspect the current main-workspace version with the new read-only `read_main_file` tool before re-editing their worktree and generating a new change set; conflict resolution was later updated to keep-main / continue / manual with take-child rejected (see the cross-session file-conflict fix below).
+- 改动集合并冲突反馈（M13）：合并产生冲突时，除 `changeset.conflict` 事件外，还会把结构化冲突报告（冲突路径与重做步骤）写入拥有该改动集的会话收件箱；Agent 可用新增只读工具 `read_main_file` 查看主工作区文件的最新内容，再重新编辑 worktree 并重新生成改动集；现有 keep-main / take-child / manual 冲突处理保持不变。
+  Change-set merge conflict feedback (M13): when applying a change set hits conflicts, a structured conflict report (conflicted paths and redo steps) is written to the inbox of the session that owns the change set in addition to the `changeset.conflict` event; agents can inspect the current main-workspace version with the new read-only `read_main_file` tool before re-editing their worktree and generating a new change set; existing keep-main / take-child / manual resolutions are unchanged.
 
 ### Changed
-
-- 移除右侧工作台「会话消息」面板、首页入口、标签栏未读角标及面板内的收件箱 / 写消息 / 回复 / 标为已读操作；跨会话信箱、`@会话`、`send_message` / `read_message` 与未读消息自动注入保留。「空闲时自动处理收到的请求」改在左侧会话操作菜单开关（默认关闭）；改动集审查的冲突文件上补充说明：已通知本会话助手读取最新内容并在其工作区重新编辑，改好后由用户在这里继续合并，现有冲突操作与后台冲突报告投递不变。
-  Removed the right-workbench Session messages panel, its home entry, tab unread badge, and the in-panel inbox / compose / reply / mark-read actions; the cross-session inbox, `@session` mentions, `send_message` / `read_message`, and automatic unread injection remain. “Handle incoming requests automatically when idle” now lives in the left session actions menu (off by default), and conflicted files in change-set review explain that this session's assistant was notified to read the latest content and re-edit in its workspace before the user continues the merge here; existing conflict actions and background conflict-report delivery are unchanged.
 
 - 移除输入框工具栏里的 `#GitHub` 按钮与弹层；粘贴 GitHub Issue/PR 链接自动拉取上下文的芯片能力保留。
   Removed the `#GitHub` button and popover from the composer toolbar; pasting GitHub Issue/PR URLs still attaches context chips.
@@ -43,9 +87,6 @@
 
 - 跨会话协作跟进：长消息预览被截断时 Agent 可用 `read_message` 读取全文，`send_message` 目标列表每轮刷新；自动处理改为发起成功后标记已读并框定不可信消息，失败不再丢消息；冲突报告先给可执行步骤并按合并目标指向 `read_main_file` 或 `read_file`，`read_main_file` 仅能读取本会话冲突路径；收到跨会话消息时发送不含正文的系统通知。
   Cross-session collaboration follow-up: agents can read full truncated messages with `read_message` and `send_message` targets refresh each turn; auto-handling marks a message read only after the unattended turn starts and frames it as untrusted so failures no longer lose messages; conflict reports put executable steps first and point to `read_main_file` or `read_file` based on the merge target, `read_main_file` is limited to the session's conflicted paths, and incoming messages show a system notification without message content.
-
-- 跨会话文件冲突修复：改动集合并支持按文件做三方自动合并（主目录未改直接写入、改动不重叠自动合并、重叠保持冲突并报告、两边内容相同视为成功、二进制 / 过大文件不自动合并、合并前仍建检查点）；冲突后可在原改动集上「继续合并已解决版本」（`read_main_file` 记录会话看到的主目录指纹，写入前确认主目录未再变化且工作区确已重新编辑，否则拒绝并重新报冲突），不再提供或接受 `take-child`；普通会话的 `write_file` / `edit_file` 写入前按会话记录的内容 SHA-256 指纹校验（局部读取、输出截断与单行截断不算完整读取，检查与写入位于同一文件短锁内，完全访问模式同样生效），拒绝基于旧内容覆盖其他会话的改动。
-  Cross-session file-conflict fixes: change-set merges now perform a file-level three-way merge (write the session version when main is unchanged, auto-merge non-overlapping edits, keep overlapping edits as conflicts with an inbox report, treat identical contents as success, never auto-merge binary/oversized files, and still create a checkpoint before writing); after a conflict the original change set offers "continue merge with resolved version" (using the main-workspace fingerprint recorded by `read_main_file`, writing only when main has not changed again and the session workspace was actually re-edited, otherwise refusing and sending a fresh conflict report), and `take-child` is no longer offered or accepted; ordinary-session `write_file`/`edit_file` verify a per-session content SHA-256 fingerprint before writing (partial reads, output truncation, and line truncation do not count as a full read; the check and write share a short per-file lock; full-access mode is covered too), refusing overwrites based on stale content.
 
 - 修复隔离 worktree（游离 HEAD）会话点击 Git → PR 时因 `gh pr view` 无法识别分支而弹出未知错误的问题：现在会明确提示该会话没有可关联分支，并为 `github.*` 错误补上可读文案与主进程错误原因。
   Fixed an unknown-error banner when opening Git → PR from an isolated worktree (detached HEAD) session, where `gh pr view` could not resolve a branch; the panel now explains that the session has no branch, and `github.*` errors show readable localized messages with the underlying reason.
@@ -1406,7 +1447,8 @@ Beta 版本。Windows x64、macOS arm64/x64 与 Linux x64 的发布产物需通�
 - 单实例锁在打开数据库之前获取，避免两个实例同时写入。
 - 诊断包导出前统一脱敏用户目录、API Key 与令牌。
 
-[Unreleased]: https://github.com/960602906/Cairn/compare/v0.2.6...HEAD
+[Unreleased]: https://github.com/960602906/Cairn/compare/v0.2.7...HEAD
+[0.2.7]: https://github.com/960602906/Cairn/releases/tag/v0.2.7
 [0.2.6]: https://github.com/960602906/Cairn/releases/tag/v0.2.6
 [0.2.5]: https://github.com/960602906/Cairn/releases/tag/v0.2.5
 [0.2.4]: https://github.com/960602906/Cairn/releases/tag/v0.2.4
