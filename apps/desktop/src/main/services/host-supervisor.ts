@@ -112,6 +112,18 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
         }
       }
 
+      if (options.ensureWorkspace) {
+        try {
+          await options.ensureWorkspace(sessionId)
+        } catch (cause) {
+          const info =
+            cause instanceof RpcError ? cause.toInfo() : { code: 'workspace.restore_failed' }
+          options.onError?.(cause)
+          recordCrash(info)
+          throw cause instanceof RpcError ? cause : new RpcError(info.code, info.params)
+        }
+      }
+
       let proc: HostProcess
       try {
         proc = options.spawn(sessionId)

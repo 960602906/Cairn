@@ -25,6 +25,7 @@ import { CredentialErrorCode } from './services/credential-store.js'
 import { loadProjectAgentsMd } from './services/agents-md.js'
 import { latestBrief } from './services/brief.js'
 import { checkpointLocation } from './services/checkpoint-location.js'
+import { workspaceErrorToRpcError } from './services/session-worktree.js'
 import { loadSessionMemory } from './services/session-memory.js'
 import { createMainWorkspaceFileReader } from './services/main-workspace-file.js'
 import { WebServiceError, createWebService } from './services/web-service.js'
@@ -66,6 +67,7 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
     settings,
     storage,
     workspaces,
+    ensureSessionWorkspace,
   } = deps
 
   const spawner = createPrewarmedHostSpawner(
@@ -128,6 +130,7 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
   const supervisor = createHostSupervisor({
     spawn: spawner.spawn,
     events,
+    ...(ensureSessionWorkspace === undefined ? {} : { ensureWorkspace: ensureSessionWorkspace }),
     // 凭据引用由提供方配置给出；没有引用时不传凭据。引用存在但未保存 Key 时明确报错，
     // 避免宿主用占位 Key 请求后被误报成“模型服务拒绝了 Key”（ADR-0051）。
     resolveCredential: async (model) => {
@@ -350,13 +353,18 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
           ? { gitDir: input.gitDir }
           : checkpointLocation(paths.checkpoints, storage, input.sessionId)
       if (!location) throw new Error('no checkpoint location for the session')
-      const workspace = await workspaces.createIsolated({
-        projectPath: input.projectPath,
-        gitDir: location.gitDir,
-        baseCommit: input.baseCommit,
-        sessionId: input.sessionId,
-        runId: input.runId,
-      })
+      let workspace
+      try {
+        workspace = await workspaces.createIsolated({
+          projectPath: input.projectPath,
+          gitDir: location.gitDir,
+          baseCommit: input.baseCommit,
+          sessionId: input.sessionId,
+          runId: input.runId,
+        })
+      } catch (error) {
+        throw workspaceErrorToRpcError(error)
+      }
       return {
         path: workspace.path,
         mode: workspace.mode,

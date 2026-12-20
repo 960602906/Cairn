@@ -460,7 +460,9 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     // 宿主模式固定在进程生命周期内，只刷新权限不足以改变审批门与提问工具。
     const modeChanged = !activeTurn && running && slot!.mode !== desiredMode
     // 回退后旧宿主的历史已失效，同样停掉；新宿主启动时从事件日志重建。
-    const restart = modelChanged || modeChanged || flags.rewind !== undefined
+    // 独立工作区被回收后也必须重启宿主，由启动流程先从快照恢复工作区。
+    const workspaceReclaimed = record.workspaceReclaimed === true && !activeTurn
+    const restart = modelChanged || modeChanged || flags.rewind !== undefined || workspaceReclaimed
     if (restart) void slot?.handle?.stop()
     const hostReady = running && !restart
     // 运行模式不同的旧运行（例如定时任务轮）不复用，用户接管时开一条交互运行。

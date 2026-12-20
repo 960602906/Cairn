@@ -59,6 +59,8 @@ export interface TerminalSession {
 export interface TerminalServiceOptions {
   /** 按会话查找工作目录；会话不存在时返回 undefined。 */
   readonly getSession: (sessionId: string) => TerminalSession | undefined
+  /** 启动终端前确保会话工作区可用（被回收时先从快照恢复）。 */
+  readonly ensureWorkspace?: (sessionId: string) => Promise<void> | undefined
   /** 测试注入；默认动态加载 node-pty。 */
   readonly spawn?: TerminalSpawn | undefined
   /** 测试注入；默认动态加载 node-pty。与 `spawn` 同时省略时用于能力探测。 */
@@ -360,6 +362,7 @@ export function createTerminalService(options: TerminalServiceOptions): Terminal
     if (session === undefined) {
       throw new RpcError(TerminalErrorCode.sessionNotFound, { sessionId: input.sessionId })
     }
+    await options.ensureWorkspace?.(input.sessionId)
     const cwd = session.workspacePath
     if (!isDirectory(cwd)) {
       throw new RpcError(TerminalErrorCode.invalidCwd, { cwd })

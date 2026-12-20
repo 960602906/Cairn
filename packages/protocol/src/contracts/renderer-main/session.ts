@@ -300,7 +300,12 @@ export const sessionLifecycleRequests = {
    * 之后的事件通过 session.events 推送，二者之间无重复、无遗漏（架构 §7.3）。
    */
   'session.subscribe': {
-    params: z.object({ sessionId: Id, afterSeq: Seq }),
+    params: z.object({
+      sessionId: Id,
+      afterSeq: Seq,
+      /** 后台预取传 false，避免为未打开会话恢复已回收的独立工作区。 */
+      restoreWorkspace: z.boolean().optional(),
+    }),
     result: z.object({
       events: z.array(EventEnvelopeSchema),
       lastSeq: Seq,

@@ -314,6 +314,29 @@ export function describeStorageContract(name: string, factory: StorageFactory): 
         )
       })
 
+      it('records workspace reclaim state without touching updatedAt or session flags', () => {
+        seed()
+        const before = storage.sessions.get('s1')!
+        clock = 500
+        const marked = storage.sessions.setWorkspaceReclaimed('s1', true)
+        expect(marked).toMatchObject({
+          workspaceReclaimed: true,
+          title: before.title,
+          archived: before.archived,
+          pinned: before.pinned,
+          updatedAt: before.updatedAt,
+        })
+        expect(storage.sessions.get('s1')?.workspaceReclaimed).toBe(true)
+        expect(storage.sessions.list()[0]?.workspaceReclaimed).toBe(true)
+        const cleared = storage.sessions.setWorkspaceReclaimed('s1', false)
+        expect(cleared).not.toHaveProperty('workspaceReclaimed')
+        expect(cleared.updatedAt).toBe(before.updatedAt)
+        expectStorageError(
+          () => storage.sessions.setWorkspaceReclaimed('nope', true),
+          StorageErrorCode.NotFound,
+        )
+      })
+
       it('updates the session kind for scheduled-to-normal conversion', () => {
         seed()
         expect(storage.sessions.setKind('s1', 'scheduled')).toMatchObject({ kind: 'scheduled' })

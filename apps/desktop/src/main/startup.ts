@@ -80,8 +80,6 @@ import { createPermissionService } from './services/permission-service.js'
 import { createSessionManager } from './services/session-manager.js'
 import { createSessionWorktreeWiring } from './services/session-worktree.js'
 import { createTeamService } from './services/team-service.js'
-import {} from './services/trusted-paths.js'
-import {} from './services/workspace-service.js'
 import { createBriefService } from './services/brief-service.js'
 import { createCompactService } from './services/compact-service.js'
 import { createTitleService } from './services/title-service.js'
@@ -205,6 +203,7 @@ const changes = createChangeService({
   events,
   isBusy: (sessionId) => sessions.isBusy(sessionId) || checkpoints.isRestoring(sessionId),
 })
+const ensureWorkspaceRef: { current?: (sessionId: string) => Promise<void> | undefined } = {}
 /** 检查点（M1-12c）：列表来自事件，预览与恢复在主进程中打开项目的影子仓库。 */
 const checkpoints = createCheckpointService({
   storage,
@@ -212,6 +211,7 @@ const checkpoints = createCheckpointService({
   location: (sessionId) => checkpointLocation(paths.checkpoints, storage, sessionId),
   // 主进程的预览/恢复与宿主使用同一个 Git 定位结果（M5-03）。
   open: (options) => openShadowRepo({ ...options, ...gitOptions }),
+  ensureWorkspace: (sessionId) => ensureWorkspaceRef.current?.(sessionId) ?? Promise.resolve(),
   isBusy: (sessionId) => sessions.isBusy(sessionId) || changes.isReverting(sessionId),
 })
 /** 隔离工作区（M4-08）：写入类子运行的独立副本，窗口显示后再清扫上次留下的目录。 */
@@ -221,8 +221,11 @@ const worktreeWiring = createSessionWorktreeWiring({
   storage,
   checkpoints,
   gitOptions,
+  isBusy: (sessionId) => sessions.isBusy(sessionId),
+  isLocked: (sessionId) => changes.isReverting(sessionId) || checkpoints.isRestoring(sessionId),
   onError: reportError,
 })
+ensureWorkspaceRef.current = worktreeWiring.ensureSessionWorkspace
 const workspaces = worktreeWiring.workspaces
 const changeSets = createChangeSetService({
   storage,
@@ -273,6 +276,7 @@ const terminalService = createTerminalService({
       ? undefined
       : { workspacePath: session.workspacePath, projectId: session.projectId }
   },
+  ensureWorkspace: worktreeWiring.ensureSessionWorkspace,
   onError: reportError,
 })
 /** 权限规则（M1-10c）：权限模式的预设与保存的规则，启动宿主时经 `host.init` 下发。 */
@@ -428,6 +432,7 @@ const { supervisor, warmHost, disposeHost } = createStartupSupervisor({
   skills,
   storage,
   workspaces,
+  ensureSessionWorkspace: worktreeWiring.ensureSessionWorkspace,
 })
 
 const sessions = createSessionManager({
@@ -448,7 +453,7 @@ const sessions = createSessionManager({
     goals?.forget(sessionId)
     artifacts.removeSessionArtifacts(sessionId)
     terminalService.disposeSession(sessionId)
-    void workspaces.cleanup(sessionId).catch(reportError)
+    void worktreeWiring.deleteSessionWorkspace(sessionId).catch(reportError)
   },
   createIsolatedWorkspace: worktreeWiring.createIsolatedWorkspace,
   exportPlanSnapshot: (sessionId, content) => artifacts.exportPlanSnapshot(sessionId, content),
@@ -655,6 +660,7 @@ const gateway = createStartupGateway({
   credentials,
   diagnostics,
   events,
+  ensureSessionWorkspace: worktreeWiring.ensureSessionWorkspace,
   files,
   gitLog,
   hub,
@@ -680,7 +686,6 @@ const gateway = createStartupGateway({
   terminalService,
   updates,
 })
-
 scheduleNotifierRef.openSession = (sessionId) => gateway.openActivitySession(sessionId)
 agentsChangedRef.notify = () => gateway.agentsChanged()
 // 对所有 WebContents（含将来的子窗口、DevTools 之外的页面）拦截导航、新窗口与 <webview>
@@ -690,13 +695,9 @@ app.on('web-contents-created', (_event, contents) => {
     openExternal: (url) => void shell.openExternal(url),
   })
 })
-
-/** 系统主题跟随设置（M2-02）：界面的 prefers-color-scheme 与系统按钮的颜色都随之变化。 */
-
 // 退出前停止所有宿主（各自收到 host.shutdown），再关闭数据库
 /** 一旦开始退出就不再建窗口，见 `quit-guard.ts`。 */
 const quitGuard = createQuitGuard()
-
 const startupWindow = createStartupWindow({
   quitGuard,
   settings,
@@ -757,7 +758,6 @@ const { startSmoke } = createStartupSmoke({
   sessions,
   skills,
 })
-
 void app.whenReady().then(() => {
   mark('when_ready')
   restrictPermissions(session.defaultSession)

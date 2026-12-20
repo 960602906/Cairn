@@ -121,6 +121,8 @@ export interface RendererGatewayOptions {
   readonly events: Pick<SessionEventService, 'readAfter' | 'subscribe'>
   /** 会话投影快照（ADR-0064）：省略时退化为从 afterSeq 全量补发。 */
   readonly viewSnapshots?: Pick<SessionViewSnapshotStore, 'get' | 'delete'> | undefined
+  /** 打开会话前确保独立工作区可用（被回收时先从快照恢复）；省略时不恢复。 */
+  readonly ensureSessionWorkspace?: ((sessionId: string) => Promise<void> | undefined) | undefined
   readonly commands: SessionCommands
   /** 项目（M1-16a）：列表与用系统对话框打开。 */
   readonly projects: ProjectCommands
@@ -627,7 +629,10 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       endpoint.handle('schedule.runNow', (params) => schedule.runNow(params.taskId))
       endpoint.handle('schedule.preview', (params) => schedule.preview(params.spec))
 
-      endpoint.handle('session.subscribe', ({ sessionId, afterSeq }) => {
+      endpoint.handle('session.subscribe', async ({ sessionId, afterSeq, restoreWorkspace }) => {
+        const restoring =
+          restoreWorkspace === false ? undefined : options.ensureSessionWorkspace?.(sessionId)
+        if (restoring !== undefined) await restoring
         // 读取与登记在同一个同步步骤中完成，期间不会有新事件发布
         const payload = buildSessionSubscriptionPayload(
           options.viewSnapshots,

@@ -17,6 +17,8 @@ export interface SessionRecord {
   readonly archived: boolean
   /** 置顶：在列表里排到同组最前（桌面手感）。 */
   readonly pinned: boolean
+  /** 独立工作区已被自动回收（快照保存在项目影子仓库），再次打开会话时恢复。 */
+  readonly workspaceReclaimed?: boolean
   /** 空闲时自动处理跨会话请求（ADR-0067）；默认关闭。 */
   readonly autoHandleInbox: boolean
   /** 普通会话、遗留试运行、历史自动修复或定时任务会话。 */
@@ -89,6 +91,8 @@ export interface SessionStore {
   rename(sessionId: string, title: string): SessionRecord
   /** 置顶 / 取消置顶；不改变 `updatedAt`，避免置顶本身把会话当成“刚用过”。 */
   setPinned(sessionId: string, pinned: boolean): SessionRecord
+  /** 记下独立工作区的回收/恢复状态；不改变 `updatedAt`、标题、归档与置顶。 */
+  setWorkspaceReclaimed(sessionId: string, reclaimed: boolean): SessionRecord
   /** 开启 / 关闭自动处理跨会话请求（ADR-0067）。不存在时报 `storage.not_found`。 */
   setAutoHandleInbox(sessionId: string, enabled: boolean): SessionRecord
   archive(sessionId: string): SessionRecord

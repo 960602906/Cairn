@@ -51,6 +51,7 @@ it('exports the public API', () => {
     'session-auto-handle-inbox',
     'session-message-system-sender',
     'project-trust',
+    'session-workspace-reclaimed',
   ])
   expect(storage.StorageErrorCode.SeqConflict).toBe('storage.seq_conflict')
   const error = new storage.StorageError(storage.StorageErrorCode.NotFound)

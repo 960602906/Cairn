@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { TERMINAL_SNAPSHOT_MAX, TERMINAL_WRITE_MAX } from '@cairn/protocol'
+import { RpcError, TERMINAL_SNAPSHOT_MAX, TERMINAL_WRITE_MAX } from '@cairn/protocol'
 import {
   createTerminalService,
   resolveTerminalShell,
@@ -73,6 +73,27 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.useRealTimers()
+})
+
+describe('workspace ensure before terminal', () => {
+  it('restores the workspace before spawning the PTY', async () => {
+    const ensureWorkspace = vi.fn(async () => undefined)
+    const { service, spawn } = setup({ ensureWorkspace })
+    const result = await service.open('owner', openInput)
+    expect(ensureWorkspace).toHaveBeenCalledWith('s1')
+    expect(spawn).toHaveBeenCalled()
+    expect(result.cwd).toBe('/work/s1')
+  })
+
+  it('does not spawn a terminal and propagates a clear restore error', async () => {
+    const failure = new RpcError('workspace.snapshot_missing', { sessionId: 's1' })
+    const ensureWorkspace = vi.fn(async () => {
+      throw failure
+    })
+    const { service, spawn } = setup({ ensureWorkspace })
+    await expect(service.open('owner', openInput)).rejects.toBe(failure)
+    expect(spawn).not.toHaveBeenCalled()
+  })
 })
 
 describe('resolveTerminalShell', () => {

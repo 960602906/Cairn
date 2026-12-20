@@ -21,7 +21,10 @@ afterEach(() => {
 describe('project trust migration（M13-03）', () => {
   it('upgrades legacy projects to unknown, defaults new projects to unknown and persists updates', () => {
     const file = tempFile()
-    migrateDatabase({ file, migrations: MIGRATIONS.slice(0, -1) })
+    migrateDatabase({
+      file,
+      migrations: MIGRATIONS.filter((migration) => migration.version <= 43),
+    })
     const legacy = new Database(file)
     legacy
       .prepare(
@@ -35,8 +38,8 @@ describe('project trust migration（M13-03）', () => {
     try {
       expect(storage.migration).toMatchObject({
         from: 43,
-        to: 44,
-        applied: ['0044_project-trust'],
+        to: 45,
+        applied: ['0044_project-trust', '0045_session-workspace-reclaimed'],
       })
       expect(storage.projects.get('legacy')?.trustState).toBe('unknown')
 
@@ -70,13 +73,16 @@ describe('project trust migration（M13-03）', () => {
     generated.close()
 
     const legacy = new Database(file)
-    legacy.prepare('DELETE FROM schema_migrations WHERE version = 44').run()
+    legacy.prepare('DELETE FROM schema_migrations WHERE version >= 44').run()
     legacy.prepare('UPDATE schema_meta SET version = 43 WHERE id = 1').run()
     legacy.close()
 
     const storage = openSqliteStorage({ file, now: () => 2 })
     try {
-      expect(storage.migration?.applied).toEqual(['0044_project-trust'])
+      expect(storage.migration?.applied).toEqual([
+        '0044_project-trust',
+        '0045_session-workspace-reclaimed',
+      ])
       expect(storage.projects.get('p1')?.trustState).toBe('unknown')
     } finally {
       storage.close()
