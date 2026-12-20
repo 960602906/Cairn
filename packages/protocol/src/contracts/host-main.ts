@@ -30,6 +30,7 @@ import { ActiveGoal } from '../goal.js'
 import { RunSnapshotInput } from '../inspect.js'
 import { ActivePlan, PromptMode } from '../plan.js'
 import { AskUserRequest, AskUserResponse } from '../questions.js'
+import { HookConfigSchema } from '../hooks.js'
 import { ActiveTaskList } from '../task-list.js'
 import { PermissionMode, PermissionRule, ToolCategory, ToolTrust } from '../permissions.js'
 import { TeamPattern } from '../teams.js'
@@ -190,6 +191,8 @@ export const HostForMain = defineSide({
         permissionMode: PermissionMode.optional(),
         /** 用户的自定义说明（M1-13b，设置中的 `instructions`），加入系统提示词。省略表示没有。 */
         instructions: z.string().min(1).optional(),
+        /** 用户生命周期 Hooks（M13-04）：主进程已按信任模型解析并过滤后的全局 + 项目配置。 */
+        hooks: z.array(HookConfigSchema).optional(),
         /** 命令执行使用的 shell（M2-09，设置中的 `shell`）。省略时按 `auto`。 */
         shell: ShellPreference.optional(),
         /**

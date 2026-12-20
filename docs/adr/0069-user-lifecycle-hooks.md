@@ -1,11 +1,14 @@
 # ADR-0069 用户生命周期 Hooks
 
-- 状态：已接受（基础层实施中；ToolPipeline / RunEngine 接入按 M13-04 后续交付）
+- 状态：已接受（实施完成）
 - 日期：2026-12-20
 - 相关决策：[ADR-0068](0068-workspace-trust.md)（项目信任）、
   [ADR-0034](0034-linux-command-sandbox.md) / [ADR-0055](0055-macos-command-sandbox.md)（命令沙箱）、
   [ADR-0005](0005-event-sourcing-and-backup.md)（不可变事件）
-- 实现（基础层）：`packages/core/src/hooks.ts`、`packages/core/src/hooks.test.ts`
+- 实现：`packages/protocol/src/hooks.ts`、`packages/core/src/hooks.ts`、
+  `packages/core/src/tool-pipeline.ts`、`packages/core/src/run-engine.ts`、
+  `apps/desktop/src/main/services/hook-service.ts`、
+  `apps/desktop/src/agent-host/host-hooks.ts`
 
 ## 背景
 

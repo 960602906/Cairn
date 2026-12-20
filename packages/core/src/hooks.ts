@@ -4,22 +4,18 @@
  * 本模块不执行 Shell；实际执行由主进程注入 `HookRunner`（受 SandboxRunner / 超时 / AbortSignal 约束）。
  * 权限引擎的判定始终优先：Hook 只能在权限与审批之后进一步拒绝，不能把 deny/ask 变成 allow。
  */
-import { z } from 'zod'
+import {
+  HOOK_EVENTS,
+  HookConfigSchema,
+  type HookConfig,
+  type HookEvent,
+  type HookSource,
+} from '@cairn/protocol'
 import type { AbortSignalLike } from './runtime.js'
 import { redact, type RedactOptions } from './redact.js'
 
-export const HOOK_EVENTS = ['beforeToolCall', 'afterToolCall', 'beforeTurn', 'afterTurn'] as const
-export type HookEvent = (typeof HOOK_EVENTS)[number]
-
-export const HookConfigSchema = z.object({
-  event: z.enum(HOOK_EVENTS),
-  command: z.string().min(1).max(8_000),
-  matcher: z.string().max(1_000).optional(),
-  timeoutMs: z.number().int().min(100).max(60_000).optional(),
-  allowUnattended: z.boolean().optional(),
-  enabled: z.boolean().optional(),
-})
-export type HookConfig = z.infer<typeof HookConfigSchema>
+export { HOOK_EVENTS, HookConfigSchema }
+export type { HookConfig, HookEvent, HookSource }
 
 /** 解析全局 / 项目 hooks.json（数组或 `{ hooks: [...] }`），跳过非法条目。 */
 export function parseHookConfigs(text: string | undefined): HookConfig[] {
@@ -140,6 +136,16 @@ export interface HookBusOptions {
   readonly configs: readonly HookConfig[]
   readonly runner: HookRunner
   readonly redactOptions?: RedactOptions
+}
+
+/** 解码写后 Hook 返回的字节；优先用运行时 TextDecoder，缺失时退化为逐字节解码。 */
+export function decodeHookBytes(bytes: Uint8Array): string {
+  const Decoder = (
+    globalThis as unknown as {
+      TextDecoder?: new () => { decode(input: Uint8Array): string }
+    }
+  ).TextDecoder
+  return Decoder !== undefined ? new Decoder().decode(bytes) : String.fromCharCode(...bytes)
 }
 
 export function createHookBus(options: HookBusOptions): HookBus {

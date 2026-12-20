@@ -157,6 +157,13 @@ export interface RunEngineOptions {
    */
   readonly prepareTurn?: () => Promise<TurnPreparation | undefined>
   /**
+   * 用户生命周期 Hooks（M13-04）：在轮次开始前 / 终态事件之后执行；失败交给 `onHookError`，不中断轮次。
+   * `beforeTurn` 返回的附注作为不可信数据临时附加到本轮系统提示词。
+   */
+  readonly beforeTurn?: (turnId: string) => Promise<string | undefined>
+  readonly afterTurn?: (turnId: string) => Promise<void>
+  readonly onHookError?: (error: unknown) => void
+  /**
    * 上下文压缩用的摘要（M3-03）。返回空或抛出时改为丢掉最早的工具输出。
    * 不给出时超限只会走失败降级。
    */

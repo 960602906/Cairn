@@ -36,6 +36,7 @@ import type {
   HostForMain,
   WebFetchResult,
   WebSearchResponse,
+  HookConfig,
 } from '@cairn/protocol'
 import type { z } from 'zod'
 import type { ResolvedCredential } from '@cairn/core'
@@ -56,6 +57,7 @@ export type HostInit = Omit<
   | 'agentDefinition'
   | 'sandbox'
   | 'artifactsDir'
+  | 'hooks'
 >
 
 /** 命令沙箱的初始化配置（M5-04）；由沙箱服务解析，随 `host.init` 下发。 */
@@ -156,6 +158,8 @@ export interface HostSupervisorOptions {
   readonly resolvePermissionMode?: (sessionId: string) => PermissionMode
   /** 用户的自定义说明（M1-13b，设置服务）；省略或返回 undefined 时不传。 */
   readonly resolveInstructions?: () => string | undefined
+  /** 用户生命周期 Hooks（M13-04）：主进程已按项目信任过滤的全局 + 项目配置。 */
+  readonly resolveHooks?: (sessionId: string) => readonly HookConfig[] | undefined
   /** 命令执行使用的 shell（M2-09，设置服务）；省略或返回 undefined 时不传（宿主按 `auto`）。 */
   readonly resolveShell?: () => ShellPreference | undefined
   /** 会话的检查点位置（M1-12b）；省略或返回 undefined 时宿主不创建检查点。 */

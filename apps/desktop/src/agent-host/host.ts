@@ -79,12 +79,17 @@ import {
   type SkillCatalogEntry,
   sandboxExecution,
 } from '@cairn/protocol'
-import { SKILL_PIN_MAX_CHARS } from '@cairn/skills'
 import { createPathResolver } from '@cairn/tools'
 import { createHostApprovalGate } from './approval-gate.js'
 import { createHostQuestionGate } from './question-gate.js'
 import { createHostCheckpoints, type OpenShadowRepo } from './checkpoints.js'
 import { createHostChangeRecorder } from './change-recorder.js'
+import {
+  createHostHookBusForInit,
+  createHostToolPipelineHooks,
+  createHostTurnHooks,
+} from './host-hooks.js'
+import { localDate, pinnedSkillBody, sandboxFor } from './host-utils.js'
 import { createMcpToolRegistrar, visibleToolSpecs } from './host-mcp-tools.js'
 import { createHostLspFileNotifier, registerHostLspTool } from './host-lsp-tools.js'
 import { createDelegationTools } from './host-delegation-tools.js'
@@ -184,32 +189,6 @@ export interface HostSandboxConfig {
    * 审批后在沙箱外运行，而不是让每条命令都以 `0xC0000142` 失败。
    */
   readonly onUnusable?: (() => void) | undefined
-}
-
-/**
- * 只读 Agent 强制只读沙箱（M5-04）：根运行与委派子运行共用同一规则，
- * 不能靠权限预设或父运行的写入档位放宽。
- */
-function sandboxFor(
-  sandbox: HostSandboxConfig | undefined,
-  definition: AgentDefinition | undefined,
-): HostSandboxConfig | undefined {
-  if (!sandbox || definition?.permissions !== 'read-only') return sandbox
-  return { ...sandbox, policy: { ...sandbox.policy, profile: 'read-only' } }
-}
-
-/** 固定加载的正文过长时截断，其余仍可由 `load_skill` 读取。 */
-function pinnedSkillBody(body: string): string {
-  const chars = [...body]
-  if (chars.length <= SKILL_PIN_MAX_CHARS) return body
-  return `${chars.slice(0, SKILL_PIN_MAX_CHARS).join('')}\n\n[Truncated: this pinned skill is longer than 32 KB. Call load_skill to read the rest.]`
-}
-
-/** 本地日期 `YYYY-MM-DD`。 */
-function localDate(ms: number): string {
-  const d = new Date(ms)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 
 export interface AgentHost {
@@ -454,6 +433,16 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       }
     }
     const rootSandbox = effectiveSandbox ? sandboxUnit(effectiveSandbox) : undefined
+    const hookBus = await createHostHookBusForInit(
+      init,
+      effectiveSandbox,
+      init.credential ? [init.credential.apiKey] : undefined,
+    )
+    const hookBase = {
+      sessionId: init.sessionId,
+      workspacePath: init.workspacePath,
+      unattended: init.mode !== 'interactive',
+    }
     /** 根运行的权限门 = 引擎 + 根沙箱单元；`host.permissions` 与根流水线用它。 */
     const rootPermissions = rootSandbox
       ? createPermissionEngine({
@@ -636,6 +625,11 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
           askUser: createHostQuestionGate({ endpoint }),
           notifyFileChanged: createHostLspFileNotifier(endpoint, init.workspacePath),
           checkpoints,
+          ...(hookBus
+            ? {
+                hooks: createHostToolPipelineHooks(hookBus, hookBase),
+              }
+            : {}),
           changes: createHostChangeRecorder(endpoint),
           workspaceRoot: init.workspacePath,
           resolvePath: createPathResolver(init.workspacePath, {
@@ -681,6 +675,12 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       limits: init.limits,
       systemPrompt,
       ...turnPreparer,
+      ...(hookBus
+        ? {
+            ...createHostTurnHooks(hookBus, hookBase, shutdown.signal),
+            onHookError: onError,
+          }
+        : {}),
       onModelCall: (call) =>
         reportModelCall(
           call,

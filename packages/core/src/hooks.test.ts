@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { AbortSignalLike } from './runtime.js'
 import {
   createHookBus,
+  decodeHookBytes,
   hookMatches,
   parseHookConfigs,
   type HookConfig,
@@ -86,6 +87,18 @@ describe('hook matcher', () => {
       hookMatches(config({ event: 'beforeTurn', matcher: 'edit_file' }), 'beforeTurn', context),
     ).toBe(false)
     expect(hookMatches(config({ event: 'beforeTurn' }), 'beforeTurn', context)).toBe(true)
+  })
+})
+
+describe('decodeHookBytes', () => {
+  it('decodes with TextDecoder and falls back when unavailable', () => {
+    expect(decodeHookBytes(new Uint8Array([97, 98]))).toBe('ab')
+    vi.stubGlobal('TextDecoder', undefined)
+    try {
+      expect(decodeHookBytes(new Uint8Array([97, 98]))).toBe('ab')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
 

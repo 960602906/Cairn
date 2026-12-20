@@ -142,6 +142,9 @@ export interface RunContext {
   readonly limits?: RunLimits | undefined
   readonly systemPrompt?: string | undefined
   readonly prepareTurn?: (() => Promise<TurnPreparation | undefined>) | undefined
+  readonly beforeTurn?: ((turnId: string) => Promise<string | undefined>) | undefined
+  readonly afterTurn?: ((turnId: string) => Promise<void>) | undefined
+  readonly onHookError?: ((error: unknown) => void) | undefined
   readonly summarize?: ((transcript: string) => Promise<string | undefined>) | undefined
   readonly sessionBrief?: (() => Promise<string | undefined>) | undefined
   readonly onModelCall?: ((snapshot: ModelCallSnapshot) => void | Promise<void>) | undefined
@@ -166,6 +169,10 @@ export interface RunSupervisorOptions {
   readonly systemPrompt?: string
   /** 每轮开始前准备系统提示词和 turn.started 上下文（M3-02）。 */
   readonly prepareTurn?: () => Promise<TurnPreparation | undefined>
+  /** 用户生命周期 Hooks（M13-04）：轮次开始前 / 结束后执行。 */
+  readonly beforeTurn?: (turnId: string) => Promise<string | undefined>
+  readonly afterTurn?: (turnId: string) => Promise<void>
+  readonly onHookError?: (error: unknown) => void
   /** 上下文压缩的摘要（M3-03）。 */
   readonly summarize?: (transcript: string) => Promise<string | undefined>
   /** 会话要点（M3-04）。见 RunEngineOptions.sessionBrief。 */
@@ -425,6 +432,21 @@ export function createRunSupervisor(options: RunSupervisorOptions): RunSuperviso
         ? { prepareTurn: ctx.prepareTurn }
         : init.parentRunId === undefined && options.prepareTurn
           ? { prepareTurn: options.prepareTurn }
+          : {}),
+      ...(ctx.beforeTurn
+        ? { beforeTurn: ctx.beforeTurn }
+        : options.beforeTurn
+          ? { beforeTurn: options.beforeTurn }
+          : {}),
+      ...(ctx.afterTurn
+        ? { afterTurn: ctx.afterTurn }
+        : options.afterTurn
+          ? { afterTurn: options.afterTurn }
+          : {}),
+      ...(ctx.onHookError
+        ? { onHookError: ctx.onHookError }
+        : options.onHookError
+          ? { onHookError: options.onHookError }
           : {}),
       ...(ctx.summarize
         ? { summarize: ctx.summarize }

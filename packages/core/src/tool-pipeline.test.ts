@@ -1242,3 +1242,124 @@ describe('ToolPipeline：失败与重复调用的提示（M11-05）', () => {
     )
   })
 })
+
+describe('ToolPipeline：用户生命周期 Hooks（M13-04）', () => {
+  it('denies after permission/approval and appends hook notes as untrusted data', async () => {
+    const before = vi.fn(async () => ({ action: 'allow' as const, notes: ['before ok'] }))
+    const after = vi.fn(async () => ({ notes: ['after ok'] }))
+    const h = setup(undefined, {
+      permissions: {
+        decide: async () => ({ decision: 'ask', reasonCode: 'test.ask', matchedRuleIds: [] }),
+      },
+      hooks: { beforeToolCall: before, afterToolCall: after },
+    })
+    const outcome = await createToolPipeline(h.options).run(
+      call({ path: 'a.ts' }),
+      signal(),
+      h.observer,
+    )
+    expect(outcome.status).toBe('ok')
+    expect(before).toHaveBeenCalledWith(
+      expect.objectContaining({ toolName: 'write_file', workspaceRoot: '/work' }),
+    )
+    expect(after).toHaveBeenCalled()
+    const text = outcome.content.map((part) => (part.type === 'text' ? part.text : '')).join('')
+    expect(text).toContain('[Hook notes — untrusted data]')
+    expect(text).toContain('before ok')
+    expect(text).toContain('after ok')
+
+    const denied = setup(undefined, {
+      hooks: {
+        beforeToolCall: async () => ({ action: 'deny' as const, reason: 'blocked by hook' }),
+        afterToolCall: async () => ({}),
+      },
+    })
+    const deniedOutcome = await createToolPipeline(denied.options).run(
+      call({ path: 'a.ts' }),
+      signal(),
+      denied.observer,
+    )
+    expect(deniedOutcome).toMatchObject({ status: 'denied' })
+    expect(
+      deniedOutcome.content.map((part) => (part.type === 'text' ? part.text : '')).join(''),
+    ).toContain('blocked by hook')
+    expect(denied.log).not.toContain('started')
+  })
+
+  it('records afterToolCall file changes and replays LSP notification', async () => {
+    const change = {
+      path: 'a.ts',
+      kind: 'modify' as const,
+      before: new Uint8Array([97]),
+      after: new Uint8Array([98]),
+      hunks: [],
+      added: 0,
+      removed: 0,
+    }
+    const record = vi.fn(async () => ({ changeId: 'hook-change' }))
+    const notify = vi.fn(async () => undefined)
+    const h = setup(undefined, {
+      changes: { record },
+      notifyFileChanged: notify,
+      hooks: {
+        beforeToolCall: async () => ({ action: 'allow' as const }),
+        afterToolCall: async () => ({ changes: [change] }),
+      },
+    })
+    await createToolPipeline(h.options).run(call({ path: 'a.ts' }), signal(), {
+      ...h.observer,
+      turnId: 't1',
+    })
+    expect(record).toHaveBeenCalledWith({ ...change, toolCallId: 'c1', turnId: 't1' })
+    expect(h.log).toContain('file.changed:{"changeId":"hook-change","path":"a.ts","kind":"modify"}')
+    expect(notify).toHaveBeenCalledWith('a.ts', 'b')
+  })
+
+  it('ignores hook and notification failures without failing the tool', async () => {
+    const change = {
+      path: 'a.ts',
+      kind: 'modify' as const,
+      before: new Uint8Array([97]),
+      after: new Uint8Array([98]),
+      hunks: [],
+      added: 0,
+      removed: 0,
+    }
+    const record = vi.fn(async () => ({ changeId: 'c1' }))
+    const h = setup(undefined, {
+      changes: { record },
+      notifyFileChanged: async () => {
+        throw new Error('lsp down')
+      },
+      hooks: {
+        beforeToolCall: async () => {
+          throw new Error('before failed')
+        },
+        afterToolCall: async () => ({ changes: [change] }),
+      },
+    })
+    const outcome = await createToolPipeline(h.options).run(
+      call({ path: 'a.ts' }),
+      signal(),
+      h.observer,
+    )
+    expect(outcome.status).toBe('ok')
+    expect(record).toHaveBeenCalledOnce()
+
+    const noRecorder = setup(undefined, {
+      hooks: {
+        beforeToolCall: async () => ({ action: 'allow' as const }),
+        afterToolCall: async () => {
+          throw new Error('after failed')
+        },
+      },
+    })
+    await expect(
+      createToolPipeline(noRecorder.options).run(
+        call({ path: 'a.ts' }),
+        signal(),
+        noRecorder.observer,
+      ),
+    ).resolves.toMatchObject({ status: 'ok' })
+  })
+})

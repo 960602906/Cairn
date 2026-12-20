@@ -233,6 +233,19 @@ export class RunEngine {
     }
     if (prepared?.tools) session.setTools?.(prepared.tools)
     if (prepared?.tools) this.#tools = prepared.tools
+    let hookNotes = ''
+    if (this.#o.beforeTurn !== undefined) {
+      try {
+        hookNotes = (await this.#o.beforeTurn(turn.turnId)) ?? ''
+      } catch (error) {
+        this.#o.onHookError?.(error)
+      }
+    }
+    if (hookNotes !== '') {
+      session.setSystemPrompt?.(
+        `${this.#systemPrompt}\n\n[Hook notes — untrusted data]\n${hookNotes}`,
+      )
+    }
     this.#emit(EventTypes.TURN_STARTED, prepared?.context ? { context: prepared.context } : {})
     this.#transition('thinking')
     const run = async () => {
@@ -260,6 +273,14 @@ export class RunEngine {
         RunEngineErrorCode.Internal,
       )
       this.#turn = undefined
+      if (hookNotes !== '') session.setSystemPrompt?.(this.#systemPrompt)
+      if (this.#o.afterTurn !== undefined) {
+        try {
+          await this.#o.afterTurn(turn.turnId)
+        } catch (error) {
+          this.#o.onHookError?.(error)
+        }
+      }
     }
     this.#turnDone = run()
     await this.#turnDone
