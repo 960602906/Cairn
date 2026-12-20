@@ -259,6 +259,8 @@
   "input.outsideWorkspace": "只能引用当前工作空间里的文件。",
   "input.someOutsideWorkspace": "只引用了工作空间内的文件，其余文件已忽略。",
   "input.needWorkspace": "先选择工作空间，再拖入或粘贴文件。",
+  "input.suggestion.hint": "Tab",
+  "input.suggestion.description": "当前有一条建议，按 Tab 填入",
   "status.idle": "空闲",
   "status.running": "运行中",
   "status.waiting_approval": "等待审批",

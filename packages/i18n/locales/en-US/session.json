@@ -259,6 +259,8 @@
   "input.outsideWorkspace": "You can only reference files inside the current workspace.",
   "input.someOutsideWorkspace": "Only files inside the workspace were referenced; the rest were ignored.",
   "input.needWorkspace": "Choose a workspace before dropping or pasting files.",
+  "input.suggestion.hint": "Tab",
+  "input.suggestion.description": "A suggestion is available. Press Tab to fill it in.",
   "status.idle": "Idle",
   "status.running": "Running",
   "status.waiting_approval": "Waiting for approval",

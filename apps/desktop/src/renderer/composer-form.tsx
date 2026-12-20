@@ -1,6 +1,6 @@
 /** 输入框表单（M11-06 从 Composer.tsx 拆出）：拖入/粘贴、附件、文本框与工具栏。 */
 import { ArrowUp, Paperclip, Square } from 'lucide-react'
-import type { FormEvent, MutableRefObject, RefObject } from 'react'
+import { useId, type FormEvent, type MutableRefObject, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import type {
   AgentDefinitionRef,
@@ -23,6 +23,7 @@ import { COMMAND_LIST_ID, commandOptionId } from './ComposerCommandList.js'
 import { ComposerHighlight } from './ComposerHighlight.js'
 import { MENTION_LIST_ID, type useMentionMenu } from './ComposerMentions.js'
 import { ContextUsage } from './composer/ContextUsage.js'
+import { ComposerSuggestion } from './composer/ComposerSuggestion.js'
 import { ModeMenu } from './composer/ModeMenu.js'
 import {
   FILE_DRAG_TYPE,
@@ -57,7 +58,7 @@ export interface ComposerFormProps {
   ) => void
   readonly text: string
   readonly setText: (text: string) => void
-  /** 空输入框里以占位文字显示的提示建议；没有时为 null。 */
+  /** 空输入框里显示的提示建议；没有时为 null。 */
   readonly suggestion: string | null
   readonly dismissSuggestion: () => void
   readonly setCommandNotice: (notice: CommandNotice | null) => void
@@ -162,6 +163,17 @@ export function ComposerForm(props: ComposerFormProps) {
     stop,
     canSend,
   } = props
+  const suggestionDescriptionId = useId()
+  const showSuggestion =
+    suggestion !== null &&
+    text === '' &&
+    attachments.length === 0 &&
+    !planMode &&
+    !goalMode &&
+    !sending &&
+    !active &&
+    !mention.open &&
+    !commandPanelOpen
   return (
     <form
       onSubmit={submit}
@@ -239,6 +251,10 @@ export function ComposerForm(props: ComposerFormProps) {
         <GithubContextChips items={githubContexts} onRemove={onRemoveGithubContext} />
       )}
       <div className="relative">
+        <ComposerSuggestion
+          suggestion={showSuggestion ? suggestion : null}
+          hint={t('input.suggestion.hint')}
+        />
         <textarea
           ref={textarea}
           rows={1}
@@ -246,6 +262,7 @@ export function ComposerForm(props: ComposerFormProps) {
           autoCapitalize="off"
           autoCorrect="off"
           aria-label={t('input.label')}
+          aria-describedby={showSuggestion ? suggestionDescriptionId : undefined}
           aria-expanded={commandPanelOpen || mention.open}
           aria-controls={
             mention.open ? MENTION_LIST_ID : commandPanelOpen ? COMMAND_LIST_ID : undefined
@@ -258,13 +275,11 @@ export function ComposerForm(props: ComposerFormProps) {
                 : undefined
           }
           placeholder={
-            suggestion !== null && text === '' && attachments.length === 0 && !planMode && !goalMode
-              ? suggestion
-              : planMode
-                ? t('composer.plan.placeholder')
-                : goalMode
-                  ? t('composer.goal.placeholder')
-                  : t('input.placeholder')
+            planMode
+              ? t('composer.plan.placeholder')
+              : goalMode
+                ? t('composer.goal.placeholder')
+                : t('input.placeholder')
           }
           value={text}
           onChange={(e) => {
@@ -284,7 +299,10 @@ export function ComposerForm(props: ComposerFormProps) {
                 : ''
             if (pasted) onPasteText?.(pasted)
           }}
-          className="relative block max-h-[200px] min-h-6 w-full resize-none overflow-y-hidden break-words bg-transparent px-1 text-body text-transparent caret-fg outline-none placeholder:text-faint"
+          className={cn(
+            'relative block max-h-[200px] min-h-6 w-full resize-none overflow-y-hidden break-words bg-transparent px-1 text-body text-transparent caret-fg outline-none',
+            showSuggestion ? 'placeholder:text-transparent' : 'placeholder:text-faint',
+          )}
         />
         <ComposerHighlight
           text={text}
@@ -292,6 +310,11 @@ export function ComposerForm(props: ComposerFormProps) {
           textarea={textarea}
           className="px-1 text-body text-fg break-words"
         />
+        {showSuggestion && (
+          <span id={suggestionDescriptionId} className="sr-only">
+            {t('input.suggestion.description')}
+          </span>
+        )}
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-1">
         <input
