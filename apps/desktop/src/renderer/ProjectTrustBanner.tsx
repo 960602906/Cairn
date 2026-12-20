@@ -26,7 +26,8 @@ export function ProjectTrustBanner({ projectId }: { readonly projectId: string }
 
   return (
     <div
-      role="status"
+      role="region"
+      aria-label={t('chat.trust.banner')}
       data-testid="project-trust-banner"
       className="flex shrink-0 items-center justify-between gap-3 border-b border-warn/30 bg-warn-soft px-4 py-1.5 text-note text-fg"
     >
