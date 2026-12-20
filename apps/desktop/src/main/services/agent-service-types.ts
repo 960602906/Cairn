@@ -21,10 +21,14 @@ import type {
   SkillSummary,
 } from '@cairn/protocol'
 import type { SessionEventService } from './event-service.js'
+import type { WorkspaceTrustCommands } from './workspace-trust-service.js'
 
 export interface AgentServiceOptions {
-  readonly storage: Pick<Storage, 'agents' | 'sessions' | 'mcpServers'>
+  readonly storage: Pick<Storage, 'agents' | 'sessions' | 'mcpServers'> &
+    Partial<Pick<Storage, 'projects'>>
   readonly events: Pick<SessionEventService, 'readAfter'>
+  /** 项目信任模型（M13-03）：项目级 Agent 仅在有效信任时加载。省略时按未信任处理。 */
+  readonly workspaceTrust?: WorkspaceTrustCommands | undefined
   /** 已安装 / 内置（含项目内）技能的摘要；校验与生效配置用。 */
   readonly skills: {
     list(input: { projectId?: string }): { skills: SkillSummary[] }
@@ -44,6 +48,9 @@ export interface AgentCommands {
     source?: AgentSource | undefined
     status?: 'draft' | 'published' | undefined
     query?: string | undefined
+    /** 项目级 Agent（M13-05）：按会话或项目列出受信任项目的 `.cairn/agents/*.md`。 */
+    sessionId?: string | undefined
+    projectId?: string | undefined
   }): { agents: AgentSummary[] }
   get(input: { agentId: string; version?: number | undefined }): AgentDetail
   saveDraft(input: { definition: AgentDraftInput }): AgentDetail
@@ -68,6 +75,10 @@ export interface AgentService extends AgentCommands {
   agentExists(agentId: string): boolean
   /** 运行引用：已发布版本按 `id@version`，草稿按当前内容哈希。 */
   definition(ref: RunAgentRef): AgentDefinition | undefined
+  /** 当前会话可用的 Agent 定义（含受信任项目 Agent，必要时写入版本快照）。 */
+  definitionForSession(agentId: string, sessionId: string): AgentDefinition | undefined
+  /** 当前会话所属项目可委派的项目级 Agent id（已同步快照）。 */
+  projectAgentIdsForSession(sessionId: string): string[]
   /** 按 Agent 的选择过滤这一轮的技能。 */
   skillsFor(ref: RunAgentRef, sessionId: string): SkillCatalogEntry[]
   /** 按 Agent 的选择过滤这一轮的 MCP 工具。 */

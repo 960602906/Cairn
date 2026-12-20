@@ -300,7 +300,7 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
     },
     // 委派目标（M4-02）：已发布定义、模型、凭据、工具与工作区方式。凭据只经私有接口传回宿主内存。
     resolveDelegation: async (sessionId, agentId) => {
-      const definition = agents.get({ agentId }).published
+      const definition = agents.definitionForSession(agentId, sessionId)
       if (!definition) return undefined
       const session = storage.sessions.get(sessionId)
       const sessionModel = session?.model ?? settings.get().defaultModel
@@ -327,9 +327,9 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
         workspace: definition.permissions === 'read-only' ? 'shared' : 'isolated',
       }
     },
-    resolveDelegateTargets: (_sessionId, agentIds) =>
+    resolveDelegateTargets: (sessionId, agentIds) =>
       agentIds.flatMap((id) => {
-        const published = agents.get({ agentId: id }).published
+        const published = agents.definitionForSession(id, sessionId)
         if (!published) return []
         const name = published.name['zh-CN'] ?? published.name['en-US'] ?? id
         const description = published.description['zh-CN'] ?? published.description['en-US'] ?? ''

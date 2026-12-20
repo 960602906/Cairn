@@ -61,7 +61,7 @@ import { createMemoryExtractService } from './services/memory-extract-service.js
 import { createSkillService } from './services/skill-service.js'
 import { createHubService } from './services/hub-service.js'
 import { createMcpService } from './services/mcp-service.js'
-import { createAgentService } from './services/agent-service.js'
+import { createStartupAgents, resolveSessionAgentWithProject } from './startup-agents.js'
 import { createProjectService } from './services/project-service.js'
 import { cloneGitRepository } from './services/git-clone.js'
 import {
@@ -339,12 +339,13 @@ const mcp = createMcpService({
   onError: reportError,
 })
 /** Agent 定义（M3-11）：内置编程助手 + 用户/导入的 Agent，草稿与已发布版本分开。 */
-const agents = createAgentService({
+const { agents } = createStartupAgents({
   storage,
   events,
   skills,
   mcp,
   models: { has: (model) => settings.hasModel(model) },
+  safeMode: safeModeStatus.enabled,
 })
 /**
  * 记忆写入（M7-03）：`remember` 工具经宿主转交到这里，按 Agent 定义提议或直接生效。
@@ -437,10 +438,8 @@ const sessions = createSessionManager({
   readBlob: (hash) => blobs.get(hash),
   runDefaults: RUN_DEFAULTS,
   resolveAgent: (agent) => agents.definition(agent),
-  resolveSessionAgent: (sessionId, agent) => {
-    const definition = agents.definition(agent)
-    return definition && teams.applySessionTeam(sessionId, definition)
-  },
+  resolveSessionAgent: (sessionId, agent) =>
+    resolveSessionAgentWithProject(sessionId, agent, agents, teams),
   resolveTeam: (teamId) => teams.resolveTeam(teamId),
   resolveTeamAgent: (teamId) => teams.definitionForTeam(teamId),
   models: { defaultModel: () => settings.get().defaultModel, has: settings.hasModel },

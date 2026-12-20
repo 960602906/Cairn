@@ -19,7 +19,7 @@ export const LocalizedText = z
   .strict()
 export type LocalizedText = z.infer<typeof LocalizedText>
 
-export const AgentSource = z.enum(['builtin', 'user', 'imported'])
+export const AgentSource = z.enum(['builtin', 'user', 'imported', 'project'])
 export type AgentSource = z.infer<typeof AgentSource>
 
 export const AgentStatus = z.enum(['draft', 'published'])
@@ -238,6 +238,11 @@ export const AgentSummary = z.object({
   /** `fixed` 时的主模型。 */
   model: ModelRef.optional(),
   updatedAt: z.number().int().nonnegative(),
+  /** 项目级 Agent（`.cairn/agents/*.md`）：所属项目与源文件相对路径（M13-05）。 */
+  projectId: Id.optional(),
+  filePath: z.string().min(1).optional(),
+  /** 被同名用户 Agent 盖住时不进入委派候选。 */
+  shadowed: z.boolean().optional(),
 })
 export type AgentSummary = z.infer<typeof AgentSummary>
 
@@ -264,6 +269,10 @@ export const AgentDetail = z.object({
   draft: AgentDraft.optional(),
   published: AgentDefinition.optional(),
   validation: AgentValidationResult,
+  /** 项目级 Agent 的来源信息（M13-05）。 */
+  projectId: Id.optional(),
+  filePath: z.string().min(1).optional(),
+  shadowed: z.boolean().optional(),
 })
 export type AgentDetail = z.infer<typeof AgentDetail>
 

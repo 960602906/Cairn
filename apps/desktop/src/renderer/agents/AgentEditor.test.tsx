@@ -405,6 +405,66 @@ describe('AgentEditor sections and actions', () => {
     await waitFor(() => expect(onOpenAgent).toHaveBeenCalledWith('user.copy'))
   })
 
+  it('shows project agents as read-only and duplicates them', async () => {
+    const project: AgentDetail = {
+      ...mockDetail,
+      agentId: 'project:p1:reviewer',
+      source: 'project',
+      projectId: 'p1',
+      filePath: '.cairn/agents/reviewer.md',
+      shadowed: false,
+      draft: undefined,
+      published: {
+        ...mockDetail.published!,
+        id: 'project:p1:reviewer',
+        source: 'project',
+        name: { 'zh-CN': '项目评审员', 'en-US': 'Project Reviewer' },
+        description: { 'zh-CN': '来自项目' },
+      },
+    }
+    const onOpenAgent = vi.fn()
+    const duplicate = vi.fn(() => ({ ...mockDetail, agentId: 'user.copy' }))
+    const request = vi.fn(async (_method: string, _params: unknown) => ({}))
+    ;(window as { cairn?: unknown }).cairn = {
+      ready: async () => ({ ok: true, result: undefined }),
+      request: async (method: string, params: unknown) => ({
+        ok: true,
+        result: await request(method, params),
+      }),
+      on: () => () => undefined,
+    }
+    const store = makeStore({
+      'agent.get': () => project,
+      'agent.duplicate': duplicate,
+    })
+    try {
+      renderEditor(store, { agentId: 'project:p1:reviewer', initial: project, onOpenAgent })
+
+      expect(await screen.findByText(/项目 Agent 来自/)).toBeDefined()
+      expect(screen.getByText('项目只读')).toBeDefined()
+      expect(screen.getByLabelText('英文名称').closest('fieldset')?.disabled).toBe(true)
+      expect(screen.queryByRole('button', { name: '保存草稿' })).toBeNull()
+      expect(screen.queryByRole('button', { name: /^发布/ })).toBeNull()
+      expect(screen.queryByRole('button', { name: '更多操作' })).toBeNull()
+
+      fireEvent.click(screen.getByRole('button', { name: '打开源文件' }))
+      await waitFor(() =>
+        expect(request).toHaveBeenCalledWith('fs.reveal', {
+          projectId: 'p1',
+          path: '.cairn/agents/reviewer.md',
+        }),
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: '复制为新 Agent' }))
+      await waitFor(() =>
+        expect(duplicate).toHaveBeenCalledWith({ agentId: 'project:p1:reviewer' }),
+      )
+      await waitFor(() => expect(onOpenAgent).toHaveBeenCalledWith('user.copy'))
+    } finally {
+      delete (window as { cairn?: unknown }).cairn
+    }
+  })
+
   it('unarchives an archived agent', async () => {
     const archived: AgentDetail = { ...mockDetail, archived: true }
     const onChanged = vi.fn()

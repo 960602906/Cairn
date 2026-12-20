@@ -106,12 +106,16 @@ export function AgentsPage({
   const { t } = useTranslation('agents')
   const agents = useSessionStore((s) => s.agents)
   const refreshAgents = useSessionStore((s) => s.refreshAgents)
+  const activeSessionId = useSessionStore((s) => s.activeSessionId)
   const [filter, setFilter] = useState<Filter>('all')
   const [query, setQuery] = useState('')
 
   useEffect(() => {
-    void refreshAgents({ includeArchived: true })
-  }, [refreshAgents])
+    void refreshAgents({
+      includeArchived: true,
+      ...(activeSessionId === undefined ? {} : { sessionId: activeSessionId }),
+    })
+  }, [refreshAgents, activeSessionId])
 
   const open = useCallback((agent: AgentSummary) => onOpen(agent.agentId), [onOpen])
   const visible = filterAgents(agents, filter, query)

@@ -470,6 +470,8 @@ export interface SessionActions extends SessionMessagesActions {
     source?: AgentSource
     status?: 'draft' | 'published'
     query?: string
+    sessionId?: string
+    projectId?: string
   }): Promise<AgentSummary[] | undefined>
   /** 重新读取团队模板（M7-09），供输入框选择器使用；失败时返回 undefined。 */
   refreshTeams(includeArchived?: boolean): Promise<AgentTeamSummary[] | undefined>

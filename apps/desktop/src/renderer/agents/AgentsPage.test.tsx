@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { I18nextProvider } from 'react-i18next'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from '@cairn/i18n'
@@ -180,6 +180,46 @@ describe('AgentsPage component', () => {
     fireEvent.click(screen.getByRole('radio', { name: '已归档' }))
     expect(screen.getAllByText('已归档').length).toBeGreaterThan(0)
     expect(screen.queryByText('编程助手')).toBeNull()
+  })
+
+  it('shows project agents and refreshes with the active session', async () => {
+    const requests: unknown[] = []
+    const projectAgent: AgentSummary = {
+      ...mockAgents[0]!,
+      agentId: 'project:p1:reviewer',
+      source: 'project',
+      name: { 'zh-CN': '项目评审员', 'en-US': 'Project Reviewer' },
+      description: { 'zh-CN': '来自项目', 'en-US': 'From project' },
+      projectId: 'p1',
+      filePath: '.cairn/agents/reviewer.md',
+      shadowed: false,
+    }
+    const fakeApi = {
+      request: async (method: string, params: unknown) => {
+        if (method === 'agent.list') {
+          requests.push(params)
+          return { agents: [...mockAgents, projectAgent] }
+        }
+        return undefined
+      },
+      on: () => () => {},
+    }
+    const store = createSessionStore(fakeApi as unknown as MainApi)
+    await store.getState().refreshAgents()
+    requests.length = 0
+    store.setState({ activeSessionId: 's1' })
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SessionStoreContext.Provider value={store}>
+          <AgentsPage onOpen={vi.fn()} />
+        </SessionStoreContext.Provider>
+      </I18nextProvider>,
+    )
+
+    expect(await screen.findByText('项目评审员')).toBeDefined()
+    expect(screen.getByText('项目只读')).toBeDefined()
+    await waitFor(() => expect(requests).toContainEqual({ includeArchived: true, sessionId: 's1' }))
   })
 
   it('shows the custom empty state only under the custom filter', async () => {

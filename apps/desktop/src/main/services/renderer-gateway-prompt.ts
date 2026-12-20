@@ -87,7 +87,7 @@ export async function expandPromptInput(
   const agentExpansion = expandPromptAgents(
     requested.agents === undefined || requested.agents.length === 0
       ? []
-      : (deps.agents.list({}).agents as readonly AgentSummary[]),
+      : (deps.agents.list({ sessionId }).agents as readonly AgentSummary[]),
     requested.agents ?? [],
     requested.agents === undefined || requested.agents.length === 0
       ? undefined

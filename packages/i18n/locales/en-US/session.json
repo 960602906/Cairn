@@ -589,6 +589,8 @@
   "composer.agent.archived": "Archived",
   "composer.agent.section": "Single agents",
   "composer.agent.builtin": "Built-in",
+  "composer.agent.project": "Project read-only",
+  "composer.agent.projectMeta": "Project read-only · from .cairn/agents/",
   "composer.agent.canDelegate": "Can delegate to Explorer, Reviewer, and Tester",
   "composer.agent.meta": "{{description}} · v{{version}}",
   "composer.agent.more": "More agents",
