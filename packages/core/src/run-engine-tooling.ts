@@ -75,7 +75,12 @@ export async function executeToolCall(
     case 'ok':
       ctx.emit(EventTypes.TOOL_COMPLETED, {
         toolCallId,
-        output: [...outcome.content],
+        // 落库事件只保留 blobRef（ADR-0052）；base64 data 仅留在内存态结果里交给模型。
+        output: outcome.content.map((part) =>
+          part.type === 'image' && part.data !== undefined
+            ? { type: 'image', blobRef: part.blobRef, mimeType: part.mimeType }
+            : part,
+        ),
         ...(outcome.truncated ? { truncated: true } : {}),
         durationMs: Math.max(0, ctx.now() - (startedAt ?? ctx.now())),
         ...(outcome.display ? { display: outcome.display } : {}),

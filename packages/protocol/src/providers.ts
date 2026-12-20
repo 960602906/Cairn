@@ -76,6 +76,11 @@ export const ModelProfile = z.object({
   supportsTools: z.boolean(),
   supportsParallelToolCalls: z.boolean(),
   supportsReasoning: z.boolean(),
+  /**
+   * 是否支持图片输入（M13-07）。省略时按不支持处理；内置模型目录给出推测值，
+   * 自定义模型可在编辑弹窗里配置。
+   */
+  supportsVision: z.boolean().optional(),
   /** 可选存档字段；运行时会话强度在输入框模型菜单设置，未设置时按 `high`。 */
   thinkingLevel: ReasoningEffort.optional(),
   verifiedAt: Timestamp.optional(),
@@ -221,6 +226,7 @@ export const ModelCapabilities = ModelProfile.pick({
   supportsTools: true,
   supportsParallelToolCalls: true,
   supportsReasoning: true,
+  supportsVision: true,
 })
 export type ModelCapabilities = z.infer<typeof ModelCapabilities>
 

@@ -324,6 +324,7 @@
   "providers.model.enabledCount": "{{enabled}} of {{total}} models enabled",
   "providers.model.matched": "{{count}} matched",
   "providers.model.reasoning": "thinking",
+  "providers.model.vision": "Vision input",
   "providers.model.noTools": "no tools",
   "providers.model.enable": "Enable {{name}}",
   "providers.model.remove": "Remove {{name}}",

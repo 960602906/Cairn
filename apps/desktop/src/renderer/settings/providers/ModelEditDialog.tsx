@@ -259,6 +259,11 @@ export function ModelEditDialog({
               checked={draft.supportsReasoning}
               onChange={(supportsReasoning) => patch({ supportsReasoning })}
             />
+            <CapabilityRow
+              label={t('providers.model.vision')}
+              checked={draft.supportsVision === true}
+              onChange={(supportsVision) => patch({ supportsVision })}
+            />
           </div>
 
           <div className="flex items-center gap-1.5">

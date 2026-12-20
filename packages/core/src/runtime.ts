@@ -43,6 +43,8 @@ export interface ModelProfile {
   readonly supportsTools: boolean
   readonly supportsParallelToolCalls: boolean
   readonly supportsReasoning: boolean
+  /** 是否支持图片输入（M13-07）；省略按不支持处理。 */
+  readonly supportsVision?: boolean
   /** 单价（M1-14b）；没有时不估算费用，`maxCostPerTurn` 不生效。 */
   readonly pricing?: ModelPricing
 }

@@ -811,6 +811,40 @@ describe('truncateOutput', () => {
     ]
     expect(truncateOutput(content, 3)).toEqual({ content, truncated: false })
   })
+
+  it('截断超长文本时完整保留图片片段', () => {
+    const image = {
+      type: 'image' as const,
+      blobRef: 'b'.repeat(64),
+      mimeType: 'image/png',
+      data: 'BASE64DATA',
+    }
+    const result = truncateOutput([...text('token '.repeat(4_000)), image], 50)
+    expect(result.truncated).toBe(true)
+    expect(result.content.filter((part) => part.type === 'image')).toEqual([image])
+    const first = result.content[0]
+    expect(first?.type).toBe('text')
+    if (first?.type === 'text') expect(first.text).toContain('truncated')
+  })
+
+  it('caps the number of kept images and notes how many were omitted', () => {
+    const images = Array.from({ length: 6 }, (_, index) => ({
+      type: 'image' as const,
+      blobRef: `ref-${index}`,
+      mimeType: 'image/png',
+    }))
+    const result = truncateOutput(images, 1_000)
+    expect(result.truncated).toBe(true)
+    expect(result.content.filter((part) => part.type === 'image')).toHaveLength(4)
+    expect(result.content.filter((part) => part.type === 'image')).toEqual(images.slice(0, 4))
+    const note = result.content.find((part) => part.type === 'text')
+    expect(note?.type === 'text' ? note.text : '').toContain('2 image(s) omitted')
+  })
+
+  it('keeps image-only results intact when under the image limit', () => {
+    const content = [{ type: 'image' as const, blobRef: 'ref', mimeType: 'image/png', data: 'x' }]
+    expect(truncateOutput(content, 1)).toEqual({ content, truncated: false })
+  })
 })
 
 describe('RunEngine 接入流水线', () => {

@@ -327,14 +327,21 @@ const errorOutcome = (
 
 const cancelled: ToolOutcome = { status: 'cancelled', content: text('Tool call was cancelled.') }
 
+/** 单次工具结果最多保留的图片片段数量（M13-07）。 */
+export const MAX_TOOL_OUTPUT_IMAGES = 4
+
 /**
- * 工具自己没有截断到上限以内时的兜底（架构 §9.4）：保留开头和结尾，中间注明截断的字符数与分段获取的办法。
+ * 工具自己没有截断到上限以内时的兜底（架构 §9.4）：只截断文本部分（保留开头和结尾，中间注明
+ * 截断的字符数与分段获取的办法）；图片片段完整保留，仅受单次最大图片数量上限控制（M13-07）。
  */
 export function truncateOutput(
   content: readonly ContentPart[],
   maxTokens: number,
 ): { content: ContentPart[]; truncated: boolean } {
-  const joined = content.map((p) => (p.type === 'text' ? p.text : '')).join('')
+  const joined = content
+    .filter((part): part is Extract<ContentPart, { type: 'text' }> => part.type === 'text')
+    .map((part) => part.text)
+    .join('')
   const result = truncateMiddle(
     joined,
     maxTokens,
@@ -343,8 +350,25 @@ export function truncateOutput(
       `(about ${maxTokens} tokens). Request a smaller part, e.g. read_file with offset and limit, ` +
       `a more specific search, or a command that filters its output.]\n\n`,
   )
-  if (result.omitted === 0) return { content: [...content], truncated: false }
-  return { content: text(result.text), truncated: true }
+  const images = content.filter(
+    (part): part is Extract<ContentPart, { type: 'image' }> => part.type === 'image',
+  )
+  const keptImages = images.slice(0, MAX_TOOL_OUTPUT_IMAGES)
+  const others = content.filter((part) => part.type !== 'text' && part.type !== 'image')
+  const droppedImages = images.length - keptImages.length
+  if (result.omitted === 0 && droppedImages === 0) {
+    return { content: [...content], truncated: false }
+  }
+  let textOutput = result.omitted === 0 ? joined : result.text
+  if (droppedImages > 0) {
+    textOutput += `\n\n[... ${droppedImages} image(s) omitted: a tool result keeps at most ${MAX_TOOL_OUTPUT_IMAGES} images.]\n\n`
+  }
+  const next: ContentPart[] = [
+    ...(textOutput === '' ? [] : text(textOutput)),
+    ...others,
+    ...keptImages,
+  ]
+  return { content: next, truncated: true }
 }
 
 /** 中止时 reject，用来与可能不响应信号的等待竞争。 */

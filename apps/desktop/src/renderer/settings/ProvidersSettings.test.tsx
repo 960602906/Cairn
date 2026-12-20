@@ -736,6 +736,7 @@ describe('ProvidersSettings', () => {
     await userEvent.type(within(model).getByLabelText('显示名称'), 'Pro')
     await userEvent.click(within(model).getByRole('switch', { name: '并行工具调用' }))
     await userEvent.click(within(model).getByRole('switch', { name: '支持思考' }))
+    await userEvent.click(within(model).getByRole('switch', { name: '支持视觉输入' }))
     const context = within(model).getByLabelText('上下文长度') as HTMLInputElement
     await userEvent.clear(context)
     await userEvent.type(context, '0{Enter}')

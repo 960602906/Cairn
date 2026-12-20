@@ -19,6 +19,8 @@ import {
 import { createPrewarmedHostSpawner, createUtilityHostSpawner } from './services/host-process.js'
 import { createHostSupervisor } from './services/host-supervisor.js'
 import { createLspService } from './services/lsp-service.js'
+import { createBlobStore } from './services/blob-store.js'
+import { createBrowserPreviewService } from './services/browser-preview-service.js'
 import { CredentialErrorCode } from './services/credential-store.js'
 import { loadProjectAgentsMd } from './services/agents-md.js'
 import { latestBrief } from './services/brief.js'
@@ -82,6 +84,10 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
   const lsp = createLspService({
     safeMode: () => Boolean(safeMode),
     autoStartOnEdit: () => settings.get().lspAutoStartOnEdit === true,
+  })
+  const browserPreview = createBrowserPreviewService({
+    blobs: createBlobStore(paths.blobs),
+    safeMode: () => Boolean(safeMode),
   })
   const workspaceTrust = createWorkspaceTrustService({ storage, safeMode: () => Boolean(safeMode) })
   const hooks = createHookService({
@@ -373,6 +379,8 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
       mcp.call(serverId, toolName, input, maxOutputTokens),
     lspQuery: (params) => lsp.query(params),
     lspNotifyFileChanged: (params) => lsp.notifyFileChanged(params),
+    browserPreview: (params) => browserPreview.preview(params),
+    resolveSafeMode: () => Boolean(safeMode),
     scheduleChat: {
       assertAllowed(sessionId) {
         const kind = storage.sessions.get(sessionId)?.kind

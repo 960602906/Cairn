@@ -36,6 +36,7 @@ import type {
   HostForMain,
   WebFetchResult,
   WebSearchResponse,
+  BrowserPreviewResult,
   HookConfig,
 } from '@cairn/protocol'
 import type { z } from 'zod'
@@ -58,6 +59,7 @@ export type HostInit = Omit<
   | 'sandbox'
   | 'artifactsDir'
   | 'hooks'
+  | 'safeMode'
 >
 
 /** 命令沙箱的初始化配置（M5-04）；由沙箱服务解析，随 `host.init` 下发。 */
@@ -468,6 +470,13 @@ export interface HostSupervisorOptions {
       readonly source?: string | undefined
     }[]
   }>
+  /** 本地回环浏览器预览（M13-07）：主进程离屏窗口采集控制台、DOM 与截图。 */
+  readonly browserPreview?: (params: {
+    readonly url: string
+    readonly waitTimeoutMs?: number | undefined
+  }) => Promise<BrowserPreviewResult>
+  /** 安全模式（M13-07）：随 `host.init` 下发，禁用浏览器预览等本地能力。 */
+  readonly resolveSafeMode?: () => boolean
   /**
    * 交互式聊天里管理定时任务（ADR-0053）。省略时相关 `host.schedule.*` 报 `run.unsupported`。
    */

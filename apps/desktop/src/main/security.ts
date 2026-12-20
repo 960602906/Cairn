@@ -191,6 +191,49 @@ export function hardenWebContents(contents: WebContentsLike, options: HardenOpti
   })
 }
 
+/**
+ * 预览专用 WebContents 的安全边界（M13-07）：只允许回环 HTTP，禁止新窗口与 `<webview>`。
+ * 注意：`security.ts` 会被 `electron.vite.config.ts` 直接加载，因此这里不能运行时导入工作区 TS 包；
+ * 与 `@cairn/protocol` 的 `isAllowedPreviewUrl` 保持同一规则。
+ */
+const LOCAL_PREVIEW_URL = /^http:\/\/(?:localhost|127\.0\.0\.1)(?::([0-9]{1,5}))?(?:[/?#][^\s]*)?$/i
+
+function isAllowedPreviewUrl(raw: string): boolean {
+  const value = raw.trim()
+  if (value === '' || /\s/.test(value)) return false
+  const match = LOCAL_PREVIEW_URL.exec(value)
+  if (!match) return false
+  if (match[1] === undefined) return true
+  const port = Number(match[1])
+  return Number.isInteger(port) && port >= 1 && port <= 65535
+}
+
+export function hardenPreviewWebContents(
+  contents: WebContentsLike,
+  options: {
+    readonly onBlocked?: (kind: 'navigate' | 'redirect' | 'window' | 'webview', url: string) => void
+  } = {},
+): void {
+  const { onBlocked } = options
+  const guard =
+    (kind: 'navigate' | 'redirect') =>
+    (event: { preventDefault(): void; readonly url: string }) => {
+      if (isAllowedPreviewUrl(event.url)) return
+      event.preventDefault()
+      onBlocked?.(kind, event.url)
+    }
+  contents.on('will-navigate', guard('navigate'))
+  contents.on('will-redirect', guard('redirect'))
+  contents.on('will-attach-webview', (event) => {
+    event.preventDefault()
+    onBlocked?.('webview', '')
+  })
+  contents.setWindowOpenHandler(({ url }) => {
+    onBlocked?.('window', url)
+    return { action: 'deny' }
+  })
+}
+
 /** 允许的权限。写剪贴板用于"复制"按钮。 */
 export const ALLOWED_PERMISSIONS: ReadonlySet<string> = new Set(['clipboard-sanitized-write'])
 

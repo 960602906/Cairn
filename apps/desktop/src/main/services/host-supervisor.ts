@@ -336,6 +336,15 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
         return options.lspNotifyFileChanged(params)
       })
 
+      endpoint.handle('host.browser.preview', async (params) => {
+        if (!options.browserPreview) {
+          throw new RpcError('browser_preview.unavailable', {
+            detail: 'Browser preview is unavailable.',
+          })
+        }
+        return options.browserPreview(params)
+      })
+
       endpoint.handle('changes.record', (input) => {
         if (!options.recordChange) throw new RpcError(RunSupervisorErrorCode.Unsupported)
         return options.recordChange(sessionId, runId, input)
@@ -514,6 +523,7 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
         const instructions = options.resolveInstructions?.()
         const hooks = options.resolveHooks?.(sessionId)
         const shell = options.resolveShell?.()
+        const safeMode = options.resolveSafeMode?.()
         const mcpTools = options.resolveMcpTools?.(sessionId, init.agent)
         const agentDefinition = options.resolveAgentDefinition?.(init.agent, sessionId)
         const artifactsDir = options.resolveArtifactsDir?.(sessionId)
@@ -533,6 +543,7 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
             ...(instructions ? { instructions } : {}),
             ...(hooks && hooks.length > 0 ? { hooks: [...hooks] } : {}),
             ...(shell ? { shell } : {}),
+            ...(safeMode ? { safeMode } : {}),
             ...(sandbox ? { sandbox } : {}),
             ...(mcpTools && mcpTools.length > 0 ? { mcpTools: [...mcpTools] } : {}),
           },

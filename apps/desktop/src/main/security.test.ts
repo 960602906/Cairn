@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
 import {
   buildContentSecurityPolicy,
+  hardenPreviewWebContents,
   hardenWebContents,
   isAppUrl,
   isExternalUrl,
@@ -175,6 +176,43 @@ function fakeContents() {
   }
   return { contents, fire, open: (url: string) => openHandler?.({ url }) }
 }
+
+describe('hardenPreviewWebContents（M13-07）', () => {
+  it('allows loopback HTTP navigation and blocks everything else', () => {
+    const { contents, fire } = fakeContents()
+    const onBlocked = vi.fn()
+    hardenPreviewWebContents(contents, { onBlocked })
+
+    expect(fire('will-navigate', 'http://127.0.0.1:3000/page')).toBe(false)
+    expect(fire('will-redirect', 'http://localhost:5173/')).toBe(false)
+    expect(fire('will-redirect', 'http://localhost/')).toBe(false)
+    expect(fire('will-navigate', '  http://localhost:3000/trimmed  ')).toBe(false)
+    expect(fire('will-navigate', 'http://169.254.169.254/latest')).toBe(true)
+    expect(fire('will-redirect', 'https://example.com')).toBe(true)
+    expect(fire('will-navigate', 'file:///etc/passwd')).toBe(true)
+    expect(fire('will-navigate', 'http://localhost:70000/')).toBe(true)
+    expect(fire('will-navigate', 'http://localhost:3000/a b')).toBe(true)
+    expect(fire('will-navigate', '   ')).toBe(true)
+    expect(fire('will-attach-webview')).toBe(true)
+    expect(onBlocked.mock.calls).toEqual([
+      ['navigate', 'http://169.254.169.254/latest'],
+      ['redirect', 'https://example.com'],
+      ['navigate', 'file:///etc/passwd'],
+      ['navigate', 'http://localhost:70000/'],
+      ['navigate', 'http://localhost:3000/a b'],
+      ['navigate', '   '],
+      ['webview', ''],
+    ])
+  })
+
+  it('denies all popup windows for preview contents', () => {
+    const { contents, open } = fakeContents()
+    const onBlocked = vi.fn()
+    hardenPreviewWebContents(contents, { onBlocked })
+    expect(open('http://localhost:3000/child')).toEqual({ action: 'deny' })
+    expect(onBlocked).toHaveBeenCalledWith('window', 'http://localhost:3000/child')
+  })
+})
 
 describe('hardenWebContents', () => {
   it('blocks navigation and redirects away from the app', () => {
