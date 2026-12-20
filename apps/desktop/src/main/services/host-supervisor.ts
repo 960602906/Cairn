@@ -512,6 +512,7 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
         const checkpoints = options.resolveCheckpoints?.(sessionId)
         const git = options.resolveGit?.()
         const instructions = options.resolveInstructions?.()
+        const hooks = options.resolveHooks?.(sessionId)
         const shell = options.resolveShell?.()
         const mcpTools = options.resolveMcpTools?.(sessionId, init.agent)
         const agentDefinition = options.resolveAgentDefinition?.(init.agent, sessionId)
@@ -530,6 +531,7 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
             ...(checkpoints ? { checkpoints } : {}),
             ...(git ? { git: { binary: git.binary, ...(git.env ? { env: git.env } : {}) } } : {}),
             ...(instructions ? { instructions } : {}),
+            ...(hooks && hooks.length > 0 ? { hooks: [...hooks] } : {}),
             ...(shell ? { shell } : {}),
             ...(sandbox ? { sandbox } : {}),
             ...(mcpTools && mcpTools.length > 0 ? { mcpTools: [...mcpTools] } : {}),

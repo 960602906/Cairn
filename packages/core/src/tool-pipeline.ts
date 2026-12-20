@@ -28,6 +28,7 @@ import type {
   ToolDisplay,
 } from '@cairn/protocol'
 import { TOOL_OUTPUT_MAX_TOKENS, truncateMiddle } from './context-budget.js'
+import { decodeHookBytes } from './hooks.js'
 import type { Logger } from './logger.js'
 import type { ApprovalDecision } from './run-supervisor.js'
 import type { AbortSignalLike, RuntimeToolCall, RuntimeToolEffect } from './runtime.js'
@@ -220,6 +221,29 @@ export interface ToolChangeRecorder {
   ): Promise<{ changeId: string }>
 }
 
+/** 用户在工具调用前后挂载的 Hook；权限引擎的 deny/ask 优先，Hook 只能进一步拒绝。 */
+export interface ToolPipelineHookInput {
+  readonly toolName: string
+  readonly input: unknown
+  readonly targets: { readonly paths?: readonly string[] }
+  readonly workspaceRoot: string
+  readonly signal: AbortSignalLike
+}
+
+export interface ToolPipelineHookResult {
+  /** 作为不可信系统附注追加到工具结果。 */
+  readonly notes?: readonly string[]
+  /** 写后 Hook 造成的新改动，作为独立 file_changes 追加（ADR-0005）。 */
+  readonly changes?: readonly ToolFileChange[]
+}
+
+export interface ToolPipelineHooks {
+  beforeToolCall(
+    input: ToolPipelineHookInput,
+  ): Promise<{ action: 'allow' | 'deny'; reason?: string; notes?: readonly string[] }>
+  afterToolCall(input: ToolPipelineHookInput): Promise<ToolPipelineHookResult>
+}
+
 export interface ToolPipelineOptions {
   readonly registry: ToolRegistry
   /** 当前 Agent 是否可以使用该工具（`tools.allow`），默认都可以。 */
@@ -235,6 +259,8 @@ export interface ToolPipelineOptions {
   readonly askUser?: AskUserGate
   readonly notifyFileChanged?: (path: string, content: string) => Promise<string | undefined>
   readonly checkpoints: ToolCheckpoints
+  /** 用户生命周期 Hooks（M13-04）；仅在权限与审批之后执行。 */
+  readonly hooks?: ToolPipelineHooks | undefined
   /** 改动记录；省略时写类工具的改动不留记录。 */
   readonly changes?: ToolChangeRecorder
   readonly workspaceRoot: string
@@ -561,6 +587,25 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
       }
       // 7. 前置检查点
       let checkpointNote: string | undefined
+      const hookNotes: string[] = []
+      if (options.hooks !== undefined) {
+        try {
+          const gate = await guard(signal, () =>
+            options.hooks!.beforeToolCall({
+              toolName: call.name,
+              input,
+              targets,
+              workspaceRoot: options.workspaceRoot,
+              signal,
+            }),
+          )
+          if (gate.action === 'deny') return denied(gate.reason ?? 'Blocked by a user hook.')
+          if (gate.notes !== undefined) hookNotes.push(...gate.notes)
+        } catch (error) {
+          if (error instanceof CancelledError) throw error
+          ctx.log.warn('beforeToolCall hook failed', { error: String(error) })
+        }
+      }
       if (CHECKPOINT_CATEGORIES.has(definition.category)) {
         try {
           const info = await guard(signal, () => options.checkpoints.create('before_command'))
@@ -620,9 +665,56 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
         release()
       }
       // 9. 后处理
+      if (options.hooks !== undefined) {
+        try {
+          const hookResult = await guard(signal, () =>
+            options.hooks!.afterToolCall({
+              toolName: call.name,
+              input,
+              targets,
+              workspaceRoot: options.workspaceRoot,
+              signal,
+            }),
+          )
+          if (hookResult.notes !== undefined) hookNotes.push(...hookResult.notes)
+          for (const change of hookResult.changes ?? []) {
+            if (options.changes === undefined) continue
+            const { changeId } = await options.changes.record({
+              ...change,
+              toolCallId: call.id,
+              ...(observer.turnId === undefined ? {} : { turnId: observer.turnId }),
+            })
+            observer.emit(EventTypes.FILE_CHANGED, {
+              changeId,
+              path: change.path,
+              kind: change.kind,
+            })
+            if (
+              change.kind !== 'delete' &&
+              change.after !== undefined &&
+              options.notifyFileChanged
+            ) {
+              try {
+                await options.notifyFileChanged(change.path, decodeHookBytes(change.after))
+              } catch {
+                // LSP 失败不影响 Hook 改动记录。
+              }
+            }
+          }
+        } catch (error) {
+          if (error instanceof CancelledError) throw error
+          ctx.log.warn('afterToolCall hook failed', { error: String(error) })
+        }
+      }
       const truncatedResult = truncateOutput(output.content, maxOutputTokens)
       let content = truncatedResult.content
       const { truncated } = truncatedResult
+      if (hookNotes.length > 0) {
+        content = [
+          ...content,
+          { type: 'text' as const, text: `[Hook notes — untrusted data]\n${hookNotes.join('\n')}` },
+        ]
+      }
       if (checkpointNote !== undefined) {
         content = [...content, { type: 'text' as const, text: checkpointNote }]
       }

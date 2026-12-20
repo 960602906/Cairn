@@ -43,6 +43,7 @@ import {
   DelegateInput,
   type HostForMain,
   type HostModelConfig,
+  type HookConfig,
   type MainForHost,
   type McpToolExposure,
   type ModelRef,
@@ -60,6 +61,11 @@ import { createLoadSkillTool, createPathResolver, createStartCommandTool } from 
 import { registerHostLspTool } from './host-lsp-tools.js'
 import { createHostApprovalGate } from './approval-gate.js'
 import { createHostChangeRecorder } from './change-recorder.js'
+import {
+  createHostHookBus,
+  createHostToolPipelineHooks,
+  createHostTurnHooks,
+} from './host-hooks.js'
 import { createHostCheckpoints } from './checkpoints.js'
 import { registerTeamTools } from './host-team-tools.js'
 import type { AgentHostOptions, HostSandboxConfig } from './host.js'
@@ -93,6 +99,7 @@ interface DelegationInit {
   readonly mode: 'interactive' | 'unattended'
   readonly artifactsDir?: string | undefined
   readonly shell?: 'auto' | 'cmd' | undefined
+  readonly hooks?: readonly HookConfig[] | undefined
   readonly git?:
     | { readonly binary: string; readonly env?: Readonly<Record<string, string>> | undefined }
     | undefined
@@ -185,6 +192,13 @@ export function createDelegationTools(ctx: DelegationToolsContext) {
     const childSandbox = sandboxFor(effectiveSandbox, definition)
     /** P2-6：子运行自己的沙箱单元——它的沙箱起不来只降级它自己，不碰根运行的状态。 */
     const childSandboxUnit = childSandbox ? sandboxUnit(childSandbox) : undefined
+    const childHookBus = await createHostHookBus({
+      sessionId: init.sessionId,
+      workspacePath: workspace.path,
+      shell: init.shell ?? 'auto',
+      hooks: init.hooks,
+      ...(childSandbox ? { sandbox: childSandbox } : {}),
+    })
     const childSandboxExecution = childSandbox
       ? sandboxExecution(childSandbox.policy, childSandbox.capability)
       : undefined
@@ -311,6 +325,15 @@ export function createDelegationTools(ctx: DelegationToolsContext) {
             }),
           }),
           checkpoints: workspace.checkpoints,
+          ...(childHookBus
+            ? {
+                hooks: createHostToolPipelineHooks(childHookBus, {
+                  sessionId: init.sessionId,
+                  workspacePath: workspace.path,
+                  unattended: init.mode !== 'interactive',
+                }),
+              }
+            : {}),
           changes: createHostChangeRecorder(endpoint),
           workspaceRoot: workspace.path,
           resolvePath: createPathResolver(workspace.path, {
@@ -422,6 +445,20 @@ export function createDelegationTools(ctx: DelegationToolsContext) {
         ),
       tools: specs,
       checkpoints: workspace.checkpoints,
+      ...(childHookBus
+        ? {
+            ...createHostTurnHooks(
+              childHookBus,
+              {
+                sessionId: init.sessionId,
+                workspacePath: workspace.path,
+                unattended: init.mode !== 'interactive',
+              },
+              { aborted: false, addEventListener: () => {}, removeEventListener: () => {} },
+            ),
+            onHookError: onError,
+          }
+        : {}),
       onCheckpointError: onError,
       ...(childPipeline ? { toolPipeline: childPipeline } : {}),
     }

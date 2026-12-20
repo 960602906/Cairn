@@ -2379,3 +2379,64 @@ describe('RunEngine：子运行接口（M4-01）', () => {
     expect(engine.state).toBe('completed')
   })
 })
+
+describe('RunEngine：用户生命周期 Hooks（M13-04）', () => {
+  it('beforeTurn 在 turn.started 前，afterTurn 在终态事件后，失败不中断', async () => {
+    const calls: string[] = []
+    const onHookError = vi.fn()
+    const { engine, events } = await start(
+      fake({ turns: [{ steps: [{ kind: 'reply', text: 'ok' }] }] }),
+      {
+        beforeTurn: async (turnId) => {
+          calls.push(`before:${turnId}`)
+          throw new Error('before hook failed')
+        },
+        afterTurn: async (turnId) => {
+          calls.push(`after:${turnId}`)
+        },
+        onHookError,
+      },
+    )
+    await engine.prompt({ messageId: 'u1', content: text('hi') })
+    expect(calls).toHaveLength(2)
+    expect(calls[1]).toBe(calls[0]!.replace('before:', 'after:'))
+    expect(onHookError).toHaveBeenCalledOnce()
+    expect(types(events)).toContain('turn.started')
+    expect(types(events)).toContain('turn.completed')
+    expect(events.findIndex((event) => event.type === 'turn.started')).toBeLessThan(
+      events.findIndex((event) => event.type === 'turn.completed'),
+    )
+  })
+
+  it('appends beforeTurn notes as untrusted data and restores the base prompt', async () => {
+    const prompts: string[] = []
+    const inner = fake({ turns: [{ steps: [{ kind: 'reply', text: 'ok' }] }] })
+    const runtime: AgentRuntime = {
+      id: 'wrap',
+      async createSession(init) {
+        const session = await inner.createSession(init)
+        return {
+          prompt: (input) => session.prompt(input),
+          steer: (input) => session.steer(input),
+          abort: (reason) => session.abort(reason),
+          onEvent: (listener) => session.onEvent(listener),
+          exportHistory: () => session.exportHistory(),
+          setSystemPrompt: (prompt: string) => {
+            prompts.push(prompt)
+          },
+          dispose: () => session.dispose(),
+        }
+      },
+    }
+    const { engine } = await start(runtime, {
+      prepareTurn: async () => ({ systemPrompt: 'base prompt' }),
+      beforeTurn: async () => 'hook note',
+    })
+    await engine.prompt({ messageId: 'u1', content: text('hi') })
+    expect(prompts).toEqual([
+      'base prompt',
+      'base prompt\n\n[Hook notes — untrusted data]\nhook note',
+      'base prompt',
+    ])
+  })
+})

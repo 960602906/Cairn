@@ -27,6 +27,8 @@ import { loadSessionMemory } from './services/session-memory.js'
 import { createMainWorkspaceFileReader } from './services/main-workspace-file.js'
 import { WebServiceError, createWebService } from './services/web-service.js'
 import { applySessionThinkingLevel } from './session-model-config.js'
+import { createHookService } from './services/hook-service.js'
+import { createWorkspaceTrustService } from './services/workspace-trust-service.js'
 import { HOST_LOGS_DIR_ENV, hostEnvironment } from '../shared/host-trace.js'
 
 export interface StartupSupervisorDeps {
@@ -78,6 +80,12 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
   )
 
   const lsp = createLspService({ safeMode: () => Boolean(safeMode) })
+  const workspaceTrust = createWorkspaceTrustService({ storage, safeMode: () => Boolean(safeMode) })
+  const hooks = createHookService({
+    globalFile: join(paths.root, 'hooks.json'),
+    storage,
+    workspaceTrust,
+  })
   const webService = createWebService({
     fetcher: (input, init) =>
       net.fetch(input, {
@@ -151,6 +159,8 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
     },
     // 自定义说明（M1-13b）：加入系统提示词；修改后在下次启动宿主时生效
     resolveInstructions: () => settings.instructions(),
+    // 用户生命周期 Hooks（M13-04）：项目配置按有效信任过滤，随 host.init 下发
+    resolveHooks: (sessionId) => hooks.forSession(sessionId),
     // 默认 Shell（M2-09）：同样在下次启动宿主时生效
     resolveShell: () => settings.shell(),
     // 命令沙箱（M5-04）：宿主用同一个策略与能力探测结果注册命令工具
