@@ -50,6 +50,9 @@
 - 修复会话列表状态与重新规划表单残留（#557）：会话活动变化时通过 `activity.changed` 合并刷新会话列表并保留已订阅会话的本地状态，忽略过期的后台响应；重新规划草稿按计划与会话隔离，新计划直接显示审批条，不再残留上一份计划的反馈。
   Fixed stale session-list status and replanning form state (#557): session list refreshes coalesce on `activity.changed` while preserving local status for subscribed sessions and ignoring stale background responses; replanning drafts are scoped per plan and session so a new plan shows its approval bar without leftover feedback from the previous plan.
 
+- 修复语言服务器进程关闭管道后异步写入 stdin 触发未处理 EPIPE 的问题，避免测试与主进程出现未捕获异常。
+  Fixed unhandled EPIPE errors when asynchronously writing to a language server's stdin after the process closes its pipe, preventing uncaught exceptions in tests and the main process.
+
 ## [0.2.6] - 2026-12-19
 
 ### Added

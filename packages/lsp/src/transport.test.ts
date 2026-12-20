@@ -170,4 +170,22 @@ describe('LspJsonRpcTransport edge cases', () => {
     await expect(pending).rejects.toThrow('string failure')
     transport.close()
   })
+
+  it('consumes asynchronous stdin errors after the server closes its pipe', async () => {
+    const dir = tempDir()
+    const transport = new LspJsonRpcTransport({
+      command: process.execPath,
+      args: ['-e', 'setTimeout(() => {}, 10000)'],
+      cwd: dir,
+    })
+    const stdin = (
+      transport as unknown as {
+        child: { stdin: { emit: (event: string, ...args: unknown[]) => boolean } }
+      }
+    ).child.stdin
+    expect(() =>
+      stdin.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' })),
+    ).not.toThrow()
+    transport.close()
+  })
 })

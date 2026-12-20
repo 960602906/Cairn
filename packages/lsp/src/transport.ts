@@ -56,6 +56,9 @@ export class LspJsonRpcTransport {
     this.child.stderr?.on('data', () => {
       // 忽略服务端 stderr 日志，避免未消费导致管道阻塞。
     })
+    // 子进程退出或关闭管道后，异步写入 stdin 会触发 EPIPE；这里消费错误，
+    // 由 exit/error 处理器拒绝挂起请求并标记传输层关闭。
+    this.child.stdin?.on('error', () => {})
     this.child.on('error', (error) => {
       this.rejectAll(error instanceof Error ? error : new Error(String(error)))
     })
