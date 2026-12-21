@@ -58,6 +58,7 @@ import { registerSlashCommandHandlers } from './renderer-gateway-slash-commands.
 import type { SlashCommandService } from './slash-command-service.js'
 import type { PromptSuggestionService } from './prompt-suggestion-service.js'
 import type { WorkspaceTrustCommands } from './workspace-trust-service.js'
+import type { HookService } from './hook-service.js'
 import { registerProjectGatewayHandlers } from './renderer-gateway-projects.js'
 
 export type { SessionCommands } from './renderer-gateway-session-commands.js'
@@ -130,6 +131,7 @@ export interface RendererGatewayOptions {
   readonly projects: ProjectCommands
   /** 项目信任状态（ADR-0068，M13-03）；省略时一律按未信任处理。 */
   readonly workspaceTrust?: WorkspaceTrustCommands | undefined
+  readonly hooks?: HookService | undefined
   /** 只读 Git 提交图与单提交文件 Diff（ADR-0060）。省略时报 `git_log.unavailable`。 */
   readonly gitLog?: GitLogCommands | undefined
   /** GitHub PR / Issue 集成（复用 gh CLI）。省略时报 `github.gh_unavailable`。 */
@@ -375,6 +377,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
         endpoint,
         projects,
         workspaceTrust: options.workspaceTrust,
+        hooks: options.hooks,
         requireGitLog,
         onProjectUpdated: (project) => {
           for (const connection of connections) connection.projectsChanged(project)

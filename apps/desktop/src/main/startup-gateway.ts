@@ -39,6 +39,7 @@ export function createStartupGateway(deps: StartupGatewayDeps) {
     ensureSessionWorkspace,
     files,
     gitLog,
+    hooks,
     hub,
     inspect,
     mcp,
@@ -97,6 +98,7 @@ export function createStartupGateway(deps: StartupGatewayDeps) {
     },
     projects,
     workspaceTrust,
+    hooks,
     gitLog,
     github: githubService,
     // 联网头像只在用户显式开启 gitGravatars 后请求；主进程下载后以 data: 交给界面（CSP 不放宽远程图片）。
