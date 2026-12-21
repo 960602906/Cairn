@@ -108,7 +108,7 @@
   "section.skills.description": "启用的技能会出现在每轮索引里。在输入框输入 /技能名，可以为这一轮加载正文。",
   "section.mcp.title": "MCP 服务",
   "section.mcp.description": "接入本地进程或远程地址的 MCP 服务。它们的工具和内置工具一样经过权限判定与审批。",
-  "section.hooks.title": "Hooks",
+  "section.hooks.title": "生命周期 Hooks",
   "section.hooks.description": "在调用工具前后、以及每一轮开始和结束时执行命令。这里可以查看已配置的 Hooks，并单独启用或停用。修改命令请打开配置文件。",
   "hooks.refresh": "刷新",
   "hooks.openFile": "打开文件",

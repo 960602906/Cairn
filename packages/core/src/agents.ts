@@ -32,8 +32,16 @@ import {
   LIST_HOOKS_TOOL,
   UPDATE_HOOK_TOOL,
 } from './hook-admin-tools.js'
+import {
+  CREATE_MCP_SERVER_TOOL,
+  DELETE_MCP_SERVER_TOOL,
+  GET_MCP_SERVER_TOOL,
+  LIST_MCP_SERVERS_TOOL,
+  UPDATE_MCP_SERVER_TOOL,
+} from './mcp-admin.js'
 
 export * from './experts.js'
+export * from './mcp-admin.js'
 
 /** Agent 管理工具给模型看的名称。 */
 export const LIST_AGENTS_TOOL = 'list_agents'
@@ -118,6 +126,31 @@ export const BUILTIN_TOOL_CATALOG: readonly BuiltinToolInfo[] = [
   {
     name: DELETE_HOOK_TOOL,
     description: 'Remove one lifecycle hook by hookId.',
+    category: 'write',
+  },
+  {
+    name: LIST_MCP_SERVERS_TOOL,
+    description: 'List configured MCP servers with ids, transports, and connection status.',
+    category: 'read',
+  },
+  {
+    name: GET_MCP_SERVER_TOOL,
+    description: 'Read one MCP server configuration (secrets show as configured only).',
+    category: 'read',
+  },
+  {
+    name: CREATE_MCP_SERVER_TOOL,
+    description: 'Add a new stdio or HTTP MCP server.',
+    category: 'write',
+  },
+  {
+    name: UPDATE_MCP_SERVER_TOOL,
+    description: 'Update an MCP server configuration.',
+    category: 'write',
+  },
+  {
+    name: DELETE_MCP_SERVER_TOOL,
+    description: 'Remove an MCP server and its stored credentials.',
     category: 'write',
   },
 ]

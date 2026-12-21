@@ -563,6 +563,266 @@ describe('ChatPanel', () => {
     await waitFor(() => expect(preview.textContent).toContain('new'))
   })
 
+  it('从改动列表点开的文件在切到没有它的分支后仍显示记录下来的 diff，预览时说明并可回到改动', async () => {
+    const { open, store, request } = setup({
+      history: HISTORY,
+      handlers: {
+        'project.gitWorkingStatus': () => ({
+          isRepo: true,
+          currentBranch: 'feature/other',
+          working: { staged: 0, unstaged: 0, untracked: 0, total: 0 },
+          files: [],
+        }),
+        'fs.read': () => {
+          throw new RpcError('fs.not_found')
+        },
+        'changes.content': () => ({
+          before: { kind: 'text', text: 'old\n' },
+          after: { kind: 'text', text: 'new\n' },
+        }),
+      },
+    })
+    await open()
+    installFileBridge(request)
+    act(() =>
+      store.setState({
+        projects: [{ projectId: 'p1', name: 'demo', path: '/work', createdAt: 1 }],
+        changes: { s1: [notesChange] },
+      }),
+    )
+    const list = screen.getByRole('list', { name: '消息' })
+    const turn = within(list).getByRole('region', { name: '本轮变更' })
+    await userEvent.click(within(turn).getByRole('button', { name: '在右侧查看全部改动' }))
+    const panel = screen.getByRole('dialog', { name: '会话信息' })
+    await userEvent.click(await within(panel).findByRole('button', { name: /notes\.txt/ }))
+    const region = await screen.findByRole('region', { name: '文件改动：notes.txt' })
+    await waitFor(() => expect(region.textContent).toContain('new'))
+    expect(region.textContent).toContain('old')
+    expect(request.mock.calls.filter(([method]) => method === 'fs.read')).toHaveLength(0)
+
+    await userEvent.click(screen.getByRole('radio', { name: '预览' }))
+    expect(await screen.findByText('当前分支没有这个文件')).toBeTruthy()
+    expect(screen.queryByText('找不到这个文件或目录')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: '查看改动' }))
+    const back = await screen.findByRole('region', { name: '文件改动：notes.txt' })
+    await waitFor(() => expect(back.textContent).toContain('new'))
+  })
+
+  it('从文件树打开已干净提交的会话改动文件时仍显示当前源码', async () => {
+    const { open, store, request } = setup({
+      history: HISTORY,
+      handlers: {
+        'project.gitWorkingStatus': () => ({
+          isRepo: true,
+          currentBranch: 'main',
+          working: { staged: 0, unstaged: 0, untracked: 0, total: 0 },
+          files: [],
+        }),
+        'fs.list': () => ({
+          entries: [{ path: 'notes.txt', name: 'notes.txt', kind: 'file', hidden: false }],
+          truncated: false,
+        }),
+        'fs.read': () => ({ content: { kind: 'text', text: 'committed content\n' } }),
+      },
+    })
+    await open()
+    installFileBridge(request)
+    act(() =>
+      store.setState({
+        projects: [{ projectId: 'p1', name: 'demo', path: '/work', createdAt: 1 }],
+        changes: { s1: [notesChange] },
+      }),
+    )
+    await showPanel()
+    const panel = screen.getByRole('dialog', { name: '会话信息' })
+    await userEvent.click(within(panel).getByRole('button', { name: '打开文件树' }))
+    await userEvent.click(await within(panel).findByText('notes.txt'))
+    const preview = await screen.findByRole('region', { name: '文件预览：notes.txt' })
+    await waitFor(() => expect(preview.textContent).toContain('committed content'))
+  })
+
+  it('改动列表打开的文件会随再次打开更新来源：清掉行号与显式视图，从文件树打开回到当前文件', async () => {
+    // 宽屏下工作台常驻，点消息里的路径后对话列仍可访问。
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('min-width'),
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }))
+    const { open, store, request } = setup({
+      history: mentionHistory('见 `src/notes.txt:12`'),
+      handlers: {
+        'project.gitWorkingStatus': () => ({
+          isRepo: true,
+          currentBranch: 'main',
+          working: { staged: 0, unstaged: 0, untracked: 0, total: 0 },
+          files: [],
+        }),
+        'fs.list': (params: { path?: string }) => ({
+          entries:
+            params.path === 'src'
+              ? [{ path: 'src/notes.txt', name: 'notes.txt', kind: 'file', hidden: false }]
+              : [{ path: 'src', name: 'src', kind: 'dir', hidden: false }],
+          truncated: false,
+        }),
+        'fs.read': () => ({ content: { kind: 'text', text: 'current content\n' } }),
+        'fs.exists': (params: { paths: string[] }) => ({
+          resolved: Object.fromEntries(params.paths.map((path) => [path, path])),
+        }),
+        'changes.content': () => ({
+          before: { kind: 'text', text: 'old\n' },
+          after: { kind: 'text', text: 'new\n' },
+        }),
+      },
+    })
+    await open()
+    installFileBridge(request)
+    act(() =>
+      store.setState({
+        projects: [{ projectId: 'p1', name: 'demo', path: '/work', createdAt: 1 }],
+        changes: { s1: [nestedChange] },
+      }),
+    )
+    // 先从消息里的带行号路径打开：记下定位行，且显式进入预览。
+    await userEvent.click(await screen.findByRole('button', { name: 'src/notes.txt:12' }))
+    const firstPreview = await screen.findByRole('region', { name: '文件预览：src/notes.txt' })
+    await waitFor(() => expect(firstPreview.textContent).toContain('current content'))
+
+    // 从本轮变更卡片进入改动面板，点击同一文件：清除行号与显式视图，显示记录下来的 diff。
+    const list = screen.getByRole('list', { name: '消息' })
+    const turn = within(list).getByRole('region', { name: '本轮变更' })
+    await userEvent.click(within(turn).getByRole('button', { name: '在右侧查看全部改动' }))
+    const panel = screen.getByRole('complementary', { name: '会话信息' })
+    const changesPanel = () => within(panel).getByRole('region', { name: '本会话的改动' })
+    await userEvent.click(await within(changesPanel()).findByRole('button', { name: /notes\.txt/ }))
+    const diff = await screen.findByRole('region', { name: '文件改动：src/notes.txt' })
+    await waitFor(() => expect(diff.textContent).toContain('new'))
+    expect(request.mock.calls.filter(([method]) => method === 'fs.read')).toHaveLength(1)
+
+    // 再次从改动面板点击同一个文件：来源已经是改动，仍停留在 diff。
+    await userEvent.click(screen.getByRole('tab', { name: '改动' }))
+    await userEvent.click(await within(changesPanel()).findByRole('button', { name: /notes\.txt/ }))
+    expect(await screen.findByRole('region', { name: '文件改动：src/notes.txt' })).toBeTruthy()
+
+    // 从文件树再次打开当前文件：来源回到当前文件，按 #502 显示源码预览。
+    await userEvent.click(screen.getByRole('tab', { name: '改动' }))
+    await userEvent.click(within(panel).getByRole('button', { name: '打开其他面板' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: '文件' }))
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    await userEvent.click(within(panel).getByRole('button', { name: '展开目录' }))
+    const treeRow = (name: string) =>
+      within(panel)
+        .getAllByText(name)
+        .filter((element) => element.closest('[role="tab"]') === null)
+        .map((element) => element.closest('li'))
+        .find((row) => row !== null)!
+    await userEvent.click(within(treeRow('notes.txt')).getByText('notes.txt'))
+    const preview = await screen.findByRole('region', { name: '文件预览：src/notes.txt' })
+    await waitFor(() => expect(preview.textContent).toContain('current content'))
+  })
+
+  it('重命名和删除从改动列表打开的文件标签', async () => {
+    type Entry = { path: string; name: string; kind: 'dir' | 'file'; hidden: boolean }
+    const parentOf = (path: string) => path.split('/').slice(0, -1).join('/')
+    const under = (path: string, root: string) => path === root || path.startsWith(`${root}/`)
+    const remap = (path: string, from: string, to: string) =>
+      under(path, from) ? `${to}${path.slice(from.length)}` : path
+    const entries: Entry[] = [
+      { path: 'src', name: 'src', kind: 'dir', hidden: false },
+      { path: 'src/inner.ts', name: 'inner.ts', kind: 'file', hidden: false },
+      { path: 'notes.txt', name: 'notes.txt', kind: 'file', hidden: false },
+    ]
+    const { open, store, request } = setup({
+      history: HISTORY,
+      handlers: {
+        'project.gitWorkingStatus': () => ({
+          isRepo: true,
+          currentBranch: 'main',
+          working: { staged: 0, unstaged: 0, untracked: 0, total: 0 },
+          files: [],
+        }),
+        'fs.list': (params: { path?: string }) => ({
+          entries: entries.filter((entry) => parentOf(entry.path) === (params.path ?? '')),
+          truncated: false,
+        }),
+        'fs.read': () => ({ content: { kind: 'text', text: 'content\n' } }),
+        'fs.rename': (params: { from: string; to: string }) => {
+          entries.splice(
+            0,
+            entries.length,
+            ...entries.map((entry) => {
+              const path = remap(entry.path, params.from, params.to)
+              return { ...entry, path, name: path.split('/').at(-1)! }
+            }),
+          )
+          return { path: params.to }
+        },
+        'fs.delete': (params: { path: string }) => {
+          for (let i = entries.length - 1; i >= 0; i--) {
+            if (under(entries[i]!.path, params.path)) entries.splice(i, 1)
+          }
+          return {}
+        },
+        'changes.content': () => ({
+          before: { kind: 'text', text: 'old\n' },
+          after: { kind: 'text', text: 'new\n' },
+        }),
+      },
+    })
+    await open()
+    installFileBridge(request)
+    act(() =>
+      store.setState({
+        projects: [{ projectId: 'p1', name: 'demo', path: '/work', createdAt: 1 }],
+        changes: {
+          s1: [notesChange, { ...notesChange, changeId: 'c2', path: 'src/inner.ts' }],
+        },
+      }),
+    )
+    const list = screen.getByRole('list', { name: '消息' })
+    const turn = within(list).getByRole('region', { name: '本轮变更' })
+    await userEvent.click(within(turn).getByRole('button', { name: '在右侧查看全部改动' }))
+    const panel = screen.getByRole('dialog', { name: '会话信息' })
+    const changesPanel = () => within(panel).getByRole('region', { name: '本会话的改动' })
+    await userEvent.click(await within(changesPanel()).findByRole('button', { name: /notes\.txt/ }))
+    await screen.findByRole('region', { name: '文件改动：notes.txt' })
+    await userEvent.click(screen.getByRole('tab', { name: '改动' }))
+    await userEvent.click(await within(changesPanel()).findByRole('button', { name: /inner\.ts/ }))
+    await screen.findByRole('region', { name: '文件改动：src/inner.ts' })
+    expect(screen.getByRole('tab', { name: 'notes.txt' })).toBeTruthy()
+    expect(screen.getByRole('tab', { name: 'src/inner.ts' })).toBeTruthy()
+
+    // 打开文件树，重命名包含改动来源文件的目录：标签跟着改，其他来源保留。
+    await userEvent.click(screen.getByRole('tab', { name: '改动' }))
+    await userEvent.click(within(panel).getByRole('button', { name: '打开其他面板' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: '文件' }))
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    const treeRow = (name: string) =>
+      within(panel)
+        .getAllByText(name)
+        .filter((element) => element.closest('[role="tab"]') === null)
+        .map((element) => element.closest('li'))
+        .find((row) => row !== null)!
+    await userEvent.click(
+      treeRow('src')!.querySelector('button[aria-label="文件操作"]') as HTMLElement,
+    )
+    await userEvent.click(await screen.findByRole('menuitem', { name: '重命名' }))
+    const input = await screen.findByLabelText('名称')
+    await userEvent.clear(input)
+    await userEvent.type(input, 'lib')
+    await userEvent.click(screen.getByRole('button', { name: '确定' }))
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'lib/inner.ts' })).toBeTruthy())
+    expect(screen.queryByRole('tab', { name: 'src/inner.ts' })).toBeNull()
+
+    // 删除从改动列表打开的文件：标签关闭，其他改动来源不受影响。
+    await userEvent.click(
+      treeRow('notes.txt')!.querySelector('button[aria-label="文件操作"]') as HTMLElement,
+    )
+    await userEvent.click(await screen.findByRole('menuitem', { name: '删除' }))
+    await userEvent.click(await screen.findByRole('button', { name: '删除' }))
+    await waitFor(() => expect(screen.queryByRole('tab', { name: 'notes.txt' })).toBeNull())
+    expect(screen.getByRole('tab', { name: 'lib/inner.ts' })).toBeTruthy()
+  })
+
   it('keeps line-targeted opens in preview even when the file has changes', async () => {
     const { open, store, request } = setup({
       history: mentionHistory('见 `src/notes.txt:12`'),

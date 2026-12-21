@@ -17,7 +17,7 @@ import {
   type SessionStatus,
 } from '@cairn/protocol'
 import { ArtifactViewer } from './ArtifactViewer.js'
-import type { FileDiffMode } from './file-changes.js'
+import type { FileDiffMode, FileOpenOrigin } from './file-changes.js'
 import { FileTypeIcon } from './file-icons.js'
 import { FileViewer } from './FileViewer.js'
 import { ResizeHandle, useResizableWidth } from './layout/resize.js'
@@ -77,10 +77,12 @@ export function SessionSidePanel({
   onOpenPanel,
   onActivateTab,
   onOpenFile,
+  onOpenChangeFile,
   onFileRenamed,
   onFileDeleted,
   fileLines = {},
   fileModes = {},
+  fileOrigins = {},
   onFileModeChange,
   onHome,
   tabs,
@@ -109,6 +111,8 @@ export function SessionSidePanel({
   readonly onActivateTab: (tab: SessionTab) => void
   /** 文件树或终端输出里点击文件路径：追加或激活一个文件标签，可选定位行号。 */
   readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
+  /** 从改动列表点击文件：追加或激活标签，并标记来源为改动（显示记录下来的 diff）。 */
+  readonly onOpenChangeFile?: ((path: string) => void) | undefined
   /** 文件树重命名后同步已打开的文件标签。 */
   readonly onFileRenamed?: ((from: string, to: string) => void) | undefined
   /** 文件树删除后关闭受影响的文件标签。 */
@@ -117,6 +121,8 @@ export function SessionSidePanel({
   readonly fileLines?: Readonly<Record<string, number>> | undefined
   /** 用户显式选择的文件视图；缺省时按文件是否有改动自动决定。 */
   readonly fileModes?: Readonly<Record<string, FileDiffMode>> | undefined
+  /** 各文件标签的打开来源；从改动列表打开时即使当前分支没有该文件也显示记录下来的改动。 */
+  readonly fileOrigins?: Readonly<Record<string, FileOpenOrigin>> | undefined
   readonly onFileModeChange?: ((path: string, mode: FileDiffMode) => void) | undefined
   readonly onHome: () => void
   /** 已打开的标签；标签栏按这个顺序显示。 */
@@ -251,6 +257,10 @@ export function SessionSidePanel({
   const openFile = (path: string) => {
     pendingPanelFocus.current = fileTabId(path)
     onOpenFile?.(path)
+  }
+  const openChangeFile = (path: string) => {
+    pendingPanelFocus.current = fileTabId(path)
+    onOpenChangeFile?.(path)
   }
   return (
     <aside
@@ -455,6 +465,7 @@ export function SessionSidePanel({
               panelExpanded={expanded}
               {...(toggleExpand === undefined ? {} : { onToggleExpand: toggleExpand })}
               {...(onOpenFile === undefined ? {} : { onOpenFile: openFile })}
+              {...(onOpenChangeFile === undefined ? {} : { onOpenChangeFile: openChangeFile })}
               {...(onFileRenamed === undefined ? {} : { onFileRenamed })}
               {...(onFileDeleted === undefined ? {} : { onFileDeleted })}
               selectedPlanId={selectedPlanId}
@@ -485,6 +496,7 @@ export function SessionSidePanel({
                 {...(fileModes[fileTabPath(panel)] !== undefined
                   ? { mode: fileModes[fileTabPath(panel)] }
                   : {})}
+                {...(fileOrigins[fileTabPath(panel)] === 'changes' ? { fromChanges: true } : {})}
                 {...(onFileModeChange === undefined ? {} : { onModeChange: onFileModeChange })}
                 onOpenChangeSet={(changeSetId) => onOpenPanel('diff', { changeSetId })}
               />

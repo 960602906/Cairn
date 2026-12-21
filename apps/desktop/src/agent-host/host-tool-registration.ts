@@ -24,6 +24,7 @@ import {
   createAgentTools,
   createHookTools,
   createLoadSkillTool,
+  createMcpAdminTools,
   createStartCommandTool,
 } from '@cairn/tools'
 import { registerMainFileTool } from './host-main-file-tools.js'
@@ -95,6 +96,15 @@ export function registerRootTools(ctx: RootToolsContext): void {
     create: (input) => endpoint.request('host.agent.create', input),
     update: (input) => endpoint.request('host.agent.update', input),
     delete: (input) => endpoint.request('host.agent.delete', input),
+  })) {
+    registry.register(tool)
+  }
+  for (const tool of createMcpAdminTools({
+    list: () => endpoint.request('host.mcp.list', {}),
+    get: (input) => endpoint.request('host.mcp.get', input),
+    create: (input) => endpoint.request('host.mcp.create', input),
+    update: (input) => endpoint.request('host.mcp.update', input),
+    delete: (input) => endpoint.request('host.mcp.delete', input),
   })) {
     registry.register(tool)
   }

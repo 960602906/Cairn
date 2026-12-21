@@ -108,7 +108,7 @@
   "section.skills.description": "Enabled skills appear in the index every turn. Type /skill-name in the composer to load the body for that turn.",
   "section.mcp.title": "MCP servers",
   "section.mcp.description": "Connect MCP servers running as local processes or remote addresses. Their tools go through the same permission checks and approvals as built-in tools.",
-  "section.hooks.title": "Hooks",
+  "section.hooks.title": "Lifecycle Hooks",
   "section.hooks.description": "Run commands before and after tool calls and at the start and end of each turn. View configured hooks here and enable or disable them individually. Open the config file to change commands.",
   "hooks.refresh": "Refresh",
   "hooks.openFile": "Open file",

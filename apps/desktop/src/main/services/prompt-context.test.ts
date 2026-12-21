@@ -145,6 +145,15 @@ describe('expandPromptSkills', () => {
     const result = expandPromptSkills([skill('a"b')], [{ name: 'a"b' }])
     expect(result.context).toContain('name="a&quot;b"')
   })
+
+  it('trims skill names before lookup', () => {
+    expect(expandPromptSkills([skill('mcp-management')], [{ name: '  mcp-management  ' }])).toEqual(
+      {
+        skills: [{ name: 'mcp-management' }],
+        context: expect.stringContaining('<skill name="mcp-management">'),
+      },
+    )
+  })
 })
 
 describe('expandPromptAgents', () => {

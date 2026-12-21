@@ -36,6 +36,16 @@ describe('load_skill', () => {
     expect(text).toContain('No extra files.')
   })
 
+  it('trims whitespace in skill names', async () => {
+    const tool = createLoadSkillTool(() => [
+      skill({ name: 'mcp-management', body: 'Manage MCP.\n' }),
+    ])
+    const output = await tool.execute({ name: '  mcp-management  ' }, {} as never)
+    const text = output.content[0]?.type === 'text' ? output.content[0].text : ''
+    expect(text).toContain('# Skill: mcp-management')
+    expect(output.loadedSkill).toEqual({ name: 'mcp-management', sha256: skill().sha256 })
+  })
+
   it('rejects a name that is not enabled', async () => {
     const tool = createLoadSkillTool(() => [skill()])
     await expect(tool.execute({ name: 'missing' }, {} as never)).rejects.toMatchObject({

@@ -3,6 +3,13 @@
 本文件记录 Cairn 的用户可见变化，格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### Added
+
+- 确定性生命周期 Hooks 增强（M14 H-01～H-06）：新增 `stop`（轮次结束门禁，支持有限次续跑与硬上限 3 次熔断）与 `sessionStart`（首轮环境摘要注入，上限 4 KB）事件，兼容按事件分组配置与结构化 `matcher`；项目级 `.cairn/hooks.json` 升级为逐文件 SHA-256 哈希信任（迁移 `0047`），任意 1 字节改动即失效并在会话顶部弹出只读审查横幅；新增 `hook.started` / `hook.finished` 会话事件、工具时间线紧凑执行徽章与「设置 → 生命周期 Hooks」管理与试运行面板；写后 Hook 修改文件时同步刷新会话文件指纹。
+  Deterministic lifecycle hooks enhancements (M14 H-01–H-06): added `stop` (pre-completion gate with bounded continuation and hard cap of 3) and `sessionStart` (first-turn summary injection capped at 4 KB) events, supporting versioned event-map configs and structured matchers; project `.cairn/hooks.json` now requires per-file SHA-256 hash trust (migration `0047`), invalidating on any single-byte edit with a read-only review banner in chat; added `hook.started` / `hook.finished` events, compact tool-timeline badges, a Settings → Lifecycle Hooks management & test-run panel, and `SessionFileState` fingerprint sync after post-tool edits.
+
 ## [0.2.7] - 2026-12-20
 
 ### Added

@@ -109,6 +109,7 @@ export function MessageStream({
   sessionId,
   onContinue,
   onOpenFile,
+  onOpenChangeFile,
   onOpenRun,
   onOpenGoal,
   onOpenStructuredDetail,
@@ -134,6 +135,8 @@ export function MessageStream({
   readonly sessionId?: string | undefined
   readonly onContinue?: ((prompt: string) => void) | undefined
   readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
+  /** 从改动列表（本轮变更）点击文件：打开改动视图，显示记录下来的 diff。 */
+  readonly onOpenChangeFile?: ((path: string) => void) | undefined
   readonly onOpenStructuredDetail?: ((payload: StructuredPayload) => void) | undefined
   /** 只读查看：隐藏编辑、删除、重新生成、撤销与继续。 */
   readonly readOnly?: boolean | undefined
@@ -151,6 +154,7 @@ export function MessageStream({
   const openPlan = useStableCallback(onOpenPlan) ?? noopPlan
   const openChanges = useStableCallback(onOpenChanges)
   const openFile = useStableCallback(onOpenFile)
+  const openChangeFile = useStableCallback(onOpenChangeFile)
   const openGoal = useStableCallback(onOpenGoal)
   const openStructuredDetail = useStableCallback(onOpenStructuredDetail)
   const openRun = useStableCallback(onOpenRun)
@@ -496,6 +500,7 @@ export function MessageStream({
             onOpenChanges={openChanges}
             resolvePaths={resolvePaths}
             onOpenFile={openFile}
+            onOpenChangeFile={openChangeFile}
             onOpenStructuredDetail={openStructuredDetail}
             canEdit={!readOnly && message.role === 'user' && turnStarts.has(message.messageId)}
             readOnly={readOnly}
@@ -588,6 +593,7 @@ export function MessageStream({
           onOpenPlan={openPlan}
           onOpenChanges={openChanges}
           onOpenFile={openFile}
+          onOpenChangeFile={openChangeFile}
           onOpenStructuredDetail={openStructuredDetail}
           onOpenRun={openRun}
           compactDelegation={compactDelegation}

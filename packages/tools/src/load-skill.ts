@@ -54,7 +54,8 @@ export function createLoadSkillTool(
     trust: 'builtin',
 
     async execute(input) {
-      const skill = skills().find((item) => item.name === input.name)
+      const requested = input.name.trim()
+      const skill = skills().find((item) => item.name === requested)
       if (!skill) {
         throw new ToolError(
           LoadSkillErrorCode.NotFound,

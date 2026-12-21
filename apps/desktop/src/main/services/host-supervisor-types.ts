@@ -29,6 +29,9 @@ import type {
   SessionMessageKind,
   ShellPreference,
   SkillCatalogEntry,
+  McpServerDetail,
+  McpServerInput,
+  McpServerSummary,
   McpToolExposure,
   ScheduleSpec,
   ScheduledTask,
@@ -249,6 +252,20 @@ export interface HostSupervisorOptions {
     create(input: AgentCreationInput): AgentDetail
     update(input: AgentUpdateInput): AgentDetail
     delete(input: { readonly agentId: string }): Record<string, never>
+  }
+  /**
+   * MCP 管理（`list_mcp_servers` / `get_mcp_server` / `create_mcp_server` / `update_mcp_server` /
+   * `delete_mcp_server`）。与设置页共用 `mcp_servers` 存储；省略时报 `run.unsupported`。
+   */
+  readonly mcpAdmin?: {
+    list(): { readonly servers: readonly McpServerSummary[] }
+    get(input: { readonly serverId: string }): McpServerDetail
+    create(input: McpServerInput): Promise<McpServerDetail>
+    update(input: {
+      readonly serverId: string
+      readonly server: McpServerInput
+    }): Promise<McpServerDetail>
+    delete(input: { readonly serverId: string }): Record<string, never>
   }
   /** 握手与 `host.init` 的总时限，默认 10 秒。 */
   readonly startTimeoutMs?: number

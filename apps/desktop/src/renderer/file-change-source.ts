@@ -2,7 +2,8 @@
  * 文件标签的改动来源：一个文件可能来自本会话写文件改动、子运行待审阅改动集，或 Git 工作区的真实未提交改动。
  *
  * 优先级：
- * 1. 会话改动（若 Git 工作区状态已知且该文件已干净提交，则不再展示过期的会话改动，直接回到源码预览）；
+ * 1. 会话改动（从改动列表打开时只要记录还在就显示；从文件树等处打开时，若 Git 工作区状态已知且该文件已干净提交，
+ *    则不再展示过期的会话改动，直接回到源码预览）；
  * 2. 子运行待审阅（`pending`）的改动集；
  * 3. Git 工作区真实未提交改动（覆盖跨会话遗留、终端/格式化命令产生或外部编辑器修改的文件）。
  */
@@ -34,10 +35,19 @@ export type FileChangeSource =
       readonly file: GitWorkingFile
     }
 
+export interface FileChangeSourceOptions {
+  /**
+   * 从「文件改动」或「本轮变更」列表打开：只要会话改动记录还在就显示当时记下的 diff，
+   * 不因当前分支的 Git 工作区里没有这个未提交改动（例如切到没有该文件的分支）改去预览。
+   */
+  readonly fromChanges?: boolean | undefined
+}
+
 export function useFileChangeSource(
   sessionId: string | undefined,
   path: string,
   projectId?: string | undefined,
+  options: FileChangeSourceOptions = {},
 ): FileChangeSource {
   const changes = useSessionStore((state) =>
     sessionId === undefined ? undefined : state.changes[sessionId],
@@ -93,7 +103,9 @@ export function useFileChangeSource(
     }
   }, [details, ensureChangeSetLoaded, errors, pending, sessionId])
 
-  const sessionStillDirty = workingStatus?.isRepo === true ? workingFile !== undefined : true
+  const sessionStillDirty =
+    options.fromChanges === true ||
+    (workingStatus?.isRepo === true ? workingFile !== undefined : true)
   if (entry !== undefined && sessionStillDirty) return { status: 'session', entry }
 
   const first = matches[0]

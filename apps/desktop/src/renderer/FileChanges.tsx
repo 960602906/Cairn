@@ -149,12 +149,15 @@ export function FileChangeList({
   sessionId,
   entries,
   onOpenFile,
+  onOpenChangeFile,
   collapsible = false,
 }: {
   readonly sessionId: string
   readonly entries: readonly FileEntry[]
   /** 点击文件：在右侧工作台打开它。 */
   readonly onOpenFile?: ((path: string) => void) | undefined
+  /** 点击文件：打开改动视图；只要会话改动记录还在就显示记录下来的 diff。 */
+  readonly onOpenChangeFile?: ((path: string) => void) | undefined
   /** 条目多时先列前 8 个，底部给出展开 / 收起。 */
   readonly collapsible?: boolean | undefined
 }) {
@@ -170,7 +173,7 @@ export function FileChangeList({
       return next
     })
   /** 有打开回调时整行是“去右侧看”，不再在行内展开。 */
-  const inline = onOpenFile === undefined
+  const inline = onOpenFile === undefined && onOpenChangeFile === undefined
   return (
     <ul className="divide-y-[0.5px] divide-hair">
       {visible.map((entry) => {
@@ -184,8 +187,9 @@ export function FileChangeList({
                 ? { 'aria-expanded': expanded }
                 : { title: t('tool.openFile', { path: entry.path }) })}
               onClick={() => {
-                if (onOpenFile === undefined) toggle(entry.path)
-                else onOpenFile(entry.path)
+                if (onOpenChangeFile !== undefined) onOpenChangeFile(entry.path)
+                else if (onOpenFile !== undefined) onOpenFile(entry.path)
+                else toggle(entry.path)
               }}
               className="group/file flex h-9 w-full items-center gap-2 px-3 text-left text-note hover:bg-hover"
             >
@@ -248,6 +252,7 @@ export function TurnChanges({
   turnId,
   onOpen,
   onOpenFile,
+  onOpenChangeFile,
 }: {
   readonly sessionId: string
   readonly turnId: string
@@ -255,6 +260,8 @@ export function TurnChanges({
   readonly onOpen?: (() => void) | undefined
   /** 点击文件：在右侧工作台打开这个文件（有改动时直接是 diff）。 */
   readonly onOpenFile?: ((path: string) => void) | undefined
+  /** 点击文件：在右侧工作台打开改动视图，显示记录下来的 diff。 */
+  readonly onOpenChangeFile?: ((path: string) => void) | undefined
 }) {
   const { t } = useTranslation('session')
   const changes = useSessionStore((s) => s.changes[sessionId])
@@ -299,6 +306,7 @@ export function TurnChanges({
         entries={entries}
         collapsible
         {...(onOpenFile === undefined ? {} : { onOpenFile })}
+        {...(onOpenChangeFile === undefined ? {} : { onOpenChangeFile })}
       />
     </section>
   )
@@ -308,10 +316,13 @@ export function TurnChanges({
 export function SessionChangesPanel({
   sessionId,
   onOpenFile,
+  onOpenChangeFile,
 }: {
   readonly sessionId: string
   /** 点击文件：在右侧工作台打开它（切换到这个文件标签）。 */
   readonly onOpenFile?: ((path: string) => void) | undefined
+  /** 点击文件：在右侧工作台打开改动视图，显示记录下来的 diff。 */
+  readonly onOpenChangeFile?: ((path: string) => void) | undefined
 }) {
   const { t } = useTranslation('session')
   const changes = useSessionStore((s) => s.changes[sessionId])
@@ -334,6 +345,7 @@ export function SessionChangesPanel({
           sessionId={sessionId}
           entries={entries}
           {...(onOpenFile === undefined ? {} : { onOpenFile })}
+          {...(onOpenChangeFile === undefined ? {} : { onOpenChangeFile })}
         />
       </div>
     </section>

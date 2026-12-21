@@ -2,22 +2,23 @@
 import {
   ASK_USER_TOOL,
   CREATE_AGENT_TOOL,
+  CREATE_MCP_SERVER_TOOL,
   CREATE_TASK_LIST_TOOL,
   DELEGATE_TOOL_NAME,
   DELETE_AGENT_TOOL,
+  DELETE_MCP_SERVER_TOOL,
   GET_AGENT_TOOL,
+  GET_MCP_SERVER_TOOL,
   LIST_AGENTS_TOOL,
+  LIST_MCP_SERVERS_TOOL,
   PROPOSE_PLAN_TOOL,
   REMEMBER_TOOL,
   REVISE_PLAN_STEPS_TOOL,
   REVISE_TASK_ITEMS_TOOL,
   UPDATE_AGENT_TOOL,
-  UPDATE_HOOK_TOOL,
+  UPDATE_MCP_SERVER_TOOL,
   UPDATE_PLAN_STEP_TOOL,
   UPDATE_TASK_ITEM_TOOL,
-  CREATE_HOOK_TOOL,
-  DELETE_HOOK_TOOL,
-  LIST_HOOKS_TOOL,
   type ToolCallView,
 } from '@cairn/core'
 import type { TFunction } from '@cairn/i18n'
@@ -93,10 +94,11 @@ const ACTIONS: ReadonlySet<string> = new Set([
   CREATE_AGENT_TOOL,
   UPDATE_AGENT_TOOL,
   DELETE_AGENT_TOOL,
-  LIST_HOOKS_TOOL,
-  CREATE_HOOK_TOOL,
-  UPDATE_HOOK_TOOL,
-  DELETE_HOOK_TOOL,
+  LIST_MCP_SERVERS_TOOL,
+  GET_MCP_SERVER_TOOL,
+  CREATE_MCP_SERVER_TOOL,
+  UPDATE_MCP_SERVER_TOOL,
+  DELETE_MCP_SERVER_TOOL,
 ])
 
 const AGENT_ADMIN_TOOLS: ReadonlySet<string> = new Set([
@@ -107,11 +109,12 @@ const AGENT_ADMIN_TOOLS: ReadonlySet<string> = new Set([
   DELETE_AGENT_TOOL,
 ])
 
-const HOOK_ADMIN_TOOLS: ReadonlySet<string> = new Set([
-  LIST_HOOKS_TOOL,
-  CREATE_HOOK_TOOL,
-  UPDATE_HOOK_TOOL,
-  DELETE_HOOK_TOOL,
+const MCP_ADMIN_TOOLS: ReadonlySet<string> = new Set([
+  LIST_MCP_SERVERS_TOOL,
+  GET_MCP_SERVER_TOOL,
+  CREATE_MCP_SERVER_TOOL,
+  UPDATE_MCP_SERVER_TOOL,
+  DELETE_MCP_SERVER_TOOL,
 ])
 
 export function formatInput(input: unknown): string {
@@ -213,18 +216,6 @@ export function describeToolCall(
       label !== ''
         ? truncate(label.replace(/\s+/g, ' ').trim(), INPUT_SUMMARY_CHARS)
         : summarizeInput(args)
-  } else if (HOOK_ADMIN_TOOLS.has(name)) {
-    action = t(`tool.action.${name}`)
-    const hookId = typeof argsRecord['hookId'] === 'string' ? argsRecord['hookId'] : ''
-    const command = typeof argsRecord['command'] === 'string' ? argsRecord['command'] : ''
-    const source = typeof argsRecord['source'] === 'string' ? argsRecord['source'] : ''
-    const label = hookId !== '' ? hookId : command !== '' ? command : source
-    object =
-      label !== ''
-        ? truncate(label.replace(/\s+/g, ' ').trim(), INPUT_SUMMARY_CHARS)
-        : name === LIST_HOOKS_TOOL
-          ? ''
-          : summarizeInput(args)
   } else if (AGENT_ADMIN_TOOLS.has(name)) {
     action = t(`tool.action.${name}`)
     const agentId = typeof argsRecord['agentId'] === 'string' ? argsRecord['agentId'] : ''
@@ -246,6 +237,17 @@ export function describeToolCall(
         : name === LIST_AGENTS_TOOL
           ? ''
           : summarizeInput(args)
+  } else if (MCP_ADMIN_TOOLS.has(name)) {
+    action = t(`tool.action.${name}`)
+    const serverId = typeof argsRecord['serverId'] === 'string' ? argsRecord['serverId'] : ''
+    const serverName = typeof argsRecord['name'] === 'string' ? argsRecord['name'] : ''
+    const label = serverId !== '' ? serverId : serverName
+    object =
+      label !== ''
+        ? truncate(label.replace(/\s+/g, ' ').trim(), INPUT_SUMMARY_CHARS)
+        : name === LIST_MCP_SERVERS_TOOL
+          ? ''
+          : summarizeInput(args)
   } else {
     action = name === 'load_skill' ? '' : ACTIONS.has(name) ? t(`tool.action.${name}`) : name
     object = summarizeInput(args)
@@ -259,7 +261,7 @@ export function describeToolCall(
       name === REMEMBER_TOOL ||
       name === DELEGATE_TOOL_NAME ||
       AGENT_ADMIN_TOOLS.has(name) ||
-      HOOK_ADMIN_TOOLS.has(name),
+      MCP_ADMIN_TOOLS.has(name),
   }
 }
 

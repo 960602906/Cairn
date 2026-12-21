@@ -118,27 +118,24 @@ export function availableCommands(
       ...(command.mode === undefined ? {} : { mode: command.mode }),
     }))
   const customNames = new Set(customCommands.map((command) => command.name))
-  return [
-    ...commands,
-    ...customCommands,
-    ...skills
-      .filter(
-        (skill) =>
-          skill.enabled &&
-          !skill.shadowed &&
-          !builtinNames.has(skill.name) &&
-          !customNames.has(skill.name),
-      )
-      .map((skill) => ({
-        id: `skill:${skill.name}`,
-        name: skill.name,
-        description: skill.description,
-        args: 'text' as const,
-        kind: 'skill' as const,
-        source: 'skill' as const,
-        skill: skill.name,
-      })),
-  ]
+  const skillCommands: AvailableComposerCommand[] = skills
+    .filter(
+      (skill) =>
+        skill.enabled &&
+        !skill.shadowed &&
+        !builtinNames.has(skill.name) &&
+        !customNames.has(skill.name),
+    )
+    .map((skill) => ({
+      id: `skill:${skill.name}`,
+      name: skill.name,
+      description: skill.description,
+      args: 'text' as const,
+      kind: 'skill' as const,
+      source: 'skill' as const,
+      skill: skill.name,
+    }))
+  return [...commands, ...customCommands, ...skillCommands]
 }
 
 /** 面板只在草稿是一个 `/` 词时打开，按「内置 / 技能」分组并依相关度排序。 */
@@ -260,7 +257,7 @@ export function parsePrompt(
           draft: parsed.args,
           plan: flags.planMode,
           goal: flags.goalMode,
-          skills: [parsed.command.name],
+          skills: [parsed.command.skill ?? parsed.command.name],
           toggleOnly: false,
         }
   }

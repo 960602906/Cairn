@@ -85,6 +85,8 @@ export interface SessionPanelContext {
   readonly active: boolean
   /** 单击文件或终端路径链接时打开预览标签，可选定位到行号。 */
   readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
+  /** 从改动列表打开文件：优先显示本会话记录下来的改动，即使当前分支没有该文件。 */
+  readonly onOpenChangeFile?: ((path: string) => void) | undefined
   /** 文件树重命名后同步已打开的文件标签。 */
   readonly onFileRenamed?: ((from: string, to: string) => void) | undefined
   /** 文件树删除后关闭受影响的文件标签。 */
@@ -224,6 +226,7 @@ function DiffPanel({
   selectedChangeSetSessionId,
   onSelectChangeSet,
   onOpenFile,
+  onOpenChangeFile,
 }: SessionPanelContext) {
   const { t } = useTranslation('session')
   const effectiveSessionId = selectedChangeSetSessionId ?? sessionId
@@ -321,6 +324,7 @@ function DiffPanel({
           <SessionChangesPanel
             sessionId={effectiveSessionId}
             {...(onOpenFile === undefined ? {} : { onOpenFile })}
+            {...(onOpenChangeFile === undefined ? {} : { onOpenChangeFile })}
           />
         )}
       </div>

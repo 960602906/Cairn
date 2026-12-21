@@ -5,6 +5,8 @@
  *   中显示。超大文件只渲染前 5,000 行；图片（png、jpg、gif、svg 等）直接显示预览图。
  * - **改动**：文件有改动时（本会话的改动，或子运行待审阅改动集里的文件）默认显示 diff；可以切回预览。
  *   会话改动复用 `FileDiff`（带撤销）；改动集文件复用 `DiffCard`，并给出进入改动集审阅的入口。
+ * - 从改动列表打开的文件即使当前分支没有该文件也显示记录下来的 diff；手动切到预览却读不到时，
+ *   提示当前分支没有这个文件并允许回到改动。
  */
 import { FolderOpen, RefreshCw, TriangleAlert, WrapText } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -43,7 +45,7 @@ const EMPTY_PROJECTS: readonly ProjectSummary[] = []
 type LoadState =
   | { readonly status: 'loading' }
   | { readonly status: 'ready'; readonly content: FileContent }
-  | { readonly status: 'error'; readonly message: string }
+  | { readonly status: 'error'; readonly message: string; readonly code?: string }
 
 function IconAction({
   label,
@@ -116,7 +118,7 @@ function usePreviewContent({
       .catch((cause: unknown) => {
         if (!alive) return
         const info = cause instanceof RpcError ? cause.toInfo() : { code: 'rpc.internal' }
-        setState({ status: 'error', message: translateError(i18n, info) })
+        setState({ status: 'error', message: translateError(i18n, info), code: info.code })
       })
     return () => {
       alive = false
@@ -187,6 +189,7 @@ export function FileViewer({
   line,
   mode,
   onModeChange,
+  fromChanges,
   onOpenChangeSet,
 }: {
   /** 相对项目根的路径。 */
@@ -199,6 +202,8 @@ export function FileViewer({
   /** 用户显式选择的视图；省略时按有没有改动自动决定。 */
   readonly mode?: FileDiffMode | undefined
   readonly onModeChange?: ((path: string, mode: FileDiffMode) => void) | undefined
+  /** 从改动列表打开：只要会话改动记录还在就显示改动，不因当前分支没有该文件改去预览。 */
+  readonly fromChanges?: boolean | undefined
   /** 改动集文件：打开对应的改动集审阅。 */
   readonly onOpenChangeSet?: ((changeSetId: string) => void) | undefined
 }) {
@@ -215,6 +220,7 @@ export function FileViewer({
     sessionId,
     path,
     sessionId === undefined ? undefined : projectId,
+    { fromChanges },
   )
   const hasChanges =
     source.status === 'session' || source.status === 'changeSet' || source.status === 'workingTree'
@@ -266,6 +272,9 @@ export function FileViewer({
     if (source.status === 'workingTree') void refreshGitWorkingStatus(source.projectId, sessionId)
   }
   const changeSet = source.status === 'changeSet' ? source.changeSet : undefined
+  /** 会话有改动记录、但当前分支/主目录里没有这个文件：预览读不到时给出说明与回到改动的入口。 */
+  const missingOnBranch =
+    source.status === 'session' && state.status === 'error' && state.code === 'fs.not_found'
 
   return (
     <section
@@ -408,10 +417,30 @@ export function FileViewer({
       )}
       {showPreview && state.status === 'error' && (
         <div>
-          <PanelEmpty icon={<TriangleAlert />} hint={state.message} className="px-4">
-            {t('fileViewer.error')}
-          </PanelEmpty>
-          <div className="flex justify-center pb-4">
+          {missingOnBranch ? (
+            <PanelEmpty
+              icon={<TriangleAlert />}
+              hint={t('fileViewer.missingOnBranchHint')}
+              className="px-4"
+            >
+              {t('fileViewer.missingOnBranch')}
+            </PanelEmpty>
+          ) : (
+            <PanelEmpty icon={<TriangleAlert />} hint={state.message} className="px-4">
+              {t('fileViewer.error')}
+            </PanelEmpty>
+          )}
+          <div className="flex justify-center gap-2 pb-4">
+            {missingOnBranch && (
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={onModeChange === undefined}
+                onClick={() => onModeChange?.(path, 'changes')}
+              >
+                {t('fileViewer.backToChanges')}
+              </Button>
+            )}
             <Button size="sm" variant="ghost" onClick={() => setVersion((n) => n + 1)}>
               {t('fileViewer.retry')}
             </Button>

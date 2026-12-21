@@ -14,7 +14,6 @@ import {
   Archive,
   Bot,
   Brain,
-  Webhook,
   CalendarClock,
   ChevronLeft,
   Cpu,
@@ -22,6 +21,7 @@ import {
   Palette,
   PanelLeftClose,
   ShieldCheck,
+  Webhook,
 } from 'lucide-react'
 import { useEffect, type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -31,8 +31,8 @@ import { ArchivedSessionsSettings } from './ArchivedSessionsSettings.js'
 import { AgentsSettings } from './AgentsSettings.js'
 import { GeneralSettings } from './GeneralSettings.js'
 import { AboutSettings } from './AboutSettings.js'
-import { McpSettings } from './McpSettings.js'
 import { HooksSettings } from './HooksSettings.js'
+import { McpSettings } from './McpSettings.js'
 import { MemorySettings } from './MemorySettings.js'
 import { PermissionsSettings } from './PermissionsSettings.js'
 import { ProvidersSettings } from './ProvidersSettings.js'
@@ -50,9 +50,9 @@ export type SettingsSection =
   | 'providers'
   | 'skills'
   | 'mcp'
-  | 'hooks'
   | 'memory'
   | 'permissions'
+  | 'hooks'
   | 'about'
 
 interface SectionEntry {
@@ -80,11 +80,16 @@ const GROUPS: readonly {
       { id: 'providers', icon: <Cpu /> },
       { id: 'skills', icon: <SkillGlyph /> },
       { id: 'mcp', icon: <McpGlyph /> },
-      { id: 'hooks', icon: <Webhook /> },
       { id: 'memory', icon: <Brain /> },
     ],
   },
-  { group: 'security', sections: [{ id: 'permissions', icon: <ShieldCheck /> }] },
+  {
+    group: 'security',
+    sections: [
+      { id: 'permissions', icon: <ShieldCheck /> },
+      { id: 'hooks', icon: <Webhook /> },
+    ],
+  },
   {
     group: 'app',
     sections: [{ id: 'about', icon: <Info /> }],
@@ -312,9 +317,9 @@ export function SettingsContent({
             <SkillsSettings onOpenPermissions={() => onNavigate?.('permissions')} />
           )}
           {section === 'mcp' && <McpSettings />}
-          {section === 'hooks' && <HooksSettings />}
           {section === 'memory' && <MemorySettings />}
           {section === 'permissions' && <PermissionsSettings />}
+          {section === 'hooks' && <HooksSettings />}
           {section === 'about' && <AboutSettings />}
         </div>
       </div>

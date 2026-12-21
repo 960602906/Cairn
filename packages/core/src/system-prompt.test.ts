@@ -312,7 +312,7 @@ describe('buildSystemPrompt', () => {
         },
       ],
       goal: { condition: '测试全部通过', turn: 2 },
-      skills: [{ name: 'grill-me', description: '追问细节' }],
+      skills: [{ name: 'plan-interview', description: '追问细节' }],
     })
     const skills = prompt.indexOf('# Skills')
     const lists = prompt.indexOf('# Task lists')

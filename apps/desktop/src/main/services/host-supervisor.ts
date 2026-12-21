@@ -402,6 +402,19 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
       endpoint.handle('host.agent.update', (input) => agentAdmin().update(input))
       endpoint.handle('host.agent.delete', (input) => agentAdmin().delete(input))
 
+      const mcpAdmin = () => {
+        if (!options.mcpAdmin) throw new RpcError(RunSupervisorErrorCode.Unsupported)
+        return options.mcpAdmin
+      }
+      endpoint.handle('host.mcp.list', () => {
+        const { servers } = mcpAdmin().list()
+        return { servers: [...servers] }
+      })
+      endpoint.handle('host.mcp.get', (input) => mcpAdmin().get(input))
+      endpoint.handle('host.mcp.create', (input) => mcpAdmin().create(input))
+      endpoint.handle('host.mcp.update', (input) => mcpAdmin().update(input))
+      endpoint.handle('host.mcp.delete', (input) => mcpAdmin().delete(input))
+
       const hookAdmin = () => {
         if (!options.hookAdmin) throw new RpcError(RunSupervisorErrorCode.Unsupported)
         return options.hookAdmin

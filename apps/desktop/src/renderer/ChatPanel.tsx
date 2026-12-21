@@ -34,6 +34,7 @@ import { shouldVirtualizeMessages, type TurnScrollHandle } from './message-strea
 import { GoalBar } from './GoalBar.js'
 import { PlanActions, TaskProgress } from './PlanCard.js'
 import { ProjectTrustBanner } from './ProjectTrustBanner.js'
+import { HookTrustBanner } from './HookTrustBanner.js'
 import { projectNameForPath } from './project-name.js'
 import { SessionSidePanel } from './SessionSidePanel.js'
 import type { SettingsSection } from './settings/SettingsPage.js'
@@ -117,10 +118,12 @@ export function ChatPanel({
     selectedChangeSetSessionId,
     fileLines,
     fileModes,
+    fileOrigins,
     activateTab,
     openPanel,
     openStructuredDetail,
     openFile,
+    openChangeFile,
     setFileMode,
     renameFileTabs,
     deleteFileTabs,
@@ -337,6 +340,7 @@ export function ChatPanel({
         </div>
       </TopBar>
       {projectId !== undefined && <ProjectTrustBanner projectId={projectId} />}
+      {projectId !== undefined && <HookTrustBanner projectId={projectId} sessionId={sessionId} />}
       <div className="relative flex min-h-0 flex-1">
         {overlayOpen && (
           <div
@@ -384,6 +388,7 @@ export function ChatPanel({
                   }
                   onOpenGoal={() => openPanel('progress')}
                   onOpenFile={openFile}
+                  onOpenChangeFile={openChangeFile}
                   onOpenStructuredDetail={openStructuredDetail}
                 />
                 <ApprovalList />
@@ -485,8 +490,10 @@ export function ChatPanel({
           onOpenPanel={openPanel}
           onActivateTab={activateTab}
           onOpenFile={openFile}
+          onOpenChangeFile={openChangeFile}
           fileLines={fileLines}
           fileModes={fileModes}
+          fileOrigins={fileOrigins}
           onFileModeChange={setFileMode}
           onFileRenamed={renameFileTabs}
           onFileDeleted={deleteFileTabs}
