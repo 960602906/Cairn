@@ -1374,5 +1374,21 @@
   "messages.autoHandle": "空闲时自动处理收到的请求",
   "messages.autoHandleHint": "开启后，收到同项目的请求消息且本会话空闲时，会自动开始一轮无人值守运行；审批仍按无人值守规则处理。",
   "messages.autoHandleSaving": "正在保存…",
-  "messages.autoHandleFailed": "没能更新自动处理开关，请重试。"
+  "messages.autoHandleFailed": "没能更新自动处理开关，请重试。",
+  "chat.hookTrust.bannerUntrusted": "此项目包含未信任的 .cairn/hooks.json 配置，已默认禁用。",
+  "chat.hookTrust.bannerChanged": "此项目的 .cairn/hooks.json 内容已变更，旧信任已失效，需重新审查。",
+  "chat.hookTrust.review": "查看并决定",
+  "chat.hookTrust.dialogTitle": "审查项目 Hooks 配置",
+  "chat.hookTrust.dialogDescription": "仅在你信任这些本地命令时启用。文件发生任何字节改动后，信任将自动失效。",
+  "chat.hookTrust.fileHash": "配置哈希 (SHA-256)：{{hash}}",
+  "chat.hookTrust.emptyHooks": "未解析到有效的 Hook 规则。",
+  "chat.hookTrust.trust": "信任当前版本",
+  "chat.hookTrust.trusting": "正在保存信任…",
+  "chat.hookTrust.keepDisabled": "保持禁用",
+  "chat.hookTrust.failed": "没能保存项目 Hooks 信任状态，请重试。",
+  "tool.hooks.running": "正在运行 Hook {{hookId}}",
+  "tool.hooks.allow": "Hook {{hookId}} 已放行",
+  "tool.hooks.block": "Hook {{hookId}} 已阻断",
+  "tool.hooks.error": "Hook {{hookId}} 执行出错",
+  "tool.hooks.skipped": "Hook {{hookId}} 已跳过"
 }

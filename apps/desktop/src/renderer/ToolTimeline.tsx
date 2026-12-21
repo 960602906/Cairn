@@ -80,6 +80,7 @@ import type { SessionView } from '@cairn/core'
 import { formatDuration } from './format.js'
 import { languageForPath } from './languages.js'
 import { TerminalCard, type TerminalCardProps } from './TerminalCard.js'
+import { ToolHookBadges } from './ToolHookBadges.js'
 import { parseReadFileOutput, parseRunCommandOutput } from './tool-results.js'
 import { cn, Collapsible, CollapsibleContent, CollapsibleTrigger, Shimmer } from './ui/index.js'
 import {
@@ -567,6 +568,13 @@ export function ToolStep({
             {translateError(i18n, tool.error)}
           </div>
         )}
+        <ToolHookBadges
+          executions={
+            tool === undefined
+              ? undefined
+              : view?.hookExecutions?.filter((item) => item.toolCallId === tool.toolCallId)
+          }
+        />
         {tail && (
           <div className="mt-1 ml-step-indent rounded-item bg-sunk px-3 py-2 font-mono text-note text-fg2">
             {tail.omitted > 0 && (

@@ -34,6 +34,7 @@ import { shouldVirtualizeMessages, type TurnScrollHandle } from './message-strea
 import { GoalBar } from './GoalBar.js'
 import { PlanActions, TaskProgress } from './PlanCard.js'
 import { ProjectTrustBanner } from './ProjectTrustBanner.js'
+import { HookTrustBanner } from './HookTrustBanner.js'
 import { projectNameForPath } from './project-name.js'
 import { SessionSidePanel } from './SessionSidePanel.js'
 import type { SettingsSection } from './settings/SettingsPage.js'
@@ -337,6 +338,7 @@ export function ChatPanel({
         </div>
       </TopBar>
       {projectId !== undefined && <ProjectTrustBanner projectId={projectId} />}
+      {projectId !== undefined && <HookTrustBanner projectId={projectId} sessionId={sessionId} />}
       <div className="relative flex min-h-0 flex-1">
         {overlayOpen && (
           <div
