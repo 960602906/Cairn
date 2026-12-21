@@ -5,6 +5,17 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 修复改动列表与改动集审阅里「新文件 / 已删除」标记与长文件名重叠的问题：路径与标记放入可裁剪的弹性分组，长文件名在标记前截断。
+  Fixed the new-file/deleted badge overlapping long file names in the change list and change-set review: the path and badge now share a shrinkable, clipped flex group.
+
+- 修复 `read_file` 在显式传入覆盖整个文件的 `offset`/`limit`、或分段读取覆盖整个文件时未被记为完整读取，导致随后的 `edit_file`/`write_file` 被误判为未读取而拒绝、会话改动记录和顶栏改动文件数不显示的问题。
+  Fixed full-file reads via explicit `offset`/`limit` or segmented chunks not being recorded as a full read, which wrongly rejected later `edit_file`/`write_file` calls and left session change records and the header's changed-file count empty.
+
+- 修复从消息里的文件行号链接打开文件时整页布局被向上滚动的问题：文件预览只滚动自身到目标行，不再触发 `scrollIntoView` 带动外层容器；右侧标签条也只横向滚动自身，会话内查找定位与产物面板「定位到消息」同样只滚动对话列。
+  Opening a file at a line reference from a chat message no longer scrolls the whole layout upward: the file preview scrolls only its own container to the target line instead of calling `scrollIntoView`; the side-panel tab strip scrolls only itself horizontally, and in-chat find jumps plus artifact jump-to-message scroll only the chat column.
+
 ## [0.2.8] - 2026-12-21
 
 ### Added

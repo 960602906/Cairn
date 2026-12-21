@@ -581,17 +581,23 @@ describe('ArtifactsPanel states and actions', () => {
     expect(screen.getByText('8 B')).toBeTruthy()
 
     // 定位到消息：存在的消息滚动过去，不存在的忽略
+    const scroller = document.createElement('div')
+    scroller.style.overflowY = 'auto'
     const scrolled = vi.fn()
+    scroller.scrollTo = scrolled
     const target = document.createElement('div')
     target.dataset.messageId = 'm1'
-    target.scrollIntoView = scrolled
-    document.body.append(target)
+    const scrollIntoView = vi.fn()
+    target.scrollIntoView = scrollIntoView
+    scroller.append(target)
+    document.body.append(scroller)
     const jumps = screen.getAllByTitle('定位到消息')
     await userEvent.click(jumps[0]!)
-    expect(scrolled).toHaveBeenCalled()
+    expect(scrolled).toHaveBeenCalledWith(expect.objectContaining({ behavior: 'smooth' }))
+    expect(scrollIntoView).not.toHaveBeenCalled()
     await userEvent.click(jumps[2]!)
     expect(scrolled).toHaveBeenCalledTimes(1)
-    target.remove()
+    scroller.remove()
 
     // 打开产物目录
     await userEvent.click(screen.getByRole('button', { name: '打开产物目录' }))

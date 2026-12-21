@@ -173,13 +173,19 @@ export function SessionSidePanel({
   }, [panel, open])
   // 浮层模式是模态的：把焦点收进面板，Tab 在面板内循环，Esc 收起并归还焦点。
   useModalFocus(panelRef, open && !docked, { onEscape: onClose })
-  // 文件标签追加在末尾时，把当前标签带进可见区域。
+  // 文件标签追加在末尾时，把当前标签带进可见区域；只横向滚动标签条自身，避免带动外层容器。
   useEffect(() => {
     const node = tabRefs.current.get(panel)
     // 滚动整个标签（连同关闭按钮），只滚动文字按钮会把关闭按钮留在可视区外。
     const target = node?.closest<HTMLElement>('[data-session-tab-wrapper]') ?? node
-    if (typeof target?.scrollIntoView === 'function') {
-      target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    const scroller = tabScrollRef.current
+    if (!target || !scroller) return
+    const targetRect = target.getBoundingClientRect()
+    const scrollerRect = scroller.getBoundingClientRect()
+    if (targetRect.left < scrollerRect.left) {
+      scroller.scrollLeft -= scrollerRect.left - targetRect.left
+    } else if (targetRect.right > scrollerRect.right) {
+      scroller.scrollLeft += targetRect.right - scrollerRect.right
     }
   }, [panel, tabs.length])
   // 标签太多时横向滚动；两侧的渐隐提示还有没看到的标签，首页按钮始终留在最左边。

@@ -537,8 +537,8 @@ describe('普通会话写入前的完整读取与内容指纹检查（跨会话�
 
   it('局部读取、输出截断与单行截断都不算完整读取', async () => {
     const s = session()
-    await s.read({ path: 'README.md', limit: 1 })
-    expect(await failure(s.write({ path: 'README.md', content: 'x\n' }))).toMatchObject({
+    await s.read({ path: 'src/index.ts', limit: 1 })
+    expect(await failure(s.write({ path: 'src/index.ts', content: 'x\n' }))).toMatchObject({
       code: 'tool.write_file.not_read',
     })
     await s.read({ path: 'big.txt' })
@@ -552,6 +552,40 @@ describe('普通会话写入前的完整读取与内容指纹检查（跨会话�
     await s.read({ path: 'src/index.ts' })
     expect(await s.write({ path: 'src/index.ts', content: 'done\n' })).toMatch(/^Overwrote/)
     expect(text('src/index.ts')).toBe('done\n')
+  })
+
+  it('显式 offset/limit 覆盖整个文件且未被截断时也算完整读取', async () => {
+    const s = session()
+    await s.read({ path: 'README.md', offset: 1, limit: 5 })
+    expect(await s.edit({ path: 'README.md', oldText: '# Demo', newText: '# Edited' })).toMatch(
+      /^Edited README\.md/,
+    )
+    await s.read({ path: 'src/index.ts', limit: 2000 })
+    expect(await s.write({ path: 'src/index.ts', content: 'done\n' })).toMatch(/^Overwrote/)
+    await s.read({ path: 'big.txt', limit: 2000 })
+    expect(await failure(s.write({ path: 'big.txt', content: 'x\n' }))).toMatchObject({
+      code: 'tool.write_file.not_read',
+    })
+  })
+
+  it('分段读取覆盖整个文件后也算完整读取', async () => {
+    const lines = Array.from({ length: 600 }, (_, i) => `${i + 1} ${'x'.repeat(60)}`)
+    await fs.writeFile(path.join(fx.root, 'chunks.txt'), `${lines.join('\n')}\n`)
+    const s = session()
+    let output = await s.read({ path: 'chunks.txt' })
+    expect(output).toContain('Call read_file with offset=')
+    expect(
+      await failure(s.edit({ path: 'chunks.txt', oldText: lines[599]!, newText: 'changed' })),
+    ).toMatchObject({ code: 'tool.edit_file.not_read' })
+    for (let guard = 0; guard < 10 && output.includes('Call read_file with offset='); guard += 1) {
+      const nextOffset = Number(/offset=(\d+)/.exec(output)![1])
+      output = await s.read({ path: 'chunks.txt', offset: nextOffset })
+    }
+    expect(output).not.toContain('Call read_file with offset=')
+    expect(await s.edit({ path: 'chunks.txt', oldText: lines[599]!, newText: 'changed' })).toMatch(
+      /^Edited chunks\.txt/,
+    )
+    expect(text('chunks.txt')).toContain('changed\n')
   })
 
   it('空文件与二进制文件的完整读取也算完整读取', async () => {
