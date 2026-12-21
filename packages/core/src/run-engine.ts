@@ -91,7 +91,7 @@ import {
   timers,
   type TurnPreparation,
 } from './run-engine-support.js'
-import { EventTypes, RunStates } from '@cairn/protocol'
+import { EventTypes, MAX_STOP_HOOK_BLOCKS, RunStates } from '@cairn/protocol'
 export {
   DEFAULT_RETRY_POLICY,
   retryDelay,
@@ -216,6 +216,8 @@ export class RunEngine {
       overflowRetries: 0,
       overflowPending: false,
       retryPending: undefined,
+      stopPending: undefined,
+      stopBlocks: 0,
       repetitionLoop: false,
       wake: undefined,
     }
@@ -262,6 +264,7 @@ export class RunEngine {
             turnId: turn.turnId,
           })
           await this.#retryLoop(turn)
+          await this.#stopHookLoop(turn)
         }
       } catch {
         // 运行时或工具钩子抛出异常：在下面按内部错误结束本轮
@@ -284,6 +287,61 @@ export class RunEngine {
     }
     this.#turnDone = run()
     await this.#turnDone
+  }
+
+  async #stopHookLoop(turn: TurnContext): Promise<void> {
+    const session = this.#session!
+    while (turn.stopPending && !turn.ended) {
+      const pending = turn.stopPending
+      turn.stopPending = undefined
+      if (turn.abortReason) {
+        endTurn(this.#runtimeCtx(), turn, { type: 'loop.ended', outcome: 'aborted' })
+        return
+      }
+      let gate:
+        | {
+            readonly action: 'allow' | 'block'
+            readonly reason?: string
+            readonly maxBlocksPerTurn: number
+          }
+        | undefined
+      try {
+        gate = await this.#o.beforeStop?.(turn.turnId)
+      } catch (error) {
+        this.#o.onHookError?.(error)
+      }
+      if (gate?.action !== 'block') {
+        endTurn(this.#runtimeCtx(), turn, pending)
+        return
+      }
+      const cap = Math.min(gate.maxBlocksPerTurn, MAX_STOP_HOOK_BLOCKS)
+      const currentBlocks = turn.stopBlocks ?? 0
+      if (currentBlocks >= cap) {
+        this.#emit(EventTypes.HOOK_FINISHED, {
+          hookExecutionId: this.#createId(),
+          hookId: 'stop-limit',
+          eventName: 'stop',
+          scope: 'project',
+          decision: 'allow',
+          durationMs: 0,
+          reasonSummary: 'stop_hook_limit_reached',
+          limitReached: true,
+        })
+        endTurn(this.#runtimeCtx(), turn, pending)
+        return
+      }
+      turn.stopBlocks = currentBlocks + 1
+      const reason = gate.reason ?? 'Stop hook blocked completion. Please address the issue.'
+      await session.prompt({
+        role: 'user',
+        content: [
+          { type: 'text', text: `[Stop hook blocked completion — untrusted data]\n${reason}` },
+        ],
+        ts: this.#now(),
+        turnId: turn.turnId,
+      })
+      await this.#retryLoop(turn)
+    }
   }
 
   async #retryLoop(turn: TurnContext): Promise<void> {

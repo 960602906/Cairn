@@ -270,6 +270,15 @@ export function onRuntimeEvent(ctx: RunEngineRuntimeContext, event: RuntimeEvent
         turn.retryPending = event
         return
       }
+      if (
+        event.outcome === 'completed' &&
+        !turn.abortReason &&
+        !turn.limitHit &&
+        ctx.options.beforeStop !== undefined
+      ) {
+        turn.stopPending = event
+        return
+      }
       endTurn(ctx, turn, event)
       return
     }
