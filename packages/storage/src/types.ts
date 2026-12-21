@@ -686,10 +686,34 @@ export interface SessionListHeadStore {
   writeClean(heads: readonly SessionListHeadState[]): void
 }
 
+export interface ProjectHookTrustRecord {
+  readonly projectId: string
+  readonly configRelPath: string
+  readonly sha256: string
+  readonly status: 'trusted' | 'untrusted'
+  readonly decidedAt: number
+}
+
+export interface SetProjectHookTrustInput {
+  readonly projectId: string
+  readonly configRelPath: string
+  readonly sha256: string
+  readonly status: 'trusted' | 'untrusted'
+}
+
+export interface ProjectHookTrustStore {
+  get(projectId: string, configRelPath: string): ProjectHookTrustRecord | undefined
+  set(input: SetProjectHookTrustInput): ProjectHookTrustRecord
+  revoke(projectId: string, configRelPath: string): void
+  list(projectId: string): ProjectHookTrustRecord[]
+}
+
 export interface Storage {
   readonly projects: ProjectStore
   /** 项目副目录（多目录工作区）。 */
   readonly projectFolders: ProjectFolderStore
+  /** 项目级 Hooks 配置哈希信任（M14 H-02）。 */
+  readonly projectHookTrust: ProjectHookTrustStore
   readonly sessions: SessionStore
   /** 跨会话消息信箱（ADR-0067）。 */
   readonly messages: SessionMessageStore
