@@ -116,8 +116,8 @@ export const PermissionExplainResult = z.object({
 export type PermissionExplainResult = z.infer<typeof PermissionExplainResult>
 
 /**
- * 四种权限模式（架构 §10.3，ADR-0048）：前三种只是预设规则；“完全访问”另有一组放行所有工具的预设，
- * 并跳过强制拦截（计划模式除外）。
+ * 五种权限模式（架构 §10.3，ADR-0048，ADR-0070）：
+ * `smart-auto` 与 `ask` 共享空预设，由主进程安全分类器评估低风险调用后决定是否单次放行。
  */
-export const PermissionMode = z.enum(['read-only', 'ask', 'auto', 'full-access'])
+export const PermissionMode = z.enum(['read-only', 'ask', 'smart-auto', 'auto', 'full-access'])
 export type PermissionMode = z.infer<typeof PermissionMode>

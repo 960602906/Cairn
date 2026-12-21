@@ -333,6 +333,17 @@ const payloadSchemas = {
     decidedBy: z.enum(['user', 'rule', 'system']),
     feedback: z.string().optional(),
   }),
+  /** 智能守护分类器评估审计事件（ADR-0070，M15-06）。 */
+  'approval.classified': z.object({
+    approvalId: Id,
+    toolName: z.string().min(1),
+    verdict: z.enum(['allow', 'ask']),
+    riskLevel: z.enum(['low', 'medium', 'high']),
+    reason: z.string(),
+    model: ModelRef.optional(),
+    latencyMs: DurationMs,
+    fallback: z.boolean().optional(),
+  }),
 
   // ---------- 改动与检查点 ----------
   /** 只引用改动记录 id，不内嵌文件内容（M1-08b）。 */

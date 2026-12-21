@@ -7,6 +7,9 @@
 
 ### Added
 
+- 智能守护审批模式（Smart Auto，ADR-0070，M15-06）：新增 `PermissionMode = 'smart-auto'`、`safetyClassifierModel` 与 `smartAutoTimeoutMs` 设置、`approval.classified` 审计事件及主进程 `approval-classifier-service.ts`；在严格遵守不可覆盖守卫/安全模式/无人值守拦截、单会话 60 秒熔断、`<untrusted_tool_call>` 反提示注入边界与 100% fail-closed 回退的前提下，仅对低风险常规开发操作执行单次放行（绝不生成持久化规则），并将分类器风险理由展示在审批卡片顶部。
+  Smart Auto classifier approval mode (ADR-0070, M15-06): added `PermissionMode = 'smart-auto'`, `safetyClassifierModel` and `smartAutoTimeoutMs` settings, `approval.classified` audit event, and main-process `approval-classifier-service.ts` with non-overridable guard/safe-mode/unattended hard blocks, 60s circuit breaker, `<untrusted_tool_call>` anti-injection framing, 100% fail-closed fallback, one-time-only low-risk approval (never creating persistent rules), and risk rationale display on approval cards.
+
 - 会话分支（Session Fork，M15-05）：新增迁移 `0049`（`sessions.forked_from_session_id` 外键 `ON DELETE SET NULL`、`forked_from_seq`、`forked_from_turn_id`）、`session.fork` IPC 与原子分叉服务 `session-fork-service.ts`，支持按任意历史序号截取并净化事件前缀、复制该分叉点之前的 `scope: 'session'` 记忆快照、可选基于最近检查点提交派生独立 Worktree，写入 `session.forked` 审计事件，并在渲染层提供 `ForkSessionDialog` 与可跳转父会话的 `ForkLineageBadge` 血缘标识。
   Session Fork (M15-05): added migration `0049` (`sessions.forked_from_session_id` with `ON DELETE SET NULL`, `forked_from_seq`, `forked_from_turn_id`), `session.fork` IPC, and atomic `session-fork-service.ts` to slice and sanitize event prefixes, clone session-scoped memories up to the fork point, optionally check out an isolated Worktree from the nearest checkpoint commit, emit `session.forked`, and render `ForkSessionDialog` and `ForkLineageBadge` in the UI.
 

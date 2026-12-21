@@ -215,11 +215,30 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
     return parsed.success && parsed.data !== 15 ? parsed.data : undefined
   }
 
+  const storedSafetyClassifierModel = (
+    providers: readonly ProviderConfig[],
+  ): ModelRef | undefined => {
+    const parsed = ModelRef.safeParse(stored['safetyClassifierModel'])
+    return parsed.success && modelIn(providers, parsed.data) ? parsed.data : undefined
+  }
+  const storedSmartAutoTimeoutMs = (): number | undefined => {
+    const raw = stored['smartAutoTimeoutMs']
+    return typeof raw === 'number' &&
+      Number.isInteger(raw) &&
+      raw >= 1_000 &&
+      raw <= 30_000 &&
+      raw !== 8_000
+      ? raw
+      : undefined
+  }
+
   const current = (): Settings => {
     const providers = storage.providers.list()
     const defaultModel = storedDefaultModel(providers)
     const goalJudgeModel = storedGoalJudgeModel(providers)
     const memoryEmbeddingModel = storedMemoryEmbeddingModel(providers)
+    const safetyClassifierModel = storedSafetyClassifierModel(providers)
+    const smartAutoTimeoutMs = storedSmartAutoTimeoutMs()
     const permissionMode = storedMode()
     const instructions = storedInstructions()
     const theme = storedTheme()
@@ -238,6 +257,8 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       ...(defaultModel ? { defaultModel } : {}),
       ...(goalJudgeModel ? { goalJudgeModel } : {}),
       ...(memoryEmbeddingModel ? { memoryEmbeddingModel } : {}),
+      ...(safetyClassifierModel ? { safetyClassifierModel } : {}),
+      ...(smartAutoTimeoutMs !== undefined ? { smartAutoTimeoutMs } : {}),
       ...(permissionMode ? { permissionMode } : {}),
       ...(instructions ? { instructions } : {}),
       ...(theme ? { theme } : {}),
@@ -302,6 +323,15 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       }
       if (patch.memoryEmbeddingModel !== undefined) {
         next['memoryEmbeddingModel'] = patch.memoryEmbeddingModel ?? undefined
+      }
+      if (patch.safetyClassifierModel !== undefined) {
+        next['safetyClassifierModel'] = patch.safetyClassifierModel ?? undefined
+      }
+      if (patch.smartAutoTimeoutMs !== undefined) {
+        next['smartAutoTimeoutMs'] =
+          patch.smartAutoTimeoutMs === null || patch.smartAutoTimeoutMs === 8_000
+            ? undefined
+            : patch.smartAutoTimeoutMs
       }
       if (patch.permissionMode !== undefined) next['permissionMode'] = patch.permissionMode
       if (patch.theme !== undefined) next['theme'] = patch.theme
@@ -381,7 +411,7 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
         next['instructions'] = patch.instructions?.trim() ? patch.instructions : undefined
       }
       // 默认模型或判定模型所在的提供方 / 模型被删除时一并清除
-      for (const key of ['defaultModel', 'goalJudgeModel']) {
+      for (const key of ['defaultModel', 'goalJudgeModel', 'safetyClassifierModel']) {
         const kept = ModelRef.safeParse(next[key])
         if (kept.success && !modelIn(providers, kept.data)) next[key] = undefined
       }

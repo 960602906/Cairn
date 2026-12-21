@@ -81,6 +81,10 @@ export const Settings = z.object({
    * 省略时关闭向量召回，只走 SQLite FTS5。
    */
   memoryEmbeddingModel: ModelRef.optional(),
+  /** 智能守护审批分类模型（ADR-0070，M15-06）；未配置时回退会话模型。 */
+  safetyClassifierModel: ModelRef.optional(),
+  /** 智能守护分类器超时毫秒数（ADR-0070，默认 8000）。 */
+  smartAutoTimeoutMs: z.number().int().min(1_000).max(30_000).optional(),
   permissionMode: PermissionMode.optional(),
   instructions: z.string().min(1).max(INSTRUCTIONS_MAX_LENGTH).optional(),
   theme: Theme.optional(),
@@ -162,6 +166,10 @@ export const SettingsPatch = z.object({
   goalJudgeModel: ModelRef.nullable().optional(),
   /** null 清除，关闭记忆向量召回。 */
   memoryEmbeddingModel: ModelRef.nullable().optional(),
+  /** null 清除，回到默认模型。 */
+  safetyClassifierModel: ModelRef.nullable().optional(),
+  /** null 恢复默认 8000ms。 */
+  smartAutoTimeoutMs: z.number().int().min(1_000).max(30_000).nullable().optional(),
   permissionMode: PermissionMode.optional(),
   /** 空字符串或 null 清除自定义说明。 */
   instructions: z.string().max(INSTRUCTIONS_MAX_LENGTH).nullable().optional(),

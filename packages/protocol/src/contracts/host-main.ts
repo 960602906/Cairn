@@ -125,6 +125,14 @@ export const HostApprovalRequest = z.object({
     .optional(),
   reasonCode: z.string().min(1),
   matchedRuleIds: z.array(Id),
+  /** 智能守护分类器退回人工审批时的风险提示（ADR-0070，M15-06）。 */
+  classifierNote: z
+    .object({
+      riskLevel: z.enum(['low', 'medium', 'high']),
+      reason: z.string(),
+      fallback: z.boolean().optional(),
+    })
+    .optional(),
 })
 export type HostApprovalRequest = z.infer<typeof HostApprovalRequest>
 

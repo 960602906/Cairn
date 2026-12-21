@@ -39,7 +39,7 @@ import {
 } from './permissions-model.js'
 import { SettingsHeader } from './SettingsPage.js'
 
-const MODES: readonly PermissionMode[] = ['read-only', 'ask', 'auto', 'full-access']
+const MODES: readonly PermissionMode[] = ['read-only', 'ask', 'smart-auto', 'auto', 'full-access']
 const DEFAULT_MODE: PermissionMode = DEFAULT_PERMISSION_MODE
 
 function ModeCards() {
@@ -50,7 +50,7 @@ function ModeCards() {
     <div
       role="radiogroup"
       aria-label={t('permissions.mode.label')}
-      className="grid grid-cols-4 gap-2 max-[900px]:grid-cols-2 max-[520px]:grid-cols-1"
+      className="grid grid-cols-5 gap-2 max-[1100px]:grid-cols-2 max-[520px]:grid-cols-1"
     >
       {MODES.map((option) => (
         <button

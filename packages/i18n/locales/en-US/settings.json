@@ -472,6 +472,8 @@
   "permissions.mode.read-only.hint": "Can only read files and search",
   "permissions.mode.ask.name": "Ask",
   "permissions.mode.ask.hint": "Asks before writing files or running commands",
+  "permissions.mode.smart-auto.name": "Smart Auto",
+  "permissions.mode.smart-auto.hint": "Safety classifier allows routine low-risk calls once; risky calls and guards still ask",
   "permissions.mode.auto.name": "Auto",
   "permissions.mode.auto.hint": "Follows the rules; still asks for risky actions",
   "permissions.mode.full-access.name": "Full access",

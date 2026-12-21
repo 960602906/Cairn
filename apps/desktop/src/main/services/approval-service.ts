@@ -21,6 +21,7 @@ import {
   type PermissionRule,
   ApprovalDecisions,
 } from '@cairn/protocol'
+import type { ApprovalClassifierService } from './approval-classifier-service.js'
 import type { PermissionService } from './permission-service.js'
 
 export const ApprovalErrorCode = {
@@ -34,6 +35,8 @@ export interface ApprovalServiceOptions {
   readonly permissions: Pick<PermissionService, 'addRule'>
   /** 新规则保存之后调用（通知运行中的宿主）。 */
   readonly onRuleAdded?: (sessionId: string, rule: PermissionRule) => void
+  /** 智能守护分类器（ADR-0070，M15-06）。 */
+  readonly classifier?: ApprovalClassifierService
   readonly createId?: () => string
   readonly now?: () => number
 }
@@ -61,6 +64,8 @@ export interface ApprovalService {
   resolve(params: ResolveApprovalParams): Record<string, never>
   /** 会话的未决审批有变化时调用；返回取消函数。 */
   subscribe(listener: (sessionId: string) => void): () => void
+  /** 运行时挂载智能守护分类器（ADR-0070）。 */
+  setClassifier?(classifier: ApprovalClassifierService | undefined): void
 }
 
 export interface PendingApprovalEntry {
@@ -83,6 +88,7 @@ export function createApprovalService(options: ApprovalServiceOptions): Approval
   /** 按请求顺序（Map 保持插入顺序）。 */
   const pending = new Map<string, Pending>()
   const listeners = new Set<(sessionId: string) => void>()
+  let classifier = options.classifier
   const changed = (sessionId: string) => {
     for (const listener of [...listeners]) listener(sessionId)
   }
@@ -93,11 +99,37 @@ export function createApprovalService(options: ApprovalServiceOptions): Approval
   }
 
   return {
-    request(sessionId, _runId, request) {
+    setClassifier(next) {
+      classifier = next
+    },
+    async request(sessionId, runId, request) {
+      let enrichedRequest = request
+      if (classifier) {
+        const evaluation = await classifier.evaluate(sessionId, runId, request)
+        if (evaluation?.verdict === 'allow' && evaluation.riskLevel === 'low') {
+          return { decision: ApprovalDecisions.ALLOW_ONCE }
+        }
+        if (evaluation) {
+          enrichedRequest = {
+            ...request,
+            classifierNote: {
+              riskLevel: evaluation.riskLevel,
+              reason: evaluation.reason,
+              ...(evaluation.fallback ? { fallback: true } : {}),
+            },
+          }
+        }
+      }
       return new Promise<HostApprovalResponse>((resolve, reject) => {
         // 同一 id 重复请求：先取消之前的
-        pending.get(request.approvalId)?.reject(new RpcError(ApprovalErrorCode.Cancelled))
-        pending.set(request.approvalId, { sessionId, requestedAt: now(), request, resolve, reject })
+        pending.get(enrichedRequest.approvalId)?.reject(new RpcError(ApprovalErrorCode.Cancelled))
+        pending.set(enrichedRequest.approvalId, {
+          sessionId,
+          requestedAt: now(),
+          request: enrichedRequest,
+          resolve,
+          reject,
+        })
         changed(sessionId)
       })
     },

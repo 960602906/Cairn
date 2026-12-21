@@ -259,6 +259,7 @@ export function presetRules(mode: PermissionMode): PermissionRule[] {
     case 'read-only':
       return changing.map((c) => rule(c, 'deny'))
     case 'ask':
+    case 'smart-auto':
       return []
     case 'auto':
       return changing.map((c) => rule(c, 'allow'))

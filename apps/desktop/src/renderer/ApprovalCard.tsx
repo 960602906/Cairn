@@ -344,6 +344,17 @@ export function ApprovalCard({
         <h3 className="text-heading text-fg">{title}</h3>
         <span className="shrink-0 font-mono text-note text-muted">{tool.name}</span>
       </div>
+      {approval.classifierNote && (
+        <div
+          data-testid="approval-classifier-note"
+          className="mb-2 rounded-item border border-warn/30 bg-warn-soft px-2.5 py-1.5 text-note text-fg"
+        >
+          <span className="font-medium">
+            {t(`approval.classifier.risk.${approval.classifierNote.riskLevel}`)}
+          </span>
+          <span className="ml-1.5 text-fg2">{approval.classifierNote.reason}</span>
+        </div>
+      )}
       {noCheckpoint && (
         <div className="mb-2 text-ui text-fg2">
           {t('approval.noCheckpoint', { name: tool.name })}

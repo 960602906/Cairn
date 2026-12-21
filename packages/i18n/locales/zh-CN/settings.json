@@ -472,6 +472,8 @@
   "permissions.mode.read-only.hint": "只能读文件和搜索",
   "permissions.mode.ask.name": "询问",
   "permissions.mode.ask.hint": "写文件和执行命令前问你",
+  "permissions.mode.smart-auto.name": "智能守护",
+  "permissions.mode.smart-auto.hint": "安全分类器单次放行低风险操作，高风险与强制守卫仍由你确认",
   "permissions.mode.auto.name": "自动",
   "permissions.mode.auto.hint": "按规则放行，危险操作仍会问",
   "permissions.mode.full-access.name": "完全访问",
