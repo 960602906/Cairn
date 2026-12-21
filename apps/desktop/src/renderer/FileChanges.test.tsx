@@ -119,6 +119,24 @@ describe('TurnChanges', () => {
     expect(screen.queryByRole('region')).toBeNull()
   })
 
+  it('新文件标记与文件名分组裁剪，长文件名不会叠到标记上', () => {
+    const longPath = `apps/desktop/src/main/services/${'folders-'.repeat(6)}test.ts`
+    const { wrap } = setup({
+      initial: [change({ changeId: 'n1', path: longPath, kind: 'create', added: 2, removed: 0 })],
+    })
+    wrap(<TurnChanges sessionId="s1" turnId="t1" />)
+    const card = screen.getByRole('region', { name: '本轮变更' })
+    const badge = within(card).getByText('新文件')
+    const group = badge.parentElement!
+    expect(group.className).toMatch(/\bmin-w-0\b/)
+    expect(group.className).toMatch(/overflow-hidden/)
+    const pathRoot = group.querySelector<HTMLElement>('[title]')
+    expect(pathRoot?.getAttribute('title')).toBe(longPath)
+    expect(pathRoot?.className).toMatch(/overflow-hidden/)
+    expect(group.contains(pathRoot)).toBe(true)
+    expect(badge.previousElementSibling).toBe(pathRoot)
+  })
+
   it('文件很多时先列 8 个，可展开其余再收起', async () => {
     const many = Array.from({ length: 12 }, (_, index) =>
       change({ changeId: `m${index}`, path: `src/f${index}.ts` }),

@@ -281,14 +281,10 @@ export function createReadFileTool(fileState?: SessionFileState): ToolDefinition
           `[Showing lines ${offset}-${last} of ${lines.length}. Call read_file with offset=${last + 1} to continue.]`,
         )
       }
-      // 只有完整读取（无行范围、无输出截断、无单行截断）才更新会话指纹。
-      if (
-        input.offset === undefined &&
-        input.limit === undefined &&
-        !truncatedLine &&
-        last === lines.length
-      ) {
-        fileState?.record(path.absolute, buffer)
+      // 记录本次实际完整返回的行范围；同一内容分段读完全部行（或一次覆盖整个文件）
+      // 才算完整读取并更新会话指纹。单行被截断时无法确认原文，不记录。
+      if (!truncatedLine) {
+        fileState?.recordRange(path.absolute, buffer, offset, last, lines.length)
       }
       const header = `File: ${path.relative} | lines ${offset}-${last} of ${lines.length} | ${format}`
       return { content: [{ type: 'text', text: [header, ...body, ...notes].join('\n') }] }
