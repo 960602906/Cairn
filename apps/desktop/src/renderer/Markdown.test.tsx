@@ -117,3 +117,164 @@ describe('Markdown 路径解析', () => {
     expect(resolvePaths).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('Markdown 本地文件链接', () => {
+  it('makes a relative image link clickable and opens the resolved file', async () => {
+    const link = '.cache/model-picker-shots/model-picker-partial-recent-light.png'
+    const target = `.worktrees/model-picker-groups/${link}`
+    const resolvePaths = vi.fn(async () => new Map([[link, target]]))
+    const onOpenFile = vi.fn()
+    const { getByRole } = render(
+      <Markdown
+        text={`[model-picker-partial-recent-light.png](${link})`}
+        resolvePaths={resolvePaths}
+        onOpenFile={onOpenFile}
+      />,
+    )
+
+    const button = await waitFor(() =>
+      getByRole('button', { name: 'model-picker-partial-recent-light.png' }),
+    )
+    expect(button.querySelector('img')).toBeTruthy()
+    fireEvent.click(button)
+    expect(onOpenFile).toHaveBeenCalledWith(target, undefined)
+    expect(resolvePaths).toHaveBeenCalledWith([
+      'model-picker-partial-recent-light.png',
+      '.cache/model-picker-shots/model-picker-partial-recent-light.png',
+    ])
+  })
+
+  it('recognises file:// links and strips query and fragment before resolving', async () => {
+    const absolute = '/Users/me/repo/.cache/shot.png'
+    const resolvePaths = vi.fn(async () => new Map([[absolute, absolute]]))
+    const onOpenFile = vi.fn()
+    const { getByRole } = render(
+      <Markdown
+        text={`[shot](file://${absolute}?raw=1#L7)`}
+        resolvePaths={resolvePaths}
+        onOpenFile={onOpenFile}
+      />,
+    )
+
+    fireEvent.click(await waitFor(() => getByRole('button', { name: 'shot' })))
+    expect(resolvePaths).toHaveBeenCalledWith([absolute])
+    expect(onOpenFile).toHaveBeenCalledWith(absolute, 7)
+  })
+
+  it('keeps line numbers from :line and #L anchors', async () => {
+    const resolvePaths = vi.fn(
+      async () =>
+        new Map([
+          ['src/a.ts', 'apps/src/a.ts'],
+          ['src/b.ts', 'apps/src/b.ts'],
+        ]),
+    )
+    const onOpenFile = vi.fn()
+    const { getByRole } = render(
+      <Markdown
+        text={'[第一个](src/a.ts:12)\n\n[第二个](src/b.ts#L34-L40)'}
+        resolvePaths={resolvePaths}
+        onOpenFile={onOpenFile}
+      />,
+    )
+
+    fireEvent.click(await waitFor(() => getByRole('button', { name: '第一个' })))
+    expect(onOpenFile).toHaveBeenLastCalledWith('apps/src/a.ts', 12)
+    fireEvent.click(getByRole('button', { name: '第二个' }))
+    expect(onOpenFile).toHaveBeenLastCalledWith('apps/src/b.ts', 34)
+    expect(resolvePaths).toHaveBeenCalledWith(['src/a.ts', 'src/b.ts'])
+  })
+
+  it('resolves percent-encoded link paths', async () => {
+    const target = '.cache/model-picker/shot.png'
+    const resolvePaths = vi.fn(async () => new Map([[target, target]]))
+    const onOpenFile = vi.fn()
+    const { getByRole } = render(
+      <Markdown
+        text={'[shot](.cache/model%2Dpicker%2Fshot.png)'}
+        resolvePaths={resolvePaths}
+        onOpenFile={onOpenFile}
+      />,
+    )
+
+    fireEvent.click(await waitFor(() => getByRole('button', { name: 'shot' })))
+    expect(resolvePaths).toHaveBeenCalledWith([target])
+    expect(onOpenFile).toHaveBeenCalledWith(target, undefined)
+  })
+
+  it('renders unresolved local links as plain text and keeps http links external', async () => {
+    const resolvePaths = vi.fn(async () => new Map<string, string>())
+    const onOpenFile = vi.fn()
+    const { getByRole, getByText, queryByRole } = render(
+      <Markdown
+        text={'[缺失](.cache/missing.png) [官网](https://example.com/docs) [邮件](mailto:a@b.com)'}
+        resolvePaths={resolvePaths}
+        onOpenFile={onOpenFile}
+      />,
+    )
+
+    await waitFor(() => expect(resolvePaths).toHaveBeenCalledWith(['.cache/missing.png']))
+    const missing = getByText('缺失')
+    expect(missing.tagName).toBe('SPAN')
+    expect(queryByRole('button', { name: '缺失' })).toBeNull()
+    expect(queryByRole('link', { name: '缺失' })).toBeNull()
+
+    const external = getByRole('link', { name: '官网' })
+    expect(external.getAttribute('href')).toBe('https://example.com/docs')
+    expect(external.getAttribute('target')).toBe('_blank')
+    expect(external.getAttribute('rel')).toBe('noreferrer')
+    const mail = getByRole('link', { name: '邮件' })
+    expect(mail.getAttribute('href')).toBe('mailto:a@b.com')
+    fireEvent.click(external)
+    expect(onOpenFile).not.toHaveBeenCalled()
+  })
+
+  it('renders local links as plain text when path resolution is unavailable', () => {
+    const { getByText, queryByRole } = render(
+      <Markdown text={'[截图](.cache/shot.png) [官网](https://example.com)'} />,
+    )
+
+    expect(getByText('截图').tagName).toBe('SPAN')
+    expect(queryByRole('link', { name: '截图' })).toBeNull()
+    expect(queryByRole('link', { name: '官网' })).toBeTruthy()
+  })
+
+  it('keeps existing #cairn-file references and inline-code references working', async () => {
+    const resolvePaths = vi.fn(
+      async () =>
+        new Map([
+          ['src/a.ts', 'apps/src/a.ts'],
+          ['src/b.ts', 'apps/src/b.ts'],
+        ]),
+    )
+    const onOpenFile = vi.fn()
+    const { getByRole } = render(
+      <Markdown
+        text={'见 src/a.ts 和 `src/b.ts:5`'}
+        resolvePaths={resolvePaths}
+        onOpenFile={onOpenFile}
+      />,
+    )
+
+    fireEvent.click(await waitFor(() => getByRole('button', { name: 'src/a.ts' })))
+    expect(onOpenFile).toHaveBeenLastCalledWith('apps/src/a.ts', undefined)
+    fireEvent.click(getByRole('button', { name: 'src/b.ts:5' }))
+    expect(onOpenFile).toHaveBeenLastCalledWith('apps/src/b.ts', 5)
+    expect(resolvePaths).toHaveBeenCalledWith(['src/a.ts', 'src/b.ts'])
+  })
+
+  it('falls back to the parsed path when a link has no text label', async () => {
+    const resolvePaths = vi.fn(async () => new Map([['src/a.ts', 'apps/src/a.ts']]))
+    const onOpenFile = vi.fn()
+    const { getByRole } = render(
+      <Markdown
+        text={'[![图标](pic.png)](src/a.ts#L9)'}
+        resolvePaths={resolvePaths}
+        onOpenFile={onOpenFile}
+      />,
+    )
+
+    fireEvent.click(await waitFor(() => getByRole('button', { name: 'src/a.ts:9' })))
+    expect(onOpenFile).toHaveBeenCalledWith('apps/src/a.ts', 9)
+  })
+})
