@@ -12,6 +12,3 @@ export const BUILTIN_SKILLS = [
   'mcp-management',
   'skill-authoring',
 ].sort()
-
-/** @deprecated 旧名；保留给 e2e 与冒烟脚本的兼容说明，解析请用 `@cairn/skills` 的 `resolveSkillAlias`。 */
-export const BUILTIN_SKILL_LEGACY_NAMES = ['add-mcp', 'grill-me']

@@ -16,7 +16,6 @@ import type {
   SlashCommandSummary,
 } from '@cairn/protocol'
 import { BUILTIN_SLASH_COMMAND_NAMES } from '@cairn/protocol'
-import { BUILTIN_SKILL_ALIASES } from '@cairn/core'
 import { agentName, localized } from './agents/model.js'
 import {
   COMPOSER_COMMANDS,
@@ -136,24 +135,7 @@ export function availableCommands(
       source: 'skill' as const,
       skill: skill.name,
     }))
-  const bySkillName = new Map(
-    skillCommands.map((command) => [command.skill ?? command.name, command]),
-  )
-  const aliasCommands = Object.entries(BUILTIN_SKILL_ALIASES).flatMap(([legacy, current]) => {
-    const target = bySkillName.get(current)
-    if (target === undefined || skillCommands.some((command) => command.name === legacy)) {
-      return []
-    }
-    return [
-      {
-        ...target,
-        id: `skill-alias:${legacy}`,
-        name: legacy,
-        description: `${target.description} (${legacy})`,
-      },
-    ]
-  })
-  return [...commands, ...customCommands, ...skillCommands, ...aliasCommands]
+  return [...commands, ...customCommands, ...skillCommands]
 }
 
 /** 面板只在草稿是一个 `/` 词时打开，按「内置 / 技能」分组并依相关度排序。 */

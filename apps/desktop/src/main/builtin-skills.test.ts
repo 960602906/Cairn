@@ -1,6 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { resolveSkillAlias } from '@cairn/core'
 import { parseSkillMarkdown } from '@cairn/skills'
 import { describe, expect, it } from 'vitest'
 import { BUILTIN_SKILLS, BUILTIN_SMOKE_SKILL } from '../../scripts/builtin-skill.mjs'
@@ -60,10 +59,5 @@ describe('built-in skills resources', () => {
     )
     expect(agents.description).toContain('Create, inspect, edit, or delete')
     expect(agents.body).toContain('# Agent management')
-  })
-
-  it('keeps legacy slash names mapped to the renamed built-ins', () => {
-    expect(resolveSkillAlias('add-mcp')).toBe('mcp-management')
-    expect(resolveSkillAlias('grill-me')).toBe(BUILTIN_SMOKE_SKILL)
   })
 })

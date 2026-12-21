@@ -129,6 +129,40 @@ describe('mcp admin tools', () => {
     expect(admin.create).not.toHaveBeenCalled()
   })
 
+  it('rejects invalid http urls before calling the bridge', async () => {
+    const admin = bridge()
+    const create = createMcpAdminTools(admin)[2]!
+    await expect(
+      create.execute({ name: 'X', kind: 'http', url: 'not a url' }, {} as never),
+    ).rejects.toMatchObject({
+      code: 'mcp.invalid',
+      message: expect.stringMatching(/url must be a valid http or https URL/i),
+    })
+    await expect(
+      create.execute({ name: 'X', kind: 'http', url: 'ftp://files.example' }, {} as never),
+    ).rejects.toMatchObject({
+      code: 'mcp.invalid',
+      message: expect.stringContaining('url'),
+    })
+    const httpDetail: McpServerDetail = {
+      ...detail,
+      kind: 'http',
+      url: 'https://example/mcp',
+      command: undefined,
+      args: undefined,
+    }
+    const updateBridge = bridge({ get: vi.fn(async () => httpDetail) })
+    const updateTool = createMcpAdminTools(updateBridge)[3]!
+    await expect(
+      updateTool.execute({ serverId: 'srv-1', url: 'not a url' }, {} as never),
+    ).rejects.toMatchObject({
+      code: 'mcp.invalid',
+      message: expect.stringContaining('url'),
+    })
+    expect(admin.create).not.toHaveBeenCalled()
+    expect(updateBridge.update).not.toHaveBeenCalled()
+  })
+
   it('maps secret rejection and unknown RPC codes', async () => {
     const create = createMcpAdminTools(bridge())[2]!
     await expect(
@@ -291,5 +325,60 @@ describe('mcp admin tools', () => {
     expect(createPreview?.summary).toContain('new server')
     const updatePreview = await tools[3]!.describeForApproval?.({ serverId: 'srv-1' }, {} as never)
     expect(updatePreview?.summary).toContain('no fields')
+    const updateWithFields = await tools[3]!.describeForApproval?.(
+      { serverId: 'srv-1', name: 'Renamed', enabled: false },
+      {} as never,
+    )
+    expect(updateWithFields?.summary).toContain('name, enabled')
+  })
+
+  it('ignores non-object secret checks and maps RpcError hints', async () => {
+    expect(() => rejectSecretFields(null)).not.toThrow()
+    expect(() => rejectSecretFields(['token'])).not.toThrow()
+    expect(() => rejectSecretFields('token')).not.toThrow()
+
+    const getSecrets = createMcpAdminTools(
+      bridge({
+        get: vi.fn(async () => {
+          throw new RpcError('mcp.secrets_forbidden', { detail: 'ignored' })
+        }),
+      }),
+    )[1]!
+    await expect(getSecrets.execute({ serverId: 'srv-1' }, {} as never)).rejects.toMatchObject({
+      code: 'mcp.secrets_forbidden',
+      message: expect.stringContaining('Settings → MCP'),
+    })
+
+    const getInvalid = createMcpAdminTools(
+      bridge({
+        get: vi.fn(async () => {
+          throw new RpcError('mcp.invalid', {})
+        }),
+      }),
+    )[1]!
+    await expect(getInvalid.execute({ serverId: 'srv-1' }, {} as never)).rejects.toMatchObject({
+      message: expect.stringContaining('configuration is invalid'),
+    })
+
+    const getPlain = createMcpAdminTools(
+      bridge({
+        get: vi.fn(async () => {
+          throw new RpcError('mcp.custom', {})
+        }),
+      }),
+    )[1]!
+    await expect(getPlain.execute({ serverId: 'srv-1' }, {} as never)).rejects.toMatchObject({
+      message: expect.stringContaining('MCP operation failed (mcp.custom)'),
+    })
+  })
+
+  it('passes clearToken through updates', async () => {
+    const admin = bridge()
+    const update = createMcpAdminTools(admin)[3]!
+    await update.execute({ serverId: 'srv-1', clearToken: true }, {} as never)
+    expect(admin.update).toHaveBeenCalledWith({
+      serverId: 'srv-1',
+      server: expect.objectContaining({ clearToken: true }),
+    })
   })
 })

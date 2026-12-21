@@ -146,11 +146,13 @@ describe('expandPromptSkills', () => {
     expect(result.context).toContain('name="a&quot;b"')
   })
 
-  it('resolves legacy built-in skill names', () => {
-    expect(expandPromptSkills([skill('mcp-management')], [{ name: 'add-mcp' }])).toEqual({
-      skills: [{ name: 'mcp-management' }],
-      context: expect.stringContaining('<skill name="mcp-management">'),
-    })
+  it('trims skill names before lookup', () => {
+    expect(expandPromptSkills([skill('mcp-management')], [{ name: '  mcp-management  ' }])).toEqual(
+      {
+        skills: [{ name: 'mcp-management' }],
+        context: expect.stringContaining('<skill name="mcp-management">'),
+      },
+    )
   })
 })
 

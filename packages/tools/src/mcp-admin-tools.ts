@@ -199,6 +199,21 @@ const toServerInput = (input: Record<string, unknown>): McpServerInput => {
   }
 }
 
+const assertHttpUrl = (raw: unknown): void => {
+  const value = String(raw ?? '').trim()
+  try {
+    const parsed = new URL(value)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new Error('unsupported protocol')
+    }
+  } catch {
+    throw new ToolError(
+      'mcp.invalid',
+      `url must be a valid http or https URL (got ${JSON.stringify(value)}).`,
+    )
+  }
+}
+
 const validateTransport = (input: Record<string, unknown>): void => {
   const kind = input['kind']
   if (
@@ -207,8 +222,11 @@ const validateTransport = (input: Record<string, unknown>): void => {
   ) {
     throw new ToolError('mcp.invalid', 'command is required for stdio MCP servers.')
   }
-  if (kind === 'http' && (input['url'] === undefined || String(input['url']).trim() === '')) {
-    throw new ToolError('mcp.invalid', 'url is required for http MCP servers.')
+  if (kind === 'http') {
+    if (input['url'] === undefined || String(input['url']).trim() === '') {
+      throw new ToolError('mcp.invalid', 'url is required for http MCP servers.')
+    }
+    assertHttpUrl(input['url'])
   }
   if (
     input['auth'] === 'header' &&
