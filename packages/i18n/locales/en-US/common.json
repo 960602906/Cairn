@@ -23,6 +23,7 @@
   "sandbox.profile.workspace-write": "Workspace writable",
   "sandbox.profile.danger-full-access": "No sandbox",
   "sandbox.network.none": "No network",
+  "sandbox.network.allowlist": "Allowlist",
   "sandbox.network.internet": "Internet",
   "sandbox.network.private": "Local network",
   "sandbox.network.notIsolated": "Network not isolated",

@@ -96,8 +96,10 @@ export const Settings = z.object({
    * 没有设置时不出现，按 `danger-full-access`。
    */
   sandboxProfile: SandboxDefaultProfile.optional(),
-  /** 网络策略（M5-04）。没有设置时不出现，按 `internet`。 */
+  /** 网络策略（M5-04，ADR-0071）。没有设置时不出现，按 `internet`。 */
   sandboxNetwork: SandboxNetwork.optional(),
+  /** `sandboxNetwork: 'allowlist'` 时的允许域名列表（ADR-0071，M15-07）。 */
+  sandboxAllowedDomains: z.array(z.string().min(1).max(255)).max(100).optional(),
   /** 沙箱不可用时的行为（M5-04）。没有设置时不出现，按逐次询问。 */
   sandboxUnavailable: SandboxUnavailableBehavior.optional(),
   /**
@@ -181,6 +183,7 @@ export const SettingsPatch = z.object({
   activityNotifications: z.boolean().optional(),
   sandboxProfile: SandboxDefaultProfile.optional(),
   sandboxNetwork: SandboxNetwork.optional(),
+  sandboxAllowedDomains: z.array(z.string().min(1).max(255)).max(100).nullable().optional(),
   sandboxUnavailable: SandboxUnavailableBehavior.optional(),
   /** false 关闭自动检查；true 恢复默认（保存时省略）。 */
   updateAutoCheck: z.boolean().optional(),

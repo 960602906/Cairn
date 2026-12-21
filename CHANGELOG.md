@@ -7,6 +7,9 @@
 
 ### Added
 
+- 沙箱网络域名白名单（ADR-0071，M15-07）：扩展 `SandboxNetwork` 支持 `allowlist`、新增 `SandboxExecution.networkEnforcement` 与 `sandbox.network.blocked` 审计事件；在 `@cairn/core` 提供精确域名与前缀通配匹配器（拒绝 `*`、IP 字面量与后缀欺骗）及 `npm` / `pypi` / `github` / `crates` / `golang` 预设组；在主进程实现按需 `127.0.0.1:0` 本地 HTTP/CONNECT 代理（随机认证令牌、仅放行 80/443 端口与 DNS 私网/元数据 SSRF 拦截），并在 macOS Seatbelt 联动回环端口强约束、在 Linux/Windows 上如实上报 `proxy-env-only`，设置页支持预设组与自定义域名配置。
+  Sandbox network domain allowlist (ADR-0071, M15-07): extended `SandboxNetwork` with `allowlist`, added `SandboxExecution.networkEnforcement` and `sandbox.network.blocked`; added strict domain matcher and preset groups (`npm`, `pypi`, `github`, `crates`, `golang`) in `@cairn/core` rejecting `*`, IP literals, and suffix spoofing; built an on-demand `127.0.0.1:0` local HTTP/CONNECT proxy with random auth token, port 80/443 restriction, and DNS SSRF guard; enforced loopback-only proxy outbound in macOS Seatbelt while honestly reporting `proxy-env-only` on Linux/Windows; added preset toggles and custom domain configuration in Settings → Sandbox.
+
 - 智能守护审批模式（Smart Auto，ADR-0070，M15-06）：新增 `PermissionMode = 'smart-auto'`、`safetyClassifierModel` 与 `smartAutoTimeoutMs` 设置、`approval.classified` 审计事件及主进程 `approval-classifier-service.ts`；在严格遵守不可覆盖守卫/安全模式/无人值守拦截、单会话 60 秒熔断、`<untrusted_tool_call>` 反提示注入边界与 100% fail-closed 回退的前提下，仅对低风险常规开发操作执行单次放行（绝不生成持久化规则），并将分类器风险理由展示在审批卡片顶部。
   Smart Auto classifier approval mode (ADR-0070, M15-06): added `PermissionMode = 'smart-auto'`, `safetyClassifierModel` and `smartAutoTimeoutMs` settings, `approval.classified` audit event, and main-process `approval-classifier-service.ts` with non-overridable guard/safe-mode/unattended hard blocks, 60s circuit breaker, `<untrusted_tool_call>` anti-injection framing, 100% fail-closed fallback, one-time-only low-risk approval (never creating persistent rules), and risk rationale display on approval cards.
 

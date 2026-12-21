@@ -23,6 +23,7 @@
   "sandbox.profile.workspace-write": "工作区可写",
   "sandbox.profile.danger-full-access": "不使用沙箱",
   "sandbox.network.none": "无网络",
+  "sandbox.network.allowlist": "域名白名单",
   "sandbox.network.internet": "公网",
   "sandbox.network.private": "本地网络",
   "sandbox.network.notIsolated": "网络未隔离",

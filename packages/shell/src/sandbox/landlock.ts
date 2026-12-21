@@ -73,7 +73,11 @@ export function linuxSandboxArgs(
     '--profile',
     policy.profile,
     '--network',
-    policy.network === 'private' ? 'none' : policy.network,
+    policy.network === 'private'
+      ? 'none'
+      : policy.network === 'allowlist'
+        ? 'internet'
+        : policy.network,
   ]
   for (const dir of writableDirs) args.push('--allow-write', dir)
   args.push('--', commandFile, ...commandArgs)

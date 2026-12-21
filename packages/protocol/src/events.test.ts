@@ -152,6 +152,12 @@ const validPayloads: { [K in EventType]: EventPayload<K> } = {
     model,
     latencyMs: 120,
   },
+  'sandbox.network.blocked': {
+    host: 'evil.example.com',
+    port: 443,
+    method: 'CONNECT',
+    reason: 'domain_not_allowed',
+  },
   'file.changed': { changeId: 'ch1', path: 'src/a.ts', kind: 'modify' },
   'checkpoint.created': { checkpointId: 'cp1', reason: 'turn_start' },
   'checkpoint.restored': { checkpointId: 'cp1', truncateConversation: false },

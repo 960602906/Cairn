@@ -232,6 +232,13 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       : undefined
   }
 
+  const storedSandboxAllowedDomains = (): string[] | undefined => {
+    const raw = stored['sandboxAllowedDomains']
+    if (!Array.isArray(raw)) return undefined
+    const cleaned = raw.filter((v): v is string => typeof v === 'string' && v.trim() !== '')
+    return cleaned.length > 0 ? cleaned : undefined
+  }
+
   const current = (): Settings => {
     const providers = storage.providers.list()
     const defaultModel = storedDefaultModel(providers)
@@ -239,6 +246,7 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
     const memoryEmbeddingModel = storedMemoryEmbeddingModel(providers)
     const safetyClassifierModel = storedSafetyClassifierModel(providers)
     const smartAutoTimeoutMs = storedSmartAutoTimeoutMs()
+    const sandboxAllowedDomains = storedSandboxAllowedDomains()
     const permissionMode = storedMode()
     const instructions = storedInstructions()
     const theme = storedTheme()
@@ -265,6 +273,7 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       ...(shell ? { shell } : {}),
       ...(sandboxProfile ? { sandboxProfile } : {}),
       ...(sandboxNetwork ? { sandboxNetwork } : {}),
+      ...(sandboxAllowedDomains ? { sandboxAllowedDomains } : {}),
       ...(sandboxUnavailable ? { sandboxUnavailable } : {}),
       ...(updateLastCheckedAt !== undefined ? { updateLastCheckedAt } : {}),
       ...(updateSkippedVersion ? { updateSkippedVersion } : {}),
@@ -338,6 +347,12 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       if (patch.shell !== undefined) next['shell'] = patch.shell
       if (patch.sandboxProfile !== undefined) next['sandboxProfile'] = patch.sandboxProfile
       if (patch.sandboxNetwork !== undefined) next['sandboxNetwork'] = patch.sandboxNetwork
+      if (patch.sandboxAllowedDomains !== undefined) {
+        next['sandboxAllowedDomains'] =
+          patch.sandboxAllowedDomains === null || patch.sandboxAllowedDomains.length === 0
+            ? undefined
+            : patch.sandboxAllowedDomains
+      }
       if (patch.sandboxUnavailable !== undefined) {
         next['sandboxUnavailable'] = patch.sandboxUnavailable
       }

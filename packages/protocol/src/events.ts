@@ -344,6 +344,13 @@ const payloadSchemas = {
     latencyMs: DurationMs,
     fallback: z.boolean().optional(),
   }),
+  /** 沙箱网络白名单代理拦截出站请求事件（ADR-0071，M15-07）。 */
+  'sandbox.network.blocked': z.object({
+    host: z.string().min(1),
+    port: z.number().int().min(1).max(65_535),
+    method: z.string().min(1),
+    reason: z.string().min(1),
+  }),
 
   // ---------- 改动与检查点 ----------
   /** 只引用改动记录 id，不内嵌文件内容（M1-08b）。 */

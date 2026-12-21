@@ -56,6 +56,7 @@ export const EventTypes = {
   APPROVAL_REQUESTED: 'approval.requested',
   APPROVAL_RESOLVED: 'approval.resolved',
   APPROVAL_CLASSIFIED: 'approval.classified',
+  SANDBOX_NETWORK_BLOCKED: 'sandbox.network.blocked',
 
   // 文件、检查点、产物与改动集
   FILE_CHANGED: 'file.changed',

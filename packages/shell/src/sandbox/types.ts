@@ -6,7 +6,9 @@
 import type { ShellInvocation } from '../invocation.js'
 
 export type SandboxProfile = 'read-only' | 'workspace-write' | 'danger-full-access'
-export type SandboxNetwork = 'none' | 'internet' | 'private'
+export type SandboxNetwork = 'none' | 'internet' | 'private' | 'allowlist'
+export type SandboxNetworkEnforcement =
+  'os-blocked' | 'os-proxy-enforced' | 'proxy-env-only' | 'none'
 export type SandboxMechanism =
   'restricted-token' | 'appcontainer' | 'seatbelt' | 'landlock' | 'none'
 export type SandboxUnavailableBehavior = 'deny' | 'ask'
@@ -14,6 +16,8 @@ export type SandboxUnavailableBehavior = 'deny' | 'ask'
 export interface SandboxPolicy {
   readonly profile: SandboxProfile
   readonly network: SandboxNetwork
+  readonly allowedDomains?: string[] | undefined
+  readonly proxyPort?: number | undefined
 }
 
 /** 一次命令实际使用的沙箱。 */
@@ -23,6 +27,7 @@ export interface SandboxExecution {
   readonly mechanism: SandboxMechanism
   readonly enforced: boolean
   readonly networkIsolated: boolean
+  readonly networkEnforcement?: SandboxNetworkEnforcement | undefined
   readonly reason?: string | undefined
 }
 
@@ -127,6 +132,26 @@ export function sandboxExecution(
   if (policy.profile === 'danger-full-access') return unsandboxedExecution(policy)
   if (!capability.available || capability.mechanism === 'none') {
     return unsandboxedExecution(policy, capability.reason ?? 'sandbox.unavailable')
+  }
+  if (policy.network === 'allowlist') {
+    if (capability.mechanism === 'seatbelt') {
+      return {
+        profile: policy.profile,
+        network: policy.network,
+        mechanism: capability.mechanism,
+        enforced: true,
+        networkIsolated: true,
+        networkEnforcement: policy.proxyPort !== undefined ? 'os-proxy-enforced' : 'os-blocked',
+      }
+    }
+    return {
+      profile: policy.profile,
+      network: policy.network,
+      mechanism: capability.mechanism,
+      enforced: true,
+      networkIsolated: false,
+      networkEnforcement: 'proxy-env-only',
+    }
   }
   return {
     profile: policy.profile,

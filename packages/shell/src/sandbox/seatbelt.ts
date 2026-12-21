@@ -17,7 +17,6 @@ import {
   SandboxError,
   SandboxErrorCode,
   type SandboxExecution,
-  type SandboxNetwork,
   type SandboxPolicy,
   type SandboxRunInput,
   type SandboxRunResult,
@@ -45,8 +44,8 @@ export function escapeSeatbeltString(value: string): string {
   return value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')
 }
 
-function networkRules(network: SandboxNetwork): readonly string[] {
-  switch (network) {
+function networkRules(policy: SandboxPolicy): readonly string[] {
+  switch (policy.network) {
     case 'none':
       return ['(deny network*)']
     case 'internet':
@@ -58,6 +57,14 @@ function networkRules(network: SandboxNetwork): readonly string[] {
         '(allow network-inbound (local ip "localhost:*"))',
         '(allow network-bind (local ip "localhost:*"))',
       ]
+    case 'allowlist':
+      if (policy.proxyPort !== undefined) {
+        return [
+          '(allow system-socket)',
+          `(allow network-outbound (remote ip "localhost:${policy.proxyPort}"))`,
+        ]
+      }
+      return ['(deny network*)']
   }
 }
 
@@ -89,7 +96,7 @@ export function buildSeatbeltProfile(options: SeatbeltProfileOptions): string {
     `(allow file-ioctl ${DEVICE_LITERALS})`,
     `(allow file-write-data ${DEVICE_LITERALS})`,
     `(allow file-write* ${writable.join(' ')})`,
-    ...networkRules(policy.network),
+    ...networkRules(policy),
   ].join('\n')
 }
 
