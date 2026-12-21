@@ -2786,7 +2786,7 @@ describe('createRendererGateway: commands and lifecycle', () => {
     registerSessionCommandHandlers(
       endpoint as never,
       commands as never,
-      promptSuggestions,
+      promptSuggestions as never,
       sideQuestions,
     )
     for (const [name, fn] of handlers) {
