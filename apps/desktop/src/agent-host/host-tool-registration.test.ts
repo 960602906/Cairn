@@ -1,9 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createToolRegistry } from '@cairn/core'
-import { registerRootTools, type RootToolsContext } from './host-tool-registration.js'
+import type { ActivePlan, SandboxExecution, SandboxPolicy } from '@cairn/protocol'
+import {
+  registerPlanAndAskTools,
+  registerRootTools,
+  type RootToolsContext,
+} from './host-tool-registration.js'
 
 const taskLists = {
-  all: [],
+  all: () => [],
   create: vi.fn(),
   revise: vi.fn(),
   update: vi.fn(),
@@ -196,5 +201,54 @@ describe('registerRootTools', () => {
         'host.agent.delete',
       ]),
     )
+  })
+
+  it('registers start_command with sandbox context when provided', async () => {
+    const registry = createToolRegistry()
+    const request = vi.fn(async () => ({}))
+    const sandbox: SandboxPolicy = { profile: 'read-only', network: 'none' }
+    const execution: SandboxExecution = {
+      profile: 'read-only',
+      network: 'none',
+      mechanism: 'none',
+      enforced: false,
+      networkIsolated: false,
+    }
+    registerRootTools(
+      baseContext({
+        registry,
+        request,
+        effectiveSandboxPolicy: sandbox,
+        sandboxExecutionInfo: execution,
+      }),
+    )
+    await registry.get('start_command')!.execute({ command: 'echo hello' }, {} as never)
+    expect(request).toHaveBeenCalledWith(
+      'host.command.start',
+      expect.objectContaining({ command: 'echo hello', runId: 'run-1' }),
+    )
+  })
+
+  it('revisePlan updates the active plan snapshot when present', async () => {
+    const registry = createToolRegistry()
+    const plan: ActivePlan = {
+      planId: 'plan-1',
+      goal: 'ship',
+      steps: [{ id: 's1', title: 'one' }],
+    }
+    let active: ActivePlan | undefined = plan
+    const ctx = baseContext({
+      registry,
+      getActivePlan: () => active,
+      setActivePlan: (next) => {
+        active = next
+      },
+      skillCatalog: [],
+    })
+    registerRootTools(ctx)
+    registerPlanAndAskTools(ctx)
+    const revise = registry.get('revise_plan_steps')!
+    await revise.execute({ steps: [{ id: 's2', title: 'two' }] }, {} as never)
+    expect(active?.steps).toEqual([{ id: 's2', title: 'two' }])
   })
 })

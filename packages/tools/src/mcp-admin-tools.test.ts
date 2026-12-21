@@ -491,4 +491,100 @@ describe('mcp admin tools', () => {
       ),
     ).rejects.toMatchObject({ code: 'mcp.secrets_forbidden' })
   })
+
+  it('covers merge branches, optional fields, and error fallbacks', async () => {
+    const admin = bridge()
+    const tools = createMcpAdminTools(admin)
+    const create = tools[2]!
+    await create.execute(
+      {
+        name: 'Stdio',
+        kind: 'stdio',
+        command: 'node',
+        cwd: '/work',
+        headerName: 'ignored',
+      },
+      {} as never,
+    )
+    expect(admin.create).toHaveBeenCalledWith(
+      expect.objectContaining({ cwd: '/work', name: 'Stdio' }),
+    )
+
+    await expect(
+      create.execute(
+        {
+          name: 'Hdr',
+          kind: 'http',
+          url: 'https://mcp.example',
+          auth: 'header',
+          headerName: '   ',
+        },
+        {} as never,
+      ),
+    ).rejects.toMatchObject({ code: 'mcp.invalid' })
+
+    const richDetail: McpServerDetail = {
+      ...detail,
+      cwd: '/tmp',
+      headerName: 'X-Api-Key',
+      kind: 'http',
+      url: 'https://example/mcp',
+      command: undefined,
+      args: ['a'],
+      auth: 'header',
+    }
+    const richBridge = bridge({ get: vi.fn(async () => richDetail) })
+    const update = createMcpAdminTools(richBridge)[3]!
+    const preview = await update.describeForApproval?.({}, {} as never)
+    expect(preview?.summary).toContain('Update MCP server')
+
+    await update.execute(
+      {
+        serverId: 'srv-1',
+        command: 'ignored',
+        args: ['b'],
+        cwd: '/new',
+        headerName: 'X-Other',
+      },
+      {} as never,
+    )
+    expect(richBridge.update).toHaveBeenCalledWith({
+      serverId: 'srv-1',
+      server: expect.objectContaining({
+        command: 'ignored',
+        args: ['b'],
+        cwd: '/new',
+        headerName: 'X-Other',
+      }),
+    })
+
+    await update.execute({ serverId: 'srv-1', name: 'Only name' }, {} as never)
+    expect(richBridge.update).toHaveBeenCalledWith({
+      serverId: 'srv-1',
+      server: expect.objectContaining({ cwd: '/tmp', headerName: 'X-Api-Key', args: ['a'] }),
+    })
+
+    const getRpc = createMcpAdminTools(
+      bridge({
+        get: vi.fn(async () => {
+          throw new RpcError('mcp.read_failed')
+        }),
+      }),
+    )[1]!
+    await expect(getRpc.execute({ serverId: 'srv-1' }, {} as never)).rejects.toMatchObject({
+      code: 'mcp.read_failed',
+    })
+
+    const getPlain = createMcpAdminTools(
+      bridge({
+        list: vi.fn(async () => {
+          throw 'plain failure'
+        }),
+      }),
+    )[0]!
+    await expect(getPlain.execute({}, {} as never)).rejects.toMatchObject({
+      code: 'tool.execution_failed',
+      message: 'MCP operation failed.',
+    })
+  })
 })
