@@ -22,6 +22,7 @@ import {
 } from '@cairn/protocol'
 import {
   createAgentTools,
+  createHookTools,
   createLoadSkillTool,
   createMcpAdminTools,
   createStartCommandTool,
@@ -104,6 +105,14 @@ export function registerRootTools(ctx: RootToolsContext): void {
     create: (input) => endpoint.request('host.mcp.create', input),
     update: (input) => endpoint.request('host.mcp.update', input),
     delete: (input) => endpoint.request('host.mcp.delete', input),
+  })) {
+    registry.register(tool)
+  }
+  for (const tool of createHookTools({
+    list: () => endpoint.request('host.hooks.list', {}),
+    create: (input) => endpoint.request('host.hooks.create', input),
+    update: (input) => endpoint.request('host.hooks.update', input),
+    delete: (input) => endpoint.request('host.hooks.delete', input),
   })) {
     registry.register(tool)
   }

@@ -182,6 +182,8 @@ export type HookLifecycleEvent = HookLifecycleStarted | HookLifecycleFinished
 
 export interface HookBus {
   configs(): readonly HookConfig[]
+  /** 运行中替换配置（设置页或管理写操作之后由宿主刷新）。 */
+  setConfigs(configs: readonly HookConfig[]): void
   beforeToolCall(context: HookContext, signal: AbortSignalLike): Promise<HookGate>
   afterToolCall(context: HookContext, signal: AbortSignalLike): Promise<HookNotes>
   beforeTurn(context: HookContext, signal: AbortSignalLike): Promise<HookNotes>
@@ -331,7 +333,8 @@ function truncateReason(value: string, max = 4_096): string {
 }
 
 export function createHookBus(options: HookBusOptions): HookBus {
-  const { configs, runner, onEvent } = options
+  let configs = [...options.configs]
+  const { runner, onEvent } = options
   const sanitize = (value: string): string => String(redact(value, options.redactOptions ?? {}))
   let execCounter = 0
 
@@ -474,6 +477,9 @@ export function createHookBus(options: HookBusOptions): HookBus {
 
   return {
     configs: () => configs,
+    setConfigs(next) {
+      configs = [...next]
+    },
     async beforeToolCall(context, signal) {
       const { notes, denial } = await runMatching('beforeToolCall', context, signal)
       return denial === undefined

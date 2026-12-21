@@ -266,6 +266,19 @@ describe('HookBus', () => {
     })
   })
 
+  it('replaces configs at runtime without rerunning removed hooks', async () => {
+    const runner = vi.fn(async () => result())
+    const bus = createHookBus({
+      configs: [config({ event: 'beforeTurn', command: 'echo old' })],
+      runner,
+    })
+    await bus.beforeTurn(context, signal)
+    expect(runner).toHaveBeenCalledTimes(1)
+    bus.setConfigs([])
+    await bus.beforeTurn(context, signal)
+    expect(runner).toHaveBeenCalledTimes(1)
+  })
+
   it('parses versioned object-map hooks config with Claude-style aliases and rejects unknown versions', () => {
     const parsed = parseHookConfigs(
       JSON.stringify({

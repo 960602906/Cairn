@@ -4,8 +4,22 @@ import {
   HookConfigSchema,
   HookDecisionSchema,
   HookEvent,
+  HookScopeSchema,
+  HookSettingsView,
   HookSourceSchema,
   HookTrustStatusSchema,
+} from '../../hooks.js'
+
+export {
+  HookScopeSchema,
+  HookSettingsEntry,
+  HookSettingsGroup,
+  HookSettingsView,
+  HookAgentEntry,
+  HookAgentSkipped,
+  HookAgentList,
+  HookWriteInput,
+  HookPatchInput,
 } from '../../hooks.js'
 
 export const HookProjectStatusSchema = z.object({
@@ -84,4 +98,24 @@ export const hooksRequests = {
     }),
     result: HooksTestResultSchema,
   },
-}
+  'hooks.list': {
+    params: z.object({ sessionId: Id.optional() }),
+    result: HookSettingsView,
+  },
+  'hooks.setEnabled': {
+    params: z.object({
+      sessionId: Id.optional(),
+      hookId: z.string().min(1).max(64),
+      fingerprint: z.string().min(1).max(128),
+      enabled: z.boolean(),
+    }),
+    result: HookSettingsView,
+  },
+  'hooks.revealFile': {
+    params: z.object({
+      sessionId: Id.optional(),
+      source: HookScopeSchema,
+    }),
+    result: z.object({}),
+  },
+} as const
