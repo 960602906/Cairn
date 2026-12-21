@@ -20,6 +20,7 @@ import {
   writeRecentAgents,
 } from './helpers.js'
 import type { GoalActionOutcome, SessionActions, SliceContext } from './types.js'
+import { evictViews, touchRecentOpened, viewSessionIdsToEvict } from './view-cache.js'
 import type { WorkspaceLoaders } from './workspace-slice.js'
 
 export type SessionsActionKeys =
@@ -86,8 +87,29 @@ export function createSessionsSlice(
   let subscribeGeneration = 0
   /** 已试过预取投影的会话，避免列表刷新时重复做重 IPC。 */
   const prefetchedViews = new Set<string>()
+  /** 最近由用户打开的会话（MRU），用于限制非活跃投影的缓存条数。 */
+  let recentOpenedSessionIds: string[] = []
   /** 列表刷新代次：后台推送可能让多次 `session.list` 并发，只应用最后一次发起的响应。 */
   let sessionsRefreshGeneration = 0
+
+  const noteRecentOpened = (sessionId: string | undefined) => {
+    if (sessionId === undefined) return
+    recentOpenedSessionIds = touchRecentOpened(recentOpenedSessionIds, sessionId)
+  }
+
+  const enforceViewCache = () => {
+    const state = get()
+    const toEvict = viewSessionIdsToEvict({
+      activeSessionId: state.activeSessionId,
+      viewSessionIds: Object.keys(state.views),
+      recentOpened: recentOpenedSessionIds,
+      isSubscribed: (sessionId) => subscribedSessions.has(sessionId),
+      watchRefCount: (sessionId) => watchRefs.get(sessionId) ?? 0,
+    })
+    if (toEvict.length === 0) return
+    for (const sessionId of toEvict) prefetchedViews.delete(sessionId)
+    set({ views: evictViews(state.views, toEvict) })
+  }
 
   const shouldKeepSubscribed = (sessionId: string, nextActive: string | undefined) =>
     sessionId === nextActive || (watchRefs.get(sessionId) ?? 0) > 0
@@ -306,6 +328,7 @@ export function createSessionsSlice(
       const previous = get().activeSessionId
       // P2-1：只选不订阅（上次订阅失败）时允许再选一次重试，别被「已选中」早退挡住。
       if (previous === sessionId && subscribed === sessionId) return
+      if (previous !== undefined && previous !== sessionId) noteRecentOpened(previous)
       // P2-1：订阅代次。等待退订 / 订阅 IPC 期间再次切换时，旧调用的迟到响应按代次作废。
       const generation = ++subscribeGeneration
       set({ activeSessionId: sessionId })
@@ -318,12 +341,17 @@ export function createSessionsSlice(
         await unsubscribe(previous)
       }
       if (generation !== subscribeGeneration) return
-      if (sessionId === undefined) return
+      if (sessionId === undefined) {
+        enforceViewCache()
+        return
+      }
       // 等待期间已切到其他会话 / 同一会话重试：旧响应作废（主进程侧的退订由新调用的
       // unsubscribe 按 IPC 顺序补上）。订阅失败时保留选中，界面显示错误，再点一次即重试。
       const ok = await subscribeToSession(sessionId, generation)
       if (!ok || generation !== subscribeGeneration) return
       subscribed = sessionId
+      noteRecentOpened(sessionId)
+      enforceViewCache()
       await Promise.all([
         loaders.loadApprovals(sessionId),
         loaders.loadQuestions(sessionId),
@@ -354,6 +382,7 @@ export function createSessionsSlice(
       }
       if (get().activeSessionId === sessionId) return
       await unsubscribe(sessionId)
+      enforceViewCache()
     },
 
     async compactSession() {
@@ -572,6 +601,8 @@ export function createSessionsSlice(
         subscribedSessions.clear()
         watchRefs.clear()
         subscribed = undefined
+        prefetchedViews.clear()
+        recentOpenedSessionIds = []
       },
     },
   }
