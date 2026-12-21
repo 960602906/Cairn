@@ -401,7 +401,7 @@ const scheduleRef: {
 const scheduleChatRef: { api?: ScheduleService } = {}
 /** 宿主里的 Agent 管理工具完成后通知界面刷新；网关在宿主之后创建。 */
 const agentsChangedRef: { notify?: () => void } = {}
-const { supervisor, warmHost, disposeHost } = createStartupSupervisor({
+const { supervisor, hooks, warmHost, disposeHost } = createStartupSupervisor({
   agents,
   agentsChangedRef,
   approvals,
@@ -662,6 +662,7 @@ const gateway = createStartupGateway({
   ensureSessionWorkspace: worktreeWiring.ensureSessionWorkspace,
   files,
   gitLog,
+  hooks,
   hub,
   inspect,
   mcp,

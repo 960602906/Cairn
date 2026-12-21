@@ -97,6 +97,8 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
     globalFile: join(paths.root, 'hooks.json'),
     storage,
     workspaceTrust,
+    safeMode: () => Boolean(safeMode),
+    secrets: () => credentials.knownSecrets(),
   })
   const webService = createWebService({
     fetcher: (input, init) =>
@@ -444,6 +446,7 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
 
   return {
     supervisor,
+    hooks,
     warmHost: () => spawner.warm(),
     disposeHost: async () => {
       await Promise.all([spawner.dispose(), lsp.disposeAll()])
