@@ -47,4 +47,48 @@ describe('view-cache', () => {
     const next = evictViews({ a: { id: 1 }, b: { id: 2 }, c: { id: 3 } }, ['b', 'missing'])
     expect(next).toEqual({ a: { id: 1 }, c: { id: 3 } })
   })
+
+  it('returns the original views when the eviction list is empty', () => {
+    const views = { kept: { id: 1 } }
+    expect(evictViews(views, [])).toBe(views)
+  })
+
+  it('evicts views with no active session, hover prefetch, or recent opens unless subscribed', () => {
+    expect(
+      viewSessionIdsToEvict({
+        activeSessionId: undefined,
+        viewSessionIds: ['subscribed', 'gone'],
+        recentOpened: [],
+        hoverPrefetchedSessionId: undefined,
+        isSubscribed: (id) => id === 'subscribed',
+        watchRefCount: () => 0,
+      }),
+    ).toEqual(['gone'])
+  })
+
+  it('only retains the first RECENT_OPENED_VIEWS_MAX recent sessions', () => {
+    expect(
+      viewSessionIdsToEvict({
+        activeSessionId: undefined,
+        viewSessionIds: ['r1', 'r2', 'r3', 'r4', 'extra'],
+        recentOpened: ['r1', 'r2', 'r3', 'r4'],
+        hoverPrefetchedSessionId: undefined,
+        isSubscribed: () => false,
+        watchRefCount: () => 0,
+      }).sort(),
+    ).toEqual(['extra', 'r4'])
+  })
+
+  it('skips watch-retention when the watch ref count is zero', () => {
+    expect(
+      viewSessionIdsToEvict({
+        activeSessionId: undefined,
+        viewSessionIds: ['idle'],
+        recentOpened: [],
+        hoverPrefetchedSessionId: undefined,
+        isSubscribed: () => false,
+        watchRefCount: () => 0,
+      }),
+    ).toEqual(['idle'])
+  })
 })

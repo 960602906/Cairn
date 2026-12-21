@@ -3453,6 +3453,93 @@ describe('hover prefetch race with selectSession', () => {
     expect(unsubscribes).toHaveLength(0)
   })
 
+  it('ignores duplicate hover prefetch while the first subscribe is in flight', async () => {
+    let release!: () => void
+    let subscribeCalls = 0
+    const view = reduceSessionEvents(createSessionView('s1'), [created('s1')])
+    const { api } = fakeApi({
+      ...loaderStubs,
+      'session.subscribe': (params: { restoreWorkspace?: boolean }) => {
+        if (params.restoreWorkspace === false) {
+          subscribeCalls += 1
+          return new Promise((resolve) => {
+            release = () =>
+              resolve({
+                events: [],
+                lastSeq: view.lastSeq,
+                snapshot: { seq: view.lastSeq, version: 1, payload: encodeSessionView(view) },
+              })
+          })
+        }
+        return { events: [], lastSeq: 0 }
+      },
+      'session.unsubscribe': () => ({}),
+    })
+    const store = createSessionStore(api)
+    const first = store.getState().prefetchSessionView('s1')
+    await Promise.resolve()
+    await store.getState().prefetchSessionView('s1')
+    expect(subscribeCalls).toBe(1)
+    release()
+    await first
+  })
+
+  it('drops a stale hover prefetch when a newer row is hovered', async () => {
+    let releaseFirst!: () => void
+    const view = reduceSessionEvents(createSessionView('s1'), [created('s1')])
+    const view2 = reduceSessionEvents(createSessionView('s2'), [created('s2')])
+    const { api, calls } = fakeApi({
+      ...loaderStubs,
+      'session.subscribe': (params: { sessionId: string; restoreWorkspace?: boolean }) => {
+        if (params.restoreWorkspace === false && params.sessionId === 's1') {
+          return new Promise((resolve) => {
+            releaseFirst = () =>
+              resolve({
+                events: [],
+                lastSeq: view.lastSeq,
+                snapshot: { seq: view.lastSeq, version: 1, payload: encodeSessionView(view) },
+              })
+          })
+        }
+        if (params.restoreWorkspace === false) {
+          return {
+            events: [],
+            lastSeq: view2.lastSeq,
+            snapshot: { seq: view2.lastSeq, version: 1, payload: encodeSessionView(view2) },
+          }
+        }
+        return { events: [], lastSeq: 0 }
+      },
+      'session.unsubscribe': () => ({}),
+    })
+    const store = createSessionStore(api)
+    const stale = store.getState().prefetchSessionView('s1')
+    await store.getState().prefetchSessionView('s2')
+    await vi.waitFor(() => expect(releaseFirst).toBeDefined())
+    releaseFirst()
+    await stale
+    expect(store.getState().views['s1']).toBeUndefined()
+    expect(store.getState().views['s2']).toBeDefined()
+    expect(calls).toContainEqual(['session.unsubscribe', { sessionId: 's1' }])
+  })
+
+  it('does not hover-prefetch a watched session', async () => {
+    let prefetchSubscribes = 0
+    const { api } = fakeApi({
+      ...loaderStubs,
+      'session.subscribe': (params: { restoreWorkspace?: boolean }) => {
+        if (params.restoreWorkspace === false) prefetchSubscribes += 1
+        return { events: [created('s1')], lastSeq: 1 }
+      },
+      'session.unsubscribe': () => ({}),
+    })
+    const store = createSessionStore(api)
+    await store.getState().watchSession('s1')
+    prefetchSubscribes = 0
+    await store.getState().prefetchSessionView('s1')
+    expect(prefetchSubscribes).toBe(0)
+  })
+
   it('unsubscribes when hover prefetch subscribe returns without a snapshot', async () => {
     const { api, calls } = fakeApi({
       ...loaderStubs,
