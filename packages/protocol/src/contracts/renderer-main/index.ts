@@ -22,6 +22,7 @@ import {
 import { settingsRequests } from './settings.js'
 import { slashCommandRequests } from './slash-commands.js'
 import { teamRequests } from './team.js'
+import { worktreeEvents, worktreeRequests } from './worktree.js'
 import { runtimeEvents, runtimeRequests } from './runtime.js'
 
 export const MainForRenderer = defineSide({
@@ -47,6 +48,7 @@ export const MainForRenderer = defineSide({
     ...runtimeRequests,
     ...githubRequests,
     ...hooksRequests,
+    ...worktreeRequests,
   },
   events: {
     ...sessionEvents,
@@ -57,6 +59,7 @@ export const MainForRenderer = defineSide({
     ...memoryEvents,
     ...runtimeEvents,
     ...filesEvents,
+    ...worktreeEvents,
   },
 })
 
@@ -88,6 +91,7 @@ export * from './session.js'
 export * from './settings.js'
 export * from './slash-commands.js'
 export * from './team.js'
+export * from './worktree.js'
 
 export {
   DEFAULT_PROJECT_ID,

@@ -272,4 +272,33 @@ export function registerMcpHandlers(
   endpoint.handle('mcp.logs', (params) => mcp.logs(params))
 }
 
+export interface WorktreeLifecycleCommands {
+  readonly getStatus: (
+    params: z.output<Requests['worktree.script.status']['params']>,
+  ) => z.input<Requests['worktree.script.status']['result']>
+  readonly trust: (
+    params: z.output<Requests['worktree.script.trust']['params']>,
+  ) => z.input<Requests['worktree.script.trust']['result']>
+  readonly revoke: (
+    params: z.output<Requests['worktree.script.revoke']['params']>,
+  ) => z.input<Requests['worktree.script.revoke']['result']>
+  readonly retry: (
+    sessionId: string,
+  ) => Promise<z.input<Requests['worktree.script.retry']['result']>>
+}
+
+export function registerWorktreeHandlers(
+  endpoint: Pick<RpcEndpoint<typeof MainForRenderer, typeof RendererForMain>, 'handle'>,
+  worktreeLifecycle?: WorktreeLifecycleCommands,
+): void {
+  const requireService = () => {
+    if (!worktreeLifecycle) throw new RpcError('worktree.unavailable')
+    return worktreeLifecycle
+  }
+  endpoint.handle('worktree.script.status', (params) => requireService().getStatus(params))
+  endpoint.handle('worktree.script.trust', (params) => requireService().trust(params))
+  endpoint.handle('worktree.script.revoke', (params) => requireService().revoke(params))
+  endpoint.handle('worktree.script.retry', (params) => requireService().retry(params.sessionId))
+}
+
 export type Timer = ReturnType<typeof setTimeout>

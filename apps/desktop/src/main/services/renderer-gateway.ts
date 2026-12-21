@@ -28,6 +28,7 @@ import {
   type CommandOutputPush,
   type ProjectSummary,
   type SafeModeStatus,
+  type WorktreeLifecycleState,
   TerminalErrorCode,
 } from '@cairn/protocol'
 import type { SessionViewSnapshotStore } from '@cairn/storage'
@@ -67,7 +68,12 @@ import { registerProjectGatewayHandlers } from './renderer-gateway-projects.js'
 
 export type { SessionCommands } from './renderer-gateway-session-commands.js'
 
-import { registerGithubHandlers, registerMcpHandlers } from './renderer-gateway-commands.js'
+import {
+  registerGithubHandlers,
+  registerMcpHandlers,
+  registerWorktreeHandlers,
+  type WorktreeLifecycleCommands,
+} from './renderer-gateway-commands.js'
 import type {
   ActivityCommands,
   ApprovalCommands,
@@ -196,6 +202,8 @@ export interface RendererGatewayOptions {
   readonly sandbox: SandboxCommands
   /** 自动更新（M5-06）。 */
   readonly update: UpdateCommands
+  /** Worktree 生命周期初始化脚本（M15-04）。 */
+  readonly worktreeLifecycle?: WorktreeLifecycleCommands | undefined
   /** 定时任务（ADR-0053）：任务管理、计划预览与状态推送。 */
   readonly schedule: Pick<
     ScheduleService,
@@ -240,6 +248,8 @@ export interface RendererGateway {
   openActivitySession(sessionId: string): void
   /** Agent 定义有变化：让所有窗口重新读取 Agent 列表。 */
   agentsChanged(): void
+  /** Worktree 生命周期准备状态变化（M15-04）。 */
+  worktreeLifecycleChanged(state: WorktreeLifecycleState): void
   /** 关闭所有连接并停止接收事件。 */
   close(): void
   /** 应用菜单触发诊断包导出（M11-08）。 */
@@ -287,6 +297,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
     updateStatus: (status: UpdateStatus) => void
     scheduleChanged: () => void
     agentsChanged: () => void
+    worktreeLifecycleChanged: (state: WorktreeLifecycleState) => void
     projectsChanged: (project: ProjectSummary) => void
     artifactChanged: (sessionId: string) => void
     requestDiagnosticsExport: () => void
@@ -564,6 +575,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       endpoint.handle('hub.mcp', (params) => hub.mcp(params))
       registerGithubHandlers(endpoint, options.github)
       registerMcpHandlers(endpoint, mcp)
+      registerWorktreeHandlers(endpoint, options.worktreeLifecycle)
       endpoint.handle('agent.list', (params) => agents.list(params))
       endpoint.handle('agent.get', (params) => agents.get(params))
       endpoint.handle('agent.saveDraft', (params) => agents.saveDraft(params))
@@ -702,6 +714,10 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
           if (closed) return
           endpoint.emit('agents.changed', {})
         },
+        worktreeLifecycleChanged(state: WorktreeLifecycleState) {
+          if (closed) return
+          endpoint.emit('worktree.lifecycle.changed', state)
+        },
         projectsChanged(project: ProjectSummary) {
           if (closed) return
           endpoint.emit('projects.changed', { project })
@@ -742,6 +758,10 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
 
     agentsChanged() {
       for (const connection of connections) connection.agentsChanged()
+    },
+
+    worktreeLifecycleChanged(state) {
+      for (const connection of connections) connection.worktreeLifecycleChanged(state)
     },
 
     requestDiagnosticsExport() {

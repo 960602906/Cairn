@@ -67,6 +67,22 @@ export function createSessionWorktreeWiring(options: {
   /** 正在从快照恢复的会话：恢复期间不能被回收。 */
   const restoring = new Set<string>()
   const ensuring = new Map<string, Promise<void>>()
+  let lifecycle:
+    | {
+        onWorktreeCreated(input: {
+          readonly sessionId: string
+          readonly projectId: string
+          readonly projectPath: string
+          readonly worktreePath: string
+        }): Promise<unknown>
+        runTeardown(input: {
+          readonly projectId: string
+          readonly projectPath: string
+          readonly worktreePath: string
+        }): Promise<void>
+        clearSessionState?(sessionId: string): void
+      }
+    | undefined
 
   const workspaces = createWorkspaceService({
     root: options.worktreesRoot,
@@ -159,11 +175,23 @@ export function createSessionWorktreeWiring(options: {
 
   return {
     workspaces,
+    setLifecycle: (next: typeof lifecycle) => {
+      lifecycle = next
+    },
     ensureSessionWorkspace,
     deleteSessionWorkspace: async (sessionId: string) => {
       try {
+        const session = options.storage.sessions.get(sessionId)
+        if (session && session.workspacePath !== session.projectPath) {
+          await lifecycle?.runTeardown({
+            projectId: session.projectId,
+            projectPath: session.projectPath,
+            worktreePath: session.workspacePath,
+          })
+        }
         await workspaces.cleanup(sessionId)
       } finally {
+        lifecycle?.clearSessionState?.(sessionId)
         const repos = await findSnapshotRepos(options.checkpointsRoot, sessionId)
         for (const gitDir of repos) {
           await deleteWorktreeSnapshot({
@@ -183,7 +211,18 @@ export function createSessionWorktreeWiring(options: {
       readonly projectPath: string
     }) => {
       try {
-        return await createSessionIsolatedWorkspace({ ...options, workspaces, ...input })
+        const created = await createSessionIsolatedWorkspace({ ...options, workspaces, ...input })
+        if (lifecycle) {
+          void lifecycle
+            .onWorktreeCreated({
+              sessionId: input.sessionId,
+              projectId: input.projectId,
+              projectPath: input.projectPath,
+              worktreePath: created.workspacePath,
+            })
+            .catch((err) => options.onError?.(err))
+        }
+        return created
       } catch (error) {
         throw workspaceErrorToRpcError(error)
       }

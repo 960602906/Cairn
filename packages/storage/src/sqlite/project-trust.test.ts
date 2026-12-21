@@ -38,12 +38,13 @@ describe('project trust migration（M13-03）', () => {
     try {
       expect(storage.migration).toMatchObject({
         from: 43,
-        to: 47,
+        to: 48,
         applied: [
           '0044_project-trust',
           '0045_session-workspace-reclaimed',
           '0046_project-folders',
           '0047_project-hook-trust',
+          '0048_project-worktree-script-trust',
         ],
       })
       expect(storage.projects.get('legacy')?.trustState).toBe('unknown')
@@ -89,6 +90,7 @@ describe('project trust migration（M13-03）', () => {
         '0045_session-workspace-reclaimed',
         '0046_project-folders',
         '0047_project-hook-trust',
+        '0048_project-worktree-script-trust',
       ])
       expect(storage.projects.get('p1')?.trustState).toBe('unknown')
     } finally {

@@ -47,6 +47,7 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
     projects: new Map(),
     projectFolders: new Map(),
     projectHookTrust: new Map(),
+    projectWorktreeScriptTrust: new Map(),
     sessions: new Map(),
     sessionListHeads: new Map(),
     providers: [],
@@ -246,6 +247,36 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
       },
       list(projectId) {
         return [...live().projectHookTrust.values()]
+          .filter((record) => record.projectId === projectId)
+          .sort((a, b) => a.configRelPath.localeCompare(b.configRelPath))
+          .map(copy)
+      },
+    },
+
+    projectWorktreeScriptTrust: {
+      get(projectId, configRelPath) {
+        const record = live().projectWorktreeScriptTrust.get(`${projectId}\0${configRelPath}`)
+        return record === undefined ? undefined : copy(record)
+      },
+      set(input) {
+        if (!live().projects.has(input.projectId)) {
+          throw new StorageError(StorageErrorCode.NotFound, { projectId: input.projectId })
+        }
+        const record = {
+          projectId: input.projectId,
+          configRelPath: input.configRelPath,
+          sha256: input.sha256,
+          status: input.status,
+          decidedAt: now(),
+        }
+        live().projectWorktreeScriptTrust.set(`${input.projectId}\0${input.configRelPath}`, record)
+        return copy(record)
+      },
+      revoke(projectId, configRelPath) {
+        live().projectWorktreeScriptTrust.delete(`${projectId}\0${configRelPath}`)
+      },
+      list(projectId) {
+        return [...live().projectWorktreeScriptTrust.values()]
           .filter((record) => record.projectId === projectId)
           .sort((a, b) => a.configRelPath.localeCompare(b.configRelPath))
           .map(copy)

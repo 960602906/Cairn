@@ -659,7 +659,7 @@ const gateway = createStartupGateway({
   credentials,
   diagnostics,
   events,
-  ensureSessionWorkspace: worktreeWiring.ensureSessionWorkspace,
+  worktreeWiring,
   files,
   gitLog,
   hooks,

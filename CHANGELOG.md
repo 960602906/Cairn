@@ -7,6 +7,9 @@
 
 ### Added
 
+- Worktree 生命周期初始化与清理脚本（M15-04）：支持项目级 `<workspace>/.cairn/worktree.json` 配置 `copyFiles`、`setupCommand`、`teardownCommand` 与 `timeoutMs`，通过迁移 `0048` 实施逐文件 SHA-256 哈希信任、安全模式与未信任 fail-closed 拦截，严格校验相对路径/禁止符号链接逃逸与文件体积上限（20 文件 / 单文件 5 MB / 总计 20 MB），并在独立 Worktree 会话顶部展示实时进度、折叠日志与信任/重试操作条。
+  Worktree lifecycle setup and teardown scripts (M15-04): added project `<workspace>/.cairn/worktree.json` support for `copyFiles`, `setupCommand`, `teardownCommand`, and `timeoutMs` with per-file SHA-256 hash trust (migration `0048`), safe-mode and fail-closed untrusted gating, strict path/symlink/size guards (20 files / 5 MB per file / 20 MB total), best-effort teardown before cleanup, and a live progress/review banner in Worktree sessions.
+
 - 权限规则自检与试运行器（M15-03）：新增 `@cairn/core` 无副作用诊断引擎 `explainPermission` 与正反例断言校验 `validateRuleAssertions`（支持在 `PermissionRule.assertions` 中声明 `shouldMatch` / `shouldNotMatch` 防止 `git *` 等过宽通配符误放行）；新增 `permissions.test` 只读 IPC 并在「设置 → 权限与审批」内置「权限规则测试器」面板，实时展示最终判定、命中规则链（含被压制条目）、命令分段与强制安全守卫。
   Permission rule self-test and tester (M15-03): added side-effect-free `explainPermission` and `validateRuleAssertions` in `@cairn/core` (supporting optional `PermissionRule.assertions` `shouldMatch` / `shouldNotMatch` checks to catch overly broad wildcards like `git *`); added read-only `permissions.test` IPC and a Permission Rule Tester panel under Settings → Permissions displaying the final decision, full matched rule chain with suppressed entries, parsed command segments, and safety guards.
 

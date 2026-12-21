@@ -16,6 +16,7 @@ import { createGithubService } from './services/github-service.js'
 import { createShellInfo } from './services/shell-info.js'
 import { createSlashCommandService } from './services/slash-command-service.js'
 import { createWorkspaceTrustService } from './services/workspace-trust-service.js'
+import { createWorktreeLifecycleService } from './services/worktree-lifecycle-service.js'
 import { applyWindowChrome, nativeThemeSource } from './window-chrome-main.js'
 
 export interface StartupGatewayDeps {
@@ -37,7 +38,7 @@ export function createStartupGateway(deps: StartupGatewayDeps) {
     credentials,
     diagnostics,
     events,
-    ensureSessionWorkspace,
+    worktreeWiring,
     files,
     gitLog,
     hooks,
@@ -69,6 +70,16 @@ export function createStartupGateway(deps: StartupGatewayDeps) {
     storage,
     safeMode: () => Boolean(deps['getSafeMode']?.()?.enabled),
   })
+  let gatewayRef: ReturnType<typeof createRendererGateway> | undefined
+  const worktreeLifecycle = createWorktreeLifecycleService({
+    storage,
+    isSafeMode: () => Boolean(deps['getSafeMode']?.()?.enabled),
+    isProjectTrusted: (projectId) => workspaceTrust.isTrusted({ projectId }),
+    shellPreference: () => settings.shell?.() ?? 'auto',
+    onStateChange: (state) => gatewayRef?.worktreeLifecycleChanged(state),
+    onError: reportError,
+  })
+  worktreeWiring?.setLifecycle?.(worktreeLifecycle)
 
   const githubService = createGithubService({ storage, settings, credentials })
   // 输入框提示建议：由界面在轮次结束后按需请求；网关关闭时停止。
@@ -92,7 +103,8 @@ export function createStartupGateway(deps: StartupGatewayDeps) {
       () => readLicenseNotices(join(import.meta.dirname, '..', 'THIRD_PARTY_NOTICES.txt')),
     ),
     events,
-    ensureSessionWorkspace,
+    ensureSessionWorkspace: worktreeWiring?.ensureSessionWorkspace,
+    worktreeLifecycle,
     promptSuggestions,
     sideQuestions,
     viewSnapshots: storage.sessionViewSnapshots,
@@ -216,5 +228,6 @@ export function createStartupGateway(deps: StartupGatewayDeps) {
     onProtocolError: (error) => reportError(error),
   })
 
+  gatewayRef = gateway
   return gateway
 }

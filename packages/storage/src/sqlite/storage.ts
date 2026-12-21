@@ -20,6 +20,7 @@ import { createOperationsStores } from './repositories/operations.js'
 import { createPermissionRulesStore } from './repositories/permission-rules.js'
 import { createProjectFoldersStore } from './repositories/project-folders.js'
 import { createProjectHookTrustStore } from './repositories/project-hook-trust.js'
+import { createProjectWorktreeScriptTrustStore } from './repositories/project-worktree-script-trust.js'
 import { createProjectsStore } from './repositories/projects.js'
 import { createRunSnapshotsStore } from './repositories/run-snapshots.js'
 import { createSessionsStore } from './repositories/sessions.js'
@@ -79,6 +80,7 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
   const projectStore = createProjectsStore(context)
   const projectFoldersStore = createProjectFoldersStore(context)
   const projectHookTrustStore = createProjectHookTrustStore(context)
+  const projectWorktreeScriptTrustStore = createProjectWorktreeScriptTrustStore(context)
   const permissionRuleStore = createPermissionRulesStore(context)
   const runSnapshotStore = createRunSnapshotsStore(context)
   const sessionViewSnapshotStore = createSessionViewSnapshotsStore(context)
@@ -92,6 +94,8 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
     projectFolders: projectFoldersStore.projectFolders,
 
     projectHookTrust: projectHookTrustStore.projectHookTrust,
+
+    projectWorktreeScriptTrust: projectWorktreeScriptTrustStore.projectWorktreeScriptTrust,
 
     sessions: sessionStore.sessions,
 
