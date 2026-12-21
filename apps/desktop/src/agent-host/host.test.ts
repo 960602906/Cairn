@@ -1167,6 +1167,11 @@ describe('agent host', () => {
         'create_agent',
         'update_agent',
         'delete_agent',
+        'list_mcp_servers',
+        'get_mcp_server',
+        'create_mcp_server',
+        'update_mcp_server',
+        'delete_mcp_server',
       ]),
     )
 
@@ -1180,6 +1185,8 @@ describe('agent host', () => {
     await unattended.main.request('host.init', { ...init, mode: 'unattended' })
     expect(unattendedRegistry?.list().map((tool) => tool.name)).not.toContain('create_agent')
     expect(unattendedRegistry?.list().map((tool) => tool.name)).not.toContain('delete_agent')
+    expect(unattendedRegistry?.list().map((tool) => tool.name)).not.toContain('create_mcp_server')
+    expect(unattendedRegistry?.list().map((tool) => tool.name)).not.toContain('delete_mcp_server')
   })
 
   it('passes the model config from host.init to the runtime factory', async () => {

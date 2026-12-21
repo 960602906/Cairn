@@ -170,6 +170,19 @@ describe('availableCommands', () => {
     expect(commands.find((command) => command.id === 'undo')?.unavailable).toBeUndefined()
   })
 
+  it('keeps legacy built-in skill slash names as aliases', () => {
+    const commands = availableCommands(
+      [skill('mcp-management'), skill('plan-interview')],
+      t,
+      {},
+      false,
+    )
+    const legacy = commands.find((command) => command.name === 'add-mcp')
+    expect(legacy?.kind).toBe('skill')
+    expect(legacy?.skill).toBe('mcp-management')
+    expect(commands.some((command) => command.name === 'grill-me')).toBe(true)
+  })
+
   it('keeps plan, agent, and enabled skills on the new-session page', () => {
     const commands = availableCommands(
       [skill('review'), skill('disabled', false), { ...skill('shadowed'), shadowed: true }],
@@ -343,6 +356,17 @@ describe('parsePrompt', () => {
       plan: false,
       goal: false,
       skills: ['review'],
+      toggleOnly: false,
+    })
+  })
+
+  it('maps legacy built-in slash names to the renamed skill', () => {
+    const legacy = availableCommands([skill('plan-interview')], t, {}, false)
+    expect(parsePrompt('/grill-me 审计划', legacy, false)).toEqual({
+      draft: '审计划',
+      plan: false,
+      goal: false,
+      skills: ['plan-interview'],
       toggleOnly: false,
     })
   })

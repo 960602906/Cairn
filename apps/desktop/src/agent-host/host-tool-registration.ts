@@ -20,7 +20,12 @@ import {
   type SandboxPolicy,
   type SkillCatalogEntry,
 } from '@cairn/protocol'
-import { createAgentTools, createLoadSkillTool, createStartCommandTool } from '@cairn/tools'
+import {
+  createAgentTools,
+  createLoadSkillTool,
+  createMcpAdminTools,
+  createStartCommandTool,
+} from '@cairn/tools'
 import { registerMainFileTool } from './host-main-file-tools.js'
 import { registerWebTools } from './host-web-tools.js'
 import type { createTaskListProgress } from './task-list-progress.js'
@@ -90,6 +95,15 @@ export function registerRootTools(ctx: RootToolsContext): void {
     create: (input) => endpoint.request('host.agent.create', input),
     update: (input) => endpoint.request('host.agent.update', input),
     delete: (input) => endpoint.request('host.agent.delete', input),
+  })) {
+    registry.register(tool)
+  }
+  for (const tool of createMcpAdminTools({
+    list: () => endpoint.request('host.mcp.list', {}),
+    get: (input) => endpoint.request('host.mcp.get', input),
+    create: (input) => endpoint.request('host.mcp.create', input),
+    update: (input) => endpoint.request('host.mcp.update', input),
+    delete: (input) => endpoint.request('host.mcp.delete', input),
   })) {
     registry.register(tool)
   }

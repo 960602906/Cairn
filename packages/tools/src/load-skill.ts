@@ -6,6 +6,7 @@
  * 可用技能由调用方每轮更新；这里只按名称查找。
  */
 import { ToolError, type ToolDefinition } from '@cairn/core'
+import { resolveSkillAlias } from '@cairn/core'
 
 export interface LoadableSkillFile {
   readonly path: string
@@ -54,7 +55,8 @@ export function createLoadSkillTool(
     trust: 'builtin',
 
     async execute(input) {
-      const skill = skills().find((item) => item.name === input.name)
+      const requested = resolveSkillAlias(input.name)
+      const skill = skills().find((item) => item.name === requested)
       if (!skill) {
         throw new ToolError(
           LoadSkillErrorCode.NotFound,
