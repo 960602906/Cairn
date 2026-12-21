@@ -12,33 +12,36 @@ afterEach(() => {
 })
 
 describe('projectFolders', () => {
-  const stores = () => {
+  const makeStore = (name: 'memory' | 'sqlite') => {
+    if (name === 'memory') return createMemoryStorage({ now: () => 1 })
     const dir = mkdtempSync(join(tmpdir(), 'cairn-folders-'))
     dirs.push(dir)
-    const sqlite = openSqliteStorage({ file: join(dir, 'cairn.db'), now: () => 1 })
-    return { memory: createMemoryStorage({ now: () => 1 }), sqlite }
+    return openSqliteStorage({ file: join(dir, 'cairn.db'), now: () => 1 })
   }
 
   for (const name of ['memory', 'sqlite'] as const) {
     it(`${name}: add/list/remove keeps disk untouched`, () => {
-      const storage = stores()[name]
-      storage.projects.create({ projectId: 'p1', name: 'P1', path: '/p1' })
-      storage.projects.create({ projectId: 'p2', name: 'P2', path: '/p2' })
-      storage.projectFolders.add('p1', '/shared')
-      // 同一个目录可以挂到不同项目。
-      storage.projectFolders.add('p2', '/shared')
-      expect(storage.projectFolders.list('p1')).toEqual([
-        { projectId: 'p1', path: '/shared', createdAt: 1 },
-      ])
-      expect(storage.projectFolders.list('p2')).toHaveLength(1)
-      expect(() => storage.projectFolders.add('unknown', '/shared')).toThrow(/not_found/)
-      expect(() => storage.projectFolders.add('p1', '/shared')).toThrow(/conflict/)
-      storage.projectFolders.remove('p1', '/shared')
-      expect(storage.projectFolders.list('p1')).toEqual([])
-      expect(storage.projectFolders.list('p2')).toHaveLength(1)
-      storage.projectFolders.removeForProject('p2')
-      expect(storage.projectFolders.list('p2')).toEqual([])
-      storage.close?.()
+      const storage = makeStore(name)
+      try {
+        storage.projects.create({ projectId: 'p1', name: 'P1', path: '/p1' })
+        storage.projects.create({ projectId: 'p2', name: 'P2', path: '/p2' })
+        storage.projectFolders.add('p1', '/shared')
+        // 同一个目录可以挂到不同项目。
+        storage.projectFolders.add('p2', '/shared')
+        expect(storage.projectFolders.list('p1')).toEqual([
+          { projectId: 'p1', path: '/shared', createdAt: 1 },
+        ])
+        expect(storage.projectFolders.list('p2')).toHaveLength(1)
+        expect(() => storage.projectFolders.add('unknown', '/shared')).toThrow(/not_found/)
+        expect(() => storage.projectFolders.add('p1', '/shared')).toThrow(/conflict/)
+        storage.projectFolders.remove('p1', '/shared')
+        expect(storage.projectFolders.list('p1')).toEqual([])
+        expect(storage.projectFolders.list('p2')).toHaveLength(1)
+        storage.projectFolders.removeForProject('p2')
+        expect(storage.projectFolders.list('p2')).toEqual([])
+      } finally {
+        storage.close()
+      }
     })
   }
 
