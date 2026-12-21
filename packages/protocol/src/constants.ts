@@ -108,6 +108,10 @@ export const EventTypes = {
   TEAM_REVIEW_COMPLETED: 'team.review.completed',
   TEAM_PIPELINE_STAGE: 'team.pipeline.stage',
   TEAM_PIPELINE_COMPLETED: 'team.pipeline.completed',
+
+  // 生命周期 Hooks（M14 H-01）
+  HOOK_STARTED: 'hook.started',
+  HOOK_FINISHED: 'hook.finished',
 } as const
 
 export type EventTypeValue = (typeof EventTypes)[keyof typeof EventTypes]
