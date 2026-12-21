@@ -3402,6 +3402,69 @@ describe('view cache retention', () => {
   })
 })
 
+describe('hover prefetch race with selectSession', () => {
+  const loaderStubs = {
+    'approval.pending': () => ({ approvals: [] }),
+    'question.pending': () => ({ questions: [] }),
+    'changes.list': () => ({ changes: [] }),
+    'changeset.list': () => ({ changeSets: [] }),
+  }
+
+  it('keeps the active subscription and view when select beats hover prefetch subscribe', async () => {
+    let releasePrefetchSubscribe!: () => void
+    const view = reduceSessionEvents(createSessionView('s1'), [
+      created('s1'),
+      user('s1', 2, 'hover-body'),
+    ])
+    const { api, calls } = fakeApi({
+      ...loaderStubs,
+      'session.subscribe': (params: { sessionId: string; restoreWorkspace?: boolean }) => {
+        if (params.restoreWorkspace === false) {
+          return new Promise((resolve) => {
+            releasePrefetchSubscribe = () =>
+              resolve({
+                events: [],
+                lastSeq: view.lastSeq,
+                snapshot: { seq: view.lastSeq, version: 1, payload: encodeSessionView(view) },
+              })
+          })
+        }
+        return { events: [created('s1'), user('s1', 2, 'live')], lastSeq: 2 }
+      },
+      'session.unsubscribe': () => ({}),
+    })
+    const store = createSessionStore(api)
+    const prefetch = store.getState().prefetchSessionView('s1')
+    await Promise.resolve()
+    const select = store.getState().selectSession('s1')
+    await vi.waitFor(() => expect(releasePrefetchSubscribe).toBeDefined())
+    releasePrefetchSubscribe()
+    await Promise.all([prefetch, select])
+    expect(store.getState().activeSessionId).toBe('s1')
+    expect(store.getState().views['s1']?.messages).toHaveLength(1)
+    const unsubscribes = calls.filter(
+      ([method, params]) =>
+        method === 'session.unsubscribe' &&
+        typeof params === 'object' &&
+        params !== null &&
+        'sessionId' in params &&
+        (params as { sessionId: string }).sessionId === 's1',
+    )
+    expect(unsubscribes).toHaveLength(0)
+  })
+
+  it('unsubscribes when hover prefetch subscribe returns without a snapshot', async () => {
+    const { api, calls } = fakeApi({
+      ...loaderStubs,
+      'session.subscribe': () => ({ events: [], lastSeq: 0 }),
+      'session.unsubscribe': () => ({}),
+    })
+    const store = createSessionStore(api)
+    await store.getState().prefetchSessionView('s1')
+    expect(calls).toContainEqual(['session.unsubscribe', { sessionId: 's1' }])
+  })
+})
+
 describe('hover prefetch view cache', () => {
   const loaderStubs = {
     'approval.pending': () => ({ approvals: [] }),
