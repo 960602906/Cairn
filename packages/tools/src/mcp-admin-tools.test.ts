@@ -381,4 +381,114 @@ describe('mcp admin tools', () => {
       server: expect.objectContaining({ clearToken: true }),
     })
   })
+
+  it('accepts valid https URLs and merges sparse server records on update', async () => {
+    const admin = bridge()
+    const create = createMcpAdminTools(admin)[2]!
+    await create.execute(
+      {
+        name: 'Remote',
+        kind: 'http',
+        url: 'https://mcp.example/sse',
+        auth: 'bearer',
+        enabled: true,
+      },
+      {} as never,
+    )
+    expect(admin.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: 'https://mcp.example/sse',
+        auth: 'bearer',
+        enabled: true,
+      }),
+    )
+
+    const bare: McpServerDetail = {
+      serverId: 'srv-bare',
+      name: 'Bare',
+      kind: 'http',
+      enabled: true,
+      status: 'disconnected',
+      toolCount: 0,
+      updatedAt: 1,
+      env: [],
+      auth: 'none',
+      tokenConfigured: false,
+      tools: [],
+      url: 'https://example/mcp',
+    }
+    const sparseBridge = bridge({ get: vi.fn(async () => bare) })
+    const update = createMcpAdminTools(sparseBridge)[3]!
+    await update.execute({ serverId: 'srv-bare', name: 'Renamed' }, {} as never)
+    expect(sparseBridge.update).toHaveBeenCalledWith({
+      serverId: 'srv-bare',
+      server: expect.objectContaining({
+        name: 'Renamed',
+        kind: 'http',
+        url: 'https://example/mcp',
+      }),
+    })
+  })
+
+  it('maps RpcError detail and not_found hints', async () => {
+    const withEmptyDetail = createMcpAdminTools(
+      bridge({
+        get: vi.fn(async () => {
+          throw new RpcError('mcp.not_found', { detail: '', reason: 'gone' })
+        }),
+      }),
+    )[1]!
+    await expect(withEmptyDetail.execute({ serverId: 'x' }, {} as never)).rejects.toMatchObject({
+      code: 'mcp.not_found',
+      message: expect.stringMatching(/list_mcp_servers|gone/),
+    })
+
+    const withTools = createMcpAdminTools(
+      bridge({
+        get: vi.fn(async () => ({
+          ...detail,
+          error: { code: 'mcp.call_failed', message: 'timeout' },
+          cwd: '/tmp',
+          headerName: 'X-Key',
+          url: 'https://example',
+          kind: 'http' as const,
+          tools: [
+            {
+              name: 't1',
+              originalName: 'tool',
+              description: '',
+              inputSchema: {},
+              category: 'network' as const,
+              effect: 'ask' as const,
+            },
+          ],
+        })),
+      }),
+    )[1]!
+    const parsed = JSON.parse(
+      ((await withTools.execute({ serverId: 'srv-1' }, {} as never)).content[0] as { text: string })
+        .text,
+    )
+    expect(parsed).toMatchObject({
+      error: { code: 'mcp.call_failed' },
+      cwd: '/tmp',
+      url: 'https://example',
+      tools: [{ name: 't1' }],
+    })
+  })
+
+  it('skips malformed env entries when scanning for secrets', async () => {
+    expect(() => rejectSecretFields({ env: [null, 'x', { name: 'OK' }] })).not.toThrow()
+    await expect(
+      createMcpAdminTools(bridge())[2]!.execute(
+        {
+          name: 'X',
+          kind: 'stdio',
+          command: 'c',
+          env: [{ name: 'A', value: 1 as unknown as string }],
+        },
+        {} as never,
+      ),
+    ).rejects.toMatchObject({ code: 'mcp.secrets_forbidden' })
+  })
 })

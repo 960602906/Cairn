@@ -225,7 +225,7 @@ test('新对话页 /技能名：选中、写任务、创建会话后模型收到
     await input.click()
     await input.pressSequentially('/')
     const list = window.getByRole('listbox', { name: '输入指令' })
-    await expect(list.getByRole('option', { name: /^\/plan\s/ })).toBeVisible()
+    await expect(list.locator('#composer-command-plan')).toBeVisible()
     await expect(list.getByRole('option', { name: /\/summarize/ })).toBeVisible()
     await expect(list.getByRole('option', { name: /\/files/ })).toHaveCount(0)
     await list.getByRole('option', { name: /\/summarize/ }).click()

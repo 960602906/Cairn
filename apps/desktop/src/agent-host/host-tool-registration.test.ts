@@ -145,4 +145,56 @@ describe('registerRootTools', () => {
       server: expect.objectContaining({ name: 'Renamed' }),
     })
   })
+
+  it('forwards agent admin RPCs through the host endpoint', async () => {
+    const registry = createToolRegistry()
+    const request = vi.fn(async (method: string) => {
+      if (method === 'host.agent.list') return { agents: [] }
+      if (method === 'host.agent.get') {
+        return {
+          agentId: 'user.demo',
+          source: 'user',
+          archived: false,
+          published: undefined,
+          validation: { ok: true, errors: [], warnings: [] },
+        }
+      }
+      if (method === 'host.agent.create' || method === 'host.agent.update') {
+        return {
+          agentId: 'user.demo',
+          source: 'user',
+          archived: false,
+          published: undefined,
+          validation: { ok: true, errors: [], warnings: [] },
+        }
+      }
+      if (method === 'host.agent.delete') return {}
+      if (method === 'host.mcp.list') return { servers: [] }
+      throw new Error(`unexpected ${method}`)
+    })
+    registerRootTools(baseContext({ registry, request, interactive: true }))
+
+    await registry.get('list_agents')!.execute({}, {} as never)
+    await registry.get('get_agent')!.execute({ agentId: 'user.demo' }, {} as never)
+    await registry
+      .get('create_agent')!
+      .execute(
+        { name: { 'en-US': 'Demo' }, description: { 'en-US': 'd' }, instructions: 'Go' },
+        {} as never,
+      )
+    await registry
+      .get('update_agent')!
+      .execute({ agentId: 'user.demo', instructions: 'Updated' }, {} as never)
+    await registry.get('delete_agent')!.execute({ agentId: 'user.demo' }, {} as never)
+
+    expect(request.mock.calls.map(([method]) => method)).toEqual(
+      expect.arrayContaining([
+        'host.agent.list',
+        'host.agent.get',
+        'host.agent.create',
+        'host.agent.update',
+        'host.agent.delete',
+      ]),
+    )
+  })
 })
