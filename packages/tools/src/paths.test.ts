@@ -1,3 +1,4 @@
+import fsNative from 'node:fs'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -21,7 +22,14 @@ describe('nodePathFileSystem', () => {
     expect(await nodePathFileSystem.realpath('/definitely/missing/x')).toBeUndefined()
     expect(await nodePathFileSystem.exists('/definitely/missing/x')).toBe(false)
     expect(await nodePathFileSystem.exists(os.tmpdir())).toBe(true)
-    vi.spyOn(fs, 'realpath').mockRejectedValueOnce(errno('EACCES'))
+    if (process.platform === 'win32') {
+      vi.spyOn(fsNative.realpath, 'native').mockImplementationOnce(((
+        _path: string,
+        callback: (error: Error) => void,
+      ) => callback(errno('EACCES'))) as never)
+    } else {
+      vi.spyOn(fs, 'realpath').mockRejectedValueOnce(errno('EACCES'))
+    }
     await expect(nodePathFileSystem.realpath('/x')).rejects.toThrow('EACCES')
     vi.spyOn(fs, 'lstat').mockRejectedValueOnce(errno('ENOTDIR'))
     expect(await nodePathFileSystem.exists('/x')).toBe(false)

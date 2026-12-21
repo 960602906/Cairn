@@ -17,7 +17,7 @@ function setup() {
   const main = join(base, 'main')
   mkdirSync(main)
   mkdirSync(join(base, 'extra'))
-  const folder = realpathSync(join(base, 'extra'))
+  const folder = realpathSync.native(join(base, 'extra'))
   writeFileSync(join(folder, 'note.txt'), 'hello')
   const storage = createMemoryStorage()
   const service = createProjectService({

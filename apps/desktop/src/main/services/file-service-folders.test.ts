@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createMemoryStorage } from '@cairn/storage'
@@ -17,7 +17,7 @@ function setup() {
   const main = join(base, 'main')
   mkdirSync(main)
   mkdirSync(join(base, 'extra'))
-  const folder = realpathSync(join(base, 'extra'))
+  const folder = realpathSync.native(join(base, 'extra'))
   writeFileSync(join(main, 'main.txt'), 'main')
   writeFileSync(join(folder, 'folder.txt'), 'folder')
   const storage = createMemoryStorage()
@@ -121,5 +121,13 @@ describe('file service with secondary folders', () => {
     })
     const resolved = await files.exists({ projectId: 'p1', paths: ['a.txt'] })
     expect(resolved.resolved).toEqual({})
+  })
+  it('creates a file in a folder through an absolute path', async () => {
+    const { folder, files } = setup()
+    const target = join(folder, 'new.txt')
+    expect(await files.create({ projectId: 'p1', path: target, kind: 'file' })).toEqual({
+      path: toFolderVirtualPath(folder, 'new.txt'),
+    })
+    expect(readFileSync(target, 'utf8')).toBe('')
   })
 })

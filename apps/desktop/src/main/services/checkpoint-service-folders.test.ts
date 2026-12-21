@@ -14,7 +14,7 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
 describe('secondary folder undo', () => {
   it('restores a modified file inside a folder without Git', async () => {
-    dir = realpathSync(mkdtempSync(join(tmpdir(), 'cairn-folder-undo-')))
+    dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'cairn-folder-undo-')))
     const main = join(dir, 'main')
     const folder = join(dir, 'folder')
     mkdirSync(main)

@@ -16,8 +16,8 @@ function fixture() {
   dirs.push(base)
   mkdirSync(join(base, 'main'))
   mkdirSync(join(base, 'extra'))
-  const main = realpathSync(join(base, 'main'))
-  const folder = realpathSync(join(base, 'extra'))
+  const main = realpathSync.native(join(base, 'main'))
+  const folder = realpathSync.native(join(base, 'extra'))
   writeFileSync(join(main, 'main.txt'), 'main')
   writeFileSync(join(folder, 'folder.txt'), 'folder')
   return { base, main, folder }

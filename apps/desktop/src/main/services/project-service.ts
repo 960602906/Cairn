@@ -349,12 +349,12 @@ export function createProjectService(options: ProjectServiceOptions): ProjectCom
       try {
         const stat = statSync(path)
         if (!stat.isDirectory()) throw fail('not_directory')
-        real = realpathSync(path)
+        real = realpathSync.native(path)
       } catch (error) {
         if (error instanceof RpcError) throw error
         throw fail('not_found')
       }
-      const main = realpathSync(storage.projects.get(projectId)!.path)
+      const main = realpathSync.native(storage.projects.get(projectId)!.path)
       const isInside = (child: string, parent: string) => {
         const rel = relative(parent, child)
         return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
@@ -374,7 +374,7 @@ export function createProjectService(options: ProjectServiceOptions): ProjectCom
       listed(projectId)
       let normalized = path
       try {
-        normalized = realpathSync(path)
+        normalized = realpathSync.native(path)
       } catch {
         // 目录已被移走时仍按传入路径取消挂载，不让它变成无法清理的幽灵记录。
       }

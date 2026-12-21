@@ -229,7 +229,7 @@ export function createFileService(options: FileServiceOptions): FileCommands {
     projectId: string,
     input: string | undefined,
     options: { allowRoot: boolean; mustExist: boolean },
-  ): Promise<{ root: string; relative: string; absolute: string }> => {
+  ): Promise<{ root: string; relative: string; absolute: string; mainRoot: string }> => {
     const mainRoot = await projectRoot(projectId)
     let root = mainRoot
     let relative: string
@@ -253,7 +253,8 @@ export function createFileService(options: FileServiceOptions): FileCommands {
         throw new RpcError(FileServiceErrorCode.InvalidPath, { path: input })
       }
       root = mounted
-      relative = path.relative(mounted, path.resolve(input)).replace(/\\/g, '/')
+      const resolvedInput = await fsp.realpath(input).catch(() => path.resolve(input))
+      relative = path.relative(mounted, resolvedInput).replace(/\\/g, '/')
       if (relative === '' && !options.allowRoot) {
         throw new RpcError(FileServiceErrorCode.InvalidPath, { path: input })
       }
@@ -272,7 +273,7 @@ export function createFileService(options: FileServiceOptions): FileCommands {
       if (!sameOrInside(root, real)) {
         throw new RpcError(FileServiceErrorCode.InvalidPath, { path: relative })
       }
-      return { root, relative, absolute: real }
+      return { root, relative, absolute: real, mainRoot }
     } catch (error) {
       if (error instanceof RpcError) throw error
       if (!isNotFound(error) || options.mustExist) {
@@ -281,7 +282,7 @@ export function createFileService(options: FileServiceOptions): FileCommands {
           { path: relative },
         )
       }
-      return { root, relative, absolute: lexical }
+      return { root, relative, absolute: lexical, mainRoot }
     }
   }
 
@@ -470,7 +471,12 @@ export function createFileService(options: FileServiceOptions): FileCommands {
           { path: input.path },
         )
       }
-      return { path: target.relative }
+      return {
+        path:
+          target.root === target.mainRoot
+            ? target.relative
+            : toFolderVirtualPath(target.root, target.relative),
+      }
     },
 
     async rename(input) {
@@ -497,7 +503,9 @@ export function createFileService(options: FileServiceOptions): FileCommands {
       } catch {
         throw new RpcError(FileServiceErrorCode.Failed, { path: input.from })
       }
-      return { path: to.relative }
+      return {
+        path: to.root === to.mainRoot ? to.relative : toFolderVirtualPath(to.root, to.relative),
+      }
     },
 
     async delete(input) {
