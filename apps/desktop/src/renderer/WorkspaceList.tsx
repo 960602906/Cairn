@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ChevronRight,
   FolderOpen,
+  FolderPlus,
   MoreHorizontal,
   Pencil,
   Pin,
@@ -18,6 +19,7 @@ import {
   ShieldOff,
   SquarePen,
   Trash2,
+  X,
 } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -85,12 +87,17 @@ function WorkspaceRow({
   const { t: tc } = useTranslation()
   const updateProject = useSessionStore((s) => s.updateProject)
   const removeProject = useSessionStore((s) => s.removeProject)
+  const addProjectFolder = useSessionStore((s) => s.addProjectFolder)
+  const removeProjectFolder = useSessionStore((s) => s.removeProjectFolder)
   const isDefault = project.isDefault === true
   const displayName = projectDisplayName(project, tc('project.defaultName'))
   const [confirming, setConfirming] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
   const [showAll, setShowAll] = useState(false)
   const [renaming, setRenaming] = useState(false)
+  const [managingFolders, setManagingFolders] = useState(false)
+  const [addingFolder, setAddingFolder] = useState(false)
+  const [folderError, setFolderError] = useState<string | undefined>()
   const [nameDraft, setNameDraft] = useState(displayName)
   const [savingName, setSavingName] = useState(false)
   const [renameFailed, setRenameFailed] = useState(false)
@@ -119,6 +126,25 @@ function WorkspaceRow({
     setNameDraft(displayName)
     setRenameFailed(false)
     setRenaming(true)
+  }
+
+  const addFolder = async () => {
+    setFolderError(undefined)
+    const picked = await getMainApi()?.request('project.pickDirectory', {}, { timeoutMs: 0 })
+    if (!picked?.path) return
+    setAddingFolder(true)
+    try {
+      const updated = await addProjectFolder(project.projectId, picked.path)
+      if (!updated) setFolderError(t('workspace.folders.addFailed'))
+    } finally {
+      setAddingFolder(false)
+    }
+  }
+
+  const removeFolder = async (path: string) => {
+    setFolderError(undefined)
+    const updated = await removeProjectFolder(project.projectId, path)
+    if (!updated) setFolderError(t('workspace.folders.removeFailed'))
   }
 
   const rename = async (event: FormEvent) => {
@@ -279,6 +305,10 @@ function WorkspaceRow({
               <FolderOpen />
               {t('workspace.browseExplorer')}
             </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setManagingFolders(true)}>
+              <FolderPlus />
+              {t('workspace.folders.manage')}
+            </DropdownMenuItem>
             {!isDefault && (
               <>
                 <DropdownMenuSeparator />
@@ -291,6 +321,66 @@ function WorkspaceRow({
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      <Dialog open={managingFolders} onOpenChange={setManagingFolders}>
+        <DialogContent className="w-[min(520px,calc(100vw-32px))]">
+          <DialogTitle>{t('workspace.folders.title', { name: displayName })}</DialogTitle>
+          <DialogDescription>{t('workspace.folders.description')}</DialogDescription>
+          <div className="mt-4 flex flex-col gap-2">
+            <div>
+              <span className="text-micro text-faint">{t('workspace.folders.main')}</span>
+              <p
+                className="mt-0.5 truncate rounded-item bg-sunk px-2 py-1.5 text-note text-fg2"
+                title={project.path}
+              >
+                {project.path}
+              </p>
+            </div>
+            <div>
+              <span className="text-micro text-faint">{t('workspace.folders.secondary')}</span>
+              {(project.folders ?? []).length === 0 && (
+                <p className="mt-1 text-note text-muted">{t('workspace.folders.empty')}</p>
+              )}
+              <ul className="mt-1 flex flex-col gap-1">
+                {(project.folders ?? []).map((folder) => (
+                  <li
+                    key={folder}
+                    className="flex items-center gap-2 rounded-item bg-sunk px-2 py-1.5 text-note text-fg2"
+                  >
+                    <span className="min-w-0 flex-1 truncate" title={folder}>
+                      {folder}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={t('workspace.folders.remove', { path: folder })}
+                      title={t('workspace.folders.remove', { path: folder })}
+                      onClick={() => void removeFolder(folder)}
+                      className="inline-flex size-5 items-center justify-center rounded-sm text-muted hover:bg-hover hover:text-danger"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            {folderError && (
+              <p role="alert" className="text-note text-danger">
+                {folderError}
+              </p>
+            )}
+          </div>
+          <DialogFooter>
+            <Button size="lg" onClick={() => void addFolder()} disabled={addingFolder}>
+              <FolderPlus />
+              {t('workspace.folders.add')}
+            </Button>
+            <DialogClose asChild>
+              <Button size="lg" variant="primary">
+                {tc('action.close')}
+              </Button>
+            </DialogClose>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog open={renaming} onOpenChange={setRenaming}>
         <DialogContent className="w-[min(420px,calc(100vw-32px))]">
           <DialogTitle>{t('workspace.rename.title')}</DialogTitle>

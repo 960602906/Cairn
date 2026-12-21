@@ -46,6 +46,11 @@ export const ProjectSummary = z.object({
   name: z.string(),
   /** 项目目录的绝对路径。 */
   path: z.string().min(1),
+  /**
+   * 挂载的副目录绝对路径（多目录工作区）。旧项目没有这个字段时按空数组处理。
+   * 副目录不属于 Git 主目录；管理入口只从这里增删。
+   */
+  folders: z.array(z.string().min(1)).optional(),
   createdAt: Timestamp,
   /** 未归档的会话数。 */
   sessionCount: z.number().int().nonnegative().optional(),
@@ -181,6 +186,19 @@ export const projectRequests = {
   'project.configStatus': {
     params: z.object({ projectId: Id, sessionId: Id.optional() }),
     result: ProjectConfigStatus,
+  },
+  /**
+   * 挂载副目录（多目录工作区）。路径必须是已存在的绝对目录：不能是主目录、不能与主目录互相包含、
+   * 不能重复挂载；同一个目录可以挂到不同项目。只记录挂载关系，不执行 git init，也不要求 Git。
+   */
+  'project.addFolder': {
+    params: z.object({ projectId: Id, path: z.string().min(1).max(4096) }),
+    result: ProjectSummary,
+  },
+  /** 取消挂载副目录；磁盘上的目录与内容保持不变。 */
+  'project.removeFolder': {
+    params: z.object({ projectId: Id, path: z.string().min(1).max(4096) }),
+    result: ProjectSummary,
   },
   /**
    * 从列表移除项目（M3-02）：只去掉这条记录，不删除目录，也不删除已有会话。

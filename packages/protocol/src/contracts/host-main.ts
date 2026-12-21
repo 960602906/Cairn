@@ -3,6 +3,7 @@
  * 主进程控制宿主（请求），宿主把运行时事件推给主进程（事件，无 seq，由主进程分配）。
  */
 import { z } from 'zod'
+import { FolderCheckpointLocationSchema, SecondaryRootsSchema } from './host-main-folders.js'
 import {
   CanonicalMessage,
   ContentPart,
@@ -154,6 +155,8 @@ export const HostForMain = defineSide({
         sessionId: Id,
         runId: Id,
         workspacePath: z.string().min(1),
+        /** 项目副目录绝对路径（worktree 只替换主目录；权限与检查点独立处理）。 */
+        secondaryRoots: SecondaryRootsSchema.optional(),
         agent: RunAgentRef,
         /**
          * 这个运行引用的 Agent 定义（M3-11）。宿主据此决定指令、工具选择与是否读取项目说明。
@@ -205,6 +208,8 @@ export const HostForMain = defineSide({
           .object({
             gitDir: z.string().min(1),
             ref: z.string().regex(/^refs\/cairn\/[A-Za-z0-9._/-]+$/),
+            /** 副目录各自的影子仓库与引用；主目录仍是上面的 gitDir/ref。 */
+            secondary: z.array(FolderCheckpointLocationSchema).optional(),
           })
           .optional(),
         /**

@@ -33,6 +33,8 @@ export interface SeatbeltProfileOptions {
   readonly policy: SandboxPolicy
   readonly tempDir: string
   readonly workspaceDir?: string | undefined
+  /** 额外可写目录（项目副目录），仅 workspace-write 生效。 */
+  readonly writableRoots?: readonly string[] | undefined
 }
 
 /** 校验并转义放入 SBPL 双引号字面量中的路径。 */
@@ -71,6 +73,9 @@ export function buildSeatbeltProfile(options: SeatbeltProfileOptions): string {
       )
     }
     writable.push(`(subpath "${escapeSeatbeltString(workspaceDir)}")`)
+    for (const root of options.writableRoots ?? []) {
+      writable.push(`(subpath "${escapeSeatbeltString(root)}")`)
+    }
   }
   return [
     '(version 1)',
@@ -143,10 +148,14 @@ export async function runSeatbeltCommand(options: RunSeatbeltOptions): Promise<S
   try {
     const realTempDir = await resolveSandboxDirectory(tempDir, 'temporary')
     const realWorkspaceDir = await resolveSandboxDirectory(input.cwd, 'workspace')
+    const realWritableRoots = await Promise.all(
+      (input.writableRoots ?? []).map((root) => resolveSandboxDirectory(root, 'writable root')),
+    )
     const profile = buildSeatbeltProfile({
       policy,
       tempDir: realTempDir,
       workspaceDir: realWorkspaceDir,
+      writableRoots: realWritableRoots,
     })
     const tree: ProcessTree = await (
       options.processTree ?? (() => createProcessTree({ platform: 'darwin' }))

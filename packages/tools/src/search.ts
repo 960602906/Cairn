@@ -170,7 +170,13 @@ export function createSearchTool(options: SearchToolOptions): ToolDefinition<Sea
           { path: target.relative },
         )
       }
-      const run = await runRipgrep(options, input, root.absolute, target.relative, ctx)
+      const run = await runRipgrep(
+        options,
+        input,
+        target.root ?? root.absolute,
+        target.rootRelative === '' ? '.' : (target.rootRelative ?? target.relative),
+        ctx,
+      )
       return { content: [{ type: 'text', text: formatResult(input, target.relative, run) }] }
     },
   }

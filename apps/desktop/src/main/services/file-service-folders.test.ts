@@ -1,0 +1,86 @@
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createMemoryStorage } from '@cairn/storage'
+import { parseFolderVirtualPath, toFolderVirtualPath } from '@cairn/protocol'
+import { afterEach, describe, expect, it } from 'vitest'
+import { createFileService } from './file-service.js'
+
+const dirs: string[] = []
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
+
+function setup() {
+  const base = mkdtempSync(join(tmpdir(), 'cairn-file-folders-'))
+  dirs.push(base)
+  const main = join(base, 'main')
+  mkdirSync(main)
+  mkdirSync(join(base, 'extra'))
+  const folder = realpathSync(join(base, 'extra'))
+  writeFileSync(join(main, 'main.txt'), 'main')
+  writeFileSync(join(folder, 'folder.txt'), 'folder')
+  const storage = createMemoryStorage()
+  storage.projects.create({ projectId: 'p1', name: 'P1', path: main })
+  storage.projectFolders.add('p1', folder)
+  const files = createFileService({ storage, listFiles: async () => ['folder.txt'] })
+  return { base, main, folder, storage, files }
+}
+
+describe('file service with secondary folders', () => {
+  it('lists and reads folder files through virtual paths', async () => {
+    const { folder, files } = setup()
+    const root = toFolderVirtualPath(folder)
+    const listing = await files.list({ projectId: 'p1', path: root })
+    expect(listing.entries.map((entry) => entry.path)).toEqual([
+      toFolderVirtualPath(folder, 'folder.txt'),
+    ])
+    const content = await files.read({
+      projectId: 'p1',
+      path: toFolderVirtualPath(folder, 'folder.txt'),
+    })
+    expect(content).toEqual({ content: { kind: 'text', text: 'folder' } })
+  })
+
+  it('resolves absolute folder paths in body references', async () => {
+    const { folder, files } = setup()
+    const absolute = join(folder, 'folder.txt')
+    const resolved = await files.exists({ projectId: 'p1', paths: [absolute] })
+    expect(resolved.resolved[absolute]).toBe(toFolderVirtualPath(folder, 'folder.txt'))
+    expect(parseFolderVirtualPath(resolved.resolved[absolute]!)).toEqual({
+      root: folder,
+      relative: 'folder.txt',
+    })
+  })
+
+  it('treats a mounted folder removed from disk as unavailable', async () => {
+    const { folder, files } = setup()
+    rmSync(folder, { recursive: true, force: true })
+    const resolved = await files.exists({ projectId: 'p1', paths: [join(folder, 'folder.txt')] })
+    expect(resolved.resolved).toEqual({})
+  })
+
+  it('stops resolving after the folder is unmounted', async () => {
+    const { folder, storage, files } = setup()
+    storage.projectFolders.remove('p1', folder)
+    const resolved = await files.exists({ projectId: 'p1', paths: [join(folder, 'folder.txt')] })
+    expect(resolved.resolved).toEqual({})
+  })
+  it('rejects virtual paths outside mounted folders and absolute paths outside the project', async () => {
+    const { base, folder, files } = setup()
+    await expect(
+      files.read({ projectId: 'p1', path: toFolderVirtualPath('/outside', 'a.txt') }),
+    ).rejects.toMatchObject({ code: 'fs.invalid_path' })
+    const outside = join(base, 'outside.txt')
+    writeFileSync(outside, 'outside')
+    const resolved = await files.exists({ projectId: 'p1', paths: [outside] })
+    expect(resolved.resolved).toEqual({})
+    expect(parseFolderVirtualPath(toFolderVirtualPath(folder, 'x'))?.root).toBe(folder)
+    await expect(
+      files.read({ projectId: 'p1', path: toFolderVirtualPath(folder) }),
+    ).rejects.toMatchObject({ code: 'fs.invalid_path' })
+    await expect(files.read({ projectId: 'p1', path: folder })).rejects.toMatchObject({
+      code: 'fs.invalid_path',
+    })
+  })
+})

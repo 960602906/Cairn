@@ -15,8 +15,8 @@
  * 不依赖 Electron；对话框由入口注入（e2e 中替换为固定目录）。
  */
 import { randomUUID } from 'node:crypto'
-import { mkdirSync } from 'node:fs'
-import { basename, isAbsolute } from 'node:path'
+import { mkdirSync, realpathSync, statSync } from 'node:fs'
+import { basename, isAbsolute, relative } from 'node:path'
 import {
   DEFAULT_PROJECT_ID,
   DEFAULT_PROJECT_NAME,
@@ -43,10 +43,12 @@ export const ProjectServiceErrorCode = {
   GitUnavailable: 'project.git_unavailable',
   /** 默认项目不能移除、改名或归档。 */
   DefaultImmutable: 'project.default_immutable',
+  /** 副目录不是绝对路径、不存在、不是目录、与主目录重叠或重复挂载。 */
+  InvalidFolder: 'project.invalid_folder',
 } as const
 
 export interface ProjectServiceOptions {
-  readonly storage: Pick<Storage, 'projects' | 'sessions'>
+  readonly storage: Pick<Storage, 'projects' | 'sessions' | 'projectFolders'>
   /** 选择目录；取消时返回 undefined。 */
   readonly pickDirectory: () => Promise<string | undefined>
   /** 克隆仓库并返回目标目录；省略时 `project.clone` 报错。 */
@@ -98,12 +100,14 @@ export interface ProjectCommands {
     archived?: boolean | undefined
   }): ProjectSummary
   remove(input: { projectId: string }): Record<string, never>
+  addFolder(input: { projectId: string; path: string }): ProjectSummary
+  removeFolder(input: { projectId: string; path: string }): ProjectSummary
   /** 没有未归档项目时创建或恢复默认项目；已有可用项目时什么也不做。 */
   ensureDefault(): ProjectSummary | undefined
 }
 
 function summarize(
-  storage: Pick<Storage, 'sessions'>,
+  storage: Pick<Storage, 'sessions' | 'projectFolders'>,
   project: ProjectRecord,
   defaultProjectPath?: string,
 ): ProjectSummary {
@@ -119,6 +123,7 @@ function summarize(
     projectId: project.projectId,
     name: project.name,
     path: project.path,
+    folders: storage.projectFolders.list(project.projectId).map((folder) => folder.path),
     createdAt: project.createdAt,
     sessionCount: sessions.filter((session) => !session.archived).length,
     ...(lastUsedAt > 0 ? { lastUsedAt } : {}),
@@ -335,12 +340,55 @@ export function createProjectService(options: ProjectServiceOptions): ProjectCom
       return summarize(storage, project, options.defaultProjectPath)
     },
 
+    addFolder({ projectId, path }) {
+      listed(projectId)
+      const fail = (reason: string) =>
+        new RpcError(ProjectServiceErrorCode.InvalidFolder, { projectId, path, reason })
+      if (!isAbsolute(path)) throw fail('not_absolute')
+      let real: string
+      try {
+        const stat = statSync(path)
+        if (!stat.isDirectory()) throw fail('not_directory')
+        real = realpathSync(path)
+      } catch (error) {
+        if (error instanceof RpcError) throw error
+        throw fail('not_found')
+      }
+      const main = realpathSync(storage.projects.get(projectId)!.path)
+      const isInside = (child: string, parent: string) => {
+        const rel = relative(parent, child)
+        return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
+      }
+      if (real === main || isInside(real, main) || isInside(main, real)) {
+        throw fail('overlaps_main')
+      }
+      try {
+        storage.projectFolders.add(projectId, real)
+      } catch {
+        throw fail('duplicate')
+      }
+      return summarize(storage, storage.projects.get(projectId)!, options.defaultProjectPath)
+    },
+
+    removeFolder({ projectId, path }) {
+      listed(projectId)
+      let normalized = path
+      try {
+        normalized = realpathSync(path)
+      } catch {
+        // 目录已被移走时仍按传入路径取消挂载，不让它变成无法清理的幽灵记录。
+      }
+      storage.projectFolders.remove(projectId, normalized)
+      return summarize(storage, storage.projects.get(projectId)!, options.defaultProjectPath)
+    },
+
     remove({ projectId }) {
       const project = listed(projectId)
       if (isDefaultProject(project)) {
         throw new RpcError(ProjectServiceErrorCode.DefaultImmutable, { projectId })
       }
       storage.projects.remove(projectId)
+      storage.projectFolders.removeForProject(projectId)
       if (options.onProjectRemoved) {
         try {
           void Promise.resolve(options.onProjectRemoved(projectId)).catch((error) => {

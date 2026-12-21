@@ -32,6 +32,8 @@ import type {
 
 export interface MemoryState {
   projects: Map<string, ProjectRecord>
+  /** 键为 `${projectId}\0${path}`，值为挂载时间。 */
+  projectFolders: Map<string, number>
   sessions: Map<string, SessionRecord>
   /** 会话列表头投影（M12-07）；与 `sessions` 同生命周期。 */
   sessionListHeads: Map<string, SessionListHeadRecord>
@@ -77,6 +79,7 @@ export interface MemoryState {
 export function cloneMemoryState(state: MemoryState): MemoryState {
   return {
     projects: new Map(state.projects),
+    projectFolders: new Map(state.projectFolders),
     sessions: new Map(state.sessions),
     sessionListHeads: new Map(state.sessionListHeads),
     providers: state.providers,

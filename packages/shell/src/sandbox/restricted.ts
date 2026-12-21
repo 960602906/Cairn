@@ -358,6 +358,7 @@ async function runSandboxed(context: RunContext): Promise<SandboxRunResult> {
   let exited = false
   /** 是否把工作区降到了低完整性（只在受限令牌档位、工作区可写时）。 */
   let workspaceLowered = false
+  const loweredRoots: string[] = []
   let exitCode: number | null
   let signalListener: (() => void) | undefined
 
@@ -387,6 +388,13 @@ async function runSandboxed(context: RunContext): Promise<SandboxRunResult> {
         policy.profile === 'read-only' ? 'read' : 'modify',
       )
       await context.acl.grant(tempDir, container.sidString, 'modify')
+      for (const root of input.writableRoots ?? []) {
+        await context.acl.grant(
+          root,
+          container.sidString,
+          policy.profile === 'read-only' ? 'read' : 'modify',
+        )
+      }
       stdout = api.openInheritableFile(stdoutPath, 'write')
       stderr = api.openInheritableFile(stderrPath, 'write')
       stdin = api.openNul()
@@ -423,6 +431,10 @@ async function runSandboxed(context: RunContext): Promise<SandboxRunResult> {
         // 低完整性标签只在命令运行期间保留；结束（含失败、超时）后恢复中完整性
         await acquireLowWorkspace(context.integrity, input.cwd)
         workspaceLowered = true
+        for (const root of input.writableRoots ?? []) {
+          await acquireLowWorkspace(context.integrity, root)
+          loweredRoots.push(root)
+        }
       }
       token = api.createRestrictedToken('low')
       stdout = api.openInheritableFile(stdoutPath, 'write')
@@ -527,6 +539,9 @@ async function runSandboxed(context: RunContext): Promise<SandboxRunResult> {
     }
     if (workspaceLowered) {
       releaseLowWorkspace(context.integrity, input.cwd, context.restoreIdleMs)
+    }
+    for (const root of loweredRoots) {
+      releaseLowWorkspace(context.integrity, root, context.restoreIdleMs)
     }
     await fsp
       .rm(tempDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 })

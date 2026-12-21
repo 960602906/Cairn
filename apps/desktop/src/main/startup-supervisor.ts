@@ -181,6 +181,14 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
     // 检查点（M1-12b）：每个项目一个影子仓库，会话各用自己的引用
     resolveCheckpoints: (sessionId) => checkpointLocation(paths.checkpoints, storage, sessionId),
     resolveArtifactsDir: (sessionId) => artifacts.sessionDir(sessionId),
+    // 项目副目录：会话 worktree 只替换主目录，副目录保持原来的挂载路径
+    resolveSecondaryRoots: (sessionId) => {
+      const session = storage.sessions.get(sessionId)
+      if (!session) return []
+      return storage.projectFolders
+        .list(session.projectId)
+        .map((folder: { path: string }) => folder.path)
+    },
     // 检查点使用的 Git（M5-03）：宿主按同一个定位结果打开影子仓库
     resolveGit: () =>
       gitLocation.available

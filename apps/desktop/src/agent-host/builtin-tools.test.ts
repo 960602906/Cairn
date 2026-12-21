@@ -177,4 +177,18 @@ describe('createBuiltinTools', () => {
       reason: 'sandbox.restricted_token_unavailable',
     })
   })
+  it('accepts secondary roots for the sandbox from host init', async () => {
+    const register = createBuiltinTools({
+      binDir: '/bin',
+      selectShell: async () => shell,
+      getSecondaryRoots: () => ['/work/extra'],
+    })
+    const registry = createToolRegistry()
+    await register(registry, '/w', 'auto', {
+      policy: { profile: 'workspace-write', network: 'none' },
+      capability,
+      unavailable: 'deny',
+    })
+    expect(registry.get('run_command')).toBeDefined()
+  })
 })

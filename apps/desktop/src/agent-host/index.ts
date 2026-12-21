@@ -23,7 +23,14 @@ import { preloadPiRuntime, selectHostRuntime } from './runtime-select.js'
 const traceFile = process.env[HOST_TRACE_ENV]
 const createHostRuntime = selectHostRuntime(process.env)
 /** 与主进程入口在同一目录（`out/main`），打包的外部程序在 `out/bin`。 */
-const registerTools = createBuiltinTools({ binDir: join(import.meta.dirname, '../bin') })
+import type { FolderCheckpointLocation } from './checkpoints.js'
+
+let secondaryRoots: readonly string[] = []
+let secondaryCheckpoints: readonly FolderCheckpointLocation[] = []
+const registerTools = createBuiltinTools({
+  binDir: join(import.meta.dirname, '../bin'),
+  getSecondaryRoots: () => secondaryRoots,
+})
 /** `host.init` 带来的 Key：错误输出前按原文脱敏。 */
 const secrets: string[] = []
 /**
@@ -73,6 +80,13 @@ process.parentPort.on('message', (event) => {
     caseInsensitive: caseInsensitiveFileSystem(process.platform),
     registerTools,
     openCheckpoints: openShadowRepo,
+    setSecondaryRoots: (roots) => {
+      secondaryRoots = roots
+    },
+    getSecondaryCheckpoints: () => secondaryCheckpoints,
+    setSecondaryCheckpoints: (locations) => {
+      secondaryCheckpoints = locations
+    },
     onError: reportError,
     ...(hostLog ? { log: hostLog } : {}),
   })

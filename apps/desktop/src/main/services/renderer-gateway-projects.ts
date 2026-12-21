@@ -33,6 +33,16 @@ export function registerProjectGatewayHandlers(options: {
     return project
   })
   endpoint.handle('project.remove', (params) => projects.remove(params))
+  endpoint.handle('project.addFolder', (params) => {
+    const project = projects.addFolder(params)
+    onProjectUpdated(project)
+    return project
+  })
+  endpoint.handle('project.removeFolder', (params) => {
+    const project = projects.removeFolder(params)
+    onProjectUpdated(project)
+    return project
+  })
   endpoint.handle('project.configStatus', (params) => trust.configStatus(params))
   endpoint.handle('project.gitLog', (params) => requireGitLog().log(params))
   endpoint.handle('project.gitWorkingStatus', (params) => requireGitLog().workingStatus(params))

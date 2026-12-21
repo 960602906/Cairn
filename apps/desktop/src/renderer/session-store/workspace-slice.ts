@@ -42,6 +42,8 @@ export type WorkspaceActionKeys =
   | 'openProject'
   | 'updateProject'
   | 'removeProject'
+  | 'addProjectFolder'
+  | 'removeProjectFolder'
   | 'refreshActivity'
   | 'refreshCommands'
   | 'loadCommandOutput'
@@ -323,6 +325,24 @@ export function createWorkspaceSlice({ api, set, get, run }: SliceContext): {
       const project = await run(() => api.request('project.update', { projectId, ...patch }))
       if (!project) return undefined
       projectsEpoch += 1
+      set((state) => ({
+        projects: state.projects.map((item) => (item.projectId === projectId ? project : item)),
+      }))
+      return project
+    },
+
+    async addProjectFolder(projectId, path) {
+      const project = await run(() => api.request('project.addFolder', { projectId, path }))
+      if (!project) return undefined
+      set((state) => ({
+        projects: state.projects.map((item) => (item.projectId === projectId ? project : item)),
+      }))
+      return project
+    },
+
+    async removeProjectFolder(projectId, path) {
+      const project = await run(() => api.request('project.removeFolder', { projectId, path }))
+      if (!project) return undefined
       set((state) => ({
         projects: state.projects.map((item) => (item.projectId === projectId ? project : item)),
       }))

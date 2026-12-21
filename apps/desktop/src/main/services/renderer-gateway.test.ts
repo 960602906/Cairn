@@ -355,6 +355,8 @@ function setup(
     clone: vi.fn(async () => ({ project: PROJECT })),
     update: vi.fn(() => PROJECT),
     remove: vi.fn(() => ({})),
+    addFolder: vi.fn(() => PROJECT),
+    removeFolder: vi.fn(() => PROJECT),
     ensureDefault: vi.fn(() => undefined),
   }
   settings = {
@@ -2151,6 +2153,12 @@ describe('createRendererGateway: commands and lifecycle', () => {
       client.request('project.update', { projectId: 'p1', readAgentsMd: false }),
     ).resolves.toEqual(PROJECT)
     await expect(client.request('project.remove', { projectId: 'p1' })).resolves.toEqual({})
+    await expect(
+      client.request('project.addFolder', { projectId: 'p1', path: '/extra' }),
+    ).resolves.toEqual(PROJECT)
+    await expect(
+      client.request('project.removeFolder', { projectId: 'p1', path: '/extra' }),
+    ).resolves.toEqual(PROJECT)
     expect(projects.open).toHaveBeenCalledOnce()
     expect(projects.gitInfo).toHaveBeenCalledOnce()
     expect(projects.gitCheckout).toHaveBeenCalledWith({ path: '/work', branch: 'dev' })
@@ -2159,6 +2167,8 @@ describe('createRendererGateway: commands and lifecycle', () => {
     expect(projects.gitPush).toHaveBeenCalledWith({ path: '/work' })
     expect(projects.update).toHaveBeenCalledOnce()
     expect(projects.remove).toHaveBeenCalledOnce()
+    expect(projects.addFolder).toHaveBeenCalledWith({ projectId: 'p1', path: '/extra' })
+    expect(projects.removeFolder).toHaveBeenCalledWith({ projectId: 'p1', path: '/extra' })
   })
 
   it('pushes projects.changed after project.update', async () => {

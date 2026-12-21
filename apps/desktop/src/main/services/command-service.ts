@@ -243,6 +243,9 @@ export function createCommandService(options: CommandServiceOptions) {
       }
       const done = (options.execute ?? runCommand)(shell, input.command, {
         cwd: input.cwd,
+        writableRoots: options.storage.projectFolders
+          .list(session.projectId)
+          .map((folder) => folder.path),
         signal: abort.signal,
         timeoutMs: (input.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS) * 1_000,
         collectOutput: false,

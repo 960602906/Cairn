@@ -1,7 +1,11 @@
 /**
  * 权限引擎（M1-10a）：判定顺序的每一步、规则匹配、预设与审批生成的规则。
  */
-import { PermissionRule as PermissionRuleSchema, type PermissionRule } from '@cairn/protocol'
+import {
+  PermissionRule as PermissionRuleSchema,
+  toFolderVirtualPath,
+  type PermissionRule,
+} from '@cairn/protocol'
 import { describe, expect, it } from 'vitest'
 import {
   applyPreset,
@@ -449,5 +453,16 @@ describe('approvalRule', () => {
       approvalRule({ id: 'a4', scope: 'session', definition: tools.write, targets: { paths: [] } })
         .match,
     ).toEqual({ tool: 'write_file' })
+  })
+  it('matches permission rules against secondary folder virtual and absolute paths', () => {
+    const virtual = toFolderVirtualPath('/work/extra', 'src/a.ts')
+    const denyAbsolute = rule('deny', { path: ['/work/extra/**'] })
+    expect(decidePermission(req(tools.write, { paths: [virtual] }), [denyAbsolute]).decision).toBe(
+      'deny',
+    )
+    const denyVirtual = rule('deny', { path: ['@folder/**'] })
+    expect(decidePermission(req(tools.write, { paths: [virtual] }), [denyVirtual]).decision).toBe(
+      'deny',
+    )
   })
 })

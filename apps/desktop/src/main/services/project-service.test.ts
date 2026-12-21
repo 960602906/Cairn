@@ -75,6 +75,7 @@ describe('project service', () => {
         projectId: 'p1',
         name: 'demo',
         path: ABS,
+        folders: [],
         createdAt: 1,
         sessionCount: 0,
         readAgentsMd: true,

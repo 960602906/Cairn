@@ -36,6 +36,8 @@ import { READ_FILE_MAX_OUTPUT_CHARS } from './read-file.js'
 
 export interface RunCommandInput {
   readonly command: string
+  /** 工作目录：相对路径相对会话工作区，副目录用绝对路径；省略时是工作区根。 */
+  readonly cwd?: string
   /** 超时（秒），默认 120。 */
   readonly timeoutSeconds?: number
 }
@@ -78,6 +80,8 @@ export interface RunCommandToolOptions {
    * 宿主据此把沙箱标记为不可用，后续命令按设置失败关闭或经审批在沙箱外运行。
    */
   readonly onSandboxStartFailure?: () => void
+  /** 沙箱可写目录的来源（项目副目录）；每次执行时读取。 */
+  readonly writableRoots?: () => readonly string[]
 }
 
 export const RUN_COMMAND_MAX_OUTPUT_CHARS = READ_FILE_MAX_OUTPUT_CHARS
@@ -321,6 +325,11 @@ export function createRunCommandTool(
           pattern: '\\S',
           description: `The command to run (${shellName} syntax). May span multiple lines.`,
         },
+        cwd: {
+          type: 'string',
+          description:
+            'Working directory, relative to the session workspace or an absolute path to a mounted project folder. Default: workspace root.',
+        },
         timeoutSeconds: {
           type: 'integer',
           minimum: 1,
@@ -341,7 +350,7 @@ export function createRunCommandTool(
     },
 
     async execute(input, ctx) {
-      const root = await resolveOrThrow(ctx, '.')
+      const root = await resolveOrThrow(ctx, input.cwd ?? '.')
       const timeoutSeconds = input.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS
       const stdout = new HeadTailBuffer(budget)
       const stderr = new HeadTailBuffer(budget)
@@ -366,6 +375,7 @@ export function createRunCommandTool(
         ...(options.extraEnv ? { extraEnv: options.extraEnv } : {}),
         ...(options.tempDir ? { tempDir: options.tempDir } : {}),
         ...(sandbox ? { sandbox } : {}),
+        ...(options.writableRoots ? { writableRoots: options.writableRoots() } : {}),
       }
       let result: RunCommandResult
       try {

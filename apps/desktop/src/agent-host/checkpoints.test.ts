@@ -153,4 +153,59 @@ describe('createHostCheckpoints', () => {
       extraExcludes: ['.cairn/'],
     })
   })
+  it('checkpoints secondary folders and skips folders that cannot be opened', async () => {
+    const main = repo('cp0')
+    const folder = {
+      repo: {
+        head: () => 'fcp0',
+        checkpoint: vi.fn(async () => ({
+          commit: 'fcp1',
+          created: true,
+          skippedLarge: [],
+          nestedRepos: ['nested'],
+          warnings: 'warn',
+        })),
+      },
+    }
+    const onError = vi.fn()
+    const open = vi.fn<OpenShadowRepo>(async (options) => {
+      if (options.gitDir === location.gitDir) return main.repo
+      if (options.gitDir === '/data/bad.git') throw new Error('EACCES')
+      if (options.gitDir === '/data/gone.git') {
+        throw new CheckpointError(CheckpointErrorCode.GitUnavailable, 'git unavailable')
+      }
+      if (options.gitDir === '/data/plain.git') {
+        return {
+          head: () => 'p0',
+          checkpoint: vi.fn(
+            async () =>
+              ({
+                commit: 'p1',
+                created: true,
+                skippedLarge: [],
+                warnings: '',
+              }) as never,
+          ),
+        }
+      }
+      return folder.repo
+    })
+    const checkpoints = createHostCheckpoints({
+      ...location,
+      open,
+      onError,
+      secondaryCheckpoints: () => [
+        { path: '/extra', gitDir: '/data/extra.git', ref: location.ref },
+        { path: '/bad', gitDir: '/data/bad.git', ref: location.ref },
+        { path: '/gone', gitDir: '/data/gone.git', ref: location.ref },
+        { path: '/plain', gitDir: '/data/plain.git', ref: location.ref },
+      ],
+    })
+    await expect(checkpoints.create('turn_start')).resolves.toMatchObject({
+      roots: { '/extra': 'fcp1', '/plain': 'p1' },
+      nestedRepos: ['/extra: nested'],
+      warnings: '/extra: warn',
+    })
+    expect(onError).toHaveBeenCalled()
+  })
 })

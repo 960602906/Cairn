@@ -42,5 +42,7 @@ export type CheckpointFileChange = z.infer<typeof CheckpointFileChange>
 export const CheckpointRestorePlan = z.object({
   before: CheckpointId,
   files: z.array(CheckpointFileChange),
+  /** 副目录恢复前的检查点提交，键为副目录绝对路径（主目录为 `before`）。 */
+  roots: z.record(z.string(), z.string()).optional(),
 })
 export type CheckpointRestorePlan = z.infer<typeof CheckpointRestorePlan>
