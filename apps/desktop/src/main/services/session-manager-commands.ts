@@ -268,12 +268,29 @@ export function createSessionCommands(ctx: SessionCommandsContext): SessionManag
           archived: session.archived,
         })),
       )
+      const titleById = new Map(records.map((r) => [r.sessionId, r.title]))
       const sessions = records.map((s) => {
         const head = heads.get(s.sessionId)!
         const status =
           waiting.has(s.sessionId) || (slots.has(s.sessionId) && !slots.get(s.sessionId)?.handle)
             ? ('running' as const)
             : sessionHeadStatus(head)
+        const parentTitle =
+          s.forkedFromSessionId === undefined
+            ? undefined
+            : (titleById.get(s.forkedFromSessionId) ??
+              storage.sessions.get(s.forkedFromSessionId)?.title)
+        const forkedFrom =
+          s.forkedFromSeq === undefined
+            ? undefined
+            : {
+                ...(s.forkedFromSessionId === undefined
+                  ? {}
+                  : { sessionId: s.forkedFromSessionId }),
+                ...(parentTitle === undefined ? {} : { title: parentTitle }),
+                seq: s.forkedFromSeq,
+                ...(s.forkedFromTurnId === undefined ? {} : { turnId: s.forkedFromTurnId }),
+              }
         return {
           sessionId: s.sessionId,
           title: s.title,
@@ -287,6 +304,7 @@ export function createSessionCommands(ctx: SessionCommandsContext): SessionManag
           ...(s.autoHandleInbox ? { autoHandleInbox: true } : {}),
           ...(head.team ? { team: head.team } : {}),
           ...(s.workspacePath !== s.projectPath ? { worktree: true } : {}),
+          ...(forkedFrom ? { forkedFrom } : {}),
         }
       })
       return { sessions }

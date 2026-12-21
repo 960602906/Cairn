@@ -27,6 +27,11 @@ const validPayloads: { [K in EventType]: EventPayload<K> } = {
     workspacePath: 'C:\\code\\demo',
     title: '新会话',
   },
+  'session.forked': {
+    sourceSessionId: 's-parent',
+    upToSeq: 4,
+    worktree: true,
+  },
   'session.renamed': { title: '重命名' },
   'session.model.changed': { model },
   'session.team.changed': {

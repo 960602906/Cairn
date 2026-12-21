@@ -1,0 +1,252 @@
+import { describe, expect, it, vi } from 'vitest'
+import { createSessionView, reduceSessionEvents } from '@cairn/core'
+import { EVENT_SCHEMA_VERSION, EventTypes, type PersistedEvent } from '@cairn/protocol'
+import { createMemoryStorage, openSqliteStorage } from '@cairn/storage'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createSessionForkService } from './session-fork-service.js'
+
+function ev(
+  sessionId: string,
+  seq: number,
+  ts: number,
+  type: PersistedEvent['type'],
+  payload: unknown,
+  turnId?: string,
+): PersistedEvent {
+  return {
+    v: EVENT_SCHEMA_VERSION,
+    sessionId,
+    runId: 'run-1',
+    ts,
+    seq,
+    type,
+    payload,
+    ...(turnId ? { turnId } : {}),
+  } as PersistedEvent
+}
+
+describe('session-fork-service (M15-05)', () => {
+  it('atomically forks event prefix, strips transient events, copies session memories, and survives parent deletion', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cairn-fork-test-'))
+    const storage = openSqliteStorage({ file: join(dir, 'cairn.db'), now: () => 5_000 })
+    try {
+      storage.projects.create({ projectId: 'p1', name: 'Repo', path: '/repo' })
+      storage.sessions.create({
+        sessionId: 's-parent',
+        projectId: 'p1',
+        workspacePath: '/repo',
+        title: 'Original',
+        model: { providerId: 'openai', modelId: 'gpt-4o' },
+      })
+
+      storage.events.append([
+        ev('s-parent', 1, 1000, EventTypes.SESSION_CREATED, {
+          projectId: 'p1',
+          projectPath: '/repo',
+          workspacePath: '/repo',
+          title: 'Original',
+        }),
+        ev(
+          's-parent',
+          2,
+          1100,
+          EventTypes.MESSAGE_USER,
+          {
+            messageId: 'm0',
+            content: [{ type: 'text', text: 'turn 1' }],
+          },
+          't1',
+        ),
+        ev(
+          's-parent',
+          3,
+          1200,
+          EventTypes.CHECKPOINT_CREATED,
+          {
+            checkpointId: 'abc1234',
+            reason: 'turn_start',
+          },
+          't1',
+        ),
+        ev(
+          's-parent',
+          4,
+          1300,
+          EventTypes.RUN_STATE_CHANGED,
+          {
+            from: 'idle',
+            to: 'thinking',
+          },
+          't1',
+        ),
+        ev(
+          's-parent',
+          5,
+          1400,
+          EventTypes.APPROVAL_REQUESTED,
+          {
+            approvalId: 'a1',
+            toolCallId: 'tc1',
+            matchedRuleIds: [],
+            reasonCode: 'permission.default_ask',
+          },
+          't1',
+        ),
+        ev(
+          's-parent',
+          6,
+          1500,
+          EventTypes.MESSAGE_ASSISTANT_COMPLETED,
+          {
+            messageId: 'm1',
+            content: [{ type: 'text', text: 'done 1' }],
+            model: { providerId: 'openai', modelId: 'gpt-4o' },
+          },
+          't1',
+        ),
+        ev(
+          's-parent',
+          7,
+          2000,
+          EventTypes.MESSAGE_USER,
+          {
+            messageId: 'm2',
+            content: [{ type: 'text', text: 'turn 2 (after fork)' }],
+          },
+          't2',
+        ),
+      ])
+
+      // Session memory created before fork (at now()=5000? Let's set cutoffTs check via memory createdAt)
+      storage.memories.create({
+        memoryId: 'mem-1',
+        scope: 'session',
+        sessionId: 's-parent',
+        content: 'remember style',
+        source: 'user',
+        importance: 0.8,
+      })
+      storage.memories.pin('mem-1', true)
+
+      let idSeq = 0
+      const createIsolatedWorkspace = vi.fn(async () => ({ workspacePath: '/worktrees/fork-1' }))
+      const service = createSessionForkService({
+        storage,
+        createIsolatedWorkspace,
+        newId: () => `gen-${++idSeq}`,
+        now: () => 6_000,
+      })
+
+      const forked = await service.fork({
+        sessionId: 's-parent',
+        upToSeq: 6,
+        createWorktree: true,
+      })
+
+      expect(forked).toEqual({
+        sessionId: 'gen-1',
+        title: 'Original (Fork)',
+        worktree: true,
+        forkedFrom: {
+          sessionId: 's-parent',
+          title: 'Original',
+          seq: 6,
+          turnId: 't1',
+        },
+      })
+      expect(createIsolatedWorkspace).toHaveBeenCalledWith({
+        sessionId: 'gen-1',
+        projectId: 'p1',
+        projectPath: '/repo',
+        baseCommit: 'abc1234',
+      })
+
+      // Verify events: turn 2 excluded, transient RUN_STATE_CHANGED & APPROVAL_REQUESTED stripped, session.forked appended
+      const childEvents = storage.events.readAfter('gen-1', 0)
+      expect(childEvents.map((e) => e.type)).toEqual([
+        EventTypes.SESSION_CREATED,
+        EventTypes.MESSAGE_USER,
+        EventTypes.CHECKPOINT_CREATED,
+        EventTypes.MESSAGE_ASSISTANT_COMPLETED,
+        EventTypes.SESSION_FORKED,
+      ])
+      expect(childEvents.every((e) => e.sessionId === 'gen-1')).toBe(true)
+      // Replays cleanly with zero errors
+      const view = reduceSessionEvents(createSessionView('gen-1'), childEvents)
+      expect(view.sessionId).toBe('gen-1')
+      expect(view.lastSeq).toBe(childEvents.length)
+
+      // Delete parent session -> SQLite ON DELETE SET NULL keeps child independent
+      storage.sessions.remove('s-parent')
+      const childAfterParentDelete = storage.sessions.get('gen-1')
+      expect(childAfterParentDelete).toBeDefined()
+      expect(childAfterParentDelete?.forkedFromSessionId).toBeUndefined()
+      expect(childAfterParentDelete?.forkedFromSeq).toBe(6)
+    } finally {
+      storage.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('copies eligible session memories, handles conversation-only fork, and validates error cases', async () => {
+    let tick = 100
+    const storage = createMemoryStorage({ now: () => ++tick })
+    storage.projects.create({ projectId: 'p1', name: 'Repo', path: '/repo' })
+    storage.sessions.create({
+      sessionId: 's1',
+      projectId: 'p1',
+      workspacePath: '/repo',
+      title: 'Main',
+    })
+    storage.memories.create({
+      memoryId: 'm-early',
+      scope: 'session',
+      sessionId: 's1',
+      content: 'early note',
+      source: 'user',
+    })
+    storage.memories.pin('m-early', true)
+    storage.events.append([
+      ev('s1', 1, 500, EventTypes.SESSION_CREATED, {
+        projectId: 'p1',
+        projectPath: '/repo',
+        workspacePath: '/repo',
+        title: 'Main',
+      }),
+    ])
+
+    const service = createSessionForkService({ storage, now: () => 900 })
+    const res = await service.fork({
+      sessionId: 's1',
+      upToSeq: 1,
+      createWorktree: false,
+      title: 'Plan B',
+    })
+    expect(res.worktree).toBe(false)
+    expect(res.title).toBe('Plan B')
+
+    const childMemories = storage.memories
+      .list({ sessionId: res.sessionId })
+      .filter((m) => m.scope === 'session')
+    expect(childMemories).toHaveLength(1)
+    expect(childMemories[0]?.content).toBe('early note')
+    expect(childMemories[0]?.memoryId).not.toBe('m-early')
+
+    // Removing parent in memory storage clears forkedFromSessionId
+    storage.sessions.remove('s1')
+    expect(storage.sessions.get(res.sessionId)?.forkedFromSessionId).toBeUndefined()
+
+    // Error paths
+    await expect(service.fork({ sessionId: 'missing', upToSeq: 1 })).rejects.toThrow(
+      /session\.not_found/,
+    )
+    await expect(
+      service.fork({ sessionId: res.sessionId, upToSeq: 1, createWorktree: true }),
+    ).rejects.toThrow(/workspace\.failed/)
+    await expect(service.fork({ sessionId: res.sessionId, upToSeq: 0 })).rejects.toThrow(
+      /rpc\.invalid_params/,
+    )
+  })
+})

@@ -2682,11 +2682,20 @@ describe('createRendererGateway: commands and lifecycle', () => {
       ask: vi.fn(async () => ({ status: 'ok' as const, answer: '42' })),
       cancel: vi.fn(),
     }
+    const sessionFork = {
+      fork: vi.fn(async () => ({
+        sessionId: 's-forked',
+        title: 'Forked',
+        worktree: false,
+        forkedFrom: { sessionId: 's1', seq: 1 },
+      })),
+    }
     registerSessionCommandHandlers(
       endpoint as never,
       commands as never,
       promptSuggestions as never,
       sideQuestions,
+      sessionFork,
     )
     for (const [name, fn] of handlers) {
       await fn({ sessionId: 's1', requestId: 'sq-2', question: 'Hi', turnId: 't1' })

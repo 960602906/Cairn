@@ -113,6 +113,9 @@ describe('WorktreeLifecycleBanner (M15-04)', () => {
       sessionId: 's1',
       projectId: 'p1',
       stage: 'ready',
+      output: '',
+      error: '',
+      sha256: HASH,
       updatedAt: 325,
     })
     fireEvent.click(screen.getByRole('button', { name: '重试' }))

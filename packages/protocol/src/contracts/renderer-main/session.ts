@@ -36,6 +36,15 @@ export const SessionStatus = z.enum([
 ])
 export type SessionStatus = z.infer<typeof SessionStatus>
 
+/** 会话派生血缘（M15-05）：父会话删除后 `sessionId` 为空，仅保留序号与回退展示。 */
+export const SessionForkLineage = z.object({
+  sessionId: Id.optional(),
+  title: z.string().optional(),
+  seq: z.number().int().nonnegative(),
+  turnId: z.string().optional(),
+})
+export type SessionForkLineage = z.infer<typeof SessionForkLineage>
+
 export const SessionSummary = z.object({
   sessionId: Id,
   title: z.string(),
@@ -55,6 +64,8 @@ export const SessionSummary = z.object({
   worktree: z.boolean().optional(),
   /** 空闲时自动处理跨会话请求（ADR-0067）；省略表示关闭。 */
   autoHandleInbox: z.boolean().optional(),
+  /** 会话分支血缘（M15-05）；省略表示非派生会话。 */
+  forkedFrom: SessionForkLineage.optional(),
 })
 export type SessionSummary = z.infer<typeof SessionSummary>
 
@@ -286,6 +297,21 @@ export const sessionMiscRequests = {
 }
 
 export const sessionLifecycleRequests = {
+  /** 从任意历史序号分叉创建新会话（M15-05），可选在独立 Worktree 中基于检查点派生。 */
+  'session.fork': {
+    params: z.object({
+      sessionId: Id,
+      upToSeq: z.number().int().positive(),
+      createWorktree: z.boolean().optional(),
+      title: z.string().max(SESSION_TITLE_MAX_LENGTH).optional(),
+    }),
+    result: z.object({
+      sessionId: Id,
+      title: z.string(),
+      worktree: z.boolean(),
+      forkedFrom: SessionForkLineage,
+    }),
+  },
   /**
    * 把定时任务生成的只读会话转为普通会话（ADR-0053）：之后可以继续追问与切换模型。
    * 会话正在运行或不属于 `scheduled` 时报错。

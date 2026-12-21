@@ -209,6 +209,7 @@ export function createSessionWorktreeWiring(options: {
       readonly sessionId: string
       readonly projectId: string
       readonly projectPath: string
+      readonly baseCommit?: string | undefined
     }) => {
       try {
         const created = await createSessionIsolatedWorkspace({ ...options, workspaces, ...input })
@@ -237,22 +238,27 @@ export async function createSessionIsolatedWorkspace(options: {
   readonly sessionId: string
   readonly projectId: string
   readonly projectPath: string
+  readonly baseCommit?: string | undefined
 }): Promise<{ readonly workspacePath: string }> {
   const gitDir = join(options.checkpointsRoot, `${options.projectId}.git`)
-  const repo = await openShadowRepo({
-    gitDir,
-    workTree: options.projectPath,
-    ref: `refs/cairn/sessions/${options.sessionId}`,
-    ...(options.gitOptions?.gitBinary === undefined
-      ? {}
-      : { binary: options.gitOptions.gitBinary }),
-    ...(options.gitOptions?.gitEnv === undefined ? {} : { env: options.gitOptions.gitEnv }),
-  })
-  const checkpoint = await repo.checkpoint('session worktree')
+  let baseCommit = options.baseCommit
+  if (!baseCommit) {
+    const repo = await openShadowRepo({
+      gitDir,
+      workTree: options.projectPath,
+      ref: `refs/cairn/sessions/${options.sessionId}`,
+      ...(options.gitOptions?.gitBinary === undefined
+        ? {}
+        : { binary: options.gitOptions.gitBinary }),
+      ...(options.gitOptions?.gitEnv === undefined ? {} : { env: options.gitOptions.gitEnv }),
+    })
+    const checkpoint = await repo.checkpoint('session worktree')
+    baseCommit = checkpoint.commit
+  }
   const workspace = await options.workspaces.createIsolated({
     projectPath: options.projectPath,
     gitDir,
-    baseCommit: checkpoint.commit,
+    baseCommit,
     sessionId: options.sessionId,
     runId: options.sessionId,
   })

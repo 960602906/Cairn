@@ -4,13 +4,15 @@
  * 只包含类型；由 `SessionManager` 实现，网关负责展开引用后转发。
  */
 import type { z } from 'zod'
-import type {
-  MainForRenderer,
-  RendererForMain,
-  ResolvedMention,
-  RpcEndpoint,
+import {
+  RpcError,
+  type MainForRenderer,
+  type RendererForMain,
+  type ResolvedMention,
+  type RpcEndpoint,
 } from '@cairn/protocol'
 import type { PromptSuggestionService } from './prompt-suggestion-service.js'
+import type { SessionForkService } from './session-fork-service.js'
 import type { SideQuestionService } from './side-question-service.js'
 
 export type Requests = (typeof MainForRenderer)['requests']
@@ -79,7 +81,12 @@ export function registerSessionCommandHandlers(
   commands: SessionCommands,
   promptSuggestions?: Pick<PromptSuggestionService, 'suggest' | 'cancel'> | undefined,
   sideQuestions?: Pick<SideQuestionService, 'ask' | 'cancel'> | undefined,
+  sessionFork?: Pick<SessionForkService, 'fork'> | undefined,
 ): void {
+  endpoint.handle('session.fork', (params) => {
+    if (!sessionFork) throw new RpcError('session.fork_unavailable')
+    return sessionFork.fork(params)
+  })
   endpoint.handle('session.regenerate', (params) => commands.regenerate(params))
   endpoint.handle('session.deleteTurn', (params) => commands.deleteTurn(params))
   endpoint.handle('plan.approve', (params) => commands.approvePlan(params))

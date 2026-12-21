@@ -83,6 +83,7 @@ describe('openSqliteStorage', () => {
         '0046_project-folders',
         '0047_project-hook-trust',
         '0048_project-worktree-script-trust',
+        '0049_session-fork-lineage',
       ],
     })
     storage.close()
@@ -401,6 +402,7 @@ describe('openSqliteStorage', () => {
       '0046_project-folders',
       '0047_project-hook-trust',
       '0048_project-worktree-script-trust',
+      '0049_session-fork-lineage',
     ])
     expect(storage.projects.get('p1')?.enableProjectSkills).toBe(true)
     expect(storage.projects.get('p1')?.trustState).toBe('unknown')

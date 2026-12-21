@@ -10,6 +10,7 @@
 export const EventTypes = {
   // 会话
   SESSION_CREATED: 'session.created',
+  SESSION_FORKED: 'session.forked',
   SESSION_RENAMED: 'session.renamed',
   SESSION_MODEL_CHANGED: 'session.model.changed',
   SESSION_TEAM_CHANGED: 'session.team.changed',

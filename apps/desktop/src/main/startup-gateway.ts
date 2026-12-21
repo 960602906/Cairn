@@ -17,6 +17,7 @@ import { createShellInfo } from './services/shell-info.js'
 import { createSlashCommandService } from './services/slash-command-service.js'
 import { createWorkspaceTrustService } from './services/workspace-trust-service.js'
 import { createWorktreeLifecycleService } from './services/worktree-lifecycle-service.js'
+import { createSessionForkService } from './services/session-fork-service.js'
 import { applyWindowChrome, nativeThemeSource } from './window-chrome-main.js'
 
 export interface StartupGatewayDeps {
@@ -80,6 +81,12 @@ export function createStartupGateway(deps: StartupGatewayDeps) {
     onError: reportError,
   })
   worktreeWiring?.setLifecycle?.(worktreeLifecycle)
+  const sessionFork = createSessionForkService({
+    storage,
+    ...(worktreeWiring?.createIsolatedWorkspace
+      ? { createIsolatedWorkspace: worktreeWiring.createIsolatedWorkspace }
+      : {}),
+  })
 
   const githubService = createGithubService({ storage, settings, credentials })
   // 输入框提示建议：由界面在轮次结束后按需请求；网关关闭时停止。
@@ -105,6 +112,7 @@ export function createStartupGateway(deps: StartupGatewayDeps) {
     events,
     ensureSessionWorkspace: worktreeWiring?.ensureSessionWorkspace,
     worktreeLifecycle,
+    sessionFork,
     promptSuggestions,
     sideQuestions,
     viewSnapshots: storage.sessionViewSnapshots,

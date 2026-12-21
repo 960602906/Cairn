@@ -7,6 +7,9 @@
 
 ### Added
 
+- 会话分支（Session Fork，M15-05）：新增迁移 `0049`（`sessions.forked_from_session_id` 外键 `ON DELETE SET NULL`、`forked_from_seq`、`forked_from_turn_id`）、`session.fork` IPC 与原子分叉服务 `session-fork-service.ts`，支持按任意历史序号截取并净化事件前缀、复制该分叉点之前的 `scope: 'session'` 记忆快照、可选基于最近检查点提交派生独立 Worktree，写入 `session.forked` 审计事件，并在渲染层提供 `ForkSessionDialog` 与可跳转父会话的 `ForkLineageBadge` 血缘标识。
+  Session Fork (M15-05): added migration `0049` (`sessions.forked_from_session_id` with `ON DELETE SET NULL`, `forked_from_seq`, `forked_from_turn_id`), `session.fork` IPC, and atomic `session-fork-service.ts` to slice and sanitize event prefixes, clone session-scoped memories up to the fork point, optionally check out an isolated Worktree from the nearest checkpoint commit, emit `session.forked`, and render `ForkSessionDialog` and `ForkLineageBadge` in the UI.
+
 - Worktree 生命周期初始化与清理脚本（M15-04）：支持项目级 `<workspace>/.cairn/worktree.json` 配置 `copyFiles`、`setupCommand`、`teardownCommand` 与 `timeoutMs`，通过迁移 `0048` 实施逐文件 SHA-256 哈希信任、安全模式与未信任 fail-closed 拦截，严格校验相对路径/禁止符号链接逃逸与文件体积上限（20 文件 / 单文件 5 MB / 总计 20 MB），并在独立 Worktree 会话顶部展示实时进度、折叠日志与信任/重试操作条。
   Worktree lifecycle setup and teardown scripts (M15-04): added project `<workspace>/.cairn/worktree.json` support for `copyFiles`, `setupCommand`, `teardownCommand`, and `timeoutMs` with per-file SHA-256 hash trust (migration `0048`), safe-mode and fail-closed untrusted gating, strict path/symlink/size guards (20 files / 5 MB per file / 20 MB total), best-effort teardown before cleanup, and a live progress/review banner in Worktree sessions.
 

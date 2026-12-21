@@ -131,6 +131,14 @@ const payloadSchemas = {
     /** 会话使用的模型（M1-04a）。 */
     model: ModelRef.optional(),
   }),
+  /** 会话由另一会话的指定历史序号分叉创建（M15-05）。 */
+  'session.forked': z.object({
+    sourceSessionId: Id,
+    upToSeq: z.number().int().nonnegative(),
+    turnId: z.string().optional(),
+    worktree: z.boolean(),
+    baseCommit: z.string().optional(),
+  }),
   /**
    * 重命名会话。`source` 为 `auto` 时是自动标题（M3-01）；省略或 `user` 表示用户改过，
    * 之后不再自动改标题。

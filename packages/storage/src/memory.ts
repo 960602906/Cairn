@@ -300,6 +300,9 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
           trialDraftHash,
           trialTeamId,
           trialTeamDraftHash,
+          forkedFromSessionId,
+          forkedFromSeq,
+          forkedFromTurnId,
           ...rest
         } = input
         const record: SessionRecord = {
@@ -308,6 +311,9 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
           kind: kind ?? 'normal',
           ...(trialAgentId === undefined ? {} : { trialAgentId }),
           ...(trialDraftHash === undefined ? {} : { trialDraftHash }),
+          ...(forkedFromSessionId === undefined ? {} : { forkedFromSessionId }),
+          ...(forkedFromSeq === undefined ? {} : { forkedFromSeq }),
+          ...(forkedFromTurnId === undefined ? {} : { forkedFromTurnId }),
           ...(trialTeamId === undefined ? {} : { trialTeamId }),
           ...(trialTeamDraftHash === undefined ? {} : { trialTeamDraftHash }),
           projectPath: project.path,
@@ -378,6 +384,12 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
           throw new StorageError(StorageErrorCode.NotFound, { sessionId })
         }
         s.sessions.delete(sessionId)
+        for (const [childId, child] of s.sessions) {
+          if (child.forkedFromSessionId === sessionId) {
+            const { forkedFromSessionId: _cleared, ...restChild } = child
+            s.sessions.set(childId, restChild)
+          }
+        }
         s.sessionListHeads.delete(sessionId)
         s.events.delete(sessionId)
         for (const [changeId, change] of s.changes) {

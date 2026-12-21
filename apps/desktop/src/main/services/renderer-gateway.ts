@@ -62,6 +62,7 @@ import { registerSlashCommandHandlers } from './renderer-gateway-slash-commands.
 import type { SlashCommandService } from './slash-command-service.js'
 import type { PromptSuggestionService } from './prompt-suggestion-service.js'
 import type { SideQuestionService } from './side-question-service.js'
+import type { SessionForkService } from './session-fork-service.js'
 import type { WorkspaceTrustCommands } from './workspace-trust-service.js'
 import type { HookService } from './hook-service.js'
 import { registerProjectGatewayHandlers } from './renderer-gateway-projects.js'
@@ -226,6 +227,8 @@ export interface RendererGatewayOptions {
     Pick<PromptSuggestionService, 'suggest' | 'cancel' | 'stop'> | undefined
   /** 无污染旁路提问（M15-01 `/btw`）；省略时返回 no_model。 */
   readonly sideQuestions?: Pick<SideQuestionService, 'ask' | 'cancel' | 'stop'> | undefined
+  /** 会话分支服务（M15-05）。 */
+  readonly sessionFork?: Pick<SessionForkService, 'fork'> | undefined
   /** 增量事件的推送间隔，默认 33 ms（约 30 次/秒）。 */
   readonly frameMs?: number
   readonly onProtocolError?: (error: RpcError, message: unknown) => void
@@ -483,7 +486,13 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
             )),
           }),
       )
-      registerSessionCommandHandlers(endpoint, commands, promptSuggestions, sideQuestions)
+      registerSessionCommandHandlers(
+        endpoint,
+        commands,
+        promptSuggestions,
+        sideQuestions,
+        options.sessionFork,
+      )
       registerMessageHandlers(endpoint, messages, commands)
       endpoint.handle('settings.get', () => settings.get())
       endpoint.handle('settings.update', (patch) => settings.update(patch))

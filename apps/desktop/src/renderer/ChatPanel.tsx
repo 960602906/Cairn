@@ -35,6 +35,7 @@ import { GoalBar } from './GoalBar.js'
 import { PlanActions, TaskProgress } from './PlanCard.js'
 import { ProjectTrustBanner } from './ProjectTrustBanner.js'
 import { WorktreeLifecycleBanner } from './WorktreeLifecycleBanner.js'
+import { ForkLineageBadge } from './ForkSessionDialog.js'
 import { HookTrustBanner } from './HookTrustBanner.js'
 import { projectNameForPath } from './project-name.js'
 import { SessionSidePanel } from './SessionSidePanel.js'
@@ -85,6 +86,7 @@ export function ChatPanel({
     s.activeSessionId === undefined ? undefined : s.views[s.activeSessionId],
   )
   const summary = useSessionStore((s) => s.sessions.find((x) => x.sessionId === s.activeSessionId))
+  const selectSession = useSessionStore((s) => s.selectSession)
   const projects = useSessionStore((s) => s.projects)
   const awaiting = useSessionStore(
     (s) => s.activeSessionId !== undefined && s.awaitingTurn[s.activeSessionId] === true,
@@ -288,6 +290,12 @@ export function ChatPanel({
         >
           {title === '' ? t('title.untitled') : title}
         </h2>
+        {summary?.forkedFrom && (
+          <ForkLineageBadge
+            forkedFrom={summary.forkedFrom}
+            onSelectParent={(parentId) => void selectSession(parentId)}
+          />
+        )}
         {view?.agentsMd && (
           <span
             title={t('chat.agentsMd.loaded', { lines: view.agentsMd.lines })}
