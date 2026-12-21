@@ -130,4 +130,22 @@ describe('file service with secondary folders', () => {
     })
     expect(readFileSync(target, 'utf8')).toBe('')
   })
+
+  it('resolves repo-local worktree files in mounted folders', async () => {
+    const { folder, files } = setup()
+    const worktree = join(folder, '.worktrees', 'wt')
+    mkdirSync(join(worktree, '.cache'), { recursive: true })
+    writeFileSync(join(worktree, '.git'), 'gitdir: /tmp/wt')
+    writeFileSync(join(worktree, '.cache', 'shot.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+    const relative = '.cache/shot.png'
+    const virtual = toFolderVirtualPath(folder, `.worktrees/wt/${relative}`)
+    const resolved = await files.exists({ projectId: 'p1', paths: [relative] })
+    expect(resolved.resolved[relative]).toBe(virtual)
+    expect(await files.read({ projectId: 'p1', path: virtual })).toMatchObject({
+      content: { kind: 'binary', size: 4 },
+    })
+
+    rmSync(folder, { recursive: true, force: true })
+    expect(await files.exists({ projectId: 'p1', paths: [relative] })).toEqual({ resolved: {} })
+  })
 })

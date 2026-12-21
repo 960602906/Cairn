@@ -72,6 +72,17 @@ const MAX_PATH_LENGTH = 4096
 const LIST_TTL_MS = 10_000
 /** 最多索引多少个文件；再大的仓库只解析前面这些。 */
 export const MAX_INDEXED_FILES = 50_000
+/** 仓库内的 git worktree 约定放在项目根（或已挂载副目录）的这个目录下。 */
+const WORKTREES_DIR = '.worktrees'
+
+interface WorktreeEntry {
+  /** 所属的项目根或已挂载副目录（realpath）。 */
+  readonly root: string
+  /** `.worktrees` 下的目录名。 */
+  readonly name: string
+  /** worktree 目录的 realpath。 */
+  readonly realPath: string
+}
 
 /** 能在右侧直接预览的图片格式。 */
 const IMAGE_MIME: Readonly<Record<string, string>> = {
@@ -225,6 +236,45 @@ export function createFileService(options: FileServiceOptions): FileCommands {
     return undefined
   }
 
+  /**
+   * 项目根与已挂载副目录下的仓库内 git worktree（`.worktrees/<name>`）。
+   * 只认 realpath 仍在所属根目录内、且带 `.git` 的目录，避免越界与误把普通目录当 worktree。
+   */
+  const worktreeEntries = async (projectId: string, mainRoot: string): Promise<WorktreeEntry[]> => {
+    const roots = [mainRoot]
+    for (const folder of storage.projectFolders.list(projectId)) {
+      try {
+        const real = await fsp.realpath(folder.path)
+        if (!roots.includes(real) && (await fsp.stat(real)).isDirectory()) roots.push(real)
+      } catch {
+        // 已移走的副目录不参与解析。
+      }
+    }
+    const entries: WorktreeEntry[] = []
+    for (const root of roots) {
+      let items: Dirent[]
+      try {
+        items = await fsp.readdir(path.join(root, WORKTREES_DIR), { withFileTypes: true })
+      } catch {
+        continue
+      }
+      items.sort((a, b) => a.name.localeCompare(b.name))
+      for (const item of items) {
+        const lexical = path.join(root, WORKTREES_DIR, item.name)
+        try {
+          const realPath = await fsp.realpath(lexical)
+          if (!sameOrInside(root, realPath)) continue
+          if (!(await fsp.stat(realPath)).isDirectory()) continue
+          await fsp.access(path.join(realPath, '.git'))
+          entries.push({ root, name: item.name, realPath })
+        } catch {
+          // 损坏的 worktree 或指向外部的符号链接直接跳过。
+        }
+      }
+    }
+    return entries
+  }
+
   const resolveTarget = async (
     projectId: string,
     input: string | undefined,
@@ -249,12 +299,16 @@ export function createFileService(options: FileServiceOptions): FileCommands {
       }
     } else if (absoluteInput && input !== undefined) {
       const mounted = await folderRoot(projectId, input)
-      if (mounted === undefined) {
-        throw new RpcError(FileServiceErrorCode.InvalidPath, { path: input })
-      }
-      root = mounted
       const resolvedInput = await fsp.realpath(input).catch(() => path.resolve(input))
-      relative = path.relative(mounted, resolvedInput).replace(/\\/g, '/')
+      if (mounted === undefined) {
+        if (!sameOrInside(mainRoot, resolvedInput)) {
+          throw new RpcError(FileServiceErrorCode.InvalidPath, { path: input })
+        }
+        root = mainRoot
+      } else {
+        root = mounted
+      }
+      relative = path.relative(root, resolvedInput).replace(/\\/g, '/')
       if (relative === '' && !options.allowRoot) {
         throw new RpcError(FileServiceErrorCode.InvalidPath, { path: input })
       }
@@ -368,6 +422,7 @@ export function createFileService(options: FileServiceOptions): FileCommands {
       const root = await projectRoot(input.projectId)
       const resolved: Record<string, string> = {}
       let files: readonly string[] | undefined
+      let worktrees: Promise<WorktreeEntry[]> | undefined
       for (const candidate of input.paths) {
         const ref = candidate.trim()
         if (ref === '') continue
@@ -390,7 +445,35 @@ export function createFileService(options: FileServiceOptions): FileCommands {
         if (path.isAbsolute(ref) || /^[A-Za-z]:[\\/]/.test(ref)) continue
         files ??= await indexedFiles(root)
         const match = files === undefined ? undefined : matchIndexedPath(files, ref)
-        if (match !== undefined) resolved[candidate] = match
+        if (match !== undefined) {
+          resolved[candidate] = match
+          continue
+        }
+        // 项目根与文件列表都找不到时，在仓库内的 git worktree 里按同样的相对路径找。
+        let relative: string
+        try {
+          relative = normalizeRelative(ref)
+        } catch {
+          continue
+        }
+        if (relative === '') continue
+        worktrees ??= worktreeEntries(input.projectId, root)
+        for (const worktree of await worktrees) {
+          const target = path.join(worktree.realPath, ...relative.split('/'))
+          try {
+            if (!(await fsp.stat(target)).isFile()) continue
+            const real = await fsp.realpath(target)
+            if (!sameOrInside(worktree.root, real)) continue
+          } catch {
+            continue
+          }
+          const relativeToRoot = `${WORKTREES_DIR}/${worktree.name}/${relative}`
+          resolved[candidate] =
+            worktree.root === root
+              ? relativeToRoot
+              : toFolderVirtualPath(worktree.root, relativeToRoot)
+          break
+        }
       }
       return { resolved }
     },

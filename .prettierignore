@@ -11,6 +11,8 @@ playwright-report-packaged/
 *.md
 # 本地设计过程稿与截图，不参与格式化
 design/
+# 本地 git worktree 不参与格式化
+.worktrees/
 # 预研项目自带 npm 锁文件
 spikes/**/package-lock.json
 # M5 预研运行产物与下载缓存
