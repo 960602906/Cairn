@@ -1,9 +1,9 @@
 ---
-name: grill-me
+name: plan-interview
 description: Interview the user one question at a time to stress-test a plan, design or decision before any code is written. Use when the user asks to be grilled, wants an idea challenged, or asks you to poke holes in a plan.
 ---
 
-# Grill me
+# Plan interview
 
 Goal: reach a shared, explicit understanding of the user's plan by walking every branch of its decision tree, then hand back a short agreed spec.
 

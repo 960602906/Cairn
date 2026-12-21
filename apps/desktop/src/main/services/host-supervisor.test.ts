@@ -1031,6 +1031,58 @@ describe('startHost', () => {
     })
   })
 
+  it('forwards MCP management requests to the MCP service', async () => {
+    const host = fakeHost()
+    const mcpSummary = {
+      serverId: 'srv-1',
+      name: 'Demo',
+      kind: 'stdio' as const,
+      enabled: true,
+      status: 'disconnected' as const,
+      toolCount: 0,
+      updatedAt: 1,
+    }
+    const mcpDetail = {
+      ...mcpSummary,
+      env: [],
+      auth: 'none' as const,
+      tokenConfigured: false,
+      tools: [],
+      command: 'echo',
+    }
+    const mcpAdmin = {
+      list: vi.fn(() => ({ servers: [mcpSummary] })),
+      get: vi.fn(() => mcpDetail),
+      create: vi.fn(async () => mcpDetail),
+      update: vi.fn(async () => mcpDetail),
+      delete: vi.fn(() => ({})),
+    }
+    const { supervisor } = setup(host, { mcpAdmin })
+    await supervisor.startHost(init)
+
+    await expect(host.endpoint?.request('host.mcp.list', {})).resolves.toEqual({
+      servers: [mcpSummary],
+    })
+    await expect(host.endpoint?.request('host.mcp.get', { serverId: 'srv-1' })).resolves.toEqual(
+      mcpDetail,
+    )
+    const input = { name: 'Demo', kind: 'stdio' as const, command: 'echo' }
+    await expect(host.endpoint?.request('host.mcp.create', input)).resolves.toEqual(mcpDetail)
+    expect(mcpAdmin.create).toHaveBeenCalledWith(input)
+    await expect(
+      host.endpoint?.request('host.mcp.update', { serverId: 'srv-1', server: input }),
+    ).resolves.toEqual(mcpDetail)
+    await expect(host.endpoint?.request('host.mcp.delete', { serverId: 'srv-1' })).resolves.toEqual(
+      {},
+    )
+
+    const unsupported = fakeHost()
+    await setup(unsupported).supervisor.startHost(init)
+    await expect(unsupported.endpoint?.request('host.mcp.list', {})).rejects.toMatchObject({
+      code: 'run.unsupported',
+    })
+  })
+
   it('forwards host.memory.recall (M10-03)', async () => {
     const host = fakeHost()
     const recallMemory = vi.fn(() => ({

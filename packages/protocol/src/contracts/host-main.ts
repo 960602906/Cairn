@@ -15,15 +15,7 @@ import {
   RunState,
   Timestamp,
 } from '../common.js'
-import {
-  AgentCreationInput,
-  AgentDefinition,
-  AgentDetail,
-  AgentSource,
-  AgentSummary,
-  AgentUpdateInput,
-  MemoryScope,
-} from '../agents.js'
+import { AgentDefinition, MemoryScope } from '../agents.js'
 import { FileChangeInput } from '../changes.js'
 import { BrowserPreviewResult } from '../browser-preview.js'
 import { BackgroundCommand } from '../commands.js'
@@ -47,6 +39,7 @@ import { BaseUrl, ModelCompat, ModelProfile, ProviderKind } from '../providers.j
 import { defineSide } from '../rpc.js'
 import { SkillCatalogEntry } from '../skills.js'
 import { McpToolExposure } from '../mcp.js'
+import { hostMainAdminMethods } from './host-main-admin.js'
 import {
   SESSION_MESSAGE_CONTENT_MAX,
   SESSION_MESSAGE_TITLE_MAX,
@@ -688,39 +681,7 @@ export const MainForHost = defineSide({
       params: z.object({ runId: Id }),
       result: z.object({ cleaned: z.boolean() }),
     },
-    /**
-     * Agent 管理（`list_agents` / `get_agent`）：宿主只读查询当前定义。
-     * 会话由连接确定；内置 Agent 也可以查看。
-     */
-    'host.agent.list': {
-      params: z.object({
-        includeArchived: z.boolean().optional(),
-        source: AgentSource.optional(),
-        status: z.enum(['draft', 'published']).optional(),
-        query: z.string().min(1).max(200).optional(),
-      }),
-      result: z.object({ agents: z.array(AgentSummary) }),
-    },
-    'host.agent.get': {
-      params: z.object({ agentId: Id, version: z.number().int().positive().optional() }),
-      result: AgentDetail,
-    },
-    /**
-     * Agent 管理（`create_agent` / `update_agent`）：主进程校验后立即发布。内置 Agent 不能编辑；
-     * 校验失败时不留下草稿。`host.agent.delete` 只删除从未被运行引用过的自定义 Agent。
-     */
-    'host.agent.create': {
-      params: AgentCreationInput,
-      result: AgentDetail,
-    },
-    'host.agent.update': {
-      params: AgentUpdateInput,
-      result: AgentDetail,
-    },
-    'host.agent.delete': {
-      params: z.object({ agentId: Id }),
-      result: z.object({}),
-    },
+    ...hostMainAdminMethods,
     /**
      * 计算隔离工作区中的改动集（M4-09，ADR-0031）：以工作区创建时的基线提交为准，与隔离目录
      * 当前内容比较，生成文件级 diff 并写入 `change_sets`。会话由连接确定。

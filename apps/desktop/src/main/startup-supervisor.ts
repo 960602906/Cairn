@@ -227,6 +227,13 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
         return result
       },
     },
+    mcpAdmin: {
+      list: () => mcp.list({}),
+      get: (input) => mcp.get(input),
+      create: (input) => mcp.add(input),
+      update: (input) => mcp.update(input),
+      delete: (input) => mcp.remove(input),
+    },
     // 项目说明（M3-02）：每轮按项目开关读一次 AGENTS.md。关了就不读。
     loadAgentsMd: (sessionId) => {
       const session = storage.sessions.get(sessionId)

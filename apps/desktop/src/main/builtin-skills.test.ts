@@ -45,15 +45,15 @@ describe('built-in skills resources', () => {
       readFileSync(path.join(skillsDir, BUILTIN_SMOKE_SKILL, 'SKILL.md')),
     )
     expect(grill.description).toContain('Interview the user')
-    expect(grill.body).toContain('# Grill me')
+    expect(grill.body).toContain('# Plan interview')
     const authoring = parseSkillMarkdown(
       readFileSync(path.join(skillsDir, 'skill-authoring', 'SKILL.md')),
     )
     expect(authoring.description).toContain('creating a Cairn skill')
     expect(authoring.body).toContain('# Skill authoring')
-    const mcp = parseSkillMarkdown(readFileSync(path.join(skillsDir, 'add-mcp', 'SKILL.md')))
-    expect(mcp.description).toContain('MCP server')
-    expect(mcp.body).toContain('# Add MCP')
+    const mcp = parseSkillMarkdown(readFileSync(path.join(skillsDir, 'mcp-management', 'SKILL.md')))
+    expect(mcp.description).toContain('MCP servers')
+    expect(mcp.body).toContain('# MCP management')
     const agents = parseSkillMarkdown(
       readFileSync(path.join(skillsDir, 'agent-management', 'SKILL.md')),
     )

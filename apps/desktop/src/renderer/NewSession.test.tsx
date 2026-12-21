@@ -284,7 +284,7 @@ describe('NewSession composer parity', () => {
     await waitFor(() => expect(request).toHaveBeenCalledWith('skill.list', { projectId: 'p1' }))
     await user.type(input, '/')
     const list = await screen.findByRole('listbox', { name: '输入指令' })
-    expect(within(list).getByRole('option', { name: /\/plan/ })).toBeTruthy()
+    expect(document.getElementById('composer-command-plan')).not.toBeNull()
     expect(within(list).getByRole('option', { name: /\/review/ })).toBeTruthy()
     expect(within(list).queryByRole('option', { name: /\/off/ })).toBeNull()
     expect(within(list).queryByRole('option', { name: /\/shadowed/ })).toBeNull()

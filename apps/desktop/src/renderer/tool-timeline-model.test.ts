@@ -49,6 +49,20 @@ describe('tool timeline model', () => {
       }),
     ).toMatchObject({ object: 'BUILTIN.EXPLORER · find', plain: true })
     expect(describeToolCall('list_agents', { agentId: 'x' }, t)).toMatchObject({ object: 'x' })
+    expect(describeToolCall('list_mcp_servers', {}, t)).toMatchObject({
+      action: 'tool.action.list_mcp_servers',
+      object: '',
+      plain: true,
+    })
+    expect(describeToolCall('create_mcp_server', { name: 'Linear' }, t)).toMatchObject({
+      action: 'tool.action.create_mcp_server',
+      object: 'Linear',
+      plain: true,
+    })
+    expect(describeToolCall('get_mcp_server', { serverId: 'srv-1' }, t)).toMatchObject({
+      object: 'srv-1',
+      plain: true,
+    })
     expect(describeToolCall('custom_tool', { path: 'a.ts' }, t)).toMatchObject({
       action: 'custom_tool',
       object: 'a.ts',
