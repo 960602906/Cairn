@@ -73,3 +73,100 @@ export const HookSourceSchema = z.object({
   parseError: z.string().max(500).optional(),
 })
 export type HookSource = z.infer<typeof HookSourceSchema>
+
+export const HookWriteInput = z.object({
+  source: HookScopeSchema,
+  event: HookEvent,
+  command: z.string().min(1).max(8_000),
+  matcher: z.string().max(1_000).optional(),
+  timeoutMs: z.number().int().min(100).max(60_000).optional(),
+  allowUnattended: z.boolean().optional(),
+  enabled: z.boolean().optional(),
+})
+export type HookWriteInput = z.infer<typeof HookWriteInput>
+
+export const HookPatchInput = z
+  .object({
+    hookId: z.string().min(1).max(64),
+    fingerprint: z.string().min(1).max(128),
+    event: HookEvent.optional(),
+    command: z.string().min(1).max(8_000).optional(),
+    matcher: z.string().max(1_000).optional(),
+    timeoutMs: z.number().int().min(100).max(60_000).optional(),
+    allowUnattended: z.boolean().optional(),
+    enabled: z.boolean().optional(),
+  })
+  .refine(
+    (value) =>
+      value.event !== undefined ||
+      value.command !== undefined ||
+      value.matcher !== undefined ||
+      value.timeoutMs !== undefined ||
+      value.allowUnattended !== undefined ||
+      value.enabled !== undefined,
+    { message: 'patch requires at least one field to change' },
+  )
+export type HookPatchInput = z.infer<typeof HookPatchInput>
+
+export const HookAgentEntry = z.object({
+  hookId: z.string().min(1).max(64),
+  source: HookScopeSchema,
+  event: HookEvent,
+  command: z.string().min(1),
+  matcher: z.string().optional(),
+  timeoutMs: z.number().int().optional(),
+  allowUnattended: z.boolean().optional(),
+  enabled: z.boolean().optional(),
+  loaded: z.boolean(),
+})
+export type HookAgentEntry = z.infer<typeof HookAgentEntry>
+
+export const HookAgentSkipped = z.object({
+  hookId: z.string().min(1).max(64),
+  source: HookScopeSchema,
+  index: z.number().int().positive(),
+  reason: z.string().min(1),
+})
+export type HookAgentSkipped = z.infer<typeof HookAgentSkipped>
+
+export const HookAgentList = z.object({
+  hooks: z.array(HookAgentEntry),
+  skipped: z.array(HookAgentSkipped),
+  projectHooksLoaded: z.boolean(),
+  projectHooksBlockedReason: z
+    .enum(['untrusted', 'safe_mode', 'no_project', 'no_session'])
+    .optional(),
+})
+export type HookAgentList = z.infer<typeof HookAgentList>
+
+export const HookSettingsEntry = z.object({
+  hookId: z.string().min(1).max(64),
+  source: HookScopeSchema,
+  index: z.number().int().positive(),
+  state: z.enum(['active', 'disabled', 'skipped', 'not_loaded']),
+  event: HookEvent.optional(),
+  command: z.string().optional(),
+  matcher: z.string().optional(),
+  timeoutMs: z.number().int().optional(),
+  allowUnattended: z.boolean().optional(),
+  enabled: z.boolean().optional(),
+  skipReason: z.string().optional(),
+  fingerprint: z.string().min(1).max(128).optional(),
+})
+export type HookSettingsEntry = z.infer<typeof HookSettingsEntry>
+
+export const HookSettingsGroup = z.object({
+  source: HookScopeSchema,
+  path: z.string(),
+  displayPath: z.string(),
+  loaded: z.boolean(),
+  blockedReason: z.enum(['untrusted', 'safe_mode', 'no_session']).optional(),
+  entries: z.array(HookSettingsEntry),
+})
+export type HookSettingsGroup = z.infer<typeof HookSettingsGroup>
+
+export const HookSettingsView = z.object({
+  groups: z.array(HookSettingsGroup),
+  projectName: z.string().optional(),
+})
+export type HookSettingsView = z.infer<typeof HookSettingsView>

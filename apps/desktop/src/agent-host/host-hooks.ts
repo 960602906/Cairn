@@ -440,3 +440,19 @@ export async function createHostHookBus(options: HostHookOptions): Promise<HookB
     ...(options.onEvent === undefined ? {} : { onEvent: options.onEvent }),
   })
 }
+
+/** 主进程在设置页或 Agent 写操作后推送新配置。 */
+export function registerHostHookReloadHandler(
+  endpoint: {
+    handle: (
+      method: 'host.hooks.reload',
+      handler: (params: { hooks: readonly HookConfig[] }) => Record<string, never>,
+    ) => void
+  },
+  getActiveBus: () => HookBus | undefined,
+): void {
+  endpoint.handle('host.hooks.reload', ({ hooks }) => {
+    getActiveBus()?.setConfigs(hooks)
+    return {}
+  })
+}

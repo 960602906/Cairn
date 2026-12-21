@@ -629,6 +629,13 @@ export function createSessionCommands(ctx: SessionCommandsContext): SessionManag
       }
     },
 
+    refreshHooks(sessionIds) {
+      for (const [sessionId, slot] of slots) {
+        if (sessionIds && !sessionIds.includes(sessionId)) continue
+        slot.handle?.refreshHooks().catch(onError)
+      }
+    },
+
     refreshTools() {
       for (const [sessionId, slot] of slots) {
         slot.stale = true

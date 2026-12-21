@@ -415,4 +415,90 @@ describe('file service', () => {
     })
     vi.restoreAllMocks()
   })
+
+  it('resolves relative paths inside repo-local git worktrees when missing at the project root', async () => {
+    const worktree = path.join(ctx.root, '.worktrees', 'model-picker-groups')
+    const shots = path.join(worktree, '.cache', 'model-picker-shots')
+    mkdirSync(shots, { recursive: true })
+    writeFileSync(path.join(worktree, '.git'), 'gitdir: /tmp/model-picker-groups')
+    const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47])
+    writeFileSync(path.join(shots, 'model-picker-partial-recent-light.png'), bytes)
+    const relative = '.cache/model-picker-shots/model-picker-partial-recent-light.png'
+
+    expect(await ctx.service.exists({ projectId: 'p1', paths: [relative] })).toEqual({
+      resolved: { [relative]: `.worktrees/model-picker-groups/${relative}` },
+    })
+    expect(
+      await ctx.service.read({
+        projectId: 'p1',
+        path: `.worktrees/model-picker-groups/${relative}`,
+      }),
+    ).toEqual({
+      content: {
+        kind: 'binary',
+        size: 4,
+        url: `data:image/png;base64,${bytes.toString('base64')}`,
+      },
+    })
+
+    // 项目根里存在同一路径时优先返回项目根文件。
+    mkdirSync(path.join(ctx.root, '.cache', 'model-picker-shots'), { recursive: true })
+    writeFileSync(path.join(ctx.root, relative), 'root')
+    expect(await ctx.service.exists({ projectId: 'p1', paths: [relative] })).toEqual({
+      resolved: { [relative]: relative },
+    })
+  })
+
+  it('ignores non-worktrees and worktrees escaping the project root', async () => {
+    const base = path.join(ctx.root, '.worktrees')
+    const plain = path.join(base, 'plain', '.cache')
+    mkdirSync(plain, { recursive: true })
+    writeFileSync(path.join(plain, 'shot.png'), 'plain')
+    writeFileSync(path.join(base, 'file.txt'), 'file')
+
+    const outside = workspace()
+    mkdirSync(path.join(outside, '.cache'), { recursive: true })
+    writeFileSync(path.join(outside, '.cache', 'shot.png'), 'outside')
+    writeFileSync(path.join(outside, '.git'), 'gitdir: /tmp/outside')
+    const linkType = process.platform === 'win32' ? 'junction' : undefined
+    symlinkSync(outside, path.join(base, 'linked'), linkType)
+
+    const escape = path.join(base, 'escape')
+    mkdirSync(escape, { recursive: true })
+    writeFileSync(path.join(escape, '.git'), 'gitdir: /tmp/escape')
+    symlinkSync(path.join(outside, '.cache'), path.join(escape, '.cache'), linkType)
+    if (process.platform !== 'win32') {
+      symlinkSync(path.join(base, 'missing'), path.join(base, 'broken'))
+    }
+
+    expect(
+      await ctx.service.exists({
+        projectId: 'p1',
+        paths: ['.cache/shot.png', '.cache', 'missing.png'],
+      }),
+    ).toEqual({ resolved: {} })
+    expect(
+      await ctx.service.exists({
+        projectId: 'p1',
+        paths: ['../shot.png', 'a//b.png', '.', '\\'],
+      }),
+    ).toEqual({ resolved: {} })
+  })
+
+  it('resolves absolute paths inside the project root and keeps outside paths out', async () => {
+    writeFileSync(path.join(ctx.root, 'a.txt'), 'a')
+    const absolute = await fsp.realpath(path.join(ctx.root, 'a.txt'))
+    expect(await ctx.service.exists({ projectId: 'p1', paths: [absolute] })).toEqual({
+      resolved: { [absolute]: 'a.txt' },
+    })
+    expect(await ctx.service.read({ projectId: 'p1', path: absolute })).toEqual({
+      content: { kind: 'text', text: 'a' },
+    })
+
+    const outside = workspace()
+    writeFileSync(path.join(outside, 'secret.txt'), 'secret')
+    expect(
+      await ctx.service.exists({ projectId: 'p1', paths: [path.join(outside, 'secret.txt')] }),
+    ).toEqual({ resolved: {} })
+  })
 })

@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+## [0.2.8] - 2026-12-21
+
 ### Added
 
 - 无污染旁路提问与思考强度快捷指令（M15-01）：新增 `/btw [问题]` 斜杠指令与 `SideQuestionPopover` 浮层，基于当前会话有界只读快照调用辅助模型执行单轮无工具问答，支持主会话运行中随时提问、取消与一键复制，不写入主对话事件日志也不占用主上下文窗口（仅计入 `auxiliary: true` 辅助用量）；同步新增 `/effort <low|medium|high>` 思考强度快捷指令别名。
@@ -12,6 +14,34 @@
 
 - 确定性生命周期 Hooks 增强（M14 H-01～H-06）：新增 `stop`（轮次结束门禁，支持有限次续跑与硬上限 3 次熔断）与 `sessionStart`（首轮环境摘要注入，上限 4 KB）事件，兼容按事件分组配置与结构化 `matcher`；项目级 `.cairn/hooks.json` 升级为逐文件 SHA-256 哈希信任（迁移 `0047`），任意 1 字节改动即失效并在会话顶部弹出只读审查横幅；新增 `hook.started` / `hook.finished` 会话事件、工具时间线紧凑执行徽章与「设置 → 生命周期 Hooks」管理与试运行面板；写后 Hook 修改文件时同步刷新会话文件指纹。
   Deterministic lifecycle hooks enhancements (M14 H-01–H-06): added `stop` (pre-completion gate with bounded continuation and hard cap of 3) and `sessionStart` (first-turn summary injection capped at 4 KB) events, supporting versioned event-map configs and structured matchers; project `.cairn/hooks.json` now requires per-file SHA-256 hash trust (migration `0047`), invalidating on any single-byte edit with a read-only review banner in chat; added `hook.started` / `hook.finished` events, compact tool-timeline badges, a Settings → Lifecycle Hooks management & test-run panel, and `SessionFileState` fingerprint sync after post-tool edits.
+
+- 生命周期 Hooks 设置页增强与 Agent Hooks 管理工具（#593）：「设置 → 生命周期 Hooks」支持逐条启用/停用、在资源管理器中打开配置文件，以及按指纹更新的 `list_hooks` / `create_hook` / `update_hook` / `delete_hook` Agent 管理工具（改动后热重载运行中的宿主）；项目 Hooks 的信任审查、撤销信任与单条试运行与上述列表控件统一在同一设置页展示。
+  Lifecycle Hooks settings enhancements and agent hook administration (#593): Settings → Lifecycle Hooks adds per-entry enable/disable, reveal config file in the system file manager, and agent admin tools `list_hooks` / `create_hook` / `update_hook` / `delete_hook` with fingerprint updates (live reload on running hosts after edits); project hook trust review, revoke trust, and single-hook test runs share the same settings page as the list controls.
+
+- 项目副工作目录（#583）：项目可挂载额外副工作目录（工作空间菜单「管理副目录」）；副目录内文件可读写并参与检查点，但不加载其中的 AGENTS.md、技能、Hooks 与项目 Agent。
+  Secondary workspace folders (#583): projects can attach extra secondary workspace folders (workspace menu → Manage secondary folders); files in those folders are readable and writable and participate in checkpoints, but AGENTS.md, skills, hooks, and project agents inside them are not loaded.
+
+- 内置技能重命名与 MCP 管理工具（#590）：内置技能规范为 `mcp-management`、`plan-interview`、`agent-management` 与 `skill-authoring`，移除 `add-mcp` / `grill-me` 等旧别名与斜杠兼容；交互 Agent 新增 5 个 MCP 管理工具（`list_mcp_servers` / `get_mcp_server` / `create_mcp_server` / `update_mcp_server` / `delete_mcp_server`），与「设置 → MCP」共用同一存储。
+  Built-in skill rename and MCP admin tools (#590): built-in skills are standardized as `mcp-management`, `plan-interview`, `agent-management`, and `skill-authoring`, removing legacy aliases such as `add-mcp` / `grill-me` and slash compatibility; interactive agents gain five MCP admin tools (`list_mcp_servers` / `get_mcp_server` / `create_mcp_server` / `update_mcp_server` / `delete_mcp_server`) backed by the same storage as Settings → MCP.
+
+- 输入框快捷键 `Cmd/Ctrl+Enter` 打断当前运行并立即发送（#581）：会话运行中 `Enter` 仍为引导注入当前轮，`Esc` 仍只停止不发送；`Cmd/Ctrl+Enter` 中止当前轮并以输入内容开启新一轮（计划模式同样先中止再开只读计划轮），空输入框占位符与 `/help` 按平台显示对应快捷键。
+  Composer shortcut Cmd/Ctrl+Enter to interrupt and send (#581): while a session runs, Enter still steers into the current turn and Esc still stops without sending; Cmd/Ctrl+Enter aborts the current turn and starts a new one with the typed input (plan mode still interrupts first, then starts a read-only plan turn), with platform-aware placeholder and /help entries.
+
+### Changed
+
+- 模型选择器始终完整保留供应商分组并优化视觉层级（#592）：搜索过滤时仍展示完整供应商分组（最近使用仅为子集时不再隐藏其余模型）；当全部已启用模型均已出现在「最近使用」中时自动隐藏该分组；加强最近行与分组行的选中态、图标与无障碍标识。
+  Model picker keeps complete provider groups with clearer hierarchy (#592): filtered lists still show full provider groups (recents no longer hide the rest when they are only a subset); the Recent section hides automatically when every enabled model is already listed there; stronger selected-state, icon, and accessibility styling for recent vs grouped rows.
+
+### Fixed
+
+- 聊天回复中的 Markdown 本地文件/图片链接点击后直接在右侧文件预览打开，失效链接不再显示为死链（#596）：识别相对路径、`file://`、绝对路径与百分号编码的本地链接（含查询、片段与行锚点），经路径解析缓存渲染为可点文件引用；无法解析的本地链接退回纯文本。
+  Markdown local file/image links in chat replies open in the right-hand file preview, and broken local links no longer look clickable (#596): recognizes relative paths, `file://`, absolute paths, and percent-encoded local URLs (including query, fragment, and line anchors), resolves them through the path cache as file-reference links; unresolved local links render as plain text.
+
+- 改动列表打开的文件在切分支后仍保留已记录的 diff（#591）：从会话改动列表或轮次改动打开文件时始终显示会话中记录的 diff（当前分支已无该文件或 worktree 主目录缺失时亦然）；自文件树等其他入口打开的 #502 干净提交校验不变；预览缺失文件时说明分支不含该文件并可回到改动视图。
+  Files opened from the changes list keep their recorded diff after switching branches (#591): opening from the session changes list or turn changes always shows the diff recorded in the session, even when the current branch no longer has the file or a worktree session lacks it on main; the #502 clean-commit check still applies only to other entry points such as the file tree; missing-file preview explains that the branch does not contain the file and offers a return to the changes view.
+
+- M13 项目级 Agent、信任横幅与 LSP 启动修复（#580）：受信任项目的 `.cairn/agents` 合并进宿主 Agent 列表并在每次委派前刷新策略；信任横幅按钮对比度与 `projects.changed` 广播修复信任 UI 陈旧状态；`node_modules/.bin` 语言服务器在需要时经 Node / `ELECTRON_RUN_AS_NODE` 正确启动。
+  M13 project-agent, trust-banner, and LSP spawn fixes (#580): trusted project `.cairn/agents` merge into host agent definitions with delegation policy refreshed before each delegate call; trust banner button contrast and `projects.changed` broadcasts fix stale trust UI; `node_modules/.bin` language servers launch via Node / `ELECTRON_RUN_AS_NODE` when required.
 
 ## [0.2.7] - 2026-12-20
 
@@ -43,9 +73,6 @@
 
 - 独立工作区自动回收与更高上限（#578）：会话独立工作区默认并发上限从 8 提升到 15；达到上限或磁盘配额时，按已归档优先、会话更新时间从旧到新回收空闲且未置顶、未锁定、未运行的 worktree，回收前在项目影子仓库保存快照，再次打开会话、继续会话、启动终端或恢复检查点时按原路径恢复；无可回收工作区时返回明确的 `workspace.limit` / `workspace.disk_quota` 错误，彻底删除会话时清理快照引用。
   Automatic worktree reclamation and a higher limit (#578): the default concurrent isolated-worktree limit rises from 8 to 15; when the limit or disk quota is reached, idle worktrees that are not pinned, locked, or running are reclaimed (archived first, then oldest session update time), saving a snapshot in the project's shadow repository first and restoring it at the original path when the session is reopened or continued, or a terminal or checkpoint is resumed; when nothing can be reclaimed a clear `workspace.limit` / `workspace.disk_quota` error is returned, and permanently deleting a session cleans up its snapshot references.
-
-- 运行中 `⌘Enter` / `Ctrl+Enter` 中断并发送：输入框在会话运行中按 `⌘Enter` / `Ctrl+Enter` 会先中止当前轮，再把这条输入作为新一轮发送（计划模式运行中仍会先中止再开只读计划轮）；普通 `Enter` 仍是引导注入当前轮，`Esc` 仍是只停止不发送。空输入框的提示按平台显示 `⌘Enter` / `Ctrl+Enter`，`/help` 帮助里也补充了这条快捷键。
-  Cmd+Enter / Ctrl+Enter to stop and send: while a session is running, pressing Cmd+Enter / Ctrl+Enter in the composer aborts the current turn and sends the input as a new turn (a plan-mode prompt still interrupts and starts a read-only plan turn); plain Enter still steers into the current turn, and Esc still stops without sending. The empty composer placeholder and /help dialog show the platform-appropriate shortcut.
 
 ### Changed
 
@@ -1463,7 +1490,8 @@ Beta 版本。Windows x64、macOS arm64/x64 与 Linux x64 的发布产物需通�
 - 单实例锁在打开数据库之前获取，避免两个实例同时写入。
 - 诊断包导出前统一脱敏用户目录、API Key 与令牌。
 
-[Unreleased]: https://github.com/960602906/Cairn/compare/v0.2.7...HEAD
+[Unreleased]: https://github.com/960602906/Cairn/compare/v0.2.8...HEAD
+[0.2.8]: https://github.com/960602906/Cairn/releases/tag/v0.2.8
 [0.2.7]: https://github.com/960602906/Cairn/releases/tag/v0.2.7
 [0.2.6]: https://github.com/960602906/Cairn/releases/tag/v0.2.6
 [0.2.5]: https://github.com/960602906/Cairn/releases/tag/v0.2.5

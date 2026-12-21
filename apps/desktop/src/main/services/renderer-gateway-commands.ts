@@ -169,6 +169,13 @@ export interface ProviderCommands {
   readonly resolveIcon: Handler<'providerIcon.resolve'>
 }
 
+/** 用户 Hooks 设置与管理（M13 Hooks 设置页）。 */
+export interface HookCommands {
+  readonly list: Handler<'hooks.list'>
+  readonly setEnabled: Handler<'hooks.setEnabled'>
+  readonly revealFile: Handler<'hooks.revealFile'>
+}
+
 /** 由权限服务实现的规则管理（M2-11）。增删之后由调用方通知运行中的宿主。 */
 export interface PermissionCommands {
   readonly list: Handler<'permissions.list'>

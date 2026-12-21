@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { registerAppHandlers } from './renderer-gateway-commands.js'
+import { registerAppHandlers, type HookCommands } from './renderer-gateway-commands.js'
 import {
   createSessionView,
   encodeSessionView,
@@ -121,6 +121,7 @@ let settings: SettingsCommands
 let credentials: CredentialCommands
 let providers: ProviderCommands
 let permissions: PermissionCommands
+let hookSettings: HookCommands
 let changes: ChangeCommands
 let checkpoints: CheckpointCommands
 let changeSets: ChangeSetCommands
@@ -214,6 +215,7 @@ function setup(
     github,
     slashCommands,
     workspaceTrust,
+    hooks,
   }: {
     withMentions?: boolean
     withAttachments?: boolean
@@ -224,6 +226,7 @@ function setup(
     github?: Parameters<typeof createRendererGateway>[0]['github']
     slashCommands?: Parameters<typeof createRendererGateway>[0]['slashCommands']
     workspaceTrust?: Parameters<typeof createRendererGateway>[0]['workspaceTrust']
+    hooks?: Parameters<typeof createRendererGateway>[0]['hooks']
   } = {},
 ) {
   promptSuggestions = {
@@ -382,6 +385,11 @@ function setup(
       createdAt: 1,
     })),
     delete: vi.fn(() => ({})),
+  }
+  hookSettings = {
+    list: vi.fn(() => ({ groups: [] })),
+    setEnabled: vi.fn(() => ({ groups: [] })),
+    revealFile: vi.fn(() => ({})),
   }
   changes = {
     list: vi.fn(() => ({ changes: [] })),
@@ -708,6 +716,7 @@ function setup(
     credentials,
     providers,
     permissions,
+    hookSettings,
     changes,
     checkpoints,
     hub: {
@@ -722,6 +731,7 @@ function setup(
     skills,
     ...(slashCommands === undefined ? {} : { slashCommands }),
     ...(workspaceTrust === undefined ? {} : { workspaceTrust }),
+    ...(hooks === undefined ? {} : { hooks }),
     mcp: {} as unknown as McpCommands,
     agents,
     teams,
@@ -2451,6 +2461,96 @@ describe('createRendererGateway: commands and lifecycle', () => {
     expect(permissions.delete).toHaveBeenCalledWith({ ruleId: 'r1' })
   })
 
+  it('reports hooks.unavailable for M14 status when lifecycle service is omitted', async () => {
+    const { client } = setup()
+    await expect(client.request('hooks.status', { projectId: 'p1' })).rejects.toMatchObject({
+      code: 'hooks.unavailable',
+    })
+  })
+
+  it('delegates hooks.status to the lifecycle HookService', async () => {
+    const lifecycleStatus = {
+      safeMode: false,
+      global: { source: 'global' as const, path: '/g/hooks.json', hooks: [] },
+    }
+    const status = vi.fn(() => lifecycleStatus)
+    const { client } = setup(undefined, {
+      hooks: { status, trust: vi.fn(), revoke: vi.fn(), test: vi.fn() } as never,
+    })
+    await expect(client.request('hooks.status', { projectId: 'p1' })).resolves.toEqual(
+      lifecycleStatus,
+    )
+    expect(status).toHaveBeenCalledWith({ projectId: 'p1' })
+  })
+
+  it('delegates hooks.trust to the lifecycle HookService', async () => {
+    const trust = vi.fn(() => ({ ok: true as const, trustStatus: 'trusted' as const }))
+    const { client } = setup(undefined, {
+      hooks: { status: vi.fn(), trust, revoke: vi.fn(), test: vi.fn() } as never,
+    })
+    const sha256 = 'a'.repeat(64)
+    await expect(client.request('hooks.trust', { projectId: 'p1', sha256 })).resolves.toEqual({
+      ok: true,
+      trustStatus: 'trusted',
+    })
+    expect(trust).toHaveBeenCalledWith({ projectId: 'p1', sha256 })
+  })
+
+  it('delegates hooks.revoke and hooks.test to the lifecycle HookService', async () => {
+    const revoke = vi.fn(() => ({ ok: true as const, trustStatus: 'untrusted' as const }))
+    const test = vi.fn(() => ({
+      ok: true,
+      decision: 'allow' as const,
+      stdout: '',
+      stderr: '',
+      durationMs: 10,
+    }))
+    const { client } = setup(undefined, {
+      hooks: { status: vi.fn(), trust: vi.fn(), revoke, test } as never,
+    })
+    await expect(client.request('hooks.revoke', { projectId: 'p1' })).resolves.toEqual({
+      ok: true,
+      trustStatus: 'untrusted',
+    })
+    await expect(
+      client.request('hooks.test', {
+        projectId: 'p1',
+        event: 'stop',
+        command: 'echo ok',
+      }),
+    ).resolves.toMatchObject({ ok: true, decision: 'allow' })
+    expect(revoke).toHaveBeenCalledWith({ projectId: 'p1' })
+    expect(test).toHaveBeenCalledWith({
+      projectId: 'p1',
+      event: 'stop',
+      command: 'echo ok',
+    })
+  })
+
+  it('delegates hook settings requests to the hook service', async () => {
+    const { client } = setup()
+    await expect(client.request('hooks.list', { sessionId: 's1' })).resolves.toEqual({ groups: [] })
+    expect(hookSettings.list).toHaveBeenCalledWith({ sessionId: 's1' })
+    await expect(
+      client.request('hooks.setEnabled', {
+        sessionId: 's1',
+        hookId: 'global:1',
+        fingerprint: 'abc',
+        enabled: false,
+      }),
+    ).resolves.toEqual({ groups: [] })
+    expect(hookSettings.setEnabled).toHaveBeenCalledWith({
+      sessionId: 's1',
+      hookId: 'global:1',
+      fingerprint: 'abc',
+      enabled: false,
+    })
+    await expect(
+      client.request('hooks.revealFile', { sessionId: 's1', source: 'global' }),
+    ).resolves.toEqual({})
+    expect(hookSettings.revealFile).toHaveBeenCalledWith({ sessionId: 's1', source: 'global' })
+  })
+
   it('rejects invalid requests before they reach the session manager', async () => {
     setup()
     const pair = channelPair()
@@ -2550,6 +2650,7 @@ describe('createRendererGateway: commands and lifecycle', () => {
       credentials,
       providers,
       permissions,
+      hookSettings,
       changes,
       checkpoints,
       hub: {

@@ -7,6 +7,7 @@ import {
   PROTOCOL_VERSION,
   type EventEnvelope,
   type PermissionMode,
+  type HookConfig,
   type RunSnapshotInput,
   type RpcChannel,
   type UnsequencedEvent,
@@ -485,6 +486,35 @@ describe('refreshPermissions（M1-11b）', () => {
     await handle.refreshPermissions()
     expect(updates).toEqual([{ rules: [], permissionMode: 'full-access' }])
     await handle.stop()
+  })
+})
+
+describe('refreshHooks', () => {
+  it('reloads hook configs on a running host', async () => {
+    const host = fakeHost()
+    const reloads: unknown[] = []
+    host.endpoint!.handle('host.hooks.reload', (params) => {
+      reloads.push(params)
+      return {}
+    })
+    const hooks: HookConfig[] = [{ event: 'afterToolCall', command: 'pnpm format' }]
+    let resolved: HookConfig[] = hooks
+    const resolveHooks = vi.fn(() => resolved)
+    const { supervisor } = setup(host, { resolveHooks })
+    const handle = await supervisor.startHost(init)
+    resolved = [{ event: 'beforeTurn', command: 'echo go' }]
+    await handle.refreshHooks()
+    expect(reloads).toEqual([{ hooks: resolved }])
+    await handle.stop()
+    await handle.refreshHooks()
+    expect(reloads).toHaveLength(1)
+  })
+
+  it('does nothing without a hook resolver', async () => {
+    const host = fakeHost()
+    const { supervisor } = setup(host)
+    const handle = await supervisor.startHost(init)
+    await expect(handle.refreshHooks()).resolves.toBeUndefined()
   })
 })
 
@@ -1031,54 +1061,52 @@ describe('startHost', () => {
     })
   })
 
-  it('forwards MCP management requests to the MCP service', async () => {
+  it('forwards hook management requests to the hook admin service', async () => {
     const host = fakeHost()
-    const mcpSummary = {
-      serverId: 'srv-1',
-      name: 'Demo',
-      kind: 'stdio' as const,
-      enabled: true,
-      status: 'disconnected' as const,
-      toolCount: 0,
-      updatedAt: 1,
+    const listed = {
+      hooks: [
+        {
+          hookId: 'global:1',
+          source: 'global' as const,
+          event: 'afterToolCall' as const,
+          command: 'echo hi',
+          loaded: true,
+        },
+      ],
+      skipped: [],
+      projectHooksLoaded: true,
     }
-    const mcpDetail = {
-      ...mcpSummary,
-      env: [],
-      auth: 'none' as const,
-      tokenConfigured: false,
-      tools: [],
-      command: 'echo',
+    const hookAdmin = {
+      list: vi.fn(() => listed),
+      create: vi.fn(() => listed),
+      update: vi.fn(() => listed),
+      delete: vi.fn(() => listed),
     }
-    const mcpAdmin = {
-      list: vi.fn(() => ({ servers: [mcpSummary] })),
-      get: vi.fn(() => mcpDetail),
-      create: vi.fn(async () => mcpDetail),
-      update: vi.fn(async () => mcpDetail),
-      delete: vi.fn(() => ({})),
-    }
-    const { supervisor } = setup(host, { mcpAdmin })
+    const { supervisor } = setup(host, { hookAdmin })
     await supervisor.startHost(init)
 
-    await expect(host.endpoint?.request('host.mcp.list', {})).resolves.toEqual({
-      servers: [mcpSummary],
-    })
-    await expect(host.endpoint?.request('host.mcp.get', { serverId: 'srv-1' })).resolves.toEqual(
-      mcpDetail,
-    )
-    const input = { name: 'Demo', kind: 'stdio' as const, command: 'echo' }
-    await expect(host.endpoint?.request('host.mcp.create', input)).resolves.toEqual(mcpDetail)
-    expect(mcpAdmin.create).toHaveBeenCalledWith(input)
-    await expect(
-      host.endpoint?.request('host.mcp.update', { serverId: 'srv-1', server: input }),
-    ).resolves.toEqual(mcpDetail)
-    await expect(host.endpoint?.request('host.mcp.delete', { serverId: 'srv-1' })).resolves.toEqual(
-      {},
-    )
+    await expect(host.endpoint?.request('host.hooks.list', {})).resolves.toEqual(listed)
+    expect(hookAdmin.list).toHaveBeenCalledWith('s1')
+
+    const createInput = { source: 'global' as const, event: 'beforeTurn' as const, command: 'echo' }
+    await expect(host.endpoint?.request('host.hooks.create', createInput)).resolves.toEqual(listed)
+    expect(hookAdmin.create).toHaveBeenCalledWith('s1', createInput)
+
+    const updateInput = {
+      hookId: 'global:1',
+      fingerprint: 'abc',
+      command: 'echo ok',
+    }
+    await expect(host.endpoint?.request('host.hooks.update', updateInput)).resolves.toEqual(listed)
+    expect(hookAdmin.update).toHaveBeenCalledWith('s1', updateInput)
+
+    const deleteInput = { hookId: 'global:1', fingerprint: 'abc' }
+    await expect(host.endpoint?.request('host.hooks.delete', deleteInput)).resolves.toEqual(listed)
+    expect(hookAdmin.delete).toHaveBeenCalledWith('s1', deleteInput)
 
     const unsupported = fakeHost()
     await setup(unsupported).supervisor.startHost(init)
-    await expect(unsupported.endpoint?.request('host.mcp.list', {})).rejects.toMatchObject({
+    await expect(unsupported.endpoint?.request('host.hooks.list', {})).rejects.toMatchObject({
       code: 'run.unsupported',
     })
   })
