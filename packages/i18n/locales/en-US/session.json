@@ -1374,5 +1374,21 @@
   "messages.autoHandle": "Handle incoming requests automatically when idle",
   "messages.autoHandleHint": "When on, a request from another session in this project starts an unattended turn while this session is idle; approvals still follow unattended rules.",
   "messages.autoHandleSaving": "Saving…",
-  "messages.autoHandleFailed": "Could not update the auto-handle switch. Try again."
+  "messages.autoHandleFailed": "Could not update the auto-handle switch. Try again.",
+  "chat.hookTrust.bannerUntrusted": "This project contains an untrusted .cairn/hooks.json file; project hooks are disabled.",
+  "chat.hookTrust.bannerChanged": "This project's .cairn/hooks.json has changed; previous trust was invalidated and needs review.",
+  "chat.hookTrust.review": "Review & Decide",
+  "chat.hookTrust.dialogTitle": "Review Project Hooks",
+  "chat.hookTrust.dialogDescription": "Enable only if you trust every command below. Any single-byte edit invalidates trust automatically.",
+  "chat.hookTrust.fileHash": "Config SHA-256: {{hash}}",
+  "chat.hookTrust.emptyHooks": "No valid hook entries were parsed.",
+  "chat.hookTrust.trust": "Trust Current Version",
+  "chat.hookTrust.trusting": "Saving trust…",
+  "chat.hookTrust.keepDisabled": "Keep Disabled",
+  "chat.hookTrust.failed": "Could not save project hook trust. Try again.",
+  "tool.hooks.running": "Running hook {{hookId}}",
+  "tool.hooks.allow": "Hook {{hookId}} allowed",
+  "tool.hooks.block": "Hook {{hookId}} blocked",
+  "tool.hooks.error": "Hook {{hookId}} failed",
+  "tool.hooks.skipped": "Hook {{hookId}} skipped"
 }
