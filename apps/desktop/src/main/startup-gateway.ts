@@ -5,6 +5,7 @@
 import { join } from 'node:path'
 import { nativeTheme } from 'electron'
 import { createPromptSuggestionService } from './services/prompt-suggestion-service.js'
+import { createSideQuestionService } from './services/side-question-service.js'
 import { createRendererGateway } from './services/renderer-gateway.js'
 import type { SessionManager } from './services/session-manager-types.js'
 import { createAppInfoCommands } from './services/app-info-service.js'
@@ -77,6 +78,13 @@ export function createStartupGateway(deps: StartupGatewayDeps) {
     credentials,
     onError: reportError,
   })
+  const sideQuestions = createSideQuestionService({
+    events,
+    settings,
+    credentials,
+    sessionModel: (sessionId) => storage.sessions.get(sessionId)?.model,
+    onError: reportError,
+  })
   const gateway = createRendererGateway({
     appInfo: createAppInfoCommands(
       () => appInfo,
@@ -86,6 +94,7 @@ export function createStartupGateway(deps: StartupGatewayDeps) {
     events,
     ensureSessionWorkspace,
     promptSuggestions,
+    sideQuestions,
     viewSnapshots: storage.sessionViewSnapshots,
     diagnostics,
     onFallbackAction: deps['onFallbackAction'],
