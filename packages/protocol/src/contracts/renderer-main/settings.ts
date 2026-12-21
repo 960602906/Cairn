@@ -2,7 +2,12 @@ import { z } from 'zod'
 import { ErrorInfo, Id, ModelRef, Timestamp } from '../../common.js'
 import { INSTRUCTIONS_MAX_LENGTH } from '../../limits.js'
 import { McpToolLoadingMode } from '../../mcp.js'
-import { PermissionMode, PermissionRule } from '../../permissions.js'
+import {
+  PermissionExplainResult,
+  PermissionMode,
+  PermissionRule,
+  ToolCategory,
+} from '../../permissions.js'
 import {
   CONFIG_ID_PATTERN,
   IconSource,
@@ -335,5 +340,19 @@ export const settingsRequests = {
   'permissions.delete': {
     params: z.object({ ruleId: Id }),
     result: z.object({}),
+  },
+  /**
+   * 权限规则试运行器与断言自检（M15-03）：无副作用判定一条测试命令/路径的命中规则链、强制守卫与最终效果。
+   */
+  'permissions.test': {
+    params: z.object({
+      tool: z.string().min(1).max(128),
+      category: ToolCategory.optional(),
+      target: z.string().max(4000).optional(),
+      mode: PermissionMode.optional(),
+      projectId: Id.optional(),
+      draftRule: PermissionRule.optional(),
+    }),
+    result: PermissionExplainResult,
   },
 }

@@ -161,6 +161,7 @@ export function createStartupGateway(deps: StartupGatewayDeps) {
         sessions.refreshPermissions()
         return {}
       },
+      test: (params) => permissions.testRule(params),
     },
     changes,
     checkpoints,

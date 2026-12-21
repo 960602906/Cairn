@@ -174,6 +174,7 @@ export interface PermissionCommands {
   readonly list: Handler<'permissions.list'>
   readonly add: Handler<'permissions.add'>
   readonly delete: Handler<'permissions.delete'>
+  readonly test?: Handler<'permissions.test'>
 }
 
 /** 命令沙箱状态（M5-05）：设置页显示当前配置与能力探测。 */

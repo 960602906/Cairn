@@ -7,6 +7,9 @@
 
 ### Added
 
+- 权限规则自检与试运行器（M15-03）：新增 `@cairn/core` 无副作用诊断引擎 `explainPermission` 与正反例断言校验 `validateRuleAssertions`（支持在 `PermissionRule.assertions` 中声明 `shouldMatch` / `shouldNotMatch` 防止 `git *` 等过宽通配符误放行）；新增 `permissions.test` 只读 IPC 并在「设置 → 权限与审批」内置「权限规则测试器」面板，实时展示最终判定、命中规则链（含被压制条目）、命令分段与强制安全守卫。
+  Permission rule self-test and tester (M15-03): added side-effect-free `explainPermission` and `validateRuleAssertions` in `@cairn/core` (supporting optional `PermissionRule.assertions` `shouldMatch` / `shouldNotMatch` checks to catch overly broad wildcards like `git *`); added read-only `permissions.test` IPC and a Permission Rule Tester panel under Settings → Permissions displaying the final decision, full matched rule chain with suppressed entries, parsed command segments, and safety guards.
+
 - MCP 工具按需发现与懒加载（M15-02）：当会话可用 MCP 工具数超过阈值（默认 15，可在「设置 → MCP 服务」切换自动 / 始终全量 / 始终按需及自定义阈值）时，自动改向模型暴露轻量只读元工具 `search_mcp_tools` 与系统提示词稳定层 Server 目录摘要；检索命中的工具经 `RunEngine.refreshTools` 在同一轮下一步即时激活并保留完整第三方权限审批与 Hooks 约束，同时在上下文圆环明细展示已激活工具数与估算节省 Token。
   On-demand MCP tool search and lazy loading (M15-02): when available MCP tools exceed the threshold (default 15, configurable under Settings → MCP Servers as auto / eager / lazy), Cairn exposes a lightweight read-only `search_mcp_tools` meta-tool and a cache-friendly server catalog summary instead of sending all third-party schemas upfront; matched tools activate immediately on the next step of the same turn via `RunEngine.refreshTools` while preserving `third-party` approvals and hooks, with active/total counts and estimated saved tokens shown in the context breakdown.
 

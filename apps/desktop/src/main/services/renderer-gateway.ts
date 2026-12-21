@@ -486,6 +486,10 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       endpoint.handle('permissions.list', (params) => permissions.list(params))
       endpoint.handle('permissions.add', (params) => permissions.add(params))
       endpoint.handle('permissions.delete', (params) => permissions.delete(params))
+      endpoint.handle('permissions.test', (params) => {
+        if (!permissions.test) throw new RpcError('run.unsupported')
+        return permissions.test(params)
+      })
       endpoint.handle('changes.list', (params) => changes.list(params))
       endpoint.handle('changes.revert', (params) => changes.revert(params))
       endpoint.handle('changes.revertHunk', (params) => changes.revertHunk(params))

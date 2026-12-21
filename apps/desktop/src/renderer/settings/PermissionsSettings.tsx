@@ -17,6 +17,7 @@ import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { projectDisplayName } from '../project-name.js'
 import { useSessionStore } from '../store-context.js'
+import { PermissionRuleTester } from './PermissionRuleTester.js'
 import { SandboxSettings } from './SandboxSettings.js'
 import { Button, cn, IconButton, SegmentedControl, Spinner } from '../ui/index.js'
 import { Field, inputClass, selectClass as baseSelectClass, SettingsCard } from './Field.js'
@@ -366,6 +367,7 @@ export function PermissionsSettings() {
           </div>
         )}
       </div>
+      <PermissionRuleTester mode={mode} />
       <SandboxSettings />
     </>
   )
