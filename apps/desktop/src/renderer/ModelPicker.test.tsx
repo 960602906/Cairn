@@ -93,32 +93,58 @@ const strong = { providerId: 'p2', modelId: 'strong' }
 const think = { providerId: 'p1', modelId: 'think' }
 
 describe('buildModelPickerRows', () => {
-  it('groups by provider, omits disabled models, and lifts recents without double-listing', () => {
+  it('keeps full provider groups when recents are a subset of enabled models', () => {
     const choices = enabledModelChoices(providers)
     expect(choices.map((c) => c.name)).toEqual(['fast', '思考', '强'])
 
     const { rows, options } = buildModelPickerRows(choices, [strong, fast], '', '最近使用')
-    expect(options.map((o) => o.name)).toEqual(['强', 'fast', '思考'])
+    expect(options.map((o) => o.name)).toEqual(['强', 'fast', 'fast', '思考', '强'])
     expect(rows.filter((r) => r.kind === 'header').map((r) => r.label)).toEqual([
       '最近使用',
       '供应商一',
+      '供应商二',
     ])
-    // 最近里的强与 fast 不再出现在供应商分组。
     expect(
       rows
         .filter((r) => r.kind === 'option')
         .map((r) => (r.kind === 'option' ? r.choice.name : '')),
-    ).toEqual(['强', 'fast', '思考'])
-    expect(rows.find((r) => r.kind === 'header' && r.key === 'provider:p2')).toBeUndefined()
+    ).toEqual(['强', 'fast', 'fast', '思考', '强'])
+    const keys = rows.map((r) => r.key)
+    expect(new Set(keys).size).toBe(keys.length)
     const p1 = rows.find((r) => r.kind === 'header' && r.key === 'provider:p1')
     expect(p1?.kind === 'header' ? p1.protocol : undefined).toBe('openai')
+    const p2 = rows.find((r) => r.kind === 'header' && r.key === 'provider:p2')
+    expect(p2?.kind === 'header' ? p2.protocol : undefined).toBe('anthropic')
   })
 
-  it('filters by display name, model id, and provider name', () => {
+  it('hides the recent section when recents already cover all enabled models or have none', () => {
     const choices = enabledModelChoices(providers)
-    expect(
-      buildModelPickerRows(choices, [strong], '强', '最近').options.map((o) => o.name),
-    ).toEqual(['强'])
+
+    const allRecent = buildModelPickerRows(choices, [strong, fast, think], '', '最近使用')
+    expect(allRecent.rows.filter((r) => r.kind === 'header').map((r) => r.label)).toEqual([
+      '供应商一',
+      '供应商二',
+    ])
+    expect(allRecent.options.map((o) => o.name)).toEqual(['fast', '思考', '强'])
+
+    const noRecent = buildModelPickerRows(
+      choices,
+      [{ providerId: 'p1', modelId: 'off' }],
+      '',
+      '最近使用',
+    )
+    expect(noRecent.rows.filter((r) => r.kind === 'header').map((r) => r.label)).toEqual([
+      '供应商一',
+      '供应商二',
+    ])
+    expect(noRecent.options.map((o) => o.name)).toEqual(['fast', '思考', '强'])
+  })
+
+  it('filters by display name, model id, and provider name without showing recents', () => {
+    const choices = enabledModelChoices(providers)
+    const byName = buildModelPickerRows(choices, [strong], '强', '最近')
+    expect(byName.rows.filter((r) => r.kind === 'header').map((r) => r.label)).toEqual(['供应商二'])
+    expect(byName.options.map((o) => o.name)).toEqual(['强'])
     expect(
       buildModelPickerRows(choices, [], 'fast', '最近').options.map((o) => o.ref.modelId),
     ).toEqual(['fast'])
@@ -285,7 +311,7 @@ describe('ModelPicker', () => {
     ])
   })
 
-  it('shows a recent section and provider protocol icons', async () => {
+  it('shows a recent section alongside complete provider groups and protocol icons', async () => {
     rememberRecentModel(strong)
     render(
       <I18nextProvider i18n={createI18n('zh-CN')}>
@@ -302,16 +328,130 @@ describe('ModelPicker', () => {
     )
     expect(screen.getByText('最近使用')).toBeTruthy()
     expect(screen.getByText('供应商一')).toBeTruthy()
-    // 最近里的强不在供应商二分组重复列出。
-    expect(screen.queryByText('供应商二')).toBeNull()
+    expect(screen.getByText('供应商二')).toBeTruthy()
     const list = screen.getByRole('listbox', { name: '下一轮使用的模型' })
     expect(
       within(list)
         .getAllByRole('option')
         .map((el) => el.textContent),
-    ).toEqual(
-      expect.arrayContaining([expect.stringContaining('强'), expect.stringContaining('fast')]),
+    ).toEqual([
+      expect.stringContaining('强'),
+      expect.stringContaining('fast'),
+      expect.stringContaining('思考'),
+      expect.stringContaining('强'),
+    ])
+  })
+
+  it('hides the recent section when all enabled models are in recents', () => {
+    rememberRecentModel(fast)
+    rememberRecentModel(think)
+    rememberRecentModel(strong)
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <ModelPicker
+          providers={providers}
+          model={strong}
+          fixed={false}
+          disabled={false}
+          open
+          onOpenChange={() => {}}
+          onSelect={() => {}}
+        />
+      </I18nextProvider>,
     )
+    expect(screen.queryByText('最近使用')).toBeNull()
+    expect(screen.getByText('供应商一')).toBeTruthy()
+    expect(screen.getByText('供应商二')).toBeTruthy()
+    const list = screen.getByRole('listbox', { name: '下一轮使用的模型' })
+    expect(within(list).getAllByRole('option')).toHaveLength(3)
+  })
+
+  it('checks both occurrences of a duplicated selected model and handles focus, hover, and keyboard independently', async () => {
+    const user = userEvent.setup()
+    rememberRecentModel(strong)
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <ModelPicker
+          providers={providers}
+          model={strong}
+          fixed={false}
+          disabled={false}
+          open
+          onOpenChange={() => {}}
+          onSelect={() => {}}
+        />
+      </I18nextProvider>,
+    )
+    const list = screen.getByRole('listbox', { name: '下一轮使用的模型' })
+    await waitFor(() => expect(document.activeElement).toBe(list))
+
+    const strongOptions = within(list).getAllByRole('option', { name: /强/ })
+    expect(strongOptions).toHaveLength(2)
+    const [recentRow, groupedRow] = strongOptions as [HTMLElement, HTMLElement]
+    expect(recentRow.getAttribute('aria-selected')).toBe('true')
+    expect(groupedRow.getAttribute('aria-selected')).toBe('true')
+    expect(recentRow.querySelector('svg')).not.toBeNull()
+    expect(groupedRow.querySelector('svg')).not.toBeNull()
+    expect(recentRow.id).not.toBe(groupedRow.id)
+
+    expect(recentRow.getAttribute('data-active')).toBe('true')
+    expect(groupedRow.getAttribute('data-active')).toBe('false')
+    expect(list.getAttribute('aria-activedescendant')).toBe(recentRow.id)
+
+    await user.keyboard('{ArrowDown}')
+    expect(screen.getByRole('option', { name: /^fast/ }).getAttribute('data-active')).toBe('true')
+    await user.keyboard('{ArrowDown}')
+    expect(screen.getByRole('option', { name: /思考/ }).getAttribute('data-active')).toBe('true')
+    await user.keyboard('{ArrowDown}')
+    expect(groupedRow.getAttribute('data-active')).toBe('true')
+    expect(recentRow.getAttribute('data-active')).toBe('false')
+    expect(list.getAttribute('aria-activedescendant')).toBe(groupedRow.id)
+
+    await user.keyboard('{ArrowUp}')
+    expect(screen.getByRole('option', { name: /思考/ }).getAttribute('data-active')).toBe('true')
+
+    fireEvent.mouseEnter(recentRow)
+    expect(recentRow.getAttribute('data-active')).toBe('true')
+    expect(groupedRow.getAttribute('data-active')).toBe('false')
+    expect(list.getAttribute('aria-activedescendant')).toBe(recentRow.id)
+
+    fireEvent.mouseEnter(groupedRow)
+    expect(groupedRow.getAttribute('data-active')).toBe('true')
+    expect(recentRow.getAttribute('data-active')).toBe('false')
+    expect(list.getAttribute('aria-activedescendant')).toBe(groupedRow.id)
+  })
+
+  it('styles group headers stronger than model names with 28px header height and 14px icons', () => {
+    rememberRecentModel(strong)
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <ModelPicker
+          providers={providers}
+          model={fast}
+          fixed={false}
+          disabled={false}
+          open
+          onOpenChange={() => {}}
+          onSelect={() => {}}
+        />
+      </I18nextProvider>,
+    )
+    const recentHeader = screen.getByText('最近使用').parentElement!
+    const providerHeader = screen.getByText('供应商一').parentElement!
+    for (const header of [recentHeader, providerHeader]) {
+      expect(header.className).toContain('text-code')
+      expect(header.className).toContain('font-semibold')
+      expect(header.className).toContain('text-fg2')
+      expect(header.className).toContain('h-7')
+      expect(header.style.height).toBe('28px')
+    }
+    expect(providerHeader.querySelector('svg')?.getAttribute('class')).toContain('size-3.5')
+
+    const list = screen.getByRole('listbox', { name: '下一轮使用的模型' })
+    const modelName = within(list).getByText('fast')
+    expect(modelName.className).toContain('text-note')
+    expect(modelName.className).toContain('text-fg')
+    expect(modelName.className).not.toContain('text-ui')
   })
 
   it('lands on the current model so Enter does not switch away', async () => {
@@ -577,7 +717,7 @@ describe('ModelPicker', () => {
     const current = { providerId: 'prov-anthropic', modelId: 'anthropic-m0' }
 
     const { rows } = buildModelPickerRows(choices, [recentB, recentA], '', '最近使用')
-    // 最近 2 + 三个供应商头 + 34 个分组模型 = 远超虚拟化阈值。
+    // 最近 2 + 最近头 1 + 三个供应商头 + 36 个分组模型 = 42 行，远超虚拟化阈值。
     expect(rows.length).toBeGreaterThan(MODEL_PICKER_VIRTUALIZE_AFTER)
     expect(rows.filter((r) => r.kind === 'header').map((r) => r.label)).toEqual([
       '最近使用',
@@ -590,12 +730,13 @@ describe('ModelPicker', () => {
         .filter((r) => r.kind === 'header' && r.key.startsWith('provider:'))
         .map((r) => (r.kind === 'header' ? r.protocol : undefined)),
     ).toEqual(['openai', 'anthropic', 'gemini'])
-    // 最近项不在供应商分组里重复。
+    // 供应商分组始终完整保留全部启用模型，包含最近使用过的模型。
     const groupedKeys = rows
       .filter((r) => r.kind === 'option' && !r.key.startsWith('recent:'))
       .map((r) => (r.kind === 'option' ? `${r.choice.ref.providerId}/${r.choice.ref.modelId}` : ''))
-    expect(groupedKeys).not.toContain('prov-openai/openai-m5')
-    expect(groupedKeys).not.toContain('prov-gemini/gemini-m3')
+    expect(groupedKeys).toHaveLength(36)
+    expect(groupedKeys).toContain('prov-openai/openai-m5')
+    expect(groupedKeys).toContain('prov-gemini/gemini-m3')
 
     const onSelectThinkingLevel = vi.fn()
     render(
@@ -630,13 +771,14 @@ describe('ModelPicker', () => {
     expect(mountedNearCurrent).toBeLessThan(choices.length)
     expect(mountedNearCurrent).toBeLessThanOrEqual(MODEL_PICKER_VIRTUALIZE_AFTER + 12)
     const spacer = list.firstElementChild as HTMLElement
-    expect(Number.parseInt(spacer.style.height, 10)).toBeGreaterThan(288)
+    // 4 个分组头 * 28px + 38 个选项 * 32px = 1328px。
+    expect(Number.parseInt(spacer.style.height, 10)).toBe(4 * 28 + 38 * 32)
 
     // 滚到顶部：最近分区可见，且带协议图标的供应商头出现在分组里。
     Object.defineProperty(list, 'scrollTop', { configurable: true, writable: true, value: 0 })
     fireEvent.scroll(list)
     await waitFor(() => expect(screen.getByText('最近使用')).toBeTruthy())
-    expect(within(list).getByRole('option', { name: /OPENAI 模型 5/ })).toBeTruthy()
+    expect(within(list).getAllByRole('option', { name: /OPENAI 模型 5/ })).toHaveLength(2)
     expect(within(list).getByRole('option', { name: /GEMINI 模型 3/ })).toBeTruthy()
     await waitFor(() => expect(screen.getByText('供应商openai')).toBeTruthy())
     expect(screen.getByText('供应商openai').parentElement?.querySelector('svg')).toBeTruthy()

@@ -32,7 +32,7 @@ import { RemoteIcon } from './settings/providers/shared.js'
 import { ThinkingIntensitySlider } from './ThinkingIntensitySlider.js'
 import { cn, Popover, PopoverContent, PopoverTrigger, scrollIntoViewIfNeeded } from './ui/index.js'
 
-const HEADER_H = 26
+const HEADER_H = 28
 const ROW_H = 32
 const LIST_MAX_H = 288
 /** 超过这个行数才开虚拟滚动，短列表直接渲染以免测试与键盘焦点绕弯。 */
@@ -62,7 +62,12 @@ function matchesQuery(choice: ModelChoice, query: string): boolean {
   return hay.includes(query)
 }
 
-/** 组装列表行：搜索为空时顶部是最近（并从供应商分组里去掉，避免双列）；有搜索词时只按供应商分组。 */
+/**
+ * 组装列表行：
+ * - 供应商分组始终完整保留所有匹配模型；
+ * - 无搜索词且「最近使用」存在可用模型、但未覆盖全部启用模型时，在顶部额外展示「最近使用」分组；
+ * - 有搜索词，或「最近使用」为空 / 已包含全部启用模型时，只按供应商分组展示。
+ */
 export function buildModelPickerRows(
   choices: readonly ModelChoice[],
   recent: readonly ModelRef[],
@@ -71,16 +76,15 @@ export function buildModelPickerRows(
 ): { readonly rows: readonly ListRow[]; readonly options: readonly ModelChoice[] } {
   const text = query.trim().toLowerCase()
   const filtered = choices.filter((choice) => matchesQuery(choice, text))
-  const recentChoices =
-    text === '' ? resolveRecentChoices(filtered, recent).filter((c) => matchesQuery(c, text)) : []
+  const recentChoices = text === '' ? resolveRecentChoices(filtered, recent) : []
   const recentKeys = new Set(recentChoices.map((c) => modelRefKey(c.ref)))
-  const groupedSource =
-    text === '' ? filtered.filter((choice) => !recentKeys.has(modelRefKey(choice.ref))) : filtered
+  const showRecent =
+    recentChoices.length > 0 && filtered.some((choice) => !recentKeys.has(modelRefKey(choice.ref)))
 
   const rows: ListRow[] = []
   const options: ModelChoice[] = []
 
-  if (recentChoices.length > 0) {
+  if (showRecent) {
     rows.push({ kind: 'header', key: 'recent', label: recentLabel })
     for (const choice of recentChoices) {
       rows.push({
@@ -94,7 +98,7 @@ export function buildModelPickerRows(
   }
 
   let lastProviderId: string | undefined
-  for (const choice of groupedSource) {
+  for (const choice of filtered) {
     if (choice.ref.providerId !== lastProviderId) {
       lastProviderId = choice.ref.providerId
       rows.push({
@@ -225,7 +229,12 @@ export function ModelPicker({
   )
   const offsets = useMemo(() => rowOffsets(rows), [rows])
   const totalHeight = offsets[offsets.length - 1] ?? 0
-  const selectedOption = options[Math.min(active, Math.max(0, options.length - 1))]
+  const clampedActive = options.length === 0 ? -1 : Math.min(active, options.length - 1)
+  const selectedOption = clampedActive === -1 ? undefined : options[clampedActive]
+  const activeOptionRow =
+    clampedActive === -1
+      ? undefined
+      : rows.find((row) => row.kind === 'option' && row.optionIndex === clampedActive)
 
   const virtualize = rows.length > MODEL_PICKER_VIRTUALIZE_AFTER
   const visible = useMemo(() => {
@@ -274,9 +283,9 @@ export function ModelPicker({
 
   // 高亮项滚进可视区（虚拟列表同步 scrollTop；短列表用 scrollIntoView）。
   useLayoutEffect(() => {
-    if (!open || options.length === 0) return
+    if (!open || clampedActive === -1) return
     const rowIndex = rows.findIndex(
-      (row) => row.kind === 'option' && row.optionIndex === Math.min(active, options.length - 1),
+      (row) => row.kind === 'option' && row.optionIndex === clampedActive,
     )
     if (rowIndex === -1) return
     const top = offsets[rowIndex]!
@@ -295,7 +304,7 @@ export function ModelPicker({
       return
     }
     scrollIntoViewIfNeeded(listRef.current?.querySelector<HTMLElement>('[data-active="true"]'))
-  }, [open, active, options.length, rows, offsets, virtualize])
+  }, [open, clampedActive, rows, offsets, virtualize])
 
   const close = (focusBack: boolean) => {
     onOpenChange(false)
@@ -339,7 +348,7 @@ export function ModelPicker({
 
   const showThinking = onSelectThinkingLevel !== undefined && current !== undefined
   const activeDescendant =
-    selectedOption === undefined ? undefined : `${listId}-${modelRefKey(selectedOption.ref)}`
+    activeOptionRow === undefined ? undefined : `${listId}-${activeOptionRow.key}`
 
   return (
     <Popover
@@ -440,9 +449,7 @@ export function ModelPicker({
                     row={row}
                     listId={listId}
                     model={model}
-                    activeKey={
-                      selectedOption === undefined ? undefined : modelRefKey(selectedOption.ref)
-                    }
+                    activeIndex={clampedActive}
                     providersById={providersById}
                     catalog={catalog}
                     onHover={setActive}
@@ -458,9 +465,7 @@ export function ModelPicker({
                 row={row}
                 listId={listId}
                 model={model}
-                activeKey={
-                  selectedOption === undefined ? undefined : modelRefKey(selectedOption.ref)
-                }
+                activeIndex={clampedActive}
                 providersById={providersById}
                 catalog={catalog}
                 onHover={setActive}
@@ -512,7 +517,7 @@ function ProviderHeaderIcon({
     template?.id === 'deepseek' ? (
       <DeepseekIcon className="size-3.5" />
     ) : (
-      <ProviderBrandIcon kind={protocol} className="size-3" />
+      <ProviderBrandIcon kind={protocol} className="size-3.5" />
     )
   if (source === undefined) return fallback
   return (
@@ -528,7 +533,7 @@ function PickerRow({
   row,
   listId,
   model,
-  activeKey,
+  activeIndex,
   providersById,
   catalog,
   onHover,
@@ -537,7 +542,7 @@ function PickerRow({
   readonly row: ListRow
   readonly listId: string
   readonly model: ModelRef | undefined
-  readonly activeKey: string | undefined
+  readonly activeIndex: number
   readonly providersById: ReadonlyMap<string, ProviderConfig>
   readonly catalog: readonly ProviderTemplate[]
   readonly onHover: (index: number) => void
@@ -548,13 +553,13 @@ function PickerRow({
     return (
       <div
         role="presentation"
-        className="flex h-[26px] items-center gap-1.5 px-1.5 text-micro font-medium text-faint"
+        className="flex h-7 items-center gap-1.5 px-1.5 text-code font-semibold text-fg2"
         style={{ height: HEADER_H } satisfies CSSProperties}
       >
         {row.protocol !== undefined && (
           <span
             aria-hidden
-            className="inline-grid size-3.5 shrink-0 place-items-center text-muted"
+            className="inline-grid size-3.5 shrink-0 place-items-center text-fg2"
             title={row.label}
           >
             <ProviderHeaderIcon provider={provider} protocol={row.protocol} catalog={catalog} />
@@ -567,11 +572,10 @@ function PickerRow({
 
   const choice = row.choice
   const selected = sameModel(model, choice.ref)
-  const optionKey = modelRefKey(choice.ref)
-  const isActive = activeKey === optionKey
+  const isActive = activeIndex === row.optionIndex
   return (
     <div
-      id={`${listId}-${optionKey}`}
+      id={`${listId}-${row.key}`}
       role="option"
       aria-selected={selected}
       data-active={isActive}
@@ -586,7 +590,7 @@ function PickerRow({
       )}
       style={{ height: ROW_H }}
     >
-      <span className="min-w-0 flex-1 truncate text-ui text-fg">{choice.name}</span>
+      <span className="min-w-0 flex-1 truncate text-note text-fg">{choice.name}</span>
       <ModelMetaChips choice={choice} />
       {selected && <Check aria-hidden className="size-3.5 shrink-0 text-fg" />}
     </div>
