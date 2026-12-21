@@ -321,6 +321,18 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
       latestBrief(events.readTypes(sessionId, [EventTypes.SESSION_BRIEF_UPDATED]))?.content,
     loadSkills: (sessionId, agent) => agents.skillsFor(agent, sessionId),
     resolveMcpTools: (_sessionId, agent) => agents.mcpToolsFor(agent),
+    resolveMcpToolLoading: () => {
+      const current = settings.get()
+      if (current.mcpToolLoadingMode === undefined && current.mcpLazyLoadThreshold === undefined) {
+        return undefined
+      }
+      return {
+        ...(current.mcpToolLoadingMode ? { mode: current.mcpToolLoadingMode } : {}),
+        ...(current.mcpLazyLoadThreshold !== undefined
+          ? { threshold: current.mcpLazyLoadThreshold }
+          : {}),
+      }
+    },
     // 团队模板（M7-09）：普通会话并入选中的模板（最新已发布版本）。
     resolveAgentDefinition: (agent, sessionId) => {
       if (sessionId === undefined) return agents.definition(agent)

@@ -8,6 +8,7 @@ import {
   normalizeMcpTool,
   planToolVisible,
   REMEMBER_TOOL,
+  SEARCH_MCP_TOOLS_NAME,
   taskListToolVisible,
   UPDATE_MEMORY_TOOL,
   ToolError,
@@ -81,21 +82,34 @@ export function createMcpToolRegistrar(
   }
 }
 
-/** 当前模式与执行阶段下模型能看到的工具（计划 / 任务列表 / 记忆按模式过滤）。 */
+export interface VisibleToolSpecsOptions {
+  readonly lazyMcp?: boolean
+  readonly activatedMcpNames?: ReadonlySet<string>
+}
+
+/** 当前模式与执行阶段下模型能看到的工具（计划 / 任务列表 / 记忆按模式过滤，MCP 按懒加载状态过滤）。 */
 export function visibleToolSpecs(
   registry: ToolRegistry,
   agentDefinition: AgentDefinition | undefined,
   mode: 'normal' | 'plan',
   executing: boolean,
+  options?: VisibleToolSpecsOptions,
 ) {
-  return registry.specs(
-    (definition) =>
+  const lazyMcp = options?.lazyMcp === true
+  const activated = options?.activatedMcpNames
+  return registry.specs((definition) => {
+    if (definition.name === SEARCH_MCP_TOOLS_NAME) return lazyMcp
+    if (lazyMcp && definition.source?.kind === 'mcp' && !activated?.has(definition.name)) {
+      return false
+    }
+    return (
       planToolVisible(definition.name, mode, executing) &&
       taskListToolVisible(definition.name, mode, executing) &&
       // 计划轮不写记忆：这一轮只读并提出计划。
       (definition.name !== REMEMBER_TOOL || mode === 'normal') &&
       (definition.name !== FORGET_TOOL || mode === 'normal') &&
       (definition.name !== UPDATE_MEMORY_TOOL || mode === 'normal') &&
-      toolSelected(agentDefinition?.tools, definition),
-  )
+      toolSelected(agentDefinition?.tools, definition)
+    )
+  })
 }

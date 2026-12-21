@@ -7,6 +7,7 @@ import {
   type CanonicalMessage,
   type ModelRef,
   type RunSnapshotInput,
+  type RunSnapshotMcpTools,
   type RunSnapshotMessage,
   type RunSnapshotSection,
   type RunSnapshotSkill,
@@ -40,6 +41,7 @@ export interface BuildRunSnapshotInput {
   readonly stepId?: string
   readonly systemPrompt: string
   readonly tools: readonly RuntimeToolSpec[]
+  readonly mcpTools?: RunSnapshotMcpTools | undefined
   readonly skills?: readonly {
     readonly name: string
     readonly description: string
@@ -230,6 +232,7 @@ export function buildRunSnapshot(input: BuildRunSnapshotInput): RunSnapshotInput
               : { items: input.memory.items.map((item) => ({ ...item })) }),
           },
         }),
+    ...(input.mcpTools === undefined ? {} : { mcpTools: { ...input.mcpTools } }),
     tools,
     history: {
       messages: input.history.length,

@@ -38,7 +38,7 @@ import {
 import { BaseUrl, ModelCompat, ModelProfile, ProviderKind } from '../providers.js'
 import { defineSide } from '../rpc.js'
 import { SkillCatalogEntry } from '../skills.js'
-import { McpToolExposure } from '../mcp.js'
+import { McpToolExposure, McpToolLoadingConfig } from '../mcp.js'
 import { hostMainAdminMethods } from './host-main-admin.js'
 import {
   SESSION_MESSAGE_CONTENT_MAX,
@@ -233,6 +233,8 @@ export const HostForMain = defineSide({
          * 由主进程的连接管理器执行。
          */
         mcpTools: z.array(McpToolExposure).optional(),
+        /** MCP 工具按需懒加载配置（M15-02）；省略时按 `auto`（阈值 15）判定。 */
+        mcpToolLoading: McpToolLoadingConfig.optional(),
         /** 本会话的独立产物目录绝对路径（ADR-0059）；提供后支持 `@artifacts/…` 读写与 `CAIRN_ARTIFACTS_DIR`。 */
         artifactsDir: z.string().min(1).optional(),
         /** 安全模式（M13-07）：下发给宿主，用于禁用浏览器预览等本地能力。 */

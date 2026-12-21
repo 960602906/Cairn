@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { ErrorInfo, Id, ModelRef, Timestamp } from '../../common.js'
 import { INSTRUCTIONS_MAX_LENGTH } from '../../limits.js'
+import { McpToolLoadingMode } from '../../mcp.js'
 import { PermissionMode, PermissionRule } from '../../permissions.js'
 import {
   CONFIG_ID_PATTERN,
@@ -137,6 +138,10 @@ export const Settings = z.object({
    * 受安全模式与并发冷启动上限保护。
    */
   lspAutoStartOnEdit: z.boolean().optional(),
+  /** MCP 工具 Schema 加载策略（M15-02）；默认 `auto`（省略）。 */
+  mcpToolLoadingMode: McpToolLoadingMode.optional(),
+  /** `auto` 模式下启用 MCP 工具懒加载的阈值（M15-02）；默认 15（省略）。 */
+  mcpLazyLoadThreshold: z.number().int().min(1).max(200).optional(),
 })
 export type Settings = z.infer<typeof Settings>
 
@@ -188,6 +193,10 @@ export const SettingsPatch = z.object({
   promptSuggestions: z.boolean().optional(),
   /** true 开启编辑时按需冷启动语言服务端（写入 true）；false 恢复默认（保存时省略）。 */
   lspAutoStartOnEdit: z.boolean().optional(),
+  /** `auto` 或 null 恢复默认（保存时省略）。 */
+  mcpToolLoadingMode: McpToolLoadingMode.nullable().optional(),
+  /** 15 或 null 恢复默认（保存时省略）。 */
+  mcpLazyLoadThreshold: z.number().int().min(1).max(200).nullable().optional(),
 })
 export type SettingsPatch = z.infer<typeof SettingsPatch>
 

@@ -824,5 +824,15 @@
   "hooks.test.passed": "Allowed ({{durationMs}} ms)",
   "hooks.test.blocked": "Blocked ({{durationMs}} ms)",
   "hooks.test.error": "Error ({{durationMs}} ms)",
-  "hooks.loadFailed": "Could not load hooks status. Try again."
+  "hooks.loadFailed": "Could not load hooks status. Try again.",
+  "mcp.loading.title": "On-demand tool loading (Tool Search)",
+  "mcp.loading.hint": "When enabled MCP tools exceed the threshold, only a compact server catalog is injected and tool schemas are activated on demand via search_mcp_tools.",
+  "mcp.loading.statusLazy": "Lazy loading active ({{count}} tools)",
+  "mcp.loading.statusEager": "Eager loading ({{count}} tools)",
+  "mcp.loading.modeAria": "MCP tool loading mode",
+  "mcp.loading.mode.auto": "Auto (lazy above threshold)",
+  "mcp.loading.mode.eager": "Always load all tools",
+  "mcp.loading.mode.lazy": "Always load on demand",
+  "mcp.loading.threshold": "Threshold",
+  "mcp.loading.thresholdAria": "MCP tool lazy-loading threshold"
 }

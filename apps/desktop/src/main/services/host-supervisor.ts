@@ -555,6 +555,7 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
         const shell = options.resolveShell?.()
         const safeMode = options.resolveSafeMode?.()
         const mcpTools = options.resolveMcpTools?.(sessionId, init.agent)
+        const mcpToolLoading = options.resolveMcpToolLoading?.()
         const agentDefinition = options.resolveAgentDefinition?.(init.agent, sessionId)
         const artifactsDir = options.resolveArtifactsDir?.(sessionId)
         const secondaryRoots = options.resolveSecondaryRoots?.(sessionId)
@@ -595,6 +596,7 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
             ...(safeMode ? { safeMode } : {}),
             ...(sandbox ? { sandbox } : {}),
             ...(mcpTools && mcpTools.length > 0 ? { mcpTools: [...mcpTools] } : {}),
+            ...(mcpToolLoading ? { mcpToolLoading } : {}),
           },
           { timeoutMs: startTimeoutMs },
         )

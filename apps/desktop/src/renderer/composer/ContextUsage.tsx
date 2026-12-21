@@ -211,6 +211,25 @@ export function ContextUsage({
             )}
           </section>
 
+          {snapshot?.mcpTools !== undefined && snapshot.mcpTools.total > 0 && (
+            <section className="border-t-hairline border-hair pt-3">
+              <div className="flex items-center justify-between gap-2 rounded-item bg-sunk px-2.5 py-2 text-note">
+                <span className="font-medium text-fg">{t('composer.context.mcpTitle')}</span>
+                <span className="tabular text-muted">
+                  {snapshot.mcpTools.lazy
+                    ? t('composer.context.mcpLazy', {
+                        activated: snapshot.mcpTools.activated,
+                        total: snapshot.mcpTools.total,
+                        saved: formatCompactTokens(snapshot.mcpTools.savedTokens),
+                      })
+                    : t('composer.context.mcpEager', {
+                        total: snapshot.mcpTools.total,
+                      })}
+                </span>
+              </div>
+            </section>
+          )}
+
           {snapshot?.memory !== undefined && (
             <section className="border-t-hairline border-hair pt-3">
               <div className="overflow-hidden rounded-item bg-sunk">

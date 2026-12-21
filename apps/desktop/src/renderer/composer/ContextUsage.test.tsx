@@ -194,4 +194,23 @@ describe('ContextUsage popover', () => {
     const popover = await screen.findByRole('dialog', { name: '上下文用量' })
     expect(within(popover).getByText('2 条')).toBeTruthy()
   })
+
+  it('renders MCP lazy loading and eager stats in context breakdown (M15-02)', async () => {
+    const user = userEvent.setup()
+    renderUsage({
+      inspection: {
+        tree: { sessionId: 's1', rootRunId: 'r1', generatedAt: 1, runs: [] },
+        snapshots: [
+          breakdownSnapshot({
+            mcpTools: { total: 24, activated: 3, lazy: true, savedTokens: 1500 },
+          }),
+        ],
+        settings: { projectPath: '.', workspacePath: '.', permissionRules: [] },
+      },
+    })
+    await user.click(screen.getByRole('button', { name: /上下文已用/ }))
+    const popover = await screen.findByRole('dialog', { name: '上下文用量' })
+    expect(within(popover).getByText('MCP 工具')).toBeTruthy()
+    expect(within(popover).getByText(/已激活 3 \/ 24/)).toBeTruthy()
+  })
 })

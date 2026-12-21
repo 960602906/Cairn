@@ -7,6 +7,9 @@
 
 ### Added
 
+- MCP 工具按需发现与懒加载（M15-02）：当会话可用 MCP 工具数超过阈值（默认 15，可在「设置 → MCP 服务」切换自动 / 始终全量 / 始终按需及自定义阈值）时，自动改向模型暴露轻量只读元工具 `search_mcp_tools` 与系统提示词稳定层 Server 目录摘要；检索命中的工具经 `RunEngine.refreshTools` 在同一轮下一步即时激活并保留完整第三方权限审批与 Hooks 约束，同时在上下文圆环明细展示已激活工具数与估算节省 Token。
+  On-demand MCP tool search and lazy loading (M15-02): when available MCP tools exceed the threshold (default 15, configurable under Settings → MCP Servers as auto / eager / lazy), Cairn exposes a lightweight read-only `search_mcp_tools` meta-tool and a cache-friendly server catalog summary instead of sending all third-party schemas upfront; matched tools activate immediately on the next step of the same turn via `RunEngine.refreshTools` while preserving `third-party` approvals and hooks, with active/total counts and estimated saved tokens shown in the context breakdown.
+
 - 无污染旁路提问与思考强度快捷指令（M15-01）：新增 `/btw [问题]` 斜杠指令与 `SideQuestionPopover` 浮层，基于当前会话有界只读快照调用辅助模型执行单轮无工具问答，支持主会话运行中随时提问、取消与一键复制，不写入主对话事件日志也不占用主上下文窗口（仅计入 `auxiliary: true` 辅助用量）；同步新增 `/effort <low|medium|high>` 思考强度快捷指令别名。
   Ephemeral side questions and effort shortcut (M15-01): added `/btw [question]` and `SideQuestionPopover` above the composer to answer single-shot questions from a bounded read-only session snapshot via the auxiliary model—usable even while a turn is running, with cancel and copy support, zero main conversation event writes, and zero context-ring growth (counted only as `auxiliary: true` usage); also added `/effort <low|medium|high>` as a quick thinking-level command.
 

@@ -205,6 +205,16 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
   const storedPromptSuggestions = (): boolean | undefined =>
     stored['promptSuggestions'] === false ? false : undefined
 
+  const storedMcpToolLoadingMode = () => {
+    const parsed = Settings.shape.mcpToolLoadingMode.safeParse(stored['mcpToolLoadingMode'])
+    return parsed.success && parsed.data !== 'auto' ? parsed.data : undefined
+  }
+
+  const storedMcpLazyLoadThreshold = (): number | undefined => {
+    const parsed = Settings.shape.mcpLazyLoadThreshold.safeParse(stored['mcpLazyLoadThreshold'])
+    return parsed.success && parsed.data !== 15 ? parsed.data : undefined
+  }
+
   const current = (): Settings => {
     const providers = storage.providers.list()
     const defaultModel = storedDefaultModel(providers)
@@ -220,6 +230,8 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
     const updateInstalledVersion = storedUpdateInstalledVersion()
     const hardwareAcceleration = storedHardwareAcceleration()
     const promptSuggestions = storedPromptSuggestions()
+    const mcpToolLoadingMode = storedMcpToolLoadingMode()
+    const mcpLazyLoadThreshold = storedMcpLazyLoadThreshold()
     return {
       locale: resolveLocale(stored['locale'], systemLocales()),
       providers,
@@ -246,6 +258,8 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       ...(hardwareAcceleration === false ? { hardwareAcceleration: false } : {}),
       ...(promptSuggestions === false ? { promptSuggestions: false } : {}),
       ...(stored['lspAutoStartOnEdit'] === true ? { lspAutoStartOnEdit: true } : {}),
+      ...(mcpToolLoadingMode ? { mcpToolLoadingMode } : {}),
+      ...(mcpLazyLoadThreshold !== undefined ? { mcpLazyLoadThreshold } : {}),
       onboardingSeen: stored['onboardingSeen'] === true,
     }
   }
@@ -345,6 +359,18 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       if (patch.lspAutoStartOnEdit !== undefined) {
         // 关是默认值，不写入文件
         next['lspAutoStartOnEdit'] = patch.lspAutoStartOnEdit ? true : undefined
+      }
+      if (patch.mcpToolLoadingMode !== undefined) {
+        next['mcpToolLoadingMode'] =
+          patch.mcpToolLoadingMode === null || patch.mcpToolLoadingMode === 'auto'
+            ? undefined
+            : patch.mcpToolLoadingMode
+      }
+      if (patch.mcpLazyLoadThreshold !== undefined) {
+        next['mcpLazyLoadThreshold'] =
+          patch.mcpLazyLoadThreshold === null || patch.mcpLazyLoadThreshold === 15
+            ? undefined
+            : patch.mcpLazyLoadThreshold
       }
       if (patch.onboardingSeen !== undefined) {
         // 没看过是默认值，不写入文件

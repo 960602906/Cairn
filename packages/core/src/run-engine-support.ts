@@ -187,6 +187,11 @@ export interface RunEngineOptions {
   readonly onModelCall?: (snapshot: ModelCallSnapshot) => void | Promise<void>
   readonly onModelCallError?: (error: unknown) => void
   readonly tools?: readonly RuntimeToolSpec[]
+  /**
+   * 工具执行后按需刷新当前轮次可见的工具规格（M15-02：`search_mcp_tools` 激活新 MCP 工具后
+   * 立即在同轮下一步生效）。未发生变更时返回 `undefined` 以跳过刷新。
+   */
+  readonly refreshTools?: () => readonly RuntimeToolSpec[] | undefined
   readonly executeTool?: ToolExecutor
   /** 工具流水线（M1-05b）；给出时优先于 `executeTool`。 */
   readonly toolPipeline?: ToolPipeline

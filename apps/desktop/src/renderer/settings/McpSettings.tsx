@@ -43,6 +43,7 @@ import {
   emptyForm,
   formOf,
   inputOf,
+  McpToolLoadingCard,
   ServerCard,
   ToolRow,
   type EnvDraft,
@@ -62,6 +63,9 @@ export function McpSettings() {
   const setMcpTool = useSessionStore((s) => s.setMcpTool)
   const mcpLogs = useSessionStore((s) => s.mcpLogs)
   const onMcpStatus = useSessionStore((s) => s.onMcpStatus)
+  const mcpToolLoadingMode = useSessionStore((s) => s.settings?.mcpToolLoadingMode) ?? 'auto'
+  const mcpLazyLoadThreshold = useSessionStore((s) => s.settings?.mcpLazyLoadThreshold) ?? 15
+  const updateSettings = useSessionStore((s) => s.updateSettings)
 
   const {
     value: serverData,
@@ -247,6 +251,20 @@ export function McpSettings() {
           </Button>
         </div>
       </div>
+
+      {servers.length > 0 && (
+        <McpToolLoadingCard
+          totalTools={servers
+            .filter((server) => server.enabled)
+            .reduce((sum, server) => sum + server.toolCount, 0)}
+          mode={mcpToolLoadingMode}
+          threshold={mcpLazyLoadThreshold}
+          onChangeMode={(mode) => void updateSettings({ mcpToolLoadingMode: mode })}
+          onChangeThreshold={(threshold) =>
+            void updateSettings({ mcpLazyLoadThreshold: threshold })
+          }
+        />
+      )}
 
       {servers.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">

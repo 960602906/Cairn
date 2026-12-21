@@ -157,6 +157,7 @@ export interface RunContext {
   readonly onModelCall?: ((snapshot: ModelCallSnapshot) => void | Promise<void>) | undefined
   readonly onModelCallError?: ((error: unknown) => void) | undefined
   readonly tools?: readonly RuntimeToolSpec[] | undefined
+  readonly refreshTools?: (() => readonly RuntimeToolSpec[] | undefined) | undefined
   readonly executeTool?: ToolExecutor | undefined
   readonly toolPipeline?: ToolPipeline | undefined
   readonly checkpoints?: ToolCheckpoints | undefined
@@ -193,6 +194,7 @@ export interface RunSupervisorOptions {
   readonly onModelCall?: (snapshot: ModelCallSnapshot) => void | Promise<void>
   readonly onModelCallError?: (error: unknown) => void
   readonly tools?: readonly RuntimeToolSpec[]
+  readonly refreshTools?: () => readonly RuntimeToolSpec[] | undefined
   readonly executeTool?: ToolExecutor
   /** 工具流水线（M1-05b）；给出时优先于 executeTool。 */
   readonly toolPipeline?: ToolPipeline
@@ -489,6 +491,11 @@ export function createRunSupervisor(options: RunSupervisorOptions): RunSuperviso
         ? { tools: ctx.tools }
         : init.parentRunId === undefined && options.tools
           ? { tools: options.tools }
+          : {}),
+      ...(ctx.refreshTools
+        ? { refreshTools: ctx.refreshTools }
+        : options.refreshTools
+          ? { refreshTools: options.refreshTools }
           : {}),
       ...(ctx.executeTool
         ? { executeTool: ctx.executeTool }

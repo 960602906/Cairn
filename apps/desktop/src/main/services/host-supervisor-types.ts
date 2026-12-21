@@ -59,6 +59,7 @@ export type HostInit = Omit<
   | 'instructions'
   | 'shell'
   | 'mcpTools'
+  | 'mcpToolLoading'
   | 'agentDefinition'
   | 'sandbox'
   | 'artifactsDir'
@@ -173,6 +174,9 @@ export interface HostSupervisorOptions {
   readonly resolveInstructions?: () => string | undefined
   /** 用户生命周期 Hooks（M13-04）：主进程已按项目信任过滤的全局 + 项目配置。 */
   readonly resolveHooks?: (sessionId: string) => readonly HookConfig[] | undefined
+  /** MCP 工具按需懒加载策略（M15-02）。 */
+  readonly resolveMcpToolLoading?: () =>
+    { readonly mode?: 'auto' | 'eager' | 'lazy'; readonly threshold?: number } | undefined
   /** 命令执行使用的 shell（M2-09，设置服务）；省略或返回 undefined 时不传（宿主按 `auto`）。 */
   readonly resolveShell?: () => ShellPreference | undefined
   /** 会话的检查点位置（M1-12b）；省略或返回 undefined 时宿主不创建检查点。 */

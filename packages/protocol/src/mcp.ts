@@ -147,3 +147,17 @@ export const McpStatusEvent = z.object({
   toolCount: z.number().int().nonnegative(),
 })
 export type McpStatusEvent = z.infer<typeof McpStatusEvent>
+
+/** MCP 工具按需懒加载的默认触发阈值（M15-02）。 */
+export const DEFAULT_MCP_LAZY_LOAD_THRESHOLD = 15
+
+/** MCP 工具加载策略（M15-02）：`auto`（超出阈值时启用懒加载）、`eager`（始终全量）、`lazy`（始终按需）。 */
+export const McpToolLoadingMode = z.enum(['auto', 'eager', 'lazy'])
+export type McpToolLoadingMode = z.infer<typeof McpToolLoadingMode>
+
+/** 下发给宿主的 MCP 工具加载策略（M15-02）。 */
+export const McpToolLoadingConfig = z.object({
+  mode: McpToolLoadingMode.optional(),
+  threshold: z.number().int().min(1).max(200).optional(),
+})
+export type McpToolLoadingConfig = z.infer<typeof McpToolLoadingConfig>
