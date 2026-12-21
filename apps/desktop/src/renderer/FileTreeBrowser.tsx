@@ -123,7 +123,7 @@ export function FileTreeBrowser({
     () =>
       folderRoots.map((root) => ({
         path: toFolderVirtualPath(root),
-        name: lastSegment(root) || root,
+        name: lastSegment(root),
         kind: 'dir',
         hidden: false,
       })),
@@ -157,10 +157,7 @@ export function FileTreeBrowser({
           ...(dir === '' ? {} : { path: dir }),
           showHidden,
         })
-        if (result)
-          setChildren((current) =>
-            force || current[dir] === undefined ? { ...current, [dir]: result.entries } : current,
-          )
+        if (result) setChildren((current) => ({ ...current, [dir]: result.entries }))
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : String(cause))
       } finally {
@@ -295,31 +292,26 @@ export function FileTreeBrowser({
     const folder = parseFolderVirtualPath(path)
     const full = folder
       ? join(folder.root, folder.relative)
-      : project
-        ? `${project.path.replace(/[\\/]+$/, '')}/${path}`
-        : path
+      : `${project!.path.replace(/[\\/]+$/, '')}/${path}`
     void navigator.clipboard?.writeText(full)
   }
 
-  const reveal = (path?: string) => {
+  const reveal = (path: string) => {
     if (!project) return
-    void getMainApi()?.request('fs.reveal', {
-      projectId: project.projectId,
-      ...(path ? { path } : {}),
-    })
+    void getMainApi()?.request('fs.reveal', { projectId: project.projectId, path })
   }
 
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase()
-    if (needle === '') return children
     const filtered: Record<string, FileTreeEntry[]> = {}
-    for (const [dir, entries] of Object.entries(children)) {
-      filtered[dir] = entries.filter((entry) => entry.name.toLowerCase().includes(needle))
+    if (needle === '') {
+      for (const [dir, entries] of Object.entries(children)) filtered[dir] = [...entries]
+    } else {
+      for (const [dir, entries] of Object.entries(children)) {
+        filtered[dir] = entries.filter((entry) => entry.name.toLowerCase().includes(needle))
+      }
     }
-    filtered['\0roots'] = rootEntries.filter(
-      (entry) =>
-        query.trim() === '' || entry.name.toLowerCase().includes(query.trim().toLowerCase()),
-    )
+    filtered['\0roots'] = [...rootEntries]
     return filtered
   }, [children, query, rootEntries])
 
@@ -591,7 +583,7 @@ export function FileTreeBrowser({
             className="mt-4 h-9 w-full rounded-item bg-sunk px-3 text-ui text-fg outline-none focus:shadow-focus"
             value={draft?.value ?? ''}
             onChange={(event) =>
-              setDraft((current) => (current ? { ...current, value: event.target.value } : current))
+              setDraft((current) => ({ ...current!, value: event.target.value }))
             }
             onKeyDown={(event) => {
               // 输入法组字时的 Enter 属于候选词确认，不提交。

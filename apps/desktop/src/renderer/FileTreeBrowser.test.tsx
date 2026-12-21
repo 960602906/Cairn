@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { I18nextProvider } from 'react-i18next'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from '@cairn/i18n'
-import type { ProjectSummary } from '@cairn/protocol'
+import { toFolderVirtualPath, type ProjectSummary } from '@cairn/protocol'
 import { FileTreeBrowser } from './FileTreeBrowser.js'
 
 const i18n = createI18n('zh-CN')
@@ -491,5 +491,35 @@ describe('FileTreeBrowser', () => {
       expect(container.querySelector('[data-git-status="M"]')?.textContent).toBe('M')
       expect(container.querySelector('[data-git-status="?"]')?.textContent).toBe('U')
     })
+  })
+  it('shows secondary folders as separate roots, filters them, and copies their absolute paths', async () => {
+    const folder = '/work/extra'
+    const virtualRoot = toFolderVirtualPath(folder)
+    const virtualFile = toFolderVirtualPath(folder, 'note.txt')
+    const { request } = setup(
+      [...ENTRIES, { path: virtualFile, name: 'note.txt', kind: 'file', hidden: false }],
+      { project: { ...project, folders: [folder] } },
+    )
+    await screen.findByText('extra')
+    expect(screen.getByText('副目录')).toBeTruthy()
+    await screen.findByText('note.txt')
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        'fs.list',
+        expect.objectContaining({ projectId: 'p1', path: virtualRoot, showHidden: false }),
+      ),
+    )
+    const search = screen.getByLabelText('搜索文件')
+    await userEvent.type(search, 'note')
+    expect(screen.getByText('note.txt')).toBeTruthy()
+    const row = screen.getByText('note.txt').closest('div')!
+    await userEvent.click(within(row).getByRole('button', { name: '文件操作' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: '复制路径' }))
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith('/work/extra/note.txt')
+  })
+  it('falls back to the folder path when the folder name is empty', async () => {
+    setup([], { project: { ...project, folders: ['/'] } })
+    await screen.findByText('/')
+    expect(screen.getByText('副目录')).toBeTruthy()
   })
 })

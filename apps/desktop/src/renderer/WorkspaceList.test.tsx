@@ -61,7 +61,7 @@ function setup(
   const setShowArchivedSessions = vi.fn(async () => undefined)
   const store = createStore<Record<string, unknown>>(() => ({
     projects,
-    sessions: options.sessions ?? [],
+    sessions: options.sessions,
     activeSessionId: options.activeSessionId,
     showArchivedSessions: options.showArchivedSessions ?? false,
     setShowArchivedSessions,
@@ -494,5 +494,23 @@ describe('WorkspaceList', () => {
     removeProjectFolder.mockResolvedValueOnce(undefined)
     await userEvent.click(within(dialog).getByRole('button', { name: '取消挂载 /work/extra' }))
     await waitFor(() => expect(within(dialog).getByText('取消挂载失败，请重试。')).toBeTruthy())
+  })
+  it('shows an empty secondary-folder state for projects without folders', async () => {
+    setup([project()])
+    await userEvent.click(screen.getByRole('button', { name: '工作空间操作' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: '管理副目录' }))
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByText('还没有挂载副目录。')).toBeTruthy()
+  })
+  it('closes rename without saving when the name is cleared', async () => {
+    const { updateProject } = setup([project()])
+    await userEvent.click(screen.getByRole('button', { name: '工作空间操作' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: '重命名' }))
+    const dialog = screen.getByRole('dialog')
+    const input = within(dialog).getByLabelText('名称')
+    await userEvent.clear(input)
+    fireEvent.submit(input.closest('form')!)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(updateProject).not.toHaveBeenCalled()
   })
 })

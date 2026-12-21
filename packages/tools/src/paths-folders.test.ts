@@ -64,6 +64,7 @@ describe('createPathResolver with secondary folders', () => {
     if (!virtual.ok) expect(virtual.code).toBe('path.outside_workspace')
     const win = createPathResolver('C:\\missing', { style: 'win32' })
     expect((await win('a.txt')).ok).toBe(false)
+    expect((await win('D:\\extra\\a.txt')).ok).toBe(false)
   })
   it('uses the native realpath API on Windows to expand 8.3 short names', async () => {
     const original = process.platform

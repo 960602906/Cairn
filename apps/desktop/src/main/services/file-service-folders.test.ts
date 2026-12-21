@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createMemoryStorage } from '@cairn/storage'
 import { parseFolderVirtualPath, toFolderVirtualPath } from '@cairn/protocol'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createFileService } from './file-service.js'
 
 const dirs: string[] = []
@@ -82,5 +82,44 @@ describe('file service with secondary folders', () => {
     await expect(files.read({ projectId: 'p1', path: folder })).rejects.toMatchObject({
       code: 'fs.invalid_path',
     })
+  })
+  it('caches indexed files and refreshes them after the TTL', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+    try {
+      const base = mkdtempSync(join(tmpdir(), 'cairn-file-cache-'))
+      dirs.push(base)
+      const main = join(base, 'main')
+      mkdirSync(main)
+      const storage = createMemoryStorage()
+      storage.projects.create({ projectId: 'p1', name: 'P1', path: main })
+      const listFiles = vi.fn(async () => ['a.txt'])
+      const files = createFileService({ storage, listFiles })
+      await files.exists({ projectId: 'p1', paths: ['a.txt'] })
+      await files.exists({ projectId: 'p1', paths: ['a.txt'] })
+      expect(listFiles).toHaveBeenCalledTimes(1)
+      vi.advanceTimersByTime(11_000)
+      await files.exists({ projectId: 'p1', paths: ['a.txt'] })
+      expect(listFiles).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('returns no match when the file index cannot be listed', async () => {
+    const base = mkdtempSync(join(tmpdir(), 'cairn-file-index-fail-'))
+    dirs.push(base)
+    const main = join(base, 'main')
+    mkdirSync(main)
+    const storage = createMemoryStorage()
+    storage.projects.create({ projectId: 'p1', name: 'P1', path: main })
+    const files = createFileService({
+      storage,
+      listFiles: async () => {
+        throw new Error('unreadable')
+      },
+    })
+    const resolved = await files.exists({ projectId: 'p1', paths: ['a.txt'] })
+    expect(resolved.resolved).toEqual({})
   })
 })
