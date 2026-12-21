@@ -79,7 +79,7 @@ import {
   type SkillCatalogEntry,
   sandboxExecution,
 } from '@cairn/protocol'
-import { createPathResolver } from '@cairn/tools'
+import { createPathResolver, type SessionFileState } from '@cairn/tools'
 import { createHostApprovalGate } from './approval-gate.js'
 import { createHostQuestionGate } from './question-gate.js'
 import { type FolderCheckpointLocation, type OpenShadowRepo } from './checkpoints.js'
@@ -88,7 +88,7 @@ import { hostHookBase } from './host-hook-base.js'
 import { applyHostInitFolders } from './host-init-folders.js'
 import { createHostChangeRecorder } from './change-recorder.js'
 import {
-  createHostHookBusForInit,
+  createHostHookBusForEndpoint,
   createHostToolPipelineHooks,
   createHostTurnHooks,
 } from './host-hooks.js'
@@ -115,11 +115,6 @@ export const AgentHostErrorCode = {
  * 超出时新的根运行排队；子运行由委派策略约束，不排队（见 `RunSupervisorOptions.maxRuns`）。
  */
 export const DEFAULT_MAX_RUNS = 8
-
-/**
- * 宿主等待 MCP 工具调用的上限（MCP 客户端默认 60 秒）。必须大于客户端超时，
- * 否则宿主会在 30 秒的 RPC 默认超时处先失败，主进程的调用继续跑完却没人接收。
- */
 
 /** `host.init` 带来的凭据（M1-03b）。 */
 export interface HostCredential {
@@ -185,6 +180,7 @@ export interface AgentHostOptions {
 export interface ToolEnvironment {
   /** `run_command` 使用的 shell（`describeShell`）。 */
   readonly shell?: string
+  readonly fileState?: SessionFileState
 }
 
 /** `host.init` 下发的命令沙箱配置（M5-04）：策略、能力与不可用时的行为。 */
@@ -443,10 +439,12 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       }
     }
     const rootSandbox = effectiveSandbox ? sandboxUnit(effectiveSandbox) : undefined
-    const hookBus = await createHostHookBusForInit(
+    const hookBus = await createHostHookBusForEndpoint(
       init,
       effectiveSandbox,
-      init.credential ? [init.credential.apiKey] : undefined,
+      (event) => endpoint.emit('host.event', { event }),
+      () => run?.runId ?? init.runId,
+      now,
     )
     const hookBase = hostHookBase(init)
     /** 根运行的权限门 = 引擎 + 根沙箱单元；`host.permissions` 与根流水线用它。 */
@@ -628,7 +626,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
           checkpoints,
           ...(hookBus
             ? {
-                hooks: createHostToolPipelineHooks(hookBus, hookBase),
+                hooks: createHostToolPipelineHooks(hookBus, hookBase, toolEnvironment?.fileState),
               }
             : {}),
           changes: createHostChangeRecorder(endpoint),

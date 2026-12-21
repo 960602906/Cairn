@@ -50,7 +50,7 @@ describe('createBuiltinTools', () => {
     const register = createBuiltinTools({ binDir: '/app/out/bin', selectShell })
     const first = createToolRegistry()
     // 返回 shell 的名称，写入系统提示词（M1-13b）
-    await expect(register(first)).resolves.toEqual({ shell: 'bash' })
+    await expect(register(first)).resolves.toMatchObject({ shell: 'bash' })
     expect(first.list().map((t) => [t.name, t.category])).toEqual([
       ['read_file', 'read'],
       ['list_dir', 'read'],
@@ -67,7 +67,9 @@ describe('createBuiltinTools', () => {
   it('passes the shell preference from the settings (M2-09)', async () => {
     const selectShell = vi.fn(async () => ({ kind: 'cmd' as const, exe: 'cmd.exe' }))
     const register = createBuiltinTools({ binDir: '/bin', selectShell })
-    await expect(register(createToolRegistry(), '/w', 'cmd')).resolves.toEqual({ shell: 'cmd.exe' })
+    await expect(register(createToolRegistry(), '/w', 'cmd')).resolves.toMatchObject({
+      shell: 'cmd.exe',
+    })
     expect(selectShell).toHaveBeenCalledWith('cmd')
   })
 
